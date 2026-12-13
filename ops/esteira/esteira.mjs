@@ -30,6 +30,7 @@ import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
 import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, instrucoesDoProjeto, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
 import { numeroDaPR } from "./vigia.mjs";
 import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
+import { situacaoAgora } from "./situacao.mjs";
 import { FASES, LI, LINHAS } from "./voz.mjs";
 
 export const OUTRO_CARD = "Outro card está com você agora. Responda ou pare aquele primeiro.";
@@ -315,7 +316,7 @@ function discordanciasDe(resultado, retorno) {
 export function criarEsteira({
   raiz, banco, claudeCode, ciclo, sincronizar, conversas, agora = () => Date.now(), registrarPasso = () => {},
   durante = (fn) => fn(), limites = { ler: lerLimites }, checagem = { rodarChecagem, checagemDoBrain }, env = process.env, home = homedir(),
-  segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA, avisos = null, github = null, rodarCiDeNovo = RODAR_CI_DE_NOVO,
+  segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA, avisos = null, github = null, rodarCiDeNovo = RODAR_CI_DE_NOVO, deploy = null,
   detectar = detectarComandos,
   temporizador = { definir: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, limpar: (t) => clearTimeout(t) },
 }) {
@@ -695,6 +696,7 @@ export function criarEsteira({
       const junta = etapa === "dev" && card.pr ? await ciclo.trazerPadrao?.({ conversa: card.conversa }) : null;
       if (junta?.erro) console.error(`esteira: não conferi o conflito do card ${numero} com a padrão: ${junta.erro}`);
       const conflitos = junta?.conflitos ?? [];
+      const bloco = await situacaoAgora({ card, lidos, deploy, agora: agora() });
       const despacho = randomUUID();
       const sessao = retomar && card.sessao ? card.sessao : randomUUID();
       const gravado = await mudar(banco, numero, { despacho, sessao, retomar: false, etapa, estado: comDono ? "grill" : "fazendo", motivo: null, retomarEm: null }, { despacho: dono });
@@ -717,11 +719,11 @@ export function criarEsteira({
       const inicial = pedidoDaEtapa({
         card: gravado, etapa, pasta, comandos: cmds?.checagem ? { checagem: cmds.checagem, preparo: cmds.preparo } : null, mensagens, retorno, descartados,
         ligadas: ligadasDe(gravado.agente), padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior,
-        instrucoes: instrucoesDoProjeto(raiz, gravado.projeto), anexos: anexosDoCard(raiz, numero),
+        instrucoes: instrucoesDoProjeto(raiz, gravado.projeto), anexos: anexosDoCard(raiz, numero), situacao: bloco,
         ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos }),
       });
       let pedido = texto ?? inicial;
-      if (texto && mensagens.length) pedido += `\n\n${blocoDeMensagens(etapa, mensagens)}`;
+      if (texto && mensagens.length) pedido += `\n\n${bloco}\n\n${blocoDeMensagens(etapa, mensagens)}`;
       const recomeco = texto ? `${inicial}\n\n${texto}` : inicial;
       rodada(gravado, etapa, entrada, { texto: pedido, sessao, primeira: !(retomar && card.sessao), pasta, recomeco });
       return gravado;

@@ -174,13 +174,28 @@ function fimDoRetorno(retorno) {
   return "";
 }
 
+// O dono escreveu com o card pronto: responder não precisa do roteiro de programar. O que ele mudar passa pela checagem como sempre.
+function pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao }) {
+  const { decisoes, spec } = ARQUIVOS(pasta);
+  const partes = [`Você é o agente que fez este card${card?.titulo ? ` (${card.titulo})` : ""}. Está num worktree do repo dele, com o código como ficou.`];
+  if (situacao) partes.push(situacao);
+  partes.push(`Só se precisar: o spec está em ${spec}, as decisões em ${decisoes}${instrucoes ? ` e as instruções do projeto em ${instrucoes}` : ""}.`);
+  if (anexos?.length) partes.push(`Anexos do dono (abra com Read):\n${anexos.map((a) => `- ${a}`).join("\n")}`);
+  partes.push(fimDoRetorno({ ...retorno, itens: [...[retorno.itens].flat(), ...(mensagens ?? [])] }));
+  partes.push(["Se mudar código:", "Rode só os testes da área que mudou, nunca a suíte inteira.", "Não faça commit nem push: o servidor commita.", SEM_ATALHO,
+    "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`."].join("\n"));
+  return partes.join("\n\n");
+}
+
 // As voltas do QA, do Review, da decisão do dono e as da PR (CI e comentários): a fase em que o Dev olha o card inteiro.
 const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito", "dono"];
 // `retorno`: { origem: "checagem"|"qa"|"review"|"decisao"|"ci"|"comentario", itens, pendente? } (ultimoRetorno). `falha` (texto da checagem)
 // segue valendo como atalho.
 // `cardInteiro`: o Dev já está na fase de QA e Review (quem chama sabe pelos eventos); sem ele, vale a origem do retorno.
 // `instrucoes`: o caminho do INSTRUCOES.md do projeto do card no brain (instrucoesDoProjeto); sem projeto, null.
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos }) {
+// `situacao`: o bloco "Situação agora" (situacao.mjs).
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao }) {
+  if (etapa === "dev" && retorno?.origem === "dono" && !conflitos?.length) return pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao });
   const partes = [];
   const skill = ABERTURA[etapa];
   const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
@@ -196,6 +211,7 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
   }
   if (nota) partes.push(nota);
   if (typeof instrucoes === "string" && instrucoes) partes.push(`Instruções do projeto no brain: ${instrucoes}. Leia antes de começar.`);
+  if (situacao) partes.push(situacao);
   partes.push(`Pedido do card${card?.titulo ? ` (${card.titulo})` : ""}:\n${card?.pedido ?? ""}`);
   if (anexos?.length) partes.push("Anexos do dono (abra com Read antes de começar):\n" + anexos.map((a) => `- ${a}`).join("\n"));
   const msgs = (mensagens ?? []).map(texto).filter(Boolean);

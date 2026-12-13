@@ -3295,3 +3295,19 @@ test("fala de andamento: no Grill nada sai no meio; a final de um turno seguido 
   await m.esteira.ocioso();
   assert.deepEqual(falasDe(m), ["Começando.", "Mudei a tela.", "Está tudo certo."]);
 });
+
+test("pergunta com a PR pronta: o pedido é curto e diz onde o card está; o deploy vem do leitor", { skip: semBanco }, async (t) => {
+  let vez = 0;
+  const { banco, m, card } = await prontaCom(t, { dev: (o, n) => fim(`resposta ${n}`) }, { commitarCard: async () => ({ mudou: vez++ === 0 }) });
+  assert.match(m.chamadas[0].texto, /^\/implement\n[\s\S]*Situação agora[\s\S]*ainda não tem PR/);
+  await m.esteira.mensagem({ numero: card.numero, texto: "deployou?" });
+  await rodada(m);
+  assert.doesNotMatch(m.chamadas[1].texto, /\/implement|tdd|Leia/);
+  assert.match(m.chamadas[1].texto, /PR aberta desde \d\d:\d\d: https:\/\/github\.com/); assert.match(m.chamadas[1].texto, /- deployou\?/);
+  const pedidos = [];
+  const com = montar(t, banco, { detectar: () => ({ semTestes: true }), deploy: { repo: async () => "gacherubini/x", situacao: async (c) => { pedidos.push(c); return { fase: "subindo" }; } } });
+  await evento(banco, card.numero, "entrou", { commit: "c0ffee", repo: "gacherubini/x", por: "pr" });
+  await com.esteira.mensagem({ numero: card.numero, texto: "e agora?" });
+  await rodada(com);
+  assert.deepEqual(pedidos, ["c0ffee"]); assert.match(com.chamadas[0].texto, /subindo agora/);
+});

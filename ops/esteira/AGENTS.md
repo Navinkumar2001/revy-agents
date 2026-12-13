@@ -19,6 +19,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `vigia.mjs`: leitura do GitHub com o gh do servidor (PR, runs, log, comentários); a única escrita é o rerun do CI.
 - `vigia-regras.mjs`: quando repetir o CI ou devolver ao Dev, e quem escreveu cada comentário. Funções puras.
 - `voz.mjs`: os textos que o servidor diz na conversa (`LINHAS`, `LI`) e as fases dele (`FASES`). Viram eventos `andamento` (`dizer`).
+- `situacao.mjs`: o bloco "Situação agora" de todo pedido de etapa (onde roda, PR, estado do deploy). Dev aberto por mensagem do dono, sem conflito,
+  recebe o pedido curto (`pedidoDoDono`, em `etapas.mjs`), sem `/implement`.
 - `avisos.mjs`: uma linha no Telegram quando o card entra em `pr-pronta` ou `travou`.
 - Rotas do painel: `site/servidor/esteira.mjs` (`/api/esteira/*`), só montam respostas; quem decide é `criarEsteira`.
 

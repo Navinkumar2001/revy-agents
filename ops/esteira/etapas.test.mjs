@@ -372,3 +372,18 @@ test("toda etapa menos o Grill pede para contar o que faz em português simples;
   const dev = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", mensagens: [] });
   assert.match(dev, /A última linha da sua resposta é `Commit: [^\n]*\n\nPedido do card/);
 });
+
+const DONO = { origem: "dono", itens: ["já está no ar?"], ids: ["m1"] };
+test("pedido curto: o Dev aberto por mensagem do dono não leva o roteiro de programar, e leva onde está e o que fazer se mudar algo", () => {
+  const t = pedidoDaEtapa({ card: { titulo: "Botão", pedido: "x" }, etapa: "dev", pasta: "/p/3", mensagens: ["e no celular?"], retorno: DONO, situacao: "Situação agora: PR aberta.", instrucoes: "/w/INSTRUCOES.md", anexos: ["/p/3/anexos/a.png"] });
+  assert.doesNotMatch(t, /\/implement|tdd|Leia|ponytail/);
+  for (const x of ["Situação agora: PR aberta.", join("/p/3", "spec.md"), join("/p/3", "decisoes.md"), "/w/INSTRUCOES.md", "- /p/3/anexos/a.png", "- já está no ar?\n- e no celular?", "Comece respondendo a ele", "Não faça commit nem push", "npm ci", "só os testes da área", "`Commit: "]) assert.ok(t.includes(x), x);
+});
+test("pedido curto: com conflito, ou com a checagem vermelha depois dele, segue o pedido completo", () => {
+  for (const extra of [{ retorno: DONO, conflitos: ["a.css"] }, { retorno: { origem: "checagem", itens: ["FAIL"], pendente: DONO } }]) {
+    assert.equal(pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", mensagens: [], ...extra }).split("\n")[0], "/implement");
+  }
+});
+test("a situação entra no pedido de toda etapa", () => {
+  for (const etapa of ["grill", "produto", "design", "dev", "qa", "review"]) assert.ok(pedidoDaEtapa({ card: { pedido: "x" }, etapa, pasta: "/p", mensagens: [], situacao: "Situação agora: x." }).includes("Situação agora: x."), etapa);
+});

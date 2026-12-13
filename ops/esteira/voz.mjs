@@ -28,14 +28,15 @@ export const LINHAS = Object.freeze({
 const BRT = "America/Sao_Paulo";
 export const hora = (quando) => new Intl.DateTimeFormat("pt-BR", { timeZone: BRT, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(quando));
 export const dia = (quando) => new Intl.DateTimeFormat("pt-BR", { timeZone: BRT, day: "2-digit", month: "2-digit" }).format(new Date(quando));
-// "14:10" se é hoje; senão "14/12 às 14:10".
+// "14:10" se é hoje; senão "14/12 às 14:10". `aHora`: com a preposição, "às 14:10" ou "em 14/12 às 14:10".
 export const horaOuDia = (quando, agora) => (dia(quando) === dia(agora) ? hora(quando) : `${dia(quando)} às ${hora(quando)}`);
+export const aHora = (quando, agora) => `${dia(quando) === dia(agora) ? "às" : "em"} ${horaOuDia(quando, agora)}`;
 
 // A linha que responde na hora a uma mensagem que nenhum processo pode ler agora: diz que foi lida e o que falta.
 export const LI = Object.freeze({
   naFase: (fase) => `Li. Estou ${fase[0].toLowerCase()}${fase.slice(1)} e já te respondo.`,
   atrasDe: (titulo) => `Li. Começo assim que ${titulo} terminar.`,
-  noLimite: (quando, agora) => `Li. Bati o limite de uso. Volto ${dia(quando) === dia(agora) ? `às ${hora(quando)}` : `em ${horaOuDia(quando, agora)}`} e já te respondo.`,
+  noLimite: (quando, agora) => `Li. Bati o limite de uso. Volto ${aHora(quando, agora)} e já te respondo.`,
   jaComeco: "Li. Já vou começar.",
   jaRespondo: "Li. Já te respondo.",
   pergunta: "Li. Responda a pergunta acima e já te respondo.",
