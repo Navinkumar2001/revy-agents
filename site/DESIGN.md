@@ -174,13 +174,40 @@ Uma coluna de até 960px, sempre no tema claro (a página não tem JavaScript, e
 
 ### Equipe (página inicial)
 
-A mesma linguagem da Memória (ver Cadernos). Em cima, o caderno da Revy aberto: a página da esquerda inteira é o link da conversa dela (nome, última mensagem, hora, "Conversar" e o personagem de 240px) e a da direita é "Esperando você" (aprovações e cards). Embaixo, a estante: uma capa de 236px por agente, na cor do personagem, que abre a conversa com um clique. A largura é a de Conexões.
+Uma lista, nas duas colunas e largura de Conexões (`.duas`). Em cima, a Revy, maior: uma superfície quieta (raio 24px,
+sem borda; no claro, sombra macia) que é inteira o link da conversa, com o nome (Sora 28px), a última mensagem (até
+três linhas), a hora, o botão "Conversar" com seta e o personagem inteiro (120px, 88px no celular) embaixo à direita,
+sobre um brilho redondo. A engrenagem fica no canto de cima. Embaixo, uma linha por agente (72px de altura): o círculo
+do rosto (48px), o nome com o papel em cinza ao lado, a última mensagem numa linha só com reticências, a hora à direita
+e o crachá embaixo dela. A linha inteira abre a conversa. "Esperando você" fica ao lado da Revy e, até 1100px, logo
+abaixo dela, antes da lista.
 
-Ordem (regra pura em `equipe-lista.mjs`): a Revy no caderno, fora dos grupos; depois os agentes sem grupo, sem título; depois os grupos em ordem alfabética (pt-BR, "Trabalho" e "trabalho" são o mesmo), cada um com título pequeno (14px, peso 650, cinza) e os agentes na ordem de criação. Grupos pequenos ficam lado a lado, com as capas apoiadas na mesma linha. Cada capa: nome e papel em cima, o personagem, e embaixo a hora e duas linhas da última mensagem, com "Você:" quando foi a pessoa; sem conversa vale o `faz` do agente e some a hora. A hora é "20:24" hoje, "ontem", o dia curto ("qui") até 6 dias atrás e "07/12" depois. O estado só aparece quando precisa de você.
+**Cor:** a do personagem (`.cor-<personagem>`, em `cadernos.css`) entra só no círculo do rosto (17% no claro, 58% no
+escuro, sobre a superfície) e no tom da linha sob o mouse ou o dedo. Cor viva é estado: o crachá e a contagem em
+`--warn`, o fundo morno dos pedidos. Sem faixa lateral colorida nem cartões iguais em grade.
 
-O crachá é uma pílula na cor de atenção (`--warn`) no canto da capa, com o número e nome acessível ("2 pedidos esperando você", em texto só para leitor de tela). A engrenagem de Configurar é um link irmão do link da capa (nunca aninhado), por cima dele, com alvo de 40px, que aparece no hover e no foco e fica sempre visível no toque (`hover:none`). Sem animação de entrada; a capa sobe 6px no hover. O "+" de novo agente é um botão-ícone de 44px na linha do título, com nome "Novo agente"; só o dono o vê, e o colaborador vê só o caderno da Revy, sem engrenagem nem estante.
+Ordem (regra pura em `equipe-lista.mjs`): a Revy em cima, fora dos grupos; depois os agentes sem grupo, sem título;
+depois os grupos em ordem alfabética (pt-BR, "Trabalho" e "trabalho" são o mesmo), cada um com título pequeno (13px,
+peso 650, cinza, primeira letra maiúscula) e os agentes na ordem de criação. Sem conversa vale o `faz` do agente e some
+a hora; com, a última mensagem com "Você:" quando foi a pessoa. A hora é "20:24" hoje, "ontem", o dia curto ("qui") até
+6 dias atrás e "07/12" depois.
 
-No celular (390px) o caderno vira uma coluna ("Esperando você" logo abaixo da Revy) e a estante tem duas capas por linha, com nome e papel em reticências e sem rolagem lateral.
+O crachá é uma pílula em `--warn` com o número e o nome acessível ("2 pedidos esperando você", em texto só para leitor de
+tela). Conta as aprovações do agente e, para o agente da esteira (o Desenvolvedor), os cards que esperam o dono. A
+engrenagem de Configurar é um link irmão do link da linha (nunca aninhado), com alvo de 44px, que aparece no hover e no
+foco e fica sempre visível no toque (`hover:none`); na Revy fica sempre visível. "Novo agente" é um botão no topo (só o
+"+" no celular); só o dono o vê, e o colaborador vê só a Revy, sem engrenagem nem lista.
+
+**Esperando você:** sem pedido, uma linha só ("Nada esperando por você." com um visto num círculo verde claro) e o título
+fica só para leitor de tela. Com pedido, aparecem o título e a contagem, e um cartão morno por pedido, com o círculo do
+rosto de quem pediu na cor dele: aprovação com Aceitar, Recusar e Abrir conversa; card do Desenvolvedor com "Abrir
+conversa" e seta.
+
+**Estados:** carregando, o esqueleto no formato da tela (a Revy e três linhas com o círculo); lista vazia, o dono vê
+"Criar um agente" no formato de uma linha, com o "+" num círculo tracejado; erro ao ler a equipe, a Revy fica, a lista
+diz "Não deu para carregar a equipe." e "Tentar de novo" lê outra vez. No celular (390px) não há rolagem lateral; nome e
+papel longos cortam com reticências, e o papel cede primeiro. Agente trabalhando agora não aparece: a página não recebe
+esse dado.
 
 O servidor junta a prévia em GET /api/agentes (`ultima: { quando, texto, minha }`), cortada em 140 caracteres e sem markdown, com uma consulta só e limite de 800ms: banco fora ou lento deixa a lista abrir igual, sem prévia.
 
@@ -208,13 +235,13 @@ A chave é o interruptor `.troca` de sempre, numa linha com título e uma frase 
 agente em `/memoria`), no fim do bloco "Quem ele é"; some no agente da esteira. Na
 conversa, a anotação é uma linha pequena e apagada (`.cv-anotei`) no fim da mensagem, no tom das fontes; nunca um cartão.
 
-### Cadernos (Memória e Equipe)
+### Cadernos (Memória)
 
 A Memória é uma estante de cadernos: o da pessoa ("Você") e um por agente, em pé atrás do caderno aberto. A capa é um link
 com endereço próprio (`/memoria?agente=<id>`) e a do caderno aberto sobe. Aberto, a página da esquerda diz de quem é
 (personagem, o que faz, a chave "Aprende com você") e a da direita traz as anotações em linhas pautadas.
 - **Cor:** a exceção ao preto e branco. Cada personagem tem uma cor (`.cor-<personagem>`, em `cadernos.css`), só na capa e na moldura do
-  caderno, escura o bastante para texto branco (4,5:1). O da pessoa é cinza. Dentro das páginas a cor volta a ser só estado.
+  caderno, escura o bastante para texto branco (4,5:1). O da pessoa é cinza. Dentro das páginas a cor volta a ser só estado. Na Equipe a mesma cor vai só no círculo do rosto.
 - **Grossura:** `--folhas` (pelo CSSOM, o CSP barra `style=""`) cresce com a quantidade de anotações, até 9.
 - **Movimento:** ao abrir, o personagem sai da capa e vai para a página (View Transitions); com movimento reduzido, troca direto.
 - **Esquecer:** a linha some na hora e o Desfazer vale mesmo depois de trocar de caderno.
@@ -223,7 +250,7 @@ com endereço próprio (`/memoria?agente=<id>`) e a do caderno aberto sobe. Aber
 
 Duas esperas, as duas em `espera.mjs` e `casca.css`, monocromáticas:
 - **Tela carregando:** o esqueleto (`.osso-tela`, feito de peças `.osso-*`) dentro de uma região `.carrega` com
-  `aria-busy="true"`, no formato do que vai aparecer (na Equipe e na Memória, o caderno e as capas). `esperarTela()` tira o
+  `aria-busy="true"`, no formato do que vai aparecer (na Equipe, a Revy e as linhas; na Memória, o caderno e as capas). `esperarTela()` tira o
   `aria-busy` quando os dados chegam ou falham, e o conteúdo ou o erro da tela toma o lugar.
 - **Ação demorada do agente (criar, salvar, apagar):** o anel (`.anel`) com a etapa que o servidor está rodando, numa região
   `.aguarde` com `role="status"`, e o formulário travado. No Novo agente o anel fica em volta do retrato (`.orbita`). Com
