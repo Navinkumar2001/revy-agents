@@ -1,0 +1,42 @@
+// Regras da lista da Equipe, sem DOM: a ordem (Revy, soltos, grupos) e a hora curta da última mensagem.
+const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const doisDigitos = (n) => String(n).padStart(2, '0');
+const meiaNoite = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+
+// Hoje "20:24"; ontem "ontem"; de 2 a 6 dias atrás o dia curto ("qui"); antes disso "07/12". Data ilegível: vazio.
+export function horaCurta(quando, agora = new Date()) {
+  const d = new Date(quando);
+  if (!quando || Number.isNaN(d.getTime())) return '';
+  const dias = Math.round((meiaNoite(new Date(agora)) - meiaNoite(d)) / 86400000);
+  if (dias <= 0) return `${doisDigitos(d.getHours())}:${doisDigitos(d.getMinutes())}`;
+  if (dias === 1) return 'ontem';
+  if (dias < 7) return DIAS[d.getDay()];
+  return `${doisDigitos(d.getDate())}/${doisDigitos(d.getMonth() + 1)}`;
+}
+
+const chave = (g) => g.trim().toLocaleLowerCase('pt-BR');
+
+// Revy no topo e fora dos grupos; depois os agentes sem grupo; depois os grupos em ordem alfabética (pt-BR).
+// Dentro de cada um vale a ordem em que a API devolveu (a de criação). "Trabalho" e "trabalho" são o mesmo grupo.
+export function organizar(agentes) {
+  const lista = Array.isArray(agentes) ? agentes : [];
+  const revy = lista.find((a) => a.revy === true || a.id === 'revy') ?? null;
+  const demais = lista.filter((a) => a !== revy);
+  const grupos = new Map();
+  const soltos = [];
+  for (const a of demais) {
+    const g = typeof a.grupo === 'string' ? a.grupo.trim() : '';
+    if (!g) { soltos.push(a); continue; }
+    if (!grupos.has(chave(g))) grupos.set(chave(g), { nome: g, agentes: [] });
+    grupos.get(chave(g)).agentes.push(a);
+  }
+  return { revy, soltos, grupos: [...grupos.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' })) };
+}
+
+// A linha de baixo: a última mensagem (com "Você:" quando foi a pessoa) ou, sem conversa, o que o agente faz.
+// `hora` vem vazia quando não há mensagem.
+export function resumo(a, agora = new Date()) {
+  const u = a.ultima;
+  if (u && typeof u.texto === 'string' && u.texto) return { texto: (u.minha ? 'Você: ' : '') + u.texto, hora: horaCurta(u.quando, agora), quando: u.quando };
+  return { texto: a.faz || '', hora: '', quando: '' };
+}

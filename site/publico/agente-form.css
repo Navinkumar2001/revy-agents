@@ -21,6 +21,11 @@
 .campo-m input,.campo-m textarea{border:1px solid var(--line);border-radius:10px;background:var(--poco);color:var(--ink);padding:11px 12px;font:15px/1.6 Manrope,system-ui,sans-serif}
 .campo-m textarea{resize:vertical;min-height:130px}
 .campo-m input:focus,.campo-m textarea:focus{outline:0;border-color:var(--line-forte)}
+.campo-par{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 16px;margin:12px 0}
+.campo-par .campo-m{margin:0}
+.campo-m label{color:var(--muted)}
+.campo-m .opc{font-weight:500;opacity:.8}
+.campo-m small{color:var(--muted);font-size:12px;line-height:1.5}
 .campo-m .contador{justify-self:end;font:500 13px var(--mono)}
 
 .troca{flex:none;width:44px;height:26px;border-radius:13px;border:0;background:var(--line-forte);position:relative;cursor:pointer;transition:background .2s}

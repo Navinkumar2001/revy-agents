@@ -203,3 +203,21 @@ test("reivindicar a apresentação vale uma vez; sem fala em 10 min vale de novo
   assert.equal(reivindicarApresentacao(r, id), false);
   assert.equal(reivindicarApresentacao(r, "revy"), false); assert.equal(reivindicarApresentacao(r, "nao-existe"), false);
 });
+
+test("papel, grupo e aprende: opcionais, com limite, uma linha só; vazio e falso ficam fora do registro", () => {
+  const a = validarAgente({ ...ok, papel: "  Pesquisador ", grupo: "Meu \n trabalho", aprende: true });
+  assert.deepEqual([a.papel, a.grupo, a.aprende], ["Pesquisador", "Meu trabalho", true]);
+  const vazio = validarAgente({ ...ok, papel: " ", grupo: "", aprende: false });
+  for (const campo of ["papel", "grupo", "aprende"]) assert.equal(campo in vazio, false);
+  for (const ruim of [{ papel: "x".repeat(21) }, { papel: 3 }, { grupo: "x".repeat(31) }, { aprende: "sim" }]) assert.throws(() => validarAgente({ ...ok, ...ruim }), (e) => e.status === 400);
+  assert.equal("aprende" in validarAgente({ ...ok, aprende: true, esteira: {} }), false);
+});
+test("salvar sem papel, grupo e aprende mantém os gravados; vazio e falso tiram; a Revy não tem grupo", () => {
+  const r = tmp(); criarAgente(r, { ...ok, papel: "Coach", grupo: "Pessoal", aprende: true });
+  let a = salvarAgente(r, "carreira", ok).agente;
+  assert.deepEqual([a.papel, a.grupo, a.aprende], ["Coach", "Pessoal", true]);
+  a = salvarAgente(r, "carreira", { ...ok, papel: "", grupo: "", aprende: false }).agente;
+  for (const campo of ["papel", "grupo", "aprende"]) assert.equal(campo in a, false);
+  const revy = salvarAgente(r, "revy", { ...ok, nome: "Revy", personagem: "revy", papel: "Chefe", grupo: "Pessoal", aprende: true }).agente;
+  assert.deepEqual([revy.papel, revy.grupo, revy.aprende], ["Chefe", undefined, true]);
+});

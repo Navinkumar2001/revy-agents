@@ -22,6 +22,9 @@ import { SKILLS_DA_ETAPA, ETAPAS_NO_AR } from '../../ops/esteira/etapas.mjs';
 const contasDoDono = (donas, pessoa) => Object.keys(donas).filter((c) => podeUsar(donas[c], pessoa, true))
   .map((id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido }));
 
+// Campo opcional do registro, que pode ter sido editado à mão: só texto vale.
+const textoCurto = (v) => typeof v === 'string' ? v.trim() : '';
+
 // As contas de todo agente, a Revy inclusive, são o que `conexoesDaEntrada` dá para `pessoa` (o dono): a lista do agente
 // já passou pelo registro de donas, pela troca por Composio e, na Revy, por `semContas`.
 // O bloco `esteira` só sai com o módulo `desenvolvedor` ligado: a conversa, o Configurar e o link do Quadro saem dele.
@@ -46,7 +49,7 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   const quem = (id) => Object.keys(pessoas).sort().filter((p) => id === REVY || agentesDaPessoa(pessoas[p], registro).includes(id))
     .map((p) => ({ pessoa: p, nome: nomeDe(raiz, p), canais: canais(pessoas[p]) }));
   const agentes = Object.entries(registro).map(([id, a]) => ({
-    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), revy: id === REVY, quem: quem(id), ...(a.faltaSeApresentar === true && { faltaSeApresentar: true }), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }),
+    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), revy: id === REVY, papel: textoCurto(a.papel), grupo: id === REVY ? '' : textoCurto(a.grupo), aprende: a.aprende === true && a.esteira === undefined, quem: quem(id), ...(a.faltaSeApresentar === true && { faltaSeApresentar: true }), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }),
     // O bot do Telegram do agente: só o @ (o token fica no .env e nunca sai daqui).
     telegram: botDoAgente(a) ? { usuario: botDoAgente(a).usuario } : null,
     contas: contasDe(id),
@@ -60,6 +63,18 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   const criado = (a) => registro[a.id].criadoEm ?? '';
   return { agentes: [...agentes.filter((a) => a.revy), ...agentes.filter((a) => !a.revy).sort((a, b) => criado(a).localeCompare(criado(b)))] };
 }
+
+// Junta `ultima` (hora e prévia da última mensagem) a cada agente. A conversa vem do banco, que pode estar fora:
+// passou de `limite` ms ou falhou, a lista sai igual, sem prévia.
+export async function comUltimas(agentes, buscar, limite = 800) {
+  let por = {}, timer;
+  try {
+    por = await Promise.race([Promise.resolve().then(buscar), new Promise((_, no) => { timer = setTimeout(no, limite); })]) ?? {};
+  } catch { /* banco fora ou lento: sem prévia */ } finally { clearTimeout(timer); }
+  return agentes.map((a) => ({ ...a, ultima: por[a.id] ?? null }));
+}
+
+export const gruposExistentes = (registro) => [...new Set(Object.values(registro).map((a) => textoCurto(a.grupo)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 
 // Opções do formulário de agente: contas que o dono pode dar (mais github/navegador se configurados) e personagens.
 export function opcoesDoAgente({ raiz, env, pessoa }) {
@@ -77,6 +92,8 @@ export function opcoesDoAgente({ raiz, env, pessoa }) {
   if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
   return {
     contas, personagens: [...PERSONAGENS],
+    // Grupos que já existem, para o campo Grupo sugerir (o texto segue livre).
+    grupos: gruposExistentes(lerAgentes(raiz)),
     // Desligado, o formulário esconde a ideia "Desenvolver código" (ela criaria um agente com esteira sem rotas).
     desenvolvedor: moduloLigado('desenvolvedor', raiz),
     ...opcoesDaEsteira(),

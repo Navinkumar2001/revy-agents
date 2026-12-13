@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { horaCurta, organizar, resumo } from './equipe-lista.mjs';
+
+const agora = new Date(2026, 11, 13, 21, 0); // domingo, 13 dez 2026, hora local
+
+test('horaCurta: hoje a hora, ontem, o dia da semana e depois a data', () => {
+  assert.equal(horaCurta(new Date(2026, 11, 13, 20, 24), agora), '20:24');
+  assert.equal(horaCurta(new Date(2026, 11, 13, 7, 5), agora), '07:05');
+  assert.equal(horaCurta(new Date(2026, 11, 12, 23, 59), agora), 'ontem');
+  assert.equal(horaCurta(new Date(2026, 11, 10, 9, 0), agora), 'qui');
+  assert.equal(horaCurta(new Date(2026, 11, 7, 9, 0), agora), 'seg'); // 6 dias
+  assert.equal(horaCurta(new Date(2026, 11, 6, 9, 0), agora), '06/12'); // 7 dias
+  assert.equal(horaCurta(new Date(2026, 10, 3, 9, 0), agora), '03/11');
+  assert.equal(horaCurta(new Date(2026, 11, 13, 22, 30), agora), '22:30'); // relógio adiantado: ainda hoje
+  assert.equal(horaCurta('lixo', agora), '');
+  assert.equal(horaCurta(null, agora), '');
+});
+
+test('horaCurta: aceita o texto ISO que a API devolve', () => {
+  assert.equal(horaCurta(new Date(2026, 11, 13, 20, 24).toISOString(), agora), '20:24');
+});
+
+const ag = (id, grupo, extra = {}) => ({ id, nome: id, grupo, ...extra });
+
+test('organizar: Revy fora dos grupos, soltos depois, grupos em ordem alfabética e criação dentro', () => {
+  const lista = [ag('revy', '', { revy: true }), ag('a', 'Trabalho'), ag('b', ''), ag('c', 'Pessoal'), ag('d', 'Trabalho'), ag('e', 'Ácidos'), ag('f', 'trabalho '), ag('g', undefined)];
+  const o = organizar(lista);
+  assert.equal(o.revy.id, 'revy');
+  assert.deepEqual(o.soltos.map((a) => a.id), ['b', 'g']);
+  assert.deepEqual(o.grupos.map((g) => g.nome), ['Ácidos', 'Pessoal', 'Trabalho']);
+  assert.deepEqual(o.grupos[2].agentes.map((a) => a.id), ['a', 'd', 'f']);
+});
+
+test('organizar: Revy com grupo no registro continua fora; sem Revy ou lista inválida não quebra', () => {
+  const o = organizar([ag('x', 'Loja'), ag('revy', 'Loja', { revy: true })]);
+  assert.equal(o.revy.id, 'revy');
+  assert.deepEqual(o.grupos.map((g) => g.agentes.map((a) => a.id)), [['x']]);
+  assert.equal(organizar([]).revy, null);
+  assert.deepEqual(organizar(undefined), { revy: null, soltos: [], grupos: [] });
+});
+
+test('resumo: a última mensagem (com "Você:" se foi a pessoa) ou o que o agente faz, sem hora', () => {
+  const u = { quando: new Date(2026, 11, 13, 20, 24).toISOString(), texto: 'Fechado', minha: false };
+  assert.deepEqual(resumo({ faz: 'Cuida', ultima: u }, agora), { texto: 'Fechado', hora: '20:24', quando: u.quando });
+  assert.equal(resumo({ faz: 'Cuida', ultima: { ...u, minha: true } }, agora).texto, 'Você: Fechado');
+  assert.deepEqual(resumo({ faz: 'Cuida', ultima: null }, agora), { texto: 'Cuida', hora: '', quando: '' });
+  assert.equal(resumo({ ultima: undefined }, agora).texto, '');
+});

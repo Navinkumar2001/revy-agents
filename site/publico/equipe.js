@@ -1,28 +1,30 @@
-// Tela Equipe: os cartões dos agentes (GET /api/agentes, só o dono) e o que espera o "sim" (GET /api/aprovacoes/pendentes).
+// Tela Equipe: a lista dos agentes (GET /api/agentes, só o dono) e o que espera o "sim" (GET /api/aprovacoes/pendentes).
 import { avatarHtml, ajustarAvatares, FAZ_REVY } from '/personagens.mjs';
 import { decidirPedido, urlDaConversa, tituloDoPedido, quemDecide } from '/decidir-aprovacao.mjs';
-import { iconeFonte, marcaFonte } from '/galaxia.mjs';
+import { organizar, resumo } from '/equipe-lista.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: FAZ_REVY, contas: [] }];
 
-// Uma pastilha por marca: duas contas Gmail viram uma.
-function pastilhas(contas) {
-  const vistos = new Set();
-  return contas.filter((c) => !vistos.has(c.toolkit) && vistos.add(c.toolkit)).map((c) => {
-    const m = marcaFonte(c.toolkit, undefined, c.marca), t = esc(c.toolkit);
-    const miolo = m ? `<svg viewBox="${m.vb}" aria-hidden="true">${m.miolo}</svg>` : `<svg viewBox="0 0 24 24" aria-hidden="true" class="inline-icon">${iconeFonte(c.toolkit)}</svg>`;
-    return `<span class="brand-chip${m?.clara ? ' light' : ''}" title="${t}">${miolo}</span>`;
-  }).join('');
+const ENGRENAGEM = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/></svg>';
+
+// Uma linha da lista: o link da conversa e o da engrenagem são irmãos, nunca um dentro do outro.
+function linha(a, n, { destaque = false, configurar = true, agora }) {
+  const r = resumo(a, agora);
+  const papel = typeof a.papel === 'string' && a.papel ? `<span class="eq-papel">${esc(a.papel)}</span>` : '';
+  const hora = r.hora ? `<time class="eq-hora" datetime="${esc(r.quando)}">${esc(r.hora)}</time>` : '';
+  const cracha = n ? `<span class="eq-cracha"><span aria-hidden="true">${n}</span><span class="so-leitor">${n} ${n === 1 ? 'pedido esperando' : 'pedidos esperando'} você</span></span>` : '';
+  const engrenagem = configurar ? `<a class="eq-config" href="/agente?id=${encodeURIComponent(a.id)}" aria-label="Configurar ${esc(a.nome)}" title="Configurar">${ENGRENAGEM}</a>` : '';
+  return `<li class="eq-item${destaque ? ' eq-revy' : ''}"><a class="eq-link" href="/conversa?agente=${encodeURIComponent(a.id)}">${avatarHtml(a, destaque ? 64 : 48, 'deco')}<span class="eq-nome"><b>${esc(a.nome)}</b>${papel}</span>${hora}<span class="eq-previa${r.hora ? '' : ' eq-faz'}">${esc(r.texto)}</span>${cracha}</a>${engrenagem}</li>`;
 }
 
-const ESTADO = { ok: { t: 'tudo certo', k: 'st-ok' }, espera: { t: 'espera você', k: 'st-espera' } };
-
-function cartao(a, i, n) {
-  const est = ESTADO[n ? 'espera' : 'ok'];
-  const contas = Array.isArray(a.contas) && a.contas.length ? `<span class="contas" aria-label="Contas que usa">${pastilhas(a.contas)}</span>` : '';
-  const config = lista === SO_REVY ? '' : `<a class="ag-config" href="/agente?id=${encodeURIComponent(a.id)}" aria-label="Configurar ${esc(a.nome)}" title="Configurar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/></svg></a>`;
-  return `<div class="ag-caixa" data-i="${i}">${config}<a class="ag vidro" href="/conversa?agente=${encodeURIComponent(a.id)}" data-i="${i}">${n ? `<span class="cracha" aria-label="${n} esperando você">${n}</span>` : ''}${avatarHtml(a, 160)}<b>${esc(a.nome)}</b><span class="faz">${esc(a.faz || '')}</span>${contas}<span class="tag ${est.k}"><i class="ponto"></i>${est.t}</span></a></div>`;
+function listaHtml(agentes, contagem, agora) {
+  const { revy, soltos, grupos } = organizar(agentes);
+  const cfg = { configurar: !soColaborador, agora };
+  const l = (a, extra) => linha(a, contagem[a.id] || 0, { ...cfg, ...extra });
+  const topo = [revy && l(revy, { destaque: true }), ...soltos.map((a) => l(a))].filter(Boolean);
+  return (topo.length ? `<ul class="eq-lista">${topo.join('')}</ul>` : '')
+    + grupos.map((g, i) => `<section class="eq-grupo" aria-labelledby="eq-g${i}"><h2 id="eq-g${i}">${esc(g.nome)}</h2><ul class="eq-lista">${g.agentes.map((a) => l(a)).join('')}</ul></section>`).join('');
 }
 
 async function agentes() {
@@ -75,15 +77,15 @@ const equipe = document.getElementById('equipe'), espera = document.getElementBy
 const [lista, todas, doQuadro] = await Promise.all([agentes(), pendentes(), esperandoCards()]);
 let abertas = todas;
 const porId = Object.fromEntries(lista.map((a) => [a.id, a]));
-// Só o dono cria agente: com a lista de verdade o cartão "Novo agente" aparece; colaborador (só a Revy) não o vê.
-equipe.querySelector('.novo').hidden = lista === SO_REVY;
+// Só o dono cria agente (e configura): com a lista de verdade o "+" aparece; colaborador (só a Revy) não o vê.
+const soColaborador = lista === SO_REVY;
+document.getElementById('novo-agente').hidden = soColaborador;
 const dono = (p) => p.agente || 'revy';
 
 function desenhar() {
   const contagem = {};
   for (const p of abertas) contagem[dono(p)] = (contagem[dono(p)] || 0) + 1;
-  equipe.querySelectorAll('.ag-caixa').forEach((e) => e.remove());
-  equipe.insertAdjacentHTML('afterbegin', lista.map((a, i) => cartao(a, i, contagem[a.id] || 0)).join(''));
+  equipe.innerHTML = listaHtml(lista, contagem, new Date());
   const cardsEsperando = doQuadro.filter((i) => i && FRASE_CARD[i.tipo]).map((i) => {
     const a = document.createElement('a');
     a.className = 'aviso vidro card-esperando'; a.href = `/conversa?abrir=${encodeURIComponent(i.conversa ?? '')}`;
@@ -96,7 +98,7 @@ function desenhar() {
   espera.innerHTML = abertas.length ? abertas.map((p) => {
     const a = porId[dono(p)] ?? { id: 'revy', nome: 'Agente apagado', personagem: 'revy' };
     const alheio = Boolean(p.aprovador); // pedido de um colaborador: quem decide é o dono, e ele não abre a conversa do outro (o do agente delegado, `delegado`, também não tem conversa aberta aqui)
-    const aguarda = alheio && lista === SO_REVY; // o colaborador vê o próprio pedido; decidir daria 403
+    const aguarda = alheio && soColaborador; // o colaborador vê o próprio pedido; decidir daria 403
     const titulo = tituloDoPedido(p, a.nome);
     const acoes = aguarda ? `<small>Esperando ${esc(quemDecide(p))} decidir</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">Aceitar</button><button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">Recusar</button>${alheio || p.caminho === 'delegado' ? '' : `<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Abrir conversa</a>`}`;
     return `<section class="aviso vidro" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 44, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p><div class="acoes">${acoes}</div></div></section>`;
@@ -104,7 +106,7 @@ function desenhar() {
   espera.append(...cardsEsperando);
   const total = abertas.length + cardsEsperando.length, n = document.getElementById('espera-n');
   n.hidden = !total; n.textContent = total; n.setAttribute('aria-label', `${total} ${total === 1 ? 'pedido' : 'pedidos'}`);
-  ajustarAvatares(); for (const c of equipe.querySelectorAll(".ag-caixa[data-i] a.ag")) c.style.setProperty("--i", c.dataset.i);
+  ajustarAvatares();
 }
 desenhar();
 

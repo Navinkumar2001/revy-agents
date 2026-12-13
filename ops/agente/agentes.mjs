@@ -9,7 +9,7 @@ export const REVY = "revy";
 export const PERSONAGENS = Object.freeze(["revy", "carreira", "trabalho", "financas", "prospeccao", "ideias", "atendimento", "agenda", "vendas", "divulgacao"]);
 export const CONTAS_ESPECIAIS = Object.freeze(["github", "navegador", "timesheet"]);
 
-const LIMITES = { nome: 40, faz: 160, instrucoes: 4000 };
+const LIMITES = { nome: 40, faz: 160, instrucoes: 4000, papel: 20, grupo: 30 };
 const ID_AGENTE = /^[a-z](?:[a-z0-9]|-(?=[a-z0-9]))*$/;
 const REVY_PADRAO = { nome: "Revy", personagem: "revy", faz: "", instrucoes: "", contas: "todas", semContas: [] };
 
@@ -66,7 +66,16 @@ export function validarAgente(dados) {
   for (const c of dados.contas)
     if (typeof c !== "string" || !(CONTAS_ESPECIAIS.includes(c) || ID_CONTA.test(c))) throw erro(400, `Conta inválida: ${String(c)}.`);
   const esteira = dados.esteira !== undefined ? { esteira: validarEsteira(dados.esteira) } : {};
-  return { nome, personagem: dados.personagem, faz, instrucoes, contas: [...new Set(dados.contas)], ...esteira };
+  // Etiqueta curta e grupo da lista da Equipe: opcionais, uma linha só; vazio fica fora do registro.
+  const curto = (campo, rotulo) => {
+    if (dados[campo] === undefined) return {};
+    const t = texto(campo, rotulo, false).replace(/\s+/g, " ");
+    return t ? { [campo]: t } : {};
+  };
+  // `aprende`: grava sozinho as preferências de quem fala com ele. O agente da esteira não tem essa chave.
+  if (dados.aprende !== undefined && typeof dados.aprende !== "boolean") throw erro(400, "A chave 'Aprende com você' deve ser ligada ou desligada.");
+  const aprende = dados.aprende === true && dados.esteira === undefined ? { aprende: true } : {};
+  return { nome, personagem: dados.personagem, faz, instrucoes, contas: [...new Set(dados.contas)], ...curto("papel", "O papel"), ...curto("grupo", "O grupo"), ...aprende, ...esteira };
 }
 
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -129,6 +138,10 @@ export function salvarAgente(raiz, id, dados) {
   if (dados?.esteira !== undefined && dados.esteira.freios === undefined && gravado[id]?.esteira?.freios !== undefined) novo.esteira = { ...novo.esteira, freios: esteiraLida(id, gravado[id].esteira).freios };
   // O bot do Telegram é ligado por definirBot, não pelo formulário: salvar sem `telegram` não o apaga.
   if (id !== REVY && gravado[id]?.telegram !== undefined) novo.telegram = gravado[id].telegram;
+  // Quem não manda papel, grupo ou `aprende` não os apaga; a Revy fica fora dos grupos.
+  for (const campo of ["papel", "grupo", "aprende"]) if (dados?.[campo] === undefined && gravado[id]?.[campo] !== undefined) novo[campo] = gravado[id][campo];
+  if (id === REVY) delete novo.grupo;
+  if (novo.esteira !== undefined) delete novo.aprende;
   const semContas = dados?.semContas !== undefined ? validarSemContas(dados.semContas) : semContasLidas(gravado[REVY]?.semContas);
   const agente = id === REVY ? { ...novo, contas: "todas", semContas } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}), ...(gravado[id].faltaSeApresentar === true ? { faltaSeApresentar: true, ...(gravado[id].apresentacaoIniciadaEm !== undefined ? { apresentacaoIniciadaEm: gravado[id].apresentacaoIniciadaEm } : {}) } : {}) };
   const arquivo = gravar(raiz, { ...gravado, [id]: agente });

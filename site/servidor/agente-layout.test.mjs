@@ -24,7 +24,7 @@ async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvol
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
   // gmail_x é de outra pessoa: o agente a guarda, mas ela não está nas opções que a Ana pode dar.
   await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: { gmail_a: { toolkit: 'gmail', dona: 'ana', apelido: 'pessoal' }, gmail_x: { toolkit: 'gmail', dona: 'bia', apelido: 'da Bia' } } }));
-  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: ['gmail_a', 'gmail_x', 'navegador'], criadoEm: '2026-12-01T00:00:00.000Z' },
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', papel: 'Contadora', grupo: 'Trabalho', faz: 'Cuida do dinheiro.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: ['gmail_a', 'gmail_x', 'navegador'], criadoEm: '2026-12-01T00:00:00.000Z' },
     desenvolvedor: { nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Leva um pedido até a PR.', instrucoes: '', contas: [], criadoEm: '2026-12-02T00:00:00.000Z', esteira: { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] } } } })); // `repos` de antes de 11 dez: ignorado, sai no Salvar
   await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true });
   await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'github.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" fill="#000"/></svg>');
@@ -545,4 +545,51 @@ test('Telegram a 390 e a 1440: sem rolagem horizontal no passo guiado nem conect
     await bloco.getByText('Conectado: @financas_k3f9_bot').waitFor();
     m = await largo(); assert.ok(m.sw <= m.vw && m.r <= m.vw, `${largura}: conectado passa da tela`);
   }
+});
+
+test('Novo: Papel e Grupo perto do nome, com dica, sugestão dos grupos que existem, e vão no Criar', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
+  await p.waitForSelector('.agente-form .ideias-rapidas');
+  const papel = p.getByLabel('Papel'), grupo = p.getByLabel('Grupo');
+  assert.equal(await papel.getAttribute('maxlength'), '20');
+  assert.equal(await grupo.getAttribute('maxlength'), '30');
+  assert.match(await p.locator('#af-papel-dica').textContent(), /Etiqueta curta/);
+  assert.match(await p.locator('#af-grupo-dica').textContent(), /mesmo grupo/);
+  assert.equal(await grupo.getAttribute('list'), 'af-grupos');
+  assert.deepEqual(await p.locator('#af-grupos option').evaluateAll(l => l.map(o => o.value)), ['Trabalho']);
+  // Perto do nome: na mesma coluna, logo depois do "O que ele faz", antes das instruções.
+  const y = async (l) => (await l.boundingBox()).y;
+  assert.ok(await y(papel) > await y(p.locator('[data-af=faz]')) && await y(papel) < await y(p.locator('[data-af=instrucoes]')));
+  await p.locator('[data-af=nome]').fill('Compras');
+  await papel.fill('Comprador'); await grupo.fill('Loja');
+  await p.locator('#criar').click();
+  await p.waitForURL(/\/conversa\?agente=/);
+  assert.equal(posts[0].corpo.dados.papel, 'Comprador'); assert.equal(posts[0].corpo.dados.grupo, 'Loja');
+});
+
+test('Configurar: Papel e Grupo vêm preenchidos e salvam; a Revy não tem o campo Grupo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agente?id=financas' });
+  await p.waitForSelector('.agente-form [data-af=nome]');
+  assert.equal(await p.getByLabel('Papel').inputValue(), 'Contadora');
+  assert.equal(await p.getByLabel('Grupo').inputValue(), 'Trabalho');
+  await p.getByLabel('Papel').fill('Analista'); await p.getByLabel('Grupo').fill('');
+  await p.locator('#salvar').click();
+  await p.waitForFunction(() => document.querySelector('#salvar').disabled === false || document.querySelector('#avisos').textContent.length > 0);
+  await p.waitForTimeout(300);
+  const salvo = posts.find(x => x.rota === 'salvar');
+  assert.equal(salvo.corpo.dados.papel, 'Analista'); assert.equal(salvo.corpo.dados.grupo, '');
+  const revy = await subir(t, { caminho: '/agente?id=revy' });
+  await revy.p.waitForSelector('.agente-form [data-af=nome]');
+  assert.equal(await revy.p.getByLabel('Papel').count(), 1);
+  assert.equal(await revy.p.locator('[data-af=grupo]').count(), 0);
+  assert.equal(await revy.p.getByLabel('Grupo').count(), 0);
+});
+
+test('foto novo-agente-campos', { skip: !CHROME || !process.env.FOTOS, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agentes/novo', largura: 1440, altura: 1000, escuro: true });
+  await p.waitForSelector('.agente-form .ideias-rapidas');
+  await p.getByRole('button', { name: 'Organizar minha agenda' }).click();
+  await p.getByLabel('Papel').fill('Secretária'); await p.getByLabel('Grupo').fill('Trab');
+  await p.waitForTimeout(400);
+  await p.screenshot({ path: join(process.env.FOTOS, 'inicio-novo-agente.png') });
 });
