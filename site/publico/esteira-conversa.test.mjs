@@ -90,6 +90,9 @@ test('qaHtml: texto do arquivo entra escapado; sem critério e sem print não h�
   assert.doesNotMatch(html, /<img /); assert.doesNotMatch(html, /<script/);
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/); assert.match(html, /&lt;script&gt;/);
   assert.equal(qaHtml({ criterios: [], prints: [], numero: 7 }), '');
+  // Rodada nova sem critério ainda, com os prints da anterior: só o link, sem contagem de zero.
+  const soPrints = qaHtml({ criterios: [], prints: PRINTS12, numero: 7 });
+  assert.doesNotMatch(soPrints, /0 de 0|<details/); assert.match(soPrints, /Ver prints \(12\)/);
 });
 
 test('achadosHtml: nada grave, problemas para corrigir e nada a corrigir, no singular e no plural', () => {

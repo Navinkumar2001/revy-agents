@@ -633,9 +633,9 @@ function escolherProjeto(slug) {
 }
 let grudado = true;
 const pertoDoFim = () => { const c = $('conversa'); return c.scrollHeight - c.scrollTop - c.clientHeight < 80; };
-// Com o campo em foco e algo escrito (ou o teclado aberto), a conversa não se mexe sozinha: o texto novo avisa pelo botão.
-const tecladoAberto = () => Boolean(window.visualViewport) && window.visualViewport.height < window.innerHeight - 120;
-const escrevendo = () => document.activeElement === $('pedido') && ($('pedido').value.trim() !== '' || tecladoAberto());
+// Com algo escrito no campo em foco, a conversa não se mexe sozinha: o texto novo avisa pelo botão. Campo vazio é quem mandou
+// e espera a resposta: ela rola até aparecer.
+const escrevendo = () => document.activeElement === $('pedido') && $('pedido').value.trim() !== '';
 function rolar(forcar = false) {
   const c = $('conversa');
   if (forcar) grudado = true;

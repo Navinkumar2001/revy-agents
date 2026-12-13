@@ -73,8 +73,10 @@ export function qaHtml({ criterios, prints, numero, aberto, todos = false } = {}
   const frase = falhas.length ? `QA: ${falhas.length} de ${lista.length} ${plural(falhas.length, 'falhou', 'falharam')}` : `QA: ${lista.length} de ${lista.length} ${plural(lista.length, 'passou', 'passaram')}`;
   const itens = mostrados.map((c) => `<li class="es-criterio ${c.passou ? 'passou' : 'falhou'}"><span class="es-marca-q" aria-label="${c.passou ? 'Passou' : 'Falhou'}">${c.passou ? '✓' : '✗'}</span><div class="es-criterio-txt"><strong>C${escapar(c.numero ?? '')} ${escapar(c.titulo ?? '')}</strong>${c.evidencia ? `<span class="es-evidencia">${escapar(c.evidencia)}</span>` : ''}</div></li>`).join('');
   const corpo = `${itens ? `<ul class="es-criterios">${itens}</ul>` : ''}${falhas.length && !todos && lista.length > falhas.length ? verTodos(lista.length) : ''}`;
+  // Rodada nova ainda sem critério (o qa.md anterior já foi guardado): só o link dos prints que existem.
   const link = imagens.length ? `<a class="es-link-prints" href="/card/${encodeURIComponent(numero)}/prints" target="_blank" rel="noopener noreferrer">Ver prints (${imagens.length})</a>` : '';
-  return `<div class="es-recolhe es-qa"><details${aberto ?? falhas.length > 0 ? ' open' : ''}>${linha(!falhas.length, frase)}${corpo}</details>${link}</div>`;
+  if (!lista.length) return `<div class="es-recolhe es-qa"><p class="es-simples"><span class="es-frase">Prints do teste</span></p>${link}</div>`;
+  return `<div class="es-recolhe es-qa${link ? ' com-link' : ''}"><details${aberto ?? falhas.length > 0 ? ' open' : ''}>${linha(!falhas.length, frase)}${corpo}</details>${link}</div>`;
 }
 
 // Tela proposta do Design: só um link para o design.html do card, que abre em outra aba. A rota manda a CSP sandbox dela, então a
