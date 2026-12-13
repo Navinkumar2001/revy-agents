@@ -12,6 +12,8 @@ import { registroEmMemoria, conferir } from '../../ops/aprovacao/aprovacao.mjs';
 import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
+// Sem `conversas`, o servidor leria o banco de verdade da máquina (a última mensagem real); aqui ele é o "sem banco".
+delete process.env.BRAIN_DB_URL;
 
 async function subir(t, { marcas = false, dono = true, largura = 1280, altura = 900, rotas, semear, agentes, conversas, escuro = false, tema } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'equipe-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
