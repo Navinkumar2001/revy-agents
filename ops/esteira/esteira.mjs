@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { lerAgentes } from "../agente/agentes.mjs";
 import { ehClaudeCodeOpencode } from "../agente/modelo.mjs";
 import { contaEfetiva, lerContas, pastaDaConta, prepararPastaDoOpencode } from "../claude-code/contas.mjs";
@@ -27,7 +27,7 @@ import {
   pronta, seguinte, semDescartados, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
-import { apagarPerfilQueSobrou, instrucoesDoProjeto, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
+import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, instrucoesDoProjeto, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
 import { numeroDaPR } from "./vigia.mjs";
 import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
 
@@ -39,6 +39,13 @@ export const PERGUNTA_EXPIROU = "A pergunta expirou sem resposta. Clique em Reto
 export const PERGUNTA_DO_REPO = "Em qual repo é este pedido?";
 const PREFIXO_DO_REPO = "repo-";
 const REPO_INVALIDO = "Escreva o repo como dono/nome.";
+const REPO_NAO_ACHEI = "Não achei esse repo. Escreva o nome dele, dono/nome ou o link do GitHub.";
+const REPO_REPETIDO = (slugs) => `Há mais de um repo com esse nome: ${slugs.join(", ")}. Escreva dono/nome.`;
+// Nome solto na resposta ("meu-app"): procurado nos repos do card e do GitHub, nunca mandado ao gh.
+const NOME_SOLTO = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
+const MAX_REPOS_NA_PERGUNTA = 6;
+const CARD_CANCELADO = "Este card foi cancelado. Abra uma Nova conversa para mandar outro pedido.";
+const CARD_FEITO = "Este card já terminou. Abra uma Nova conversa para mandar outro pedido.";
 const JA_TEM_REPO = "Este card já tem repo.";
 const SEM_REPO = "Escolha o repo do card antes.";
 const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
@@ -336,8 +343,9 @@ export function criarEsteira({
     return r.depois;
   };
   const anotar = (numero, tipo, dados) => evento(banco, numero, tipo, dados).catch((e) => console.error(`esteira: evento ${tipo} do card ${numero} falhou: ${e.message}`));
-  const naConversa = async (card, role, texto) => {
-    try { await conversas.registrar(card.pessoa, { id: card.conversa, agente: card.agente, mensagens: [{ role, texto: mascarar(texto, segredos()) }] }); }
+  const nomesDe = (anexos) => (anexos?.length ? { anexos: anexos.map((a) => ({ nome: basename(a) })) } : {});
+  const naConversa = async (card, role, texto, anexos = []) => {
+    try { await conversas.registrar(card.pessoa, { id: card.conversa, agente: card.agente, mensagens: [{ role, texto: mascarar(texto, segredos()), ...nomesDe(anexos) }] }); }
     catch (e) { console.error(`esteira: conversa do card ${card.numero} não gravou: ${e.message}`); }
   };
 
@@ -573,7 +581,7 @@ export function criarEsteira({
       const inicial = pedidoDaEtapa({
         card: gravado, etapa, pasta, comandos: cmds?.checagem ? { checagem: cmds.checagem, preparo: cmds.preparo } : null, mensagens, retorno, descartados,
         ligadas: ligadasDe(gravado.agente), padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior,
-        instrucoes: instrucoesDoProjeto(raiz, gravado.projeto),
+        instrucoes: instrucoesDoProjeto(raiz, gravado.projeto), anexos: anexosDoCard(raiz, numero),
         ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos) }),
       });
       let pedido = texto ?? inicial;
@@ -1143,7 +1151,7 @@ export function criarEsteira({
 
   // O repo do card: o do corpo; senão, o único que o pedido nomeia; senão, nenhum, e o card nasce com a pergunta do repo
   // no diário, sem vaga e sem grill. `conta`, `modelo` e `esforco` ficam no card até o fim; o DeepSeek não usa conta.
-  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null }) {
+  async function criarCard({ pessoa, agente, repo = null, pedido, conta = null, modelo = null, esforco = null, anexos = [] }) {
     if (typeof pessoa !== "string" || !pessoa) throw erro(400, "Pessoa inválida.");
     const esteira = typeof agente === "string" ? esteiraDe(agente) : null;
     if (!esteira) throw erro(400, "Este agente não tem esteira.");
@@ -1161,7 +1169,7 @@ export function criarEsteira({
       const conhecidos = [...usados.map((r) => r.split("/")[0]), ...(lerCliente(raiz).esteira?.donosMain ?? [])];
       const candidatos = reposDoPedido(pedido, { conhecidos });
       if (candidatos.length === 1) slug = candidatos[0];
-      else opcoes = [...usados, ...candidatos];
+      else opcoes = [...usados, ...candidatos, ...(await reposRecentes()).slice(0, MAX_REPOS_NA_PERGUNTA)];
     }
     if (slug) slug = await conferirRepo(slug);
     const { projeto, outros } = slug ? projetoDoRepo(raiz, slug) : { projeto: null, outros: [] };
@@ -1176,8 +1184,9 @@ export function criarEsteira({
       const escolhida = semConta ? { conta: null, aviso: null } : contaEfetiva({ registro: lerContas(raiz), escolhida: conta ?? undefined });
       const titulo = pedido.trim().split(/\r?\n/)[0].trim().slice(0, 70);
       const conversa = randomUUID();
-      await conversas.registrar(pessoa, { id: conversa, agente, titulo, mensagens: [{ role: "user", texto: pedido }] });
+      await conversas.registrar(pessoa, { id: conversa, agente, titulo, mensagens: [{ role: "user", texto: pedido, ...nomesDe(anexos) }] });
       card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa });
+      guardarAnexos(raiz, card.numero, anexos);
       if (escolhida.aviso) await anotar(card.numero, "aviso", { texto: escolhida.aviso });
       if (slug) await avisosDoRepo(card, outros);
       else await evento(banco, card.numero, "pergunta", { id: `${PREFIXO_DO_REPO}${randomUUID()}`, painel: true, perguntas: [perguntaDoRepo(opcoes)] });
@@ -1190,6 +1199,19 @@ export function criarEsteira({
     return (await iniciar(card, "grill")) ?? (await lerCard(banco, card.numero));
   }
 
+  const reposRecentes = async () => { try { return (await ciclo.reposRecentes?.()) ?? []; } catch { return []; } };
+  // "meu-app" → "dono/meu-app": o nome, sem diferenciar maiúscula, nos repos já usados e nos que o gh alcança. Um só, vale.
+  async function repoPeloNome(card, escrito) {
+    const nome = typeof escrito === "string" ? escrito.trim().toLowerCase() : "";
+    if (!NOME_SOLTO.test(nome)) return null;
+    const achados = new Map();
+    for (const slug of [...(await reposUsados(banco, { agente: card.agente })), ...(await reposRecentes())]) {
+      if (slug.split("/")[1]?.toLowerCase() === nome) achados.set(slug.toLowerCase(), slug);
+    }
+    if (achados.size > 1) throw erro(400, REPO_REPETIDO([...achados.values()]));
+    return [...achados.values()][0] ?? null;
+  }
+
   // A resposta da pergunta do repo. Nada é gravado antes de o repo passar pelo gh e de a vaga com o dono ficar reservada:
   // o erro deixa a pergunta aberta. Depois, a resposta, o repo e o projeto entram no card e o grill abre.
   async function escolherRepo({ numero, id, respostas }) {
@@ -1198,8 +1220,9 @@ export function criarEsteira({
     if (!(await eventos(banco, numero)).some((e) => e.tipo === "pergunta" && e.dados?.id === id)) throw erro(400, "Essa pergunta não existe neste card.");
     if (card.estado !== "grill" || card.repo != null) throw erro(409, JA_TEM_REPO);
     const valores = Object.values(respostas);
-    const pedido = repoDaResposta(Object.hasOwn(respostas, PERGUNTA_DO_REPO) ? respostas[PERGUNTA_DO_REPO] : valores.length === 1 ? valores[0] : null);
-    if (!pedido) throw erro(400, REPO_INVALIDO);
+    const escrito = Object.hasOwn(respostas, PERGUNTA_DO_REPO) ? respostas[PERGUNTA_DO_REPO] : valores.length === 1 ? valores[0] : null;
+    const pedido = repoDaResposta(escrito) ?? (await repoPeloNome(card, escrito));
+    if (!pedido) throw erro(400, REPO_NAO_ACHEI);
     const slug = await conferirRepo(pedido);
     const { projeto, outros } = projetoDoRepo(raiz, slug);
     // A reserva fica na chave do card (como a do tique): o iniciar a recebe em `substituir`. Duas respostas juntas: a
@@ -1289,14 +1312,29 @@ export function criarEsteira({
     return { entregue: false, guardada: true };
   }
 
-  async function mensagem({ numero, texto, agora: jaNaHora = false }) {
+  async function mensagem({ numero, texto, agora: jaNaHora = false, anexos = [] }) {
     numero = numeroDoCard(numero);
     if (typeof texto !== "string" || !texto.trim() || texto.length > LIMITE_MENSAGEM) throw erro(400, "Texto inválido.");
-    const entregue = entregarViva(numero, texto, { agora: jaNaHora === true });
     const card = await lerCard(banco, numero);
     if (!card) throw erro(404, "Card não encontrado.");
-    if (!entregue) await anotar(numero, "mensagem", { texto });
-    await naConversa(card, "user", texto);
+    // Card terminado não tem quem leia: recusa, em vez de guardar uma mensagem que ninguém responde.
+    if (card.estado === "cancelado") throw erro(409, CARD_CANCELADO);
+    if (card.estado === "feito") throw erro(409, CARD_FEITO);
+    // Com a pergunta do repo aberta, nada mais roda: o que o dono escreve no campo da conversa é a resposta dela.
+    if (card.estado === "grill" && card.repo == null) {
+      const aberta = (await eventos(banco, numero)).findLast((e) => e.tipo === "pergunta" && String(e.dados?.id ?? "").startsWith(PREFIXO_DO_REPO));
+      if (aberta) {
+        guardarAnexos(raiz, numero, anexos);
+        const r = await escolherRepo({ numero, id: aberta.dados.id, respostas: { [PERGUNTA_DO_REPO]: texto.trim() } });
+        await naConversa(card, "user", texto, anexos);
+        return r;
+      }
+    }
+    const copias = guardarAnexos(raiz, numero, anexos);
+    const completo = copias.length ? `${texto}\n\nAnexos (abra com Read):\n${copias.map((c) => `- ${c}`).join("\n")}` : texto;
+    const entregue = entregarViva(numero, completo, { agora: jaNaHora === true });
+    if (!entregue) await anotar(numero, "mensagem", { texto: completo });
+    await naConversa(card, "user", texto, anexos);
     return { entregue };
   }
 

@@ -639,6 +639,15 @@ test('alcancaRepo: permissão, arquivado e o slug do GitHub (nameWithOwner), pú
   assert.deepEqual(await torto.alcancaRepo('outra/x'), { ok: true, privado: false, dono: 'outra', permissao: null, arquivado: false, slug: 'outra/x' });
 });
 
+test('reposRecentes: só os que aceitam push e não arquivados, na ordem do GitHub; gh falhando dá lista vazia', async (t) => {
+  const c = tudo(t);
+  const com = (r) => criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async () => r });
+  const push = { push: true };
+  const lista = [{ full_name: 'acme/b', permissions: push }, { full_name: 'acme/velho', permissions: push, archived: true }, { full_name: 'x/leitura', permissions: { push: false } }, { full_name: 'acme/a', permissions: push }, null];
+  assert.deepEqual(await com({ status: 0, stdout: JSON.stringify(lista), stderr: '' }).reposRecentes(), ['acme/b', 'acme/a']);
+  for (const r of [{ status: 1, stdout: '', stderr: 'x' }, { status: 0, stdout: 'não é json', stderr: '' }, { status: 0, stdout: '{}', stderr: '' }]) assert.deepEqual(await com(r).reposRecentes(), []);
+});
+
 test('alcancaRepo: slug hostil não chega ao gh; nameWithOwner ausente ou torto vira erro', async (t) => {
   const c = tudo(t);
   let chamou = 0;

@@ -265,7 +265,7 @@ test("responder a pergunta do repo: inválido e sem push dão 400 sem gravar nad
   const { dados: { id } } = await perguntaDoRepo(banco, card.numero);
   const responder = (respostas) => m.esteira.responder({ numero: card.numero, id, respostas });
   for (const texto of ["a/../b", "-x/y", "git@evil:x/y", "https://gitlab.com/acme/app", ""]) {
-    await assert.rejects(responder({ Outro: texto }), (e) => e.status === 400 && e.message === "Escreva o repo como dono/nome.", texto);
+    await assert.rejects(responder({ Outro: texto }), (e) => e.status === 400 && /^Não achei esse repo/.test(e.message), texto);
   }
   assert.deepEqual(m.alcances, []);
   await assert.rejects(responder({ [PERGUNTA_DO_REPO]: "acme/app" }), (e) => e.status === 400 && e.message === "O GitHub do servidor não pode empurrar para acme/app (permissão: READ).");
@@ -289,6 +289,55 @@ test("responder a pergunta do repo: inválido e sem push dão 400 sem gravar nad
   await m.esteira.cancelar(card.numero);
   await m.esteira.ocioso();
   assert.equal(m.chamadas.length, 1, "o grill rodou uma vez");
+});
+
+test("pergunta do repo: oferece os repos do GitHub e aceita só o nome, pelo formulário ou pelo campo da conversa", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const recentes = ["acme/motor", "acme/site", "outra/site"];
+  const m = montar(t, banco, { rodar: { grill: nunca }, ciclo: { reposRecentes: async () => recentes, alcancaRepo: async (slug) => ({ ...ALCANCA, slug }) } });
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: null });
+  const p = await perguntaDoRepo(banco, card.numero);
+  assert.deepEqual(p.dados.perguntas[0].options, recentes.map((label) => ({ label })));
+  const formulario = (texto) => m.esteira.responder({ numero: card.numero, id: p.dados.id, respostas: { [PERGUNTA_DO_REPO]: texto } });
+  await assert.rejects(formulario("nao-existe"), (e) => e.status === 400 && /^Não achei esse repo/.test(e.message));
+  await assert.rejects(formulario("site"), (e) => e.status === 400 && /acme\/site, outra\/site/.test(e.message));
+  // Pelo campo da conversa: o que não é repo volta como erro e não fica guardado em silêncio.
+  await assert.rejects(m.esteira.mensagem({ numero: card.numero, texto: "oi continua" }), (e) => e.status === 400);
+  assert.equal((await tipos(banco, card.numero, "mensagem")).length, 0);
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: " Motor " }), { entregue: true, reaberta: true });
+  await ate(() => m.chamadas.length === 1);
+  assert.equal((await lerCard(banco, card.numero)).repo, "acme/motor");
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+});
+
+test("mensagem para card cancelado ou feito: 409 dizendo o que fazer, sem gravar nada", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  for (const [estado, frase] of [["cancelado", /foi cancelado/], ["feito", /já terminou/]]) {
+    const card = await cardEm(m, banco, { estado });
+    await assert.rejects(m.esteira.mensagem({ numero: card.numero, texto: "oi" }), (e) => e.status === 409 && frase.test(e.message));
+    assert.equal((await tipos(banco, card.numero, "mensagem")).length, 0);
+  }
+  assert.equal(m.regs.length, 0);
+});
+
+test("anexos do pedido e da mensagem: copiados para a pasta do card, citados no pedido da etapa e na conversa", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { grill: nunca } });
+  const foto = join(m.raiz, "recebido-2026-12-13-foto.png"), outra = join(m.raiz, "recebido-2026-12-13-outra.png");
+  writeFileSync(foto, "a"); writeFileSync(outra, "b");
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: null, anexos: [foto] });
+  assert.deepEqual(m.regs[0][1].mensagens[0].anexos, [{ nome: "recebido-2026-12-13-foto.png" }]);
+  await m.esteira.mensagem({ numero: card.numero, texto: "acme/app", anexos: [outra] });
+  await ate(() => m.chamadas.length === 1);
+  for (const nome of ["recebido-2026-12-13-foto.png", "recebido-2026-12-13-outra.png"]) {
+    const copia = join(m.raiz, "estado", "esteira", String(card.numero), "anexos", nome);
+    assert.ok(existsSync(copia), nome);
+    assert.ok(m.chamadas[0].texto.includes(copia), nome);
+  }
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
 });
 
 test("responder a pergunta do repo com o banco caindo ao gravar o repo: a resposta sai do registro e a pergunta segue aberta", { skip: semBanco }, async (t) => {
@@ -726,8 +775,9 @@ test("mensagem: com a etapa viva entra no turno (agora interrompe antes); com o 
   assert.ok(m.regs.some(([, c]) => c.mensagens[0].role === "user" && c.mensagens[0].texto === "use CSV"));
   await m.esteira.cancelar(card.numero);
   await m.esteira.ocioso();
-  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "guardada" }), { entregue: false });
-  assert.deepEqual((await tipos(banco, card.numero, "mensagem")).map((e) => e.dados.texto), ["guardada"]);
+  const parado = await cardEm(m, banco, { estado: "travou" });
+  assert.deepEqual(await m.esteira.mensagem({ numero: parado.numero, texto: "guardada" }), { entregue: false });
+  assert.deepEqual((await tipos(banco, parado.numero, "mensagem")).map((e) => e.dados.texto), ["guardada"]);
 });
 
 test("aprovar leva a na-fila na etapa dev; pedir mudança roda produto de novo com o texto", { skip: semBanco }, async (t) => {
