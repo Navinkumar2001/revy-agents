@@ -71,23 +71,19 @@ test('discordanciaHtml: o motivo do Dev e os dois botões com data-decisao', () 
   assert.match(html, /Por quê/);
 });
 
-test('designHtml: iframe com sandbox só allow-scripts, a rota do design e o link para abrir em tela cheia', () => {
+test('designHtml: só um link para a rota do design, em outra aba, sem iframe', () => {
   const html = designHtml(7);
-  const tpl = html.match(/<iframe [^>]*>/)?.[0] ?? '';
-  assert.match(tpl, / sandbox="allow-scripts"/);
-  assert.match(tpl, / src="\/api\/esteira\/design\?numero=7"/);
-  assert.match(tpl, / title="Tela proposta"/);
-  assert.match(tpl, / referrerpolicy="no-referrer"/);
-  assert.match(tpl, / loading="lazy"/);
-  assert.doesNotMatch(html, /allow-same-origin/);
-  assert.match(html, /<a [^>]*href="\/api\/esteira\/design\?numero=7"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*>Abrir em tela cheia<\/a>/);
-  assert.match(texto(html), /Tela proposta/);
+  assert.doesNotMatch(html, /<iframe|<script|sandbox/);
+  assert.match(html, /<a [^>]*href="\/api\/esteira\/design\?numero=7"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
+  assert.equal((html.match(/<a /g) ?? []).length, 1);
+  assert.match(texto(html), /Abrir a tela/);
+  assert.match(texto(html), /Abre em outra aba/);
 });
 
-test('designHtml: a versão da tela entra no src e no link, para o iframe trocar quando o Design reescreve', () => {
-  const html = designHtml(7, 1765400000123);
-  assert.match(html, /<iframe [^>]*src="\/api\/esteira\/design\?numero=7&amp;v=1765400000123"/);
-  assert.match(html, /<a [^>]*href="\/api\/esteira\/design\?numero=7&amp;v=1765400000123"/);
+test('designHtml: a versão da tela entra no link, para ele mudar quando o Design reescreve; o número é escapado', () => {
+  assert.match(designHtml(7, 1765400000123), /<a [^>]*href="\/api\/esteira\/design\?numero=7&amp;v=1765400000123"/);
+  const mau = designHtml('7"><b>', 1);
+  assert.doesNotMatch(mau, /<b>/);
 });
 
 test('comentarioHtml: o texto do terceiro fica como texto, o link só vale para github.com e os botões levam o id', () => {

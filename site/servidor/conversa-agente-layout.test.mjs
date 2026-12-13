@@ -589,7 +589,7 @@ test('esteira: os comandos ao vivo ficam numa caixa de altura fixa; chegando per
   assert.deepEqual(r.erros, []);
 });
 
-test('esteira: spec para aprovar vem renderizado, sem HTML do modelo, e Aprovar faz POST em /api/esteira/aprovar', sem, async (t) => {
+test('esteira: plano para aprovar vem renderizado, sem HTML do modelo, e Aprovar faz POST em /api/esteira/aprovar', sem, async (t) => {
   const spec = '# Spec\n\n<img src=x onerror="window.__xss=1"> e **forte**';
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ arquivos: { decisoes: '', spec } }, { estado: 'spec-para-aprovar', etapa: 'aprovacao' }) }) });
   await r.p.locator('.es-spec').waitFor();
@@ -1079,7 +1079,7 @@ test('esteira: comentário de terceiro na PR aparece como texto, Ignorar faz POS
   assert.match(await r.p.locator('.es-comentario').innerText(), /ignorado/i);
   assert.equal(await r.p.locator('.es-comentario button').count(), 0);
 });
-// ---- Design: a tela proposta no pacote de aprovação, num iframe de origem opaca servido pela rota de verdade ----
+// ---- Design: a aprovação é uma fala com o link da tela (aberta em outra aba, origem opaca) e o plano recolhido ----
 const DESIGN_TESTE = '<!doctype html><html><head><style>body{margin:0;font:16px system-ui;background:#f6f3ee}h1{margin:24px}</style></head><body><h1>Tela de teste</h1><script>document.body.dataset.rodou = "1"</script></body></html>';
 const LINHA_DO_CARD = { numero: 7, agente: 'desenvolvedor-2', pessoa: 'ana', repo: 'gacherubini/app-a', projeto: 'app-a', conta: null, titulo: 'Fazer a tela X', pedido: 'x', estado: 'spec-para-aprovar', etapa: 'aprovacao', volta: 0, sem_progresso: 0, conversa: ID(7), atualizado: '2026-12-10T15:00:00Z', limpo_em: null };
 // Só a leitura do card 7 tem linha; o resto do painel lê vazio.
@@ -1087,59 +1087,104 @@ const bancoDoCard = async () => ({ consultar: async (sql, v) => ({ rows: /from e
 const PARA_APROVAR = { estado: 'spec-para-aprovar', etapa: 'aprovacao' };
 const ETAPAS_APROVACAO = [['grill', 'feita'], ['produto', 'feita'], ['design', 'feita'], ['aprovacao', 'agora'], ['dev', 'falta'], ['qa', 'falta'], ['review', 'falta'], ['pr', 'falta']].map(([etapa, estado]) => ({ etapa, estado }));
 const comTela = (largura = 1440, altura = 900) => ({ largura, altura, banco: bancoDoCard, design: DESIGN_TESTE, preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Spec\n\nFazer a tela.', design: true, designVersao: 1 } }, PARA_APROVAR) }) });
-async function quadroDoDesign(r) {
-  const iframe = r.p.locator('#esteira-ponta .es-design iframe');
-  await iframe.scrollIntoViewIfNeeded();
-  const quadro = r.p.frameLocator('#esteira-ponta .es-design iframe');
-  await quadro.locator('h1').waitFor();
-  return { iframe, frame: await (await iframe.elementHandle()).contentFrame() };
-}
+const PLANO_LONGO = '# Plano\n\n' + Array.from({ length: 60 }, (_, i) => `Passo ${i + 1}: fazer a parte ${i + 1} da tela.`).join('\n\n');
+const comPlanoLongo = (extra = {}) => ({ ...comTela(), preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: PLANO_LONGO, design: true, designVersao: 1 } }, PARA_APROVAR) }), ...extra });
+const botoesDaFala = (r) => r.p.locator('#esteira-ponta .es-aprovacao .cv-corpo > .es-aprovar').getByRole('button');
 
-test('design: com tela, o iframe isolado aparece abaixo do spec e o painel consegue emoldurar a rota (frame-ancestors com sandbox)', sem, async (t) => {
+test('design: com tela, a fala traz o link da tela, nenhum iframe, o plano recolhido e Aprovar por último, à direita', sem, async (t) => {
   const r = await abrir(t, DO_CARD, comTela());
-  await r.p.locator('.es-spec').waitFor();
-  const { iframe, frame } = await quadroDoDesign(r);
-  assert.equal(await iframe.getAttribute('sandbox'), 'allow-scripts');
-  assert.equal(await iframe.getAttribute('src'), '/api/esteira/design?numero=7&v=1');
-  const spec = await r.p.locator('.es-spec').boundingBox(), caixa = await iframe.boundingBox();
-  assert.ok(caixa.y >= spec.y + spec.height, 'o iframe fica abaixo do spec');
-  assert.ok(caixa.height > 300, `o iframe tem altura de tela (${caixa.height})`);
-  // O HTML carregou e o script dele rodou: frame-ancestors 'self' com sandbox não barrou o painel.
-  assert.equal(await frame.evaluate(() => document.querySelector('h1').textContent), 'Tela de teste');
-  assert.equal(await frame.evaluate(() => document.body.dataset.rodou), '1');
-  assert.equal(await frame.evaluate(() => self.origin), 'null');
-  assert.equal(await frame.evaluate(() => fetch('/api/estado').then(() => 'resolveu', () => 'rejeitou')), 'rejeitou');
-  assert.equal(await frame.evaluate(() => { try { return typeof document.cookie; } catch (e) { return `lançou ${e.name}`; } }), 'lançou SecurityError');
-  assert.equal(await frame.evaluate(() => { try { return typeof parent.document; } catch (e) { return `lançou ${e.name}`; } }), 'lançou SecurityError');
-  const tela = r.p.getByRole('link', { name: 'Abrir em tela cheia' });
-  assert.equal(await tela.getAttribute('href'), '/api/esteira/design?numero=7&v=1');
-  assert.equal(await tela.getAttribute('target'), '_blank');
-  assert.equal(await tela.getAttribute('rel'), 'noopener noreferrer');
+  const fala = r.p.locator('#esteira-ponta .es-aprovacao');
+  await fala.waitFor();
+  assert.match(await fala.innerText(), /A tela está pronta\. Dá uma olhada e me diz se posso fazer\./);
+  assert.equal(await r.p.locator('iframe').count(), 0);
+  assert.equal(await r.p.locator('#esteira-ponta .es-caixa').count(), 0);
+  const link = fala.getByRole('link', { name: /Abrir a tela/ });
+  assert.equal(await link.getAttribute('href'), '/api/esteira/design?numero=7&v=1');
+  assert.equal(await link.getAttribute('target'), '_blank');
+  assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+  assert.match(await link.innerText(), /Abre em outra aba/);
+  // Linha preenchida, sem contorno.
+  assert.deepEqual(await link.evaluate((x) => { const c = getComputedStyle(x); return [c.borderTopWidth, c.textDecorationLine, c.display]; }), ['0px', 'none', 'grid']);
+  assert.equal(await r.p.locator('details.es-plano').evaluate((d) => d.open), false);
   assert.equal(await r.p.getByRole('button', { name: 'Pedir mudança' }).count(), 0);
-  assert.equal(await r.p.getByRole('button', { name: 'Mudar o spec' }).isVisible(), true);
-  assert.equal(await r.p.getByRole('button', { name: 'Mudar a tela' }).isVisible(), true);
+  assert.equal(await r.p.getByRole('button', { name: 'Mudar o spec' }).count(), 0);
+  // Fileira: secundário à esquerda, Aprovar por último, na ponta direita do texto.
+  assert.deepEqual(await botoesDaFala(r).allInnerTexts(), ['Mudar a tela', 'Aprovar']);
+  const corpo = await fala.locator('.cv-corpo').first().boundingBox(), aprovar = await r.p.getByRole('button', { name: 'Aprovar', exact: true }).boundingBox();
+  assert.ok(Math.abs(aprovar.x + aprovar.width - (corpo.x + corpo.width)) <= 2, 'Aprovar encosta na ponta direita');
+  assert.equal(await r.p.locator('#esteira-ponta > .es-acoes').count(), 0);
+  // "Mudar o plano" mora dentro do plano, depois do texto.
+  await r.p.locator('details.es-plano summary').click();
+  const dentro = await r.p.evaluate(() => { const d = document.querySelector('details.es-plano'), spec = d.querySelector('.es-spec'), b = [...d.querySelectorAll('button')].find((x) => x.textContent === 'Mudar o plano'); return Boolean(b) && Boolean(spec.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); });
+  assert.equal(dentro, true);
   assert.deepEqual(r.erros, []);
 });
 
-test('design: a rota aberta direto numa aba também roda em origem opaca', sem, async (t) => {
+test('design: clicar no link abre a rota numa aba nova de origem opaca: o script roda, mas cookie, API e o painel ficam fora de alcance', sem, async (t) => {
   const r = await abrir(t, DO_CARD, comTela());
-  const aba = await r.ctx.newPage();
-  const resp = await aba.goto(r.url + '/api/esteira/design?numero=7');
-  assert.equal(resp.status(), 200);
+  const [aba] = await Promise.all([r.ctx.waitForEvent('page'), r.p.getByRole('link', { name: /Abrir a tela/ }).click()]);
+  await aba.waitForLoadState();
+  assert.match(aba.url(), /\/api\/esteira\/design\?numero=7&v=1$/);
   assert.equal(await aba.locator('h1').textContent(), 'Tela de teste');
+  assert.equal(await aba.evaluate(() => document.body.dataset.rodou), '1');
   assert.equal(await aba.evaluate(() => self.origin), 'null');
+  assert.equal(await aba.evaluate(() => window.opener), null);
   assert.equal(await aba.evaluate(() => fetch('/api/estado').then(() => 'resolveu', () => 'rejeitou')), 'rejeitou');
+  assert.equal(await aba.evaluate(() => { try { return typeof document.cookie; } catch (e) { return `lançou ${e.name}`; } }), 'lançou SecurityError');
+  assert.equal(await aba.evaluate(() => { try { return typeof localStorage; } catch (e) { return `lançou ${e.name}`; } }), 'lançou SecurityError');
 });
 
-test('design: Mudar a tela e Mudar o spec abrem o mesmo campo e mandam a etapa; a tela não recarrega ao abrir o campo', sem, async (t) => {
-  const r = await abrir(t, DO_CARD, comTela());
-  const { frame } = await quadroDoDesign(r);
-  await frame.evaluate(() => { window.__marca = 1; });
-  // Repintar a ponta (abrir o spec.md) põe o arquivo antes do pacote e não recarrega a tela.
+test('design: versão nova da tela troca o link sem nenhuma pintura no meio, e o plano novo aparece', sem, async (t) => {
+  const estado = { card: CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Plano\n\nFazer a tela.', design: true, designVersao: 1 } }, PARA_APROVAR) };
+  const r = await abrir(t, DO_CARD, { banco: bancoDoCard, design: DESIGN_TESTE, preparar: stubEsteira(estado) });
+  const link = r.p.getByRole('link', { name: /Abrir a tela/ });
+  assert.equal(await link.getAttribute('href'), '/api/esteira/design?numero=7&v=1');
+  estado.card = CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Plano\n\nFazer a tela, versão 2.', design: true, designVersao: 2 } }, PARA_APROVAR);
+  await r.p.waitForFunction(() => /\/api\/esteira\/design\?numero=7&v=2$/.test(document.querySelector('#esteira-ponta .es-tela')?.getAttribute('href') ?? ''), null, { timeout: 10_000 });
+  assert.equal(await r.p.locator('#esteira-ponta .es-tela').count(), 1);
+  assert.deepEqual(r.erros, []);
+});
+
+test('design: o plano abre e fecha por escolha da pessoa, e a escolha sobrevive à repintura do mesmo card', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, comPlanoLongo());
+  const plano = r.p.locator('details.es-plano');
+  await plano.locator('summary').waitFor();
+  assert.equal(await plano.evaluate((d) => d.open), false);
+  await plano.locator('summary').click();
+  assert.equal(await plano.evaluate((d) => d.open), true);
+  // Abrir o plano.md na faixa repinta a ponta inteira.
   await r.p.locator('.es-ver', { hasText: 'Plano' }).click();
   await r.p.locator('#esteira-ponta .es-arquivo').waitFor();
-  assert.equal(await r.p.evaluate(() => [...document.querySelectorAll('#esteira-ponta > *')].map((x) => x.classList.contains('es-arquivo') ? 'arquivo' : x.classList.contains('es-pacote') ? 'pacote' : 'outro').join(' ')), 'arquivo pacote');
-  assert.equal(await frame.evaluate(() => window.__marca), 1);
+  assert.equal(await r.p.locator('details.es-plano').evaluate((d) => d.open), true);
+  // Aberto, o plano tem altura máxima e rolagem própria.
+  const caixa = await r.p.locator('details.es-plano .es-spec').evaluate((x) => ({ h: x.clientHeight, rolagem: x.scrollHeight, max: Math.min(420, innerHeight * 0.5), sobrou: getComputedStyle(x).overflowY }));
+  assert.ok(caixa.h <= caixa.max + 1 && caixa.rolagem > caixa.h, `altura ${caixa.h}, máximo ${caixa.max}, conteúdo ${caixa.rolagem}`);
+  assert.equal(caixa.sobrou, 'auto');
+  await r.p.locator('details.es-plano summary').click();
+  await r.p.locator('.es-ver', { hasText: 'Plano' }).click();
+  await r.p.locator('#esteira-ponta .es-arquivo').waitFor({ state: 'detached' });
+  assert.equal(await r.p.locator('details.es-plano').evaluate((d) => d.open), false);
+});
+
+test('design: sem tela, o plano vem aberto, a fala pergunta se pode fazer e a fileira só tem Pedir mudança e Aprovar', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ arquivos: { decisoes: '', spec: '# Plano', design: false } }, PARA_APROVAR) }) });
+  await r.p.locator('.es-spec').waitFor();
+  assert.match(await r.p.locator('#esteira-ponta .es-aprovacao').innerText(), /O plano está pronto\. Posso fazer\?/);
+  assert.equal(await r.p.locator('details.es-plano').evaluate((d) => d.open), true);
+  assert.equal(await r.p.locator('iframe, a.es-tela').count(), 0);
+  assert.deepEqual(await botoesDaFala(r).allInnerTexts(), ['Pedir mudança', 'Aprovar']);
+  assert.equal(await r.p.getByRole('button', { name: 'Mudar a tela' }).count(), 0);
+  assert.equal(await r.p.getByRole('button', { name: 'Mudar o plano' }).count(), 0);
+  assert.equal(r.gets.some((g) => g.startsWith('/api/esteira/design')), false);
+  await r.p.getByRole('button', { name: 'Pedir mudança' }).click();
+  await r.p.locator('.es-mudanca textarea').fill('Tirar o filtro');
+  await r.p.getByRole('button', { name: 'Enviar mudança' }).click();
+  assert.deepEqual((await esperarPost(r, '/api/esteira/mudar')).corpo, { numero: 7, texto: 'Tirar o filtro' });
+});
+
+test('design: Mudar a tela e Mudar o plano abrem o mesmo campo e mandam a etapa; trocar de botão mantém o texto', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, comTela());
+  await r.p.locator('details.es-plano summary').click();
   await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
   const campo = r.p.locator('.es-mudanca textarea');
   assert.equal(await campo.getAttribute('placeholder'), 'O que mudar na tela?');
@@ -1157,89 +1202,71 @@ test('design: Mudar a tela e Mudar o spec abrem o mesmo campo e mandam a etapa; 
   assert.deepEqual(comp.t, ['none', 'none']);
   assert.match(comp.moldura, /0px 0px 0px 3px$/);
   assert.doesNotMatch(comp.moldura, /5px$/);
-  await campo.focus();
-  assert.equal(await frame.evaluate(() => window.__marca), 1);
   await campo.fill('Botão maior');
-  await r.p.getByRole('button', { name: 'Mudar o spec' }).click();
+  await r.p.getByRole('button', { name: 'Mudar o plano' }).click();
   assert.equal(await r.p.locator('.es-mudanca textarea').count(), 1);
-  assert.equal(await campo.getAttribute('placeholder'), 'O que mudar no spec?');
+  assert.equal(await campo.getAttribute('placeholder'), 'O que mudar no plano?');
   assert.equal(await campo.inputValue(), 'Botão maior');
+  assert.doesNotMatch((await r.p.locator('#esteira-ponta button').allInnerTexts()).join(' '), /spec/i);
   await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
+  // Enviar mudança também fica à direita, depois do Fechar.
+  assert.deepEqual(await r.p.locator('.es-mudanca .es-acoes').getByRole('button').allInnerTexts(), ['Fechar', 'Enviar mudança']);
   await r.p.getByRole('button', { name: 'Enviar mudança' }).click();
-  const post = await esperarPost(r, '/api/esteira/mudar');
-  assert.deepEqual(post.corpo, { numero: 7, texto: 'Botão maior', etapa: 'design' });
+  assert.deepEqual((await esperarPost(r, '/api/esteira/mudar')).corpo, { numero: 7, texto: 'Botão maior', etapa: 'design' });
   assert.deepEqual(r.erros, []);
 });
 
-test('design: o card volta a spec-para-aprovar com tela nova sem nenhuma pintura no meio; o iframe troca de versão e mostra a tela nova', sem, async (t) => {
-  const estado = { card: CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Spec\n\nFazer a tela.', design: true, designVersao: 1 } }, PARA_APROVAR) };
-  const r = await abrir(t, DO_CARD, { banco: bancoDoCard, design: DESIGN_TESTE, preparar: stubEsteira(estado) });
-  const { iframe, frame } = await quadroDoDesign(r);
-  await frame.evaluate(() => { window.__marca = 1; });
-  // O Design refez a tela (outro aparelho, aba oculta ou volta mais rápida que o poll): o estado é o mesmo, a versão não.
-  await writeFile(join(pastaEsteira(r.raiz), '7', 'design.html'), DESIGN_TESTE.replace('Tela de teste', 'Tela nova'));
-  estado.card = CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Spec\n\nFazer a tela, versão 2.', design: true, designVersao: 2 } }, PARA_APROVAR);
-  await r.p.waitForFunction(() => /versão 2/.test(document.querySelector('#esteira-ponta .es-spec')?.textContent ?? ''), null, { timeout: 10_000 });
-  assert.equal(await iframe.getAttribute('src'), '/api/esteira/design?numero=7&v=2');
-  assert.equal(await r.p.getByRole('link', { name: 'Abrir em tela cheia' }).getAttribute('href'), '/api/esteira/design?numero=7&v=2');
-  await r.p.frameLocator('#esteira-ponta .es-design iframe').locator('h1', { hasText: 'Tela nova' }).waitFor();
-  assert.equal(await r.p.locator('#esteira-ponta .es-design iframe').count(), 1);
-  assert.deepEqual(r.erros, []);
-});
-
-test('design: Fechar fecha o campo da mudança e devolve o foco ao botão; Cancelar card fica na faixa, fora do pacote', sem, async (t) => {
+test('design: Mudar o plano manda etapa produto e Aprovar faz o POST do card', sem, async (t) => {
   const r = await abrir(t, DO_CARD, comTela());
-  await quadroDoDesign(r);
-  const pacote = r.p.locator('#esteira-ponta .es-pacote');
-  const fileira = pacote.locator(':scope > .es-acoes');
-  assert.deepEqual(await fileira.getByRole('button').allInnerTexts(), ['Aprovar', 'Mudar o spec', 'Mudar a tela']);
-  assert.equal(await r.p.locator('#esteira-ponta > .es-acoes').count(), 0);
+  await r.p.locator('details.es-plano summary').click();
+  await r.p.getByRole('button', { name: 'Mudar o plano' }).click();
+  await r.p.locator('.es-mudanca textarea').fill('Tirar o filtro');
+  await r.p.getByRole('button', { name: 'Enviar mudança' }).click();
+  assert.deepEqual((await esperarPost(r, '/api/esteira/mudar')).corpo, { numero: 7, texto: 'Tirar o filtro', etapa: 'produto' });
+  const r2 = await abrir(t, DO_CARD, comTela());
+  await r2.p.getByRole('button', { name: 'Aprovar', exact: true }).click();
+  assert.deepEqual((await esperarPost(r2, '/api/esteira/aprovar')).corpo, { numero: 7 });
+});
+
+test('design: o texto do campo e o foco sobrevivem à repintura; Fechar devolve o foco ao botão; Cancelar card fica na faixa', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, comTela());
   await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
-  assert.deepEqual(await pacote.locator('.es-mudanca .es-acoes').getByRole('button').allInnerTexts(), ['Enviar mudança', 'Fechar']);
+  await r.p.locator('.es-mudanca textarea').fill('Botão maior');
+  await r.p.locator('.es-ver', { hasText: 'Plano' }).click();
+  await r.p.locator('#esteira-ponta .es-arquivo').waitFor();
+  assert.equal(await r.p.locator('.es-mudanca textarea').inputValue(), 'Botão maior');
   await r.p.getByRole('button', { name: 'Fechar', exact: true }).click();
   assert.equal(await r.p.locator('.es-mudanca').count(), 0);
   assert.equal(await r.p.getByRole('button', { name: 'Mudar a tela' }).getAttribute('aria-expanded'), 'false');
   assert.equal(await r.p.evaluate(() => document.activeElement?.textContent), 'Mudar a tela');
+  assert.equal(await r.p.locator('#faixa-esteira').getByRole('button', { name: 'Cancelar card', exact: true }).isVisible(), true);
   assert.equal(r.posts.some((x) => x.url === '/api/esteira/mudar' || x.url === '/api/esteira/cancelar'), false);
 });
 
-test('design: Mudar o spec manda etapa produto', sem, async (t) => {
-  const r = await abrir(t, DO_CARD, comTela());
-  await r.p.getByRole('button', { name: 'Mudar o spec' }).click();
-  await r.p.locator('.es-mudanca textarea').fill('Tirar o filtro');
-  await r.p.getByRole('button', { name: 'Enviar mudança' }).click();
-  const post = await esperarPost(r, '/api/esteira/mudar');
-  assert.deepEqual(post.corpo, { numero: 7, texto: 'Tirar o filtro', etapa: 'produto' });
-});
-
-test('design: sem tela, nenhum iframe e um botão só, Pedir mudança', sem, async (t) => {
-  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ arquivos: { decisoes: '', spec: '# Spec', design: false } }, PARA_APROVAR) }) });
-  await r.p.locator('.es-spec').waitFor();
-  assert.equal(await r.p.locator('iframe').count(), 0);
-  assert.equal(await r.p.getByRole('button', { name: 'Pedir mudança' }).count(), 1);
-  assert.equal(await r.p.getByRole('button', { name: 'Mudar a tela' }).count(), 0);
-  assert.equal(await r.p.getByRole('button', { name: 'Mudar o spec' }).count(), 0);
-  assert.equal(r.gets.some((g) => g.startsWith('/api/esteira/design')), false);
-});
-
-test('design: o iframe ocupa a largura do bloco, 70vh no computador e 60vh no celular', sem, async (t) => {
-  for (const [largura, altura, vh] of [[1440, 900, 0.7], [390, 844, 0.6]]) {
-    const r = await abrir(t, DO_CARD, comTela(largura, altura));
-    const { iframe } = await quadroDoDesign(r);
-    const bloco = await r.p.locator('#esteira-ponta .es-design').boundingBox(), caixa = await iframe.boundingBox();
-    assert.ok(Math.abs(caixa.width - bloco.width) <= 1, `${largura}: iframe ${caixa.width} no bloco ${bloco.width}`);
-    assert.ok(Math.abs(caixa.height - altura * vh) <= 2, `${largura}: altura ${caixa.height}, esperado ${altura * vh}`);
-    assert.ok(caixa.x >= 0 && caixa.x + caixa.width <= largura, `${largura}: o iframe cabe na tela`);
-    assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+test('design: no celular a fala cabe sem rolagem lateral, com e sem plano aberto', sem, async (t) => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const r = await abrir(t, DO_CARD, comPlanoLongo({ largura, altura }));
+    await r.p.locator('#esteira-ponta .es-aprovacao').waitFor();
+    for (const aberto of [false, true]) {
+      if (aberto) await r.p.locator('details.es-plano summary').click();
+      assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${largura} aberto=${aberto}`);
+      const caixas = await r.p.locator('#esteira-ponta .es-aprovacao').evaluate((x) => [...x.querySelectorAll('a, button, summary')].map((e) => e.getBoundingClientRect()).map((b) => [b.left, b.right]));
+      assert.ok(caixas.every(([l, d]) => l >= 0 && d <= largura), `${largura}: tudo cabe na tela`);
+    }
     if (FOTOS) {
       mkdirSync(FOTOS, { recursive: true });
-      await r.p.locator('#esteira-ponta .es-pacote').evaluate((x) => x.scrollIntoView({ block: 'start' }));
-      await r.p.screenshot({ path: join(FOTOS, `pacote-com-tela-${largura}.png`) });
-      await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
-      await r.p.locator('.es-mudanca').evaluate((x) => x.scrollIntoView({ block: 'center' }));
-      await r.p.screenshot({ path: join(FOTOS, `pacote-com-tela-${largura}-mudar.png`) });
+      await r.p.locator('#esteira-ponta .es-aprovacao').evaluate((x) => x.scrollIntoView({ block: 'end' }));
+      await foto(r.p, `aprovacao-com-tela-${largura}.png`);
     }
   }
+});
+
+test('design: HTML do modelo no plano não vira HTML', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ arquivos: { decisoes: '', spec: '# Plano\n\n<img src=x onerror="window.__xss=1"> e **forte**', design: false } }, PARA_APROVAR) }) });
+  await r.p.locator('.es-spec').waitFor();
+  assert.equal(await r.p.locator('.es-spec img').count(), 0);
+  assert.equal(await r.p.evaluate(() => window.__xss), undefined);
+  assert.match(await r.p.locator('.es-spec').innerText(), /<img src=x/);
 });
 
 // Claude Code: o hook segura o turno até o "sim". O pedido chega pelos passos e o cartão com os botões entra ao vivo,

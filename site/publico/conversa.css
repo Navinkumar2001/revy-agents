@@ -650,11 +650,22 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-retomar{display:grid;gap:8px}
 @media (max-width:520px){.es-achado{flex-direction:column;gap:4px}.es-achado .es-etiqueta{width:auto}}
 
-/* Esteira: a tela proposta do Design no pacote de aprovação. O fundo branco é o padrão do navegador, que a maquete supõe. */
-.es-design{display:grid;gap:8px;min-width:0}
-.es-design-topo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
-.es-subtitulo{margin:0;font-size:13px;font-weight:650;color:var(--ink)}
-.es-design iframe{display:block;width:100%;height:70vh;border:1px solid var(--line-forte);border-radius:10px;background:#fff}
+/* Esteira: a aprovação é uma fala do agente. A tela vai por link; o plano fica recolhido (aberto só quando não há tela). */
+.editor-page a.es-opcao{box-sizing:border-box;text-decoration:none}
+.es-plano{margin-top:14px;display:grid;gap:10px}
+.es-plano>summary{width:max-content;max-width:100%;min-height:32px;display:flex;align-items:center;color:var(--text-muted);font-size:13.5px;font-weight:600;cursor:pointer}
+.es-plano>summary{list-style:none;gap:8px}
+.es-plano>summary::-webkit-details-marker{display:none}
+.es-plano>summary::before{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
+.es-plano[open]>summary::before{transform:rotate(45deg)}
+.es-plano>summary:hover{color:var(--ink)}
+.es-plano>summary:focus-visible{outline:2px solid var(--gelo);outline-offset:2px;border-radius:6px}
+.es-plano[open] .es-spec{max-height:min(420px,50vh);overflow:auto;padding-right:6px}
+.es-aprovar{justify-content:flex-end}
+.es-aprovacao .es-acoes{margin-top:14px}
+.es-aprovacao .es-plano .es-acoes{margin-top:0}
+.es-aprovacao .es-mudanca{margin-top:12px}
 .editor-page .es-secundario[aria-expanded="true"]{border-color:var(--claro);background:var(--hover)}
 /* Cancelar card: ação do card, no fim da fileira de botões dele, em vermelho quieto (o confirmando segue em --warn). */
-@media (max-width:760px){.es-design iframe{height:60vh}}
+.editor-page .es-aprovacao .es-secundario{border:0;background:var(--raised)}
+.editor-page .es-aprovacao .es-secundario:hover:not(:disabled),.editor-page .es-aprovacao .es-secundario[aria-expanded="true"]{background:var(--hover)}
