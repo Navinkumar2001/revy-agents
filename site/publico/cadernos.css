@@ -1,4 +1,5 @@
-/* O caderno (Memória e Equipe): a cor de cada personagem e as duas páginas dentro da capa. --folhas é a grossura. */
+/* O caderno da Memória: a cor de cada personagem e as duas páginas dentro da capa. --folhas é a grossura.
+   A Equipe usa só as cores (.cor-<personagem>), no círculo do rosto de cada linha. */
 .casa{--papel:var(--surface);--lombada:rgba(0,0,0,.28);--dobra:rgba(0,0,0,.2)}
 [data-theme=light] .casa{--dobra:rgba(0,0,0,.07)}
 /* A cor de cada personagem, escura o bastante para texto branco (4,5:1 ou mais). */
