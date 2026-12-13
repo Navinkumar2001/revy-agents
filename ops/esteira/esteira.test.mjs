@@ -1434,6 +1434,21 @@ test("refactor em repo sem testes: a checagem da base que se repete (o Dev não 
   assert.equal(avisos.length, 1);
 });
 
+test("tique olha o deploy dos cards que entraram na main; sem o leitor, nada muda", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const OID = "d".repeat(40);
+  const dito = [];
+  const deploy = { situacao: async (c) => { assert.equal(c, OID); return { fase: "no-ar", quando: new Date("2026-12-13T17:05:00Z") }; }, repo: async () => "gacherubini/x" };
+  const m = montar(t, banco, { deploy, avisos: { dizer: async (x) => { dito.push(x); return { enviado: true }; }, depois: async () => ({ enviado: false }) } });
+  const card = await cardEm(m, banco, { estado: "feito", pr: PR });
+  await evento(banco, card.numero, "entrou", { commit: OID, repo: card.repo, por: "pr" });
+  await m.esteira.tique();
+  assert.equal((await tipos(banco, card.numero, "no-ar")).length, 1);
+  assert.deepEqual(dito, ["Está no ar: " + card.titulo]);
+  const sem = montar(t, banco);
+  await sem.esteira.tique();
+});
+
 test("entrou: merge no GitHub guarda o commit do merge; gh fora guarda commit nulo; PR fechada não grava", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const estados = { "pr/1": "mergeada", "pr/2": "mergeada", "pr/3": "fechada" };

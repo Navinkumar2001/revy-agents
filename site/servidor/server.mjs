@@ -30,6 +30,7 @@ import { lerPassos, lerTurnoAtual, registrarPasso as gravarPasso } from '../../o
 import { segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
 import { criarAvisos } from '../../ops/esteira/avisos.mjs';
+import { criarLeitorDoDeploy } from '../../ops/operacao/estado-do-deploy.mjs';
 import { criarLeitorGitHub } from '../../ops/esteira/vigia.mjs';
 import { enviosDoMotor } from '../../ops/aprovacao/envios-do-motor.mjs';
 import { criarRotasEsteira, tiqueSeLigado, ROTAS_POST_ESTEIRA } from './esteira.mjs';
@@ -82,7 +83,7 @@ import { arquivoDoMarcador, criarOcupacao } from '../../ops/operacao/ocupado.mjs
 import { criarVoz, opcoesDaVoz, normalizarVoz, validarVoz, AJUSTES_PADRAO } from './voz.mjs';
 import { lerVozDoCliente, gravarVozNoCliente } from './voz-ajustes.mjs';
 import { fontesDaPessoa, iniciarPanorama } from './voz-panorama.mjs';
-import { raizDoWorkspace } from "../../ops/comum/raizes.mjs";
+import { raizDoMotor, raizDoWorkspace } from "../../ops/comum/raizes.mjs";
 import { gravarAtomico } from '../../ops/comum/util.mjs';
 import { criarVersaoEstatica, GUARDAR } from './versao-estatica.mjs';
 
@@ -271,6 +272,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         avisos: criarAvisos({ enviarAoDono: enviosDoMotor(raiz, { ambiente: env ?? process.env }).enviarAoDono, env: env ?? process.env }),
         // O vigia das PRs prontas lê CI e comentários com o gh do servidor (ops/esteira/vigia.mjs).
         github: criarLeitorGitHub(),
+        // Onde o commit de cada card está a caminho da produção: "Está no ar" sai quando o deploy dele termina.
+        deploy: criarLeitorDoDeploy({ motor: raizDoMotor() }),
         // Os passos da etapa vão para o mesmo registro das conversas comuns (/api/agente/passos).
         registrarPasso: (conversa, evento) => gravarPasso(estadoOpenClaw ?? estadoDoOpenClaw(), conversa, evento, { agora: agora(), segredos: segredosPadrao() }),
       }))

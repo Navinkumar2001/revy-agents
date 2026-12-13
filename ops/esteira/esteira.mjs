@@ -19,6 +19,7 @@ import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { erro } from "../comum/util.mjs";
 import { criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudarComAntes, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./avisos.mjs";
+import { criarNoAr } from "./no-ar.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
@@ -301,13 +302,15 @@ function discordanciasDe(resultado, retorno) {
 export function criarEsteira({
   raiz, banco, claudeCode, ciclo, sincronizar, conversas, agora = () => Date.now(), registrarPasso = () => {},
   durante = (fn) => fn(), limites = { ler: lerLimites }, checagem = { rodarChecagem, checagemDoBrain }, env = process.env, home = homedir(),
-  segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA, avisos = null, github = null, rodarCiDeNovo = RODAR_CI_DE_NOVO,
+  segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA, avisos = null, github = null, rodarCiDeNovo = RODAR_CI_DE_NOVO, deploy = null,
   detectar = detectarComandos,
   temporizador = { definir: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, limpar: (t) => clearTimeout(t) },
 }) {
   // numero -> rodada viva { numero, etapa, comDono, parar, controle, despacho, encerrada }. Uma reserva da criação
   // (chave Symbol) conta como etapa com o Gustavo trabalhando; a do tique (chave = número do card) segura a vaga dele
   // enquanto a checagem da base roda.
+  // Avisa quando o commit de um card entrou em produção; sem o leitor do deploy não há o que olhar.
+  const noAr = deploy ? criarNoAr({ banco, deploy, avisos, agora }) : null;
   const vivas = new Map();
   // numero -> processos `claude` do card que ainda não fecharam. Uma rodada encerrada sai de `vivas` na hora, mas o
   // processo só fecha depois: até lá, nada abre outra rodada do mesmo card (mesma sessão).
@@ -1117,6 +1120,7 @@ export function criarEsteira({
       try {
         await vigiarFechadas(t);
         await reabrirPresos();
+        await noAr?.olhar();
         await despachar(t);
         // Por último: o card que o vigia devolve à fila espera o próximo tique.
         await vigiarPRs(t);
