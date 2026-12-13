@@ -35,6 +35,7 @@ export const PADRAO_CLIENTE = Object.freeze({
   perfil: null,
   modulos: Object.freeze({}),
   // `qaBarrado`: repos cujo card trava ao chegar no QA (decisão 1 de 10 dez: o repo-travado espera o ambiente de teste).
+  // `sensivel` (opcional): prefixos de caminho que, mexidos por um card, pedem a conferência completa (ops/esteira/nivel.mjs).
   esteira: Object.freeze({ donosMain: Object.freeze(["gacherubini"]), orgsBarradas: Object.freeze(["AcmeLabs"]), qaBarrado: Object.freeze(["AcmeLabs/repo-travado"]) }),
 });
 
@@ -52,11 +53,11 @@ const REGRAS = {
   local: (v) => typeof v === "boolean",
   perfil: (v) => typeof v === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(v),
   ocultar: (v) => Array.isArray(v) && v.every((x) => OCULTAVEIS.includes(x)),
-  esteira: (v) => v !== null && typeof v === "object" && !Array.isArray(v) && listaDeTextos(v.donosMain) && listaDeTextos(v.orgsBarradas) && (v.qaBarrado === undefined || listaDeTextos(v.qaBarrado)),
+  esteira: (v) => v !== null && typeof v === "object" && !Array.isArray(v) && listaDeTextos(v.donosMain) && listaDeTextos(v.orgsBarradas) && (v.qaBarrado === undefined || listaDeTextos(v.qaBarrado)) && (v.sensivel === undefined || listaDeTextos(v.sensivel)),
   usuarioSsh: (v) => v === null || (typeof v === "string" && /^[^@\s]+@[^@\s]+$/.test(v)),
 };
 
-const copiarEsteira = (v) => ({ donosMain: [...v.donosMain], orgsBarradas: [...v.orgsBarradas], qaBarrado: [...(v.qaBarrado ?? PADRAO_CLIENTE.esteira.qaBarrado)] });
+const copiarEsteira = (v) => ({ donosMain: [...v.donosMain], orgsBarradas: [...v.orgsBarradas], qaBarrado: [...(v.qaBarrado ?? PADRAO_CLIENTE.esteira.qaBarrado)], ...(v.sensivel && { sensivel: [...v.sensivel] }) });
 
 export function lerCliente(raiz = raizDoWorkspace(), { registrar = registrarErro } = {}) {
   const avisar = (frase) => {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NIVEIS, enxuto, nivelDo, sensiveis } from "./nivel.mjs";
+import { NIVEIS, assuntoDe, enxuto, nivelDo, podeTrocarNivel, sensiveis } from "./nivel.mjs";
 
 test("nivelDo: sem nível, ou com valor desconhecido, vale normal", () => {
   for (const n of NIVEIS) assert.equal(nivelDo({ nivel: n }), n);
@@ -18,6 +18,19 @@ test("sensiveis: a palavra conta em qualquer parte do caminho, com acento, maiú
 test("sensiveis: estilo, imagem, fonte, texto, teste e palavra só parecida não contam", () => {
   assert.deepEqual(sensiveis(["site/publico/revy-tokens.css", "site/publico/login.css", "docs/deploy.md", "login.test.mjs", "src/Login.spec.tsx", "test_login.py", "img/login.png", "fonts/auth.woff2",
     "src/autor.mjs", "src/author.js", "src/tokens.mjs", "src/lista.mjs"]), []);
+});
+test("assuntoDe: diz do que os arquivos tratam; prefixo do projeto cai na frase geral", () => {
+  assert.equal(assuntoDe(["site/servidor/login.mjs", "src/senha.js"]), "login e senha");
+  assert.equal(assuntoDe([".github/workflows/ci.yml"]), "deploy");
+  assert.equal(assuntoDe(["db/migrations/1.rb", "ops/aprovacao/a.mjs", "src/auth.js"]), "login e senha, permissões e banco");
+  for (const v of [["src/pagamento/cartao.mjs"], [], undefined]) assert.equal(assuntoDe(v), "uma parte sensível do projeto");
+});
+test("podeTrocarNivel: com o card andando e sem PR", () => {
+  for (const estado of ["grill", "spec-para-aprovar", "na-fila", "fazendo", "travou"]) {
+    assert.equal(podeTrocarNivel({ estado }), true, estado);
+    assert.equal(podeTrocarNivel({ estado, pr: "https://x/1" }), false, estado);
+  }
+  for (const estado of ["pr-pronta", "feito", "cancelado"]) assert.equal(podeTrocarNivel({ estado }), false, estado);
 });
 test("sensiveis: os prefixos do projeto contam com qualquer tipo de arquivo", () => {
   assert.deepEqual(sensiveis(["src/pagamento/cartao.css", "src/outro.mjs", "docs/legal/termos.md"], ["./src/Pagamento/", "docs/legal"]), ["src/pagamento/cartao.css", "docs/legal/termos.md"]);

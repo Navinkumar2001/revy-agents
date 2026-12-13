@@ -135,6 +135,17 @@ test("esteira.qaBarrado: opcional (sem ele vale o padrão e o resto do arquivo f
   }
 });
 
+test("esteira.sensivel: opcional; lista lida; inválida derruba o bloco para o padrão", () => {
+  const ler = (sensivel, erros = []) => lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [], sensivel } }), { registrar: (_, e) => erros.push(e) }).esteira;
+  assert.deepEqual(ler(["src/pagamento/"]).sensivel, ["src/pagamento/"]);
+  assert.equal("sensivel" in ler(undefined), false);
+  for (const ruim of ["src/", [1], [""], null]) {
+    const erros = [];
+    assert.equal("sensivel" in ler(ruim, erros), false, JSON.stringify(ruim));
+    assert.equal(erros.length, 1);
+  }
+});
+
 test("local e perfil: padrão false e null; o modelo da instalação local liga os dois", () => {
   assert.equal(lerCliente(pastaVazia()).local, false);
   assert.equal(lerCliente(pastaVazia()).perfil, null);

@@ -302,6 +302,38 @@ test('card: a rápida mostra como pulado o que ela não faz; a etapa em que o ca
   }
 });
 
+test('nível: só o dono troca, com CSRF; a esteira recebe numero e nivel', async (t) => {
+  const raiz = await fixture(t), chamadas = [];
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa(chamadas) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  assert.equal((await post(url, '/api/esteira/nivel', dono, null, { numero: 1, nivel: 'rapida' })).status, 403);
+  const r = await post(url, '/api/esteira/nivel', dono, csrf, { numero: 1, nivel: 'rapida', extra: 'x' });
+  assert.equal(r.status, 200);
+  assert.deepEqual((await r.json()).card, { numero: 1 });
+  assert.deepEqual(chamadas.filter(([n]) => n === 'trocarNivel'), [['trocarNivel', { numero: 1, nivel: 'rapida' }]]);
+});
+
+test('card: nivel e podeTrocarNivel; com a PR abrindo, pronta ou o card fechado, não troca', async (t) => {
+  const raiz = await fixture(t);
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', conta: 'pessoal', titulo: 'T', pedido: 'x', tela: false, volta: 0, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, falhas: {} };
+  let agora = {}, fase = null;
+  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? [] : [{ ...linha, ...agora }] }) };
+  const esteira = new Proxy(esteiraFalsa([]), { get: (o, nome) => (nome === 'fase' ? () => fase : o[nome]) });
+  const { url, entrar } = await subir(t, { raiz, banco, esteira });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const ler = async (campos, f = null) => {
+    agora = campos; fase = f;
+    const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
+    return [r.nivel, r.podeTrocarNivel];
+  };
+  assert.deepEqual(await ler({ estado: 'fazendo', etapa: 'dev' }), ['normal', true]);
+  assert.deepEqual(await ler({ estado: 'fazendo', etapa: 'dev', nivel: 'cuidadosa', nivel_minimo: 'cuidadosa' }), ['cuidadosa', true]);
+  assert.deepEqual(await ler({ estado: 'fazendo', etapa: 'dev', nivel: 'rapida' }, { nome: 'pr', texto: 'x', desde: 1 }), ['rapida', false]);
+  assert.deepEqual(await ler({ estado: 'travou', etapa: 'dev', nivel: 'rapida', pr: 'https://github.com/a/b/pull/1' }), ['rapida', false]);
+  for (const estado of ['pr-pronta', 'feito', 'cancelado']) assert.deepEqual(await ler({ estado, etapa: 'review' }), ['normal', false]);
+});
+
 test('card: relatorios traz a hora e quantas vezes cada etapa fechou, contando as voltas que o QA ou o Review mandaram', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'pr-pronta', etapa: 'review', volta: 2, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, falhas: {} };

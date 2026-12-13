@@ -16,12 +16,12 @@ import { discordanciasAbertas } from "../../ops/esteira/esteira.mjs";
 import { MAX_ANEXOS, NOME_GERADO } from "./anexos.mjs";
 import { localizarArquivo } from "./arquivos.mjs";
 import { MAX_DESIGN, lerQa, lerReview } from "../../ops/esteira/etapas.mjs";
-import { enxuto, nivelDo } from "../../ops/esteira/nivel.mjs";
+import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
 
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/decidir", "/api/esteira/retomar",
-  "/api/esteira/comentario",
+  "/api/esteira/comentario", "/api/esteira/nivel",
 ]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -167,6 +167,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       // As linhas do servidor, da mais velha à mais nova, e o que ele faz agora (`desde` em ms), entre um processo e outro.
       andamento: andamento.map((e) => ({ id: e.id, texto: e.dados.texto, quando: e.quando, ...(e.dados.link && { link: e.dados.link }) })),
       fase: typeof fase?.texto === "string" ? fase : null,
+      // Com a PR abrindo a esteira já recusa a troca.
+      nivel: nivelDo(c),
+      podeTrocarNivel: podeTrocarNivel(c) && fase?.nome !== "pr",
       podeRetomar: c.estado === "travou" && abertas.length === 0,
       perguntaAberta: await perguntaDo(banco, c),
       comentarios: await pendentesDe(c.numero),
@@ -295,6 +298,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
           const decidir = d.acao === "atender" ? esteira.atenderComentario : esteira.ignorarComentario;
           try { return { card: await decidir({ numero: d.numero, id: d.id }) }; } catch (e) { return como409(e); }
         }
+        case "/api/esteira/nivel": return { card: await esteira.trocarNivel({ numero: d.numero, nivel: d.nivel }) };
         case "/api/esteira/retomar": return { card: await esteira.retomar({ numero: d.numero, texto: d.texto }) };
         default: return undefined;
       }
