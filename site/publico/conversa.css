@@ -513,6 +513,9 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-etapa.feita .es-marca{color:var(--ok)}
 .es-etapa.agora{color:var(--ink);font-weight:650}
 .es-etapa.agora .es-marca{color:var(--claro)}
+.editor-page .es-ver{min-height:28px;margin:-4px -6px;padding:4px 6px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.editor-page .es-ver:hover,.editor-page .es-ver[aria-expanded="true"]{background:var(--hover);color:var(--ink)}
+.es-ver:focus-visible{outline:2px solid var(--gelo);outline-offset:1px}
 .es-links{display:flex;gap:6px;margin-left:auto}
 .es-onde{font:500 12.5px/1.4 Manrope,system-ui,sans-serif;color:var(--text-muted);overflow-wrap:anywhere}
 .es-avisos-lista{display:grid;gap:6px;margin:0;padding:0;list-style:none;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}
@@ -611,9 +614,20 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-aviso{margin:0;padding:10px 12px;border:1px solid color-mix(in srgb,var(--warn) 50%,transparent);border-radius:10px;color:var(--warn);font-size:13.5px}
 .es-nota{margin:0;text-align:center;color:var(--text-muted);font-size:12.5px}
 .cv-passo-divisor{margin:6px 0 2px;padding-top:6px;border-top:1px solid var(--line);font-size:12px;font-weight:650;letter-spacing:.02em;color:var(--text-muted)}
-.cv-parar-conf{font-size:12.5px;font-weight:650;white-space:nowrap}
-.cv-parar.confirmando{width:auto;padding:0 12px;gap:8px}
-.cv-parar.confirmando svg{display:none}
+.cv-parar-conf{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin:0 0 10px;padding:14px 16px;background:var(--raised);border:1px solid var(--line);border-radius:16px;animation:entra .18s var(--mola)}
+.cv-parar-conf[hidden]{display:none}
+.cv-parar-conf p{flex:1 1 260px;margin:0;font-size:13.5px;line-height:1.5;color:var(--text-muted)}
+.cv-parar-conf strong{display:block;color:var(--ink);font-size:14.5px;font-weight:650}
+.cv-parar-conf div{display:flex;gap:8px;margin-left:auto}
+.editor-page .cv-parar-conf .primary-button{min-height:40px;padding:8px 14px;border-radius:10px;font:600 13.5px/1.4 Manrope,system-ui,sans-serif}
+@media (prefers-reduced-motion:reduce){.cv-parar-conf{animation:none}}
+/* Mensagem para o card que o agente ainda não leu. */
+.cv-msg.user.na-fila{display:grid;justify-items:end;gap:4px}
+.cv-msg.user.na-fila .cv-corpo{background:transparent;box-shadow:inset 0 0 0 1px var(--line-forte);color:var(--text-muted)}
+.editor-page .cv-fila-card{padding:2px 4px;border:0;border-radius:6px;background:transparent;color:var(--text-muted);font:500 12px/1.4 Manrope,system-ui,sans-serif;cursor:pointer}
+.editor-page .cv-fila-card:hover:not(:disabled){color:var(--ink)}
+.editor-page .cv-fila-card:disabled{cursor:default;opacity:1}
+.cv-fila-card:focus-visible{outline:2px solid var(--gelo);outline-offset:1px}
 .editor-page .es-secundario.confirmando{border-color:var(--warn);color:var(--warn)}
 
 /* Esteira: QA, Review e achados em discordância. Etiquetas de estado em mono maiúsculo de 12px (site/DESIGN.md). */
@@ -636,11 +650,22 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-retomar{display:grid;gap:8px}
 @media (max-width:520px){.es-achado{flex-direction:column;gap:4px}.es-achado .es-etiqueta{width:auto}}
 
-/* Esteira: a tela proposta do Design no pacote de aprovação. O fundo branco é o padrão do navegador, que a maquete supõe. */
-.es-design{display:grid;gap:8px;min-width:0}
-.es-design-topo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
-.es-subtitulo{margin:0;font-size:13px;font-weight:650;color:var(--ink)}
-.es-design iframe{display:block;width:100%;height:70vh;border:1px solid var(--line-forte);border-radius:10px;background:#fff}
+/* Esteira: a aprovação é uma fala do agente. A tela vai por link; o plano fica recolhido (aberto só quando não há tela). */
+.editor-page a.es-opcao{box-sizing:border-box;text-decoration:none}
+.es-plano{margin-top:14px;display:grid;gap:10px}
+.es-plano>summary{width:max-content;max-width:100%;min-height:32px;display:flex;align-items:center;color:var(--text-muted);font-size:13.5px;font-weight:600;cursor:pointer}
+.es-plano>summary{list-style:none;gap:8px}
+.es-plano>summary::-webkit-details-marker{display:none}
+.es-plano>summary::before{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
+.es-plano[open]>summary::before{transform:rotate(45deg)}
+.es-plano>summary:hover{color:var(--ink)}
+.es-plano>summary:focus-visible{outline:2px solid var(--gelo);outline-offset:2px;border-radius:6px}
+.es-plano[open] .es-spec{max-height:min(420px,50vh);overflow:auto;padding-right:6px}
+.es-aprovar{justify-content:flex-end}
+.es-aprovacao .es-acoes{margin-top:14px}
+.es-aprovacao .es-plano .es-acoes{margin-top:0}
+.es-aprovacao .es-mudanca{margin-top:12px}
 .editor-page .es-secundario[aria-expanded="true"]{border-color:var(--claro);background:var(--hover)}
 /* Cancelar card: ação do card, no fim da fileira de botões dele, em vermelho quieto (o confirmando segue em --warn). */
-@media (max-width:760px){.es-design iframe{height:60vh}}
+.editor-page .es-aprovacao .es-secundario{border:0;background:var(--raised)}
+.editor-page .es-aprovacao .es-secundario:hover:not(:disabled),.editor-page .es-aprovacao .es-secundario[aria-expanded="true"]{background:var(--hover)}

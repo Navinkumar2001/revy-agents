@@ -66,7 +66,7 @@ function desenhar() {
 
 function desenharVps(v) {
   const lista = $('vps-lista'); lista.replaceChildren();
-  const itens = [...(v.conversas ?? []).map((c) => ({ titulo: c.card !== undefined ? `Card ${c.card}${c.etapa ? ` · ${ETAPA[c.etapa] ?? c.etapa}` : ''}` : (c.texto || 'Conversa').slice(0, 80), desde: c.desde })),
+  const itens = [...(v.conversas ?? []).map((c) => ({ titulo: c.card !== undefined ? `Card ${c.card}${c.etapa ? ` · ${rotuloDaEtapa(c.etapa)}` : ''}` : (c.texto || 'Conversa').slice(0, 80), desde: c.desde })),
     ...(v.rotinas ?? []).map((r) => ({ titulo: `Rotina ${r.cron ?? r.sessao ?? ''}`.trim(), desde: r.criada }))];
   for (const i of itens) { const li = el('li'); li.append(el('span', '', i.titulo), el('small', '', desde(i.desde))); lista.append(li); }
   $('vps-vazio').hidden = itens.length > 0; $('vps-vazio').textContent = 'Nada rodando agora.';

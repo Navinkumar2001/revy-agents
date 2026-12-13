@@ -18,7 +18,7 @@ import { localizarArquivo } from "./arquivos.mjs";
 import { MAX_DESIGN, lerQa, lerReview } from "../../ops/esteira/etapas.mjs";
 
 export const ROTAS_POST_ESTEIRA = Object.freeze([
-  "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/aprovar", "/api/esteira/mudar",
+  "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/decidir", "/api/esteira/retomar",
   "/api/esteira/comentario",
 ]);
@@ -231,6 +231,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
         case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...comAnexos(dono, d.anexos) }) };
         case "/api/esteira/responder": return esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas, ...comAnexos(dono, d.anexos) });
         case "/api/esteira/mensagem": return esteira.mensagem({ numero: d.numero, texto: d.texto, agora: d.agora === true, ...comAnexos(dono, d.anexos) });
+        case "/api/esteira/na-frente": return esteira.passarNaFrente(d.numero);
         case "/api/esteira/aprovar": return { card: await esteira.aprovar(d.numero) };
         case "/api/esteira/mudar": {
           const etapa = d.etapa === undefined ? "produto" : d.etapa;

@@ -16,10 +16,16 @@ export function ondeDoCard({ repo, projeto } = {}) {
 }
 export const rotuloDaEtapa = (etapa) => ROTULO_ETAPA[etapa] ?? String(etapa);
 
-// Etapas puladas não entram. `etapas`: [{ etapa, estado: feita | agora | falta | pulada }].
-export function faixaHtml(etapas) {
+// Etapas puladas não entram. `etapas`: [{ etapa, estado: feita | agora | falta | pulada }]. Etapa feita que deixou um arquivo
+// (`arquivos`) vira botão que abre ele; `aberto` é a chave do que está na tela.
+const ARQUIVO_DA_ETAPA = { grill: ['decisoes', 'Ver as decisões'], produto: ['spec', 'Ver o plano'] };
+export function faixaHtml(etapas, arquivos = null, aberto = null) {
   const itens = (Array.isArray(etapas) ? etapas : []).filter((e) => e && MARCA[e.estado]);
-  return `<ol class="es-faixa" aria-label="Etapas do card">${itens.map((e) => `<li class="es-etapa ${e.estado}"${e.estado === 'agora' ? ' aria-current="step"' : ''}><span class="es-marca" aria-hidden="true">${MARCA[e.estado]}</span> ${escapar(rotuloDaEtapa(e.etapa))}</li>`).join(' ')}</ol>`;
+  const comArquivo = (e, dentro) => {
+    const [chave, dica] = (e.estado === 'feita' && Object.hasOwn(ARQUIVO_DA_ETAPA, e.etapa) && ARQUIVO_DA_ETAPA[e.etapa]) || [];
+    return chave && arquivos?.[chave] ? `<button type="button" class="es-ver" data-arquivo="${chave}" title="${dica}" aria-expanded="${aberto === chave}">${dentro}</button>` : dentro;
+  };
+  return `<ol class="es-faixa" aria-label="Etapas do card">${itens.map((e) => `<li class="es-etapa ${e.estado}"${e.estado === 'agora' ? ' aria-current="step"' : ''}>${comArquivo(e, `<span class="es-marca" aria-hidden="true">${MARCA[e.estado]}</span> ${escapar(rotuloDaEtapa(e.etapa))}`)}</li>`).join(' ')}</ol>`;
 }
 
 // A pergunta do agente vira uma fala da conversa, uma por vez (conversa.js desenha). `valor` é o rótulo como o agente mandou, e é
@@ -51,13 +57,12 @@ export function qaHtml({ criterios, prints, numero, emAndamento = false } = {}) 
   return `<section class="es-caixa es-qa" aria-label="QA"><h3 class="es-titulo">QA</h3>${itens ? `<ul class="es-criterios">${itens}</ul>` : ''}${soltos.length ? `<span class="es-prints" aria-label="Prints">${soltos.map((p) => miniatura(numero, p)).join('')}</span>` : ''}</section>`;
 }
 
-// Tela proposta do Design: o design.html do card num iframe de origem opaca. O sandbox é só allow-scripts, nunca
-// allow-same-origin: o HTML roda sem ler o painel, os cookies ou a API (a rota ainda manda a CSP sandbox dela).
-// `versao` (arquivos.designVersao): entra como `&v=`, que a rota ignora; muda o src quando o Design reescreve a tela.
+// Tela proposta do Design: só um link para o design.html do card, que abre em outra aba. A rota manda a CSP sandbox dela, então a
+// página roda sem ler o painel, os cookies ou a API. `versao` (arquivos.designVersao) entra como `&v=`, que a rota ignora: o link muda
+// quando o Design reescreve a tela.
 const urlDoDesign = (numero, versao) => `/api/esteira/design?numero=${encodeURIComponent(numero)}${versao != null ? `&v=${encodeURIComponent(versao)}` : ''}`;
 export function designHtml(numero, versao) {
-  const url = escapar(urlDoDesign(numero, versao));
-  return `<section class="es-design" aria-label="Tela proposta"><div class="es-design-topo"><h4 class="es-subtitulo">Tela proposta</h4><a class="es-link" href="${url}" target="_blank" rel="noopener noreferrer">Abrir em tela cheia</a></div><iframe sandbox="allow-scripts" src="${url}" title="Tela proposta" referrerpolicy="no-referrer" loading="lazy"></iframe></section>`;
+  return `<div class="es-opcoes"><a class="es-opcao es-tela" href="${escapar(urlDoDesign(numero, versao))}" target="_blank" rel="noopener noreferrer"><span class="es-opcao-rotulo">Abrir a tela</span><span class="es-opcao-desc">Abre em outra aba</span></a></div>`;
 }
 
 // `achados`: [{ id, bloqueante, local, texto }]; os bloqueantes primeiro. `existe`: o review.md já foi escrito.

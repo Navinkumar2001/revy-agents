@@ -123,6 +123,13 @@ test('a faixa Rodando mostra a conversa; texto de fora não vira HTML', sem, asy
   assert.equal(await p.evaluate(() => window.pwn), undefined);
 });
 
+test('a faixa Rodando mostra a etapa do card em palavras, sem erro na tela', sem, async (t) => {
+  const { p } = await abrir(t, { cards: [card(2, 'grill', { etapa: 'design' })], vps: { conversas: [{ conversa: ID(2), card: 2, etapa: 'design', texto: 'prompt', desde: AGORA - 5 * 60000 }], rotinas: [] } });
+  await p.locator('#vps-lista li').first().waitFor({ timeout: 3000 });
+  assert.match(await p.locator('#vps-lista li').first().innerText(), /Card 2 · Tela\s+há 5 min/);
+  assert.equal(await p.getByText('Não deu para ler o quadro.').isVisible(), false);
+});
+
 test('sem cards: o estado de vazio vem escrito', sem, async (t) => {
   const { p } = await abrir(t, { cards: [], vps: { conversas: [], rotinas: [] } });
   assert.match(await p.locator('#quadro-vazio').textContent(), /Nenhum card ainda/);
