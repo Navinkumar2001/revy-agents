@@ -1,12 +1,13 @@
-// Conversa de um card da esteira do Desenvolvedor: faixa de etapas e perguntas com botões (AskUserQuestion).
+// Conversa de um card da esteira do Desenvolvedor: perguntas com botões (AskUserQuestion).
 // Tudo que vem do modelo passa por `escapar`; nada aqui monta HTML com texto cru.
 import { escapar } from './personagens.mjs';
+import { ICONE_SETA, tempoEmPalavras } from './passos-trilho.mjs';
 
 // Nome de cada etapa para o dono, em português comum; o id (grill, produto, dev, pr...) fica só no código.
 export const ROTULO_ETAPA = Object.freeze({
   grill: 'Entender', produto: 'Plano', design: 'Tela', aprovacao: 'Aprovação', dev: 'Fazer', qa: 'Testar', review: 'Conferir', seguranca: 'Segurança', pr: 'Revisar',
 });
-const MARCA = { feita: '✓', agora: '▸', falta: '○' };
+const ESTADOS = ['feita', 'agora', 'falta'];
 // Onde o card trabalha, para o dono: o projeto ou o nome do repo em palavras ("dono/loja-nova" vira "Loja nova").
 // O slug inteiro (dono/repo) só vai na dica: não é texto da tela.
 const emPalavras = (slug) => { const t = String(slug).replace(/[-_]+/g, ' ').trim(); return t ? t[0].toUpperCase() + t.slice(1) : String(slug); };
@@ -35,16 +36,25 @@ export function bolinhaDoCard({ estado, esperandoVoce } = {}) {
 }
 export const rotuloDaEtapa = (etapa) => ROTULO_ETAPA[etapa] ?? String(etapa);
 
-// Etapas puladas não entram. `etapas`: [{ etapa, estado: feita | agora | falta | pulada }]. Etapa feita que deixou um arquivo
-// (`arquivos`) vira botão que abre ele; `aberto` é a chave do que está na tela.
+// Os passos do card para a peça de passos (passos-trilho.mjs). Etapa pulada não entra. Etapa feita que deixou um arquivo
+// (`arquivos`) leva o link que abre ele; `ms` é o tempo da etapa, quando o servidor o manda.
 const ARQUIVO_DA_ETAPA = { grill: ['decisoes', 'Ver as decisões'], produto: ['spec', 'Ver o plano'] };
-export function faixaHtml(etapas, arquivos = null, aberto = null) {
-  const itens = (Array.isArray(etapas) ? etapas : []).filter((e) => e && MARCA[e.estado]);
-  const comArquivo = (e, dentro) => {
-    const [chave, dica] = (e.estado === 'feita' && Object.hasOwn(ARQUIVO_DA_ETAPA, e.etapa) && ARQUIVO_DA_ETAPA[e.etapa]) || [];
-    return chave && arquivos?.[chave] ? `<button type="button" class="es-ver" data-arquivo="${chave}" title="${dica}" aria-expanded="${aberto === chave}">${dentro}</button>` : dentro;
-  };
-  return `<ol class="es-faixa" aria-label="Etapas do card">${itens.map((e) => `<li class="es-etapa ${e.estado}"${e.estado === 'agora' ? ' aria-current="step"' : ''}>${comArquivo(e, `<span class="es-marca" aria-hidden="true">${MARCA[e.estado]}</span> ${escapar(rotuloDaEtapa(e.etapa))}`)}</li>`).join(' ')}</ol>`;
+export function passosDoCard(etapas, arquivos = null) {
+  return (Array.isArray(etapas) ? etapas : []).filter((e) => e && ESTADOS.includes(e.estado)).map((e) => {
+    const [chave, texto] = (e.estado === 'feita' && Object.hasOwn(ARQUIVO_DA_ETAPA, e.etapa) && ARQUIVO_DA_ETAPA[e.etapa]) || [];
+    return { id: e.etapa, nome: rotuloDaEtapa(e.etapa), estado: e.estado, ...(Number.isFinite(e.ms) && e.ms >= 0 && { ms: e.ms }), ...(chave && arquivos?.[chave] && { link: { chave, texto } }) };
+  });
+}
+// Quem está com o card, para a cor e o texto da peça: travou, esperando o dono (aprovar o plano, responder, revisar a PR),
+// pronto, ou trabalhando. Cancelado e na fila não respiram: situação nula, só o texto.
+export function situacaoDoCard({ card, perguntaAberta } = {}) {
+  const estado = card?.estado;
+  if (estado === 'cancelado') return { situacao: null, rotulo: 'Cancelado' };
+  if (estado === 'feito') return { situacao: 'pronto', rotulo: 'Pronto' };
+  if (estado === 'travou') return { situacao: 'travou', rotulo: 'Travou' };
+  if (card?.esperandoVoce === true || Boolean(perguntaAberta?.id) || ['spec-para-aprovar', 'pr-pronta'].includes(estado)) return { situacao: 'voce', rotulo: 'Esperando você' };
+  if (estado === 'na-fila') return { situacao: null, rotulo: 'Na fila' };
+  return { situacao: 'trabalhando', rotulo: 'Trabalhando' };
 }
 
 // A pergunta do agente vira uma fala da conversa, uma por vez (conversa.js desenha). `valor` é o rótulo como o agente mandou, e é
@@ -164,8 +174,9 @@ export function nivelDoCard(c) {
 }
 export function nivelHtml(n, { aberto = false, enviando = false } = {}) {
   if (!n) return '';
-  const trocar = n.pode ? `<button type="button" class="es-nivel-trocar" aria-expanded="${aberto}" aria-haspopup="true"${enviando ? ' disabled' : ''} aria-label="Trocar o nível, agora ${escapar(n.rotulo)}">Trocar</button>` : '';
-  return `<span class="es-nivel" role="group" aria-label="Nível da tarefa"><span class="es-nivel-nome">${escapar(n.rotulo)}</span>${trocar}</span>`;
+  const nome = `<span class="es-nivel-nome">${escapar(n.rotulo)}</span>`;
+  const dentro = n.pode ? `<button type="button" class="es-nivel-trocar" aria-expanded="${aberto}" aria-haspopup="true" aria-label="Nível: ${escapar(n.rotulo)}. Trocar"${enviando ? ' disabled' : ''}>${nome}${ICONE_SETA}</button>` : nome;
+  return `<span class="es-nivel" role="group" aria-label="Nível da tarefa">${dentro}</span>`;
 }
 // Três opções de um grupo de rádio: Tab chega em cada uma, e as setas (conversa.js) andam entre elas.
 export function opcoesDeNivelHtml(atual, { enviando = false } = {}) {
@@ -178,11 +189,6 @@ const tokensEmPalavras = (n) => {
   if (n < 999_500) return `${Math.round(n / 1000)} mil tokens`;
   const m = Math.round(n / 100_000) / 10;
   return m === 1 ? '1 milhão de tokens' : `${String(m).replace('.', ',')} milhões de tokens`;
-};
-const tempoEmPalavras = (ms) => {
-  const min = Math.round(ms / 60_000);
-  if (min < 1) return 'menos de 1 min';
-  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
 };
 // "Levou 24 min de trabalho e 3,1 milhões de tokens." A soma dos quatro campos; sem dado, nada.
 export function linhaDeGasto(g) {

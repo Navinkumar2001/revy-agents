@@ -457,15 +457,22 @@ const stubEsteira = (estado) => async (p) => {
   if (estado.passos) await p.route('**/api/agente/passos**', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify(new URL(rota.request().url()).searchParams.get('desde') === '-1' ? { pos: 0, eventos: [] } : { pos: 1, eventos: estado.passos }) }));
 };
 const DO_CARD = `/conversa?agente=desenvolvedor-2&abrir=${ID(7)}`;
+// A lista de passos (com Cancelar card, "Em <lugar>" e os links dos arquivos) só aparece ao tocar no trilho.
+const abrirPassos = async (r) => { const b = r.p.locator('#faixa-esteira .ps-abre'); if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click(); };
+const nomesDoTrilho = (p) => p.locator('#faixa-esteira .ps-trilho .ps-txt').allTextContents();
 const ETAPA_RODANDO = [{ conversa: ID(7), texto: 'prompt da etapa', agente: 'desenvolvedor-2', card: 7, etapa: 'dev', desde: T }];
 
 test('esteira: a faixa de etapas aparece na conversa do card, com o Dev em andamento e os arquivos', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
   await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
-  assert.equal((await r.p.locator('#faixa-esteira .es-faixa').innerText()).replace(/\s+/g, ' ').trim(), '✓ Entender ✓ Plano ✓ Aprovação ▸ Fazer ○ Revisar');
-  assert.equal(await r.p.locator('#faixa-esteira [aria-current="step"]').innerText(), '▸ Fazer');
+  assert.deepEqual(await nomesDoTrilho(r.p), ['Entender', 'Plano', 'Aprovação', 'Fazer', 'Revisar']);
+  assert.equal(await r.p.locator('#faixa-esteira .ps-trilho [aria-current="step"]').innerText(), 'Fazer');
+  assert.equal(await r.p.locator('#faixa-esteira .ps-abre').getAttribute('aria-expanded'), 'false');
+  assert.equal(await r.p.locator('#faixa-esteira .ps-lista-dentro').isVisible(), false, 'fechada: só o trilho');
+  await abrirPassos(r);
   assert.deepEqual(await r.p.locator('#faixa-esteira .es-link').allInnerTexts(), ['Cancelar card']);
-  await r.p.locator('.es-ver', { hasText: 'Plano' }).click();
+  assert.equal(await r.p.locator('#faixa-esteira .ps-tempo').count(), 0, 'sem ms do servidor, sem coluna de tempo');
+  await r.p.locator('.ps-link', { hasText: 'Ver o plano' }).click();
   assert.match(await r.p.locator('#esteira-ponta .es-arquivo').innerText(), /Fazer a tela\./);
   assert.deepEqual(r.erros, []);
 });
@@ -597,7 +604,8 @@ test('esteira: plano para aprovar vem renderizado, sem HTML do modelo, e Aprovar
   assert.equal(await r.p.evaluate(() => window.__xss), undefined);
   assert.match(await r.p.locator('.es-spec').innerText(), /<img src=x/);
   assert.equal(await r.p.getByRole('button', { name: 'Pedir mudança' }).isVisible(), true);
-  // Cancelar card fica na faixa de etapas, fora da conversa.
+  // Cancelar card fica na faixa de etapas (no pé da lista), fora da conversa.
+  await abrirPassos(r);
   assert.equal(await r.p.locator('#faixa-esteira').getByRole('button', { name: 'Cancelar card', exact: true }).isVisible(), true);
   assert.equal(await r.p.locator('#esteira-ponta > .es-acoes').count(), 0);
   await r.p.getByRole('button', { name: 'Aprovar' }).click();
@@ -669,7 +677,7 @@ test('esteira: Aprovar mostra o cartão trabalhando no clique, e erro devolve a 
   resposta = { status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) };
   await aprovar.click(); await cartao.waitFor();
   estado.card = CARD({}, { estado: 'na-fila', atualizado: new Date().toISOString() }); soltar();
-  await r.p.locator('#faixa-esteira [aria-current="step"]', { hasText: 'Fazer' }).waitFor();
+  await r.p.locator('#faixa-esteira .ps-trilho [aria-current="step"]', { hasText: 'Fazer' }).waitFor();
   assert.equal(await cartao.count(), 1);
   assert.equal(await r.p.locator('.es-aprovacao').count(), 0);
   await foto(r.p, 'comecando.png');
@@ -923,9 +931,10 @@ test('esteira: na conversa do card, modelo, esforço e conta ficam travados com 
   }
   assert.equal(await r.p.locator('#escolher-modelo option:checked').innerText(), 'Claude');
   assert.equal(await r.p.locator('#escolher-esforco option:checked').innerText(), 'máximo');
-  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Onde: App a');
-  assert.equal(await r.p.locator('#faixa-esteira .es-onde').getAttribute('title'), 'gacherubini/app-a · projeto app-a');
-  assert.match(await r.p.locator('#faixa-esteira .es-onde').evaluate((e) => getComputedStyle(e).fontFamily), /Manrope/);
+  await abrirPassos(r);
+  assert.equal(await r.p.locator('#faixa-esteira .ps-onde').innerText(), 'Em App a');
+  assert.equal(await r.p.locator('#faixa-esteira .ps-onde').getAttribute('title'), 'gacherubini/app-a · projeto app-a');
+  assert.match(await r.p.locator('#faixa-esteira .ps-onde').evaluate((e) => getComputedStyle(e).fontFamily), /Manrope/);
   assert.equal(r.gets.some((g) => g === '/api/esteira/opcoes'), false, 'o card traz o que precisa');
   // DeepSeek: travado, e sem a pílula da conta.
   const ds = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: 'claude-code-deepseek', modeloNome: 'DeepSeek', esforco: 'low', conta: null }) }) });
@@ -944,7 +953,8 @@ test('esteira: na conversa do card, modelo, esforço e conta ficam travados com 
   assert.equal(await antigo.p.locator('#escolher-modelo').isDisabled(), true);
   assert.equal(await antigo.p.locator('#escolher-esforco').isVisible(), false);
   assert.equal(await antigo.p.locator('#escolher-conta').inputValue(), 'pessoal');
-  assert.equal(await antigo.p.locator('#faixa-esteira .es-onde').innerText(), 'Onde: App a');
+  await abrirPassos(antigo);
+  assert.equal(await antigo.p.locator('#faixa-esteira .ps-onde').innerText(), 'Em App a');
   assert.deepEqual([...r.erros, ...ds.erros, ...antigo.erros], []);
 });
 
@@ -960,7 +970,8 @@ test('esteira: card sem repo pergunta o repo com as opções; o nome escrito no 
   await r.p.locator('.es-fala').waitFor();
   assert.match(await r.p.locator('.es-fala').innerText(), /Em qual repo é este pedido\?/);
   assert.deepEqual(await r.p.locator('.es-opcao-rotulo').allInnerTexts(), ['acme/app', 'acme/site']);
-  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Onde: a escolher');
+  await abrirPassos(r);
+  assert.equal(await r.p.locator('#faixa-esteira .ps-onde').innerText(), 'Lugar a escolher');
   await r.p.locator('#conversa .cv-msg.user').first().waitFor();
   assert.deepEqual(await depoisDoPedido(r.p, ['.es-fala']), [true]);
   await r.p.locator('#pedido').fill('novo');
@@ -1032,6 +1043,7 @@ test('esteira: o link da PR só vale para github.com', sem, async (t) => {
 
 test('esteira: Cancelar pede confirmação no botão e só o segundo clique faz POST', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
+  await abrirPassos(r);
   const cancelar = r.p.locator('#faixa-esteira').getByRole('button', { name: 'Cancelar card', exact: true });
   await cancelar.click();
   await r.p.getByRole('button', { name: 'Confirmar: cancelar o card?' }).waitFor();
@@ -1048,7 +1060,7 @@ test('esteira: o que a pessoa já respondeu e marcou sobrevive à atualização 
   await r.p.locator('.es-opcao', { hasText: 'Reusar' }).click();
   await r.p.locator('.es-opcao', { hasText: 'Lista' }).click();
   estado.card = CARD({ perguntaAberta: PERGUNTA, etapas: [{ etapa: 'grill', estado: 'feita' }, { etapa: 'pr', estado: 'agora' }] }, { estado: 'grill', etapa: 'grill' });
-  await r.p.waitForFunction(() => document.querySelector('#faixa-esteira').textContent.includes('▸ Revisar'));
+  await r.p.waitForFunction(() => document.querySelector('#faixa-esteira .ps-trilho [aria-current="step"]')?.textContent.includes('Revisar'));
   assert.equal(await r.p.locator('.es-dita .cv-corpo').innerText(), 'Reusar');
   assert.equal(await r.p.locator('.es-opcao', { hasText: 'Lista' }).getAttribute('aria-pressed'), 'true');
 });
@@ -1146,8 +1158,9 @@ test('esteira: a faixa mostra QA e Review, o bloco QA tem ✓ e ✗ e o texto do
   const achados = [{ id: 'R1', bloqueante: false, local: 'a.js', texto: 'leve' }, { id: 'R2', bloqueante: true, local: 'b.js', texto: 'grave' }];
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_QA, criterios, achados, prints: ['c1.png'], arquivos: { decisoes: '', spec: '', qa: 'x', review: 'y' }, discordancias: [], podeRetomar: false, relatorios: { qa: '2026-12-10T14:00:00Z', review: null } }) }) });
   await r.p.locator('.es-qa').waitFor();
-  const faixa = (await r.p.locator('#faixa-esteira .es-faixa').innerText()).replace(/\s+/g, ' ');
-  assert.match(faixa, /▸ Testar ○ Conferir/);
+  const etapasNaFaixa = await nomesDoTrilho(r.p);
+  assert.deepEqual(etapasNaFaixa.slice(etapasNaFaixa.indexOf('Testar'), etapasNaFaixa.indexOf('Testar') + 2), ['Testar', 'Conferir']);
+  assert.equal(await r.p.locator('#faixa-esteira .ps-trilho [aria-current="step"]').innerText(), 'Testar');
   const qa = await r.p.locator('.es-qa').innerText();
   assert.match(qa, /✗\s+QA: 1 de 2 falhou/); // com falha, o bloco abre sozinho e mostra só o que falhou
   assert.equal(await r.p.locator('.es-qa img').count(), 0);
@@ -1283,7 +1296,7 @@ test('design: o plano abre e fecha por escolha da pessoa, e a escolha sobrevive 
   await plano.locator('summary').click();
   assert.equal(await plano.evaluate((d) => d.open), true);
   // Abrir o plano.md na faixa repinta a ponta inteira.
-  await r.p.locator('.es-ver', { hasText: 'Plano' }).click();
+  await abrirPassos(r); await r.p.locator('.ps-link', { hasText: 'Ver o plano' }).click();
   await r.p.locator('#esteira-ponta .es-arquivo').waitFor();
   assert.equal(await r.p.locator('details.es-plano').evaluate((d) => d.open), true);
   // Aberto, o plano tem altura máxima e rolagem própria.
@@ -1291,7 +1304,7 @@ test('design: o plano abre e fecha por escolha da pessoa, e a escolha sobrevive 
   assert.ok(caixa.h <= caixa.max + 1 && caixa.rolagem > caixa.h, `altura ${caixa.h}, máximo ${caixa.max}, conteúdo ${caixa.rolagem}`);
   assert.equal(caixa.sobrou, 'auto');
   await r.p.locator('details.es-plano summary').click();
-  await r.p.locator('.es-ver', { hasText: 'Plano' }).click();
+  await abrirPassos(r); await r.p.locator('.ps-link', { hasText: 'Ver o plano' }).click();
   await r.p.locator('#esteira-ponta .es-arquivo').waitFor({ state: 'detached' });
   assert.equal(await r.p.locator('details.es-plano').evaluate((d) => d.open), false);
 });
@@ -1362,7 +1375,7 @@ test('design: o texto do campo e o foco sobrevivem à repintura; Fechar devolve 
   const r = await abrir(t, DO_CARD, comTela());
   await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
   await r.p.locator('.es-mudanca textarea').fill('Botão maior');
-  await r.p.locator('.es-ver', { hasText: 'Plano' }).click();
+  await abrirPassos(r); await r.p.locator('.ps-link', { hasText: 'Ver o plano' }).click();
   await r.p.locator('#esteira-ponta .es-arquivo').waitFor();
   assert.equal(await r.p.locator('.es-mudanca textarea').inputValue(), 'Botão maior');
   await r.p.getByRole('button', { name: 'Fechar', exact: true }).click();
@@ -1569,7 +1582,7 @@ test('esteira: QA que termina depois da mensagem digitada entra embaixo dela, ig
 test('esteira: QA rodando não põe caixa na conversa', sem, async (t) => {
   const msgs = MENSAGENS_T1(), estado = { card: CARD({ etapas: ETAPAS_QA, criterios: [], achados: [], prints: [], relatorios: { qa: null, review: null } }, { etapa: 'qa' }) };
   const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, andamento: [{ ...ETAPA_RODANDO[0], etapa: 'qa' }], preparar: comMensagens(estado, msgs) });
-  await r.p.locator('#faixa-esteira .es-faixa').waitFor();
+  await r.p.locator('#faixa-esteira .ps-trilho').waitFor();
   await r.p.waitForTimeout(300);
   assert.equal(await r.p.locator('.es-qa, .es-review').count(), 0);
 });
@@ -1829,7 +1842,7 @@ test('fase: o cartão ao vivo mostra o texto e o tempo correndo; a linha igual �
 test('fase: sem etapa viva e sem fase, nada novo; servidor antigo (sem os campos) fica como hoje; conversa sem card não muda', sem, async (t) => {
   const estado = { card: CARD({}, { estado: 'pr-pronta', etapa: 'review' }) };
   const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, MENSAGENS_T1()) });
-  await r.p.locator('#faixa-esteira .es-faixa').waitFor(); await r.p.waitForTimeout(300);
+  await r.p.locator('#faixa-esteira .ps-trilho').waitFor(); await r.p.waitForTimeout(300);
   assert.equal(await r.p.locator('.es-andamento, .cv-cartao.fase').count(), 0);
   const comum = await abrir(t, `/conversa?agente=desenvolvedor-2&abrir=${ID(8)}`, { largura: 390, altura: 844 });
   await comum.p.locator('.cv-msg').first().waitFor();
@@ -1921,17 +1934,17 @@ const faixaNivel = (r) => r.p.locator('#faixa-esteira .es-nivel');
 test('nível: sem os campos (servidor antigo) ou com valor desconhecido, a faixa e o card ficam como eram', sem, async (t) => {
   for (const card of [CARD(), COM_NIVEL('turbo')]) {
     const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card }) });
-    await r.p.locator('#faixa-esteira .es-faixa').waitFor();
+    await r.p.locator('#faixa-esteira .ps-trilho').waitFor();
     assert.equal(await r.p.locator('.es-nivel, .es-nivel-opcoes, .es-gasto').count(), 0);
   }
   const concluido = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_PRONTO, gasto: GASTO }, CARD_PRONTO) }) }); // gasto sem nível: a linha vale
   await concluido.p.locator('.es-gasto').waitFor();
 });
 
-test('nível: o nome e o "Trocar" cabem na faixa de 390 sem rolar e sem aumentar a faixa; sem podeTrocarNivel só o nome', sem, async (t) => {
+test('nível: o botão "Normal" com seta cabe na faixa de 390 sem rolar e sem aumentar a faixa; sem podeTrocarNivel só o nome', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comNivel({ card: COM_NIVEL('normal', true) }) });
   await faixaNivel(r).waitFor();
-  assert.equal((await faixaNivel(r).innerText()).replace(/\s+/g, ' '), 'Normal Trocar');
+  assert.equal((await faixaNivel(r).innerText()).replace(/\s+/g, ' '), 'Normal', 'um botão só: o nome com a seta, sem "Trocar"');
   const barra = await r.p.locator('#faixa-esteira').boundingBox(), trocar = await r.p.locator('.es-nivel-trocar').boundingBox();
   assert.ok(trocar.x >= 0 && trocar.x + trocar.width <= 390, 'Trocar à vista sem rolar');
   assert.ok(trocar.height >= 44 && trocar.width >= 44, `alvo de 44 px (${trocar.width}x${trocar.height})`);
@@ -2039,7 +2052,7 @@ test('gasto: card pronto ou concluído com dado ganha a linha apagada; sem dado,
     [{ estado: 'travou', motivo: 'x' }, { gasto: GASTO }, null],
   ]) {
     const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: stubEsteira({ card: COM_NIVEL('normal', false, extra, card) }) });
-    await r.p.locator('#faixa-esteira .es-faixa').waitFor();
+    await r.p.locator('#faixa-esteira .ps-trilho').waitFor();
     await r.p.waitForTimeout(150);
     assert.deepEqual(await r.p.locator('.es-gasto').allInnerTexts(), esperado ? [esperado] : [], `${card.estado} ${esperado}`);
     if (esperado) {
@@ -2048,6 +2061,109 @@ test('gasto: card pronto ou concluído com dado ganha a linha apagada; sem dado,
       assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
       if (card.estado === 'feito') await foto(r.p, 'gasto-390-claro-concluido.png');
     }
+    assert.deepEqual(r.erros, []);
+  }
+});
+
+// ---- Passos: o trilho da conversa do card ----
+const ETAPAS_MS = [{ etapa: 'grill', estado: 'feita', ms: 180_000 }, { etapa: 'produto', estado: 'feita', ms: 360_000 }, { etapa: 'aprovacao', estado: 'feita' }, { etapa: 'dev', estado: 'agora', ms: 38 * 60_000 }, { etapa: 'qa', estado: 'falta' }, { etapa: 'review', estado: 'falta' }, { etapa: 'pr', estado: 'falta' }];
+const PR_URL = 'https://github.com/gacherubini/app-a/pull/3';
+
+test('passos: tocar no trilho abre a lista com o tempo, os links e "Em <lugar>"; Esc fecha e devolve o foco; o nível e a lista não ficam abertos juntos', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: comNivel({ card: COM_NIVEL('normal', true, { etapas: ETAPAS_MS }) }) });
+  const abre = r.p.locator('#faixa-esteira .ps-abre');
+  await abre.waitFor();
+  assert.equal(await abre.getAttribute('aria-expanded'), 'false');
+  assert.match(await abre.getAttribute('aria-label'), /^Passos, 4 de 7: Fazer\. Trabalhando$/);
+  await abre.click();
+  assert.equal(await abre.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(await r.p.locator('.ps-item .ps-tempo').allInnerTexts(), ['3 min', '6 min', '38 min']);
+  assert.deepEqual(await r.p.locator('.ps-link').allInnerTexts(), ['Ver as decisões', 'Ver o plano']);
+  assert.equal(await r.p.locator('.ps-item.agora .ps-sit').innerText(), 'Trabalhando');
+  assert.equal(await r.p.locator('.ps-onde').innerText(), 'Em App a');
+  assert.equal(await r.p.locator('.ps button button, button button').count(), 0);
+  await r.p.locator('.ps-link', { hasText: 'Ver as decisões' }).focus();
+  await r.p.keyboard.press('Escape');
+  assert.equal(await abre.getAttribute('aria-expanded'), 'false');
+  assert.equal(await r.p.evaluate(() => document.activeElement.className), 'ps-abre', 'o foco volta ao trilho');
+  // O nível abre as opções e fecha a lista; a lista fecha o nível.
+  await abre.click();
+  await r.p.locator('.es-nivel-trocar').click();
+  assert.equal(await abre.getAttribute('aria-expanded'), 'false');
+  assert.equal(await r.p.locator('.es-nivel-opcao').count(), 3);
+  await abre.click();
+  assert.equal(await r.p.locator('.es-nivel-opcao').count(), 0);
+  assert.equal(await r.p.locator('.es-nivel-trocar').getAttribute('aria-expanded'), 'false');
+  assert.equal(await abre.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(r.erros, []);
+});
+
+test('passos: a leitura de 3 s não fecha a lista, não tira o foco, não reinicia o ponto e não muda a altura da faixa fechada', sem, async (t) => {
+  const estado = { card: COM_NIVEL('normal', true, { etapas: ETAPAS_MS }) };
+  const r = await abrir(t, DO_CARD, { preparar: comNivel(estado) });
+  const altura = async () => (await r.p.locator('#faixa-esteira').boundingBox()).height;
+  await r.p.locator('#faixa-esteira .ps-abre').waitFor();
+  const fechada = await altura();
+  await r.p.evaluate(() => { document.querySelector('.ps-passo.agora').dataset.marca = 'a'; });
+  const antes = r.gets.filter((g) => g.startsWith('/api/esteira/card')).length;
+  tique(estado, estado.card);
+  await r.p.waitForFunction(([n]) => performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/esteira/card')).length >= n, [antes + 2], { timeout: 20_000 });
+  assert.equal(await altura(), fechada);
+  assert.equal(await r.p.locator('.ps-passo[data-marca]').count(), 1, 'o trilho não foi refeito sem mudança');
+  await r.p.locator('#faixa-esteira .ps-abre').click();
+  await r.p.locator('.ps-link', { hasText: 'Ver o plano' }).focus();
+  const antes2 = r.gets.filter((g) => g.startsWith('/api/esteira/card')).length;
+  estado.card = COM_NIVEL('normal', true, { etapas: ETAPAS_MS.map((e) => (e.etapa === 'dev' ? { ...e, ms: 39 * 60_000 } : e)) }, { atualizado: '2026-12-10T15:09:00Z' });
+  await r.p.waitForFunction(([n]) => performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/esteira/card')).length >= n, [antes2 + 2], { timeout: 20_000 });
+  await r.p.locator('.ps-tempo', { hasText: '39 min' }).waitFor();
+  assert.equal(await r.p.locator('#faixa-esteira .ps-abre').getAttribute('aria-expanded'), 'true', 'a lista continua aberta');
+  assert.equal(await r.p.evaluate(() => document.activeElement.dataset.link), 'spec', 'o foco ficou no mesmo link');
+  assert.equal(await r.p.locator('.ps-passo[data-marca]').count(), 1, 'o ponto que respira não foi refeito');
+  assert.deepEqual(r.erros, []);
+});
+
+test('passos: em 360 e 390 só o passo atual leva nome, com 7 passos, o nível e o link das mudanças, sem rolar e sem cortar nem sobrepor', sem, async (t) => {
+  for (const largura of [360, 390]) {
+    const r = await abrir(t, DO_CARD, { largura, altura: 800, preparar: stubEsteira({ card: COM_NIVEL('normal', true, { etapas: ETAPAS_MS }, { pr: PR_URL, estado: 'fazendo' }) }) });
+    await r.p.locator('#faixa-esteira .ps-abre').waitFor();
+    assert.deepEqual(await r.p.locator('#faixa-esteira .ps-passo .ps-txt').evaluateAll((l) => l.filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.textContent)), ['Fazer'], `${largura}`);
+    const caixa = (s) => r.p.locator(s).boundingBox();
+    const [faixa, atual, nivel, link, abre] = await Promise.all([caixa('#faixa-esteira'), caixa('.ps-passo.agora'), caixa('.es-nivel-trocar'), caixa('.es-link-pr'), caixa('.ps-abre')]);
+    for (const [nome, c] of [['atual', atual], ['nível', nivel], ['link', link]]) assert.ok(c.x >= faixa.x && c.x + c.width <= faixa.x + faixa.width + 0.5, `${nome} dentro da faixa em ${largura}`);
+    assert.ok(atual.x + atual.width <= abre.x + abre.width + 0.5, 'o passo atual não é cortado');
+    const sobrepoe = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    assert.equal(sobrepoe(nivel, link), false);
+    assert.equal(sobrepoe(nivel, atual) || sobrepoe(link, atual), false);
+    assert.ok(nivel.height >= 44 && link.height >= 44 && abre.height >= 44, 'alvos de 44 px');
+    assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    assert.equal(await r.p.locator('#faixa-esteira').evaluate((e) => e.scrollLeft), 0);
+    assert.equal(await r.p.locator('.es-link-pr').getAttribute('href'), PR_URL);
+    assert.equal(await r.p.locator('.es-link-pr').getAttribute('aria-label'), 'Ver as mudanças');
+    assert.equal(await r.p.getByRole('link', { name: 'Ver as mudanças' }).count(), 1, 'o nome acessível é o longo');
+    assert.deepEqual(r.erros, []);
+  }
+});
+
+test('passos: a situação vem do card, em texto e na classe; movimento reduzido para a respiração', sem, async (t) => {
+  const casos = [
+    [{ estado: 'fazendo' }, {}, 'trabalhando', 'Trabalhando'],
+    [{ estado: 'spec-para-aprovar', esperandoVoce: true }, {}, 'voce', 'Esperando você'],
+    [{ estado: 'grill', esperandoVoce: true }, { perguntaAberta: PERGUNTA_DO_REPO }, 'voce', 'Esperando você'],
+    [{ estado: 'pr-pronta', etapa: 'pr' }, { etapas: ETAPAS_PRONTO.map((e, i, l) => (i === l.length - 1 ? { ...e, estado: 'agora' } : e)) }, 'voce', 'Esperando você'],
+    [{ estado: 'travou', motivo: 'x' }, {}, 'travou', 'Travou'],
+    [{ estado: 'feito', etapa: 'pr' }, { etapas: ETAPAS_PRONTO }, 'pronto', 'Pronto'],
+    [{ estado: 'cancelado' }, {}, 'neutra', 'Cancelado'],
+    [{ estado: 'na-fila' }, {}, 'neutra', 'Na fila'],
+  ];
+  for (const [card, extra, classe, rotulo] of casos) {
+    const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: COM_NIVEL('normal', false, extra, card) }) });
+    await r.p.locator('#faixa-esteira .ps-abre').waitFor();
+    assert.equal(await r.p.locator('#faixa-esteira .ps').evaluate((e, c) => e.classList.contains(`ps-${c}`), classe), true, card.estado);
+    assert.match(await r.p.locator('.ps-abre').getAttribute('aria-label'), new RegExp(`${rotulo}$`), card.estado);
+    assert.equal(await r.p.locator('.ps-abre .ps-sit').count(), classe === 'trabalhando' ? 0 : 1, 'texto ao lado do trilho, a cor não vai sozinha');
+    // O contexto do teste pede movimento reduzido: nem o trabalhando respira.
+    if (classe !== 'pronto') assert.equal(await r.p.locator('.ps-passo.agora .ps-bola').first().evaluate((e) => getComputedStyle(e, '::after').animationName), 'none');
+    if (classe === 'pronto') assert.equal(await r.p.locator('.ps-passo.feita').count(), 7, 'tudo verde');
     assert.deepEqual(r.erros, []);
   }
 });

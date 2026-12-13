@@ -516,29 +516,9 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .cv-aviso-motor{margin:10px auto;max-width:760px;width:calc(100% - 32px);text-align:center;color:var(--muted);font-size:12px}
 #chat-inicio .ag-av{margin-bottom:14px}
 
-/* Esteira do Desenvolvedor: faixa de etapas, pergunta com botões, spec e ações na conversa de um card. */
-.es-barra{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin:0 8px 8px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--raised);font-size:13px}
-.es-barra[hidden],.es-ponta[hidden]{display:none}
-.es-faixa{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;padding:0;list-style:none}
-.es-etapa{color:var(--text-muted)}
-.es-etapa.feita .es-marca{color:var(--ok)}
-.es-etapa.agora{color:var(--ink);font-weight:650}
-.es-etapa.agora .es-marca{color:var(--claro)}
-.editor-page .es-ver{min-height:28px;margin:-4px -6px;padding:4px 6px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}
-.editor-page .es-ver:hover,.editor-page .es-ver[aria-expanded="true"]{background:var(--hover);color:var(--ink)}
-.es-ver:focus-visible{outline:2px solid var(--gelo);outline-offset:1px}
-.es-links{display:flex;gap:6px;margin-left:auto}
-.es-onde{font:500 12.5px/1.4 Manrope,system-ui,sans-serif;color:var(--text-muted);overflow-wrap:anywhere}
-/* Nível do card: o primeiro item da faixa, para ficar à vista sem rolar. O alvo de 44 px tira o respiro de cima e de baixo da faixa. */
-.es-barra:has(.es-nivel-trocar),.com-card .es-barra:has(.es-nivel-trocar){padding-top:0;padding-bottom:0}
-.es-nivel{display:inline-flex;align-items:center}
-.es-nivel-nome{color:var(--ink);font-weight:650}
-.editor-page .es-nivel-trocar{min-width:44px;min-height:44px;padding:0 6px;margin-left:2px;border:0;border-radius:8px;background:transparent;color:var(--text-muted);font:500 12.5px/1.4 Manrope,system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-.editor-page .es-nivel-trocar:hover:not(:disabled),.editor-page .es-nivel-trocar[aria-expanded="true"]{color:var(--ink)}
-.editor-page .es-nivel-trocar:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px;box-shadow:none}
-.es-nivel-trocar:disabled{opacity:.5;cursor:default}
-.es-nivel-opcoes{display:grid;gap:4px;margin:0 8px 8px}
-.com-card .es-nivel-opcoes{margin:0 12px 6px}
+/* Esteira do Desenvolvedor: pergunta com botões, spec e ações na conversa de um card. */
+/* Nível do card: as três opções abrem logo abaixo da linha da faixa (passos-trilho.css). */
+.es-nivel-opcoes{display:grid;gap:4px}
 .editor-page .es-opcao.es-nivel-opcao{position:relative;padding-left:44px}
 .es-nivel-opcao::before{content:"";position:absolute;left:16px;top:14px;width:16px;height:16px;box-sizing:border-box;border:1.5px solid var(--line-forte);border-radius:50%}
 .es-nivel-opcao[aria-checked="true"]::before{border-color:var(--claro);background:radial-gradient(circle,var(--claro) 0 4px,transparent 4.5px)}
@@ -549,6 +529,7 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .editor-page .es-link:hover,.editor-page .es-link[aria-pressed="true"]{border-color:var(--claro);background:var(--hover)}
 .es-link:focus-visible,.es-secundario:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 .es-ponta{display:grid;gap:12px;margin:0 0 14px}
+.es-ponta[hidden]{display:none}
 .es-relatorio{margin-bottom:28px}
 .es-relatorio.es-recolhe{margin-bottom:10px}
 .es-caixa{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
@@ -624,15 +605,8 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .com-card #cabeca-agente .ag-av img{width:100%;height:100%}
 .com-card #cabeca-agente .cv-ag-texto span{display:none}
 .com-card #cabeca-agente .cv-ag-texto strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.com-card .es-barra{gap:6px 12px;margin:0 12px 4px;padding:6px 8px}
-.com-card .es-faixa{column-gap:12px}
 .com-card .cv-cartao,.com-card .cv-msg.digitando .cv-vivo,.com-card .cv-msg.digitando .cv-corpo{max-width:none}
 .com-card .cv-cartao[data-estado=esperando]{border-color:var(--line)}
-@media (max-width:760px){
-  .com-card .es-barra{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
-  .com-card .es-faixa{flex-wrap:nowrap}
-  .com-card .es-barra>*,.com-card .es-etapa{flex:none;white-space:nowrap}
-}
 /* "Outro" (pergunta do repo, discordância, retomar): campo como os outros do painel, é por ele que se digita um repo fora das opções. */
 .es-acoes{display:flex;flex-wrap:wrap;gap:8px}
 .es-mudanca{display:grid;gap:8px}
