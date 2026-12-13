@@ -533,9 +533,9 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-barra:has(.es-nivel-trocar),.com-card .es-barra:has(.es-nivel-trocar){padding-top:0;padding-bottom:0}
 .es-nivel{display:inline-flex;align-items:center}
 .es-nivel-nome{color:var(--ink);font-weight:650}
-.editor-page .es-nivel-trocar{min-width:44px;min-height:44px;padding:0 4px;margin-left:4px;border:0;border-radius:8px;background:transparent;color:var(--text-muted);font:500 12.5px/1.4 Manrope,system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.editor-page .es-nivel-trocar{min-width:44px;min-height:44px;padding:0 6px;margin-left:2px;border:0;border-radius:8px;background:transparent;color:var(--text-muted);font:500 12.5px/1.4 Manrope,system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .editor-page .es-nivel-trocar:hover:not(:disabled),.editor-page .es-nivel-trocar[aria-expanded="true"]{color:var(--ink)}
-.es-nivel-trocar:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px}
+.editor-page .es-nivel-trocar:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px;box-shadow:none}
 .es-nivel-trocar:disabled{opacity:.5;cursor:default}
 .es-nivel-opcoes{display:grid;gap:4px;margin:0 8px 8px}
 .com-card .es-nivel-opcoes{margin:0 12px 6px}

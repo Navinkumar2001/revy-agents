@@ -1489,10 +1489,12 @@ function pintarNivel(foco = null) {
 }
 async function escolherNivel(valor) {
   const c = cardAtual; if (!c || nivelEnviando) return;
+  const outro = () => cardAtual?.card.numero !== c.card.numero; // trocou de card no meio: o resultado não mexe no que está na tela
   if (valor === c.nivel) { nivelAberto = false; pintarNivel('trocar'); return; }
   nivelEnviando = true; pintarNivel();
-  try { await pedir('/api/esteira/nivel', { numero: c.card.numero, nivel: valor }); $('chat-erro').hidden = true; nivelAberto = false; nivelEnviando = false; await atualizarCard(true); }
-  catch (e) { erroDoChat(e.message); nivelEnviando = false; }
+  try { await pedir('/api/esteira/nivel', { numero: c.card.numero, nivel: valor }); if (outro()) return; $('chat-erro').hidden = true; nivelAberto = false; nivelEnviando = false; await atualizarCard(true); }
+  catch (e) { if (outro()) return; erroDoChat(e.message); nivelEnviando = false; }
+  if (outro()) return;
   pintarNivel(nivelAberto ? valor : 'trocar');
 }
 document.addEventListener('keydown', (e) => {
