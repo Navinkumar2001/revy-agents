@@ -1287,7 +1287,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
     if (ocupado) return; ocupado = true;
     try {
       const r = await pedir(`/api/agente/passos?conversa=${id}&desde=${pos}`);
-      pos = r.pos; if (r.eventos.length) { juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); tirarDaFila(id, x => jaLeu(x, r.eventos)); }
+      pos = r.pos; if (r.eventos.length) { juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); if (tirarDaFila(id, x => jaLeu(x, r.eventos))) trazerResposta(id); }
     } catch { /* o próximo ciclo tenta de novo */ } finally { ocupado = false; }
   };
   const pronto = pedir(`/api/agente/passos?conversa=${id}&desde=${retomar ? 'turno' : -1}`).then(r => {
@@ -1901,7 +1901,7 @@ async function enviarAoCard(texto, agora = false, daFila = null) {
   if (!daFila) { $('pedido').value = ''; if (anexos.length) limparAnexos(); }
   atuais.push({ role: 'user', texto, ...(anexos.length && { anexos }) }); inicio();
   const fala = desenhar('user', texto, false, null, anexos); controles();
-  if (emCurso.has(id) && !agora) marcarNaFila(id, fala, r?.entregue === true);
+  if (emCurso.has(id)) { marcarNaFila(id, fala, r?.entregue === true); if (agora && r?.entregue === true) parouParaOuvir(id); }
   atualizarCard(true);
 }
 // Mensagem mandada com a etapa rodando: fica tracejada, "Na fila", até o agente ler (entre um passo e outro). Esc ou o clique passa
@@ -1909,26 +1909,42 @@ async function enviarAoCard(texto, agora = false, daFila = null) {
 const esperandoLeitura = new Map(); // conversa -> [{ el, fim }]
 function marcarNaFila(id, el, entregue) {
   if (!el.isConnected) return;
-  const dica = elemento('button', entregue ? 'Na fila · Esc para passar na frente' : 'Guardada para a próxima etapa', 'cv-fila-card'); dica.type = 'button'; dica.disabled = !entregue;
+  const dica = elemento('button', entregue ? 'Na fila · Esc para ele parar e te ouvir' : 'Guardada para a próxima etapa', 'cv-fila-card'); dica.type = 'button'; dica.disabled = !entregue;
   dica.addEventListener('click', () => passarNaFrente(id));
   el.classList.add('na-fila'); el.append(dica);
   if (entregue) esperandoLeitura.set(id, [...(esperandoLeitura.get(id) ?? []), { el, fim: false }]);
 }
+// O Esc valeu: a mensagem deixa de estar na fila e diz que ele parou, até a resposta dele chegar.
+function parouParaOuvir(id) {
+  for (const x of esperandoLeitura.get(id) ?? []) {
+    x.parou = true; x.el.classList.remove('na-fila'); x.el.classList.add('ouvindo');
+    const d = x.el.querySelector('.cv-fila-card'); if (d) { d.disabled = true; d.textContent = 'Ele parou para te ouvir…'; }
+  }
+}
+// A resposta a quem interrompeu o servidor grava na hora em que ela sai; se a leitura chegar antes da gravação, tenta mais uma vez.
+async function trazerResposta(id) {
+  const antes = atuais.length;
+  for (const espera of [200, 1500]) { await new Promise(ok => setTimeout(ok, espera)); if (conversa !== id) return; await recarregarMensagens(); if (atuais.length > antes) return; }
+}
+// Devolve true quando saiu alguma que esperava a resposta dele (Esc).
 function tirarDaFila(id, leu = () => true) {
+  let respondeu = false;
   const ficam = (esperandoLeitura.get(id) ?? []).filter(x => {
     if (!leu(x)) return true;
+    respondeu ||= x.parou === true; x.el.classList.remove('ouvindo');
     x.el.classList.remove('na-fila'); x.el.querySelector('.cv-fila-card')?.remove(); return false;
   });
   if (ficam.length) esperandoLeitura.set(id, ficam); else esperandoLeitura.delete(id);
+  return respondeu;
 }
 async function passarNaFrente(id) {
-  if (!esperandoLeitura.has(id) || id !== conversa || !cardAtual) return;
+  if (id !== conversa || !cardAtual || !(esperandoLeitura.get(id) ?? []).some(x => !x.parou)) return;
   const dicas = esperandoLeitura.get(id).map(x => x.el.querySelector('.cv-fila-card')).filter(Boolean);
-  for (const d of dicas) { d.disabled = true; d.textContent = 'Passando na frente…'; }
+  for (const d of dicas) { d.disabled = true; d.textContent = 'Parando…'; }
   try {
     const r = await pedir('/api/esteira/na-frente', { numero: cardAtual.card.numero });
-    if (r.entregue) tirarDaFila(id); else for (const d of dicas) d.textContent = 'Guardada para a próxima etapa';
-  } catch (e) { for (const d of dicas) { d.disabled = false; d.textContent = 'Na fila · Esc para passar na frente'; } erroDoChat(e.message); }
+    if (r.entregue) parouParaOuvir(id); else for (const d of dicas) d.textContent = 'Guardada para a próxima etapa';
+  } catch (e) { for (const d of dicas) { d.disabled = false; d.textContent = 'Na fila · Esc para ele parar e te ouvir'; } erroDoChat(e.message); }
 }
 // A conversa aberta pode ser de card mas o card ainda não chegou (carregando) ou o GET falhou: devolve o aviso, ou null.
 function cardIncerto() {

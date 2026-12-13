@@ -629,7 +629,7 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .editor-page .cv-parar-conf .primary-button{min-height:40px;padding:8px 14px;border-radius:10px;font:600 13.5px/1.4 Manrope,system-ui,sans-serif}
 @media (prefers-reduced-motion:reduce){.cv-parar-conf{animation:none}}
 /* Mensagem para o card que o agente ainda não leu. */
-.cv-msg.user.na-fila{display:grid;justify-items:end;gap:4px}
+.cv-msg.user.na-fila,.cv-msg.user.ouvindo{display:grid;justify-items:end;gap:4px}
 .cv-msg.user.na-fila .cv-corpo{background:transparent;box-shadow:inset 0 0 0 1px var(--line-forte);color:var(--text-muted)}
 .editor-page .cv-fila-card{padding:2px 4px;border:0;border-radius:6px;background:transparent;color:var(--text-muted);font:500 12px/1.4 Manrope,system-ui,sans-serif;cursor:pointer}
 .editor-page .cv-fila-card:hover:not(:disabled){color:var(--ink)}

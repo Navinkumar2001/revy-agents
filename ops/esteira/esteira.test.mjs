@@ -789,12 +789,18 @@ test("mensagem: com a etapa viva entra no turno (agora interrompe antes); com o 
   await ate(() => m.chamadas.length === 1);
   assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "use CSV" }), { entregue: true });
   await m.esteira.mensagem({ numero: card.numero, texto: "pare e veja isso", agora: true });
-  assert.deepEqual(feitos, [["enviar", "use CSV"], ["interromper"], ["enviar", "pare e veja isso"]]);
+  assert.deepEqual(feitos.map(([x]) => x), ["enviar", "interromper", "enviar"]);
+  assert.equal(feitos[0][1], "use CSV");
+  assert.match(feitos[2][1], /^pare e veja isso\n\n\[Painel: o dono te interrompeu/);
   feitos.length = 0;
   assert.deepEqual(await m.esteira.passarNaFrente(card.numero), { entregue: true });
   assert.deepEqual(feitos.map(([x]) => x), ["interromper", "enviar"]);
-  assert.match(feitos[1][1], /passou a última mensagem dele na frente/);
+  assert.match(feitos[1][1], /^\[Painel: o dono te interrompeu/);
   assert.ok(m.regs.some(([, c]) => c.mensagens[0].role === "user" && c.mensagens[0].texto === "use CSV"));
+  // A resposta a quem interrompeu entra na conversa na hora, e só ela: as falas seguintes são andamento da etapa.
+  for (const e of [{ tipo: "pensamento", texto: "hm" }, { tipo: "texto", texto: "Parei. Vou trocar para CSV." }, { tipo: "texto", texto: "Agora leio o resto." }]) m.chamadas[0].aoEvento(e);
+  await ate(() => m.regs.some(([, c]) => c.mensagens[0].role === "assistant"));
+  assert.deepEqual(m.regs.filter(([, c]) => c.mensagens[0].role === "assistant").map(([, c]) => c.mensagens[0].texto).filter((x) => /Parei|Agora leio/.test(x)), ["Parei. Vou trocar para CSV."]);
   await m.esteira.cancelar(card.numero);
   await m.esteira.ocioso();
   assert.deepEqual(await m.esteira.passarNaFrente(card.numero), { entregue: false }, "sem etapa viva, nada a interromper");

@@ -707,7 +707,7 @@ test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo e o Para
   assert.equal(r.posts.some((x) => x.url === '/api/claude-code/cancelar'), false);
 });
 
-test('esteira: mensagem com a etapa rodando fica "Na fila" até o agente ler; Esc passa na frente', sem, async (t) => {
+test('esteira: mensagem com a etapa rodando fica "Na fila" até o agente ler; Esc faz ele parar, e a resposta entra na conversa', sem, async (t) => {
   const passo = (id, fase) => ({ tipo: 'passo', fase, id, rotulo: 'Rodando um comando', ...(fase === 'fim' && { ms: 5, ok: true }) });
   const estado = { card: CARD(), lote: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, passo('a', 'inicio')], pos: 1 };
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: async (p) => {
@@ -722,7 +722,7 @@ test('esteira: mensagem com a etapa rodando fica "Na fila" até o agente ler; Es
   const mandar = async (texto) => { await r.p.locator('#pedido').fill(texto); await r.p.keyboard.press('Enter'); await r.p.locator('.cv-msg.user', { hasText: texto }).waitFor(); };
   await mandar('da uma paradinha');
   const fila = r.p.locator('.cv-msg.user.na-fila');
-  assert.match(await fila.innerText(), /Na fila · Esc para passar na frente/);
+  assert.match(await fila.innerText(), /Na fila · Esc para ele parar e te ouvir/);
   await foto(r.p, 'esteira-na-fila.png');
   // O passo termina e começa outro: o agente leu.
   estado.lote = [passo('a', 'fim'), passo('b', 'inicio')]; estado.pos = 2;
@@ -732,7 +732,16 @@ test('esteira: mensagem com a etapa rodando fica "Na fila" até o agente ler; Es
   await r.p.keyboard.press('Escape');
   assert.deepEqual((await esperarPost(r, '/api/esteira/na-frente')).corpo, { numero: 7 });
   await fila.waitFor({ state: 'detached' });
-  assert.equal(r.posts.filter((x) => x.url === '/api/esteira/mensagem').length, 2, 'passar na frente não manda a mensagem de novo');
+  const ouvindo = r.p.locator('.cv-msg.user.ouvindo');
+  assert.match(await ouvindo.innerText(), /Ele parou para te ouvir/);
+  await foto(r.p, 'esteira-ouvindo.png');
+  assert.equal(r.posts.filter((x) => x.url === '/api/esteira/mensagem').length, 2, 'o Esc não manda a mensagem de novo');
+  // Um passo que ainda terminava não conta como resposta; a fala dele conta, e some o aviso.
+  estado.lote = [passo('b', 'fim'), { tipo: 'pensamento', texto: 'x' }]; estado.pos = 3;
+  await r.p.waitForTimeout(1000);
+  assert.equal(await ouvindo.count(), 1);
+  estado.lote = [{ tipo: 'texto', texto: 'Parei. Vou olhar isso.' }]; estado.pos = 4;
+  await ouvindo.waitFor({ state: 'detached' });
   assert.deepEqual(r.erros, []);
 });
 
