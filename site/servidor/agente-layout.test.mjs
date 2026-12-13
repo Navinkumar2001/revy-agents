@@ -585,6 +585,22 @@ test('Espera: cada tela mostra o esqueleto, ocupada, até os dados chegarem; dep
   assert.equal(await p.locator('.osso-tela:visible').count(), 0);
 });
 
+// Tela larga, Configurar em duas colunas: o esqueleto cortava os cartões ao meio entre as colunas e não guardava
+// o lugar do "Voltar" e do título, então a página pulava quando os dados chegavam.
+for (const largura of [1280, 390]) test(`Espera: o esqueleto do Configurar a ${largura} não corta cartão entre colunas e começa onde o primeiro cartão vai ficar`, { skip: !CHROME, timeout: 60000 }, async t => {
+  const { segura, soltar } = segurar();
+  const { p } = await subir(t, { caminho: '/perfil', largura, altura: largura === 390 ? 844 : 900, rotas: (ctx) => ctx.route((u) => u.pathname === '/api/agentes', async (r) => { await segura; await r.fallback(); }) });
+  await p.goto(p.url().replace('/perfil', '/agente?id=financas'), { waitUntil: 'commit' });
+  await p.locator('#config[aria-busy=true] > .osso-tela').first().waitFor();
+  const cortados = await p.locator('#config .osso-bloco').evaluateAll((l) => l.filter((e) => e.getClientRects().length !== 1).length);
+  assert.equal(cortados, 0, 'cartão do esqueleto partido entre colunas');
+  const topoOsso = await p.locator('#config .osso-bloco').first().evaluate((e) => e.getBoundingClientRect().top);
+  soltar();
+  await p.locator('#t-config').waitFor();
+  const topoCartao = await p.locator('#config > .bloco').first().evaluate((e) => e.getBoundingClientRect().top);
+  assert.ok(Math.abs(topoOsso - topoCartao) <= 16, `esqueleto em ${topoOsso}px, cartão em ${topoCartao}px`);
+});
+
 test('Espera: Criar mostra o anel e a etapa do servidor com o formulário travado; a recusa tira o anel, mostra o erro e destrava', { skip: !CHROME, timeout: 60000 }, async t => {
   const etapa = { atual: null }, { segura, soltar } = segurar(); let corpo;
   const { p } = await subir(t, { caminho: '/agentes/novo', largura: 390, altura: 844, rotas: async (ctx) => {

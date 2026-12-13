@@ -17,6 +17,9 @@
   /* A margem de baixo do último cartão de uma coluna se perde na quebra: quem atravessa as colunas leva o espaço dos dois lados. */
   #esteira,.config>.apagar-bloco{margin:var(--gap-cartoes) 0}
   .config>.voltar{display:block;margin-bottom:6px}
+  /* Esqueleto: cada cartão inteiro numa coluna; o lugar do "Voltar" e do título atravessa as duas. */
+  .config>.osso-bloco{break-inside:avoid;margin:0 0 var(--gap-cartoes)}
+  .config>.osso-cab{column-span:all;margin-bottom:14px}
   .config .campo-m input,.config .campo-m textarea{max-width:none}
 }
 @media(min-width:2200px){.config{column-count:3}}
@@ -26,6 +29,7 @@
 .config{padding-bottom:12px}
 .config>h1{margin-bottom:6px}
 .config .voltar{justify-self:start}
+.osso-cab{display:grid;gap:22px;padding-top:14px;margin-bottom:14px}.osso-cab .osso-texto{width:170px}
 .config .bloco{border-radius:16px;padding:8px 22px 14px}
 .config .bloco h2{margin:14px 0 2px}
 .retrato{display:flex;gap:18px;align-items:center;margin:8px 0 4px}
