@@ -63,10 +63,10 @@ const urlDoPrint = (numero, nome) => `/api/esteira/print?numero=${encodeURICompo
 const miniatura = (numero, nome) => `<a class="es-print" href="${escapar(urlDoPrint(numero, nome))}" target="_blank" rel="noopener noreferrer"><img src="${escapar(urlDoPrint(numero, nome))}" alt="${escapar(nome)}" loading="lazy"></a>`;
 
 // `criterios`: [{ numero, passou, titulo, evidencia, prints }]. `prints`: todos os nomes em prints/ (os que nenhum critério cita
-// entram numa fileira à parte). Sem critério e sem print, só aparece se o QA está rodando (`emAndamento`).
-export function qaHtml({ criterios, prints, numero, emAndamento = false } = {}) {
+// entram numa fileira à parte). Sem critério e sem print, não há bloco: o QA rodando aparece no cartão ao vivo.
+export function qaHtml({ criterios, prints, numero } = {}) {
   const lista = Array.isArray(criterios) ? criterios : [], todos = Array.isArray(prints) ? prints : [];
-  if (!lista.length && !todos.length) return emAndamento ? '<section class="es-caixa es-qa" aria-label="QA"><h3 class="es-titulo">QA</h3><p class="es-nota">O QA está rodando. Os critérios aparecem quando ele fechar.</p></section>' : '';
+  if (!lista.length && !todos.length) return '';
   const citados = new Set(lista.flatMap((c) => (Array.isArray(c?.prints) ? c.prints : [])));
   const itens = lista.map((c) => {
     const donos = (Array.isArray(c?.prints) ? c.prints : []).filter((p) => todos.includes(p));

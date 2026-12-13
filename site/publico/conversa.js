@@ -633,11 +633,14 @@ function escolherProjeto(slug) {
 }
 let grudado = true;
 const pertoDoFim = () => { const c = $('conversa'); return c.scrollHeight - c.scrollTop - c.clientHeight < 80; };
+// Com o campo em foco e algo escrito (ou o teclado aberto), a conversa não se mexe sozinha: o texto novo avisa pelo botão.
+const tecladoAberto = () => Boolean(window.visualViewport) && window.visualViewport.height < window.innerHeight - 120;
+const escrevendo = () => document.activeElement === $('pedido') && ($('pedido').value.trim() !== '' || tecladoAberto());
 function rolar(forcar = false) {
   const c = $('conversa');
   if (forcar) grudado = true;
-  if (grudado) c.scrollTo({ top: c.scrollHeight, behavior: movimento() });
-  else $('rolar-fim').hidden = false;
+  if (grudado && (forcar || !escrevendo())) c.scrollTo({ top: c.scrollHeight, behavior: movimento() });
+  else { $('rolar-fim').hidden = false; $('rolar-fim').classList.add('novo'); }
 }
 // Texto simples para DOM seguro: parágrafos, listas, blocos de código, **negrito** e `código`. Nunca innerHTML.
 function inline(pai, texto) {
@@ -852,7 +855,7 @@ function desenhar(role, texto, pendente = false, skill = null, anexos = [], cust
     div.append(marca(), corpo, elemento('div', undefined, 'cv-acoes')); div.querySelector('.cv-acoes').append(botaoCopiar(limpo));
     if (custo && Number.isFinite(custo.valor)) div.querySelector('.cv-acoes').append(elemento('span', `${usd(custo.valor)}${custo.modelo ? ` · ${nomeCurtoModelo(custo.modelo)}` : ''}`, 'cv-custo'));
   }
-  $('conversa').append(div);
+  $('conversa').insertBefore(div, $('esteira-ponta')); // a ponta e a fila ficam sempre depois da última mensagem
   travarPerguntas();
   rolar(role === 'user');
   return div;
@@ -1561,15 +1564,34 @@ function acomodarCabeca(noCard) {
   pane.classList.toggle('com-card', noCard);
   if (noCard) $('orcamento').before(cab); else $('faixa-esteira').before(cab);
 }
-// O relatório do QA e o do Review ficam na conversa na hora em que saíram: o que veio depois aparece embaixo. Sem nada depois
-// (ou com a etapa rodando), ficam na ponta. A fala desenhada ao vivo ainda não tem hora: é mais nova que qualquer relatório.
+// O relatório do QA e o do Review ficam na conversa na hora em que saíram: entram antes da primeira fala mais nova. Sem nada
+// mais novo, ficam logo antes da ponta (e da bolha ao vivo). Sem hora (card antigo), entram antes da primeira mensagem do dono
+// depois da última fala do agente. Sempre filhos da conversa, nunca da ponta, que guarda só o que pede uma ação.
 function porNaHora(bloco, quando) {
-  const hora = quando ? Date.parse(quando) : NaN;
-  const depois = Number.isFinite(hora) ? [...$('conversa').querySelectorAll(':scope > .cv-msg')].find(m => Number(m.dataset.quando ?? Infinity) > hora) : null;
-  if (!depois) { $('esteira-ponta').append(bloco); return; }
-  bloco.classList.add('es-relatorio'); depois.before(bloco);
+  const c = $('conversa'), ponta = $('esteira-ponta'), vivo = emCurso.get(conversa)?.pendente;
+  const falas = [...c.querySelectorAll(':scope > .cv-msg')], hora = quando ? Date.parse(quando) : NaN;
+  let antes;
+  if (Number.isFinite(hora)) antes = falas.find(m => Number(m.dataset.quando ?? -1) > hora);
+  else {
+    const ultima = falas.findLastIndex(m => m.classList.contains('assistant') && !m.classList.contains('pending') && !m.classList.contains('digitando'));
+    antes = falas.slice(ultima + 1).find(m => m.classList.contains('user'));
+  }
+  bloco.classList.add('es-relatorio');
+  // A bolha ao vivo não tem hora. Sem fala mais nova, o bloco fica antes dela, a não ser que uma fala já esteja depois dela
+  // (a mensagem mandada com a etapa rodando entra embaixo da bolha).
+  const vivoNoFim = vivo?.isConnected && !falas.some(m => m.dataset.quando !== undefined && (vivo.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING));
+  c.insertBefore(bloco, antes ?? (vivoNoFim ? vivo : ponta));
 }
+// Repintar o card não mexe no que a pessoa está lendo: a primeira fala à vista fica na mesma altura. No fim da conversa não há o
+// que guardar: quem está lá continua lá.
 function pintarEsteira() {
+  const c = $('conversa'), noFim = pertoDoFim(), { top: topo, bottom: fundo } = c.getBoundingClientRect();
+  const ancora = noFim ? null : [...c.querySelectorAll(':scope > .cv-msg')].find(m => { const r = m.getBoundingClientRect(); return r.bottom > topo + 1 && r.top < fundo; });
+  const y = ancora?.getBoundingClientRect().top;
+  desenharEsteira();
+  if (ancora?.isConnected) c.scrollTop += ancora.getBoundingClientRect().top - y;
+}
+function desenharEsteira() {
   const c = cardAtual, faixa = $('faixa-esteira'), ponta = $('esteira-ponta');
   acomodarCabeca(Boolean(c));
   if (esteiraDoAgente()) pintarEstadoClaudeCode(); // a conta do seletor: a do card (travada) ou a da conversa
@@ -1615,9 +1637,13 @@ function pintarEsteira() {
   if (card.estado === 'travou') ponta.append(elemento('p', `Travou: ${card.motivo || 'sem motivo registrado'}`, 'es-aviso'));
   // QA e Review: os arquivos do card já lidos pelo servidor; o HTML vem escapado de esteira-conversa.mjs.
   const html = (trecho) => { if (!trecho) return null; const t = document.createElement('template'); t.innerHTML = trecho; return t.content.firstElementChild; };
-  const doQa = html(qaHtml({ criterios: c.criterios, prints: c.prints, numero: card.numero, emAndamento: c.etapas?.some(e => e.etapa === 'qa' && e.estado === 'agora') }));
+  const doQa = html(qaHtml({ criterios: c.criterios, prints: c.prints, numero: card.numero }));
   const doReview = html(achadosHtml(c.achados, { existe: Boolean(arquivos?.review) }));
-  for (const [etapa, bloco] of [['qa', doQa], ['review', doReview]]) if (bloco) porNaHora(bloco, c.etapas?.some(e => e.etapa === etapa && e.estado === 'agora') ? null : c.relatorios?.[etapa]);
+  // Etapa rodando não é bloco (o cartão ao vivo já mostra): só o da rodada anterior, que tem hora, fica no lugar dele.
+  for (const [etapa, bloco] of [['qa', doQa], ['review', doReview]]) {
+    const hora = c.relatorios?.[etapa], rodando = c.etapas?.some(e => e.etapa === etapa && e.estado === 'agora');
+    if (bloco && !(rodando && !hora)) porNaHora(bloco, hora);
+  }
   // Comentários de terceiros na PR: o texto entra escapado (esteira-conversa.mjs). Decidido, o bloco fica com "Atendido" ou "Ignorado"
   // até o card trocar de tela, mesmo depois de a leitura seguinte já não o listar como pendente.
   const doCard = [...comentariosDecididos].filter(([k]) => k.startsWith(`${card.numero}:`)).map(([, v]) => v);
@@ -1931,7 +1957,7 @@ function aplicarMensagens(id, novo) {
 function acrescentar(novas) {
   const vivo = emCurso.get(conversa)?.pendente, perguntava = $('esteira-ponta').querySelector('.es-conversa') !== null;
   for (const m of novas) {
-    atuais.push(m); const d = desenharSalva(m);
+    atuais.push(m); const d = desenharSalva(m); // já entra antes da ponta; o relatório, ancorado na hora, vem na repintura
     if (vivo?.isConnected) $('conversa').insertBefore(d, vivo); // os passos ao vivo ficam por último, sem sair do lugar
     // A pergunta e a resposta já estavam na tela, na ponta: só mudam de lugar, sem entrar de novo.
     if (perguntava || m.role === 'user') d.classList.add('sem-entrada');
@@ -1956,8 +1982,9 @@ async function enviarAoCard(texto, agora = false, daFila = null) {
   try { r = await pedir('/api/esteira/mensagem', { numero: c.card.numero, texto, ...(agora && { agora: true }), ...(anexos.length && { anexos: anexos.map(a => a.nome) }) }); }
   catch (e) { if (daFila) devolverAFila(id, daFila); return erroDoChat(e.message); }
   if (!daFila) { $('pedido').value = ''; if (anexos.length) limparAnexos(); }
-  atuais.push({ role: 'user', texto, ...(anexos.length && { anexos }) }); inicio();
-  const fala = desenhar('user', texto, false, null, anexos); controles();
+  const quando = Date.now();
+  atuais.push({ role: 'user', texto, quando, ...(anexos.length && { anexos }) }); inicio();
+  const fala = desenhar('user', texto, false, null, anexos); fala.dataset.quando = quando; controles();
   if (emCurso.has(id)) { marcarNaFila(id, fala, r?.entregue === true); if (agora && r?.entregue === true) parouParaOuvir(id); }
   atualizarCard(true);
 }
@@ -2630,8 +2657,8 @@ $('fechar-hist').addEventListener('click', fecharGaveta);
 $('cv-fundo').addEventListener('click', fecharGaveta);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && movel.matches && $('workspace').classList.contains('drawer')) { fecharGaveta(); $('alternar-hist').focus(); } });
 movel.addEventListener('change', sincronizarTrilha);
-$('conversa').addEventListener('scroll', () => { grudado = pertoDoFim(); $('rolar-fim').hidden = grudado; }, { passive: true });
-$('rolar-fim').addEventListener('click', () => { rolar(true); $('rolar-fim').hidden = true; });
+$('conversa').addEventListener('scroll', () => { grudado = pertoDoFim(); $('rolar-fim').hidden = grudado; if (grudado) $('rolar-fim').classList.remove('novo'); }, { passive: true });
+$('rolar-fim').addEventListener('click', () => { rolar(true); $('rolar-fim').hidden = true; $('rolar-fim').classList.remove('novo'); });
 document.querySelector('.cv-sugestoes').addEventListener('click', e => {
   const b = e.target.closest('button[data-texto]');
   if (!b || b.disabled) return;

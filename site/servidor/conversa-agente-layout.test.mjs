@@ -1144,7 +1144,7 @@ const esperarPost = async (r, url) => { for (let i = 0; i < 50 && !r.posts.some(
 test('esteira: a faixa mostra QA e Review, o bloco QA tem ✓ e ✗ e o texto do arquivo não vira HTML', sem, async (t) => {
   const criterios = [{ numero: 1, passou: true, titulo: 'Abre a tela', evidencia: 'viu', prints: ['c1.png'] }, { numero: 2, passou: false, titulo: '<img src=x onerror="window.__xss=1">', evidencia: 'erro', prints: [] }];
   const achados = [{ id: 'R1', bloqueante: false, local: 'a.js', texto: 'leve' }, { id: 'R2', bloqueante: true, local: 'b.js', texto: 'grave' }];
-  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_QA, criterios, achados, prints: ['c1.png'], arquivos: { decisoes: '', spec: '', qa: 'x', review: 'y' }, discordancias: [], podeRetomar: false }) }) });
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_QA, criterios, achados, prints: ['c1.png'], arquivos: { decisoes: '', spec: '', qa: 'x', review: 'y' }, discordancias: [], podeRetomar: false, relatorios: { qa: '2026-12-10T14:00:00Z', review: null } }) }) });
   await r.p.locator('.es-qa').waitFor();
   const faixa = (await r.p.locator('#faixa-esteira .es-faixa').innerText()).replace(/\s+/g, ' ');
   assert.match(faixa, /▸ Testar ○ Conferir/);
@@ -1503,4 +1503,122 @@ test('modelos: o seletor aberto em 390 de largura, Revy e Desenvolvedor', sem, a
     assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await fotoAberta(r.p, `modelos-${nome}-390.png`);
   }
+});
+
+// ---- 13 dez: a ordem da conversa do card é por hora, e a página não pula enquanto a pessoa digita ----
+const AGORA = Date.now();
+const CRITERIOS_T1 = [{ numero: 1, passou: true, titulo: 'Abre a tela', evidencia: 'viu', prints: [] }];
+const ACHADOS_T1 = [{ id: 'R1', bloqueante: false, local: 'a.js', texto: 'leve' }];
+const ARQUIVOS_T1 = { decisoes: '', spec: '', qa: 'x', review: 'y' };
+const PRONTO = (relatorios, extra = {}) => CARD({ criterios: CRITERIOS_T1, achados: ACHADOS_T1, arquivos: ARQUIVOS_T1, podeMandarNaMain: true, relatorios, ...extra }, { estado: 'pr-pronta', etapa: 'review' });
+const falaT = (role, texto, quando) => ({ role, texto, quando });
+// As mensagens do card vêm da lista (`msgs`, que o teste muda); a que a pessoa manda entra nela com a hora de agora.
+const comMensagens = (estado, msgs) => async (p) => {
+  await stubEsteira(estado)(p);
+  await p.route('**/api/esteira/mensagem', (rota) => { msgs.push(falaT('user', rota.request().postDataJSON().texto, Date.now())); return rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, entregue: false, card: estado.card.card }) }); });
+  await p.route((u) => new URL(u).pathname === '/api/conversas' && /agente=/.test(u), async (x) => {
+    const resposta = await x.fetch(), corpo = await resposta.json();
+    for (const c of corpo.conversas) if (c.id === ID(7)) c.mensagens = msgs.map((m) => ({ ...m }));
+    await x.fulfill({ response: resposta, json: corpo });
+  });
+};
+const ordemT1 = (p) => p.locator('#conversa').evaluate((c) => [...c.querySelectorAll('.cv-msg:not(.digitando), .es-qa, .es-review')].map((x) => (x.matches('.es-qa') ? 'qa' : x.matches('.es-review') ? 'review' : x.innerText.trim().split('\n')[0]) + (x.closest('#esteira-ponta') ? '(ponta)' : '')));
+const noFim = (p) => p.locator('#conversa').evaluate((c) => c.scrollHeight - c.scrollTop - c.clientHeight < 3);
+const MENSAGENS_T1 = () => [falaT('user', 'Fazer a tela X', AGORA - 3_000_000), falaT('assistant', 'Plano pronto.', AGORA - 2_900_000)];
+const RELATORIOS_ANTIGOS = { qa: new Date(AGORA - 3_100_000).toISOString(), review: new Date(AGORA - 3_050_000).toISOString() };
+
+test('esteira: mensagem nova fica abaixo do QA e do Review sem horário', sem, async (t) => {
+  const msgs = MENSAGENS_T1(), estado = { card: PRONTO({ qa: null, review: null }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-review').waitFor();
+  await r.p.locator('#pedido').fill('arruma e manda'); await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.user', { hasText: 'arruma e manda' }).waitFor();
+  assert.deepEqual((await ordemT1(r.p)).at(-1), 'arruma e manda');
+  assert.deepEqual(await ordemT1(r.p), ['Fazer a tela X', 'Plano pronto.', 'qa', 'review', 'arruma e manda']);
+  await r.p.reload(); await r.p.locator('.es-review').waitFor();
+  assert.deepEqual(await ordemT1(r.p), ['Fazer a tela X', 'Plano pronto.', 'qa', 'review', 'arruma e manda']);
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: mensagem que chega sozinha depois do relatório fica abaixo dele, já na primeira pintura', sem, async (t) => {
+  const msgs = MENSAGENS_T1(), estado = { card: PRONTO({ qa: new Date(AGORA - 1_000_000).toISOString(), review: new Date(AGORA - 900_000).toISOString() }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-review').waitFor();
+  assert.deepEqual(await ordemT1(r.p), ['Fazer a tela X', 'Plano pronto.', 'qa', 'review']);
+  msgs.push(falaT('assistant', 'Mexi no botão.', AGORA - 500_000));
+  estado.card = PRONTO({ qa: new Date(AGORA - 1_000_000).toISOString(), review: new Date(AGORA - 900_000).toISOString() }, {}); estado.card.card.atualizado = '2026-12-10T15:05:00Z';
+  await r.p.locator('.cv-msg', { hasText: 'Mexi no botão.' }).waitFor();
+  assert.deepEqual(await ordemT1(r.p), ['Fazer a tela X', 'Plano pronto.', 'qa', 'review', 'Mexi no botão.']);
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: QA que termina depois da mensagem digitada entra embaixo dela, igual ao recarregar', sem, async (t) => {
+  const msgs = MENSAGENS_T1(), estado = { card: CARD({ etapas: ETAPAS_QA, criterios: [], achados: [], arquivos: { decisoes: '', spec: '' }, relatorios: { qa: null, review: null } }, { etapa: 'qa' }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, andamento: [{ ...ETAPA_RODANDO[0], etapa: 'qa' }], preparar: comMensagens(estado, msgs) });
+  await r.p.locator('#pedido').fill('cuidado com o botão'); await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.user', { hasText: 'cuidado com o botão' }).waitFor();
+  const depois = new Date(Date.now() + 2000).toISOString();
+  estado.card = PRONTO({ qa: depois, review: new Date(Date.now() + 3000).toISOString() }); estado.card.card.atualizado = '2026-12-10T15:09:00Z';
+  await r.p.locator('.es-review').waitFor({ timeout: 8000 });
+  const esperado = ['Fazer a tela X', 'Plano pronto.', 'cuidado com o botão', 'qa', 'review'];
+  assert.deepEqual(await ordemT1(r.p), esperado);
+  await r.p.reload(); await r.p.locator('.es-review').waitFor();
+  assert.deepEqual(await ordemT1(r.p), esperado);
+});
+
+test('esteira: QA rodando não põe caixa na conversa', sem, async (t) => {
+  const msgs = MENSAGENS_T1(), estado = { card: CARD({ etapas: ETAPAS_QA, criterios: [], achados: [], prints: [], relatorios: { qa: null, review: null } }, { etapa: 'qa' }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, andamento: [{ ...ETAPA_RODANDO[0], etapa: 'qa' }], preparar: comMensagens(estado, msgs) });
+  await r.p.locator('#faixa-esteira .es-faixa').waitFor();
+  await r.p.waitForTimeout(300);
+  assert.equal(await r.p.locator('.es-qa, .es-review').count(), 0);
+});
+
+// Muitas falas, para a conversa rolar. `desde` é a hora da primeira.
+const MUITAS = (n, desde) => Array.from({ length: n }, (_, i) => falaT(i % 2 ? 'assistant' : 'user', `Fala ${i + 1}: ${'texto '.repeat(8)}`, desde + i * 1000));
+
+test('esteira: digitando no campo, conteúdo novo não rola a conversa e mostra o botão "Mensagem nova"', { ...sem, timeout: 90_000 }, async (t) => {
+  const msgs = MUITAS(24, AGORA - 3_000_000), estado = { card: PRONTO(RELATORIOS_ANTIGOS) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-review').waitFor();
+  await r.p.setViewportSize({ width: 390, height: 420 });
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
+  await r.p.locator('#pedido').focus(); await r.p.keyboard.type('escrevendo a resposta');
+  const antes = await r.p.locator('#conversa').evaluate((c) => Math.round(c.scrollTop));
+  for (let i = 0; i < 3; i++) {
+    msgs.push(falaT('assistant', `Novidade ${i}: ${'texto '.repeat(12)}`, Date.now()));
+    estado.card = PRONTO(RELATORIOS_ANTIGOS); estado.card.card.atualizado = `2026-12-10T15:1${i}:00Z`;
+    await r.p.locator('.cv-msg', { hasText: `Novidade ${i}` }).waitFor({ timeout: 8000 });
+    assert.equal(await r.p.locator('#conversa').evaluate((c) => Math.round(c.scrollTop)), antes, `leitura ${i}`);
+  }
+  assert.equal(await r.p.evaluate(() => document.activeElement.id), 'pedido');
+  assert.equal(await r.p.locator('#rolar-fim').isVisible(), true);
+  assert.match(await r.p.locator('#rolar-fim').innerText(), /Mensagem nova/);
+  await r.p.locator('#rolar-fim').click();
+  await r.p.waitForFunction(() => { const c = document.getElementById('conversa'); return c.scrollHeight - c.scrollTop - c.clientHeight < 3; });
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: mandar mensagem leva ao fim', sem, async (t) => {
+  const msgs = MUITAS(24, AGORA - 3_000_000), estado = { card: PRONTO({ qa: null, review: null }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-review').waitFor();
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = 0; });
+  await r.p.locator('#pedido').fill('segue'); await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.user', { hasText: 'segue' }).waitFor();
+  await r.p.waitForFunction(() => { const c = document.getElementById('conversa'); return c.scrollHeight - c.scrollTop - c.clientHeight < 3; });
+});
+
+test('esteira: repintar o card não muda a rolagem de quem está lendo no meio', sem, async (t) => {
+  const msgs = MUITAS(24, AGORA - 3_000_000), estado = { card: PRONTO({ qa: new Date(AGORA - 3_100_000).toISOString(), review: new Date(AGORA - 3_050_000).toISOString() }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-review').waitFor();
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight / 2; });
+  const marca = () => r.p.evaluate(() => { const c = document.getElementById('conversa'), topo = c.getBoundingClientRect().top; const m = [...c.querySelectorAll('.cv-msg')].find((x) => x.getBoundingClientRect().top > topo + 20); return { texto: m.innerText.slice(0, 12), y: Math.round(m.getBoundingClientRect().top) }; });
+  const antes = await marca();
+  estado.card = PRONTO({ qa: new Date(AGORA - 3_100_000).toISOString(), review: new Date(AGORA - 3_050_000).toISOString() }, { avisos: [{ texto: 'Aviso novo do card', em: '2026-12-10T15:20:00Z' }] }); estado.card.card.atualizado = '2026-12-10T15:20:00Z';
+  await r.p.locator('.es-avisos').waitFor({ timeout: 8000 });
+  const depois = await marca();
+  assert.equal(depois.texto, antes.texto);
+  assert.ok(Math.abs(depois.y - antes.y) <= 1, `${antes.y} -> ${depois.y}`);
 });

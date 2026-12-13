@@ -52,7 +52,6 @@ test('qaHtml: ✓ e ✗, miniaturas só dos prints que existem, os soltos à par
   assert.match(html, /src="\/api\/esteira\/print\?numero=7&amp;nome=c1\.png"/);
   assert.doesNotMatch(html, /fantasma/);
   assert.equal(qaHtml({ criterios: [], prints: [], numero: 7 }), '');
-  assert.match(qaHtml({ criterios: [], prints: [], numero: 7, emAndamento: true }), /O QA está rodando/);
 });
 
 test('achadosHtml: bloqueantes primeiro, texto escapado e vazio escrito', () => {
