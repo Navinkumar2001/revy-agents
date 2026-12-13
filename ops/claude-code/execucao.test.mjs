@@ -59,7 +59,9 @@ test('o filho não herda segredo do .env nem GH_TOKEN; gh aponta para uma pasta 
 test('livre: o filho recebe o ambiente inteiro e --add-dir da home', async (t) => {
   const dir = pasta(t), registro = join(dir, 'reg.jsonl');
   process.env.GH_TOKEN = 'ghp_x'; process.env.XDG_RUNTIME_DIR = '/run/user/1000'; process.env.ANTHROPIC_API_KEY = 'sk-x';
-  t.after(() => { delete process.env.GH_TOKEN; delete process.env.XDG_RUNTIME_DIR; delete process.env.ANTHROPIC_API_KEY; });
+  // A checagem da esteira roda dentro de um filho do painel, que já traz GH_CONFIG_DIR da pasta vazia: o livre repassaria.
+  const ghAntes = process.env.GH_CONFIG_DIR; delete process.env.GH_CONFIG_DIR;
+  t.after(() => { delete process.env.GH_TOKEN; delete process.env.XDG_RUNTIME_DIR; delete process.env.ANTHROPIC_API_KEY; if (ghAntes !== undefined) process.env.GH_CONFIG_DIR = ghAntes; });
   await rodar(base({ cwd: dir, livre: true, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }));
   const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
   assert.equal(reg.temGh, true, 'GH_TOKEN passa');
