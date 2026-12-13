@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ALIASES_ANTIGOS, ESCRITA, ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, aliasAntigo, definirBrain, ehOBrain, escolhaDoCard, modelosDaEsteira, nomeDoModeloDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido, slugDoRemote, validarEsteira } from "./config.mjs";
+import { ALIASES_ANTIGOS, ESCRITA, ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, aliasAntigo, definirBrain, ehOBrain, escolhaDoCard, esforcoDaEtapa, modelosDaEsteira, nomeDoModeloDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido, slugDoRemote, validarEsteira } from "./config.mjs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -184,6 +184,18 @@ test("aliasAntigo: os aliases dos cards de antes de 11 dez continuam valendo só
   assert.deepEqual(ALIASES_ANTIGOS, ["fable", "opus", "sonnet", "haiku"]);
   for (const m of ["fable", "opus", "sonnet", "haiku"]) assert.equal(aliasAntigo(m), true, m);
   for (const m of [null, undefined, "claude-code", "claude-code-deepseek", "gpt", "", "Sonnet", " sonnet", "--model", 7, {}]) assert.equal(aliasAntigo(m), false, String(m));
+});
+
+test("esforcoDaEtapa: o QA abaixo da cuidadosa desce para médio; o menor, o sem esforço, a cuidadosa e as outras etapas ficam", () => {
+  for (const modelo of ["claude-code", "claude-code-deepseek", null, "opus"]) {
+    for (const nivel of [null, "normal"]) {
+      for (const [esforco, qa] of [["max", "medium"], ["high", "medium"], ["medium", "medium"], ["low", "low"], [null, null]]) {
+        assert.equal(esforcoDaEtapa({ modelo, nivel, esforco }, "qa"), qa, `${modelo} ${esforco}`);
+        for (const etapa of ["grill", "dev", "review"]) assert.equal(esforcoDaEtapa({ modelo, nivel, esforco }, etapa), esforco);
+      }
+    }
+    assert.equal(esforcoDaEtapa({ modelo, nivel: "cuidadosa", esforco: "max" }, "qa"), "max");
+  }
 });
 
 test("qaBarrado: repo da lista (sem diferenciar maiúscula) dá o motivo com o nome dele; fora da lista, null", () => {

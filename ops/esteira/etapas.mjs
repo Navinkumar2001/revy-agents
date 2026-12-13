@@ -12,6 +12,14 @@ export const SKILLS_DA_ETAPA = Object.freeze({
   qa: Object.freeze(["verification-before-completion", "run"]),
   review: Object.freeze(["code-review", "ponytail-review", "security-review"]),
 });
+// O que a etapa abre no nível do card. `abertura`: a skill sem a qual ela não roda (null: o pedido não abre nenhuma).
+export function skillsDaEtapa(etapa, card) {
+  const nivel = nivelDo(card);
+  if (etapa === "dev" && nivel === "rapida") return { abertura: null, skills: ["receiving-code-review"] };
+  if (etapa === "review" && nivel !== "cuidadosa") return { abertura: null, skills: [] };
+  const skills = SKILLS_DA_ETAPA[etapa] ?? [];
+  return { abertura: skills[0] ?? null, skills };
+}
 // Vêm dentro do binário do claude: não existem como arquivo.
 export const EMBUTIDAS = Object.freeze(["run", "security-review"]);
 export const COM_O_DONO = Object.freeze(["grill", "produto", "design"]);
@@ -42,25 +50,36 @@ export function seguinte(card, ligadas = ESTEIRA_PADRAO.etapas) {
   return "aprovacao";
 }
 
+// O Dev aberto por mensagem do dono só responde e faz o que ele pediu: não ganha o roteiro de nenhum nível.
+export const soResponde = ({ etapa, retorno, conflitos }) => etapa === "dev" && retorno?.origem === "dono" && !conflitos?.length;
+
 const ARQUIVOS = (pasta) => ({ decisoes: join(pasta, "decisoes.md"), spec: join(pasta, "spec.md") });
 
 // Um `npm ci` por cima de um atalho apaga as dependências do alvo (aconteceu com o motor em produção).
 const SEM_ATALHO = "Precisa das dependências? Instale nesta pasta (`npm ci`). Nunca ligue node_modules por atalho a outra pasta.";
+const SO_A_AREA = "Não rode a suíte inteira, só os testes da área. Não abra code-review nem faça commit: há etapas só para isso.";
+const SEM_COMMIT = "Não faça commit nem push: o servidor commita.";
+const LINHA_DO_COMMIT = "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`.";
 const CONTE_O_QUE_FAZ = "Enquanto trabalha, fale com o dono em português simples, sem termos técnicos nem nome de arquivo: uma frase ao começar, dizendo o que vai fazer, e uma a cada parte que terminar. Nada de narrar comando.";
 // `extras`: preparo (QA), descartados (Review), cardInteiro (Dev respondendo ao QA, ao Review ou ao dono: sem ticket só),
-// designAnterior (Design: o design.html da rodada anterior, já guardado com outro nome).
+// designAnterior (Design: o design.html da rodada anterior, já guardado com outro nome), padrao (Review: a branch de comparação).
 export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
   const { decisoes, spec } = ARQUIVOS(pasta);
   if (etapa === "grill") {
     return [
-      "Você está na etapa Grill do painel. Pergunte ao dono só com a ferramenta AskUserQuestion, nunca em texto solto.",
+      "Você está na etapa Grill do painel. Antes de perguntar, escolha o nível da tarefa. Na dúvida entre dois, escolha o mais alto:",
+      "- rapida: texto, cor, ajuste pequeno, bug óbvio.",
+      "- normal: tela ou função nova.",
+      "- cuidadosa: login, permissão, senha, aprovação, deploy, banco.",
+      "Na rapida, faça no máximo uma pergunta, e nenhuma se o pedido já é claro; não abra as skills research-skills-matt nem domain-modeling.",
+      "Pergunte ao dono só com a ferramenta AskUserQuestion, nunca em texto solto.",
       "O dono lê a pergunta como uma mensagem de chat: uma pergunta por chamada, curta, em português simples, como uma pessoa falaria. " +
         "Não use termos internos (grill, spec, card, PR, skill, nome de arquivo) nem explique como achou a informação. " +
         "Opções: de 2 a 4, rótulo de até 6 palavras e descrição de uma frase com o que muda para ele. A que você recomenda vem primeiro, com (recomendado) no rótulo.",
-      "Antes de começar, abra também a skill research-skills-matt e use-a. Se o card mexe em termos do domínio, abra também a domain-modeling.",
+      "Na normal e na cuidadosa, antes de começar, abra também a skill research-skills-matt e use-a. Se o card mexe em termos do domínio, abra também a domain-modeling.",
       `Ao fechar, grave as decisões em ${decisoes} e ponha no fim do arquivo este bloco, em uma linha:`,
-      '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false} -->',
-      `Se o card é pequeno, refactor ou o Produto está desligado, grave também ${spec} curto, com "## Critérios de aceite" numerados e "Como verificar:" em cada um: a PR tira Summary e Acceptance criteria dele.`,
+      '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa"} -->',
+      `Se o card é de nível rapida, pequeno, refactor ou o Produto está desligado, grave também ${spec} curto, com "## Critérios de aceite" numerados e "Como verificar:" em cada um: a PR tira Summary e Acceptance criteria dele.`,
     ].join("\n");
   }
   if (etapa === "produto") {
@@ -86,17 +105,36 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
   }
   if (etapa === "dev") {
     const n = Number.isInteger(card.subcard) ? card.subcard + 1 : null;
+    const leia = extras.cardInteiro
+      ? `Leia ${spec} e ${decisoes}. O QA e o Review olham o card inteiro: corrija o que voltou, em qualquer ticket do spec.`
+      : `Leia ${spec} e ${decisoes}. Se o spec tiver "## Tickets", trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas.`;
+    const tela = `Se existir \`${join(pasta, "design.html")}\`, a tela segue ele. Não copie o design.html para o repo; ele é só a referência da tela.`;
+    if (nivelDo(card) === "rapida") {
+      return [
+        "Você está na etapa Dev do painel, num worktree do repo do card. É uma tarefa rápida: faça a menor mudança que resolve o pedido e nada além dela.",
+        leia,
+        "Se a mudança tem lógica, escreva um teste para ela; texto e estilo não precisam.",
+        SO_A_AREA,
+        SEM_COMMIT,
+        SEM_ATALHO,
+        ...(card.tela ? [
+          tela,
+          `No fim, suba a app numa porta livre que não seja 8787, 18789 nem 6080, abra no navegador com 390px de largura e tire um print só, da parte que mudou, com browser_take_screenshot sem \`filename\`: ele cai em ${join(pasta, "prints")}; renomeie com mv para rapida-<curto>.png e pare o que você subiu. Se não der, diga em uma frase e siga.`,
+        ] : []),
+        CONTE_O_QUE_FAZ,
+        LINHA_DO_COMMIT,
+      ].join("\n");
+    }
     return [
       "Você está na etapa Dev do painel, num worktree do repo do card.",
-      extras.cardInteiro
-        ? `Leia ${spec} e ${decisoes}. O QA e o Review olham o card inteiro: corrija o que voltou, em qualquer ticket do spec.`
-        : `Leia ${spec} e ${decisoes}. Se o spec tiver "## Tickets", trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas.`,
-      `Se existir \`${join(pasta, "design.html")}\`, a tela segue ele. Não copie o design.html para o repo; ele é só a referência da tela.`,
+      leia,
+      tela,
       "Use também as skills tdd e ponytail, e receiving-code-review se vier feedback. Bug: escreva primeiro o teste que reproduz.",
-      "Não faça commit nem push: o servidor commita.",
+      SO_A_AREA,
+      SEM_COMMIT,
       SEM_ATALHO,
       CONTE_O_QUE_FAZ,
-      "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`.",
+      LINHA_DO_COMMIT,
     ].join("\n");
   }
   if (etapa === "qa") {
@@ -119,8 +157,9 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
   if (etapa === "review") {
     const linhas = [
       "Você está na etapa Review do painel, num worktree do repo do card. Não edite o código do repo.",
-      `Revise o diff contra ${spec}. Use também a skill ponytail-review.`,
-      ...(extras.seguranca ? ["Use também a skill security-review."] : []),
+      ...(nivelDo(card) === "cuidadosa"
+        ? [`Revise o diff contra ${spec}. Use também as skills ponytail-review e security-review.`]
+        : [`Leia o diff uma vez (\`git diff origin/${extras.padrao || "main"}...HEAD\`) e confira contra ${spec}. Faça você mesmo, sem subagentes e sem abrir code-review nem security-review.`]),
       `Grave ${join(pasta, "review.md")} em inglês, neste formato:`,
       "## Findings",
       "- R1 [blocking] src/a.mjs:12 — <texto>",
@@ -176,7 +215,8 @@ function fimDoRetorno(retorno) {
   return "";
 }
 
-// O dono escreveu com o card pronto: responder não precisa do roteiro de programar. O que ele mudar passa pela checagem como sempre.
+// O dono escreveu com o card pronto: responder não precisa do roteiro de programar. O que ele mudar passa pela checagem e pelo
+// nível do card como sempre.
 function pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao }) {
   const { decisoes, spec } = ARQUIVOS(pasta);
   const partes = [`Você é o agente que fez este card${card?.titulo ? ` (${card.titulo})` : ""}. Está num worktree do repo dele, com o código como ficou.`];
@@ -188,8 +228,7 @@ function pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, sit
     partes.push(fimDoRetorno(retorno));
     if (mensagens?.length) partes.push(blocoDeMensagens("dev", mensagens));
   } else partes.push(fimDoRetorno({ ...retorno, itens: [...[retorno.itens].flat(), ...(mensagens ?? [])] }));
-  partes.push(["Se mudar código:", "Rode só os testes da área que mudou, nunca a suíte inteira.", "Não faça commit nem push: o servidor commita.", SEM_ATALHO,
-    "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`."].join("\n"));
+  partes.push(["Se mudar código:", "Rode só os testes da área que mudou, nunca a suíte inteira.", SEM_COMMIT, SEM_ATALHO, LINHA_DO_COMMIT].join("\n"));
   return partes.join("\n\n");
 }
 
@@ -200,16 +239,17 @@ const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito
 // `cardInteiro`: o Dev já está na fase de QA e Review (quem chama sabe pelos eventos); sem ele, vale a origem do retorno.
 // `instrucoes`: o caminho do INSTRUCOES.md do projeto do card no brain (instrucoesDoProjeto); sem projeto, null.
 // `situacao`: o bloco "Situação agora" (situacao.mjs).
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao }) {
-  if (etapa === "dev" && retorno?.origem === "dono" && !conflitos?.length) return pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao });
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao }) {
+  if (soResponde({ etapa, retorno, conflitos })) return pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao });
   const partes = [];
-  const skill = ABERTURA[etapa];
+  const { abertura } = skillsDaEtapa(etapa, card);
+  const skill = abertura && ABERTURA[etapa];
   const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
   const cardInteiro = etapa === "dev" && (inteiro ?? [volta?.origem, volta?.pendente?.origem].some((o) => DA_CONFERENCIA.includes(o)));
-  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, seguranca: ligadas?.seguranca === true, descartados, cardInteiro, designAnterior });
+  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, descartados, cardInteiro, designAnterior, padrao });
   if (etapa === "qa") {
     partes.push(SONDA.qaAbre ? ABERTURA_DO_QA : "Abra a skill verification-before-completion e siga o corpo dela.");
-  } else if (etapa === "review") {
+  } else if (etapa === "review" && abertura) {
     partes.push(`${ABERTURA_DO_REVIEW} ponto fixo: \`origin/${padrao || "main"}\`; spec: \`${join(pasta, "spec.md")}\``);
   } else if (skill) {
     if (SONDA.comandoAbre) partes.push(`/${skill}`);

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, lerDiscordancias, lerQa, lerReview, reviewLegivel, semDescartados, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { ABERTURA_DO_QA, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, lerDiscordancias, lerQa, lerReview, reviewLegivel, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -60,7 +60,41 @@ test("pedidoDaEtapa grill: com comandos detectados, o texto não fala em checage
   assert.ok(!t.includes("Primeiro card deste repo"));
   assert.ok(!t.includes("checagem"));
   assert.ok(!t.includes("Configurar"));
-  assert.ok(t.includes('<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false} -->'));
+  assert.ok(t.includes('<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa"} -->'));
+});
+test("pedidoDaEtapa grill: a nota começa pela escolha do nível, com os exemplos, e poupa a rápida de perguntas e skills", () => {
+  const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", mensagens: [] });
+  const ordem = ["escolha o nível da tarefa", "Na dúvida entre dois, escolha o mais alto", "- rapida: texto, cor", "- normal: tela ou função nova", "- cuidadosa: login", "no máximo uma pergunta, e nenhuma se o pedido já é claro", "não abra as skills research-skills-matt nem domain-modeling", "AskUserQuestion"].map((x) => t.indexOf(x));
+  assert.ok(ordem.every((i) => i > 0), String(ordem));
+  assert.deepEqual(ordem, [...ordem].sort((a, b) => a - b));
+});
+test("pedidoDaEtapa dev rápida: sem /implement nem skills; menor mudança, só os testes da área e as regras de sempre", () => {
+  const dev = (card, extra = {}) => pedidoDaEtapa({ card: { pedido: "troca o texto", nivel: "rapida", ...card }, etapa: "dev", pasta: "/p", mensagens: [], ...extra });
+  const t = dev({ tela: false });
+  assert.doesNotMatch(t, /\/implement|\btdd\b|ponytail|390px|design\.html/);
+  for (const x of ["menor mudança", join("/p", "spec.md"), "escreva um teste", "Não rode a suíte inteira, só os testes da área", "Não faça commit nem push", "npm ci", "Nunca ligue node_modules por atalho", "`Commit: <resumo em inglês", "troca o texto"]) assert.ok(t.includes(x), x);
+  const tela = dev({ tela: true });
+  for (const x of ["390px", "browser_take_screenshot", join("/p", "prints"), "rapida-<curto>.png", "Se não der, diga em uma frase"]) assert.ok(tela.includes(x), x);
+  assert.ok(dev({}, { falha: "boom" }).endsWith("boom"), "a volta da checagem segue no fim");
+});
+test("pedidoDaEtapa dev normal e cuidadosa: /implement com as proibições; card sem nível igual ao normal", () => {
+  const dev = (nivel) => pedidoDaEtapa({ card: { pedido: "x", nivel }, etapa: "dev", pasta: "/p", mensagens: [] });
+  for (const nivel of ["normal", "cuidadosa"]) {
+    assert.equal(dev(nivel).split("\n")[0], "/implement");
+    assert.ok(dev(nivel).includes("Não rode a suíte inteira, só os testes da área. Não abra code-review nem faça commit: há etapas só para isso."));
+  }
+  assert.equal(dev(undefined), dev("normal"));
+});
+test("pedidoDoDono não muda com o nível", () => {
+  const p = (nivel) => pedidoDaEtapa({ card: { pedido: "x", tela: true, nivel }, etapa: "dev", pasta: "/p", mensagens: [], retorno: { origem: "dono", itens: ["oi"], ids: ["m1"] } });
+  for (const nivel of ["rapida", "cuidadosa"]) assert.equal(p(nivel), p(undefined));
+});
+test("skillsDaEtapa: a rápida não precisa do implement, e só a cuidadosa precisa do code-review", () => {
+  assert.equal(skillsDaEtapa("dev", { nivel: "rapida" }).abertura, null);
+  assert.equal(skillsDaEtapa("dev", {}).abertura, "implement");
+  for (const nivel of ["rapida", "normal", null]) assert.deepEqual(skillsDaEtapa("review", { nivel }), { abertura: null, skills: [] });
+  assert.deepEqual(skillsDaEtapa("review", { nivel: "cuidadosa" }).skills, SKILLS_DA_ETAPA.review);
+  for (const etapa of ["grill", "produto", "design", "qa"]) assert.equal(skillsDaEtapa(etapa, { nivel: "rapida" }).abertura, SKILLS_DA_ETAPA[etapa][0]);
 });
 test("pedidoDaEtapa: com as instruções do projeto, toda etapa ganha a linha com o caminho; sem projeto, nada", () => {
   const linha = "Instruções do projeto no brain: /w/Projects/app/INSTRUCOES.md. Leia antes de começar.";
@@ -314,12 +348,20 @@ test("pedidoDaEtapa qa abre com ABERTURA_DO_QA e a nota cita run e o formato", (
   assert.ok(t.includes("skill run") && t.includes("browser_take_screenshot") && t.includes("npm ci") && t.includes("8787"));
   assert.ok(!pedidoDaEtapa({ card: { pedido: "x" }, etapa: "qa", pasta: "/p", mensagens: [] }).includes("browser_take_screenshot"));
 });
-test("pedidoDaEtapa review: /code-review, ponto fixo, segurança e descartados", () => {
-  const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "review", pasta: "/p", mensagens: [], padrao: "main", ligadas: { seguranca: true }, descartados: ["R2: a.mjs:1 — x"] });
+test("pedidoDaEtapa review cuidadosa: /code-review, ponto fixo, segurança sempre e descartados", () => {
+  const card = { pedido: "x", nivel: "cuidadosa" };
+  const t = pedidoDaEtapa({ card, etapa: "review", pasta: "/p", mensagens: [], padrao: "main", descartados: ["R2: a.mjs:1 — x"] });
   assert.ok(t.startsWith("/code-review") && t.split("\n")[0].includes("origin/main"));
-  assert.ok(t.includes("security-review") && t.includes("ponytail-review") && t.includes("não repita"));
-  const s = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "review", pasta: "/p", mensagens: [] });
-  assert.ok(!s.includes("security-review") && !s.includes("não repita"));
+  assert.match(t, /Use também as skills ponytail-review e security-review/);
+  assert.ok(t.includes("não repita"));
+  assert.ok(!pedidoDaEtapa({ card, etapa: "review", pasta: "/p", mensagens: [] }).includes("não repita"));
+});
+test("pedidoDaEtapa review rápida, normal e sem nível: uma leitura do diff, sem skill nem subagente", () => {
+  for (const nivel of ["rapida", "normal", undefined]) {
+    const t = pedidoDaEtapa({ card: { pedido: "x", nivel }, etapa: "review", pasta: "/p", mensagens: [], padrao: "develop", descartados: ["R2: a.mjs:1 — x"] });
+    assert.doesNotMatch(t, /^\/|ponytail|Use também/m, String(nivel));
+    for (const x of ["`git diff origin/develop...HEAD`", "uma vez", "sem subagentes", "sem abrir code-review nem security-review", "## Findings", "não repita"]) assert.ok(t.includes(x), x);
+  }
 });
 test("pedidoDaEtapa dev com retorno de review, qa e decisão", () => {
   const r = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", mensagens: [], retorno: { origem: "review", itens: ["R1 [blocking] a.mjs:3 — x"] } });

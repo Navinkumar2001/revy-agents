@@ -1752,7 +1752,7 @@ test("tudo ligado: um tique roda Dev, QA e Review, nessa ordem, e o card fica pr
   assert.equal(c.estado, "pr-pronta");
   assert.equal(c.volta, 0);
   assert.match(m.chamadas[1].texto, /^\/verification-before-completion\n/);
-  assert.match(m.chamadas[2].texto, /^\/code-review ponto fixo: `origin\/main`/);
+  assert.match(m.chamadas[2].texto, /Leia o diff uma vez \(`git diff origin\/main\.\.\.HEAD`\)/);
   assert.equal("navegador" in m.chamadas[1], false, "card sem tela: o QA vai sem navegador");
   const { corpo } = m.entregas[0];
   assert.match(corpo, /^## Summary\n\nAdds the CSV export\.\n/);
@@ -2122,6 +2122,58 @@ test("card com tela: o QA recebe o navegador com prints e perfil na pasta do car
   for (const c of m.chamadas.filter((x) => x.etapa !== "qa")) assert.equal("navegador" in c, false, c.etapa);
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
   assert.ok(m.entregas[0].corpo.includes(`## Screenshots\n\n- [All screenshots (1)](https://painel.exemplo.com/card/${card.numero}/prints)`));
+});
+
+test("Dev da rápida com tela: navegador próprio, e o perfil que sobrou sai; sem tela, ou só respondendo ao dono, não", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: TUDO, rodar: { dev: nunca } });
+  const card = await cardEm(m, banco, { tela: true, nivel: "rapida" });
+  await m.esteira.tique();
+  await ate(() => m.chamadas.length === 1);
+  const base = pastaDeTrabalho(m.raiz, card.numero);
+  assert.deepEqual(m.chamadas[0].navegador, { saida: join(base, "prints"), perfil: join(base, "navegador-perfil") });
+  assert.match(m.chamadas[0].texto, /É uma tarefa rápida/);
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+  for (const campos of [{ tela: false }, { estado: "pr-pronta", etapa: "review", pr: PR }]) {
+    const n = montar(t, banco, { etapas: TUDO });
+    const outro = await cardEm(n, banco, { tela: true, nivel: "rapida", ...campos });
+    if (campos.pr) await n.esteira.mensagem({ numero: outro.numero, texto: "já está no ar?" });
+    await rodada(n);
+    assert.equal(n.chamadas[0].etapa, "dev");
+    assert.equal("navegador" in n.chamadas[0], false, JSON.stringify(campos));
+    await n.esteira.cancelar(outro.numero).catch(() => {});
+  }
+});
+
+test("esforço: o QA da normal roda em médio e o resto no do card; na cuidadosa, tudo no do card", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const [nivel, esperado] of [["normal", ["max", "medium", "max"]], [null, ["max", "medium", "max"]], ["cuidadosa", ["max", "max", "max"]]]) {
+    const m = montar(t, banco, { etapas: TUDO });
+    const c = await cardEm(m, banco, { nivel });
+    await banco.consultar("update esteira_cards set esforco = 'max' where numero = $1", [c.numero]);
+    await rodada(m);
+    assert.deepEqual(m.chamadas.map((x) => [x.etapa, x.card.esforco]), [["dev", esperado[0]], ["qa", esperado[1]], ["review", esperado[2]]], String(nivel));
+    assert.equal((await lerCard(banco, c.numero)).esforco, "max", "o card não muda");
+  }
+});
+
+test("skill que o nível não usa não trava: sem implement a rápida roda, sem code-review só a cuidadosa trava", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const skills = SKILLS.filter((s) => s !== "implement" && s !== "code-review");
+  const rapida = montar(t, banco, { etapas: TUDO, skills });
+  const a = await cardEm(rapida, banco, { nivel: "rapida" });
+  await rodada(rapida);
+  assert.equal((await lerCard(banco, a.numero)).estado, "pr-pronta");
+  assert.equal((await tipos(banco, a.numero, "aviso")).length, 0, "nem avisa da skill que não usa");
+  for (const [nivel, estado] of [["normal", "pr-pronta"], ["cuidadosa", "travou"]]) {
+    const m = montar(t, banco, { etapas: TUDO, skills: SKILLS.filter((s) => s !== "code-review") });
+    const c = await cardEm(m, banco, { nivel });
+    await rodada(m);
+    const fim = await lerCard(banco, c.numero);
+    assert.equal(fim.estado, estado, nivel);
+    if (estado === "travou") assert.match(fim.motivo, /Falta a skill code-review/);
+  }
 });
 
 test("PR em repo público do dono ou privado de outra org: o corpo não tem o domínio do painel, a linha Card: nem o link dos prints", { skip: semBanco }, async (t) => {

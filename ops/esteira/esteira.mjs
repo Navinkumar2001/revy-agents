@@ -22,12 +22,13 @@ import { linkDoCard } from "./avisos.mjs";
 import { criarNoAr } from "./no-ar.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
-import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
+import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, esforcoDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, blocoDeMensagens, lerCriterios, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, notaDeQuemNaoMuda, pedidoDaEtapa,
-  pronta, seguinte, semDescartados, ultimoRetorno, voltaDoReview,
+  pronta, seguinte, semDescartados, skillsDaEtapa, soResponde, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
+import { nivelDo } from "./nivel.mjs";
 import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, instrucoesDoProjeto, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
 import { numeroDaPR } from "./vigia.mjs";
 import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
@@ -164,9 +165,10 @@ export function skillExiste(nome, { conta = "pessoal", home = homedir(), superpo
   return pluginsInstalados(pasta).some((p) => achaNoPlugin(p, nome));
 }
 
-// As skills da etapa que não estão no disco. As EMBUTIDAS (vêm no binário) nunca são procuradas.
-export function skillsQueFaltam(etapa, { conta, home, pasta, existe = skillExiste } = {}) {
-  return (SKILLS_DA_ETAPA[etapa] ?? []).filter((n) => !EMBUTIDAS.includes(n) && !existe(n, { conta, home, pasta }));
+// As skills da etapa que não estão no disco. As EMBUTIDAS (vêm no binário) nunca são procuradas. `skills`: as que o nível do
+// card usa, se não são todas.
+export function skillsQueFaltam(etapa, { conta, home, pasta, skills = SKILLS_DA_ETAPA[etapa] ?? [], existe = skillExiste } = {}) {
+  return skills.filter((n) => !EMBUTIDAS.includes(n) && !existe(n, { conta, home, pasta }));
 }
 
 const turno = (r) => resumoDoTurno(r?.textos?.length ? r.textos : [r?.texto]);
@@ -594,13 +596,14 @@ export function criarEsteira({
   }
 
   // Um processo `claude` da etapa. O contador só baixa quando o rodarEtapa volta, isto é, quando o processo fechou.
-  // QA de card com tela: o Chromium próprio da etapa, com prints e perfil na pasta do card (decisão 2 de 10 dez).
+  // `entrada.comNavegador` (QA de card com tela e Dev da rápida com tela): o Chromium próprio da etapa, com prints e perfil na
+  // pasta do card (decisão 2 de 10 dez).
   async function umProcesso(card, etapa, entrada, { texto, sessao, primeira, pasta }) {
     rodando.set(card.numero, (rodando.get(card.numero) ?? 0) + 1);
-    const navegador = etapa === "qa" && card.tela === true ? pastasDoNavegador(raiz, card.numero) : null;
+    const navegador = entrada.comNavegador ? pastasDoNavegador(raiz, card.numero) : null;
     try {
       return await durante(() => claudeCode.rodarEtapa({
-        card, etapa, texto, sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal, ...(navegador && { navegador }),
+        card: { ...card, esforco: esforcoDaEtapa(card, etapa) }, etapa, texto, sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal, ...(navegador && { navegador }),
         aoPergunta: (p) => aoPergunta(card, entrada, p),
         aoControle: (c) => {
           entrada.controle = c;
@@ -690,8 +693,8 @@ export function criarEsteira({
     // Skills antes da vaga (leitura síncrona do disco): faltando a de abertura, o card trava sem encerrar outro card.
     // As skills são procuradas na pasta com que a etapa vai rodar: a da conta ou, no DeepSeek, a do OpenCode, preparada
     // como o rodarEtapa a prepara (o link de skills da pessoal nasce aí).
-    const faltam = skillsQueFaltam(etapa, noDeepseek(card) ? { pasta: prepararPastaDoOpencode(home), home } : { conta: card.conta ?? "pessoal", home });
-    const abertura = SKILLS_DA_ETAPA[etapa]?.[0];
+    const { abertura, skills } = skillsDaEtapa(etapa, card);
+    const faltam = skillsQueFaltam(etapa, { skills, home, ...(noDeepseek(card) ? { pasta: prepararPastaDoOpencode(home) } : { conta: card.conta ?? "pessoal" }) });
     if (abertura && faltam.includes(abertura)) {
       if (atual) soltar(atual);
       // Com a etapa que ia começar: o Retomar reabre ela, não a anterior.
@@ -775,12 +778,13 @@ export function criarEsteira({
         return gravado;
       }
       entrada.despacho = despacho;
+      entrada.comNavegador = gravado.tela === true && (etapa === "qa" || (etapa === "dev" && nivelDo(gravado) === "rapida" && !soResponde({ etapa, retorno, conflitos })));
       const pasta = pastaDeTrabalho(raiz, numero);
       // Só o QA usa os comandos (o preparo); a detecção no repo lê arquivos e pergunta pelo binário, então fica só nele.
       const cmds = etapa === "qa" ? comandosDoCard({ raiz, card: gravado, worktree: ciclo.estadoDe?.(gravado.conversa)?.worktree, detectar }) : null;
       const inicial = pedidoDaEtapa({
         card: gravado, etapa, pasta, comandos: cmds?.checagem ? { checagem: cmds.checagem, preparo: cmds.preparo } : null, mensagens, retorno, descartados,
-        ligadas: ligadasDe(gravado.agente), padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior,
+        padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior,
         instrucoes: instrucoesDoProjeto(raiz, gravado.projeto), anexos: anexosDoCard(raiz, numero), situacao: bloco,
         ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos }),
       });

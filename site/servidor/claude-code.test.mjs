@@ -1109,22 +1109,34 @@ test('rodarEtapa qa sem navegador (card sem tela): nenhum navegador, nem o compa
   assert.ok(!settings.permissions.allow.includes('mcp__navegador__*'));
 });
 
-test('rodarEtapa: dev e review nunca recebem o navegador do QA, mesmo com navegador passado', async (t) => {
-  for (const etapa of ['dev', 'review']) {
-    const { mcp, nav } = await etapaComFalso(t, { comNavegador: false, etapa, navegador: true });
-    assert.equal(mcp, null, `${etapa} sem MCP do QA`);
-    assert.equal(existsSync(nav.perfil), false, `${etapa} não cria o perfil`);
-  }
+test('rodarEtapa: o review nunca recebe o navegador da etapa, mesmo com navegador passado', async (t) => {
+  const { mcp, nav } = await etapaComFalso(t, { comNavegador: false, etapa: 'review', navegador: true });
+  assert.equal(mcp, null);
+  assert.equal(existsSync(nav.perfil), false, 'não cria o perfil');
 });
 
-test('rodarEtapa qa: o perfil some mesmo quando a etapa falha', async (t) => {
-  const raiz = raizDoDev(t, { comNavegador: false }), nav = pastasDoQa(raiz);
-  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) };
-  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { assert.ok(existsSync(nav.perfil)); writeFileSync(join(nav.perfil, 'Cookies'), 'x'); throw new Error('caiu'); } });
-  await assert.rejects(cc.rodarEtapa({ card: CARD, etapa: 'qa', texto: 'x', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal, navegador: nav }), /caiu/);
+test('rodarEtapa dev com navegador: o mesmo Chromium próprio do QA, sem o compartilhado, e o perfil some no fim', async (t) => {
+  const { mcp, sondas, nav } = await etapaComFalso(t, { comNavegador: true, etapa: 'dev', navegador: true });
+  const { args } = mcp.mcpServers.navegador;
+  assert.equal(args[args.indexOf('--user-data-dir') + 1], nav.perfil);
+  assert.ok(!args.includes('--cdp-endpoint'));
+  assert.equal(sondas, 0);
   assert.equal(existsSync(nav.perfil), false);
   assert.equal(existsSync(nav.saida), true);
 });
+
+for (const etapa of ['qa', 'dev']) {
+  test(`rodarEtapa ${etapa}: o perfil some mesmo quando a etapa falha ou é cancelada`, async (t) => {
+    const raiz = raizDoDev(t, { comNavegador: false }), nav = pastasDoQa(raiz);
+    const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) };
+    for (const erro of [new Error('caiu'), Object.assign(new Error('cancelado'), { cancelado: true })]) {
+      const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async () => { assert.ok(existsSync(nav.perfil)); writeFileSync(join(nav.perfil, 'Cookies'), 'x'); throw erro; } });
+      await assert.rejects(cc.rodarEtapa({ card: CARD, etapa, texto: 'x', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal, navegador: nav }), erro);
+      assert.equal(existsSync(nav.perfil), false);
+      assert.equal(existsSync(nav.saida), true);
+    }
+  });
+}
 
 test('rodarEtapa qa: perfil ou saída fora de estado/esteira da raiz é recusado antes de criar ou apagar qualquer coisa', async (t) => {
   const raiz = raizDoDev(t, { comNavegador: false }), fora = pasta(t);
