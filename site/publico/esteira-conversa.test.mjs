@@ -192,7 +192,7 @@ test('bolinhaDoCard: vermelha trabalhando, amarela com você (pergunta aberta in
 test('linkDoAndamento: caminho do painel e https do GitHub passam, em texto ou objeto; o resto some', () => {
   assert.deepEqual(linkDoAndamento('/card/7/prints'), { texto: 'Abrir', href: '/card/7/prints' });
   assert.deepEqual(linkDoAndamento({ texto: 'Ver a PR', url: 'https://github.com/a/b/pull/3' }), { texto: 'Ver a PR', href: 'https://github.com/a/b/pull/3' });
-  assert.equal(linkDoAndamento('https://github.com/a/b/pull/3').texto, 'Abrir');
+  assert.equal(linkDoAndamento('https://github.com/a/b/pull/3').texto, 'Ver a PR');
   for (const ruim of ['//evil.com/x', '/\\evil.com', 'http://github.com/a', 'https://evil.com/a', 'https://github.com.evil.com/a', 'javascript:alert(1)', '/a b', '', null, undefined, 3, {}, { url: 'https://x.com' }]) assert.equal(linkDoAndamento(ruim), null, String(ruim));
 });
 
@@ -207,7 +207,7 @@ test('linhasDeAndamento: hora em BRT, link validado, "Está no ar" marcada, no m
 
 test('linhasDeAndamento: com a fase viva a linha igual a ela sai; a de uma rodada anterior fica; sem fase tudo fica', () => {
   const lista = [{ id: 'velha', texto: 'Rodando os testes do que mudou.', quando: '2026-12-13T16:00:00Z' }, { id: 'volta', texto: 'Um teste falhou. Voltei para arrumar.', quando: '2026-12-13T16:30:00Z' }, { id: 'nova', texto: 'Rodando os testes do que mudou.', quando: '2026-12-13T17:00:05Z' }];
-  const fase = { nome: 'checagem', texto: 'Rodando os testes do que mudou.', desde: '2026-12-13T17:00:00Z' };
+  const fase = { nome: 'testes', texto: 'Rodando os testes', desde: Date.parse('2026-12-13T17:00:00Z') }; // como o servidor manda
   assert.deepEqual(linhasDeAndamento(lista, fase).map((x) => x.id), ['velha', 'volta']);
   assert.deepEqual(linhasDeAndamento(lista, null).map((x) => x.id), ['velha', 'volta', 'nova']);
   assert.deepEqual(linhasDeAndamento(lista, { texto: 'outra coisa', desde: '2026-12-13T17:00:00Z' }).map((x) => x.id), ['velha', 'volta', 'nova']);

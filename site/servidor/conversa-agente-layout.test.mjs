@@ -1787,32 +1787,33 @@ test('andamento: repintar não refaz a animação das linhas que já estavam, ne
   assert.ok(Math.abs(depois.y - antes.y) <= 1, `${antes.y} -> ${depois.y}`);
 });
 
+const FASE_VIVA = 'Rodando os testes'; // o texto da fase no servidor (ops/esteira/voz.mjs), com `desde` em ms
 test('fase: o cartão ao vivo mostra o texto e o tempo correndo; a linha igual à fase só aparece quando a fase acaba, sem pisca nem pulo', { ...sem, timeout: 90_000 }, async (t) => {
   const msgs = MUITAS(24, AGORA - 3_000_000);
   const FASE = 'Rodando os testes do que mudou.';
   const linhas = [LINHA('x', 'Entrou na main.', AGORA - 2_990_000), LINHA('f', FASE, Date.now() - 62_000)];
-  const estado = { card: comAndamento(linhas, { nome: 'checagem', texto: FASE, desde: iso(Date.now() - 62_000) }) };
+  const estado = { card: comAndamento(linhas, { nome: 'testes', texto: FASE_VIVA, desde: Date.now() - 62_000 }) };
   const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
   await r.p.locator('#esteira-ponta .cv-cartao.fase').waitFor();
   const cartao = r.p.locator('#esteira-ponta .cv-cartao.fase');
-  assert.match(await cartao.innerText(), new RegExp(FASE.replace('.', '\\.')));
+  assert.match(await cartao.innerText(), new RegExp(FASE_VIVA));
   assert.match(await cartao.locator('.cv-cartao-tempo').innerText(), /^1 min$/);
   assert.equal(await r.p.locator('.es-andamento', { hasText: FASE }).count(), 0, 'a linha da fase viva não aparece');
   assert.equal(await r.p.locator('.es-andamento', { hasText: 'Entrou na main.' }).count(), 1);
-  assert.equal(await r.p.getByText(FASE).count(), 1, 'a mesma frase uma vez só na tela');
+  assert.equal(await r.p.getByText(FASE_VIVA).count(), 1, 'a mesma frase uma vez só na tela');
   assert.equal(await cartao.evaluate((e) => getComputedStyle(e.closest('.es-fala')).animationName), 'none', 'o cartão da fase não entra animado');
   await foto(r.p, 'fase-viva-390.png');
   // O tempo anda sem repintar o card.
   await r.p.waitForFunction(() => /^\d+ s$|^\d+ min$/.test(document.querySelector('#esteira-ponta .cv-cartao.fase .cv-cartao-tempo').textContent));
   // Rolagem: no fim, fica no fim; no meio, não anda.
   await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
-  tique(estado, comAndamento([...linhas, LINHA('y', 'Entrou outra mudança.', Date.now() - 30_000)], { nome: 'checagem', texto: FASE, desde: iso(Date.now() - 64_000) }));
+  tique(estado, comAndamento([...linhas, LINHA('y', 'Entrou outra mudança.', Date.now() - 30_000)], { nome: 'testes', texto: FASE_VIVA, desde: Date.now() - 64_000 }));
   await r.p.locator('.es-andamento', { hasText: 'Entrou outra mudança.' }).waitFor({ timeout: 8000 });
   assert.equal(await noFim(r.p), true, 'quem estava no fim continua no fim');
   await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight / 2; });
   const topo = () => r.p.evaluate(() => { const c = document.getElementById('conversa'), t = c.getBoundingClientRect().top; const m = [...c.querySelectorAll('.cv-msg')].find((x) => x.getBoundingClientRect().top > t + 20); return Math.round(m.getBoundingClientRect().top); });
   const antes = await topo();
-  tique(estado, comAndamento(linhas, { nome: 'checagem', texto: FASE, desde: iso(Date.now() - 65_000) }, { avisos: [{ texto: 'outra leitura', em: iso(Date.now()) }] }));
+  tique(estado, comAndamento(linhas, { nome: 'testes', texto: FASE_VIVA, desde: Date.now() - 65_000 }, { avisos: [{ texto: 'outra leitura', em: iso(Date.now()) }] }));
   await r.p.locator('.es-avisos li', { hasText: 'outra leitura' }).waitFor({ timeout: 8000 });
   assert.equal(await r.p.locator('#esteira-ponta .cv-cartao.fase').count(), 1);
   assert.ok(Math.abs((await topo()) - antes) <= 1);
@@ -1820,7 +1821,7 @@ test('fase: o cartão ao vivo mostra o texto e o tempo correndo; a linha igual �
   tique(estado, comAndamento(linhas, null));
   await r.p.locator('.es-andamento', { hasText: FASE }).waitFor({ timeout: 8000 });
   assert.equal(await r.p.locator('.cv-cartao.fase').count(), 0);
-  assert.equal(await r.p.getByText(FASE).count(), 1);
+  assert.equal(await r.p.getByText(FASE_VIVA).count(), 1);
   assert.ok(Math.abs((await topo()) - antes) <= 1);
   assert.deepEqual(r.erros, []);
 });
@@ -1837,7 +1838,7 @@ test('fase: sem etapa viva e sem fase, nada novo; servidor antigo (sem os campos
 
 test('fase: com a etapa do agente rodando o cartão dela basta: nenhum cartão de fase', sem, async (t) => {
   const FASE = 'Rodando os testes do que mudou.';
-  const estado = { card: comAndamento([LINHA('f', FASE, Date.now() - 10_000)], { nome: 'checagem', texto: FASE, desde: iso(Date.now() - 10_000) }), passos: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando' }] };
+  const estado = { card: comAndamento([LINHA('f', FASE, Date.now() - 10_000)], { nome: 'testes', texto: FASE_VIVA, desde: Date.now() - 10_000 }), passos: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando' }] };
   const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, andamento: ETAPA_RODANDO, preparar: comMensagens(estado, MENSAGENS_T1()) });
   await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
   await r.p.waitForTimeout(300);
@@ -1878,7 +1879,7 @@ test('fase: da etapa viva para a fase e de volta, só um cartão por vez, sem a 
   const FASE = 'Rodando os testes do que mudou.', desde = Date.now() - 20_000;
   const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando' }];
   const viva = [{ ...ETAPA_RODANDO[0], desde: Date.now() }], andamento = [...viva];
-  const estado = { card: comAndamento([LINHA('f', FASE, desde)], { nome: 'checagem', texto: FASE, desde: iso(desde) }), passos };
+  const estado = { card: comAndamento([LINHA('f', FASE, desde)], { nome: 'testes', texto: FASE_VIVA, desde }), passos };
   estado.card.card.estado = 'fazendo'; // card parado não procura etapa nova
   estado.card.podeMandarNaMain = false;
   const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, andamento, preparar: comMensagens(estado, MUITAS(24, AGORA - 3_000_000)) });
@@ -1888,13 +1889,13 @@ test('fase: da etapa viva para a fase e de volta, só um cartão por vez, sem a 
   andamento.length = 0; // a etapa terminou; o servidor segue trabalhando na fase
   await r.p.locator('.cv-cartao.fase').waitFor({ timeout: 20_000 });
   assert.equal(await r.p.locator('.cv-msg.digitando').count(), 0);
-  assert.equal(await r.p.getByText(FASE).count(), 1);
+  assert.equal(await r.p.getByText(FASE_VIVA).count(), 1);
   assert.equal(await noFim(r.p), true);
   tique(estado, comAndamento([LINHA('f', FASE, desde)], null)); estado.card.card.estado = 'fazendo'; estado.card.podeMandarNaMain = false; // a fase acabou
   andamento.push(...viva); // outra etapa começa
   await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor({ timeout: 20_000 });
   assert.equal(await r.p.locator('.cv-cartao.fase').count(), 0);
-  assert.equal(await r.p.getByText(FASE).count(), 1, 'a linha igual à fase fica de fora enquanto a fase vale, e depois entra uma vez só');
+  assert.equal(await r.p.getByText(FASE_VIVA).count(), 1, 'a linha igual à fase fica de fora enquanto a fase vale, e depois entra uma vez só');
   assert.equal(await r.p.locator('.cv-cartao').count(), 1);
   assert.deepEqual(r.erros, []);
 });

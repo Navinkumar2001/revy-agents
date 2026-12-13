@@ -1800,8 +1800,8 @@ setInterval(() => {
   if (document.hidden) return;
   for (const card of $('conversa').querySelectorAll('.cv-cartao.fase')) { const t = card.querySelector('.cv-cartao-tempo'), novo = tempoDoTurno(Date.now() - Number(card.dataset.desde)); if (t.textContent !== novo) t.textContent = novo; }
 }, 1000);
-// As linhas de andamento do servidor: pequenas, sem balão, cada uma na hora dela (porNaHora). Mais de 4 seguidas: as antigas
-// recolhem em "Ver mais N". A linha que ainda é a fase viva não entra (o cartão já a diz). A entrada só anima o que chegou depois
+// As linhas de andamento do servidor: pequenas, sem balão, cada uma na hora dela (porNaHora). Mais de 5 seguidas: ficam as 4
+// últimas e as antigas recolhem em "Ver mais N" (nunca por uma linha só). A linha que ainda é a fase viva não entra (o cartão já a diz). A entrada só anima o que chegou depois
 // da primeira pintura do card; o que a pessoa abriu fica aberto na repintura de 3 s.
 const MAX_LINHAS = 4, linhasVistas = new Map(), gruposAbertos = new Set();
 function pintarAndamento(c) {
@@ -1820,7 +1820,7 @@ function pintarAndamento(c) {
   for (const x of $('conversa').children) { if (x.classList.contains('es-andamento')) atual.push(x); else { if (atual.length) grupos.push(atual); atual = []; } }
   if (atual.length) grupos.push(atual);
   for (const g of grupos) {
-    if (g.length <= MAX_LINHAS) continue;
+    if (g.length <= MAX_LINHAS + 1) continue;
     const velhas = g.slice(0, g.length - MAX_LINHAS), chave = `${numero}:${g[0].dataset.id}`;
     const botao = botaoDeAcao('', 'es-relatorio es-andamento-mais', () => {
       if (gruposAbertos.has(chave)) gruposAbertos.delete(chave); else gruposAbertos.add(chave);
