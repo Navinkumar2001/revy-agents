@@ -130,6 +130,7 @@
 .cv-msg.assistant .cv-corpo{color:var(--text);padding-top:2px;min-width:0;max-width:72ch}
 .cv-corpo p{margin:0 0 1em}
 .cv-corpo p.cv-fonte{font-size:12.5px;color:var(--muted,var(--text-muted));overflow-wrap:anywhere}
+.cv-corpo p.cv-anotei{margin-top:10px;font-size:12.5px;color:var(--muted,var(--text-muted));overflow-wrap:anywhere}
 .cv-corpo p.cv-fonte a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 .cv-corpo>:last-child{margin-bottom:0}
 .cv-corpo ul,.cv-corpo ol{margin:0 0 1em;padding-left:1.4em}

@@ -652,7 +652,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/perfil/memoria') {
             if (!ehDono()) throw erro(403,'Só o dono vê o que guardo sobre ele.');
             resposta.setHeader('Cache-Control','no-store');
-            return json(200,listarMemoria(raiz));
+            return json(200,listarMemoria(raiz,sessaoAtual.pessoa ?? estadoDoAgente().dono));
           }
           if (caminho === '/api/perfil/uso') {
             const eu = sessaoAtual.pessoa ?? estadoDoAgente().dono;
@@ -936,7 +936,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           }
           if (caminho.startsWith('/api/perfil/memoria/')) {
             if (!ehDono()) throw erro(403,'Só o dono mexe no que guardo sobre ele.');
-            const acao = caminho.slice(20), feito = acao === 'ensinar' ? ensinarMemoria(raiz,dados,hojeEmSaoPaulo(agora())) : acao === 'editar' ? editarMemoria(raiz,dados) : esquecerMemoria(raiz,dados);
+            const acao = caminho.slice(20), feito = acao === 'ensinar' ? ensinarMemoria(raiz,dados,hojeEmSaoPaulo(agora())) : acao === 'editar' ? editarMemoria(raiz,dados,eu) : esquecerMemoria(raiz,dados,eu);
             return json(200,{commit:await gravarNoGit(feito.mexidos),...(feito.item && {item:feito.item})});
           }
           if (caminho === '/api/perfil/salvar') return json(200,salvarNome(raiz,eu,dados.nome));

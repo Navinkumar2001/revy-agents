@@ -133,3 +133,68 @@ test('MEMORY.md que é atalho (symlink) não é lido nem gravado', async (t) => 
   assert.equal((await c.post('esquecer', { id: 's:acme-ltda:1', antes: 'de fora' })).status, 409);
   assert.match(await readFile(join(c.raiz, 'fora.md'), 'utf8'), /de fora/);
 });
+
+// O que os agentes anotaram sozinhos ("Aprende com você"): as preferências da pessoa e as de cada agente dela.
+async function comPreferencias(t, opcoes) {
+  const c = await subir(t, opcoes);
+  const ficha = (nome, personagem) => ({ nome, personagem, faz: '', instrucoes: '', contas: [] });
+  await writeFile(join(c.raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: { financas: ficha('Finanças', 'financas'), agenda: ficha('Agenda', 'agenda'), outro: ficha('Outro', 'vendas') } }));
+  for (const d of ['privado/dono/agentes/financas', 'privado/dono/agentes/agenda', 'privado/bia/agentes/financas']) await mkdir(join(c.raiz, d), { recursive: true });
+  await writeFile(join(c.raiz, 'privado/dono/MEMORY.md'), '# MEMORY.md\n\n- 2026-12-01: sem emoji\n- 2026-12-05: resposta curta\n- 2026-11-01 [substituído 2026-12-02]: velha\n');
+  await writeFile(join(c.raiz, 'privado/dono/agentes/financas/MEMORY.md'), '# MEMORY.md\n\n- 2026-12-06: valores em reais\n');
+  await writeFile(join(c.raiz, 'privado/bia/MEMORY.md'), '- 2026-12-01: segredo da bia\n');
+  await writeFile(join(c.raiz, 'privado/bia/agentes/financas/MEMORY.md'), '- 2026-12-01: agente da bia\n');
+  return c;
+}
+
+test('preferências: lista as da pessoa e de cada agente dela, só os que têm anotação, sem nada de outra pessoa', async (t) => {
+  const c = await comPreferencias(t);
+  const d = await (await c.get()).json();
+  assert.deepEqual(d.preferencias.map((i) => [i.id, i.texto]), [['g:4', 'resposta curta'], ['g:3', 'sem emoji']]);
+  assert.deepEqual(d.agentes.map((a) => [a.id, a.nome, a.personagem, a.itens.map((i) => i.texto)]), [['financas', 'Finanças', 'financas', ['valores em reais']]]);
+  assert.equal(d.agentes[0].itens[0].id, 'a:financas:3');
+  assert.ok(!JSON.stringify(d).includes('bia'));
+  assert.ok(!JSON.stringify(d).includes('.md'));
+});
+
+test('preferências: editar mantém o formato de fato, esquecer tira a linha, texto velho dá 409', async (t) => {
+  const c = await comPreferencias(t);
+  const d = await (await c.get()).json();
+  const g = d.preferencias[1], a = d.agentes[0].itens[0];
+  assert.equal((await c.post('editar', { id: g.id, antes: g.texto, texto: 'nada de emoji' })).status, 200);
+  assert.equal((await c.post('editar', { id: a.id, antes: a.texto, texto: 'valores em dólar' })).status, 200);
+  assert.match(await readFile(join(c.raiz, 'privado/dono/MEMORY.md'), 'utf8'), /^- 2026-12-01: nada de emoji$/m);
+  assert.match(await readFile(join(c.raiz, 'privado/dono/agentes/financas/MEMORY.md'), 'utf8'), /^- 2026-12-06: valores em dólar$/m);
+  assert.deepEqual(c.commits, [['privado/dono/MEMORY.md'], ['privado/dono/agentes/financas/MEMORY.md']]);
+  assert.equal((await c.post('esquecer', { id: g.id, antes: 'sem emoji' })).status, 409);
+  assert.equal((await c.post('esquecer', { id: g.id, antes: 'nada de emoji' })).status, 200);
+  assert.equal((await c.post('esquecer', { id: a.id, antes: 'valores em dólar' })).status, 200);
+  const depois = await (await c.get()).json();
+  assert.deepEqual(depois.preferencias.map((i) => i.texto), ['resposta curta']);
+  assert.deepEqual(depois.agentes, []);
+  assert.match(await readFile(join(c.raiz, 'privado/bia/MEMORY.md'), 'utf8'), /segredo da bia/);
+});
+
+test('preferências: id de agente que não é dele, ou outra pasta, é 404; quem não é o dono não vê nem mexe', async (t) => {
+  const c = await comPreferencias(t);
+  for (const id of ['a:fantasma:1', 'a:Financas:1', 'a:revy:1', 'a:../bia:1', 'g:0x']) assert.equal((await c.post('esquecer', { id, antes: 'x' })).status, 404, id);
+  // Quem não é o dono nem lê nem mexe: nada de privado/ sai pela tela.
+  const b = await comPreferencias(t, { usuario: 'bia' });
+  assert.equal((await b.get()).status, 403);
+  assert.equal((await b.post('editar', { id: 'g:3', antes: 'sem emoji', texto: 'x' })).status, 403);
+  assert.equal((await b.post('esquecer', { id: 'a:financas:3', antes: 'valores em reais' })).status, 403);
+  assert.match(await readFile(join(b.raiz, 'privado/dono/MEMORY.md'), 'utf8'), /sem emoji/);
+});
+
+test('preferências: texto editado com segredo ou várias linhas é recusado; atalho não é lido', async (t) => {
+  const c = await comPreferencias(t);
+  const g = (await (await c.get()).json()).preferencias[0];
+  assert.equal((await c.post('editar', { id: g.id, antes: g.texto, texto: 'a\nb' })).status, 400);
+  assert.equal((await c.post('editar', { id: g.id, antes: g.texto, texto: 'senha' + ': Abc123' + 'xyz9876543' })).status, 400);
+  await writeFile(join(c.raiz, 'fora.md'), '- 2026-10-01: de fora\n');
+  await rm(join(c.raiz, 'privado/dono/agentes/financas/MEMORY.md'));
+  try { await symlink(join(c.raiz, 'fora.md'), join(c.raiz, 'privado/dono/agentes/financas/MEMORY.md')); } catch { return t.skip('sem permissão para symlink'); }
+  const d = await (await c.get()).json();
+  assert.ok(!JSON.stringify(d).includes('de fora'));
+  assert.equal((await c.post('esquecer', { id: 'a:financas:1', antes: 'de fora' })).status, 409);
+});

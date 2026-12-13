@@ -177,3 +177,10 @@ Criar e editar projeto (`/projetos`) abre com o crachá: a pastilha grande (88px
 - **Don't** apresentar configuração como acesso verificado ou serviço saudável.
 - **Don't** apresentar atividade observada como presença online.
 - **Don't** incluir conversas privadas no mapa, inspector ou atividade.
+
+### Aprende com você
+
+A chave é o interruptor `.troca` de sempre, numa linha com título e uma frase de explicação (link para `/memoria`),
+no fim do bloco "Quem ele é"; some no agente da esteira. Na Memória, "Suas preferências" e cada "O que o <agente>
+aprendeu" são grupos como os outros (título com fio embaixo), o do agente com o rosto de 28px antes do título. Na
+conversa, a anotação é uma linha pequena e apagada (`.cv-anotei`) no fim da mensagem, no tom das fontes; nunca um cartão.

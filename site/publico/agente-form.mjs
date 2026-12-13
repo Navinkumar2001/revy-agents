@@ -23,16 +23,17 @@ export const ideiasHtml = (opcoes) => IDEIAS.map((d, i) => (d.esteira && opcoes?
 export function aplicarIdeia(estado, ideia, opcoes) {
   const contas = ideia.contas.map((t) => opcoes.contas.find((c) => c.toolkit === t || c.id === t)?.id).filter(Boolean);
   // A esteira vale a da ideia; sem ela, some (a ideia anterior não deixa resto). O modelo não é do agente: é da conversa.
-  const { esteira, ...resto } = estado;
-  return { ...resto, nome: ideia.nome, faz: ideia.faz, instrucoes: ideia.instrucoes, personagem: ideia.personagem, contas: [...new Set(contas)],
+  const { esteira, aprende, ...resto } = estado;
+  return { ...resto, ...(!ideia.esteira && { aprende: aprende !== false }), nome: ideia.nome, faz: ideia.faz, instrucoes: ideia.instrucoes, personagem: ideia.personagem, contas: [...new Set(contas)],
     ...(ideia.esteira && { esteira: structuredClone(ideia.esteira) }) };
 }
 
 // `esteira.repos` (a lista de repos de antes de 11 dez) não entra no formulário: o repo agora é de cada card.
 const semRepos = ({ repos: _, ...resto }) => resto;
 export function estadoInicial(inicial, opcoes) {
-  if (inicial) return { nome: inicial.nome, faz: inicial.faz, instrucoes: inicial.instrucoes ?? '', personagem: inicial.personagem, contas: [...(inicial.contas ?? [])], ...(inicial.esteira && { esteira: semRepos(inicial.esteira) }) };
-  return { nome: '', faz: '', instrucoes: '', personagem: 'ideias', contas: [] };
+  if (inicial) return { nome: inicial.nome, faz: inicial.faz, instrucoes: inicial.instrucoes ?? '', personagem: inicial.personagem, contas: [...(inicial.contas ?? [])], ...(inicial.esteira ? { esteira: semRepos(inicial.esteira) } : { aprende: inicial.aprende === true }) };
+  // Agente novo já nasce aprendendo; quem já existe começa desligado (ausente no registro).
+  return { nome: '', faz: '', instrucoes: '', personagem: 'ideias', contas: [], aprende: true };
 }
 
 const svgDe = (m) => `<svg viewBox="${m.vb}" aria-hidden="true">${m.miolo}</svg>`;
@@ -66,7 +67,8 @@ export function montarFormulario({ raiz, opcoes, inicial, aoMudar }) {
 ${inicial ? '' : `<div class="ideias-rapidas" role="group" aria-label="Começar de uma ideia">${ideiasHtml(opcoes)}</div>`}
 <label class="campo-m">Nome<input data-af="nome" maxlength="40" autocomplete="off" placeholder="Ex.: Atendimento"></label>
 <label class="campo-m">O que ele faz<input data-af="faz" maxlength="160" autocomplete="off" placeholder="Uma frase. Aparece no cartão da equipe."></label>
-<label class="campo-m">Instruções<textarea data-af="instrucoes" maxlength="${limiteInstrucoes}" placeholder="Como ele deve trabalhar: o que pode fazer sozinho, o que sempre pergunta antes, o tom das respostas."></textarea><span class="contador" data-af="contador" hidden></span></label></div>
+<label class="campo-m">Instruções<textarea data-af="instrucoes" maxlength="${limiteInstrucoes}" placeholder="Como ele deve trabalhar: o que pode fazer sozinho, o que sempre pergunta antes, o tom das respostas."></textarea><span class="contador" data-af="contador" hidden></span></label>
+<div class="af-aprende" data-af="aprende-bloco"><ul class="linhas"><li><div class="linha fixa"><span class="txt"><strong>Aprende com você</strong><small>Guarda sozinho o jeito que você gosta das coisas e avisa na conversa. Você vê e apaga tudo em <a href="/memoria">Memória</a>.</small></span><button type="button" class="troca" role="switch" data-aprende aria-checked="false" aria-label="Aprende com você"></button></div></li></ul></div></div>
 <div class="af-bloco vidro"><h2>Contas que ele pode usar</h2><ul class="linhas" data-af="contas"></ul></div>`;
   const $ = (n) => raiz.querySelector(`[data-af="${n}"]`);
   const campos = ['nome', 'faz', 'instrucoes'];
@@ -74,18 +76,22 @@ ${inicial ? '' : `<div class="ideias-rapidas" role="group" aria-label="Começar 
   function desenhar() {
     // O innerHTML recria os botões: devolve o foco ao que o tinha (mesmo data-p/c).
     const f = raiz.contains(document.activeElement) ? document.activeElement : null;
-    const chave = f && ['p', 'c'].find((k) => f.dataset[k] !== undefined);
+    const chave = f && ['p', 'c', 'aprende'].find((k) => f.dataset[k] !== undefined);
     $('personagens').innerHTML = personagensHtml(opcoes, estado.personagem);
     $('contas').innerHTML = contasHtml(opcoes, estado.contas);
+    // O agente da esteira (Desenvolvedor) fica sem a chave.
+    $('aprende-bloco').hidden = estado.esteira !== undefined;
+    $('aprende-bloco').querySelector('[data-aprende]').setAttribute('aria-checked', String(estado.aprende === true));
     for (const c of campos) if ($(c).value !== estado[c]) $(c).value = estado[c];
     contador();
-    if (chave) raiz.querySelector(`[data-${chave}="${CSS.escape(f.dataset[chave])}"]`)?.focus();
+    if (chave) raiz.querySelector(chave === 'aprende' ? '[data-aprende]' : `[data-${chave}="${CSS.escape(f.dataset[chave])}"]`)?.focus();
   }
   const mudou = () => { desenhar(); aoMudar?.(estado); };
   raiz.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     if (b.dataset.p) estado = { ...estado, personagem: b.dataset.p };
     else if (b.dataset.c) estado = { ...estado, contas: estado.contas.includes(b.dataset.c) ? estado.contas.filter((x) => x !== b.dataset.c) : [...estado.contas, b.dataset.c] };
+    else if (b.dataset.aprende !== undefined) estado = { ...estado, aprende: estado.aprende !== true };
     else if (b.dataset.i) estado = aplicarIdeia(estado, IDEIAS[b.dataset.i], opcoes);
     else return;
     mudou();

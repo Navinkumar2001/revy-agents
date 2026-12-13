@@ -85,7 +85,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
           workspace: "${BRAIN_WORKSPACE}/privado/ana",
           tools: {
             allow: ["read", "write", "edit", "web_search", "web_fetch", "brain_ana__*"],
-            deny: ["exec", "process", "code_execution", "browser", "playwright__*", "brain_bia__*"],
+            deny: ["exec", "process", "code_execution", "browser", "playwright__*", "brain_bia__*", "brain_ana__aprender"],
             fs: { workspaceOnly: true },
             codeMode: false,
           },
@@ -94,7 +94,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
           workspace: "${BRAIN_WORKSPACE}/privado/bia",
           tools: {
             allow: ["read", "write", "edit", "web_search", "web_fetch", "brain_bia__*"],
-            deny: ["exec", "process", "code_execution", "browser", "playwright__*", "brain_ana__*"],
+            deny: ["exec", "process", "code_execution", "browser", "playwright__*", "brain_ana__*", "brain_bia__aprender"],
             fs: { workspaceOnly: true },
             codeMode: false,
           },

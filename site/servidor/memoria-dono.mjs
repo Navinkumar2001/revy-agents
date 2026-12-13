@@ -2,16 +2,20 @@
 // Lê USER.md, MEMORY.md e os MEMORY.md de Spaces/ e Projects/. O cliente nunca manda caminho: manda o id de um item que
 // esta lista montou ("u:3", "m:7", "s:pasta:2", "p:pasta:5": arquivo + número da linha) e o texto que ele mostrou;
 // se a linha de hoje não tem esse texto, é 409 e a tela recarrega.
+// Também mostra o que os agentes anotaram sozinhos ("Aprende com você"): as preferências da pessoa da sessão ("g:3", privado/<pessoa>/MEMORY.md)
+// e as de cada agente dela ("a:agente:2", privado/<pessoa>/agentes/<agente>/MEMORY.md). Só a memória dela, nunca a de outra pessoa.
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { erro, gravarAtomico, lerJson } from '../../ops/comum/util.mjs';
 import { escreverFato, lerFato } from '../../ops/empresa/fatos.mjs';
 import { gravarFato } from '../../ops/empresa/memoria.mjs';
 import { acharSegredos } from '../../ops/empresa/git-sync.mjs';
+import { REVY, idValido, lerAgentes } from '../../ops/agente/agentes.mjs';
+import { agentesDaPessoa, lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 
 export const MAX_TEXTO = 300;
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const ID = /^(?:([um]):(\d+)|([sp]):([A-Za-z0-9][A-Za-z0-9._-]*):(\d+))$/;
+const ID = /^(?:([umg]):(\d+)|([sp]):([A-Za-z0-9][A-Za-z0-9._-]*):(\d+)|a:([a-z][a-z0-9-]*):(\d+))$/;
 const PASTAS = { s: 'Spaces', p: 'Projects' };
 
 const bonito = (slug) => slug.replace(/[-_]+/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
@@ -35,7 +39,24 @@ function fatosVivos(raiz, rel, prefixo) {
   return itens;
 }
 
-export function listarMemoria(raiz) {
+// Agentes da pessoa que têm anotação viva, com nome e rosto. Agente sem anotação não aparece.
+function preferenciasDe(raiz, pessoa) {
+  const vazio = { preferencias: [], agentes: [] };
+  if (typeof pessoa !== 'string' || !/^[a-z][a-z0-9-]*$/.test(pessoa)) return vazio;
+  const maisNovas = (l) => l.reverse().sort((a, b) => b.data.localeCompare(a.data));
+  const preferencias = maisNovas(fatosVivos(raiz, `privado/${pessoa}/MEMORY.md`, 'g'));
+  let agentes = [];
+  try {
+    const registro = lerAgentes(raiz);
+    agentes = agentesDaPessoa(lerPessoas(raiz)[pessoa], registro).flatMap((id) => {
+      const itens = maisNovas(fatosVivos(raiz, `privado/${pessoa}/agentes/${id}/MEMORY.md`, `a:${id}`));
+      return itens.length ? [{ id, nome: registro[id].nome, personagem: registro[id].personagem, itens }] : [];
+    });
+  } catch { /* registro ilegível: só as preferências da pessoa */ }
+  return { preferencias, agentes };
+}
+
+export function listarMemoria(raiz, pessoa) {
   const quem = [];
   linhasDe(raiz, 'USER.md').forEach((cru, i) => {
     const m = /^- (.+?)\s*$/.exec(cru);
@@ -52,7 +73,7 @@ export function listarMemoria(raiz) {
     }
   }
   areas.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-  return { quem, lembro, areas };
+  return { quem, lembro, areas, ...preferenciasDe(raiz, pessoa) };
 }
 
 function texto1Linha(t) {
@@ -66,11 +87,21 @@ function texto1Linha(t) {
 }
 
 // Acha a linha do item e confere que o texto mostrado ainda é o dela.
-function achar(raiz, id, antes) {
+function achar(raiz, id, antes, pessoa) {
   const m = ID.exec(typeof id === 'string' ? id : '');
   if (!m) throw erro(404, 'Não achei esse item.');
-  const arquivo = m[1] ? (m[1] === 'u' ? 'USER.md' : 'MEMORY.md') : `${PASTAS[m[3]]}/${m[4]}/MEMORY.md`;
-  const n = Number(m[2] ?? m[5]);
+  let arquivo;
+  if (m[6]) {
+    // O agente tem de ser de quem pede; a pasta é sempre a da pessoa da sessão.
+    let meu = false;
+    try { meu = idValido(m[6]) && m[6] !== REVY && agentesDaPessoa(lerPessoas(raiz)[pessoa], lerAgentes(raiz)).includes(m[6]); } catch { /* sem registro */ }
+    if (!meu) throw erro(404, 'Não achei esse item.');
+    arquivo = `privado/${pessoa}/agentes/${m[6]}/MEMORY.md`;
+  } else if (m[1] === 'g') {
+    if (typeof pessoa !== 'string' || !/^[a-z][a-z0-9-]*$/.test(pessoa)) throw erro(404, 'Não achei esse item.');
+    arquivo = `privado/${pessoa}/MEMORY.md`;
+  } else arquivo = m[1] ? (m[1] === 'u' ? 'USER.md' : 'MEMORY.md') : `${PASTAS[m[3]]}/${m[4]}/MEMORY.md`;
+  const n = Number(m[2] ?? m[5] ?? m[7]);
   const linhas = linhasDe(raiz, arquivo);
   const cru = linhas[n - 1]?.replace(/\r$/, '');
   const ehUser = m[1] === 'u';
@@ -80,16 +111,16 @@ function achar(raiz, id, antes) {
   return { arquivo, linhas, n, cru, ehUser };
 }
 
-export function editarMemoria(raiz, { id, antes, texto }) {
+export function editarMemoria(raiz, { id, antes, texto }, pessoa) {
   const novo = texto1Linha(texto);
-  const { arquivo, linhas, n, cru, ehUser } = achar(raiz, id, antes);
+  const { arquivo, linhas, n, cru, ehUser } = achar(raiz, id, antes, pessoa);
   linhas[n - 1] = ehUser ? `- ${novo}` : escreverFato({ ...lerFato(cru), texto: novo });
   gravarAtomico(join(raiz, arquivo), linhas.join('\n'));
   return { mexidos: [arquivo] };
 }
 
-export function esquecerMemoria(raiz, { id, antes }) {
-  const { arquivo, linhas, n } = achar(raiz, id, antes);
+export function esquecerMemoria(raiz, { id, antes }, pessoa) {
+  const { arquivo, linhas, n } = achar(raiz, id, antes, pessoa);
   linhas.splice(n - 1, 1); // a linha n, mesmo que haja outra igual antes dela
   gravarAtomico(join(raiz, arquivo), linhas.join('\n'));
   return { mexidos: [arquivo] };

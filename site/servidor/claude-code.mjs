@@ -19,6 +19,8 @@ import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
 import { NAVEGADORES, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
 import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
+import { configMcpMemoria } from '../../ops/claude-code/memoria-mcp.mjs';
+import { contextoParaClaudeCode, quemAprende } from '../../ops/empresa/preferencias.mjs';
 import { mcpDaEntrada } from '../../ops/claude-code/conexoes-mcp.mjs';
 import { idDaEntrada, lerAgentes, REVY } from '../../ops/agente/agentes.mjs';
 import { pastaDoAgente } from '../../ops/pessoas/pessoa.mjs';
@@ -244,13 +246,15 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const prospeccao = !ehAgente && ehDono(raiz, pessoa);
       if (prospeccao) mcpConfig = { mcpServers: { ...configMcpProspeccao({ raiz, pessoa, env }), ...mcpConfig?.mcpServers } };
       // Agente que não é a Revy: as instruções dele (AGENTE.md) e só as contas da Composio que o dono deu a ele.
-      let sistema = null;
-      if (ehAgente) {
-        sistema = instrucoesDoAgente(raiz, pessoa, agente);
-      }
+      let sistema = ehAgente ? instrucoesDoAgente(raiz, pessoa, agente) : null;
+      // "Aprende com você": as duas memórias vão no prompt (a worktree não é a pasta privada) e, com a chave ligada, a tool `aprender`.
+      const aprende = !quemAprende(raiz, pessoa, idDaEntrada(pessoa, agente || REVY)).erro;
+      const memoria = contextoParaClaudeCode(raiz, pessoa, agente || REVY);
+      if (memoria) sistema = [sistema, memoria].filter(Boolean).join('\n\n');
+      if (aprende) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpMemoria({ raiz, pessoa, agente: agente || REVY }) } };
       // Os servidores fixos (navegador, prospecção) entram depois e ganham em nome repetido.
       if (Object.keys(m.servidores).length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
-      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, conexoes: Object.keys(m.servidores), aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, node: process.execPath, script: HOOK, reposDir });
+      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, aprende, conexoes: Object.keys(m.servidores), aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, node: process.execPath, script: HOOK, reposDir });
       const nota = NOTA(p.cwd, p.branch, leitura, livre, !repo);
       const avisos = [...((p.nota ?? p.primeira) ? [nota] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
       if (ciclo.consumirParado(id)) avisos.unshift(NOTA_PARADO);

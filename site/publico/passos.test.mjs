@@ -180,3 +180,12 @@ test('juntar: comentário de terceiro vira item próprio, sem colar no texto do 
   assert.deepEqual(e.passos.map(p => p.texto ?? p.comentario?.autor), ['oi', 'fulano', 'tchau']);
   assert.deepEqual(e.passos[1].comentario, { id: 'rc-1', autor: 'fulano', texto: 'conserte', url: c.url, local: 'a.mjs:9' });
 });
+
+test('juntar: a linha Anotei vem do fim do passo, só quando deu certo', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Anotando uma preferência' }, { tipo: 'passo', fase: 'fim', id: 'a', ok: true, ms: 5, anotei: 'sem emoji' }]);
+  assert.equal(e.passos[0].anotei, 'sem emoji');
+  const f = novoPassos();
+  juntar(f, [{ tipo: 'passo', fase: 'inicio', id: 'b', rotulo: 'Anotando uma preferência' }, { tipo: 'passo', fase: 'fim', id: 'b', ok: false, ms: 5, anotei: 'não vale' }]);
+  assert.equal('anotei' in f.passos[0], false);
+});
