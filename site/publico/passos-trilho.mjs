@@ -2,7 +2,7 @@
 // quem usa dá os passos, a situação e o rótulo dela. Tudo que chega entra escapado. Estilo em passos-trilho.css.
 // Entrada: { passos: [{ id, nome, estado: 'feita'|'agora'|'falta', ms?, link?: { chave, texto } }], situacao: 'trabalhando'|'voce'|'travou'|'pronto'|null,
 //   rotulo, aberto, onde?: string | { frase, dica }, linkAberto?, id? }. Passo de outro estado (pulado) fica fora.
-// A peça deixa três encaixes para o que é de quem usa: `lado` (nível, links), `extra` (abaixo da linha) e `pe` (rodapé da lista).
+// A peça deixa quatro encaixes para o que é de quem usa: `lado` (nível, links), `extra` (abaixo da linha), `lista` (dentro da lista, depois dos passos) e `pe` (rodapé da lista).
 import { escapar } from './personagens.mjs';
 
 export const SITUACOES = Object.freeze(['trabalhando', 'voce', 'travou', 'pronto']);
@@ -22,13 +22,17 @@ const comTempo = (p) => Number.isFinite(p.ms) && p.ms >= 0;
 const idDe = (e) => (typeof e?.id === 'string' && e.id ? e.id : 'passos');
 const ondeDe = (onde) => (typeof onde === 'string' && onde.trim() ? { frase: `Em ${onde}`, dica: '' } : typeof onde?.frase === 'string' && onde.frase ? { frase: onde.frase, dica: typeof onde.dica === 'string' ? onde.dica : '' } : null);
 
-// O que fica dentro do botão: os passos ligados pela linha e, fora do trabalhando, a situação em texto (a cor nunca vai sozinha).
+// O que fica dentro do botão: os passos, um traço igual entre cada dois, e a situação em texto embaixo do nome do passo atual
+// (ou como último item, "Pronto", quando não há passo atual): a cor nunca vai sozinha.
 export function trilhoHtml(passos, { situacao, rotulo } = {}) {
-  const lista = validos(passos);
-  const fim = rotulo && !lista.some((p) => p.estado === 'agora') ? `<span class="ps-passo ps-fim"><span class="ps-txt">${escapar(rotulo)}</span></span>` : '';
-  const trilho = lista.map((p) => `<span class="ps-passo ${p.estado}"${p.estado === 'agora' ? ' aria-current="step"' : ''}>${bola(p.estado)}<span class="ps-txt">${escapar(p.nome)}</span></span>`).join('');
-  const sit = rotulo && situacao !== 'trabalhando' ? `<span class="ps-sit">${escapar(rotulo)}</span>` : '';
-  return `<span class="ps-trilho">${trilho}${fim}</span>${sit}`;
+  const lista = validos(passos), comTexto = rotulo && situacao !== 'trabalhando';
+  const itens = lista.map((p) => {
+    const nome = `<span class="ps-txt">${escapar(p.nome)}</span>`;
+    const dentro = p.estado === 'agora' && comTexto ? `<span class="ps-bloco">${nome}<span class="ps-sit">${escapar(rotulo)}</span></span>` : nome;
+    return { estado: p.estado, html: `<span class="ps-passo ${p.estado}"${p.estado === 'agora' ? ' aria-current="step"' : ''}>${bola(p.estado)}${dentro}</span>` };
+  });
+  if (rotulo && !lista.some((p) => p.estado === 'agora')) itens.push({ estado: 'feita', html: `<span class="ps-passo ps-fim"><span class="ps-txt">${escapar(rotulo)}</span></span>` });
+  return `<span class="ps-trilho">${itens.map((x, i) => (i ? `<span class="ps-traco ${itens[i - 1].estado}" aria-hidden="true"></span>` : '') + x.html).join('')}</span>`;
 }
 // A lista vertical de baixo: tempo por passo (só com `ms`), o link de cada passo e a situação ao lado do passo atual.
 export function itensHtml(passos, { rotulo, linkAberto = null } = {}) {
@@ -62,12 +66,12 @@ export function passosHtml(e) {
   const p = partes(e), i = escapar(p.id);
   return `<div class="${p.classe}" data-situacao="${p.situacao}"><div class="ps-linha"><button type="button" class="ps-abre" aria-expanded="${p.aberto}" aria-controls="${i}-lista" aria-label="${escapar(p.nome)}">${p.trilho}</button>`
     + `<span class="ps-lado" data-encaixe="lado"></span></div><div class="ps-extra" data-encaixe="extra"></div>`
-    + `<div class="ps-lista${p.aberto ? ' on' : ''}" id="${i}-lista"><div class="ps-lista-dentro"><div class="ps-lista-itens">${p.itens}</div><div class="ps-pe"><span class="ps-pe-onde">${p.onde}</span><span class="ps-pe-acao" data-encaixe="pe"></span></div></div></div></div>`;
+    + `<div class="ps-lista${p.aberto ? ' on' : ''}" id="${i}-lista"><div class="ps-lista-dentro"><div class="ps-lista-itens">${p.itens}</div><div class="ps-lista-extra" data-encaixe="lista"></div><div class="ps-pe"><span class="ps-pe-onde">${p.onde}</span><span class="ps-pe-acao" data-encaixe="pe"></span></div></div></div></div>`;
 }
 
 // Põe a peça na `raiz` e a mantém: a repintura só troca o que mudou, então a lista e o nível continuam como estão, o foco
 // fica no mesmo botão, a respiração do ponto não recomeça e a altura da faixa fechada não muda. `ganchos`: aoAlternar(aberto),
-// aoLink(chave, botao). Retorna o nó de cada encaixe: { lado, extra, pe }, ou null sem passos.
+// aoLink(chave, botao). Retorna o nó de cada encaixe: { lado, extra, lista, pe }, ou null sem passos.
 const estados = new WeakMap();
 export function montarPassos(raiz, e, ganchos = {}) {
   if (!validos(e?.passos).length) { raiz.replaceChildren(); estados.delete(raiz); return null; }
@@ -101,5 +105,5 @@ export function montarPassos(raiz, e, ganchos = {}) {
   }
   if (s.onde !== p.onde) { lista.querySelector('.ps-pe-onde').innerHTML = p.onde; s.onde = p.onde; }
   const encaixe = (n) => ps.querySelector(`[data-encaixe="${n}"]`);
-  return { lado: encaixe('lado'), extra: encaixe('extra'), pe: encaixe('pe') };
+  return { lado: encaixe('lado'), extra: encaixe('extra'), lista: encaixe('lista'), pe: encaixe('pe') };
 }

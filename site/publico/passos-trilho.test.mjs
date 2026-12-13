@@ -26,6 +26,14 @@ test('trilho: um passo por etapa, só o atual leva aria-current="step" e nome de
   assert.doesNotMatch(html, /<button|<ol|<li/, 'dentro do botão só texto em linha');
 });
 
+test('trilho: um traço entre cada dois passos, todos iguais, e a situação em texto embaixo do passo atual', () => {
+  const html = trilhoHtml(PASSOS, { situacao: 'voce', rotulo: 'Esperando você' });
+  assert.equal((html.match(/<span class="ps-traco [a-z]+" aria-hidden="true"><\/span>/g) ?? []).length, 3);
+  assert.deepEqual([...html.matchAll(/class="ps-traco (\w+)"/g)].map((m) => m[1]), ['feita', 'feita', 'agora'], 'o traço leva o estado do passo de antes');
+  assert.match(html, /<span class="ps-bloco"><span class="ps-txt">Fazer<\/span><span class="ps-sit">Esperando você<\/span><\/span>/);
+  assert.doesNotMatch(trilhoHtml(PASSOS, { situacao: 'trabalhando', rotulo: 'Trabalhando' }), /ps-sit|ps-bloco/);
+});
+
 test('passo com estado desconhecido ou sem nome fica fora', () => {
   const html = trilhoHtml([{ id: 'x', nome: 'Boa', estado: 'feita' }, { id: 'y', nome: 'Pulada', estado: 'pulada' }, { id: 'z', nome: '', estado: 'falta' }, null, 7]);
   assert.equal(texto(html), 'Boa');
@@ -86,9 +94,9 @@ test('o rodapé da lista diz Em <lugar>, com a dica; sem lugar, a frase dada', (
   assert.doesNotMatch(passosHtml({ ...ENTRADA, onde: undefined }), /ps-onde/);
 });
 
-test('tem os encaixes para quem usa a peça (lado, extra, pé) e nenhum botão dentro de botão', () => {
+test('tem os encaixes para quem usa a peça (lado, extra, lista, pé) e nenhum botão dentro de botão', () => {
   const html = passosHtml(ENTRADA);
-  for (const e of ['lado', 'extra', 'pe']) assert.match(html, new RegExp(`data-encaixe="${e}"`));
+  for (const e of ['lado', 'extra', 'lista', 'pe']) assert.match(html, new RegExp(`data-encaixe="${e}"`));
   const abre = html.match(/<button type="button" class="ps-abre"[\s\S]*?<\/button>/)[0];
   assert.equal((abre.match(/<button/g) ?? []).length, 1);
 });

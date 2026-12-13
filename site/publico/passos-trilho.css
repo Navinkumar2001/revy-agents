@@ -5,8 +5,8 @@
 .com-card .ps-raiz{margin:0 12px 4px}
 .ps{--ps-mola:cubic-bezier(.2,.8,.2,1);border-radius:12px;background:var(--raised);font-size:13px}
 .ps svg{flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.ps-linha{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;padding:0 6px 0 4px}
-.ps-abre{flex:1 1 220px;display:flex;align-items:center;gap:12px;min-height:52px;margin:0;padding:0 8px;border:0;border-radius:10px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.ps-linha{display:flex;align-items:center;gap:0 4px;padding:0 4px 0 2px}
+.ps-abre{flex:1 1 0;min-width:min-content;display:flex;align-items:center;min-height:52px;margin:0;padding:0 8px;border:0;border-radius:10px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .ps-abre:hover{background:color-mix(in srgb,var(--hover) 55%,transparent)}
 .ps button:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px;border-radius:10px}
 /* a bola de cada passo */
@@ -21,16 +21,16 @@
 .ps-travou .agora .ps-bola{border-color:var(--error)}.ps-travou .agora .ps-bola::after{background:var(--error)}
 .ps-sit{flex:none;color:var(--text-muted);font-weight:600;white-space:nowrap}
 .ps-voce .ps-sit{color:var(--warn)}.ps-travou .ps-sit{color:var(--error)}.ps-pronto .ps-sit{color:var(--ok)}
-/* o trilho: nomes ligados por uma linha que vai ficando verde */
-.ps-trilho{display:flex;align-items:center;flex:1 1 auto}
-.ps-passo{display:flex;align-items:center;gap:6px;flex:0 1 auto;min-width:max-content;color:var(--text-muted);font-weight:550;white-space:nowrap}
-.ps-passo+.ps-passo{flex:1 1 auto;max-width:150px}
-.ps-passo+.ps-passo::before{content:"";flex:1;min-width:8px;max-width:34px;height:1.5px;margin:0 2px 0 8px;border-radius:2px;background:var(--line-forte)}
-.ps-passo.feita+.ps-passo::before{background:color-mix(in srgb,var(--ok) 55%,var(--line-forte))}
-.ps-passo.agora{color:var(--ink);font-weight:700}
+/* o trilho: os passos ligados por traços todos iguais, que dividem por igual o espaço que sobra */
+.ps-trilho{display:flex;align-items:center;flex:1 1 auto;min-width:0}
+.ps-passo{display:flex;align-items:center;gap:6px;flex:none;color:var(--text-muted);font-weight:550;white-space:nowrap}
+.ps-passo.agora,.ps-fim{color:var(--ink);font-weight:700}
 .ps-passo.falta{opacity:.75}
-.ps-fim{display:none;color:var(--ink);font-weight:700}
+.ps-traco{flex:1 1 0;min-width:4px;max-width:56px;height:1.5px;margin:0 6px;border-radius:2px;background:var(--line-forte)}
+.ps-traco.feita{background:color-mix(in srgb,var(--ok) 55%,var(--line-forte))}
 .ps-pronto .ps-fim{color:var(--ok)}
+.ps-bloco{display:flex;flex-direction:column;gap:1px;line-height:1.2}
+.ps-bloco .ps-sit{font-size:11.5px}
 /* o lado: nível e links, sempre à vista e à direita */
 .ps-lado{display:flex;align-items:center;flex:none;gap:4px;margin-left:auto}
 .ps-lado:empty{display:none}
@@ -47,7 +47,14 @@
 .ps-pronto .ps-lado .es-link{background:var(--ink);color:var(--bg)}
 .ps-pronto .ps-lado .es-link:hover{opacity:.86}
 .es-link-curto{display:none}
-.ps-extra:empty{display:none}
+.ps-extra:empty,.ps-lista-extra:empty{display:none}
+.ps-lista-extra{padding:0 12px;color:var(--text-muted)}
+.es-nivel-linha{display:flex;align-items:center;min-height:44px;gap:6px;font:500 13px/1.4 Manrope,system-ui,sans-serif}
+.es-nivel-linha .es-nivel-nome{padding:0}
+.es-link-svg{display:none;width:18px;height:18px}
+.ps .es-link-icone{justify-content:center;min-width:44px;padding:0}
+.es-link-icone .es-link-longo,.es-link-icone .es-link-curto{display:none}
+.es-link-icone .es-link-svg{display:block}
 .ps-extra .es-nivel-opcoes{margin:0 6px 8px}
 /* a lista aberta: um passo por linha, com o tempo e o link de cada um */
 .ps-lista{display:grid;grid-template-rows:0fr;transition:grid-template-rows .22s var(--ps-mola)}
@@ -71,16 +78,17 @@
 .ps-pe-acao{margin-left:auto}
 .ps-pe-acao:empty{display:none}
 .ps .ps-pe .es-link{min-height:44px}
-/* estreito: só o passo atual com nome, os outros viram bolinhas; cabe em 360 sem rolar */
+/* estreito: só o passo atual com nome, os outros viram bolinhas; sete passos, o nível e o link cabem em 360 sem rolar */
 @container (max-width:779px){
-  .ps-passo{gap:0}.ps-passo.agora,.ps-passo.ps-fim{gap:6px}
+  .ps-abre{padding:0 4px}
+  .ps-bloco .ps-sit{font-size:11px}
+  .ps .es-nivel-trocar{padding:0 6px;gap:3px}
   .ps-passo:not(.agora):not(.ps-fim) .ps-txt{display:none}
-  .ps-passo+.ps-passo::before{min-width:4px;max-width:14px;margin:0 3px}
-  .ps-passo.agora::before,.ps-passo.ps-fim::before{margin-right:-3px}
-  .ps-passo:not(.agora) .ps-bola{width:12px;height:12px}
-  .ps-passo:not(.agora) .ps-ok{width:7px;height:7px}
-  .ps-abre>.ps-sit{display:none}
-  .ps-fim{display:flex}
+  .ps-passo:not(.agora):not(.ps-fim){gap:0}
+  .ps-traco{min-width:3px;max-width:40px;margin:0 2px}
+  .ps-passo:not(.agora):not(.ps-fim) .ps-bola{width:10px;height:10px;border-width:1.25px}
+  .ps-passo:not(.agora):not(.ps-fim) .ps-ok{width:6px;height:6px}
+  .ps-lado .es-link{padding:0 8px;font-size:12.5px}
   .es-link-longo{display:none}.es-link-curto{display:inline}
 }
 @media (prefers-reduced-motion:reduce){.ps *,.ps *::before,.ps *::after,.ps-lista{animation:none!important;transition:none!important}}

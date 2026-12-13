@@ -1468,19 +1468,20 @@ let passosAbertos = false, linksNo = null, linksChave = '', cancelarNo = null;
 const comoNo = (html) => { const t = document.createElement('template'); t.innerHTML = html; return t.content.firstElementChild; };
 const encaixe = (nome) => $('faixa-esteira').querySelector(`[data-encaixe="${nome}"]`);
 function pintarNivel(foco = null) {
-  const n = cardAtual ? nivelDoCard(cardAtual) : null, lado = encaixe('lado'), extra = encaixe('extra');
-  if (!n || !lado) { nivelNo?.remove(); opcoesNo?.remove(); nivelNo = opcoesNo = null; nivelChave = opcoesChave = ''; nivelAberto = nivelEnviando = false; return; }
+  const n = cardAtual ? nivelDoCard(cardAtual) : null, lado = encaixe('lado'), extra = encaixe('extra'), dentro = encaixe('lista');
+  const destino = n?.pode ? lado : dentro; // trocável: botão no lado da faixa; fixo: a linha "Nível: Normal" na lista
+  if (!n || !lado || !dentro) { nivelNo?.remove(); opcoesNo?.remove(); nivelNo = opcoesNo = null; nivelChave = opcoesChave = ''; nivelAberto = nivelEnviando = false; return; }
   const aberto = nivelAberto && n.pode, ativo = document.activeElement;
   const refoco = foco ?? (nivelNo?.contains(ativo) ? 'trocar' : opcoesNo?.contains(ativo) ? ativo.dataset.nivel : null);
   const chaveNivel = [n.valor, n.pode, aberto, nivelEnviando].join();
-  if (chaveNivel !== nivelChave || !nivelNo?.isConnected) {
-    const novo = comoNo(nivelHtml(n, { aberto, enviando: nivelEnviando })); // escapado em esteira-conversa.mjs
+  if (chaveNivel !== nivelChave || !nivelNo?.isConnected || nivelNo.parentElement !== destino) {
+    const novo = comoNo(nivelHtml(n, { aberto, enviando: nivelEnviando, emLinha: true })); // escapado em esteira-conversa.mjs
     novo.querySelector('.es-nivel-trocar')?.addEventListener('click', () => {
       if (nivelEnviando) return;
       nivelAberto = !nivelAberto; if (nivelAberto) passosAbertos = false;
       pintarFaixa(nivelAberto ? n.valor : 'trocar');
     });
-    if (nivelNo?.isConnected) nivelNo.replaceWith(novo); else lado.prepend(novo);
+    nivelNo?.remove(); destino.prepend(novo);
     nivelNo = novo; nivelChave = chaveNivel;
   }
   const chaveOpcoes = aberto ? [n.valor, nivelEnviando].join() : '';
@@ -1515,12 +1516,14 @@ function pintarFaixa(foco = null) {
   pintarNivel(foco);
   // O link das mudanças fica à vista com a lista fechada. O texto curto é o do celular; o nome acessível é sempre o longo (aria-label).
   const url = urlDaPr(card.pr);
-  if (url !== linksChave || (url && !linksNo?.isConnected)) {
-    linksNo?.remove(); linksNo = null; linksChave = url ?? '';
+  const icone = Boolean(nivelDoCard(c)?.pode), chaveLink = `${url ?? ''}|${icone}`; // nível trocável e link juntos: o link vira só o ícone
+  if (chaveLink !== linksChave || (url && !linksNo?.isConnected)) {
+    linksNo?.remove(); linksNo = null; linksChave = chaveLink;
     if (url) {
-      const a = elemento('a', undefined, 'es-link es-link-pr'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.setAttribute('aria-label', 'Ver as mudanças');
+      const a = elemento('a', undefined, `es-link es-link-pr${icone ? ' es-link-icone' : ''}`); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.setAttribute('aria-label', 'Ver as mudanças');
       const longo = elemento('span', 'Ver as mudanças', 'es-link-longo'), curto = elemento('span', 'Mudanças', 'es-link-curto'); curto.setAttribute('aria-hidden', 'true');
-      a.append(longo, curto); nos.lado.append(a); linksNo = a;
+      const seta = comoNo('<svg class="es-link-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 17 17 7M9 7h8v8"/></svg>');
+      a.append(longo, curto, seta); nos.lado.append(a); linksNo = a;
     }
   }
   // Cancelar card mora no pé da lista, longe da conversa: nela, parecia uma resposta do agente. Um botão por card, para o pedido de

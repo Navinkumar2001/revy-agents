@@ -172,10 +172,12 @@ export function nivelDoCard(c) {
   const n = typeof c?.nivel === 'string' ? NIVEIS_TELA.find((x) => x.valor === c.nivel) : null;
   return n ? { valor: n.valor, rotulo: n.rotulo, pode: c.podeTrocarNivel === true } : null;
 }
-export function nivelHtml(n, { aberto = false, enviando = false } = {}) {
+// `emLinha`: sem poder trocar o nível vai para dentro da lista de passos, como a linha "Nível: Normal".
+export function nivelHtml(n, { aberto = false, enviando = false, emLinha = false } = {}) {
   if (!n) return '';
   const nome = `<span class="es-nivel-nome">${escapar(n.rotulo)}</span>`;
   const dentro = n.pode ? `<button type="button" class="es-nivel-trocar" aria-expanded="${aberto}" aria-haspopup="true" aria-label="Nível: ${escapar(n.rotulo)}. Trocar"${enviando ? ' disabled' : ''}>${nome}${ICONE_SETA}</button>` : nome;
+  if (emLinha && !n.pode) return `<span class="es-nivel es-nivel-linha">Nível: ${nome}</span>`;
   return `<span class="es-nivel" role="group" aria-label="Nível da tarefa">${dentro}</span>`;
 }
 // Três opções de um grupo de rádio: Tab chega em cada uma, e as setas (conversa.js) andam entre elas.

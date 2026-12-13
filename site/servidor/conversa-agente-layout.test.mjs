@@ -1953,8 +1953,9 @@ test('nível: o botão "Normal" com seta cabe na faixa de 390 sem rolar e sem au
   assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await foto(r.p, 'nivel-390-claro-fechado.png');
   const fixo = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comNivel({ card: COM_NIVEL('cuidadosa', false) }) });
+  await abrirPassos(fixo);
   await faixaNivel(fixo).waitFor();
-  assert.equal((await faixaNivel(fixo).innerText()).trim(), 'Cuidadosa');
+  assert.equal((await faixaNivel(fixo).innerText()).replace(/\s+/g, ' ').trim(), 'Nível: Cuidadosa', 'fixo: a linha dentro da lista, não na faixa');
   assert.equal(await fixo.p.locator('.es-nivel-trocar').count(), 0);
   assert.deepEqual([r.erros, fixo.erros], [[], []]);
 });
@@ -2122,8 +2123,8 @@ test('passos: a leitura de 3 s não fecha a lista, não tira o foco, não reinic
   assert.deepEqual(r.erros, []);
 });
 
-test('passos: em 360 e 390 só o passo atual leva nome, com 7 passos, o nível e o link das mudanças, sem rolar e sem cortar nem sobrepor', sem, async (t) => {
-  for (const largura of [360, 390]) {
+test('passos: em 390 só o passo atual leva nome, com 7 passos, o nível e o link das mudanças, sem rolar e sem cortar nem sobrepor', sem, async (t) => {
+  for (const largura of [390]) {
     const r = await abrir(t, DO_CARD, { largura, altura: 800, preparar: stubEsteira({ card: COM_NIVEL('normal', true, { etapas: ETAPAS_MS }, { pr: PR_URL, estado: 'fazendo' }) }) });
     await r.p.locator('#faixa-esteira .ps-abre').waitFor();
     assert.deepEqual(await r.p.locator('#faixa-esteira .ps-passo .ps-txt').evaluateAll((l) => l.filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.textContent)), ['Fazer'], `${largura}`);
@@ -2160,10 +2161,42 @@ test('passos: a situação vem do card, em texto e na classe; movimento reduzido
     await r.p.locator('#faixa-esteira .ps-abre').waitFor();
     assert.equal(await r.p.locator('#faixa-esteira .ps').evaluate((e, c) => e.classList.contains(`ps-${c}`), classe), true, card.estado);
     assert.match(await r.p.locator('.ps-abre').getAttribute('aria-label'), new RegExp(`${rotulo}$`), card.estado);
-    assert.equal(await r.p.locator('.ps-abre .ps-sit').count(), classe === 'trabalhando' ? 0 : 1, 'texto ao lado do trilho, a cor não vai sozinha');
+    assert.equal(await r.p.locator('.ps-abre .ps-sit, .ps-abre .ps-fim').count(), classe === 'trabalhando' ? 0 : 1, 'texto no trilho, a cor não vai sozinha');
     // O contexto do teste pede movimento reduzido: nem o trabalhando respira.
     if (classe !== 'pronto') assert.equal(await r.p.locator('.ps-passo.agora .ps-bola').first().evaluate((e) => getComputedStyle(e, '::after').animationName), 'none');
     if (classe === 'pronto') assert.equal(await r.p.locator('.ps-passo.feita').count(), 7, 'tudo verde');
     assert.deepEqual(r.erros, []);
   }
+});
+
+test('passos: a faixa fechada tem uma linha só de 52 px em 360, 390 e 1280; nível fixo vai para a lista e o link fica à vista', sem, async (t) => {
+  for (const [largura, estadoCard, extra] of [[360, { pr: PR_URL, estado: 'pr-pronta', etapa: 'pr' }, { etapas: ETAPAS_PRONTO.map((e, i, l) => (i === l.length - 1 ? { ...e, estado: 'agora' } : e)) }], [390, { pr: PR_URL, estado: 'feito', etapa: 'pr' }, { etapas: ETAPAS_PRONTO }], [1280, { pr: PR_URL, estado: 'travou', motivo: 'x' }, {}], [360, { pr: PR_URL, estado: 'fazendo' }, { etapas: ETAPAS_MS }]]) {
+    const r = await abrir(t, DO_CARD, { largura, altura: 800, preparar: stubEsteira({ card: COM_NIVEL('normal', false, extra, estadoCard) }) });
+    await r.p.locator('#faixa-esteira .ps-abre').waitFor();
+    const nome = `${largura} ${estadoCard.estado}`;
+    assert.equal((await r.p.locator('#faixa-esteira .ps-linha').boundingBox()).height, 52, nome);
+    assert.equal(await r.p.locator('.ps-linha .es-nivel').count(), 0, 'o nível fixo não fica na linha');
+    const link = await r.p.locator('.es-link-pr').boundingBox(), faixa = await r.p.locator('#faixa-esteira').boundingBox();
+    assert.ok(link.x + link.width <= faixa.x + faixa.width && link.height >= 44, nome);
+    const vistos = await r.p.locator('.ps-trilho > *').evaluateAll((l) => l.map((e) => { const c = e.getBoundingClientRect(), pai = e.parentElement.getBoundingClientRect(); return { dentro: c.right <= pai.right + 0.5 && c.left >= pai.left - 0.5, traco: e.classList.contains('ps-traco') ? Math.round(c.width * 10) / 10 : null }; }));
+    assert.ok(vistos.every((v) => v.dentro), `nada cortado ${nome}`);
+    const tracos = vistos.filter((v) => v.traco !== null).map((v) => v.traco);
+    assert.ok(tracos.every((w) => Math.abs(w - tracos[0]) <= 0.5), `traços iguais ${nome}: ${tracos}`);
+    await abrirPassos(r);
+    assert.equal((await r.p.locator('.ps-lista-extra .es-nivel').innerText()).replace(/\s+/g, ' '), 'Nível: Normal');
+    assert.deepEqual(r.erros, []);
+  }
+  // Nível trocável sem PR, em 360: 7 passos e o botão do nível na mesma linha.
+  const n360 = await abrir(t, DO_CARD, { largura: 360, altura: 800, preparar: stubEsteira({ card: COM_NIVEL('normal', true, { etapas: ETAPAS_MS }) }) });
+  await n360.p.locator('.es-nivel-trocar').waitFor();
+  assert.equal((await n360.p.locator('#faixa-esteira .ps-linha').boundingBox()).height, 52);
+  const nb = await n360.p.locator('.es-nivel-trocar').boundingBox(), ab = await n360.p.locator('.ps-abre').boundingBox();
+  assert.ok(nb.x >= ab.x + ab.width - 0.5 && nb.x + nb.width <= 360, 'o nível não cobre o trilho');
+  // Nível trocável e link juntos: o link vira só o ícone, com nome acessível, e a linha continua uma só.
+  const j = await abrir(t, DO_CARD, { largura: 390, altura: 800, preparar: stubEsteira({ card: COM_NIVEL('normal', true, { etapas: ETAPAS_MS }, { pr: PR_URL }) }) });
+  await j.p.locator('.es-link-pr').waitFor();
+  assert.equal((await j.p.locator('#faixa-esteira .ps-linha').boundingBox()).height, 52);
+  assert.equal(await j.p.getByRole('link', { name: 'Ver as mudanças' }).count(), 1);
+  assert.equal(await j.p.locator('.es-link-pr .es-link-svg').isVisible(), true);
+  assert.equal(await j.p.locator('.es-link-pr .es-link-longo').isVisible(), false);
 });
