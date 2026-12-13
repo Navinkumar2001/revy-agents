@@ -41,8 +41,41 @@ Timer (rotinas) ──────► ops/operacao/timer.mjs ──► gateway  
 | **Aprovação** | Tool com efeito fora da conversa é barrada, grava o pedido (30 min) e o dono aceita pelo botão ou responde "sim"; o agente refaz a chamada e ela passa uma vez. Texto de página ou voz nunca aprova. Pedido de colaborador vai ao cartão do dono, salvo `agirSemAprovacao: true` na ficha (só o dono liga, pelo painel): aí ele mesmo confirma, como o dono, inclusive script de nível 3. O dono vê esses pedidos, só para ler, na ficha da pessoa ("Confirmou sem você"). | `ops/aprovacao/aprovacao.mjs` (`aprovadorDe`), plugin `ops/agente/plugin/` |
 | **Exceção por pessoa** | `liberado[]` na ficha dá ao colaborador uma tool de integração que não é Composio, só na Revy dele. | `ops/aprovacao/permissoes.mjs` |
 | **Tetos** | Máximo de chamadas de tool por turno e de gasto por pessoa por dia, em `config/tetos.json`. | `ops/operacao/consumo.mjs` |
+| **Ajudantes** | Com o módulo `subagentes`, o ajudante é o mesmo agente (mesma entrada, mesmas tools): nem mais nem menos que quem chamou. Só no painel; não abre outro ajudante. Detalhe em "Ajudantes (subagentes)" abaixo. | `ops/agente/ajudantes.mjs` |
 | **Claude Code** | Conversa começa só leitura; escrita depois de Liberar escrita; push e merge nunca pelo `claude`. | `ops/claude-code/` |
 | **Terminal** | `terminal: false` em `config/cliente.json` tira shell do dono (para motor na máquina pessoal). | `ops/comum/cliente.mjs` |
+
+## Ajudantes (subagentes)
+
+Um agente que conversa pelo painel (a Revy, um `pessoa--agente` ou o Claude do chat) divide um pedido grande em partes,
+abre até 4 ajudantes ao mesmo tempo, espera todos e responde uma vez, dentro do mesmo turno (teto de 600 s no OpenClaw).
+A regra mora num lugar só, `ops/agente/ajudantes.mjs` (puro); plugin, config e Claude Code chamam de lá.
+Medições que sustentam as escolhas: sonda do card 4 da esteira (13/12/2026).
+
+- **Ligar.** `"modulos": { "subagentes": true }` em `config/cliente.json` do workspace; desligado é o padrão e nada muda.
+  No Claude Code vale da próxima mensagem; no OpenClaw, só quando a config do gateway é gerada de novo (deploy ou regenerar).
+  A esteira (Desenvolvedor) já tem `Agent` e não depende do módulo.
+- **Onde.** Só na conversa pelo painel. Telegram, WhatsApp, rotina e delegação (`perguntar_ao_agente`) são barrados com
+  "Ajudantes só na conversa pelo painel." Painel, rotina do timer e delegação têm a mesma chave (`agent:<entrada>:explicit:<id>`):
+  o plugin separa pelo vínculo de rotina (banco) e pelo arquivo da delegação; sem conseguir conferir, barra.
+- **Permissões, gasto e tetos.** O ajudante roda na mesma entrada, então tem as tools, o porteiro por pessoa e o gasto diário
+  de quem chamou (colaborador segue colaborador). O teto de tools por turno conta por `runId`: cada ajudante tem o seu.
+- **OpenClaw.** Com o módulo, a Revy e os `pessoa--agente` ganham `sessions_spawn` e `agents_wait` no allow; `sessions_yield`
+  fica no deny (encerraria o turno e o painel receberia resposta vazia). O ajudante abre com `sessions_spawn({ collect: true })`;
+  sem `collect`, é barrado. `agents.defaults.subagents`: profundidade 1, 4 filhos, modelo herdado de quem chamou (sem `model`),
+  `thinking: "max"`, 480 s por ajudante, sem `allowAgents` (nunca outro agente: isso continua sendo delegação).
+  A orientação de uso entra no guia de ferramentas do turno (`guia-tools.mjs`), só no painel.
+- **"Sim" no OpenClaw.** O ajudante nunca pede aprovação: a tool que pediria o "sim" é barrada antes do registro, sem pedido
+  nem aviso, com "Precisa do sim do dono: <ação>. Não faça. Devolva a quem te chamou o que faltou fazer." Quem chamou pede o
+  "sim" na conversa de sempre e faz a ação.
+- **Claude Code.** O chat ganha `Agent` na escrita e no só leitura (o ajudante herda o modo: só leitura continua sem escrita).
+  Os hooks rodam dentro do ajudante, então a aprovação aparece na conversa do painel como hoje. `ajudantes-hook.mjs` nega o
+  5º ajudante aberto na conversa, `Agent` dentro de ajudante (o `claude` dá `Agent` ao ajudante) e `run_in_background`.
+- **Modelo.** Pela assinatura, a orientação no prompt manda `haiku` para busca, leitura e resumo e `sonnet` para o difícil;
+  o modelo pedido pelo dono vence. Com provedor (DeepSeek, Ember), `CLAUDE_CODE_SUBAGENT_MODEL` + `_FORCE=1` prendem o
+  ajudante no modelo do provedor (nunca um id da Anthropic no OpenCode) e `CLAUDE_CODE_SUBAGENT_EFFORT=max` põe o esforço no máximo.
+- **Passos.** Abrir aparece como "Delegando uma parte" (modelo e tarefa no detalhe); a espera, como "Esperando as partes".
+  O texto do ajudante não entra na conversa, só a resposta final.
 
 ## Estado
 
