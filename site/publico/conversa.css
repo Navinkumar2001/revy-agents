@@ -25,11 +25,14 @@
 .editor-page .hist-abrir:hover{background:var(--raised)}
 .editor-page .hist-item.atual .hist-abrir{background:var(--hover)}
 /* Conversa que o agente ainda responde (pulsa) ou com resposta que a pessoa não viu (ponto azul). */
-.hist-item.respondendo .hist-meta,.hist-item.pronta .hist-meta{color:var(--claro)}
-.hist-item.pronta .hist-titulo::before,.hist-item.respondendo .hist-titulo::before{content:'';display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--acao);vertical-align:1px}
-.hist-item.respondendo .hist-titulo::before{animation:hist-pulso 1.2s ease-in-out infinite}
-@keyframes hist-pulso{50%{opacity:.25}}
-@media (prefers-reduced-motion:reduce){.hist-item.respondendo .hist-titulo::before{animation:none}}
+.hist-item.pronta .hist-meta{color:var(--claro)}
+.hist-item.pronta .hist-titulo::before{content:'';display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--acao);vertical-align:1px}
+/* Trabalhando agora: ponto vermelho com uma onda, como luz de gravação, no lugar da lixeira (que some enquanto ele trabalha). */
+.hist-agora{color:var(--error);font-weight:600}
+.hist-item.respondendo::before,.hist-item.respondendo::after{content:'';position:absolute;right:15px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:var(--error);pointer-events:none}
+.hist-item.respondendo::before{animation:hist-onda 1.8s ease-out infinite}
+@keyframes hist-onda{from{transform:scale(1);opacity:.6}70%,to{transform:scale(2.8);opacity:0}}
+@media (prefers-reduced-motion:reduce){.hist-item.respondendo::before{animation:none}}
 .hist-abrir .hist-titulo{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hist-abrir .hist-meta{font-size:12px;color:var(--muted);font-weight:400;display:flex;align-items:center;gap:5px;min-width:0}
 .hist-meta>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -544,6 +547,10 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .editor-page .es-opcao:focus-visible{outline:0;background:var(--hover);box-shadow:inset 0 0 0 1.5px var(--revy-cinza)}
 .es-mudar:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 .es-fala.segue>.cv-marca{visibility:hidden}
+/* O cartão de trabalho antes de a etapa ter passos: mesma cara, sem nada para abrir. */
+.es-espera .cv-cartao{margin:0}
+.es-espera .cv-cartao-topo{cursor:default}
+.es-ponta>[hidden]{display:none}
 .es-opcao-rotulo{min-width:0;overflow-wrap:anywhere}
 .es-opcao-desc{color:var(--text-muted);font-size:13px;font-weight:400;line-height:1.5}
 .es-recomendada{margin-left:8px;color:var(--text-muted);font-size:12px;font-weight:400}
