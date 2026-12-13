@@ -35,7 +35,7 @@
 .retrato .acao{margin-top:8px}
 .config .agente-form{gap:14px}
 .casa .config .acao.pri{justify-self:start;min-height:48px;padding:10px 22px;font-size:15px}
-.config .vazio,.config .carregando{color:var(--muted);font-size:14px;padding:12px 0}
+.config .vazio{color:var(--muted);font-size:14px;padding:12px 0}
 .linhas .desconectada strong,.linhas .desconectada .brand-chip{opacity:.55}
 .linhas .desconectada small{white-space:normal}
 .config .apagar-bloco{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 22px}
@@ -104,3 +104,7 @@ body.casa:has(.config){overflow:visible}
   .tg-copia>span{grid-column:1 / -1;margin-top:6px}
   #telegram .tg-acoes .acao{flex:1}
 }
+/* Anel com a etapa (espera.mjs): embaixo da prévia no Novo agente, ao lado do Salvar e dentro do diálogo de apagar. */
+.previa .aguarde{justify-content:center;text-align:center;margin-top:12px}
+.config>.barra-salvar .aguarde{margin-top:10px}
+.apagar .aguarde{margin-top:18px;padding:14px 16px;border-radius:12px;background:var(--poco);border:1px solid var(--line)}

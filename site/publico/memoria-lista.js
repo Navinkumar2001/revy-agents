@@ -221,5 +221,5 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
   });
   campo.addEventListener('input', () => aviso(''));
 
-  try { await carregar(); raiz.hidden = false; mostrarCapa(); } catch { /* sem leitura, a seção não aparece */ }
+  try { await carregar(); raiz.hidden = false; requestAnimationFrame(mostrarCapa); } catch { /* sem leitura, a seção não aparece */ }
 }

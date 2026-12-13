@@ -1,6 +1,7 @@
 // Tela Equipe: a lista dos agentes (GET /api/agentes, só o dono) e o que espera o "sim" (GET /api/aprovacoes/pendentes).
 import { avatarHtml, ajustarAvatares, FAZ_REVY, PERSONAGENS } from '/personagens.mjs';
 import { decidirPedido, urlDaConversa, tituloDoPedido, quemDecide } from '/decidir-aprovacao.mjs';
+import { esperarTela } from '/espera.mjs';
 import { organizar, resumo } from '/equipe-lista.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -76,7 +77,7 @@ async function pegarCsrf() { return csrf || (csrf = (await (await fetch('/api/ag
 })();
 
 const equipe = document.getElementById('equipe'), paginaRevy = document.getElementById('revy'), espera = document.getElementById('espera');
-const [lista, todas, doQuadro] = await Promise.all([agentes(), pendentes(), esperandoCards()]);
+const [lista, todas, doQuadro] = await esperarTela(() => Promise.all([agentes(), pendentes(), esperandoCards()]));
 let abertas = todas;
 const porId = Object.fromEntries(lista.map((a) => [a.id, a]));
 // Só o dono cria agente (e configura): com a lista de verdade o "+" aparece; colaborador (só a Revy) não o vê.

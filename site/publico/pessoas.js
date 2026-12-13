@@ -6,6 +6,7 @@ import { porEmail, miolo, linhaDoApp, separarConexoes, pastilha, nomeDoApp } fro
 import { chaveDaConta } from '/contas-app.mjs';
 import { avatarHtml, ajustarAvatares } from '/personagens.mjs';
 import { mostrarAviso } from '/toast.mjs';
+import { esperarTela } from '/espera.mjs';
 const $ = id => document.getElementById(id);
 let conexoes = { itens: [], soApps: [] }; // as ligações do escritório (GET /api/estado, só o dono), as mesmas da tela Conexões
 let csrf = null, dados = null, sel = null, rascunho = null, original = '', salvando = false;
@@ -500,7 +501,7 @@ $('sozinha-atualizar').addEventListener('click', carregarSozinha);
 $('uso-mais').addEventListener('click', e => { usoVisiveis = e.currentTarget.dataset.acao === 'mais' ? usoVisiveis + POR_VEZ : VISIVEIS; desenharUso(); });
 addEventListener('beforeunload', e => { if (sujo()) e.preventDefault(); });
 
-try {
+await esperarTela(async () => { try {
   dados = await buscar('/api/pessoas');
   csrf = dados.csrf;
   dados.agentes = (await buscar('/api/agentes').catch(() => ({ agentes: [] }))).agentes.filter(a => !a.revy);
@@ -509,4 +510,4 @@ try {
   elenco();
   const primeira = dados.pessoas.find(p => p.id === pedida) ?? dados.pessoas.find(p => p.papel !== 'dono') ?? dados.pessoas[0];
   if (primeira) escolher(primeira.id, false);
-} catch (e) { aviso('erro', e.message); }
+} catch (e) { aviso('erro', e.message); } });

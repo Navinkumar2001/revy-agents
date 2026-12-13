@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
-import { estadoAgentes, comUltimas, opcoesDoAgente, aplicarAgente } from './agentes.mjs';
+import { estadoAgentes, comUltimas, opcoesDoAgente, aplicarAgente, etapaDoPedido } from './agentes.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { arquivoCrons } from '../../ops/comum/caminhos.mjs';
 import { arquivoAgentes, arquivoComposioContas, arquivoPessoas, arquivoIntegracoes } from '../../ops/comum/caminhos.mjs';
@@ -115,7 +115,7 @@ test('opcoesDoAgente: contas do dono e personagens, sem modelos', async (t) => {
 
 test('GET /api/agentes/opcoes: só o dono', async (t) => {
   // O token e o endereço da máquina que roda o teste acrescentariam contas.
-  for (const v of ['GITHUB_TOKEN', 'TS_MCP_URL']) { const antes = process.env[v]; delete process.env[v]; t.after(() => { if (antes !== undefined) process.env[v] = antes; }); }
+  for (const v of ['GITHUB_TOKEN', 'TS_MCP_URL', 'PLAYWRIGHT_MCP_EXTENSION_TOKEN', 'BRAIN_NAVEGADOR', 'BRAIN_NAVEGADOR_PERFIL']) { const antes = process.env[v]; delete process.env[v]; t.after(() => { if (antes !== undefined) process.env[v] = antes; }); }
   const raiz = await fixture(t);
   const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
@@ -410,6 +410,92 @@ test('salvar a Revy desmarcando uma conta grava semContas sem a conta que a fich
   // A ficha mostra gmail_a e notion_c; o dono deixa só notion_c marcado: gmail_a entra, notion_c sai, sem_dona (não mostrada) fica.
   await aplicarAgente({ raiz, acao: 'salvar', id: 'revy', dados: { nome: 'Revy', personagem: 'revy', faz: '', instrucoes: '', contas: ['notion_c'] }, regenerar: regenera(), reiniciar: async () => [], env: {}, pessoa: 'gustavo' });
   assert.deepEqual([...lerRevy(raiz).semContas].sort(), ['gmail_a', 'sem_dona']);
+});
+
+// Card 2: as etapas que a tela mostra enquanto criar, salvar ou apagar roda. `aoEtapa` dá a ordem; `etapaDoPedido`, o texto.
+const anotar = () => { const f = (k) => f.lista.push(k); f.lista = []; return f; };
+const gravarFalso = async () => 'ok';
+
+test('criar anuncia guardar, pasta, validar e histórico; o texto da etapa lenta é o do gateway e some no fim', async (t) => {
+  const raiz = await oficina(t), aoEtapa = anotar(), pedido = 'pedido-criar-1';
+  let durante;
+  const r = await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: async () => { durante = etapaDoPedido(pedido); }, gravar: gravarFalso, pedido, aoEtapa });
+  assert.deepEqual(aoEtapa.lista, ['guardar', 'pasta', 'validar', 'historico']);
+  assert.deepEqual(durante, { chave: 'validar', texto: 'Validando com o gateway…' });
+  assert.equal(r.commit, 'ok');
+  assert.equal(etapaDoPedido(pedido), null);
+});
+
+test('salvar tem a mesma ordem, com "Atualizando a pasta…"', async (t) => {
+  const raiz = await oficina(t), pedido = 'pedido-salvar-1';
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  const aoEtapa = anotar(), vistos = [];
+  await aplicarAgente({ raiz, acao: 'salvar', id: 'financas', dados: { ...novo, faz: 'outra' }, regenerar: regenera(), gravar: async () => { vistos.push(etapaDoPedido(pedido)); return 'ok'; }, pedido, aoEtapa: (k) => { aoEtapa(k); vistos.push(etapaDoPedido(pedido)); } });
+  assert.deepEqual(aoEtapa.lista, ['guardar', 'pasta', 'validar', 'historico']);
+  assert.equal(vistos[1].texto, 'Atualizando a pasta…');
+  assert.equal(vistos.at(-1).texto, 'Salvando no histórico…');
+});
+
+test('apagar valida antes da pasta; com bot do Telegram passa por "Reiniciando o gateway…"', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  const sem = anotar();
+  await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: regenera(), gravar: gravarFalso, aoEtapa: sem });
+  assert.deepEqual(sem.lista, ['guardar', 'validar', 'pasta', 'historico']);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  await writeFile(join(raiz, '.env'), 'TELEGRAM_BOT_TOKEN_FINANCAS=x\n');
+  const com = anotar(), pedido = 'pedido-apagar-1'; let texto;
+  await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: regenera(), reiniciar: async () => { texto = etapaDoPedido(pedido).texto; return []; }, gravar: gravarFalso, pedido, aoEtapa: com });
+  assert.deepEqual(com.lista, ['guardar', 'validar', 'pasta', 'reiniciar', 'historico']);
+  assert.equal(texto, 'Reiniciando o gateway…');
+});
+
+test('pedido atrás de outro na fila anuncia "Esperando outra mudança terminar…" antes de guardar', async (t) => {
+  const raiz = await oficina(t);
+  let soltar; const segura = new Promise((r) => { soltar = r; });
+  const primeiro = aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: () => segura });
+  const aoEtapa = anotar(), pedido = 'pedido-fila-1';
+  const segundo = aplicarAgente({ raiz, acao: 'criar', dados: { ...novo, nome: 'Outro' }, regenerar: regenera(), pedido, aoEtapa });
+  assert.deepEqual(etapaDoPedido(pedido), { chave: 'fila', texto: 'Esperando outra mudança terminar…' });
+  soltar(); await primeiro; await segundo;
+  assert.deepEqual(aoEtapa.lista, ['fila', 'guardar', 'pasta', 'validar']);
+});
+
+test('gateway recusou: nenhuma etapa depois de validar, e o pedido sai da memória', async (t) => {
+  const raiz = await oficina(t), aoEtapa = anotar(), pedido = 'pedido-recusa-1';
+  await assert.rejects(aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: async () => { throw new Error('não'); }, gravar: gravarFalso, pedido, aoEtapa }), (e) => e.status === 500);
+  assert.deepEqual(aoEtapa.lista, ['guardar', 'pasta', 'validar']);
+  assert.equal(etapaDoPedido(pedido), null);
+});
+
+test('pedido com formato inválido é ignorado: a ação roda e nada fica guardado', async (t) => {
+  const raiz = await oficina(t); let durante = 'nao-lido';
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: async () => { durante = etapaDoPedido('curto'); }, pedido: 'curto' });
+  assert.equal(durante, null);
+});
+
+test('GET /api/agentes/andamento: só o dono, sem cache, a etapa durante o POST e nada depois', async (t) => {
+  const raiz = await fixture(t);
+  await mkdir(join(raiz, 'privado', 'gustavo'), { recursive: true });
+  let soltar, chegou; const segura = new Promise((r) => { soltar = r; }), noGateway = new Promise((r) => { chegou = r; });
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: () => { chegou(); return segura; } });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => { soltar(); s.closeAllConnections(); return new Promise((r) => s.close(r)); });
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrar = async (usuario, senha) => ({ cookie: (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.get('set-cookie').split(';')[0] });
+  const colab = await entrar('ana', 'senha-da-ana-123'), dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  const pedido = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', andamento = (quem) => fetch(`${url}/api/agentes/andamento?pedido=${pedido}`, { headers: quem });
+  const post = fetch(url + '/api/agentes/criar', { method: 'POST', headers: { ...dono, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ dados: novo, pedido }) });
+  await noGateway;
+  assert.equal((await andamento(colab)).status, 403);
+  const r = await andamento(dono);
+  assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await r.json(), { etapa: { chave: 'validar', texto: 'Validando com o gateway…' } });
+  soltar();
+  const feito = await (await post).json();
+  assert.equal(feito.id, 'financas'); assert.equal(feito.commit, 'ok'); assert.equal('mexidos' in feito, false);
+  assert.deepEqual(await (await andamento(dono)).json(), { etapa: null });
 });
 
 test('nenhum id técnico na ficha: nomes de tela via nomeDaConta', async (t) => {

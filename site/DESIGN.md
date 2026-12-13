@@ -208,3 +208,13 @@ com endereço próprio (`/memoria?agente=<id>`) e a do caderno aberto sobe. Aber
 - **Grossura:** `--folhas` (pelo CSSOM, o CSP barra `style=""`) cresce com a quantidade de anotações, até 9.
 - **Movimento:** ao abrir, o personagem sai da capa e vai para a página (View Transitions); com movimento reduzido, troca direto.
 - **Esquecer:** a linha some na hora e o Desfazer vale mesmo depois de trocar de caderno.
+
+### Espera
+
+Duas esperas, as duas em `espera.mjs` e `casca.css`, monocromáticas:
+- **Tela carregando:** o esqueleto (`.osso-tela`, feito de peças `.osso-*`) dentro de uma região `.carrega` com
+  `aria-busy="true"`, no formato do que vai aparecer (na Equipe e na Memória, o caderno e as capas). `esperarTela()` tira o
+  `aria-busy` quando os dados chegam ou falham, e o conteúdo ou o erro da tela toma o lugar.
+- **Ação demorada do agente (criar, salvar, apagar):** o anel (`.anel`) com a etapa que o servidor está rodando, numa região
+  `.aguarde` com `role="status"`, e o formulário travado. No Novo agente o anel fica em volta do retrato (`.orbita`). Com
+  movimento reduzido o anel para e o texto segue.

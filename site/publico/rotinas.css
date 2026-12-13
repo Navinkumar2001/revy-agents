@@ -164,8 +164,6 @@
 
 /* ---------- Estados da página ---------- */
 .carregando{margin-top:28px}
-.osso{display:block;border-radius:6px;background:linear-gradient(90deg,var(--surface) 0,var(--line-forte) 50%,var(--surface) 100%);background-size:200% 100%;animation:osso 1.4s ease-in-out infinite}
-@keyframes osso{to{background-position:-200% 0}}
 .osso-dia{width:200px;height:14px;margin-top:4px}
 .osso-nav{width:200px;height:20px;margin:0 0 16px}
 .osso-colunas{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}

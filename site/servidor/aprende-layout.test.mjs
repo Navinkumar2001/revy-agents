@@ -167,6 +167,7 @@ for (const [nome, largura, escuro] of [['1440-escuro', 1440, true], ['390-escuro
     await r.p.locator('.cad-bicho').waitFor();
     await r.p.locator('.cad-bicho').evaluate((i) => i.decode());
     assert.ok(await semRolagem(r.p));
+    await r.p.waitForFunction(() => { const c = document.querySelector('.capa[aria-current]').getBoundingClientRect(); return c.left >= 0 && c.right <= innerWidth; }); // a capa aberta fica à vista
     const alvo = await r.p.locator('.troca').evaluate((e) => getComputedStyle(e, '::before').inset);
     assert.equal(alvo, '-9px');
     await foto(r.p, `caderno-financas-${nome}.png`);

@@ -151,3 +151,44 @@ html{background:var(--bg)}
 @media(prefers-reduced-motion:reduce){.toast{animation:none}}
 /* O contêiner é popover (toast.mjs) para ficar acima de diálogo modal; sem tamanho nem estilo próprio. */
 #avisos[popover]{position:fixed;inset:auto;width:0;height:0;margin:0;padding:0;border:0;background:none;overflow:visible}
+
+/* Espera (espera.mjs). Tela carregando: a região .carrega com aria-busy=true mostra só o esqueleto (.osso-tela); quando a
+   tela tira o aria-busy, o esqueleto some e o conteúdo (ou o erro) aparece. O brilho .osso é o de Rotinas. */
+.osso{display:block;border-radius:6px;background:linear-gradient(90deg,var(--surface) 0,var(--line-forte) 50%,var(--surface) 100%);background-size:200% 100%;animation:osso 1.4s ease-in-out infinite}
+@keyframes osso{to{background-position:-200% 0}}
+.osso.redondo{border-radius:50%}
+.carrega[aria-busy=true]>:not(.osso-tela),.carrega:not([aria-busy=true])>.osso-tela{display:none!important}
+/* Formas do esqueleto: bloco de formulário e linha de lista, com as peças de dentro. */
+.osso-pilha{display:grid;gap:12px}
+.osso-bloco{border-radius:16px;border:1px solid color-mix(in srgb,var(--line) 70%,transparent);padding:22px;display:grid;gap:12px}
+.osso-linha{display:flex;align-items:center;gap:14px;padding:8px 0}
+.osso-linha>div{flex:1;min-width:0;display:grid;gap:7px}
+.osso-av{width:40px;height:40px;border-radius:50%;flex:none}
+.osso-av.grande{width:96px;height:96px}
+/* Cadernos (Equipe e Memória): a capa na estante e as linhas da página. */
+.osso-capa{flex:none;width:236px;height:318px;border-radius:6px 14px 14px 6px}.estante .osso-capa{width:164px;height:196px}
+.osso-tela .caderno{--c:var(--line)}.osso-pagina{align-content:start;padding:34px clamp(20px,3vw,48px)}
+.osso-ic{width:40px;height:40px;border-radius:10px;flex:none}
+.osso-titulo{width:min(160px,60%);height:20px}.osso-titulo.grande{width:170px;height:36px}
+.osso-texto{width:70%;height:12px}
+.osso-texto.curto{width:40%;height:14px}
+.osso-campo{height:46px;border-radius:10px}
+.osso-caixa{height:110px;border-radius:10px}
+.osso-chave{width:44px;height:24px;border-radius:12px;flex:none}
+/* Ação demorada (espera.mjs): o anel e o texto da etapa. Com movimento reduzido o giro para e o arco fica. */
+.anel{flex:none;overflow:visible}
+.anel-trilha{fill:none;stroke:var(--line-forte);stroke-width:2.4;opacity:.7}
+.anel-arco{fill:none;stroke:var(--text);stroke-width:2.4;stroke-linecap:round}
+.anel-ponto{fill:var(--text)}
+.anel-gira{transform-box:view-box;transform-origin:50% 50%;animation:anel-gira 1.15s linear infinite}
+@keyframes anel-gira{to{transform:rotate(1turn)}}
+.aguarde{display:flex;align-items:flex-start;gap:12px}
+.aguarde:empty{display:none}
+.aguarde-txt{display:grid;gap:2px;min-width:0}
+.aguarde-etapa{font-size:14px;font-weight:650;letter-spacing:-.01em;color:var(--ink);animation:aguarde-entra .22s var(--mola)}
+@keyframes aguarde-entra{from{opacity:0;transform:translateY(4px)}}
+.aguarde-apoio{font-size:13px;line-height:1.5;color:var(--muted)}
+/* O anel grande em volta do retrato (prévia do Novo agente). */
+.orbita{position:relative;display:grid;place-items:center}
+.orbita>.anel{position:absolute;top:-12px;left:-12px;width:calc(100% + 24px);height:calc(100% + 24px)}
+.orbita .anel-trilha,.orbita .anel-arco{stroke-width:1.6}

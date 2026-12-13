@@ -22,10 +22,10 @@
 <div class="eq-topo"><h1 id="t-equipe">Equipe</h1><a class="eq-mais" id="novo-agente" href="/agentes/novo" aria-label="Novo agente" title="Novo agente" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a></div>
 <p id="sem-modelo" class="aviso vidro" role="status" hidden></p>
 <div class="caderno cor-revy" id="eq-caderno"><div class="cad-folhas">
-<div class="cad-pagina eq-pagina" id="revy"></div>
-<aside class="cad-pagina lado-espera" aria-labelledby="t-espera"><header class="espera-cab"><h2 id="t-espera">Esperando você</h2><span class="espera-n" id="espera-n" hidden></span></header><div class="espera" id="espera"></div></aside>
+<div class="cad-pagina eq-pagina carrega" id="revy" aria-busy="true"><div class="osso-pilha osso-pagina osso-tela" aria-hidden="true"><span class="osso osso-titulo"></span><span class="osso osso-texto"></span><span class="osso osso-texto curto"></span></div></div>
+<aside class="cad-pagina lado-espera" aria-labelledby="t-espera"><header class="espera-cab"><h2 id="t-espera">Esperando você</h2><span class="espera-n" id="espera-n" hidden></span></header><div class="espera carrega" id="espera" aria-busy="true"><div class="osso-linha osso-tela" aria-hidden="true"><span class="osso osso-av"></span><div><span class="osso osso-texto curto"></span><span class="osso osso-texto"></span></div></div><div class="osso-linha osso-tela" aria-hidden="true"><span class="osso osso-av"></span><div><span class="osso osso-texto curto"></span><span class="osso osso-texto"></span></div></div></div></aside>
 </div></div>
-<div class="eq-estante" id="equipe"></div>
+<div class="eq-estante carrega" id="equipe" aria-busy="true"><span class="osso osso-capa osso-tela" aria-hidden="true"></span><span class="osso osso-capa osso-tela" aria-hidden="true"></span></div>
 </div>
 </main>
 <script type="module" src="/equipe.js"></script>
