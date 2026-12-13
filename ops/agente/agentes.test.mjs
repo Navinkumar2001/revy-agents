@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ESTEIRA_PADRAO } from "../esteira/config.mjs";
-import { agenteDaEntrada, apagarAgente, botDoAgente, contaDoBot, criarAgente, definirBot, reivindicarApresentacao, devolverApresentacao, concluirApresentacao, variavelDoBot, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, validarAgente } from "./agentes.mjs";
+import { agenteDaEntrada, apagarAgente, botDoAgente, contaDoBot, criarAgente, definirAprende, definirBot, reivindicarApresentacao, devolverApresentacao, concluirApresentacao, variavelDoBot, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, validarAgente } from "./agentes.mjs";
 
 const ok = { nome: "Carreira", personagem: "carreira", faz: "cuida da carreira", instrucoes: "seja direto", contas: [] };
 const tmp = () => mkdtempSync(join(tmpdir(), "agentes-"));
@@ -211,6 +211,15 @@ test("papel, grupo e aprende: opcionais, com limite, uma linha só; vazio e fals
   for (const campo of ["papel", "grupo", "aprende"]) assert.equal(campo in vazio, false);
   for (const ruim of [{ papel: "x".repeat(21) }, { papel: 3 }, { grupo: "x".repeat(31) }, { aprende: "sim" }]) assert.throws(() => validarAgente({ ...ok, ...ruim }), (e) => e.status === 400);
   assert.equal("aprende" in validarAgente({ ...ok, aprende: true, esteira: {} }), false);
+});
+test("definirAprende mexe só na chave: o resto da ficha fica; esteira, id errado e valor errado são recusados", () => {
+  const r = tmp(); const { id, agente: antes } = criarAgente(r, { ...ok, papel: "Coach", instrucoes: "Seja breve." });
+  assert.deepEqual(definirAprende(r, id, true).agente, { ...antes, aprende: true });
+  assert.deepEqual(definirAprende(r, id, false).agente, antes);
+  assert.deepEqual(lerAgentes(r)[id], antes);
+  assert.throws(() => definirAprende(r, id, "sim"), (e) => e.status === 400);
+  assert.throws(() => definirAprende(r, "fantasma", true), (e) => e.status === 404);
+  assert.throws(() => definirAprende(r, "../x", true), (e) => e.status === 404);
 });
 test("salvar sem papel, grupo e aprende mantém os gravados; vazio e falso tiram; a Revy não tem grupo", () => {
   const r = tmp(); criarAgente(r, { ...ok, papel: "Coach", grupo: "Pessoal", aprende: true });

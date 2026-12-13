@@ -12,16 +12,20 @@
 <link rel="apple-touch-icon" href="/icone-apple.png">
 <link rel="stylesheet" href="/casca.css">
 <link rel="stylesheet" href="/painel.css">
+<link rel="stylesheet" href="/cadernos.css">
 <link rel="stylesheet" href="/equipe.css">
 </head>
 <body class="casa">
 <!--trilho-->
 <main>
-<div class="duas">
-<section aria-labelledby="t-equipe"><div class="eq-topo"><h1 id="t-equipe">Equipe</h1><a class="eq-mais" id="novo-agente" href="/agentes/novo" aria-label="Novo agente" title="Novo agente" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a></div>
+<div class="equipe">
+<div class="eq-topo"><h1 id="t-equipe">Equipe</h1><a class="eq-mais" id="novo-agente" href="/agentes/novo" aria-label="Novo agente" title="Novo agente" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a></div>
 <p id="sem-modelo" class="aviso vidro" role="status" hidden></p>
-<div class="equipe" id="equipe"></div></section>
-<aside class="lado-espera vidro" aria-labelledby="t-espera"><header class="espera-cab"><h2 id="t-espera">Esperando você</h2><span class="espera-n" id="espera-n" hidden></span></header><div class="espera" id="espera"></div></aside>
+<div class="caderno cor-revy" id="eq-caderno"><div class="cad-folhas">
+<div class="cad-pagina eq-pagina" id="revy"></div>
+<aside class="cad-pagina lado-espera" aria-labelledby="t-espera"><header class="espera-cab"><h2 id="t-espera">Esperando você</h2><span class="espera-n" id="espera-n" hidden></span></header><div class="espera" id="espera"></div></aside>
+</div></div>
+<div class="eq-estante" id="equipe"></div>
 </div>
 </main>
 <script type="module" src="/equipe.js"></script>

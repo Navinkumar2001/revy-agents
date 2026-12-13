@@ -10,23 +10,26 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icone-apple.png">
 <link rel="stylesheet" href="/casca.css">
+<link rel="stylesheet" href="/painel.css">
+<link rel="stylesheet" href="/cadernos.css">
 <link rel="stylesheet" href="/memoria.css">
 <script type="module" src="/memoria.js"></script>
 </head>
-<body class="editor-page">
-<a class="skip" href="#mem">Ir para a memória</a>
+<body class="casa">
+<a class="skip" href="#caderno">Ir para a memória</a>
 <!--trilho-->
-<main class="memoria vidro">
+<main class="memoria">
 <p id="erro" class="aviso erro" role="alert" hidden></p>
 <section class="mem" id="mem" aria-labelledby="mem-titulo" hidden>
+<div class="mem-topo">
 <h1 id="mem-titulo">Memória</h1>
-<p class="estado">Tudo o que guardo sobre você. Corrija o que estiver errado ou peça para eu esquecer.</p>
 <form class="mem-ensinar" id="mem-ensinar" novalidate>
-<label for="mem-novo">Algo que eu devia saber?</label>
-<div class="mem-campo"><input id="mem-novo" maxlength="300" autocomplete="off" placeholder="Ex.: Prefiro reunião de manhã"><button class="primary-button" type="submit">Guardar</button></div>
+<div class="mem-campo"><input id="mem-novo" maxlength="300" autocomplete="off" aria-label="Algo que eu devia saber?" aria-describedby="mem-msg" placeholder="Algo que eu devia saber?"><button class="primary-button" type="submit">Guardar</button></div>
 <p id="mem-msg" class="msg" role="status"></p>
 </form>
-<div id="mem-grupos"></div>
+</div>
+<nav class="estante" id="estante" aria-label="Cadernos"></nav>
+<section class="caderno" id="caderno" aria-labelledby="cad-titulo" tabindex="-1"></section>
 </section>
 </main>
 <div id="avisos" role="status" aria-live="polite"></div>
