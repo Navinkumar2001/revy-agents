@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nomeDaConta, nomeDoApp } from './nomes-contas.mjs';
 import { marcaFonte } from './galaxia.mjs';
-import { previaHtml, aplicarIdeia, ideiasHtml, estadoInicial, IDEIAS, limiteInstrucoes } from './agente-form.mjs';
+import { papelEGrupoHtml, previaHtml, aplicarIdeia, ideiasHtml, estadoInicial, IDEIAS, limiteInstrucoes } from './agente-form.mjs';
 
 const opcoes = {
   contas: [{ id: 'gmail-1', toolkit: 'gmail', apelido: 'pessoal', marca: '/marcas/composio/gmail.svg' }, { id: 'github', toolkit: 'github', apelido: '', marca: null }],
@@ -102,4 +102,22 @@ test('aprende: o agente novo nasce ligado, o que já existe vem como está e a e
   const dev = aplicarIdeia(estadoInicial(null, opcoes), IDEIAS.find((i) => i.esteira), opcoes);
   assert.equal('aprende' in dev, false);
   assert.equal(aplicarIdeia(dev, IDEIAS.find((i) => !i.esteira), opcoes).aprende, true);
+});
+
+test('estadoInicial: papel e grupo vêm do agente; sem eles ficam vazios', () => {
+  assert.deepEqual([estadoInicial(null, opcoes).papel, estadoInicial(null, opcoes).grupo], ['', '']);
+  const e = estadoInicial({ nome: 'A', faz: '', personagem: 'ideias', contas: [], papel: 'Secretária', grupo: 'Trabalho' }, opcoes);
+  assert.deepEqual([e.papel, e.grupo], ['Secretária', 'Trabalho']);
+  const semCampos = estadoInicial({ nome: 'A', faz: '', personagem: 'ideias', contas: [] }, opcoes);
+  assert.deepEqual([semCampos.papel, semCampos.grupo], ['', '']);
+});
+
+test('papelEGrupoHtml: grupos sugeridos escapados, limites do servidor, e a Revy sem Grupo', () => {
+  const h = papelEGrupoHtml({ grupos: ['Trabalho', 'A"><b>'] }, false);
+  assert.ok(h.includes('maxlength="20"') && h.includes('maxlength="30"'));
+  assert.ok(h.includes('<option value="Trabalho">') && h.includes('A&quot;&gt;&lt;b&gt;') && !h.includes('<b>'));
+  assert.ok(h.includes('<label for="af-papel">') && h.includes('<label for="af-grupo">'));
+  const revy = papelEGrupoHtml({ grupos: ['Trabalho'] }, true);
+  assert.ok(revy.includes('data-af="papel"') && !revy.includes('grupo'));
+  assert.ok(papelEGrupoHtml({}, false).includes('<datalist id="af-grupos"></datalist>'));
 });

@@ -31,9 +31,9 @@ export function aplicarIdeia(estado, ideia, opcoes) {
 // `esteira.repos` (a lista de repos de antes de 11 dez) não entra no formulário: o repo agora é de cada card.
 const semRepos = ({ repos: _, ...resto }) => resto;
 export function estadoInicial(inicial, opcoes) {
-  if (inicial) return { nome: inicial.nome, faz: inicial.faz, instrucoes: inicial.instrucoes ?? '', personagem: inicial.personagem, contas: [...(inicial.contas ?? [])], ...(inicial.esteira ? { esteira: semRepos(inicial.esteira) } : { aprende: inicial.aprende === true }) };
+  if (inicial) return { nome: inicial.nome, faz: inicial.faz, papel: inicial.papel ?? '', grupo: inicial.grupo ?? '', instrucoes: inicial.instrucoes ?? '', personagem: inicial.personagem, contas: [...(inicial.contas ?? [])], ...(inicial.esteira ? { esteira: semRepos(inicial.esteira) } : { aprende: inicial.aprende === true }) };
   // Agente novo já nasce aprendendo; quem já existe começa desligado (ausente no registro).
-  return { nome: '', faz: '', instrucoes: '', personagem: 'ideias', contas: [], aprende: true };
+  return { nome: '', faz: '', papel: '', grupo: '', instrucoes: '', personagem: 'ideias', contas: [], aprende: true };
 }
 
 const svgDe = (m) => `<svg viewBox="${m.vb}" aria-hidden="true">${m.miolo}</svg>`;
@@ -57,6 +57,12 @@ const personagensHtml = (opcoes, sel) => `<div class="personagens" role="radiogr
   `<button type="button" class="personagem" role="radio" data-p="${escapar(id)}" aria-checked="${id === sel}" aria-label="${escapar(NOMES[id] ?? id)}" title="${escapar(NOMES[id] ?? id)}"><img src="/personagens/${escapar(id)}.png" alt=""></button>`).join('')}</div>`;
 const contasHtml = (opcoes, sel) => opcoes.contas.map((c) => `<li><div class="linha fixa">${pastilhaDaConta(c)}<span class="txt"><strong>${escapar(nomeDaConta(c))}</strong></span>`
   + `<button type="button" class="troca" role="switch" data-c="${escapar(c.id)}" aria-checked="${sel.includes(c.id)}" aria-label="${escapar(nomeDaConta(c))}"></button></div></li>`).join('');
+// Papel (etiqueta na lista) e Grupo (a Revy não tem). Os grupos que já existem vêm como sugestão, mas o texto é livre.
+export const papelEGrupoHtml = (opcoes, revy) => `<div class="campo-par">
+<div class="campo-m"><label for="af-papel">Papel <span class="opc">(opcional)</span></label><input id="af-papel" data-af="papel" maxlength="20" autocomplete="off" placeholder="Ex.: Secretária" aria-describedby="af-papel-dica"><small id="af-papel-dica">Etiqueta curta ao lado do nome na lista.</small></div>
+${revy ? '' : `<div class="campo-m"><label for="af-grupo">Grupo <span class="opc">(opcional)</span></label><input id="af-grupo" data-af="grupo" maxlength="30" autocomplete="off" list="af-grupos" placeholder="Ex.: Trabalho" aria-describedby="af-grupo-dica"><small id="af-grupo-dica">Agentes do mesmo grupo ficam juntos na lista.</small><datalist id="af-grupos">${(opcoes.grupos ?? []).map((g) => `<option value="${escapar(g)}">`).join('')}</datalist></div>`}
+</div>`;
+
 // Desenha o formulário em `raiz`; `aoMudar(estado)` roda a cada mudança (a página redesenha a prévia).
 export function montarFormulario({ raiz, opcoes, inicial, aoMudar }) {
   let estado = estadoInicial(inicial, opcoes);
@@ -67,11 +73,12 @@ export function montarFormulario({ raiz, opcoes, inicial, aoMudar }) {
 ${inicial ? '' : `<div class="ideias-rapidas" role="group" aria-label="Começar de uma ideia">${ideiasHtml(opcoes)}</div>`}
 <label class="campo-m">Nome<input data-af="nome" maxlength="40" autocomplete="off" placeholder="Ex.: Atendimento"></label>
 <label class="campo-m">O que ele faz<input data-af="faz" maxlength="160" autocomplete="off" placeholder="Uma frase. Aparece no cartão da equipe."></label>
+${papelEGrupoHtml(opcoes, revy)}
 <label class="campo-m">Instruções<textarea data-af="instrucoes" maxlength="${limiteInstrucoes}" placeholder="Como ele deve trabalhar: o que pode fazer sozinho, o que sempre pergunta antes, o tom das respostas."></textarea><span class="contador" data-af="contador" hidden></span></label>
 <div class="af-aprende" data-af="aprende-bloco"><ul class="linhas"><li><div class="linha fixa"><span class="txt"><strong>Aprende com você</strong><small>Guarda sozinho o jeito que você gosta das coisas e avisa na conversa. Você vê e apaga tudo em <a href="/memoria">Memória</a>.</small></span><button type="button" class="troca" role="switch" data-aprende aria-checked="false" aria-label="Aprende com você"></button></div></li></ul></div></div>
 <div class="af-bloco vidro"><h2>Contas que ele pode usar</h2><ul class="linhas" data-af="contas"></ul></div>`;
   const $ = (n) => raiz.querySelector(`[data-af="${n}"]`);
-  const campos = ['nome', 'faz', 'instrucoes'];
+  const campos = ['nome', 'faz', 'papel', 'grupo', 'instrucoes'].filter((n) => $(n)); // a Revy não tem grupo
   const contador = () => { const n = estado.instrucoes.length; $('contador').hidden = n < contadorDesde; $('contador').textContent = `${n} / ${limiteInstrucoes}`; };
   function desenhar() {
     // O innerHTML recria os botões: devolve o foco ao que o tinha (mesmo data-p/c).

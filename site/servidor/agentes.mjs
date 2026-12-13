@@ -64,6 +64,18 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   return { agentes: [...agentes.filter((a) => a.revy), ...agentes.filter((a) => !a.revy).sort((a, b) => criado(a).localeCompare(criado(b)))] };
 }
 
+// Junta `ultima` (hora e prévia da última mensagem) a cada agente. A conversa vem do banco, que pode estar fora:
+// passou de `limite` ms ou falhou, a lista sai igual, sem prévia.
+export async function comUltimas(agentes, buscar, limite = 800) {
+  let por = {}, timer;
+  try {
+    por = await Promise.race([Promise.resolve().then(buscar), new Promise((_, no) => { timer = setTimeout(no, limite); })]) ?? {};
+  } catch { /* banco fora ou lento: sem prévia */ } finally { clearTimeout(timer); }
+  return agentes.map((a) => ({ ...a, ultima: por[a.id] ?? null }));
+}
+
+export const gruposExistentes = (registro) => [...new Set(Object.values(registro).map((a) => textoCurto(a.grupo)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
 // Opções do formulário de agente: contas que o dono pode dar (mais github/navegador se configurados) e personagens.
 export function opcoesDoAgente({ raiz, env, pessoa }) {
   const marca = (toolkit) => temMarca(raiz, toolkit) ? `/marcas/composio/${toolkit}.svg` : null;
@@ -80,6 +92,8 @@ export function opcoesDoAgente({ raiz, env, pessoa }) {
   if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
   return {
     contas, personagens: [...PERSONAGENS],
+    // Grupos que já existem, para o campo Grupo sugerir (o texto segue livre).
+    grupos: gruposExistentes(lerAgentes(raiz)),
     // Desligado, o formulário esconde a ideia "Desenvolver código" (ela criaria um agente com esteira sem rotas).
     desenvolvedor: moduloLigado('desenvolvedor', raiz),
     ...opcoesDaEsteira(),

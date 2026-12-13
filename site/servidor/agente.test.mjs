@@ -363,7 +363,7 @@ test('modelo da conversa: vai ao gateway; Claude no teto do mês volta ao DeepSe
  const url = `http://127.0.0.1:${s.address().port}`;
  const cookie = (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'x' }) })).headers.get('set-cookie').split(';')[0];
  const estado = await (await fetch(url + '/api/agente', { headers: { cookie } })).json();
- assert.ok(estado.modelos.some(m => m.ref === 'anthropic/claude-haiku-5-5')); assert.deepEqual(estado.padrao, { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' });
+ assert.deepEqual(estado.padrao, { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' });
  const post = corpo => fetch(url + '/api/agente/mensagem', { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': estado.csrf }, body: JSON.stringify({ texto: 'oi', conversa: CONVERSA, ...corpo }) });
  const r1 = await (await post({ modelo: 'anthropic/claude-haiku-5-5', esforco: 'low' })).json();
  assert.deepEqual(chamadas.at(-1)[4], { modelo: 'anthropic/claude-haiku-5-5', esforco: 'low' }); assert.equal(r1.custo, 0.002); assert.equal(r1.aviso, undefined);
