@@ -703,3 +703,21 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 /* Cancelar card: ação do card, no fim da fileira de botões dele, em vermelho quieto (o confirmando segue em --warn). */
 .editor-page .es-aprovacao .es-secundario{border:0;background:var(--raised)}
 .editor-page .es-aprovacao .es-secundario:hover:not(:disabled),.editor-page .es-aprovacao .es-secundario[aria-expanded="true"]{background:var(--hover)}
+/* Linhas de andamento do servidor: texto pequeno e apagado na coluna do texto do agente, sem balão. A hora vai na dica. */
+.es-relatorio.es-andamento{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;margin:0 0 4px 40px;font-size:12.5px;line-height:1.55;color:var(--text-muted);overflow-wrap:anywhere}
+.es-relatorio.es-andamento:not(:has(+ .es-andamento)){margin-bottom:22px}
+.es-andamento[hidden]{display:none}
+.es-andamento.nova{animation:entra .28s var(--mola)}
+.es-linha-link{color:var(--text-muted);text-decoration:underline;text-underline-offset:2px}
+.es-linha-link:hover{color:var(--ink)}
+.es-linha-link:focus-visible,.es-andamento-mais:focus-visible{outline:2px solid var(--gelo);outline-offset:2px;border-radius:6px}
+.es-andamento.no-ar{color:var(--text);font-weight:600}
+.es-linha-sinal{color:var(--ok);font-weight:700}
+.editor-page .es-relatorio.es-andamento-mais{display:block;min-height:44px;margin:-10px 0 -6px 30px;padding:0 10px;border:0;background:transparent;color:var(--text-muted);font:500 12.5px/1.4 Manrope,system-ui,sans-serif;text-align:left;cursor:pointer}
+.editor-page .es-relatorio.es-andamento-mais:hover{color:var(--ink)}
+.es-fala.fase-viva{animation:none}
+@media (prefers-reduced-motion:reduce){.es-andamento.nova{animation:none}}
+.editor-page .es-relatorio.es-andamento-mais::after{content:"";display:inline-block;width:6px;height:6px;margin:0 0 3px 8px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .15s}
+.editor-page .es-relatorio.es-andamento-mais[aria-expanded="true"]::after{margin-bottom:-1px;transform:rotate(-135deg)}
+.cv-cartao.fase .cv-cartao-frase{white-space:normal;line-height:1.35}
+@media (prefers-reduced-motion:reduce){.es-andamento-mais::after{transition:none}}

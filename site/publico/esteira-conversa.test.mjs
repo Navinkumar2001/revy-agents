@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ondeDoCard, faixaHtml, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml, esperaDoCard, bolinhaDoCard } from './esteira-conversa.mjs';
+import { ondeDoCard, faixaHtml, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml, esperaDoCard, bolinhaDoCard, linkDoAndamento, linhasDeAndamento, faseViva } from './esteira-conversa.mjs';
 
 const texto = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const PERGUNTAS = [
@@ -187,4 +187,33 @@ test('bolinhaDoCard: vermelha trabalhando, amarela com você (pergunta aberta in
   for (const estado of ['spec-para-aprovar', 'travou', 'pr-pronta']) assert.equal(bolinhaDoCard({ estado }), 'voce');
   assert.equal(bolinhaDoCard({ estado: 'na-fila' }), 'fila');
   for (const estado of ['feito', 'cancelado', undefined]) assert.equal(bolinhaDoCard({ estado }), null);
+});
+
+test('linkDoAndamento: caminho do painel e https do GitHub passam, em texto ou objeto; o resto some', () => {
+  assert.deepEqual(linkDoAndamento('/card/7/prints'), { texto: 'Abrir', href: '/card/7/prints' });
+  assert.deepEqual(linkDoAndamento({ texto: 'Ver a PR', url: 'https://github.com/a/b/pull/3' }), { texto: 'Ver a PR', href: 'https://github.com/a/b/pull/3' });
+  assert.equal(linkDoAndamento('https://github.com/a/b/pull/3').texto, 'Abrir');
+  for (const ruim of ['//evil.com/x', '/\\evil.com', 'http://github.com/a', 'https://evil.com/a', 'https://github.com.evil.com/a', 'javascript:alert(1)', '/a b', '', null, undefined, 3, {}, { url: 'https://x.com' }]) assert.equal(linkDoAndamento(ruim), null, String(ruim));
+});
+
+test('linhasDeAndamento: hora em BRT, link validado, "Está no ar" marcada, no máximo 60 e entrada ruim fora', () => {
+  const l = linhasDeAndamento([{ id: 'a', texto: 'Entrou na main.', quando: '2026-12-13T17:10:00Z' }, { id: 'b', texto: 'Pronto.', quando: '2026-12-13T17:11:00Z', link: '//x.com' }, { id: 'c', texto: 'Está no ar.', quando: '2026-12-13T17:20:00Z' }, { texto: '', quando: '2026-12-13T17:21:00Z' }, { texto: 'sem hora', quando: 'x' }, null]);
+  assert.deepEqual(l.map((x) => [x.id, x.hora, x.noAr, x.link]), [['a', '14:10', false, null], ['b', '14:11', false, null], ['c', '14:20', true, null]]);
+  const muitas = Array.from({ length: 80 }, (_, i) => ({ id: `e${i}`, texto: `t${i}`, quando: new Date(Date.UTC(2026, 11, 13, 12, 0, i)).toISOString() }));
+  const ultimas = linhasDeAndamento(muitas);
+  assert.equal(ultimas.length, 60); assert.equal(ultimas[0].id, 'e20');
+  assert.deepEqual(linhasDeAndamento(undefined), []);
+});
+
+test('linhasDeAndamento: com a fase viva a linha igual a ela sai; a de uma rodada anterior fica; sem fase tudo fica', () => {
+  const lista = [{ id: 'velha', texto: 'Rodando os testes do que mudou.', quando: '2026-12-13T16:00:00Z' }, { id: 'volta', texto: 'Um teste falhou. Voltei para arrumar.', quando: '2026-12-13T16:30:00Z' }, { id: 'nova', texto: 'Rodando os testes do que mudou.', quando: '2026-12-13T17:00:05Z' }];
+  const fase = { nome: 'checagem', texto: 'Rodando os testes do que mudou.', desde: '2026-12-13T17:00:00Z' };
+  assert.deepEqual(linhasDeAndamento(lista, fase).map((x) => x.id), ['velha', 'volta']);
+  assert.deepEqual(linhasDeAndamento(lista, null).map((x) => x.id), ['velha', 'volta', 'nova']);
+  assert.deepEqual(linhasDeAndamento(lista, { texto: 'outra coisa', desde: '2026-12-13T17:00:00Z' }).map((x) => x.id), ['velha', 'volta', 'nova']);
+});
+
+test('faseViva: precisa de texto e de hora de começo', () => {
+  assert.deepEqual(faseViva({ nome: 'pr', texto: ' Abrindo a PR. ', desde: '2026-12-13T17:00:00Z' }), { nome: 'pr', texto: 'Abrindo a PR.', desde: Date.parse('2026-12-13T17:00:00Z') });
+  for (const ruim of [null, undefined, {}, { texto: 'x' }, { texto: '', desde: '2026-12-13T17:00:00Z' }, { texto: 'x', desde: 'ontem' }]) assert.equal(faseViva(ruim), null);
 });

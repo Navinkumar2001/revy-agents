@@ -117,3 +117,36 @@ export function comentarioHtml({ id, autor, texto, url, local } = {}, { decidido
     : `<button type="button" class="primary-button" data-acao="atender" data-id="${escapar(id ?? '')}">Atender</button><button type="button" class="es-secundario" data-acao="ignorar" data-id="${escapar(id ?? '')}">Ignorar</button>`;
   return `<article class="es-comentario" data-id="${escapar(id ?? '')}"><p class="es-comentario-quem"><strong>Comentário de ${escapar(autor ?? '')}</strong>${local ? ` <code>${escapar(local)}</code>` : ''}</p><p class="es-comentario-texto">${escapar(texto ?? '')}</p><div class="es-acoes">${fim}${link}</div></article>`;
 }
+
+// ---- Linhas de andamento e fase do servidor (o card as manda; o servidor antigo não manda nada, e a tela fica como era) ----
+const SO_CAMINHO = /^\/(?![/\\])[^\s\u0000-\u001f]*$/;
+// Só caminho do painel ou endereço https do GitHub viram link; qualquer outra coisa fica sem link. `link` é texto ou { texto, url }.
+export function linkDoAndamento(link) {
+  const url = typeof link === 'string' ? link : typeof link?.url === 'string' ? link.url : null;
+  if (!url) return null;
+  const texto = typeof link?.texto === 'string' && link.texto.trim() ? link.texto.trim() : 'Abrir';
+  if (SO_CAMINHO.test(url)) return { texto, href: url };
+  try { const u = new URL(url); return u.protocol === 'https:' && u.hostname === 'github.com' ? { texto, href: u.href } : null; } catch { return null; }
+}
+const horaBrt = (ms) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+// A fase viva do servidor: { nome, texto, desde } ou null. Sem texto ou sem hora de começo, não há o que mostrar.
+export function faseViva(fase) {
+  const desde = Date.parse(fase?.desde);
+  if (typeof fase?.texto !== 'string' || !fase.texto.trim() || !Number.isFinite(desde)) return null;
+  return { nome: typeof fase.nome === 'string' ? fase.nome : '', texto: fase.texto.trim(), desde };
+}
+// As linhas prontas para a tela, na ordem recebida (a do servidor: mais velha primeiro). Enquanto a fase está viva, a linha que
+// diz o mesmo que ela fica de fora: só o cartão aparece, e a linha entra quando a fase acaba.
+export function linhasDeAndamento(andamento, fase = null) {
+  const viva = faseViva(fase);
+  const linhas = (Array.isArray(andamento) ? andamento : []).filter((e) => e && typeof e.texto === 'string' && e.texto.trim() && Number.isFinite(Date.parse(e.quando)))
+    .slice(-60).map((e, i) => {
+      const ms = Date.parse(e.quando), texto = e.texto.trim();
+      return { id: String(e.id ?? `${i}:${ms}`), texto, ms, hora: horaBrt(ms), link: linkDoAndamento(e.link), noAr: /^Está no ar\b/.test(texto) };
+    });
+  if (viva) {
+    const i = linhas.findLastIndex((l) => l.texto === viva.texto && l.ms >= viva.desde - 30_000);
+    if (i >= 0) linhas.splice(i, 1);
+  }
+  return linhas;
+}
