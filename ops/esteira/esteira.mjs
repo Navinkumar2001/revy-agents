@@ -223,7 +223,7 @@ export function corpoDaPR(card, { spec = "", qa = null, review = null, decisoes 
   if (prints.length) {
     partes.push("", "## Screenshots", "");
     if (d) {
-      for (const p of prints) partes.push(`- [${p}](https://${d}/api/esteira/print?numero=${encodeURIComponent(card?.numero ?? "")}&nome=${encodeURIComponent(p)})`);
+      partes.push(`- [All screenshots (${prints.length})](https://${d}/card/${encodeURIComponent(card?.numero ?? "")}/prints)`);
       partes.push("", "Screenshots are removed 7 days after the card finishes.");
     } else partes.push(...prints.map((p) => `- ${p}`));
   }

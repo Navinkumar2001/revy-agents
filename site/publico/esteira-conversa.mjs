@@ -58,22 +58,25 @@ export const semMarca = (texto) => String(texto ?? '').replace(new RegExp(RECOME
 // As respostas dadas em ordem, no formato do AskUserQuestion: { [question]: texto }.
 export const respostasEmOrdem = (perguntas, textos) => Object.fromEntries((perguntas ?? []).map((p, i) => [p.question, textos[i]]).filter(([, v]) => typeof v === 'string' && v));
 
-// ---- QA, Review e achados em discordância (Task 8). Todo texto que veio de arquivo do card entra escapado. ----
-const urlDoPrint = (numero, nome) => `/api/esteira/print?numero=${encodeURIComponent(numero)}&nome=${encodeURIComponent(nome)}`;
-const miniatura = (numero, nome) => `<a class="es-print" href="${escapar(urlDoPrint(numero, nome))}" target="_blank" rel="noopener noreferrer"><img src="${escapar(urlDoPrint(numero, nome))}" alt="${escapar(nome)}" loading="lazy"></a>`;
+// ---- QA, Review e achados em discordância. Todo texto que veio de arquivo do card entra escapado. ----
+// QA e Review são uma linha cada, recolhida: o sinal (cor só nele), a frase, e um chevron do details. O que falhou (ou é grave)
+// abre sozinho; `aberto` (a escolha da pessoa) e `todos` ("Ver todos") vêm de conversa.js, que os guarda por card, etapa e rodada.
+const plural = (n, um, varios) => (n === 1 ? um : varios);
+const linha = (ok, frase) => `<summary><span class="es-sinal ${ok ? 'ok' : 'falha'}" aria-hidden="true">${ok ? '✓' : '✗'}</span><span class="es-frase">${escapar(frase)}</span></summary>`;
+const verTodos = (n) => `<button type="button" class="es-ver-todos" data-ver-todos>Ver todos (${n})</button>`;
 
-// `criterios`: [{ numero, passou, titulo, evidencia, prints }]. `prints`: todos os nomes em prints/ (os que nenhum critério cita
-// entram numa fileira à parte). Sem critério e sem print, só aparece se o QA está rodando (`emAndamento`).
-export function qaHtml({ criterios, prints, numero, emAndamento = false } = {}) {
-  const lista = Array.isArray(criterios) ? criterios : [], todos = Array.isArray(prints) ? prints : [];
-  if (!lista.length && !todos.length) return emAndamento ? '<section class="es-caixa es-qa" aria-label="QA"><h3 class="es-titulo">QA</h3><p class="es-nota">O QA está rodando. Os critérios aparecem quando ele fechar.</p></section>' : '';
-  const citados = new Set(lista.flatMap((c) => (Array.isArray(c?.prints) ? c.prints : [])));
-  const itens = lista.map((c) => {
-    const donos = (Array.isArray(c?.prints) ? c.prints : []).filter((p) => todos.includes(p));
-    return `<li class="es-criterio ${c?.passou ? 'passou' : 'falhou'}"><span class="es-marca-q" aria-label="${c?.passou ? 'Passou' : 'Falhou'}">${c?.passou ? '✓' : '✗'}</span><div class="es-criterio-txt"><strong>C${escapar(c?.numero ?? '')} ${escapar(c?.titulo ?? '')}</strong>${c?.evidencia ? `<span class="es-evidencia">${escapar(c.evidencia)}</span>` : ''}${donos.length ? `<span class="es-prints">${donos.map((p) => miniatura(numero, p)).join('')}</span>` : ''}</div></li>`;
-  }).join('');
-  const soltos = todos.filter((p) => !citados.has(p));
-  return `<section class="es-caixa es-qa" aria-label="QA"><h3 class="es-titulo">QA</h3>${itens ? `<ul class="es-criterios">${itens}</ul>` : ''}${soltos.length ? `<span class="es-prints" aria-label="Prints">${soltos.map((p) => miniatura(numero, p)).join('')}</span>` : ''}</section>`;
+// `criterios`: [{ numero, passou, titulo, evidencia }]. `prints`: os nomes em prints/, só para contar no link da página de prints.
+export function qaHtml({ criterios, prints, numero, aberto, todos = false } = {}) {
+  const lista = (Array.isArray(criterios) ? criterios : []).filter(Boolean), imagens = Array.isArray(prints) ? prints : [];
+  if (!lista.length && !imagens.length) return '';
+  const falhas = lista.filter((c) => !c.passou), mostrados = falhas.length && !todos ? falhas : lista;
+  const frase = falhas.length ? `QA: ${falhas.length} de ${lista.length} ${plural(falhas.length, 'falhou', 'falharam')}` : `QA: ${lista.length} de ${lista.length} ${plural(lista.length, 'passou', 'passaram')}`;
+  const itens = mostrados.map((c) => `<li class="es-criterio ${c.passou ? 'passou' : 'falhou'}"><span class="es-marca-q" aria-label="${c.passou ? 'Passou' : 'Falhou'}">${c.passou ? '✓' : '✗'}</span><div class="es-criterio-txt"><strong>C${escapar(c.numero ?? '')} ${escapar(c.titulo ?? '')}</strong>${c.evidencia ? `<span class="es-evidencia">${escapar(c.evidencia)}</span>` : ''}</div></li>`).join('');
+  const corpo = `${itens ? `<ul class="es-criterios">${itens}</ul>` : ''}${falhas.length && !todos && lista.length > falhas.length ? verTodos(lista.length) : ''}`;
+  // Rodada nova ainda sem critério (o qa.md anterior já foi guardado): só o link dos prints que existem.
+  const link = imagens.length ? `<a class="es-link-prints" href="/card/${encodeURIComponent(numero)}/prints" target="_blank" rel="noopener noreferrer">Ver prints (${imagens.length})</a>` : '';
+  if (!lista.length) return `<div class="es-recolhe es-qa"><p class="es-simples"><span class="es-frase">Prints do teste</span></p>${link}</div>`;
+  return `<div class="es-recolhe es-qa${link ? ' com-link' : ''}"><details${aberto ?? falhas.length > 0 ? ' open' : ''}>${linha(!falhas.length, frase)}${corpo}</details>${link}</div>`;
 }
 
 // Tela proposta do Design: só um link para o design.html do card, que abre em outra aba. A rota manda a CSP sandbox dela, então a
@@ -85,12 +88,14 @@ export function designHtml(numero, versao) {
 }
 
 // `achados`: [{ id, bloqueante, local, texto }]; os bloqueantes primeiro. `existe`: o review.md já foi escrito.
-export function achadosHtml(achados, { existe = false } = {}) {
+export function achadosHtml(achados, { existe = false, aberto, todos = false } = {}) {
   const lista = (Array.isArray(achados) ? achados : []).filter(Boolean);
-  if (!lista.length) return existe ? '<section class="es-caixa es-review" aria-label="Review"><h3 class="es-titulo">Review</h3><p class="es-nota">Sem achados.</p></section>' : '';
-  const ordenados = [...lista.filter((a) => a.bloqueante), ...lista.filter((a) => !a.bloqueante)];
-  const itens = ordenados.map((a) => `<li class="es-achado ${a.bloqueante ? 'bloqueante' : 'leve'}"><span class="es-etiqueta">${a.bloqueante ? 'Bloqueante' : 'Leve'}</span><div class="es-achado-txt"><strong>${escapar(a.id ?? '')} <code>${escapar(a.local ?? '')}</code></strong><span>${escapar(a.texto ?? '')}</span></div></li>`).join('');
-  return `<section class="es-caixa es-review" aria-label="Review"><h3 class="es-titulo">Review</h3><ul class="es-achados">${itens}</ul></section>`;
+  if (!lista.length) return existe ? `<div class="es-recolhe es-review"><p class="es-simples"><span class="es-sinal ok" aria-hidden="true">✓</span><span class="es-frase">Review: nada a corrigir</span></p></div>` : '';
+  const graves = lista.filter((a) => a.bloqueante), leves = lista.filter((a) => !a.bloqueante);
+  const ordenados = [...graves, ...leves], mostrados = graves.length && !todos ? graves : ordenados;
+  const frase = graves.length ? `Review: ${graves.length} ${plural(graves.length, 'problema', 'problemas')} para corrigir` : `Review: nada grave, ${leves.length} ${plural(leves.length, 'observação', 'observações')}`;
+  const itens = mostrados.map((a) => `<li class="es-achado ${a.bloqueante ? 'bloqueante' : 'leve'}"><span class="es-etiqueta">${a.bloqueante ? 'Bloqueante' : 'Leve'}</span><div class="es-achado-txt"><strong>${escapar(a.id ?? '')} <code>${escapar(a.local ?? '')}</code></strong><span>${escapar(a.texto ?? '')}</span></div></li>`).join('');
+  return `<div class="es-recolhe es-review"><details${aberto ?? graves.length > 0 ? ' open' : ''}>${linha(!graves.length, frase)}<ul class="es-achados">${itens}</ul>${graves.length && !todos && leves.length ? verTodos(lista.length) : ''}</details></div>`;
 }
 
 // Um achado de que o Dev discorda: o motivo dele e as duas decisões do dono, com um "Por quê" opcional.

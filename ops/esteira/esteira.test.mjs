@@ -1989,7 +1989,7 @@ test("seguir sem vaga para o QA (409): o card espera na fila na etapa qa, e o ti
   assert.equal((await lerCard(banco, a.numero)).estado, "pr-pronta");
 });
 
-test("card com tela: o QA recebe o navegador com prints e perfil na pasta do card; o Dev e o Review, não; a PR lista os prints", { skip: semBanco }, async (t) => {
+test("card com tela: o QA recebe o navegador com prints e perfil na pasta do card; o Dev e o Review, não; a PR leva o link da página de prints", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { etapas: TUDO, alcanca: DO_DONO, env: { PAINEL_DOMINIO: "painel.exemplo.com" }, rodar: { qa: (o) => {
     mkdirSync(o.navegador.saida, { recursive: true });
@@ -2003,7 +2003,7 @@ test("card com tela: o QA recebe o navegador com prints e perfil na pasta do car
   assert.deepEqual(qa.navegador, { saida: join(base, "prints"), perfil: join(base, "navegador-perfil") });
   for (const c of m.chamadas.filter((x) => x.etapa !== "qa")) assert.equal("navegador" in c, false, c.etapa);
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
-  assert.ok(m.entregas[0].corpo.includes(`## Screenshots\n\n- [c1-lista.png](https://painel.exemplo.com/api/esteira/print?numero=${card.numero}&nome=c1-lista.png)`));
+  assert.ok(m.entregas[0].corpo.includes(`## Screenshots\n\n- [All screenshots (1)](https://painel.exemplo.com/card/${card.numero}/prints)`));
 });
 
 test("PR em repo público do dono ou privado de outra org: o corpo não tem o domínio do painel, a linha Card: nem o link dos prints", { skip: semBanco }, async (t) => {

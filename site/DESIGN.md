@@ -162,6 +162,14 @@ A página Conversa tem o histórico à esquerda em painel próprio (232px): tít
 
 Três raias iguais (Com você, Trabalhando, Na fila) respondem "quem age agora?": mesma largura, mesmo título (Manrope 15px, peso 650, contagem apagada) e superfície um degrau fora do painel, sem contorno, raio 14px. No desktop o painel ocupa a altura da janela (até 1600px de largura) e as raias descem até o fim; com muitos cards rola dentro da raia, com o título fixo, e a página não rola. Cabeçalho compacto: seta de voltar (botão-ícone de 40px, "Voltar à conversa") e "Quadro" no tamanho de título de página; o nome do agente só vai no título da aba. O botão "Terminados N" só existe com card terminado e abre uma quarta raia igual, fechada a cada visita. O card é uma superfície `--raised` (raio 14px, respiro 16px): linha de estado em palavras (cor só em Plano para aprovar, Travou, Pronto para revisar), título em até 3 linhas e rodapé apagado com repo, conta e "há 3 min". Quem trabalha leva um ponto vermelho com onda de luz de gravação (parada com movimento reduzido). Conversas e rotinas sem card ficam numa linha discreta "Também rodando" no rodapé do painel. Até 760px as raias empilham, as vazias somem e a página rola.
 
+### QA e Review na conversa do card
+
+Cada relatório é uma linha recolhida (`.es-recolhe`, raio 14px, 44px de alvo): o sinal ✓ ou ✗ (a única cor), a frase ("QA: 16 de 16 passaram", "Review: 2 problemas para corrigir") e o chevron do plano. Fica na hora em que saiu, entre as mensagens; nunca na ponta. Com falha ou problema grave abre sozinho e mostra só isso, com "Ver todos (n)"; a escolha da pessoa vale por card, etapa e rodada e sobrevive à repintura de 3 s. Sem miniaturas: "Ver prints (12)" fica ao lado da linha, fora do `details`, e abre `/card/<n>/prints` em outra aba. Etapa rodando não desenha bloco: o cartão ao vivo já mostra. O botão de ir ao fim vira "Mensagem nova" quando o conteúdo chega com a pessoa digitando.
+
+### Página de prints (`/card/<n>/prints`)
+
+Uma coluna de até 960px, sempre no tema claro (a página não tem JavaScript, então não há botão de tema). Título do card e "12 prints"; cada print em largura cheia até o tamanho dele, com o nome do critério e Passou ou Falhou em cima, e o sinal com a cor de estado. Falhas primeiro; print citado por dois critérios aparece uma vez com os dois nomes; os que nenhum critério cita vão no fim, em "Outros prints". Sem print ou com a pasta já apagada, uma frase.
+
 ### Equipe (página inicial)
 
 A mesma linguagem da Memória (ver Cadernos). Em cima, o caderno da Revy aberto: a página da esquerda inteira é o link da conversa dela (nome, última mensagem, hora, "Conversar" e o personagem de 240px) e a da direita é "Esperando você" (aprovações e cards). Embaixo, a estante: uma capa de 236px por agente, na cor do personagem, que abre a conversa com um clique. A largura é a de Conexões.
