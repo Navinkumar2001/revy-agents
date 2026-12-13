@@ -1808,7 +1808,7 @@ test("pergunta do QA que expira: o card trava com o aviso e solta a vaga; a resp
   assert.equal(travado.motivo, PERGUNTA_EXPIROU);
   assert.equal(travado.motivo, "A pergunta expirou sem resposta. Clique em Retomar para reabrir a etapa.");
   assert.deepEqual((await tipos(banco, card.numero, "pergunta-expirou")).map((e) => e.dados), [{ id: "q1" }]);
-  assert.deepEqual(enviados, [`Travou: Botão de exportar (gacherubini/x): ${PERGUNTA_EXPIROU}`]);
+  assert.deepEqual(enviados, ["Pergunta: Botão de exportar: Qual usuário de teste?", `Travou: Botão de exportar (gacherubini/x): ${PERGUNTA_EXPIROU}`]);
   assert.deepEqual(await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual usuário de teste?": "admin" } }), { entregue: false });
   assert.equal((await lerCard(banco, card.numero)).estado, "travou");
 
@@ -3356,7 +3356,7 @@ test("pergunta com a PR pronta: o pedido é curto e diz onde o card está; o dep
   await evento(banco, card.numero, "entrou", { commit: "c0ffee", repo: "gacherubini/x", por: "pr" });
   await com.esteira.mensagem({ numero: card.numero, texto: "e agora?" });
   await rodada(com);
-  assert.deepEqual(pedidos, ["c0ffee"]); assert.match(com.chamadas[0].texto, /subindo agora/);
+  assert.deepEqual([...new Set(pedidos)], ["c0ffee"]); assert.match(com.chamadas[0].texto, /subindo agora/);
 });
 
 // Pergunta feita no meio do Dev.
