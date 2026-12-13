@@ -755,6 +755,30 @@ test('enviar com claude-code-deepseek: chave do OpenCode no provedor, pasta pró
   assert.equal(chamadas[0].pluginDirs.length, 1);
 });
 
+test('módulo subagentes: o chat ganha Agent, o hook e a orientação de modelo (assinatura ou provedor); desligado, nada muda', async (t) => {
+  const raiz = pasta(t), chamadas = [];
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: { OPENCODE_API_KEY: 'oc-x' }, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ escrita: false }), rodar: async (o) => { chamadas.push(o); return ok(o); } });
+  const conversa = (n) => `${n}d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f`;
+  await cc.enviar({ texto: 'oi', conversa: conversa(1), pessoa: 'ana' });
+  mkdirSync(join(raiz, 'config'), { recursive: true });
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { subagentes: true } }));
+  await cc.enviar({ texto: 'oi', conversa: conversa(2), pessoa: 'ana' });
+  await cc.enviar({ texto: 'oi', conversa: conversa(3), pessoa: 'ana', modelo: 'claude-code-deepseek' });
+  const [desligado, assinatura, provedor] = chamadas;
+  assert.equal(desligado.ajudantes, false);
+  assert.equal(desligado.sistema ?? null, null);
+  assert.ok(!desligado.settings.permissions.allow.includes('Agent'));
+  for (const c of [assinatura, provedor]) {
+    assert.equal(c.ajudantes, true);
+    assert.ok(c.settings.permissions.allow.includes('Agent'));
+    const pre = c.settings.hooks.PreToolUse.find((h) => h.matcher === 'Agent|Task').hooks[0].command.replace(/\\/g, '/');
+    assert.match(pre, /ajudantes-hook\.mjs" "--pasta" ".*\/estado\/ajudantes-claude"/);
+  }
+  assert.match(assinatura.sistema, /use haiku para busca, leitura e resumo, e sonnet para a parte difícil/);
+  assert.doesNotMatch(provedor.sistema, /haiku/);
+  assert.match(provedor.sistema, /mesmo modelo desta conversa, no esforço máximo/);
+});
+
 test('enviar com claude-code-ember: mesmo caminho do DeepSeek, com o id do Ember e a janela de 1M (sem variável de janela)', async (t) => {
   const raiz = contaRaiz(t), chamadas = [];
   const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: { OPENCODE_API_KEY: 'oc-x' }, estadoPassos: () => raiz, login: async () => ({ estado: 'expirou', dica: 'relogue' }), ciclo: cicloFalso(), rodar: async (o) => { chamadas.push(o); return ok(o); } });

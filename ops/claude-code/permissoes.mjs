@@ -42,18 +42,30 @@ function hookDeAprovacao({ conexoes, aprovacao, node }) {
   return { matcher: `mcp__(?:${conexoes.map(escaparRegex).join("|")})__.*`, hooks: [{ type: "command", command: `${aspas(node)} ${aspas(aprovacao.script)} ${args.map(aspas).join(" ")} || exit 2`, timeout: TIMEOUT_DO_HOOK_S }] };
 }
 
-export function configuracaoDaSessao({ repoTravado = false, escrita = false, navegador = false, prospeccao = false, aprende = false, conexoes = [], aprovacao = null, node, script, reposDir }) {
+// Ajudantes (módulo `subagentes`): `ajudantes-hook.mjs` conta os `Agent` abertos por conversa, antes e depois de cada um.
+// No `init` a tool vem como `Task` e no `tool_use` como `Agent` (sonda do card 4): o matcher pega as duas.
+function hooksDosAjudantes({ ajudantes, node }) {
+  if (!ajudantes) return {};
+  const cmd = [node, ajudantes.script, "--pasta", ajudantes.pasta].map(aspas).join(" ");
+  const h = (command) => [{ matcher: "Agent|Task", hooks: [{ type: "command", command }] }];
+  return { PreToolUse: h(`${cmd} || exit 2`), PostToolUse: h(cmd), PostToolUseFailure: h(cmd) };
+}
+
+// `ajudantes` ({ script, pasta }) ou null: com ele, `Agent` entra no allow e o hook dos ajudantes entra nos dois modos.
+export function configuracaoDaSessao({ repoTravado = false, escrita = false, navegador = false, prospeccao = false, aprende = false, conexoes = [], aprovacao = null, ajudantes = null, node, script, reposDir }) {
   const lista = Array.isArray(conexoes) ? conexoes : [];
-  const extras = [...(navegador ? ["mcp__navegador__*"] : []), ...(prospeccao ? ["mcp__prospeccao__*"] : []), ...(aprende ? ["mcp__memoria__aprender"] : []), ...padroesDeConexao(lista)];
+  const extras = [...(navegador ? ["mcp__navegador__*"] : []), ...(prospeccao ? ["mcp__prospeccao__*"] : []), ...(aprende ? ["mcp__memoria__aprender"] : []), ...(ajudantes ? ["Agent"] : []), ...padroesDeConexao(lista)];
   const hookConexao = hookDeAprovacao({ conexoes: lista, aprovacao, node });
-  if (escrita) return { permissions: { allow: [...LIVRE, ...extras], deny: navegador ? NAVEGADOR_NEGADO : [] }, ...(hookConexao && { hooks: { PreToolUse: [hookConexao] } }) };
+  const aj = hooksDosAjudantes({ ajudantes, node });
+  const pre = [...(hookConexao ? [hookConexao] : []), ...(aj.PreToolUse ?? [])];
+  if (escrita) return { permissions: { allow: [...LIVRE, ...extras], deny: navegador ? NAVEGADOR_NEGADO : [] }, ...(pre.length && { hooks: { ...aj, PreToolUse: pre } }) };
   const ub = join(reposDir, "repo-travado").replace(/\\/g, "/");
   const caminho = ub.startsWith("/") ? `/${ub}` : ub; // `//` = absoluto na sintaxe de regras do Claude Code
   const doUB = repoTravado ? REPO_TRAVADO : [];
   const deny = [...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, ...doUB, "Edit", "Write", "Bash", ...(navegador ? NAVEGADOR_NEGADO : [])];
   return {
     permissions: { allow: [...SOMENTE_LEITURA, ...extras], deny },
-    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}" || exit 2` }] }, ...(hookConexao ? [hookConexao] : [])] },
+    hooks: { ...aj, PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}" || exit 2` }] }, ...pre] },
   };
 }
 

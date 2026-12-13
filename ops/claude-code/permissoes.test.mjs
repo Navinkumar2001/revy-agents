@@ -24,6 +24,24 @@ test('o hook PreToolUse entra em Bash com o node e o script absolutos', () => {
   assert.equal(h.hooks[0].command, '"/usr/bin/node" "/srv/brain/ops/claude-code/trava-hook.mjs" || exit 2');
 });
 
+test('ajudantes: Agent no allow e o hook dos ajudantes antes e depois, na escrita e no só leitura; sem eles, nada muda', () => {
+  const ajudantes = { script: '/srv/brain/ops/claude-code/ajudantes-hook.mjs', pasta: '/est/ajudantes' };
+  const cmd = '"/usr/bin/node" "/srv/brain/ops/claude-code/ajudantes-hook.mjs" "--pasta" "/est/ajudantes"';
+  for (const escrita of [true, false]) {
+    const s = configuracaoDaSessao({ escrita, ...hook, ajudantes, reposDir: '/home/g/repos' });
+    assert.ok(s.permissions.allow.includes('Agent'), `escrita=${escrita}`);
+    const pre = s.hooks.PreToolUse.find((h) => h.matcher === 'Agent|Task');
+    assert.equal(pre.hooks[0].command, `${cmd} || exit 2`);
+    for (const ev of ['PostToolUse', 'PostToolUseFailure']) assert.equal(s.hooks[ev][0].matcher, 'Agent|Task', ev);
+    assert.equal(s.hooks.PostToolUse[0].hooks[0].command, cmd);
+    const sem = configuracaoDaSessao({ escrita, ...hook, reposDir: '/home/g/repos' });
+    assert.ok(!sem.permissions.allow.includes('Agent'));
+    assert.ok(!sem.hooks?.PreToolUse?.some((h) => h.matcher === 'Agent|Task') && !sem.hooks?.PostToolUse);
+  }
+  // O só leitura continua com a trava do Bash junto.
+  assert.ok(configuracaoDaSessao({ ...hook, ajudantes, reposDir: '/r' }).hooks.PreToolUse.some((h) => h.matcher === 'Bash'));
+});
+
 test('o modelo do casamento entende prefixo, glob e comandos compostos', () => {
   assert.equal(regraNega(['Bash(git push:*)'], 'git push origin x'), true);
   assert.equal(regraNega(['Bash(git push:*)'], 'git pushx'), false);

@@ -225,6 +225,14 @@ test('argumentos: leitura usa só Read,Glob,Grep e Skill; escrita usa as tools d
   assert.equal(escrever[escrever.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch');
 });
 
+test('argumentos: com ajudantes, Agent entra no chat com escrita e no só leitura; a esteira não muda', () => {
+  const tools = (o) => { const a = argumentos({ sessao: SESSAO, primeira: true, settings: {}, ...o }); return a[a.indexOf('--tools') + 1]; };
+  assert.equal(tools({ ajudantes: true }), 'Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch,Agent');
+  assert.equal(tools({ ajudantes: true, leitura: true }), 'Read,Glob,Grep,Skill,ToolSearch,Agent');
+  assert.equal(tools({ ajudantes: true, esteira: true }), tools({ esteira: true }));
+  assert.ok(!/Agent/.test(tools({})) && !/Agent/.test(tools({ leitura: true })));
+});
+
 test('argumentos: sem mcpConfig igual a hoje; com mcpConfig põe --mcp-config com o JSON logo depois de --strict-mcp-config', () => {
   const sem = argumentos({ sessao: SESSAO, primeira: true, settings: {} });
   assert.deepEqual(argumentos({ sessao: SESSAO, primeira: true, settings: {}, mcpConfig: null }), sem);
@@ -347,6 +355,9 @@ test('provedor: a chave do OpenCode vai ao filho com a base e o --model; o token
   assert.equal(comProvedor.args[comProvedor.args.indexOf('--model') + 1], 'deepseek-v4.1-flash');
   assert.equal(normal.temChaveApi, false, 'sem provedor a chave do painel segue fora');
   assert.equal(normal.base, null);
+  // Um `haiku` pedido pelo agente iria ao OpenCode com id da Anthropic: o ajudante fica no modelo do provedor, esforço máximo.
+  assert.deepEqual(comProvedor.ajudante, { CLAUDE_CODE_SUBAGENT_MODEL: 'deepseek-v4.1-flash', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_SUBAGENT_EFFORT: 'max' });
+  assert.deepEqual(normal.ajudante, {});
 });
 
 const PAINEL = { XDG_RUNTIME_DIR: '/run/user/1000', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' };
