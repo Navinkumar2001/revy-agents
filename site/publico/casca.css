@@ -158,10 +158,9 @@ html{background:var(--bg)}
 @keyframes osso{to{background-position:-200% 0}}
 .osso.redondo{border-radius:50%}
 .carrega[aria-busy=true]>:not(.osso-tela),.carrega:not([aria-busy=true])>.osso-tela{display:none!important}
-/* Formas do esqueleto: linha da Equipe (a da Revy em destaque), bloco de formulário e linha de lista, com as peças de dentro. */
+/* Formas do esqueleto: bloco de formulário e linha de lista, com as peças de dentro. */
 .osso-pilha{display:grid;gap:12px}
-.osso-bloco{border-radius:16px;border:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
-.osso-bloco{padding:22px;display:grid;gap:12px}
+.osso-bloco{border-radius:16px;border:1px solid color-mix(in srgb,var(--line) 70%,transparent);padding:22px;display:grid;gap:12px}
 .osso-linha{display:flex;align-items:center;gap:14px;padding:8px 0}
 .osso-linha>div{flex:1;min-width:0;display:grid;gap:7px}
 .osso-av{width:40px;height:40px;border-radius:50%;flex:none}

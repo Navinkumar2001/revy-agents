@@ -185,9 +185,9 @@ function devolverNasPessoas(raiz, arquivo, antes, id, depois) {
 const NAO_SUBIU = 'Apagado, mas o gateway não subiu de novo. Confira o painel de serviços.';
 const RECUSA = { criar: 'O gateway recusou o agente novo; nada foi salvo.', salvar: 'O gateway recusou a mudança; nada foi salvo.', aprende: 'O gateway recusou a mudança; nada foi salvo.', apagar: 'O gateway recusou apagar o agente; nada foi apagado.' };
 async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now(), env = process.env, pessoa, etapa }) {
-  etapa('guardar');
   if (acao !== 'criar' && !idValido(id)) throw erro(400, 'Agente inválido.');
   if (acao === 'apagar' && id === REVY) throw erro(400, 'A Revy não se apaga.');
+  etapa('guardar');
   // A ficha da Revy só sabe das contas que mostrou: uma conta que ela não mostrou (sem dona, por exemplo) segue como estava.
   if (acao === 'salvar' && id === REVY && pessoa !== undefined && Array.isArray(dados?.contas)) {
     try { lerConexoes(raiz); } catch { throw erro(409, 'Não consegui ler as conexões (o arquivo de integrações está com erro). Corrija e salve de novo; nada foi salvo.'); }

@@ -55,3 +55,11 @@ test('sem anel: só o texto (o Novo agente põe o anel em volta do retrato)', as
   assert.match(r.innerHTML, /Guardando o agente…/);
   soltar(); await feito;
 });
+
+test('manter: certo, o anel fica até a página trocar; errado, sai como sempre', async (t) => {
+  andamento(t); const r = regiao();
+  await acaoComEtapas(r, async () => 'ok', { primeira: 'Apagando o agente…', manter: true });
+  assert.match(r.innerHTML, /class="anel"/);
+  await assert.rejects(acaoComEtapas(r, async () => { throw new Error('não'); }, { primeira: 'Apagando o agente…', manter: true }));
+  assert.equal(r.innerHTML, '');
+});

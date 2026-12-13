@@ -123,7 +123,7 @@ document.getElementById('apagar-abrir')?.addEventListener('click', () => {
   sim.onclick = async () => {
     const nao = document.getElementById('apagar-nao');
     sim.disabled = nao.disabled = true; msg.textContent = '';
-    try { await acaoComEtapas(document.getElementById('apagar-espera'), (pedido) => enviar('/api/agentes/apagar', csrf, { id, pedido }), { primeira: 'Apagando o agente…' }); location.assign('/'); }
+    try { await acaoComEtapas(document.getElementById('apagar-espera'), (pedido) => enviar('/api/agentes/apagar', csrf, { id, pedido }), { primeira: 'Apagando o agente…', manter: true }); location.assign('/'); }
     catch (e) { msg.textContent = e.message || 'Não foi possível apagar. Tente de novo.'; sim.disabled = nao.disabled = false; }
   };
   dlg.showModal(); document.getElementById('apagar-nao').focus();
