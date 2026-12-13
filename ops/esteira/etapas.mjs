@@ -140,6 +140,9 @@ function textoDoItem(i) {
 }
 
 const DISCORDAR = "use a skill receiving-code-review; se discordar de um achado, não o corrija e termine com a linha `Discordo de R<n>: <motivo>`";
+const RESPONDER_AO_DONO = "Comece respondendo a ele em português simples, em uma ou duas frases, antes de usar qualquer ferramenta: diga o que entendeu e o que vai fazer. " +
+  "Se for só uma pergunta, responda e não mexa em arquivo nenhum. Se for um pedido, faça e termine dizendo o que mudou. " +
+  "Você não manda na main: se ele pedir, arrume o que falta e diga que, quando os testes passarem, é só tocar em Mandar na main.";
 function fimDoRetorno(retorno) {
   const itens = (Array.isArray(retorno.itens) ? retorno.itens : [retorno.itens]).map(textoDoItem).filter(Boolean);
   if (!itens.length) return "";
@@ -150,16 +153,18 @@ function fimDoRetorno(retorno) {
   if (retorno.origem === "decisao") return `O dono decidiu sobre os achados:\n${lista}`;
   if (retorno.origem === "ci") return `O CI da PR quebrou de novo depois de uma nova tentativa. Fim do log dos jobs que falharam:\n${itens.join("\n\n")}`;
   if (retorno.origem === "comentario") return `Comentários na PR para atender:\n${lista}`;
+  if (retorno.origem === "conflito") return `Ainda há conflito com a branch padrão:\n${lista}`;
+  if (retorno.origem === "dono") return `O dono viu o resultado pronto e escreveu na conversa:\n${lista}\n\n${RESPONDER_AO_DONO}`;
   return "";
 }
 
 // As voltas do QA, do Review, da decisão do dono e as da PR (CI e comentários): a fase em que o Dev olha o card inteiro.
-const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario"];
+const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito", "dono"];
 // `retorno`: { origem: "checagem"|"qa"|"review"|"decisao"|"ci"|"comentario", itens, pendente? } (ultimoRetorno). `falha` (texto da checagem)
 // segue valendo como atalho.
 // `cardInteiro`: o Dev já está na fase de QA e Review (quem chama sabe pelos eventos); sem ele, vale a origem do retorno.
 // `instrucoes`: o caminho do INSTRUCOES.md do projeto do card no brain (instrucoesDoProjeto); sem projeto, null.
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos }) {
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos }) {
   const partes = [];
   const skill = ABERTURA[etapa];
   const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
@@ -185,6 +190,11 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
       const fim = r ? fimDoRetorno(r) : "";
       if (fim) partes.push(fim);
     }
+  }
+  if (etapa === "dev" && conflitos?.length) {
+    partes.push("A branch padrão andou e conflita com este card. O servidor já começou a junção neste worktree: resolva os marcadores (<<<<<<<, =======, >>>>>>>) " +
+      "guardando o que os dois lados fizeram, e ajuste este card ao que mudou lá. Não rode git add, commit nem merge: o servidor fecha a junção. Arquivos:\n" +
+      conflitos.map((a) => `- ${a}`).join("\n"));
   }
   return partes.join("\n\n");
 }
@@ -388,17 +398,17 @@ export function lerDiscordancias(textoFinal) {
 
 const verde = (e) => e.tipo === "checagem" && e.dados?.ok === true;
 // Os `dados` do último evento `volta`, a menos que uma checagem verde tenha vindo depois (a volta já foi atendida).
-// Volta da checagem com uma volta do QA, do Review, do dono, do CI ou dos comentários ainda aberta antes dela (nenhuma
+// Volta da checagem (ou do conflito) com uma volta do QA, do Review, do dono, do CI ou dos comentários ainda aberta antes dela (nenhuma
 // verde no meio): essa vai em `pendente`, para o Dev não perder os itens dela.
 export function ultimoRetorno(eventos = []) {
   const i = eventos.findLastIndex((e) => e.tipo === "volta");
   if (i < 0) return null;
   if (eventos.slice(i + 1).some(verde)) return null;
   const dados = eventos[i].dados ?? null;
-  if (dados?.origem !== "checagem") return dados;
+  if (dados?.origem !== "checagem" && dados?.origem !== "conflito") return dados;
   for (let k = i - 1; k >= 0 && !verde(eventos[k]); k--) {
     const e = eventos[k];
-    if (e.tipo === "volta" && DA_CONFERENCIA.includes(e.dados?.origem)) return { ...dados, pendente: e.dados };
+    if (e.tipo === "volta" && e.dados?.origem !== "conflito" && DA_CONFERENCIA.includes(e.dados?.origem)) return { ...dados, pendente: e.dados };
   }
   return dados;
 }

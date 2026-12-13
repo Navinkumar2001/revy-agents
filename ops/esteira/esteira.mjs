@@ -54,6 +54,7 @@ const SEM_REPO = "Escolha o repo do card antes.";
 const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
 const MUDOU = "O card mudou; recarregue.";
 const FECHANDO = "A etapa anterior deste card ainda está fechando. Tente de novo em instantes.";
+const CONFLITO_NA_MAIN = "A main mudou no mesmo lugar que este card e deu conflito. Vou arrumar e testar de novo. Quando ficar pronto, toque em Mandar na main outra vez.";
 const SEM_MAIN = "Este repo não aceita envio direto na main.";
 // Repo sem testes detectáveis (comandosDoCard): o card segue como verde, com este aviso no card e a nota na PR.
 export const SEM_TESTES = "O repo não tem testes (nem script test no package.json, nem alvo test no Makefile): a checagem não rodou nada.";
@@ -66,7 +67,7 @@ const SEM_RERUN = "O gh da VPS não tem permissão para rodar o CI de novo; a fa
 const JA_DECIDIDO = "Esse comentário já foi decidido.";
 const SEM_PR_PRONTA = "O card não está com a PR pronta. O comentário continua aqui; mande atender quando ele voltar.";
 const COMENTARIOS_DEMAIS = "Os comentários desta PR passam do que o gh do servidor lê de uma vez: o vigia não lê esta PR.";
-const DO_VIGIA = ["ci", "comentario"];
+const DO_VIGIA = ["ci", "comentario", "conflito", "dono"]; // voltas de um card que já tem PR
 // Texto de um comentário que vai ao Dev ou à mensagem: cortado para caber no LIMITE_MENSAGEM com o resto da frase.
 const LIMITE_COMENTARIO = 3000;
 const ALCANCE_MS = 60 * 60_000;
@@ -336,9 +337,10 @@ export function criarEsteira({
   // Toda troca de estado do card passa por aqui: o aviso do Telegram sai quando o card ENTRA em pr-pronta ou travou (o estado de
   // antes vem do próprio UPDATE). O card já mudou; o envio não é esperado nem repetido, e a falha vira o evento aviso-falhou.
   const mudar = async (bancoDe, numero, campos, opcoes) => {
-    const r = await mudarComAntes(bancoDe, numero, campos, opcoes);
+    const { calado, ...resto } = opcoes ?? {}; // calado: o card volta a pr-pronta sem novidade (só respondeu ao dono)
+    const r = await mudarComAntes(bancoDe, numero, campos, resto);
     if (!r) return null;
-    if (avisos && r.antes !== r.depois.estado && (r.depois.estado === "pr-pronta" || r.depois.estado === "travou")) {
+    if (avisos && !calado && r.antes !== r.depois.estado && (r.depois.estado === "pr-pronta" || r.depois.estado === "travou")) {
       acompanhar(Promise.resolve().then(() => avisos.depois(r.antes, r.depois)).then(
         (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
         (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
@@ -348,7 +350,7 @@ export function criarEsteira({
   const anotar = (numero, tipo, dados) => evento(banco, numero, tipo, dados).catch((e) => console.error(`esteira: evento ${tipo} do card ${numero} falhou: ${e.message}`));
   const nomesDe = (anexos) => (anexos?.length ? { anexos: anexos.map((a) => ({ nome: basename(a) })) } : {});
   const naConversa = async (card, role, texto, anexos = []) => {
-    try { await conversas.registrar(card.pessoa, { id: card.conversa, agente: card.agente, mensagens: [{ role, texto: mascarar(texto, segredos()), ...nomesDe(anexos) }] }); }
+    try { await conversas.registrar(card.pessoa, { id: card.conversa, agente: card.agente, mensagens: [{ role, texto: mascarar(texto, segredos()), quando: agora(), ...nomesDe(anexos) }] }); }
     catch (e) { console.error(`esteira: conversa do card ${card.numero} não gravou: ${e.message}`); }
   };
 
@@ -459,7 +461,9 @@ export function criarEsteira({
         aoControle: (c) => { entrada.controle = c; },
         aoEvento: (e) => {
           if (!entrada.ouvindo || entrada.encerrada || e.tipo !== "texto") return;
-          entrada.ouvindo = false; acompanhar(naConversa(card, "assistant", e.texto));
+          const fala = turno({ texto: e.texto }).resposta;
+          if (!fala) return;
+          entrada.ouvindo = false; entrada.falou = fala; acompanhar(naConversa(card, "assistant", fala));
         },
       }));
     } finally {
@@ -570,6 +574,11 @@ export function criarEsteira({
           return null;
         }
       }
+      // Card que já tem PR: a padrão pode ter andado e conflitar com ele. A junção fica aberta no worktree para o Dev resolver.
+      const junta = etapa === "dev" && card.pr ? await ciclo.trazerPadrao?.({ conversa: card.conversa }) : null;
+      if (junta?.erro) console.error(`esteira: não conferi o conflito do card ${numero} com a padrão: ${junta.erro}`);
+      const conflitos = junta?.conflitos ?? [];
+      entrada.ouvindo = retorno?.origem === "dono";
       const despacho = randomUUID();
       const sessao = retomar && card.sessao ? card.sessao : randomUUID();
       const gravado = await mudar(banco, numero, { despacho, sessao, retomar: false, etapa, estado: comDono ? "grill" : "fazendo", motivo: null, retomarEm: null }, { despacho: dono });
@@ -589,7 +598,7 @@ export function criarEsteira({
         card: gravado, etapa, pasta, comandos: cmds?.checagem ? { checagem: cmds.checagem, preparo: cmds.preparo } : null, mensagens, retorno, descartados,
         ligadas: ligadasDe(gravado.agente), padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior,
         instrucoes: instrucoesDoProjeto(raiz, gravado.projeto), anexos: anexosDoCard(raiz, numero),
-        ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos) }),
+        ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos }),
       });
       let pedido = texto ?? inicial;
       if (texto && mensagens.length) pedido += `\n\nMensagens do dono:\n${mensagens.map((m) => `- ${m}`).join("\n")}`;
@@ -617,7 +626,8 @@ export function criarEsteira({
     if (resultado?.limite) return porLimite(dono, resultado.limite, despacho);
     if (resultado?.erro) return travar(numero, `O Claude Code terminou com erro: ${resultado.erro}`, despacho);
     const resposta = textoDoResultado(resultado);
-    if (resposta) await naConversa(dono, "assistant", resposta);
+    // A fala que já entrou na hora (a resposta ao dono) não entra de novo quando o turno acaba nela.
+    if (resposta && resposta !== entrada?.falou) await naConversa(dono, "assistant", resposta);
     if (etapa === "dev") return concluirDev(dono, resultado, despacho, entrada);
     const conferencia = etapa === "qa" || etapa === "review";
     if (conferencia) {
@@ -677,6 +687,13 @@ export function criarEsteira({
     const commit = await ciclo.commitarCard({ conversa: card.conversa, resumo: turno(resultado).resumo });
     // Sem o commit, a checagem e o QA olhariam um worktree que o stash do QA ainda pode levar: o card para.
     if (commit?.erro) return travar(numero, `O commit da volta falhou: ${commit.erro}`, despacho);
+    if (commit?.conflitos?.length) return devolver(card, "conflito", commit.conflitos, "ainda há conflito com a main", { despacho });
+    // O dono só perguntou: nada mudou desde o código que já passou na checagem e está na PR. O card volta a ficar pronto.
+    if (card.pr && retorno?.origem === "dono" && commit?.mudou !== true && (await nadaDesdeAPR(card))) {
+      const c = await mudar(banco, numero, { estado: "pr-pronta", motivo: null }, { despacho, calado: true });
+      if (c) await anotar(numero, "respondeu", {});
+      return c;
+    }
     if (discorda.length) {
       // O Dev discorda de achado do Review: sem checagem nesta volta; o card para até o dono decidir cada achado.
       const ids = discorda.map((a) => a.achado);
@@ -723,6 +740,12 @@ export function criarEsteira({
     const atual = await mudar(banco, numero, v.campos, { despacho });
     if (!atual) return null;
     return seguir(atual, "dev", despacho, entrada);
+  }
+
+  async function nadaDesdeAPR(card) {
+    const lidos = await eventos(banco, card.numero), pr = lidos.findLastIndex((e) => e.tipo === "pr");
+    const entregue = lidos.slice(0, pr + 1).findLast((e) => e.tipo === "checagem" && e.dados?.ok === true)?.dados?.cabeca;
+    return Boolean(entregue) && entregue === (await ciclo.cabecaDoCard?.({ conversa: card.conversa }));
   }
 
   // Etapa em segundo plano que passou: a seguinte (QA ou Review) abre na hora, passando a vaga deste card; sem seguinte,
@@ -919,6 +942,13 @@ export function criarEsteira({
     }
   }
 
+  async function fecharPelaPR(card, estado, t) {
+    const fim = estado === "mergeada" ? { estado: "feito", motivo: "merge no GitHub" } : { estado: "cancelado", motivo: "PR fechada no GitHub" };
+    const c = await mudar(banco, card.numero, { ...fim, fim: t }, { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
+    if (c) { vigiados.delete(card.numero); await anotar(card.numero, fim.estado, { motivo: fim.motivo, pr: card.pr }); }
+    return c;
+  }
+
   // PR mergeada ou fechada no GitHub: o card sai de pr-pronta sozinho (senão a limpeza de 7 dias nunca o pega).
   // No máximo uma pergunta ao gh a cada 5 min por card; null (gh falhou) não muda nada.
   async function vigiarFechadas(quando = agora()) {
@@ -934,9 +964,7 @@ export function criarEsteira({
       try {
         const estado = await ciclo.estadoDaPR(card.pr);
         if (estado !== "mergeada" && estado !== "fechada") continue;
-        const fim = estado === "mergeada" ? { estado: "feito", motivo: "merge no GitHub" } : { estado: "cancelado", motivo: "PR fechada no GitHub" };
-        const c = await mudar(banco, card.numero, { ...fim, fim: t }, { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
-        if (c) { vigiados.delete(card.numero); await anotar(card.numero, fim.estado, { motivo: fim.motivo, pr: card.pr }); }
+        await fecharPelaPR(card, estado, t);
       } catch (e) { console.error(`esteira: vigia da PR do card ${card.numero} falhou: ${e?.message ?? e}`); }
     }
   }
@@ -1123,6 +1151,14 @@ export function criarEsteira({
     return feito;
   }
 
+  // Card com a PR pronta volta ao Dev com o que o dono quer. Os freios zeram: quem pediu foi ele. Se a última sessão do card é
+  // do Dev (ele acabou de responder), a conversa continua nela.
+  async function pedirAoDev(card, origem, itens) {
+    const c = await mudar(banco, card.numero, { ...ZERADOS, estado: "na-fila", etapa: "dev", motivo: null, retomarEm: null, retomar: card.etapa === "dev" && Boolean(card.sessao) }, naPR(card));
+    if (c) await anotar(card.numero, "volta", { origem, itens });
+    return c;
+  }
+
   async function mandarNaMain(numero) {
     const card = await exigirEstado(numero, ["pr-pronta"], "Este card não está com a PR pronta.");
     const cliente = lerCliente(raiz);
@@ -1131,6 +1167,13 @@ export function criarEsteira({
     mandando.add(card.numero);
     try {
       const r = await ciclo.mandarNaPadrao({ conversa: card.conversa, cliente });
+      if (r?.conflito) {
+        // A main mudou no mesmo lugar: o agente arruma sozinho e o dono manda de novo quando o card ficar pronto.
+        const c = await pedirAoDev(card, "dono", ["Ele tocou em Mandar na main, mas a main mudou no mesmo lugar e deu conflito. Resolva o conflito."]);
+        if (!c) throw erro(409, MUDOU);
+        await naConversa(card, "assistant", CONFLITO_NA_MAIN);
+        return c;
+      }
       if (!r || r.erro) throw erro(409, r?.erro ?? "Não consegui mandar na main.");
       const c = await mudar(banco, card.numero, { estado: "feito", motivo: `enviado na ${r.main ?? "main"}` }, { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
       if (c) await anotar(card.numero, "main", { main: r.main ?? null, commit: r.commit ?? null, ...(r.aviso && { aviso: r.aviso }) });
@@ -1358,8 +1401,25 @@ export function criarEsteira({
         return responder({ numero, id: aberta.dados.id, respostas: { [PERGUNTA_DO_REPO]: texto.trim() }, anexos });
       }
     }
+    // Com a PR pronta ninguém está rodando: a PR pode já ter sido mergeada; senão a mensagem leva o card de volta ao Dev.
+    if (card.estado === "pr-pronta") {
+      if (mandando.has(numero)) throw erro(409, "Este card já está indo para a main.");
+      const naPagina = card.pr ? await ciclo.estadoDaPR(card.pr) : null;
+      if (naPagina === "mergeada" || naPagina === "fechada") {
+        await fecharPelaPR(card, naPagina, new Date(agora()));
+        throw erro(409, naPagina === "mergeada" ? CARD_FEITO : CARD_CANCELADO);
+      }
+    }
     const copias = guardarAnexos(raiz, numero, anexos);
     const completo = copias.length ? `${texto}\n\nAnexos (abra com Read):\n${copias.map((c) => `- ${c}`).join("\n")}` : texto;
+    if (card.estado === "pr-pronta") {
+      if (!(await pedirAoDev(card, "dono", [completo]))) throw erro(409, MUDOU);
+      await naConversa(card, "user", texto, anexos);
+      return { entregue: false, reaberta: true };
+    }
+    // Travado ou esperando aprovação também não há ninguém lendo: a mensagem vale pelo Retomar e pelo Mudar o plano.
+    if (card.estado === "travou") { await retomar({ numero, texto: completo, fala: texto, anexos }); return { entregue: false, reaberta: true }; }
+    if (card.estado === "spec-para-aprovar") { await pedirMudanca(numero, completo, { fala: texto, anexos }); return { entregue: false, reaberta: true }; }
     const entregue = entregarViva(numero, completo, { agora: jaNaHora === true });
     if (!entregue) await anotar(numero, "mensagem", { texto: completo });
     await naConversa(card, "user", texto, anexos);
@@ -1392,8 +1452,9 @@ export function criarEsteira({
   }
 
   // `etapa`: "produto" muda o spec (e passa de novo pelo Design, se o card tem tela); "design" muda só a tela.
-  async function pedirMudanca(numero, texto, { etapa = "produto" } = {}) {
-    if (typeof texto !== "string" || !texto.trim() || texto.length > LIMITE_MENSAGEM) throw erro(400, "Texto inválido.");
+  // `fala` e `anexos`: o que entra na conversa quando o pedido veio do campo dela (`texto` leva também os caminhos dos anexos).
+  async function pedirMudanca(numero, texto, { etapa = "produto", fala = texto, anexos = [] } = {}) {
+    if (typeof texto !== "string" || !texto.trim() || fala.length > LIMITE_MENSAGEM) throw erro(400, "Texto inválido.");
     if (etapa !== "produto" && etapa !== "design") throw erro(400, "Etapa inválida.");
     const card = await exigirEstado(numero, ["spec-para-aprovar"], "Este card não está esperando aprovação.");
     if (etapa === "design" && !existsSync(join(pastaDeTrabalho(raiz, card.numero), "design.html"))) throw erro(400, "Este card não tem tela para mudar.");
@@ -1402,7 +1463,7 @@ export function criarEsteira({
     const dono = await mudar(banco, card.numero, { despacho }, { despacho: card.despacho });
     if (!dono) throw erro(409, MUDOU);
     await anotar(card.numero, "mensagem", { texto });
-    await naConversa(card, "user", texto);
+    await naConversa(card, "user", fala, anexos);
     return (await iniciar(dono, etapa, { dono: despacho })) ?? (await lerCard(banco, card.numero));
   }
 
@@ -1485,10 +1546,10 @@ export function criarEsteira({
 
   // [Retomar] de um card travado: os freios zeram. Etapa em segundo plano volta à fila (o tique a começa); com o dono, abre
   // na hora. Com discordância aberta, o dono decide os achados antes.
-  async function retomar({ numero, texto = "" }) {
+  async function retomar({ numero, texto = "", fala = null, anexos = [] }) {
     numero = numeroDoCard(numero);
     if (texto == null) texto = "";
-    if (typeof texto !== "string" || texto.length > LIMITE_MENSAGEM) throw erro(400, "Texto inválido.");
+    if (typeof texto !== "string" || (fala ?? texto).length > LIMITE_MENSAGEM) throw erro(400, "Texto inválido.");
     const card = await exigirEstado(numero, ["travou"], "Só um card travado pode ser retomado.");
     const lidos = await eventos(banco, numero);
     if (discordanciasAbertas(lidos).length) throw erro(409, "Decida os achados primeiro.");
@@ -1507,7 +1568,7 @@ export function criarEsteira({
     if (doVigia && !ultimoRetorno(lidos)) await anotar(numero, "volta", doVigia.dados);
     if (texto.trim()) {
       await anotar(numero, "mensagem", { texto: texto.trim() });
-      await naConversa(c, "user", texto.trim());
+      await naConversa(c, "user", (fala ?? texto).trim(), anexos);
     }
     await anotar(numero, "retomado", { etapa, ...(pr && { pr: true }) });
     if (pr) {

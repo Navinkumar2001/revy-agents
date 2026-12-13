@@ -1561,6 +1561,14 @@ function acomodarCabeca(noCard) {
   pane.classList.toggle('com-card', noCard);
   if (noCard) $('orcamento').before(cab); else $('faixa-esteira').before(cab);
 }
+// O relatório do QA e o do Review ficam na conversa na hora em que saíram: o que veio depois aparece embaixo. Sem nada depois
+// (ou com a etapa rodando), ficam na ponta. A fala desenhada ao vivo ainda não tem hora: é mais nova que qualquer relatório.
+function porNaHora(bloco, quando) {
+  const hora = quando ? Date.parse(quando) : NaN;
+  const depois = Number.isFinite(hora) ? [...$('conversa').querySelectorAll(':scope > .cv-msg')].find(m => Number(m.dataset.quando ?? Infinity) > hora) : null;
+  if (!depois) { $('esteira-ponta').append(bloco); return; }
+  bloco.classList.add('es-relatorio'); depois.before(bloco);
+}
 function pintarEsteira() {
   const c = cardAtual, faixa = $('faixa-esteira'), ponta = $('esteira-ponta');
   acomodarCabeca(Boolean(c));
@@ -1574,7 +1582,7 @@ function pintarEsteira() {
   // Botões de confirmação armados num card não passam para outro; os campos só passam dentro do mesmo card.
   if (numeroPintado !== (c?.card.numero ?? null)) { for (const x of timersDeConfirmacao) clearTimeout(x); timersDeConfirmacao.clear(); pedindoMudanca = false; planoEscolhido = null; antes.valores = []; }
   numeroPintado = c?.card.numero ?? null;
-  faixa.hidden = !c; for (const x of [...ponta.children]) x.remove(); ponta.hidden = true;
+  faixa.hidden = !c; for (const x of [...ponta.children, ...$('conversa').querySelectorAll(':scope > .es-relatorio')]) x.remove(); ponta.hidden = true;
   if (!c) { controles(); return; }
   const { card, arquivos, perguntaAberta } = c;
   faixa.innerHTML = faixaHtml(c.etapas, arquivos, arquivoAberto); // escapado em esteira-conversa.mjs
@@ -1609,8 +1617,7 @@ function pintarEsteira() {
   const html = (trecho) => { if (!trecho) return null; const t = document.createElement('template'); t.innerHTML = trecho; return t.content.firstElementChild; };
   const doQa = html(qaHtml({ criterios: c.criterios, prints: c.prints, numero: card.numero, emAndamento: c.etapas?.some(e => e.etapa === 'qa' && e.estado === 'agora') }));
   const doReview = html(achadosHtml(c.achados, { existe: Boolean(arquivos?.review) }));
-  if (doQa) ponta.append(doQa);
-  if (doReview) ponta.append(doReview);
+  for (const [etapa, bloco] of [['qa', doQa], ['review', doReview]]) if (bloco) porNaHora(bloco, c.etapas?.some(e => e.etapa === etapa && e.estado === 'agora') ? null : c.relatorios?.[etapa]);
   // Comentários de terceiros na PR: o texto entra escapado (esteira-conversa.mjs). Decidido, o bloco fica com "Atendido" ou "Ignorado"
   // até o card trocar de tela, mesmo depois de a leitura seguinte já não o listar como pendente.
   const doCard = [...comentariosDecididos].filter(([k]) => k.startsWith(`${card.numero}:`)).map(([, v]) => v);
@@ -1916,7 +1923,7 @@ function aplicarMensagens(id, novo) {
   if (daqui) {
     const novas = mensagensDe(daqui), ambas = Math.min(novas.length, atuais.length);
     const continua = novas.slice(0, ambas).every((m, i) => m.role === atuais[i].role && m.texto === atuais[i].texto);
-    if (!continua) { mostrar(daqui); inicio(); controles(); rolar(true); }
+    if (!continua) { assinaturaCard = ''; mostrar(daqui); inicio(); controles(); rolar(true); }
     else if (novas.length > atuais.length) acrescentar(novas.slice(atuais.length));
   }
   if (mudou) renderHist();
@@ -2389,6 +2396,7 @@ const mensagensDe = (entrada) => entrada.mensagens
   .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }) }));
 function desenharSalva(m) {
   const d = desenhar(m.role, m.texto, false, m.skill, m.anexos, m.custo != null ? { valor: m.custo, modelo: m.modelo } : null);
+  d.dataset.quando = Number.isFinite(m.quando) ? m.quando : 0;
   if (m.resumo) marcarResumo(d);
   if (m.role === 'assistant') { anexarPassos(d, m); anexarAprovacoes(d, m.aprovacoes); }
   return d;
