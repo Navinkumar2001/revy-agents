@@ -21,6 +21,7 @@ import { acaoRotina, estadoRotinas, rotinasLigado } from './rotinas-tela.mjs';
 import { pastaMarcas, salvarContas } from '../../ops/conexoes/composio.mjs';
 import { ligarComposio } from './composio-ligar.mjs';
 import { criarContasComposio, visiveisPara } from './contas-composio.mjs';
+import { paginaDePrints, CSP_DOS_PRINTS } from './prints-do-card.mjs';
 import { lerCliente, moduloLigado } from '../../ops/comum/cliente.mjs';
 import { filaMultipessoa } from '../../ops/empresa/fila-multipessoa.mjs';
 import { whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
@@ -1273,6 +1274,18 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       if (caminho === '/rotinas') {
         if (!rotinasLigado(raiz)) return terminar(404, 'Página não encontrada.');
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê as rotinas.');
+      }
+      // Todos os prints do QA de um card numa página só (sem JavaScript, CSP própria). Só o dono, módulo ligado.
+      const dePrints = /^\/card\/([1-9]\d{0,8})\/prints$/.exec(caminho);
+      if (dePrints) {
+        if (!esteiraLigada()) return terminar(404, 'Página não encontrada.');
+        if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê os prints.');
+        let dados;
+        try { dados = await rotasEsteira.prints(Number(dePrints[1])); } catch (e) { if (e?.status === 404) return terminar(404, 'Card não encontrado.'); throw e; }
+        resposta.setHeader('Content-Type', 'text/html; charset=utf-8');
+        resposta.setHeader('Content-Security-Policy', CSP_DOS_PRINTS);
+        resposta.setHeader('Cache-Control', 'no-store');
+        return terminar(200, paginaDePrints(dados));
       }
       if (caminho === '/quadro') {
         if (!esteiraLigada()) return terminar(404, 'Página não encontrada.');
