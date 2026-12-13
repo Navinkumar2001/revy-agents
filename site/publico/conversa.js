@@ -127,9 +127,9 @@ function controles() {
   pintarModeloDaEsteira();
   if (cardAtual || novo) {
     const escrito = $('pedido').value.trim();
-    // Card terminado não responde mais: o campo fecha e diz o que fazer. Com a pergunta do repo aberta, o que se escreve é a resposta.
-    const fim = cardAtual?.card.estado === 'cancelado' ? 'Card cancelado. Abra uma Nova conversa.' : cardAtual?.card.estado === 'feito' ? 'Card concluído. Abra uma Nova conversa.' : '';
-    $('pedido').placeholder = novo ? 'Novo pedido: o que você quer que eu faça?' : fim || (temPerguntaAberta(conversa) ? 'Escolha acima ou escreva sua resposta…' : 'Escreva para o card…');
+    // Card cancelado não responde mais: o campo fecha e diz o que fazer. Concluído ainda responde e aceita mais pedido. Com a pergunta do repo aberta, o que se escreve é a resposta.
+    const fim = cardAtual?.card.estado === 'cancelado' ? 'Card cancelado. Abra uma Nova conversa.' : '';
+    $('pedido').placeholder = novo ? 'Novo pedido: o que você quer que eu faça?' : fim || (temPerguntaAberta(conversa) ? 'Escolha acima ou escreva sua resposta…' : cardAtual?.card.estado === 'feito' ? 'Pergunte ou peça mais alguma coisa…' : 'Escreva para o card…');
     if (fim) { $('pedido').disabled = true; $('anexar').disabled = true; }
     // O repo não é pré-requisito: o pedido pode nomeá-lo, e sem ele o card pergunta.
     $('enviar').disabled = !podeEscrever || !escrito || subindo || falhou || Boolean(fim);
@@ -1295,7 +1295,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
     if (ocupado) return; ocupado = true;
     try {
       const r = await pedir(`/api/agente/passos?conversa=${id}&desde=${pos}`);
-      pos = r.pos; if (r.eventos.length) { juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); if (tirarDaFila(id, x => jaLeu(x, r.eventos))) trazerResposta(id); }
+      pos = r.pos; if (r.eventos.length) { juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); if (tirarDaFila(id, x => jaLeu(x, r.eventos))) trazerResposta(id); else if (esperandoFala.has(id) && r.eventos.some(e => e.tipo === 'texto')) trazerResposta(id); }
     } catch { /* o próximo ciclo tenta de novo */ } finally { ocupado = false; }
   };
   const pronto = pedir(`/api/agente/passos?conversa=${id}&desde=${retomar ? 'turno' : -1}`).then(r => {
@@ -1306,7 +1306,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
   return {
     estado,
     repintar() { if (card) atualizarCartao(card, dados()); },
-    async parar() { tirarDaFila(id); parado = true; clearInterval(timer); clearInterval(relogioCartao); await pronto; ocupado = false; await puxar(); return estado; },
+    async parar() { tirarDaFila(id); esperandoFala.delete(id); parado = true; clearInterval(timer); clearInterval(relogioCartao); await pronto; ocupado = false; await puxar(); return estado; },
   };
 }
 async function pedir(url, dados, signal) {
@@ -1964,6 +1964,7 @@ async function enviarAoCard(texto, agora = false, daFila = null) {
 // Mensagem mandada com a etapa rodando: fica tracejada, "Na fila", até o agente ler (entre um passo e outro). Esc ou o clique passa
 // na frente: o agente para o que faz e lê já. Não entregue (a etapa está fechando): fica para a próxima.
 const esperandoLeitura = new Map(); // conversa -> [{ el, fim }]
+const esperandoFala = new Set(); // conversas em que ele já leu a mensagem e a primeira fala dele é a resposta
 function marcarNaFila(id, el, entregue) {
   if (!el.isConnected) return;
   const dica = elemento('button', entregue ? 'Na fila · Esc para ele parar e te ouvir' : 'Guardada para a próxima etapa', 'cv-fila-card'); dica.type = 'button'; dica.disabled = !entregue;
@@ -1981,14 +1982,15 @@ function parouParaOuvir(id) {
 // A resposta a quem interrompeu o servidor grava na hora em que ela sai; se a leitura chegar antes da gravação, tenta mais uma vez.
 async function trazerResposta(id) {
   const antes = atuais.length;
-  for (const espera of [200, 1500]) { await new Promise(ok => setTimeout(ok, espera)); if (conversa !== id) return; await recarregarMensagens(); if (atuais.length > antes) return; }
+  for (const espera of [200, 1500]) { await new Promise(ok => setTimeout(ok, espera)); if (conversa !== id) return; await recarregarMensagens(); if (atuais.length > antes) { esperandoFala.delete(id); return; } }
 }
 // Devolve true quando saiu alguma que esperava a resposta dele (Esc).
 function tirarDaFila(id, leu = () => true) {
   let respondeu = false;
   const ficam = (esperandoLeitura.get(id) ?? []).filter(x => {
     if (!leu(x)) return true;
-    respondeu ||= x.parou === true; x.el.classList.remove('ouvindo');
+    respondeu ||= x.parou === true; if (!x.parou) esperandoFala.add(id);
+    x.el.classList.remove('ouvindo');
     x.el.classList.remove('na-fila'); x.el.querySelector('.cv-fila-card')?.remove(); return false;
   });
   if (ficam.length) esperandoLeitura.set(id, ficam); else esperandoLeitura.delete(id);

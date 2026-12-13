@@ -47,7 +47,8 @@ const MAX_REPOS_NA_PERGUNTA = 6;
 // O Claude marca a opção preferida com "(Recommended)" no rótulo; na conversa a marca não aparece.
 const semRecomendada = (t) => t.replace(/\s*\((?:recommended|recomendad[oa])\)/gi, "");
 const CARD_CANCELADO = "Este card foi cancelado. Abra uma Nova conversa para mandar outro pedido.";
-const CARD_FEITO = "Este card já terminou. Abra uma Nova conversa para mandar outro pedido.";
+const CARD_LIMPO = "Este card terminou há mais de uma semana e o trabalho dele já foi guardado. Abra uma Nova conversa para mandar outro pedido.";
+const ESCREVEU_NO_MEIO = "[Painel: o dono escreveu enquanto você trabalha. Antes do próximo passo, responda a ele em texto, em português, em uma ou duas frases: o que entendeu e o que vai fazer. Depois siga o trabalho já contando com isso.]";
 const PAROU_PARA_OUVIR = "[Painel: o dono te interrompeu para ser ouvido. Largue o que estava fazendo. Antes de usar qualquer ferramenta, responda a ele em texto: uma ou duas frases dizendo o que entendeu e o que vai fazer. Depois faça o que ele pediu. Só volte ao trabalho de antes se o pedido dele não mudar isso; se ele pediu para parar, pare e espere.]";
 const JA_TEM_REPO = "Este card já tem repo.";
 const SEM_REPO = "Escolha o repo do card antes.";
@@ -460,6 +461,8 @@ export function criarEsteira({
         aoPergunta: (p) => aoPergunta(card, entrada, p),
         aoControle: (c) => { entrada.controle = c; },
         aoEvento: (e) => {
+          // Mensagem no meio do trabalho: ele a lê quando o passo em curso acaba; a primeira fala depois disso é a resposta.
+          if (entrada.lendo && e.tipo === "passo" && e.fase === "fim") { entrada.lendo = false; entrada.ouvindo = true; return; }
           if (!entrada.ouvindo || entrada.encerrada || e.tipo !== "texto") return;
           const fala = turno({ texto: e.texto }).resposta;
           if (!fala) return;
@@ -688,9 +691,13 @@ export function criarEsteira({
     // Sem o commit, a checagem e o QA olhariam um worktree que o stash do QA ainda pode levar: o card para.
     if (commit?.erro) return travar(numero, `O commit da volta falhou: ${commit.erro}`, despacho);
     if (commit?.conflitos?.length) return devolver(card, "conflito", commit.conflitos, "ainda há conflito com a main", { despacho });
-    // O dono só perguntou: nada mudou desde o código que já passou na checagem e está na PR. O card volta a ficar pronto.
-    if (card.pr && retorno?.origem === "dono" && commit?.mudou !== true && (await nadaDesdeAPR(card))) {
-      const c = await mudar(banco, numero, { estado: "pr-pronta", motivo: null }, { despacho, calado: true });
+    // O dono só perguntou: nenhuma volta mudou o código desde a mensagem dele. O card volta a ser o que era, sem checagem.
+    if (retorno?.origem === "dono" && commit?.mudou === true) await anotar(numero, "mudou", {});
+    const lidos = retorno?.origem === "dono" ? await eventos(banco, numero) : [];
+    const desdeODono = lidos.slice(lidos.findLastIndex((e) => e.tipo === "volta" && e.dados?.origem === "dono") + 1);
+    if (retorno?.origem === "dono" && !desdeODono.some((e) => e.tipo === "mudou")) {
+      const antes = retorno.de === "feito" ? { estado: "feito", motivo: retorno.motivo ?? null, fim: new Date(agora()) } : { estado: "pr-pronta", motivo: null };
+      const c = await mudar(banco, numero, antes, { despacho, calado: true });
       if (c) await anotar(numero, "respondeu", {});
       return c;
     }
@@ -740,12 +747,6 @@ export function criarEsteira({
     const atual = await mudar(banco, numero, v.campos, { despacho });
     if (!atual) return null;
     return seguir(atual, "dev", despacho, entrada);
-  }
-
-  async function nadaDesdeAPR(card) {
-    const lidos = await eventos(banco, card.numero), pr = lidos.findLastIndex((e) => e.tipo === "pr");
-    const entregue = lidos.slice(0, pr + 1).findLast((e) => e.tipo === "checagem" && e.dados?.ok === true)?.dados?.cabeca;
-    return Boolean(entregue) && entregue === (await ciclo.cabecaDoCard?.({ conversa: card.conversa }));
   }
 
   // Etapa em segundo plano que passou: a seguinte (QA ou Review) abre na hora, passando a vaga deste card; sem seguinte,
@@ -1151,11 +1152,11 @@ export function criarEsteira({
     return feito;
   }
 
-  // Card com a PR pronta volta ao Dev com o que o dono quer. Os freios zeram: quem pediu foi ele. Se a última sessão do card é
+  // Card com a PR pronta, ou já concluído, volta ao Dev com o que o dono quer. Concluído, o que ele mudar vira uma PR nova. Os freios zeram: quem pediu foi ele. Se a última sessão do card é
   // do Dev (ele acabou de responder), a conversa continua nela.
   async function pedirAoDev(card, origem, itens) {
-    const c = await mudar(banco, card.numero, { ...ZERADOS, estado: "na-fila", etapa: "dev", motivo: null, retomarEm: null, retomar: card.etapa === "dev" && Boolean(card.sessao) }, naPR(card));
-    if (c) await anotar(card.numero, "volta", { origem, itens });
+    const c = await mudar(banco, card.numero, { ...ZERADOS, estado: "na-fila", etapa: "dev", motivo: null, retomarEm: null, fim: null, retomar: card.etapa === "dev" && Boolean(card.sessao) }, { despacho: card.despacho ?? undefined, de: [card.estado] });
+    if (c) await anotar(card.numero, "volta", { origem, itens, de: card.estado, ...(card.motivo && { motivo: card.motivo }) });
     return c;
   }
 
@@ -1373,11 +1374,15 @@ export function criarEsteira({
     const entrada = vivas.get(numero);
     const controle = entrada && !entrada.encerrada ? entrada.controle : null;
     if (!controle) return false;
-    if (!jaNaHora) return controle.enviar(texto) === true;
+    if (!jaNaHora) {
+      const foi = controle.enviar(`${texto}\n\n${ESCREVEU_NO_MEIO}`) === true;
+      if (foi) entrada.lendo = true;
+      return foi;
+    }
     controle.interromper();
     const entregue = controle.enviar(texto ? `${texto}\n\n${PAROU_PARA_OUVIR}` : PAROU_PARA_OUVIR) === true;
     // A primeira fala dele depois disto é a resposta ao dono: vai para a conversa já, sem esperar o fim da etapa (ver umProcesso).
-    if (entregue) entrada.ouvindo = true;
+    if (entregue) { entrada.ouvindo = true; entrada.lendo = false; }
     return entregue;
   }
   async function entregar(numero, texto) {
@@ -1389,11 +1394,11 @@ export function criarEsteira({
   async function mensagem({ numero, texto, agora: jaNaHora = false, anexos = [] }) {
     numero = numeroDoCard(numero);
     if (typeof texto !== "string" || !texto.trim() || texto.length > LIMITE_MENSAGEM) throw erro(400, "Texto inválido.");
-    const card = await lerCard(banco, numero);
+    let card = await lerCard(banco, numero);
     if (!card) throw erro(404, "Card não encontrado.");
-    // Card terminado não tem quem leia: recusa, em vez de guardar uma mensagem que ninguém responde.
+    // Cancelado, ou concluído e já limpo: não há mais trabalho para retomar. Recusa, em vez de guardar o que ninguém lê.
     if (card.estado === "cancelado") throw erro(409, CARD_CANCELADO);
-    if (card.estado === "feito") throw erro(409, CARD_FEITO);
+    if (card.estado === "feito" && card.limpoEm) throw erro(409, CARD_LIMPO);
     // Com a pergunta do repo aberta, nada mais roda: o que o dono escreve no campo da conversa é a resposta dela.
     if (card.estado === "grill" && card.repo == null) {
       const aberta = (await eventos(banco, numero)).findLast((e) => e.tipo === "pergunta" && String(e.dados?.id ?? "").startsWith(PREFIXO_DO_REPO));
@@ -1401,18 +1406,20 @@ export function criarEsteira({
         return responder({ numero, id: aberta.dados.id, respostas: { [PERGUNTA_DO_REPO]: texto.trim() }, anexos });
       }
     }
-    // Com a PR pronta ninguém está rodando: a PR pode já ter sido mergeada; senão a mensagem leva o card de volta ao Dev.
+    // Com a PR pronta ou o card concluído ninguém está rodando: a mensagem leva o card de volta ao Dev. A PR pode já ter sido
+    // mergeada ou fechada no GitHub sem o vigia ter visto.
     if (card.estado === "pr-pronta") {
       if (mandando.has(numero)) throw erro(409, "Este card já está indo para a main.");
       const naPagina = card.pr ? await ciclo.estadoDaPR(card.pr) : null;
       if (naPagina === "mergeada" || naPagina === "fechada") {
-        await fecharPelaPR(card, naPagina, new Date(agora()));
-        throw erro(409, naPagina === "mergeada" ? CARD_FEITO : CARD_CANCELADO);
+        const fechado = await fecharPelaPR(card, naPagina, new Date(agora()));
+        if (naPagina === "fechada") throw erro(409, CARD_CANCELADO);
+        card = fechado ?? (await lerCard(banco, numero));
       }
     }
     const copias = guardarAnexos(raiz, numero, anexos);
     const completo = copias.length ? `${texto}\n\nAnexos (abra com Read):\n${copias.map((c) => `- ${c}`).join("\n")}` : texto;
-    if (card.estado === "pr-pronta") {
+    if (card.estado === "pr-pronta" || card.estado === "feito") {
       if (!(await pedirAoDev(card, "dono", [completo]))) throw erro(409, MUDOU);
       await naConversa(card, "user", texto, anexos);
       return { entregue: false, reaberta: true };
