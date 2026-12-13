@@ -1701,3 +1701,201 @@ test('esteira: sem rolagem lateral em 390px, com QA e Review abertos e fechados,
   assert.equal(await r.p.locator('.es-review img').count(), 0);
   await foto(r.p, 'qa-review-abertos-390.png');
 });
+
+// ---- Linhas de andamento e fase do servidor (13 dez) ----
+const iso = (ms) => new Date(ms).toISOString();
+const LINHA = (id, texto, ms, link) => ({ id, texto, quando: iso(ms), ...(link && { link }) });
+const comAndamento = (andamento, fase, extra = {}) => { const c = PRONTO({ qa: null, review: null }, { andamento, ...(fase !== undefined && { fase }), ...extra }); return c; };
+const ordemLinhas = (p) => p.locator('#conversa').evaluate((c) => [...c.querySelectorAll(':scope > .cv-msg:not(.digitando), :scope > .es-andamento')].map((x) => x.matches('.es-andamento') ? `> ${x.querySelector('.es-linha-texto').innerText}` : x.innerText.trim().split('\n')[0]));
+
+test('andamento: as linhas ficam na hora delas entre as mensagens, pequenas, sem balão, com a hora na dica e o link', sem, async (t) => {
+  const msgs = [falaT('user', 'Fazer a tela X', AGORA - 3_000_000), falaT('assistant', 'Plano pronto.', AGORA - 2_900_000), falaT('user', 'Pode mandar', AGORA - 1_000_000)];
+  const estado = { card: comAndamento([
+    LINHA('a', 'Rodando os testes do que mudou.', AGORA - 2_800_000), LINHA('b', 'Testes passaram.', AGORA - 2_700_000),
+    LINHA('c', 'Pronto para você ver.', AGORA - 500_000, { texto: 'Ver a PR', url: 'https://github.com/a/b/pull/3' }), LINHA('d', 'Está no ar.', AGORA - 400_000),
+    LINHA('e', 'Link ruim.', AGORA - 300_000, 'https://evil.com/x'),
+  ]) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-andamento').first().waitFor();
+  assert.deepEqual(await ordemLinhas(r.p), ['Fazer a tela X', 'Plano pronto.', '> Rodando os testes do que mudou.', '> Testes passaram.', 'Pode mandar', '> Pronto para você ver.', '> Está no ar.', '> Link ruim.']);
+  const linha = r.p.locator('.es-andamento', { hasText: 'Pronto para você ver.' });
+  assert.match(await linha.getAttribute('title'), /^\d{2}:\d{2}$/);
+  assert.equal(await linha.locator('a').getAttribute('href'), 'https://github.com/a/b/pull/3');
+  assert.equal(await linha.locator('a').innerText(), 'Ver a PR');
+  assert.equal(await r.p.locator('.es-andamento', { hasText: 'Link ruim.' }).locator('a').count(), 0);
+  const estilo = await linha.evaluate((e) => { const s = getComputedStyle(e); return { fundo: s.backgroundColor, borda: s.borderTopWidth, fonte: parseFloat(s.fontSize) }; });
+  assert.deepEqual([estilo.fundo, estilo.borda], ['rgba(0, 0, 0, 0)', '0px']);
+  assert.ok(estilo.fonte <= 13, `fonte ${estilo.fonte}`);
+  const noAr = r.p.locator('.es-andamento.no-ar');
+  assert.equal(await noAr.count(), 1);
+  assert.match(await noAr.innerText(), /✓/);
+  assert.match(await noAr.locator('.es-linha-sinal').evaluate((e) => getComputedStyle(e).color), /^rgb/);
+  assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await r.p.reload(); await r.p.locator('.es-andamento').first().waitFor();
+  assert.equal((await ordemLinhas(r.p)).length, 8);
+  assert.deepEqual(r.erros, []);
+});
+
+test('andamento: mais de 4 linhas seguidas recolhem as antigas em "Ver mais N"; abrir sobrevive às leituras e a nova linha entra', { ...sem, timeout: 90_000 }, async (t) => {
+  const msgs = [falaT('user', 'Fazer a tela X', AGORA - 3_000_000)];
+  const dez = Array.from({ length: 10 }, (_, i) => LINHA(`l${i}`, `Passo ${i + 1} do servidor.`, AGORA - 2_000_000 + i * 1000));
+  const estado = { card: comAndamento(dez) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-andamento-mais').waitFor();
+  const visiveis = () => r.p.locator('.es-andamento:not(.es-andamento-mais):visible').count();
+  assert.equal(await visiveis(), 4);
+  assert.equal((await r.p.locator('.es-andamento-mais').innerText()).trim(), 'Ver mais 6');
+  assert.equal(await r.p.locator('.es-andamento-mais').evaluate((b) => b.getBoundingClientRect().height >= 44 || b.offsetParent !== null), true);
+  assert.equal(await r.p.locator('.es-andamento:visible', { hasText: 'Passo 7 do servidor.' }).count(), 1);
+  assert.equal(await r.p.locator('.es-andamento:visible', { hasText: 'Passo 6 do servidor.' }).count(), 0);
+  await foto(r.p, 'andamento-grupo-recolhido-390.png');
+  await r.p.locator('.es-andamento-mais').click();
+  assert.equal(await visiveis(), 10);
+  assert.equal(await r.p.locator('.es-andamento-mais').getAttribute('aria-expanded'), 'true');
+  tique(estado, comAndamento([...dez, LINHA('l10', 'Passo 11 do servidor.', AGORA - 1_000_000)]));
+  await r.p.locator('.es-andamento', { hasText: 'Passo 11 do servidor.' }).waitFor({ timeout: 8000 });
+  assert.equal(await visiveis(), 11, 'aberto continua aberto');
+  await r.p.locator('.es-andamento-mais').click();
+  assert.equal(await visiveis(), 4);
+  tique(estado, comAndamento([...dez, LINHA('l10', 'Passo 11 do servidor.', AGORA - 1_000_000), LINHA('l11', 'Passo 12 do servidor.', AGORA - 900_000)]));
+  await r.p.locator('.es-andamento', { hasText: 'Passo 12 do servidor.' }).waitFor({ timeout: 8000 });
+  assert.equal(await visiveis(), 4, 'fechado continua fechado');
+  assert.equal((await r.p.locator('.es-andamento-mais').innerText()).trim(), 'Ver mais 8');
+  // Uma mensagem no meio parte o grupo em dois.
+  assert.deepEqual(r.erros, []);
+});
+
+test('andamento: repintar não refaz a animação das linhas que já estavam, nem mexe na rolagem de quem lê no meio', { ...sem, timeout: 90_000 }, async (t) => {
+  const msgs = MUITAS(24, AGORA - 3_000_000);
+  const base = [LINHA('a', 'Rodando os testes do que mudou.', AGORA - 2_990_000), LINHA('b', 'Testes passaram.', AGORA - 2_980_000)];
+  const estado = { card: comAndamento(base) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-andamento').first().waitFor();
+  assert.equal(await r.p.locator('.es-andamento.nova').count(), 0, 'o que já existia ao abrir não anima');
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight / 2; });
+  const y = () => r.p.evaluate(() => { const c = document.getElementById('conversa'), topo = c.getBoundingClientRect().top; const m = [...c.querySelectorAll('.cv-msg')].find((x) => x.getBoundingClientRect().top > topo + 20); return { texto: m.innerText.slice(0, 12), y: Math.round(m.getBoundingClientRect().top) }; });
+  const antes = await y();
+  tique(estado, comAndamento([...base, LINHA('c', 'Pronto para você ver.', AGORA - 2_970_000)]));
+  await r.p.locator('.es-andamento', { hasText: 'Pronto para você ver.' }).waitFor({ timeout: 8000 });
+  assert.equal(await r.p.locator('.es-andamento.nova').count(), 1);
+  assert.equal(await r.p.locator('.es-andamento.nova').innerText().then((x) => /Pronto/.test(x)), true);
+  tique(estado, comAndamento([...base, LINHA('c', 'Pronto para você ver.', AGORA - 2_970_000)], undefined, { avisos: [{ texto: 'aviso', em: iso(Date.now()) }] }));
+  await r.p.locator('.es-avisos').waitFor({ timeout: 8000 });
+  assert.equal(await r.p.locator('.es-andamento.nova').count(), 0, 'a segunda repintura não anima de novo');
+  const depois = await y();
+  assert.equal(depois.texto, antes.texto);
+  assert.ok(Math.abs(depois.y - antes.y) <= 1, `${antes.y} -> ${depois.y}`);
+});
+
+const FASE_VIVA = 'Rodando os testes'; // o texto da fase no servidor (ops/esteira/voz.mjs), com `desde` em ms
+test('fase: o cartão ao vivo mostra o texto e o tempo correndo; a linha igual à fase só aparece quando a fase acaba, sem pisca nem pulo', { ...sem, timeout: 90_000 }, async (t) => {
+  const msgs = MUITAS(24, AGORA - 3_000_000);
+  const FASE = 'Rodando os testes do que mudou.';
+  const linhas = [LINHA('x', 'Entrou na main.', AGORA - 2_990_000), LINHA('f', FASE, Date.now() - 62_000)];
+  const estado = { card: comAndamento(linhas, { nome: 'testes', texto: FASE_VIVA, desde: Date.now() - 62_000 }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('#esteira-ponta .cv-cartao.fase').waitFor();
+  const cartao = r.p.locator('#esteira-ponta .cv-cartao.fase');
+  assert.match(await cartao.innerText(), new RegExp(FASE_VIVA));
+  assert.match(await cartao.locator('.cv-cartao-tempo').innerText(), /^1 min$/);
+  assert.equal(await r.p.locator('.es-andamento', { hasText: FASE }).count(), 0, 'a linha da fase viva não aparece');
+  assert.equal(await r.p.locator('.es-andamento', { hasText: 'Entrou na main.' }).count(), 1);
+  assert.equal(await r.p.getByText(FASE_VIVA).count(), 1, 'a mesma frase uma vez só na tela');
+  assert.equal(await cartao.evaluate((e) => getComputedStyle(e.closest('.es-fala')).animationName), 'none', 'o cartão da fase não entra animado');
+  await foto(r.p, 'fase-viva-390.png');
+  // O tempo anda sem repintar o card.
+  await r.p.waitForFunction(() => /^\d+ s$|^\d+ min$/.test(document.querySelector('#esteira-ponta .cv-cartao.fase .cv-cartao-tempo').textContent));
+  // Rolagem: no fim, fica no fim; no meio, não anda.
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
+  tique(estado, comAndamento([...linhas, LINHA('y', 'Entrou outra mudança.', Date.now() - 30_000)], { nome: 'testes', texto: FASE_VIVA, desde: Date.now() - 64_000 }));
+  await r.p.locator('.es-andamento', { hasText: 'Entrou outra mudança.' }).waitFor({ timeout: 8000 });
+  assert.equal(await noFim(r.p), true, 'quem estava no fim continua no fim');
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight / 2; });
+  const topo = () => r.p.evaluate(() => { const c = document.getElementById('conversa'), t = c.getBoundingClientRect().top; const m = [...c.querySelectorAll('.cv-msg')].find((x) => x.getBoundingClientRect().top > t + 20); return Math.round(m.getBoundingClientRect().top); });
+  const antes = await topo();
+  tique(estado, comAndamento(linhas, { nome: 'testes', texto: FASE_VIVA, desde: Date.now() - 65_000 }, { avisos: [{ texto: 'outra leitura', em: iso(Date.now()) }] }));
+  await r.p.locator('.es-avisos li', { hasText: 'outra leitura' }).waitFor({ timeout: 8000 });
+  assert.equal(await r.p.locator('#esteira-ponta .cv-cartao.fase').count(), 1);
+  assert.ok(Math.abs((await topo()) - antes) <= 1);
+  // A fase acaba: o cartão sai e a linha entra.
+  tique(estado, comAndamento(linhas, null));
+  await r.p.locator('.es-andamento', { hasText: FASE }).waitFor({ timeout: 8000 });
+  assert.equal(await r.p.locator('.cv-cartao.fase').count(), 0);
+  assert.equal(await r.p.getByText(FASE_VIVA).count(), 1);
+  assert.ok(Math.abs((await topo()) - antes) <= 1);
+  assert.deepEqual(r.erros, []);
+});
+
+test('fase: sem etapa viva e sem fase, nada novo; servidor antigo (sem os campos) fica como hoje; conversa sem card não muda', sem, async (t) => {
+  const estado = { card: CARD({}, { estado: 'pr-pronta', etapa: 'review' }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, MENSAGENS_T1()) });
+  await r.p.locator('#faixa-esteira .es-faixa').waitFor(); await r.p.waitForTimeout(300);
+  assert.equal(await r.p.locator('.es-andamento, .cv-cartao.fase').count(), 0);
+  const comum = await abrir(t, `/conversa?agente=desenvolvedor-2&abrir=${ID(8)}`, { largura: 390, altura: 844 });
+  await comum.p.locator('.cv-msg').first().waitFor();
+  assert.equal(await comum.p.locator('.es-andamento, .cv-cartao.fase').count(), 0);
+});
+
+test('fase: com a etapa do agente rodando o cartão dela basta: nenhum cartão de fase', sem, async (t) => {
+  const FASE = 'Rodando os testes do que mudou.';
+  const estado = { card: comAndamento([LINHA('f', FASE, Date.now() - 10_000)], { nome: 'testes', texto: FASE_VIVA, desde: Date.now() - 10_000 }), passos: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando' }] };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, andamento: ETAPA_RODANDO, preparar: comMensagens(estado, MENSAGENS_T1()) });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  await r.p.waitForTimeout(300);
+  assert.equal(await r.p.locator('.cv-cartao.fase').count(), 0);
+});
+
+// As capturas da conversa inteira: do pedido até "Está no ar.", claro e escuro, 390 e 1280 (AGENTE_FOTOS).
+test('capturas: conversa inteira de um card, e com a fase viva', { ...sem, timeout: 120_000 }, async (t) => {
+  if (!FOTOS) return t.skip('sem AGENTE_FOTOS');
+  const m = (min) => AGORA - 3_000_000 + min * 60_000;
+  const msgs = [falaT('user', 'Quero um botão de exportar na lista de clientes.', m(0)), falaT('assistant', 'Entendi. Vou fazer o botão e a exportação em CSV.', m(1)), falaT('assistant', 'O botão está na lista e exporta o que está filtrado.', m(14)), falaT('user', 'Pode mandar para a main.', m(30))];
+  const andamento = [
+    LINHA('1', 'Rodando os testes do que mudou.', m(15)), LINHA('2', 'Um teste falhou. Voltei para arrumar.', m(16)), LINHA('3', 'Rodando os testes do que mudou.', m(18)), LINHA('4', 'Testes passaram.', m(19)),
+    LINHA('5', 'Testando como um usuário.', m(20)), LINHA('6', 'Revisando o código.', m(24)), LINHA('7', 'Pronto para você ver.', m(26), { texto: 'Ver a PR', url: 'https://github.com/a/b/pull/3' }),
+    LINHA('8', 'Entrou na main. Sobe às 14:10.', m(31)), LINHA('9', 'Subindo agora.', m(35)), LINHA('10', 'Está no ar.', m(36)),
+  ];
+  for (const [largura, altura] of [[390, 1500], [1280, 1000]]) for (const tema of ['light', 'dark']) {
+    const estado = { card: comAndamento(andamento, null, { podeMandarNaMain: false, relatorios: { qa: iso(m(21)), review: iso(m(25)) } }) };
+    const r = await abrir(t, DO_CARD, { largura, altura, preparar: comMensagens(estado, msgs) });
+    if (tema === 'dark') { await r.p.emulateMedia({ colorScheme: 'dark' }); await r.p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; }); }
+    await r.p.locator('.es-andamento.no-ar').waitFor();
+    await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
+    await r.p.waitForTimeout(150);
+    await foto(r.p, `conversa-completa-${largura}-${tema}.png`);
+    if (tema === 'light') {
+      const f = { nome: 'checagem', texto: 'Rodando os testes do que mudou.', desde: iso(Date.now() - 95_000) };
+      tique(estado, comAndamento([...andamento.slice(0, 6), LINHA('f', f.texto, Date.now() - 95_000)], f, { podeMandarNaMain: false, relatorios: { qa: iso(m(21)), review: iso(m(25)) } }));
+      await r.p.locator('.cv-cartao.fase').waitFor({ timeout: 8000 });
+      await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
+      await r.p.waitForTimeout(150);
+      await foto(r.p, `fase-viva-${largura}-${tema}.png`);
+    }
+    await r.ctx.close();
+  }
+});
+
+test('fase: da etapa viva para a fase e de volta, só um cartão por vez, sem a linha repetida e sem sair do fim', { ...sem, timeout: 90_000 }, async (t) => {
+  const FASE = 'Rodando os testes do que mudou.', desde = Date.now() - 20_000;
+  const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando' }];
+  const viva = [{ ...ETAPA_RODANDO[0], desde: Date.now() }], andamento = [...viva];
+  const estado = { card: comAndamento([LINHA('f', FASE, desde)], { nome: 'testes', texto: FASE_VIVA, desde }), passos };
+  estado.card.card.estado = 'fazendo'; // card parado não procura etapa nova
+  estado.card.podeMandarNaMain = false;
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, andamento, preparar: comMensagens(estado, MUITAS(24, AGORA - 3_000_000)) });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  assert.equal(await r.p.locator('.cv-cartao.fase').count(), 0);
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
+  andamento.length = 0; // a etapa terminou; o servidor segue trabalhando na fase
+  await r.p.locator('.cv-cartao.fase').waitFor({ timeout: 20_000 });
+  assert.equal(await r.p.locator('.cv-msg.digitando').count(), 0);
+  assert.equal(await r.p.getByText(FASE_VIVA).count(), 1);
+  assert.equal(await noFim(r.p), true);
+  tique(estado, comAndamento([LINHA('f', FASE, desde)], null)); estado.card.card.estado = 'fazendo'; estado.card.podeMandarNaMain = false; // a fase acabou
+  andamento.push(...viva); // outra etapa começa
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor({ timeout: 20_000 });
+  assert.equal(await r.p.locator('.cv-cartao.fase').count(), 0);
+  assert.equal(await r.p.getByText(FASE_VIVA).count(), 1, 'a linha igual à fase fica de fora enquanto a fase vale, e depois entra uma vez só');
+  assert.equal(await r.p.locator('.cv-cartao').count(), 1);
+  assert.deepEqual(r.erros, []);
+});

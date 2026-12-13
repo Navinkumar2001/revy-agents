@@ -69,3 +69,17 @@ test("segredo achado só pelo padrão (sem lista literal): o motivo some, títul
   assert.ok(enviados[0].startsWith("Travou: Título (o/r): "));
   assert.ok(enviados[0].endsWith("https://p.com/conversa?abrir=abc"));
 });
+
+test("dizer: uma linha com o link do card; segredo mascarado; Telegram fora devolve erro sem lançar", async () => {
+  const enviados = [];
+  const a = criarAvisos({ enviarAoDono: async (t) => { enviados.push(t); }, env: { PAINEL_DOMINIO: "p.com" }, segredos: () => ["segredo-muito-longo-123"] });
+  assert.deepEqual(await a.dizer("Está no ar: T\nsegredo-muito-longo-123", "abc"), { enviado: true });
+  assert.equal(enviados.length, 1);
+  assert.doesNotMatch(enviados[0], /\n|segredo-muito-longo-123/);
+  assert.match(enviados[0], /^Está no ar: T .* https:\/\/p\.com\/conversa\?abrir=abc$/);
+  const sem = criarAvisos({ enviarAoDono: async (t) => { enviados.push(t); }, env: {}, segredos: () => [] });
+  await sem.dizer("Oi", "abc");
+  assert.equal(enviados.at(-1), "Oi");
+  const fora = criarAvisos({ enviarAoDono: async () => { throw new Error("Telegram não configurado"); }, env: {}, segredos: () => [] });
+  assert.deepEqual(await fora.dizer("Oi", "abc"), { erro: "Telegram não configurado" });
+});

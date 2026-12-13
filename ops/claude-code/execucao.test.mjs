@@ -497,6 +497,18 @@ test('rodar esteira: interromper seguido de enviar no mesmo tick não fecha o st
   assert.equal(JSON.parse(reg.linhas[2]).message.content, 'outra');
 });
 
+test('rodar esteira: cada result avisa o fim do turno com a última fala dele, e a fala velha não vaza para o turno seguinte', async (t) => {
+  const dir = pasta(t), eventos = [];
+  const fala = (...content) => JSON.stringify({ type: 'assistant', message: { content } });
+  const texto = (x) => ({ type: 'text', text: x }), tool = { type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'ls' } };
+  const linhas = [fala(texto('Pronto.')), RES('Pronto.'), fala(texto('Sobre a sua pergunta: sim.')), fala(tool), RES_ERRO];
+  await rodar(base({ cwd: dir, esteira: true, aoEvento: (e) => eventos.push(e), env: falso({ roteiro: [{ esperarStdin: 'user' }, { escrever: linhas.join('\n') }] }) }));
+  assert.deepEqual(eventos.map((e) => [e.tipo, e.texto ?? null]), [['turno', 'Pronto.'], ['texto', 'Sobre a sua pergunta: sim.'], ['passo', null], ['turno', '']]);
+  // A conversa comum não muda: sem a esteira, o result não vira evento.
+  const f = criarFluxo();
+  assert.deepEqual([fala(texto('Pronto.')), RES('Pronto.')].flatMap((l) => f.linha(l)), []);
+});
+
 test('rodar: silencioMax corta o filho calado; pergunta aberta pausa o relógio', async (t) => {
   const dir = pasta(t);
   await assert.rejects(rodar(base({ cwd: dir, esteira: true, silencioMax: 200, env: falso({ roteiro: [{ esperarStdin: 'user' }, { dormir: 500 }, { escrever: RES() }] }) })), /ficou 30 min sem responder/);

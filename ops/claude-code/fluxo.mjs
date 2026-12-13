@@ -71,7 +71,9 @@ export function fraseDoLimite({ tipo, voltaEm, conta } = {}, { fuso = "America/S
   return `O Claude Code bateu o limite ${TIPOS_DE_LIMITE[tipo] ?? "de uso"} ${onde}.${volta} ${depois}`;
 }
 
-export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
+// `turnos` (só a esteira): cada `result` vira um evento { tipo: "turno", texto }, com a última fala daquele turno ("" se ele falhou ou
+// foi interrompido). É como quem chama sabe que a mensagem escrita no fim de um turno só foi lida no turno seguinte.
+export function criarFluxo({ agora = Date.now, cwd = "", turnos = false } = {}) {
   const abertos = new Map(); // id -> { rotulo, desde }
   let final = null, sessao = null, ultimoTexto = "", pendentes = [], limite = null, janelas = null, usoDaChamada = null;
   // `usage` do `result` soma todas as chamadas do turno (44 chamadas viraram 2,8 milhões); o contexto é o da última.
@@ -129,6 +131,7 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
     } else if (e.type === "result") {
       final = e;
       if (e.api_error === "usage_limit_reached") limite ??= { tipo: null, voltaEm: null };
+      if (turnos) { const falas = pendentes.splice(0); saida.push({ tipo: "turno", texto: e.is_error === true ? "" : falas.at(-1) ?? "" }); }
     }
     return saida;
   }

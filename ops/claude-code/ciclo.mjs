@@ -637,8 +637,10 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       const slug = dest.slug ?? e.slug;
       if (!slug || !podeMandarNaMain(slug, cliente?.esteira)) return RECUSA;
       await commitar(e, resumo);
-      const r = await enviarNaPadrao(e, resumo, { semPR: true });
-      if (r.erro) return r;
+      const enviado = await enviarNaPadrao(e, resumo, { semPR: true });
+      if (enviado.erro) return enviado;
+      // O commit inteiro (40 caracteres) é o que o vigia do deploy compara com o que a VPS já baixou.
+      const r = { ...enviado, commitInteiro: (await exigirWt(e, ["rev-parse", "HEAD"])).trim() };
       let pr = e.pr?.url ?? e.prAberta;
       if (!pr) {
         const l = await executar("gh", ["pr", "list", "--repo", slug, "--head", e.branchRemota ?? e.branch, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
@@ -657,6 +659,16 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const g = await executar("gh", ["pr", "view", String(pr), "--json", "state"], { cwd: raiz, ambiente: GH });
     if (g.status !== 0) return null;
     try { return { OPEN: "aberta", MERGED: "mergeada", CLOSED: "fechada" }[JSON.parse(g.stdout).state] ?? null; } catch { return null; }
+  }
+
+  // Commit que a PR deixou na padrão (merge, squash ou rebase, tanto faz). Sem merge ou com o gh fora: null.
+  async function mergeDaPR(pr) {
+    const g = await executar("gh", ["pr", "view", String(pr), "--json", "state,mergeCommit"], { cwd: raiz, ambiente: GH });
+    if (g.status !== 0) return null;
+    try {
+      const oid = JSON.parse(g.stdout).mergeCommit?.oid;
+      return typeof oid === "string" && /^[0-9a-f]{40}$/i.test(oid) ? { commit: oid } : null;
+    } catch { return null; }
   }
 
   // O gh da VPS enxerga o repo? (hoje não enxerga o AcmeLabs/repo-travado)
@@ -768,5 +780,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, entregarCard, mandarNaPadrao, estadoDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, entregarCard, mandarNaPadrao, estadoDaPR, mergeDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
 }

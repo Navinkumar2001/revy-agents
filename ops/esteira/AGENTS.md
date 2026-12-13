@@ -18,6 +18,9 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `pasta.mjs`: pasta de trabalho do card em `estado/esteira/<numero>/` (fora do git); spec e decisões vão para o workspace.
 - `vigia.mjs`: leitura do GitHub com o gh do servidor (PR, runs, log, comentários); a única escrita é o rerun do CI.
 - `vigia-regras.mjs`: quando repetir o CI ou devolver ao Dev, e quem escreveu cada comentário. Funções puras.
+- `voz.mjs`: os textos que o servidor diz na conversa (`LINHAS`, `LI`) e as fases dele (`FASES`). Viram eventos `andamento` (`dizer`).
+- `situacao.mjs`: o bloco "Situação agora" de todo pedido de etapa (onde roda, PR, estado do deploy). Dev aberto por mensagem do dono, sem conflito,
+  recebe o pedido curto (`pedidoDoDono`, em `etapas.mjs`), sem `/implement`.
 - `avisos.mjs`: uma linha no Telegram quando o card entra em `pr-pronta` ou `travou`.
 - Rotas do painel: `site/servidor/esteira.mjs` (`/api/esteira/*`), só montam respostas; quem decide é `criarEsteira`.
 
@@ -30,8 +33,13 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
   `donosMain` e `orgsBarradas` (`config/cliente.json`) valem só para "Mandar na main".
 - O `claude` roda pelo `ops/claude-code/` (assinatura, nunca chave de API). A esteira nunca faz merge. A PR pronta ainda volta ao Dev pelo vigia (CI vermelho, comentário); os freios só zeram na primeira PR e no Retomar.
 - Comentário de terceiro na PR só entra num pedido de etapa depois do [Atender] do dono, que só vale com o card em `pr-pronta`. O vigia nunca comenta no GitHub.
-- Pergunta sem resposta expira em 30 min (`PRAZO_DA_PERGUNTA`); o dono reabre a etapa com Retomar.
-- Mensagem para card `cancelado` ou `feito` é recusada (409). Com a pergunta do repo aberta, a mensagem é a resposta dela; o repo
+- Pergunta sem resposta expira em 30 min (`PRAZO_DA_PERGUNTA`). Em segundo plano (Dev, QA, Review), ela vai ao Telegram na hora e, no prazo, a esteira
+  segue com a opção recomendada, se cada pergunta tem exatamente uma (`recomendadas`); senão o card trava e o dono reabre a etapa com Retomar.
+  A resposta do dono que chega depois da automática vira mensagem. O painel que reinicia no meio leva isso no pedido (`recadosDaPergunta`).
+- Toda mensagem do dono vira evento `mensagem` com `id`; a fala que a responde grava `respondida` com os `ids`. `pendentes` é a diferença:
+  vai no pedido do próximo processo, e o `atenderParados` (a cada tique) reabre o card pronto ou concluído que parou com uma delas, no máximo
+  duas vezes por mensagem. Evento antigo, sem `id`, nunca reabre card. Toda entrega passa por `oferecer`, que não repete mensagem no mesmo processo.
+- Mensagem para card `cancelado`, ou concluído e já limpo, é recusada (409). Com a pergunta do repo aberta, a mensagem é a resposta dela; o repo
   vale por `dono/nome`, link ou só o nome (achado em `reposUsados` e `ciclo.reposRecentes`).
 - Resposta do dono grava a pergunta e a resposta como falas da conversa (`responder`): a tela mostra a pergunta só enquanto ela está aberta.
 - Anexo do dono é copiado para `anexos/` na pasta do card e listado no pedido de toda etapa (`anexosDoCard`).

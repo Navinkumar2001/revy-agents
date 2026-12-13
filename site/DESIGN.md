@@ -166,6 +166,8 @@ Três raias iguais (Com você, Trabalhando, Na fila) respondem "quem age agora?"
 
 Cada relatório é uma linha recolhida (`.es-recolhe`, raio 14px, 44px de alvo): o sinal ✓ ou ✗ (a única cor), a frase ("QA: 16 de 16 passaram", "Review: 2 problemas para corrigir") e o chevron do plano. Fica na hora em que saiu, entre as mensagens; nunca na ponta. Com falha ou problema grave abre sozinho e mostra só isso, com "Ver todos (n)"; a escolha da pessoa vale por card, etapa e rodada e sobrevive à repintura de 3 s. Sem miniaturas: "Ver prints (12)" fica ao lado da linha, fora do `details`, e abre `/card/<n>/prints` em outra aba. Etapa rodando não desenha bloco: o cartão ao vivo já mostra. O botão de ir ao fim vira "Mensagem nova" quando o conteúdo chega com a pessoa digitando.
 
+O que o servidor faz no card (testes, PR, main, deploy) sai como linha de andamento (`.es-andamento`): 12.5px apagado, sem balão, na coluna do texto do agente e na hora dela. Mais de 5 seguidas recolhem as antigas em "Ver mais N". Só "Está no ar." ganha peso e o ✓ em `--ok`. Enquanto o servidor trabalha, o cartão "Trabalhando" diz a fase, e a linha igual a ela espera a fase acabar.
+
 ### Página de prints (`/card/<n>/prints`)
 
 Uma coluna de até 960px, sempre no tema claro (a página não tem JavaScript, então não há botão de tema). Título do card e "12 prints"; cada print em largura cheia até o tamanho dele, com o nome do critério e Passou ou Falhou em cima, e o sinal com a cor de estado. Falhas primeiro; print citado por dois critérios aparece uma vez com os dois nomes; os que nenhum critério cita vão no fim, em "Outros prints". Sem print ou com a pasta já apagada, uma frase.

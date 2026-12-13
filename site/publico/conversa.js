@@ -12,7 +12,7 @@ import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoCla
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
-import { BOLINHA, bolinhaDoCard, comentarioHtml, esperaDoCard, faixaHtml, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
+import { BOLINHA, bolinhaDoCard, comentarioHtml, esperaDoCard, faixaHtml, faseViva, linhasDeAndamento, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -1572,12 +1572,14 @@ function porNaHora(bloco, quando) {
   const c = $('conversa'), ponta = $('esteira-ponta'), vivo = emCurso.get(conversa)?.pendente;
   const falas = [...c.querySelectorAll(':scope > .cv-msg')], hora = quando ? Date.parse(quando) : NaN;
   let antes;
-  if (Number.isFinite(hora)) antes = falas.find(m => Number(m.dataset.quando ?? -1) > hora);
+  // Os blocos já postos (QA, Review, linhas de andamento) também têm hora: o que chega entra na ordem certa entre eles.
+  if (Number.isFinite(hora)) antes = [...c.querySelectorAll(':scope > .cv-msg, :scope > .es-relatorio[data-quando]')].find(m => Number(m.dataset.quando ?? -1) > hora);
   else {
     const ultima = falas.findLastIndex(m => m.classList.contains('assistant') && !m.classList.contains('pending') && !m.classList.contains('digitando'));
     antes = falas.slice(ultima + 1).find(m => m.classList.contains('user'));
   }
   bloco.classList.add('es-relatorio');
+  if (Number.isFinite(hora)) bloco.dataset.quando = String(hora);
   // A bolha ao vivo não tem hora. Sem fala mais nova, o bloco fica antes dela, a não ser que uma fala já esteja depois dela
   // (a mensagem mandada com a etapa rodando entra embaixo da bolha).
   const vivoNoFim = vivo?.isConnected && !falas.some(m => m.dataset.quando !== undefined && (vivo.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING));
@@ -1601,6 +1603,7 @@ function desenharEsteira() {
   const focada = ponta.contains(document.activeElement) && document.activeElement.matches('.es-opcao') ? document.activeElement.dataset.chave : null;
   // Foco que a repintura apagaria: o campo de mudança (com o cursor), o botão que o abre ou o resumo do plano.
   const ativo = document.activeElement;
+  antes.grupo = ativo?.classList?.contains('es-andamento-mais') ? ativo.dataset.grupo : null;
   const focoNaPonta = ponta.contains(ativo) ? (ativo.matches('.es-mudanca textarea') ? { campo: true, ini: ativo.selectionStart, fim: ativo.selectionEnd } : ativo.dataset?.mudar ? { mudar: ativo.dataset.mudar } : ativo.matches('.es-plano > summary') ? { resumo: true } : null) : null;
   // Botões de confirmação armados num card não passam para outro; os campos só passam dentro do mesmo card.
   if (numeroPintado !== (c?.card.numero ?? null)) { for (const x of timersDeConfirmacao) clearTimeout(x); timersDeConfirmacao.clear(); pedindoMudanca = false; planoEscolhido = null; antes.valores = []; }
@@ -1653,6 +1656,7 @@ function desenharEsteira() {
     const hora = c.relatorios?.[etapa], rodando = c.etapas?.some(e => e.etapa === etapa && e.estado === 'agora');
     if (bloco && !(rodando && !hora)) porNaHora(bloco, hora);
   }
+  pintarAndamento(c);
   // Comentários de terceiros na PR: o texto entra escapado (esteira-conversa.mjs). Decidido, o bloco fica com "Atendido" ou "Ignorado"
   // até o card trocar de tela, mesmo depois de a leitura seguinte já não o listar como pendente.
   const doCard = [...comentariosDecididos].filter(([k]) => k.startsWith(`${card.numero}:`)).map(([, v]) => v);
@@ -1694,8 +1698,9 @@ function desenharEsteira() {
   if (card.estado === 'cancelado') ponta.append(elemento('p', 'Card cancelado.', 'es-nota'));
   if (card.estado === 'feito') ponta.append(elemento('p', 'Card concluído.', 'es-nota'));
   // Com a etapa na tela (emCurso), o cartão dela já mostra o trabalho.
-  const espera = emCurso.has(conversa) ? null : esperaDoCard(card);
-  if (espera) ponta.append(falaDeEspera(espera));
+  // Sem etapa do agente na tela, a fase do servidor (testes, PR, main) também é trabalho: o cartão dela ocupa o lugar do "Começando…".
+  const espera = emCurso.has(conversa) ? null : esperaDoCard(card), fase = emCurso.has(conversa) || espera?.tipo === 'volta' ? null : faseViva(c.fase);
+  if (fase) ponta.append(falaDaFase(fase)); else if (espera) ponta.append(falaDeEspera(espera));
   if (temPerguntaAberta(conversa)) pintarPergunta(ponta, card, perguntaAberta);
   if (card.estado === 'spec-para-aprovar') {
     // Uma fala do agente, sem caixa: a tela vai por link (abre em outra aba) e o plano fica num <details>, aberto só quando não há tela.
@@ -1724,9 +1729,10 @@ function desenharEsteira() {
   if (botoes.childElementCount) ponta.append(botoes);
   ponta.hidden = ponta.childElementCount === 0;
   // A entrada só anima o que é novo: o card se atualiza a cada passo, e repintar a mesma coisa não pode parecer mudança.
-  const cara = JSON.stringify([card.numero, card.estado, perguntaAberta?.id ?? null, temPerguntaAberta(conversa) ? respostasDaPergunta().textos.length : 0, espera?.tipo ?? null]);
+  const cara = JSON.stringify([card.numero, card.estado, perguntaAberta?.id ?? null, temPerguntaAberta(conversa) ? respostasDaPergunta().textos.length : 0, fase ? 'trabalhando' : espera?.tipo ?? null]);
   ponta.classList.toggle('quieta', cara === caraDaPonta); caraDaPonta = cara;
   if (focada) [...ponta.querySelectorAll('.es-opcao')].find(b => b.dataset.chave === focada)?.focus({ preventScroll: true });
+  if (antes.grupo) $('conversa').querySelector(`.es-andamento-mais[data-grupo="${CSS.escape(antes.grupo)}"]`)?.focus({ preventScroll: true });
   if (focoNaPonta?.campo) { const t = ponta.querySelector('.es-mudanca textarea'); if (t) { t.focus({ preventScroll: true }); t.setSelectionRange(focoNaPonta.ini, focoNaPonta.fim); } }
   else if (focoNaPonta?.mudar) ponta.querySelector(`button[data-mudar="${focoNaPonta.mudar}"]`)?.focus({ preventScroll: true });
   else if (focoNaPonta?.resumo) ponta.querySelector('.es-plano > summary')?.focus({ preventScroll: true });
@@ -1778,6 +1784,52 @@ function falaDeEspera({ tipo, texto }) {
   card.dataset.estado = 'trabalhando'; topo.append(elemento('span', 'Trabalhando', 'cv-pilula'), elemento('span', texto, 'cv-cartao-frase'));
   card.append(topo); corpo.replaceChildren(card);
   return fala;
+}
+// A fase do servidor: o mesmo cartão do agente trabalhando, com o texto da fase e o tempo desde que ela começou. Não anima ao
+// entrar: ele toma o lugar do cartão da etapa (ou do "Começando…"), e a troca não pode parecer um piscar.
+function falaDaFase({ texto, desde }) {
+  const { fala, corpo } = falaDoAgente('');
+  fala.classList.add('es-espera', 'fase-viva'); fala.setAttribute('role', 'status');
+  const card = elemento('section', undefined, 'cv-cartao ao-vivo fase'), topo = elemento('div', undefined, 'cv-cartao-topo'), frase = elemento('span', texto, 'cv-cartao-frase');
+  card.dataset.estado = 'trabalhando'; card.dataset.desde = String(desde); frase.title = texto;
+  topo.append(elemento('span', 'Trabalhando', 'cv-pilula'), frase, elemento('span', tempoDoTurno(Date.now() - desde), 'cv-cartao-tempo'));
+  card.append(topo); corpo.replaceChildren(card);
+  return fala;
+}
+setInterval(() => {
+  if (document.hidden) return;
+  for (const card of $('conversa').querySelectorAll('.cv-cartao.fase')) { const t = card.querySelector('.cv-cartao-tempo'), novo = tempoDoTurno(Date.now() - Number(card.dataset.desde)); if (t.textContent !== novo) t.textContent = novo; }
+}, 1000);
+// As linhas de andamento do servidor: pequenas, sem balão, cada uma na hora dela (porNaHora). Mais de 5 seguidas: ficam as 4
+// últimas e as antigas recolhem em "Ver mais N" (nunca por uma linha só). A linha que ainda é a fase viva não entra (o cartão já a diz). A entrada só anima o que chegou depois
+// da primeira pintura do card; o que a pessoa abriu fica aberto na repintura de 3 s.
+const MAX_LINHAS = 4, linhasVistas = new Map(), gruposAbertos = new Set();
+function pintarAndamento(c) {
+  const numero = c.card.numero, lista = linhasDeAndamento(c.andamento, emCurso.has(conversa) ? null : c.fase), vistas = linhasVistas.get(numero);
+  for (const l of lista) {
+    const linha = elemento('div', undefined, 'es-andamento'), texto = elemento('span', l.texto, 'es-linha-texto');
+    linha.dataset.id = l.id; linha.title = l.hora;
+    if (l.noAr) { linha.classList.add('no-ar'); const sinal = elemento('span', '✓', 'es-linha-sinal'); sinal.setAttribute('aria-hidden', 'true'); linha.append(sinal); }
+    linha.append(texto);
+    if (l.link) { const a = elemento('a', l.link.texto, 'es-linha-link'); a.href = l.link.href; if (/^https?:/.test(l.link.href)) { a.target = '_blank'; a.rel = 'noopener noreferrer'; } linha.append(a); }
+    if (vistas && !vistas.has(l.id)) linha.classList.add('nova');
+    porNaHora(linha, new Date(l.ms).toISOString());
+  }
+  linhasVistas.set(numero, new Set(lista.map(l => l.id)));
+  const grupos = []; let atual = [];
+  for (const x of $('conversa').children) { if (x.classList.contains('es-andamento')) atual.push(x); else { if (atual.length) grupos.push(atual); atual = []; } }
+  if (atual.length) grupos.push(atual);
+  for (const g of grupos) {
+    if (g.length <= MAX_LINHAS + 1) continue;
+    const velhas = g.slice(0, g.length - MAX_LINHAS), chave = `${numero}:${g[0].dataset.id}`;
+    const botao = botaoDeAcao('', 'es-relatorio es-andamento-mais', () => {
+      if (gruposAbertos.has(chave)) gruposAbertos.delete(chave); else gruposAbertos.add(chave);
+      pintar();
+    });
+    const pintar = () => { const aberto = gruposAbertos.has(chave); for (const x of velhas) x.hidden = !aberto; botao.textContent = aberto ? 'Ver menos' : `Ver mais ${velhas.length}`; botao.setAttribute('aria-expanded', String(aberto)); };
+    botao.dataset.grupo = chave; pintar();
+    g[0].before(botao);
+  }
 }
 function falaDoAgente(texto) {
   const fala = elemento('div', undefined, 'es-fala'), corpo = elemento('div', undefined, 'cv-corpo');
@@ -1915,7 +1967,7 @@ async function atualizarCard(forcar = false) {
 }
 function definirCard(r, forcar = false) {
   const { csrf: _, ...dados } = r ?? {};
-  const ass = r ? JSON.stringify([dados, esperaDoCard(dados.card)]) : ''; // a espera muda com a hora, sem o card mudar
+  const ass = r ? JSON.stringify([dados, esperaDoCard(dados.card), emCurso.has(conversa)]) : ''; // a espera muda com a hora, e a etapa na tela troca o cartão da fase, sem o card mudar
   const mudouTudo = Boolean(r) !== Boolean(cardAtual);
   cardAtual = r ? dados : null;
   if (r) { cartoes.add(conversa); if (marcarBolinha(conversa, dados.card)) renderHist(); }
