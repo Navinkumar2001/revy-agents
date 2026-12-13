@@ -185,9 +185,9 @@ Uma coluna de até 960px, sempre no tema claro (a página não tem JavaScript, e
 ### Equipe (página inicial)
 
 Uma lista, nas duas colunas e largura de Conexões (`.duas`). Em cima, a Revy, maior: uma superfície quieta (raio 24px,
-sem borda; no claro, sombra macia) que é inteira o link da conversa, com o nome (Sora 28px), a última mensagem (até
-três linhas), a hora, o botão "Conversar" com seta e o personagem inteiro (120px, 88px no celular) embaixo à direita,
-sobre um brilho redondo. A engrenagem fica no canto de cima. Embaixo, uma linha por agente (72px de altura): o círculo
+sem borda; no claro, sombra macia) que é inteira o link da conversa. Só três coisas: o personagem à esquerda (88px,
+64px no celular) sobre um brilho redondo, o nome (Sora 24px) e a última mensagem numa linha com reticências. Sem hora,
+papel ou botão. A engrenagem fica à direita, no meio da altura. Embaixo, uma linha por agente (72px de altura): o círculo
 do rosto (48px), o nome com o papel em cinza ao lado, a última mensagem numa linha só com reticências, a hora à direita
 e o crachá embaixo dela. A linha inteira abre a conversa. "Esperando você" fica ao lado da Revy e, até 1100px, logo
 abaixo dela, antes da lista.

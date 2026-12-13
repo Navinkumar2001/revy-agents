@@ -19,24 +19,18 @@
 #sem-modelo{margin-bottom:16px;padding:14px 16px;border-radius:14px;font-size:14px;line-height:1.5}
 
 /* A Revy: uma superfície quieta, o personagem inteiro embaixo à direita, a última mensagem e o "Conversar"; a engrenagem no canto de cima. */
-.eq-principal{position:relative;min-height:228px;margin-bottom:28px;border-radius:24px;background:var(--surface);transition:background .2s}
+.eq-principal{position:relative;min-height:128px;align-self:start;margin-bottom:28px;border-radius:24px;background:var(--surface);transition:background .2s}
 [data-theme=light] .eq-principal{box-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px -20px rgba(0,0,0,.22)}
 .eq-principal:has(.eq-link:hover){background:color-mix(in srgb,var(--raised) 60%,var(--surface))}
 .eq-revy{position:static;display:block}
-.eq-revy .eq-link{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"nome av" "previa av" "hora av" "ir av";grid-template-rows:auto auto auto 1fr;column-gap:20px;min-height:228px;padding:24px 28px 22px 28px;border-radius:24px}
+.eq-revy .eq-link{display:grid;grid-template-columns:88px minmax(0,1fr);grid-template-areas:"av nome" "av previa";align-content:center;column-gap:20px;row-gap:4px;min-height:0;padding:20px 64px 20px 20px;border-radius:24px}
 .eq-revy .eq-link:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px}
 .eq-revy .eq-nome{grid-area:nome;display:flex;align-items:center;gap:10px;min-width:0;min-height:40px}
-.eq-revy .eq-nome b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:650 28px/1.15 Sora,Manrope,sans-serif;letter-spacing:-.035em}
-.eq-revy .eq-papel{color:var(--muted);font-size:14px;font-weight:550;white-space:nowrap}
-.eq-revy .eq-previa{grid-area:previa;margin-top:10px;max-width:46ch;font-size:16.5px;line-height:1.5;color:var(--ink);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;text-wrap:pretty}
-.eq-revy .eq-previa.eq-faz{color:var(--muted)}
-.eq-revy .eq-hora{grid-area:hora;margin-top:6px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
-.eq-revy .ag-av{grid-area:av;align-self:end;margin-top:40px;border:0;border-radius:50%;background:radial-gradient(closest-side,var(--raised),transparent);overflow:visible}
+.eq-revy .eq-nome b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:650 24px/1.15 Sora,Manrope,sans-serif;letter-spacing:-.035em}
+.eq-revy .eq-previa{grid-area:previa;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;line-height:1.45;color:var(--muted)}
+.eq-revy .ag-av{grid-area:av;width:88px;height:88px;border:0;border-radius:50%;background:radial-gradient(closest-side,var(--raised),transparent);overflow:visible}
 :root:not([data-theme=light]) .eq-revy .ag-av{background:radial-gradient(closest-side,color-mix(in srgb,var(--text) 13%,transparent),transparent)}
-.eq-conversar{grid-area:ir;justify-self:start;align-self:end;display:inline-flex;align-items:center;gap:8px;height:44px;margin-top:18px;padding:0 16px 0 18px;border-radius:12px;background:var(--acao);color:var(--on-accent);font-size:15px;font-weight:650}
-.eq-conversar svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s var(--mola)}
-.eq-revy .eq-link:hover .eq-conversar svg{transform:translateX(3px)}
-.eq-revy .eq-config{position:absolute;top:14px;right:14px;opacity:1}
+.eq-revy .eq-config{position:absolute;top:50%;right:14px;translate:0 -50%;opacity:1}
 
 /* Uma linha por agente: círculo do rosto, nome e papel, a última mensagem (ou o que faz), hora e crachá. */
 .eq-time{display:grid;gap:22px;align-content:start;min-width:0}
@@ -107,10 +101,10 @@
 .card-esperando:hover .ir svg{transform:translateX(3px)}
 
 /* Esqueleto no formato da tela: a Revy (texto e o círculo) e três linhas com o círculo do rosto. */
-.osso-revy{display:flex;justify-content:space-between;gap:20px;padding:28px 24px 24px 28px}
-.osso-revy .osso-pilha{flex:1;align-content:start}
+.osso-revy{display:flex;flex-direction:row-reverse;justify-content:flex-end;align-items:center;gap:20px;padding:20px}
+.osso-revy .osso-pilha{flex:1;align-content:center}
 .osso-revy .osso-titulo{height:28px;width:120px}
-.osso-revy .osso-av{align-self:flex-end}
+.osso-revy .osso-av{align-self:center;width:88px;height:88px}
 .eq-time .osso-tela{display:grid;gap:2px}
 .eq-time .osso-linha{min-height:72px;padding:12px}
 .eq-time .osso-av{width:48px;height:48px}
@@ -127,14 +121,12 @@
   .eq-mais{width:44px;padding:0;justify-content:center}
   .eq-mais span{display:none}
   .eq-principal,.eq-revy .eq-link{min-height:0;border-radius:22px}
-  .eq-revy .eq-link{column-gap:10px;padding:18px 14px 18px 20px}
-  .eq-revy .eq-nome b{font-size:26px}
-  .casa .eq-revy .ag-av{width:88px;height:88px;margin-top:44px}
-  .eq-revy .eq-previa{font-size:16px;margin-top:8px}
-  .eq-conversar{margin-top:16px}
-  .eq-revy .eq-config{top:10px;right:10px}
+  .eq-revy .eq-link{grid-template-columns:64px minmax(0,1fr);column-gap:14px;padding:14px 56px 14px 14px}
+  .eq-revy .eq-nome b{font-size:22px}
+  .casa .eq-revy .ag-av{width:64px;height:64px}
+  .eq-revy .eq-config{right:8px}
   .eq-item:not(.eq-revy) .eq-link{padding:12px 2px 12px 10px;column-gap:12px}
   .casa .eq-grupo h2{padding:0 10px}
   .osso-revy .osso-av.grande{width:84px;height:84px}
 }
-@media(prefers-reduced-motion:reduce){.eq-item,.eq-principal,.eq-mais,.eq-config,.eq-criar,.card-esperando,.eq-conversar svg,.card-esperando .ir svg{transition:none}.eq-revy .eq-link:hover .eq-conversar svg,.card-esperando:hover .ir svg{transform:none}}
+@media(prefers-reduced-motion:reduce){.eq-item,.eq-principal,.eq-mais,.eq-config,.eq-criar,.card-esperando,.card-esperando .ir svg{transition:none}.card-esperando:hover .ir svg{transform:none}}
