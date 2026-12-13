@@ -114,6 +114,8 @@ test('opcoesDoAgente: contas do dono e personagens, sem modelos', async (t) => {
 });
 
 test('GET /api/agentes/opcoes: só o dono', async (t) => {
+  // O token e o endereço da máquina que roda o teste acrescentariam contas.
+  for (const v of ['GITHUB_TOKEN', 'TS_MCP_URL']) { const antes = process.env[v]; delete process.env[v]; t.after(() => { if (antes !== undefined) process.env[v] = antes; }); }
   const raiz = await fixture(t);
   const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
