@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assinaturaDaFalha, checagemDoBrain, rodarChecagem } from "./checagem.mjs";
@@ -68,4 +68,19 @@ test("checagemDoBrain embrulha o portão", async () => {
   assert.equal(r.ok, false);
   assert.match(r.saida, /lint falhou/);
   assert.equal(r.assinatura, assinaturaDaFalha(r.saida));
+});
+
+test("node_modules por atalho: o preparo não esvazia o alvo", async (t) => {
+  const base = mkdtempSync(join(tmpdir(), "atalho-")); t.after(() => rmSync(base, { recursive: true, force: true }));
+  const motor = join(base, "motor"), cwd = join(base, "card");
+  mkdirSync(join(motor, "node_modules", "pg"), { recursive: true }); mkdirSync(cwd);
+  writeFileSync(join(motor, "node_modules", "pg", "index.js"), "");
+  symlinkSync(join(motor, "node_modules"), join(cwd, "node_modules"), "junction");
+  // O mesmo efeito do `npm ci`: esvazia node_modules e instala de novo.
+  writeFileSync(join(cwd, "instalar.mjs"), 'import { mkdirSync, readdirSync, rmSync } from "node:fs"; mkdirSync("node_modules", { recursive: true }); for (const n of readdirSync("node_modules")) rmSync(`node_modules/${n}`, { recursive: true }); mkdirSync("node_modules/novo");');
+  const r = await rodarChecagem({ cwd, preparo: "node instalar.mjs", checagem: "node -e 0" });
+  assert.equal(r.ok, true);
+  assert.equal(existsSync(join(motor, "node_modules", "pg", "index.js")), true);
+  assert.equal(lstatSync(join(cwd, "node_modules")).isSymbolicLink(), false);
+  assert.equal(existsSync(join(cwd, "node_modules", "novo")), true);
 });
