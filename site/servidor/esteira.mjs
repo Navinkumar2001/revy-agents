@@ -136,8 +136,10 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
     const abertas = c.estado === "travou" ? discordanciasAbertas(todos) : [];
     const avisos = todos.filter((e) => e.tipo === "aviso" && typeof e.dados?.texto === "string").slice(-MAX_AVISOS).reverse();
     const segredos = avisos.length ? segredosPadrao() : [];
-    // Quando cada relatório saiu: a tela o põe ali na conversa, e o que veio depois fica embaixo dele.
-    const saiuEm = (etapa) => todos.findLast((e) => e.tipo === etapa || (e.tipo === "volta" && e.dados?.origem === etapa))?.quando ?? null;
+    // Quando cada relatório saiu: a tela o põe ali na conversa, e o que veio depois fica embaixo dele. A rodada é quantas vezes
+    // a etapa fechou: a tela guarda por rodada se o bloco estava aberto, e a rodada nova com falha abre sozinha.
+    const fechos = (etapa) => todos.filter((e) => e.tipo === etapa || (e.tipo === "volta" && e.dados?.origem === etapa));
+    const saiuEm = (etapa) => fechos(etapa).at(-1)?.quando ?? null;
     return {
       card: await resumo(c),
       etapas: etapasDoCard(c, bloco),
@@ -148,7 +150,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       criterios: qa ? lerQa(qa).criterios : [],
       achados: review ? lerReview(review).achados : [],
       prints: pasta ? listarPrints(pasta) : [],
-      relatorios: { qa: saiuEm("qa"), review: saiuEm("review") },
+      relatorios: { qa: saiuEm("qa"), review: saiuEm("review"), rodadaQa: fechos("qa").length, rodadaReview: fechos("review").length },
       discordancias: abertas.map((a) => ({ achado: a.achado, motivo: a.motivo ?? "", local: a.local ?? "", texto: a.texto ?? "" })),
       // Os últimos avisos do card (empate de projeto, conta, skill faltando, sem testes...), do mais novo ao mais velho.
       // Mascarados: um aviso pode trazer a mensagem de erro de um push (publicar no brain), com token na URL.

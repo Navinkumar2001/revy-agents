@@ -537,6 +537,7 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-link:focus-visible,.es-secundario:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 .es-ponta{display:grid;gap:12px;margin:0 0 14px}
 .es-relatorio{margin-bottom:28px}
+.es-relatorio.es-recolhe{margin-bottom:10px}
 .es-caixa{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 .es-titulo{margin:0;font-size:15px;font-weight:650;color:var(--ink)}
 .es-spec,.es-arquivo{display:grid;gap:8px;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
@@ -655,10 +656,26 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .es-criterio.falhou .es-marca-q{color:var(--error)}
 .es-criterio-txt,.es-achado-txt{display:grid;gap:4px;min-width:0;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 .es-evidencia{color:var(--text-muted);font-size:13px}
-.es-prints{display:flex;flex-wrap:wrap;gap:8px}
-.es-print{display:block;border:1px solid var(--line-forte);border-radius:8px;overflow:hidden;background:var(--raised)}
-.es-print:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
-.es-print img{display:block;width:120px;height:80px;object-fit:cover}
+/* QA e Review: uma linha cada, recolhida. A cor fica só no sinal; o chevron é o do plano. O link dos prints mora fora do details,
+   que esconderia o link fechado. */
+.es-recolhe{display:flex;align-items:center;gap:4px;min-width:0;padding:0 8px 0 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.es-recolhe>details{flex:1;min-width:0}
+.es-recolhe summary,.es-simples{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;font-size:14px;font-weight:600;color:var(--ink);cursor:pointer;list-style:none}
+.es-simples{cursor:default}
+.es-recolhe summary::-webkit-details-marker{display:none}
+.es-recolhe summary::after{content:"";flex:none;margin-left:auto;width:7px;height:7px;border:solid var(--text-muted);border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
+.es-recolhe details[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
+.es-recolhe summary:focus-visible,.es-link-prints:focus-visible,.es-ver-todos:focus-visible{outline:2px solid var(--gelo);outline-offset:2px;border-radius:8px}
+.es-sinal{flex:none;width:16px;text-align:center;font-weight:700}
+.es-sinal.ok{color:var(--ok)}
+.es-sinal.falha{color:var(--error)}
+.es-frase{min-width:0;overflow-wrap:anywhere}
+.es-recolhe details[open]{padding-bottom:12px}
+.es-recolhe details[open]>summary{margin-bottom:6px}
+.es-link-prints{flex:none;align-self:flex-start;display:inline-flex;align-items:center;min-height:44px;padding:0 8px;color:var(--text-muted);font-size:13px;font-weight:600;white-space:nowrap;text-decoration:none}
+.es-link-prints:hover{color:var(--ink);text-decoration:underline}
+.es-ver-todos{margin-top:10px;min-height:44px;padding:0 12px;border:1px solid var(--line-forte);border-radius:8px;background:transparent;color:var(--ink);font:600 13px Manrope,system-ui,sans-serif;cursor:pointer}
+.es-ver-todos:hover{background:var(--hover)}
 .es-etiqueta{flex:none;font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
 .es-achado.bloqueante .es-etiqueta{color:var(--error)}
 .es-achado .es-etiqueta{width:92px}

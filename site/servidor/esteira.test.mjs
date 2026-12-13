@@ -251,6 +251,18 @@ test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pa
   assert.deepEqual([est.grill, est.design, est.qa, est.pr], ['feita', 'pulada', 'pulada', 'feita']);
 });
 
+test('card: relatorios traz a hora e quantas vezes cada etapa fechou, contando as voltas que o QA ou o Review mandaram', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'pr-pronta', etapa: 'review', volta: 2, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0, falhas: {} };
+  const ev = (id, quando, tipo, dados = {}) => ({ id, card: 7, quando, tipo, dados });
+  const eventosDoCard = [ev(1, '2026-12-10T10:00:00Z', 'qa'), ev(2, '2026-12-10T10:05:00Z', 'volta', { origem: 'qa' }), ev(3, '2026-12-10T11:00:00Z', 'qa'), ev(4, '2026-12-10T11:30:00Z', 'volta', { origem: 'review' })];
+  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoCard : [linha] }) };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
+  assert.deepEqual(r.relatorios, { qa: '2026-12-10T11:00:00Z', review: '2026-12-10T11:30:00Z', rodadaQa: 3, rodadaReview: 1 });
+});
+
 test('card: o texto dos avisos passa pela máscara de segredos', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };

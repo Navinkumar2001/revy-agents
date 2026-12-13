@@ -45,21 +45,74 @@ test('qaHtml: texto do arquivo entra escapado, nunca como elemento', () => {
   assert.match(html, /✓/);
 });
 
-test('qaHtml: ✓ e ✗, miniaturas só dos prints que existem, os soltos à parte, e vazio escrito', () => {
-  const html = qaHtml({ criterios: [{ numero: 1, passou: true, titulo: 'A', evidencia: 'ev', prints: ['c1.png', 'fantasma.png'] }, { numero: 2, passou: false, titulo: 'B', evidencia: '', prints: [] }], prints: ['c1.png', 'extra.png'], numero: 7 });
-  assert.match(html, /✓/); assert.match(html, /✗/);
-  assert.equal((html.match(/<img /g) ?? []).length, 2);
-  assert.match(html, /src="\/api\/esteira\/print\?numero=7&amp;nome=c1\.png"/);
-  assert.doesNotMatch(html, /fantasma/);
+const CRIT = (n, falham = []) => Array.from({ length: n }, (_, i) => ({ numero: i + 1, passou: !falham.includes(i + 1), titulo: `Critério ${i + 1}`, evidencia: `evidência ${i + 1}`, prints: [`c${i + 1}.png`] }));
+const PRINTS12 = Array.from({ length: 12 }, (_, i) => `p${i + 1}.png`);
+
+test('qaHtml: a linha diz quantos passaram, no singular e no plural, com o sinal à parte', () => {
+  const todos = qaHtml({ criterios: CRIT(16), prints: [], numero: 7 });
+  assert.match(texto(todos), /QA: 16 de 16 passaram/);
+  assert.match(todos, /<details/);
+  assert.doesNotMatch(todos, /<details[^>]*\sopen/);
+  assert.match(texto(qaHtml({ criterios: CRIT(16, [4, 9]), prints: [], numero: 7 })), /✗ QA: 2 de 16 falharam/);
+  assert.match(texto(qaHtml({ criterios: CRIT(16, [4]), prints: [], numero: 7 })), /QA: 1 de 16 falhou/);
+  assert.match(texto(qaHtml({ criterios: CRIT(1), prints: [], numero: 7 })), /QA: 1 de 1 passou/);
+  assert.match(texto(todos), /✓/);
+});
+
+test('qaHtml: aberto só com falha; abre só o que falhou e o botão traz o resto', () => {
+  const falhou = qaHtml({ criterios: CRIT(16, [4, 9]), prints: [], numero: 7 });
+  assert.match(falhou, /<details[^>]*\sopen/);
+  assert.equal((falhou.match(/class="es-criterio /g) ?? []).length, 2);
+  assert.match(falhou, /Critério 4/); assert.doesNotMatch(falhou, /Critério 5/);
+  assert.match(texto(falhou), /Ver todos \(16\)/);
+  const tudo = qaHtml({ criterios: CRIT(16, [4, 9]), prints: [], numero: 7, todos: true });
+  assert.equal((tudo.match(/class="es-criterio /g) ?? []).length, 16);
+  assert.doesNotMatch(tudo, /Ver todos/);
+  const passou = qaHtml({ criterios: CRIT(3), prints: [], numero: 7, aberto: true });
+  assert.match(passou, /<details[^>]*\sopen/);
+  assert.equal((passou.match(/class="es-criterio /g) ?? []).length, 3);
+  assert.doesNotMatch(passou, /Ver todos/);
+  assert.doesNotMatch(qaHtml({ criterios: CRIT(16, [4]), prints: [], numero: 7, aberto: false }), /<details[^>]*\sopen/);
+});
+
+test('qaHtml: sem miniatura; o link dos prints fica fora do details, com o número certo e o total', () => {
+  const html = qaHtml({ criterios: CRIT(16), prints: PRINTS12, numero: 7 });
+  assert.doesNotMatch(html, /<img /);
+  const link = html.match(/<a [^>]*>([^<]*)<\/a>/);
+  assert.match(link[0], /href="\/card\/7\/prints"/); assert.match(link[0], /target="_blank"/); assert.match(link[0], /rel="noopener noreferrer"/);
+  assert.equal(link[1], 'Ver prints (12)');
+  assert.ok(html.indexOf('</details>') < html.indexOf('<a '), 'o link não pode ficar dentro do details');
+  assert.doesNotMatch(qaHtml({ criterios: CRIT(16), prints: [], numero: 7 }), /<a /);
+});
+
+test('qaHtml: texto do arquivo entra escapado; sem critério e sem print não há bloco', () => {
+  const html = qaHtml({ criterios: [{ numero: 1, passou: false, titulo: '<img src=x onerror=alert(1)>', evidencia: '<script>x</script>', prints: [] }], prints: [], numero: 7 });
+  assert.doesNotMatch(html, /<img /); assert.doesNotMatch(html, /<script/);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/); assert.match(html, /&lt;script&gt;/);
   assert.equal(qaHtml({ criterios: [], prints: [], numero: 7 }), '');
 });
 
-test('achadosHtml: bloqueantes primeiro, texto escapado e vazio escrito', () => {
-  const html = achadosHtml([{ id: 'R1', bloqueante: false, local: 'a.js', texto: 'leve' }, { id: 'R2', bloqueante: true, local: 'b.js', texto: '<b>grave</b>' }]);
-  assert.ok(html.indexOf('R2') < html.indexOf('R1'));
-  assert.doesNotMatch(html, /<b>grave/);
+test('achadosHtml: nada grave, problemas para corrigir e nada a corrigir, no singular e no plural', () => {
+  const leve = (id) => ({ id, bloqueante: false, local: 'a.js', texto: 'leve' }), grave = (id) => ({ id, bloqueante: true, local: 'b.js', texto: '<b>grave</b>' });
+  assert.match(texto(achadosHtml([leve('R1'), leve('R2'), leve('R3'), leve('R4'), leve('R5')])), /✓ Review: nada grave, 5 observações/);
+  assert.match(texto(achadosHtml([leve('R1')])), /Review: nada grave, 1 observação(?!s)/);
+  assert.match(texto(achadosHtml([grave('R1'), grave('R2'), leve('R3')])), /✗ Review: 2 problemas para corrigir/);
+  assert.match(texto(achadosHtml([grave('R1')])), /Review: 1 problema para corrigir/);
+  assert.match(texto(achadosHtml([], { existe: true })), /Review: nada a corrigir/);
   assert.equal(achadosHtml([]), '');
-  assert.match(achadosHtml([], { existe: true }), /Sem achados/);
+});
+
+test('achadosHtml: aberto só com problema, que abre sozinho e mostra só eles; texto escapado', () => {
+  const achados = [{ id: 'R1', bloqueante: false, local: 'a.js', texto: 'leve' }, { id: 'R2', bloqueante: true, local: 'b.js', texto: '<b>grave</b>' }];
+  const html = achadosHtml(achados);
+  assert.match(html, /<details[^>]*\sopen/);
+  assert.equal((html.match(/class="es-achado /g) ?? []).length, 1);
+  assert.doesNotMatch(html, /<b>grave/); assert.match(html, /&lt;b&gt;grave/);
+  assert.match(texto(html), /Ver todos \(2\)/);
+  const tudo = achadosHtml(achados, { todos: true });
+  assert.equal((tudo.match(/class="es-achado /g) ?? []).length, 2);
+  assert.ok(tudo.indexOf('R2') < tudo.indexOf('R1'));
+  assert.doesNotMatch(achadosHtml([achados[0]]), /<details[^>]*\sopen/);
 });
 
 test('discordanciaHtml: o motivo do Dev e os dois botões com data-decisao', () => {

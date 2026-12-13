@@ -1149,9 +1149,9 @@ test('esteira: a faixa mostra QA e Review, o bloco QA tem ✓ e ✗ e o texto do
   const faixa = (await r.p.locator('#faixa-esteira .es-faixa').innerText()).replace(/\s+/g, ' ');
   assert.match(faixa, /▸ Testar ○ Conferir/);
   const qa = await r.p.locator('.es-qa').innerText();
-  assert.match(qa, /✓/); assert.match(qa, /✗/);
-  assert.equal(await r.p.locator('.es-qa img').count(), 1);
-  assert.equal(await r.p.locator('.es-qa a.es-print').getAttribute('href'), '/api/esteira/print?numero=7&nome=c1.png');
+  assert.match(qa, /✗\s+QA: 1 de 2 falhou/); // com falha, o bloco abre sozinho e mostra só o que falhou
+  assert.equal(await r.p.locator('.es-qa img').count(), 0);
+  assert.equal(await r.p.locator('.es-qa a.es-link-prints').getAttribute('href'), '/card/7/prints');
   assert.equal(await r.p.evaluate(() => window.__xss), undefined);
   assert.match(qa, /<img src=x/);
   const nomes = await r.p.locator('.es-review .es-achado strong').allInnerTexts();
@@ -1621,4 +1621,83 @@ test('esteira: repintar o card não muda a rolagem de quem está lendo no meio',
   const depois = await marca();
   assert.equal(depois.texto, antes.texto);
   assert.ok(Math.abs(depois.y - antes.y) <= 1, `${antes.y} -> ${depois.y}`);
+});
+
+// ---- QA e Review recolhidos numa linha (13 dez) ----
+const CRITS = (n, falham = []) => Array.from({ length: n }, (_, i) => ({ numero: i + 1, passou: !falham.includes(i + 1), titulo: `O botão ${i + 1} responde ao toque`, evidencia: 'Abri a 390px e toquei no botão.', prints: [`c${i + 1}.png`] }));
+const DOZE_PRINTS = Array.from({ length: 12 }, (_, i) => `c${i + 1}.png`);
+const RODADA = (qa, rodadaQa = 1) => ({ qa: new Date(AGORA - 3_000_000 + rodadaQa * 1000).toISOString(), review: new Date(AGORA - 2_900_000).toISOString(), rodadaQa, rodadaReview: 1, ...qa });
+const comQa = (criterios, rodadaQa = 1, extra = {}) => PRONTO(RODADA({}, rodadaQa), { criterios, prints: DOZE_PRINTS, ...extra });
+const QA_ABERTO = (p) => p.locator('.es-qa details').evaluate((d) => d.open);
+const tique = (estado, card) => { estado.card = card; estado.card.card.atualizado = new Date().toISOString(); };
+
+test('esteira: QA com 12 prints ocupa uma linha, com o link dos prints ao lado', sem, async (t) => {
+  const estado = { card: comQa(CRITS(16)) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, MENSAGENS_T1()) });
+  await r.p.locator('.es-qa').waitFor();
+  const caixa = await r.p.locator('.es-qa').boundingBox();
+  assert.ok(caixa.height <= 56, `altura ${caixa.height}`);
+  assert.equal(await QA_ABERTO(r.p), false);
+  assert.match(await r.p.locator('.es-qa summary').innerText(), /QA: 16 de 16 passaram/);
+  assert.equal(await r.p.locator('.es-qa img').count(), 0);
+  const resumo = await r.p.locator('.es-qa summary').boundingBox(), link = r.p.locator('.es-qa a.es-link-prints');
+  assert.ok(resumo.height >= 44);
+  assert.equal(await link.innerText(), 'Ver prints (12)');
+  assert.ok((await link.boundingBox()).height >= 44);
+  assert.equal(await link.getAttribute('href'), '/card/7/prints');
+  assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await foto(r.p, 'qa-recolhido-390.png');
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: o bloco que a pessoa abriu continua aberto, na mesma posição, depois de três leituras', { ...sem, timeout: 90_000 }, async (t) => {
+  const msgs = MUITAS(14, AGORA - 3_000_000), estado = { card: comQa(CRITS(4)) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-qa summary').click();
+  assert.equal(await QA_ABERTO(r.p), true);
+  const y = () => r.p.locator('.es-qa summary').evaluate((e) => Math.round(e.getBoundingClientRect().top));
+  const antes = await y();
+  for (let i = 0; i < 3; i++) {
+    tique(estado, comQa(CRITS(4), 1, { avisos: [{ texto: `aviso ${i}`, em: new Date().toISOString() }] }));
+    await r.p.locator('.es-avisos li', { hasText: `aviso ${i}` }).waitFor({ timeout: 8000 });
+    assert.equal(await QA_ABERTO(r.p), true, `leitura ${i}`);
+    assert.ok(Math.abs((await y()) - antes) <= 1, `leitura ${i}`);
+  }
+});
+
+test('esteira: o que a pessoa fechou fica fechado; a rodada nova com falha abre sozinha; "Ver todos" mostra o resto', { ...sem, timeout: 90_000 }, async (t) => {
+  const estado = { card: comQa(CRITS(16, [4, 9]), 1) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, MENSAGENS_T1()) });
+  await r.p.locator('.es-qa').waitFor();
+  assert.equal(await QA_ABERTO(r.p), true);
+  assert.equal(await r.p.locator('.es-qa .es-criterio').count(), 2);
+  await foto(r.p, 'qa-falha-aberto-390.png');
+  await r.p.locator('.es-qa .es-ver-todos').click();
+  assert.equal(await r.p.locator('.es-qa .es-criterio').count(), 16);
+  assert.equal(await QA_ABERTO(r.p), true);
+  await r.p.locator('.es-qa summary').click();
+  assert.equal(await QA_ABERTO(r.p), false);
+  tique(estado, comQa(CRITS(16, [4, 9]), 1, { avisos: [{ texto: 'outra leitura', em: new Date().toISOString() }] }));
+  await r.p.locator('.es-avisos li', { hasText: 'outra leitura' }).waitFor({ timeout: 8000 });
+  assert.equal(await QA_ABERTO(r.p), false, 'mesma rodada: continua fechado');
+  tique(estado, comQa(CRITS(16, [2]), 2, { avisos: [{ texto: 'rodada dois', em: new Date().toISOString() }] }));
+  await r.p.locator('.es-avisos li', { hasText: 'rodada dois' }).waitFor({ timeout: 8000 });
+  assert.equal(await QA_ABERTO(r.p), true, 'rodada 2 com falha abre sozinha');
+  assert.match(await r.p.locator('.es-qa summary').innerText(), /QA: 1 de 16 falhou/);
+});
+
+test('esteira: sem rolagem lateral em 390px, com QA e Review abertos e fechados, e o texto de HTML não vira elemento', sem, async (t) => {
+  const achados = [{ id: 'R1', bloqueante: true, local: 'site/publico/um/caminho/muito/comprido/de/arquivo/que/nao/quebra.js:123', texto: '<img src=x onerror="window.__xss=1"> ' + 'palavra '.repeat(30) }];
+  const estado = { card: comQa(CRITS(16, [3]), 1, { achados }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, MENSAGENS_T1()) });
+  await r.p.locator('.es-review').waitFor();
+  const cabe = () => r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.es-recolhe')].every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5));
+  assert.equal(await cabe(), true); // abertos (têm falha)
+  for (const d of await r.p.locator('.es-recolhe summary').all()) await d.click();
+  assert.equal(await cabe(), true); // fechados
+  for (const d of await r.p.locator('.es-recolhe summary').all()) await d.click();
+  assert.equal(await cabe(), true);
+  assert.equal(await r.p.evaluate(() => window.__xss), undefined);
+  assert.equal(await r.p.locator('.es-review img').count(), 0);
+  await foto(r.p, 'qa-review-abertos-390.png');
 });

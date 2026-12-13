@@ -1459,6 +1459,7 @@ const timersDeConfirmacao = new Set();
 const comentariosDecididos = new Map(); // `numero:id` -> { d: comentário, decidido: 'atendido' | 'ignorado' }
 let caraDaPonta = ''; // o que a ponta mostrava na última pintura
 let numeroPintado = null; // card da última pintura da faixa
+const blocosEscolhidos = new Map(); // `numero:etapa:rodada` -> { aberto, todos }: o que a pessoa fez com o QA e o Review
 let planoEscolhido = null; // { numero, aberto }: o que a pessoa fez com o <details> do plano; só vale para o mesmo card
 // `pedindoMudanca`: false, ou a etapa a que o pedido de mudança volta ('produto' ou 'design').
 let cardAtual = null, relogioCard = null, assinaturaCard = '', atualizadoDoCard = null, arquivoAberto = null, pedindoMudanca = false;
@@ -1637,8 +1638,16 @@ function desenharEsteira() {
   if (card.estado === 'travou') ponta.append(elemento('p', `Travou: ${card.motivo || 'sem motivo registrado'}`, 'es-aviso'));
   // QA e Review: os arquivos do card já lidos pelo servidor; o HTML vem escapado de esteira-conversa.mjs.
   const html = (trecho) => { if (!trecho) return null; const t = document.createElement('template'); t.innerHTML = trecho; return t.content.firstElementChild; };
-  const doQa = html(qaHtml({ criterios: c.criterios, prints: c.prints, numero: card.numero }));
-  const doReview = html(achadosHtml(c.achados, { existe: Boolean(arquivos?.review) }));
+  // Aberto ou fechado e "Ver todos" são escolha da pessoa, guardada por card, etapa e rodada: a repintura de 3 s não a desfaz,
+  // e a rodada nova (com falha) começa pelo padrão.
+  const chaveDe = (etapa) => `${card.numero}:${etapa}:${c.relatorios?.[etapa === 'qa' ? 'rodadaQa' : 'rodadaReview'] ?? 1}`;
+  const doQa = html(qaHtml({ criterios: c.criterios, prints: c.prints, numero: card.numero, ...blocosEscolhidos.get(chaveDe('qa')) }));
+  const doReview = html(achadosHtml(c.achados, { existe: Boolean(arquivos?.review), ...blocosEscolhidos.get(chaveDe('review')) }));
+  for (const [etapa, bloco] of [['qa', doQa], ['review', doReview]]) {
+    const chave = chaveDe(etapa), det = bloco?.querySelector('details'); if (!det) continue;
+    det.querySelector('summary').addEventListener('click', () => blocosEscolhidos.set(chave, { ...blocosEscolhidos.get(chave), aberto: !det.open }));
+    det.querySelector('[data-ver-todos]')?.addEventListener('click', () => { blocosEscolhidos.set(chave, { aberto: true, todos: true }); pintarEsteira(); $('conversa').querySelector(`.es-${etapa} summary`)?.focus({ preventScroll: true }); });
+  }
   // Etapa rodando não é bloco (o cartão ao vivo já mostra): só o da rodada anterior, que tem hora, fica no lugar dele.
   for (const [etapa, bloco] of [['qa', doQa], ['review', doReview]]) {
     const hora = c.relatorios?.[etapa], rodando = c.etapas?.some(e => e.etapa === etapa && e.estado === 'agora');
