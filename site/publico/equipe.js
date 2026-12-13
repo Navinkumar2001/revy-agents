@@ -9,33 +9,44 @@ const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: FAZ_REVY, 
 
 const ENGRENAGEM = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/></svg>';
 
-// Uma capa da estante (ou a página da Revy): o link da conversa e o da engrenagem são irmãos, nunca um dentro do outro.
+const SETA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>';
+const MAIS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+const cor = (a) => `cor-${PERSONAGENS.includes(a.personagem) ? a.personagem : 'revy'}`;
+
+// Uma linha da lista (ou a Revy, maior, em cima): o link da conversa e o da engrenagem são irmãos, nunca um dentro do outro.
 function linha(a, n, { destaque = false, configurar = true, agora }) {
   const r = resumo(a, agora);
   const papel = typeof a.papel === 'string' && a.papel ? `<span class="eq-papel">${esc(a.papel)}</span>` : '';
   const hora = r.hora ? `<time class="eq-hora" datetime="${esc(r.quando)}">${esc(r.hora)}</time>` : '';
   const cracha = n ? `<span class="eq-cracha"><span aria-hidden="true">${n}</span><span class="so-leitor">${n} ${n === 1 ? 'pedido esperando' : 'pedidos esperando'} você</span></span>` : '';
   const engrenagem = configurar ? `<a class="eq-config" href="/agente?id=${encodeURIComponent(a.id)}" aria-label="Configurar ${esc(a.nome)}" title="Configurar">${ENGRENAGEM}</a>` : '';
-  return `<${destaque ? 'div' : 'li'} class="eq-item${destaque ? ' eq-revy' : ` cor-${PERSONAGENS.includes(a.personagem) ? a.personagem : 'revy'}`}"><a class="eq-link" href="/conversa?agente=${encodeURIComponent(a.id)}">${avatarHtml(a, destaque ? 240 : 150, 'deco')}<span class="eq-nome"><b>${esc(a.nome)}</b>${papel}</span>${hora}<span class="eq-previa${r.hora ? '' : ' eq-faz'}">${esc(r.texto)}</span>${cracha}${destaque ? '<span class="eq-conversar" aria-hidden="true">Conversar</span>' : ''}</a>${engrenagem}</${destaque ? 'div' : 'li'}>`;
+  const previa = `<span class="eq-previa${r.hora ? '' : ' eq-faz'}">${esc(r.texto)}</span>`;
+  const href = `/conversa?agente=${encodeURIComponent(a.id)}`;
+  if (destaque) return `<div class="eq-item eq-revy ${cor(a)}"><a class="eq-link" href="${href}"><span class="eq-nome"><b>${esc(a.nome)}</b>${papel}${cracha}</span>${previa}${hora}<span class="eq-conversar" aria-hidden="true">Conversar${SETA}</span>${avatarHtml(a, 120, 'deco')}</a>${engrenagem}</div>`;
+  return `<li class="eq-item ${cor(a)}"><a class="eq-link" href="${href}">${avatarHtml(a, 48, 'deco')}<span class="eq-nome"><b>${esc(a.nome)}</b>${papel}</span>${hora}${previa}${cracha}</a>${engrenagem}</li>`;
 }
 
-// Duas partes: a Revy na página do caderno e os outros em capas na estante (soltos primeiro, depois os grupos).
-function listaHtml(agentes, contagem, agora) {
+// Sem nenhum agente além da Revy, a lista convida a criar o primeiro (só o dono cria).
+const CONVITE = `<a class="eq-criar" href="/agentes/novo"><span class="eq-criar-ico">${MAIS}</span><span class="eq-nome"><b>Criar um agente</b></span><span class="eq-previa">Um para cada área: contas, agenda, vendas.</span></a>`;
+const ERRO = '<div class="eq-erro" role="alert"><p>Não deu para carregar a equipe.</p><button type="button" class="acao" id="eq-de-novo">Tentar de novo</button></div>';
+
+// Duas partes: a Revy em cima e os outros em linhas (soltos primeiro, depois os grupos).
+function listaHtml(agentes, contagem, agora, { configurar, falhou }) {
   const { revy, soltos, grupos } = organizar(agentes);
-  const l = (a, extra) => linha(a, contagem[a.id] || 0, { configurar: !soColaborador, agora, ...extra });
-  return {
-    revy: revy ? l(revy, { destaque: true }) : '',
-    estante: (soltos.length ? `<ul class="eq-lista">${soltos.map((a) => l(a)).join('')}</ul>` : '')
-      + grupos.map((g, i) => `<section class="eq-grupo" aria-labelledby="eq-g${i}"><h2 id="eq-g${i}">${esc(g.nome)}</h2><ul class="eq-lista">${g.agentes.map((a) => l(a)).join('')}</ul></section>`).join(''),
-  };
+  const l = (a, extra) => linha(a, contagem[a.id] || 0, { configurar, agora, ...extra });
+  const linhas = (soltos.length ? `<ul class="eq-lista">${soltos.map((a) => l(a)).join('')}</ul>` : '')
+    + grupos.map((g, i) => `<section class="eq-grupo" aria-labelledby="eq-g${i}"><h2 id="eq-g${i}">${esc(g.nome)}</h2><ul class="eq-lista">${g.agentes.map((a) => l(a)).join('')}</ul></section>`).join('');
+  return { revy: revy ? l(revy, { destaque: true }) : '', time: falhou ? ERRO : linhas || (configurar ? CONVITE : '') };
 }
 
+// 403 é o colaborador (vê só a Revy); outra falha é erro de leitura, que a lista mostra com "Tentar de novo".
 async function agentes() {
   try {
     const r = await fetch('/api/agentes', { cache: 'no-store' });
-    if (r.ok) return (await r.json()).agentes;
+    if (r.ok) return { lista: (await r.json()).agentes, falhou: false };
+    return { lista: SO_REVY, falhou: r.status !== 403 };
   } catch {}
-  return SO_REVY; // colaborador (403) ou rede fora: só a Revy
+  return { lista: SO_REVY, falhou: true };
 }
 
 async function pendentes() {
@@ -54,8 +65,7 @@ async function esperandoCards() {
   } catch {}
   return [];
 }
-const SETA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>';
-const VAZIO = '<div class="vazio"><span class="vazio-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><p class="nada">Nada esperando por você.</p><small>Quando um agente precisar de um sim, o pedido aparece aqui.</small></div>';
+const VAZIO = '<div class="vazio"><span class="vazio-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><p class="nada">Nada esperando por você.</p></div>';
 const FRASE_CARD = { aprovar: 'Aprovar spec', pergunta: 'Responder pergunta', travou: 'Travou', comentario: 'Comentário na PR' };
 
 function quando(ms) {
@@ -76,23 +86,33 @@ async function pegarCsrf() { return csrf || (csrf = (await (await fetch('/api/ag
   } catch {}
 })();
 
-const equipe = document.getElementById('equipe'), paginaRevy = document.getElementById('revy'), espera = document.getElementById('espera');
-const [lista, todas, doQuadro] = await esperarTela(() => Promise.all([agentes(), pendentes(), esperandoCards()]));
+const time = document.getElementById('equipe'), paginaRevy = document.getElementById('revy'), espera = document.getElementById('espera');
+const ladoEspera = espera.closest('aside'), ossoTime = time.querySelector('.osso-tela').cloneNode(true);
+let [{ lista, falhou }, todas, doQuadro] = await esperarTela(() => Promise.all([agentes(), pendentes(), esperandoCards()]));
 let abertas = todas;
-const porId = Object.fromEntries(lista.map((a) => [a.id, a]));
+let porId, soColaborador;
 // Só o dono cria agente (e configura): com a lista de verdade o "+" aparece; colaborador (só a Revy) não o vê.
-const soColaborador = lista === SO_REVY;
-document.getElementById('novo-agente').hidden = soColaborador;
+function receber() {
+  porId = Object.fromEntries(lista.map((a) => [a.id, a]));
+  soColaborador = lista === SO_REVY;
+  document.getElementById('novo-agente').hidden = soColaborador;
+}
+receber();
 const dono = (p) => p.agente || 'revy';
+// Os cards do quadro são do agente da esteira (o Desenvolvedor): contam no crachá dele e levam o rosto dele.
+const daEsteira = () => lista.find((a) => a.esteira !== undefined);
 
 function desenhar() {
-  const contagem = {};
+  const contagem = {}, dev = daEsteira();
   for (const p of abertas) contagem[dono(p)] = (contagem[dono(p)] || 0) + 1;
-  const html = listaHtml(lista, contagem, new Date());
-  paginaRevy.innerHTML = html.revy; equipe.innerHTML = html.estante;
-  const cardsEsperando = doQuadro.filter((i) => i && FRASE_CARD[i.tipo]).map((i) => {
+  const cards = doQuadro.filter((i) => i && FRASE_CARD[i.tipo]);
+  if (dev && cards.length) contagem[dev.id] = (contagem[dev.id] || 0) + cards.length;
+  const html = listaHtml(lista, contagem, new Date(), { configurar: !soColaborador, falhou });
+  paginaRevy.innerHTML = html.revy; time.innerHTML = html.time;
+  const cardsEsperando = cards.map((i) => {
     const a = document.createElement('a');
-    a.className = 'aviso vidro card-esperando'; a.href = `/conversa?abrir=${encodeURIComponent(i.conversa ?? '')}`;
+    a.className = `aviso card-esperando${dev ? ` ${cor(dev)}` : ''}`; a.href = `/conversa?abrir=${encodeURIComponent(i.conversa ?? '')}`;
+    if (dev) a.insertAdjacentHTML('beforeend', avatarHtml(dev, 40, 'deco'));
     const q = document.createElement('div'); q.className = 'q';
     const frase = i.tipo === 'aprovar' && i.comTela === true ? 'Aprovar spec e tela' : FRASE_CARD[i.tipo];
     const p = document.createElement('p'); p.textContent = `${frase}: ${i.titulo ?? ''}`;
@@ -105,14 +125,23 @@ function desenhar() {
     const aguarda = alheio && soColaborador; // o colaborador vê o próprio pedido; decidir daria 403
     const titulo = tituloDoPedido(p, a.nome);
     const acoes = aguarda ? `<small>Esperando ${esc(quemDecide(p))} decidir</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">Aceitar</button><button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">Recusar</button>${alheio || p.caminho === 'delegado' ? '' : `<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Abrir conversa</a>`}`;
-    return `<section class="aviso vidro" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 44, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p><div class="acoes">${acoes}</div></div></section>`;
+    return `<section class="aviso ${cor(a)}" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 40, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p><div class="acoes">${acoes}</div></div></section>`;
   }).join('') : (cardsEsperando.length ? '' : VAZIO);
   espera.append(...cardsEsperando);
   const total = abertas.length + cardsEsperando.length, n = document.getElementById('espera-n');
   n.hidden = !total; n.textContent = total; n.setAttribute('aria-label', `${total} ${total === 1 ? 'pedido' : 'pedidos'}`);
+  ladoEspera.classList.toggle('quieto', !total);
   ajustarAvatares();
 }
 desenhar();
+
+// Erro de leitura: "Tentar de novo" lê a equipe outra vez, com o esqueleto no lugar enquanto espera.
+time.addEventListener('click', async (ev) => {
+  if (!ev.target.closest('#eq-de-novo')) return;
+  time.prepend(ossoTime.cloneNode(true)); time.setAttribute('aria-busy', 'true');
+  ({ lista, falhou } = await esperarTela(agentes));
+  receber(); desenhar();
+});
 
 espera.addEventListener('click', async (ev) => {
   const b = ev.target.closest('button[data-id]'); if (!b) return;

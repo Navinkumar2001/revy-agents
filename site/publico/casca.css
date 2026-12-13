@@ -165,9 +165,9 @@ html{background:var(--bg)}
 .osso-linha>div{flex:1;min-width:0;display:grid;gap:7px}
 .osso-av{width:40px;height:40px;border-radius:50%;flex:none}
 .osso-av.grande{width:96px;height:96px}
-/* Cadernos (Equipe e Memória): a capa na estante e as linhas da página. */
-.osso-capa{flex:none;width:236px;height:318px;border-radius:6px 14px 14px 6px}.estante .osso-capa{width:164px;height:196px}
-.osso-tela .caderno{--c:var(--line)}.osso-pagina{align-content:start;padding:34px clamp(20px,3vw,48px)}
+/* Cadernos da Memória: a capa na estante e as linhas da página. */
+.osso-capa{flex:none;width:164px;height:196px;border-radius:6px 14px 14px 6px}
+.osso-tela .caderno{--c:var(--line)}
 .osso-ic{width:40px;height:40px;border-radius:10px;flex:none}
 .osso-titulo{width:min(160px,60%);height:20px}.osso-titulo.grande{width:170px;height:36px}
 .osso-texto{width:70%;height:12px}
