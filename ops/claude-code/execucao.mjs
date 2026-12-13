@@ -33,6 +33,9 @@ export const INTERRUPT_GERA_RESULT = true;
 // Só ganha `result` próprio o pedido inicial e a primeira mensagem depois de um `interrupt`. O `result` traz
 // `queued_turn_count`: num `result` comum ele manda (é o que o claude ainda tem na fila); sem o campo, vale a contagem.
 export const TOOLS_ESTEIRA = `${TOOLS},AskUserQuestion,Agent`;
+// Compactação automática de toda sessão do painel: perto de 400 mil tokens o Claude Code resume a conversa e segue. Sem isto ela só
+// viria perto do 1M do modelo, e cada chamada relê o contexto inteiro. Modelo com janela menor usa a dele. Quem passar o seu valor, ganha.
+export const COMPACTAR_EM = 400_000;
 export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false }) {
   return [
     "-p", ...(esteira ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--verbose",
@@ -42,7 +45,7 @@ export function argumentos({ sessao, primeira, settings, esforco, extraDirs = []
     ...(modelo ? ["--model", modelo] : []),
     ...(sistema ? ["--append-system-prompt", sistema] : []),
     ...(esteira ? ["--permission-prompts", "host", "--permission-prompt-tool", "stdio", "--permission-mode", MODO_DA_ESTEIRA] : ["--permission-mode", "dontAsk", "--permission-prompts", "none"]),
-    "--settings", JSON.stringify(settings ?? {}),
+    "--settings", JSON.stringify({ autoCompactWindow: COMPACTAR_EM, ...settings }),
     ...(primeira ? ["--session-id", sessao] : ["--resume", sessao]),
     ...(esforco ? ["--effort", esforco] : []),
     ...extraDirs.flatMap((d) => ["--add-dir", d]),

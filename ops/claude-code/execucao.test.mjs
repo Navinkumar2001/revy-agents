@@ -15,6 +15,12 @@ const SESSAO = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 function pasta(t) { const p = mkdtempSync(join(tmpdir(), 'cc-')); t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })); return p; }
 const base = (extra = {}) => ({ bin: process.execPath, binArgs: [FALSO], texto: 'oi', sessao: SESSAO, primeira: true, settings: { permissions: { allow: [], deny: [] } }, temSystemdRun: false, ...extra });
 
+test('argumentos: toda sessão compacta aos 400 mil, conversa, só leitura ou etapa; quem passa o seu valor, ganha', () => {
+  const janela = (o) => { const a = argumentos({ sessao: SESSAO, primeira: true, ...o }); return JSON.parse(a[a.indexOf('--settings') + 1]).autoCompactWindow; };
+  for (const o of [{}, { leitura: true }, { esteira: true }, { settings: { permissions: { allow: [] } } }]) assert.equal(janela(o), 400_000);
+  assert.equal(janela({ settings: { autoCompactWindow: 200_000 } }), 200_000);
+});
+
 test('argumentos: sempre sem terminal e sem cartão; primeira mensagem cria a sessão, as outras retomam', () => {
   const a = argumentos({ sessao: SESSAO, primeira: true, settings: { x: 1 }, esforco: 'high' });
   for (const f of ['-p', '--verbose']) assert.ok(a.includes(f), f);
@@ -22,7 +28,7 @@ test('argumentos: sempre sem terminal e sem cartão; primeira mensagem cria a se
   assert.deepEqual(a.slice(a.indexOf('--permission-prompts'), a.indexOf('--permission-prompts') + 2), ['--permission-prompts', 'none']);
   assert.deepEqual(a.slice(a.indexOf('--permission-mode'), a.indexOf('--permission-mode') + 2), ['--permission-mode', 'dontAsk']);
   assert.deepEqual(a.slice(a.indexOf('--session-id'), a.indexOf('--session-id') + 2), ['--session-id', SESSAO]);
-  assert.deepEqual(JSON.parse(a[a.indexOf('--settings') + 1]), { x: 1 });
+  assert.deepEqual(JSON.parse(a[a.indexOf('--settings') + 1]), { autoCompactWindow: 400_000, x: 1 });
   assert.deepEqual(a.slice(a.indexOf('--effort'), a.indexOf('--effort') + 2), ['--effort', 'high']);
   assert.ok(!a.includes('--resume'));
   const b = argumentos({ sessao: SESSAO, primeira: false, settings: {} });
