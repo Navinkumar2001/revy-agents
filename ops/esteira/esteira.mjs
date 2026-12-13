@@ -17,20 +17,20 @@ import { PASTA_SUPERPOWERS } from "../claude-code/superpowers.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { erro } from "../comum/util.mjs";
-import { criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudarComAntes, reposUsados } from "./cards.mjs";
+import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudarComAntes, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./avisos.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
-  COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, lerCriterios, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, pedidoDaEtapa,
+  COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, blocoDeMensagens, lerCriterios, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, notaDeQuemNaoMuda, pedidoDaEtapa,
   pronta, seguinte, semDescartados, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
 import { anexosDoCard, guardarAnexos, apagarPerfilQueSobrou, instrucoesDoProjeto, pastaDeTrabalho, pastasDoNavegador, projetoDoRepo, publicar } from "./pasta.mjs";
 import { numeroDaPR } from "./vigia.mjs";
 import { avaliarCI, separarComentarios } from "./vigia-regras.mjs";
-import { FASES, LINHAS } from "./voz.mjs";
+import { FASES, LI, LINHAS } from "./voz.mjs";
 
 export const OUTRO_CARD = "Outro card está com você agora. Responda ou pare aquele primeiro.";
 export const JA_RESPONDIDA = "Essa pergunta já foi respondida.";
@@ -51,6 +51,9 @@ const CARD_CANCELADO = "Este card foi cancelado. Abra uma Nova conversa para man
 const CARD_LIMPO = "Este card terminou há mais de uma semana e o trabalho dele já foi guardado. Abra uma Nova conversa para mandar outro pedido.";
 const ESCREVEU_NO_MEIO = "[Painel: o dono escreveu enquanto você trabalha. Antes do próximo passo, responda a ele em texto, em português, em uma ou duas frases: o que entendeu e o que vai fazer. Depois siga o trabalho já contando com isso.]";
 const PAROU_PARA_OUVIR = "[Painel: o dono te interrompeu para ser ouvido. Largue o que estava fazendo. Antes de usar qualquer ferramenta, responda a ele em texto: uma ou duas frases dizendo o que entendeu e o que vai fazer. Depois faça o que ele pediu. Só volte ao trabalho de antes se o pedido dele não mudar isso; se ele pediu para parar, pare e espere.]";
+// Vezes que o card parado reabre por uma mesma mensagem. Passou disso (o Dev acaba sem falar nada), a esteira avisa e desiste.
+const MAX_REABERTURAS = 2;
+const PARADOS = ["pr-pronta", "feito", "travou", "spec-para-aprovar"];
 const JA_TEM_REPO = "Este card já tem repo.";
 const SEM_REPO = "Escolha o repo do card antes.";
 const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
@@ -221,6 +224,12 @@ export function discordanciasAbertas(lidos) {
   const decididos = new Set(lidos.slice(i + 1).filter((e) => e.tipo === "decisao").map((e) => e.dados?.achado));
   return (lidos[i].dados?.achados ?? []).filter((a) => !decididos.has(a.achado));
 }
+// As mensagens do dono sem resposta, na ordem em que chegaram. A de versão antiga, sem `id`, não entra: nunca reabre card.
+const respondidasEm = (lidos) => new Set(lidos.filter((e) => e.tipo === "respondida").flatMap((e) => e.dados?.ids ?? []));
+export function pendentes(lidos) {
+  const respondidas = respondidasEm(lidos);
+  return lidos.filter((e) => e.tipo === "mensagem" && e.dados?.id && typeof e.dados.texto === "string" && !respondidas.has(e.dados.id)).map((e) => ({ id: e.dados.id, texto: e.dados.texto }));
+}
 const decisoesDe = (lidos) => lidos.filter((e) => e.tipo === "decisao").map((e) => e.dados ?? {});
 // Os achados que o dono descartou, no formato do review (o casamento é por local + texto, etapas.semDescartados).
 const descartadosDe = (lidos) => decisoesDe(lidos).filter((x) => x.decisao === "descartar")
@@ -360,10 +369,85 @@ export function criarEsteira({
     try { return await fn(); } finally { if (fases.get(numero) === f) fases.delete(numero); }
   }
   const nomesDe = (anexos) => (anexos?.length ? { anexos: anexos.map((a) => ({ nome: basename(a) })) } : {});
+  // true se a fala entrou: só ela vale como resposta ao dono.
   const naConversa = async (card, role, texto, anexos = []) => {
-    try { await conversas.registrar(card.pessoa, { id: card.conversa, agente: card.agente, mensagens: [{ role, texto: mascarar(texto, segredos()), quando: agora(), ...nomesDe(anexos) }] }); }
-    catch (e) { console.error(`esteira: conversa do card ${card.numero} não gravou: ${e.message}`); }
+    try { await conversas.registrar(card.pessoa, { id: card.conversa, agente: card.agente, mensagens: [{ role, texto: mascarar(texto, segredos()), quando: agora(), ...nomesDe(anexos) }] }); return true; }
+    catch (e) { console.error(`esteira: conversa do card ${card.numero} não gravou: ${e.message}`); return false; }
   };
+
+  // As mensagens do dono dentro de uma rodada. `noPedido`: ids que foram no texto que abriu o processo. `espera`: chegaram antes de
+  // ele abrir. `enviadas`: entraram no meio. `aLer`: enviadas que o modelo ainda não leu. `lidas`: lidas e sem resposta; a próxima
+  // fala responde a todas. `dadas`: todas as que este processo já recebeu, para nenhuma ir duas vezes. `ouvindo`: a próxima fala
+  // vai para a conversa mesmo sem mensagem. `interrompida`: o turno foi cortado, o que vier dele não é resposta. `turnoFechado`: o
+  // último turno acabou e nada veio depois: o que está em `lidas` não foi lido. `gravando`: as falas em fila, na ordem.
+  const ouvidos = () => ({
+    noPedido: [], espera: [], enviadas: [], aLer: [], lidas: [], dadas: new Set(), ouvindo: false, interrompida: false, turnoFechado: false, ditas: new Set(), gravando: null,
+  });
+
+  function mandar(entrada, m, jaNaHora = false) {
+    const nota = notaDeQuemNaoMuda(entrada.etapa);
+    if (jaNaHora) entrada.controle.interromper();
+    if (entrada.controle.enviar(`${m.texto}\n\n${jaNaHora ? PAROU_PARA_OUVIR : ESCREVEU_NO_MEIO}${nota}`) !== true) return false;
+    if (jaNaHora) entrada.interrompida = true;
+    entrada.dadas.add(m.id); entrada.enviadas.push(m); entrada.aLer.push(m.id);
+    return true;
+  }
+
+  // A mensagem para a rodada viva do card, se houver: true se o processo já a tem. Com ele ainda abrindo, ela espera e entra quando
+  // abrir. Pode ser chamada de novo com a mesma mensagem (antes e depois de gravar o evento): ela entra uma vez.
+  function oferecer(numero, m, jaNaHora = false) {
+    const entrada = vivas.get(numero);
+    if (!entrada?.dadas || entrada.encerrada) return false;
+    if (entrada.dadas.has(m.id)) return true;
+    if (entrada.controle) return mandar(entrada, m, jaNaHora);
+    if (!entrada.espera.some((x) => x.id === m.id)) entrada.espera.push(m);
+    return false;
+  }
+
+  // Grava a mensagem e a entrega a quem puder ler. O evento entra entre as duas ofertas: a rodada que nascer no meio ou o lê nos
+  // eventos, ou recebe a segunda oferta.
+  async function receber(numero, m, jaNaHora = false) {
+    const entregue = oferecer(numero, m, jaNaHora);
+    const dados = { id: m.id, texto: m.texto, entregue };
+    // Já entregue, o erro de banco não vira erro para o dono: ele mandaria de novo o que o agente já leu.
+    if (entregue) await anotar(numero, "mensagem", dados); else await evento(banco, numero, "mensagem", dados);
+    return entregue || oferecer(numero, m, jaNaHora);
+  }
+
+  // Uma fala do agente na conversa, na ordem, com a marca das mensagens que ela responde. Se a conversa não gravou, elas seguem
+  // sem resposta.
+  function falar(card, entrada, fala, ids) {
+    entrada.ditas.add(fala);
+    const antes = entrada.gravando;
+    entrada.gravando = acompanhar((async () => {
+      await antes;
+      if (await naConversa(card, "assistant", fala)) { if (ids.length) await anotar(card.numero, "respondida", { ids }); }
+      else { entrada.ditas.delete(fala); entrada.lidas.unshift(...ids); }
+    })());
+  }
+
+  // Os eventos do processo. A mensagem do meio do trabalho é lida quando o passo em curso acaba, ou no turno seguinte; a primeira
+  // fala depois disso é a resposta.
+  function ouvir(card, entrada, e) {
+    if (entrada.encerrada) return;
+    const leu = () => entrada.lidas.push(...entrada.aLer.splice(0));
+    const responder = (texto) => {
+      const fala = turno({ texto }).resposta;
+      if (!fala || (!entrada.ouvindo && !entrada.lidas.length)) return;
+      entrada.ouvindo = false;
+      falar(card, entrada, fala, entrada.lidas.splice(0));
+    };
+    if (e.tipo === "turno") {
+      if (e.texto) responder(e.texto);
+      leu();
+      entrada.interrompida = false; entrada.turnoFechado = true;
+      return;
+    }
+    entrada.turnoFechado = false;
+    if (entrada.interrompida) return;
+    if (e.tipo === "passo" && e.fase === "fim") leu();
+    else if (e.tipo === "texto") responder(e.texto);
+  }
 
   // Vagas: no máximo `freios.processos` vivos, 1 em segundo plano e 1 com o Gustavo. A outra etapa com o Gustavo parada numa
   // pergunta cede a vaga (devolvida para quem chama encerrar); trabalhando, recusa. Síncrona: quem chama ocupa a vaga sem await.
@@ -469,17 +553,14 @@ export function criarEsteira({
       return await durante(() => claudeCode.rodarEtapa({
         card, etapa, texto, sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal, ...(navegador && { navegador }),
         aoPergunta: (p) => aoPergunta(card, entrada, p),
-        aoControle: (c) => { entrada.controle = c; },
-        aoEvento: (e) => {
-          // Mensagem no meio do trabalho: ele a lê quando o passo em curso acaba; a primeira fala depois disso é a resposta.
-          if (entrada.lendo && e.tipo === "passo" && e.fase === "fim") { entrada.lendo = false; entrada.ouvindo = true; return; }
-          if (!entrada.ouvindo || entrada.encerrada || e.tipo !== "texto") return;
-          const fala = turno({ texto: e.texto }).resposta;
-          if (!fala) return;
-          entrada.ouvindo = false; entrada.falou = fala; acompanhar(naConversa(card, "assistant", fala));
+        aoControle: (c) => {
+          entrada.controle = c;
+          for (const m of entrada.espera.splice(0)) if (!entrada.dadas.has(m.id)) mandar(entrada, m);
         },
+        aoEvento: (e) => ouvir(card, entrada, e),
       }));
     } finally {
+      entrada.controle = null;
       const n = (rodando.get(card.numero) ?? 1) - 1;
       if (n > 0) rodando.set(card.numero, n); else rodando.delete(card.numero);
     }
@@ -498,12 +579,18 @@ export function criarEsteira({
           if (!(await mudar(banco, card.numero, { sessao: nova }, { despacho: entrada.despacho }))) { fecharPerguntas(entrada); soltar(entrada); return; }
           await anotar(card.numero, "aviso", { texto: `A sessão da etapa ${etapa} não abriu no Claude Code; a etapa recomeçou do zero, sem o histórico.` });
           if (entrada.encerrada) { soltar(entrada); return; }
+          // O que o processo que não abriu tinha recebido vai de novo para este: o do pedido já está no `recomeco`.
+          await entrada.gravando;
+          const respondidas = respondidasEm(await eventos(banco, card.numero));
+          Object.assign(entrada, { espera: [...entrada.enviadas, ...entrada.espera].filter((m) => !respondidas.has(m.id)), dadas: new Set(entrada.noPedido), enviadas: [], aLer: [],
+            lidas: entrada.noPedido.filter((id) => !respondidas.has(id)), interrompida: false, turnoFechado: false });
           resultado = await umProcesso(card, etapa, entrada, { texto: recomeco ?? texto, sessao: nova, primeira: true, pasta });
         }
       } catch (e) {
         fecharPerguntas(entrada);
         soltar(entrada);
         if (entrada.encerrada) return;
+        await entrada.gravando;
         if (e?.limite) { await porLimite(card, e.limite, entrada.despacho); return; }
         await travar(card.numero, e?.message ?? String(e), entrada.despacho);
         return;
@@ -547,16 +634,22 @@ export function criarEsteira({
       return null;
     }
     for (const outra of conferirVaga(numero, comDono, freiosDe(card.agente))) encerrar(outra, "preemptada");
-    const entrada = { numero, etapa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null };
+    const entrada = { numero, etapa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, ...ouvidos() };
     vivas.set(numero, entrada);
     try {
       for (const n of faltam) await anotar(numero, "aviso", { texto: `Falta a skill ${n} na VPS; a etapa ${etapa} roda sem ela.` });
-      // Mensagens guardadas desde o começo da etapa anterior; no Dev, o que voltou (checagem, QA, Review ou decisão do dono).
+      // As mensagens do dono sem resposta (as antigas, sem id, só desde o começo da etapa anterior); no Dev, o que voltou
+      // (checagem, QA, Review ou decisão do dono). A mensagem que já vai dentro da volta não entra de novo na lista.
       const lidos = await eventos(banco, numero);
-      let desde = -1;
-      lidos.forEach((e, i) => { if (e.tipo === "etapa") desde = i; });
-      const mensagens = lidos.slice(desde + 1).filter((e) => e.tipo === "mensagem" && typeof e.dados?.texto === "string").map((e) => e.dados.texto);
-      const retorno = etapa === "dev" ? ultimoRetorno(lidos) : null;
+      const desde = lidos.findLastIndex((e) => e.tipo === "etapa");
+      const abertas = pendentes(lidos).map((m) => m.id);
+      const comResposta = (r) => (r?.origem === "dono" && r.ids?.length && !r.ids.some((id) => abertas.includes(id)) ? { ...r, respondida: true } : r);
+      let retorno = etapa === "dev" ? ultimoRetorno(lidos) : null;
+      if (retorno) retorno = comResposta({ ...retorno, ...(retorno.pendente && { pendente: comResposta(retorno.pendente) }) });
+      const naVolta = [...(retorno?.ids ?? []), ...(retorno?.pendente?.ids ?? [])];
+      const mensagens = lidos.filter((e, i) => e.tipo === "mensagem" && typeof e.dados?.texto === "string"
+        && (e.dados.id ? abertas.includes(e.dados.id) && !naVolta.includes(e.dados.id) : i > desde)).map((e) => e.dados.texto);
+      Object.assign(entrada, { noPedido: abertas, dadas: new Set(abertas), lidas: [...abertas] });
       const descartados = etapa === "review" ? descartadosDe(lidos) : [];
       // Começo novo do QA ou do Review: a foto dos não rastreados do worktree; no fim, tudo que for novo desde ela sai.
       const conferencia = etapa === "qa" || etapa === "review";
@@ -618,7 +711,7 @@ export function criarEsteira({
         ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos }),
       });
       let pedido = texto ?? inicial;
-      if (texto && mensagens.length) pedido += `\n\nMensagens do dono:\n${mensagens.map((m) => `- ${m}`).join("\n")}`;
+      if (texto && mensagens.length) pedido += `\n\n${blocoDeMensagens(etapa, mensagens)}`;
       const recomeco = texto ? `${inicial}\n\n${texto}` : inicial;
       rodada(gravado, etapa, entrada, { texto: pedido, sessao, primeira: !(retomar && card.sessao), pasta, recomeco });
       return gravado;
@@ -640,11 +733,16 @@ export function criarEsteira({
     const numero = card.numero;
     const dono = await mudar(banco, numero, {}, { despacho });
     if (!dono) return null;
+    // A marca de respondida entra antes de o card mudar de estado: quem olhar o card parado já a vê.
+    await entrada?.gravando;
     if (resultado?.limite) return porLimite(dono, resultado.limite, despacho);
     if (resultado?.erro) return travar(numero, `O Claude Code terminou com erro: ${resultado.erro}`, despacho);
     const resposta = textoDoResultado(resultado);
-    // A fala que já entrou na hora (a resposta ao dono) não entra de novo quando o turno acaba nela.
-    if (resposta && resposta !== entrada?.falou) await naConversa(dono, "assistant", resposta);
+    // A fala que já entrou na hora não entra de novo. A final responde às mensagens que ele recebeu e ainda não tinha respondido.
+    if (resposta && !entrada?.ditas.has(resposta)) {
+      const ids = entrada && !entrada.turnoFechado ? [...entrada.lidas, ...entrada.aLer] : [];
+      if (await naConversa(dono, "assistant", resposta) && ids.length) await anotar(numero, "respondida", { ids });
+    }
     if (etapa === "dev") return concluirDev(dono, resultado, despacho, entrada);
     const conferencia = etapa === "qa" || etapa === "review";
     if (conferencia) {
@@ -925,7 +1023,59 @@ export function criarEsteira({
     } finally { soltar(reserva); }
   }
 
+  // O título do card que roda ou espera antes deste em segundo plano, ou null.
+  async function naFrenteDe(numero) {
+    const viva = [...vivas.values()].find((v) => !v.comDono && v.numero !== numero);
+    if (viva) return (await lerCard(banco, viva.numero))?.titulo ?? null;
+    return (await listarCards(banco, { estados: ["na-fila"] })).find((c) => c.numero < numero && !(c.retomarEm && new Date(c.retomarEm).getTime() > agora()))?.titulo ?? null;
+  }
+
+  // Card pronto ou concluído com mensagem sem resposta: volta ao Dev com elas. null se nada mudou.
+  async function reabrirParaResponder(card, lidos) {
+    const vezes = (id) => lidos.filter((e) => e.tipo === "volta" && e.dados?.ids?.includes(id)).length;
+    const abertas = pendentes(lidos), perdidas = abertas.filter((m) => vezes(m.id) >= MAX_REABERTURAS);
+    if (perdidas.length) {
+      await anotar(card.numero, "respondida", { ids: perdidas.map((m) => m.id), desistiu: true });
+      await dizer(card.numero, "desisti", LI.desisti);
+    }
+    const restam = abertas.filter((m) => !perdidas.includes(m));
+    return restam.length ? pedirAoDev(card, "dono", restam.map((m) => m.texto), restam.map((m) => m.id)) : null;
+  }
+
+  // Card parado que espera o dono (travado, plano para aprovar): diz uma vez que leu e o que falta dele.
+  async function dizerOQueFalta(card, lidos) {
+    const chave = `li-parado-${pendentes(lidos).at(-1)?.id}`;
+    if (lidos.some((e) => e.tipo === "andamento" && e.dados?.chave === chave)) return;
+    await dizer(card.numero, chave, card.estado === "spec-para-aprovar" ? LI.plano : discordanciasAbertas(lidos).length ? LI.decidir : LI.travou);
+  }
+
+  // A cada volta do despachante: o card que parou com mensagem sem resposta (ela chegou com a última fase acabando, o processo caiu
+  // antes de falar, o painel reiniciou). Cancelado não entra. O card é lido antes dos eventos e a escrita leva o despacho dele: se
+  // outra rodada respondeu no meio, nada muda.
+  async function atenderParados() {
+    for (const lido of await comMensagemPendente(banco, PARADOS)) {
+      try {
+        if (mandando.has(lido.numero)) continue;
+        const card = await comAPRDeHoje(lido);
+        if (!card || card.estado === "cancelado") continue;
+        const lidos = await eventos(banco, card.numero);
+        if (!pendentes(lidos).length) continue;
+        if (card.estado === "pr-pronta" || card.estado === "feito") await reabrirParaResponder(card, lidos);
+        else await dizerOQueFalta(card, lidos);
+      } catch (e) { console.error(`esteira: mensagem do card ${lido.numero} ficou para a próxima volta: ${e?.message ?? e}`); }
+    }
+  }
+
+  // A PR pode já ter sido mergeada ou fechada no GitHub sem o vigia ter visto: o card como ele está de verdade.
+  async function comAPRDeHoje(card) {
+    if (card.estado !== "pr-pronta" || !card.pr) return card;
+    const naPagina = await ciclo.estadoDaPR(card.pr);
+    if (naPagina !== "mergeada" && naPagina !== "fechada") return card;
+    return (await fecharPelaPR(card, naPagina, new Date(agora()))) ?? (await lerCard(banco, card.numero));
+  }
+
   async function despachar(t) {
+    await atenderParados();
     const ms = t.getTime();
     for (const card of await listarCards(banco, { estados: ["na-fila"] })) {
       if (card.retomarEm && new Date(card.retomarEm).getTime() > ms) continue;
@@ -1176,9 +1326,10 @@ export function criarEsteira({
 
   // Card com a PR pronta, ou já concluído, volta ao Dev com o que o dono quer. Concluído, o que ele mudar vira uma PR nova. Os freios zeram: quem pediu foi ele. Se a última sessão do card é
   // do Dev (ele acabou de responder), a conversa continua nela.
-  async function pedirAoDev(card, origem, itens) {
+  // `ids`: as mensagens do dono que esses itens são.
+  async function pedirAoDev(card, origem, itens, ids = []) {
     const c = await mudar(banco, card.numero, { ...ZERADOS, estado: "na-fila", etapa: "dev", motivo: null, retomarEm: null, fim: null, retomar: card.etapa === "dev" && Boolean(card.sessao) }, { despacho: card.despacho ?? undefined, de: [card.estado] });
-    if (c) await anotar(card.numero, "volta", { origem, itens, de: card.estado, ...(card.motivo && { motivo: card.motivo }) });
+    if (c) await anotar(card.numero, "volta", { origem, itens, de: card.estado, ...(ids.length && { ids }), ...(card.motivo && { motivo: card.motivo }) });
     return c;
   }
 
@@ -1391,26 +1542,42 @@ export function criarEsteira({
     return { entregue: true, reaberta: false, ...(depois?.estado === "travou" && { motivo: depois.motivo }) };
   }
 
-  // Para a etapa viva: entra no turno (com `agora`, interrompe e manda, sem await entre os dois). Card parado: guarda.
-  function entregarViva(numero, texto, { agora: jaNaHora = false } = {}) {
-    const entrada = vivas.get(numero);
-    const controle = entrada && !entrada.encerrada ? entrada.controle : null;
-    if (!controle) return false;
-    if (!jaNaHora) {
-      const foi = controle.enviar(`${texto}\n\n${ESCREVEU_NO_MEIO}`) === true;
-      if (foi) entrada.lendo = true;
-      return foi;
-    }
-    controle.interromper();
-    const entregue = controle.enviar(texto ? `${texto}\n\n${PAROU_PARA_OUVIR}` : PAROU_PARA_OUVIR) === true;
-    // A primeira fala dele depois disto é a resposta ao dono: vai para a conversa já, sem esperar o fim da etapa (ver umProcesso).
-    if (entregue) { entrada.ouvindo = true; entrada.lendo = false; }
-    return entregue;
-  }
   async function entregar(numero, texto) {
-    if (entregarViva(numero, texto)) return { entregue: true };
-    await anotar(numero, "mensagem", { texto });
-    return { entregue: false, guardada: true };
+    return (await receber(numero, { id: randomUUID(), texto })) ? { entregue: true } : { entregue: false, guardada: true };
+  }
+
+  // A mensagem gravada que nenhum processo recebeu: o card pronto ou concluído reabre; nos outros estados ela espera, com uma linha
+  // dizendo o quê. O estado pode mudar entre a leitura e a escrita: lê de novo. Respondida nesse meio, não há mais o que fazer.
+  async function encaminhar(numero, m) {
+    for (let i = 0; i < 5; i++) {
+      const card = await lerCard(banco, numero);
+      if (!card || card.estado === "cancelado") throw erro(409, CARD_CANCELADO);
+      const lidos = await eventos(banco, numero);
+      if (!pendentes(lidos).some((x) => x.id === m.id)) return { entregue: true };
+      if ((card.estado === "pr-pronta" || card.estado === "feito") && !mandando.has(numero)) {
+        if (!(await reabrirParaResponder(card, lidos))) continue;
+        const frente = await naFrenteDe(numero);
+        if (frente) await dizer(numero, `li-${m.id}`, LI.atrasDe(frente));
+        return { entregue: false, reaberta: true };
+      }
+      if (card.estado === "travou" || card.estado === "spec-para-aprovar") await dizerOQueFalta(card, lidos);
+      else await dizer(numero, `li-${m.id}`, await oQueEspera(card));
+      return { entregue: false };
+    }
+    return { entregue: false };
+  }
+
+  async function oQueEspera(card) {
+    const f = fase(card.numero);
+    if (f) return LI.naFase(f.texto);
+    if (card.estado === "na-fila") {
+      if (card.retomarEm && new Date(card.retomarEm).getTime() > agora()) return LI.noLimite(card.retomarEm, agora());
+      const frente = await naFrenteDe(card.numero);
+      return frente ? LI.atrasDe(frente) : LI.jaComeco;
+    }
+    // No Grill a pergunta pode estar aberta sem processo nenhum: quem reabre a etapa é a resposta dela.
+    if (card.estado === "grill" && (await situacao(card.numero, card.despacho)).pergunta) return LI.pergunta;
+    return LI.jaRespondo;
   }
 
   async function mensagem({ numero, texto, agora: jaNaHora = false, anexos = [] }) {
@@ -1428,31 +1595,24 @@ export function criarEsteira({
         return responder({ numero, id: aberta.dados.id, respostas: { [PERGUNTA_DO_REPO]: texto.trim() }, anexos });
       }
     }
-    // Com a PR pronta ou o card concluído ninguém está rodando: a mensagem leva o card de volta ao Dev. A PR pode já ter sido
-    // mergeada ou fechada no GitHub sem o vigia ter visto.
-    if (card.estado === "pr-pronta") {
-      if (mandando.has(numero)) throw erro(409, "Este card já está indo para a main.");
-      const naPagina = card.pr ? await ciclo.estadoDaPR(card.pr) : null;
-      if (naPagina === "mergeada" || naPagina === "fechada") {
-        const fechado = await fecharPelaPR(card, naPagina, new Date(agora()));
-        if (naPagina === "fechada") throw erro(409, CARD_CANCELADO);
-        card = fechado ?? (await lerCard(banco, numero));
-      }
+    // PR fechada no GitHub sem merge cancela o card: recusa como o cancelado. Com o card indo para a main, a mensagem entra e espera.
+    if (!mandando.has(numero)) {
+      card = await comAPRDeHoje(card);
+      if (!card || card.estado === "cancelado") throw erro(409, CARD_CANCELADO);
     }
     const copias = guardarAnexos(raiz, numero, anexos);
     const completo = copias.length ? `${texto}\n\nAnexos (abra com Read):\n${copias.map((c) => `- ${c}`).join("\n")}` : texto;
-    if (card.estado === "pr-pronta" || card.estado === "feito") {
-      if (!(await pedirAoDev(card, "dono", [completo]))) throw erro(409, MUDOU);
-      await naConversa(card, "user", texto, anexos);
-      return { entregue: false, reaberta: true };
-    }
     // Travado ou esperando aprovação também não há ninguém lendo: a mensagem vale pelo Retomar e pelo Mudar o plano.
     if (card.estado === "travou") { await retomar({ numero, texto: completo, fala: texto, anexos }); return { entregue: false, reaberta: true }; }
     if (card.estado === "spec-para-aprovar") { await pedirMudanca(numero, completo, { fala: texto, anexos }); return { entregue: false, reaberta: true }; }
-    const entregue = entregarViva(numero, completo, { agora: jaNaHora === true });
-    if (!entregue) await anotar(numero, "mensagem", { texto: completo });
+    const m = { id: randomUUID(), texto: completo };
+    // A pergunta aberta segura o agente: ele só lê a mensagem depois da resposta dela.
+    const viva = vivas.get(numero), presa = jaNaHora !== true && viva && !viva.reserva && temPergunta(viva);
+    // A fala do dono entra antes da entrega: a resposta nunca aparece acima da pergunta.
     await naConversa(card, "user", texto, anexos);
-    return { entregue };
+    if (!(await receber(numero, m, jaNaHora === true))) return encaminhar(numero, m);
+    if (presa) await dizer(numero, `li-${m.id}`, LI.pergunta);
+    return { entregue: true };
   }
 
   // A mensagem que já entrou na etapa é lida no próximo passo do agente. Passar na frente interrompe o turno para ele ler agora; o
@@ -1460,7 +1620,13 @@ export function criarEsteira({
   async function passarNaFrente(numero) {
     numero = numeroDoCard(numero);
     if (!(await lerCard(banco, numero))) throw erro(404, "Card não encontrado.");
-    return { entregue: entregarViva(numero, "", { agora: true }) };
+    const entrada = vivas.get(numero);
+    if (!entrada?.controle || entrada.encerrada) return { entregue: false };
+    // Sem await entre interromper e enviar.
+    entrada.controle.interromper();
+    const entregue = entrada.controle.enviar(PAROU_PARA_OUVIR) === true;
+    if (entregue) { entrada.ouvindo = true; entrada.interrompida = true; }
+    return { entregue };
   }
 
   async function exigirEstado(numero, estados, frase) {
@@ -1491,7 +1657,7 @@ export function criarEsteira({
     const despacho = randomUUID();
     const dono = await mudar(banco, card.numero, { despacho }, { despacho: card.despacho });
     if (!dono) throw erro(409, MUDOU);
-    await anotar(card.numero, "mensagem", { texto });
+    await receber(card.numero, { id: randomUUID(), texto });
     await naConversa(card, "user", fala, anexos);
     return (await iniciar(dono, etapa, { dono: despacho })) ?? (await lerCard(banco, card.numero));
   }
@@ -1596,7 +1762,7 @@ export function criarEsteira({
     const doVigia = !pr && etapa === "dev" ? voltaDoVigiaTravada(lidos) : null;
     if (doVigia && !ultimoRetorno(lidos)) await anotar(numero, "volta", doVigia.dados);
     if (texto.trim()) {
-      await anotar(numero, "mensagem", { texto: texto.trim() });
+      await receber(numero, { id: randomUUID(), texto: texto.trim() });
       await naConversa(c, "user", (fala ?? texto).trim(), anexos);
     }
     await anotar(numero, "retomado", { etapa, ...(pr && { pr: true }) });

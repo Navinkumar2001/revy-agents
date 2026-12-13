@@ -95,6 +95,16 @@ export async function eventos(banco, numero, { desde = 0 } = {}) {
   return rows.map((r) => ({ id: Number(r.id), card: Number(r.card), quando: r.quando, tipo: r.tipo, dados: r.dados }));
 }
 
+// Cards parados com mensagem do dono sem resposta: evento `mensagem` com id que nenhum `respondida` cita.
+export async function comMensagemPendente(banco, estados) {
+  const { rows } = await banco.consultar(
+    `select * from esteira_cards c where estado = any($1) and limpo_em is null and exists (
+       select 1 from esteira_eventos m where m.card = c.numero and m.tipo = 'mensagem' and m.dados->>'id' is not null and not exists (
+         select 1 from esteira_eventos r where r.card = c.numero and r.tipo = 'respondida' and r.dados->'ids' ? (m.dados->>'id')))
+     order by numero`, [estados]);
+  return rows.map(card);
+}
+
 export const proximoNaFila = (banco, agora) =>
   um(banco, `select * from esteira_cards where estado = 'na-fila' and (retomar_em is null or retomar_em <= $1)
              order by numero limit 1`, [agora]);

@@ -392,7 +392,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: deepseek ? card.modelo : CLAUDE_CODE.ref, modeloClaude, esforco, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
     etapas.set(id, registro);
     try {
-      const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, sinal, aoEvento: (e) => { passo(e); aoEvento?.(e); }, aoPergunta, aoControle, ...(envConta && { env: envConta }),
+      const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, sinal, aoEvento: (e) => { if (e.tipo !== 'turno') passo(e); aoEvento?.(e); }, aoPergunta, aoControle, ...(envConta && { env: envConta }),
         aoSessao: () => ciclo.iniciou(id) });
       ciclo.iniciou(id);
       guardarUso(r?.janelas);

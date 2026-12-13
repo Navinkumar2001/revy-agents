@@ -140,7 +140,13 @@ function textoDoItem(i) {
 }
 
 const DISCORDAR = "use a skill receiving-code-review; se discordar de um achado, não o corrija e termine com a linha `Discordo de R<n>: <motivo>`";
-const RESPONDER_AO_DONO = "Comece respondendo a ele em português simples, em uma ou duas frases, antes de usar qualquer ferramenta: diga o que entendeu e o que vai fazer. " +
+const RESPONDER_ANTES = "Comece respondendo a ele em português simples, em uma ou duas frases, antes de usar qualquer ferramenta: diga o que entendeu e o que vai fazer.";
+// O QA e o Review respondem, mas não mexem no código: sem isto eles prometeriam uma mudança que ninguém faz.
+export const notaDeQuemNaoMuda = (etapa) => (etapa === "qa" || etapa === "review"
+  ? " Nesta etapa você não muda o código: se ele pedir uma mudança, diga que é só pedir de novo quando você terminar de conferir." : "");
+// As mensagens do dono ainda sem resposta, com a ordem de responder antes do trabalho.
+export const blocoDeMensagens = (etapa, msgs) => `Mensagens do dono:\n${msgs.map((m) => `- ${m}`).join("\n")}\n\n${RESPONDER_ANTES}${notaDeQuemNaoMuda(etapa)} Depois siga a etapa já contando com isso.`;
+const RESPONDER_AO_DONO = `${RESPONDER_ANTES} ` +
   "Se for só uma pergunta, responda e não mexa em arquivo nenhum. Se for um pedido, faça e termine dizendo o que mudou. " +
   "Você não manda na main: se ele pedir, arrume o que falta e diga que, quando os testes passarem, é só tocar em Mandar na main.";
 function fimDoRetorno(retorno) {
@@ -154,6 +160,10 @@ function fimDoRetorno(retorno) {
   if (retorno.origem === "ci") return `O CI da PR quebrou de novo depois de uma nova tentativa. Fim do log dos jobs que falharam:\n${itens.join("\n\n")}`;
   if (retorno.origem === "comentario") return `Comentários na PR para atender:\n${lista}`;
   if (retorno.origem === "conflito") return `Ainda há conflito com a branch padrão:\n${lista}`;
+  // O processo anterior respondeu e caiu antes de acabar: o pedido volta, a resposta não.
+  if (retorno.origem === "dono" && retorno.respondida) {
+    return `O dono escreveu na conversa:\n${lista}\n\nVocê já respondeu a ele. Não responda de novo: faça o que faltar do pedido e termine dizendo só o que mudou. Se era só uma pergunta, não mexa em nada.`;
+  }
   if (retorno.origem === "dono") return `O dono viu o resultado pronto e escreveu na conversa:\n${lista}\n\n${retorno.de === "feito" ? "O trabalho anterior deste card já está na main; o que você mudar agora vai numa PR nova. " : ""}${RESPONDER_AO_DONO}`;
   return "";
 }
@@ -183,7 +193,7 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
   partes.push(`Pedido do card${card?.titulo ? ` (${card.titulo})` : ""}:\n${card?.pedido ?? ""}`);
   if (anexos?.length) partes.push("Anexos do dono (abra com Read antes de começar):\n" + anexos.map((a) => `- ${a}`).join("\n"));
   const msgs = (mensagens ?? []).map(texto).filter(Boolean);
-  if (msgs.length) partes.push("Mensagens do dono:\n" + msgs.map((m) => `- ${m}`).join("\n"));
+  if (msgs.length) partes.push(blocoDeMensagens(etapa, msgs));
   if (etapa === "dev" && volta) {
     // Os itens que seguem abertos vêm antes da saída da checagem que falhou depois deles.
     for (const r of [volta.pendente, volta]) {
