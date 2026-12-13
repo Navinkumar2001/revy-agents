@@ -29,7 +29,7 @@ const BANCO = [
   { id: ID(3), titulo: 'Sem anotação', agente: 'financas', mensagens: [{ role: 'user', texto: 'oi' }, { role: 'assistant', texto: 'Oi.', passos: [{ rotulo: 'Lendo as anotações', ms: 3, ok: true }] }] },
 ];
 
-async function subir(t, { largura = 1440, altura = 900, escuro = false, caminho = '/memoria', enviar } = {}) {
+async function subir(t, { largura = 1440, altura = 900, escuro = false, caminho = '/memoria', enviar, recusar } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'aprende-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   for (const d of ['config', 'estado/openclaw', 'Projects', 'Spaces', 'privado/ana/agentes/financas', 'privado/ana/agentes/agenda', 'privado/ana/agentes/vendas']) await mkdir(join(raiz, d), { recursive: true });
   await writeFile(join(raiz, '.env'), '');
@@ -49,7 +49,7 @@ async function subir(t, { largura = 1440, altura = 900, escuro = false, caminho 
     salvar: async (q, c) => { salvas.push(c); return { id: c.id, quando: new Date(T).toISOString() }; },
     listar: async (q, o = {}) => (o.agente === 'financas' ? BANCO : []).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
   const commits = [];
-  const s = criarServidor({ raiz, senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, conversas, estadoOpenClaw: estado, sincronizar: (o) => { commits.push(o.apenas); return { status: 'ok' }; }, pausaSync: 0 });
+  const s = criarServidor({ raiz, senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, conversas, estadoOpenClaw: estado, regenerarConfig: async () => { if (recusar?.()) throw new Error('não'); }, sincronizar: (o) => { commits.push(o.apenas); return { status: 'ok' }; }, pausaSync: 0 });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
   const url = `http://127.0.0.1:${s.address().port}`;
@@ -69,52 +69,107 @@ async function subir(t, { largura = 1440, altura = 900, escuro = false, caminho 
 }
 const semRolagem = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
-test('memória: as preferências da pessoa e as de cada agente, com rosto e títulos claros, sem agente que não anotou', sem, async (t) => {
+const capa = (p, nome) => p.locator('.capa', { hasText: nome });
+
+test('memória: a estante tem o caderno da pessoa e o de cada agente; a capa abre o caderno, com endereço próprio', sem, async (t) => {
   const r = await subir(t);
-  await r.p.locator('#mem-grupos .mem-grupo').first().waitFor();
-  const titulos = await r.p.locator('#mem-grupos h3').allTextContents();
-  assert.deepEqual(titulos, ['O que lembro', 'Suas preferências', 'O que o Finanças aprendeu', 'O que o Vendas aprendeu']);
-  assert.equal(await r.p.locator('.mem-agente .ag-av').count(), 2);
-  assert.equal(await r.p.locator('.mem-agente .ag-av').first().evaluate((e) => e.getBoundingClientRect().width), 28);
-  const prefs = r.p.locator('.mem-grupo').filter({ hasText: 'Suas preferências' }).locator('.mem-texto');
-  assert.deepEqual(await prefs.allTextContents(), ['valores sempre em reais, com centavos', 'respostas curtas, no máximo cinco linhas', 'sem emoji nas respostas']);
-  assert.equal(await r.p.locator('.mem-agente').first().locator('.mem-texto').count(), 2);
+  await r.p.locator('.capa').first().waitFor();
+  assert.deepEqual(await r.p.locator('.capa strong').allTextContents(), ['Você', 'Agenda', 'Finanças', 'Vendas']);
+  assert.deepEqual(await r.p.locator('.capa small').allTextContents(), ['3 anotações', 'em branco', '2 anotações', '1 anotação']);
+  // O da pessoa abre primeiro, com as preferências que valem para todos.
+  assert.equal(await r.p.locator('#cad-titulo').innerText(), 'Sobre você');
+  assert.deepEqual(await r.p.locator('.mem-grupo', { hasText: 'Suas preferências' }).locator('.mem-texto').allTextContents(), ['valores sempre em reais, com centavos', 'respostas curtas, no máximo cinco linhas', 'sem emoji nas respostas']);
+  await foto(r.p, 'caderno-voce-1440-claro.png');
+  await capa(r.p, 'Finanças').click();
+  assert.equal(new URL(r.p.url()).search, '?agente=financas');
+  assert.equal(await r.p.locator('#cad-titulo').innerText(), 'Finanças');
+  assert.equal(await r.p.locator('.capa[aria-current=page] strong').innerText(), 'Finanças');
+  assert.equal(await r.p.title(), 'Finanças · Memória · Revy');
+  assert.deepEqual(await r.p.locator('.caderno .mem-texto').allTextContents(), ['mostra a tabela antes do resumo', 'fecha o mês no dia 28, não no dia 30']);
+  assert.equal(await r.p.locator('.cad-bicho').evaluate((i) => i.complete && i.naturalWidth > 0), true);
+  await foto(r.p, 'caderno-financas-1440-claro.png');
+  // Voltar do navegador fecha o caderno do agente; o endereço direto abre nele.
+  await r.p.goBack();
+  assert.equal(await r.p.locator('#cad-titulo').innerText(), 'Sobre você');
+  await r.p.goto(r.url + '/memoria?agente=agenda');
+  await r.p.locator('#cad-titulo', { hasText: 'Agenda' }).waitFor();
+  assert.match(await r.p.locator('.cad-branco').innerText(), /Agenda ainda não anotou nada/);
+  assert.equal(await r.p.locator('.cad-branco a').getAttribute('href'), '/conversa?agente=agenda');
+  // Agente que não existe mais cai no caderno da pessoa.
+  await r.p.goto(r.url + '/memoria?agente=fantasma');
+  await r.p.locator('#cad-titulo', { hasText: 'Sobre você' }).waitFor();
   assert.ok(await semRolagem(r.p));
-  await foto(r.p, 'aprende-memoria-1440-claro.png');
   assert.deepEqual(r.erros, []);
 });
 
-test('memória: editar e esquecer valem em cada agente e nas preferências, e escrevem no arquivo certo', sem, async (t) => {
-  const r = await subir(t);
-  const fin = r.p.locator('.mem-agente').first();
-  await fin.locator('.mem-item').first().locator('.mem-bt', { hasText: 'Editar' }).click();
-  await fin.locator('.mem-edita').fill('fecha o mês no dia 27');
-  await fin.locator('.mem-edita').press('Enter');
-  await fin.locator('.mem-texto', { hasText: 'dia 27' }).waitFor();
-  const arq = await readFile(join(r.raiz, 'privado/ana/agentes/financas/MEMORY.md'), 'utf8');
-  assert.match(arq, /^- 2026-12-11: fecha o mês no dia 27$/m);
-  assert.deepEqual(r.commits.at(-1), ['privado/ana/agentes/financas/MEMORY.md']);
-  // Esquecer a única anotação do Vendas: some na hora e, passado o aviso, o agente sai da lista.
-  const vendas = r.p.locator('.mem-agente').nth(1);
-  await vendas.locator('.mem-bt', { hasText: 'Esquecer' }).click();
-  await r.p.waitForFunction(() => document.querySelectorAll('.mem-agente').length === 1, null, { timeout: 15_000 });
-  assert.doesNotMatch(await readFile(join(r.raiz, 'privado/ana/agentes/vendas/MEMORY.md'), 'utf8'), /semana anterior/);
-  const geral = r.p.locator('.mem-grupo').filter({ hasText: 'Suas preferências' });
-  await geral.locator('.mem-item').first().locator('.mem-bt', { hasText: 'Esquecer' }).click();
-  await r.p.waitForFunction(() => [...document.querySelectorAll('.mem-grupo')].find((g) => g.querySelector('h3')?.textContent === 'Suas preferências')?.querySelectorAll('.mem-item:not([hidden])').length === 2, null, { timeout: 15_000 });
-  await r.p.waitForTimeout(6500);
-  assert.doesNotMatch(await readFile(join(r.raiz, 'privado/ana/MEMORY.md'), 'utf8'), /centavos/);
+test('memória: a chave Aprende com você liga e desliga só ela; recusada, volta como estava', sem, async (t) => {
+  let recusa = false;
+  const r = await subir(t, { caminho: '/memoria?agente=agenda', recusar: () => recusa });
+  const chave = r.p.getByRole('switch', { name: 'Aprende com você' });
+  await chave.waitFor();
+  const ler = async () => JSON.parse(await readFile(arquivoAgentes(r.raiz), 'utf8')).agentes.agenda;
+  const antes = await ler();
+  assert.equal(await chave.getAttribute('aria-checked'), 'false');
+  await Promise.all([r.p.waitForResponse('**/api/agentes/aprende'), chave.click()]);
+  assert.equal(await chave.getAttribute('aria-checked'), 'true');
+  assert.deepEqual(await ler(), { ...antes, aprende: true });
+  assert.deepEqual(r.posts.at(-1).corpo, { id: 'agenda', dados: { aprende: true } });
+  recusa = true;
+  await r.p.waitForFunction(() => !document.querySelector('.troca[aria-busy]'));
+  await Promise.all([r.p.waitForResponse('**/api/agentes/aprende'), chave.click()]);
+  await r.p.locator('.toast', { hasText: 'nada foi salvo' }).waitFor();
+  assert.equal(await chave.getAttribute('aria-checked'), 'true');
+  assert.deepEqual(await ler(), { ...antes, aprende: true });
 });
 
-for (const [nome, largura, escuro] of [['1440-escuro', 1440, true], ['390-escuro', 390, true]]) {
-  test(`memória a ${nome}: sem rolagem lateral e com os agentes separados`, sem, async (t) => {
-    const r = await subir(t, { largura, altura: largura > 700 ? 900 : 844, escuro });
-    await r.p.locator('#mem-grupos .mem-grupo').first().waitFor();
+test('memória: editar e esquecer no caderno do agente escrevem no arquivo certo, também trocando de caderno no meio', sem, async (t) => {
+  const r = await subir(t, { caminho: '/memoria?agente=financas' });
+  const cad = r.p.locator('.caderno');
+  await cad.locator('.mem-item').first().locator('.mem-bt', { hasText: 'Editar' }).click();
+  await cad.locator('.mem-edita').fill('fecha o mês no dia 27');
+  await cad.locator('.mem-edita').press('Enter');
+  await cad.locator('.mem-texto', { hasText: 'dia 27' }).waitFor();
+  assert.match(await readFile(join(r.raiz, 'privado/ana/agentes/financas/MEMORY.md'), 'utf8'), /^- 2026-12-11: fecha o mês no dia 27$/m);
+  assert.deepEqual(r.commits.at(-1), ['privado/ana/agentes/financas/MEMORY.md']);
+  // Esquecer e trocar de caderno antes do aviso sair: não reaparece na volta, e Desfazer devolve.
+  const esquecer = async () => { await cad.locator('.mem-item', { hasText: 'dia 28' }).locator('.mem-bt', { hasText: 'Esquecer' }).click(); await capa(r.p, 'Vendas').click(); };
+  await esquecer();
+  assert.equal(await capa(r.p, 'Finanças').locator('small').innerText(), '1 anotação');
+  await capa(r.p, 'Finanças').click();
+  assert.equal(await cad.locator('.mem-texto:visible', { hasText: 'dia 28' }).count(), 0);
+  await r.p.locator('.toast-acao', { hasText: 'Desfazer' }).click();
+  assert.equal(await cad.locator('.mem-texto:visible', { hasText: 'dia 28' }).count(), 1);
+  assert.equal(await capa(r.p, 'Finanças').locator('small').innerText(), '2 anotações');
+  await esquecer();
+  // A última anotação do Vendas: o caderno dele fica em branco, sem sair da estante.
+  await r.p.waitForResponse('**/memoria/esquecer', { timeout: 15_000 });
+  assert.doesNotMatch(await readFile(join(r.raiz, 'privado/ana/agentes/financas/MEMORY.md'), 'utf8'), /dia 28/);
+  await cad.locator('.mem-item').first().locator('.mem-bt', { hasText: 'Esquecer' }).click();
+  await r.p.waitForResponse('**/memoria/esquecer', { timeout: 15_000 });
+  await cad.locator('.cad-branco', { hasText: 'Vendas ainda não anotou nada' }).waitFor();
+  assert.doesNotMatch(await readFile(join(r.raiz, 'privado/ana/agentes/vendas/MEMORY.md'), 'utf8'), /semana anterior/);
+  assert.equal(await r.p.locator('.capa').count(), 4);
+  assert.deepEqual(r.erros, []);
+});
+
+test('memória: ensinar com o caderno de um agente aberto volta ao da pessoa, onde ficou guardado', sem, async (t) => {
+  const r = await subir(t, { caminho: '/memoria?agente=financas' });
+  await r.p.locator('#mem-novo').fill('Prefiro reunião de manhã');
+  await r.p.getByRole('button', { name: 'Guardar' }).click();
+  await r.p.locator('.mem-item', { hasText: 'Prefiro reunião de manhã' }).waitFor();
+  assert.equal(await r.p.locator('#cad-titulo').innerText(), 'Sobre você');
+  assert.equal(new URL(r.p.url()).search, '');
+});
+
+for (const [nome, largura, escuro] of [['1440-escuro', 1440, true], ['390-escuro', 390, true], ['820-claro', 820, false]]) {
+  test(`memória a ${nome}: o caderno do agente cabe sem rolagem lateral`, sem, async (t) => {
+    const r = await subir(t, { largura, altura: largura > 700 ? 900 : 844, escuro, caminho: '/memoria?agente=financas' });
+    await r.p.locator('.cad-bicho').waitFor();
+    await r.p.locator('.cad-bicho').evaluate((i) => i.decode());
     assert.ok(await semRolagem(r.p));
-    await r.p.locator('.mem-agente').first().scrollIntoViewIfNeeded();
-    await foto(r.p, `aprende-memoria-${nome}.png`);
-    await r.p.evaluate(() => scrollTo(0, 0)); await r.p.locator('.memoria').evaluate((e) => { e.scrollTop = 0; });
-    await foto(r.p, `aprende-memoria-${nome}-topo.png`);
+    const alvo = await r.p.locator('.troca').evaluate((e) => getComputedStyle(e, '::before').inset);
+    assert.equal(alvo, '-9px');
+    await foto(r.p, `caderno-financas-${nome}.png`);
     assert.deepEqual(r.erros, []);
   });
 }

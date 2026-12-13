@@ -11,6 +11,7 @@ import { escreverFato, lerFato } from '../../ops/empresa/fatos.mjs';
 import { gravarFato } from '../../ops/empresa/memoria.mjs';
 import { acharSegredos } from '../../ops/empresa/git-sync.mjs';
 import { REVY, idValido, lerAgentes } from '../../ops/agente/agentes.mjs';
+import { aprendeLigado } from '../../ops/empresa/preferencias.mjs';
 import { agentesDaPessoa, lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 
 export const MAX_TEXTO = 300;
@@ -39,7 +40,8 @@ function fatosVivos(raiz, rel, prefixo) {
   return itens;
 }
 
-// Agentes da pessoa que têm anotação viva, com nome e rosto. Agente sem anotação não aparece.
+// Todos os agentes da pessoa, com nome, personagem e as anotações vivas (pode ser nenhuma). A Revy anota direto nas preferências da
+// pessoa, então não tem lista própria. `naoAnota`: o agente da esteira, que não tem a chave "Aprende com você".
 function preferenciasDe(raiz, pessoa) {
   const vazio = { preferencias: [], agentes: [] };
   if (typeof pessoa !== 'string' || !/^[a-z][a-z0-9-]*$/.test(pessoa)) return vazio;
@@ -48,9 +50,9 @@ function preferenciasDe(raiz, pessoa) {
   let agentes = [];
   try {
     const registro = lerAgentes(raiz);
-    agentes = agentesDaPessoa(lerPessoas(raiz)[pessoa], registro).flatMap((id) => {
-      const itens = maisNovas(fatosVivos(raiz, `privado/${pessoa}/agentes/${id}/MEMORY.md`, `a:${id}`));
-      return itens.length ? [{ id, nome: registro[id].nome, personagem: registro[id].personagem, itens }] : [];
+    agentes = agentesDaPessoa(lerPessoas(raiz)[pessoa], registro).filter((id) => id !== REVY).map((id) => {
+      const a = registro[id], itens = maisNovas(fatosVivos(raiz, `privado/${pessoa}/agentes/${id}/MEMORY.md`, `a:${id}`));
+      return { id, nome: a.nome, personagem: a.personagem, faz: a.faz ?? '', aprende: aprendeLigado(a), ...(a.esteira !== undefined && { naoAnota: true }), itens };
     });
   } catch { /* registro ilegível: só as preferências da pessoa */ }
   return { preferencias, agentes };

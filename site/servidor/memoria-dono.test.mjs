@@ -147,12 +147,14 @@ async function comPreferencias(t, opcoes) {
   return c;
 }
 
-test('preferências: lista as da pessoa e de cada agente dela, só os que têm anotação, sem nada de outra pessoa', async (t) => {
+test('preferências: lista as da pessoa e de cada agente dela, com ou sem anotação, sem nada de outra pessoa', async (t) => {
   const c = await comPreferencias(t);
   const d = await (await c.get()).json();
   assert.deepEqual(d.preferencias.map((i) => [i.id, i.texto]), [['g:4', 'resposta curta'], ['g:3', 'sem emoji']]);
-  assert.deepEqual(d.agentes.map((a) => [a.id, a.nome, a.personagem, a.itens.map((i) => i.texto)]), [['financas', 'Finanças', 'financas', ['valores em reais']]]);
-  assert.equal(d.agentes[0].itens[0].id, 'a:financas:3');
+  const fin = d.agentes.find((a) => a.id === 'financas');
+  assert.deepEqual([fin.nome, fin.personagem, fin.itens], ['Finanças', 'financas', [{ id: 'a:financas:3', texto: 'valores em reais', data: '2026-12-06' }]]);
+  assert.equal(typeof fin.aprende, 'boolean');
+  assert.ok(d.agentes.every((a) => a.id !== 'revy' && Array.isArray(a.itens) && typeof a.faz === 'string'));
   assert.ok(!JSON.stringify(d).includes('bia'));
   assert.ok(!JSON.stringify(d).includes('.md'));
 });
@@ -160,7 +162,7 @@ test('preferências: lista as da pessoa e de cada agente dela, só os que têm a
 test('preferências: editar mantém o formato de fato, esquecer tira a linha, texto velho dá 409', async (t) => {
   const c = await comPreferencias(t);
   const d = await (await c.get()).json();
-  const g = d.preferencias[1], a = d.agentes[0].itens[0];
+  const g = d.preferencias[1], a = d.agentes.find((x) => x.id === 'financas').itens[0];
   assert.equal((await c.post('editar', { id: g.id, antes: g.texto, texto: 'nada de emoji' })).status, 200);
   assert.equal((await c.post('editar', { id: a.id, antes: a.texto, texto: 'valores em dólar' })).status, 200);
   assert.match(await readFile(join(c.raiz, 'privado/dono/MEMORY.md'), 'utf8'), /^- 2026-12-01: nada de emoji$/m);
@@ -171,7 +173,7 @@ test('preferências: editar mantém o formato de fato, esquecer tira a linha, te
   assert.equal((await c.post('esquecer', { id: a.id, antes: 'valores em dólar' })).status, 200);
   const depois = await (await c.get()).json();
   assert.deepEqual(depois.preferencias.map((i) => i.texto), ['resposta curta']);
-  assert.deepEqual(depois.agentes, []);
+  assert.deepEqual(depois.agentes.find((x) => x.id === 'financas').itens, []);
   assert.match(await readFile(join(c.raiz, 'privado/bia/MEMORY.md'), 'utf8'), /segredo da bia/);
 });
 

@@ -194,7 +194,17 @@ Criar e editar projeto (`/projetos`) abre com o crachá: a pastilha grande (88px
 
 ### Aprende com você
 
-A chave é o interruptor `.troca` de sempre, numa linha com título e uma frase de explicação (link para `/memoria`),
-no fim do bloco "Quem ele é"; some no agente da esteira. Na Memória, "Suas preferências" e cada "O que o <agente>
-aprendeu" são grupos como os outros (título com fio embaixo), o do agente com o rosto de 28px antes do título. Na
+A chave é o interruptor `.troca` de sempre, numa linha com título e uma frase de explicação (link para o caderno do
+agente em `/memoria`), no fim do bloco "Quem ele é"; some no agente da esteira. Na
 conversa, a anotação é uma linha pequena e apagada (`.cv-anotei`) no fim da mensagem, no tom das fontes; nunca um cartão.
+
+### Cadernos (Memória)
+
+A Memória é uma estante de cadernos: o da pessoa ("Você") e um por agente, em pé atrás do caderno aberto. A capa é um link
+com endereço próprio (`/memoria?agente=<id>`) e a do caderno aberto sobe. Aberto, a página da esquerda diz de quem é
+(personagem, o que faz, a chave "Aprende com você") e a da direita traz as anotações em linhas pautadas.
+- **Cor:** a exceção ao preto e branco. Cada personagem tem uma cor (`.cor-<personagem>`), só na capa e na moldura do
+  caderno, escura o bastante para texto branco (4,5:1). O da pessoa é cinza. Dentro das páginas a cor volta a ser só estado.
+- **Grossura:** `--folhas` (pelo CSSOM, o CSP barra `style=""`) cresce com a quantidade de anotações, até 9.
+- **Movimento:** ao abrir, o personagem sai da capa e vai para a página (View Transitions); com movimento reduzido, troca direto.
+- **Esquecer:** a linha some na hora e o Desfazer vale mesmo depois de trocar de caderno.

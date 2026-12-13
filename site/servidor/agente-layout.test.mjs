@@ -559,7 +559,7 @@ test('Configurar: a chave Aprende com você começa desligada, liga, salva e man
   assert.equal(await chave.getAttribute('aria-label'), 'Aprende com você');
   const texto = await p.locator('.af-aprende').innerText();
   assert.match(texto, /Guarda sozinho o jeito que você gosta das coisas e avisa na conversa\. Você vê e apaga tudo em Memória\./);
-  assert.equal(await p.locator('.af-aprende a').getAttribute('href'), '/memoria');
+  assert.equal(await p.locator('.af-aprende a').getAttribute('href'), '/memoria?agente=financas');
   await chave.scrollIntoViewIfNeeded();
   await fotoAprende(p, 'aprende-configurar-escuro.png');
   await chave.click();
