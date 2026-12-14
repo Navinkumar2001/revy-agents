@@ -285,7 +285,7 @@ function montarWhatsapp({ nomeAgente, aviso, esconder }) {
         const vivo = p.corpo.querySelector('[data-vivo]'); if (vivo) vivo.innerHTML = etapasHtml();
         continue;
       }
-      if (a.estado === 'falhou') { modo = 'numero'; numeroTxt = numeroTxt || paraCampo(wa?.numero); desenhar(true); p.erro(`${a.erro || 'Não deu certo.'} Confira o número e tente de novo.`); return; }
+      if (a.estado === 'falhou') { modo = 'numero'; numeroTxt = numeroTxt || paraCampo(wa?.numero); desenhar(true); p.erro(a.erro || 'Não deu certo. Tente de novo em alguns minutos.'); return; }
       await depoisDeLigar(minha); return;
     }
   }
@@ -320,6 +320,8 @@ function montarWhatsapp({ nomeAgente, aviso, esconder }) {
       sim: 'Desconectar',
       fazer: async () => {
         const r = await enviar('/api/canal-whatsapp/desconectar', csrf, {});
+        // O servidor só desliga se o aparelho saiu mesmo; senão devolve o estado, e o canal continua ligado.
+        if (r.estado !== 'desligado') throw new Error(`O WhatsApp continua ligado. ${r.texto ?? 'Tente de novo em um minuto.'}`);
         rodada++; modo = null; mesclar(r); desenhar(true);
         if (r.aviso) aviso(r.aviso, { ms: 8000 }); else aviso('WhatsApp desconectado');
       },

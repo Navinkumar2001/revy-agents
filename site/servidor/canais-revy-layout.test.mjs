@@ -28,7 +28,7 @@ const ZAP = {
 };
 
 // Estado vivo das duas famílias de rota; cada teste parte de um cenário e as rotas lembram o que a pessoa fez.
-function canais({ tg = {}, wa = {}, tg409 = false, wa404 = false, andamentos = [], esperasTg = [], ligar = null, conectarTg = null, qrs = [1], esperasZap = [], depoisDeLigar = 'desconectado', retomar = false } = {}) {
+function canais({ tg = {}, wa = {}, tg409 = false, wa404 = false, andamentos = [], esperasTg = [], ligar = null, conectarTg = null, qrs = [1], esperasZap = [], depoisDeLigar = 'desconectado', retomar = false, sairFalha = false } = {}) {
   const s = {
     tg: { revy: true, configurado: false, bot: null, conectado: null, falta: null, grupo: false, sugestao: { nome: 'Revy', usuario: 'revy_k3f9_bot' }, csrf: 'x', ...tg },
     wa: { ...ZAP.desligado, numero: null, csrf: 'y', ...wa },
@@ -79,7 +79,7 @@ function canais({ tg = {}, wa = {}, tg409 = false, wa404 = false, andamentos = [
       r.fulfill({ json: e });
     });
     await ctx.route((u) => u.pathname === '/api/canal-whatsapp/qr', (r) => r.fulfill({ contentType: 'image/svg+xml', body: QR }));
-    await ctx.route('**/api/canal-whatsapp/desconectar', (r) => { anotar('wa-desconectar', r); s.wa = { ...s.wa, ...ZAP.desligado }; r.fulfill({ json: { ...ZAP.desligado, texto: 'A Revy não responde mais por lá.' } }); });
+    await ctx.route('**/api/canal-whatsapp/desconectar', (r) => { anotar('wa-desconectar', r); if (sairFalha) return r.fulfill({ json: ZAP['fora-do-ar'] }); s.wa = { ...s.wa, ...ZAP.desligado }; r.fulfill({ json: { ...ZAP.desligado, texto: 'A Revy não responde mais por lá.' } }); });
   };
   return { s, pedidos, rotas };
 }
@@ -249,7 +249,7 @@ test('WhatsApp: caminho feliz (número, aviso do chip, andamento, QR que troca, 
   assert.equal(await z.locator('.cn-etapas li').count(), 3);
   await foto(p, 'zap-3-andamento');
   await z.locator('img[data-qr]').waitFor({ timeout: 20000 });
-  assert.match(await z.locator('img[data-qr]').getAttribute('src'), /^\/api\/canal-whatsapp\/qr\?v=1$/);
+  assert.match(await z.locator('img[data-qr]').getAttribute('src'), /^\/api\/canal-whatsapp\/qr\?v=[12]$/); // o falso troca de código em 300 ms
   assert.equal(await z.locator('.cn-passos > li').count(), 3);
   await p.waitForFunction(() => document.querySelector('#whatsapp img[data-qr]')?.naturalWidth > 0);
   await foto(p, 'zap-4-qr');
@@ -317,6 +317,18 @@ test('WhatsApp: estados (conectado, reconectando, desconectado, fora do ar, expi
   await zapP(p).locator('.canal-selo', { hasText: 'Desligado' }).waitFor();
   await zapP(p).getByRole('button', { name: 'Conectar', exact: true }).click();
   assert.equal(await zapP(p).getByLabel(/Seu número/).inputValue(), '(51) 99999-0000'); // o número ficou guardado
+});
+
+test('WhatsApp: se a saída falha, a tela diz que continua ligado e não mostra Desligado', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const c = canais({ wa: { ...ZAP.conectado, numero: '+5551999990000' }, sairFalha: true });
+  const { p } = await subir(t, { rotas: c.rotas });
+  await zapP(p).getByRole('button', { name: 'Desconectar' }).click();
+  const dlg = p.locator('dialog[open]');
+  await dlg.getByRole('button', { name: 'Desconectar' }).click();
+  await dlg.locator('[data-erro]', { hasText: 'O WhatsApp continua ligado.' }).waitFor();
+  assert.equal(await dlg.getByRole('button', { name: 'Desconectar' }).isDisabled(), false);
+  await dlg.getByRole('button', { name: 'Cancelar' }).click();
+  assert.equal(await zapP(p).locator('.canal-selo', { hasText: 'Desligado' }).count(), 0);
 });
 
 test('#whatsapp e #telegram levam ao painel e põem o foco nele', { skip: !CHROME, timeout: 60000 }, async (t) => {
