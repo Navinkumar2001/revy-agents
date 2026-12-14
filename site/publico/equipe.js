@@ -67,7 +67,7 @@ async function esperandoCards() {
   return [];
 }
 const VAZIO = '<div class="vazio"><span class="vazio-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><p class="nada">Nada esperando por você.</p></div>';
-const FRASE_CARD = { aprovar: 'Aprovar spec', pergunta: 'Responder pergunta', travou: 'Travou', comentario: 'Comentário na PR' };
+const FRASE_CARD = { aprovar: 'Aprovar spec', pergunta: 'Responder pergunta', travou: 'Travou', conferir: 'Conferir no ar', comentario: 'Comentário na PR' };
 
 function quando(ms) {
   const m = Math.max(0, Math.round((Date.now() - ms) / 60000));

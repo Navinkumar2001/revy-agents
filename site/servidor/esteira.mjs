@@ -130,7 +130,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
     return {
       numero: c.numero, titulo: c.titulo, repo: c.repo, projeto: c.projeto ?? null, modelo: c.modelo ?? null, modeloNome: nomeDoModeloDoCard(c.modelo), esforco: c.esforco ?? null, estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
       motivo: c.motivo, retomarEm: c.retomarEm ?? null, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado,
-      esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || pergunta !== null || comentarios.length > 0,
+      esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || c.estado === "conferir" || pergunta !== null || comentarios.length > 0,
     };
   };
 
@@ -173,6 +173,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       criterios: qa ? lerQa(qa, { prints }).criterios : [],
       achados: review ? lerReview(review).achados : [],
       prints,
+      // Se o QA e o Review já barraram o card alguma vez (evento barrou); null quando a etapa nunca fechou.
+      barrou: Object.fromEntries(["qa", "review"].map((et) => { const l = todos.filter((e) => e.tipo === "barrou" && e.dados?.etapa === et); return [et, l.length ? l.some((e) => e.dados.barrou === true) : null]; })),
       relatorios: { qa: saiuEm("qa"), review: saiuEm("review"), rodadaQa: fechos("qa").length, rodadaReview: fechos("review").length },
       discordancias: abertas.map((a) => ({ achado: a.achado, motivo: a.motivo ?? "", local: a.local ?? "", texto: a.texto ?? "" })),
       // Os últimos avisos do card (empate de projeto, conta, skill faltando, sem testes...), do mais novo ao mais velho.
@@ -195,8 +197,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
 
   async function esperando() {
     const itens = [];
-    for (const c of await listarCards(banco, { estados: ["grill", "fazendo", "spec-para-aprovar", "travou", "pr-pronta"] })) {
-      const tipo = c.estado === "spec-para-aprovar" ? "aprovar" : c.estado === "travou" ? "travou"
+    for (const c of await listarCards(banco, { estados: ["grill", "fazendo", "spec-para-aprovar", "travou", "pr-pronta", "conferir"] })) {
+      const tipo = c.estado === "spec-para-aprovar" ? "aprovar" : c.estado === "travou" ? "travou" : c.estado === "conferir" ? "conferir"
         : c.estado === "pr-pronta" ? ((await pendentesDe(c.numero)).length ? "comentario" : null)
         : (await perguntaDo(banco, c)) ? "pergunta" : null;
       if (!tipo) continue;
@@ -305,6 +307,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
             if (card?.estado === "na-fila") tiqueSeLigado(esteira, raiz); // conflito com a main: o agente já foi arrumar
             return { card };
           } catch (e) { return como409(e); }
+        }
+        case "/api/esteira/conferido": {
+          try { return { card: await esteira.conferido(d.numero) }; } catch (e) { return como409(e); }
         }
         case "/api/esteira/decidir": {
           if (d.decisao !== "manter" && d.decisao !== "descartar") throw erro(400, "Decisão inválida.");

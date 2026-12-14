@@ -23,8 +23,25 @@ export function resumoDoTurno(textos) {
   return { resposta, resumo: "" };
 }
 
-export function mensagemDeCommit(resumo) {
-  const r = typeof resumo === "string" ? resumo.trim() : "";
-  if (!r || r.length > 72 || /[\r\n]/.test(r) || PROIBIDO.test(r)) return GENERICA;
-  return r;
+const SOLTAS = /\s+(?:the|a|an|of|in|to|for|from|on|with)$/i;
+
+// Resumo com palavra proibida não é aproveitado (tirar a palavra deixa frase sem sentido): vai para a reserva (título do card)
+// e, sem ela, para a genérica. Resumo limpo é cortado em palavra inteira a 72 caracteres, sem palavra solta no fim.
+function limpar(texto) {
+  const todo = String(texto ?? "");
+  let r = todo.split(/\r?\n/)[0].trim();
+  if (/co-authored/i.test(todo) || PROIBIDO.test(r)) return "";
+  if (r.length > 72) {
+    r = r.slice(0, 73);
+    const corte = r.lastIndexOf(" ");
+    r = corte > 0 ? r.slice(0, corte) : "";
+    while (SOLTAS.test(r)) r = r.replace(SOLTAS, "");
+  }
+  return r.replace(/\s+/g, " ").trim();
+}
+
+export function mensagemDeCommit(resumo, reserva = "") {
+  const r = limpar(resumo);
+  if (r) return r;
+  return limpar(reserva) || GENERICA;
 }

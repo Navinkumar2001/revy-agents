@@ -194,7 +194,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "## Criteria",
       "- C1 [pass] <título curto> — evidence: <o que viu> (print: c1-lista.png)",
       "- C2 [fail] <título curto> — evidence: <o que viu>",
-      "Critério que só dá para conferir depois do deploy ganha [pending], não [pass]: - C<N> [pending] <título> — evidence: o que falta conferir e onde.",
+      "Use `[pending]` no lugar de `[pass]` só no critério cujo \"Como verificar\" exige o ambiente no ar (bot no Telegram, rotina agendada, site publicado) e que você não consegue conferir daqui; na evidence diga o que verificou localmente e o que falta conferir no ar. Nunca use `[pending]` por preguiça: o que dá para verificar aqui é `[pass]` ou `[fail]`.",
       "Antes de terminar, pare o que você subiu.",
       CONTE_O_QUE_FAZ,
     ].join("\n");
@@ -261,7 +261,7 @@ function fimDoRetorno(retorno) {
   if (retorno.origem === "dono" && retorno.respondida) {
     return `O dono escreveu na conversa:\n${lista}\n\nVocê já respondeu a ele. Não responda de novo: faça o que faltar do pedido e termine dizendo só o que mudou. Se era só uma pergunta, não mexa em nada.`;
   }
-  if (retorno.origem === "dono") return `O dono viu o resultado pronto e escreveu na conversa:\n${lista}\n\n${retorno.de === "feito" ? "O trabalho anterior deste card já está na main; o que você mudar agora vai numa PR nova. " : ""}${RESPONDER_AO_DONO}`;
+  if (retorno.origem === "dono") return `O dono viu o resultado pronto e escreveu na conversa:\n${lista}\n\n${retorno.de === "feito" || retorno.de === "conferir" ? "O trabalho anterior deste card já está na main; o que você mudar agora vai numa PR nova. " : ""}${RESPONDER_AO_DONO}`;
   return "";
 }
 
@@ -480,7 +480,7 @@ export function printsQueExistem(citados, existentes) {
 export function lerQa(txt, { prints: existentes } = {}) {
   const criterios = [];
   for (const l of linhasDaSecao(txt, "Criteria") ?? []) {
-    const m = l.match(/^[-*]\s*C(\d+)\s*\[(pass|fail)\]\s*(.*)$/i);
+    const m = l.match(/^[-*]\s*C(\d+)\s*\[(pass|fail|pending)\]\s*(.*)$/i);
     if (!m) continue;
     let resto = m[3];
     const prints = [];
@@ -491,14 +491,14 @@ export function lerQa(txt, { prints: existentes } = {}) {
     }
     const ev = resto.match(/^(.*?)\s*[—–-]+\s*evidence:\s*(.*)$/i);
     criterios.push({
-      numero: Number(m[1]), passou: m[2].toLowerCase() === "pass", titulo: (ev ? ev[1] : resto).trim(), evidencia: (ev ? ev[2] : "").trim(),
+      numero: Number(m[1]), passou: m[2].toLowerCase() !== "fail", pendente: m[2].toLowerCase() === "pending", titulo: (ev ? ev[1] : resto).trim(), evidencia: (ev ? ev[2] : "").trim(),
       prints: Array.isArray(existentes) ? printsQueExistem(prints, existentes) : prints,
     });
   }
   return { resumo: (linhasDaSecao(txt, "Summary") ?? []).join("\n"), criterios };
 }
 
-const ACHADO = /^[-*]\s*(R\d+)\s*:?\s*\[(blocking|non-blocking)\]\s+(\S*[\p{L}\p{N}/.]\S*)\s+[—–-]+\s+(.*)$/iu;
+const ACHADO = /^[-*]\s*(R\d+)\s*:?\s*\[(blocking|non-blocking)\]\s+((?:commit\s+[0-9a-f]{6,40}\b)|\S*[\p{L}\p{N}/.]\S*)\s+[—–-]+\s+(.*)$/iu;
 // `-`, `*` ou número de lista (`1.`, `1)`): a linha que abre um item.
 const MARCADOR_DE_ITEM = /^(?:[-*]\s*|\d+[.)]\s+)/;
 // "blocking" que não é "non-blocking": a linha fora do formato que diz isso é bloqueante.
@@ -539,7 +539,7 @@ export const reviewLegivel = (txt) => (linhasDaSecao(txt, "Findings") ?? []).len
 const normal = (t) => String(t ?? "").toLowerCase().replace(/\s+/g, " ").trim();
 export function chaveDoAchado(a) {
   if (typeof a === "string") {
-    const m = a.trim().match(/^[-*]?\s*(?:R\d+\s*:?\s*)?(?:\[[a-z-]+\]\s+)?(\S+)\s+[—–-]+\s+(.*)$/i);
+    const m = a.trim().match(/^[-*]?\s*(?:R\d+\s*:?\s*)?(?:\[[a-z-]+\]\s+)?((?:commit\s+)?\S+)\s+[—–-]+\s+(.*)$/i);
     return m ? `${normal(m[1])}|${normal(m[2])}` : null;
   }
   return `${normal(a?.local)}|${normal(a?.texto)}`;

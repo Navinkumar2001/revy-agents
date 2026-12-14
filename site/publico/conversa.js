@@ -12,7 +12,7 @@ import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoCla
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
-import { BOLINHA, bolinhaDoCard, comentarioHtml, esperaDoCard, faseViva, linhaDeGasto, linhasDeAndamento, nivelDoCard, passosDoCard, situacaoDoCard, nivelHtml, opcoesDeNivelHtml, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
+import { BOLINHA, bolinhaDoCard, linhaDeBarreira, comentarioHtml, esperaDoCard, faseViva, linhaDeGasto, linhasDeAndamento, nivelDoCard, passosDoCard, situacaoDoCard, nivelHtml, opcoesDeNivelHtml, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 import { montarPassos } from './passos-trilho.mjs';
 
 const $ = id => document.getElementById(id);
@@ -1570,7 +1570,7 @@ const cartoes = new Set(); // conversas que são de card: o servidor grava as me
 const situacaoCard = new Map();
 const AVISO_CARD_CARREGANDO = 'Ainda conferindo se esta conversa é de um card. Tente de novo em instantes.';
 const AVISO_CARD_ERRO = 'Não consegui conferir se esta conversa é de um card. Tente de novo.';
-const ESTADOS_PARADOS = new Set(['feito', 'cancelado', 'spec-para-aprovar', 'pr-pronta', 'travou']);
+const ESTADOS_PARADOS = new Set(['feito', 'cancelado', 'spec-para-aprovar', 'pr-pronta', 'conferir', 'travou']);
 // Todo agente com o bloco `esteira` (objeto) está no modo esteira; o `repos` de antes de 11 dez não conta mais.
 const esteiraDoAgente = () => (agenteFixo?.esteira && typeof agenteFixo.esteira === 'object' && !Array.isArray(agenteFixo.esteira) ? agenteFixo.esteira : null);
 const modoNovoPedido = () => Boolean(esteiraDoAgente() && !cardAtual && atuais.length === 0 && !somenteLeitura && !agenteApagado);
@@ -1819,8 +1819,11 @@ function desenharEsteira() {
   }
   const gasto = card.estado === 'pr-pronta' || card.estado === 'feito' ? linhaDeGasto(c.gasto) : null;
   if (gasto) ponta.append(elemento('p', gasto, 'es-gasto'));
+  const barreira = card.estado === 'feito' ? linhaDeBarreira(c.barrou) : '';
+  if (barreira) ponta.append(elemento('p', barreira, 'es-gasto'));
   const botoes = elemento('div', undefined, 'es-acoes');
   if (card.estado === 'pr-pronta' && c.podeMandarNaMain) botoes.append(botaoConfirmado('Mandar na main', 'Confirmar: mandar na main?', 'es-secundario', () => agirNoCard('/api/esteira/main')));
+  if (card.estado === 'conferir') botoes.append(botaoDeAcao('Conferido', 'primary-button', () => agirNoCard('/api/esteira/conferido')));
   if (botoes.childElementCount) ponta.append(botoes);
   ponta.hidden = ponta.childElementCount === 0;
   // A entrada só anima o que é novo: o card se atualiza a cada passo, e repintar a mesma coisa não pode parecer mudança.

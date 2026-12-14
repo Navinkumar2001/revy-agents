@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nivelDoCard, nivelHtml, opcoesDeNivelHtml, linhaDeGasto, ondeDoCard, passosDoCard, situacaoDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, designHtml, comentarioHtml, esperaDoCard, bolinhaDoCard, linkDoAndamento, linhasDeAndamento, faseViva } from './esteira-conversa.mjs';
+import { nivelDoCard, nivelHtml, opcoesDeNivelHtml, linhaDeGasto, ondeDoCard, passosDoCard, situacaoDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, linhaDeBarreira, achadosHtml, discordanciaHtml, designHtml, comentarioHtml, esperaDoCard, bolinhaDoCard, linkDoAndamento, linhasDeAndamento, faseViva } from './esteira-conversa.mjs';
 
 const texto = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const PERGUNTAS = [
@@ -277,4 +277,16 @@ test('linhaDeGasto: soma dos quatro campos, em português', () => {
 
 test('linhaDeGasto: sem dado, ou com dado estranho, nada', () => {
   for (const ruim of [undefined, null, {}, 'x', { ms: 'a', entrada: 'b' }, { ms: 0, entrada: 0, cacheLido: 0, cacheEscrito: 0, saida: 0 }, { ms: -5, entrada: -1 }]) assert.equal(linhaDeGasto(ruim), null);
+});
+
+test('qaHtml: critério pendente mostra "conferir no ar"', () => {
+  const h = qaHtml({ criterios: [{ numero: 2, passou: true, pendente: true, titulo: 'Bot responde', evidencia: 'ver no Telegram' }], numero: 1, aberto: true });
+  assert.match(texto(h), /Bot responde.*conferir no ar/);
+});
+
+test('linhaDeBarreira: diz o que o QA e o Review barraram; etapa que nunca fechou fica fora', () => {
+  assert.equal(linhaDeBarreira({ qa: false, review: false }), 'QA: nada barrado · Review: nada barrado');
+  assert.equal(linhaDeBarreira({ qa: true, review: null }), 'QA: barrou');
+  assert.equal(linhaDeBarreira({ qa: null, review: null }), '');
+  assert.equal(linhaDeBarreira(undefined), '');
 });

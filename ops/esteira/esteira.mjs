@@ -72,7 +72,7 @@ const ESCREVEU_NO_MEIO = "[Painel: o dono escreveu enquanto você trabalha. Ante
 const PAROU_PARA_OUVIR = "[Painel: o dono te interrompeu para ser ouvido. Largue o que estava fazendo. Antes de usar qualquer ferramenta, responda a ele em texto: uma ou duas frases dizendo o que entendeu e o que vai fazer. Depois faça o que ele pediu. Só volte ao trabalho de antes se o pedido dele não mudar isso; se ele pediu para parar, pare e espere.]";
 // Vezes que o card parado reabre por uma mesma mensagem. Passou disso (o Dev acaba sem falar nada), a esteira avisa e desiste.
 const MAX_REABERTURAS = 2;
-const PARADOS = ["pr-pronta", "feito", "travou", "spec-para-aprovar"];
+const PARADOS = ["pr-pronta", "conferir", "feito", "travou", "spec-para-aprovar"];
 const JA_TEM_REPO = "Este card já tem repo.";
 const SEM_REPO = "Escolha o repo do card antes.";
 const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
@@ -386,6 +386,12 @@ export function criarEsteira({
         (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
         (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
     }
+    // Entrou em conferir: o dono é avisado com o que falta (o aviso do merge no ar sai pelo no-ar, como no feito).
+    if (avisos?.dizer && !calado && r.antes !== r.depois.estado && r.depois.estado === "conferir") {
+      acompanhar(Promise.resolve().then(() => avisos.dizer(`Conferir no ar: ${r.depois.titulo} (${r.depois.repo}): ${r.depois.motivo}`, r.depois.conversa)).then(
+        (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
+        (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
+    }
     return r.depois;
   };
   const anotar = (numero, tipo, dados) => evento(banco, numero, tipo, dados).catch((e) => console.error(`esteira: evento ${tipo} do card ${numero} falhou: ${e.message}`));
@@ -552,7 +558,23 @@ export function criarEsteira({
     return new Date(limiteDaConta(registro, ms) ?? ms + LIMITE_SEM_HORA);
   }
 
+  // Rodada do Dev que para (limite): o que está na worktree vira commit WIP local, para a próxima volta não perder nada.
+  async function temWipSemChecagem(numero) {
+    const lidos = await eventos(banco, numero);
+    return lidos.slice(lidos.findLastIndex((e) => e.tipo === "checagem") + 1).some((e) => e.tipo === "wip");
+  }
+
+  async function guardarWip(card, despacho) {
+    if (card.etapa !== "dev" || typeof ciclo.salvarWip !== "function" || ehOBrain(card.repo)) return;
+    try {
+      const r = await ciclo.salvarWip({ conversa: card.conversa, titulo: card.titulo });
+      if (r?.mudou) await anotar(card.numero, "wip", { etapa: "dev", commit: r.commit ?? null });
+      else if (r?.erro) await anotar(card.numero, "aviso", { texto: `Não consegui guardar o trabalho do Dev como WIP: ${mascarar(r.erro, segredos())}` });
+    } catch { /* o limite segue: o que ficou na worktree continua lá */ }
+  }
+
   async function porLimite(card, limite, despacho) {
+    await guardarWip(card, despacho);
     const voltaEm = quandoVolta(card, limite);
     const motivo = noDeepseek(card) ? "limite do OpenCode" : `limite da conta ${card.conta ?? "pessoal"}`;
     const c = await mudar(banco, card.numero, { estado: "na-fila", retomarEm: voltaEm, motivo, retomar: true }, { despacho });
@@ -933,16 +955,20 @@ export function criarEsteira({
     // O retorno que esta volta atendia é lido antes do evento da checagem: a verde o dá por atendido (S3).
     const retorno = ultimoRetorno(await eventos(banco, numero));
     const discorda = discordanciasDe(resultado, retorno);
-    const commit = await naFase(numero, "commit", () => ciclo.commitarCard({ conversa: card.conversa, resumo: turno(resultado).resumo }));
+    const commit = await naFase(numero, "commit", () => ciclo.commitarCard({ conversa: card.conversa, resumo: turno(resultado).resumo, titulo: card.titulo }));
     // Sem o commit, a checagem e o QA olhariam um worktree que o stash do QA ainda pode levar: o card para.
     if (commit?.erro) return travar(numero, `O commit da volta falhou: ${commit.erro}`, despacho);
     if (commit?.conflitos?.length) return devolver(card, "conflito", commit.conflitos, "ainda há conflito com a main", { despacho });
     // O dono só perguntou: nenhuma volta mudou o código desde a mensagem dele. O card volta a ser o que era, sem checagem.
-    if (retorno?.origem === "dono" && commit?.mudou === true) await anotar(numero, "mudou", {});
+    // O WIP de uma rodada que parou (limite, reinício) já é código novo que nunca passou por checagem: conta como mudança.
+    const wipSemChecagem = await temWipSemChecagem(numero);
+    const houveMudanca = commit?.mudou === true || wipSemChecagem;
+    if (retorno?.origem === "dono" && houveMudanca) await anotar(numero, "mudou", {});
     const lidos = retorno?.origem === "dono" ? await eventos(banco, numero) : [];
     const desdeODono = lidos.slice(lidos.findLastIndex((e) => e.tipo === "volta" && e.dados?.origem === "dono") + 1);
     if (retorno?.origem === "dono" && !desdeODono.some((e) => e.tipo === "mudou")) {
-      const antes = retorno.de === "feito" ? { estado: "feito", motivo: retorno.motivo ?? null, fim: new Date(agora()) } : { estado: "pr-pronta", motivo: null };
+      const antes = retorno.de === "feito" ? { estado: "feito", motivo: retorno.motivo ?? null, fim: new Date(agora()) }
+        : retorno.de === "conferir" ? { estado: "conferir", motivo: retorno.motivo ?? null } : { estado: "pr-pronta", motivo: null };
       const c = await mudar(banco, numero, antes, { despacho, calado: true });
       if (c) await anotar(numero, "respondeu", {});
       return c;
@@ -969,7 +995,7 @@ export function criarEsteira({
     }
     // A checagem pode levar até 20 min: quem perdeu o card nesse meio não grava nem o evento.
     if (!(await aindaDono(numero, despacho))) return null;
-    const mudou = commit?.mudou === true;
+    const mudou = houveMudanca;
     // O HEAD que passou na checagem: o QA e o Review não podem mudá-lo.
     const cabeca = r.ok ? ((await ciclo.cabecaDoCard?.({ conversa: card.conversa })) ?? null) : null;
     await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(r.semTestes && { semTestes: true }), ...(daBase && { base: { falhas: daBase.falhas } }) });
@@ -1132,6 +1158,7 @@ export function criarEsteira({
     if (etapa === "qa") {
       const { criterios } = lerQa(readFileSync(join(pasta, "qa.md"), "utf8"));
       const falhos = criterios.filter((c) => !c.passou);
+      await anotar(numero, "barrou", { etapa: "qa", barrou: falhos.length > 0, criterios: criterios.length });
       if (!falhos.length) {
         await anotar(numero, "qa", { criterios });
         return seguir(card, etapa, despacho, entrada);
@@ -1141,6 +1168,7 @@ export function criarEsteira({
     }
     const { achados } = lerReview(readFileSync(join(pasta, "review.md"), "utf8"));
     const bloqueantes = semDescartados(achados.filter((a) => a.bloqueante), descartadosDe(await eventos(banco, numero)));
+    await anotar(numero, "barrou", { etapa: "review", barrou: bloqueantes.length > 0, achados: achados.length });
     if (!bloqueantes.length) {
       await anotar(numero, "review", { achados });
       return seguir(card, etapa, despacho, entrada);
@@ -1245,7 +1273,7 @@ export function criarEsteira({
         if (!card || card.estado === "cancelado") continue;
         const lidos = await eventos(banco, card.numero);
         if (!pendentes(lidos).length) continue;
-        if (card.estado === "pr-pronta" || card.estado === "feito") await reabrirParaResponder(card, lidos);
+        if (card.estado === "pr-pronta" || card.estado === "conferir" || card.estado === "feito") await reabrirParaResponder(card, lidos);
         else await dizerOQueFalta(card, lidos);
       } catch (e) { console.error(`esteira: mensagem do card ${lido.numero} ficou para a próxima volta: ${e?.message ?? e}`); }
     }
@@ -1300,8 +1328,15 @@ export function criarEsteira({
     }
   }
 
+  // Depois do merge: critério que o QA deixou pendente segura o card em `conferir` até o dono marcar Conferido.
+  async function feitoOuConferir(numero, motivo) {
+    const qa = (await eventos(banco, numero)).findLast((e) => e.tipo === "qa");
+    const pendentes = (qa?.dados?.criterios ?? []).filter((c) => c?.pendente).map((c) => `C${c.numero}`);
+    return pendentes.length ? { estado: "conferir", motivo: `Falta conferir no ar: ${pendentes.join(", ")}.` } : { estado: "feito", motivo };
+  }
+
   async function fecharPelaPR(card, estado, t) {
-    const fim = estado === "mergeada" ? { estado: "feito", motivo: "merge no GitHub" } : { estado: "cancelado", motivo: "PR fechada no GitHub" };
+    const fim = estado === "mergeada" ? await feitoOuConferir(card.numero, "merge no GitHub") : { estado: "cancelado", motivo: "PR fechada no GitHub" };
     const c = await mudar(banco, card.numero, { ...fim, fim: t }, { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
     if (c) {
       vigiados.delete(card.numero);
@@ -1499,6 +1534,8 @@ export function criarEsteira({
       const novo = randomUUID();
       const comDono = card.estado === "grill" && COM_O_DONO.includes(card.etapa);
       if (!comDono) {
+        // Reinício do servidor no meio do Dev: o que ficou no worktree vira WIP antes de a rodada ser retomada.
+        await guardarWip(card, card.despacho);
         const c = await mudar(banco, card.numero, { estado: "na-fila", despacho: novo, retomar }, { despacho: card.despacho });
         if (c) { await anotar(card.numero, "recuperado", { etapa: card.etapa, retomar }); feito.fila.push(card.numero); }
         continue;
@@ -1528,6 +1565,15 @@ export function criarEsteira({
     return c;
   }
 
+  // O dono conferiu no ar o que o QA deixou pendente: o card vai a feito.
+  async function conferido(numero) {
+    const card = await exigirEstado(numero, ["conferir"], "Este card não está esperando conferência.");
+    const c = await mudar(banco, card.numero, { estado: "feito", motivo: "conferido no ar" }, { despacho: card.despacho ?? undefined, de: ["conferir"] });
+    if (!c) throw erro(409, MUDOU);
+    await anotar(card.numero, "conferido", {});
+    return c;
+  }
+
   async function mandarNaMain(numero) {
     const card = await exigirEstado(numero, ["pr-pronta"], "Este card não está com a PR pronta.");
     const cliente = lerCliente(raiz);
@@ -1544,7 +1590,7 @@ export function criarEsteira({
         return c;
       }
       if (!r || r.erro) throw erro(409, r?.erro ?? "Não consegui mandar na main.");
-      const c = await mudar(banco, card.numero, { estado: "feito", motivo: `enviado na ${r.main ?? "main"}` }, { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
+      const c = await mudar(banco, card.numero, await feitoOuConferir(card.numero, `enviado na ${r.main ?? "main"}`), { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
       if (c) {
         await anotar(card.numero, "main", { main: r.main ?? null, commit: r.commit ?? null, ...(r.aviso && { aviso: r.aviso }) });
         await anotar(card.numero, "entrou", { commit: r.commitInteiro ?? null, repo: card.repo, por: "main" });
@@ -1766,7 +1812,7 @@ export function criarEsteira({
       if (!card || card.estado === "cancelado") throw erro(409, CARD_CANCELADO);
       const lidos = await eventos(banco, numero);
       if (!pendentes(lidos).some((x) => x.id === m.id)) return { entregue: true };
-      if ((card.estado === "pr-pronta" || card.estado === "feito") && !mandando.has(numero)) {
+      if ((card.estado === "pr-pronta" || card.estado === "conferir" || card.estado === "feito") && !mandando.has(numero)) {
         if (!(await reabrirParaResponder(card, lidos))) continue;
         const frente = await naFrenteDe(numero);
         if (frente) await dizer(numero, `li-${m.id}`, LI.atrasDe(frente));
@@ -2076,6 +2122,6 @@ export function criarEsteira({
 
   return {
     criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
-    mandarNaMain, trocarNivel, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, fase, perguntaAberta,
+    mandarNaMain, conferido, trocarNivel, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, fase, perguntaAberta,
   };
 }

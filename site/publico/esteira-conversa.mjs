@@ -30,9 +30,14 @@ export function esperaDoCard({ estado, retomarEm, motivo, atualizado } = {}, ago
 // A bolinha da lista de conversas: quem está com o card agora. Terminado não leva nenhuma.
 export const BOLINHA = Object.freeze({ trabalhando: 'Trabalhando', voce: 'Esperando você', fila: 'Na fila' });
 export function bolinhaDoCard({ estado, esperandoVoce } = {}) {
-  if (esperandoVoce === true || ['spec-para-aprovar', 'travou', 'pr-pronta'].includes(estado)) return 'voce';
+  if (esperandoVoce === true || ['spec-para-aprovar', 'travou', 'pr-pronta', 'conferir'].includes(estado)) return 'voce';
   if (['grill', 'produto', 'fazendo'].includes(estado)) return 'trabalhando';
   return estado === 'na-fila' ? 'fila' : null;
+}
+// "QA: nada barrado · Review: nada barrado" do card concluído; etapa que nunca fechou fica de fora.
+export function linhaDeBarreira(barrou) {
+  const partes = [['qa', 'QA'], ['review', 'Review']].filter(([k]) => typeof barrou?.[k] === 'boolean').map(([k, nome]) => `${nome}: ${barrou[k] ? 'barrou' : 'nada barrado'}`);
+  return partes.join(' · ');
 }
 export const rotuloDaEtapa = (etapa) => ROTULO_ETAPA[etapa] ?? String(etapa);
 
@@ -81,7 +86,7 @@ export function qaHtml({ criterios, prints, numero, aberto, todos = false } = {}
   if (!lista.length && !imagens.length) return '';
   const falhas = lista.filter((c) => !c.passou), mostrados = falhas.length && !todos ? falhas : lista;
   const frase = falhas.length ? `QA: ${falhas.length} de ${lista.length} ${plural(falhas.length, 'falhou', 'falharam')}` : `QA: ${lista.length} de ${lista.length} ${plural(lista.length, 'passou', 'passaram')}`;
-  const itens = mostrados.map((c) => `<li class="es-criterio ${c.passou ? 'passou' : 'falhou'}"><span class="es-marca-q" aria-label="${c.passou ? 'Passou' : 'Falhou'}">${c.passou ? '✓' : '✗'}</span><div class="es-criterio-txt"><strong>C${escapar(c.numero ?? '')} ${escapar(c.titulo ?? '')}</strong>${c.evidencia ? `<span class="es-evidencia">${escapar(c.evidencia)}</span>` : ''}</div></li>`).join('');
+  const itens = mostrados.map((c) => `<li class="es-criterio ${c.passou ? 'passou' : 'falhou'}"><span class="es-marca-q" aria-label="${c.passou ? 'Passou' : 'Falhou'}">${c.passou ? '✓' : '✗'}</span><div class="es-criterio-txt"><strong>C${escapar(c.numero ?? '')} ${escapar(c.titulo ?? '')}</strong>${c.evidencia ? `<span class="es-evidencia">${escapar(c.evidencia)}</span>` : ''}${c.pendente ? '<span class="es-evidencia">conferir no ar</span>' : ''}</div></li>`).join('');
   const corpo = `${itens ? `<ul class="es-criterios">${itens}</ul>` : ''}${falhas.length && !todos && lista.length > falhas.length ? verTodos(lista.length) : ''}`;
   // Rodada nova ainda sem critério (o qa.md anterior já foi guardado): só o link dos prints que existem.
   const link = imagens.length ? `<a class="es-link-prints" href="/card/${encodeURIComponent(numero)}/prints" target="_blank" rel="noopener noreferrer">Ver prints (${imagens.length})</a>` : '';
