@@ -19,7 +19,7 @@ const ROTINAS = { rotinas: [
   { id: 'r3', agente: null, nome: 'Da Revy', quando: 'Todo dia às 7h', ligada: true },
 ] };
 
-async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvolvedor = true, env, escuro = false } = {}) {
+async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvolvedor = true, env, escuro = false, escolha = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true, ...(desenvolvedor ? { desenvolvedor: true } : {}) } }));
@@ -49,6 +49,8 @@ async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvol
   await ctx.route('**/api/rotinas/ligar', r => { posts.push({ rota: 'ligar', corpo: r.request().postDataJSON() }); r.fulfill({ json: {} }); });
   if (rotas) await rotas(ctx);
   const p = await ctx.newPage(); await p.goto(url + caminho);
+  // O Novo agente abre na escolha do modelo; os testes do formulário começam do zero (`escolha: true` fica na escolha).
+  if (caminho === '/agentes/novo' && !escolha) await p.getByRole('button', { name: 'Começar do zero' }).click();
   return { p, posts, url };
 }
 
@@ -560,7 +562,7 @@ test('Espera: cada tela mostra o esqueleto, ocupada, até os dados chegarem; dep
   const { p, url } = await subir(t, { caminho: '/perfil', largura: 390, altura: 844 });
   const TELAS = [
     ['/', '/api/agentes', '.eq-item'],
-    ['/agentes/novo', '/api/agentes/opcoes', '.agente-form .af-bloco'],
+    ['/agentes/novo', '/api/agentes/opcoes', '.modelos .modelo'],
     ['/agente?id=financas', '/api/agentes', '#t-config'],
     ['/memoria', '/api/perfil/memoria', '#mem-titulo:visible, #erro:visible'],
     ['/conexoes', '/api/estado', '#conectadas li:visible, #passo:visible'],
@@ -766,4 +768,32 @@ test('foto novo-agente-campos', { skip: !CHROME || !process.env.FOTOS, timeout: 
   await p.getByLabel('Papel').fill('Secretária'); await p.getByLabel('Grupo').fill('Trab');
   await p.waitForTimeout(400);
   await p.screenshot({ path: join(process.env.FOTOS, 'inicio-novo-agente.png') });
+});
+
+test('Novo: a escolha mostra um cartão por modelo e Começar do zero; o modelo preenche o formulário e Criar manda o modelo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo', escolha: true });
+  await p.locator('.modelos .modelo').first().waitFor();
+  assert.deepEqual(await p.locator('.modelos .modelo strong').allTextContents(), ['Lembretes', 'Secretária', 'Começar do zero']);
+  assert.equal(await p.locator('#form').isVisible(), false);
+  await p.getByRole('button', { name: /Secretária/ }).click();
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Secretária');
+  assert.match(await p.locator('[data-af=faz]').inputValue(), /resumo da manhã/);
+  assert.match(await p.locator('[data-af=instrucoes]').inputValue(), /Resumo da manhã/);
+  // A Ana tem o Gmail dela (gmail_a) e nenhuma agenda: o Gmail vem marcado e o aviso cita só a Google Agenda.
+  assert.equal(await p.locator('[data-c=gmail_a]').getAttribute('aria-checked'), 'true');
+  assert.match(await p.locator('#modelo-nota').textContent(), /Google Agenda/);
+  await p.locator('#criar').click();
+  await p.waitForURL(/\/conversa\?agente=/);
+  assert.equal(posts[0].corpo.modelo, 'secretaria'); assert.equal(posts[0].corpo.dados.nome, 'Secretária');
+});
+
+test('Novo: Começar do zero mostra o formulário vazio e Criar não manda modelo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo', escolha: true });
+  await p.getByRole('button', { name: 'Começar do zero' }).click();
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), '');
+  assert.equal(await p.locator('#modelo-nota').isVisible(), false);
+  await p.locator('[data-af=nome]').fill('Vendas');
+  await p.locator('#criar').click();
+  await p.waitForURL(/\/conversa\?agente=/);
+  assert.equal('modelo' in posts[0].corpo, false);
 });

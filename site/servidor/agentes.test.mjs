@@ -102,10 +102,10 @@ test('GET /api/agentes: devolve ultima por agente (só quando/texto/minha) e abr
   assert.ok((await r.json()).agentes.every((x) => x.ultima === null));
 });
 
-test('opcoesDoAgente: contas do dono e personagens, sem modelos', async (t) => {
+test('opcoesDoAgente: contas do dono e personagens, mais os modelos prontos', async (t) => {
   const raiz = await fixture(t);
   const o = opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' });
-  assert.equal('modelos' in o, false);
+  assert.deepEqual(o.modelos.map((m) => m.id).sort(), ['lembretes', 'secretaria']);
   assert.deepEqual(o.contas.map((c) => c.id), ['gmail_a', 'notion_c']);
   assert.deepEqual(Object.keys(o.contas[0]).sort(), ['apelido', 'id', 'marca', 'toolkit']);
   assert.ok(o.personagens.includes('revy'));
@@ -127,7 +127,7 @@ test('GET /api/agentes/opcoes: só o dono', async (t) => {
   const r = await fetch(url + '/api/agentes/opcoes', { headers: dono });
   assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
   const d = await r.json();
-  assert.deepEqual(d.contas.map((c) => c.id), ['gmail_a', 'notion_c']); assert.equal('modelos' in d, false); assert.ok(d.csrf);
+  assert.deepEqual(d.contas.map((c) => c.id), ['gmail_a', 'notion_c']); assert.deepEqual(d.modelos.map((m) => m.id).sort(), ['lembretes', 'secretaria']); assert.ok(d.modelos.every((m) => m.nome && m.faz && m.instrucoes)); assert.ok(d.csrf);
 });
 
 // Criar, salvar e apagar (aplicarAgente), com um regenerar falso.

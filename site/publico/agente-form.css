@@ -59,3 +59,16 @@
 .es-detalhes dt{color:var(--text)}
 .es-detalhes dd{margin:0;font:12px var(--mono);overflow-wrap:anywhere}
 .es-tag{flex:none;font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+
+/* Novo agente: escolha do modelo antes do formulário */
+.escolha-titulo{margin:0 0 12px;font-size:20px;font-weight:650;letter-spacing:-.025em}
+.modelos{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.modelo{display:flex;align-items:center;gap:14px;min-height:88px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--text);text-align:left;font:inherit;cursor:pointer;transition:border-color .2s,transform .3s var(--mola)}
+.modelo:hover{border-color:var(--line-forte);transform:translateY(-2px)}
+.modelo:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.modelo .txt{display:grid;gap:4px;min-width:0}
+.modelo strong{font-size:15px;font-weight:650;color:var(--ink)}
+.modelo small{font-size:13px;line-height:1.5;color:var(--muted)}
+.modelo.zero{border-style:dashed;background:transparent}
+.modelo-nota{margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;font-size:13px;color:var(--muted)}
+@media(prefers-reduced-motion:reduce){.modelo{transition:none}.modelo:hover{transform:none}}

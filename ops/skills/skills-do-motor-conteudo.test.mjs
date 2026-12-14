@@ -10,7 +10,7 @@ import { problemasDaSkill } from "./skills.mjs";
 const PASTA = join(raizDoMotor(), "Skills");
 const PROIBIDO = /vanusa|gustavo|timesheet|\bVOID\b|pasta da empresa|revyagent|plaud|\bobras?\b|escrit[oó]rio|valor-hora|sal[aá]rio/i;
 // Skills que só existem em algum workspace: a do motor não pode mandar abrir.
-const SO_EM_WORKSPACE = /`(lembretes|github-write|resumo-repos|ensino|fechamento-mes|quem-nao-apontou|financeiro|rotina-trabalho)`/;
+const SO_EM_WORKSPACE = /`(github-write|resumo-repos|ensino|fechamento-mes|quem-nao-apontou|financeiro|rotina-trabalho)`/;
 
 test("Skills/ do motor tem exatamente as pastas de SKILLS_DO_MOTOR, sem link nem arquivo solto", () => {
   const itens = readdirSync(PASTA).sort();

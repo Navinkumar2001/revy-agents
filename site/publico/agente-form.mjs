@@ -28,6 +28,19 @@ export function aplicarIdeia(estado, ideia, opcoes) {
     ...(ideia.esteira && { esteira: structuredClone(ideia.esteira) }) };
 }
 
+// Modelo pronto -> `inicial` do formulário. As `contas` do modelo são tipos (gmail): marca as contas da pessoa desse tipo.
+// `faltam` são os tipos que a pessoa ainda não conectou, para a tela avisar.
+const NOMES_DE_TIPO = { gmail: 'Gmail', googlecalendar: 'Google Agenda' };
+export const nomeDoTipo = (t) => NOMES_DE_TIPO[t] ?? t;
+export function inicialDoModelo(modelo, opcoes) {
+  const contas = [], faltam = [];
+  for (const tipo of modelo.contas ?? []) {
+    const dele = opcoes.contas.filter((c) => c.toolkit === tipo || c.id === tipo);
+    if (dele.length) contas.push(...dele.map((c) => c.id)); else faltam.push(tipo);
+  }
+  return { inicial: { nome: modelo.nome, faz: modelo.faz, instrucoes: modelo.instrucoes, personagem: modelo.personagem, aprende: modelo.aprende, contas: [...new Set(contas)] }, faltam };
+}
+
 // `esteira.repos` (a lista de repos de antes de 11 dez) não entra no formulário: o repo agora é de cada card.
 const semRepos = ({ repos: _, ...resto }) => resto;
 export function estadoInicial(inicial, opcoes) {
