@@ -294,7 +294,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Commit como o Gustavo (identidade do repo em config/identidade-git.json), com o resumo que o Claude deu em inglês; nada
   // que cite Claude, agente ou painel (spec de 30 nov 2026).
   const slugDe = (e) => (e.repoTravado ? REPO_TRAVADO : e.slug ?? null);
-  async function commitar(e, resumo) {
+  async function commitar(e, resumo, reserva = "") {
     conferirPonteiro(e);
     let sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
     let foraDoCommit = [];
@@ -310,9 +310,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       // Só imagens novas: nada ficou no índice, não há o que commitar.
       sujo = (await exigirWt(e, ["diff", "--cached", "--name-only"])).length > 0;
       // Junção aberta (trazerPadrao) resolvida do jeito que a branch já estava: nada no índice, e o commit dela ainda falta.
-      if (sujo || (await juntando(e))) await exigirWt(e, ["commit", "--no-verify", "-m", mensagemDeCommit(resumo)], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
+      if (sujo || (await juntando(e))) await exigirWt(e, ["commit", "--no-verify", "-m", mensagemDeCommit(resumo, reserva)], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
     } else if (await juntando(e)) {
-      await exigirWt(e, ["commit", "--no-verify", "-m", mensagemDeCommit(resumo)], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
+      await exigirWt(e, ["commit", "--no-verify", "-m", mensagemDeCommit(resumo, reserva)], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
     }
     const base = e.base;
     const n = (await gitWt(e, ["rev-list", "--count", `${base}..HEAD`])).stdout.trim();
@@ -515,7 +515,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   // Cards da esteira (Desenvolvedor). O Claude nunca empurra: quem empurra e abre a PR é o servidor.
   // Commit do que restou na worktree do card; nunca empurra. `mudou` diz se a volta gerou commit.
-  async function commitarCard({ conversa, resumo = "" }) {
+  async function commitarCard({ conversa, resumo = "", titulo = "" }) {
     const e = ler(conversa);
     if (!e?.worktree) return { mudou: false };
     try {
@@ -523,7 +523,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       // Junção com marcador sobrando não vira commit: quem chama devolve os arquivos ao Dev.
       const conflitos = (await juntando(e)) ? comMarcador(e, await emConflito(e)) : [];
       if (conflitos.length) return { mudou: false, conflitos };
-      await commitar(e, resumo);
+      await commitar(e, resumo, titulo);
       const depois = (await exigirWt(e, ["rev-parse", "HEAD"])).trim();
       if (depois === antes) return { mudou: false };
       return { mudou: true, commit: (await exigirWt(e, ["rev-parse", "--short=7", "HEAD"])).trim() };

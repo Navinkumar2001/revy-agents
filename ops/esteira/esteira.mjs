@@ -924,7 +924,7 @@ export function criarEsteira({
     // O retorno que esta volta atendia é lido antes do evento da checagem: a verde o dá por atendido (S3).
     const retorno = ultimoRetorno(await eventos(banco, numero));
     const discorda = discordanciasDe(resultado, retorno);
-    const commit = await naFase(numero, "commit", () => ciclo.commitarCard({ conversa: card.conversa, resumo: turno(resultado).resumo }));
+    const commit = await naFase(numero, "commit", () => ciclo.commitarCard({ conversa: card.conversa, resumo: turno(resultado).resumo, titulo: card.titulo }));
     // Sem o commit, a checagem e o QA olhariam um worktree que o stash do QA ainda pode levar: o card para.
     if (commit?.erro) return travar(numero, `O commit da volta falhou: ${commit.erro}`, despacho);
     if (commit?.conflitos?.length) return devolver(card, "conflito", commit.conflitos, "ainda há conflito com a main", { despacho });
