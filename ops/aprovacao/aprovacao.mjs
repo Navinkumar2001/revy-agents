@@ -15,6 +15,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { agenteDaEntrada, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { donoDe } from "../pessoas/pessoa.mjs";
+import { ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
+import { cartaoDoEnvio } from "../conexoes/whatsapp-pessoal/envio.mjs";
 
 export const VALIDADE_MS = 30 * 60 * 1000;
 // Depois do "sim", o agente tem este prazo para refazer a chamada.
@@ -152,6 +154,8 @@ export function precisaDeSim(toolName, params = {}) {
   if (!mcp || DO_BRAIN.test(nome)) return null;
   const [, servidor, tool] = mcp;
   if (ACAO_TIMESHEET.test(nome)) return { titulo: perguntaDoTimesheet(tool), onde: "Timesheet", detalhes: detalhesDoTimesheet(p) };
+  // WhatsApp pessoal: aqui só se sabe que pede "sim"; para quem e o texto saem do banco, em conferir (cartaoDoEnvio).
+  if (ENVIO_WHATSAPP.test(nome)) return { titulo: "Você quer mandar esta mensagem no WhatsApp?", onde: "Seu WhatsApp", detalhes: [] };
   if (ACAO_MCP.test(nome)) {
     // Separa no primeiro "__acao_" (servidor pode ter "__" ou terminar em "_"). Sem exceção da Composio: o slug dela nunca leva acao_ logo após o servidor, então no pior caso sobra um "sim" a mais.
     const [, srv, acao] = /^(.*?)__(acao_.*)$/i.exec(nome), onde = ondeDoMcp(srv, acao);
@@ -230,6 +234,7 @@ export function registroNoBanco(abrirBanco) {
       );
       return rowCount === 1;
     },
+    async cartaoDoEnvio(chamada, agora) { return cartaoDoEnvio({ ...chamada, banco: await abrirBanco() }, agora); },
   };
 }
 
@@ -326,7 +331,7 @@ export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerA
     }
   }
   const r = await conferir(registro, { ...chamada, agente: entrada, aprovador, canal, destino, ...(conversa ? { conversa } : {}) }, agora);
-  if (r.passa || !aprovador) return { ...r, aprovador };
+  if (r.passa || r.recusa || !aprovador) return { ...r, aprovador };
   // O registro de agentes só é lido aqui, quando o aviso ao dono precisa do nome; arquivo quebrado não barra a chamada.
   let todos = agentes;
   if (!todos) { try { todos = lerAgentes?.() ?? {}; } catch { todos = {}; } }
@@ -340,19 +345,44 @@ export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerA
 // `cron` marca o pedido de uma rotina (ops/aprovacao/rotinas.mjs): o "sim" vale de qualquer conversa do Telegram da pessoa.
 // `sim` (opcional) é o cartão já montado por quem sabe mais que o nome da tool: o script de nível 3
 // (ops/skills/scripts-execucao.mjs, simDoScript) pede "sim" por ação, não por nome.
-export async function conferir(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null, aprovador = null, conversa = null }, agora = Date.now()) {
+async function conferirUma(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null, aprovador = null, conversa = null }, agora) {
   const sim = simDado ?? precisaDeSim(toolName, params);
   if (!sim) return { passa: true };
   const hash = hashDaChamada(toolName, params);
   // Com `aprovador` (quem pede não é dono), o casamento ignora a conversa: o pedido segue a entrada e a chamada.
   const daConversa = (await todas(registro, agora)).filter((r) => r.agente === agente && r.hash === hash && (aprovador ? r.aprovador === aprovador : r.chave === chave && !r.aprovador));
-  for (const aceita of daConversa.filter((r) => r.estado === "aceito" && agora - r.decidido <= USO_MS)) {
+  // Mensagem do WhatsApp pessoal: o sim vale só enquanto o destino e o texto forem os do cartão.
+  const mesmoEnvio = (r) => !sim.envio || envioIgual(r.envio, sim.envio);
+  for (const aceita of daConversa.filter((r) => r.estado === "aceito" && agora - r.decidido <= USO_MS && mesmoEnvio(r))) {
     if (await registro.trocar({ ...aceita, estado: "usado", usado: agora }, "aceito")) return { passa: true, id: aceita.id };
   }
-  const pendente = daConversa.find((r) => r.estado === "pendente");
+  const pendente = daConversa.find((r) => r.estado === "pendente" && mesmoEnvio(r));
   if (pendente) return { passa: false, nova: false, aprovacao: pendente };
   const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...(conversa ? { conversa } : {}), ...(aprovador ? { aprovador } : {}), ...sim, criado: agora, expira: agora + VALIDADE_MS, estado: "pendente", decidido: null });
   return { passa: false, nova: true, aprovacao: r };
+}
+
+// Campo a campo: o jsonb do banco não devolve as chaves na ordem em que foram gravadas.
+const envioIgual = (a, b) => ["pessoa", "conta", "conversa", "texto"].every((k) => a?.[k] && a[k] === b?.[k]);
+// Uma chamada com efeito: ver conferirUma. O envio do WhatsApp pessoal entra em fila e leva o cartão montado no banco
+// (cartaoDoEnvio); sem ele, ou com destino recusado, devolve `recusa` e nenhum pedido é aberto. Uma mensagem por vez em cada
+// conversa: o "sim" escrito no Telegram decide o último pedido, e com dois abertos ele cairia numa mensagem que a pessoa não leu.
+let filaDoEnvio = Promise.resolve();
+export async function conferir(registro, chamada, agora = Date.now()) {
+  if (!ENVIO_WHATSAPP.test(String(chamada.toolName ?? ""))) return conferirUma(registro, chamada, agora);
+  const vez = filaDoEnvio.then(async () => {
+    if (!registro.cartaoDoEnvio) return { passa: false, recusa: "Não consegui conferir para quem a mensagem vai, então não mandei." };
+    const { sim, recusa } = await registro.cartaoDoEnvio({ entrada: chamada.agente, toolName: chamada.toolName, params: chamada.params }, agora);
+    if (recusa) return { passa: false, recusa };
+    const abertos = (await pendentesDaConversa(registro, chamada.agente, chamada.chave, agora)).filter((r) => !envioIgual(r.envio, sim.envio));
+    const escrito = chamada.canal === "telegram" || chamada.canal === "whatsapp";
+    if (abertos.some((r) => (r.envio ? r.envio.conversa !== sim.envio.conversa : escrito))) return { passa: false, recusa: "Já há um pedido esperando o sim nesta conversa. Mande uma mensagem por vez: espere a resposta e tente de novo." };
+    // Texto novo para a mesma pessoa: vale o último; o pedido do texto antigo vence.
+    for (const r of abertos.filter((r) => r.envio)) await registro.trocar({ ...r, estado: "expirado", decidido: agora }, "pendente");
+    return conferirUma(registro, { ...chamada, sim }, agora);
+  });
+  filaDoEnvio = vez.catch(() => {});
+  return vez;
 }
 
 // Decisão de uma pessoa. `agente` confere que quem decide é quem pediu. Devolve o registro ou o motivo.
@@ -409,8 +439,10 @@ export async function alvoDoSim(registro, agente, chave, agora = Date.now()) {
   const pessoa = pessoaDaEntrada(agente ?? "");
   const abertos = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && !r.aprovador);
   const daConversa = abertos.filter((r) => (r.agente === agente && r.chave === chave) || (r.conversa && r.conversa === chave && pessoaDaEntrada(r.agente ?? "") === pessoa));
+  // Pedido de mensagem do WhatsApp pessoal: com outro aberto na conversa, ou vindo de rotina, o "sim" escrito não diz qual. Só o painel decide.
+  if (daConversa.length > 1 && daConversa.at(-1).envio) return null;
   const daEntrada = String(agente ?? "").includes("--") ? (r) => r.agente === agente : (r) => pessoaDaEntrada(r.agente ?? "") === pessoa;
-  return daConversa.at(-1) ?? abertos.filter((r) => r.cron && daEntrada(r)).at(-1) ?? null;
+  return daConversa.at(-1) ?? abertos.filter((r) => r.cron && !r.envio && daEntrada(r)).at(-1) ?? null;
 }
 
 // A pergunta de rotina ("não fiz X, quer liberar?" e o "sim" de ação arriscada) sai pelo Bot API, fora da sessão do
@@ -465,7 +497,7 @@ export function perguntaDoTelegram(a) {
   const titulo = String(a.titulo).replace(/ (?:para|com) (.+)\?$/, (todo, quem) => (valores.has(quem) ? "?" : todo));
   const linhas = [titulo.endsWith("?") ? `*${titulo}* (${a.onde})` : `Posso fazer isto? *${titulo}* (${a.onde})`];
   for (const [r, v] of a.detalhes ?? []) linhas.push(`${r}: ${v}`);
-  linhas.push("Responda sim ou não. Vale por 30 min.");
+  linhas.push(a.envio && a.cron ? "Decida no painel, em Esperando você. Vale por 30 min." : "Responda sim ou não. Vale por 30 min.");
   return linhas.join("\n");
 }
 

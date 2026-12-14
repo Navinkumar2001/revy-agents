@@ -29,6 +29,7 @@ export async function esperarAprovacao({ registro, entrada, sessao, tool, params
   const chamada = { chave: `claude-code:${sessao}`, sessao, toolName, params, canal: "claude-code" };
   const r = await avaliarChamada(registro, { entrada, pessoas, lerAgentes, raiz, chamada }, agora());
   if (r.passa) return { passa: true };
+  if (r.recusa) return { passa: false, motivo: r.recusa };
   const id = r.aprovacao.id;
   await aoPedido(publica(r.aprovacao));
   const limite = agora() + prazoMs;
@@ -38,7 +39,7 @@ export async function esperarAprovacao({ registro, entrada, sessao, tool, params
     if (atual?.estado === "aceito") {
       // Consome o "sim" (uma vez só); se outro hook levou antes, vira pedido novo e a chamada nega.
       const c = await conferir(registro, { ...chamada, agente: entrada, aprovador: r.aprovador ?? null }, agora());
-      return c.passa ? { passa: true } : { passa: false, motivo: MOTIVO_USADO };
+      return c.passa ? { passa: true } : { passa: false, motivo: c.recusa ?? MOTIVO_USADO };
     }
     if (atual?.estado === "recusado") return { passa: false, motivo: MOTIVO_RECUSA };
     if (atual?.estado === "usado") return { passa: false, motivo: MOTIVO_USADO };
