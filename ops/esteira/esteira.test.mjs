@@ -1156,7 +1156,7 @@ test("tique: card na fila roda o Dev, a checagem passa e a PR abre; o corpo tem 
   assert.equal(m.chamadas.length, 1);
   assert.equal(m.chamadas[0].etapa, "dev");
   assert.match(m.chamadas[0].texto, /^\/implement\n/);
-  assert.deepEqual(m.commits, [{ conversa: card.conversa, resumo: "Add CSV export" }]);
+  assert.deepEqual(m.commits, [{ conversa: card.conversa, resumo: "Add CSV export", titulo: card.titulo }]);
   assert.equal(m.checagens[0].checagem, "npm test");
   assert.equal(m.checagens[0].cwd, "/wt");
   const [entrega] = m.entregas;
