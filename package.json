@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@playwright/mcp": "0.0.83",
+    "baileys": "7.2.2",
     "docx": "9.12.0",
     "exceljs": "4.4.0",
     "fflate": "0.8.3",
