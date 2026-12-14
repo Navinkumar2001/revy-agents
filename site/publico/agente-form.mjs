@@ -30,7 +30,7 @@ export function aplicarIdeia(estado, ideia, opcoes) {
 
 // Modelo pronto -> `inicial` do formulário. As `contas` do modelo são tipos (gmail): marca as contas da pessoa desse tipo.
 // `faltam` são os tipos que a pessoa ainda não conectou, para a tela avisar.
-const NOMES_DE_TIPO = { gmail: 'Gmail', googlecalendar: 'Google Agenda' };
+const NOMES_DE_TIPO = { gmail: 'Gmail', googlecalendar: 'Google Agenda', instagram: 'Instagram', metaads: 'Meta Ads' };
 export const nomeDoTipo = (t) => NOMES_DE_TIPO[t] ?? t;
 export function inicialDoModelo(modelo, opcoes) {
   const contas = [], faltam = [];

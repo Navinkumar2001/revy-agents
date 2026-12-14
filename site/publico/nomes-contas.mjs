@@ -1,7 +1,7 @@
 // Nomes de tela das contas e dos apps. Só exibição: ids e dados guardados não mudam.
 const APPS = {
   googledocs: 'Google Docs', googlecalendar: 'Google Calendar', googlesheets: 'Google Sheets', googledrive: 'Google Drive',
-  googleslides: 'Google Slides', gmail: 'Gmail', linkedin: 'LinkedIn', github: 'GitHub', notion: 'Notion', slack: 'Slack', outlook: 'Outlook',
+  googleslides: 'Google Slides', gmail: 'Gmail', linkedin: 'LinkedIn', github: 'GitHub', notion: 'Notion', slack: 'Slack', outlook: 'Outlook', metaads: 'Meta Ads',
 };
 // Contas que não vêm da Composio: o id é o nome interno e o rótulo precisa se distinguir do app de mesmo nome.
 const ESPECIAIS = { navegador: 'Navegador', timesheet: 'Timesheet' };
