@@ -251,5 +251,5 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
 export async function proporRotinaDoModelo({ raiz, pessoa, agente, modelo, agora = Date.now() }) {
   const m = typeof modelo === 'string' ? modeloPorId(modelo) : null;
   if (!m?.rotina) return null;
-  try { return (await proporCron(raiz, { pessoa, horario: cronDoModelo(m.rotina.quando), pedido: m.rotina.pedido, nome: m.rotina.pedido, agente, agora })).id; } catch { return null; }
+  try { return (await proporCron(raiz, { pessoa, horario: cronDoModelo(m.rotina.quando), pedido: m.rotina.pedido, nome: m.rotina.pedido, agente, agora })).id; } catch (e) { console.warn(`modelo ${m.id}: não consegui propor a rotina de ${agente}: ${e.message}`); return null; }
 }

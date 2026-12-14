@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, copyFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { lerModelos, modeloPorId, cronDoModelo } from "./modelos-de-agente.mjs";
 import { validarAgente } from "./agentes.mjs";
@@ -23,7 +24,7 @@ test("o texto dos modelos não cita o dono", () => {
 
 test("JSON inválido ou modelo que não passa em validarAgente é ignorado com aviso", (t) => {
   const pasta = mkdtempSync(join(tmpdir(), "modelos-"));
-  const origem = new URL("./modelos-de-agente/", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+  const origem = fileURLToPath(new URL("./modelos-de-agente/", import.meta.url));
   copyFileSync(join(origem, "lembretes.json"), join(pasta, "lembretes.json"));
   writeFileSync(join(pasta, "quebrado.json"), "{");
   writeFileSync(join(pasta, "ruim.json"), JSON.stringify({ id: "ruim", nome: "", personagem: "ideias", faz: "", instrucoes: "", contas: [] }));
