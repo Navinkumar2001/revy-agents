@@ -1,16 +1,18 @@
 // Gera PDF, HTML, Word, planilha, CSV e apresentação a partir de um conteúdo
 // estruturado, com o design de Resources/design/tokens.json. Só escreve em
 // privado/<pessoa>/arquivos/.
+import { lerCliente } from "../comum/cliente.mjs";
+import { comoRelatorio, htmlApresentacao } from "./apresentacao.mjs";
+import { caminhoDaEmpresa } from "../empresa/brain.mjs";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { AlignmentType, BorderStyle, Document, Footer, Header, HeadingLevel, HeightRule, ImageRun, PageBreak, PageNumber, Packer, Paragraph, SectionType, ShadingType, Table, TableCell, TableLayoutType, TableOfContents, TableRow, TextRun, VerticalAlign, WidthType } from "docx";
 import ExcelJS from "exceljs";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import PptxGenJS from "pptxgenjs";
-import { lerCliente } from "../comum/cliente.mjs";
 
 export const FORMATOS = ["pdf", "html", "docx", "xlsx", "csv", "pptx"];
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -49,6 +51,56 @@ function booleano(v, campo) {
   return v;
 }
 
+export const MODELOS = ["relatorio", "apresentacao"];
+const AP = { detalhes: 4, linhas: 4, numeros: 4, colunas: 5, pares: 8, conclusao: 300, paragrafos: 3, itens: 8, texto: 700 };
+
+// Objeto com campos de texto obrigatórios e opcionais, cada um com o seu limite.
+function campos(x, campo, obrigatorios, opcionais = {}) {
+  if (!ehObjeto(x)) throw new Error(`${campo}: precisa ser um objeto com ${Object.keys(obrigatorios).join(" e ")}`);
+  const r = {};
+  for (const [k, max] of Object.entries(obrigatorios)) r[k] = texto(x[k], `${campo}.${k}`, max).trim();
+  for (const [k, max] of Object.entries(opcionais)) if (x[k] !== undefined) r[k] = texto(x[k], `${campo}.${k}`, max).trim();
+  return r;
+}
+
+// Apresentação: cada seção é uma página 16:9 de tamanho fixo. O que não cabe volta como erro para o agente
+// dividir em outra seção, em vez de sair cortado. Tabela longa continua sozinha na página seguinte.
+const BLOCOS = ["tabela", "grafico", "numeros", "colunas", "pares", "preco", "foto", "fotoLado", "mosaico"];
+const IMAGENS = { texto: 400, itens: 3, paragrafos: 2, mosaicoMin: 2, mosaicoMax: 4, bytes: 12 * 1024 * 1024 };
+
+// Referência a uma imagem da pasta da empresa: só o caminho relativo e a legenda. O arquivo é aberto
+// depois (resolverImagens), porque a validação não conhece a pasta.
+function imagemRef(x, campo) {
+  if (!ehObjeto(x)) throw new Error(`${campo}: precisa ser um objeto com arquivo (caminho da imagem na pasta da empresa) e legenda opcional`);
+  const arquivo = texto(x.arquivo, `${campo}.arquivo`, 240).trim().replaceAll("\\", "/");
+  if (arquivo.startsWith("/") || /^[A-Za-z]:/.test(arquivo) || /^[a-z][a-z0-9+.-]*:/i.test(arquivo)) throw new Error(`${campo}.arquivo: use o caminho relativo à pasta da empresa (como o brain__listar mostra), nunca um caminho completo nem um link`);
+  if (arquivo.split("/").some((p) => p === "..")) throw new Error(`${campo}.arquivo: o caminho não pode subir de pasta (..); use o caminho a partir da pasta da empresa`);
+  const ext = arquivo.slice(arquivo.lastIndexOf(".") + 1).toLowerCase();
+  if (!Object.hasOwn(MIMES, ext)) throw new Error(`${campo}.arquivo: a imagem precisa ser ${Object.keys(MIMES).join(", ")}; esse formato não serve`);
+  const r = { arquivo };
+  if (x.legenda !== undefined) r.legenda = texto(x.legenda, `${campo}.legenda`, 120).trim();
+  return r;
+}
+function conferirPaginas(secoes) {
+  secoes.forEach((s, i) => {
+    const n = `secoes[${i}]`, blocos = BLOCOS.filter((b) => s[b]);
+    if (s.tipo === "divisoria") {
+      if (!s.titulo) throw new Error(`${n}: divisória precisa de titulo`);
+      if (blocos.length || s.paragrafos || s.itens || s.conclusao) throw new Error(`${n}: divisória leva só rotulo e titulo`);
+      return;
+    }
+    if (blocos.length > 1) throw new Error(`${n}: uma página leva um bloco só (${blocos.join(" e ")}); divida em outra seção`);
+    if (s.foto && (s.paragrafos || s.itens || s.conclusao)) throw new Error(`${n}: foto inteira leva só rotulo, titulo e a legenda da foto; para texto use fotoLado, ou outra seção`);
+    if (s.fotoLado && s.conclusao) throw new Error(`${n}: foto com texto ao lado não leva conclusao; ponha a frase em um parágrafo`);
+    if (s.mosaico && s.itens) throw new Error(`${n}: mosaico não leva itens; use um parágrafo`);
+    const maxP = s.fotoLado ? IMAGENS.paragrafos : s.mosaico ? 1 : blocos.length ? 2 : AP.paragrafos;
+    if ((s.paragrafos?.length ?? 0) > maxP) throw new Error(`${n}.paragrafos: até ${maxP} por página${blocos.length ? " com " + blocos[0] : ""}; divida em outra seção`);
+    s.paragrafos?.forEach((p, j) => { if (s.fotoLado && p.length > IMAGENS.texto) throw new Error(`${n}.paragrafos[${j}]: ao lado da foto cabem até ${IMAGENS.texto} caracteres; corte ou use uma foto inteira e outra seção para o texto`); if (p.length > AP.texto) throw new Error(`${n}.paragrafos[${j}]: na apresentação, até ${AP.texto} caracteres; corte ou divida`); });
+    const maxI = s.fotoLado ? IMAGENS.itens : blocos.length ? 4 : AP.itens;
+    if ((s.itens?.length ?? 0) > maxI) throw new Error(`${n}.itens: até ${maxI} por página${blocos.length ? " com " + blocos[0] : ""}; divida em outra seção`);
+  });
+}
+
 function colunaNumerica(linhas, j) {
   const vals = linhas.map((l) => l[j]).filter((v) => v !== "" && v !== null && v !== undefined);
   return vals.length > 0 && vals.every((v) => typeof v === "number");
@@ -64,6 +116,18 @@ export function validarConteudo(c) {
   if (c.rodape !== undefined) saida.rodape = texto(c.rodape, "rodape", LIMITES.rodape).trim();
   if (c.capa !== undefined) saida.capa = booleano(c.capa, "capa");
   if (c.sumario !== undefined) saida.sumario = booleano(c.sumario, "sumario");
+  if (c.modelo !== undefined) {
+    if (!MODELOS.includes(c.modelo)) throw new Error(`modelo: use ${MODELOS.map((m) => `"${m}"`).join(" ou ")}`);
+    saida.modelo = c.modelo;
+  }
+  if (c.rotulo !== undefined) saida.rotulo = texto(c.rotulo, "rotulo", LIMITES.subtitulo).trim();
+  if (c.detalhes !== undefined) saida.detalhes = lista(c.detalhes, "detalhes", AP.detalhes).map((d, j) => campos(d, `detalhes[${j}]`, { rotulo: 40, texto: 120 }));
+  if (c.encerramento !== undefined) {
+    const e = c.encerramento;
+    if (!ehObjeto(e)) throw new Error("encerramento: precisa ser um objeto com titulo");
+    saida.encerramento = campos(e, "encerramento", { titulo: 160 }, { nome: 80 });
+    if (e.linhas !== undefined) saida.encerramento.linhas = lista(e.linhas, "encerramento.linhas", AP.linhas).map((l, j) => texto(l, `encerramento.linhas[${j}]`, 120).trim());
+  }
   lista(c.secoes, "secoes", LIMITES.secoes).forEach((s, i) => {
     const n = `secoes[${i}]`;
     if (!ehObjeto(s)) throw new Error(`${n}: precisa ser um objeto`);
@@ -72,6 +136,29 @@ export function validarConteudo(c) {
     if (s.quebraPagina !== undefined) sec.quebraPagina = booleano(s.quebraPagina, `${n}.quebraPagina`);
     else if (s.quebra !== undefined) sec.quebraPagina = booleano(s.quebra, `${n}.quebra`);
     if (s.notas !== undefined) sec.notas = texto(s.notas, `${n}.notas`, LIMITES.notas).trim();
+    if (s.rotulo !== undefined) sec.rotulo = texto(s.rotulo, `${n}.rotulo`, 60).trim();
+    if (s.tipo !== undefined) {
+      if (s.tipo !== "divisoria") throw new Error(`${n}.tipo: só existe "divisoria"`);
+      sec.tipo = s.tipo;
+    }
+    if (s.escuro !== undefined) sec.escuro = booleano(s.escuro, `${n}.escuro`);
+    if (s.conclusao !== undefined) sec.conclusao = texto(s.conclusao, `${n}.conclusao`, AP.conclusao).trim();
+    if (s.numeros !== undefined) sec.numeros = lista(s.numeros, `${n}.numeros`, AP.numeros).map((x, j) => {
+      const r = campos(x, `${n}.numeros[${j}]`, { valor: 24, rotulo: 60 }, { detalhe: 160 });
+      if (x.destaque !== undefined) r.destaque = booleano(x.destaque, `${n}.numeros[${j}].destaque`);
+      return r;
+    });
+    if (s.colunas !== undefined) sec.colunas = lista(s.colunas, `${n}.colunas`, AP.colunas).map((x, j) => campos(x, `${n}.colunas[${j}]`, { titulo: 80 }, { rotulo: 40, texto: 300 }));
+    if (s.pares !== undefined) sec.pares = lista(s.pares, `${n}.pares`, AP.pares).map((x, j) => campos(x, `${n}.pares[${j}]`, { termo: 60, texto: 240 }));
+    if (s.preco !== undefined) {
+      const p = s.preco;
+      if (!ehObjeto(p)) throw new Error(`${n}.preco: precisa ser um objeto com linhas e total`);
+      sec.preco = {
+        linhas: lista(p.linhas ?? [], `${n}.preco.linhas`, AP.linhas).map((x, j) => campos(x, `${n}.preco.linhas[${j}]`, { rotulo: 80, valor: 40 })),
+        total: campos(p.total, `${n}.preco.total`, { rotulo: 80, valor: 40 }),
+      };
+      if (p.nota !== undefined) sec.preco.nota = texto(p.nota, `${n}.preco.nota`, 240).trim();
+    }
     if (s.paragrafos !== undefined) sec.paragrafos = lista(s.paragrafos, `${n}.paragrafos`, LIMITES.paragrafos).map((p, j) => texto(p, `${n}.paragrafos[${j}]`, LIMITES.texto));
     if (s.itens !== undefined) sec.itens = lista(s.itens, `${n}.itens`, LIMITES.itens).map((p, j) => texto(p, `${n}.itens[${j}]`, LIMITES.celula));
     if (s.tabela !== undefined) {
@@ -119,6 +206,13 @@ export function validarConteudo(c) {
         const formatos = formatosDaTabela(sec.tabela);
         if (sec.tabela.total && !colunas.some((_, j) => colunaNumerica(linhas, j) && formatos[j] !== "porcentagem")) throw new Error(`${n}.tabela.total: a tabela precisa de ao menos uma coluna numérica somável`);
       }
+      // Na apresentação: linhas em negrito (subtotal), a última como resultado (faixa escura) e a nota de premissas.
+      if (t.destaques !== undefined) sec.tabela.destaques = lista(t.destaques, `${n}.tabela.destaques`, LIMITES.linhas).map((x, j) => {
+        if (!Number.isInteger(x) || x < 0 || x >= linhas.length) throw new Error(`${n}.tabela.destaques[${j}]: use o número da linha, de 0 a ${linhas.length - 1}`);
+        return x;
+      });
+      if (t.resultado !== undefined) sec.tabela.resultado = booleano(t.resultado, `${n}.tabela.resultado`);
+      if (t.nota !== undefined) sec.tabela.nota = texto(t.nota, `${n}.tabela.nota`, 600).trim();
     }
     if (s.grafico !== undefined) {
       const g = s.grafico;
@@ -133,8 +227,22 @@ export function validarConteudo(c) {
       if (g.titulo !== undefined) sec.grafico.titulo = texto(g.titulo, `${n}.grafico.titulo`, LIMITES.titulo).trim();
       if (g.legenda !== undefined) sec.grafico.legenda = texto(g.legenda, `${n}.grafico.legenda`, LIMITES.legenda).trim();
     }
+    if (s.foto !== undefined) sec.foto = imagemRef(s.foto, `${n}.foto`);
+    if (s.fotoLado !== undefined) {
+      sec.fotoLado = imagemRef(s.fotoLado, `${n}.fotoLado`);
+      if (s.fotoLado.lado !== undefined) {
+        if (s.fotoLado.lado !== "esquerda" && s.fotoLado.lado !== "direita") throw new Error(`${n}.fotoLado.lado: use "esquerda" ou "direita"`);
+        sec.fotoLado.lado = s.fotoLado.lado;
+      }
+    }
+    if (s.mosaico !== undefined) {
+      const fotos = lista(s.mosaico, `${n}.mosaico`, IMAGENS.mosaicoMax);
+      if (fotos.length < IMAGENS.mosaicoMin) throw new Error(`${n}.mosaico: precisa de ${IMAGENS.mosaicoMin} a ${IMAGENS.mosaicoMax} fotos; com uma só use foto ou fotoLado`);
+      sec.mosaico = fotos.map((f, j) => imagemRef(f, `${n}.mosaico[${j}]`));
+    }
     saida.secoes.push(sec);
   });
+  if (saida.modelo === "apresentacao") conferirPaginas(saida.secoes);
   return saida;
 }
 
@@ -170,24 +278,56 @@ function medir(b) {
 
 const imagemUri = (arquivo, mime) => (existsSync(arquivo) ? `data:${mime};base64,${readFileSync(arquivo).toString("base64")}` : null);
 
-const FAMILIA = /^[A-Za-z][A-Za-z0-9 -]{0,39}$/, HEX = /^#[0-9A-Fa-f]{6}$/;
-const CORES_RESERVA = { verde: "#2E3D38", verdeMedio: "#4C665E", marrom: "#615142", marromEscuro: "#2C2216", laranja: "#CB6D31", fundo: "#ECECEC", superficie: "#FFFFFF", texto: "#0F0F0F", textoSecundario: "#7B7B7B", borda: "#E7E7E7" };
+export const FAMILIA = /^[A-Za-z][A-Za-z0-9 -]{0,39}$/, HEX = /^#[0-9A-Fa-f]{6}$/;
+export const CORES_RESERVA = { verde: "#2E3D38", verdeMedio: "#4C665E", marrom: "#615142", marromEscuro: "#2C2216", laranja: "#CB6D31", fundo: "#ECECEC", superficie: "#FFFFFF", texto: "#0F0F0F", textoSecundario: "#7B7B7B", borda: "#E7E7E7" };
+
+// Design neutro embutido: vale quando nem a pessoa nem a instalação têm tokens.json (instalação nova não dá erro).
+export const TOKENS_PADRAO = Object.freeze({
+  cores: Object.freeze({ verde: "#1F2A3A", verdeMedio: "#3E566B", marrom: "#4A4A4A", marromEscuro: "#1C1C1C", laranja: "#C8641E", fundo: "#EEF0F2", superficie: "#FFFFFF", texto: "#111111", textoSecundario: "#6B6B6B", borda: "#DDE0E3" }),
+  fontes: Object.freeze({ texto: "Arial", titulo: "Georgia", tituloEstilo: "normal" }),
+});
+
+// Pasta do design da pessoa, dentro da área privada dela. Só o nome validado de pessoa entra no caminho.
+export const pastaDoDesign = (raiz, pessoa) => join(raiz, "privado", pessoa, "design");
+const PESSOA = /^[a-z][a-z0-9-]*$/;
+// Realpath da pasta sai de privado/<pessoa>/ (link para fora não vale): devolve o caminho se for seguro, senão null.
+function pastaSegura(raiz, pessoa) {
+  if (typeof pessoa !== "string" || !PESSOA.test(pessoa)) return null;
+  const pasta = pastaDoDesign(raiz, pessoa);
+  if (!existsSync(join(pasta, "tokens.json"))) return null;
+  try {
+    const base = realpathSync(join(raiz, "privado", pessoa));
+    const rel = relative(base, realpathSync(pasta));
+    return rel === "design" ? pasta : null;
+  } catch { return null; }
+}
+
+// Quem manda no design, nesta ordem: o da pessoa (privado/<pessoa>/design), o da instalação (Resources/design)
+// e o padrão embutido. Um agente chamado em nome de uma pessoa nunca olha a pasta de outra.
+export function lerTokens(raiz, pessoa) {
+  const daPessoa = pastaSegura(raiz, pessoa);
+  if (daPessoa) { try { return { ...lerTokensDe(raiz, daPessoa, true), origem: "pessoa" }; } catch { /* arquivo ilegível: cai para o próximo */ } }
+  const pasta = join(raiz, "Resources", "design");
+  if (existsSync(join(pasta, "tokens.json"))) return { ...lerTokensDe(raiz, pasta, false), origem: "instalacao" };
+  return { ...lerTokensDe(raiz, null, false, TOKENS_PADRAO), origem: "padrao" };
+}
 
 // O tokens.json é editado à mão no repositório: campo fora do padrão cai no valor de reserva
 // em vez de virar lixo no CSS, no ARGB da planilha ou na fonte do slide.
-export function lerTokens(raiz) {
-  const pasta = join(raiz, "Resources", "design");
-  const arquivo = join(pasta, "tokens.json");
-  if (!existsSync(arquivo)) throw new Error("Resources/design/tokens.json não existe");
-  const t = JSON.parse(readFileSync(arquivo, "utf8"));
-  const logo = typeof t.logo === "string" && t.logo ? join(raiz, t.logo) : null;
-  const tem = logo && existsSync(logo);
+// `pessoal`: o logo e as fontes só valem dentro da pasta do design da pessoa.
+function lerTokensDe(raiz, pasta, pessoal, dados) {
+  const t = dados ?? JSON.parse(readFileSync(join(pasta, "tokens.json"), "utf8"));
+  const dentro = (p) => { try { return !relative(realpathSync(pasta), realpathSync(p)).startsWith(".."); } catch { return false; } };
+  const logoRel = typeof t.logo === "string" ? t.logo : "";
+  const logoAbs = logoRel && pasta ? join(raiz, logoRel) : null;
+  const tem = logoAbs && !logoRel.includes("..") && existsSync(logoAbs) && (!pessoal || dentro(logoAbs));
+  const logo = tem ? logoAbs : null;
   const mime = tem ? MIMES[logo.slice(logo.lastIndexOf(".") + 1).toLowerCase()] : null;
   const fonte = (rel) => {
-    if (typeof rel !== "string" || rel.includes("..") || /^[\\/]/.test(rel)) return null;
+    if (!pasta || typeof rel !== "string" || rel.includes("..") || /^[\\/]/.test(rel)) return null;
     const p = join(pasta, rel), ext = p.slice(p.lastIndexOf(".") + 1).toLowerCase();
     const mf = MIMES_FONTE[ext];
-    const uri = mf ? imagemUri(p, mf[0]) : null;
+    const uri = mf && (!pessoal || (existsSync(p) && dentro(p))) ? imagemUri(p, mf[0]) : null;
     return uri ? { uri, formato: mf[1] } : null;
   };
   const f = t.fontes ?? {}, e = t.espacamento ?? {};
@@ -206,9 +346,32 @@ export function lerTokens(raiz) {
     logoArquivo: tem && mime ? logo : null,
     logoUri: tem && mime ? imagemUri(logo, mime) : null,
     logoDim: tem && mime ? dimensoesImagem(readFileSync(logo)) : null,
+    marca: typeof t.marca === "string" && t.marca.trim() ? t.marca.trim().slice(0, 60) : null,
     fonteTexto: fonte(f.arquivos?.texto),
     fonteTitulo: fonte(f.arquivos?.titulo),
   };
+}
+
+// Abre as imagens das peças de foto e põe o data URI em `uri`. O caminho passa pelas regras do brain__ler
+// (caminhoDaEmpresa): só as pastas da empresa e só o que esta pessoa pode ver, nunca privado/ de outra pessoa
+// nem projeto alheio. Fora do alcance responde igual a "não achei", para não revelar que o arquivo existe.
+// A mensagem de erro é para o agente repassar sem o caminho técnico ao usuário final.
+export function resolverImagens(c, raiz, pessoa) {
+  const abrir = (ref, campo) => {
+    let real;
+    try { real = caminhoDaEmpresa(raiz, pessoa, ref.arquivo); }
+    catch { throw new Error(`${campo}: não achei essa imagem na pasta da empresa ("${ref.arquivo}"). Use brain__listar para achar o nome certo, ou troque a peça por uma sem foto. Ao usuário, diga só que não encontrou a foto, sem citar o caminho.`); }
+    const b = readFileSync(real);
+    if (b.length > IMAGENS.bytes) throw new Error(`${campo}: a imagem passa de ${IMAGENS.bytes / 1024 / 1024} MB; use uma versão menor`);
+    if (!dimensoesImagem(b)) throw new Error(`${campo}: esse arquivo não é uma imagem que eu consiga abrir; use outra foto`);
+    const ext = ref.arquivo.slice(ref.arquivo.lastIndexOf(".") + 1).toLowerCase();
+    ref.uri = `data:${MIMES[ext]};base64,${b.toString("base64")}`;
+  };
+  c.secoes.forEach((s, i) => {
+    if (s.foto) abrir(s.foto, `secoes[${i}].foto`);
+    if (s.fotoLado) abrir(s.fotoLado, `secoes[${i}].fotoLado`);
+    s.mosaico?.forEach((f, j) => abrir(f, `secoes[${i}].mosaico[${j}]`));
+  });
 }
 
 const ehNumero = (v) => typeof v === "number";
@@ -1136,14 +1299,22 @@ export async function gerarArquivo({ raiz, pessoa, formato, conteudo, nome }) {
   c.secoes.forEach((s, i) => {
     if (s.tabela && s.tabela.colunas.length > maxColunas) throw new Error(`secoes[${i}].tabela: ${formato} aceita no máximo ${maxColunas} colunas`);
   });
-  const k = lerTokens(raiz);
+  const k = lerTokens(raiz, pessoa);
   let dados;
-  if (formato === "html") dados = Buffer.from(htmlDoModelo(c, k), "utf8");
-  else if (formato === "pdf") dados = await pdf(htmlDoModelo(c, k));
-  else if (formato === "csv") dados = csv(c);
-  else if (formato === "docx") dados = await docx(c, k);
-  else if (formato === "xlsx") dados = await xlsx(c, k);
-  else dados = await pptx(c, k);
+  if (c.modelo === "apresentacao" && (formato === "pdf" || formato === "html")) {
+    resolverImagens(c, raiz, pessoa);
+    const html = htmlApresentacao(c, k);
+    dados = formato === "pdf" ? await pdf(html) : Buffer.from(html, "utf8");
+  } else {
+    // Relatório A4 e os outros formatos: as peças da apresentação viram itens e parágrafos.
+    const r = comoRelatorio(c);
+    if (formato === "html") dados = Buffer.from(htmlDoModelo(r, k), "utf8");
+    else if (formato === "pdf") dados = await pdf(htmlDoModelo(r, k));
+    else if (formato === "csv") dados = csv(r);
+    else if (formato === "docx") dados = await docx(r, k);
+    else if (formato === "xlsx") dados = await xlsx(r, k);
+    else dados = await pptx(r, k);
+  }
   if (dados.length > MAX_BYTES) throw new Error("o arquivo passa de 50 MB");
   const pasta = join(raiz, "privado", pessoa, "arquivos");
   mkdirSync(pasta, { recursive: true });
@@ -1158,3 +1329,6 @@ export async function gerarArquivo({ raiz, pessoa, formato, conteudo, nome }) {
     }
   }
 }
+
+// Usadas pelo modelo de apresentação (apresentacao.mjs).
+export { esc, fmt, formatosDaTabela, totaisTabela, numerica, ehNumero, svgGrafico };

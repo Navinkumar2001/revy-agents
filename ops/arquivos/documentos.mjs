@@ -14,7 +14,7 @@ function recusa() {
   return new Error("fora do alcance");
 }
 
-function caminhoPrivado(raiz, pessoa, caminho) {
+export function caminhoPrivado(raiz, pessoa, caminho) {
   const rel = caminho.trim().replaceAll("\\", "/");
   const partes = rel.split("/");
   if (partes.some((p) => !p || p === "." || p === ".." || p.startsWith(".") || /[\u0000-\u001f\u007f]/.test(p)) || partes.length < 2) throw recusa();
