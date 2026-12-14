@@ -14,7 +14,7 @@ test("testesQueFalharam lê TAP e spec, sem duplicata", () => {
 test("falhaSoDaBase", () => {
   assert.equal(falhaSoDaBase({ saida: "not ok 1 - a" }, { ok: false, saida: "not ok 1 - a\nnot ok 2 - b" }), true);
   assert.equal(falhaSoDaBase({ saida: "not ok 1 - c" }, { ok: false, saida: "not ok 1 - a" }), false);
-  assert.equal(falhaSoDaBase({ saida: "x", assinatura: "tempo esgotado" }, { ok: false, saida: "tempo esgotado", assinatura: "tempo esgotado", mesmoComando: true }), true);
+  assert.equal(falhaSoDaBase({ saida: "x", assinatura: "tempo esgotado" }, { ok: false, saida: "tempo esgotado", assinatura: "tempo esgotado" }), false, "sem nomes não há desculpa");
   assert.equal(falhaSoDaBase({ saida: "not ok 1 - a" }, null), false);
   assert.equal(falhaSoDaBase({ saida: "not ok 1 - a" }, { ok: true, saida: "" }), false);
 });
@@ -29,7 +29,7 @@ test("rodarNaBase tira teste que não existe na base, remove a worktree e usa ca
   const rodar = async (o) => { vistos.push(o); assert.ok(existsSync(o.cwd)); return { ok: false, saida: "not ok 1 - a", assinatura: "s" }; };
   const comando = "node --test a.test.mjs novo.test.mjs";
   const r = await rodarNaBase({ repoDir: repo, ref: "HEAD", comando, preparo: "npm ci", rodar });
-  assert.deepEqual(r, { ok: false, saida: "not ok 1 - a", assinatura: "s", fase: undefined, mesmoComando: false });
+  assert.deepEqual(r, { ok: false, saida: "not ok 1 - a", assinatura: "s", fase: undefined });
   assert.equal(vistos[0].checagem, "node --test a.test.mjs");
   assert.equal(vistos[0].preparo, "npm ci");
   assert.equal(existsSync(vistos[0].cwd), false);
@@ -45,12 +45,10 @@ test("sem nomes de teste não há desculpa: assinatura igual, preparo quebrado o
   assert.equal(falhaSoDaBase({ saida: "not ok 1 - a", fase: "preparo" }, { ok: false, saida: "not ok 1 - a" }), false);
 });
 
-test("tempo esgotado só é desculpado com o mesmo comando na base", () => {
-  const card = { saida: "tempo esgotado", assinatura: "tempo esgotado", fase: "checagem" };
-  const base = { ok: false, saida: "tempo esgotado", assinatura: "tempo esgotado" };
-  assert.equal(falhaSoDaBase(card, { ...base, mesmoComando: false }), false);
-  assert.equal(falhaSoDaBase(card, { ...base, mesmoComando: true }), true);
-  assert.equal(falhaSoDaBase(card, { ok: false, saida: "not ok 1 - a", assinatura: "x", mesmoComando: true }), false);
+test("tempo esgotado no card ou na base nunca é desculpado", () => {
+  const t = { saida: "tempo esgotado", assinatura: "tempo esgotado", fase: "checagem" };
+  assert.equal(falhaSoDaBase(t, { ok: false, saida: "tempo esgotado", assinatura: "tempo esgotado" }), false);
+  assert.equal(falhaSoDaBase(t, { ok: false, saida: "not ok 1 - a", assinatura: "x" }), false);
 });
 
 test("falha parcial: resumo maior que os nomes, ou arquivo inteiro quebrado, não é só da base", () => {
@@ -89,18 +87,17 @@ test("rodarNaBase: só teste novo no comando devolve null e não roda nada", asy
   assert.equal(chamou, 0);
 });
 
-test("rodarNaBase: teto de 10 min, mesmoComando, e base que estoura vira null", async (t) => {
+test("rodarNaBase: teto de 10 min e base que estoura vira null", async (t) => {
   const repo = repoTmp(t);
   let visto;
   const r = await rodarNaBase({ repoDir: repo, ref: "HEAD", comando: "node --test a.test.mjs", rodar: async (o) => { visto = o; return { ok: false, saida: "not ok 1 - a", assinatura: "s", fase: "checagem" }; } });
   assert.equal(visto.tempoMs, 10 * 60_000);
-  assert.equal(r.mesmoComando, true);
   const repo2 = repoTmp(t);
   const lenta = await rodarNaBase({ repoDir: repo2, ref: "HEAD", comando: "node --test a.test.mjs", rodar: async () => ({ ok: false, saida: "tempo esgotado", assinatura: "tempo esgotado" }) });
   assert.equal(lenta, null);
 });
 
-test("rodarNaBase: execuções iguais e simultâneas dividem uma só; cancelada limpa a worktree e não fica no cache", async (t) => {
+test("rodarNaBase: execuções iguais e simultâneas dividem uma só e a worktree some", async (t) => {
   const repo = repoTmp(t);
   let n = 0, pasta;
   const rodar = async (o) => { n++; pasta = o.cwd; await new Promise((r) => setTimeout(r, 50)); return { ok: false, saida: "not ok 1 - a", assinatura: "s" }; };
@@ -108,11 +105,24 @@ test("rodarNaBase: execuções iguais e simultâneas dividem uma só; cancelada 
   assert.equal(n, 1);
   assert.deepEqual(x, y);
   assert.equal(existsSync(pasta), false);
-  const repo2 = repoTmp(t);
-  const ac = new AbortController();
-  const c1 = await rodarNaBase({ repoDir: repo2, ref: "HEAD", comando: "node --test a.test.mjs", sinal: ac.signal, rodar: async (o) => { ac.abort(); pasta = o.cwd; return { ok: false, saida: "x" }; } });
-  assert.equal(c1, null);
-  assert.equal(existsSync(pasta), false);
-  await rodarNaBase({ repoDir: repo2, ref: "HEAD", comando: "node --test a.test.mjs", rodar: async () => { n++; return { ok: false, saida: "x" }; } });
-  assert.equal(n, 2, "a cancelada não entrou no cache");
+});
+
+test("rodarNaBase: o primeiro card cancela, o segundo ainda recebe a base; o cancelado recebe null na hora", async (t) => {
+  const repo = repoTmp(t);
+  let sinais = 0, liberar;
+  const porta = new Promise((r) => { liberar = r; });
+  const rodar = async (o) => { if (o.sinal) sinais++; await porta; return { ok: false, saida: "not ok 1 - a", assinatura: "s" }; };
+  const um = new AbortController(), dois = new AbortController();
+  const args = { repoDir: repo, ref: "HEAD", comando: "node --test a.test.mjs", rodar };
+  const p1 = rodarNaBase({ ...args, sinal: um.signal });
+  const p2 = rodarNaBase({ ...args, sinal: dois.signal });
+  await new Promise((r) => setTimeout(r, 100));
+  um.abort();
+  assert.equal(await p1, null, "o cancelado sai sem esperar a base");
+  liberar();
+  assert.deepEqual(await p2, { ok: false, saida: "not ok 1 - a", assinatura: "s", fase: undefined });
+  assert.equal(sinais, 0, "a execução compartilhada não leva o sinal de card");
+  // card já cancelado nem espera
+  const tres = new AbortController(); tres.abort();
+  assert.equal(await rodarNaBase({ ...args, sinal: tres.signal }), null);
 });

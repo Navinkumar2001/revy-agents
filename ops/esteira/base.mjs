@@ -46,11 +46,10 @@ const resumoDeFalhas = (saida) => {
 };
 
 // A base falhou e tudo que falhou no card já falhava nela. Só vale com nomes de teste: sem eles, falha do preparo,
-// crash ou saída incompleta não é desculpada. "tempo esgotado" só se a base rodou o mesmo comando e também estourou.
+// crash, saída incompleta ou "tempo esgotado" não é desculpada (a base que estoura o teto nem chega aqui: vira null).
 export function falhaSoDaBase(card, base) {
   if (!base || base.ok !== false) return false;
   if (card?.fase === "preparo" || base.fase === "preparo") return false;
-  if (card?.assinatura === TEMPO_ESGOTADO) return base.assinatura === TEMPO_ESGOTADO && base.mesmoComando === true;
   const doCard = falhasDaSaida(card?.saida);
   const daBase = falhasDaSaida(base.saida);
   if (!doCard.length || !daBase.length) return false;
@@ -70,16 +69,17 @@ function comandoDaBase(comando, pasta) {
   return ficou.join("").replace(/\s+$/, "");
 }
 
-async function montarEMedir({ repoDir, sha, comando, preparo, sinal, rodar }) {
+// A execução é compartilhada entre cards: não leva o sinal de nenhum deles, só o teto da base.
+async function montarEMedir({ repoDir, sha, comando, preparo, rodar }) {
   let pasta = null;
   try {
     pasta = join(mkdtempSync(join(tmpdir(), "base-")), "wt");
     await git("git", ["worktree", "add", "--detach", pasta, sha], { cwd: repoDir });
     const da = comandoDaBase(comando, pasta);
     if (da == null) return null;
-    const r = await rodar({ cwd: pasta, preparo, checagem: da, sinal, tempoMs: TETO_DA_BASE_MS });
-    if (sinal?.aborted || r.assinatura === TEMPO_ESGOTADO) return null; // não terminou no teto: sem desculpa
-    return { ok: r.ok, saida: r.saida, assinatura: r.assinatura, fase: r.fase, mesmoComando: da === String(comando).trim() };
+    const r = await rodar({ cwd: pasta, preparo, checagem: da, tempoMs: TETO_DA_BASE_MS });
+    if (r.assinatura === TEMPO_ESGOTADO) return null; // não terminou no teto: sem desculpa
+    return { ok: r.ok, saida: r.saida, assinatura: r.assinatura, fase: r.fase };
   } catch {
     return null;
   } finally {
@@ -97,12 +97,18 @@ export async function rodarNaBase({ repoDir, ref, comando, preparo, sinal, rodar
     if (buscar) await git("git", ["fetch", "origin", "main"], { cwd: repoDir, timeout: TETO_DO_FETCH_MS, ...(sinal && { signal: sinal }) }).catch(() => {});
     sha = (await git("git", ["rev-parse", ref], { cwd: repoDir })).stdout.trim();
   } catch { return null; }
+  if (sinal?.aborted) return null;
   const chave = `${sha}|${comando}`;
   // Duas falhas iguais ao mesmo tempo esperam a mesma execução; resultado nulo (cancelada, estourou) não fica no cache.
   if (!cache.has(chave)) {
-    const p = montarEMedir({ repoDir, sha, comando, preparo, sinal, rodar });
+    const p = montarEMedir({ repoDir, sha, comando, preparo, rodar });
     cache.set(chave, p);
     p.then((r) => { if (r == null) cache.delete(chave); }, () => cache.delete(chave));
   }
-  return cache.get(chave);
+  // Cada card espera com o próprio sinal: cancelar solta só ele; a execução segue para quem ainda espera.
+  const execucao = cache.get(chave);
+  if (!sinal) return execucao;
+  let aoAbortar;
+  const cancelado = new Promise((fim) => { aoAbortar = () => fim(null); sinal.addEventListener("abort", aoAbortar, { once: true }); });
+  try { return await Promise.race([execucao, cancelado]); } finally { sinal.removeEventListener("abort", aoAbortar); }
 }
