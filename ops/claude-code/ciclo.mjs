@@ -530,6 +530,21 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch (erro) { return { mudou: false, erro: String(erro?.message ?? erro) }; }
   }
 
+  // Rodada do Dev que para no meio (limite da conta): o que ficou na worktree vira um commit "WIP: <título>", só local, para
+  // a próxima volta começar de worktree limpa com o trabalho já commitado.
+  async function salvarWip({ conversa, titulo = "" }) {
+    const e = ler(conversa);
+    if (!e?.worktree) return { mudou: false };
+    try {
+      const antes = (await gitWt(e, ["rev-parse", "HEAD"])).stdout.trim();
+      if ((await juntando(e)) && comMarcador(e, await emConflito(e)).length) return { mudou: false };
+      await commitar(e, `WIP: ${titulo}`, "WIP: work in progress");
+      const depois = (await exigirWt(e, ["rev-parse", "HEAD"])).trim();
+      if (depois === antes) return { mudou: false };
+      return { mudou: true, commit: (await exigirWt(e, ["rev-parse", "--short=7", "HEAD"])).trim() };
+    } catch (erro) { return { mudou: false, erro: String(erro?.message ?? erro) }; }
+  }
+
   // Empurra a branch do card e abre a PR pronta (ou reaproveita a que já existe). Nunca merge, nunca enviarNaPadrao; no brain
   // vai pelo origin do brain, sem portão nem juntarNoBrain. Sem URL de PR volta { erro }: o card não vira pr-pronta.
   async function entregarCard({ conversa, titulo, corpo }) {
@@ -799,5 +814,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, mergeDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, mergeDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
 }

@@ -998,3 +998,15 @@ test('entregarCard: prAberta mergeada é descartada e uma PR nova é aberta; abe
   assert.equal(comando(gh, 'pr', 'create').length, 2);
   assert.equal(cl.estadoDe(CONVERSA).prAberta, nova);
 });
+
+test('salvarWip: commita o trabalho como "WIP: <título>" sem empurrar, e o worktree fica limpo', async (t) => {
+  const { origem, cl } = entrega(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  assert.deepEqual(await cl.salvarWip({ conversa: CONVERSA, titulo: 'Botão de exportar' }), { mudou: false });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const r = await cl.salvarWip({ conversa: CONVERSA, titulo: 'Export button for the report' });
+  assert.equal(r.mudou, true); assert.equal(r.commit, git(p.cwd, 'rev-parse', '--short=7', 'HEAD'));
+  assert.equal(git(p.cwd, 'log', '-1', '--format=%s'), 'WIP: Export button for the report');
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '');
+  assert.equal(git(origem, 'branch', '--list', p.branch), '');
+});

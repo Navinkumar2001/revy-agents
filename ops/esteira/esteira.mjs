@@ -551,7 +551,18 @@ export function criarEsteira({
     return new Date(limiteDaConta(registro, ms) ?? ms + LIMITE_SEM_HORA);
   }
 
+  // Rodada do Dev que para (limite): o que está na worktree vira commit WIP local, para a próxima volta não perder nada.
+  async function guardarWip(card, despacho) {
+    if (card.etapa !== "dev" || typeof ciclo.salvarWip !== "function") return;
+    try {
+      const r = await ciclo.salvarWip({ conversa: card.conversa, titulo: card.titulo });
+      if (r?.mudou) await anotar(card.numero, "wip", { etapa: "dev", commit: r.commit ?? null });
+      else if (r?.erro) await anotar(card.numero, "aviso", { texto: `Não consegui guardar o trabalho do Dev como WIP: ${mascarar(r.erro, segredos())}` });
+    } catch { /* o limite segue: o que ficou na worktree continua lá */ }
+  }
+
   async function porLimite(card, limite, despacho) {
+    await guardarWip(card, despacho);
     const voltaEm = quandoVolta(card, limite);
     const motivo = noDeepseek(card) ? "limite do OpenCode" : `limite da conta ${card.conta ?? "pessoal"}`;
     const c = await mudar(banco, card.numero, { estado: "na-fila", retomarEm: voltaEm, motivo, retomar: true }, { despacho });

@@ -76,7 +76,7 @@ function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = { qa: false,
     return r ?? { texto: `fim ${o.etapa}`, textos: [`fim ${o.etapa}`], erro: null };
   };
   // A checagem falsa devolve os resultados de `checar` em ordem; acabou a lista, passa.
-  const checagens = [], commits = [], entregas = [], descartes = [], fila = [...checar];
+  const checagens = [], commits = [], wips = [], entregas = [], descartes = [], fila = [...checar];
   // Worktree falso: `novos` são os não rastreados, `sujo` diz se há rastreado mudado; `foto: null` faz o naoRastreados falhar.
   // `mudados`: os arquivos do card contra a main (null: o git falhou).
   const git = { cabeca: "c0ffee", naBranch: true, mudados: ["src/a.mjs"], novos: [], sujo: false, foto: true, descartar: null };
@@ -87,6 +87,7 @@ function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = { qa: false,
       alcancaRepo: async (r) => { alcances.push(r); return alcanca; },
       estadoDe: () => ({ worktree: "/wt", escrita: true }),
       commitarCard: async (o) => { commits.push(o); return { mudou: true }; },
+      salvarWip: async (o) => { wips.push(o); return { mudou: true, commit: "abc1234" }; },
       entregarCard: async (o) => { entregas.push(o); return { pr: PR }; },
       naoRastreados: async () => (git.foto === null ? null : [...git.novos]),
       descartarMudancas: async (o) => {
@@ -114,7 +115,7 @@ function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = { qa: false,
     temporizador: { definir: (fn, ms) => { const x = { fn, ms, vivo: true }; timers.push(x); return x; }, limpar: (x) => { if (x) x.vivo = false; } },
     ...extra,
   });
-  return { raiz, home, esteira: e, chamadas, regs, syncs, passos, timers, alcances, checagens, commits, entregas, descartes, git };
+  return { raiz, home, esteira: e, chamadas, regs, syncs, passos, timers, alcances, checagens, commits, wips, entregas, descartes, git };
 }
 
 // Card criado direto no banco, já em `na-fila` na etapa dev (como o aprovar deixa), com o spec na pasta e a checagem
@@ -3901,4 +3902,21 @@ test("merge com critério pendente do QA: o card fica em conferir até o dono ma
   await evento(banco, sem.numero, "qa", { criterios: [QA_PENDENTE.criterios[0]] });
   assert.equal((await m.esteira.mandarNaMain(sem.numero)).estado, "feito");
   await m.esteira.ocioso();
+});
+
+test("limite da conta no meio do Dev: o trabalho vira commit WIP e o evento wip guarda o hash", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { dev: () => { throw Object.assign(new Error("limite"), { limite: { tipo: "five_hour", voltaEm: Date.now() + 3_600_000 } }); } } });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  assert.deepEqual(m.wips, [{ conversa: card.conversa, titulo: card.titulo }]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "na-fila");
+  assert.deepEqual((await eventos(banco, card.numero)).filter((e) => e.tipo === "wip").map((e) => e.dados), [{ etapa: "dev", commit: "abc1234" }]);
+});
+test("limite fora do Dev (QA): nenhum WIP", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: { qa: true, review: false }, rodar: { qa: () => { throw Object.assign(new Error("limite"), { limite: { tipo: "five_hour", voltaEm: Date.now() + 3_600_000 } }); } } });
+  await cardEm(m, banco, { etapa: "qa" });
+  await rodada(m);
+  assert.equal(m.wips.length, 0);
 });
