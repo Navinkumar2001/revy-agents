@@ -85,7 +85,7 @@ test("gravar com a entrada de um agente nunca cai na pasta de outro", () => {
 test("a config só libera o aprender a quem tem a chave ligada", () => {
   const pessoas = { chefe: { dono: true }, ana: { agentes: ["financas", "agenda"] } };
   const registro = JSON.parse(readFileSync(arquivoAgentes(montar()), "utf8")).agentes;
-  const cfg = montarConfig(pessoas, {}, undefined, {}, AGORA, false, false, {}, [], {}, false, true, registro);
+  const cfg = montarConfig(pessoas, {}, undefined, {}, AGORA, false, {}, [], {}, false, true, registro);
   const tools = (id) => cfg.agents.entries[id].tools;
   const nega = (id, p) => tools(id).deny.includes(`brain_${p}__aprender`);
   assert.equal(nega("chefe", "chefe"), false);
@@ -96,7 +96,7 @@ test("a config só libera o aprender a quem tem a chave ligada", () => {
   assert.equal(nega("ana--agenda", "ana"), true);
   assert.equal(nega("reflexao", "reflexao"), true);
   // Sem a chave na Revy, ela também fica sem.
-  const semRevy = montarConfig(pessoas, {}, undefined, {}, AGORA, false, false, {}, [], {}, false, true, { ...registro, revy: { ...registro.revy, aprende: undefined } });
+  const semRevy = montarConfig(pessoas, {}, undefined, {}, AGORA, false, {}, [], {}, false, true, { ...registro, revy: { ...registro.revy, aprende: undefined } });
   assert.equal(semRevy.agents.entries.chefe.tools.deny.includes("brain_chefe__aprender"), true);
 });
 

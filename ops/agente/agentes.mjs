@@ -7,7 +7,10 @@ import { erro, gravarAtomico, ID_CONTA } from "../comum/util.mjs";
 
 export const REVY = "revy";
 export const PERSONAGENS = Object.freeze(["revy", "carreira", "trabalho", "financas", "prospeccao", "ideias", "atendimento", "agenda", "vendas", "divulgacao"]);
-export const CONTAS_ESPECIAIS = Object.freeze(["github", "navegador", "timesheet"]);
+export const CONTAS_ESPECIAIS = Object.freeze(["navegador", "timesheet"]);
+// Conta que já existiu e não existe mais (o GitHub do brain, por token). Ficha antiga que ainda a lista é lida sem erro; ela some na próxima gravação.
+const CONTAS_APOSENTADAS = Object.freeze(["github"]);
+const semAposentadas = (v) => v.filter((c) => !CONTAS_APOSENTADAS.includes(c));
 
 const LIMITES = { nome: 40, faz: 160, instrucoes: 4000, papel: 20, grupo: 30 };
 const ID_AGENTE = /^[a-z](?:[a-z0-9]|-(?=[a-z0-9]))*$/;
@@ -18,6 +21,7 @@ const contaValida = (c) => typeof c === "string" && (CONTAS_ESPECIAIS.includes(c
 const semContasLidas = (v) => (Array.isArray(v) ? [...new Set(v.filter(contaValida))] : []);
 function validarSemContas(v) {
   if (!Array.isArray(v)) throw erro(400, "As contas desmarcadas devem ser uma lista.");
+  v = semAposentadas(v);
   for (const c of v) if (!contaValida(c)) throw erro(400, `Conta inválida: ${String(c)}.`);
   return [...new Set(v)];
 }
@@ -63,7 +67,8 @@ export function validarAgente(dados) {
   const instrucoes = texto("instrucoes", "As instruções", false);
   if (!PERSONAGENS.includes(dados.personagem)) throw erro(400, `Personagem desconhecido: ${String(dados.personagem)}.`);
   if (!Array.isArray(dados.contas)) throw erro(400, "As contas devem ser uma lista.");
-  for (const c of dados.contas)
+  const contasDoAgente = semAposentadas(dados.contas);
+  for (const c of contasDoAgente)
     if (typeof c !== "string" || !(CONTAS_ESPECIAIS.includes(c) || ID_CONTA.test(c))) throw erro(400, `Conta inválida: ${String(c)}.`);
   const esteira = dados.esteira !== undefined ? { esteira: validarEsteira(dados.esteira) } : {};
   // Etiqueta curta e grupo da lista da Equipe: opcionais, uma linha só; vazio fica fora do registro.
@@ -75,7 +80,7 @@ export function validarAgente(dados) {
   // `aprende`: grava sozinho as preferências de quem fala com ele. O agente da esteira não tem essa chave.
   if (dados.aprende !== undefined && typeof dados.aprende !== "boolean") throw erro(400, "A chave 'Aprende com você' deve ser ligada ou desligada.");
   const aprende = dados.aprende === true && dados.esteira === undefined ? { aprende: true } : {};
-  return { nome, personagem: dados.personagem, faz, instrucoes, contas: [...new Set(dados.contas)], ...curto("papel", "O papel"), ...curto("grupo", "O grupo"), ...aprende, ...esteira };
+  return { nome, personagem: dados.personagem, faz, instrucoes, contas: [...new Set(contasDoAgente)], ...curto("papel", "O papel"), ...curto("grupo", "O grupo"), ...aprende, ...esteira };
 }
 
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);

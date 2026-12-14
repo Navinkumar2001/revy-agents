@@ -91,8 +91,8 @@ test("modulos que não é objeto vale tudo desligado e os outros campos continua
   assert.equal(erros.length, 1);
 });
 
-test("MODULOS tem as 16 peças: as 12 da fase 2, as contas do Claude, o desenvolvedor, o bot por agente e os ajudantes", () => {
-  assert.deepEqual(MODULOS, ["pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes", "pedidos", "entrevista", "voz", "observabilidade", "rotinas", "promocaoMemoria", "contasClaude", "desenvolvedor", "telegramAgentes", "subagentes"]);
+test("MODULOS tem as 14 peças: as 10 da fase 2, as contas do Claude, o desenvolvedor, o bot por agente e os ajudantes", () => {
+  assert.deepEqual(MODULOS, ["pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes", "entrevista", "voz", "rotinas", "promocaoMemoria", "contasClaude", "desenvolvedor", "telegramAgentes", "subagentes"]);
   assert.ok(Object.isFrozen(MODULOS));
 });
 

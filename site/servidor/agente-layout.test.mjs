@@ -11,8 +11,8 @@ import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
-// As variáveis da máquina que roda o teste acrescentariam contas (GitHub, navegador); quem precisa delas passa `env`.
-for (const v of ['GITHUB_TOKEN', 'TS_MCP_URL', 'PLAYWRIGHT_MCP_EXTENSION_TOKEN', 'BRAIN_NAVEGADOR', 'BRAIN_NAVEGADOR_PERFIL']) delete process.env[v];
+// As variáveis da máquina que roda o teste acrescentariam contas (navegador); quem precisa delas passa `env`.
+for (const v of ['TS_MCP_URL', 'PLAYWRIGHT_MCP_EXTENSION_TOKEN', 'BRAIN_NAVEGADOR', 'BRAIN_NAVEGADOR_PERFIL']) delete process.env[v];
 const ROTINAS = { rotinas: [
   { id: 'r1', agente: 'financas', nome: 'Conferir faturas', quando: 'Todo dia às 18h', ligada: true },
   { id: 'r2', agente: 'financas', nome: 'Resumo do mês', quando: 'Dia 1 às 8h', ligada: false },
@@ -308,18 +308,16 @@ test('Configurar: a pessoa dona e a Revy mostram "Sempre ligado" (cadeado), sem 
   }
 });
 
-const ENV_CONTAS = { GITHUB_TOKEN: 'x', PLAYWRIGHT_MCP_EXTENSION_TOKEN: 'x' };
+const ENV_CONTAS = { PLAYWRIGHT_MCP_EXTENSION_TOKEN: 'x' };
 
-test('Configurar: contas especiais com nome claro, Navegador com a marca do Chrome e GitHub em pastilha clara', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Configurar: contas especiais com nome claro, Navegador com a marca do Chrome', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor', env: ENV_CONTAS });
   await p.waitForSelector('[data-af=contas] li');
   const nomes = await p.locator('[data-af=contas] strong').allTextContents();
-  assert.deepEqual(nomes, ['Gmail · pessoal', 'GitHub do brain', 'Navegador']);
+  assert.deepEqual(nomes, ['Gmail · pessoal', 'Navegador']);
   const chip = (nome) => p.locator('[data-af=contas] li', { hasText: nome }).locator('.brand-chip');
   assert.equal(await chip('Navegador').locator('svg').count(), 1);
   assert.equal(await chip('Navegador').textContent(), '');
-  assert.equal(await chip('GitHub do brain').locator('img').count(), 1);
-  assert.match(await chip('GitHub do brain').getAttribute('class'), /\blight\b/);
 });
 
 test('Configurar a 1850px: Contas e Rotinas começam na mesma altura, sem buraco, e o Salvar cabe na janela', { skip: !CHROME, timeout: 60000 }, async t => {

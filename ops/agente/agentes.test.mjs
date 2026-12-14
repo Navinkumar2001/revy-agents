@@ -24,7 +24,9 @@ test("recusa personagem ou conta desconhecidos", () => {
   for (const ruim of [{ personagem: "pikachu" }, { contas: ["../x"] }, { contas: "todas" }, { nome: "" }, { nome: "x".repeat(41) }, { faz: "x".repeat(161) }, { instrucoes: "x".repeat(4001) }])
     assert.throws(() => validarAgente({ ...ok, ...ruim }), (e) => e.status === 400); });
 test("aceita contas especiais e ids de conta Composio", () => {
-  assert.deepEqual(validarAgente({ ...ok, contas: ["github", "navegador", "ca_abc-123"] }).contas, ["github", "navegador", "ca_abc-123"]); });
+  assert.deepEqual(validarAgente({ ...ok, contas: ["navegador", "ca_abc-123"] }).contas, ["navegador", "ca_abc-123"]); });
+test("a conta github aposentada é ignorada ao validar, sem erro", () => {
+  assert.deepEqual(validarAgente({ ...ok, contas: ["github", "navegador"] }).contas, ["navegador"]); });
 test("slugDoNome: acento, símbolos, vazio, repetição e começo", () => {
   assert.equal(slugDoNome("  Ação & Reação!! ", []), "acao-reacao");
   assert.equal(slugDoNome("!!!", []), "agente");

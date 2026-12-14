@@ -44,7 +44,7 @@ const ROTULOS = [
   [/(gmail|outlook).*(send|reply)/i, "Mandando o e-mail"],
   [/gmail|outlook/i, "Lendo o e-mail"],
   [/calendar/i, "Olhando a agenda"],
-  [/github_escrita|github.*(create|update|merge|push|comment|delete|add)/i, "Mexendo no GitHub"],
+  [/github.*(create|update|merge|push|comment|delete|add)/i, "Mexendo no GitHub"],
   [/github/i, "Olhando o GitHub"],
   [/linear/i, "Olhando o Linear"],
   [/linkedin/i, "Olhando o LinkedIn"],

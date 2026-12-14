@@ -22,7 +22,6 @@ test("rótulos: tools conhecidas em português comum, desconhecida vira Trabalha
   assert.equal(rotuloDaTool("GOOGLECALENDAR_LIST_EVENTS"), "Olhando a agenda");
   assert.equal(rotuloDaTool("GITHUB_LIST_PULL_REQUESTS"), "Olhando o GitHub");
   assert.equal(rotuloDaTool("GITHUB_CREATE_AN_ISSUE"), "Mexendo no GitHub");
-  assert.equal(rotuloDaTool("github_escrita__abrir_pr"), "Mexendo no GitHub");
   assert.equal(rotuloDaTool("LINEAR_LIST_ISSUES"), "Olhando o Linear");
   assert.equal(rotuloDaTool("LINKEDIN_GET_MY_INFO"), "Olhando o LinkedIn");
   assert.equal(rotuloDaTool("GOOGLEDRIVE_FIND_FILE"), "Olhando o Drive");

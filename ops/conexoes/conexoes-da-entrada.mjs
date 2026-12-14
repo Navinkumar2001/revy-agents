@@ -1,14 +1,14 @@
 // A regra única: que conexões cada entrada (pessoa + agente, a Revy inclusive) recebe. A config do OpenClaw, o adaptador
 // da Composio e o Claude Code saem daqui. Só concede: quem confere se a peça existe (token do navegador, TS_MCP_URL,
-// GITHUB_TOKEN, a Composio ligada) é quem chama.
+// a Composio ligada) é quem chama.
 //
 // - Pessoa fora do registro, agente fora do registro, ou agente que não é a Revy e não está em agentesDaPessoa: VAZIO.
 // - Lista do agente: a Revy com `contas === "todas"` é o universo, todas as contas de `donas`, os logins diretos e as
-//   especiais (github, navegador, timesheet), menos `semContas` da Revy (só tira, nunca acrescenta); senão, o array `contas` (só strings). Outro agente com "todas" (só à mão:
+//   especiais (navegador, timesheet), menos `semContas` da Revy (só tira, nunca acrescenta); senão, o array `contas` (só strings). Outro agente com "todas" (só à mão:
 //   o painel grava lista) não recebe nada.
 // - Dono: composio = lista ∩ contas de `donas` que ele pode usar (podeUsar: da equipe ou dele; conta sem dona, nunca);
-//   diretas = lista ∩ logins diretos; navegador/timesheet/github = a lista tem o nome.
-// - Colaborador: composio = lista ∩ contasDoColaborador (agente E ficha E da equipe); diretas = []; navegador = github =
+//   diretas = lista ∩ logins diretos; navegador/timesheet = a lista tem o nome.
+// - Colaborador: composio = lista ∩ contasDoColaborador (agente E ficha E da equipe); diretas = []; navegador =
 //   false; timesheet = a lista tem "timesheet".
 // - A Revy de quem não é dono não recebe conexão nenhuma (decisão do dono, 11 dez 2026): colaborador só usa conta dentro
 //   de um agente.
@@ -20,26 +20,24 @@ import { agentesDaPessoa, donoDe, lerPessoas } from '../pessoas/pessoa.mjs';
 import { contasDoColaborador, lerDonas, podeUsar } from './composio-donas.mjs';
 import { ehEscritaComposio, lerIntegracoesAtivas } from './integracoes.mjs';
 
-export const VAZIO = Object.freeze({ composio: Object.freeze([]), diretas: Object.freeze([]), navegador: false, timesheet: false, github: false, composioAoVivo: false });
+export const VAZIO = Object.freeze({ composio: Object.freeze([]), diretas: Object.freeze([]), navegador: false, timesheet: false, composioAoVivo: false });
 
-// O que a Composio já cobre: `github` são os ids de GitHub de `donas` (null se não há); `diretas[nome]` os ids do app de
-// mesmo nome de cada login direto, só dos nomes que têm algum. Troca feita na leitura, sem mexer no arquivo.
-// A Composio só substitui o `github` especial (ou um login direto) quando a lista ativa dela tem ao menos uma tool de ESCRITA
+// O que a Composio já cobre: `diretas[nome]` são os ids do app de mesmo nome de cada login direto, só dos nomes que têm algum. Troca feita na leitura, sem mexer no arquivo.
+// A Composio só substitui um login direto quando a lista ativa dela tem ao menos uma tool de ESCRITA
 // do app (`comEscrita`: Set de toolkits, de toolkitsComEscrita); sem isso o dono perderia a escrita. Sem `comEscrita`, nada troca.
 // Só contam as contas que o dono da instalação (`dono`, o nome) pode usar: da equipe ou dele. "Só minha" de outra pessoa não troca nada.
 export function substituidas(donas, diretas, dono, comEscrita = new Set()) {
   const ids = t => comEscrita?.has?.(t) ? Object.keys(donas).filter(id => donas[id]?.toolkit === t && podeUsar(donas[id], dono, true)) : [];
-  const git = ids('github');
-  return { github: git.length ? git : null, diretas: Object.fromEntries([...diretas].map(n => [n, ids(n)]).filter(([, v]) => v.length)) };
+  return { diretas: Object.fromEntries([...diretas].map(n => [n, ids(n)]).filter(([, v]) => v.length)) };
 }
 
 // Os logins diretos que a Composio ainda não cobre.
 export const diretasVivas = (diretas, donas, dono, comEscrita) => { const s = substituidas(donas, diretas, dono, comEscrita).diretas; return [...diretas].filter(n => !Object.hasOwn(s, n)); };
 
 // A Revy ("todas") é o universo menos `semContas` (o que o dono desmarcou); conta nova entra marcada, sem escrita em arquivo.
-// O universo já sai sem `github` e sem as diretas trocadas: no lugar entram os ids da Composio, que seguem as próprias entradas.
+// O universo já sai sem as diretas trocadas: no lugar entram os ids da Composio, que seguem as próprias entradas.
 const listaDoAgente = (todas, agente, donas, diretas, troca, dono, comEscrita) => todas
-  ? [...Object.keys(donas), ...diretasVivas(diretas, donas, dono, comEscrita), ...CONTAS_ESPECIAIS.filter(c => !(c === 'github' && troca.github))].filter(c => !(Array.isArray(agente.semContas) ? agente.semContas : []).includes(c))
+  ? [...Object.keys(donas), ...diretasVivas(diretas, donas, dono, comEscrita), ...CONTAS_ESPECIAIS].filter(c => !(Array.isArray(agente.semContas) ? agente.semContas : []).includes(c))
   : (Array.isArray(agente.contas) ? agente.contas : []).filter(c => typeof c === 'string');
 
 // `donas`: lerDonas(raiz).contas (id -> { toolkit, dona, apelido }). `diretas`: nomes das integrações login "oauth" ativas.
@@ -55,21 +53,20 @@ export function conexoesDaEntrada({ pessoas, agentes, donas, diretas, migrado = 
   const donoNome = donoDe(pessoas);
   const troca = substituidas(donas, diretas, donoNome, comEscrita);
   const lista = new Set(listaDoAgente(todas, agente, donas, diretas, troca, donoNome, comEscrita));
-  // A troca vem antes dos portões: quem tinha "github" (ou o login direto) recebe os ids da Composio, que ainda passam por podeUsar e pela ficha.
-  if (troca.github && lista.delete('github')) troca.github.forEach(id => lista.add(id));
+  // A troca vem antes dos portões: quem tinha o login direto recebe os ids da Composio, que ainda passam por podeUsar e pela ficha.
   for (const [nome, ids] of Object.entries(troca.diretas)) if (lista.delete(nome)) ids.forEach(id => lista.add(id));
   const tem = nome => lista.has(nome);
   const naLista = ids => ids.filter(tem).sort();
   if (dono) return {
     composio: naLista(Object.keys(donas).filter(id => podeUsar(donas[id], p, true))),
     diretas: naLista(diretasVivas(diretas, donas, donoNome, comEscrita)),
-    navegador: tem('navegador'), timesheet: tem('timesheet'), github: tem('github') && !troca.github,
+    navegador: tem('navegador'), timesheet: tem('timesheet'),
     composioAoVivo: todas && migrado === false && Object.keys(donas).length === 0,
   };
   const donaPorId = Object.fromEntries(Object.entries(donas).map(([id, c]) => [id, c.dona]));
   return {
     composio: naLista(contasDoColaborador(perfil, agentes, donaPorId)),
-    diretas: [], navegador: false, timesheet: tem('timesheet'), github: false, composioAoVivo: false,
+    diretas: [], navegador: false, timesheet: tem('timesheet'), composioAoVivo: false,
   };
 }
 

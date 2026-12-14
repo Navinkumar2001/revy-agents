@@ -472,7 +472,7 @@ test("conferirPermissoes com pessoas ligado não regera quando nada mudou", asyn
   mkdirSync(join(raiz, "config"), { recursive: true });
   writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { pessoas: true } }));
   const AGORA = Date.parse("2026-10-19T15:00:00Z");
-  writeFileSync(join(estado, "openclaw.json"), JSON.stringify(montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, AGORA, false, false, {}, [], { pessoas: true })));
+  writeFileSync(join(estado, "openclaw.json"), JSON.stringify(montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, AGORA, false, {}, [], { pessoas: true })));
   const r = await conferirPermissoes(raiz, { estado, regenerar: async () => { throw new Error("não devia regerar"); } })(AGORA);
   assert.equal(r.regenerada, false);
 });
@@ -940,7 +940,7 @@ test("permissões: o bot do agente vem do arquivo .env; config em uso que já te
   escrever(raiz, relativo.agentes, JSON.stringify({ agentes: { financas: { ...agente, telegram: { usuario: "financas_k3f9_bot", id: 777 } } } }));
   writeFileSync(join(raiz, ".env"), "TELEGRAM_BOT_TOKEN_FINANCAS=123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n");
   const AGORA = Date.parse("2026-12-11T15:00:00Z");
-  const emUso = montarConfig(lerPessoas(raiz), {}, undefined, {}, AGORA, false, false, {}, [], { telegramAgentes: true }, undefined, true, agentesParaConfig(raiz), [], ["financas"]);
+  const emUso = montarConfig(lerPessoas(raiz), {}, undefined, {}, AGORA, false, {}, [], { telegramAgentes: true }, undefined, true, agentesParaConfig(raiz), [], ["financas"]);
   assert.ok(emUso.channels.telegram.accounts["agente-financas"]);
   writeFileSync(join(estado, "openclaw.json"), JSON.stringify(emUso));
   const rodar = () => conferirPermissoes(raiz, { estado, regenerar: async () => { throw new Error("não devia regerar"); } })(AGORA);
