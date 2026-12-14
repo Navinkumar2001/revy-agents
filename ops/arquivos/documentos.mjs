@@ -26,7 +26,7 @@ export function caminhoPrivado(raiz, pessoa, caminho) {
   return abs;
 }
 
-function caminhoDe(raiz, pessoa, caminho) {
+export function caminhoDe(raiz, pessoa, caminho) {
   if (typeof caminho !== "string") throw recusa();
   return /^arquivos\//.test(caminho.trim().replaceAll("\\", "/")) ? caminhoPrivado(raiz, pessoa, caminho) : caminhoDaEmpresa(raiz, pessoa, caminho);
 }

@@ -1,6 +1,7 @@
 import { PERSONAGENS } from '/personagens.mjs';
 // Memória (só o dono): o que o agente guarda sobre ele, com Editar, Esquecer (com Desfazer) e Ensinar.
-// Cada agente tem um caderno na estante, com o que anotou sozinho ("Aprende com você"); o da pessoa vem primeiro e vale para todos.
+// Na estante, o caderno da pessoa (quem ela é e os fatos gerais), o da Revy (preferências que valem para todos) e o de cada agente que
+// anota sozinho ("Aprende com você"). Desligado, o caderno só abre pelo endereço, que Configurar traz.
 // O servidor monta a lista e dá um id a cada item; a tela só devolve o id e o texto que mostrou.
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
@@ -15,7 +16,7 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
   const raiz = document.getElementById('mem'), estante = document.getElementById('estante'), caderno = document.getElementById('caderno');
   const form = document.getElementById('mem-ensinar'), campo = document.getElementById('mem-novo'), msg = document.getElementById('mem-msg');
   let dados = null;
-  const listas = () => [dados.quem, dados.lembro, dados.preferencias, ...dados.agentes.map(a => a.itens), ...dados.areas.map(a => a.itens)];
+  const listas = () => [dados.quem, dados.lembro, ...dados.agentes.map(a => a.itens), ...dados.areas.map(a => a.itens)];
   const todos = () => listas().flat();
   const aviso = (t, erro) => { msg.textContent = t; msg.classList.toggle('erro', !!erro); };
 
@@ -23,7 +24,7 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
     const r = await fetch('/api/perfil/memoria', { cache: 'no-store' });
     if (!r.ok) throw new Error();
     dados = await r.json();
-    dados.preferencias ??= []; dados.agentes ??= [];
+    dados.agentes ??= [];
     desenhar();
   }
   // Outro lugar mudou o arquivo: a lista é relida e a pessoa é avisada.
@@ -100,10 +101,10 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
   // ---- estante e caderno. O caderno aberto vem do endereço (?agente=<id>); sem ele, o da pessoa.
   const vivos = itens => itens.filter(i => !i.saindo);
   const aberto = () => dados.agentes.find(a => a.id === new URLSearchParams(location.search).get('agente')) ?? null;
-  const daPessoa = () => [...dados.quem, ...dados.lembro, ...dados.preferencias, ...dados.areas.flatMap(a => a.itens)];
+  const daPessoa = () => [...dados.quem, ...dados.lembro, ...dados.areas.flatMap(a => a.itens)];
   const contagem = a => {
     const n = vivos(a ? a.itens : daPessoa()).length;
-    return a?.naoAnota ? 'não anota' : n ? `${n} ${n === 1 ? 'anotação' : 'anotações'}` : 'em branco';
+    return n ? `${n} ${n === 1 ? 'anotação' : 'anotações'}` : 'em branco';
   };
   // A grossura do caderno acompanha quantas anotações ele tem. O CSP barra style="": vai pelo CSSOM.
   const engrossar = (e, a) => e.style.setProperty('--folhas', Math.min(9, 2 + vivos(a ? a.itens : daPessoa()).length));
@@ -124,7 +125,10 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
     });
     return c;
   }
-  const marcar = () => { const id = aberto()?.id ?? ''; for (const c of estante.children) { if (c.dataset.caderno === id) c.setAttribute('aria-current', 'page'); else c.removeAttribute('aria-current'); } };
+  // Só quem anota fica na estante; o caderno aberto também, para a pessoa saber onde está.
+  const naEstante = () => [null, ...dados.agentes.filter(a => a.aprende || a === aberto())];
+  const arrumar = () => { const certos = naEstante(); if ([...estante.children].map(c => c.dataset.caderno).join() !== certos.map(a => a?.id ?? '').join()) estante.replaceChildren(...certos.map(capa)); };
+  const marcar = () => { arrumar(); const id = aberto()?.id ?? ''; for (const c of estante.children) { if (c.dataset.caderno === id) c.setAttribute('aria-current', 'page'); else c.removeAttribute('aria-current'); } };
   const recontar = () => { for (const c of estante.children) { const a = dados.agentes.find(x => x.id === c.dataset.caderno) ?? null; c.querySelector('small').textContent = contagem(a); engrossar(c, a); } engrossar(caderno, aberto()); };
 
   // O personagem sai da capa e vai para a página, quando o navegador sabe fazer e a pessoa não pediu menos movimento.
@@ -136,6 +140,8 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
     if (novo) novo.style.viewTransitionName = 'bicho';
     document.startViewTransition(() => { if (novo) novo.style.viewTransitionName = ''; trocar(); });
   }
+  // O pé das capas fica atrás do caderno: focar uma não pode rolar a estante para baixo e cortar o nome.
+  estante.addEventListener('scroll', () => { if (estante.scrollTop) estante.scrollTop = 0; });
   addEventListener('popstate', () => { if (dados) { desenharCaderno(); marcar(); } });
 
   const LIMITE = 12; // Lista maior abre inteira no "Ver as N".
@@ -162,7 +168,6 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
     if (quem.length) esq.append(...lista(dados.quem, { rotulo: true }));
     else esq.append(el('p', 'cad-faz', 'O que eu souber de você fica aqui, e todos os seus agentes leem.'));
     if (vivos(dados.lembro).length) dir.append(grupo('O que eu lembro', dados.lembro, 'Todos os seus agentes leem.'));
-    if (vivos(dados.preferencias).length) dir.append(grupo('Suas preferências', dados.preferencias, 'Anotadas por quem conversa com você. Valem para todos os seus agentes.'));
     for (const area of dados.areas) if (vivos(area.itens).length) dir.append(grupo(area.nome, area.itens));
     if (!dir.childElementCount) dir.append(emBranco(quem.length ? 'Nada anotado ainda' : 'Ainda não guardei nada sobre você', 'Conte algo no campo acima, ou siga conversando comigo: o que valer a pena, eu anoto.'));
   }
@@ -172,25 +177,21 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
     if (a.faz) esq.append(el('p', 'cad-faz', a.faz));
     esq.append(bicho(a, 'cad-bicho'));
     const pe = el('div', 'cad-pe'); esq.append(pe);
-    if (a.naoAnota) pe.append(el('p', null, 'Não anota. O que vale para código fica nas regras de cada projeto.'));
-    else {
-      const b = el('button', 'troca'), txt = el('span'), nota = el('small'); b.type = 'button'; b.setAttribute('role', 'switch');
-      const nome = el('strong', null, 'Aprende com você'); nome.id = 'cad-aprende'; nota.id = 'cad-aprende-nota';
-      b.setAttribute('aria-labelledby', nome.id); b.setAttribute('aria-describedby', nota.id);
-      const pintar = () => { b.setAttribute('aria-checked', String(a.aprende)); nota.textContent = a.aprende ? 'Anota sozinho o jeito que você gosta e avisa na conversa.' : 'Não anota nada novo. O que já está aqui continua valendo.'; };
-      b.addEventListener('click', async () => {
-        if (b.getAttribute('aria-busy') === 'true') return;
-        a.aprende = !a.aprende; pintar(); b.setAttribute('aria-busy', 'true');
-        try { await pedir('/api/agentes/aprende', { id: a.id, dados: { aprende: a.aprende } }); }
-        catch (e) { a.aprende = !a.aprende; pintar(); avisar(e.message); }
-        b.removeAttribute('aria-busy');
-      });
-      pintar(); txt.append(nome, nota); pe.append(txt, b);
-    }
-    if (vivos(a.itens).length) { dir.append(grupo('O que ele aprendeu com você', a.itens)); return; }
-    if (a.naoAnota) return dir.append(emBranco('Este caderno fica fechado', 'Ele segue as suas preferências gerais, mas não guarda as dele.'));
+    const b = el('button', 'troca'), txt = el('span'), nota = el('small'); b.type = 'button'; b.setAttribute('role', 'switch');
+    const nome = el('strong', null, 'Aprende com você'); nome.id = 'cad-aprende'; nota.id = 'cad-aprende-nota';
+    b.setAttribute('aria-labelledby', nome.id); b.setAttribute('aria-describedby', nota.id);
+    const pintar = () => { b.setAttribute('aria-checked', String(a.aprende)); nota.textContent = a.aprende ? 'Anota sozinho o jeito que você gosta e avisa na conversa.' : 'Não anota nada novo e sai da estante. O que já está aqui continua valendo.'; };
+    b.addEventListener('click', async () => {
+      if (b.getAttribute('aria-busy') === 'true') return;
+      a.aprende = !a.aprende; pintar(); b.setAttribute('aria-busy', 'true');
+      try { await pedir('/api/agentes/aprende', { id: a.id, dados: { aprende: a.aprende } }); }
+      catch (e) { a.aprende = !a.aprende; pintar(); avisar(e.message); }
+      b.removeAttribute('aria-busy');
+    });
+    pintar(); txt.append(nome, nota); pe.append(txt, b);
+    if (vivos(a.itens).length) { dir.append(grupo('O que aprendeu com você', a.itens, a.id === 'revy' ? 'Vale para todos os seus agentes.' : null)); return; }
     const conversar = el('a', 'acao', `Conversar com ${a.nome}`); conversar.href = `/conversa?agente=${encodeURIComponent(a.id)}`;
-    dir.append(emBranco(`${a.nome} ainda não anotou nada`, 'Corrija o jeito dele na conversa, como “sem emoji” ou “mais curto”. Com a chave ligada, ele anota e avisa na hora.', conversar));
+    dir.append(emBranco(`${a.nome} ainda não anotou nada`, 'Corrija na conversa, como “sem emoji” ou “mais curto”. Com a chave ligada, a anotação é feita e avisada na hora.', conversar));
   }
 
   function desenharCaderno() {
@@ -202,7 +203,7 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
   // Com muitos agentes a estante rola de lado: a capa do caderno aberto fica à vista.
   const mostrarCapa = () => { const c = estante.querySelector('[aria-current]'); if (c) estante.scrollLeft = c.offsetLeft + c.offsetWidth / 2 - estante.clientWidth / 2; };
   function desenhar() {
-    estante.replaceChildren(capa(null), ...dados.agentes.map(capa));
+    estante.replaceChildren(...naEstante().map(capa));
     desenharCaderno(); marcar(); mostrarCapa();
   }
 

@@ -3,7 +3,7 @@
 // privado/<pessoa>/arquivos/.
 import { lerCliente } from "../comum/cliente.mjs";
 import { comoRelatorio, htmlApresentacao } from "./apresentacao.mjs";
-import { caminhoDaEmpresa } from "../empresa/brain.mjs";
+import { caminhoDe } from "./documentos.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -353,14 +353,14 @@ function lerTokensDe(raiz, pasta, pessoal, dados) {
 }
 
 // Abre as imagens das peças de foto e põe o data URI em `uri`. O caminho passa pelas regras do brain__ler
-// (caminhoDaEmpresa): só as pastas da empresa e só o que esta pessoa pode ver, nunca privado/ de outra pessoa
+// (caminhoDe, a mesma do ler_documento): as pastas da empresa que esta pessoa pode ver e os anexos dela (arquivos/...), nunca privado/ de outra pessoa
 // nem projeto alheio. Fora do alcance responde igual a "não achei", para não revelar que o arquivo existe.
 // A mensagem de erro é para o agente repassar sem o caminho técnico ao usuário final.
 export function resolverImagens(c, raiz, pessoa) {
   const abrir = (ref, campo) => {
     let real;
-    try { real = caminhoDaEmpresa(raiz, pessoa, ref.arquivo); }
-    catch { throw new Error(`${campo}: não achei essa imagem na pasta da empresa ("${ref.arquivo}"). Use brain__listar para achar o nome certo, ou troque a peça por uma sem foto. Ao usuário, diga só que não encontrou a foto, sem citar o caminho.`); }
+    try { real = caminhoDe(raiz, pessoa, ref.arquivo); }
+    catch { throw new Error(`${campo}: não achei essa imagem na pasta da empresa ("${ref.arquivo}"). Use brain__listar para achar o nome certo, o arquivos/... do anexo se a pessoa mandou a foto no chat, ou troque a peça por uma sem foto. Ao usuário, diga só que não encontrou a foto, sem citar o caminho.`); }
     const b = readFileSync(real);
     if (b.length > IMAGENS.bytes) throw new Error(`${campo}: a imagem passa de ${IMAGENS.bytes / 1024 / 1024} MB; use uma versão menor`);
     if (!dimensoesImagem(b)) throw new Error(`${campo}: esse arquivo não é uma imagem que eu consiga abrir; use outra foto`);

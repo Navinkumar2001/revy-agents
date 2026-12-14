@@ -180,6 +180,11 @@ test("fotos: privado/ de outra pessoa e projeto que ela não vê respondem igual
   assert.ok(igual.test(`Error: ${msgs[0]}`));
   // quem pode ver, vê: o dono abre o projeto fechado
   assert.match(await gera("Projects/sigilo/planta.png", "beto"), /data:image\/png;base64,/);
+  // a foto mandada no chat é só de quem mandou
+  mkdirSync(join(r, "privado", "ana", "arquivos"), { recursive: true });
+  cpSync(LOGO, join(r, "privado", "ana", "arquivos", "recebido.png"));
+  assert.match(await gera("arquivos/recebido.png"), /data:image\/png;base64,/);
+  await assert.rejects(gera("arquivos/recebido.png", "beto"), /não achei essa imagem/);
 });
 
 test("fotos em Word, planilha, slides e relatório: viram legenda em texto e não quebram", async () => {

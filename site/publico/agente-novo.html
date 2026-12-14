@@ -21,7 +21,7 @@
 <main>
 <div class="duas">
 <section aria-labelledby="t-novo"><h1 id="t-novo">Novo agente</h1>
-<div id="escolha" hidden></div>
+<div class="mdl-barra" id="mdl-barra" hidden></div>
 <p class="modelo-nota" id="modelo-nota" hidden></p>
 <div id="form" class="carrega" aria-busy="true"><div class="osso-tela osso-pilha" aria-hidden="true"><div class="osso-bloco"><span class="osso osso-titulo"></span><span class="osso osso-campo"></span></div><div class="osso-bloco"><span class="osso osso-titulo"></span><span class="osso osso-campo"></span><span class="osso osso-caixa"></span></div><div class="osso-bloco"><span class="osso osso-titulo"></span><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span></div><span class="osso osso-chave"></span></div><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span></div><span class="osso osso-chave"></span></div><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span></div><span class="osso osso-chave"></span></div></div></div></div></section>
 <aside class="previa" id="previa" aria-labelledby="t-previa"><h2 id="t-previa">Prévia</h2>
@@ -32,6 +32,17 @@
 <p class="erro" id="erro" role="alert" hidden></p></aside>
 </div>
 </main>
+<dialog class="mdl vidro" id="mdl" aria-labelledby="mdl-titulo">
+<div class="mdl-in">
+<div class="mdl-topo"><h2 id="mdl-titulo">Escolha um modelo</h2><button type="button" class="mdl-x" id="mdl-fechar" aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+<p class="mdl-sub" id="mdl-sub">Ele preenche o formulário. Você muda o que quiser antes de criar.</p>
+<label class="mdl-busca" id="mdl-busca" hidden><span class="so-leitor">Buscar modelo</span><input type="text" inputmode="search" enterkeyhint="search" id="mdl-q" placeholder="Buscar modelo" autocomplete="off"></label>
+<div class="mdl-lista" id="mdl-lista"></div>
+<p class="mdl-vazio" id="mdl-vazio" role="status" hidden>Nenhum modelo com esse nome.</p>
+<div class="mdl-aviso" id="mdl-aviso" role="alertdialog" aria-labelledby="mdl-aviso-t" aria-describedby="mdl-aviso-p" hidden><h3 id="mdl-aviso-t">Trocar o que você escreveu?</h3><p id="mdl-aviso-p"></p>
+<div class="mdl-bts"><button type="button" class="acao fantasma" id="mdl-aviso-nao">Voltar</button><button type="button" class="acao pri" id="mdl-aviso-sim">Usar o modelo</button></div></div>
+</div>
+</dialog>
 <script type="module" src="/agente-novo.js"></script>
 </body>
 </html>

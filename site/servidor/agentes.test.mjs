@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
-import { estadoAgentes, comUltimas, opcoesDoAgente, aplicarAgente, etapaDoPedido } from './agentes.mjs';
+import { estadoAgentes, comUltimas, opcoesDoAgente, baixarMarcasDosModelos, aplicarAgente, etapaDoPedido } from './agentes.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { arquivoCrons } from '../../ops/comum/caminhos.mjs';
 import { arquivoAgentes, arquivoComposioContas, arquivoPessoas, arquivoIntegracoes } from '../../ops/comum/caminhos.mjs';
@@ -105,7 +105,15 @@ test('GET /api/agentes: devolve ultima por agente (só quando/texto/minha) e abr
 test('opcoesDoAgente: contas do dono e personagens, mais os modelos prontos', async (t) => {
   const raiz = await fixture(t);
   const o = opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' });
-  assert.deepEqual(o.modelos.map((m) => m.id).sort(), ['apresentacoes', 'instagram', 'lembretes', 'secretaria']);
+  assert.ok(['lembretes', 'secretaria'].every((id) => o.modelos.some((m) => m.id === id)));
+  assert.deepEqual(o.marcas, {});
+  const vistos = [], rede = async (url) => { vistos.push(url); return { ok: true, headers: new Headers({ 'content-type': 'image/svg+xml' }), arrayBuffer: async () => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') }; };
+  await baixarMarcasDosModelos({ raiz, env: {}, buscar: rede });
+  assert.equal(vistos.length, 0);
+  for (let i = 0; i < 2; i++) await baixarMarcasDosModelos({ raiz, env: { COMPOSIO_MCP_URL: 'http://fake' }, buscar: rede });
+  assert.equal(new Set(vistos).size, vistos.length);
+  assert.ok(!vistos.some((u) => u.endsWith('timesheet')));
+  assert.equal(opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' }).marcas.excel, '/marcas/composio/excel.svg');
   assert.deepEqual(o.contas.map((c) => c.id), ['gmail_a', 'notion_c']);
   assert.deepEqual(Object.keys(o.contas[0]).sort(), ['apelido', 'id', 'marca', 'toolkit']);
   assert.ok(o.personagens.includes('revy'));
@@ -127,7 +135,7 @@ test('GET /api/agentes/opcoes: só o dono', async (t) => {
   const r = await fetch(url + '/api/agentes/opcoes', { headers: dono });
   assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
   const d = await r.json();
-  assert.deepEqual(d.contas.map((c) => c.id), ['gmail_a', 'notion_c']); assert.deepEqual(d.modelos.map((m) => m.id).sort(), ['apresentacoes', 'instagram', 'lembretes', 'secretaria']); assert.ok(d.modelos.every((m) => m.nome && m.faz && m.instrucoes)); assert.ok(d.csrf);
+  assert.deepEqual(d.contas.map((c) => c.id), ['gmail_a', 'notion_c']); assert.ok(['lembretes', 'secretaria'].every((id) => d.modelos.some((m) => m.id === id))); assert.ok(d.modelos.every((m) => m.nome && m.faz && m.instrucoes)); assert.ok(d.csrf);
 });
 
 // Criar, salvar e apagar (aplicarAgente), com um regenerar falso.

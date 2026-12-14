@@ -365,7 +365,7 @@ export function gerarConfigSkills({ motor = MOTOR, staging, perfil, modelo = MOD
     },
   };
   const ler = LEITURA.map((t) => `${brain}__${t}`);
-  const todosDeEfeito = ["propor", "propor_skill", "propor_edicao", "propor_arquivo", "propor_cron", "propor_script", "gerar_arquivo", "rodar"].map((t) => `${brain}__${t}`);
+  const todosDeEfeito = ["propor", "propor_skill", "propor_edicao", "propor_arquivo", "propor_cron", "propor_script", "gerar_arquivo", "guardar_design", "rodar"].map((t) => `${brain}__${t}`);
   const liberadas = todosDeEfeito.filter((t) => (liberar ?? []).includes(t));
   const efeito = todosDeEfeito.filter((t) => !liberadas.includes(t));
 

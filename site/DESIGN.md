@@ -223,6 +223,8 @@ O servidor junta a prévia em GET /api/agentes (`ultima: { quando, texto, minha 
 
 Papel (até 20 caracteres) e Grupo (até 30, texto livre com sugestão dos grupos que já existem em um `<datalist>`) ficam logo depois de "O que ele faz" em Novo agente e em Configurar, lado a lado, com rótulo "(opcional)" e uma dica curta. A Revy não tem Grupo.
 
+**Modelo de agente em Novo agente.** A tela abre direto no formulário em branco, com a prévia ao lado. No topo do formulário fica o atalho "Usar um modelo": uma pílula de 44px com até quatro rostos dos personagens (só aparece se o servidor mandar modelos). Ele abre uma galeria (`<dialog>`, 900px, sem estilo inline) com um cartão por modelo: rosto de 56px, nome, o que faz em até três linhas e as marcas das contas que usa (28px, até 4 e "+N"; `algumaDas` entra no mesmo conjunto e a conta especial Timesheet só aparece se a instalação a tem). A busca só existe com mais de 12 modelos. Escolher preenche o formulário, fecha a galeria e leva o foco ao nome; o atalho vira "Modelo: X" com Trocar e Limpar, e o aviso das contas que faltam fica logo abaixo. Se a pessoa já escreveu algo, a pergunta "Trocar o que você escreveu?" aparece dentro da galeria, no lugar da lista, com Voltar e Usar o modelo. Esc e clique fora fecham e o foco volta ao atalho. Limpar tira o vínculo com o modelo (o Criar para de mandar `modelo`) e deixa o texto como está.
+
 ### Project Form
 
 Criar e editar projeto (`/projetos`) abre com o crachá: a pastilha grande (88px, raio 22px) com o ícone na cor do projeto, que muda enquanto a pessoa digita. Ao lado, o nome escrito direto como título (28px, sem caixa, sublinhado claro no foco) e a descrição em linha quieta. A cor sai de amostras da paleta do painel, mais o seletor do navegador. Abaixo ficam duas colunas: Instruções à esquerda, que é o que o agente lê, e uma coluna estreita (300px) com quem vê, skills e fontes. Pessoas e skills são pílulas de marcar, e a marcada fica com borda e ponto claros. Os rótulos dos campos são frases em caixa normal (13px, peso 650), não a monoespaçada maiúscula dos grupos do mapa. O Salvar fica numa barra presa ao pé do painel e diz o que faz ("Criar projeto", "Salvar alterações"). No celular as colunas empilham e a barra fica no fim do formulário, porque o trilho ocupa o rodapé.
@@ -247,7 +249,8 @@ conversa, a anotação é uma linha pequena e apagada (`.cv-anotei`) no fim da m
 
 ### Cadernos (Memória)
 
-A Memória é uma estante de cadernos: o da pessoa ("Você") e um por agente, em pé atrás do caderno aberto. A capa é um link
+A Memória é uma estante de cadernos: o da pessoa ("Você", só quem ela é e os fatos gerais), o da Revy (preferências que valem
+para todos) e um por agente com "Aprende com você" ligado, em pé atrás do caderno aberto. Agente que não anota não aparece. A capa é um link
 com endereço próprio (`/memoria?agente=<id>`) e a do caderno aberto sobe. Aberto, a página da esquerda diz de quem é
 (personagem, o que faz, a chave "Aprende com você") e a da direita traz as anotações em linhas pautadas.
 - **Cor:** a exceção ao preto e branco. Cada personagem tem uma cor (`.cor-<personagem>`, em `cadernos.css`), só na capa e na moldura do
