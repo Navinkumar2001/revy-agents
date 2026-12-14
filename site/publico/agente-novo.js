@@ -1,6 +1,6 @@
 // Tela Novo agente: o formulário de agente-form.mjs à esquerda, a prévia do cartão e o Criar à direita.
-import { montarFormulario, previaHtml } from '/agente-form.mjs';
-import { ajustarAvatares } from '/personagens.mjs';
+import { montarFormulario, previaHtml, inicialDoModelo, nomeDoTipo } from '/agente-form.mjs';
+import { avatarHtml, escapar, ajustarAvatares } from '/personagens.mjs';
 import { pegar, enviar } from '/agente-api.mjs';
 import { acaoComEtapas, anelHtml, esperarTela } from '/espera.mjs';
 
@@ -21,7 +21,30 @@ function pintar(estado) {
   criar.disabled = !nome; falta.hidden = !!nome;
 }
 
-const f = montarFormulario({ raiz: form, opcoes, inicial: null, aoMudar: pintar });
+let f, modeloId = null;
+const escolha = document.getElementById('escolha'), previa = document.getElementById('previa'), nota = document.getElementById('modelo-nota');
+
+function abrirFormulario(modelo) {
+  const { inicial, faltam } = modelo ? inicialDoModelo(modelo, opcoes) : { inicial: null, faltam: [] };
+  modeloId = modelo?.id ?? null;
+  escolha.hidden = true; form.hidden = false; previa.hidden = false;
+  // Sem a conta, o modelo ainda funciona: a pessoa liga depois. O aviso diz o que ele usa.
+  nota.hidden = !faltam.length;
+  if (faltam.length) nota.textContent = `Este modelo usa ${faltam.map(nomeDoTipo).join(' e ')}. Conecte em Conexões para ele poder usar.`;
+  f = montarFormulario({ raiz: form, opcoes, inicial, aoMudar: pintar });
+}
+
+const cartaoDe = (m, i) => `<button type="button" class="modelo" data-m="${i}">${avatarHtml({ nome: m.nome, personagem: m.personagem }, 56)}<span class="txt"><strong>${escapar(m.nome)}</strong><small>${escapar(m.faz)}</small></span></button>`;
+if (opcoes.modelos?.length) {
+  form.hidden = true; previa.hidden = true;
+  escolha.innerHTML = `<h2 class="escolha-titulo">Por onde quer começar?</h2><div class="modelos">${opcoes.modelos.map(cartaoDe).join('')}<button type="button" class="modelo zero" data-m="zero"><span class="txt"><strong>Começar do zero</strong><small>Você escolhe o nome, o que ele faz e as contas.</small></span></button></div>`;
+  escolha.hidden = false;
+  ajustarAvatares(escolha);
+  escolha.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-m]'); if (!b) return;
+    abrirFormulario(b.dataset.m === 'zero' ? null : opcoes.modelos[b.dataset.m]);
+  });
+} else abrirFormulario(null);
 
 criar.addEventListener('click', async () => {
   const dados = f.estado();
@@ -30,7 +53,7 @@ criar.addEventListener('click', async () => {
   const av = cartao.querySelector('.ag-av'), orbita = document.createElement('span');
   orbita.className = 'orbita'; av.replaceWith(orbita); orbita.append(av); orbita.insertAdjacentHTML('afterbegin', anelHtml());
   try {
-    const { id } = await acaoComEtapas(regiao, (pedido) => enviar('/api/agentes/criar', opcoes.csrf, { dados, pedido }), { primeira: 'Guardando o agente…', anel: false });
+    const { id } = await acaoComEtapas(regiao, (pedido) => enviar('/api/agentes/criar', opcoes.csrf, { dados, pedido, ...(modeloId && { modelo: modeloId }) }), { primeira: 'Guardando o agente…', anel: false });
     location.assign(`/conversa?agente=${encodeURIComponent(id)}`);
   } catch (e) {
     pintar(dados); f.travar(false); criar.disabled = !dados.nome.trim();
