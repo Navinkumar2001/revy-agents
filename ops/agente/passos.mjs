@@ -159,7 +159,8 @@ function esperaDe(result) {
   return `${r.completed.filter((c) => c?.status === "done").length} de ${total} ${total === 1 ? "parte voltou" : "partes voltaram"}`;
 }
 
-export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, params, result }, { modelo } = {}) {
+// `alvoDe(pedido)`: quem a delegação resolve ({ ok, nome } ou { ok: false, texto }); sem ele, o nome cru que o modelo escreveu.
+export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, params, result }, { modelo, alvoDe } = {}) {
   const skill = skillLida(toolName, params);
   // tool_call leva a tool de verdade em params.id ("mcp:composio:composio__GMAIL_SEND_EMAIL"): o rótulo é o dela.
   const dentro = toolName === "tool_call" ? String(params?.id ?? "").split(":").pop() : "";
@@ -169,10 +170,15 @@ export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, pa
   const detalhe = espera ?? (dentro ? detalheDe(dentro, params?.args ?? params?.arguments ?? {}, modelo) : detalheDe(toolName, params, modelo));
   // Leitura de skill: só o nome da skill sai, nunca o caminho (nem no rótulo nem no detalhe).
   const util = !skill && detalhe && detalhe !== nome ? detalhe : "";
-  const quem = EH_DELEGACAO.test(nome) ? txt(params?.agente).replace(/\s+/g, " ").trim().slice(0, 40) : "";
-  const rotulo = quem ? `Perguntei ao ${quem}` : rotuloDaTool(nome);
+  const cru = EH_DELEGACAO.test(nome) ? txt(params?.agente).replace(/\s+/g, " ").trim().slice(0, 40) : "";
+  let alvo = null;
+  if (cru && alvoDe) { try { alvo = alvoDe(cru); } catch { /* sem resolver, vale o nome cru */ } }
+  const recusada = cru && alvo?.ok === false;
+  const quem = alvo?.ok ? String(alvo.nome ?? cru).slice(0, 40) : cru;
+  const rotulo = recusada ? `Não consegui perguntar ao ${cru}` : quem ? `Perguntei ao ${quem}` : rotuloDaTool(nome);
+  const motivo = recusada ? String(alvo.texto ?? "") : "";
   // Sem frase própria ("Trabalhando"), o nome da tool vai no detalhe: em "Ver passos" nada fica sem nome.
-  const det = !skill && rotulo === "Trabalhando" ? [nomeCurto(nome), util].filter(Boolean).join(" · ") : util;
+  const det = motivo || (!skill && rotulo === "Trabalhando" ? [nomeCurto(nome), util].filter(Boolean).join(" · ") : util);
   const base = { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo, ...(det ? { detalhe: det } : {}), ...(skill ? { skill } : {}) };
   if (fase === "inicio") return base;
   const saida = saidaDe(result);

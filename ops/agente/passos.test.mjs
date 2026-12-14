@@ -254,3 +254,15 @@ test("perguntar_ao_agente: o rótulo diz a quem a pergunta foi, o detalhe é o p
   assert.equal(fim.saida, "Está em revisão.");
   assert.equal(rotuloDaTool("brain__perguntar_ao_agente"), "Perguntando a um agente");
 });
+
+test("perguntar_ao_agente: mostra o nome resolvido; recusa vira 'Não consegui perguntar' com o motivo", () => {
+  const ev = { toolName: "brain_ana__perguntar_ao_agente", toolCallId: "d2" };
+  const achou = eventoDeTool("inicio", { ...ev, params: { agente: "desenvolvedor", pedido: "oi" } }, { alvoDe: () => ({ ok: true, id: "dev", nome: "Desenvolvedor" }) });
+  assert.equal(achou.rotulo, "Perguntei ao Desenvolvedor");
+  assert.equal(achou.detalhe, "oi");
+  const nega = eventoDeTool("fim", { ...ev, params: { agente: "Zé", pedido: "oi" }, result: "Você ainda não tem acesso ao Zé. Peça ao dono." }, { alvoDe: () => ({ ok: false, texto: "Você ainda não tem acesso ao Zé. Peça ao dono." }) });
+  assert.equal(nega.rotulo, "Não consegui perguntar ao Zé");
+  assert.equal(nega.detalhe, "Você ainda não tem acesso ao Zé. Peça ao dono.");
+  const quebra = eventoDeTool("inicio", { ...ev, params: { agente: "Zé", pedido: "oi" } }, { alvoDe: () => { throw new Error("x"); } });
+  assert.equal(quebra.rotulo, "Perguntei ao Zé");
+});

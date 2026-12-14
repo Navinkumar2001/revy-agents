@@ -79,6 +79,12 @@ export default {
     // Passos ao vivo para o painel. Observar nunca pode quebrar o turno.
     const passos = import(pathToFileURL(join(MOTOR, "ops", "agente", "passos.mjs")).href).then((m) => ({ m }));
     passos.catch((erro) => api.logger?.error?.(`brain-tetos: passos desligados, ops/agente/passos.mjs não carregou: ${erro?.message}`));
+    // Para o rótulo "Perguntei ao <nome>": a delegação resolve o agente como a tool resolve (nome do registro, ou recusa).
+    const moduloDelegacao = import(pathToFileURL(join(MOTOR, "ops", "agente", "delegacao.mjs")).href).catch(() => null);
+    const opcoesDoPasso = async (ev, ctx, modelo) => {
+      const d = await moduloDelegacao, pessoa = /^brain_([a-z0-9-]+)__perguntar_ao_agente$/.exec(String(ev?.toolName ?? ""))?.[1];
+      return { modelo, ...(d && pessoa && { alvoDe: (pedido) => d.alvoDaDelegacao(WORKSPACE, pessoa, pedido) }) };
+    };
     const observa = (fn) => async (evento, ctx) => { try { const p = await passos; fn(p, evento ?? {}, ctx ?? {}); } catch { /* sem passos */ } return undefined; };
     const sessao = (ctx) => ctx.sessionId ?? ctx.sessionKey;
     const chave = (ctx) => ctx.sessionKey ?? sessao(ctx);
@@ -91,7 +97,7 @@ export default {
     // O ctx do before_tool_call não traz o modelo; o do before_agent_reply traz (sonda do card 4). Vai no passo do ajudante.
     const modeloDaSessao = new Map();
     api.on("before_agent_reply", observa((p, ev, ctx) => { if (ctx.modelId) modeloDaSessao.set(sessao(ctx), ctx.modelId); }));
-    api.on("before_tool_call", observa((p, ev, ctx) => gravar(p, ctx, p.m.eventoDeTool("inicio", ev, { modelo: modeloDaSessao.get(sessao(ctx)) }))));
+    api.on("before_tool_call", async (ev, ctx) => { try { const p = await passos; gravar(p, ctx ?? {}, p.m.eventoDeTool("inicio", ev ?? {}, await opcoesDoPasso(ev, ctx, modeloDaSessao.get(sessao(ctx ?? {}))))); } catch { /* sem passos */ } return undefined; });
     // Nome do print/PDF do navegador sem pasta: devolve params que o OpenClaw junta aos da chamada.
     api.on("before_tool_call", async (ev) => { try { return (await passos).m.arquivoDoNavegador(ev ?? {}); } catch { return undefined; } });
     // perguntar_ao_agente: a chave da sessão real entra nos params (a tool só entrega a agente da própria pessoa).
@@ -103,11 +109,15 @@ export default {
         return /^brain_[a-z0-9-]+__aprender$/.test(String(ev?.toolName ?? "")) ? { block: true, blockReason: "Não consegui identificar o agente desta conversa, então não anotei." } : undefined;
       }
     });
-    api.on("after_tool_call", observa((p, ev, ctx) => {
-      gravar(p, ctx, p.m.eventoDeTool("fim", ev, { modelo: modeloDaSessao.get(sessao(ctx)) }));
-      const print = p.m.eventoDePrint(ev);
-      if (print) gravar(p, ctx, print);
-    }));
+    api.on("after_tool_call", async (ev, ctx) => {
+      try {
+        const p = await passos, c = ctx ?? {};
+        gravar(p, c, p.m.eventoDeTool("fim", ev ?? {}, await opcoesDoPasso(ev, c, modeloDaSessao.get(sessao(c)))));
+        const print = p.m.eventoDePrint(ev ?? {});
+        if (print) gravar(p, c, print);
+      } catch { /* sem passos */ }
+      return undefined;
+    });
     api.on("llm_output", observa((p, ev, ctx) => {
       const texto = p.m.pensamentoDe(ev.lastAssistant);
       if (texto) gravar(p, ctx, { tipo: "pensamento", texto });

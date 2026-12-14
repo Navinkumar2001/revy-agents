@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, rotuloAtual, situacaoDaAprovacao } from './passos.mjs';
+import { abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, passoParaGravar, rotuloAtual, situacaoDaAprovacao } from './passos.mjs';
 
 test('juntar: início, fim por id e rótulo do que está rodando', () => {
   const e = novoPassos();
@@ -197,4 +197,12 @@ test('juntar: a linha Anotei vem do fim do passo, só quando deu certo', () => {
   const f = novoPassos();
   juntar(f, [{ tipo: 'passo', fase: 'inicio', id: 'b', rotulo: 'Anotando uma preferência' }, { tipo: 'passo', fase: 'fim', id: 'b', ok: false, ms: 5, anotei: 'não vale' }]);
   assert.equal('anotei' in f.passos[0], false);
+});
+
+test('passoParaGravar: a saída vai ao banco só no passo de delegação, cortada em 4000', () => {
+  const longa = 'x'.repeat(5000);
+  assert.equal(passoParaGravar({ rotulo: 'Perguntei ao Desenvolvedor', ok: true, saida: longa }).saida.length, 4000);
+  assert.equal(passoParaGravar({ rotulo: 'Perguntei ao Desenvolvedor', ok: true, saida: 'Está em revisão.' }).saida, 'Está em revisão.');
+  assert.equal('saida' in passoParaGravar({ rotulo: 'Rodando um comando', ok: true, saida: 'ls' }), false);
+  assert.equal('saida' in passoParaGravar({ rotulo: 'Não consegui perguntar ao Zé', ok: false, saida: 'recusa' }), false);
 });

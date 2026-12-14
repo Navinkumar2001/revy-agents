@@ -86,5 +86,9 @@ export function situacaoDaAprovacao(a, agora) {
   return { pendente: false, texto: 'Expirou, não foi feito' };
 }
 
+// Passo como vai para o banco. A saída fica só na tela, salvo a resposta de outro agente (passo "Perguntei ao ..."), cortada em 4000.
+export const MAX_RESPOSTA_DELEGACAO = 4000;
+export const passoParaGravar = p => ({ rotulo: p.rotulo.slice(0, 80), ms: Number.isFinite(p.ms) ? p.ms : null, ok: p.ok !== false, ...(typeof p.detalhe === 'string' && p.detalhe && { detalhe: p.detalhe.slice(0, 300) }), ...(typeof p.anotei === 'string' && p.anotei && { anotei: p.anotei.slice(0, 300) }), ...(p.rotulo.startsWith('Perguntei ao ') && typeof p.saida === 'string' && p.saida && { saida: p.saida.slice(0, MAX_RESPOSTA_DELEGACAO) }) });
+
 // Saída aberta ao vivo: só o que a pessoa abriu. Nada abre sozinho (o chat fica legível de relance).
 export const abertoAoVivo = (id, i, ultimo, abertos) => !!abertos?.has(id);
