@@ -246,7 +246,7 @@ ou um OpenClaw seu em `~/.openclaw-revy`:
   "projetoBanco": "ana-banco",
   "pastaDados": ".local/share/ana",
   "canalMotor": "estavel",
-  "terminal": true,
+  "terminal": false,
   "ocultar": ["tela", "whatsapp", "telegram"],
   "esteira": { "donosMain": [], "orgsBarradas": [], "qaBarrado": [] },
   "modulos": { "pessoas": true, "memoriaProjetos": true, "entrevista": true, "promocaoMemoria": true, "contasClaude": true }
