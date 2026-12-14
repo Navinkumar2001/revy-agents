@@ -961,10 +961,10 @@ test('rodarEtapa: o modelo do card vai ao rodar e ao andamento; Claude Code, car
   const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
   let cc;
   cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { recebidos.push(o.modelo); registros.push(cc.andamento('gustavo')[0]); return ok(o); } });
-  for (const modelo of ['opus', 'claude-code', null, undefined, '--dangerously-skip-permissions', 'gpt-5']) await cc.rodarEtapa({ card: { ...CARD, modelo }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
-  assert.deepEqual(recebidos, ['opus', null, null, null, null, null]);
-  assert.deepEqual(registros.map((r) => r.modeloClaude), ['opus', null, null, null, null, null]);
-  assert.deepEqual(registros.map((r) => r.modelo), Array(6).fill('claude-code'));
+  for (const modelo of ['opus', 'sonnet', 'claude-code', null, undefined, '--dangerously-skip-permissions', 'gpt-5']) await cc.rodarEtapa({ card: { ...CARD, modelo }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  assert.deepEqual(recebidos, ['opus', 'sonnet', null, null, null, null, null]);
+  assert.deepEqual(registros.map((r) => r.modeloClaude), ['opus', 'sonnet', null, null, null, null, null]);
+  assert.deepEqual(registros.map((r) => r.modelo), Array(7).fill('claude-code'));
 });
 
 test('rodarEtapa: o esforço do card vai ao rodar e ao andamento; card antigo sem esforço roda sem --effort', async (t) => {

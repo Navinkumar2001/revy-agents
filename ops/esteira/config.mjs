@@ -96,6 +96,12 @@ export function esforcoDaEtapa(card, etapa) {
   const medio = esforcos.indexOf("medium");
   return medio >= 0 && esforcos.indexOf(card.esforco) > medio ? "medium" : card.esforco;
 }
+// Grill, QA e review rodam no Sonnet; o dev fica no modelo do card. Só vale para o card no Claude Code da conta (sem modelo
+// ou `claude-code`): quem escolheu DeepSeek, Ember ou um alias antigo mantém o seu. `undefined` = sem `--model`, como hoje.
+export function modeloDaEtapa(card, etapa) {
+  const daConta = !card.modelo || card.modelo === CLAUDE_CODE.ref;
+  return daConta && ["grill", "qa", "review"].includes(etapa) ? "sonnet" : card.modelo;
+}
 // Aliases do `claude --model` dos cards de antes de 11 dez: continuam rodando com eles, mas não são mais oferecidos.
 export const ALIASES_ANTIGOS = Object.freeze(["fable", "opus", "sonnet", "haiku"]);
 export const aliasAntigo = (m) => ALIASES_ANTIGOS.includes(m);

@@ -22,7 +22,7 @@ import { linkDoCard } from "./avisos.mjs";
 import { criarNoAr } from "./no-ar.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
-import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, esforcoDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
+import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, esforcoDaEtapa, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, blocoDeMensagens, lerCriterios, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, notaDeQuemNaoMuda, pedidoDaEtapa,
   pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, ultimoRetorno, voltaDoReview,
@@ -614,7 +614,7 @@ export function criarEsteira({
     let gasto = null;
     try {
       const r = await durante(() => claudeCode.rodarEtapa({
-        card: { ...card, esforco: esforcoDaEtapa(card, etapa) }, etapa, texto, sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal, ...(navegador && { navegador }),
+        card: { ...card, esforco: esforcoDaEtapa(card, etapa), modelo: modeloDaEtapa(card, etapa) }, etapa, texto, sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal, ...(navegador && { navegador }),
         aoPergunta: (p) => aoPergunta(card, entrada, p),
         aoControle: (c) => {
           entrada.controle = c;

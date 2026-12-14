@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ALIASES_ANTIGOS, ESCRITA, ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, aliasAntigo, definirBrain, ehOBrain, escolhaDoCard, esforcoDaEtapa, modelosDaEsteira, nomeDoModeloDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido, slugDoRemote, validarEsteira } from "./config.mjs";
+import { ALIASES_ANTIGOS, ESCRITA, ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, aliasAntigo, definirBrain, ehOBrain, escolhaDoCard, esforcoDaEtapa, modeloDaEtapa, modelosDaEsteira, nomeDoModeloDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido, slugDoRemote, validarEsteira } from "./config.mjs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -208,4 +208,15 @@ test("qaBarrado: repo da lista (sem diferenciar maiúscula) dá o motivo com o n
   assert.equal(qaBarrado("gacherubini/x", { qaBarrado: [] }), null);
   assert.equal(qaBarrado("gacherubini/x", undefined), null);
   assert.equal(qaBarrado("", regras), null);
+});
+
+test("modeloDaEtapa: grill, QA e review rodam no Sonnet; o dev e quem escolheu outro modelo ficam como estão", () => {
+  for (const etapa of ["grill", "qa", "review"]) {
+    for (const modelo of [undefined, null, "", "claude-code"]) assert.equal(modeloDaEtapa({ modelo }, etapa), "sonnet", `${etapa} ${modelo}`);
+    assert.equal(modeloDaEtapa({}, etapa), "sonnet");
+    for (const modelo of ["claude-code-deepseek", "claude-code-ember", "opus"]) assert.equal(modeloDaEtapa({ modelo }, etapa), modelo, `${etapa} ${modelo}`);
+  }
+  assert.equal(modeloDaEtapa({}, "dev"), undefined);
+  assert.equal(modeloDaEtapa({ modelo: "claude-code" }, "dev"), "claude-code");
+  assert.equal(modeloDaEtapa({ modelo: "claude-code-deepseek" }, "dev"), "claude-code-deepseek");
 });

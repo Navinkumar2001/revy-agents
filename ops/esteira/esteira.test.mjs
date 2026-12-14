@@ -2161,6 +2161,24 @@ test("esforço: o QA da normal roda em médio e o resto no do card; na cuidadosa
   }
 });
 
+test("modelo por etapa: grill, QA e review vão no Sonnet; o dev e o card de outro modelo ficam como estão", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: TUDO });
+  const c = await cardEm(m, banco, {});
+  await banco.consultar("update esteira_cards set modelo = 'claude-code' where numero = $1", [c.numero]);
+  await rodada(m);
+  const porEtapa = Object.fromEntries(m.chamadas.map((x) => [x.etapa, x.card.modelo]));
+  assert.equal(porEtapa.qa, "sonnet");
+  assert.equal(porEtapa.review, "sonnet");
+  assert.equal(porEtapa.dev, "claude-code");
+  assert.equal((await lerCard(banco, c.numero)).modelo, "claude-code", "o card não muda");
+  const d = montar(t, banco, { etapas: TUDO });
+  const outro = await cardEm(d, banco, {});
+  await banco.consultar("update esteira_cards set modelo = 'claude-code-deepseek' where numero = $1", [outro.numero]);
+  await rodada(d);
+  assert.deepEqual(d.chamadas.map((x) => x.card.modelo), d.chamadas.map(() => "claude-code-deepseek"));
+});
+
 test("skill que o nível não usa não trava: sem implement a rápida roda, sem code-review só a cuidadosa trava", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const skills = SKILLS.filter((s) => s !== "implement" && s !== "code-review");
