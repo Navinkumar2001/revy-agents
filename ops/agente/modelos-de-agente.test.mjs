@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { lerModelos, modeloPorId, cronDoModelo } from "./modelos-de-agente.mjs";
-import { validarAgente } from "./agentes.mjs";
+import { validarAgente, CONTAS_ESPECIAIS } from "./agentes.mjs";
 import { ehEscritaComposio, ehLeituraComposio } from "../aprovacao/aprovacao.mjs";
 import { CATALOGO } from "../conexoes/composio.mjs";
 import { nomeDoTipo } from "../../site/publico/agente-form.mjs";
@@ -22,8 +22,8 @@ test("lerModelos devolve Instagram, Lembretes e Secretária, e cada um passa em 
 });
 
 test("todo tipo de conta de um modelo existe no catálogo de Conexões e tem nome para a pessoa", () => {
-  for (const m of lerModelos()) for (const tipo of m.contas) {
-    assert.ok(CATALOGO.includes(tipo), `${m.id}: ${tipo} fora do catálogo`);
+  for (const m of lerModelos()) for (const tipo of [...m.contas, ...(m.algumaDas ?? [])]) {
+    assert.ok(CATALOGO.includes(tipo) || CONTAS_ESPECIAIS.includes(tipo), `${m.id}: ${tipo} fora do catálogo`);
     assert.notEqual(nomeDoTipo(tipo), tipo, `${m.id}: ${tipo} sem nome`);
   }
 });
@@ -61,4 +61,18 @@ test("cronDoModelo converte o horário em palavras para cron", () => {
   assert.equal(cronDoModelo("sex 17:00"), "0 17 * * 5");
   assert.throws(() => cronDoModelo("de manhã"));
   assert.throws(() => cronDoModelo("xxx-sex 08:00"));
+});
+
+test("algumaDas: passa adiante quando válido; vazio, repetido ou repetindo `contas` derruba o modelo", (t) => {
+  const pasta = mkdtempSync(join(tmpdir(), "modelos-"));
+  const base = { nome: "Tarefas", personagem: "ideias", faz: "Cuida das tarefas", instrucoes: "Anote.", contas: ["gmail"] };
+  const grava = (id, extra) => writeFileSync(join(pasta, `${id}.json`), JSON.stringify({ id, ...base, ...extra }));
+  grava("bom", { algumaDas: ["excel", "googlesheets", "notion", "trello", "timesheet"] }); grava("sem", {});
+  grava("vazio", { algumaDas: [] }); grava("repete", { algumaDas: ["excel", "excel"] }); grava("dobra", { algumaDas: ["gmail"] }); grava("feio", { algumaDas: ["Excel!"] });
+  const avisos = []; t.mock.method(console, "warn", (a) => avisos.push(a));
+  const m = lerModelos(pasta);
+  assert.deepEqual(m.map((x) => x.id), ["bom", "sem"]);
+  assert.deepEqual(m[0].algumaDas, ["excel", "googlesheets", "notion", "trello", "timesheet"]);
+  assert.equal("algumaDas" in m[1], false);
+  assert.equal(avisos.length, 4);
 });

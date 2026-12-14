@@ -30,15 +30,34 @@ export function aplicarIdeia(estado, ideia, opcoes) {
 
 // Modelo pronto -> `inicial` do formulário. As `contas` do modelo são tipos (gmail): marca as contas da pessoa desse tipo.
 // `faltam` são os tipos que a pessoa ainda não conectou, para a tela avisar.
-const NOMES_DE_TIPO = { gmail: 'Gmail', googlecalendar: 'Google Agenda', instagram: 'Instagram', metaads: 'Meta Ads' };
+const NOMES_DE_TIPO = { gmail: 'Gmail', googlecalendar: 'Google Agenda', instagram: 'Instagram', metaads: 'Meta Ads', excel: 'Excel', googlesheets: 'Google Sheets', notion: 'Notion', trello: 'Trello', timesheet: 'Timesheet' };
+// Contas que não se conectam em Conexões: só existem em algumas instalações. Sem elas em `opcoes.contas`, o modelo nem as cita.
+const ESPECIAIS = ['timesheet', 'navegador'];
+export const citaveis = (tipos, opcoes) => (tipos ?? []).filter((t) => !ESPECIAIS.includes(t) || opcoes.contas.some((c) => c.id === t));
 export const nomeDoTipo = (t) => NOMES_DE_TIPO[t] ?? t;
+// `algumaDas` são tipos em que basta ter um: marca todas as contas da pessoa desses tipos; só é falta (`faltaAlguma`) se ela não tem nenhuma.
 export function inicialDoModelo(modelo, opcoes) {
-  const contas = [], faltam = [];
-  for (const tipo of modelo.contas ?? []) {
-    const dele = opcoes.contas.filter((c) => c.toolkit === tipo || c.id === tipo);
+  const contas = [], faltam = [], dos = (tipo) => opcoes.contas.filter((c) => c.toolkit === tipo || c.id === tipo);
+  for (const tipo of citaveis(modelo.contas, opcoes)) {
+    const dele = dos(tipo);
     if (dele.length) contas.push(...dele.map((c) => c.id)); else faltam.push(tipo);
   }
-  return { inicial: { nome: modelo.nome, faz: modelo.faz, instrucoes: modelo.instrucoes, personagem: modelo.personagem, aprende: modelo.aprende, contas: [...new Set(contas)] }, faltam };
+  const opcoesDele = citaveis(modelo.algumaDas, opcoes), alguma = opcoesDele.flatMap(dos);
+  contas.push(...alguma.map((c) => c.id));
+  const faltaAlguma = opcoesDele.length && !alguma.length ? opcoesDele : [];
+  return { inicial: { nome: modelo.nome, faz: modelo.faz, instrucoes: modelo.instrucoes, personagem: modelo.personagem, aprende: modelo.aprende, contas: [...new Set(contas)] }, faltam, faltaAlguma };
+}
+const listaOu = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} ou ${l.at(-1)}` : l[0]);
+// O aviso de contas que faltam ao aplicar um modelo ('' quando não falta nada).
+export function avisoDoModelo(faltam, faltaAlguma = []) {
+  const fixa = faltam.length ? `Este modelo usa ${faltam.map(nomeDoTipo).join(' e ')}. Conecte em Conexões para ele poder usar.` : '';
+  const uma = faltaAlguma.length ? `Este modelo usa ${listaOu(faltaAlguma.map(nomeDoTipo))}. ${faltaAlguma.length > 1 ? 'Conecte um deles em Conexões.' : 'Conecte em Conexões para ele poder usar.'}` : '';
+  return [fixa, uma].filter(Boolean).join(' ');
+}
+
+// A pessoa já escreveu algo que um modelo apagaria? Compara os textos com o modelo aplicado (ou com o vazio).
+export function mexido(estado, modelo) {
+  return ['nome', 'faz', 'papel', 'grupo', 'instrucoes'].some((c) => (estado[c] ?? '').trim() !== (modelo?.[c] ?? '').trim());
 }
 
 // `esteira.repos` (a lista de repos de antes de 11 dez) não entra no formulário: o repo agora é de cada card.
@@ -57,6 +76,13 @@ function pastilhaDaConta(c) {
   if (c.marca) return pastilha(`<img src="${escapar(c.marca)}" alt="">`, MARCAS_PRETAS.has(c.toolkit) ? ' light' : '');
   const m = marcaFonte(c.toolkit);
   return m ? pastilha(svgDe(m), m.clara ? ' light' : '') : pastilha(escapar([...c.toolkit][0].toUpperCase()));
+}
+// As contas que o modelo usa, como marcas (até `max`, e "+N" para o resto): a conta da pessoa desse tipo, ou a marca do tipo quando ela ainda não conectou.
+export function marcasDoModelo(modelo, opcoes, max = 4) {
+  const tipos = [...citaveis(modelo.contas, opcoes), ...citaveis(modelo.algumaDas, opcoes)];
+  const marca = (tipo) => `<span class="mdl-conta" title="${escapar(nomeDoTipo(tipo))}">${pastilhaDaConta(opcoes.contas.find((x) => x.toolkit === tipo || x.id === tipo) ?? { toolkit: tipo })}</span>`;
+  const cabem = tipos.length > max ? max - 1 : tipos.length, resto = tipos.slice(cabem);
+  return tipos.slice(0, cabem).map(marca).join('') + (resto.length ? `<span class="mdl-mais" title="${escapar(resto.map(nomeDoTipo).join(', '))}" aria-hidden="true">+${resto.length}</span>` : '');
 }
 // O cartão da equipe como vai ficar, com o que já foi preenchido.
 export function previaHtml(estado, opcoes) {
@@ -124,6 +150,8 @@ ${papelEGrupoHtml(opcoes, revy)}
   mudou();
   return {
     estado: () => ({ ...estado, contas: [...estado.contas] }),
+    // Troca tudo pelo `inicial` (um modelo) ou volta ao branco; os ouvintes de cima seguem valendo.
+    definir: (novo) => { estado = estadoInicial(novo, opcoes); mudou(); },
     // Travar guarda o que já estava desabilitado para destravar sem liberar o que não devia.
     travar: (sim) => raiz.querySelectorAll('button,input,textarea').forEach((x) => {
       if (sim) { x.dataset.travado = x.disabled ? '' : '1'; x.disabled = true; } else if (x.dataset.travado === '1') { x.disabled = false; delete x.dataset.travado; }

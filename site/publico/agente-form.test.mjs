@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nomeDaConta, nomeDoApp } from './nomes-contas.mjs';
 import { marcaFonte } from './galaxia.mjs';
-import { papelEGrupoHtml, previaHtml, aplicarIdeia, ideiasHtml, estadoInicial, IDEIAS, limiteInstrucoes } from './agente-form.mjs';
+import { papelEGrupoHtml, previaHtml, aplicarIdeia, ideiasHtml, estadoInicial, IDEIAS, limiteInstrucoes, mexido, marcasDoModelo, inicialDoModelo, avisoDoModelo, citaveis } from './agente-form.mjs';
 
 const opcoes = {
   contas: [{ id: 'gmail-1', toolkit: 'gmail', apelido: 'pessoal', marca: '/marcas/composio/gmail.svg' }, { id: 'github', toolkit: 'github', apelido: '', marca: null }],
@@ -120,4 +120,68 @@ test('papelEGrupoHtml: grupos sugeridos escapados, limites do servidor, e a Revy
   const revy = papelEGrupoHtml({ grupos: ['Trabalho'] }, true);
   assert.ok(revy.includes('data-af="papel"') && !revy.includes('grupo'));
   assert.ok(papelEGrupoHtml({}, false).includes('<datalist id="af-grupos"></datalist>'));
+});
+
+test('mexido: só conta texto que a pessoa escreveu e que o modelo apagaria', () => {
+  const modelo = { nome: 'Secretária', faz: 'Cuida da agenda', instrucoes: 'Leia os emails.' };
+  assert.equal(mexido(vazio, null), false);
+  assert.equal(mexido({ ...vazio, nome: '  ' }, null), false);
+  assert.equal(mexido({ ...vazio, nome: 'Vendas' }, null), true);
+  assert.equal(mexido({ ...vazio, ...modelo, papel: '', grupo: '' }, modelo), false);
+  assert.equal(mexido({ ...vazio, ...modelo, faz: 'Outra coisa' }, modelo), true);
+});
+
+test('marcasDoModelo: a conta da pessoa quando existe, a marca do tipo quando não, e o nome em title', () => {
+  const h = marcasDoModelo({ contas: ['gmail', 'googlecalendar'] }, opcoes);
+  assert.match(h, /title="Gmail"/); assert.match(h, /\/marcas\/composio\/gmail\.svg/);
+  assert.match(h, /title="Google Agenda"/); assert.equal(h.match(/brand-chip/g).length, 2);
+  assert.equal(marcasDoModelo({ contas: [] }, opcoes), '');
+});
+
+test('inicialDoModelo: marca as contas do tipo e lista as que faltam', () => {
+  const { inicial, faltam } = inicialDoModelo({ nome: 'S', faz: 'f', instrucoes: 'i', personagem: 'agenda', aprende: true, contas: ['gmail', 'googlecalendar'] }, opcoes);
+  assert.deepEqual(inicial.contas, ['gmail-1']); assert.deepEqual(faltam, ['googlecalendar']);
+});
+
+test('algumaDas: marca todas as contas da pessoa desses tipos e só falta se ela não tem nenhuma', () => {
+  const op = { ...opcoes, contas: [...opcoes.contas, { id: 'notion-1', toolkit: 'notion', apelido: '' }, { id: 'sheets-1', toolkit: 'googlesheets', apelido: '' }] };
+  const m = { nome: 'Tarefas', faz: 'f', instrucoes: 'i', personagem: 'ideias', contas: [], algumaDas: ['excel', 'googlesheets', 'notion', 'trello'] };
+  const com = inicialDoModelo(m, op);
+  assert.deepEqual(com.inicial.contas, ['sheets-1', 'notion-1']); assert.deepEqual(com.faltaAlguma, []);
+  const sem = inicialDoModelo(m, opcoes);
+  assert.deepEqual(sem.inicial.contas, []); assert.deepEqual(sem.faltaAlguma, ['excel', 'googlesheets', 'notion', 'trello']);
+});
+
+test('avisoDoModelo: uma frase por falta e as duas juntas quando faltam as duas', () => {
+  assert.equal(avisoDoModelo([], []), '');
+  assert.equal(avisoDoModelo(['gmail', 'googlecalendar']), 'Este modelo usa Gmail e Google Agenda. Conecte em Conexões para ele poder usar.');
+  assert.equal(avisoDoModelo([], ['excel', 'googlesheets', 'notion', 'trello']), 'Este modelo usa Excel, Google Sheets, Notion ou Trello. Conecte um deles em Conexões.');
+  assert.equal(avisoDoModelo(['gmail'], ['excel', 'notion']), 'Este modelo usa Gmail. Conecte em Conexões para ele poder usar. Este modelo usa Excel ou Notion. Conecte um deles em Conexões.');
+});
+
+test('marcasDoModelo: junta contas e algumaDas, até 4 marcas, o resto vira +N', () => {
+  const m = { contas: ['gmail'], algumaDas: ['excel', 'googlesheets', 'notion', 'trello'] };
+  const h = marcasDoModelo(m, opcoes);
+  assert.equal(h.match(/brand-chip/g).length, 3); assert.match(h, />\+2</); assert.match(h, /title="Notion, Trello"/);
+  assert.equal(marcasDoModelo({ contas: [], algumaDas: ['excel', 'notion'] }, opcoes).match(/brand-chip/g).length, 2);
+  assert.doesNotMatch(marcasDoModelo({ contas: ['gmail'] }, opcoes), /mdl-mais/);
+});
+
+test('timesheet em algumaDas: marcado junto com as outras quando a pessoa tem; sumido de tudo quando a instalação não tem', () => {
+  const ts = { id: 'timesheet', toolkit: 'timesheet', apelido: 'login de quem fala', marca: null };
+  const xl = { id: 'excel-1', toolkit: 'excel', apelido: '' };
+  const m = { nome: 'Horas', faz: 'f', instrucoes: 'i', personagem: 'ideias', contas: [], algumaDas: ['timesheet', 'excel', 'notion'] };
+  const dois = inicialDoModelo(m, { ...opcoes, contas: [ts, xl] });
+  assert.deepEqual(dois.inicial.contas, ['timesheet', 'excel-1']); assert.deepEqual(dois.faltaAlguma, []);
+  assert.match(marcasDoModelo(m, { ...opcoes, contas: [ts] }), /title="Timesheet"/);
+  // Sem o timesheet na instalação: nada dele na galeria nem no aviso.
+  const sem = inicialDoModelo(m, opcoes);
+  assert.deepEqual(sem.faltaAlguma, ['excel', 'notion']);
+  assert.equal(avisoDoModelo([], sem.faltaAlguma), 'Este modelo usa Excel ou Notion. Conecte um deles em Conexões.');
+  assert.doesNotMatch(marcasDoModelo(m, opcoes), /Timesheet/);
+  // Com o timesheet na instalação e na conta da pessoa, nada falta.
+  assert.deepEqual(inicialDoModelo(m, { ...opcoes, contas: [ts] }).faltaAlguma, []);
+  assert.deepEqual(citaveis(['timesheet', 'gmail'], opcoes), ['gmail']);
+  // Só timesheet e a instalação não tem: sem aviso nenhum.
+  assert.deepEqual(inicialDoModelo({ ...m, algumaDas: ['timesheet'] }, opcoes).faltaAlguma, []);
 });
