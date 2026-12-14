@@ -64,7 +64,7 @@ test("pedidoDaEtapa grill: com comandos detectados, o texto não fala em checage
 });
 test("pedidoDaEtapa grill: a nota começa pela escolha do nível, com os exemplos, e poupa a rápida de perguntas e skills", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", mensagens: [] });
-  const ordem = ["escolha o nível da tarefa", "Na dúvida entre dois, escolha o mais alto", "- rapida: texto, cor", "- normal: tela ou função nova", "- cuidadosa: login", "no máximo uma pergunta, e nenhuma se o pedido já é claro", "não abra as skills research-skills-matt nem domain-modeling", "AskUserQuestion"].map((x) => t.indexOf(x));
+  const ordem = ["escolha o nível da tarefa", "Na dúvida entre dois, escolha o do meio", "- rapida: texto, nome, constante, cor", "Mudança só de texto, nome ou constante é sempre rapida", "- normal: tela ou função nova", "- cuidadosa: login", "no máximo uma pergunta, e nenhuma se o pedido já é claro", "não abra as skills research-skills-matt nem domain-modeling", "Isso são N cards: A, B e C. Qual primeiro?", "pedido-card-<curto>.md", "AskUserQuestion"].map((x) => t.indexOf(x));
   assert.ok(ordem.every((i) => i > 0), String(ordem));
   assert.deepEqual(ordem, [...ordem].sort((a, b) => a - b));
 });
@@ -72,7 +72,7 @@ test("pedidoDaEtapa dev rápida: sem /implement nem skills; menor mudança, só 
   const dev = (card, extra = {}) => pedidoDaEtapa({ card: { pedido: "troca o texto", nivel: "rapida", ...card }, etapa: "dev", pasta: "/p", mensagens: [], ...extra });
   const t = dev({ tela: false });
   assert.doesNotMatch(t, /\/implement|\btdd\b|ponytail|390px|design\.html/);
-  for (const x of ["menor mudança", join("/p", "spec.md"), "escreva um teste", "Não rode a suíte inteira, só os testes da área", "Não faça commit nem push", "npm ci", "Nunca ligue node_modules por atalho", "`Commit: <resumo em inglês", "troca o texto"]) assert.ok(t.includes(x), x);
+  for (const x of ["menor mudança", join("/p", "spec.md"), "escreva um teste", "Não rode a suíte inteira, só os testes da área", "Não faça commit nem push", "npm ci", "Nunca ligue node_modules por atalho", "`Commit: <resumo em inglês do que mudou, no imperativo, até 60 caracteres, sem as palavras Claude, agent, painel ou panel>`", "troca o texto"]) assert.ok(t.includes(x), x);
   const tela = dev({ tela: true });
   for (const x of ["390px", "browser_take_screenshot", join("/p", "prints"), "rapida-<curto>.png", "Se não der, diga em uma frase"]) assert.ok(tela.includes(x), x);
   assert.ok(dev({}, { falha: "boom" }).endsWith("boom"), "a volta da checagem segue no fim");
@@ -530,4 +530,15 @@ test("pedido curto: volta já respondida com mensagem nova: só a nova pede resp
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", mensagens: ["e no celular?"], retorno: { ...DONO, respondida: true } });
   assert.match(t, /- já está no ar\?\n\nVocê já respondeu a ele/);
   assert.match(t, /Mensagens do dono:\n- e no celular\?\n\nComece respondendo a ele/);
+});
+
+test("pedidoDaEtapa qa: sem tela manda não abrir o navegador; com tela não; [pending] para o que só se confere depois do deploy", () => {
+  const qa = (tela) => pedidoDaEtapa({ card: { pedido: "x", tela, nivel: "normal" }, etapa: "qa", pasta: "/p", mensagens: [] });
+  for (const tela of [false, undefined]) assert.ok(qa(tela).includes('Este card não tem tela: não abra o navegador e não tire prints. Execute os "Como verificar" do spec e registre a saída.'));
+  assert.ok(!qa(true).includes("não abra o navegador"));
+  assert.ok(qa(true).includes("Critério que só dá para conferir depois do deploy ganha [pending], não [pass]: - C<N> [pending] <título> — evidence: o que falta conferir e onde."));
+});
+test("pedidoDaEtapa review: não manda olhar mensagem de commit", () => {
+  const t = pedidoDaEtapa({ card: { pedido: "x", nivel: "normal" }, etapa: "review", pasta: "/p", mensagens: [] });
+  assert.ok(!/mensagem de commit/i.test(t));
 });
