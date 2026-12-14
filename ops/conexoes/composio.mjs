@@ -23,7 +23,7 @@ const NOMES = {
   figma: 'Figma', typeform: 'Typeform', docusign: 'DocuSign', discord: 'Discord', twitter: 'X (Twitter)',
   custom_plaud: 'Plaud', custom_rd_station_crm: 'RD Station CRM',
   youtube: 'YouTube', salesforce: 'Salesforce', shopify: 'Shopify', stripe: 'Stripe', mailchimp: 'Mailchimp',
-  monday: 'Monday', linear: 'Linear', miro: 'Miro', googleads: 'Google Ads', facebookads: 'Facebook Ads',
+  monday: 'Monday', linear: 'Linear', miro: 'Miro', googleads: 'Google Ads', metaads: 'Meta Ads',
 };
 export const CATALOGO = Object.keys(NOMES);
 export const nomeToolkit = slug => NOMES[slug] ?? slug;
@@ -123,7 +123,7 @@ export function salvarContas(raiz, lista) {
 // e juntamos. A regra de leitura (ops/conexoes/integracoes.mjs) decide o que vale; readOnlyHint, quando vem, só restringe.
 
 const PEDIDOS = ['list', 'get', 'fetch', 'search', 'find', 'read', 'retrieve', 'query', 'describe', 'lookup', 'count', 'view details',
-  'list all items', 'get by id', 'list notes', 'list contacts', 'list events', 'list files', 'list users', 'get profile', 'get metadata', 'list history'];
+  'list all items', 'get by id', 'list notes', 'list contacts', 'list events', 'list files', 'list users', 'get profile', 'get metadata', 'list history', 'list comments', 'get insights'];
 
 const PEDIDOS_ESCRITA = ['send', 'reply', 'forward', 'create', 'add', 'insert', 'update', 'edit', 'delete', 'remove', 'move', 'share', 'upload', 'post',
   'create draft', 'create event', 'update event', 'add row', 'update row', 'create deal', 'update deal', 'create contact', 'create task', 'add comment', 'create folder'];

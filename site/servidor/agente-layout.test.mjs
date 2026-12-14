@@ -771,7 +771,7 @@ test('foto novo-agente-campos', { skip: !CHROME || !process.env.FOTOS, timeout: 
 test('Novo: a escolha mostra um cartão por modelo e Começar do zero; o modelo preenche o formulário e Criar manda o modelo', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agentes/novo', escolha: true });
   await p.locator('.modelos .modelo').first().waitFor();
-  assert.deepEqual(await p.locator('.modelos .modelo strong').allTextContents(), ['Lembretes', 'Secretária', 'Começar do zero']);
+  assert.deepEqual(await p.locator('.modelos .modelo strong').allTextContents(), ['Instagram', 'Lembretes', 'Secretária', 'Começar do zero']);
   assert.equal(await p.locator('#form').isVisible(), false);
   await p.getByRole('button', { name: /Secretária/ }).click();
   assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Secretária');

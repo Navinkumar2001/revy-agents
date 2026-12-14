@@ -6,16 +6,37 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { lerModelos, modeloPorId, cronDoModelo } from "./modelos-de-agente.mjs";
 import { validarAgente } from "./agentes.mjs";
+import { ehEscritaComposio, ehLeituraComposio } from "../aprovacao/aprovacao.mjs";
+import { CATALOGO } from "../conexoes/composio.mjs";
+import { nomeDoTipo } from "../../site/publico/agente-form.mjs";
 
-test("lerModelos devolve Secretária e Lembretes, e cada um passa em validarAgente", () => {
+test("lerModelos devolve Instagram, Lembretes e Secretária, e cada um passa em validarAgente", () => {
   const m = lerModelos();
-  assert.deepEqual(m.map((x) => x.id).sort(), ["lembretes", "secretaria"]);
+  assert.deepEqual(m.map((x) => x.id).sort(), ["instagram", "lembretes", "secretaria"]);
   for (const x of m) assert.doesNotThrow(() => validarAgente({ nome: x.nome, personagem: x.personagem, faz: x.faz, instrucoes: x.instrucoes, contas: x.contas }));
   const s = modeloPorId("secretaria");
   assert.deepEqual(s.contas, ["gmail", "googlecalendar"]);
   assert.deepEqual(s.rotina, { quando: "seg-sex 08:00", pedido: "Resumo da manhã" });
   assert.equal(modeloPorId("lembretes").rotina, undefined);
   assert.deepEqual(modeloPorId("lembretes").contas, []);
+});
+
+test("todo tipo de conta de um modelo existe no catálogo de Conexões e tem nome para a pessoa", () => {
+  for (const m of lerModelos()) for (const tipo of m.contas) {
+    assert.ok(CATALOGO.includes(tipo), `${m.id}: ${tipo} fora do catálogo`);
+    assert.notEqual(nomeDoTipo(tipo), tipo, `${m.id}: ${tipo} sem nome`);
+  }
+});
+
+test("Instagram e Meta Ads: ver números é leitura; publicar, responder e mexer em anúncio pede o sim", () => {
+  for (const [toolkit, slugs] of Object.entries({
+    instagram: ["INSTAGRAM_GET_USER_INSIGHTS", "INSTAGRAM_GET_IG_MEDIA_INSIGHTS", "INSTAGRAM_GET_IG_MEDIA_COMMENTS"],
+    metaads: ["METAADS_GET_INSIGHTS", "METAADS_LIST_CAMPAIGNS", "METAADS_GET_AD_ACCOUNTS"],
+  })) for (const s of slugs) assert.ok(ehLeituraComposio(s, toolkit), s);
+  for (const [toolkit, slugs] of Object.entries({
+    instagram: ["INSTAGRAM_POST_IG_USER_MEDIA", "INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH", "INSTAGRAM_POST_IG_COMMENT_REPLIES", "INSTAGRAM_SEND_TEXT_MESSAGE", "INSTAGRAM_DELETE_COMMENT"],
+    metaads: ["METAADS_CREATE_CAMPAIGN", "METAADS_CREATE_AD", "METAADS_UPDATE_CAMPAIGN", "METAADS_PAUSE_CAMPAIGN", "METAADS_DELETE_CAMPAIGN"],
+  })) for (const s of slugs) { assert.ok(!ehLeituraComposio(s, toolkit), s); assert.ok(ehEscritaComposio(s, toolkit), s); }
 });
 
 test("o texto dos modelos não cita o dono", () => {
