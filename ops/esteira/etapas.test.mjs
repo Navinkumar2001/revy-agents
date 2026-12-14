@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, lerDiscordancias, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, lerDiscordancias, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -541,4 +541,12 @@ test("pedidoDaEtapa qa: sem tela manda não abrir o navegador; com tela não; [p
 test("pedidoDaEtapa review: não manda olhar mensagem de commit", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x", nivel: "normal" }, etapa: "review", pasta: "/p", mensagens: [] });
   assert.ok(!/mensagem de commit/i.test(t));
+});
+test("tituloDaPr: primeira linha do Summary do spec, cortada em 72 na última palavra; sem Summary, o pedido", () => {
+  assert.equal(tituloDaPr("# Spec\n\n## Summary\n\nRename the Flash model to 1214.\nMais texto", "pedido"), "Rename the Flash model to 1214.");
+  const longa = "Rename the Flash model so that every place that mentions the old name uses the new one";
+  const t = tituloDaPr(`## Summary\n\n${longa}\n`, "p");
+  assert.ok(t.length <= 72 && longa.startsWith(t) && longa[t.length] === " ", t);
+  assert.equal(tituloDaPr("## Criteria\n- C1", "Troca o texto\noutra linha"), "Troca o texto");
+  assert.ok(tituloDaPr("", longa).length <= 72);
 });

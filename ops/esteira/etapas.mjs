@@ -72,6 +72,24 @@ const ARQUIVOS = (pasta) => ({ decisoes: join(pasta, "decisoes.md"), spec: join(
 
 // Um `npm ci` por cima de um atalho apaga as dependências do alvo (aconteceu com o motor em produção).
 const SEM_ATALHO = "Precisa das dependências? Instale nesta pasta (`npm ci`). Nunca ligue node_modules por atalho a outra pasta.";
+// Título da PR: a primeira linha do "## Summary" do spec; sem Summary, a primeira linha do pedido. Até 72 caracteres, cortado na última palavra inteira.
+export function tituloDaPr(spec, pedido) {
+  const linhas = String(spec ?? "").replace(/\r\n/g, "\n").split("\n");
+  const i = linhas.findIndex((l) => /^##\s+Summary\s*$/i.test(l.trim()));
+  let linha = "";
+  if (i >= 0) {
+    for (const l of linhas.slice(i + 1)) {
+      if (/^#/.test(l.trim())) break;
+      if (l.trim()) { linha = l.trim(); break; }
+    }
+  }
+  if (!linha) linha = String(pedido ?? "").trim().split(/\r?\n/)[0].trim();
+  if (linha.length <= 72) return linha;
+  const corte = linha.slice(0, 73);
+  const espaco = corte.lastIndexOf(" ");
+  return (espaco > 0 ? corte.slice(0, espaco) : linha.slice(0, 72)).trim();
+}
+
 const SO_A_AREA = "Não rode a suíte inteira, só os testes da área. Não abra code-review nem faça commit: há etapas só para isso.";
 const SEM_COMMIT = "Não faça commit nem push: o servidor commita.";
 const LINHA_DO_COMMIT = "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou, no imperativo, até 60 caracteres, sem as palavras Claude, agent, painel ou panel>`.";
