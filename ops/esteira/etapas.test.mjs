@@ -531,3 +531,31 @@ test("pedido curto: volta já respondida com mensagem nova: só a nova pede resp
   assert.match(t, /- já está no ar\?\n\nVocê já respondeu a ele/);
   assert.match(t, /Mensagens do dono:\n- e no celular\?\n\nComece respondendo a ele/);
 });
+
+test("lerQa: critério [pending] vale como passou, com pendente: true", () => {
+  const c = lerQa("## Criteria\n- C2 [pending] Bot responde — evidence: conferir no Telegram\n- C3 [pass] t — evidence: e").criterios;
+  assert.equal(c[0].numero, 2); assert.equal(c[0].passou, true); assert.equal(c[0].pendente, true);
+  assert.equal(c[0].evidencia, "conferir no Telegram");
+  assert.equal(c[1].pendente, false);
+});
+test("lerReview: commit <hash> no lugar de arquivo:linha é aceito", () => {
+  const r = lerReview("## Findings\n- R1 [blocking] commit 63de011 — mensagem genérica\n");
+  assert.equal(r.achados.length, 1); assert.equal(r.achados[0].id, "R1"); assert.equal(r.achados[0].bloqueante, true);
+  assert.equal(r.achados[0].local, "commit 63de011"); assert.equal(r.achados[0].texto, "mensagem genérica");
+});
+test("lerReview: R8 com traço comprido, travessão ou hífen é aceito com o mesmo formato", () => {
+  for (const t of ["—", "–", "-", "--", "---"]) {
+    const r = lerReview(`## Findings\n- R8 [non-blocking] src/a.mjs:3 ${t} detalhe\n`);
+    assert.deepEqual(r.achados.map((a) => [a.id, a.bloqueante, a.local, a.texto]), [["R8", false, "src/a.mjs:3", "detalhe"]], t);
+  }
+});
+test("lerReview: linha sem número de achado ganha um depois, não vira o número que não existe", () => {
+  assert.equal(lerReview("## Findings\n- [blocking] src/a.mjs — x\n").achados[0].id, "R1");
+});
+test("lerQa: linha de critério sem número não conta", () => {
+  assert.deepEqual(lerQa("## Criteria\n- C [pass] t — evidence: e\n- [pass] t — evidence: e").criterios, []);
+});
+test("lerQa: print com curinga c9-*-390.png casa com c9-lista-390.png existente", () => {
+  const c = lerQa("## Criteria\n- C9 [pass] t — evidence: e (print: c9-*-390.png)", { prints: ["c9-lista-390.png", "outro.png"] }).criterios;
+  assert.deepEqual(c[0].prints, ["c9-lista-390.png"]);
+});

@@ -459,7 +459,7 @@ export function printsQueExistem(citados, existentes) {
 export function lerQa(txt, { prints: existentes } = {}) {
   const criterios = [];
   for (const l of linhasDaSecao(txt, "Criteria") ?? []) {
-    const m = l.match(/^[-*]\s*C(\d+)\s*\[(pass|fail)\]\s*(.*)$/i);
+    const m = l.match(/^[-*]\s*C(\d+)\s*\[(pass|fail|pending)\]\s*(.*)$/i);
     if (!m) continue;
     let resto = m[3];
     const prints = [];
@@ -470,14 +470,14 @@ export function lerQa(txt, { prints: existentes } = {}) {
     }
     const ev = resto.match(/^(.*?)\s*[—–-]+\s*evidence:\s*(.*)$/i);
     criterios.push({
-      numero: Number(m[1]), passou: m[2].toLowerCase() === "pass", titulo: (ev ? ev[1] : resto).trim(), evidencia: (ev ? ev[2] : "").trim(),
+      numero: Number(m[1]), passou: m[2].toLowerCase() !== "fail", pendente: m[2].toLowerCase() === "pending", titulo: (ev ? ev[1] : resto).trim(), evidencia: (ev ? ev[2] : "").trim(),
       prints: Array.isArray(existentes) ? printsQueExistem(prints, existentes) : prints,
     });
   }
   return { resumo: (linhasDaSecao(txt, "Summary") ?? []).join("\n"), criterios };
 }
 
-const ACHADO = /^[-*]\s*(R\d+)\s*:?\s*\[(blocking|non-blocking)\]\s+(\S*[\p{L}\p{N}/.]\S*)\s+[—–-]+\s+(.*)$/iu;
+const ACHADO = /^[-*]\s*(R\d+)\s*:?\s*\[(blocking|non-blocking)\]\s+((?:commit\s+[0-9a-f]{6,40}\b)|\S*[\p{L}\p{N}/.]\S*)\s+[—–-]+\s+(.*)$/iu;
 // `-`, `*` ou número de lista (`1.`, `1)`): a linha que abre um item.
 const MARCADOR_DE_ITEM = /^(?:[-*]\s*|\d+[.)]\s+)/;
 // "blocking" que não é "non-blocking": a linha fora do formato que diz isso é bloqueante.
@@ -518,7 +518,7 @@ export const reviewLegivel = (txt) => (linhasDaSecao(txt, "Findings") ?? []).len
 const normal = (t) => String(t ?? "").toLowerCase().replace(/\s+/g, " ").trim();
 export function chaveDoAchado(a) {
   if (typeof a === "string") {
-    const m = a.trim().match(/^[-*]?\s*(?:R\d+\s*:?\s*)?(?:\[[a-z-]+\]\s+)?(\S+)\s+[—–-]+\s+(.*)$/i);
+    const m = a.trim().match(/^[-*]?\s*(?:R\d+\s*:?\s*)?(?:\[[a-z-]+\]\s+)?((?:commit\s+)?\S+)\s+[—–-]+\s+(.*)$/i);
     return m ? `${normal(m[1])}|${normal(m[2])}` : null;
   }
   return `${normal(a?.local)}|${normal(a?.texto)}`;
