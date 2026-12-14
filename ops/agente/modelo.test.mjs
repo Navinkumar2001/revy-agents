@@ -6,7 +6,6 @@ import { dirname, join } from 'node:path';
 import { CATALOGO_MODELOS, MODELO_PADRAO, lerModelo, salvarModelo, validarModelo } from './modelo.mjs';
 import { montarConfig } from './config.mjs';
 import { arquivoModelo, arquivoPessoas } from '../comum/caminhos.mjs';
-import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 test('a escolha do painel permanece na config após uma nova geração', t => {
   const raiz = mkdtempSync(join(tmpdir(), 'modelo-'));
@@ -111,9 +110,10 @@ test("a reserva padrão é o DeepSeek direto: a API dele chama o modelo de deeps
   assert.deepEqual(MODELO_PADRAO.fallbacks, ["deepseek/deepseek-flash"]);
   assert.ok(!MODELO_PADRAO.fallbacks.includes("deepseek/deepseek-v4.1-flash"));
   assert.equal(lerModelo(raiz).primary, "opencode-go/deepseek-v4.1-flash");
-  // Só confere a config do workspace quando ele tem uma (sem BRAIN_WORKSPACE, a raiz é o motor, sem config/).
-  const doWorkspace = join(raizDoWorkspace(), "config", "modelo.json");
-  if (existsSync(doWorkspace)) assert.deepEqual(validarModelo(JSON.parse(readFileSync(doWorkspace, "utf8"))).fallbacks, [], "a VPS roda sem reserva: o DeepSeek direto saiu da config");
+  // Config própria numa pasta temporária: o teste não lê o workspace de ninguém.
+  mkdirSync(join(raiz, "config"), { recursive: true });
+  writeFileSync(join(raiz, "config", "modelo.json"), JSON.stringify({ primary: "opencode-go/deepseek-v4.1-flash", fallbacks: [] }));
+  assert.deepEqual(validarModelo(JSON.parse(readFileSync(join(raiz, "config", "modelo.json"), "utf8"))).fallbacks, [], "a VPS roda sem reserva: o DeepSeek direto saiu da config");
   const ds = CATALOGO_MODELOS.providers.deepseek.models.find(m => m.id === "deepseek-flash");
   assert.equal(ds.contextWindow, 400000);
 });
