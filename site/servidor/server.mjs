@@ -69,7 +69,7 @@ import { criarProspeccao } from '../../ops/conexoes/prospeccao.mjs';
 import QRCode from 'qrcode';
 import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CONECTE_UM_MODELO, provedoresConectados, padraoDaConversa, ehClaude, ehClaudeCode, ehClaudeCodeOpencode, escolhaDaConversa, opcoesDaConversa, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
-import { estadoAgentes, comUltimas, opcoesDoAgente, aplicarAgente, etapaDoPedido } from './agentes.mjs';
+import { estadoAgentes, comUltimas, opcoesDoAgente, aplicarAgente, etapaDoPedido, proporRotinaDoModelo } from './agentes.mjs';
 import { botDaTela, conectarTelegram, desconectarTelegram, estadoTelegram } from './agentes-telegram.mjs';
 import { motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
 import { idDaEntrada, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
@@ -989,7 +989,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/agentes/criar' || caminho === '/api/agentes/salvar' || caminho === '/api/agentes/aprende' || caminho === '/api/agentes/apagar') {
           dono(); if (!ehDono()) throw erro(403,'Só o dono.');
           const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar: regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz), reiniciar: () => reiniciar(['gateway'],{raiz}), agora: agora(), env: env ?? process.env, pessoa: eu(), pedido: dados.pedido, gravar: gravarNoGit });
-          return json(200,r);
+          const proposta = caminho === '/api/agentes/criar' && dados.modelo ? await proporRotinaDoModelo({ raiz, pessoa: eu(), agente: r.id, modelo: dados.modelo, agora: agora() }) : null;
+          return json(200,proposta ? { ...r, proposta } : r);
         }
         if (caminho === '/api/conversas/salvar') { const quem = dono(); if (dados.agente && !ehDono()) throw erro(403,'Só o dono.'); return json(200,await conversas.salvar(quem,dados)); }
         if (caminho === '/api/avisos/lidos') { if (!ehDono()) throw erro(403,'Só o dono vê os avisos.'); marcarLidos(raiz); return json(200,{ok:true}); }

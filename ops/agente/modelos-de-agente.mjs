@@ -4,8 +4,18 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { validarAgente } from "./agentes.mjs";
+import { validarHorario } from "../aprovacao/crons.mjs";
 
 const PASTA = join(import.meta.dirname, "modelos-de-agente");
+const DIAS = { dom: 0, seg: 1, ter: 2, qua: 3, qui: 4, sex: 5, sab: 6 };
+// "seg-sex 08:00" (como o modelo escreve) -> cron "0 8 * * 1-5". Aceita "todo-dia", um dia ou uma faixa de dias.
+export function cronDoModelo(quando) {
+  const m = /^(todo-dia|[a-z]{3}(?:-[a-z]{3})?) (\d{1,2}):(\d{2})$/.exec(String(quando).trim());
+  if (!m) throw new Error(`horário do modelo ilegível: ${quando}`);
+  const dias = m[1] === "todo-dia" ? "*" : m[1].split("-").map((d) => { if (!(d in DIAS)) throw new Error(`dia desconhecido: ${d}`); return DIAS[d]; }).join("-");
+  return validarHorario(`${Number(m[3])} ${Number(m[2])} * * ${dias}`);
+}
+
 const TIPO = /^[a-z0-9_-]{1,40}$/;
 
 function lerUm(arquivo, pasta) {
@@ -15,6 +25,7 @@ function lerUm(arquivo, pasta) {
   const v = validarAgente(dados);
   if (rotina !== undefined && (!rotina || typeof rotina.quando !== "string" || typeof rotina.pedido !== "string" || !rotina.quando.trim() || !rotina.pedido.trim()))
     throw new Error("rotina do modelo precisa de quando e pedido");
+  if (rotina) cronDoModelo(rotina.quando);
   return { id, nome: v.nome, faz: v.faz, personagem: v.personagem, instrucoes: v.instrucoes, contas: v.contas, aprende: v.aprende === true, ...(rotina && { rotina: { quando: rotina.quando.trim(), pedido: rotina.pedido.trim() } }) };
 }
 

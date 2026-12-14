@@ -34,7 +34,7 @@ async function subir(t, { resposta = () => 'Oi, Ana! Quero acertar o formato.', 
   const claudeCode = { estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => [], escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => [], cancelar: () => true, falhas: () => [],
     enviar: async (a) => { claude.push(a); return { mensagem: resposta(a), custo: null, modelo: 'claude-code', uso: null }; } };
   const conversas = { donaDe: async () => 'ana', daPessoa: async (id) => (existentes.has(id) ? { id, agente: 'novo' } : null), registrar: async (q, c) => { registros.push(c); return {}; }, salvar: async (q, c) => ({ id: c.id }), listar: async () => [], ocultar: async () => ({}) };
-  const s = criarServidor({ raiz, senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
+  const s = criarServidor({ raiz, senha: 'x', agora: () => T, regenerarConfig: async () => {}, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
   const url = `http://127.0.0.1:${s.address().port}`;
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
@@ -150,4 +150,25 @@ test('apresentação: conversa inválida ou já existente não gasta a marca; re
   await writeFile(arquivoAgentes(s.raiz), JSON.stringify({ agentes: antigas }));
   assert.equal((await s.post('/api/agente/mensagem', { conversa: ID(15), agente: 'novo', apresentacao: true })).status, 200);
   assert.equal(s.marcas().novo.faltaSeApresentar, undefined);
+});
+
+test('criar com modelo "secretaria" deixa a proposta "Resumo da manhã, seg-sex 08:00" na fila; sem modelo, nenhuma', async (t) => {
+  const s = await subir(t);
+  const dados = { nome: 'Secretária', personagem: 'agenda', faz: 'x', instrucoes: '', contas: [] };
+  const sem = await s.post('/api/agentes/criar', { dados: { ...dados, nome: 'Sem modelo' } });
+  assert.equal(sem.status, 200); assert.equal((await pendentes(s.raiz)).length, 0);
+  const r = await s.post('/api/agentes/criar', { dados, modelo: 'secretaria' });
+  assert.equal(r.status, 200);
+  const corpo = await r.json();
+  const fila = await pendentes(s.raiz);
+  assert.equal(fila.length, 1);
+  assert.equal(fila[0].tipo, 'cron'); assert.equal(fila[0].agente, corpo.id); assert.equal(fila[0].pessoa, 'ana');
+  assert.equal(fila[0].horario, '0 8 * * 1-5'); assert.equal(fila[0].pedido, 'Resumo da manhã');
+  assert.equal(fila[0].nome, 'Resumo da manhã');
+  const l = await (await s.get(`/api/agentes/rotinas?id=${corpo.id}`)).json();
+  assert.deepEqual(l.pendentes.map((p) => p.id), [fila[0].id]);
+  // Lembretes não tem rotina; modelo que não existe também não propõe.
+  await s.post('/api/agentes/criar', { dados: { ...dados, nome: 'Lembretes' }, modelo: 'lembretes' });
+  await s.post('/api/agentes/criar', { dados: { ...dados, nome: 'Outro' }, modelo: 'nao-existe' });
+  assert.equal((await pendentes(s.raiz)).length, 1);
 });

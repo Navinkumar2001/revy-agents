@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, copyFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { lerModelos, modeloPorId } from "./modelos-de-agente.mjs";
+import { lerModelos, modeloPorId, cronDoModelo } from "./modelos-de-agente.mjs";
 import { validarAgente } from "./agentes.mjs";
 
 test("lerModelos devolve Secretária e Lembretes, e cada um passa em validarAgente", () => {
@@ -31,4 +31,12 @@ test("JSON inválido ou modelo que não passa em validarAgente é ignorado com a
   assert.deepEqual(lerModelos(pasta).map((x) => x.id), ["lembretes"]);
   assert.equal(avisos.length, 2);
   assert.ok(readdirSync(pasta).length === 3);
+});
+
+test("cronDoModelo converte o horário em palavras para cron", () => {
+  assert.equal(cronDoModelo("seg-sex 08:00"), "0 8 * * 1-5");
+  assert.equal(cronDoModelo("todo-dia 7:30"), "30 7 * * *");
+  assert.equal(cronDoModelo("sex 17:00"), "0 17 * * 5");
+  assert.throws(() => cronDoModelo("de manhã"));
+  assert.throws(() => cronDoModelo("xxx-sex 08:00"));
 });

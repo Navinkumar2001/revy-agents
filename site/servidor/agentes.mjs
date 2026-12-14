@@ -6,6 +6,7 @@ import { definirVariavel, lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { arquivoAgentes, arquivoCrons, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
 import { lerCrons } from '../../ops/aprovacao/crons.mjs';
+import { proporCron } from '../../ops/empresa/brain.mjs';
 import { FAZ_REVY } from '../publico/personagens.mjs';
 import { caminhoDaMarca } from '../../ops/conexoes/composio.mjs';
 import { lerDonas, podeUsar } from '../../ops/conexoes/composio-donas.mjs';
@@ -15,7 +16,7 @@ import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas, donoDe } from 
 import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
 import { temMarca } from '../../ops/conexoes/composio.mjs';
 import { nomeDe } from './perfil.mjs';
-import { lerModelos } from '../../ops/agente/modelos-de-agente.mjs';
+import { lerModelos, modeloPorId, cronDoModelo } from '../../ops/agente/modelos-de-agente.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
 import { SKILLS_DA_ETAPA, ETAPAS_NO_AR } from '../../ops/esteira/etapas.mjs';
 
@@ -243,4 +244,12 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
     catch { aviso = NAO_SUBIU; }
   }
   return { ...resposta, mexidos, ...(acao === 'apagar' ? { rotinasMovidas: movidas.length } : {}), ...(aviso && { aviso }) };
+}
+
+// Criou a partir de um modelo com rotina: deixa a proposta na fila (a mesma da conversa), ligada ao agente novo. Nada é criado
+// sem o "sim" do dono. Modelo desconhecido ou sem rotina: nada. Falha ao propor não desfaz o agente.
+export async function proporRotinaDoModelo({ raiz, pessoa, agente, modelo, agora = Date.now() }) {
+  const m = typeof modelo === 'string' ? modeloPorId(modelo) : null;
+  if (!m?.rotina) return null;
+  try { return (await proporCron(raiz, { pessoa, horario: cronDoModelo(m.rotina.quando), pedido: m.rotina.pedido, nome: m.rotina.pedido, agente, agora })).id; } catch { return null; }
 }
