@@ -16,11 +16,13 @@ export const EMBER_ID = 'muse-ember-1.1-free';
 // compactação). Spec do agente da empresa, seção 1: DeepSeek 400 mil, Claude 200 mil.
 // O primeiro é o padrão (opencode-go). O segundo é o mesmo modelo pelo DeepSeek direto (plugin @openclaw/deepseek-provider),
 // a reserva: lá o id é `deepseek-flash`, o nome antigo deepseek-v4.1-flash volta 400 (medido em 11 nov 2026).
+// Desde 14 dez 2026 os dois ids servem o DeepSeek V4.1 Flash 1214, sem trocar o id. Ele aceita 1M de janela;
+// os 400 mil são escolha nossa (custo e velocidade), não o limite do modelo.
 // `imagem`: o opencode-go aceita imagem nesse modelo (7 dez 2026: DeepSeek e MiMo acertaram a cor de um PNG; o Muse errou).
 // Sem `image` no `input`, o OpenClaw nem manda a foto e o agente responde que não vê.
 export const MODELOS = [
-  { ref: 'opencode-go/deepseek-v4.1-flash', nome: 'DeepSeek V4.1 Flash', esforcos: ['off', 'low', 'high', 'max'], padrao: 'max', contexto: 400000, imagem: true },
-  { ref: 'deepseek/deepseek-flash', nome: 'DeepSeek V4.1 Flash (direto)', esforcos: ['off', 'low', 'high', 'max'], padrao: 'max', contexto: 400000 },
+  { ref: 'opencode-go/deepseek-v4.1-flash', nome: 'DeepSeek V4.1 Flash 1214', esforcos: ['off', 'low', 'high', 'max'], padrao: 'max', contexto: 400000, imagem: true },
+  { ref: 'deepseek/deepseek-flash', nome: 'DeepSeek V4.1 Flash 1214 (direto)', esforcos: ['off', 'low', 'high', 'max'], padrao: 'max', contexto: 400000 },
   { ref: 'anthropic/claude-opus-5-5', nome: 'Claude Opus 5.5', esforcos: claude, padrao: 'medium', contexto: 200000 },
   { ref: 'anthropic/claude-sonnet-5-5', nome: 'Claude Sonnet 5.5', esforcos: claude, padrao: 'high', contexto: 200000 },
   { ref: 'anthropic/claude-haiku-5-5', nome: 'Claude Haiku 5.5', esforcos: claude, padrao: 'medium', contexto: 200000 },
