@@ -12,7 +12,7 @@ import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoCla
 import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
-import { BOLINHA, bolinhaDoCard, comentarioHtml, esperaDoCard, faseViva, linhaDeGasto, linhasDeAndamento, nivelDoCard, passosDoCard, situacaoDoCard, nivelHtml, opcoesDeNivelHtml, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
+import { BOLINHA, bolinhaDoCard, linhaDeBarreira, comentarioHtml, esperaDoCard, faseViva, linhaDeGasto, linhasDeAndamento, nivelDoCard, passosDoCard, situacaoDoCard, nivelHtml, opcoesDeNivelHtml, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 import { montarPassos } from './passos-trilho.mjs';
 
 const $ = id => document.getElementById(id);
@@ -1819,6 +1819,8 @@ function desenharEsteira() {
   }
   const gasto = card.estado === 'pr-pronta' || card.estado === 'feito' ? linhaDeGasto(c.gasto) : null;
   if (gasto) ponta.append(elemento('p', gasto, 'es-gasto'));
+  const barreira = card.estado === 'feito' ? linhaDeBarreira(c.barrou) : '';
+  if (barreira) ponta.append(elemento('p', barreira, 'es-gasto'));
   const botoes = elemento('div', undefined, 'es-acoes');
   if (card.estado === 'pr-pronta' && c.podeMandarNaMain) botoes.append(botaoConfirmado('Mandar na main', 'Confirmar: mandar na main?', 'es-secundario', () => agirNoCard('/api/esteira/main')));
   if (card.estado === 'conferir') botoes.append(botaoDeAcao('Conferido', 'primary-button', () => agirNoCard('/api/esteira/conferido')));

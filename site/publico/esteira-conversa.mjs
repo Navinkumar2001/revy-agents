@@ -34,6 +34,11 @@ export function bolinhaDoCard({ estado, esperandoVoce } = {}) {
   if (['grill', 'produto', 'fazendo'].includes(estado)) return 'trabalhando';
   return estado === 'na-fila' ? 'fila' : null;
 }
+// "QA: nada barrado · Review: nada barrado" do card concluído; etapa que nunca fechou fica de fora.
+export function linhaDeBarreira(barrou) {
+  const partes = [['qa', 'QA'], ['review', 'Review']].filter(([k]) => typeof barrou?.[k] === 'boolean').map(([k, nome]) => `${nome}: ${barrou[k] ? 'barrou' : 'nada barrado'}`);
+  return partes.join(' · ');
+}
 export const rotuloDaEtapa = (etapa) => ROTULO_ETAPA[etapa] ?? String(etapa);
 
 // Os passos do card para a peça de passos (passos-trilho.mjs). Etapa pulada não entra. Etapa feita que deixou um arquivo

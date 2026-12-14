@@ -173,6 +173,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       criterios: qa ? lerQa(qa, { prints }).criterios : [],
       achados: review ? lerReview(review).achados : [],
       prints,
+      // Se o QA e o Review já barraram o card alguma vez (evento barrou); null quando a etapa nunca fechou.
+      barrou: Object.fromEntries(["qa", "review"].map((et) => { const l = todos.filter((e) => e.tipo === "barrou" && e.dados?.etapa === et); return [et, l.length ? l.some((e) => e.dados.barrou === true) : null]; })),
       relatorios: { qa: saiuEm("qa"), review: saiuEm("review"), rodadaQa: fechos("qa").length, rodadaReview: fechos("review").length },
       discordancias: abertas.map((a) => ({ achado: a.achado, motivo: a.motivo ?? "", local: a.local ?? "", texto: a.texto ?? "" })),
       // Os últimos avisos do card (empate de projeto, conta, skill faltando, sem testes...), do mais novo ao mais velho.

@@ -1127,6 +1127,7 @@ export function criarEsteira({
     if (etapa === "qa") {
       const { criterios } = lerQa(readFileSync(join(pasta, "qa.md"), "utf8"));
       const falhos = criterios.filter((c) => !c.passou);
+      await anotar(numero, "barrou", { etapa: "qa", barrou: falhos.length > 0, criterios: criterios.length });
       if (!falhos.length) {
         await anotar(numero, "qa", { criterios });
         return seguir(card, etapa, despacho, entrada);
@@ -1136,6 +1137,7 @@ export function criarEsteira({
     }
     const { achados } = lerReview(readFileSync(join(pasta, "review.md"), "utf8"));
     const bloqueantes = semDescartados(achados.filter((a) => a.bloqueante), descartadosDe(await eventos(banco, numero)));
+    await anotar(numero, "barrou", { etapa: "review", barrou: bloqueantes.length > 0, achados: achados.length });
     if (!bloqueantes.length) {
       await anotar(numero, "review", { achados });
       return seguir(card, etapa, despacho, entrada);

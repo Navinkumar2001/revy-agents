@@ -3940,3 +3940,15 @@ test("QA depois de conflito: só olha o que mudou desde o último QA aprovado", 
   assert.doesNotMatch(qas.at(-1), /Verifique cada critério/);
   assert.match(qas.at(-1), /git diff c0ffee\.\.HEAD/);
 });
+
+test("QA e Review gravam o evento barrou: barrou, quantos critérios e quantos achados", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: TUDO, rodar: DUAS_RODADAS() });
+  const card = await cardEm(m, banco, {}, { spec: SPEC2 });
+  await ATE_O_FIM(m);
+  const barrou = (await tipos(banco, card.numero, "barrou")).map((e) => e.dados);
+  assert.deepEqual(barrou, [
+    { etapa: "qa", barrou: true, criterios: 2 }, { etapa: "qa", barrou: false, criterios: 2 }, { etapa: "review", barrou: true, achados: 1 },
+    { etapa: "qa", barrou: false, criterios: 2 }, { etapa: "review", barrou: false, achados: 0 },
+  ]);
+});
