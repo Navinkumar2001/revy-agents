@@ -40,3 +40,9 @@ test('pastaGhVazia: a mesma pasta no processo, e ela some quando o processo term
   assert.match(pasta, /cc-gh-vazio-/);
   assert.equal(existsSync(pasta), false);
 });
+
+test('ambienteDoFilho: BRAIN_WORKSPACE e o GH_CONFIG_DIR do dono não chegam à checagem', () => {
+  const e = ambienteDoFilho({ PATH: '/bin', BRAIN_WORKSPACE: '/dono/brain', GH_CONFIG_DIR: '/dono/gh' }, { ghConfigDir: '/vazio' });
+  assert.equal(Object.hasOwn(e, 'BRAIN_WORKSPACE'), false);
+  assert.equal(e.GH_CONFIG_DIR, '/vazio');
+});

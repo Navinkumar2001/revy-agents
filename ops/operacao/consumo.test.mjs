@@ -12,7 +12,6 @@ import { diaDe } from "../comum/erros.mjs";
 import { PREAMBULO } from "../aprovacao/crons.mjs";
 import { lerErros } from "../comum/erros.mjs";
 import { arquivoPessoas, arquivoTetos } from "../comum/caminhos.mjs";
-import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 // 12h em São Paulo. Ontem às 23h de lá é 02h UTC do mesmo dia.
 const AGORA = Date.parse("2026-10-10T15:00:00Z");
@@ -274,11 +273,12 @@ test("tetos.json inválido não desliga a guarda: vale o padrão", () => {
   assert.equal(guarda.antesDaTool({ agentId: "ana", runId: "t1" }).block, true);
 });
 
-test("o tetos.json do workspace, se houver, é válido e o plugin aponta os ganchos que a guarda atende", () => {
+test("um tetos.json válido passa e o plugin aponta os ganchos que a guarda atende", (t) => {
   const aqui = new URL(".", import.meta.url);
-  // O tetos.json é do workspace: sem BRAIN_WORKSPACE o motor sozinho não tem e vale o padrão.
-  const tetos = join(raizDoWorkspace(), "config", "tetos.json");
-  if (existsSync(tetos)) assert.doesNotThrow(() => validarTetos(JSON.parse(readFileSync(tetos, "utf8"))));
+  // Arquivo próprio numa pasta temporária: o teste não lê o workspace de ninguém.
+  const pasta = mkdtempSync(join(tmpdir(), "tetos-")); t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  writeFileSync(join(pasta, "tetos.json"), JSON.stringify({}));
+  assert.doesNotThrow(() => validarTetos(JSON.parse(readFileSync(join(pasta, "tetos.json"), "utf8"))));
   const plugin = readFileSync(new URL("../agente/plugin/index.js", aqui), "utf8");
   for (const gancho of ["before_agent_reply", "before_tool_call", "agent_end", "before_prompt_build"]) assert.ok(plugin.includes(`"${gancho}"`), gancho);
   // O OpenClaw carrega o plugin com require(): import estático de ops/ quebraria a carga.

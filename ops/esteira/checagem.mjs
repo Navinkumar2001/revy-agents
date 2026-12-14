@@ -60,11 +60,13 @@ export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_
   let acumulado = "";
   for (const comando of [preparo, checagem]) {
     if (!comando || !String(comando).trim()) continue;
+    // `fase` diz onde quebrou: a falha do preparo (npm ci) nunca é comparada com a base.
+    const fase = comando === preparo && comando !== checagem ? "preparo" : "checagem";
     const r = await rodarComando(comando, { cwd, env, limiteMs: fimEm - Date.now(), sinal });
     if (r.abortado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA };
-    if (r.passou) return { ok: false, saida: TEMPO_ESGOTADO, assinatura: TEMPO_ESGOTADO };
+    if (r.passou) return { ok: false, saida: TEMPO_ESGOTADO, assinatura: TEMPO_ESGOTADO, fase };
     acumulado = (acumulado + r.saida).slice(-MAX_SAIDA);
-    if (r.codigo !== 0) return { ok: false, saida: acumulado, assinatura: assinaturaDaFalha(acumulado) };
+    if (r.codigo !== 0) return { ok: false, saida: acumulado, assinatura: assinaturaDaFalha(acumulado), fase, codigo: r.codigo };
   }
   return { ok: true, saida: acumulado, assinatura: "" };
 }
