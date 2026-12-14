@@ -11,7 +11,8 @@ import { escreverFato, lerFato } from '../../ops/empresa/fatos.mjs';
 import { gravarFato } from '../../ops/empresa/memoria.mjs';
 import { acharSegredos } from '../../ops/empresa/git-sync.mjs';
 import { REVY, idValido, lerAgentes } from '../../ops/agente/agentes.mjs';
-import { aprendeLigado } from '../../ops/empresa/preferencias.mjs';
+import { aprendeLigado, arquivoDaMemoria } from '../../ops/empresa/preferencias.mjs';
+import { FAZ_REVY } from '../publico/personagens.mjs';
 import { agentesDaPessoa, lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 
 export const MAX_TEXTO = 300;
@@ -40,22 +41,18 @@ function fatosVivos(raiz, rel, prefixo) {
   return itens;
 }
 
-// Todos os agentes da pessoa, com nome, personagem e as anotações vivas (pode ser nenhuma). A Revy anota direto nas preferências da
-// pessoa, então não tem lista própria. `naoAnota`: o agente da esteira, que não tem a chave "Aprende com você".
-function preferenciasDe(raiz, pessoa) {
-  const vazio = { preferencias: [], agentes: [] };
-  if (typeof pessoa !== 'string' || !/^[a-z][a-z0-9-]*$/.test(pessoa)) return vazio;
-  const maisNovas = (l) => l.reverse().sort((a, b) => b.data.localeCompare(a.data));
-  const preferencias = maisNovas(fatosVivos(raiz, `privado/${pessoa}/MEMORY.md`, 'g'));
-  let agentes = [];
-  try {
-    const registro = lerAgentes(raiz);
-    agentes = agentesDaPessoa(lerPessoas(raiz)[pessoa], registro).filter((id) => id !== REVY).map((id) => {
-      const a = registro[id], itens = maisNovas(fatosVivos(raiz, `privado/${pessoa}/agentes/${id}/MEMORY.md`, `a:${id}`));
-      return { id, nome: a.nome, personagem: a.personagem, faz: a.faz ?? '', aprende: aprendeLigado(a), ...(a.esteira !== undefined && { naoAnota: true }), itens };
-    });
-  } catch { /* registro ilegível: só as preferências da pessoa */ }
-  return { preferencias, agentes };
+// Os cadernos: a Revy primeiro e depois os agentes da pessoa, com as anotações vivas (pode ser nenhuma). A Revy anota direto nas
+// preferências da pessoa, que valem para todos: são elas o caderno dela. O agente da esteira nunca anota e não tem caderno.
+// Quem está com "Aprende com você" desligado vem com `aprende: false`, e a tela o deixa fora da estante.
+function cadernosDe(raiz, pessoa) {
+  if (typeof pessoa !== 'string' || !/^[a-z][a-z0-9-]*$/.test(pessoa)) return [];
+  let registro, ids;
+  try { registro = lerAgentes(raiz); ids = agentesDaPessoa(lerPessoas(raiz)[pessoa], registro); } catch { return []; /* registro ilegível */ }
+  return [REVY, ...ids].filter((id) => registro[id] && registro[id].esteira === undefined).map((id) => {
+    const a = registro[id], revy = id === REVY;
+    const itens = fatosVivos(raiz, arquivoDaMemoria(pessoa, id, 'agente'), revy ? 'g' : `a:${id}`).reverse().sort((x, y) => y.data.localeCompare(x.data));
+    return { id, nome: a.nome, personagem: a.personagem, faz: a.faz || (revy ? FAZ_REVY : ''), aprende: aprendeLigado(a), itens };
+  });
 }
 
 export function listarMemoria(raiz, pessoa) {
@@ -75,7 +72,7 @@ export function listarMemoria(raiz, pessoa) {
     }
   }
   areas.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-  return { quem, lembro, areas, ...preferenciasDe(raiz, pessoa) };
+  return { quem, lembro, areas, agentes: cadernosDe(raiz, pessoa) };
 }
 
 function texto1Linha(t) {
