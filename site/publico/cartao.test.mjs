@@ -115,3 +115,9 @@ test('modeloDoPasso: o modelo na frente da tarefa do ajudante, para destacar; s√
   assert.equal(modeloDoPasso({ rotulo: 'Lendo arquivos', detalhe: 'Haiku: x' }), null);
   assert.equal(modeloDoPasso({ rotulo: 'Delegando uma parte' }), null);
 });
+
+test('fraseDoPasso: "Perguntei ao <agente>" fica inteira e n√£o conta como fonte', () => {
+  assert.equal(fraseDoPasso('Perguntei ao Desenvolvedor'), 'Perguntei ao Desenvolvedor');
+  assert.equal(fonteDoPasso('Perguntei ao Desenvolvedor'), null);
+  assert.equal(fraseDoPasso('Perguntando a um agente'), 'Perguntando a um agente');
+});

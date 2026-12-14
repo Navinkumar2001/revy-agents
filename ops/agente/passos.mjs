@@ -25,6 +25,7 @@ const BRAIN = (nomes) => new RegExp(`^brain_[a-z0-9-]*__?(${nomes})$`, "i");
 // A tool `aprender`: no gateway é brain_<pessoa>__aprender; no Claude Code, mcp__memoria__aprender.
 export const EH_APRENDER = /^(?:mcp__)?(?:brain_[a-z0-9-]*__?|memoria__)aprender$/i;
 const ROTULOS = [
+  [BRAIN("perguntar_ao_agente"), "Perguntando a um agente"],
   [/prospeccao_pedir/i, "Pedindo à prospecção"],
   [/prospeccao_estado/i, "Olhando a prospecção"],
   [/^tool_(search|describe)$/i, "Procurando a ferramenta"],
@@ -62,6 +63,8 @@ export function anoteiDaSaida(nome, saida) {
   return m ? m[1].slice(0, 300) : null;
 }
 
+// perguntar_ao_agente: o rótulo da conversa diz a quem a Revy perguntou; o pedido vai no detalhe e a resposta na saída.
+const EH_DELEGACAO = BRAIN("perguntar_ao_agente");
 const nomeCurto = (nome) => String(nome ?? "").replace(/[^\w.:-]/g, "").slice(0, 60) || "tool";
 
 export function rotuloDaTool(nome) {
@@ -127,6 +130,7 @@ function detalheDe(nome, params, modelo) {
   else if (n === "web_fetch") d = txt(i.url);
   else if (n === "web_search") d = txt(i.query);
   else if (EH_APRENDER.test(n)) d = txt(i.texto);
+  else if (EH_DELEGACAO.test(n)) d = txt(i.pedido);
   else if (n === "sessions_spawn") {
     // O modelo vai na frente: a linha do cartão corta o fim.
     const m = nomeDoModelo(txt(i.model) || modelo);
@@ -165,7 +169,8 @@ export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, pa
   const detalhe = espera ?? (dentro ? detalheDe(dentro, params?.args ?? params?.arguments ?? {}, modelo) : detalheDe(toolName, params, modelo));
   // Leitura de skill: só o nome da skill sai, nunca o caminho (nem no rótulo nem no detalhe).
   const util = !skill && detalhe && detalhe !== nome ? detalhe : "";
-  const rotulo = rotuloDaTool(nome);
+  const quem = EH_DELEGACAO.test(nome) ? txt(params?.agente).replace(/\s+/g, " ").trim().slice(0, 40) : "";
+  const rotulo = quem ? `Perguntei ao ${quem}` : rotuloDaTool(nome);
   // Sem frase própria ("Trabalhando"), o nome da tool vai no detalhe: em "Ver passos" nada fica sem nome.
   const det = !skill && rotulo === "Trabalhando" ? [nomeCurto(nome), util].filter(Boolean).join(" · ") : util;
   const base = { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo, ...(det ? { detalhe: det } : {}), ...(skill ? { skill } : {}) };
