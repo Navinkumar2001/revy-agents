@@ -17,7 +17,7 @@ A pessoa pede o conteúdo em arquivo: "faz um PDF disso", "monta uma planilha", 
 
 ## Passos
 1. Reúno o conteúdo com as tools de sempre (pasta do brain, o que a pessoa me deu). Segredo nunca entra no arquivo.
-2. Algo novo (relatório, proposta, slides): `brain__listar` em `Resources/documentos` e abro com `brain__ler_documento` o que parecer com o pedido, para seguir o padrão da casa. O visual vem de `Resources/design/tokens.json`; a tool aplica cores, fontes, espaçamento e logo sozinha. Não escolho cor nem fonte por fora.
+2. Algo novo (relatório, proposta, slides): `brain__listar` em `Resources/documentos` e abro com `brain__ler_documento` o que parecer com o pedido, para seguir o padrão da casa. O visual vem do design da pessoa (o que ela guardou), senão do da instalação (`Resources/design/tokens.json`), senão de um padrão neutro; a tool aplica cores, fontes, espaçamento e logo sozinha. Não escolho cor nem fonte por fora.
 3. Escolho o formato:
    - `pdf`: ler e enviar. Capa, sumário, cabeçalho, rodapé e número de página.
    - `docx`: editar depois. Capa, sumário do Word (atualiza ao abrir), cabeçalho, rodapé e tabela com cabeçalho repetido.
@@ -38,7 +38,8 @@ A pessoa pede o conteúdo em arquivo: "faz um PDF disso", "monta uma planilha", 
 - **Relatório:** `pdf` com `capa: true`, `data`, `autor` e `sumario: true`. Uma seção por assunto, `quebraPagina: true` nos assuntos principais, tabela com `legenda` e, se houver comparação, gráfico de barras.
 - **Proposta:** `pdf` (ou `docx` se for editar) com capa e sumário. Seções fixas: escopo, premissas, o que não está incluído, prazo, valor e validade.
 - **Planilha:** `xlsx` com uma seção por aba. `colunas` são os cabeçalhos. Use `formatos`: `numero`, `moeda`, `porcentagem` (0,15 = 15%), `data` (AAAA-MM-DD) ou `texto`. Use `validacoes` para colunas de status: `{ "coluna": "Status", "valores": ["Aberto", "Concluído"] }`. Para somar, use `total: true`; a linha Total sai no pé com `=SUM(...)`, não no meio.
-- **Apresentação:** `pptx` com uma ideia por seção; até 2 parágrafos ou 5 itens; `notas` com a fala do apresentador. Tabela de slide com até 5 colunas e 14 linhas; o resto continua nos slides seguintes. Use gráfico de barras para comparar e de linha para evolução.
+- **Apresentação para mostrar:** `pdf` (ou `html`) com `modelo: "apresentacao"`: páginas 16:9, cartões, colunas, tabela, gráfico, preço e fotos. Antes de montar, leio `Skills/gerar-arquivo/apresentacao.md` (olhar os exemplos e o design da pessoa, uma ideia por página, roteiro antes de gerar). Design novo, de um PPTX ou PDF antigo: `brain__design_do_exemplo` e `brain__guardar_design`.
+- **Apresentação para editar:** `pptx` com uma ideia por seção; até 2 parágrafos ou 5 itens; `notas` com a fala do apresentador. Tabela de slide com até 5 colunas e 14 linhas; o resto continua nos slides seguintes. Use gráfico de barras para comparar e de linha para evolução.
 
 ## Regras de qualidade
 - Título de seção curto; a primeira frase diz o que a seção entrega.

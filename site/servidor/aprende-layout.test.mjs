@@ -71,15 +71,21 @@ const semRolagem = (p) => p.evaluate(() => document.documentElement.scrollWidth 
 
 const capa = (p, nome) => p.locator('.capa', { hasText: nome });
 
-test('memória: a estante tem o caderno da pessoa e o de cada agente; a capa abre o caderno, com endereço próprio', sem, async (t) => {
+test('memória: a estante tem o caderno da pessoa, o da Revy e só o de quem está anotando; a capa abre o caderno, com endereço próprio', sem, async (t) => {
   const r = await subir(t);
   await r.p.locator('.capa').first().waitFor();
-  assert.deepEqual(await r.p.locator('.capa strong').allTextContents(), ['Você', 'Agenda', 'Finanças', 'Vendas']);
-  assert.deepEqual(await r.p.locator('.capa small').allTextContents(), ['3 anotações', 'em branco', '2 anotações', '1 anotação']);
-  // O da pessoa abre primeiro, com as preferências que valem para todos.
+  assert.deepEqual(await r.p.locator('.capa strong').allTextContents(), ['Você', 'Revy', 'Finanças', 'Vendas']);
+  assert.deepEqual(await r.p.locator('.capa small').allTextContents(), ['em branco', '3 anotações', '2 anotações', '1 anotação']);
+  // O da pessoa abre primeiro, só com os fatos dela; as preferências ficam no da Revy.
   assert.equal(await r.p.locator('#cad-titulo').innerText(), 'Sobre você');
-  assert.deepEqual(await r.p.locator('.mem-grupo', { hasText: 'Suas preferências' }).locator('.mem-texto').allTextContents(), ['valores sempre em reais, com centavos', 'respostas curtas, no máximo cinco linhas', 'sem emoji nas respostas']);
+  assert.equal(await r.p.locator('.caderno', { hasText: 'sem emoji nas respostas' }).count(), 0);
   await foto(r.p, 'caderno-voce-1440-claro.png');
+  await capa(r.p, 'Revy').click();
+  assert.equal(await r.p.locator('#cad-titulo').innerText(), 'Revy');
+  assert.deepEqual(await r.p.locator('.caderno .mem-texto').allTextContents(), ['valores sempre em reais, com centavos', 'respostas curtas, no máximo cinco linhas', 'sem emoji nas respostas']);
+  assert.match(await r.p.locator('.mem-grupo .mem-nota').innerText(), /todos os seus agentes/);
+  await r.p.waitForFunction(() => document.getElementById('estante').scrollTop === 0); // o nome na capa não é cortado
+  await foto(r.p, 'caderno-revy-1440-claro.png');
   await capa(r.p, 'Finanças').click();
   assert.equal(new URL(r.p.url()).search, '?agente=financas');
   assert.equal(await r.p.locator('#cad-titulo').innerText(), 'Finanças');
@@ -90,11 +96,19 @@ test('memória: a estante tem o caderno da pessoa e o de cada agente; a capa abr
   await foto(r.p, 'caderno-financas-1440-claro.png');
   // Voltar do navegador fecha o caderno do agente; o endereço direto abre nele.
   await r.p.goBack();
-  assert.equal(await r.p.locator('#cad-titulo').innerText(), 'Sobre você');
+  assert.equal(await r.p.locator('#cad-titulo').innerText(), 'Revy');
+  // Desligado, o caderno só abre pelo endereço (link em Configurar) e sai da estante ao trocar.
   await r.p.goto(r.url + '/memoria?agente=agenda');
   await r.p.locator('#cad-titulo', { hasText: 'Agenda' }).waitFor();
   assert.match(await r.p.locator('.cad-branco').innerText(), /Agenda ainda não anotou nada/);
   assert.equal(await r.p.locator('.cad-branco a').getAttribute('href'), '/conversa?agente=agenda');
+  assert.deepEqual(await r.p.locator('.capa strong').allTextContents(), ['Você', 'Revy', 'Agenda', 'Finanças', 'Vendas']);
+  await capa(r.p, 'Vendas').click();
+  await r.p.locator('#cad-titulo', { hasText: 'Vendas' }).waitFor();
+  assert.deepEqual(await r.p.locator('.capa strong').allTextContents(), ['Você', 'Revy', 'Finanças', 'Vendas']);
+  await r.p.goBack();
+  await r.p.locator('#cad-titulo', { hasText: 'Agenda' }).waitFor();
+  assert.equal(await r.p.locator('.capa[aria-current=page] strong').innerText(), 'Agenda');
   // Agente que não existe mais cai no caderno da pessoa.
   await r.p.goto(r.url + '/memoria?agente=fantasma');
   await r.p.locator('#cad-titulo', { hasText: 'Sobre você' }).waitFor();
