@@ -70,7 +70,8 @@ function aplicar(m) {
   form.querySelector('[data-af=nome]')?.focus();
 }
 function limpar() {
-  // Tira o vínculo com o modelo (o Criar para de mandar `modelo`); o que está escrito fica.
+  // Tira o vínculo com o modelo (o Criar para de mandar `modelo`) e volta ao branco; se a pessoa já mexeu no texto, ele fica.
+  if (!mexido(f.estado(), modeloAtual)) f.definir(null);
   modeloAtual = null; nota.hidden = true;
   pintarBarra(); document.getElementById('mdl-abrir')?.focus();
 }

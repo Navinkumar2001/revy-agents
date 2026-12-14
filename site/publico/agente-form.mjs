@@ -30,7 +30,7 @@ export function aplicarIdeia(estado, ideia, opcoes) {
 
 // Modelo pronto -> `inicial` do formulário. As `contas` do modelo são tipos (gmail): marca as contas da pessoa desse tipo.
 // `faltam` são os tipos que a pessoa ainda não conectou, para a tela avisar.
-const NOMES_DE_TIPO = { gmail: 'Gmail', googlecalendar: 'Google Agenda', instagram: 'Instagram', metaads: 'Meta Ads', excel: 'Excel', googlesheets: 'Google Sheets', notion: 'Notion', trello: 'Trello', timesheet: 'Timesheet' };
+const NOMES_DE_TIPO = { gmail: 'Gmail', googlecalendar: 'Google Agenda', instagram: 'Instagram', metaads: 'Meta Ads', excel: 'Excel', googlesheets: 'Google Sheets', notion: 'Notion', trello: 'Trello', asana: 'Asana', clickup: 'ClickUp', googledrive: 'Google Drive', googledocs: 'Google Docs', one_drive: 'OneDrive', googleads: 'Google Ads', custom_plaud: 'Plaud', timesheet: 'Timesheet' };
 // Contas que não se conectam em Conexões: só existem em algumas instalações. Sem elas em `opcoes.contas`, o modelo nem as cita.
 const ESPECIAIS = ['timesheet', 'navegador'];
 export const citaveis = (tipos, opcoes) => (tipos ?? []).filter((t) => !ESPECIAIS.includes(t) || opcoes.contas.some((c) => c.id === t));
@@ -75,12 +75,12 @@ const MARCAS_PRETAS = new Set(['github', 'notion']);
 function pastilhaDaConta(c) {
   if (c.marca) return pastilha(`<img src="${escapar(c.marca)}" alt="">`, MARCAS_PRETAS.has(c.toolkit) ? ' light' : '');
   const m = marcaFonte(c.toolkit);
-  return m ? pastilha(svgDe(m), m.clara ? ' light' : '') : pastilha(escapar([...c.toolkit][0].toUpperCase()));
+  return m ? pastilha(svgDe(m), m.clara ? ' light' : '') : pastilha(escapar([...nomeDoTipo(c.toolkit)][0].toUpperCase()));
 }
 // As contas que o modelo usa, como marcas (até `max`, e "+N" para o resto): a conta da pessoa desse tipo, ou a marca do tipo quando ela ainda não conectou.
 export function marcasDoModelo(modelo, opcoes, max = 4) {
   const tipos = [...citaveis(modelo.contas, opcoes), ...citaveis(modelo.algumaDas, opcoes)];
-  const marca = (tipo) => `<span class="mdl-conta" title="${escapar(nomeDoTipo(tipo))}">${pastilhaDaConta(opcoes.contas.find((x) => x.toolkit === tipo || x.id === tipo) ?? { toolkit: tipo })}</span>`;
+  const marca = (tipo) => `<span class="mdl-conta" title="${escapar(nomeDoTipo(tipo))}">${pastilhaDaConta(opcoes.contas.find((x) => x.toolkit === tipo || x.id === tipo) ?? { toolkit: tipo, marca: opcoes.marcas?.[tipo] })}</span>`;
   const cabem = tipos.length > max ? max - 1 : tipos.length, resto = tipos.slice(cabem);
   return tipos.slice(0, cabem).map(marca).join('') + (resto.length ? `<span class="mdl-mais" title="${escapar(resto.map(nomeDoTipo).join(', '))}" aria-hidden="true">+${resto.length}</span>` : '');
 }

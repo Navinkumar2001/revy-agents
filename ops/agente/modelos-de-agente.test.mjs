@@ -10,9 +10,9 @@ import { ehEscritaComposio, ehLeituraComposio } from "../aprovacao/aprovacao.mjs
 import { CATALOGO } from "../conexoes/composio.mjs";
 import { nomeDoTipo } from "../../site/publico/agente-form.mjs";
 
-test("lerModelos devolve Instagram, Lembretes e Secretária, e cada um passa em validarAgente", () => {
+test("lerModelos devolve os modelos do motor, e cada um passa em validarAgente", () => {
   const m = lerModelos();
-  assert.deepEqual(m.map((x) => x.id).sort(), ["instagram", "lembretes", "secretaria"]);
+  assert.deepEqual(m.map((x) => x.id).sort(), ["anuncios", "instagram", "lembretes", "pesquisador", "propostas", "reunioes", "secretaria", "tarefas"]);
   for (const x of m) assert.doesNotThrow(() => validarAgente({ nome: x.nome, personagem: x.personagem, faz: x.faz, instrucoes: x.instrucoes, contas: x.contas }));
   const s = modeloPorId("secretaria");
   assert.deepEqual(s.contas, ["gmail", "googlecalendar"]);
@@ -37,6 +37,18 @@ test("Instagram e Meta Ads: ver números é leitura; publicar, responder e mexer
     instagram: ["INSTAGRAM_POST_IG_USER_MEDIA", "INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH", "INSTAGRAM_POST_IG_COMMENT_REPLIES", "INSTAGRAM_SEND_TEXT_MESSAGE", "INSTAGRAM_DELETE_COMMENT"],
     metaads: ["METAADS_CREATE_CAMPAIGN", "METAADS_CREATE_AD", "METAADS_UPDATE_CAMPAIGN", "METAADS_PAUSE_CAMPAIGN", "METAADS_DELETE_CAMPAIGN"],
   })) for (const s of slugs) { assert.ok(!ehLeituraComposio(s, toolkit), s); assert.ok(ehEscritaComposio(s, toolkit), s); }
+});
+
+test("Planilha, quadro, agenda, arquivo e anúncio: ler é leitura; criar e mudar pede o sim", () => {
+  for (const [toolkit, slugs] of Object.entries({
+    excel: ["EXCEL_GET_WORKSHEET", "EXCEL_LIST_WORKSHEETS"], googlesheets: ["GOOGLESHEETS_BATCH_GET"], notion: ["NOTION_FETCH_DATABASE"],
+    trello: ["TRELLO_GET_BOARDS_CARDS_BY_ID_BOARD"], asana: ["ASANA_GET_A_TASK"], clickup: ["CLICKUP_GET_TASKS"], googleads: ["GOOGLEADS_GET_CAMPAIGN_BY_ID"],
+  })) for (const s of slugs) assert.ok(ehLeituraComposio(s, toolkit), s);
+  for (const [toolkit, slugs] of Object.entries({
+    excel: ["EXCEL_UPDATE_RANGE", "EXCEL_ADD_TABLE_ROW"], googlesheets: ["GOOGLESHEETS_BATCH_UPDATE"], notion: ["NOTION_INSERT_ROW_DATABASE", "NOTION_UPDATE_ROW_DATABASE"],
+    trello: ["TRELLO_ADD_CARDS"], asana: ["ASANA_CREATE_A_TASK"], clickup: ["CLICKUP_CREATE_TASK", "CLICKUP_UPDATE_TASK"],
+    googlecalendar: ["GOOGLECALENDAR_CREATE_EVENT", "GOOGLECALENDAR_DELETE_EVENT"], googledrive: ["GOOGLEDRIVE_EDIT_FILE"], googleads: ["GOOGLEADS_CREATE_CUSTOMER_LIST"],
+  })) for (const s of slugs) assert.ok(ehEscritaComposio(s, toolkit), s);
 });
 
 test("o texto dos modelos não cita o dono", () => {

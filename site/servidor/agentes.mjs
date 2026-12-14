@@ -14,7 +14,7 @@ import { conexoesDaEntrada, lerConexoes, diretasVivas } from '../../ops/conexoes
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas, donoDe } from '../../ops/pessoas/pessoa.mjs';
 import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
-import { temMarca } from '../../ops/conexoes/composio.mjs';
+import { baixarMarcas, CATALOGO, temMarca } from '../../ops/conexoes/composio.mjs';
 import { nomeDe } from './perfil.mjs';
 import { lerModelos, modeloPorId, cronDoModelo } from '../../ops/agente/modelos-de-agente.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
@@ -78,6 +78,16 @@ export async function comUltimas(agentes, buscar, limite = 800) {
 
 export const gruposExistentes = (registro) => [...new Set(Object.values(registro).map((a) => textoCurto(a.grupo)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 
+export const tiposDosModelos = (modelos = lerModelos()) => [...new Set(modelos.flatMap((m) => [...m.contas, ...(m.algumaDas ?? [])]))].filter((t) => CATALOGO.includes(t));
+
+// Baixa, em segundo plano e uma vez por processo, as marcas que faltam para a galeria de modelos: aparecem na abertura seguinte.
+const marcasPedidas = new Set();
+export async function baixarMarcasDosModelos({ raiz, env, buscar }) {
+  if (!env.COMPOSIO_MCP_URL?.trim() || marcasPedidas.has(raiz)) return;
+  marcasPedidas.add(raiz);
+  await baixarMarcas({ raiz, slugs: tiposDosModelos(), buscar });
+}
+
 // Opções do formulário de agente: contas que o dono pode dar (mais github/navegador se configurados) e personagens.
 export function opcoesDoAgente({ raiz, env, pessoa }) {
   const marca = (toolkit) => temMarca(raiz, toolkit) ? `/marcas/composio/${toolkit}.svg` : null;
@@ -91,10 +101,13 @@ export function opcoesDoAgente({ raiz, env, pessoa }) {
   for (const nome of diretasVivas(diretas, donas, dono, comEscrita)) contas.push({ ...especial(nome), marca: marca(nome) });
   if (pessoa in navegadoresConfigurados(raiz, lerPessoas(raiz), env)) contas.push(especial('navegador'));
   if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
+  const modelos = lerModelos();
   return {
     contas, personagens: [...PERSONAGENS],
     // Modelos prontos do "Novo agente"; `contas` deles são tipos (gmail), que o formulário casa com as contas da pessoa.
-    modelos: lerModelos(),
+    modelos,
+    // A marca de cada tipo de conta que os modelos citam, para quem ainda não conectou; sem o SVG baixado, a tela usa a inicial.
+    marcas: Object.fromEntries(tiposDosModelos(modelos).filter((t) => temMarca(raiz, t)).map((t) => [t, marca(t)])),
     // Grupos que já existem, para o campo Grupo sugerir (o texto segue livre).
     grupos: gruposExistentes(lerAgentes(raiz)),
     // Desligado, o formulário esconde a ideia "Desenvolver código" (ela criaria um agente com esteira sem rotas).

@@ -787,7 +787,7 @@ test('Novo: a galeria mostra rosto, nome, o que faz e as contas; escolher preenc
   const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
   await p.locator('#mdl-abrir').click();
   await p.locator('.mdl-cartao').first().waitFor();
-  assert.deepEqual(await p.locator('.mdl-cartao strong').allTextContents(), ['Instagram', 'Lembretes', 'Secretária']);
+  assert.deepEqual(await p.locator('.mdl-cartao strong').allTextContents(), ['Anúncios', 'Instagram', 'Lembretes', 'Pesquisador', 'Propostas', 'Reuniões', 'Secretária', 'Tarefas e projetos']);
   assert.equal(await p.locator('#mdl-busca').isVisible(), false);
   assert.ok(await p.locator('.mdl-cartao').first().locator('.ag-av img').count());
   assert.ok(await p.locator('.mdl-cartao', { hasText: 'Secretária' }).locator('.brand-chip').count() >= 1);
@@ -812,6 +812,7 @@ test('Novo: Limpar tira o modelo e o aviso, e Criar não manda modelo', { skip: 
   await p.getByRole('button', { name: 'Limpar o modelo' }).click();
   assert.equal(await p.locator('#modelo-nota').isVisible(), false);
   assert.equal(await p.evaluate(() => document.activeElement?.id), 'mdl-abrir');
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), ''); // sem mexer, volta ao branco
   await p.locator('[data-af=nome]').fill('Vendas');
   await p.locator('#criar').click();
   await p.waitForURL(/\/conversa\?agente=/);
@@ -827,7 +828,7 @@ test('Novo: com texto já escrito, escolher pergunta dentro da galeria; Voltar m
   assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Meu agente');
   await p.getByRole('button', { name: 'Voltar' }).click();
   assert.equal(await p.locator('#mdl-aviso').isVisible(), false);
-  assert.equal(await p.locator('.mdl-cartao').count(), 3);
+  assert.equal(await p.locator('.mdl-cartao').count(), 8); await fotoAprende(p, 'galeria-real.png');
   await p.getByRole('button', { name: /Lembretes/ }).click();
   await p.getByRole('button', { name: 'Usar o modelo' }).click();
   assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Lembretes');
