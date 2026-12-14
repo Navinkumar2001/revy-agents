@@ -107,6 +107,7 @@ function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = { qa: false,
       ...ciclo,
     },
     checagem: { rodarChecagem: async (o) => resultado(o), checagemDoBrain: async (o) => resultado({ brain: true, ...o }) },
+    base: { rodarNaBase: async () => null },
     limites: { ler: () => uso },
     sincronizar: async (o) => { syncs.push(o); return { status: "feito" }; },
     conversas: { registrar: async (p, c) => { regs.push([p, c]); return { id: c.id }; } },
@@ -1735,6 +1736,25 @@ test("checagem vermelha sem diff e depois verde sem diff: segue para a PR, não 
   const c = await lerCard(banco, card.numero);
   assert.equal(c.estado, "pr-pronta");
   assert.equal(m.entregas.length, 1);
+});
+
+test("falha que a main também tem segue como verde; falha só do card volta de Dev", { skip: semBanco }, async (t) => {
+  const velha = { rodarNaBase: async () => ({ ok: false, saida: "not ok 1 - velho", assinatura: "b" }) };
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { checar: [vermelha("not ok 1 - velho")], base: velha });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  assert.equal((await tipos(banco, card.numero, "volta")).length, 0, "sem volta");
+  const ev = await tipos(banco, card.numero, "checagem");
+  assert.equal(ev[0].dados.ok, true);
+  assert.deepEqual(ev[0].dados.base, { falhas: ["velho"] });
+  assert.ok((await tipos(banco, card.numero, "aviso")).some((e) => e.dados.texto === "Os testes que falharam já falham na main; segui."));
+  const banco2 = await bancoDeTeste(t, { migrado: true });
+  const m2 = montar(t, banco2, { checar: [vermelha("not ok 1 - novo")], base: velha });
+  const card2 = await cardEm(m2, banco2);
+  await rodada(m2);
+  assert.equal((await tipos(banco2, card2.numero, "volta")).length, 1);
+  assert.equal((await lerCard(banco2, card2.numero)).volta, 1);
 });
 
 // --- Entrega 2, Task 6: Dev -> checagem -> QA -> Review -> PR, freios, vaga, repo barrado no QA e discordâncias ---
