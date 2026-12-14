@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { lerModelos, modeloPorId, cronDoModelo } from "./modelos-de-agente.mjs";
-import { validarAgente } from "./agentes.mjs";
+import { validarAgente, CONTAS_ESPECIAIS } from "./agentes.mjs";
 import { ehEscritaComposio, ehLeituraComposio } from "../aprovacao/aprovacao.mjs";
 import { CATALOGO } from "../conexoes/composio.mjs";
 import { nomeDoTipo } from "../../site/publico/agente-form.mjs";
 
-test("lerModelos devolve Instagram, Lembretes e Secretária, e cada um passa em validarAgente", () => {
+test("lerModelos devolve os modelos do motor, e cada um passa em validarAgente", () => {
   const m = lerModelos();
-  assert.deepEqual(m.map((x) => x.id).sort(), ["instagram", "lembretes", "secretaria"]);
+  assert.deepEqual(m.map((x) => x.id).sort(), ["anuncios", "instagram", "lembretes", "pesquisador", "propostas", "reunioes", "secretaria", "tarefas"]);
   for (const x of m) assert.doesNotThrow(() => validarAgente({ nome: x.nome, personagem: x.personagem, faz: x.faz, instrucoes: x.instrucoes, contas: x.contas }));
   const s = modeloPorId("secretaria");
   assert.deepEqual(s.contas, ["gmail", "googlecalendar"]);
@@ -22,8 +22,8 @@ test("lerModelos devolve Instagram, Lembretes e Secretária, e cada um passa em 
 });
 
 test("todo tipo de conta de um modelo existe no catálogo de Conexões e tem nome para a pessoa", () => {
-  for (const m of lerModelos()) for (const tipo of m.contas) {
-    assert.ok(CATALOGO.includes(tipo), `${m.id}: ${tipo} fora do catálogo`);
+  for (const m of lerModelos()) for (const tipo of [...m.contas, ...(m.algumaDas ?? [])]) {
+    assert.ok(CATALOGO.includes(tipo) || CONTAS_ESPECIAIS.includes(tipo), `${m.id}: ${tipo} fora do catálogo`);
     assert.notEqual(nomeDoTipo(tipo), tipo, `${m.id}: ${tipo} sem nome`);
   }
 });
@@ -37,6 +37,18 @@ test("Instagram e Meta Ads: ver números é leitura; publicar, responder e mexer
     instagram: ["INSTAGRAM_POST_IG_USER_MEDIA", "INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH", "INSTAGRAM_POST_IG_COMMENT_REPLIES", "INSTAGRAM_SEND_TEXT_MESSAGE", "INSTAGRAM_DELETE_COMMENT"],
     metaads: ["METAADS_CREATE_CAMPAIGN", "METAADS_CREATE_AD", "METAADS_UPDATE_CAMPAIGN", "METAADS_PAUSE_CAMPAIGN", "METAADS_DELETE_CAMPAIGN"],
   })) for (const s of slugs) { assert.ok(!ehLeituraComposio(s, toolkit), s); assert.ok(ehEscritaComposio(s, toolkit), s); }
+});
+
+test("Planilha, quadro, agenda, arquivo e anúncio: ler é leitura; criar e mudar pede o sim", () => {
+  for (const [toolkit, slugs] of Object.entries({
+    excel: ["EXCEL_GET_WORKSHEET", "EXCEL_LIST_WORKSHEETS"], googlesheets: ["GOOGLESHEETS_BATCH_GET"], notion: ["NOTION_FETCH_DATABASE"],
+    trello: ["TRELLO_GET_BOARDS_CARDS_BY_ID_BOARD"], asana: ["ASANA_GET_A_TASK"], clickup: ["CLICKUP_GET_TASKS"], googleads: ["GOOGLEADS_GET_CAMPAIGN_BY_ID"],
+  })) for (const s of slugs) assert.ok(ehLeituraComposio(s, toolkit), s);
+  for (const [toolkit, slugs] of Object.entries({
+    excel: ["EXCEL_UPDATE_RANGE", "EXCEL_ADD_TABLE_ROW"], googlesheets: ["GOOGLESHEETS_BATCH_UPDATE"], notion: ["NOTION_INSERT_ROW_DATABASE", "NOTION_UPDATE_ROW_DATABASE"],
+    trello: ["TRELLO_ADD_CARDS"], asana: ["ASANA_CREATE_A_TASK"], clickup: ["CLICKUP_CREATE_TASK", "CLICKUP_UPDATE_TASK"],
+    googlecalendar: ["GOOGLECALENDAR_CREATE_EVENT", "GOOGLECALENDAR_DELETE_EVENT"], googledrive: ["GOOGLEDRIVE_EDIT_FILE"], googleads: ["GOOGLEADS_CREATE_CUSTOMER_LIST"],
+  })) for (const s of slugs) assert.ok(ehEscritaComposio(s, toolkit), s);
 });
 
 test("o texto dos modelos não cita o dono", () => {
@@ -61,4 +73,18 @@ test("cronDoModelo converte o horário em palavras para cron", () => {
   assert.equal(cronDoModelo("sex 17:00"), "0 17 * * 5");
   assert.throws(() => cronDoModelo("de manhã"));
   assert.throws(() => cronDoModelo("xxx-sex 08:00"));
+});
+
+test("algumaDas: passa adiante quando válido; vazio, repetido ou repetindo `contas` derruba o modelo", (t) => {
+  const pasta = mkdtempSync(join(tmpdir(), "modelos-"));
+  const base = { nome: "Tarefas", personagem: "ideias", faz: "Cuida das tarefas", instrucoes: "Anote.", contas: ["gmail"] };
+  const grava = (id, extra) => writeFileSync(join(pasta, `${id}.json`), JSON.stringify({ id, ...base, ...extra }));
+  grava("bom", { algumaDas: ["excel", "googlesheets", "notion", "trello", "timesheet"] }); grava("sem", {});
+  grava("vazio", { algumaDas: [] }); grava("repete", { algumaDas: ["excel", "excel"] }); grava("dobra", { algumaDas: ["gmail"] }); grava("feio", { algumaDas: ["Excel!"] });
+  const avisos = []; t.mock.method(console, "warn", (a) => avisos.push(a));
+  const m = lerModelos(pasta);
+  assert.deepEqual(m.map((x) => x.id), ["bom", "sem"]);
+  assert.deepEqual(m[0].algumaDas, ["excel", "googlesheets", "notion", "trello", "timesheet"]);
+  assert.equal("algumaDas" in m[1], false);
+  assert.equal(avisos.length, 4);
 });

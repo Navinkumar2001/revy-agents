@@ -19,7 +19,7 @@ const ROTINAS = { rotinas: [
   { id: 'r3', agente: null, nome: 'Da Revy', quando: 'Todo dia às 7h', ligada: true },
 ] };
 
-async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvolvedor = true, env, escuro = false, escolha = false } = {}) {
+async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvolvedor = true, env, escuro = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true, ...(desenvolvedor ? { desenvolvedor: true } : {}) } }));
@@ -49,8 +49,6 @@ async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvol
   await ctx.route('**/api/rotinas/ligar', r => { posts.push({ rota: 'ligar', corpo: r.request().postDataJSON() }); r.fulfill({ json: {} }); });
   if (rotas) await rotas(ctx);
   const p = await ctx.newPage(); await p.goto(url + caminho);
-  // O Novo agente abre na escolha do modelo; os testes do formulário começam do zero (`escolha: true` fica na escolha).
-  if (caminho === '/agentes/novo' && !escolha) await p.getByRole('button', { name: 'Começar do zero' }).click();
   return { p, posts, url };
 }
 
@@ -560,7 +558,7 @@ test('Espera: cada tela mostra o esqueleto, ocupada, até os dados chegarem; dep
   const { p, url } = await subir(t, { caminho: '/perfil', largura: 390, altura: 844 });
   const TELAS = [
     ['/', '/api/agentes', '.eq-item'],
-    ['/agentes/novo', '/api/agentes/opcoes', '.modelos .modelo'],
+    ['/agentes/novo', '/api/agentes/opcoes', '#mdl-abrir'],
     ['/agente?id=financas', '/api/agentes', '#t-config'],
     ['/memoria', '/api/perfil/memoria', '#mem-titulo:visible, #erro:visible'],
     ['/conexoes', '/api/estado', '#conectadas li:visible, #passo:visible'],
@@ -768,30 +766,112 @@ test('foto novo-agente-campos', { skip: !CHROME || !process.env.FOTOS, timeout: 
   await p.screenshot({ path: join(process.env.FOTOS, 'inicio-novo-agente.png') });
 });
 
-test('Novo: a escolha mostra um cartão por modelo e Começar do zero; o modelo preenche o formulário e Criar manda o modelo', { skip: !CHROME, timeout: 60000 }, async t => {
-  const { p, posts } = await subir(t, { caminho: '/agentes/novo', escolha: true });
-  await p.locator('.modelos .modelo').first().waitFor();
-  assert.deepEqual(await p.locator('.modelos .modelo strong').allTextContents(), ['Instagram', 'Lembretes', 'Secretária', 'Começar do zero']);
-  assert.equal(await p.locator('#form').isVisible(), false);
+// Troca a lista de modelos que o servidor manda (`n` modelos simulados) ou tira todos (`n = 0`).
+const comModelos = (n) => (ctx) => ctx.route((u) => u.pathname === '/api/agentes/opcoes', async (r) => {
+  const j = await (await r.fetch()).json();
+  if (n !== undefined) j.modelos = Array.from({ length: n }, (_, i) => ({ id: `m${i}`, nome: `Modelo ${i + 1}`, faz: `Faz a tarefa número ${i + 1} sozinho.`, personagem: j.personagens[i % j.personagens.length], instrucoes: `Instruções ${i + 1}.`, contas: i % 3 === 0 ? [] : ['gmail', 'googlecalendar', 'instagram'].slice(0, (i % 3) + 1), aprende: true }));
+  r.fulfill({ json: j });
+});
+
+test('Novo: abre direto no formulário em branco com o atalho "Usar um modelo"; sem Começar do zero', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agentes/novo' });
+  await p.locator('#mdl-abrir').waitFor();
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), '');
+  assert.equal(await p.locator('#previa').isVisible(), true);
+  assert.equal(await p.getByRole('button', { name: 'Começar do zero' }).count(), 0);
+  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), false);
+  assert.equal((await p.locator('#mdl-abrir').boundingBox()).height >= 44, true);
+});
+
+test('Novo: a galeria mostra rosto, nome, o que faz e as contas; escolher preenche, foca o nome e Criar manda o modelo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
+  await p.locator('#mdl-abrir').click();
+  await p.locator('.mdl-cartao').first().waitFor();
+  assert.deepEqual(await p.locator('.mdl-cartao strong').allTextContents(), ['Anúncios', 'Instagram', 'Lembretes', 'Pesquisador', 'Propostas', 'Reuniões', 'Secretária', 'Tarefas e projetos']);
+  assert.equal(await p.locator('#mdl-busca').isVisible(), false);
+  assert.ok(await p.locator('.mdl-cartao').first().locator('.ag-av img').count());
+  assert.ok(await p.locator('.mdl-cartao', { hasText: 'Secretária' }).locator('.brand-chip').count() >= 1);
   await p.getByRole('button', { name: /Secretária/ }).click();
+  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), false);
+  assert.equal(await p.evaluate(() => document.activeElement?.dataset.af), 'nome');
   assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Secretária');
   assert.match(await p.locator('[data-af=faz]').inputValue(), /resumo da manhã/);
   assert.match(await p.locator('[data-af=instrucoes]').inputValue(), /Resumo da manhã/);
   // A Ana tem o Gmail dela (gmail_a) e nenhuma agenda: o Gmail vem marcado e o aviso cita só a Google Agenda.
   assert.equal(await p.locator('[data-c=gmail_a]').getAttribute('aria-checked'), 'true');
   assert.match(await p.locator('#modelo-nota').textContent(), /Google Agenda/);
+  assert.match(await p.locator('.mdl-atual').textContent(), /Modelo: Secretária/);
   await p.locator('#criar').click();
   await p.waitForURL(/\/conversa\?agente=/);
   assert.equal(posts[0].corpo.modelo, 'secretaria'); assert.equal(posts[0].corpo.dados.nome, 'Secretária');
 });
 
-test('Novo: Começar do zero mostra o formulário vazio e Criar não manda modelo', { skip: !CHROME, timeout: 60000 }, async t => {
-  const { p, posts } = await subir(t, { caminho: '/agentes/novo', escolha: true });
-  await p.getByRole('button', { name: 'Começar do zero' }).click();
-  assert.equal(await p.locator('[data-af=nome]').inputValue(), '');
+test('Novo: Limpar tira o modelo e o aviso, e Criar não manda modelo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
+  await p.locator('#mdl-abrir').click(); await p.getByRole('button', { name: /Secretária/ }).click();
+  await p.getByRole('button', { name: 'Limpar o modelo' }).click();
   assert.equal(await p.locator('#modelo-nota').isVisible(), false);
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'mdl-abrir');
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), ''); // sem mexer, volta ao branco
   await p.locator('[data-af=nome]').fill('Vendas');
   await p.locator('#criar').click();
   await p.waitForURL(/\/conversa\?agente=/);
   assert.equal('modelo' in posts[0].corpo, false);
+});
+
+test('Novo: com texto já escrito, escolher pergunta dentro da galeria; Voltar mantém, Usar o modelo troca; Trocar sem mexer não pergunta', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agentes/novo' });
+  await p.locator('[data-af=nome]').fill('Meu agente');
+  await p.locator('#mdl-abrir').click(); await p.getByRole('button', { name: /Lembretes/ }).click();
+  assert.equal(await p.locator('#mdl-aviso').isVisible(), true);
+  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), true);
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Meu agente');
+  await p.getByRole('button', { name: 'Voltar' }).click();
+  assert.equal(await p.locator('#mdl-aviso').isVisible(), false);
+  assert.equal(await p.locator('.mdl-cartao').count(), 8); await fotoAprende(p, 'galeria-real.png');
+  await p.getByRole('button', { name: /Lembretes/ }).click();
+  await p.getByRole('button', { name: 'Usar o modelo' }).click();
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Lembretes');
+  await p.getByRole('button', { name: 'Trocar' }).click(); await p.getByRole('button', { name: /Secretária/ }).click();
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Secretária');
+  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), false);
+});
+
+test('Novo: Esc e clique fora fecham a galeria e o foco volta ao atalho; com 15 modelos aparece a busca', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: comModelos(15) });
+  await p.locator('#mdl-abrir').click();
+  await p.locator('#mdl-q').waitFor();
+  assert.equal(await p.locator('.mdl-cartao').count(), 15);
+  await p.locator('#mdl-q').fill('modelo 1');
+  assert.equal(await p.locator('.mdl-cartao').count(), 7); // 1, 10 a 15
+  await p.locator('#mdl-q').fill('zzz');
+  assert.equal(await p.locator('#mdl-vazio').isVisible(), true);
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), false);
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'mdl-abrir');
+  await p.locator('#mdl-abrir').click();
+  await p.mouse.click(5, 5);
+  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), false);
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'mdl-abrir');
+});
+
+test('Novo: sem modelos no servidor o atalho não aparece e o formulário segue igual', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: comModelos(0) });
+  await p.locator('[data-af=nome]').waitFor();
+  assert.equal(await p.locator('#mdl-barra').isVisible(), false);
+});
+
+test('Novo: modelo com algumaDas mostra até 4 marcas com "+N" e, sem nenhuma dessas contas, avisa pedindo uma delas', { skip: !CHROME, timeout: 60000 }, async t => {
+  const rotas = (ctx) => ctx.route((u) => u.pathname === '/api/agentes/opcoes', async (r) => {
+    const j = await (await r.fetch()).json();
+    j.modelos = [{ id: 'tarefas', nome: 'Tarefas', faz: 'Cuida da lista de tarefas.', personagem: 'trabalho', instrucoes: 'Anote.', contas: ['gmail'], algumaDas: ['excel', 'googlesheets', 'notion', 'trello'], aprende: true }];
+    r.fulfill({ json: j });
+  });
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas });
+  await p.locator('#mdl-abrir').click();
+  assert.equal(await p.locator('.mdl-cartao .brand-chip').count(), 3);
+  assert.equal((await p.locator('.mdl-mais').textContent()).trim(), '+2');
+  await p.getByRole('button', { name: /Tarefas/ }).click();
+  assert.equal(await p.locator('#modelo-nota').textContent(), 'Este modelo usa Excel, Google Sheets, Notion ou Trello. Conecte um deles em Conexões.');
+  assert.equal(await p.locator('[data-c=gmail_a]').getAttribute('aria-checked'), 'true');
 });
