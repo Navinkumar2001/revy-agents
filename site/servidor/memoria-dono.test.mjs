@@ -135,6 +135,7 @@ test('MEMORY.md que é atalho (symlink) não é lido nem gravado', async (t) => 
 });
 
 // O que os agentes anotaram sozinhos ("Aprende com você"): as preferências da pessoa e as de cada agente dela.
+const daRevy = (d) => d.agentes.find((a) => a.id === 'revy').itens;
 async function comPreferencias(t, opcoes) {
   const c = await subir(t, opcoes);
   const ficha = (nome, personagem) => ({ nome, personagem, faz: '', instrucoes: '', contas: [] });
@@ -147,22 +148,34 @@ async function comPreferencias(t, opcoes) {
   return c;
 }
 
-test('preferências: lista as da pessoa e de cada agente dela, com ou sem anotação, sem nada de outra pessoa', async (t) => {
+test('preferências: o caderno da Revy traz as gerais e vem primeiro; os outros, as deles; sem nada de outra pessoa', async (t) => {
   const c = await comPreferencias(t);
   const d = await (await c.get()).json();
-  assert.deepEqual(d.preferencias.map((i) => [i.id, i.texto]), [['g:4', 'resposta curta'], ['g:3', 'sem emoji']]);
+  assert.equal(d.agentes[0].id, 'revy');
+  assert.ok(d.agentes[0].faz && d.agentes[0].nome === 'Revy');
+  assert.ok(!('preferencias' in d));
+  assert.deepEqual(d.agentes[0].itens.map((i) => [i.id, i.texto]), [['g:4', 'resposta curta'], ['g:3', 'sem emoji']]);
   const fin = d.agentes.find((a) => a.id === 'financas');
   assert.deepEqual([fin.nome, fin.personagem, fin.itens], ['Finanças', 'financas', [{ id: 'a:financas:3', texto: 'valores em reais', data: '2026-12-06' }]]);
   assert.equal(typeof fin.aprende, 'boolean');
-  assert.ok(d.agentes.every((a) => a.id !== 'revy' && Array.isArray(a.itens) && typeof a.faz === 'string'));
+  assert.ok(d.agentes.every((a) => Array.isArray(a.itens) && typeof a.faz === 'string'));
   assert.ok(!JSON.stringify(d).includes('bia'));
   assert.ok(!JSON.stringify(d).includes('.md'));
+});
+
+test('agente da esteira não anota: não tem caderno', async (t) => {
+  const c = await comPreferencias(t);
+  const arquivo = join(c.raiz, 'config', 'agentes.json'), r = JSON.parse(await readFile(arquivo, 'utf8'));
+  r.agentes.outro.esteira = {};
+  await writeFile(arquivo, JSON.stringify(r));
+  const d = await (await c.get()).json();
+  assert.deepEqual(d.agentes.map((a) => a.id), ['revy', 'agenda', 'financas']);
 });
 
 test('preferências: editar mantém o formato de fato, esquecer tira a linha, texto velho dá 409', async (t) => {
   const c = await comPreferencias(t);
   const d = await (await c.get()).json();
-  const g = d.preferencias[1], a = d.agentes.find((x) => x.id === 'financas').itens[0];
+  const g = daRevy(d)[1], a = d.agentes.find((x) => x.id === 'financas').itens[0];
   assert.equal((await c.post('editar', { id: g.id, antes: g.texto, texto: 'nada de emoji' })).status, 200);
   assert.equal((await c.post('editar', { id: a.id, antes: a.texto, texto: 'valores em dólar' })).status, 200);
   assert.match(await readFile(join(c.raiz, 'privado/dono/MEMORY.md'), 'utf8'), /^- 2026-12-01: nada de emoji$/m);
@@ -172,7 +185,7 @@ test('preferências: editar mantém o formato de fato, esquecer tira a linha, te
   assert.equal((await c.post('esquecer', { id: g.id, antes: 'nada de emoji' })).status, 200);
   assert.equal((await c.post('esquecer', { id: a.id, antes: 'valores em dólar' })).status, 200);
   const depois = await (await c.get()).json();
-  assert.deepEqual(depois.preferencias.map((i) => i.texto), ['resposta curta']);
+  assert.deepEqual(daRevy(depois).map((i) => i.texto), ['resposta curta']);
   assert.deepEqual(depois.agentes.find((x) => x.id === 'financas').itens, []);
   assert.match(await readFile(join(c.raiz, 'privado/bia/MEMORY.md'), 'utf8'), /segredo da bia/);
 });
@@ -190,7 +203,7 @@ test('preferências: id de agente que não é dele, ou outra pasta, é 404; quem
 
 test('preferências: texto editado com segredo ou várias linhas é recusado; atalho não é lido', async (t) => {
   const c = await comPreferencias(t);
-  const g = (await (await c.get()).json()).preferencias[0];
+  const g = daRevy(await (await c.get()).json())[0];
   assert.equal((await c.post('editar', { id: g.id, antes: g.texto, texto: 'a\nb' })).status, 400);
   assert.equal((await c.post('editar', { id: g.id, antes: g.texto, texto: 'senha' + ': Abc123' + 'xyz9876543' })).status, 400);
   await writeFile(join(c.raiz, 'fora.md'), '- 2026-10-01: de fora\n');
