@@ -38,7 +38,8 @@ Stack: Node 24, ESM (`.mjs`), `node:test`, Postgres (`pg`). Sem build, sem frame
 | `site/publico/` | front do painel (HTML/CSS/JS puro, lido do disco a cada pedido). Design: `site/DESIGN.md`, `site/PRODUCT.md` |
 | `Skills/` | skills do motor (`SKILL.md` + `casos.json`) |
 | `landing/` | landing estática da Revy (`landing/README.md`) |
-| `docs/` | `negocio/`, `produto/`, `superpowers/` (planos e ledgers) |
+| `docs/` | `negocio/`, `produto/`, `motor/`, `superpowers/` (planos e ledgers) |
+| `modelos/` | `workspace/`, o molde que o instalador copia para um workspace novo |
 | `vendor/superpowers/` | cópia das skills superpowers (origem em `ORIGEM.md`) |
 
 Guias por módulo, em arquivo próprio (o mais próximo do arquivo que você edita vale): `ops/esteira/AGENTS.md`,
