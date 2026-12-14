@@ -41,7 +41,7 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   const contasDe = (a) => {
     if (!entrada) return [];
     const e = conexoesDaEntrada({ ...entrada, p: pessoa, a });
-    return [...e.composio.map(conta), ...e.diretas.map(especial), ...['github', 'navegador', 'timesheet'].filter((c) => e[c]).map(especial)];
+    return [...e.composio.map(conta), ...e.diretas.map(especial), ...['navegador', 'timesheet'].filter((c) => e[c]).map(especial)];
   };
   const pessoas = lerPessoas(raiz);
   // Quem usa o agente: o dono em todos, o colaborador nos liberados; a Revy é de todos. Canais vêm do registro.

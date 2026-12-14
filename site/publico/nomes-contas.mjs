@@ -4,7 +4,7 @@ const APPS = {
   googleslides: 'Google Slides', gmail: 'Gmail', linkedin: 'LinkedIn', github: 'GitHub', notion: 'Notion', slack: 'Slack', outlook: 'Outlook',
 };
 // Contas que não vêm da Composio: o id é o nome interno e o rótulo precisa se distinguir do app de mesmo nome.
-const ESPECIAIS = { github: 'GitHub do brain', navegador: 'Navegador', timesheet: 'Timesheet' };
+const ESPECIAIS = { navegador: 'Navegador', timesheet: 'Timesheet' };
 
 export const nomeDoApp = (toolkit) => {
   const t = String(toolkit ?? '');

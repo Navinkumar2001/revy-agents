@@ -82,8 +82,8 @@ test('nomeDaConta: apps da Composio com nome de tela, e o fallback põe a inicia
   assert.equal(nomeDaConta({ id: 'ca_1', toolkit: 'googlecalendar', apelido: 'pessoal' }), 'Google Calendar · pessoal');
 });
 
-test('nomeDaConta: o github do brain não se confunde com o GitHub da Composio', () => {
-  assert.equal(nomeDaConta({ id: 'github', toolkit: 'github', apelido: '' }), 'GitHub do brain');
+test('nomeDaConta: a conta github é só o GitHub da Composio', () => {
+  assert.equal(nomeDaConta({ id: 'github', toolkit: 'github', apelido: '' }), 'GitHub');
   assert.equal(nomeDaConta({ id: 'ca_9', toolkit: 'github', apelido: '' }), 'GitHub');
   assert.equal(nomeDaConta({ id: 'navegador', toolkit: 'navegador', apelido: '' }), 'Navegador');
   assert.equal(nomeDaConta({ id: 'timesheet', toolkit: 'timesheet', apelido: 'login de quem fala' }), 'Timesheet · login de quem fala');

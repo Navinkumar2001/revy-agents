@@ -8,7 +8,7 @@
 // Uma pessoa vira, em ordem alfabética: uma entrada em mcp.servers para a pasta
 // da empresa, uma em agents.entries e,
 // se tem Telegram, um binding. Pessoa nova entra em config/pessoas.json, não aqui.
-// Conexões (Composio, login direto, navegador, github, timesheet) saem da regra única, conexoesDaEntrada: a Composio é um
+// Conexões (Composio, login direto, navegador, timesheet) saem da regra única, conexoesDaEntrada: a Composio é um
 // adaptador por entrada (composio_<entrada>) que só a própria entrada vê.
 // Com modulos.telegramMultipessoa ligado, o bot responde a todo id de Telegram do registro, com o dono primeiro.
 // Com modulos.telegramAgentes ligado, o bot de cada agente vira uma conta do Telegram com bindings para a entrada do agente.
@@ -142,7 +142,6 @@ function validar(pessoas) {
 // navegador: { dono: 'painel' | 'env' | 'perfil' } dos donos com navegador (ops/conexoes/navegador-mcp.mjs): token da
 // extensão, ou 'perfil' (Chromium próprio da VPS). perfilNavegador: BRAIN_NAVEGADOR_PERFIL existe, e só então vai por referência.
 // agora: o dia que decide se uma exceção de config/pessoas.json ainda vale.
-// github: sem uso (era o GITHUB_TOKEN do servidor github_escrita, removido); a posição fica para os chamadores não mudarem.
 // mcps: MCPs que o workspace declara em config/mcps.json, já validados (ops/agente/mcps-workspace.mjs): { nome: { arquivo, env, quem } }.
 // prospeccao: nomes das variáveis PROSPECCAO_* presentes no ambiente; só o brain do dono recebe, e só com PROSPECCAO_TOKEN.
 // modulos: liga/desliga do cliente (lerCliente(raiz).modulos).
@@ -177,7 +176,7 @@ export function agentesComBot(agentes, env = process.env, avisar = console.warn)
 // comBot: saída de agentesComBot. Com modulos.telegramAgentes e um dono com Telegram, cada agente da lista vira uma conta
 // do Telegram (agente-<id>) para o dono e quem usa o agente, com bindings para a entrada pessoa--agente. Sem nenhuma
 // conta de agente, a config é a de antes.
-export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), _github = false, perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true, agentes = {}, comToken = [], comBot = [], opcoes = {}) {
+export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true, agentes = {}, comToken = [], comBot = [], opcoes = {}) {
   validar(pessoas);
   // Modo local (R2): o instalador local não traz plugin de fora. Sem parallel e sem groq (busca só com a Brave, sem áudio).
   const { local = false } = opcoes;
@@ -257,7 +256,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   };
 
   // MCPs do workspace (config/mcps.json): código do cliente, rodado do workspace; variáveis por referência ao .env.
-  // Nome que já é de um servidor (integração, navegador, github) fica de fora: o do motor vence.
+  // Nome que já é de um servidor (integração, navegador) fica de fora: o do motor vence.
   const doWorkspace = Object.entries(mcps ?? {}).filter(([nome]) => !Object.hasOwn(servers, nome));
   for (const [nome, m] of doWorkspace) servers[nome] = {
     command: "node",
@@ -575,7 +574,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const pessoas = lerPessoas(raiz);
     const agentes = agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`));
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), false, !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local }), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local }), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

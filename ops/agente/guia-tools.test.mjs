@@ -92,7 +92,7 @@ function workspaceDoGustavo(modulos = {}) {
   writeFileSync(join(raiz, "config", "composio-contas.json"), JSON.stringify({ migrado: true, contas: Object.fromEntries(ids.map((id) => [id, { toolkit: id.split("_")[0], dona: "empresa", apelido: id }])) }));
   const agente = { nome: "Correio", personagem: "financas", faz: "", instrucoes: "", contas: ["gmail_verde-mata"] };
   writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { correio: agente } }));
-  const config = montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, 1, false, false, {}, [], { pessoas: true, ...modulos }, false, true, agentesParaConfig(raiz));
+  const config = montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, 1, false, {}, [], { pessoas: true, ...modulos }, false, true, agentesParaConfig(raiz));
   writeFileSync(join(estado, "openclaw.json"), JSON.stringify(config));
   return { raiz, estado };
 }

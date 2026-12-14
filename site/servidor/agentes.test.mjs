@@ -36,16 +36,16 @@ test('a Revy vem primeiro, os outros por criadoEm; conta sumida do registro some
   assert.equal(e.agentes[0].revy, true);
   assert.equal(e.agentes[1].revy, false);
   assert.deepEqual(e.agentes[2].contas, [{ id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }]);
-  assert.deepEqual(e.agentes[0].contas.map((c) => c.id), ['gmail_a', 'notion_c', 'github', 'navegador', 'timesheet']);
+  assert.deepEqual(e.agentes[0].contas.map((c) => c.id), ['gmail_a', 'notion_c', 'navegador', 'timesheet']);
   assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['aprende', 'contas', 'faz', 'grupo', 'id', 'nome', 'papel', 'personagem', 'quem', 'revy', 'telegram']);
   assert.equal(e.agentes[2].telegram, null);
 });
 
-test('agente não-Revy mantém github e navegador como especiais', async (t) => {
+test('agente não-Revy mantém o navegador; a conta github de ficha antiga não aparece', async (t) => {
   const raiz = await fixture(t);
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'dev', faz: '', instrucoes: '', modelo: 'claude', contas: ['github', 'navegador', 'gmail_a'], criadoEm: '2026-12-01T00:00:00.000Z' } } }));
   const dev = estadoAgentes(raiz, 'gustavo').agentes.find((a) => a.id === 'dev');
-  assert.deepEqual(dev.contas, [{ id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }, { id: 'github', toolkit: 'github', apelido: '' }, { id: 'navegador', toolkit: 'navegador', apelido: '' }]);
+  assert.deepEqual(dev.contas, [{ id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }, { id: 'navegador', toolkit: 'navegador', apelido: '' }]);
 });
 
 test('GET /api/agentes: dono lê; colaborador recebe 403', async (t) => {
