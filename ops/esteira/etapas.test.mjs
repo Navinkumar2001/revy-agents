@@ -559,3 +559,11 @@ test("lerQa: print com curinga c9-*-390.png casa com c9-lista-390.png existente"
   const c = lerQa("## Criteria\n- C9 [pass] t — evidence: e (print: c9-*-390.png)", { prints: ["c9-lista-390.png", "outro.png"] }).criterios;
   assert.deepEqual(c[0].prints, ["c9-lista-390.png"]);
 });
+
+test("pedido do QA: diz quando usar [pending] e que nunca é por preguiça", () => {
+  const t = pedidoDaEtapa({ card: { pedido: "x", tela: false }, etapa: "qa", pasta: "/p", mensagens: [] });
+  assert.match(t, /`\[pending\]`/);
+  assert.match(t, /exige o ambiente no ar/);
+  assert.match(t, /o que verificou localmente/);
+  assert.match(t, /Nunca use `\[pending\]` por preguiça/);
+});

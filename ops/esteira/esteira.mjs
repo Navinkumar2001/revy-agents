@@ -385,6 +385,12 @@ export function criarEsteira({
         (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
         (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
     }
+    // Entrou em conferir: o dono é avisado com o que falta (o aviso do merge no ar sai pelo no-ar, como no feito).
+    if (avisos?.dizer && !calado && r.antes !== r.depois.estado && r.depois.estado === "conferir") {
+      acompanhar(Promise.resolve().then(() => avisos.dizer(`Conferir no ar: ${r.depois.titulo} (${r.depois.repo}): ${r.depois.motivo}`, r.depois.conversa)).then(
+        (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
+        (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
+    }
     return r.depois;
   };
   const anotar = (numero, tipo, dados) => evento(banco, numero, tipo, dados).catch((e) => console.error(`esteira: evento ${tipo} do card ${numero} falhou: ${e.message}`));
@@ -552,8 +558,13 @@ export function criarEsteira({
   }
 
   // Rodada do Dev que para (limite): o que está na worktree vira commit WIP local, para a próxima volta não perder nada.
+  async function temWipSemChecagem(numero) {
+    const lidos = await eventos(banco, numero);
+    return lidos.slice(lidos.findLastIndex((e) => e.tipo === "checagem") + 1).some((e) => e.tipo === "wip");
+  }
+
   async function guardarWip(card, despacho) {
-    if (card.etapa !== "dev" || typeof ciclo.salvarWip !== "function") return;
+    if (card.etapa !== "dev" || typeof ciclo.salvarWip !== "function" || ehOBrain(card.repo)) return;
     try {
       const r = await ciclo.salvarWip({ conversa: card.conversa, titulo: card.titulo });
       if (r?.mudou) await anotar(card.numero, "wip", { etapa: "dev", commit: r.commit ?? null });
@@ -940,11 +951,15 @@ export function criarEsteira({
     if (commit?.erro) return travar(numero, `O commit da volta falhou: ${commit.erro}`, despacho);
     if (commit?.conflitos?.length) return devolver(card, "conflito", commit.conflitos, "ainda há conflito com a main", { despacho });
     // O dono só perguntou: nenhuma volta mudou o código desde a mensagem dele. O card volta a ser o que era, sem checagem.
-    if (retorno?.origem === "dono" && commit?.mudou === true) await anotar(numero, "mudou", {});
+    // O WIP de uma rodada que parou (limite, reinício) já é código novo que nunca passou por checagem: conta como mudança.
+    const wipSemChecagem = await temWipSemChecagem(numero);
+    const houveMudanca = commit?.mudou === true || wipSemChecagem;
+    if (retorno?.origem === "dono" && houveMudanca) await anotar(numero, "mudou", {});
     const lidos = retorno?.origem === "dono" ? await eventos(banco, numero) : [];
     const desdeODono = lidos.slice(lidos.findLastIndex((e) => e.tipo === "volta" && e.dados?.origem === "dono") + 1);
     if (retorno?.origem === "dono" && !desdeODono.some((e) => e.tipo === "mudou")) {
-      const antes = retorno.de === "feito" ? { estado: "feito", motivo: retorno.motivo ?? null, fim: new Date(agora()) } : { estado: "pr-pronta", motivo: null };
+      const antes = retorno.de === "feito" ? { estado: "feito", motivo: retorno.motivo ?? null, fim: new Date(agora()) }
+        : retorno.de === "conferir" ? { estado: "conferir", motivo: retorno.motivo ?? null } : { estado: "pr-pronta", motivo: null };
       const c = await mudar(banco, numero, antes, { despacho, calado: true });
       if (c) await anotar(numero, "respondeu", {});
       return c;
@@ -965,7 +980,7 @@ export function criarEsteira({
     if (r.travar) return travar(numero, r.travar, despacho);
     // A checagem pode levar até 20 min: quem perdeu o card nesse meio não grava nem o evento.
     if (!(await aindaDono(numero, despacho))) return null;
-    const mudou = commit?.mudou === true;
+    const mudou = houveMudanca;
     // O HEAD que passou na checagem: o QA e o Review não podem mudá-lo.
     const cabeca = r.ok ? ((await ciclo.cabecaDoCard?.({ conversa: card.conversa })) ?? null) : null;
     await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(r.semTestes && { semTestes: true }) });
@@ -1242,7 +1257,7 @@ export function criarEsteira({
         if (!card || card.estado === "cancelado") continue;
         const lidos = await eventos(banco, card.numero);
         if (!pendentes(lidos).length) continue;
-        if (card.estado === "pr-pronta" || card.estado === "feito") await reabrirParaResponder(card, lidos);
+        if (card.estado === "pr-pronta" || card.estado === "conferir" || card.estado === "feito") await reabrirParaResponder(card, lidos);
         else await dizerOQueFalta(card, lidos);
       } catch (e) { console.error(`esteira: mensagem do card ${lido.numero} ficou para a próxima volta: ${e?.message ?? e}`); }
     }
@@ -1309,7 +1324,7 @@ export function criarEsteira({
     const c = await mudar(banco, card.numero, { ...fim, fim: t }, { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
     if (c) {
       vigiados.delete(card.numero);
-      await anotar(card.numero, fim.estado === "conferir" ? "feito" : fim.estado, { motivo: fim.motivo, pr: card.pr });
+      await anotar(card.numero, fim.estado, { motivo: fim.motivo, pr: card.pr });
       // gh fora: o commit fica nulo e o card não espera deploy.
       if (estado === "mergeada") {
         const merge = await (async () => ciclo.mergeDaPR(card.pr))().catch(() => null);
@@ -1503,6 +1518,8 @@ export function criarEsteira({
       const novo = randomUUID();
       const comDono = card.estado === "grill" && COM_O_DONO.includes(card.etapa);
       if (!comDono) {
+        // Reinício do servidor no meio do Dev: o que ficou no worktree vira WIP antes de a rodada ser retomada.
+        await guardarWip(card, card.despacho);
         const c = await mudar(banco, card.numero, { estado: "na-fila", despacho: novo, retomar }, { despacho: card.despacho });
         if (c) { await anotar(card.numero, "recuperado", { etapa: card.etapa, retomar }); feito.fila.push(card.numero); }
         continue;
@@ -1779,7 +1796,7 @@ export function criarEsteira({
       if (!card || card.estado === "cancelado") throw erro(409, CARD_CANCELADO);
       const lidos = await eventos(banco, numero);
       if (!pendentes(lidos).some((x) => x.id === m.id)) return { entregue: true };
-      if ((card.estado === "pr-pronta" || card.estado === "feito") && !mandando.has(numero)) {
+      if ((card.estado === "pr-pronta" || card.estado === "conferir" || card.estado === "feito") && !mandando.has(numero)) {
         if (!(await reabrirParaResponder(card, lidos))) continue;
         const frente = await naFrenteDe(numero);
         if (frente) await dizer(numero, `li-${m.id}`, LI.atrasDe(frente));

@@ -38,3 +38,7 @@ test('mensagemDeCommit: palavras proibidas saem; pouco sobra usa a reserva', () 
   assert.equal(mensagemDeCommit('Co-authored-by: x'), 'Update files');
   assert.equal(mensagemDeCommit('Co-authored-by: x', 'Rename Flash model'), 'Rename Flash model');
 });
+
+test('mensagemDeCommit: o corte de 72 caracteres não termina em palavra solta', () => {
+  assert.equal(mensagemDeCommit('Refactor the weekly report export so that it reads from the cache of the owner team'), 'Refactor the weekly report export so that it reads from the cache');
+});

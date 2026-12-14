@@ -174,6 +174,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "## Criteria",
       "- C1 [pass] <título curto> — evidence: <o que viu> (print: c1-lista.png)",
       "- C2 [fail] <título curto> — evidence: <o que viu>",
+      "Use `[pending]` no lugar de `[pass]` só no critério cujo \"Como verificar\" exige o ambiente no ar (bot no Telegram, rotina agendada, site publicado) e que você não consegue conferir daqui; na evidence diga o que verificou localmente e o que falta conferir no ar. Nunca use `[pending]` por preguiça: o que dá para verificar aqui é `[pass]` ou `[fail]`.",
       "Antes de terminar, pare o que você subiu.",
       CONTE_O_QUE_FAZ,
     ].join("\n");
@@ -240,7 +241,7 @@ function fimDoRetorno(retorno) {
   if (retorno.origem === "dono" && retorno.respondida) {
     return `O dono escreveu na conversa:\n${lista}\n\nVocê já respondeu a ele. Não responda de novo: faça o que faltar do pedido e termine dizendo só o que mudou. Se era só uma pergunta, não mexa em nada.`;
   }
-  if (retorno.origem === "dono") return `O dono viu o resultado pronto e escreveu na conversa:\n${lista}\n\n${retorno.de === "feito" ? "O trabalho anterior deste card já está na main; o que você mudar agora vai numa PR nova. " : ""}${RESPONDER_AO_DONO}`;
+  if (retorno.origem === "dono") return `O dono viu o resultado pronto e escreveu na conversa:\n${lista}\n\n${retorno.de === "feito" || retorno.de === "conferir" ? "O trabalho anterior deste card já está na main; o que você mudar agora vai numa PR nova. " : ""}${RESPONDER_AO_DONO}`;
   return "";
 }
 

@@ -35,6 +35,7 @@ function limpar(texto) {
     r = r.slice(0, 73);
     const corte = r.lastIndexOf(" ");
     r = corte > 0 ? r.slice(0, corte) : "";
+    while (SOLTAS.test(r)) r = r.replace(SOLTAS, "");
   }
   const tinha = PROIBIDO.test(r);
   if (tinha) {

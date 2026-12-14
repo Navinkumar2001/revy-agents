@@ -796,3 +796,19 @@ test('cards, card e esperando: comentário pendente de terceiro conta como esper
   const um = await (await fetch(url + `/api/esteira/card?conversa=${linhas[0].conversa}`, { headers: dono })).json();
   assert.deepEqual(um.comentarios, [c]);
 });
+
+test('esperando: card em conferir entra na lista e esperandoVoce vale', async (t) => {
+  const raiz = await fixture(t);
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'a/b', projeto: 'p', conta: 'pessoal', titulo: 'T7', pedido: 'x', estado: 'conferir', etapa: 'review', volta: 0, conversa: '00000000-0000-4000-8000-000000000007', atualizado: '2026-12-10T00:00:00Z', motivo: 'Falta conferir no ar: C2.' };
+  const banco = { consultar: async (sql, v) => {
+    if (/from esteira_eventos/.test(sql)) return { rows: [] };
+    const estados = v.find(Array.isArray);
+    return { rows: [linha].filter((l) => !estados || estados.includes(l.estado)).map((l) => ({ ...l, sem_progresso: 0 })) };
+  } };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const { cards } = await (await fetch(url + '/api/esteira/cards', { headers: dono })).json();
+  assert.deepEqual(cards.map((c) => [c.numero, c.esperandoVoce]), [[7, true]]);
+  const { itens } = await (await fetch(url + '/api/esteira/esperando', { headers: dono })).json();
+  assert.deepEqual(itens.map((i) => [i.numero, i.tipo]), [[7, 'conferir']]);
+});
