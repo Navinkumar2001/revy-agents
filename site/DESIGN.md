@@ -247,7 +247,8 @@ conversa, a anotação é uma linha pequena e apagada (`.cv-anotei`) no fim da m
 
 ### Cadernos (Memória)
 
-A Memória é uma estante de cadernos: o da pessoa ("Você") e um por agente, em pé atrás do caderno aberto. A capa é um link
+A Memória é uma estante de cadernos: o da pessoa ("Você", só quem ela é e os fatos gerais), o da Revy (preferências que valem
+para todos) e um por agente com "Aprende com você" ligado, em pé atrás do caderno aberto. Agente que não anota não aparece. A capa é um link
 com endereço próprio (`/memoria?agente=<id>`) e a do caderno aberto sobe. Aberto, a página da esquerda diz de quem é
 (personagem, o que faz, a chave "Aprende com você") e a da direita traz as anotações em linhas pautadas.
 - **Cor:** a exceção ao preto e branco. Cada personagem tem uma cor (`.cor-<personagem>`, em `cadernos.css`), só na capa e na moldura do
