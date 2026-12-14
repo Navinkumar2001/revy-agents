@@ -1,6 +1,6 @@
 // A regra única: que conexões cada entrada (pessoa + agente, a Revy inclusive) recebe. A config do OpenClaw, o adaptador
 // da Composio e o Claude Code saem daqui. Só concede: quem confere se a peça existe (token do navegador, TS_MCP_URL,
-// GITHUB_TOKEN, a Composio ligada) é quem chama.
+// a Composio ligada) é quem chama.
 //
 // - Pessoa fora do registro, agente fora do registro, ou agente que não é a Revy e não está em agentesDaPessoa: VAZIO.
 // - Lista do agente: a Revy com `contas === "todas"` é o universo, todas as contas de `donas`, os logins diretos e as

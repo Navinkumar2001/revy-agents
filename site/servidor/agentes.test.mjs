@@ -109,13 +109,13 @@ test('opcoesDoAgente: contas do dono e personagens, sem modelos', async (t) => {
   assert.deepEqual(o.contas.map((c) => c.id), ['gmail_a', 'notion_c']);
   assert.deepEqual(Object.keys(o.contas[0]).sort(), ['apelido', 'id', 'marca', 'toolkit']);
   assert.ok(o.personagens.includes('revy'));
-  const com = opcoesDoAgente({ raiz, env: { OPENCODE_API_KEY: 'k', GITHUB_TOKEN: 't' }, pessoa: 'gustavo' });
-  assert.ok(com.contas.some((c) => c.id === 'github'));
+  const com = opcoesDoAgente({ raiz, env: { OPENCODE_API_KEY: 'k' }, pessoa: 'gustavo' });
+  assert.ok(!com.contas.some((c) => c.id === 'github'));
 });
 
 test('GET /api/agentes/opcoes: só o dono', async (t) => {
   // O token e o endereço da máquina que roda o teste acrescentariam contas.
-  for (const v of ['GITHUB_TOKEN', 'TS_MCP_URL', 'PLAYWRIGHT_MCP_EXTENSION_TOKEN', 'BRAIN_NAVEGADOR', 'BRAIN_NAVEGADOR_PERFIL']) { const antes = process.env[v]; delete process.env[v]; t.after(() => { if (antes !== undefined) process.env[v] = antes; }); }
+  for (const v of ['TS_MCP_URL', 'PLAYWRIGHT_MCP_EXTENSION_TOKEN', 'BRAIN_NAVEGADOR', 'BRAIN_NAVEGADOR_PERFIL']) { const antes = process.env[v]; delete process.env[v]; t.after(() => { if (antes !== undefined) process.env[v] = antes; }); }
   const raiz = await fixture(t);
   const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
@@ -359,13 +359,6 @@ test('opcoesDoAgente: traz skills e o padrão, sem projetos, comandos nem contas
   assert.ok(o.etapasNoAr);
 });
 
-test('opcoesDoAgente: o github do brain leva a marca do GitHub quando ela já foi baixada', async (t) => {
-  const raiz = await fixture(t);
-  await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true }); await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'github.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
-  const c = opcoesDoAgente({ raiz, env: { GITHUB_TOKEN: 'x' }, pessoa: 'gustavo' }).contas.find((x) => x.id === 'github');
-  assert.equal(c.marca, '/marcas/composio/github.svg');
-});
-
 // Task 2.3: a Revy tem ficha de contas como qualquer agente.
 const lerRevy = (raiz) => JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes.revy;
 
@@ -377,20 +370,20 @@ test('estadoAgentes: a Revy lista as contas que recebe; desmarcada some', async 
   assert.ok(ids().includes('gmail_a')); assert.ok(!ids().includes('notion_c'));
 });
 
-test('opcoesDoAgente: Linear direto aparece como "Linear"; GitHub do brain some quando há GitHub na Composio', async (t) => {
+test('opcoesDoAgente: Linear direto aparece como "Linear" e some quando a Composio cobre com escrita', async (t) => {
   const raiz = await fixture(t);
-  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ linear: { login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['ler'] } }));
-  const env = { GITHUB_TOKEN: 't' };
+  const linear = { login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['ler'] };
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ linear }));
+  const env = {};
   const antes = opcoesDoAgente({ raiz, env, pessoa: 'gustavo' }).contas;
   assert.equal(nomeDaConta(antes.find((c) => c.id === 'linear')), 'Linear');
-  assert.ok(antes.some((c) => c.id === 'github'));
   await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: { github_x: { toolkit: 'github', dona: 'empresa', apelido: '' }, linear_x: { toolkit: 'linear', dona: 'empresa', apelido: '' } } }));
-  // Contas na Composio sem escrita dos apps: github do brain e Linear direto ficam.
+  // Contas na Composio sem escrita dos apps: o Linear direto fica.
   const composio = { url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, modo: 'leitura', toolkits: { gmail: ['GMAIL_FETCH_EMAILS'], github: ['GITHUB_GET_REPO'], linear: ['LINEAR_LIST_ISSUES'] } };
-  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio, linear: { login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['ler'] } }));
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio, linear }));
   const so = opcoesDoAgente({ raiz, env, pessoa: 'gustavo' }).contas.map((c) => c.id);
-  assert.ok(so.includes('github') && so.includes('linear'), JSON.stringify(so));
-  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ...composio, toolkits: { ...composio.toolkits, github: ['GITHUB_GET_REPO', 'GITHUB_CREATE_ISSUE'], linear: ['LINEAR_CREATE_ISSUE'] } }, linear: { login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['ler'] } }));
+  assert.ok(so.includes('linear'), JSON.stringify(so));
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ...composio, toolkits: { ...composio.toolkits, github: ['GITHUB_GET_REPO', 'GITHUB_CREATE_ISSUE'], linear: ['LINEAR_CREATE_ISSUE'] } }, linear }));
   const depois = opcoesDoAgente({ raiz, env, pessoa: 'gustavo' }).contas.map((c) => c.id);
   assert.deepEqual(depois, ['github_x', 'linear_x']);
 });
@@ -500,6 +493,6 @@ test('GET /api/agentes/andamento: só o dono, sem cache, a etapa durante o POST 
 
 test('nenhum id técnico na ficha: nomes de tela via nomeDaConta', async (t) => {
   const raiz = await fixture(t);
-  const nomes = opcoesDoAgente({ raiz, env: { GITHUB_TOKEN: 't', TS_MCP_URL: 'https://ts/mcp' }, pessoa: 'gustavo' }).contas.map((c) => nomeDaConta(c));
-  assert.deepEqual(nomes, ['Gmail · Caixa', 'Notion · Meu', 'GitHub do brain', 'Timesheet · login de quem fala']);
+  const nomes = opcoesDoAgente({ raiz, env: { TS_MCP_URL: 'https://ts/mcp' }, pessoa: 'gustavo' }).contas.map((c) => nomeDaConta(c));
+  assert.deepEqual(nomes, ['Gmail · Caixa', 'Notion · Meu', 'Timesheet · login de quem fala']);
 });

@@ -231,10 +231,10 @@ test('sem GitHub na Composio: github segue especial', () => {
   assert.deepEqual(r.diretas, ['linear']);
 });
 
-test('com GitHub na Composio: quem tinha "github" recebe as contas GitHub; github_escrita não sobra', () => {
+test('com GitHub na Composio: quem tinha "github" recebe as contas GitHub', () => {
   const agentes = { ...base.agentes, dev: { contas: ['github', 'gmail_meu'] } };
   const comEscrita = new Set(['github', 'linear']);
-  // Só leituras do GitHub na Composio: o dono não perde o github especial (escrita).
+  // Só leituras do GitHub na Composio: o github especial (sem servidor) segue na lista.
   const so = conexoesDaEntrada({ ...base, donas: comGit, agentes, comEscrita: new Set(), pessoas: { ...base.pessoas, gustavo: { dono: true } }, p: 'gustavo', a: 'dev' });
   assert.equal(so.github, true);
   assert.ok(!so.composio.includes('github_a'));

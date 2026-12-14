@@ -9,7 +9,7 @@ import { registrarErro } from "../comum/erros.mjs";
 
 const NOME = /^[a-z][a-z0-9_]{1,30}$/;
 // Nomes que o motor usa para os próprios servidores.
-const RESERVADO = (nome) => /^brain(_|$)/.test(nome) || nome === "playwright" || nome === "github_escrita";
+const RESERVADO = (nome) => /^brain(_|$)/.test(nome) || nome === "playwright";
 
 function idsDePessoas(raiz) {
   try {

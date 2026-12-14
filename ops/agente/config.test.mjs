@@ -476,23 +476,6 @@ test("exceção vigente dá a tool ao colaborador e tira o deny do servidor; ven
   assert.ok(depois.ana.tools.deny.includes("linear__*"));
 });
 
-test("github_escrita: só entra com token e só para o dono; os outros e a reflexão ficam negados", () => {
-  const ag = (g) => montarConfig({ ana, gustavo: { dono: true } }, {}, undefined, {}, Date.now(), g);
-  assert.equal(ag(false).mcp.servers.github_escrita, undefined);
-  assert.ok(!JSON.stringify(ag(false)).includes("github_escrita"));
-  const c = ag(true);
-  assert.deepEqual(c.mcp.servers.github_escrita, {
-    command: "node",
-    args: ["${BRAIN_MOTOR}/ops/conexoes/github-mcp.mjs"],
-    env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", GITHUB_TOKEN: "${GITHUB_TOKEN}" },
-    requestTimeoutMs: PRAZO_MCP_MS,
-  });
-  assert.ok(c.agents.entries.gustavo.tools.allow.includes("github_escrita__*"));
-  assert.ok(c.agents.entries.ana.tools.deny.includes("github_escrita__*"));
-  assert.ok(c.agents.entries.reflexao.tools.deny.includes("github_escrita__*"));
-  assert.equal(montarConfig({ ana }, {}, undefined, {}, Date.now(), true).mcp.servers.github_escrita, undefined);
-});
-
 // Teto do turno: a chave que o OpenClaw lê é agents.defaults.timeoutSeconds.
 const tetoDoTurno = (config) => config.agents.defaults.timeoutSeconds;
 
@@ -732,7 +715,7 @@ test("instalação do Gustavo: nenhuma conta some na troca", () => {
   assert.deepEqual(servidoresComposio(c), ["composio_gustavo", "composio_gustavo--desenvolvedor"]);
 });
 
-test("instalação do Gustavo: GitHub na Composio só com leituras mantém github_escrita; com escrita, ela some e o desenvolvedor segue com github_<id>", () => {
+test("instalação do Gustavo: com GitHub na Composio com escrita, o desenvolvedor segue com github_<id>", () => {
   const integracoes = {
     composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", toolkits: Object.fromEntries(APPS_GUSTAVO.map((a) => [a, [`${a.toUpperCase()}_FETCH`]])) },
   };
@@ -740,22 +723,11 @@ test("instalação do Gustavo: GitHub na Composio só com leituras mantém githu
   const donas = Object.fromEntries(IDS_GUSTAVO.map((id) => [id, { toolkit: id.split("_")[0], dona: "empresa", apelido: id }]));
   const desenvolvedor = { ...financas, nome: "Desenvolvedor", contas: ["github_azul-lago", "navegador", ...IDS_GUSTAVO.slice(1), "github"] };
   const agentes = { revy: REVY_DO_ARQUIVO, desenvolvedor, __donas: donas, __migrado: true };
-  // Só leituras do GitHub na Composio: o dono não perde a escrita.
-  const so = montarConfig({ gustavo: { dono: true } }, integracoes, undefined, {}, 1, true, false, {}, [], { pessoas: true }, false, true, agentes);
-  assert.ok(so.mcp.servers.github_escrita);
-  assert.ok(so.agents.entries["gustavo--desenvolvedor"].tools.allow.includes("github_escrita__*"));
   const c = montarConfig({ gustavo: { dono: true } }, comEscritaGit, undefined, {}, 1, true, false, {}, [], { pessoas: true }, false, true, agentes);
-  assert.equal(c.mcp.servers.github_escrita, undefined);
   const e = c.agents.entries["gustavo--desenvolvedor"];
   assert.ok(e.tools.allow.includes("composio_gustavo--desenvolvedor__*"));
-  assert.ok(!e.tools.allow.includes("github_escrita__*"));
   const r = conexoesDaEntrada({ pessoas: { gustavo: { dono: true } }, agentes: { revy: REVY_DO_ARQUIVO, desenvolvedor }, donas, diretas: [], migrado: true, comEscrita: new Set(["github"]), p: "gustavo", a: "desenvolvedor" });
   assert.ok(r.composio.includes("github_azul-lago") && r.github === false);
-  // sem GitHub na Composio, o servidor especial continua
-  const semGit = Object.fromEntries(Object.entries(donas).filter(([, v]) => v.toolkit !== "github"));
-  const c2 = montarConfig({ gustavo: { dono: true } }, integracoes, undefined, {}, 1, true, false, {}, [], { pessoas: true }, false, true, { revy: REVY_DO_ARQUIVO, desenvolvedor: { ...desenvolvedor, contas: ["github"] }, __donas: semGit, __migrado: true });
-  assert.ok(c2.mcp.servers.github_escrita);
-  assert.ok(c2.agents.entries["gustavo--desenvolvedor"].tools.allow.includes("github_escrita__*"));
 });
 
 test("Linear direto: o servidor linear só existe enquanto a Composio não tem conta linear", () => {
@@ -774,13 +746,6 @@ test("Linear direto: o servidor linear só existe enquanto a Composio não tem c
   const depois = montarConfig({ gustavo: { dono: true } }, { ...integracoes, composio: { ...integracoes.composio, toolkits: { gmail: ["GMAIL_FETCH_EMAILS"], linear: ["LINEAR_LIST", "LINEAR_CREATE_ISSUE"] } } }, undefined, {}, 1, false, false, {}, [], { pessoas: true }, false, true, { revy: REVY_DO_ARQUIVO, __donas: comLinear, __migrado: true });
   assert.equal(depois.mcp.servers.linear, undefined);
   assert.ok(!depois.agents.entries.gustavo.tools.allow.includes("linear__*"));
-});
-
-test("só GitHub \"Só minha\" de colaboradora no registro: o dono mantém github_escrita", () => {
-  const integracoes = { composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", toolkits: { github: ["GITHUB_FETCH"] } } };
-  const donas = { github_c: { toolkit: "github", dona: "ana", apelido: "" } };
-  const c = montarConfig({ gustavo: { dono: true }, ana: {} }, integracoes, undefined, {}, 1, true, false, {}, [], { pessoas: true }, false, true, { revy: REVY_DO_ARQUIVO, __donas: donas, __migrado: true });
-  assert.ok(c.mcp.servers.github_escrita);
 });
 
 // ---- Agentes do dono (config/agentes.json) ----
@@ -816,7 +781,6 @@ test("agentes: o agente financas do gustavo tem entrada própria, sem shell", ()
   assert.ok(e.tools.allow.includes("composio_gustavo--financas__*"));
   assert.ok(!e.tools.allow.some((t) => t === "exec" || t === "process" || t === "composio_gustavo__*"));
   assert.ok(["exec", "process", "code_execution", "browser", "brain_joao__*", "brain_ana__*", "composio_gustavo__*", "composio_joao__*", "playwright__*"].every((t) => e.tools.deny.includes(t)));
-  assert.ok(!e.tools.allow.includes("github_escrita__*"));
   assert.ok(e.tools.allow.includes("brain_gustavo__*"));
   assert.deepEqual(e.tools.fs, { workspaceOnly: true });
   assert.equal(e.tools.codeMode, false);
@@ -845,19 +809,16 @@ test("agentes: agente sem conta de email não ganha tool de email nem servidor",
   const e = c.agents.entries["gustavo--x"];
   assert.ok(!e.tools.allow.some((t) => t.startsWith("composio_")));
   assert.equal(c.mcp.servers["composio_gustavo--x"], undefined);
-  assert.ok(e.tools.allow.includes("github_escrita__*"));
-  assert.ok(!e.tools.deny.includes("github_escrita__*"));
   assert.ok(e.tools.deny.includes("playwright__*"));
-  assert.ok(c.agents.entries.gustavo.tools.allow.includes("github_escrita__*"));
 });
 
 test("agentes: github e navegador só entram se o servidor existe", () => {
   const ag = { revy: REVY_DO_ARQUIVO, x: { ...financas, contas: ["github", "navegador"] }, __donas: donasAg };
   const sem = comAgentes(ag).agents.entries["gustavo--x"].tools;
   assert.ok(sem.deny.includes("playwright__*"));
-  assert.ok(!sem.allow.includes("github_escrita__*") && !sem.allow.includes("playwright__*"));
+  assert.ok(!sem.allow.includes("playwright__*"));
   const com = comAgentes(ag, { github: true, nav: { gustavo: "env" } }).agents.entries["gustavo--x"].tools;
-  assert.ok(com.allow.includes("github_escrita__*") && com.allow.includes("playwright__*"));
+  assert.ok(com.allow.includes("playwright__*"));
 });
 
 test("agentes: conta que o registro não conhece ou item que não é texto é ignorado", () => {
@@ -895,7 +856,7 @@ test("agentes: colaborador com Finanças lê e escreve (a escrita pede o cartão
   const e = c.agents.entries["ana--financas"];
   assert.ok(e.tools.allow.includes("composio_ana--financas__*"));
   assert.ok(!e.tools.deny.some((t) => t.startsWith("composio_ana--financas__")));
-  assert.ok(["github_escrita__*", "playwright__*", "brain_gustavo__*", "brain_ana__propor_cron", "brain_ana__rodar", "composio_gustavo--financas__*", "composio_gustavo__*", "exec"].every((t) => e.tools.deny.includes(t)));
+  assert.ok(["playwright__*", "brain_gustavo__*", "brain_ana__propor_cron", "brain_ana__rodar", "composio_gustavo--financas__*", "composio_gustavo__*", "exec"].every((t) => e.tools.deny.includes(t)));
   assert.ok(e.tools.allow.includes("brain_ana__*"));
   assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_PESSOA, "gustavo");
   assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_AGENTE, "financas");
@@ -1004,16 +965,15 @@ test("dois portões: a Revy do colaborador segue sem conta nenhuma, mesmo com `c
   assert.deepEqual(Object.keys(c.mcp.servers).filter((n) => n.startsWith("composio_ana") && n !== "composio_ana--vendas"), []);
 });
 
-test("agirSemAprovacao: shell, navegador e github_escrita continuam negados ao colaborador", () => {
+test("agirSemAprovacao: shell e navegador continuam negados ao colaborador", () => {
   const com = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"], agirSemAprovacao: true } }, { ...registroDois(), vendas: { ...vendas, contas: [...vendas.contas, "github", "navegador"] } });
   const sem = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"] } }, { ...registroDois(), vendas: { ...vendas, contas: [...vendas.contas, "github", "navegador"] } });
   for (const entrada of ["ana", "ana--vendas"]) {
     const t = toolsDe(com, entrada);
-    assert.ok(["exec", "process", "code_execution", "browser", "playwright__*", "github_escrita__*"].every((x) => t.deny.includes(x)), entrada);
-    assert.ok(!["exec", "process", "playwright__*", "github_escrita__*"].some((x) => t.allow.includes(x)), entrada);
+    assert.ok(["exec", "process", "code_execution", "browser", "playwright__*"].every((x) => t.deny.includes(x)), entrada);
+    assert.ok(!["exec", "process", "playwright__*"].some((x) => t.allow.includes(x)), entrada);
     assert.deepEqual(t, toolsDe(sem, entrada), "a config é a mesma com ou sem a marca");
   }
-  assert.ok(toolsDe(com, "chefe--vendas").allow.includes("github_escrita__*"), "o dono segue com github no agente");
 });
 
 // --- voz no painel: bloco talk do gateway ---

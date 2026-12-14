@@ -25,7 +25,6 @@ test('constantes: 10 min de espera e 900 s de timeout do hook', () => {
 test('nomeDoPedido: composio ganha a conta da entrada; login direto mantém o nome', () => {
   assert.equal(nomeDoPedido('mcp__composio__GMAIL_SEND_EMAIL', 'gustavo'), 'composio_gustavo__GMAIL_SEND_EMAIL');
   assert.equal(nomeDoPedido('mcp__linear__acao_criar', 'ana--vendas'), 'linear__acao_criar');
-  assert.equal(nomeDoPedido('mcp__github_escrita__gravar_arquivo', 'gustavo'), 'github_escrita__gravar_arquivo');
 });
 
 test('nomeDoPedido: nome de servidor com __ ou terminado em _ acha o servidor pela lista', () => {
@@ -61,9 +60,9 @@ test('escrita: cria o pedido com canal claude-code e passa quando aceito; o "sim
 
 test('login direto: escrita de servidor direto também pede o sim', async () => {
   const { reg, esperar } = montar();
-  const r = await esperar({ tool: 'mcp__github_escrita__gravar_arquivo', prazoMs: 5000, intervaloMs: 1000 });
+  const r = await esperar({ tool: 'mcp__linear__acao_criar', prazoMs: 5000, intervaloMs: 1000 });
   assert.equal(r.passa, false);
-  assert.equal([...reg.linhas.values()][0].tool, 'github_escrita__gravar_arquivo');
+  assert.equal([...reg.linhas.values()][0].tool, 'linear__acao_criar');
 });
 
 test('recusado: nega com o motivo', async () => {

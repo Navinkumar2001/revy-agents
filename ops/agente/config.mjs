@@ -31,7 +31,7 @@ import { formasDoNumero, pessoasComWhatsapp } from "../canal/whatsapp.mjs";
 import { aprendeLigado } from "../empresa/preferencias.mjs";
 import { REVY, botDoAgente, contaDoBot, idDaEntrada, lerAgentes, variavelDoBot } from "./agentes.mjs";
 import { lerDonas } from "../conexoes/composio-donas.mjs";
-import { conexoesDaEntrada, diretasVivas, substituidas, toolkitsComEscrita } from "../conexoes/conexoes-da-entrada.mjs";
+import { conexoesDaEntrada, diretasVivas, toolkitsComEscrita } from "../conexoes/conexoes-da-entrada.mjs";
 import { TOOLS_DE_AJUDANTE, configOpenClaw } from "./ajudantes.mjs";
 
 // Voz no painel: o modelo e a voz do Google e as regras que a voz segue. Genéricas, sem nome de cliente.
@@ -80,12 +80,11 @@ function regrasDoTimesheet(p, tem, dono, servidores) {
 // resto ao deny. Composio: `composio` são os adaptadores de todas as entradas; a entrada só vê o dela, inteiro (as tools de
 // escrita pedem o cartão do dono, aprovadorDe, salvo `agirSemAprovacao` na ficha). Login direto: um servidor só, inteiro
 // para quem tem a conta. Integração sem login (tools de leitura explícitas): só a Revy do dono, tool por tool. Quem não é dono
-// nunca tem navegador nem github_escrita; na Revy dele vale a exceção vigente da ficha (`liberadas`, toolsLiberadas).
+// nunca tem navegador; na Revy dele vale a exceção vigente da ficha (`liberadas`, toolsLiberadas).
 // `timesheetAcoes` (ficha da pessoa) abre as ações do timesheet, também com o cartão.
-function regrasDeConexao({ p, a, r, eDono, liberadas = [], externas, composio, navegar, escreve, servidoresTs, timesheetAcoes }) {
+function regrasDeConexao({ p, a, r, eDono, liberadas = [], externas, composio, navegar, servidoresTs, timesheetAcoes }) {
   const allow = [], deny = [];
   (r.navegador && navegar && eDono ? allow : deny).push("playwright__*");
-  if (escreve) (r.github && eDono ? allow : deny).push("github_escrita__*");
   for (const s of composio) (s === `composio_${idDaEntrada(p, a)}` ? allow : deny).push(`${s}__*`);
   for (const [nome, i] of Object.entries(externas)) {
     if (i.modo === "leitura") continue;
@@ -143,7 +142,7 @@ function validar(pessoas) {
 // navegador: { dono: 'painel' | 'env' | 'perfil' } dos donos com navegador (ops/conexoes/navegador-mcp.mjs): token da
 // extensão, ou 'perfil' (Chromium próprio da VPS). perfilNavegador: BRAIN_NAVEGADOR_PERFIL existe, e só então vai por referência.
 // agora: o dia que decide se uma exceção de config/pessoas.json ainda vale.
-// github: true quando GITHUB_TOKEN existe (ops/conexoes/github-mcp.mjs); só o dono recebe as tools de escrita.
+// github: sem uso (era o GITHUB_TOKEN do servidor github_escrita, removido); a posição fica para os chamadores não mudarem.
 // mcps: MCPs que o workspace declara em config/mcps.json, já validados (ops/agente/mcps-workspace.mjs): { nome: { arquivo, env, quem } }.
 // prospeccao: nomes das variáveis PROSPECCAO_* presentes no ambiente; só o brain do dono recebe, e só com PROSPECCAO_TOKEN.
 // modulos: liga/desliga do cliente (lerCliente(raiz).modulos).
@@ -178,7 +177,7 @@ export function agentesComBot(agentes, env = process.env, avisar = console.warn)
 // comBot: saída de agentesComBot. Com modulos.telegramAgentes e um dono com Telegram, cada agente da lista vira uma conta
 // do Telegram (agente-<id>) para o dono e quem usa o agente, com bindings para a entrada pessoa--agente. Sem nenhuma
 // conta de agente, a config é a de antes.
-export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), github = false, perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true, agentes = {}, comToken = [], comBot = [], opcoes = {}) {
+export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), _github = false, perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true, agentes = {}, comToken = [], comBot = [], opcoes = {}) {
   validar(pessoas);
   // Modo local (R2): o instalador local não traz plugin de fora. Sem parallel e sem groq (busca só com a Brave, sem áudio).
   const { local = false } = opcoes;
@@ -212,7 +211,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // A Composio (modo "leitura") não tem servidor único: é um adaptador por entrada, logo abaixo.
   // `agentes` traz `__donas` (lerDonas(raiz).contas) e `__migrado`; sem eles o registro conta como não migrado e vazio.
   const { __donas: donas = {}, __migrado: migrado = false, ...doArquivo } = agentes ?? {};
-  // Troca na leitura: o login direto só vale enquanto a Composio não tem conta do app; o github_escrita, sem GitHub nela.
+  // Troca na leitura: o login direto só vale enquanto a Composio não tem conta do app.
   const comEscrita = toolkitsComEscrita(externas);
   const vivas = diretasVivas(Object.keys(externas).filter((n) => externas[n].login === "oauth"), donas, dono, comEscrita);
   for (const [nome, { tools, modo, ...servidor }] of Object.entries(externas)) {
@@ -257,14 +256,6 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     },
   };
 
-  // GitHub escrita direto (sem Composio): o token vai por referência e o servidor lê do ambiente. Cada tool pede "sim".
-  const escreve = !!dono && github === true && substituidas(donas, diretas, dono, comEscrita).github === null;
-  if (escreve) servers.github_escrita = {
-    command: "node",
-    args: ["${BRAIN_MOTOR}/ops/conexoes/github-mcp.mjs"],
-    env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", GITHUB_TOKEN: "${GITHUB_TOKEN}" },
-  };
-
   // MCPs do workspace (config/mcps.json): código do cliente, rodado do workspace; variáveis por referência ao .env.
   // Nome que já é de um servidor (integração, navegador, github) fica de fora: o do motor vence.
   const doWorkspace = Object.entries(mcps ?? {}).filter(([nome]) => !Object.hasOwn(servers, nome));
@@ -280,7 +271,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // própria pessoa; as das outras ficam negadas.
   // Só o dono tem shell (exec/process) na VPS, sem sandbox, como o usuário do serviço: fs fora do workspace e exec
   // no host do gateway sem pedir aprovação (tools.exec.host/mode do OpenClaw). Os outros perfis seguem sem shell.
-  const comuns = { externas, composio, navegar, escreve, servidoresTs };
+  const comuns = { externas, composio, navegar, servidoresTs };
   const subagentes = modulos?.subagentes === true, ajudante = regrasDeAjudante(subagentes);
   const entries = {};
   for (const p of nomes) {
@@ -333,7 +324,6 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
         deny: ["exec", "process", "code_execution", "browser", "write", "edit", "web_search", "web_fetch", "playwright__*", `brain_${PERFIL_REFLEXAO}__aprender`,
           ...regrasDeAjudante(false).deny,
           ...Object.keys(externas).filter((nome) => externas[nome].modo !== "leitura").map((nome) => `${nome}__*`),
-          ...(escreve ? ["github_escrita__*"] : []),
           ...doWorkspace.map(([nome]) => `${nome}__*`),
           ...composio.map((s) => `${s}__*`),
           ...servidoresTs.map((p) => `timesheet_${p}__*`),
@@ -585,7 +575,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const pessoas = lerPessoas(raiz);
     const agentes = agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`));
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.GITHUB_TOKEN?.trim(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local }), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), false, !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local }), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

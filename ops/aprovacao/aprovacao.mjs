@@ -159,9 +159,7 @@ export function precisaDeSim(toolName, params = {}) {
   }
   // Na Composio, tudo que não é leitura pede "sim" na conversa, mesmo sem verbo de ESCRITA no nome.
   const composio = /^composio(_|$)/i.test(servidor);
-  // github_escrita (ops/conexoes/github-mcp.mjs) só expõe escritas, sem verbo reconhecível no nome (gravar_arquivo, abrir_pr_draft).
-  const soEscrita = /^github_escrita$/i.test(servidor);
-  if (!soEscrita && (composio ? ehLeituraComposio(tool) : !ESCRITA.test(tool))) return null;
+  if (composio ? ehLeituraComposio(tool) : !ESCRITA.test(tool)) return null;
   const onde = ondeDoMcp(servidor, tool);
   return { titulo: perguntaDaAcao(tool, p, onde, composio), onde, detalhes: detalhesDoMcp(p, { conta: /^composio_[a-z0-9-]+$/i.test(servidor) }) };
 }
@@ -300,7 +298,7 @@ export const publica = (r) => ({ id: r.id, agente: agenteDaEntrada(r.agente ?? "
 // está no registro: falha fechada). Sem nenhum dono no registro (instalação de uma pessoa só), ninguém: o fluxo de sempre.
 // Colaborador com `agirSemAprovacao` na ficha também fica sem aprovador, na Revy e nos agentes (`pessoa--agente`): o pedido
 // não vai ao dono e segue o fluxo do próprio dono (o "sim" de quem pediu). A config continua negando a ele shell,
-// navegador e github_escrita (ops/agente/config.mjs). `pessoas` é lerPessoas(raiz): aqui não se lê arquivo.
+// navegador (ops/agente/config.mjs). `pessoas` é lerPessoas(raiz): aqui não se lê arquivo.
 export function aprovadorDe(pessoas, entrada) {
   const dono = donoDe(pessoas ?? {});
   if (!dono) return null;

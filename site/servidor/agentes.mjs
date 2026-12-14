@@ -9,7 +9,7 @@ import { lerCrons } from '../../ops/aprovacao/crons.mjs';
 import { FAZ_REVY } from '../publico/personagens.mjs';
 import { caminhoDaMarca } from '../../ops/conexoes/composio.mjs';
 import { lerDonas, podeUsar } from '../../ops/conexoes/composio-donas.mjs';
-import { conexoesDaEntrada, lerConexoes, substituidas, diretasVivas } from '../../ops/conexoes/conexoes-da-entrada.mjs';
+import { conexoesDaEntrada, lerConexoes, diretasVivas } from '../../ops/conexoes/conexoes-da-entrada.mjs';
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas, donoDe } from '../../ops/pessoas/pessoa.mjs';
 import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
@@ -85,9 +85,8 @@ export function opcoesDoAgente({ raiz, env, pessoa }) {
   const dono = donoDe(lerPessoas(raiz));
   const contas = contasDoDono(donas, pessoa).map((c) => ({ ...c, marca: marca(c.toolkit) }));
   const especial = (id) => ({ id, toolkit: id, apelido: '', marca: null });
-  // Login direto que a Composio já cobre some, e o GitHub do brain também: a regra é `substituidas`.
+  // Login direto que a Composio já cobre some: a regra é `substituidas`.
   for (const nome of diretasVivas(diretas, donas, dono, comEscrita)) contas.push({ ...especial(nome), marca: marca(nome) });
-  if (env.GITHUB_TOKEN?.trim() && !substituidas(donas, diretas, dono, comEscrita).github) contas.push({ ...especial('github'), marca: marca('github') });
   if (pessoa in navegadoresConfigurados(raiz, lerPessoas(raiz), env)) contas.push(especial('navegador'));
   if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
   return {
