@@ -7,7 +7,7 @@ const COLUNAS = [
   { id: 'trabalhando', nome: 'Trabalhando', vazio: 'Ninguém trabalhando agora.' },
   { id: 'fila', nome: 'Na fila', vazio: 'Fila vazia.' },
 ];
-const COM_VOCE = ['spec-para-aprovar', 'travou', 'pr-pronta'];
+const COM_VOCE = ['spec-para-aprovar', 'travou', 'pr-pronta', 'conferir'];
 const TRABALHANDO = ['grill', 'produto', 'fazendo'];
 const FIM = ['feito', 'cancelado'];
 const COLUNA_FIM = { id: 'feito', nome: 'Terminados', vazio: '' };
@@ -39,6 +39,7 @@ function estadoDoCard(c, coluna) {
   if (coluna === 'voce') {
     if (c.estado === 'travou') return { texto: 'Travou', tom: 'erro' };
     if (c.estado === 'pr-pronta') return { texto: 'Pronto para revisar', tom: 'ok' };
+    if (c.estado === 'conferir') return { texto: 'Conferir no ar', tom: 'aviso' };
     if (c.estado === 'spec-para-aprovar') return { texto: 'Plano para aprovar', tom: 'aviso' };
     return { texto: 'Fez uma pergunta', tom: 'aviso' };
   }

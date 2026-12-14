@@ -3878,3 +3878,27 @@ test("gasto: cada processo com dado grava um evento gasto, inclusive o que falha
   assert.deepEqual(gastos.map(({ ms, ...resto }) => resto), [{ etapa: "dev", ...g(1) }, { etapa: "review", ...g(3) }]);
   for (const { ms } of gastos) assert.ok(Number.isInteger(ms) && ms >= 0, String(ms));
 });
+
+const QA_PENDENTE = { criterios: [{ numero: 1, passou: true, pendente: false, titulo: "a", evidencia: "e", prints: [] }, { numero: 2, passou: true, pendente: true, titulo: "Bot responde", evidencia: "conferir no Telegram", prints: [] }] };
+test("merge com critério pendente do QA: o card fica em conferir até o dono marcar Conferido", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { ciclo: { estadoDaPR: async () => "mergeada", mandarNaPadrao: async () => ({ main: "main", commit: "abc1234" }) } });
+  const a = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+  await evento(banco, a.numero, "qa", QA_PENDENTE);
+  await m.esteira.vigiarFechadas(Date.now());
+  const c = await lerCard(banco, a.numero);
+  assert.equal(c.estado, "conferir");
+  assert.equal(c.motivo, "Falta conferir no ar: C2.");
+  await assert.rejects(m.esteira.conferido(999999), (e) => e.status === 404);
+  const f = await m.esteira.conferido(a.numero);
+  assert.equal(f.estado, "feito");
+  assert.ok((await eventos(banco, a.numero)).some((e) => e.tipo === "conferido"));
+  await assert.rejects(m.esteira.conferido(a.numero), (e) => e.status === 409);
+  const b = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+  await evento(banco, b.numero, "qa", QA_PENDENTE);
+  assert.equal((await m.esteira.mandarNaMain(b.numero)).estado, "conferir");
+  const sem = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+  await evento(banco, sem.numero, "qa", { criterios: [QA_PENDENTE.criterios[0]] });
+  assert.equal((await m.esteira.mandarNaMain(sem.numero)).estado, "feito");
+  await m.esteira.ocioso();
+});

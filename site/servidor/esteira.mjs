@@ -306,6 +306,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
             return { card };
           } catch (e) { return como409(e); }
         }
+        case "/api/esteira/conferido": {
+          try { return { card: await esteira.conferido(d.numero) }; } catch (e) { return como409(e); }
+        }
         case "/api/esteira/decidir": {
           if (d.decisao !== "manter" && d.decisao !== "descartar") throw erro(400, "Decisão inválida.");
           return { card: await esteira.decidirAchado({ numero: d.numero, achado: d.achado, decisao: d.decisao, texto: d.texto }) };

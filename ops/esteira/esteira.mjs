@@ -71,7 +71,7 @@ const ESCREVEU_NO_MEIO = "[Painel: o dono escreveu enquanto você trabalha. Ante
 const PAROU_PARA_OUVIR = "[Painel: o dono te interrompeu para ser ouvido. Largue o que estava fazendo. Antes de usar qualquer ferramenta, responda a ele em texto: uma ou duas frases dizendo o que entendeu e o que vai fazer. Depois faça o que ele pediu. Só volte ao trabalho de antes se o pedido dele não mudar isso; se ele pediu para parar, pare e espere.]";
 // Vezes que o card parado reabre por uma mesma mensagem. Passou disso (o Dev acaba sem falar nada), a esteira avisa e desiste.
 const MAX_REABERTURAS = 2;
-const PARADOS = ["pr-pronta", "feito", "travou", "spec-para-aprovar"];
+const PARADOS = ["pr-pronta", "conferir", "feito", "travou", "spec-para-aprovar"];
 const JA_TEM_REPO = "Este card já tem repo.";
 const SEM_REPO = "Escolha o repo do card antes.";
 const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
@@ -1284,12 +1284,19 @@ export function criarEsteira({
     }
   }
 
+  // Depois do merge: critério que o QA deixou pendente segura o card em `conferir` até o dono marcar Conferido.
+  async function feitoOuConferir(numero, motivo) {
+    const qa = (await eventos(banco, numero)).findLast((e) => e.tipo === "qa");
+    const pendentes = (qa?.dados?.criterios ?? []).filter((c) => c?.pendente).map((c) => `C${c.numero}`);
+    return pendentes.length ? { estado: "conferir", motivo: `Falta conferir no ar: ${pendentes.join(", ")}.` } : { estado: "feito", motivo };
+  }
+
   async function fecharPelaPR(card, estado, t) {
-    const fim = estado === "mergeada" ? { estado: "feito", motivo: "merge no GitHub" } : { estado: "cancelado", motivo: "PR fechada no GitHub" };
+    const fim = estado === "mergeada" ? await feitoOuConferir(card.numero, "merge no GitHub") : { estado: "cancelado", motivo: "PR fechada no GitHub" };
     const c = await mudar(banco, card.numero, { ...fim, fim: t }, { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
     if (c) {
       vigiados.delete(card.numero);
-      await anotar(card.numero, fim.estado, { motivo: fim.motivo, pr: card.pr });
+      await anotar(card.numero, fim.estado === "conferir" ? "feito" : fim.estado, { motivo: fim.motivo, pr: card.pr });
       // gh fora: o commit fica nulo e o card não espera deploy.
       if (estado === "mergeada") {
         const merge = await (async () => ciclo.mergeDaPR(card.pr))().catch(() => null);
@@ -1512,6 +1519,15 @@ export function criarEsteira({
     return c;
   }
 
+  // O dono conferiu no ar o que o QA deixou pendente: o card vai a feito.
+  async function conferido(numero) {
+    const card = await exigirEstado(numero, ["conferir"], "Este card não está esperando conferência.");
+    const c = await mudar(banco, card.numero, { estado: "feito", motivo: "conferido no ar" }, { despacho: card.despacho ?? undefined, de: ["conferir"] });
+    if (!c) throw erro(409, MUDOU);
+    await anotar(card.numero, "conferido", {});
+    return c;
+  }
+
   async function mandarNaMain(numero) {
     const card = await exigirEstado(numero, ["pr-pronta"], "Este card não está com a PR pronta.");
     const cliente = lerCliente(raiz);
@@ -1528,7 +1544,7 @@ export function criarEsteira({
         return c;
       }
       if (!r || r.erro) throw erro(409, r?.erro ?? "Não consegui mandar na main.");
-      const c = await mudar(banco, card.numero, { estado: "feito", motivo: `enviado na ${r.main ?? "main"}` }, { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
+      const c = await mudar(banco, card.numero, await feitoOuConferir(card.numero, `enviado na ${r.main ?? "main"}`), { despacho: card.despacho ?? undefined, de: ["pr-pronta"] });
       if (c) {
         await anotar(card.numero, "main", { main: r.main ?? null, commit: r.commit ?? null, ...(r.aviso && { aviso: r.aviso }) });
         await anotar(card.numero, "entrou", { commit: r.commitInteiro ?? null, repo: card.repo, por: "main" });
@@ -2060,6 +2076,6 @@ export function criarEsteira({
 
   return {
     criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
-    mandarNaMain, trocarNivel, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, fase, perguntaAberta,
+    mandarNaMain, conferido, trocarNivel, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, fase, perguntaAberta,
   };
 }
