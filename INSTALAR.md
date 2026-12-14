@@ -77,7 +77,7 @@ O brain é um agente de IA que conhece o dono, lê os sistemas dele e pede um "s
 
 O gateway usa a porta 18800 ou a próxima livre. No Windows os serviços rodam com a pessoa logada.
 
-O Telegram vem depois, em outra etapa. Esta instalação não liga Telegram nem WhatsApp.
+O Telegram vem depois, em outra etapa: o token do bot e a conta do dono se ligam pelo painel (Configurar da Revy), e o WhatsApp também. Esta instalação não liga Telegram nem WhatsApp.
 
 ## 2. Pré-requisitos
 
