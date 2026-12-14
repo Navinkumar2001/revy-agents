@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gerarArquivo } from "../arquivos/arquivos.mjs";
+import { designDoExemplo, guardarDesign } from "../arquivos/design.mjs";
 import { bancoPreguicoso } from "../comum/banco.mjs";
 import { buscar } from "./busca.mjs";
 import { lerDocumento } from "../arquivos/documentos.mjs";
@@ -361,14 +362,14 @@ const TOOLS = [
   },
   {
     name: "gerar_arquivo",
-    description: "Gera um arquivo (pdf, html, docx, xlsx, csv ou pptx) com o design do escritório e grava na sua pasta privada. Não entrega sozinho: depois, termine a resposta com uma linha só com MEDIA:<caminho> para anexar.",
+    description: "Gera um arquivo (pdf, html, docx, xlsx, csv ou pptx) com o seu design (o que você guardou; senão o da instalação) e grava na sua pasta privada. Apresentação 16:9: conteudo.modelo \"apresentacao\" (veja Skills/gerar-arquivo/apresentacao.md). Não entrega sozinho: depois, termine a resposta com uma linha só com MEDIA:<caminho> para anexar.",
     inputSchema: {
       type: "object",
       properties: {
         formato: { type: "string", enum: ["pdf", "html", "docx", "xlsx", "csv", "pptx"], description: "formato do arquivo" },
         conteudo: {
           type: "object",
-          description: 'titulo (obrigatório), subtitulo, data, autor, rodape, capa e sumario; secoes: lista de { titulo, paragrafos, itens, notas, quebraPagina, tabela: { colunas, linhas, legenda, formatos, validacoes, total }, grafico: { tipo: "barras" ou "linha", titulo, legenda, rotulos, valores } }. formatos: texto, numero, moeda, porcentagem ou data. csv exige ao menos uma tabela.',
+          description: 'titulo (obrigatório), subtitulo, data, autor, rodape, capa, sumario e modelo ("relatorio" ou "apresentacao"; a apresentação ainda aceita rotulo, detalhes e encerramento, e cada seção rotulo, tipo, escuro, conclusao, numeros, colunas, pares, preco, foto, fotoLado e mosaico); secoes: lista de { titulo, paragrafos, itens, notas, quebraPagina, tabela: { colunas, linhas, legenda, formatos, validacoes, total }, grafico: { tipo: "barras" ou "linha", titulo, legenda, rotulos, valores } }. formatos: texto, numero, moeda, porcentagem ou data. csv exige ao menos uma tabela.',
           properties: { titulo: texto("título do documento"), subtitulo: texto("opcional"), secoes: { type: "array", items: { type: "object" } } },
           required: ["titulo", "secoes"],
         },
@@ -380,6 +381,28 @@ const TOOLS = [
       const r = await gerarArquivo({ raiz: RAIZ, pessoa: PESSOA, formato: a.formato, conteudo: a.conteudo, nome: a.nome });
       return `Arquivo gerado: ${r.relativo} (${r.formato}, ${r.bytes} bytes). Para entregar, termine a resposta com uma linha contendo só:\nMEDIA:${r.caminho}`;
     },
+  },
+  {
+    name: "design_do_exemplo",
+    description: "Mostra o design em uso (o seu, o da instalação ou o padrão) e os exemplos que você guardou. Com `caminho` (arquivos/<nome> que a pessoa mandou no chat), lê o exemplo: de um PPTX tira cores e fontes do tema, e o logo se for óbvio; de PDF ou imagem diz o que dá para tirar. Só lê, não grava nada.",
+    inputSchema: { type: "object", properties: { caminho: texto("arquivos/<nome> do exemplo ou da imagem; vazio para ver o design em uso") } },
+    rodar: (a) => designDoExemplo({ raiz: RAIZ, pessoa: PESSOA, caminho: a.caminho }),
+  },
+  {
+    name: "guardar_design",
+    description: "Guarda o design da pessoa (cores, fontes, nome no rodapé, logo) na pasta privada dela, para as apresentações e arquivos seguintes. Sem `confirmado` só devolve o resumo para você mostrar; depois do \"sim\" da pessoa, chame de novo com os mesmos argumentos e confirmado: true. Origem: `exemplo` (um PPTX de arquivos/), e/ou `cores`, `fontes`, `marca` e `logo` (imagem de arquivos/) para o que a pessoa corrigir. Nunca invente cor: de PDF ou imagem, pergunte.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        exemplo: texto("arquivos/<nome>.pptx de onde tirar o tema"),
+        cores: { type: "object", description: "cores #RRGGBB em verde (fundo escuro das páginas), verdeMedio, marrom, marromEscuro, laranja (destaque), fundo, superficie, texto, textoSecundario, borda" },
+        fontes: { type: "object", description: "{ texto, titulo, tituloEstilo: normal ou italic }" },
+        marca: texto("nome que sai no rodapé das páginas (opcional)"),
+        logo: texto("arquivos/<nome>.png, .jpg ou .webp com o logo"),
+        confirmado: { type: "boolean", description: "true só depois de a pessoa dizer sim ao resumo" },
+      },
+    },
+    rodar: (a) => guardarDesign({ raiz: RAIZ, pessoa: PESSOA, exemplo: a.exemplo, cores: a.cores, fontes: a.fontes, marca: a.marca, logo: a.logo, confirmado: a.confirmado }),
   },
   {
     name: "registrar_falha",

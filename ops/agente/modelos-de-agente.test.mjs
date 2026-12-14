@@ -12,7 +12,7 @@ import { nomeDoTipo } from "../../site/publico/agente-form.mjs";
 
 test("lerModelos devolve os modelos do motor, e cada um passa em validarAgente", () => {
   const m = lerModelos();
-  assert.deepEqual(m.map((x) => x.id).sort(), ["anuncios", "instagram", "lembretes", "pesquisador", "propostas", "reunioes", "secretaria", "tarefas"]);
+  assert.deepEqual(m.map((x) => x.id).sort(), ["anuncios", "apresentacoes", "instagram", "lembretes", "pesquisador", "propostas", "reunioes", "secretaria", "tarefas"]);
   for (const x of m) assert.doesNotThrow(() => validarAgente({ nome: x.nome, personagem: x.personagem, faz: x.faz, instrucoes: x.instrucoes, contas: x.contas }));
   const s = modeloPorId("secretaria");
   assert.deepEqual(s.contas, ["gmail", "googlecalendar"]);
@@ -73,6 +73,28 @@ test("cronDoModelo converte o horário em palavras para cron", () => {
   assert.equal(cronDoModelo("sex 17:00"), "0 17 * * 5");
   assert.throws(() => cronDoModelo("de manhã"));
   assert.throws(() => cronDoModelo("xxx-sex 08:00"));
+});
+
+test("Apresentações: sem conta e sem rotina, e o agente que não é a Revy tem a tool e a skill", async () => {
+  const m = modeloPorId("apresentacoes");
+  assert.equal(m.nome, "Apresentações");
+  assert.equal(m.personagem, "carreira");
+  assert.deepEqual(m.contas, []);
+  assert.equal(m.aprende, true);
+  assert.equal(m.rotina, undefined);
+  const { montarConfig } = await import("./config.mjs");
+  const agente = { nome: m.nome, personagem: m.personagem, faz: m.faz, instrucoes: m.instrucoes, modelo: "openclaw", contas: m.contas };
+  const config = montarConfig({ ana: { dono: true } }, {}, undefined, {}, Date.now(), false, {}, [], { pessoas: true }, false, true, { revy: { nome: "Revy", personagem: "revy", faz: "", instrucoes: "", modelo: "openclaw", contas: "todas" }, apresentacoes: agente, __donas: {} });
+  const entrada = config.agents.entries["ana--apresentacoes"];
+  assert.ok(entrada.tools.allow.includes("brain_ana__*"), "as tools do brain (gerar_arquivo, guardar_design, design_do_exemplo) entram pelo curinga da própria pessoa");
+  assert.ok(!entrada.tools.deny.includes("brain_ana__*"));
+  assert.ok(!entrada.tools.deny.some((t) => /guardar_design|design_do_exemplo|gerar_arquivo/.test(t)));
+  assert.equal(entrada.tools.fs.workspaceOnly, true);
+  // a skill vem do motor pelo mesmo `ler` que qualquer agente usa
+  const { ler } = await import("../empresa/brain.mjs");
+  const raiz = mkdtempSync(join(tmpdir(), "skill-"));
+  assert.match(ler(raiz, "ana", "Skills/gerar-arquivo/apresentacao.md"), /^# apresentacao/);
+  assert.match(ler(raiz, "ana", "Skills/gerar-arquivo/SKILL.md"), /apresentacao\.md/);
 });
 
 test("algumaDas: passa adiante quando válido; vazio, repetido ou repetindo `contas` derruba o modelo", (t) => {

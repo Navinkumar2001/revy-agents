@@ -787,7 +787,7 @@ test('Novo: a galeria mostra rosto, nome, o que faz e as contas; escolher preenc
   const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
   await p.locator('#mdl-abrir').click();
   await p.locator('.mdl-cartao').first().waitFor();
-  assert.deepEqual(await p.locator('.mdl-cartao strong').allTextContents(), ['Anúncios', 'Instagram', 'Lembretes', 'Pesquisador', 'Propostas', 'Reuniões', 'Secretária', 'Tarefas e projetos']);
+  assert.deepEqual(await p.locator('.mdl-cartao strong').allTextContents(), ['Anúncios', 'Apresentações', 'Instagram', 'Lembretes', 'Pesquisador', 'Propostas', 'Reuniões', 'Secretária', 'Tarefas e projetos']);
   assert.equal(await p.locator('#mdl-busca').isVisible(), false);
   assert.ok(await p.locator('.mdl-cartao').first().locator('.ag-av img').count());
   assert.ok(await p.locator('.mdl-cartao', { hasText: 'Secretária' }).locator('.brand-chip').count() >= 1);
@@ -828,7 +828,7 @@ test('Novo: com texto já escrito, escolher pergunta dentro da galeria; Voltar m
   assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Meu agente');
   await p.getByRole('button', { name: 'Voltar' }).click();
   assert.equal(await p.locator('#mdl-aviso').isVisible(), false);
-  assert.equal(await p.locator('.mdl-cartao').count(), 8); await fotoAprende(p, 'galeria-real.png');
+  assert.equal(await p.locator('.mdl-cartao').count(), 9); await fotoAprende(p, 'galeria-real.png');
   await p.getByRole('button', { name: /Lembretes/ }).click();
   await p.getByRole('button', { name: 'Usar o modelo' }).click();
   assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Lembretes');
