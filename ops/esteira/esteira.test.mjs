@@ -3920,3 +3920,23 @@ test("limite fora do Dev (QA): nenhum WIP", { skip: semBanco }, async (t) => {
   await rodada(m);
   assert.equal(m.wips.length, 0);
 });
+
+test("QA depois de conflito: só olha o que mudou desde o último QA aprovado", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let commits = 0;
+  const m = montar(t, banco, { etapas: TUDO, rodar: { qa: (o) => escrever(o, "qa.md", QA({ 1: "pass", 2: "pass" })), dev: (o, n) => { if (n > 1) m.git.cabeca = `depois${n}`; } }, ciclo: {
+    naBranch: async () => true,
+    mandarNaPadrao: async () => ({ erro: "conflito", conflito: true }),
+    trazerPadrao: async () => ({ conflitos: ["site/tela.css"] }),
+    commitarCard: async () => (++commits === 2 ? { mudou: false, conflitos: ["site/tela.css"] } : { mudou: true }),
+  } });
+  const card = await cardEm(m, banco, {}, { spec: SPEC2 });
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  await m.esteira.mandarNaMain(card.numero);
+  for (let i = 0; i < 6; i++) await rodada(m);
+  const qas = m.chamadas.filter((x) => x.etapa === "qa").map((x) => x.texto);
+  assert.ok(qas.length >= 2, `rodadas do QA: ${qas.length} (${m.chamadas.map((x) => x.etapa)})`);
+  assert.doesNotMatch(qas.at(-1), /Verifique cada critério/);
+  assert.match(qas.at(-1), /git diff c0ffee\.\.HEAD/);
+});
