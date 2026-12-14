@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { ambienteDoFilho } from "../claude-code/ambiente.mjs";
 import { portaoPadrao } from "../claude-code/ciclo.mjs";
 import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
-import { ehOBrain } from "./config.mjs";
 
 const MAX_SAIDA = 8000;
 const TEMPO_ESGOTADO = "tempo esgotado";
@@ -77,4 +76,3 @@ export async function checagemDoBrain({ cwd, raiz, portao = portaoPadrao }) {
   return { ok: false, saida, assinatura: assinaturaDaFalha(saida) };
 }
 
-export const checagemDoCard = (card, opcoes) => (ehOBrain(card.repo) ? checagemDoBrain(opcoes) : rodarChecagem(opcoes));

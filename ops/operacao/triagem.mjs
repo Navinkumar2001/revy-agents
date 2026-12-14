@@ -19,10 +19,8 @@ export const PECAS = Object.freeze({
   whatsapp: ["ops/whatsapp/", "site/servidor/whatsapp.mjs"],
   memoriaProjetos: ["ops/empresa/fatos.mjs", "ops/empresa/memoria.mjs", "ops/empresa/projetos.mjs", "site/servidor/projetos.mjs", "site/publico/fato-texto.mjs"],
   coletaFontes: ["ops/empresa/extrator.mjs", "ops/empresa/coleta-fontes.mjs", "ops/conexoes/fontes-coleta.mjs"],
-  pedidos: ["site/publico/pedidos."],
   entrevista: ["ops/skills/"],
   voz: ["ops/voz/", "site/servidor/voz", "site/publico/voz"],
-  observabilidade: ["ops/observabilidade/", "site/servidor/grafana.mjs"],
   fora: ["ops/evals/resultados/", "site/.impeccable/", "site/publico/marcas/", "ops/empresa/coleta.mjs", "ops/skills/skills-timesheet-falso.mjs"],
 });
 

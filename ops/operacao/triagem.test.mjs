@@ -20,8 +20,6 @@ test("classificar: igual, só num lado, CRLF não conta", () => {
 });
 test("pecaDe: caminhos da spec caem na peça certa", () => {
   assert.equal(pecaDe("ops/whatsapp/canal.mjs"), "whatsapp");
-  assert.equal(pecaDe("site/publico/pedidos.js"), "pedidos");
-  assert.equal(pecaDe("ops/observabilidade/grafana/x.json"), "observabilidade");
   assert.equal(pecaDe("ops/evals/resultados/skills-2026-11-30.json"), "fora");
   assert.equal(pecaDe("ops/comum/util.mjs"), "sem-peca");
 });

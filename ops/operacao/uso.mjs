@@ -11,10 +11,6 @@ import { bancoPreguicoso, urlDoBanco } from "../comum/banco.mjs";
 export const TIPOS_USO = ["tool", "script"];
 export const MODOS_USO = ["leitura", "escrita"];
 export const RESULTADOS_USO = ["ok", "erro", "barrado"];
-// Nomes antigos da fase de scripts (ops/skills/scripts-execucao.mjs): o mesmo registro, outro vocabulário.
-export const TIPOS = TIPOS_USO;
-export const MODOS = MODOS_USO;
-export const RESULTADOS = RESULTADOS_USO;
 export const LIMITE_LISTA = 200;
 // O registro é para o dono ver o uso recente; 90 dias é o suficiente e a tabela não cresce sem fim.
 export const DIAS_RETENCAO = 90;
