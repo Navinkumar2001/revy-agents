@@ -30,8 +30,10 @@ test('mensagemDeCommit: resumo comprido corta em palavra inteira', () => {
   assert.ok('Allow subagent tools in the OpenClaw config behind modulos.subagentes, with spawn limits'.startsWith(m + ' '));
 });
 
-test('mensagemDeCommit: palavras proibidas saem; pouco sobra usa a reserva', () => {
-  assert.equal(mensagemDeCommit('Show the agent name in the panel header'), 'Show the name in the header');
+test('mensagemDeCommit: palavra proibida manda para a reserva, sem reserva para a genérica', () => {
+  assert.equal(mensagemDeCommit('Show the agent name in the panel header'), 'Update files');
+  assert.equal(mensagemDeCommit('Show the agent name in the panel header', 'Rename Flash model'), 'Rename Flash model');
+  assert.equal(mensagemDeCommit('Claude Code did this'), 'Update files');
   assert.equal(mensagemDeCommit('Update agent panel', 'Rename Flash model'), 'Rename Flash model');
   assert.equal(mensagemDeCommit('', ''), 'Update files');
   assert.equal(mensagemDeCommit('Fix login\nsecond line'), 'Fix login');

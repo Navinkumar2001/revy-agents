@@ -23,25 +23,19 @@ export function resumoDoTurno(textos) {
   return { resposta, resumo: "" };
 }
 
-const PROIBIDO_GLOBAL = new RegExp(PROIBIDO.source, "gi");
 const SOLTAS = /\s+(?:the|a|an|of|in|to|for|from|on|with)$/i;
 
-// Resumo torto não vira "Update files" de cara: corta no fim de palavra, tira as palavras proibidas e, se sobrar menos de
-// 3 palavras, usa a reserva (título do card). Só sem nada aproveitável cai na genérica.
+// Resumo com palavra proibida não é aproveitado (tirar a palavra deixa frase sem sentido): vai para a reserva (título do card)
+// e, sem ela, para a genérica. Resumo limpo é cortado em palavra inteira a 72 caracteres, sem palavra solta no fim.
 function limpar(texto) {
-  let r = String(texto ?? "").split(/\r?\n/)[0].trim();
-  if (/co-authored/i.test(String(texto ?? ""))) return "";
+  const todo = String(texto ?? "");
+  let r = todo.split(/\r?\n/)[0].trim();
+  if (/co-authored/i.test(todo) || PROIBIDO.test(r)) return "";
   if (r.length > 72) {
     r = r.slice(0, 73);
     const corte = r.lastIndexOf(" ");
     r = corte > 0 ? r.slice(0, corte) : "";
     while (SOLTAS.test(r)) r = r.replace(SOLTAS, "");
-  }
-  const tinha = PROIBIDO.test(r);
-  if (tinha) {
-    r = r.replace(PROIBIDO_GLOBAL, " ").replace(/\s+/g, " ").trim();
-    while (SOLTAS.test(r)) r = r.replace(SOLTAS, "");
-    if (r.split(" ").filter(Boolean).length < 3) return "";
   }
   return r.replace(/\s+/g, " ").trim();
 }
