@@ -20,7 +20,7 @@ const FONTES = {
   'Pesquisando na web': 'web', 'Lendo uma página': 'web',
   'Usando o navegador': 'navegador',
   'Pedindo à prospecção': 'prospecção', 'Olhando a prospecção': 'prospecção',
-  'Trabalhando': null, 'Procurando a ferramenta': null, 'Delegando uma parte': null, 'Esperando as partes': null, 'Organizando as tarefas': null,
+  'Perguntando a um agente': null, 'Trabalhando': null, 'Procurando a ferramenta': null, 'Delegando uma parte': null, 'Esperando as partes': null, 'Organizando as tarefas': null,
 };
 // Rótulos gravados antes de 2 dez 2026 (histórico do banco).
 const LEGADO = {
@@ -34,7 +34,7 @@ const PREFIXOS = [['Rodando: ', 'Rodando um comando'], ['Lendo ', 'Lendo arquivo
 export function fraseDoPasso(rotulo) {
   const r = typeof rotulo === 'string' ? rotulo : '';
   if (Object.hasOwn(FONTES, r)) return r;
-  if (r.startsWith('Usando a skill ')) return r;
+  if (r.startsWith('Usando a skill ') || r.startsWith('Perguntei ao ')) return r;
   if (Object.hasOwn(LEGADO, r)) return LEGADO[r];
   return PREFIXOS.find(([p]) => r.startsWith(p))?.[1] ?? 'Trabalhando';
 }

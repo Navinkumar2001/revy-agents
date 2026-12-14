@@ -243,3 +243,26 @@ test("ajudante no OpenClaw: a espera é 'Esperando as partes', com quantas parte
   // Resultado que não se lê (erro, texto solto): fica a conta da chamada.
   assert.equal(eventoDeTool("fim", { toolName: "agents_wait", params, error: "x", result: "falhou" }).detalhe, "3 partes");
 });
+
+test("perguntar_ao_agente: o rótulo diz a quem a pergunta foi, o detalhe é o pedido e a saída é a resposta", () => {
+  const params = { agente: "  Desenvolvedor\n", pedido: "Como está o card 12?" };
+  const ini = eventoDeTool("inicio", { toolName: "brain_gustavo__perguntar_ao_agente", toolCallId: "d1", params });
+  assert.equal(ini.rotulo, "Perguntei ao Desenvolvedor");
+  assert.equal(ini.detalhe, "Como está o card 12?");
+  const fim = eventoDeTool("fim", { toolName: "brain_gustavo__perguntar_ao_agente", toolCallId: "d1", durationMs: 4000, params, result: { content: [{ type: "text", text: "Está em revisão." }] } });
+  assert.equal(fim.rotulo, "Perguntei ao Desenvolvedor");
+  assert.equal(fim.saida, "Está em revisão.");
+  assert.equal(rotuloDaTool("brain__perguntar_ao_agente"), "Perguntando a um agente");
+});
+
+test("perguntar_ao_agente: mostra o nome resolvido; recusa vira 'Não consegui perguntar' com o motivo", () => {
+  const ev = { toolName: "brain_ana__perguntar_ao_agente", toolCallId: "d2" };
+  const achou = eventoDeTool("inicio", { ...ev, params: { agente: "desenvolvedor", pedido: "oi" } }, { alvoDe: () => ({ ok: true, id: "dev", nome: "Desenvolvedor" }) });
+  assert.equal(achou.rotulo, "Perguntei ao Desenvolvedor");
+  assert.equal(achou.detalhe, "oi");
+  const nega = eventoDeTool("fim", { ...ev, params: { agente: "Zé", pedido: "oi" }, result: "Você ainda não tem acesso ao Zé. Peça ao dono." }, { alvoDe: () => ({ ok: false, texto: "Você ainda não tem acesso ao Zé. Peça ao dono." }) });
+  assert.equal(nega.rotulo, "Não consegui perguntar ao Zé");
+  assert.equal(nega.detalhe, "Você ainda não tem acesso ao Zé. Peça ao dono.");
+  const quebra = eventoDeTool("inicio", { ...ev, params: { agente: "Zé", pedido: "oi" } }, { alvoDe: () => { throw new Error("x"); } });
+  assert.equal(quebra.rotulo, "Perguntei ao Zé");
+});
