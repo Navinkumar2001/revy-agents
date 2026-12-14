@@ -268,3 +268,20 @@ Duas esperas, as duas em `espera.mjs` e `casca.css`, monocromáticas:
 - **Ação demorada do agente (criar, salvar, apagar):** o anel (`.anel`) com a etapa que o servidor está rodando, numa região
   `.aguarde` com `role="status"`, e o formulário travado. No Novo agente o anel fica em volta do retrato (`.orbita`). Com
   movimento reduzido o anel para e o texto segue.
+
+### Canais da Revy (Configurar)
+
+Em `/agente?id=revy`, a primeira seção depois do título é "Onde falar com a Revy": dois painéis de vidro do mesmo tamanho lado a lado
+(empilhados abaixo de 760px), um por canal, montados por `canais-revy.mjs` e estilizados em `canais-revy.css`. Cada painel tem
+o mesmo esqueleto: pastilha da marca, nome, selo de estado (ponto colorido + texto, nunca só cor) e um corpo que responde de relance
+"está ligado, em qual bot ou número, o que faço agora". Uma ação principal por estado (botão cheio); o resto é discreto (secundário
+ou texto, e "Desconectar" em texto vermelho com confirmação).
+- **Passos**: o fluxo longo (BotFather, número e aviso do chip, andamento, QR) troca o corpo do painel inteiro, e o foco vai para o título
+  do passo novo. O andamento do segundo canal usa o anel de `espera.mjs` na etapa atual e `aria-live`; ao voltar à página, a tela retoma pelo
+  servidor. O que a pessoa digitou (número, token) não se perde quando um erro volta ao mesmo passo.
+- **QR**: sempre em fundo branco com respiro, nos dois temas. O do segundo canal (lido por outro celular) é grande (236px) com as três instruções ao lado. O do Telegram
+  (124px) some no celular, onde não dá para ler a própria tela, e fica o botão "Abrir no Telegram".
+- **Responsivo**: a grade segue a janela (2 colunas a partir de 760px); o desenho de dentro do painel segue a largura do painel (container query).
+- **Painel escondido**: se o servidor diz que um canal não existe nesta instalação (409/404), o painel some e o outro ocupa a largura; sem os
+  dois, a seção some. As âncoras `#telegram` e a do outro canal na URL rolam até o painel e põem o foco nele.
+- **Texto**: nada de "módulo", "plugin", "gateway" ou ".env" na tela; erro diz o que fazer, e 429 mostra a frase do servidor.

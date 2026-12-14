@@ -518,13 +518,13 @@ test('Telegram: sem conseguir conferir o bot (conectado null), "não consegui co
   assert.equal(await bloco.getByRole('button', { name: 'Desconectar' }).count(), 1);
 });
 
-test('Telegram: o bloco não existe na Revy nem com o módulo desligado (409 do servidor de verdade)', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Telegram: a Revy tem o painel de canais (não o bloco dos outros agentes); com o módulo desligado o bloco dos outros nem aparece (409 do servidor de verdade)', { skip: !CHROME, timeout: 60000 }, async t => {
   const falso = botFalso();
   const revy = await subir(t, { caminho: '/agente?id=revy', rotas: falso.rotas });
-  // Na Revy o bloco nem pergunta: o pedido sairia logo depois do Quem fala com ele.
-  await revy.p.waitForSelector('#quem-fala'); await revy.p.waitForTimeout(400);
-  assert.equal(await revy.p.locator('#telegram').count(), 0);
-  assert.equal(falso.pedidos.length, 0);
+  // Na Revy o painel vive em canais-revy.mjs (testado em canais-revy-layout.test.mjs): um só #telegram, dentro da seção de canais.
+  await revy.p.waitForSelector('#quem-fala'); await revy.p.waitForSelector('#canais-revy #telegram.canal');
+  assert.equal(await revy.p.locator('#telegram').count(), 1);
+  assert.equal(await revy.p.locator('#telegram.bloco').count(), 0);
   const desligado = await subir(t, { caminho: '/agente?id=financas' });
   await desligado.p.waitForFunction(() => performance.getEntriesByType('resource').some((e) => new URL(e.name).pathname === '/api/agentes/telegram'));
   await desligado.p.waitForTimeout(100);

@@ -32,19 +32,19 @@ function ambienteLimpo({ casa, caminhos }) {
   return { ...env, PATH: [...caminhos, process.env[chavePath] ?? ""].join(delimiter), HOME: casa, USERPROFILE: casa };
 }
 
-function montarWorkspace(t, { cliente, modelo, env = "" }) {
+function montarWorkspace(t, { cliente, modelo, env = "", pessoas = { ana: { dono: true } } }) {
   const ws = pastaTemp(t, "ws-");
   mkdirSync(join(ws, "config"));
-  writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true } }));
+  writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify(pessoas));
   if (cliente) writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify(cliente));
   if (modelo) writeFileSync(join(ws, "config", "modelo.json"), JSON.stringify(modelo));
   writeFileSync(join(ws, ".env"), `OPENCLAW_GATEWAY_TOKEN=abc\n${env ? env + "\n" : ""}`);
   return ws;
 }
 
-function rodarGateway(t, { cliente, modelo, env, args = [], openclawFalso = false, motor = raizDoMotor(), comWorkspace = true }) {
+function rodarGateway(t, { cliente, modelo, env, pessoas, ambienteExtra = {}, args = [], openclawFalso = false, motor = raizDoMotor(), comWorkspace = true }) {
   const casa = pastaTemp(t, "casa-");
-  const ws = montarWorkspace(t, { cliente, modelo, env });
+  const ws = montarWorkspace(t, { cliente, modelo, env, pessoas });
   const caminhos = [dirname(process.execPath)];
   if (openclawFalso) {
     const bin = pastaTemp(t, "bin-");
@@ -52,7 +52,7 @@ function rodarGateway(t, { cliente, modelo, env, args = [], openclawFalso = fals
     chmodSync(join(bin, "openclaw"), 0o755);
     caminhos.unshift(bin);
   }
-  const ambiente = ambienteLimpo({ casa, caminhos });
+  const ambiente = { ...ambienteLimpo({ casa, caminhos }), ...ambienteExtra };
   if (comWorkspace) ambiente.BRAIN_WORKSPACE = ws;
   const script = join(motor, "ops", "agente", "gateway.sh").replaceAll("\\", "/");
   const r = spawnSync(BASH, [script, ...args], { env: ambiente, cwd: motor, encoding: "utf8", timeout: 60_000 });
@@ -144,4 +144,20 @@ test("portão de skills numa instalação local: o perfil descartável recebe a 
   assert.equal(soPerfil.status, 0, soPerfil.stderr);
   assert.match(soPerfil.stdout, /OPENCLAW-FALSO --profile revy agent/);
   assert.equal(existsSync(join(casa, ".openclaw-outro-brain")), false);
+});
+
+// O painel guarda o ambiente da largada e os filhos o herdam: o token do Telegram que ele tinha não pode vencer o .env,
+// senão trocar ou tirar o bot pela tela não vale até reiniciar o painel.
+test("token do Telegram velho no ambiente não vence o .env: sem a linha, a config sai sem o canal e sem a referência", { skip: PULAR }, (t) => {
+  const pessoas = { ana: { dono: true, telegram: { id: 1000000001 } } };
+  const velho = "111111111:VELHOVELHOVELHOVELHOVELHOVELHOVELHO";
+  const r = rodarGateway(t, { cliente: { perfil: "teste-x" }, pessoas, ambienteExtra: { TELEGRAM_BOT_TOKEN: velho, TELEGRAM_BOT_TOKEN_FINANCAS: velho }, args: ["config", "validate"], openclawFalso: true });
+  assert.equal(r.status, 0, r.stderr);
+  const config = readFileSync(join(r.casa, ".openclaw-teste-x", "openclaw.json"), "utf8");
+  assert.ok(!config.includes("TELEGRAM_BOT_TOKEN"), "o token velho do ambiente vazou para a config");
+  assert.ok(!config.includes(velho));
+  // Com a linha no .env a referência volta.
+  const com = rodarGateway(t, { cliente: { perfil: "teste-x" }, pessoas, env: "TELEGRAM_BOT_TOKEN=222222222:NOVONOVONOVONOVONOVONOVONOVONOVONOVO", ambienteExtra: { TELEGRAM_BOT_TOKEN: velho }, args: ["config", "validate"], openclawFalso: true });
+  assert.equal(com.status, 0, com.stderr);
+  assert.match(readFileSync(join(com.casa, ".openclaw-teste-x", "openclaw.json"), "utf8"), /\$\{TELEGRAM_BOT_TOKEN\}/);
 });
