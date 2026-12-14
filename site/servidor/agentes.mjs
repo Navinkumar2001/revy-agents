@@ -15,6 +15,7 @@ import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas, donoDe } from 
 import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
 import { temMarca } from '../../ops/conexoes/composio.mjs';
 import { nomeDe } from './perfil.mjs';
+import { lerModelos } from '../../ops/agente/modelos-de-agente.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
 import { SKILLS_DA_ETAPA, ETAPAS_NO_AR } from '../../ops/esteira/etapas.mjs';
 
@@ -92,6 +93,8 @@ export function opcoesDoAgente({ raiz, env, pessoa }) {
   if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
   return {
     contas, personagens: [...PERSONAGENS],
+    // Modelos prontos do "Novo agente"; `contas` deles são tipos (gmail), que o formulário casa com as contas da pessoa.
+    modelos: lerModelos(),
     // Grupos que já existem, para o campo Grupo sugerir (o texto segue livre).
     grupos: gruposExistentes(lerAgentes(raiz)),
     // Desligado, o formulário esconde a ideia "Desenvolver código" (ela criaria um agente com esteira sem rotas).
