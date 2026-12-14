@@ -26,7 +26,7 @@ import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, esforcoDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, blocoDeMensagens, lerCriterios, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, notaDeQuemNaoMuda, pedidoDaEtapa,
-  pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, ultimoRetorno, voltaDoReview,
+  pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, tituloDaPr, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
 import { ESTADOS_COM_TROCA, NIVEIS, abaixo, assuntoDe, nivelDo, podeTrocarNivel, sensiveis } from "./nivel.mjs";
@@ -1084,7 +1084,7 @@ export function criarEsteira({
       dominio: painel ? env?.PAINEL_DOMINIO : "",
       link: painel ? (linkDoCard(card.conversa, env) ?? "") : "",
     }), segredosPadrao());
-    const e = await ciclo.entregarCard({ conversa: card.conversa, titulo: mensagemDeCommit(card.titulo), corpo });
+    const e = await ciclo.entregarCard({ conversa: card.conversa, titulo: mensagemDeCommit(tituloDaPr(ler("spec.md") ?? "", card.pedido ?? card.titulo)), corpo });
     if (!e?.pr) return travar(numero, e?.erro ?? "A PR não foi aberta.", despacho);
     const c = await mudar(banco, numero, { ...(card.pr ? {} : ZERADOS), estado: "pr-pronta", pr: e.pr, motivo: null }, { despacho });
     if (c) {

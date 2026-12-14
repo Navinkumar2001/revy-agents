@@ -72,9 +72,27 @@ const ARQUIVOS = (pasta) => ({ decisoes: join(pasta, "decisoes.md"), spec: join(
 
 // Um `npm ci` por cima de um atalho apaga as dependências do alvo (aconteceu com o motor em produção).
 const SEM_ATALHO = "Precisa das dependências? Instale nesta pasta (`npm ci`). Nunca ligue node_modules por atalho a outra pasta.";
+// Título da PR: a primeira linha do "## Summary" do spec; sem Summary, a primeira linha do pedido. Até 72 caracteres, cortado na última palavra inteira.
+export function tituloDaPr(spec, pedido) {
+  const linhas = String(spec ?? "").replace(/\r\n/g, "\n").split("\n");
+  const i = linhas.findIndex((l) => /^##\s+Summary\s*$/i.test(l.trim()));
+  let linha = "";
+  if (i >= 0) {
+    for (const l of linhas.slice(i + 1)) {
+      if (/^#/.test(l.trim())) break;
+      if (l.trim()) { linha = l.trim(); break; }
+    }
+  }
+  if (!linha) linha = String(pedido ?? "").trim().split(/\r?\n/)[0].trim();
+  if (linha.length <= 72) return linha;
+  const corte = linha.slice(0, 73);
+  const espaco = corte.lastIndexOf(" ");
+  return (espaco > 0 ? corte.slice(0, espaco) : linha.slice(0, 72)).trim();
+}
+
 const SO_A_AREA = "Não rode a suíte inteira, só os testes da área. Não abra code-review nem faça commit: há etapas só para isso.";
 const SEM_COMMIT = "Não faça commit nem push: o servidor commita.";
-const LINHA_DO_COMMIT = "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`.";
+const LINHA_DO_COMMIT = "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou, no imperativo, até 60 caracteres, sem as palavras Claude, agent, painel ou panel>`.";
 const CONTE_O_QUE_FAZ = "Enquanto trabalha, fale com o dono em português simples, sem termos técnicos nem nome de arquivo: uma frase ao começar, dizendo o que vai fazer, e uma a cada parte que terminar. Nada de narrar comando.";
 function soOQueMudouNoQa({ arquivo, commit, rodada, criterios = [] }, spec) {
   const falhos = criterios.filter((c) => !c.passou).map((c) => `C${c.numero}`);
@@ -91,11 +109,12 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
   const { decisoes, spec } = ARQUIVOS(pasta);
   if (etapa === "grill") {
     return [
-      "Você está na etapa Grill do painel. Antes de perguntar, escolha o nível da tarefa. Na dúvida entre dois, escolha o mais alto:",
-      "- rapida: texto, cor, ajuste pequeno, bug óbvio.",
+      "Você está na etapa Grill do painel. Antes de perguntar, escolha o nível da tarefa. Na dúvida entre dois, escolha o do meio:",
+      "- rapida: texto, nome, constante, cor, ajuste pequeno, bug óbvio. Mudança só de texto, nome ou constante é sempre rapida; o servidor sobe o nível sozinho se tocar arquivo sensível.",
       "- normal: tela ou função nova.",
       "- cuidadosa: login, permissão, senha, aprovação, deploy, banco.",
       "Na rapida, faça no máximo uma pergunta, e nenhuma se o pedido já é claro; não abra as skills research-skills-matt nem domain-modeling.",
+      "Se o pedido tem mais de uma tarefa independente, sua primeira pergunta é qual fazer neste card (\"Isso são N cards: A, B e C. Qual primeiro?\"). Grave cada tarefa que ficou para depois em pedido-card-<curto>.md, na pasta do card, com o texto do dono.",
       "Pergunte ao dono só com a ferramenta AskUserQuestion, nunca em texto solto.",
       "O dono lê a pergunta como uma mensagem de chat: uma pergunta por chamada, curta, em português simples, como uma pessoa falaria. " +
         "Não use termos internos (grill, spec, card, PR, skill, nome de arquivo) nem explique como achou a informação. " +
@@ -167,6 +186,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "Você está na etapa QA do painel, num worktree do repo do card. Não edite o código do repo.",
       `Rode o preparo${preparo} se precisar e suba a app numa porta livre que não seja 8787, 18789 nem 6080 (o navegador bloqueia essas). Use também a skill run para subir e dirigir a app.`,
       ...(extras.anterior ? soOQueMudouNoQa(extras.anterior, spec) : [`Verifique cada critério de ${spec} como ele diz.`]),
+      ...(card.tela !== true ? ["Este card não tem tela: não abra o navegador e não tire prints. Execute os \"Como verificar\" do spec e registre a saída."] : []),
       ...(card.tela ? [`Com tela, use o navegador e tire prints com browser_take_screenshot sem \`filename\`: eles caem em ${join(pasta, "prints")}; renomeie com mv para c<N>-<curto>.png.`] : []),
       `Grave ${join(pasta, "qa.md")} em inglês, neste formato (um item por critério do spec, com o número dele):`,
       "## Summary",
@@ -174,6 +194,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "## Criteria",
       "- C1 [pass] <título curto> — evidence: <o que viu> (print: c1-lista.png)",
       "- C2 [fail] <título curto> — evidence: <o que viu>",
+      "Critério que só dá para conferir depois do deploy ganha [pending], não [pass]: - C<N> [pending] <título> — evidence: o que falta conferir e onde.",
       "Antes de terminar, pare o que você subiu.",
       CONTE_O_QUE_FAZ,
     ].join("\n");
