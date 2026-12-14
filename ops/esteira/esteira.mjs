@@ -4,9 +4,7 @@
 // O `tique` é o despachante: tira da fila a etapa em segundo plano (Dev -> checagem -> PR), vigia as PRs fechadas no GitHub
 // e, nas abertas, o CI e os comentários (vigiarPRs); o `recuperar` roda na subida do painel.
 // Toda escrita que vem do fim de uma rodada passa o `despacho` dela: se outra rodada já é dona do card, nada muda (decisão 29).
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { promisify } from "node:util";
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -86,7 +84,6 @@ const NIVEL_FECHADO = "A mudança já está pronta. O nível não muda mais.";
 const NIVEL_SENSIVEL = (assunto) => `Este card mexe em ${assunto}. Ele precisa da conferência completa.`;
 const NIVEL_SEM_LISTA = "Não consegui ver tudo o que este card mudou. Ele precisa pelo menos da conferência normal.";
 const MAX_SENSIVEIS = 20;
-const execFileP = promisify(execFile);
 // Repo sem testes detectáveis (comandosDoCard): o card segue como verde, com este aviso no card e a nota na PR.
 export const SEM_TESTES = "O repo não tem testes (nem script test no package.json, nem alvo test no Makefile): a checagem não rodou nada.";
 const REFACTOR_SEM_TESTES = "Refactor sem testes: não há como conferir a base antes.";
@@ -923,8 +920,7 @@ export function criarEsteira({
   // A checagem do card falhou: roda o mesmo comando em origin/main. Devolve `{ falhas }` se a falha já existe lá, senão null.
   async function rodarNaBaseDoCard(r, sinal) {
     try {
-      await execFileP("git", ["fetch", "origin", "main"], { cwd: r.cwd }).catch(() => {});
-      const b = await base.rodarNaBase({ repoDir: r.cwd, ref: "origin/main", comando: r.comando, preparo: r.preparo, sinal, rodar: checagem.rodarChecagem });
+      const b = await base.rodarNaBase({ repoDir: r.cwd, ref: "origin/main", comando: r.comando, preparo: r.preparo, sinal, buscar: true, rodar: checagem.rodarChecagem });
       return falhaSoDaBase(r, b) ? { falhas: testesQueFalharam(b.saida) } : null;
     } catch { return null; }
   }
@@ -967,7 +963,7 @@ export function criarEsteira({
     if (r.travar) return travar(numero, r.travar, despacho);
     // Falha que a main também tem não é do card: confere contra origin/main e, se for só isso, segue como verde.
     let daBase = null;
-    if (!r.ok && r.comando && r.cwd && !entrada?.parar.signal.aborted) {
+    if (!r.ok && !ehOBrain(card.repo) && r.comando && r.cwd && !entrada?.parar.signal.aborted) {
       daBase = await rodarNaBaseDoCard(r, entrada?.parar.signal);
       if (daBase) { r.ok = true; r.saida = ""; r.assinatura = ""; }
     }

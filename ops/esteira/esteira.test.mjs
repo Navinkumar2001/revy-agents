@@ -1757,6 +1757,16 @@ test("falha que a main também tem segue como verde; falha só do card volta de 
   assert.equal((await lerCard(banco2, card2.numero)).volta, 1);
 });
 
+test("card do brain nunca roda a base", { skip: semBanco }, async (t) => {
+  let chamou = 0;
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { checar: [vermelha("not ok 1 - velho")], base: { rodarNaBase: async () => { chamou++; return { ok: false, saida: "not ok 1 - velho" }; } } });
+  const card = await cardEm(m, banco, {}, { repo: "gacherubini/gustavo-brain" });
+  await rodada(m);
+  assert.equal(chamou, 0);
+  assert.equal((await tipos(banco, card.numero, "volta")).length, 1);
+});
+
 // --- Entrega 2, Task 6: Dev -> checagem -> QA -> Review -> PR, freios, vaga, repo barrado no QA e discordâncias ---
 const TUDO = { qa: true, review: true };
 const SPEC2 = "# Spec\n\nExporta o relatório.\n\n## Critérios de aceite\n\n1. Exporta em CSV.\n   Como verificar: clicar em CSV.\n2. Exporta em PDF.\n   Como verificar: clicar em PDF.\n";

@@ -7,46 +7,79 @@ import { promisify } from "node:util";
 
 const git = promisify(execFile);
 const cache = new Map();
+const TEMPO_ESGOTADO = "tempo esgotado";
+export const TETO_DA_BASE_MS = 10 * 60_000;
+const TETO_DO_FETCH_MS = 60_000;
+const ARQUIVO_DE_TESTE = /\.test\.[cm]?js$/;
 
-// Nomes dos testes que falharam: `not ok N - nome` (TAP) e `✖ nome (12ms)` (spec). Sem duplicata, na ordem.
-export function testesQueFalharam(saida) {
-  const nomes = [];
+// Falhas da saída do `node --test`: `{ arquivo, nome }`. TAP: `not ok N - nome`, com o arquivo do `# Subtest: <arquivo>` de
+// topo quando há; spec: `✖ nome (12ms)`, com o arquivo da linha `test at <arquivo>:l:c` do resumo. Sem duplicata.
+export function falhasDaSaida(saida) {
+  const itens = [];
+  let arquivo = null;
   for (const linha of String(saida ?? "").split(/\r?\n/)) {
+    const sub = /^# Subtest: (\S+\.[cm]?js)\s*$/.exec(linha);
+    if (sub) { arquivo = sub[1]; continue; }
+    const em = /^test at (.+?):\d+:\d+\s*$/.exec(linha.trim());
+    if (em) { arquivo = em[1]; continue; }
     const t = linha.trim();
     const m = /^not ok \d+ - (.+)$/.exec(t) ?? /^✖ (.+?)(?: \(\d+(?:\.\d+)?m?s\))?$/.exec(t);
     const nome = m?.[1]?.trim();
-    if (nome && !nomes.includes(nome)) nomes.push(nome);
+    if (nome && !/^failing tests:?$/.test(nome)) itens.push({ arquivo, nome });
   }
-  return nomes;
+  const comArquivo = new Set(itens.filter((i) => i.arquivo).map((i) => i.nome));
+  const vistos = new Set();
+  return itens.filter((i) => {
+    if (!i.arquivo && comArquivo.has(i.nome)) return false;
+    const k = `${i.arquivo ?? ""}|${i.nome}`;
+    return vistos.has(k) ? false : (vistos.add(k), true);
+  });
 }
 
-// A base falhou e tudo que falhou no card já falhava nela. Sem nomes nos dois lados, compara a assinatura.
+export function testesQueFalharam(saida) {
+  return [...new Set(falhasDaSaida(saida).map((i) => i.nome))];
+}
+
+const resumoDeFalhas = (saida) => {
+  const m = /^(?:#|ℹ) fail (\d+)\s*$/m.exec(String(saida ?? ""));
+  return m ? Number(m[1]) : null;
+};
+
+// A base falhou e tudo que falhou no card já falhava nela. Só vale com nomes de teste: sem eles, falha do preparo,
+// crash ou saída incompleta não é desculpada. "tempo esgotado" só se a base rodou o mesmo comando e também estourou.
 export function falhaSoDaBase(card, base) {
   if (!base || base.ok !== false) return false;
-  const doCard = testesQueFalharam(card?.saida);
-  const daBase = testesQueFalharam(base.saida);
-  if (doCard.length && daBase.length) return doCard.every((n) => daBase.includes(n));
-  if (doCard.length || daBase.length) return false;
-  return Boolean(card?.assinatura) && card.assinatura === base.assinatura;
+  if (card?.fase === "preparo" || base.fase === "preparo") return false;
+  if (card?.assinatura === TEMPO_ESGOTADO) return base.assinatura === TEMPO_ESGOTADO && base.mesmoComando === true;
+  const doCard = falhasDaSaida(card?.saida);
+  const daBase = falhasDaSaida(base.saida);
+  if (!doCard.length || !daBase.length) return false;
+  if (doCard.some((i) => ARQUIVO_DE_TESTE.test(i.nome))) return false; // o arquivo inteiro quebrou
+  const n = resumoDeFalhas(card.saida);
+  if (n != null && n > doCard.length) return false;
+  return doCard.every((c) => daBase.some((b) => b.nome === c.nome && (!b.arquivo || !c.arquivo || b.arquivo === c.arquivo)));
 }
 
-// Tira do comando os `*.test.mjs` que não existem na base (teste novo do card).
+// Tira do comando os `*.test.mjs` que não existem na base (teste novo do card). Sem nenhum arquivo de teste sobrando, null:
+// `node --test` sem argumento rodaria a suíte inteira.
 function comandoDaBase(comando, pasta) {
-  return String(comando).split(/(\s+)/).filter((p) => !/\.test\.mjs$/.test(p) || existsSync(join(pasta, p))).join("").replace(/\s+$/, "");
+  const partes = String(comando).split(/(\s+)/);
+  const tinha = partes.some((p) => ARQUIVO_DE_TESTE.test(p));
+  const ficou = partes.filter((p) => !ARQUIVO_DE_TESTE.test(p) || existsSync(join(pasta, p)));
+  if (tinha && !ficou.some((p) => ARQUIVO_DE_TESTE.test(p))) return null;
+  return ficou.join("").replace(/\s+$/, "");
 }
 
-export async function rodarNaBase({ repoDir, ref, comando, preparo, sinal, rodar }) {
+async function montarEMedir({ repoDir, sha, comando, preparo, sinal, rodar }) {
   let pasta = null;
   try {
-    const sha = (await git("git", ["rev-parse", ref], { cwd: repoDir })).stdout.trim();
-    const chave = `${sha}|${comando}`;
-    if (cache.has(chave)) return cache.get(chave);
     pasta = join(mkdtempSync(join(tmpdir(), "base-")), "wt");
     await git("git", ["worktree", "add", "--detach", pasta, sha], { cwd: repoDir });
-    const r = await rodar({ cwd: pasta, preparo, checagem: comandoDaBase(comando, pasta), sinal });
-    const base = { ok: r.ok, saida: r.saida, assinatura: r.assinatura };
-    if (!sinal?.aborted) cache.set(chave, base);
-    return base;
+    const da = comandoDaBase(comando, pasta);
+    if (da == null) return null;
+    const r = await rodar({ cwd: pasta, preparo, checagem: da, sinal, tempoMs: TETO_DA_BASE_MS });
+    if (sinal?.aborted || r.assinatura === TEMPO_ESGOTADO) return null; // não terminou no teto: sem desculpa
+    return { ok: r.ok, saida: r.saida, assinatura: r.assinatura, fase: r.fase, mesmoComando: da === String(comando).trim() };
   } catch {
     return null;
   } finally {
@@ -55,4 +88,21 @@ export async function rodarNaBase({ repoDir, ref, comando, preparo, sinal, rodar
       try { rmSync(join(pasta, ".."), { recursive: true, force: true }); } catch { /* já foi */ }
     }
   }
+}
+
+// `buscar`: faz o `git fetch origin main` da base (teto de 60 s, respeita o `sinal`).
+export async function rodarNaBase({ repoDir, ref, comando, preparo, sinal, rodar, buscar = false }) {
+  let sha;
+  try {
+    if (buscar) await git("git", ["fetch", "origin", "main"], { cwd: repoDir, timeout: TETO_DO_FETCH_MS, ...(sinal && { signal: sinal }) }).catch(() => {});
+    sha = (await git("git", ["rev-parse", ref], { cwd: repoDir })).stdout.trim();
+  } catch { return null; }
+  const chave = `${sha}|${comando}`;
+  // Duas falhas iguais ao mesmo tempo esperam a mesma execução; resultado nulo (cancelada, estourou) não fica no cache.
+  if (!cache.has(chave)) {
+    const p = montarEMedir({ repoDir, sha, comando, preparo, sinal, rodar });
+    cache.set(chave, p);
+    p.then((r) => { if (r == null) cache.delete(chave); }, () => cache.delete(chave));
+  }
+  return cache.get(chave);
 }
