@@ -398,6 +398,49 @@ test("proporSkill: mesmo nome, pessoa e conversa troca a anterior sem sinal de r
   assert.equal(existsSync(join(r, "estado", "sinais.jsonl")), false);
 });
 
+function raizComAna() {
+  const r = raiz();
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: {}, chefe: { dono: true } }));
+  return r;
+}
+const memoriaDeAna = (r) => (existsSync(join(r, "privado/ana/MEMORY.md")) ? readFileSync(join(r, "privado/ana/MEMORY.md"), "utf8") : "");
+
+test("recusar proposta de skill da conversa anota na memória de quem propôs", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  const p = await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  await recusar(r, p.id, { por: "chefe", motivo: "recusada na conversa", agora: T0 });
+  assert.match(memoriaDeAna(r), /^- 2026-\d\d-\d\d: Não quer guardar como skill: enviar-orcamento \(pedido de orçamento de cliente\)$/m);
+  assert.equal(memoriaDeAna(r).split("\n").filter((l) => l.startsWith("- ")).length, 1);
+});
+
+test("recusar skill sem conversa (sino, fila de hoje) não anota", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  const p = await proporSkill(r, SKILL);
+  await recusar(r, p.id, { por: "chefe", agora: T0 });
+  assert.equal(memoriaDeAna(r), "");
+});
+
+test("a troca por ajuste (substituida) não anota", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  await proporSkill(r, { ...SKILL, ...COM_CONVERSA, agora: T0 + 1000 });
+  assert.equal(memoriaDeAna(r), "");
+});
+
+test("recusar proposta que não é skill não anota; falha ao anotar não derruba a recusa", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  // Atalho no lugar da memória: a anotação falha em silêncio e a recusa vale.
+  mkdirSync(join(r, "privado/ana"), { recursive: true });
+  mkdirSync(join(r, "privado/ana/MEMORY.md"));
+  const p = await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  const res = await recusar(r, p.id, { por: "chefe", agora: T0 });
+  assert.equal(res.estado, "recusada");
+});
+
 test("proporSkill: ajuste que falha no contrato não perde a proposta anterior", async () => {
   const r = raiz();
   usarFila(r, filaEmMemoria());

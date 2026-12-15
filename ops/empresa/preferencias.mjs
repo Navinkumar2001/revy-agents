@@ -83,6 +83,37 @@ export function aprender({ raiz, pessoa, entrada, texto, vale, agora = Date.now(
   return `${FRASE_ANOTEI(limpo)}\nSe a conversa não mostrar os passos (Telegram, WhatsApp), termine a resposta com uma linha só: ${FRASE_ANOTEI(limpo)}`;
 }
 
+// Controle, quebras de linha, direção do texto e invisíveis: o texto vem do modelo (nome/quando da skill) e vai para uma
+// linha de MEMORY.md, onde uma segunda linha "- data: fato" seria memória forjada.
+const SUJEIRA = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+export const PREFIXO_RECUSA_SKILL = "Não quer guardar como skill: ";
+
+// A pessoa recusou uma skill proposta na conversa: vira uma linha na memória dela, para o agente não oferecer de novo algo
+// parecido. Não depende da chave "Aprende com você" (a pessoa disse "não" com as próprias mãos). Nunca lança: falha vira null.
+export function anotarRecusaDeSkill({ raiz, pessoa, texto, agora = Date.now() }) {
+  try {
+    if (typeof pessoa !== "string" || !/^[a-z][a-z0-9-]*$/.test(pessoa) || [PERFIL_REFLEXAO, PESSOA_COLETA].includes(pessoa)) return null;
+    if (!lerPessoas(raiz)[pessoa]) return null;
+    const corpo = String(texto ?? "").replace(SUJEIRA, " ").replace(/\s+/g, " ").trim();
+    if (!corpo) return null;
+    const limpo = Array.from(PREFIXO_RECUSA_SKILL + corpo).slice(0, MAX_LETRAS).join("").trim();
+    if (acharSegredos(limpo).length) return null;
+    const rel = arquivoDaMemoria(pessoa, REVY, "geral");
+    if (!semAtalho(raiz, rel)) return null;
+    const abs = join(raiz, rel);
+    if (existsSync(abs) && !lstatSync(abs).isFile()) return null;
+    const linhas = linhasDe(raiz, rel);
+    const vivos = vivas(linhas);
+    if (vivos.some((f) => chave(f.texto) === chave(limpo))) return limpo;
+    if (vivos.length >= MAX_VIVAS) return null;
+    const base = existsSync(abs) ? linhas.slice() : [...CABECALHO.trimEnd().split("\n"), ""];
+    while (existsSync(abs) && base.at(-1) === "") base.pop();
+    base.push(escreverFato({ data: diaDe(agora), tipo: "nota", ate: null, fonte: null, link: null, conferido: true, substituido: null, resolvido: null, texto: limpo, autor: null, conf: null }));
+    gravarAtomico(abs, base.join("\n") + "\n");
+    return limpo;
+  } catch { return null; }
+}
+
 // Gancho before_tool_call: a entrada vem do contexto do gateway, nunca do modelo. Apaga o que o modelo mandou.
 export function paramsComEntrada({ toolName, params }, ctx) {
   if (!/^brain_[a-z0-9-]+__aprender$/.test(toolName ?? "")) return undefined;
