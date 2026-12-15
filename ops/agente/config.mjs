@@ -33,6 +33,7 @@ import { REVY, botDoAgente, contaDoBot, idDaEntrada, lerAgentes, variavelDoBot }
 import { lerDonas } from "../conexoes/composio-donas.mjs";
 import { conexoesDaEntrada, diretasVivas, toolkitsComEscrita } from "../conexoes/conexoes-da-entrada.mjs";
 import { TOOLS_DE_AJUDANTE, configOpenClaw } from "./ajudantes.mjs";
+import { donoDoWhatsapp, pessoasComConta } from "../conexoes/whatsapp-pessoal/comum.mjs";
 
 // Voz no painel: o modelo e a voz do Google e as regras que a voz segue. Genéricas, sem nome de cliente.
 // Sem prazo próprio o OpenClaw desiste da lista de ferramentas de um servidor MCP em 1,5 s e o agente fica sem ela.
@@ -76,13 +77,19 @@ function regrasDoTimesheet(p, tem, dono, servidores) {
   return { allow, deny };
 }
 
+// WhatsApp pessoal: só o dono da conta, e só na entrada em que ela foi marcada; toda outra entrada nega o servidor.
+const regrasDoWhatsapp = (p, tem, servidores) => ({
+  allow: tem && servidores.includes(p) ? [`whatsapp_${p}__*`] : [],
+  deny: servidores.filter((o) => o !== p || !tem).map((o) => `whatsapp_${o}__*`),
+});
+
 // Conexões de uma entrada (a Revy da pessoa ou pessoa--agente): o que conexoesDaEntrada deu a ela (`r`) vai ao allow, o
 // resto ao deny. Composio: `composio` são os adaptadores de todas as entradas; a entrada só vê o dela, inteiro (as tools de
 // escrita pedem o cartão do dono, aprovadorDe, salvo `agirSemAprovacao` na ficha). Login direto: um servidor só, inteiro
 // para quem tem a conta. Integração sem login (tools de leitura explícitas): só a Revy do dono, tool por tool. Quem não é dono
 // nunca tem navegador; na Revy dele vale a exceção vigente da ficha (`liberadas`, toolsLiberadas).
 // `timesheetAcoes` (ficha da pessoa) abre as ações do timesheet, também com o cartão.
-function regrasDeConexao({ p, a, r, eDono, liberadas = [], externas, composio, navegar, servidoresTs, timesheetAcoes }) {
+function regrasDeConexao({ p, a, r, eDono, liberadas = [], externas, composio, navegar, servidoresTs, servidoresWa, timesheetAcoes }) {
   const allow = [], deny = [];
   (r.navegador && navegar && eDono ? allow : deny).push("playwright__*");
   for (const s of composio) (s === `composio_${idDaEntrada(p, a)}` ? allow : deny).push(`${s}__*`);
@@ -95,7 +102,8 @@ function regrasDeConexao({ p, a, r, eDono, liberadas = [], externas, composio, n
     else deny.push(`${nome}__*`);
   }
   const ts = regrasDoTimesheet(p, r.timesheet && servidoresTs.includes(p), eDono || timesheetAcoes, servidoresTs);
-  return { allow: [...allow, ...ts.allow], deny: [...deny, ...ts.deny] };
+  const wa = regrasDoWhatsapp(p, r.whatsapp === true && eDono, servidoresWa);
+  return { allow: [...allow, ...ts.allow, ...wa.allow], deny: [...deny, ...ts.deny, ...wa.deny] };
 }
 
 // Ajudantes (modulos.subagentes, ops/agente/ajudantes.mjs): a Revy e pessoa--agente abrem e esperam dentro do turno;
@@ -208,6 +216,9 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     if (comToken.includes(p) && pessoas[p].timesheet) servers[`timesheet_${p}`] = { url: "${TS_MCP_URL}", transport: "streamable-http", headers: { Authorization: `Bearer \${${variavelDoToken(p)}}` } };
   }
   const servidoresTs = nomes.filter((p) => comToken.includes(p) && pessoas[p].timesheet);
+  // WhatsApp pessoal (`opcoes.comWhatsapp`, pessoasComConta): um servidor por pessoa que ligou o dela. Por enquanto, só dono.
+  const servidoresWa = nomes.filter((p) => (opcoes.comWhatsapp ?? []).includes(p) && donoDoWhatsapp(pessoas, p));
+  for (const p of servidoresWa) servers[`whatsapp_${p}`] = { command: "node", args: ["${BRAIN_MOTOR}/ops/conexoes/whatsapp-pessoal/mcp.mjs"], env: { BRAIN_PESSOA: p, BRAIN_RAIZ: "${BRAIN_WORKSPACE}" } };
   const voz = modulos?.voz === true && vozComChave === true;
   // A Composio (modo "leitura") não tem servidor único: é um adaptador por entrada, logo abaixo.
   // `agentes` traz `__donas` (lerDonas(raiz).contas) e `__migrado`; sem eles o registro conta como não migrado e vazio.
@@ -272,7 +283,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // própria pessoa; as das outras ficam negadas.
   // Só o dono tem shell (exec/process) na VPS, sem sandbox, como o usuário do serviço: fs fora do workspace e exec
   // no host do gateway sem pedir aprovação (tools.exec.host/mode do OpenClaw). Os outros perfis seguem sem shell.
-  const comuns = { externas, composio, navegar, servidoresTs };
+  const comuns = { externas, composio, navegar, servidoresTs, servidoresWa };
   const subagentes = modulos?.subagentes === true, ajudante = regrasDeAjudante(subagentes);
   const entries = {};
   for (const p of nomes) {
@@ -328,6 +339,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
           ...doWorkspace.map(([nome]) => `${nome}__*`),
           ...composio.map((s) => `${s}__*`),
           ...servidoresTs.map((p) => `timesheet_${p}__*`),
+          ...servidoresWa.map((p) => `whatsapp_${p}__*`),
           ...nomes.map((p) => `brain_${p}__*`)],
         fs: { workspaceOnly: true },
       },
@@ -577,7 +589,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const pessoas = lerPessoas(raiz);
     const agentes = agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`));
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local, revyComBot: !!process.env.TELEGRAM_BOT_TOKEN?.trim() }), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local, revyComBot: !!process.env.TELEGRAM_BOT_TOKEN?.trim(), comWhatsapp: pessoasComConta(raiz) }), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

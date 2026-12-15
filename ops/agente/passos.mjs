@@ -11,6 +11,8 @@ import { appendFileSync, closeSync, mkdirSync, openSync, readSync, statSync, tru
 import { join } from "node:path";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { nomeDoModelo } from "./ajudantes.mjs";
+import { DO_WHATSAPP, ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
+import { ROTULO_ENVIAR, ROTULO_LER } from "../conexoes/whatsapp-pessoal/rastro.mjs";
 
 export const MAX_ARQUIVO = 256 * 1024;
 export const MAX_PENSAMENTO = 8000;
@@ -25,6 +27,8 @@ const BRAIN = (nomes) => new RegExp(`^brain_[a-z0-9-]*__?(${nomes})$`, "i");
 // A tool `aprender`: no gateway é brain_<pessoa>__aprender; no Claude Code, mcp__memoria__aprender.
 export const EH_APRENDER = /^(?:mcp__)?(?:brain_[a-z0-9-]*__?|memoria__)aprender$/i;
 const ROTULOS = [
+  [ENVIO_WHATSAPP, ROTULO_ENVIAR],
+  [DO_WHATSAPP, ROTULO_LER],
   [BRAIN("perguntar_ao_agente"), "Perguntando a um agente"],
   [/prospeccao_pedir/i, "Pedindo à prospecção"],
   [/prospeccao_estado/i, "Olhando a prospecção"],
@@ -165,6 +169,8 @@ export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, pa
   // tool_call leva a tool de verdade em params.id ("mcp:composio:composio__GMAIL_SEND_EMAIL"): o rótulo é o dela.
   const dentro = toolName === "tool_call" ? String(params?.id ?? "").split(":").pop() : "";
   const nome = dentro || String(toolName ?? "");
+  // WhatsApp pessoal: o passo aparece, mas nem o pedido nem a conversa lida vão para o arquivo de passos.
+  if (DO_WHATSAPP.test(nome)) return { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo: rotuloDaTool(nome), ...(fase === "inicio" ? {} : { ms: Number.isFinite(durationMs) ? Math.round(durationMs) : null, ok: !error }) };
   // No envelope, o detalhe é a tool de dentro + o primeiro texto dos argumentos dela.
   const espera = fase === "fim" && nome === "agents_wait" && !error ? esperaDe(result) : null;
   const detalhe = espera ?? (dentro ? detalheDe(dentro, params?.args ?? params?.arguments ?? {}, modelo) : detalheDe(toolName, params, modelo));

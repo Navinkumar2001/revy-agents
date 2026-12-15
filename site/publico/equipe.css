@@ -130,3 +130,7 @@
   .osso-revy .osso-av.grande{width:84px;height:84px}
 }
 @media(prefers-reduced-motion:reduce){.eq-item,.eq-principal,.eq-mais,.eq-config,.eq-criar,.card-esperando,.card-esperando .ir svg{transition:none}.card-esperando:hover .ir svg{transform:none}}
+/* Linhas do cartão do sim (Para, Mensagem...), para decidir sabendo o quê. */
+.pedido-linhas{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;margin:6px 0 2px;font-size:13px;line-height:1.5}
+.pedido-linhas dt{color:var(--muted)}
+.pedido-linhas dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}

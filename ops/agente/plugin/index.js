@@ -226,6 +226,7 @@ export default {
         const dl = await delegacao;
         // `lerAgentes` é lida só quando o aviso ao dono precisa do nome do agente: arquivo quebrado não barra o pedido.
         const r = await a.avaliarChamada(a.registro, { entrada: a.entradaDe(ctx), pessoas: a.lerPessoas(WORKSPACE), lerAgentes: () => a.lerAgentes(WORKSPACE), raiz: WORKSPACE, chaveDaSessao: dl?.chaveDaSessao, destinoDaChave: dl?.destinoDaChave, chamada: { chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, sim: simRodar } });
+        if (r.recusa) { marcarBarrado(ctx, ev); return { block: true, blockReason: r.recusa }; }
         const aprovador = r.aprovador;
         if (r.passa) { if (simRodar && r.id) a.scripts.contarScript(WORKSPACE, ev.params.skill, ev.params.acao); return undefined; }
         // O cartão do painel vem junto dos passos do turno; a cada novo bloqueio ele aparece de novo.
@@ -316,6 +317,7 @@ export default {
         }
       }
       const r = await a.conferir(a.registro, { agente: a.entradaDe(ctx), chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, cron: cron.id });
+      if (r.recusa) { marcarBarrado(ctx, ev); return { block: true, blockReason: r.recusa }; }
       if (r.passa) { a.rotinas.contarArriscada(WORKSPACE, cron.id, ev.toolName, ev.params); return undefined; }
       await a.vinculos.aguardar(vinculo.sessao, r.aprovacao.id);
       if (r.nova) avisarPorPush(a, cron.pessoa, r.aprovacao);

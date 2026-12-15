@@ -1,5 +1,5 @@
 // Notificações do painel: sino no trilho, gaveta com os pedidos de aprovação e a fila de propostas, e aviso quando chega um novo.
-import { decidirPedido, urlDaConversa, tituloDoPedido, maiuscula } from '/decidir-aprovacao.mjs';
+import { decidirPedido, urlDaConversa, tituloDoPedido, maiuscula, linhasDoPedido } from '/decidir-aprovacao.mjs';
 import { agruparColheita, resumoDaProposta } from '/fila-modelo.mjs';
 import { mostrarAviso } from '/toast.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
@@ -80,7 +80,9 @@ if (botao) {
     const botoes = el('div', undefined, 'notif-aprov-botoes'); botoes.append(sim, nao);
     if (a.caminho === 'painel' && !a.aprovador) { const ver = el('a', 'Abrir conversa'); ver.href = urlDaConversa(a); botoes.append(ver); }
     botoes.append(retorno);
-    caixaPedido.append(el('strong', tituloDoPedido(a, a.agente === 'revy' || !a.agente ? 'Revy' : maiuscula(a.agente))), el('span', `${a.onde ? `${a.onde} · ` : ''}${prazo}`), botoes);
+    const linhas = linhasDoPedido(a), dl = el('dl', undefined, 'pedido-linhas');
+    for (const [r, v] of linhas) dl.append(el('dt', r), el('dd', v));
+    caixaPedido.append(el('strong', tituloDoPedido(a, a.agente === 'revy' || !a.agente ? 'Revy' : maiuscula(a.agente))), ...(linhas.length ? [dl] : []), el('span', `${a.onde ? `${a.onde} · ` : ''}${prazo}`), botoes);
     return caixaPedido;
   }
   const ROTULO_AVISO = { rotina: 'Rotina', lembrete: 'Lembrete', alerta: 'Alerta' };

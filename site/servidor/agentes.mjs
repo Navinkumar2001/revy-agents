@@ -12,6 +12,7 @@ import { caminhoDaMarca } from '../../ops/conexoes/composio.mjs';
 import { lerDonas, podeUsar } from '../../ops/conexoes/composio-donas.mjs';
 import { conexoesDaEntrada, lerConexoes, diretasVivas } from '../../ops/conexoes/conexoes-da-entrada.mjs';
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
+import { donoDoWhatsapp, lerSituacoes, pessoasComConta } from '../../ops/conexoes/whatsapp-pessoal/comum.mjs';
 import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas, donoDe } from '../../ops/pessoas/pessoa.mjs';
 import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
 import { baixarMarcas, CATALOGO, temMarca } from '../../ops/conexoes/composio.mjs';
@@ -43,7 +44,7 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   const contasDe = (a) => {
     if (!entrada) return [];
     const e = conexoesDaEntrada({ ...entrada, p: pessoa, a });
-    return [...e.composio.map(conta), ...e.diretas.map(especial), ...['navegador', 'timesheet'].filter((c) => e[c]).map(especial)];
+    return [...e.composio.map(conta), ...e.diretas.map(especial), ...['navegador', 'timesheet'].filter((c) => e[c]).map(especial), ...(e.whatsapp ? [doWhatsapp(raiz, pessoa)] : [])];
   };
   const pessoas = lerPessoas(raiz);
   // Quem usa o agente: o dono em todos, o colaborador nos liberados; a Revy é de todos. Canais vêm do registro.
@@ -78,6 +79,8 @@ export async function comUltimas(agentes, buscar, limite = 800) {
 
 export const gruposExistentes = (registro) => [...new Set(Object.values(registro).map((a) => textoCurto(a.grupo)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 
+// O WhatsApp pessoal de quem está na tela, pelo final do número; só ele mesmo marca (a regra é conexoesDaEntrada).
+const doWhatsapp = (raiz, pessoa) => ({ id: 'whatsapp', toolkit: 'whatsapp', apelido: `final ${lerSituacoes(raiz)[pessoa]?.final ?? ''}`.trim(), marca: null });
 export const tiposDosModelos = (modelos = lerModelos()) => [...new Set(modelos.flatMap((m) => [...m.contas, ...(m.algumaDas ?? [])]))].filter((t) => CATALOGO.includes(t));
 
 // Baixa, em segundo plano e uma vez por processo, as marcas que faltam para a galeria de modelos: aparecem na abertura seguinte.
@@ -101,6 +104,7 @@ export function opcoesDoAgente({ raiz, env, pessoa }) {
   for (const nome of diretasVivas(diretas, donas, dono, comEscrita)) contas.push({ ...especial(nome), marca: marca(nome) });
   if (pessoa in navegadoresConfigurados(raiz, lerPessoas(raiz), env)) contas.push(especial('navegador'));
   if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
+  if (donoDoWhatsapp(lerPessoas(raiz), pessoa) && pessoasComConta(raiz).includes(pessoa)) contas.push(doWhatsapp(raiz, pessoa));
   const modelos = lerModelos();
   return {
     contas, personagens: [...PERSONAGENS],
@@ -209,7 +213,10 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
     try { lerConexoes(raiz); } catch { throw erro(409, 'Não consegui ler as conexões (o arquivo de integrações está com erro). Corrija e salve de novo; nada foi salvo.'); }
     const mostradas = opcoesDoAgente({ raiz, env, pessoa }).contas.map((c) => c.id), escolhidas = new Set(dados.contas);
     const antigas = lerAgentes(raiz)[REVY].semContas ?? [];
-    dados = { ...dados, semContas: [...antigas.filter((c) => !mostradas.includes(c)), ...mostradas.filter((c) => !escolhidas.has(c))] };
+    // O WhatsApp pessoal não está em "todas": marcado vai para `maisContas`, e nunca para `semContas`.
+    const fora = mostradas.filter((c) => c !== 'whatsapp' && !escolhidas.has(c));
+    const whatsapp = mostradas.includes('whatsapp') ? { maisContas: escolhidas.has('whatsapp') ? ['whatsapp'] : [] } : {};
+    dados = { ...dados, ...whatsapp, semContas: [...antigas.filter((c) => !mostradas.includes(c)), ...fora] };
   }
   const arquivo = arquivoAgentes(raiz), antes = lerTexto(arquivo);
   // Agente apagado com bot conectado: a conta dele sai da config, mas o gateway só a larga reiniciando.

@@ -65,7 +65,7 @@ export function lerPessoas(raiz) {
 //   agirSemAprovacao: true   o que ela pede com efeito não espera o cartão do dono (aprovadorDe, ops/aprovacao/aprovacao.mjs).
 // A pasta do brain e o navegador não entram por exceção: são da própria pessoa ou do dono.
 const TOOL_DE_INTEGRACAO = /^[a-z0-9][a-z0-9_-]*__[A-Za-z0-9_-]+$/;
-const NAO_LIBERAVEL = /^brain(_[a-z0-9-]+)?__|^playwright(_[a-z0-9-]+)?__|^timesheet(_[a-z0-9-]+)?__/i;
+const NAO_LIBERAVEL = /^brain(_[a-z0-9-]+)?__|^playwright(_[a-z0-9-]+)?__|^timesheet(_[a-z0-9-]+)?__|^whatsapp(_[a-z0-9-]+)?__/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATA = /^(\d{4})-(\d{2})-(\d{2})$/;

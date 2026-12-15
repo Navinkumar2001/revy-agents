@@ -7,6 +7,7 @@ import { criarPassoComposio } from '/composio-passo.mjs';
 import { criarContasDoApp } from '/contas-app.mjs';
 import { elemento, nomeDoApp, pastilha, porEmail, miolo, linhaDoApp, separarConexoes } from '/contas-lista.mjs';
 import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
+import { criarWhatsappPessoal } from '/whatsapp-pessoal.mjs';
 
 const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: FAZ_REVY, contas: [] }];
 
@@ -101,7 +102,10 @@ function mostrarPasso(sim) {
   }
   if (!sim) passo.replaceChildren();
   passo.hidden = !sim; duas.hidden = sim;
+  // O WhatsApp não depende da Composio: sem ela, vem logo abaixo do primeiro passo.
+  if (sim) passo.after(whatsapp.elemento); else document.querySelector('aside').append(whatsapp.elemento);
 }
+const whatsapp = criarWhatsappPessoal({ api, aoMudar: () => {} });
 
 function aplicar({ todas, leitura: l, composio }, { soSeMudou } = {}) {
   mostrarPasso(!composio);
@@ -118,6 +122,8 @@ async function atualizar(opcoes) { aplicar(await conexoes(), opcoes); }
 const digitando = () => ul.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
 const ja = {};
 await esperarTela(async () => {
+  // O WhatsApp pessoal lê o estado na rede (QR e conexão não podem vir do guardado), junto com as outras leituras.
+  const zap = whatsapp.atualizar();
   const [l, c] = await Promise.all([
     agentes((u) => pegarRapido(u, async (r) => { ja.agentes = true; lista = await lerAgentes(r).catch(() => lista); if (!digitando()) desenhar(); })),
     conexoes((u) => pegarRapido(u, async (r) => { ja.conexoes = true; if (!digitando()) aplicar(await lerConexoes(r), { soSeMudou: true }); })),
@@ -125,6 +131,7 @@ await esperarTela(async () => {
   if (!ja.agentes) lista = l;
   if (!ja.conexoes) aplicar(c); else desenhar();
   document.getElementById('nova').append(criarLigarApp({ api, aoLigar: () => atualizar() }));
+  await zap;
 });
 // OAuth feito em outra aba: ao voltar para esta, lê de novo.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizar({ soSeMudou: true }); });

@@ -7,6 +7,10 @@ export const maiuscula = (t) => { const x = String(t ?? ''); return x.charAt(0).
 // O servidor manda pessoaNome/aprovadorNome (nomeDe); sem eles, o id com maiúscula.
 export const tituloDoPedido = (p, nomeAgente) => p.aprovador ? `${p.pessoaNome || maiuscula(p.pessoa)} pediu pelo ${nomeAgente}: ${p.titulo || ''}` : (p.titulo || '');
 export const quemDecide = (p) => p.aprovadorNome || maiuscula(p.aprovador);
+// As linhas do cartão (Para, Mensagem...) para quem decide fora da conversa: sem elas, o sim seria dado às cegas (o envio do
+// WhatsApp pessoal põe o destinatário e o texto inteiro só aqui). Texto puro; até 6 linhas.
+export const linhasDoPedido = (p) => (Array.isArray(p.detalhes) ? p.detalhes : []).filter((d) => Array.isArray(d) && d.length === 2 && d.every((x) => typeof x === 'string')).slice(0, 6)
+  .map(([r, v]) => [r.slice(0, 40), v.slice(0, r === 'Mensagem' ? 2000 : 200)]);
 
 export function urlDaDecisao(a, decisao) {
   return `/conversa?abrir=${encodeURIComponent(a.sessao ?? '')}&aprov=${encodeURIComponent(a.id)}&decisao=${decisao}`;

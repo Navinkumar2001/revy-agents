@@ -25,6 +25,7 @@ import { eDeUmaVez, lerCrons, validarHorario } from "./crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { arquivoCrons } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 
 export const EXECUCOES_COM_SIM = 5;
 export const MAX_ACOES = 20;
@@ -95,6 +96,8 @@ const liberada = (v, tool) => v.liberadas.includes(tool) || (Number(v.contagem[t
 
 // "passa", "pular" ou "pedir" (fluxo normal de aprovação). Só é chamada para tool que precisaria de "sim".
 export function decidirNaRotina(cron, toolName, params) {
+  // Mensagem do WhatsApp pessoal nunca sai sozinha: nem na lista, nem liberada, nem depois das cinco primeiras.
+  if (ENVIO_WHATSAPP.test(String(toolName ?? ""))) return "pedir";
   const v = daVersao(cron);
   if (!naLista(v, toolName)) return "pular";
   const tool = canonica(v, toolName);

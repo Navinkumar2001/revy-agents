@@ -17,6 +17,7 @@ import { pastaDeEstado, PREAMBULO } from "../aprovacao/crons.mjs";
 import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { adicionar, lerPessoas, PERFIL_REFLEXAO } from "../pessoas/pessoa.mjs";
 import { disparar as dispararSkillsSemanal } from "../skills/skills.mjs";
+import { CONVERSA_COM_WHATSAPP } from "../conexoes/whatsapp-pessoal/rastro.mjs";
 
 const FUSO = "America/Sao_Paulo";
 const DIA_MS = 24 * 60 * 60 * 1000;
@@ -73,7 +74,8 @@ export function perfilDaReflexao(raiz) {
 // precisa do jeito da conversa, não de tudo.
 export async function conversasDoDia(banco, desde, ate) {
   const { rows: conversas } = await banco.consultar(
-    "select id, pessoa, canal, titulo from conversas where atualizada >= $1 and atualizada < $2 order by atualizada desc limit $3",
+    // Conversa em que o agente leu o WhatsApp da pessoa não entra: o que sai daqui vira skill e commit.
+    `select c.id, c.pessoa, c.canal, c.titulo from conversas c where c.atualizada >= $1 and c.atualizada < $2 and not ${CONVERSA_COM_WHATSAPP} order by c.atualizada desc limit $3`,
     [new Date(desde), new Date(ate), MAX_CONVERSAS],
   );
   if (!conversas.length) return [];

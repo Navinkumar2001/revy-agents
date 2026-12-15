@@ -67,6 +67,7 @@ import { homedir } from 'node:os';
 import { criarTela } from './tela-vps.mjs';
 import { criarProspeccao } from '../../ops/conexoes/prospeccao.mjs';
 import QRCode from 'qrcode';
+import { criarWhatsappPessoal, ROTAS_POST_WHATSAPP_PESSOAL } from './whatsapp-pessoal.mjs';
 import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CONECTE_UM_MODELO, provedoresConectados, padraoDaConversa, ehClaude, ehClaudeCode, ehClaudeCodeOpencode, escolhaDaConversa, opcoesDaConversa, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
 import { estadoAgentes, comUltimas, opcoesDoAgente, baixarMarcasDosModelos, aplicarAgente, etapaDoPedido, proporRotinaDoModelo } from './agentes.mjs';
@@ -273,6 +274,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   const durante = (fn) => (ocupacao ? ocupacao.durante(fn) : fn());
   // Esteira do Desenvolvedor (entrega 1): só existe com o módulo ligado na subida. Desligado, nada muda no painel.
   // Em produção `banco` é a função preguiçosa (ops/comum/banco.mjs); a esteira e as rotas dela esperam o objeto com `consultar`.
+  // WhatsApp pessoal da tela Conexões (whatsapp-pessoal.mjs): o da própria pessoa, não o canal WhatsApp da Revy.
+  const whatsappPessoal = criarWhatsappPessoal({ raiz, abrirBanco: typeof banco === 'function' ? banco : async () => banco, paraSvg: (t) => QRCode.toString(t, { type: 'svg', margin: 1 }), agora });
   const bancoEsteira = typeof banco === 'function' ? { consultar: async (...a) => (await banco()).consultar(...a) } : banco;
   const esteira = moduloLigado('desenvolvedor', raiz)
     ? (esteiraInjetada ?? criarEsteira({
@@ -496,7 +499,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (!donoDaSessao(sessaoAtual)) return terminar(403, 'Só o dono vê a tela da VPS.');
         return await telaVps.http(pedido, resposta, caminho);
       }
-      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|rotinas|agentes|esteira|pessoas|perfil|consumo|canal-whatsapp)(\/|$)/.test(caminho)) {
+      if (/^\/api\/(skills|empresa|agente|claude-code|claude-contas|aprovacoes|fila|telegram|composio|fontes|arquivos|projetos|conversas|push|avisos|rotinas|agentes|esteira|pessoas|perfil|consumo|canal-whatsapp|whatsapp-pessoal)(\/|$)/.test(caminho)) {
         // O dono edita a pasta da Revy direto: não passa pela fila, mas o git acompanha como nas aprovações.
         // Quem está no painel: a pessoa da sessão; o login antigo (pessoa null) cai no único dono ou em PAINEL_DONO.
         const estadoDoAgente = () => agente.estado(sessaoAtual.pessoa ?? undefined);
@@ -651,6 +654,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             resposta.setHeader('Content-Type','image/svg+xml');
             return terminar(200,await QRCode.toString(bot.link,{type:'svg'}));
           }
+          // WhatsApp pessoal: o estado e o QR de quem está na tela, só do próprio dono.
+          if (caminho === '/api/whatsapp-pessoal') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...await whatsappPessoal.estado(eu()),csrf}); }
           // Tela Pessoas: papel, marca e exceções (config/pessoas.json) e o registro de uso do banco. Só o dono.
           if (caminho === '/api/pessoas') { dono(); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoPessoas(raiz,agora(),env ?? process.env),csrf}); }
           if (caminho === '/api/pessoas/uso') {
@@ -836,6 +841,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
+        rotas.push(...ROTAS_POST_WHATSAPP_PESSOAL);
         if (!rotas.includes(caminho) || (caminho.startsWith('/api/claude-code/') && !terminalLigado())) return json(404,{erro:'Página não encontrada.'});
         if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
         if (typeof pedido.headers['x-painel-csrf'] !== 'string' || !timingSafeEqual(digest(pedido.headers['x-painel-csrf']),digest(csrf))) return json(403,{erro:'Reabra a página para continuar.'});
@@ -1248,6 +1254,15 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           return r;
           }).catch(e => { desfazerApresentacao?.(); throw e; });
           return json(200,{...r,escolha,...(aviso && {aviso})});
+        }
+        // WhatsApp pessoal: só o dono, sempre o da própria sessão (whatsapp-pessoal.mjs).
+        if (caminho.startsWith('/api/whatsapp-pessoal/')) {
+          if (!ehDono()) throw erro(403,'Só o dono.');
+          resposta.setHeader('Cache-Control','no-store');
+          const quem = eu(), regenerar = regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz), acao = caminho.slice(22);
+          const { mexidos = [], ...r } = acao === 'conectar' ? await whatsappPessoal.conectar(quem) : acao === 'agentes' ? await whatsappPessoal.escolherAgentes(quem,dados.agentes,regenerar)
+            : acao === 'desconectar' ? await whatsappPessoal.desconectar(quem,regenerar) : await whatsappPessoal.apagarMensagens(quem);
+          return json(200,mexidos.length ? {...r,commit:await gravarNoGit(mexidos)} : r);
         }
         if (caminho.startsWith('/api/canal-whatsapp/')) {
           if (!ehDono()) throw erro(403,'Só o dono conecta o canal WhatsApp.');

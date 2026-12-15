@@ -64,6 +64,8 @@ import { coletaFontesLigada } from "../empresa/memoria-projetos.mjs";
 import { chamarRevisor } from "../skills/scripts-checagem.mjs";
 import { lerPessoas, sincronizar, textoDaResposta } from "../pessoas/pessoa.mjs";
 import { raizDoWorkspace, raizDoMotor, ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
+import { pessoasComConta } from "../conexoes/whatsapp-pessoal/comum.mjs";
+import { limparDoTimer, manterServico } from "../conexoes/whatsapp-pessoal/manter.mjs";
 
 const INTERVALO_MINIMO_S = 30;
 // O gateway.sh é do motor; roda com cwd no workspace e as duas raízes no ambiente.
@@ -319,7 +321,7 @@ export function conferirPermissoes(raiz, { estado = estadoDoOpenClaw(), regenera
     const agentes = agentesParaConfig(raiz, (err, onde) => registrarErro(raiz, { origem: "timer", tipo: `config-${onde}`, frase: `config gerada sem ${onde}: ${err.message}`, agora, unico: true }));
     // O token do bot do agente também vem do arquivo .env, como o do timesheet.
     const comBot = agentesComBot(agentes, lerVariaveis(raiz), (frase) => registrarErro(raiz, { origem: "timer", tipo: "config-bot-repetido", frase, agora, unico: true }));
-    const nova = montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), {}, agora, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal, agentes, comTokenNoArquivo(raiz, pessoas), comBot);
+    const nova = montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), {}, agora, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal, agentes, comTokenNoArquivo(raiz, pessoas), comBot, { comWhatsapp: pessoasComConta(raiz) });
     if (toolsDosPerfis(atual) === toolsDosPerfis(nova)) return { regenerada: false, vencidas };
     await regenerar();
     return { regenerada: true, vencidas };
@@ -404,7 +406,7 @@ export const PARTES = ["tudo", "rapida", "lenta"];
 // O gateway só sobe com o .env do workspace e o gateway.sh do motor. Sem os dois (pasta de teste), a rodada não mexe
 // nas sessões nem nas permissões do gateway.
 const temGateway = (motor, workspace) => existsSync(join(workspace, ".env")) && existsSync(join(motor, "ops", "agente", "gateway.sh"));
-export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, vencidos = urlDoBanco({ raiz }) ? (quando) => avisarVencidos({ registro: registroNoBanco(bancoPreguicoso({ raiz })), raiz, agora: quando }) : undefined, delegacoes = () => varrerTodos(raiz), permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }), esteiraLimpeza = urlDoBanco({ raiz }) ? esteiraLimpezaDoTimer(raiz) : undefined }) {
+export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, vencidos = urlDoBanco({ raiz }) ? (quando) => avisarVencidos({ registro: registroNoBanco(bancoPreguicoso({ raiz })), raiz, agora: quando }) : undefined, delegacoes = () => varrerTodos(raiz), permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }), esteiraLimpeza = urlDoBanco({ raiz }) ? esteiraLimpezaDoTimer(raiz) : undefined, whatsappPessoal = urlDoBanco({ raiz }) ? { manter: () => manterServico(raiz), limpar: limparDoTimer(bancoPreguicoso({ raiz })) } : undefined }) {
   const erros = [];
   const passo = async (nome, fn, valorSeFalhar) => {
     try {
@@ -438,6 +440,8 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
   if (lenta && esteiraLimpeza && moduloLigado("desenvolvedor", raiz)) await passo("esteira-limpeza", () => esteiraLimpeza(agora));
   const resultado = lenta ? await passo("sync", () => sync({ raiz, agora }), { status: "erro" }) : { status: "limpo", commits: [], retidos: [], alertas: [] };
   if (lenta) await passo("busca", busca);
+  if (rapida && whatsappPessoal) await passo("whatsapp-pessoal", () => whatsappPessoal.manter());
+  if (lenta && whatsappPessoal) await passo("whatsapp-pessoal-limpar", () => whatsappPessoal.limpar(agora));
   if (lenta && limpeza) await passo("limpeza", limpeza);
   if (rapida && rotinas) await passo("retomar", () => rotinas.retomar(perguntar));
   // Pedido de colaborador que o dono deixou vencer: a pessoa recebe o aviso uma vez (ops/aprovacao/retomar-pedido.mjs).
