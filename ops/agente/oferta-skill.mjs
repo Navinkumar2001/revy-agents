@@ -9,8 +9,8 @@ const PAINEL_RE = /^agent:[^:]+:explicit:[^:]+$/;
 
 export function regraDaOferta(pessoa) {
   return `## Guardar como skill
-Ao terminar uma tarefa, ofereça guardá-la como skill, com esta frase no fim da resposta: "${FRASE_OFERTA}". Ofereça só se:
-- a tarefa levou 5 ou mais chamadas de ferramenta, terminou sem erro e você não seguiu nenhuma skill nela; ou
+Ao terminar uma tarefa, ofereça guardá-la como skill: a última linha da resposta final é, sozinha, "${FRASE_OFERTA}" (depois de entregar o que a pessoa pediu, sem substituir a resposta). Esta oferta faz parte da resposta e vale mais que a vontade de ser breve. Ofereça só se:
+- a tarefa levou 5 ou mais chamadas de ferramenta (cada leitura de arquivo, busca ou consulta conta), terminou sem erro e você não abriu nenhuma skill nela; ou
 - a pessoa disse que o pedido se repete ("de novo", "toda semana", "como da outra vez"). Depois de uma tarefa de 5 ou mais chamadas, você pode procurar o mesmo pedido nas conversas anteriores com brain_${pessoa}__buscar (onde: "conversas"); em tarefa curta, não procure.
 Ofereça no máximo uma vez nesta conversa. Não ofereça se as anotações da pessoa disserem que ela não quer skill para algo parecido.
 Se ela disser sim, escreva o SKILL.md completo, com 2 a 5 casos, e chame brain_${pessoa}__propor_skill.`;
