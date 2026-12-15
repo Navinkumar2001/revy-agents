@@ -65,8 +65,9 @@ export function filaNoBanco(abrirBanco) {
       if (!rotinas?.length) return 0;
       return (await q("update rotina_itens set estado = 'fila' where estado = 'rodando' and rotina = any($1)", [rotinas])).rowCount;
     },
-    async devolverTravados({ agora, idadeMs }) {
-      return (await q("update rotina_itens set estado = 'fila' where estado = 'rodando' and comecou <= $1", [agora - idadeMs])).rowCount;
+    async devolverTravados({ agora, idadeMs, rotinas }) {
+      if (!rotinas?.length) return 0;
+      return (await q("update rotina_itens set estado = 'fila' where estado = 'rodando' and comecou <= $1 and rotina = any($2)", [agora - idadeMs, rotinas])).rowCount;
     },
     async ultimas(rotina, n) {
       const r = await q("select item, dados, estado, motivo, terminou from rotina_itens where rotina = $1 and estado = any($2) order by terminou desc, item limit $3", [rotina, ESTADOS_FINAIS, n]);
@@ -136,7 +137,7 @@ export function filaEmMemoria() {
       return n;
     },
     async devolverRodando({ rotinas }) { return rotinas?.length ? devolver((l) => rotinas.includes(l.rotina)) : 0; },
-    async devolverTravados({ agora, idadeMs }) { return devolver((l) => l.comecou !== null && l.comecou <= agora - idadeMs); },
+    async devolverTravados({ agora, idadeMs, rotinas }) { return rotinas?.length ? devolver((l) => rotinas.includes(l.rotina) && l.comecou !== null && l.comecou <= agora - idadeMs) : 0; },
     async ultimas(rotina, n) {
       return [...itens.values()].filter((l) => l.rotina === rotina && ESTADOS_FINAIS.includes(l.estado))
         .sort((a, b) => b.terminou - a.terminou || (a.item < b.item ? -1 : a.item > b.item ? 1 : 0)).slice(0, n)

@@ -241,3 +241,12 @@ test("versão muda com gatilho e não muda as rotinas de horário", () => {
   // a ordem das chaves do gatilho não muda a versão
   assert.equal(versaoDaRotina(ev), versaoDaRotina({ ...ev, gatilho: { consulta: "a", alvo: "prs", tipo: "github" } }));
 });
+
+test("a contagem de sins não libera rotina de evento; a de horário libera; a liberação manual vale nas duas", () => {
+  const cheia = { arriscadas: { [EMAIL]: EXECUCOES_COM_SIM } };
+  assert.equal(decidirNaRotina(aprovado(cheia), EMAIL, {}), "passa");
+  const evento = { ...base, gatilho: { tipo: "github", alvo: "prs", consulta: "is:open" } };
+  const deEvento = (extra) => ({ ...evento, acoes: [EMAIL], versao: versaoDaRotina(evento), arriscadas: {}, liberadas: [], ...extra });
+  assert.equal(decidirNaRotina(deEvento(cheia), EMAIL, {}), "pedir");
+  assert.equal(decidirNaRotina(deEvento({ ...cheia, liberadas: [EMAIL] }), EMAIL, {}), "passa");
+});

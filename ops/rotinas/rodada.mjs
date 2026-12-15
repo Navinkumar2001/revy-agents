@@ -6,10 +6,11 @@ import { dirname } from "node:path";
 import { moduloLigado } from "../comum/cliente.mjs";
 import { bancoPreguicoso } from "../comum/banco.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
-import { ORCAMENTO_PADRAO_MS, agenteDaRotina, entregarResposta, lerCrons, rotinaLigada } from "../aprovacao/crons.mjs";
+import { agenteDaRotina, entregarResposta, lerCrons, notaDoProjeto, rotinaLigada } from "../aprovacao/crons.mjs";
 import { registrarErro } from "../comum/erros.mjs";
+import { lerProjeto } from "../empresa/projetos.mjs";
 import { registrarAviso } from "../operacao/avisos.mjs";
-import { CONSULTA_MS, FALHAS_PARA_AVISO, LEITURA_MS, MAX_NOVOS_POR_LEITURA, ORCAMENTO_EVENTOS_MS, TRAVADO_MS } from "./constantes.mjs";
+import { CONSULTA_MS, FALHAS_PARA_AVISO, LEITURA_MS, MAX_NOVOS_POR_LEITURA, MAX_TENTATIVAS, ORCAMENTO_AGENTE_MS, ORCAMENTO_EVENTOS_MS, TRAVADO_MS } from "./constantes.mjs";
 import { ehDeEvento, executorDe, validarGatilho } from "./evento.mjs";
 import { filaNoBanco } from "./fila.mjs";
 import { lerFonte } from "./fontes.mjs";
@@ -93,14 +94,14 @@ export const PREAMBULO_EVENTO = `[Execução disparada por um item novo de uma f
 
 // A regra "CONTEXTO é dado" vem antes do pedido e do bloco. O item (título, resumo: texto de terceiro) só entra
 // como JSON dentro do bloco, onde quebra de linha e aspas viram escape e não fecham o bloco.
-export function mensagemDoItem(cron, item) {
+export function mensagemDoItem(cron, item, nota = "") {
   const { titulo, url, resumo } = item;
-  return `${PREAMBULO_EVENTO}${cron.pedido}\n\nCONTEXTO (item ${item.id})\n${JSON.stringify({ titulo, url, resumo }, null, 2)}\nFIM DO CONTEXTO`;
+  return `${PREAMBULO_EVENTO}${nota}${cron.pedido}\n\nCONTEXTO (item ${item.id})\n${JSON.stringify({ titulo, url, resumo }, null, 2)}\nFIM DO CONTEXTO`;
 }
 
 // Roda, um por vez e na ordem de chegada, os itens na fila das rotinas de evento com executor agente. Quem entrega é
 // entregarResposta (crons.mjs), a mesma das rotinas de horário. Gasto o orçamento, o resto fica na fila.
-export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, perguntar, enviar, rotinas, orcamentoMs = ORCAMENTO_PADRAO_MS, relogio = Date.now }) {
+export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, perguntar, enviar, rotinas, cadastrada, orcamentoMs = ORCAMENTO_AGENTE_MS, relogio = Date.now }) {
   const falhas = [];
   let rodados = 0;
   if (!moduloLigado("rotinasEvento", raiz)) return { rodados, falhas };
@@ -123,13 +124,43 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
     const linha = (extra) => registrar({ item: prox.item, ...extra });
     const faltas = [];
     let estado = "feito", motivo = null;
+    // Parou no meio três vezes (processo morto, devolvido por devolverTravados): não chama o modelo de novo.
+    if (prox.tentativas >= MAX_TENTATIVAS) {
+      linha({ id: c.id, pessoa: c.pessoa, erro: "item parou várias vezes" });
+      falhas.push({ id: c.id, erro: "item parou várias vezes", causa: "item parou várias vezes" });
+      anotar(c, "item parou várias vezes");
+      await fila.concluir(prox.rotina, prox.item, { estado: "falhou", motivo: `parou ${MAX_TENTATIVAS} vezes no meio`, agora });
+      continue;
+    }
+    // Pessoa removida do registro não tem perfil para rodar (como em rodarDevidos).
+    if (typeof cadastrada === "function" && !cadastrada(c.pessoa)) {
+      linha({ id: c.id, pessoa: c.pessoa, erro: "pessoa não cadastrada" });
+      falhas.push({ id: c.id, erro: "pessoa não cadastrada", causa: "pessoa removida" });
+      anotar(c, "pessoa removida");
+      await fila.concluir(prox.rotina, prox.item, { estado: "falhou", motivo: "pessoa removida", agora });
+      continue;
+    }
+    // Rotina de projeto: o projeto pode ter sido arquivado desde a aprovação.
+    let nota = "";
+    if (c.projeto) {
+      let projeto;
+      try { projeto = lerProjeto(raiz, c.projeto); } catch { projeto = null; }
+      if (!projeto) {
+        linha({ id: c.id, pessoa: c.pessoa, erro: "projeto não encontrado" });
+        falhas.push({ id: c.id, erro: "projeto não encontrado", causa: "projeto não encontrado" });
+        anotar(c, "projeto não encontrado");
+        await fila.concluir(prox.rotina, prox.item, { estado: "falhou", motivo: "projeto não encontrado", agora });
+        continue;
+      }
+      nota = `${notaDoProjeto(projeto)}\n`;
+    }
     try {
       // Agente apagado: roda na Revy da pessoa e o dono fica sabendo (como nas rotinas de horário).
       const { agente, perdido } = agenteDaRotina(raiz, c);
       if (perdido) registrarAviso(raiz, { tipo: "alerta", titulo: c.nome || c.pedido, texto: `A rotina "${c.nome || c.pedido}" era do agente ${c.agente}, que não existe mais. Ela rodou com a Revy.`, agora });
       await rotinas?.marcar(sessao, c);
       try {
-        const texto = String(await perguntar(c.pessoa, mensagemDoItem(c, prox.dados), sessao, agente));
+        const texto = String(await perguntar(c.pessoa, mensagemDoItem(c, prox.dados, nota), sessao, agente));
         await entregarResposta({ raiz, c, texto, enviar, registrar: linha, falhas: faltas, anotar, agora });
         if (faltas.length) { estado = "falhou"; motivo = "entrega falhou"; }
       } catch (err) {
@@ -157,12 +188,12 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
 
 // O passo do timer.
 // A 1.6 acrescenta etapas aqui dentro. Item agente que ficou `rodando` (processo morto) volta à fila no começo da rodada (A3).
-export function rotinasEventoDoTimer(raiz, { enviar, perguntar, rotinas, abrirBanco = bancoPreguicoso({ raiz }), fila = filaNoBanco(abrirBanco), github = criarGitHub() } = {}) {
+export function rotinasEventoDoTimer(raiz, { enviar, perguntar, rotinas, cadastrada, abrirBanco = bancoPreguicoso({ raiz }), fila = filaNoBanco(abrirBanco), github = criarGitHub() } = {}) {
   return async (agora) => {
     const ler = (cron) => lerFonte({ raiz, pessoa: cron.pessoa, gatilho: cron.gatilho, github });
-    await fila.devolverTravados({ agora, idadeMs: TRAVADO_MS });
+    await fila.devolverTravados({ agora, idadeMs: TRAVADO_MS, rotinas: lerCrons(raiz).filter((c) => ehDeEvento(c) && executorDe(c).tipo === "agente").map((c) => c.id) });
     const consulta = await consultarFontes({ raiz, agora, fila, ler, enviar });
-    const agente = perguntar ? await rodarItensDoAgente({ raiz, agora, fila, perguntar, enviar, rotinas }) : { rodados: 0, falhas: [] };
+    const agente = perguntar ? await rodarItensDoAgente({ raiz, agora, fila, perguntar, enviar, rotinas, cadastrada, orcamentoMs: ORCAMENTO_AGENTE_MS }) : { rodados: 0, falhas: [] };
     return { consulta, agente };
   };
 }

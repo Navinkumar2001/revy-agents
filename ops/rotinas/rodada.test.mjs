@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { arquivoCrons, arquivoCronsLog } from "../comum/caminhos.mjs";
-import { CONSULTA_MS, MAX_NOVOS_POR_LEITURA } from "./constantes.mjs";
+import { CONSULTA_MS, MAX_NOVOS_POR_LEITURA, ORCAMENTO_AGENTE_MS } from "./constantes.mjs";
 import { filaEmMemoria } from "./fila.mjs";
 import { PREAMBULO_EVENTO, consultarFontes, mensagemDoItem, rodarItensDoAgente, rotinasEventoDoTimer } from "./rodada.mjs";
 
@@ -299,4 +299,72 @@ test("o passo do timer devolve o item travado, consulta e roda os itens", async 
   const r = await passo(1 + 20 * 60_000);
   assert.equal(feitos.length, 1);
   assert.equal(r.agente.rodados, 1);
+});
+
+// --- rodada de correção 1 ---
+test("devolverTravados no passo só devolve item de rotina com executor agente", async () => {
+  const raiz = montar([cron(), cron({ id: "cc", executor: { tipo: "claude-code", conta: "x", repo: "a/b" } })]);
+  const fila = filaEmMemoria();
+  await fila.registrar("r1", [item(1)], { estado: "fila", agora: 1 });
+  await fila.registrar("cc", [item(2)], { estado: "fila", agora: 1 });
+  await fila.tomar("r1", "a/b#1", 1);
+  await fila.tomar("cc", "a/b#2", 1);
+  const passo = rotinasEventoDoTimer(raiz, { enviar: async () => {}, perguntar: async () => "ok", fila, github: { buscar: async () => [] } });
+  await passo(1 + 20 * 60_000);
+  assert.equal(await fila.tomar("cc", "a/b#2", 9), false); // continua rodando
+  assert.equal((await fila.ultimas("r1", 1))[0].item, "a/b#1"); // o do agente voltou e rodou
+});
+
+test("o passo do timer usa o orçamento do agente: o item que não coube fica na fila", async () => {
+  const raiz = montar([cron()]);
+  const fila = filaEmMemoria();
+  await fila.registrar("r1", [item(1), item(2)], { estado: "fila", agora: 1 });
+  const antes = Date.now;
+  let t = 0;
+  Date.now = () => t;
+  try {
+    const passo = rotinasEventoDoTimer(raiz, { enviar: async () => {}, perguntar: async () => { t += ORCAMENTO_AGENTE_MS; return "ok"; }, fila, github: { buscar: async () => [] } });
+    const r = await passo(1000);
+    assert.equal(r.agente.rodados, 1);
+  } finally { Date.now = antes; }
+  assert.equal((await fila.proximo(["r1"], 9e9)).item, "a/b#2");
+});
+
+test("pessoa removida do registro: item falhou, log, sem chamar o modelo", async () => {
+  const { raiz, fila } = await comItens([cron()], { r1: [item(1)] });
+  let chamou = false;
+  const r = await rodarItensDoAgente({ raiz, ...base, fila, cadastrada: () => false, perguntar: async () => { chamou = true; return "x"; }, enviar: async () => {} });
+  assert.equal(chamou, false);
+  assert.equal(r.falhas[0].causa, "pessoa removida");
+  assert.ok(log(raiz).some((x) => x.erro === "pessoa não cadastrada"));
+  const u = (await fila.ultimas("r1", 1))[0];
+  assert.deepEqual([u.estado, u.motivo], ["falhou", "pessoa removida"]);
+});
+
+test("rotina de projeto: a nota do projeto entra e projeto arquivado falha o item", async () => {
+  const { raiz, fila } = await comItens([cron({ projeto: "obra-alfa" })], { r1: [item(1), item(2)] });
+  mkdirSync(join(raiz, "Projects/obra-alfa"), { recursive: true });
+  writeFileSync(join(raiz, "Projects/obra-alfa/projeto.json"), JSON.stringify({ nome: "Obra Alfa", skills: [] }));
+  const msgs = [];
+  await rodarItensDoAgente({ raiz, ...base, fila, perguntar: async (p, t) => { msgs.push(t); return "ok"; }, enviar: async () => {}, orcamentoMs: 1e9, relogio: (() => { let n = 0; return () => (n++ > 1 ? 1e12 : 0); })() });
+  assert.equal(msgs.length, 1);
+  assert.match(msgs[0], /\[Rotina do projeto "Obra Alfa" \(Projects\/obra-alfa\/\)/);
+  assert.ok(msgs[0].indexOf("Rotina do projeto") < msgs[0].indexOf("revisar"));
+  writeFileSync(join(raiz, "Projects/obra-alfa/projeto.json"), "{");
+  const { rmSync } = await import("node:fs");
+  rmSync(join(raiz, "Projects/obra-alfa"), { recursive: true });
+  const r = await rodarItensDoAgente({ raiz, ...base, fila, perguntar: async () => { msgs.push("x"); return "ok"; }, enviar: async () => {} });
+  assert.equal(r.falhas[0].causa, "projeto não encontrado");
+  assert.equal(msgs.length, 1);
+  assert.equal((await fila.ultimas("r1", 5)).find((u) => u.item === "a/b#2").motivo, "projeto não encontrado");
+});
+
+test("item que já parou 3 vezes falha sem chamar o modelo", async () => {
+  const { raiz, fila } = await comItens([cron()], { r1: [item(1)] });
+  for (let i = 0; i < 3; i++) { await fila.tomar("r1", "a/b#1", i); await fila.devolverTravados({ agora: 1e9, idadeMs: 1, rotinas: ["r1"] }); }
+  let chamou = false;
+  await rodarItensDoAgente({ raiz, ...base, fila, perguntar: async () => { chamou = true; return "x"; }, enviar: async () => {} });
+  assert.equal(chamou, false);
+  const u = (await fila.ultimas("r1", 1))[0];
+  assert.deepEqual([u.estado, u.motivo], ["falhou", "parou 3 vezes no meio"]);
 });

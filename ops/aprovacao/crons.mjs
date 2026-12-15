@@ -79,7 +79,7 @@ const FAIXAS = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
 
 // A nota que abre a rotina de um projeto, no mesmo estilo da nota do painel: o agente precisa
 // saber de qual projeto é a tarefa e onde estão as instruções, os arquivos e a memória.
-function notaDoProjeto(p) {
+export function notaDoProjeto(p) {
   const skills = p.skills.length ? ` Skills do projeto: ${p.skills.map((s) => `\`${s}\``).join(", ")}. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta do brain.` : "";
   return `[Rotina do projeto "${p.nome}" (Projects/${p.slug}/). Leia Projects/${p.slug}/INSTRUCOES.md e use os arquivos em Projects/${p.slug}/arquivos/.${skills} Fatos novos vão por brain__propor para Projects/${p.slug}/MEMORY.md.]`;
 }

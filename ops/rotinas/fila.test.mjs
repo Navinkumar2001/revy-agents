@@ -72,7 +72,8 @@ const casos = {
     await f.registrar("r1", [item("a"), item("b")], { estado: "fila", agora: 1 });
     await f.tomar("r1", "a", 1000);
     await f.tomar("r1", "b", 5000);
-    assert.equal(await f.devolverTravados({ agora: 5500, idadeMs: 4000 }), 1);
+    assert.equal(await f.devolverTravados({ agora: 5500, idadeMs: 4000, rotinas: [] }), 0);
+    assert.equal(await f.devolverTravados({ agora: 5500, idadeMs: 4000, rotinas: ["r1"] }), 1);
     assert.equal((await f.proximo(["r1"], 6000)).item, "a");
     assert.equal(await f.tomar("r1", "b", 6000), false);
   },

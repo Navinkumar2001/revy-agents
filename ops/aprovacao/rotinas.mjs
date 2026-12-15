@@ -94,7 +94,8 @@ function daVersao(cron) {
 const canonica = (v, tool) => { const t = nomeComum(tool).toLowerCase(); return v.acoes.find((a) => a.toLowerCase() === t) ?? nomeComum(tool); };
 const naLista = (v, tool) => v.acoes.some((a) => a.toLowerCase() === nomeComum(tool).toLowerCase());
 
-const liberada = (v, tool) => v.liberadas.includes(tool) || (Number(v.contagem[tool]) || 0) >= EXECUCOES_COM_SIM;
+// A contagem não libera rotina de evento (com `gatilho`): a entrada é texto de terceiro. Só a liberação manual vale.
+const liberada = (v, tool, cron) => v.liberadas.includes(tool) || (!cron?.gatilho && (Number(v.contagem[tool]) || 0) >= EXECUCOES_COM_SIM);
 
 // "passa", "pular" ou "pedir" (fluxo normal de aprovação). Só é chamada para tool que precisaria de "sim".
 export function decidirNaRotina(cron, toolName, params) {
@@ -106,7 +107,7 @@ export function decidirNaRotina(cron, toolName, params) {
   // Arriscada pede "sim" nas EXECUCOES_COM_SIM primeiras; depois da quinta aprovada passa sozinha
   // (decisão do dono em 23 out 2026). A liberação manual continua valendo.
   if (nivelDeRisco(toolName, params) !== "alto") return "passa";
-  if (!liberada(v, tool)) return "pedir";
+  if (!liberada(v, tool, cron)) return "pedir";
   return destinatariosNovos(cron, toolName, params).length ? "pedir" : "passa";
 }
 
@@ -186,7 +187,7 @@ export function detalheDaRotina(cron) {
     projeto: cron.projeto ?? null,
     acoes: v.acoes.map((tool) => {
       const arriscada = ehArriscada(tool) || Object.hasOwn(v.contagem, tool);
-      return { tool, sim: !arriscada ? "nao" : liberada(v, tool) ? "liberada" : "pede", aprovadas: Number(v.contagem[tool]) || 0, destinatarios: v.destinatarios[tool] ?? [] };
+      return { tool, sim: !arriscada ? "nao" : liberada(v, tool, cron) ? "liberada" : "pede", aprovadas: Number(v.contagem[tool]) || 0, destinatarios: v.destinatarios[tool] ?? [] };
     }),
     // Lista aprovada para outra versão (horário ou pedido mudou): as ações são puladas até novo "sim".
     versaoMudou: typeof cron.versao === "string" && cron.versao !== versaoDaRotina(cron),
