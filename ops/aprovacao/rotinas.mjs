@@ -20,7 +20,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { destinatariosDe, ehArriscada, nivelDeRisco } from "./aprovacao.mjs";
+import { destinatariosDe, ehArriscada, estavel, nivelDeRisco } from "./aprovacao.mjs";
 import { eDeUmaVez, lerCrons, validarHorario } from "./crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { arquivoCrons } from "../comum/caminhos.mjs";
@@ -71,7 +71,9 @@ export function riscosDaRotina({ acoes = [], enviaPara = [] } = {}) {
 }
 
 // O que define a rotina para o dono: mudou isto, a aprovação das ações não vale mais.
-export function versaoDaRotina({ horario, pedido, enviaPara = [], projeto = null, agente = null }) {
+export function versaoDaRotina({ horario, pedido, enviaPara = [], projeto = null, agente = null, gatilho = null, executor = null, entrega = null }) {
+  // Rotina de evento: o gatilho, o executor e a entrega também definem o que o dono aprovou.
+  if (gatilho) return createHash("sha256").update(estavel(["evento", gatilho, executor, entrega ?? null, pedido, enviaPara, projeto ?? null, agente ?? null])).digest("hex").slice(0, 16);
   // O agente só entra na conta quando existe: a versão das rotinas de antes não muda.
   return createHash("sha256").update(JSON.stringify(agente ? [horario, pedido, enviaPara, projeto ?? null, agente] : [horario, pedido, enviaPara, projeto ?? null])).digest("hex").slice(0, 16);
 }

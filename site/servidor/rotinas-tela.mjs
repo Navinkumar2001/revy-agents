@@ -107,7 +107,7 @@ function linhaDoDia(execucoes, grupos, ligada, agora) {
 }
 
 export function estadoRotinas(raiz, { agora = Date.now() } = {}) {
-  const crons = lerLista(raiz).filter(valida);
+  const crons = lerLista(raiz).filter(valida).filter((c) => !c.gatilho); // rotina de evento só aparece na tela depois da entrega 5
   const registro = lerPessoas(raiz);
   const log = gruposDoLog(raiz);
   const dia = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO }).format(new Date(agora));

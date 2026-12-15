@@ -337,3 +337,10 @@ test('horário que o descritor não sabe dizer: Rotinas e Mapa mandam personaliz
   assert.equal(mapa.find((c) => c.id === 'r9').personalizado, true);
   assert.equal('personalizado' in mapa.find((c) => c.id === 'r1'), false);
 });
+
+test('estadoRotinas não lista rotina de evento', (t) => {
+  const crons = [...CRONS, { id: 'ev', pessoa: 'ana', pedido: 'p', enviaPara: [], gatilho: { tipo: 'github', alvo: 'prs', consulta: 'x' } }];
+  const ids = estadoRotinas(ws(t, { crons }), { agora: AGORA }).rotinas.map((r) => r.id);
+  assert.equal(ids.includes('ev'), false);
+  assert.deepEqual(ids, ['r1', 'r2', 'r3', 'r4', 'r5']);
+});

@@ -326,7 +326,8 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
   const anotar = (c, erro) => registrarErro(raiz, { pessoa: /^[a-z][a-z0-9-]*$/.test(c.pessoa) ? c.pessoa : null, origem: "cron", tipo: "cron", frase: erro, agora });
   // Horário inválido (entrada antiga ou editada à mão) falha só aquele cron.
   const lista = [];
-  const todos = lerCrons(raiz).filter(rotinaLigada);
+  // Rotina de gatilho não tem horário: quem a roda é o passo rotinas-evento do timer.
+  const todos = lerCrons(raiz).filter(rotinaLigada).filter((c) => !c.gatilho);
   // Os adiados da rodada anterior vão primeiro; quem também casou na janela nova roda uma vez só.
   lista.push(...todos.filter((c) => pendentes.includes(c.id)));
   for (const c of todos) {
@@ -443,7 +444,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const [comando, arg] = args;
   try {
     if (comando === "listar") {
-      for (const c of lerCrons(raiz)) console.log([c.id, c.horario, c.pessoa, c.enviaPara?.length ? c.enviaPara.join(",") : c.pessoa, c.pedido, ...(c.ligada === false ? ["desligada"] : [])].join("\t"));
+      for (const c of lerCrons(raiz)) console.log([c.id, c.horario ?? "evento", c.pessoa, c.enviaPara?.length ? c.enviaPara.join(",") : c.pessoa, c.pedido, ...(c.ligada === false ? ["desligada"] : [])].join("\t"));
     } else if (comando === "remover" && arg) {
       removerCron(raiz, arg);
       console.log(`cron ${arg} removido`);

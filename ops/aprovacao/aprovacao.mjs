@@ -201,7 +201,7 @@ export function nivelDeRisco(toolName, params = {}) {
 }
 
 // JSON com chaves em ordem: a mesma chamada dá o mesmo hash.
-function estavel(v) {
+export function estavel(v) {
   if (Array.isArray(v)) return `[${v.map(estavel).join(",")}]`;
   if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${estavel(v[k])}`).join(",")}}`;
   return JSON.stringify(v ?? null);

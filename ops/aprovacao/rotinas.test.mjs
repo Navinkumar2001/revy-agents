@@ -229,3 +229,15 @@ test("mudarHorarioDaRotina: horário inválido, id que não existe e lembrete de
   assert.throws(() => mudarHorarioDaRotina(r, "l1", "0 9 * * *"), /lembrete de uma vez muda pela conversa/);
   assert.equal(arquivo(r), antes);
 });
+
+test("versão muda com gatilho e não muda as rotinas de horário", () => {
+  const horario = { horario: "0 8 * * *", pedido: "p", enviaPara: [] };
+  assert.equal(versaoDaRotina(horario), "3fe8d9ca082f0f87"); // valor de antes da entrega de rotina por evento
+  const ev = { pedido: "p", enviaPara: [], gatilho: { tipo: "github", alvo: "prs", consulta: "a" } };
+  assert.notEqual(versaoDaRotina(ev), versaoDaRotina(horario));
+  assert.notEqual(versaoDaRotina(ev), versaoDaRotina({ ...ev, gatilho: { ...ev.gatilho, consulta: "b" } }));
+  assert.notEqual(versaoDaRotina(ev), versaoDaRotina({ ...ev, executor: { tipo: "claude-code", conta: "c", repo: "a/b" } }));
+  assert.notEqual(versaoDaRotina(ev), versaoDaRotina({ ...ev, entrega: { x: 1 } }));
+  // a ordem das chaves do gatilho não muda a versão
+  assert.equal(versaoDaRotina(ev), versaoDaRotina({ ...ev, gatilho: { consulta: "a", alvo: "prs", tipo: "github" } }));
+});
