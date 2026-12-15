@@ -15,7 +15,7 @@ import { registrarAviso } from "../operacao/avisos.mjs";
 import { CONSULTA_MS, FALHAS_PARA_AVISO, LEITURA_MS, MAX_NOVOS_POR_LEITURA, MAX_TENTATIVAS, ORCAMENTO_AGENTE_MS, ORCAMENTO_EVENTOS_MS, TRAVADO_MS } from "./constantes.mjs";
 import { ehDeEvento, executorDe, validarEntrega, validarGatilho } from "./evento.mjs";
 import { filaNoBanco } from "./fila.mjs";
-import { lerFonte } from "./fontes.mjs";
+import { lerFonte, repoDaBusca } from "./fontes.mjs";
 import { criarGitHub } from "./github.mjs";
 
 const hora = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
@@ -218,7 +218,7 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
 // Item agente que ficou `rodando` (processo morto) volta à fila no começo da rodada (A3).
 export function rotinasEventoDoTimer(raiz, { enviar, perguntar, rotinas, cadastrada, abrirBanco = bancoPreguicoso({ raiz }), fila = filaNoBanco(abrirBanco), registro = registroNoBanco(abrirBanco), github = criarGitHub() } = {}) {
   return async (agora) => {
-    const ler = (cron) => lerFonte({ raiz, pessoa: cron.pessoa, gatilho: cron.gatilho, github });
+    const ler = (cron) => lerFonte({ raiz, pessoa: cron.pessoa, gatilho: cron.gatilho, github, soDoRepo: repoDaBusca(cron) });
     await fila.devolverTravados({ agora, idadeMs: TRAVADO_MS, rotinas: lerCrons(raiz).filter((c) => ehDeEvento(c) && executorDe(c).tipo === "agente").map((c) => c.id) });
     // O "sim" do dono às vezes já chegou: os itens de antes entram na fila antes da consulta e da rodada do agente.
     await liberarAtrasados({ registro, fila, agora });

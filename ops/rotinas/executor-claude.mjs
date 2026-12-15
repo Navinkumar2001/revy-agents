@@ -173,6 +173,8 @@ export function criarExecutorDeRotinas({
       mkdirSync(cabeca, { recursive: true });
       const entrega = c.entrega === undefined || c.entrega === null ? null : Object.hasOwn(porEntrega, c.entrega) ? porEntrega[c.entrega] : undefined;
       if (entrega === undefined) throw new Error("entrega desconhecida");
+      // O token antes do preparar: um aviso que a entrega manda já no preparar (A5) sai mascarado com ele também.
+      token = await tokenDoServidor({ executar });
       const ctx = {
         cron: c, id: prox.item, dados: prox.dados, raiz, pessoa: c.pessoa, github, registro,
         execucao: { id, sessao, cabeca, conta: executor.conta, repo: executor.repo, tentativas: prox.tentativas + 1 },
@@ -181,14 +183,17 @@ export function criarExecutorDeRotinas({
       const prep = entrega ? ((await entrega.preparar(ctx)) ?? {}) : {};
       if (prep.pular) {
         concluir = { estado: prep.pular.estado === "feito" ? "feito" : "falhou", motivo: umaLinha(prep.pular.motivo, 120) || null };
-        log({ id: c.id, item: prox.item, entregue: false, motivo: concluir.motivo });
+        log({ id: c.id, item: prox.item, entregue: prep.pular.entregue === true, motivo: concluir.motivo });
         return;
+      }
+      // O que a entrega quer lembrar numa reexecução (o review manual, por exemplo). Sem isso gravado, não roda.
+      if (prep.anotar && typeof prep.anotar === "object") {
+        if (!(await fila.anotarEntrega(prox.rotina, prox.item, prep.anotar))) throw new Error("não gravei o estado do item");
       }
       const repoTravado = executor.repo.toLowerCase() === REPO_TRAVADO.toLowerCase();
       pasta = await garantirClone({ nome: pastaDoRepo(executor.repo, { donos: lerCliente(raiz).esteira?.donosMain ?? [] }), repo: executor.repo, reposDir, executar, repoTravado, card: true });
       const base = prep.base ?? (await github.baseDoRepo(executor.repo));
       await prepararBase({ pasta, base, destino, repoTravado, executar });
-      token = await tokenDoServidor({ executar });
       const texto = entrega ? await entrega.pedido(ctx, prep.estado) : mensagemDoItem(c, prox.dados);
       const doPreparar = Object.fromEntries(["repo", "pr"].filter((k) => typeof prep.hookArgs?.[k] === "string").map((k) => [k, prep.hookArgs[k]]));
       const hookArgs = { entrada: c.pessoa, sessao, cron: c.id, ...alvoDoItem(prox.dados), ...doPreparar };

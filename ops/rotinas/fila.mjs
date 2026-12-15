@@ -64,6 +64,11 @@ export function filaNoBanco(abrirBanco) {
     async adiar(rotina, item, { retomarEm, motivo = null }) {
       await q("update rotina_itens set estado = 'fila', retomar_em = $3, motivo = $4 where rotina = $1 and item = $2", [rotina, item, retomarEm, motivo]);
     },
+    // Estado da entrega guardado no item (`dados.entrega`), para a reexecução saber o que a execução anterior viu.
+    async anotarEntrega(rotina, item, campos) {
+      const r = await q("update rotina_itens set dados = jsonb_set(dados, '{entrega}', coalesce(dados->'entrega', '{}'::jsonb) || $3::jsonb) where rotina = $1 and item = $2 returning item", [rotina, item, JSON.stringify(campos)]);
+      return r.rows.length > 0;
+    },
     async marcarAvisoDeEspera(rotina, item) {
       return (await q("update rotina_itens set avisado_espera = true where rotina = $1 and item = $2 and not avisado_espera returning item", [rotina, item])).rows.length > 0;
     },
@@ -138,6 +143,12 @@ export function filaEmMemoria() {
     async adiar(rotina, item, { retomarEm, motivo = null }) {
       const l = itens.get(chave(rotina, item));
       if (l) Object.assign(l, { estado: "fila", retomarEm, motivo });
+    },
+    async anotarEntrega(rotina, item, campos) {
+      const l = itens.get(chave(rotina, item));
+      if (!l) return false;
+      l.dados.entrega = { ...(l.dados.entrega ?? {}), ...structuredClone(campos) };
+      return true;
     },
     async marcarAvisoDeEspera(rotina, item) {
       const l = itens.get(chave(rotina, item));

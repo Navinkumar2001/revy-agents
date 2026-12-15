@@ -4,7 +4,7 @@
 // e avisa o dono pelo Telegram, em texto cru. Título, descrição, diff, arquivos e comentários da PR são texto de terceiro.
 import { closeSync, constants, lstatSync, mkdirSync, openSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { dentroDeEstado } from "../comum/util.mjs";
+import { dentroDeEstado, gravarAtomico, lerJson } from "../comum/util.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { repoValido } from "../esteira/config.mjs";
 import { MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO } from "./constantes.mjs";
@@ -16,6 +16,8 @@ const MAX_TITULO = 200, MAX_AUTOR = 60, MAX_CAMINHO = 200, MAX_SEM_RASCUNHO = 15
 // Modo 120000 = link simbólico no git, em qualquer linha de modo do cabeçalho do diff (novo, apagado, trocado ou alterado).
 const MODO_LINK = /^(?:new file mode|deleted file mode|old mode|new mode) 120000\r?$|^index [0-9a-f]+\.\.[0-9a-f]+ 120000\r?$/m;
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
+// Rotinas já avisadas de que PR de outro repositório fica de fora (uma vez por rotina e repo).
+const avisosDeOutroRepo = (raiz) => join(raiz, "estado", "rotinas-review-avisos.json");
 
 export const PEDIDO_DO_REVIEW = `Task: review the GitHub pull request described in the CONTEXTO block below (fields "repo" and "numero"). Do not change any file.
 - Your working directory is a checkout of the PR's base branch, not of the PR. The PR's version of the changed files is under <pastaDaCabeca>/arquivos/ and its diff is in <pastaDaCabeca>/pr.diff (pastaDaCabeca is in the CONTEXTO block); \`gh pr diff <numero> --repo <repo>\` shows the same diff.
@@ -49,8 +51,9 @@ const umaLinha = (s, max) => cortar(String(s ?? "").replace(/[\p{Cf}]/gu, "").re
 export function avisoDoReview({ numero, autor, url, comentarios = [], corpo = "", rodape }) {
   const k = comentarios.length;
   const topo = [`PR #${numero} de ${umaLinha(autor, MAX_AUTOR)}: ${k} ${k === 1 ? "comentário" : "comentários"}`];
+  // Com prefixo: o corpo vem do modelo, que leu a PR, e sem rótulo pareceria texto do motor.
   const resumo = umaLinha(corpo, MAX_TEXTO_COMENTARIO);
-  if (resumo) topo.push(resumo);
+  if (resumo) topo.push(`Resumo: ${resumo}`);
   const fim = [umaLinha(url, 300), umaLinha(rodape, 300)].filter(Boolean);
   const linhas = [];
   for (const c of comentarios.slice(0, MAX_COMENTARIOS_NO_AVISO)) {
@@ -173,9 +176,23 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
       const repo = repoValido(g?.slug);
       const numero = g?.numero;
       if (!repo || repo !== g.slug || !Number.isInteger(numero) || numero < 1) return pular("falhou", "item sem PR válida");
-      if (repo.toLowerCase() !== String(ctx.execucao?.repo ?? "").toLowerCase()) return pular("falhou", "a PR é de outro repositório que o da rotina");
-      const cabeca = ctx.execucao?.cabeca;
       const raiz = raizFixa ?? ctx.raiz;
+      const daRotina = String(ctx.execucao?.repo ?? "");
+      if (repo.toLowerCase() !== daRotina.toLowerCase()) {
+        // Segunda guarda: a busca já sai com repo:<repo da rotina> (fontes.mjs), mas um repo: da própria consulta soma
+        // outro (o GitHub junta os dois). O worktree seria da base errada: não roda e avisa uma vez por rotina.
+        const arquivo = avisosDeOutroRepo(raiz);
+        const avisados = lerJson(arquivo, {}) ?? {};
+        const chave = `${ctx.cron?.id}:${daRotina.toLowerCase()}`;
+        if (!Object.hasOwn(avisados, chave)) {
+          try {
+            await enviar(ctx, `A rotina "${umaLinha(ctx.cron?.nome || ctx.cron?.id, 80)}" só revisa PRs de ${daRotina}: a PR ${repo}#${numero} e as próximas de outros repositórios ficam de fora.`);
+            gravarAtomico(arquivo, JSON.stringify({ ...avisados, [chave]: true }));
+          } catch { /* não saiu: a próxima PR de fora tenta de novo */ }
+        }
+        return pular("falhou", "a PR é de outro repositório que o da rotina");
+      }
+      const cabeca = ctx.execucao?.cabeca;
       if (typeof cabeca !== "string" || !dentroDeEstado(raiz, cabeca) || !lstatSync(cabeca).isDirectory()) throw new Error("pasta da cabeça fora de estado/");
 
       const pr = await gh(ctx).lerPR(repo, numero);
@@ -189,25 +206,31 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
 
       const eu = await gh(ctx).eu();
       if (!eu) return pular("falhou", "não sei o login do gh do servidor");
-      if (await gh(ctx).pendenteDe(repo, numero, eu)) {
+      const pend = await gh(ctx).pendenteDe(repo, numero, eu);
+      let anotar;
+      if (pend) {
         // (a) O rascunho anterior espera o "manda" do dono: não faz outro.
         if (await pedidoAberto({ registro: registroFixo ?? ctx.registro, repo, numero, ctx })) {
           await enviar(ctx, `A PR #${numero} mudou depois do rascunho; o rascunho anterior ainda não foi enviado.`);
-          return pular("feito", "rascunho anterior ainda não enviado");
+          return { pular: { estado: "feito", motivo: "rascunho anterior ainda não enviado", entregue: true } };
         }
-        // A5: reexecução (o painel caiu depois de o claude criar o pendente): o pendente é nosso, o modelo não roda de novo.
-        if ((ctx.execucao?.tentativas ?? 1) > 1) {
+        // A5: reexecução (o painel caiu depois de o claude criar o pendente): o pendente é nosso, o modelo não roda de
+        // novo. Só se a execução anterior não estava em modo manual (gravado no item) e o pendente é da cabeça que esta
+        // execução viu; senão é do dono e vale o manual.
+        const manualAntes = ctx.dados?.entrega?.manual === true;
+        if ((ctx.execucao?.tentativas ?? 1) > 1 && !manualAntes && typeof pend.commit === "string" && pend.commit.toLowerCase() === pr.cabeca.toLowerCase()) {
           await entregar(ctx, estado, null);
-          return pular("feito", "rascunho da execução anterior");
+          return { pular: { estado: "feito", motivo: "rascunho da execução anterior", entregue: true } };
         }
-        // (b) Primeira tentativa: o pendente é do dono, feito à mão. Roda, mas o review vem só pelo Telegram.
+        // (b) O pendente é do dono, feito à mão. Roda, mas o review vem só pelo Telegram; o item lembra disso.
         estado.manual = true;
+        anotar = { manual: true };
       }
 
       const diff = String(await gh(ctx).diff(repo, numero));
       if (MODO_LINK.test(diff)) return pular("falhou", "a PR tem link simbólico");
       await gravarCabeca(ctx, cabeca, estado, pr, diff);
-      return { base: pr.base, extraDirs: [cabeca], hookArgs: { repo, pr: String(numero) }, estado };
+      return { base: pr.base, extraDirs: [cabeca], hookArgs: { repo, pr: String(numero) }, estado, ...(anotar && { anotar }) };
     },
 
     async pedido(ctx, estado) {

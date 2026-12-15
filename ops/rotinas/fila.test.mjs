@@ -8,6 +8,13 @@ import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 const item = (id, extra = {}) => ({ id, titulo: `PR ${id}`, ...extra });
 
 const casos = {
+  "anotarEntrega junta campos em dados.entrega e proximo devolve": async (f) => {
+    await f.registrar("r1", [item("a", { x: 1 })], { estado: "fila", agora: 1 });
+    assert.equal(await f.anotarEntrega("r1", "a", { manual: true }), true);
+    assert.equal(await f.anotarEntrega("r1", "a", { outro: 2 }), true);
+    assert.deepEqual((await f.proximo(["r1"], 5)).dados, { id: "a", titulo: "PR a", x: 1, entrega: { manual: true, outro: 2 } });
+    assert.equal(await f.anotarEntrega("r1", "nao-tem", { manual: true }), false);
+  },
   "registrar devolve só os ids novos": async (f) => {
     assert.deepEqual(await f.registrar("r1", [item("a"), item("b")], { estado: "fila", agora: 1 }), ["a", "b"]);
     assert.deepEqual(await f.registrar("r1", [item("b"), item("c")], { estado: "fila", agora: 2 }), ["c"]);

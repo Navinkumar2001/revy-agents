@@ -512,3 +512,15 @@ test("entrega review fora de PR do GitHub com Claude Code: não é consultada ne
   assert.match(vistos[0], /a\/b#2/);
   assert.equal((await r2.fila.proximo(["ag"], 9e9)).item, "a/b#1", "o item da rotina inválida não roda");
 });
+
+test("o passo do timer busca as PRs da rotina de review só no repo do executor", async () => {
+  const cc = { tipo: "claude-code", conta: "x", repo: "acme/app" };
+  const raiz = montar([cron({ id: "rv", entrega: "review", executor: cc, gatilho: { ...GATILHO, consulta: "is:open review-requested:ana" } }), cron({ id: "sem", executor: cc })]);
+  const consultas = [];
+  const passo = rotinasEventoDoTimer(raiz, {
+    enviar: async () => {}, registro: registroEmMemoria(), fila: filaEmMemoria(),
+    github: { buscar: async (alvo, c) => { consultas.push(c); return []; } },
+  });
+  await passo(1000);
+  assert.deepEqual(consultas.sort(), ["is:open", "is:open review-requested:ana repo:acme/app"]);
+});

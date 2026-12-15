@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { lerFonte } from "./fontes.mjs";
+import { lerFonte, repoDaBusca } from "./fontes.mjs";
 
 const falsoCom = (lista, falha) => ({ buscar: async () => { if (falha) throw new Error("GitHub: o gh saiu com erro (1)"); return lista; } });
 const pr = { number: 7, title: "T", url: "https://github.com/a/b/pull/7", repository: { nameWithOwner: "a/b" }, author: { login: "ana" }, isDraft: false };
@@ -126,4 +126,20 @@ test("review-requested:@me sem login do gh: a leitura lança e a seguinte, com l
   await assert.rejects(lerFonte({ gatilho: buscaPr("review-requested:@me"), github: semLogin }), /login/);
   const itens = await lerFonte({ gatilho: buscaPr("review-requested:@me"), github: comPedidos(lista, { 1: "2026-12-15T10:00:00Z", 2: "2026-12-15T10:00:00Z" }) });
   assert.deepEqual(itens.map((i) => i.id), ["a/b#1@2026-12-15T10:00:00Z", "a/b#2@2026-12-15T10:00:00Z"]);
+});
+
+test("rotina de review: a busca sai com repo: do executor; sem entrega review, a consulta como está", async () => {
+  const consultas = [];
+  const github = { buscar: async (alvo, c) => { consultas.push(c); return [pr]; } };
+  const gatilho = { tipo: "github", alvo: "prs", consulta: "is:open review-requested:ana" };
+  const cron = (extra) => ({ gatilho, executor: { tipo: "claude-code", conta: "p", repo: "acme/app" }, ...extra });
+  assert.equal(repoDaBusca(cron({ entrega: "review" })), "acme/app");
+  assert.equal(repoDaBusca(cron({})), null);
+  assert.equal(repoDaBusca(cron({ entrega: "review", executor: { tipo: "agente" } })), null);
+  assert.equal(repoDaBusca(cron({ entrega: "review", executor: { tipo: "claude-code", conta: "p", repo: "../x" } })), null);
+  await lerFonte({ gatilho, github, soDoRepo: repoDaBusca(cron({ entrega: "review" })) });
+  await lerFonte({ gatilho, github, soDoRepo: repoDaBusca(cron({})) });
+  assert.deepEqual(consultas, ["is:open review-requested:ana repo:acme/app", "is:open review-requested:ana"]);
+  assert.deepEqual(gatilho.consulta, "is:open review-requested:ana", "o gatilho gravado não muda");
+  await assert.rejects(lerFonte({ gatilho, github, soDoRepo: "a b/c" }), /inválido/);
 });

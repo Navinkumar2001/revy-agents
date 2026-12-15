@@ -1,6 +1,7 @@
 // Lê a fonte de uma rotina por evento e devolve itens { id, titulo, url, resumo, github? }. Dado de terceiro (título,
 // assunto, corpo) só é carregado como texto, nunca interpretado. Falha de leitura lança: quem chama conta a falha.
 import { LOGIN } from "./github.mjs";
+import { repoValido } from "../esteira/config.mjs";
 import { criarLeituras } from "../conexoes/composio-mcp.mjs";
 import { lerResposta } from "../conexoes/fontes-coleta.mjs";
 import { chamarComposio as chamarComposioPadrao } from "../conexoes/composio.mjs";
@@ -34,8 +35,17 @@ async function loginDoPedido(consulta, github) {
   return typeof v === "string" && LOGIN.test(v) ? v : null;
 }
 
-async function doGitHubLista({ gatilho: g, github }) {
-  let brutos = await github.buscar(g.alvo, g.consulta);
+// O repo a que a busca se restringe: o do executor, numa rotina de entrega "review" (o worktree é desse repo). O gatilho
+// gravado não muda (nem o hash da base): o `repo:` entra só na hora da busca.
+export function repoDaBusca(cron) {
+  if (cron?.entrega !== "review" || cron?.executor?.tipo !== "claude-code") return null;
+  return repoValido(cron.executor.repo) === cron.executor.repo ? cron.executor.repo : null;
+}
+
+async function doGitHubLista({ gatilho: g, github, soDoRepo }) {
+  // Um repo: a mais na consulta: o GitHub junta com um repo: que a consulta já tenha (os dois valem); a entrega confere de novo.
+  const consulta = soDoRepo ? `${g.consulta} repo:${soDoRepo}` : g.consulta;
+  let brutos = await github.buscar(g.alvo, consulta);
   if (g.semRascunho) brutos = brutos.filter((b) => b?.isDraft !== true);
   if (g.semBot) brutos = brutos.filter((b) => !ehBot(b?.author));
   const login = g.alvo === "prs" ? await loginDoPedido(g.consulta, github) : null;
@@ -81,8 +91,9 @@ async function doComposio({ raiz, pessoa, gatilho: g, chamarComposio, contasPerm
   return itens;
 }
 
-export async function lerFonte({ raiz, pessoa, gatilho, github, chamarComposio = chamarComposioPadrao, contasPermitidas = contasPermitidasPadrao }) {
-  if (gatilho?.tipo === "github") return doGitHubLista({ gatilho, github });
+export async function lerFonte({ raiz, pessoa, gatilho, github, soDoRepo = null, chamarComposio = chamarComposioPadrao, contasPermitidas = contasPermitidasPadrao }) {
+  if (soDoRepo !== null && repoValido(soDoRepo) !== soDoRepo) throw new Error("repositório da busca inválido");
+  if (gatilho?.tipo === "github") return doGitHubLista({ gatilho, github, soDoRepo });
   if (gatilho?.tipo === "composio") return doComposio({ raiz, pessoa, gatilho, chamarComposio, contasPermitidas });
   throw new Error("tipo de fonte desconhecido");
 }

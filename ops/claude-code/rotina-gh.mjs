@@ -145,6 +145,35 @@ const M_NUNCA = "merge de PR e apagar ou arquivar repositório não são da roti
 const M_ENV = "mostrar o ambiente expõe o token do GitHub do servidor: não.";
 const M_LE_NOMES = "--files0-from e --ignore-revs-file leem outro arquivo e mostram o conteúdo: não.";
 const M_INPUT = "gh api --input só com o corpo no próprio comando (--input - com heredoc), nunca de arquivo.";
+const M_APROVAR = "aprovar a PR ou pedir mudanças não é da rotina: o dono faz isso pelo GitHub.";
+const A_APROVAR = "aprovar a PR ou pedir mudanças";
+
+// Envio de review que não é COMMENT (APPROVE, REQUEST_CHANGES ou outro valor): nega em toda forma que o gh aceita.
+// COMMENT segue a regra de sempre (pede o sim). A restrição global é "nunca APPROVE": o dono aprova pelo GitHub.
+const naoEComentario = (v) => !(typeof v === "string" && v.trim().toUpperCase() === "COMMENT");
+// Chave `event` em qualquer nível do JSON (o JSON.parse já desfaz \u0065vent; __proto__ vira chave comum).
+function eventoNoJson(v) {
+  if (Array.isArray(v)) return v.some(eventoNoJson);
+  if (v === null || typeof v !== "object") return false;
+  return Object.keys(v).some((k) => (k.toLowerCase() === "event" && naoEComentario(v[k])) || eventoNoJson(v[k]));
+}
+// Texto com as fugas de JSON (\uXXXX) e de URL (%XX) desfeitas, para a busca de APPROVE/REQUEST_CHANGES.
+const desfeito = (t) => t.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/%([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+const APROVAR_TEXTO = /\b(?:APPROVE|REQUEST_CHANGES)\b/;
+// `gh pr review` com --approve/-a ou --request-changes/-r (também em grupo de opções curtas).
+function prReviewAprova(args) {
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (/^--(?:approve|request-changes)(?:=|$)/.test(a)) return true;
+    if (["--body", "--body-file", "--repo"].includes(a)) { k++; continue; }
+    if (a.startsWith("--") || !a.startsWith("-")) continue;
+    for (const c of a.slice(1)) {
+      if (c === "a" || c === "r") return true;
+      if (c === "b" || c === "F" || c === "R") { if (a.endsWith(c)) k++; break; }
+    }
+  }
+  return false;
+}
 
 // Regex sobre o texto (pega o que vem embrulhado e o que não deu para ler).
 function negacaoNoTexto(partes) {
@@ -178,8 +207,21 @@ function negacaoNoComando(cmd) {
     return negar(M_NUNCA, sub2 === "merge" ? "fazer merge da PR" : `rodar gh ${sub} ${sub2}`);
   }
   if (temJq(args) && args.some((w) => JQ_ENV.test(w))) return negar(M_ENV, "mostrar o ambiente");
+  if (args.includes("pr") && args.includes("review") && prReviewAprova(args)) return negar(M_APROVAR, A_APROVAR);
   if (sub === "api" && args[0] === "api") {
     const a = lerApi(args.slice(1));
+    const campos = [...a.raw, ...a.field];
+    if (campos.some((f) => { const i = f.indexOf("="); return i > 0 && f.slice(0, i).trim().toLowerCase() === "event" && naoEComentario(f.slice(i + 1)); })) return negar(M_APROVAR, A_APROVAR);
+    for (const pos of a.pos) {
+      const q = pos.indexOf("?");
+      if (q >= 0 && [...new URLSearchParams(pos.slice(q + 1))].some(([k, v]) => k.trim().toLowerCase() === "event" && naoEComentario(v))) return negar(M_APROVAR, A_APROVAR);
+    }
+    for (const h of cmd.heredocs) {
+      let j;
+      try { j = JSON.parse(h.corpo); } catch { continue; } // JSON quebrado: a busca no texto (classificar) olha
+      if (eventoNoJson(j)) return negar(M_APROVAR, A_APROVAR);
+    }
+    if (a.pos.some((p) => p.replace(/^\//, "").toLowerCase().startsWith("graphql")) && campos.some((f) => /approve|request_changes/i.test(desfeito(f)))) return negar(M_APROVAR, A_APROVAR);
     if (a.input.some((v) => v !== "-")) return negar(M_INPUT, "mandar um arquivo pela API do GitHub");
     const metodo = (a.method.at(-1) ?? "").toUpperCase();
     const ep = endpoint(a);
@@ -608,5 +650,15 @@ export function classificar(comando, alvo = null, { pastas = [], cwd = null } = 
   for (const c of lidos) partes.push([...c.palavras.map((w) => w.valor), ...c.redirs.map((r) => r.op + r.alvo.valor)].join(" "));
 
   const n1 = negacaoNoTexto(partes) ?? lidos.map(negacaoNoComando).find(Boolean);
-  return n1 ?? resultado;
+  if (n1) return n1;
+  // Rede de segurança: um gh que escreve (api ou pr review) e APPROVE/REQUEST_CHANGES em qualquer ponto do comando
+  // (pipe, JSON quebrado, chaves do bash, fugas \u e %) nega. O corpo do review pendente que passa já saiu do texto.
+  const ghEscreve = lidos.some((c) => {
+    const ws = c.palavras.map((w) => w.valor);
+    if (base(ws[0] ?? "") !== "gh") return false;
+    const [sub, sub2] = posicionais(ws.slice(1));
+    return sub === "api" || (sub === "pr" && sub2 === "review");
+  });
+  if (ghEscreve && partes.some((p) => APROVAR_TEXTO.test(desfeito(p)))) return negar(M_APROVAR, A_APROVAR);
+  return resultado;
 }

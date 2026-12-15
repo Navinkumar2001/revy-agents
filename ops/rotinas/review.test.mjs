@@ -69,7 +69,8 @@ function contexto(t, { github = falsoGitHub(), tentativas = 1, dados = item(), r
 const entrega = (o = {}) => entregaReview({ segredos: () => [SEGREDO], ...o });
 const tudoEm = (pasta) => (existsSync(pasta) ? readdirSync(pasta, { recursive: true }).map((p) => p.replaceAll("\\", "/")).sort() : []);
 
-test("o worktree é a base e a cabeça vai como dado", async (t) => {
+// O executor de verdade com a entrega review padrão; git, gh e claude falsos. `token` é o que o `gh auth token` devolve.
+function montarExecutor(t, { github, token = `ghp_${"a1B2".repeat(9)}`, rodar = async () => ({ texto: "ok" }) }) {
   const raiz = mkdtempSync(join(tmpdir(), "review-ex-"));
   const reposDir = mkdtempSync(join(tmpdir(), "review-repos-"));
   t.after(() => { for (const p of [raiz, reposDir]) rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
@@ -78,30 +79,34 @@ test("o worktree é a base e a cabeça vai como dado", async (t) => {
   writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ dono1: { dono: true } }));
   const cron = { id: "r1", pessoa: "dono1", nome: "Revisar PRs", pedido: "Look closely.", entrega: "review", gatilho: { tipo: "github", alvo: "prs", consulta: "is:open review-requested:@me" }, executor: { tipo: "claude-code", conta: "pessoal", repo: "acme/app" } };
   writeFileSync(arquivoCrons(raiz), JSON.stringify([cron]));
-  const comandos = [];
+  const comandos = [], chamadas = [], enviados = [];
   const executar = async (cmd, args) => {
     comandos.push([cmd, ...args]);
-    if (cmd === "gh" && args[0] === "auth") return { status: 0, stdout: `ghp_${"a1B2".repeat(9)}\n`, stderr: "" };
+    if (cmd === "gh" && args[0] === "auth") return { status: 0, stdout: `${token}\n`, stderr: "" };
     if (cmd === "gh" && args[1] === "clone") { mkdirSync(args[3], { recursive: true }); return { status: 0, stdout: "", stderr: "" }; }
     if (cmd === "git" && args.includes("--get")) return { status: 0, stdout: "https://github.com/acme/app.git\n", stderr: "" };
     if (cmd === "git" && args.includes("add")) { mkdirSync(args[args.indexOf("--detach") + 1], { recursive: true }); return { status: 0, stdout: "", stderr: "" }; }
     if (cmd === "git" && args.includes("remove")) { rmSync(args[args.indexOf("--force") + 1], { recursive: true, force: true }); return { status: 0, stdout: "", stderr: "" }; }
     return { status: 0, stdout: "", stderr: "" };
   };
-  const github = falsoGitHub({ pendentes: [null, { id: 99, commit: SHA }], review: { corpo: "Looks fine.", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice." }] } });
   const fila = filaEmMemoria();
-  await fila.registrar("r1", [item()], { estado: "fila", agora: 1000 });
-  const enviados = [];
-  let durante = null;
   const ex = criarExecutorDeRotinas({
     raiz, fila, registro: registroEmMemoria(), github, executar, reposDir, segredos: () => [], intervaloPedidosMs: 5, agora: () => 2000,
     enviarAoDono: async (texto, opcoes) => { enviados.push({ texto, opcoes }); },
-    claudeCode: { rodarRotina: async (o) => {
-      const cab = o.extraDirs[0];
-      durante = { o, arquivos: tudoEm(cab), diff: readFileSync(join(cab, "pr.diff"), "utf8"), a: readFileSync(join(cab, "arquivos", "src", "a.ts"), "utf8") };
-      return { texto: "src/a.ts:1 Nice." };
-    } },
+    claudeCode: { rodarRotina: async (o) => { chamadas.push(o); return rodar(o); } },
   });
+  return { raiz, fila, ex, comandos, chamadas, enviados };
+}
+
+test("o worktree é a base e a cabeça vai como dado", async (t) => {
+  const github = falsoGitHub({ pendentes: [null, { id: 99, commit: SHA }], review: { corpo: "Looks fine.", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice." }] } });
+  let durante = null;
+  const { raiz, fila, ex, comandos, enviados } = montarExecutor(t, { github, rodar: async (o) => {
+    const cab = o.extraDirs[0];
+    durante = { o, arquivos: tudoEm(cab), diff: readFileSync(join(cab, "pr.diff"), "utf8"), a: readFileSync(join(cab, "arquivos", "src", "a.ts"), "utf8") };
+    return { texto: "src/a.ts:1 Nice." };
+  } });
+  await fila.registrar("r1", [item()], { estado: "fila", agora: 1000 });
   await ex.tique();
   assert.ok(durante, "o claude rodou");
   const { o } = durante;
@@ -123,7 +128,7 @@ test("o worktree é a base e a cabeça vai como dado", async (t) => {
   assert.ok(o.texto.includes(JSON.stringify(cab).slice(1, -1)));
   assert.deepEqual(o.hookArgs, { entrada: "dono1", sessao: o.hookArgs.sessao, cron: "r1", repo: "acme/app", pr: "7" });
   // o aviso: cru, com o comentário do pendente criado agora
-  assert.deepEqual(enviados, [{ texto: "PR #7 de ana: 1 comentário\nLooks fine.\n- src/a.ts:1 Nice.\nhttps://github.com/acme/app/pull/7\nPara enviar, abra a PR no GitHub.", opcoes: { cru: true } }]);
+  assert.deepEqual(enviados, [{ texto: "PR #7 de ana: 1 comentário\nResumo: Looks fine.\n- src/a.ts:1 Nice.\nhttps://github.com/acme/app/pull/7\nPara enviar, abra a PR no GitHub.", opcoes: { cru: true } }]);
   // a cabeça some no fim
   assert.equal(existsSync(cab), false);
   assert.equal((await fila.ultimas("r1", 5))[0].estado, "feito");
@@ -158,7 +163,7 @@ test("aviso: um comentário por linha, sem quebra, bidi nem invisível, cortado,
   const a = avisoDoReview({ numero: 1, autor: "ana\n", url: "https://github.com/a/b/pull/1", corpo: "Summary\r\nsecond line", comentarios, rodape: "Rodapé." });
   const linhas = a.split("\n");
   assert.equal(linhas[0], `PR #1 de ana: ${comentarios.length} comentários`);
-  assert.equal(linhas[1], "Summary second line");
+  assert.equal(linhas[1], "Resumo: Summary second line");
   const itens = linhas.filter((l) => l.startsWith("- "));
   assert.ok(itens.length >= 1 && itens.length <= MAX_COMENTARIOS_NO_AVISO);
   for (const l of itens) {
@@ -240,9 +245,9 @@ test("reexecução adota o pendente", async (t) => {
   const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review });
   const { ctx, cabeca, enviados } = contexto(t, { github, tentativas: 2 });
   const prep = await entrega().preparar(ctx);
-  assert.deepEqual(prep.pular, { estado: "feito", motivo: "rascunho da execução anterior" });
+  assert.deepEqual(prep.pular, { estado: "feito", motivo: "rascunho da execução anterior", entregue: true });
   assert.equal(prep.base, undefined, "o modelo não roda");
-  assert.deepEqual(enviados, ["PR #7 de ana: 1 comentário\nTwo issues.\n- src/a.ts:2 Missing null check.\nhttps://github.com/acme/app/pull/7\nPara enviar, abra a PR no GitHub."], "avisa igual à execução normal");
+  assert.deepEqual(enviados, ["PR #7 de ana: 1 comentário\nResumo: Two issues.\n- src/a.ts:2 Missing null check.\nhttps://github.com/acme/app/pull/7\nPara enviar, abra a PR no GitHub."], "avisa igual à execução normal");
   assert.ok(github.chamadas.some((c) => c[0] === "comentariosDoPendente" && c[3] === 41));
   assert.ok(!github.chamadas.some((c) => c[0] === "diff" || c[0] === "arquivoNaCabeca"), "nada da cabeça é lido");
   assert.deepEqual(tudoEm(cabeca), []);
@@ -303,7 +308,7 @@ test("pendente criado agora: comentários mascarados e numa linha, segredo inter
   const prep = await e.preparar(ctx);
   await e.depois(ctx, prep.estado, { texto: "src/a.ts:3 Token" });
   assert.equal(enviados.length, 1);
-  assert.equal(enviados[0], `PR #7 de ana: 1 comentário\nBody ${MASCARA}\n- src/a.ts:3 Token ${MASCARA} end\nhttps://github.com/acme/app/pull/7\nPara enviar, abra a PR no GitHub.`);
+  assert.equal(enviados[0], `PR #7 de ana: 1 comentário\nResumo: Body ${MASCARA}\n- src/a.ts:3 Token ${MASCARA} end\nhttps://github.com/acme/app/pull/7\nPara enviar, abra a PR no GitHub.`);
 });
 
 test("aviso que não sai faz a entrega falhar", async (t) => {
@@ -451,4 +456,79 @@ test("entrega review só com github prs e claude-code", () => {
   assert.throws(() => validarEntrega({ entrega: "review", gatilho: undefined, executor: cc }));
   assert.throws(() => validarEntrega({ entrega: "outra", gatilho: github, executor: cc }), /entrega/);
   assert.throws(() => validarEntrega({ entrega: "", gatilho: github, executor: cc }));
+});
+
+test("A5 (rodada 1, m3): só adota o pendente da cabeça vista e sem manual gravado; o manual fica no item", async (t) => {
+  // primeira tentativa com pendente: manual, e o item guarda isso
+  const a = contexto(t, { github: falsoGitHub({ pendentes: [{ id: 5, commit: SHA }] }), tentativas: 1 });
+  const pa = await entrega().preparar(a.ctx);
+  assert.equal(pa.estado.manual, true);
+  assert.deepEqual(pa.anotar, { manual: true });
+  // sem pendente: nada a guardar
+  const b = contexto(t);
+  assert.equal((await entrega().preparar(b.ctx)).anotar, undefined);
+  // reexecução com o pendente noutro commit: é do dono, manual
+  const c = contexto(t, { github: falsoGitHub({ pendentes: [{ id: 5, commit: "f".repeat(40) }] }), tentativas: 2 });
+  const pc = await entrega().preparar(c.ctx);
+  assert.equal(pc.pular, undefined);
+  assert.equal(pc.estado.manual, true);
+  assert.deepEqual(c.enviados, []);
+  // reexecução depois de uma primeira tentativa manual: continua manual, mesmo na cabeça vista
+  const d = contexto(t, { github: falsoGitHub({ pendentes: [{ id: 5, commit: SHA }] }), tentativas: 2, dados: { ...item(), entrega: { manual: true } } });
+  const pd = await entrega().preparar(d.ctx);
+  assert.equal(pd.pular, undefined);
+  assert.equal(pd.estado.manual, true);
+  assert.ok(!d.github.chamadas.some((x) => x[0] === "comentariosDoPendente"));
+  // reexecução com o pendente na cabeça e sem manual: adota (caixa do sha não importa)
+  const e = contexto(t, { github: falsoGitHub({ pendentes: [{ id: 5, commit: SHA.toUpperCase() }] }), tentativas: 3 });
+  assert.equal((await entrega().preparar(e.ctx)).pular.motivo, "rascunho da execução anterior");
+});
+
+test("A5 pelo executor: o aviso do pendente adotado sai com o token do servidor mascarado (m1)", async (t) => {
+  const token = "9f3c1e7a5b2d4f6081a3c5e7f9b1d3a5c7e9f1b3";
+  const review = { corpo: "", comentarios: [{ caminho: "src/a.ts", linha: 2, texto: `leaked ${token} here` }] };
+  const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review });
+  const { fila, ex, chamadas, enviados } = montarExecutor(t, { github, token });
+  await fila.registrar("r1", [item()], { estado: "fila", agora: 1000 });
+  // a primeira execução morreu no meio: o boot devolve o item com 1 tentativa
+  assert.equal(await fila.tomar("r1", item().id, 1500), true);
+  assert.equal(await fila.devolverRodando({ rotinas: ["r1"] }), 1);
+  await ex.tique();
+  assert.equal(chamadas.length, 0, "o modelo não roda");
+  assert.equal(enviados.length, 1);
+  assert.ok(!enviados[0].texto.includes(token));
+  assert.ok(!enviados[0].texto.includes("9f3c1e7a"));
+  assert.match(enviados[0].texto, /- src\/a\.ts:2 leaked ••• here/);
+  const l = (await fila.ultimas("r1", 5))[0];
+  assert.deepEqual([l.estado, l.motivo], ["feito", "rascunho da execução anterior"]);
+});
+
+test("PR de outro repo que escapa da busca: não roda e avisa uma vez por rotina", async (t) => {
+  const outra = (n) => ({ ...item(n), id: `acme/outro#${n}`, github: { slug: "acme/outro", numero: n, autor: "bo" } });
+  const a = contexto(t, { dados: outra(3) });
+  const e1 = entrega();
+  assert.deepEqual(await e1.preparar(a.ctx), { pular: { estado: "falhou", motivo: "a PR é de outro repositório que o da rotina" } });
+  assert.deepEqual(a.enviados, ['A rotina "Revisar PRs" só revisa PRs de acme/app: a PR acme/outro#3 e as próximas de outros repositórios ficam de fora.']);
+  assert.deepEqual(a.github.chamadas, [], "nem lê a PR");
+  // segunda PR de fora, mesma rotina, outra instância da entrega (painel reiniciado): sem novo aviso
+  a.ctx.dados = outra(4);
+  await entrega().preparar(a.ctx);
+  assert.equal(a.enviados.length, 1);
+  // aviso que não saiu não conta: a próxima tenta de novo
+  const b = contexto(t, { dados: outra(5), enviar: async () => false });
+  assert.equal((await entrega().preparar(b.ctx)).pular.estado, "falhou");
+  b.ctx.enviarAoDono = async (texto) => { b.enviados.push(texto); return true; };
+  await entrega().preparar(b.ctx);
+  assert.equal(b.enviados.length, 1);
+});
+
+test("segredo intercalado com zero-width atravessando o corte de 300 não deixa pedaço (m5)", async (t) => {
+  const partido = SEGREDO.split("").join("\u200b");
+  const review = { corpo: `${"- ".repeat(140)}${partido}`, comentarios: [{ caminho: "a.ts", linha: 1, texto: `${"- ".repeat(140)}${partido}` }] };
+  const { ctx, enviados } = contexto(t, { github: falsoGitHub({ pendentes: [null, { id: 9, commit: SHA }], review }) });
+  const e = entrega();
+  const prep = await e.preparar(ctx);
+  await e.depois(ctx, prep.estado, { texto: "" });
+  assert.ok(!enviados[0].includes("segredo-do"), enviados[0]);
+  assert.equal(enviados[0].split(MASCARA).length, 3, "o segredo inteiro mascarado no corpo e no comentário");
 });

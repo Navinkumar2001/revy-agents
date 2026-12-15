@@ -485,9 +485,10 @@ test("porEntrega: pular conclui sem rodar; entrega desconhecida falha", async (t
   await naFila(m);
   await m.ex.tique();
   assert.equal(m.chamadas.length, 0);
-  assert.deepEqual(m.comandos, [], "nem clonou");
+  assert.deepEqual(m.comandos, [["gh", "auth", "token"]], "só o token (antes do preparar); nem clonou");
   const l = await estadoDo(m);
   assert.deepEqual([l.estado, l.motivo], ["feito", "PR fechada"]);
+  assert.equal(m.log()[0].entregue, false);
   assert.deepEqual(m.pastas(), { bases: [], cabecas: [] });
 
   const n = montar(t, { crons: [cron({ entrega: "outra" })], porEntrega });
@@ -518,4 +519,36 @@ test("sem porEntrega dado, a entrega review é a do review.mjs", async (t) => {
   assert.equal(m.chamadas.length, 0);
   assert.equal((await estadoDo(m)).estado, "falhou");
   assert.doesNotMatch(m.log()[0].erro, /entrega desconhecida/);
+});
+
+test("porEntrega: o token já mascara o aviso do preparar; pular com aviso loga entregue; anotar grava no item antes de rodar", async (t) => {
+  const porEntrega = { review: {
+    preparar: async (ctx) => { await ctx.enviarAoDono(`adotado: ${TOKEN}`); return { pular: { estado: "feito", motivo: "rascunho da execução anterior", entregue: true } }; },
+    pedido: async () => "x", depois: async () => {},
+  } };
+  const m = montar(t, { crons: [cron({ entrega: "review" })], porEntrega });
+  await naFila(m);
+  await m.ex.tique();
+  assert.equal(m.enviados.length, 1);
+  assert.ok(!m.enviados[0].texto.includes(TOKEN) && m.enviados[0].texto.includes(MASCARA), "mascarado com o token do servidor");
+  assert.equal(m.log()[0].entregue, true);
+
+  const vistos = [];
+  const anota = { review: {
+    preparar: async () => ({ base: "main", anotar: { manual: true }, estado: {} }),
+    pedido: async () => "x", depois: async (ctx) => { vistos.push(ctx.dados); },
+  } };
+  const n = montar(t, { crons: [cron({ entrega: "review" })], porEntrega: anota });
+  await naFila(n);
+  await n.ex.tique();
+  assert.equal(n.chamadas.length, 1);
+  assert.deepEqual((await estadoDo(n)).dados.entrega, { manual: true }, "gravado no item");
+
+  // banco não grava a anotação: não roda
+  const o = montar(t, { crons: [cron({ entrega: "review" })], porEntrega: anota });
+  o.fila.anotarEntrega = async () => false;
+  await naFila(o);
+  await o.ex.tique();
+  assert.equal(o.chamadas.length, 0);
+  assert.equal((await estadoDo(o)).estado, "falhou");
 });
