@@ -2,7 +2,7 @@
 // ou em memória (testes). Mesma interface nas duas, como vinculosNoBanco/vinculosEmMemoria em aprovacao/rotinas.mjs.
 // Estados do item: antes (existia quando a rotina nasceu), fila, rodando, feito, falhou.
 
-const CAMPOS_FONTE = { consultada: "consultada", falhas: "falhas", avisada: "avisada", baseFeita: "base_feita" };
+const CAMPOS_FONTE = { consultada: "consultada", falhas: "falhas", avisada: "avisada", baseFeita: "base_feita", gatilho: "gatilho" };
 const ESTADOS_FINAIS = ["feito", "falhou"];
 
 const numero = (v) => (v === null || v === undefined ? null : Number(v));
@@ -15,8 +15,8 @@ export function filaNoBanco(abrirBanco) {
   const q = async (sql, valores) => (await abrirBanco()).consultar(sql, valores);
   return {
     async fonte(rotina) {
-      const r = (await q("select consultada, falhas, avisada, base_feita from rotina_fontes where rotina = $1", [rotina])).rows[0];
-      return r ? { consultada: numero(r.consultada), falhas: Number(r.falhas), avisada: !!r.avisada, baseFeita: !!r.base_feita } : null;
+      const r = (await q("select consultada, falhas, avisada, base_feita, gatilho from rotina_fontes where rotina = $1", [rotina])).rows[0];
+      return r ? { consultada: numero(r.consultada), falhas: Number(r.falhas), avisada: !!r.avisada, baseFeita: !!r.base_feita, gatilho: r.gatilho ?? null } : null;
     },
     async gravarFonte(rotina, campos) {
       const chaves = Object.keys(CAMPOS_FONTE).filter((k) => campos[k] !== undefined);
@@ -85,7 +85,7 @@ export function filaEmMemoria() {
   return {
     async fonte(rotina) { return fontes.has(rotina) ? { ...fontes.get(rotina) } : null; },
     async gravarFonte(rotina, campos) {
-      const atual = fontes.get(rotina) ?? { consultada: null, falhas: 0, avisada: false, baseFeita: false };
+      const atual = fontes.get(rotina) ?? { consultada: null, falhas: 0, avisada: false, baseFeita: false, gatilho: null };
       for (const k of Object.keys(CAMPOS_FONTE)) if (campos[k] !== undefined) atual[k] = campos[k];
       fontes.set(rotina, atual);
     },

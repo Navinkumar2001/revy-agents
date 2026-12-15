@@ -1,5 +1,5 @@
 -- Rotinas disparadas por evento (ops/rotinas/fila.mjs). `rotina_fontes` guarda o estado da leitura de cada rotina
--- (quando foi consultada, falhas seguidas, se o dono já foi avisado, se a base de itens já existentes foi feita);
+-- (quando foi consultada, falhas seguidas, se o dono já foi avisado, se a base de itens já existentes foi feita, hash do gatilho lido: se mudar, a base se refaz);
 -- `rotina_itens` é a fila: um item por (rotina, item), com o Item original em `dados`.
 -- `estado`: antes (existia quando a rotina nasceu, espera o dono decidir), fila, rodando, feito, falhou.
 create table rotina_fontes (
@@ -7,7 +7,8 @@ create table rotina_fontes (
   consultada bigint,
   falhas int not null default 0,
   avisada boolean not null default false,
-  base_feita boolean not null default false
+  base_feita boolean not null default false,
+  gatilho text
 );
 create table rotina_itens (
   rotina text not null,

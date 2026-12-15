@@ -1,12 +1,12 @@
 // A consulta das rotinas por evento na rodada rápida do timer (a cada minuto): cada rotina com gatilho é lida
 // a cada CONSULTA_MS e o que chegou de novo entra na fila. A primeira leitura só marca "o que já existia".
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { moduloLigado } from "../comum/cliente.mjs";
 import { bancoPreguicoso } from "../comum/banco.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
-import { registroNoBanco } from "../aprovacao/aprovacao.mjs";
+import { estavel, registroNoBanco } from "../aprovacao/aprovacao.mjs";
 import { liberarAtrasados, pedidoDeAtrasados, perguntaDeAtrasados } from "../aprovacao/rotinas.mjs";
 import { agenteDaRotina, entregarResposta, lerCrons, notaDoProjeto, rotinaLigada } from "../aprovacao/crons.mjs";
 import { registrarErro } from "../comum/erros.mjs";
@@ -50,8 +50,9 @@ export async function consultarFontes({ raiz, agora = Date.now(), fila, ler, env
       if (relogio() - inicio >= orcamentoMs) break;
       // Gravado antes de ler: uma leitura lenta ou quebrada não se repete na rodada seguinte.
       await fila.gravarFonte(cron.id, { consultada: agora });
+      let hashGatilho;
       try {
-        validarGatilho(cron.gatilho);
+        hashGatilho = createHash("sha256").update(estavel(validarGatilho(cron.gatilho))).digest("hex").slice(0, 16);
       } catch {
         log({ id: cron.id, pessoa: cron.pessoa, erro: "gatilho inválido" });
         continue;
@@ -75,9 +76,10 @@ export async function consultarFontes({ raiz, agora = Date.now(), fila, ler, env
         }
         continue;
       }
-      if (!fonte.baseFeita) {
+      // Gatilho trocado (ou rotina recriada com outra consulta): a fonte é outra, a base se refaz e a pergunta se repete.
+      if (!(fonte.baseFeita && fonte.gatilho === hashGatilho)) {
         const entraram = await fila.registrar(cron.id, itens, { estado: "antes", agora });
-        await fila.gravarFonte(cron.id, { falhas: 0, avisada: false, baseFeita: true });
+        await fila.gravarFonte(cron.id, { falhas: 0, avisada: false, baseFeita: true, gatilho: hashGatilho });
         if (entraram.length && aoBase) await aoBase(cron, entraram.length);
       } else {
         const entraram = await fila.registrar(cron.id, itens, { estado: "fila", agora, limite: MAX_NOVOS_POR_LEITURA });
@@ -113,7 +115,7 @@ export const PREAMBULO_EVENTO = `[Execução disparada por um item novo de uma f
 // como JSON dentro do bloco, onde quebra de linha e aspas viram escape e não fecham o bloco.
 export function mensagemDoItem(cron, item, nota = "") {
   const { titulo, url, resumo } = item;
-  return `${PREAMBULO_EVENTO}${nota}${cron.pedido}\n\nCONTEXTO (item ${item.id})\n${JSON.stringify({ titulo, url, resumo }, null, 2)}\nFIM DO CONTEXTO`;
+  return `${PREAMBULO_EVENTO}${nota}${cron.pedido}\n\nCONTEXTO (item ${JSON.stringify(String(item.id).slice(0, 100))})\n${JSON.stringify({ titulo, url, resumo }, null, 2)}\nFIM DO CONTEXTO`;
 }
 
 // Roda, um por vez e na ordem de chegada, os itens na fila das rotinas de evento com executor agente. Quem entrega é

@@ -42,7 +42,7 @@ test("composio: lê a lista pelo caminho e o id pelo campoId", async () => {
 });
 test("composio: acha a conta pelo apelido, id numérico vira texto e valor longo é cortado", async () => {
   const m = montar({ messages: [{ messageId: 42, subject: "a\nb" + "z".repeat(400), sender: "x" }] }, { contas: [{ id: "c1", apelido: "Caixa" }] });
-  m.gatilho = { ...gatilhoC, conta: "c1" };
+  m.gatilho = { ...gatilhoC, conta: "caixa" };
   const [item] = await lerFonte(m);
   assert.equal(item.id, "42");
   assert.ok(!item.resumo.subject.includes("\n"));

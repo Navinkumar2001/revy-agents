@@ -27,6 +27,7 @@ Stack: Node 24, ESM (`.mjs`), `node:test`, Postgres (`pg`). Sem build, sem frame
 | `ops/esteira/` | esteira do agente Desenvolvedor: pedido, etapas, PR |
 | `ops/aprovacao/` | aprovação do "sim" antes de ação com efeito, rotinas e crons |
 | `ops/empresa/` | pasta de conhecimento: MCP `brain-mcp.mjs`, fila de propostas, busca, memória, git-sync |
+| `ops/rotinas/` | rotinas por evento: fila, leitura das fontes, passo do timer |
 | `ops/conexoes/` | Composio, MCPs externos, navegador, fontes de coleta |
 | `ops/canal/` | Telegram, WhatsApp, avisos, sessões de conversa |
 | `ops/pessoas/` | pessoas do registro, papel dono/colaborador, senha, área privada |
@@ -56,7 +57,7 @@ Detalhe e modelo de permissão em `docs/arquitetura.md`. Resumo:
 4. **Claude Code no chat do painel** é outro caminho: `site/servidor/claude-code.mjs` → `ops/claude-code/execucao.mjs`
    (o binário `claude` oficial, na assinatura do dono, nunca por chave de API: `SEM_CHAVE` tira as chaves do ambiente).
 5. O **Desenvolvedor** (esteira) usa o mesmo `claude`, uma rodada por etapa: `ops/esteira/esteira.mjs`.
-6. **Timer** (`ops/operacao/timer.mjs`, units de `servico.mjs`): rotinas no horário, retomada depois do "sim", manutenção.
+6. **Timer** (`ops/operacao/timer.mjs`, units de `servico.mjs`): rotinas no horário e por evento (passo `rotinas-evento`, `ops/rotinas/rodada.mjs`), retomada depois do "sim", manutenção.
 
 ## Rodar e testar
 

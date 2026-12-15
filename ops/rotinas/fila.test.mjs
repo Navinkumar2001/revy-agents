@@ -112,11 +112,13 @@ const casos = {
   "fonte começa nula e gravarFonte só muda os campos dados": async (f) => {
     assert.equal(await f.fonte("r1"), null);
     await f.gravarFonte("r1", { consultada: 50 });
-    assert.deepEqual(await f.fonte("r1"), { consultada: 50, falhas: 0, avisada: false, baseFeita: false });
+    assert.deepEqual(await f.fonte("r1"), { consultada: 50, falhas: 0, avisada: false, baseFeita: false, gatilho: null });
     await f.gravarFonte("r1", { falhas: 2, baseFeita: true });
-    assert.deepEqual(await f.fonte("r1"), { consultada: 50, falhas: 2, avisada: false, baseFeita: true });
+    assert.deepEqual(await f.fonte("r1"), { consultada: 50, falhas: 2, avisada: false, baseFeita: true, gatilho: null });
     await f.gravarFonte("r1", { avisada: true });
-    assert.deepEqual(await f.fonte("r1"), { consultada: 50, falhas: 2, avisada: true, baseFeita: true });
+    assert.deepEqual(await f.fonte("r1"), { consultada: 50, falhas: 2, avisada: true, baseFeita: true, gatilho: null });
+    await f.gravarFonte("r1", { gatilho: "abc" });
+    assert.equal((await f.fonte("r1")).gatilho, "abc");
     assert.equal(await f.fonte("r2"), null);
   },
 };
