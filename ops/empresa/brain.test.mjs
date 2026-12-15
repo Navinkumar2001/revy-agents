@@ -367,6 +367,70 @@ test("proporSkill não grava em Skills/ nem no SKILLS.md: cria pendência do tip
   assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
 });
 
+const COM_CONVERSA = { conversa: "agent:ana:explicit:c1", sessao: "c1" };
+
+test("proporSkill com conversa guarda conversa e sessao; sem elas a proposta não tem os campos", async () => {
+  const r = raiz();
+  const p = await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  assert.equal(p.conversa, "agent:ana:explicit:c1");
+  assert.equal(p.sessao, "c1");
+  const r2 = raiz();
+  const q = await proporSkill(r2, SKILL);
+  assert.equal(Object.hasOwn(q, "conversa"), false);
+  assert.equal(Object.hasOwn(q, "sessao"), false);
+});
+
+test("proporSkill com conversa: sessao ausente vira null (Telegram)", async () => {
+  const p = await proporSkill(raiz(), { ...SKILL, conversa: "agent:ana:telegram:1" });
+  assert.equal(p.sessao, null);
+});
+
+test("proporSkill: mesmo nome, pessoa e conversa troca a anterior sem sinal de recusa", async () => {
+  const r = raiz();
+  usarFila(r, filaEmMemoria());
+  const a = await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  const b = await proporSkill(r, { ...SKILL, ...COM_CONVERSA, agora: T0 + 1000 });
+  assert.notEqual(a.id, b.id);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [b.id]);
+  const velha = (await filaDe(r).daConversa({ conversa: COM_CONVERSA.conversa })).find((x) => x.id === a.id);
+  assert.equal(velha.estado, "substituida");
+  assert.equal(velha.motivo, "ajustada na conversa");
+  assert.equal(existsSync(join(r, "estado", "sinais.jsonl")), false);
+});
+
+test("proporSkill: ajuste que falha no contrato não perde a proposta anterior", async () => {
+  const r = raiz();
+  usarFila(r, filaEmMemoria());
+  const a = await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  await assert.rejects(proporSkill(r, { ...SKILL, ...COM_CONVERSA, casos: [] }), /casos vazios|contrato/);
+  // O insert da nova falha: a antiga continua pendente.
+  const real = filaDe(r);
+  usarFila(r, { ...real, inserir: async () => { throw new Error("banco caiu"); } });
+  await assert.rejects(proporSkill(r, { ...SKILL, ...COM_CONVERSA, agora: T0 + 5 }), /banco caiu/);
+  usarFila(r, real);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [a.id]);
+});
+
+test("proporSkill: mesmo nome com outra conversa ou outra pessoa continua recusando", async () => {
+  const r = raiz();
+  usarFila(r, filaEmMemoria());
+  await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  await assert.rejects(proporSkill(r, { ...SKILL, conversa: "agent:ana:explicit:c2", sessao: "c2" }), /já há proposta pendente para a skill/);
+  await assert.rejects(proporSkill(r, { ...SKILL, pessoa: "bia", ...COM_CONVERSA }), /já há proposta pendente para a skill/);
+  await assert.rejects(proporSkill(r, SKILL), /já há proposta pendente para a skill/);
+});
+
+test("proporSkill: com conversa, proposta do dono nasce avisada; de colaborador, não", async () => {
+  const r = raiz({ [relativo.pessoas]: JSON.stringify({ gustavo: { dono: true }, ana: {} }) });
+  usarFila(r, filaEmMemoria());
+  const d = await proporSkill(r, { ...SKILL, pessoa: "gustavo", ...COM_CONVERSA });
+  assert.equal(d.avisadaEm, d.criadaEm);
+  const c = await proporSkill(r, { ...SKILL, nome: "outra-skill", conteudo: CONTEUDO_SKILL.replaceAll("enviar-orcamento", "outra-skill"), casos: CASOS_SKILL.map((c) => ({ ...c, espera: { ...c.espera, skill: "outra-skill" } })), ...COM_CONVERSA });
+  assert.equal(Object.hasOwn(c, "avisadaEm"), false);
+  const sem = await proporSkill(r, { ...SKILL, nome: "terceira-skill", pessoa: "gustavo", conteudo: CONTEUDO_SKILL.replaceAll("enviar-orcamento", "terceira-skill"), casos: CASOS_SKILL.map((c) => ({ ...c, espera: { ...c.espera, skill: "terceira-skill" } })) });
+  assert.equal(Object.hasOwn(sem, "avisadaEm"), false);
+});
+
 test("proporSkill recusa nome inválido, skill existente e pendência repetida", async () => {
   const r = raiz();
   for (const nome of ["", "Enviar", "1abc", "a b", "../x", "a/b", "-x", undefined]) {

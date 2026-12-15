@@ -204,8 +204,9 @@ function exigirSemSegredo(...textos) {
   if (textos.some((t) => acharSegredos(t).length)) throw new Error("parece conter segredo: não entra em arquivo");
 }
 
-async function exigirVaga(raiz, pessoa) {
-  if ((await pendentes(raiz)).filter((p) => p.pessoa === pessoa).length >= MAX_PENDENTES) {
+// `ignorar`: a proposta que a nova vai trocar não ocupa vaga.
+async function exigirVaga(raiz, pessoa, ignorar = null) {
+  if ((await pendentes(raiz)).filter((p) => p.pessoa === pessoa && p.id !== ignorar).length >= MAX_PENDENTES) {
     throw new Error("pendentes demais esperando o dono: aguarde uma resposta antes de propor outra");
   }
 }
@@ -324,13 +325,17 @@ export async function propor(raiz, { pessoa, caminho, texto, tipo, ate, fonte, l
 // arquivo que todos leem leva o nome comum, senão a skill escrita por um só serve para ele.
 const nomeComumDasTools = (texto) => texto.replace(/\bbrain_[a-z0-9-]+__/g, "brain__");
 
-export async function proporSkill(raiz, { pessoa, nome, quando, conteudo, casos, agora = Date.now(), chamarModelo, semParecer = false }) {
+export async function proporSkill(raiz, { pessoa, nome, quando, conteudo, casos, agora = Date.now(), chamarModelo, semParecer = false, conversa = null, sessao = null }) {
   exigirPessoa(pessoa);
   if (!SLUG.test(nome ?? "")) throw new Error("nome inválido: use letras minúsculas, números e hífen");
   if (nome.length > MAX_NOME_SKILL) throw new Error(`nome longo demais (máximo ${MAX_NOME_SKILL} caracteres)`);
   if (origemDaSkill(raiz, nome) === "motor") throw new Error(`já existe a skill ${nome} (vem do motor: para mudar, proponha uma edição de Skills/${nome}/SKILL.md)`);
   if (existsSync(join(raiz, "Skills", nome)) && !pastaSoComLog(raiz, nome)) throw new Error(`já existe a skill ${nome}`);
-  if ((await pendentes(raiz)).some((p) => p.tipo === "skill" && p.nome === nome)) throw new Error(`já há proposta pendente para a skill ${nome}`);
+  // Pedido de ajuste na mesma conversa, pela mesma pessoa, troca a pendente; qualquer outro caso recusa.
+  // A antiga só sai da fila depois de a nova ser gravada: se a revisão ou o insert falharem, ela continua lá.
+  const repetida = (await pendentes(raiz)).find((p) => p.tipo === "skill" && p.nome === nome);
+  const anterior = repetida && conversa && repetida.pessoa === pessoa && repetida.conversa === conversa ? repetida : null;
+  if (repetida && !anterior) throw new Error(`já há proposta pendente para a skill ${nome}`);
   if (typeof quando !== "string" || !quando.trim()) throw new Error("quando vazio");
   if (typeof conteudo === "string") conteudo = nomeComumDasTools(conteudo);
   const q = nomeComumDasTools(quando.trim());
@@ -346,7 +351,7 @@ export async function proporSkill(raiz, { pessoa, nome, quando, conteudo, casos,
   const contrato = problemasDaSkill({ nome, conteudo, casos });
   if (!contrato.ok) throw new Error(`a skill não passou no contrato: ${contrato.erros.join("; ")}`);
   // Vaga antes da revisão paga: quem já está no limite não gasta chamada de modelo.
-  await exigirVaga(raiz, pessoa);
+  await exigirVaga(raiz, pessoa, anterior?.id);
   // Gravação direta do dono: o contrato acima é o gate; o parecer pago não decide mais nada.
   const parecer = semParecer ? { parecer: "", recomendacao: "direto", avisos: [] } : await revisarSkill({ nome, quando: q, conteudo, casos, ...(chamarModelo ? { chamarModelo } : {}) });
 
@@ -364,8 +369,16 @@ export async function proporSkill(raiz, { pessoa, nome, quando, conteudo, casos,
     avisos: [...contrato.avisos, ...parecer.avisos],
     criadaEm: new Date(agora).toISOString(),
     estado: "pendente",
+    ...(conversa ? { conversa, sessao: sessao ?? null } : {}),
   };
+  // O dono vê a proposta na própria conversa: o push do timer não repete.
+  if (conversa && ehDono(raiz, pessoa)) proposta.avisadaEm = proposta.criadaEm;
   await gravarPendente(raiz, proposta);
+  if (anterior) {
+    // Troca, não recusa: sem sinal de aprendizado. Se a antiga já foi resolvida no meio, a nova segue.
+    await filaDe(raiz).descartar(anterior.id, { estado: "substituida", motivo: "ajustada na conversa", resolvidaEm: proposta.criadaEm, resolvidaPor: pessoa })
+      .catch((e) => { if (!/não está pendente/.test(e.message)) throw e; });
+  }
   return proposta;
 }
 
