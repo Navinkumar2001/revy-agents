@@ -71,6 +71,27 @@ export function configuracaoDaSessao({ repoTravado = false, escrita = false, nav
   };
 }
 
+// Sessão do `claude` de uma rotina por evento (revisão de PR sem ninguém olhando; Task 2.3). Só leitura e Bash, e o Bash passa
+// por `rotina-hook.mjs` (classificar): leitura passa, o resto pede o "sim" do dono ou nega. `deny` ganha de `allow`.
+// Read/Glob/Grep não entram em `allow`: a leitura no cwd e nos --add-dir já vale, e um `Read` solto abriria o servidor todo.
+// `args` é a linha de comando do hook (--raiz --entrada --sessao --cron --cwd [--cabeca] [--repo --pr]), montada por quem roda a
+// rotina, nunca por texto de terceiro. `raiz` (opcional): o workspace, para negar o `config/` dele.
+const SEM_SEGREDO_DA_ROTINA = ["Read(//**/.env)", "Read(//**/.env.*)", "Read(//**/.claude/**)", "Read(//**/.claude-contas/**)", "Read(//**/.ssh/**)",
+  "Bash(*/.env)", "Bash(*/.env *)", "Bash(* .env)", "Bash(* .env *)", "Bash(.env*)", "Bash(*.claude/*)", "Bash(*.claude-contas*)", "Bash(*.ssh/*)"];
+const SEM_TOKEN = ["Bash(gh auth*)", "Bash(*GH_TOKEN*)", "Bash(*GITHUB_TOKEN*)", "Bash(printenv*)", "Bash(env)"];
+
+export function configuracaoDaRotina({ node, hook, args, raiz = null }) {
+  const dir = typeof raiz === "string" && raiz ? raiz.replace(/\\/g, "/").replace(/\/+$/, "") : null;
+  const doConfig = dir ? [`Read(${dir.startsWith("/") ? `/${dir}` : dir}/config/**)`, `Bash(*${dir}/config*)`] : []; // `//` = absoluto
+  return {
+    permissions: {
+      allow: ["Bash"],
+      deny: ["Edit", "Write", ...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, ...SEM_SEGREDO_DA_ROTINA, ...doConfig, ...SEM_TOKEN],
+    },
+    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${hook}" ${args} || exit 2`, timeout: TIMEOUT_DO_HOOK_S }] }] },
+  };
+}
+
 // Modelo do casamento de `Bash(...)`: `prefixo:*` casa o comando começando por ele; `*` em qualquer outro lugar é curinga.
 // Comando composto (&&, ||, ;, |) é avaliado trecho a trecho, e também inteiro (para os curingas largos pegarem `bash -c "..."`).
 // É só uma prova de cobertura dos nossos testes; quem aplica de verdade é o Claude Code.

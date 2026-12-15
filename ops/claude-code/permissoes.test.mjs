@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TIMEOUT_DO_HOOK_S } from './aprovacao-espera.mjs';
-import { configuracaoDaSessao, NAVEGADOR_NEGADO, regraNega, regraPermite } from './permissoes.mjs';
+import { configuracaoDaSessao, configuracaoDaRotina, NAVEGADOR_NEGADO, regraNega, regraPermite } from './permissoes.mjs';
 
 const hook = { node: '/usr/bin/node', script: '/srv/brain/ops/claude-code/trava-hook.mjs' };
 
@@ -153,4 +153,31 @@ test('conexões: sem aprovacao lança; com ela o hook entra nos dois modos, cobr
   }
   // sem conexões: nada muda (sem hook no modo liberado)
   assert.equal(configuracaoDaSessao({ ...base, conexoes: [], escrita: true }).hooks, undefined);
+});
+
+test('configuracaoDaRotina nunca libera Edit/Write nem push, nem o token', () => {
+  const s = configuracaoDaRotina({ node: 'node', hook: 'h.mjs', args: '--raiz r' });
+  assert.ok(regraNega(s.permissions.deny, 'git push origin x'));
+  assert.ok(s.permissions.deny.includes('Edit') && s.permissions.deny.includes('Write'));
+  for (const c of ['gh auth token', 'gh auth status', 'echo $GH_TOKEN', 'echo ${GITHUB_TOKEN}', 'printenv', 'printenv HOME', 'env', 'git commit -m x', 'git add .', 'gh pr merge 1', 'git log --output=x', 'cat /proc/self/environ', 'cat ~/.config/gh/hosts.yml']) {
+    assert.equal(regraNega(s.permissions.deny, c), true, c);
+  }
+  assert.equal(regraNega(s.permissions.deny, 'git log --oneline -5'), false);
+  assert.equal(regraNega(s.permissions.deny, 'gh pr view 530 --repo a/b'), false);
+});
+
+test('configuracaoDaRotina: só Bash em allow, leitura de segredo negada, config do workspace negada', () => {
+  const s = configuracaoDaRotina({ node: '/usr/bin/node', hook: '/srv/ops/claude-code/rotina-hook.mjs', args: '"--raiz" "/srv/ws"', raiz: '/srv/ws' });
+  assert.deepEqual(s.permissions.allow, ['Bash']); // Read/Glob/Grep valem só no cwd e nos --add-dir
+  for (const r of ['Read(//**/.env)', 'Read(//**/.claude/**)', 'Read(//**/.claude-contas/**)', 'Read(//**/.ssh/**)', 'Read(//srv/ws/config/**)']) assert.ok(s.permissions.deny.includes(r), r);
+  for (const c of ['cat /srv/ws/.env', 'cat .env', 'grep x ~/.ssh/id_ed25519', 'cat ~/.claude-contas/a/creds', 'cat /srv/ws/config/pessoas.json']) assert.equal(regraNega(s.permissions.deny, c), true, c);
+  assert.equal(regraNega(s.permissions.deny, 'grep -rn process.env src'), false, 'a palavra env no código passa');
+  assert.equal(regraNega(s.permissions.deny, 'grep -rn environment src'), false);
+});
+
+test('configuracaoDaRotina: o hook PreToolUse de Bash leva o node, o script e os args, e falha fechado', () => {
+  const s = configuracaoDaRotina({ node: '/usr/bin/node', hook: '/srv/rotina-hook.mjs', args: '--raiz /r --cron c' });
+  const [h] = s.hooks.PreToolUse;
+  assert.equal(h.matcher, 'Bash');
+  assert.deepEqual(h.hooks, [{ type: 'command', command: '"/usr/bin/node" "/srv/rotina-hook.mjs" --raiz /r --cron c || exit 2', timeout: TIMEOUT_DO_HOOK_S }]);
 });

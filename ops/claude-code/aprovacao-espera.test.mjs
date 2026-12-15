@@ -129,3 +129,24 @@ test('nomeDoPedido + precisaDeSim: mcp__linear__acao_duplicate_page pede sim; mc
   assert.ok(precisaDeSim(nomeDoPedido('mcp__linear__acao_duplicate_page', 'gustavo'), {}));
   assert.equal(precisaDeSim(nomeDoPedido('mcp__linear__list_issues', 'gustavo'), {}), null);
 });
+
+test('sim e cron: tool que não é MCP pede com o cartão dado, como pedido de rotina; o sim vale uma vez', async () => {
+  const { reg, esperar, relogio } = montar();
+  const sim = { titulo: 'Você quer fechar a PR no GitHub?', onde: 'GitHub · rotina', detalhes: [['Comando', 'gh pr close 530']] };
+  const pedir = (o = {}) => esperar({ tool: 'github__comando', params: { comando: 'gh pr close 530' }, sim, cron: 'rev-1', ...o });
+  const vistos = [];
+  assert.deepEqual(await pedir({ aoPedido: async (a) => { vistos.push(a); await decidir(reg, { id: a.id, pessoa: 'gustavo', decisao: 'aceitar' }, relogio()); } }), { passa: true });
+  const [linha] = [...reg.linhas.values()];
+  assert.equal(linha.cron, 'rev-1'); assert.equal(linha.canal, 'claude-code'); assert.equal(linha.tool, 'github__comando');
+  assert.equal(linha.titulo, sim.titulo); assert.deepEqual(linha.detalhes, sim.detalhes); assert.equal(linha.estado, 'usado');
+  assert.equal(vistos[0].caminho, 'rotina'); assert.equal(vistos[0].rotina, true);
+  // o mesmo comando de novo não passa de graça: abre outro pedido
+  const outra = await pedir({ prazoMs: 3000, intervaloMs: 1000 });
+  assert.equal(outra.passa, false); assert.equal(reg.linhas.size, 2);
+});
+
+test('sem sim, tool que não é MCP não pede nada (por isso o hook da rotina sempre manda o cartão)', async () => {
+  const { reg, esperar } = montar();
+  assert.deepEqual(await esperar({ tool: 'github__comando', params: { comando: 'gh pr close 530' }, cron: 'rev-1' }), { passa: true });
+  assert.equal(reg.linhas.size, 0);
+});
