@@ -17,6 +17,7 @@ import { agenteDaEntrada, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { donoDe } from "../pessoas/pessoa.mjs";
 import { ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { cartaoDoEnvio } from "../conexoes/whatsapp-pessoal/envio.mjs";
+import { MAX_TEXTO_COMENTARIO, VALIDADE_REVIEW_MS } from "../rotinas/constantes.mjs";
 
 export const VALIDADE_MS = 30 * 60 * 1000;
 // Depois do "sim", o agente tem este prazo para refazer a chamada.
@@ -207,6 +208,26 @@ export function estavel(v) {
   return JSON.stringify(v ?? null);
 }
 export const hashDaChamada = (toolName, params) => createHash("sha256").update(`${toolName}\n${estavel(params ?? {})}`).digest("hex");
+export const assinaturaDoPendente = ({ corpo = "", comentarios = [] } = {}) => createHash("sha256")
+  .update(estavel({ corpo: typeof corpo === "string" ? corpo : "", comentarios: Array.isArray(comentarios) ? comentarios : [] })).digest("hex");
+
+// O review pendente que o Claude Code deixou na PR: o dono responde "manda" e o servidor envia (ops/rotinas/review.mjs).
+// Vale 7 dias, o mesmo que o registro guarda; `review` leva o que 4.2/4.3 precisam para conferir e enviar.
+export function pedidoDeReview({ cron, pessoa, slug, numero, autor, url, reviewId, cabeca, assinatura, comentarios, texto }, agora = Date.now()) {
+  const lista = Array.isArray(comentarios) ? comentarios : [];
+  const dasLinhas = lista.slice(0, 6).map((c) => {
+    const onde = corta(c?.caminho, 200) + (Number.isInteger(c?.linha) ? `:${c.linha}` : "");
+    return [onde, corta(c?.texto, MAX_TEXTO_COMENTARIO)];
+  });
+  return {
+    id: randomBytes(8).toString("hex"), tipo: "review", cron: cron?.id, agente: pessoa, chave: `review:${slug}#${numero}`,
+    sessao: null, canal: null, hash: null,
+    titulo: `Enviar o review da #${numero}`, onde: "GitHub",
+    detalhes: [["PR", `#${numero} de ${corta(autor, 60)}`], ["Comentários", String(lista.length)], ...dasLinhas],
+    review: { slug, numero, url, reviewId, cabeca, assinatura }, texto,
+    criado: agora, expira: agora + VALIDADE_REVIEW_MS, estado: "pendente", decidido: null,
+  };
+}
 
 // Onde os pedidos moram. `trocar` só grava se o estado ainda for `antes`: um "sim" passa uma vez só,
 // mesmo com duas chamadas ao mesmo tempo.
@@ -297,7 +318,7 @@ export const textoDaRetomada = (r, decisao) => decisao === "aceitar" ? `Aprovado
 const chaveExplicita = (chave) => (/^agent:[^:]+:explicit:[^:]+$/i.test(String(chave ?? '')) ? chave : null);
 // O que o painel recebe: nunca o hash nem o destino do Telegram. `rotina` diz que o pedido não tem
 // conversa no painel (ação de rotina ou "quer liberar?"); `caminho` diz ao sino como decidir, sem ele saber das regras.
-export const publica = (r) => ({ id: r.id, agente: agenteDaEntrada(r.agente ?? ""), sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r), aprovador: r.aprovador ?? null, pessoa: pessoaDaEntrada(r.agente ?? "") });
+export const publica = (r) => ({ id: r.id, tipo: r.tipo ?? null, agente: agenteDaEntrada(r.agente ?? ""), sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r), aprovador: r.aprovador ?? null, pessoa: pessoaDaEntrada(r.agente ?? "") });
 
 // Quem aprova o que `entrada` pede: o dono, para todo mundo que não é dono (colaborador cadastrado ou pessoa que nem
 // está no registro: falha fechada). Sem nenhum dono no registro (instalação de uma pessoa só), ninguém: o fluxo de sempre.
@@ -483,12 +504,16 @@ export async function notaDosPedidosDeRotina(registro, agente, agora = Date.now(
   // Pedido do hook da rotina por evento: título e comando vêm de texto que o claude escreveu depois de ler a PR de terceiro.
   // Nada dele entra aqui (contexto de sistema da Revy): linha fixa, com o id da rotina só se for um nome simples.
   const doHook = (r) => `- ${hora(r.criado)}: a rotina${/^[A-Za-z0-9_-]{1,64}$/.test(String(r.cron)) ? ` "${r.cron}"` : ""} pediu para rodar um comando (pergunta enviada no Telegram). Só "sim" ou "não", escritos assim, decidem; com outro pedido aberto, o dono decide no painel, em Esperando você.`;
-  const linhas = abertos.map((r) => r.tool === "github__comando" ? doHook(r) : r.tipo === "atrasados"
+  const doReview = (r) => {
+    const n = Number.isInteger(r.review?.numero) ? r.review.numero : /#(\d+)/.exec(String(r.titulo ?? ""))?.[1];
+    return `- ${hora(r.criado)}: ${r.titulo}${n ? ` (PR #${n})` : ""}. O rascunho do review está pronto no GitHub e espera o dono responder "manda" para ser enviado. "manda" envia o review; "não" descarta o pedido e deixa o rascunho no GitHub.`;
+  };
+  const linhas = abertos.map((r) => r.tool === "github__comando" ? doHook(r) : r.tipo === "review" ? doReview(r) : r.tipo === "atrasados"
     ? `- ${hora(r.criado)}: ${r.titulo}. A rotina por evento começou e já havia ${r.n} itens esperando de antes dela. "sim" roda a rotina nesses itens que já esperavam; "não" deixa só os novos.`
     : r.tipo === "liberar"
     ? `- ${hora(r.criado)}: ${r.titulo}. A rotina rodou sozinha e pulou "${r.tool}" porque ação com efeito (gravar, enviar, apagar) só roda em rotina depois que o dono libera. "sim" libera essa ação nessa rotina daqui para a frente; "não" deixa como está e a ação continua sendo pulada.`
     : `- ${hora(r.criado)}: ${r.titulo}${r.onde ? ` (${r.onde})` : ""}. A rotina parou esperando o "sim" para essa ação. "sim" deixa fazer agora; "não" cancela só essa vez.`);
-  const fim = abertos.some((r) => r.tool === "github__comando")
+  const fim = abertos.some((r) => r.tool === "github__comando" || r.tipo === "review")
     ? 'Se a mensagem dela for sobre isso (por exemplo "pq?", "o que é isso?"), explique em poucas linhas com estes dados. Cada linha diz o que a resposta decide; não diga que algo foi decidido nem peça para repetir.'
     : 'Se a mensagem dela for sobre isso (por exemplo "pq?", "o que é isso?"), explique em poucas linhas com estes dados. O "sim" ou "não" dela decide sozinho; não peça para repetir.';
   return ["Pedidos de rotina ainda sem resposta, que a pessoa recebeu fora desta conversa (a pergunta foi enviada pelo sistema):", ...linhas, fim].join("\n");
@@ -537,6 +562,7 @@ export function perguntaDoTelegram(a) {
   // Comando da rotina: o hook nega em ESPERA_DO_HOOK_MS (não nos 30 min do pedido), e só "sim"/"não" exatos decidem.
   const ate = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
   if (a.tool === "github__comando" && Number.isFinite(a.criado)) linhas.push(`Responda só sim ou não, até ${ate(a.criado + ESPERA_DO_HOOK_MS)}.`);
+  else if (a.tipo === "review") linhas.push("Responda manda para enviar. Vale por 7 dias.");
   else linhas.push(a.envio && a.cron ? "Decida no painel, em Esperando você. Vale por 30 min." : "Responda sim ou não. Vale por 30 min.");
   return linhas.join("\n");
 }

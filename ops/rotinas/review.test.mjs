@@ -4,14 +4,14 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { registroEmMemoria } from "../aprovacao/aprovacao.mjs";
+import { caminhoDaDecisao, registroEmMemoria } from "../aprovacao/aprovacao.mjs";
 import { arquivoCrons } from "../comum/caminhos.mjs";
 import { MASCARA } from "../comum/mascara.mjs";
-import { MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO } from "./constantes.mjs";
+import { MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO, VALIDADE_REVIEW_MS } from "./constantes.mjs";
 import { validarEntrega } from "./evento.mjs";
 import { criarExecutorDeRotinas } from "./executor-claude.mjs";
 import { filaEmMemoria } from "./fila.mjs";
-import { avisoDoReview, entregaReview, PEDIDO_DO_REVIEW, PEDIDO_MANUAL, RODAPE_DO_AVISO } from "./review.mjs";
+import { assinaturaDoPendente, avisoDoReview, entregaReview, pedidoDeReview, PEDIDO_DO_REVIEW, PEDIDO_MANUAL, RODAPE_DO_AVISO } from "./review.mjs";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const SEGREDO = "segredo-do-env-123456";
@@ -128,7 +128,7 @@ test("o worktree é a base e a cabeça vai como dado", async (t) => {
   assert.ok(o.texto.includes(JSON.stringify(cab).slice(1, -1)));
   assert.deepEqual(o.hookArgs, { entrada: "dono1", sessao: o.hookArgs.sessao, cron: "r1", repo: "acme/app", pr: "7" });
   // o aviso: cru, com o comentário do pendente criado agora
-  assert.deepEqual(enviados, [{ texto: "PR #7 de ana: 1 comentário\nResumo: Looks fine.\n- src/a.ts:1 Nice.\nhttps://github.com/acme/app/pull/7\nPara enviar, abra a PR no GitHub.", opcoes: { cru: true } }]);
+  assert.deepEqual(enviados, [{ texto: "PR #7 de ana: 1 comentário\nResumo: Looks fine.\n- src/a.ts:1 Nice.\nhttps://github.com/acme/app/pull/7\nResponda manda para enviar.", opcoes: { cru: true } }]);
   // a cabeça some no fim
   assert.equal(existsSync(cab), false);
   assert.equal((await fila.ultimas("r1", 5))[0].estado, "feito");
@@ -152,9 +152,9 @@ test("PEDIDO_DO_REVIEW proíbe event e pede inglês", () => {
 });
 
 test("aviso com dois comentários", () => {
-  assert.equal(avisoDoReview({ numero: 530, autor: "ana", url: "https://github.com/a/b/pull/530", comentarios: [{ caminho: "src/a.ts", linha: 12, texto: "Missing null check." }, { caminho: "src/b.ts", linha: 3, texto: "Typo." }], rodape: "Para enviar, abra a PR no GitHub." }),
-    "PR #530 de ana: 2 comentários\n- src/a.ts:12 Missing null check.\n- src/b.ts:3 Typo.\nhttps://github.com/a/b/pull/530\nPara enviar, abra a PR no GitHub.");
-  assert.equal(RODAPE_DO_AVISO, "Para enviar, abra a PR no GitHub.");
+  assert.equal(avisoDoReview({ numero: 530, autor: "ana", url: "https://github.com/a/b/pull/530", comentarios: [{ caminho: "src/a.ts", linha: 12, texto: "Missing null check." }, { caminho: "src/b.ts", linha: 3, texto: "Typo." }], rodape: "Responda manda para enviar." }),
+    "PR #530 de ana: 2 comentários\n- src/a.ts:12 Missing null check.\n- src/b.ts:3 Typo.\nhttps://github.com/a/b/pull/530\nResponda manda para enviar.");
+  assert.equal(RODAPE_DO_AVISO, "Responda manda para enviar.");
 });
 
 test("aviso: um comentário por linha, sem quebra, bidi nem invisível, cortado, até o teto e com o resto contado", () => {
@@ -238,6 +238,7 @@ test("pendente manual: não pede para criar e o review vai só pelo Telegram", a
   assert.equal(enviados.length, 1);
   assert.equal(enviados[0], `PR #7 de ana: você já tem um rascunho nessa PR, então o review veio só aqui.\nSummary.\nsrc/a.ts:1 Fix it.\nleak ${MASCARA}`);
   assert.ok(!github.chamadas.some((c) => c[0] === "comentariosDoPendente"), "o rascunho do dono não é lido nem anunciado como nosso");
+  assert.deepEqual(await ctx.registro.listar(0), [], "sem pedido de manda para rascunho que não é nosso");
 });
 
 test("reexecução adota o pendente", async (t) => {
@@ -247,7 +248,7 @@ test("reexecução adota o pendente", async (t) => {
   const prep = await entrega().preparar(ctx);
   assert.deepEqual(prep.pular, { estado: "feito", motivo: "rascunho da execução anterior", entregue: true });
   assert.equal(prep.base, undefined, "o modelo não roda");
-  assert.deepEqual(enviados, ["PR #7 de ana: 1 comentário\nResumo: Two issues.\n- src/a.ts:2 Missing null check.\nhttps://github.com/acme/app/pull/7\nPara enviar, abra a PR no GitHub."], "avisa igual à execução normal");
+  assert.deepEqual(enviados, ["PR #7 de ana: 1 comentário\nResumo: Two issues.\n- src/a.ts:2 Missing null check.\nhttps://github.com/acme/app/pull/7\nResponda manda para enviar."], "avisa igual à execução normal");
   assert.ok(github.chamadas.some((c) => c[0] === "comentariosDoPendente" && c[3] === 41));
   assert.ok(!github.chamadas.some((c) => c[0] === "diff" || c[0] === "arquivoNaCabeca"), "nada da cabeça é lido");
   assert.deepEqual(tudoEm(cabeca), []);
@@ -308,7 +309,7 @@ test("pendente criado agora: comentários mascarados e numa linha, segredo inter
   const prep = await e.preparar(ctx);
   await e.depois(ctx, prep.estado, { texto: "src/a.ts:3 Token" });
   assert.equal(enviados.length, 1);
-  assert.equal(enviados[0], `PR #7 de ana: 1 comentário\nResumo: Body ${MASCARA}\n- src/a.ts:3 Token ${MASCARA} end\nhttps://github.com/acme/app/pull/7\nPara enviar, abra a PR no GitHub.`);
+  assert.equal(enviados[0], `PR #7 de ana: 1 comentário\nResumo: Body ${MASCARA}\n- src/a.ts:3 Token ${MASCARA} end\nhttps://github.com/acme/app/pull/7\nResponda manda para enviar.`);
 });
 
 test("aviso que não sai faz a entrega falhar", async (t) => {
@@ -563,6 +564,91 @@ test("N3 (rodada 2): sem o token do gh o preparar roda; PR fechada fica feita, o
   assert.deepEqual([l5.estado, l5.motivo], ["falhou", "o gh do servidor não está logado"]);
   assert.equal(a5.chamadas.length, 0);
   assert.ok(!a5.enviados.some((e) => /Missing null check|Two issues/.test(e.texto)), "o review não vai ao dono");
+});
+
+test("pedido de review vale 7 dias e é de rotina", () => {
+  const r = pedidoDeReview({
+    cron: { id: "r1" }, pessoa: "dono1", slug: "acme/app", numero: 7, autor: "ana", url: "https://github.com/acme/app/pull/7",
+    reviewId: 41, cabeca: SHA, assinatura: "abc", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice." }], texto: "aviso",
+  }, 1000);
+  assert.equal(r.expira, 1000 + VALIDADE_REVIEW_MS);
+  assert.equal(caminhoDaDecisao(r), "rotina");
+  assert.equal(r.tipo, "review");
+  assert.equal(r.cron, "r1");
+  assert.equal(r.agente, "dono1");
+  assert.equal(r.chave, "review:acme/app#7");
+  assert.equal(r.sessao, null);
+  assert.equal(r.canal, null);
+  assert.equal(r.hash, null);
+  assert.equal(r.titulo, "Enviar o review da #7");
+  assert.equal(r.onde, "GitHub");
+  assert.deepEqual(r.detalhes, [["PR", "#7 de ana"], ["Comentários", "1"], ["src/a.ts:1", "Nice."]]);
+  assert.deepEqual(r.review, { slug: "acme/app", numero: 7, url: "https://github.com/acme/app/pull/7", reviewId: 41, cabeca: SHA, assinatura: "abc" });
+  assert.equal(r.texto, "aviso");
+  assert.equal(r.criado, 1000);
+  assert.equal(r.estado, "pendente");
+  // A25: no máximo 6 comentários nas linhas do aviso
+  const muitos = pedidoDeReview({
+    cron: { id: "r1" }, pessoa: "dono1", slug: "acme/app", numero: 7, autor: "ana", url: "u", reviewId: 1, cabeca: SHA, assinatura: "x",
+    comentarios: Array.from({ length: 8 }, (_, i) => ({ caminho: `f${i}.ts`, linha: i + 1, texto: `c${i}` })), texto: "t",
+  }, 1000);
+  assert.equal(muitos.detalhes.length, 2 + 6);
+  assert.equal(muitos.detalhes[1][1], "8");
+});
+
+test("assinatura muda com um comentário a mais e não muda com a ordem das chaves", () => {
+  const a = assinaturaDoPendente({ corpo: "Resumo", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "x" }] });
+  const b = assinaturaDoPendente({ comentarios: [{ texto: "x", linha: 1, caminho: "src/a.ts" }], corpo: "Resumo" });
+  const c = assinaturaDoPendente({ corpo: "Resumo", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "x" }, { caminho: "src/b.ts", linha: 2, texto: "y" }] });
+  assert.equal(a, b);
+  assert.notEqual(a, c);
+  assert.match(a, /^[a-f0-9]{64}$/);
+});
+
+test("depois do review: grava o pedido e o aviso termina em 'Responda manda para enviar.'", async (t) => {
+  const review = { corpo: "Looks fine.", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice." }] };
+  const github = falsoGitHub({ pendentes: [null, { id: 77, commit: SHA }], review });
+  const { ctx, enviados } = contexto(t, { github });
+  const e = entrega();
+  const prep = await e.preparar(ctx);
+  await e.depois(ctx, prep.estado, { texto: "src/a.ts:1 Nice." });
+  assert.equal(enviados.length, 1);
+  assert.ok(enviados[0].endsWith("Responda manda para enviar."));
+  const pedidos = (await ctx.registro.listar(0)).filter((r) => r.tipo === "review");
+  assert.equal(pedidos.length, 1);
+  const p = pedidos[0];
+  assert.equal(p.estado, "pendente");
+  assert.equal(p.agente, "dono1");
+  assert.equal(p.cron, "r1");
+  assert.equal(p.chave, "review:acme/app#7");
+  assert.equal(p.titulo, "Enviar o review da #7");
+  assert.equal(p.onde, "GitHub");
+  assert.deepEqual(p.detalhes, [["PR", "#7 de ana"], ["Comentários", "1"], ["src/a.ts:1", "Nice."]]);
+  assert.deepEqual([p.review.slug, p.review.numero, p.review.url, p.review.reviewId, p.review.cabeca], ["acme/app", 7, "https://github.com/acme/app/pull/7", 77, SHA]);
+  assert.equal(p.review.assinatura, assinaturaDoPendente(review));
+  assert.equal(p.texto, enviados[0]);
+  assert.equal(p.expira - p.criado, VALIDADE_REVIEW_MS);
+});
+
+test("caso (a): pedido de review pendente da mesma PR não roda nem grava outro", async (t) => {
+  const github = falsoGitHub({ pendentes: [{ id: 5, commit: "x" }] });
+  const { ctx, enviados } = contexto(t, { github });
+  const pedido = (numero) => pedidoDeReview({
+    cron: ctx.cron, pessoa: ctx.pessoa, slug: "acme/app", numero, autor: "ana", url: `https://github.com/acme/app/pull/${numero}`,
+    reviewId: 5, cabeca: SHA, assinatura: "a", comentarios: [], texto: "aviso",
+  }, Date.now());
+  // pedido de outra PR não conta: o pendente é do dono, roda em modo manual
+  await ctx.registro.gravar(pedido(8));
+  const s = contexto(t, { github });
+  await s.ctx.registro.gravar(pedido(8));
+  const manual = await entrega().preparar(s.ctx);
+  assert.equal(manual.estado.manual, true);
+  assert.deepEqual(s.enviados, []);
+  // pedido pendente da mesma PR: não roda e avisa que o rascunho anterior ainda não foi enviado
+  await ctx.registro.gravar(pedido(7));
+  const prep = await entrega().preparar(ctx);
+  assert.deepEqual(prep.pular, { estado: "feito", motivo: "rascunho anterior ainda não enviado", entregue: true });
+  assert.deepEqual(enviados, ["A PR #7 mudou depois do rascunho; o rascunho anterior ainda não foi enviado."]);
 });
 
 test("N3: o A5 pede o token antes de avisar", async (t) => {

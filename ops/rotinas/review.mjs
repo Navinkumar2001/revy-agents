@@ -7,10 +7,13 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import { dentroDeEstado, gravarAtomico, lerJson } from "../comum/util.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { repoValido } from "../esteira/config.mjs";
+import { assinaturaDoPendente, pedidoDeReview } from "../aprovacao/aprovacao.mjs";
 import { MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO } from "./constantes.mjs";
 import { REF_VALIDA } from "./github.mjs";
 
-export const RODAPE_DO_AVISO = "Para enviar, abra a PR no GitHub.";
+export { assinaturaDoPendente, pedidoDeReview };
+
+export const RODAPE_DO_AVISO = "Responda manda para enviar.";
 const SHA40 = /^[0-9a-f]{40}$/i;
 const MAX_TITULO = 200, MAX_AUTOR = 60, MAX_CAMINHO = 200, MAX_SEM_RASCUNHO = 1500;
 // Modo 120000 = link simbólico no git, em qualquer linha de modo do cabeçalho do diff (novo, apagado, trocado ou alterado).
@@ -120,8 +123,13 @@ function cabecalhosInteiros(diff) {
   return vistos;
 }
 
-export function entregaReview({ github: githubFixo, registro: registroFixo, enviarAoDono: enviarFixo, raiz: raizFixa, segredos = segredosPadrao, pedidoAberto = async () => false } = {}) {
+export function entregaReview({ github: githubFixo, registro: registroFixo, enviarAoDono: enviarFixo, raiz: raizFixa, segredos = segredosPadrao, pedidoAberto, agora = Date.now } = {}) {
   const gh = (ctx) => githubFixo ?? ctx.github;
+  // O caso (a) do preparar: pedido de review pendente da mesma PR no registro. Quem chama pode trocar (testes da 3.3).
+  const haPedidoAberto = pedidoAberto ?? (async ({ registro, repo, numero }) => {
+    if (!registro?.listar) return false;
+    return (await registro.listar(0)).some((r) => r.tipo === "review" && r.estado === "pendente" && r.review?.slug === repo && r.review?.numero === numero);
+  });
   // Todo texto ao dono: sem invisível (antes da máscara, para não remontar segredo intercalado), mascarado.
   const limpar = (ctx, s) => mascarar(String(s ?? "").replace(/[\p{Cf}]/gu, ""), [...segredos(), ...(typeof ctx.token === "string" && ctx.token ? [ctx.token] : [])]);
   async function enviar(ctx, texto) {
@@ -146,10 +154,19 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
       return;
     }
     const { corpo, comentarios } = await gh(ctx).comentariosDoPendente(repo, numero, pend.id);
-    const lista = (Array.isArray(comentarios) ? comentarios : []).map((c) => ({
+    const brutos = Array.isArray(comentarios) ? comentarios : [];
+    const assinatura = assinaturaDoPendente({ corpo: typeof corpo === "string" ? corpo : "", comentarios: brutos });
+    const lista = brutos.map((c) => ({
       caminho: limpar(ctx, typeof c?.caminho === "string" ? c.caminho : ""), linha: c?.linha, texto: limpar(ctx, typeof c?.texto === "string" ? c.texto : ""),
     }));
-    await enviar(ctx, avisoDoReview({ numero, autor, url, corpo: limpar(ctx, typeof corpo === "string" ? corpo : ""), comentarios: lista, rodape: RODAPE_DO_AVISO }));
+    const aviso = avisoDoReview({ numero, autor, url, corpo: limpar(ctx, typeof corpo === "string" ? corpo : ""), comentarios: lista, rodape: RODAPE_DO_AVISO });
+    const registro = registroFixo ?? ctx.registro;
+    if (!registro?.gravar) throw new Error("sem registro para guardar o pedido do review");
+    await registro.gravar(pedidoDeReview({
+      cron: ctx.cron, pessoa: ctx.pessoa, slug: repo, numero, autor, url, reviewId: pend.id, cabeca: estado.cabeca,
+      assinatura, comentarios: lista, texto: limpar(ctx, aviso),
+    }, agora()));
+    await enviar(ctx, aviso);
   }
 
   // A cabeça como dado: pr.diff e arquivos/<caminho> com o conteúdo na cabeça da PR, dentro dos tetos.
@@ -210,7 +227,7 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
       let anotar;
       if (pend) {
         // (a) O rascunho anterior espera o "manda" do dono: não faz outro.
-        if (await pedidoAberto({ registro: registroFixo ?? ctx.registro, repo, numero, ctx })) {
+        if (await haPedidoAberto({ registro: registroFixo ?? ctx.registro, repo, numero, ctx })) {
           await enviar(ctx, `A PR #${numero} mudou depois do rascunho; o rascunho anterior ainda não foi enviado.`);
           return { pular: { estado: "feito", motivo: "rascunho anterior ainda não enviado", entregue: true } };
         }
