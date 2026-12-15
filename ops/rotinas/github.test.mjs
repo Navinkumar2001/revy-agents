@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { criarGitHub, tokenDoServidor, TOKEN_GH } from "./github.mjs";
+import { MAX_DIFF_BYTES, MAX_ARQUIVO_BYTES } from "./constantes.mjs";
 
 const ok = (stdout) => async () => ({ status: 0, stdout });
 
@@ -116,4 +117,95 @@ test("momentoDoPedido recusa slug, número e login inválidos sem chamar o gh, e
   assert.equal(chamou, 0);
   const falha = criarGitHub({ executar: async () => ({ status: 1, stdout: "", stderr: "boom" }) });
   await assert.rejects(falha.momentoDoPedido("a/b", 5, "ana"), /GitHub/);
+});
+
+const SHA = "a".repeat(40);
+function espiao(stdout = "") {
+  const chamadas = [];
+  const gh = criarGitHub({ executar: async (cmd, args) => { chamadas.push([cmd, args]); return { status: 0, stdout }; } });
+  return { gh, chamadas };
+}
+
+test("lerPR monta os argumentos e traduz o json", async () => {
+  const json = JSON.stringify({ state: "OPEN", title: "T", author: { login: "ana" }, baseRefName: "main", headRefOid: SHA, url: "https://x/pull/7", files: [{ path: "a.js" }, { path: "b/c.js" }] });
+  const { gh, chamadas } = espiao(json);
+  const pr = await gh.lerPR("o/r", 7);
+  assert.deepEqual(chamadas[0], ["gh", ["pr", "view", "7", "--repo", "o/r", "--json", "state,title,author,baseRefName,headRefOid,url,files"]]);
+  assert.deepEqual(pr, { estado: "OPEN", titulo: "T", autor: "ana", base: "main", cabeca: SHA, url: "https://x/pull/7", arquivos: ["a.js", "b/c.js"] });
+});
+
+test("lerPR lança com lixo e não chama o gh com entrada inválida", async () => {
+  await assert.rejects(criarGitHub({ executar: ok("nada") }).lerPR("o/r", 1), /GitHub/);
+  const { gh, chamadas } = espiao("{}");
+  for (const [s, n] of [["o/r;x", 1], ["o/r", 0], ["o/r", 1.5], ["o/r", "7"], [null, 1]]) await assert.rejects(gh.lerPR(s, n), /GitHub/);
+  assert.equal(chamadas.length, 0);
+});
+
+test("diff usa gh pr diff e corta em MAX_DIFF_BYTES", async () => {
+  const { gh, chamadas } = espiao("d".repeat(MAX_DIFF_BYTES + 500));
+  const d = await gh.diff("o/r", 7);
+  assert.deepEqual(chamadas[0][1], ["pr", "diff", "7", "--repo", "o/r"]);
+  assert.equal(Buffer.byteLength(d), MAX_DIFF_BYTES);
+  assert.equal(await criarGitHub({ executar: ok("pequeno") }).diff("o/r", 7), "pequeno");
+  await assert.rejects(gh.diff("o/r", -1), /GitHub/);
+});
+
+test("arquivoNaCabeca codifica cada segmento e pede o conteúdo cru", async () => {
+  const { gh, chamadas } = espiao("conteudo");
+  assert.equal(await gh.arquivoNaCabeca("o/r", "src/a b/c#d.js", SHA), "conteudo");
+  assert.deepEqual(chamadas[0][1], ["api", `repos/o/r/contents/src/a%20b/c%23d.js?ref=${SHA}`, "-H", "Accept: application/vnd.github.raw"]);
+});
+
+test("arquivoNaCabeca recusa caminho perigoso e entrada inválida sem chamar o gh", async () => {
+  const { gh, chamadas } = espiao("x");
+  for (const c of ["../x", "a/../b", "/etc/passwd", "a\u0000b", "a\nb", "a\\b", "a//b", "", "a/", "\u007f"]) assert.equal(await gh.arquivoNaCabeca("o/r", c, SHA), null, JSON.stringify(c));
+  assert.equal(await gh.arquivoNaCabeca("o/r", "a.js", "abc"), null);
+  assert.equal(await gh.arquivoNaCabeca("o/r", "a.js", "g".repeat(40)), null);
+  await assert.rejects(gh.arquivoNaCabeca("o r", "a.js", SHA), /GitHub/);
+  assert.equal(chamadas.length, 0);
+});
+
+test("arquivoNaCabeca devolve null para arquivo grande ou binário", async () => {
+  assert.equal(await criarGitHub({ executar: ok("a".repeat(MAX_ARQUIVO_BYTES + 1)) }).arquivoNaCabeca("o/r", "a.bin", SHA), null);
+  assert.equal(await criarGitHub({ executar: ok("ab\u0000cd") }).arquivoNaCabeca("o/r", "a.bin", SHA), null);
+  assert.equal((await criarGitHub({ executar: ok("a".repeat(MAX_ARQUIVO_BYTES)) }).arquivoNaCabeca("o/r", "a.js", SHA)).length, MAX_ARQUIVO_BYTES);
+});
+
+test("pendenteDe acha o review pendente do login, sem diferenciar caixa", async () => {
+  const { gh, chamadas } = espiao("11\tOutra\tc1\n12\tAna\tc2\n");
+  assert.deepEqual(await gh.pendenteDe("o/r", 7, "ana"), { id: 12, commit: "c2" });
+  assert.deepEqual(chamadas[0][1], ["api", "repos/o/r/pulls/7/reviews", "--paginate", "--jq", '.[] | select(.state == "PENDING") | [.id, .user.login, .commit_id] | @tsv']);
+  assert.equal(await gh.pendenteDe("o/r", 7, "zed"), null);
+  assert.equal(await criarGitHub({ executar: ok("") }).pendenteDe("o/r", 7, "ana"), null);
+});
+
+test("pendenteDe recusa entrada inválida sem chamar o gh", async () => {
+  const { gh, chamadas } = espiao("");
+  for (const [s, n, l] of [["x", 1, "a"], ["o/r", 0, "a"], ["o/r", 1, "a b"], ["o/r", 1, 5]]) await assert.rejects(gh.pendenteDe(s, n, l), /GitHub/);
+  assert.equal(chamadas.length, 0);
+});
+
+test("comentariosDoPendente lê o corpo e os comentários", async () => {
+  const chamadas = [];
+  const gh = criarGitHub({ executar: async (cmd, args) => {
+    chamadas.push(args);
+    return { status: 0, stdout: args.includes("--jq") && args[args.indexOf("--jq") + 1] === ".body" ? "corpo geral\n" : '{"caminho":"a.js","linha":3,"texto":"ruim"}\n{"caminho":"b.js","linha":null,"texto":"ok"}\n' };
+  } });
+  const r = await gh.comentariosDoPendente("o/r", 7, 12);
+  assert.deepEqual(chamadas[0], ["api", "repos/o/r/pulls/7/reviews/12", "--jq", ".body"]);
+  assert.deepEqual(chamadas[1], ["api", "repos/o/r/pulls/7/reviews/12/comments", "--paginate", "--jq", ".[] | {caminho: .path, linha: (.line // .original_line), texto: .body} | @json"]);
+  assert.deepEqual(r, { corpo: "corpo geral", comentarios: [{ caminho: "a.js", linha: 3, texto: "ruim" }, { caminho: "b.js", linha: null, texto: "ok" }] });
+  await assert.rejects(gh.comentariosDoPendente("o/r", 7, "12"), /GitHub/);
+  await assert.rejects(criarGitHub({ executar: async (c, a) => ({ status: 0, stdout: a.includes(".body") ? "" : "lixo" }) }).comentariosDoPendente("o/r", 7, 12), /GitHub/);
+});
+
+test("enviarPendente posta o evento COMMENT e lança sem vazar a saída", async () => {
+  const { gh, chamadas } = espiao("");
+  assert.equal(await gh.enviarPendente("o/r", 7, 12), undefined);
+  assert.deepEqual(chamadas[0][1], ["api", "-X", "POST", "repos/o/r/pulls/7/reviews/12/events", "-f", "event=COMMENT"]);
+  const falha = criarGitHub({ executar: async () => ({ status: 1, stdout: "ghp_SEGREDO".repeat(3), stderr: "HTTP 422\nghp_SEGREDO" }) });
+  await assert.rejects(falha.enviarPendente("o/r", 7, 12), (e) => /GitHub/.test(e.message) && !/SEGREDO/.test(e.message));
+  await assert.rejects(gh.enviarPendente("o/r", 7, 1.5), /GitHub/);
+  await assert.rejects(gh.enviarPendente("../r", 7, 1), /GitHub/);
+  assert.equal(chamadas.length, 1);
 });

@@ -1,6 +1,7 @@
 // Leituras do GitHub pelo `gh`, sem shell. Toda falha lança Error com causa curta (nunca o stdout inteiro).
 import { executar as executarPadrao } from "../claude-code/proc.mjs";
 import { ambienteGit } from "../claude-code/git-seguro.mjs";
+import { MAX_DIFF_BYTES, MAX_ARQUIVO_BYTES } from "./constantes.mjs";
 
 // Nome de branch aceito: sem "-" na frente, sem "..", só caracteres comuns de ref.
 export const REF_VALIDA = /^(?!-)(?!.*\.\.)[A-Za-z0-9._\/-]{1,200}$/;
@@ -10,6 +11,23 @@ const CAMPOS = { prs: "number,title,url,repository,author,isDraft", issues: "num
 export const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/;
 const JQ_PEDIDOS = '.[] | select(.event == "review_requested") | [.requested_reviewer.login // "", .created_at] | @tsv';
 const GUARDA_EU_MS = 3600_000;
+const SHA40 = /^[0-9a-fA-F]{40}$/;
+const CONTROLE = /[\u0000-\u001f\u007f]/;
+
+function repoValido(slug) {
+  if (typeof slug !== "string" || !SLUG.test(slug)) throw new Error("GitHub: repositório inválido");
+}
+function prValida(slug, numero) {
+  repoValido(slug);
+  if (!Number.isInteger(numero) || numero < 1) throw new Error("GitHub: número de PR inválido");
+}
+function idValido(id) {
+  if (!Number.isInteger(id) || id < 1) throw new Error("GitHub: id de review inválido");
+}
+function cortar(texto, max) {
+  if (Buffer.byteLength(texto) <= max) return texto;
+  return Buffer.from(texto).subarray(0, max).toString("utf8").replace(/�+$/, "");
+}
 
 export function criarGitHub({ executar = executarPadrao, agora = Date.now } = {}) {
   async function gh(args) {
@@ -66,7 +84,73 @@ export function criarGitHub({ executar = executarPadrao, agora = Date.now } = {}
     return ultimo;
   }
 
-  return { buscar, eu, baseDoRepo, momentoDoPedido };
+  async function lerPR(slug, n) {
+    prValida(slug, n);
+    const saida = await gh(["pr", "view", String(n), "--repo", slug, "--json", "state,title,author,baseRefName,headRefOid,url,files"]);
+    let j;
+    try { j = JSON.parse(saida); } catch { throw new Error("GitHub: resposta do gh não é JSON"); }
+    if (!j || typeof j !== "object" || Array.isArray(j)) throw new Error("GitHub: resposta do gh não é um objeto");
+    const arquivos = Array.isArray(j.files) ? j.files.map((f) => f?.path).filter((c) => typeof c === "string") : [];
+    return { estado: j.state, titulo: j.title, autor: j.author?.login ?? "", base: j.baseRefName, cabeca: j.headRefOid, url: j.url, arquivos };
+  }
+
+  async function diff(slug, n) {
+    prValida(slug, n);
+    return cortar(await gh(["pr", "diff", String(n), "--repo", slug]), MAX_DIFF_BYTES);
+  }
+
+  // Conteúdo do arquivo na cabeça da PR, ou null (caminho/sha inválido, arquivo grande ou binário). Nada inválido chega ao gh.
+  async function arquivoNaCabeca(slug, caminho, sha) {
+    repoValido(slug);
+    if (typeof sha !== "string" || !SHA40.test(sha)) return null;
+    if (typeof caminho !== "string" || !caminho || caminho.startsWith("/") || CONTROLE.test(caminho) || caminho.includes("\\")) return null;
+    const partes = caminho.split("/");
+    if (partes.some((p) => p === "" || p === "." || p === "..")) return null;
+    const url = `repos/${slug}/contents/${partes.map(encodeURIComponent).join("/")}?ref=${sha}`;
+    const texto = await gh(["api", url, "-H", "Accept: application/vnd.github.raw"]);
+    if (Buffer.byteLength(texto) > MAX_ARQUIVO_BYTES || texto.includes("\0")) return null;
+    return texto;
+  }
+
+  // O review pendente só aparece para o autor; o filtro por login aqui é defesa.
+  async function pendenteDe(slug, n, login) {
+    prValida(slug, n);
+    if (typeof login !== "string" || !LOGIN.test(login)) throw new Error("GitHub: login inválido");
+    const saida = await gh(["api", `repos/${slug}/pulls/${n}/reviews`, "--paginate", "--jq", '.[] | select(.state == "PENDING") | [.id, .user.login, .commit_id] | @tsv']);
+    for (const linha of saida.split("\n")) {
+      const [id, quem, commit] = linha.replace(/\r$/, "").split("\t");
+      if (!id || !quem || quem.toLowerCase() !== login.toLowerCase() || !/^\d+$/.test(id)) continue;
+      return { id: Number(id), commit: commit ?? "" };
+    }
+    return null;
+  }
+
+  async function comentariosDoPendente(slug, n, id) {
+    prValida(slug, n);
+    idValido(id);
+    const base = `repos/${slug}/pulls/${n}/reviews/${id}`;
+    const corpo = (await gh(["api", base, "--jq", ".body"])).trim();
+    const saida = await gh(["api", `${base}/comments`, "--paginate", "--jq", ".[] | {caminho: .path, linha: (.line // .original_line), texto: .body} | @json"]);
+    const comentarios = [];
+    for (const linha of saida.split("\n")) {
+      if (!linha.trim()) continue;
+      let c;
+      try { c = JSON.parse(linha); } catch { throw new Error("GitHub: comentário do gh não é JSON"); }
+      if (!c || typeof c !== "object") throw new Error("GitHub: comentário do gh inválido");
+      comentarios.push({ caminho: c.caminho, linha: c.linha, texto: c.texto });
+    }
+    return { corpo, comentarios };
+  }
+
+  // Única escrita. Lança em erro; a mensagem não carrega a saída do gh.
+  async function enviarPendente(slug, n, id) {
+    prValida(slug, n);
+    idValido(id);
+    try { await gh(["api", "-X", "POST", `repos/${slug}/pulls/${n}/reviews/${id}/events`, "-f", "event=COMMENT"]); }
+    catch (e) { throw new Error(String(e.message).startsWith("GitHub: o gh demorou") ? "GitHub: o gh demorou demais ao enviar o review" : "GitHub: não consegui enviar o review"); }
+  }
+
+  return { buscar, eu, baseDoRepo, momentoDoPedido, lerPR, diff, arquivoNaCabeca, pendenteDe, comentariosDoPendente, enviarPendente };
 }
 
 // Forma de um token do GitHub (ghp_, gho_, github_pat_..., ou o hex antigo): só letra, número e _. Nada que quebre linha ou shell.
