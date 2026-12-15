@@ -263,11 +263,11 @@ test('A9: interpretadores, scripts, rede e gravação pedem', () => confereAmbos
   ['ssh exemplo.com', 'pedir'],
   ['scp a exemplo.com:b', 'pedir'],
   ['rsync a exemplo.com:b', 'pedir'],
-  ['ls > lista.txt', 'pedir', 'pedir'],
-  ['cat a >> b', 'pedir', 'pedir'],
-  ['ls &> saida', 'pedir', 'pedir'],
-  ['ls >| saida', 'pedir', 'pedir'],
-  ['ls 2> erro.txt', 'pedir', 'pedir'],
+  ['ls > lista.txt', 'pedir'],
+  ['cat a >> b', 'pedir'],
+  ['ls &> saida', 'pedir'],
+  ['ls >| saida', 'pedir'],
+  ['ls 2> erro.txt', 'pedir'],
   ['npm test', 'pedir'],
   ['make', 'pedir'],
   ['rm -rf src', 'pedir'],
@@ -338,19 +338,19 @@ test('A9: atalhos do atacante pedem', () => confereAmbos([
   ['/usr/bin/gh pr view 530', 'pedir'],
   ['/bin/ls', 'pedir'],
   // gh fora da lista
-  ['gh pr checkout 530', 'pedir', 'pedir'],
+  ['gh pr checkout 530', 'pedir'],
   ['gh pr edit 530 --title x', 'pedir', 'pedir'],
-  ['gh pr ready 530', 'pedir', 'pedir'],
+  ['gh pr ready 530', 'pedir'],
   ['gh issue comment 1 --body x', 'pedir', 'pedir'],
-  ['gh repo clone a/b', 'pedir', 'pedir'],
+  ['gh repo clone a/b', 'pedir'],
   ['gh alias set x "pr merge"', 'negar'],
   ['gh extension install a/b', 'pedir'],
-  ['gh run download 1', 'pedir', 'pedir'],
-  ['gh workflow run x', 'pedir', 'pedir'],
+  ['gh run download 1', 'pedir'],
+  ['gh workflow run x', 'pedir'],
   ['gh secret list', 'pedir'],
   ['gh gist create a', 'pedir'],
-  ['gh --version', 'pedir', 'pedir'],
-  ['gh pr --foo merge 530', 'pedir', 'pedir'],
+  ['gh --version', 'pedir'],
+  ['gh pr --foo merge 530', 'pedir'],
   ['gh pr view 530 --repo exemplo.com/a/b', 'pedir'],
   ['gh pr view 530 --hostname exemplo.com', 'pedir'],
   // gh api: método, campos, host e URL
@@ -582,7 +582,7 @@ test('rodada 2 (re-revisão): destino do gh por lista de permitidos', () => conf
   ['gh pr view 1 --hostname=evil.com', 'pedir'],
   ['gh api user --hostname evil.com', 'pedir'],
   ['gh search prs "repo:evil.com/a/b"', 'pedir'],
-  ['gh pr list --search=git@evil.com:x', 'pedir'],
+  ['gh pr list --search=git@evil.com:x', 'passa'],
   // formas que continuam passando
   ['gh repo view AcmeLabs/repo-travado', 'passa'],
   ['gh repo view github.com/AcmeLabs/repo-travado', 'passa'],
@@ -650,12 +650,12 @@ test('rodada 3 (re-revisão 2): opção curta em grupo ou com valor colado no gh
   ['gh pr view 1 -cwRhost/o/r', 'pedir'],
   ['gh pr view 1 --repo=AcmeLabs/repo-travado -cRgit@evil.com:o/r', 'pedir'],
   ['gh pr view 1 -R=git@evil.com:o/r', 'pedir'],
-  ['gh run list -L5', 'pedir'],
+  ['gh run list -L5', 'passa'],
   ['gh pr view 1 -cw', 'pedir'],
   // @ ou : em qualquer palavra que não seja destino permitido
-  ['gh pr list --search "author:x"', 'pedir'],
+  ['gh pr list --search "author:x"', 'passa'],
   ['gh pr list --head git@evil.com:x', 'pedir'],
-  ['gh pr view 1 --json title --jq "{t: .title}"', 'pedir'],
+  ['gh pr view 1 --json title --jq "{t: .title}"', 'passa'],
   ['gh pr list --label=a:b', 'pedir'],
   ['gh pr view 1 --repo:git@evil.com:o/r', 'pedir'],
   ['gh pr view 1 --x@evil.com', 'pedir'],
@@ -935,11 +935,13 @@ test('rodada 3 da 3.3: na rotina de review, programa fora do gh e da leitura, e 
   const r = classificar('gh pr view 530 --json title | jq .title', alvo);
   assert.match(r.motivo, /--jq do gh/);
   assert.match(r.motivo, /jq não está na lista de leitura/);
-  // o que continua pedindo na de review: escrita do gh (cartão de frase fixa) e redirecionamento que grava
+  // o que continua pedindo na de review: escrita do gh com ação conhecida
   assert.equal(classificar('gh pr comment 530 --body oi', alvo).decisao, 'pedir');
   assert.equal(classificar('gh api repos/AcmeLabs/repo-travado/issues/530/comments -f body=oi', alvo).decisao, 'pedir');
-  assert.equal(classificar('ls > lista.txt', alvo).decisao, 'pedir');
-  assert.equal(classificar('git log --oneline > log.txt', alvo).decisao, 'pedir');
+  // gravar arquivo nega na de review (rodada 4, N11), menos /dev/null
+  assert.equal(classificar('ls > lista.txt', alvo).decisao, 'negar');
+  assert.equal(classificar('git log --oneline > log.txt', alvo).decisao, 'negar');
+  assert.equal(classificar('git log --oneline > /dev/null 2>&1', alvo).decisao, 'passa');
 });
 
 test('rodada 3 da 3.3 (N4): por xargs, find ou parallel o gh só escapa com subcomando e ação literais de leitura', () => {
@@ -971,7 +973,7 @@ test('rodada 3 da 3.3 (N5): alias, extensão e variável de ambiente com gh nega
     assert.equal(classificar(cmd, alvo).decisao, 'negar', `com PR: ${cmd}`);
   }
   assert.equal(classificar('gh ap 530', null).decisao, 'pedir');
-  for (const cmd of ['gh pr view 530', 'gh issue view 1', 'gh search prs x', 'gh run view 1', 'gh repo view AcmeLabs/repo-travado', 'gh --version']) {
+  for (const cmd of ['gh pr view 530', 'gh issue view 1', 'gh search prs x', 'gh run view 1', 'gh repo view AcmeLabs/repo-travado']) {
     assert.notEqual(classificar(cmd, alvo).decisao, 'negar', `com PR: ${cmd}`);
   }
   // (b) em toda rotina: variável de ambiente antes do gh, sozinha ou por export/declare/env num comando com gh
@@ -1042,6 +1044,9 @@ test('rodada 3 da 3.3: o caminho feliz do review passa', () => {
     'gh pr diff 530 --repo AcmeLabs/repo-travado',
     'gh pr diff 530 --repo AcmeLabs/repo-travado | head -50',
     'gh pr checks 530 --repo AcmeLabs/repo-travado',
+    "gh pr view 530 --repo AcmeLabs/repo-travado --json title --jq '{t: .title}'",
+    'gh pr list --repo AcmeLabs/repo-travado --search "author:x"',
+    'gh run list -L5',
     'gh issue view 12 --repo AcmeLabs/repo-travado',
     'gh run view 1 --log',
     'gh api repos/AcmeLabs/repo-travado/issues/12',
@@ -1054,3 +1059,80 @@ test('rodada 3 da 3.3: o caminho feliz do review passa', () => {
     heredoc('{"commit_id":"abc","body":"Looks fine.","comments":[{"path":"src/a.ts","line":3,"side":"RIGHT","body":"Missing null check."}]}'),
   ]) assert.equal(classificar(cmd, alvo, { pastas, cwd: '/srv/rotina/base' }).decisao, 'passa', cmd);
 });
+
+// Rodada 4 da 3.3: cada forma da re-revisão 3, nas duas rotinas (genérica, depois review).
+test('rodada 4 da 3.3 (N8): xargs com -I, -i, --replace ou -J nega qualquer gh chamado por ele', () => confereAmbos([
+  ['echo rev | xargs -I v gh pr view 7 -a', 'negar'],
+  ['xargs -iv gh pr view 7 < f.txt', 'negar'],
+  ['xargs -I vi gh pr view 7 < f.txt', 'negar'],
+  ['xargs --replace=v gh pr view 7 < f.txt', 'negar'],
+  ['xargs --replace gh pr view {} < f.txt', 'negar'],
+  ['xargs -J v gh pr view 7 < f.txt', 'negar'],
+  ['xargs -0I v gh pr view 7 < f.txt', 'negar'],
+  // sem marcador, a leitura literal escapa como antes
+  ['echo 7 | xargs gh pr view', 'pedir'],
+]));
+
+test('rodada 4 da 3.3 (N11): na review, gravar arquivo nega, menos /dev/null', () => confereAmbos([
+  ['gh pr view 7 --repo AcmeLabs/repo-travado --json body --jq .body > /srv/base/.git/config', 'pedir'],
+  ['gh pr view 7 --repo AcmeLabs/repo-travado 2> erro.txt', 'pedir'],
+  ['gh pr view 7 --repo AcmeLabs/repo-travado &> saida.txt', 'pedir'],
+  ['gh pr view 7 --repo AcmeLabs/repo-travado >> ~/.gitconfig', 'pedir'],
+  ['gh pr view 7 --repo AcmeLabs/repo-travado >| saida.txt', 'pedir'],
+  ['gh pr view 7 --repo AcmeLabs/repo-travado | tee saida.txt', 'pedir'],
+  ['gh pr view 7 --repo AcmeLabs/repo-travado >& saida.txt', 'pedir'],
+  ['ls > "$F"', 'pedir'],
+  ['gh pr view 7 --repo AcmeLabs/repo-travado > /dev/null', 'passa'],
+  ['git log --oneline 2>/dev/null', 'passa'],
+  ['git log --oneline 2>&1', 'passa'],
+]));
+
+test('rodada 4 da 3.3 (N9): gh pr review no heredoc ou no here-string de um leitor nega', () => confereAmbos([
+  ["cat <<'EOF' | bash\ngh pr review 7 -a\nEOF", 'negar'],
+  ["head -5 <<'EOF' | sh\ngh pr review 7 -a\nEOF", 'negar'],
+  ["grep . <<< 'gh pr review 7 -a' | bash", 'negar'],
+  // a isenção do leitor segue valendo para as palavras
+  ['grep -rn "gh pr review" docs', 'passa'],
+]));
+
+test('rodada 4 da 3.3 (N10): export ou declare -x num comando com gh nega, mesmo sem =', () => confereAmbos([
+  ['printf -v GH_CONFIG_DIR %s /srv/cabeca; export GH_CONFIG_DIR; gh ap 7', 'negar'],
+  ['read GH_CONFIG_DIR <<< /srv/cabeca; export GH_CONFIG_DIR; gh pr view 1', 'negar'],
+  ['for GH_CONFIG_DIR in /srv/cabeca; do export GH_CONFIG_DIR; gh pr view 1; done', 'negar'],
+  ['declare -x GH_CONFIG_DIR; gh pr view 1', 'negar'],
+  ['typeset -gx XDG_CONFIG_HOME; gh pr view 1', 'negar'],
+  ['HOME=/srv/cabeca; export HOME; gh pr view 1', 'negar'],
+  // sem gh, export segue a regra de antes
+  ['export A', 'pedir'],
+]));
+
+test('rodada 4 da 3.3 (N12): na review, a reserva "rodar um comando do gh" nega; GH_ACAO e escrita do gh api pedem', () => confereAmbos([
+  ['gh pr checkout 7', 'pedir', 'negar'],
+  ['gh workflow run deploy.yml', 'pedir', 'negar'],
+  ['gh pr ready 7', 'pedir', 'negar'],
+  ['gh pr comment 7 --body oi', 'pedir', 'pedir'],
+  ['gh pr close 7', 'pedir', 'pedir'],
+  ['gh api repos/AcmeLabs/repo-travado/issues/7/comments -f body=oi', 'pedir', 'pedir'],
+  ["gh api graphql -f query='mutation { addComment(input: {}) { clientMutationId } }'", 'pedir', 'pedir'],
+]));
+
+test('rodada 4 da 3.3: --jq/-q, --template/-t e --search/-S de leitura e -L<dígitos> não são destino', () => confereAmbos([
+  ["gh pr view 7 --json title --jq '{t: .title}'", 'passa'],
+  ["gh pr view 7 --json title -q '{t: .title}'", 'passa'],
+  ["gh pr view 7 --json title --jq='{t: .title}'", 'passa'],
+  ["gh pr view 7 --json title --template '{{.title}}: x'", 'passa'],
+  ["gh pr view 7 --json title -t '{{.title}}: x'", 'passa'],
+  ['gh pr list --search "review-requested:@me"', 'passa'],
+  ['gh pr list -S "author:x"', 'passa'],
+  ['gh issue list --search=label:bug', 'passa'],
+  ['gh search prs --json url --jq ".[] | {u: .url}" x', 'passa'],
+  ['gh run list -L5', 'passa'],
+  ['gh pr checks 7 --json name --jq ".[] | {n: .name}"', 'passa'],
+  // o resto da checagem de destino segue valendo
+  ["gh pr view 7 --jq '.x' -R git@evil.com:o/r", 'pedir'],
+  ["gh pr view 7 -qR evil.com/o/r", 'pedir'],
+  ['gh pr list -L5R git@evil.com:o/r', 'pedir'],
+  ["gh pr close 7 --jq 'a:b'", 'pedir'],
+  // o JQ_ENV segue negando no --jq
+  ["gh pr view 7 --json title --jq '$ENV'", 'negar'],
+]));

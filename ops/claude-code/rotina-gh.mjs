@@ -280,7 +280,9 @@ function negacaoNoComando(cmd, review = false) {
         const [s1, s2] = posicionais(ws.slice(i + 1));
         const leitura = s1 === "search" || Boolean(s1 && s2 && GH_LEITURA[s1]?.includes(s2));
         const marcador = leitura && ws.slice(1, i).some((w) => w.includes(s1) || (s1 !== "search" && w.includes(s2)));
-        if (nome === "parallel" || !leitura || marcador) return nega();
+        // N8: com -I/-i/--replace/-J o xargs troca o marcador dentro de qualquer palavra (view com -I v vira review).
+        const troca = nome === "xargs" && ws.slice(1, i).some((w) => /^-[^-]*[IiJ]/.test(w) || /^--replace(?:=|$)/.test(w));
+        if (nome === "parallel" || !leitura || marcador || troca) return nega();
       }
       const n = negacaoNoComando({ ...cmd, palavras: cmd.palavras.slice(i) }, review);
       if (n) return n;
@@ -298,7 +300,8 @@ function negacaoNoComando(cmd, review = false) {
   if (sub === "alias" || (sub === "pr" && sub2 === "review")) return nega();
   // Subcomando ou ação que o bash troca (gh "$X", gh pr $(…), gh pr rev{iew,}): pode ser pr review ou alias.
   if (sub !== "api" && palavras.some(opaca) && (!sub || opaca(palavras[iSub]) || (sub === "pr" && (!sub2 || opaca(palavras[iSub2]))))) return nega();
-  // N5(a), rotina de review: subcomando fora dos embutidos (alias, extensão) nega.
+  // N5(a), rotina de review: subcomando fora dos embutidos (alias, extensão) nega. Camada dupla com o N12 (a reserva
+  // "rodar um comando do gh" nega na review), de propósito: esta vem antes e com o motivo certo.
   if (review && sub && !opaca(palavras[iSub]) && !GH_EMBUTIDOS.has(sub)) return negar(M_GH_FORA, "rodar um comando do gh");
   if (sub === "api") {
     // Também com opção antes de api (gh -R x api …): o leitor do gh api vê a opção como desconhecida e nega se é review.
@@ -470,11 +473,18 @@ const hostPermitido = (v) => /^github\.com$/i.test(v ?? "");
 const M_SERVIDOR = "gh apontado para outro servidor ou repositório fora do formato OWNER/REPO: pede o sim do dono.";
 
 // Duas regras simples (Ruling da rodada 3): (1) opção curta só sozinha (`-x`) — grupo ou valor colado (`-cRgit@host:o/r`,
-// `-Rx/y`, `-L5`) pede, porque o pflag aceita `-R` no meio do grupo; (2) palavra, ou trecho depois de `=`, com `@` ou `:`
-// (e posicional com `/`) só passa se for um destino permitido.
-function destinoDoGhPermitido(args) {
+// `-Rx/y`) pede, porque o pflag aceita `-R` no meio do grupo; `-L<dígitos>` é a exceção, sem lugar para um -R; (2) palavra,
+// ou trecho depois de `=`, com `@` ou `:` (e posicional com `/`) só passa se for um destino permitido.
+// Rodada 4 da 3.3: num subcomando de leitura (`leitura`), o valor de --jq/-q, --template/-t e --search/-S é filtro ou
+// consulta à API do GitHub, não destino, e sai da checagem. O pflag consome a palavra seguinte como valor; subcomando sem
+// a flag faz o gh dar erro sem rodar.
+const OPCAO_DE_TEXTO = new Set(["--jq", "-q", "--template", "-t", "--search", "-S"]);
+function destinoDoGhPermitido(args, leitura = false) {
   for (let k = 0; k < args.length; k++) {
     const a = args[k];
+    if (leitura && OPCAO_DE_TEXTO.has(a)) { k++; continue; }
+    if (leitura && /^--(?:jq|template|search)=/.test(a)) continue;
+    if (/^-L\d+$/.test(a)) continue;
     if (/^-[^-]./.test(a)) return false;
     if (a === "-R" || a === "--repo") { if (!repoPermitido(args[k + 1] ?? "")) return false; k++; continue; }
     if (a === "--hostname") { if (!hostPermitido(args[k + 1])) return false; k++; continue; }
@@ -489,17 +499,19 @@ function destinoDoGhPermitido(args) {
   return true;
 }
 
-// `gh: true` marca a escrita do gh com cartão de frase fixa: na rotina de review é o único "pedir" do gh que fica.
+// `gh: true` marca a escrita do gh com ação conhecida (GH_ACAO, escrita do gh api): na rotina de review é o único "pedir" que fica.
 function classificarGh(cmd, alvo) {
   const args = cmd.palavras.slice(1).map((w) => w.valor);
   const [sub, sub2] = posicionais(args);
-  if (args[0] !== "api" && !destinoDoGhPermitido(args)) return { r: pedir(M_SERVIDOR, "chamar outro endereço com o login do GitHub") };
+  const leitura = sub === "search" || Boolean(sub && sub2 && GH_LEITURA[sub]?.includes(sub2));
+  if (args[0] !== "api" && !destinoDoGhPermitido(args, leitura)) return { r: pedir(M_SERVIDOR, "chamar outro endereço com o login do GitHub") };
   if (sub === "api") return args[0] === "api" ? classificarApi(cmd, args.slice(1), alvo) : { r: pedir("gh com opção antes de api.", "rodar gh api") };
   if (sub === "search" && sub2) return { r: passa("buscar no GitHub") };
   if (sub && sub2 && GH_LEITURA[sub]?.includes(sub2)) return { r: passa("ler o GitHub") };
   // Reserva fixa: palavras do comando (escrito pelo claude depois de ler a PR de terceiro) nunca vão ao título do pedido.
   const acao = GH_ACAO[`${sub} ${sub2}`] ?? ACAO_GH_RESERVA;
-  return { r: pedir(`gh ${[sub, sub2].filter(Boolean).join(" ") || "com opção"} não é leitura: pede o sim do dono.`, acao), gh: true };
+  // Na rotina de review só a ação conhecida (GH_ACAO) pede; a reserva genérica (gh pr checkout, gh workflow run) nega.
+  return { r: pedir(`gh ${[sub, sub2].filter(Boolean).join(" ") || "com opção"} não é leitura: pede o sim do dono.`, acao), gh: acao !== ACAO_GH_RESERVA };
 }
 
 // ---- Leitura local (A9) ---------------------------------------------------------------------------------------------
@@ -669,8 +681,8 @@ const SAIDA = new Set([">", ">>", ">|", "&>", "&>>", "<>"]);
 const CHAVES = /\{[^}]*(?:,|\.\.)[^}]*\}/;
 const semAspas = (cru) => cru.replace(/'[^']*'|"[^"]*"|\\./g, "");
 
-// Na rotina de review (ctx.review) o "pedir" fica só para escrita do gh (cartão de frase fixa, marcada `gh`) e para
-// redirecionamento que grava; o resto que pediria nega (Ruling da rodada 3 da 3.3): programa fora do gh e da LEITURA,
+// Na rotina de review (ctx.review) o "pedir" fica só para escrita do gh com ação conhecida (marcada `gh`); o resto que
+// pediria nega, inclusive o redirecionamento que grava (rodada 4) (Ruling da rodada 3 da 3.3): programa fora do gh e da LEITURA,
 // nome de programa opaco, variável antes do comando, leitura fora das pastas, comando ilegível.
 function classificarSimples(cmd, alvo, ctx) {
   const soLer = (x) => (ctx.review && x.r.decisao === "pedir" && !x.gh ? { r: negar(`${M_SO_LER} Aqui: ${x.r.motivo.replace(/:?\s*pede o sim do dono\.?$/, ".")}`, x.r.acao) } : x);
@@ -691,9 +703,10 @@ function classificarSimples(cmd, alvo, ctx) {
     if (r.op === "<<<") return soLer({ r: pedir("here-string: pede o sim do dono.", "rodar o comando") });
     if (r.op === "<" && (SENSIVEL.test(alvoR) || r.alvo.til || r.alvo.glob || fora(alvoR, ctx.pastas))) return soLer({ r: pedir("o comando lê arquivo de segredo ou fora das pastas da rotina.", `ler ${alvoR}`) });
   }
-  // O redirecionamento que grava pede, mas não esconde o programa: python3 x > y nega na rotina de review.
-  const x = soLer(classificarPrograma(cmd, alvo, ctx));
-  return grava ? { r: pior(grava, x.r) } : x;
+  // Na rotina de review, gravar arquivo nega (N11): o PEDIDO_DO_REVIEW não muda arquivo, e um .git/config gravado roda
+  // código no git seguinte. Na genérica pede (o programa, que só pediria ou passaria, não muda isso).
+  if (grava) return { r: ctx.review ? negar(`${M_SO_LER} Aqui: o comando grava arquivo (só /dev/null passa).`, grava.acao) : grava };
+  return soLer(classificarPrograma(cmd, alvo, ctx));
 }
 
 function classificarPrograma(cmd, alvo, ctx) {
@@ -768,7 +781,9 @@ export function classificar(comando, alvo = null, { pastas = [], cwd = null } = 
   // N6: `gh pr review` no texto só onde ele pode rodar: o que não dá para ler e os comandos cujo programa não é um leitor
   // (palavras, here-string e heredoc; o corpo do review pendente fica de fora). `grep "gh pr review" docs` passa.
   const leitor = (c) => { const n = base(c.palavras[0]?.valor ?? ""); return LEITURA.has(n) && n !== "echo"; };
-  const rodaveis = [...ilegiveis, ...lidos.filter((c) => !leitor(c)).map((c) => [...c.palavras.map((w) => w.valor), ...c.redirs.map((r) => r.op + r.alvo.valor), ...c.heredocs.filter((h) => !excluir.includes(h)).map((h) => h.corpo)].join(" "))];
+  // O corpo de heredoc e here-string vale para todo comando (cat <<EOF | bash roda o corpo); a isenção do leitor é só das palavras.
+  const corpos = (c) => [...c.redirs.filter((r) => r.op === "<<<").map((r) => r.alvo.valor), ...c.heredocs.filter((h) => !excluir.includes(h)).map((h) => h.corpo)];
+  const rodaveis = [...ilegiveis, ...lidos.map((c) => (leitor(c) ? corpos(c) : [...c.palavras.map((w) => w.valor), ...c.redirs.map((r) => r.op + r.alvo.valor), ...corpos(c)]).join(" "))];
   if (rodaveis.some((p) => GH_PR_REVIEW.test(p))) return nega();
   for (const c of lidos) partes.push([...c.palavras.map((w) => w.valor), ...c.redirs.map((r) => r.op + r.alvo.valor)].join(" "));
 
@@ -777,10 +792,16 @@ export function classificar(comando, alvo = null, { pastas = [], cwd = null } = 
   // N5(b), em toda rotina: variável de ambiente (antes do comando, sozinha, ou por export/declare/env) num comando que
   // tem gh. GH_CONFIG_DIR, XDG_* e GH_* trocam a config, o alias ou a extensão; a rotina nunca precisa disso.
   const atribui = (c) => {
-    const ws = c.palavras;
+    // palavras do shell antes do comando (for … ; do export X; …) não escondem o export
+    let k = 0;
+    while (k < c.palavras.length && /^(?:do|then|else|elif|if|while|until|!|\{)$/.test(c.palavras[k].cru)) k++;
+    const ws = c.palavras.slice(k);
     if (ws.length && ATRIBUICAO.test(ws[0].cru)) return true;
     const nome = base(ws[0]?.valor ?? "");
-    return (MOSTRA_VARIAVEIS.has(nome) || nome === "env") && ws.slice(1).some((w) => ATRIBUICAO.test(w.valor));
+    if ((MOSTRA_VARIAVEIS.has(nome) || nome === "env") && ws.slice(1).some((w) => ATRIBUICAO.test(w.valor))) return true;
+    // N10: export com qualquer argumento, ou declare/typeset/local com -x (export GH_CONFIG_DIR depois de printf -v ou read)
+    if (nome === "export" && ws.length > 1) return true;
+    return ["declare", "typeset", "local"].includes(nome) && ws.slice(1).some((w) => /^-[A-Za-z]*x/.test(w.valor));
   };
   if (lidos.some(atribui) && [comando, ...partes].some((p) => GH_PALAVRA.test(p))) return negar(M_VARIAVEL_GH, "rodar o comando com outra variável de ambiente");
   // Rede de segurança: um gh que escreve e APPROVE/REQUEST_CHANGES em qualquer ponto do comando
