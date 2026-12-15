@@ -445,6 +445,29 @@ export async function alvoDoSim(registro, agente, chave, agora = Date.now()) {
   return daConversa.at(-1) ?? abertos.filter((r) => r.cron && !r.envio && daEntrada(r)).at(-1) ?? null;
 }
 
+// Fonte dos pedidos de ação para o "qual?" do "sim" (escolha-do-sim.mjs). Dá no máximo um pedido, o mesmo que `alvoDoSim`
+// daria hoje; `executar` decide pelo id (a decisão reconfere dono, estado e validade) e avisa `aoDecidir` com o resultado.
+// A nota para o modelo só sai se a decisão pegou: `d.erro` (já respondido, expirado) não vira "escolheu e aprovou".
+export function fonteDeAprovacoes({ registro, entrada, chave, escolhas, aoDecidir = async () => {}, agora = Date.now() }) {
+  return {
+    origem: "aprovacao",
+    async candidatos() {
+      const r = await alvoDoSim(registro, entrada, chave, agora);
+      return r ? [{ id: r.id, origem: "aprovacao", rotulo: acaoDoTitulo(r.titulo), criado: r.criado }] : [];
+    },
+    async executar(c, decisao, { porEscolha = false } = {}) {
+      const d = await decidir(registro, { id: c.id, agente: entrada, decisao }, agora);
+      await aoDecidir(d);
+      if (porEscolha && !d.erro) {
+        escolhas.notar(chave, decisao === "aceitar"
+          ? `A pessoa escolheu pelo número e aprovou: ${c.rotulo}. Refaça exatamente a mesma chamada que foi barrada, com os mesmos parâmetros.`
+          : `A pessoa escolheu pelo número e recusou: ${c.rotulo}. Pergunte o que mudar.`);
+      }
+      return undefined;
+    },
+  };
+}
+
 // A pergunta de rotina ("não fiz X, quer liberar?" e o "sim" de ação arriscada) sai pelo Bot API, fora da sessão do
 // agente. Esta nota vai no prompt dos canais de mensagem para ele saber do pedido quando a pessoa responde "pq?".
 export async function notaDosPedidosDeRotina(registro, agente, agora = Date.now()) {

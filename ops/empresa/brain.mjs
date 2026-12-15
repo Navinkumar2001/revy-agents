@@ -964,6 +964,28 @@ export async function gravarNaHora(raiz, proposta, { agora = Date.now(), sincron
   }
 }
 
+// O "sim" do dono à skill proposta na conversa dele (módulo guardarSkill). Só o dono, só proposta de skill que nasceu nesta
+// conversa. Diferente de `gravarNaHora`, falha ao aplicar NÃO recusa: a proposta continua pendente (o dono ainda a vê no painel).
+// Commit como o `gravarNaHora`: só os arquivos que a proposta mexeu e a mensagem montada pelo tipo.
+export async function aprovarNaConversa(raiz, id, { por, conversa, agora = Date.now(), sincronizar = (opcoes) => esperarLivre(() => sync(opcoes), 1000) } = {}) {
+  exigirPessoa(por);
+  exigirId(id);
+  const final = await filaDe(raiz).resolver(id, (proposta) => {
+    if (proposta.tipo !== "skill") throw new Error("a aprovação na conversa só vale para skill");
+    if (typeof conversa !== "string" || !conversa || proposta.conversa !== conversa) throw new Error("esta proposta não é desta conversa");
+    if (!ehDono(raiz, por)) throw new Error("só o dono aprova a skill na conversa");
+    const mexidos = APLICAR.skill(raiz, proposta, { por, agora });
+    return { estado: "aprovada", resolvidaPor: por, resolvidaEm: new Date(agora).toISOString(), mexidos };
+  });
+  try {
+    const r = sincronizar({ raiz, mensagem: mensagemDaProposta(final), apenas: final.mexidos });
+    return { ...final, commit: r.status === "ocupado" ? "pendente" : r.status === "limpo" ? "sem-mudanca" : "feito" };
+  } catch (e) {
+    if (/not a git repository/i.test(e.message)) return { ...final, commit: "sem-git" };
+    return { ...final, commit: "falhou", motivoCommit: String(e.message).split(String.fromCharCode(10))[0].slice(0, 300) };
+  }
+}
+
 // Escrita direta do dono não depende do banco: a proposta nasce na fila, mas se o banco cair (503) a trilha passa a
 // valer só na memória deste processo e o resultado diz `trilha: false`. `criar` chama um dos propor*.
 // Uma escrita por vez: a ponte troca a fila da raiz no mapa global, e duas trocas sobrepostas (o MCP atende chamadas em

@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { aprovar, esperarLivre, expirar, filaDe, gravarDireto, gravarNaHora, ler, listar, mensagemDaProposta, nivelDaFonte, pendentes, precisaSim, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
+import { aprovar, aprovarNaConversa, esperarLivre, expirar, filaDe, gravarDireto, gravarNaHora, ler, listar, mensagemDaProposta, nivelDaFonte, pendentes, precisaSim, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
 import { filaEmMemoria } from "./fila.mjs";
 import { ligarRotina, versaoDaRotina } from "../aprovacao/rotinas.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
@@ -2456,4 +2456,51 @@ test("peça 8: nome de skill do motor visível é recusado no propor_skill; desl
 test("peça 8: script em skill do motor pede a edição antes", async (t) => {
   const r = raiz(); motorDeSkills(t, r);
   await assert.rejects(() => proporScript(r, { pessoa: "ana", skill: "lint", acao: "contar", nivel: 1, codigo: "x", casos: "[]" }), /vem do motor: proponha antes uma edição de Skills\/lint\/SKILL\.md/);
+});
+
+// Aprovação da skill na conversa (módulo guardarSkill): só o dono, só a proposta desta conversa.
+const CONV_DONO = { conversa: "agent:gustavo:telegram:direct:555", sessao: null };
+async function skillPendenteDoDono(extra = {}) {
+  const r = raiz({ [relativo.pessoas]: JSON.stringify({ gustavo: { dono: true }, ana: {} }) });
+  usarFila(r, filaEmMemoria());
+  const p = await proporSkill(r, { ...SKILL, pessoa: "gustavo", ...CONV_DONO, ...extra });
+  return { r, p };
+}
+
+test("aprovarNaConversa: o dono aprova a skill da própria conversa; grava, indexa e commita só o que mexeu", async () => {
+  const { r, p } = await skillPendenteDoDono(); const c = commits();
+  const f = await aprovarNaConversa(r, p.id, { por: "gustavo", conversa: CONV_DONO.conversa, agora: T0, sincronizar: c.sincronizar });
+  assert.equal(f.estado, "aprovada");
+  assert.equal(f.commit, "feito");
+  assert.ok(existsSync(join(r, "Skills/enviar-orcamento/SKILL.md")));
+  assert.match(readFileSync(join(r, "SKILLS.md"), "utf8"), /enviar-orcamento/);
+  assert.equal(c.chamadas.length, 1);
+  assert.equal(c.chamadas[0].mensagem, "Add skill enviar-orcamento");
+  assert.deepEqual(c.chamadas[0].apenas, f.mexidos);
+  assert.equal((await pendentes(r)).length, 0);
+});
+
+test("aprovarNaConversa: outra conversa, colaborador, tipo errado e proposta já aprovada são recusados sem gravar", async () => {
+  const { r, p } = await skillPendenteDoDono(); const c = commits();
+  const base = { agora: T0, sincronizar: c.sincronizar };
+  await assert.rejects(aprovarNaConversa(r, p.id, { por: "gustavo", conversa: "agent:gustavo:telegram:direct:999", ...base }), /não é desta conversa/);
+  await assert.rejects(aprovarNaConversa(r, p.id, { por: "gustavo", ...base }), /não é desta conversa/);
+  await assert.rejects(aprovarNaConversa(r, p.id, { por: "ana", conversa: CONV_DONO.conversa, ...base }), /só o dono/);
+  assert.equal(existsSync(join(r, "Skills/enviar-orcamento")), false);
+  assert.equal(c.chamadas.length, 0);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
+  const linha = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato novo", agora: T0 });
+  await assert.rejects(aprovarNaConversa(r, linha.id, { por: "gustavo", conversa: CONV_DONO.conversa, ...base }), /só vale para skill/);
+  await aprovarNaConversa(r, p.id, { por: "gustavo", conversa: CONV_DONO.conversa, ...base });
+  await assert.rejects(aprovarNaConversa(r, p.id, { por: "gustavo", conversa: CONV_DONO.conversa, ...base }), /não está pendente/);
+});
+
+test("aprovarNaConversa: contrato quebrado na aplicação rejeita e a proposta continua pendente", async () => {
+  const { r, p } = await skillPendenteDoDono(); const c = commits();
+  // alguém criou a skill no meio do caminho: aplicar falha
+  mkdirSync(join(r, "Skills/enviar-orcamento"), { recursive: true });
+  writeFileSync(join(r, "Skills/enviar-orcamento/SKILL.md"), "x");
+  await assert.rejects(aprovarNaConversa(r, p.id, { por: "gustavo", conversa: CONV_DONO.conversa, agora: T0, sincronizar: c.sincronizar }));
+  assert.equal(c.chamadas.length, 0);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
 });

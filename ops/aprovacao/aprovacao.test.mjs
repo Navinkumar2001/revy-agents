@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono } from "./aprovacao.mjs";
+import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono, fonteDeAprovacoes } from "./aprovacao.mjs";
+import { criarEscolhas } from "./escolha-do-sim.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -675,4 +676,42 @@ test("login direto com nome composio_x e ACAO_ em maiúsculas não escapam do si
   assert.equal(precisaDeSim("composio_ana__GMAIL_FETCH_EMAILS", {}), null);
   assert.doesNotMatch(precisaDeSim("linear___acao_save_issue", {}).titulo, /acao_/);
   assert.doesNotMatch(precisaDeSim("a__b__acao_save_issue", {}).titulo, /acao_/);
+});
+
+test("fonteDeAprovacoes: dá só o pedido que o alvoDoSim daria, mesmo com dois na conversa", async () => {
+  const e = estado(), f = fiacao(CHAVE_TG);
+  await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: { ...chamadaDel, params: { ...envio.params, subject: "A" } }, ...f }, 1000);
+  const novo = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: { ...chamadaDel, params: { ...envio.params, subject: "B" } }, ...f }, 2000)).aprovacao;
+  const fonte = fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: criarEscolhas(), agora: 3000 });
+  assert.equal(fonte.origem, "aprovacao");
+  const cs = await fonte.candidatos();
+  assert.equal(cs.length, 1);
+  assert.deepEqual(cs[0], { id: novo.id, origem: "aprovacao", rotulo: acaoDoTitulo(novo.titulo), criado: novo.criado });
+  const outra = fonteDeAprovacoes({ registro: e, entrada: "ana", chave: CHAVE_TG, escolhas: criarEscolhas(), agora: 3000 });
+  assert.deepEqual(await outra.candidatos(), []);
+});
+
+test("fonteDeAprovacoes: executar decide, avisa aoDecidir e, por escolha, deixa a nota; erro não deixa nota de aprovação", async () => {
+  const e = estado(), f = fiacao(CHAVE_TG), esc = criarEscolhas();
+  const a = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: chamadaDel, ...f }, 1000)).aprovacao;
+  const vistos = [];
+  const fonte = fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: esc, aoDecidir: async (d) => { vistos.push(d); }, agora: 3000 });
+  const [c] = await fonte.candidatos();
+  assert.equal(await fonte.executar(c, "aceitar", { porEscolha: true }), undefined);
+  assert.equal(vistos[0].aprovacao.estado, "aceito");
+  const nota = esc.nota(CHAVE_TG);
+  assert.match(nota, /escolheu pelo número e aprovou: /);
+  assert.ok(nota.includes(c.rotulo));
+  assert.match(nota, /mesma chamada que foi barrada/);
+  // já decidido: erro, nenhuma nota "aprovou"
+  await fonte.executar(c, "aceitar", { porEscolha: true });
+  assert.ok(vistos[1].erro);
+  assert.equal(esc.nota(CHAVE_TG), null);
+  // recusa por escolha e decisão sem escolha
+  const b = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: { ...chamadaDel, params: { ...envio.params, subject: "Z" } }, ...f }, 4000)).aprovacao;
+  const [cb] = await fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: esc, agora: 5000 }).candidatos();
+  assert.equal(cb.id, b.id);
+  await fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: esc, agora: 5000 }).executar(cb, "recusar", { porEscolha: true });
+  assert.match(esc.nota(CHAVE_TG), /escolheu pelo número e recusou: .*Pergunte o que mudar\./);
+  assert.equal(a.id !== b.id, true);
 });
