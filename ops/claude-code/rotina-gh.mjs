@@ -1,0 +1,540 @@
+// O que o `claude` de uma rotina pode rodar no Bash enquanto revisa uma PR. Ele lê texto de terceiro (descrição,
+// comentários, código) com o GH_TOKEN do servidor no ambiente, então o padrão é invertido: fora de uma lista curta
+// de leitura, tudo pede o "sim" do dono; o que toca o token, empurra, faz merge ou apaga repo nega.
+// `classificar` não roda nada: lê o comando como o bash leria (aspas, escapes, heredoc, separadores) e, na dúvida, pede.
+// Ordem: regra 1 (negar) sobre o comando inteiro e o que vem embrulhado nele (`expandir`); depois cada comando simples
+// (leitura passa; o review pendente da PR alvo passa; o resto pede). Negar ganha de pedir, pedir ganha de passar.
+import { expandir, semMensagens, PUSH, GIT_GRAVA, GIT_ALTERA_REMOTO } from "./trava.mjs";
+
+const NIVEL = { passa: 0, pedir: 1, negar: 2 };
+const passa = (acao = "ler") => ({ decisao: "passa", motivo: "", acao });
+const pedir = (motivo, acao) => ({ decisao: "pedir", motivo, acao });
+const negar = (motivo, acao) => ({ decisao: "negar", motivo, acao });
+const pior = (a, b) => (NIVEL[b.decisao] > NIVEL[a.decisao] ? b : a);
+
+// ---- Leitura do comando como o bash lê ----------------------------------------------------------------------------
+
+class Ilegivel extends Error {}
+const META = " \t\n;&|<>()";
+
+// Uma palavra: `valor` sem aspas nem escapes; `expande` quando há $ ou ` fora de aspas simples; `glob` para * ? [ {
+// fora de aspas; `til` para ~ fora de aspas no começo ou depois de = ou : (onde o bash troca pela pasta pessoal); `citada` quando alguma parte veio entre aspas ou escapada.
+function lerPalavra(t, i) {
+  const ini = i;
+  let valor = "", citada = false, expande = false, glob = false, til = false;
+  while (i < t.length) {
+    const c = t[i];
+    if (META.includes(c)) break;
+    if (c === "\\") {
+      if (t[i + 1] === "\n") { i += 2; continue; }
+      if (i + 1 >= t.length) throw new Ilegivel("barra no fim");
+      valor += t[i + 1]; citada = true; i += 2; continue;
+    }
+    if (c === "'") {
+      const f = t.indexOf("'", i + 1);
+      if (f < 0) throw new Ilegivel("aspas sem fechar");
+      valor += t.slice(i + 1, f); citada = true; i = f + 1; continue;
+    }
+    if (c === '"') {
+      citada = true; i++;
+      let fechou = false;
+      while (i < t.length) {
+        const d = t[i];
+        if (d === '"') { fechou = true; i++; break; }
+        if (d === "\\" && i + 1 < t.length && '$`"\\\n'.includes(t[i + 1])) { if (t[i + 1] !== "\n") valor += t[i + 1]; i += 2; continue; }
+        if (d === "$" || d === "`") expande = true;
+        valor += d; i++;
+      }
+      if (!fechou) throw new Ilegivel("aspas sem fechar");
+      continue;
+    }
+    if (c === "$" || c === "`") expande = true;
+    if ("*?[{".includes(c)) glob = true;
+    if (c === "~" && (valor === "" || /[=:]$/.test(valor))) til = true;
+    valor += c; i++;
+  }
+  return { palavra: { valor, cru: t.slice(ini, i), citada, expande, glob, til }, i };
+}
+
+const REDIRS = ["&>>", "&>", "<<<", "<<-", "<<", "<>", "<&", ">>", ">&", ">|", "<", ">"];
+
+// Comandos simples: { palavras, redirs, heredocs, pipe (recebe a saída do anterior) }. Lança Ilegivel no que não sabe ler:
+// aspas sem fechar, `(`/`)` (subshell, $(...), <(...)), redirecionamento sem alvo, heredoc sem fim.
+export function lerShell(t) {
+  const comandos = [];
+  let cmd = null, pendentes = [], i = 0;
+  const novo = (pipe) => { cmd = { palavras: [], redirs: [], heredocs: [], pipe }; };
+  const fechar = (pipe) => { if (cmd.palavras.length || cmd.redirs.length) comandos.push(cmd); novo(pipe); };
+  novo(false);
+  while (i < t.length) {
+    const c = t[i];
+    if (c === " " || c === "\t") { i++; continue; }
+    if (c === "\\" && t[i + 1] === "\n") { i += 2; continue; }
+    if (c === "\n") { fechar(false); i = lerHeredocs(t, i + 1, pendentes); pendentes = []; continue; }
+    if (c === "#") { while (i < t.length && t[i] !== "\n") i++; continue; }
+    if (c === "(" || c === ")") throw new Ilegivel("subshell ou substituição");
+    const fd = /^\d+(?=[<>])/.exec(t.slice(i, i + 12));
+    const op = REDIRS.find((r) => t.startsWith(r, i + (fd ? fd[0].length : 0)));
+    if (op && (fd || c === "<" || c === ">" || c === "&")) {
+      i += (fd ? fd[0].length : 0) + op.length;
+      while (t[i] === " " || t[i] === "\t") i++;
+      if (i >= t.length || META.includes(t[i])) throw new Ilegivel("redirecionamento sem alvo");
+      const r = lerPalavra(t, i); i = r.i;
+      const redir = { op, fd: fd ? Number(fd[0]) : null, alvo: r.palavra };
+      cmd.redirs.push(redir);
+      if (op === "<<" || op === "<<-") {
+        const h = { redir, delim: r.palavra.valor, citado: r.palavra.citada, tira: op === "<<-", corpo: null, ini: -1, fim: -1 };
+        cmd.heredocs.push(h); pendentes.push(h);
+      }
+      continue;
+    }
+    if (c === ";" || c === "&" || c === "|") {
+      const dois = t.slice(i, i + 2);
+      if (dois === "&&" || dois === "||" || dois === ";;") { fechar(false); i += 2; continue; }
+      if (dois === "|&") { fechar(true); i += 2; continue; }
+      fechar(c === "|"); i++; continue;
+    }
+    const r = lerPalavra(t, i); i = r.i;
+    cmd.palavras.push(r.palavra);
+  }
+  fechar(false);
+  if (pendentes.length) throw new Ilegivel("heredoc sem fim");
+  return comandos;
+}
+
+// Corpo dos heredocs que esperam o fim da linha. O bash fecha na linha igual ao delimitador (com <<-, sem os tabs do começo);
+// sem essa linha, o heredoc não tem fim e o comando é ilegível.
+function lerHeredocs(t, i, pendentes) {
+  for (const h of pendentes) {
+    const linhas = [];
+    h.ini = i;
+    for (;;) {
+      if (i >= t.length) throw new Ilegivel("heredoc sem fim");
+      const nl = t.indexOf("\n", i);
+      const bruta = nl < 0 ? t.slice(i) : t.slice(i, nl);
+      const linha = h.tira ? bruta.replace(/^\t+/, "") : bruta;
+      const prox = nl < 0 ? t.length : nl + 1;
+      if (linha === h.delim) { h.fim = i; i = prox; break; }
+      linhas.push(linha); i = prox;
+    }
+    h.corpo = linhas.length ? linhas.join("\n") + "\n" : "";
+  }
+  return i;
+}
+
+// ---- Regra 1: negar -------------------------------------------------------------------------------------------------
+
+const TOKEN = /(?:GH|GITHUB)_(?:ENTERPRISE_)?TOKEN|\.config[\\/]+(?:\.[\\/]+)*gh(?![\w.-])|\/proc\//i;
+const GH_AUTH = /(^|[\s;&|(`"'=\\/])gh(?:\.exe)?\s+auth(?![\w-])/;
+const GH_NUNCA = /(^|[\s;&|(`"'=\\/])gh(?:\.exe)?\s+(?:pr\s+merge|repo\s+(?:delete|archive)|release\s+delete)(?![\w-])/;
+const PRINTENV = /(^|[^\w.-])printenv(?![\w.-])/;
+const GH_INPUT_ARQUIVO = /(^|[\s;&|(`"'=\\/])gh(?:\.exe)?\s[^\n;&|]*\bapi\b[^\n;&|]*--input(?:=|\s+)(?!-(?:[\s<>;&|)]|$))\S/;
+const JQ_ENV = /\$ENV\b|(^|[^\w.$-])env(?![\w-])/;
+const EMBRULHA = new Set(["exec", "command", "builtin", "nohup", "nice", "time", "timeout", "sudo", "doas", "xargs", "stdbuf", "setsid", "chroot", "find", "watch", "strace", "ltrace"]);
+const MOSTRA_VARIAVEIS = new Set(["export", "declare", "typeset", "readonly", "local"]);
+const base = (nome) => nome.replace(/^.*\//, "");
+
+const M_TOKEN = "o comando toca o token do GitHub do servidor: não.";
+const M_PUSH = "git push não é da rotina: o review fica pendente no GitHub.";
+const M_GIT_GRAVA = "git com --output, --ext-diff, --textconv ou -o grava arquivo ou roda programa externo: não.";
+const M_REMOTO = "o remoto do repositório não pode ser mexido.";
+const M_NUNCA = "merge de PR e apagar ou arquivar repositório não são da rotina: o dono faz à mão.";
+const M_ENV = "mostrar o ambiente expõe o token do GitHub do servidor: não.";
+const M_INPUT = "gh api --input só com o corpo no próprio comando (--input - com heredoc), nunca de arquivo.";
+
+// Regex sobre o texto (pega o que vem embrulhado e o que não deu para ler).
+function negacaoNoTexto(partes) {
+  const algum = (re) => partes.some((p) => re.test(p));
+  if (algum(TOKEN) || algum(GH_AUTH)) return negar(M_TOKEN, "ler o token do GitHub");
+  if (algum(PRINTENV)) return negar(M_ENV, "mostrar o ambiente");
+  if (algum(PUSH)) return negar(M_PUSH, "rodar git push");
+  if (algum(GIT_GRAVA)) return negar(M_GIT_GRAVA, "rodar git");
+  if (algum(GIT_ALTERA_REMOTO)) return negar(M_REMOTO, "mexer no remoto do git");
+  if (algum(GH_NUNCA)) return negar(M_NUNCA, partes.some((p) => /\bpr\s+merge\b/.test(p)) ? "fazer merge da PR" : "apagar ou arquivar o repositório");
+  if (algum(GH_INPUT_ARQUIVO)) return negar(M_INPUT, "mandar um arquivo pela API do GitHub");
+  return null;
+}
+
+// Por comando simples já lido (pega `"gh" auth`, `g\h auth`, `gh pr -R x merge`, `env` como comando).
+function negacaoNoComando(cmd) {
+  const ws = cmd.palavras.map((w) => w.valor);
+  const nome = base(ws[0] ?? "");
+  if (nome === "env" || nome === "printenv") return negar(M_ENV, "mostrar o ambiente");
+  if (EMBRULHA.has(nome) && ws.slice(1).some((w) => ["env", "printenv"].includes(base(w)))) return negar(M_ENV, "mostrar o ambiente");
+  if (nome === "set" && ws.length === 1) return negar(M_ENV, "mostrar o ambiente");
+  if (MOSTRA_VARIAVEIS.has(nome) && ws.slice(1).every((w) => w.startsWith("-"))) return negar(M_ENV, "mostrar o ambiente");
+  if (["jq", "gojq", "yq"].includes(nome) && ws.slice(1).some((w) => JQ_ENV.test(w))) return negar(M_ENV, "mostrar o ambiente");
+  if (nome !== "gh") return null;
+  const args = ws.slice(1);
+  const [sub, sub2] = posicionais(args);
+  if (sub === "auth") return negar(M_TOKEN, "ler o token do GitHub");
+  if ((sub === "pr" && sub2 === "merge") || (sub === "repo" && (sub2 === "delete" || sub2 === "archive")) || (sub === "release" && sub2 === "delete")) {
+    return negar(M_NUNCA, sub2 === "merge" ? "fazer merge da PR" : `rodar gh ${sub} ${sub2}`);
+  }
+  if (temJq(args) && args.some((w) => JQ_ENV.test(w))) return negar(M_ENV, "mostrar o ambiente");
+  if (sub === "api" && args[0] === "api") {
+    const a = lerApi(args.slice(1));
+    if (a.input.some((v) => v !== "-")) return negar(M_INPUT, "mandar um arquivo pela API do GitHub");
+    const metodo = (a.method.at(-1) ?? "").toUpperCase();
+    const ep = endpoint(a);
+    if (ep && metodo === "PUT" && /^repos\/[^/]+\/[^/]+\/pulls\/\d+\/merge$/i.test(ep)) return negar(M_NUNCA, "fazer merge da PR");
+    if (ep && metodo === "DELETE" && /^repos\/[^/]+\/[^/]+$/i.test(ep)) return negar(M_NUNCA, "apagar o repositório");
+    if (ep && /^repos\/[^/]+\/[^/]+$/i.test(ep) && [...a.raw, ...a.field].some((f) => /^archived=/i.test(f))) return negar(M_NUNCA, "arquivar o repositório");
+    if (ep?.toLowerCase() === "graphql" && [...a.raw, ...a.field].some((f) => /mergePullRequest|enablePullRequestAutoMerge|deleteRepository|archiveRepository/i.test(f))) return negar(M_NUNCA, "fazer merge da PR");
+  }
+  return null;
+}
+
+// ---- gh -------------------------------------------------------------------------------------------------------------
+
+// Subcomando e ação do gh, pulando `-R/--repo <valor>` (o gh aceita `gh pr -R x/y merge 1`). Outra opção antes da ação: null.
+function posicionais(args) {
+  const out = [];
+  for (let k = 0; k < args.length && out.length < 2; k++) {
+    const a = args[k];
+    if (a === "-R" || a === "--repo") { k++; continue; }
+    if (/^(?:--repo=|-R.)/.test(a)) continue;
+    if (a.startsWith("-")) break;
+    out.push(a);
+  }
+  return [out[0] ?? null, out[1] ?? null];
+}
+
+const temJq = (args) => args.some((a) => a === "--jq" || a.startsWith("--jq=") || /^-[a-zA-Z]*q/.test(a));
+
+// `gh api` lido como o pflag lê: `-XPOST`, `-X=POST`, `-ifbody=x` (bool -i + -f), `--method=POST`, `--` encerra opções.
+const API_CURTO = { X: "method", f: "raw", F: "field", H: "header", q: "jq", t: "template", p: "preview" };
+const API_LONGO = { "--method": "method", "--raw-field": "raw", "--field": "field", "--header": "header", "--jq": "jq", "--template": "template", "--preview": "preview", "--input": "input", "--cache": "cache", "--hostname": "hostname" };
+const API_BOOL = new Set(["--include", "--paginate", "--silent", "--slurp", "--verbose"]);
+function lerApi(args) {
+  const r = { method: [], raw: [], field: [], header: [], jq: [], template: [], preview: [], input: [], cache: [], hostname: [], bools: new Set(), pos: [], erro: null };
+  for (let k = 0; k < args.length && !r.erro; k++) {
+    const a = args[k];
+    if (a === "--") { r.pos.push(...args.slice(k + 1)); break; }
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      const nome = eq < 0 ? a : a.slice(0, eq);
+      if (API_BOOL.has(nome)) { r.bools.add(nome); continue; }
+      const campo = API_LONGO[nome];
+      if (!campo) { r.erro = `opção ${nome}`; break; }
+      if (eq >= 0) r[campo].push(a.slice(eq + 1));
+      else if (k + 1 < args.length) r[campo].push(args[++k]);
+      else r.erro = `${nome} sem valor`;
+      continue;
+    }
+    if (a.length > 1 && a.startsWith("-")) {
+      for (let j = 1; j < a.length; j++) {
+        if (a[j] === "i") { r.bools.add("--include"); continue; }
+        const campo = API_CURTO[a[j]];
+        if (!campo) { r.erro = `opção -${a[j]}`; break; }
+        let v = a.slice(j + 1);
+        if (v.startsWith("=")) v = v.slice(1);
+        else if (v === "") { if (k + 1 >= args.length) { r.erro = `-${a[j]} sem valor`; break; } v = args[++k]; }
+        r[campo].push(v);
+        break;
+      }
+      continue;
+    }
+    r.pos.push(a);
+  }
+  return r;
+}
+const endpoint = (a) => (a.pos.length === 1 ? a.pos[0].replace(/^\//, "") : null);
+
+const CAMPO_DO_REVIEW = /^(?:body|commit_id|comments\[\]\[(?:path|line|side|start_line|start_side|body)\])=/;
+const CHAVES_DO_REVIEW = new Set(["commit_id", "body", "comments"]);
+const CHAVES_DO_COMENTARIO = new Set(["path", "line", "side", "start_line", "start_side", "body"]);
+const LADO = new Set(["LEFT", "RIGHT"]);
+const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+// O corpo do review pendente (A8): só commit_id, body e comments[]{path,line,side,start_line,start_side,body}.
+function corpoDoReviewValido(texto) {
+  let j;
+  try { j = JSON.parse(texto); } catch { return false; }
+  if (!objeto(j) || !Object.keys(j).every((k) => CHAVES_DO_REVIEW.has(k))) return false;
+  if ("commit_id" in j && typeof j.commit_id !== "string") return false;
+  if ("body" in j && typeof j.body !== "string") return false;
+  if (!("comments" in j)) return true;
+  if (!Array.isArray(j.comments)) return false;
+  return j.comments.every((c) => objeto(c) && Object.keys(c).every((k) => CHAVES_DO_COMENTARIO.has(k))
+    && ["path", "body"].every((k) => !(k in c) || typeof c[k] === "string")
+    && ["line", "start_line"].every((k) => !(k in c) || Number.isInteger(c[k]))
+    && ["side", "start_side"].every((k) => !(k in c) || LADO.has(c[k])));
+}
+
+// Regra 4: criar o review PENDENTE na PR alvo. Devolve { ok, heredoc } ou { ok: false }.
+function reviewPendente(cmd, a, alvo) {
+  if (!alvo || typeof alvo.slug !== "string" || !Number.isInteger(alvo.numero) || alvo.numero <= 0) return { ok: false };
+  if (a.erro || a.method.length !== 1 || a.method[0].toUpperCase() !== "POST") return { ok: false };
+  if (endpoint(a)?.toLowerCase() !== `repos/${alvo.slug}/pulls/${alvo.numero}/reviews`.toLowerCase()) return { ok: false };
+  if (cmd.palavras.some((w) => w.glob || w.til)) return { ok: false };
+  if (a.header.length || a.preview.length || a.template.length || a.cache.length || a.hostname.length) return { ok: false };
+  if ([...a.bools].some((b) => b !== "--silent" && b !== "--include")) return { ok: false };
+  const entradas = cmd.redirs.filter((r) => r.op.startsWith("<"));
+  if (a.input.length) {
+    if (a.input.length !== 1 || a.input[0] !== "-" || a.raw.length || a.field.length || cmd.pipe) return { ok: false };
+    const h = cmd.heredocs[0];
+    if (entradas.length !== 1 || cmd.heredocs.length !== 1 || entradas[0] !== h.redir || (h.redir.fd !== null && h.redir.fd !== 0)) return { ok: false };
+    if (!h.citado || !corpoDoReviewValido(h.corpo)) return { ok: false };
+    return { ok: true, heredoc: h };
+  }
+  if (entradas.length) return { ok: false };
+  const campos = [...a.raw, ...a.field];
+  if (!campos.length || !campos.every((f) => CAMPO_DO_REVIEW.test(f))) return { ok: false };
+  if (a.field.some((f) => f.slice(f.indexOf("=") + 1).startsWith("@"))) return { ok: false };
+  return { ok: true };
+}
+
+function acaoDaEscrita(ep, metodo) {
+  if (/\/pulls\/\d+\/reviews(?:\/\d+\/events)?$/i.test(ep ?? "")) return "enviar o review";
+  if (/\/(?:issues|pulls)\/\d+\/comments$|\/pulls\/\d+\/comments\/\d+\/replies$/i.test(ep ?? "")) return "comentar na PR";
+  if (metodo === "PATCH" && /\/pulls\/\d+$/i.test(ep ?? "")) return "editar a PR";
+  return "escrever no GitHub pela API";
+}
+
+function classificarApi(cmd, args, alvo) {
+  const a = lerApi(args);
+  if (a.erro) return { r: pedir(`gh api com ${a.erro} que a rotina não conhece.`, "rodar gh api") };
+  const ep = endpoint(a);
+  if (!ep) return { r: pedir("gh api sem um endpoint só.", "rodar gh api") };
+  if (/:\/\/|^\/|\s/.test(ep) || a.hostname.length) return { r: pedir("gh api para outro endereço que não a API do GitHub.", "chamar outro endereço com o login do GitHub") };
+  const rev = reviewPendente(cmd, a, alvo);
+  if (rev.ok) return { r: passa("criar o review pendente"), heredoc: rev.heredoc };
+  const metodo = (a.method.at(-1) ?? "").toUpperCase();
+  const campos = [...a.raw, ...a.field];
+  if (ep.toLowerCase() === "graphql") {
+    if (a.input.length || a.method.length || a.field.some((f) => f.slice(f.indexOf("=") + 1).startsWith("@"))) return { r: pedir("gh api graphql com corpo que não dá para ler aqui.", "mudar algo pelo GraphQL do GitHub") };
+    if (campos.some((f) => /mutation|subscription/i.test(f))) return { r: pedir("gh api graphql com mutation muda algo no GitHub.", "mudar algo pelo GraphQL do GitHub") };
+    if (a.header.some((h) => !/^\s*Accept\s*:/i.test(h))) return { r: pedir("gh api com cabeçalho que a rotina não conhece.", "rodar gh api") };
+    return { r: passa("ler o GitHub") };
+  }
+  if ((metodo && metodo !== "GET") || campos.length || a.input.length) {
+    const acao = acaoDaEscrita(ep, metodo || "POST");
+    const porque = alvo ? "escreve no GitHub" : "escreve no GitHub (rotina sem PR alvo)";
+    return { r: pedir(`gh api ${metodo || "com campos (POST)"} ${porque}.`, acao) };
+  }
+  if (a.header.some((h) => !/^\s*(?:Accept|X-GitHub-Api-Version)\s*:/i.test(h))) return { r: pedir("gh api com cabeçalho que a rotina não conhece.", "rodar gh api") };
+  return { r: passa("ler o GitHub") };
+}
+
+const GH_LEITURA = { pr: ["view", "diff", "checks", "list", "status"], issue: ["view", "list"], run: ["view", "list"], repo: ["view"] };
+const GH_ACAO = { "pr review": "enviar o review", "pr comment": "comentar na PR", "pr close": "fechar a PR", "pr edit": "editar a PR", "pr reopen": "reabrir a PR", "issue comment": "comentar na issue" };
+
+function classificarGh(cmd, alvo) {
+  const args = cmd.palavras.slice(1).map((w) => w.valor);
+  const [sub, sub2] = posicionais(args);
+  if (args.some((a) => a === "--hostname" || a.startsWith("--hostname="))) return { r: pedir("gh com --hostname fala com outro servidor.", "chamar outro endereço com o login do GitHub") };
+  for (let k = 0; k < args.length; k++) {
+    const v = args[k] === "-R" || args[k] === "--repo" ? args[k + 1] : /^--repo=/.test(args[k]) ? args[k].slice(7) : /^-R./.test(args[k]) ? args[k].slice(2) : null;
+    if (v != null && v.split("/").length !== 2) return { r: pedir("gh com repositório em outro servidor.", "chamar outro endereço com o login do GitHub") };
+  }
+  if (sub === "api") return args[0] === "api" ? classificarApi(cmd, args.slice(1), alvo) : { r: pedir("gh com opção antes de api.", "rodar gh api") };
+  if (sub === "search" && sub2) return { r: passa("buscar no GitHub") };
+  if (sub && sub2 && GH_LEITURA[sub]?.includes(sub2)) return { r: passa("ler o GitHub") };
+  const acao = GH_ACAO[`${sub} ${sub2}`] ?? `rodar gh${sub ? ` ${sub}` : ""}${sub && sub2 ? ` ${sub2}` : ""}`;
+  return { r: pedir(`gh ${[sub, sub2].filter(Boolean).join(" ") || "com opção"} não é leitura: pede o sim do dono.`, acao) };
+}
+
+// ---- Leitura local (A9) ---------------------------------------------------------------------------------------------
+
+const INTERPRETADOR = /^(?:python[\d.]*|node|nodejs|deno|bun|perl|ruby|php|lua|luajit|bash|sh|zsh|dash|ksh|fish|source|\.|eval|osascript|pwsh|powershell)$/;
+const REDE = new Set(["curl", "wget", "nc", "ncat", "netcat", "socat", "telnet", "ssh", "scp", "sftp", "rsync", "ftp", "openssl", "dig", "nslookup", "host", "ping", "ping6", "traceroute"]);
+const SENSIVEL = /(^|[\\/=:@])(?:\.env(?:\.[^\\/]*)?|\.ssh|\.gnupg|\.claude|\.claude-contas|\.config|\.netrc|\.git-credentials|\.npmrc|\.pgpass|\.aws|\.docker|\.kube)(?=[\\/]|$)|^\/(?:etc|root|run|var|sys|dev)(?=[\\/]|$)|^\/dev\//;
+const URL = /https?:\/\//i;
+const LEITURA = new Set(["ls", "cat", "head", "tail", "wc", "grep", "rg", "find", "sed", "git", "echo", "pwd"]);
+const FIND_ACAO = /^-(?:exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/;
+const GIT_LEITURA = new Set(["log", "show", "diff", "status", "blame", "ls-files", "rev-parse", "cat-file"]);
+const GIT_PERIGO = /^(?:--no-index|--contents(?:=|$)|--output|--ext-diff|--textconv|-o$|--exec|--upload-pack|--receive-pack|--config-env)/;
+const SED_ENDERECO = String.raw`(?:\d+(?:~\d+)?|\$|\/(?:[^\/\\]|\\.)*\/I?)`;
+const SED_COMANDO = new RegExp(String.raw`^\s*(?:${SED_ENDERECO}(?:\s*,\s*(?:${SED_ENDERECO}|\+\d+))?)?\s*!?\s*[pq=]\s*$`);
+
+// Caminhos que o comando lê, por comando. O que não se sabe se é caminho conta como caminho (mais conservador),
+// menos o padrão do grep/rg e o script do sed, que costumam começar com / ("/api/v1").
+const GREP_CURTO = { grep: "efmABCdD", rg: "efmABCgtTjMEr" };
+const GREP_LONGO = new Set(["--regexp", "--file", "--max-count", "--after-context", "--before-context", "--context", "--directories", "--devices",
+  "--include", "--exclude", "--exclude-dir", "--exclude-from", "--label", "--binary-files", "--glob", "--iglob", "--type", "--type-not",
+  "--threads", "--max-columns", "--encoding", "--replace", "--max-depth", "--max-filesize", "--type-add", "--sort", "--sortr"]);
+function caminhosDoGrep(nome, args) {
+  const pos = [], arquivos = [];
+  let temPadrao = false;
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (a === "--") { pos.push(...args.slice(k + 1)); break; }
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      const op = eq < 0 ? a : a.slice(0, eq);
+      if (!GREP_LONGO.has(op)) continue;
+      const v = eq < 0 ? args[++k] : a.slice(eq + 1);
+      if (op === "--regexp") temPadrao = true;
+      if (op === "--file") { temPadrao = true; arquivos.push(v ?? ""); }
+      continue;
+    }
+    if (a.length > 1 && a.startsWith("-")) {
+      for (let j = 1; j < a.length; j++) {
+        if (!GREP_CURTO[nome].includes(a[j])) continue;
+        const v = a.slice(j + 1) || args[++k];
+        if (a[j] === "e") temPadrao = true;
+        if (a[j] === "f") { temPadrao = true; arquivos.push(v ?? ""); }
+        break;
+      }
+      continue;
+    }
+    pos.push(a);
+  }
+  return [...arquivos, ...(temPadrao ? pos : pos.slice(1))];
+}
+
+function caminhosDoFind(args) {
+  let k = 0;
+  while (k < args.length && /^-(?:[HLP]|O\d*|D)$/.test(args[k])) k += args[k] === "-D" ? 2 : 1;
+  const out = [];
+  for (; k < args.length && !/^[-(!)]/.test(args[k]); k++) out.push(args[k]);
+  return out;
+}
+
+// sed só como `sed -n` com endereços e p/q/= (sem w, e, r, s///e, -i, -f). Devolve os arquivos, ou null se não for leitura.
+function sedSoLe(ws) {
+  let n = false;
+  const scripts = [], arquivos = [];
+  let scriptPorPosicao = true;
+  for (let k = 0; k < ws.length; k++) {
+    const a = ws[k];
+    if (a === "-e" || a === "--expression") { if (k + 1 >= ws.length) return null; scripts.push(ws[++k]); scriptPorPosicao = false; continue; }
+    if (a.startsWith("--expression=")) { scripts.push(a.slice(13)); scriptPorPosicao = false; continue; }
+    if (a === "--quiet" || a === "--silent") { n = true; continue; }
+    if (["--regexp-extended", "--posix", "--separate", "--unbuffered", "--null-data"].includes(a)) continue;
+    if (/^-[nErsuz]+$/.test(a)) { if (a.includes("n")) n = true; continue; }
+    if (a.startsWith("-") && a !== "-") return null;
+    arquivos.push(a);
+  }
+  if (scriptPorPosicao && arquivos.length) scripts.push(arquivos.shift());
+  const ok = n && scripts.length > 0 && scripts.join("\n").split(/[;\n]/).every((p) => p.trim() === "" || SED_COMANDO.test(p));
+  return ok ? arquivos : null;
+}
+
+function caminhosDoGit(args) {
+  const out = [];
+  for (let k = 0; k < args.length && args[k].startsWith("-"); k++) if (args[k] === "-C") out.push(args[++k] ?? "");
+  return out;
+}
+
+const ABSOLUTO = /^(?:\/|[A-Za-z]:|\\\\)/;
+const normal = (p) => String(p).replace(/\\/g, "/").replace(/\/+$/, "");
+// Caminho fora das pastas da rotina: com `..`, ou absoluto fora de `pastas` (sem `pastas`, todo absoluto está fora).
+function fora(p, pastas) {
+  const c = normal(p);
+  if (/(^|\/)\.\.(\/|$)/.test(c)) return true;
+  if (!ABSOLUTO.test(p)) return false;
+  return !pastas.some((r) => c === r || c.startsWith(`${r}/`));
+}
+
+function caminhosSeguros(nome, cmd, caminhos, pastas) {
+  const rodar = `rodar ${nome}`;
+  for (const w of cmd.palavras.slice(1)) {
+    if (w.til) return pedir("o comando lê a pasta pessoal do servidor (~).", "ler a pasta pessoal do servidor");
+    if (w.glob && /\{[^}]*(?:,|\.\.)[^}]*\}/.test(w.cru.replace(/'[^']*'|"[^"]*"|\\./g, ""))) return pedir("chaves { } fora de aspas viram vários caminhos: pede o sim do dono.", rodar);
+    if (URL.test(w.valor)) return pedir("o comando cita um endereço de internet.", rodar);
+  }
+  for (const p of caminhos) {
+    if (SENSIVEL.test(p)) return pedir("o comando lê arquivo de segredo ou de sistema.", `ler ${p}`);
+    if (fora(p, pastas)) return pedir("o comando lê fora das pastas da rotina.", `ler ${p}`);
+  }
+  return null;
+}
+
+function classificarGit(ws) {
+  let k = 0;
+  while (k < ws.length && ws[k].startsWith("-")) {
+    if (ws[k] === "-C" && k + 1 < ws.length) { k += 2; continue; }
+    if (ws[k] === "--no-pager") { k++; continue; }
+    return pedir(`git ${ws[k]} antes do subcomando não é leitura simples.`, "rodar git");
+  }
+  const sub = ws[k];
+  if (!GIT_LEITURA.has(sub)) return pedir(`git ${sub ?? ""} não é leitura: pede o sim do dono.`.replace("  ", " "), `rodar git${sub ? ` ${sub}` : ""}`);
+  const perigo = ws.slice(k + 1).find((a) => GIT_PERIGO.test(a));
+  if (perigo) return pedir(`git ${sub} ${perigo} lê ou grava fora do repositório.`, `rodar git ${sub}`);
+  return passa();
+}
+
+function classificarLocal(cmd, pastas) {
+  const ws = cmd.palavras.map((w) => w.valor);
+  const nome = ws[0], args = ws.slice(1);
+  if (nome.includes("/")) return pedir("programa chamado por caminho: pede o sim do dono.", `rodar ${nome}`);
+  if (INTERPRETADOR.test(nome)) return pedir(`${nome} roda código que a rotina não lê: pede o sim do dono.`, `rodar ${nome}`);
+  if (REDE.has(nome)) return pedir(`${nome} fala com a internet: pede o sim do dono.`, `rodar ${nome}`);
+  if (!LEITURA.has(nome)) return pedir(`${nome} não está na lista de leitura da rotina: pede o sim do dono.`, `rodar ${nome}`);
+  if (nome === "find" && args.some((a) => FIND_ACAO.test(a))) return pedir("find com -exec, -delete ou -fprint roda ou grava: pede o sim do dono.", "rodar find");
+  if (nome === "rg" && args.some((a) => /^--(?:pre|hostname-bin)/.test(a))) return pedir("rg com --pre ou --hostname-bin roda programa: pede o sim do dono.", "rodar rg");
+  const arquivosDoSed = nome === "sed" ? sedSoLe(args) : null;
+  if (nome === "sed" && !arquivosDoSed) return pedir("sed só passa como sed -n com p: este pode gravar ou rodar.", "rodar sed");
+  const caminhos = nome === "grep" || nome === "rg" ? caminhosDoGrep(nome, args)
+    : nome === "find" ? caminhosDoFind(args)
+    : nome === "sed" ? arquivosDoSed
+    : nome === "git" ? caminhosDoGit(args)
+    : nome === "echo" || nome === "pwd" ? []
+    : args.filter((a) => !a.startsWith("-") || a === "-");
+  const arg = caminhosSeguros(nome, cmd, caminhos, pastas);
+  if (arg) return arg;
+  if (nome === "git") return classificarGit(args);
+  return passa();
+}
+
+// ---- Um comando simples ---------------------------------------------------------------------------------------------
+
+const SAIDA = new Set([">", ">>", ">|", "&>", "&>>", "<>"]);
+
+function classificarSimples(cmd, alvo, pastas) {
+  const ws = cmd.palavras;
+  for (const r of cmd.redirs) {
+    const alvoR = r.alvo.valor;
+    if (r.alvo.expande) return { r: pedir("redirecionamento com variável.", "gravar arquivo") };
+    if (/^\/dev\/(?:tcp|udp)\//.test(alvoR)) return { r: pedir("/dev/tcp abre conexão de rede: pede o sim do dono.", "abrir conexão de rede") };
+    if (SAIDA.has(r.op) && alvoR !== "/dev/null") return { r: pedir("o comando grava arquivo: pede o sim do dono.", `gravar ${alvoR}`) };
+    if ((r.op === ">&" || r.op === "<&") && !/^(?:\d+|-)$/.test(alvoR) && alvoR !== "/dev/null") return { r: pedir("o comando grava arquivo: pede o sim do dono.", `gravar ${alvoR}`) };
+    if (r.op === "<<<") return { r: pedir("here-string: pede o sim do dono.", "rodar o comando") };
+    if (r.op === "<" && (SENSIVEL.test(alvoR) || r.alvo.til || r.alvo.glob || fora(alvoR, pastas))) return { r: pedir("o comando lê arquivo de segredo ou fora das pastas da rotina.", `ler ${alvoR}`) };
+  }
+  if (!ws.length) return { r: passa() };
+  if (/^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/.test(ws[0].cru)) return { r: pedir("variável de ambiente antes do comando: pede o sim do dono.", "rodar o comando com outra variável de ambiente") };
+  if (ws.some((w) => w.expande)) return { r: pedir("variável ou subcomando ($, `) que a rotina não lê: pede o sim do dono.", `rodar ${base(ws[0].valor) || "o comando"}`) };
+  if (ws.some((w) => /\/dev\/(?:tcp|udp)\//.test(w.valor))) return { r: pedir("/dev/tcp abre conexão de rede: pede o sim do dono.", "abrir conexão de rede") };
+  if (cmd.heredocs.some((h) => !h.citado)) return { r: pedir("heredoc sem aspas expande variável e subcomando.", `rodar ${base(ws[0].valor)}`) };
+  if (ws[0].valor === "gh") return classificarGh(cmd, alvo);
+  if (cmd.heredocs.length) return { r: pedir("heredoc para outro comando que não o review: pede o sim do dono.", `rodar ${base(ws[0].valor)}`) };
+  return { r: classificarLocal(cmd, pastas) };
+}
+
+// ---- Entrada --------------------------------------------------------------------------------------------------------
+
+// `alvo`: { slug, numero } da PR que a rotina revisa (vem da linha de comando do hook, nunca do JSON); null sem PR.
+// `pastas`: caminhos absolutos onde a leitura passa (o cwd e os --add-dir da sessão); fora delas, caminho absoluto pede.
+export function classificar(comando, alvo = null, { pastas = [] } = {}) {
+  const raizes = (Array.isArray(pastas) ? pastas : []).filter((p) => typeof p === "string" && ABSOLUTO.test(p)).map(normal).filter((p) => p.length > 1);
+  if (typeof comando !== "string") return pedir("comando que não é texto.", "rodar o comando");
+  let comandos = null, erro = null;
+  try { comandos = lerShell(comando); } catch (e) { if (e instanceof Ilegivel) erro = e.message; else throw e; }
+
+  let resultado = passa();
+  const excluir = [];
+  if (comandos) {
+    for (const cmd of comandos) {
+      const { r, heredoc } = classificarSimples(cmd, alvo, raizes);
+      resultado = pior(resultado, r);
+      if (heredoc) excluir.push(heredoc);
+    }
+  } else resultado = pedir(`comando que não dá para ler (${erro}): pede o sim do dono.`, "rodar o comando");
+
+  // O corpo do review pendente é dado (heredoc citado): fala de token ou de push sem negar. Só quando nada no comando
+  // expande: com $( ou ` em volta, o bash pode ler o "corpo" como comando.
+  const limpo = comandos && comandos.every((c) => !c.palavras.some((w) => w.expande) && !c.redirs.some((r) => r.alvo.expande));
+  let texto = comando;
+  if (limpo) for (const h of [...excluir].sort((x, y) => y.ini - x.ini)) texto = texto.slice(0, h.ini) + texto.slice(h.fim);
+
+  const partes = expandir(texto).map(semMensagens);
+  const lidos = [...(comandos ?? [])];
+  for (const p of partes.slice(1)) { try { lidos.push(...lerShell(p)); } catch { /* o texto cru já vai nas regex */ } }
+  for (const c of lidos) partes.push([...c.palavras.map((w) => w.valor), ...c.redirs.map((r) => r.op + r.alvo.valor)].join(" "));
+
+  const n1 = negacaoNoTexto(partes) ?? lidos.map(negacaoNoComando).find(Boolean);
+  return n1 ?? resultado;
+}
