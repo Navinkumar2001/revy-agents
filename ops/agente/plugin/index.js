@@ -142,10 +142,11 @@ export default {
     // (módulo desligado, rotina, delegação, job, outro canal) vai `conversa: null`, porque params omitidos não apagam os do modelo.
     // Na dúvida sobre rotina o contexto não liga (emDuvida: "ligar" trata como rotina).
     api.on("before_tool_call", async (ev, ctx) => {
+      // Mesmo nome que PROPOR_SKILL_RE de skill-na-conversa.mjs (propor_skill e recusou_skill). Fica aqui, antes do import,
+      // para que um import quebrado nunca ponha nulos nos params das outras tools.
+      if (!/^brain_[a-z0-9-]+__(?:propor_skill|recusou_skill)$/.test(String(ev?.toolName ?? ""))) return undefined;
       try {
-        // A mesma regex do paramsComConversa (propor_skill e recusou_skill): uma cópia aqui já divergiu uma vez.
         const sk = await modulo("empresa/skill-na-conversa.mjs");
-        if (!sk.PROPOR_SKILL_RE.test(String(ev?.toolName ?? ""))) return undefined;
         const c = await contextoDaConversa(ctx ?? {}, { emDuvida: "ligar" });
         return sk.paramsComConversa(ev, ctx ?? {}, { ligado: !!c, delegada: false, rotina: false });
       } catch { return { params: { ...(ev?.params ?? {}), conversa: null, sessao: null } }; }

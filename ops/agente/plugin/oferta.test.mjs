@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -79,7 +79,7 @@ const DELEGADA = "66666666-7777-8888-9999-000000000000";
 const PROPOR = "brain_gustavo__propor_skill";
 
 // chamadas: [ctx, toolName, params]. Devolve, por chamada, o params final (os resultados dos ganchos juntados) ou null.
-function rodarTools(t, chamadas, { ligado = true, banco = BANCO_FORA } = {}) {
+function rodarTools(t, chamadas, { ligado = true, banco = BANCO_FORA, motor = raizDoMotor() } = {}) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-oferta-tool-"));
   t.after(() => rmSync(ws, { recursive: true, force: true }));
   for (const p of ["config", "estado-perfil", "privado/gustavo/agentes/pesquisa/delegacoes/sessoes"]) mkdirSync(join(ws, p), { recursive: true });
@@ -101,7 +101,7 @@ function rodarTools(t, chamadas, { ligado = true, banco = BANCO_FORA } = {}) {
     }
     console.log(JSON.stringify(saidas));
     process.exit(0);`;
-  const env = { ...process.env, ...banco, BRAIN_MOTOR: raizDoMotor(), BRAIN_WORKSPACE: ws, OPENCLAW_STATE_DIR: join(ws, "estado-perfil") };
+  const env = { ...process.env, ...banco, BRAIN_MOTOR: motor, BRAIN_WORKSPACE: ws, OPENCLAW_STATE_DIR: join(ws, "estado-perfil") };
   delete env.BRAIN_RAIZ;
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env, encoding: "utf8", timeout: 30000 });
   assert.equal(r.status, 0, r.stderr);
@@ -141,6 +141,21 @@ test("recusou_skill com módulo ligado e banco: conversa e sessao vêm do contex
   assert.equal(conversa.conversa, "agent:gustavo:explicit:c1");
   assert.equal(conversa.sessao, "c1");
   for (const [nome, x] of Object.entries({ job, cron, delegada, zap })) { assert.equal(x?.conversa, null, nome); assert.equal(x?.sessao, null, nome); }
+});
+
+test("módulo skill-na-conversa ilegível: outra tool sai sem params extras e propor_skill/recusou_skill saem com os nulos", (t) => {
+  // Cópia do motor sem o módulo: o import dele falha, o resto do plugin carrega.
+  const vazio = mkdtempSync(join(tmpdir(), "motor-sem-modulo-"));
+  t.after(() => rmSync(vazio, { recursive: true, force: true }));
+  cpSync(join(raizDoMotor(), "ops"), join(vazio, "ops"), { recursive: true });
+  rmSync(join(vazio, "ops", "empresa", "skill-na-conversa.mjs"));
+  const [outra, propor, recusou] = rodarTools(t, [
+    [painel, "brain_gustavo__propor", forjada],
+    [painel, PROPOR, forjada],
+    [painel, "brain_gustavo__recusou_skill", forjada],
+  ], { motor: vazio });
+  assert.equal(outra, null);
+  for (const x of [propor, recusou]) { assert.equal(x.conversa, null); assert.equal(x.sessao, null); }
 });
 
 test("propor_skill com módulo ligado mas sem banco: na dúvida sobre rotina, não liga a conversa", (t) => {
