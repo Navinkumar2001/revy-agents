@@ -81,17 +81,24 @@ export default {
         let rotina;
         try { rotina = !!(await (await aprovacao).vinculos.daSessao(sessao(ctx))); } catch { rotina = emDuvida === "ligar"; }
         const canal = o.conversaComPessoa(ctx, { delegada, rotina });
-        return canal ? { canal, pessoa: pessoaDoCtx(await modulo("agente/agentes.mjs"), ctx) } : null;
+        if (!canal) return null;
+        const pessoa = pessoaDoCtx(await modulo("agente/agentes.mjs"), ctx);
+        // Reflexão, promoção e perfis de teste de skill (skills-*) não são pessoa: sem pessoa cadastrada, sem oferta.
+        if (pessoa === (await modulo("pessoas/pessoa-base.mjs")).PERFIL_REFLEXAO) return null;
+        if (!Object.hasOwn((await modulo("pessoas/pessoa.mjs")).lerPessoas(WORKSPACE), String(pessoa))) return null;
+        return { canal, pessoa };
       } catch { return null; }
     };
-    const regraDoTurno = async (ctx) => {
+    const regraDoTurno = async (ctx, ev) => {
+      // Cron, reflexão e promoção levam o PREAMBULO ("Não faça perguntas nem ofertas"): mesmo sem banco, ficam fora.
+      if (String(ev?.prompt ?? "").startsWith((await modulo("aprovacao/crons.mjs")).PREAMBULO)) return "";
       const c = await contextoDaConversa(ctx);
       return c ? (await oferta).regraDaOferta(c.pessoa) : "";
     };
     api.on("before_prompt_build", async (ev, ctx) => {
       try {
         const doZap = /^agent:[^:]+:whatsapp:/.test(String(ctx?.sessionKey ?? "")) && !ctx?.jobId;
-        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), await regraDoTurno(ctx), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx), chave: ctx?.sessionKey }) ?? "", doZap ? await notaNarracao : "", await preferenciasDoTurno(ctx), await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
+        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), await regraDoTurno(ctx, ev), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx), chave: ctx?.sessionKey }) ?? "", doZap ? await notaNarracao : "", await preferenciasDoTurno(ctx), await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
         return texto ? { appendSystemContext: texto } : undefined;
       } catch { return undefined; }
     });

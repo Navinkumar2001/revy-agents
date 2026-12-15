@@ -9,10 +9,11 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { raizDoMotor } from "../../comum/raizes.mjs";
 import { FRASE_OFERTA } from "../oferta-skill.mjs";
+import { PREAMBULO } from "../../aprovacao/crons.mjs";
 
 const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agente", "plugin", "index.js")).href;
 
-function rodar(t, ctxs, { ligado = true } = {}) {
+function rodar(t, ctxs, { ligado = true, prompt = "" } = {}) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-oferta-"));
   t.after(() => rmSync(ws, { recursive: true, force: true }));
   mkdirSync(join(ws, "config"), { recursive: true });
@@ -28,7 +29,7 @@ function rodar(t, ctxs, { ligado = true } = {}) {
     const saidas = [];
     for (const ctx of ${JSON.stringify(ctxs)}) {
       let texto = "";
-      for (const f of handlers.before_prompt_build ?? []) { const x = await f({}, ctx); if (x?.appendSystemContext) texto += x.appendSystemContext; }
+      for (const f of handlers.before_prompt_build ?? []) { const x = await f({ prompt: ${JSON.stringify(prompt)} }, ctx); if (x?.appendSystemContext) texto += x.appendSystemContext; }
       saidas.push(texto);
     }
     console.log(JSON.stringify(saidas));
@@ -56,4 +57,15 @@ test("job, WhatsApp e módulo desligado não recebem a regra", (t) => {
   assert.ok(!r[1].includes(FRASE_OFERTA));
   const off = rodar(t, [painel], { ligado: false });
   assert.ok(!off[0].includes(FRASE_OFERTA));
+});
+
+test("reflexão, perfil de teste de skill e prompt de cron não recebem a regra", (t) => {
+  const r = rodar(t, [
+    { agentId: "reflexao", sessionKey: "agent:reflexao:explicit:r1", sessionId: "r1" },
+    { agentId: "skills-dono-abcd", sessionKey: "agent:skills-dono-abcd:explicit:s1", sessionId: "s1" },
+  ]);
+  assert.ok(!r[0].includes(FRASE_OFERTA), "reflexão");
+  assert.ok(!r[1].includes(FRASE_OFERTA), "skills-*");
+  const cron = rodar(t, [painel], { prompt: PREAMBULO + "Lembrete: x" });
+  assert.ok(!cron[0].includes(FRASE_OFERTA), "prompt com PREAMBULO");
 });
