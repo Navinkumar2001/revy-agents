@@ -128,6 +128,21 @@ test("propor_skill com módulo ligado e banco: a chave da conversa vem do contex
   assert.equal(outra, null, "outra tool: o gancho não mexe nos params");
 });
 
+test("recusou_skill com módulo ligado e banco: conversa e sessao vêm do contexto, o que o modelo forjou é sobrescrito; fora da conversa ficam null", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const RECUSOU = "brain_gustavo__recusou_skill";
+  const [conversa, job, cron, delegada, zap] = rodarTools(t, [
+    [painel, RECUSOU, forjada],
+    [{ ...painel, jobId: "j" }, RECUSOU, forjada],
+    [{ ...painel, trigger: "cron" }, RECUSOU, forjada],
+    [{ agentId: "gustavo--pesquisa", sessionKey: "agent:gustavo--pesquisa:telegram:direct:1", sessionId: DELEGADA }, RECUSOU, forjada],
+    [{ agentId: "gustavo", sessionKey: "agent:gustavo:whatsapp:direct:+5511999999999", sessionId: "w" }, RECUSOU, forjada],
+  ], { banco: { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema } });
+  assert.equal(conversa.conversa, "agent:gustavo:explicit:c1");
+  assert.equal(conversa.sessao, "c1");
+  for (const [nome, x] of Object.entries({ job, cron, delegada, zap })) { assert.equal(x?.conversa, null, nome); assert.equal(x?.sessao, null, nome); }
+});
+
 test("propor_skill com módulo ligado mas sem banco: na dúvida sobre rotina, não liga a conversa", (t) => {
   const [x] = rodarTools(t, [[painel, PROPOR, forjada]]);
   assert.equal(x.conversa, null);

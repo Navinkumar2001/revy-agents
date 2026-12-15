@@ -2,7 +2,7 @@
 // nunca do modelo, e a proposta fica pendente para aprovar ali. A fonte do "sim" (no fim) lê a fila e chama brain.mjs; o resto é puro.
 import { pessoaDaEntrada } from "../agente/agentes.mjs";
 
-const PROPOR_SKILL_RE = /^brain_[a-z0-9-]+__(?:propor_skill|recusou_skill)$/;
+export const PROPOR_SKILL_RE = /^brain_[a-z0-9-]+__(?:propor_skill|recusou_skill)$/;
 const TELEGRAM_RE = /^agent:([a-z0-9-]+(?:--[a-z0-9-]+)?):telegram:direct:\d+$/;
 const PAINEL_RE = /^agent:([a-z0-9-]+(?:--[a-z0-9-]+)?):explicit:[A-Za-z0-9_.-]+$/;
 const SESSAO_RE = /^[0-9a-f-]{36}$/i;
