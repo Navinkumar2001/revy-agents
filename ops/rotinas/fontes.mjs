@@ -29,6 +29,8 @@ async function loginDoPedido(consulta, github) {
   const m = PEDIDO.exec(consulta);
   if (!m) return null;
   const v = m[1] === "@me" ? await github.eu?.() : m[1];
+  // Sem o login de "@me" todo id sairia como slug#n e as PRs abertas virariam novas: a leitura falha inteira.
+  if (m[1] === "@me" && !v) throw new Error("GitHub: não consegui saber o login do gh para o review-requested");
   return typeof v === "string" && LOGIN.test(v) ? v : null;
 }
 

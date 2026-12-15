@@ -119,3 +119,11 @@ test("timeline que falha deixa só aquele item de fora; login inválido não cha
   assert.equal(extra.chamadas, undefined);
   assert.equal(lixo[0].id, "a/b#1");
 });
+
+test("review-requested:@me sem login do gh: a leitura lança e a seguinte, com login, segue normal", async () => {
+  const lista = [prX(1), prX(2)];
+  const semLogin = { ...comPedidos(lista, { 1: "2026-12-15T10:00:00Z", 2: "2026-12-15T10:00:00Z" }), eu: async () => null };
+  await assert.rejects(lerFonte({ gatilho: buscaPr("review-requested:@me"), github: semLogin }), /login/);
+  const itens = await lerFonte({ gatilho: buscaPr("review-requested:@me"), github: comPedidos(lista, { 1: "2026-12-15T10:00:00Z", 2: "2026-12-15T10:00:00Z" }) });
+  assert.deepEqual(itens.map((i) => i.id), ["a/b#1@2026-12-15T10:00:00Z", "a/b#2@2026-12-15T10:00:00Z"]);
+});
