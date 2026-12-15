@@ -22,9 +22,17 @@ const casos = {
   "antes não roda até liberarAntes": async (f) => {
     await f.registrar("r1", [item("a")], { estado: "antes", agora: 1 });
     assert.equal(await f.proximo(["r1"], 5), null);
-    assert.equal(await f.liberarAntes("r1"), 1);
+    assert.equal(await f.liberarAntes("r1", { chegou: 1 }), 1);
     assert.equal((await f.proximo(["r1"], 5)).item, "a");
-    assert.equal(await f.liberarAntes("r1"), 0);
+    assert.equal(await f.liberarAntes("r1", { chegou: 1 }), 0);
+  },
+  "liberarAntes solta só o lote da base pedida": async (f) => {
+    await f.registrar("r1", [item("velho")], { estado: "antes", agora: 1 });
+    await f.registrar("r1", [item("novo")], { estado: "antes", agora: 9 });
+    assert.equal(await f.liberarAntes("r1", { chegou: 9 }), 1);
+    assert.equal((await f.proximo(["r1"], 20)).item, "novo");
+    await f.tomar("r1", "novo", 20); await f.concluir("r1", "novo", { estado: "feito", agora: 21 });
+    assert.equal(await f.proximo(["r1"], 30), null);
   },
   "proximo devolve o mais antigo, o Item em dados e só das rotinas pedidas": async (f) => {
     await f.registrar("r1", [item("novo", { x: 1 })], { estado: "fila", agora: 20 });

@@ -258,7 +258,7 @@ const cronEv = { id: "r1", pessoa: "ana", nome: "Revisar PRs", pedido: "revisar"
 const itemAnt = (n) => ({ id: `a/b#${n}`, titulo: `PR ${n}`, url: null, resumo: {} });
 async function comBase(n = 5) {
   const registro = registroEmMemoria(), fila = filaEmMemoria();
-  await fila.registrar("r1", Array.from({ length: n }, (_, i) => itemAnt(i + 1)), { estado: "antes", agora: 1 });
+  await fila.registrar("r1", Array.from({ length: n }, (_, i) => itemAnt(i + 1)), { estado: "antes", agora: 1000 });
   const pedido = pedidoDeAtrasados(cronEv, n, 1000);
   await registro.gravar(pedido);
   return { registro, fila, pedido };
@@ -292,8 +292,12 @@ test("aceito: os itens de antes vão para a fila uma vez; o pedido vira usado", 
 test("dois processos ao mesmo tempo: só quem ganha a troca libera", async () => {
   const { registro, fila, pedido } = await comBase(3);
   await decidir(registro, { id: pedido.id, agente: "ana", decisao: "aceitar" }, 2000);
+  let chamadas = 0;
+  const original = fila.liberarAntes.bind(fila);
+  fila.liberarAntes = async (...a) => { chamadas++; return original(...a); };
   const n = await Promise.all([liberarAtrasados({ registro, fila, agora: 3000 }), liberarAtrasados({ registro, fila, agora: 3000 })]);
   assert.deepEqual(n.sort(), [0, 3]);
+  assert.equal(chamadas, 1);
 });
 
 test("recusado, pendente ou vencido: nada roda, nunca", async () => {
@@ -322,4 +326,32 @@ test("pedido de liberar aceito não libera itens de antes", async () => {
   await registro.gravar({ ...outro, estado: "aceito", decidido: 2000 });
   assert.equal(await liberarAtrasados({ registro, fila, agora: 3000 }), 0);
   assert.equal(await fila.proximo(["r1"], 3000), null);
+});
+
+// Recusado ou vencido, religar e dizer "sim" à pergunta nova solta só o lote novo.
+async function itensQueRodam(fila, agora) {
+  const rodaram = [];
+  for (let p; (p = await fila.proximo(["r1"], agora)); ) { rodaram.push(p.item); await fila.tomar("r1", p.item, agora); await fila.concluir("r1", p.item, { estado: "feito", agora }); }
+  return rodaram.sort();
+}
+for (const [caso, primeira] of [["não", "recusar"], ["24 h sem resposta", null]]) {
+  test(`${caso}, religar com itens novos e sim: só os novos rodam`, async () => {
+    const { registro, fila, pedido } = await comBase(5);
+    if (primeira) await decidir(registro, { id: pedido.id, agente: "ana", decisao: primeira }, 2000);
+    else await registro.trocar({ ...pedido, estado: "expirado", decidido: 1000 + VALIDADE_ATRASADOS_MS }, "pendente");
+    const depois = 1000 + VALIDADE_ATRASADOS_MS + 5000;
+    await fila.registrar("r1", [itemAnt(6), itemAnt(7)], { estado: "antes", agora: depois });
+    const novo = pedidoDeAtrasados(cronEv, 2, depois);
+    await registro.gravar(novo);
+    await decidir(registro, { id: novo.id, agente: "ana", decisao: "aceitar" }, depois + 1);
+    assert.equal(await liberarAtrasados({ registro, fila, agora: depois + 2 }), 2);
+    assert.deepEqual(await itensQueRodam(fila, depois + 3), ["a/b#6", "a/b#7"]);
+  });
+}
+
+test("pedido aceito sem o momento da base não libera nada", async () => {
+  const { registro, fila, pedido } = await comBase(2);
+  const { base, ...semBase } = pedido;
+  await registro.trocar({ ...semBase, estado: "aceito", decidido: 2000 }, "pendente");
+  assert.equal(await liberarAtrasados({ registro, fila, agora: 3000 }), 0);
 });

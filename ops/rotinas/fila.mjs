@@ -57,8 +57,8 @@ export function filaNoBanco(abrirBanco) {
     async marcarAvisoDoLimite(rotina, item) {
       return (await q("update rotina_itens set avisado_limite = true where rotina = $1 and item = $2 and not avisado_limite returning item", [rotina, item])).rows.length > 0;
     },
-    async liberarAntes(rotina) {
-      return (await q("update rotina_itens set estado = 'fila' where rotina = $1 and estado = 'antes'", [rotina])).rowCount;
+    async liberarAntes(rotina, { chegou }) {
+      return (await q("update rotina_itens set estado = 'fila' where rotina = $1 and estado = 'antes' and chegou = $2", [rotina, chegou])).rowCount;
     },
     // Boot do painel: só as rotinas que o painel roda (claude-code). O executor agente é do timer e tem devolverTravados.
     async devolverRodando({ rotinas }) {
@@ -131,9 +131,9 @@ export function filaEmMemoria() {
       l.avisadoLimite = true;
       return true;
     },
-    async liberarAntes(rotina) {
+    async liberarAntes(rotina, { chegou }) {
       let n = 0;
-      for (const l of itens.values()) if (l.rotina === rotina && l.estado === "antes") { l.estado = "fila"; n++; }
+      for (const l of itens.values()) if (l.rotina === rotina && l.estado === "antes" && l.chegou === chegou) { l.estado = "fila"; n++; }
       return n;
     },
     async devolverRodando({ rotinas }) { return rotinas?.length ? devolver((l) => rotinas.includes(l.rotina)) : 0; },

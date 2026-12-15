@@ -274,7 +274,7 @@ export function pedidoDeAtrasados(cron, n, agora = Date.now()) {
   const nome = cron.nome || cron.pedido.slice(0, 40);
   return {
     id: randomBytes(8).toString("hex"), tipo: "atrasados", agente: cron.pessoa, chave: `rotina:${cron.id}`, sessao: null, canal: null, destino: null,
-    hash: null, cron: cron.id, n,
+    hash: null, cron: cron.id, n, base: agora,
     titulo: `Rodar a rotina "${nome}" nos ${n} itens que já esperavam`, onde: "Rotina", detalhes: [["Rotina", nome], ["Itens que já esperavam", String(n)]],
     criado: agora, expira: agora + VALIDADE_ATRASADOS_MS, estado: "pendente", decidido: null,
   };
@@ -287,12 +287,12 @@ export const perguntaDeAtrasados = (cron, n) => `A rotina "${cron.nome || cron.p
 export async function liberarAtrasados({ registro, fila, agora = Date.now() }) {
   let liberados = 0;
   for (const r of await registro.listar(0)) {
-    if (r.tipo !== "atrasados" || r.estado !== "aceito" || typeof r.cron !== "string") continue;
+    if (r.tipo !== "atrasados" || r.estado !== "aceito" || typeof r.cron !== "string" || !Number.isFinite(r.base)) continue;
     if (agora > r.expira) {
       await registro.trocar({ ...r, estado: "expirado", decidido: r.decidido ?? agora }, "aceito");
       continue;
     }
-    if (await registro.trocar({ ...r, estado: "usado", usado: agora }, "aceito")) liberados += await fila.liberarAntes(r.cron);
+    if (await registro.trocar({ ...r, estado: "usado", usado: agora }, "aceito")) liberados += await fila.liberarAntes(r.cron, { chegou: r.base });
   }
   return liberados;
 }
