@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { daSessao, marcarAvisadoAoDono, perguntaDoTelegram, vencerDaConversa } from "../aprovacao/aprovacao.mjs";
+import { daSessao, marcarAvisadoAoDono, perguntaDoTelegram, vencerDaConversa, vencerPedidosDoHook } from "../aprovacao/aprovacao.mjs";
 import { eNada, lerCrons, rotinaLigada } from "../aprovacao/crons.mjs";
 import { TRAVAS_GIT, ambienteGit } from "../claude-code/git-seguro.mjs";
 import { lerLimites, limiteDaConta } from "../claude-code/limites.mjs";
@@ -284,6 +284,8 @@ export function criarExecutorDeRotinas({
   async function recuperar() {
     const crons = lerCrons(raiz).filter((c) => ehDeEvento(c) && executorDe(c).tipo === "claude-code");
     const n = await fila.devolverRodando({ rotinas: crons.map((c) => c.id) });
+    // O pedido do hook da execução morta não tem mais quem espere; pendente, travaria o "sim" da reexecução.
+    try { await vencerPedidosDoHook(registro, crons.map((c) => c.id), agora()); } catch { log({ erro: "não venci os pedidos do hook das execuções paradas" }); }
     limparSobras(SOBRA_MS);
     await podar(crons);
     return n;

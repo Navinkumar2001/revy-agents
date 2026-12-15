@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { conferir, perguntaDoTelegram, registroEmMemoria } from "../aprovacao/aprovacao.mjs";
+import { alvoDoSim, conferir, marcarAvisadoAoDono, perguntaDoTelegram, registroEmMemoria, SIM_DO_HOOK_MS } from "../aprovacao/aprovacao.mjs";
 import { arquivoCrons, arquivoCronsLog } from "../comum/caminhos.mjs";
 import { MASCARA } from "../comum/mascara.mjs";
 import { ESPERA_ESTEIRA_AVISO_MS, MAX_TENTATIVAS } from "./constantes.mjs";
@@ -374,6 +374,29 @@ test("texto final: invisíveis e bidi saem antes da máscara", async (t) => {
   assert.ok(!m.enviados[0].texto.includes(TOKEN));
   assert.doesNotMatch(m.enviados[0].texto, /[\u200b\u2060\u202e]/);
   assert.ok(m.enviados[0].texto.includes(MASCARA));
+});
+
+test("deploy no meio: o recuperar vence o pedido do hook da execução morta e o sim do Telegram decide o da nova", async (t) => {
+  const m = montar(t);
+  const abrir = (sessao, comando, extra = {}) => conferir(m.registro, { agente: "dono1", chave: `claude-code:${sessao}`, sessao, toolName: "github__comando", params: { comando, sessao, cron: "r1" }, canal: "claude-code", cron: "r1",
+    sim: { titulo: "Você quer fechar a PR no GitHub?", onde: "GitHub · rotina", detalhes: [["Comando", comando]] }, ...extra }, T0).then((r) => r.aprovacao);
+  // a execução que morreu com o painel deixou um pedido já avisado
+  const velho = await abrir("11111111-1111-4111-8111-111111111111", "gh pr close 7");
+  await marcarAvisadoAoDono(m.registro, velho, T0);
+  // pedidos que não são do hook de uma rotina claude-code ficam
+  const deOutraRotina = await abrir("22222222-2222-4222-8222-222222222222", "gh pr close 8", { cron: "r-agente" });
+  const doChat = (await conferir(m.registro, { agente: "dono1", chave: "agent:dono1:explicit:x", sessao: "x", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "a" } }, T0)).aprovacao;
+  m.agora(T0 + 60_000);
+  await m.ex.recuperar();
+  assert.equal((await m.registro.ler(velho.id)).estado, "expirado");
+  assert.equal((await m.registro.ler(deOutraRotina.id)).estado, "pendente");
+  assert.equal((await m.registro.ler(doChat.id)).estado, "pendente");
+  await m.registro.trocar({ ...(await m.registro.ler(deOutraRotina.id)), estado: "expirado" }, "pendente");
+  await m.registro.trocar({ ...(await m.registro.ler(doChat.id)), estado: "expirado" }, "pendente");
+  // a reexecução pede de novo: o "sim" do Telegram decide o novo
+  const novo = await abrir("33333333-3333-4333-8333-333333333333", "gh pr close 7");
+  await marcarAvisadoAoDono(m.registro, novo, T0 + 60_000);
+  assert.equal((await alvoDoSim(m.registro, "dono1", "agent:dono1:telegram:direct:1", T0 + 60_000 + SIM_DO_HOOK_MS, "sim"))?.id, novo.id);
 });
 
 test("tique ocioso apaga sobras com mais de 1 h", async (t) => {

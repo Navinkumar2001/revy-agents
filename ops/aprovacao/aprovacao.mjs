@@ -440,6 +440,16 @@ export const SIM_DO_HOOK_MS = 15_000;
 // fica gravado 30 min, mas o comando do hook só vale até aqui: é o prazo que a pergunta do comando da rotina mostra.
 export const ESPERA_DO_HOOK_MS = 10 * 60_000;
 export const marcarAvisadoAoDono = (registro, r, agora) => registro.trocar({ ...r, estado: "pendente", avisadoAoDono: agora }, "pendente");
+// Boot do painel: nenhum hook de rotina por evento está vivo (o claude morreu com o processo anterior). Os pedidos do hook das
+// rotinas dadas vencem: ninguém espera a resposta, e um pendente velho travaria o "sim" da reexecução ("único pendente").
+export async function vencerPedidosDoHook(registro, rotinas, agora = Date.now()) {
+  let n = 0;
+  for (const r of await todas(registro, agora)) {
+    if (r.estado !== "pendente" || r.tool !== "github__comando" || r.canal !== "claude-code" || !String(r.chave ?? "").startsWith("claude-code:") || !rotinas.includes(r.cron)) continue;
+    if (await registro.trocar({ ...r, estado: "expirado", decidido: agora }, "pendente")) n++;
+  }
+  return n;
+}
 // O "sim" do Telegram: o pedido desta conversa (da Revy, ou de um agente dela que nasceu nesta conversa) e, sem ele, o pedido
 // de rotina mais recente da pessoa (a rotina grava o pedido na entrada em que roda, que pode ser a de um agente). Na conversa
 // com o bot de um agente (entrada pessoa--agente), só o pedido de rotina dessa mesma entrada: o "sim" ali não decide o da Revy.
