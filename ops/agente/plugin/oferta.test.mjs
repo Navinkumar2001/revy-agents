@@ -216,3 +216,40 @@ test("módulo ligado e banco: resumo troca a resposta, texto inteiro responde, o
   assert.equal(um, null, "sem Qual? guardado e sem colheita, o 1 segue para o modelo");
   assert.equal(zap, null, "no WhatsApp o texto inteiro não existe");
 });
+
+const RUN = "playwright__browser_run_code";
+const acaoBarrada = (runId) => ["before_tool_call", { ...TG, runId }, { toolName: RUN, params: { code: "await page.click('x')" } }];
+const aprov = (banco) => ({ BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema });
+async function proporSkill(banco) {
+  const { criarFila } = await import("../../empresa/fila.mjs");
+  await criarFila(async () => banco).inserir({ id: "p1", tipo: "skill", estado: "pendente", pessoa: "gustavo", nome: "fechar-mes", quando: "no fim do mes", conteudo: SKILL_MD, criadaEm: new Date(Date.now() - 30_000).toISOString(), conversa: TG.sessionKey, sessao: null });
+}
+
+test("ação barrada e propor_skill no mesmo turno: a pergunta e o resumo saem, pergunta primeiro", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await proporSkill(banco);
+  const r = rodarGanchos(t, [
+    acaoBarrada("r1"),
+    ["after_tool_call", TG, { toolName: PROPOR, params: {} }],
+    ["reply_payload_sending", {}, { sessionKey: TG.sessionKey, kind: "final", payload: { text: "ok" } }],
+  ], { banco: aprov(banco) });
+  assert.equal(r[0]?.block, true, JSON.stringify(r[0]));
+  const texto = r[2].payload.text;
+  assert.ok(texto.indexOf("Rodar código na página") >= 0 && texto.indexOf("Skill nova: fechar-mes") > texto.indexOf("Rodar código na página"), texto);
+});
+
+test("o sim logo depois da oferta de skill não aprova o pedido que já esperava; sem a oferta, aprova", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const sim = ["before_agent_reply", TG, { cleanedBody: "sim" }];
+  const pendentes = async () => (await banco.consultar("select estado from aprovacoes")).rows.map((x) => x.estado);
+  const env = { banco: aprov(banco) };
+  rodarGanchos(t, [acaoBarrada("r1")], env);
+  assert.deepEqual(await pendentes(), ["pendente"]);
+  // Oferta depois do pedido, com o módulo ligado, e o sim: o pedido segue pendente.
+  const o = rodarGanchos(t, [["reply_payload_sending", {}, { sessionKey: TG.sessionKey, kind: "final", payload: { text: "Pronto. Quer que eu guarde isso como skill?" } }], sim], env);
+  assert.equal(o[1], null);
+  assert.deepEqual(await pendentes(), ["pendente"]);
+  // Sem a oferta, o mesmo sim aprova.
+  rodarGanchos(t, [sim], env);
+  assert.deepEqual(await pendentes(), ["aceito"]);
+});

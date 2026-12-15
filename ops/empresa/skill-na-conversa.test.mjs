@@ -261,3 +261,8 @@ test("notaDasSkills: uma linha por proposta, vazio sem propostas, nome limpo", (
   const n = notaDasSkills([prop("h1", { nome: "ab\ncd" })]);
   assert.equal(n, 'Proposta de skill ab cd esperando o "sim" desta conversa (a pessoa recebeu o resumo). O "sim" ou "não" dela decide sozinho. Se ela pedir mudança, chame propor_skill de novo com o mesmo nome.');
 });
+
+test("Telegram manda sessao null (a chave basta); painel manda o sessionId", () => {
+  const ev = { toolName: "brain_ana__propor_skill", params: { nome: "x" } };
+  assert.deepEqual(paramsComConversa(ev, { sessionKey: "agent:ana:telegram:direct:5", sessionId: "nao-uuid" }, { ligado: true }).params, { nome: "x", conversa: "agent:ana:telegram:direct:5", sessao: null });
+});

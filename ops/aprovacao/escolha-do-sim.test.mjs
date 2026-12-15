@@ -110,12 +110,12 @@ test("a escolha de uma conversa não vale em outra", async () => {
   assert.deepEqual(a.feitas, []);
 });
 
-test("fonte que some entre a pergunta e a resposta: não executa e devolve null", async () => {
+test("fonte que some entre a pergunta e a resposta: não executa e responde que não está mais esperando", async () => {
   const a = fonte("acao", [A2]);
   const b = fonte("skill", [B2]);
   const e = criarEscolhas();
   await responderNoCanal({ texto: "sim", decisao: "aceitar", chave: CHAVE, fontes: [a, b], escolhas: e });
-  assert.equal(await responderNoCanal({ texto: "2", decisao: null, chave: CHAVE, fontes: [a], escolhas: e }), null);
+  assert.deepEqual(await responderNoCanal({ texto: "2", decisao: null, chave: CHAVE, fontes: [a], escolhas: e }), { resposta: "Esse pedido não está mais esperando." });
 });
 
 test("fonte que falha ao listar derruba a decisão (nada executa por engano)", async () => {

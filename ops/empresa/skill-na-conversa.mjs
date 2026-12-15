@@ -15,7 +15,8 @@ export function paramsComConversa({ toolName, params }, ctx, { ligado = false, d
   const chave = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
   const naConversa = ligado && !delegada && !rotina && !ctx?.jobId && ctx?.trigger !== "cron" && ctx?.trigger !== "heartbeat" && (TELEGRAM_RE.test(chave) || PAINEL_RE.test(chave));
   // O formato da sessão é conferido do lado do MCP (sessaoValida), que é quem grava.
-  const sessao = typeof ctx?.sessionId === "string" && ctx.sessionId ? ctx.sessionId : null;
+  // No Telegram a chave da conversa basta (o sessionId do gateway pode não ser uuid e o MCP descartaria a proposta).
+  const sessao = typeof ctx?.sessionId === "string" && ctx.sessionId && !TELEGRAM_RE.test(chave) ? ctx.sessionId : null;
   return { params: { ...(params ?? {}), conversa: naConversa ? chave : null, sessao: naConversa ? sessao : null } };
 }
 

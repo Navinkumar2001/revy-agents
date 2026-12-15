@@ -78,7 +78,8 @@ export async function responderNoCanal({ texto, decisao, chave, fontes, escolhas
     const c = lerEscolha(texto, guardada);
     if (c) {
       const f = fonteDe(c.origem);
-      if (!f) return null;
+      // Fonte que sumiu (módulo desligado no meio): o número não decide nada às cegas nem vai para a colheita.
+      if (!f) return { resposta: "Esse pedido não está mais esperando." };
       return (await f.executar(c, guardada.decisao, { porEscolha: true })) ?? {};
     }
     // Um "não" depois de "Qual?" desiste: nada é feito e a pergunta não se repete.

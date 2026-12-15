@@ -230,9 +230,16 @@ export default {
     // A troca vai no reply_payload_sending: o message_sending não roda na resposta do agente (teste de 24 out).
     const troca = modulo("aprovacao/troca.mjs").then((m) => m.troca);
     troca.catch((erro) => api.logger?.error?.(`brain-tetos: troca da pergunta desligada, ops/aprovacao/troca.mjs não carregou: ${erro?.message}`));
+    // Uma por processo, como a troca: o gancho que vê a oferta e o que lê o "sim" podem cair em registros diferentes.
+    const ofertasVistas = (globalThis[Symbol.for("brain.oferta-vista")] ??= new Map());
     api.on("reply_payload_sending", async (ev = {}, ctx = {}) => {
       try {
         const texto = (await troca).tirar({ sessao: ev.sessionKey ?? ctx.sessionKey, numeros: [ctx.conversationId, ctx.senderId], kind: ev.kind });
+        // Última fala do bot foi a oferta de guardar como skill (e não uma pergunta de aprovação): o próximo "sim" é dela.
+        const sessaoDaOferta = ev.sessionKey ?? ctx.sessionKey;
+        if (!texto && ev.kind === "final" && sessaoDaOferta && (await guardarSkillLigado())) {
+          if ((await modulo("agente/oferta-skill.mjs")).OFERTA_RE.test(String(ev.payload?.text ?? ""))) ofertasVistas.set(sessaoDaOferta, Date.now());
+        }
         return texto ? { payload: { ...ev.payload, text: texto } } : undefined;
       } catch { return undefined; }
     });
@@ -319,7 +326,7 @@ export default {
         const p = (await br.filaDe(WORKSPACE).daConversa({ conversa: chave(ctx) }))
           .filter((x) => x.tipo === "skill" && x.estado === "pendente" && x.conversa === chave(ctx) && x.pessoa === pessoa && Date.now() - Date.parse(x.criadaEm) < 2 * 60 * 1000).at(-1);
         if (!p) return undefined;
-        (await troca).guardar(chave(ctx), chat, sk.resumoDaSkill(p, { podeAprovar: a.lerPessoas(WORKSPACE)[pessoa]?.dono === true }));
+        (await troca).guardar(chave(ctx), chat, sk.resumoDaSkill(p, { podeAprovar: br.ehDono(WORKSPACE, pessoa) }), { resumo: true });
       } catch { /* sem o resumo, sai o texto do agente */ }
       return undefined;
     });
@@ -440,10 +447,17 @@ export default {
         const [esc, sim, sk] = await Promise.all([modulo("aprovacao/escolha-do-sim.mjs"), modulo("aprovacao/sim-no-canal.mjs"), telegramComSkill ? modulo("empresa/skill-na-conversa.mjs") : null]);
         // O "sim" pela fonte tem o mesmo efeito do "sim" de antes: registra a recusa e libera a ação da rotina.
         const aoDecidir = async (d) => {
+          if (d.erro) return; // corrida: já decidido por outro caminho
           if (d.aprovacao?.estado === "recusado") a.sinais.registrar({ pessoa: a.pessoaDe(ctx), tipo: "recusa_sim", conversa: d.aprovacao.sessao ?? null, detalhe: { titulo: d.aprovacao.titulo, onde: d.aprovacao.onde, tool: d.aprovacao.tool, canal } }).catch(() => {});
           if (d.aprovacao?.estado === "aceito" && d.aprovacao.tipo === "liberar") a.rotinas.liberarAcao(WORKSPACE, d.aprovacao.cron, d.aprovacao.tool);
         };
-        const fontes = [a.fonteDeAprovacoes({ registro: a.registro, entrada: a.entradaDe(ctx), chave: chave(ctx), escolhas: esc.escolhas(), aoDecidir })];
+        const fonteAcao = a.fonteDeAprovacoes({ registro: a.registro, entrada: a.entradaDe(ctx), chave: chave(ctx), escolhas: esc.escolhas(), aoDecidir });
+        // Com o módulo ligado, o "sim" logo depois da oferta de skill não aprova pedido que já esperava antes dela
+        // (a oferta é a pergunta mais recente). A marca vale para uma mensagem só e por 30 min.
+        const vista = ofertasVistas.get(chave(ctx));
+        ofertasVistas.delete(chave(ctx));
+        const daOferta = telegramComSkill && vista && Date.now() - vista < 30 * 60 * 1000 ? vista : null;
+        const fontes = [daOferta ? { ...fonteAcao, candidatos: async () => (await fonteAcao.candidatos()).filter((c) => !(c.criado < daOferta)) } : fonteAcao];
         if (telegramComSkill) fontes.push(sk.fonteDeSkills({ raiz: WORKSPACE, entrada: a.entradaDe(ctx), chave: chave(ctx) }));
         return await sim.tratarMensagem({
           canal, texto: ev.cleanedBody, decisao, chave: chave(ctx), fontes, escolhas: esc.escolhas(),
