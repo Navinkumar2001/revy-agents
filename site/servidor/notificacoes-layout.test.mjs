@@ -296,3 +296,21 @@ test('pedido de colaborador no sino: "Ana pediu pelo Financas", sem Abrir conver
   await p.waitForFunction(() => !document.querySelector('.notif-aprov'), null, { timeout: 5000 });
   assert.deepEqual(decididos, [{ id: 'ap1', decisao: 'aceitar' }]);
 });
+
+test('pedido de review no sino: Enviar e Descartar, prazo em dias, texto do review como texto e Enviar decide por POST', { skip: !CHROME, timeout: 60000 }, async t => {
+  const comentario = '<b>Missing</b> null check.';
+  const aprovacoes = [{ id: 'rev1', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana'], ['Comentários', '1'], ['src/a.ts:12', comentario]], criado: Date.now(), expira: Date.now() + 7 * 864e5 + 60000 }];
+  const decididos = [];
+  const p = await pagina(t, { contexto: 'painel', aprovacoes, decididos });
+  await p.click('#notif-botao');
+  const caixa = p.locator('.notif-aprov');
+  await caixa.waitFor();
+  assert.equal(await caixa.locator('strong').textContent(), 'Enviar o review da #530');
+  assert.deepEqual(await caixa.locator('.notif-aprov-botoes button').allTextContents(), ['Enviar', 'Descartar']);
+  assert.match(await caixa.textContent(), /GitHub · expira em 7 dias/);
+  assert.deepEqual(await caixa.locator('.pedido-linhas dd').allTextContents(), ['#530 de ana', '1', comentario]);
+  assert.equal(await caixa.locator('b').count(), 0, 'texto do review não vira HTML');
+  await caixa.locator('.notif-aceitar').click();
+  await p.waitForFunction(() => document.querySelector('.notif-retorno')?.textContent === 'Aceito. Envio em até 1 min.');
+  assert.deepEqual(decididos, [{ id: 'rev1', decisao: 'aceitar' }]);
+});

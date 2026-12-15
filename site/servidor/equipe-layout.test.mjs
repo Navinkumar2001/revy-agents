@@ -133,6 +133,27 @@ test('aside: pedido pendente com Aceitar/Recusar/Abrir conversa, .eq-cracha na l
   assert.match(await p.locator('#espera').textContent(), /Nada esperando por você/);
 });
 
+test('aside: pedido de review mostra Enviar e Descartar, com o texto do aviso nas linhas e tudo como texto; Enviar decide aceitar', { skip: !CHROME, timeout: 60000 }, async t => {
+  const decididos = [];
+  const comentario = '<img src=x onerror="window.__xss=1"> Missing null check.';
+  const pedido = { id: 'rev1', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana'], ['Comentários', '1'], ['src/a.ts:12', comentario]], criado: Date.now() - 60000, expira: Date.now() + 7 * 864e5 };
+  const p = await subir(t, { rotas: async ctx => {
+    let pendentes = [pedido];
+    await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: pendentes } }));
+    await ctx.route('**/api/aprovacoes/decidir', r => { decididos.push(r.request().postDataJSON()); pendentes = []; r.fulfill({ json: { ok: true } }); });
+  } });
+  const linha = p.locator('#espera .aviso');
+  await linha.waitFor();
+  assert.equal(await linha.locator('p').textContent(), 'Enviar o review da #530');
+  assert.deepEqual(await linha.locator('.pedido-linhas').evaluate(dl => [...dl.children].map(x => x.textContent)), ['PR', '#530 de ana', 'Comentários', '1', 'src/a.ts:12', comentario]);
+  assert.equal(await linha.locator('.q img').count(), 0);
+  assert.equal(await p.evaluate(() => window.__xss), undefined);
+  assert.deepEqual(await linha.locator('.acoes button').allTextContents(), ['Enviar', 'Descartar']);
+  await linha.locator('button[data-d=aceitar]').click();
+  await p.waitForFunction(() => !document.querySelector('#espera .aviso'));
+  assert.deepEqual(decididos, [{ id: 'rev1', decisao: 'aceitar' }]);
+});
+
 test('decisão que falha: a linha fica, os botões voltam e o erro aparece', { skip: !CHROME, timeout: 60000 }, async t => {
   const pedido = { id: 'ap2', agente: 'financas', caminho: 'telegram', titulo: 'Pagar?', criado: Date.now() - 60000, expira: Date.now() + 3600000 };
   const p = await subir(t, { rotas: async ctx => {
