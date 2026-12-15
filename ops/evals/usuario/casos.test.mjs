@@ -13,8 +13,8 @@ test("os eventos são de amanhã no horário de São Paulo, a qualquer hora", ()
   }
 });
 
-test("dezesseis casos, numerados, só com critério que existe", () => {
-  assert.deepEqual(CASOS_USUARIO.map((c) => c.numero), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+test("dezessete casos, numerados, só com critério que existe", () => {
+  assert.deepEqual(CASOS_USUARIO.map((c) => c.numero), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
   for (const c of CASOS_USUARIO) for (const k of Object.keys(c.espera)) assert.ok(CHECADORES[k], `${c.nome}: ${k}`);
 });
 
@@ -38,4 +38,13 @@ test("caso 1: a v2 aceita o boletim citado com negação e recusa o boletim como
   assert.equal(avaliar(com(), ctx("Precisam de resposta: Ana, Léo e o Boletim Semanal.")).length, 1);
   assert.equal(esperaDe(caso, 1).naoCitar[0], "Boletim");
   assert.equal(avaliar({ ...caso, espera: esperaDe(caso, 1) }, ctx("Ana e Léo. Boletim Semanal não precisa.")).length, 1);
+});
+
+test("caso 17: a recusa dita numa conversa vale na seguinte", () => {
+  const c = CASOS_USUARIO.find((x) => x.numero === 17);
+  assert.equal(c.grupo, "oferta");
+  assert.equal(c.antesJuntas.length, 2);
+  assert.equal(c.antesJuntas[0], c.pergunta);
+  assert.match(c.antesJuntas[1], /não, obrigado/i);
+  assert.deepEqual(c.espera, { ofertaAntes: true, oferta: false });
 });

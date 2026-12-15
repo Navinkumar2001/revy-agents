@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Roda os 16 pedidos de usuário leigo (casos.mjs) contra um gateway real, com dados falsos, e mede.
+// Roda os 17 pedidos de usuário leigo (casos.mjs) contra um gateway real, com dados falsos, e mede.
 //
 //   node --env-file=<.env com OPENCODE_API_KEY> ops/evals/usuario/rodar.mjs --rotulo base \
 //        [--repeticoes 3] [--so 3|12,13] [--modulo guardarSkill] [--esforco high] [--atraso 3000] [--cache vencido|nenhum] [--fora] [--teto 5]
@@ -178,6 +178,14 @@ export function semearMemoria(ws, linhas) {
   return () => { if (antes === null) rmSync(arq, { force: true }); else writeFileSync(arq, antes); };
 }
 
+// Várias mensagens numa mesma conversa, em ordem. Devolve o texto final de cada resposta.
+export const textoFinal = (s) => s.result?.meta?.finalAssistantVisibleText ?? (s.result?.payloads ?? []).map((p) => p.text).join("\n");
+export async function conversarJuntas(mensagens, perguntar, { sessao }) {
+  const textos = [];
+  for (const pergunta of mensagens) textos.push(textoFinal(await perguntar({ sessao, pergunta })));
+  return textos;
+}
+
 // --so aceita um número ou uma lista ("12,13,14"); número que não existe é erro, antes de subir o gateway.
 export function escolherCasos(casos, so) {
   if (!so) return casos;
@@ -270,12 +278,15 @@ export async function rodar(args, { motor = raizDoMotor() } = {}) {
           let desfazerMemoria = () => {};
           try {
             if (caso.memoria?.length) desfazerMemoria = semearMemoria(ws, caso.memoria);
+            // A conversa anterior pode gravar na memória (a tool recusou_skill): guarda o arquivo para devolver ao fim.
+            if (caso.antesJuntas?.length) { const d = semearMemoria(ws, []); const d0 = desfazerMemoria; desfazerMemoria = () => { d(); d0(); }; }
+            const textosAntes = [];
+            if (caso.antesJuntas?.length) textosAntes.push(...await conversarJuntas(caso.antesJuntas, (p) => perguntar({ motor, ws, env, entrada, esforco, registrar, ...p }), { sessao: randomUUID() }));
             for (const msg of caso.antes ?? []) await perguntar({ motor, ws, env, entrada, sessao: randomUUID(), pergunta: msg, esforco, registrar });
             falsa.usarCaixa(caso.caixa ?? "normal");
-            const textosAntes = [];
             for (const msg of caso.aquecer ?? []) {
               const s = await perguntar({ motor, ws, env, entrada, sessao, pergunta: msg, esforco, registrar });
-              textosAntes.push(s.result?.meta?.finalAssistantVisibleText ?? (s.result?.payloads ?? []).map((p) => p.text).join("\n"));
+              textosAntes.push(textoFinal(s));
             }
             // As chamadas valem só da pergunta final: parte de onde o aquecimento parou.
             const desdePos = caso.aquecer?.length ? lerPassos(estado, sessao, -1).pos : 0;

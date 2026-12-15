@@ -6,7 +6,7 @@ import net from "node:net";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { conferirAmbiente, prepararConfig, garantirPortaLivre, comFilhos, semearMemoria, escolherCasos, montarWorkspace } from "./rodar.mjs";
+import { conferirAmbiente, prepararConfig, garantirPortaLivre, comFilhos, semearMemoria, conversarJuntas, escolherCasos, montarWorkspace } from "./rodar.mjs";
 
 test("recusa banco de verdade e banco ausente", () => {
   assert.throws(() => conferirAmbiente({ OPENCODE_API_KEY: "x" }), /BRAIN_DB_URL_TESTE/);
@@ -108,4 +108,14 @@ test("--modulo liga modulos.<nome> no cliente.json do workspace temporário", ()
   const ws2 = mkdtempSync(join(tmpdir(), "mod-"));
   montarWorkspace(ws2, { cache: "nenhum", estado: ws2 });
   assert.notEqual(JSON.parse(readFileSync(join(ws2, "config", "cliente.json"), "utf8")).modulos.guardarSkill, true);
+});
+
+test("conversarJuntas manda as mensagens na mesma sessão, em ordem, e devolve os textos das respostas", async () => {
+  const vistas = [];
+  const perguntar = async ({ sessao, pergunta }) => { vistas.push([sessao, pergunta]); return { result: { meta: { finalAssistantVisibleText: "r:" + pergunta } } }; };
+  const textos = await conversarJuntas(["a", "b"], perguntar, { sessao: "s1" });
+  assert.deepEqual(vistas, [["s1", "a"], ["s1", "b"]]);
+  assert.deepEqual(textos, ["r:a", "r:b"]);
+  const porPayload = await conversarJuntas(["x"], async () => ({ result: { payloads: [{ text: "um" }, { text: "dois" }] } }), { sessao: "s2" });
+  assert.deepEqual(porPayload, ["um\ndois"]);
 });
