@@ -5,6 +5,8 @@ import { ID_CONTA } from "../comum/util.mjs";
 import { lerContas, NOME as NOME_CONTA } from "../claude-code/contas.mjs";
 import { repoValido } from "../esteira/config.mjs";
 import { ehDono } from "../conexoes/composio-donas.mjs";
+import { nomeToolkit } from "../conexoes/composio.mjs";
+import { REVY } from "../agente/agentes.mjs";
 
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const CAMINHO = /^[A-Za-z_][\w.]{0,80}$/;
@@ -100,4 +102,59 @@ export function executorDe(cron) {
     return { tipo: "claude-code", conta: e.conta, repo: e.repo };
   }
   return { tipo: "invalido" };
+}
+
+// Texto de terceiro (nome de repo, conta, busca) numa linha só: sem bidi/invisível (Cf), sem controle nem quebra, cortado.
+// Onde ele é mostrado ao modelo (a tool crons), vai dentro de um bloco CONTEXTO com a regra antes.
+const umaLinha = (s, max) => {
+  const t = String(s ?? "").replace(/[\p{Cf}]/gu, "").replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ").trim();
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+};
+const filtrosDoGatilho = (g) => {
+  const partes = [];
+  if (g.semRascunho === true) partes.push("sem rascunho");
+  if (g.semBot === true) partes.push("sem bot");
+  return partes.length ? ` (${partes.join(" e ")})` : "";
+};
+const PEDIDO_DE_REVIEW = /(?:^|\s)review-requested:@me(?=\s|$)/;
+const reposDaConsulta = (consulta) => [...consulta.matchAll(/(?:^|\s)repo:(\S+)/g)].map((m) => repoValido(m[1])).filter(Boolean);
+
+// O gatilho em palavras, como o dono lê na tela e o modelo lê na tool crons.
+export function descreverGatilho(gatilho) {
+  if (!objeto(gatilho)) return "Gatilho inválido";
+  if (gatilho.tipo === "github") {
+    const consulta = typeof gatilho.consulta === "string" ? gatilho.consulta : "";
+    const filtros = filtrosDoGatilho(gatilho);
+    const repos = [...new Set(reposDaConsulta(consulta))];
+    if (gatilho.alvo === "prs" && PEDIDO_DE_REVIEW.test(consulta) && repos.length === 1) {
+      return `Quando pedirem seu review numa PR de ${repos[0]}${filtros}`;
+    }
+    const alvo = gatilho.alvo === "prs" ? "PR nova" : "issue nova";
+    return `Quando aparecer ${alvo} na busca ${JSON.stringify(umaLinha(consulta, 256))}${filtros}`;
+  }
+  if (gatilho.tipo === "composio") {
+    const app = umaLinha(nomeToolkit(String(gatilho.toolkit ?? "").toLowerCase()), 80);
+    const conta = umaLinha(gatilho.conta, 120);
+    return `Quando chegar item novo em ${app}${conta ? ` (conta ${conta})` : ""}`;
+  }
+  return "Gatilho inválido";
+}
+
+// Quem executa a rotina: a Revy, um agente dela (pelo nome de config/agentes.json) ou o Claude Code numa conta e repo.
+export function descreverExecutor(cron, agentes = {}) {
+  const ex = executorDe(cron);
+  if (ex.tipo === "invalido") return "Quem faz: executor inválido";
+  if (ex.tipo === "claude-code") {
+    return `Quem faz: Claude Code, conta ${umaLinha(ex.conta, 80)}, repo ${umaLinha(ex.repo, 200)}`;
+  }
+  const id = cron?.agente;
+  if (id === undefined || id === null || id === REVY) return "Quem faz: Revy";
+  const achado = Array.isArray(agentes) ? agentes.find((a) => a?.id === id) : agentes?.[id];
+  const bruto = typeof achado === "string" ? achado : achado?.nome;
+  return `Quem faz: o agente ${umaLinha(bruto ?? id, 80)}`;
+}
+
+// O que a rotina entrega: o texto final (padrão) ou o review pendente que o dono manda enviar.
+export function descreverEntrega(cron) {
+  return cron?.entrega === "review" ? "Entrega: review pendente para o dono enviar" : "Entrega: o texto final da rotina";
 }
