@@ -62,3 +62,47 @@
 .passo-msg:empty{display:none}
 .passo-msg.erro{color:var(--red)}
 @media(max-width:700px){.passo-composio{padding:18px 16px 20px}.passo-ligar{justify-self:stretch}}
+
+/* WhatsApp pessoal (whatsapp-pessoal.mjs): um cartão abaixo de "Conectar nova"; sem Composio, abaixo do primeiro passo.
+   Monocromático; a cor do ponto diz o estado e vem sempre com o texto. */
+.wpp-secao[hidden]{display:none}
+.wpp-secao>h2{margin:32px 0 14px}
+.passo+.wpp-secao{max-width:560px}
+.wpp{display:grid;gap:14px;padding:18px 18px 20px}
+.wpp-topo{display:flex;align-items:center;gap:14px}
+.casa .wpp-chip{flex:none;display:grid;place-items:center;background:var(--poco);border:1px solid var(--line);color:var(--ink)}
+.wpp-chip svg{width:22px;height:22px}
+.wpp-txt{display:grid;gap:3px;min-width:0}
+.wpp-txt strong{font:650 15px Sora,system-ui,sans-serif}
+.wpp-txt small{color:var(--muted);font-size:13px;line-height:1.45}
+.wpp-estado{display:flex;align-items:center;gap:10px;margin:0;font-size:14px;font-weight:650}
+.wpp-estado .ponto{--c:var(--muted)}
+.wpp-estado .wpp-ok{--c:var(--ok)}
+.wpp-estado .wpp-warn{--c:var(--warn)}
+.wpp-estado .wpp-error{--c:var(--error)}
+.wpp-nota{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+.wpp-acoes{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.wpp-acoes .acao{min-height:42px}
+.wpp-aviso{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.wpp-aviso li{position:relative;padding-left:16px;font-size:14px;line-height:1.5}
+.wpp-aviso li::before{content:"";position:absolute;left:2px;top:.6em;width:6px;height:6px;border-radius:50%;background:var(--muted)}
+.wpp-aviso li:first-child::before{background:var(--warn)}
+.wpp-qr-lado{display:grid;gap:16px}
+.wpp-qr{display:grid;place-items:center;justify-self:center;width:min(220px,100%);aspect-ratio:1;padding:10px;border:1px solid var(--line);border-radius:12px;background:#fff;color:#000}
+.wpp-qr svg{width:100%;height:100%}
+.wpp-qr-espera{font-size:12px;color:#444}
+.wpp-passos{display:grid;gap:8px;margin:0;padding-left:18px;font-size:13px;line-height:1.5}
+.wpp-agentes fieldset{display:grid;gap:4px;margin:0;padding:0;border:0}
+.wpp-agentes legend{padding:0;margin-bottom:4px;font:650 15px Sora,system-ui,sans-serif}
+.wpp-agentes .wpp-nota{margin-bottom:8px}
+.wpp-agente{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600}
+.wpp-agente:hover{background:var(--hover)}
+.wpp-agente input{width:18px;height:18px;margin:0;accent-color:var(--acao)}
+.wpp-agente input:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.wpp-rosto{display:flex}
+.wpp-rosto .ag-av{border-radius:50%}
+.wpp-agentes .wpp-acoes{margin-top:12px}
+.wpp-erro{margin:0;color:var(--red);font-size:14px;line-height:1.5}
+.wpp-erro[hidden]{display:none}
+.wpp-vivo{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:700px){.wpp-acoes .acao{flex:1 1 auto}}

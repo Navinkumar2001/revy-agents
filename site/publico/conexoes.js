@@ -6,6 +6,7 @@ import { esperarTela } from '/espera.mjs';
 import { criarPassoComposio } from '/composio-passo.mjs';
 import { criarContasDoApp } from '/contas-app.mjs';
 import { elemento, nomeDoApp, pastilha, porEmail, miolo, linhaDoApp, separarConexoes } from '/contas-lista.mjs';
+import { criarWhatsappPessoal } from '/whatsapp-pessoal.mjs';
 
 const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: FAZ_REVY, contas: [] }];
 
@@ -97,7 +98,10 @@ function mostrarPasso(sim) {
   }
   if (!sim) passo.replaceChildren();
   passo.hidden = !sim; duas.hidden = sim;
+  // O WhatsApp não depende da Composio: sem ela, vem logo abaixo do primeiro passo.
+  if (sim) passo.after(whatsapp.elemento); else document.querySelector('aside').append(whatsapp.elemento);
 }
+const whatsapp = criarWhatsappPessoal({ api, aoMudar: () => {} });
 
 async function atualizar({ soSeMudou } = {}) {
   const { todas, leitura: l, composio } = await conexoes();
@@ -114,6 +118,7 @@ await esperarTela(async () => {
   lista = await agentes();
   await atualizar();
   document.getElementById('nova').append(criarLigarApp({ api, aoLigar: () => atualizar() }));
+  await whatsapp.atualizar();
 });
 // OAuth feito em outra aba: ao voltar para esta, lê de novo.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizar({ soSeMudou: true }); });

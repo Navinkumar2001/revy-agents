@@ -404,7 +404,7 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .cv-aprov.recusado .cv-aprov-acao{color:var(--muted);text-decoration:line-through}
 .cv-aprov-linhas{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:13px;line-height:1.55}
 .cv-aprov-linhas dt{color:var(--text-muted)}
-.cv-aprov-linhas dd{margin:0;color:var(--text);overflow-wrap:anywhere}
+.cv-aprov-linhas dd{margin:0;color:var(--text);overflow-wrap:anywhere;white-space:pre-line}
 .cv-aprov-pe{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .cv-aprov-pe button{min-height:40px;border-radius:10px;padding:8px 16px;font:650 13px Manrope,system-ui,sans-serif;cursor:pointer}
 .cv-aprov-sim{border:0;background:var(--green);color:var(--bg)}
