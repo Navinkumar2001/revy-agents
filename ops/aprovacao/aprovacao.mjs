@@ -470,13 +470,18 @@ export async function notaDosPedidosDeRotina(registro, agente, agora = Date.now(
   const abertos = (await todas(registro, agora)).filter((r) => pessoaDaEntrada(r.agente ?? "") === pessoaDaEntrada(agente ?? "") && r.estado === "pendente" && r.cron).slice(-3);
   if (!abertos.length) return "";
   const hora = (ms) => new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
-  const linhas = abertos.map((r) => r.tipo === "atrasados"
+  // Pedido do hook da rotina por evento: título e comando vêm de texto que o claude escreveu depois de ler a PR de terceiro.
+  // Nada dele entra aqui (contexto de sistema da Revy): linha fixa, com o id da rotina só se for um nome simples.
+  const doHook = (r) => `- ${hora(r.criado)}: a rotina${/^[A-Za-z0-9_-]{1,64}$/.test(String(r.cron)) ? ` "${r.cron}"` : ""} pediu para rodar um comando (pergunta enviada no Telegram). Só "sim" ou "não", escritos assim, decidem; com outro pedido aberto, o dono decide no painel, em Esperando você.`;
+  const linhas = abertos.map((r) => r.tool === "github__comando" ? doHook(r) : r.tipo === "atrasados"
     ? `- ${hora(r.criado)}: ${r.titulo}. A rotina por evento começou e já havia ${r.n} itens esperando de antes dela. "sim" roda a rotina nesses itens que já esperavam; "não" deixa só os novos.`
     : r.tipo === "liberar"
     ? `- ${hora(r.criado)}: ${r.titulo}. A rotina rodou sozinha e pulou "${r.tool}" porque ação com efeito (gravar, enviar, apagar) só roda em rotina depois que o dono libera. "sim" libera essa ação nessa rotina daqui para a frente; "não" deixa como está e a ação continua sendo pulada.`
     : `- ${hora(r.criado)}: ${r.titulo}${r.onde ? ` (${r.onde})` : ""}. A rotina parou esperando o "sim" para essa ação. "sim" deixa fazer agora; "não" cancela só essa vez.`);
-  return ["Pedidos de rotina ainda sem resposta, que a pessoa recebeu fora desta conversa (a pergunta foi enviada pelo sistema):", ...linhas,
-    'Se a mensagem dela for sobre isso (por exemplo "pq?", "o que é isso?"), explique em poucas linhas com estes dados. O "sim" ou "não" dela decide sozinho; não peça para repetir.'].join("\n");
+  const fim = abertos.some((r) => r.tool === "github__comando")
+    ? 'Se a mensagem dela for sobre isso (por exemplo "pq?", "o que é isso?"), explique em poucas linhas com estes dados. Cada linha diz o que a resposta decide; não diga que algo foi decidido nem peça para repetir.'
+    : 'Se a mensagem dela for sobre isso (por exemplo "pq?", "o que é isso?"), explique em poucas linhas com estes dados. O "sim" ou "não" dela decide sozinho; não peça para repetir.';
+  return ["Pedidos de rotina ainda sem resposta, que a pessoa recebeu fora desta conversa (a pergunta foi enviada pelo sistema):", ...linhas, fim].join("\n");
 }
 
 // O pedido de um agente da pessoa chega a ela direto pelo canal, fora da sessão da Revy. Esta nota diz à Revy, na conversa onde nasceu,

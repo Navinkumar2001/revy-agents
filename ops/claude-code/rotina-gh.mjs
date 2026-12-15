@@ -325,6 +325,11 @@ function classificarApi(cmd, args, alvo) {
 
 const GH_LEITURA = { pr: ["view", "diff", "checks", "list", "status"], issue: ["view", "list"], run: ["view", "list"], repo: ["view"] };
 const GH_ACAO = { "pr review": "enviar o review", "pr comment": "comentar na PR", "pr close": "fechar a PR", "pr edit": "editar a PR", "pr reopen": "reabrir a PR", "issue comment": "comentar na issue" };
+const ACAO_GH_RESERVA = "rodar um comando do gh";
+// As ações de comando gh que podem ir ao título do cartão ("Você quer <ação> no GitHub?"): todas frases fixas do motor.
+// Qualquer outra (ex.: "gravar <arquivo>" de um redirecionamento) traz texto do comando e o cartão usa o título genérico.
+export const ACOES_DO_GH = new Set([...Object.values(GH_ACAO), ACAO_GH_RESERVA, "rodar gh", "rodar gh api", "chamar outro endereço com o login do GitHub",
+  "mudar algo pelo GraphQL do GitHub", "enviar o review", "comentar na PR", "editar a PR", "escrever no GitHub pela API"]);
 
 // Para onde o gh vai: lista de permitidos (Ruling da rodada 2 da 2.2). Repositório só como OWNER/REPO,
 // github.com/OWNER/REPO ou https://github.com/OWNER/REPO(/pull/N). Qualquer outro argumento com /, @ ou : (URL de outro
@@ -363,7 +368,8 @@ function classificarGh(cmd, alvo) {
   if (sub === "api") return args[0] === "api" ? classificarApi(cmd, args.slice(1), alvo) : { r: pedir("gh com opção antes de api.", "rodar gh api") };
   if (sub === "search" && sub2) return { r: passa("buscar no GitHub") };
   if (sub && sub2 && GH_LEITURA[sub]?.includes(sub2)) return { r: passa("ler o GitHub") };
-  const acao = GH_ACAO[`${sub} ${sub2}`] ?? `rodar gh${sub ? ` ${sub}` : ""}${sub && sub2 ? ` ${sub2}` : ""}`;
+  // Reserva fixa: palavras do comando (escrito pelo claude depois de ler a PR de terceiro) nunca vão ao título do pedido.
+  const acao = GH_ACAO[`${sub} ${sub2}`] ?? ACAO_GH_RESERVA;
   return { r: pedir(`gh ${[sub, sub2].filter(Boolean).join(" ") || "com opção"} não é leitura: pede o sim do dono.`, acao) };
 }
 

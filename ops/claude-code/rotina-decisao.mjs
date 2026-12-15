@@ -7,7 +7,7 @@
 // ilegível, banco fora ou argumento faltando também negam.
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { classificar, lerShell } from "./rotina-gh.mjs";
+import { ACOES_DO_GH, classificar, lerShell } from "./rotina-gh.mjs";
 import { repoValido } from "../esteira/config.mjs";
 
 const MAX_COMANDO = 500;
@@ -18,7 +18,8 @@ const GENERICO = "Você quer deixar a rotina rodar este comando?";
 const SUJO_ESPACO = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
 const SUJO_CALADO = /[\p{Cf}]/gu; // bidi, zero-width e afins
 export const limpar = (s, max) => {
-  const t = String(s ?? "").replace(SUJO_CALADO, "").replace(SUJO_ESPACO, " ").replace(/ {2,}/g, " ").trim();
+  // Quebra de linha vira " ⏎ ": duas linhas do comando não podem parecer um comando só no cartão.
+  const t = String(s ?? "").replace(/\r?\n/g, " ⏎ ").replace(SUJO_CALADO, "").replace(SUJO_ESPACO, " ").replace(/ {2,}/g, " ").trim();
   return t.length > max ? `${t.slice(0, max)}…` : t;
 };
 
@@ -32,7 +33,7 @@ export function cartaoDoComando(comando, { acao } = {}) {
   const gh = ehGh(comando);
   const a = limpar(acao, MAX_ACAO);
   return {
-    titulo: gh && a ? `Você quer ${a} no GitHub?` : GENERICO,
+    titulo: gh && ACOES_DO_GH.has(a) ? `Você quer ${a} no GitHub?` : GENERICO,
     onde: gh ? "GitHub · rotina" : "Rotina · comando",
     detalhes: [["Comando", limpar(comando, MAX_COMANDO)]],
   };
