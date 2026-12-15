@@ -536,8 +536,9 @@ export function fonteDeAprovacoes({ registro, entrada, chave, escolhas: esc, tex
 }
 
 // Palavras do A23 (mensagem inteira, sem caixa nem acento): "manda", "pode mandar" e "envia" são do review; "sim" e as de
-// "não" (respostaDeTexto) servem a qualquer pergunta, então só valem para o review enquanto o aviso dele é a última
-// pergunta ao dono (REVIEW_EM_PAUTA_MS depois de `avisadoAoDono`, gravado por ops/rotinas/review.mjs).
+// "não" (respostaDeTexto) servem a qualquer pergunta, então só alcançam o review enquanto o aviso dele é a última
+// pergunta ao dono (REVIEW_EM_PAUTA_MS depois de `avisadoAoDono`, gravado por ops/rotinas/review.mjs), e o "sim" ainda
+// assim só abre a confirmação (responderComReview).
 const PALAVRA_DO_REVIEW = /^(manda|pode mandar|envia)$/;
 const emPauta = (r, agora) => Number.isFinite(r.avisadoAoDono) && agora >= r.avisadoAoDono && agora - r.avisadoAoDono <= REVIEW_EM_PAUTA_MS;
 const numeroDoReview = (r) => (Number.isInteger(r?.review?.numero) && r.review.numero >= 1 ? r.review.numero : null);
@@ -578,7 +579,8 @@ export function fonteDeReview({ registro, entrada, texto = null, agora = Date.no
 //  - Com review candidato, todo pedido de ação pendente da pessoa (sem aprovador, qualquer conversa) conta (C1). Se algum
 //    não está entre os candidatos (alvoDoSim o esconde: hook recente ou sem aviso, dois abertos, envio do WhatsApp) ou é o
 //    comando do hook (que não entra em lista), nada é decidido e o dono vai ao painel.
-//  - Review sozinho e fora de pauta ("manda" dias depois do aviso): não envia; pergunta com uma opção só (I2).
+//  - Review sozinho e fora de pauta ("manda" dias depois do aviso), ou "sim" mesmo em pauta: não envia; pergunta com uma
+//    opção só (I2). Em pauta, "manda"/"pode mandar"/"envia" enviam e "não" recusa (recusar não publica nada).
 export function responderComReview({ registro, entrada, agora = Date.now() }) {
   const pessoa = pessoaDaEntrada(entrada ?? "");
   return async ({ texto, decisao, chave, fontes, escolhas: esc }) => {
@@ -604,7 +606,8 @@ export function responderComReview({ registro, entrada, agora = Date.now() }) {
       return { resposta: `Tem ${nomes.length} pedidos esperando e não sei a qual você respondeu:\n${nomes.join("\n")}\nDecida no painel, em Esperando você.` };
     }
     const fixas = [...outras.map(({ f, lista }) => ({ ...f, candidatos: async () => lista })), { ...review, candidatos: async () => reviews }];
-    if (decidiveis.size === 0 && reviews.length === 1 && !reviews[0].emPauta) {
+    // "sim" serve a qualquer pergunta (a da Revy também): sozinho, nunca envia o review, só abre a confirmação.
+    if (decidiveis.size === 0 && reviews.length === 1 && (!reviews[0].emPauta || normalizar(texto) === "sim")) {
       esc.guardar(chave, { decisao, candidatos: reviews });
       const n = reviews[0].numero;
       return { resposta: `${decisao === "recusar" ? "Descartar" : "Enviar"} o review${n === null ? "" : ` da PR #${n}`}? Responda 1.` };

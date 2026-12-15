@@ -860,8 +860,8 @@ const texto = (r) => r?.reply?.text;
 const estados = async (reg) => (await reg.listar(0)).map((x) => x.estado);
 const ENVIANDO = "Enviando o review da #530. Te aviso quando sair.";
 
-test("4.2: review avisado agora e sozinho: 'manda', 'pode mandar', 'envia' e 'sim' inteiros o enviam", async () => {
-  for (const t of ["manda", "Manda!", "pode mandar", "envia", "sim"]) {
+test("4.2: review avisado agora e sozinho: 'manda', 'pode mandar' e 'envia' inteiros o enviam", async () => {
+  for (const t of ["manda", "Manda!", "pode mandar", "envia", "envia."]) {
     const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
     const rev = reviewAberto(530, T - 1000);
     await e.gravar(rev);
@@ -907,13 +907,35 @@ test("4.2 (I2, P7): fora dos 30 min do aviso, 'sim'/'não' vão ao modelo e 'man
   const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
   const rev = reviewAberto(530, T - 3_600_000, T - REVIEW_EM_PAUTA_MS);
   await e.gravar(rev);
-  assert.equal(texto(await falar(e, { texto: "sim", escolhas: esc }, T)), ENVIANDO);
+  assert.equal(texto(await falar(e, { texto: "manda", escolhas: esc }, T)), ENVIANDO);
   const outro = reviewAberto(531, T - 3_600_000, T - 3_600_000);
   await e.gravar(outro);
   assert.match(texto(await falar(e, { texto: "envia", escolhas: esc }, T)), /^Enviar o review da PR #531\?/);
   assert.equal(await falar(e, { texto: "ok", escolhas: esc }, T + 1), undefined);
   assert.equal(await falar(e, { texto: "1", escolhas: esc }, T + 2), "colheita");
   assert.equal((await e.ler(outro.id)).estado, "pendente");
+});
+
+test("4.2 (P7): 'sim' sozinho nunca envia o review, nem logo depois do aviso: pede confirmação de uma opção", async () => {
+  for (const t of ["sim", "Sim!"]) {
+    const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+    const rev = reviewAberto(530, T - 1000);
+    await e.gravar(rev);
+    assert.equal(texto(await falar(e, { texto: t, escolhas: esc }, T)), "Enviar o review da PR #530? Responda 1.", t);
+    assert.equal((await e.ler(rev.id)).estado, "pendente", t);
+    assert.equal(esc.ver("dm")?.candidatos.length, 1, t);
+    // Outra mensagem gasta a confirmação: o review continua esperando.
+    assert.equal(await falar(e, { texto: "quer que eu resuma o e-mail?", escolhas: esc }, T + 1), "colheita", t);
+    assert.equal(await falar(e, { texto: "1", escolhas: esc }, T + 2), "colheita", t);
+    assert.ok((await estados(e)).every((x) => x === "pendente"), t);
+  }
+  // "1" logo depois da confirmação envia.
+  const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+  const rev = reviewAberto(530, T - 1000);
+  await e.gravar(rev);
+  await falar(e, { texto: "sim", escolhas: esc }, T);
+  assert.equal(texto(await falar(e, { texto: "1", escolhas: esc }, T + 1)), ENVIANDO);
+  assert.equal((await e.ler(rev.id)).estado, "aceito");
 });
 
 // C1: pedido que o alvoDoSim esconde. Com o review avisado agora, nem "sim", nem "manda", nem "não" decidem nada.
