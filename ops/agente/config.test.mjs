@@ -393,10 +393,14 @@ test("a CLI com --raiz imprime o JSON da config do registro daquela pasta", () =
   const r = mkdtempSync(join(tmpdir(), "config-"));
   mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
   writeFileSync(arquivoPessoas(r), JSON.stringify({ ana }));
-  const saida = execFileSync("node", [join(import.meta.dirname, "config.mjs"), "--raiz", r], { encoding: "utf8" });
+  const saida = execFileSync("node", [join(import.meta.dirname, "config.mjs"), "--raiz", r], { encoding: "utf8", env: { ...process.env, TELEGRAM_BOT_TOKEN: "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } });
   const config = JSON.parse(saida);
   assert.deepEqual(Object.keys(config.agents.entries), ["ana"]);
   assert.deepEqual(config, montarConfig({ ana }));
+  // Sem TELEGRAM_BOT_TOKEN no ambiente a CLI não deixa referência a ele nem canal do Telegram.
+  const sem = JSON.parse(execFileSync("node", [join(import.meta.dirname, "config.mjs"), "--raiz", r], { encoding: "utf8", env: { ...process.env, TELEGRAM_BOT_TOKEN: "  " } }));
+  assert.equal(sem.channels, undefined);
+  assert.ok(!JSON.stringify(sem).includes("TELEGRAM_BOT_TOKEN"));
 });
 
 test("a CLI com registro inválido falha com código 1 e a mensagem em stderr", () => {
@@ -1370,4 +1374,40 @@ test("ajudantes: com modulos.subagentes, os padrões limitam profundidade, quant
   const { subagents } = comAjudantes({ subagentes: true }).agents.defaults;
   assert.deepEqual(subagents, { maxSpawnDepth: 1, maxChildrenPerAgent: 4, maxConcurrent: 4, thinking: "max", runTimeoutSeconds: 480 });
   assert.ok(subagents.runTimeoutSeconds < 600, "sobra tempo para responder dentro do turno");
+});
+
+// ---- Revy sem token do Telegram: a config não pode citar ${TELEGRAM_BOT_TOKEN} (variável faltando invalida tudo) ----
+
+const semRevy = (pessoas, modulos, bots, registro = registroBot) => montarConfig(pessoas, {}, undefined, {}, AGORA, false, {}, [], modulos, false, true, registro, [], bots, { revyComBot: false });
+const citaToken = (c) => JSON.stringify(c).includes("${TELEGRAM_BOT_TOKEN}");
+
+test("Revy sem token e sem bot de agente: nenhum canal Telegram, nenhum binding de Telegram, nenhuma referência ao token", () => {
+  const c = semRevy(pessoasBot, {}, []);
+  assert.equal(c.channels?.telegram, undefined);
+  assert.ok(!c.bindings.some((b) => b.match.channel === "telegram"));
+  assert.equal(c.commands?.ownerAllowFrom, undefined);
+  assert.ok(!citaToken(c));
+  // com o token (padrão) nada muda
+  assert.equal(JSON.stringify(montarConfig(pessoasBot, {}, undefined, {}, AGORA, false, {}, [], {}, false, true, registroBot, [], [], { revyComBot: true })), JSON.stringify(comBot(pessoasBot, {}, [])));
+  assert.ok(citaToken(comBot(pessoasBot, {}, [])));
+});
+
+test("Revy sem token com bot de agente: só a conta do agente, sem default, sem binding da conta padrão, sem token da Revy", () => {
+  const c = semRevy(pessoasBot, ligado, ["financas"]);
+  const tg = c.channels.telegram;
+  assert.deepEqual(Object.keys(tg.accounts), ["agente-financas"]);
+  assert.equal("botToken" in tg, false);
+  assert.equal("defaultAccount" in tg, false);
+  assert.ok(!citaToken(c));
+  assert.ok(c.bindings.filter((b) => b.match.channel === "telegram").every((b) => b.match.accountId === "agente-financas"));
+  assert.ok(c.bindings.some((b) => b.match.accountId === "agente-financas"));
+});
+
+test("Revy sem token: o WhatsApp e o resto da config seguem como com token", () => {
+  const modulos = { whatsapp: true };
+  const pessoas = { dono: { dono: true, telegram: { id: 1 }, numero: "+5551900000001" } };
+  const a = semRevy(pessoas, modulos, []), b = montarConfig(pessoas, {}, undefined, {}, AGORA, false, {}, [], modulos, false, true, registroBot, [], []);
+  assert.deepEqual(a.channels.whatsapp, b.channels.whatsapp);
+  assert.deepEqual(a.bindings.filter((x) => x.match.channel === "whatsapp"), b.bindings.filter((x) => x.match.channel === "whatsapp"));
+  assert.deepEqual(a.plugins, b.plugins);
 });

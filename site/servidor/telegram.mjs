@@ -20,6 +20,8 @@ export function ultimoEnvio(raiz) {
 export function criarTelegram({ raiz, ambiente = process.env, buscar, agora = () => Date.now() }) {
   let guardado = null; // { ate, conectado, bot }
   return {
+    // O bot mudou (conectado, trocado ou tirado): o getMe guardado valia para o de antes.
+    esquecer() { guardado = null; },
     async estado() {
       if (!guardado || agora() >= guardado.ate) {
         const { conectado, bot } = await consultarBot(ambiente.TELEGRAM_BOT_TOKEN?.trim(), { buscar });

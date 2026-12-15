@@ -223,6 +223,8 @@ O servidor junta a prévia em GET /api/agentes (`ultima: { quando, texto, minha 
 
 Papel (até 20 caracteres) e Grupo (até 30, texto livre com sugestão dos grupos que já existem em um `<datalist>`) ficam logo depois de "O que ele faz" em Novo agente e em Configurar, lado a lado, com rótulo "(opcional)" e uma dica curta. A Revy não tem Grupo.
 
+**Modelo de agente em Novo agente.** A tela abre direto no formulário em branco, com a prévia ao lado. No topo do formulário fica o atalho "Usar um modelo": uma pílula de 44px com até quatro rostos dos personagens (só aparece se o servidor mandar modelos). Ele abre uma galeria (`<dialog>`, 900px, sem estilo inline) com um cartão por modelo: rosto de 56px, nome, o que faz em até três linhas e as marcas das contas que usa (28px, até 4 e "+N"; `algumaDas` entra no mesmo conjunto e a conta especial Timesheet só aparece se a instalação a tem). A busca só existe com mais de 12 modelos. Escolher preenche o formulário, fecha a galeria e leva o foco ao nome; o atalho vira "Modelo: X" com Trocar e Limpar, e o aviso das contas que faltam fica logo abaixo. Se a pessoa já escreveu algo, a pergunta "Trocar o que você escreveu?" aparece dentro da galeria, no lugar da lista, com Voltar e Usar o modelo. Esc e clique fora fecham e o foco volta ao atalho. Limpar tira o vínculo com o modelo (o Criar para de mandar `modelo`) e deixa o texto como está.
+
 ### Project Form
 
 Criar e editar projeto (`/projetos`) abre com o crachá: a pastilha grande (88px, raio 22px) com o ícone na cor do projeto, que muda enquanto a pessoa digita. Ao lado, o nome escrito direto como título (28px, sem caixa, sublinhado claro no foco) e a descrição em linha quieta. A cor sai de amostras da paleta do painel, mais o seletor do navegador. Abaixo ficam duas colunas: Instruções à esquerda, que é o que o agente lê, e uma coluna estreita (300px) com quem vê, skills e fontes. Pessoas e skills são pílulas de marcar, e a marcada fica com borda e ponto claros. Os rótulos dos campos são frases em caixa normal (13px, peso 650), não a monoespaçada maiúscula dos grupos do mapa. O Salvar fica numa barra presa ao pé do painel e diz o que faz ("Criar projeto", "Salvar alterações"). No celular as colunas empilham e a barra fica no fim do formulário, porque o trilho ocupa o rodapé.
@@ -266,3 +268,20 @@ Duas esperas, as duas em `espera.mjs` e `casca.css`, monocromáticas:
 - **Ação demorada do agente (criar, salvar, apagar):** o anel (`.anel`) com a etapa que o servidor está rodando, numa região
   `.aguarde` com `role="status"`, e o formulário travado. No Novo agente o anel fica em volta do retrato (`.orbita`). Com
   movimento reduzido o anel para e o texto segue.
+
+### Canais da Revy (Configurar)
+
+Em `/agente?id=revy`, a primeira seção depois do título é "Onde falar com a Revy": dois painéis de vidro do mesmo tamanho lado a lado
+(empilhados abaixo de 760px), um por canal, montados por `canais-revy.mjs` e estilizados em `canais-revy.css`. Cada painel tem
+o mesmo esqueleto: pastilha da marca, nome, selo de estado (ponto colorido + texto, nunca só cor) e um corpo que responde de relance
+"está ligado, em qual bot ou número, o que faço agora". Uma ação principal por estado (botão cheio); o resto é discreto (secundário
+ou texto, e "Desconectar" em texto vermelho com confirmação).
+- **Passos**: o fluxo longo (BotFather, número e aviso do chip, andamento, QR) troca o corpo do painel inteiro, e o foco vai para o título
+  do passo novo. O andamento do segundo canal usa o anel de `espera.mjs` na etapa atual e `aria-live`; ao voltar à página, a tela retoma pelo
+  servidor. O que a pessoa digitou (número, token) não se perde quando um erro volta ao mesmo passo.
+- **QR**: sempre em fundo branco com respiro, nos dois temas. O do segundo canal (lido por outro celular) é grande (236px) com as três instruções ao lado. O do Telegram
+  (124px) some no celular, onde não dá para ler a própria tela, e fica o botão "Abrir no Telegram".
+- **Responsivo**: a grade segue a janela (2 colunas a partir de 760px); o desenho de dentro do painel segue a largura do painel (container query).
+- **Painel escondido**: se o servidor diz que um canal não existe nesta instalação (409/404), o painel some e o outro ocupa a largura; sem os
+  dois, a seção some. As âncoras `#telegram` e a do outro canal na URL rolam até o painel e põem o foco nele.
+- **Texto**: nada de "módulo", "plugin", "gateway" ou ".env" na tela; erro diz o que fazer, e 429 mostra a frase do servidor.

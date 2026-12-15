@@ -9,12 +9,16 @@ import { lerBot, sugestaoDeBot } from '../../ops/canal/telegram.mjs';
 import { definirVariavel, lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { arquivoAgentes, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
-import { moduloLigado } from '../../ops/comum/cliente.mjs';
+import { lerCliente, moduloLigado } from '../../ops/comum/cliente.mjs';
+import { donoDoTelegram } from '../../ops/canal/telegram.mjs';
+import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { naFila } from './agentes.mjs';
 
 const CACHE_MS = 5 * 60_000;
 const TOKEN_RUIM = 'Esse token não funcionou. Copie de novo a mensagem do BotFather.';
 const SEM_TELEGRAM = 'Não consegui falar com o Telegram agora. Tente de novo em instantes.';
+const OCULTO = 'O Telegram está desligado neste servidor.';
+const VARIAVEL_REVY = 'TELEGRAM_BOT_TOKEN';
 const MODULO_DESLIGADO = 'Os bots de agente no Telegram não estão ligados neste servidor.';
 const NAO_SUBIU = (feito) => `${feito}, mas o gateway não subiu de novo. Confira o painel de serviços.`;
 
@@ -35,6 +39,18 @@ function devolverEnv(raiz, variavel, { antes, depois, antigo }) {
   } catch { /* cai na troca da linha */ }
   definirVariavel(raiz, variavel, antigo ?? null);
 }
+
+// O painel guarda o ambiente da largada e os filhos herdam: depois de mexer no .env, o ambiente deste processo passa a
+// valer o que o arquivo diz (a variável some quando a linha some). Quem lê do ambiente (Saúde, getMe, avisos) vê o novo.
+function sincronizarAmbiente(raiz, ambiente, nomes) {
+  if (!ambiente || typeof ambiente !== 'object') return;
+  let variaveis = {};
+  try { variaveis = lerVariaveis(raiz); } catch { return; }
+  for (const nome of nomes) { if (Object.hasOwn(variaveis, nome)) ambiente[nome] = variaveis[nome]; else delete ambiente[nome]; }
+}
+
+const semOcultar = (raiz) => { if (lerCliente(raiz).ocultar.includes('telegram')) throw erro(409, OCULTO); };
+const tokenDaRevy = (raiz) => lerVariaveis(raiz)[VARIAVEL_REVY]?.trim() || '';
 
 // O agente que o painel pode ligar a um bot: id válido, não a Revy, existente.
 function agenteDoBot(raiz, id) {
@@ -57,7 +73,67 @@ async function reiniciarComAviso(reiniciar, feito) {
   return undefined;
 }
 
-export function conectarTelegram({ raiz, id, token, regenerar, reiniciar, buscar, env = process.env }) {
+// O bot da Revy: um só por instalação, no .env como TELEGRAM_BOT_TOKEN. Não precisa do módulo dos bots de agente.
+// `aoMudar` roda quando o .env muda (e quando volta): o servidor zera o cache do getMe e cancela o pareamento em curso.
+async function conectarRevy({ raiz, token, regenerar, reiniciar, buscar, env, aoMudar = () => {} }) {
+  semOcultar(raiz);
+  const registro = lerAgentes(raiz);
+  const limpo = typeof token === 'string' ? token.trim() : token;
+  const lido = await lerBot(limpo, { buscar });
+  if (!lido.ok) throw lido.motivo === 'rede' ? erro(502, SEM_TELEGRAM) : erro(400, TOKEN_RUIM);
+  if (!lido.usuario) throw erro(400, TOKEN_RUIM);
+  const outro = Object.entries(registro).find(([outroId, a]) => outroId !== REVY && botDoAgente(a)?.id === lido.id);
+  if (outro) throw erro(409, `Esse bot já está ligado a ${outro[1].nome}.`);
+  const arquivoEnv = join(raiz, '.env'), envAntes = lerTexto(arquivoEnv), antigo = lerVariaveis(raiz)[VARIAVEL_REVY];
+  let envDepois = null;
+  const desfazer = () => {
+    if (envDepois !== null) { try { devolverEnv(raiz, VARIAVEL_REVY, { antes: envAntes, depois: envDepois, antigo }); } catch { /* o ambiente abaixo segue o arquivo */ } }
+    sincronizarAmbiente(raiz, env, [VARIAVEL_REVY]);
+  };
+  try { definirVariavel(raiz, VARIAVEL_REVY, limpo); envDepois = lerTexto(arquivoEnv); }
+  catch (e) { desfazer(); throw e.status ? e : erro(500, 'Não foi possível gravar o bot; nada foi salvo.'); }
+  sincronizarAmbiente(raiz, env, [VARIAVEL_REVY]);
+  guardados.delete(chave(raiz, REVY)); aoMudar();
+  try { await regenerar(); }
+  catch {
+    desfazer(); guardados.delete(chave(raiz, REVY)); aoMudar();
+    await regenerar().catch(() => {});
+    throw erro(500, 'O gateway recusou; nada foi salvo.');
+  }
+  const aviso = await reiniciarComAviso(reiniciar, 'Conectado');
+  return { telegram: { usuario: lido.usuario }, falta: faltaDaConta(raiz), mexidos: [], ...(aviso && { aviso }) };
+}
+
+// "pessoa": há bot, mas o dono ainda não ligou a conta dele (sem telegram.id, a Revy não responde a ninguém).
+function contaDoDono(raiz) {
+  let perfil;
+  try { perfil = donoDoTelegram(lerPessoas(raiz))?.[1]; } catch { perfil = undefined; }
+  return { tem: Number.isSafeInteger(perfil?.telegram?.id) && perfil.telegram.id > 0, grupo: perfil?.telegram?.grupo != null };
+}
+const faltaDaConta = (raiz) => contaDoDono(raiz).tem ? null : 'pessoa';
+
+// Tira a variável, regenera (a config nova não cita mais o token; volta a linha se o gateway recusar) e reinicia.
+// A conta do dono, o grupo e os tópicos ficam em config/pessoas.json.
+async function desconectarRevy({ raiz, regenerar, reiniciar, env, aoMudar = () => {} }) {
+  if (!Object.hasOwn(lerVariaveis(raiz), VARIAVEL_REVY)) return { telegram: null, mexidos: [] };
+  const arquivoEnv = join(raiz, '.env'), envAntes = lerTexto(arquivoEnv), antigo = lerVariaveis(raiz)[VARIAVEL_REVY];
+  definirVariavel(raiz, VARIAVEL_REVY, null);
+  const envDepois = lerTexto(arquivoEnv);
+  sincronizarAmbiente(raiz, env, [VARIAVEL_REVY]);
+  guardados.delete(chave(raiz, REVY)); aoMudar();
+  try { await regenerar(); }
+  catch {
+    try { devolverEnv(raiz, VARIAVEL_REVY, { antes: envAntes, depois: envDepois, antigo }); } catch { /* o ambiente abaixo segue o arquivo */ }
+    sincronizarAmbiente(raiz, env, [VARIAVEL_REVY]); aoMudar();
+    await regenerar().catch(() => {});
+    throw erro(500, 'O gateway recusou; o bot continua conectado.');
+  }
+  const aviso = await reiniciarComAviso(reiniciar, 'Desconectado');
+  return { telegram: null, mexidos: [], ...(aviso && { aviso }) };
+}
+
+export function conectarTelegram({ raiz, id, token, regenerar, reiniciar, buscar, env = process.env, aoMudar }) {
+  if (id === REVY) return naFila(raiz, () => conectarRevy({ raiz, token, regenerar, reiniciar, buscar, env, aoMudar }));
   return naFila(raiz, async () => {
     if (!moduloLigado('telegramAgentes', raiz)) throw erro(409, MODULO_DESLIGADO);
     const { registro } = agenteDoBot(raiz, id);
@@ -82,12 +158,13 @@ export function conectarTelegram({ raiz, id, token, regenerar, reiniciar, buscar
     try {
       definirVariavel(raiz, variavel, limpo);
       envDepois = lerTexto(arquivoEnv);
+      sincronizarAmbiente(raiz, env, [variavel]);
       definirBot(raiz, id, { usuario: lido.usuario, id: lido.id });
     } catch (e) { desfazer(); throw e.status ? e : erro(500, 'Não foi possível gravar o bot; nada foi salvo.'); }
     guardados.delete(chave(raiz, id));
     try { await regenerar(); }
     catch {
-      desfazer();
+      desfazer(); sincronizarAmbiente(raiz, env, [variavel]);
       // O gateway.sh já trocou a config pela recusada antes de validar: gera de novo, agora com o .env e o registro de antes.
       await regenerar().catch(() => {});
       throw erro(500, 'O gateway recusou; nada foi salvo.');
@@ -100,7 +177,8 @@ export function conectarTelegram({ raiz, id, token, regenerar, reiniciar, buscar
 
 // Tira o bloco, regenera (volta o bloco se o gateway recusar), tira a variável do .env e reinicia o gateway.
 // Funciona com o módulo desligado: é o caminho para limpar um bot que ficou.
-export function desconectarTelegram({ raiz, id, regenerar, reiniciar }) {
+export function desconectarTelegram({ raiz, id, regenerar, reiniciar, env = process.env, aoMudar }) {
+  if (id === REVY) return naFila(raiz, () => desconectarRevy({ raiz, regenerar, reiniciar, env, aoMudar }));
   return naFila(raiz, async () => {
     const { agente } = agenteDoBot(raiz, id), variavel = variavelDoBot(id);
     // Nada ligado (clique repetido): sem config nova nem gateway reiniciado.
@@ -115,7 +193,7 @@ export function desconectarTelegram({ raiz, id, regenerar, reiniciar }) {
       await regenerar().catch(() => {});
       throw erro(500, 'O gateway recusou; o bot continua conectado.');
     }
-    if (Object.hasOwn(lerVariaveis(raiz), variavel)) definirVariavel(raiz, variavel, null);
+    if (Object.hasOwn(lerVariaveis(raiz), variavel)) { definirVariavel(raiz, variavel, null); sincronizarAmbiente(raiz, env, [variavel]); }
     const aviso = await reiniciarComAviso(reiniciar, 'Desconectado');
     return { telegram: null, mexidos: [relativo.agentes], ...(aviso && { aviso }) };
   });
@@ -123,6 +201,7 @@ export function desconectarTelegram({ raiz, id, regenerar, reiniciar }) {
 
 // O @ e o link do bot do agente pelo registro, sem rede; null sem bot. Valida o agente como as outras rotas.
 export function botDaTela(raiz, id) {
+  if (id === REVY) throw erro(400, 'Use botDaRevy para a Revy.');
   const bot = botDoAgente(agenteDoBot(raiz, id).agente);
   return bot ? { usuario: bot.usuario, link: `https://t.me/${bot.usuario}` } : null;
 }
@@ -132,6 +211,7 @@ export function botDaTela(raiz, id) {
 // "recusado" e não fica guardado, para o próximo pedido perguntar de novo. Com o módulo desligado dá 409 e a tela some,
 // a não ser que um bot tenha ficado: aí o estado volta, para o dono poder desconectar.
 export async function estadoTelegram({ raiz, id, buscar, agora = Date.now() }) {
+  if (id === REVY) return estadoDaRevy({ raiz, buscar, agora });
   const { agente } = agenteDoBot(raiz, id);
   const salvo = botDoAgente(agente);
   if (!salvo && !moduloLigado('telegramAgentes', raiz)) throw erro(409, MODULO_DESLIGADO);
@@ -151,4 +231,31 @@ export async function estadoTelegram({ raiz, id, buscar, agora = Date.now() }) {
     }
   }
   return { bot, conectado, sugestao: bot ? null : sugestaoDeBot({ id, nome: agente.nome }) };
+}
+
+// O bot da Revy pelo token do .env: o @ e o link vêm do getMe (a Revy não tem bot no registro). Sem conferir (rede), bot null.
+async function lerBotDaRevy({ raiz, buscar, agora }) {
+  const token = tokenDaRevy(raiz);
+  if (!token) return { configurado: false, bot: null, conectado: false };
+  const k = chave(raiz, REVY), guardado = guardados.get(k), dono = token.split(':')[0];
+  if (guardado && guardado.bot === dono && agora < guardado.ate) return { configurado: true, bot: guardado.usuario ? { usuario: guardado.usuario, link: `https://t.me/${guardado.usuario}` } : null, conectado: guardado.conectado };
+  const lido = await lerBot(token, { buscar });
+  if (lido.motivo === 'rede') return { configurado: true, bot: null, conectado: null };
+  const conectado = lido.ok === true, usuario = conectado ? lido.usuario : null;
+  guardados.set(k, { ate: agora + CACHE_MS, bot: dono, conectado, usuario });
+  return { configurado: true, bot: usuario ? { usuario, link: `https://t.me/${usuario}` } : null, conectado };
+}
+
+async function estadoDaRevy({ raiz, buscar, agora }) {
+  semOcultar(raiz);
+  const { configurado, bot, conectado } = await lerBotDaRevy({ raiz, buscar, agora });
+  const conta = contaDoDono(raiz);
+  const nome = lerAgentes(raiz)[REVY]?.nome ?? 'Revy';
+  return { revy: true, configurado, bot, conectado, falta: configurado && !conta.tem ? 'pessoa' : null, grupo: conta.grupo, sugestao: configurado ? null : sugestaoDeBot({ id: REVY, nome }) };
+}
+
+// O link do bot da Revy para o QR da tela. null sem token ou sem como conferir.
+export async function botDaRevy({ raiz, buscar, agora = Date.now() }) {
+  semOcultar(raiz);
+  return (await lerBotDaRevy({ raiz, buscar, agora })).bot;
 }

@@ -7,6 +7,7 @@ import { pegar, enviar } from '/agente-api.mjs';
 import { montarEsteira } from '/esteira-config.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { acaoComEtapas, esperarTela } from '/espera.mjs';
+import { montarCanaisRevy } from '/canais-revy.mjs';
 
 const raiz = document.getElementById('config');
 const id = new URLSearchParams(location.search).get('id') ?? '';
@@ -56,6 +57,13 @@ ${minhas ? `<div class="bloco vidro"><h2>O que ele faz sozinho</h2><ul class="li
 <div class="barra-salvar" id="barra-salvar"><button type="button" class="acao pri" id="salvar" disabled>Salvar</button><div class="aguarde" id="espera" role="status" aria-live="polite"></div></div>
 <p class="erro" id="erro" role="alert" hidden></p>
 ${ehRevy ? '' : `<div class="bloco vidro apagar-bloco"><button type="button" class="acao perigo" id="apagar-abrir">Apagar ${escapar(agente.nome)}</button></div>`}`;
+
+// Só a Revy: os canais de conversa (canais-revy.mjs) entram logo depois do título; cada painel lê o seu estado sozinho.
+if (ehRevy) {
+  const canais = montarCanaisRevy({ nomeAgente: agente.nome, aviso: mostrarAviso });
+  document.getElementById('t-config').after(canais.sec);
+  canais.carregar();
+}
 
 const retrato = raiz.querySelector('[data-re=retrato]');
 const pintarRetrato = (personagem) => { retrato.innerHTML = avatarHtml({ nome: agente.nome, personagem }, 120); ajustarAvatares(retrato); };
@@ -182,7 +190,7 @@ await montarQuemFala();
 // ---- Telegram (bot próprio do agente) ----
 // Sem bot: um botão; o clique abre o passo guiado do BotFather e o campo do token. Com bot: o @, o link e o QR.
 // O token só sai do campo no POST: não volta na resposta, não vai em URL e o campo some ao conectar.
-// A Revy usa o bot principal; com o módulo desligado a API dá 409 e o bloco não aparece.
+// A Revy tem os painéis de canais (canais-revy.mjs); com o módulo desligado a API dá 409 e o bloco não aparece.
 const linkExterno = (href, texto, classe = '') => `<a${classe ? ` class="${classe}"` : ''} href="${escapar(href)}" target="_blank" rel="noopener noreferrer">${texto}</a>`;
 const copiar = (rotulo, valor) => `<div class="tg-copia"><span>${rotulo}</span><code>${escapar(valor)}</code><button type="button" class="acao" data-copiar="${escapar(valor)}" aria-label="Copiar ${rotulo === 'Nome:' ? 'o nome' : 'o @'}">Copiar</button></div>`;
 function campoToken() {

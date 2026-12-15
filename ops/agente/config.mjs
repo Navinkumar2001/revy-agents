@@ -187,7 +187,9 @@ export function agentesComBot(agentes, env = process.env, avisar = console.warn)
 export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true, agentes = {}, comToken = [], comBot = [], opcoes = {}) {
   validar(pessoas);
   // Modo local (R2): o instalador local não traz plugin de fora. Sem parallel e sem groq (busca só com a Brave, sem áudio).
-  const { local = false } = opcoes;
+  // revyComBot: a Revy tem token do Telegram (TELEGRAM_BOT_TOKEN no .env). Sem ele nada da conta padrão entra: nem o
+  // botToken, nem os bindings dela, porque ${VAR} faltando invalida a config inteira. Os bots dos agentes seguem.
+  const { local = false, revyComBot = true } = opcoes;
   const brave = !!process.env.BRAVE_API_KEY?.trim();
   const comBusca = !local || brave;
   const comGroq = !local;
@@ -347,7 +349,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // Quem fala é decidido aqui, antes do modelo: id do Telegram -> perfil. Pessoa com `telegram: null`
   // (bot ainda não criado) não ganha binding.
   const bindings = nomes
-    .filter((p) => pessoas[p].telegram)
+    .filter((p) => revyComBot && pessoas[p].telegram)
     .map((p) => ({ agentId: p, match: { channel: "telegram", peer: { kind: "direct", id: String(pessoas[p].telegram.id) } } }));
   const ids = bindings.map((b) => b.match.peer.id);
   // O dono dos comandos é sempre o id dele. Com o módulo telegramMultipessoa (peça 4), os outros ids de
@@ -360,7 +362,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // Com vários agentes o OpenClaw exige um dono para o canal inteiro, senão o canal não sobe
   // ("default routing has no explicit owner"). O id casa antes (binding.peer); este só pega o
   // que sobra, e o allowFrom abaixo já barra quem não está no registro.
-  if (ids.length && dono) bindings.push({ agentId: dono, match: { channel: "telegram", accountId: "default" } });
+  if (revyComBot && ids.length && dono) bindings.push({ agentId: dono, match: { channel: "telegram", accountId: "default" } });
 
   // Bot do agente (agentes nos canais): uma conta por bot, com o dono e quem usa o agente no allowFrom, o dono primeiro.
   // Os bindings levam accountId: o peer da Revy, sem accountId, só casa com a conta padrão (medido no OpenClaw 2026.9.6).
@@ -379,6 +381,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     bindings.push({ agentId: idDaEntrada(dono, a), match: { channel: "telegram", accountId: conta } });
   }
   const comContas = Object.keys(contasDeAgente).length > 0;
+  const comTelegram = Boolean(donoId) && (revyComBot || comContas);
 
   // WhatsApp (peça 3 da fase 2): o dono fala pelo Telegram; o WhatsApp é das pessoas com número. Só entra com
   // o módulo ligado e alguém com número: sem isso nenhuma destas chaves existe e a config é a de sempre.
@@ -487,18 +490,18 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // nem responde. Sem grupo listado, groupPolicy allowlist bloqueia todos. streaming progress
     // é o padrão do OpenClaw: um rascunho de status editado durante o turno e a resposta final em
     // mensagem normal; fica explícito para a config dizer o que o dono vê.
-    ...(donoId || zap ? { channels: {
-      ...(donoId ? { telegram: {
+    ...(comTelegram || zap ? { channels: {
+      ...(comTelegram ? { telegram: {
       enabled: true,
       // Com bot de agente, o token da Revy sai da raiz e vai para accounts.default: a forma que o OpenClaw 2026.9.6 validou.
-      ...(comContas ? {} : { botToken: "${TELEGRAM_BOT_TOKEN}" }),
+      ...(comContas || !revyComBot ? {} : { botToken: "${TELEGRAM_BOT_TOKEN}" }),
       dmPolicy: "allowlist",
       allowFrom: [donoId, ...outros],
       ...(outros.length > 0 ? { groupAllowFrom: [donoId] } : {}),
       groupPolicy: "allowlist",
       ...(grupo !== undefined ? { groups: { [String(grupo)]: { enabled: false } } } : {}),
       streaming: { mode: "progress" },
-      ...(comContas ? { defaultAccount: "default", accounts: { default: { botToken: "${TELEGRAM_BOT_TOKEN}" }, ...contasDeAgente } } : {}),
+      ...(comContas ? { ...(revyComBot ? { defaultAccount: "default" } : {}), accounts: { ...(revyComBot ? { default: { botToken: "${TELEGRAM_BOT_TOKEN}" } } : {}), ...contasDeAgente } } : {}),
       } } : {}),
       // WhatsApp: só os números do registro, e nenhum grupo (groupPolicy allowlist sem lista bloqueia todos).
       // Sem ninguém com número o bloco não entra: allowlist vazia não libera ninguém, e declarar o canal
@@ -513,7 +516,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     ...(zap ? { messages: { ackReaction: "👀", ackReactionScope: "direct", statusReactions: { enabled: true }, queue: { mode: "collect" } } } : {}),
 
     // Comandos de dono (/restart, /update...) só para o dono do canal (docs/tools/slash-commands.md, formato canal:id).
-    ...(donoId ? { commands: { ownerAllowFrom: [`telegram:${donoId}`] } } : {}),
+    ...(comTelegram ? { commands: { ownerAllowFrom: [`telegram:${donoId}`] } } : {}),
 
     // A memória mora nos arquivos; a conversa do Telegram é descartável: zera todo dia
     // às 4h e depois de 2 horas parada, o que vier primeiro. Pelo chat só /new e /reset limpam.
@@ -586,7 +589,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const pessoas = lerPessoas(raiz);
     const agentes = agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`));
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local, comWhatsapp: pessoasComConta(raiz) }), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local, revyComBot: !!process.env.TELEGRAM_BOT_TOKEN?.trim(), comWhatsapp: pessoasComConta(raiz) }), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

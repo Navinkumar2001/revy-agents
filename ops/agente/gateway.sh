@@ -40,6 +40,9 @@ if [ -n "$PERFIL" ]; then
 fi
 
 [ -f "$WS/.env" ] || { echo "falta $WS/.env (modelo em $MOTOR/.env.example)" >&2; exit 1; }
+# Tokens do Telegram: o .env é a única fonte. O painel herda o ambiente da largada e o passa a este script; um token
+# que ele guardou de antes (bot trocado ou tirado pela tela) não pode vencer o arquivo.
+for V in $(compgen -v | grep '^TELEGRAM_BOT_TOKEN' || true); do unset "$V"; done
 # O que já veio do ambiente vale mais que o .env: uma linha vazia lá (COMPOSIO_MCP_URL=)
 # apagaria o valor que os evals passam.
 AMBIENTE="$(export -p)"

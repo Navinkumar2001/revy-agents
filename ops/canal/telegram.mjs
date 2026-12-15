@@ -150,3 +150,22 @@ export function sugestaoDeBot({ id, nome }, aleatorio = randomBytes) {
   base = base.slice(0, 32 - fim.length);
   return { nome, usuario: `${base}${fim}` };
 }
+
+// Lê as mensagens pendentes do bot (getUpdates) para o pareamento da conta do dono. `offset` confirma tudo antes dele.
+// Só mensagens: nada de edição, canal nem callback. Nunca devolve o token nem a URL (ela o contém). Erros por `motivo`:
+// "conflito" (outro leitor no mesmo bot, 409), "recusado" (token), "rede" (o resto, inclusive o sinal cancelado).
+export async function lerAtualizacoes(token, { offset, esperaS = 0, buscar = fetch, sinal } = {}) {
+  if (typeof token !== "string" || !TOKEN_BOT.test(token)) return { ok: false, motivo: "recusado" };
+  const parametros = new URLSearchParams({ timeout: String(Math.max(0, Math.min(50, Math.trunc(esperaS)))), limit: "100", allowed_updates: JSON.stringify(["message"]) });
+  if (Number.isSafeInteger(offset)) parametros.set("offset", String(offset));
+  try {
+    const resposta = await buscar(`${API}/bot${token}/getUpdates?${parametros}`, { signal: sinal ? AbortSignal.any([sinal, AbortSignal.timeout(esperaS * 1000 + 15_000)]) : AbortSignal.timeout(esperaS * 1000 + 15_000) });
+    if (resposta.status === 409) return { ok: false, motivo: "conflito" };
+    if (resposta.status === 401 || resposta.status === 404) return { ok: false, motivo: "recusado" };
+    const corpo = await resposta.json().catch(() => ({}));
+    if (!resposta.ok || corpo?.ok !== true || !Array.isArray(corpo.result)) return { ok: false, motivo: "rede" };
+    return { ok: true, atualizacoes: corpo.result };
+  } catch {
+    return { ok: false, motivo: "rede" };
+  }
+}
