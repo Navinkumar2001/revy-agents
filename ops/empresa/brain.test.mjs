@@ -1844,6 +1844,75 @@ test("MCP dono: propor_skill reprovada no gate não grava e devolve o erro; apro
   } finally { s.fechar(); }
 });
 
+// Skill proposta numa conversa (módulo guardarSkill): fica pendente, também para o dono; só vale com o módulo ligado,
+// com uma conversa da própria pessoa e uma sessão em formato de uuid.
+const SESSAO_UUID = "11111111-2222-3333-4444-555555555555";
+const ligarGuardarSkill = (r) => writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: { guardarSkill: true } }));
+const skillDe = (extra) => ({ nome: "enviar-orcamento", quando: "pedido de orçamento", conteudo: CONTEUDO_SKILL, casos: CASOS_SKILL, ...extra });
+
+test("MCP guardarSkill: colaborador na conversa dele deixa pendente com a conversa; dono também, sem gravar nada", { skip: semBanco }, async (t) => {
+  for (const dono of [false, true]) {
+    const { r, env } = await raizComBanco(t);
+    ligarGuardarSkill(r);
+    if (dono) soDono(r);
+    const s = servidor(r, "ana", env);
+    try {
+      await s.pedir("initialize", {});
+      const res = await s.chamar("propor_skill", skillDe({ conversa: "agent:ana:explicit:c1", sessao: SESSAO_UUID }));
+      assert.equal(res.erro, false, res.texto);
+      assert.match(res.texto, dono ? /aprovar aqui na conversa.*Nada foi gravado/s : /enviada ao dono.*Nada foi gravado/s);
+      const [p] = await pendentes(r);
+      assert.equal(p.tipo, "skill");
+      assert.equal(p.conversa, "agent:ana:explicit:c1");
+      assert.equal(p.sessao, SESSAO_UUID);
+      assert.equal(existsSync(join(r, "Skills/enviar-orcamento")), false);
+      if (dono) assert.ok(p.avisadaEm, "o dono vê na conversa: sem push");
+    } finally { s.fechar(); }
+  }
+});
+
+test("MCP guardarSkill: conversa de outra pessoa, mal formada, sessão fora do formato ou módulo desligado seguem o caminho de sempre", { skip: semBanco }, async (t) => {
+  const casos = [
+    ["conversa de outra pessoa", true, { conversa: "agent:bia:explicit:c1", sessao: SESSAO_UUID }],
+    ["entrada de outra pessoa", true, { conversa: "agent:bia--x:telegram:direct:9", sessao: null }],
+    ["WhatsApp", true, { conversa: "agent:ana:whatsapp:direct:+5551999999999" }],
+    ["conversa que não é texto", true, { conversa: { x: 1 } }],
+    ["conversa enorme", true, { conversa: `agent:ana:explicit:${"a".repeat(300)}` }],
+    ["sessão fora do formato", true, { conversa: "agent:ana:explicit:c1", sessao: "c1" }],
+    ["sessão que não é texto", true, { conversa: "agent:ana:explicit:c1", sessao: 7 }],
+    ["módulo desligado", false, { conversa: "agent:ana:explicit:c1", sessao: SESSAO_UUID }],
+  ];
+  for (const [nome, ligado, extra] of casos) {
+    const { r, env } = await raizComBanco(t);
+    if (ligado) ligarGuardarSkill(r);
+    const s = servidor(r, "ana", env);
+    try {
+      await s.pedir("initialize", {});
+      const res = await s.chamar("propor_skill", skillDe(extra));
+      assert.equal(res.erro, false, `${nome}: ${res.texto}`);
+      assert.match(res.texto, /^Proposta \S+ enviada para aprovação/, nome);
+      const [p] = await pendentes(r);
+      assert.equal(p.conversa, undefined, nome);
+      assert.equal(p.sessao, undefined, nome);
+    } finally { s.fechar(); }
+  }
+});
+
+test("MCP guardarSkill: dono com conversa de outra pessoa grava direto, como hoje", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  ligarGuardarSkill(r);
+  soDono(r);
+  repoGit(r);
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("propor_skill", skillDe({ conversa: "agent:bia:explicit:c1", sessao: SESSAO_UUID }));
+    assert.equal(res.erro, false, res.texto);
+    assert.match(res.texto, /^Skill enviar-orcamento gravada/);
+    assert.equal((await pendentes(r)).length, 0);
+  } finally { s.fechar(); }
+});
+
 test("MCP dono: propor_cron agenda na hora, sem ação com efeito liberada", { skip: semBanco }, async (t) => {
   const { r, env } = await raizComBanco(t);
   soDono(r);

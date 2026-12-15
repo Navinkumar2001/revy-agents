@@ -21,6 +21,8 @@ import { idDaEntrada, lerAgentes } from "../agente/agentes.mjs";
 import { aprender } from "./preferencias.mjs";
 import { TIPOS } from "./fatos.mjs";
 import { memoriaProjetosLigada } from "./memoria-projetos.mjs";
+import { conversaValida, sessaoValida, textoDaPropostaNaConversa } from "./skill-na-conversa.mjs";
+import { moduloLigado } from "../comum/cliente.mjs";
 import { executar } from "../skills/scripts-execucao.mjs";
 import { anotarLog } from "../skills/skills.mjs";
 import { marcarLeitura } from "./limpeza.mjs";
@@ -269,6 +271,14 @@ const TOOLS = [
       required: ["nome", "quando", "conteudo", "casos"],
     },
     rodar: async (a) => {
+      // Vinda de uma conversa (o plugin põe `conversa`/`sessao`; o schema os esconde do modelo): fica pendente, também para o
+      // dono, e a pessoa aprova na conversa. Só vale com o módulo ligado e uma conversa da própria pessoa; o resto (inclusive
+      // o Claude Code, que não passa pelo plugin) segue o caminho de sempre.
+      if (a.conversa != null && moduloLigado("guardarSkill", RAIZ) && conversaValida(a.conversa, PESSOA) && sessaoValida(a.sessao)) {
+        const dono = ehDono(RAIZ, PESSOA);
+        const p = await proporSkill(RAIZ, { pessoa: PESSOA, nome: a.nome, quando: a.quando, conteudo: a.conteudo, casos: a.casos, semParecer: dono, conversa: a.conversa, sessao: a.sessao ?? null });
+        return textoDaPropostaNaConversa(p, { dono });
+      }
       return escrever(() => proporSkill(RAIZ, { pessoa: PESSOA, nome: a.nome, quando: a.quando, conteudo: a.conteudo, casos: a.casos, semParecer: ehDono(RAIZ, PESSOA) }), {
         gravado: (p) => `Skill ${p.nome} gravada em Skills/${p.nome}/.`,
         enviado: (p) => `Proposta ${p.id} enviada para aprovação (${p.recomendacao ?? "sem parecer"}). Nada foi gravado ainda.`,
