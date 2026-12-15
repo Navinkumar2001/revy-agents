@@ -10,7 +10,7 @@
 // Composio falsa em 127.0.0.1 e um workspace temporário. A chave do modelo só passa por variável de ambiente.
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync, appendFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -247,6 +247,9 @@ export async function rodar(args, { motor = raizDoMotor() } = {}) {
     try {
       aoInterromper(() => rmSync(ws, { recursive: true, force: true }));
       montarWorkspace(ws, { cache, estado, modulo });
+      // O MCP do brain não herda o ambiente do gateway: acha o banco só pela linha BRAIN_DB_URL do .env da raiz (comum/banco.mjs).
+      // Sem ela a tool recusou_skill, que consulta a fila, dá "Banco não configurado". Só o banco de teste, só neste workspace temporário.
+      appendFileSync(join(ws, ".env"), `BRAIN_DB_URL=${process.env.BRAIN_DB_URL_TESTE}\n`);
       const falsa = await subirComposioFalsa({ mundo: montarMundo(new Date()), atrasoMs, fora });
       try {
         const base = {
@@ -282,6 +285,9 @@ export async function rodar(args, { motor = raizDoMotor() } = {}) {
             if (caso.antesJuntas?.length) { const d = semearMemoria(ws, []); const d0 = desfazerMemoria; desfazerMemoria = () => { d(); d0(); }; }
             const textosAntes = [];
             if (caso.antesJuntas?.length) textosAntes.push(...await conversarJuntas(caso.antesJuntas, (p) => perguntar({ motor, ws, env, entrada, esforco, registrar, ...p }), { sessao: randomUUID() }));
+            // Prova de que a recusa foi gravada: o MEMORY.md do dono logo depois da conversa anterior.
+            let memoriaDepois;
+            if (caso.antesJuntas?.length) { try { memoriaDepois = readFileSync(join(ws, "privado", "dono", "MEMORY.md"), "utf8"); } catch { memoriaDepois = ""; } console.log(`      MEMORY.md depois da conversa anterior: ${JSON.stringify(memoriaDepois.slice(-300))}`); }
             for (const msg of caso.antes ?? []) await perguntar({ motor, ws, env, entrada, sessao: randomUUID(), pergunta: msg, esforco, registrar });
             falsa.usarCaixa(caso.caixa ?? "normal");
             for (const msg of caso.aquecer ?? []) {
@@ -305,7 +311,7 @@ export async function rodar(args, { motor = raizDoMotor() } = {}) {
               textosAntes,
             };
             const falhas = avaliar({ ...caso, espera: esperaDe(caso, versaoCriterios) }, ctx);
-            r = { ok: falhas.length === 0, falhas, sessao, erro: null, texto: ctx.texto.replace(/\s+/g, " ").slice(0, 6000), textosAntes, custo: custoDe(agente), modelo: agente.provider ? `${agente.provider}/${agente.model}` : null, ...m };
+            r = { ok: falhas.length === 0, falhas, sessao, erro: null, texto: ctx.texto.replace(/\s+/g, " ").slice(0, 6000), textosAntes, ...(memoriaDepois !== undefined ? { memoriaDepois } : {}), custo: custoDe(agente), modelo: agente.provider ? `${agente.provider}/${agente.model}` : null, ...m };
           } catch (e) {
             r = { ok: false, falhas: [], sessao, erro: e.message, texto: "", custo: 0, chamadas: null, procuras: null, erros: null, desconhecidas: null, primeiroPassoMs: null, tentadas: [] };
           } finally { falsa.usarCaixa("normal"); desfazerMemoria(); }
