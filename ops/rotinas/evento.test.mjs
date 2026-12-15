@@ -1,4 +1,7 @@
 import { test } from "node:test";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { ehDeEvento, executorDe, validarExecutor, validarGatilho } from "./evento.mjs";
 
@@ -49,12 +52,57 @@ test("ehDeEvento só com gatilho objeto", () => {
   assert.equal(ehDeEvento({ gatilho: null }), false);
 });
 
-test("executor: sem campo é agente; claude-code é recusado nesta entrega", () => {
+test("executor: sem campo é agente; o claude-code vem normalizado", () => {
   assert.deepEqual(executorDe({}), { tipo: "agente" });
   assert.deepEqual(executorDe({ executor: { tipo: "agente" } }), { tipo: "agente" });
   assert.deepEqual(executorDe({ executor: { tipo: "claude-code", conta: "c", repo: "a/b" } }), { tipo: "claude-code", conta: "c", repo: "a/b" });
   assert.deepEqual(validarExecutor("/raiz", undefined, "ana"), { tipo: "agente" });
   assert.deepEqual(validarExecutor("/raiz", { tipo: "agente" }, "ana"), { tipo: "agente" });
-  assert.throws(() => validarExecutor("/raiz", { tipo: "claude-code", conta: "c", repo: "a/b" }, "ana"));
   assert.throws(() => validarExecutor("/raiz", { tipo: "agente", x: 1 }, "ana"));
+});
+
+// Raiz com contasClaude ligado, a conta "trabalho", um dono e um colaborador.
+function raizCom({ contas = true } = {}) {
+  const r = mkdtempSync(join(tmpdir(), "evento-"));
+  mkdirSync(join(r, "config"), { recursive: true });
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: { contasClaude: contas } }));
+  writeFileSync(join(r, "config", "contas-claude.json"), JSON.stringify({ padrao: "pessoal", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] }));
+  writeFileSync(join(r, "config", "pessoas.json"), JSON.stringify({ dono1: { dono: true }, colab: {} }));
+  return r;
+}
+const cc = (conta, repo) => ({ tipo: "claude-code", conta, repo });
+
+test("claude-code só para o dono", () => {
+  const r = raizCom();
+  assert.throws(() => validarExecutor(r, cc("pessoal", "a/b"), "colab"), /só o dono/);
+  assert.throws(() => validarExecutor(r, cc("pessoal", "a/b"), "ninguem"), /só o dono/);
+});
+
+test("conta precisa existir em contas-claude", () => {
+  const r = raizCom();
+  assert.throws(() => validarExecutor(r, cc("nao-tem", "a/b"), "dono1"), /conta/);
+  assert.throws(() => validarExecutor(r, cc(undefined, "a/b"), "dono1"), /conta/);
+  assert.throws(() => validarExecutor(r, cc("../x", "a/b"), "dono1"), /conta/);
+  assert.deepEqual(validarExecutor(r, cc("trabalho", "a/b"), "dono1"), cc("trabalho", "a/b"));
+  // com contasClaude desligado só a pessoal existe
+  const off = raizCom({ contas: false });
+  assert.throws(() => validarExecutor(off, cc("trabalho", "a/b"), "dono1"), /conta/);
+  assert.deepEqual(validarExecutor(off, cc("pessoal", "a/b"), "dono1"), cc("pessoal", "a/b"));
+});
+
+test("repo validado como na esteira", () => {
+  const r = raizCom();
+  for (const repo of ["a", "../x", "a/b/c", "-a/b", "a/..", undefined, 5]) assert.throws(() => validarExecutor(r, cc("pessoal", repo), "dono1"), /repo/);
+});
+
+test("válido devolve o normalizado", () => {
+  const r = raizCom();
+  assert.deepEqual(validarExecutor(r, cc("pessoal", " AcmeLabs/repo-travado "), "dono1"), cc("pessoal", "AcmeLabs/repo-travado"));
+  assert.throws(() => validarExecutor(r, { ...cc("pessoal", "a/b"), extra: 1 }, "dono1"), /extra/);
+  assert.throws(() => validarExecutor(r, { tipo: "outro" }, "dono1"));
+});
+
+test("executorDe de claude-code torto não vira agente", () => {
+  assert.equal(executorDe({ executor: cc("pessoal", "../x") }).tipo, "invalido");
+  assert.equal(executorDe({ executor: cc(undefined, "a/b") }).tipo, "invalido");
 });

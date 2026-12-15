@@ -2,6 +2,9 @@
 // a fonte e roda os itens são os outros arquivos desta pasta.
 import { ehLeituraComposio } from "../aprovacao/aprovacao.mjs";
 import { ID_CONTA } from "../comum/util.mjs";
+import { lerContas } from "../claude-code/contas.mjs";
+import { repoValido } from "../esteira/config.mjs";
+import { ehDono } from "../conexoes/composio-donas.mjs";
 
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const CAMINHO = /^[A-Za-z_][\w.]{0,80}$/;
@@ -47,16 +50,35 @@ export function validarGatilho(gatilho) {
   return { tipo: "composio", toolkit, tool, args, lista, campoId, resumo, conta };
 }
 
-// Nesta entrega só o agente; a 2.1 acrescenta o claude-code.
+const NOME_CONTA = /^[a-z0-9][a-z0-9-]{0,30}$/;
+
+// O executor da rotina: o agente (padrão) ou o Claude Code numa conta e num repo, só para o dono.
 export function validarExecutor(raiz, executor, pessoa) {
   if (executor === undefined || executor === null) return { tipo: "agente" };
-  if (!objeto(executor) || executor.tipo !== "agente") throw new Error('o executor precisa ser "agente"');
-  soCampos(executor, ["tipo"], "executor");
-  return { tipo: "agente" };
+  if (!objeto(executor)) throw new Error('o executor precisa ser "agente" ou "claude-code"');
+  if (executor.tipo === "agente") {
+    soCampos(executor, ["tipo"], "executor");
+    return { tipo: "agente" };
+  }
+  if (executor.tipo !== "claude-code") throw new Error('o executor precisa ser "agente" ou "claude-code"');
+  soCampos(executor, ["tipo", "conta", "repo"], "executor");
+  if (!ehDono(raiz, pessoa)) throw new Error("o Claude Code numa rotina é só o dono");
+  const { conta } = executor;
+  if (typeof conta !== "string" || !NOME_CONTA.test(conta) || !lerContas(raiz).contas.some((c) => c.nome === conta)) {
+    throw new Error("a conta do Claude Code não existe");
+  }
+  const repo = repoValido(executor.repo);
+  if (!repo) throw new Error("o repo precisa ser dono/nome do GitHub");
+  return { tipo: "claude-code", conta, repo };
 }
 
+// Forma do executor já gravado. Claude Code com conta ou repo fora do formato vira "invalido": nem agente nem claude-code,
+// para nenhum executor pegar a rotina.
 export function executorDe(cron) {
   const e = cron?.executor;
-  if (objeto(e) && e.tipo === "claude-code") return { tipo: "claude-code", conta: e.conta, repo: e.repo };
+  if (objeto(e) && e.tipo === "claude-code") {
+    if (typeof e.conta === "string" && NOME_CONTA.test(e.conta) && repoValido(e.repo) === e.repo) return { tipo: "claude-code", conta: e.conta, repo: e.repo };
+    return { tipo: "invalido" };
+  }
   return { tipo: "agente" };
 }
