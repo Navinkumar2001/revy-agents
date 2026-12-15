@@ -944,11 +944,11 @@ test('rodada 3 da 3.3: na rotina de review, programa fora do gh e da leitura, e 
   assert.equal(classificar('git log --oneline > /dev/null 2>&1', alvo).decisao, 'passa');
 });
 
-test('rodada 3 da 3.3 (N4): por xargs, find ou parallel o gh só escapa com subcomando e ação literais de leitura', () => {
+test('rodada 3 da 3.3 (N4): por xargs, find ou parallel o gh nega sempre', () => {
   const negam = [
     'xargs -I P gh P review 530 -a < /srv/cabeca/arquivos/f.txt',
     'parallel -a /srv/cabeca/arquivos/f.txt gh {} 530 -a',
-    'find pr -maxdepth 0 -exec gh {} review 530 -a \;',
+    'find pr -maxdepth 0 -exec gh {} review 530 -a \\;',
     'xargs -I view gh pr view 530 -a < f.txt',
     'xargs -Iview gh pr view 530 < f.txt',
     'parallel gh pr view ::: 530',
@@ -956,14 +956,14 @@ test('rodada 3 da 3.3 (N4): por xargs, find ou parallel o gh só escapa com subc
     'xargs gh issue comment 1 < f.txt',
     'xargs gh workflow run < f.txt',
     'echo 530 | xargs gh',
+    // nem a leitura literal escapa
+    'echo 530 | xargs gh pr view',
+    'find . -name x -exec gh pr view {} \\;',
+    'echo x | xargs gh search prs',
   ];
   for (const cmd of negam) {
     assert.equal(classificar(cmd, alvo).decisao, 'negar', `com PR: ${cmd}`);
     assert.equal(classificar(cmd, null).decisao, 'negar', `sem PR: ${cmd}`);
-  }
-  // leitura literal escapa da regra (na genérica, o xargs ainda pede)
-  for (const cmd of ['echo 530 | xargs gh pr view', 'find . -name x -exec gh pr view {} \;', 'echo x | xargs gh search prs']) {
-    assert.equal(classificar(cmd, null).decisao, 'pedir', `sem PR: ${cmd}`);
   }
 });
 
@@ -1069,8 +1069,8 @@ test('rodada 4 da 3.3 (N8): xargs com -I, -i, --replace ou -J nega qualquer gh c
   ['xargs --replace gh pr view {} < f.txt', 'negar'],
   ['xargs -J v gh pr view 7 < f.txt', 'negar'],
   ['xargs -0I v gh pr view 7 < f.txt', 'negar'],
-  // sem marcador, a leitura literal escapa como antes
-  ['echo 7 | xargs gh pr view', 'pedir'],
+  // sem marcador, a leitura literal também nega
+  ['echo 7 | xargs gh pr view', 'negar'],
 ]));
 
 test('rodada 4 da 3.3 (N11): na review, gravar arquivo nega, menos /dev/null', () => confereAmbos([
@@ -1104,6 +1104,20 @@ test('rodada 4 da 3.3 (N10): export ou declare -x num comando com gh nega, mesmo
   ['HOME=/srv/cabeca; export HOME; gh pr view 1', 'negar'],
   // sem gh, export segue a regra de antes
   ['export A', 'pedir'],
+]));
+
+test('onda final (N13): gh por xargs, find ou parallel nega nas duas rotinas', () => confereAmbos([
+  ['echo rev | xargs --r=v gh pr view 7 -a', 'negar'],
+  ['echo rev | xargs --rep=v gh pr view 7 -a', 'negar'],
+  ['echo rev | xargs --repl v gh pr view 7 -a', 'negar'],
+  ['xargs -I v gh pr view 7', 'negar'],
+  ['find . -exec gh pr view {} \\;', 'negar'],
+]));
+
+test('onda final (N14): command, builtin e time não escondem export ou declare do gh', () => confereAmbos([
+  ['command export GH_CONFIG_DIR=x; gh pr view 7', 'negar'],
+  ['builtin export GH_CONFIG_DIR=x; gh pr view 7', 'negar'],
+  ['time export GH_CONFIG_DIR=x; gh pr view 7', 'negar'],
 ]));
 
 test('rodada 4 da 3.3 (N12): na review, a reserva "rodar um comando do gh" nega; GH_ACAO e escrita do gh api pedem', () => confereAmbos([

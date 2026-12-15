@@ -1,9 +1,12 @@
-// O que o `claude` de uma rotina pode rodar no Bash enquanto revisa uma PR. Ele lê texto de terceiro (descrição,
-// comentários, código) com o GH_TOKEN do servidor no ambiente, então o padrão é invertido: fora de uma lista curta
-// de leitura, tudo pede o "sim" do dono; o que toca o token, empurra, faz merge ou apaga repo nega.
-// `classificar` não roda nada: lê o comando como o bash leria (aspas, escapes, heredoc, separadores) e, na dúvida, pede.
-// Ordem: regra 1 (negar) sobre o comando inteiro e o que vem embrulhado nele (`expandir`); depois cada comando simples
-// (leitura passa; o review pendente da PR alvo passa; o resto pede). Negar ganha de pedir, pedir ganha de passar.
+// O que o `claude` de uma rotina pode rodar no Bash. Ele lê texto de terceiro (descrição, comentários, código) com o
+// GH_TOKEN do servidor no ambiente, então o padrão é invertido e depende do modo. Com alvo (`--repo/--pr`, rotina de
+// review) só passa o `gh` de leitura, o review pendente criado por heredoc citado e a leitura local nas pastas; o resto
+// nega, e só a escrita do `gh` com ação conhecida pede o "sim" do dono. Sem alvo (rotina genérica) a leitura passa e o
+// que não é leitura pede; o que toca o token, empurra, faz merge, apaga repo ou mexe em review nega.
+// `classificar` não roda nada: lê o comando como o bash leria (aspas, escapes, heredoc, separadores). Ordem:
+// classifica cada comando simples (na review, o "pedir" vira "negar"); aplica as negações no texto e por comando
+// (token, push, embrulhos, variável de ambiente com gh); fecha com três redes tardias: `gh pr review` onde pode rodar,
+// variável num comando com gh e APPROVE/REQUEST_CHANGES em escrita. Negar ganha de pedir, pedir ganha de passar.
 import { expandir, semMensagens, PUSH, GIT_GRAVA, GIT_ALTERA_REMOTO } from "./trava.mjs";
 
 const NIVEL = { passa: 0, pedir: 1, negar: 2 };
@@ -266,24 +269,15 @@ function negacaoNoComando(cmd, review = false) {
   if (["jq", "gojq", "yq"].includes(nome) && ws.slice(1).some((w) => JQ_ENV.test(w))) return negar(M_ENV, "mostrar o ambiente");
   if (nome === "git" && ws.includes("blame") && ws.some((w) => /^-S/.test(w))) return negar(M_LE_NOMES, "ler nomes de arquivo de outro arquivo");
   // gh depois do nome do programa (timeout, nohup, command, ionice, xargs...): a mesma regra para cada gh de dentro.
-  // Por xargs, find ou parallel os argumentos vêm de fora: gh sem subcomando, gh api, gh alias e gh pr que não é leitura negam.
-  // gh como argumento de leitura (grep gh, find -name gh, xargs grep gh) não é programa: o texto cru já foi às regex.
+  // Por xargs, find ou parallel os argumentos vêm de fora (o xargs ainda troca marcador dentro da palavra com -I/-i/
+  // --r…/-J): gh chamado por eles nega sempre, nas duas rotinas. gh como argumento de leitura (grep gh, find -name gh,
+  // xargs grep gh) não é programa: o texto cru já foi às regex.
   if (nome !== "gh") {
     if (LEITURA.has(nome) && nome !== "find") return null;
     for (let i = 1; i < ws.length; i++) {
       if (base(ws[i]) !== "gh") continue;
       if (nome === "find" ? !/^-(?:exec|execdir|ok|okdir)$/.test(ws[i - 1]) : ws.slice(1, i).some((w) => LEITURA.has(base(w)) || INTERPRETADOR.test(base(w)))) continue;
-      if (ARGS_DE_FORA.has(nome)) {
-        // N4: lista de permitidos. O gh só escapa com subcomando e ação literais de leitura (ou search), que não sejam o
-        // marcador do xargs/find (-I view, {}); palavra opaca nunca é igual a uma delas. O parallel passa os argumentos
-        // pelo shell: gh por ele nega sempre.
-        const [s1, s2] = posicionais(ws.slice(i + 1));
-        const leitura = s1 === "search" || Boolean(s1 && s2 && GH_LEITURA[s1]?.includes(s2));
-        const marcador = leitura && ws.slice(1, i).some((w) => w.includes(s1) || (s1 !== "search" && w.includes(s2)));
-        // N8: com -I/-i/--replace/-J o xargs troca o marcador dentro de qualquer palavra (view com -I v vira review).
-        const troca = nome === "xargs" && ws.slice(1, i).some((w) => /^-[^-]*[IiJ]/.test(w) || /^--replace(?:=|$)/.test(w));
-        if (nome === "parallel" || !leitura || marcador || troca) return nega();
-      }
+      if (ARGS_DE_FORA.has(nome)) return nega();
       const n = negacaoNoComando({ ...cmd, palavras: cmd.palavras.slice(i) }, review);
       if (n) return n;
     }
@@ -792,9 +786,9 @@ export function classificar(comando, alvo = null, { pastas = [], cwd = null } = 
   // N5(b), em toda rotina: variável de ambiente (antes do comando, sozinha, ou por export/declare/env) num comando que
   // tem gh. GH_CONFIG_DIR, XDG_* e GH_* trocam a config, o alias ou a extensão; a rotina nunca precisa disso.
   const atribui = (c) => {
-    // palavras do shell antes do comando (for … ; do export X; …) não escondem o export
+    // palavras do shell e embrulhos (command, builtin, time, timeout...) antes do comando não escondem o export
     let k = 0;
-    while (k < c.palavras.length && /^(?:do|then|else|elif|if|while|until|!|\{)$/.test(c.palavras[k].cru)) k++;
+    while (k < c.palavras.length && (/^(?:do|then|else|elif|if|while|until|!|\{)$/.test(c.palavras[k].cru) || EMBRULHA.has(base(c.palavras[k].valor)))) k++;
     const ws = c.palavras.slice(k);
     if (ws.length && ATRIBUICAO.test(ws[0].cru)) return true;
     const nome = base(ws[0]?.valor ?? "");
@@ -812,8 +806,7 @@ export function classificar(comando, alvo = null, { pastas = [], cwd = null } = 
     const i = ws.findIndex((w) => base(w) === "gh");
     if (i < 0) return false;
     const args = ws.slice(i + 1);
-    const [sub, sub2] = posicionais(args);
-    if (sub === "pr" && sub2 === "review") return true;
+    const [sub] = posicionais(args);
     return sub === "api" && args[0] === "api" && apiEscreve(lerApi(args.slice(1)));
   });
   if (ghEscreve && partes.some((p) => APROVAR_TEXTO.test(desfeito(p)))) return negar(M_APROVAR, A_APROVAR);
