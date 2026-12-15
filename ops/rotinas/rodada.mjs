@@ -50,6 +50,10 @@ export async function consultarFontes({ raiz, agora = Date.now(), fila, ler, env
       if (relogio() - inicio >= orcamentoMs) break;
       // Gravado antes de ler: uma leitura lenta ou quebrada não se repete na rodada seguinte.
       await fila.gravarFonte(cron.id, { consultada: agora });
+      if (executorDe(cron).tipo === "invalido") {
+        log({ id: cron.id, pessoa: cron.pessoa, erro: "executor inválido" });
+        continue;
+      }
       let hashGatilho;
       try {
         hashGatilho = createHash("sha256").update(estavel(validarGatilho(cron.gatilho))).digest("hex").slice(0, 16);

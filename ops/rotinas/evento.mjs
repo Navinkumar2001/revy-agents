@@ -2,7 +2,7 @@
 // a fonte e roda os itens são os outros arquivos desta pasta.
 import { ehLeituraComposio } from "../aprovacao/aprovacao.mjs";
 import { ID_CONTA } from "../comum/util.mjs";
-import { lerContas } from "../claude-code/contas.mjs";
+import { lerContas, NOME as NOME_CONTA } from "../claude-code/contas.mjs";
 import { repoValido } from "../esteira/config.mjs";
 import { ehDono } from "../conexoes/composio-donas.mjs";
 
@@ -50,8 +50,6 @@ export function validarGatilho(gatilho) {
   return { tipo: "composio", toolkit, tool, args, lista, campoId, resumo, conta };
 }
 
-const NOME_CONTA = /^[a-z0-9][a-z0-9-]{0,30}$/;
-
 // O executor da rotina: o agente (padrão) ou o Claude Code numa conta e num repo, só para o dono.
 export function validarExecutor(raiz, executor, pessoa) {
   if (executor === undefined || executor === null) return { tipo: "agente" };
@@ -72,13 +70,17 @@ export function validarExecutor(raiz, executor, pessoa) {
   return { tipo: "claude-code", conta, repo };
 }
 
-// Forma do executor já gravado. Claude Code com conta ou repo fora do formato vira "invalido": nem agente nem claude-code,
-// para nenhum executor pegar a rotina.
+// Forma do executor já gravado. Tudo que não é ausente, agente válido ou claude-code válido vira "invalido": nem agente nem
+// claude-code, para nenhum executor pegar a rotina.
 export function executorDe(cron) {
   const e = cron?.executor;
-  if (objeto(e) && e.tipo === "claude-code") {
-    if (typeof e.conta === "string" && NOME_CONTA.test(e.conta) && repoValido(e.repo) === e.repo) return { tipo: "claude-code", conta: e.conta, repo: e.repo };
-    return { tipo: "invalido" };
+  if (e === undefined || e === null) return { tipo: "agente" };
+  if (!objeto(e)) return { tipo: "invalido" };
+  const chaves = Object.keys(e);
+  if (e.tipo === "agente" && chaves.length === 1) return { tipo: "agente" };
+  if (e.tipo === "claude-code" && chaves.every((k) => ["tipo", "conta", "repo"].includes(k))
+    && typeof e.conta === "string" && NOME_CONTA.test(e.conta) && repoValido(e.repo) === e.repo) {
+    return { tipo: "claude-code", conta: e.conta, repo: e.repo };
   }
-  return { tipo: "agente" };
+  return { tipo: "invalido" };
 }

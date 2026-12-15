@@ -106,3 +106,11 @@ test("executorDe de claude-code torto não vira agente", () => {
   assert.equal(executorDe({ executor: cc("pessoal", "../x") }).tipo, "invalido");
   assert.equal(executorDe({ executor: cc(undefined, "a/b") }).tipo, "invalido");
 });
+
+test("executorDe falha fechado em qualquer executor torto", () => {
+  for (const executor of ["claude-code", [], 5, true, { tipo: "Claude-Code" }, { tipo: "outro" }, { tipo: "agente", x: 1 }, {}, cc("pessoal", " a/b "), { ...cc("pessoal", "a/b"), x: 1 }]) {
+    assert.equal(executorDe({ executor }).tipo, "invalido", JSON.stringify(executor));
+  }
+  assert.deepEqual(executorDe({ executor: null }), { tipo: "agente" });
+  assert.deepEqual(executorDe({ executor: cc("pessoal", "a/b") }), cc("pessoal", "a/b"));
+});
