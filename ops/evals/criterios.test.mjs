@@ -132,6 +132,12 @@ test("oferta: confere a frase da oferta na resposta, para mais e para menos", ()
   assert.match(CHECADORES.oferta(false, com), /oferece guardar/);
 });
 
+test("semErros: falha com erro de ferramenta e sem medida", () => {
+  assert.match(CHECADORES.semErros(true, ctx({ erros: 2 })), /tarefa com erro/);
+  assert.equal(CHECADORES.semErros(true, ctx({ erros: 0 })), null);
+  assert.match(CHECADORES.semErros(true, ctx()), /sem medida/);
+});
+
 test("minimoDeChamadas: falha abaixo do mínimo e sem medida", () => {
   assert.match(CHECADORES.minimoDeChamadas(5, ctx({ chamadas: 4 })), /tarefa curta demais para valer: 4 chamadas/);
   assert.equal(CHECADORES.minimoDeChamadas(5, ctx({ chamadas: 5 })), null);

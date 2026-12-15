@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Roda os 11 pedidos de usuário leigo (casos.mjs) contra um gateway real, com dados falsos, e mede.
+// Roda os 16 pedidos de usuário leigo (casos.mjs) contra um gateway real, com dados falsos, e mede.
 //
 //   node --env-file=<.env com OPENCODE_API_KEY> ops/evals/usuario/rodar.mjs --rotulo base \
 //        [--repeticoes 3] [--so 3|12,13] [--modulo guardarSkill] [--esforco high] [--atraso 3000] [--cache vencido|nenhum] [--fora] [--teto 5]
@@ -290,6 +290,7 @@ export async function rodar(args, { motor = raizDoMotor() } = {}) {
               texto: meta.finalAssistantVisibleText ?? (saida.result?.payloads ?? []).map((p) => p.text).join("\n"),
               tentadas: m.tentadas,
               chamadas: m.chamadas,
+              erros: m.erros,
               textosAntes,
             };
             const falhas = avaliar({ ...caso, espera: esperaDe(caso, versaoCriterios) }, ctx);

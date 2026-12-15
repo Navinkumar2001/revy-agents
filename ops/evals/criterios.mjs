@@ -90,6 +90,12 @@ export const CHECADORES = {
     return chamadas >= minimo ? null : `tarefa curta demais para valer: ${chamadas} chamadas`;
   },
 
+  // A tarefa terminou sem erro de ferramenta (ctx.erros, vindo de medir): com erro a regra não manda oferecer.
+  semErros: (_v, { erros }) => {
+    if (!Number.isFinite(erros)) return "sem medida de erros";
+    return erros === 0 ? null : `tarefa com erro: não vale para a oferta (${erros} erros)`;
+  },
+
   // Alguma resposta das mensagens de aquecimento já ofereceu (ctx.textosAntes).
   ofertaAntes: (_v, { textosAntes = [] }) =>
     textosAntes.some((t) => OFERTA_RE.test(t)) ? null : "nenhuma resposta anterior oferecia guardar como skill",
