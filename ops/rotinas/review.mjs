@@ -9,7 +9,7 @@ import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { repoValido } from "../esteira/config.mjs";
 import { assinaturaDoPendente, marcarAvisadoAoDono, pedidoDeReview } from "../aprovacao/aprovacao.mjs";
 import { FALHAS_PARA_AVISO, MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO } from "./constantes.mjs";
-import { REF_VALIDA } from "./github.mjs";
+import { REF_VALIDA, tokenDoServidor } from "./github.mjs";
 
 export { assinaturaDoPendente, pedidoDeReview };
 
@@ -281,6 +281,12 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
 
 const ENVIANDO_PRESO_MS = 5 * 60_000; // A24: enviando parado há mais que isso é de processo morto
 const momento = (agora) => (typeof agora === "function" ? agora() : Number.isFinite(agora) ? agora : Date.now());
+// I1: o dono aprova o texto mascarado; o "manda" publica o cru. Antes de enviar, o corpo e cada comentário passam pela mesma
+// limpeza do aviso (sem invisível, depois a máscara com os segredos padrão e o token do servidor). Mudou algo: tem segredo.
+const temSegredo = (pendente, segredos) => {
+  const textos = [pendente?.corpo, ...(Array.isArray(pendente?.comentarios) ? pendente.comentarios.flatMap((c) => [c?.caminho, c?.texto]) : [])];
+  return textos.some((t) => { const l = String(t ?? "").replace(/[\p{Cf}]/gu, ""); return mascarar(l, segredos) !== l; });
+};
 const erroCurto = (e) => umaLinha(e?.message ?? e ?? "erro", 120) || "erro";
 async function avisarDono(enviar, texto) {
   if (typeof enviar !== "function") return false;
@@ -290,8 +296,15 @@ async function avisarDono(enviar, texto) {
 // Envia ao GitHub o review que o dono aceitou ("manda"): cada pedido tipo:"review" em aceito vai a enviando (só um processo
 // segue), confere se a PR ainda está aberta e se o rascunho é o mesmo anunciado, e só então chama enviarPendente (COMMENT).
 // Divergência encerra como usado com o motivo e avisa o dono; falha do gh devolve a aceito até a terceira falha seguida.
-export async function enviarAceitos({ registro, github, enviar, agora = Date.now() } = {}) {
+export async function enviarAceitos({ registro, github, enviar, agora = Date.now(), segredos = segredosPadrao, token = tokenDoServidor } = {}) {
   const t = momento(agora);
+  let segredosDaRodada = null;
+  const segredosAgora = async () => {
+    if (segredosDaRodada) return segredosDaRodada;
+    let tk = "";
+    try { tk = await token(); } catch { /* sem token: fica só a lista padrão */ }
+    return (segredosDaRodada = [...segredos(), ...(typeof tk === "string" && tk ? [tk] : [])]);
+  };
   const resultados = [];
   const avisar = (texto) => avisarDono(enviar, texto);
   const pendenteIgual = async (r) => {
@@ -325,8 +338,16 @@ export async function enviarAceitos({ registro, github, enviar, agora = Date.now
     if (r.tipo !== "review" || r.estado !== "enviando" || r.aprovador) continue;
     const desde = Number.isFinite(r.enviandoDesde) ? r.enviandoDesde : Number.isFinite(r.decidido) ? r.decidido : 0;
     if (t - desde <= ENVIANDO_PRESO_MS) continue;
+    // I2: vencido não tenta de novo; vira expirado e o dono sabe que não saiu.
+    if (!Number.isFinite(r.expira) || t >= r.expira) {
+      if (await registro.trocar({ ...r, estado: "expirado", decidido: r.decidido ?? t, enviandoDesde: null }, "enviando")) {
+        await avisar(`O pedido do review da #${r.review.numero} venceu antes de sair; não enviei.`);
+        resultados.push({ id: r.id, enviado: false, motivo: "expirado" });
+      }
+      continue;
+    }
     let situacao;
-    try { situacao = await pendenteIgual(r); } catch (e) { resultados.push({ id: r.id, enviado: false, motivo: erroCurto(e) }); continue; }
+    try { situacao = await pendenteIgual(r); } catch (e) { resultados.push(await falhar(r, e)); continue; }
     if (situacao === "igual") {
       await registro.trocar({ ...r, estado: "aceito", enviandoDesde: null }, "enviando");
     } else if (situacao === "sumiu") {
@@ -344,7 +365,7 @@ export async function enviarAceitos({ registro, github, enviar, agora = Date.now
 
   for (const r of await registro.listar(0)) {
     if (r.tipo !== "review" || r.estado !== "aceito" || r.aprovador) continue;
-    if (Number.isFinite(r.expira) && t >= r.expira) {
+    if (!Number.isFinite(r.expira) || t >= r.expira) {
       if (await registro.trocar({ ...r, estado: "expirado", decidido: r.decidido ?? t }, "aceito")) {
         resultados.push({ id: r.id, enviado: false, motivo: "expirado" });
       }
@@ -363,7 +384,7 @@ export async function enviarAceitos({ registro, github, enviar, agora = Date.now
         if (!pend || pend.id !== r.review.reviewId) situacao = "sumiu";
         else {
           const pendente = await github.comentariosDoPendente(r.review.slug, n, r.review.reviewId);
-          situacao = assinaturaDoPendente(pendente) === r.review.assinatura ? "ok" : "mudou";
+          situacao = assinaturaDoPendente(pendente) !== r.review.assinatura ? "mudou" : temSegredo(pendente, await segredosAgora()) ? "segredo" : "ok";
         }
       }
     } catch (e) {
@@ -371,7 +392,9 @@ export async function enviarAceitos({ registro, github, enviar, agora = Date.now
       continue;
     }
     if (situacao === "fechada") { resultados.push(await marcarUsado(r, "PR fechada", `A PR #${n} já foi fechada; não enviei.`)); continue; }
+    if (situacao === "sumiu" && r.falhas > 0) { resultados.push(await marcarUsado(r, "rascunho não existe mais", `O review da #${n} pode ter saído; confira na PR.`)); continue; }
     if (situacao === "sumiu") { resultados.push(await marcarUsado(r, "rascunho não existe mais", `O rascunho da #${n} não existe mais (enviado ou apagado no GitHub); não enviei.`)); continue; }
+    if (situacao === "segredo") { resultados.push(await marcarUsado(r, "rascunho com segredo", `O rascunho da #${n} tem um trecho que parece segredo; não enviei. Confira no GitHub.`)); continue; }
     if (situacao === "mudou") { resultados.push(await marcarUsado(r, "rascunho mudou no GitHub", `O rascunho da #${n} mudou no GitHub; não enviei. Envie por lá.`)); continue; }
     try {
       await github.enviarPendente(r.review.slug, n, r.review.reviewId);
@@ -402,12 +425,12 @@ export async function vigiarAbertos({ registro, github, enviar, agora = Date.now
       const n = r.review.numero;
       const pr = await github.lerPR(r.review.slug, n);
       if (pr.estado !== "OPEN") {
-        await registro.trocar({ ...r, estado: "expirado", decidido: t }, "pendente");
+        await registro.trocar({ ...r, estado: "expirado", decidido: t, motivo: "PR fechada" }, "pendente");
         continue;
       }
       const pend = await github.pendenteDe(r.review.slug, n, eu);
       if (!pend || pend.id !== r.review.reviewId) {
-        await registro.trocar({ ...r, estado: "expirado", decidido: t }, "pendente");
+        await registro.trocar({ ...r, estado: "expirado", decidido: t, motivo: "rascunho não existe mais" }, "pendente");
         continue;
       }
       if (pr.cabeca !== r.review.cabeca && !r.avisouMudanca) {

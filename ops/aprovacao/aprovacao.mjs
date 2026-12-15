@@ -572,6 +572,20 @@ export function fonteDeReview({ registro, entrada, texto = null, agora = Date.no
   };
 }
 
+// "manda" sem review pendente: se a vigia (ops/rotinas/review.mjs) encerrou o pedido há pouco porque o dono enviou ou apagou o
+// rascunho pelo GitHub, ou porque a PR fechou, o "manda" diz o porquê em vez de ficar mudo. Sem isso, segue como antes (null).
+const ENCERRADO_PELA_VIGIA_MS = 24 * 3600_000;
+async function porqueOReviewSumiu(registro, pessoa, agora) {
+  const achado = (await todas(registro, agora))
+    .filter((r) => r.tipo === "review" && r.estado === "expirado" && !r.aprovador && pessoaDaEntrada(r.agente ?? "") === pessoa
+      && (r.motivo === "PR fechada" || r.motivo === "rascunho não existe mais") && Number.isFinite(r.decidido) && agora - r.decidido <= ENCERRADO_PELA_VIGIA_MS)
+    .sort((a, b) => b.decidido - a.decidido)[0];
+  if (!achado) return null;
+  const n = numeroDoReview(achado);
+  const da = n === null ? "" : ` da #${n}`;
+  return achado.motivo === "PR fechada" ? `A PR${n === null ? "" : ` #${n}`} já foi fechada; não fiz nada.` : `Esse review${da} já foi enviado ou apagado no GitHub; não fiz nada.`;
+}
+
 // O `responder` do tratarMensagem (sim-no-canal.mjs) quando há fonte de review: as regras do review por cima de
 // responderNoCanal, que segue decidindo tudo o mais.
 //  - Resposta ao "Qual?" guardado (número da lista ou "não"): segue o módulo comum. Número fora da lista gasta a escolha e
@@ -594,7 +608,12 @@ export function responderComReview({ registro, entrada, agora = Date.now() }) {
     if (!decisao) return null;
     const review = fontes.find((f) => f.origem === "review");
     const reviews = review ? await review.candidatos() : [];
-    if (!reviews.length) return comum();
+    if (!reviews.length) {
+      const r = await comum();
+      if (r || !PALAVRA_DO_REVIEW.test(normalizar(texto))) return r;
+      const porque = await porqueOReviewSumiu(registro, pessoa, agora);
+      return porque ? { resposta: porque } : r;
+    }
     // Lista uma vez só; responderNoCanal recebe as fontes com a lista já feita.
     const outras = [];
     for (const f of fontes) if (f !== review) outras.push({ f, lista: await f.candidatos() });

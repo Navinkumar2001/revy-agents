@@ -1130,3 +1130,23 @@ test("4.2: nomeDoPedidoAberto: review vira 'o review da #N'; o resto vira a aç�
   assert.equal(nomeDoPedidoAberto({ tipo: "liberar", titulo: "Você quer mandar um e-mail para joao@x.com?" }), "mandar um e-mail para joao@x.com");
   assert.equal(nomeDoPedidoAberto({ titulo: "Você quer fechar a PR?" }), "fechar a PR");
 });
+
+test("4.3: 'manda' depois que a vigia encerrou o pedido diz o porquê e não fica mudo", async () => {
+  const casos = [
+    ["rascunho não existe mais", "Esse review da #530 já foi enviado ou apagado no GitHub; não fiz nada."],
+    ["PR fechada", "A PR #530 já foi fechada; não fiz nada."],
+  ];
+  for (const [motivo, esperado] of casos) {
+    const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+    const rev = { ...reviewAberto(530, T - 5000), estado: "expirado", motivo, decidido: T - 1000 };
+    await e.gravar(rev);
+    assert.equal(texto(await falar(e, { texto: "manda", escolhas: esc }, T)), esperado, motivo);
+    assert.equal((await e.ler(rev.id)).estado, "expirado");
+  }
+  // vencido pelo prazo (sem motivo) ou encerrado há mais de um dia: segue como antes
+  for (const extra of [{ motivo: undefined, decidido: T - 1000 }, { motivo: "PR fechada", decidido: T - 25 * 3600_000 }]) {
+    const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+    await e.gravar({ ...reviewAberto(530, T - 5000), estado: "expirado", ...extra });
+    assert.equal(await falar(e, { texto: "manda", escolhas: esc }, T), undefined);
+  }
+});
