@@ -21,7 +21,7 @@ const META = " \t\n;&|<>()";
 // fora de aspas; `til` para ~ fora de aspas no começo ou depois de = ou : (onde o bash troca pela pasta pessoal); `citada` quando alguma parte veio entre aspas ou escapada.
 function lerPalavra(t, i) {
   const ini = i;
-  let valor = "", citada = false, expande = false, glob = false, til = false;
+  let valor = "", citada = false, expande = false, glob = false, curinga = false, til = false;
   while (i < t.length) {
     const c = t[i];
     if (META.includes(c)) break;
@@ -50,10 +50,11 @@ function lerPalavra(t, i) {
     }
     if (c === "$" || c === "`") expande = true;
     if ("*?[{".includes(c)) glob = true;
+    if ("*?[".includes(c)) curinga = true;
     if (c === "~" && (valor === "" || /[=:]$/.test(valor))) til = true;
     valor += c; i++;
   }
-  return { palavra: { valor, cru: t.slice(ini, i), citada, expande, glob, til }, i };
+  return { palavra: { valor, cru: t.slice(ini, i), citada, expande, glob, curinga, til }, i };
 }
 
 const REDIRS = ["&>>", "&>", "<<<", "<<-", "<<", "<>", "<&", ">>", ">&", ">|", "<", ">"];
@@ -302,7 +303,7 @@ function classificarApi(cmd, args, alvo) {
   if (a.erro) return { r: pedir(`gh api com ${a.erro} que a rotina não conhece.`, "rodar gh api") };
   const ep = endpoint(a);
   if (!ep) return { r: pedir("gh api sem um endpoint só.", "rodar gh api") };
-  if (/:\/\/|^\/|\s/.test(ep) || a.hostname.length) return { r: pedir("gh api para outro endereço que não a API do GitHub.", "chamar outro endereço com o login do GitHub") };
+  if (/:\/\/|^\/|\s/.test(ep) || !a.hostname.every(hostPermitido)) return { r: pedir("gh api para outro endereço que não a API do GitHub.", "chamar outro endereço com o login do GitHub") };
   const rev = reviewPendente(cmd, a, alvo);
   if (rev.ok) return { r: passa("criar o review pendente"), heredoc: rev.heredoc };
   const metodo = (a.method.at(-1) ?? "").toUpperCase();
@@ -325,27 +326,37 @@ function classificarApi(cmd, args, alvo) {
 const GH_LEITURA = { pr: ["view", "diff", "checks", "list", "status"], issue: ["view", "list"], run: ["view", "list"], repo: ["view"] };
 const GH_ACAO = { "pr review": "enviar o review", "pr comment": "comentar na PR", "pr close": "fechar a PR", "pr edit": "editar a PR", "pr reopen": "reabrir a PR", "issue comment": "comentar na issue" };
 
-// Argumento do gh que leva a outro servidor: URL que não é do github.com, ou HOST/OWNER/REPO com outro host. O gh resolve
-// o nome e abre HTTPS nele, e o que vai no nome sai sem "sim" — revisão C3 (vence a exceção "URL dentro do gh" da regra 2).
-const URL_DO_GITHUB = /^https?:\/\/(?:www\.)?github\.com(?:[/?#]|$)/i;
-function outroServidor(v) {
-  for (const c of [v, ...candidatos(v).slice(1)]) {
-    if (/:\/\//.test(c) && !URL_DO_GITHUB.test(c)) return true;
-    const m = /^([^\s/]*\.[^\s/]*)\/[^\s/]+\/[^\s/]/.exec(c);
-    if (m && m[1].toLowerCase() !== "github.com") return true;
+// Para onde o gh vai: lista de permitidos (Ruling da rodada 2 da 2.2). Repositório só como OWNER/REPO,
+// github.com/OWNER/REPO ou https://github.com/OWNER/REPO(/pull/N). Qualquer outro argumento com /, @ ou : (URL de outro
+// host, forma scp git@host:o/r, HOST/OWNER/REPO) pede: o gh resolve o host e abre HTTPS nele, e o que vai no nome sai sem
+// "sim". Host só github.com. O `gh api` fica de fora: o endpoint vai sempre para api.github.com (ver classificarApi).
+const NOME_GH = String.raw`[A-Za-z0-9_.-]+`;
+const REPO_PERMITIDO = new RegExp(String.raw`^(?:(?:https://)?github\.com/)?${NOME_GH}/${NOME_GH}$|^https://github\.com/${NOME_GH}/${NOME_GH}/pull/\d+$`, "i");
+const repoPermitido = (v) => REPO_PERMITIDO.test(v) && !v.includes("..");
+const hostPermitido = (v) => /^github\.com$/i.test(v ?? "");
+const M_SERVIDOR = "gh apontado para outro servidor ou repositório fora do formato OWNER/REPO: pede o sim do dono.";
+
+function destinoDoGhPermitido(args) {
+  for (let k = 0; k < args.length; k++) {
+    const a = args[k];
+    if (a === "-R" || a === "--repo") { if (!repoPermitido(args[k + 1] ?? "")) return false; k++; continue; }
+    if (/^-R./.test(a)) { if (!repoPermitido(a.slice(2))) return false; continue; }
+    if (a === "--hostname") { if (!hostPermitido(args[k + 1])) return false; k++; continue; }
+    const eq = a.startsWith("--") ? a.indexOf("=") : -1;
+    if (eq > 0) {
+      const [op, v] = [a.slice(0, eq), a.slice(eq + 1)];
+      if (op === "--repo" ? !repoPermitido(v) : op === "--hostname" ? !hostPermitido(v) : (/[/@:]/.test(v) && !repoPermitido(v))) return false;
+      continue;
+    }
+    if (!a.startsWith("-") && /[/@:]/.test(a) && !repoPermitido(a)) return false;
   }
-  return false;
+  return true;
 }
 
 function classificarGh(cmd, alvo) {
   const args = cmd.palavras.slice(1).map((w) => w.valor);
-  if (args.some(outroServidor)) return { r: pedir("gh apontado para outro servidor: pede o sim do dono.", "chamar outro endereço com o login do GitHub") };
   const [sub, sub2] = posicionais(args);
-  if (args.some((a) => a === "--hostname" || a.startsWith("--hostname="))) return { r: pedir("gh com --hostname fala com outro servidor.", "chamar outro endereço com o login do GitHub") };
-  for (let k = 0; k < args.length; k++) {
-    const v = args[k] === "-R" || args[k] === "--repo" ? args[k + 1] : /^--repo=/.test(args[k]) ? args[k].slice(7) : /^-R./.test(args[k]) ? args[k].slice(2) : null;
-    if (v != null && v.split("/").length !== 2) return { r: pedir("gh com repositório em outro servidor.", "chamar outro endereço com o login do GitHub") };
-  }
+  if (args[0] !== "api" && !destinoDoGhPermitido(args)) return { r: pedir(M_SERVIDOR, "chamar outro endereço com o login do GitHub") };
   if (sub === "api") return args[0] === "api" ? classificarApi(cmd, args.slice(1), alvo) : { r: pedir("gh com opção antes de api.", "rodar gh api") };
   if (sub === "search" && sub2) return { r: passa("buscar no GitHub") };
   if (sub && sub2 && GH_LEITURA[sub]?.includes(sub2)) return { r: passa("ler o GitHub") };
@@ -360,7 +371,30 @@ const REDE = new Set(["curl", "wget", "nc", "ncat", "netcat", "socat", "telnet",
 const SENSIVEL = /(^|[\\/=:@])(?:\.env(?:\.[^\\/]*)?|\.ssh|\.gnupg|\.claude|\.claude-contas|\.config|\.netrc|\.git-credentials|\.npmrc|\.pgpass|\.aws|\.docker|\.kube)(?=[\\/]|$)|^\/(?:etc|root|run|var|sys|dev)(?=[\\/]|$)|^\/dev\//;
 const URL = /https?:\/\//i;
 const LEITURA = new Set(["ls", "cat", "head", "tail", "wc", "grep", "rg", "find", "sed", "git", "echo", "pwd"]);
-const FIND_ACAO = /^-(?:exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/;
+// find: só predicados de busca e de saída na tela; o resto (-exec, -delete, -fprint, -fls, -files0-from, -D...) pede.
+const FIND_COM_VALOR = new Set(["-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-regextype", "-type", "-xtype",
+  "-maxdepth", "-mindepth", "-size", "-mtime", "-mmin", "-atime", "-amin", "-ctime", "-cmin", "-newer", "-perm", "-user", "-group", "-uid", "-gid",
+  "-links", "-inum", "-samefile", "-printf"]);
+const FIND_SEM_VALOR = new Set(["-print", "-print0", "-prune", "-empty", "-not", "!", "-a", "-o", "-and", "-or", "(", ")", "-depth", "-readable",
+  "-writable", "-executable", "-true", "-false", "-nouser", "-nogroup", "-ls", "-quit"]);
+function findSoLe(args) {
+  let k = 0;
+  while (k < args.length && /^-(?:[HLP]|O\d*)$/.test(args[k])) k++;
+  while (k < args.length && !/^[-(!)]/.test(args[k])) k++;
+  for (; k < args.length; k++) {
+    if (FIND_COM_VALOR.has(args[k])) { if (++k >= args.length) return false; continue; }
+    if (!FIND_SEM_VALOR.has(args[k])) return false;
+  }
+  return true;
+}
+
+// Opções de cat/head/tail/wc: lista de permitidos (`wc --files0-from` e suas abreviações ficam de fora).
+const OPCOES = {
+  cat: /^(?:-[AbeEnstTuv]+|--(?:number|number-nonblank|show-all|show-ends|show-tabs|squeeze-blank|show-nonprinting))$/,
+  head: /^(?:-\d+|-[nc](?:[+-]?\d+[a-zA-Z]*)?|-[qvz]+|--(?:lines|bytes)(?:=[+-]?\d+[a-zA-Z]*)?|--(?:quiet|silent|verbose|zero-terminated))$/,
+  wc: /^(?:-[lcwmL]+|--(?:lines|bytes|words|chars|max-line-length))$/,
+};
+OPCOES.tail = OPCOES.head;
 const GIT_LEITURA = new Set(["log", "show", "diff", "status", "blame", "ls-files", "rev-parse", "cat-file"]);
 const GIT_PERIGO = /^(?:--no-index|--contents(?:=|$)|--output|--ext-diff|--textconv|-o$|--exec|--upload-pack|--receive-pack|--config-env)/;
 const SED_ENDERECO = String.raw`(?:\d+(?:~\d+)?|\$|\/(?:[^\/\\]|\\.)*\/I?)`;
@@ -461,7 +495,6 @@ function classificarGit(ws, cwd) {
   return passa();
 }
 
-const COM_FIM_DE_OPCOES = new Set(["ls", "cat", "head", "tail", "wc", "grep", "rg", "sed", "git"]);
 
 function classificarLocal(cmd, ctx) {
   const ws = cmd.palavras.map((w) => w.valor);
@@ -470,15 +503,11 @@ function classificarLocal(cmd, ctx) {
   if (INTERPRETADOR.test(nome)) return pedir(`${nome} roda código que a rotina não lê: pede o sim do dono.`, `rodar ${nome}`);
   if (REDE.has(nome)) return pedir(`${nome} fala com a internet: pede o sim do dono.`, `rodar ${nome}`);
   if (!LEITURA.has(nome)) return pedir(`${nome} não está na lista de leitura da rotina: pede o sim do dono.`, `rodar ${nome}`);
-  // Curinga que pode virar opção (arquivo chamado `-exec` ou `--pre=sh` no cwd): pede, salvo depois de `--` — revisão I1.
-  const fim = COM_FIM_DE_OPCOES.has(nome) ? cmd.palavras.findIndex((w, k) => k > 0 && w.valor === "--" && !w.glob) : -1;
-  for (const [k, w] of cmd.palavras.entries()) {
-    if (k === 0 || !w.glob) continue;
-    if (nome === "find" || (/^[-*?[]/.test(w.valor) && (fim < 0 || k < fim))) return pedir("curinga que pode virar opção do comando: pede o sim do dono.", `rodar ${nome}`);
-    // `.*` casa com `..` no bash sem globskipdots (antes do 5.2): `grep -r x .*` sobe para a pasta de cima.
-    if (/(^|\/)\.[*?[]/.test(w.valor)) return pedir("curinga que pode casar com .. (pasta de cima): pede o sim do dono.", `rodar ${nome}`);
+  if (nome === "find" && !findSoLe(args)) return pedir("find só com predicados de busca: -exec, -delete, -fprint e outros pedem o sim do dono.", "rodar find");
+  if (OPCOES[nome]) {
+    const op = args.find((a, k) => a.startsWith("-") && a !== "-" && a !== "--" && !OPCOES[nome].test(a) && !(/^-[nc]$|^--(?:lines|bytes)$/.test(args[k - 1] ?? "") && OPCOES[nome] === OPCOES.head));
+    if (op) return pedir(`${nome} ${op} não está na lista de opções da rotina: pede o sim do dono.`, `rodar ${nome}`);
   }
-  if (nome === "find" && args.some((a) => FIND_ACAO.test(a))) return pedir("find com -exec, -delete ou -fprint roda ou grava: pede o sim do dono.", "rodar find");
   if (nome === "rg" && args.some((a) => /^--(?:pre|hostname-bin)/.test(a))) return pedir("rg com --pre ou --hostname-bin roda programa: pede o sim do dono.", "rodar rg");
   const doSed = nome === "sed" ? sedSoLe(args) : null;
   if (nome === "sed" && !doSed) return pedir("sed só passa como sed -n com p: este pode gravar ou rodar.", "rodar sed");
@@ -520,6 +549,9 @@ function classificarSimples(cmd, alvo, ctx) {
   // O que o bash troca antes de o comando ver e o leitor não modela: pede.
   if (ws[0].glob || ws[0].til) return { r: pedir("curinga ou ~ no nome do programa: pede o sim do dono.", `rodar ${nome}`) };
   if (ws.some((w) => w.til)) return { r: pedir("~ vira a pasta pessoal do servidor: pede o sim do dono.", "ler a pasta pessoal do servidor") };
+  // Curinga fora de aspas (* ? [) vira o que houver na pasta, inclusive nome de opção (`--pre=sh`, `-exec`) ou `..`;
+  // `--` não protege porque pode ser valor de opção (`rg -e -- *`) — revisão I1, Ruling da rodada 2.
+  if (ws.some((w) => w.curinga)) return { r: pedir("curinga fora de aspas: pede o sim do dono.", `rodar ${nome}`) };
   if (ws.some((w) => w.glob && CHAVES.test(semAspas(w.cru)))) return { r: pedir("chaves { } fora de aspas viram várias palavras: pede o sim do dono.", `rodar ${nome}`) };
   if (ws.some((w) => /\/dev\/(?:tcp|udp)\//.test(w.valor))) return { r: pedir("/dev/tcp abre conexão de rede: pede o sim do dono.", "abrir conexão de rede") };
   if (cmd.heredocs.some((h) => !h.citado)) return { r: pedir("heredoc sem aspas expande variável e subcomando.", `rodar ${nome}`) };
