@@ -16,6 +16,8 @@ export const VALIDADE_ATRASADOS_MS = 24 * 3600_000;
 // (Reexportado de GUARDA_MS no topo.)
 // A escolha do "qual?" vem do módulo comum (escolha-do-sim.mjs): um lugar só.
 export const ESCOLHA_MS = VALIDADE_ESCOLHA_MS;
+// "sim"/"não" solto só decide o review até este tempo depois do aviso dele ao dono (avisadoAoDono); "manda" depois disso pede confirmação.
+export const REVIEW_EM_PAUTA_MS = 30 * 60_000;
 export const TEMPO_MAX_CLAUDE_MS = 30 * 60_000;
 export const MAX_DIFF_BYTES = 300_000;
 export const MAX_ARQUIVOS_CABECA = 30;

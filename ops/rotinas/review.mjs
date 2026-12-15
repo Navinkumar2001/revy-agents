@@ -7,7 +7,7 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import { dentroDeEstado, gravarAtomico, lerJson } from "../comum/util.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { repoValido } from "../esteira/config.mjs";
-import { assinaturaDoPendente, pedidoDeReview } from "../aprovacao/aprovacao.mjs";
+import { assinaturaDoPendente, marcarAvisadoAoDono, pedidoDeReview } from "../aprovacao/aprovacao.mjs";
 import { MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO } from "./constantes.mjs";
 import { REF_VALIDA } from "./github.mjs";
 
@@ -139,6 +139,13 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
     if (ok === false) throw new Error("o aviso ao dono não saiu");
   }
 
+  // A hora em que o aviso saiu fica no pedido: o "sim"/"não" solto só vale para o review logo depois dela
+  // (REVIEW_EM_PAUTA_MS, ops/aprovacao/aprovacao.mjs). Sem a marca, só o "manda" com confirmação o decide: falhar aqui não
+  // falha a entrega, que reenviaria o aviso.
+  async function marcarAviso(registro, pedido) {
+    try { if (registro?.trocar && pedido?.id) await marcarAvisadoAoDono(registro, pedido, agora()); } catch { /* fica sem a marca */ }
+  }
+
   // Lê o pendente que a execução deixou e avisa o dono. Sem pendente: o texto final, cortado.
   async function entregar(ctx, estado, resultado) {
     const { repo, numero, autor, url } = estado;
@@ -163,11 +170,13 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
     const aviso = avisoDoReview({ numero, autor, url, corpo: limpar(ctx, typeof corpo === "string" ? corpo : ""), comentarios: lista, rodape: RODAPE_DO_AVISO });
     const registro = registroFixo ?? ctx.registro;
     if (!registro?.gravar) throw new Error("sem registro para guardar o pedido do review");
-    await registro.gravar(pedidoDeReview({
+    const pedido = pedidoDeReview({
       cron: ctx.cron, pessoa: ctx.pessoa, slug: repo, numero, autor, url, reviewId: pend.id, cabeca: estado.cabeca,
       assinatura, comentarios: lista, texto: limpar(ctx, aviso),
-    }, agora()));
+    }, agora());
+    await registro.gravar(pedido);
     await enviar(ctx, aviso);
+    await marcarAviso(registro, pedido);
   }
 
   // A cabeça como dado: pr.diff e arquivos/<caminho> com o conteúdo na cabeça da PR, dentro dos tetos.
@@ -233,6 +242,7 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
           // Mesma cabeça e mesmo rascunho: é a reexecução de um aviso que não saiu. Reenvia o aviso gravado, sem outro pedido.
           const mesmo = aberto !== true && aberto.review?.cabeca === pr.cabeca && aberto.review?.reviewId === pend.id && typeof aberto.texto === "string" && aberto.texto;
           await enviar(ctx, mesmo || `A PR #${numero} mudou depois do rascunho; o rascunho anterior ainda não foi enviado.`);
+          if (mesmo) await marcarAviso(registroFixo ?? ctx.registro, aberto);
           return { pular: { estado: "feito", motivo: "rascunho anterior ainda não enviado", entregue: true } };
         }
         // A5: reexecução (o painel caiu depois de o claude criar o pendente): o pendente é nosso, o modelo não roda de

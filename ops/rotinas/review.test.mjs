@@ -326,6 +326,8 @@ test("reexecução depois de um aviso que não saiu: reenvia o aviso gravado, se
   const prep = await e.preparar(a.ctx);
   await assert.rejects(e.depois(a.ctx, prep.estado, { texto: "x" }), /aviso/);
   assert.equal((await a.ctx.registro.listar(0)).length, 1);
+  // Aviso que não saiu não marca: o "sim" solto não vale para um review que o dono não viu.
+  assert.equal((await a.ctx.registro.listar(0))[0].avisadoAoDono, undefined);
   const texto = (await a.ctx.registro.listar(0))[0].texto;
   const enviados = [];
   const b = contexto(t, { github, tentativas: 2 });
@@ -336,6 +338,7 @@ test("reexecução depois de um aviso que não saiu: reenvia o aviso gravado, se
   assert.deepEqual(enviados, [texto]);
   assert.doesNotMatch(enviados[0], /mudou depois/);
   assert.equal((await a.ctx.registro.listar(0)).length, 1);
+  assert.ok(Number.isFinite((await a.ctx.registro.listar(0))[0].avisadoAoDono), "o reenvio marca o aviso");
 });
 
 test("pedido de review expirado não bloqueia o caso (a)", async (t) => {
@@ -644,7 +647,7 @@ test("depois do review: grava o pedido e o aviso termina em 'Responda manda para
   const review = { corpo: "Looks fine.", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice." }] };
   const github = falsoGitHub({ pendentes: [null, { id: 77, commit: SHA }], review });
   const { ctx, enviados } = contexto(t, { github });
-  const e = entrega();
+  const e = entrega({ agora: () => 5000 });
   const prep = await e.preparar(ctx);
   await e.depois(ctx, prep.estado, { texto: "src/a.ts:1 Nice." });
   assert.equal(enviados.length, 1);
@@ -663,6 +666,8 @@ test("depois do review: grava o pedido e o aviso termina em 'Responda manda para
   assert.equal(p.review.assinatura, assinaturaDoPendente(review));
   assert.equal(p.texto, enviados[0]);
   assert.equal(p.expira - p.criado, VALIDADE_REVIEW_MS);
+  // I2: a hora do aviso fica no pedido; o "sim" solto só vale para o review até REVIEW_EM_PAUTA_MS depois dela.
+  assert.equal(p.avisadoAoDono, 5000);
 });
 
 test("caso (a): pedido de review pendente da mesma PR não roda nem grava outro", async (t) => {

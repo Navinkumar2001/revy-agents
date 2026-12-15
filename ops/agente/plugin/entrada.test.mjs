@@ -13,13 +13,14 @@ import { pedidoDeReview } from "../../aprovacao/aprovacao.mjs";
 
 const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agente", "plugin", "index.js")).href;
 
-function rodar(t, passos, agentes, extra = {}) {
+function rodar(t, passos, agentes, extra = {}, cliente = null) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-entrada-"));
   t.after(() => rmSync(ws, { recursive: true, force: true }));
   mkdirSync(join(ws, "config"), { recursive: true });
   mkdirSync(join(ws, "estado-perfil"), { recursive: true });
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true }, bia: {} }));
   if (agentes) writeFileSync(join(ws, "config", "agentes.json"), JSON.stringify({ agentes }));
+  if (cliente) writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify(cliente));
   const script = `
     const handlers = {};
     const api = { on(n, f) { (handlers[n] ??= []).push(f); }, logger: { error() {}, warn() {} } };
@@ -67,17 +68,28 @@ test("Telegram: a entrada de um agente com esteira recebe a nota que aponta para
   assert.equal(r[2], null);
 });
 
-test("4.2: no Telegram do dono, 'manda' com um review aberto responde que está enviando e aceita o pedido", { skip: semBanco }, async (t) => {
+test("4.2: no Telegram do dono, 'manda' com um review avisado responde que está enviando e aceita o pedido; com o módulo desligado, não", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const agora = Date.now();
-  const rev = pedidoDeReview({
+  const novo = () => ({ ...pedidoDeReview({
     cron: { id: "r1" }, pessoa: "dono1", slug: "acme/app", numero: 530, autor: "ana",
     url: "https://github.com/acme/app/pull/530", reviewId: 41, cabeca: "a".repeat(40), assinatura: "b",
     comentarios: [{ caminho: "src/a.ts", linha: 12, texto: "x" }], texto: "aviso",
-  }, agora - 1000);
-  await banco.consultar("insert into aprovacoes (id, agente, estado, criado, dados) values ($1, $2, $3, $4, $5)", [rev.id, rev.agente, rev.estado, rev.criado, JSON.stringify(rev)]);
+  }, agora - 1000), avisadoAoDono: agora - 1000 });
+  const gravar = async (r) => banco.consultar("insert into aprovacoes (id, agente, estado, criado, dados) values ($1, $2, $3, $4, $5)", [r.id, r.agente, r.estado, r.criado, JSON.stringify(r)]);
+  const estadoDe = async (r) => (await banco.consultar("select estado from aprovacoes where id = $1", [r.id])).rows[0].estado;
+  const env = { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema };
   const ctx = { agentId: "dono1", channel: "telegram", sessionKey: "agent:dono1:telegram:direct:555", sessionId: "s-tg" };
-  const r = rodar(t, [["before_agent_reply", ctx, { cleanedBody: "manda" }]], undefined, { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema });
-  assert.deepEqual(r[0], { handled: true, reply: { text: "Enviando o review da #530. Te aviso quando sair." } });
-  assert.equal((await banco.consultar("select estado from aprovacoes where id = $1", [rev.id])).rows[0].estado, "aceito");
+  const desligado = novo();
+  await gravar(desligado);
+  assert.deepEqual(rodar(t, [["before_agent_reply", ctx, { cleanedBody: "manda" }]], undefined, env), [null]);
+  assert.equal(await estadoDe(desligado), "pendente");
+  await banco.consultar("delete from aprovacoes where id = $1", [desligado.id]);
+  const rev = novo();
+  await gravar(rev);
+  const ligado = { modulos: { rotinasEvento: true } };
+  // Rotina (jobId) não decide nada; a conversa do dono, sim.
+  const r = rodar(t, [["before_agent_reply", { ...ctx, jobId: "j1" }, { cleanedBody: "manda" }], ["before_agent_reply", ctx, { cleanedBody: "manda" }]], undefined, env, ligado);
+  assert.deepEqual(r, [null, { handled: true, reply: { text: "Enviando o review da #530. Te aviso quando sair." } }]);
+  assert.equal(await estadoDe(rev), "aceito");
 });

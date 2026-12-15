@@ -143,6 +143,10 @@ test("PR com review pedido, de ponta a ponta", { timeout: 120_000 }, async (t) =
   assert.deepEqual(enviados[0].opcoes, { cru: true });
   assert.match(aviso, /^PR #7 de ana: 1 comentário\nResumo: Looks fine overall\.\n- src\/a\.ts:1 .+\nhttps:\/\/github\.com\/acme\/app\/pull\/7\n/);
   assert.ok(aviso.endsWith(RODAPE_DO_AVISO));
+  // O pedido do review guarda a hora do aviso (o "sim" solto só vale logo depois dela).
+  const pedidos = (await registro.listar(0)).filter((r) => r.tipo === "review");
+  assert.equal(pedidos.length, 1);
+  assert.ok(Number.isFinite(pedidos[0].avisadoAoDono), JSON.stringify(pedidos[0]));
   // item feito, pastas apagadas
   const fim = (await fila.ultimas("r1", 5))[0];
   assert.equal(fim.estado, "feito", JSON.stringify(fim));
