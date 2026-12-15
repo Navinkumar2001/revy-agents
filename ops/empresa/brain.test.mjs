@@ -2073,6 +2073,23 @@ test("MCP recusou_skill: recusa recente pelo recusar não duplica; recusa antiga
   }
 });
 
+test("recusar pelo botão do cartão (motivo da conversa, painel) anota uma linha só, e a tool depois dele não duplica", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  ligarGuardarSkill(r);
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
+  const p = await proporSkill(r, skillCom("enviar-orcamento", { pessoa: "ana", conversa: CONV_ANA, sessao: SESSAO_UUID }));
+  await recusar(r, p.id, { por: "ana", motivo: "recusada na conversa" });
+  const linhas = () => memoriaDe(r, "ana").split("\n").filter((l) => l.includes("Não quer guardar como skill"));
+  assert.equal(linhas().length, 1);
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("recusou_skill", { tarefa: "orçamento de cliente", conversa: CONV_ANA, sessao: SESSAO_UUID });
+    assert.equal(res.erro, false, res.texto);
+    assert.equal(linhas().length, 1);
+  } finally { s.fechar(); }
+});
+
 test("MCP dono: propor_cron agenda na hora, sem ação com efeito liberada", { skip: semBanco }, async (t) => {
   const { r, env } = await raizComBanco(t);
   soDono(r);

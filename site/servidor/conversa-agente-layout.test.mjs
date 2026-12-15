@@ -2348,6 +2348,7 @@ const proposta = (extra = {}) => ({ id: 'sk1', nome: 'ata-de-reuniao', quando: '
 const comSkills = (skills) => async (p) => {
   await p.route('**/api/fila/skills?*', (rota) => rota.fulfill({ json: { skills } }));
   await p.route('**/api/fila/aprovar', (rota) => rota.fulfill({ json: { ok: true } }));
+  await p.route('**/api/fila/recusar', (rota) => rota.fulfill({ json: { ok: true } }));
 };
 
 test('skill proposta: cartão depois da fala do agente, conteúdo só como texto, Aprovar guarda e Ajustar escreve na caixa sem enviar', sem, async (t) => {
@@ -2373,6 +2374,17 @@ test('skill proposta: cartão depois da fala do agente, conteúdo só como texto
   await cartao.getByRole('button', { name: 'Aprovar' }).click();
   await r.p.getByText('Skill guardada · vale para todos os agentes').waitFor();
   assert.deepEqual(r.posts.find((x) => x.url === '/api/fila/aprovar').corpo, { id: 'sk1' });
+  assert.equal(await r.p.locator('section.cv-skill button').count(), 0);
+});
+
+test('skill proposta: Não guardar manda o motivo da conversa e o cartão vira o aviso de não guardada', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(10)}`, { guardarSkill: true, preparar: comSkills([proposta()]) });
+  const cartao = r.p.locator('section.cv-skill');
+  await cartao.waitFor();
+  await cartao.getByRole('button', { name: 'Não guardar' }).click();
+  await r.p.getByText('Não guardada · ata-de-reuniao').waitFor();
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/fila/recusar').corpo, { id: 'sk1', motivo: 'recusada na conversa' });
+  assert.equal(r.posts.some((x) => x.url === '/api/fila/aprovar'), false);
   assert.equal(await r.p.locator('section.cv-skill button').count(), 0);
 });
 

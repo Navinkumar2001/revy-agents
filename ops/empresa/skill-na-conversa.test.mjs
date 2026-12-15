@@ -59,7 +59,7 @@ test("sessaoValida: uuid ou nada", () => {
 
 test("texto da proposta: dono aprova ali; colaborador espera o dono; nos dois, nada gravado", () => {
   const p = { id: "abc-123456", nome: "relatorio" };
-  assert.match(textoDaPropostaNaConversa(p, { dono: true }), /relatorio.*aprovar aqui na conversa.*Nada foi gravado/s);
+  assert.match(textoDaPropostaNaConversa(p, { dono: true }), /relatorio.*aprovar aqui na conversa.*Nada foi gravado.*Não guardar.*responde "não"/s);
   assert.match(textoDaPropostaNaConversa(p, { dono: false }), /dono.*Nada foi gravado/s);
 });
 

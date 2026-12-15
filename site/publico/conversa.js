@@ -992,18 +992,26 @@ function cartaoDeSkill(s) {
   card.append(elemento('div', 'Proposta de skill', 'cv-skill-topo'), elemento('div', s.nome, 'cv-skill-nome'), quando, pre);
   if (s.estado !== 'pendente') return card;
   if (!s.podeAprovar) { card.append(elemento('p', 'Enviada ao dono para aprovar.', 'cv-skill-dica')); return card; }
-  const pe = elemento('div', undefined, 'cv-skill-pe'), aprovar = elemento('button', 'Aprovar', 'cv-skill-sim'), ajustar = elemento('button', 'Ajustar', 'cv-skill-nao');
-  for (const b of [aprovar, ajustar]) b.type = 'button';
+  const pe = elemento('div', undefined, 'cv-skill-pe'), aprovar = elemento('button', 'Aprovar', 'cv-skill-sim'), ajustar = elemento('button', 'Ajustar', 'cv-skill-nao'), recusar = elemento('button', 'Não guardar', 'cv-skill-nao');
+  for (const b of [aprovar, ajustar, recusar]) b.type = 'button';
   const aviso = elemento('p', undefined, 'cv-skill-aviso'); aviso.setAttribute('role', 'status');
   aprovar.addEventListener('click', () => aprovarSkill(card, s));
   ajustar.addEventListener('click', () => { $('pedido').value = `Ajuste na skill ${s.nome}: `; controles(); $('pedido').focus(); $('pedido').setSelectionRange($('pedido').value.length, $('pedido').value.length); });
-  pe.append(aprovar, ajustar); card.append(pe, aviso);
+  recusar.addEventListener('click', () => recusarSkill(card, s));
+  pe.append(aprovar, ajustar, recusar); card.append(pe, aviso);
   return card;
 }
 async function aprovarSkill(card, s) {
   const botoes = [...card.querySelectorAll('button')], aviso = card.querySelector('.cv-skill-aviso');
   botoes.forEach(b => { b.disabled = true; }); aviso.textContent = '';
   try { await pedir('/api/fila/aprovar', { id: s.id }); card.replaceWith(cartaoDeSkill({ ...s, estado: 'aprovada' })); }
+  catch (e) { aviso.textContent = e.message; botoes.forEach(b => { b.disabled = false; }); }
+}
+// O motivo fixo é o que o servidor e a tool recusou_skill reconhecem como o "não" dado na conversa: anota uma linha só.
+async function recusarSkill(card, s) {
+  const botoes = [...card.querySelectorAll('button')], aviso = card.querySelector('.cv-skill-aviso');
+  botoes.forEach(b => { b.disabled = true; }); aviso.textContent = '';
+  try { await pedir('/api/fila/recusar', { id: s.id, motivo: 'recusada na conversa' }); card.replaceWith(cartaoDeSkill({ ...s, estado: 'recusada' })); }
   catch (e) { aviso.textContent = e.message; botoes.forEach(b => { b.disabled = false; }); }
 }
 function agendarSkills() { if (!skillsLigado || skillsAgendadas) return; skillsAgendadas = true; setTimeout(hidratarSkills, 0); }

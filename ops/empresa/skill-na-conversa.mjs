@@ -37,7 +37,7 @@ export const sessaoValida = (sessao) => sessao == null || (typeof sessao === "st
 
 export function textoDaPropostaNaConversa(p, { dono }) {
   return dono
-    ? `Proposta ${p.id} da skill ${p.nome} pronta: a pessoa vê o texto inteiro e pode aprovar aqui na conversa. Nada foi gravado ainda. Para ajustar, chame propor_skill de novo com o mesmo nome.`
+    ? `Proposta ${p.id} da skill ${p.nome} pronta: a pessoa vê o texto inteiro e pode aprovar aqui na conversa. Nada foi gravado ainda. Para ajustar, chame propor_skill de novo com o mesmo nome. Para recusar: no painel, o botão "Não guardar" do cartão; no Telegram, a pessoa responde "não".`
     : `Proposta ${p.id} da skill ${p.nome} enviada ao dono para aprovação; a pessoa vê o texto aqui na conversa. Nada foi gravado ainda.`;
 }
 

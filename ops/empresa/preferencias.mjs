@@ -85,7 +85,7 @@ export function aprender({ raiz, pessoa, entrada, texto, vale, agora = Date.now(
 
 // Controle, quebras de linha, direção do texto e invisíveis: o texto vem do modelo (nome/quando da skill) e vai para uma
 // linha de MEMORY.md, onde uma segunda linha "- data: fato" seria memória forjada.
-const SUJEIRA = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+const SUJEIRA = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/gu;
 export const PREFIXO_RECUSA_SKILL = "Não quer guardar como skill: ";
 
 // A pessoa recusou uma skill proposta na conversa: vira uma linha na memória dela, para o agente não oferecer de novo algo
@@ -109,6 +109,9 @@ export function anotarRecusaDeSkill({ raiz, pessoa, texto, agora = Date.now() })
     const linhas = linhasDe(raiz, rel);
     const vivos = vivas(linhas);
     if (vivos.some((f) => chave(f.texto) === chave(limpo))) return limpo;
+    // No máximo 3 recusas por dia: um modelo induzido não enche a memória com tarefas inventadas.
+    const hoje = diaDe(agora);
+    if (vivos.filter((f) => f.data === hoje && f.texto.startsWith(PREFIXO_RECUSA_SKILL)).length >= 3) return null;
     if (vivos.length >= MAX_VIVAS) return null;
     const base = existsSync(abs) ? linhas.slice() : [...CABECALHO.trimEnd().split("\n"), ""];
     while (existsSync(abs) && base.at(-1) === "") base.pop();
