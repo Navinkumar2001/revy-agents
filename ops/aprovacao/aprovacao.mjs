@@ -18,6 +18,7 @@ import { donoDe } from "../pessoas/pessoa.mjs";
 import { ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { cartaoDoEnvio } from "../conexoes/whatsapp-pessoal/envio.mjs";
 import { MAX_TEXTO_COMENTARIO, VALIDADE_REVIEW_MS } from "../rotinas/constantes.mjs";
+import { limpo, responderNoCanal, escolhas as escolhasDoSim } from "./escolha-do-sim.mjs";
 
 export const VALIDADE_MS = 30 * 60 * 1000;
 // Depois do "sim", o agente tem este prazo para refazer a chamada.
@@ -476,7 +477,8 @@ export async function vencerPedidosDoHook(registro, rotinas, agora = Date.now())
 // com o bot de um agente (entrada pessoa--agente), só o pedido de rotina dessa mesma entrada: o "sim" ali não decide o da Revy.
 export async function alvoDoSim(registro, agente, chave, agora = Date.now(), texto = null) {
   const pessoa = pessoaDaEntrada(agente ?? "");
-  const abertos = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && !r.aprovador);
+  // O pedido de review (rotina por evento) só o "manda" do escolha-do-sim decide (4.2): nunca este caminho genérico.
+  const abertos = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && !r.aprovador && r.tipo !== "review");
   const daConversa = abertos.filter((r) => (r.agente === agente && r.chave === chave) || (r.conversa && r.conversa === chave && pessoaDaEntrada(r.agente ?? "") === pessoa));
   // Pedido de mensagem do WhatsApp pessoal: com outro aberto na conversa, ou vindo de rotina, o "sim" escrito não diz qual. Só o painel decide.
   if (daConversa.length > 1 && daConversa.at(-1).envio) return null;
@@ -493,6 +495,83 @@ export async function alvoDoSim(registro, agente, chave, agora = Date.now(), tex
     if (daPessoa.length !== 1) return null;
   }
   return alvo;
+}
+
+// O nome do pedido na pergunta "Qual?" (escolha-do-sim.mjs): o review pelo número da PR; o resto pela ação do título.
+export function nomeDoPedidoAberto(r) {
+  if (r?.tipo !== "review") return acaoDoTitulo(r?.titulo);
+  const n = Number.isInteger(r?.review?.numero) ? r.review.numero : Number(/#(\d+)/.exec(String(r?.titulo ?? ""))?.[1]);
+  return Number.isInteger(n) && n >= 1 ? `o review da #${n}` : acaoDoTitulo(r?.titulo);
+}
+
+// Fonte dos pedidos de ação para o "qual?" do "sim" (escolha-do-sim.mjs). Dá no máximo um pedido, o mesmo que `alvoDoSim`
+// daria hoje; `executar` decide pelo id (a decisão reconfere dono, estado e validade) e avisa `aoDecidir` com o resultado.
+export function fonteDeAprovacoes({ registro, entrada, chave, escolhas: esc, texto = null, aoDecidir = async () => {}, agora = Date.now() }) {
+  return {
+    origem: "aprovacao",
+    async candidatos() {
+      const r = await alvoDoSim(registro, entrada, chave, agora, texto);
+      return r ? [{ id: r.id, origem: "aprovacao", rotulo: acaoDoTitulo(r.titulo), criado: r.criado }] : [];
+    },
+    async executar(c, decisao, { porEscolha = false } = {}) {
+      const d = await decidir(registro, { id: c.id, agente: entrada, decisao }, agora);
+      if (porEscolha && !d.erro && esc?.notar) {
+        const rotulo = limpo(c.rotulo);
+        esc.notar(chave, decisao === "aceitar"
+          ? `A pessoa escolheu pelo número e aprovou: ${rotulo}. Refaça exatamente a mesma chamada que foi barrada, com os mesmos parâmetros.`
+          : `A pessoa escolheu pelo número e recusou: ${rotulo}. Pergunte o que mudar.`);
+      }
+      await aoDecidir(d);
+      return undefined;
+    },
+  };
+}
+
+// Fonte do pedido de review da rotina por evento (tipo:"review", ops/rotinas/review.mjs) para o "manda" e o "qual?".
+// Os candidatos são os reviews pendentes da pessoa (sem aprovador); quem decide é a entrada dela, e o painel segue pelo id.
+export function fonteDeReview({ registro, entrada, agora = Date.now() }) {
+  const pessoa = pessoaDaEntrada(entrada ?? "");
+  return {
+    origem: "review",
+    async candidatos() {
+      return (await todas(registro, agora))
+        .filter((r) => r.tipo === "review" && r.estado === "pendente" && !r.aprovador && pessoaDaEntrada(r.agente ?? "") === pessoa)
+        .map((r) => ({ id: r.id, origem: "review", rotulo: nomeDoPedidoAberto(r), criado: r.criado }));
+    },
+    async executar(c, decisao) {
+      const d = await decidir(registro, { id: c.id, agente: entrada, decisao }, agora);
+      if (d.erro) return { resposta: d.erro };
+      const n = Number.isInteger(d.aprovacao?.review?.numero) ? d.aprovacao.review.numero : null;
+      if (decisao === "aceitar") return { resposta: `Enviando o review${n === null ? "" : ` da #${n}`}. Te aviso quando sair.` };
+      if (decisao === "recusar") return { resposta: `Ok, não envio o review${n === null ? "" : ` da #${n}`}. O rascunho segue no GitHub.` };
+      return undefined;
+    },
+  };
+}
+
+// O "manda" do review e o "sim"/"não" de sempre, pelo escolha-do-sim. Devolve o que `responderNoCanal` devolve:
+// null (segue para a colheita ou para o modelo), {} (decidiu; o modelo segue) ou { resposta } (responder isso).
+// O pedido de review só aceita as palavras do A23 (mensagem inteira): manda, pode mandar, envia, sim; ok/s/pode/👍
+// não o enviam. Sem review aberto, o caminho é o de hoje (respostaDeTexto + alvoDoSim).
+const PALAVRA_DO_REVIEW = /^(manda|pode mandar|envia|sim)$/;
+export async function decidirPeloTexto(registro, { agente, chave, texto, escolhas: esc = escolhasDoSim(), aoDecidir = async () => {} }, agora = Date.now()) {
+  const decidirNoCanal = (decisao, fontes) => responderNoCanal({ texto, decisao, chave, fontes, escolhas: esc });
+  const aprovacao = () => fonteDeAprovacoes({ registro, entrada: agente, chave, escolhas: esc, texto, aoDecidir, agora });
+  const review = fonteDeReview({ registro, entrada: agente, agora });
+  const reviewAberto = (await review.candidatos()).length > 0;
+  const decisaoDoReview = PALAVRA_DO_REVIEW.test(normalizar(texto)) ? "aceitar" : null;
+  const decisaoGenerica = respostaDeTexto(texto);
+  if (esc.ver(chave)) {
+    // A resposta à pergunta "Qual?" tem prioridade; número/outra palavra que não é do review não o envia.
+    const decisao = decisaoDoReview ?? (decisaoGenerica === "recusar" ? "recusar" : null);
+    return decidirNoCanal(decisao, [aprovacao(), review]);
+  }
+  if (!reviewAberto) return decidirNoCanal(decisaoGenerica, [aprovacao()]);
+  if (decisaoDoReview) return decidirNoCanal("aceitar", [aprovacao(), review]);
+  if (decisaoGenerica === "recusar") return decidirNoCanal("recusar", [aprovacao(), review]);
+  // "ok"/"s"/"pode"/"👍" abertos com review aberto: decide só o pedido comum, se houver; nunca o review.
+  if (decisaoGenerica === "aceitar") return decidirNoCanal("aceitar", [aprovacao()]);
+  return null;
 }
 
 // A pergunta de rotina ("não fiz X, quer liberar?" e o "sim" de ação arriscada) sai pelo Bot API, fora da sessão do

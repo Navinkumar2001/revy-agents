@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono, marcarAvisadoAoDono, todasDoAgente, SIM_DO_HOOK_MS, ESPERA_DO_HOOK_MS } from "./aprovacao.mjs";
+import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono, marcarAvisadoAoDono, todasDoAgente, SIM_DO_HOOK_MS, ESPERA_DO_HOOK_MS, pedidoDeReview, nomeDoPedidoAberto, decidirPeloTexto } from "./aprovacao.mjs";
+import { criarEscolhas, VALIDADE_ESCOLHA_MS } from "./escolha-do-sim.mjs";
+import { ESCOLHA_MS } from "../rotinas/constantes.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -825,4 +827,177 @@ test("4.1: o pedido de review nunca é alvo do sim genérico; o sim dos atrasado
   await marcarAvisadoAoDono(hook, pedido, agora);
   await hook.gravar(review("a1a1a1a1a1a1a1a1", agora + 5));
   assert.equal((await alvoDoSim(hook, "dono1", "dm", agora + SIM_DO_HOOK_MS, "sim")).id, pedido.id);
+});
+
+// ---- 4.2: o "manda" do review e o "qual?" ----
+
+const reviewAberto = (numero, criado) => pedidoDeReview({
+  cron: { id: "r1" }, pessoa: "dono1", slug: "acme/app", numero, autor: "ana",
+  url: `https://github.com/acme/app/pull/${numero}`, reviewId: 40 + numero, cabeca: "a".repeat(40), assinatura: "b",
+  comentarios: [{ caminho: "src/a.ts", linha: 12, texto: "x" }], texto: "aviso",
+}, criado);
+const emailAberto = (reg, criado, params = {}) => conferir(reg, {
+  agente: "dono1", chave: "dm", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL",
+  params: { recipient_email: "joao@x.com", subject: "Oi", body: "x", ...params },
+}, criado);
+
+test("4.2: review sozinho: 'manda' decide o review e responde que está enviando", async () => {
+  const e = registroEmMemoria(), t = 10_000_000, esc = criarEscolhas({ agora: () => t });
+  const rev = reviewAberto(530, t - 1000);
+  await e.gravar(rev);
+  const r = await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "manda", escolhas: esc }, t);
+  assert.deepEqual(r, { resposta: "Enviando o review da #530. Te aviso quando sair." });
+  assert.equal((await e.ler(rev.id)).estado, "aceito");
+  // O sino do painel decide pelo id e continua funcionando; depois de decidido o "manda" não decide de novo.
+  const outro = reviewAberto(531, t - 1000);
+  await e.gravar(outro);
+  assert.equal((await decidir(e, { id: outro.id, agente: "dono1", decisao: "aceitar" }, t)).aprovacao.estado, "aceito");
+  assert.equal(await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "manda", escolhas: esc }, t + 1), null);
+});
+
+test("4.2: só 'manda', 'pode mandar', 'envia' ou 'sim' inteiros enviam o review; ok/s/pode/👍 e frase maior não", async () => {
+  const t = 10_000_000;
+  for (const texto of ["manda", "Manda!", "pode mandar", "envia", "sim"]) {
+    const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => t });
+    const rev = reviewAberto(530, t - 1000);
+    await e.gravar(rev);
+    assert.deepEqual(await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto, escolhas: esc }, t), { resposta: "Enviando o review da #530. Te aviso quando sair." }, texto);
+    assert.equal((await e.ler(rev.id)).estado, "aceito", texto);
+  }
+  for (const texto of ["ok", "s", "pode", "👍", "manda o de ontem"]) {
+    const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => t });
+    const rev = reviewAberto(530, t - 1000);
+    await e.gravar(rev);
+    assert.equal(await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto, escolhas: esc }, t), null, texto);
+    assert.equal((await e.ler(rev.id)).estado, "pendente", texto);
+  }
+});
+
+test("4.2: review e um pedido comum aberto: 'manda' pergunta qual, nomeando os dois, sem decidir nada", async () => {
+  const e = registroEmMemoria(), t = 10_000_000, esc = criarEscolhas({ agora: () => t });
+  const rev = reviewAberto(530, t - 2000);
+  await e.gravar(rev);
+  const email = (await emailAberto(e, t - 1000)).aprovacao;
+  const r = await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "manda", escolhas: esc }, t);
+  assert.deepEqual(r, { resposta: "Tem 2 pedidos esperando:\n1. o review da #530\n2. mandar um e-mail para joao@x.com\nQual? Responda 1 ou 2." });
+  assert.equal((await todasDoAgente(e, "dono1", t)).filter((x) => x.estado !== "pendente").length, 0);
+  assert.equal(esc.ver("dm")?.decisao, "aceitar");
+  // "não" depois da pergunta fecha a escolha sem decidir nada.
+  assert.deepEqual(await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "não", escolhas: esc }, t + 1), { resposta: "Certo, não fiz nada." });
+  assert.equal((await todasDoAgente(e, "dono1", t + 1)).filter((x) => x.estado !== "pendente").length, 0);
+  assert.equal(esc.ver("dm"), null);
+  assert.ok(email.id);
+});
+
+test("4.2: dois reviews: pergunta qual; '2' decide o segundo e '1' o primeiro", async () => {
+  for (const [texto, numero, outroNumero] of [["1", 530, 531], ["2", 531, 530]]) {
+    const e = registroEmMemoria(), t = 10_000_000, esc = criarEscolhas({ agora: () => t });
+    const r1 = reviewAberto(530, t - 2000), r2 = reviewAberto(531, t - 1000);
+    await e.gravar(r1); await e.gravar(r2);
+    const q = await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "manda", escolhas: esc }, t);
+    assert.equal(q.resposta, "Tem 2 pedidos esperando:\n1. o review da #530\n2. o review da #531\nQual? Responda 1 ou 2.");
+    assert.equal(esc.ver("dm")?.decisao, "aceitar");
+    const d = await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto, escolhas: esc }, t + 1);
+    assert.deepEqual(d, { resposta: `Enviando o review da #${numero}. Te aviso quando sair.` });
+    assert.equal((await e.ler(numero === 530 ? r1.id : r2.id)).estado, "aceito");
+    assert.equal((await e.ler(outroNumero === 530 ? r1.id : r2.id)).estado, "pendente");
+    assert.equal(esc.ver("dm"), null);
+  }
+});
+
+test("4.2: escolha do 'qual?' vale 10 min; depois vence e o número não decide", async () => {
+  let t = 10_000_000;
+  const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => t });
+  await e.gravar(reviewAberto(530, t - 2000));
+  const segundo = reviewAberto(531, t - 1000);
+  await e.gravar(segundo);
+  await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "manda", escolhas: esc }, t);
+  t += VALIDADE_ESCOLHA_MS - 1;
+  assert.equal((await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "1", escolhas: esc }, t))?.resposta, "Enviando o review da #530. Te aviso quando sair.");
+  assert.equal((await e.ler(segundo.id)).estado, "pendente");
+  // Vencida: o número não decide nada.
+  t = 10_000_000;
+  const e2 = registroEmMemoria(), esc2 = criarEscolhas({ agora: () => t });
+  await e2.gravar(reviewAberto(530, t - 2000));
+  const pendente = reviewAberto(531, t - 1000);
+  await e2.gravar(pendente);
+  await decidirPeloTexto(e2, { agente: "dono1", chave: "dm", texto: "manda", escolhas: esc2 }, t);
+  t += VALIDADE_ESCOLHA_MS + 1;
+  assert.equal(await decidirPeloTexto(e2, { agente: "dono1", chave: "dm", texto: "1", escolhas: esc2 }, t), null);
+  assert.equal((await e2.ler(pendente.id)).estado, "pendente");
+  assert.equal(ESCOLHA_MS, VALIDADE_ESCOLHA_MS);
+});
+
+test("4.2: review sozinho: 'não' recusa o pedido e responde que o rascunho segue no GitHub", async () => {
+  const e = registroEmMemoria(), t = 10_000_000, esc = criarEscolhas({ agora: () => t });
+  const rev = reviewAberto(530, t - 1000);
+  await e.gravar(rev);
+  const r = await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "não", escolhas: esc }, t);
+  assert.deepEqual(r, { resposta: "Ok, não envio o review da #530. O rascunho segue no GitHub." });
+  assert.equal((await e.ler(rev.id)).estado, "recusado");
+});
+
+test("4.2: sem review aberto, 'sim' e 'ok' seguem o alvoDoSim de hoje; 'envia' não decide nada", async () => {
+  const t = 10_000_000;
+  const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => t });
+  const primeiro = (await emailAberto(e, t - 1000)).aprovacao;
+  assert.deepEqual(await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "sim", escolhas: esc }, t), {});
+  assert.equal((await e.ler(primeiro.id)).estado, "aceito");
+  const outro = (await emailAberto(e, t - 500, { recipient_email: "bia@x.com" })).aprovacao;
+  assert.equal(await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "envia", escolhas: esc }, t), null);
+  assert.equal((await e.ler(outro.id)).estado, "pendente");
+  assert.deepEqual(await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "ok", escolhas: esc }, t), {});
+  assert.equal((await e.ler(outro.id)).estado, "aceito");
+  assert.equal(await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "sim", escolhas: esc }, t), null);
+});
+
+test("4.2: colaborador não decide o review do dono", async () => {
+  const e = registroEmMemoria(), t = 10_000_000, esc = criarEscolhas({ agora: () => t });
+  const rev = reviewAberto(530, t - 1000);
+  await e.gravar(rev);
+  assert.equal(await decidirPeloTexto(e, { agente: "colab1", chave: "dm", texto: "manda", escolhas: esc }, t), null);
+  assert.equal((await e.ler(rev.id)).estado, "pendente");
+});
+
+test("4.2: review aberto e comando de rotina avisado: 'sim' pergunta qual e não decide nada", async () => {
+  const t = 10_000_000;
+  const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => t });
+  const hook = (await conferir(e, { agente: "dono1", chave: "claude-code:s1", sessao: "s1", toolName: "github__comando", params: { comando: "npm test", cron: "c1" }, cron: "c1", sim: { titulo: "Você quer deixar a rotina rodar este comando?", onde: "Rotina · comando", detalhes: [["Comando", "npm test"]] } }, t - 30_000)).aprovacao;
+  assert.equal(await marcarAvisadoAoDono(e, hook, t - 20_000), true);
+  const rev = reviewAberto(530, t - 1000);
+  await e.gravar(rev);
+  const agora = t + 1000;
+  const r = await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "sim", escolhas: esc }, agora);
+  assert.equal(r.resposta, "Tem 2 pedidos esperando:\n1. deixar a rotina rodar este comando\n2. o review da #530\nQual? Responda 1 ou 2.");
+  assert.equal((await e.ler(hook.id)).estado, "pendente");
+  assert.equal((await e.ler(rev.id)).estado, "pendente");
+  assert.deepEqual(await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "1", escolhas: esc }, agora + 1), {});
+  assert.equal((await e.ler(hook.id)).estado, "aceito");
+  assert.equal((await e.ler(rev.id)).estado, "pendente");
+});
+
+test("4.2: pedido de review nunca é alvo do alvoDoSim nem com a mesma chave de conversa", async () => {
+  const e = registroEmMemoria(), t = 10_000_000;
+  await e.gravar({ ...reviewAberto(530, t - 1000), chave: "dm" });
+  for (const texto of ["sim", "manda", undefined]) assert.equal(await alvoDoSim(e, "dono1", "dm", t, texto), null, String(texto));
+  const esc = criarEscolhas({ agora: () => t });
+  assert.deepEqual(await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "manda", escolhas: esc }, t), { resposta: "Enviando o review da #530. Te aviso quando sair." });
+});
+
+test("4.2: escolher o pedido comum pelo número decide e deixa a nota para o modelo", async () => {
+  const e = registroEmMemoria(), t = 10_000_000, esc = criarEscolhas({ agora: () => t });
+  const rev = reviewAberto(530, t - 2000);
+  await e.gravar(rev);
+  const email = (await emailAberto(e, t - 1000)).aprovacao;
+  await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "manda", escolhas: esc }, t);
+  assert.deepEqual(await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "2", escolhas: esc }, t + 1), {});
+  assert.equal((await e.ler(email.id)).estado, "aceito");
+  assert.equal((await e.ler(rev.id)).estado, "pendente");
+  assert.match(esc.nota("dm"), /escolheu pelo número e aprovou: mandar um e-mail para joao@x\.com/);
+});
+
+test("4.2: nomeDoPedidoAberto: review vira 'o review da #N'; o resto vira a ação do título", () => {
+  assert.equal(nomeDoPedidoAberto(reviewAberto(530, 0)), "o review da #530");
+  assert.equal(nomeDoPedidoAberto({ tipo: "liberar", titulo: "Você quer mandar um e-mail para joao@x.com?" }), "mandar um e-mail para joao@x.com");
+  assert.equal(nomeDoPedidoAberto({ titulo: "Você quer fechar a PR?" }), "fechar a PR");
 });

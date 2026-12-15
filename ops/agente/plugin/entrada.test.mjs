@@ -8,10 +8,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { raizDoMotor } from "../../comum/raizes.mjs";
+import { URL_TESTE, bancoDeTeste, semBanco } from "../../testes/banco-teste.mjs";
+import { pedidoDeReview } from "../../aprovacao/aprovacao.mjs";
 
 const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agente", "plugin", "index.js")).href;
 
-function rodar(t, passos, agentes) {
+function rodar(t, passos, agentes, extra = {}) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-entrada-"));
   t.after(() => rmSync(ws, { recursive: true, force: true }));
   mkdirSync(join(ws, "config"), { recursive: true });
@@ -32,7 +34,7 @@ function rodar(t, passos, agentes) {
     }
     console.log(JSON.stringify(saidas));
     process.exit(0);`;
-  const env = { ...process.env, BRAIN_MOTOR: raizDoMotor(), BRAIN_WORKSPACE: ws, OPENCLAW_STATE_DIR: join(ws, "estado-perfil") };
+  const env = { ...process.env, BRAIN_MOTOR: raizDoMotor(), BRAIN_WORKSPACE: ws, OPENCLAW_STATE_DIR: join(ws, "estado-perfil"), ...extra };
   delete env.BRAIN_RAIZ;
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env, encoding: "utf8", timeout: 30000 });
   assert.equal(r.status, 0, r.stderr);
@@ -63,4 +65,19 @@ test("Telegram: a entrada de um agente com esteira recebe a nota que aponta para
   assert.match(r[0]?.appendSystemContext ?? "", /https:\/\/painel\.exemplo\.com\/conversa\?agente=dev/);
   assert.equal(r[1], null);
   assert.equal(r[2], null);
+});
+
+test("4.2: no Telegram do dono, 'manda' com um review aberto responde que está enviando e aceita o pedido", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const agora = Date.now();
+  const rev = pedidoDeReview({
+    cron: { id: "r1" }, pessoa: "dono1", slug: "acme/app", numero: 530, autor: "ana",
+    url: "https://github.com/acme/app/pull/530", reviewId: 41, cabeca: "a".repeat(40), assinatura: "b",
+    comentarios: [{ caminho: "src/a.ts", linha: 12, texto: "x" }], texto: "aviso",
+  }, agora - 1000);
+  await banco.consultar("insert into aprovacoes (id, agente, estado, criado, dados) values ($1, $2, $3, $4, $5)", [rev.id, rev.agente, rev.estado, rev.criado, JSON.stringify(rev)]);
+  const ctx = { agentId: "dono1", channel: "telegram", sessionKey: "agent:dono1:telegram:direct:555", sessionId: "s-tg" };
+  const r = rodar(t, [["before_agent_reply", ctx, { cleanedBody: "manda" }]], undefined, { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema });
+  assert.deepEqual(r[0], { handled: true, reply: { text: "Enviando o review da #530. Te aviso quando sair." } });
+  assert.equal((await banco.consultar("select estado from aprovacoes where id = $1", [rev.id])).rows[0].estado, "aceito");
 });

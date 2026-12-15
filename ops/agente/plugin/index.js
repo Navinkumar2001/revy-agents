@@ -342,8 +342,10 @@ export default {
         try { agentes = a.lerAgentes(WORKSPACE); } catch { /* sem nomes: vale o id */ }
         partes.push(nota, await a.notaDosPedidosDelegados(a.registro, a.entradaDe(ctx), chave(ctx), Date.now(), agentes));
       } catch { /* sem as notas de pedido, a do canal ainda vale */ }
-      // Quem fala com o Desenvolvedor no Telegram: card, spec e PR são feitos no painel (ops/agente/nota-do-canal.mjs).
+      // No Telegram: escolha por número feita no "Qual?" (a nota vale uma vez) e a nota do Desenvolvedor.
       if (canal === "telegram") {
+        try { partes.push((await modulo("aprovacao/escolha-do-sim.mjs")).escolhas().nota(chave(ctx))); } catch { /* sem a nota da escolha */ }
+        // Quem fala com o Desenvolvedor no Telegram: card, spec e PR são feitos no painel (ops/agente/nota-do-canal.mjs).
         try {
           const entrada = String(entradaDoCtx(ctx) ?? ""), id = entrada.includes("--") ? entrada.slice(entrada.indexOf("--") + 2) : "";
           const [{ lerAgentes }, { notaDoDesenvolvedor }] = await Promise.all([modulo("agente/agentes.mjs"), modulo("agente/nota-do-canal.mjs")]);
@@ -356,17 +358,22 @@ export default {
     // "sim"/"não" de quem pediu, no Telegram: decide o pedido mais recente desta conversa antes de o
     // modelo ler a mensagem. O modelo vê o "sim" e refaz a chamada; o "não", e pergunta o que mudar.
     // Sem pedido na conversa, vale para o pedido de rotina mais recente da pessoa (o primeiro "sim" vale).
+    // Com o pedido de review aberto, o "manda" o decide e, com mais de um pedido, o bot pergunta qual
+    // (ops/aprovacao/escolha-do-sim.mjs); o fluxo é decidirPeloTexto.
     api.on("before_agent_reply", async (ev = {}, ctx = {}) => {
       try {
         const canal = canalDe(ctx);
         if (!doMensageiro(canal)) return undefined;
-        const a = await aprovacao, decisao = a.respostaDeTexto(ev.cleanedBody);
-        if (!decisao) return canal === "telegram" ? await respostaDaColheita(a, ev, ctx) : undefined;
-        const alvo = await a.alvoDoSim(a.registro, a.entradaDe(ctx), chave(ctx), Date.now(), ev.cleanedBody);
-        if (!alvo) return undefined;
-        const d = await a.decidir(a.registro, { id: alvo.id, agente: a.entradaDe(ctx), decisao });
-        if (d.aprovacao?.estado === "recusado") a.sinais.registrar({ pessoa: a.pessoaDe(ctx), tipo: "recusa_sim", conversa: d.aprovacao.sessao ?? null, detalhe: { titulo: d.aprovacao.titulo, onde: d.aprovacao.onde, tool: d.aprovacao.tool, canal } }).catch(() => {});
-        if (d.aprovacao?.estado === "aceito" && d.aprovacao.tipo === "liberar") a.rotinas.liberarAcao(WORKSPACE, d.aprovacao.cron, d.aprovacao.tool);
+        const a = await aprovacao, esc = (await modulo("aprovacao/escolha-do-sim.mjs")).escolhas();
+        const tinhaEscolha = Boolean(esc.ver(chave(ctx)));
+        const aoDecidir = async (d) => {
+          if (d.aprovacao?.estado === "recusado") a.sinais.registrar({ pessoa: a.pessoaDe(ctx), tipo: "recusa_sim", conversa: d.aprovacao.sessao ?? null, detalhe: { titulo: d.aprovacao.titulo, onde: d.aprovacao.onde, tool: d.aprovacao.tool, canal } }).catch(() => {});
+          if (d.aprovacao?.estado === "aceito" && d.aprovacao.tipo === "liberar") a.rotinas.liberarAcao(WORKSPACE, d.aprovacao.cron, d.aprovacao.tool);
+        };
+        const r = await a.decidirPeloTexto(a.registro, { agente: a.entradaDe(ctx), chave: chave(ctx), texto: ev.cleanedBody, escolhas: esc, aoDecidir });
+        if (r?.resposta) return { handled: true, reply: { text: r.resposta } };
+        if (r || tinhaEscolha) return undefined;
+        return canal === "telegram" ? await respostaDaColheita(a, ev, ctx) : undefined;
       } catch (erro) { api.logger?.warn?.(`brain-tetos: resposta de aprovação não foi lida: ${erro?.message}`); }
       return undefined;
     });
