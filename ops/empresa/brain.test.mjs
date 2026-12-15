@@ -487,6 +487,13 @@ test("o teto de pendências por pessoa conta linha e skill juntas", async () => 
   await assert.doesNotReject(async () => proporSkill(r, { ...SKILL, pessoa: "bia", nome: "outra-skill", conteudo: conteudoOutra, casos: casosOutra }));
 });
 
+test("proporSkill do dono numa conversa com a fila cheia fala de aprovação dele, não de esperar o dono", async () => {
+  const r = raiz();
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
+  for (let i = 0; i < 10; i++) await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: `fato ${i}`, agora: T0 + i });
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, ...COM_CONVERSA }), /você já tem 10 propostas esperando aprovação; aprove ou recuse alguma antes/);
+});
+
 test("proporSkill confere a vaga antes de gastar a revisão paga", async () => {
   const r = raiz();
   for (let i = 0; i < 10; i++) await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: `fato ${i}`, agora: T0 + i });
@@ -1858,12 +1865,12 @@ test("MCP guardarSkill: colaborador na conversa dele deixa pendente com a conver
     const s = servidor(r, "ana", env);
     try {
       await s.pedir("initialize", {});
-      const res = await s.chamar("propor_skill", skillDe({ conversa: "agent:ana:explicit:c1", sessao: SESSAO_UUID }));
+      const res = await s.chamar("propor_skill", skillDe({ conversa: `agent:ana:explicit:${SESSAO_UUID}`, sessao: SESSAO_UUID }));
       assert.equal(res.erro, false, res.texto);
       assert.match(res.texto, dono ? /aprovar aqui na conversa.*Nada foi gravado/s : /enviada ao dono.*Nada foi gravado/s);
       const [p] = await pendentes(r);
       assert.equal(p.tipo, "skill");
-      assert.equal(p.conversa, "agent:ana:explicit:c1");
+      assert.equal(p.conversa, `agent:ana:explicit:${SESSAO_UUID}`);
       assert.equal(p.sessao, SESSAO_UUID);
       assert.equal(existsSync(join(r, "Skills/enviar-orcamento")), false);
       if (dono) assert.ok(p.avisadaEm, "o dono vê na conversa: sem push");
@@ -1880,7 +1887,8 @@ test("MCP guardarSkill: conversa de outra pessoa, mal formada, sessão fora do f
     ["conversa enorme", true, { conversa: `agent:ana:explicit:${"a".repeat(300)}` }],
     ["sessão fora do formato", true, { conversa: "agent:ana:explicit:c1", sessao: "c1" }],
     ["sessão que não é texto", true, { conversa: "agent:ana:explicit:c1", sessao: 7 }],
-    ["módulo desligado", false, { conversa: "agent:ana:explicit:c1", sessao: SESSAO_UUID }],
+    ["sessão diferente do id da chave do painel", true, { conversa: "agent:ana:explicit:c1", sessao: SESSAO_UUID }],
+    ["módulo desligado", false, { conversa: `agent:ana:explicit:${SESSAO_UUID}`, sessao: SESSAO_UUID }],
   ];
   for (const [nome, ligado, extra] of casos) {
     const { r, env } = await raizComBanco(t);

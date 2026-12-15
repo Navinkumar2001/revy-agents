@@ -205,9 +205,11 @@ function exigirSemSegredo(...textos) {
 }
 
 // `ignorar`: a proposta que a nova vai trocar não ocupa vaga.
-async function exigirVaga(raiz, pessoa, ignorar = null) {
+async function exigirVaga(raiz, pessoa, ignorar = null, { naConversa = false } = {}) {
   if ((await pendentes(raiz)).filter((p) => p.pessoa === pessoa && p.id !== ignorar).length >= MAX_PENDENTES) {
-    throw new Error("pendentes demais esperando o dono: aguarde uma resposta antes de propor outra");
+    throw new Error(naConversa && ehDono(raiz, pessoa)
+      ? `pendentes demais: você já tem ${MAX_PENDENTES} propostas esperando aprovação; aprove ou recuse alguma antes de propor outra`
+      : "pendentes demais esperando o dono: aguarde uma resposta antes de propor outra");
   }
 }
 
@@ -351,7 +353,7 @@ export async function proporSkill(raiz, { pessoa, nome, quando, conteudo, casos,
   const contrato = problemasDaSkill({ nome, conteudo, casos });
   if (!contrato.ok) throw new Error(`a skill não passou no contrato: ${contrato.erros.join("; ")}`);
   // Vaga antes da revisão paga: quem já está no limite não gasta chamada de modelo.
-  await exigirVaga(raiz, pessoa, anterior?.id);
+  await exigirVaga(raiz, pessoa, anterior?.id, { naConversa: !!conversa });
   // Gravação direta do dono: o contrato acima é o gate; o parecer pago não decide mais nada.
   const parecer = semParecer ? { parecer: "", recomendacao: "direto", avisos: [] } : await revisarSkill({ nome, quando: q, conteudo, casos, ...(chamarModelo ? { chamarModelo } : {}) });
 
