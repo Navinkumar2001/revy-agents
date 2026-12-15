@@ -941,6 +941,18 @@ export function mensagemDaProposta(p) {
   return `Update ${m.slice(0, 3).join(", ")}${m.length > 3 ? ` (+${m.length - 3})` : ""}`;
 }
 
+// Commita só o que a proposta mexeu. "feito" (commit novo), "sem-mudanca" (nada a commitar), "pendente" (git ocupado: o timer
+// commita depois), "sem-git" (a pasta não é um repositório) ou "falhou" (git quebrado: o arquivo está gravado, o commit não).
+function commitarProposta(raiz, final, sincronizar) {
+  try {
+    const r = sincronizar({ raiz, mensagem: mensagemDaProposta(final), apenas: final.mexidos });
+    return { ...final, commit: r.status === "ocupado" ? "pendente" : r.status === "limpo" ? "sem-mudanca" : "feito" };
+  } catch (e) {
+    if (/not a git repository/i.test(e.message)) return { ...final, commit: "sem-git" };
+    return { ...final, commit: "falhou", motivoCommit: String(e.message).split(String.fromCharCode(10))[0].slice(0, 300) };
+  }
+}
+
 // Aprovação direta (spec de 29 nov 2026, Parte 3): o dono não clica no que o próprio agente propõe.
 // A proposta nasce na fila (fica a trilha no banco), é aprovada na hora por quem pediu e o commit sai só com o
 // que ela mexeu, como o dono e com a mensagem da proposta. Falhou ao aplicar: a proposta é recusada, nada fica pendente.
@@ -953,15 +965,7 @@ export async function gravarNaHora(raiz, proposta, { agora = Date.now(), sincron
     await recusar(raiz, proposta.id, { por: proposta.pessoa, motivo: `não gravou: ${e.message}`, agora }).catch(() => {});
     throw e;
   }
-  // "feito" (commit novo), "sem-mudanca" (nada a commitar), "pendente" (git ocupado: o timer commita depois, com a mensagem genérica),
-  // "sem-git" (a pasta não é um repositório: não há como desfazer) ou "falhou" (git quebrado: o arquivo está gravado, o commit não).
-  try {
-    const r = sincronizar({ raiz, mensagem: mensagemDaProposta(final), apenas: final.mexidos });
-    return { ...final, commit: r.status === "ocupado" ? "pendente" : r.status === "limpo" ? "sem-mudanca" : "feito" };
-  } catch (e) {
-    if (/not a git repository/i.test(e.message)) return { ...final, commit: "sem-git" };
-    return { ...final, commit: "falhou", motivoCommit: String(e.message).split(String.fromCharCode(10))[0].slice(0, 300) };
-  }
+  return commitarProposta(raiz, final, sincronizar);
 }
 
 // O "sim" do dono à skill proposta na conversa dele (módulo guardarSkill). Só o dono, só proposta de skill que nasceu nesta
@@ -977,13 +981,7 @@ export async function aprovarNaConversa(raiz, id, { por, conversa, agora = Date.
     const mexidos = APLICAR.skill(raiz, proposta, { por, agora });
     return { estado: "aprovada", resolvidaPor: por, resolvidaEm: new Date(agora).toISOString(), mexidos };
   });
-  try {
-    const r = sincronizar({ raiz, mensagem: mensagemDaProposta(final), apenas: final.mexidos });
-    return { ...final, commit: r.status === "ocupado" ? "pendente" : r.status === "limpo" ? "sem-mudanca" : "feito" };
-  } catch (e) {
-    if (/not a git repository/i.test(e.message)) return { ...final, commit: "sem-git" };
-    return { ...final, commit: "falhou", motivoCommit: String(e.message).split(String.fromCharCode(10))[0].slice(0, 300) };
-  }
+  return commitarProposta(raiz, final, sincronizar);
 }
 
 // Escrita direta do dono não depende do banco: a proposta nasce na fila, mas se o banco cair (503) a trilha passa a

@@ -14,6 +14,7 @@
 // registroEmMemoria (testes). Tudo é assíncrono; os ganchos do gateway já são.
 import { createHash, randomBytes } from "node:crypto";
 import { agenteDaEntrada, pessoaDaEntrada } from "../agente/agentes.mjs";
+import { limpo } from "./escolha-do-sim.mjs";
 import { donoDe } from "../pessoas/pessoa.mjs";
 import { ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { cartaoDoEnvio } from "../conexoes/whatsapp-pessoal/envio.mjs";
@@ -457,12 +458,14 @@ export function fonteDeAprovacoes({ registro, entrada, chave, escolhas, aoDecidi
     },
     async executar(c, decisao, { porEscolha = false } = {}) {
       const d = await decidir(registro, { id: c.id, agente: entrada, decisao }, agora);
-      await aoDecidir(d);
+      // A nota antes do aoDecidir: se ele lançar, a escolha já decidida não se perde.
       if (porEscolha && !d.erro) {
+        const rotulo = limpo(c.rotulo);
         escolhas.notar(chave, decisao === "aceitar"
-          ? `A pessoa escolheu pelo número e aprovou: ${c.rotulo}. Refaça exatamente a mesma chamada que foi barrada, com os mesmos parâmetros.`
-          : `A pessoa escolheu pelo número e recusou: ${c.rotulo}. Pergunte o que mudar.`);
+          ? `A pessoa escolheu pelo número e aprovou: ${rotulo}. Refaça exatamente a mesma chamada que foi barrada, com os mesmos parâmetros.`
+          : `A pessoa escolheu pelo número e recusou: ${rotulo}. Pergunte o que mudar.`);
       }
+      await aoDecidir(d);
       return undefined;
     },
   };

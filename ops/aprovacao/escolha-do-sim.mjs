@@ -52,7 +52,7 @@ const CHAVE_GLOBAL = Symbol.for("brain.escolhas-do-sim");
 export const escolhas = () => (globalThis[CHAVE_GLOBAL] ??= criarEscolhas());
 
 // O rótulo vem de texto montado pelo modelo ou de título de PR: vira uma linha só, sem controle/bidi, para não forjar a lista.
-const limpo = (r) => String(r ?? "").replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+export const limpo = (r) => String(r ?? "").replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 120);
 
 export function perguntaDeQual(candidatos, decisao) {
   const lista = candidatos.map((c, i) => `${i + 1}. ${limpo(c.rotulo)}`).join("\n");

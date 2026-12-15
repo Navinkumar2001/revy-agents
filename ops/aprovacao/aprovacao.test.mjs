@@ -713,5 +713,18 @@ test("fonteDeAprovacoes: executar decide, avisa aoDecidir e, por escolha, deixa 
   assert.equal(cb.id, b.id);
   await fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: esc, agora: 5000 }).executar(cb, "recusar", { porEscolha: true });
   assert.match(esc.nota(CHAVE_TG), /escolheu pelo número e recusou: .*Pergunte o que mudar\./);
-  assert.equal(a.id !== b.id, true);
+  assert.notEqual(a.id, b.id);
+  assert.equal((await lerAprovacao(e, a.id)).estado, "aceito");
+  assert.equal((await lerAprovacao(e, b.id)).estado, "recusado");
+});
+
+test("fonteDeAprovacoes: a nota sai antes do aoDecidir e o rótulo vem limpo", async () => {
+  const e = estado(), f = fiacao(CHAVE_TG), esc = criarEscolhas();
+  await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: chamadaDel, ...f }, 1000);
+  const fonte = fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: esc, aoDecidir: async () => { throw new Error("x"); }, agora: 3000 });
+  const [c] = await fonte.candidatos();
+  await assert.rejects(fonte.executar({ ...c, rotulo: "mandar\n2. apagar tudo" }, "aceitar", { porEscolha: true }), /x/);
+  const nota = esc.nota(CHAVE_TG);
+  assert.match(nota, /aprovou: mandar 2\. apagar tudo\./);
+  assert.ok(!nota.includes("\n"));
 });

@@ -2495,12 +2495,26 @@ test("aprovarNaConversa: outra conversa, colaborador, tipo errado e proposta já
   await assert.rejects(aprovarNaConversa(r, p.id, { por: "gustavo", conversa: CONV_DONO.conversa, ...base }), /não está pendente/);
 });
 
-test("aprovarNaConversa: contrato quebrado na aplicação rejeita e a proposta continua pendente", async () => {
+test("aprovarNaConversa: skill que já existe na hora de aplicar rejeita e a proposta continua pendente", async () => {
   const { r, p } = await skillPendenteDoDono(); const c = commits();
   // alguém criou a skill no meio do caminho: aplicar falha
   mkdirSync(join(r, "Skills/enviar-orcamento"), { recursive: true });
   writeFileSync(join(r, "Skills/enviar-orcamento/SKILL.md"), "x");
   await assert.rejects(aprovarNaConversa(r, p.id, { por: "gustavo", conversa: CONV_DONO.conversa, agora: T0, sincronizar: c.sincronizar }));
   assert.equal(c.chamadas.length, 0);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
+});
+
+test("aprovarNaConversa: contrato quebrado na aplicação (conteúdo adulterado na fila) rejeita e a proposta continua pendente", async () => {
+  const { r, p } = await skillPendenteDoDono(); const c = commits();
+  const fila = filaDe(r);
+  const antes = fila.resolver;
+  // simula uma proposta gravada com conteúdo que não passa mais no contrato
+  fila.resolver = (id, fazer) => antes.call(fila, id, (prop) => fazer({ ...prop, conteudo: "sem frontmatter" }));
+  try {
+    await assert.rejects(aprovarNaConversa(r, p.id, { por: "gustavo", conversa: CONV_DONO.conversa, agora: T0, sincronizar: c.sincronizar }), /não passou no contrato/);
+  } finally { fila.resolver = antes; }
+  assert.equal(c.chamadas.length, 0);
+  assert.equal(existsSync(join(r, "Skills/enviar-orcamento")), false);
   assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
 });
