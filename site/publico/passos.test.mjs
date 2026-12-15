@@ -206,3 +206,10 @@ test('passoParaGravar: a saída vai ao banco só no passo de delegação, cortad
   assert.equal('saida' in passoParaGravar({ rotulo: 'Rodando um comando', ok: true, saida: 'ls' }), false);
   assert.equal('saida' in passoParaGravar({ rotulo: 'Não consegui perguntar ao Zé', ok: false, saida: 'recusa' }), false);
 });
+
+test('aprovacaoValida: a linha Mensagem vai inteira (até 2000), as outras seguem cortadas em 200', () => {
+  const longa = 'b'.repeat(1800);
+  const a = aprovacaoValida({ id: 'a'.repeat(16), titulo: 'Você quer mandar esta mensagem no WhatsApp?', expira: Date.now() + 60_000, detalhes: [['Para', 'Ana'], ['Mensagem', longa], ['Outra', longa]] });
+  assert.equal(a.detalhes[1][1], longa);
+  assert.equal(a.detalhes[2][1].length, 200);
+});

@@ -493,7 +493,10 @@ test("o dump e o .tgz claro ficam na home, fora do /tmp que o sandbox do Claude 
   const pasta = pastaTemporaria(casa);
   assert.equal(pasta.replace(/[\\/]+/g, "/"), join(casa, ".cache", "brain-backup").replace(/[\\/]+/g, "/"));
   assert.ok(existsSync(pasta), "criada");
-  const dump = despejarBanco({ tmp: pasta, rodar: () => ({ status: 0, stdout: Buffer.from("x") }) });
+  let pedido = null;
+  const dump = despejarBanco({ tmp: pasta, rodar: (args) => { pedido = args; return { status: 0, stdout: Buffer.from("x") }; } });
+  // As conversas do WhatsApp pessoal nunca entram no backup, só a estrutura das tabelas.
+  assert.ok(pedido.includes("--exclude-table-data=whatsapp_pessoal_*"));
   assert.ok(dump.replace(/[\\/]+/g, "/").startsWith(pasta.replace(/[\\/]+/g, "/") + "/"), "o dump nasce na pasta da casa");
 });
 

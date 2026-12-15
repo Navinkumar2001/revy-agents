@@ -8,3 +8,12 @@ test('pedido de colaborador: a pessoa e quem decide aparecem pelo nome; sem nome
   assert.equal(quemDecide({ aprovador: 'dono-1', aprovadorNome: 'Marta' }), 'Marta');
   assert.equal(quemDecide({ aprovador: 'marta' }), 'Marta');
 });
+
+test('linhasDoPedido: o cartão do WhatsApp leva o destinatário e a mensagem inteira; o resto segue cortado', async () => {
+  const { linhasDoPedido } = await import('./decidir-aprovacao.mjs');
+  const longa = 'a'.repeat(1500);
+  assert.deepEqual(linhasDoPedido({ detalhes: [['Para', 'Ana (+55 11 98888-1234)'], ['Mensagem', longa]] }), [['Para', 'Ana (+55 11 98888-1234)'], ['Mensagem', longa]]);
+  assert.equal(linhasDoPedido({ detalhes: [['Assunto', longa]] })[0][1].length, 200);
+  assert.deepEqual(linhasDoPedido({ detalhes: [['x', 1], 'y'] }), []);
+  assert.deepEqual(linhasDoPedido({}), []);
+});

@@ -73,6 +73,7 @@ O brain é um agente de IA que conhece o dono, lê os sistemas dele e pede um "s
 | O perfil `revy` do OpenClaw (sessões do gateway) | `~/.openclaw-revy` |
 | O banco Postgres, no Docker | container `revy-banco-banco-1`, volume `revy-banco_dados`, porta 5434 ou a próxima livre |
 | Serviços `revy-gateway`, `revy-painel`, `revy-timer`, `revy-timer-lento`, `revy-vigia` | Agendador de Tarefas no Windows, launchd no macOS, systemd do usuário no Linux |
+| Serviço `revy-whatsapp-pessoal`, registrado mas parado | Só sobe quando a pessoa conecta o próprio WhatsApp em Conexões (docs/whatsapp-pessoal.md) |
 | O painel | `http://127.0.0.1:<porta>` (8787 ou a próxima livre), só nesta máquina |
 
 O gateway usa a porta 18800 ou a próxima livre. No Windows os serviços rodam com a pessoa logada.

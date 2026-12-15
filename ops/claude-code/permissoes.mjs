@@ -11,7 +11,9 @@ const LIVRE = ["Read", "Glob", "Grep", "Edit", "Write", "Bash"];
 // repo-travado: só as tools de leitura (a sessão nem tem Bash: execucao.mjs). git log/show/diff aceitam --output, então não entram.
 const SOMENTE_LEITURA = ["Read", "Glob", "Grep"];
 // Nunca ler o ambiente do processo nem a config do gh/claude.
-const SEM_SEGREDO = ["Bash(*/proc/*)", "Read(//proc/**)", "Bash(*.config/gh*)", "Read(//**/.config/gh/**)"];
+const SEM_SEGREDO = ["Bash(*/proc/*)", "Read(//proc/**)", "Bash(*.config/gh*)", "Read(//**/.config/gh/**)",
+  // A sessão do WhatsApp pessoal (ops/conexoes/whatsapp-pessoal/comum.mjs): quem tem esses arquivos tem o WhatsApp da pessoa.
+  "Bash(*whatsapp-pessoal*sessoes*)", "Bash(*whatsapp-pessoal*servico.json*)", "Read(//**/whatsapp-pessoal/*/sessoes/**)", "Read(//**/whatsapp-pessoal/*/servico.json)"];
 
 // Flags de git que gravam arquivo ou executam programa externo, em qualquer subcomando. Só no git: `jest --outputFile` passa.
 const GIT_ESCREVE = ["Bash(git *--output*)", "Bash(git *--ext-diff*)", "Bash(git *--textconv*)", "Bash(git * -o *)", "Bash(git -o *)"];

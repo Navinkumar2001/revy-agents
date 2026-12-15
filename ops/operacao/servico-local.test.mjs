@@ -38,20 +38,20 @@ function sistema(processos = []) {
 
 const linhaDoServico = (nome, raiz) => `"C:\\WINDOWS\\System32\\conhost.exe" --headless "${NODE}" "C:\\motor\\ops\\operacao\\servico.mjs" rodar ${nome} --raiz "${raiz}"`;
 
-test("montarTarefas local: só gateway, painel, timer, timer-lento e vigia", () => {
-  assert.deepEqual(montarTarefas({ local: true, tunel: true }).map((t) => t.nome), ["gateway", "painel", "timer", "timer-lento", "vigia"]);
-  assert.deepEqual([...CONJUNTO_LOCAL], ["gateway", "painel", "timer", "timer-lento", "vigia"]);
+test("montarTarefas local: só gateway, painel, timer, timer-lento, vigia e o WhatsApp pessoal", () => {
+  assert.deepEqual(montarTarefas({ local: true, tunel: true }).map((t) => t.nome), ["gateway", "painel", "timer", "timer-lento", "vigia", "whatsapp-pessoal"]);
+  assert.deepEqual([...CONJUNTO_LOCAL], ["gateway", "painel", "timer", "timer-lento", "vigia", "whatsapp-pessoal"]);
   assert.ok(Object.isFrozen(CONJUNTO_LOCAL));
 });
 
-test("instalar no Windows, local: registra as cinco com o prefixo do cliente e sobe gateway e painel, mesmo com cloudflared", () => {
+test("instalar no Windows, local: registra as seis com o prefixo do cliente e sobe gateway e painel, mesmo com cloudflared", () => {
   const ws = workspaceLocal();
   const s = sistema();
   // existe() diz sim a tudo, inclusive ao cloudflared e ao ~/.cloudflared/config.yml.
   instalar({ raiz: ws, node: NODE, ambiente: AMBIENTE, plataforma: "win32", existe: () => true, executar: s.executar, pastaDosXml: mkdtempSync(join(tmpdir(), "servico-xml-")), casa: "C:\\Users\\amigo" });
   const criadas = s.chamadas.filter((c) => c[0] === "schtasks" && c[1] === "/Create").map((c) => c[3]);
   const disparadas = s.chamadas.filter((c) => c[0] === "schtasks" && c[1] === "/Run").map((c) => c[3]);
-  assert.deepEqual(criadas, ["revy-gateway", "revy-painel", "revy-timer", "revy-timer-lento", "revy-vigia"]);
+  assert.deepEqual(criadas, ["revy-gateway", "revy-painel", "revy-timer", "revy-timer-lento", "revy-vigia", "revy-whatsapp-pessoal"]);
   assert.deepEqual(disparadas, ["revy-gateway", "revy-painel"]);
 });
 
@@ -373,7 +373,7 @@ function falso(respostas = {}) {
 const casaTemporaria = () => mkdtempSync(join(tmpdir(), "servico-casa-"));
 const agentes = (casa) => join(casa, "Library", "LaunchAgents");
 
-test("macOS local: cinco plists em ~/Library/LaunchAgents, com TZ, carregados por bootstrap; nunca o ai.openclaw.gateway", () => {
+test("macOS local: seis plists em ~/Library/LaunchAgents, com TZ, carregados por bootstrap; nunca o ai.openclaw.gateway", () => {
   const ws = workspaceLocal(CLIENTE_MAC);
   const casa = casaTemporaria();
   const { chamadas, executar } = falso();
@@ -386,9 +386,9 @@ test("macOS local: cinco plists em ~/Library/LaunchAgents, com TZ, carregados po
   assert.ok(chamadas.some((c) => c.join(" ") === "launchctl bootout gui/501/dev.revy.gateway"));
   assert.ok(!chamadas.some((c) => c.join(" ").includes("ai.openclaw.gateway")));
   assert.equal(existsSync(join(agentes(casa), "dev.revy.backup.plist")), false);
-  assert.equal(readdirSync(agentes(casa)).length, 5);
+  assert.equal(readdirSync(agentes(casa)).length, 6);
   assert.deepEqual(r.avisos, []);
-  assert.equal(r.passos.length, 10);
+  assert.equal(r.passos.length, 12);
   assert.ok(r.passos.every((p) => typeof p.linha === "string" && p.linha.startsWith("launchctl ")));
 });
 
@@ -407,7 +407,7 @@ test("macOS local: o bootstrap tenta de novo enquanto o bootout não terminou", 
   assert.equal(linhas().filter((l) => l === alvo).length, 3);
   assert.deepEqual(esperas, [1000, 1000]);
   assert.equal(linhas().filter((l) => l.startsWith("launchctl bootstrap")).length, CONJUNTO_LOCAL.length + 2);
-  assert.equal(r.passos.length, 10);
+  assert.equal(r.passos.length, 12);
 });
 
 test("macOS local: bootstrap recusado cinco vezes para e diz qual", () => {
@@ -449,7 +449,8 @@ test("Linux local: units em ~/.config/systemd/user, daemon-reload e enable --now
   const { executar, linhas } = falso();
   instalar({ raiz: ws, motor: MOTOR, node: "/usr/bin/node", plataforma: "linux", executar, casa });
   const pasta = join(casa, ".config", "systemd", "user");
-  assert.deepEqual(readdirSync(pasta).sort(), ["revy-gateway.service", "revy-painel.service", "revy-timer-lento.service", "revy-timer-lento.timer", "revy-timer.service", "revy-timer.timer", "revy-vigia.service", "revy-vigia.timer"]);
+  assert.deepEqual(readdirSync(pasta).sort(), ["revy-gateway.service", "revy-painel.service", "revy-timer-lento.service", "revy-timer-lento.timer", "revy-timer.service", "revy-timer.timer", "revy-vigia.service", "revy-vigia.timer", "revy-whatsapp-pessoal.service"]);
+  // O WhatsApp pessoal fica só instalado: quem o liga é o painel ou o timer.
   assert.deepEqual(linhas(), ["systemctl --user daemon-reload", ...["revy-gateway.service", "revy-painel.service", "revy-timer.timer", "revy-timer-lento.timer", "revy-vigia.timer"].map((u) => `systemctl --user enable --now ${u}`)]);
   assert.match(readFileSync(join(pasta, "revy-gateway.service"), "utf8"), /Environment=TZ=America\/Sao_Paulo/);
 });
@@ -466,7 +467,7 @@ test("Linux local: remover desliga, apaga e recarrega; estado só olha o conjunt
   instalar({ raiz: ws, motor: MOTOR, node: "/usr/bin/node", plataforma: "linux", executar: falso().executar, casa });
   const { executar, linhas } = falso();
   remover({ raiz: ws, plataforma: "linux", executar, casa });
-  assert.deepEqual(linhas(), [...["revy-gateway.service", "revy-painel.service", "revy-timer.timer", "revy-timer-lento.timer", "revy-vigia.timer"].map((u) => `systemctl --user disable --now ${u}`), "systemctl --user daemon-reload"]);
+  assert.deepEqual(linhas(), [...["revy-gateway.service", "revy-painel.service", "revy-timer.timer", "revy-timer-lento.timer", "revy-vigia.timer"].map((u) => `systemctl --user disable --now ${u}`), "systemctl --user stop revy-whatsapp-pessoal.service", "systemctl --user daemon-reload"]);
   assert.deepEqual(readdirSync(join(casa, ".config", "systemd", "user")).filter((f) => f.startsWith("revy-")), []);
   const lista = estado({ raiz: ws, plataforma: "linux", executar: () => ({ status: 0, stdout: "", stderr: "" }) });
   assert.deepEqual(lista.map((l) => l.nome), [...CONJUNTO_LOCAL]);

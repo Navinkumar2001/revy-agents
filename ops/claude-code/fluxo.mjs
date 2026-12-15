@@ -5,6 +5,7 @@
 // O rótulo é a frase do cartão do chat (site/publico/cartao.mjs), sem argumento: esse vai no `detalhe`.
 import { anoteiDaSaida, rotuloDaTool } from "../agente/passos.mjs";
 import { nomeDoModelo } from "../agente/ajudantes.mjs";
+import { DO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 
 const ROTULOS = [
   [/^(Read|NotebookRead)$/, "Lendo arquivos"],
@@ -114,7 +115,8 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
           const rotulo = rotuloDoClaude(b.name);
           // Sem frase própria, o nome da tool vai na frente do detalhe (como no agente, ops/agente/passos.mjs).
           const tool = String(b.name ?? "").replace(/[^\w.:-]/g, "").slice(0, 60);
-          const arg = detalheDe(b.name, b.input, cwd, modeloDoAjudante);
+          // WhatsApp pessoal: nem o pedido nem a conversa lida entram nos passos.
+          const arg = DO_WHATSAPP.test(String(b.name ?? "")) ? "" : detalheDe(b.name, b.input, cwd, modeloDoAjudante);
           const detalhe = rotulo === "Trabalhando" ? [tool, arg].filter(Boolean).join(" · ") : arg;
           abertos.set(b.id, { rotulo, desde: agora(), nome: String(b.name ?? "") });
           saida.push({ tipo: "passo", fase: "inicio", id: b.id, tool, rotulo, detalhe });
@@ -126,7 +128,7 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
         const a = abertos.get(b.tool_use_id);
         if (!a) continue;
         abertos.delete(b.tool_use_id);
-        const conteudo = saidaDe(b.content);
+        const conteudo = DO_WHATSAPP.test(a.nome) ? "" : saidaDe(b.content);
         const anotei = b.is_error !== true ? anoteiDaSaida(a.nome, conteudo) : null;
         saida.push({ tipo: "passo", fase: "fim", id: b.tool_use_id, tool: "", rotulo: a.rotulo, ms: Math.max(0, agora() - a.desde), ok: b.is_error !== true, saida: conteudo, ...(anotei ? { anotei } : {}) });
       }

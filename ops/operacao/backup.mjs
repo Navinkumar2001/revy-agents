@@ -122,7 +122,9 @@ export function pastaTemporaria(casa = homedir()) {
 }
 
 export function despejarBanco({ container = containerDoBanco(lerCliente()), tmp = tmpdir(), rodar = (args) => spawnSync("docker", args, { timeout: TEMPO_MS, maxBuffer: 4 * 1024 * 1024 * 1024, windowsHide: true }) } = {}) {
-  const r = rodar(["exec", container, "pg_dump", "-U", "brain", "-d", "brain", "--format=custom"]);
+  // As conversas do WhatsApp pessoal ficam de fora (só a estrutura vai): são cópia de 90 dias do celular, e o backup sem
+  // BACKUP_CHAVE sai claro. A sessão do aparelho também não vai: mora fora de tudo o que o backup leva.
+  const r = rodar(["exec", container, "pg_dump", "-U", "brain", "-d", "brain", "--format=custom", "--exclude-table-data=whatsapp_pessoal_*"]);
   if (r.status !== 0 || !r.stdout?.length) throw falha(`pg_dump do banco saiu com código ${r.status ?? "nenhum (docker ausente ou tempo esgotado)"}`);
   const pasta = mkdtempSync(join(tmp, "brain-dump-"));
   writeFileSync(join(pasta, NOME_DUMP), r.stdout, { mode: 0o600 });

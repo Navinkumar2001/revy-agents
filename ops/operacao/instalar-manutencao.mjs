@@ -9,6 +9,7 @@ import { mascarar, segredosDoEnv, segredosDoProcesso } from "../comum/mascara.mj
 import { arquivoDaInstalacao, lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
 import { SAIDA_CANCELADO, SAIDA_SEM_TERMINAL, lerEscondido } from "../comum/terminal.mjs";
 import { gravarAtomico, lerJson } from "../comum/util.mjs";
+import { pastaDoServico as pastaDoWhatsapp } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { puxarMotor } from "./deploy.mjs";
 import { ABRA_O_DOCKER, SAIDA, SEM_INSTALACAO, ambienteDaInstalacao, bancoDoWorkspace, dormirDeVerdade, ultimaLinha } from "./instalar-comum.mjs";
 import {
@@ -305,6 +306,9 @@ export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
     const volume = cliente && `${cliente.projetoBanco}_dados`;
     let banco = null;
     const perfil = cliente?.perfil ? pastaDoPerfil(casa, cliente.perfil) : null;
+    // A sessão do WhatsApp pessoal mora fora do workspace (fica conectada no celular até alguém tirar): sai com os dados.
+    const whatsapp = cliente && apagarDados ? pastaDoWhatsapp(ws, { casa, env: {} }) : null;
+    const temWhatsapp = Boolean(whatsapp) && existsSync(whatsapp);
     if (perfil) {
       recusarLink(perfil);
       exigirPastasSeparadas(perfil, { motor, ws });
@@ -326,7 +330,7 @@ export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
         const banco = cliente ? `; o banco sai com ${apagarBancoNaMao(cliente.projetoBanco)}` : "";
         throw new Error(`não apago ${ws}: ${motivo}. Nada foi apagado. Rode ${base}, sem o --apagar-dados, e depois apague à mão o que for do brain${banco}`);
       }
-      for (const some of [ws, volume && apagaVolume() && `volume ${volume}`, arquivo, apagaPerfil && perfil]) if (some) log(`vai sumir: ${some}`);
+      for (const some of [ws, volume && apagaVolume() && `volume ${volume}`, arquivo, apagaPerfil && perfil, temWhatsapp && whatsapp]) if (some) log(`vai sumir: ${some}`);
       if (volume && banco?.semResposta) log(`volume ${volume}: o Docker não respondeu; só apago se der para saber que é desta instalação`);
       else if (volume && !apagaVolume()) log(`vai ficar: volume ${volume}`);
       if (doPerfil && !apagaPerfil) log(`vai ficar: ${perfil}`);
@@ -369,6 +373,10 @@ export async function desinstalar({ apagarDados = false } = {}, dep = {}) {
       return SAIDA.ok;
     }
 
+    if (temWhatsapp) {
+      await apagarInteira(whatsapp);
+      fiz(`WhatsApp pessoal: apaguei ${whatsapp}`);
+    }
     anotarInstalacao(motor, { apagando: true });
     await apagarInteira(ws);
     fiz(`workspace: apaguei ${ws}`);

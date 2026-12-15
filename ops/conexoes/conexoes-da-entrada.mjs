@@ -6,6 +6,8 @@
 // - Lista do agente: a Revy com `contas === "todas"` é o universo, todas as contas de `donas`, os logins diretos e as
 //   especiais (navegador, timesheet), menos `semContas` da Revy (só tira, nunca acrescenta); senão, o array `contas` (só strings). Outro agente com "todas" (só à mão:
 //   o painel grava lista) não recebe nada.
+// - WhatsApp pessoal (SO_MARCADAS): "todas" não inclui; na Revy só vale se estiver em `maisContas`, e só para o dono, com a
+//   conta dele mesmo. Colaborador nunca recebe, mesmo com o agente marcado.
 // - Dono: composio = lista ∩ contas de `donas` que ele pode usar (podeUsar: da equipe ou dele; conta sem dona, nunca);
 //   diretas = lista ∩ logins diretos; navegador/timesheet = a lista tem o nome.
 // - Colaborador: composio = lista ∩ contasDoColaborador (agente E ficha E da equipe); diretas = []; navegador =
@@ -15,12 +17,12 @@
 // - Registro de donas não migrado e vazio (instalação com modulos.pessoas desligado, ou ainda sem migrar e sem
 //   composio.contas): a Revy do dono continua com a Composio de hoje. `composio` fica vazio e `composioAoVivo` vai true;
 //   quem chama monta o adaptador e ele lista as contas ao vivo (ou usa a conta única), como antes.
-import { REVY, CONTAS_ESPECIAIS, lerAgentes } from '../agente/agentes.mjs';
+import { REVY, CONTAS_ESPECIAIS, SO_MARCADAS, lerAgentes } from '../agente/agentes.mjs';
 import { agentesDaPessoa, donoDe, lerPessoas } from '../pessoas/pessoa.mjs';
 import { contasDoColaborador, lerDonas, podeUsar } from './composio-donas.mjs';
 import { ehEscritaComposio, lerIntegracoesAtivas } from './integracoes.mjs';
 
-export const VAZIO = Object.freeze({ composio: Object.freeze([]), diretas: Object.freeze([]), navegador: false, timesheet: false, composioAoVivo: false });
+export const VAZIO = Object.freeze({ composio: Object.freeze([]), diretas: Object.freeze([]), navegador: false, timesheet: false, whatsapp: false, composioAoVivo: false });
 
 // O que a Composio já cobre: `diretas[nome]` são os ids do app de mesmo nome de cada login direto, só dos nomes que têm algum. Troca feita na leitura, sem mexer no arquivo.
 // A Composio só substitui um login direto quando a lista ativa dela tem ao menos uma tool de ESCRITA
@@ -37,7 +39,8 @@ export const diretasVivas = (diretas, donas, dono, comEscrita) => { const s = su
 // A Revy ("todas") é o universo menos `semContas` (o que o dono desmarcou); conta nova entra marcada, sem escrita em arquivo.
 // O universo já sai sem as diretas trocadas: no lugar entram os ids da Composio, que seguem as próprias entradas.
 const listaDoAgente = (todas, agente, donas, diretas, troca, dono, comEscrita) => todas
-  ? [...Object.keys(donas), ...diretasVivas(diretas, donas, dono, comEscrita), ...CONTAS_ESPECIAIS].filter(c => !(Array.isArray(agente.semContas) ? agente.semContas : []).includes(c))
+  ? [...[...Object.keys(donas), ...diretasVivas(diretas, donas, dono, comEscrita), ...CONTAS_ESPECIAIS].filter(c => !SO_MARCADAS.includes(c) && !(Array.isArray(agente.semContas) ? agente.semContas : []).includes(c)),
+    ...SO_MARCADAS.filter(c => Array.isArray(agente.maisContas) && agente.maisContas.includes(c))]
   : (Array.isArray(agente.contas) ? agente.contas : []).filter(c => typeof c === 'string');
 
 // `donas`: lerDonas(raiz).contas (id -> { toolkit, dona, apelido }). `diretas`: nomes das integrações login "oauth" ativas.
@@ -60,13 +63,13 @@ export function conexoesDaEntrada({ pessoas, agentes, donas, diretas, migrado = 
   if (dono) return {
     composio: naLista(Object.keys(donas).filter(id => podeUsar(donas[id], p, true))),
     diretas: naLista(diretasVivas(diretas, donas, donoNome, comEscrita)),
-    navegador: tem('navegador'), timesheet: tem('timesheet'),
+    navegador: tem('navegador'), timesheet: tem('timesheet'), whatsapp: tem('whatsapp') && p === donoNome,
     composioAoVivo: todas && migrado === false && Object.keys(donas).length === 0,
   };
   const donaPorId = Object.fromEntries(Object.entries(donas).map(([id, c]) => [id, c.dona]));
   return {
     composio: naLista(contasDoColaborador(perfil, agentes, donaPorId)),
-    diretas: [], navegador: false, timesheet: tem('timesheet'), composioAoVivo: false,
+    diretas: [], navegador: false, timesheet: tem('timesheet'), whatsapp: false, composioAoVivo: false,
   };
 }
 

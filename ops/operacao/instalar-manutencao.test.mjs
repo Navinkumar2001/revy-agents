@@ -9,6 +9,7 @@ import { SAIDA, SEM_INSTALACAO } from "./instalar-comum.mjs";
 import { pastaDoPerfil } from "./instalar-donos.mjs";
 import { atualizar, desinstalar, exigirApagavel } from "./instalar-manutencao.mjs";
 import { principal } from "./instalar.mjs";
+import { pastaDoServico as pastaDoWhatsapp } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { CONJUNTO_LOCAL, estado as estadoDosServicos, parar as pararServicos, remover as removerServicos } from "./servico.mjs";
 
 function temporaria(t, prefixo) {
@@ -333,7 +334,7 @@ test("--desinstalar no Windows para as árvores antes de remover as tarefas; for
   const recebidos = [];
   const d = { remover: (o) => { ordem.push("remover"); recebidos.push(o); return { passos: [] }; } };
   assert.equal(await desinstalar({}, dep(d)), SAIDA.ok);
-  assert.deepEqual(ordem.slice(0, 2), ["parar gateway,painel,timer,timer-lento,vigia", "remover"]);
+  assert.deepEqual(ordem.slice(0, 2), ["parar gateway,painel,timer,timer-lento,vigia,whatsapp-pessoal", "remover"]);
   assert.deepEqual(recebidos, [{ raiz: ws, casa }]);
   ordem.length = 0;
   assert.equal(await desinstalar({}, dep({ ...d, plataforma: "linux" })), SAIDA.ok);
@@ -911,4 +912,15 @@ test("--atualizar sem serviço registrado: a linha de como retomar não promete 
   assert.equal(await atualizar(dep({ ...migra, registros: () => [] })), SAIDA.ok, linhas.at(-1));
   assert.ok(!linhas.includes(RETOMAR), linhas.join("\n"));
   assert.ok(linhas.includes("se esta janela fechar antes do fim, rode node ops/operacao/instalar.mjs --atualizar de novo: ele termina a troca"), linhas.join("\n"));
+});
+
+test("--apagar-dados leva a sessão do WhatsApp pessoal, que mora fora do workspace", async (t) => {
+  const { ws, casa, linhas, dep } = instalada(t);
+  const sessao = pastaDoWhatsapp(ws, { casa, env: {} });
+  mkdirSync(join(sessao, "sessoes", "ana"), { recursive: true });
+  writeFileSync(join(sessao, "sessoes", "ana", "creds.json"), "{}");
+  assert.equal(await desinstalar({ apagarDados: true }, dep({ ler: async () => "apagar" })), SAIDA.ok, linhas.join("\n"));
+  assert.equal(existsSync(sessao), false);
+  assert.ok(linhas.includes(`vai sumir: ${sessao}`));
+  assert.ok(linhas.includes(`WhatsApp pessoal: apaguei ${sessao}`));
 });
