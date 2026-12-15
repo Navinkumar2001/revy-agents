@@ -78,11 +78,11 @@ export function criarExecutorDeRotinas({
     } catch { return false; }
   }
   const motivoDe = (e, token) => umaLinha(limpo(semInvisivel(e?.message ?? e ?? "erro"), token), 120) || "erro";
-  // O fim do item na fila. Banco fora aqui deixa o item "rodando": nada o devolve até o recuperar da próxima subida do painel
-  // (devolverRodando); o log diz isso. Nunca lança.
+  // O fim do item na fila. Banco fora aqui deixa o item como estava: na fila (falhar antes do tomar), e o próximo tique
+  // tenta de novo; ou "rodando", e só o recuperar da próxima subida do painel o devolve (devolverRodando). Nunca lança.
   async function gravarFim(c, prox, campos) {
     try { await fila.concluir(prox.rotina, prox.item, { ...campos, agora: agora() }); return true; } catch {
-      log({ id: c.id, item: prox.item, erro: "não gravei o fim do item: fica rodando até o painel reiniciar" });
+      log({ id: c.id, item: prox.item, erro: "não gravei o fim do item na fila" });
       return false;
     }
   }
@@ -95,7 +95,11 @@ export function criarExecutorDeRotinas({
   }
 
   async function adiarPeloLimite(c, prox, conta, renova) {
-    await fila.adiar(prox.rotina, prox.item, { retomarEm: renova, motivo: "limite da conta" });
+    // Banco fora: o item fica como estava (na fila, ou rodando até o recuperar) e o aviso não sai sem o adiar gravado.
+    try { await fila.adiar(prox.rotina, prox.item, { retomarEm: renova, motivo: "limite da conta" }); } catch {
+      log({ id: c.id, item: prox.item, erro: "não adiei o item na fila" });
+      return;
+    }
     if (await fila.marcarAvisoDoLimite(prox.rotina, prox.item)) {
       await avisar(`A rotina "${umaLinha(c.nome || c.id, 80)}" para até ${hora(renova, agora())}: a conta ${conta} chegou no limite.`);
     }

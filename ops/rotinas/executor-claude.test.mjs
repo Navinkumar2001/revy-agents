@@ -376,6 +376,24 @@ test("texto final: invisíveis e bidi saem antes da máscara", async (t) => {
   assert.ok(m.enviados[0].texto.includes(MASCARA));
 });
 
+test("banco falhou ao adiar pelo limite: o tique não cai, o log diz, nada roda", async (t) => {
+  const m = montar(t);
+  mkdirSync(join(m.raiz, "estado", "claude-code"), { recursive: true });
+  writeFileSync(join(m.raiz, "estado", "claude-code", "limites.json"), JSON.stringify({ pessoal: { janelas: { cincoHoras: { uso: 1, renovaEm: T0 + 3600_000 } }, lidoEm: T0 } }));
+  await naFila(m);
+  m.fila.adiar = async () => { throw new Error("banco fora"); };
+  await m.ex.tique();
+  assert.equal(m.ex.vivo(), false);
+  assert.equal(m.chamadas.length, 0);
+  assert.deepEqual(m.enviados, [], "sem adiar, sem aviso de limite");
+  assert.ok(m.log().some((l) => l.item === "acme/app#7" && l.erro === "não adiei o item na fila"), JSON.stringify(m.log()));
+  // a linha do fim não gravado é neutra: o falhar também roda antes do tomar (item ainda na fila, não rodando)
+  m.fila.concluir = async () => { throw new Error("banco fora"); };
+  writeFileSync(arquivoCrons(m.raiz), JSON.stringify([cron({ pessoa: "colab" })]));
+  await m.ex.tique();
+  assert.equal(m.log().find((l) => /fim do item/.test(l.erro ?? ""))?.erro, "não gravei o fim do item na fila");
+});
+
 test("deploy no meio: o recuperar vence o pedido do hook da execução morta e o sim do Telegram decide o da nova", async (t) => {
   const m = montar(t);
   const abrir = (sessao, comando, extra = {}) => conferir(m.registro, { agente: "dono1", chave: `claude-code:${sessao}`, sessao, toolName: "github__comando", params: { comando, sessao, cron: "r1" }, canal: "claude-code", cron: "r1",
