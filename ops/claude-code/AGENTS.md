@@ -1,6 +1,6 @@
 # ops/claude-code
 
-Roda o `claude` oficial para o painel (Claude Code no chat) e para a esteira.
+Roda o `claude` oficial para o painel (Claude Code no chat), para a esteira e para as rotinas por evento com executor claude-code.
 
 ## Entradas
 
@@ -10,7 +10,11 @@ Roda o `claude` oficial para o painel (Claude Code no chat) e para a esteira.
 - `ajudantes-hook.mjs`: com o módulo `subagentes`, o chat ganha `Agent`; o hook nega o 5º ajudante aberto na conversa,
   `Agent` dentro de ajudante e `run_in_background`. Regra e modelo do ajudante em `ops/agente/ajudantes.mjs`.
 - `login.mjs`, `contas.mjs`: login e conta por assinatura. `repos.mjs`, `escopos.mjs`: repos citados e escopo de escrita.
-- Chamador: `site/servidor/claude-code.mjs` (rotas `/api/claude-code/*`) e `ops/esteira/` (`rodarEtapa`).
+- `rotina-gh.mjs`, `rotina-decisao.mjs`, `rotina-hook.mjs`: o Bash do `claude` da rotina por evento. `rotina-gh` classifica o comando
+  (passa, pede o "sim" do dono ou nega), `rotina-decisao` monta o cartão e abre o pedido (`github__comando`), `rotina-hook` é a
+  casca do hook PreToolUse (falha fechada: nega com 2). As settings vêm de `configuracaoDaRotina` (`permissoes.mjs`).
+- Chamador: `site/servidor/claude-code.mjs` (rotas `/api/claude-code/*`; `rodarRotina`), `ops/esteira/` (`rodarEtapa`) e
+  `ops/rotinas/executor-claude.mjs` (`rodarRotina`, um item por vez, no relógio do painel).
 
 ## Invariantes
 
@@ -20,6 +24,8 @@ Roda o `claude` oficial para o painel (Claude Code no chat) e para a esteira.
 - Os hooks (aprovação, travas, ajudantes) rodam também dentro do ajudante; ele herda o modo da conversa. Com `provedor`,
   o ajudante fica preso ao modelo do provedor (`ambienteDoAjudante`): nunca um id da Anthropic no OpenCode.
 - Ambiente do filho por allowlist (`ambiente.mjs`): lint e teste podem rodar código escrito pelo modelo e não veem `.env`.
+  Exceção: o `claude` da rotina por evento (`rodarRotina`) leva o `GH_TOKEN` do `gh` do servidor no ambiente (nunca no argv,
+  log ou erro); por isso o Bash dele passa todo pelo `rotina-hook` e o hook roda sem o token (`env -u GH_TOKEN`).
 
 ## Testar
 
