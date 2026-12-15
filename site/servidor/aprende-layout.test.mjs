@@ -92,7 +92,7 @@ test('memória: a estante tem o caderno da pessoa, o da Revy e só o de quem est
   assert.equal(await r.p.locator('.capa[aria-current=page] strong').innerText(), 'Finanças');
   assert.equal(await r.p.title(), 'Finanças · Memória · Revy');
   assert.deepEqual(await r.p.locator('.caderno .mem-texto').allTextContents(), ['mostra a tabela antes do resumo', 'fecha o mês no dia 28, não no dia 30']);
-  assert.equal(await r.p.locator('.cad-bicho').evaluate((i) => i.complete && i.naturalWidth > 0), true);
+  await r.p.waitForFunction(() => { const i = document.querySelector('.cad-bicho'); return i?.complete && i.naturalWidth > 0; }, null, { timeout: 5000 });
   await foto(r.p, 'caderno-financas-1440-claro.png');
   // Voltar do navegador fecha o caderno do agente; o endereço direto abre nele.
   await r.p.goBack();

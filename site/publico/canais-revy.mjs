@@ -126,14 +126,15 @@ function montarTelegram({ nomeAgente, aviso, esconder }) {
   }
 
   const desenhar = (foco = false) => p.desenhar(vista(), foco);
-  async function ler() {
-    try { estado = await pegar('/api/agentes/telegram?id=revy'); csrf = estado.csrf ?? csrf; }
+  // `cedo`: a leitura que a página já disparou ao abrir (só na primeira vez).
+  async function ler(cedo) {
+    try { estado = await (cedo ?? pegar('/api/agentes/telegram?id=revy')); csrf = estado.csrf ?? csrf; }
     catch (e) { if (e.status === 409) { esconder(); return false; } estado = { falhou: true }; }
     return true;
   }
-  async function carregar() {
+  async function carregar(cedo) {
     desenhar();
-    if (!(await ler())) return;
+    if (!(await ler(cedo))) return;
     desenhar();
   }
   async function parear() {
@@ -250,17 +251,20 @@ function montarWhatsapp({ nomeAgente, aviso, esconder }) {
   const meu = () => ++rodada;
   const mesclar = (d) => { wa = { ...wa, ...d, numero: d.numero !== undefined ? d.numero : wa?.numero }; };
 
-  async function ler(depois = false) {
-    try { const d = await pegar('/api/canal-whatsapp'); csrf = d.csrf ?? csrf; wa = d; }
+  async function ler(depois = false, cedo = null) {
+    try { const d = await (cedo ?? pegar('/api/canal-whatsapp')); csrf = d.csrf ?? csrf; wa = d; }
     catch (e) { if (e.status === 404 || e.status === 409) { esconder(); return false; } if (!depois || !wa) wa = { falhou: true }; }
     return true;
   }
-  async function carregar() {
+  // `cedo`: as duas leituras que a página já disparou ao abrir; o andamento sai junto com o estado, não depois dele.
+  async function carregar({ estado: cedoEstado, andamento: cedoAndamento } = {}) {
     desenhar();
-    if (!(await ler())) return;
+    const lendoAndamento = cedoAndamento ?? pegar('/api/canal-whatsapp/andamento');
+    lendoAndamento.catch(() => {});
+    if (!(await ler(false, cedoEstado))) return;
     desenhar();
     // Ligar roda em segundo plano no servidor: quem fechou a página volta e a tela retoma de onde estava.
-    try { const a = await pegar('/api/canal-whatsapp/andamento'); if (a.estado === 'ligando') { andamento = a; modo = 'ligando'; desenhar(); acompanhar(meu()); } } catch { /* sem andamento: segue o estado */ }
+    try { const a = await lendoAndamento; if (a.estado === 'ligando') { andamento = a; modo = 'ligando'; desenhar(); acompanhar(meu()); } } catch { /* sem andamento: segue o estado */ }
   }
   async function ligar(botao) {
     const campo = p.corpo.querySelector('#zap-numero');
@@ -349,7 +353,8 @@ function montarWhatsapp({ nomeAgente, aviso, esconder }) {
 }
 
 // =============================== A seção ===============================
-// Devolve a seção (quem chama a põe logo depois do título) e `carregar`, que lê os dois canais.
+// Devolve a seção (quem chama a põe logo depois do título) e `carregar`, que lê os dois canais. `carregar` aceita as
+// leituras que a página já disparou ({ telegram, whatsapp, andamento }); sem elas, cada painel pede a sua.
 export function montarCanaisRevy({ nomeAgente, aviso }) {
   const sec = document.createElement('section');
   sec.className = 'canais-revy'; sec.id = 'canais-revy'; sec.setAttribute('aria-labelledby', 'canais-t');
@@ -372,5 +377,5 @@ export function montarCanaisRevy({ nomeAgente, aviso }) {
     alvo.focus({ preventScroll: true });
   };
   addEventListener('hashchange', irAoHash);
-  return { sec, carregar: async () => { irAoHash(); await Promise.all([tg.carregar(), wa.carregar()]); irAoHash(); } };
+  return { sec, carregar: async (cedo = {}) => { irAoHash(); await Promise.all([tg.carregar(cedo.telegram), wa.carregar({ estado: cedo.whatsapp, andamento: cedo.andamento })]); irAoHash(); } };
 }

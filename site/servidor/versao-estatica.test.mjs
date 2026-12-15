@@ -5,56 +5,141 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarVersaoEstatica } from './versao-estatica.mjs';
 
-function pasta() {
+// Monta uma pasta de painel com os arquivos dados ({ 'a.js': 'conteúdo' }) e a apaga no fim do teste.
+function pasta(t, arquivos) {
   const p = mkdtempSync(join(tmpdir(), 'versao-'));
-  mkdirSync(join(p, 'fonts'));
-  writeFileSync(join(p, 'a.js'), 'x');
-  writeFileSync(join(p, 'fonts', 'f.ttf'), 'y');
+  t.after(() => rmSync(p, { recursive: true, force: true }));
+  for (const [nome, conteudo] of Object.entries(arquivos)) {
+    mkdirSync(join(p, nome, '..'), { recursive: true });
+    writeFileSync(join(p, nome), conteudo);
+  }
   return p;
 }
+// Grava e empurra a data para a frente: no mesmo milissegundo o stat não veria a mudança.
+let passo = 0;
+function mudar(p, nome, conteudo) {
+  writeFileSync(join(p, nome), conteudo);
+  const quando = new Date(Date.now() + 5000 + ++passo * 1000);
+  utimesSync(join(p, nome), quando, quando);
+}
 
-test('marca endereços locais de JS, CSS, imagem e fonte; deixa API, página, outro site, query e o service worker', () => {
-  const p = pasta();
-  try {
-    const v = criarVersaoEstatica({ pastas: [p] });
-    const n = v.atual();
-    assert.match(n, /^[0-9a-f]{12}$/);
-    const html = '<script type="module" src="/conversa.js"></script><link rel="stylesheet" href="/casca.css"><img src="/marca.svg">';
-    assert.equal(v.marcar(html), `<script type="module" src="/conversa.js?v=${n}"></script><link rel="stylesheet" href="/casca.css?v=${n}"><img src="/marca.svg?v=${n}">`);
-    assert.equal(v.marcar("import { a } from './markdown.mjs';\nimport('./voz-tela.js')"), `import { a } from './markdown.mjs?v=${n}';\nimport('./voz-tela.js?v=${n}')`);
-    assert.equal(v.marcar('@font-face{src:url(/fonts/manrope.ttf)}'), `@font-face{src:url(/fonts/manrope.ttf?v=${n})}`);
-    const fica = `fetch('/api/estado'); location.href = '/conversa'; register('/sw.js'); '//cdn.x/y.js'; '/a.js?x=1'; 'https://x.com/a.js'; "/especulacao.json"`;
-    assert.equal(v.marcar(fica), fica);
-  } finally { rmSync(p, { recursive: true, force: true }); }
+test('marca endereços locais de JS, CSS, imagem e fonte com a versão de cada um; deixa API, página, outro site, query e o service worker', (t) => {
+  const p = pasta(t, { 'conversa.js': 'a', 'casca.css': 'b', 'marca.svg': 'c', 'markdown.mjs': 'd', 'voz-tela.js': 'e', 'fonts/manrope.ttf': 'f', 'a.js': 'g' });
+  const v = criarVersaoEstatica({ pastas: [p] });
+  const n = (e) => v.versao(e);
+  for (const e of ['/conversa.js', '/casca.css', '/marca.svg', '/markdown.mjs', '/fonts/manrope.ttf']) assert.match(n(e), /^[0-9a-f]{12}$/, e);
+  assert.notEqual(n('/conversa.js'), n('/casca.css'), 'cada arquivo tem a sua versão');
+  const html = '<script type="module" src="/conversa.js"></script><link rel="stylesheet" href="/casca.css"><img src="/marca.svg">';
+  assert.equal(v.marcar(html), `<script type="module" src="/conversa.js?v=${n('/conversa.js')}"></script><link rel="stylesheet" href="/casca.css?v=${n('/casca.css')}"><img src="/marca.svg?v=${n('/marca.svg')}">`);
+  assert.equal(v.marcar("import { a } from './markdown.mjs';\nimport('./voz-tela.js')", '/conversa.js'), `import { a } from './markdown.mjs?v=${n('/markdown.mjs')}';\nimport('./voz-tela.js?v=${n('/voz-tela.js')}')`);
+  assert.equal(v.marcar('@font-face{src:url(/fonts/manrope.ttf)}'), `@font-face{src:url(/fonts/manrope.ttf?v=${n('/fonts/manrope.ttf')})}`);
+  const fica = `fetch('/api/estado'); location.href = '/conversa'; register('/sw.js'); '//cdn.x/y.js'; '/a.js?x=1'; 'https://x.com/a.js'; "/especulacao.json"`;
+  assert.equal(v.marcar(fica), fica);
+  assert.equal(v.marcar("'/nao-existe.js'"), "'/nao-existe.js'", 'endereço sem arquivo fica sem versão');
 });
 
-test('a versão muda quando um arquivo muda (deploy sem reiniciar o painel) e só a atual pode ficar guardada', () => {
-  const p = pasta();
-  try {
-    let t = 0;
-    const v = criarVersaoEstatica({ pastas: [p], agora: () => t, validadeMs: 1000 });
-    const antes = v.atual();
-    assert.equal(v.daVersaoAtual(`v=${antes}`), true);
-    assert.equal(v.daVersaoAtual(''), false);
-    assert.equal(v.daVersaoAtual('v=outra'), false);
-    writeFileSync(join(p, 'a.js'), 'mudou de tamanho');
-    utimesSync(join(p, 'a.js'), new Date(), new Date(Date.now() + 5000));
-    assert.equal(v.atual(), antes, 'dentro da validade, a conta não refaz');
-    t = 1000;
-    const depois = v.atual();
-    assert.notEqual(depois, antes);
-    assert.equal(v.daVersaoAtual(`v=${antes}`), false);
-  } finally { rmSync(p, { recursive: true, force: true }); }
+test('o endereço relativo resolve pela pasta de quem cita, e o solto de outra pasta é servido no endereço dado', (t) => {
+  const p = pasta(t, { 'sub/a.mjs': "import './b.mjs';", 'sub/b.mjs': 'b', 'b.mjs': 'outro b' });
+  const fora = pasta(t, { 'diff.mjs': 'diff' });
+  const v = criarVersaoEstatica({ pastas: [p], arquivos: { '/diff.mjs': join(fora, 'diff.mjs') } });
+  assert.ok(v.versao('/diff.mjs'));
+  assert.notEqual(v.versao('/sub/b.mjs'), v.versao('/b.mjs'));
+  assert.equal(v.marcar("'./b.mjs'", '/sub/a.mjs'), `'./b.mjs?v=${v.versao('/sub/b.mjs')}'`);
+  assert.equal(v.marcar("'./b.mjs'", '/x.js'), `'./b.mjs?v=${v.versao('/b.mjs')}'`);
+  assert.equal(v.marcar("'/diff.mjs'"), `'/diff.mjs?v=${v.versao('/diff.mjs')}'`);
 });
 
-test('arquivo de teste não entra na conta', () => {
-  const p = pasta();
-  try {
-    let t = 0;
-    const v = criarVersaoEstatica({ pastas: [p], agora: () => t, validadeMs: 1 });
-    const antes = v.atual();
-    writeFileSync(join(p, 'a.test.mjs'), 'qualquer');
-    t = 10;
-    assert.equal(v.atual(), antes);
-  } finally { rmSync(p, { recursive: true, force: true }); }
+test('mudar um arquivo muda só a versão dele e a de quem o importa (direto e indireto); o irmão fica', (t) => {
+  const p = pasta(t, {
+    'pagina.js': "import '/meio.mjs'; import '/irmao.mjs';",
+    'meio.mjs': "import './folha.mjs';",
+    'folha.mjs': 'folha',
+    'irmao.mjs': 'irmão',
+    'estilo.css': '.x{background:url(/fundo.svg)}',
+    'fundo.svg': '<svg/>',
+  });
+  let agora = 0;
+  const v = criarVersaoEstatica({ pastas: [p], agora: () => agora, validadeMs: 1000 });
+  const antes = Object.fromEntries(['/pagina.js', '/meio.mjs', '/folha.mjs', '/irmao.mjs', '/estilo.css', '/fundo.svg'].map((e) => [e, v.versao(e)]));
+  mudar(p, 'folha.mjs', 'folha nova');
+  assert.equal(v.versao('/folha.mjs'), antes['/folha.mjs'], 'dentro da validade, a conta não refaz');
+  agora = 1000;
+  assert.notEqual(v.versao('/folha.mjs'), antes['/folha.mjs']);
+  assert.notEqual(v.versao('/meio.mjs'), antes['/meio.mjs'], 'quem importa direto');
+  assert.notEqual(v.versao('/pagina.js'), antes['/pagina.js'], 'quem importa por outro');
+  assert.equal(v.versao('/irmao.mjs'), antes['/irmao.mjs'], 'irmão');
+  assert.equal(v.versao('/estilo.css'), antes['/estilo.css']);
+  mudar(p, 'fundo.svg', '<svg viewBox="0 0 1 1"/>');
+  agora = 2000;
+  assert.notEqual(v.versao('/estilo.css'), antes['/estilo.css'], 'o CSS cita a imagem pelo url()');
+  assert.equal(v.versao('/irmao.mjs'), antes['/irmao.mjs']);
+});
+
+test('mesmo conteúdo, mesma versão: tocar a data sem mudar nada não troca o endereço', (t) => {
+  const p = pasta(t, { 'a.js': 'igual' });
+  let agora = 0;
+  const v = criarVersaoEstatica({ pastas: [p], agora: () => agora, validadeMs: 1 });
+  const antes = v.versao('/a.js');
+  mudar(p, 'a.js', 'igual');
+  agora = 10;
+  assert.equal(v.versao('/a.js'), antes);
+});
+
+test('import em ciclo não trava: o ciclo divide uma versão, e mudar um dele muda o ciclo e quem o importa', (t) => {
+  const p = pasta(t, { 'a.mjs': "import './b.mjs';", 'b.mjs': "import './a.mjs'; import './c.mjs';", 'c.mjs': 'c', 'cima.js': "import '/a.mjs';", 'so.mjs': "import './so.mjs';" });
+  let agora = 0;
+  const v = criarVersaoEstatica({ pastas: [p], agora: () => agora, validadeMs: 1 });
+  assert.equal(v.versao('/a.mjs'), v.versao('/b.mjs'));
+  assert.ok(v.versao('/so.mjs'), 'quem cita a si mesmo também tem versão');
+  const antes = { a: v.versao('/a.mjs'), c: v.versao('/c.mjs'), cima: v.versao('/cima.js') };
+  mudar(p, 'c.mjs', 'c novo');
+  agora = 10;
+  assert.notEqual(v.versao('/a.mjs'), antes.a);
+  assert.equal(v.versao('/a.mjs'), v.versao('/b.mjs'));
+  assert.notEqual(v.versao('/cima.js'), antes.cima);
+  const meio = { ciclo: v.versao('/a.mjs'), c: v.versao('/c.mjs'), cima: v.versao('/cima.js') };
+  mudar(p, 'a.mjs', "import './b.mjs'; // mudou");
+  agora = 20;
+  assert.notEqual(v.versao('/b.mjs'), meio.ciclo, 'o outro do ciclo também muda');
+  assert.notEqual(v.versao('/cima.js'), meio.cima);
+  assert.equal(v.versao('/c.mjs'), meio.c, 'quem o ciclo importa fica');
+});
+
+test('arquivo citado que aparece depois troca a versão de quem o cita', (t) => {
+  const p = pasta(t, { 'a.js': "import '/b.mjs';" });
+  let agora = 0;
+  const v = criarVersaoEstatica({ pastas: [p], agora: () => agora, validadeMs: 1 });
+  const antes = v.versao('/a.js');
+  assert.equal(v.marcar("'/b.mjs'"), "'/b.mjs'");
+  writeFileSync(join(p, 'b.mjs'), 'b');
+  agora = 10;
+  assert.notEqual(v.versao('/a.js'), antes);
+  assert.equal(v.marcar("'/b.mjs'"), `'/b.mjs?v=${v.versao('/b.mjs')}'`);
+});
+
+test('só a versão atual do arquivo pedido pode ficar guardada; a velha e a de outro arquivo não', (t) => {
+  const p = pasta(t, { 'a.js': 'x', 'b.js': 'y' });
+  let agora = 0;
+  const v = criarVersaoEstatica({ pastas: [p], agora: () => agora, validadeMs: 1000 });
+  const antes = v.versao('/a.js');
+  assert.equal(v.daVersaoAtual('/a.js', `?v=${antes}`), true);
+  assert.equal(v.daVersaoAtual('/a.js', ''), false);
+  assert.equal(v.daVersaoAtual('/a.js', 'v=outra'), false);
+  assert.equal(v.daVersaoAtual('/b.js', `v=${antes}`), false, 'a versão de outro arquivo não vale');
+  assert.equal(v.daVersaoAtual('/nao-existe.js', `v=${antes}`), false);
+  mudar(p, 'a.js', 'mudou de tamanho');
+  agora = 1000;
+  assert.equal(v.daVersaoAtual('/a.js', `v=${antes}`), false, 'versão velha não ganha GUARDAR');
+  assert.equal(v.daVersaoAtual('/a.js', `v=${v.versao('/a.js')}`), true);
+});
+
+test('arquivo de teste não entra na conta nem ganha versão', (t) => {
+  const p = pasta(t, { 'a.js': "import './a.test.mjs';" });
+  let agora = 0;
+  const v = criarVersaoEstatica({ pastas: [p], agora: () => agora, validadeMs: 1 });
+  const antes = v.versao('/a.js');
+  writeFileSync(join(p, 'a.test.mjs'), 'qualquer');
+  agora = 10;
+  assert.equal(v.versao('/a.js'), antes);
+  assert.equal(v.versao('/a.test.mjs'), null);
 });

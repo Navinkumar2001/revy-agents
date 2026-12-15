@@ -91,12 +91,15 @@ function cartoes(projetos) {
   }
 }
 async function lista() {
+  // A lista de skills sai junto com a dos projetos, não depois dela. Os dois da rede: a tela edita projeto em cima deles.
+  const lendoSkills = buscar('/api/skills/lista');
+  lendoSkills.catch(() => {});
   const d = await buscar('/api/projetos');
   csrf = d.csrf; pessoas = d.pessoas; nomes = d.nomes ?? {};
   temMemoria = d.memoria === true; nomeCasa = d.projetos.find(p => p.slug === '_casa')?.nome ?? '';
   contasClaude = d.contasClaude ?? null;
   contasDoClaude();
-  try { skills = (await buscar('/api/skills/lista')).skills ?? []; } catch { skills = []; }
+  try { skills = (await lendoSkills).skills ?? []; } catch { skills = []; }
   cartoes(d.projetos); travar(false);
   $('importar').hidden = false;
 }

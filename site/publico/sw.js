@@ -1,5 +1,16 @@
-// Service worker do painel: só recebe o push (ops/operacao/push.mjs) e abre a página certa no clique.
-// Não guarda nada em cache: o painel é sempre o do servidor.
+// Service worker do painel: recebe o push (ops/operacao/push.mjs), abre a página certa no clique e guarda o painel para
+// abrir rápido de longe (sw-cache.js: o HTML abre do guardado e se atualiza por trás, o que tem `?v=` sai do guardado,
+// e o /entrar e o /sair apagam tudo o que é da pessoa). O servidor põe o `?v=` do sw-cache.js aqui: mudar ele muda
+// este arquivo, e o navegador instala o worker novo.
+importScripts('/sw-cache.js');
+
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', evento => evento.waitUntil(self.painelCache.ativar(caches).then(() => self.clients.claim())));
+self.addEventListener('fetch', evento => {
+  const resposta = self.painelCache.responder(evento.request, { caches, fetch, origem: self.location.origin, depois: p => evento.waitUntil(p) });
+  if (resposta) evento.respondWith(resposta);
+});
+
 self.addEventListener('push', evento => {
   let aviso = {};
   try { aviso = evento.data?.json() ?? {}; } catch { /* push sem corpo legível: aviso genérico */ }

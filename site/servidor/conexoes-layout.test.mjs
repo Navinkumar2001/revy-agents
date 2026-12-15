@@ -220,6 +220,13 @@ test('erro ao ler as contas: "Não consegui ler as contas agora" com Tentar de n
   await p.locator('.conexoes-lista .linha-conta').first().waitFor();
   let falhar = true;
   await p.route('**/api/estado', (r) => (falhar ? r.fulfill({ status: 500, json: { erro: 'connect ECONNREFUSED 127.0.0.1:5432' } }) : r.continue()));
+  // Com a lista guardada da visita anterior (pegar-rapido.mjs), o erro da rede não a troca: fica a lista boa.
+  await p.reload();
+  await p.locator('.conexoes-lista .linha-conta').first().waitFor();
+  await p.waitForTimeout(600);
+  assert.equal(await p.locator('.conexoes-vazio.falhou').count(), 0, 'a lista guardada não vira erro');
+  // Sem nada guardado (primeira visita), o erro aparece.
+  await p.evaluate(async () => { for (const k of await caches.keys()) await caches.delete(k); });
   await p.reload();
   const falha = p.locator('.conexoes-vazio.falhou');
   await falha.waitFor();

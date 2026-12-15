@@ -1,4 +1,5 @@
 import { PERSONAGENS } from '/personagens.mjs';
+import { pegarRapido } from '/pegar-rapido.mjs';
 // Memória (só o dono): o que o agente guarda sobre ele, com Editar, Esquecer (com Desfazer) e Ensinar.
 // Na estante, o caderno da pessoa (quem ela é e os fatos gerais), o da Revy (preferências que valem para todos) e o de cada agente que
 // anota sozinho ("Aprende com você"). Desligado, o caderno só abre pelo endereço, que Configurar traz.
@@ -20,11 +21,22 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
   const todos = () => listas().flat();
   const aviso = (t, erro) => { msg.textContent = t; msg.classList.toggle('erro', !!erro); };
 
-  async function carregar() {
-    const r = await fetch('/api/perfil/memoria', { cache: 'no-store' });
+  const receber = async (r) => {
+    if (r.status === 401) { location.href = '/entrar'; throw new Error(); }
     if (!r.ok) throw new Error();
-    dados = await r.json();
-    dados.agentes ??= [];
+    const d = await r.json(); d.agentes ??= []; return d;
+  };
+  // `guardado`: na abertura, a lista vem do que o navegador guardou (pegar-rapido.mjs) e a da rede, se mudou, redesenha;
+  // menos no meio de uma edição ou de um Esquecer que ainda pode ser desfeito. Depois disso, sempre da rede.
+  async function carregar({ guardado = false } = {}) {
+    const url = '/api/perfil/memoria';
+    dados = await receber(await (guardado ? pegarRapido(url, async (r) => {
+      try {
+        const novo = await receber(r);
+        if (raiz.querySelector('.mem-edita') || todos().some((i) => i.saindo)) return;
+        dados = novo; desenhar();
+      } catch { /* erro depois do guardado: fica a lista na tela */ }
+    }) : fetch(url, { cache: 'no-store' })));
     desenhar();
   }
   // Outro lugar mudou o arquivo: a lista é relida e a pessoa é avisada.
@@ -222,5 +234,5 @@ export async function montarMemoria({ pedir, avisar, csrf }) {
   });
   campo.addEventListener('input', () => aviso(''));
 
-  try { await carregar(); raiz.hidden = false; requestAnimationFrame(mostrarCapa); } catch { /* sem leitura, a seção não aparece */ }
+  try { await carregar({ guardado: true }); raiz.hidden = false; requestAnimationFrame(mostrarCapa); } catch { /* sem leitura, a seção não aparece */ }
 }

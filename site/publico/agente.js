@@ -3,7 +3,8 @@ import { montarFormulario } from '/agente-form.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from '/personagens.mjs';
 import { marcaFonte } from '/galaxia.mjs';
 import { nomeDaConta } from '/nomes-contas.mjs';
-import { pegar, enviar } from '/agente-api.mjs';
+import { pegar, pegarGuardado, enviar } from '/agente-api.mjs';
+import { csrfDaRede } from '/pegar-rapido.mjs';
 import { montarEsteira } from '/esteira-config.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { acaoComEtapas, esperarTela } from '/espera.mjs';
@@ -11,34 +12,48 @@ import { montarCanaisRevy } from '/canais-revy.mjs';
 
 const raiz = document.getElementById('config');
 const id = new URLSearchParams(location.search).get('id') ?? '';
+// Toda leitura da página sai já no começo, junta: cada bloco espera só a sua resposta, sem fila de idas e voltas.
+// (Do Brasil à VPS, cada ida e volta custa ~280 ms.) A ordem dos blocos na tela continua a de antes.
+// As leituras abrem do que o navegador guardou na última visita (pegar-rapido.mjs); o dado novo da rede, se mudou,
+// cai em `novas` e a parte dele se redesenha (ver `aplicarNovas`). O csrf de todo POST é o da rede (csrfDaRede).
+const novas = {};
+let aoChegar = () => {};
+const cedo = (chave, url) => { const p = pegarGuardado(url, (dado) => { novas[chave] = dado; aoChegar(); }); p.catch(() => {}); return p; };
+const daRede = (url) => { const p = pegar(url); p.catch(() => {}); return p; };
+const urlTelegram = `/api/agentes/telegram?id=${encodeURIComponent(id)}`;
+const leituras = {
+  agente: cedo('agente', `/api/agentes?id=${encodeURIComponent(id)}`), opcoes: cedo('opcoes', '/api/agentes/opcoes'), rotinas: cedo('rotinas', '/api/rotinas'),
+  pessoas: cedo('pessoas', '/api/pessoas'), agentes: cedo('agentes', '/api/agentes'),
+  // Os canais da Revy (canais-revy.mjs) leem sempre da rede: o estado deles muda enquanto se conecta.
+  telegram: id === 'revy' ? daRede(urlTelegram) : cedo('telegram', urlTelegram),
+  ...(id === 'revy' && { whatsapp: daRede('/api/canal-whatsapp'), andamento: daRede('/api/canal-whatsapp/andamento') }),
+};
+const csrf = csrfDaRede;
 
 function naoExiste(texto) {
   document.title = 'Configurar agente · Revy';
   raiz.innerHTML = `<div class="nao-existe vidro bloco"><p>${escapar(texto)}</p><a class="acao" href="/">Voltar para a Equipe</a></div>`;
 }
+const confere = (agentes, opcoes) => {
+  if (!agentes.agentes?.[0] || !Array.isArray(opcoes.contas)) throw Object.assign(new Error('O painel respondeu de um jeito inesperado.'), { status: 502 });
+};
 
 let dados;
 try {
   const [agentes, opcoes, rotinas] = await esperarTela(() => Promise.all([
-    pegar(`/api/agentes?id=${encodeURIComponent(id)}`), pegar('/api/agentes/opcoes'),
-    pegar('/api/rotinas').catch(() => null), // módulo de rotinas desligado: o bloco some
+    leituras.agente, leituras.opcoes,
+    leituras.rotinas.catch(() => null), // módulo de rotinas desligado: o bloco some
   ]));
-  if (!agentes.agentes?.[0] || !Array.isArray(opcoes.contas)) throw Object.assign(new Error('O painel respondeu de um jeito inesperado.'), { status: 502 });
-  dados = { agente: agentes.agentes[0], opcoes, csrf: agentes.csrf, rotinas };
+  confere(agentes, opcoes);
+  dados = { agente: agentes.agentes[0], opcoes, rotinas };
 } catch (e) {
   naoExiste(e.status === 404 ? 'Esse agente não existe mais.' : e.status === 403 ? 'Só o dono configura agentes.' : e.message);
   throw e;
 }
-const { opcoes, csrf } = dados;
-let agente = dados.agente;
-const minhas = Array.isArray(dados.rotinas?.rotinas) ? dados.rotinas.rotinas.filter((r) => r.agente === id) : null;
-const ehRevy = agente.revy === true;
-const idsDasOpcoes = new Set(opcoes.contas.map((c) => c.id));
-// Conta que o agente guarda mas que sumiu das opções: aparece apagada e não vai no salvar.
-const sumidas = ehRevy ? [] : agente.contas.filter((c) => !idsDasOpcoes.has(c.id));
-const inicial = { ...agente, contas: agente.contas.filter((c) => idsDasOpcoes.has(c.id)).map((c) => c.id) };
+let opcoes, agente, minhas, rotinasBrutas, inicial, f, es = null;
+const ehRevy = dados.agente.revy === true;
 
-document.title = `Configurar ${agente.nome} · Revy`;
+document.title = `Configurar ${dados.agente.nome} · Revy`;
 const relogio = '<span class="brand-chip" aria-hidden="true"><svg viewBox="0 0 24 24" class="inline-icon"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg></span>';
 // Sem frase curta para o horário (HORARIO_PERSONALIZADO em ops/aprovacao/crons.mjs): o cron cru fica na dica.
 const dicaDoCron = (r) => (r.personalizado && r.horario ? ` title="${escapar(r.horario)}"` : '');
@@ -47,8 +62,36 @@ function pastilhaSumida(c) {
   const m = marcaFonte(c.toolkit);
   return `<span class="brand-chip" aria-hidden="true">${m ? `<svg viewBox="${m.vb}">${m.miolo}</svg>` : escapar([...c.toolkit][0].toUpperCase())}</span>`;
 }
+// O que a tela mostra das rotinas: só o que a linha usa (o resto do estado muda com o relógio e não conta como novo).
+const rotinasDoAgente = (r) => (Array.isArray(r?.rotinas) ? r.rotinas.filter((x) => x.agente === id).map(({ id: i, nome, quando, horario, personalizado, ligada }) => ({ id: i, nome, quando, horario, personalizado, ligada })) : null);
 
-raiz.innerHTML = `<a class="acao fantasma voltar" href="/conversa?agente=${encodeURIComponent(id)}">← Voltar para a conversa</a>
+// Blocos que entram depois do formulário e sobrevivem a um redesenho dele: os canais da Revy (logo depois do título),
+// Quem fala com ele e o Telegram (antes da barra de Salvar, nesta ordem).
+const blocos = { canais: null, quem: null, telegram: null };
+// Só move o que está fora do lugar: mover um bloco tira o foco de dentro dele (o #whatsapp da URL põe o foco no painel).
+const porNoLugar = () => {
+  const titulo = document.getElementById('t-config');
+  if (blocos.canais && titulo.nextElementSibling !== blocos.canais) titulo.after(blocos.canais);
+  const barra = document.getElementById('barra-salvar');
+  const ordem = [blocos.quem, blocos.telegram].filter(Boolean);
+  let antes = barra;
+  for (const b of ordem.reverse()) { if (b.nextElementSibling !== antes || b.parentNode !== raiz) raiz.insertBefore(b, antes); antes = b; }
+};
+
+let retrato, salvar, erro;
+const pintarRetrato = (personagem) => { retrato.innerHTML = avatarHtml({ nome: agente.nome, personagem }, 120); ajustarAvatares(retrato); };
+// Desenha o título, o formulário, as rotinas e o Apagar com `d` ({ agente, opcoes, rotinas }). Roda na abertura e de
+// novo quando a rede traz outro agente, outras opções ou outras rotinas, se a pessoa ainda não mexeu em nada.
+function montarPrincipal(d, { gradeAberta = false } = {}) {
+  ({ opcoes, agente } = d);
+  rotinasBrutas = d.rotinas; minhas = rotinasDoAgente(d.rotinas);
+  const idsDasOpcoes = new Set(opcoes.contas.map((c) => c.id));
+  // Conta que o agente guarda mas que sumiu das opções: aparece apagada e não vai no salvar.
+  const sumidas = ehRevy ? [] : agente.contas.filter((c) => !idsDasOpcoes.has(c.id));
+  inicial = { ...agente, contas: agente.contas.filter((c) => idsDasOpcoes.has(c.id)).map((c) => c.id) };
+  document.title = `Configurar ${agente.nome} · Revy`;
+
+  raiz.innerHTML = `<a class="acao fantasma voltar" href="/conversa?agente=${encodeURIComponent(id)}">← Voltar para a conversa</a>
 <h1 id="t-config">Configurar ${escapar(agente.nome)}</h1>
 <div class="bloco vidro"><div class="retrato"><span data-re="retrato"></span><div><b>Personagem</b><button type="button" class="acao" id="trocar-p" aria-expanded="false">Trocar personagem</button></div></div></div>
 <div id="form"></div>
@@ -58,40 +101,38 @@ ${minhas ? `<div class="bloco vidro"><h2>O que ele faz sozinho</h2><ul class="li
 <p class="erro" id="erro" role="alert" hidden></p>
 ${ehRevy ? '' : `<div class="bloco vidro apagar-bloco"><button type="button" class="acao perigo" id="apagar-abrir">Apagar ${escapar(agente.nome)}</button></div>`}`;
 
-// Só a Revy: os canais de conversa (canais-revy.mjs) entram logo depois do título; cada painel lê o seu estado sozinho.
-if (ehRevy) {
-  const canais = montarCanaisRevy({ nomeAgente: agente.nome, aviso: mostrarAviso });
-  document.getElementById('t-config').after(canais.sec);
-  canais.carregar();
+  retrato = raiz.querySelector('[data-re=retrato]');
+  salvar = document.getElementById('salvar'); erro = document.getElementById('erro');
+  f = montarFormulario({ raiz: document.getElementById('form'), opcoes, inicial, aoMudar: (e) => { pintarRetrato(e.personagem); salvar.disabled = false; } });
+  // O aoMudar do primeiro desenho não conta como mudança.
+  salvar.disabled = true;
+
+  // Só o agente com esteira (o Desenvolvedor) ganha a seção de como trabalha.
+  es = null;
+  if (inicial.esteira) {
+    const caixa = document.createElement('div'); caixa.id = 'esteira';
+    document.getElementById('barra-salvar').before(caixa);
+    es = montarEsteira({ raiz: caixa, esteira: inicial.esteira, opcoes, aoMudar: () => { salvar.disabled = false; } });
+  }
+
+  // As contas que sumiram ficam no fim do bloco de contas, junto das outras.
+  const sumidasUl = document.getElementById('sumidas');
+  if (sumidasUl) { const bloco = raiz.querySelector('[data-af=contas]')?.closest('.af-bloco'); if (bloco) bloco.append(sumidasUl); }
+
+  // A grade de personagens é o primeiro bloco do formulário e começa fechada.
+  const grade = raiz.querySelector('#form .af-bloco'), trocar = document.getElementById('trocar-p');
+  grade.hidden = !gradeAberta; trocar.setAttribute('aria-expanded', String(gradeAberta));
+  trocar.addEventListener('click', () => { grade.hidden = !grade.hidden; trocar.setAttribute('aria-expanded', String(!grade.hidden)); });
+
+  salvar.addEventListener('click', aoSalvar);
+  document.getElementById('rotinas')?.addEventListener('click', aoTrocarRotina);
+  document.getElementById('apagar-abrir')?.addEventListener('click', abrirApagar);
+  porNoLugar();
 }
-
-const retrato = raiz.querySelector('[data-re=retrato]');
-const pintarRetrato = (personagem) => { retrato.innerHTML = avatarHtml({ nome: agente.nome, personagem }, 120); ajustarAvatares(retrato); };
-const salvar = document.getElementById('salvar'), erro = document.getElementById('erro');
-let es = null;
-const f = montarFormulario({ raiz: document.getElementById('form'), opcoes, inicial, aoMudar: (e) => { pintarRetrato(e.personagem); salvar.disabled = false; } });
-// O aoMudar do primeiro desenho não conta como mudança.
-salvar.disabled = true;
-
-// Só o agente com esteira (o Desenvolvedor) ganha a seção de como trabalha.
-if (inicial.esteira) {
-  const caixa = document.createElement('div'); caixa.id = 'esteira';
-  document.getElementById('barra-salvar').before(caixa);
-  es = montarEsteira({ raiz: caixa, esteira: inicial.esteira, opcoes, aoMudar: () => { salvar.disabled = false; } });
-}
-
-// As contas que sumiram ficam no fim do bloco de contas, junto das outras.
-const sumidasUl = document.getElementById('sumidas');
-if (sumidasUl) { const bloco = raiz.querySelector('[data-af=contas]')?.closest('.af-bloco'); if (bloco) bloco.append(sumidasUl); }
-
-// A grade de personagens é o primeiro bloco do formulário e começa fechada.
-const grade = raiz.querySelector('#form .af-bloco'), trocar = document.getElementById('trocar-p');
-grade.hidden = true;
-trocar.addEventListener('click', () => { grade.hidden = !grade.hidden; trocar.setAttribute('aria-expanded', String(!grade.hidden)); });
 
 const aviso = mostrarAviso;
 
-salvar.addEventListener('click', async () => {
+async function aoSalvar() {
   const abrir = document.getElementById('apagar-abrir');
   f.travar(true); es?.travar(true); salvar.disabled = true; erro.hidden = true; if (abrir) abrir.disabled = true;
   try {
@@ -106,23 +147,24 @@ salvar.addEventListener('click', async () => {
     document.getElementById('sumidas')?.remove(); // salvou sem elas: o agente não as guarda mais
     pintarRetrato(salvo.personagem);
     f.travar(false); es?.travar(false); aviso('Salvo');
+    delete novas.agente; delete novas.opcoes; // o que a rede trouxe antes de salvar ficou velho
   } catch (e) {
     f.travar(false); es?.travar(false); salvar.disabled = false; erro.textContent = e.message; erro.hidden = false;
   }
   if (abrir) abrir.disabled = false;
-});
+}
 
-document.getElementById('rotinas')?.addEventListener('click', async (ev) => {
+async function aoTrocarRotina(ev) {
   const b = ev.target.closest('button[data-r]'); if (!b) return;
   const liga = b.getAttribute('aria-checked') !== 'true', aviso = document.getElementById('erro-rotina');
   b.disabled = true; aviso.hidden = true;
   try { await enviar('/api/rotinas/ligar', csrf, { id: b.dataset.r, ligada: liga }); b.setAttribute('aria-checked', String(liga)); }
   catch (e) { aviso.textContent = e.message; aviso.hidden = false; }
   b.disabled = false;
-});
+}
 
 const dlg = document.getElementById('apagar');
-document.getElementById('apagar-abrir')?.addEventListener('click', () => {
+function abrirApagar() {
   const n = minhas?.length ?? 0;
   const sim = document.getElementById('apagar-sim'), msg = document.getElementById('apagar-erro');
   document.getElementById('apagar-titulo').textContent = `Apagar ${agente.nome}?`;
@@ -135,10 +177,19 @@ document.getElementById('apagar-abrir')?.addEventListener('click', () => {
     catch (e) { msg.textContent = e.message || 'Não foi possível apagar. Tente de novo.'; sim.disabled = nao.disabled = false; }
   };
   dlg.showModal(); document.getElementById('apagar-nao').focus();
-});
+}
 document.getElementById('apagar-nao').addEventListener('click', () => dlg.close());
 // Esc não fecha o diálogo enquanto o apagar roda: o anel fica até voltar à Equipe.
 dlg.addEventListener('cancel', (ev) => { if (document.getElementById('apagar-sim').disabled) ev.preventDefault(); });
+
+montarPrincipal(dados);
+
+// Só a Revy: os canais de conversa (canais-revy.mjs) entram logo depois do título; cada painel lê o seu estado sozinho.
+if (ehRevy) {
+  const canais = montarCanaisRevy({ nomeAgente: agente.nome, aviso: mostrarAviso });
+  blocos.canais = canais.sec; porNoLugar();
+  canais.carregar({ telegram: leituras.telegram, whatsapp: leituras.whatsapp, andamento: leituras.andamento });
+}
 
 // ---- Quem fala com ele (acesso por pessoa) ----
 // Bloco à parte: o dono vê todas as pessoas e liga ou desliga o agente para cada uma (grava na hora).
@@ -163,17 +214,22 @@ function quemFalaHtml(pessoas, todosIds) {
   }).join('');
   return `<h2>Quem fala com ele</h2><ul class="quem-lista" id="quem-lista">${linhas}</ul>${ehRevy ? '' : '<a class="acao fantasma" id="quem-liberar" href="/pessoas">+ Liberar para outra pessoa</a>'}<p class="erro" id="erro-quem" role="alert" hidden></p>`;
 }
+let redesenharQuem = () => {};
 async function montarQuemFala() {
   let pessoas, todosIds;
-  try {
-    const [p, a] = await Promise.all([pegar('/api/pessoas'), pegar('/api/agentes')]);
-    pessoas = p.pessoas; todosIds = a.agentes.filter((x) => !x.revy).map((x) => x.id);
-  } catch { return; } // sem a lista de pessoas o bloco não aparece
+  const receber = (p, a) => { pessoas = p.pessoas; todosIds = a.agentes.filter((x) => !x.revy).map((x) => x.id); };
+  try { receber(...await Promise.all([leituras.pessoas, leituras.agentes])); } catch { return; } // sem a lista de pessoas o bloco não aparece
   const bloco = document.createElement('div'); bloco.className = 'bloco vidro'; bloco.id = 'quem-fala';
-  raiz.insertBefore(bloco, document.getElementById('barra-salvar'));
+  blocos.quem = bloco; porNoLugar();
   const desenhar = () => { bloco.innerHTML = quemFalaHtml(pessoas, todosIds); };
   desenhar();
   let ocupado = false;
+  // Pessoas ou agentes novos da rede: a lista se redesenha, menos no meio de uma troca.
+  redesenharQuem = (p, a) => {
+    if (ocupado) return false;
+    receber(p ?? { pessoas }, a ?? { agentes: todosIds.map((x) => ({ id: x })) });
+    desenhar(); return true;
+  };
   bloco.addEventListener('click', async (ev) => {
     const b = ev.target.closest('button[data-p]'); if (!b || ocupado) return;
     const pessoa = pessoas.find((x) => x.id === b.dataset.p), liga = b.getAttribute('aria-checked') !== 'true';
@@ -233,17 +289,24 @@ ${linkExterno(bot.link, escapar(bot.link.replace(/^https:\/\//, '')), 'tg-link')
 </div>
 <div class="tg-acoes">${sair}</div>`;
 }
+let redesenharTelegram = () => {};
 async function montarTelegram() {
   if (ehRevy) return;
   let estado;
-  try { estado = await pegar(`/api/agentes/telegram?id=${encodeURIComponent(id)}`); }
+  try { estado = await leituras.telegram; }
   catch { return; } // 409 (módulo desligado) ou erro: o bloco não aparece
   const bloco = document.createElement('div'); bloco.className = 'bloco vidro'; bloco.id = 'telegram';
   bloco.innerHTML = '<h2>Telegram</h2><div class="tg-corpo"></div><p class="erro" id="erro-tg" role="alert" hidden></p>';
-  raiz.insertBefore(bloco, document.getElementById('barra-salvar'));
+  blocos.telegram = bloco; porNoLugar();
   const corpo = bloco.querySelector('.tg-corpo'), alerta = bloco.querySelector('#erro-tg');
-  const desenhar = (modo) => { corpo.innerHTML = telegramHtml(estado, modo); alerta.hidden = true; };
+  let modoAtual;
+  const desenhar = (modo) => { modoAtual = modo; corpo.innerHTML = telegramHtml(estado, modo); alerta.hidden = true; };
   desenhar();
+  // Estado novo da rede: só redesenha a vista parada (nem no passo a passo, nem no meio de conectar ou desconectar).
+  redesenharTelegram = (novo) => {
+    if (modoAtual || corpo.querySelector('button:disabled') || document.getElementById('tg-sair').open) return false;
+    estado = novo; desenhar(); return true;
+  };
   const sairDlg = document.getElementById('tg-sair'), sairSim = document.getElementById('tg-sair-sim'), sairErro = document.getElementById('tg-sair-erro');
   document.getElementById('tg-sair-nao').addEventListener('click', () => sairDlg.close());
 
@@ -298,3 +361,27 @@ async function montarTelegram() {
   });
 }
 await montarTelegram();
+
+// ---- O que a rede trouxe depois do guardado ----
+// Cada leitura nova redesenha só a parte dela. O formulário só se redesenha se a pessoa não mexeu em nada (Salvar apagado,
+// nenhum campo com o foco, nenhum diálogo aberto); senão fica o que está na tela, como antes de existir o guardado.
+const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function aplicarNovas() {
+  if (novas.agente || novas.opcoes || novas.rotinas) {
+    const quieto = salvar.disabled && !raiz.contains(document.activeElement) && !raiz.querySelector('[aria-busy=true]') && !document.querySelector('dialog[open]');
+    if (quieto) {
+      try {
+        const a = novas.agente ?? { agentes: [agente] }, o = novas.opcoes ?? opcoes;
+        confere(a, o);
+        const d = { agente: a.agentes[0], opcoes: o, rotinas: novas.rotinas !== undefined ? novas.rotinas : rotinasBrutas };
+        const mudou = !igual(d.agente, agente) || !igual(d.opcoes, opcoes) || !igual(rotinasDoAgente(d.rotinas), minhas);
+        if (mudou) montarPrincipal(d, { gradeAberta: raiz.querySelector('#form .af-bloco')?.hidden === false });
+      } catch { /* resposta estranha da rede: fica o que está na tela */ }
+      delete novas.agente; delete novas.opcoes; delete novas.rotinas;
+    }
+  }
+  if ((novas.pessoas || novas.agentes) && redesenharQuem(novas.pessoas, novas.agentes)) { delete novas.pessoas; delete novas.agentes; }
+  if (novas.telegram && redesenharTelegram(novas.telegram)) delete novas.telegram;
+}
+aoChegar = aplicarNovas;
+aplicarNovas();

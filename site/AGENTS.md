@@ -15,6 +15,7 @@ O painel web: `site/servidor/` (Node, sem framework) serve `site/publico/` (HTML
 - CSP estrita (`script-src 'self'`): nada de script inline nem CDN. Fontes e bibliotecas ficam locais.
 - Tela escondida por `ocultar` ou módulo desligado responde 404 (`ops/comum/cliente.mjs`).
 - `publico/` é lido do disco a cada pedido: mudar só ali não reinicia o painel (`planejar` em `ops/operacao/deploy.mjs`).
+- Cache do navegador: JS, CSS e imagem citados saem com `?v=` por arquivo (`servidor/versao-estatica.mjs`) e ficam guardados; o service worker (`publico/sw.js` + `sw-cache.js`) abre a página do guardado e atualiza por trás. Leitura de `/api` só abre do guardado se estiver em `LEITURAS` (`publico/pegar-rapido.mjs`), e o guardado nunca leva o `csrf`. Página nova em `PAGINAS` entra também na lista do `sw-cache.js` (o teste confere).
 - Texto de tela em português; monocromático, cor só para estado; nunca mostrar configuração como se fosse acesso verificado.
 - Nada do nome do dono em tela ou rota (`ops/comum/sem-gustavo.test.mjs`).
 
