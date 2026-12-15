@@ -76,8 +76,14 @@ export function configuracaoDaSessao({ repoTravado = false, escrita = false, nav
 // Read/Glob/Grep não entram em `allow`: a leitura no cwd e nos --add-dir já vale, e um `Read` solto abriria o servidor todo.
 // `args` é um objeto com os argumentos do hook; a função cita cada valor (o `sh -c` do hook não pode ler nada deles).
 // `args.raiz` é o workspace: o `config/` dele fica negado.
+// O claude da rotina tem o GH_TOKEN no ambiente. Read/Glob/Grep não passam pelo hook: o --restricted já os prende ao cwd e aos
+// --add-dir (sonda de 15 dez, Claude Code 2.1.347: fora deles nega mesmo com allow). Estas regras são a segunda camada, para um
+// --add-dir largo demais: nas duas formas (`//` absoluto com `**`, e `~`), que a sonda viu valerem para Read, Glob e Grep.
 const SEM_SEGREDO_DA_ROTINA = ["Read(//**/.env)", "Read(//**/.env.*)", "Read(//**/.claude/**)", "Read(//**/.claude-contas/**)", "Read(//**/.ssh/**)",
-  "Bash(*/.env)", "Bash(*/.env *)", "Bash(* .env)", "Bash(* .env *)", "Bash(.env*)", "Bash(*.claude/*)", "Bash(*.claude-contas*)", "Bash(*.ssh/*)"];
+  "Read(~/.claude/**)", "Read(~/.claude-contas/**)", "Read(~/.ssh/**)", "Read(~/.config/gh/**)", "Read(//**/GitHub CLI/**)", "Read(//dev/fd/**)",
+  "Read(~/.git-credentials)", "Read(//**/.git-credentials)", "Read(~/.netrc)", "Read(//**/.netrc)",
+  "Bash(*/.env)", "Bash(*/.env *)", "Bash(* .env)", "Bash(* .env *)", "Bash(.env*)", "Bash(*.claude/*)", "Bash(*.claude-contas*)", "Bash(*.ssh/*)",
+  "Bash(*.git-credentials*)", "Bash(*.netrc*)", "Bash(*/dev/fd/*)"];
 const SEM_REDE_E_AJUDANTE = ["WebFetch", "WebSearch", "Agent", "Task", "NotebookEdit"];
 const SEM_TOKEN = ["Bash(gh auth*)", "Bash(*GH_TOKEN*)", "Bash(*GITHUB_TOKEN*)", "Bash(printenv*)", "Bash(env)"];
 

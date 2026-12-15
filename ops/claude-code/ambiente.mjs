@@ -43,3 +43,15 @@ export function ambienteDoFilho(env = process.env, { ghConfigDir = pastaGhVazia(
   saida.GIT_TERMINAL_PROMPT = "0";
   return saida;
 }
+
+// Config do git pelo ambiente (GIT_CONFIG_COUNT/KEY_n/VALUE_n, escopo de linha de comando: vale como config protegida).
+// Soma depois das entradas que o ambiente já traz, nunca sobrescreve. Contagem torta lança (o git a recusaria e seguiria sem nada).
+export function somarConfigGit(env, pares) {
+  const atual = env.GIT_CONFIG_COUNT;
+  const n = atual === undefined || atual === "" ? 0 : /^\d+$/.test(atual) ? Number(atual) : NaN;
+  if (!Number.isInteger(n)) throw new Error("GIT_CONFIG_COUNT inválido no ambiente");
+  const saida = { ...env };
+  pares.forEach(([k, v], i) => { saida[`GIT_CONFIG_KEY_${n + i}`] = k; saida[`GIT_CONFIG_VALUE_${n + i}`] = v; });
+  saida.GIT_CONFIG_COUNT = String(n + pares.length);
+  return saida;
+}

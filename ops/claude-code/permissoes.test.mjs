@@ -178,6 +178,16 @@ test('configuracaoDaRotina: só Bash em allow, leitura de segredo negada, config
   assert.equal(regraNega(s.permissions.deny, 'grep -rn environment src'), false);
 });
 
+test('configuracaoDaRotina: Read de segredo do servidor negado também na forma ~ (defesa em profundidade do --restricted)', () => {
+  const { deny } = configuracaoDaRotina({ node: 'n', hook: 'h', args: ARGS }).permissions;
+  // As regras de Read valem para Glob e Grep (sonda de 15 dez, Claude Code 2.1.347): uma lista só.
+  for (const r of ['Read(//proc/**)', 'Read(//dev/fd/**)', 'Read(~/.config/gh/**)', 'Read(//**/.config/gh/**)', 'Read(//**/GitHub CLI/**)', 'Read(~/.ssh/**)', 'Read(//**/.ssh/**)',
+    'Read(~/.git-credentials)', 'Read(//**/.git-credentials)', 'Read(~/.netrc)', 'Read(//**/.netrc)', 'Read(~/.claude/**)', 'Read(~/.claude-contas/**)', 'Read(//**/.env)']) assert.ok(deny.includes(r), r);
+  for (const c of ['cat ~/.git-credentials', 'cat /home/u/.netrc', 'grep -r x /dev/fd/3']) assert.equal(regraNega(deny, c), true, c);
+  // nenhuma regra torta (o Claude Code ignora a regra que não entende): Tool(...) com conteúdo, ou o nome solto
+  for (const r of deny) assert.match(r, /^[A-Za-z]+(\(.+\))?$/, r);
+});
+
 test('configuracaoDaRotina: o hook PreToolUse de Bash cita tudo com aspa simples, em ordem fixa, e falha fechado', () => {
   const s = configuracaoDaRotina({ node: '/usr/bin/node', hook: '/srv/rotina-hook.mjs', args: { ...ARGS, pr: '530', repo: 'a/b', cabeca: '/srv/cab' } });
   const [h] = s.hooks.PreToolUse;
