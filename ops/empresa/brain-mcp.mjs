@@ -13,12 +13,12 @@ import { bancoPreguicoso } from "../comum/banco.mjs";
 import { buscar } from "./busca.mjs";
 import { lerDocumento } from "../arquivos/documentos.mjs";
 import { descreverHorario, ultimasExecucoes } from "../aprovacao/crons.mjs";
-import { cronsDe, ehDono, gravarDireto, ler, listar, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill } from "./brain.mjs";
+import { cronsDe, ehDono, filaDe, gravarDireto, ler, listar, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill } from "./brain.mjs";
 import { contarDoDia, registrarErro } from "../comum/erros.mjs";
 import { registrarSinal } from "./sinais.mjs";
 import { agentesDaPessoa, lerPessoas, paraPerfil } from "../pessoas/pessoa.mjs";
 import { idDaEntrada, lerAgentes } from "../agente/agentes.mjs";
-import { aprender } from "./preferencias.mjs";
+import { aprender, anotarRecusaDeSkill } from "./preferencias.mjs";
 import { TIPOS } from "./fatos.mjs";
 import { memoriaProjetosLigada } from "./memoria-projetos.mjs";
 import { conversaValida, sessaoDaConversa, sessaoValida, textoDaPropostaNaConversa } from "./skill-na-conversa.mjs";
@@ -286,6 +286,29 @@ const TOOLS = [
     },
   },
   {
+    name: "recusou_skill",
+    description: "A pessoa disse não à oferta \"Quer que eu guarde isso como skill?\". Anota na memória dela que não quer skill para essa tarefa, para você não oferecer de novo algo parecido. Use só para o não à oferta, antes de existir proposta; o não a uma proposta já aberta o sistema já anota.",
+    inputSchema: { type: "object", properties: { tarefa: texto("a tarefa que ela não quer guardar, em poucas palavras (até 200 letras)") }, required: ["tarefa"] },
+    rodar: async (a) => {
+      const tarefa = Array.from(String(a.tarefa ?? "").replace(/[()]/g, " ").replace(/\s+/g, " ").trim()).slice(0, 200).join("");
+      if (!tarefa) throw new Error("falta a tarefa");
+      // conversa/sessão vêm do plugin; só vale uma conversa da própria pessoa, como no propor_skill.
+      let jaAnotada = false;
+      if (a.conversa != null && conversaValida(a.conversa, PESSOA) && sessaoValida(a.sessao) && sessaoDaConversa(a.conversa, a.sessao)) {
+        const fila = filaDe(RAIZ);
+        for (const p of await fila.daConversa({ conversa: a.conversa })) {
+          if (p.tipo !== "skill" || p.conversa !== a.conversa || p.pessoa !== PESSOA) continue;
+          // O "não" a uma proposta já passou pelo `recusar`, que anotou com outro texto: não grava a segunda linha.
+          if (p.estado === "recusada" && p.resolvidaPor === PESSOA) jaAnotada = true;
+          if (p.estado !== "pendente") continue;
+          try { await fila.descartar(p.id, { estado: "recusada", motivo: "a pessoa disse não na conversa", resolvidaPor: PESSOA }); } catch { /* já resolvida por outro caminho */ }
+        }
+      }
+      if (!jaAnotada) anotarRecusaDeSkill({ raiz: RAIZ, pessoa: PESSOA, texto: tarefa });
+      return `Anotei que você não quer skill para: ${tarefa}.`;
+    },
+  },
+  {
     name: "propor_script",
     description: "Propõe um script Node para uma skill que já existe: Skills/<skill>/scripts/<acao>.mjs mais os casos de teste (<acao>.casos.json) e a declaração no SKILL.md. Não grava: antes de ir para a fila o código passa por varredura, pelos seus casos (60 s) e por revisão automática; se falhar, o erro diz a etapa e você conta à pessoa. Contrato: o script faz `const { entrada, ponte, responder } = await import(process.argv[2]);`, recebe JSON e devolve JSON, no máximo 60 s. Nível 1: sem rede e sem variáveis de ambiente. Nível 2: só fala com o mundo pela ponte, com as tools declaradas em `tools`. Nível 3: roda solto na máquina, recebe do .env só as variáveis listadas em `chaves`, lista em `grava` o que altera (copiado antes de cada execução) e pede o sim de um dono e de um desenvolvedor; precisa tratar `ensaio` (`const { entrada, ensaio, responder } = ...; if (await ensaio()) responder({ faria: ... })`): em ensaio não muda nada e devolve o que faria. Os casos de nível 3 e a primeira execução depois de aprovado rodam em ensaio. Cada caso é { nome, entrada, saida } (saída esperada, igualdade profunda) ou { nome, entrada, erro: \"trecho\" } (o script deve falhar com esse texto); nível 2 aceita \"ponte\": { \"<tool>\": resultado fixo }, e a ponte falsa recusa as outras tools. De 1 a 50 casos; cada um roda o script de verdade, no mesmo isolamento do nível. Código e casos sem segredo, até 32768 bytes cada.",
     inputSchema: {
@@ -455,7 +478,7 @@ const SO_PROSPECCAO = SO === "prospeccao", SO_APRENDER = SO === "aprender";
 // perguntar_ao_agente só aparece para quem tem agente a quem passar o pedido (a reflexão, quem não tem equipe e o registro ilegível ficam sem ela).
 // Lido a cada tools/list: um agente liberado depois vale sem reiniciar o servidor.
 const temEquipe = () => { try { return agentesDaPessoa(lerPessoas(RAIZ)[PESSOA], lerAgentes(RAIZ)).length > 0; } catch { return false; } };
-const visivel = (t) => (!SO_PROSPECCAO || t.name.startsWith("prospeccao_")) && (!SO_APRENDER || t.name === "aprender") && (t.name !== "perguntar_ao_agente" || temEquipe());
+const visivel = (t) => (t.name !== "recusou_skill" || moduloLigado("guardarSkill", RAIZ)) && (!SO_PROSPECCAO || t.name.startsWith("prospeccao_")) && (!SO_APRENDER || t.name === "aprender") && (t.name !== "perguntar_ao_agente" || temEquipe());
 
 function enviar(msg) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");

@@ -16,6 +16,14 @@ test("propor_skill na conversa do painel ou do Telegram ganha a chave do context
   assert.equal(paramsComConversa({ toolName: "brain_ana__propor", params: {} }, {}, { ligado: true }), undefined);
 });
 
+test("recusou_skill na conversa também ganha a chave do contexto; conversa forjada pelo modelo some", () => {
+  const ev = { toolName: "brain_ana__recusou_skill", params: { tarefa: "x", conversa: "agent:bia:explicit:z", sessao: "z" } };
+  assert.deepEqual(paramsComConversa(ev, { sessionKey: "agent:ana:explicit:c1", sessionId: "c1" }, { ligado: true }).params,
+    { tarefa: "x", conversa: "agent:ana:explicit:c1", sessao: "c1" });
+  assert.deepEqual(paramsComConversa(ev, { sessionKey: "agent:ana:explicit:c1" }, { ligado: false }).params, { tarefa: "x", conversa: null, sessao: null });
+  assert.deepEqual(paramsComConversa(ev, { sessionKey: "agent:ana:explicit:c1", trigger: "cron" }, { ligado: true }).params, { tarefa: "x", conversa: null, sessao: null });
+});
+
 test("rotina, delegada, cron, heartbeat, WhatsApp e chave estranha: conversa e sessao viram null", () => {
   const ev = { toolName: "brain_ana__propor_skill", params: { nome: "x", conversa: "forjada", sessao: "forjada" } };
   const nulo = { nome: "x", conversa: null, sessao: null };
@@ -153,7 +161,7 @@ test("fonteDeSkills: recusar chama recusar com o motivo e a proposta sai da fila
   const [c] = await f.candidatos();
   const res = await f.executar(c, "recusar", {});
   assert.deepEqual(chamadas, [[r, "d1", { por: "gustavo", motivo: "recusada na conversa" }]]);
-  assert.equal(res.resposta, "Não guardei a skill skill-d1.");
+  assert.equal(res.resposta, "Não guardei a skill skill-d1. Não vou oferecer de novo algo parecido.");
 });
 
 test("fonteDeSkills: reconfere ao decidir (decidida por outro caminho, outra conversa, outra pessoa, não dono)", async () => {

@@ -9,7 +9,7 @@ test("a frase fixa e variações acham a oferta; usar ou guardar skill sem 'como
 });
 test("a regra cita a frase, os dois casos, o limite e as tools com o nome da pessoa", () => {
   const r = regraDaOferta("ana");
-  for (const s of [FRASE_OFERTA, "5 ou mais", "de novo", "toda semana", "como da outra vez", "uma vez", "brain_ana__propor_skill", "brain_ana__buscar"]) assert.ok(r.includes(s), s);
+  for (const s of [FRASE_OFERTA, "5 ou mais", "de novo", "toda semana", "como da outra vez", "uma vez", "brain_ana__propor_skill", "brain_ana__buscar", "brain_ana__recusou_skill"]) assert.ok(r.includes(s), s);
 });
 test("conversaComPessoa: painel e Telegram sim; job, cron, heartbeat, delegação, rotina e WhatsApp não", () => {
   assert.equal(conversaComPessoa({ sessionKey: "agent:ana:explicit:abc" }), "painel");
