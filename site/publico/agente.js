@@ -11,6 +11,15 @@ import { montarCanaisRevy } from '/canais-revy.mjs';
 
 const raiz = document.getElementById('config');
 const id = new URLSearchParams(location.search).get('id') ?? '';
+// Toda leitura da página sai já no começo, junta: cada bloco espera só a sua resposta, sem fila de idas e voltas.
+// (Do Brasil à VPS, cada ida e volta custa ~280 ms.) A ordem dos blocos na tela continua a de antes.
+const cedo = (url) => { const p = pegar(url); p.catch(() => {}); return p; };
+const leituras = {
+  agente: cedo(`/api/agentes?id=${encodeURIComponent(id)}`), opcoes: cedo('/api/agentes/opcoes'), rotinas: cedo('/api/rotinas'),
+  pessoas: cedo('/api/pessoas'), agentes: cedo('/api/agentes'), telegram: cedo(`/api/agentes/telegram?id=${encodeURIComponent(id)}`),
+  // Só a Revy tem o painel do WhatsApp (canais-revy.mjs).
+  ...(id === 'revy' && { whatsapp: cedo('/api/canal-whatsapp'), andamento: cedo('/api/canal-whatsapp/andamento') }),
+};
 
 function naoExiste(texto) {
   document.title = 'Configurar agente · Revy';
@@ -20,8 +29,8 @@ function naoExiste(texto) {
 let dados;
 try {
   const [agentes, opcoes, rotinas] = await esperarTela(() => Promise.all([
-    pegar(`/api/agentes?id=${encodeURIComponent(id)}`), pegar('/api/agentes/opcoes'),
-    pegar('/api/rotinas').catch(() => null), // módulo de rotinas desligado: o bloco some
+    leituras.agente, leituras.opcoes,
+    leituras.rotinas.catch(() => null), // módulo de rotinas desligado: o bloco some
   ]));
   if (!agentes.agentes?.[0] || !Array.isArray(opcoes.contas)) throw Object.assign(new Error('O painel respondeu de um jeito inesperado.'), { status: 502 });
   dados = { agente: agentes.agentes[0], opcoes, csrf: agentes.csrf, rotinas };
@@ -62,7 +71,7 @@ ${ehRevy ? '' : `<div class="bloco vidro apagar-bloco"><button type="button" cla
 if (ehRevy) {
   const canais = montarCanaisRevy({ nomeAgente: agente.nome, aviso: mostrarAviso });
   document.getElementById('t-config').after(canais.sec);
-  canais.carregar();
+  canais.carregar({ telegram: leituras.telegram, whatsapp: leituras.whatsapp, andamento: leituras.andamento });
 }
 
 const retrato = raiz.querySelector('[data-re=retrato]');
@@ -166,7 +175,7 @@ function quemFalaHtml(pessoas, todosIds) {
 async function montarQuemFala() {
   let pessoas, todosIds;
   try {
-    const [p, a] = await Promise.all([pegar('/api/pessoas'), pegar('/api/agentes')]);
+    const [p, a] = await Promise.all([leituras.pessoas, leituras.agentes]);
     pessoas = p.pessoas; todosIds = a.agentes.filter((x) => !x.revy).map((x) => x.id);
   } catch { return; } // sem a lista de pessoas o bloco não aparece
   const bloco = document.createElement('div'); bloco.className = 'bloco vidro'; bloco.id = 'quem-fala';
@@ -236,7 +245,7 @@ ${linkExterno(bot.link, escapar(bot.link.replace(/^https:\/\//, '')), 'tg-link')
 async function montarTelegram() {
   if (ehRevy) return;
   let estado;
-  try { estado = await pegar(`/api/agentes/telegram?id=${encodeURIComponent(id)}`); }
+  try { estado = await leituras.telegram; }
   catch { return; } // 409 (módulo desligado) ou erro: o bloco não aparece
   const bloco = document.createElement('div'); bloco.className = 'bloco vidro'; bloco.id = 'telegram';
   bloco.innerHTML = '<h2>Telegram</h2><div class="tg-corpo"></div><p class="erro" id="erro-tg" role="alert" hidden></p>';
