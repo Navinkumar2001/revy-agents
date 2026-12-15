@@ -248,7 +248,7 @@ export function removerCron(raiz, id) {
 }
 
 // Tolerante a como o modelo escreve a sentinela: crase, asteriscos, aspas, ponto final, caixa.
-function eNada(texto) {
+export function eNada(texto) {
   const sem = (t) => t.replace(/^[\s`*"']+|[\s`*"']+$/g, "");
   return sem(sem(texto).replace(/\.$/, "")).toUpperCase() === NADA;
 }
@@ -295,6 +295,38 @@ function eDono(raiz, pessoa) {
   } catch {
     return false;
   }
+}
+
+// A entrega da resposta de uma rotina, a mesma para a de horário e a de evento: texto vazio e NADA A ENVIAR não saem;
+// o resto vai para `enviaPara` (ou para quem pediu) e, entregue, também para o sino do dono. Só este código escolhe o destino.
+export async function entregarResposta({ raiz, c, texto, enviar, registrar, falhas, anotar, agora }) {
+  const destinos = c.enviaPara?.length ? c.enviaPara : [c.pessoa];
+  const entregas = [];
+  if (!texto.trim()) {
+    registrar({ id: c.id, pessoa: c.pessoa, entregue: false, motivo: "resposta vazia" });
+  } else if (eNada(texto)) {
+    registrar({ id: c.id, pessoa: c.pessoa, entregue: false, motivo: "nada a enviar" });
+  } else {
+    for (const destino of destinos) {
+      try {
+        if (!enviar) {
+          registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: false, motivo: "sem canal de entrega" });
+        } else {
+          await enviar(destino, texto);
+          registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: true });
+          entregas.push(destino);
+        }
+      } catch (err) {
+        registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: false, erro: "entrega falhou" });
+        falhas.push({ id: c.id, destino, erro: err.message, causa: "entrega falhou" });
+        anotar(c, "entrega falhou");
+      }
+    }
+  }
+  // O sino do painel guarda o resultado (e o lembrete) além do canal que entregou. O sino é do dono:
+  // rotina de outra pessoa não entra, senão o resultado dela aparece para ele.
+  if (entregas.length && eDono(raiz, c.pessoa)) registrarAviso(raiz, { tipo: eLembrete(c.pedido) ? "lembrete" : "rotina", titulo: c.nome || c.pedido, texto, agora });
+  return { entregas };
 }
 
 // Quem entrega é este executor, e só para `enviaPara` (ou para quem pediu, se vazio). O agente não tem
@@ -383,32 +415,7 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
       await rotinas?.marcar(sessao, c);
       let texto = String(await perguntar(c.pessoa, PREAMBULO + nota + c.pedido, sessao, agente));
       if (eLembrete(c.pedido) && (!texto.trim() || eNada(texto))) texto = c.pedido.trim();
-      const destinos = c.enviaPara?.length ? c.enviaPara : [c.pessoa];
-      const entregas = [];
-      if (!texto.trim()) {
-        registrar({ id: c.id, pessoa: c.pessoa, entregue: false, motivo: "resposta vazia" });
-      } else if (eNada(texto)) {
-        registrar({ id: c.id, pessoa: c.pessoa, entregue: false, motivo: "nada a enviar" });
-      } else {
-        for (const destino of destinos) {
-          try {
-            if (!enviar) {
-              registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: false, motivo: "sem canal de entrega" });
-            } else {
-              await enviar(destino, texto);
-              registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: true });
-              entregas.push(destino);
-            }
-          } catch (err) {
-            registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: false, erro: "entrega falhou" });
-            falhas.push({ id: c.id, destino, erro: err.message, causa: "entrega falhou" });
-            anotar(c, "entrega falhou");
-          }
-        }
-      }
-      // O sino do painel guarda o resultado (e o lembrete) além do canal que entregou. O sino é do dono:
-      // rotina de outra pessoa não entra, senão o resultado dela aparece para ele.
-      if (entregas.length && eDono(raiz, c.pessoa)) registrarAviso(raiz, { tipo: eLembrete(c.pedido) ? "lembrete" : "rotina", titulo: c.nome || c.pedido, texto, agora });
+      const { entregas } = await entregarResposta({ raiz, c, texto, enviar, registrar, falhas, anotar, agora });
       rodados.push({ id: c.id, pessoa: c.pessoa, entregues: entregas });
       if (entregas.length && eDeUmaVez(c)) {
         try {

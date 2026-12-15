@@ -6,6 +6,7 @@ export const MAX_NOVOS_POR_LEITURA = 20; // itens novos que entram na fila por c
 export const FALHAS_PARA_AVISO = 3;
 export const LEITURA_MS = 60_000; // teto de uma leitura de fonte
 export const ORCAMENTO_EVENTOS_MS = 45_000; // teto da consulta de todas as rotinas numa rodada do timer
+export const TRAVADO_MS = 15 * 60_000; // item agente rodando há mais que isso volta à fila (processo morto)
 export const ESPERA_ESTEIRA_AVISO_MS = 60 * 60_000;
 export const VALIDADE_ATRASADOS_MS = 24 * 3600_000;
 // O pedido do review vale o mesmo que o registro guarda: um lugar só.
