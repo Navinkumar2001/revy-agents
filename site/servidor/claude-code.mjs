@@ -17,7 +17,7 @@ import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
 import { acharRepo, atualizarRepoTravado, ehBaseDeRotina, garantirClone, listarLocais, pastaDeRepos, pastaDoRepo, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
-import { configuracaoDaRotina, configuracaoDaSessao, prefixoDoHookDaRotina } from '../../ops/claude-code/permissoes.mjs';
+import { configuracaoDaRotina, configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
 import { NAVEGADORES, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
 import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
 import { configMcpMemoria } from '../../ops/claude-code/memoria-mcp.mjs';
@@ -96,28 +96,20 @@ ${a.instrucoes}
 }
 
 // ---------- rotina por evento: o que rodarRotina confere antes de rodar ----------
-// O claude da rotina roda sem ninguém olhando, lendo texto de terceiro, com o GH_TOKEN no ambiente. As settings vêm de
-// configuracaoDaRotina e só podem ter o que ela monta: qualquer outra chave (permissions.additionalDirectories abre leitura
-// fora do cwd mesmo com --restricted, sonda de 15 dez; env, statusLine e afins rodam comando ou mexem no ambiente) é recusada.
-// Conferência exata: o deny inteiro que configuracaoDaRotina monta para esta raiz (pode haver mais, nunca menos), um
-// PreToolUse só, de Bash, com um hook só, que começa pelo prefixo fixo (sem o token, este node, este script, esta raiz) e
-// falha fechado.
-const soChaves = (o, chaves) => Boolean(o) && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).every((k) => chaves.includes(k));
-function conferirSettingsDaRotina(s, raiz) {
-  const modelo = configuracaoDaRotina({ node: process.execPath, hook: HOOK_ROTINA, args: { raiz, entrada: 'x', sessao: 'x', cron: 'x', cwd: 'x' } });
-  const [h] = modelo.hooks.PreToolUse[0].hooks;
-  const prefixo = `${prefixoDoHookDaRotina({ node: process.execPath, hook: HOOK_ROTINA, raiz })} `;
-  const pre = s?.hooks?.PreToolUse;
-  const unico = Array.isArray(pre) && pre.length === 1 && soChaves(pre[0], ['matcher', 'hooks']) && pre[0].matcher === 'Bash' && Array.isArray(pre[0].hooks) && pre[0].hooks.length === 1 ? pre[0].hooks[0] : null;
-  const ok = soChaves(s, ['permissions', 'hooks']) && soChaves(s.permissions, ['allow', 'deny']) && soChaves(s.hooks, ['PreToolUse'])
-    && Array.isArray(s.permissions.allow) && s.permissions.allow.every((r) => r === 'Bash')
-    && Array.isArray(s.permissions.deny) && modelo.permissions.deny.every((r) => s.permissions.deny.includes(r))
-    && soChaves(unico, ['type', 'command', 'timeout']) && unico.type === 'command' && unico.timeout === h.timeout
-    && typeof unico.command === 'string' && unico.command.startsWith(prefixo) && unico.command.endsWith(' || exit 2');
-  if (!ok) throw new Error('rodarRotina: settings fora do que configuracaoDaRotina monta');
+// O claude da rotina roda sem ninguém olhando, lendo texto de terceiro, com o GH_TOKEN no ambiente. As settings não vêm de
+// fora: rodarRotina monta as dela com configuracaoDaRotina (nenhum comando de hook de quem chama para conferir). De quem chama
+// vêm só os `hookArgs` abaixo; raiz, cwd e cabeça do hook são os da execução, já conferidos.
+const HOOK_ARGS_DA_ROTINA = ['entrada', 'sessao', 'cron', 'repo', 'pr'];
+const CAMPOS_DA_ROTINA = ['conta', 'cwd', 'texto', 'sistema', 'hookArgs', 'extraDirs', 'ghToken', 'sinal'];
+function conferirHookArgs(h) {
+  if (!h || typeof h !== 'object' || Array.isArray(h)) throw new Error('rodarRotina: hookArgs precisa ser um objeto');
+  const fora = Object.keys(h).find((k) => !HOOK_ARGS_DA_ROTINA.includes(k));
+  if (fora) throw new Error(`rodarRotina: hookArgs não aceita ${fora}`);
+  if (['entrada', 'sessao', 'cron'].some((k) => typeof h[k] !== 'string') || ['repo', 'pr'].some((k) => h[k] != null && typeof h[k] !== 'string')) throw new Error('rodarRotina: hookArgs com valor que não é texto');
 }
 // Pastas da rotina por lista de permitidos (Read/Glob/Grep valem nelas inteiras): o cwd é filho direto de
-// <repos>/.worktrees/rotinas (a base de prepararBase) e cada extraDir é exatamente <raiz>/estado/rotinas/<uuid>/cabeca.
+// <repos>/.worktrees/rotinas (a base de prepararBase) e a cabeça (extraDirs, no máximo uma: o hook conhece uma só) é
+// exatamente <raiz>/estado/rotinas/<uuid>/cabeca. Devolvem o caminho resolvido: é ele que vai ao rodar e ao hook.
 // As duas precisam existir e o caminho real tem de ser o esperado a partir do real da âncora: um link (symlink ou junction)
 // em qualquer ponto abaixo da âncora recusa. Segunda checagem: não ser nem conter o motor, o workspace ou a home.
 const realDe = (p) => { try { return realpathSync.native(p); } catch { return null; } };
@@ -132,6 +124,7 @@ function conferirBaseDaRotina(cwd, reposDir, proibidas) {
   const ancora = realDe(resolve(reposDir));
   if (!ancora || realDe(cwd) !== join(ancora, '.worktrees', 'rotinas', basename(resolve(cwd)))) throw new Error('rodarRotina: cwd não existe ou passa por um link');
   conferirPastaDaRotina(cwd, 'cwd', proibidas);
+  return resolve(cwd);
 }
 function conferirCabecaDaRotina(d, raiz, proibidas) {
   const r = ehCaminho(d) ? resolve(d) : null;
@@ -140,6 +133,7 @@ function conferirCabecaDaRotina(d, raiz, proibidas) {
   const ancora = realDe(resolve(raiz));
   if (!ancora || realDe(r) !== join(ancora, 'estado', 'rotinas', id, 'cabeca')) throw new Error('rodarRotina: extraDirs não existe ou passa por um link');
   conferirPastaDaRotina(r, 'extraDirs', proibidas);
+  return r;
 }
 // Só o que é seguro levar de um erro do rodar: a mensagem passa pela máscara e a pilha nasce aqui (a antiga leva a mensagem crua).
 const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto'];
@@ -474,16 +468,20 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   // conversa, sessão nova por execução, nunca livre nem esteira: --restricted, --strict-mcp-config sem MCP, dontAsk e
   // --tools TOOLS_ROTINA (execucao.mjs). Read/Glob/Grep ficam presos ao cwd e aos extraDirs pelo --restricted; o Bash, ao hook
   // da rotina nas settings. `safe.bareRepository=explicit` pelo ambiente: um repositório plantado pela PR não roda a config dele.
-  async function rodarRotina({ conta = 'pessoal', cwd, texto, sistema = null, settings, extraDirs = [], ghToken, sinal } = {}) {
+  async function rodarRotina(pedido = {}) {
+    const fora = Object.keys(pedido).find((k) => !CAMPOS_DA_ROTINA.includes(k));
+    if (fora) throw new Error(`rodarRotina: campo desconhecido ${fora}`);
+    const { conta = 'pessoal', cwd, texto, sistema = null, hookArgs, extraDirs = [], ghToken, sinal } = pedido;
     if (typeof ghToken !== 'string' || !TOKEN_GH.test(ghToken)) throw new Error('rodarRotina: token do gh ausente ou inválido');
     if (typeof texto !== 'string' || !texto.trim()) throw new Error('rodarRotina: pedido vazio');
     if (sistema !== null && typeof sistema !== 'string') throw new Error('rodarRotina: sistema precisa ser texto');
     if (typeof conta !== 'string' || !contas(raiz).contas.some((c) => c.nome === conta)) throw new Error('Conta do Claude desconhecida.');
-    conferirSettingsDaRotina(settings, raiz);
-    if (!Array.isArray(extraDirs)) throw new Error('rodarRotina: extraDirs precisa ser uma lista');
+    conferirHookArgs(hookArgs);
+    if (!Array.isArray(extraDirs) || extraDirs.length > 1) throw new Error('rodarRotina: extraDirs é uma lista com no máximo a cabeça');
     const proibidas = [raizDoMotor(), raiz, home, homedir()].flatMap(formasDe);
-    conferirBaseDaRotina(cwd, reposDir, proibidas);
-    for (const d of extraDirs) conferirCabecaDaRotina(d, raiz, proibidas);
+    const base = conferirBaseDaRotina(cwd, reposDir, proibidas);
+    const cabecas = extraDirs.map((d) => conferirCabecaDaRotina(d, raiz, proibidas));
+    const settings = configuracaoDaRotina({ node: process.execPath, hook: HOOK_ROTINA, args: { raiz, ...hookArgs, cwd: base, ...(cabecas.length && { cabeca: cabecas[0] }) } });
     prepararConta(conta);
     const envConta = ambienteDaConta(conta);
     const guardarUso = (janelas) => { if (janelas && ligado()) limites.gravar(raiz, conta, janelas, agora()); };
@@ -492,8 +490,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const registro = { conta };
     rotinas.add(registro);
     try {
-      const r = await rodar({ bin, binArgs, cwd, texto, sessao: randomUUID(), primeira: true, settings, leitura: false, livre: false, esteira: false, ferramentas: TOOLS_ROTINA, sistema,
-        mcpConfig: null, provedor: null, modelo: null, ajudantes: false, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, tempoMax: TEMPO_MAX_CLAUDE_MS, sinal,
+      const r = await rodar({ bin, binArgs, cwd: base, texto, sessao: randomUUID(), primeira: true, settings, leitura: false, livre: false, esteira: false, ferramentas: TOOLS_ROTINA, sistema,
+        mcpConfig: null, provedor: null, modelo: null, ajudantes: false, pluginDirs: [PASTA_SUPERPOWERS], extraDirs: cabecas, tempoMax: TEMPO_MAX_CLAUDE_MS, sinal,
         env: somarConfigGit({ ...envConta, GH_TOKEN: ghToken }, [['safe.bareRepository', 'explicit']]) });
       guardarUso(r?.janelas);
       if (!r || typeof r !== 'object') return r;

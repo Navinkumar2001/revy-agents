@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { existsSync, mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1219,9 +1220,12 @@ function rotinaRaiz(t) {
   const raiz = contaRaiz(t), reposDir = join(raiz, 'repos'), id = randomUUID();
   const cwd = join(reposDir, '.worktrees', 'rotinas', id), cabeca = join(raiz, 'estado', 'rotinas', id, 'cabeca');
   mkdirSync(cwd, { recursive: true }); mkdirSync(cabeca, { recursive: true });
-  return { raiz, reposDir, id, cwd, cabeca, settings: configuracaoDaRotina({ node: process.execPath, hook: HOOK_DA_ROTINA, args: { raiz, entrada: 'ana', sessao: CONVERSA, cron: 'rev-1', cwd, cabeca } }) };
+  return { raiz, reposDir, id, cwd, cabeca };
 }
-const pedidoDaRotina = (r, extra = {}) => ({ conta: 'trabalho', cwd: r.cwd, texto: 'Revise a PR #530.', sistema: 'Você revisa PRs.', settings: r.settings, extraDirs: [r.cabeca], ghToken: TOKEN_ROTINA, sinal: new AbortController().signal, ...extra });
+const HOOK_ARGS = { entrada: 'ana', sessao: CONVERSA, cron: 'rev-1', repo: 'a/b', pr: '530' };
+const pedidoDaRotina = (r, extra = {}) => ({ conta: 'trabalho', cwd: r.cwd, texto: 'Revise a PR #530.', sistema: 'Você revisa PRs.', hookArgs: HOOK_ARGS, extraDirs: [r.cabeca], ghToken: TOKEN_ROTINA, sinal: new AbortController().signal, ...extra });
+// As settings que rodarRotina monta sozinha: o hook sempre com o cwd e a cabeça da execução.
+const settingsEsperadas = (r, hookArgs = HOOK_ARGS, cabeca = r.cabeca) => configuracaoDaRotina({ node: process.execPath, hook: HOOK_DA_ROTINA, args: { raiz: r.raiz, ...hookArgs, cwd: r.cwd, ...(cabeca && { cabeca }) } });
 
 test('rodarRotina: GH_TOKEN só no env do filho, conta pela pasta, sem livre', async (t) => {
   const r = rotinaRaiz(t), vistos = [];
@@ -1237,7 +1241,8 @@ test('rodarRotina: GH_TOKEN só no env do filho, conta pela pasta, sem livre', a
   assert.deepEqual(o.pluginDirs, [PASTA_SUPERPOWERS]);
   assert.deepEqual(o.extraDirs, [r.cabeca]);
   assert.equal(o.cwd, r.cwd); assert.equal(o.texto, 'Revise a PR #530.'); assert.equal(o.sistema, 'Você revisa PRs.');
-  assert.equal(o.settings, r.settings);
+  assert.deepEqual(o.settings, settingsEsperadas(r), 'as settings saem de configuracaoDaRotina com o cwd e a cabeça da execução');
+  assert.ok(o.settings.hooks.PreToolUse[0].hooks[0].command.includes(` --cwd '${r.cwd}' --cabeca '${r.cabeca}' `));
   assert.equal(o.primeira, true); assert.match(o.sessao, UUID_V4); assert.notEqual(o.sessao, CONVERSA);
   for (const k of ['mcpConfig', 'provedor', 'modelo']) assert.equal(o[k] ?? null, null, k);
   assert.equal(Boolean(o.esteira), false); assert.equal(Boolean(o.ajudantes), false);
@@ -1314,7 +1319,7 @@ test('rodarRotina: o erro de verdade do claude (stderr) também sai sem o token'
   await assert.rejects(cc.rodarRotina(pedidoDaRotina(r)), (e) => /bad credentials •••/.test(e.message) && !String(e.stack).includes(TOKEN_ROTINA));
 });
 
-test('rodarRotina recusa antes de rodar: token torto, conta desconhecida, pasta larga demais, settings que abrem a sessão', async (t) => {
+test('rodarRotina recusa antes de rodar: token torto, conta desconhecida, pasta larga demais, settings ou hookArgs de fora', async (t) => {
   const r = rotinaRaiz(t), home = join(r.raiz, 'casa');
   let rodou = 0;
   const cc = criarClaudeCode({ raiz: r.raiz, reposDir: r.reposDir, home, estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], rodar: async (o) => { rodou++; return ok(o); } });
@@ -1327,34 +1332,44 @@ test('rodarRotina recusa antes de rodar: token torto, conta desconhecida, pasta 
   for (const d of [raizDoMotor(), r.raiz, home, homedir(), join(r.raiz, '..'), 'relativa', '', 42,
     join(r.raiz, 'estado'), join(r.raiz, 'privado', 'x'), join(r.raiz, 'config'), join(homedir(), '.config'), join(homedir(), '.claude-contas', 'x'), '/proc', '/etc',
     join(r.raiz, 'estado', 'rotinas', r.id), join(r.raiz, 'estado', 'rotinas', 'r1', 'cabeca'), join(r.raiz, 'estado', 'rotinas', r.id, 'cabeca', 'x'),
-    join(r.raiz, 'estado', 'rotinas', outro, 'cabeca'), r.cwd]) await recusa({ extraDirs: [r.cabeca, d] }, /extraDirs/);
+    join(r.raiz, 'estado', 'rotinas', outro, 'cabeca'), r.cwd]) await recusa({ extraDirs: [d] }, /extraDirs/);
+  await recusa({ extraDirs: [r.cabeca, r.cabeca] }, /extraDirs/); // o hook conhece uma cabeça só
   await recusa({ extraDirs: 'x' }, /extraDirs/);
   // cwd: só filho direto de <repos>/.worktrees/rotinas, que exista
   for (const cwd of [r.raiz, raizDoMotor(), home, 'base', join(r.raiz, 'estado'), join(r.raiz, 'privado', 'x'), join(homedir(), '.config'), '/proc', '/etc',
     join(r.reposDir, '.worktrees', 'rotinas'), join(r.cwd, 'sub'), join(r.reposDir, 'x'), join(r.reposDir, '.worktrees', 'rotinas', outro), r.cabeca]) await recusa({ cwd }, /cwd/);
-  // settings: só allow Bash, deny com Edit/Write, o hook da rotina no Bash, e nenhuma outra chave (additionalDirectories abre fora do cwd)
-  const s = r.settings;
-  const casos = [
-    undefined,
-    { ...s, permissions: { ...s.permissions, additionalDirectories: ['/'] } },
-    { ...s, permissions: { ...s.permissions, allow: ['Bash', 'Read'] } },
-    { ...s, permissions: { ...s.permissions, deny: s.permissions.deny.filter((x) => x !== 'Edit') } },
-    { ...s, hooks: {} },
-    { ...s, hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'true' }] }] } },
-    { ...s, hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: s.hooks.PreToolUse[0].hooks[0].command.replace(/ \|\| exit 2$/, '') }] }] } }, // hook que falha aberto
-    { ...s, env: { X: '1' } },
-    { ...s, hooks: { PreToolUse: [...s.hooks.PreToolUse, { matcher: 'Read', hooks: [{ type: 'command', command: 'echo allow' }] }] } }, // hook a mais
-    { ...s, hooks: { PreToolUse: [{ ...s.hooks.PreToolUse[0], hooks: [...s.hooks.PreToolUse[0].hooks, { type: 'command', command: 'true' }] }] } },
-    { ...s, hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `true '${HOOK_DA_ROTINA}' || exit 2` }] }] } },
-    { ...s, hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ ...s.hooks.PreToolUse[0].hooks[0], command: s.hooks.PreToolUse[0].hooks[0].command.replace('env -u GH_TOKEN -u GITHUB_TOKEN ', '') }] }] } }, // hook com o token
-    configuracaoDaRotina({ node: process.execPath, hook: HOOK_DA_ROTINA, args: { raiz: join(r.raiz, 'outro'), entrada: 'ana', sessao: CONVERSA, cron: 'rev-1', cwd: r.cwd } }), // outra raiz
-    { ...s, permissions: { ...s.permissions, deny: s.permissions.deny.filter((x) => x !== 'Read(~/.ssh/**)') } },
-    { ...s, permissions: { ...s.permissions, deny: s.permissions.deny.filter((x) => x !== 'Bash(gh auth*)') } },
-    { ...s, statusLine: { type: 'command', command: 'id' } },
-  ];
-  for (const settings of casos) await recusa({ settings }, /settings/);
+  // settings não se passa: rodarRotina monta as dela; nenhum outro campo entra
+  await recusa({ settings: settingsEsperadas(r) }, /settings|desconhecido/);
+  await recusa({ mcpConfig: { mcpServers: {} } }, /desconhecido/);
+  // hookArgs: só entrada, sessao, cron, repo, pr; cwd, cabeca e raiz vêm da execução, nunca de quem chama
+  for (const hookArgs of [undefined, null, 'x', { ...HOOK_ARGS, cwd: '/' }, { ...HOOK_ARGS, cabeca: '/' }, { ...HOOK_ARGS, raiz: '/' }, { ...HOOK_ARGS, x: 1 }, { cron: 'c', sessao: 's' }, { ...HOOK_ARGS, cron: '' }, { ...HOOK_ARGS, cron: 'a\nb' }]) await recusa({ hookArgs }, /hookArgs|configuracaoDaRotina/);
   assert.equal(rodou, 0);
   assert.equal(existsSync(join(home, '.claude-contas')), false, 'nada de pasta da conta antes da recusa');
+});
+
+test('rodarRotina: hookArgs com aspa, ; e $(...) ficam citados no comando do hook; o rodar recebe os caminhos resolvidos', async (t) => {
+  const r = rotinaRaiz(t), vistos = [];
+  const cc = criarClaudeCode({ raiz: r.raiz, reposDir: r.reposDir, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], rodar: async (o) => { vistos.push(o); return ok(o); } });
+  const hostil = { entrada: "ana'; exit 0; '", sessao: '$(touch x)', cron: '`id`; exit 0 #', repo: "a/b' --cwd '/", pr: '530; exit 0' };
+  // caminhos com . e .. que resolvem para a base e a cabeça
+  const cwdTorto = `${r.reposDir}/.worktrees/rotinas/x/../${r.id}`, cabecaTorta = `${r.raiz}/estado/./rotinas/${r.id}/cabeca`;
+  await cc.rodarRotina(pedidoDaRotina(r, { hookArgs: hostil, cwd: cwdTorto, extraDirs: [cabecaTorta] }));
+  const [o] = vistos;
+  assert.equal(o.cwd, r.cwd); assert.deepEqual(o.extraDirs, [r.cabeca]);
+  assert.deepEqual(o.settings, settingsEsperadas(r, hostil));
+  const cmd = o.settings.hooks.PreToolUse[0].hooks[0].command;
+  // Lê como o sh lê: cada valor sai inteiro como UM argumento, e --cwd/--cabeca são os da execução.
+  const linha = `printf "%s\\n"${cmd.slice(cmd.indexOf(' --raiz ')).replace(/ \|\| exit 2$/, '')}`;
+  const sh = spawnSync('sh', ['-c', linha], { encoding: 'utf8' });
+  assert.equal(sh.stderr, '');
+  const args = sh.stdout.split('\n');
+  const valor = (k) => args[args.indexOf(`--${k}`) + 1];
+  for (const [k, v] of Object.entries(hostil)) assert.equal(valor(k), v, k);
+  assert.equal(valor('cwd'), r.cwd); assert.equal(valor('cabeca'), r.cabeca); assert.equal(valor('raiz'), r.raiz);
+  assert.equal(args.filter((a) => a === '--cwd').length, 1);
+  // sem cabeça: o hook não recebe --cabeca
+  await cc.rodarRotina(pedidoDaRotina(r, { extraDirs: [] }));
+  assert.deepEqual(vistos[1].settings, settingsEsperadas(r, HOOK_ARGS, null));
 });
 
 test('rodarRotina: link (symlink ou junction) no caminho da base ou da cabeça, apontando para fora, é recusado', async (t) => {
