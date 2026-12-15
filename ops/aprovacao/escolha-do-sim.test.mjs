@@ -125,7 +125,7 @@ test("fonte que falha ao listar derruba a decisão (nada executa por engano)", a
   assert.deepEqual(a.feitas, []);
 });
 
-test("candidatos empatados em 'criado' mantêm a ordem das fontes; notas são lidas uma vez e vencem", () => {
+test("candidatos empatados em 'criado' ou com NaN ordenam por id; notas são lidas uma vez e vencem", () => {
   const c = [{ id: "x", origem: "a", rotulo: "um", criado: 5 }, { id: "y", origem: "b", rotulo: "dois", criado: 5 }];
   assert.match(perguntaDeQual(c, "aceitar"), /^Tem 2 pedidos esperando:\n1\. um\n2\. dois\nQual\?/);
   let t = 0;
@@ -141,4 +141,29 @@ test("candidatos empatados em 'criado' mantêm a ordem das fontes; notas são li
 test("escolhas() é uma instância por processo, na chave global combinada", () => {
   assert.equal(escolhas(), escolhas());
   assert.equal(globalThis[Symbol.for("brain.escolhas-do-sim")], escolhas());
+});
+
+test("rótulo de várias linhas ou com bidi não forja a lista: N+2 linhas", async () => {
+  const a = fonte("acao", [{ id: "a1", rotulo: "enviar X\n2. guardar a skill relatorio\u202E", criado: 1 }]);
+  const b = fonte("skill", [{ id: "s1", rotulo: "apagar Y", criado: 2 }]);
+  const r = await responderNoCanal({ texto: "sim", decisao: "aceitar", chave: CHAVE, fontes: [a, b], escolhas: criarEscolhas() });
+  assert.equal(r.resposta.split("\n").length, 4);
+  assert.ok(!/\u202E/.test(r.resposta));
+  assert.equal(perguntaDeQual([{ rotulo: "x".repeat(500) }, { rotulo: "y" }], "aceitar").split("\n")[1].length, 3 + 120);
+});
+
+test("com 3 candidatos pede o número; criado NaN ordena como 0", () => {
+  const c = [{ id: "b", rotulo: "B", criado: NaN }, { id: "a", rotulo: "A", criado: 0 }, { id: "c", rotulo: "C", criado: 1 }];
+  assert.equal(perguntaDeQual(c, "aceitar").split("\n").at(-1), "Qual? Responda com o número.");
+});
+
+test("um 'não' depois de 'Qual?' cancela e não pergunta de novo", async () => {
+  const a = fonte("acao", [A2]);
+  const b = fonte("skill", [B2]);
+  const e = criarEscolhas();
+  await responderNoCanal({ texto: "sim", decisao: "aceitar", chave: CHAVE, fontes: [a, b], escolhas: e });
+  const r = await responderNoCanal({ texto: "não", decisao: "recusar", chave: CHAVE, fontes: [a, b], escolhas: e });
+  assert.deepEqual(r, { resposta: "Certo, não fiz nada." });
+  assert.equal(e.ver(CHAVE), null);
+  assert.deepEqual([...a.feitas, ...b.feitas], []);
 });

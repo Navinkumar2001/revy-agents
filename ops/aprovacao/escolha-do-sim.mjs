@@ -14,6 +14,8 @@
 //   responderNoCanal({ texto, decisao, chave, fontes, escolhas })
 //       -> null (a mensagem não é deste módulo) | {} (decidiu; o modelo segue) | { resposta } (responder isso, sem o modelo)
 //
+// As fontes filtram por pessoa (só devolvem pedidos de quem está falando) e reconferem o pedido ao decidir
+// (`executar` não confia no que foi guardado: o pedido pode ter mudado ou sido decidido por outro caminho).
 // `chave` é a conversa. `decisao` é o que a mensagem diz ("aceitar"/"recusar") ou null se não é sim/não.
 // Falha fechada: se uma fonte falha ao listar, o erro sobe e nada é decidido (listar só as outras poderia
 // fazer um "sim" valer para um pedido quando há dois).
@@ -49,9 +51,13 @@ export function criarEscolhas({ agora = Date.now } = {}) {
 const CHAVE_GLOBAL = Symbol.for("brain.escolhas-do-sim");
 export const escolhas = () => (globalThis[CHAVE_GLOBAL] ??= criarEscolhas());
 
+// O rótulo vem de texto montado pelo modelo ou de título de PR: vira uma linha só, sem controle/bidi, para não forjar a lista.
+const limpo = (r) => String(r ?? "").replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+
 export function perguntaDeQual(candidatos, decisao) {
-  const lista = candidatos.map((c, i) => `${i + 1}. ${c.rotulo}`).join("\n");
-  return `Tem ${candidatos.length} pedidos esperando:\n${lista}\n${decisao === "recusar" ? "Recusar qual?" : "Qual?"} Responda 1 ou 2.`;
+  const lista = candidatos.map((c, i) => `${i + 1}. ${limpo(c.rotulo)}`).join("\n");
+  const como = candidatos.length === 2 ? "Responda 1 ou 2." : "Responda com o número.";
+  return `Tem ${candidatos.length} pedidos esperando:\n${lista}\n${decisao === "recusar" ? "Recusar qual?" : "Qual?"} ${como}`;
 }
 
 // Só um número inteiro dentro da lista; qualquer outro texto não escolhe nada.
@@ -75,13 +81,16 @@ export async function responderNoCanal({ texto, decisao, chave, fontes, escolhas
       if (!f) return null;
       return (await f.executar(c, guardada.decisao, { porEscolha: true })) ?? {};
     }
+    // Um "não" depois de "Qual?" desiste: nada é feito e a pergunta não se repete.
+    if (decisao === "recusar") return { resposta: "Certo, não fiz nada." };
   }
   // (2) Não é sim/não.
   if (!decisao) return null;
-  // (3) Todos os pedidos abertos, do mais antigo ao mais novo (empate: ordem das fontes).
+  // (3) Todos os pedidos abertos, do mais antigo ao mais novo (empate: por id; `criado` inválido vale 0).
   const todos = [];
   for (const f of fontes) todos.push(...(await f.candidatos()));
-  todos.sort((a, b) => a.criado - b.criado);
+  const t = (c) => (Number.isFinite(c.criado) ? c.criado : 0);
+  todos.sort((a, b) => t(a) - t(b) || String(a.id).localeCompare(String(b.id)));
   // (4)
   if (todos.length === 0) return null;
   if (todos.length === 1) {
