@@ -26,6 +26,12 @@ export function conversaValida(conversa, pessoa) {
   return !!m && pessoaDaEntrada(m[1]) === pessoa;
 }
 
+// Chave de painel (`agent:<entrada>:explicit:<id>`): o <id> é a própria sessão, então uma sessão diferente não vale.
+export function sessaoDaConversa(conversa, sessao) {
+  const m = /^agent:[^:]+:explicit:([^:]+)$/.exec(String(conversa ?? ""));
+  return !m || sessao === m[1];
+}
+
 export const sessaoValida = (sessao) => sessao == null || (typeof sessao === "string" && SESSAO_RE.test(sessao));
 
 export function textoDaPropostaNaConversa(p, { dono }) {
