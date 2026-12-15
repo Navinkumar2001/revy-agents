@@ -7,6 +7,8 @@ export const REF_VALIDA = /^(?!-)(?!.*\.\.)[A-Za-z0-9._\/-]{1,200}$/;
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}$/;
 // `isDraft` só existe em PRs: `gh search issues --json isDraft` falha com campo desconhecido.
 const CAMPOS = { prs: "number,title,url,repository,author,isDraft", issues: "number,title,url,repository,author" };
+export const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/;
+const JQ_PEDIDOS = '.[] | select(.event == "review_requested") | [.requested_reviewer.login // "", .created_at] | @tsv';
 const GUARDA_EU_MS = 3600_000;
 
 export function criarGitHub({ executar = executarPadrao, agora = Date.now } = {}) {
@@ -48,7 +50,23 @@ export function criarGitHub({ executar = executarPadrao, agora = Date.now } = {}
     return base;
   }
 
-  return { buscar, eu, baseDoRepo };
+  // ISO do último `review_requested` para `login` na PR, ou null se não houve (pedido a um time, por exemplo).
+  // Uma chamada por PR; `--jq` roda por página, então o resultado já vem em linhas "login<TAB>quando".
+  async function momentoDoPedido(slug, numero, login) {
+    if (typeof slug !== "string" || !SLUG.test(slug)) throw new Error("GitHub: repositório inválido");
+    if (!Number.isInteger(numero) || numero < 1) throw new Error("GitHub: número de PR inválido");
+    if (typeof login !== "string" || !LOGIN.test(login)) throw new Error("GitHub: login inválido");
+    const saida = await gh(["api", `repos/${slug}/issues/${numero}/timeline`, "--paginate", "--jq", JQ_PEDIDOS]);
+    let ultimo = null;
+    for (const linha of saida.split("\n")) {
+      const [quem, quando] = linha.replace(/\r$/, "").split("\t");
+      if (!quando || quem.toLowerCase() !== login.toLowerCase() || Number.isNaN(Date.parse(quando))) continue;
+      if (ultimo === null || Date.parse(quando) > Date.parse(ultimo)) ultimo = quando;
+    }
+    return ultimo;
+  }
+
+  return { buscar, eu, baseDoRepo, momentoDoPedido };
 }
 
 // Forma de um token do GitHub (ghp_, gho_, github_pat_..., ou o hex antigo): só letra, número e _. Nada que quebre linha ou shell.

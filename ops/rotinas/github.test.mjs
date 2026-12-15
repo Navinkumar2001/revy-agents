@@ -96,3 +96,24 @@ test("tokenDoServidor lança sem login: status, tempo, vazio, lixo ou gh ausente
     await assert.rejects(tokenDoServidor({ executar }), (e) => e.message === "o gh do servidor não está logado" && !e.message.includes(TOKEN) && !String(e.stack).includes(TOKEN) && e.cause === undefined);
   }
 });
+
+test("momentoDoPedido lê a timeline com --paginate e --jq por página e devolve o último pedido ao login", async () => {
+  let args;
+  const saida = ["ana\t2026-12-15T10:00:00Z", "bia\t2026-12-16T10:00:00Z", "Ana\t2026-12-17T08:00:00Z", "\t2026-12-18T08:00:00Z", "ana\t2026-12-16T08:00:00Z", ""].join("\n");
+  const gh = criarGitHub({ executar: async (cmd, a) => { args = [cmd, a]; return { status: 0, stdout: saida }; } });
+  assert.equal(await gh.momentoDoPedido("a/b", 5, "ana"), "2026-12-17T08:00:00Z");
+  assert.deepEqual(args, ["gh", ["api", "repos/a/b/issues/5/timeline", "--paginate", "--jq", '.[] | select(.event == "review_requested") | [.requested_reviewer.login // "", .created_at] | @tsv']]);
+  assert.equal(await gh.momentoDoPedido("a/b", 5, "outra"), null);
+});
+
+test("momentoDoPedido recusa slug, número e login inválidos sem chamar o gh, e lança quando o gh falha", async () => {
+  let chamou = 0;
+  const gh = criarGitHub({ executar: async () => { chamou++; return { status: 0, stdout: "" }; } });
+  await assert.rejects(gh.momentoDoPedido("a/b/../c", 5, "ana"), /GitHub/);
+  await assert.rejects(gh.momentoDoPedido("a/b", "5", "ana"), /GitHub/);
+  await assert.rejects(gh.momentoDoPedido("a/b", 5, "--x"), /GitHub/);
+  await assert.rejects(gh.momentoDoPedido("a/b", 5, "a b"), /GitHub/);
+  assert.equal(chamou, 0);
+  const falha = criarGitHub({ executar: async () => ({ status: 1, stdout: "", stderr: "boom" }) });
+  await assert.rejects(falha.momentoDoPedido("a/b", 5, "ana"), /GitHub/);
+});

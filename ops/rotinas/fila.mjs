@@ -11,8 +11,20 @@ const daLinha = (r) => ({
   tentativas: Number(r.tentativas), avisadoEspera: !!r.avisado_espera, avisadoLimite: !!r.avisado_limite,
 });
 
+// Troca de formato de id (A31): `it.herdaDe` é o id antigo (`slug#n`). Se ele já foi visto e nenhum id novo
+// (`slug#n@momento`) foi, o id novo entra como visto (feito, "migrado") e não vira item novo. Com um `@momento`
+// já visto, o id novo é um pedido de verdade e segue o caminho normal.
+const MIGRADO = "migrado";
+
 export function filaNoBanco(abrirBanco) {
   const q = async (sql, valores) => (await abrirBanco()).consultar(sql, valores);
+  async function herdado(it, agora) {
+    const antigo = (await q("select 1 from rotina_itens where rotina = $1 and item = $2", [it.rotina, it.herdaDe])).rows.length;
+    if (!antigo) return false;
+    if ((await q("select 1 from rotina_itens where rotina = $1 and starts_with(item, $2)", [it.rotina, `${it.herdaDe}@`])).rows.length) return false;
+    await q("insert into rotina_itens (rotina, item, dados, estado, chegou, terminou, motivo) values ($1, $2, $3, 'feito', $4, $4, $5) on conflict do nothing", [it.rotina, it.id, JSON.stringify(it), agora, MIGRADO]);
+    return true;
+  }
   return {
     async fonte(rotina) {
       const r = (await q("select consultada, falhas, avisada, base_feita, gatilho from rotina_fontes where rotina = $1", [rotina])).rows[0];
@@ -30,6 +42,7 @@ export function filaNoBanco(abrirBanco) {
       const entraram = [];
       for (const it of itens) {
         if (entraram.length >= limite) break;
+        if (it.herdaDe && await herdado({ ...it, rotina }, agora)) continue;
         const r = await q("insert into rotina_itens (rotina, item, dados, estado, chegou) values ($1, $2, $3, $4, $5) on conflict do nothing returning item", [rotina, it.id, JSON.stringify(it), estado, agora]);
         if (r.rows.length) entraram.push(r.rows[0].item);
       }
@@ -70,7 +83,7 @@ export function filaNoBanco(abrirBanco) {
       return (await q("update rotina_itens set estado = 'fila' where estado = 'rodando' and comecou <= $1 and rotina = any($2)", [agora - idadeMs, rotinas])).rowCount;
     },
     async ultimas(rotina, n) {
-      const r = await q("select item, dados, estado, motivo, terminou from rotina_itens where rotina = $1 and estado = any($2) order by terminou desc, item limit $3", [rotina, ESTADOS_FINAIS, n]);
+      const r = await q(`select item, dados, estado, motivo, terminou from rotina_itens where rotina = $1 and estado = any($2) and motivo is distinct from '${MIGRADO}' order by terminou desc, item limit $3`, [rotina, ESTADOS_FINAIS, n]);
       return r.rows.map((l) => ({ item: l.item, dados: l.dados, estado: l.estado, motivo: l.motivo, terminou: numero(l.terminou) }));
     },
   };
@@ -81,6 +94,12 @@ export function filaEmMemoria() {
   const itens = new Map(); // chave rotina\0item, na ordem de entrada
   const chave = (rotina, item) => `${rotina}\0${item}`;
   const dev = (l) => ({ rotina: l.rotina, item: l.item, dados: structuredClone(l.dados), chegou: l.chegou, tentativas: l.tentativas, avisadoEspera: l.avisadoEspera, avisadoLimite: l.avisadoLimite });
+  const herdado = (rotina, it, agora) => {
+    if (!itens.has(chave(rotina, it.herdaDe))) return false;
+    for (const l of itens.values()) if (l.rotina === rotina && l.item.startsWith(`${it.herdaDe}@`)) return false;
+    itens.set(chave(rotina, it.id), { rotina, item: it.id, dados: structuredClone(it), estado: "feito", chegou: agora, retomarEm: null, comecou: null, terminou: agora, motivo: MIGRADO, tentativas: 0, avisadoEspera: false, avisadoLimite: false });
+    return true;
+  };
   const devolver = (filtro) => { let n = 0; for (const l of itens.values()) if (l.estado === "rodando" && filtro(l)) { l.estado = "fila"; n++; } return n; };
   return {
     async fonte(rotina) { return fontes.has(rotina) ? { ...fontes.get(rotina) } : null; },
@@ -94,6 +113,7 @@ export function filaEmMemoria() {
       for (const it of lista) {
         if (entraram.length >= limite) break;
         if (itens.has(chave(rotina, it.id))) continue;
+        if (it.herdaDe && herdado(rotina, it, agora)) continue;
         itens.set(chave(rotina, it.id), { rotina, item: it.id, dados: structuredClone(it), estado, chegou: agora, retomarEm: null, comecou: null, terminou: null, motivo: null, tentativas: 0, avisadoEspera: false, avisadoLimite: false });
         entraram.push(it.id);
       }
@@ -139,7 +159,7 @@ export function filaEmMemoria() {
     async devolverRodando({ rotinas }) { return rotinas?.length ? devolver((l) => rotinas.includes(l.rotina)) : 0; },
     async devolverTravados({ agora, idadeMs, rotinas }) { return rotinas?.length ? devolver((l) => rotinas.includes(l.rotina) && l.comecou !== null && l.comecou <= agora - idadeMs) : 0; },
     async ultimas(rotina, n) {
-      return [...itens.values()].filter((l) => l.rotina === rotina && ESTADOS_FINAIS.includes(l.estado))
+      return [...itens.values()].filter((l) => l.rotina === rotina && ESTADOS_FINAIS.includes(l.estado) && l.motivo !== MIGRADO)
         .sort((a, b) => b.terminou - a.terminou || (a.item < b.item ? -1 : a.item > b.item ? 1 : 0)).slice(0, n)
         .map((l) => ({ item: l.item, dados: structuredClone(l.dados), estado: l.estado, motivo: l.motivo, terminou: l.terminou }));
     },

@@ -114,3 +114,11 @@ test("executorDe falha fechado em qualquer executor torto", () => {
   assert.deepEqual(executorDe({ executor: null }), { tipo: "agente" });
   assert.deepEqual(executorDe({ executor: cc("pessoal", "a/b") }), cc("pessoal", "a/b"));
 });
+
+test("gatilho github aceita semRascunho e semBot booleanos e só os guarda quando verdadeiros", () => {
+  const base = { tipo: "github", alvo: "prs", consulta: "is:open" };
+  assert.deepEqual(validarGatilho({ ...base, semRascunho: true, semBot: true }), { ...base, semRascunho: true, semBot: true });
+  assert.deepEqual(validarGatilho({ ...base, semRascunho: false }), base);
+  assert.throws(() => validarGatilho({ ...base, semBot: "sim" }), /semBot/);
+  assert.throws(() => validarGatilho({ tipo: "composio", semBot: true }), /./);
+});

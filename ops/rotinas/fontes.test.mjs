@@ -73,3 +73,49 @@ test("composio: resposta recusada lança", async () => {
   m.chamarComposio = () => async () => ({ isError: true, content: [] });
   await assert.rejects(lerFonte(m), /Composio/);
 });
+
+// Fonte do GitHub com filtros e momento do pedido.
+const prX = (n, extra = {}) => ({ ...pr, number: n, ...extra });
+const buscaPr = (consulta, extra = {}) => ({ tipo: "github", alvo: "prs", consulta, ...extra });
+
+test("semRascunho tira draft; semBot tira dependabot e afins", async () => {
+  const brutos = [prX(1, { isDraft: true }), prX(2, { author: { login: "dependabot", is_bot: true } }), prX(3, { author: { login: "renovate[bot]" } }), prX(4, { author: { login: "app/dependabot", type: "Bot" } }), prX(5)];
+  const itens = await lerFonte({ gatilho: buscaPr("q", { semRascunho: true, semBot: true }), github: falsoCom(brutos) });
+  assert.deepEqual(itens.map((i) => i.github.numero), [5]);
+  const so = await lerFonte({ gatilho: buscaPr("q"), github: falsoCom(brutos) });
+  assert.equal(so.length, 5);
+});
+
+const comPedidos = (lista, momentos, extra = {}) => ({ ...falsoCom(lista), eu: async () => "ana", momentoDoPedido: async (slug, n, login) => { (extra.chamadas ??= []).push([slug, n, login]); if (momentos[n] instanceof Error) throw momentos[n]; return momentos[n] ?? null; } });
+
+test("consulta com review-requested: o id leva o momento do pedido", async () => {
+  const extra = {};
+  const gh = () => comPedidos([prX(5)], { 5: "2026-12-15T10:00:00Z" }, extra);
+  const [a] = await lerFonte({ gatilho: buscaPr("is:open review-requested:@me"), github: gh() });
+  assert.equal(a.id, "a/b#5@2026-12-15T10:00:00Z");
+  assert.equal(a.herdaDe, "a/b#5");
+  assert.deepEqual(extra.chamadas[0], ["a/b", 5, "ana"]);
+  const [b] = await lerFonte({ gatilho: buscaPr("is:open review-requested:@me"), github: comPedidos([prX(5)], { 5: "2026-12-16T09:00:00Z" }) });
+  assert.equal(b.id, "a/b#5@2026-12-16T09:00:00Z");
+  assert.notEqual(a.id, b.id);
+  const [c] = await lerFonte({ gatilho: buscaPr("review-requested:bia"), github: comPedidos([prX(5)], { 5: "2026-12-15T10:00:00Z" }, extra) });
+  assert.equal(extra.chamadas.at(-1)[2], "bia");
+  assert.ok(c.id.endsWith("@2026-12-15T10:00:00Z"));
+});
+
+test("sem o momento (pedido a um time), id fica slug#numero", async () => {
+  const [a] = await lerFonte({ gatilho: buscaPr("review-requested:@me"), github: comPedidos([prX(5)], {}) });
+  assert.equal(a.id, "a/b#5");
+  assert.equal(a.herdaDe, undefined);
+  const [b] = await lerFonte({ gatilho: buscaPr("is:open"), github: { ...falsoCom([prX(5)]), momentoDoPedido: async () => { throw new Error("não devia chamar"); } } });
+  assert.equal(b.id, "a/b#5");
+});
+
+test("timeline que falha deixa só aquele item de fora; login inválido não chama a timeline", async () => {
+  const itens = await lerFonte({ gatilho: buscaPr("review-requested:@me"), github: comPedidos([prX(1), prX(2)], { 1: new Error("GitHub: caiu"), 2: "2026-12-15T10:00:00Z" }) });
+  assert.deepEqual(itens.map((i) => i.github.numero), [2]);
+  const extra = {};
+  const lixo = await lerFonte({ gatilho: buscaPr("review-requested:a;b"), github: comPedidos([prX(1)], { 1: "2026-12-15T10:00:00Z" }, extra) });
+  assert.equal(extra.chamadas, undefined);
+  assert.equal(lixo[0].id, "a/b#1");
+});

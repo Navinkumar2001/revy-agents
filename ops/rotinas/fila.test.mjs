@@ -136,3 +136,42 @@ test("as constantes de validade não duplicam o que já existe", () => {
   assert.equal(C.CONSULTA_MS, 300_000);
   assert.equal(C.MAX_NOVOS_POR_LEITURA, 20);
 });
+
+// Troca de formato de id (A31): `slug#n` visto antes de existir `slug#n@momento`.
+const casosMigracao = {
+  "id antigo visto: o id com momento entra como visto, sem item novo": async (f) => {
+    await f.registrar("r1", [item("a/b#5")], { estado: "fila", agora: 1 });
+    const novo = item("a/b#5@T1", { herdaDe: "a/b#5" });
+    assert.deepEqual(await f.registrar("r1", [novo], { estado: "fila", agora: 2 }), []);
+    await f.tomar("r1", "a/b#5", 3);
+    await f.concluir("r1", "a/b#5", { estado: "feito", agora: 3 });
+    assert.equal((await f.proximo(["r1"], 99)), null);
+    // marcado: a leitura seguinte com o mesmo id não é novidade nem entra de novo
+    assert.deepEqual(await f.registrar("r1", [novo], { estado: "fila", agora: 4 }), []);
+    assert.equal(await f.proximo(["r1"], 99), null);
+    assert.deepEqual((await f.ultimas("r1", 10)).map((x) => x.item), ["a/b#5"]);
+  },
+  "re-request de verdade (momento novo depois de um @momento visto) é novo": async (f) => {
+    await f.registrar("r1", [item("a/b#5")], { estado: "fila", agora: 1 });
+    await f.registrar("r1", [item("a/b#5@T1", { herdaDe: "a/b#5" })], { estado: "fila", agora: 2 });
+    assert.deepEqual(await f.registrar("r1", [item("a/b#5@T2", { herdaDe: "a/b#5" })], { estado: "fila", agora: 3 }), ["a/b#5@T2"]);
+    assert.equal((await f.proximo(["r1"], 99)).item, "a/b#5");
+  },
+  "id antigo nunca visto: o id com momento é novo; outra rotina não herda": async (f) => {
+    assert.deepEqual(await f.registrar("r1", [item("a/b#5@T1", { herdaDe: "a/b#5" })], { estado: "fila", agora: 1 }), ["a/b#5@T1"]);
+    await f.registrar("r2", [item("a/b#7")], { estado: "fila", agora: 1 });
+    assert.deepEqual(await f.registrar("r1", [item("a/b#7@T1", { herdaDe: "a/b#7" })], { estado: "fila", agora: 2 }), ["a/b#7@T1"]);
+  },
+  "o herdado não gasta o limite de novos": async (f) => {
+    await f.registrar("r1", [item("a/b#5")], { estado: "fila", agora: 1 });
+    const lista = [item("a/b#5@T1", { herdaDe: "a/b#5" }), item("a/b#6@T1", { herdaDe: "a/b#6" })];
+    assert.deepEqual(await f.registrar("r1", lista, { estado: "fila", agora: 2, limite: 1 }), ["a/b#6@T1"]);
+  },
+};
+for (const [nome, caso] of Object.entries(casosMigracao)) {
+  test(`em memória: ${nome}`, async () => { await caso(filaEmMemoria()); });
+  test(`no banco: ${nome}`, { skip: semBanco }, async (t) => {
+    const banco = await bancoDeTeste(t, { migrado: true });
+    await caso(filaNoBanco(async () => banco));
+  });
+}
