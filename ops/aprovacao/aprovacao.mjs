@@ -435,14 +435,22 @@ export async function vencerDaConversa(registro, agente, chave, agora = Date.now
 // O "sim" do Telegram: o pedido desta conversa (da Revy, ou de um agente dela que nasceu nesta conversa) e, sem ele, o pedido
 // de rotina mais recente da pessoa (a rotina grava o pedido na entrada em que roda, que pode ser a de um agente). Na conversa
 // com o bot de um agente (entrada pessoa--agente), só o pedido de rotina dessa mesma entrada: o "sim" ali não decide o da Revy.
-export async function alvoDoSim(registro, agente, chave, agora = Date.now()) {
+export async function alvoDoSim(registro, agente, chave, agora = Date.now(), texto = null) {
   const pessoa = pessoaDaEntrada(agente ?? "");
   const abertos = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && !r.aprovador);
   const daConversa = abertos.filter((r) => (r.agente === agente && r.chave === chave) || (r.conversa && r.conversa === chave && pessoaDaEntrada(r.agente ?? "") === pessoa));
   // Pedido de mensagem do WhatsApp pessoal: com outro aberto na conversa, ou vindo de rotina, o "sim" escrito não diz qual. Só o painel decide.
   if (daConversa.length > 1 && daConversa.at(-1).envio) return null;
   const daEntrada = String(agente ?? "").includes("--") ? (r) => r.agente === agente : (r) => pessoaDaEntrada(r.agente ?? "") === pessoa;
-  return daConversa.at(-1) ?? abertos.filter((r) => r.cron && !r.envio && daEntrada(r)).at(-1) ?? null;
+  const alvo = daConversa.at(-1) ?? abertos.filter((r) => r.cron && !r.envio && daEntrada(r)).at(-1) ?? null;
+  // Comando de shell da rotina por evento (hook; o texto do comando vem de terceiro): só "sim" ou "não" exatos, e só se for
+  // o único pedido aberto da pessoa. "ok", "s", "👍" dados a outra pergunta não o decidem; sem texto, não decide.
+  if (alvo?.tool === "github__comando") {
+    if (!["sim", "nao"].includes(normalizar(texto))) return null;
+    const daPessoa = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && pessoaDaEntrada(r.agente ?? "") === pessoa);
+    if (daPessoa.length !== 1) return null;
+  }
+  return alvo;
 }
 
 // A pergunta de rotina ("não fiz X, quer liberar?" e o "sim" de ação arriscada) sai pelo Bot API, fora da sessão do
@@ -476,8 +484,9 @@ export async function notaDosPedidosDelegados(registro, entrada, chave, agora = 
 }
 
 // Resposta do Telegram: "sim" e "não" e as variações curtas; o resto não decide.
+const normalizar = (texto) => String(texto ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[.!\s]+$/g, "");
 export function respostaDeTexto(texto) {
-  const t = String(texto ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[.!\s]+$/g, "");
+  const t = normalizar(texto);
   if (/^(sim|s|pode|pode sim|ok|aprovo|aprovado|confirmo|manda|pode mandar|pode fazer|👍)$/.test(t)) return "aceitar";
   if (/^(nao|n|nao pode|recuso|recusado|cancela|cancelar|nao faca|👎)$/.test(t)) return "recusar";
   return null;

@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registroEmMemoria } from '../aprovacao/aprovacao.mjs';
 import { esperarAprovacao } from './aprovacao-espera.mjs';
-import { decidirComando, cartaoDoComando, lerArgumentos } from './rotina-hook.mjs';
+import { decidirComando, cartaoDoComando, lerArgumentos } from './rotina-decisao.mjs';
 
 const HOOK = fileURLToPath(new URL('./rotina-hook.mjs', import.meta.url));
 const SESSAO = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
@@ -138,6 +138,54 @@ test('cartão: corta em 500 e tira controle e bidi do comando e da ação', () =
   assert.ok(mostrado.length <= 501 && mostrado.endsWith('…'));
   assert.doesNotMatch(mostrado + c.titulo, /[\p{Cc}\p{Cf}]/u);
   assert.doesNotMatch(c.titulo, /GitHub/);
+});
+
+test('hook chamado por um link para a pasta sai 2 (não 0 sem ler nada)', (t) => {
+  const dir = pasta(t);
+  const elo = join(dir, 'elo');
+  symlinkSync(dirname(HOOK), elo, 'junction');
+  const r = spawnSync(process.execPath, [join(elo, 'rotina-hook.mjs')], { input: JSON.stringify(bash('gh auth token')), encoding: 'utf8', timeout: 20_000 });
+  assert.equal(r.status, 2);
+  const com = spawnSync(process.execPath, [join(elo, 'rotina-hook.mjs'), ...argv(dir)], { input: JSON.stringify(bash('gh auth token')), encoding: 'utf8', timeout: 20_000 });
+  assert.equal(com.status, 2); assert.match(com.stderr, /token/i);
+});
+
+test('hook: argumento desconhecido e --raiz inexistente negam', (t) => {
+  const dir = pasta(t);
+  assert.equal(chamar([...argv(dir), '--extra', 'x'], bash('ls')).status, 2);
+  assert.equal(chamar(argv(dir, { raiz: join(dir, 'nao-existe') }), bash('ls')).status, 2);
+});
+
+test('decidirComando: comando que pede e passa de 500 caracteres é negado sem abrir pedido', async () => {
+  const { reg, esperar } = montar();
+  const longo = `cat README.md && echo ${'a'.repeat(520)} ; python3 -c "import os;print(os.environ)"`;
+  const r = await decidirComando({ comando: longo, alvo: ALVO, entrada: 'gustavo', sessao: SESSAO, cron: 'rev-1', esperar });
+  assert.equal(r.passa, false); assert.match(r.motivo, /longo demais/);
+  assert.equal(reg.linhas.size, 0);
+  // um que cabe, abre pedido normalmente
+  await decidirComando({ comando: 'python3 -c "print(1)"', alvo: ALVO, entrada: 'gustavo', sessao: SESSAO, cron: 'rev-1', esperar });
+  assert.equal(reg.linhas.size, 1);
+});
+
+test('decidirComando: o sim fica preso à sessão e à rotina (também para quem pede por aprovador)', async () => {
+  const { decidir } = await import('../aprovacao/aprovacao.mjs');
+  const reg = registroEmMemoria();
+  let tempo = 1_000_000;
+  const pessoas = { gustavo: { dono: true }, ana: { dono: false, aprovador: 'gustavo' } };
+  const base = (sessao, cron, aceitar) => decidirComando({ comando: 'npm test', alvo: ALVO, entrada: 'ana', sessao, cron, esperar: (o) => esperarAprovacao({
+    registro: reg, entrada: 'ana', sessao, pessoas, lerAgentes: () => ({}), raiz: '/x', agora: () => tempo, dormir: async (ms) => { tempo += ms; }, prazoMs: 3000, intervaloMs: 1000, ...o,
+    aoPedido: aceitar ? (a) => decidir(reg, { id: a.id, pessoa: 'gustavo', decisao: 'aceitar' }, tempo) : () => {},
+  }) });
+  assert.deepEqual(await base('sessao-A', 'rev-1', true), { passa: true });
+  // sim já usado; peço de novo e deixo sem resposta na A, depois aceito um pedido da A e uso na B
+  const semResposta = await base('sessao-A', 'rev-1', false);
+  assert.equal(semResposta.passa, false);
+  const [pendente] = [...reg.linhas.values()].filter((r) => r.estado === 'pendente' || r.estado === 'expirado');
+  await decidir(reg, { id: pendente.id, pessoa: 'gustavo', decisao: 'aceitar' }, tempo).catch(() => {});
+  const outraSessao = await base('sessao-B', 'rev-1', false);
+  assert.equal(outraSessao.passa, false);
+  const outraRotina = await base('sessao-A', 'rev-2', false);
+  assert.equal(outraRotina.passa, false);
 });
 
 test('lerArgumentos: devolve erro para argumento repetido ou valor faltando', () => {

@@ -127,6 +127,26 @@ test("no banco: o mesmo fluxo, e dois pedidos juntos com o mesmo sim passam uma 
   assert.deepEqual(await daSessao(e, "s", agora + GUARDA_MS + 10), []);
 });
 
+test("comando de shell da rotina (github__comando): só \"sim\" ou \"não\" exatos decidem, e só sendo o único pedido aberto", async () => {
+  const agora = 3_000_000;
+  const abrir = (e, extra = {}) => conferir(e, { agente: "gustavo", chave: "claude-code:s1", sessao: "s1", toolName: "github__comando", params: { comando: "npm test" }, cron: "c1", sim: { titulo: "Você quer deixar a rotina rodar este comando?", onde: "Rotina · comando", detalhes: [["Comando", "npm test"]] }, ...extra }, agora).then((r) => r.aprovacao);
+  const e = registroEmMemoria();
+  const pedido = await abrir(e);
+  for (const t of ["ok", "s", "pode", "👍", "manda", "aprovo", "talvez"]) assert.equal(await alvoDoSim(e, "gustavo", "dm", agora, t), null, t);
+  assert.equal(await alvoDoSim(e, "gustavo", "dm", agora), null, "sem texto não decide");
+  for (const t of ["sim", "Sim!", " SIM ", "não", "Nao."]) assert.equal((await alvoDoSim(e, "gustavo", "dm", agora, t)).id, pedido.id, t);
+  // com outro pedido aberto da pessoa, nem o "sim" decide: vai ao modelo
+  await conferir(e, { agente: "gustavo", chave: "outra", sessao: "o", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "y" } }, agora);
+  assert.equal(await alvoDoSim(e, "gustavo", "dm", agora, "sim"), null);
+});
+
+test("outros pedidos de rotina seguem decididos por qualquer palavra do alvoDoSim (nada mudou)", async () => {
+  const e = registroEmMemoria(), agora = 3_000_000;
+  const daRotina = (await conferir(e, { agente: "gustavo", chave: "rotina-s", sessao: "s", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "x" }, cron: "c1" }, agora)).aprovacao;
+  assert.equal((await alvoDoSim(e, "gustavo", "dm", agora, "ok")).id, daRotina.id);
+  assert.equal((await alvoDoSim(e, "gustavo", "dm", agora)).id, daRotina.id);
+});
+
 test("sim do Telegram sem pedido na conversa vai para o pedido de rotina mais recente da pessoa", async () => {
   const e = registroEmMemoria(), agora = 3_000_000;
   assert.equal(await alvoDoSim(e, "gustavo", "dm", agora), null);

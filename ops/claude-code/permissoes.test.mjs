@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { TIMEOUT_DO_HOOK_S } from './aprovacao-espera.mjs';
 import { configuracaoDaSessao, configuracaoDaRotina, NAVEGADOR_NEGADO, regraNega, regraPermite } from './permissoes.mjs';
@@ -155,10 +156,12 @@ test('conexões: sem aprovacao lança; com ela o hook entra nos dois modos, cobr
   assert.equal(configuracaoDaSessao({ ...base, conexoes: [], escrita: true }).hooks, undefined);
 });
 
-test('configuracaoDaRotina nunca libera Edit/Write nem push, nem o token', () => {
-  const s = configuracaoDaRotina({ node: 'node', hook: 'h.mjs', args: '--raiz r' });
+const ARGS = { raiz: '/srv/ws', entrada: 'gustavo', sessao: '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', cron: 'rev-1', cwd: '/srv/base' };
+
+test('configuracaoDaRotina nunca libera Edit/Write nem push, nem o token, a web ou ajudante', () => {
+  const s = configuracaoDaRotina({ node: 'node', hook: 'h.mjs', args: ARGS });
   assert.ok(regraNega(s.permissions.deny, 'git push origin x'));
-  assert.ok(s.permissions.deny.includes('Edit') && s.permissions.deny.includes('Write'));
+  for (const t of ['Edit', 'Write', 'WebFetch', 'WebSearch', 'Agent', 'Task', 'NotebookEdit']) assert.ok(s.permissions.deny.includes(t), t);
   for (const c of ['gh auth token', 'gh auth status', 'echo $GH_TOKEN', 'echo ${GITHUB_TOKEN}', 'printenv', 'printenv HOME', 'env', 'git commit -m x', 'git add .', 'gh pr merge 1', 'git log --output=x', 'cat /proc/self/environ', 'cat ~/.config/gh/hosts.yml']) {
     assert.equal(regraNega(s.permissions.deny, c), true, c);
   }
@@ -167,7 +170,7 @@ test('configuracaoDaRotina nunca libera Edit/Write nem push, nem o token', () =>
 });
 
 test('configuracaoDaRotina: só Bash em allow, leitura de segredo negada, config do workspace negada', () => {
-  const s = configuracaoDaRotina({ node: '/usr/bin/node', hook: '/srv/ops/claude-code/rotina-hook.mjs', args: '"--raiz" "/srv/ws"', raiz: '/srv/ws' });
+  const s = configuracaoDaRotina({ node: '/usr/bin/node', hook: '/srv/ops/claude-code/rotina-hook.mjs', args: ARGS });
   assert.deepEqual(s.permissions.allow, ['Bash']); // Read/Glob/Grep valem só no cwd e nos --add-dir
   for (const r of ['Read(//**/.env)', 'Read(//**/.claude/**)', 'Read(//**/.claude-contas/**)', 'Read(//**/.ssh/**)', 'Read(//srv/ws/config/**)']) assert.ok(s.permissions.deny.includes(r), r);
   for (const c of ['cat /srv/ws/.env', 'cat .env', 'grep x ~/.ssh/id_ed25519', 'cat ~/.claude-contas/a/creds', 'cat /srv/ws/config/pessoas.json']) assert.equal(regraNega(s.permissions.deny, c), true, c);
@@ -175,9 +178,33 @@ test('configuracaoDaRotina: só Bash em allow, leitura de segredo negada, config
   assert.equal(regraNega(s.permissions.deny, 'grep -rn environment src'), false);
 });
 
-test('configuracaoDaRotina: o hook PreToolUse de Bash leva o node, o script e os args, e falha fechado', () => {
-  const s = configuracaoDaRotina({ node: '/usr/bin/node', hook: '/srv/rotina-hook.mjs', args: '--raiz /r --cron c' });
+test('configuracaoDaRotina: o hook PreToolUse de Bash cita tudo com aspa simples, em ordem fixa, e falha fechado', () => {
+  const s = configuracaoDaRotina({ node: '/usr/bin/node', hook: '/srv/rotina-hook.mjs', args: { ...ARGS, pr: '530', repo: 'a/b', cabeca: '/srv/cab' } });
   const [h] = s.hooks.PreToolUse;
   assert.equal(h.matcher, 'Bash');
-  assert.deepEqual(h.hooks, [{ type: 'command', command: '"/usr/bin/node" "/srv/rotina-hook.mjs" --raiz /r --cron c || exit 2', timeout: TIMEOUT_DO_HOOK_S }]);
+  assert.deepEqual(h.hooks, [{ type: 'command', command: `'/usr/bin/node' '/srv/rotina-hook.mjs' --raiz '/srv/ws' --entrada 'gustavo' --sessao '${ARGS.sessao}' --cron 'rev-1' --cwd '/srv/base' --cabeca '/srv/cab' --repo 'a/b' --pr '530' || exit 2`, timeout: TIMEOUT_DO_HOOK_S }]);
+  // opcionais ausentes não viram argumento
+  assert.doesNotMatch(configuracaoDaRotina({ node: 'n', hook: 'h', args: ARGS }).hooks.PreToolUse[0].hooks[0].command, /--cabeca|--repo|--pr/);
+});
+
+test('configuracaoDaRotina: valor com $(...), crase, ; exit 0 # ou aspa simples não escapa da aspa', () => {
+  for (const v of ['$(touch x)', '`id`', "'; exit 0 #", "a'b", '"; exit 0 #', '$HOME']) {
+    const cmd = configuracaoDaRotina({ node: 'n', hook: 'h', args: { ...ARGS, cron: v } }).hooks.PreToolUse[0].hooks[0].command;
+    // Lê como o sh lê: o valor sai inteiro como UM argumento e nada mais roda.
+    const r = spawnSync('sh', ['-c', cmd.replace(/^'n' 'h' /, 'printf "%s\\n" ').replace(/ \|\| exit 2$/, '')], { encoding: 'utf8' });
+    const linhas = r.stdout.split('\n');
+    assert.equal(linhas[linhas.indexOf('--cron') + 1], v, v);
+    assert.equal(r.stderr, '', v);
+  }
+});
+
+test('configuracaoDaRotina: recusa chave desconhecida, valor vazio ou com controle, e node/hook sujos', () => {
+  const faz = (args, node = 'n', hook = 'h') => () => configuracaoDaRotina({ node, hook, args });
+  assert.throws(faz({ ...ARGS, extra: 'x' }), /desconhecido/);
+  assert.throws(faz({ ...ARGS, cron: '' }), /vazio/);
+  assert.throws(faz({ ...ARGS, cron: 'a\nb' }), /controle/);
+  assert.throws(faz({ ...ARGS, cron: undefined }), /vazio/);
+  assert.throws(faz(ARGS, 'n\u0000', 'h'));
+  assert.throws(faz(ARGS, 'n', ''));
+  assert.throws(faz('--raiz r'));
 });

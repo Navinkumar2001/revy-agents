@@ -74,21 +74,36 @@ export function configuracaoDaSessao({ repoTravado = false, escrita = false, nav
 // Sessão do `claude` de uma rotina por evento (revisão de PR sem ninguém olhando; Task 2.3). Só leitura e Bash, e o Bash passa
 // por `rotina-hook.mjs` (classificar): leitura passa, o resto pede o "sim" do dono ou nega. `deny` ganha de `allow`.
 // Read/Glob/Grep não entram em `allow`: a leitura no cwd e nos --add-dir já vale, e um `Read` solto abriria o servidor todo.
-// `args` é a linha de comando do hook (--raiz --entrada --sessao --cron --cwd [--cabeca] [--repo --pr]), montada por quem roda a
-// rotina, nunca por texto de terceiro. `raiz` (opcional): o workspace, para negar o `config/` dele.
+// `args` é um objeto com os argumentos do hook; a função cita cada valor (o `sh -c` do hook não pode ler nada deles).
+// `args.raiz` é o workspace: o `config/` dele fica negado.
 const SEM_SEGREDO_DA_ROTINA = ["Read(//**/.env)", "Read(//**/.env.*)", "Read(//**/.claude/**)", "Read(//**/.claude-contas/**)", "Read(//**/.ssh/**)",
   "Bash(*/.env)", "Bash(*/.env *)", "Bash(* .env)", "Bash(* .env *)", "Bash(.env*)", "Bash(*.claude/*)", "Bash(*.claude-contas*)", "Bash(*.ssh/*)"];
+const SEM_REDE_E_AJUDANTE = ["WebFetch", "WebSearch", "Agent", "Task", "NotebookEdit"];
 const SEM_TOKEN = ["Bash(gh auth*)", "Bash(*GH_TOKEN*)", "Bash(*GITHUB_TOKEN*)", "Bash(printenv*)", "Bash(env)"];
 
-export function configuracaoDaRotina({ node, hook, args, raiz = null }) {
+// Aspa simples POSIX: nada dentro dela é lido pelo shell ($(...), crase, ;, ", \). Recusa vazio e caractere de controle.
+const aspaSimples = (v, nome) => {
+  if (typeof v !== "string" || v === "" || /\p{Cc}/u.test(v)) throw new Error(`configuracaoDaRotina: ${nome} vazio, sem texto ou com caractere de controle`);
+  return `'${v.replaceAll("'", "'\\''")}'`;
+};
+const ARGS_DA_ROTINA = ["raiz", "entrada", "sessao", "cron", "cwd", "cabeca", "repo", "pr"];
+const ARGS_OPCIONAIS = new Set(["cabeca", "repo", "pr"]);
+
+// `args`: objeto { raiz, entrada, sessao, cron, cwd, cabeca?, repo?, pr? }; a função monta `--k 'v'` em ordem fixa.
+export function configuracaoDaRotina({ node, hook, args }) {
+  if (!args || typeof args !== "object") throw new Error("configuracaoDaRotina: args é um objeto");
+  const fora = Object.keys(args).find((k) => !ARGS_DA_ROTINA.includes(k));
+  if (fora) throw new Error(`configuracaoDaRotina: argumento desconhecido ${fora}`);
+  const linha = ARGS_DA_ROTINA.filter((k) => !(ARGS_OPCIONAIS.has(k) && (args[k] === undefined || args[k] === null))).map((k) => `--${k} ${aspaSimples(String(args[k] ?? ""), k)}`).join(" ");
+  const raiz = args.raiz;
   const dir = typeof raiz === "string" && raiz ? raiz.replace(/\\/g, "/").replace(/\/+$/, "") : null;
   const doConfig = dir ? [`Read(${dir.startsWith("/") ? `/${dir}` : dir}/config/**)`, `Bash(*${dir}/config*)`] : []; // `//` = absoluto
   return {
     permissions: {
       allow: ["Bash"],
-      deny: ["Edit", "Write", ...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, ...SEM_SEGREDO_DA_ROTINA, ...doConfig, ...SEM_TOKEN],
+      deny: ["Edit", "Write", ...SEM_REDE_E_AJUDANTE, ...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, ...SEM_SEGREDO_DA_ROTINA, ...doConfig, ...SEM_TOKEN],
     },
-    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${hook}" ${args} || exit 2`, timeout: TIMEOUT_DO_HOOK_S }] }] },
+    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `${aspaSimples(node, "node")} ${aspaSimples(hook, "hook")} ${linha} || exit 2`, timeout: TIMEOUT_DO_HOOK_S }] }] },
   };
 }
 
