@@ -95,12 +95,16 @@ const aspaSimples = (v, nome) => {
 const ARGS_DA_ROTINA = ["raiz", "entrada", "sessao", "cron", "cwd", "cabeca", "repo", "pr"];
 const ARGS_OPCIONAIS = new Set(["cabeca", "repo", "pr"]);
 
+// Começo fixo do comando do hook: sem o token no ambiente (o hook só classifica e abre o pedido; não usa o GH_TOKEN que o
+// claude da rotina herdou), o node, o script e a raiz. `rodarRotina` confere as settings contra ele.
+export const prefixoDoHookDaRotina = ({ node, hook, raiz }) => `env -u GH_TOKEN -u GITHUB_TOKEN ${aspaSimples(node, "node")} ${aspaSimples(hook, "hook")} --raiz ${aspaSimples(raiz, "raiz")}`;
+
 // `args`: objeto { raiz, entrada, sessao, cron, cwd, cabeca?, repo?, pr? }; a função monta `--k 'v'` em ordem fixa.
 export function configuracaoDaRotina({ node, hook, args }) {
   if (!args || typeof args !== "object") throw new Error("configuracaoDaRotina: args é um objeto");
   const fora = Object.keys(args).find((k) => !ARGS_DA_ROTINA.includes(k));
   if (fora) throw new Error(`configuracaoDaRotina: argumento desconhecido ${fora}`);
-  const linha = ARGS_DA_ROTINA.filter((k) => !(ARGS_OPCIONAIS.has(k) && (args[k] === undefined || args[k] === null))).map((k) => `--${k} ${aspaSimples(String(args[k] ?? ""), k)}`).join(" ");
+  const linha = ARGS_DA_ROTINA.filter((k) => k !== "raiz").filter((k) => !(ARGS_OPCIONAIS.has(k) && (args[k] === undefined || args[k] === null))).map((k) => `--${k} ${aspaSimples(String(args[k] ?? ""), k)}`).join(" ");
   const raiz = args.raiz;
   const dir = typeof raiz === "string" && raiz ? raiz.replace(/\\/g, "/").replace(/\/+$/, "") : null;
   const doConfig = dir ? [`Read(${dir.startsWith("/") ? `/${dir}` : dir}/config/**)`, `Bash(*${dir}/config*)`] : []; // `//` = absoluto
@@ -109,7 +113,7 @@ export function configuracaoDaRotina({ node, hook, args }) {
       allow: ["Bash"],
       deny: ["Edit", "Write", ...SEM_REDE_E_AJUDANTE, ...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, ...SEM_SEGREDO_DA_ROTINA, ...doConfig, ...SEM_TOKEN],
     },
-    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `${aspaSimples(node, "node")} ${aspaSimples(hook, "hook")} ${linha} || exit 2`, timeout: TIMEOUT_DO_HOOK_S }] }] },
+    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `${prefixoDoHookDaRotina({ node, hook, raiz: String(args.raiz ?? "") })} ${linha} || exit 2`, timeout: TIMEOUT_DO_HOOK_S }] }] },
   };
 }
 

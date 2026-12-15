@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { acharRepo, atualizarRepoTravado, garantirClone, pastaDoRepo, PUSHURL_INVALIDA, prepararBase, removerBase, REF_VALIDA } from './repos.mjs';
+import { ehBaseDeRotina, acharRepo, atualizarRepoTravado, garantirClone, pastaDoRepo, PUSHURL_INVALIDA, prepararBase, removerBase, REF_VALIDA } from './repos.mjs';
 import { TRAVAS_GIT } from './git-seguro.mjs';
+import { join, resolve } from 'node:path';
 
 const apelidos = { 'repo-travado': { repo: 'AcmeLabs/repo-travado', apelidos: ['repo travado'] }, crm: { repo: 'gacherubini/crm-exemplo', apelidos: ['crm'] } };
 const local = ['loja-exemplo', 'site'];
@@ -255,4 +256,10 @@ test('removerBase não toca em destino fora da pasta de worktrees', async () => 
   const { chamadas, executar } = gitBase();
   for (const destino of ['/etc', '/r/app', '/r/.worktrees/rotinas', '/r/.worktrees/rotinas/..', '', undefined]) await removerBase({ pasta: PASTA, destino, executar });
   assert.equal(chamadas.length, 0);
+});
+
+test('ehBaseDeRotina: só filho direto de <repos>/.worktrees/rotinas', () => {
+  const repos = resolve('/srv/repos');
+  assert.equal(ehBaseDeRotina(repos, join(repos, '.worktrees', 'rotinas', 'r1')), true);
+  for (const d of [join(repos, '.worktrees', 'rotinas'), join(repos, '.worktrees', 'rotinas', 'r1', 'x'), join(repos, '.worktrees', 'rotinas', '..', 'r1'), join(repos, 'x'), resolve('/etc'), '', undefined]) assert.equal(ehBaseDeRotina(repos, d), false, String(d));
 });

@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
@@ -14,10 +14,10 @@ import { estadoDoClaude, executarSimples, BINARIO } from '../../ops/claude-code/
 import { lerContas, pastaDaConta, prepararPasta, prepararPastaDoOpencode } from '../../ops/claude-code/contas.mjs';
 import { PASTA_SUPERPOWERS } from '../../ops/claude-code/superpowers.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
-import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos, pastaDoRepo, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
+import { acharRepo, atualizarRepoTravado, ehBaseDeRotina, garantirClone, listarLocais, pastaDeRepos, pastaDoRepo, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
-import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
+import { configuracaoDaRotina, configuracaoDaSessao, prefixoDoHookDaRotina } from '../../ops/claude-code/permissoes.mjs';
 import { NAVEGADORES, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
 import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
 import { configMcpMemoria } from '../../ops/claude-code/memoria-mcp.mjs';
@@ -99,22 +99,47 @@ ${a.instrucoes}
 // O claude da rotina roda sem ninguém olhando, lendo texto de terceiro, com o GH_TOKEN no ambiente. As settings vêm de
 // configuracaoDaRotina e só podem ter o que ela monta: qualquer outra chave (permissions.additionalDirectories abre leitura
 // fora do cwd mesmo com --restricted, sonda de 15 dez; env, statusLine e afins rodam comando ou mexem no ambiente) é recusada.
+// Conferência exata: o deny inteiro que configuracaoDaRotina monta para esta raiz (pode haver mais, nunca menos), um
+// PreToolUse só, de Bash, com um hook só, que começa pelo prefixo fixo (sem o token, este node, este script, esta raiz) e
+// falha fechado.
 const soChaves = (o, chaves) => Boolean(o) && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).every((k) => chaves.includes(k));
-function conferirSettingsDaRotina(s) {
+function conferirSettingsDaRotina(s, raiz) {
+  const modelo = configuracaoDaRotina({ node: process.execPath, hook: HOOK_ROTINA, args: { raiz, entrada: 'x', sessao: 'x', cron: 'x', cwd: 'x' } });
+  const [h] = modelo.hooks.PreToolUse[0].hooks;
+  const prefixo = `${prefixoDoHookDaRotina({ node: process.execPath, hook: HOOK_ROTINA, raiz })} `;
+  const pre = s?.hooks?.PreToolUse;
+  const unico = Array.isArray(pre) && pre.length === 1 && soChaves(pre[0], ['matcher', 'hooks']) && pre[0].matcher === 'Bash' && Array.isArray(pre[0].hooks) && pre[0].hooks.length === 1 ? pre[0].hooks[0] : null;
   const ok = soChaves(s, ['permissions', 'hooks']) && soChaves(s.permissions, ['allow', 'deny']) && soChaves(s.hooks, ['PreToolUse'])
     && Array.isArray(s.permissions.allow) && s.permissions.allow.every((r) => r === 'Bash')
-    && Array.isArray(s.permissions.deny) && ['Edit', 'Write'].every((t) => s.permissions.deny.includes(t))
-    && Array.isArray(s.hooks.PreToolUse) && s.hooks.PreToolUse.some((h) => h?.matcher === 'Bash' && Array.isArray(h.hooks)
-      && h.hooks.some((x) => x?.type === 'command' && typeof x.command === 'string' && x.command.includes(HOOK_ROTINA) && x.command.endsWith('|| exit 2')));
+    && Array.isArray(s.permissions.deny) && modelo.permissions.deny.every((r) => s.permissions.deny.includes(r))
+    && soChaves(unico, ['type', 'command', 'timeout']) && unico.type === 'command' && unico.timeout === h.timeout
+    && typeof unico.command === 'string' && unico.command.startsWith(prefixo) && unico.command.endsWith(' || exit 2');
   if (!ok) throw new Error('rodarRotina: settings fora do que configuracaoDaRotina monta');
 }
-// A pasta (cwd ou --add-dir) não pode ser nem conter o motor, o workspace ou a home: Read/Glob/Grep valem nela inteira.
-// Compara o caminho resolvido e o real (link para a home também conta).
-const formasDe = (p) => { const r = resolve(p); let real = r; try { real = realpathSync.native(r); } catch { /* ainda não existe */ } return [...new Set([r, real])]; };
+// Pastas da rotina por lista de permitidos (Read/Glob/Grep valem nelas inteiras): o cwd é filho direto de
+// <repos>/.worktrees/rotinas (a base de prepararBase) e cada extraDir é exatamente <raiz>/estado/rotinas/<uuid>/cabeca.
+// As duas precisam existir e o caminho real tem de ser o esperado a partir do real da âncora: um link (symlink ou junction)
+// em qualquer ponto abaixo da âncora recusa. Segunda checagem: não ser nem conter o motor, o workspace ou a home.
+const realDe = (p) => { try { return realpathSync.native(p); } catch { return null; } };
+const formasDe = (p) => { const r = resolve(p); const real = realDe(r); return real && real !== r ? [r, real] : [r]; };
 const cobre = (pasta, alvo) => { const r = relative(pasta, alvo); return r === '' || (r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r)); };
+const ehCaminho = (p) => typeof p === 'string' && p !== '' && !/\p{Cc}/u.test(p) && isAbsolute(p);
 function conferirPastaDaRotina(p, nome, proibidas) {
-  if (typeof p !== 'string' || !p || /\p{Cc}/u.test(p) || !isAbsolute(p)) throw new Error(`rodarRotina: ${nome} precisa ser um caminho absoluto`);
   if (formasDe(p).some((a) => proibidas.some((b) => cobre(a, b)))) throw new Error(`rodarRotina: ${nome} não pode ser nem conter o motor, o workspace ou a home (${p})`);
+}
+function conferirBaseDaRotina(cwd, reposDir, proibidas) {
+  if (!ehCaminho(cwd) || !ehBaseDeRotina(reposDir, cwd)) throw new Error('rodarRotina: cwd precisa ser uma base em .worktrees/rotinas');
+  const ancora = realDe(resolve(reposDir));
+  if (!ancora || realDe(cwd) !== join(ancora, '.worktrees', 'rotinas', basename(resolve(cwd)))) throw new Error('rodarRotina: cwd não existe ou passa por um link');
+  conferirPastaDaRotina(cwd, 'cwd', proibidas);
+}
+function conferirCabecaDaRotina(d, raiz, proibidas) {
+  const r = ehCaminho(d) ? resolve(d) : null;
+  const id = r ? basename(dirname(r)) : '';
+  if (!r || basename(r) !== 'cabeca' || !UUID.test(id) || dirname(dirname(r)) !== resolve(raiz, 'estado', 'rotinas')) throw new Error('rodarRotina: extraDirs só aceita <raiz>/estado/rotinas/<id>/cabeca');
+  const ancora = realDe(resolve(raiz));
+  if (!ancora || realDe(r) !== join(ancora, 'estado', 'rotinas', id, 'cabeca')) throw new Error('rodarRotina: extraDirs não existe ou passa por um link');
+  conferirPastaDaRotina(r, 'extraDirs', proibidas);
 }
 // Só o que é seguro levar de um erro do rodar: a mensagem passa pela máscara e a pilha nasce aqui (a antiga leva a mensagem crua).
 const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto'];
@@ -454,11 +479,11 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     if (typeof texto !== 'string' || !texto.trim()) throw new Error('rodarRotina: pedido vazio');
     if (sistema !== null && typeof sistema !== 'string') throw new Error('rodarRotina: sistema precisa ser texto');
     if (typeof conta !== 'string' || !contas(raiz).contas.some((c) => c.nome === conta)) throw new Error('Conta do Claude desconhecida.');
-    conferirSettingsDaRotina(settings);
+    conferirSettingsDaRotina(settings, raiz);
     if (!Array.isArray(extraDirs)) throw new Error('rodarRotina: extraDirs precisa ser uma lista');
     const proibidas = [raizDoMotor(), raiz, home, homedir()].flatMap(formasDe);
-    conferirPastaDaRotina(cwd, 'cwd', proibidas);
-    for (const d of extraDirs) conferirPastaDaRotina(d, 'extraDirs', proibidas);
+    conferirBaseDaRotina(cwd, reposDir, proibidas);
+    for (const d of extraDirs) conferirCabecaDaRotina(d, raiz, proibidas);
     prepararConta(conta);
     const envConta = ambienteDaConta(conta);
     const guardarUso = (janelas) => { if (janelas && ligado()) limites.gravar(raiz, conta, janelas, agora()); };

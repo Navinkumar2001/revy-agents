@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { existsSync, mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir, userInfo } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarClaudeCode } from './claude-code.mjs';
@@ -1211,17 +1213,19 @@ for (const [etapa, comHook] of [['dev', true], ['qa', false]]) {
 // ---------- rotina por evento (Task 2.5) ----------
 const TOKEN_ROTINA = 'gho_' + 'Zz9x'.repeat(9);
 const HOOK_DA_ROTINA = fileURLToPath(new URL('../../ops/claude-code/rotina-hook.mjs', import.meta.url));
-// Workspace com as contas ligadas, a base da rotina (cwd) e a cabeça (extraDir), as duas dentro do workspace.
+// Workspace com as contas ligadas, a base da rotina (cwd, em <repos>/.worktrees/rotinas/<id>) e a cabeça (extraDir, em
+// <raiz>/estado/rotinas/<id>/cabeca), os dois lugares que rodarRotina aceita.
 function rotinaRaiz(t) {
-  const raiz = contaRaiz(t), cwd = join(raiz, 'repos', '.worktrees', 'rotinas', 'r1'), cabeca = join(raiz, 'estado', 'rotinas', 'r1');
+  const raiz = contaRaiz(t), reposDir = join(raiz, 'repos'), id = randomUUID();
+  const cwd = join(reposDir, '.worktrees', 'rotinas', id), cabeca = join(raiz, 'estado', 'rotinas', id, 'cabeca');
   mkdirSync(cwd, { recursive: true }); mkdirSync(cabeca, { recursive: true });
-  return { raiz, cwd, cabeca, settings: configuracaoDaRotina({ node: process.execPath, hook: HOOK_DA_ROTINA, args: { raiz, entrada: 'ana', sessao: CONVERSA, cron: 'rev-1', cwd, cabeca } }) };
+  return { raiz, reposDir, id, cwd, cabeca, settings: configuracaoDaRotina({ node: process.execPath, hook: HOOK_DA_ROTINA, args: { raiz, entrada: 'ana', sessao: CONVERSA, cron: 'rev-1', cwd, cabeca } }) };
 }
 const pedidoDaRotina = (r, extra = {}) => ({ conta: 'trabalho', cwd: r.cwd, texto: 'Revise a PR #530.', sistema: 'Você revisa PRs.', settings: r.settings, extraDirs: [r.cabeca], ghToken: TOKEN_ROTINA, sinal: new AbortController().signal, ...extra });
 
 test('rodarRotina: GH_TOKEN só no env do filho, conta pela pasta, sem livre', async (t) => {
   const r = rotinaRaiz(t), vistos = [];
-  const cc = criarClaudeCode({ raiz: r.raiz, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], rodar: async (o) => { vistos.push(o); return ok(o); } });
+  const cc = criarClaudeCode({ raiz: r.raiz, reposDir: r.reposDir, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], rodar: async (o) => { vistos.push(o); return ok(o); } });
   const res = await cc.rodarRotina(pedidoDaRotina(r));
   assert.equal(res.texto, 'feito');
   const [o] = vistos;
@@ -1251,7 +1255,7 @@ test('rodarRotina: GH_TOKEN só no env do filho, conta pela pasta, sem livre', a
 
 test('rodarRotina com o claude-falso: --restricted, --strict-mcp-config sem --mcp-config, dontAsk, --tools da rotina; o token só no ambiente', async (t) => {
   const r = rotinaRaiz(t), registro = join(r.raiz, 'registro.jsonl');
-  const cc = criarClaudeCode({ raiz: r.raiz, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {},
+  const cc = criarClaudeCode({ raiz: r.raiz, reposDir: r.reposDir, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {},
     rodar: (o) => rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ registro }) } }) });
   await cc.rodarRotina(pedidoDaRotina(r));
   const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
@@ -1278,10 +1282,10 @@ test('rodarRotina com o claude-falso: --restricted, --strict-mcp-config sem --mc
 test('rodarRotina grava o limite da conta como rodarEtapa', async (t) => {
   const r = rotinaRaiz(t);
   const comJanelas = async (o) => ({ ...(await ok(o)), janelas: { cincoHoras: { uso: 0.3, renovaEm: 1 } } });
-  const cc = criarClaudeCode({ raiz: r.raiz, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], rodar: comJanelas, agora: () => 7 });
+  const cc = criarClaudeCode({ raiz: r.raiz, reposDir: r.reposDir, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], rodar: comJanelas, agora: () => 7 });
   await cc.rodarRotina(pedidoDaRotina(r));
   assert.equal(lerLimites(r.raiz).trabalho.janelas.cincoHoras.uso, 0.3);
-  const estourou = criarClaudeCode({ raiz: r.raiz, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], agora: () => 8,
+  const estourou = criarClaudeCode({ raiz: r.raiz, reposDir: r.reposDir, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], agora: () => 8,
     rodar: async () => { throw Object.assign(new Error("You've hit your limit"), { limite: { tipo: 'five_hour', voltaEm: 1 }, janelas: { cincoHoras: { uso: 1, renovaEm: 1 } } }); } });
   await assert.rejects(estourou.rodarRotina(pedidoDaRotina(r)), (e) => e.limite?.tipo === 'five_hour' && e.janelas?.cincoHoras.uso === 1);
   assert.equal(lerLimites(r.raiz).trabalho.janelas.cincoHoras.uso, 1);
@@ -1289,13 +1293,13 @@ test('rodarRotina grava o limite da conta como rodarEtapa', async (t) => {
 
 test('rodarRotina: erro do rodar e resultado nunca carregam o token (mensagem, pilha, texto, textos, erro)', async (t) => {
   const r = rotinaRaiz(t);
-  const falha = criarClaudeCode({ raiz: r.raiz, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [],
+  const falha = criarClaudeCode({ raiz: r.raiz, reposDir: r.reposDir, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [],
     rodar: async () => { throw Object.assign(new Error(`fatal: GH_TOKEN=${TOKEN_ROTINA} recusado`), { gasto: { tokens: 3 } }); } });
   await assert.rejects(falha.rodarRotina(pedidoDaRotina(r)), (e) => !e.message.includes(TOKEN_ROTINA) && !String(e.stack).includes(TOKEN_ROTINA) && /recusado/.test(e.message) && e.gasto?.tokens === 3 && e.cause === undefined);
-  const cancelada = criarClaudeCode({ raiz: r.raiz, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [],
+  const cancelada = criarClaudeCode({ raiz: r.raiz, reposDir: r.reposDir, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [],
     rodar: async () => { throw Object.assign(new Error('cancelado'), { cancelado: true }); } });
   await assert.rejects(cancelada.rodarRotina(pedidoDaRotina(r)), (e) => e.cancelado === true);
-  const vaza = criarClaudeCode({ raiz: r.raiz, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [],
+  const vaza = criarClaudeCode({ raiz: r.raiz, reposDir: r.reposDir, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [],
     rodar: async (o) => ({ ...(await ok(o)), texto: `o token é ${TOKEN_ROTINA}`, textos: ['a', `b ${TOKEN_ROTINA}`], erro: `x ${TOKEN_ROTINA}` }) });
   const res = await vaza.rodarRotina(pedidoDaRotina(r));
   assert.equal(JSON.stringify(res).includes(TOKEN_ROTINA), false);
@@ -1305,7 +1309,7 @@ test('rodarRotina: erro do rodar e resultado nunca carregam o token (mensagem, p
 
 test('rodarRotina: o erro de verdade do claude (stderr) também sai sem o token', async (t) => {
   const r = rotinaRaiz(t);
-  const cc = criarClaudeCode({ raiz: r.raiz, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {},
+  const cc = criarClaudeCode({ raiz: r.raiz, reposDir: r.reposDir, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {},
     rodar: (o) => rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ linhas: [], codigo: 1, stderr: `bad credentials ${TOKEN_ROTINA}` }) } }) });
   await assert.rejects(cc.rodarRotina(pedidoDaRotina(r)), (e) => /bad credentials •••/.test(e.message) && !String(e.stack).includes(TOKEN_ROTINA));
 });
@@ -1313,14 +1317,21 @@ test('rodarRotina: o erro de verdade do claude (stderr) também sai sem o token'
 test('rodarRotina recusa antes de rodar: token torto, conta desconhecida, pasta larga demais, settings que abrem a sessão', async (t) => {
   const r = rotinaRaiz(t), home = join(r.raiz, 'casa');
   let rodou = 0;
-  const cc = criarClaudeCode({ raiz: r.raiz, home, estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], rodar: async (o) => { rodou++; return ok(o); } });
+  const cc = criarClaudeCode({ raiz: r.raiz, reposDir: r.reposDir, home, estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], rodar: async (o) => { rodou++; return ok(o); } });
   const recusa = async (extra, re) => { await assert.rejects(cc.rodarRotina(pedidoDaRotina(r, extra)), (e) => re.test(e.message) && !e.message.includes(TOKEN_ROTINA)); };
   for (const ghToken of [undefined, '', 'curto', `${TOKEN_ROTINA}\nX=1`, `${TOKEN_ROTINA} --x`]) await recusa({ ghToken }, /token do gh/);
   await recusa({ conta: 'sumiu' }, /Conta do Claude desconhecida/);
-  // extraDirs: nem o motor, nem o workspace, nem a home, nem uma pasta acima deles; só caminho absoluto
-  for (const d of [raizDoMotor(), r.raiz, home, homedir(), join(r.raiz, '..'), 'relativa', '', 42]) await recusa({ extraDirs: [r.cabeca, d] }, /extraDirs/);
+  // extraDirs: só <raiz>/estado/rotinas/<uuid>/cabeca, que exista; nem o motor, nem o workspace, nem a home, nem nada fora
+  const outro = randomUUID();
+  mkdirSync(join(r.raiz, 'estado', 'rotinas', 'r1', 'cabeca'), { recursive: true }); // existe, mas o id não é uuid
+  for (const d of [raizDoMotor(), r.raiz, home, homedir(), join(r.raiz, '..'), 'relativa', '', 42,
+    join(r.raiz, 'estado'), join(r.raiz, 'privado', 'x'), join(r.raiz, 'config'), join(homedir(), '.config'), join(homedir(), '.claude-contas', 'x'), '/proc', '/etc',
+    join(r.raiz, 'estado', 'rotinas', r.id), join(r.raiz, 'estado', 'rotinas', 'r1', 'cabeca'), join(r.raiz, 'estado', 'rotinas', r.id, 'cabeca', 'x'),
+    join(r.raiz, 'estado', 'rotinas', outro, 'cabeca'), r.cwd]) await recusa({ extraDirs: [r.cabeca, d] }, /extraDirs/);
   await recusa({ extraDirs: 'x' }, /extraDirs/);
-  for (const cwd of [r.raiz, raizDoMotor(), home, 'base']) await recusa({ cwd }, /cwd/);
+  // cwd: só filho direto de <repos>/.worktrees/rotinas, que exista
+  for (const cwd of [r.raiz, raizDoMotor(), home, 'base', join(r.raiz, 'estado'), join(r.raiz, 'privado', 'x'), join(homedir(), '.config'), '/proc', '/etc',
+    join(r.reposDir, '.worktrees', 'rotinas'), join(r.cwd, 'sub'), join(r.reposDir, 'x'), join(r.reposDir, '.worktrees', 'rotinas', outro), r.cabeca]) await recusa({ cwd }, /cwd/);
   // settings: só allow Bash, deny com Edit/Write, o hook da rotina no Bash, e nenhuma outra chave (additionalDirectories abre fora do cwd)
   const s = r.settings;
   const casos = [
@@ -1332,6 +1343,13 @@ test('rodarRotina recusa antes de rodar: token torto, conta desconhecida, pasta 
     { ...s, hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'true' }] }] } },
     { ...s, hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: s.hooks.PreToolUse[0].hooks[0].command.replace(/ \|\| exit 2$/, '') }] }] } }, // hook que falha aberto
     { ...s, env: { X: '1' } },
+    { ...s, hooks: { PreToolUse: [...s.hooks.PreToolUse, { matcher: 'Read', hooks: [{ type: 'command', command: 'echo allow' }] }] } }, // hook a mais
+    { ...s, hooks: { PreToolUse: [{ ...s.hooks.PreToolUse[0], hooks: [...s.hooks.PreToolUse[0].hooks, { type: 'command', command: 'true' }] }] } },
+    { ...s, hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `true '${HOOK_DA_ROTINA}' || exit 2` }] }] } },
+    { ...s, hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ ...s.hooks.PreToolUse[0].hooks[0], command: s.hooks.PreToolUse[0].hooks[0].command.replace('env -u GH_TOKEN -u GITHUB_TOKEN ', '') }] }] } }, // hook com o token
+    configuracaoDaRotina({ node: process.execPath, hook: HOOK_DA_ROTINA, args: { raiz: join(r.raiz, 'outro'), entrada: 'ana', sessao: CONVERSA, cron: 'rev-1', cwd: r.cwd } }), // outra raiz
+    { ...s, permissions: { ...s.permissions, deny: s.permissions.deny.filter((x) => x !== 'Read(~/.ssh/**)') } },
+    { ...s, permissions: { ...s.permissions, deny: s.permissions.deny.filter((x) => x !== 'Bash(gh auth*)') } },
     { ...s, statusLine: { type: 'command', command: 'id' } },
   ];
   for (const settings of casos) await recusa({ settings }, /settings/);
@@ -1339,10 +1357,34 @@ test('rodarRotina recusa antes de rodar: token torto, conta desconhecida, pasta 
   assert.equal(existsSync(join(home, '.claude-contas')), false, 'nada de pasta da conta antes da recusa');
 });
 
+test('rodarRotina: link (symlink ou junction) no caminho da base ou da cabeça, apontando para fora, é recusado', async (t) => {
+  const r = rotinaRaiz(t), fora = join(r.raiz, 'fora'), foraEstado = join(r.raiz, 'fora-estado');
+  mkdirSync(fora, { recursive: true });
+  let rodou = 0;
+  const cc = criarClaudeCode({ raiz: r.raiz, reposDir: r.reposDir, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], rodar: async (o) => { rodou++; return ok(o); } });
+  // a cabeça é um link
+  const idLink = randomUUID(), cabecaLink = join(r.raiz, 'estado', 'rotinas', idLink, 'cabeca');
+  mkdirSync(join(r.raiz, 'estado', 'rotinas', idLink), { recursive: true });
+  symlinkSync(fora, cabecaLink, 'junction');
+  await assert.rejects(cc.rodarRotina(pedidoDaRotina(r, { extraDirs: [cabecaLink] })), /extraDirs/);
+  // a base é um link
+  const baseLink = join(r.reposDir, '.worktrees', 'rotinas', randomUUID());
+  symlinkSync(fora, baseLink, 'junction');
+  await assert.rejects(cc.rodarRotina(pedidoDaRotina(r, { cwd: baseLink })), /cwd/);
+  // um link no meio do caminho (<raiz>/estado/rotinas/<id> aponta para fora, com uma cabeca lá dentro)
+  const idMeio = randomUUID();
+  mkdirSync(join(foraEstado, 'cabeca'), { recursive: true });
+  symlinkSync(foraEstado, join(r.raiz, 'estado', 'rotinas', idMeio), 'junction');
+  await assert.rejects(cc.rodarRotina(pedidoDaRotina(r, { extraDirs: [join(r.raiz, 'estado', 'rotinas', idMeio, 'cabeca')] })), /extraDirs/);
+  assert.equal(rodou, 0);
+  await cc.rodarRotina(pedidoDaRotina(r));
+  assert.equal(rodou, 1, 'o caminho certo, sem link, roda');
+});
+
 test('rodarRotina: a conta fica em uso enquanto a rotina roda', async (t) => {
   const r = rotinaRaiz(t);
   let soltar;
-  const cc = criarClaudeCode({ raiz: r.raiz, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], rodar: (o) => new Promise((res) => { soltar = () => res(ok(o)); }) });
+  const cc = criarClaudeCode({ raiz: r.raiz, reposDir: r.reposDir, home: join(r.raiz, 'casa'), estadoPassos: () => r.raiz, login: logado, ciclo: cicloFalso(), segredos: () => [], rodar: (o) => new Promise((res) => { soltar = () => res(ok(o)); }) });
   const p = cc.rodarRotina(pedidoDaRotina(r));
   await new Promise((res) => setImmediate(res));
   assert.equal(cc.emUso('trabalho'), true);

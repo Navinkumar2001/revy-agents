@@ -1,8 +1,11 @@
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { TIMEOUT_DO_HOOK_S } from './aprovacao-espera.mjs';
-import { configuracaoDaSessao, configuracaoDaRotina, NAVEGADOR_NEGADO, regraNega, regraPermite } from './permissoes.mjs';
+import { configuracaoDaSessao, configuracaoDaRotina, prefixoDoHookDaRotina, NAVEGADOR_NEGADO, regraNega, regraPermite } from './permissoes.mjs';
 
 const hook = { node: '/usr/bin/node', script: '/srv/brain/ops/claude-code/trava-hook.mjs' };
 
@@ -192,16 +195,28 @@ test('configuracaoDaRotina: o hook PreToolUse de Bash cita tudo com aspa simples
   const s = configuracaoDaRotina({ node: '/usr/bin/node', hook: '/srv/rotina-hook.mjs', args: { ...ARGS, pr: '530', repo: 'a/b', cabeca: '/srv/cab' } });
   const [h] = s.hooks.PreToolUse;
   assert.equal(h.matcher, 'Bash');
-  assert.deepEqual(h.hooks, [{ type: 'command', command: `'/usr/bin/node' '/srv/rotina-hook.mjs' --raiz '/srv/ws' --entrada 'gustavo' --sessao '${ARGS.sessao}' --cron 'rev-1' --cwd '/srv/base' --cabeca '/srv/cab' --repo 'a/b' --pr '530' || exit 2`, timeout: TIMEOUT_DO_HOOK_S }]);
+  assert.deepEqual(h.hooks, [{ type: 'command', command: `env -u GH_TOKEN -u GITHUB_TOKEN '/usr/bin/node' '/srv/rotina-hook.mjs' --raiz '/srv/ws' --entrada 'gustavo' --sessao '${ARGS.sessao}' --cron 'rev-1' --cwd '/srv/base' --cabeca '/srv/cab' --repo 'a/b' --pr '530' || exit 2`, timeout: TIMEOUT_DO_HOOK_S }]);
   // opcionais ausentes não viram argumento
   assert.doesNotMatch(configuracaoDaRotina({ node: 'n', hook: 'h', args: ARGS }).hooks.PreToolUse[0].hooks[0].command, /--cabeca|--repo|--pr/);
+});
+
+test('configuracaoDaRotina: o hook roda sem GH_TOKEN nem GITHUB_TOKEN (sh de verdade), e o prefixo exportado é o do comando', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'rot-hook-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const hook = join(dir, 'h.mjs');
+  writeFileSync(hook, 'process.stdout.write(JSON.stringify({ gh: process.env.GH_TOKEN ?? null, github: process.env.GITHUB_TOKEN ?? null, home: Boolean(process.env.HOME || process.env.USERPROFILE) }))');
+  const node = process.execPath.replace(/\\/g, '/');
+  const cmd = configuracaoDaRotina({ node, hook: hook.replace(/\\/g, '/'), args: ARGS }).hooks.PreToolUse[0].hooks[0].command;
+  assert.ok(cmd.startsWith(`${prefixoDoHookDaRotina({ node, hook: hook.replace(/\\/g, '/'), raiz: ARGS.raiz })} `));
+  const r = spawnSync('sh', ['-c', cmd], { encoding: 'utf8', env: { ...process.env, GH_TOKEN: 'gho_vaza', GITHUB_TOKEN: 'ghp_vaza' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { gh: null, github: null, home: true });
 });
 
 test('configuracaoDaRotina: valor com $(...), crase, ; exit 0 # ou aspa simples não escapa da aspa', () => {
   for (const v of ['$(touch x)', '`id`', "'; exit 0 #", "a'b", '"; exit 0 #', '$HOME']) {
     const cmd = configuracaoDaRotina({ node: 'n', hook: 'h', args: { ...ARGS, cron: v } }).hooks.PreToolUse[0].hooks[0].command;
     // Lê como o sh lê: o valor sai inteiro como UM argumento e nada mais roda.
-    const r = spawnSync('sh', ['-c', cmd.replace(/^'n' 'h' /, 'printf "%s\\n" ').replace(/ \|\| exit 2$/, '')], { encoding: 'utf8' });
+    const r = spawnSync('sh', ['-c', cmd.replace(/^env -u GH_TOKEN -u GITHUB_TOKEN 'n' 'h' /, 'printf "%s\\n" ').replace(/ \|\| exit 2$/, '')], { encoding: 'utf8' });
     const linhas = r.stdout.split('\n');
     assert.equal(linhas[linhas.indexOf('--cron') + 1], v, v);
     assert.equal(r.stderr, '', v);

@@ -138,12 +138,14 @@ async function puxarRepoTravado({ pasta, executar }) {
 // symlinks desligado: arquivo que é symlink vira arquivo de texto com o caminho.
 export { REF_VALIDA };
 const SEM_SYMLINK = ["-c", "core.symlinks=false"];
-const pastaDeBases = (pasta) => resolve(dirname(resolve(pasta)), ".worktrees", "rotinas");
-const dentroDeBases = (pasta, destino) => {
-  const raiz = pastaDeBases(pasta);
+// A base de uma rotina é filha direta de <repos>/.worktrees/rotinas. `ehBaseDeRotina` é a mesma regra vista de quem só tem
+// a pasta dos repos (rodarRotina confere o cwd do claude da rotina com ela).
+export const ehBaseDeRotina = (reposDir, destino) => {
+  const raiz = resolve(String(reposDir ?? ""), ".worktrees", "rotinas");
   const d = resolve(String(destino ?? ""));
   return dirname(d) === raiz && basename(d) !== "" && basename(d) !== ".";
 };
+const dentroDeBases = (pasta, destino) => ehBaseDeRotina(dirname(resolve(pasta)), destino);
 
 export async function prepararBase({ pasta, base, destino, repoTravado = false, executar }) {
   if (typeof base !== "string" || !REF_VALIDA.test(base)) throw new Error("branch base inválido");
