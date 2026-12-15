@@ -86,6 +86,7 @@ test("sem enviar a falha não derruba a consulta", async () => {
   const l = ler(() => { throw new Error("x"); });
   for (let i = 0; i < 4; i++) await consultarFontes({ raiz, agora: i * CONSULTA_MS, fila, ler: l });
   assert.equal((await fila.fonte("r1")).avisada, true);
+  assert.equal(log(raiz).filter((x) => x.erro === "sem canal de entrega").length, 1);
 });
 
 test("rotina desligada, sem gatilho válido ou com módulo desligado não é consultada", async () => {
@@ -112,4 +113,53 @@ test("religar rotina desligada refaz a base: o que chegou no meio não vira novo
   assert.equal(r.novos, 0);
   assert.deepEqual(chamadas, [2]);
   assert.equal(await fila.proximo(["r1"], 9e9), null);
+});
+
+test("leitura que trava estoura o teto, conta como falha e não segura as outras rotinas", async () => {
+  const raiz = montar([cron(), cron({ id: "r2" })]);
+  const fila = filaEmMemoria();
+  const l = async (c) => (c.id === "r1" ? new Promise(() => {}) : []);
+  const r = await consultarFontes({ raiz, agora: 0, fila, ler: l, leituraMs: 20 });
+  assert.deepEqual(r.falhas.map((f) => f.id), ["r1"]);
+  assert.equal((await fila.fonte("r1")).falhas, 1);
+  assert.equal((await fila.fonte("r2")).baseFeita, true);
+});
+
+test("orçamento total da rodada: o que não coube fica para o próximo minuto", async () => {
+  const raiz = montar([cron(), cron({ id: "r2" })]);
+  const fila = filaEmMemoria();
+  let t = 0;
+  const relogio = () => t;
+  const l = async () => { t += 100; return []; };
+  const r = await consultarFontes({ raiz, agora: 0, fila, ler: l, orcamentoMs: 50, relogio });
+  assert.deepEqual(r.consultadas, ["r1"]);
+  assert.equal(await fila.fonte("r2"), null);
+  const r2 = await consultarFontes({ raiz, agora: 60_000, fila, ler: l, orcamentoMs: 50, relogio });
+  assert.deepEqual(r2.consultadas, ["r2"]);
+});
+
+test("gatilho inválido entra no log uma vez por consulta, não a cada minuto", async () => {
+  const raiz = montar([cron({ gatilho: { tipo: "github", alvo: "prs", consulta: "-x" } })]);
+  const fila = filaEmMemoria();
+  for (const t of [0, 60_000, 120_000, CONSULTA_MS]) await consultarFontes({ raiz, agora: t, fila, ler: ler([]) });
+  assert.equal(log(raiz).filter((x) => x.erro === "gatilho inválido").length, 2);
+});
+
+test("erro numa rotina não aborta as seguintes", async () => {
+  const raiz = montar([cron(), cron({ id: "r2" })]);
+  const base = filaEmMemoria();
+  const fila = { ...base, async registrar(r, ...a) { if (r === "r1") throw new Error("banco"); return base.registrar(r, ...a); } };
+  const r = await consultarFontes({ raiz, agora: 0, fila, ler: ler([item(1)]) });
+  assert.deepEqual(r.falhas.map((f) => f.id), ["r1"]);
+  assert.equal((await base.fonte("r2")).baseFeita, true);
+});
+
+test("avisada é gravada antes de enviar: erro no envio não repete o aviso", async () => {
+  const raiz = montar([cron()]);
+  const fila = filaEmMemoria();
+  let vistaAntes = null;
+  const enviar = async () => { vistaAntes = (await fila.fonte("r1")).avisada; };
+  const l = ler(() => { throw new Error("x"); });
+  for (let i = 0; i < 3; i++) await consultarFontes({ raiz, agora: i * CONSULTA_MS, fila, ler: l, enviar });
+  assert.equal(vistaAntes, true);
 });
