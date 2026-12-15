@@ -95,9 +95,12 @@ test('decidirComando: pedir abre pedido de rotina com o cartão do comando e, se
   assert.deepEqual(linha.detalhes, [['Comando', 'gh pr close 530']]);
 });
 
-test('decidirComando: comando que não é gh pede com o título de comando local', async () => {
+test('decidirComando: comando que não é gh pede com o título de comando local (rotina sem PR); na de review nega sem pedido', async () => {
   const { reg, esperar } = montar();
-  await decidirComando({ comando: 'python3 -c "print(1)"', alvo: ALVO, entrada: 'gustavo', sessao: SESSAO, cron: 'rev-1', esperar });
+  const naRevisao = await decidirComando({ comando: 'python3 -c "print(1)"', alvo: ALVO, entrada: 'gustavo', sessao: SESSAO, cron: 'rev-1', esperar });
+  assert.equal(naRevisao.passa, false);
+  assert.equal(reg.linhas.size, 0, "na rotina de review, programa fora da leitura nega sem abrir pedido");
+  await decidirComando({ comando: 'python3 -c "print(1)"', alvo: null, entrada: 'gustavo', sessao: SESSAO, cron: 'rev-1', esperar });
   const [linha] = [...reg.linhas.values()];
   assert.equal(linha.titulo, 'Você quer deixar a rotina rodar este comando?');
   assert.doesNotMatch(linha.titulo, /GitHub/);
@@ -128,7 +131,9 @@ test('decidirComando: leitura por caminho absoluto só passa dentro das pastas d
   assert.deepEqual(await decidirComando({ ...base, comando: 'cat /srv/rotina/base/a.txt', pastas: ['/srv/rotina/base'], cwd: '/srv/rotina/base' }), { passa: true });
   assert.equal(reg.linhas.size, 0);
   const fora = await decidirComando({ ...base, comando: 'cat /srv/outra/a.txt', pastas: ['/srv/rotina/base'], cwd: '/srv/rotina/base' });
-  assert.equal(fora.passa, false); assert.equal(reg.linhas.size, 1, 'fora das pastas abre pedido');
+  assert.equal(fora.passa, false); assert.equal(reg.linhas.size, 0, 'na rotina de review, fora das pastas nega sem pedido');
+  const foraSemPR = await decidirComando({ ...base, alvo: null, comando: 'cat /srv/outra/a.txt', pastas: ['/srv/rotina/base'], cwd: '/srv/rotina/base' });
+  assert.equal(foraSemPR.passa, false); assert.equal(reg.linhas.size, 1, 'na rotina sem PR, fora das pastas abre pedido');
 });
 
 test('cartão: corta em 500 e tira controle e bidi do comando e da ação', () => {
@@ -159,11 +164,11 @@ test('hook: argumento desconhecido e --raiz inexistente negam', (t) => {
 test('decidirComando: comando que pede e passa de 500 caracteres é negado sem abrir pedido', async () => {
   const { reg, esperar } = montar();
   const longo = `cat README.md && echo ${'a'.repeat(520)} ; python3 -c "import os;print(os.environ)"`;
-  const r = await decidirComando({ comando: longo, alvo: ALVO, entrada: 'gustavo', sessao: SESSAO, cron: 'rev-1', esperar });
+  const r = await decidirComando({ comando: longo, alvo: null, entrada: 'gustavo', sessao: SESSAO, cron: 'rev-1', esperar });
   assert.equal(r.passa, false); assert.match(r.motivo, /longo demais/);
   assert.equal(reg.linhas.size, 0);
   // um que cabe, abre pedido normalmente
-  await decidirComando({ comando: 'python3 -c "print(1)"', alvo: ALVO, entrada: 'gustavo', sessao: SESSAO, cron: 'rev-1', esperar });
+  await decidirComando({ comando: 'python3 -c "print(1)"', alvo: null, entrada: 'gustavo', sessao: SESSAO, cron: 'rev-1', esperar });
   assert.equal(reg.linhas.size, 1);
 });
 
@@ -172,7 +177,7 @@ test('decidirComando: o sim fica preso à sessão e à rotina (também para quem
   const reg = registroEmMemoria();
   let tempo = 1_000_000;
   const pessoas = { gustavo: { dono: true }, ana: { dono: false, aprovador: 'gustavo' } };
-  const base = (sessao, cron, aceitar) => decidirComando({ comando: 'npm test', alvo: ALVO, entrada: 'ana', sessao, cron, esperar: (o) => esperarAprovacao({
+  const base = (sessao, cron, aceitar) => decidirComando({ comando: 'npm test', alvo: null, entrada: 'ana', sessao, cron, esperar: (o) => esperarAprovacao({
     registro: reg, entrada: 'ana', sessao, pessoas, lerAgentes: () => ({}), raiz: '/x', agora: () => tempo, dormir: async (ms) => { tempo += ms; }, prazoMs: 3000, intervaloMs: 1000, ...o,
     aoPedido: aceitar ? (a) => decidir(reg, { id: a.id, pessoa: 'gustavo', decisao: 'aceitar' }, tempo) : () => {},
   }) });
