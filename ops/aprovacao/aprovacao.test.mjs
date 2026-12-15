@@ -805,3 +805,24 @@ test("1.6: o sim do Telegram acha o pedido de atrasados; a nota do canal explica
   assert.match(nota, /"não" deixa só os novos/);
   assert.doesNotMatch(nota, /pulou/);
 });
+
+test("4.1: o pedido de review nunca é alvo do sim genérico; o sim dos atrasados e do hook seguem", async () => {
+  const agora = Date.parse("2026-12-15T15:00:00Z");
+  const review = (id, criado) => ({ id, tipo: "review", agente: "dono1", chave: "review:acme/app#7", sessao: null, canal: null, hash: null, cron: "r1", titulo: "Enviar o review da #7", onde: "GitHub", detalhes: [], review: { slug: "acme/app", numero: 7, url: "u", reviewId: 41, cabeca: "a".repeat(40), assinatura: "b" }, texto: "aviso", criado, expira: criado + 7 * 86_400_000, estado: "pendente", decidido: null });
+  // só o review aberto: nenhum "sim", "ok", "👍" ou "manda" o decide
+  const so = registroEmMemoria();
+  await so.gravar(review("a1a1a1a1a1a1a1a1", agora));
+  for (const t of ["sim", "ok", "s", "👍", "manda"]) assert.equal(await alvoDoSim(so, "dono1", "dm-qualquer", agora + 1, t), null, t);
+  assert.equal((await so.ler("a1a1a1a1a1a1a1a1")).estado, "pendente");
+  // atrasados mais antigo e review mais novo: o "sim" decide os atrasados
+  const dois = registroEmMemoria();
+  await dois.gravar({ id: "d4d4d4d4d4d4d4d4", tipo: "atrasados", agente: "dono1", chave: "rotina:r1", cron: "r1", n: 5, titulo: "Rodar nos 5 itens", onde: "Rotina", criado: agora, expira: agora + 86_400_000, estado: "pendente", decidido: null });
+  await dois.gravar(review("a1a1a1a1a1a1a1a1", agora + 5));
+  assert.equal((await alvoDoSim(dois, "dono1", "dm-qualquer", agora + 10, "sim")).id, "d4d4d4d4d4d4d4d4");
+  // pedido do hook avisado e review aberto: o "sim" do hook decide o do hook
+  const hook = registroEmMemoria();
+  const pedido = (await conferir(hook, { agente: "dono1", chave: "claude-code:s1", sessao: "s1", toolName: "github__comando", params: { comando: "npm test" }, cron: "c1", sim: { titulo: "Você quer deixar a rotina rodar este comando?", onde: "Rotina · comando", detalhes: [["Comando", "npm test"]] } }, agora)).aprovacao;
+  await marcarAvisadoAoDono(hook, pedido, agora);
+  await hook.gravar(review("a1a1a1a1a1a1a1a1", agora + 5));
+  assert.equal((await alvoDoSim(hook, "dono1", "dm", agora + SIM_DO_HOOK_MS, "sim")).id, pedido.id);
+});

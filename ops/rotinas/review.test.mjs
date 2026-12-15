@@ -310,6 +310,41 @@ test("pendente criado agora: comentários mascarados e numa linha, segredo inter
   await e.depois(ctx, prep.estado, { texto: "src/a.ts:3 Token" });
   assert.equal(enviados.length, 1);
   assert.equal(enviados[0], `PR #7 de ana: 1 comentário\nResumo: Body ${MASCARA}\n- src/a.ts:3 Token ${MASCARA} end\nhttps://github.com/acme/app/pull/7\nResponda manda para enviar.`);
+  // o pedido gravado (vai ao painel por `publica`) também sai mascarado
+  const [pedido] = await ctx.registro.listar(0);
+  const gravado = JSON.stringify([pedido.detalhes, pedido.texto]);
+  assert.ok(!gravado.includes(SEGREDO) && !gravado.includes(partido));
+  assert.ok(pedido.detalhes.some(([, v]) => v.includes(MASCARA)), "detalhes mascarados");
+  assert.ok(pedido.texto.includes(MASCARA), "texto mascarado");
+});
+
+test("reexecução depois de um aviso que não saiu: reenvia o aviso gravado, sem outro pedido", async (t) => {
+  const review = { corpo: "Two issues.", comentarios: [{ caminho: "src/a.ts", linha: 2, texto: "Missing null check." }] };
+  const github = falsoGitHub({ pendentes: [null, { id: 41, commit: SHA }, { id: 41, commit: SHA }], review });
+  const a = contexto(t, { github, enviar: async () => false });
+  const e = entrega();
+  const prep = await e.preparar(a.ctx);
+  await assert.rejects(e.depois(a.ctx, prep.estado, { texto: "x" }), /aviso/);
+  assert.equal((await a.ctx.registro.listar(0)).length, 1);
+  const texto = (await a.ctx.registro.listar(0))[0].texto;
+  const enviados = [];
+  const b = contexto(t, { github, tentativas: 2 });
+  b.ctx.registro = a.ctx.registro;
+  b.ctx.enviarAoDono = async (x) => { enviados.push(x); return true; };
+  const p2 = await e.preparar(b.ctx);
+  assert.deepEqual(p2.pular, { estado: "feito", motivo: "rascunho anterior ainda não enviado", entregue: true });
+  assert.deepEqual(enviados, [texto]);
+  assert.doesNotMatch(enviados[0], /mudou depois/);
+  assert.equal((await a.ctx.registro.listar(0)).length, 1);
+});
+
+test("pedido de review expirado não bloqueia o caso (a)", async (t) => {
+  const github = falsoGitHub({ pendentes: [{ id: 5, commit: "x" }] });
+  const { ctx, enviados } = contexto(t, { github });
+  await ctx.registro.gravar({ id: "a1a1a1a1a1a1a1a1", tipo: "review", estado: "pendente", review: { slug: "acme/app", numero: 7, reviewId: 5, cabeca: SHA }, texto: "velho", criado: 0, expira: 1 });
+  const prep = await entrega({ agora: () => 10 }).preparar(ctx);
+  assert.equal(prep.estado.manual, true);
+  assert.deepEqual(enviados, []);
 });
 
 test("aviso que não sai faz a entrega falhar", async (t) => {
@@ -635,7 +670,7 @@ test("caso (a): pedido de review pendente da mesma PR não roda nem grava outro"
   const { ctx, enviados } = contexto(t, { github });
   const pedido = (numero) => pedidoDeReview({
     cron: ctx.cron, pessoa: ctx.pessoa, slug: "acme/app", numero, autor: "ana", url: `https://github.com/acme/app/pull/${numero}`,
-    reviewId: 5, cabeca: SHA, assinatura: "a", comentarios: [], texto: "aviso",
+    reviewId: 5, cabeca: "c".repeat(40), assinatura: "a", comentarios: [], texto: "aviso",
   }, Date.now());
   // pedido de outra PR não conta: o pendente é do dono, roda em modo manual
   await ctx.registro.gravar(pedido(8));
@@ -644,7 +679,7 @@ test("caso (a): pedido de review pendente da mesma PR não roda nem grava outro"
   const manual = await entrega().preparar(s.ctx);
   assert.equal(manual.estado.manual, true);
   assert.deepEqual(s.enviados, []);
-  // pedido pendente da mesma PR: não roda e avisa que o rascunho anterior ainda não foi enviado
+  // pedido pendente da mesma PR, de outra cabeça: não roda e avisa que o rascunho anterior ainda não foi enviado
   await ctx.registro.gravar(pedido(7));
   const prep = await entrega().preparar(ctx);
   assert.deepEqual(prep.pular, { estado: "feito", motivo: "rascunho anterior ainda não enviado", entregue: true });

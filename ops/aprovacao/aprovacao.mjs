@@ -481,7 +481,7 @@ export async function alvoDoSim(registro, agente, chave, agora = Date.now(), tex
   // Pedido de mensagem do WhatsApp pessoal: com outro aberto na conversa, ou vindo de rotina, o "sim" escrito não diz qual. Só o painel decide.
   if (daConversa.length > 1 && daConversa.at(-1).envio) return null;
   const daEntrada = String(agente ?? "").includes("--") ? (r) => r.agente === agente : (r) => pessoaDaEntrada(r.agente ?? "") === pessoa;
-  const alvo = daConversa.at(-1) ?? abertos.filter((r) => r.cron && !r.envio && daEntrada(r)).at(-1) ?? null;
+  const alvo = daConversa.at(-1) ?? abertos.filter((r) => r.cron && !r.envio && r.tipo !== "review" && daEntrada(r)).at(-1) ?? null;
   // Comando de shell da rotina por evento (hook; o texto do comando vem de terceiro): só "sim" ou "não" exatos, e só se for
   // o único pedido aberto da pessoa. "ok", "s", "👍" dados a outra pergunta não o decidem; sem texto, não decide.
   // E só SIM_DO_HOOK_MS depois de a pergunta dele ter saído ao dono (o executor marca `avisadoAoDono`): um "sim" que chega
@@ -489,7 +489,7 @@ export async function alvoDoSim(registro, agente, chave, agora = Date.now(), tex
   if (alvo?.tool === "github__comando") {
     if (!["sim", "nao"].includes(normalizar(texto))) return null;
     if (!Number.isFinite(alvo.avisadoAoDono) || agora - alvo.avisadoAoDono < SIM_DO_HOOK_MS) return null;
-    const daPessoa = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && pessoaDaEntrada(r.agente ?? "") === pessoa);
+    const daPessoa = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && r.tipo !== "review" && pessoaDaEntrada(r.agente ?? "") === pessoa);
     if (daPessoa.length !== 1) return null;
   }
   return alvo;

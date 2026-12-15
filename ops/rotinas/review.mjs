@@ -128,7 +128,8 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
   // O caso (a) do preparar: pedido de review pendente da mesma PR no registro. Quem chama pode trocar (testes da 3.3).
   const haPedidoAberto = pedidoAberto ?? (async ({ registro, repo, numero }) => {
     if (!registro?.listar) return false;
-    return (await registro.listar(0)).some((r) => r.tipo === "review" && r.estado === "pendente" && r.review?.slug === repo && r.review?.numero === numero);
+    const t = agora();
+    return (await registro.listar(0)).find((r) => r.tipo === "review" && r.estado === "pendente" && t < r.expira && r.review?.slug === repo && r.review?.numero === numero) ?? false;
   });
   // Todo texto ao dono: sem invisível (antes da máscara, para não remontar segredo intercalado), mascarado.
   const limpar = (ctx, s) => mascarar(String(s ?? "").replace(/[\p{Cf}]/gu, ""), [...segredos(), ...(typeof ctx.token === "string" && ctx.token ? [ctx.token] : [])]);
@@ -227,8 +228,11 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
       let anotar;
       if (pend) {
         // (a) O rascunho anterior espera o "manda" do dono: não faz outro.
-        if (await haPedidoAberto({ registro: registroFixo ?? ctx.registro, repo, numero, ctx })) {
-          await enviar(ctx, `A PR #${numero} mudou depois do rascunho; o rascunho anterior ainda não foi enviado.`);
+        const aberto = await haPedidoAberto({ registro: registroFixo ?? ctx.registro, repo, numero, ctx });
+        if (aberto) {
+          // Mesma cabeça e mesmo rascunho: é a reexecução de um aviso que não saiu. Reenvia o aviso gravado, sem outro pedido.
+          const mesmo = aberto !== true && aberto.review?.cabeca === pr.cabeca && aberto.review?.reviewId === pend.id && typeof aberto.texto === "string" && aberto.texto;
+          await enviar(ctx, mesmo || `A PR #${numero} mudou depois do rascunho; o rascunho anterior ainda não foi enviado.`);
           return { pular: { estado: "feito", motivo: "rascunho anterior ainda não enviado", entregue: true } };
         }
         // A5: reexecução (o painel caiu depois de o claude criar o pendente): o pendente é nosso, o modelo não roda de
