@@ -336,18 +336,21 @@ const repoPermitido = (v) => REPO_PERMITIDO.test(v) && !v.includes("..");
 const hostPermitido = (v) => /^github\.com$/i.test(v ?? "");
 const M_SERVIDOR = "gh apontado para outro servidor ou repositório fora do formato OWNER/REPO: pede o sim do dono.";
 
+// Duas regras simples (Ruling da rodada 3): (1) opção curta só sozinha (`-x`) — grupo ou valor colado (`-cRgit@host:o/r`,
+// `-Rx/y`, `-L5`) pede, porque o pflag aceita `-R` no meio do grupo; (2) palavra, ou trecho depois de `=`, com `@` ou `:`
+// (e posicional com `/`) só passa se for um destino permitido.
 function destinoDoGhPermitido(args) {
   for (let k = 0; k < args.length; k++) {
     const a = args[k];
+    if (/^-[^-]./.test(a)) return false;
     if (a === "-R" || a === "--repo") { if (!repoPermitido(args[k + 1] ?? "")) return false; k++; continue; }
-    if (/^-R./.test(a)) { if (!repoPermitido(a.slice(2))) return false; continue; }
     if (a === "--hostname") { if (!hostPermitido(args[k + 1])) return false; k++; continue; }
     const eq = a.startsWith("--") ? a.indexOf("=") : -1;
     if (eq > 0) {
       const [op, v] = [a.slice(0, eq), a.slice(eq + 1)];
       if (op === "--repo" ? !repoPermitido(v) : op === "--hostname" ? !hostPermitido(v) : (/[/@:]/.test(v) && !repoPermitido(v))) return false;
-      continue;
     }
+    for (const c of [a, ...candidatos(a).slice(1)]) if (/[@:]/.test(c) && !repoPermitido(c) && !(eq > 0 && c === a)) return false;
     if (!a.startsWith("-") && /[/@:]/.test(a) && !repoPermitido(a)) return false;
   }
   return true;

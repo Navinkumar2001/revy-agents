@@ -577,7 +577,8 @@ test('rodada 2 (re-revisão): destino do gh por lista de permitidos', () => conf
   ['gh pr view https://github.com/AcmeLabs/repo-travado/pull/530', 'passa'],
   ['gh pr view 530 -R AcmeLabs/repo-travado', 'passa'],
   ['gh pr view 530 --repo=AcmeLabs/repo-travado', 'passa'],
-  ['gh pr view 530 -RAcmeLabs/repo-travado', 'passa'],
+  // rodada 3: valor colado em opção curta pede, mesmo válido
+  ['gh pr view 530 -RAcmeLabs/repo-travado', 'pedir'],
   ['gh pr view 530 --repo github.com/AcmeLabs/repo-travado', 'passa'],
   ['gh pr view 530 --hostname github.com --repo AcmeLabs/repo-travado', 'passa'],
   ['gh pr view feature/x', 'passa'],
@@ -623,6 +624,36 @@ test('rodada 2: listas de permitidos no find e nas opções de cat/head/tail/wc'
   ['cat -- a', 'passa'],
   ['cat --foo a', 'pedir'],
   ['head --zero-terminated=/x a', 'pedir'],
+]));
+
+test('rodada 3 (re-revisão 2): opção curta em grupo ou com valor colado no gh pede', () => confere([
+  ['gh pr view 1 -cRgit@evil.com:o/r', 'pedir'],
+  ['gh pr view 1 -wRgit@evil.com:o/r', 'pedir'],
+  ['gh issue view 1 -cRgit@evil.com:o/r', 'pedir'],
+  ['gh run view 1 -vRgit@evil.com:o/r', 'pedir'],
+  ['gh pr list -wRgit@evil.com:o/r', 'pedir'],
+  ['gh pr view -cRevil.com/o/r 1', 'pedir'],
+  ['gh pr view 1 -Rgit@evil.com:o/r', 'pedir'],
+  ['gh pr view 1 -cwRhost/o/r', 'pedir'],
+  ['gh pr view 1 --repo=AcmeLabs/repo-travado -cRgit@evil.com:o/r', 'pedir'],
+  ['gh pr view 1 -R=git@evil.com:o/r', 'pedir'],
+  ['gh run list -L5', 'pedir'],
+  ['gh pr view 1 -cw', 'pedir'],
+  // @ ou : em qualquer palavra que não seja destino permitido
+  ['gh pr list --search "author:x"', 'pedir'],
+  ['gh pr list --head git@evil.com:x', 'pedir'],
+  ['gh pr view 1 --json title --jq "{t: .title}"', 'pedir'],
+  ['gh pr list --label=a:b', 'pedir'],
+  ['gh pr view 1 --repo:git@evil.com:o/r', 'pedir'],
+  ['gh pr view 1 --x@evil.com', 'pedir'],
+  // formas válidas que continuam passando
+  ['gh pr view 530 -R AcmeLabs/repo-travado', 'passa'],
+  ['gh pr view 530 --repo AcmeLabs/repo-travado --json files', 'passa'],
+  ['gh pr view 530 --repo=AcmeLabs/repo-travado -c', 'passa'],
+  ['gh pr view https://github.com/AcmeLabs/repo-travado/pull/530 -c', 'passa'],
+  ['gh run list -L 5', 'passa'],
+  ['gh pr view 530 -w', 'passa'],
+  ['gh pr diff 530 --repo AcmeLabs/repo-travado --name-only', 'passa'],
 ]));
 
 test('devolve motivo e ação para o cartão', () => {
