@@ -74,12 +74,15 @@ test("um por vez: tique com execução viva não começa outra", async (t) => {
   await naFila(m, [item(7), item(8)]);
   assert.equal(m.ex.vivo(), false);
   const primeiro = m.ex.tique();
-  await ate(() => m.chamadas.length === 1);
-  assert.equal(m.ex.vivo(), true);
-  await m.ex.tique();
-  await m.ex.tique();
-  assert.equal(m.chamadas.length, 1, "o segundo item espera");
-  soltar();
+  // Sem o guarda o segundo tique ficaria preso na execução do segundo item: o teste falha (não trava) e solta tudo no fim.
+  const voltaLogo = () => Promise.race([m.ex.tique().then(() => true), new Promise((r) => setTimeout(() => r(false), 500))]);
+  try {
+    await ate(() => m.chamadas.length === 1);
+    assert.equal(m.ex.vivo(), true);
+    assert.equal(await voltaLogo(), true, "o tique com execução viva volta na hora");
+    assert.equal(await voltaLogo(), true);
+    assert.equal(m.chamadas.length, 1, "o segundo item espera");
+  } finally { soltar(); }
   await primeiro;
   assert.equal(m.ex.vivo(), false);
   await m.ex.tique();
@@ -322,12 +325,55 @@ test("recuperar devolve rodando para a fila", async (t) => {
   const alheia = join(m.raiz, "estado", "rotinas", "nao-e-uuid");
   for (const p of [sobraBase, sobraCabeca, alheia]) mkdirSync(p, { recursive: true });
   writeFileSync(join(sobraCabeca, "pr.diff"), "x");
+  // A16: só sobra com mais de 1 h sai no boot (o claude de outro painel ainda vivo não perde a pasta). A nova fica.
+  m.agora(Date.now() + 30 * 60_000);
+  assert.equal(await m.ex.recuperar(), 1);
+  assert.ok(existsSync(sobraBase) && existsSync(sobraCabeca), "com menos de 1 h, fica");
+  await m.fila.tomar("r1", "acme/app#1", T0);
+  m.agora(Date.now() + 2 * 3600_000);
   assert.equal(await m.ex.recuperar(), 1);
   assert.equal((await m.fila.proximo(["r1"], T0)).item, "acme/app#1", "o do claude-code voltou");
   assert.equal(await m.fila.proximo(["r2"], T0), null, "o do agente é do timer: fica");
   assert.ok(!existsSync(sobraBase));
   assert.ok(!existsSync(join(m.raiz, "estado", "rotinas", "11111111-2222-4333-8444-555555555555")));
   assert.ok(existsSync(alheia));
+});
+
+test("banco falhou ao gravar o fim: o tique não cai, o item fica rodando e o recuperar da próxima subida o devolve", async (t) => {
+  const m = montar(t);
+  await naFila(m);
+  const concluir = m.fila.concluir;
+  m.fila.concluir = async () => { throw new Error("banco fora"); };
+  await m.ex.tique();
+  assert.equal(m.ex.vivo(), false);
+  assert.equal(m.chamadas.length, 1);
+  assert.equal(await m.fila.proximo(["r1"], T0), null, "rodando");
+  assert.ok(m.log().some((l) => l.item === "acme/app#7" && /fim do item/.test(l.erro)), "o log diz que o fim não foi gravado");
+  m.fila.concluir = concluir;
+  assert.equal(await m.ex.recuperar(), 1);
+  assert.equal((await m.fila.proximo(["r1"], T0)).item, "acme/app#7");
+});
+
+test("token intercalado com invisíveis não se remonta no motivo, no log nem no aviso", async (t) => {
+  const escondido = TOKEN.split("").join("\u200b");
+  const m = montar(t, { rodar: async () => { throw new Error(`falhou: ${escondido}`); } });
+  await naFila(m);
+  await m.ex.tique();
+  const l = await estadoDo(m);
+  assert.equal(l.estado, "falhou");
+  assert.ok(!l.motivo.includes(TOKEN), l.motivo);
+  assert.ok(l.motivo.includes(MASCARA));
+  assert.ok(!readFileSync(arquivoCronsLog(m.raiz), "utf8").includes(TOKEN));
+  assert.ok(!m.enviados[0].texto.replace(/\u200b/g, "").includes(TOKEN));
+});
+
+test("texto final: invisíveis e bidi saem antes da máscara", async (t) => {
+  const m = montar(t, { rodar: async () => ({ texto: `ok ${TOKEN.split("").join("\u2060")} \u202Efim` }) });
+  await naFila(m);
+  await m.ex.tique();
+  assert.ok(!m.enviados[0].texto.includes(TOKEN));
+  assert.doesNotMatch(m.enviados[0].texto, /[\u200b\u2060\u202e]/);
+  assert.ok(m.enviados[0].texto.includes(MASCARA));
 });
 
 test("tique ocioso apaga sobras com mais de 1 h", async (t) => {

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono, marcarAvisadoAoDono, SIM_DO_HOOK_MS } from "./aprovacao.mjs";
+import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono, marcarAvisadoAoDono, SIM_DO_HOOK_MS, ESPERA_DO_HOOK_MS } from "./aprovacao.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -143,7 +143,7 @@ test("comando de shell da rotina (github__comando): só \"sim\" ou \"não\" exat
   assert.equal(await alvoDoSim(e, "gustavo", "dm", depois, "sim"), null);
 });
 
-test("comando de shell da rotina: o \"sim\" só decide o pedido já avisado ao dono e com 15 s de criado", async () => {
+test("comando de shell da rotina: o \"sim\" só decide o pedido já avisado ao dono, 15 s depois do aviso", async () => {
   const agora = 3_000_000;
   const e = registroEmMemoria();
   const pedido = (await conferir(e, { agente: "gustavo", chave: "claude-code:s1", sessao: "s1", toolName: "github__comando", params: { comando: "npm test", sessao: "s1", cron: "c1" }, cron: "c1", sim: { titulo: "Você quer deixar a rotina rodar este comando?", onde: "Rotina · comando", detalhes: [["Comando", "npm test"]] } }, agora)).aprovacao;
@@ -151,18 +151,29 @@ test("comando de shell da rotina: o \"sim\" só decide o pedido já avisado ao d
   for (const t of ["sim", "não"]) assert.equal(await alvoDoSim(e, "gustavo", "dm", agora + 10 * 60_000, t), null, t);
   assert.equal(await marcarAvisadoAoDono(e, pedido, agora + 1000), true);
   assert.equal((await e.ler(pedido.id)).avisadoAoDono, agora + 1000);
-  // avisado, mas com menos de 15 s de criado
-  assert.equal(await alvoDoSim(e, "gustavo", "dm", agora + SIM_DO_HOOK_MS - 1, "sim"), null);
-  assert.equal(await alvoDoSim(e, "gustavo", "dm", agora + SIM_DO_HOOK_MS - 1, "não"), null);
-  assert.equal((await alvoDoSim(e, "gustavo", "dm", agora + SIM_DO_HOOK_MS, "sim")).id, pedido.id);
+  // avisado há menos de 15 s: o dono ainda não teve a pergunta na tela (conta do aviso, não do criado)
+  const aviso = agora + 1000;
+  assert.equal(await alvoDoSim(e, "gustavo", "dm", aviso + SIM_DO_HOOK_MS - 1, "sim"), null);
+  assert.equal(await alvoDoSim(e, "gustavo", "dm", aviso + SIM_DO_HOOK_MS - 1, "não"), null);
+  assert.equal((await alvoDoSim(e, "gustavo", "dm", aviso + SIM_DO_HOOK_MS, "sim")).id, pedido.id);
   assert.equal(SIM_DO_HOOK_MS, 15_000);
   // o resto do pedido segue igual: a marca não muda estado, hash nem prazo
   const lido = await e.ler(pedido.id);
   assert.deepEqual([lido.estado, lido.hash, lido.expira], [pedido.estado, pedido.hash, pedido.expira]);
   // decidido, não marca mais (nem volta a pendente com uma cópia velha)
-  assert.equal((await decidir(e, { id: pedido.id, agente: "gustavo", decisao: "aceitar" }, agora + SIM_DO_HOOK_MS)).aprovacao.estado, "aceito");
-  assert.equal(await marcarAvisadoAoDono(e, pedido, agora + SIM_DO_HOOK_MS), false);
+  assert.equal((await decidir(e, { id: pedido.id, agente: "gustavo", decisao: "aceitar" }, aviso + SIM_DO_HOOK_MS)).aprovacao.estado, "aceito");
+  assert.equal(await marcarAvisadoAoDono(e, pedido, aviso + SIM_DO_HOOK_MS), false);
   assert.equal((await e.ler(pedido.id)).estado, "aceito");
+});
+
+test("pergunta do comando da rotina no Telegram: o prazo é o do hook (10 min), não os 30 min do pedido", async () => {
+  const criado = Date.UTC(2026, 11, 15, 13, 0); // 10:00 em São Paulo
+  const r = { tool: "github__comando", cron: "c1", titulo: "Você quer fechar a PR no GitHub?", onde: "GitHub · rotina", detalhes: [["Comando", "gh pr close 7"]], criado, expira: criado + VALIDADE_MS };
+  assert.equal(ESPERA_DO_HOOK_MS, 10 * 60_000);
+  assert.equal(perguntaDoTelegram(r), "*Você quer fechar a PR no GitHub?* (GitHub · rotina)\nComando: gh pr close 7\nResponda só sim ou não, até 10:10.");
+  assert.doesNotMatch(perguntaDoTelegram(r), /30 min/);
+  // os outros pedidos seguem com o texto de sempre
+  assert.match(perguntaDoTelegram({ ...r, tool: "composio__GMAIL_SEND_EMAIL" }), /Responda sim ou não\. Vale por 30 min\.$/);
 });
 
 test("outros pedidos de rotina seguem decididos por qualquer palavra do alvoDoSim (nada mudou)", async () => {

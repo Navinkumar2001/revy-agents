@@ -35,6 +35,8 @@ const umaLinha = (s, max) => {
   const t = String(s ?? "").replace(/[\p{Cf}]/gu, "").replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
+// Invisíveis (Cf: zero-width, bidi) saem ANTES da máscara: tirá-los depois remontaria um token intercalado com eles.
+const semInvisivel = (s) => String(s ?? "").replace(/[\p{Cf}]/gu, "");
 const cortar = (s, max) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 const hora = (ms, agora) => {
   const comDia = ms - agora > 20 * 3600_000;
@@ -71,14 +73,22 @@ export function criarExecutorDeRotinas({
   // Todo texto ao dono sai daqui: mascarado, cortado, em texto puro (sem parse_mode). Nunca lança.
   async function avisar(texto, token = null) {
     try {
-      await enviarAoDono(cortar(limpo(texto, token), MAX_TEXTO_AO_DONO), { cru: true });
+      await enviarAoDono(cortar(limpo(semInvisivel(texto), token), MAX_TEXTO_AO_DONO), { cru: true });
       return true;
     } catch { return false; }
   }
-  const motivoDe = (e, token) => umaLinha(limpo(String(e?.message ?? e ?? "erro"), token), 120) || "erro";
+  const motivoDe = (e, token) => umaLinha(limpo(semInvisivel(e?.message ?? e ?? "erro"), token), 120) || "erro";
+  // O fim do item na fila. Banco fora aqui deixa o item "rodando": nada o devolve até o recuperar da próxima subida do painel
+  // (devolverRodando); o log diz isso. Nunca lança.
+  async function gravarFim(c, prox, campos) {
+    try { await fila.concluir(prox.rotina, prox.item, { ...campos, agora: agora() }); return true; } catch {
+      log({ id: c.id, item: prox.item, erro: "não gravei o fim do item: fica rodando até o painel reiniciar" });
+      return false;
+    }
+  }
 
   async function falhar(c, prox, motivo, token = null) {
-    await fila.concluir(prox.rotina, prox.item, { estado: "falhou", motivo, agora: agora() });
+    await gravarFim(c, prox, { estado: "falhou", motivo });
     log({ id: c.id, item: prox.item, erro: motivo });
     anotar(c, motivo);
     await avisar(`A rotina "${umaLinha(c.nome || c.id, 80)}" não rodou ${doItem(prox)}: ${motivo}.`, token);
@@ -229,7 +239,7 @@ export function criarExecutorDeRotinas({
         try { if (existsSync(p)) rmSync(p, { recursive: true, force: true }); } catch { /* o recuperar ou o tique ocioso apagam */ }
       }
       token = null;
-      if (concluir) await fila.concluir(prox.rotina, prox.item, { ...concluir, agora: agora() });
+      if (concluir) await gravarFim(c, prox, concluir);
     }
   }
 
@@ -269,12 +279,12 @@ export function criarExecutorDeRotinas({
     try { await umTique(); } catch (e) { log({ erro: `executor das rotinas: ${motivoDe(e)}` }); } finally { ocupado = false; }
   }
 
-  // Boot do painel: o que estava rodando morreu com o processo anterior. Volta à fila; base e cabeça que sobraram saem
-  // (nada deste processo roda ainda, então toda sobra é de execução morta).
+  // Boot do painel: o que estava rodando morreu com o processo anterior. Volta à fila. Base e cabeça só saem com mais de 1 h
+  // (A16): um claude de outro painel que não parou a tempo não perde a pasta; as mais novas saem no tique ocioso depois.
   async function recuperar() {
     const crons = lerCrons(raiz).filter((c) => ehDeEvento(c) && executorDe(c).tipo === "claude-code");
     const n = await fila.devolverRodando({ rotinas: crons.map((c) => c.id) });
-    limparSobras(0);
+    limparSobras(SOBRA_MS);
     await podar(crons);
     return n;
   }

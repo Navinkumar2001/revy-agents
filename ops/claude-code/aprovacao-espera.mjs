@@ -1,9 +1,9 @@
 // O "sim" no Claude Code: a mesma regra do OpenClaw (precisaDeSim, avaliarChamada, conferir), esperando a resposta no próprio hook.
 // `sim` (cartão pronto, para tool que não é MCP, como o comando da rotina) e `cron` (pedido de rotina) entram na chamada:
 // sem eles `conferir` não acha o que pedir e deixaria passar. Sem resposta no prazo, nega. O pedido fica gravado (30 min): se aprovarem depois, refazer a mesma chamada passa uma vez.
-import { avaliarChamada, conferir, lerAprovacao, publica } from "../aprovacao/aprovacao.mjs";
+import { ESPERA_DO_HOOK_MS, avaliarChamada, conferir, lerAprovacao, publica } from "../aprovacao/aprovacao.mjs";
 
-export const ESPERA_MS = 10 * 60_000;
+export const ESPERA_MS = ESPERA_DO_HOOK_MS; // o mesmo prazo que a pergunta do comando da rotina mostra
 // Mais que a espera: o Claude Code não pode matar o hook antes de ele negar sozinho.
 export const TIMEOUT_DO_HOOK_S = 900;
 
