@@ -49,3 +49,148 @@ test("texto da proposta: dono aprova ali; colaborador espera o dono; nos dois, n
   assert.match(textoDaPropostaNaConversa(p, { dono: true }), /relatorio.*aprovar aqui na conversa.*Nada foi gravado/s);
   assert.match(textoDaPropostaNaConversa(p, { dono: false }), /dono.*Nada foi gravado/s);
 });
+
+// ---------------------------------------------------------------------------
+// Fonte de skills, resumo e texto inteiro (Telegram)
+// ---------------------------------------------------------------------------
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { usarFila } from "./brain.mjs";
+import { filaEmMemoria } from "./fila.mjs";
+import { fonteDeSkills, JANELA_SKILL_MS, resumoDaSkill, pedeTextoInteiro, textoInteiro, notaDasSkills } from "./skill-na-conversa.mjs";
+
+const T = Date.parse("2026-12-15T12:00:00Z");
+const CHAVE = "agent:gustavo:telegram:direct:1";
+const PASSOS = (n) => Array.from({ length: n }, (_, i) => `${i + 1}. Passo **${i + 1}** com \`código\``).join("\n");
+const SKILL_MD = (passos) => `---\nname: x\n---\n\n# x\n\n## Quando usar\nQuando pedirem.\n\n## Passos\n${passos}\n\n## Formato de saída\nUma linha.\n`;
+
+function ambiente(extra = {}) {
+  const r = mkdtempSync(join(tmpdir(), "skill-fonte-"));
+  mkdirSync(join(r, "config"), { recursive: true });
+  writeFileSync(join(r, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  const fila = filaEmMemoria();
+  usarFila(r, fila);
+  return { r, fila };
+}
+const prop = (id, o = {}) => ({ id, tipo: "skill", estado: "pendente", pessoa: "gustavo", nome: `skill-${id}`, quando: "quando pedirem", conteudo: SKILL_MD("1. a"), criadaEm: new Date(T - 60_000).toISOString(), conversa: CHAVE, ...o });
+
+test("fonteDeSkills: candidatos só da chave, da pessoa, pendentes e dentro da janela", async () => {
+  const { r, fila } = ambiente();
+  await fila.inserir(prop("a1"));
+  await fila.inserir(prop("a2", { conversa: "agent:gustavo:telegram:direct:2" }));
+  await fila.inserir(prop("a3", { pessoa: "ana" }));
+  await fila.inserir(prop("a4", { estado: "aprovada" }));
+  await fila.inserir(prop("a5", { criadaEm: new Date(T - JANELA_SKILL_MS - 1000).toISOString() }));
+  const f = fonteDeSkills({ raiz: r, entrada: "gustavo", chave: CHAVE, agora: T });
+  assert.equal(f.origem, "skill");
+  const c = await f.candidatos();
+  assert.deepEqual(c.map((x) => x.id), ["a1"]);
+  assert.equal(c[0].origem, "skill");
+  assert.equal(c[0].rotulo, "guardar a skill skill-a1");
+  assert.equal(c[0].criado, T - 60_000);
+});
+
+test("fonteDeSkills: colaborador tem fonte vazia mesmo com proposta própria na conversa", async () => {
+  const { r, fila } = ambiente();
+  await fila.inserir(prop("b1", { pessoa: "ana", conversa: "agent:ana:telegram:direct:3" }));
+  const f = fonteDeSkills({ raiz: r, entrada: "ana", chave: "agent:ana:telegram:direct:3", agora: T });
+  assert.deepEqual(await f.candidatos(), []);
+});
+
+test("fonteDeSkills: aceitar chama aprovar com por e conversa; erro vira 'Não guardei'", async () => {
+  const { r, fila } = ambiente();
+  await fila.inserir(prop("c1"));
+  const chamadas = [];
+  const f = fonteDeSkills({ raiz: r, entrada: "gustavo", chave: CHAVE, agora: T, aprovar: async (...a) => { chamadas.push(a); return { commit: "feito" }; } });
+  const [c] = await f.candidatos();
+  const res = await f.executar(c, "aceitar", { porEscolha: false });
+  assert.deepEqual(chamadas, [[r, "c1", { por: "gustavo", conversa: CHAVE }]]);
+  assert.equal(res.resposta, "Guardei a skill skill-c1. Ela vale para todos os agentes.");
+  const g = fonteDeSkills({ raiz: r, entrada: "gustavo", chave: CHAVE, agora: T, aprovar: async () => ({ commit: "pendente" }) });
+  assert.match((await g.executar(c, "aceitar", {})).resposta, /Ela vale para todos os agentes\. O commit sai na próxima rodada\.$/);
+  const h = fonteDeSkills({ raiz: r, entrada: "gustavo", chave: CHAVE, agora: T, aprovar: async () => { throw new Error("o lint reprovou"); } });
+  assert.equal((await h.executar(c, "aceitar", {})).resposta, "Não guardei a skill skill-c1: o lint reprovou");
+});
+
+test("fonteDeSkills: recusar chama recusar com o motivo e a proposta sai da fila", async () => {
+  const { r, fila } = ambiente();
+  await fila.inserir(prop("d1"));
+  const chamadas = [];
+  const f = fonteDeSkills({ raiz: r, entrada: "gustavo", chave: CHAVE, agora: T, recusar: async (...a) => { chamadas.push(a); return {}; } });
+  const [c] = await f.candidatos();
+  const res = await f.executar(c, "recusar", {});
+  assert.deepEqual(chamadas, [[r, "d1", { por: "gustavo", motivo: "recusada na conversa" }]]);
+  assert.equal(res.resposta, "Não guardei a skill skill-d1.");
+});
+
+test("fonteDeSkills: reconfere ao decidir (decidida por outro caminho, outra conversa, outra pessoa, não dono)", async () => {
+  const { r, fila } = ambiente();
+  let chamou = 0;
+  const conta = async () => { chamou++; return {}; };
+  const f = fonteDeSkills({ raiz: r, entrada: "gustavo", chave: CHAVE, agora: T, aprovar: conta, recusar: conta });
+  await fila.inserir(prop("e1"));
+  const [c] = await f.candidatos();
+  await fila.resolver("e1", () => ({ estado: "aprovada" }));
+  assert.match((await f.executar(c, "aceitar", {})).resposta, /^Não guardei a skill skill-e1: /);
+  assert.match((await f.executar(c, "recusar", {})).resposta, /^Não guardei a skill skill-e1/);
+  // id forjado que existe em outra conversa ou de outra pessoa
+  await fila.inserir(prop("e2", { conversa: "agent:gustavo:telegram:direct:2" }));
+  await fila.inserir(prop("e3", { pessoa: "ana" }));
+  for (const id of ["e2", "e3"]) {
+    await f.executar({ id, origem: "skill", rotulo: "x", criado: T }, "recusar", {});
+    await f.executar({ id, origem: "skill", rotulo: "x", criado: T }, "aceitar", {});
+  }
+  // não dono
+  await fila.inserir(prop("e4", { pessoa: "ana", conversa: "agent:ana:telegram:direct:3" }));
+  const g = fonteDeSkills({ raiz: r, entrada: "ana", chave: "agent:ana:telegram:direct:3", agora: T, aprovar: conta, recusar: conta });
+  await g.executar({ id: "e4", origem: "skill", rotulo: "x", criado: T }, "recusar", {});
+  assert.equal(chamou, 0);
+  assert.equal((await fila.pendentes()).filter((p) => ["e2", "e3", "e4"].includes(p.id)).length, 3);
+});
+
+test("resumoDaSkill: lista os passos numerados e termina na linha do sim", () => {
+  const p = prop("f1", { nome: "enviar-orcamento", quando: "pedido de orçamento", conteudo: SKILL_MD("1. Monto.\n2. Envio.") });
+  assert.equal(resumoDaSkill(p, { podeAprovar: true }), [
+    "Skill nova: enviar-orcamento", "Quando usar: pedido de orçamento", "Passos:", "1. Monto.", "2. Envio.",
+    'Responda sim para guardar (vale para todos os agentes) ou diga o que mudar. Mande "texto inteiro" para ver o SKILL.md.'].join("\n"));
+  assert.match(resumoDaSkill(p, { podeAprovar: false }), /\nMandei para o dono aprovar\.$/);
+});
+
+test("resumoDaSkill: 8 passos no máximo, 120 letras, sem ** nem crase, sem controle", () => {
+  const longo = "x".repeat(300);
+  const p = prop("f2", { conteudo: SKILL_MD(`${PASSOS(12)}\n13. ${longo}`.replace("1. Passo", `1. ${"y".repeat(200)} Passo`)) });
+  const linhas = resumoDaSkill(p, { podeAprovar: true }).split("\n");
+  const passos = linhas.filter((l) => /^\d+\. /.test(l));
+  assert.equal(passos.length, 8);
+  assert.ok(passos.every((l) => l.replace(/^\d+\. /, "").length <= 120));
+  assert.ok(!linhas.join("\n").includes("**") && !linhas.join("\n").includes("`"));
+  const mau = prop("f3", { nome: "n‮ome", quando: "a\nb\u0007c", conteudo: SKILL_MD("1. um​\ttexto\n   2. dois") });
+  const t = resumoDaSkill(mau, { podeAprovar: true });
+  assert.ok(!/[‮\u0007​\t]/.test(t));
+  assert.match(t, /Quando usar: a b c\n/);
+});
+
+test("resumoDaSkill: sem seção de passos não quebra", () => {
+  const t = resumoDaSkill(prop("f4", { conteudo: "# x\n\nsó texto" }), { podeAprovar: true });
+  assert.match(t, /Passos:\n\(sem passos\)\n/);
+});
+
+test("pedeTextoInteiro: mensagem inteira, sem maiúscula nem acento", () => {
+  for (const t of ["texto inteiro", "Texto inteiro", "manda o texto inteiro", "Mostra tudo", "ver tudo", "TEXTO INTEIRO!", "mostra o texto inteiro"]) assert.equal(pedeTextoInteiro(t), true, t);
+  for (const t of ["texto inteiro por favor manda pro Pedro", "sim", "", null, undefined, 5, "mostra tudo para o Pedro"]) assert.equal(pedeTextoInteiro(t), false, String(t));
+});
+
+test("textoInteiro: corta em 3500 letras e limpa; curto vem inteiro", () => {
+  const curto = textoInteiro(prop("g1", { conteudo: "# x\r\nlinha‮\u0007" }));
+  assert.equal(curto, "# x\nlinha");
+  const longo = textoInteiro(prop("g2", { conteudo: "a".repeat(5000) }));
+  assert.equal(longo, `${"a".repeat(3500)}\n… (o resto está no painel, em Esperando você)`);
+});
+
+test("notaDasSkills: uma linha por proposta, vazio sem propostas, nome limpo", () => {
+  assert.equal(notaDasSkills([]), "");
+  assert.equal(notaDasSkills(undefined), "");
+  const n = notaDasSkills([prop("h1", { nome: "ab\ncd" })]);
+  assert.equal(n, 'Proposta de skill ab cd esperando o "sim" desta conversa (a pessoa recebeu o resumo). O "sim" ou "não" dela decide sozinho. Se ela pedir mudança, chame propor_skill de novo com o mesmo nome.');
+});
