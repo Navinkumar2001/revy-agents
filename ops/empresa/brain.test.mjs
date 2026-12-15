@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { aprovar, aprovarNaConversa, esperarLivre, expirar, filaDe, gravarDireto, gravarNaHora, ler, listar, mensagemDaProposta, nivelDaFonte, pendentes, precisaSim, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
 import { filaEmMemoria } from "./fila.mjs";
+import { lerFato } from "./fatos.mjs";
 import { ligarRotina, versaoDaRotina } from "../aprovacao/rotinas.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarFila } from "./fila.mjs";
@@ -405,13 +406,33 @@ function raizComAna() {
 }
 const memoriaDeAna = (r) => (existsSync(join(r, "privado/ana/MEMORY.md")) ? readFileSync(join(r, "privado/ana/MEMORY.md"), "utf8") : "");
 
-test("recusar proposta de skill da conversa anota na memória de quem propôs", async () => {
+test("a dona recusando a própria proposta de skill da conversa anota na memória dela", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  const p = await proporSkill(r, { ...SKILL, pessoa: "chefe", conversa: "agent:chefe:explicit:c1", sessao: "c1" });
+  await recusar(r, p.id, { por: "chefe", motivo: "recusada na conversa", agora: T0 });
+  const m = readFileSync(join(r, "privado/chefe/MEMORY.md"), "utf8");
+  assert.match(m, /^- 2026-\d\d-\d\d: Não quer guardar como skill: enviar-orcamento \(pedido de orçamento de cliente\)$/m);
+  assert.equal(m.split("\n").filter((l) => l.startsWith("- ")).length, 1);
+});
+
+test("dono recusa a proposta da ana: a memória dela continua vazia", async () => {
   const r = raizComAna();
   usarFila(r, filaEmMemoria());
   const p = await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
-  await recusar(r, p.id, { por: "chefe", motivo: "recusada na conversa", agora: T0 });
-  assert.match(memoriaDeAna(r), /^- 2026-\d\d-\d\d: Não quer guardar como skill: enviar-orcamento \(pedido de orçamento de cliente\)$/m);
-  assert.equal(memoriaDeAna(r).split("\n").filter((l) => l.startsWith("- ")).length, 1);
+  await recusar(r, p.id, { por: "chefe", agora: T0 });
+  assert.equal(memoriaDeAna(r), "");
+});
+
+test("quando terminado em via @x não vira metadado na linha anotada", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  const p = await proporSkill(r, { ...SKILL, pessoa: "chefe", quando: "via @chefe", conversa: "agent:chefe:explicit:c1", sessao: "c1" });
+  await recusar(r, p.id, { por: "chefe", agora: T0 });
+  const linha = readFileSync(join(r, "privado/chefe/MEMORY.md"), "utf8").split("\n").find((l) => l.includes("Não quer"));
+  const f = lerFato(linha);
+  assert.equal(f.autor, null);
+  assert.match(f.texto, /^Não quer guardar como skill: enviar-orcamento \(via @chefe\)\.?$/);
 });
 
 test("recusar skill sem conversa (sino, fila de hoje) não anota", async () => {
@@ -433,10 +454,13 @@ test("a troca por ajuste (substituida) não anota", async () => {
 test("recusar proposta que não é skill não anota; falha ao anotar não derruba a recusa", async () => {
   const r = raizComAna();
   usarFila(r, filaEmMemoria());
-  // Atalho no lugar da memória: a anotação falha em silêncio e a recusa vale.
-  mkdirSync(join(r, "privado/ana"), { recursive: true });
-  mkdirSync(join(r, "privado/ana/MEMORY.md"));
-  const p = await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  const l = await propor(r, { pessoa: "ana", caminho: "Spaces/acme/MEMORY.md", texto: "aceita reunião só à tarde", agora: T0 });
+  await recusar(r, l.id, { por: "ana", agora: T0 });
+  assert.equal(memoriaDeAna(r), "");
+  // Memória que é pasta: a anotação falha em silêncio e a recusa vale.
+  mkdirSync(join(r, "privado/chefe"), { recursive: true });
+  mkdirSync(join(r, "privado/chefe/MEMORY.md"));
+  const p = await proporSkill(r, { ...SKILL, pessoa: "chefe", conversa: "agent:chefe:explicit:c1", sessao: "c1" });
   const res = await recusar(r, p.id, { por: "chefe", agora: T0 });
   assert.equal(res.estado, "recusada");
 });

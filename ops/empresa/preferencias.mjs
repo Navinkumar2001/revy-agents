@@ -96,7 +96,11 @@ export function anotarRecusaDeSkill({ raiz, pessoa, texto, agora = Date.now() })
     if (!lerPessoas(raiz)[pessoa]) return null;
     const corpo = String(texto ?? "").replace(SUJEIRA, " ").replace(/\s+/g, " ").trim();
     if (!corpo) return null;
-    const limpo = Array.from(PREFIXO_RECUSA_SKILL + corpo).slice(0, MAX_LETRAS).join("").trim();
+    let limpo = Array.from(PREFIXO_RECUSA_SKILL + corpo).slice(0, MAX_LETRAS).join("").trim();
+    // Sufixo "(via @x)" ou "(conf. D)" viraria metadado em lerFato: o ponto final desfaz isso. Se ainda mudar, não grava.
+    const comoFato = (t) => lerFato(escreverFato({ data: "2000-01-01", tipo: "nota", ate: null, fonte: null, link: null, conferido: true, substituido: null, resolvido: null, texto: t, autor: null, conf: null }))?.texto;
+    if (comoFato(limpo) !== limpo) limpo = Array.from(limpo).slice(0, MAX_LETRAS - 1).join("").trimEnd() + ".";
+    if (comoFato(limpo) !== limpo) return null;
     if (acharSegredos(limpo).length) return null;
     const rel = arquivoDaMemoria(pessoa, REVY, "geral");
     if (!semAtalho(raiz, rel)) return null;
