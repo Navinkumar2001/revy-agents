@@ -996,6 +996,35 @@ test("4.2: escolher o pedido comum pelo número decide e deixa a nota para o mod
   assert.match(esc.nota("dm"), /escolheu pelo número e aprovou: mandar um e-mail para joao@x\.com/);
 });
 
+test("4.2: escolha guardada de pedido já decidido não repete efeito nem nota", async () => {
+  const e = registroEmMemoria(), t = 10_000_000, esc = criarEscolhas({ agora: () => t });
+  const rev = reviewAberto(530, t - 2000);
+  await e.gravar(rev);
+  const email = (await emailAberto(e, t - 1000)).aprovacao;
+  assert.match((await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "manda", escolhas: esc }, t)).resposta, /Qual\?/);
+  assert.equal((await decidir(e, { id: email.id, agente: "dono1", decisao: "recusar" }, t)).aprovacao.estado, "recusado");
+  let avisos = 0;
+  assert.deepEqual(await decidirPeloTexto(e, { agente: "dono1", chave: "dm", texto: "2", escolhas: esc, aoDecidir: async () => { avisos++; } }, t + 1), {});
+  assert.equal(avisos, 0);
+  assert.equal(esc.nota("dm"), null);
+  assert.equal((await e.ler(email.id)).estado, "recusado");
+  assert.equal((await e.ler(rev.id)).estado, "pendente");
+});
+
+test("4.2: review com aprovador ou vencido não é candidato do 'manda'", async () => {
+  const t = 10_000_000;
+  const comAprovador = registroEmMemoria(), esc1 = criarEscolhas({ agora: () => t });
+  const r1 = { ...reviewAberto(530, t - 1000), aprovador: "dono2" };
+  await comAprovador.gravar(r1);
+  assert.equal(await decidirPeloTexto(comAprovador, { agente: "dono1", chave: "dm", texto: "manda", escolhas: esc1 }, t), null);
+  assert.equal((await comAprovador.ler(r1.id)).estado, "pendente");
+  const vencido = registroEmMemoria(), esc2 = criarEscolhas({ agora: () => t });
+  const r2 = { ...reviewAberto(531, t - 1000), expira: t - 1 };
+  await vencido.gravar(r2);
+  assert.equal(await decidirPeloTexto(vencido, { agente: "dono1", chave: "dm", texto: "manda", escolhas: esc2 }, t), null);
+  assert.equal((await vencido.ler(r2.id)).estado, "expirado");
+});
+
 test("4.2: nomeDoPedidoAberto: review vira 'o review da #N'; o resto vira a ação do título", () => {
   assert.equal(nomeDoPedidoAberto(reviewAberto(530, 0)), "o review da #530");
   assert.equal(nomeDoPedidoAberto({ tipo: "liberar", titulo: "Você quer mandar um e-mail para joao@x.com?" }), "mandar um e-mail para joao@x.com");

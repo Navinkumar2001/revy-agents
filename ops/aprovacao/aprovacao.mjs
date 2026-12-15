@@ -515,7 +515,9 @@ export function fonteDeAprovacoes({ registro, entrada, chave, escolhas: esc, tex
     },
     async executar(c, decisao, { porEscolha = false } = {}) {
       const d = await decidir(registro, { id: c.id, agente: entrada, decisao }, agora);
-      if (porEscolha && !d.erro && esc?.notar) {
+      // Pedido já respondido ou expirado entre a pergunta e o número: não repete o efeito nem a nota.
+      if (d.erro) return undefined;
+      if (porEscolha && esc?.notar) {
         const rotulo = limpo(c.rotulo);
         esc.notar(chave, decisao === "aceitar"
           ? `A pessoa escolheu pelo número e aprovou: ${rotulo}. Refaça exatamente a mesma chamada que foi barrada, com os mesmos parâmetros.`

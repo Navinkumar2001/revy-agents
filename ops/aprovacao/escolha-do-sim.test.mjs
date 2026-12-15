@@ -108,6 +108,11 @@ test("a escolha de uma conversa não vale em outra", async () => {
   await responderNoCanal({ texto: "sim", decisao: "aceitar", chave: CHAVE, fontes: [a, b], escolhas: e });
   assert.equal(await responderNoCanal({ texto: "1", decisao: null, chave: "outra", fontes: [a, b], escolhas: e }), null);
   assert.deepEqual(a.feitas, []);
+  assert.deepEqual(b.feitas, []);
+  // A escolha da conversa original continua viva e o número escolhe o mesmo de antes.
+  assert.deepEqual(await responderNoCanal({ texto: "1", decisao: null, chave: CHAVE, fontes: [a, b], escolhas: e }), {});
+  assert.deepEqual(a.feitas, [{ id: "a1", decisao: "aceitar", porEscolha: true }]);
+  assert.deepEqual(b.feitas, []);
 });
 
 test("fonte que some entre a pergunta e a resposta: não executa e responde que não está mais esperando", async () => {
@@ -125,9 +130,18 @@ test("fonte que falha ao listar derruba a decisão (nada executa por engano)", a
   assert.deepEqual(a.feitas, []);
 });
 
-test("candidatos empatados em 'criado' ou com NaN ordenam por id; notas são lidas uma vez e vencem", () => {
-  const c = [{ id: "x", origem: "a", rotulo: "um", criado: 5 }, { id: "y", origem: "b", rotulo: "dois", criado: 5 }];
-  assert.match(perguntaDeQual(c, "aceitar"), /^Tem 2 pedidos esperando:\n1\. um\n2\. dois\nQual\?/);
+test("candidatos empatados em 'criado' ordenam por id, não pela ordem das fontes; o número escolhe o da lista", async () => {
+  const a = fonte("acao", [{ id: "x", rotulo: "um", criado: 5 }]);
+  const b = fonte("skill", [{ id: "w", rotulo: "dois", criado: 5 }]);
+  const e = criarEscolhas();
+  const r = await responderNoCanal({ texto: "sim", decisao: "aceitar", chave: CHAVE, fontes: [a, b], escolhas: e });
+  assert.equal(r.resposta, "Tem 2 pedidos esperando:\n1. dois\n2. um\nQual? Responda 1 ou 2.");
+  await responderNoCanal({ texto: "1", decisao: null, chave: CHAVE, fontes: [a, b], escolhas: e });
+  assert.deepEqual(b.feitas, [{ id: "w", decisao: "aceitar", porEscolha: true }]);
+  assert.deepEqual(a.feitas, []);
+});
+
+test("notas são lidas uma vez e vencem", () => {
   let t = 0;
   const e = criarEscolhas({ agora: () => t });
   e.notar(CHAVE, "nota");
@@ -152,9 +166,11 @@ test("rótulo de várias linhas ou com bidi não forja a lista: N+2 linhas", asy
   assert.equal(perguntaDeQual([{ rotulo: "x".repeat(500) }, { rotulo: "y" }], "aceitar").split("\n")[1].length, 3 + 120);
 });
 
-test("com 3 candidatos pede o número; criado NaN ordena como 0", () => {
-  const c = [{ id: "b", rotulo: "B", criado: NaN }, { id: "a", rotulo: "A", criado: 0 }, { id: "c", rotulo: "C", criado: 1 }];
-  assert.equal(perguntaDeQual(c, "aceitar").split("\n").at(-1), "Qual? Responda com o número.");
+test("com 3 candidatos pede o número; criado inválido vale 0 e desempata por id", async () => {
+  const a = fonte("acao", [{ id: "z", rotulo: "Z", criado: NaN }]);
+  const b = fonte("skill", [{ id: "a", rotulo: "A", criado: 0 }, { id: "c", rotulo: "C", criado: 1 }]);
+  const r = await responderNoCanal({ texto: "sim", decisao: "aceitar", chave: CHAVE, fontes: [a, b], escolhas: criarEscolhas() });
+  assert.equal(r.resposta, "Tem 3 pedidos esperando:\n1. A\n2. Z\n3. C\nQual? Responda com o número.");
 });
 
 test("um 'não' depois de 'Qual?' cancela e não pergunta de novo", async () => {
