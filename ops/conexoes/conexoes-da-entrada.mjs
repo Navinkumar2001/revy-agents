@@ -63,7 +63,7 @@ export function conexoesDaEntrada({ pessoas, agentes, donas, diretas, migrado = 
   if (dono) return {
     composio: naLista(Object.keys(donas).filter(id => podeUsar(donas[id], p, true))),
     diretas: naLista(diretasVivas(diretas, donas, donoNome, comEscrita)),
-    navegador: tem('navegador'), timesheet: tem('timesheet'), whatsapp: tem('whatsapp'),
+    navegador: tem('navegador'), timesheet: tem('timesheet'), whatsapp: tem('whatsapp') && p === donoNome,
     composioAoVivo: todas && migrado === false && Object.keys(donas).length === 0,
   };
   const donaPorId = Object.fromEntries(Object.entries(donas).map(([id, c]) => [id, c.dona]));

@@ -14,7 +14,7 @@ import { moduloLigado } from "../../comum/cliente.mjs";
 import { raizDoWorkspace } from "../../comum/raizes.mjs";
 import { erro } from "../../comum/util.mjs";
 import { lerPessoas } from "../../pessoas/pessoa.mjs";
-import { chamarServico, DIAS_GUARDADOS, MAX_SAIDA, MAX_TEXTO_ENVIO, MODULO, lerSituacoes, pastaDoServico, pessoaValida } from "./comum.mjs";
+import { chamarServico, DIAS_GUARDADOS, donoDoWhatsapp, MAX_SAIDA, MAX_TEXTO_ENVIO, MODULO, lerSituacoes, pastaDoServico, pessoaValida } from "./comum.mjs";
 import { guardaDe } from "./guarda.mjs";
 import { anotarLeitura } from "./rastro.mjs";
 import { numeroLegivel } from "./mensagens.mjs";
@@ -79,7 +79,7 @@ export function criarFerramentas({ raiz, pessoa, abrirBanco, enviar, agora = Dat
   // Conferido a cada chamada: desligou, deixou de ser dono ou deslogou no celular, para na hora.
   function conferirAcesso() {
     let dono = false;
-    try { dono = pessoaValida(pessoa) && lerPessoas(raiz)[pessoa]?.dono === true; } catch { /* registro ilegível: sem acesso */ }
+    try { dono = donoDoWhatsapp(lerPessoas(raiz), pessoa); } catch { /* registro ilegível: sem acesso */ }
     if (!dono || !moduloLigado(MODULO, raiz)) throw erro(403, "O WhatsApp não está disponível aqui.");
     const s = lerSituacoes(raiz)[pessoa];
     if (s?.situacao !== "ligada") throw erro(409, "O WhatsApp da pessoa está desconectado. Diga a ela para conectar de novo em Conexões, no painel.");

@@ -113,3 +113,13 @@ test("reflexão da noite e busca geral pulam o que o agente leu do WhatsApp", { 
   assert.equal(texto.includes("portão") || texto.includes("boleto"), false);
   assert.match(texto, /pedido 4321|lembra do 4321/);
 });
+
+test("dois donos no registro: a marca na Revy ou num agente vale só para o dono do WhatsApp, nunca abre o do outro", () => {
+  const donos = { ana: { nome: "Ana", dono: true }, caio: { nome: "Caio", dono: true } };
+  const agentes = { revy: { contas: "todas", maisContas: ["whatsapp"] }, recados: { contas: ["whatsapp"] } };
+  const de = (p, a) => conexoesDaEntrada({ pessoas: donos, agentes, donas: {}, diretas: [], p, a }).whatsapp;
+  assert.deepEqual([de("ana", "revy"), de("ana", "recados"), de("caio", "revy"), de("caio", "recados")], [true, true, false, false]);
+  const c = montarConfig(donos, {}, undefined, {}, Date.now(), false, {}, [], {}, false, true, { ...agentes, __donas: {}, __migrado: true }, [], [], { comWhatsapp: ["ana", "caio"] });
+  assert.deepEqual(Object.keys(c.mcp.servers).filter((s) => s.startsWith("whatsapp")), ["whatsapp_ana"]);
+  for (const id of ["caio", "caio--recados"]) assert.ok(!c.agents.entries[id].tools.allow.some((t) => t.startsWith("whatsapp")), id);
+});

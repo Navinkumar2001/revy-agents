@@ -33,7 +33,7 @@ import { REVY, botDoAgente, contaDoBot, idDaEntrada, lerAgentes, variavelDoBot }
 import { lerDonas } from "../conexoes/composio-donas.mjs";
 import { conexoesDaEntrada, diretasVivas, toolkitsComEscrita } from "../conexoes/conexoes-da-entrada.mjs";
 import { TOOLS_DE_AJUDANTE, configOpenClaw } from "./ajudantes.mjs";
-import { pessoasComConta } from "../conexoes/whatsapp-pessoal/comum.mjs";
+import { donoDoWhatsapp, pessoasComConta } from "../conexoes/whatsapp-pessoal/comum.mjs";
 
 // Voz no painel: o modelo e a voz do Google e as regras que a voz segue. Genéricas, sem nome de cliente.
 // Sem prazo próprio o OpenClaw desiste da lista de ferramentas de um servidor MCP em 1,5 s e o agente fica sem ela.
@@ -215,7 +215,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   }
   const servidoresTs = nomes.filter((p) => comToken.includes(p) && pessoas[p].timesheet);
   // WhatsApp pessoal (`opcoes.comWhatsapp`, pessoasComConta): um servidor por pessoa que ligou o dela. Por enquanto, só dono.
-  const servidoresWa = nomes.filter((p) => (opcoes.comWhatsapp ?? []).includes(p) && pessoas[p].dono === true);
+  const servidoresWa = nomes.filter((p) => (opcoes.comWhatsapp ?? []).includes(p) && donoDoWhatsapp(pessoas, p));
   for (const p of servidoresWa) servers[`whatsapp_${p}`] = { command: "node", args: ["${BRAIN_MOTOR}/ops/conexoes/whatsapp-pessoal/mcp.mjs"], env: { BRAIN_PESSOA: p, BRAIN_RAIZ: "${BRAIN_WORKSPACE}" } };
   const voz = modulos?.voz === true && vozComChave === true;
   // A Composio (modo "leitura") não tem servidor único: é um adaptador por entrada, logo abaixo.

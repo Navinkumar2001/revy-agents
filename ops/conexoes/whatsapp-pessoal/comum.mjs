@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { lerCliente, moduloLigado } from "../../comum/cliente.mjs";
 import { gravarAtomico, lerJson } from "../../comum/util.mjs";
+import { donoDe } from "../../pessoas/pessoa.mjs";
 
 // Como a conta se chama nas listas de contas dos agentes, e o módulo e o serviço dela.
 export const CONTA = "whatsapp";
@@ -25,6 +26,9 @@ export const MAX_SAIDA = 12_000;
 
 const SLUG = /^[a-z][a-z0-9-]{0,39}$/;
 export const pessoaValida = (p) => typeof p === "string" && SLUG.test(p);
+// Por ora só o dono da instalação conecta o próprio WhatsApp. Com mais de um dono no registro, vale um só (o mesmo de
+// donoDe): uma marca na Revy ou num agente, que são de todos os donos, nunca abre o WhatsApp de outro.
+export const donoDoWhatsapp = (pessoas, p) => pessoaValida(p) && pessoas?.[p]?.dono === true && donoDe(pessoas) === p;
 
 // As tools desta conta nos dois harness: whatsapp_<pessoa>__x no OpenClaw, whatsapp__x no pedido do Claude Code e
 // mcp__whatsapp__x no próprio Claude Code.

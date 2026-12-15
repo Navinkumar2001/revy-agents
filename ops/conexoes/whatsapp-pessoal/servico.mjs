@@ -19,7 +19,7 @@ import { raizDoWorkspace } from "../../comum/raizes.mjs";
 import { erro } from "../../comum/util.mjs";
 import { lerPessoas } from "../../pessoas/pessoa.mjs";
 import { conexoesDaEntrada, lerConexoes } from "../conexoes-da-entrada.mjs";
-import { apagarSessao, chamarServico, criarPastaPrivada, gravarPrivado, gravarSituacao, lerServico, lerSituacoes, MODULO, pastaDaSessao, pastaDoServico, pessoaValida, temSessao } from "./comum.mjs";
+import { apagarSessao, chamarServico, criarPastaPrivada, gravarPrivado, gravarSituacao, lerServico, lerSituacoes, MODULO, donoDoWhatsapp, pastaDaSessao, pastaDoServico, pessoaValida, temSessao } from "./comum.mjs";
 import { autorizarEnvio, marcarEnviada } from "./envio.mjs";
 import { guardaDe } from "./guarda.mjs";
 import { criarSessao } from "./sessao.mjs";
@@ -37,7 +37,7 @@ export function criarServico({ raiz, pasta, abrirBanco, abrirSocket, agora = Dat
   const token = randomBytes(32).toString("hex"), sessoes = new Map(), esperandoBanco = new Set();
   let servidor = null, paradoDesde = null, relogio = null;
 
-  const ehDono = (p) => { try { return lerPessoas(raiz)[p]?.dono === true; } catch { return false; } };
+  const ehDono = (p) => { try { return donoDoWhatsapp(lerPessoas(raiz), p); } catch { return false; } };
   const podeUsar = (entrada) => { try { return conexoesDaEntrada({ ...lerConexoes(raiz), p: pessoaDaEntrada(entrada), a: agenteDaEntrada(entrada) }).whatsapp === true; } catch { return false; } };
   const exigirDono = (p) => { if (!pessoaValida(p) || !ehDono(p)) throw erro(403, "Só o dono conecta o WhatsApp dele."); };
   const exigirModulo = () => { if (!moduloLigado(MODULO, raiz)) throw erro(403, "A conexão com o WhatsApp está desligada nesta instalação."); };

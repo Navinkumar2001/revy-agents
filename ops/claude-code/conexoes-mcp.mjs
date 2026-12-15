@@ -10,7 +10,7 @@ import { variaveisDe } from "../agente/config.mjs";
 import { lerIntegracoesAtivas } from "../conexoes/integracoes.mjs";
 import { conexoesDaEntrada, lerConexoes } from "../conexoes/conexoes-da-entrada.mjs";
 import { donoDe } from "../pessoas/pessoa.mjs";
-import { pessoasComConta } from "../conexoes/whatsapp-pessoal/comum.mjs";
+import { donoDoWhatsapp, pessoasComConta } from "../conexoes/whatsapp-pessoal/comum.mjs";
 
 // Nomes dos servidores fixos da sessão: uma conexão direta com o mesmo nome nunca os substitui.
 const RESERVADOS = new Set(["composio", "navegador", "prospeccao", "memoria", "whatsapp"]);
@@ -33,7 +33,7 @@ export function mcpDaEntrada({ raiz, pessoa, agente = REVY, env = process.env, m
       servidores[nome] = { command: node, args: [join(motor, "ops", "conexoes", "mcp-conexao.mjs")], env: { BRAIN_RAIZ: raiz, CONEXAO: nome } };
     }
     // WhatsApp pessoal: a pessoa vai fixada aqui; o servidor só enxerga as conversas dela.
-    if (r.whatsapp && pessoasComConta(raiz).includes(pessoa)) servidores.whatsapp = { command: node, args: [join(motor, "ops", "conexoes", "whatsapp-pessoal", "mcp.mjs")], env: { BRAIN_RAIZ: raiz, BRAIN_PESSOA: pessoa } };
+    if (r.whatsapp && donoDoWhatsapp(c.pessoas, pessoa) && pessoasComConta(raiz).includes(pessoa)) servidores.whatsapp = { command: node, args: [join(motor, "ops", "conexoes", "whatsapp-pessoal", "mcp.mjs")], env: { BRAIN_RAIZ: raiz, BRAIN_PESSOA: pessoa } };
     return { servidores, navegador: r.navegador };
   } catch (e) {
     console.error(`conexões do Claude Code: leitura falhou (${e?.code ?? e?.name ?? "erro"}); sessão sem conexões`);
