@@ -139,3 +139,80 @@ test("propor_skill com módulo desligado: conversa e sessao do modelo viram null
   assert.equal(x.conversa, null);
   assert.equal(x.sessao, null);
 });
+
+// "sim" no Telegram (before_agent_reply) e resumo da proposta (after_tool_call + reply_payload_sending).
+// passos: [gancho, ctx, evento]; devolve o primeiro retorno que não é undefined, por passo.
+function rodarGanchos(t, passos, { ligado = true, banco = BANCO_FORA } = {}) {
+  const ws = mkdtempSync(join(tmpdir(), "plugin-sim-"));
+  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  for (const p of ["config", "estado-perfil"]) mkdirSync(join(ws, p), { recursive: true });
+  writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true } }));
+  if (ligado) writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: { guardarSkill: true } }));
+  const script = `
+    const handlers = {};
+    const api = { on(n, f) { (handlers[n] ??= []).push(f); }, logger: { error() {}, warn() {} } };
+    const { default: plugin } = await import(${JSON.stringify(PLUGIN)});
+    plugin.register(api);
+    await new Promise((r) => setTimeout(r, 3000));
+    const saidas = [];
+    for (const [nome, ctx, ev] of ${JSON.stringify(passos)}) {
+      let r;
+      for (const f of handlers[nome] ?? []) { const x = await f(ev ?? {}, ctx); if (x !== undefined && r === undefined) r = x; }
+      saidas.push(r ?? null);
+    }
+    console.log(JSON.stringify(saidas));
+    process.exit(0);`;
+  const env = { ...process.env, ...banco, BRAIN_MOTOR: raizDoMotor(), BRAIN_WORKSPACE: ws, OPENCLAW_STATE_DIR: join(ws, "estado-perfil") };
+  delete env.BRAIN_RAIZ;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env, encoding: "utf8", timeout: 30000 });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout.trim().split("\n").pop());
+}
+
+const TG = { agentId: "gustavo", sessionKey: "agent:gustavo:telegram:direct:1", sessionId: "s-tg" };
+const TG_ZAP = { agentId: "gustavo", sessionKey: "agent:gustavo:whatsapp:direct:+5511999999999", sessionId: "w" };
+
+test("módulo desligado: sim, não, número e texto inteiro no Telegram seguem para o modelo como hoje", (t) => {
+  const r = rodarGanchos(t, ["sim", "não", "1", "texto inteiro", "1, 3"].map((cleanedBody) => ["before_agent_reply", TG, { cleanedBody }]), { ligado: false });
+  // Sem banco o caminho antigo cai no catch e devolve undefined (null aqui); com número e dono a colheita também não acha propostas.
+  assert.deepEqual(r, [null, null, null, null, null]);
+  const zap = rodarGanchos(t, [["before_agent_reply", TG_ZAP, { cleanedBody: "sim" }]], { ligado: false });
+  assert.deepEqual(zap, [null]);
+});
+
+test("módulo desligado: propor_skill não troca a resposta final", (t) => {
+  const r = rodarGanchos(t, [
+    ["after_tool_call", TG, { toolName: PROPOR, params: {} }],
+    ["reply_payload_sending", {}, { sessionKey: TG.sessionKey, kind: "final", payload: { text: "oi" } }],
+  ], { ligado: false });
+  assert.deepEqual(r, [null, null]);
+});
+
+test("módulo ligado sem banco: sim e texto inteiro falham fechado, o modelo segue", (t) => {
+  const r = rodarGanchos(t, ["sim", "texto inteiro", "1"].map((cleanedBody) => ["before_agent_reply", TG, { cleanedBody }]));
+  assert.deepEqual(r, [null, null, null]);
+});
+
+const SKILL_MD = "---\nname: x\n---\n\n# x\n\n## Passos\n1. Abrir a planilha\n2. Somar\n\n## Formato de saída\nUma linha.\n";
+
+test("módulo ligado e banco: resumo troca a resposta, texto inteiro responde, o 1 depois dele não escolhe nada", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { criarFila } = await import("../../empresa/fila.mjs");
+  const agora = Date.now();
+  await criarFila(async () => banco).inserir({ id: "p1", tipo: "skill", estado: "pendente", pessoa: "gustavo", nome: "fechar-mes", quando: "no fim do mes", conteudo: SKILL_MD, criadaEm: new Date(agora - 30_000).toISOString(), conversa: TG.sessionKey, sessao: null });
+  const [apos, troca, inteiro, um, zap] = rodarGanchos(t, [
+    ["after_tool_call", TG, { toolName: PROPOR, params: {} }],
+    ["reply_payload_sending", {}, { sessionKey: TG.sessionKey, kind: "final", payload: { text: "ok" } }],
+    ["before_agent_reply", TG, { cleanedBody: "texto inteiro" }],
+    ["before_agent_reply", TG, { cleanedBody: "1" }],
+    ["before_agent_reply", TG_ZAP, { cleanedBody: "texto inteiro" }],
+  ], { banco: { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema } });
+  assert.equal(apos, null);
+  assert.match(troca.payload.text, /^Skill nova: fechar-mes\n.*\n1\. Abrir a planilha\n2\. Somar/s);
+  assert.match(troca.payload.text, /Responda sim para guardar/);
+  assert.equal(inteiro.handled, true);
+  assert.match(inteiro.reply.text, /^SKILL\.md da skill fechar-mes/);
+  assert.match(inteiro.reply.text, /│ 1\. Abrir a planilha/);
+  assert.equal(um, null, "sem Qual? guardado e sem colheita, o 1 segue para o modelo");
+  assert.equal(zap, null, "no WhatsApp o texto inteiro não existe");
+});
