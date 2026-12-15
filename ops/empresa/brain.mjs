@@ -982,7 +982,7 @@ async function gravarDiretoAgora(raiz, criar, { agora = Date.now(), sincronizar 
     }
     return memoria[nome](...args);
   };
-  const ponte = Object.fromEntries(["pendentes", "inserir", "carregar", "marcarAvisada", "descartar", "resolver", "resolvidas"].map((n) => [n, via(n)]));
+  const ponte = Object.fromEntries(["pendentes", "inserir", "carregar", "marcarAvisada", "descartar", "resolver", "resolvidas", "daConversa"].map((n) => [n, via(n)]));
   const chave = resolve(raiz), antes = filas.get(chave);
   filas.set(chave, ponte);
   try {

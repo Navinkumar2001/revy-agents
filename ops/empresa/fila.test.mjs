@@ -30,6 +30,11 @@ async function conferir(fila) {
   assert.deepEqual((await fila.daConversa({ conversa: "k" })).map((p) => [p.id, p.estado]), [["s1", "aprovada"], ["s2", "pendente"]]);
   assert.deepEqual((await fila.daConversa({ sessao: "s" })).map((p) => p.id), ["s2", "s3"]);
   assert.deepEqual((await fila.daConversa({ conversa: "k", sessao: "s" })).map((p) => p.id), ["s1", "s2", "s3"]);
+  // "substituida" é um estado válido na fila (no Postgres, a constraint precisa aceitar).
+  const subst = await fila.descartar("s3", { estado: "substituida", motivo: "ajustada na conversa", resolvidaPor: "gustavo" });
+  assert.equal(subst.estado, "substituida");
+  assert.deepEqual((await fila.daConversa({ conversa: "outra" })).map((p) => [p.id, p.estado]), [["s3", "substituida"], ["s4", "pendente"]]);
+  assert.equal((await fila.daConversa({ conversa: "outra" }))[0].motivo, "ajustada na conversa");
   assert.deepEqual(await fila.daConversa({}), []);
   assert.deepEqual(await fila.daConversa({ conversa: "nenhuma" }), []);
 }
