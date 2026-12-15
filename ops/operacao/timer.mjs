@@ -319,7 +319,7 @@ export function conferirPermissoes(raiz, { estado = estadoDoOpenClaw(), regenera
     const agentes = agentesParaConfig(raiz, (err, onde) => registrarErro(raiz, { origem: "timer", tipo: `config-${onde}`, frase: `config gerada sem ${onde}: ${err.message}`, agora, unico: true }));
     // O token do bot do agente também vem do arquivo .env, como o do timesheet.
     const comBot = agentesComBot(agentes, lerVariaveis(raiz), (frase) => registrarErro(raiz, { origem: "timer", tipo: "config-bot-repetido", frase, agora, unico: true }));
-    const nova = montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), {}, agora, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal, agentes, comTokenNoArquivo(raiz, pessoas), comBot);
+    const nova = montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), {}, agora, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal, agentes, comTokenNoArquivo(raiz, pessoas), comBot, { comWhatsapp: pessoasComConta(raiz) });
     if (toolsDosPerfis(atual) === toolsDosPerfis(nova)) return { regenerada: false, vencidas };
     await regenerar();
     return { regenerada: true, vencidas };

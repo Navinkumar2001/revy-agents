@@ -25,7 +25,7 @@ export function filtrarRegistro(servidores, digitado) {
     if (!remoto) continue;
     vistos.add(s.name);
     const icone = (s.icons ?? []).find(i => /^https:\/\/.+\.(svg|png)(\?.*)?$/i.test(i?.src ?? '') || /^image\/(svg\+xml|png)$/.test(i?.mimeType ?? ''))?.src;
-    achados.push({ id: ['app_', ''][+!/^(composio|brain|timesheet|playwright)/.test(dominio.split('.')[0].replace(/[^a-z0-9]/g, '_'))] + dominio.split('.')[0].replace(/[^a-z0-9]/g, '_'), nome: s.title ?? dominio.split('.')[0].replace(/^./, c => c.toUpperCase()), url: remoto.url, dominio, ...(icone && /^https:/.test(icone) ? { icone } : {}) });
+    achados.push({ id: ['app_', ''][+!/^(composio|brain|timesheet|playwright|whatsapp)/.test(dominio.split('.')[0].replace(/[^a-z0-9]/g, '_'))] + dominio.split('.')[0].replace(/[^a-z0-9]/g, '_'), nome: s.title ?? dominio.split('.')[0].replace(/^./, c => c.toUpperCase()), url: remoto.url, dominio, ...(icone && /^https:/.test(icone) ? { icone } : {}) });
   }
   return achados.sort((a, b) => (limpo(b.dominio.split('.')[0]) === alvo) - (limpo(a.dominio.split('.')[0]) === alvo))[0] ?? null;
 }

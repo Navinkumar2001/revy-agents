@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { lerCliente } from "../../comum/cliente.mjs";
+import { lerCliente, moduloLigado } from "../../comum/cliente.mjs";
 import { gravarAtomico, lerJson } from "../../comum/util.mjs";
 
 // Como a conta se chama nas listas de contas dos agentes, e o módulo e o serviço dela.
@@ -81,9 +81,10 @@ export function gravarSituacao(raiz, pessoa, valor) {
   gravarAtomico(arquivoSituacao(raiz), JSON.stringify(todas, null, 2));
 }
 
-// Quem tem WhatsApp ligado agora, para a config do gateway, o Claude Code e as telas.
-export const conectado = (raiz, pessoa) => Object.hasOwn(lerSituacoes(raiz), pessoa) && lerSituacoes(raiz)[pessoa].situacao === "ligada";
-export const pessoasConectadas = (raiz) => Object.entries(lerSituacoes(raiz)).filter(([, v]) => v.situacao === "ligada").map(([p]) => p).sort();
+export const conectado = (raiz, pessoa) => lerSituacoes(raiz)[pessoa]?.situacao === "ligada";
+// Quem tem a conta, para a config do gateway, o Claude Code e as telas. Deslogada também conta: a tool existe e diz ao
+// agente que a pessoa precisa reconectar.
+export const pessoasComConta = (raiz) => (moduloLigado(MODULO, raiz) ? Object.keys(lerSituacoes(raiz)).sort() : []);
 export const rotuloDaConta = (raiz, pessoa) => { const s = lerSituacoes(raiz)[pessoa]; return s ? `WhatsApp, final ${s.final}` : "WhatsApp"; };
 
 export function lerServico(pasta) {

@@ -53,3 +53,10 @@ create table if not exists whatsapp_pessoal_envios (
   enviada boolean not null default false
 );
 create index if not exists whatsapp_pessoal_envios_pessoa on whatsapp_pessoal_envios (pessoa, quando desc);
+
+-- Quando o agente leu o WhatsApp da pessoa, sem dizer o quê: a resposta dele nessa hora fica fora da busca e da reflexão da noite.
+create table if not exists whatsapp_pessoal_leituras (
+  pessoa text not null,
+  quando timestamptz not null default now()
+);
+create index if not exists whatsapp_pessoal_leituras_pessoa on whatsapp_pessoal_leituras (pessoa, quando desc);

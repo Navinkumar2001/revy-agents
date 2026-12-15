@@ -105,7 +105,7 @@ test('login direto vai só para o dono, e só se está na lista do agente', () =
 });
 
 test('VAZIO não concede nada e é congelado', () => {
-  assert.deepEqual(VAZIO, { composio: [], diretas: [], navegador: false, timesheet: false, composioAoVivo: false });
+  assert.deepEqual(VAZIO, { composio: [], diretas: [], navegador: false, timesheet: false, whatsapp: false, composioAoVivo: false });
   assert.equal(Object.isFrozen(VAZIO) && Object.isFrozen(VAZIO.composio) && Object.isFrozen(VAZIO.diretas), true);
 });
 

@@ -210,5 +210,6 @@ export async function limparVelhas(banco, agora = Date.now()) {
   await banco.consultar(`delete from whatsapp_pessoal_contatos c where not exists (select 1 from whatsapp_pessoal_contas k where k.pessoa = c.pessoa and k.conta = c.conta)
     and not exists (select 1 from whatsapp_pessoal_mensagens m where m.pessoa = c.pessoa and m.conta = c.conta)`);
   await banco.consultar("delete from whatsapp_pessoal_envios where quando < $1", [new Date(agora - 2 * 86_400_000)]);
+  await banco.consultar("delete from whatsapp_pessoal_leituras where quando < $1", [new Date(agora - GUARDA_MS)]);
   return rowCount;
 }

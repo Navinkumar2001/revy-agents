@@ -8,6 +8,7 @@ import { lerDocumento } from "../arquivos/documentos.mjs";
 import { PERFIL_REFLEXAO, lerPessoas } from "../pessoas/pessoa.mjs";
 import { PASTAS_INTERNAS } from "../comum/caminhos.mjs";
 import { podeVer } from "./projetos.mjs";
+import { RESPOSTA_COM_WHATSAPP } from "../conexoes/whatsapp-pessoal/rastro.mjs";
 
 export const MAX_RESULTADOS = 10;
 const CANDIDATOS = 100;
@@ -124,7 +125,7 @@ async function nasConversas({ raiz, pessoa, banco, texto }) {
   for (const consulta of [CONSULTA_E, CONSULTA_OU]) {
     const { rows } = await banco.consultar(
       `select m.texto, c.titulo, c.pessoa, c.atualizada from mensagens m join conversas c on c.id = m.conversa
-       where to_tsvector('portuguese', m.texto) @@ ${consulta} and not c.oculta and ($2::boolean or c.pessoa = $3)
+       where to_tsvector('portuguese', m.texto) @@ ${consulta} and not c.oculta and ($2::boolean or c.pessoa = $3) and not ${RESPOSTA_COM_WHATSAPP}
        order by ts_rank(to_tsvector('portuguese', m.texto), ${consulta}) desc, c.atualizada desc limit ${MAX_RESULTADOS}`,
       [texto, dono, pessoa],
     );
