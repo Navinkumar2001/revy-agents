@@ -1007,6 +1007,7 @@ async function aprovarSkill(card, s) {
   catch (e) { aviso.textContent = e.message; botoes.forEach(b => { b.disabled = false; }); }
 }
 function agendarSkills() { if (!skillsLigado || skillsAgendadas) return; skillsAgendadas = true; setTimeout(hidratarSkills, 0); }
+let skillsChave = '';
 async function hidratarSkills() {
   skillsAgendadas = false;
   const id = conversa;
@@ -1017,6 +1018,10 @@ async function hidratarSkills() {
   const lista = r.skills.filter(s => s && typeof s.id === 'string' && typeof s.nome === 'string' && typeof s.conteudo === 'string');
   // Decidindo agora: não repinta por cima.
   if ($('conversa').querySelector('.cv-skill button:disabled')) return;
+  // Mesmo conjunto de id:estado e os cartões ainda na tela: não recria (perderia o foco e a rolagem do texto).
+  const chave = lista.map(s => `${s.id}:${s.estado}`).join('|');
+  if (chave === skillsChave && $('conversa').querySelectorAll('.cv-skill').length === lista.length) return;
+  skillsChave = chave;
   const divs = [...$('conversa').querySelectorAll('.cv-msg')];
   $('conversa').querySelectorAll('.cv-skill').forEach(n => n.remove());
   const ultimo = new Map();

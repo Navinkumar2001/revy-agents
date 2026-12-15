@@ -2376,6 +2376,19 @@ test('skill proposta: cartão depois da fala do agente, conteúdo só como texto
   assert.equal(await r.p.locator('section.cv-skill button').count(), 0);
 });
 
+test('skill proposta: um focus da aba sem mudança não recria o cartão e o foco em Aprovar fica', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(10)}`, { guardarSkill: true, preparar: comSkills([proposta()]) });
+  const cartao = r.p.locator('section.cv-skill');
+  await cartao.waitFor();
+  await cartao.getByRole('button', { name: 'Aprovar' }).focus();
+  const antes = r.gets.filter((g) => g.startsWith('/api/fila/skills')).length;
+  await r.p.evaluate(() => { window.__cartao = document.querySelector('section.cv-skill'); window.dispatchEvent(new Event('focus')); });
+  await r.p.waitForFunction((n) => performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/fila/skills')).length > n - 1, antes);
+  await r.p.waitForTimeout(300);
+  assert.equal(await r.p.evaluate(() => window.__cartao === document.querySelector('section.cv-skill')), true, 'o cartão foi recriado');
+  assert.equal(await r.p.evaluate(() => document.activeElement?.textContent), 'Aprovar');
+});
+
 test('skill proposta: colaborador sem Aprovar; estados finais sem botões', sem, async (t) => {
   const r = await abrir(t, `/conversa?abrir=${ID(10)}`, { guardarSkill: true, preparar: comSkills([
     proposta({ id: 'a', podeAprovar: false }),
