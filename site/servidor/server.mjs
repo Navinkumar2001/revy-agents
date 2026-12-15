@@ -1310,6 +1310,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (!svg) return terminar(404, 'Página não encontrada.');
         resposta.setHeader('Content-Type', 'image/svg+xml');
         resposta.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+        // Logo de conta: muda quase nunca, então fica guardado como as outras imagens do painel.
+        resposta.setHeader('Cache-Control', IMAGEM_GUARDADA);
         return terminar(200, svg);
       }
       const fonte = /^\/marcas\/fontes\/([a-z][a-z0-9_]{0,40})\.(svg|png|ico)$/.exec(caminho);
@@ -1318,6 +1320,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (!img) return terminar(404, 'Página não encontrada.');
         resposta.setHeader('Content-Type', { svg: 'image/svg+xml', png: 'image/png', ico: 'image/x-icon' }[fonte[2]]);
         resposta.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+        resposta.setHeader('Cache-Control', IMAGEM_GUARDADA);
         return terminar(200, img);
       }
       if (caminho === '/especulacao.json') {
