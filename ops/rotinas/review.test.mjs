@@ -7,11 +7,12 @@ import { join, resolve } from "node:path";
 import { caminhoDaDecisao, registroEmMemoria } from "../aprovacao/aprovacao.mjs";
 import { arquivoCrons } from "../comum/caminhos.mjs";
 import { MASCARA } from "../comum/mascara.mjs";
-import { MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO, VALIDADE_REVIEW_MS } from "./constantes.mjs";
+import { FALHAS_PARA_AVISO, MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO, VALIDADE_REVIEW_MS } from "./constantes.mjs";
 import { validarEntrega } from "./evento.mjs";
 import { criarExecutorDeRotinas } from "./executor-claude.mjs";
 import { filaEmMemoria } from "./fila.mjs";
-import { assinaturaDoPendente, avisoDoReview, entregaReview, pedidoDeReview, PEDIDO_DO_REVIEW, PEDIDO_MANUAL, RODAPE_DO_AVISO } from "./review.mjs";
+import { criarGitHub } from "./github.mjs";
+import { assinaturaDoPendente, avisoDoReview, enviarAceitos, entregaReview, pedidoDeReview, PEDIDO_DO_REVIEW, PEDIDO_MANUAL, RODAPE_DO_AVISO, vigiarAbertos } from "./review.mjs";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const SEGREDO = "segredo-do-env-123456";
@@ -28,7 +29,7 @@ const DIFF = [
 const item = (n = 7) => ({ id: `acme/app#${n}@2026-12-15T10:00:00Z`, titulo: `Corrige login ${n}`, url: `https://github.com/acme/app/pull/${n}`, resumo: { autor: "ana" }, github: { slug: "acme/app", numero: n, autor: "ana" } });
 
 // O GitHub falso: cada leitura fica em `chamadas`. `pendentes` é a resposta de cada pendenteDe, em ordem (o último se repete).
-function falsoGitHub({ pr = {}, eu = "dono-gh", pendentes = [null], diff = DIFF, conteudos = { "src/a.ts": "export const a = 1;\n" }, review = { corpo: "", comentarios: [] } } = {}) {
+function falsoGitHub({ pr = {}, eu = "dono-gh", pendentes = [null], diff = DIFF, conteudos = { "src/a.ts": "export const a = 1;\n" }, review = { corpo: "", comentarios: [] }, enviarPendente = async () => {} } = {}) {
   const chamadas = [];
   let n = 0;
   return {
@@ -47,6 +48,7 @@ function falsoGitHub({ pr = {}, eu = "dono-gh", pendentes = [null], diff = DIFF,
       return conteudos[caminho];
     },
     comentariosDoPendente: async (slug, numero, id) => { chamadas.push(["comentariosDoPendente", slug, numero, id]); return review; },
+    enviarPendente: async (slug, numero, id) => { chamadas.push(["enviarPendente", slug, numero, id]); return enviarPendente(slug, numero, id); },
   };
 }
 
@@ -698,4 +700,239 @@ test("N3: o A5 pede o token antes de avisar", async (t) => {
   await assert.rejects(entrega().preparar(ctx), /não está logado/);
   assert.deepEqual(enviados, []);
   assert.ok(!github.chamadas.some((c) => c[0] === "comentariosDoPendente"), "nem lê o pendente");
+});
+
+const REVIEW_DO_ENVIO = { corpo: "Looks fine.", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice." }] };
+function pedidoDoEnvio({ estado = "aceito", numero = 7, reviewId = 41, review = REVIEW_DO_ENVIO, cabeca = SHA, agora = 1000, decidido = null, extra = {} } = {}) {
+  const p = pedidoDeReview({
+    cron: { id: "r1" }, pessoa: "dono1", slug: "acme/app", numero, autor: "ana", url: `https://github.com/acme/app/pull/${numero}`,
+    reviewId, cabeca, assinatura: assinaturaDoPendente(review), comentarios: [], texto: "aviso",
+  }, agora);
+  return { ...p, estado, decidido: decidido ?? (estado === "aceito" ? agora + 1 : null), ...extra };
+}
+
+test("aceito e tudo igual: envia como COMMENT uma vez", async () => {
+  const chamadas = [];
+  const github = criarGitHub({ executar: async (cmd, args) => {
+    const j = args.join(" ");
+    chamadas.push(args);
+    if (j === "api user --jq .login") return { status: 0, stdout: "dono-gh\n" };
+    if (args[0] === "pr" && args[1] === "view") return { status: 0, stdout: JSON.stringify({ state: "OPEN", title: "t", author: { login: "ana" }, baseRefName: "main", headRefOid: SHA, url: "u", files: [] }) };
+    if (args[0] === "api" && args[1] === "repos/acme/app/pulls/7/reviews") return { status: 0, stdout: `41\tdono-gh\t${SHA}\n` };
+    if (args[0] === "api" && args[1] === "repos/acme/app/pulls/7/reviews/41") return { status: 0, stdout: "Looks fine.\n" };
+    if (args[0] === "api" && args[1] === "repos/acme/app/pulls/7/reviews/41/comments") return { status: 0, stdout: JSON.stringify({ caminho: "src/a.ts", linha: 1, texto: "Nice." }) + "\n" };
+    if (args[0] === "api" && args.includes("event=COMMENT")) return { status: 0, stdout: "" };
+    return { status: 1, stdout: "", stderr: `não esperado: ${j}` };
+  } });
+  const registro = registroEmMemoria();
+  const p = pedidoDoEnvio();
+  await registro.gravar(p);
+  await registro.gravar({ id: "outro1", tipo: "atrasados", estado: "aceito", criado: 900, expira: Date.now() + 86_400_000 });
+  const enviados = [];
+  const enviar = async (d, t) => { enviados.push([d, t]); };
+  const r1 = await enviarAceitos({ registro, github, enviar, agora: 2000 });
+  assert.deepEqual(r1, [{ id: p.id, enviado: true }]);
+  assert.deepEqual(enviados, [["dono", "Enviei o review da #7."]]);
+  const posts = chamadas.filter((a) => a.includes("-X") && a.includes("POST"));
+  assert.deepEqual(posts, [["api", "-X", "POST", "repos/acme/app/pulls/7/reviews/41/events", "-f", "event=COMMENT"]]);
+  assert.equal((await registro.ler(p.id)).estado, "usado");
+  assert.equal((await registro.ler("outro1")).estado, "aceito", "outro tipo de pedido não é tocado");
+  // segunda rodada não envia de novo nem avisa
+  const r2 = await enviarAceitos({ registro, github, enviar, agora: 3000 });
+  assert.deepEqual(r2, []);
+  assert.equal(enviados.length, 1);
+  assert.equal(chamadas.filter((a) => a.includes("event=COMMENT")).length, 1);
+});
+
+test("PR fechada: não envia e diz o porquê", async () => {
+  for (const estado of ["CLOSED", "MERGED"]) {
+    const envios = [];
+    const github = falsoGitHub({ pr: { estado }, enviarPendente: async (...a) => envios.push(a) });
+    const registro = registroEmMemoria();
+    const p = pedidoDoEnvio();
+    await registro.gravar(p);
+    const enviados = [];
+    const r = await enviarAceitos({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000 });
+    assert.equal(envios.length, 0, estado);
+    assert.deepEqual(enviados, [["dono", "A PR #7 já foi fechada; não enviei."]]);
+    assert.deepEqual(r, [{ id: p.id, enviado: false, motivo: "PR fechada" }]);
+    const salvo = await registro.ler(p.id);
+    assert.deepEqual([salvo.estado, salvo.motivo], ["usado", "PR fechada"]);
+  }
+});
+
+test("pendente sumiu (enviado pelo GitHub): não envia", async () => {
+  for (const pendente of [null, { id: 99, commit: SHA }]) {
+    const envios = [];
+    const github = falsoGitHub({ pendentes: [pendente], enviarPendente: async (...a) => envios.push(a) });
+    const registro = registroEmMemoria();
+    const p = pedidoDoEnvio();
+    await registro.gravar(p);
+    const enviados = [];
+    const r = await enviarAceitos({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000 });
+    assert.equal(envios.length, 0, JSON.stringify(pendente));
+    assert.ok(!github.chamadas.some((c) => c[0] === "comentariosDoPendente"), "nem lê o review de outro pendente");
+    assert.deepEqual(enviados, [["dono", "O rascunho da #7 não existe mais (enviado ou apagado no GitHub); não enviei."]]);
+    assert.deepEqual(r, [{ id: p.id, enviado: false, motivo: "rascunho não existe mais" }]);
+    const salvo = await registro.ler(p.id);
+    assert.deepEqual([salvo.estado, salvo.motivo], ["usado", "rascunho não existe mais"]);
+  }
+});
+
+test("pendente editado (assinatura outra): não envia", async () => {
+  const envios = [];
+  const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review: { corpo: "Looks fine.", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice. Editado" }] }, enviarPendente: async (...a) => envios.push(a) });
+  const registro = registroEmMemoria();
+  const p = pedidoDoEnvio();
+  await registro.gravar(p);
+  const enviados = [];
+  const r = await enviarAceitos({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000 });
+  assert.equal(envios.length, 0);
+  assert.deepEqual(enviados, [["dono", "O rascunho da #7 mudou no GitHub; não enviei. Envie por lá."]]);
+  assert.deepEqual(r, [{ id: p.id, enviado: false, motivo: "rascunho mudou no GitHub" }]);
+  const salvo = await registro.ler(p.id);
+  assert.deepEqual([salvo.estado, salvo.motivo], ["usado", "rascunho mudou no GitHub"]);
+});
+
+test("duas rodadas ao mesmo tempo: um envio só", async () => {
+  const envios = [];
+  const github = falsoGitHub({
+    pendentes: [{ id: 41, commit: SHA }], review: REVIEW_DO_ENVIO,
+    enviarPendente: async (...a) => { await new Promise((ok) => setTimeout(ok, 5)); envios.push(a); },
+  });
+  const registro = registroEmMemoria();
+  const p = pedidoDoEnvio();
+  await registro.gravar(p);
+  const enviados = [];
+  const enviar = async (d, t) => { enviados.push([d, t]); };
+  const [a, b] = await Promise.all([
+    enviarAceitos({ registro, github, enviar, agora: 2000 }),
+    enviarAceitos({ registro, github, enviar, agora: 2000 }),
+  ]);
+  assert.equal(envios.length, 1);
+  assert.deepEqual(enviados, [["dono", "Enviei o review da #7."]]);
+  assert.equal([...a, ...b].filter((x) => x.enviado).length, 1);
+  assert.equal((await registro.ler(p.id)).estado, "usado");
+});
+
+test("vigia: commit novo avisa uma vez; pendente sumido expira calado", async () => {
+  const OUTRA = "f".repeat(40);
+  const registro = registroEmMemoria();
+  const p = pedidoDoEnvio({ estado: "pendente", agora: 1000 });
+  await registro.gravar(p);
+  const enviados = [];
+  const enviar = async (d, t) => { enviados.push([d, t]); };
+  const github = falsoGitHub({ pr: { cabeca: OUTRA }, pendentes: [{ id: 41, commit: OUTRA }] });
+  await vigiarAbertos({ registro, github, enviar, agora: 2000 });
+  assert.deepEqual(enviados, [["dono", "A PR #7 mudou depois do rascunho."]]);
+  let salvo = await registro.ler(p.id);
+  assert.deepEqual([salvo.estado, salvo.avisouMudanca], ["pendente", true]);
+  await vigiarAbertos({ registro, github, enviar, agora: 3000 });
+  assert.equal(enviados.length, 1, "avisa uma vez");
+  // cabeça igual não avisa
+  const s = registroEmMemoria();
+  const q = pedidoDoEnvio({ estado: "pendente", agora: 1000 });
+  await s.gravar(q);
+  await vigiarAbertos({ registro: s, github: falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review: REVIEW_DO_ENVIO }), enviar, agora: 2000 });
+  assert.equal(enviados.length, 1);
+  assert.equal((await s.ler(q.id)).avisouMudanca, undefined);
+  // pendente sumido: expira calado
+  const sumiu = registroEmMemoria();
+  const a = pedidoDoEnvio({ estado: "pendente", numero: 8, agora: 1000 });
+  await sumiu.gravar(a);
+  await vigiarAbertos({ registro: sumiu, github: falsoGitHub({ pendentes: [null] }), enviar, agora: 2000 });
+  assert.equal((await sumiu.ler(a.id)).estado, "expirado");
+  assert.equal(enviados.length, 1, "sem mensagem ao expirar");
+  // PR fechada: expira calado
+  const fechada = registroEmMemoria();
+  const b = pedidoDoEnvio({ estado: "pendente", numero: 9, agora: 1000 });
+  await fechada.gravar(b);
+  await vigiarAbertos({ registro: fechada, github: falsoGitHub({ pr: { estado: "CLOSED" } }), enviar, agora: 2000 });
+  assert.equal((await fechada.ler(b.id)).estado, "expirado");
+  assert.equal(enviados.length, 1);
+  // pendente vencido (7 dias) expira sem nem ler o gh
+  const vencido = registroEmMemoria();
+  const c = pedidoDoEnvio({ estado: "pendente", numero: 10, agora: 1000 });
+  await vencido.gravar(c);
+  const gc = falsoGitHub({});
+  await vigiarAbertos({ registro: vencido, github: gc, enviar, agora: c.expira });
+  assert.equal((await vencido.ler(c.id)).estado, "expirado");
+  assert.deepEqual(gc.chamadas, []);
+});
+
+test("falha do gh no envio volta a aceito; na terceira falha vira usado e avisa o dono", async () => {
+  const envios = [];
+  const github = falsoGitHub({
+    pendentes: [{ id: 41, commit: SHA }], review: REVIEW_DO_ENVIO,
+    enviarPendente: async (...a) => { throw new Error("GitHub: não consegui enviar o review"); },
+  });
+  const registro = registroEmMemoria();
+  const p = pedidoDoEnvio();
+  await registro.gravar(p);
+  const enviados = [];
+  const enviar = async (d, t) => { enviados.push([d, t]); };
+  for (let i = 1; i < FALHAS_PARA_AVISO; i++) {
+    const r = await enviarAceitos({ registro, github, enviar, agora: 2000 + i * 1000 });
+    assert.deepEqual(r, [{ id: p.id, enviado: false, motivo: "GitHub: não consegui enviar o review" }]);
+    const salvo = await registro.ler(p.id);
+    assert.deepEqual([salvo.estado, salvo.falhas], ["aceito", i]);
+    assert.deepEqual(enviados, [], "aviso só depois da última falha");
+  }
+  const r3 = await enviarAceitos({ registro, github, enviar, agora: 9000 });
+  assert.equal(r3.length, 1);
+  assert.equal(r3[0].enviado, false);
+  assert.equal(r3[0].motivo, "GitHub: não consegui enviar o review");
+  const salvo = await registro.ler(p.id);
+  assert.deepEqual([salvo.estado, salvo.motivo, salvo.falhas], ["usado", "GitHub: não consegui enviar o review", FALHAS_PARA_AVISO]);
+  assert.deepEqual(enviados, [["dono", "Não consegui enviar o review da #7: GitHub: não consegui enviar o review."]]);
+  assert.equal(envios.length, 0, "nunca enviou");
+  assert.deepEqual(await enviarAceitos({ registro, github, enviar, agora: 10_000 }), []);
+  assert.equal(enviados.length, 1, "não repete o aviso");
+});
+
+test("A24: enviando preso há mais de 5 min: com o pendente igual volta a aceito e envia; sumido vira usado calado", async () => {
+  const MIN = 60_000;
+  const envios = [];
+  const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review: REVIEW_DO_ENVIO, enviarPendente: async (...a) => envios.push(a) });
+  const registro = registroEmMemoria();
+  const p = pedidoDoEnvio({ estado: "enviando", agora: 1000, extra: { enviandoDesde: 2000 } });
+  await registro.gravar(p);
+  const enviados = [];
+  const enviar = async (d, t) => { enviados.push([d, t]); };
+  // dentro dos 5 min: não mexe
+  assert.deepEqual(await enviarAceitos({ registro, github, enviar, agora: 2000 + 5 * MIN }), []);
+  assert.equal((await registro.ler(p.id)).estado, "enviando");
+  assert.equal(envios.length, 0);
+  // mais de 5 min: pendente igual volta a aceito e o envio segue
+  const r = await enviarAceitos({ registro, github, enviar, agora: 2000 + 5 * MIN + 1 });
+  assert.deepEqual(r, [{ id: p.id, enviado: true }]);
+  assert.equal(envios.length, 1);
+  assert.deepEqual(enviados, [["dono", "Enviei o review da #7."]]);
+  assert.equal((await registro.ler(p.id)).estado, "usado");
+  // pendente sumido: usado com motivo, sem envio nem mensagem
+  const s = registroEmMemoria();
+  const q = pedidoDoEnvio({ estado: "enviando", numero: 8, agora: 1000, extra: { enviandoDesde: 2000 } });
+  await s.gravar(q);
+  const envios2 = [];
+  const enviados2 = [];
+  const g2 = falsoGitHub({ pendentes: [null], enviarPendente: async (...a) => envios2.push(a) });
+  const r2 = await enviarAceitos({ registro: s, github: g2, enviar: async (d, t) => enviados2.push([d, t]), agora: 2000 + 5 * MIN + 1 });
+  assert.deepEqual(r2, [{ id: q.id, enviado: false, motivo: "enviado ou apagado" }]);
+  assert.equal(envios2.length, 0);
+  assert.deepEqual(enviados2, []);
+  const salvo = await s.ler(q.id);
+  assert.deepEqual([salvo.estado, salvo.motivo], ["usado", "enviado ou apagado"]);
+});
+
+test("aceito vencido (7 dias): não envia e vira expirado", async () => {
+  const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], enviarPendente: async () => { throw new Error("não devia enviar"); } });
+  const registro = registroEmMemoria();
+  const p = pedidoDoEnvio({ estado: "aceito", agora: 1000 });
+  await registro.gravar(p);
+  const enviados = [];
+  const r = await enviarAceitos({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: p.expira });
+  assert.deepEqual(r, [{ id: p.id, enviado: false, motivo: "expirado" }]);
+  assert.equal((await registro.ler(p.id)).estado, "expirado");
+  assert.deepEqual(enviados, []);
+  assert.deepEqual(github.chamadas, []);
 });
