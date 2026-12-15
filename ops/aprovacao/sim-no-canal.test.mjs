@@ -84,3 +84,20 @@ test("fonte que falha ao listar: o erro sobe e nada é decidido", async () => {
   await assert.rejects(msg(b, "sim"), /banco/);
   assert.deepEqual(b.feitos, []);
 });
+
+test("desde: a oferta filtra todas as fontes; o sim vai ao modelo e o pedido antigo continua aberto", async () => {
+  const b = base(); b.args.fontes.push(fonte("skill", ["s1"], b.feitos)); // criado 1 em cada fonte
+  b.args.desde = 5;
+  assert.equal(await msg(b, "sim"), undefined);
+  assert.equal(await msg(b, "não"), undefined);
+  assert.deepEqual(b.feitos, []);
+  assert.deepEqual(b.chamadas, []);
+});
+
+test("desde: pedido criado depois da oferta, ou sem marca, decide normalmente", async () => {
+  const b = base({ fontes: [] }); b.args.fontes.push(fonte("skill", ["s1"], b.feitos));
+  b.args.desde = 1; // criado 1 não é menor que 1
+  assert.equal((await msg(b, "sim")).reply.text, "skill aceitar");
+  const c = base(); c.args.fontes.push(fonte("skill", ["s1"], c.feitos));
+  assert.match((await msg(c, "sim")).reply.text, /Qual\?/);
+});

@@ -232,13 +232,22 @@ export default {
     troca.catch((erro) => api.logger?.error?.(`brain-tetos: troca da pergunta desligada, ops/aprovacao/troca.mjs não carregou: ${erro?.message}`));
     // Uma por processo, como a troca: o gancho que vê a oferta e o que lê o "sim" podem cair em registros diferentes.
     const ofertasVistas = (globalThis[Symbol.for("brain.oferta-vista")] ??= new Map());
+    // Skills cujo resumo chegou à pessoa (ou foi mostrado pelo "sim") e os resumos que esperam a troca. Também uma por processo.
+    const skillsVistas = (globalThis[Symbol.for("brain.skills-vistas")] ??= new Set());
+    const resumosEmTroca = (globalThis[Symbol.for("brain.resumos-em-troca")] ??= new Map());
     api.on("reply_payload_sending", async (ev = {}, ctx = {}) => {
       try {
         const texto = (await troca).tirar({ sessao: ev.sessionKey ?? ctx.sessionKey, numeros: [ctx.conversationId, ctx.senderId], kind: ev.kind });
         // Última fala do bot foi a oferta de guardar como skill (e não uma pergunta de aprovação): o próximo "sim" é dela.
+        // Só no Telegram direto: o painel não passa pelo before_agent_reply e a marca nunca sairia do mapa.
         const sessaoDaOferta = ev.sessionKey ?? ctx.sessionKey;
-        if (!texto && ev.kind === "final" && sessaoDaOferta && (await guardarSkillLigado())) {
+        if (!texto && ev.kind === "final" && sessaoDaOferta && /^agent:[^:]+:telegram:direct:/.test(String(sessaoDaOferta)) && (await guardarSkillLigado())) {
           if ((await modulo("agente/oferta-skill.mjs")).OFERTA_RE.test(String(ev.payload?.text ?? ""))) ofertasVistas.set(sessaoDaOferta, Date.now());
+        }
+        // O resumo de uma skill só conta como visto quando a troca o levou na resposta.
+        if (texto && ev.kind === "final") for (const [id, r] of resumosEmTroca) {
+          if (texto.includes(r.resumo)) { skillsVistas.add(id); resumosEmTroca.delete(id); }
+          else if (Date.now() - r.em > 5 * 60 * 1000) resumosEmTroca.delete(id);
         }
         return texto ? { payload: { ...ev.payload, text: texto } } : undefined;
       } catch { return undefined; }
@@ -326,7 +335,11 @@ export default {
         const p = (await br.filaDe(WORKSPACE).daConversa({ conversa: chave(ctx) }))
           .filter((x) => x.tipo === "skill" && x.estado === "pendente" && x.conversa === chave(ctx) && x.pessoa === pessoa && Date.now() - Date.parse(x.criadaEm) < 2 * 60 * 1000).at(-1);
         if (!p) return undefined;
-        (await troca).guardar(chave(ctx), chat, sk.resumoDaSkill(p, { podeAprovar: br.ehDono(WORKSPACE, pessoa) }), { resumo: true });
+        const resumo = sk.resumoDaSkill(p, { podeAprovar: br.ehDono(WORKSPACE, pessoa) });
+        (await troca).guardar(chave(ctx), chat, resumo, { resumo: true });
+        // A troca guarda um resumo por conversa: o de antes (de outra skill) não vai mais sair.
+        for (const [id, r] of resumosEmTroca) if (r.chave === chave(ctx)) resumosEmTroca.delete(id);
+        resumosEmTroca.set(p.id, { chave: chave(ctx), resumo, em: Date.now() });
       } catch { /* sem o resumo, sai o texto do agente */ }
       return undefined;
     });
@@ -457,10 +470,10 @@ export default {
         const vista = ofertasVistas.get(chave(ctx));
         ofertasVistas.delete(chave(ctx));
         const daOferta = telegramComSkill && vista && Date.now() - vista < 30 * 60 * 1000 ? vista : null;
-        const fontes = [daOferta ? { ...fonteAcao, candidatos: async () => (await fonteAcao.candidatos()).filter((c) => !(c.criado < daOferta)) } : fonteAcao];
-        if (telegramComSkill) fontes.push(sk.fonteDeSkills({ raiz: WORKSPACE, entrada: a.entradaDe(ctx), chave: chave(ctx) }));
+        const fontes = [fonteAcao];
+        if (telegramComSkill) fontes.push(sk.fonteDeSkills({ raiz: WORKSPACE, entrada: a.entradaDe(ctx), chave: chave(ctx), vista: (id) => skillsVistas.has(id), marcarVista: (id) => skillsVistas.add(id) }));
         return await sim.tratarMensagem({
-          canal, texto: ev.cleanedBody, decisao, chave: chave(ctx), fontes, escolhas: esc.escolhas(),
+          canal, texto: ev.cleanedBody, decisao, chave: chave(ctx), fontes, escolhas: esc.escolhas(), desde: daOferta,
           pedeTextoInteiro: telegramComSkill ? sk.pedeTextoInteiro : undefined,
           textoDaSkill: telegramComSkill ? async () => { const p = (await skillsPendentes(a, ctx)).at(-1); return p ? sk.textoInteiro(p) : null; } : null,
           colheita: () => respostaDaColheita(a, ev, ctx),

@@ -65,7 +65,7 @@ const blocoLimpo = (s) => semZalgo(String(s ?? "")).replace(/\r\n?/g, "\n").repl
 // Os imports de brain.mjs são preguiçosos: o plugin do gateway carrega este módulo a cada chamada de tool.
 const brain = () => import("./brain.mjs");
 
-export function fonteDeSkills({ raiz, entrada, chave, agora, relogio = () => agora ?? Date.now(), aprovar, recusar }) {
+export function fonteDeSkills({ raiz, entrada, chave, agora, relogio = () => agora ?? Date.now(), aprovar, recusar, vista = () => true, marcarVista = () => {} }) {
   const pessoa = pessoaDaEntrada(String(entrada ?? ""));
   // Pendentes desta conversa, desta pessoa, dentro da janela; vazio se a pessoa não é dono.
   const abertas = async () => {
@@ -94,6 +94,8 @@ export function fonteDeSkills({ raiz, entrada, chave, agora, relogio = () => ago
         }
         return { resposta: `Não guardei a skill ${nome}.` };
       }
+      // Resumo que talvez nunca chegou à pessoa: o "sim" mostra o resumo e não grava; quem grava é o próximo "sim".
+      if (!vista(p.id)) { marcarVista(p.id); return { resposta: resumoDaSkill(p, { podeAprovar: true }) }; }
       try {
         const fazer = aprovar ?? (await brain()).aprovarNaConversa;
         const r = await fazer(raiz, p.id, { por: pessoa, conversa: chave });
@@ -109,13 +111,23 @@ function secoesDe(conteudo) {
   return String(conteudo ?? "").replace(/\r\n?/g, "\n").split("\n");
 }
 
-// Itens da seção "## Passos" (sem indentação: sublista não vira passo) e os títulos das outras seções.
+// Itens da seção "## Passos" (sem indentação: sublista não vira passo), os títulos das outras seções e quantas
+// linhas com texto o resumo não mostra (o que não é item de passo nem título; `name:` e o `# título` não contam).
 function lerSkill(conteudo) {
   const linhas = secoesDe(conteudo);
   const itens = [];
   const outras = [];
-  let emPassos = false, achou = false;
+  let emPassos = false, achou = false, fora = 0, frontmatter = null;
+  let primeira = true, titulo = false;
   for (const l of linhas) {
+    const vazia = !l.trim();
+    if (primeira && !vazia) { primeira = false; if (l.trim() === "---") { frontmatter = true; continue; } }
+    if (frontmatter === true) {
+      if (l.trim() === "---") frontmatter = false;
+      else if (!/^name\s*:/.test(l) && !vazia) fora++;
+      continue;
+    }
+    if (vazia) continue;
     const h = /^##\s+(.+?)\s*$/.exec(l);
     if (h) {
       emPassos = !achou && /^passos$/i.test(h[1]);
@@ -123,17 +135,18 @@ function lerSkill(conteudo) {
       else { const t = linhaLimpa(h[1], 40); if (t) outras.push(t); }
       continue;
     }
-    if (!emPassos) continue;
-    const m = /^ ?(?:\d+[.)]|[-*])\s+(.+)$/.exec(l);
-    if (!m) continue;
-    const t = linhaLimpa(m[1].replace(/\*\*|`/g, ""), MAX_PASSO);
-    if (t) itens.push(t);
+    if (!titulo && /^#\s+\S/.test(l)) { titulo = true; continue; }
+    // Um subtítulo encerra a lista de passos: o que vem depois dele não é passo.
+    if (/^#{1,6}\s/.test(l)) emPassos = false;
+    const m = emPassos ? /^ ?(?:\d+[.)]|[-*])\s+(.+)$/.exec(l) : null;
+    const t = m ? linhaLimpa(m[1].replace(/\*\*|`/g, ""), MAX_PASSO) : "";
+    if (t) itens.push(t); else fora++;
   }
-  return { itens, outras };
+  return { itens, outras, fora };
 }
 
 export function resumoDaSkill(p, { podeAprovar = false } = {}) {
-  const { itens, outras } = lerSkill(p?.conteudo);
+  const { itens, outras, fora } = lerSkill(p?.conteudo);
   const passos = itens.slice(0, MAX_PASSOS);
   const mais = itens.length - passos.length;
   return [
@@ -143,6 +156,7 @@ export function resumoDaSkill(p, { podeAprovar = false } = {}) {
     ...(passos.length ? passos.map((t, i) => `${i + 1}. ${t}`) : ["(sem passos)"]),
     ...(mais > 0 ? [`(+${mais} ${mais === 1 ? "passo" : "passos"} no texto inteiro)`] : []),
     ...(outras.length ? [`Outras seções: ${outras.slice(0, 5).join(", ")}${outras.length > 5 ? ", ..." : ""}`] : []),
+    ...(fora > 0 ? [`(+${fora} ${fora === 1 ? "linha" : "linhas"} fora do resumo: mande "texto inteiro")`] : []),
     podeAprovar
       ? 'Responda sim para guardar (vale para todos os agentes) ou diga o que mudar. Mande "texto inteiro" para ver o SKILL.md.'
       : "Mandei para o dono aprovar.",

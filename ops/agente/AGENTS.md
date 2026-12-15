@@ -14,7 +14,9 @@ A ligação com o **gateway OpenClaw**: quem gera a config dele, quais agentes e
 - `agentes.mjs` também guarda o bot do agente (`definirBot`: só `{usuario,id}`; o token vai ao `.env` como `TELEGRAM_BOT_TOKEN_<AGENTE>`). Com o módulo `telegramAgentes`, `config.mjs` cria `accounts["agente-<id>"]` (allowlist) e bindings; `defaultAccount` segue `"default"` (a Revy). Sem bot, a config não muda.
 - `nota-do-canal.mjs`: no Telegram, pedido de código ao Desenvolvedor é apontado ao painel.
 - `plugin/`: plugin `brain-tetos`, roda dentro do gateway (teto de tools por turno, gasto por pessoa por dia, guarda de aprovação).
-  Só liga ganchos; a regra mora em `ops/operacao/consumo.mjs`, `ops/aprovacao/` e `ajudantes.mjs`.
+  Quase só liga ganchos; a regra mora em `ops/operacao/consumo.mjs`, `ops/aprovacao/` e `ajudantes.mjs`, e a das skills no Telegram em
+  `ops/empresa/skill-na-conversa.mjs`. O que o plugin ainda decide: a marca da oferta de skill (grava no `reply_payload_sending`, vira `desde` em
+  `tratarMensagem`), o filtro de propostas do `after_tool_call` (só as de menos de 2 min desta conversa), `skillsPendentes` e quais resumos já foram vistos.
   Também monta, no `before_prompt_build`, a regra de guardar como skill (`oferta-skill.mjs`), só com o módulo `guardarSkill`.
 - `oferta-skill.mjs`: módulo `guardarSkill` (desligado por padrão). `regraDaOferta(pessoa)` é o texto da regra, `FRASE_OFERTA` a pergunta,
   `OFERTA_RE` acha a oferta num texto, `conversaComPessoa` diz "painel" | "telegram" ou null (job, cron, heartbeat, delegação, rotina, WhatsApp).
