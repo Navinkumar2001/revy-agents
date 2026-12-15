@@ -17,7 +17,7 @@ export const MODULOS = Object.freeze([
   "pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes",
   "entrevista", "voz", "rotinas", "promocaoMemoria", "contasClaude", "desenvolvedor", "telegramAgentes", "subagentes",
   // Ligado pelo painel quando alguém conecta o próprio WhatsApp (ops/conexoes/whatsapp-pessoal); `false` escrito à mão esconde a conexão.
-  "whatsappPessoal",
+  "whatsappPessoal", "guardarSkill",
 ]);
 
 export const OCULTAVEIS = Object.freeze(["tela", "whatsapp", "telegram"]);
