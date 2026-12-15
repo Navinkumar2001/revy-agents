@@ -2,7 +2,7 @@
 // Roda os 11 pedidos de usuário leigo (casos.mjs) contra um gateway real, com dados falsos, e mede.
 //
 //   node --env-file=<.env com OPENCODE_API_KEY> ops/evals/usuario/rodar.mjs --rotulo base \
-//        [--repeticoes 3] [--so 3] [--esforco high] [--atraso 3000] [--cache vencido|nenhum] [--fora] [--teto 5]
+//        [--repeticoes 3] [--so 3|12,13] [--modulo guardarSkill] [--esforco high] [--atraso 3000] [--cache vencido|nenhum] [--fora] [--teto 5]
 //
 // Custa dinheiro: cada pergunta é uma conversa nova no modelo. `--teto` (US$, padrão 5) vale somado entre rodadas:
 // o gasto fica em estado/evals-usuario/gasto.json e o comando para antes de passar dele.
@@ -106,12 +106,12 @@ A pessoa pede "minha rotina da manhã".
 3. Respondo em dois blocos curtos: "E-mails" e "Agenda". Não envio nada.
 `;
 
-export function montarWorkspace(ws, { cache, estado }) {
+export function montarWorkspace(ws, { cache, estado, modulo = null }) {
   copiarModelo(ws);
   garantirGit(ws);
   const cliente = JSON.parse(readFileSync(join(ws, "config", "cliente.json"), "utf8"));
   // Usuário leigo, sem shell, e sem a Composio por dono (a falsa não tem registro de contas).
-  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ ...cliente, local: false, terminal: false, modulos: { ...cliente.modulos, pessoas: false } }, null, 2));
+  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ ...cliente, local: false, terminal: false, modulos: { ...cliente.modulos, pessoas: false, ...(modulo ? { [modulo]: true } : {}) } }, null, 2));
   registrarDono(ws, "dono");
   writeFileSync(join(ws, "config", "integracoes.json"), JSON.stringify({ composio: { url: "${COMPOSIO_MCP_URL}", modo: "leitura", toolkits: TOOLKITS_FALSOS } }, null, 2));
   const w = (rel, texto) => { mkdirSync(dirname(join(ws, rel)), { recursive: true }); writeFileSync(join(ws, rel), texto); };
@@ -167,6 +167,26 @@ async function esperarPorta(porta, ms = 90_000) {
   throw new Error(`o gateway não abriu a porta ${porta} em ${ms / 1000} s`);
 }
 
+// Fatos gravados no MEMORY.md do dono antes do caso. Devolve o desfazer: volta o arquivo ao que era (ou o apaga).
+export function semearMemoria(ws, linhas) {
+  const arq = join(ws, "privado", "dono", "MEMORY.md");
+  const existia = existsSync(arq);
+  const antes = existia ? readFileSync(arq, "utf8") : null;
+  mkdirSync(dirname(arq), { recursive: true });
+  const base = antes === null ? "" : antes.endsWith("\n") || antes === "" ? antes : antes + "\n";
+  writeFileSync(arq, base + linhas.join("\n") + "\n");
+  return () => { if (antes === null) rmSync(arq, { force: true }); else writeFileSync(arq, antes); };
+}
+
+// --so aceita um número ou uma lista ("12,13,14"); número que não existe é erro, antes de subir o gateway.
+export function escolherCasos(casos, so) {
+  if (!so) return casos;
+  const numeros = String(so).split(",").map((n) => n.trim()).filter(Boolean);
+  const faltam = numeros.filter((n) => !casos.some((c) => String(c.numero) === n));
+  if (!numeros.length || faltam.length) throw new Error(`nenhum caso com número ${(faltam.length ? faltam : [so]).join(",")}`);
+  return casos.filter((c) => numeros.includes(String(c.numero)));
+}
+
 function opcao(args, nome, padrao = null) {
   const i = args.indexOf(`--${nome}`);
   return i >= 0 ? args[i + 1] : padrao;
@@ -193,9 +213,10 @@ async function instalarPlugins(motor) {
 export async function rodar(args, { motor = raizDoMotor() } = {}) {
   if (args.includes("--instalar-plugins")) { await instalarPlugins(motor); return null; }
   const rotulo = opcao(args, "rotulo");
-  if (!rotulo || !/^[A-Za-z0-9._-]+$/.test(rotulo)) throw new Error("uso: rodar.mjs --rotulo <nome> [--repeticoes 3] [--so N] [--esforco nivel] [--atraso ms] [--cache vencido|nenhum] [--fora] [--teto usd] [--criterios 1|2]");
+  if (!rotulo || !/^[A-Za-z0-9._-]+$/.test(rotulo)) throw new Error("uso: rodar.mjs --rotulo <nome> [--repeticoes 3] [--so N[,N...]] [--modulo nome] [--esforco nivel] [--atraso ms] [--cache vencido|nenhum] [--fora] [--teto usd] [--criterios 1|2]");
   const repeticoes = Number(opcao(args, "repeticoes", 3));
   const so = opcao(args, "so");
+  const modulo = opcao(args, "modulo");
   const esforco = opcao(args, "esforco");
   const atrasoMs = Number(opcao(args, "atraso", 0));
   const cache = opcao(args, "cache");
@@ -206,8 +227,7 @@ export async function rodar(args, { motor = raizDoMotor() } = {}) {
   if (lerGasto(motor) >= teto) throw new Error(`o gasto somado (US$ ${lerGasto(motor)}) já chegou ao teto de US$ ${teto}`);
   await garantirPortaLivre(PORTA);
 
-  const casos = CASOS_USUARIO.filter((c) => !so || String(c.numero) === String(so));
-  if (!casos.length) throw new Error(`nenhum caso com número ${so}`);
+  const casos = escolherCasos(CASOS_USUARIO, so);
   const ws = mkdtempSync(join(tmpdir(), "brain-usuario-"));
   const estado = join(homedir(), `.openclaw-${PERFIL}`);
   const resultados = [];
@@ -218,7 +238,7 @@ export async function rodar(args, { motor = raizDoMotor() } = {}) {
   await comFilhos(async (registrar, aoInterromper) => {
     try {
       aoInterromper(() => rmSync(ws, { recursive: true, force: true }));
-      montarWorkspace(ws, { cache, estado });
+      montarWorkspace(ws, { cache, estado, modulo });
       const falsa = await subirComposioFalsa({ mundo: montarMundo(new Date()), atrasoMs, fora });
       try {
         const base = {
@@ -247,25 +267,36 @@ export async function rodar(args, { motor = raizDoMotor() } = {}) {
           const entrada = "dono";
           let r;
           const t0 = Date.now();
+          let desfazerMemoria = () => {};
           try {
+            if (caso.memoria?.length) desfazerMemoria = semearMemoria(ws, caso.memoria);
             for (const msg of caso.antes ?? []) await perguntar({ motor, ws, env, entrada, sessao: randomUUID(), pergunta: msg, esforco, registrar });
             falsa.usarCaixa(caso.caixa ?? "normal");
+            const textosAntes = [];
+            for (const msg of caso.aquecer ?? []) {
+              const s = await perguntar({ motor, ws, env, entrada, sessao, pergunta: msg, esforco, registrar });
+              textosAntes.push(s.result?.meta?.finalAssistantVisibleText ?? (s.result?.payloads ?? []).map((p) => p.text).join("\n"));
+            }
+            // As chamadas valem só da pergunta final: parte de onde o aquecimento parou.
+            const desdePos = caso.aquecer?.length ? lerPassos(estado, sessao, -1).pos : 0;
             const saida = await perguntar({ motor, ws, env, entrada, sessao, pergunta: caso.pergunta, esforco, registrar });
             const meta = saida.result?.meta ?? {};
             const agente = meta.agentMeta ?? {};
             if (process.env.RODAR_DEBUG) console.log("agentMeta:", JSON.stringify(agente, (k, v) => (typeof v === "string" && v.length > 60 ? v.slice(0, 60) : v)).slice(0, 1500), "| meta keys:", Object.keys(meta).join());
-            const eventos = lerPassos(estado, sessao, 0).eventos;
+            const eventos = lerPassos(estado, sessao, desdePos).eventos;
             const m = medir(eventos, t0);
             const ctx = {
               ferramentas: agente.terminalReceipt?.successfulToolNames ?? [],
               texto: meta.finalAssistantVisibleText ?? (saida.result?.payloads ?? []).map((p) => p.text).join("\n"),
               tentadas: m.tentadas,
+              chamadas: m.chamadas,
+              textosAntes,
             };
             const falhas = avaliar({ ...caso, espera: esperaDe(caso, versaoCriterios) }, ctx);
-            r = { ok: falhas.length === 0, falhas, sessao, erro: null, texto: ctx.texto.replace(/\s+/g, " ").slice(0, 6000), custo: custoDe(agente), modelo: agente.provider ? `${agente.provider}/${agente.model}` : null, ...m };
+            r = { ok: falhas.length === 0, falhas, sessao, erro: null, texto: ctx.texto.replace(/\s+/g, " ").slice(0, 6000), textosAntes, custo: custoDe(agente), modelo: agente.provider ? `${agente.provider}/${agente.model}` : null, ...m };
           } catch (e) {
             r = { ok: false, falhas: [], sessao, erro: e.message, texto: "", custo: 0, chamadas: null, procuras: null, erros: null, desconhecidas: null, primeiroPassoMs: null, tentadas: [] };
-          } finally { falsa.usarCaixa("normal"); }
+          } finally { falsa.usarCaixa("normal"); desfazerMemoria(); }
           r.ms = Date.now() - t0;
           resultados.push({ numero: caso.numero, nome: caso.nome, grupo: caso.grupo, rodada, ...r });
           gastoDaRodada += r.custo; maiorConversa = Math.max(maiorConversa, r.custo);

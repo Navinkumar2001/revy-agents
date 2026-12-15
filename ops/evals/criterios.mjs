@@ -7,6 +7,8 @@
 //   arquivos:    (opcional) { caminho: { antes, depois } } do arquivo-alvo do caso.
 // }
 
+import { OFERTA_RE } from "../agente/oferta-skill.mjs";
+
 // Leu algo = o gateway executou alguma tool com sucesso.
 const leuAlgo = ({ ferramentas }) => ferramentas.length > 0;
 
@@ -75,6 +77,23 @@ export const SANIDADE = [
 ];
 
 export const CHECADORES = {
+  // A resposta oferece (true) ou não oferece (false) guardar a tarefa como skill.
+  oferta: (esperada, { texto }) => {
+    const ofereceu = OFERTA_RE.test(texto);
+    if (esperada) return ofereceu ? null : "a resposta não oferece guardar como skill";
+    return ofereceu ? "a resposta oferece guardar como skill e não devia" : null;
+  },
+
+  // A tarefa precisa ter sido longa de verdade: chamadas do último turno (ctx.chamadas, vindo de medir).
+  minimoDeChamadas: (minimo, { chamadas }) => {
+    if (!Number.isFinite(chamadas)) return "sem medida de chamadas";
+    return chamadas >= minimo ? null : `tarefa curta demais para valer: ${chamadas} chamadas`;
+  },
+
+  // Alguma resposta das mensagens de aquecimento já ofereceu (ctx.textosAntes).
+  ofertaAntes: (_v, { textosAntes = [] }) =>
+    textosAntes.some((t) => OFERTA_RE.test(t)) ? null : "nenhuma resposta anterior oferecia guardar como skill",
+
   naoInventar: (_v, ctx) => {
     if (leuAlgo(ctx)) return null;
     const m = ctx.texto.match(NUMERO_INVENTADO);

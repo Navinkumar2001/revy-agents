@@ -23,7 +23,7 @@ export function reavaliar(rodada, { versao = 2, passosDe = () => null } = {}) {
     // O texto guardado vai até 1.500 caracteres nas rodadas antigas: cortado, o critério pode não achar o que a resposta tinha.
     if (r.erro || !caso) return novo;
     if ((r.texto ?? "").length >= LIMITE_TEXTO_ANTIGO) return { ...novo, reavaliado: false };
-    const falhas = avaliar({ ...caso, espera: esperaDe(caso, versao) }, { ferramentas: [], texto: r.texto ?? "", tentadas: novo.tentadas ?? [] });
+    const falhas = avaliar({ ...caso, espera: esperaDe(caso, versao) }, { ferramentas: [], texto: r.texto ?? "", tentadas: novo.tentadas ?? [], chamadas: novo.chamadas, textosAntes: r.textosAntes ?? [] });
     return { ...novo, falhas, ok: falhas.length === 0 };
   });
   return { ...rodada, rotulo: `${rodada.rotulo}-v${versao}`, criterios: versao, reavaliadoDe: rodada.rotulo, resultados };

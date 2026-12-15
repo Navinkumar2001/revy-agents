@@ -3,7 +3,10 @@ import { test } from "node:test";
 import { spawn } from "node:child_process";
 import { rmSync } from "node:fs";
 import net from "node:net";
-import { conferirAmbiente, prepararConfig, garantirPortaLivre, comFilhos } from "./rodar.mjs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { conferirAmbiente, prepararConfig, garantirPortaLivre, comFilhos, semearMemoria, escolherCasos, montarWorkspace } from "./rodar.mjs";
 
 test("recusa banco de verdade e banco ausente", () => {
   assert.throws(() => conferirAmbiente({ OPENCODE_API_KEY: "x" }), /BRAIN_DB_URL_TESTE/);
@@ -62,4 +65,47 @@ test("Ctrl+C: apaga a pasta temporária, mata os filhos e sai com 130", async (t
   assert.equal(existsSync(pasta), false);
   await new Promise((ok) => (filho.exitCode !== null || filho.signalCode ? ok() : filho.once("exit", ok)));
   assert.ok(filho.exitCode !== null || filho.signalCode);
+});
+
+const LINHA = "- 2026-12-01: Não quer guardar como skill: resumo da Loja";
+
+test("semearMemoria cria o arquivo e o desfazer o apaga", () => {
+  const ws = mkdtempSync(join(tmpdir(), "sem-"));
+  const arq = join(ws, "privado", "dono", "MEMORY.md");
+  const desfazer = semearMemoria(ws, [LINHA]);
+  assert.ok(readFileSync(arq, "utf8").includes(LINHA));
+  desfazer();
+  assert.equal(existsSync(arq), false);
+});
+
+test("semearMemoria acrescenta ao fim e o desfazer devolve o que havia", () => {
+  const ws = mkdtempSync(join(tmpdir(), "sem-"));
+  const arq = join(ws, "privado", "dono", "MEMORY.md");
+  mkdirSync(join(ws, "privado", "dono"), { recursive: true });
+  writeFileSync(arq, "# Memória\n\n- fato antigo\n");
+  const desfazer = semearMemoria(ws, [LINHA]);
+  const lido = readFileSync(arq, "utf8");
+  assert.ok(lido.startsWith("# Memória\n\n- fato antigo\n"));
+  assert.ok(lido.trimEnd().endsWith(LINHA));
+  desfazer();
+  assert.equal(readFileSync(arq, "utf8"), "# Memória\n\n- fato antigo\n");
+});
+
+test("--so aceita lista e recusa número que não existe", () => {
+  const casos = [{ numero: 11 }, { numero: 12 }, { numero: 13 }, { numero: 14 }];
+  assert.deepEqual(escolherCasos(casos, "12,13").map((c) => c.numero), [12, 13]);
+  assert.deepEqual(escolherCasos(casos, "14").map((c) => c.numero), [14]);
+  assert.equal(escolherCasos(casos, null).length, 4);
+  assert.throws(() => escolherCasos(casos, "12,99"), /99/);
+});
+
+test("--modulo liga modulos.<nome> no cliente.json do workspace temporário", () => {
+  const ws = mkdtempSync(join(tmpdir(), "mod-"));
+  montarWorkspace(ws, { cache: "nenhum", estado: ws, modulo: "guardarSkill" });
+  const cliente = JSON.parse(readFileSync(join(ws, "config", "cliente.json"), "utf8"));
+  assert.equal(cliente.modulos.guardarSkill, true);
+  assert.equal(cliente.modulos.pessoas, false);
+  const ws2 = mkdtempSync(join(tmpdir(), "mod-"));
+  montarWorkspace(ws2, { cache: "nenhum", estado: ws2 });
+  assert.notEqual(JSON.parse(readFileSync(join(ws2, "config", "cliente.json"), "utf8")).modulos.guardarSkill, true);
 });

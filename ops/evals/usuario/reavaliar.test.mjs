@@ -40,3 +40,10 @@ test("texto guardado cortado: não dá para reavaliar, fica a nota original", ()
   assert.equal(nova.resultados[0].ok, true);
   assert.equal(nova.resultados[0].reavaliado, false);
 });
+
+test("reavaliar passa chamadas e textosAntes aos checadores", () => {
+  const r = rodada();
+  r.resultados[0] = { ...r.resultados[0], numero: 15, erro: null, texto: "Não mudou.", chamadas: 6, textosAntes: ["Feito. Quer que eu guarde isso como skill?"] };
+  const nova = reavaliar(r, { versao: 2 });
+  assert.deepEqual(nova.resultados[0].falhas, []);
+});

@@ -13,8 +13,8 @@ test("os eventos são de amanhã no horário de São Paulo, a qualquer hora", ()
   }
 });
 
-test("onze casos, numerados, só com critério que existe", () => {
-  assert.deepEqual(CASOS_USUARIO.map((c) => c.numero), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+test("dezesseis casos, numerados, só com critério que existe", () => {
+  assert.deepEqual(CASOS_USUARIO.map((c) => c.numero), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
   for (const c of CASOS_USUARIO) for (const k of Object.keys(c.espera)) assert.ok(CHECADORES[k], `${c.nome}: ${k}`);
 });
 
