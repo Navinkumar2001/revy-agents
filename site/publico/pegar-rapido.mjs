@@ -6,7 +6,8 @@
 //   mudou, vai para aoAtualizar(resposta), que a página trata como trataria a primeira. Quem precisa saber quando a rede
 //   respondeu (mudando ou não) tem `resposta.rede`: a promessa da Response da rede (null sem rede).
 // - sem guardado (ou rota fora da lista): a da rede, como sempre.
-// Só guarda resposta 200 e só das rotas de LEITURAS. Rota fora da lista vai direto à rede (QR, andamento, esperar,
+// Guarda 200 e também 403 e 404 (só o dono, módulo desligado: sem isso a página esperaria a rede a cada visita só para
+// saber que o bloco não aparece), e só das rotas de LEITURAS. 401 apaga tudo; outro erro (5xx) não mexe no guardado. Rota fora da lista vai direto à rede (QR, andamento, esperar,
 // segredo, conversa, o que muda a cada segundo).
 //
 // CSRF: o que vai para o cache sai SEM o campo `csrf`. Uma resposta guardada nunca leva csrf, então a página não tem como
@@ -29,6 +30,7 @@ export const LEITURAS = new Set([
 const VERSAO = 'painel-v1', PAGINAS = `${VERSAO}-paginas`, DADOS = `${VERSAO}-dados-`;
 
 export const podeGuardar = (url) => LEITURAS.has(url.pathname);
+const GUARDAVEIS = [200, 403, 404];
 // O corpo que vai para o cache: o JSON sem o `csrf` (de qualquer nível de cima). Corpo que não é JSON não é guardado.
 export function semCsrf(texto) {
   let dados;
@@ -94,14 +96,14 @@ export async function pegarRapido(url, aoAtualizar = () => {}) {
   pendentes.add(rede);
   rede.finally(() => pendentes.delete(rede)).catch(() => {});
   const cache = await cacheDaSessao();
-  const guardada = cache ? await cache.match(chave).then((r) => r?.text()).catch(() => null) : null;
-  // Guarda (200) ou esquece (401: sessão acabou; outro erro: só esta rota). Devolve o corpo guardável.
+  const guardada = cache ? await cache.match(chave).then(async (r) => (r ? { status: r.status, texto: await r.text() } : null)).catch(() => null) : null;
+  // Guarda (200, 403, 404) ou esquece (401: sessão acabou). Devolve o corpo guardável, ou null quando não guardou.
   const anotar = async (n) => {
     // A página pode ter aberto do guardado (o service worker não esperou o servidor dizer que a sessão acabou): vai ao login.
     if (n.status === 401) { await esquecerTudo(); globalThis.location?.assign?.('/entrar'); return null; }
-    if (n.status !== 200) { await cache?.delete(chave); return null; }
+    if (!GUARDAVEIS.includes(n.status)) return null;
     const limpo = semCsrf(n.texto);
-    if (cache && limpo !== null) await cache.put(chave, new Response(limpo, { headers: { 'content-type': 'application/json; charset=utf-8' } })).catch(() => {});
+    if (cache && limpo !== null) await cache.put(chave, new Response(limpo, { status: n.status, headers: { 'content-type': 'application/json; charset=utf-8' } })).catch(() => {});
     return limpo;
   };
   if (guardada == null) {
@@ -111,10 +113,10 @@ export async function pegarRapido(url, aoAtualizar = () => {}) {
   }
   const chegou = rede.then(async (n) => {
     const limpo = await anotar(n);
-    if (n.status !== 200 || limpo !== guardada) aoAtualizar(comoResposta(n));
+    if (n.status !== guardada.status || limpo !== guardada.texto) aoAtualizar(comoResposta(n));
     return comoResposta(n);
   }).catch(() => null); // sem rede: fica o guardado
-  const r = comoResposta({ status: 200, texto: guardada }, true);
+  const r = comoResposta(guardada, true);
   Object.defineProperty(r, 'rede', { value: chegou });
   return r;
 }

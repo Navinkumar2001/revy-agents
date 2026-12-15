@@ -104,7 +104,7 @@ test('sem a marca da sessão nada é guardado e o guardado de antes sai; marca n
   assert.deepEqual(await caches.keys(), ['painel-v1-arquivos'], 'sem sessão, nada de dado guardado');
 });
 
-test('401 depois do guardado apaga dados e páginas e avisa a página; outro erro tira só aquela rota', async () => {
+test('403 e 404 também ficam guardados com o status; 5xx avisa a página e não mexe no guardado; 401 apaga tudo', async () => {
   let status = 200;
   const { caches } = ambiente({ respostas: { '/api/estado': () => ({ status, corpo: { ok: status } }), '/api/perfil': { corpo: { nome: 'Ana' } } } });
   const { pegarRapido } = await novoModulo();
@@ -115,7 +115,13 @@ test('401 depois do guardado apaga dados e páginas e avisa a página; outro err
   await esperar();
   assert.deepEqual(vistos, [500], 'a página fica sabendo do erro');
   const dados = await caches.open('painel-v1-dados-abc');
-  assert.equal(await dados.match('/api/estado'), undefined);
+  assert.equal((await dados.match('/api/estado')).status, 200, 'o 5xx não apaga o guardado');
+  status = 404; // módulo desligado: a próxima visita já abre sabendo
+  await pegarRapido('/api/estado', () => {}); await esperar();
+  const desligado = await pegarRapido('/api/estado', (r) => vistos.push(r.status));
+  assert.equal(desligado.guardada, true); assert.equal(desligado.status, 404);
+  await esperar();
+  assert.deepEqual(vistos, [500], 'o 404 da rede igual ao guardado não redesenha');
   assert.ok(await dados.match('/api/perfil'), 'a outra rota fica');
   await caches.open('painel-v1-paginas');
   status = 401;
