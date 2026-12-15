@@ -133,6 +133,7 @@ const LE_NOMES = /files0-from|ignore-revs-file/i;
 const PRINTENV = /(^|[^\w.-])printenv(?![\w.-])/;
 const GH_INPUT_ARQUIVO = /(^|[\s;&|(`"'=\\/])gh(?:\.exe)?\s[^\n;&|]*\bapi\b[^\n;&|]*--input(?:=|\s+)(?!-(?:[\s<>;&|)]|$))\S/;
 const JQ_ENV = /\$ENV\b|(^|[^\w.$-])env(?![\w-])/;
+const ARGS_DE_FORA = new Set(["xargs", "find", "parallel"]);
 const EMBRULHA = new Set(["exec", "command", "builtin", "nohup", "nice", "time", "timeout", "sudo", "doas", "xargs", "stdbuf", "setsid", "chroot", "find", "watch", "strace", "ltrace"]);
 const MOSTRA_VARIAVEIS = new Set(["export", "declare", "typeset", "readonly", "local"]);
 const base = (nome) => nome.replace(/^.*\//, "");
@@ -147,32 +148,83 @@ const M_LE_NOMES = "--files0-from e --ignore-revs-file leem outro arquivo e most
 const M_INPUT = "gh api --input só com o corpo no próprio comando (--input - com heredoc), nunca de arquivo.";
 const M_APROVAR = "aprovar a PR ou pedir mudanças não é da rotina: o dono faz isso pelo GitHub.";
 const A_APROVAR = "aprovar a PR ou pedir mudanças";
+const M_REVIEW = "a rotina só cria o review pendente, por heredoc citado; enviar ou mexer em review de outro jeito não é dela: o dono envia.";
+const A_REVIEW = "enviar o review";
 
-// Envio de review que não é COMMENT (APPROVE, REQUEST_CHANGES ou outro valor): nega em toda forma que o gh aceita.
-// COMMENT segue a regra de sempre (pede o sim). A restrição global é "nunca APPROVE": o dono aprova pelo GitHub.
-const naoEComentario = (v) => !(typeof v === "string" && v.trim().toUpperCase() === "COMMENT");
+// Reviews por lista de permitidos (rodada 2 da 3.3): o claude da rotina só CRIA o review pendente, pelo heredoc citado e
+// legível (ou -f/-F legíveis sem event). Quem envia é o servidor, depois do "manda" do dono. Todo o resto em review nega:
+// /reviews/<id>/... (envio por /events, dismissals, edição; legível ou não), gh pr review e gh alias (por qualquer
+// embrulho, no texto cru), mutations de review no GraphQL, GraphQL que não dá para ler e o POST em /reviews com corpo
+// que não dá para ler.
+const GH_PR_REVIEW = /(^|[\s;&|(`"'=\\/])gh(?:\.exe)?\s[^\n;&|]*?\bpr\s[^\n;&|]*?(?<![\w:.-])review(?![\w:.-])/;
+const GH_ALIAS = /(^|[\s;&|(`"'=\\/])gh(?:\.exe)?\s+(?:-\S+\s+)*alias(?![\w-])/;
+const ENVIO_DE_REVIEW = /reviews\/\S*events/i;
+const MUTATION_DE_REVIEW = /\b(?:submit|add)PullRequestReview\w*/i;
+const MUTATION = /\bmutation\b/i;
+// Uma mutation que mexe em review: as quatro do ruling (e as variantes add…Review*), ou qualquer mutation que cite
+// PullRequestReview (dismiss, update, delete). Leitura (`... on PullRequestReview` numa query) não tem `mutation`.
+const mutacaoDeReview = (t) => MUTATION_DE_REVIEW.test(t) || (MUTATION.test(t) && /PullRequestReview/i.test(t));
+const nega = () => negar(M_REVIEW, A_REVIEW);
+// Palavra que o bash troca antes de o gh ver: variável, $(…), crase, curinga ou chaves com vírgula.
+const opaca = (w) => w.expande || w.curinga || (w.glob && CHAVES.test(semAspas(w.cru)));
+// `event` como chave, também com fuga, maiúscula, espaço, [] ou NUL em volta.
+const ehEvent = (k) => String(k).normalize("NFKC").toLowerCase().replace(/[^a-z]/g, "") === "event";
 // Chave `event` em qualquer nível do JSON (o JSON.parse já desfaz \u0065vent; __proto__ vira chave comum).
-function eventoNoJson(v) {
-  if (Array.isArray(v)) return v.some(eventoNoJson);
+function temEvent(v) {
+  if (Array.isArray(v)) return v.some(temEvent);
   if (v === null || typeof v !== "object") return false;
-  return Object.keys(v).some((k) => (k.toLowerCase() === "event" && naoEComentario(v[k])) || eventoNoJson(v[k]));
+  return Object.keys(v).some((k) => ehEvent(k) || temEvent(v[k]));
 }
-// Texto com as fugas de JSON (\uXXXX) e de URL (%XX) desfeitas, para a busca de APPROVE/REQUEST_CHANGES.
+// Campo -f/-F: algum pedaço da chave (`event`, `event[]`, `comments[][event]`) é event.
+const campoEvent = (f) => { const i = f.indexOf("="); return f.slice(0, i < 0 ? f.length : i).split(/[[\]]+/).some(ehEvent); };
+// Texto com as fugas de JSON (\uXXXX) e de URL (%XX) desfeitas.
 const desfeito = (t) => t.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/%([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
 const APROVAR_TEXTO = /\b(?:APPROVE|REQUEST_CHANGES)\b/;
-// `gh pr review` com --approve/-a ou --request-changes/-r (também em grupo de opções curtas).
-function prReviewAprova(args) {
-  for (let k = 0; k < args.length; k++) {
-    const a = args[k];
-    if (/^--(?:approve|request-changes)(?:=|$)/.test(a)) return true;
-    if (["--body", "--body-file", "--repo"].includes(a)) { k++; continue; }
-    if (a.startsWith("--") || !a.startsWith("-")) continue;
-    for (const c of a.slice(1)) {
-      if (c === "a" || c === "r") return true;
-      if (c === "b" || c === "F" || c === "R") { if (a.endsWith(c)) k++; break; }
-    }
+const caminhosDe = (a) => a.pos.map((p) => desfeito(p).replace(/^\/+/, ""));
+// graphql, /graphql, graphql/, https://api.github.com/graphql: o gh manda os campos como corpo da consulta.
+const ehGraphql = (a) => caminhosDe(a).some((p) => /(?:^|\/)graphql(?:[/?#]|$)/i.test(p));
+// O gh api escreve: método explícito que não é GET, ou campos/--input sem método (o gh faz POST); no GraphQL, só mutation.
+function apiEscreve(a) {
+  const campos = [...a.raw, ...a.field];
+  if (ehGraphql(a)) return campos.some((f) => MUTATION.test(desfeito(f))) || a.input.length > 0;
+  const metodo = (a.method.at(-1) ?? "").toUpperCase();
+  return metodo ? metodo !== "GET" : campos.length > 0 || a.input.length > 0;
+}
+
+// `gh api` (palavras depois de `api`) fora do permitido em review: devolve a negação ou null.
+function negacaoDoReview(cmd, palavras) {
+  // Método, endpoint e campos que o bash troca (gh api $X, -f event=$(…), --field={…,event=x}): podem ser review.
+  if (palavras.some(opaca)) return nega();
+  const a = lerApi(palavras.map((w) => w.valor));
+  // Opção que o leitor não conhece (--verbose): o resto não foi lido; se fala de review ou GraphQL, nega.
+  if (a.erro) return palavras.some((w) => /reviews?\b|graphql/i.test(desfeito(w.valor))) ? nega() : null;
+  const campos = [...a.raw, ...a.field];
+  if (ehGraphql(a)) {
+    const textos = campos.map(desfeito);
+    if (textos.some(mutacaoDeReview)) return nega();
+    // consulta que não dá para ler (@arquivo, --input) pode ser uma mutation de review
+    if (a.input.length || a.field.some((f) => f.slice(f.indexOf("=") + 1).startsWith("@"))) return nega();
+    if (textos.some((t) => MUTATION.test(t) && APROVAR_TEXTO.test(t.toUpperCase()))) return negar(M_APROVAR, A_APROVAR);
+    return null;
   }
-  return false;
+  if (!apiEscreve(a)) return null;
+  const caminhos = caminhosDe(a);
+  // /reviews/<id>/events (envio), /dismissals, PUT e DELETE no review: nada disso é da rotina.
+  if (caminhos.some((p) => /(?:^|\/)reviews\/+[^/?#]/i.test(p) || ENVIO_DE_REVIEW.test(p))) return nega();
+  if (!caminhos.some((p) => /(?:^|\/)reviews\/*(?:[?#]|$)/i.test(p))) return null;
+  // POST em /pulls/<n>/reviews: só o corpo legível e sem event passa adiante (a regra 4 decide); o resto nega.
+  if (caminhos.some((p) => p.includes("?"))) return nega();
+  if (cmd.pipe) return nega();
+  if (cmd.redirs.some((x) => x.op.startsWith("<") && x.op !== "<<" && x.op !== "<<-")) return nega();
+  if (campos.some(campoEvent) || a.field.some((f) => f.slice(f.indexOf("=") + 1).startsWith("@"))) return nega();
+  if (a.input.length) {
+    const h = cmd.heredocs[0];
+    if (a.input.some((v) => v !== "-") || cmd.heredocs.length !== 1 || !h.citado || (h.redir.fd !== null && h.redir.fd !== 0)) return nega();
+    let j;
+    try { j = JSON.parse(h.corpo); } catch { return nega(); }
+    if (temEvent(j)) return nega();
+  }
+  return null;
 }
 
 // Regex sobre o texto (pega o que vem embrulhado e o que não deu para ler).
@@ -186,6 +238,9 @@ function negacaoNoTexto(partes) {
   if (algum(GIT_ALTERA_REMOTO)) return negar(M_REMOTO, "mexer no remoto do git");
   if (algum(GH_NUNCA)) return negar(M_NUNCA, partes.some((p) => /\bpr\s+merge\b/.test(p)) ? "fazer merge da PR" : "apagar ou arquivar o repositório");
   if (algum(GH_INPUT_ARQUIVO)) return negar(M_INPUT, "mandar um arquivo pela API do GitHub");
+  if (algum(GH_PR_REVIEW) || algum(GH_ALIAS)) return nega();
+  const comGh = partes.filter((p) => /(^|[^\w.-])gh(?:\.exe)?(?![\w.-])/.test(p)).map(desfeito);
+  if (comGh.some((p) => ENVIO_DE_REVIEW.test(p) || (/graphql/i.test(p) && mutacaoDeReview(p)))) return nega();
   return null;
 }
 
@@ -199,29 +254,39 @@ function negacaoNoComando(cmd) {
   if (MOSTRA_VARIAVEIS.has(nome) && ws.slice(1).every((w) => w.startsWith("-"))) return negar(M_ENV, "mostrar o ambiente");
   if (["jq", "gojq", "yq"].includes(nome) && ws.slice(1).some((w) => JQ_ENV.test(w))) return negar(M_ENV, "mostrar o ambiente");
   if (nome === "git" && ws.includes("blame") && ws.some((w) => /^-S/.test(w))) return negar(M_LE_NOMES, "ler nomes de arquivo de outro arquivo");
-  if (nome !== "gh") return null;
+  // gh depois do nome do programa (timeout, nohup, command, ionice, xargs...): a mesma regra para cada gh de dentro.
+  // Por xargs, find ou parallel os argumentos vêm de fora: gh sem subcomando, gh api, gh alias e gh pr que não é leitura negam.
+  // gh como argumento de leitura (grep gh, find -name gh, xargs grep gh) não é programa: o texto cru já foi às regex.
+  if (nome !== "gh") {
+    if (LEITURA.has(nome) && nome !== "find") return null;
+    for (let i = 1; i < ws.length; i++) {
+      if (base(ws[i]) !== "gh") continue;
+      if (nome === "find" ? !/^-(?:exec|execdir|ok|okdir)$/.test(ws[i - 1]) : ws.slice(1, i).some((w) => LEITURA.has(base(w)) || INTERPRETADOR.test(base(w)))) continue;
+      const [s1, s2] = posicionais(ws.slice(i + 1));
+      if (ARGS_DE_FORA.has(nome) && (!s1 || ["api", "alias"].includes(s1) || (s1 === "pr" && !GH_LEITURA.pr.includes(s2)))) return nega();
+      const n = negacaoNoComando({ ...cmd, palavras: cmd.palavras.slice(i) });
+      if (n) return n;
+    }
+    return null;
+  }
+  const palavras = cmd.palavras.slice(1);
   const args = ws.slice(1);
-  const [sub, sub2] = posicionais(args);
+  const [sub, sub2, iSub, iSub2] = posicionais(args);
   if (sub === "auth") return negar(M_TOKEN, "ler o token do GitHub");
   if ((sub === "pr" && sub2 === "merge") || (sub === "repo" && (sub2 === "delete" || sub2 === "archive")) || (sub === "release" && sub2 === "delete")) {
     return negar(M_NUNCA, sub2 === "merge" ? "fazer merge da PR" : `rodar gh ${sub} ${sub2}`);
   }
   if (temJq(args) && args.some((w) => JQ_ENV.test(w))) return negar(M_ENV, "mostrar o ambiente");
-  if (args.includes("pr") && args.includes("review") && prReviewAprova(args)) return negar(M_APROVAR, A_APROVAR);
+  if (sub === "alias" || (sub === "pr" && sub2 === "review") || (args.includes("pr") && args.includes("review"))) return nega();
+  // Subcomando ou ação que o bash troca (gh "$X", gh pr $(…), gh pr rev{iew,}): pode ser pr review ou alias.
+  if (sub !== "api" && palavras.some(opaca) && (!sub || opaca(palavras[iSub]) || (sub === "pr" && (!sub2 || opaca(palavras[iSub2]))))) return nega();
+  if (sub === "api") {
+    // Também com opção antes de api (gh -R x api …): o leitor do gh api vê a opção como desconhecida e nega se é review.
+    const n = negacaoDoReview(cmd, palavras.filter((_, k) => k !== iSub));
+    if (n) return n;
+  }
   if (sub === "api" && args[0] === "api") {
     const a = lerApi(args.slice(1));
-    const campos = [...a.raw, ...a.field];
-    if (campos.some((f) => { const i = f.indexOf("="); return i > 0 && f.slice(0, i).trim().toLowerCase() === "event" && naoEComentario(f.slice(i + 1)); })) return negar(M_APROVAR, A_APROVAR);
-    for (const pos of a.pos) {
-      const q = pos.indexOf("?");
-      if (q >= 0 && [...new URLSearchParams(pos.slice(q + 1))].some(([k, v]) => k.trim().toLowerCase() === "event" && naoEComentario(v))) return negar(M_APROVAR, A_APROVAR);
-    }
-    for (const h of cmd.heredocs) {
-      let j;
-      try { j = JSON.parse(h.corpo); } catch { continue; } // JSON quebrado: a busca no texto (classificar) olha
-      if (eventoNoJson(j)) return negar(M_APROVAR, A_APROVAR);
-    }
-    if (a.pos.some((p) => p.replace(/^\//, "").toLowerCase().startsWith("graphql")) && campos.some((f) => /approve|request_changes/i.test(desfeito(f)))) return negar(M_APROVAR, A_APROVAR);
     if (a.input.some((v) => v !== "-")) return negar(M_INPUT, "mandar um arquivo pela API do GitHub");
     const metodo = (a.method.at(-1) ?? "").toUpperCase();
     const ep = endpoint(a);
@@ -236,16 +301,17 @@ function negacaoNoComando(cmd) {
 // ---- gh -------------------------------------------------------------------------------------------------------------
 
 // Subcomando e ação do gh, pulando `-R/--repo <valor>` (o gh aceita `gh pr -R x/y merge 1`). Outra opção antes da ação: null.
+// Devolve também os índices dos dois em `args` (-1 quando falta).
 function posicionais(args) {
-  const out = [];
+  const out = [], onde = [];
   for (let k = 0; k < args.length && out.length < 2; k++) {
     const a = args[k];
     if (a === "-R" || a === "--repo") { k++; continue; }
     if (/^(?:--repo=|-R.)/.test(a)) continue;
     if (a.startsWith("-")) break;
-    out.push(a);
+    out.push(a); onde.push(k);
   }
-  return [out[0] ?? null, out[1] ?? null];
+  return [out[0] ?? null, out[1] ?? null, onde[0] ?? -1, onde[1] ?? -1];
 }
 
 const temJq = (args) => args.some((a) => a === "--jq" || a.startsWith("--jq=") || /^-[a-zA-Z]*q/.test(a));
@@ -616,6 +682,12 @@ function classificarSimples(cmd, alvo, ctx) {
   return { r: classificarLocal(cmd, ctx) };
 }
 
+// Troca $(…), <(…), >(…) e `…` (os de dentro primeiro) por $__, uma palavra que expande.
+function esqueleto(t) {
+  for (let antes = null; antes !== t;) { antes = t; t = t.replace(/[$<>]\([^()]*\)|`[^`]*`/g, "$__"); }
+  return t;
+}
+
 // ---- Entrada --------------------------------------------------------------------------------------------------------
 
 // `alvo`: { slug, numero } da PR que a rotina revisa (vem da linha de comando do hook, nunca do JSON); null sem PR.
@@ -645,19 +717,26 @@ export function classificar(comando, alvo = null, { pastas = [], cwd = null } = 
   if (limpo) for (const h of [...excluir].sort((x, y) => y.ini - x.ini)) texto = texto.slice(0, h.ini) + texto.slice(h.fim);
 
   const partes = expandir(texto).map(semMensagens);
-  const lidos = [...(comandos ?? [])];
-  for (const p of partes.slice(1)) { try { lidos.push(...lerShell(p)); } catch { /* o texto cru já vai nas regex */ } }
+  // O que não dá para ler por causa de $(…) ou crase é lido também como esqueleto, com cada substituição no lugar de uma
+  // palavra que expande: `gh api … -f event=$(cat x)` vira `… -f event=$__` e a regra da palavra opaca vale.
+  const lerOuEsqueleto = (p) => { try { return lerShell(p); } catch { try { return lerShell(esqueleto(p)); } catch { return []; } } };
+  const lidos = [...(comandos ?? lerOuEsqueleto(texto))];
+  for (const p of partes.slice(1)) lidos.push(...lerOuEsqueleto(p)); // o que nem o esqueleto lê: o texto cru vai nas regex
   for (const c of lidos) partes.push([...c.palavras.map((w) => w.valor), ...c.redirs.map((r) => r.op + r.alvo.valor)].join(" "));
 
   const n1 = negacaoNoTexto(partes) ?? lidos.map(negacaoNoComando).find(Boolean);
   if (n1) return n1;
-  // Rede de segurança: um gh que escreve (api ou pr review) e APPROVE/REQUEST_CHANGES em qualquer ponto do comando
+  // Rede de segurança: um gh que escreve e APPROVE/REQUEST_CHANGES em qualquer ponto do comando
   // (pipe, JSON quebrado, chaves do bash, fugas \u e %) nega. O corpo do review pendente que passa já saiu do texto.
+  // Só comando que escreve: leitura (GET, gh pr view, GraphQL sem mutation, contents/APPROVE.md) passa.
   const ghEscreve = lidos.some((c) => {
     const ws = c.palavras.map((w) => w.valor);
-    if (base(ws[0] ?? "") !== "gh") return false;
-    const [sub, sub2] = posicionais(ws.slice(1));
-    return sub === "api" || (sub === "pr" && sub2 === "review");
+    const i = ws.findIndex((w) => base(w) === "gh");
+    if (i < 0) return false;
+    const args = ws.slice(i + 1);
+    const [sub, sub2] = posicionais(args);
+    if (sub === "pr" && sub2 === "review") return true;
+    return sub === "api" && args[0] === "api" && apiEscreve(lerApi(args.slice(1)));
   });
   if (ghEscreve && partes.some((p) => APROVAR_TEXTO.test(desfeito(p)))) return negar(M_APROVAR, A_APROVAR);
   return resultado;

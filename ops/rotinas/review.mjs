@@ -219,6 +219,8 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
         // execução viu; senão é do dono e vale o manual.
         const manualAntes = ctx.dados?.entrega?.manual === true;
         if ((ctx.execucao?.tentativas ?? 1) > 1 && !manualAntes && typeof pend.commit === "string" && pend.commit.toLowerCase() === pr.cabeca.toLowerCase()) {
+          // O aviso leva o que o modelo escreveu com o token no ambiente: sem o token para mascarar, não avisa e falha.
+          ctx.exigirToken?.();
           await entregar(ctx, estado, null);
           return { pular: { estado: "feito", motivo: "rascunho da execução anterior", entregue: true } };
         }

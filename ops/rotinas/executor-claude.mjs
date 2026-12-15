@@ -173,12 +173,16 @@ export function criarExecutorDeRotinas({
       mkdirSync(cabeca, { recursive: true });
       const entrega = c.entrega === undefined || c.entrega === null ? null : Object.hasOwn(porEntrega, c.entrega) ? porEntrega[c.entrega] : undefined;
       if (entrega === undefined) throw new Error("entrega desconhecida");
-      // O token antes do preparar: um aviso que a entrega manda já no preparar (A5) sai mascarado com ele também.
-      token = await tokenDoServidor({ executar });
+      // O token antes do preparar: um aviso que a entrega manda já no preparar (A5) sai mascarado com ele também. Sem
+      // ele o preparar roda mesmo assim (PR fechada vira "feito" com o gh deslogado); o token só é exigido antes de rodar
+      // o modelo e antes do aviso do A5 (exigirToken), que leva texto escrito com o token no ambiente.
+      let semToken = null;
+      try { token = await tokenDoServidor({ executar }); } catch (e) { semToken = e; }
+      const exigirToken = () => { if (!token) throw semToken ?? new Error("o gh do servidor não está logado"); };
       const ctx = {
         cron: c, id: prox.item, dados: prox.dados, raiz, pessoa: c.pessoa, github, registro,
         execucao: { id, sessao, cabeca, conta: executor.conta, repo: executor.repo, tentativas: prox.tentativas + 1 },
-        enviarAoDono: (texto) => avisar(texto, token),
+        enviarAoDono: (texto) => avisar(texto, token), exigirToken,
       };
       const prep = entrega ? ((await entrega.preparar(ctx)) ?? {}) : {};
       if (prep.pular) {
@@ -186,6 +190,7 @@ export function criarExecutorDeRotinas({
         log({ id: c.id, item: prox.item, entregue: prep.pular.entregue === true, motivo: concluir.motivo });
         return;
       }
+      exigirToken();
       // O que a entrega quer lembrar numa reexecução (o review manual, por exemplo). Sem isso gravado, não roda.
       if (prep.anotar && typeof prep.anotar === "object") {
         if (!(await fila.anotarEntrega(prox.rotina, prox.item, prep.anotar))) throw new Error("não gravei o estado do item");

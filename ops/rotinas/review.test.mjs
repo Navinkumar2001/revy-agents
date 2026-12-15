@@ -532,3 +532,44 @@ test("segredo intercalado com zero-width atravessando o corte de 300 não deixa 
   assert.ok(!enviados[0].includes("segredo-do"), enviados[0]);
   assert.equal(enviados[0].split(MASCARA).length, 3, "o segredo inteiro mascarado no corpo e no comentário");
 });
+
+test("N3 (rodada 2): sem o token do gh o preparar roda; PR fechada fica feita, o resto falha sem rodar nem avisar o review", async (t) => {
+  // PR fechada: termina como o preparar manda
+  const fechada = montarExecutor(t, { github: falsoGitHub({ pr: { estado: "CLOSED" } }), token: "" });
+  await fechada.fila.registrar("r1", [item()], { estado: "fila", agora: 1000 });
+  await fechada.ex.tique();
+  const lf = (await fechada.fila.ultimas("r1", 5))[0];
+  assert.deepEqual([lf.estado, lf.motivo], ["feito", "PR fechada"]);
+  assert.equal(fechada.chamadas.length, 0);
+  assert.deepEqual(fechada.enviados, []);
+
+  // PR aberta: o token é exigido antes de rodar o modelo
+  const aberta = montarExecutor(t, { github: falsoGitHub(), token: "" });
+  await aberta.fila.registrar("r1", [item()], { estado: "fila", agora: 1000 });
+  await aberta.ex.tique();
+  const la = (await aberta.fila.ultimas("r1", 5))[0];
+  assert.deepEqual([la.estado, la.motivo], ["falhou", "o gh do servidor não está logado"]);
+  assert.equal(aberta.chamadas.length, 0, "o modelo não roda");
+  assert.ok(!aberta.comandos.some((c) => c[0] === "git"), "nem prepara a base");
+
+  // A5: o aviso do pendente adotado leva texto do modelo; sem o token para mascarar, não sai
+  const review = { corpo: "Two issues.", comentarios: [{ caminho: "src/a.ts", linha: 2, texto: "Missing null check." }] };
+  const a5 = montarExecutor(t, { github: falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review }), token: "" });
+  await a5.fila.registrar("r1", [item()], { estado: "fila", agora: 1000 });
+  assert.equal(await a5.fila.tomar("r1", item().id, 1500), true);
+  assert.equal(await a5.fila.devolverRodando({ rotinas: ["r1"] }), 1);
+  await a5.ex.tique();
+  const l5 = (await a5.fila.ultimas("r1", 5))[0];
+  assert.deepEqual([l5.estado, l5.motivo], ["falhou", "o gh do servidor não está logado"]);
+  assert.equal(a5.chamadas.length, 0);
+  assert.ok(!a5.enviados.some((e) => /Missing null check|Two issues/.test(e.texto)), "o review não vai ao dono");
+});
+
+test("N3: o A5 pede o token antes de avisar", async (t) => {
+  const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }] });
+  const { ctx, enviados } = contexto(t, { github, tentativas: 2 });
+  ctx.exigirToken = () => { throw new Error("o gh do servidor não está logado"); };
+  await assert.rejects(entrega().preparar(ctx), /não está logado/);
+  assert.deepEqual(enviados, []);
+  assert.ok(!github.chamadas.some((c) => c[0] === "comentariosDoPendente"), "nem lê o pendente");
+});

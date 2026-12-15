@@ -465,7 +465,7 @@ test("porEntrega: preparar escolhe a base e o alvo, pedido e depois no lugar do 
   await naFila(m);
   await m.ex.tique();
   const ctx = vistos[0][1];
-  assert.deepEqual(Object.keys(ctx).sort(), ["cron", "dados", "enviarAoDono", "execucao", "github", "id", "pessoa", "raiz", "registro"]);
+  assert.deepEqual(Object.keys(ctx).sort(), ["cron", "dados", "enviarAoDono", "execucao", "exigirToken", "github", "id", "pessoa", "raiz", "registro"]);
   assert.equal(ctx.id, "acme/app#7");
   assert.equal(ctx.execucao.tentativas, 1);
   assert.deepEqual(m.bases, [], "a base veio do preparar");
