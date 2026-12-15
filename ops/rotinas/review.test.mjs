@@ -1119,3 +1119,33 @@ test("n6: aceito sem validade não envia e vira expirado", async () => {
   assert.equal(envios.length, 0);
   assert.equal((await registro.ler(p.id)).estado, "expirado");
 });
+
+test("R2-I1: texto emendado não barra review comum com 'Token:' ou 'Password:' em frase", async () => {
+  for (const corpo of ["Token: this expires in 15 minutes, add a refresh.", "Password: must have at least 12 chars here."]) {
+    const review = { corpo, comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice." }] };
+    const envios = [];
+    const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review, enviarPendente: async (...x) => envios.push(x) });
+    const registro = registroEmMemoria();
+    await registro.gravar(pedidoDoEnvio({ review }));
+    await enviarT({ registro, github, enviar: async () => {}, agora: 2000 });
+    assert.equal(envios.length, 1, corpo);
+  }
+});
+
+test("R2-I1/m1: segredo do .env com espaço partido por quebra, e token partido por ** entre campos, barram", async () => {
+  const casos = [
+    { review: { corpo: "see my secret\nvalue here", comentarios: [] }, segredos: () => ["my secret value here"] },
+    { review: { corpo: `x ${TOKEN_FALSO.slice(0, 20)}**`, comentarios: [{ caminho: "a.ts", linha: 1, texto: `**${TOKEN_FALSO.slice(20)}` }] }, segredos: () => [] },
+    { review: { corpo: `x ${TOKEN_FALSO.slice(0, 20)}~~\`\``, comentarios: [{ caminho: "a.ts", linha: 1, texto: TOKEN_FALSO.slice(20) }] }, segredos: () => [] },
+  ];
+  for (const c of casos) {
+    const envios = [];
+    const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review: c.review, enviarPendente: async (...x) => envios.push(x) });
+    const registro = registroEmMemoria();
+    const p = pedidoDoEnvio({ review: c.review });
+    await registro.gravar(p);
+    await enviarAceitos({ registro, github, enviar: async () => {}, agora: 2000, segredos: c.segredos, token: async () => "outro-token-sem-relacao-1" });
+    assert.equal(envios.length, 0, JSON.stringify(c.review));
+    assert.equal((await registro.ler(p.id)).motivo, "rascunho com segredo");
+  }
+});

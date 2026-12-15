@@ -6,6 +6,7 @@ import { closeSync, constants, lstatSync, mkdirSync, openSync, realpathSync, wri
 import { isAbsolute, join, relative, sep } from "node:path";
 import { dentroDeEstado, gravarAtomico, lerJson } from "../comum/util.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
+import { SEGREDOS } from "../empresa/git-sync.mjs";
 import { repoValido } from "../esteira/config.mjs";
 import { assinaturaDoPendente, marcarAvisadoAoDono, pedidoDeReview } from "../aprovacao/aprovacao.mjs";
 import { FALHAS_PARA_AVISO, MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO } from "./constantes.mjs";
@@ -283,14 +284,20 @@ const ENVIANDO_PRESO_MS = 5 * 60_000; // A24: enviando parado há mais que isso 
 const momento = (agora) => (typeof agora === "function" ? agora() : Number.isFinite(agora) ? agora : Date.now());
 // I1: o dono aprova o texto mascarado; o "manda" publica o cru. Antes de enviar, o corpo e cada comentário passam pela mesma
 // limpeza do aviso (sem invisível, depois a máscara com os segredos padrão e o token do servidor). Mudou algo: tem segredo.
+// As formas de SEGREDOS sem o \b: emendado, a palavra colada antes do token tira a fronteira ("see" + "ghp_..." vira "seeghp_...").
+const FORMAS_DE_TOKEN = SEGREDOS.map(([, re]) => new RegExp(re.source.replace(/\\b/g, ""), re.flags));
 const temSegredo = (pendente, segredos) => {
   const lista = Array.isArray(pendente?.comentarios) ? pendente.comentarios : [];
   const textos = [pendente?.corpo, ...lista.flatMap((c) => [c?.caminho, c?.texto])];
   // Sem invisível (Default_Ignorable cobre FE0F, 034F, 3164, 200D...) e sem <!-- comentário -->, que o GitHub não mostra.
   const limpo = textos.map((t) => String(t ?? "").replace(/<!--[\s\S]*?-->/g, "").replace(/\p{Default_Ignorable_Code_Point}/gu, ""));
-  // Também o texto todo emendado, sem espaço nem quebra: pega o segredo partido entre o corpo e um comentário.
-  const emendado = [pendente?.corpo, ...lista.map((c) => c?.texto)].map((t) => String(t ?? "").replace(/<!--[\s\S]*?-->/g, "").replace(/\p{Default_Ignorable_Code_Point}/gu, "")).join("").replace(/\s+/g, "");
-  return [...limpo, emendado].some((l) => mascarar(l, segredos) !== l);
+  // Também o texto todo emendado, sem espaço, quebra nem marcas de markdown (* ~ `): pega o segredo partido entre o corpo e um
+  // comentário. Aqui não vai o `mascarar` (a regra de atribuição engole a frase e barraria review comum): só os segredos
+  // literais (também sem espaço) e as formas de token da lista SEGREDOS.
+  const solto = (t) => String(t ?? "").replace(/[\s*~`]+/g, "");
+  const emendado = solto([pendente?.corpo, ...lista.map((c) => c?.texto)].map((t) => String(t ?? "").replace(/<!--[\s\S]*?-->/g, "").replace(/\p{Default_Ignorable_Code_Point}/gu, "")).join(""));
+  const literais = segredos.map(solto).filter((x) => x.length >= 8);
+  return limpo.some((l) => mascarar(l, segredos) !== l) || literais.some((x) => emendado.includes(x)) || FORMAS_DE_TOKEN.some((re) => re.test(emendado));
 };
 const erroCurto = (e) => umaLinha(e?.message ?? e ?? "erro", 120) || "erro";
 async function avisarDono(enviar, texto) {
