@@ -1,5 +1,5 @@
 // Proposta de skill nascida numa conversa com a pessoa (módulo `guardarSkill`): a chave da conversa vem do plugin,
-// nunca do modelo, e a proposta fica pendente para aprovar ali. Puro, sem I/O.
+// nunca do modelo, e a proposta fica pendente para aprovar ali. A fonte do "sim" (no fim) lê a fila e chama brain.mjs; o resto é puro.
 import { pessoaDaEntrada } from "../agente/agentes.mjs";
 
 const PROPOR_SKILL_RE = /^brain_[a-z0-9-]+__propor_skill$/;
@@ -55,19 +55,22 @@ const FIM_DO_CORTE = "\n… (o resto está no painel, em Esperando você)";
 
 const cortar = (s, n) => { const l = Array.from(s); return l.length > n ? l.slice(0, n).join("") : s; };
 // Uma linha só, sem controle/bidi/formato.
-const linhaLimpa = (s, n = MAX_CAMPO) => cortar(String(s ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim(), n);
+const LIMPAR = new RegExp(`[\\p{Cc}\\p{Cf}\\p{Co}\\p{Cn}\\p{Zl}\\p{Zp}${[0x3164, 0x2800, 0x115f, 0x1160].map((c) => String.fromCodePoint(c)).join("")}]`, "gu");
+const semZalgo = (s) => s.replace(/(\p{Mn}{2})\p{Mn}+/gu, "$1");
+const linhaLimpa = (s, n = MAX_CAMPO) => cortar(semZalgo(String(s ?? "")).replace(LIMPAR, " ").replace(/\s+/g, " ").trim(), n);
 // Várias linhas: quebra de linha fica, o resto do controle sai.
-const blocoLimpo = (s) => String(s ?? "").replace(/\r\n?/g, "\n").replace(/[^\S\n]/g, " ").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => (c === "\n" ? c : "")).replace(/ +\n/g, "\n").trim();
+const blocoLimpo = (s) => semZalgo(String(s ?? "")).replace(/\r\n?/g, "\n").replace(/[^\S\n]/g, " ").replace(LIMPAR, (c) => (c === "\n" ? c : "")).replace(/ +\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 
 // Os imports de brain.mjs são preguiçosos: o plugin do gateway carrega este módulo a cada chamada de tool.
 const brain = () => import("./brain.mjs");
 
-export function fonteDeSkills({ raiz, entrada, chave, agora = Date.now(), aprovar, recusar }) {
+export function fonteDeSkills({ raiz, entrada, chave, agora, relogio = () => agora ?? Date.now(), aprovar, recusar }) {
   const pessoa = pessoaDaEntrada(String(entrada ?? ""));
   // Pendentes desta conversa, desta pessoa, dentro da janela; vazio se a pessoa não é dono.
   const abertas = async () => {
     const { ehDono, filaDe } = await brain();
-    if (!pessoa || typeof chave !== "string" || !chave || !ehDono(raiz, pessoa)) return [];
+    if (!pessoa || !conversaValida(chave, pessoa) || !ehDono(raiz, pessoa)) return [];
+    const agora = relogio();
     const todas = await filaDe(raiz).daConversa({ conversa: chave });
     return todas.filter((p) => p.tipo === "skill" && p.estado === "pendente" && p.conversa === chave && p.pessoa === pessoa
       && Number.isFinite(Date.parse(p.criadaEm)) && agora - Date.parse(p.criadaEm) <= JANELA_SKILL_MS);
@@ -101,29 +104,44 @@ export function fonteDeSkills({ raiz, entrada, chave, agora = Date.now(), aprova
   };
 }
 
-function passosDe(conteudo) {
-  const linhas = String(conteudo ?? "").replace(/\r\n?/g, "\n").split("\n");
-  const ini = linhas.findIndex((l) => /^##\s+Passos\s*$/i.test(l.trim()));
-  if (ini < 0) return [];
+function secoesDe(conteudo) {
+  return String(conteudo ?? "").replace(/\r\n?/g, "\n").split("\n");
+}
+
+// Itens da seção "## Passos" (sem indentação: sublista não vira passo) e os títulos das outras seções.
+function lerSkill(conteudo) {
+  const linhas = secoesDe(conteudo);
   const itens = [];
-  for (const l of linhas.slice(ini + 1)) {
-    if (/^##\s/.test(l)) break;
-    const m = /^\s*(?:\d+[.)]|[-*])\s+(.+)$/.exec(l);
+  const outras = [];
+  let emPassos = false, achou = false;
+  for (const l of linhas) {
+    const h = /^##\s+(.+?)\s*$/.exec(l);
+    if (h) {
+      emPassos = !achou && /^passos$/i.test(h[1]);
+      if (emPassos) achou = true;
+      else { const t = linhaLimpa(h[1], 40); if (t) outras.push(t); }
+      continue;
+    }
+    if (!emPassos) continue;
+    const m = /^ ?(?:\d+[.)]|[-*])\s+(.+)$/.exec(l);
     if (!m) continue;
     const t = linhaLimpa(m[1].replace(/\*\*|`/g, ""), MAX_PASSO);
     if (t) itens.push(t);
-    if (itens.length >= MAX_PASSOS) break;
   }
-  return itens;
+  return { itens, outras };
 }
 
 export function resumoDaSkill(p, { podeAprovar = false } = {}) {
-  const passos = passosDe(p?.conteudo);
+  const { itens, outras } = lerSkill(p?.conteudo);
+  const passos = itens.slice(0, MAX_PASSOS);
+  const mais = itens.length - passos.length;
   return [
     `Skill nova: ${linhaLimpa(p?.nome, 60)}`,
     `Quando usar: ${linhaLimpa(p?.quando)}`,
     "Passos:",
     ...(passos.length ? passos.map((t, i) => `${i + 1}. ${t}`) : ["(sem passos)"]),
+    ...(mais > 0 ? [`(+${mais} ${mais === 1 ? "passo" : "passos"} no texto inteiro)`] : []),
+    ...(outras.length ? [`Outras seções: ${outras.slice(0, 5).join(", ")}${outras.length > 5 ? ", ..." : ""}`] : []),
     podeAprovar
       ? 'Responda sim para guardar (vale para todos os agentes) ou diga o que mudar. Mande "texto inteiro" para ver o SKILL.md.'
       : "Mandei para o dono aprovar.",
@@ -134,12 +152,15 @@ const semAcento = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""
 export function pedeTextoInteiro(texto) {
   if (typeof texto !== "string" || texto.length > 60) return false;
   const t = semAcento(texto).replace(/[.!?\s]+$/g, "").trim();
-  return /^((me )?(manda|mostra|envia|ver) (o )?)?texto inteiro$/.test(t) || /^(me )?(manda|mostra|envia|ver) tudo$/.test(t);
+  return /^((me )?(manda|mostra) (o )?)?texto inteiro$/.test(t) || /^(mostra|ver) tudo$/.test(t);
 }
 
+// O corpo vai com prefixo fixo em cada linha e cabeçalho/fim do código: o que o agente escreveu não imita o bot nem a lista "Qual?".
 export function textoInteiro(p) {
   const t = blocoLimpo(p?.conteudo);
-  return Array.from(t).length > MAX_TEXTO ? cortar(t, MAX_TEXTO) + FIM_DO_CORTE : t;
+  const corte = Array.from(t).length > MAX_TEXTO;
+  const corpo = (corte ? cortar(t, MAX_TEXTO) : t).split("\n").map((l) => `│ ${l}`).join("\n");
+  return `SKILL.md da skill ${linhaLimpa(p?.nome, 60)} (escrito pelo agente):\n${corpo}\nFim do SKILL.md.${corte ? FIM_DO_CORTE : ""}`;
 }
 
 export function notaDasSkills(propostas) {

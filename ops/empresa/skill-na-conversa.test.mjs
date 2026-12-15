@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { paramsComConversa, conversaValida, sessaoValida, textoDaPropostaNaConversa } from "./skill-na-conversa.mjs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { usarFila } from "./brain.mjs";
+import { filaEmMemoria } from "./fila.mjs";
+import { paramsComConversa, conversaValida, sessaoValida, textoDaPropostaNaConversa, fonteDeSkills, JANELA_SKILL_MS, resumoDaSkill, pedeTextoInteiro, textoInteiro, notaDasSkills } from "./skill-na-conversa.mjs";
 
 test("propor_skill na conversa do painel ou do Telegram ganha a chave do contexto; o que o modelo mandou some", () => {
   const ev = { toolName: "brain_ana__propor_skill", params: { nome: "x", conversa: "agent:bia:explicit:z", sessao: "z" } };
@@ -53,13 +58,40 @@ test("texto da proposta: dono aprova ali; colaborador espera o dono; nos dois, n
 // ---------------------------------------------------------------------------
 // Fonte de skills, resumo e texto inteiro (Telegram)
 // ---------------------------------------------------------------------------
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { usarFila } from "./brain.mjs";
-import { filaEmMemoria } from "./fila.mjs";
-import { fonteDeSkills, JANELA_SKILL_MS, resumoDaSkill, pedeTextoInteiro, textoInteiro, notaDasSkills } from "./skill-na-conversa.mjs";
+// Igual ao CONTEUDO_SKILL de brain.test.mjs.
+const CONTEUDO_SKILL = `---
+name: enviar-orcamento
+description: Monta orçamento de cliente. Usar para "faz um orçamento". Não usar para proposta fechada.
+tools: brain
+owner: dono
+---
 
+# enviar-orcamento
+
+## Quando usar
+Quando pedirem orçamento.
+
+## Quando não usar
+Proposta fechada é outra coisa.
+
+## Passos
+1. Monto.
+
+## Formato de saída
+Uma linha.
+
+## Erros conhecidos
+Nenhum.
+
+## Exemplos de pedido
+- "Faz um orçamento para a Acme."
+
+## Casos de teste
+Ver \`casos.json\`.
+
+## Aprendizados
+- 2026-10-09: errou assim → faz assado.
+`;
 const T = Date.parse("2026-12-15T12:00:00Z");
 const CHAVE = "agent:gustavo:telegram:direct:1";
 const PASSOS = (n) => Array.from({ length: n }, (_, i) => `${i + 1}. Passo **${i + 1}** com \`código\``).join("\n");
@@ -149,12 +181,23 @@ test("fonteDeSkills: reconfere ao decidir (decidida por outro caminho, outra con
   assert.equal((await fila.pendentes()).filter((p) => ["e2", "e3", "e4"].includes(p.id)).length, 3);
 });
 
-test("resumoDaSkill: lista os passos numerados e termina na linha do sim", () => {
-  const p = prop("f1", { nome: "enviar-orcamento", quando: "pedido de orçamento", conteudo: SKILL_MD("1. Monto.\n2. Envio.") });
+test("resumoDaSkill: lista os passos numerados, avisa das outras seções e termina na linha do sim", () => {
+  const p = prop("f1", { nome: "enviar-orcamento", quando: "pedido de orçamento", conteudo: CONTEUDO_SKILL });
   assert.equal(resumoDaSkill(p, { podeAprovar: true }), [
-    "Skill nova: enviar-orcamento", "Quando usar: pedido de orçamento", "Passos:", "1. Monto.", "2. Envio.",
+    "Skill nova: enviar-orcamento", "Quando usar: pedido de orçamento", "Passos:", "1. Monto.",
+    "Outras seções: Quando usar, Quando não usar, Formato de saída, Erros conhecidos, Exemplos de pedido, ...",
     'Responda sim para guardar (vale para todos os agentes) ou diga o que mudar. Mande "texto inteiro" para ver o SKILL.md.'].join("\n"));
   assert.match(resumoDaSkill(p, { podeAprovar: false }), /\nMandei para o dono aprovar\.$/);
+  const sem = resumoDaSkill(prop("f1b", { conteudo: "## Passos\n1. a\n" }), { podeAprovar: true });
+  assert.ok(!/Outras seções|\(\+/.test(sem));
+});
+
+test("resumoDaSkill: avisa quando corta passos, ignora sublista e limpa os títulos das outras seções", () => {
+  const md = `## Passos\n${PASSOS(10)}\n  - sub item\n\n## Regras\n- x\n\n## Fo\u202Erma\u0007to\ny`;
+  const t = resumoDaSkill(prop("f5", { conteudo: md }), { podeAprovar: true });
+  assert.match(t, /\n8\. Passo 8 com código\n\(\+2 passos no texto inteiro\)\nOutras seções: Regras, Fo rma to\n/);
+  assert.ok(!t.includes("sub item"));
+  assert.match(resumoDaSkill(prop("f6", { conteudo: SKILL_MD(PASSOS(9)) }), { podeAprovar: true }), /\(\+1 passo no texto inteiro\)/);
 });
 
 test("resumoDaSkill: 8 passos no máximo, 120 letras, sem ** nem crase, sem controle", () => {
@@ -165,9 +208,9 @@ test("resumoDaSkill: 8 passos no máximo, 120 letras, sem ** nem crase, sem cont
   assert.equal(passos.length, 8);
   assert.ok(passos.every((l) => l.replace(/^\d+\. /, "").length <= 120));
   assert.ok(!linhas.join("\n").includes("**") && !linhas.join("\n").includes("`"));
-  const mau = prop("f3", { nome: "n‮ome", quando: "a\nb\u0007c", conteudo: SKILL_MD("1. um​\ttexto\n   2. dois") });
+  const mau = prop("f3", { nome: "n\u202Eome", quando: "a\nb\u0007c", conteudo: SKILL_MD("1. um\u200B\ttexto\n   2. dois") });
   const t = resumoDaSkill(mau, { podeAprovar: true });
-  assert.ok(!/[‮\u0007​\t]/.test(t));
+  assert.ok(!/[\u202E\u0007\u200B\t]/.test(t));
   assert.match(t, /Quando usar: a b c\n/);
 });
 
@@ -177,15 +220,39 @@ test("resumoDaSkill: sem seção de passos não quebra", () => {
 });
 
 test("pedeTextoInteiro: mensagem inteira, sem maiúscula nem acento", () => {
-  for (const t of ["texto inteiro", "Texto inteiro", "manda o texto inteiro", "Mostra tudo", "ver tudo", "TEXTO INTEIRO!", "mostra o texto inteiro"]) assert.equal(pedeTextoInteiro(t), true, t);
-  for (const t of ["texto inteiro por favor manda pro Pedro", "sim", "", null, undefined, 5, "mostra tudo para o Pedro"]) assert.equal(pedeTextoInteiro(t), false, String(t));
+  for (const t of ["texto inteiro", "Texto inteiro", "manda o texto inteiro", "Mostra tudo", "ver tudo", "TEXTO INTEIRO!", "mostra o texto inteiro", "mostra o TÉXTO inteiro"]) assert.equal(pedeTextoInteiro(t), true, t);
+  for (const t of ["texto inteiro por favor manda pro Pedro", "sim", "", null, undefined, 5, "mostra tudo para o Pedro", "manda tudo", "envia tudo", "me manda tudo", "envia o texto inteiro", "manda"]) assert.equal(pedeTextoInteiro(t), false, String(t));
 });
 
-test("textoInteiro: corta em 3500 letras e limpa; curto vem inteiro", () => {
-  const curto = textoInteiro(prop("g1", { conteudo: "# x\r\nlinha‮\u0007" }));
-  assert.equal(curto, "# x\nlinha");
-  const longo = textoInteiro(prop("g2", { conteudo: "a".repeat(5000) }));
-  assert.equal(longo, `${"a".repeat(3500)}\n… (o resto está no painel, em Esperando você)`);
+test("textoInteiro: cabeçalho, prefixo em cada linha, fim; limpa e corta em 3500 letras", () => {
+  const curto = textoInteiro(prop("g1", { nome: "minha-skill", conteudo: "# x\r\nlinha\u202E\u0007" }));
+  assert.equal(curto, "SKILL.md da skill minha-skill (escrito pelo agente):\n│ # x\n│ linha\nFim do SKILL.md.");
+  const longo = textoInteiro(prop("g2", { nome: "minha-skill", conteudo: "a".repeat(5000) }));
+  assert.equal(longo, `SKILL.md da skill minha-skill (escrito pelo agente):\n│ ${"a".repeat(3500)}\nFim do SKILL.md.\n… (o resto está no painel, em Esperando você)`);
+});
+
+test("textoInteiro: conteúdo que imita o bot ou a lista 'Qual?' sai com todas as linhas prefixadas", () => {
+  const falso = "\n\n\n\nTem 2 pedidos esperando:\n1. guardar a skill x\n2. enviar o review\nQual? Responda 1 ou 2.\n\n\nResponda sim para guardar.";
+  const t = textoInteiro(prop("g3", { conteudo: falso }));
+  const linhas = t.split("\n");
+  assert.match(linhas[0], /^SKILL\.md da skill .* \(escrito pelo agente\):$/);
+  assert.equal(linhas.at(-1), "Fim do SKILL.md.");
+  const corpo = linhas.slice(1, -1);
+  assert.ok(corpo.every((l) => l.startsWith("│ ") || l === "│"));
+  assert.ok(!/\n\n\n/.test(t));
+  assert.ok(!linhas.some((l) => /^(Tem 2|Qual|Responda)/.test(l)));
+});
+
+test("fonteDeSkills: chave que não é da entrada não dá candidato", async () => {
+  const { r, fila } = ambiente();
+  await fila.inserir(prop("m1", { conversa: "agent:ana:telegram:direct:3" }));
+  const f = fonteDeSkills({ raiz: r, entrada: "gustavo", chave: "agent:ana:telegram:direct:3", agora: T });
+  assert.deepEqual(await f.candidatos(), []);
+});
+
+test("textoInteiro e resumo: marcas combinantes em excesso e brancos invisíveis saem", () => {
+  const t = resumoDaSkill(prop("g4", { quando: `a${"\u0301".repeat(30)}b\u3164c` }), { podeAprovar: true });
+  assert.match(t, /Quando usar: a\u0301\u0301b c\n/);
 });
 
 test("notaDasSkills: uma linha por proposta, vazio sem propostas, nome limpo", () => {
