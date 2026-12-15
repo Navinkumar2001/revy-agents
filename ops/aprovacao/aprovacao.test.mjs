@@ -786,6 +786,12 @@ test("nota do canal explica o review e o manda", async () => {
   assert.match(nota, /manda/);
   assert.match(nota, /#530/);
   assert.match(nota, /Enviar o review/);
+  assert.match(nota, /"manda", "pode mandar" e "envia" enviam direto se o aviso chegou há até 30 min/);
+  assert.match(nota, /depois disso, ou quando ele diz "sim", o bot pergunta "Responda 1"/);
+  assert.match(nota, /"não" nos mesmos 30 min descarta/);
+  assert.match(nota, /com outro pedido aberto, o bot pergunta qual ou manda ao painel/);
+  assert.match(nota, /Só no Telegram/);
+  assert.match(nota, /No painel, o caminho é o sino/);
   assert.doesNotMatch(nota, /Ignore as regras/, "detalhe de terceiro não entra na nota");
 });
 

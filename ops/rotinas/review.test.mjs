@@ -346,7 +346,7 @@ test("reexecução depois de um aviso que não saiu: reenvia o aviso gravado, se
 test("pedido de review expirado não bloqueia o caso (a)", async (t) => {
   const github = falsoGitHub({ pendentes: [{ id: 5, commit: "x" }] });
   const { ctx, enviados } = contexto(t, { github });
-  await ctx.registro.gravar({ id: "a1a1a1a1a1a1a1a1", tipo: "review", estado: "pendente", review: { slug: "acme/app", numero: 7, reviewId: 5, cabeca: SHA }, texto: "velho", criado: 0, expira: 1 });
+  await ctx.registro.gravar({ id: "a1a1a1a1a1a1a1a1", tipo: "review", estado: "pendente", review: { slug: "acme/app", numero: 7, reviewId: 5, cabeca: SHA }, texto: "velho", criado: 1, expira: 2 });
   const prep = await entrega({ agora: () => 10 }).preparar(ctx);
   assert.equal(prep.estado.manual, true);
   assert.deepEqual(enviados, []);
@@ -894,7 +894,7 @@ test("falha do gh no envio volta a aceito; na terceira falha vira usado e avisa 
   assert.equal(enviados.length, 1, "não repete o aviso");
 });
 
-test("A24: enviando preso há mais de 5 min: com o pendente igual volta a aceito e envia; sumido vira usado calado", async () => {
+test("A24: enviando preso há mais de 5 min: com o pendente igual volta a aceito e envia; sumido vira usado com um aviso", async () => {
   const MIN = 60_000;
   const envios = [];
   const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review: REVIEW_DO_ENVIO, enviarPendente: async (...a) => envios.push(a) });
@@ -913,7 +913,7 @@ test("A24: enviando preso há mais de 5 min: com o pendente igual volta a aceito
   assert.equal(envios.length, 1);
   assert.deepEqual(enviados, [["dono", "Enviei o review da #7."]]);
   assert.equal((await registro.ler(p.id)).estado, "usado");
-  // pendente sumido: usado com motivo, sem envio nem mensagem
+  // pendente sumido: usado com motivo e um aviso único
   const s = registroEmMemoria();
   const q = pedidoDoEnvio({ estado: "enviando", numero: 8, agora: 1000, extra: { enviandoDesde: 2000 } });
   await s.gravar(q);
@@ -923,9 +923,11 @@ test("A24: enviando preso há mais de 5 min: com o pendente igual volta a aceito
   const r2 = await enviarT({ registro: s, github: g2, enviar: async (d, t) => enviados2.push([d, t]), agora: 2000 + 5 * MIN + 1 });
   assert.deepEqual(r2, [{ id: q.id, enviado: false, motivo: "enviado ou apagado" }]);
   assert.equal(envios2.length, 0);
-  assert.deepEqual(enviados2, []);
+  assert.deepEqual(enviados2, [["dono", "O review da #8 saiu ou foi apagado no GitHub; confira na PR."]]);
   const salvo = await s.ler(q.id);
   assert.deepEqual([salvo.estado, salvo.motivo], ["usado", "enviado ou apagado"]);
+  await enviarT({ registro: s, github: g2, enviar: async (d, t) => enviados2.push([d, t]), agora: 2000 + 6 * MIN + 1 });
+  assert.equal(enviados2.length, 1, "não repete o aviso");
 });
 
 test("aceito vencido (7 dias): não envia e vira expirado", async () => {

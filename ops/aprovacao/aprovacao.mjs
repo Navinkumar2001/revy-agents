@@ -657,7 +657,7 @@ export async function notaDosPedidosDeRotina(registro, agente, agora = Date.now(
   const doHook = (r) => `- ${hora(r.criado)}: a rotina${/^[A-Za-z0-9_-]{1,64}$/.test(String(r.cron)) ? ` "${r.cron}"` : ""} pediu para rodar um comando (pergunta enviada no Telegram). Só "sim" ou "não", escritos assim, decidem; com outro pedido aberto, o dono decide no painel, em Esperando você.`;
   const doReview = (r) => {
     const n = Number.isInteger(r.review?.numero) ? r.review.numero : /#(\d+)/.exec(String(r.titulo ?? ""))?.[1];
-    return `- ${hora(r.criado)}: ${r.titulo}${n ? ` (PR #${n})` : ""}. O rascunho do review está pronto no GitHub e espera o dono responder "manda" para ser enviado. "manda" envia o review; "não" descarta o pedido e deixa o rascunho no GitHub.`;
+    return `- ${hora(r.criado)}: ${r.titulo}${n ? ` (PR #${n})` : ""}. O rascunho do review está pronto no GitHub e espera o dono responder. Só no Telegram: "manda", "pode mandar" e "envia" enviam direto se o aviso chegou há até 30 min; depois disso, ou quando ele diz "sim", o bot pergunta "Responda 1"; "não" nos mesmos 30 min descarta e deixa o rascunho no GitHub; com outro pedido aberto, o bot pergunta qual ou manda ao painel. No painel, o caminho é o sino.`;
   };
   const linhas = abertos.map((r) => r.tool === "github__comando" ? doHook(r) : r.tipo === "review" ? doReview(r) : r.tipo === "atrasados"
     ? `- ${hora(r.criado)}: ${r.titulo}. A rotina por evento começou e já havia ${r.n} itens esperando de antes dela. "sim" roda a rotina nesses itens que já esperavam; "não" deixa só os novos.`

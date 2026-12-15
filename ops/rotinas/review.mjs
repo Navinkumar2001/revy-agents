@@ -363,7 +363,10 @@ export async function enviarAceitos({ registro, github, enviar, agora = Date.now
       await registro.trocar({ ...r, estado: "aceito", enviandoDesde: null }, "enviando");
     } else if (situacao === "sumiu") {
       const trocou = await registro.trocar({ ...r, estado: "usado", motivo: "enviado ou apagado", usado: t, enviandoDesde: null }, "enviando");
-      if (trocou) resultados.push({ id: r.id, enviado: false, motivo: "enviado ou apagado" });
+      if (trocou) {
+        await avisar(`O review da #${r.review.numero} saiu ou foi apagado no GitHub; confira na PR.`);
+        resultados.push({ id: r.id, enviado: false, motivo: "enviado ou apagado" });
+      }
     } else {
       const n = r.review.numero;
       const trocou = await registro.trocar({ ...r, estado: "usado", motivo: "rascunho mudou no GitHub", usado: t, enviandoDesde: null }, "enviando");
