@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
-import { acaoDaTarefa, acharBash, acharCloudflared, ehDoServico, ehGatewayOrfao, estado, gerarPlists, comandosLaunchd, plistDoServico, instalar, unitDoServico, gerarUnits, comandosSystemd, montarTarefas, reiniciar, remover, rodar, xmlDaTarefa } from "./servico.mjs";
+import { acaoDaTarefa, acharBash, acharCloudflared, ehDoServico, ehGatewayOrfao, estado, gerarPlists, comandosLaunchd, plistDoServico, instalar, unitDoServico, gerarUnits, comandosSystemd, montarTarefas, reiniciar, remover, rodar, subir, xmlDaTarefa } from "./servico.mjs";
 
 const RAIZ = "C:\\brain";
 const NODE = "C:\\Program Files\\nodejs\\node.exe";
@@ -22,9 +22,10 @@ function sistema(resposta = () => ({})) {
   return { chamadas, executar };
 }
 
-test("sete tarefas: gateway, painel e timer rápido a cada minuto, timer lento a cada 15, vigia a cada 5, resumo e backup diários", () => {
+test("oito tarefas: gateway, painel e timer rápido a cada minuto, timer lento a cada 15, vigia a cada 5, resumo e backup diários, e o WhatsApp pessoal sem gatilho", () => {
   const t = montarTarefas();
-  assert.deepEqual(t.map((x) => x.nome), ["gateway", "painel", "timer", "timer-lento", "vigia", "resumo", "backup"]);
+  assert.deepEqual(t.map((x) => x.nome), ["gateway", "painel", "timer", "timer-lento", "vigia", "resumo", "backup", "whatsapp-pessoal"]);
+  assert.deepEqual([t[7].noLogon, t[7].aCadaMin, t[7].diarioAs], [undefined, undefined, undefined]);
   assert.deepEqual([t[0].noLogon, t[0].aCadaMin, t[0].limiteMin], [true, 1, undefined]);
   assert.deepEqual([t[1].noLogon, t[1].aCadaMin, t[1].limiteMin], [true, 1, undefined]);
   assert.deepEqual([t[2].aCadaMin, t[3].aCadaMin, t[4].aCadaMin], [1, 15, 5]);
@@ -35,12 +36,12 @@ test("sete tarefas: gateway, painel e timer rápido a cada minuto, timer lento a
 });
 
 test("comResumo: false tira o resumo da agenda", () => {
-  assert.deepEqual(montarTarefas({ comResumo: false }).map((x) => x.nome), ["gateway", "painel", "timer", "timer-lento", "vigia", "backup"]);
+  assert.deepEqual(montarTarefas({ comResumo: false }).map((x) => x.nome), ["gateway", "painel", "timer", "timer-lento", "vigia", "backup", "whatsapp-pessoal"]);
 });
 
 test("o túnel só entra quando pedido, logo depois do painel e com o mesmo ritmo", () => {
   const t = montarTarefas({ tunel: true });
-  assert.deepEqual(t.map((x) => x.nome), ["gateway", "painel", "tunel", "timer", "timer-lento", "vigia", "resumo", "backup"]);
+  assert.deepEqual(t.map((x) => x.nome), ["gateway", "painel", "tunel", "timer", "timer-lento", "vigia", "resumo", "backup", "whatsapp-pessoal"]);
   assert.deepEqual([t[2].noLogon, t[2].aCadaMin, t[2].limiteMin], [true, 1, undefined]);
 });
 
@@ -86,20 +87,22 @@ test("--dry-run não grava nem registra: só pergunta o usuário e devolve os co
   const r = instalar({ raiz: RAIZ, seco: true, node: NODE, ambiente: AMBIENTE, plataforma: "win32", existe: () => true, executar: s.executar });
   assert.deepEqual(s.chamadas, [["whoami"]]);
   assert.equal(r.usuario, "maquina\\dono");
-  assert.equal(r.passos.length, 11);
+  assert.equal(r.passos.length, 12);
   assert.match(r.passos[0].linha, /^schtasks \/Create \/TN brain-gateway \/XML .*gateway\.xml" \/F$/);
-  assert.equal(r.passos[8].linha, "schtasks /Run /TN brain-gateway");
-  assert.equal(r.passos[9].linha, "schtasks /Run /TN brain-painel");
-  assert.equal(r.passos[10].linha, "schtasks /Run /TN brain-tunel");
-  assert.deepEqual(Object.keys(r.xmls), ["gateway", "painel", "tunel", "timer", "timer-lento", "vigia", "resumo", "backup"]);
+  assert.equal(r.passos[9].linha, "schtasks /Run /TN brain-gateway");
+  assert.equal(r.passos[10].linha, "schtasks /Run /TN brain-painel");
+  assert.equal(r.passos[11].linha, "schtasks /Run /TN brain-tunel");
+  assert.deepEqual(Object.keys(r.xmls), ["gateway", "painel", "tunel", "timer", "timer-lento", "vigia", "resumo", "backup", "whatsapp-pessoal"]);
   assert.deepEqual(r.avisos, []);
 });
 
-test("instalar grava cada XML em UTF-16 com BOM, registra as sete e sobe gateway, painel e túnel", () => {
+test("instalar grava cada XML em UTF-16 com BOM, registra as oito e sobe gateway, painel e túnel", () => {
   const pasta = mkdtempSync(join(tmpdir(), "servico-"));
   const s = sistema();
   instalar({ raiz: RAIZ, node: NODE, ambiente: AMBIENTE, plataforma: "win32", existe: () => true, executar: s.executar, pastaDosXml: pasta, horarios: { backup: "03:00" } });
-  assert.deepEqual(readdirSync(pasta).sort(), ["backup.xml", "gateway.xml", "painel.xml", "resumo.xml", "timer-lento.xml", "timer.xml", "tunel.xml", "vigia.xml"]);
+  assert.deepEqual(readdirSync(pasta).sort(), ["backup.xml", "gateway.xml", "painel.xml", "resumo.xml", "timer-lento.xml", "timer.xml", "tunel.xml", "vigia.xml", "whatsapp-pessoal.xml"]);
+  // Sem gatilho: só o painel e o timer a disparam.
+  assert.match(readFileSync(join(pasta, "whatsapp-pessoal.xml")).toString("utf16le"), /<Triggers>\s*<\/Triggers>/);
   const bytes = readFileSync(join(pasta, "backup.xml"));
   assert.deepEqual([bytes[0], bytes[1]], [0xff, 0xfe]);
   assert.match(bytes.toString("utf16le"), /T03:00:00/);
@@ -113,6 +116,7 @@ test("instalar grava cada XML em UTF-16 com BOM, registra as sete e sobe gateway
     "schtasks /Create /TN brain-vigia",
     "schtasks /Create /TN brain-resumo",
     "schtasks /Create /TN brain-backup",
+    "schtasks /Create /TN brain-whatsapp-pessoal",
     "schtasks /Run /TN brain-gateway",
     "schtasks /Run /TN brain-painel",
     "schtasks /Run /TN brain-tunel",
@@ -124,7 +128,7 @@ test("sem o config.yml do cloudflared o túnel fica de fora", () => {
   const casa = "C:\\Users\\dono";
   const existe = (p) => p !== join(casa, ".cloudflared", "config.yml");
   const r = instalar({ raiz: RAIZ, seco: true, node: NODE, ambiente: AMBIENTE, plataforma: "win32", existe, executar: sistema().executar, casa });
-  assert.deepEqual(Object.keys(r.xmls), ["gateway", "painel", "timer", "timer-lento", "vigia", "resumo", "backup"]);
+  assert.deepEqual(Object.keys(r.xmls), ["gateway", "painel", "timer", "timer-lento", "vigia", "resumo", "backup", "whatsapp-pessoal"]);
   assert.equal(r.passos.at(-1).linha, "schtasks /Run /TN brain-painel");
 });
 
@@ -163,12 +167,12 @@ test("avisa quando falta o .env ou o Git Bash, e recusa fora do Windows", () => 
 test("remover para e apaga cada tarefa; com --dry-run só lista", () => {
   const s = sistema((comando, args) => (args.includes("brain-resumo") ? { status: 1 } : {}));
   const r = remover({ raiz: RAIZ, plataforma: "win32", executar: s.executar });
-  assert.equal(s.chamadas.length, 16);
+  assert.equal(s.chamadas.length, 18);
   assert.deepEqual(s.chamadas[0], ["schtasks", "/End", "/TN", "brain-gateway"]);
   assert.deepEqual(s.chamadas[1], ["schtasks", "/Delete", "/TN", "brain-gateway", "/F"]);
   assert.equal(r.passos.find((p) => p.nome === "resumo").status, 1);
   const seco = sistema();
-  assert.equal(remover({ raiz: RAIZ, seco: true, plataforma: "win32", executar: seco.executar }).passos.length, 16);
+  assert.equal(remover({ raiz: RAIZ, seco: true, plataforma: "win32", executar: seco.executar }).passos.length, 18);
   assert.deepEqual(seco.chamadas, []);
 });
 
@@ -353,11 +357,15 @@ test("plists do macOS: gerarPlists escreve os arquivos e os comandos tiram o gat
   const raiz = mkdtempSync(join(tmpdir(), "brain-plists-"));
   const feitos = gerarPlists({ raiz, motor: raiz, node: "/n/node" });
   assert.deepEqual(readdirSync(join(raiz, "estado", "launchd")).sort(), feitos.map((f) => `${f.label}.plist`).sort());
-  assert.equal(feitos.length, 7);
+  assert.equal(feitos.length, 8);
   assert.match(readFileSync(feitos[0].arquivo, "utf8"), /dev\.brain\.gateway/);
   const cmds = comandosLaunchd(feitos, { uid: 501 });
   assert.equal(cmds[0], "launchctl bootout gui/501/ai.openclaw.gateway");
-  assert.equal(cmds.filter((c) => c.startsWith("launchctl bootstrap gui/501")).length, 7);
+  assert.equal(cmds.filter((c) => c.startsWith("launchctl bootstrap gui/501")).length, 8);
+  // O do WhatsApp pessoal não sobe ao carregar nem volta sozinho: quem liga é o painel ou o timer.
+  const wpp = readFileSync(feitos.find((f) => f.nome === "whatsapp-pessoal").arquivo, "utf8");
+  assert.match(wpp, /<key>RunAtLoad<\/key>\n\t<false\/>/);
+  assert.doesNotMatch(wpp, /KeepAlive|StartInterval|StartCalendarInterval/);
   assert.ok(cmds.includes("launchctl bootout gui/501/dev.brain.painel"));
 });
 
@@ -579,4 +587,17 @@ test("Windows: as tarefas levam o prefixo do cliente (config/cliente.json > pref
   assert.match(r.passos[0].linha, /^schtasks \/Create \/TN elio-gateway /);
   assert.ok(r.passos.every((p) => !/\/TN brain-/.test(p.linha)));
   assert.deepEqual(remover({ raiz, seco: true, plataforma: "win32", executar: s.executar }).passos[0].linha, "schtasks /End /TN elio-gateway");
+});
+
+test("WhatsApp pessoal: unit sem [Install] e que só volta se cair com erro; subir não mata o que já roda", () => {
+  const { service, timer } = unitDoServico("whatsapp-pessoal", { ...UNIT, casa: "/h" });
+  assert.equal(timer, null);
+  assert.match(service, /ops\/operacao\/servico\.mjs rodar whatsapp-pessoal/);
+  assert.match(service, /Restart=on-failure\n/);
+  assert.doesNotMatch(service, /\[Install\]|Restart=always/);
+  const chamadas = [];
+  const executar = (c, a) => (chamadas.push([c, ...a].join(" ")), { status: 0 });
+  for (const plataforma of ["linux", "darwin", "win32"]) assert.equal(subir("whatsapp-pessoal", { raiz: RAIZ, plataforma, executar, uid: 501 }), true);
+  assert.deepEqual(chamadas, ["systemctl --user start brain-whatsapp-pessoal.service", "launchctl kickstart gui/501/dev.brain.whatsapp-pessoal", "schtasks /Run /TN brain-whatsapp-pessoal"]);
+  assert.throws(() => subir("outro", { raiz: RAIZ, executar }), /serviço desconhecido/);
 });

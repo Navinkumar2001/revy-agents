@@ -18,6 +18,8 @@
 //   resumo    uma vez por dia (padrão 08:00)
 //   backup    uma vez por dia (padrão 02:30); PC desligado na hora, roda quando ligar
 //   deploy    só no Linux (VPS), a cada minuto: puxa a main e reinicia só o que mudou (ops/operacao/deploy.mjs)
+//   whatsapp-pessoal  sem agenda própria: o painel o liga quando alguém conecta o próprio WhatsApp e o timer o religa
+//             (`subir`) enquanto houver alguém conectado; sem ninguém, ele sai sozinho e não custa nada
 //
 // As tarefas rodam na sessão do usuário que instalou, sem senha guardada: só existem
 // com ele logado. Para o PC voltar sozinho depois de uma queda de luz, ligue o logon
@@ -74,10 +76,11 @@ const SERVICOS = {
   resumo: { args: ["ops/operacao/vigia.mjs", "resumo"] },
   backup: { args: ["ops/operacao/backup.mjs"] },
   deploy: { args: ["ops/operacao/deploy.mjs"] },
+  "whatsapp-pessoal": { args: ["ops/conexoes/whatsapp-pessoal/servico.mjs"] },
 };
 
 // O que roda numa instalação local (o PC de quem não tem VPS): sem túnel, sem resumo e sem backup.
-export const CONJUNTO_LOCAL = Object.freeze(["gateway", "painel", "timer", "timer-lento", "vigia"]);
+export const CONJUNTO_LOCAL = Object.freeze(["gateway", "painel", "timer", "timer-lento", "vigia", "whatsapp-pessoal"]);
 
 // Quando cada um roda. Não depende do sistema: quem traduz para o agendador é xmlDaTarefa.
 // `limiteMin` mata a rodada travada, que com "ignorar a nova" seguraria todas as seguintes.
@@ -92,6 +95,8 @@ export function montarTarefas({ backup = "02:30", resumo = "08:00", tunel = fals
     { nome: "vigia", descricao: "Confere o gateway, o timer e o backup; alerta no Telegram (ou por email).", aCadaMin: 5, limiteMin: 10 },
     ...(comResumo ? [{ nome: "resumo", descricao: "Resumo do dia no Telegram (ou por email).", diarioAs: resumo, limiteMin: 10 }] : []),
     { nome: "backup", descricao: "Backup noturno da pasta de estado do OpenClaw.", diarioAs: backup, limiteMin: 60 },
+    // Sem gatilho: quem dispara é o painel ou o timer.
+    { nome: "whatsapp-pessoal", descricao: "WhatsApp pessoal: só roda com alguém conectado; o painel e o timer o ligam." },
   ];
   return local ? tarefas.filter((t) => CONJUNTO_LOCAL.includes(t.nome)) : tarefas;
 }
@@ -342,6 +347,7 @@ const SERVICOS_MAC = {
   vigia: { rodar: "vigia", intervalo: 300 },
   "vigia-resumo": { rodar: "resumo", diarioAs: "21:00" },
   backup: { rodar: "backup", diarioAs: "02:30" },
+  "whatsapp-pessoal": { rodar: "whatsapp-pessoal", sobDemanda: true },
 };
 const ANTIGO_MAC = "ai.openclaw.gateway";
 
@@ -357,7 +363,7 @@ export function plistDoServico(nome, { raiz, motor = raizDoMotor(), node = proce
   const args = [node, envFile, join(motor, "ops", "operacao", "servico.mjs"), "rodar", def.rodar];
   const path = [dirname(node), ...pathBase.split(":")].filter((p, i, t) => p && t.indexOf(p) === i).join(":");
   const chave = (k, v) => `\t<key>${k}</key>\n\t${v}\n`;
-  const quando = def.keepAlive ? chave("RunAtLoad", "<true/>") + chave("KeepAlive", "<true/>") + chave("ThrottleInterval", "<integer>10</integer>")
+  const quando = def.sobDemanda ? chave("RunAtLoad", "<false/>") : def.keepAlive ? chave("RunAtLoad", "<true/>") + chave("KeepAlive", "<true/>") + chave("ThrottleInterval", "<integer>10</integer>")
     : def.intervalo ? chave("StartInterval", `<integer>${def.intervalo}</integer>`)
     : chave("StartCalendarInterval", `<dict>\n\t\t<key>Hour</key>\n\t\t<integer>${Number(hora.slice(0, 2))}</integer>\n\t\t<key>Minute</key>\n\t\t<integer>${Number(hora.slice(3))}</integer>\n\t</dict>`);
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -411,6 +417,8 @@ const UNITS = {
   resumo: { diarioAs: "08:00", limiteMin: 10, descricao: "Resumo do dia" },
   backup: { diarioAs: "02:30", limiteMin: 60, descricao: "Backup noturno da pasta de estado do OpenClaw" },
   deploy: { cada: "1min", limiteMin: 25, descricao: "Deploy automático: o que entra na main sobe sozinho (ops/operacao/deploy.mjs)" },
+  // De pé só com alguém conectado: sem [Install], não sobe no boot (o timer o liga) e só volta sozinho se cair com erro.
+  "whatsapp-pessoal": { sempre: true, sobDemanda: true, descricao: "WhatsApp pessoal (só com alguém conectado)" },
 };
 
 // % e $ têm sentido próprio no systemd; espaço pede aspas no ExecStart.
@@ -494,7 +502,7 @@ ${ambientePath}
 ${ambienteDasRaizes(motor, workspace)}
 WorkingDirectory=${paraUnit(barra(workspace))}
 ExecStart=${exec}
-${def.sempre ? "Restart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target" : `TimeoutStartSec=${def.limiteMin}min`}
+${def.sobDemanda ? "Restart=on-failure\nRestartSec=10" : def.sempre ? "Restart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target" : `TimeoutStartSec=${def.limiteMin}min`}
 `;
   if (def.sempre) return { service, timer: null };
   const quando = def.cada ? `OnBootSec=1min\nOnUnitActiveSec=${def.cada}` : `OnCalendar=*-*-* ${def.diarioAs} America/Sao_Paulo`;
@@ -651,6 +659,16 @@ export function reiniciar(nomes = [], { raiz: raizDada, plataforma = process.pla
     mortos,
     subiu: executar("schtasks", ["/Run", "/TN", UNIT_PREFIXO(raiz) + nome]).status === 0,
   }));
+}
+
+// Liga um serviço sem matar o que já roda: o systemd e o launchd não sobem o segundo, e a tarefa do Windows ignora a
+// nova rodada com uma de pé. É como o timer e o painel ligam o WhatsApp pessoal.
+export function subir(nome, { raiz = raizDoWorkspace(), plataforma = process.platform, executar = executarDeVerdade, uid = process.getuid?.() ?? 501 } = {}) {
+  exigirServicos([nome]);
+  const [comando, args] = plataforma === "linux" ? ["systemctl", ["--user", "start", `${UNIT_PREFIXO(raiz)}${nome}.service`]]
+    : plataforma === "darwin" ? ["launchctl", ["kickstart", `gui/${uid}/${LABEL_MAC(raiz)}${nome}`]]
+    : ["schtasks", ["/Run", "/TN", UNIT_PREFIXO(raiz) + nome]];
+  return executar(comando, args).status === 0;
 }
 
 // ---- Instalação local no Windows: parar tudo para trocar arquivos ----
@@ -865,7 +883,8 @@ function instalarLinux({ raiz, motor, node, seco, executar, casa }) {
       gravarAtomico(join(pasta, `${UNIT_PREFIXO(raiz)}${nome}.service`), u.service);
       if (u.timer) gravarAtomico(join(pasta, `${UNIT_PREFIXO(raiz)}${nome}.timer`), u.timer);
     }
-    ligar.push(unidadeLigada(raiz, nome, u));
+    // O sob demanda não se liga: o painel e o timer o sobem quando alguém conecta.
+    if (!UNITS[nome].sobDemanda) ligar.push(unidadeLigada(raiz, nome, u));
   }
   const comandos = [["--user", "daemon-reload"], ...ligar.map((u) => ["--user", "enable", "--now", u])];
   for (const args of comandos) {
@@ -882,7 +901,7 @@ function removerLinux({ raiz, seco, executar, casa }) {
   const pasta = pastaUnits(casa);
   const unidades = CONJUNTO_LOCAL.map((nome) => ({ nome, ...unitDoServico(nome, { workspace: raiz }) }));
   for (const u of unidades) {
-    const args = ["--user", "disable", "--now", unidadeLigada(raiz, u.nome, u)];
+    const args = UNITS[u.nome].sobDemanda ? ["--user", "stop", unidadeLigada(raiz, u.nome, u)] : ["--user", "disable", "--now", unidadeLigada(raiz, u.nome, u)];
     const passo = { nome: u.nome, linha: linhaCmd("systemctl", args) };
     if (!seco) passo.status = executar("systemctl", args).status;
     passos.push(passo);

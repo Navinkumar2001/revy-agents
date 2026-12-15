@@ -113,7 +113,7 @@ test("com senha: registra os serviços, espera a saúde e imprime a URL e o cone
   assert.ok(linhas.includes("OpenClaw 2026.9.6: em dia"));
   assert.ok(linhas.includes(".env: nada a gerar"));
   assert.deepEqual(linhas.slice(-5), [
-    "serviços: revy-gateway, revy-painel, revy-timer, revy-timer-lento, revy-vigia",
+    "serviços: revy-gateway, revy-painel, revy-timer, revy-timer-lento, revy-vigia, revy-whatsapp-pessoal",
     "aviso: o gateway não subiu agora",
     "esperando o gateway ficar pronto (leva de 1 a 2 minutos)...",
     "pronto: painel em http://127.0.0.1:8787 (usuário ana)",
