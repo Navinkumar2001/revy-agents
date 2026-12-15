@@ -3,7 +3,8 @@
 //
 // pegarRapido(url, aoAtualizar) devolve uma Response, como o fetch:
 // - com guardado: a guardada, na hora (marcada com `guardada = true`). A da rede chega depois e, se o corpo ou o status
-//   mudou, vai para aoAtualizar(resposta), que a página trata como trataria a primeira.
+//   mudou, vai para aoAtualizar(resposta), que a página trata como trataria a primeira. Quem precisa saber quando a rede
+//   respondeu (mudando ou não) tem `resposta.rede`: a promessa da Response da rede (null sem rede).
 // - sem guardado (ou rota fora da lista): a da rede, como sempre.
 // Só guarda resposta 200 e só das rotas de LEITURAS. Rota fora da lista vai direto à rede (QR, andamento, esperar,
 // segredo, conversa, o que muda a cada segundo).
@@ -13,13 +14,17 @@
 // página (ou lê /api/agente se nenhuma trouxe). Assim o POST nunca leva um csrf velho (o csrf muda quando o painel reinicia).
 //
 // Pessoa: o cache leva no nome a marca da sessão (cookie painel_vista, que o servidor põe no login e tira no /sair).
-// Sem marca, nada é lido nem guardado; marca nova apaga o guardado das outras. 401 apaga tudo (a sessão acabou).
+// Sem marca, nada é lido nem guardado; marca nova apaga o guardado das outras. 401 apaga tudo (a sessão acabou) e leva
+// ao /entrar.
 
 // As leituras que podem abrir do guardado (caminho exato; a query entra na chave do cache).
+// Quem usa: Equipe (agente, agentes, aprovacoes/pendentes, esteira/esperando), Configurar (agentes, agentes/opcoes,
+// rotinas, pessoas, agentes/telegram), Memória (perfil/memoria), Conexões (agentes, estado), Mapa (estado), Perfil
+// (perfil, estado, perfil/uso), Quadro (esteira/cards, esteira/vps, agentes) e o menu de toda página (perfil).
 export const LEITURAS = new Set([
   '/api/agente', '/api/agentes', '/api/agentes/opcoes', '/api/agentes/telegram', '/api/rotinas', '/api/pessoas',
   '/api/aprovacoes/pendentes', '/api/esteira/esperando', '/api/esteira/cards', '/api/esteira/vps',
-  '/api/perfil', '/api/perfil/memoria', '/api/perfil/uso', '/api/estado', '/api/projetos', '/api/skills',
+  '/api/perfil', '/api/perfil/memoria', '/api/perfil/uso', '/api/estado',
 ]);
 const VERSAO = 'painel-v1', PAGINAS = `${VERSAO}-paginas`, DADOS = `${VERSAO}-dados-`;
 
@@ -92,7 +97,8 @@ export async function pegarRapido(url, aoAtualizar = () => {}) {
   const guardada = cache ? await cache.match(chave).then((r) => r?.text()).catch(() => null) : null;
   // Guarda (200) ou esquece (401: sessão acabou; outro erro: só esta rota). Devolve o corpo guardável.
   const anotar = async (n) => {
-    if (n.status === 401) { await esquecerTudo(); return null; }
+    // A página pode ter aberto do guardado (o service worker não esperou o servidor dizer que a sessão acabou): vai ao login.
+    if (n.status === 401) { await esquecerTudo(); globalThis.location?.assign?.('/entrar'); return null; }
     if (n.status !== 200) { await cache?.delete(chave); return null; }
     const limpo = semCsrf(n.texto);
     if (cache && limpo !== null) await cache.put(chave, new Response(limpo, { headers: { 'content-type': 'application/json; charset=utf-8' } })).catch(() => {});
@@ -103,11 +109,14 @@ export async function pegarRapido(url, aoAtualizar = () => {}) {
     anotar(n).catch(() => {});
     return comoResposta(n);
   }
-  rede.then(async (n) => {
+  const chegou = rede.then(async (n) => {
     const limpo = await anotar(n);
     if (n.status !== 200 || limpo !== guardada) aoAtualizar(comoResposta(n));
-  }).catch(() => { /* sem rede: fica o guardado */ });
-  return comoResposta({ status: 200, texto: guardada }, true);
+    return comoResposta(n);
+  }).catch(() => null); // sem rede: fica o guardado
+  const r = comoResposta({ status: 200, texto: guardada }, true);
+  Object.defineProperty(r, 'rede', { value: chegou });
+  return r;
 }
 
 // O service worker (sw.js) guarda as páginas e os arquivos com `?v=`. Registrar não pede permissão nenhuma.

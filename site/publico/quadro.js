@@ -1,6 +1,7 @@
 // Quadro do Desenvolvedor: os cards de /api/esteira/cards em três raias iguais (mais a dos terminados, sob pedido) (quem age agora), a linha "Também rodando" e a releitura a cada 10 s.
 // Estados e etapas com nome de dono (Plano para aprovar, Fazer...); os ids da esteira ficam só no código.
 import { ondeDoCard, rotuloDaEtapa } from './esteira-conversa.mjs';
+import { pegarRapido } from './pegar-rapido.mjs';
 // Título, repo, conta e motivo (que pode ter saída de comando) são texto de fora: entram sempre por textContent, nunca por innerHTML.
 const COLUNAS = [
   { id: 'voce', nome: 'Com você', vazio: 'Nada esperando você.' },
@@ -135,20 +136,25 @@ function lerOutros(v) {
   return { itens };
 }
 
-async function pegar(url) {
-  const r = await fetch(url, { cache: 'no-store' });
+async function pegar(url, aoAtualizar) {
+  return lerResposta(await (aoAtualizar ? pegarRapido(url, (r) => lerResposta(r).then(aoAtualizar, () => {})) : fetch(url, { cache: 'no-store' })));
+}
+async function lerResposta(r) {
   if (r.status === 404) throw Object.assign(new Error('O Desenvolvedor está desligado neste painel.'), { desligado: true });
   if (!r.ok) throw new Error(`O painel respondeu ${r.status}.`);
   return r.json();
 }
 
 let lendo = false;
-async function ler() {
+// `guardado`: a primeira leitura abre do que o navegador guardou (pegar-rapido.mjs) e o quadro da rede redesenha por trás;
+// as releituras de 10 s vão sempre à rede.
+async function ler(guardado = false) {
   if (lendo) return; lendo = true;
+  const novo = guardado && ((f) => (d) => { f(d); desenhar(); });
   try {
     const [c, v] = await Promise.all([
-      pegar('/api/esteira/cards' + (agente ? `?agente=${encodeURIComponent(agente)}` : '')),
-      pegar('/api/esteira/vps').catch(() => null),
+      pegar('/api/esteira/cards' + (agente ? `?agente=${encodeURIComponent(agente)}` : ''), novo && novo((d) => { cards = Array.isArray(d.cards) ? d.cards : []; })),
+      pegar('/api/esteira/vps', novo && novo((d) => { outros = lerOutros(d); })).catch(() => null),
     ]);
     cards = Array.isArray(c.cards) ? c.cards : [];
     outros = lerOutros(v);
@@ -173,14 +179,15 @@ addEventListener('pageshow', (e) => { if (e.persisted && !document.hidden) { ler
 $('terminados-botao').addEventListener('click', () => { terminadosAberto = !terminadosAberto; desenhar(); });
 $('quadro-tentar').addEventListener('click', () => ler());
 
+// O nome do agente e os cards saem juntos (antes, o quadro esperava o agente para só então pedir os cards).
 (async () => {
-  if (agente) {
-    $('quadro-voltar').href = `/conversa?agente=${encodeURIComponent(agente)}`;
-    try {
-      const a = (await pegar(`/api/agentes?id=${encodeURIComponent(agente)}`)).agentes?.[0];
-      if (a?.nome) document.title = `Quadro · ${a.nome}`;
-      const v = a?.esteira?.freios?.voltas; if (Number.isInteger(v) && v > 0) maxVoltas = v;
-    } catch { /* o quadro vale sem o nome e com as 5 voltas do padrão */ }
-  }
-  await ler(); agendar();
+  const doAgente = (d) => {
+    const a = d.agentes?.[0];
+    if (a?.nome) document.title = `Quadro · ${a.nome}`;
+    const v = a?.esteira?.freios?.voltas; if (Number.isInteger(v) && v > 0) maxVoltas = v;
+  };
+  const comNome = (d) => { doAgente(d); if (cards) desenhar(); }; // as voltas entram no desenho: redesenha se o quadro já está na tela
+  const nome = agente ? pegar(`/api/agentes?id=${encodeURIComponent(agente)}`, comNome).then(comNome).catch(() => { /* o quadro vale sem o nome e com as 5 voltas do padrão */ }) : null;
+  if (agente) $('quadro-voltar').href = `/conversa?agente=${encodeURIComponent(agente)}`;
+  await Promise.all([nome, ler(true)]); agendar();
 })();

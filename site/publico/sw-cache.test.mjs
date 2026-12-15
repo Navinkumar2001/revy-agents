@@ -106,7 +106,7 @@ test('página: 302 (sessão acabou), 401 e 403 nunca ficam guardados e apagam p�
   }
 });
 
-test('arquivo com ?v=: guardado para sempre se o servidor mandou guardar; versão velha não entra; uma versão por arquivo', async () => {
+test('arquivo com ?v=: guardado para sempre se o servidor mandou guardar; versão velha não entra; até três versões por arquivo', async () => {
   const caches = cachesFalsos();
   let chamadas = 0;
   const atual = async () => { chamadas++; return resposta('novo', { cacheControl: 'private, max-age=31536000, immutable' }); };
@@ -115,7 +115,10 @@ test('arquivo com ?v=: guardado para sempre se o servidor mandou guardar; versã
   assert.equal(await (await responder(a1, caches, atual)).text(), 'novo');
   assert.equal(chamadas, 1, 'a segunda vem do guardado');
   await responder(a2, caches, atual);
-  assert.deepEqual(caches.urls(pc.ARQUIVOS), [ORIGEM + '/a.js?v=222222222222'], 'a versão velha saiu');
+  await responder(pedido('/a.js?v=333333333330'), caches, atual);
+  assert.equal(caches.urls(pc.ARQUIVOS).length, 3, 'a página guardada de antes do deploy ainda abre o módulo dela');
+  await responder(pedido('/a.js?v=444444444440'), caches, atual);
+  assert.deepEqual(caches.urls(pc.ARQUIVOS), ['/a.js?v=222222222222', '/a.js?v=333333333330', '/a.js?v=444444444440'].map((e) => ORIGEM + e), 'a mais velha saiu');
   // Versão que não é a atual sai no-store do servidor: não fica.
   await responder(pedido('/b.js?v=333333333333'), caches, async () => resposta('b'));
   assert.equal(caches.urls(pc.ARQUIVOS).includes(ORIGEM + '/b.js?v=333333333333'), false);

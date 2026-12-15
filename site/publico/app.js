@@ -6,6 +6,7 @@ import { criarLigarApp } from './ligar-app.mjs';
 import { criarContasDoApp } from './contas-app.mjs';
 import { avatarHtml, ajustarAvatares } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
+import { pegarRapido } from './pegar-rapido.mjs';
 
 const $ = id => document.getElementById(id);
 let estado, selecionado = null, secao = null, anterior = new Set(), ocupado = false, assinatura = '';
@@ -461,10 +462,21 @@ function render(novos) {
   $('dados-avisos').hidden=!estado.avisos.length;
   $('dados-avisos').textContent='Alguns dados locais estão indisponíveis. Confira os arquivos de configuração.';
 }
-async function atualizar() {
+// Lê o estado e redesenha se mudou. `primeira`: a abertura da página, que vem do guardado (pegar-rapido.mjs) e recebe o
+// estado da rede por trás; as releituras (a cada 5 s, o botão Atualizar) vão sempre à rede.
+async function atualizar(primeira=false) {
   if(ocupado)return;ocupado=true;$('atualizar').disabled=true;
   try {
-    const resposta=await fetch('/api/estado',{cache:'no-store'});if(resposta.status===401){location.href='/entrar';return;}if(!resposta.ok)throw new Error();
+    const resposta=primeira===true?await pegarRapido('/api/estado',r=>receber(r).catch(()=>{})):await fetch('/api/estado',{cache:'no-store'});
+    await receber(resposta);
+  } catch {
+    $('erro').textContent='Não foi possível atualizar. Confira se o servidor está aberto e tente novamente.';$('erro').hidden=false;
+    $('atualizacao').textContent=estado?'Exibindo a última leitura':'Leitura indisponível';
+    if(!estado&&secao)$('secao-resumo').textContent='Leitura indisponível.';
+  } finally {ocupado=false;$('atualizar').disabled=false;}
+}
+async function receber(resposta) {
+    if(resposta.status===401){location.href='/entrar';return;}if(!resposta.ok)throw new Error();
     const novo=await resposta.json(),chave=e=>JSON.stringify(e);
     const novas=estado?novo.atividade.filter(e=>!anterior.has(chave(e))):[];
     // A hora da leitura do uso muda a cada pedido: fora da assinatura, senão a seção aberta redesenharia a cada 5 s.
@@ -473,13 +485,8 @@ async function atualizar() {
     if(assinatura!==proximaAssinatura){assinatura=proximaAssinatura;render(novas);}
     $('erro').hidden=true;
     $('atualizacao').textContent='Atualizado às '+new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}).format(new Date(estado.atualizadoEm));
-  } catch {
-    $('erro').textContent='Não foi possível atualizar. Confira se o servidor está aberto e tente novamente.';$('erro').hidden=false;
-    $('atualizacao').textContent=estado?'Exibindo a última leitura':'Leitura indisponível';
-    if(!estado&&secao)$('secao-resumo').textContent='Leitura indisponível.';
-  } finally {ocupado=false;$('atualizar').disabled=false;}
 }
-$('atualizar').addEventListener('click',atualizar);
+$('atualizar').addEventListener('click',()=>atualizar());
 $('limpar').addEventListener('click',()=>limparSelecao());
 $('fechar-painel').addEventListener('click',()=>abrirSecao(null));
 // No trilho as seções são links (/#skills): aqui abrem sem sair da página; Conversa navega.
@@ -514,4 +521,4 @@ function voltaDoLogin() {
   if(!q.has('fonte')&&!q.has('fonte_erro'))return;
   history.replaceState(null,'','/mapa');abrirSecao('conexoes',true);(adicionar??=criarAdicionar()).retornar(q.get('fonte'));
 }
-abrirDoEndereco();delete document.documentElement.dataset.secao;atualizar().then(voltaDoLogin);setInterval(()=>{if(!document.hidden)atualizar();},5000);
+abrirDoEndereco();delete document.documentElement.dataset.secao;atualizar(true).then(voltaDoLogin);setInterval(()=>{if(!document.hidden)atualizar();},5000);

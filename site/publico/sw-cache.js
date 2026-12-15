@@ -5,7 +5,7 @@
 // - painel-v1-paginas: o HTML das páginas do painel. Abre do guardado na hora e busca o novo por trás (stale-while-
 //   revalidate). Só guarda resposta 200; 302 (sessão acabou), 401 e 403 apagam as páginas e os dados guardados.
 // - painel-v1-arquivos: JS, CSS, imagem e fonte com `?v=`. O endereço muda quando o conteúdo muda, então o guardado vale
-//   para sempre (cache-first). Só guarda o que o servidor mandou guardar (immutable), e uma versão por arquivo.
+//   para sempre (cache-first). Só guarda o que o servidor mandou guardar (immutable), e até três versões por arquivo.
 // - painel-v1-dados-<sessão>: as leituras de /api que a página pede por pegar-rapido.mjs. Quem mexe nele é a página;
 //   aqui ele só é apagado (no /entrar, no /sair e quando a sessão cai).
 (function (escopo) {
@@ -14,6 +14,7 @@
   // As páginas do painel (PAGINAS em site/servidor/server.mjs; sw-cache.test.mjs confere que as listas batem).
   const PAGINAS = ['/', '/mapa', '/conexoes', '/perfil', '/memoria', '/projetos', '/pessoas', '/skill', '/conversa', '/vps', '/whatsapp', '/rotinas', '/quadro', '/agentes/novo', '/agente'];
   const VERSIONADO = /^[0-9a-f]{12}$/;
+  const VERSOES_POR_ARQUIVO = 3;
 
   // O que fazer com um pedido: 'pagina', 'arquivo', 'saida' (entrar ou sair: apaga o guardado) ou null (deixa passar).
   function tipo(pedido, origem) {
@@ -54,9 +55,12 @@
     const r = await fetch(pedido);
     if (r.ok && /immutable/.test(r.headers.get('cache-control') ?? '')) {
       const url = new URL(pedido.url);
-      // Uma versão por arquivo: a velha sai quando a nova entra.
-      for (const velho of await cache.keys()) if (new URL(velho.url).pathname === url.pathname && velho.url !== pedido.url) await cache.delete(velho);
-      await cache.put(pedido.url, r.clone());
+      // Até VERSOES_POR_ARQUIVO versões de cada arquivo; a mais velha sai. Ficam algumas porque uma página guardada de
+      // antes do deploy ainda cita a versão dela, e o módulo velho precisa abrir junto com o HTML velho.
+      const copia = r.clone();
+      const mesmas = (await cache.keys()).filter((k) => new URL(k.url).pathname === url.pathname && k.url !== pedido.url);
+      for (const velho of mesmas.slice(0, Math.max(0, mesmas.length - (VERSOES_POR_ARQUIVO - 1)))) await cache.delete(velho);
+      await cache.put(pedido.url, copia);
     }
     return r;
   }

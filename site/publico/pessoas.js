@@ -502,10 +502,12 @@ $('uso-mais').addEventListener('click', e => { usoVisiveis = e.currentTarget.dat
 addEventListener('beforeunload', e => { if (sujo()) e.preventDefault(); });
 
 await esperarTela(async () => { try {
-  dados = await buscar('/api/pessoas');
+  // As três leituras saem juntas (do Brasil à VPS, cada ida e volta custa ~280 ms). A tela edita um rascunho da pessoa:
+  // por isso lê da rede, não do guardado (pegar-rapido.mjs), para nunca editar sobre um dado velho.
+  const [lidos, agentes] = await Promise.all([buscar('/api/pessoas'), buscar('/api/agentes').catch(() => ({ agentes: [] })), lerConexoes()]);
+  dados = lidos;
   csrf = dados.csrf;
-  dados.agentes = (await buscar('/api/agentes').catch(() => ({ agentes: [] }))).agentes.filter(a => !a.revy);
-  await lerConexoes();
+  dados.agentes = agentes.agentes.filter(a => !a.revy);
   const pedida = new URLSearchParams(location.search).get('pessoa');
   elenco();
   const primeira = dados.pessoas.find(p => p.id === pedida) ?? dados.pessoas.find(p => p.papel !== 'dono') ?? dados.pessoas[0];

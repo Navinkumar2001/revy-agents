@@ -565,7 +565,10 @@ test('Espera: cada tela mostra o esqueleto, ocupada, até os dados chegarem; dep
     ['/pessoas', '/api/pessoas', '#elenco li'],
     ['/perfil', '/api/perfil', '#p-nome'],
   ];
+  // O esqueleto é da primeira visita: com a leitura guardada (pegar-rapido.mjs) a tela abre já com os dados.
+  const esquecer = () => p.evaluate(async () => { for (const k of await caches.keys()) await caches.delete(k); });
   for (const [caminho, dados, pronto] of TELAS) {
+    await esquecer();
     const { segura, soltar } = segurar(), pega = (u) => u.pathname === dados;
     await p.route(pega, async (r) => { await segura; await r.fallback(); });
     await p.goto(url + caminho, { waitUntil: 'commit' });
@@ -577,6 +580,7 @@ test('Espera: cada tela mostra o esqueleto, ocupada, até os dados chegarem; dep
     assert.equal(await p.locator('.osso-tela:visible').count(), 0, `${caminho}: o esqueleto ficou`);
     await p.unroute(pega);
   }
+  await esquecer();
   await p.route((u) => u.pathname === '/api/perfil', (r) => r.fulfill({ status: 500, json: { erro: 'O painel não respondeu.' } }));
   await p.goto(url + '/perfil');
   await p.locator('#erro').getByText('O painel não respondeu.').waitFor();

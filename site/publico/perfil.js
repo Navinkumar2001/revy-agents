@@ -4,12 +4,14 @@ import { chipDoModelo, dolar, nomeDoModelo } from '/modelos-ui.js';
 import { mostrarAviso } from '/toast.mjs';
 import { esperarTela } from '/espera.mjs';
 import { inscreverPush, pushPossivel } from '/push.js';
+import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
 const $ = id => document.getElementById(id);
-let perfil = null, csrf = '';
+let perfil = null;
 
 function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
+// O csrf é sempre o da rede (pegar-rapido.mjs): o perfil pode ter aberto do guardado, que não o traz.
 async function pedir(rota, corpo) {
-  const r = await fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) });
+  const r = await fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': await csrfDaRede() }, body: JSON.stringify(corpo) });
   if (r.status === 401) { location.href = '/entrar'; throw new Error('Entre novamente.'); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.erro || 'Não foi possível salvar. Tente de novo.');
@@ -81,26 +83,29 @@ function semLeitura(id, lista) {
   $(id).after(b);
   if (comFoco) b.focus();
 }
-async function carregarUso() {
-  try {
-    const r = await fetch('/api/estado', { cache: 'no-store' });
+// As duas leituras saem juntas. `guardado`: na abertura, do guardado (pegar-rapido.mjs), e o número novo da rede
+// troca o que está na tela; o Tentar de novo vai à rede.
+async function carregarUso(guardado = false) {
+  const ler = (url, usar) => (guardado ? pegarRapido(url, r => usar(r).catch(() => {})) : fetch(url, { cache: 'no-store' })).then(usar);
+  const hoje = async (r) => {
     // O consumo de hoje vem do /api/estado, que é só do dono: para o colaborador, a coluna Hoje não aparece.
-    if (r.status === 403) { $('hoje-total').closest('.uso-col').hidden = true; }
-    else {
-      if (!r.ok) throw new Error();
-      const eu = (await r.json()).consumo?.pessoas?.find(p => p.id === perfil.id);
-      // `hoje: null` é o servidor sem ler o uso (falha ou sem OpenClaw): erro de leitura, não dia vazio.
-      if (!eu?.hoje) throw new Error();
-      total('hoje-total', eu.hoje.usd, !eu.hoje.usd && !eu.hoje.porModelo?.length ? 'Nada usado hoje.' : null); listaModelos($('hoje-modelos'), eu.hoje.porModelo ?? []);
-    }
-  } catch { semLeitura('hoje-total', 'hoje-modelos'); }
-  try {
-    const r = await fetch('/api/perfil/uso', { cache: 'no-store' });
+    if (r.status === 403) { $('hoje-total').closest('.uso-col').hidden = true; return; }
+    if (!r.ok) throw new Error();
+    const eu = (await r.json()).consumo?.pessoas?.find(p => p.id === perfil.id);
+    // `hoje: null` é o servidor sem ler o uso (falha ou sem OpenClaw): erro de leitura, não dia vazio.
+    if (!eu?.hoje) throw new Error();
+    total('hoje-total', eu.hoje.usd, !eu.hoje.usd && !eu.hoje.porModelo?.length ? 'Nada usado hoje.' : null); listaModelos($('hoje-modelos'), eu.hoje.porModelo ?? []);
+  };
+  const mes = async (r) => {
     if (!r.ok) throw new Error();
     const { mes } = await r.json();
     total('mes-total', mes.reduce((s, m) => s + m.usd, 0), mes.length ? null : 'Nada usado este mês.');
     listaModelos($('mes-modelos'), mes);
-  } catch { semLeitura('mes-total', 'mes-modelos'); }
+  };
+  await Promise.all([
+    ler('/api/estado', hoje).catch(() => semLeitura('hoje-total', 'hoje-modelos')),
+    ler('/api/perfil/uso', mes).catch(() => semLeitura('mes-total', 'mes-modelos')),
+  ]);
 }
 
 // ---- avisos no celular ----
@@ -114,7 +119,7 @@ function estadoPush() {
 }
 $('push-ligar').addEventListener('click', async () => {
   $('push-ligar').disabled = true;
-  await inscreverPush({ csrf: async () => csrf, pedirPermissao: true }).catch(() => false);
+  await inscreverPush({ csrf: csrfDaRede, pedirPermissao: true }).catch(() => false);
   $('push-ligar').disabled = false; estadoPush();
 });
 
@@ -144,14 +149,26 @@ $('senha-form').addEventListener('submit', async e => {
   } catch (err) { msg('senha-msg', err.message, true); }
 });
 
-await esperarTela(async () => { try {
-  const r = await fetch('/api/perfil', { cache: 'no-store' });
+// O perfil abre do guardado (pegar-rapido.mjs). O nome e a foto novos da rede repintam o cartão, menos com o nome em
+// edição. As seções Voz e Contas do Claude mostram estado vivo (limites, conexão): montam com o perfil da rede.
+const lerPerfil = async (r) => {
   if (r.status === 401) location.href = '/entrar';
-  perfil = await r.json();
-  if (!r.ok) throw new Error(perfil.erro);
-  csrf = perfil.csrf; pintar(); estadoPush(); carregarUso();
+  const p = await r.json();
+  if (!r.ok) throw new Error(p.erro);
+  return p;
+};
+function montarSecoes(p) {
   // A seção Voz só existe para o dono com o módulo ligado (o servidor manda `voz`); sem ela a página é a de sempre.
   // As contas do Claude, idem: só o dono com o módulo contasClaude ligado (o servidor manda `contasClaude`).
-  if (perfil.contasClaude) import('/claude-contas.js').then(m => m.montarContas({ dados: perfil.contasClaude, pedir, antes: $('senha-titulo').closest('section'), avisar: mostrarAviso })).catch(() => {});
-  if (perfil.voz) import('/voz-perfil.js').then(m => m.montarVoz({ dados: perfil.voz, pedir, antes: $('senha-titulo').closest('section'), avisar: mostrarAviso })).catch(() => {});
+  if (p.contasClaude) import('/claude-contas.js').then(m => m.montarContas({ dados: p.contasClaude, pedir, antes: $('senha-titulo').closest('section'), avisar: mostrarAviso })).catch(() => {});
+  if (p.voz) import('/voz-perfil.js').then(m => m.montarVoz({ dados: p.voz, pedir, antes: $('senha-titulo').closest('section'), avisar: mostrarAviso })).catch(() => {});
+}
+await esperarTela(async () => { try {
+  const r = await pegarRapido('/api/perfil', async (novo) => {
+    try { const p = await lerPerfil(novo); const editando = document.activeElement === $('p-nome'); perfil = editando ? { ...p, nome: perfil.nome } : p; if (!editando) pintar(); } catch { /* fica o que está na tela */ }
+  });
+  perfil = await lerPerfil(r);
+  pintar(); estadoPush(); carregarUso(true);
+  if (!r.guardada) montarSecoes(perfil);
+  else r.rede.then(n => (n?.ok ? lerPerfil(n).then(montarSecoes) : null)).catch(() => {});
 } catch (e) { $('erro').textContent = e.message || 'Não foi possível abrir o perfil.'; $('erro').hidden = false; } });
