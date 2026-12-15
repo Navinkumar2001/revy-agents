@@ -12,7 +12,7 @@ import { lerAgentes } from "../agente/agentes.mjs";
 import { ehClaudeCodeOpencode } from "../agente/modelo.mjs";
 import { contaEfetiva, lerContas, pastaDaConta, prepararPastaDoOpencode } from "../claude-code/contas.mjs";
 import { mensagemDeCommit, resumoDoTurno } from "../claude-code/commit.mjs";
-import { lerLimites } from "../claude-code/limites.mjs";
+import { lerLimites, limiteDaConta } from "../claude-code/limites.mjs";
 import { PASTA_SUPERPOWERS } from "../claude-code/superpowers.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
@@ -307,13 +307,6 @@ function anotarDecisao(pasta, linha) {
   while (fim > ini + 1 && linhas[fim - 1].trim() === "") fim--;
   linhas.splice(fim, 0, ...(fim === ini + 1 ? ["", linha] : [linha]));
   writeFileSync(arquivo, linhas.join("\n").replace(/^\n+/, "") + "\n");
-}
-
-// O limite gravado da conta (limites.json): bloqueia se alguma janela está cheia e ainda não renovou. Devolve quando renova.
-function limiteDaConta(registro, agoraMs) {
-  const janelas = registro?.janelas && typeof registro.janelas === "object" ? Object.values(registro.janelas) : [];
-  const cheias = [registro, ...janelas].filter((j) => Number.isFinite(j?.uso) && j.uso >= 1 && Number.isFinite(j?.renovaEm) && j.renovaEm > agoraMs);
-  return cheias.length ? Math.max(...cheias.map((j) => j.renovaEm)) : null;
 }
 
 // As discordâncias do Dev (`Discordo de R<n>: ...` na resposta final) que casam com um achado do Review que voltou (ainda
@@ -2117,11 +2110,14 @@ export function criarEsteira({
   async function ocioso() { while (emVoo.size) await Promise.allSettled([...emVoo]); }
 
   const vivo = (numero) => vivas.has(Number(numero));
+  // Algum `claude` da esteira em segundo plano (rodada sem o dono, ou processo de card ainda fechando): o executor das rotinas
+  // por evento (ops/rotinas/executor-claude.mjs) espera, para não ter dois `claude` longos ao mesmo tempo (OOM de 7 dez).
+  const segundoPlanoVivo = () => [...vivas.values()].some((v) => !v.comDono) || [...rodando.keys()].some((n) => !vivas.has(n));
   const fase = (numero) => fases.get(Number(numero)) ?? null;
   const perguntaAberta = (numero) => [...(perguntas.get(Number(numero))?.keys() ?? [])];
 
   return {
     criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
-    mandarNaMain, conferido, trocarNivel, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, fase, perguntaAberta,
+    mandarNaMain, conferido, trocarNivel, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, perguntaAberta,
   };
 }

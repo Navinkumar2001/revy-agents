@@ -30,6 +30,9 @@ import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
 import { lerPassos, lerTurnoAtual, registrarPasso as gravarPasso } from '../../ops/agente/passos.mjs';
 import { segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
+import { criarExecutorDeRotinas } from '../../ops/rotinas/executor-claude.mjs';
+import { filaNoBanco } from '../../ops/rotinas/fila.mjs';
+import { criarGitHub } from '../../ops/rotinas/github.mjs';
 import { criarAvisos } from '../../ops/esteira/avisos.mjs';
 import { criarLeitorDoDeploy } from '../../ops/operacao/estado-do-deploy.mjs';
 import { criarLeitorGitHub } from '../../ops/esteira/vigia.mjs';
@@ -1403,6 +1406,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   });
   servidor.on('close', () => clearInterval(varrerTelas));
   servidor.esteira = esteira;
+  // O executor das rotinas por evento (iniciar) usa o mesmo banco e o mesmo registro de pedidos do painel.
+  servidor.abrirBanco = typeof banco === 'function' ? banco : async () => banco;
+  servidor.aprovacoes = aprovacoes;
   // Voz: fecha as chamadas abertas (e a conexão com o gateway) quando o painel para. O SIGTERM do deploy chama isto direto.
   servidor.on('close', () => { voz.encerrarTodas().catch(() => {}); });
   servidor.encerrarVoz = () => voz.encerrarTodas().catch(() => {});
@@ -1454,6 +1460,21 @@ function iniciar() {
         if (fechado) return;
         relogio = setInterval(() => { tiqueSeLigado(esteira, raizDoPainel); }, 60_000);
         relogio.unref();
+      });
+    }
+    // Rotinas por evento com executor claude-code: só com o módulo ligado na subida; desligado, nada é criado. O recuperar
+    // devolve à fila o que morreu com o processo anterior e só depois o relógio de 60 s começa. Um item por vez.
+    if (moduloLigado('rotinasEvento', raizDoPainel)) {
+      const executorRotinas = criarExecutorDeRotinas({
+        raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), claudeCode, esteira: servidor.esteira, registro: servidor.aprovacoes, github: criarGitHub(),
+        enviarAoDono: (texto, opcoes) => enviosDoMotor(raizDoPainel, { ambiente: process.env }).enviarAoDono(texto, opcoes),
+      });
+      let relogioRotinas = null, rotinasFechadas = false;
+      servidor.on('close', () => { rotinasFechadas = true; clearInterval(relogioRotinas); });
+      Promise.resolve().then(() => executorRotinas.recuperar()).catch((e) => console.error(`Painel: as rotinas por evento não recuperaram: ${e?.message ?? e}`)).then(() => {
+        if (rotinasFechadas) return;
+        relogioRotinas = setInterval(() => { executorRotinas.tique().catch(() => {}); }, 60_000);
+        relogioRotinas.unref();
       });
     }
     servidor.on('error', () => {

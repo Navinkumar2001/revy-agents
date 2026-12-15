@@ -432,6 +432,11 @@ export async function vencerDaConversa(registro, agente, chave, agora = Date.now
   }
   return vencidos;
 }
+// Pedido do hook da rotina por evento (github__comando): o executor do painel (ops/rotinas/executor-claude.mjs) manda a
+// pergunta ao dono e marca aqui. Só pendente; só a marca muda. O "sim" do Telegram só o decide depois disso e com
+// SIM_DO_HOOK_MS de criado (alvoDoSim).
+export const SIM_DO_HOOK_MS = 15_000;
+export const marcarAvisadoAoDono = (registro, r, agora) => registro.trocar({ ...r, estado: "pendente", avisadoAoDono: agora }, "pendente");
 // O "sim" do Telegram: o pedido desta conversa (da Revy, ou de um agente dela que nasceu nesta conversa) e, sem ele, o pedido
 // de rotina mais recente da pessoa (a rotina grava o pedido na entrada em que roda, que pode ser a de um agente). Na conversa
 // com o bot de um agente (entrada pessoa--agente), só o pedido de rotina dessa mesma entrada: o "sim" ali não decide o da Revy.
@@ -445,8 +450,11 @@ export async function alvoDoSim(registro, agente, chave, agora = Date.now(), tex
   const alvo = daConversa.at(-1) ?? abertos.filter((r) => r.cron && !r.envio && daEntrada(r)).at(-1) ?? null;
   // Comando de shell da rotina por evento (hook; o texto do comando vem de terceiro): só "sim" ou "não" exatos, e só se for
   // o único pedido aberto da pessoa. "ok", "s", "👍" dados a outra pergunta não o decidem; sem texto, não decide.
+  // E só depois de a pergunta dele ter saído ao dono (o executor marca `avisadoAoDono`) e com SIM_DO_HOOK_MS de criado:
+  // um "sim" que chega antes foi escrito para outra coisa.
   if (alvo?.tool === "github__comando") {
     if (!["sim", "nao"].includes(normalizar(texto))) return null;
+    if (!Number.isFinite(alvo.avisadoAoDono) || agora - alvo.criado < SIM_DO_HOOK_MS) return null;
     const daPessoa = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && pessoaDaEntrada(r.agente ?? "") === pessoa);
     if (daPessoa.length !== 1) return null;
   }

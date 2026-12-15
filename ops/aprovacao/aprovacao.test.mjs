@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono } from "./aprovacao.mjs";
+import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono, marcarAvisadoAoDono, SIM_DO_HOOK_MS } from "./aprovacao.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -132,12 +132,37 @@ test("comando de shell da rotina (github__comando): só \"sim\" ou \"não\" exat
   const abrir = (e, extra = {}) => conferir(e, { agente: "gustavo", chave: "claude-code:s1", sessao: "s1", toolName: "github__comando", params: { comando: "npm test" }, cron: "c1", sim: { titulo: "Você quer deixar a rotina rodar este comando?", onde: "Rotina · comando", detalhes: [["Comando", "npm test"]] }, ...extra }, agora).then((r) => r.aprovacao);
   const e = registroEmMemoria();
   const pedido = await abrir(e);
-  for (const t of ["ok", "s", "pode", "👍", "manda", "aprovo", "talvez"]) assert.equal(await alvoDoSim(e, "gustavo", "dm", agora, t), null, t);
-  assert.equal(await alvoDoSim(e, "gustavo", "dm", agora), null, "sem texto não decide");
-  for (const t of ["sim", "Sim!", " SIM ", "não", "Nao."]) assert.equal((await alvoDoSim(e, "gustavo", "dm", agora, t)).id, pedido.id, t);
+  // A pergunta já saiu ao dono (o executor marcou) e o pedido tem mais de 15 s: só então o "sim" exato o decide.
+  assert.equal(await marcarAvisadoAoDono(e, pedido, agora), true);
+  const depois = agora + SIM_DO_HOOK_MS;
+  for (const t of ["ok", "s", "pode", "👍", "manda", "aprovo", "talvez"]) assert.equal(await alvoDoSim(e, "gustavo", "dm", depois, t), null, t);
+  assert.equal(await alvoDoSim(e, "gustavo", "dm", depois), null, "sem texto não decide");
+  for (const t of ["sim", "Sim!", " SIM ", "não", "Nao."]) assert.equal((await alvoDoSim(e, "gustavo", "dm", depois, t)).id, pedido.id, t);
   // com outro pedido aberto da pessoa, nem o "sim" decide: vai ao modelo
   await conferir(e, { agente: "gustavo", chave: "outra", sessao: "o", toolName: "composio__GMAIL_SEND_EMAIL", params: { to: "y" } }, agora);
-  assert.equal(await alvoDoSim(e, "gustavo", "dm", agora, "sim"), null);
+  assert.equal(await alvoDoSim(e, "gustavo", "dm", depois, "sim"), null);
+});
+
+test("comando de shell da rotina: o \"sim\" só decide o pedido já avisado ao dono e com 15 s de criado", async () => {
+  const agora = 3_000_000;
+  const e = registroEmMemoria();
+  const pedido = (await conferir(e, { agente: "gustavo", chave: "claude-code:s1", sessao: "s1", toolName: "github__comando", params: { comando: "npm test", sessao: "s1", cron: "c1" }, cron: "c1", sim: { titulo: "Você quer deixar a rotina rodar este comando?", onde: "Rotina · comando", detalhes: [["Comando", "npm test"]] } }, agora)).aprovacao;
+  // ainda não avisado: o "sim" foi dado a outra pergunta (ou a nenhuma), mesmo muito depois
+  for (const t of ["sim", "não"]) assert.equal(await alvoDoSim(e, "gustavo", "dm", agora + 10 * 60_000, t), null, t);
+  assert.equal(await marcarAvisadoAoDono(e, pedido, agora + 1000), true);
+  assert.equal((await e.ler(pedido.id)).avisadoAoDono, agora + 1000);
+  // avisado, mas com menos de 15 s de criado
+  assert.equal(await alvoDoSim(e, "gustavo", "dm", agora + SIM_DO_HOOK_MS - 1, "sim"), null);
+  assert.equal(await alvoDoSim(e, "gustavo", "dm", agora + SIM_DO_HOOK_MS - 1, "não"), null);
+  assert.equal((await alvoDoSim(e, "gustavo", "dm", agora + SIM_DO_HOOK_MS, "sim")).id, pedido.id);
+  assert.equal(SIM_DO_HOOK_MS, 15_000);
+  // o resto do pedido segue igual: a marca não muda estado, hash nem prazo
+  const lido = await e.ler(pedido.id);
+  assert.deepEqual([lido.estado, lido.hash, lido.expira], [pedido.estado, pedido.hash, pedido.expira]);
+  // decidido, não marca mais (nem volta a pendente com uma cópia velha)
+  assert.equal((await decidir(e, { id: pedido.id, agente: "gustavo", decisao: "aceitar" }, agora + SIM_DO_HOOK_MS)).aprovacao.estado, "aceito");
+  assert.equal(await marcarAvisadoAoDono(e, pedido, agora + SIM_DO_HOOK_MS), false);
+  assert.equal((await e.ler(pedido.id)).estado, "aceito");
 });
 
 test("outros pedidos de rotina seguem decididos por qualquer palavra do alvoDoSim (nada mudou)", async () => {
