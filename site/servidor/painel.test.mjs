@@ -624,6 +624,25 @@ test('conversas: sem banco configurado a rota responde 503 com a frase, sem grav
  const r=await fetch(`${url}/api/conversas`,{headers}); assert.equal(r.status,503); assert.match((await r.json()).erro,/Banco/);
 });
 
+test('cache: arquivo com o ?v= dele fica guardado, versão velha não; imagem sem ?v= guarda um dia com ETag e 304', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
+ const html=await (await fetch(url+'/',{headers})).text();
+ const [,v]=/src="\/equipe\.js\?v=([0-9a-f]{12})"/.exec(html);
+ assert.equal((await fetch(`${url}/equipe.js?v=${v}`,{headers})).headers.get('cache-control'),'private, max-age=31536000, immutable');
+ assert.equal((await fetch(`${url}/equipe.js?v=000000000000`,{headers})).headers.get('cache-control'),'no-store');
+ // O módulo servido cita os filhos cada um com a sua versão.
+ const js=await (await fetch(`${url}/equipe.js?v=${v}`,{headers})).text();
+ const filhos=[...js.matchAll(/'(\/[a-z-]+\.mjs)\?v=([0-9a-f]{12})'/g)];
+ assert.ok(filhos.length>=3); assert.ok(new Set(filhos.map(f=>f[2])).size>1,'cada filho com a sua versão');
+ for(const [,e,n] of filhos) assert.match((await fetch(`${url}${e}?v=${n}`,{headers})).headers.get('cache-control'),/immutable/,e);
+ const img=await fetch(url+'/personagens/revy.png',{headers});
+ assert.equal(img.status,200); assert.equal(img.headers.get('cache-control'),'private, max-age=86400, stale-while-revalidate=604800');
+ const etag=img.headers.get('etag'); assert.match(etag,/^"[0-9a-f]{32}"$/);
+ const de=await fetch(url+'/personagens/revy.png',{headers:{...headers,'if-none-match':etag}}); assert.equal(de.status,304); assert.equal((await de.arrayBuffer()).byteLength,0);
+ assert.equal((await fetch(url+'/personagens/revy.png',{headers:{...headers,'if-none-match':'"outro"'}})).status,200);
+ assert.equal((await fetch(url+'/personagens/revy.png',{redirect:'manual'})).status,302,'imagem do painel segue pedindo sessão');
+ const api=await fetch(url+'/api/agente',{headers}); assert.equal(api.headers.get('etag'),null); assert.notEqual(api.headers.get('cache-control'),'private, max-age=86400, stale-while-revalidate=604800');
+});
 test('push: manifest, ícones e service worker sem login; chave e inscrição só com sessão e CSRF', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
  const chamadas=[]; const push={chavePublica:()=>'CHAVE',inscrever:async(p,d)=>{chamadas.push(['inscrever',p,d.endpoint]);return {inscrito:true};},remover:async()=>({removido:true}),marcarPresenca:async(p)=>{chamadas.push(['presenca',p]);},avisar:async()=>0};

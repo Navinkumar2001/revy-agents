@@ -111,8 +111,11 @@ const VERSAO = criarVersaoEstatica({ pastas: [PUBLICA], arquivos: Object.fromEnt
 // Todo o resto de site/publico/ sai por extensão, com sessão. Html só pela tabela PAGINAS.
 const TIPOS = {
   '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.ttf': 'font/ttf',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.ttf': 'font/ttf', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
 };
+// Imagem do painel montada no JS (personagem, ícone) não leva `?v=`: em vez de `no-store`, fica um dia guardada e mais uma
+// semana servindo enquanto o navegador confere por trás, com ETag para a conferência voltar 304 sem corpo.
+const IMAGEM_GUARDADA = 'private, max-age=86400, stale-while-revalidate=604800';
 // Caminho de um arquivo estático em site/publico/, ou null. Barra `..`, nomes que começam com _ ou .,
 // testes e qualquer coisa que saia da pasta.
 // O caminho como o arquivoPublico o resolve (decodificado, caixa baixa); se não decodifica, vale o bruto.
@@ -1340,6 +1343,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       try { conteudo = await readFile(estatico.arquivo); } catch (falha) { if (falha.code === 'ENOENT' || falha.code === 'EISDIR') return terminar(404, 'Página não encontrada.'); throw falha; }
       resposta.setHeader('Content-Type', estatico.tipo);
       if (VERSAO.daVersaoAtual(caminho, consulta)) resposta.setHeader('Cache-Control', GUARDAR);
+      else if (estatico.tipo.startsWith('image/')) {
+        const etiqueta = `"${sha(conteudo).slice(0, 32)}"`;
+        resposta.setHeader('Cache-Control', IMAGEM_GUARDADA);
+        resposta.setHeader('ETag', etiqueta);
+        if ((pedido.headers['if-none-match'] ?? '').split(',').some((e) => e.trim().replace(/^W\//, '') === etiqueta)) { resposta.removeHeader('Content-Type'); return terminar(304); }
+      }
       terminar(200, /^text\/(javascript|css)/.test(estatico.tipo) ? VERSAO.marcar(conteudo.toString('utf8'), caminho) : conteudo);
     } catch (falha) {
       if (caminho.startsWith('/api/')) return json(falha.status || (falha.code === 'ENOENT' ? 404 : 500),{erro:falha.status ? falha.message : caminho.startsWith('/api/skills') ? 'Não foi possível abrir a skill.' : 'Não foi possível concluir. Tente atualizar.',...(falha.codigo && {codigo:falha.codigo})});
