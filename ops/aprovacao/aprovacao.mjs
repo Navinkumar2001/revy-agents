@@ -573,12 +573,13 @@ export function fonteDeReview({ registro, entrada, texto = null, agora = Date.no
 }
 
 // "manda" sem review pendente: se a vigia (ops/rotinas/review.mjs) encerrou o pedido há pouco porque o dono enviou ou apagou o
-// rascunho pelo GitHub, ou porque a PR fechou, o "manda" diz o porquê em vez de ficar mudo. Sem isso, segue como antes (null).
-const ENCERRADO_PELA_VIGIA_MS = 24 * 3600_000;
-async function porqueOReviewSumiu(registro, pessoa, agora) {
+// rascunho pelo GitHub, ou porque a PR fechou, o "manda" diz o porquê em vez de ficar mudo, só na janela do aviso (emPauta) e na mesma entrada (daEntrada). Sem isso, segue como antes (null).
+async function porqueOReviewSumiu(registro, entrada, agora) {
+  const pessoa = pessoaDaEntrada(entrada ?? "");
+  const daEntrada = String(entrada ?? "").includes("--") ? (r) => r.agente === entrada : (r) => pessoaDaEntrada(r.agente ?? "") === pessoa;
   const achado = (await todas(registro, agora))
-    .filter((r) => r.tipo === "review" && r.estado === "expirado" && !r.aprovador && pessoaDaEntrada(r.agente ?? "") === pessoa
-      && (r.motivo === "PR fechada" || r.motivo === "rascunho não existe mais") && Number.isFinite(r.decidido) && agora - r.decidido <= ENCERRADO_PELA_VIGIA_MS)
+    .filter((r) => r.tipo === "review" && r.estado === "expirado" && !r.aprovador && daEntrada(r) && emPauta(r, agora)
+      && (r.motivo === "PR fechada" || r.motivo === "rascunho não existe mais") && Number.isFinite(r.decidido))
     .sort((a, b) => b.decidido - a.decidido)[0];
   if (!achado) return null;
   const n = numeroDoReview(achado);
@@ -611,7 +612,7 @@ export function responderComReview({ registro, entrada, agora = Date.now() }) {
     if (!reviews.length) {
       const r = await comum();
       if (r || !PALAVRA_DO_REVIEW.test(normalizar(texto))) return r;
-      const porque = await porqueOReviewSumiu(registro, pessoa, agora);
+      const porque = await porqueOReviewSumiu(registro, entrada, agora);
       return porque ? { resposta: porque } : r;
     }
     // Lista uma vez só; responderNoCanal recebe as fontes com a lista já feita.

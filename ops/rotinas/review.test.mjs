@@ -702,6 +702,10 @@ test("N3: o A5 pede o token antes de avisar", async (t) => {
   assert.ok(!github.chamadas.some((c) => c[0] === "comentariosDoPendente"), "nem lê o pendente");
 });
 
+// Nenhum teste lê o gh nem o .env reais: segredos e token entram aqui.
+const TOKEN_FALSO = "ghp_" + "Ab1".repeat(12);
+const enviarT = (o) => enviarAceitos({ segredos: () => [], token: async () => TOKEN_FALSO, ...o });
+
 const REVIEW_DO_ENVIO = { corpo: "Looks fine.", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice." }] };
 function pedidoDoEnvio({ estado = "aceito", numero = 7, reviewId = 41, review = REVIEW_DO_ENVIO, cabeca = SHA, agora = 1000, decidido = null, extra = {} } = {}) {
   const p = pedidoDeReview({
@@ -730,7 +734,7 @@ test("aceito e tudo igual: envia como COMMENT uma vez", async () => {
   await registro.gravar({ id: "outro1", tipo: "atrasados", estado: "aceito", criado: 900, expira: Date.now() + 86_400_000 });
   const enviados = [];
   const enviar = async (d, t) => { enviados.push([d, t]); };
-  const r1 = await enviarAceitos({ registro, github, enviar, agora: 2000 });
+  const r1 = await enviarT({ registro, github, enviar, agora: 2000 });
   assert.deepEqual(r1, [{ id: p.id, enviado: true }]);
   assert.deepEqual(enviados, [["dono", "Enviei o review da #7."]]);
   const posts = chamadas.filter((a) => a.includes("-X") && a.includes("POST"));
@@ -738,7 +742,7 @@ test("aceito e tudo igual: envia como COMMENT uma vez", async () => {
   assert.equal((await registro.ler(p.id)).estado, "usado");
   assert.equal((await registro.ler("outro1")).estado, "aceito", "outro tipo de pedido não é tocado");
   // segunda rodada não envia de novo nem avisa
-  const r2 = await enviarAceitos({ registro, github, enviar, agora: 3000 });
+  const r2 = await enviarT({ registro, github, enviar, agora: 3000 });
   assert.deepEqual(r2, []);
   assert.equal(enviados.length, 1);
   assert.equal(chamadas.filter((a) => a.includes("event=COMMENT")).length, 1);
@@ -752,7 +756,7 @@ test("PR fechada: não envia e diz o porquê", async () => {
     const p = pedidoDoEnvio();
     await registro.gravar(p);
     const enviados = [];
-    const r = await enviarAceitos({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000 });
+    const r = await enviarT({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000 });
     assert.equal(envios.length, 0, estado);
     assert.deepEqual(enviados, [["dono", "A PR #7 já foi fechada; não enviei."]]);
     assert.deepEqual(r, [{ id: p.id, enviado: false, motivo: "PR fechada" }]);
@@ -769,7 +773,7 @@ test("pendente sumiu (enviado pelo GitHub): não envia", async () => {
     const p = pedidoDoEnvio();
     await registro.gravar(p);
     const enviados = [];
-    const r = await enviarAceitos({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000 });
+    const r = await enviarT({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000 });
     assert.equal(envios.length, 0, JSON.stringify(pendente));
     assert.ok(!github.chamadas.some((c) => c[0] === "comentariosDoPendente"), "nem lê o review de outro pendente");
     assert.deepEqual(enviados, [["dono", "O rascunho da #7 não existe mais (enviado ou apagado no GitHub); não enviei."]]);
@@ -786,7 +790,7 @@ test("pendente editado (assinatura outra): não envia", async () => {
   const p = pedidoDoEnvio();
   await registro.gravar(p);
   const enviados = [];
-  const r = await enviarAceitos({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000 });
+  const r = await enviarT({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000 });
   assert.equal(envios.length, 0);
   assert.deepEqual(enviados, [["dono", "O rascunho da #7 mudou no GitHub; não enviei. Envie por lá."]]);
   assert.deepEqual(r, [{ id: p.id, enviado: false, motivo: "rascunho mudou no GitHub" }]);
@@ -806,8 +810,8 @@ test("duas rodadas ao mesmo tempo: um envio só", async () => {
   const enviados = [];
   const enviar = async (d, t) => { enviados.push([d, t]); };
   const [a, b] = await Promise.all([
-    enviarAceitos({ registro, github, enviar, agora: 2000 }),
-    enviarAceitos({ registro, github, enviar, agora: 2000 }),
+    enviarT({ registro, github, enviar, agora: 2000 }),
+    enviarT({ registro, github, enviar, agora: 2000 }),
   ]);
   assert.equal(envios.length, 1);
   assert.deepEqual(enviados, [["dono", "Enviei o review da #7."]]);
@@ -872,13 +876,13 @@ test("falha do gh no envio volta a aceito; na terceira falha vira usado e avisa 
   const enviados = [];
   const enviar = async (d, t) => { enviados.push([d, t]); };
   for (let i = 1; i < FALHAS_PARA_AVISO; i++) {
-    const r = await enviarAceitos({ registro, github, enviar, agora: 2000 + i * 1000 });
+    const r = await enviarT({ registro, github, enviar, agora: 2000 + i * 1000 });
     assert.deepEqual(r, [{ id: p.id, enviado: false, motivo: "GitHub: não consegui enviar o review" }]);
     const salvo = await registro.ler(p.id);
     assert.deepEqual([salvo.estado, salvo.falhas], ["aceito", i]);
     assert.deepEqual(enviados, [], "aviso só depois da última falha");
   }
-  const r3 = await enviarAceitos({ registro, github, enviar, agora: 9000 });
+  const r3 = await enviarT({ registro, github, enviar, agora: 9000 });
   assert.equal(r3.length, 1);
   assert.equal(r3[0].enviado, false);
   assert.equal(r3[0].motivo, "GitHub: não consegui enviar o review");
@@ -886,7 +890,7 @@ test("falha do gh no envio volta a aceito; na terceira falha vira usado e avisa 
   assert.deepEqual([salvo.estado, salvo.motivo, salvo.falhas], ["usado", "GitHub: não consegui enviar o review", FALHAS_PARA_AVISO]);
   assert.deepEqual(enviados, [["dono", "Não consegui enviar o review da #7: GitHub: não consegui enviar o review."]]);
   assert.equal(envios.length, 0, "nunca enviou");
-  assert.deepEqual(await enviarAceitos({ registro, github, enviar, agora: 10_000 }), []);
+  assert.deepEqual(await enviarT({ registro, github, enviar, agora: 10_000 }), []);
   assert.equal(enviados.length, 1, "não repete o aviso");
 });
 
@@ -900,11 +904,11 @@ test("A24: enviando preso há mais de 5 min: com o pendente igual volta a aceito
   const enviados = [];
   const enviar = async (d, t) => { enviados.push([d, t]); };
   // dentro dos 5 min: não mexe
-  assert.deepEqual(await enviarAceitos({ registro, github, enviar, agora: 2000 + 5 * MIN }), []);
+  assert.deepEqual(await enviarT({ registro, github, enviar, agora: 2000 + 5 * MIN }), []);
   assert.equal((await registro.ler(p.id)).estado, "enviando");
   assert.equal(envios.length, 0);
   // mais de 5 min: pendente igual volta a aceito e o envio segue
-  const r = await enviarAceitos({ registro, github, enviar, agora: 2000 + 5 * MIN + 1 });
+  const r = await enviarT({ registro, github, enviar, agora: 2000 + 5 * MIN + 1 });
   assert.deepEqual(r, [{ id: p.id, enviado: true }]);
   assert.equal(envios.length, 1);
   assert.deepEqual(enviados, [["dono", "Enviei o review da #7."]]);
@@ -916,7 +920,7 @@ test("A24: enviando preso há mais de 5 min: com o pendente igual volta a aceito
   const envios2 = [];
   const enviados2 = [];
   const g2 = falsoGitHub({ pendentes: [null], enviarPendente: async (...a) => envios2.push(a) });
-  const r2 = await enviarAceitos({ registro: s, github: g2, enviar: async (d, t) => enviados2.push([d, t]), agora: 2000 + 5 * MIN + 1 });
+  const r2 = await enviarT({ registro: s, github: g2, enviar: async (d, t) => enviados2.push([d, t]), agora: 2000 + 5 * MIN + 1 });
   assert.deepEqual(r2, [{ id: q.id, enviado: false, motivo: "enviado ou apagado" }]);
   assert.equal(envios2.length, 0);
   assert.deepEqual(enviados2, []);
@@ -930,7 +934,7 @@ test("aceito vencido (7 dias): não envia e vira expirado", async () => {
   const p = pedidoDoEnvio({ estado: "aceito", agora: 1000 });
   await registro.gravar(p);
   const enviados = [];
-  const r = await enviarAceitos({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: p.expira });
+  const r = await enviarT({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: p.expira });
   assert.deepEqual(r, [{ id: p.id, enviado: false, motivo: "expirado" }]);
   assert.equal((await registro.ler(p.id)).estado, "expirado");
   assert.deepEqual(enviados, []);
@@ -938,7 +942,6 @@ test("aceito vencido (7 dias): não envia e vira expirado", async () => {
 });
 
 // ---- rodada de correção 1 da 4.3 ----
-const TOKEN_FALSO = "ghp_" + "Ab1".repeat(12);
 
 test("I1: segredo no corpo ou num comentário (partido por invisível): não envia, marca usado e avisa sem repetir o segredo", async () => {
   const partido = `${TOKEN_FALSO.slice(0, 10)}\u200b${TOKEN_FALSO.slice(10)}`;
@@ -953,7 +956,7 @@ test("I1: segredo no corpo ou num comentário (partido por invisível): não env
     const p = pedidoDoEnvio({ review });
     await registro.gravar(p);
     const enviados = [];
-    const r = await enviarAceitos({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000, segredos: () => [], token: async () => TOKEN_FALSO });
+    const r = await enviarT({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000, segredos: () => [], token: async () => TOKEN_FALSO });
     assert.equal(envios.length, 0, nome);
     assert.deepEqual(r, [{ id: p.id, enviado: false, motivo: "rascunho com segredo" }], nome);
     assert.deepEqual(enviados, [["dono", "O rascunho da #7 tem um trecho que parece segredo; não enviei. Confira no GitHub."]], nome);
@@ -969,7 +972,7 @@ test("I1: rascunho limpo (com emoji de junção) segue e envia", async () => {
   const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review, enviarPendente: async (...a) => envios.push(a) });
   const registro = registroEmMemoria();
   await registro.gravar(pedidoDoEnvio({ review }));
-  const r = await enviarAceitos({ registro, github, enviar: async () => {}, agora: 2000, segredos: () => [], token: async () => TOKEN_FALSO });
+  const r = await enviarT({ registro, github, enviar: async () => {}, agora: 2000, segredos: () => [], token: async () => TOKEN_FALSO });
   assert.equal(envios.length, 1);
   assert.equal(r[0].enviado, true);
 });
@@ -982,12 +985,12 @@ test("I2: enviando preso e vencido vira expirado com um aviso, sem chamar o gh",
   await registro.gravar(p);
   const enviados = [];
   const enviar = async (d, t) => { enviados.push([d, t]); };
-  const r = await enviarAceitos({ registro, github, enviar, agora: p.expira + 10 * MIN });
+  const r = await enviarT({ registro, github, enviar, agora: p.expira + 10 * MIN });
   assert.deepEqual(r, [{ id: p.id, enviado: false, motivo: "expirado" }]);
   assert.equal((await registro.ler(p.id)).estado, "expirado");
   assert.equal(enviados.length, 1);
   assert.deepEqual(github.chamadas, []);
-  await enviarAceitos({ registro, github, enviar, agora: p.expira + 20 * MIN });
+  await enviarT({ registro, github, enviar, agora: p.expira + 20 * MIN });
   assert.equal(enviados.length, 1, "não repete o aviso");
 });
 
@@ -999,7 +1002,7 @@ test("I2: enviando preso com o gh fora: o laço termina na 3ª falha com um avis
   await registro.gravar(p);
   const enviados = [];
   const enviar = async (d, t) => { enviados.push([d, t]); };
-  for (let i = 0; i < 8; i++) await enviarAceitos({ registro, github, enviar, agora: 2000 + 6 * MIN + i * MIN });
+  for (let i = 0; i < 8; i++) await enviarT({ registro, github, enviar, agora: 2000 + 6 * MIN + i * MIN });
   const salvo = await registro.ler(p.id);
   assert.equal(salvo.estado, "usado");
   assert.equal(enviados.length, 1);
@@ -1018,7 +1021,7 @@ test("M5: só `aceito` e sem aprovador envia (pendente, recusado, expirado, usad
     const p = pedidoDoEnvio({ estado: c.estado, agora: 1000, decidido: 1500, extra: c.extra });
     await registro.gravar(p);
     const enviados = [];
-    const r = await enviarAceitos({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000 });
+    const r = await enviarT({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000 });
     assert.equal(envios.length, 0, JSON.stringify(c));
     assert.deepEqual(r, [], JSON.stringify(c));
     assert.deepEqual(enviados, [], JSON.stringify(c));
@@ -1053,8 +1056,66 @@ test("m1: timeout no POST e pendente sumido na rodada seguinte: diz que pode ter
   await registro.gravar(p);
   const enviados = [];
   const enviar = async (d, t) => { enviados.push([d, t]); };
-  await enviarAceitos({ registro, github, enviar, agora: 2000 });
+  await enviarT({ registro, github, enviar, agora: 2000 });
   assert.deepEqual(enviados, []);
-  await enviarAceitos({ registro, github, enviar, agora: 3000 });
+  await enviarT({ registro, github, enviar, agora: 3000 });
   assert.deepEqual(enviados, [["dono", "O review da #7 pode ter saído; confira na PR."]]);
+});
+
+test("n1: token partido por invisível fora do Cf, por comentário HTML ou entre o corpo e um comentário não sai", async () => {
+  const a = TOKEN_FALSO.slice(0, 14), b = TOKEN_FALSO.slice(14);
+  const casos = {
+    fe0f: { corpo: `x ${a}\uFE0F${b}`, comentarios: [] },
+    cgj: { corpo: `x ${a}\u034F${b}`, comentarios: [] },
+    html: { corpo: `x ${a}<!-- y -->${b}`, comentarios: [] },
+    entreCampos: { corpo: `x ${a}`, comentarios: [{ caminho: "src/a.ts", linha: 1, texto: `${b} y` }] },
+    quebra: { corpo: `x ${a}\n${b}`, comentarios: [] },
+  };
+  for (const [nome, review] of Object.entries(casos)) {
+    const envios = [];
+    const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review, enviarPendente: async (...x) => envios.push(x) });
+    const registro = registroEmMemoria();
+    const p = pedidoDoEnvio({ review });
+    await registro.gravar(p);
+    await enviarT({ registro, github, enviar: async () => {}, agora: 2000 });
+    assert.equal(envios.length, 0, nome);
+    assert.equal((await registro.ler(p.id)).motivo, "rascunho com segredo", nome);
+  }
+});
+
+test("n3: segredo que só o token do servidor conhece (fora do formato gh*_) não sai", async () => {
+  const review = { corpo: "see zq9-unusual-value-1234 ok", comentarios: [] };
+  const envios = [];
+  const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review, enviarPendente: async (...x) => envios.push(x) });
+  const registro = registroEmMemoria();
+  const p = pedidoDoEnvio({ review });
+  await registro.gravar(p);
+  await enviarAceitos({ registro, github, enviar: async () => {}, agora: 2000, segredos: () => [], token: async () => "zq9-unusual-value-1234" });
+  assert.equal(envios.length, 0);
+  assert.equal((await registro.ler(p.id)).motivo, "rascunho com segredo");
+});
+
+test("n5: sem o token do servidor não envia; segue o falhar e na 3ª falha vira usado com um aviso", async () => {
+  const envios = [];
+  const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review: REVIEW_DO_ENVIO, enviarPendente: async (...x) => envios.push(x) });
+  const registro = registroEmMemoria();
+  const p = pedidoDoEnvio();
+  await registro.gravar(p);
+  const enviados = [];
+  for (let i = 0; i < 4; i++) await enviarAceitos({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000 + i, segredos: () => [], token: async () => { throw new Error("o gh do servidor não está logado"); } });
+  assert.equal(envios.length, 0);
+  assert.equal((await registro.ler(p.id)).estado, "usado");
+  assert.equal(enviados.length, 1);
+});
+
+test("n6: aceito sem validade não envia e vira expirado", async () => {
+  const envios = [];
+  const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review: REVIEW_DO_ENVIO, enviarPendente: async (...x) => envios.push(x) });
+  const registro = registroEmMemoria();
+  const p = pedidoDoEnvio();
+  delete p.expira;
+  await registro.gravar(p);
+  await enviarT({ registro, github, enviar: async () => {}, agora: 2000 });
+  assert.equal(envios.length, 0);
+  assert.equal((await registro.ler(p.id)).estado, "expirado");
 });

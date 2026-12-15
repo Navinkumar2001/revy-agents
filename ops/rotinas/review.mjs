@@ -284,8 +284,13 @@ const momento = (agora) => (typeof agora === "function" ? agora() : Number.isFin
 // I1: o dono aprova o texto mascarado; o "manda" publica o cru. Antes de enviar, o corpo e cada comentário passam pela mesma
 // limpeza do aviso (sem invisível, depois a máscara com os segredos padrão e o token do servidor). Mudou algo: tem segredo.
 const temSegredo = (pendente, segredos) => {
-  const textos = [pendente?.corpo, ...(Array.isArray(pendente?.comentarios) ? pendente.comentarios.flatMap((c) => [c?.caminho, c?.texto]) : [])];
-  return textos.some((t) => { const l = String(t ?? "").replace(/[\p{Cf}]/gu, ""); return mascarar(l, segredos) !== l; });
+  const lista = Array.isArray(pendente?.comentarios) ? pendente.comentarios : [];
+  const textos = [pendente?.corpo, ...lista.flatMap((c) => [c?.caminho, c?.texto])];
+  // Sem invisível (Default_Ignorable cobre FE0F, 034F, 3164, 200D...) e sem <!-- comentário -->, que o GitHub não mostra.
+  const limpo = textos.map((t) => String(t ?? "").replace(/<!--[\s\S]*?-->/g, "").replace(/\p{Default_Ignorable_Code_Point}/gu, ""));
+  // Também o texto todo emendado, sem espaço nem quebra: pega o segredo partido entre o corpo e um comentário.
+  const emendado = [pendente?.corpo, ...lista.map((c) => c?.texto)].map((t) => String(t ?? "").replace(/<!--[\s\S]*?-->/g, "").replace(/\p{Default_Ignorable_Code_Point}/gu, "")).join("").replace(/\s+/g, "");
+  return [...limpo, emendado].some((l) => mascarar(l, segredos) !== l);
 };
 const erroCurto = (e) => umaLinha(e?.message ?? e ?? "erro", 120) || "erro";
 async function avisarDono(enviar, texto) {
@@ -301,8 +306,7 @@ export async function enviarAceitos({ registro, github, enviar, agora = Date.now
   let segredosDaRodada = null;
   const segredosAgora = async () => {
     if (segredosDaRodada) return segredosDaRodada;
-    let tk = "";
-    try { tk = await token(); } catch { /* sem token: fica só a lista padrão */ }
+    const tk = await token(); // sem o token do servidor não dá para conferir: o erro vai ao `falhar`, como no I2
     return (segredosDaRodada = [...segredos(), ...(typeof tk === "string" && tk ? [tk] : [])]);
   };
   const resultados = [];
@@ -341,7 +345,7 @@ export async function enviarAceitos({ registro, github, enviar, agora = Date.now
     // I2: vencido não tenta de novo; vira expirado e o dono sabe que não saiu.
     if (!Number.isFinite(r.expira) || t >= r.expira) {
       if (await registro.trocar({ ...r, estado: "expirado", decidido: r.decidido ?? t, enviandoDesde: null }, "enviando")) {
-        await avisar(`O pedido do review da #${r.review.numero} venceu antes de sair; não enviei.`);
+        await avisar(`O pedido do review da #${r.review.numero} venceu e pode não ter saído; confira na PR.`);
         resultados.push({ id: r.id, enviado: false, motivo: "expirado" });
       }
       continue;

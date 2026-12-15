@@ -1143,10 +1143,19 @@ test("4.3: 'manda' depois que a vigia encerrou o pedido diz o porquê e não fic
     assert.equal(texto(await falar(e, { texto: "manda", escolhas: esc }, T)), esperado, motivo);
     assert.equal((await e.ler(rev.id)).estado, "expirado");
   }
-  // vencido pelo prazo (sem motivo) ou encerrado há mais de um dia: segue como antes
-  for (const extra of [{ motivo: undefined, decidido: T - 1000 }, { motivo: "PR fechada", decidido: T - 25 * 3600_000 }]) {
+  // vencido pelo prazo (sem motivo) ou aviso fora da janela: segue como antes
+  for (const extra of [{ motivo: undefined, decidido: T - 1000 }, { motivo: "PR fechada", decidido: T - 1000, avisadoAoDono: T - REVIEW_EM_PAUTA_MS - 1 }]) {
     const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
     await e.gravar({ ...reviewAberto(530, T - 5000), estado: "expirado", ...extra });
     assert.equal(await falar(e, { texto: "manda", escolhas: esc }, T), undefined);
   }
+});
+
+test("4.3 (N1): 'manda' fora da janela do aviso ou no bot de outro agente segue ao modelo", async () => {
+  const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+  const rev = { ...reviewAberto(530, T - 5000), estado: "expirado", motivo: "PR fechada", decidido: T - 1000 };
+  await e.gravar(rev);
+  assert.equal(await falar(e, { texto: "envia", escolhas: esc }, T + 2 * 3600_000), undefined);
+  assert.equal(await falar(e, { agente: "dono1--vendas", texto: "manda", escolhas: esc }, T), undefined);
+  assert.equal(texto(await falar(e, { texto: "manda", escolhas: esc }, T)), "A PR #530 já foi fechada; não fiz nada.");
 });
