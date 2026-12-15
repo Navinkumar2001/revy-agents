@@ -139,7 +139,9 @@ function lerSkill(conteudo) {
     // Um subtítulo encerra a lista de passos: o que vem depois dele não é passo.
     if (/^#{1,6}\s/.test(l)) emPassos = false;
     const m = emPassos ? /^ ?(?:\d+[.)]|[-*])\s+(.+)$/.exec(l) : null;
-    const t = m ? linhaLimpa(m[1].replace(/\*\*|`/g, ""), MAX_PASSO) : "";
+    let t = m ? linhaLimpa(m[1].replace(/\*\*|`/g, ""), MAX_PASSO + 1) : "";
+    // Passo longo sai cortado com "…" e conta como texto que o resumo não mostra.
+    if (Array.from(t).length > MAX_PASSO) { t = `${cortar(t, MAX_PASSO - 1)}…`; fora++; }
     if (t) itens.push(t); else fora++;
   }
   return { itens, outras, fora };
@@ -178,6 +180,11 @@ export function textoInteiro(p) {
   return `SKILL.md da skill ${linhaLimpa(p?.nome, 60)} (escrito pelo agente):\n${corpo}\nFim do SKILL.md.${corte ? FIM_DO_CORTE : ""}`;
 }
 
-export function notaDasSkills(propostas) {
-  return (propostas ?? []).map((p) => `Proposta de skill ${linhaLimpa(p?.nome, 60)} esperando o "sim" desta conversa (a pessoa recebeu o resumo). O "sim" ou "não" dela decide sozinho. Se ela pedir mudança, chame propor_skill de novo com o mesmo nome.`).join("\n");
+export function notaDasSkills(propostas, { vista = () => true } = {}) {
+  return (propostas ?? []).map((p) => {
+    const nome = linhaLimpa(p?.nome, 60);
+    return vista(p?.id)
+      ? `Proposta de skill ${nome} esperando o "sim" desta conversa (a pessoa recebeu o resumo). O "sim" ou "não" dela decide sozinho. Se ela pedir mudança, chame propor_skill de novo com o mesmo nome.`
+      : `Proposta de skill ${nome} esperando o "sim" desta conversa, mas a pessoa ainda não viu o resumo: o primeiro "sim" dela só mostra o resumo e o segundo guarda. Se ela pedir mudança, chame propor_skill de novo com o mesmo nome.`;
+  }).join("\n");
 }

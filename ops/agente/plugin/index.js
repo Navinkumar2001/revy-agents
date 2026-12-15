@@ -430,7 +430,7 @@ export default {
       if (canal === "telegram") {
         try { partes.push((await modulo("aprovacao/escolha-do-sim.mjs")).escolhas().nota(chave(ctx))); } catch { /* sem a nota da escolha */ }
         try {
-          if (await guardarSkillLigado()) partes.push((await modulo("empresa/skill-na-conversa.mjs")).notaDasSkills(await skillsPendentes(await aprovacao, ctx)));
+          if (await guardarSkillLigado()) partes.push((await modulo("empresa/skill-na-conversa.mjs")).notaDasSkills(await skillsPendentes(await aprovacao, ctx), { vista: (id) => skillsVistas.has(id) }));
         } catch { /* sem a nota das skills */ }
       }
       const texto = partes.filter(Boolean).join("\n\n");

@@ -142,12 +142,13 @@ test("propor_skill com módulo desligado: conversa e sessao do modelo viram null
 
 // "sim" no Telegram (before_agent_reply) e resumo da proposta (after_tool_call + reply_payload_sending).
 // passos: [gancho, ctx, evento]; devolve o primeiro retorno que não é undefined, por passo.
-function rodarGanchos(t, passos, { ligado = true, banco = BANCO_FORA } = {}) {
+function rodarGanchos(t, passos, { ligado = true, banco = BANCO_FORA, arquivos = {} } = {}) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-sim-"));
   t.after(() => rmSync(ws, { recursive: true, force: true }));
   for (const p of ["config", "estado-perfil"]) mkdirSync(join(ws, p), { recursive: true });
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true } }));
   if (ligado) writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: { guardarSkill: true } }));
+  for (const [c, v] of Object.entries(arquivos)) writeFileSync(join(ws, c), v);
   const script = `
     const handlers = {};
     const api = { on(n, f) { (handlers[n] ??= []).push(f); }, logger: { error() {}, warn() {} } };
@@ -259,9 +260,45 @@ const estadosDe = async (banco, tabela) => (await banco.consultar(`select estado
 const OFERTA = ["reply_payload_sending", {}, { sessionKey: TG.sessionKey, kind: "final", payload: { text: "Pronto. Quer que eu guarde isso como skill?" } }];
 const sim = ["before_agent_reply", TG, { cleanedBody: "sim" }];
 const nao = ["before_agent_reply", TG, { cleanedBody: "não" }];
-const skillDe = async (banco, id, nome, antes = 3600_000) => {
+const SKILL_VALIDA = (nome) => `---
+name: ${nome}
+description: Fechar o mês. Usar para fechar o mês. Não usar para outra coisa.
+tools: brain
+owner: dono
+---
+
+# ${nome}
+
+## Quando usar
+No fim do mês.
+
+## Quando não usar
+Fora do fim do mês.
+
+## Passos
+1. Abrir a planilha
+2. Somar
+
+## Formato de saída
+Uma linha.
+
+## Erros conhecidos
+Nenhum.
+
+## Exemplos de pedido
+- "Fecha o mês."
+- "Fechamento."
+- "Soma o mês."
+
+## Casos de teste
+Ver \`casos.json\`.
+
+## Aprendizados
+- 2026-10-01: nada ainda.
+`;
+const skillDe = async (banco, id, nome, antes = 3600_000, conteudo = SKILL_MD) => {
   const { criarFila } = await import("../../empresa/fila.mjs");
-  await criarFila(async () => banco).inserir({ id, tipo: "skill", estado: "pendente", pessoa: "gustavo", nome, quando: "no fim do mes", conteudo: SKILL_MD, criadaEm: new Date(Date.now() - antes).toISOString(), conversa: TG.sessionKey, sessao: null });
+  await criarFila(async () => banco).inserir({ id, tipo: "skill", estado: "pendente", pessoa: "gustavo", nome, quando: "no fim do mes", conteudo, casos: [{ nome: "a", pedido: "Feche o mês.", espera: { skill: nome, citar: ["ok"] } }, { nome: "b", pedido: "Feche sem a planilha.", espera: { skill: nome, naoFazer: ["inventar"] } }], criadaEm: new Date(Date.now() - antes).toISOString(), conversa: TG.sessionKey, sessao: null });
 };
 const estadoDaSkill = async (banco, id) => (await banco.consultar("select estado from propostas where id = $1", [id])).rows[0]?.estado;
 
@@ -295,16 +332,17 @@ test("skill antiga pendente + oferta nova: o sim e o não vão ao modelo e a ski
 
 test("resumo que não chegou (troca vencida): o sim mostra o resumo e não grava; o segundo sim grava", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  await skillDe(banco, "p1", "fechar-mes", 30_000);
+  await skillDe(banco, "p1", "fechar-mes", 30_000, SKILL_VALIDA("fechar-mes"));
   // after_tool_call guarda o resumo, mas a resposta final sai sem a troca (outra conversa/sessão, ou troca vencida): nunca foi visto.
   const r = rodarGanchos(t, [
     ["after_tool_call", TG, { toolName: PROPOR, params: {} }],
     ["reply_payload_sending", {}, { sessionKey: "agent:gustavo:telegram:direct:999", kind: "final", payload: { text: "ok" } }],
     sim, sim,
-  ], { banco: aprov(banco) });
+  ], { banco: aprov(banco), arquivos: { "SKILLS.md": "# SKILLS.md\n\n| Skill | Quando usar |\n|---|---|\n| `anotar` | anotar um fato |\n" } });
   assert.match(r[2].reply.text, /^Skill nova: fechar-mes/);
   assert.equal(r[3].handled, true);
-  assert.match(r[3].reply.text, /Guardei a skill fechar-mes|Não guardei a skill fechar-mes: /);
+  assert.match(r[3].reply.text, /^Guardei a skill fechar-mes/);
+  assert.equal(await estadoDaSkill(banco, "p1"), "aprovada");
   assert.ok(!/^Skill nova/.test(r[3].reply.text), "o segundo sim decide, não repete o resumo");
 });
 
