@@ -395,7 +395,8 @@ test('A 1920 a Equipe usa a largura toda, igual a Conexões', { skip: !CHROME, t
   const p = await subir(t, { largura: 1920, altura: 1000 });
   const bordas = (s) => p.evaluate((x) => { const r = document.querySelector(x).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; }, s);
   const equipe = await bordas('.equipe');
-  await p.goto(new URL('/conexoes', p.url()).href); await p.evaluate(() => { document.querySelector('.duas').hidden = false; }); // sem Composio no teste, a tela guarda as colunas
+  // Sem Composio no teste, a tela guarda as colunas: espera ela decidir (o passo aparece) e as mostra.
+  await p.goto(new URL('/conexoes', p.url()).href); await p.waitForSelector('#passo:not([hidden])'); await p.evaluate(() => { document.querySelector('.duas').hidden = false; });
   assert.deepEqual(equipe, await bordas('.duas'));
 });
 

@@ -1,9 +1,17 @@
+import { pegarRapido } from '/pegar-rapido.mjs';
 // Chamadas das telas Novo agente e Configurar. `erro.status` leva o código; a mensagem é a do servidor.
 async function ler(r) {
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(d.erro || 'Não foi possível concluir.'), { status: r.status });
   return d;
 }
-export const pegar = (url) => fetch(url, { cache: 'no-store' }).then(ler, () => { throw Object.assign(new Error('O painel não respondeu.'), { status: 0 }); });
-export const enviar = (url, csrf, corpo) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify(corpo) })
-  .then(ler, () => { throw Object.assign(new Error('O painel não respondeu.'), { status: 0 }); });
+const semResposta = () => { throw Object.assign(new Error('O painel não respondeu.'), { status: 0 }); };
+export const pegar = (url) => fetch(url, { cache: 'no-store' }).then(ler, semResposta);
+// Como `pegar`, mas abre do guardado (pegar-rapido.mjs); `aoAtualizar(dados)` recebe o dado novo da rede, se mudou e
+// se deu certo (erro depois do guardado fica com o guardado na tela).
+export const pegarGuardado = (url, aoAtualizar) => pegarRapido(url, (r) => ler(r).then(aoAtualizar, () => {})).then(ler, semResposta);
+// `csrf`: o valor ou uma função que o devolve (csrfDaRede).
+export const enviar = async (url, csrf, corpo) => {
+  const token = typeof csrf === 'function' ? await csrf() : csrf;
+  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': token }, body: JSON.stringify(corpo) }).then(ler, semResposta);
+};

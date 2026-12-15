@@ -1,0 +1,117 @@
+// Leitura de /api que abre do que o navegador já guardou. Do Brasil à VPS cada ida e volta custa ~280 ms: com isto a
+// página desenha na hora com o dado da última visita e redesenha quando o dado novo chega (se mudou).
+//
+// pegarRapido(url, aoAtualizar) devolve uma Response, como o fetch:
+// - com guardado: a guardada, na hora (marcada com `guardada = true`). A da rede chega depois e, se o corpo ou o status
+//   mudou, vai para aoAtualizar(resposta), que a página trata como trataria a primeira.
+// - sem guardado (ou rota fora da lista): a da rede, como sempre.
+// Só guarda resposta 200 e só das rotas de LEITURAS. Rota fora da lista vai direto à rede (QR, andamento, esperar,
+// segredo, conversa, o que muda a cada segundo).
+//
+// CSRF: o que vai para o cache sai SEM o campo `csrf`. Uma resposta guardada nunca leva csrf, então a página não tem como
+// mandar POST com ele; quem faz POST pede csrfDaRede(), que devolve o csrf da última resposta que veio da rede nesta
+// página (ou lê /api/agente se nenhuma trouxe). Assim o POST nunca leva um csrf velho (o csrf muda quando o painel reinicia).
+//
+// Pessoa: o cache leva no nome a marca da sessão (cookie painel_vista, que o servidor põe no login e tira no /sair).
+// Sem marca, nada é lido nem guardado; marca nova apaga o guardado das outras. 401 apaga tudo (a sessão acabou).
+
+// As leituras que podem abrir do guardado (caminho exato; a query entra na chave do cache).
+export const LEITURAS = new Set([
+  '/api/agente', '/api/agentes', '/api/agentes/opcoes', '/api/agentes/telegram', '/api/rotinas', '/api/pessoas',
+  '/api/aprovacoes/pendentes', '/api/esteira/esperando', '/api/esteira/cards', '/api/esteira/vps',
+  '/api/perfil', '/api/perfil/memoria', '/api/perfil/uso', '/api/estado', '/api/projetos', '/api/skills',
+]);
+const VERSAO = 'painel-v1', PAGINAS = `${VERSAO}-paginas`, DADOS = `${VERSAO}-dados-`;
+
+export const podeGuardar = (url) => LEITURAS.has(url.pathname);
+// O corpo que vai para o cache: o JSON sem o `csrf` (de qualquer nível de cima). Corpo que não é JSON não é guardado.
+export function semCsrf(texto) {
+  let dados;
+  try { dados = JSON.parse(texto); } catch { return null; }
+  if (dados && typeof dados === 'object' && !Array.isArray(dados)) delete dados.csrf;
+  return JSON.stringify(dados);
+}
+const marcaDaSessao = () => /(?:^|;\s*)painel_vista=([A-Za-z0-9_-]+)/.exec(globalThis.document?.cookie ?? '')?.[1] ?? null;
+
+// O cache de dados desta sessão (ou null: navegador sem Cache Storage, fora de https, ou sem marca de sessão).
+let abrindo = null;
+function cacheDaSessao() {
+  return abrindo ??= (async () => {
+    const caches = globalThis.caches;
+    if (!caches) return null;
+    const marca = marcaDaSessao(), meu = marca ? DADOS + marca : null;
+    const nomes = await caches.keys();
+    const alheios = nomes.filter((n) => n.startsWith(DADOS) && n !== meu);
+    // Guardado de outra sessão: sai, e as páginas guardadas junto (podem ser da outra pessoa).
+    if (alheios.length) await Promise.all([...alheios.map((n) => caches.delete(n)), caches.delete(PAGINAS)]);
+    return meu ? caches.open(meu) : null;
+  })().catch(() => null);
+}
+
+// Sessão acabou: nada guardado fica.
+export async function esquecerTudo() {
+  const caches = globalThis.caches;
+  if (!caches) return;
+  for (const n of await caches.keys()) if (n === PAGINAS || n.startsWith(DADOS)) await caches.delete(n);
+}
+
+let csrfAtual = null;
+const pendentes = new Set();
+// O csrf para um POST: o da última resposta de rede desta página. Espera as leituras em andamento; sem nenhuma com
+// csrf, lê /api/agente.
+export async function csrfDaRede() {
+  while (!csrfAtual && pendentes.size) await Promise.allSettled([...pendentes]);
+  if (!csrfAtual) {
+    const d = await (await fetch('/api/agente', { cache: 'no-store' })).json();
+    if (typeof d.csrf === 'string') csrfAtual = d.csrf;
+  }
+  return csrfAtual;
+}
+function anotarCsrf(texto) {
+  try { const d = JSON.parse(texto); if (typeof d?.csrf === 'string' && d.csrf) csrfAtual = d.csrf; } catch { /* não é JSON */ }
+}
+
+const comoResposta = ({ status, tipo, texto }, guardada = false) => {
+  const r = new Response([101, 204, 205, 304].includes(status) ? null : texto, { status, headers: { 'content-type': tipo || 'application/json; charset=utf-8' } });
+  if (guardada) Object.defineProperty(r, 'guardada', { value: true });
+  return r;
+};
+
+export async function pegarRapido(url, aoAtualizar = () => {}) {
+  const endereco = new URL(url, location.href);
+  if (endereco.origin !== location.origin || !podeGuardar(endereco)) return fetch(url, { cache: 'no-store' });
+  const chave = endereco.pathname + endereco.search;
+  const rede = fetch(url, { cache: 'no-store' }).then(async (r) => {
+    const texto = await r.text();
+    anotarCsrf(texto); // antes de a leitura terminar: quem espera em csrfDaRede já o encontra
+    return { status: r.status, tipo: r.headers.get('content-type'), texto };
+  });
+  pendentes.add(rede);
+  rede.finally(() => pendentes.delete(rede)).catch(() => {});
+  const cache = await cacheDaSessao();
+  const guardada = cache ? await cache.match(chave).then((r) => r?.text()).catch(() => null) : null;
+  // Guarda (200) ou esquece (401: sessão acabou; outro erro: só esta rota). Devolve o corpo guardável.
+  const anotar = async (n) => {
+    if (n.status === 401) { await esquecerTudo(); return null; }
+    if (n.status !== 200) { await cache?.delete(chave); return null; }
+    const limpo = semCsrf(n.texto);
+    if (cache && limpo !== null) await cache.put(chave, new Response(limpo, { headers: { 'content-type': 'application/json; charset=utf-8' } })).catch(() => {});
+    return limpo;
+  };
+  if (guardada == null) {
+    const n = await rede;
+    anotar(n).catch(() => {});
+    return comoResposta(n);
+  }
+  rede.then(async (n) => {
+    const limpo = await anotar(n);
+    if (n.status !== 200 || limpo !== guardada) aoAtualizar(comoResposta(n));
+  }).catch(() => { /* sem rede: fica o guardado */ });
+  return comoResposta({ status: 200, texto: guardada }, true);
+}
+
+// O service worker (sw.js) guarda as páginas e os arquivos com `?v=`. Registrar não pede permissão nenhuma.
+export function registrarServiceWorker() {
+  if (!('serviceWorker' in navigator) || !isSecureContext) return;
+  navigator.serviceWorker.register('/sw.js').catch(() => { /* sem worker: o painel abre da rede, como antes */ });
+}

@@ -3,6 +3,7 @@ import { avatarHtml, ajustarAvatares, FAZ_REVY, PERSONAGENS } from '/personagens
 import { decidirPedido, urlDaConversa, tituloDoPedido, quemDecide } from '/decidir-aprovacao.mjs';
 import { esperarTela } from '/espera.mjs';
 import { organizar, resumo } from '/equipe-lista.mjs';
+import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: FAZ_REVY, contas: [] }];
@@ -40,32 +41,25 @@ function listaHtml(agentes, contagem, agora, { configurar, falhou }) {
   return { revy: revy ? l(revy, { destaque: true }) : '', time: falhou ? ERRO : linhas || (configurar ? CONVITE : '') };
 }
 
+// As três leituras abrem do guardado (pegar-rapido.mjs) e, se a rede trouxer outra coisa, `aoAtualizar` recebe o novo.
+// `ler(resposta)` vira o valor da tela; falha de rede é `falha`.
+async function leitura(url, ler, falha, aoAtualizar) {
+  try { return await ler(await pegarRapido(url, (r) => ler(r).catch(() => falha).then(aoAtualizar))); } catch {}
+  return falha;
+}
 // 403 é o colaborador (vê só a Revy); outra falha é erro de leitura, que a lista mostra com "Tentar de novo".
-async function agentes() {
-  try {
-    const r = await fetch('/api/agentes', { cache: 'no-store' });
-    if (r.ok) return { lista: (await r.json()).agentes, falhou: false };
-    return { lista: SO_REVY, falhou: r.status !== 403 };
-  } catch {}
-  return { lista: SO_REVY, falhou: true };
-}
+const agentes = (aoAtualizar = () => {}) => leitura('/api/agentes', async (r) => {
+  if (r.ok) return { lista: (await r.json()).agentes, falhou: false };
+  return { lista: SO_REVY, falhou: r.status !== 403 };
+}, { lista: SO_REVY, falhou: true }, aoAtualizar);
 
-async function pendentes() {
-  try {
-    const r = await fetch('/api/aprovacoes/pendentes', { cache: 'no-store' });
-    if (r.ok) return (await r.json()).aprovacoes.filter((p) => p.expira > Date.now());
-  } catch {}
+const pendentes = (aoAtualizar) => leitura('/api/aprovacoes/pendentes', async (r) => {
+  if (r.ok) return (await r.json()).aprovacoes.filter((p) => p.expira > Date.now());
   return [];
-}
+}, [], aoAtualizar);
 
-// Cards do Desenvolvedor que esperam o Gustavo. Módulo desligado (404), colaborador (403) ou rede fora: nada a mostrar.
-async function esperandoCards() {
-  try {
-    const r = await fetch('/api/esteira/esperando', { cache: 'no-store' });
-    if (r.ok) return (await r.json()).itens ?? [];
-  } catch {}
-  return [];
-}
+// Cards do Desenvolvedor que esperam o dono. Módulo desligado (404), colaborador (403) ou rede fora: nada a mostrar.
+const esperandoCards = (aoAtualizar) => leitura('/api/esteira/esperando', async (r) => (r.ok ? (await r.json()).itens ?? [] : []), [], aoAtualizar);
 const VAZIO = '<div class="vazio"><span class="vazio-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><p class="nada">Nada esperando por você.</p></div>';
 const FRASE_CARD = { aprovar: 'Aprovar spec', pergunta: 'Responder pergunta', travou: 'Travou', conferir: 'Conferir no ar', comentario: 'Comentário na PR' };
 
@@ -74,23 +68,36 @@ function quando(ms) {
   return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : `há ${Math.round(m / 60)} h`;
 }
 
-let csrf = null;
-async function pegarCsrf() { return csrf || (csrf = (await (await fetch('/api/agente', { cache: 'no-store' })).json()).csrf); }
+// O csrf nunca vem do guardado: é o da rede (pegar-rapido.mjs).
+const pegarCsrf = csrfDaRede;
 
 // Sem modelo conectado a equipe abre igual, mas o painel diz o que falta em vez de falhar na primeira conversa.
-(async () => {
-  try {
-    const dados = await (await fetch('/api/agente', { cache: 'no-store' })).json();
-    if (!csrf) csrf = dados.csrf;
-    const aviso = document.getElementById('sem-modelo'), texto = dados.agente?.aviso;
-    if (aviso && texto) { aviso.textContent = texto; aviso.hidden = false; }
-  } catch {}
-})();
+{
+  const avisar = async (r) => {
+    try {
+      const dados = await r.json();
+      const aviso = document.getElementById('sem-modelo'), texto = dados.agente?.aviso;
+      if (aviso) { aviso.textContent = texto ?? ''; aviso.hidden = !texto; }
+    } catch {}
+  };
+  pegarRapido('/api/agente', avisar).then(avisar).catch(() => {});
+}
 
 const time = document.getElementById('equipe'), paginaRevy = document.getElementById('revy'), espera = document.getElementById('espera');
 const ladoEspera = espera.closest('aside'), ossoTime = time.querySelector('.osso-tela').cloneNode(true);
-let [{ lista, falhou }, todas, doQuadro] = await esperarTela(() => Promise.all([agentes(), pendentes(), esperandoCards()]));
-let abertas = todas;
+// O que chega da rede depois do guardado entra aqui e a tela se redesenha. A rede pode chegar antes das outras
+// leituras: aí o valor novo fica (`ja`) e o desenho espera a tela ficar pronta.
+let lista, falhou, abertas, doQuadro, pronto = false;
+const ja = {};
+const novo = (k, f) => (v) => { ja[k] = true; f(v); if (pronto) { receber(); desenhar(); } };
+const [primeira, todas, cards] = await esperarTela(() => Promise.all([
+  agentes(novo('agentes', (v) => { ({ lista, falhou } = v); })),
+  pendentes(novo('pendentes', (v) => { abertas = v; })),
+  esperandoCards(novo('cards', (v) => { doQuadro = v; })),
+]));
+if (!ja.agentes) ({ lista, falhou } = primeira);
+if (!ja.pendentes) abertas = todas;
+if (!ja.cards) doQuadro = cards;
 let porId, soColaborador;
 // Só o dono cria agente (e configura): com a lista de verdade o "+" aparece; colaborador (só a Revy) não o vê.
 function receber() {
@@ -135,6 +142,7 @@ function desenhar() {
   ajustarAvatares();
 }
 desenhar();
+pronto = true;
 
 // Erro de leitura: "Tentar de novo" lê a equipe outra vez, com o esqueleto no lugar enquanto espera.
 time.addEventListener('click', async (ev) => {

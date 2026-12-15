@@ -96,6 +96,29 @@ test('sair encerra a sessão no servidor e limpa o cookie',async t=>{
  const saida=await fetch(url+'/sair',{method:'POST',headers,redirect:'manual'});assert.equal(saida.status,303);assert.equal(saida.headers.get('location'),'/entrar');assert.match(saida.headers.get('set-cookie'),/painel_sessao=;.*Max-Age=0/);
  assert.equal((await fetch(url+'/api/estado',{headers})).status,401);assert.equal((await fetch(url+'/api/estado',{headers:outra})).status,200);
 });
+test('marca da sessão para o cache do navegador: legível pelo JS, uma por sessão, vem na página se faltar e sai no /sair com o cache',async t=>{
+ const {raiz}=await fixture(t);const {url,entrar}=await subir(t,raiz,'uma-senha');
+ const marcas=async()=>{const r=await entrar('dono','uma-senha');const c=r.headers.getSetCookie();return {sessao:c.find(x=>x.startsWith('painel_sessao=')),vista:c.find(x=>x.startsWith('painel_vista='))};};
+ const a=await marcas(),b=await marcas();
+ assert.match(a.vista,/^painel_vista=[0-9a-f]{24}; SameSite=Lax; Path=\/; Max-Age=7776000$/);assert.doesNotMatch(a.vista,/HttpOnly/);
+ assert.notEqual(a.vista.split(';')[0],b.vista.split(';')[0],'outra sessão, outra marca');
+ const token=a.sessao.split(';')[0].split('=')[1];assert.ok(!a.vista.includes(token),'a marca não é o token');
+ const cookie=a.sessao.split(';')[0];
+ // Sessão de antes da marca: a página a põe; com a marca certa, não mexe.
+ const pagina=await fetch(url+'/',{headers:{cookie}});assert.equal(pagina.headers.get('set-cookie')?.split(';')[0],a.vista.split(';')[0]);
+ assert.equal((await fetch(url+'/',{headers:{cookie:`${cookie}; ${a.vista.split(';')[0]}`}})).headers.get('set-cookie'),null);
+ assert.equal((await fetch(url+'/',{headers:{cookie:`${cookie}; painel_vista=outra`}})).headers.get('set-cookie')?.split(';')[0],a.vista.split(';')[0]);
+ const saida=await fetch(url+'/sair',{method:'POST',headers:{cookie},redirect:'manual'});
+ assert.equal(saida.headers.get('clear-site-data'),'"cache"');
+ assert.ok(saida.headers.getSetCookie().some(c=>/^painel_vista=;.*Max-Age=0/.test(c)));
+});
+test('service worker: sai sem sessão e com o ?v= do sw-cache.js, que também sai sem sessão',async t=>{
+ const {raiz}=await fixture(t);const {url}=await subir(t,raiz,'uma-senha');
+ const sw=await fetch(url+'/sw.js');assert.equal(sw.status,200);assert.equal(sw.headers.get('cache-control'),'no-store');
+ const [,v]=/importScripts\('\/sw-cache\.js\?v=([0-9a-f]{12})'\)/.exec(await sw.text());
+ const cache=await fetch(`${url}/sw-cache.js?v=${v}`);assert.equal(cache.status,200);assert.match(cache.headers.get('cache-control'),/immutable/);
+ assert.match(await cache.text(),/painel-v1/);
+});
 test('a sessão sobrevive ao reinício do painel; o arquivo guarda só o hash do token e quem saiu continua fora',async t=>{
  const {raiz}=await fixture(t);let relogio=agora;const primeiro=await subir(t,raiz,'uma-senha',()=>relogio);const headers=await primeiro.sessao(),saiu=await primeiro.sessao();
  assert.equal((await fetch(primeiro.url+'/sair',{method:'POST',headers:saiu,redirect:'manual'})).status,303);

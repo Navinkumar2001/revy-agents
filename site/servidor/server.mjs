@@ -94,7 +94,7 @@ const PASTA = dirname(fileURLToPath(import.meta.url));
 const PUBLICA = resolve(PASTA, '../publico');
 const COMUM = resolve(PASTA, '../../ops/comum');
 // Páginas html: rota -> arquivo em site/publico/. Passam por pagina(), que encaixa o trilho.
-const PAGINAS = {
+export const PAGINAS = {
   '/': 'equipe.html', '/mapa': 'index.html', '/conexoes': 'conexoes.html', '/perfil': 'perfil.html', '/memoria': 'memoria.html', '/projetos': 'projetos.html', '/pessoas': 'pessoas.html',
   '/skill': 'skill.html', '/conversa': 'conversa.html', '/vps': 'vps.html', '/whatsapp': 'whatsapp.html',
   // Tela de rotinas (peça 11): só com o módulo rotinas, lido a cada pedido, e só o dono.
@@ -176,6 +176,7 @@ const PUBLICOS = {
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
   '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
+  '/sw-cache.js': ['sw-cache.js', 'text/javascript; charset=utf-8'],
   '/icone-192.png': ['icone-192.png', 'image/png'],
   '/icone-512.png': ['icone-512.png', 'image/png'],
   '/icone-mascara.png': ['icone-mascara.png', 'image/png'],
@@ -207,13 +208,18 @@ function erroDaFila(falha) {
 const sha = valor => createHash('sha256').update(valor).digest('hex');
 const digest = valor => createHash('sha256').update(valor).digest();
 
-function cookieSessao(cabecalho) {
+function cookieSessao(cabecalho, procurado = COOKIE) {
   for (const parte of typeof cabecalho === 'string' ? cabecalho.split(';') : []) {
     const [nome, valor] = parte.trim().split('=');
-    if (nome === COOKIE) return valor || '';
+    if (nome === procurado) return valor || '';
   }
   return '';
 }
+// Marca da sessão que o JS da página lê (pegar-rapido.mjs): os dados que o navegador guarda ficam num cache com ela no
+// nome, então outra sessão (outra pessoa no mesmo navegador) nunca abre o guardado da anterior. Não dá acesso a nada:
+// o servidor não a lê, e ela é um hash do token, não o token.
+const COOKIE_VISTA = 'painel_vista';
+const vistaDe = token => sha(`painel-vista\0${token}`).slice(0, 24);
 
 // `dominio` é o endereço público do túnel (PAINEL_DOMINIO): atrás do Cloudflare o Origin é ele, por https.
 function origemPermitida(pedido, dominio = null) {
@@ -440,13 +446,15 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // Atrás do túnel o pedido chega por https: aí o cookie só trafega em conexão segura.
         // Pela internet o cookie só anda em https e nunca vai junto de pedido vindo de outro site.
         const publico = doTunel(pedido) || pedido.headers['x-forwarded-proto'] === 'https';
-        resposta.setHeader('Set-Cookie', `${COOKIE}=${nova}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSAO_MS / 1000}${publico ? '; Secure' : ''}`);
+        resposta.setHeader('Set-Cookie', [`${COOKIE}=${nova}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSAO_MS / 1000}${publico ? '; Secure' : ''}`, `${COOKIE_VISTA}=${vistaDe(nova)}; SameSite=Lax; Path=/; Max-Age=${SESSAO_MS / 1000}${publico ? '; Secure' : ''}`]);
         return ir(303, '/');
       }
       if (PUBLICOS[caminho] && leitura) {
         resposta.setHeader('Content-Type', PUBLICOS[caminho][1]);
         if (caminho !== '/sw.js' && VERSAO.daVersaoAtual(caminho, consulta)) resposta.setHeader('Cache-Control', GUARDAR);
-        return terminar(200, await readFile(resolve(PUBLICA, PUBLICOS[caminho][0])));
+        const conteudo = await readFile(resolve(PUBLICA, PUBLICOS[caminho][0]));
+        // O service worker sai com o `?v=` do sw-cache.js que ele carrega: muda um, muda o outro, e o navegador atualiza.
+        return terminar(200, caminho === '/sw.js' ? VERSAO.marcar(conteudo.toString('utf8'), caminho) : conteudo);
       }
       if (caminho === '/saude' && leitura) {
         resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -460,7 +468,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         sessoes.delete(token);
         canalWhatsapp.encerrarSessao(token);
         fecharTelas(token);
-        resposta.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+        resposta.setHeader('Set-Cookie', [`${COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`, `${COOKIE_VISTA}=; SameSite=Lax; Path=/; Max-Age=0`]);
+        // O que o navegador guardou desta pessoa (páginas e dados) vai embora com ela.
+        resposta.setHeader('Clear-Site-Data', '"cache"');
         return ir(303, '/entrar');
       }
       if (caminho === '/api/tela/estado' && leitura) {
@@ -1330,6 +1340,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       if (PAGINAS[caminho]) {
         resposta.setHeader('Content-Type', 'text/html; charset=utf-8');
         resposta.setHeader('Speculation-Rules', '"/especulacao.json"');
+        // Sessão aberta antes desta marca existir (ou com a marca apagada): a página a recebe aqui.
+        if (cookieSessao(pedido.headers.cookie, COOKIE_VISTA) !== vistaDe(token)) {
+          const publico = doTunel(pedido) || pedido.headers['x-forwarded-proto'] === 'https';
+          resposta.setHeader('Set-Cookie', `${COOKIE_VISTA}=${vistaDe(token)}; SameSite=Lax; Path=/; Max-Age=${Math.max(0, Math.floor((sessaoAtual.validade - agora()) / 1000))}${publico ? '; Secure' : ''}`);
+        }
         if (caminho === '/vps') resposta.setHeader('Content-Security-Policy', CSP_VPS);
         // Voz ligada e dono: a conversa pode abrir o WebSocket do Google. Desligado, a CSP é a de sempre.
         if (caminho === '/conversa' && vozLigada() && donoDaSessao(sessaoAtual)) resposta.setHeader('Content-Security-Policy', CSP_VOZ);

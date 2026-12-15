@@ -1,5 +1,6 @@
 // O avatar do menu: foto ou inicial da pessoa da sessão, e o menu com as telas fora do trilho.
 import { errosPara } from './vista.mjs';
+import { pegarRapido, registrarServiceWorker } from '/pegar-rapido.mjs';
 const botao = document.getElementById('eu-botao'), menu = document.getElementById('eu-menu');
 const PAPEL = { dono: 'Dono', colaborador: 'Colaborador' };
 const COR_ESTADO = { ok: 'var(--green)', atencao: 'var(--amber)', problema: 'var(--red)', 'sem-informacao': 'var(--muted)' }; // o mesmo do app.js
@@ -54,5 +55,8 @@ if (botao && menu) {
   document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target) && !botao.contains(e.target)) abrir(false, false); });
   // Esc fecha o menu de onde estiver o foco (no botão, depois de abrir com o mouse, ou dentro do menu) e o devolve ao botão.
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { e.preventDefault(); abrir(false, true); } });
-  fetch('/api/perfil', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(p => { if (p) pintarAvatar(p); }).catch(() => {});
+  // Do guardado, o avatar (e a foto, que depende do id) sai na hora; o perfil novo repinta se mudou.
+  const pintar = r => (r.ok ? r.json() : null).then(p => { if (p) pintarAvatar(p); }).catch(() => {});
+  pegarRapido('/api/perfil', pintar).then(pintar).catch(() => {});
 }
+registrarServiceWorker();

@@ -6,11 +6,12 @@ import { esperarTela } from '/espera.mjs';
 import { criarPassoComposio } from '/composio-passo.mjs';
 import { criarContasDoApp } from '/contas-app.mjs';
 import { elemento, nomeDoApp, pastilha, porEmail, miolo, linhaDoApp, separarConexoes } from '/contas-lista.mjs';
+import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
 
 const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: FAZ_REVY, contas: [] }];
 
 async function api(rota, corpo) {
-  const token = (await (await fetch('/api/agente', { cache: 'no-store' })).json()).csrf;
+  const token = await csrfDaRede();
   const r = await fetch(rota, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': token }, body: JSON.stringify(corpo || {}) });
   if (r.status === 401) { location.href = '/entrar'; throw new Error('Sessão encerrada.'); }
   const j = await r.json().catch(() => ({}));
@@ -18,22 +19,25 @@ async function api(rota, corpo) {
   return j;
 }
 
-async function agentes() {
-  try {
-    const r = await fetch('/api/agentes', { cache: 'no-store' });
-    if (r.ok) return (await r.json()).agentes;
-  } catch {}
-  return SO_REVY; // colaborador (403) ou rede fora: só a Revy
+// Abrindo a página, as leituras vêm do guardado (pegar-rapido.mjs) e o dado novo da rede chega por `aoAtualizar`;
+// depois de abrir (voltar à aba, ligar, remover), a leitura é sempre da rede.
+const daRede = (url) => fetch(url, { cache: 'no-store' });
+const lerAgentes = async (r) => (r.ok ? (await r.json()).agentes : SO_REVY); // colaborador (403): só a Revy
+async function agentes(ler = daRede) {
+  try { return await lerAgentes(await ler('/api/agentes')); } catch {}
+  return SO_REVY; // rede fora: só a Revy
 }
 
 // `leitura`: null quando leu; 'so-dono' no 403 (colaborador não lê as contas do escritório); 'falhou' em erro ou rede fora.
 // Nenhum dos dois é "nenhuma conta conectada".
-async function conexoes() {
+async function lerConexoes(r) {
   try {
-    const r = await fetch('/api/estado', { cache: 'no-store' });
     if (r.ok) { const e = await r.json(); return { todas: e.conexoes ?? [], leitura: null, composio: e.composioLigada !== false }; }
     return { todas: [], leitura: r.status === 403 ? 'so-dono' : 'falhou', composio: true };
   } catch { return { todas: [], leitura: 'falhou', composio: true }; }
+}
+async function conexoes(ler = daRede) {
+  try { return await lerConexoes(await ler('/api/estado')); } catch { return { todas: [], leitura: 'falhou', composio: true }; }
 }
 
 let lista = SO_REVY, itens = [], soApps = [], aberta = null, leitura = null; // aberta: toolkit do app cujo painel de contas está aberto
@@ -99,8 +103,7 @@ function mostrarPasso(sim) {
   passo.hidden = !sim; duas.hidden = sim;
 }
 
-async function atualizar({ soSeMudou } = {}) {
-  const { todas, leitura: l, composio } = await conexoes();
+function aplicar({ todas, leitura: l, composio }, { soSeMudou } = {}) {
   mostrarPasso(!composio);
   if (!composio) return;
   // Releitura em segundo plano (voltar à aba) que falha não troca a lista boa pelo erro.
@@ -109,10 +112,18 @@ async function atualizar({ soSeMudou } = {}) {
   ({ itens, soApps } = separarConexoes(todas));
   desenhar();
 }
+async function atualizar(opcoes) { aplicar(await conexoes(), opcoes); }
 
+// O dado novo da rede só redesenha se ninguém está digitando num painel de contas aberto.
+const digitando = () => ul.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+const ja = {};
 await esperarTela(async () => {
-  lista = await agentes();
-  await atualizar();
+  const [l, c] = await Promise.all([
+    agentes((u) => pegarRapido(u, async (r) => { ja.agentes = true; lista = await lerAgentes(r).catch(() => lista); if (!digitando()) desenhar(); })),
+    conexoes((u) => pegarRapido(u, async (r) => { ja.conexoes = true; if (!digitando()) aplicar(await lerConexoes(r), { soSeMudou: true }); })),
+  ]);
+  if (!ja.agentes) lista = l;
+  if (!ja.conexoes) aplicar(c); else desenhar();
   document.getElementById('nova').append(criarLigarApp({ api, aoLigar: () => atualizar() }));
 });
 // OAuth feito em outra aba: ao voltar para esta, lê de novo.
