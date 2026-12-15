@@ -76,6 +76,17 @@ export function validarExecutor(raiz, executor, pessoa) {
   return { tipo: "claude-code", conta, repo };
 }
 
+// A entrega da rotina: nenhuma (o texto final vai ao dono) ou "review", que só existe para PRs do GitHub rodadas pelo
+// Claude Code. Lança fora dessa combinação: a rotina fica parada como inválida.
+export function validarEntrega({ entrega, gatilho, executor }) {
+  if (entrega === undefined || entrega === null) return null;
+  if (entrega !== "review") throw new Error('a entrega precisa ser "review" ou nenhuma');
+  if (!objeto(gatilho) || gatilho.tipo !== "github" || gatilho.alvo !== "prs" || !objeto(executor) || executor.tipo !== "claude-code") {
+    throw new Error("a entrega review é só para PRs do GitHub com o Claude Code");
+  }
+  return "review";
+}
+
 // Forma do executor já gravado. Tudo que não é ausente, agente válido ou claude-code válido vira "invalido": nem agente nem
 // claude-code, para nenhum executor pegar a rotina.
 export function executorDe(cron) {

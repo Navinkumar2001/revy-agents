@@ -496,3 +496,26 @@ test("porEntrega: pular conclui sem rodar; entrega desconhecida falha", async (t
   assert.equal(n.chamadas.length, 0);
   assert.equal((await estadoDo(n)).estado, "falhou");
 });
+
+test("entrega review com gatilho que não é de PR: item falha sem rodar nem clonar", async (t) => {
+  for (const gatilho of [{ tipo: "github", alvo: "issues", consulta: "is:open" }, { tipo: "composio", toolkit: "GMAIL", tool: "GMAIL_FETCH_EMAILS", args: {}, lista: "m", campoId: "id", resumo: [], conta: "c1" }]) {
+    const m = montar(t, { crons: [cron({ entrega: "review", gatilho })] });
+    await naFila(m);
+    await m.ex.tique();
+    assert.equal(m.chamadas.length, 0);
+    assert.deepEqual(m.comandos, []);
+    const l = await estadoDo(m);
+    assert.equal(l.estado, "falhou");
+    assert.match(l.motivo, /review/);
+  }
+});
+
+test("sem porEntrega dado, a entrega review é a do review.mjs", async (t) => {
+  const m = montar(t, { crons: [cron({ entrega: "review" })] });
+  await naFila(m);
+  await m.ex.tique();
+  // o github falso do montar só tem baseDoRepo: o preparar do review chama lerPR e falha, sem rodar o claude
+  assert.equal(m.chamadas.length, 0);
+  assert.equal((await estadoDo(m)).estado, "falhou");
+  assert.doesNotMatch(m.log()[0].erro, /entrega desconhecida/);
+});
