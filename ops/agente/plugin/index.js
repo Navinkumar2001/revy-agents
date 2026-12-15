@@ -66,10 +66,32 @@ export default {
         return (await contexto).avisoDeQueda(q.integracoesFora(WORKSPACE), (await contexto).permissoesDoPerfil(ESTADO(), entradaDoCtx(ctx)).allow);
       } catch { return ""; }
     };
+    // Guardar como skill (ops/agente/oferta-skill.mjs): o cálculo ligado/delegada/rotina/pessoa fica num lugar só, para o
+    // prompt e o "sim" não divergirem. Devolve { canal, pessoa } ou null. A consulta de rotina vai ao banco, então só roda
+    // depois dos filtros baratos (módulo, formato da chave, jobId/trigger, delegação). Se ela falhar: "oferecer" trata como
+    // conversa (oferecer é inofensivo); "ligar" trata como rotina (nunca ligar o "sim" da skill numa rotina).
+    const oferta = import(pathToFileURL(join(MOTOR, "ops", "agente", "oferta-skill.mjs")).href).catch(() => null);
+    const contextoDaConversa = async (ctx, { emDuvida = "oferecer" } = {}) => {
+      try {
+        if (!(await cliente).moduloLigado("guardarSkill", WORKSPACE)) return null;
+        const o = await oferta, dl = await delegacao;
+        if (!o || !dl) return null;
+        if (!o.conversaComPessoa(ctx)) return null;
+        const delegada = !!dl.chaveDaSessao(WORKSPACE, String(ctx.agentId ?? ""), sessao(ctx));
+        let rotina;
+        try { rotina = !!(await (await aprovacao).vinculos.daSessao(sessao(ctx))); } catch { rotina = emDuvida === "ligar"; }
+        const canal = o.conversaComPessoa(ctx, { delegada, rotina });
+        return canal ? { canal, pessoa: pessoaDoCtx(await modulo("agente/agentes.mjs"), ctx) } : null;
+      } catch { return null; }
+    };
+    const regraDoTurno = async (ctx) => {
+      const c = await contextoDaConversa(ctx);
+      return c ? (await oferta).regraDaOferta(c.pessoa) : "";
+    };
     api.on("before_prompt_build", async (ev, ctx) => {
       try {
         const doZap = /^agent:[^:]+:whatsapp:/.test(String(ctx?.sessionKey ?? "")) && !ctx?.jobId;
-        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx), chave: ctx?.sessionKey }) ?? "", doZap ? await notaNarracao : "", await preferenciasDoTurno(ctx), await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
+        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), await regraDoTurno(ctx), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx), chave: ctx?.sessionKey }) ?? "", doZap ? await notaNarracao : "", await preferenciasDoTurno(ctx), await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
         return texto ? { appendSystemContext: texto } : undefined;
       } catch { return undefined; }
     });
