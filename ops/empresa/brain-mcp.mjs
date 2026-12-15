@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { gerarArquivo } from "../arquivos/arquivos.mjs";
 import { designDoExemplo, guardarDesign } from "../arquivos/design.mjs";
 import { bancoPreguicoso } from "../comum/banco.mjs";
+import { moduloLigado } from "../comum/cliente.mjs";
 import { buscar } from "./busca.mjs";
 import { lerDocumento } from "../arquivos/documentos.mjs";
 import { descreverHorario, ultimasExecucoes } from "../aprovacao/crons.mjs";
@@ -114,6 +115,39 @@ export function esquemaDoPropor(raiz) {
       },
     },
   };
+}
+// A descrição e o schema do `propor_cron`. Sem o módulo rotinasEvento o schema é o de antes (horário obrigatório e
+// nenhum campo de evento); com ele, `gatilho` entra no lugar de `horario` e a validação real é a do motor.
+export function esquemaDoProporCron(raiz) {
+  const evento = moduloLigado("rotinasEvento", raiz);
+  const properties = {
+    horario: texto('os 5 campos do cron separados por espaço, por exemplo "0 8 * * 1-5"; não use junto com gatilho'),
+    ...(evento && {
+      gatilho: {
+        type: "object",
+        description: 'para rotina por evento, no lugar do horário: { tipo: "github", alvo: "prs", consulta: "repo:AcmeLabs/repo-travado is:open review-requested:@me", semRascunho: true, semBot: true } para PRs pedindo seu review; também aceita alvo "issues" ou tipo "composio" com toolkit, tool, args, lista, campoId, resumo e conta',
+      },
+      executor: {
+        type: "object",
+        description: 'quem executa a rotina por evento: { tipo: "claude-code", conta: "trabalho", repo: "AcmeLabs/repo-travado" } (só o dono) ou { tipo: "agente" } (padrão)',
+      },
+      entrega: {
+        type: "string",
+        enum: ["review"],
+        description: 'opcional: "review" deixa um review pendente na PR para o dono mandar enviar; só com gatilho de PRs do GitHub e executor claude-code; omita para o texto final',
+      },
+    }),
+    pedido: texto("o que rodar, em uma linha de até 500 caracteres, sem segredo"),
+    enviaPara: { type: "array", items: { type: "string" }, maxItems: 10, description: "quem recebe mensagem, até 10: rotinas, alertas, dono ou o slug do dono; omita se só quem pediu recebe" },
+    nome: texto("opcional: como a rotina aparece na lista do painel, até 60 caracteres"),
+    projeto: texto("opcional: slug do projeto dono desta rotina, por exemplo vagas"),
+    acoes: { type: "array", items: { type: "string" }, maxItems: 20, description: "tools com efeito que a rotina vai usar, pelo nome, por exemplo composio__GMAIL_SEND_EMAIL; omita se ela só lê" },
+    id: texto("opcional: id de uma rotina sua (veja crons) que esta proposta muda, quando a pessoa pede para mudar horário ou pedido; com o sim, a entrada dela é trocada e mantém o id, sem rotina nova ao lado"),
+  };
+  const descricao = evento
+    ? "Cria uma tarefa agendada (cron) ou uma rotina por evento. Para o dono agenda na hora, sob o teto de custo de config/tetos.json; para outra pessoa vai para o dono e só vale com o sim dele. Use `horario` ou `gatilho`, nunca os dois: `gatilho` lê uma fonte (PRs, issues ou Composio) e dispara um item por novidade; `executor` é a Revy (padrão) ou, só para o dono, o Claude Code numa conta e repo; `entrega: \"review\"` só com gatilho de PRs e Claude Code. `enviaPara` precisa listar todo destino que vai receber mensagem (rotinas, alertas, dono); vazio quer dizer que o resultado vai só para quem pediu. `acoes` lista cada tool com efeito (enviar, criar, clicar em confirmar…) que a rotina vai usar: na execução só elas passam. Ação fora da lista é pulada."
+    : "Cria uma tarefa agendada (cron). Para o dono agenda na hora, sob o teto de custo de config/tetos.json; para outra pessoa vai para o dono e só vale com o sim dele. `enviaPara` precisa listar todo destino que vai receber mensagem (rotinas, alertas, dono); vazio quer dizer que o resultado vai só para quem pediu. `acoes` lista cada tool com efeito (enviar, criar, clicar em confirmar…) que a rotina vai usar: na execução só elas passam. Ação fora da lista é pulada.";
+  return { description: descricao, inputSchema: { type: "object", properties, required: evento ? ["pedido"] : ["horario", "pedido"] } };
 }
 const TOOLS = [
   {
@@ -329,23 +363,13 @@ const TOOLS = [
   },
   {
     name: "propor_cron",
-    description: "Cria uma tarefa agendada (cron). Para o dono agenda na hora, sob o teto de custo de config/tetos.json; para outra pessoa vai para o dono e só vale com o sim dele. `enviaPara` precisa listar todo destino que vai receber mensagem (rotinas, alertas, dono); vazio quer dizer que o resultado vai só para quem pediu. `acoes` lista cada tool com efeito (enviar, criar, clicar em confirmar…) que a rotina vai usar: na execução só elas passam. Ação fora da lista é pulada.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        horario: texto('os 5 campos do cron separados por espaço, por exemplo "0 8 * * 1-5"'),
-        pedido: texto("o que rodar, em uma linha de até 500 caracteres, sem segredo"),
-        enviaPara: { type: "array", items: { type: "string" }, maxItems: 10, description: "quem recebe mensagem, até 10: rotinas, alertas, dono ou o slug do dono; omita se só quem pediu recebe" },
-        nome: texto("opcional: como a rotina aparece na lista do painel, até 60 caracteres"),
-        projeto: texto("opcional: slug do projeto dono desta rotina, por exemplo vagas"),
-        acoes: { type: "array", items: { type: "string" }, maxItems: 20, description: "tools com efeito que a rotina vai usar, pelo nome, por exemplo composio__GMAIL_SEND_EMAIL; omita se ela só lê" },
-        id: texto("opcional: id de uma rotina sua (veja crons) que esta proposta muda, quando a pessoa pede para mudar horário ou pedido; com o sim, a entrada dela é trocada e mantém o id, sem rotina nova ao lado"),
-      },
-      required: ["horario", "pedido"],
-    },
+    get description() { return esquemaDoProporCron(RAIZ).description; },
+    get inputSchema() { return esquemaDoProporCron(RAIZ).inputSchema; },
     rodar: async (a) => {
-      return escrever(() => proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes, id: a.id }), {
-        gravado: (p) => `Rotina ${p.id} agendada (${p.horario}).${p.acoes?.length ? ` As ações com efeito (${p.acoes.join(", ")}) não ficaram liberadas: na primeira vez que a rotina tentar uma, o dono recebe a pergunta e só roda com o sim dele.` : ""}`,
+      return escrever(() => proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, gatilho: a.gatilho, executor: a.executor, entrega: a.entrega, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes, id: a.id }), {
+        gravado: (p) => (p.gatilho
+          ? `Rotina ${p.id} criada. Em até 1 min eu leio a fonte pela primeira vez; se já houver itens esperando, pergunto no Telegram se rodo neles também.`
+          : `Rotina ${p.id} agendada (${p.horario}).${p.acoes?.length ? ` As ações com efeito (${p.acoes.join(", ")}) não ficaram liberadas: na primeira vez que a rotina tentar uma, o dono recebe a pergunta e só roda com o sim dele.` : ""}`),
         enviado: (p) => `Proposta ${p.id} enviada para aprovação. Nada foi agendado ainda.`,
       });
     },
