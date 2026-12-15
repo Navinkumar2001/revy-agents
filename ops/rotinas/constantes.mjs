@@ -1,0 +1,18 @@
+// Valores fixos das rotinas por evento, num lugar só.
+import { GUARDA_MS } from "../aprovacao/aprovacao.mjs";
+
+export const CONSULTA_MS = 5 * 60_000; // intervalo entre consultas de uma rotina
+export const MAX_NOVOS_POR_LEITURA = 20; // itens novos que entram na fila por consulta; o resto entra na seguinte
+export const FALHAS_PARA_AVISO = 3;
+export const ESPERA_ESTEIRA_AVISO_MS = 60 * 60_000;
+export const VALIDADE_ATRASADOS_MS = 24 * 3600_000;
+// O pedido do review vale o mesmo que o registro guarda: um lugar só.
+export const VALIDADE_REVIEW_MS = GUARDA_MS;
+// Quando o módulo comum de escolha (plano de guardar como skill) existir, importar VALIDADE_ESCOLHA_MS dele.
+export const ESCOLHA_MS = 10 * 60_000;
+export const TEMPO_MAX_CLAUDE_MS = 30 * 60_000;
+export const MAX_DIFF_BYTES = 300_000;
+export const MAX_ARQUIVOS_CABECA = 30;
+export const MAX_ARQUIVO_BYTES = 100_000;
+export const MAX_COMENTARIOS_NO_AVISO = 20;
+export const MAX_TEXTO_COMENTARIO = 300;
