@@ -23,7 +23,7 @@ const LIMITE_OFFLINE_MS = 60 * 60 * 1000;
 const TAMANHO_MAXIMO = 1024 * 1024;
 
 // O valor casado nunca sai daqui: só o tipo e a linha.
-export const SEGREDOS = [
+const SEGREDOS = [
   ["chave privada", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ["token do GitHub", /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/],
   ["chave de API", /\b(?:sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[baprs]-[A-Za-z0-9-]{10,})/],

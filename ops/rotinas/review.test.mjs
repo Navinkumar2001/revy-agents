@@ -1144,8 +1144,52 @@ test("R2-I1/m1: segredo do .env com espaço partido por quebra, e token partido 
     const registro = registroEmMemoria();
     const p = pedidoDoEnvio({ review: c.review });
     await registro.gravar(p);
-    await enviarAceitos({ registro, github, enviar: async () => {}, agora: 2000, segredos: c.segredos, token: async () => "outro-token-sem-relacao-1" });
+    // R3-I1: o emendado só confere os literais; o token partido é o do servidor (outro token, o claude não teria como ler).
+    await enviarAceitos({ registro, github, enviar: async () => {}, agora: 2000, segredos: c.segredos, token: async () => TOKEN_FALSO });
     assert.equal(envios.length, 0, JSON.stringify(c.review));
     assert.equal((await registro.ler(p.id)).motivo, "rascunho com segredo");
   }
+});
+
+// ---- rodada de correção 4 da 4.3 ----
+
+const enviouOReview = async (review) => {
+  const envios = [];
+  const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review, enviarPendente: async (...x) => envios.push(x) });
+  const registro = registroEmMemoria();
+  const p = pedidoDoEnvio({ review });
+  await registro.gravar(p);
+  await enviarT({ registro, github, enviar: async () => {}, agora: 2000 });
+  return { enviou: envios.length === 1, motivo: (await registro.ler(p.id)).motivo };
+};
+
+test("R3-I1: review comum com 'task-', 'risk-' ou 'weighs_' no texto emendado envia", async () => {
+  const casos = [
+    { corpo: "This uses a task-based approach which is fine for now", comentarios: [] },
+    { corpo: "Looks fine.", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "This is a risk-free change since the cache is local only" }] },
+    { corpo: "weighs_total looks wrong here, recheck", comentarios: [] },
+    { corpo: "Token: this expires in 15 minutes, add a refresh.", comentarios: [] },
+    { corpo: "Nice.", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Password: must have at least 12 chars here." }] },
+  ];
+  for (const review of casos) assert.equal((await enviouOReview(review)).enviou, true, JSON.stringify(review));
+});
+
+test("R3-I1/m1: token do servidor partido por espaço, **, __, _, <b></b>, \\ ou entre dois campos não sai", async () => {
+  const a = TOKEN_FALSO.slice(0, 20);
+  const b = TOKEN_FALSO.slice(20);
+  const casos = {
+    espaco: { corpo: `Use ${a} ${b} here`, comentarios: [] },
+    negrito: { corpo: `Use ${a}**${b}** here`, comentarios: [] },
+    sublinhado: { corpo: `Use ${a}__${b}__ here`, comentarios: [] },
+    italico: { corpo: `Use ${a}_${b}_ here`, comentarios: [] },
+    tag: { corpo: `Use ${a}<b></b>${b} here`, comentarios: [] },
+    barra: { corpo: `Use ${a}\\${b} here`, comentarios: [] },
+    campos: { corpo: "ok", comentarios: [{ caminho: "a.ts", linha: 1, texto: a }, { caminho: "b.ts", linha: 2, texto: b }] },
+  };
+  for (const [nome, review] of Object.entries(casos)) assert.deepEqual(await enviouOReview(review), { enviou: false, motivo: "rascunho com segredo" }, nome);
+});
+
+test("R3-m1: a tag HTML que envolve o segredo partido entre campos não o esconde", async () => {
+  const review = { corpo: `x <span title="${TOKEN_FALSO.slice(0, 20)}`, comentarios: [{ caminho: "a.ts", linha: 1, texto: `${TOKEN_FALSO.slice(20)}">y</span>` }] };
+  assert.deepEqual(await enviouOReview(review), { enviou: false, motivo: "rascunho com segredo" });
 });
