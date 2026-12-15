@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { filaDe, proporEdicao, pendentes, usarFila } from '../../ops/empresa/brain.mjs';
 import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { lerErros } from '../../ops/comum/erros.mjs';
 import { criarServidor } from './server.mjs';
 import { CONECTE_UM_MODELO } from '../../ops/agente/modelo.mjs';
@@ -569,4 +570,79 @@ test('carregar o módulo do agente não puxa o pg (o painel não depende do banc
  const gancho = "data:text/javascript,export async function resolve(s,c,n){ if(s==='pg') throw new Error('pg carregado'); return n(s,c); }";
  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { register } from 'node:module'; register(${JSON.stringify(gancho)}); await import('./site/servidor/agente.mjs');`], { encoding: 'utf8', cwd: join(import.meta.dirname, '..', '..') });
  assert.equal(r.status, 0, r.stderr.slice(-300));
+});
+
+// As skills propostas numa conversa do painel (módulo guardarSkill): só as da pessoa dona da conversa; a sessão sozinha não basta.
+async function subirSkillsDaConversa(t, { modulo = true, pessoas = { ana: { dono: true }, bia: { dono: true }, caio: {} }, donaDaConversa = 'bia' } = {}) {
+ const raiz = await fixture(t, { pessoas });
+ if (modulo) await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { guardarSkill: true } }));
+ for (const p of ['ana', 'bia']) definirSenha(raiz, p, `senha-${p}-12345`);
+ const s = criarServidor({ raiz, senha: 'x', env: { OPENCODE_API_KEY: 'chave-de-teste' }, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, conversas: { donaDe: async () => donaDaConversa } });
+ await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+ const url = `http://127.0.0.1:${s.address().port}`;
+ const entrar = async (usuario) => {
+  const r = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha: `senha-${usuario}-12345` }) });
+  const cookie = r.headers.get('set-cookie').split(';')[0];
+  return (rota) => fetch(url + rota, { headers: { cookie } });
+ };
+ const sessao = randomUUID();
+ const skill = (pessoa, extra = {}) => ({ id: `2026-12-15-${pessoa}${Math.random().toString(16).slice(2, 8)}`, tipo: 'skill', pessoa, caminho: 'Skills/x/SKILL.md', nome: `skill-${pessoa}`, quando: 'quando fizer x', conteudo: '# X\n', casos: [], estado: 'pendente', criadaEm: '2026-12-15T10:00:00.000Z', conversa: `agent:${pessoa}:explicit:${sessao}`, sessao, ...extra });
+ return { raiz, entrar, sessao, skill, inserir: (p) => filaDe(raiz).inserir(p) };
+}
+
+test('skills da conversa: uuid inválido leva 400 e módulo desligado leva 404', async t => {
+ const { entrar } = await subirSkillsDaConversa(t);
+ const get = await entrar('bia');
+ assert.equal((await get('/api/fila/skills?conversa=nao-e-uuid')).status, 400);
+ assert.equal((await get('/api/fila/skills')).status, 400);
+ const off = await subirSkillsDaConversa(t, { modulo: false }); const getOff = await off.entrar('bia');
+ assert.equal((await getOff(`/api/fila/skills?conversa=${off.sessao}`)).status, 404);
+});
+
+test('skills da conversa: sem sessão responde 401 como /api/fila', async t => {
+ const raiz = await fixture(t); await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { guardarSkill: true } }));
+ const { url } = await subir(t, raiz);
+ assert.equal((await fetch(`${url}/api/fila/skills?conversa=${randomUUID()}`)).status, 401);
+});
+
+test('skills da conversa: a dona vê as próprias, a de outra pessoa na mesma sessão não aparece', async t => {
+ const c = await subirSkillsDaConversa(t);
+ const propria = c.skill('bia'), alheia = c.skill('ana', { nome: 'skill-alheia' }), semConversa = c.skill('bia', { nome: 'so-sessao', conversa: undefined });
+ for (const p of [propria, alheia, semConversa]) await c.inserir(p);
+ const bia = await c.entrar('bia');
+ const corpo = await (await bia(`/api/fila/skills?conversa=${c.sessao.toUpperCase()}`)).json();
+ assert.deepEqual(corpo.skills.map(s => s.nome).sort(), ['skill-bia', 'so-sessao']);
+ const s = corpo.skills.find(x => x.nome === 'skill-bia');
+ assert.deepEqual(Object.keys(s).sort(), ['conteudo', 'criado', 'estado', 'id', 'nome', 'podeAprovar', 'quando']);
+ assert.equal(s.criado, Date.parse('2026-12-15T10:00:00.000Z')); assert.equal(s.podeAprovar, true);
+});
+
+test('skills da conversa: dono de fora vê as da dona da conversa, não as dele; colaborador de fora leva 404', async t => {
+ const c = await subirSkillsDaConversa(t);
+ await c.inserir(c.skill('bia')); await c.inserir(c.skill('ana', { nome: 'skill-ana' }));
+ const ana = await c.entrar('ana');
+ assert.deepEqual((await (await ana(`/api/fila/skills?conversa=${c.sessao}`)).json()).skills.map(s => s.nome), ['skill-bia']);
+ // ana perde o papel de dono com a sessão aberta: a conversa não é dela, então 404
+ await writeFile(arquivoPessoas(c.raiz), JSON.stringify({ ana: {}, bia: { dono: true } }));
+ assert.equal((await ana(`/api/fila/skills?conversa=${c.sessao}`)).status, 404);
+});
+
+test('skills da conversa: colaborador dono da conversa vê a própria, sem poder aprovar; resolvida volta com o estado', async t => {
+ const c = await subirSkillsDaConversa(t, { donaDaConversa: 'bia' });
+ const pendente = c.skill('bia', { nome: 'a-pendente' }), feita = c.skill('bia', { nome: 'b-feita', estado: 'aprovada', resolvidaEm: '2026-12-15T11:00:00.000Z' });
+ await c.inserir(pendente); await c.inserir(feita);
+ const bia = await c.entrar('bia');
+ await writeFile(arquivoPessoas(c.raiz), JSON.stringify({ ana: { dono: true }, bia: {} }));
+ const corpo = await (await bia(`/api/fila/skills?conversa=${c.sessao}`)).json();
+ assert.deepEqual(corpo.skills.map(s => [s.nome, s.estado, s.podeAprovar]).sort(), [['a-pendente', 'pendente', false], ['b-feita', 'aprovada', false]]);
+});
+
+test('skills da conversa: dono vê resolvida com podeAprovar falso; banco fora da fila vira 503', async t => {
+ const c = await subirSkillsDaConversa(t);
+ await c.inserir(c.skill('bia', { estado: 'recusada' }));
+ const bia = await c.entrar('bia');
+ const s = (await (await bia(`/api/fila/skills?conversa=${c.sessao}`)).json()).skills[0];
+ assert.equal(s.estado, 'recusada'); assert.equal(s.podeAprovar, false);
+ usarFila(c.raiz, { daConversa: async () => { throw Object.assign(new Error('banco fora'), { status: 503 }); } });
+ assert.equal((await bia(`/api/fila/skills?conversa=${c.sessao}`)).status, 503);
 });

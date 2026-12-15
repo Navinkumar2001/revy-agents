@@ -12,7 +12,7 @@ import { exemplosDaPessoa } from './exemplos.mjs';
 import { contextoDaTela } from './tela.mjs';
 import { criarTelegram } from './telegram.mjs';
 import { execFile } from 'node:child_process';
-import { pendentes, aprovar, recusar, mensagemDaProposta, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
+import { filaDe, pendentes, aprovar, recusar, mensagemDaProposta, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprovacao/rotinas.mjs';
 import { descreverHorario, HORARIO_PERSONALIZADO, lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
@@ -822,6 +822,22 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             if (!png) return json(404,{erro:'Sem código agora.'});
             resposta.setHeader('Content-Type','image/png');
             return terminar(200,png);
+          }
+          // As skills propostas numa conversa do painel (módulo guardarSkill). Só as da pessoa dona da conversa: a sessão sozinha não basta
+          // (o MCP não amarra sessao à conversa). A dona e o dono da instalação veem; outra pessoa leva 404. Estado que muda: fora de LEITURAS.
+          if (caminho === '/api/fila/skills') {
+            if (!moduloLigado('guardarSkill',raiz)) return json(404,{erro:'Página não encontrada.'});
+            resposta.setHeader('Cache-Control','no-store');
+            const conversa = new URL(pedido.url,'http://localhost').searchParams.get('conversa');
+            if (!/^[0-9a-f-]{36}$/i.test(conversa ?? '')) throw erro(400,'Conversa inválida.');
+            const quem = eu(), id = conversa.toLowerCase();
+            // Dona gravada no banco; ainda não gravada, ou com o banco fora, só vale a própria pessoa (nunca a de outra).
+            let dona = null;
+            try { dona = await conversas.donaDe(id); } catch { /* banco fora */ }
+            dona ??= quem;
+            if (dona !== quem && !ehDono()) return json(404,{erro:'Conversa não encontrada.'});
+            const lista = await filaDe(raiz).daConversa({sessao:id});
+            return json(200,{skills:lista.filter(p => p.pessoa === dona).map(p => ({id:p.id,nome:p.nome,quando:p.quando,conteudo:p.conteudo,estado:p.estado,criado:Date.parse(p.criadaEm),podeAprovar:ehDono() && p.estado === 'pendente'}))});
           }
           if (caminho === '/api/fila') {
             if (!ehDono()) throw erro(403,'Só o dono vê a fila.');
