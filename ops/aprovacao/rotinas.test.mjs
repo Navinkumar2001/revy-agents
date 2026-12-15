@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { registroNoBanco } from "./aprovacao.mjs";
+import { decidir, registroEmMemoria, registroNoBanco } from "./aprovacao.mjs";
+import { VALIDADE_ATRASADOS_MS } from "../rotinas/constantes.mjs";
+import { filaEmMemoria } from "../rotinas/fila.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { EXECUCOES_COM_SIM, contarArriscada, decidirNaRotina, liberarAcao, liberarArriscada, ligarRotina, mudarHorarioDaRotina, nomeComum, prontasParaLiberar, validarAcoes, versaoDaRotina, vinculosEmMemoria, vinculosNoBanco } from "./rotinas.mjs";
+import { EXECUCOES_COM_SIM, contarArriscada, liberarAtrasados, pedidoDeAtrasados, perguntaDeAtrasados, decidirNaRotina, liberarAcao, liberarArriscada, ligarRotina, mudarHorarioDaRotina, nomeComum, prontasParaLiberar, validarAcoes, versaoDaRotina, vinculosEmMemoria, vinculosNoBanco } from "./rotinas.mjs";
 import { rotinasDoTimer } from "../operacao/timer.mjs";
 import { arquivoCrons, arquivoPessoas } from "../comum/caminhos.mjs";
 
@@ -249,4 +251,75 @@ test("a contagem de sins não libera rotina de evento; a de horário libera; a l
   const deEvento = (extra) => ({ ...evento, acoes: [EMAIL], versao: versaoDaRotina(evento), arriscadas: {}, liberadas: [], ...extra });
   assert.equal(decidirNaRotina(deEvento(cheia), EMAIL, {}), "pedir");
   assert.equal(decidirNaRotina(deEvento({ ...cheia, liberadas: [EMAIL] }), EMAIL, {}), "passa");
+});
+
+// --- Tarefa 1.6: "tem N esperando, faço essas também?" ---
+const cronEv = { id: "r1", pessoa: "ana", nome: "Revisar PRs", pedido: "revisar", gatilho: { tipo: "github", alvo: "prs", consulta: "is:open" } };
+const itemAnt = (n) => ({ id: `a/b#${n}`, titulo: `PR ${n}`, url: null, resumo: {} });
+async function comBase(n = 5) {
+  const registro = registroEmMemoria(), fila = filaEmMemoria();
+  await fila.registrar("r1", Array.from({ length: n }, (_, i) => itemAnt(i + 1)), { estado: "antes", agora: 1 });
+  const pedido = pedidoDeAtrasados(cronEv, n, 1000);
+  await registro.gravar(pedido);
+  return { registro, fila, pedido };
+}
+
+test("pedidoDeAtrasados: campos do registro, validade de 24 h e pergunta em português", () => {
+  const p = pedidoDeAtrasados(cronEv, 5, 1000);
+  assert.equal(p.tipo, "atrasados");
+  assert.equal(p.cron, "r1");
+  assert.equal(p.agente, "ana");
+  assert.equal(p.chave, "rotina:r1");
+  assert.equal(p.n, 5);
+  assert.equal(p.estado, "pendente");
+  assert.equal(p.onde, "Rotina");
+  assert.equal(p.expira, 1000 + VALIDADE_ATRASADOS_MS);
+  assert.equal(p.titulo, 'Rodar a rotina "Revisar PRs" nos 5 itens que já esperavam');
+  assert.equal(p.hash, null);
+  assert.match(perguntaDeAtrasados(cronEv, 5), /^A rotina "Revisar PRs" começou\. Já tem 5 esperando de antes dela\. Faço essas também\? Responda sim ou não\.$/);
+});
+
+test("aceito: os itens de antes vão para a fila uma vez; o pedido vira usado", async () => {
+  const { registro, fila, pedido } = await comBase(5);
+  assert.equal(await fila.proximo(["r1"], 2000), null);
+  assert.equal((await decidir(registro, { id: pedido.id, agente: "ana", decisao: "aceitar" }, 2000)).aprovacao.estado, "aceito");
+  assert.equal(await liberarAtrasados({ registro, fila, agora: 3000 }), 5);
+  assert.equal((await registro.ler(pedido.id)).estado, "usado");
+  assert.ok(await fila.proximo(["r1"], 3000));
+  assert.equal(await liberarAtrasados({ registro, fila, agora: 4000 }), 0);
+});
+
+test("dois processos ao mesmo tempo: só quem ganha a troca libera", async () => {
+  const { registro, fila, pedido } = await comBase(3);
+  await decidir(registro, { id: pedido.id, agente: "ana", decisao: "aceitar" }, 2000);
+  const n = await Promise.all([liberarAtrasados({ registro, fila, agora: 3000 }), liberarAtrasados({ registro, fila, agora: 3000 })]);
+  assert.deepEqual(n.sort(), [0, 3]);
+});
+
+test("recusado, pendente ou vencido: nada roda, nunca", async () => {
+  for (const decisao of ["recusar", null, "vencer"]) {
+    const { registro, fila, pedido } = await comBase(4);
+    if (decisao === "recusar") await decidir(registro, { id: pedido.id, agente: "ana", decisao }, 2000);
+    const agora = decisao === "vencer" ? 1000 + VALIDADE_ATRASADOS_MS + 1 : 3000;
+    if (decisao === "vencer") assert.equal((await decidir(registro, { id: pedido.id, agente: "ana", decisao: "aceitar" }, agora)).erro, "O pedido expirou.");
+    assert.equal(await liberarAtrasados({ registro, fila, agora }), 0);
+    assert.equal(await fila.proximo(["r1"], agora + 10 * VALIDADE_ATRASADOS_MS), null);
+    assert.equal(await liberarAtrasados({ registro, fila, agora: agora + 10 * VALIDADE_ATRASADOS_MS }), 0);
+    assert.equal(await fila.proximo(["r1"], agora + 10 * VALIDADE_ATRASADOS_MS), null);
+  }
+});
+
+test("aceito há mais de 24 h sem o timer ter rodado: não libera", async () => {
+  const { registro, fila, pedido } = await comBase(2);
+  await decidir(registro, { id: pedido.id, agente: "ana", decisao: "aceitar" }, 2000);
+  assert.equal(await liberarAtrasados({ registro, fila, agora: 1000 + VALIDADE_ATRASADOS_MS + 1 }), 0);
+  assert.equal(await fila.proximo(["r1"], 1000 + VALIDADE_ATRASADOS_MS + 1), null);
+});
+
+test("pedido de liberar aceito não libera itens de antes", async () => {
+  const { registro, fila } = await comBase(2);
+  const outro = { ...pedidoDeAtrasados(cronEv, 2, 1000), id: "c3c3c3c3c3c3c3c3", tipo: "liberar", tool: "x__y" };
+  await registro.gravar({ ...outro, estado: "aceito", decidido: 2000 });
+  assert.equal(await liberarAtrasados({ registro, fila, agora: 3000 }), 0);
+  assert.equal(await fila.proximo(["r1"], 3000), null);
 });

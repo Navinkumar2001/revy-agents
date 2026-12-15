@@ -25,6 +25,7 @@ import { eDeUmaVez, lerCrons, validarHorario } from "./crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { arquivoCrons } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { VALIDADE_ATRASADOS_MS } from "../rotinas/constantes.mjs";
 import { ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 
 export const EXECUCOES_COM_SIM = 5;
@@ -264,6 +265,37 @@ export function pedidoDeLiberar(cron, tool, agora = Date.now()) {
 }
 
 export const perguntaDeLiberar = (cron, puladas) => `Na rotina "${cron.nome || cron.pedido.slice(0, 40)}" não fiz: ${puladas.join(", ")}. Quer liberar? Responda sim ou não.`;
+
+// "Tem N esperando, faço essas também?": ao criar a rotina por evento, o que já existia só entra na fila com o "sim" do
+// dono. Mesmo registro e mesmo "sim" do Telegram do pedido de liberar; `tipo: "atrasados"` diz que a decisão não refaz
+// tool nem mexe na lista da rotina: quem age é `liberarAtrasados`, no timer. Sem resposta em 24 h o pedido vence e os
+// itens de antes nunca rodam.
+export function pedidoDeAtrasados(cron, n, agora = Date.now()) {
+  const nome = cron.nome || cron.pedido.slice(0, 40);
+  return {
+    id: randomBytes(8).toString("hex"), tipo: "atrasados", agente: cron.pessoa, chave: `rotina:${cron.id}`, sessao: null, canal: null, destino: null,
+    hash: null, cron: cron.id, n,
+    titulo: `Rodar a rotina "${nome}" nos ${n} itens que já esperavam`, onde: "Rotina", detalhes: [["Rotina", nome], ["Itens que já esperavam", String(n)]],
+    criado: agora, expira: agora + VALIDADE_ATRASADOS_MS, estado: "pendente", decidido: null,
+  };
+}
+
+export const perguntaDeAtrasados = (cron, n) => `A rotina "${cron.nome || cron.pedido.slice(0, 40)}" começou. Já tem ${n} esperando de antes dela. Faço essas também? Responda sim ou não.`;
+
+// O "sim" foi dado: os itens de antes vão para a fila, uma vez. Só pedido aceito e ainda dentro dos 24 h conta; recusado,
+// pendente ou vencido não toca em nada. Quem ganha a troca aceito -> usado é quem libera (dois processos não liberam duas vezes).
+export async function liberarAtrasados({ registro, fila, agora = Date.now() }) {
+  let liberados = 0;
+  for (const r of await registro.listar(0)) {
+    if (r.tipo !== "atrasados" || r.estado !== "aceito" || typeof r.cron !== "string") continue;
+    if (agora > r.expira) {
+      await registro.trocar({ ...r, estado: "expirado", decidido: r.decidido ?? agora }, "aceito");
+      continue;
+    }
+    if (await registro.trocar({ ...r, estado: "usado", usado: agora }, "aceito")) liberados += await fila.liberarAntes(r.cron);
+  }
+  return liberados;
+}
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [comando, id, tool] = process.argv.slice(2);

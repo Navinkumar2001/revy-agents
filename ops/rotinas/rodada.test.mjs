@@ -7,7 +7,9 @@ import { dirname, join } from "node:path";
 import { arquivoCrons, arquivoCronsLog } from "../comum/caminhos.mjs";
 import { CONSULTA_MS, MAX_NOVOS_POR_LEITURA, ORCAMENTO_AGENTE_MS } from "./constantes.mjs";
 import { filaEmMemoria } from "./fila.mjs";
-import { PREAMBULO_EVENTO, consultarFontes, mensagemDoItem, rodarItensDoAgente, rotinasEventoDoTimer } from "./rodada.mjs";
+import { decidir, registroEmMemoria } from "../aprovacao/aprovacao.mjs";
+import { VALIDADE_ATRASADOS_MS } from "./constantes.mjs";
+import { PREAMBULO_EVENTO, consultarFontes, mensagemDoItem, rodarItensDoAgente, rotinasEventoDoTimer, perguntarAtrasados } from "./rodada.mjs";
 
 const GATILHO = { tipo: "github", alvo: "prs", consulta: "is:open" };
 const cron = (extra = {}) => ({ id: "r1", pessoa: "ana", nome: "Revisar PRs", pedido: "revisar", enviaPara: [], gatilho: GATILHO, ...extra });
@@ -294,7 +296,7 @@ test("o passo do timer devolve o item travado, consulta e roda os itens", async 
   const feitos = [];
   const passo = rotinasEventoDoTimer(raiz, {
     enviar: async () => {}, perguntar: async (p, t) => { feitos.push(t); return "ok"; }, rotinas: undefined,
-    abrirBanco: undefined, fila, github: { buscar: async () => [] },
+    abrirBanco: undefined, registro: registroEmMemoria(), fila, github: { buscar: async () => [] },
   });
   const r = await passo(1 + 20 * 60_000);
   assert.equal(feitos.length, 1);
@@ -309,7 +311,7 @@ test("devolverTravados no passo só devolve item de rotina com executor agente",
   await fila.registrar("cc", [item(2)], { estado: "fila", agora: 1 });
   await fila.tomar("r1", "a/b#1", 1);
   await fila.tomar("cc", "a/b#2", 1);
-  const passo = rotinasEventoDoTimer(raiz, { enviar: async () => {}, perguntar: async () => "ok", fila, github: { buscar: async () => [] } });
+  const passo = rotinasEventoDoTimer(raiz, { enviar: async () => {}, perguntar: async () => "ok", fila, registro: registroEmMemoria(), github: { buscar: async () => [] } });
   await passo(1 + 20 * 60_000);
   assert.equal(await fila.tomar("cc", "a/b#2", 9), false); // continua rodando
   assert.equal((await fila.ultimas("r1", 1))[0].item, "a/b#1"); // o do agente voltou e rodou
@@ -323,7 +325,7 @@ test("o passo do timer usa o orçamento do agente: o item que não coube fica na
   let t = 0;
   Date.now = () => t;
   try {
-    const passo = rotinasEventoDoTimer(raiz, { enviar: async () => {}, perguntar: async () => { t += ORCAMENTO_AGENTE_MS; return "ok"; }, fila, github: { buscar: async () => [] } });
+    const passo = rotinasEventoDoTimer(raiz, { enviar: async () => {}, perguntar: async () => { t += ORCAMENTO_AGENTE_MS; return "ok"; }, fila, registro: registroEmMemoria(), github: { buscar: async () => [] } });
     const r = await passo(1000);
     assert.equal(r.agente.rodados, 1);
   } finally { Date.now = antes; }
@@ -367,4 +369,90 @@ test("item que já parou 3 vezes falha sem chamar o modelo", async () => {
   assert.equal(chamou, false);
   const u = (await fila.ultimas("r1", 1))[0];
   assert.deepEqual([u.estado, u.motivo], ["falhou", "parou 3 vezes no meio"]);
+});
+
+// --- Tarefa 1.6 ---
+test("a primeira leitura com itens abre o pedido de atrasados e manda a pergunta", async () => {
+  const raiz = montar([cron()]), registro = registroEmMemoria(), enviados = [];
+  const aoBase = perguntarAtrasados({ raiz, registro, enviar: async (p, t) => enviados.push([p, t]), agora: 1000 });
+  await consultarFontes({ raiz, agora: 1000, fila: filaEmMemoria(), ler: ler([1, 2, 3, 4, 5].map(item)), aoBase });
+  const abertos = [...registro.linhas.values()];
+  assert.equal(abertos.length, 1);
+  assert.equal(abertos[0].tipo, "atrasados");
+  assert.equal(abertos[0].estado, "pendente");
+  assert.equal(abertos[0].n, 5);
+  assert.equal(enviados.length, 1);
+  assert.equal(enviados[0][0], "ana");
+  assert.match(enviados[0][1], /tem 5 esperando|Já tem 5 esperando/i);
+  assert.match(enviados[0][1], /sim ou não/);
+});
+
+test("sem enviar o pedido abre mesmo assim, o log anota e nada lança", async () => {
+  const raiz = montar([cron()]), registro = registroEmMemoria();
+  const aoBase = perguntarAtrasados({ raiz, registro, enviar: undefined, agora: 1000 });
+  const r = await consultarFontes({ raiz, agora: 1000, fila: filaEmMemoria(), ler: ler([item(1)]), aoBase });
+  assert.deepEqual(r.falhas, []);
+  assert.equal(registro.linhas.size, 1);
+  assert.ok(log(raiz).some((l) => l.erro === "sem canal de entrega"));
+});
+
+test("envio que falha não desfaz o pedido nem a base", async () => {
+  const raiz = montar([cron()]), registro = registroEmMemoria(), fila = filaEmMemoria();
+  const aoBase = perguntarAtrasados({ raiz, registro, enviar: async () => { throw new Error("telegram fora"); }, agora: 1000 });
+  const r = await consultarFontes({ raiz, agora: 1000, fila, ler: ler([item(1)]), aoBase });
+  assert.deepEqual(r.falhas, []);
+  assert.equal(registro.linhas.size, 1);
+  assert.equal((await fila.fonte("r1")).baseFeita, true);
+});
+
+test("base refeita (religar) não deixa dois pedidos abertos da mesma rotina", async () => {
+  const raiz = montar([cron()]), registro = registroEmMemoria();
+  const abrir = (agora) => perguntarAtrasados({ raiz, registro, enviar: async () => {}, agora });
+  await abrir(1000)(cron(), 3);
+  await abrir(2000)(cron(), 4);
+  const pendentes = [...registro.linhas.values()].filter((r) => r.estado === "pendente");
+  assert.equal(pendentes.length, 1);
+  assert.equal(pendentes[0].n, 4);
+});
+
+// O passo do timer de ponta a ponta: o que já esperava só roda com o "sim" do dono.
+async function passoComAtrasados() {
+  const raiz = montar([cron()]), registro = registroEmMemoria(), fila = filaEmMemoria(), feitos = [], enviados = [];
+  const itens = [1, 2, 3].map((n) => ({ number: n, title: `PR ${n}`, url: `https://github.com/a/b/pull/${n}`, repository: { nameWithOwner: "a/b" }, author: { login: "x" } }));
+  const passo = rotinasEventoDoTimer(raiz, {
+    enviar: async (p, t) => { enviados.push(t); }, perguntar: async (p, t) => { feitos.push(t); return "NADA A ENVIAR"; }, rotinas: undefined,
+    abrirBanco: undefined, fila, registro, github: { buscar: async () => itens },
+  });
+  return { raiz, registro, fila, feitos, enviados, passo };
+}
+
+test("o passo do timer: sem resposta nada roda; com sim rodam os itens de antes uma vez", async () => {
+  const { registro, fila, feitos, enviados, passo } = await passoComAtrasados();
+  const t0 = 10 * 60_000;
+  await passo(t0);
+  assert.equal(enviados.filter((t) => /esperando/.test(t)).length, 1);
+  const pedido = [...registro.linhas.values()][0];
+  assert.equal(pedido.n, 3);
+  await passo(t0 + 6 * 60_000);
+  assert.equal(feitos.length, 0);
+  assert.equal((await decidir(registro, { id: pedido.id, agente: "ana", decisao: "aceitar" }, t0 + 7 * 60_000)).aprovacao.estado, "aceito");
+  const r = await passo(t0 + 8 * 60_000);
+  assert.equal(r.agente.rodados, 3);
+  assert.equal(feitos.length, 3);
+  await passo(t0 + 20 * 60_000);
+  assert.equal(feitos.length, 3);
+  assert.equal(await fila.proximo(["r1"], t0 + 30 * 60_000), null);
+});
+
+test("o passo do timer: com não ou sem resposta em 24 h, nada roda nunca", async () => {
+  for (const caso of ["nao", "vence"]) {
+    const { registro, feitos, passo } = await passoComAtrasados();
+    const t0 = 10 * 60_000;
+    await passo(t0);
+    const pedido = [...registro.linhas.values()][0];
+    if (caso === "nao") await decidir(registro, { id: pedido.id, agente: "ana", decisao: "recusar" }, t0 + 60_000);
+    for (const quando of [t0 + 6 * 60_000, t0 + VALIDADE_ATRASADOS_MS + 60_000, t0 + 3 * VALIDADE_ATRASADOS_MS]) await passo(quando);
+    assert.equal(feitos.length, 0, caso);
+    assert.notEqual([...registro.linhas.values()].find((r) => r.id === pedido.id)?.estado, "usado");
+  }
 });
