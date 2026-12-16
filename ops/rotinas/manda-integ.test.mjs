@@ -167,7 +167,7 @@ test("entrega 4 de ponta a ponta", { skip: semBanco, timeout: 300_000 }, async (
   assert.equal(visto.enviar.code, 2, "o claude não envia o review");
   assert.equal(enviados.length, 1, JSON.stringify(enviados));
   assert.match(enviados[0].texto, /^PR #7 de ana: 1 comentário\n/);
-  assert.ok(enviados[0].texto.endsWith("Responda manda para enviar."), enviados[0].texto);
+  assert.ok(enviados[0].texto.endsWith("Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças."), enviados[0].texto);
   const p7 = await reviewDe(7);
   assert.equal(p7.estado, "pendente");
   assert.equal(p7.expira - p7.criado, 7 * 24 * 3600_000);

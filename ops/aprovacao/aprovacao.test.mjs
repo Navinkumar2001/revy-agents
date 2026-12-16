@@ -1169,7 +1169,7 @@ test("4.3 (N1): 'manda' fora da janela do aviso ou no bot de outro agente segue 
 // ---- Ordem do dono (16 dez): "aprova" e "pede mudanças" escolhem o event do envio, com as regras do "manda" ----
 const PALAVRAS = [
   ["manda", "COMMENT"], ["pode mandar", "COMMENT"], ["envia", "COMMENT"],
-  ["aprova", "APPROVE"], ["Aprova!", "APPROVE"], ["pode aprovar", "APPROVE"], ["aprovo", "APPROVE"], ["APROVO.", "APPROVE"],
+  ["aprova", "APPROVE"], ["Aprova!", "APPROVE"], ["pode aprovar", "APPROVE"],
   ["pede mudança", "REQUEST_CHANGES"], ["pede mudanças", "REQUEST_CHANGES"], ["pedir mudanças", "REQUEST_CHANGES"], ["Pede mudancas", "REQUEST_CHANGES"], ["pedir mudancas.", "REQUEST_CHANGES"],
 ];
 const RESPOSTA = { COMMENT: "Enviando o review da #530. Te aviso quando sair.", APPROVE: "Aprovando a PR #530. Te aviso quando sair.", REQUEST_CHANGES: "Pedindo mudanças na PR #530. Te aviso quando sair." };
@@ -1187,7 +1187,7 @@ test("evento: cada palavra, na janela de 30 min e sozinha, grava o evento dela n
 });
 
 test("evento: frase maior, parte da palavra e variações que não são da lista não decidem o review", async () => {
-  for (const t of ["aprova o de ontem", "> aprova", "aprovado", "aprovar", "pede mudanca na 7", "pedir", "mudanças", "aprova e manda", "approve", "request changes", "pode aprova"]) {
+  for (const t of ["aprova o de ontem", "> aprova", "aprovado", "aprovar", "pede mudanca na 7", "pedir", "mudanças", "aprova e manda", "approve", "request changes", "pode aprova", "aprovo", "Aprovo!"]) {
     const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
     const rev = reviewAberto(530, T - 1000);
     await e.gravar(rev);
@@ -1260,7 +1260,7 @@ test("evento: com outro pedido aberto, 'aprova' manda decidir no painel e nada �
 });
 
 test("evento: no bot de um agente e fora do dono, 'aprova' e 'pede mudanças' não decidem o review", async () => {
-  for (const t of ["aprova", "pede mudanças", "aprovo"]) {
+  for (const t of ["aprova", "pede mudanças"]) {
     const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
     const rev = reviewAberto(530, T - 1000);
     await e.gravar(rev);
@@ -1304,7 +1304,23 @@ test("evento: a nota da Revy conhece as palavras novas e diz que 'sim' nunca apr
   const e = registroEmMemoria();
   await e.gravar(reviewAberto(530, T - 1000));
   const nota = await notaDosPedidosDeRotina(e, "dono1", T);
-  assert.match(nota, /"aprova", "pode aprovar" e "aprovo" aprovam a PR/);
+  assert.match(nota, /"aprova" e "pode aprovar" aprovam a PR/);
   assert.match(nota, /"pede mudança", "pede mudanças" e "pedir mudanças" pedem mudanças/);
   assert.match(nota, /"sim" nunca aprova/);
+});
+
+test("'aprovo' é um sim genérico: com o review na janela não gera APPROVE, nem pede confirmação de aprovar", async () => {
+  for (const t of ["aprovo", "Aprovo!"]) {
+    const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+    const rev = reviewAberto(530, T - 1000);
+    await e.gravar(rev);
+    assert.equal(texto(await falar(e, { texto: t, escolhas: esc }, T)), undefined, t);
+    const salvo = await e.ler(rev.id);
+    assert.deepEqual([salvo.estado, salvo.review.evento], ["pendente", undefined], t);
+  }
+});
+
+test("a pergunta do Telegram do review cita as três palavras", () => {
+  const r = { tipo: "review", titulo: "Enviar o review da #530", onde: "GitHub", detalhes: [], criado: T, expira: T + 1, estado: "pendente" };
+  assert.match(perguntaDoTelegram(r), /Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças\. Vale por 7 dias\./);
 });

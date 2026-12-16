@@ -130,7 +130,7 @@ test("o worktree é a base e a cabeça vai como dado", async (t) => {
   assert.ok(o.texto.includes(JSON.stringify(cab).slice(1, -1)));
   assert.deepEqual(o.hookArgs, { entrada: "dono1", sessao: o.hookArgs.sessao, cron: "r1", repo: "acme/app", pr: "7" });
   // o aviso: cru, com o comentário do pendente criado agora
-  assert.deepEqual(enviados, [{ texto: "PR #7 de ana: 1 comentário\nResumo: Looks fine.\n- src/a.ts:1 Nice.\nhttps://github.com/acme/app/pull/7\nResponda manda para enviar.", opcoes: { cru: true } }]);
+  assert.deepEqual(enviados, [{ texto: "PR #7 de ana: 1 comentário\nResumo: Looks fine.\n- src/a.ts:1 Nice.\nhttps://github.com/acme/app/pull/7\nResponda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças.", opcoes: { cru: true } }]);
   // a cabeça some no fim
   assert.equal(existsSync(cab), false);
   assert.equal((await fila.ultimas("r1", 5))[0].estado, "feito");
@@ -154,9 +154,9 @@ test("PEDIDO_DO_REVIEW proíbe event e pede inglês", () => {
 });
 
 test("aviso com dois comentários", () => {
-  assert.equal(avisoDoReview({ numero: 530, autor: "ana", url: "https://github.com/a/b/pull/530", comentarios: [{ caminho: "src/a.ts", linha: 12, texto: "Missing null check." }, { caminho: "src/b.ts", linha: 3, texto: "Typo." }], rodape: "Responda manda para enviar." }),
-    "PR #530 de ana: 2 comentários\n- src/a.ts:12 Missing null check.\n- src/b.ts:3 Typo.\nhttps://github.com/a/b/pull/530\nResponda manda para enviar.");
-  assert.equal(RODAPE_DO_AVISO, "Responda manda para enviar.");
+  assert.equal(avisoDoReview({ numero: 530, autor: "ana", url: "https://github.com/a/b/pull/530", comentarios: [{ caminho: "src/a.ts", linha: 12, texto: "Missing null check." }, { caminho: "src/b.ts", linha: 3, texto: "Typo." }], rodape: "Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças." }),
+    "PR #530 de ana: 2 comentários\n- src/a.ts:12 Missing null check.\n- src/b.ts:3 Typo.\nhttps://github.com/a/b/pull/530\nResponda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças.");
+  assert.equal(RODAPE_DO_AVISO, "Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças.");
 });
 
 test("aviso: um comentário por linha, sem quebra, bidi nem invisível, cortado, até o teto e com o resto contado", () => {
@@ -250,7 +250,7 @@ test("reexecução adota o pendente", async (t) => {
   const prep = await entrega().preparar(ctx);
   assert.deepEqual(prep.pular, { estado: "feito", motivo: "rascunho da execução anterior", entregue: true });
   assert.equal(prep.base, undefined, "o modelo não roda");
-  assert.deepEqual(enviados, ["PR #7 de ana: 1 comentário\nResumo: Two issues.\n- src/a.ts:2 Missing null check.\nhttps://github.com/acme/app/pull/7\nResponda manda para enviar."], "avisa igual à execução normal");
+  assert.deepEqual(enviados, ["PR #7 de ana: 1 comentário\nResumo: Two issues.\n- src/a.ts:2 Missing null check.\nhttps://github.com/acme/app/pull/7\nResponda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças."], "avisa igual à execução normal");
   assert.ok(github.chamadas.some((c) => c[0] === "comentariosDoPendente" && c[3] === 41));
   assert.ok(!github.chamadas.some((c) => c[0] === "diff" || c[0] === "arquivoNaCabeca"), "nada da cabeça é lido");
   assert.deepEqual(tudoEm(cabeca), []);
@@ -311,7 +311,7 @@ test("pendente criado agora: comentários mascarados e numa linha, segredo inter
   const prep = await e.preparar(ctx);
   await e.depois(ctx, prep.estado, { texto: "src/a.ts:3 Token" });
   assert.equal(enviados.length, 1);
-  assert.equal(enviados[0], `PR #7 de ana: 1 comentário\nResumo: Body ${MASCARA}\n- src/a.ts:3 Token ${MASCARA} end\nhttps://github.com/acme/app/pull/7\nResponda manda para enviar.`);
+  assert.equal(enviados[0], `PR #7 de ana: 1 comentário\nResumo: Body ${MASCARA}\n- src/a.ts:3 Token ${MASCARA} end\nhttps://github.com/acme/app/pull/7\nResponda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças.`);
   // o pedido gravado (vai ao painel por `publica`) também sai mascarado
   const [pedido] = await ctx.registro.listar(0);
   const gravado = JSON.stringify([pedido.detalhes, pedido.texto]);
@@ -645,7 +645,7 @@ test("assinatura muda com um comentário a mais e não muda com a ordem das chav
   assert.match(a, /^[a-f0-9]{64}$/);
 });
 
-test("depois do review: grava o pedido e o aviso termina em 'Responda manda para enviar.'", async (t) => {
+test("depois do review: grava o pedido e o aviso termina em 'Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças.'", async (t) => {
   const review = { corpo: "Looks fine.", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice." }] };
   const github = falsoGitHub({ pendentes: [null, { id: 77, commit: SHA }], review });
   const { ctx, enviados } = contexto(t, { github });
@@ -653,7 +653,7 @@ test("depois do review: grava o pedido e o aviso termina em 'Responda manda para
   const prep = await e.preparar(ctx);
   await e.depois(ctx, prep.estado, { texto: "src/a.ts:1 Nice." });
   assert.equal(enviados.length, 1);
-  assert.ok(enviados[0].endsWith("Responda manda para enviar."));
+  assert.ok(enviados[0].endsWith("Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças."));
   const pedidos = (await ctx.registro.listar(0)).filter((r) => r.tipo === "review");
   assert.equal(pedidos.length, 1);
   const p = pedidos[0];

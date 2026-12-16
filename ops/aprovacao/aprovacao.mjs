@@ -547,7 +547,7 @@ export function fonteDeAprovacoes({ registro, entrada, chave, escolhas: esc, tex
 // pede mudança = REQUEST_CHANGES. Mesmas regras para as três (janela, "qual?", painel, bot de agente).
 const PALAVRAS_DO_REVIEW = [
   [/^(manda|pode mandar|envia)$/, "COMMENT"],
-  [/^(aprova|pode aprovar|aprovo)$/, "APPROVE"],
+  [/^(aprova|pode aprovar)$/, "APPROVE"], // "aprovo" NÃO: é um "sim" genérico (respostaDeTexto) e não pode aprovar a PR de um colega
   [/^(pede mudancas?|pedir mudancas)$/, "REQUEST_CHANGES"],
 ];
 const eventoDaPalavra = (t) => PALAVRAS_DO_REVIEW.find(([re]) => re.test(t))?.[1] ?? null;
@@ -682,7 +682,7 @@ export async function notaDosPedidosDeRotina(registro, agente, agora = Date.now(
   const doHook = (r) => `- ${hora(r.criado)}: a rotina${/^[A-Za-z0-9_-]{1,64}$/.test(String(r.cron)) ? ` "${r.cron}"` : ""} pediu para rodar um comando (pergunta enviada no Telegram). Só "sim" ou "não", escritos assim, decidem; com outro pedido aberto, o dono decide no painel, em Esperando você.`;
   const doReview = (r) => {
     const n = Number.isInteger(r.review?.numero) ? r.review.numero : /#(\d+)/.exec(String(r.titulo ?? ""))?.[1];
-    return `- ${hora(r.criado)}: ${r.titulo}${n ? ` (PR #${n})` : ""}. O rascunho do review está pronto no GitHub e espera o dono responder. Só no Telegram: "manda", "pode mandar" e "envia" enviam o review como comentário; "aprova", "pode aprovar" e "aprovo" aprovam a PR; "pede mudança", "pede mudanças" e "pedir mudanças" pedem mudanças. Qualquer uma das três vale direto se o aviso chegou há até 30 min; depois disso o bot pergunta "Responda 1" dizendo a ação. "sim" nunca aprova nem pede mudanças: abre só a pergunta de enviar o review. "não" nos mesmos 30 min descarta e deixa o rascunho no GitHub; com outro pedido aberto, o bot pergunta qual ou manda ao painel. No painel, o caminho é o sino.`;
+    return `- ${hora(r.criado)}: ${r.titulo}${n ? ` (PR #${n})` : ""}. O rascunho do review está pronto no GitHub e espera o dono responder. Só no Telegram: "manda", "pode mandar" e "envia" enviam o review como comentário; "aprova" e "pode aprovar" aprovam a PR; "pede mudança", "pede mudanças" e "pedir mudanças" pedem mudanças. Qualquer uma das três vale direto se o aviso chegou há até 30 min; depois disso o bot pergunta "Responda 1" dizendo a ação. "sim" nunca aprova nem pede mudanças: abre só a pergunta de enviar o review. "não" nos mesmos 30 min descarta e deixa o rascunho no GitHub; com outro pedido aberto, o bot pergunta qual ou manda ao painel. No painel, o caminho é o sino.`;
   };
   const linhas = abertos.map((r) => r.tool === "github__comando" ? doHook(r) : r.tipo === "review" ? doReview(r) : r.tipo === "atrasados"
     ? `- ${hora(r.criado)}: ${r.titulo}. A rotina por evento começou e já havia ${r.n} itens esperando de antes dela. "sim" roda a rotina nesses itens que já esperavam; "não" deixa só os novos.`
@@ -738,7 +738,7 @@ export function perguntaDoTelegram(a) {
   // Comando da rotina: o hook nega em ESPERA_DO_HOOK_MS (não nos 30 min do pedido), e só "sim"/"não" exatos decidem.
   const ate = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
   if (a.tool === "github__comando" && Number.isFinite(a.criado)) linhas.push(`Responda só sim ou não, até ${ate(a.criado + ESPERA_DO_HOOK_MS)}.`);
-  else if (a.tipo === "review") linhas.push("Responda manda para enviar. Vale por 7 dias.");
+  else if (a.tipo === "review") linhas.push("Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças. Vale por 7 dias.");
   else linhas.push(a.envio && a.cron ? "Decida no painel, em Esperando você. Vale por 30 min." : "Responda sim ou não. Vale por 30 min.");
   return linhas.join("\n");
 }

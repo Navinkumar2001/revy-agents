@@ -13,7 +13,7 @@ import { REF_VALIDA, tokenDoServidor } from "./github.mjs";
 
 export { assinaturaDoPendente, pedidoDeReview };
 
-export const RODAPE_DO_AVISO = "Responda manda para enviar.";
+export const RODAPE_DO_AVISO = "Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças.";
 const SHA40 = /^[0-9a-f]{40}$/i;
 const MAX_TITULO = 200, MAX_AUTOR = 60, MAX_CAMINHO = 200, MAX_SEM_RASCUNHO = 1500;
 // Modo 120000 = link simbólico no git, em qualquer linha de modo do cabeçalho do diff (novo, apagado, trocado ou alterado).
