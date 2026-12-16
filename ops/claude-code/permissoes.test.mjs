@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TIMEOUT_DO_HOOK_S } from './aprovacao-espera.mjs';
-import { configuracaoDaSessao, configuracaoDaRotina, prefixoDoHookDaRotina, configuracaoRestrita, INTERNAS, NAVEGADOR_NEGADO, regraNega, regraPermite } from './permissoes.mjs';
+import { configuracaoDoAgenteProspeccao, configuracaoDaSessao, configuracaoDaRotina, prefixoDoHookDaRotina, configuracaoRestrita, INTERNAS, NAVEGADOR_NEGADO, regraNega, regraPermite } from './permissoes.mjs';
 
 const hook = { node: '/usr/bin/node', script: '/srv/brain/ops/claude-code/trava-hook.mjs' };
 
@@ -239,4 +239,19 @@ test('configuracaoDaRotina: recusa chave desconhecida, valor vazio ou com contro
   assert.throws(faz(ARGS, 'n\u0000', 'h'));
   assert.throws(faz(ARGS, 'n', ''));
   assert.throws(faz('--raiz r'));
+});
+
+test('configuracaoDoAgenteProspeccao: sem Bash, Edit e Write só na pasta do agente, config/ e .env negados, nenhuma regra torta', () => {
+  const pasta = '/srv/ws/privado/ana/agentes/vendas';
+  const s = configuracaoDoAgenteProspeccao({ pastaDoAgente: pasta, raiz: '/srv/ws', mcp: true, node: 'node', script: 'h.mjs', reposDir: '/srv/repos' });
+  const { allow, deny } = s.permissions;
+  assert.ok(deny.includes('Bash') && !allow.includes('Bash'));
+  for (const c of ['ls', 'git push origin x', 'cat /srv/ws/.env', 'node x.mjs']) assert.equal(regraNega(deny, c), true, c);
+  assert.ok(allow.includes(`Edit(/${pasta}/**)`) && allow.includes(`Write(/${pasta}/**)`));
+  assert.ok(!allow.includes('Edit') && !allow.includes('Write') && !deny.includes('Edit') && !deny.includes('Write'), 'Edit solto nem no allow nem no deny (deny ganharia da pasta)');
+  assert.ok(allow.includes('mcp__prospeccao_agente__*'));
+  for (const r of ['Read(//srv/ws/config/**)', 'Edit(//srv/ws/config/**)', 'Write(//srv/ws/config/**)', 'Read(//**/.env)', 'Edit(//**/.env)', 'Read(//**/.ssh/**)']) assert.ok(deny.includes(r), r);
+  for (const r of [...allow, ...deny]) assert.match(r, /^[A-Za-z_]+(\(.+\))?(\*)?$/, r);
+  assert.ok(!configuracaoDoAgenteProspeccao({ pastaDoAgente: pasta, raiz: '/srv/ws', node: 'node', script: 'h.mjs', reposDir: '/srv/repos' }).permissions.allow.includes('mcp__prospeccao_agente__*'), 'sem o módulo, sem o MCP');
+  assert.throws(() => configuracaoDoAgenteProspeccao({ raiz: '/srv/ws', node: 'n', script: 's', reposDir: '/r' }));
 });

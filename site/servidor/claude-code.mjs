@@ -17,13 +17,16 @@ import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
 import { acharRepo, atualizarRepoTravado, ehBaseDeRotina, garantirClone, listarLocais, pastaDeRepos, pastaDoRepo, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
-import { configuracaoDaRotina, configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
+import { configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao } from '../../ops/claude-code/permissoes.mjs';
 import { NAVEGADORES, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
 import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
 import { configMcpMemoria } from '../../ops/claude-code/memoria-mcp.mjs';
 import { contextoParaClaudeCode, quemAprende } from '../../ops/empresa/preferencias.mjs';
 import { mcpDaEntrada } from '../../ops/claude-code/conexoes-mcp.mjs';
-import { idDaEntrada, lerAgentes, REVY } from '../../ops/agente/agentes.mjs';
+import { idDaEntrada, lerAgentes, REVY, tipoDoAgente } from '../../ops/agente/agentes.mjs';
+import { abrirExecucao, fecharExecucao } from '../../ops/prospeccao/rodadas.mjs';
+import { configMcp as configMcpDoAgenteDeProspeccao } from '../../ops/prospeccao/mcp.mjs';
+import { promptDoAgente } from '../../ops/prospeccao/prompt.mjs';
 import { pastaDoAgente } from '../../ops/pessoas/pessoa.mjs';
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
@@ -51,6 +54,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIMITE_TEXTO = 4000;
 const CACHE_LOGIN_MS = 30_000;
 const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', import.meta.url));
+// Chat do agente de Prospecção: sem Bash (execucao.mjs TOOLS_ROTINA é a mesma forma de lista). A web entra com o deny de segredos.
+const TOOLS_DA_PROSPECCAO = 'Read,Edit,Write,Glob,Grep,Skill,ToolSearch,WebFetch,WebSearch';
 const SEM_VAGA_DO_CLAUDE = 'O servidor está ocupado com outros processos do Claude. Tente em instantes.';
 const HOOK_APROVACAO = fileURLToPath(new URL('../../ops/claude-code/aprovacao-hook.mjs', import.meta.url));
 const HOOK_AJUDANTES = fileURLToPath(new URL('../../ops/claude-code/ajudantes-hook.mjs', import.meta.url));
@@ -140,7 +145,7 @@ function conferirCabecaDaRotina(d, raiz, proibidas) {
 // Só o que é seguro levar de um erro do rodar: a mensagem passa pela máscara e a pilha nasce aqui (a antiga leva a mensagem crua).
 const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto'];
 
-export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }) }) {
+export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null }) {
   const bin = binario ?? BINARIO(env);
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
   const ocupados = new Map();
@@ -232,6 +237,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     ocupados.set(trava, entrada);
     falhas.limpar(pessoa, id);
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
+    // Execução do agente de Prospecção (token do MCP): fecha logo que o claude acaba e, sem falta, no finally.
+    let execProsp = null;
+    const soltarExecucao = async (estado) => { if (execProsp) { const e = execProsp; execProsp = null; try { await fecharExecucao(prospeccaoDoPainel.banco, e.id, estado); } catch (err) { console.error(`Painel: não fechei a execução da prospecção: ${err?.message ?? err}`); } } };
     try {
       // Repo: o da conversa (fixo desde a primeira mensagem) ou o que a mensagem cita; sem nenhum, o brain.
       const salvo = ciclo.estadoDe(id);
@@ -287,6 +295,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // Agente que não é a Revy escreve, mas nunca em modo livre (ambiente inteiro do painel, com as chaves da Composio).
       const ehAgente = Boolean(agente && agente !== REVY);
       const livre = !leitura && !ehAgente;
+      // Agente de Prospecção: perfil sem terminal (settings e tools próprias); o MCP dele só com o módulo ligado e o banco à mão.
+      const ehProspeccao = ehAgente && tipoDoAgente(lerAgentes(raiz)[agente]) === 'prospeccao';
+      const pastaProspeccao = ehProspeccao ? pastaDoAgente(raiz, pessoa, agente) : null;
       // Navegador escolhido na conversa. Fora do ar, a mensagem roda sem ele: o Claude é avisado e o Gustavo também.
       let mcpConfig = null, semNavegador = null;
       const escolhido = ciclo.navegador(id);
@@ -305,6 +316,16 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       if (prospeccao) mcpConfig = { mcpServers: { ...configMcpProspeccao({ raiz, pessoa, env }), ...mcpConfig?.mcpServers } };
       // Agente que não é a Revy: as instruções dele (AGENTE.md) e só as contas da Composio que o dono deu a ele.
       let sistema = ehAgente ? instrucoesDoAgente(raiz, pessoa, agente) : null;
+      if (ehProspeccao) {
+        mkdirSync(pastaProspeccao, { recursive: true });
+        sistema = [promptDoAgente({ nome: lerAgentes(raiz)[agente].nome }), sistema].filter(Boolean).join('\n\n');
+        // O segundo pedido do mesmo agente dá 409 aqui (o índice único do banco), igual a qualquer 409 da rota.
+        if (prospeccaoDoPainel?.banco && moduloLigado('prospeccao', raiz)) {
+          execProsp = await abrirExecucao(prospeccaoDoPainel.banco, { agente, conversa: id, pessoa });
+          // O token vai só no --mcp-config, que o rodar grava num arquivo 0600; nunca no argv nem em log.
+          mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpDoAgenteDeProspeccao({ execucao: execProsp.id, token: execProsp.token, porta: prospeccaoDoPainel.porta, perfil: 'dono' }) } };
+        }
+      }
       // "Aprende com você": as duas memórias vão no prompt (a worktree não é a pasta privada) e, com a chave ligada, a tool `aprender`.
       const aprende = !quemAprende(raiz, pessoa, idDaEntrada(pessoa, agente || REVY)).erro;
       const memoria = contextoParaClaudeCode(raiz, pessoa, agente || REVY);
@@ -315,23 +336,28 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       if (aprende) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpMemoria({ raiz, pessoa, agente: agente || REVY }) } };
       // Os servidores fixos (navegador, prospecção) entram depois e ganham em nome repetido.
       if (Object.keys(m.servidores).length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
-      const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: !leitura, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, aprende, conexoes: Object.keys(m.servidores), aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude') } : null, node: process.execPath, script: HOOK, reposDir });
-      const nota = NOTA(p.cwd, p.branch, leitura, livre, !repo);
-      const avisos = [...((p.nota ?? p.primeira) ? [nota] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
+      const sessao = { repoTravado: p.ub, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, aprende, conexoes: Object.keys(m.servidores), aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude') } : null, node: process.execPath, script: HOOK, reposDir };
+      const settings = ehProspeccao
+        ? configuracaoDoAgenteProspeccao({ ...sessao, pastaDoAgente: pastaProspeccao, raiz, mcp: execProsp !== null })
+        : configuracaoDaSessao({ ...sessao, escrita: !leitura });
+      // O agente de Prospecção não tem a nota de "só leitura" nem a de commit: escreve na pasta dele e o commit não é dele.
+      const nota = ehProspeccao ? null : NOTA(p.cwd, p.branch, leitura, livre, !repo);
+      const avisos = [...((p.nota ?? p.primeira) && nota ? [nota] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
       if (ciclo.consumirParado(id)) avisos.unshift(NOTA_PARADO);
       if (arquivos.length) avisos.push(notaDeAnexosDoClaude(arquivos.map((a) => a.caminho)));
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r, recomecou = false;
-      const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura, mcpConfig, sistema, ajudantes, pluginDirs: [PASTA_SUPERPOWERS], provedor, sinal: parar.signal, aoEvento: passo, ...(envConta && { env: envConta }),
+      const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura, mcpConfig, sistema, ajudantes, ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}`, extraDirs: [pastaProspeccao] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, sinal: parar.signal, aoEvento: passo, ...(envConta && { env: envConta }),
         // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
         aoSessao: () => ciclo.iniciou(id) });
       try {
         r = await rodarCom(p.primeira, pedidoAoClaude);
         if (!p.primeira && SEM_CONVERSA.test(r?.erro ?? '')) {
           recomecou = true;
-          r = await rodarCom(true, `${[NOTA_RECOMECO, ...(avisos.includes(nota) ? [] : [nota]), ...avisos].join('\n')}\n\n${texto}`);
+          r = await rodarCom(true, `${[NOTA_RECOMECO, ...(nota && !avisos.includes(nota) ? [nota] : []), ...avisos].join('\n')}\n\n${texto}`);
         }
       } catch (e) {
+        await soltarExecucao('interrompida');
         // Parado pelo botão: não é erro. O que já estava mexido vira commit na branch da conversa e a resposta diz isso;
         // a pergunta e os passos ficam na conversa (antes sumiam, e o texto voltava ao campo).
         if (e?.cancelado) {
@@ -352,6 +378,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         throw erro(502, /login|auth|credential/i.test(e?.message ?? '') ? `O Claude Code pediu login. ${login.dica}` : 'O Claude Code não conseguiu responder. Tente novamente.');
       }
       entrada.fase = 'fechando';
+      await soltarExecucao(r.erro ? 'interrompida' : 'pronta');
       ciclo.iniciou(id);
       if (r.erro) {
         if (r.limite) {
@@ -388,7 +415,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     } catch (e) {
       falhas.anotar(pessoa, id, e?.message ?? String(e));
       throw e;
-    } finally { passo({ tipo: 'fim' }); ocupados.delete(trava); soltarVaga(); }
+    } finally { await soltarExecucao('interrompida'); passo({ tipo: 'fim' }); ocupados.delete(trava); soltarVaga(); }
   }
 
   // Etapa da esteira (Desenvolvedor): o mesmo preparo do `enviar` (conta, worktree do card, navegador, instruções e Composio

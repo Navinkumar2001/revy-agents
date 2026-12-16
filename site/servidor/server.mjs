@@ -58,6 +58,8 @@ import { memoriaProjetosLigada, coletaFontesLigada } from '../../ops/empresa/mem
 import { FONTES as FONTES_COLETA, coletaDisponivel, contaDaColeta, gravarChave, lerChaves } from '../../ops/conexoes/fontes-coleta.mjs';
 import { MAX_AUDIO_BYTES, audioLigado, transcrever } from './transcricao.mjs';
 import { bancoPreguicoso } from '../../ops/comum/banco.mjs';
+import { registrarAviso } from '../../ops/operacao/avisos.mjs';
+import { recuperarExecucoes } from '../../ops/prospeccao/rodadas.mjs';
 import { criarConversas } from '../../ops/empresa/conversas.mjs';
 import { criarPush } from '../../ops/operacao/push.mjs';
 import { lerAvisos, marcarLidos } from '../../ops/operacao/avisos.mjs';
@@ -305,7 +307,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // de containers mora nele); quem recupera as buscas interrompidas é a subida do painel, em iniciar().
   const bancoProspeccao = bancoDaProspeccao(banco);
   const buscasDaProspeccao = moduloLigado('prospeccao', raiz) ? (buscasInjetadas ?? criarBuscas({ banco: bancoProspeccao, raiz, home: casaClaude, agora })) : null;
-  const rotasProspeccao = buscasDaProspeccao ? criarRotasProspeccao({ raiz, banco: bancoProspeccao, buscas: buscasDaProspeccao, agora }) : null;
+  // A passagem ao dono (tool passar_ao_dono) avisa no sino (estado/avisos.json, o feed que a gaveta já lê) e no push do dono.
+  const avisarDaProspeccao = async ({ agente, dono, titulo, texto }) => {
+    registrarAviso(raiz, { tipo: 'alerta', titulo, texto, agora: agora() });
+    if (dono) await push.avisar(dono, { titulo, corpo: texto, url: `/prospeccao?agente=${encodeURIComponent(agente)}`, tag: `prospeccao-${agente}` }, { agora: agora() }).catch(() => {});
+  };
+  const rotasProspeccao = buscasDaProspeccao ? criarRotasProspeccao({ raiz, banco: bancoProspeccao, buscas: buscasDaProspeccao, agora, avisar: avisarDaProspeccao }) : null;
   const prospeccaoLigada = () => rotasProspeccao !== null && moduloLigado('prospeccao', raiz);
   const renovarCanal = () => {
     if (!conferirTelegram || canal.lendo || agora() - canal.quando < 60_000) return;
@@ -1502,7 +1509,10 @@ function iniciar() {
     // Scope de `claude` sobrevive ao restart do painel: na subida todo que existir é órfão.
     const { parados } = pararEscoposOrfaos({ prefixoUnits: lerCliente(raizDoPainel).prefixoUnits });
     if (parados > 0) console.log(`Painel: ${parados} scope(s) de claude órfão(s) parado(s).`);
-    const claudeCode = criarClaudeCode({ raiz: raizDoPainel, env: process.env, estadoPassos: () => estadoDoOpenClaw(), vagas: criarVagas({ maximo: maximoDeProcessos(process.env) }) });
+    // O banco é um só para o painel e para o chat do agente de Prospecção (que abre a execução do token do MCP); a porta é a real,
+    // a que o MCP usa no loopback.
+    const banco = bancoPreguicoso({ raiz: raizDoPainel, env: process.env });
+    const claudeCode = criarClaudeCode({ raiz: raizDoPainel, env: process.env, estadoPassos: () => estadoDoOpenClaw(), vagas: criarVagas({ maximo: maximoDeProcessos(process.env) }), prospeccao: { banco: bancoDaProspeccao(banco), porta } });
     let ocupacao = null;
     try { ocupacao = criarOcupacao(arquivoDoMarcador(pastaDeEstado(raizDoPainel))); } catch { /* fora do git: sem deploy automático para segurar */ }
     const servidor = criarServidor({
@@ -1514,6 +1524,7 @@ function iniciar() {
       // De onde sai o uso por pessoa do bloco "consumo": a pasta de estado do OpenClaw deste perfil.
       estadoOpenClaw: estadoDoOpenClaw(),
       claudeCode,
+      banco,
     });
     // Worktrees de conversa do Claude Code paradas há 7 dias saem (a branch fica).
     claudeCode.limpar().catch(() => {});
@@ -1531,6 +1542,8 @@ function iniciar() {
       });
     }
     // Prospecção: busca que o restart cortou vira interrompida e o container dela sai.
+    // E a execução do chat que ficou `rodando` morreu com o processo: fecha, senão o agente trava no 409 e o token seguiria vivo.
+    if (moduloLigado('prospeccao', raizDoPainel)) recuperarExecucoes(bancoDaProspeccao(banco)).catch((e) => console.error(`Painel: as execuções da prospecção não se recuperaram: ${e?.message ?? e}`));
     servidor.buscasDaProspeccao?.recuperar().catch((e) => console.error(`Painel: as buscas da prospecção não se recuperaram: ${e?.message ?? e}`));
     // Rotinas por evento com executor claude-code: só com o módulo ligado na subida; desligado, nada é criado. O recuperar
     // devolve à fila o que morreu com o processo anterior e só depois o relógio de 60 s começa. Um item por vez.
