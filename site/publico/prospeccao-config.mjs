@@ -26,6 +26,7 @@ const RESUMOS = {
     `nota ≥ ${String(notaMin).replace('.', ',')}, ${conta(avaliacoesMin, 'avaliação', 'avaliações')}, ${regiao ? `região com ${conta(regiao, 'cidade', 'cidades')}` : 'qualquer região'}`],
   nichos: ['Nichos', ({ ativo, pausado, rascunho }) => (ativo + pausado + rascunho === 0 ? 'nenhum ainda'
     : [ativo ? conta(ativo, 'ativo', 'ativos') : 'nenhum ativo', pausado && conta(pausado, 'pausado', 'pausados'), rascunho && conta(rascunho, 'rascunho', 'rascunhos')].filter(Boolean).join(', '))],
+  previa: ['Prévia', ({ print, total }) => (!total ? 'nenhum nicho ainda' : print ? `print em ${conta(print, 'nicho', 'nichos')}` : 'sem print em nenhum nicho')],
   textos: ['Textos', ({ escritos, total }) => (escritos ? `${escritos} de ${total} escritos` : 'nenhum escrito ainda')],
   conexao: ['Conexão', ({ estado, final, falhou }) => (falhou ? 'não deu para ler' : estado === 'ligada' ? `conectado${final ? `, número com final ${final}` : ''}`
     : { qr: 'esperando a leitura do QR', conectando: 'conectando', esperando: 'reconectando' }[estado] ?? 'desconectado')],
@@ -190,7 +191,7 @@ function forma({ campos, rotulo, salvar, aoMudar }) {
   return f;
 }
 
-const SECOES = ['roda', 'conexao', 'busca', 'fila', 'nichos', 'abordagem', 'conversa', 'precos', 'ritmo', 'envio', 'textos'];
+const SECOES = ['roda', 'conexao', 'busca', 'fila', 'nichos', 'previa', 'abordagem', 'conversa', 'precos', 'ritmo', 'envio', 'textos'];
 // Estas não esperam o banco: a conexão e o envio lêem a rota deles, e o ritmo é só o bloco.
 const SEM_BANCO = new Set(['roda', 'conexao', 'precos', 'ritmo', 'envio']);
 // Os três passos moram na Abordagem; argumentos e passagem, na Conversa; o resto, em Textos.
@@ -396,6 +397,33 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     aoPintar.push(() => { for (const n of salvo.nichos) { if (!feitas.has(n.slug)) feitas.set(n.slug, linha(n.slug)); feitas.get(n.slug)(n); } });
   }
 
+  // Prévia: o que o lembrete mostra. O molde vem do chat (um rascunho novo), aqui só se escolhe usar o print ou não.
+  function montarPrevia() {
+    const salvarPrevia = (slug, previa) => naFila(async () => {
+      const { nicho } = await enviar(rota('previa'), csrf, { nicho: slug, previa });
+      salvo.nichos = salvo.nichos.map((n) => (n.slug === nicho.slug ? nicho : n)); repintar();
+      return { valores: nicho };
+    });
+    porNicho('previa', (slug) => {
+      const escolha = campo({ chave: 'previa', rotulo: 'O que o lembrete mostra', controle: seletor([['nada', 'Sem prévia (o lembrete leva o link)'], ['print', 'Print do site']]) });
+      const molde = el('p', 'pc-dica'), ver = botao('Ver o print de amostra', 'fantasma'), foto = el('img', 'pc-amostra');
+      foto.alt = 'Print de amostra da prévia'; foto.hidden = true; ver.type = 'button';
+      ver.addEventListener('click', () => {
+        if (!foto.hidden) { foto.hidden = true; ver.textContent = 'Ver o print de amostra'; return; }
+        foto.onerror = () => { foto.hidden = true; ver.textContent = 'Ver o print de amostra'; mostrarAviso('Não deu para gerar o print de amostra agora.'); };
+        foto.src = `${rota('previa/amostra')}?nicho=${encodeURIComponent(slug)}&t=${Date.now()}`; foto.hidden = false; ver.textContent = 'Esconder o print de amostra';
+      });
+      const nova = forma({ campos: [escolha], rotulo: 'Salvar prévia', salvar: (v) => salvarPrevia(slug, v.previa), aoMudar: repintar });
+      nova.caixa.prepend(molde); nova.pe.append(ver); nova.caixa.append(foto);
+      nova.aoPintar = (n) => {
+        molde.textContent = n.molde ? `Molde: ${n.molde}. Para trocar, peça um nicho novo no chat.` : 'Este nicho não tem molde. Peça no chat para escolher um.';
+        ver.hidden = !n.molde; if (!n.molde) foto.hidden = true;
+        for (const o of escolha.controle.options) if (o.value === 'print') o.disabled = !n.molde;
+      };
+      return nova;
+    });
+  }
+
   function montarTextos() {
     const lista = el('ul', 'linhas');
     secoes.textos.noBanco.append(el('p', 'pc-dica', 'Ficam guardados aqui. Ele começa a usar estes textos quando o envio de mensagens for ligado.'), lista);
@@ -488,6 +516,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     const { nichos, listas, textos } = salvo, ativos = nichos.filter((n) => n.estado === 'ativo');
     if (id === 'busca') return { nome: ativos[0]?.nome, cidades: ativos.length ? (ativos[0].cidades.length || listas.cidades.length) : 0, outros: ativos.length - 1 };
     if (id === 'fila') return { notaMin: tela.notaMin ?? 0, avaliacoesMin: tela.avaliacoesMin ?? 0, regiao: listas.regiao.length };
+    if (id === 'previa') return { print: nichos.filter((n) => n.previa === 'print').length, total: nichos.length };
     if (id === 'nichos') return Object.fromEntries(['ativo', 'pausado', 'rascunho'].map((e) => [e, nichos.filter((n) => n.estado === e).length]));
     const escritos = (chaves) => textos.filter((t) => chaves.includes(t.chave)).length;
     if (id === 'abordagem') return { escritos: escritos(ABORDAGEM), total: ABORDAGEM.length, lembrete: tela.lembreteDias ?? 1 };
@@ -612,7 +641,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
 
   async function carregar() {
     raiz.setAttribute('aria-busy', 'true'); salvo.falha = ''; repintar();
-    try { const { nichos, listas, textos } = await pegar(rota('config')); Object.assign(salvo, { lido: true, nichos, listas, textos }); montarBusca(); montarFila(); montarNichos(); montarAbordagem(); montarConversa(); montarTextos(); }
+    try { const { nichos, listas, textos } = await pegar(rota('config')); Object.assign(salvo, { lido: true, nichos, listas, textos }); montarBusca(); montarFila(); montarNichos(); montarPrevia(); montarAbordagem(); montarConversa(); montarTextos(); }
     catch (e) { salvo.falha = e.message; }
     raiz.removeAttribute('aria-busy'); repintar();
   }

@@ -26,6 +26,7 @@ import { pastaDaProspeccao } from "./config.mjs";
 import { criarDespacho } from "./despacho.mjs";
 import { lerLead } from "./leads.mjs";
 import { lerListas } from "./nichos.mjs";
+import { criarPrints } from "./prints.mjs";
 import { criarRespostas } from "./respostas.mjs";
 import { dataLocal, horasUteis } from "./regras.mjs";
 import { agenteValido, apagarSessao, chamarServico, criarPastaPrivada, gravarPrivado, gravarSituacao, lerServico, lerSituacoes, MODULO, pastaDaSessao, pastaDoServico, temSessao } from "./servico-comum.mjs";
@@ -38,7 +39,7 @@ const CAIDAS = new Set(["deslogada", "recusada", "substituida"]);
 
 export function criarServico({
   raiz, casa = homedir(), pasta = pastaDoServico(raiz, { casa }), abrirBanco, abrirSocket, agora = Date.now, ociosoMs = OCIOSO_MS,
-  tiqueMs = TIQUE_MS, minutoMs = MINUTO_MS, silencioMs, esperaAckMs, liberado, agendar, base = "", dizer = () => {}, aoEncerrar = () => {},
+  tiqueMs = TIQUE_MS, minutoMs = MINUTO_MS, silencioMs, esperaAckMs, liberado, agendar, gerarPrint, base = "", dizer = () => {}, aoEncerrar = () => {},
   telegram = (aviso) => avisarNoTelegram({ raiz, ...aviso }),
   donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
 }) {
@@ -71,8 +72,9 @@ export function criarServico({
         banco, raiz, base, telegram, donoDe, ocupados, reconferir, conferirDe: (a) => chegada.aoChegar(a), agora, pastaDePrints, sessaoDe: (agente) => sessoes.get(agente) ?? null, guardaDe: (agente) => guardas.get(agente) ?? null,
         ...(esperaAckMs === undefined ? {} : { esperaAckMs }), ...(liberado === undefined ? {} : { liberado }),
       });
+      const prints = criarPrints({ banco, raiz, casa, agora, pastaDePrints, ...(gerarPrint ? { gerarPrint } : {}) });
       await despacho.recuperar();
-      nucleoPronto = { banco, chegada, despacho, respostas };
+      nucleoPronto = { banco, chegada, despacho, respostas, prints };
       return nucleoPronto;
     })().catch((e) => { nucleoPromessa = null; throw e; });
     return nucleoPromessa;
@@ -229,6 +231,13 @@ export function criarServico({
     for (const agente of agentesDeProspeccao()) await reavisar(banco, agente);
   }
 
+  /** A cada 60 s: o print de um lead novo (um por vez na instalação), para quem tem prévia "print" no nicho. */
+  async function previas() {
+    if (desligadoPeloModulo()) return;
+    const { prints } = await nucleo();
+    await prints.rodada(agentesDeProspeccao());
+  }
+
   const rodar = (fazer, nome) => () => { fazer().catch(() => dizer(`falha: ${nome}`)); };
 
   function conferirOcio() {
@@ -272,6 +281,7 @@ export function criarServico({
     relogios = [
       setInterval(rodar(tique, "tique"), tiqueMs),
       setInterval(rodar(minuto, "relogio"), minutoMs),
+      setInterval(rodar(previas, "previas"), minutoMs),
       setInterval(() => { if (!esperandoBanco.size) conferirOcio(); }, Math.min(ociosoMs, 10_000)),
     ];
     return servidor.address().port;
@@ -293,7 +303,7 @@ export function criarServico({
     aoEncerrar();
   }
 
-  return { iniciar, encerrar, conferirOcio, sessaoDe, tique, minuto };
+  return { iniciar, encerrar, conferirOcio, sessaoDe, tique, minuto, previas };
 }
 
 async function principal() {

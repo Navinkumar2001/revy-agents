@@ -310,7 +310,7 @@ test("a mesma falha repetida não reescreve o alerta", sem, async (t) => {
 });
 
 test("leitura que falha diz que falhou e não parece quadro vazio", sem, async (t) => {
-  const { pagina, estado } = await abrir(t, { falhar: ["leads"] });
+  const { pagina, estado } = await abrir(t, { falhar: ["leads"], semear: (banco) => inserirLead(banco, { agente: "vendas", canal: "instagram", nicho: "moveis", nome: "Loja do Insta" }) });
   assert.match(await pagina.locator("#quadro-erro").innerText(), /Não deu para ler o quadro[\s\S]*Banco fora do ar/);
   assert.equal(await pagina.locator("#colunas .coluna").count(), 0, "sem contagem zerada");
   assert.equal(await pagina.locator("#quadro-vazio").isVisible(), false);
@@ -324,7 +324,7 @@ test("leitura que falha diz que falhou e não parece quadro vazio", sem, async (
   await reler(pagina);
   await pagina.locator("#quadro-erro").waitFor();
   assert.match(await pagina.locator("#quadro-erro").innerText(), /última leitura/);
-  assert.equal((await nomes(pagina)).length, 6);
+  assert.equal((await nomes(pagina)).length, 7);
   assert.equal(await pagina.locator("#hoje").isVisible(), false, "números velhos não passam por números de hoje");
   // Filtro novo que falha: os cards do filtro antigo saem.
   await pagina.locator("#filtro-canal").selectOption("instagram");

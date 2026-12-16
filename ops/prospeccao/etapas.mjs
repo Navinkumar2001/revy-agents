@@ -230,6 +230,12 @@ export function anotar(lead, nota, agora) {
   lead.notas = lead.notas ? `${lead.notas}\n${linha}` : linha;
 }
 
+/** Guarda o print da prévia: só o nome do arquivo dentro de prints/ (ex.: `7.png`), nunca um caminho. */
+export function guardarPrint(lead, arquivo) {
+  if (typeof arquivo !== "string" || !/^[0-9]+\.png$/.test(arquivo)) throw falha("entrada-invalida", "o print deve ser o nome de um arquivo .png");
+  lead.print = arquivo;
+}
+
 /**
  * Por que o follow-up não sai agora: 'etapa' (fora de viu-exemplo, já saiu, ela escreveu depois do
  * link ou espera o dono), 'cedo' (o link saiu hoje) ou null (devido). Sem `exemploEm` = link

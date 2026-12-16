@@ -71,28 +71,34 @@ test("lead de outro agente é 'lead não encontrado'; a fila filtra por nicho e 
   assert.equal(fila.leads[0].nomeDoMaps.dado.length, 80);
 });
 
-test("rascunho_nicho: pendência com versao e base do banco, persona e molde só nos dados, e instagram recusado", comBanco, async (t) => {
+test("rascunho_nicho: pendência com versao e base do banco, persona só nos dados, molde no nicho, e instagram recusado", comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const ferramentas = tools(banco);
+  const raizMoldes = mkdtempSync(join(tmpdir(), "moldes-"));
+  t.after(() => rmSync(raizMoldes, { recursive: true, force: true }));
+  mkdirSync(join(raizMoldes, "config", "prospeccao", "moldes", "marmoraria"), { recursive: true });
+  const ferramentas = tools(banco, { raiz: raizMoldes });
   const { rows: [r] } = await banco.consultar("insert into prospeccao_rodadas (agente, tipo, estado) values ('vendas', 'pedido', 'rodando') returning id");
   const contexto = { ...dono, execucao: Number(r.id) };
-  const pedido = { ...NICHO, slug: undefined, persona: "Fala curto e direto", molde: "Foto grande, nome e telefone", versao: 99, base: 99, dados: { versao: 99 } };
+  const pedido = { ...NICHO, slug: undefined, persona: "Fala curto e direto", molde: "marmoraria", versao: 99, base: 99, dados: { versao: 99 } };
   const feito = await ferramentas.executar(contexto, "rascunho_nicho", pedido);
   const [nicho] = await listarNichos(banco, "vendas");
   assert.equal(nicho.estado, "rascunho");
   assert.equal(nicho.slug, feito.slug);
   assert.equal(nicho.persona, undefined, "persona não vira linha do nicho");
+  assert.deepEqual([nicho.molde, nicho.previa], ["marmoraria", "print"]);
+  assert.deepEqual(feito.moldes, ["marmoraria"], "o retorno lista os moldes disponíveis");
   const [p] = await listarPendencias(banco);
   assert.equal(p.id, feito.pendencia);
   assert.equal(p.tipo, "nicho");
   assert.equal(p.dados.versao, nicho.versao);
   assert.equal(p.dados.persona, "Fala curto e direto");
-  assert.equal(p.dados.molde, "Foto grande, nome e telefone");
+  assert.equal(p.dados.molde, undefined, "o molde vai no nicho, não nos dados da pendência");
   assert.equal(p.rodada, Number(r.id));
   assert.equal((await banco.consultar("select fez from prospeccao_rodadas where id = $1", [r.id])).rows[0].fez, true);
 
   await assert.rejects(ferramentas.executar(contexto, "rascunho_nicho", { ...NICHO, slug: undefined, nome: "Outro", canal: "instagram" }), /só WhatsApp nesta entrega/);
   await assert.rejects(ferramentas.executar(contexto, "rascunho_nicho", { ...NICHO, nome: "Marmoraria 2", slug: feito.slug }), (e) => e.status === 409);
+  for (const molde of ["../fora", "nao-existe", "A B"]) await assert.rejects(ferramentas.executar(contexto, "rascunho_nicho", { ...NICHO, slug: undefined, nome: "Molde ruim", molde }), (e) => e.status === 400, molde);
   await assert.rejects(ferramentas.executar(contexto, "rascunho_nicho", { ...NICHO, slug: undefined, nome: "Torto", entra: ["(a+)+$"] }), (e) => e.status === 400);
   assert.equal((await listarNichos(banco, "vendas")).length, 1);
   assert.equal((await listarPendencias(banco)).length, 1);
@@ -241,6 +247,16 @@ test("N6: enfileirar_aberturas respeita o teto restante (teto - enviadas - abert
   assert.equal(r.recusadas.length, 2);
   assert.equal((await nasFilas(banco)).length, 5);
   assert.deepEqual(await f.executar(dono, "enfileirar_aberturas", { leads: [] }), { enfileiradas: 0, recusadas: [] });
+});
+
+test("N12: lembrete de lead com print guardado (só o nome do arquivo) entra com a imagem", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await salvarNicho(banco, { agente: "vendas", nicho: NICHO, estado: "ativo" });
+  const id = await lead(banco, { etapa: "abordada", abordadaEm: diasAtras(3), print: "7.png" });
+  const r = await tools(banco, { raiz: raizDeAgente(t), acordar: async () => {} }).executar(dono, "enfileirar_devidos", { tipo: "lembrete" });
+  assert.equal(r.enfileiradas, 1);
+  const [e] = await nasFilas(banco);
+  assert.deepEqual([Number(e.lead), e.tipo, e.modelo, e.imagem], [id, "lembrete", "apresentacao", "7.png"]);
 });
 
 test("N6: enfileirar_devidos lembrete: só abordada devida; com print entra com imagem, sem print e sem link vira aviso sem-link", comBanco, async (t) => {

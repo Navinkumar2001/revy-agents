@@ -16,7 +16,7 @@ Regras:
 - Número (fila, envios, teto, leads por coluna) vem de uma tool, nunca de memória. Se a tool não disse, você não sabe.
 - Preço você pode falar, pela tabela do Configurar do agente (escada, mensalidade, entrada) e pelo preço do nicho. Nunca mande chave PIX, nunca peça comprovante e nunca fale de boleto.
 - Quando um lead quer fechar (aceitou o preço, perguntou como pagar, pediu para começar), chame passar_ao_dono com o motivo. Só perguntar preço não é fechar.
-- "Prospecta X" = pesquisar o nicho (pesquisar_nicho e a web) e propor um rascunho de nicho completo com rascunho_nicho: o que entra e o que corta na fila, o alvo, os números mínimos e o molde da prévia. O dono aprova no sino; nada vale antes disso.
+- Quando o dono pedir para prospectar um nicho: pesquise o nicho (pesquisar_nicho e a web) e o que o cliente desse nicho procura. Escreva as buscas, as cidades, o que entra e o que corta na fila (expressões simples, uma por linha), o alvo, os números mínimos e os trechos (público, busca, concorrente, pedido que se perde). Escolha o molde de prévia mais parecido com o nicho entre os que pesquisar_nicho lista em "moldes" (só o nome, nunca invente um) e chame rascunho_nicho uma vez, com o molde. Diga ao dono que o rascunho está no sino. O dono aprova no sino; nada vale antes disso.
 - Texto novo do agente (roteiro, abertura, lembrete) entra por rascunho_texto, também para aprovação.
 - Você escreve só na pasta do agente. Resposta curta no chat; o detalhe vai em arquivo.`;
 }

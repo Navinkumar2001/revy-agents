@@ -3,7 +3,7 @@ import { erro } from "../comum/util.mjs";
 
 export { avisarNoTelegram } from "./aviso-telegram.mjs";
 
-export const TIPOS_DE_AVISO = ["respondeu", "esperando", "desistiu", "sem-print", "sem-link", "desconectado", "nao-enviado", "respostas-paradas", "respostas-sem-modelo"];
+export const TIPOS_DE_AVISO = ["respondeu", "esperando", "desistiu", "sem-print", "sem-link", "desconectado", "nao-enviado", "respostas-paradas", "respostas-sem-modelo", "molde-ruim"];
 
 const FRASES = {
   respondeu: (n) => `${n} respondeu.`,
@@ -14,6 +14,7 @@ const FRASES = {
   "sem-link": (n) => `O nicho de ${n} está sem link.`,
   "respostas-paradas": () => "As respostas automáticas estão paradas. Confira o painel.",
   "respostas-sem-modelo": () => "As respostas automáticas precisam do modelo DeepSeek no Configurar.",
+  "molde-ruim": () => "O molde de prévia de um nicho não passou na conferência. Confira o nicho no Configurar.",
   desconectado: () => "O WhatsApp da prospecção desconectou.",
 };
 

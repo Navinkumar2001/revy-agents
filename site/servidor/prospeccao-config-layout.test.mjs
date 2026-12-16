@@ -288,7 +288,7 @@ test("Nichos: pausar e ativar na hora, editar e criar; o digitado em Busca e Fil
   await novo.getByLabel("Por onde ele fala").selectOption({ label: "Instagram" });
   await novo.getByRole("button", { name: "Criar nicho" }).click();
   await linha("<img src=x").waitFor();
-  assert.equal(await p.locator("#prospeccao img").count(), 0);
+  assert.equal(await p.locator("#prospeccao img:not(.pc-amostra)").count(), 0);
   assert.equal(await novo.isVisible(), false);
   assert.equal(await s.getByRole("button", { name: "Novo nicho" }).evaluate((x) => x === document.activeElement), true);
 

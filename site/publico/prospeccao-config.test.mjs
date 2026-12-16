@@ -19,6 +19,9 @@ test('resumoDaSecao: uma linha por seção, com o singular e o que falta', () =>
   assert.equal(resumoDaSecao('nichos', { ativo: 3, pausado: 1, rascunho: 1 }), 'Nichos: 3 ativos, 1 pausado, 1 rascunho');
   assert.equal(resumoDaSecao('nichos', { ativo: 0, pausado: 2, rascunho: 0 }), 'Nichos: nenhum ativo, 2 pausados');
   assert.equal(resumoDaSecao('nichos', { ativo: 0, pausado: 0, rascunho: 0 }), 'Nichos: nenhum ainda');
+  assert.equal(resumoDaSecao('previa', { print: 3, total: 4 }), 'Prévia: print em 3 nichos');
+  assert.equal(resumoDaSecao('previa', { print: 1, total: 4 }), 'Prévia: print em 1 nicho');
+  assert.equal(resumoDaSecao('previa', { print: 0, total: 4 }), 'Prévia: sem print em nenhum nicho');
   assert.equal(resumoDaSecao('textos', { escritos: 4, total: 7 }), 'Textos: 4 de 7 escritos');
   assert.equal(resumoDaSecao('textos', { escritos: 0, total: 7 }), 'Textos: nenhum escrito ainda');
 });

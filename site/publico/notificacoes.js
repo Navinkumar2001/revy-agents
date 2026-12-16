@@ -152,7 +152,7 @@ if (botao) {
     if (p.tipo === 'nicho') {
       const n = p.nicho;
       linha('Nicho', n?.nome ?? '(o rascunho não existe mais)'); linha('Buscas', lista(n?.buscas)); linha('Cidades', lista(n?.cidades));
-      linha('Entra', lista(n?.entra)); linha('Corta', lista(n?.corta)); linha('Persona', p.persona); linha('Molde da prévia', p.molde);
+      linha('Entra', lista(n?.entra)); linha('Corta', lista(n?.corta)); linha('Persona', p.persona); linha('Molde da prévia', n?.molde);
     } else if (p.tipo === 'texto') {
       linha('Texto', p.texto?.chave); linha('Atual', p.texto?.atual ?? '(ainda não escrito)'); linha('Nova', p.texto?.nova);
     } else if (p.tipo === 'envio') {

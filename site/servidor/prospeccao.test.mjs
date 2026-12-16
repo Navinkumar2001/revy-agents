@@ -302,8 +302,8 @@ test("config: nichos com estado (rascunho também), listas e a última versão d
   for (const texto of ["um", "dois"]) await novaVersao(banco, { agente: "vendas", chave: "roteiro", texto, autor: "dono" });
   await novaVersao(banco, { agente: "outras", chave: "rotina", texto: "x", autor: "dono" });
   const { nichos, listas, textos, ...resto } = await rotas(t, banco).ler("config");
-  assert.deepEqual(resto, {});
-  assert.deepEqual(nichos, [{ ...NICHO, link: null, estado: "ativo", versao: 1 }, { ...NICHO, slug: "vidro", nome: "Vidraçaria", link: null, estado: "rascunho", versao: 1 }]);
+  assert.deepEqual(resto, { moldes: [] });
+  assert.deepEqual(nichos, [{ ...NICHO, link: null, molde: null, previa: "nada", estado: "ativo", versao: 1 }, { ...NICHO, slug: "vidro", nome: "Vidraçaria", link: null, molde: null, previa: "nada", estado: "rascunho", versao: 1 }]);
   assert.deepEqual(listas, { franquias: ["Rede Exemplo"], regiao: [], cidades: [], ignorar: [], persona: null });
   assert.deepEqual(textos.map(({ criado, ...x }) => [x, Number.isFinite(Date.parse(criado))]), [[{ chave: "roteiro", versao: 2, autor: "dono" }, true]]);
 });
@@ -318,7 +318,7 @@ test("nicho: cria sem slug, edita sem mexer no estado, pausa, e a expressão tor
   await assert.rejects(r.escrever("nicho", { nicho: { ...semSlug, entra: ["mar(mor"] }, estado: "ativo" }), (e) => e.status === 400 && /entra/.test(e.message));
   assert.deepEqual(await listarNichos(banco, "vendas"), []);
   const { nicho } = await r.escrever("nicho", { nicho: { ...semSlug, nome: "Pet shop" }, estado: "ativo" });
-  assert.deepEqual(nicho, { ...NICHO, slug: "pet-shop", nome: "Pet shop", link: null, estado: "ativo", versao: 1 });
+  assert.deepEqual(nicho, { ...NICHO, slug: "pet-shop", nome: "Pet shop", link: null, molde: null, previa: "nada", estado: "ativo", versao: 1 });
   await assert.rejects(r.escrever("nicho", { nicho: { ...semSlug, nome: "pet SHOP" }, estado: "ativo" }), (e) => e.status === 409 && /Já existe.*Pet shop/.test(e.message));
   // O nome mudou e o slug ficou: um nicho novo com o nome antigo não cai em cima dele.
   await r.escrever("nicho", { nicho: { ...NICHO, slug: "pet-shop", nome: "Casa de ração" } });
@@ -346,7 +346,7 @@ test("nicho em duas abas: a que ficou velha manda só o que mudou, e o que a out
   const r = rotas(t, banco);
   await r.escrever("nicho", { nicho: { slug: "marmoraria", entra: ["quartzo"] } }); // aba B
   const { nicho } = await r.escrever("nicho", { nicho: { slug: "marmoraria" }, estado: "pausado" }); // aba A, aberta antes, só pausa
-  assert.deepEqual(nicho, { ...NICHO, entra: ["quartzo"], notaMin: 4.5, preco: [997], link: null, estado: "pausado", versao: 3 });
+  assert.deepEqual(nicho, { ...NICHO, entra: ["quartzo"], notaMin: 4.5, preco: [997], link: null, molde: null, previa: "nada", estado: "pausado", versao: 3 });
   assert.equal((await r.escrever("nicho", { nicho: { slug: "marmoraria", buscas: ["pedra"] } })).nicho.estado, "pausado");
   await assert.rejects(r.escrever("nicho", { nicho: { slug: "marmoraria", entra: ["mar(mor"] } }), { status: 400 });
   await assert.rejects(r.escrever("nicho", { nicho: { slug: "nao-existe", entra: ["x"] } }), { status: 404, message: "Esse nicho não existe mais." });
@@ -738,4 +738,25 @@ test("conexão: serviço parado é 'parada', sem QR é 404 lógico e o conectar 
   for (let i = 0; i < 4; i++) await assert.rejects(c.conectar("vendas"), { status: 503 });
   await assert.rejects(c.conectar("vendas"), { status: 429 });
   assert.equal(chamadas.length, 4);
+});
+
+test("N12 previa: print sem molde dá 400; com molde grava; a amostra sai em PNG, por molde, e o nicho sem molde dá 404", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = workspace(t);
+  mkdirSync(join(raiz, "config", "prospeccao", "moldes", "marmoraria"), { recursive: true });
+  const geradas = [];
+  const prints = { amostra: async (a) => { geradas.push(a); const f = join(raiz, "amostra.png"); writeFileSync(f, Buffer.from([137, 80, 78, 71])); return f; } };
+  const r = rotas(t, banco, { raiz, prints });
+  await salvarNicho(banco, { agente: "vendas", nicho: NICHO, estado: "ativo" });
+  await salvarNicho(banco, { agente: "vendas", nicho: { ...NICHO, slug: "com-molde", nome: "Com molde", molde: "marmoraria" }, estado: "ativo", raiz });
+  await assert.rejects(r.escrever("previa", { nicho: "marmoraria", previa: "print" }), (e) => e.status === 400 && /Escolha um molde/.test(e.message));
+  await assert.rejects(r.escrever("previa", { nicho: "marmoraria", previa: "foto" }), { status: 400 });
+  await assert.rejects(r.escrever("previa", { nicho: "nao-existe", previa: "nada" }), { status: 404 });
+  assert.equal((await r.escrever("previa", { nicho: "com-molde", previa: "print" })).nicho.previa, "print");
+  assert.equal((await r.escrever("previa", { nicho: "com-molde", previa: "nada" })).nicho.previa, "nada");
+  assert.equal((await r.ler("config")).moldes.join(), "marmoraria");
+  const png = await r.ler("previa/amostra", { nicho: "com-molde" });
+  assert.deepEqual([...png.png], [137, 80, 78, 71]);
+  assert.deepEqual(geradas, [{ agente: "vendas", molde: "marmoraria", cidade: "Canoas" }]);
+  await assert.rejects(r.ler("previa/amostra", { nicho: "marmoraria" }), { status: 404 });
 });

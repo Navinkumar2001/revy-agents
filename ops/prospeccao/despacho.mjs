@@ -4,7 +4,7 @@
 // Portado do laço de envio de antigo:servidor.mjs (envio, consulta do número, ack), sobre a sessão do motor.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { lerAgentes } from "../agente/agentes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { donoDe as donoDaInstalacao, lerPessoas } from "../pessoas/pessoa.mjs";
@@ -170,7 +170,9 @@ export function criarDespacho({
     const hoje = dataLocal(agoraData());
     let bytes;
     if (envio.imagem) {
-      try { bytes = readFileSync(soEmPrints(envio.imagem, { pasta: pastaDePrints(agente) })); } catch { return recusar(agente, envio, lead, "imagem fora da pasta de prints ou ilegível"); }
+      try { const pasta = pastaDePrints(agente);
+        // `lead.print` guarda só o nome dentro de prints/ (ex.: 7.png); o caminho completo continua valendo.
+        bytes = readFileSync(soEmPrints(isAbsolute(envio.imagem) ? envio.imagem : join(pasta, envio.imagem), { pasta })); } catch { return recusar(agente, envio, lead, "imagem fora da pasta de prints ou ilegível"); }
     }
     // Pega o envio: dali em diante só este tique mexe nele (o cancelamento do lead só alcança `na-fila`).
     const { rowCount } = await banco.consultar(
