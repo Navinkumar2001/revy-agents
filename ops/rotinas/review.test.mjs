@@ -130,7 +130,7 @@ test("o worktree é a base e a cabeça vai como dado", async (t) => {
   assert.ok(o.texto.includes(JSON.stringify(cab).slice(1, -1)));
   assert.deepEqual(o.hookArgs, { entrada: "dono1", sessao: o.hookArgs.sessao, cron: "r1", repo: "acme/app", pr: "7" });
   // o aviso: cru, com o comentário do pendente criado agora
-  assert.deepEqual(enviados, [{ texto: "PR #7 de ana: 1 comentário\nResumo: Looks fine.\n- src/a.ts:1 Nice.\nhttps://github.com/acme/app/pull/7\nResponda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças.", opcoes: { cru: true } }]);
+  assert.deepEqual(enviados, [{ texto: "PR #7 de ana: 1 comentário\nsrc/a.ts:1 Nice.\n- src/a.ts:1 Nice.\nhttps://github.com/acme/app/pull/7\nResponda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças.", opcoes: { cru: true } }]);
   // a cabeça some no fim
   assert.equal(existsSync(cab), false);
   assert.equal((await fila.ultimas("r1", 5))[0].estado, "feito");
@@ -311,7 +311,7 @@ test("pendente criado agora: comentários mascarados e numa linha, segredo inter
   const prep = await e.preparar(ctx);
   await e.depois(ctx, prep.estado, { texto: "src/a.ts:3 Token" });
   assert.equal(enviados.length, 1);
-  assert.equal(enviados[0], `PR #7 de ana: 1 comentário\nResumo: Body ${MASCARA}\n- src/a.ts:3 Token ${MASCARA} end\nhttps://github.com/acme/app/pull/7\nResponda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças.`);
+  assert.equal(enviados[0], `PR #7 de ana: 1 comentário\nsrc/a.ts:3 Token\n- src/a.ts:3 Token ${MASCARA} end\nhttps://github.com/acme/app/pull/7\nResponda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças.`);
   // o pedido gravado (vai ao painel por `publica`) também sai mascarado
   const [pedido] = await ctx.registro.listar(0);
   const gravado = JSON.stringify([pedido.detalhes, pedido.texto]);
@@ -628,7 +628,7 @@ test("pedido de review vale 7 dias e é de rotina", () => {
   assert.equal(r.titulo, "Enviar o review da #7");
   assert.equal(r.onde, "GitHub");
   assert.deepEqual(r.detalhes, [["PR", "#7 de ana"], ["Comentários", "1"], ["src/a.ts:1", "Nice."]]);
-  assert.deepEqual(r.review, { slug: "acme/app", numero: 7, url: "https://github.com/acme/app/pull/7", reviewId: 41, cabeca: SHA, assinatura: "abc", corpo: "", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice." }] });
+  assert.deepEqual(r.review, { slug: "acme/app", numero: 7, url: "https://github.com/acme/app/pull/7", reviewId: 41, cabeca: SHA, assinatura: "abc", corpo: "", explicacao: null, comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice." }] });
   assert.equal(r.texto, "aviso");
   assert.equal(r.criado, 1000);
   assert.equal(r.estado, "pendente");
@@ -1287,4 +1287,24 @@ test("correção 1: APPROVE e REQUEST_CHANGES não saem se a PR recebeu commits 
   await registro.gravar(pedidoDoEnvio());
   assert.equal((await enviarT({ registro, github, enviar: async () => {}, agora: 2000 }))[0].enviado, true);
   assert.equal(envios.length, 1);
+});
+
+test("explicação em português: a resposta final vai no aviso antes dos comentários, mascarada, e fica no pedido; sem ela, o Resumo em inglês", async (t) => {
+  const review = { corpo: "Ship.", comentarios: [{ caminho: "src/a.ts", linha: 3, texto: "[nit] x" }] };
+  const github = falsoGitHub({ pendentes: [null, { id: 9, commit: SHA }], review });
+  const { ctx, enviados } = contexto(t, { github });
+  const e = entrega();
+  const prep = await e.preparar(ctx);
+  await e.depois(ctx, prep.estado, { texto: `A PR troca o ticket.\nSegredo ${SEGREDO}. Recomendo aprovar.` });
+  assert.ok(enviados[0].startsWith(`PR #7 de ana: 1 comentário\nA PR troca o ticket.\nSegredo ${MASCARA}. Recomendo aprovar.\n- src/a.ts:3`));
+  assert.ok(!enviados[0].includes("Resumo:"));
+  const [pedido] = await ctx.registro.listar(0);
+  assert.equal(pedido.review.explicacao, `A PR troca o ticket.\nSegredo ${MASCARA}. Recomendo aprovar.`);
+  assert.equal(avisoDoReview({ numero: 1, autor: "a", url: "", corpo: "Ship.", comentarios: [] }), "PR #1 de a: 0 comentários\nResumo: Ship.");
+});
+
+test("o pedido ao modelo não pede mais 'What this change does' e pede a explicação em português", () => {
+  assert.ok(!PEDIDO_DO_REVIEW.includes("What this change does"));
+  assert.match(PEDIDO_DO_REVIEW, /starts with the verdict/);
+  assert.match(PEDIDO_DO_REVIEW, /Brazilian Portuguese/);
 });

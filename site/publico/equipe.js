@@ -136,6 +136,15 @@ function desenhar() {
     const titulo = tituloDoPedido(p, a.nome);
     const { sim, nao } = rotulosDoPedido(p);
     const acoes = aguarda ? `<small>Esperando ${esc(quemDecide(p))} decidir</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">${esc(sim)}</button>${eventosDoPedido(p).map((e) => `<button type="button" class="acao" data-id="${esc(p.id)}" data-d="aceitar" data-e="${esc(e.evento)}">${esc(e.rotulo)}</button>`).join('')}<button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">${esc(nao)}</button>${alheio || p.caminho === 'delegado' ? '' : `<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Abrir conversa</a>`}`;
+    // Review: o cartão diz só de qual PR é; o texto e as decisões ficam no pop-up (os botões seguem na linha, escondidos,
+    // e o rodapé do pop-up clica neles). Sem "Abrir conversa": a rotina não tem conversa que explique o review.
+    if (temReview(p) && !aguarda) {
+      const linhas = new Map(linhasDoPedido(p));
+      const n = Number(linhas.get('Comentários'));
+      const resumo = [linhas.get('PR'), Number.isInteger(n) && n > 0 ? `${n} ${n === 1 ? 'comentário' : 'comentários'} no código` : null].filter(Boolean).join(', ');
+      const ocultos = acoes.replace(/<a class="acao fantasma"[^>]*>Abrir conversa<\/a>/, '').replace(/<button /g, '<button hidden ');
+      return `<section class="aviso ${cor(a)}" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 40, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p>${resumo ? `<small class="pedido-resumo">${esc(resumo)}</small>` : ''}${typeof p.review?.explicacao === 'string' && p.review.explicacao.trim() ? `<p class="pedido-explica">${esc(p.review.explicacao)}</p>` : ''}<div class="acoes"><button type="button" class="acao pri" data-ver="${esc(p.id)}">Ver review</button>${ocultos}</div></div></section>`;
+    }
     return `<section class="aviso ${cor(a)}" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 40, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p>${linhasDoPedido(p).length ? `<dl class="pedido-linhas">${linhasDoPedido(p).map(([r, v]) => `<dt>${esc(r)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}${temReview(p) && !aguarda ? `<button type="button" class="ver-review" data-ver="${esc(p.id)}">Ver review</button>` : ''}<div class="acoes">${acoes}</div></div></section>`;
   }).join('') : (cardsEsperando.length ? '' : VAZIO);
   espera.append(...cardsEsperando);

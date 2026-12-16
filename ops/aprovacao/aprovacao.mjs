@@ -214,13 +214,14 @@ export const assinaturaDoPendente = ({ corpo = "", comentarios = [] } = {}) => c
 
 // Tetos do que o pedido de review guarda para o pop-up do painel (corpo e comentários inteiros, já mascarados).
 export const MAX_CORPO_REVIEW = 20_000, MAX_COMENTARIOS_REVIEW = 50, MAX_COMENTARIO_REVIEW = 4_000;
+export const MAX_EXPLICACAO_REVIEW = 1200;
 // Corta sem juntar as linhas (o pop-up mostra as quebras). O texto chega mascarado: o corte não remonta segredo.
 const cortaTexto = (v, n) => { const s = typeof v === "string" ? v : ""; return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
 // O review pendente que o Claude Code deixou na PR: o dono responde "manda" e o servidor envia (ops/rotinas/review.mjs).
 // Vale 7 dias, o mesmo que o registro guarda; `review` leva o que 4.2/4.3 precisam para conferir e enviar, e o corpo e os
 // comentários (mascarados por quem chama) para o pop-up "Ver review".
-export function pedidoDeReview({ cron, pessoa, slug, numero, autor, url, reviewId, cabeca, assinatura, corpo, comentarios, texto }, agora = Date.now()) {
+export function pedidoDeReview({ cron, pessoa, slug, numero, autor, url, reviewId, cabeca, assinatura, corpo, comentarios, explicacao, texto }, agora = Date.now()) {
   const lista = Array.isArray(comentarios) ? comentarios : [];
   const dasLinhas = lista.slice(0, 6).map((c) => {
     const onde = corta(c?.caminho, 200) + (Number.isInteger(c?.linha) ? `:${c.linha}` : "");
@@ -233,6 +234,7 @@ export function pedidoDeReview({ cron, pessoa, slug, numero, autor, url, reviewI
     detalhes: [["PR", `#${numero} de ${corta(autor, 60)}`], ["Comentários", String(lista.length)], ...dasLinhas],
     review: {
       slug, numero, url, reviewId, cabeca, assinatura, corpo: cortaTexto(corpo, MAX_CORPO_REVIEW),
+      explicacao: typeof explicacao === "string" && explicacao.trim() ? cortaTexto(explicacao, MAX_EXPLICACAO_REVIEW) : null,
       comentarios: lista.slice(0, MAX_COMENTARIOS_REVIEW).map((c) => ({
         caminho: corta(c?.caminho, 200), linha: Number.isInteger(c?.linha) ? c.linha : null, texto: cortaTexto(c?.texto, MAX_COMENTARIO_REVIEW),
       })),
@@ -343,6 +345,7 @@ export function publicaComReview(r) {
     review: {
       numero: Number.isInteger(rv.numero) ? rv.numero : null, url: typeof rv.url === "string" ? rv.url : "",
       corpo: typeof rv.corpo === "string" ? rv.corpo : null,
+      explicacao: typeof rv.explicacao === "string" ? rv.explicacao : null,
       comentarios: lista.map((c) => ({ caminho: String(c?.caminho ?? ""), linha: Number.isInteger(c?.linha) ? c.linha : null, texto: String(c?.texto ?? "") })),
     },
   };

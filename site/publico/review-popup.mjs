@@ -34,6 +34,10 @@ export function abrirReview(a, { de, botoes = () => [] } = {}) {
   topo.append(cab, x);
 
   const miolo = el('div', undefined, 'rev-pop-miolo'); miolo.tabIndex = 0; miolo.setAttribute('aria-label', 'Texto da review');
+  // A explicação em português para o dono vem primeiro; a review em inglês, como vai ao GitHub, logo abaixo.
+  if (typeof rv.explicacao === 'string' && rv.explicacao.trim()) {
+    miolo.append(el('p', rv.explicacao, 'rev-pop-explica'), el('h3', 'A review, como vai para o GitHub', 'rev-pop-sub'));
+  }
   const comentarios = Array.isArray(rv.comentarios) ? rv.comentarios : [];
   if (typeof rv.corpo !== 'string') {
     // Pedido antigo, sem o corpo guardado: o aviso que já existia.
