@@ -157,12 +157,15 @@ function corpo(p, multi) {
   return c;
 }
 
-// criarFila({ container, skill?, csrf: () => token, aoResolver?, aoExpirar?, aoMudar?, aoLer? }) -> { atualizar, abrirProposta }
+// criarFila({ container, skill?, csrf: () => token, aoResolver?, aoExpirar?, aoMudar?, aoLer?, sino? }) -> { atualizar, abrirProposta }
+// `sino` ({ modelo, montar }, de notificacoes.js): cada proposta vira um item do sino, com o conteúdo inteiro recolhido; a linha
+// de estado só aparece quando tem o que dizer (aprovada, já resolvida, erro).
 // `aoMudar(n)` avisa quantas propostas pendentes há, para a pílula da Conversa.
 // `aoLer({ pendentes, multipessoa })` entrega a resposta de cada leitura.
 // `multipessoa` (vindo de /api/fila) liga o cartão legível e o pop-up; ausente, a fila é a de uma pessoa e nada disso existe.
-export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMudar, aoLer }) {
-  const estado = el('p', 'Lendo propostas…', 'fila-status'), lista = el('div', undefined, 'fila-lista');
+export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMudar, aoLer, sino }) {
+  const estado = el('p', 'Lendo propostas…', 'fila-status'), lista = el(sino ? 'ul' : 'div', undefined, sino ? 'fila-lista notif-itens' : 'fila-lista');
+  if (sino) estado.hidden = true;
   estado.setAttribute('role', 'status');
   container.replaceChildren(estado, lista);
   let ocupado = false, aviso = '', ultima, itens = [], dialogo, multi = false;
@@ -237,9 +240,27 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
     if (!itens.some(x => x.id === id)) await atualizar();
     const p = itens.find(x => x.id === id);
     if (p) mostrarDetalhe(p);
-    else { resolvida = ultima ?? ''; estado.textContent = 'Essa proposta já foi resolvida.'; }
+    else { resolvida = ultima ?? ''; estado.textContent = 'Essa proposta já foi resolvida.'; estado.hidden = false; }
+  }
+  // Item do sino: rosto, frase, o que fazer e a ação com verbo; o conteúdo (diff, código, casos) fica em "Ver os detalhes",
+  // que na fila compartilhada abre o pop-up e na de uma pessoa abre no lugar.
+  function itemDoSino(p) {
+    const m = sino.modelo(p, { tipo: tipoDe(p), resumo: resumoDaProposta(p), multi });
+    const retorno = el('p', undefined, 'fila-retorno');
+    const li = sino.montar(m, {
+      pri: () => resolver(p, 'aprovar', [...li.querySelectorAll('.notif-pe button')], retorno),
+      sec: () => resolver(p, 'recusar', [...li.querySelectorAll('.notif-pe button')], retorno),
+      mais: multi ? () => mostrarDetalhe(p) : corpo(p, false),
+    });
+    li.classList.add('fila-card', tipoDe(p));
+    const pri = li.querySelector('.notif-pri');
+    if (pri) { pri.dataset.acao = 'aprovar'; pri.disabled = !podeAprovar(p); }
+    li.querySelector('.notif-sec')?.setAttribute('data-acao', 'recusar');
+    li.querySelector('.notif-retorno')?.replaceWith(retorno);
+    return li;
   }
   function cartao(p) {
+    if (sino) return itemDoSino(p);
     const card = el('article', undefined, `fila-card ${tipoDe(p)}`);
     const topo = el('header'), quem = el('strong', `@${p.pessoa}`);
     const tipo = el('span', ROTULOS[tipoDe(p)], 'fila-tipo');
@@ -282,8 +303,9 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
       if (chave !== ultima) { ultima = chave; if (chave !== resolvida) resolvida = null; lista.replaceChildren(...itens.map(cartao)); }
       aoLer?.({ pendentes, multipessoa: multi });
       estado.textContent = resolvida !== null ? 'Essa proposta já foi resolvida.' : (aviso ? aviso + ' ' : '') + (itens.length ? `${itens.length} ${itens.length === 1 ? 'proposta pendente' : 'propostas pendentes'}` : (skill ? 'Nenhuma proposta pendente para esta skill.' : 'Nenhuma proposta pendente.'));
+      if (sino) estado.hidden = resolvida === null && !aviso;
       aoMudar?.(itens.length);
-    } catch (e) { estado.textContent = e.message; }
+    } catch (e) { estado.textContent = e.message; estado.hidden = false; }
   }
   atualizar();
   return { atualizar, abrirProposta };

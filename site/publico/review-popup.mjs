@@ -9,6 +9,14 @@ export const temReview = (a) => a?.tipo === 'review';
 const linkSeguro = (u) => { try { const x = new URL(String(u ?? '')); return x.protocol === 'https:' ? x.href : ''; } catch { return ''; } };
 const numeroDe = (a) => (Number.isInteger(a?.review?.numero) ? a.review.numero : /#(\d+)/.exec(String(a?.titulo ?? ''))?.[1] ?? '');
 
+// As três respostas que a review pode levar ao GitHub, no pop-up do sino. O `evento` é o que vai no POST de
+// /api/aprovacoes/decidir; o servidor confere de novo (ops/rotinas/constantes.mjs). Nenhuma vem marcada: a escolha é sempre do dono.
+export const ESCOLHAS_DO_REVIEW = Object.freeze([
+  Object.freeze({ evento: 'REQUEST_CHANGES', rotulo: 'Pedir mudanças', dica: (autor) => `${autor || 'Quem abriu a PR'} precisa corrigir antes do merge.`, feito: 'Pedido de mudanças: mando ao GitHub em até 1 min.' }),
+  Object.freeze({ evento: 'APPROVE', rotulo: 'Aprovar a PR', dica: () => 'Os comentários vão junto, mas a PR pode entrar.', feito: 'PR aprovada: mando ao GitHub em até 1 min.' }),
+  Object.freeze({ evento: 'COMMENT', rotulo: 'Só comentar', dica: () => 'Manda os comentários sem aprovar nem barrar.', feito: 'Comentários: mando ao GitHub em até 1 min.' }),
+]);
+
 let dialogo = null, origem = null;
 function fechar() { if (dialogo?.open) dialogo.close(); }
 function montar() {
@@ -20,16 +28,20 @@ function montar() {
   document.body.append(dialogo);
 }
 
-// `a`: o pedido como /api/aprovacoes/pendentes manda (publicaComReview). `botoes`: função que devolve os botões de decisão
-// do cartão, na ordem; é chamada de novo no clique, porque a lista pode ter sido redesenhada com o pop-up aberto.
-export function abrirReview(a, { de, botoes = () => [] } = {}) {
+// `a`: o pedido como /api/aprovacoes/pendentes manda (publicaComReview). Dois rodapés:
+// - `escolher(evento)` e `descartar()` (o sino): uma escolha entre ESCOLHAS_DO_REVIEW, "Mandar review" e "Descartar review";
+//   `resumo` é a frase do cartão, repetida sob o título.
+// - `botoes` (a Equipe): função que devolve os botões de decisão do cartão, na ordem; é chamada de novo no clique, porque a
+//   lista pode ter sido redesenhada com o pop-up aberto.
+export function abrirReview(a, { de, botoes = () => [], escolher, descartar, resumo } = {}) {
   if (!dialogo) montar();
   origem = de ?? document.activeElement;
   const rv = a?.review ?? {}, n = numeroDe(a), url = linkSeguro(rv.url);
-  const titulo = el('h2', n ? `Review da #${n}` : 'Review', 'rev-pop-titulo'); titulo.id = 'rev-pop-titulo';
+  const titulo = el('h2', n ? `Review da PR #${n}` : 'Review', 'rev-pop-titulo'); titulo.id = 'rev-pop-titulo';
   const x = el('button', '×', 'rev-pop-x'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.addEventListener('click', fechar);
   const topo = el('header'), cab = el('div', undefined, 'rev-pop-cab');
   cab.append(titulo);
+  if (resumo) cab.append(el('p', resumo, 'rev-pop-resumo'));
   if (url) { const ir = el('a', 'Abrir a PR no GitHub', 'rev-pop-link'); ir.href = url; ir.target = '_blank'; ir.rel = 'noopener noreferrer'; cab.append(ir); }
   topo.append(cab, x);
 
@@ -58,6 +70,30 @@ export function abrirReview(a, { de, botoes = () => [] } = {}) {
   }
 
   const pe = el('footer'), acoes = el('div', undefined, 'rev-pop-acoes');
+  if (typeof escolher === 'function') {
+    const autor = /^#\d+ de (.+)$/.exec((Array.isArray(a?.detalhes) ? a.detalhes : []).find((d) => d?.[0] === 'PR')?.[1] ?? '')?.[1];
+    const grupo = el('fieldset', undefined, 'rev-pop-escolha'); grupo.append(el('legend', 'O que mandar ao GitHub?'));
+    const mandar = el('button', 'Mandar review', 'rev-pop-pri'); mandar.type = 'button'; mandar.disabled = true;
+    for (const e of ESCOLHAS_DO_REVIEW) {
+      const rotulo = el('label'), r = el('input'), texto = el('span', e.rotulo);
+      r.type = 'radio'; r.name = 'rev-pop-evento'; r.value = e.evento;
+      r.addEventListener('change', () => { mandar.disabled = false; });
+      texto.append(el('small', e.dica(autor)));
+      rotulo.append(r, texto); grupo.append(rotulo);
+    }
+    const fora = el('button', 'Descartar review', 'rev-pop-descartar'); fora.type = 'button';
+    mandar.addEventListener('click', () => {
+      const ev = grupo.querySelector('input:checked')?.value;
+      if (!ESCOLHAS_DO_REVIEW.some((e) => e.evento === ev)) return;
+      origem = de?.isConnected ? de : null; fechar(); escolher(ev);
+    });
+    fora.addEventListener('click', () => { origem = de?.isConnected ? de : null; fechar(); descartar?.(); });
+    acoes.append(fora, mandar); pe.append(grupo, acoes);
+    dialogo.replaceChildren(topo, miolo, pe);
+    if (!dialogo.open) dialogo.showModal();
+    miolo.scrollTop = 0; miolo.focus();
+    return dialogo;
+  }
   botoes().forEach((b, i) => {
     const novo = el('button', b.textContent, i === 0 ? 'rev-pop-pri' : undefined); novo.type = 'button'; novo.disabled = b.disabled;
     novo.addEventListener('click', () => {

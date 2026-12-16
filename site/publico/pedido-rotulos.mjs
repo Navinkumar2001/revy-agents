@@ -8,7 +8,7 @@ export const eventosDoPedido = (a) => a?.tipo === 'review' ? [{ evento: 'APPROVE
 
 export function prazoDoPedido(expira, agora = Date.now()) {
   const min = Math.max(0, Math.ceil((expira - agora) / 60000));
-  if (min > 48 * 60) return `expira em ${Math.round(min / 1440)} dias`;
-  if (min > 90) return `expira em ${Math.round(min / 60)} h`;
-  return `expira em ${min} min`;
+  if (min > 48 * 60) return `vence em ${Math.round(min / 1440)} dias`;
+  if (min > 90) return `vence em ${Math.round(min / 60)} h`;
+  return `vence em ${min} min`;
 }
