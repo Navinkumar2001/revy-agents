@@ -47,9 +47,9 @@ function modeloPadrao(chave) {
  * @returns {{ tique(agente): Promise<string>, acordar(agente): Promise<void>, recuperar(): Promise<number>, parar(): Promise<void>, aoAck({ id, status }): void }}
  */
 export function criarDespacho({
-  banco, raiz, sessaoDe, guardaDe = () => null, ocupados = new Set(), agora = Date.now, sortear = Math.random,
+  banco, raiz, sessaoDe, guardaDe = () => null, ocupados = new Set(), reconferir = new Set(), conferirDe = async () => {}, agora = Date.now, sortear = Math.random,
   liberado = ENVIO_LIBERADO, esperaAckMs = 20_000,
-  configDe = (agente) => lerAgentes(raiz)[agente].prospeccao,
+  configDe = (agente) => lerAgentes(raiz)[agente]?.prospeccao,
   pastaDePrints = (agente) => join(pastaDaProspeccao(lerCliente(raiz), homedir(), agente), "prints"),
 }) {
   const emCurso = new Map(), repetir = new Set(), pendentes = new Set(), proximoFrio = new Map();
@@ -166,6 +166,12 @@ export function criarDespacho({
       // A última conferência antes de mandar: ela pode ter pedido para parar enquanto o número era consultado.
       const atual = await lerLead(banco, lead.id);
       if (!atual || atual.etapa === "perdido" || atual.assumida) return await recusar(agente, envio, atual ?? lead, atual?.assumida ? "o dono assumiu" : "pediu para parar");
+      // O controle também pode ter mudado desde o tique: envio desligado volta a ensaio; pausa segura o que é frio.
+      const controleAgora = await lerControle(banco, agente);
+      const cfg = configDe(agente);
+      const devolver = (ate) => marcarEnvio(banco, envio.id, { estado: "na-fila", ate }).then(() => "espera");
+      if (!cfg || destino({ liberado, controle: controleAgora, ensaio: cfg.ensaio, envio: { tipo: envio.tipo, aprovado: envio.aprovado }, lead: atual, agora: agoraData() }) === "ensaio") return await devolver(null);
+      if (controleAgora.pausado && FRIOS.includes(envio.tipo)) return await devolver(new Date(agora() + ESPERA_SEM_CONEXAO_MS));
       guardaDe(agente)?.esquecerLeads?.();
       let saiu;
       try {
@@ -196,6 +202,8 @@ export function criarDespacho({
       return "enviado";
     } finally {
       ocupados.delete(lead.id);
+      // Quem escreveu durante o envio é conferida agora, com o rastro do envio já gravado.
+      if (reconferir.delete(lead.id)) await Promise.resolve(conferirDe({ agente, lead: lead.id })).catch(() => {});
     }
   }
 
@@ -210,6 +218,8 @@ export function criarDespacho({
     const lead = envio.lead === null ? null : await lerLead(banco, envio.lead);
     if (!lead || lead.agente !== agente) return { resultado: await recusar(agente, envio, null, "o lead não existe mais"), rapido };
     const cfg = configDe(agente);
+    // Agente tirado do registro com algo ainda na fila: nada a fazer, e o tique não cai.
+    if (!cfg) return { resultado: "vazio" };
     const [nicho, listas, conversa] = await Promise.all([lead.nicho ? lerNicho(banco, agente, lead.nicho) : null, lerListas(banco, agente), conversaDoLead(agente, lead.id)]);
     let t, decisao;
     try {

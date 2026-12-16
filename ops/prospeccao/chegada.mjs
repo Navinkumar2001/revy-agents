@@ -34,7 +34,7 @@ export const nomeSeguro = (lead, listas) => {
 const caminhoDoPrint = (print) => (typeof print === "string" ? print : print?.caminho ?? null);
 
 export function criarChegada({
-  banco, raiz, agora = Date.now, fase = "2a", base = "", acordar = () => {}, ocupados = new Set(),
+  banco, raiz, agora = Date.now, fase = "2a", base = "", acordar = () => {}, ocupados = new Set(), reconferir = new Set(),
   telegram = (aviso) => avisarNoTelegram({ raiz, ...aviso }),
   donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
   configDe = (agente) => lerAgentes(raiz)[agente]?.prospeccao ?? {},
@@ -83,6 +83,8 @@ export function criarChegada({
   return {
     /** Mensagem dela. Devolve `{ pediuParaParar, assumida, passo2 }`. */
     async aoChegar({ agente, lead }) {
+      // O eco do nosso envio ainda sem a marca do servidor viraria "o dono escreveu": o despacho chama de novo ao terminar.
+      if (ocupados.has(Number(lead))) { reconferir.add(Number(lead)); return { ...NADA }; }
       const feito = await conferirLead({ agente, lead });
       if (!feito) return { ...NADA };
       const { lead: atual, r } = feito;
@@ -99,5 +101,7 @@ export function criarChegada({
     },
     /** Leads que o despacho está enviando agora: o eco do envio não pode virar "o dono escreveu". */
     ocupados,
+    /** Leads que escreveram durante o envio: o despacho chama `aoChegar` deles de novo no fim. */
+    reconferir,
   };
 }

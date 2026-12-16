@@ -24,7 +24,7 @@ const SEM_ENSAIO = Object.fromEntries(Object.keys(PROSPECCAO_PADRAO.ensaio).map(
 
 let n = 0;
 /** Um socket falso que conta `sendMessage`; a sessão falsa grava o eco do envio pela guarda de verdade. */
-async function montar(t, { liberado = false, ligado = true, ensaio = PROSPECCAO_PADRAO.ensaio, esperaAckMs = 20, estado = "ligada", agora = DIA } = {}) {
+async function montar(t, { liberado = false, ligado = true, ensaio = PROSPECCAO_PADRAO.ensaio, esperaAckMs = 20, estado = "ligada", agora = DIA, extraDespacho = {} } = {}) {
   const banco = await bancoDeTeste(t, { migrado: true });
   const raiz = mkdtempSync(join(tmpdir(), "despacho-"));
   t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
@@ -53,7 +53,7 @@ async function montar(t, { liberado = false, ligado = true, ensaio = PROSPECCAO_
   guarda = guardaDaProspeccao({ banco, agente: "vendas", agora: () => ctx.relogio, aoMeu: ({ conversa, lead }) => chegada.aoMeu({ agente: "vendas", conversa, lead }) });
   const despacho = criarDespacho({
     banco, raiz: "/nao-usada", sessaoDe: async () => sessao, guardaDe: () => guarda, ocupados: chegada.ocupados,
-    agora: () => ctx.relogio, sortear: () => 0, liberado, esperaAckMs, configDe: () => ({ ...PROSPECCAO_PADRAO, ensaio }), pastaDePrints: () => join(raiz, "prints"),
+    agora: () => ctx.relogio, sortear: () => 0, liberado, esperaAckMs, configDe: () => ({ ...PROSPECCAO_PADRAO, ensaio }), pastaDePrints: () => join(raiz, "prints"), ...extraDespacho,
   });
   const novoLead = async (extra = {}) => {
     n += 1;
@@ -70,7 +70,7 @@ async function montar(t, { liberado = false, ligado = true, ensaio = PROSPECCAO_
   };
   const abertura = async (extra = {}) => { const lead = await novoLead(extra); const envio = await enfileirar(banco, { agente: "vendas", canal: "whatsapp", lead, tipo: "abertura", modelo: "abertura", nicho: "marmoraria" }); return { lead, envio }; };
   const estadoDe = async (id) => (await banco.consultar("select * from prospeccao_envios where id = $1", [id])).rows[0];
-  return { banco, raiz, ctx, despacho, guarda, chegada, novoLead, conversaDe, abertura, estadoDe };
+  return { banco, raiz, ctx, sessao, despacho, guarda, chegada, novoLead, conversaDe, abertura, estadoDe };
 }
 
 test("envio desligado: nada sai e nasce uma pendência de ensaio com o texto renderizado", comBanco, async (t) => {
@@ -280,4 +280,41 @@ test("acordar roda já, um envio por vez, e quem chega durante o envio roda de n
   await Promise.all([primeira, segunda]);
   assert.deepEqual(c.ctx.mandadas.map((m) => m.texto), ["um", "dois"]);
   assert.equal(c.ctx.maxOcupadas, 1);
+});
+
+test("o controle é relido antes de mandar: envio desligado no meio volta a ensaio, pausa segura o frio", comBanco, async (t) => {
+  const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO });
+  const { envio } = await c.abertura();
+  c.ctx.ganchos.existe = () => mudarControle(c.banco, "vendas", (x) => ({ ...x, envioLigado: false }));
+  assert.equal(await c.despacho.tique("vendas"), "espera");
+  assert.equal(c.ctx.mandadas.length, 0);
+  assert.equal((await c.estadoDe(envio)).estado, "na-fila");
+  c.ctx.ganchos.existe = undefined;
+  assert.equal(await c.despacho.tique("vendas"), "ensaio");
+  assert.equal(c.ctx.mandadas.length, 0);
+  // Pausa no meio: o frio espera, nada sai.
+  const d = await montar(t, { liberado: true, ensaio: SEM_ENSAIO });
+  const { envio: outro } = await d.abertura();
+  d.ctx.ganchos.existe = () => mudarControle(d.banco, "vendas", (x) => ({ ...x, pausado: true }));
+  assert.equal(await d.despacho.tique("vendas"), "espera");
+  assert.equal(d.ctx.mandadas.length, 0);
+  const e = await d.estadoDe(outro);
+  assert.equal(e.estado, "na-fila");
+  assert.ok(new Date(e.ate).getTime() > DIA);
+});
+
+test("agente sumido do registro não derruba o tique", comBanco, async (t) => {
+  const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO, extraDespacho: { configDe: () => undefined } });
+  await c.abertura();
+  assert.equal(await c.despacho.tique("vendas"), "vazio");
+});
+
+test("chegada durante o envio do lead vai para a reconferência e roda ao fim do envio", comBanco, async (t) => {
+  const reconferir = new Set(), chamadas = [];
+  const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO, extraDespacho: { reconferir, conferirDe: async (a) => { chamadas.push(a); } } });
+  const { lead } = await c.abertura();
+  c.ctx.ganchos.enviar = () => { reconferir.add(lead); };
+  assert.equal(await c.despacho.tique("vendas"), "enviado");
+  assert.deepEqual(chamadas, [{ agente: "vendas", lead }]);
+  assert.equal(reconferir.size, 0);
 });

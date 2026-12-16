@@ -152,3 +152,16 @@ test("lead ainda na fila (mensagem antes da abertura) e conversa sem lead não g
   assert.equal((await listarAvisos(c.banco, { agente: "vendas" })).length, 0);
   assert.deepEqual(await c.chegada.aoChegar({ agente: "vendas", conversa: c.conversa, lead: null }), { pediuParaParar: false, assumida: false, passo2: false });
 });
+
+test("lead em envio: a chegada não confere (o eco ainda sem marca viraria 'assumida') e fica para a reconferência", comBanco, async (t) => {
+  const c = await montar(t);
+  await c.msg(true, "Oi, tudo bem?");
+  await c.msg(false, "oi");
+  const ocupados = new Set([c.lead]), reconferir = new Set();
+  const chegada = criarChegada({ banco: c.banco, raiz: "/nao-usada", agora: () => AGORA, telegram: async (a) => { c.telegram.push(a); return true; }, donoDe: () => "ana", configDe: () => ({ ...PROSPECCAO_PADRAO }), ocupados, reconferir });
+  const r = await chegada.aoChegar({ agente: "vendas", conversa: c.conversa, lead: c.lead });
+  assert.deepEqual(r, { pediuParaParar: false, assumida: false, passo2: false });
+  assert.deepEqual([...reconferir], [c.lead]);
+  assert.equal((await lerLead(c.banco, c.lead)).assumida, false);
+  assert.equal((await listarAvisos(c.banco, { agente: "vendas" })).length, 0);
+});

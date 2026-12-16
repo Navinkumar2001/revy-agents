@@ -41,7 +41,7 @@ export function criarServico({
   telegram = (aviso) => avisarNoTelegram({ raiz, ...aviso }),
   donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
 }) {
-  const token = randomBytes(32).toString("hex"), sessoes = new Map(), guardas = new Map(), ocupados = new Set(), esperandoBanco = new Set();
+  const token = randomBytes(32).toString("hex"), sessoes = new Map(), guardas = new Map(), ocupados = new Set(), reconferir = new Set(), esperandoBanco = new Set();
   let servidor = null, paradoDesde = null, relogios = [], nucleoPronto = null, nucleoPromessa = null;
 
   const exigirAgente = (agente) => {
@@ -59,9 +59,9 @@ export function criarServico({
     nucleoPromessa ??= (async () => {
       const banco = await abrirBanco();
       let despacho = null;
-      const chegada = criarChegada({ banco, raiz, agora, base, telegram, donoDe, ocupados, acordar: (agente) => { despacho?.acordar(agente).catch(() => {}); } });
+      const chegada = criarChegada({ banco, raiz, agora, base, telegram, donoDe, ocupados, reconferir, acordar: (agente) => { despacho?.acordar(agente).catch(() => {}); } });
       despacho = criarDespacho({
-        banco, raiz, ocupados, agora, pastaDePrints, sessaoDe: (agente) => sessoes.get(agente) ?? null, guardaDe: (agente) => guardas.get(agente) ?? null,
+        banco, raiz, ocupados, reconferir, conferirDe: (a) => chegada.aoChegar(a), agora, pastaDePrints, sessaoDe: (agente) => sessoes.get(agente) ?? null, guardaDe: (agente) => guardas.get(agente) ?? null,
         ...(esperaAckMs === undefined ? {} : { esperaAckMs }), ...(liberado === undefined ? {} : { liberado }),
       });
       await despacho.recuperar();
