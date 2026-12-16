@@ -32,13 +32,13 @@ test("decidir: nada para 1h59, sem mensagem depois do reset ou já limpa nesse i
   assert.deepEqual(decidir({ sessoes: [sessao({ lastInteractionAt: parada })], guarda: { [chave]: { limpaEm: parada } }, agora }), []);
 });
 
-test("decidir: compacta acima de 150 mil, uma vez por lastInteractionAt; parada e grande só limpa", () => {
+test("decidir: compacta acima de 400 mil, uma vez por lastInteractionAt; parada e grande só limpa", () => {
   const agora = hora(15), recente = agora - 60_000;
-  assert.equal(decidir({ sessoes: [sessao({ lastInteractionAt: recente, totalTokens: 150_000 })], guarda: {}, agora }).length, 0);
-  const [d] = decidir({ sessoes: [sessao({ lastInteractionAt: recente, totalTokens: 150_001 })], guarda: {}, agora });
+  assert.equal(decidir({ sessoes: [sessao({ lastInteractionAt: recente, totalTokens: 400_000 })], guarda: {}, agora }).length, 0);
+  const [d] = decidir({ sessoes: [sessao({ lastInteractionAt: recente, totalTokens: 400_001 })], guarda: {}, agora });
   assert.equal(d.acao, "compactar");
-  assert.deepEqual(decidir({ sessoes: [sessao({ lastInteractionAt: recente, totalTokens: 150_001 })], guarda: { [chave]: { compactadaEm: recente } }, agora }), []);
-  const r = decidir({ sessoes: [sessao({ lastInteractionAt: agora - 3 * H, totalTokens: 200_000 })], guarda: {}, agora });
+  assert.deepEqual(decidir({ sessoes: [sessao({ lastInteractionAt: recente, totalTokens: 400_001 })], guarda: { [chave]: { compactadaEm: recente } }, agora }), []);
+  const r = decidir({ sessoes: [sessao({ lastInteractionAt: agora - 3 * H, totalTokens: 500_000 })], guarda: {}, agora });
   assert.deepEqual(r.map((x) => x.acao), ["limpar"]);
 });
 
@@ -118,7 +118,7 @@ test("cuidarDasSessoes: sem aprovação o aviso é só a frase fixa; compactar c
   await cuidarDasSessoes(c.base);
   assert.deepEqual(c.enviados, [{ para: "dono", texto: AVISO }]);
   const recente = hora(15) - 60_000;
-  const d = cenario({ lerSessoes: () => [sessao({ lastInteractionAt: recente, totalTokens: 160_000 })] });
+  const d = cenario({ lerSessoes: () => [sessao({ lastInteractionAt: recente, totalTokens: 410_000 })] });
   const r = await cuidarDasSessoes(d.base);
   assert.deepEqual(r.compactadas, [chave]);
   assert.deepEqual(d.chamadas, [["sessions.compact", { key: chave, agentId: "gustavo" }]]);

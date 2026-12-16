@@ -6,6 +6,10 @@ import { CLAUDE_CODE, ehClaudeCode } from "../agente/modelo.mjs";
 
 const congelar = (o) => { for (const v of Object.values(o)) if (v !== null && typeof v === "object") congelar(v); return Object.freeze(o); };
 
+// Conta do Claude das rodadas quando o bloco escolhe o Claude e não diz qual (escolha do Gustavo, 16 dez 2026). Precisa existir
+// em config/contas-claude.json (lerContas): o Salvar recusa e o executor falha a rodada se não existir.
+export const CONTA_DA_PROSPECCAO = "pessoal1";
+
 export const PROSPECCAO_PADRAO = congelar({
   modelo: "claude-code-deepseek", esforco: null, conta: null,
   busca: { profundidade: 10 },
@@ -70,7 +74,7 @@ function validarEscada(e) {
 
 export function validarProspeccao(v) {
   return mesclar(v, PROSPECCAO_PADRAO, "A prospecção", {
-    modelo: (m) => { if (typeof m !== "string" || !ehClaudeCode(m)) throw erro(400, "O modelo da prospecção deve ser um Claude Code."); return m; },
+    modelo: (m) => { if (typeof m !== "string" || !ehClaudeCode(m)) throw erro(400, "O modelo da prospecção deve ser DeepSeek, Ember ou Claude."); return m; },
     esforco: (e) => { if (e !== null && !CLAUDE_CODE.esforcos.includes(e)) throw erro(400, "O esforço da prospecção deve ser um do Claude Code."); return e; },
     conta: (c) => { if (c !== null && !(typeof c === "string" && ID_CONTA.test(c))) throw erro(400, "A conta da prospecção é inválida."); return c; },
     busca: (b, base) => mesclar(b, base, "A busca", { profundidade: faixa("A profundidade da busca", 1, 20) }),

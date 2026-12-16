@@ -153,13 +153,13 @@ test('fluxo: o passo do ajudante leva o modelo na frente da tarefa; com provedor
   assert.equal(passo({ description: 'Ler a pasta A', prompt: 'x' }, { modeloDoAjudante: 'deepseek-v4.1-flash' }).detalhe, 'DeepSeek: Ler a pasta A');
 });
 
-test('janela do contexto vem do modelUsage do Claude Code; sem ele, 1M', () => {
+test('janela do contexto: a do modelUsage do Claude Code até o ponto de compactação (400 mil); sem ela, 1M vira 400 mil', () => {
   const f = criarFluxo();
   f.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 2, cache_read_input_tokens: 8, cache_creation_input_tokens: 0 }, modelUsage: { 'claude-haiku-5-5': { contextWindow: 1000000 }, 'claude-opus-5-5': { contextWindow: 1000000 } } }));
-  assert.deepEqual(f.resultado().uso, { contexto: 10, janela: 1000000, cache: 0.8 });
+  assert.deepEqual(f.resultado().uso, { contexto: 10, janela: 400000, cache: 0.8 });
   const g = criarFluxo();
   g.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 10 } }));
-  assert.equal(g.resultado().uso.janela, 1000000);
+  assert.equal(g.resultado().uso.janela, 400000);
   const h = criarFluxo();
   h.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 10 }, modelUsage: { x: { contextWindow: 200000 } } }));
   assert.equal(h.resultado().uso.janela, 200000);
@@ -838,6 +838,25 @@ test('rodar restrito com provedor: a base e a chave dele, e o --model do provedo
   assert.equal(reg.ambiente.CLAUDE_CODE_MAX_CONTEXT_TOKENS, '400000');
   assert.equal(Object.hasOwn(reg.ambiente, 'CLAUDE_CONFIG_DIR'), false, 'sem configDir, sem a variável');
   assert.equal(reg.args[reg.args.indexOf('--model') + 1], 'deepseek-v4.1-flash');
+});
+
+// Toda forma de rodar (chat, chat liberado, esteira, rotina, prospecção restrita) sobe o `claude` com a compactação dos 400 mil,
+// mesmo que o painel ou quem chamou tente outro valor pelo `env`.
+test('rodar: o claude sobe com CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000 em todo modo', async (t) => {
+  process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = '1000000';
+  t.after(() => { delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW; });
+  const tools = ['mcp__rodada__eco'];
+  const modos = {
+    comum: {}, livre: { livre: true }, extras: { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '5' } },
+    provedor: { provedor: { baseUrl: 'https://opencode.ai/zen/go', modelo: 'm', chave: 'oc-x' } },
+    restrito: { restrito: true, tools, settings: configuracaoRestrita(tools), mcpConfig: {} },
+  };
+  for (const [nome, extra] of Object.entries(modos)) {
+    const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+    await rodar({ ...falsoRestrito(dir, { registro, ambiente: true }), cwd: dir, texto: 'oi', sessao: SESSAO, primeira: true, temSystemdRun: false, ...extra });
+    const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
+    assert.equal(reg.ambiente.CLAUDE_CODE_AUTO_COMPACT_WINDOW, '400000', nome);
+  }
 });
 
 test('rodar restrito cria a pasta tmp da rodada antes de subir o claude', async (t) => {

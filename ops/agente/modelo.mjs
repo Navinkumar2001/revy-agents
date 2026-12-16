@@ -9,9 +9,15 @@ import { arquivoModelo, relativo } from "../comum/caminhos.mjs";
 // Sonnet/Haiku 5.5: platform.claude.com/docs/en/models/{sonnet,haiku}-5-5/overview.
 const claude = ['low', 'medium', 'high', 'xhigh', 'max'];
 // Ember (Muse Ember 1.1, Meta): grátis por tempo limitado na OpenCode Go (até ~15 dez 2026). O id vive SÓ aqui: quando mudar,
-// troca esta linha. Responde no formato do OpenClaw e no da Anthropic (Claude Code). Janela de 1M. O raciocínio dele não
+// troca esta linha. Responde no formato do OpenClaw e no da Anthropic (Claude Code). O modelo aceita 1M; declaramos 400 mil
+// (JANELA_DE_COMPACTACAO) para ele compactar no mesmo ponto dos outros. O raciocínio dele não
 // desliga e "max" é o nível mais alto; só esse fica oferecido no OpenClaw até alguém medir os intermediários.
 export const EMBER_ID = 'muse-ember-1.1-free';
+// Toda rodada de agente compacta perto de 400 mil tokens, qualquer motor (pedido do Gustavo, 16 dez 2026). No Claude Code vai por
+// CLAUDE_CODE_AUTO_COMPACT_WINDOW (ambiente.mjs, execucao.mjs) e pelo autoCompactWindow do --settings; no OpenClaw, pelo `contexto`
+// de MODELOS, que nenhum passa disto. O medidor da conversa mostra este ponto, não a janela do modelo.
+export const JANELA_DE_COMPACTACAO = 400000;
+export const janelaAteCompactar = (janela) => (Number.isFinite(janela) && janela > 0 ? Math.min(janela, JANELA_DE_COMPACTACAO) : null);
 // `contexto` é a janela declarada ao OpenClaw: ele compacta perto dela (menos a reserva de 16 mil da
 // compactação). Spec do agente da empresa, seção 1: DeepSeek 400 mil, Claude 200 mil.
 // O primeiro é o padrão (opencode-go). O segundo é o mesmo modelo pelo DeepSeek direto (plugin @openclaw/deepseek-provider),
@@ -26,7 +32,7 @@ export const MODELOS = [
   { ref: 'anthropic/claude-opus-5-5', nome: 'Claude Opus 5.5', esforcos: claude, padrao: 'medium', contexto: 200000 },
   { ref: 'anthropic/claude-sonnet-5-5', nome: 'Claude Sonnet 5.5', esforcos: claude, padrao: 'high', contexto: 200000 },
   { ref: 'anthropic/claude-haiku-5-5', nome: 'Claude Haiku 5.5', esforcos: claude, padrao: 'medium', contexto: 200000 },
-  { ref: `opencode-go/${EMBER_ID}`, nome: 'Muse Ember 1.1', esforcos: ['max'], padrao: 'max', contexto: 1000000 },
+  { ref: `opencode-go/${EMBER_ID}`, nome: 'Muse Ember 1.1', esforcos: ['max'], padrao: 'max', contexto: JANELA_DE_COMPACTACAO },
   { ref: 'opencode-go/muse-spark-1.3-contributor', nome: 'Muse Spark 1.3 Contributor', esforcos: ['minimal', 'low', 'medium', 'high', 'xhigh'], padrao: 'medium', contexto: 256000 },
   { ref: 'opencode-go/mimo-v2.6-flash', nome: 'MiMo V2.6 Flash', esforcos: ['off'], padrao: 'off', fixo: 'Raciocínio sempre ativo. Este modelo não permite ajustar o esforço.', contexto: 256000, imagem: true },
 ];

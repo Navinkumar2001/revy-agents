@@ -79,3 +79,12 @@ test('aviso de troca: tokens do último turno pelo preço de entrada do modelo n
   assert.equal(avisoDeTroca([{ role: 'user', texto: 'a' }, resp(0.01)], { nome: 'X', entrada: 2 }), null);
   assert.equal(avisoDeTroca(msgs, null), null);
 });
+
+test('usoValido: a janela vai até o ponto de compactação (400 mil), também na resposta antiga gravada com 1M', async () => {
+  const { COMPACTA_EM } = await import('./contexto.mjs');
+  const { JANELA_DE_COMPACTACAO } = await import('../../ops/agente/modelo.mjs');
+  assert.equal(COMPACTA_EM, JANELA_DE_COMPACTACAO, 'a cópia do navegador segue a constante do motor');
+  assert.deepEqual(usoValido({ uso: { contexto: 15000, janela: 1000000, cache: null } }), { uso: { contexto: 15000, janela: 400000, cache: null } });
+  assert.equal(usoValido({ uso: { contexto: 15000, janela: 200000, cache: null } }).uso.janela, 200000);
+  assert.equal(barraDeContexto([resp(undefined, usoValido({ uso: { contexto: 15000, janela: 1000000, cache: null } }).uso)]).texto, 'Contexto 15 mil de 400 mil');
+});

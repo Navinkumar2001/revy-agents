@@ -272,3 +272,26 @@ test("salvar sem papel, grupo e aprende mantém os gravados; vazio e falso tiram
   const revy = salvarAgente(r, "revy", { ...ok, nome: "Revy", personagem: "revy", papel: "Chefe", grupo: "Pessoal", aprende: true }).agente;
   assert.deepEqual([revy.papel, revy.grupo, revy.aprende], ["Chefe", undefined, true]);
 });
+
+test("prospeccao: a conta do Claude escolhida precisa existir no registro (lerContas); o modelo só DeepSeek, Ember ou Claude", () => {
+  const r = tmp();
+  // Sem o módulo de contas, o registro só tem a pessoal.
+  assert.throws(() => criarAgente(r, { ...ok, prospeccao: { modelo: "claude-code", conta: "loja" } }), (e) => e.status === 400 && /conta da prospecção não existe: loja/.test(e.message));
+  // Claude sem conta usa a pessoal1, que também precisa existir.
+  assert.throws(() => criarAgente(r, { ...ok, prospeccao: { modelo: "claude-code" } }), (e) => e.status === 400 && /pessoal1/.test(e.message));
+  assert.throws(() => criarAgente(r, { ...ok, prospeccao: { modelo: "anthropic/claude-opus-5-5" } }), (e) => e.status === 400 && /DeepSeek, Ember ou Claude/.test(e.message));
+  // DeepSeek e Ember não pedem conta.
+  for (const modelo of ["claude-code-deepseek", "claude-code-ember"]) assert.doesNotThrow(() => validarAgente({ ...ok, prospeccao: { modelo } }));
+  escrever(r, "config/cliente.json", JSON.stringify({ modulos: { contasClaude: true } }));
+  escrever(r, "config/contas-claude.json", JSON.stringify({ padrao: "pessoal", contas: [{ nome: "pessoal1" }, { nome: "loja" }] }));
+  const { id } = criarAgente(r, { ...ok, prospeccao: { modelo: "claude-code" } });
+  assert.equal(lerAgentes(r)[id].prospeccao.conta, null);
+  salvarAgente(r, id, { ...ok, prospeccao: { modelo: "claude-code", conta: "loja" } });
+  assert.equal(lerAgentes(r)[id].prospeccao.conta, "loja");
+  // A conta que sai do registro depois não trava salvar outra coisa; trocar para ela de novo, sim.
+  escrever(r, "config/contas-claude.json", JSON.stringify({ padrao: "pessoal", contas: [{ nome: "pessoal1" }] }));
+  assert.doesNotThrow(() => salvarAgente(r, id, { ...ok, faz: "outro", prospeccao: { modelo: "claude-code", conta: "loja" } }));
+  assert.throws(() => salvarAgente(r, id, { ...ok, prospeccao: { modelo: "claude-code", conta: "loja" } }) && salvarAgente(r, id, { ...ok, prospeccao: { modelo: "claude-code-deepseek", conta: "loja" } }) && salvarAgente(r, id, { ...ok, prospeccao: { modelo: "claude-code", conta: "loja" } }), (e) => e.status === 400);
+  // No DeepSeek a conta que sobrou no campo não importa.
+  assert.doesNotThrow(() => salvarAgente(r, id, { ...ok, prospeccao: { modelo: "claude-code-deepseek", conta: "fantasma" } }));
+});

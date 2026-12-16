@@ -19,8 +19,8 @@ import { baixarMarcas, CATALOGO, temMarca } from '../../ops/conexoes/composio.mj
 import { nomeDe } from './perfil.mjs';
 import { lerModelos, modeloPorId, cronDoModelo } from '../../ops/agente/modelos-de-agente.mjs';
 import { lerContas } from '../../ops/claude-code/contas.mjs';
-import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
-import { PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
+import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
+import { CONTA_DA_PROSPECCAO, PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
 import { SKILLS_DA_ETAPA, ETAPAS_NO_AR } from '../../ops/esteira/etapas.mjs';
 
@@ -128,12 +128,13 @@ export function opcoesDoAgente({ raiz, env, pessoa }) {
   };
 }
 
-// O que o Configurar da Prospecção precisa: o padrão, os dois Claude Code (sem a chave no servidor, o DeepSeek aparece avisado) e as contas.
+// O que o Configurar da Prospecção precisa: o padrão, os três modelos do Claude Code (sem a chave no servidor, DeepSeek e Ember
+// aparecem avisados) e as contas que existem. `contaPadrao`: a que o executor usa quando o bloco não diz (null se ela não existe).
 function opcoesDaProspeccao(raiz, env) {
-  const registro = lerContas(raiz);
+  const contas = lerContas(raiz).contas.map((c) => c.nome);
   return {
-    padrao: PROSPECCAO_PADRAO, contas: registro.contas.map((c) => c.nome), contaPadrao: registro.padrao,
-    modelos: [{ ...CLAUDE_CODE_DEEPSEEK, temChave: temClaudeCodeDeepseek(env) }, { ...CLAUDE_CODE, temChave: true }]
+    padrao: PROSPECCAO_PADRAO, contas, contaPadrao: contas.includes(CONTA_DA_PROSPECCAO) ? CONTA_DA_PROSPECCAO : null,
+    modelos: [{ ...CLAUDE_CODE_DEEPSEEK, temChave: temClaudeCodeDeepseek(env) }, { ...CLAUDE_CODE_EMBER, temChave: temClaudeCodeDeepseek(env) }, { ...CLAUDE_CODE, temChave: true }]
       .map(({ ref, nome, esforcos, padrao, temChave }) => ({ ref, nome, esforcos: [...esforcos], padrao, temChave })),
   };
 }

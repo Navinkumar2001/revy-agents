@@ -1,5 +1,5 @@
 // Cuida das conversas do Telegram (e do WhatsApp, com o canal ligado) sem esperar a próxima mensagem (passo do timer rápido):
-// limpa a parada há mais de 2 h (e avisa a pessoa) e compacta a que passou de 150 mil tokens.
+// limpa a parada há mais de 2 h (e avisa a pessoa) e compacta a que passou de 400 mil tokens.
 // Lê o SQLite do OpenClaw só leitura; quem limpa e compacta é o gateway.
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -7,9 +7,11 @@ import { arquivoSessoesGuarda } from "../comum/caminhos.mjs";
 import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { vencerDaConversa } from "../aprovacao/aprovacao.mjs";
 import { entradasDasPessoas, pessoaDaEntrada } from "../agente/agentes.mjs";
+import { JANELA_DE_COMPACTACAO } from "../agente/modelo.mjs";
 
 export const PARADA_MS = 2 * 3_600_000;
-export const LIMITE_TOKENS = 150_000;
+// O mesmo ponto de todo agente (modelo.mjs): acima de 400 mil tokens a conversa do canal é compactada.
+export const LIMITE_TOKENS = JANELA_DE_COMPACTACAO;
 export const AVISO = "Nossa conversa ficou parada por 2 horas, então comecei uma nova. Para começar do zero a qualquer hora, mande /new.";
 export const AVISO_APROVACAO = 'O pedido que esperava o seu "sim" venceu; se ainda quiser, é só pedir de novo.';
 const CHAVE_TELEGRAM = /^agent:([a-z0-9_-]+):telegram:direct:(\d+)$/;

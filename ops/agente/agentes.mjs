@@ -3,7 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { arquivoAgentes, relativo } from "../comum/caminhos.mjs";
 import { ESTEIRA_PADRAO, validarEsteira } from "../esteira/config.mjs";
-import { PROSPECCAO_PADRAO, validarProspeccao } from "../prospeccao/config.mjs";
+import { CONTA_DA_PROSPECCAO, PROSPECCAO_PADRAO, validarProspeccao } from "../prospeccao/config.mjs";
+import { lerContas } from "../claude-code/contas.mjs";
+import { CLAUDE_CODE } from "./modelo.mjs";
 import { erro, gravarAtomico, ID_CONTA } from "../comum/util.mjs";
 
 export const REVY = "revy";
@@ -149,9 +151,20 @@ function gravar(raiz, agentes) {
   return relativo.agentes;
 }
 
+// Com o Claude escolhido, a conta dele precisa existir no registro (lerContas) quando o dono a escolhe agora: conta nova, ou o
+// modelo que passa a ser o Claude. Conta que sumiu do registro depois não trava o Salvar de outra coisa; a rodada é que falha.
+// DeepSeek e Ember não usam conta: o que sobrou no campo não importa.
+function conferirContaDaProspeccao(raiz, novo, antigo) {
+  if (!novo || novo.modelo !== CLAUDE_CODE.ref || (antigo && novo.conta === antigo.conta && novo.modelo === antigo.modelo)) return;
+  const existentes = lerContas(raiz).contas.map((c) => c.nome);
+  if (novo.conta !== null && !existentes.includes(novo.conta)) throw erro(400, `A conta da prospecção não existe: ${novo.conta}.`);
+  if (novo.conta === null && !existentes.includes(CONTA_DA_PROSPECCAO)) throw erro(400, `A conta da prospecção padrão (${CONTA_DA_PROSPECCAO}) não existe: escolha uma conta do Claude.`);
+}
+
 export function criarAgente(raiz, dados, agora = Date.now()) {
   // `faltaSeApresentar`: só o agente criado agora se apresenta na primeira conversa; a Revy e os que já existem ficam sem a marca.
   const agente = { ...validarAgente(dados), criadoEm: new Date(agora).toISOString(), faltaSeApresentar: true };
+  conferirContaDaProspeccao(raiz, agente.prospeccao, null);
   const todos = lerAgentes(raiz);
   const id = slugDoNome(agente.nome, Object.keys(todos));
   const arquivo = gravar(raiz, { ...lerArquivo(raiz), [id]: agente });
@@ -172,6 +185,7 @@ export function salvarAgente(raiz, id, dados) {
   if (dados?.esteira !== undefined && dados.esteira.freios === undefined && gravado[id]?.esteira?.freios !== undefined) novo.esteira = { ...novo.esteira, freios: esteiraLida(id, gravado[id].esteira).freios };
   // Idem para `prospeccao`: salvar sem o bloco não o apaga.
   if (dados?.prospeccao === undefined && gravado[id]?.prospeccao !== undefined) novo.prospeccao = prospeccaoLida(id, gravado[id].prospeccao);
+  else conferirContaDaProspeccao(raiz, novo.prospeccao, gravado[id]?.prospeccao !== undefined ? prospeccaoLida(id, gravado[id].prospeccao) : null);
   // O bot do Telegram é ligado por definirBot, não pelo formulário: salvar sem `telegram` não o apaga.
   if (id !== REVY && gravado[id]?.telegram !== undefined) novo.telegram = gravado[id].telegram;
   // Quem não manda papel, grupo ou `aprende` não os apaga; a Revy fica fora dos grupos.

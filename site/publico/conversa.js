@@ -1475,10 +1475,10 @@ async function abrir() {
     ligarVoz(dados);
     exemplosGerais = dados.exemplos; pintarExemplos(dados.exemplos);
     estadoClaudeCode = dados.claudeCode ?? null; modelos = Array.isArray(dados.modelos) ? dados.modelos : []; padraoModelo = dados.padrao ?? padraoModelo;
-    // Agente de Prospecção só roda no Claude Code (servidor: motorDoAgente): o seletor oferece só DeepSeek e Claude dele, DeepSeek por padrão.
+    // Agente de Prospecção só roda no Claude Code (servidor: motorDoAgente): o seletor oferece DeepSeek, Ember e Claude dele, DeepSeek por padrão.
     if (agenteFixo?.tipo === 'prospeccao') {
-      // O seletor comum não traz o DeepSeek do Claude Code (lá DeepSeek roda no gateway): o servidor o manda à parte.
-      const doClaudeCode = [...(dados.deepseekDoClaudeCode ? [dados.deepseekDoClaudeCode] : []), ...modelos.filter(m => ehClaudeCode(m.ref))];
+      // O seletor comum não traz DeepSeek nem Ember do Claude Code (lá eles rodam no gateway): o servidor os manda à parte.
+      const doClaudeCode = [dados.deepseekDoClaudeCode, dados.emberDoClaudeCode].filter(Boolean).concat(modelos.filter(m => ehClaudeCode(m.ref)));
       if (doClaudeCode.length) { modelos = doClaudeCode; padraoModelo = { ...padraoModelo, modelo: (doClaudeCode.find(m => m.ref === CLAUDE_CODE_DEEPSEEK) ?? doClaudeCode[0]).ref, esforco: null }; }
     }
     usarModelo(null, null); pintarAgente();

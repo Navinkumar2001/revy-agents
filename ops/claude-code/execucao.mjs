@@ -8,7 +8,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
-import { ambienteDoFilho, ambienteLivre, ambienteRestrito } from "./ambiente.mjs";
+import { COMPACTACAO, ambienteDoFilho, ambienteLivre, ambienteRestrito } from "./ambiente.mjs";
+import { JANELA_DE_COMPACTACAO } from "../agente/modelo.mjs";
 import { ambienteDoAjudante } from "../agente/ajudantes.mjs";
 
 // Chaves de API no ambiente fariam o Claude Code cobrar da API em vez de usar a assinatura.
@@ -38,8 +39,9 @@ export const TOOLS_ESTEIRA = `${TOOLS},AskUserQuestion,Agent`;
 // Read/Glob/Grep não passam por hook: quem os prende ao cwd e aos --add-dir é o --restricted (sonda de 15 dez, 2.1.347).
 export const TOOLS_ROTINA = "Bash,Read,Glob,Grep,Skill,ToolSearch";
 // Compactação automática de toda sessão do painel: perto de 400 mil tokens o Claude Code resume a conversa e segue. Sem isto ela só
-// viria perto do 1M do modelo, e cada chamada relê o contexto inteiro. Modelo com janela menor usa a dele. Quem passar o seu valor, ganha.
-export const COMPACTAR_EM = 400_000;
+// viria perto do 1M do modelo, e cada chamada relê o contexto inteiro. Modelo com janela menor usa a dele. Vai duas vezes: no
+// --settings (autoCompactWindow, quem passar o seu valor ganha) e no ambiente (CLAUDE_CODE_AUTO_COMPACT_WINDOW, ambiente.mjs).
+export const COMPACTAR_EM = JANELA_DE_COMPACTACAO;
 // `ajudantes` (módulo `subagentes`): o chat ganha `Agent`, na escrita e no só leitura; a esteira já tem.
 // `ferramentas`: a lista do --tools dada por quem chamou (a rotina), no lugar do cálculo por modo.
 export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false, ajudantes = false, ferramentas = null }) {
@@ -181,6 +183,8 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
         Object.assign(ambiente, ambienteDoAjudante(provedor));
       }
     }
+    // Depois dos extras de quem chamou: nenhum `env` tira a compactação dos 400 mil.
+    Object.assign(ambiente, COMPACTACAO);
     let filho;
     const unidade = `brain-claude-${randomUUID()}`;
     // O --mcp-config leva o token da Composio: no argv qualquer processo da máquina o lê pelo `ps`. Vai num arquivo

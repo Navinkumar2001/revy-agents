@@ -6,6 +6,7 @@
 import { anoteiDaSaida, rotuloDaTool } from "../agente/passos.mjs";
 import { nomeDoModelo } from "../agente/ajudantes.mjs";
 import { DO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
+import { janelaAteCompactar } from "../agente/modelo.mjs";
 
 const ROTULOS = [
   [/^(Read|NotebookRead)$/, "Lendo arquivos"],
@@ -159,9 +160,10 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
     const u = usoDaChamada ?? final.usage ?? {};
     const n = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
     const contexto = [u.input_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens].reduce((s, v) => s + (n(v) ?? 0), 0) || null;
-    // A janela é a que o próprio Claude Code informa por modelo (Opus 5.5 = 1M); sem ela, 1M, a dos modelos atuais.
+    // A janela é a que o próprio Claude Code informa por modelo (Opus 5.5 = 1M); sem ela, 1M, a dos modelos atuais. O medidor
+    // mostra onde a conversa compacta: min(janela, 400 mil), o mesmo ponto do CLAUDE_CODE_AUTO_COMPACT_WINDOW.
     const janelasDeContexto = Object.values(final.modelUsage ?? {}).map((m) => n(m?.contextWindow)).filter((v) => v);
-    const janela = janelasDeContexto.length ? Math.max(...janelasDeContexto) : 1_000_000;
+    const janela = janelaAteCompactar(janelasDeContexto.length ? Math.max(...janelasDeContexto) : 1_000_000);
     return {
       texto: typeof final.result === "string" ? final.result : ultimoTexto, textos: [...textos], erro, sessao: final.session_id ?? sessao, limite: erro ? limite : null, janelas,
       custo: n(final.total_cost_usd), uso: { contexto, janela, cache: contexto && n(u.cache_read_input_tokens) !== null ? Math.min(1, u.cache_read_input_tokens / contexto) : null },

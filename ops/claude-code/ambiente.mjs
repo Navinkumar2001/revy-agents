@@ -4,6 +4,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
+import { JANELA_DE_COMPACTACAO } from "../agente/modelo.mjs";
+
+// Todo `claude` do painel compacta perto de 400 mil tokens (modelo.mjs): o Claude Code usa min(janela do modelo, este valor).
+export const COMPACTACAO = Object.freeze({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(JANELA_DE_COMPACTACAO) });
 
 const EXATAS = new Set([
   "PATH", "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "USER", "LOGNAME", "LANG", "TZ", "TERM", "TMPDIR", "SHELL", "CLAUDE_CONFIG_DIR",
@@ -30,7 +34,7 @@ const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY"
 export function ambienteLivre(env = process.env) {
   const saida = {};
   for (const [k, v] of Object.entries(env)) if (typeof v === "string" && !SEM_CHAVE.includes(k)) saida[k] = v;
-  return saida;
+  return { ...saida, ...COMPACTACAO };
 }
 
 export function ambienteDoFilho(env = process.env, { ghConfigDir = pastaGhVazia() } = {}) {
@@ -41,7 +45,7 @@ export function ambienteDoFilho(env = process.env, { ghConfigDir = pastaGhVazia(
   }
   saida.GH_CONFIG_DIR = ghConfigDir;
   saida.GIT_TERMINAL_PROMPT = "0";
-  return saida;
+  return { ...saida, ...COMPACTACAO };
 }
 
 // Modo restrito (rodadas da prospecção, que leem dado de terceiro): só o que o `claude` precisa para subir. A pasta da rodada
@@ -55,6 +59,7 @@ export function ambienteRestrito(env, { pasta, provedor = null, configDir = null
     if (k === "PATH" || k === "Path" || k === "LANG" || k.startsWith("LC_") || (windows && DO_WINDOWS.includes(k))) saida[k] = v;
   }
   saida.TZ = "America/Sao_Paulo";
+  Object.assign(saida, COMPACTACAO);
   const tmp = (windows ? win32 : posix).join(pasta, "tmp");
   saida.HOME = pasta;
   if (windows) {
