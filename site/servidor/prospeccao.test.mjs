@@ -13,6 +13,7 @@ import { definirSenha } from "../../ops/pessoas/senha.mjs";
 import { criarBuscas } from "../../ops/prospeccao/busca.mjs";
 import { COLUNAS, conferir, hashDoTexto } from "../../ops/prospeccao/etapas.mjs";
 import { inserirLead, lerLead, mensagensDoLead, paraLeitura } from "../../ops/prospeccao/leads.mjs";
+import { criarPendencia } from "../../ops/prospeccao/pendencias.mjs";
 import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho } from "../../ops/prospeccao/nichos.mjs";
 import { novaVersao } from "../../ops/prospeccao/textos.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../../ops/testes/banco-teste.mjs";
@@ -540,4 +541,20 @@ test("ehLoopbackDireto: loopback sem cabeçalho de proxy", () => {
   assert.equal(ehLoopbackDireto(p("::ffff:127.0.0.1")), true);
   assert.equal(ehLoopbackDireto(p("192.168.0.9")), false);
   assert.equal(ehLoopbackDireto(p("127.0.0.1", { "cf-connecting-ip": "1.1.1.1" })), false);
+});
+
+test("pendências do sino: aprovar o nicho o ativa, decidir de novo dá 409 e colaborador leva 403", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await salvarNicho(banco, { agente: "vendas", nicho: { ...NICHO, slug: "novo", nome: "Nicho novo" }, estado: "rascunho" });
+  const id = await criarPendencia(banco, { agente: "vendas", tipo: "nicho", dados: { slug: "novo", persona: "Fala curta e direta" } });
+  const { ler, mandar, bia } = await servidor(t, { raiz: workspace(t), banco });
+  const lista = await ler("/api/prospeccao/pendencias");
+  assert.equal(lista.status, 200);
+  assert.deepEqual(lista.corpo.pendencias.map((p) => [p.id, p.nomeDoAgente, p.tipo, p.nicho.nome, p.persona]), [[id, "Vendas", "nicho", "Nicho novo", "Fala curta e direta"]]);
+  assert.equal((await ler("/api/prospeccao/pendencias", bia)).status, 403);
+  assert.equal((await mandar("/api/prospeccao/pendencias/decidir", { id, decisao: "aprovar" }, bia)).status, 403);
+  assert.deepEqual((await mandar("/api/prospeccao/pendencias/decidir", { id, decisao: "aprovar" })).corpo, { estado: "aprovada" });
+  assert.equal((await lerNicho(banco, "vendas", "novo")).estado, "ativo");
+  assert.equal((await mandar("/api/prospeccao/pendencias/decidir", { id, decisao: "recusar" })).status, 409);
+  assert.deepEqual((await ler("/api/prospeccao/pendencias")).corpo.pendencias, []);
 });

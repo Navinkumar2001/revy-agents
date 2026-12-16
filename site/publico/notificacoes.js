@@ -26,13 +26,16 @@ if (botao) {
   let csrf = '', conhecidas = null, fila = null, multi = false, gaveta, painel, fundo, avisos, caixa, aprovCaixa;
   // Pedidos de aprovação pendentes (ops/aprovacao/aprovacao.mjs) e quantas propostas a fila tem: o número do sino soma os dois.
   let aprovacoes = [], nPropostas = 0;
+  // Pendências do agente de Prospecção (rascunho de nicho, mudança de texto): só existem com o módulo ligado e para o dono.
+  let prospeccao = [], prospCaixa;
   // Resultado de rotina, lembrete e alerta (ops/operacao/avisos.mjs): `novos` são os que chegaram depois da última abertura da gaveta.
   let feed = [], novosAvisos = 0, avisosVistos = null, avisosCaixa;
   const pegarCsrf = async () => csrf || (csrf = (await (await fetch('/api/agente', { cache: 'no-store' })).json()).csrf);
   function contar(propostas = nPropostas) {
     nPropostas = propostas;
-    const n = propostas + vivos().length + novosAvisos, partes = [];
+    const n = propostas + vivos().length + prospeccao.length + novosAvisos, partes = [];
     if (vivos().length) partes.push(`${vivos().length} ${vivos().length === 1 ? 'pedido de aprovação' : 'pedidos de aprovação'}`);
+    if (prospeccao.length) partes.push(`${prospeccao.length} ${prospeccao.length === 1 ? 'aprovação de Prospecção' : 'aprovações de Prospecção'}`);
     if (propostas) partes.push(`${propostas} ${propostas === 1 ? 'proposta pendente' : 'propostas pendentes'}`);
     if (novosAvisos) partes.push(`${novosAvisos} ${novosAvisos === 1 ? 'aviso novo' : 'avisos novos'}`);
     contador.hidden = !n; contador.textContent = n > 9 ? '9+' : String(n);
@@ -88,6 +91,42 @@ if (botao) {
     const linhas = linhasDoPedido(a), dl = el('dl', undefined, 'pedido-linhas');
     for (const [r, v] of linhas) dl.append(el('dt', r), el('dd', v));
     caixaPedido.append(el('strong', tituloDoPedido(a, a.agente === 'revy' || !a.agente ? 'Revy' : maiuscula(a.agente))), ...(linhas.length ? [dl] : []), el('span', `${a.onde ? `${a.onde} · ` : ''}${prazo}`), botoes);
+    return caixaPedido;
+  }
+  // Texto do agente e do modelo entra só por textContent (el). Aprovar ou Recusar tira o item e baixa o número do sino.
+  function pintarProspeccao() {
+    if (!prospCaixa) return;
+    prospCaixa.replaceChildren(); prospCaixa.hidden = !prospeccao.length;
+    if (!prospeccao.length) return;
+    prospCaixa.append(el('h3', 'Prospecção', 'notif-secao'));
+    for (const p of prospeccao) prospCaixa.append(pendenciaDeProspeccao(p));
+  }
+  function pendenciaDeProspeccao(p) {
+    const caixaPedido = el('div', undefined, 'notif-aprov notif-aprov-rotina notif-prosp');
+    const dl = el('dl', undefined, 'pedido-linhas'), linha = (r, v) => { if (v) dl.append(el('dt', r), el('dd', v)); };
+    const lista = v => Array.isArray(v) ? v.map(x => typeof x === 'string' ? x : x?.nome ?? '').filter(Boolean).join(', ') : typeof v === 'string' ? v : '';
+    if (p.tipo === 'nicho') {
+      const n = p.nicho;
+      linha('Nicho', n?.nome ?? '(o rascunho não existe mais)'); linha('Buscas', lista(n?.buscas)); linha('Cidades', lista(n?.cidades));
+      linha('Entra', lista(n?.entra)); linha('Corta', lista(n?.corta)); linha('Persona', p.persona); linha('Molde da prévia', p.molde);
+    } else if (p.tipo === 'texto') {
+      linha('Texto', p.texto?.chave); linha('Atual', p.texto?.atual ?? '(ainda não escrito)'); linha('Nova', p.texto?.nova);
+    }
+    const sim = el('button', 'Aprovar', 'notif-aceitar'), nao = el('button', 'Recusar', 'notif-recusar'), retorno = el('span', undefined, 'notif-retorno');
+    sim.type = nao.type = 'button';
+    const decidir = async decisao => {
+      sim.disabled = nao.disabled = true;
+      try {
+        const r = await fetch('/api/prospeccao/pendencias/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id: p.id, decisao }) });
+        if (r.ok) { prospeccao = prospeccao.filter(x => x.id !== p.id); contar(); pintarProspeccao(); return; }
+        retorno.textContent = (await r.json().catch(() => ({}))).erro || 'Não foi possível concluir.';
+        if (r.status === 409) setTimeout(ler, 1500);
+      } catch { retorno.textContent = 'O painel não respondeu.'; }
+      sim.disabled = nao.disabled = false;
+    };
+    sim.addEventListener('click', () => decidir('aprovar')); nao.addEventListener('click', () => decidir('recusar'));
+    const botoes = el('div', undefined, 'notif-aprov-botoes'); botoes.append(sim, nao, retorno);
+    caixaPedido.append(el('strong', `${p.nomeDoAgente}: ${p.tipo === 'nicho' ? 'novo nicho' : 'mudança de texto'}`), dl, botoes);
     return caixaPedido;
   }
   const ROTULO_AVISO = { rotina: 'Rotina', lembrete: 'Lembrete', alerta: 'Alerta' };
@@ -172,13 +211,15 @@ if (botao) {
   async function ler() {
     try {
       lerAvisos();
-      const [r, ra] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), fetch('/api/aprovacoes/pendentes', { cache: 'no-store' }).catch(() => null)]);
+      const [r, ra, rp] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), fetch('/api/aprovacoes/pendentes', { cache: 'no-store' }).catch(() => null), fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null)]);
       if (!r.ok) return;
       const { pendentes, multipessoa } = await r.json();
       multi = multipessoa === true;
       if (ra?.ok) aprovacoes = (await ra.json()).aprovacoes ?? [];
+      // 404 (módulo desligado) e 403 (não é o dono) deixam o grupo fora do sino.
+      prospeccao = rp?.ok ? (await rp.json().catch(() => ({}))).pendencias ?? [] : [];
       const ids = new Set([...pendentes.map(p => p.id), ...aprovacoes.map(a => `aprov-${a.id}`)]);
-      contar(pendentes.length); pintarAprovacoes();
+      contar(pendentes.length); pintarAprovacoes(); pintarProspeccao();
       if (conhecidas && !gaveta?.classList.contains('aberta')) {
         const novas = pendentes.filter(p => !conhecidas.has(p.id)), novosPedidos = aprovacoes.filter(a => !conhecidas.has(`aprov-${a.id}`));
         if (novosPedidos.length) toast(novosPedidos.length === 1 ? `Precisa da sua aprovação: ${novosPedidos[0].titulo}` : `${novosPedidos.length} pedidos de aprovação`);
@@ -270,8 +311,9 @@ if (botao) {
     }).catch(() => {});
     const rolagem = el('div', undefined, 'notif-scroll');
     avisosCaixa = el('div', undefined, 'notif-avisos-lista'); avisosCaixa.hidden = true;
-    rolagem.append(avisoPush, aprovCaixa, avisosCaixa, colheita, caixa);
-    gaveta.append(cab, rolagem); pintarAprovacoes(); pintarAvisos(); document.body.append(fundo, gaveta);
+    prospCaixa = el('div', undefined, 'notif-aprovs'); prospCaixa.hidden = true;
+    rolagem.append(avisoPush, aprovCaixa, prospCaixa, avisosCaixa, colheita, caixa);
+    gaveta.append(cab, rolagem); pintarAprovacoes(); pintarProspeccao(); pintarAvisos(); document.body.append(fundo, gaveta);
     x.addEventListener('click', fechar); fundo.addEventListener('click', fechar);
     gaveta.addEventListener('keydown', e => {
       if (e.key !== 'Tab') return;

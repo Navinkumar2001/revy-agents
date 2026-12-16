@@ -7,6 +7,7 @@ import { cidadesDoNicho } from "../../ops/prospeccao/busca.mjs";
 import { COLUNAS, ROTULO_DA_ETAPA, assumir, colunaDoLead, devolver } from "../../ops/prospeccao/etapas.mjs";
 import { lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "../../ops/prospeccao/leads.mjs";
 import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho, travarAgente, validarListas, validarNicho } from "../../ops/prospeccao/nichos.mjs";
+import { decidirPendencia, listarPendencias } from "../../ops/prospeccao/pendencias.mjs";
 import { normalizar } from "../../ops/prospeccao/regras.mjs";
 import { conferirToken } from "../../ops/prospeccao/rodadas.mjs";
 import { CHAVES_DE_TEXTO, lerTexto, listarTextos, novaVersao } from "../../ops/prospeccao/textos.mjs";
@@ -18,7 +19,9 @@ const partes = (caminho) => { const [, agente, acao] = CAMINHO.exec(caminho) ?? 
 
 // As ações que escrevem, na lista de POST do server.mjs. Toda chave de `escritas` (abaixo) entra aqui.
 const ACOES_POST = Object.freeze(["lead/assumir", "buscar", "nicho", "listas", "texto"]);
-export const ehRotaPostProspeccao = (caminho) => ACOES_POST.includes(partes(caminho).acao);
+// As pendências do sino valem para todos os agentes de prospecção; casam antes das rotas por agente.
+const ROTA_PENDENCIAS = "/api/prospeccao/pendencias", ROTA_DECIDIR = "/api/prospeccao/pendencias/decidir";
+export const ehRotaPostProspeccao = (caminho) => caminho === ROTA_DECIDIR || ACOES_POST.includes(partes(caminho).acao);
 
 // A rota das tools (/api/prospeccao/rodada/<execução>/tool) é do MCP, que roda na mesma máquina: só chega direto por loopback,
 // nunca pelo túnel nem por proxy (esses levam cabeçalhos de quem veio de fora).
@@ -200,6 +203,29 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
     return { resultado: await tools.executar(contexto, dados.nome, dados.args ?? {}) };
   }
 
+  // O sino do dono: cada pendência aberta, com o nome do agente e o que ele precisa ver (o nicho do rascunho, o texto atual e o novo).
+  async function pendenciasAbertas() {
+    const agentes = lerAgentes(raiz), saida = [];
+    for (const p of await listarPendencias(banco)) {
+      if (!Object.hasOwn(agentes, p.agente) || tipoDoAgente(agentes[p.agente]) !== "prospeccao") continue;
+      const item = { id: p.id, agente: p.agente, nomeDoAgente: agentes[p.agente].nome, tipo: p.tipo, criada: p.criada };
+      if (p.tipo === "nicho") {
+        const n = await lerNicho(banco, p.agente, p.dados.slug);
+        item.nicho = n ? paraConfig(n) : null;
+        for (const campo of ["persona", "molde"]) if (typeof p.dados[campo] === "string" && p.dados[campo]) item[campo] = p.dados[campo];
+      } else if (p.tipo === "texto") {
+        item.texto = { chave: p.dados.chave, atual: (await lerTexto(banco, p.agente, p.dados.chave))?.texto ?? null, nova: p.dados.texto };
+      }
+      saida.push(item);
+    }
+    return saida;
+  }
+  async function decidir(dados, dono) {
+    const id = Number(dados?.id);
+    if (!Number.isSafeInteger(id) || id < 1) throw erro(400, "Pendência inválida.");
+    return decidirPendencia(banco, { id, decisao: dados.decisao, por: dono });
+  }
+
   // `undefined` = rota que não existe; agente que não é de prospecção não tem rota nenhuma.
   const chamar = async (tabela, caminho, dados) => {
     const { agente, acao } = partes(caminho);
@@ -209,8 +235,8 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
     return tabela[acao](agente, dados);
   };
   return {
-    ler: (caminho, consulta) => chamar(leituras, caminho, consulta),
-    escrever: (caminho, dados) => chamar(escritas, caminho, dados),
+    ler: async (caminho, consulta) => (caminho === ROTA_PENDENCIAS ? { pendencias: await pendenciasAbertas() } : chamar(leituras, caminho, consulta)),
+    escrever: (caminho, dados, { dono } = {}) => (caminho === ROTA_DECIDIR ? decidir(dados, dono) : chamar(escritas, caminho, dados)),
     tool,
   };
 }

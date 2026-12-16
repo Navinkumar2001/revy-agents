@@ -1081,7 +1081,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         }
         if (caminho.startsWith('/api/prospeccao/')) {
           if (!ehDono()) throw erro(403,'Só o dono.');
-          return json(200,await rotasProspeccao.escrever(caminho,dados));
+          return json(200,await rotasProspeccao.escrever(caminho,dados,{dono:dono()}));
         }
         // Bot do Telegram do agente: o token vai só para o .env e não volta na resposta; o commit leva só config/agentes.json.
         if (caminho === '/api/agentes/telegram/conectar' || caminho === '/api/agentes/telegram/desconectar') {
