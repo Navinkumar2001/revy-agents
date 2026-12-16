@@ -34,15 +34,19 @@ export const INTERRUPT_GERA_RESULT = true;
 // Só ganha `result` próprio o pedido inicial e a primeira mensagem depois de um `interrupt`. O `result` traz
 // `queued_turn_count`: num `result` comum ele manda (é o que o claude ainda tem na fila); sem o campo, vale a contagem.
 export const TOOLS_ESTEIRA = `${TOOLS},AskUserQuestion,Agent`;
+// Rotina por evento (revisão de PR sem ninguém olhando): Bash (que passa pelo hook da rotina) e leitura, sem Edit nem Write.
+// Read/Glob/Grep não passam por hook: quem os prende ao cwd e aos --add-dir é o --restricted (sonda de 15 dez, 2.1.347).
+export const TOOLS_ROTINA = "Bash,Read,Glob,Grep,Skill,ToolSearch";
 // Compactação automática de toda sessão do painel: perto de 400 mil tokens o Claude Code resume a conversa e segue. Sem isto ela só
 // viria perto do 1M do modelo, e cada chamada relê o contexto inteiro. Modelo com janela menor usa a dele. Quem passar o seu valor, ganha.
 export const COMPACTAR_EM = 400_000;
 // `ajudantes` (módulo `subagentes`): o chat ganha `Agent`, na escrita e no só leitura; a esteira já tem.
-export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false, ajudantes = false }) {
+// `ferramentas`: a lista do --tools dada por quem chamou (a rotina), no lugar do cálculo por modo.
+export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false, ajudantes = false, ferramentas = null }) {
   return [
     "-p", ...(esteira ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--verbose",
     ...(esteira ? [] : ["--restricted"]), "--strict-mcp-config", ...(mcpConfig ? ["--mcp-config", typeof mcpConfig === "string" ? mcpConfig : JSON.stringify(mcpConfig)] : []),
-    "--tools", esteira ? TOOLS_ESTEIRA : `${leitura ? TOOLS_LEITURA : TOOLS}${ajudantes ? ",Agent" : ""}`,
+    "--tools", ferramentas ?? (esteira ? TOOLS_ESTEIRA : `${leitura ? TOOLS_LEITURA : TOOLS}${ajudantes ? ",Agent" : ""}`),
     ...pluginDirs.flatMap((d) => ["--plugin-dir", d]),
     ...(modelo ? ["--model", modelo] : []),
     ...(sistema ? ["--append-system-prompt", sistema] : []),
@@ -132,7 +136,7 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 // fica parado enquanto uma pergunta espera resposta (`aoPergunta({ id, perguntas })` devolve `{ answers }` ou null).
 // Na esteira, o `close` chama `parar` uma vez e só resolve ou rejeita depois dele: quem chamou recebe a etapa com o scope
 // já parado. `matar` (síncrono) segue para o corte e o cancelamento.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, aoPergunta = null, aoControle = () => {}, silencioMax = 30 * 60_000, tempoMax = 30 * 60_000, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN }) {
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, aoPergunta = null, aoControle = () => {}, silencioMax = 30 * 60_000, tempoMax = 30 * 60_000, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     // Ambiente por allowlist (ambiente.mjs): nada do .env nem GH_TOKEN. `env` são só os extras explícitos de quem chamou.
@@ -165,7 +169,7 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     }
     const comando = comandoDoClaude({
       bin, binArgs, teto, unidade, temSystemdRun, ambiente,
-      args: argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, mcpConfig: mcpArquivo, pluginDirs, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null), sistema, ajudantes }),
+      args: argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, mcpConfig: mcpArquivo, pluginDirs, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null), sistema, ajudantes, ferramentas }),
     });
     try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: lideraGrupo() && comando.comando !== "systemd-run" }); } catch (e) { limparMcp(); return falha(e); }
     const fluxo = criarFluxo({ cwd, turnos: esteira, modeloDoAjudante: provedor?.modelo ?? null });

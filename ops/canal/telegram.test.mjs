@@ -77,6 +77,17 @@ test("texto com Markdown vai como HTML e sem prévia de link; texto puro segue i
   assert.deepEqual(JSON.parse(pedidos[0].body), { chat_id: 555, text: '<b>Oi</b> <a href="https://github.com/o/r/pull/480">#480</a>', parse_mode: "HTML", link_preview_options: { is_disabled: true } });
 });
 
+test("cru: texto de terceiro vai sem parse_mode e sem prévia de link, mesmo com Markdown", async () => {
+  const pedidos = [];
+  await enviarTelegram(cfg, { para: "dono", texto: "**Oi** [aqui](https://x.example/a) <b>", cru: true }, { buscar: falso(pedidos) });
+  assert.deepEqual(JSON.parse(pedidos[0].body), { chat_id: 555, text: "**Oi** [aqui](https://x.example/a) <b>", link_preview_options: { is_disabled: true } });
+  // longo: todas as partes cruas
+  pedidos.length = 0;
+  await enviarTelegram(cfg, { para: "dono", texto: `**a** ${"x ".repeat(3000)}`, cru: true }, { buscar: falso(pedidos) });
+  assert.equal(pedidos.length, 2);
+  for (const ped of pedidos) assert.equal(JSON.parse(ped.body).parse_mode, undefined);
+});
+
 test("HTML recusado pelo Telegram volta em texto puro, sem perder a mensagem", async () => {
   const pedidos = [];
   const buscar = async (url, init) => {

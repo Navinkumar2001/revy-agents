@@ -955,7 +955,9 @@ function pintarRotina(card, estado, dados = {}) {
   card.classList.remove('encerrada');
   if (estado === 'pendente') card.dataset.id = dados.id;
   const linhas = elemento('dl', undefined, 'cv-rotina-linhas');
-  linhas.append(elemento('dt', 'Quando'), elemento('dd', dados.quandoTexto || r.horario), elemento('dt', 'O que roda'), elemento('dd', r.pedido));
+  if (Array.isArray(dados.evento)) for (const [rotulo, texto] of dados.evento) linhas.append(elemento('dt', rotulo), elemento('dd', texto));
+  else linhas.append(elemento('dt', 'Quando'), elemento('dd', dados.quandoTexto || r.horario));
+  linhas.append(elemento('dt', 'O que roda'), elemento('dd', r.pedido));
   card.append(elemento('div', nome, 'cv-rotina-nome'), linhas);
   if (estado === 'pendente') card.append(elemento('p', 'Sugestão do agente. Confira antes de criar.', 'cv-rotina-dica'));
   if (estado === 'pendente') {

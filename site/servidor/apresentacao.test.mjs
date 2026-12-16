@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
-import { usarFila, pendentes } from '../../ops/empresa/brain.mjs';
+import { usarFila, pendentes, proporCron } from '../../ops/empresa/brain.mjs';
 import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
 
 const T = Date.parse('2026-12-12T15:00:00Z');
@@ -112,6 +112,15 @@ test('bloco rotina na fala vira proposta pendente do agente (sem criar nada), um
   assert.equal((await s.post('/api/fila/aprovar', { id: fila[0].id })).status, 200);
   const depois = await (await s.get('/api/agentes/rotinas?id=novo')).json();
   assert.deepEqual(depois.pendentes, []); assert.equal(depois.criadas.length, 1); assert.equal(depois.criadas[0].nome, 'Notícias de IA');
+});
+
+test('rotina por evento do agente mostra o nome dele, não o id', async (t) => {
+  const s = await subir(t);
+  await writeFile(join(s.raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { rotinasEvento: true } }));
+  await proporCron(s.raiz, { pessoa: 'ana', agente: 'novo', gatilho: { tipo: 'github', alvo: 'prs', consulta: 'repo:a/b is:open review-requested:@me' }, executor: { tipo: 'agente' }, pedido: 'olhar as PRs', agora: T });
+  const l = await (await s.get('/api/agentes/rotinas?id=novo')).json();
+  assert.deepEqual(l.pendentes[0].evento.find(([r]) => r === 'Quem faz'), ['Quem faz', 'o agente Notícias']);
+  assert.equal(l.pendentes[0].executorTipo, 'agente');
 });
 
 test('bloco rotina malformado ou numa conversa da Revy não propõe nada', async (t) => {
