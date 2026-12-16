@@ -30,9 +30,12 @@
 </div>
 <div class="cabeca-busca">
 <p id="ultima-busca" class="sub" role="status"></p>
+<button type="button" id="pausar" class="pausar" aria-pressed="false" hidden>Pausar</button>
 <button type="button" id="abrir-busca" class="principal" hidden>Buscar</button>
 </div>
 </header>
+<p id="pausado-aviso" class="pausado-aviso" hidden>Pausado: nenhuma abertura nem lembrete sai; respostas continuam.</p>
+<p id="pausar-erro" class="nota-falha" role="alert" hidden></p>
 
 <dl id="hoje" class="hoje" aria-label="Hoje" hidden></dl>
 <p id="hoje-erro" class="nota-falha" role="alert" hidden>Não deu para ler os números de hoje.</p>

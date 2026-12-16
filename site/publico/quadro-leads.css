@@ -6,6 +6,8 @@
 .nada{margin:16px 0 0;font-size:13px;color:var(--muted)}
 .nada:empty{display:none}
 .nota-falha{margin:12px 0 0;font-size:13px;line-height:1.5;color:var(--red);overflow-wrap:anywhere}
+.pausar{padding:10px 20px}
+.pausado-aviso{margin:16px 0 0;padding:10px 14px;border:1px solid color-mix(in srgb,var(--amber) 55%,transparent);border-radius:10px;font-size:13px;line-height:1.5;color:var(--ink)}
 .principal{background:var(--acao);border-color:var(--acao);color:var(--on-accent);padding:10px 20px}
 .principal:hover:not(:disabled){background:color-mix(in srgb,var(--acao) 86%,var(--bg));border-color:var(--acao)}
 

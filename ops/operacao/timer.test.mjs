@@ -891,6 +891,16 @@ test("permissões: agentes.json quebrado não derruba o passo; a config sai sem 
   assert.equal(erros.length, 1);
 });
 
+test("a rodada rápida mantém o serviço da prospecção, a lenta não; a falha vira erro do passo", async () => {
+  const { pc } = montar();
+  const chamadas = [];
+  await rodada({ raiz: pc, parte: "rapida", prospeccao: { manter: () => chamadas.push("rapida") } });
+  await rodada({ raiz: pc, parte: "lenta", prospeccao: { manter: () => chamadas.push("lenta") } });
+  assert.deepEqual(chamadas, ["rapida"]);
+  const r = await rodada({ raiz: pc, parte: "rapida", prospeccao: { manter: () => { throw new Error("sem unit"); } } });
+  assert.ok(r.alertas.some((e) => /prospeccao: sem unit/.test(e.detalhe)));
+});
+
 test("rodada rápida avisa os pedidos de colaborador vencidos; a lenta não", async () => {
   const { pc } = montar();
   const agora = Date.parse("2026-10-09T12:00:00Z"), chamadas = [];

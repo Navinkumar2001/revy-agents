@@ -128,11 +128,21 @@ export function planejar(motor, mudados, { ler = lerTexto, workspace = motor } =
   const configDoGateway = !reiniciar.includes("gateway") && ([...lista].some((f) => f.startsWith("config/")) || toca(fecho(motor, ["ops/agente/config.mjs"], { ler })));
   const units = toca(fecho(motor, ["ops/operacao/servico.mjs"], { ler }));
   // O WhatsApp pessoal só reinicia se estiver de pé (try-restart): sem ninguém conectado ele fica parado.
-  const tentar = npm || toca(fecho(motor, ["ops/conexoes/whatsapp-pessoal/servico.mjs"], { ler })) ? ["whatsapp-pessoal"] : [];
+  const tentar = [
+    ...(npm || toca(fecho(motor, ["ops/conexoes/whatsapp-pessoal/servico.mjs"], { ler })) ? ["whatsapp-pessoal"] : []),
+    // Idem a prospecção: o try-restart não sobe serviço parado.
+    ...(npm || toca(fecho(motor, ["ops/prospeccao/servico.mjs"], { ler })) ? ["prospeccao"] : []),
+  ];
   const checar = [...lista].filter((f) => /\.(mjs|js)$/.test(f) && reiniciar.some((n) => servicos[n].has(f))).sort();
   // Importar de verdade pega o export que sumiu, que o --check não vê. Só as entradas com guarda de `main`.
   const importar = [["painel", "site/servidor/server.mjs"], ["navegador", "ops/operacao/navegador-vps.mjs"]].filter(([n]) => reiniciar.includes(n)).map(([, f]) => f);
   return { npm, reiniciar, configDoGateway, units, checar, importar, tentar };
+}
+
+// Serviço sob demanda com a unit mudada também é reiniciado (se estiver de pé): sem isto ele seguiria com o MemoryMax velho.
+export function tentarComUnits(tentar, mudadas, prefixo) {
+  const sobDemanda = ["whatsapp-pessoal", "prospeccao"].filter((n) => (mudadas ?? []).includes(`${prefixo}${n}.service`));
+  return [...new Set([...(tentar ?? []), ...sobDemanda])];
 }
 
 // ---- units ----
@@ -457,7 +467,7 @@ export async function rodarDeploy({
 
   const reiniciar = ORDEM.filter((n) => plano.reiniciar.includes(n) || units.reiniciar.includes(n));
   const naoReiniciou = reiniciar.filter((n) => executar("systemctl", ["--user", "restart", `${cliente.prefixoUnits}${n}.service`], {}).status !== 0);
-  for (const n of plano.tentar ?? []) executar("systemctl", ["--user", "try-restart", `${cliente.prefixoUnits}${n}.service`], {});
+  for (const n of tentarComUnits(plano.tentar, units.mudadas, cliente.prefixoUnits)) executar("systemctl", ["--user", "try-restart", `${cliente.prefixoUnits}${n}.service`], {});
   if (reiniciar.length) await dormir(esperarMs);
   const caidos = reiniciar.filter((n) => naoReiniciou.includes(n) || executar("systemctl", ["--user", "is-active", "--quiet", `${cliente.prefixoUnits}${n}.service`], {}).status !== 0);
 

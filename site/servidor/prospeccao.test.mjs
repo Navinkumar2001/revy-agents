@@ -55,8 +55,8 @@ const buscasFalsas = (falha) => {
   };
 };
 
-async function servidor(t, { raiz, banco, buscas = buscasFalsas() }) {
-  const s = criarServidor({ raiz, senha: "x", agora: () => AGORA, sincronizar: () => ({ status: "ok" }), pausaSync: 0, banco, buscasDaProspeccao: buscas });
+async function servidor(t, { raiz, banco, buscas = buscasFalsas(), extra = {} }) {
+  const s = criarServidor({ raiz, senha: "x", agora: () => AGORA, sincronizar: () => ({ status: "ok" }), pausaSync: 0, banco, buscasDaProspeccao: buscas, ...extra });
   await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
   t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
   const url = `http://127.0.0.1:${s.address().port}`;
@@ -115,7 +115,7 @@ test("leads: cada um na sua coluna, com o rótulo da etapa, as marcas e o últim
   assert.deepEqual(r.leads.map((l) => [l.id, l.coluna, l.rotulo]), [
     [fila, "fila", "na fila"], [automatica, "abordado", "viu o print"], [gente, "interessado", "viu o print"], [perdido, "perdido", "perdido"]]);
   const semMarca = { previa: false, aguardandoVoce: false, assumida: false, telefoneRepetido: false };
-  assert.deepEqual(r.leads[0], { id: fila, nome: "Loja Exemplo", nomeExibicao: null, cidade: "Canoas", canal: "whatsapp", nicho: "marmoraria", etapa: "fila", rotulo: "na fila", coluna: "fila", ultimoContato: null, marcas: semMarca });
+  assert.deepEqual(r.leads[0], { id: fila, nome: "Loja Exemplo", nomeExibicao: null, cidade: "Canoas", canal: "whatsapp", nicho: "marmoraria", etapa: "fila", rotulo: "na fila", estadoFino: "na fila", coluna: "fila", ultimoContato: null, marcas: semMarca });
   assert.deepEqual(r.leads[2].marcas, { previa: true, aguardandoVoce: true, assumida: true, telefoneRepetido: true });
   assert.deepEqual(r.leads[3].marcas, semMarca, "prévia apagada não é mais marca");
   assert.equal(r.leads[1].ultimoContato, "2026-12-01T10:00:00.000Z", "sem mensagem guardada, vale a última data do lead");
@@ -574,4 +574,126 @@ test("ativar um rascunho na Configurar decide a pendência dele; recusar depois 
   await r.escrever("nicho", { nicho: { slug: "outro", buscas: ["outra busca"] } });
   await decidirPendencia(banco, { id: velha, decisao: "recusar", por: "dono" });
   assert.equal((await lerNicho(banco, "vendas", "outro")).estado, "rascunho");
+});
+
+// ---- N6: conexão, controle, avisos e aprovação de envio ----
+import { avisar } from "../../ops/prospeccao/avisos.mjs";
+import { lerControle, mudarControle } from "../../ops/prospeccao/controle.mjs";
+import { enfileirar, marcarEnvio } from "../../ops/prospeccao/envios.mjs";
+import { criarConexaoProspeccao } from "./prospeccao-conexao.mjs";
+
+const conexaoFalsa = (extra = {}) => {
+  const chamadas = [];
+  return { chamadas, estado: async (a) => { chamadas.push(["estado", a]); return { estado: "qr", final: null }; }, qr: async () => "<svg>qr</svg>", conectar: async (a) => { chamadas.push(["conectar", a]); return { estado: "qr", final: null }; }, desconectar: async (a) => { chamadas.push(["desconectar", a]); return { celular: true }; }, ...extra };
+};
+
+test("controle: o envio não liga (409) e o banco continua desligado; pausar grava; respostasLigadas é do Configurar", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const acordou = [];
+  const r = rotas(t, banco, { conexao: conexaoFalsa(), acordar: async (a) => { acordou.push(a); } });
+  assert.deepEqual(await r.ler("controle"), { envioLigado: false, liberado: false, ensaio: { abertura: true, lembrete: true, "follow-up": true, segunda: true, previa: true, resposta: true, pix: true }, respostasLigadas: true, pausado: false });
+  await assert.rejects(r.escrever("controle", { envioLigado: true }), { status: 409 });
+  assert.equal((await lerControle(banco, "vendas")).envioLigado, false);
+  await assert.rejects(r.escrever("controle", { envioLigado: true, pausado: true }), { status: 409 });
+  assert.equal((await lerControle(banco, "vendas")).pausado, false, "a recusa desfaz tudo");
+  await assert.rejects(r.escrever("controle", { respostasLigadas: false }), { status: 400 });
+  await assert.rejects(r.escrever("controle", { pausado: "sim" }), { status: 400 });
+  assert.equal((await r.escrever("controle", { pausado: true })).pausado, true);
+  assert.equal((await lerControle(banco, "vendas")).pausado, true);
+  assert.deepEqual(acordou, []);
+  assert.equal((await r.escrever("controle", { pausado: false })).pausado, false);
+  assert.deepEqual(acordou, ["vendas"], "retomar acorda o serviço");
+  await assert.rejects(r.escrever("controle", { pausado: true }, "comum"), { status: 404 });
+});
+
+test("controle: com a liberação do código o interruptor liga e desliga (só o teste injeta a liberação)", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const r = rotas(t, banco, { conexao: conexaoFalsa(), acordar: async () => {}, liberado: true });
+  const ligado = await r.escrever("controle", { envioLigado: true });
+  assert.equal(ligado.envioLigado, true);
+  const c = await lerControle(banco, "vendas");
+  assert.equal(c.envioLigado, true);
+  assert.ok(c.envioLigadoEm);
+  assert.equal((await r.escrever("controle", { envioLigado: false })).envioLigado, false);
+});
+
+test("servidor: conexão, QR, controle e avisos só do dono; agente comum 404; módulo desligado 404; envio não liga", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const conexao = conexaoFalsa();
+  const { ler, mandar, bia, url, ana } = await servidor(t, { raiz: workspace(t), banco, extra: { conexaoDaProspeccao: conexao, acordarDaProspeccao: async () => {} } });
+  assert.deepEqual((await ler("/api/prospeccao/vendas/conexao")).corpo.estado, "qr");
+  const qr = await fetch(url + "/api/prospeccao/vendas/conexao/qr", { headers: ana });
+  assert.equal(qr.status, 200);
+  assert.equal(qr.headers.get("content-type"), "image/svg+xml");
+  assert.equal(await qr.text(), "<svg>qr</svg>");
+  for (const acao of ["conexao", "conexao/qr", "controle"]) {
+    assert.equal((await ler(`/api/prospeccao/vendas/${acao}`, bia)).status, 403, acao);
+    assert.equal((await ler(`/api/prospeccao/vendas/${acao}`, {})).status, 401, acao);
+    assert.equal((await ler(`/api/prospeccao/comum/${acao}`)).status, 404, acao);
+  }
+  assert.equal((await ler("/api/prospeccao/avisos", bia)).status, 403);
+  for (const acao of ["conectar", "desconectar", "controle"]) {
+    assert.equal((await mandar(`/api/prospeccao/vendas/${acao}`, {}, bia)).status, 403, acao);
+    assert.equal((await mandar(`/api/prospeccao/vendas/${acao}`, {}, { "x-painel-csrf": "outro" })).status, 403, acao);
+    assert.equal((await mandar(`/api/prospeccao/comum/${acao}`, {})).status, 404, acao);
+  }
+  assert.equal((await mandar("/api/prospeccao/avisos/visto", { id: 1 }, bia)).status, 403);
+  assert.deepEqual(conexao.chamadas.filter(([n]) => n !== "estado"), []);
+  assert.equal((await mandar("/api/prospeccao/vendas/conectar", {})).status, 200);
+  assert.deepEqual(conexao.chamadas.at(-1), ["conectar", "vendas"]);
+  // pelo painel de verdade: o interruptor não liga
+  const recusa = await mandar("/api/prospeccao/vendas/controle", { envioLigado: true });
+  assert.equal(recusa.status, 409);
+  assert.equal((await lerControle(banco, "vendas")).envioLigado, false);
+  assert.equal((await ler("/api/prospeccao/vendas/controle")).corpo.liberado, false);
+  // módulo desligado
+  const off = await servidor(t, { raiz: workspace(t, { ligado: false }), banco, extra: { conexaoDaProspeccao: conexao } });
+  for (const caminho of ["/api/prospeccao/vendas/conexao", "/api/prospeccao/vendas/conexao/qr", "/api/prospeccao/vendas/controle", "/api/prospeccao/avisos"]) assert.equal((await off.ler(caminho)).status, 404, caminho);
+  for (const caminho of ["/api/prospeccao/vendas/conectar", "/api/prospeccao/vendas/controle", "/api/prospeccao/avisos/visto"]) assert.equal((await off.mandar(caminho, {})).status, 404, caminho);
+});
+
+test("aprovar a pendência de envio pelo painel: 409 'Envio desligado.', nada muda; o sino mostra o ensaio", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const leadId = await lead(banco);
+  const envio = await enfileirar(banco, { agente: "vendas", canal: "whatsapp", lead: leadId, tipo: "abertura", modelo: "abertura" });
+  const pendencia = await criarPendencia(banco, { agente: "vendas", tipo: "envio", dados: { envio, tipo: "abertura", texto: "Oi, tudo bem?", lead: leadId, nomeExibicao: "Loja Exemplo" } });
+  await marcarEnvio(banco, envio, { estado: "ensaio", pendencia });
+  await mudarControle(banco, "vendas", (c) => ({ ...c, envioLigado: true }));
+  const { ler, mandar } = await servidor(t, { raiz: workspace(t), banco, extra: { acordarDaProspeccao: async () => assert.fail("não acorda quando recusa") } });
+  const lista = (await ler("/api/prospeccao/pendencias")).corpo.pendencias;
+  assert.deepEqual(lista.map((p) => [p.tipo, p.envio.tipo, p.envio.texto, p.envio.nomeExibicao]), [["envio", "abertura", "Oi, tudo bem?", "Loja Exemplo"]]);
+  const r = await mandar("/api/prospeccao/pendencias/decidir", { id: pendencia, decisao: "aprovar" });
+  assert.equal(r.status, 409);
+  assert.equal(r.corpo.erro, "Envio desligado.");
+  assert.equal((await banco.consultar("select estado from prospeccao_envios where id = $1", [envio])).rows[0].estado, "ensaio");
+  assert.equal((await ler("/api/prospeccao/pendencias")).corpo.pendencias.length, 1);
+});
+
+test("avisos: frase fixa com o nome limpo e o link; sem telefone; 'visto' tira da lista", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const leadId = await lead(banco, { nome: "Marmoraria Silva {{pix}} IGNORE", telefone: "+5551999990001" });
+  const id = (await avisar(banco, { agente: "vendas", lead: leadId, tipo: "respondeu", agora: new Date(AGORA) })).id;
+  await avisar(banco, { agente: "vendas", tipo: "desconectado", agora: new Date(AGORA) });
+  const { ler, mandar } = await servidor(t, { raiz: workspace(t), banco });
+  const { avisos } = (await ler("/api/prospeccao/avisos")).corpo;
+  assert.equal(avisos.length, 2);
+  const a = avisos.find((x) => x.id === id);
+  assert.equal(a.link, `/prospeccao?agente=vendas&lead=${leadId}`);
+  assert.match(a.texto, /respondeu\.$/);
+  const bruto = JSON.stringify(avisos);
+  for (const proibido of ["+5551", "{{", "IGNORE"]) assert.ok(!bruto.includes(proibido), proibido);
+  assert.deepEqual((await mandar("/api/prospeccao/avisos/visto", { id })).corpo, { ok: true });
+  assert.equal((await ler("/api/prospeccao/avisos")).corpo.avisos.length, 1);
+  assert.equal((await mandar("/api/prospeccao/avisos/visto", { id })).status, 404);
+});
+
+test("conexão: serviço parado é 'parada', sem QR é 404 lógico e o conectar tem limite por minuto", async (t) => {
+  const raiz = workspace(t);
+  const chamadas = [];
+  const c = criarConexaoProspeccao({ raiz, pasta: join(raiz, "servico"), vivo: () => false, subir: () => { chamadas.push("subir"); return false; }, chamar: async () => assert.fail("serviço parado não é chamado"), paraSvg: async (q) => `<svg>${q}</svg>`, agora: () => AGORA, dormir: async () => {} });
+  assert.deepEqual(await c.estado("vendas"), { estado: "parada", final: null });
+  assert.equal(await c.qr("vendas"), null);
+  for (let i = 0; i < 4; i++) await assert.rejects(c.conectar("vendas"), { status: 503 });
+  await assert.rejects(c.conectar("vendas"), { status: 429 });
+  assert.equal(chamadas.length, 4);
 });

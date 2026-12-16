@@ -3,7 +3,12 @@
 // server.mjs cuida de dono, CSRF e origem, e do 404 com o módulo desligado. O telefone do lead não sai daqui.
 import { lerAgentes, slugDoNome, tipoDoAgente } from "../../ops/agente/agentes.mjs";
 import { erro } from "../../ops/comum/util.mjs";
+import { listarAvisos, marcarVisto, textoDoAviso } from "../../ops/prospeccao/avisos.mjs";
 import { cidadesDoNicho } from "../../ops/prospeccao/busca.mjs";
+import { nomeSeguro } from "../../ops/prospeccao/chegada.mjs";
+import { lerControle, mudarControle } from "../../ops/prospeccao/controle.mjs";
+import { ENVIO_LIBERADO, ligarEnvio } from "../../ops/prospeccao/envio.mjs";
+import { estadoFino } from "../../ops/prospeccao/estado-fino.mjs";
 import { COLUNAS, ROTULO_DA_ETAPA, assumir, colunaDoLead, devolver } from "../../ops/prospeccao/etapas.mjs";
 import { lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "../../ops/prospeccao/leads.mjs";
 import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho, travarAgente, validarListas, validarNicho } from "../../ops/prospeccao/nichos.mjs";
@@ -11,17 +16,20 @@ import { decidirPendencia, listarPendencias } from "../../ops/prospeccao/pendenc
 import { normalizar } from "../../ops/prospeccao/regras.mjs";
 import { conferirToken } from "../../ops/prospeccao/rodadas.mjs";
 import { CHAVES_DE_TEXTO, lerTexto, listarTextos, novaVersao } from "../../ops/prospeccao/textos.mjs";
+import { chamarServico, pastaDoServico } from "../../ops/prospeccao/servico-comum.mjs";
 import { PERFIL_DO_TIPO, criarTools } from "../../ops/prospeccao/tools.mjs";
+import { criarConexaoProspeccao } from "./prospeccao-conexao.mjs";
 
 // /api/prospeccao/<agente>/<ação>; a ação pode ter barra ("lead/assumir").
 const CAMINHO = /^\/api\/prospeccao\/([^/]+)\/(.+)$/;
 const partes = (caminho) => { const [, agente, acao] = CAMINHO.exec(caminho) ?? []; return { agente, acao }; };
 
 // As ações que escrevem, na lista de POST do server.mjs. Toda chave de `escritas` (abaixo) entra aqui.
-const ACOES_POST = Object.freeze(["lead/assumir", "buscar", "nicho", "listas", "texto"]);
-// As pendências do sino valem para todos os agentes de prospecção; casam antes das rotas por agente.
+const ACOES_POST = Object.freeze(["lead/assumir", "buscar", "nicho", "listas", "texto", "conectar", "desconectar", "controle"]);
+// As pendências e os avisos do sino valem para todos os agentes de prospecção; casam antes das rotas por agente.
 const ROTA_PENDENCIAS = "/api/prospeccao/pendencias", ROTA_DECIDIR = "/api/prospeccao/pendencias/decidir";
-export const ehRotaPostProspeccao = (caminho) => caminho === ROTA_DECIDIR || ACOES_POST.includes(partes(caminho).acao);
+const ROTA_AVISOS = "/api/prospeccao/avisos", ROTA_VISTO = "/api/prospeccao/avisos/visto";
+export const ehRotaPostProspeccao = (caminho) => caminho === ROTA_DECIDIR || caminho === ROTA_VISTO || ACOES_POST.includes(partes(caminho).acao);
 
 // A rota das tools (/api/prospeccao/rodada/<execução>/tool) é do MCP, que roda na mesma máquina: só chega direto por loopback,
 // nunca pelo túnel nem por proxy (esses levam cabeçalhos de quem veio de fora).
@@ -48,9 +56,9 @@ function ultimoContato(lead, tsDaMensagem) {
 }
 
 // O card do Quadro: só o que a tela mostra.
-const paraCard = (lead, tsDaMensagem) => ({
+const paraCard = (lead, tsDaMensagem, estadoFino = null) => ({
   id: lead.id, nome: lead.nome, nomeExibicao: lead.nomeExibicao, cidade: lead.cidade, canal: lead.canal, nicho: lead.nicho,
-  etapa: lead.etapa, rotulo: ROTULO_DA_ETAPA[lead.etapa], coluna: colunaDoLead(lead), ultimoContato: ultimoContato(lead, tsDaMensagem),
+  etapa: lead.etapa, rotulo: ROTULO_DA_ETAPA[lead.etapa], estadoFino, coluna: colunaDoLead(lead), ultimoContato: ultimoContato(lead, tsDaMensagem),
   marcas: {
     previa: Boolean(lead.previa && !lead.previa.apagadaEm), aguardandoVoce: Boolean(lead.aguardandoDono),
     assumida: lead.assumida, telefoneRepetido: lead.telefoneRepetido,
@@ -82,7 +90,12 @@ function versaoDoTexto(v) {
  * `buscas` é o criarBuscas do processo (ops/prospeccao/busca.mjs). Rota nova: uma função em `leituras` ou em `escritas`
  * (e, se escreve, o nome dela em ACOES_POST). Todas recebem o id de um agente de prospecção já conferido.
  */
-export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.now(), avisar = null }) {
+export function criarRotasProspeccao({
+  raiz, banco, buscas, agora = () => Date.now(), avisar = null, liberado = ENVIO_LIBERADO, paraSvg = null,
+  conexao = criarConexaoProspeccao({ raiz, paraSvg }),
+  // Depois de uma decisão que libera envio, o serviço despacha já. Serviço parado: em silêncio, o relógio dele pega depois.
+  acordar = async (agente) => { try { await chamarServico(pastaDoServico(raiz), "/acordar", { agente }, { prazoMs: 3000 }); } catch { /* sem serviço */ } },
+}) {
   // O ts da última mensagem de cada lead do agente (ou só do `lead`).
   async function ultimasMensagens(agente, lead = null) {
     const { rows } = await banco.consultar(
@@ -90,7 +103,22 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
        where c.agente = $1 and c.lead is not null and ($2::bigint is null or c.lead = $2) group by c.lead`, [agente, lead]);
     return new Map(rows.map((r) => [Number(r.lead), Number(r.ts)]));
   }
-  const cardDe = async (lead) => paraCard(lead, (await ultimasMensagens(lead.agente, lead.id)).get(lead.id));
+  // Envios abertos, pendências abertas e a última mensagem de cada lead, para o estado fino do card.
+  async function contextoDoCard(agente, lead = null) {
+    const [envios, pendencias, mensagens] = await Promise.all([
+      banco.consultar(`select lead, tipo, estado from prospeccao_envios where agente = $1 and estado in ('na-fila', 'enviando', 'ensaio') and lead is not null and ($2::bigint is null or lead = $2)`, [agente, lead]),
+      banco.consultar(`select (dados->>'lead')::bigint as lead, tipo from prospeccao_pendencias where agente = $1 and estado = 'aberta' and dados->>'lead' ~ '^[0-9]+$' and ($2::bigint is null or (dados->>'lead')::bigint = $2)`, [agente, lead]),
+      banco.consultar(`select distinct on (c.lead) c.lead, m.de_mim from prospeccao_conversas c join prospeccao_mensagens m on m.conversa = c.id
+         where c.agente = $1 and c.lead is not null and ($2::bigint is null or c.lead = $2) order by c.lead, m.ts desc, m.id desc`, [agente, lead])]);
+    const porLead = (rows, f) => { const m = new Map(); for (const r of rows) m.set(Number(r.lead), [...(m.get(Number(r.lead)) ?? []), f(r)]); return m; };
+    return { envios: porLead(envios.rows, (r) => ({ tipo: r.tipo, estado: r.estado })), pendencias: porLead(pendencias.rows, (r) => ({ tipo: r.tipo })),
+      mensagens: porLead(mensagens.rows, (r) => ({ deMim: r.de_mim })) };
+  }
+  const fino = (lead, c, dias) => estadoFino(lead, { envios: c.envios.get(lead.id), pendencias: c.pendencias.get(lead.id), mensagens: c.mensagens.get(lead.id), agora: new Date(agora()), dias });
+  const cardDe = async (lead) => {
+    const [ultimas, c] = await Promise.all([ultimasMensagens(lead.agente, lead.id), contextoDoCard(lead.agente, lead.id)]);
+    return paraCard(lead, ultimas.get(lead.id), fino(lead, c, lerAgentes(raiz)[lead.agente].prospeccao.dias));
+  };
   async function textoDoAgente(agente, chave, versao) {
     if (!CHAVES_DE_TEXTO.includes(chave)) throw erro(400, "Esse texto não existe.");
     const texto = await lerTexto(banco, agente, chave, versao);
@@ -99,13 +127,29 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
   }
   const doAgente = (lead, agente) => { if (lead?.agente !== agente) throw erro(404, "Lead não encontrado."); return lead; };
 
+  // Quatro coisas que o painel mostra do envio: o interruptor, a liberação do código, o ensaio por tipo e a pausa. `respostasLigadas`
+  // é do bloco (Configurar), só lido aqui.
+  async function estadoDoControle(agente) {
+    const { ensaio, respostasLigadas } = lerAgentes(raiz)[agente].prospeccao;
+    const c = await lerControle(banco, agente);
+    return { envioLigado: c.envioLigado, liberado, ensaio, respostasLigadas, pausado: c.pausado };
+  }
+
   const leituras = {
+    async conexao(agente) { return conexao.estado(agente); },
+    async "conexao/qr"(agente) {
+      const svg = await conexao.qr(agente);
+      if (!svg) throw erro(404, "Sem QR agora.");
+      return { svg };
+    },
+    async controle(agente) { return estadoDoControle(agente); },
     async leads(agente, consulta) {
       const nicho = consulta.get("nicho") || undefined, canal = consulta.get("canal") || undefined;
       if (canal && !CANAIS.includes(canal)) throw erro(400, "Canal desconhecido.");
-      const [nichos, leads, ultimas] = await Promise.all([
-        listarNichos(banco, agente, { estados: ["ativo", "pausado"] }), listarLeads(banco, { agente, nicho, canal }), ultimasMensagens(agente)]);
-      return { colunas: COLUNAS, nichos: nichos.map((n) => ({ slug: n.slug, nome: n.nome })), leads: leads.map((l) => paraCard(l, ultimas.get(l.id))) };
+      const [nichos, leads, ultimas, c] = await Promise.all([
+        listarNichos(banco, agente, { estados: ["ativo", "pausado"] }), listarLeads(banco, { agente, nicho, canal }), ultimasMensagens(agente), contextoDoCard(agente)]);
+      const { dias } = lerAgentes(raiz)[agente].prospeccao;
+      return { colunas: COLUNAS, nichos: nichos.map((n) => ({ slug: n.slug, nome: n.nome })), leads: leads.map((l) => paraCard(l, ultimas.get(l.id), fino(l, c, dias))) };
     },
     async hoje(agente) {
       const { ritmo, dias } = lerAgentes(raiz)[agente].prospeccao;
@@ -155,6 +199,22 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
   }
 
   const escritas = {
+    async conectar(agente) { return conexao.conectar(agente); },
+    async desconectar(agente) { return conexao.desconectar(agente); },
+    // Ligar o envio passa por `ligarEnvio`: sem a liberação do código dá 409 e o banco não muda.
+    async controle(agente, dados) {
+      if ("respostasLigadas" in dados) throw erro(400, "As respostas ligadas se mudam no Configurar do agente.");
+      for (const campo of ["envioLigado", "pausado"]) if (dados[campo] !== undefined && typeof dados[campo] !== "boolean") throw erro(400, `O campo ${campo} deve ser verdadeiro ou falso.`);
+      await mudarControle(banco, agente, (c) => {
+        let novo = { ...c };
+        if (dados.envioLigado === true && !c.envioLigado) novo = ligarEnvio(novo, { liberado, agora: new Date(agora()) });
+        if (dados.envioLigado === false) novo.envioLigado = false;
+        if (dados.pausado !== undefined) novo.pausado = dados.pausado;
+        return novo;
+      });
+      if (dados.envioLigado === true || dados.pausado === false) await acordar(agente);
+      return estadoDoControle(agente);
+    },
     async "lead/assumir"(agente, dados) {
       const id = idDoLead(dados.id);
       if (typeof dados.assumir !== "boolean") throw erro(400, "Diga se é para assumir ou devolver.");
@@ -201,7 +261,7 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
     },
   };
 
-  const tools = criarTools({ banco, buscas, raiz, agora, avisar });
+  const tools = criarTools({ banco, buscas, raiz, agora, avisar, acordar });
   // O token manda: o agente e o perfil saem da linha da execução, nunca do corpo. Qualquer recusa é o mesmo 403, sem detalhe.
   async function tool(id, token, dados) {
     const execucao = await conferirToken(banco, id, token);
@@ -226,6 +286,9 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
         for (const campo of ["persona", "molde"]) if (typeof p.dados[campo] === "string" && p.dados[campo]) item[campo] = p.dados[campo];
       } else if (p.tipo === "texto") {
         item.texto = { chave: p.dados.chave, atual: (await lerTexto(banco, p.agente, p.dados.chave))?.texto ?? null, nova: p.dados.texto };
+      } else if (p.tipo === "envio") {
+        // O texto do ensaio é o nosso (modelo renderizado), não de lead; o nome já passou por `nomeSeguro` ao nascer.
+        item.envio = { tipo: String(p.dados.tipo ?? "").slice(0, 20), texto: String(p.dados.texto ?? "").slice(0, 2000), comImagem: Boolean(p.dados.imagem), lead: Number(p.dados.lead) || null, nomeExibicao: String(p.dados.nomeExibicao ?? "").slice(0, 80) || null };
       }
       } catch (e) { console.error(`Painel: pulei a pendência ${p.id} da prospecção: ${e?.name ?? "erro"}`); continue; }
       saida.push(item);
@@ -235,7 +298,29 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
   async function decidir(dados, dono) {
     const id = Number(dados?.id);
     if (!Number.isSafeInteger(id) || id < 1) throw erro(400, "Pendência inválida.");
-    return decidirPendencia(banco, { id, decisao: dados.decisao, por: dono });
+    const { rows: [antes] } = await banco.consultar("select agente, tipo from prospeccao_pendencias where id = $1", [id]);
+    const feito = await decidirPendencia(banco, { id, decisao: dados.decisao, por: dono, liberado });
+    if (antes?.tipo === "envio" && feito.estado === "aprovada") await acordar(antes.agente);
+    return feito;
+  }
+
+  // Os avisos abertos do sino: a frase fixa do tipo com o nome limpo do lead, e o link do lead. Nada de telefone nem de mensagem.
+  async function avisosAbertos() {
+    const agentes = lerAgentes(raiz), saida = [], listas = new Map();
+    for (const a of await listarAvisos(banco)) {
+      if (!Object.hasOwn(agentes, a.agente) || tipoDoAgente(agentes[a.agente]) !== "prospeccao") continue;
+      if (!listas.has(a.agente)) listas.set(a.agente, await lerListas(banco, a.agente));
+      const lead = a.lead === null ? null : await lerLead(banco, a.lead);
+      const link = `/prospeccao?agente=${encodeURIComponent(a.agente)}${lead ? `&lead=${lead.id}` : ""}`;
+      saida.push({ id: a.id, agente: a.agente, nomeDoAgente: agentes[a.agente].nome, lead: lead?.id ?? null, tipo: a.tipo, texto: textoDoAviso(a.tipo, { nomeExibicao: lead ? nomeSeguro(lead, listas.get(a.agente)) : null }), link, criado: a.criado, atualizado: a.atualizado });
+    }
+    return saida;
+  }
+  async function visto(dados, dono) {
+    const id = Number(dados?.id);
+    if (!Number.isSafeInteger(id) || id < 1) throw erro(400, "Aviso inválido.");
+    await marcarVisto(banco, id, dono);
+    return { ok: true };
   }
 
   // `undefined` = rota que não existe; agente que não é de prospecção não tem rota nenhuma.
@@ -247,8 +332,16 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
     return tabela[acao](agente, dados);
   };
   return {
-    ler: async (caminho, consulta) => (caminho === ROTA_PENDENCIAS ? { pendencias: await pendenciasAbertas() } : chamar(leituras, caminho, consulta)),
-    escrever: (caminho, dados, { dono } = {}) => (caminho === ROTA_DECIDIR ? decidir(dados, dono) : chamar(escritas, caminho, dados)),
+    ler: async (caminho, consulta) => {
+      if (caminho === ROTA_PENDENCIAS) return { pendencias: await pendenciasAbertas() };
+      if (caminho === ROTA_AVISOS) return { avisos: await avisosAbertos() };
+      return chamar(leituras, caminho, consulta);
+    },
+    escrever: (caminho, dados, { dono } = {}) => {
+      if (caminho === ROTA_DECIDIR) return decidir(dados, dono);
+      if (caminho === ROTA_VISTO) return visto(dados, dono);
+      return chamar(escritas, caminho, dados);
+    },
     tool,
   };
 }

@@ -9,17 +9,17 @@ const queda = (statusCode) => ({ connection: "close", lastDisconnect: { error: {
 const texto = (id, t, extra = {}) => ({ key: { remoteJid: ANA, id, fromMe: false }, messageTimestamp: 1_760_000_000, message: { conversation: t }, ...extra });
 
 function montar({ user = { id: EU }, falha = {} } = {}) {
-  const sockets = [], esperas = [], chamadas = [], estados = [], apagou = [], falhas = [];
+  const acks = [], sockets = [], esperas = [], chamadas = [], estados = [], apagou = [], falhas = [];
   const anotar = (nome) => async (...args) => { chamadas.push([nome, ...args]); await falha[nome]?.(); };
   const guarda = Object.fromEntries(["ligar", "desligar", "guardarContatos", "guardarConversa", "guardarMensagens", "mudarMensagem", "apagarMensagens", "juntar"].map((n) => [n, anotar(n)]));
   const abrirSocket = async () => {
-    const s = { ev: new EventEmitter(), user, fim: 0, saiu: 0, mandou: [], end() { s.fim++; }, async logout() { s.saiu++; s.ev.emit("connection.update", queda(401)); }, async sendMessage(...a) { s.mandou.push(a); return { key: { remoteJid: a[0], id: "ENVIO", fromMe: true }, messageTimestamp: 1_760_000_100, message: { extendedTextMessage: { text: a[1].text } } }; } };
+    const s = { ev: new EventEmitter(), user, fim: 0, saiu: 0, mandou: [], end() { s.fim++; }, async logout() { s.saiu++; s.ev.emit("connection.update", queda(401)); }, async sendMessage(...a) { s.mandou.push(a); return { key: { remoteJid: a[0], id: "ENVIO", fromMe: true }, messageTimestamp: 1_760_000_100, message: { extendedTextMessage: { text: a[1].text ?? a[1].caption } } }; } };
     sockets.push(s);
     return s;
   };
-  const sessao = criarSessao({ pessoa: "caio", guarda, abrirSocket, apagarSessao: async () => apagou.push(1), aoMudar: (e) => estados.push(e.estado), aoFalhar: (f) => falhas.push(f), agendar: (f, ms) => { const e = { f, ms, viva: true }; esperas.push(e); return () => { e.viva = false; }; }, sorte: () => 0 });
+  const sessao = criarSessao({ pessoa: "caio", guarda, abrirSocket, apagarSessao: async () => apagou.push(1), aoMudar: (e) => estados.push(e.estado), aoFalhar: (f) => falhas.push(f), aoAck: (a) => acks.push(a), agendar: (f, ms) => { const e = { f, ms, viva: true }; esperas.push(e); return () => { e.viva = false; }; }, sorte: () => 0 });
   const emitir = async (nome, dado) => { sockets.at(-1).ev.emit(nome, dado); await new Promise((r) => setTimeout(r, 5)); await sessao.assentar(); };
-  return { sessao, sockets, esperas, chamadas, estados, apagou, falhas, emitir, de: (n) => chamadas.filter(([x]) => x === n) };
+  return { acks, sessao, sockets, esperas, chamadas, estados, apagou, falhas, emitir, de: (n) => chamadas.filter(([x]) => x === n) };
 }
 
 test("parear: QR na tela, 515 reabre na hora e fica ligada com o número da pessoa", async () => {
@@ -134,4 +134,36 @@ test("o socket não aparece online, não pede o histórico todo e ignora status 
   const o = opcoesDoSocket({ auth: {} });
   assert.deepEqual([o.markOnlineOnConnect, o.syncFullHistory, o.logger.child().level], [false, false, "silent"]);
   assert.deepEqual(["status@broadcast", "12@newsletter", "1@bot", ANA, "1@g.us"].map(o.shouldIgnoreJid), [true, true, true, false, false]);
+});
+
+test("enviar com imagem manda { image, caption } e devolve id e jid; o eco guardado leva aoVivo", async () => {
+  const c = montar();
+  await c.sessao.ligar();
+  await c.emitir("connection.update", { connection: "open" });
+  const imagem = Buffer.from("png");
+  assert.deepEqual(await c.sessao.enviar({ conversa: ANA, texto: "olha o print", imagem }), { id: "ENVIO", jid: ANA });
+  await c.sessao.assentar();
+  assert.deepEqual(c.sockets[0].mandou[0], [ANA, { image: imagem, caption: "olha o print" }, {}]);
+  assert.equal(c.de("guardarMensagens")[0][3].aoVivo, true);
+});
+
+test("ack de mensagem minha chega por aoAck, sem tocar a guarda; o de mensagem dela e o sem número não", async () => {
+  const c = montar();
+  await c.sessao.ligar();
+  const antes = c.chamadas.length;
+  await c.emitir("messages.update", [
+    { key: { remoteJid: ANA, id: "E1", fromMe: true }, update: { status: 2 } },
+    { key: { remoteJid: ANA, id: "E2", fromMe: false }, update: { status: 2 } },
+    { key: { remoteJid: ANA, id: "E3", fromMe: true }, update: { pollUpdates: [] } },
+  ]);
+  assert.deepEqual(c.acks, [{ id: "E1", status: 2 }]);
+  assert.equal(c.chamadas.length, antes);
+});
+
+test("histórico entra com aoVivo false e o que chega ao vivo com true", async () => {
+  const c = montar();
+  await c.sessao.ligar();
+  await c.emitir("messaging-history.set", { messages: [texto("H", "antiga")] });
+  await c.emitir("messages.upsert", { messages: [texto("A", "nova")], type: "notify" });
+  assert.deepEqual(c.de("guardarMensagens").map(([, , , o]) => o.aoVivo), [false, true]);
 });

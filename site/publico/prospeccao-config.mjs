@@ -8,6 +8,7 @@ const ESFORCOS = { low: 'baixo', medium: 'médio', high: 'alto', xhigh: 'muito a
 export const NOMES_DOS_TEXTOS = {
   roteiro: 'Roteiro da conversa', negociacao: 'Negociação de preço', rotina: 'Rotina do dia', 'pos-venda': 'Depois da venda',
   abertura: 'Primeira mensagem', lembrete: 'Lembrete para quem não respondeu', 'follow-up': 'Retomada da conversa',
+  apresentacao: 'Apresentação (2ª mensagem)', argumentos: 'Argumentos para convencer', passagem: 'Quando passar para você',
 };
 // O nome de cada campo na tela: o rótulo dele e o que a frase de erro do servidor passa a dizer no lugar da chave.
 const ROTULOS = {
@@ -26,12 +27,27 @@ const RESUMOS = {
   nichos: ['Nichos', ({ ativo, pausado, rascunho }) => (ativo + pausado + rascunho === 0 ? 'nenhum ainda'
     : [ativo ? conta(ativo, 'ativo', 'ativos') : 'nenhum ativo', pausado && conta(pausado, 'pausado', 'pausados'), rascunho && conta(rascunho, 'rascunho', 'rascunhos')].filter(Boolean).join(', '))],
   textos: ['Textos', ({ escritos, total }) => (escritos ? `${escritos} de ${total} escritos` : 'nenhum escrito ainda')],
+  conexao: ['Conexão', ({ estado, final, falhou }) => (falhou ? 'não deu para ler' : estado === 'ligada' ? `conectado${final ? `, número com final ${final}` : ''}`
+    : { qr: 'esperando a leitura do QR', conectando: 'conectando', esperando: 'reconectando' }[estado] ?? 'desconectado')],
+  abordagem: ['Abordagem', ({ escritos, total, lembrete }) => `${escritos} de ${total} textos escritos, lembrete ${lembrete === 1 ? 'no dia seguinte' : `depois de ${lembrete} dias`}`],
+  ritmo: ['Ritmo', ({ primeiroDia, diario, inicio, fim }) => `${primeiroDia} no primeiro dia, ${diario} por dia, das ${inicio}h às ${fim}h`],
+  envio: ['Envio', ({ liberado, envioLigado, pausado }) => `${!liberado ? 'ainda não liberado nesta versão' : envioLigado ? 'ligado' : 'desligado'}${pausado ? ', fila pausada' : ''}`],
 };
 export const resumoDaSecao = (secao, dados) => `${RESUMOS[secao][0]}: ${RESUMOS[secao][1](dados)}`;
 
 // O bloco gravado com os campos da tela por cima; ritmo, cobrança e o resto vão como vieram.
-export const comBloco = (bloco, { modelo, esforco, conta: c, profundidade, notaMin, avaliacoesMin, exigeCelular }) =>
-  ({ ...structuredClone(bloco), modelo, esforco, conta: c, busca: { profundidade }, fila: { notaMin, avaliacoesMin, exigeCelular } });
+// Ritmo, prazo do lembrete, ensaio e respostas só mudam se a tela mandou o campo; sem ele, vai o que o bloco já tinha.
+const ENSAIOS = { ensaioAbertura: 'abertura', ensaioLembrete: 'lembrete', ensaioFollowUp: 'follow-up', ensaioSegunda: 'segunda', ensaioResposta: 'resposta' };
+export function comBloco(bloco, { modelo, esforco, conta: c, profundidade, notaMin, avaliacoesMin, exigeCelular, ...ritmo }) {
+  const novo = { ...structuredClone(bloco), modelo, esforco, conta: c, busca: { profundidade }, fila: { notaMin, avaliacoesMin, exigeCelular } };
+  const poe = (alvo, chave, v) => { if (v !== undefined) alvo[chave] = v; };
+  poe(novo.ritmo.whatsapp, 'primeiroDia', ritmo.primeiroDia); poe(novo.ritmo.whatsapp, 'diario', ritmo.diario);
+  poe(novo.ritmo.whatsapp.intervalo, 'min', ritmo.intervaloMin); poe(novo.ritmo.whatsapp.intervalo, 'max', ritmo.intervaloMax);
+  poe(novo.ritmo.horario, 'inicio', ritmo.inicio); poe(novo.ritmo.horario, 'fim', ritmo.fim);
+  poe(novo.dias, 'lembrete', ritmo.lembreteDias); poe(novo, 'respostasLigadas', ritmo.respostasLigadas);
+  for (const [chave, tipo] of Object.entries(ENSAIOS)) poe(novo.ensaio, tipo, ritmo[chave]);
+  return novo;
+}
 
 // Cidades: uma por linha, "nome, latitude, longitude". Aceita o par como o Google Maps copia e também com vírgula decimal.
 const GRAU = String.raw`(-?\d{1,3}(?:[.,]\d+)?)`;
@@ -52,7 +68,8 @@ const emLista = new Intl.ListFormat('pt-BR');
 
 // De que campo destas seções a frase do servidor fala. `null` = não é daqui.
 const ERROS_DO_BLOCO = [[/^A profundidade da busca/, 'profundidade'], [/^A nota mínima/, 'notaMin'], [/^As avaliações mínimas/, 'avaliacoesMin'], [/^A exigência de celular/, 'exigeCelular'],
-  [/^O modelo da prospecção/, 'modelo'], [/^O esforço da prospecção/, 'esforco'], [/^A conta da prospecção/, 'conta'], [/^O texto deve ter/, 'texto'], [/^Já existe um nicho/, 'nome']];
+  [/^O modelo da prospecção/, 'modelo'], [/^O esforço da prospecção/, 'esforco'], [/^A conta da prospecção/, 'conta'], [/^O teto do primeiro dia/, 'primeiroDia'], [/^O teto diário/, 'diario'], [/^O intervalo mínimo/, 'intervaloMin'], [/^O intervalo máximo/, 'intervaloMax'], [/^O intervalo \(/, 'intervaloMin'],
+  [/^O início do horário/, 'inicio'], [/^O fim do horário/, 'fim'], [/^O horário deve/, 'inicio'], [/^O prazo do lembrete/, 'lembreteDias'], [/^O texto deve ter/, 'texto'], [/^Já existe um nicho/, 'nome']];
 export function campoDoErro(frase) {
   const [, oQue, chave] = /^(O campo|A lista) (\w+)/.exec(frase) ?? [];
   if (Object.hasOwn(ROTULOS, chave ?? '')) return { campo: chave, frase: frase.replace(`${oQue} ${chave}`, `${oQue} "${ROTULOS[chave]}"`) };
@@ -170,7 +187,12 @@ function forma({ campos, rotulo, salvar, aoMudar }) {
   return f;
 }
 
-const SECOES = ['roda', 'busca', 'fila', 'nichos', 'textos'];
+const SECOES = ['roda', 'conexao', 'busca', 'fila', 'nichos', 'abordagem', 'ritmo', 'envio', 'textos'];
+// Estas não esperam o banco: a conexão e o envio lêem a rota deles, e o ritmo é só o bloco.
+const SEM_BANCO = new Set(['roda', 'conexao', 'ritmo', 'envio']);
+// Os três textos da conversa moram na Abordagem; argumentos e passagem ficam para a próxima entrega.
+const ABORDAGEM = ['abertura', 'apresentacao', 'follow-up'], ESCONDIDOS = ['argumentos', 'passagem'];
+const OUTROS_TEXTOS = Object.keys(NOMES_DOS_TEXTOS).filter((k) => !ABORDAGEM.includes(k) && !ESCONDIDOS.includes(k));
 
 export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf }) {
   const { modelos = [], contas = [], contaPadrao = 'pessoal' } = opcoes.opcoesDaProspeccao ?? {};
@@ -182,7 +204,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
   raiz.replaceChildren(tudo);
   const secoes = Object.fromEntries(SECOES.map((id) => {
     const caixa = el('section', 'pc-secao'), h = el('h2'), b = el('button', 'pc-abrir'), corpo = el('div', 'pc-corpo');
-    const noBanco = el('div', 'pc-banco'), espera = el('div', 'pc-espera'); noBanco.hidden = true; espera.hidden = id === 'roda';
+    const noBanco = el('div', 'pc-banco'), espera = el('div', 'pc-espera'); noBanco.hidden = true; espera.hidden = SEM_BANCO.has(id);
     const textos = el('span', 'pc-textos'), resumo = el('span', 'pc-resumo'), falta = el('span', 'pc-falta', 'falta salvar');
     b.type = 'button'; corpo.id = `pc-corpo-${id}`; corpo.hidden = true; falta.hidden = true;
     b.setAttribute('aria-controls', corpo.id); b.setAttribute('aria-expanded', 'false');
@@ -197,10 +219,10 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
 
   // ---------- o bloco do agente: vai no Salvar da página ----------
   const doBloco = {};
-  function noBloco(secao, c, valor) {
+  function noBloco(secao, c, valor, pai) {
     doBloco[c.chave] = { ...c, secao }; c.por(valor);
     c.caixa.addEventListener('input', () => { repintar(); aoMudar?.(); });
-    secoes[secao].espera.before(c.caixa);
+    if (pai) pai.append(c.caixa); else secoes[secao].espera.before(c.caixa);
   }
   const daTela = () => Object.fromEntries(Object.entries(doBloco).map(([chave, c]) => [chave, c.valor()]));
 
@@ -220,6 +242,25 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
   noBloco('fila', campo({ chave: 'notaMin', rotulo: 'Nota mínima no Google', controle: Object.assign(inteiro(0, 5), { step: 0.1, inputMode: 'decimal' }), ler: numero }), bloco.fila.notaMin);
   noBloco('fila', campo({ chave: 'avaliacoesMin', rotulo: 'Mínimo de avaliações', controle: inteiro(0, 10000), ler: numero }), bloco.fila.avaliacoesMin);
   noBloco('fila', campoDeTroca({ chave: 'exigeCelular', rotulo: 'Só lojas com celular', dica: 'Estes três valem ao clicar no Salvar do fim da página.' }), bloco.fila.exigeCelular);
+
+  // Abordagem: o prazo do lembrete é do bloco; os três textos entram em montarAbordagem.
+  noBloco('abordagem', campo({ chave: 'lembreteDias', rotulo: 'Dias até o lembrete', controle: inteiro(1, 365), ler: numero, dica: 'Quem não respondeu à primeira mensagem recebe o lembrete depois desses dias. Vale ao clicar no Salvar do fim da página.' }), bloco.dias.lembrete);
+
+  // Ritmo: só o WhatsApp; o do Instagram segue como está.
+  const r = bloco.ritmo;
+  noBloco('ritmo', campo({ chave: 'primeiroDia', rotulo: 'Mensagens no primeiro dia', controle: inteiro(1, 200), ler: numero, dica: 'O teto de quem está começando. Vale ao clicar no Salvar do fim da página.' }), r.whatsapp.primeiroDia);
+  noBloco('ritmo', campo({ chave: 'diario', rotulo: 'Mensagens por dia', controle: inteiro(1, 200), ler: numero }), r.whatsapp.diario);
+  noBloco('ritmo', campo({ chave: 'intervaloMin', rotulo: 'Espera mínima entre mensagens (minutos)', controle: inteiro(1, 120), ler: numero }), r.whatsapp.intervalo.min);
+  noBloco('ritmo', campo({ chave: 'intervaloMax', rotulo: 'Espera máxima entre mensagens (minutos)', controle: inteiro(1, 120), ler: numero, dica: 'Cada espera é sorteada entre a mínima e a máxima.' }), r.whatsapp.intervalo.max);
+  noBloco('ritmo', campo({ chave: 'inicio', rotulo: 'Começa às (hora)', controle: inteiro(0, 24), ler: numero }), r.horario.inicio);
+  noBloco('ritmo', campo({ chave: 'fim', rotulo: 'Termina às (hora)', controle: inteiro(0, 24), ler: numero, dica: 'Fora desse horário nada sai.' }), r.horario.fim);
+
+  // Envio: o ensaio e as respostas são do bloco; o interruptor tem rota própria (montarEnvio).
+  const ensaio = el('fieldset', 'pc-grupo'), legenda = el('legend', '', 'Ensaio'), sobreEnsaio = el('p', 'pc-dica', 'Em ensaio, a mensagem não sai: vira um pedido para você aprovar no sino.');
+  ensaio.append(legenda, sobreEnsaio); secoes.envio.espera.before(ensaio);
+  const TIPOS_DO_ENSAIO = [['ensaioAbertura', 'Primeira mensagem'], ['ensaioLembrete', 'Lembrete'], ['ensaioFollowUp', 'Retomada da conversa'], ['ensaioSegunda', 'Apresentação (2ª mensagem)'], ['ensaioResposta', 'Respostas']];
+  for (const [chave, rotulo] of TIPOS_DO_ENSAIO) noBloco('envio', campoDeTroca({ chave, rotulo }), bloco.ensaio[ENSAIOS[chave]], ensaio);
+  noBloco('envio', campoDeTroca({ chave: 'respostasLigadas', rotulo: 'Respostas automáticas', dica: 'O agente prepara a resposta de quem escreve de volta. Vale ao clicar no Salvar do fim da página.' }), bloco.respostasLigadas);
 
   // ---------- o que mora no banco ----------
   // Uma gravação por vez, e cada uma manda só o que mudou: o servidor junta com o que está no banco.
@@ -347,10 +388,17 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
   function montarTextos() {
     const lista = el('ul', 'linhas');
     secoes.textos.noBanco.append(el('p', 'pc-dica', 'Ficam guardados aqui. Ele começa a usar estes textos quando o envio de mensagens for ligado.'), lista);
-    for (const [chave, nome] of Object.entries(NOMES_DOS_TEXTOS)) lista.append(linhaDeTexto(chave, nome));
+    for (const chave of OUTROS_TEXTOS) lista.append(linhaDeTexto(chave, NOMES_DOS_TEXTOS[chave], 'textos'));
+  }
+  function montarAbordagem() {
+    const passos = el('ol', 'pc-passos'), lista = el('ul', 'linhas');
+    passos.append(el('li', '', 'Primeiro, o “Oi, tudo bem?”.'), el('li', '', 'Quando ela responde, ou no dia útil seguinte, a apresentação com a prévia.'), el('li', '', 'Se ela viu o exemplo e não escreveu, uma retomada no dia seguinte.'));
+    secoes.abordagem.noBanco.append(lista);
+    secoes.abordagem.corpo.prepend(passos);
+    for (const chave of ABORDAGEM) lista.append(linhaDeTexto(chave, NOMES_DOS_TEXTOS[chave], 'abordagem'));
   }
   // Cada gravação é uma versão nova, então duas abas nunca apagam uma à outra: a segunda avisa que houve uma no meio.
-  function linhaDeTexto(chave, nome) {
+  function linhaDeTexto(chave, nome, secao) {
     const li = el('li'), abrir = el('button', 'linha'), rotulo = el('span', 'txt'), quando = el('small'), corpo = el('div', 'pc-texto');
     const espera = el('div', 'pc-espera'), recado = el('p', 'pc-dica'), tentar = botao('Tentar de novo'), pronto = el('div');
     const antigas = campo({ chave: 'versao', rotulo: 'Versões anteriores', controle: seletor([]) }), antiga = el('div'), sobre = el('p', 'pc-dica'), conteudo = el('pre', 'pc-antigo'), voltar = botao('Voltar a esta'), porque = el('p', 'pc-dica', 'Salve ou desfaça a sua mudança antes de voltar.');
@@ -364,7 +412,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
       trocarOpcoes(antigas.controle, [['', 'Escolha uma para ver'], ...Array.from({ length: versao - 1 }, (_, i) => [String(versao - 1 - i), `Versão ${versao - 1 - i}`])]);
       repintar();
     };
-    const f = porForma('textos', forma({ campos: [campo({ chave: 'texto', rotulo: 'Texto', controle: Object.assign(area(), { spellcheck: true }) })], rotulo: 'Salvar versão nova', aoMudar: repintar,
+    const f = porForma(secao, forma({ campos: [campo({ chave: 'texto', rotulo: 'Texto', controle: Object.assign(area(), { spellcheck: true }) })], rotulo: 'Salvar versão nova', aoMudar: repintar,
       salvar: (v) => naFila(async () => {
         const antes = versao, { texto: t } = await enviar(rota('texto'), csrf, { chave, texto: v.texto });
         guardar(t);
@@ -404,7 +452,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     rotulo.append(el('strong', '', nome), quando); abrir.append(rotulo);
     antiga.append(sobre, conteudo, voltar, porque); espera.append(recado, tentar); espera.hidden = true;
     pronto.append(f.caixa, antigas.caixa, antiga); corpo.append(espera, pronto); li.append(abrir, corpo);
-    secoes.textos.aoPintar.push(() => {
+    secoes[secao].aoPintar.push(() => {
       const g = gravado();
       quando.textContent = g ? quandoFoi(g) : 'Ainda não escrito';
       antigas.caixa.hidden = versao < 2; voltar.disabled = f.sujo() || f.tudo.disabled; porque.hidden = !f.sujo();
@@ -415,19 +463,24 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
   // ---------- o que está na tela ----------
   function resumo(id) {
     const tela = daTela();
+    if (id === 'conexao') return ligacao;
+    if (id === 'ritmo') return { primeiroDia: tela.primeiroDia ?? 0, diario: tela.diario ?? 0, inicio: tela.inicio ?? 0, fim: tela.fim ?? 0 };
+    if (id === 'envio') return controle && { liberado: controle.liberado, envioLigado: controle.envioLigado, pausado: controle.pausado };
     if (id === 'roda') return { modelo: doModelo(tela.modelo)?.nome ?? tela.modelo, esforco: tela.esforco ?? esforcoPadrao(tela.modelo), conta: tela.modelo === 'claude-code' ? tela.conta : null };
     if (!salvo.lido) return null;
     const { nichos, listas, textos } = salvo, ativos = nichos.filter((n) => n.estado === 'ativo');
     if (id === 'busca') return { nome: ativos[0]?.nome, cidades: ativos.length ? (ativos[0].cidades.length || listas.cidades.length) : 0, outros: ativos.length - 1 };
     if (id === 'fila') return { notaMin: tela.notaMin ?? 0, avaliacoesMin: tela.avaliacoesMin ?? 0, regiao: listas.regiao.length };
     if (id === 'nichos') return Object.fromEntries(['ativo', 'pausado', 'rascunho'].map((e) => [e, nichos.filter((n) => n.estado === e).length]));
-    return { escritos: textos.length, total: Object.keys(NOMES_DOS_TEXTOS).length };
+    const escritos = (chaves) => textos.filter((t) => chaves.includes(t.chave)).length;
+    if (id === 'abordagem') return { escritos: escritos(ABORDAGEM), total: ABORDAGEM.length, lembrete: tela.lembreteDias ?? 1 };
+    return { escritos: escritos(OUTROS_TEXTOS), total: OUTROS_TEXTOS.length };
   }
   function repintar() {
     for (const id of SECOES) {
       const s = secoes[id], dados = resumo(id);
-      s.resumo.textContent = dados ? resumoDaSecao(id, dados).slice(RESUMOS[id][0].length + 2) : salvo.falha ? 'não deu para ler' : 'lendo…';
-      s.espera.hidden = id === 'roda' || salvo.lido; s.noBanco.hidden = !salvo.lido;
+      s.resumo.textContent = dados ? resumoDaSecao(id, dados).slice(RESUMOS[id][0].length + 2) : salvo.falha && !SEM_BANCO.has(id) ? 'não deu para ler' : 'lendo…';
+      s.espera.hidden = SEM_BANCO.has(id) || salvo.lido; s.noBanco.hidden = !salvo.lido;
       s.recado.textContent = salvo.falha ? `Não deu para ler o que está salvo. ${salvo.falha}` : 'Carregando…'; s.tentar.hidden = !salvo.falha;
       if (salvo.lido) for (const pintar of s.aoPintar) pintar();
       s.falta.hidden = !s.formas.some((f) => f.sujo());
@@ -437,12 +490,115 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     doBloco.conta.caixa.hidden = modelo?.ref !== 'claude-code';
   }
 
+  // ---------- Conexão: o celular do agente ----------
+  let ligacao = null; // { estado, final } da rota; { falhou } se a leitura falhou
+  const dormir = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  function montarConexao() {
+    const { corpo } = secoes.conexao;
+    const estado = el('p', 'pc-estado'), dica = el('p', 'pc-dica'), erro = el('p', 'erro'), acoes = el('div', 'pc-pe');
+    const conectar = botao('Conectar', 'pri'), sair = botao('Desconectar', 'fantasma');
+    erro.hidden = true; erro.setAttribute('role', 'alert'); estado.setAttribute('role', 'status');
+    // A imagem só existe enquanto há QR para ler.
+    let qr = null;
+    acoes.append(conectar, sair); corpo.append(estado, dica, erro, acoes);
+    const FRASES = { qr: 'Esperando você ler o QR no celular.', conectando: 'Conectando…', esperando: 'Reconectando…', parada: 'Desconectado.' };
+    let urlDoQr = '', textoDoQr = '', ronda = 0, certeza = false;
+    const esconderQr = () => { textoDoQr = ''; if (urlDoQr) { URL.revokeObjectURL(urlDoQr); urlDoQr = ''; } qr?.remove(); qr = null; };
+    function pintar() {
+      const e = ligacao?.estado, aberta = ['qr', 'conectando', 'esperando'].includes(e);
+      estado.textContent = !ligacao ? 'Lendo…' : ligacao.falhou ? 'Não deu para ler a conexão.' : e === 'ligada' ? `Conectado${ligacao.final ? `, número com final ${ligacao.final}` : ''}.` : FRASES[e] ?? 'Desconectado.';
+      conectar.hidden = Boolean(ligacao) && !ligacao.falhou && (e === 'ligada' || aberta); conectar.textContent = ligacao?.falhou ? 'Tentar de novo' : 'Conectar';
+      sair.hidden = !(e === 'ligada' || aberta); sair.textContent = aberta ? 'Cancelar' : 'Desconectar'; certeza = false;
+      dica.textContent = e === 'qr' ? 'No celular: WhatsApp, Aparelhos conectados, Conectar um aparelho.' : dica.dataset.fixa ?? '';
+      if (e !== 'qr') esconderQr();
+      repintar();
+    }
+    async function lerQr() {
+      try {
+        const r = await fetch(rota('conexao/qr'), { cache: 'no-store' });
+        if (!r.ok) return;
+        const svg = await r.text();
+        if (svg === textoDoQr) return;
+        esconderQr(); textoDoQr = svg; urlDoQr = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+        qr = el('img', 'pc-qr'); Object.assign(qr, { src: urlDoQr, alt: 'QR para ler no celular', width: 240, height: 240 }); estado.after(qr);
+      } catch { /* o QR vem na próxima volta */ }
+    }
+    async function ler() {
+      try { ligacao = await pegar(rota('conexao')); erro.hidden = true; if (ligacao.estado === 'qr') await lerQr(); }
+      catch (e) { ligacao = { falhou: true }; erro.textContent = e.message; erro.hidden = false; }
+      pintar();
+    }
+    // Enquanto espera o celular, relê de 2 em 2 segundos, por até 3 minutos.
+    async function seguir() {
+      const minha = ++ronda;
+      for (let i = 0; i < 90 && minha === ronda; i++) {
+        await ler();
+        if (!['qr', 'conectando', 'esperando'].includes(ligacao?.estado)) return;
+        await dormir(2000);
+      }
+    }
+    conectar.addEventListener('click', async () => {
+      conectar.disabled = true; erro.hidden = true; dica.dataset.fixa = ''; ronda++;
+      if (ligacao?.falhou) { await ler(); conectar.disabled = false; if (ligacao?.estado && ligacao.estado !== 'parada') seguir(); return; }
+      estado.textContent = 'Conectando…';
+      try { ligacao = await enviar(rota('conectar'), csrf, {}); pintar(); seguir(); }
+      catch (e) { erro.textContent = e.message; erro.hidden = false; await ler(); }
+      conectar.disabled = false;
+    });
+    sair.addEventListener('click', async () => {
+      const cancelando = sair.textContent === 'Cancelar';
+      if (!cancelando && !certeza) { certeza = true; sair.textContent = 'Desconectar mesmo?'; setTimeout(() => { if (certeza) { certeza = false; sair.textContent = 'Desconectar'; } }, 5000); return; }
+      sair.disabled = true; erro.hidden = true; ronda++;
+      try {
+        const { celular } = await enviar(rota('desconectar'), csrf, {});
+        ligacao = { estado: 'parada', final: null };
+        dica.dataset.fixa = celular ? '' : 'O aparelho pode continuar na lista do celular. Tire por lá, em Aparelhos conectados.';
+        pintar(); mostrarAviso('Desconectado');
+      } catch (e) { erro.textContent = e.message; erro.hidden = false; }
+      sair.disabled = false;
+    });
+    ler().then(() => { if (['qr', 'conectando', 'esperando'].includes(ligacao?.estado)) seguir(); });
+  }
+
+  // ---------- Envio: o interruptor ----------
+  let controle = null; // { envioLigado, liberado, pausado, ... }
+  function montarEnvio() {
+    const botaoDeTroca = el('button', 'troca'); botaoDeTroca.type = 'button'; botaoDeTroca.setAttribute('role', 'switch');
+    const c = campo({ chave: 'envio', rotulo: 'Enviar mensagens', controle: botaoDeTroca, mostrar: (v) => botaoDeTroca.setAttribute('aria-checked', String(v === true)), cru: () => botaoDeTroca.getAttribute('aria-checked') === 'true' });
+    c.caixa.classList.add('pc-troca');
+    const tentar = botao('Tentar de novo'); tentar.hidden = true; c.caixa.append(tentar);
+    const pintar = () => {
+      if (controle) {
+        c.por(controle.envioLigado); botaoDeTroca.disabled = !controle.liberado;
+        c.ajudar(controle.liberado ? (controle.envioLigado ? 'Ligado: as mensagens aprovadas saem.' : 'Desligado: nada sai.') : 'O envio ainda não foi liberado nesta versão.');
+      }
+      tentar.hidden = Boolean(controle); repintar();
+    };
+    async function ler() {
+      try { controle = await pegar(rota('controle')); c.falha(); } catch (e) { botaoDeTroca.disabled = true; c.ajudar(''); c.falha(`Não deu para ler o estado do envio. ${e.message}`); }
+      pintar();
+    }
+    tentar.addEventListener('click', ler);
+    botaoDeTroca.addEventListener('click', async () => {
+      if (!controle?.liberado) return;
+      botaoDeTroca.disabled = true; c.falha();
+      try { controle = await enviar(rota('controle'), csrf, { envioLigado: !controle.envioLigado }); mostrarAviso(controle.envioLigado ? 'Envio ligado' : 'Envio desligado'); }
+      catch (e) { c.falha(e.message); }
+      pintar();
+    });
+    // O campo entra antes do ensaio, no alto da seção.
+    secoes.envio.corpo.prepend(c.caixa);
+    c.ajudar('Lendo…'); botaoDeTroca.disabled = true;
+    ler();
+  }
+
   async function carregar() {
     raiz.setAttribute('aria-busy', 'true'); salvo.falha = ''; repintar();
-    try { const { nichos, listas, textos } = await pegar(rota('config')); Object.assign(salvo, { lido: true, nichos, listas, textos }); montarBusca(); montarFila(); montarNichos(); montarTextos(); }
+    try { const { nichos, listas, textos } = await pegar(rota('config')); Object.assign(salvo, { lido: true, nichos, listas, textos }); montarBusca(); montarFila(); montarNichos(); montarAbordagem(); montarTextos(); }
     catch (e) { salvo.falha = e.message; }
     raiz.removeAttribute('aria-busy'); repintar();
   }
+  montarConexao(); montarEnvio();
   carregar();
 
   return {

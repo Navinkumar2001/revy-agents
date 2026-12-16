@@ -91,3 +91,47 @@ test("aprovar com a versão igual ativa o rascunho; o texto que mudou depois do 
   await assert.rejects(decidirPendencia(b, { id: x, decisao: "aprovar", por: "dono" }), { status: 409 });
   assert.equal((await lerTexto(b, "vendas", "roteiro")).texto, "outro");
 });
+
+// ---- pendência de envio (ensaio) ----
+import { enfileirar, marcarEnvio } from "./envios.mjs";
+import { mudarControle } from "./controle.mjs";
+import { inserirLead } from "./leads.mjs";
+
+async function envioEmEnsaio(b) {
+  const lead = await inserirLead(b, { agente: "vendas", canal: "whatsapp", nicho: "pet", nome: "Loja Exemplo" });
+  const envio = await enfileirar(b, { agente: "vendas", canal: "whatsapp", lead, tipo: "abertura", modelo: "abertura" });
+  const pendencia = await criarPendencia(b, { agente: "vendas", tipo: "envio", dados: { envio, tipo: "abertura", texto: "Oi, tudo bem?", lead } });
+  await marcarEnvio(b, envio, { estado: "ensaio", pendencia });
+  return { envio, pendencia };
+}
+const estadoDo = async (b, envio) => (await b.consultar("select estado, aprovado, motivo from prospeccao_envios where id = $1", [envio])).rows[0];
+
+test("aprovar envio com a liberação falsa ou o interruptor desligado: 409 'Envio desligado.' e nada muda", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  const { envio, pendencia } = await envioEmEnsaio(b);
+  await mudarControle(b, "vendas", (c) => ({ ...c, envioLigado: true }));
+  // interruptor ligado, mas a constante do código diz não (o caso de hoje)
+  await assert.rejects(decidirPendencia(b, { id: pendencia, decisao: "aprovar", por: "dono" }), { status: 409, message: "Envio desligado." });
+  // liberação verdadeira, mas o interruptor desligado
+  await mudarControle(b, "vendas", (c) => ({ ...c, envioLigado: false }));
+  await assert.rejects(decidirPendencia(b, { id: pendencia, decisao: "aprovar", por: "dono", liberado: true }), { status: 409, message: "Envio desligado." });
+  assert.equal((await estadoDo(b, envio)).estado, "ensaio");
+  assert.equal((await estadoDo(b, envio)).aprovado, false);
+  assert.equal((await listarPendencias(b, {})).length, 1, "a pendência segue aberta");
+});
+
+test("aprovar envio com tudo ligado volta à fila aprovado; recusar vira recusado e uma pendência não decide duas vezes", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  const a = await envioEmEnsaio(b);
+  await mudarControle(b, "vendas", (c) => ({ ...c, envioLigado: true }));
+  assert.deepEqual(await decidirPendencia(b, { id: a.pendencia, decisao: "aprovar", por: "dono", liberado: true }), { estado: "aprovada" });
+  const dep = await estadoDo(b, a.envio);
+  assert.equal(dep.estado, "na-fila");
+  assert.equal(dep.aprovado, true);
+  await assert.rejects(decidirPendencia(b, { id: a.pendencia, decisao: "aprovar", por: "dono", liberado: true }), { status: 409 });
+  const c = await envioEmEnsaio(b);
+  // recusar não depende do interruptor
+  await mudarControle(b, "vendas", (x) => ({ ...x, envioLigado: false }));
+  assert.deepEqual(await decidirPendencia(b, { id: c.pendencia, decisao: "recusar", por: "dono" }), { estado: "recusada" });
+  assert.deepEqual(await estadoDo(b, c.envio), { estado: "recusado", motivo: "recusado pelo dono", aprovado: false });
+});

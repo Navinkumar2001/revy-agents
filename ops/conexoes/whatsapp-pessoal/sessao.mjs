@@ -17,7 +17,7 @@ const PARA = { 401: "deslogada", 419: "deslogada", 411: "deslogada", 403: "recus
 // Banco fora do ar: o que chegou espera na fila, até este tanto.
 const FILA_MAXIMA = 2_000, ESPERA_DO_BANCO_MS = 5_000, TENTATIVAS_DO_BANCO = 60;
 
-export function criarSessao({ pessoa, guarda, abrirSocket, apagarSessao, aoMudar = () => {}, aoFalhar = () => {}, agendar = (f, ms) => { const t = setTimeout(f, ms); t.unref?.(); return () => clearTimeout(t); }, agora = Date.now, sorte = Math.random }) {
+export function criarSessao({ pessoa, guarda, abrirSocket, apagarSessao, aoMudar = () => {}, aoFalhar = () => {}, aoAck = () => {}, agendar = (f, ms) => { const t = setTimeout(f, ms); t.unref?.(); return () => clearTimeout(t); }, agora = Date.now, sorte = Math.random }) {
   let estado = "parada", qr = null, numero = null, socket = null, tentativa = 0, ligadaEm = 0, cancelarEspera = null, pareando = false, vez = 0, naFila = 0;
   let fila = Promise.resolve();
 
@@ -53,9 +53,14 @@ export function criarSessao({ pessoa, guarda, abrirSocket, apagarSessao, aoMudar
       await conversas(num, chats);
       // O nome que vem no histórico pode ser o que a outra pessoa escolheu: só `name` da conversa é o da agenda.
       await guarda.guardarContatos(num, [...contacts.map((c) => contatoDe(c, { agenda: false })), ...chats.map((c) => contatoDe({ id: c.id, pnJid: c.pnJid, lidJid: c.lidJid, name: c.name }))]);
-      await guarda.guardarMensagens(num, mensagens(messages));
+      await guarda.guardarMensagens(num, mensagens(messages), { aoVivo: false });
     });
-    quando("messages.upsert", (num, { messages = [] }) => guarda.guardarMensagens(num, mensagens(messages)));
+    quando("messages.upsert", (num, { messages = [] }) => guarda.guardarMensagens(num, mensagens(messages), { aoVivo: true }));
+    // O recibo (entregue, lida) das minhas: não toca na guarda nem espera a fila de escrita. Não leva texto, só id e estado.
+    ev.on("messages.update", (lista) => {
+      if (minha !== vez || !Array.isArray(lista)) return;
+      for (const u of lista) if (u?.key?.fromMe === true && u.key.id && typeof u.update?.status === "number") { try { aoAck({ id: String(u.key.id).slice(0, 128), status: u.update.status }); } catch { /* o aviso não derruba a sessão */ } }
+    });
     quando("messages.update", async (num, lista) => { for (const u of lista) { const m = mudancaDe(u); if (m) await guarda.mudarMensagem(num, m); } });
     quando("messages.delete", async (num, d) => {
       if (d.all) return guarda.apagarMensagens(num, par(d.jid), null);
@@ -142,13 +147,20 @@ export function criarSessao({ pessoa, guarda, abrirSocket, apagarSessao, aoMudar
       return { avisou };
     },
     fechar: () => { vez++; cancelarEspera?.(); try { socket?.end?.(); } catch { /* já caiu */ } socket = null; },
-    async enviar({ conversa, texto, temporaria }) {
+    async enviar({ conversa, texto, temporaria, imagem }) {
       if (estado !== "ligada" || !socket) throw Object.assign(new Error("O WhatsApp está sem conexão agora. Não mandei."), { status: 503 });
-      const info = await socket.sendMessage(conversa, { text: texto, linkPreview: null }, temporaria > 0 ? { ephemeralExpiration: temporaria } : {});
+      const conteudo = Buffer.isBuffer(imagem) ? { image: imagem, caption: texto } : { text: texto, linkPreview: null };
+      const info = await socket.sendMessage(conversa, conteudo, temporaria > 0 ? { ephemeralExpiration: temporaria } : {});
       // O eco do próprio envio chega por messages.upsert; guardar aqui também não duplica (mesmo id).
       const m = temporaria > 0 || !info || !conteudoDe(info.message) ? null : mensagemDe(info);
-      if (m && numero) { const num = numero; enfileirar(() => guarda.guardarMensagens(num, [m])); }
-      return { id: info?.key?.id ?? null };
+      if (m && numero) { const num = numero; enfileirar(() => guarda.guardarMensagens(num, [m], { aoVivo: true })); }
+      return Buffer.isBuffer(imagem) ? { id: info?.key?.id ?? null, jid: info?.key?.remoteJid ?? conversa } : { id: info?.key?.id ?? null };
+    },
+    // O número tem conta? O jid certo, ou null. Só com a sessão ligada; erro de rede sobe (quem chama decide).
+    async existe(numero) {
+      if (estado !== "ligada" || !socket) throw Object.assign(new Error("Sem conexão agora."), { status: 503 });
+      const [r] = (await socket.onWhatsApp(String(numero).replace(/\D/g, ""))) ?? [];
+      return r?.exists ? r.jid : null;
     },
     assentar: () => fila,
   };
