@@ -8,13 +8,13 @@ import { chaveTelefone, normalizar } from "../regras.mjs";
 const MAX_POR_CONVERSA = 500;
 const CACHE_MS = 60_000;
 
-/** O lead da mensagem, ou null. `m` = { telefone, nome, deMim }; `leads` = linhas de prospeccao_leads do agente. */
+/** O lead da mensagem, ou null. `m` = { jid, telefone, nome, deMim }; `leads` = linhas de prospeccao_leads do agente. */
 export function leadDaMensagem(leads, m) {
   const lista = leads ?? [];
   const t = chaveTelefone(m.telefone);
   if (t) return lista.find((l) => l.chave_telefone === t) ?? null;
-  // @lid sem telefone conhecido: só o nome que a loja mostra serve, e só na mensagem dela.
-  if (m.deMim || !m.nome) return null;
+  // Só jid @lid cai no nome (número estrangeiro sem chave não casa por pushName): só o nome que a loja mostra serve, e só na mensagem dela.
+  if (!ehLid(m.jid) || m.deMim || !m.nome) return null;
   const nome = normalizar(m.nome);
   return lista.find((l) => [l.nome, l.nome_exibicao].some((n) => n && normalizar(n) === nome)) ?? null;
 }
@@ -71,7 +71,7 @@ export function guardaDaProspeccao({ banco, agente, aoChegar = () => {}, aoMeu =
       if (m.conversa.lid) await juntar(num, jid, m.conversa.lid);
       let conversa = await conversaDe(jid), lead = conversa?.lead ?? null;
       if (!conversa) {
-        lead = leadDaMensagem(lidos, { telefone: ehLid(jid) ? null : numeroDe(jid), nome: m.apelido, deMim: m.deMim })?.id ?? null;
+        lead = leadDaMensagem(lidos, { jid, telefone: ehLid(jid) ? null : numeroDe(jid), nome: m.apelido, deMim: m.deMim })?.id ?? null;
         if (lead === null) continue;
         await q(`insert into prospeccao_conversas (agente, jid, lead, telefone, nome) values ($1, $2, $3, $4, $5) on conflict (agente, jid) do nothing`,
           [agente, jid, lead, ehLid(jid) ? null : numeroDe(jid), m.deMim ? null : m.apelido ?? null]);
@@ -84,7 +84,8 @@ export function guardaDaProspeccao({ banco, agente, aoChegar = () => {}, aoMeu =
       tocadas.add(conversa.id);
       if (!aoVivo) continue;
       const aviso = { conversa: idNumero(conversa.id), lead: idNumero(lead) };
-      try { await (m.deMim ? aoMeu({ ...aviso, ts: m.quando }) : aoChegar(aviso)); } catch { /* o despertar falhar não perde a mensagem */ }
+      // Sem await: o despertar não pode segurar a fila de escrita da sessão. Falha some, sem texto nem telefone.
+      try { Promise.resolve(m.deMim ? aoMeu({ ...aviso, ts: m.quando }) : aoChegar(aviso)).catch(() => {}); } catch { /* idem */ }
     }
     for (const id of tocadas) {
       await q(`delete from prospeccao_mensagens where conversa = $1 and id not in (select id from prospeccao_mensagens where conversa = $1 order by ts desc, id desc limit $2)`, [id, MAX_POR_CONVERSA]);
@@ -101,6 +102,7 @@ export function guardaDaProspeccao({ banco, agente, aoChegar = () => {}, aoMeu =
   const apagarMensagens = async () => {};
 
   return {
+    esquecerLeads: () => { cache = null; },
     ligar: async () => { cache = null; },
     desligar: async () => { cache = null; },
     juntar, guardarConversa, guardarContatos, guardarMensagens, mudarMensagem, apagarMensagens,
