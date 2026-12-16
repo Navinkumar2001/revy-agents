@@ -157,10 +157,27 @@ test('aside: pedido de review mostra só a PR, quantos comentários e "Ver revie
   assert.deepEqual(decididos, [{ id: 'rev1', decisao: 'aceitar' }]);
 });
 
+test('aside: pedido de review tem "Abrir no GitHub" em texto ao lado do "Ver review", montado do repositório e do número; slug estranho fica sem link', { skip: !CHROME, timeout: 60000 }, async t => {
+  const pedido = (id, n, review) => ({ id, tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: `Enviar o review da #${n}`, onde: 'GitHub', detalhes: [['PR', `#${n} de ana`]], criado: Date.now() - 60000, expira: Date.now() + 7 * 864e5, texto: 'aviso', review });
+  const pedidos = [
+    pedido('rev1', 530, { slug: 'acme/app', numero: 530, url: 'https://evil.example/phish', corpo: 'Ship.', comentarios: [] }),
+    pedido('rev2', 531, { slug: 'evil.example/x/y', numero: 531, url: 'https://github.com/acme/app/pull/531', corpo: 'Ship.', comentarios: [] }),
+  ];
+  const p = await subir(t, { rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: pedidos } })); } });
+  const [boa, ruim] = [p.locator('#espera .aviso').nth(0), p.locator('#espera .aviso').nth(1)];
+  await ruim.waitFor();
+  const ir = boa.getByRole('link', { name: 'Abrir no GitHub' });
+  assert.deepEqual([await ir.getAttribute('href'), await ir.getAttribute('target'), await ir.getAttribute('rel')], ['https://github.com/acme/app/pull/530', '_blank', 'noopener noreferrer'], 'do slug e do número, nunca da url');
+  assert.deepEqual(await boa.locator('.acoes > :visible').allTextContents(), ['Ver review', 'Abrir no GitHub'], 'só o botão e o link');
+  assert.equal(await boa.locator('.acoes a.acao.fantasma').count(), 1, 'link em texto, não botão cheio');
+  assert.equal(await ruim.getByRole('link', { name: 'Abrir no GitHub' }).count(), 0);
+  assert.equal(await p.locator('a[href*="evil.example"]').count(), 0);
+});
+
 test('aside: "Ver review" abre o pop-up com o corpo e os comentários como texto; Esc fecha e o foco volta; Descartar no rodapé decide pela linha', { skip: !CHROME, timeout: 60000 }, async t => {
   const decididos = [];
   const corpo = 'Resumo.\n\n<img src=x onerror="window.__xss=1"> linha dois';
-  const review = { numero: 530, url: 'https://github.com/acme/app/pull/530', corpo, comentarios: [{ caminho: 'src/a.ts', linha: 12, texto: 'Missing null check.\nDe novo.' }] };
+  const review = { slug: 'acme/app', numero: 530, url: 'https://github.com/acme/app/pull/530', corpo, comentarios: [{ caminho: 'src/a.ts', linha: 12, texto: 'Missing null check.\nDe novo.' }] };
   const pedido = { id: 'rev1', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana']], criado: Date.now() - 60000, expira: Date.now() + 7 * 864e5, texto: 'aviso', review };
   const p = await subir(t, { rotas: async ctx => {
     let pendentes = [pedido];
@@ -175,7 +192,8 @@ test('aside: "Ver review" abre o pop-up com o corpo e os comentários como texto
   const d = p.locator('dialog.rev-pop[open]');
   await d.waitFor();
   assert.equal(await d.locator('h2').textContent(), 'Review da PR #530');
-  assert.equal(await d.getByRole('link', { name: 'Abrir a PR no GitHub' }).getAttribute('href'), review.url);
+  const ir = d.getByRole('link', { name: 'Abrir a PR no GitHub' });
+  assert.deepEqual([await ir.getAttribute('href'), await ir.getAttribute('target'), await ir.getAttribute('rel')], ['https://github.com/acme/app/pull/530', '_blank', 'noopener noreferrer']);
   assert.equal(await d.locator('.rev-pop-corpo').textContent(), corpo);
   assert.deepEqual(await d.locator('.rev-pop-com code').allTextContents(), ['src/a.ts:12']);
   assert.equal(await d.locator('img').count(), 0);
@@ -192,7 +210,7 @@ test('aside: "Ver review" abre o pop-up com o corpo e os comentários como texto
 
 test('aside: a explicação em português aparece no cartão e no topo do pop-up, como texto', { skip: !CHROME, timeout: 60000 }, async t => {
   const explicacao = process.env.FOTOS ? 'A PR troca a exigência de ticket do Linear por issue do GitHub. Está certa e testada. Achei só um detalhe: se alguém escrever "Fixes #535" e o 535 for uma PR, o check passa mas o anúncio do preview falha. Recomendo aprovar.' : 'A PR troca o ticket. <b>Recomendo aprovar.</b>';
-  const review = { numero: 530, url: 'https://github.com/acme/app/pull/530', corpo: 'Ship.', explicacao, comentarios: [] };
+  const review = { slug: 'acme/app', numero: 530, url: 'https://github.com/acme/app/pull/530', corpo: 'Ship.', explicacao, comentarios: [] };
   const pedido = { id: 'rev1', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana'], ['Comentários', '0']], criado: Date.now() - 60000, expira: Date.now() + 7 * 864e5, texto: 'aviso', review };
   const p = await subir(t, { rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } })); } });
   const linha = p.locator('#espera .aviso');
@@ -214,7 +232,7 @@ test('servidor: /api/aprovacoes/pendentes leva ao dono o corpo e os comentários
   } });
   const r = await p.evaluate(async () => (await (await fetch('/api/aprovacoes/pendentes', { cache: 'no-store' })).json()).aprovacoes);
   assert.equal(r.length, 1);
-  assert.deepEqual(r[0].review, { numero: 7, url: 'https://github.com/acme/app/pull/7', corpo: 'Resumo\nlinha 2', explicacao: null, comentarios: [{ caminho: 'src/a.ts', linha: 3, texto: 'x' }] });
+  assert.deepEqual(r[0].review, { slug: 'acme/app', numero: 7, url: 'https://github.com/acme/app/pull/7', corpo: 'Resumo\nlinha 2', explicacao: null, comentarios: [{ caminho: 'src/a.ts', linha: 3, texto: 'x' }] });
   assert.equal(r[0].texto, 'aviso');
   const json = JSON.stringify(r);
   assert.ok(!json.includes('4141') && !json.includes('c'.repeat(40)) && !json.includes('d'.repeat(64)), json);

@@ -94,6 +94,14 @@ test('Prospecção: aviso com o botão concreto e Dispensar; envios viram um ite
   assert.equal(linkSeguro('//mau.com'), null); assert.equal(linkSeguro('/ok?x=1'), '/ok?x=1');
 });
 
+test('review: o link do GitHub sai só do repositório e do número guardados; nunca da url', () => {
+  const pedido = (review) => itemDoPedido({ id: 'r1', tipo: 'review', agente: 'desenvolvedor', caminho: 'rotina', titulo: 'Enviar o review da #540', onde: 'GitHub', criado: agora, expira: agora + 864e5, detalhes: [], review }, ctx);
+  assert.equal(pedido({ slug: 'acme/app', numero: 540 }).github, 'https://github.com/acme/app/pull/540');
+  assert.equal(pedido({ numero: 540, url: 'https://github.com/acme/app/pull/540' }).github, null, 'sem slug, sem link (a url não vale)');
+  assert.equal(pedido({ slug: 'evil.com/x/y', numero: 540 }).github, null);
+  assert.equal(pedido({ slug: 'acme/app', numero: '540' }).github, null);
+});
+
 test('ordem: o que vence em até 1 h primeiro, o mais perto antes; depois Prospecção, review e rotina', () => {
   const p = (id, min, extra = {}) => itemDoPedido({ id, agente: 'revy', titulo: 'Você quer x?', criado: agora, expira: agora + min * 60e3, detalhes: [], ...extra }, ctx);
   const lista = ordenar([

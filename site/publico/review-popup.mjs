@@ -1,12 +1,12 @@
 // Pop-up "Ver review" do pedido de review (sino e "Esperando você"): o corpo inteiro e os comentários um por um, para o dono
 // ler antes de decidir. Texto da review é dado de terceiro: entra só por textContent. Os botões do rodapé são os do
 // cartão: clicar aqui fecha o pop-up e clica o botão do cartão, que decide e mostra o retorno como sempre.
+import { linkDaPR } from './link-pr.mjs';
+
 const el = (tag, texto, classe) => { const n = document.createElement(tag); if (texto !== undefined) n.textContent = texto; if (classe) n.className = classe; return n; };
 
 export const temReview = (a) => a?.tipo === 'review';
 
-// Link só para página https (a url vem do gh; nada de javascript: nem data:).
-const linkSeguro = (u) => { try { const x = new URL(String(u ?? '')); return x.protocol === 'https:' ? x.href : ''; } catch { return ''; } };
 const numeroDe = (a) => (Number.isInteger(a?.review?.numero) ? a.review.numero : /#(\d+)/.exec(String(a?.titulo ?? ''))?.[1] ?? '');
 
 // As três respostas que a review pode levar ao GitHub, no pop-up do sino. O `evento` é o que vai no POST de
@@ -36,7 +36,7 @@ function montar() {
 export function abrirReview(a, { de, botoes = () => [], escolher, descartar, resumo } = {}) {
   if (!dialogo) montar();
   origem = de ?? document.activeElement;
-  const rv = a?.review ?? {}, n = numeroDe(a), url = linkSeguro(rv.url);
+  const rv = a?.review ?? {}, n = numeroDe(a), url = linkDaPR(rv.slug, rv.numero);
   const titulo = el('h2', n ? `Review da PR #${n}` : 'Review', 'rev-pop-titulo'); titulo.id = 'rev-pop-titulo';
   const x = el('button', '×', 'rev-pop-x'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar'); x.addEventListener('click', fechar);
   const topo = el('header'), cab = el('div', undefined, 'rev-pop-cab');

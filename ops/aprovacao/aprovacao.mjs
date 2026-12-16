@@ -375,6 +375,8 @@ const chaveExplicita = (chave) => (/^agent:[^:]+:explicit:[^:]+$/i.test(String(c
 // conversa no painel (ação de rotina ou "quer liberar?"); `caminho` diz ao sino como decidir, sem ele saber das regras.
 // Para o sino e o "Esperando você" do dono (/api/aprovacoes/pendentes): o pedido de review leva também o que o pop-up
 // mostra. Corpo e comentários já mascarados; nunca reviewId, cabeça nem assinatura. Pedido antigo sem corpo: o `texto` do aviso.
+// O repositório da PR como o painel recebe: só owner/repo estrito (o painel monta o link do GitHub com ele e o número).
+const SLUG_DA_PR = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/(?!\.\.?$)[A-Za-z0-9._-]{1,100}$/;
 export function publicaComReview(r) {
   const p = publica(r);
   if (r?.tipo !== "review") return p;
@@ -383,6 +385,7 @@ export function publicaComReview(r) {
   return {
     ...p, texto: typeof r.texto === "string" ? r.texto : "",
     review: {
+      slug: typeof rv.slug === "string" && SLUG_DA_PR.test(rv.slug) ? rv.slug : null,
       numero: Number.isInteger(rv.numero) ? rv.numero : null, url: typeof rv.url === "string" ? rv.url : "",
       corpo: typeof rv.corpo === "string" ? rv.corpo : null,
       explicacao: typeof rv.explicacao === "string" ? rv.explicacao : null,

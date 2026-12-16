@@ -3,6 +3,7 @@ import { avatarHtml, ajustarAvatares, FAZ_REVY, PERSONAGENS } from '/personagens
 import { decidirPedido, urlDaConversa, tituloDoPedido, quemDecide, linhasDoPedido } from '/decidir-aprovacao.mjs';
 import { eventosDoPedido, rotulosDoPedido } from '/pedido-rotulos.mjs';
 import { abrirReview, temReview } from '/review-popup.mjs';
+import { linkDaPR } from '/link-pr.mjs';
 import { esperarTela } from '/espera.mjs';
 import { organizar, resumo } from '/equipe-lista.mjs';
 import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
@@ -143,7 +144,10 @@ function desenhar() {
       const n = Number(linhas.get('Comentários'));
       const resumo = [linhas.get('PR'), Number.isInteger(n) && n > 0 ? `${n} ${n === 1 ? 'comentário' : 'comentários'} no código` : null].filter(Boolean).join(', ');
       const ocultos = acoes.replace(/<a class="acao fantasma"[^>]*>Abrir conversa<\/a>/, '').replace(/<button /g, '<button hidden ');
-      return `<section class="aviso ${cor(a)}" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 40, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p>${resumo ? `<small class="pedido-resumo">${esc(resumo)}</small>` : ''}${typeof p.review?.explicacao === 'string' && p.review.explicacao.trim() ? `<p class="pedido-explica">${esc(p.review.explicacao)}</p>` : ''}<div class="acoes"><button type="button" class="acao pri" data-ver="${esc(p.id)}">Ver review</button>${ocultos}</div></div></section>`;
+      // O link da PR só do repositório e do número guardados (link-pr.mjs), em texto ao lado do "Ver review".
+      const pr = linkDaPR(p.review?.slug, p.review?.numero);
+      const github = pr ? `<a class="acao fantasma" href="${esc(pr)}" target="_blank" rel="noopener noreferrer">Abrir no GitHub</a>` : '';
+      return `<section class="aviso ${cor(a)}" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 40, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p>${resumo ? `<small class="pedido-resumo">${esc(resumo)}</small>` : ''}${typeof p.review?.explicacao === 'string' && p.review.explicacao.trim() ? `<p class="pedido-explica">${esc(p.review.explicacao)}</p>` : ''}<div class="acoes"><button type="button" class="acao pri" data-ver="${esc(p.id)}">Ver review</button>${github}${ocultos}</div></div></section>`;
     }
     return `<section class="aviso ${cor(a)}" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 40, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p>${linhasDoPedido(p).length ? `<dl class="pedido-linhas">${linhasDoPedido(p).map(([r, v]) => `<dt>${esc(r)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}${temReview(p) && !aguarda ? `<button type="button" class="ver-review" data-ver="${esc(p.id)}">Ver review</button>` : ''}<div class="acoes">${acoes}</div></div></section>`;
   }).join('') : (cardsEsperando.length ? '' : VAZIO);

@@ -328,7 +328,7 @@ test('pedido de colaborador no sino: "Ana pediu a Financas para…", rosto da pe
 
 test('pedido de review no sino: a frase da PR, a explicação, só "Ver review" no cartão, prazo em dias e texto como texto', { skip: !CHROME, timeout: 60000 }, async t => {
   const aprovacoes = [{ id: 'rev1', tipo: 'review', agente: 'desenvolvedor', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana'], ['Comentários', '1']], criado: Date.now(), expira: Date.now() + 7 * 864e5 + 60000,
-    review: { numero: 530, corpo: 'ok', explicacao: 'A <b>PR</b> está boa.', comentarios: [{ caminho: 'a.ts', linha: 1, texto: 'x' }] } }];
+    review: { slug: 'acme/app', numero: 530, corpo: 'ok', explicacao: 'A <b>PR</b> está boa.', comentarios: [{ caminho: 'a.ts', linha: 1, texto: 'x' }] } }];
   const p = await pagina(t, { contexto: 'painel', aprovacoes, decididos: [] });
   await p.click('#notif-botao');
   const caixa = p.locator('#notif-voce .notif-item');
@@ -337,12 +337,15 @@ test('pedido de review no sino: a frase da PR, a explicação, só "Ver review" 
   assert.equal(await caixa.locator('.notif-citacao').textContent(), 'A <b>PR</b> está boa.');
   assert.equal(await caixa.locator('b').count(), 0, 'explicação não vira HTML');
   assert.deepEqual(await caixa.locator('.notif-pe button').allTextContents(), ['Ver review']);
+  const ir = caixa.getByRole('link', { name: 'Abrir no GitHub' });
+  assert.deepEqual([await ir.getAttribute('href'), await ir.getAttribute('target'), await ir.getAttribute('rel'), await ir.getAttribute('class')], ['https://github.com/acme/app/pull/530', '_blank', 'noopener noreferrer', 'notif-link']);
+  assert.notEqual(await ir.evaluate(n => getComputedStyle(n).color), await caixa.locator('.notif-pri').evaluate(n => getComputedStyle(n).backgroundColor), 'texto, não botão cheio');
   assert.match(await caixa.locator('.notif-meta').textContent(), /GitHub · vence em 7 dias/);
 });
 
 test('pedido de review no sino: "Ver review" abre o pop-up com o corpo e os comentários como texto; Esc fecha só ele e o foco volta', { skip: !CHROME, timeout: 60000 }, async t => {
   const corpo = 'Resumo da review.\n\n<img src=x onerror="window.__xss=1"> duas linhas\nterceira';
-  const review = { numero: 530, url: 'https://github.com/acme/app/pull/530', corpo, comentarios: [{ caminho: 'src/a.ts', linha: 12, texto: '<b>Missing</b> null check.\nSegunda linha.' }, { caminho: 'src/b.ts', linha: null, texto: 'Sem linha.' }] };
+  const review = { slug: 'acme/app', numero: 530, url: 'https://github.com/acme/app/pull/530', corpo, comentarios: [{ caminho: 'src/a.ts', linha: 12, texto: '<b>Missing</b> null check.\nSegunda linha.' }, { caminho: 'src/b.ts', linha: null, texto: 'Sem linha.' }] };
   const aprovacoes = [{ id: 'rev1', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana']], criado: Date.now(), expira: Date.now() + 7 * 864e5, texto: 'aviso', review }];
   const p = await pagina(t, { contexto: 'painel', aprovacoes, decididos: [] });
   await p.click('#notif-botao');
@@ -351,7 +354,8 @@ test('pedido de review no sino: "Ver review" abre o pop-up com o corpo e os come
   const d = p.locator('dialog.rev-pop[open]');
   await d.waitFor();
   assert.equal(await d.locator('h2').textContent(), 'Review da PR #530');
-  assert.equal(await d.getByRole('link', { name: 'Abrir a PR no GitHub' }).getAttribute('href'), review.url);
+  const ir = d.getByRole('link', { name: 'Abrir a PR no GitHub' });
+  assert.deepEqual([await ir.getAttribute('href'), await ir.getAttribute('target'), await ir.getAttribute('rel')], ['https://github.com/acme/app/pull/530', '_blank', 'noopener noreferrer']);
   assert.equal(await d.locator('.rev-pop-corpo').textContent(), corpo);
   assert.equal(await d.locator('.rev-pop-corpo').evaluate(n => getComputedStyle(n).whiteSpace), 'pre-wrap');
   assert.deepEqual(await d.locator('.rev-pop-com code').allTextContents(), ['src/a.ts:12', 'src/b.ts']);
@@ -386,6 +390,7 @@ test('pedido de review antigo, sem o corpo guardado: o pop-up mostra o texto do 
   assert.equal(await d.locator('.rev-pop-corpo').textContent(), texto);
   assert.equal(await d.locator('i').count(), 0);
   assert.equal(await d.locator('a').count(), 0, 'url que não é https não vira link');
+  assert.equal(await p.locator('#notif-voce').getByRole('link', { name: 'Abrir no GitHub' }).count(), 0, 'sem slug, sem link no sino');
 });
 
 test('pop-up da review: cada escolha manda o evento certo ao servidor; Descartar recusa sem evento; pedido comum segue Aprovar e Recusar', { skip: !CHROME, timeout: 90000 }, async t => {

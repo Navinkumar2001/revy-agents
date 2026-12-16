@@ -141,8 +141,11 @@ a.notif-pri.notif-pri{color:var(--on-accent)}
 .notif-pri:hover{background:color-mix(in srgb,var(--acao) 85%,var(--surface))}
 .notif-sec{min-height:40px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--muted);font:600 13px Manrope,system-ui,sans-serif;cursor:pointer}
 .notif-sec:hover{color:var(--ink);background:var(--raised)}
+/* Link em texto ao lado do botão (Abrir no GitHub): o tom do recusar, sublinhado por ser link. a.x.x ganha de .casa a. */
+a.notif-link.notif-link{display:inline-flex;align-items:center;min-height:40px;padding:0 4px;color:var(--muted);font:600 13px Manrope,system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px}
+a.notif-link.notif-link:hover{color:var(--ink)}
 .notif-pe button:disabled{opacity:.5;cursor:progress}
-.notif-pri:focus-visible,.notif-sec:focus-visible,.notif-mais>summary:focus-visible,.notif-mais-botao:focus-visible,.notif-dispensar:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.notif-pri:focus-visible,.notif-sec:focus-visible,.notif-link:focus-visible,.notif-mais>summary:focus-visible,.notif-mais-botao:focus-visible,.notif-dispensar:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 .notif-retorno{color:var(--muted);font-size:12px}
 .notif-retorno:empty{display:none}
 .notif-meta{margin-left:auto;color:var(--muted);font-size:12px;white-space:nowrap}
