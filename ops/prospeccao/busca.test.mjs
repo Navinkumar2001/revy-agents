@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { cidadesDoNicho, comandoGosom, consultasDaCidade, criarBuscas, executarPadrao, geoDe } from "./busca.mjs";
+import { MAX_RETOMADAS, cidadesDoNicho, comandoGosom, consultasDaCidade, criarBuscas, executarPadrao, geoDe, verBusca } from "./busca.mjs";
 import { inserirLead, lerLead, listarLeads } from "./leads.mjs";
 import { salvarListas, salvarNicho } from "./nichos.mjs";
 
@@ -413,4 +413,113 @@ test("recuperar ignora erro do docker rm", { skip: semBanco }, async (t) => {
   await b.consultar("insert into prospeccao_buscas (agente, nicho, estado) values ('vendas', 'marmoraria', 'na-fila')");
   assert.equal(await buscas.recuperar(), 1);
   assert.equal((await buscas.ultimas("vendas"))[0].estado, "interrompida");
+});
+
+// --- entrada por cidade e retomada ---
+
+// Uma promessa que só termina quando o teste manda: o "painel" antigo fica parado nela, como se tivesse caído ali.
+function parado(t) {
+  let falhar;
+  const promessa = new Promise((_, f) => { falhar = f; });
+  t.after(() => falhar(new Error("fim do teste")));
+  return promessa;
+}
+const geoDaChamada = ([, a]) => a[a.indexOf("-geo") + 1];
+
+test("os leads de cada cidade entram na Fila assim que ela termina, e o andamento fica na busca", { skip: semBanco }, async (t) => {
+  let soltar;
+  const porta = new Promise((r) => { soltar = r; });
+  const exec = falso({ antes: (n) => (n === 2 ? porta : undefined) });
+  const { b, buscas } = await preparar(t, { exec, nicho: { ...MARMORARIA, cidades: [POA, CANOAS] } });
+  const { id } = await buscas.iniciar({ agente: "vendas", nicho: "marmoraria" });
+  for (let i = 0; i < 200 && (await verBusca(b, "vendas"))?.cidadesFeitas !== 1; i++) await new Promise((r) => setTimeout(r, 25));
+  const meio = await verBusca(b, "vendas");
+  assert.deepEqual({ ...meio, inicio: !!meio.inicio }, {
+    busca: id, estado: "rodando", nicho: "marmoraria", cidadeAtual: "Canoas", cidadesFeitas: 1, cidadesTotal: 2, leadsEntraram: 3, erro: null, inicio: true, fim: null,
+  });
+  assert.equal((await listarLeads(b, { agente: "vendas", etapas: ["fila"] })).length, 3, "Porto Alegre já está na Fila com Canoas rodando");
+  soltar();
+  await esperarEstado(b, id, "pronta");
+  const fim = await verBusca(b, "vendas", id);
+  assert.equal(fim.cidadeAtual, null);
+  assert.equal(fim.cidadesFeitas, 2);
+  assert.ok(fim.fim);
+  assert.equal(await verBusca(b, "vendas", id + 1), null);
+  assert.equal(await verBusca(b, "outro", id), null, "busca de outro agente não aparece");
+});
+
+test("painel reiniciado no meio: a busca volta da primeira cidade sem leads gravados, relendo os CSVs já feitos, sem duplicar", { skip: semBanco }, async (t) => {
+  const pendura = parado(t);
+  const exec = falso({ antes: (n) => (n === 2 ? pendura : undefined) });
+  const nicho = { ...MARMORARIA, cidades: [POA, CANOAS] };
+  const { b, raiz, home, buscas } = await preparar(t, { exec, nicho });
+  const { id } = await buscas.iniciar({ agente: "vendas", nicho: "marmoraria" });
+  for (let i = 0; i < 200 && (await verBusca(b, "vendas"))?.cidadesFeitas !== 1; i++) await new Promise((r) => setTimeout(r, 25));
+  const { rows: [antes] } = await b.consultar("select inicio from prospeccao_buscas where id = $1", [id]);
+
+  // O painel novo: outro criarBuscas sobre o mesmo banco e a mesma pasta.
+  const exec2 = falso();
+  const novo = criarBuscas({ banco: b, raiz, home, executar: exec2.executar, buscarHtml });
+  assert.equal(await novo.recuperar(), 1);
+  await esperarEstado(b, id, "pronta");
+  const runs = exec2.chamadas.filter(([, a]) => a[0] === "run");
+  assert.deepEqual(runs.map(geoDaChamada), ["-29.9178,-51.1839"], "só Canoas roda de novo");
+  assert.deepEqual(exec2.chamadas[0], ["docker", ["rm", "-f", `brain-banco-busca-${id}`]], "o container que sobrou sai antes");
+  const [r] = await novo.ultimas("vendas");
+  assert.equal(r.contagens.lidas, 16);
+  assert.equal(r.contagens.entraram, 3);
+  assert.equal(r.contagens.sairam["duplicada no CSV"], 9, "Porto Alegre relido do disco conta como já visto");
+  const { rows: [depois] } = await b.consultar("select inicio, retomadas from prospeccao_buscas where id = $1", [id]);
+  assert.equal(depois.retomadas, 1);
+  assert.equal(depois.inicio.toISOString(), antes.inicio.toISOString(), "o inicio é o da primeira vez");
+  const ids = (await listarLeads(b, { agente: "vendas" })).map((l) => l.placeId);
+  assert.equal(ids.length, 3);
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test("gosom que terminou antes da queda não roda de novo: o out.csv dele entra na retomada, sem lead em dobro", { skip: semBanco }, async (t) => {
+  // O painel antigo cai conferindo os sites de Porto Alegre: o gosom de lá saiu com 0, os leads ainda não entraram.
+  const pendura = parado(t);
+  const { b, raiz, home, buscas, chamadas } = await preparar(t, { html: () => pendura });
+  const { id } = await buscas.iniciar({ agente: "vendas", nicho: "marmoraria" });
+  for (let i = 0; i < 200; i++) {
+    const { rows: [x] } = await b.consultar("select colhidas from prospeccao_buscas where id = $1", [id]);
+    if (x.colhidas.length) break;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  assert.equal(chamadas.length, 1);
+  assert.deepEqual((await verBusca(b, "vendas")).cidadesFeitas, 0);
+
+  const exec2 = falso({ csv: "nao deveria ser lido" });
+  const novo = criarBuscas({ banco: b, raiz, home, executar: exec2.executar, buscarHtml });
+  assert.equal(await novo.recuperar(), 1);
+  await esperarEstado(b, id, "pronta");
+  assert.deepEqual(exec2.chamadas.filter(([, a]) => a[0] === "run"), [], "o gosom não roda de novo");
+  const [r] = await novo.ultimas("vendas");
+  assert.equal(r.contagens.lidas, 8);
+  assert.equal(r.contagens.entraram, 3);
+  assert.equal((await listarLeads(b, { agente: "vendas" })).length, 3);
+});
+
+test("retomada tem teto: caída rodando mais vezes que o teto vira falhou; na fila não conta; nicho pausado vira interrompida", { skip: semBanco }, async (t) => {
+  const { b, buscas, chamadas } = await preparar(t, { nicho: { ...MARMORARIA, cidades: [POA, CANOAS] } });
+  await salvarNicho(b, { agente: "vendas", nicho: { ...MARMORARIA, slug: "pausado" }, estado: "pausado" });
+  const cidades = JSON.stringify([POA, CANOAS]);
+  const inserir = async (nicho, estado, retomadas, feitas = 0) => Number((await b.consultar(
+    "insert into prospeccao_buscas (agente, nicho, cidades, estado, retomadas, cidades_feitas, cidade_atual) values ('vendas', $1, $2, $3, $4, $5, $5) returning id",
+    [nicho, cidades, estado, retomadas, feitas])).rows[0].id);
+  const esgotada = await inserir("marmoraria", "rodando", MAX_RETOMADAS, 1);
+  const naFila = await inserir("marmoraria", "na-fila", MAX_RETOMADAS);
+  const pausada = await inserir("pausado", "rodando", 0);
+  assert.equal(await buscas.recuperar(), 3);
+  await esperarEstado(b, naFila, "pronta");
+  const por = Object.fromEntries((await buscas.ultimas("vendas")).map((x) => [x.id, x]));
+  assert.equal(por[esgotada].estado, "falhou");
+  assert.match(por[esgotada].erro, /caiu 4 vezes com o painel reiniciando, a última em Canoas.*1 de 2 cidades terminaram/);
+  assert.ok(por[esgotada].fim);
+  assert.equal(por[pausada].estado, "interrompida");
+  assert.match(por[pausada].erro, /nicho foi pausado/);
+  const { rows: [nf] } = await b.consultar("select retomadas from prospeccao_buscas where id = $1", [naFila]);
+  assert.equal(nf.retomadas, MAX_RETOMADAS);
+  assert.equal(chamadas.filter(([, a]) => a[0] === "run").length, 2, "só a que estava na fila rodou");
 });

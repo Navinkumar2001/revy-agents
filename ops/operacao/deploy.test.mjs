@@ -4,7 +4,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fecho, entradasDoGateway, gerarUnitsDoCheckout, guardarMexido, planejar, tentarComUnits, puxarMotor, rodarDeploy, sincronizarUnits } from "./deploy.mjs";
+import { TETO_ESPERA_BUSCA_MS, buscasAbertasNoBanco, fecho, entradasDoGateway, gerarUnitsDoCheckout, guardarMexido, planejar, tentarComUnits, puxarMotor, rodarDeploy, sincronizarUnits } from "./deploy.mjs";
+import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarOcupacao, painelOcupado } from "./ocupado.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 
@@ -71,7 +72,7 @@ function sistema({ falhar = () => false } = {}) {
 
 const opcoes = (c, s, extra = {}) => {
   const alertas = [];
-  return { alertas, o: { raiz: c.raiz, mesma: true, executar: s.executar, alertar: async (a) => { alertas.push(a); return "enviado"; }, destinoUnits: join(c.tmp, "units"), ocupado: () => ({ ocupado: false }), esperarMs: 0, dormir: async () => {}, gerar: () => [], ...extra } };
+  return { alertas, o: { raiz: c.raiz, mesma: true, executar: s.executar, alertar: async (a) => { alertas.push(a); return "enviado"; }, destinoUnits: join(c.tmp, "units"), ocupado: () => ({ ocupado: false }), buscasAbertas: async () => [], esperarMs: 0, dormir: async () => {}, gerar: () => [], ...extra } };
 };
 
 test("fecho segue import relativo, modulo() e join(MOTOR, ...) do plugin; ignora pacote", (t) => {
@@ -630,4 +631,69 @@ test("erro ao gravar aplicando não impede o deploy", async (t) => {
   const r = await rodarDeploy(o);
   assert.equal(r.status, "ok");
   assert.ok(s.chamadas.includes("systemctl --user restart brain-painel.service"));
+});
+
+test("busca no Maps aberta segura o restart do painel até fechar; o HEAD não é anotado e a próxima rodada tenta de novo", async (t) => {
+  const c = montar(t), s = sistema();
+  const agora = Date.parse("2026-12-16T12:00:00Z");
+  let abertas = [{ id: 7, estado: "rodando", desde: new Date(agora - 30 * 60_000).toISOString() }];
+  const vistos = [];
+  const { o } = opcoes(c, s, { agora, buscasAbertas: async (ws) => { vistos.push(ws); return abertas; } });
+  await rodarDeploy(o);
+  const anotado = JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).motor;
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 5;\n" }, "Change a");
+  const r = await rodarDeploy(o);
+  assert.deepEqual([r.status, r.buscas, r.desde], ["esperando-busca", [7], abertas[0].desde]);
+  assert.deepEqual(s.chamadas, [], "nada reinicia");
+  assert.equal(JSON.parse(readFileSync(join(c.raiz, ".git", "brain-deploy.json"), "utf8")).motor, anotado, "o commit fica segurado");
+  assert.equal(vistos.at(-1), c.raiz, "olha o banco do workspace");
+  abertas = [{ id: 8, estado: "na-fila", desde: new Date(agora - 60_000).toISOString() }];
+  assert.equal((await rodarDeploy(o)).status, "esperando-busca", "na fila também segura");
+  abertas = [];
+  const ok = await rodarDeploy(o);
+  assert.equal(ok.status, "ok");
+  assert.equal(ok.buscasVencidas, undefined);
+  assert.deepEqual(s.chamadas, ["systemctl --user restart brain-painel.service", "systemctl --user is-active --quiet brain-painel.service"]);
+});
+
+test("busca aberta há mais que o teto não segura: o deploy segue e diz qual era; mudança que não reinicia o painel nem olha", async (t) => {
+  const c = montar(t), s = sistema();
+  const agora = Date.parse("2026-12-16T12:00:00Z");
+  let olhou = 0;
+  const velha = [{ id: 3, estado: "rodando", desde: new Date(agora - TETO_ESPERA_BUSCA_MS).toISOString() }];
+  const { o } = opcoes(c, s, { agora, buscasAbertas: async () => { olhou++; return velha; } });
+  await rodarDeploy(o);
+  c.empurrar({ "ops/canal/telegram.mjs": "export const t = 2;\n" }, "Change telegram");
+  assert.equal((await rodarDeploy(o)).status, "ok");
+  assert.equal(olhou, 0, "só o gateway reinicia: a busca não corre risco");
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 6;\n" }, "Change a");
+  const r = await rodarDeploy(o);
+  assert.equal(r.status, "ok");
+  assert.deepEqual(r.buscasVencidas, [3]);
+  assert.ok(s.chamadas.includes("systemctl --user restart brain-painel.service"));
+});
+
+test("buscasAbertasNoBanco: só rodando e na-fila, com o início ou a criação; sem URL ou com o banco fora, lista vazia", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const inicio = new Date("2026-12-16T10:00:00Z");
+  const inserir = async (estado, comInicio) => Number((await banco.consultar(
+    "insert into prospeccao_buscas (agente, nicho, estado, inicio) values ('vendas', 'marmoraria', $1, $2) returning id", [estado, comInicio ? inicio : null])).rows[0].id);
+  const rodando = await inserir("rodando", true);
+  const naFila = await inserir("na-fila", false);
+  for (const e of ["pronta", "falhou", "interrompida"]) await inserir(e, true);
+  const { rows: [{ criada }] } = await banco.consultar("select criada from prospeccao_buscas where id = $1", [naFila]);
+  assert.deepEqual(await buscasAbertasNoBanco({ banco }), [
+    { id: rodando, estado: "rodando", desde: inicio.toISOString() },
+    { id: naFila, estado: "na-fila", desde: new Date(criada).toISOString() },
+  ]);
+  assert.deepEqual(await buscasAbertasNoBanco({ banco: { consultar: async () => { throw new Error("fora do ar"); } } }), []);
+});
+
+test("buscasAbertasNoBanco sem BRAIN_DB_URL nem .env: lista vazia, sem abrir conexão", async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "deploy-sem-url-"));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const antes = process.env.BRAIN_DB_URL;
+  delete process.env.BRAIN_DB_URL;
+  t.after(() => { if (antes !== undefined) process.env.BRAIN_DB_URL = antes; });
+  assert.deepEqual(await buscasAbertasNoBanco({ workspace: tmp }), []);
 });

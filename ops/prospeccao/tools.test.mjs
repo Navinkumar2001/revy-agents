@@ -594,3 +594,30 @@ test("buscar_fotos e baixar_foto sem chave: erro com o nome das variáveis e nen
   await assert.rejects(f.executar(dono, "buscar_fotos", { termo: "spa" }), /UNSPLASH_ACCESS_KEY ou PEXELS_API_KEY/);
   await assert.rejects(f.executar(dono, "baixar_foto", { foto: "unsplash-AbC123" }), /UNSPLASH_ACCESS_KEY/);
 });
+
+test("ver_busca: só lê; sem id mostra a mais recente do agente; a de outro agente é 'busca não encontrada'", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const ferramentas = tools(banco);
+  assert.deepEqual(await ferramentas.executar(dono, "ver_busca", {}), { busca: null, aviso: "Nenhuma busca deste agente ainda." });
+  const cidades = JSON.stringify([{ nome: "Canoas", lat: -29.9, lon: -51.1 }, { nome: "Esteio", lat: -29.8, lon: -51.1 }, { nome: "Sapucaia", lat: -29.8, lon: -51.1 }]);
+  const inserir = async (agente, campos) => Number((await banco.consultar(
+    "insert into prospeccao_buscas (agente, nicho, cidades, estado, cidade_atual, cidades_feitas, contagens, erro, inicio) values ($1, 'marmoraria', $2, $3, $4, $5, $6, $7, $8) returning id",
+    [agente, cidades, campos.estado, campos.atual ?? null, campos.feitas ?? 0, campos.contagens ?? null, campos.erro ?? null, campos.inicio ?? null])).rows[0].id);
+  const velha = await inserir("vendas", { estado: "pronta", feitas: 3, contagens: JSON.stringify({ lidas: 9, entraram: 4, semSite: 4, siteFraco: 0, sairam: {} }) });
+  const nova = await inserir("vendas", { estado: "rodando", atual: 1, feitas: 1, erro: "Canoas: o gosom saiu com código 1.", inicio: new Date(AGORA),
+    contagens: JSON.stringify({ lidas: 30, entraram: 7, semSite: 5, siteFraco: 2, sairam: {} }) });
+  const alheia = await inserir("outras", { estado: "rodando", atual: 0 });
+  const antes = (await banco.consultar("select * from prospeccao_buscas order by id")).rows;
+
+  assert.deepEqual(await ferramentas.executar(dono, "ver_busca", {}), {
+    busca: nova, estado: "rodando", nicho: "marmoraria", cidadeAtual: "Esteio", cidadesFeitas: 1, cidadesTotal: 3, leadsEntraram: 7,
+    erro: "Canoas: o gosom saiu com código 1.", inicio: new Date(AGORA).toISOString(), fim: null,
+  });
+  const v = await ferramentas.executar(dono, "ver_busca", { busca: velha });
+  assert.deepEqual([v.estado, v.cidadeAtual, v.cidadesFeitas, v.leadsEntraram], ["pronta", null, 3, 4]);
+  await assert.rejects(ferramentas.executar(dono, "ver_busca", { busca: alheia }), /busca não encontrada/);
+  for (const busca of ["abc", 0, -1, 1.5]) await assert.rejects(ferramentas.executar(dono, "ver_busca", { busca }), /Busca inválida/, String(busca));
+  assert.deepEqual((await banco.consultar("select * from prospeccao_buscas order by id")).rows, antes, "nada muda");
+  assert.ok(definicoesDoPerfil("dono").some((d) => d.name === "ver_busca" && !d.inputSchema.required.length));
+  assert.ok(!PERFIS.respostas.includes("ver_busca"), "a rodada de respostas não vê buscas");
+});

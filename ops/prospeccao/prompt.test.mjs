@@ -9,6 +9,8 @@ test("prompt do agente: nome, regra do dado, sem chave PIX, passagem ao dono e n
   assert.match(p, /Nunca mande chave PIX, nunca peça comprovante/);
   assert.match(p, /passar_ao_dono/);
   assert.doesNotMatch(p, /notas/i);
+  assert.match(p, /chame ver_busca \(sem id, a mais recente\)/);
+  assert.match(p, /nunca diga que a busca trouxe 0 leads sem olhar ver_busca/);
 });
 
 test("prompt do agente: a decisão da proposta é no cartão; aprovação nunca vira opção no chat; a prévia fica em 'Ver a prévia'", () => {

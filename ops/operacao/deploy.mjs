@@ -23,6 +23,10 @@
 //      gateway na lista (inclusive por mudança de unit, conferida num ensaio antes de copiar), espera a próxima
 //      rodada sem copiar unit nem anotar o HEAD. Limite: turno do Telegram dentro do gateway não põe esse marcador,
 //      então reiniciar o gateway pode cortar uma resposta do Telegram no meio.
+//      Busca no Maps aberta (prospeccao_buscas `rodando` ou `na-fila`, ops/prospeccao/busca.mjs) e o painel na lista:
+//      também espera, do mesmo jeito. A busca roda dentro do painel; o restart a cortaria no meio. Teto: a busca que
+//      começou (ou entrou na fila) há mais de TETO_ESPERA_BUSCA_MS não segura mais, e o painel novo a retoma da cidade
+//      em que parou. Banco fora do ar ou sem URL: nada segura.
 //   5. confere a sintaxe dos arquivos mudados e importa as entradas do painel e do navegador; falhou, nada reinicia, o
 //      que roda segue como estava e o alerta vai para o tópico Alertas. O mesmo HEAD só é tentado de novo em 15 min.
 //   6. reinicia, espera alguns segundos e confere `is-active`. Deu certo: só o journal registra; serviço que não voltou alerta.
@@ -52,6 +56,8 @@ const AVISAR_ESPERA_MS = 2 * 60 * 60 * 1000;
 // Um push na main do motor não tem revisão no GitHub (repo privado no plano grátis não protege branch): fica esse
 // tempo à vista no Alertas antes de virar produção.
 export const SEGURAR_MS = 10 * 60 * 1000;
+// Uma busca de 10 cidades leva de 70 a 100 min. Passado isto desde o início dela, o deploy segue (ela é retomada).
+export const TETO_ESPERA_BUSCA_MS = 2 * 60 * 60 * 1000;
 
 // ---- fecho de imports ----
 // Só caminhos relativos: pacote do node_modules muda pelo package-lock. O plugin do gateway importa por
@@ -201,6 +207,28 @@ export function sincronizarUnits({ motor, workspace = raizDoWorkspace(), destino
   }
 }
 
+// ---- buscas da prospecção ----
+// As buscas no Maps abertas no banco do workspace: `[{ id, estado, desde }]`, `desde` = início ou, na fila, a criação.
+// O banco entra por import dinâmico: um node_modules quebrado não pode impedir o deploy de subir (e rodar o npm ci).
+// Sem URL, banco fora do ar ou sem a tabela: lista vazia.
+export async function buscasAbertasNoBanco({ workspace, banco = null } = {}) {
+  let proprio = null;
+  try {
+    if (!banco) {
+      const { abrir, urlDoBanco } = await import("../comum/banco.mjs");
+      const url = urlDoBanco({ raiz: workspace });
+      if (!url) return [];
+      banco = proprio = abrir(url);
+    }
+    const { rows } = await banco.consultar("select id, estado, coalesce(inicio, criada) as desde from prospeccao_buscas where estado in ('rodando', 'na-fila') order by id");
+    return rows.map((r) => ({ id: Number(r.id), estado: r.estado, desde: new Date(r.desde).toISOString() }));
+  } catch {
+    return [];
+  } finally {
+    await proprio?.fechar().catch(() => {});
+  }
+}
+
 // ---- rodada ----
 function executarDeVerdade(comando, args, { cwd, env, timeout = 120_000 } = {}) {
   const r = spawnSync(comando, args, { cwd, env: env ?? process.env, encoding: "utf8", timeout, maxBuffer: 16 * 1024 * 1024 });
@@ -305,6 +333,7 @@ export async function rodarDeploy({
   alertar,
   destinoUnits = join(homedir(), ".config", "systemd", "user"),
   ocupado = (arquivo) => painelOcupado(arquivo),
+  buscasAbertas = (workspace) => buscasAbertasNoBanco({ workspace }),
   esperarMs = 8000,
   dormir = (ms) => new Promise((ok) => setTimeout(ok, ms)),
   node = process.execPath,
@@ -427,6 +456,14 @@ export async function rodarDeploy({
       return { status: "esperando", puxou, sha: head, desde: o.desde ?? null };
     }
   }
+  // Busca no Maps rodando no painel (ver o topo): o HEAD não é anotado, e a próxima rodada tenta de novo.
+  let buscasVencidas = [];
+  if ([...plano.reiniciar, ...previaUnits.reiniciar].includes("painel")) {
+    const abertas = await buscasAbertas(ws);
+    const recentes = abertas.filter((b) => !(agora - Date.parse(b.desde) >= TETO_ESPERA_BUSCA_MS));
+    if (recentes.length) return { status: "esperando-busca", puxou, sha: head, buscas: recentes.map((b) => b.id), desde: recentes[0].desde };
+    buscasVencidas = abertas.map((b) => b.id);
+  }
 
   const falhar = async (motivo) => {
     gravar({ motor: estado.motor, ...(estado.workspace ? { workspace: estado.workspace } : {}), quando: estado.quando, ...(estado.caidos ? { caidos: estado.caidos } : {}), ...ainda, falhou: { sha: chave, quando, motivo } });
@@ -488,7 +525,7 @@ export async function rodarDeploy({
   }
   // Deploy que deu certo não alerta: eram vários por dia no tópico Alertas e no sino, abafando o que importa.
   // Fica só no journal (a linha JSON do fim deste arquivo, com `feito`).
-  return { status: caidos.length ? "caiu" : "ok", puxou, sha: head, de: estado.motor, feito, caidos };
+  return { status: caidos.length ? "caiu" : "ok", puxou, sha: head, de: estado.motor, feito, caidos, ...(buscasVencidas.length && { buscasVencidas }) };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
