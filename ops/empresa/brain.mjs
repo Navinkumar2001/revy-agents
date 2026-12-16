@@ -25,6 +25,7 @@ import { bancoPreguicoso, urlDoBanco } from "../comum/banco.mjs";
 import { criarFila, filaEmMemoria } from "./fila.mjs";
 import { riscosDaRotina, validarAcoes, versaoDaRotina } from "../aprovacao/rotinas.mjs";
 import { registrarSinal } from "./sinais.mjs";
+import { anotarRecusaDeSkill } from "./preferencias.mjs";
 import { ehDesenvolvedor } from "../pessoas/pessoa.mjs";
 import { comConf, ehMemoria, gravarFato, removerLinha, renovarLinha, vencidos } from "./memoria.mjs";
 import { TIPOS, UNICOS, escreverFato, lerFato } from "./fatos.mjs";
@@ -1197,6 +1198,11 @@ export async function recusar(raiz, id, { por, motivo = "", agora = Date.now() }
   if (final.tipo === "confirmacao") { await proporRemocao(raiz, final, agora); return final; }
   // Recusa com motivo é o sinal mais claro do que o agente propôs errado (ops/empresa/sinais.mjs).
   await registrarSinal(raiz, { pessoa: final.pessoa, tipo: "recusa_fila", detalhe: { id: final.id, tipo: final.tipo ?? "linha", caminho: final.caminho, motivo, por } });
+  // Skill recusada na conversa: a pessoa que propôs ganha uma linha na memória para o agente não oferecer algo parecido.
+  // Só quando a própria dona da conversa recusa (o dono recusando a dela não fala por ela); pelo sino (sem conversa) não anota. Falhar aqui não desfaz a recusa.
+  if (final.tipo === "skill" && final.conversa && por === final.pessoa) {
+    try { anotarRecusaDeSkill({ raiz, pessoa: final.pessoa, texto: [final.nome, final.quando && `(${String(final.quando).replace(/[()]/g, " ")})`].filter(Boolean).join(" "), agora }); } catch { /* a recusa já valeu */ }
+  }
   return final;
 }
 

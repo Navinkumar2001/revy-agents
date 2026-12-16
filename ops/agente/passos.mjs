@@ -39,6 +39,7 @@ const ROTULOS = [
   [BRAIN("rodar"), "Rodando um comando"],
   [BRAIN("crons"), "Olhando os lembretes"],
   [/^read$/i, "Lendo arquivos"],
+  [BRAIN("recusou_skill"), "Anotando que não quer a skill"],
   [/propor_?(skill|script)/i, "Propondo uma skill"],
   [EH_APRENDER, "Anotando uma preferência"],
   [BRAIN("propor\\w*|anotar_log|registrar_falha"), "Anotando"],

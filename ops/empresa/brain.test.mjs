@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { aprovar, aprovarNaConversa, esperarLivre, expirar, filaDe, gravarDireto, gravarNaHora, ler, listar, mensagemDaProposta, nivelDaFonte, pendentes, precisaSim, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
 import { filaEmMemoria } from "./fila.mjs";
+import { lerFato } from "./fatos.mjs";
 import { ligarRotina, versaoDaRotina } from "../aprovacao/rotinas.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarFila } from "./fila.mjs";
@@ -396,6 +397,72 @@ test("proporSkill: mesmo nome, pessoa e conversa troca a anterior sem sinal de r
   assert.equal(velha.estado, "substituida");
   assert.equal(velha.motivo, "ajustada na conversa");
   assert.equal(existsSync(join(r, "estado", "sinais.jsonl")), false);
+});
+
+function raizComAna() {
+  const r = raiz();
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: {}, chefe: { dono: true } }));
+  return r;
+}
+const memoriaDeAna = (r) => (existsSync(join(r, "privado/ana/MEMORY.md")) ? readFileSync(join(r, "privado/ana/MEMORY.md"), "utf8") : "");
+
+test("a dona recusando a própria proposta de skill da conversa anota na memória dela", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  const p = await proporSkill(r, { ...SKILL, pessoa: "chefe", conversa: "agent:chefe:explicit:c1", sessao: "c1" });
+  await recusar(r, p.id, { por: "chefe", motivo: "recusada na conversa", agora: T0 });
+  const m = readFileSync(join(r, "privado/chefe/MEMORY.md"), "utf8");
+  assert.match(m, /^- 2026-\d\d-\d\d: Não quer guardar como skill: enviar-orcamento \(pedido de orçamento de cliente\)$/m);
+  assert.equal(m.split("\n").filter((l) => l.startsWith("- ")).length, 1);
+});
+
+test("dono recusa a proposta da ana: a memória dela continua vazia", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  const p = await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  await recusar(r, p.id, { por: "chefe", agora: T0 });
+  assert.equal(memoriaDeAna(r), "");
+});
+
+test("quando terminado em via @x não vira metadado na linha anotada", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  const p = await proporSkill(r, { ...SKILL, pessoa: "chefe", quando: "via @chefe", conversa: "agent:chefe:explicit:c1", sessao: "c1" });
+  await recusar(r, p.id, { por: "chefe", agora: T0 });
+  const linha = readFileSync(join(r, "privado/chefe/MEMORY.md"), "utf8").split("\n").find((l) => l.includes("Não quer"));
+  const f = lerFato(linha);
+  assert.equal(f.autor, null);
+  assert.match(f.texto, /^Não quer guardar como skill: enviar-orcamento \(via @chefe\)\.?$/);
+});
+
+test("recusar skill sem conversa (sino, fila de hoje) não anota", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  const p = await proporSkill(r, SKILL);
+  await recusar(r, p.id, { por: "chefe", agora: T0 });
+  assert.equal(memoriaDeAna(r), "");
+});
+
+test("a troca por ajuste (substituida) não anota", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  await proporSkill(r, { ...SKILL, ...COM_CONVERSA, agora: T0 + 1000 });
+  assert.equal(memoriaDeAna(r), "");
+});
+
+test("recusar proposta que não é skill não anota; falha ao anotar não derruba a recusa", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  const l = await propor(r, { pessoa: "ana", caminho: "Spaces/acme/MEMORY.md", texto: "aceita reunião só à tarde", agora: T0 });
+  await recusar(r, l.id, { por: "ana", agora: T0 });
+  assert.equal(memoriaDeAna(r), "");
+  // Memória que é pasta: a anotação falha em silêncio e a recusa vale.
+  mkdirSync(join(r, "privado/chefe"), { recursive: true });
+  mkdirSync(join(r, "privado/chefe/MEMORY.md"));
+  const p = await proporSkill(r, { ...SKILL, pessoa: "chefe", conversa: "agent:chefe:explicit:c1", sessao: "c1" });
+  const res = await recusar(r, p.id, { por: "chefe", agora: T0 });
+  assert.equal(res.estado, "recusada");
 });
 
 test("proporSkill: ajuste que falha no contrato não perde a proposta anterior", async () => {
@@ -2205,6 +2272,108 @@ test("MCP guardarSkill: dono com conversa de outra pessoa grava direto, como hoj
     assert.equal(res.erro, false, res.texto);
     assert.match(res.texto, /^Skill enviar-orcamento gravada/);
     assert.equal((await pendentes(r)).length, 0);
+  } finally { s.fechar(); }
+});
+
+// recusou_skill: o "não" à oferta de guardar como skill. Só existe com o módulo ligado; descarta só as skills pendentes
+// desta conversa e desta pessoa; conversa e sessão vêm do plugin.
+const memoriaDe = (r, p) => (existsSync(join(r, "privado", p, "MEMORY.md")) ? readFileSync(join(r, "privado", p, "MEMORY.md"), "utf8") : "");
+const CONV_ANA = `agent:ana:explicit:${SESSAO_UUID}`;
+const skillCom = (nome, extra) => ({ pessoa: "ana", quando: "pedido", chamarModelo: aprova, ...extra, nome, conteudo: CONTEUDO_SKILL.replaceAll("enviar-orcamento", nome), casos: JSON.parse(JSON.stringify(CASOS_SKILL).replaceAll("enviar-orcamento", nome)) });
+
+test("MCP recusou_skill: some da lista e recusa a chamada com o módulo desligado; ligado, aparece sem campo de conversa", { skip: semBanco }, async (t) => {
+  const off = await raizComBanco(t);
+  const s0 = servidor(off.r, "ana", off.env);
+  try {
+    await s0.pedir("initialize", {});
+    assert.equal((await s0.pedir("tools/list")).result.tools.some((x) => x.name === "recusou_skill"), false);
+    const res = await s0.chamar("recusou_skill", { tarefa: "fechar o mês", conversa: CONV_ANA, sessao: SESSAO_UUID });
+    assert.equal(res.erro, true);
+    assert.equal(memoriaDe(off.r, "ana"), "");
+  } finally { s0.fechar(); }
+  const on = await raizComBanco(t);
+  ligarGuardarSkill(on.r);
+  const s1 = servidor(on.r, "ana", on.env);
+  try {
+    await s1.pedir("initialize", {});
+    const tool = (await s1.pedir("tools/list")).result.tools.find((x) => x.name === "recusou_skill");
+    assert.ok(tool);
+    assert.deepEqual(tool.inputSchema.required, ["tarefa"]);
+    assert.deepEqual(Object.keys(tool.inputSchema.properties), ["tarefa"]);
+  } finally { s1.fechar(); }
+});
+
+test("MCP recusou_skill: anota na memória da pessoa sem parênteses e não mexe em nenhuma proposta", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  ligarGuardarSkill(r);
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: {}, bia: {}, chefe: { dono: true } }));
+  const minha = await proporSkill(r, skillCom("enviar-orcamento", { pessoa: "ana", conversa: CONV_ANA, sessao: SESSAO_UUID }));
+  const telegram = await proporSkill(r, skillCom("outra-skill", { pessoa: "ana", conversa: "agent:ana:telegram:direct:5" }));
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("recusou_skill", { tarefa: "fechar o mês (do cliente).", conversa: CONV_ANA, sessao: SESSAO_UUID });
+    assert.equal(res.erro, false, res.texto);
+    assert.equal(res.texto, "Anotei que você não quer skill para: fechar o mês do cliente.");
+    assert.match(memoriaDe(r, "ana"), /Não quer guardar como skill: fechar o mês do cliente/);
+    assert.equal(memoriaDe(r, "bia"), "");
+    const todas = [...(await filaDe(r).daConversa({ conversa: CONV_ANA, sessao: SESSAO_UUID })), ...(await filaDe(r).daConversa({ conversa: "agent:ana:telegram:direct:5" }))];
+    assert.equal(todas.find((p) => p.id === minha.id).estado, "pendente");
+    assert.equal(todas.find((p) => p.id === telegram.id).estado, "pendente");
+  } finally { s.fechar(); }
+});
+
+test("MCP recusou_skill: sem conversa válida (ausente, de outra pessoa, mal formada, sessão errada) devolve erro e não grava", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  ligarGuardarSkill(r);
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: {}, bia: {}, chefe: { dono: true } }));
+  const deAna = await proporSkill(r, skillCom("enviar-orcamento", { pessoa: "ana", conversa: CONV_ANA, sessao: SESSAO_UUID }));
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    for (const extra of [{}, { conversa: null }, { conversa: "agent:bia:explicit:c9", sessao: "c9" }, { conversa: { x: 1 } }, { conversa: CONV_ANA, sessao: "outra" }, { conversa: CONV_ANA, sessao: "11111111-2222-3333-4444-666666666666" }, { conversa: `agent:ana:explicit:${"a".repeat(300)}` }]) {
+      const res = await s.chamar("recusou_skill", { tarefa: "tarefa x", ...extra });
+      assert.equal(res.erro, true, JSON.stringify(extra));
+    }
+    assert.equal(memoriaDe(r, "ana"), "");
+    assert.equal(memoriaDe(r, "bia"), "");
+    assert.equal((await filaDe(r).daConversa({ conversa: CONV_ANA, sessao: SESSAO_UUID })).find((p) => p.id === deAna.id).estado, "pendente");
+  } finally { s.fechar(); }
+});
+
+test("MCP recusou_skill: recusa recente pelo recusar não duplica; recusa antiga no mesmo chat do Telegram não impede a linha", { skip: semBanco }, async (t) => {
+  const TG = "agent:ana:telegram:direct:5";
+  for (const [nome, atras, linhas] of [["recente", 0, 1], ["antiga", 2 * 3600e3, 2]]) {
+    const { r, env } = await raizComBanco(t);
+    ligarGuardarSkill(r);
+    writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
+    const p = await proporSkill(r, skillCom("enviar-orcamento", { pessoa: "ana", conversa: TG }));
+    await recusar(r, p.id, { por: "ana", motivo: "recusada na conversa", agora: Date.now() - atras });
+    assert.match(memoriaDe(r, "ana"), /Não quer guardar como skill: enviar-orcamento \(pedido\)/, nome);
+    const s = servidor(r, "ana", env);
+    try {
+      await s.pedir("initialize", {});
+      const res = await s.chamar("recusou_skill", { tarefa: "orçamento de cliente", conversa: TG });
+      assert.equal(res.erro, false, res.texto);
+      assert.equal(memoriaDe(r, "ana").split("\n").filter((l) => l.includes("Não quer guardar como skill")).length, linhas, nome);
+    } finally { s.fechar(); }
+  }
+});
+
+test("recusar pelo botão do cartão (motivo da conversa, painel) anota uma linha só, e a tool depois dele não duplica", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  ligarGuardarSkill(r);
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
+  const p = await proporSkill(r, skillCom("enviar-orcamento", { pessoa: "ana", conversa: CONV_ANA, sessao: SESSAO_UUID }));
+  await recusar(r, p.id, { por: "ana", motivo: "recusada na conversa" });
+  const linhas = () => memoriaDe(r, "ana").split("\n").filter((l) => l.includes("Não quer guardar como skill"));
+  assert.equal(linhas().length, 1);
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("recusou_skill", { tarefa: "orçamento de cliente", conversa: CONV_ANA, sessao: SESSAO_UUID });
+    assert.equal(res.erro, false, res.texto);
+    assert.equal(linhas().length, 1);
   } finally { s.fechar(); }
 });
 

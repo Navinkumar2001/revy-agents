@@ -10,6 +10,7 @@ test("rótulos: tools conhecidas em português comum, desconhecida vira Trabalha
   assert.equal(rotuloDaTool("brain_gustavo__ler"), "Lendo as anotações");
   assert.equal(rotuloDaTool("brain__propor"), "Anotando");
   assert.equal(rotuloDaTool("brain_gustavo__propor_skill"), "Propondo uma skill");
+  assert.equal(rotuloDaTool("brain_ana__recusou_skill"), "Anotando que não quer a skill");
   assert.equal(rotuloDaTool("brain_gustavo__gerar_arquivo"), "Gerando o arquivo");
   assert.equal(rotuloDaTool("brain_gustavo__rodar"), "Rodando um comando");
   assert.equal(rotuloDaTool("brain_gustavo__crons"), "Olhando os lembretes");

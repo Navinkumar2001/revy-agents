@@ -2,7 +2,7 @@
 // nunca do modelo, e a proposta fica pendente para aprovar ali. A fonte do "sim" (no fim) lê a fila e chama brain.mjs; o resto é puro.
 import { pessoaDaEntrada } from "../agente/agentes.mjs";
 
-const PROPOR_SKILL_RE = /^brain_[a-z0-9-]+__propor_skill$/;
+export const PROPOR_SKILL_RE = /^brain_[a-z0-9-]+__(?:propor_skill|recusou_skill)$/;
 const TELEGRAM_RE = /^agent:([a-z0-9-]+(?:--[a-z0-9-]+)?):telegram:direct:\d+$/;
 const PAINEL_RE = /^agent:([a-z0-9-]+(?:--[a-z0-9-]+)?):explicit:[A-Za-z0-9_.-]+$/;
 const SESSAO_RE = /^[0-9a-f-]{36}$/i;
@@ -37,7 +37,7 @@ export const sessaoValida = (sessao) => sessao == null || (typeof sessao === "st
 
 export function textoDaPropostaNaConversa(p, { dono }) {
   return dono
-    ? `Proposta ${p.id} da skill ${p.nome} pronta: a pessoa vê o texto inteiro e pode aprovar aqui na conversa. Nada foi gravado ainda. Para ajustar, chame propor_skill de novo com o mesmo nome.`
+    ? `Proposta ${p.id} da skill ${p.nome} pronta: a pessoa vê o texto inteiro e pode aprovar aqui na conversa. Nada foi gravado ainda. Para ajustar, chame propor_skill de novo com o mesmo nome. Para recusar: no painel, o botão "Não guardar" do cartão; no Telegram, a pessoa responde "não".`
     : `Proposta ${p.id} da skill ${p.nome} enviada ao dono para aprovação; a pessoa vê o texto aqui na conversa. Nada foi gravado ainda.`;
 }
 
@@ -92,7 +92,7 @@ export function fonteDeSkills({ raiz, entrada, chave, agora, relogio = () => ago
         } catch (e) {
           return { resposta: `Não guardei a skill ${nome}: ${linhaLimpa(e?.message, 160)}` };
         }
-        return { resposta: `Não guardei a skill ${nome}.` };
+        return { resposta: `Não guardei a skill ${nome}. Não vou oferecer de novo algo parecido.` };
       }
       // Resumo que talvez nunca chegou à pessoa: o "sim" mostra o resumo e não grava; quem grava é o próximo "sim".
       if (!vista(p.id)) { marcarVista(p.id); return { resposta: resumoDaSkill(p, { podeAprovar: true }) }; }

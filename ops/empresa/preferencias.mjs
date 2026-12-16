@@ -83,6 +83,44 @@ export function aprender({ raiz, pessoa, entrada, texto, vale, agora = Date.now(
   return `${FRASE_ANOTEI(limpo)}\nSe a conversa não mostrar os passos (Telegram, WhatsApp), termine a resposta com uma linha só: ${FRASE_ANOTEI(limpo)}`;
 }
 
+// Controle, quebras de linha, direção do texto e invisíveis: o texto vem do modelo (nome/quando da skill) e vai para uma
+// linha de MEMORY.md, onde uma segunda linha "- data: fato" seria memória forjada.
+const SUJEIRA = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/gu;
+export const PREFIXO_RECUSA_SKILL = "Não quer guardar como skill: ";
+
+// A pessoa recusou uma skill proposta na conversa: vira uma linha na memória dela, para o agente não oferecer de novo algo
+// parecido. Não depende da chave "Aprende com você" (a pessoa disse "não" com as próprias mãos). Nunca lança: falha vira null.
+export function anotarRecusaDeSkill({ raiz, pessoa, texto, agora = Date.now() }) {
+  try {
+    if (typeof pessoa !== "string" || !/^[a-z][a-z0-9-]*$/.test(pessoa) || [PERFIL_REFLEXAO, PESSOA_COLETA].includes(pessoa)) return null;
+    if (!lerPessoas(raiz)[pessoa]) return null;
+    const corpo = String(texto ?? "").replace(SUJEIRA, " ").replace(/\s+/g, " ").trim();
+    if (!corpo) return null;
+    let limpo = Array.from(PREFIXO_RECUSA_SKILL + corpo).slice(0, MAX_LETRAS).join("").trim();
+    // Sufixo "(via @x)" ou "(conf. D)" viraria metadado em lerFato: o ponto final desfaz isso. Se ainda mudar, não grava.
+    const comoFato = (t) => lerFato(escreverFato({ data: "2000-01-01", tipo: "nota", ate: null, fonte: null, link: null, conferido: true, substituido: null, resolvido: null, texto: t, autor: null, conf: null }))?.texto;
+    if (comoFato(limpo) !== limpo) limpo = Array.from(limpo).slice(0, MAX_LETRAS - 1).join("").trimEnd() + ".";
+    if (comoFato(limpo) !== limpo) return null;
+    if (acharSegredos(limpo).length) return null;
+    const rel = arquivoDaMemoria(pessoa, REVY, "geral");
+    if (!semAtalho(raiz, rel)) return null;
+    const abs = join(raiz, rel);
+    if (existsSync(abs) && !lstatSync(abs).isFile()) return null;
+    const linhas = linhasDe(raiz, rel);
+    const vivos = vivas(linhas);
+    if (vivos.some((f) => chave(f.texto) === chave(limpo))) return limpo;
+    // No máximo 3 recusas por dia: um modelo induzido não enche a memória com tarefas inventadas.
+    const hoje = diaDe(agora);
+    if (vivos.filter((f) => f.data === hoje && f.texto.startsWith(PREFIXO_RECUSA_SKILL)).length >= 3) return null;
+    if (vivos.length >= MAX_VIVAS) return null;
+    const base = existsSync(abs) ? linhas.slice() : [...CABECALHO.trimEnd().split("\n"), ""];
+    while (existsSync(abs) && base.at(-1) === "") base.pop();
+    base.push(escreverFato({ data: diaDe(agora), tipo: "nota", ate: null, fonte: null, link: null, conferido: true, substituido: null, resolvido: null, texto: limpo, autor: null, conf: null }));
+    gravarAtomico(abs, base.join("\n") + "\n");
+    return limpo;
+  } catch { return null; }
+}
+
 // Gancho before_tool_call: a entrada vem do contexto do gateway, nunca do modelo. Apaga o que o modelo mandou.
 export function paramsComEntrada({ toolName, params }, ctx) {
   if (!/^brain_[a-z0-9-]+__aprender$/.test(toolName ?? "")) return undefined;
