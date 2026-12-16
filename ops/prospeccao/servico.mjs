@@ -68,7 +68,7 @@ export function criarServico({
       respostas = criarRespostas({ banco, raiz, agora, base, dizer, telegram, donoDe, ...(silencioMs === undefined ? {} : { silencioMs }), configDe: (agente) => lerAgentes(raiz)[agente]?.prospeccao });
       despacho = criarDespacho({
         despertar: (agente) => { respostas?.acordar(agente); },
-        banco, raiz, ocupados, reconferir, conferirDe: (a) => chegada.aoChegar(a), agora, pastaDePrints, sessaoDe: (agente) => sessoes.get(agente) ?? null, guardaDe: (agente) => guardas.get(agente) ?? null,
+        banco, raiz, base, telegram, donoDe, ocupados, reconferir, conferirDe: (a) => chegada.aoChegar(a), agora, pastaDePrints, sessaoDe: (agente) => sessoes.get(agente) ?? null, guardaDe: (agente) => guardas.get(agente) ?? null,
         ...(esperaAckMs === undefined ? {} : { esperaAckMs }), ...(liberado === undefined ? {} : { liberado }),
       });
       await despacho.recuperar();

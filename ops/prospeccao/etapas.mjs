@@ -157,6 +157,12 @@ export function esperarDono(lead, tipo, agora, motivo) {
   lead.aguardandoDono = { tipo, desde: new Date(agora).toISOString(), ...(motivo ? { motivo: String(motivo).slice(0, 300) } : {}) };
 }
 
+/** Quem respondeu à abertura: uma pessoa ou a resposta automática do comércio. */
+export function respostaDe(lead, quem) {
+  if (quem !== "gente" && quem !== "automatica") throw falha("entrada-invalida", "quem: gente|automatica");
+  lead.respostaDe = quem;
+}
+
 function validarMensagens(mensagens) {
   if (!Array.isArray(mensagens) || mensagens.some((m) => !m || !["eu", "ela"].includes(m.de))) {
     throw falha("entrada-invalida", 'esperado [{de:"eu"|"ela", texto}]');

@@ -331,3 +331,36 @@ test("recusa 'ela escreveu de novo': o lead volta ao despertador e a rodada é a
   assert.ok(despertador.pendentes[conversa.jid]);
   assert.deepEqual(acordadas, ["vendas"]);
 });
+
+test("N9: resposta com chave PIX posta à mão na fila é barrada, nada sai e o lead vai para Esperando você", comBanco, async (t) => {
+  const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO });
+  const avisosTelegram = [];
+  const lead = await c.novoLead({ etapa: "respondeu", nomeExibicao: "Zuki", abordadaEm: new Date(DIA - 3_600_000).toISOString(), ultimaDelaEm: new Date(DIA - 60_000).toISOString() });
+  await c.conversaDe(lead, [{ deMim: false, texto: "oi", ts: DIA - 60_000 }]);
+  const envio = await enfileirar(c.banco, { agente: "vendas", canal: "whatsapp", lead, tipo: "resposta", texto: "Segue a chave pix: 51999990001", ateMensagem: DIA - 60_000 });
+  const { despacho } = { despacho: criarDespacho({
+    banco: c.banco, raiz: "/nao-usada", sessaoDe: async () => c.sessao, guardaDe: () => c.guarda, ocupados: c.chegada.ocupados, agora: () => c.ctx.relogio, sortear: () => 0,
+    liberado: true, configDe: () => ({ ...PROSPECCAO_PADRAO, ensaio: SEM_ENSAIO }), donoDe: () => "ana", telegram: async (a) => { avisosTelegram.push(a); }, base: "https://p.test",
+  }) };
+  assert.equal(await despacho.tique("vendas"), "recusado");
+  assert.equal(c.ctx.mandadas.length, 0);
+  const e = await c.estadoDe(envio);
+  assert.deepEqual([e.estado, e.motivo], ["recusado", "pix"]);
+  const l = await lerLead(c.banco, lead);
+  assert.equal(l.aguardandoDono.tipo, "interesse");
+  assert.deepEqual((await listarAvisos(c.banco)).map((a) => a.tipo), ["esperando"]);
+  assert.equal(avisosTelegram.length, 1);
+  assert.equal(avisosTelegram[0].texto, "Zuki quer falar de pagamento. Está esperando você.");
+  assert.ok(!JSON.stringify(avisosTelegram).includes("51999990001"));
+});
+
+test("N9: pendência de ensaio aprovada com PIX no texto também é barrada", comBanco, async (t) => {
+  const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO });
+  const lead = await c.novoLead({ etapa: "respondeu", abordadaEm: new Date(DIA - 3_600_000).toISOString(), ultimaDelaEm: new Date(DIA - 60_000).toISOString() });
+  await c.conversaDe(lead, [{ deMim: false, texto: "oi", ts: DIA - 60_000 }]);
+  const envio = await enfileirar(c.banco, { agente: "vendas", canal: "whatsapp", lead, tipo: "resposta", texto: "manda o comprovante depois", ateMensagem: DIA - 60_000 });
+  await marcarEnvio(c.banco, envio, { aprovado: true });
+  assert.equal(await c.despacho.tique("vendas"), "recusado");
+  assert.equal(c.ctx.mandadas.length, 0);
+  assert.ok((await lerLead(c.banco, lead)).aguardandoDono);
+});

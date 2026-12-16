@@ -7,14 +7,16 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { lerAgentes } from "../agente/agentes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
-import { avisar } from "./avisos.mjs";
+import { donoDe as donoDaInstalacao, lerPessoas } from "../pessoas/pessoa.mjs";
+import { avisar, avisarNoTelegram } from "./avisos.mjs";
+import { barrarTexto } from "./barreira.mjs";
 import { nomeSeguro } from "./chegada.mjs";
 import { pastaDaProspeccao } from "./config.mjs";
 import { lerControle, mudarControle } from "./controle.mjs";
-import { chegouNoBanco } from "./despertador.mjs";
+import { chegouNoBanco, respondidaNoBanco } from "./despertador.mjs";
 import { ENVIO_LIBERADO, destino, liberar } from "./envio.mjs";
-import { marcarEnvio, proximoNaFila } from "./envios.mjs";
-import { falha, registrar } from "./etapas.mjs";
+import { cancelarDoLead, marcarEnvio, proximoNaFila } from "./envios.mjs";
+import { esperarDono, falha, registrar } from "./etapas.mjs";
 import { lerLead, mudarLead } from "./leads.mjs";
 import { render } from "./modelos.mjs";
 import { lerListas, lerNicho } from "./nichos.mjs";
@@ -49,7 +51,8 @@ function modeloPadrao(chave) {
  */
 export function criarDespacho({
   banco, raiz, sessaoDe, guardaDe = () => null, ocupados = new Set(), reconferir = new Set(), conferirDe = async () => {}, agora = Date.now, sortear = Math.random,
-  liberado = ENVIO_LIBERADO, esperaAckMs = 20_000, despertar = () => {},
+  liberado = ENVIO_LIBERADO, esperaAckMs = 20_000, despertar = () => {}, base = "",
+  telegram = (aviso) => avisarNoTelegram({ raiz, ...aviso }), donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
   configDe = (agente) => lerAgentes(raiz)[agente]?.prospeccao,
   pastaDePrints = (agente) => join(pastaDaProspeccao(lerCliente(raiz), homedir(), agente), "prints"),
 }) {
@@ -122,6 +125,23 @@ export function criarDespacho({
       if (await chegouNoBanco(banco, { agente, lead: lead.id, agora: agora() })) despertar(agente);
     }
     return "recusado";
+  }
+
+  // Texto de resposta ou segunda com PIX ou dados de pagamento (a tool barra antes; aqui pega o que foi posto à mão ou aprovado no ensaio):
+  // nada sai, o lead vai para "Esperando você" e o dono é avisado (sino e Telegram, só com o nome limpo).
+  async function barrado(agente, envio, lead) {
+    const resultado = await recusar(agente, envio, lead, "pix");
+    if (lead.etapa === "perdido" || lead.assumida) return resultado;
+    if (!lead.aguardandoDono) await mudarLead(banco, lead.id, (l) => { esperarDono(l, "interesse", agora(), "pagamento"); });
+    await cancelarDoLead(banco, lead.id, "passou ao dono");
+    await respondidaNoBanco(banco, { agente, lead: lead.id, ts: envio.ateMensagem ?? Infinity });
+    const { novo } = await avisar(banco, { agente, lead: lead.id, tipo: "esperando", agora: agoraData() });
+    const dono = novo ? await Promise.resolve(donoDe(agente)).catch(() => null) : null;
+    if (dono) {
+      const nome = nomeSeguro(lead, await lerListas(banco, agente)) ?? "O lead";
+      await Promise.resolve(telegram({ agente, dono, texto: `${nome} quer falar de pagamento. Está esperando você.`, link: `${base}/prospeccao?agente=${encodeURIComponent(agente)}&lead=${lead.id}` })).catch(() => {});
+    }
+    return resultado;
   }
 
   async function esperar(envio, ate) {
@@ -229,6 +249,7 @@ export function criarDespacho({
     let t, decisao;
     try {
       t = await texto(agente, envio, { lead, nicho, listas, controle });
+      if (rapido && barrarTexto(t.texto)) return { resultado: await barrado(agente, envio, lead), rapido };
       const espera = FRIOS.includes(envio.tipo) ? proximoFrio.get(agente) : undefined;
       if (espera > agora()) return { resultado: await esperar(envio, new Date(espera)) };
       decisao = liberar({
