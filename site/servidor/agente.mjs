@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { lerPessoas, textoDaResposta } from '../../ops/pessoas/pessoa.mjs';
-import { CONECTE_UM_MODELO, MODELOS, provedoresConectados } from '../../ops/agente/modelo.mjs';
+import { CONECTE_UM_MODELO, MODELOS, janelaAteCompactar, provedoresConectados } from '../../ops/agente/modelo.mjs';
 import { registrarErro } from '../../ops/comum/erros.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { acharBash } from '../../ops/operacao/servico.mjs';
@@ -126,7 +126,7 @@ export function usoDoTurno(json, janelaPadrao = null) {
   const meta = json?.result?.meta?.agentMeta ?? {};
   const n = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
   const contexto = n(meta.promptTokens), lido = n(meta.lastCallUsage?.cacheRead);
-  const janela = n(meta.contextBudgetStatus?.contextTokenBudget) ?? n(meta.contextTokens) ?? n(janelaPadrao);
+  const janela = janelaAteCompactar(n(meta.contextBudgetStatus?.contextTokenBudget) ?? n(meta.contextTokens) ?? n(janelaPadrao));
   return { contexto, janela, cache: contexto && lido !== null ? Math.min(1, lido / contexto) : null };
 }
 

@@ -3,6 +3,9 @@
 // usoDoTurno) ou da cópia do Telegram (ops/canal/historico.mjs) e fica na mensagem do histórico.
 export const ALERTA = 0.6, CRITICO = 0.85;
 const MAX_TOKENS = 10_000_000;
+// Onde toda conversa compacta (JANELA_DE_COMPACTACAO em ops/agente/modelo.mjs; o navegador não importa de ops/). A barra mede
+// até aqui, não até a janela do modelo: resposta antiga gravada com "de 1.000 mil" também passa a mostrar 400 mil.
+export const COMPACTA_EM = 400000;
 
 export const usd = v => `US$ ${Number(v).toLocaleString('pt-BR', { minimumFractionDigits: v < 0.01 && v > 0 ? 4 : 2, maximumFractionDigits: v < 0.01 && v > 0 ? 4 : 2 })}`;
 // 42000 -> "42 mil"; abaixo de 10 mil, uma casa ("1,5 mil").
@@ -12,7 +15,7 @@ export const mil = n => n < 1000 ? String(n) : `${(n < 10000 ? Math.round(n / 10
 export function usoValido(m) {
   const u = m?.uso;
   if (!u || typeof u !== 'object' || Array.isArray(u) || !Number.isInteger(u.contexto) || u.contexto < 0 || u.contexto > MAX_TOKENS) return {};
-  const janela = Number.isInteger(u.janela) && u.janela > 0 && u.janela <= MAX_TOKENS ? u.janela : null;
+  const janela = Number.isInteger(u.janela) && u.janela > 0 && u.janela <= MAX_TOKENS ? Math.min(u.janela, COMPACTA_EM) : null;
   const cache = Number.isFinite(u.cache) && u.cache >= 0 && u.cache <= 1 ? u.cache : null;
   return { uso: { contexto: u.contexto, janela, cache } };
 }

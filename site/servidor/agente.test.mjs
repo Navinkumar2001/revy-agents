@@ -459,6 +459,8 @@ test('números do turno para a barra de contexto: lidos do JSON do gateway e dev
  assert.deepEqual(usoDoTurno({ result: { meta: { agentMeta: { promptTokens: 42000 } } } }, 400000), { contexto: 42000, janela: 400000, cache: null });
  // A janela que veio do gateway vence a declarada.
  assert.deepEqual(usoDoTurno({ result: { meta: { agentMeta: { promptTokens: 10, contextTokens: 200000 } } } }, 400000), { contexto: 10, janela: 200000, cache: null });
+ // A barra mede até a compactação: janela maior que 400 mil aparece como 400 mil.
+ assert.deepEqual(usoDoTurno({ result: { meta: { agentMeta: { promptTokens: 10, contextTokens: 1000000 } } } }), { contexto: 10, janela: 400000, cache: null });
  assert.deepEqual(usoDoTurno({}), { contexto: null, janela: null, cache: null });
  assert.deepEqual(usoDoTurno({ result: { meta: { agentMeta: { promptTokens: -1, lastCallUsage: { cacheRead: 'x' } } } } }), { contexto: null, janela: null, cache: null });
  const raiz = await fixture(t); await writeFile(join(raiz, '.env'), 'x');

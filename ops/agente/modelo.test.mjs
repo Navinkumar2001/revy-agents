@@ -94,12 +94,12 @@ test('o seletor da conversa mostra só modelos (DeepSeek, Ember, Claude), sem Mi
   assert.deepEqual(opcoesDaConversa({ OPENCODE_API_KEY: 'x' }, {}).map((m) => m.nome), ['DeepSeek', 'Ember']);
 });
 
-test('Ember: id num lugar só, no catálogo do gateway como modelo próprio com janela de 1M e só o esforço máximo', async () => {
+test('Ember: id num lugar só, no catálogo do gateway como modelo próprio com janela de 400 mil (compacta lá) e só o esforço máximo', async () => {
   const { EMBER_ID, MODELOS, PROVEDOR_CLAUDE_CODE_EMBER } = await import('./modelo.mjs');
   assert.equal(PROVEDOR_CLAUDE_CODE_EMBER.modelo, EMBER_ID);
-  assert.equal(MODELOS.find(m => m.ref === `opencode-go/${EMBER_ID}`).contexto, 1000000);
+  assert.equal(MODELOS.find(m => m.ref === `opencode-go/${EMBER_ID}`).contexto, 400000);
   const ember = CATALOGO_MODELOS.providers['opencode-go'].models.find(m => m.id === EMBER_ID);
-  assert.equal(ember.contextWindow, 1000000);
+  assert.equal(ember.contextWindow, 400000);
   assert.deepEqual(ember.compat.supportedReasoningEfforts, ['max']);
   assert.doesNotThrow(() => validarModelo({ primary: `opencode-go/${EMBER_ID}`, fallbacks: [], thinking: { [`opencode-go/${EMBER_ID}`]: 'max' } }));
 });
@@ -167,4 +167,13 @@ test("credencial do primário: ok, nenhuma (o gateway sobe) ou falta a variável
   salvarModelo(raiz, { primary: 'anthropic/claude-sonnet-5-5', fallbacks: [] });
   assert.deepEqual(credencialDoPrimario(raiz, { OPENCODE_API_KEY: 'x' }), { estado: 'falta', variavel: 'ANTHROPIC_API_KEY' });
   assert.deepEqual(credencialDoPrimario(raiz, { CLAUDE_API_KEY: 'x' }), { estado: 'ok' });
+});
+
+// O OpenClaw compacta perto do `contexto` declarado: nenhum modelo do catálogo passa do ponto único de compactação.
+test('catálogo do OpenClaw: nenhuma janela declarada passa de JANELA_DE_COMPACTACAO (400 mil)', async () => {
+  const { JANELA_DE_COMPACTACAO, MODELOS, janelaAteCompactar } = await import('./modelo.mjs');
+  assert.equal(JANELA_DE_COMPACTACAO, 400000);
+  for (const m of MODELOS) assert.ok(m.contexto <= JANELA_DE_COMPACTACAO, m.ref);
+  for (const p of Object.values(CATALOGO_MODELOS.providers)) for (const m of p.models) assert.ok(m.contextWindow <= JANELA_DE_COMPACTACAO, m.id);
+  assert.deepEqual([janelaAteCompactar(1000000), janelaAteCompactar(200000), janelaAteCompactar(null), janelaAteCompactar(0)], [400000, 200000, null, null]);
 });
