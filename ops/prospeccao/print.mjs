@@ -72,6 +72,13 @@ export function moldeDe(raiz, nome) {
   return pastaReal;
 }
 
+/** Os nomes dos moldes que passam por `moldeDe`, em ordem. Sem a pasta de moldes: lista vazia. */
+export function moldesDisponiveis(raiz) {
+  let nomes;
+  try { nomes = readdirSync(join(raiz, "config", "prospeccao", "moldes")); } catch { return []; }
+  return nomes.filter((n) => { try { moldeDe(raiz, n); return true; } catch { return false; } }).sort();
+}
+
 export function lerMolde(pasta) {
   const m = JSON.parse(readFileSync(join(pasta, "molde.json"), "utf8"));
   return { nomes: Array.isArray(m.nomes) ? m.nomes.map(String) : [], cidadeMolde: String(m.cidadeMolde ?? "") };

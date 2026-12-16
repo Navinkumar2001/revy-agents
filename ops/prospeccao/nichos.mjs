@@ -1,12 +1,13 @@
 // Nichos e listas do agente. O nicho é dado (regex, buscas, trechos), nunca código; o servidor valida e limita ao salvar.
 // Toda função recebe primeiro qualquer `{ consultar }`. Rascunho (proposto pelo agente) não vale até a pendência ser aprovada.
 import { erro } from "../comum/util.mjs";
+import { moldeDe } from "./print.mjs";
 
 const SLUG = /^[a-z][a-z0-9-]{1,39}$/;
 const ESTADOS = ["rascunho", "ativo", "pausado"];
 const ALVOS = ["sem-site", "site-fraco"];
 const TRECHOS = ["publico", "busca", "concorrente", "pedidoQueSePerde"];
-const CAMPOS = ["slug", "nome", "canal", "buscas", "cidades", "profundidade", "entra", "corta", "alvo", "notaMin", "avaliacoesMin", "exigeCelular", "preco", "trechos", "link"];
+const CAMPOS = ["slug", "nome", "canal", "buscas", "cidades", "profundidade", "entra", "corta", "alvo", "notaMin", "avaliacoesMin", "exigeCelular", "preco", "trechos", "link", "molde", "previa"];
 
 export const LISTAS_PADRAO = Object.freeze({ franquias: [], regiao: [], cidades: [], ignorar: [], persona: null });
 
@@ -66,7 +67,10 @@ function cidades(campo, lista) {
   return lista.map(({ nome, lat, lon }) => ({ nome, lat, lon }));
 }
 
-export function validarNicho(dados) {
+const NOME_DO_MOLDE = /^[a-z0-9-]{1,40}$/;
+
+// `raiz` (quando vem) confere que a pasta do molde existe e é confiável (moldeDe); sem ela só o formato do nome.
+export function validarNicho(dados, { raiz } = {}) {
   if (!objeto(dados)) throw erro(400, "O nicho deve ser um objeto.");
   for (const k of Object.keys(dados)) if (!CAMPOS.includes(k)) throw erro(400, `O nicho tem um campo desconhecido: ${k}.`);
   if (typeof dados.slug !== "string" || !SLUG.test(dados.slug)) throw erro(400, "O campo slug deve ter de 2 a 40 letras minúsculas, números ou hífen, começando por letra.");
@@ -110,6 +114,16 @@ export function validarNicho(dados) {
   const link = dados.link ?? null;
   if (link !== null && !(texto(link, 200) && /^https:\/\/\S+$/.test(link))) throw erro(400, "O campo link deve começar com https:// e ter até 200 caracteres, ou ficar vazio.");
   n.link = link;
+  const molde = dados.molde ?? null;
+  if (molde !== null) {
+    if (typeof molde !== "string" || !NOME_DO_MOLDE.test(molde)) throw erro(400, "O molde deve ser o nome de um dos moldes disponíveis.");
+    if (raiz) { try { moldeDe(raiz, molde); } catch { throw erro(400, "Esse molde não existe."); } }
+  }
+  n.molde = molde;
+  const previa = dados.previa ?? "nada";
+  if (!["nada", "print"].includes(previa)) throw erro(400, "O campo previa deve ser nada ou print.");
+  if (previa === "print" && molde === null) throw erro(400, "Escolha um molde para a prévia.");
+  n.previa = previa;
   return n;
 }
 
@@ -121,9 +135,9 @@ export function compilar(nicho) {
 const gravado = (l) => !l ? null : { ...l.dados, id: Number(l.id), agente: l.agente, slug: l.slug, nome: l.nome, estado: l.estado, versao: l.versao, atualizado: l.atualizado.toISOString() };
 
 // Upsert por (agente, slug), versão +1. Um rascunho nunca rebaixa um nicho que já vale (409).
-export async function salvarNicho(banco, { agente, nicho, estado = "rascunho" }) {
+export async function salvarNicho(banco, { agente, nicho, estado = "rascunho", raiz }) {
   if (!ESTADOS.includes(estado)) throw erro(400, "O estado do nicho deve ser rascunho, ativo ou pausado.");
-  const n = validarNicho(nicho);
+  const n = validarNicho(nicho, { raiz });
   const { rows } = await banco.consultar(
     `insert into prospeccao_nichos (agente, slug, nome, estado, dados) values ($1, $2, $3, $4, $5)
      on conflict (agente, slug) do update set nome = excluded.nome, estado = excluded.estado, dados = excluded.dados,

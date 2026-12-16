@@ -1,6 +1,7 @@
 // Rotas do painel para o agente de Prospecção (/api/prospeccao/<agente>/*): o Quadro de leads, a Busca e o Configurar. Só montam as
 // respostas: as regras ficam em ops/prospeccao/. Cada função devolve o corpo JSON ou lança erro(status, mensagem); o
 // server.mjs cuida de dono, CSRF e origem, e do 404 com o módulo desligado. O telefone do lead não sai daqui.
+import { readFileSync } from "node:fs";
 import { lerAgentes, slugDoNome, tipoDoAgente } from "../../ops/agente/agentes.mjs";
 import { erro } from "../../ops/comum/util.mjs";
 import { listarAvisos, marcarVisto, textoDoAviso } from "../../ops/prospeccao/avisos.mjs";
@@ -18,6 +19,8 @@ import { conferirToken } from "../../ops/prospeccao/rodadas.mjs";
 import { CHAVES_DE_TEXTO, lerTexto, listarTextos, novaVersao } from "../../ops/prospeccao/textos.mjs";
 import { chamarServico, pastaDoServico } from "../../ops/prospeccao/servico-comum.mjs";
 import { PERFIL_DO_TIPO, criarTools } from "../../ops/prospeccao/tools.mjs";
+import { moldesDisponiveis } from "../../ops/prospeccao/print.mjs";
+import { criarPrints } from "../../ops/prospeccao/prints.mjs";
 import { criarConexaoProspeccao } from "./prospeccao-conexao.mjs";
 
 // /api/prospeccao/<agente>/<ação>; a ação pode ter barra ("lead/assumir").
@@ -25,7 +28,7 @@ const CAMINHO = /^\/api\/prospeccao\/([^/]+)\/(.+)$/;
 const partes = (caminho) => { const [, agente, acao] = CAMINHO.exec(caminho) ?? []; return { agente, acao }; };
 
 // As ações que escrevem, na lista de POST do server.mjs. Toda chave de `escritas` (abaixo) entra aqui.
-const ACOES_POST = Object.freeze(["lead/assumir", "lead/cliente", "lead/entregue", "lead/perdido", "lead/devolver", "devolver-em-lote", "buscar", "nicho", "listas", "texto", "conectar", "desconectar", "controle"]);
+const ACOES_POST = Object.freeze(["lead/assumir", "lead/cliente", "lead/entregue", "lead/perdido", "lead/devolver", "devolver-em-lote", "buscar", "nicho", "listas", "texto", "conectar", "desconectar", "controle", "previa"]);
 // As pendências e os avisos do sino valem para todos os agentes de prospecção; casam antes das rotas por agente.
 const ROTA_PENDENCIAS = "/api/prospeccao/pendencias", ROTA_DECIDIR = "/api/prospeccao/pendencias/decidir";
 const ROTA_AVISOS = "/api/prospeccao/avisos", ROTA_VISTO = "/api/prospeccao/avisos/visto";
@@ -95,6 +98,8 @@ function versaoDoTexto(v) {
 export function criarRotasProspeccao({
   raiz, banco, buscas, agora = () => Date.now(), avisar = null, liberado = ENVIO_LIBERADO, paraSvg = null,
   conexao = criarConexaoProspeccao({ raiz, paraSvg }),
+  // O print de amostra da seção Prévia; os testes põem um `gerarPrint` falso.
+  prints = criarPrints({ banco, raiz }),
   // Depois de uma decisão que libera envio, o serviço despacha já. Serviço parado: em silêncio, o relógio dele pega depois.
   acordar = async (agente) => { try { await chamarServico(pastaDoServico(raiz), "/acordar", { agente }, { prazoMs: 3000 }); } catch { /* sem serviço */ } },
 }) {
@@ -145,6 +150,16 @@ export function criarRotasProspeccao({
       return { svg };
     },
     async controle(agente) { return estadoDoControle(agente); },
+    // O print de amostra do molde do nicho ("Loja Exemplo", 4,8, 120 avaliações, a 1ª cidade), guardado por molde.
+    async "previa/amostra"(agente, consulta) {
+      const nicho = await lerNicho(banco, agente, consulta.get("nicho") ?? "");
+      if (!nicho) throw erro(404, "Esse nicho não existe.");
+      if (!nicho.molde) throw erro(404, "Esse nicho não tem molde.");
+      let arquivo;
+      try { arquivo = await prints.amostra({ agente, molde: nicho.molde, cidade: nicho.cidades?.[0]?.nome }); } catch { arquivo = null; }
+      if (!arquivo) throw erro(404, "Não deu para gerar o print de amostra agora.");
+      return { png: readFileSync(arquivo) };
+    },
     async leads(agente, consulta) {
       const nicho = consulta.get("nicho") || undefined, canal = consulta.get("canal") || undefined;
       if (canal && !CANAIS.includes(canal)) throw erro(400, "Canal desconhecido.");
@@ -169,7 +184,7 @@ export function criarRotasProspeccao({
     },
     async config(agente) {
       const [nichos, listas, textos] = await Promise.all([listarNichos(banco, agente), lerListas(banco, agente), listarTextos(banco, agente)]);
-      return { nichos: nichos.map(paraConfig), listas, textos };
+      return { nichos: nichos.map(paraConfig), listas, textos, moldes: moldesDisponiveis(raiz) };
     },
     async texto(agente, consulta) {
       const versao = consulta.get("versao");
@@ -183,12 +198,12 @@ export function criarRotasProspeccao({
     const novo = nicho.slug === undefined, atual = novo ? null : await lerNicho(tx, agente, nicho.slug, { travar: true });
     if (!novo && !atual) throw erro(404, "Esse nicho não existe mais.");
     const salvos = await listarNichos(tx, agente), { estado: estadoAtual, versao: _versao, ...campos } = atual ? paraConfig(atual) : {};
-    const n = validarNicho({ ...campos, ...nicho, ...(novo && { slug: slugDoNicho(nicho.nome, salvos.map((s) => s.slug)) }) });
+    const n = validarNicho({ ...campos, ...nicho, ...(novo && { slug: slugDoNicho(nicho.nome, salvos.map((s) => s.slug)) }) }, { raiz });
     const chave = ({ nome, canal }) => `${canal} ${normalizar(nome)}`;
     const igual = atual && chave(atual) === chave(n) ? null : salvos.find((s) => s.slug !== n.slug && chave(s) === chave(n));
     if (igual) throw erro(409, `Já existe um nicho com o nome "${igual.nome}".`);
     const novoEstado = estado ?? estadoAtual;
-    await salvarNicho(tx, { agente, nicho: n, estado: novoEstado });
+    await salvarNicho(tx, { agente, nicho: n, estado: novoEstado, raiz });
     // Ativar (ou pausar) um rascunho pela Configurar decide o pedido dele: senão o sino guarda um item que nunca mais aprova.
     if (atual && estadoAtual === "rascunho" && novoEstado !== "rascunho") {
       await tx.consultar(
@@ -311,6 +326,12 @@ export function criarRotasProspeccao({
       if (nicho === null || typeof nicho !== "object" || Array.isArray(nicho)) throw erro(400, "O nicho deve ser um objeto.");
       return noAgente(agente, (tx) => gravarNicho(tx, agente, nicho, estado));
     },
+    // Prévia do nicho: sem prévia (o lembrete leva o link) ou o print do site. Trocar de molde é pedir no chat.
+    async previa(agente, { nicho, previa }) {
+      if (typeof nicho !== "string" || !nicho) throw erro(400, "Escolha o nicho.");
+      if (!["nada", "print"].includes(previa)) throw erro(400, "A prévia deve ser nada ou print.");
+      return noAgente(agente, (tx) => gravarNicho(tx, agente, { slug: nicho, previa }));
+    },
     // Cada seção manda só as listas dela; as outras ficam como estão.
     async listas(agente, { listas }) {
       validarListas(listas);
@@ -346,7 +367,7 @@ export function criarRotasProspeccao({
       if (p.tipo === "nicho") {
         const n = await lerNicho(banco, p.agente, p.dados.slug);
         item.nicho = n ? paraConfig(n) : null;
-        for (const campo of ["persona", "molde"]) if (typeof p.dados[campo] === "string" && p.dados[campo]) item[campo] = p.dados[campo];
+        if (typeof p.dados.persona === "string" && p.dados.persona) item.persona = p.dados.persona;
       } else if (p.tipo === "texto") {
         item.texto = { chave: p.dados.chave, atual: (await lerTexto(banco, p.agente, p.dados.chave))?.texto ?? null, nova: p.dados.texto };
       } else if (p.tipo === "envio") {

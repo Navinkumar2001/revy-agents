@@ -678,6 +678,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             resposta.setHeader('Cache-Control','no-store');
             // O QR do pareamento é a única resposta que não é JSON.
             if (typeof corpo.svg === 'string') { resposta.setHeader('Content-Type','image/svg+xml'); return terminar(200,corpo.svg); }
+            // O print de amostra da Prévia é PNG.
+            if (Buffer.isBuffer(corpo.png)) { resposta.setHeader('Content-Type','image/png'); return terminar(200,corpo.png); }
             return json(200,{...corpo,csrf});
           }
           // Tela Equipe: os agentes do dono e as contas de cada um. Só o dono.

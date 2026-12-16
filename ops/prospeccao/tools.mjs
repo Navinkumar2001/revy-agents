@@ -15,6 +15,7 @@ import { enviosDoAgente, lerLead, listarLeads, mensagensDoLead, mudarLead, paraL
 import { nomeDeExibicao, validarNomeExibicao } from "./modelos.mjs";
 import { lerListas, lerNicho, listarNichos, salvarNicho, travarAgente, validarNicho } from "./nichos.mjs";
 import { criarPendencia } from "./pendencias.mjs";
+import { moldesDisponiveis } from "./print.mjs";
 import { normalizar } from "./regras.mjs";
 import { lerRodada } from "./rodadas.mjs";
 import { chamarServico, pastaDoServico } from "./servico-comum.mjs";
@@ -58,7 +59,8 @@ const NICHO_PROPS = {
   alvo: lista("sem-site e/ou site-fraco"), notaMin: { type: "number" }, avaliacoesMin: { type: "number" }, exigeCelular: { type: "boolean" },
   preco: lista("escada de preço do nicho", { type: "integer" }), trechos: { type: "object", description: "publico, busca, concorrente, pedidoQueSePerde" },
   profundidade: { type: "integer" }, link: texto("https://..., opcional"), persona: texto("tom do agente neste nicho, até 2000 caracteres"),
-  molde: texto("molde da prévia: o que entra na imagem, até 2000 caracteres"),
+  molde: texto("nome de um dos moldes de prévia disponíveis (a lista vem em pesquisar_nicho e no retorno daqui); escolha o mais parecido com o nicho"),
+  previa: texto("print (padrão quando há molde) ou nada"),
 };
 const DEFINICOES = {
   estado: ["Números do dia: leads por coluna, envios de hoje, teto, devidos. Sem texto de lead.", objeto({})],
@@ -273,7 +275,8 @@ export function criarTools({
       // `ignorar` guarda trechos de nome de loja já abordada: texto de terceiro. Só a contagem e uma amostra cortada, marcada como dado.
       const { ignorar = [], ...resto } = listas ?? {};
       return {
-        nichos: doTema.map((n) => ({ slug: n.slug, nome: n.nome, estado: n.estado, buscas: n.buscas })),
+        nichos: doTema.map((n) => ({ slug: n.slug, nome: n.nome, estado: n.estado, buscas: n.buscas, molde: n.molde ?? null })),
+        moldes: moldesDisponiveis(raiz),
         listas: { ...resto, ignorar: { total: ignorar.length, amostra: ignorar.slice(0, MAX_IGNORAR).map((i) => dado(i, MAX_NOME)) } },
         padrao: { busca: PROSPECCAO_PADRAO.busca, fila: PROSPECCAO_PADRAO.fila },
       };
@@ -378,9 +381,9 @@ export function criarTools({
     async rascunho_nicho(contexto, args) {
       const { agente } = contexto;
       if (args.canal !== undefined && args.canal !== "whatsapp") throw erro(400, "Canal recusado: só WhatsApp nesta entrega.");
-      const persona = textoOpcional(args.persona, "persona"), molde = textoOpcional(args.molde, "molde");
+      const persona = textoOpcional(args.persona, "persona");
       // Só os campos do nicho, um a um: `versao`, `base` e `dados` do argumento nunca passam.
-      const campos = ["nome", "slug", "buscas", "cidades", "profundidade", "entra", "corta", "alvo", "notaMin", "avaliacoesMin", "exigeCelular", "preco", "trechos", "link"];
+      const campos = ["nome", "slug", "buscas", "cidades", "profundidade", "entra", "corta", "alvo", "notaMin", "avaliacoesMin", "exigeCelular", "preco", "trechos", "link", "molde", "previa"];
       const base = Object.fromEntries(campos.filter((c) => args[c] !== undefined).map((c) => [c, args[c]]));
       const feito = await banco.transacao(async (q) => {
         const tx = { consultar: q };
@@ -388,17 +391,17 @@ export function criarTools({
         const salvos = await listarNichos(tx, agente);
         if (args.slug !== undefined && salvos.some((s) => s.slug === args.slug)) throw erro(409, "Já existe um nicho com esse slug.");
         const slug = args.slug ?? slugDoNome(String(args.nome ?? "").slice(0, 30), salvos.map((s) => s.slug));
-        const nicho = validarNicho({ ...base, slug: slug.length < 2 ? `nicho-${slug}` : slug, canal: "whatsapp" });
+        const nicho = validarNicho({ ...base, slug: slug.length < 2 ? `nicho-${slug}` : slug, canal: "whatsapp", ...(args.molde && args.previa === undefined && { previa: "print" }) }, { raiz });
         const chave = (n) => normalizar(n.nome);
         const igual = salvos.find((s) => s.canal === nicho.canal && chave(s) === chave(nicho));
         if (igual) throw erro(409, `Já existe um nicho com o nome "${igual.nome}".`);
-        await salvarNicho(tx, { agente, nicho, estado: "rascunho" });
-        const dados = { slug: nicho.slug, nome: nicho.nome, ...(persona !== undefined && { persona }), ...(molde !== undefined && { molde }) };
+        await salvarNicho(tx, { agente, nicho, estado: "rascunho", raiz });
+        const dados = { slug: nicho.slug, nome: nicho.nome, ...(persona !== undefined && { persona }) };
         const pendencia = await criarPendencia(tx, { agente, tipo: "nicho", dados, rodada: contexto.execucao ?? null });
         return { pendencia, slug: nicho.slug };
       });
       await marcarFez(contexto);
-      return { ...feito, aviso: "Rascunho no sino; só vale quando o dono aprovar." };
+      return { ...feito, moldes: moldesDisponiveis(raiz), aviso: "Rascunho no sino; só vale quando o dono aprovar." };
     },
   };
 

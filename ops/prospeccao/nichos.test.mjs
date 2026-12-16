@@ -100,3 +100,12 @@ test("validarListas recusa tipo errado e chave desconhecida; completa o que falt
   assert.throws(() => validarListas({ cidades: [{ nome: "X", lat: 99, lon: 0 }] }), /cidades/);
   assert.throws(() => validarListas({ outra: [] }), { status: 400 });
 });
+
+test("N12: previa print sem molde é 400; molde com .. ou nome inválido é recusado; padrão é previa nada", () => {
+  assert.throws(() => validarNicho({ ...base, previa: "print" }), (e) => e.status === 400 && /Escolha um molde para a prévia\./.test(e.message));
+  assert.throws(() => validarNicho({ ...base, previa: "foto" }), (e) => e.status === 400 && /previa/.test(e.message));
+  for (const molde of ["../fora", "a/b", "..", "A B", "", "x".repeat(41), 7]) assert.throws(() => validarNicho({ ...base, molde }), (e) => e.status === 400 && /molde/.test(e.message), JSON.stringify(molde));
+  const n = validarNicho(base);
+  assert.deepEqual([n.molde, n.previa], [null, "nada"]);
+  assert.deepEqual([validarNicho({ ...base, molde: "moveis", previa: "print" }).molde, validarNicho({ ...base, molde: "moveis" }).previa], ["moveis", "nada"]);
+});
