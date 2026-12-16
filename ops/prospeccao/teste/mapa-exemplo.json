@@ -1,0 +1,96 @@
+{
+  "nichoPadrao": "moveis",
+  "campos": {
+    "aguardandoDono": "aguardandoAntigo"
+  },
+  "variaveis": {
+    "pix": "PIX_ANTIGO",
+    "linkExemplo": "LINK_ANTIGO"
+  },
+  "persona": "Alex",
+  "textos": {
+    "script.md": "roteiro"
+  },
+  "listas": {
+    "franquias": [
+      "Franquia Exemplo"
+    ],
+    "regiao": [
+      "Canoas",
+      "Porto Alegre"
+    ],
+    "cidades": [
+      {
+        "nome": "Canoas",
+        "lat": -29.9178,
+        "lon": -51.1839
+      }
+    ],
+    "ignorar": [
+      "loja isca"
+    ]
+  },
+  "nichos": [
+    {
+      "slug": "moveis",
+      "nome": "Móveis planejados",
+      "estado": "ativo",
+      "canal": "whatsapp",
+      "buscas": [
+        "móveis planejados"
+      ],
+      "cidades": [],
+      "entra": [
+        "planejad|sob medida|marcen"
+      ],
+      "corta": [
+        "montador"
+      ],
+      "trechos": {
+        "publico": "lojas de móveis",
+        "busca": "móveis planejados",
+        "concorrente": "as franquias",
+        "pedidoQueSePerde": "pedidos de projeto"
+      }
+    },
+    {
+      "slug": "marmoraria",
+      "nome": "Marmoraria",
+      "estado": "ativo",
+      "canal": "whatsapp",
+      "buscas": [
+        "marmoraria"
+      ],
+      "cidades": [
+        {
+          "nome": "Canoas",
+          "lat": -29.9178,
+          "lon": -51.1839
+        }
+      ],
+      "profundidade": 1,
+      "entra": [
+        "m[áa]rmor|granito"
+      ],
+      "corta": [
+        "l[áa]pide"
+      ]
+    },
+    {
+      "slug": "vidracaria",
+      "nome": "Vidraçaria",
+      "estado": "ativo",
+      "canal": "whatsapp",
+      "buscas": [
+        "vidraçaria"
+      ],
+      "cidades": [],
+      "entra": [
+        "vidra[çc]|vidros?\\b"
+      ],
+      "corta": [
+        "autom[óo]"
+      ]
+    }
+  ]
+}

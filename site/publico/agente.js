@@ -6,6 +6,7 @@ import { nomeDaConta } from '/nomes-contas.mjs';
 import { pegar, pegarGuardado, enviar } from '/agente-api.mjs';
 import { csrfDaRede } from '/pegar-rapido.mjs';
 import { montarEsteira } from '/esteira-config.mjs';
+import { montarProspeccao } from '/prospeccao-config.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { acaoComEtapas, esperarTela } from '/espera.mjs';
 import { montarCanaisRevy } from '/canais-revy.mjs';
@@ -114,6 +115,12 @@ ${ehRevy ? '' : `<div class="bloco vidro apagar-bloco"><button type="button" cla
     document.getElementById('barra-salvar').before(caixa);
     es = montarEsteira({ raiz: caixa, esteira: inicial.esteira, opcoes, aoMudar: () => { salvar.disabled = false; } });
   }
+  // E o de Prospecção, as cinco seções dele (o bloco só vem com o módulo ligado).
+  if (inicial.prospeccao) {
+    const caixa = document.createElement('div'); caixa.id = 'prospeccao';
+    document.getElementById('barra-salvar').before(caixa);
+    es = montarProspeccao({ raiz: caixa, agente: id, bloco: inicial.prospeccao, opcoes, csrf, aoMudar: () => { salvar.disabled = false; } });
+  }
 
   // As contas que sumiram ficam no fim do bloco de contas, junto das outras.
   const sumidasUl = document.getElementById('sumidas');
@@ -137,7 +144,7 @@ async function aoSalvar() {
   f.travar(true); es?.travar(true); salvar.disabled = true; erro.hidden = true; if (abrir) abrir.disabled = true;
   try {
     const mais = es?.estado();
-    await acaoComEtapas(document.getElementById('espera'), (pedido) => enviar('/api/agentes/salvar', csrf, { id, dados: mais ? { ...f.estado(), esteira: mais.esteira } : f.estado(), pedido }), { primeira: 'Guardando o agente…' });
+    await acaoComEtapas(document.getElementById('espera'), (pedido) => enviar('/api/agentes/salvar', csrf, { id, dados: mais ? { ...f.estado(), ...(mais.esteira && { esteira: mais.esteira }), ...(mais.prospeccao && { prospeccao: mais.prospeccao }) } : f.estado(), pedido }), { primeira: 'Guardando o agente…' });
     // O que a tela mostra do nome e das contas passa a ser o que ficou salvo.
     const salvo = f.estado();
     agente = { ...agente, nome: salvo.nome.trim() };
@@ -146,10 +153,11 @@ async function aoSalvar() {
     if (abrir) abrir.textContent = `Apagar ${agente.nome}`;
     document.getElementById('sumidas')?.remove(); // salvou sem elas: o agente não as guarda mais
     pintarRetrato(salvo.personagem);
-    f.travar(false); es?.travar(false); aviso('Salvo');
+    f.travar(false); es?.travar(false); aviso(es?.falta?.() || 'Salvo');
     delete novas.agente; delete novas.opcoes; // o que a rede trouxe antes de salvar ficou velho
   } catch (e) {
-    f.travar(false); es?.travar(false); salvar.disabled = false; erro.textContent = e.message; erro.hidden = false;
+    f.travar(false); es?.travar(false); salvar.disabled = false;
+    if (!es?.apontar?.(e.message)) { erro.textContent = e.message; erro.hidden = false; }
   }
   if (abrir) abrir.disabled = false;
 }

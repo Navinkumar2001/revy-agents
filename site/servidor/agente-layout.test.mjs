@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 import { arquivoAgentes, arquivoComposioContas, relativo } from '../../ops/comum/caminhos.mjs';
+import { PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { criarServidor } from './server.mjs';
 
@@ -19,15 +20,16 @@ const ROTINAS = { rotinas: [
   { id: 'r3', agente: null, nome: 'Da Revy', quando: 'Todo dia às 7h', ligada: true },
 ] };
 
-async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvolvedor = true, env, escuro = false } = {}) {
+async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvolvedor = true, prospeccao = false, env, escuro = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
-  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true, ...(desenvolvedor ? { desenvolvedor: true } : {}) } }));
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true, ...(desenvolvedor ? { desenvolvedor: true } : {}), ...(prospeccao ? { prospeccao: true } : {}) } }));
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
   // gmail_x é de outra pessoa: o agente a guarda, mas ela não está nas opções que a Ana pode dar.
   await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: { gmail_a: { toolkit: 'gmail', dona: 'ana', apelido: 'pessoal' }, gmail_x: { toolkit: 'gmail', dona: 'bia', apelido: 'da Bia' } } }));
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', papel: 'Contadora', grupo: 'Trabalho', faz: 'Cuida do dinheiro.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: ['gmail_a', 'gmail_x', 'navegador'], criadoEm: '2026-12-01T00:00:00.000Z' },
-    desenvolvedor: { nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Leva um pedido até a PR.', instrucoes: '', contas: [], criadoEm: '2026-12-02T00:00:00.000Z', esteira: { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] } } } })); // `repos` de antes de 11 dez: ignorado, sai no Salvar
+    desenvolvedor: { nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Leva um pedido até a PR.', instrucoes: '', contas: [], criadoEm: '2026-12-02T00:00:00.000Z', esteira: { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] } },
+    vendas: { nome: 'Prospecção', personagem: 'prospeccao', faz: '', instrucoes: '', contas: [], criadoEm: '2026-12-03T00:00:00.000Z', prospeccao: {} } } })); // `repos` de antes de 11 dez: ignorado, sai no Salvar
   await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true });
   await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'github.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" fill="#000"/></svg>');
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
@@ -247,6 +249,31 @@ test('Configurar o Desenvolvedor: só "Como ele trabalha" antes do Salvar, sem R
   assert.equal(esteira.etapas.qa, false);
   assert.equal(esteira.etapas.design, true);
   assert.equal(await p.locator('#salvar').isDisabled(), true);
+});
+
+test('Configurar: a Prospecção mostra as cinco seções, só com o módulo, e o Desenvolvedor segue com "Como ele trabalha"', { skip: !CHROME, timeout: 90000 }, async t => {
+  const rotas = ctx => ctx.route('**/api/prospeccao/vendas/config', r => r.fulfill({ json: { nichos: [], listas: { franquias: [], regiao: [], cidades: [], ignorar: [], persona: null }, textos: [], csrf: 'x' } }));
+  const secoes = p => p.locator('#prospeccao h2').evaluateAll(hs => hs.map(h => h.querySelector('.pc-titulo').textContent));
+  const { p, posts } = await subir(t, { caminho: '/agente?id=vendas', prospeccao: true, rotas });
+  await p.waitForSelector('#prospeccao h2');
+  assert.deepEqual(await secoes(p), ['Como ele roda', 'Busca', 'Fila', 'Nichos', 'Textos']);
+  assert.equal(await p.locator('#prospeccao h2 button[aria-expanded=false]').count(), 5, 'todas começam fechadas');
+  assert.equal(await p.locator('.esteira-config').count(), 0);
+  assert.equal(await p.locator('#salvar').isDisabled(), true);
+  await p.fill('[data-af=faz]', 'Acha lojas.');
+  await p.locator('#salvar').click();
+  await p.waitForSelector('.toast');
+  const { dados } = posts.find(x => x.rota === 'salvar').corpo;
+  assert.deepEqual(Object.keys(dados).sort(), ['contas', 'faz', 'grupo', 'instrucoes', 'nome', 'papel', 'personagem', 'prospeccao']);
+  assert.deepEqual(Object.keys(dados.prospeccao).sort(), Object.keys(PROSPECCAO_PADRAO).sort(), 'só o bloco: nichos, listas e textos têm rota própria');
+
+  const dev = await subir(t, { caminho: '/agente?id=desenvolvedor', prospeccao: true });
+  await dev.p.waitForSelector('.esteira-config [data-etapa]');
+  assert.deepEqual(await dev.p.locator('.esteira-config h2').allTextContents(), ['Como ele trabalha']);
+  assert.equal(await dev.p.locator('#prospeccao').count(), 0);
+  const desligado = await subir(t, { caminho: '/agente?id=vendas' });
+  await desligado.p.waitForSelector('[data-af=nome]');
+  assert.equal(await desligado.p.locator('#prospeccao').count(), 0);
 });
 
 test('Configurar a Finanças e a Revy: sem as seções da esteira', { skip: !CHROME, timeout: 60000 }, async t => {

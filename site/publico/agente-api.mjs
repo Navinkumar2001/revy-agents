@@ -1,4 +1,5 @@
-import { pegarRapido } from '/pegar-rapido.mjs';
+// Importado sob demanda: o caminho absoluto só resolve no navegador, e os testes de node carregam este arquivo por outros módulos.
+const pegarRapido = (...a) => import('/pegar-rapido.mjs').then((m) => m.pegarRapido(...a));
 // Chamadas das telas Novo agente e Configurar. `erro.status` leva o código; a mensagem é a do servidor.
 async function ler(r) {
   const d = await r.json().catch(() => ({}));

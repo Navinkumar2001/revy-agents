@@ -4,11 +4,11 @@
 import { spawn, spawnSync } from "node:child_process";
 import { criarFluxo } from "./fluxo.mjs";
 import { homedir, tmpdir } from "node:os";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
-import { ambienteDoFilho, ambienteLivre } from "./ambiente.mjs";
+import { ambienteDoFilho, ambienteLivre, ambienteRestrito } from "./ambiente.mjs";
 import { ambienteDoAjudante } from "../agente/ajudantes.mjs";
 
 // Chaves de API no ambiente fariam o Claude Code cobrar da API em vez de usar a assinatura.
@@ -55,6 +55,24 @@ export function argumentos({ sessao, primeira, settings, esforco, extraDirs = []
     ...(primeira ? ["--session-id", sessao] : ["--resume", sessao]),
     ...(esforco ? ["--effort", esforco] : []),
     ...extraDirs.flatMap((d) => ["--add-dir", d]),
+  ];
+}
+
+// Modo restrito (rodadas da prospecção, que leem dado de terceiro): nenhuma tool interna (`--tools ""`), só o MCP da rodada
+// (`--strict-mcp-config`) e só as tools dele (`--allowedTools`, e o deny de INTERNAS no --settings). Sem --add-dir,
+// --plugin-dir nem --resume: cada rodada é uma sessão nova, com stdin fechado.
+// Sonda da Task 9 (teste/sonda-restrita.mjs), PC 2.1.341 e VPS 2.1.332: o init lista só `mcp__rodada__eco`, modo dontAsk;
+// hook, skill e .mcp.json da pasta e do CLAUDE_CONFIG_DIR ficam de fora (no PC, o --debug-file também não mostra busca
+// de CLAUDE.md). Versão nova do claude: rodar a sonda de novo.
+export function argumentosRestritos({ sessao, tools, mcpConfig, settings, sistema = null, esforco = null, modelo = null }) {
+  return [
+    "-p", "--output-format", "stream-json", "--verbose", "--restricted", "--strict-mcp-config", "--mcp-config", typeof mcpConfig === "string" ? mcpConfig : JSON.stringify(mcpConfig),
+    // Sem comando de barra: um texto de lead que comece com `/` não dispara comando embutido.
+    "--disable-slash-commands", "--tools", "", "--allowedTools", tools.join(","), "--permission-mode", "dontAsk", "--permission-prompts", "none",
+    "--settings", JSON.stringify(settings), "--session-id", sessao,
+    ...(modelo ? ["--model", modelo] : []),
+    ...(sistema ? ["--append-system-prompt", sistema] : []),
+    ...(esforco ? ["--effort", esforco] : []),
   ];
 }
 
@@ -136,22 +154,32 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 // fica parado enquanto uma pergunta espera resposta (`aoPergunta({ id, perguntas })` devolve `{ answers }` ou null).
 // Na esteira, o `close` chama `parar` uma vez e só resolve ou rejeita depois dele: quem chamou recebe a etapa com o scope
 // já parado. `matar` (síncrono) segue para o corte e o cancelamento.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, aoPergunta = null, aoControle = () => {}, silencioMax = 30 * 60_000, tempoMax = 30 * 60_000, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN }) {
+// `restrito` + `tools`: argumentosRestritos e ambienteRestrito (cwd = pasta da rodada, com `tmp/`); vale o `tempoMax`.
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, aoPergunta = null, aoControle = () => {}, silencioMax = 30 * 60_000, tempoMax = 30 * 60_000, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
+    if (restrito && esteira) return falha(new Error("o modo restrito não roda como esteira"));
+    // TMPDIR/TEMP do ambiente restrito apontam para <pasta>/tmp: a pasta precisa existir antes do claude subir.
+    if (restrito) { try { mkdirSync(join(cwd, "tmp"), { recursive: true }); } catch (e) { return falha(e); } }
     // Ambiente por allowlist (ambiente.mjs): nada do .env nem GH_TOKEN. `env` são só os extras explícitos de quem chamou.
     // `livre` (conversa liberada, sem sandbox): o ambiente inteiro do painel e a home como pasta de trabalho extra.
-    const ambiente = { ...(livre ? ambienteLivre(process.env) : ambienteDoFilho(process.env)), ...env };
-    for (const k of SEM_CHAVE) delete ambiente[k];
-    // Com a pasta de uma conta, o login é o dela: um token OAuth do painel ganharia da pasta e rodaria tudo numa conta só.
-    if (env?.CLAUDE_CONFIG_DIR) delete ambiente.CLAUDE_CODE_OAUTH_TOKEN;
-    if (provedor) {
-      delete ambiente.CLAUDE_CODE_OAUTH_TOKEN;
-      ambiente.ANTHROPIC_BASE_URL = provedor.baseUrl;
-      ambiente.ANTHROPIC_API_KEY = provedor.chave;
-      // O Claude Code não conhece o id do modelo e assumiria 1M: a janela real vai pela variável da doc (model-config).
-      if (provedor.janela) ambiente.CLAUDE_CODE_MAX_CONTEXT_TOKENS = String(provedor.janela);
-      Object.assign(ambiente, ambienteDoAjudante(provedor));
+    // `restrito` (rodadas da prospecção): o ambiente mínimo de ambienteRestrito; de `env` só vale a pasta da conta, e
+    // `livre`, `extraDirs`, `pluginDirs` e a home não entram.
+    const ambiente = restrito
+      ? ambienteRestrito(process.env, { pasta: cwd, provedor, configDir: env?.CLAUDE_CONFIG_DIR })
+      : { ...(livre ? ambienteLivre(process.env) : ambienteDoFilho(process.env)), ...env };
+    if (!restrito) {
+      for (const k of SEM_CHAVE) delete ambiente[k];
+      // Com a pasta de uma conta, o login é o dela: um token OAuth do painel ganharia da pasta e rodaria tudo numa conta só.
+      if (env?.CLAUDE_CONFIG_DIR) delete ambiente.CLAUDE_CODE_OAUTH_TOKEN;
+      if (provedor) {
+        delete ambiente.CLAUDE_CODE_OAUTH_TOKEN;
+        ambiente.ANTHROPIC_BASE_URL = provedor.baseUrl;
+        ambiente.ANTHROPIC_API_KEY = provedor.chave;
+        // O Claude Code não conhece o id do modelo e assumiria 1M: a janela real vai pela variável da doc (model-config).
+        if (provedor.janela) ambiente.CLAUDE_CODE_MAX_CONTEXT_TOKENS = String(provedor.janela);
+        Object.assign(ambiente, ambienteDoAjudante(provedor));
+      }
     }
     let filho;
     const unidade = `brain-claude-${randomUUID()}`;
@@ -169,7 +197,9 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     }
     const comando = comandoDoClaude({
       bin, binArgs, teto, unidade, temSystemdRun, ambiente,
-      args: argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, mcpConfig: mcpArquivo, pluginDirs, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null), sistema, ajudantes, ferramentas }),
+      args: restrito
+        ? argumentosRestritos({ sessao, tools, mcpConfig: mcpArquivo, settings, sistema, esforco, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null) })
+        : argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, mcpConfig: mcpArquivo, pluginDirs, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null), sistema, ajudantes, ferramentas }),
     });
     try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: lideraGrupo() && comando.comando !== "systemd-run" }); } catch (e) { limparMcp(); return falha(e); }
     const fluxo = criarFluxo({ cwd, turnos: esteira, modeloDoAjudante: provedor?.modelo ?? null });

@@ -1436,7 +1436,7 @@ function pintarAgente() {
   cab.hidden = !agenteId;
   if (!agenteId) return;
   const a = agenteFixo ?? { nome: agenteId, personagem: 'revy', faz: '' };
-  cab.innerHTML = `${avatarHtml(a, 56)}<div class="cv-ag-texto"><strong>${escapar(a.nome)}</strong><span>${escapar(a.faz)}</span></div>${agenteFixo?.esteira ? `<a class="cv-proj-botao" href="/quadro?agente=${encodeURIComponent(agenteId)}">Quadro</a>` : ''}${agenteFixo ? `<a class="cv-proj-botao" href="/agente?id=${encodeURIComponent(agenteId)}">Configurar</a>` : ''}`;
+  cab.innerHTML = `${avatarHtml(a, 56)}<div class="cv-ag-texto"><strong>${escapar(a.nome)}</strong><span>${escapar(a.faz)}</span></div>${agenteFixo?.esteira ? `<a class="cv-proj-botao" href="/quadro?agente=${encodeURIComponent(agenteId)}">Quadro</a>` : ''}${agenteFixo?.tipo === 'prospeccao' ? `<a class="cv-proj-botao" href="/prospeccao?agente=${encodeURIComponent(agenteId)}">Quadro</a>` : ''}${agenteFixo ? `<a class="cv-proj-botao" href="/agente?id=${encodeURIComponent(agenteId)}">Configurar</a>` : ''}`;
   ajustarAvatares(cab);
   // Tela de abertura: o rosto e o nome do agente no lugar da marca da Revy.
   const inicio = $('chat-inicio');
@@ -1467,7 +1467,13 @@ async function abrir() {
     if (resolvido) { agenteId = resolvido.id; agenteFixo = resolvido.registro; agenteApagado = !resolvido.registro; }
     ligarVoz(dados);
     exemplosGerais = dados.exemplos; pintarExemplos(dados.exemplos);
-    estadoClaudeCode = dados.claudeCode ?? null; modelos = Array.isArray(dados.modelos) ? dados.modelos : []; padraoModelo = dados.padrao ?? padraoModelo; usarModelo(null, null); pintarAgente();
+    estadoClaudeCode = dados.claudeCode ?? null; modelos = Array.isArray(dados.modelos) ? dados.modelos : []; padraoModelo = dados.padrao ?? padraoModelo;
+    // Agente de Prospecção só roda no Claude Code (servidor: motorDoAgente): o seletor oferece só DeepSeek e Claude dele, DeepSeek por padrão.
+    if (agenteFixo?.tipo === 'prospeccao') {
+      const doClaudeCode = modelos.filter(m => ehClaudeCode(m.ref));
+      if (doClaudeCode.length) { modelos = doClaudeCode; padraoModelo = { ...padraoModelo, modelo: (doClaudeCode.find(m => m.ref === CLAUDE_CODE_DEEPSEEK) ?? doClaudeCode[0]).ref, esforco: null }; }
+    }
+    usarModelo(null, null); pintarAgente();
     // Microfone só existe em página segura (https ou localhost) e em navegador com MediaRecorder.
     const microfone = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
     audioLigado = Boolean(dados.audio && microfone);

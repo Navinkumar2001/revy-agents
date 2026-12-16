@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TIMEOUT_DO_HOOK_S } from './aprovacao-espera.mjs';
-import { configuracaoDaSessao, configuracaoDaRotina, prefixoDoHookDaRotina, NAVEGADOR_NEGADO, regraNega, regraPermite } from './permissoes.mjs';
+import { configuracaoDoAgenteProspeccao, configuracaoDaSessao, configuracaoDaRotina, prefixoDoHookDaRotina, configuracaoRestrita, INTERNAS, NAVEGADOR_NEGADO, regraNega, regraPermite } from './permissoes.mjs';
 
 const hook = { node: '/usr/bin/node', script: '/srv/brain/ops/claude-code/trava-hook.mjs' };
 
@@ -140,6 +140,13 @@ test('prospeccao: true libera mcp__prospeccao__* em leitura e escrita; sem a fla
   }
 });
 
+test('configuracaoRestrita nega todas as internas e só libera as tools da rodada', () => {
+  assert.deepEqual(INTERNAS, ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Skill', 'Agent', 'Task', 'NotebookEdit', 'TodoWrite']);
+  const tools = ['mcp__rodada__estado', 'mcp__rodada__buscar'];
+  assert.deepEqual(configuracaoRestrita(tools), { permissions: { allow: tools, deny: INTERNAS } });
+  assert.equal(regraNega(configuracaoRestrita(tools).permissions.deny, 'ls'), true, 'Bash inteiro negado');
+});
+
 test('conexões: sem aprovacao lança; com ela o hook entra nos dois modos, cobre composio e logins diretos, timeout 900', () => {
   const base = { node: '/usr/bin/node', script: '/x/trava-hook.mjs', reposDir: '/home/g/repos', conexoes: ['composio', 'linear'] };
   for (const escrita of [true, false]) assert.throws(() => configuracaoDaSessao({ ...base, escrita }), /composio sem hook de aprovação/);
@@ -232,4 +239,29 @@ test('configuracaoDaRotina: recusa chave desconhecida, valor vazio ou com contro
   assert.throws(faz(ARGS, 'n\u0000', 'h'));
   assert.throws(faz(ARGS, 'n', ''));
   assert.throws(faz('--raiz r'));
+});
+
+test('configuracaoDoAgenteProspeccao: sem Bash, Edit e Write só na pasta do agente, config/ e .env negados, nenhuma regra torta', () => {
+  const pasta = '/srv/ws/privado/ana/agentes/vendas';
+  const s = configuracaoDoAgenteProspeccao({ pastaDoAgente: pasta, raiz: '/srv/ws', mcp: true, node: 'node', script: 'h.mjs', reposDir: '/srv/repos' });
+  const { allow, deny } = s.permissions;
+  assert.ok(deny.includes('Bash') && !allow.includes('Bash'));
+  for (const c of ['ls', 'git push origin x', 'cat /srv/ws/.env', 'node x.mjs']) assert.equal(regraNega(deny, c), true, c);
+  assert.ok(allow.includes(`Edit(/${pasta}/**)`) && allow.includes(`Write(/${pasta}/**)`));
+  assert.ok(!allow.includes('Edit') && !allow.includes('Write') && !deny.includes('Edit') && !deny.includes('Write'), 'Edit solto nem no allow nem no deny (deny ganharia da pasta)');
+  assert.ok(allow.includes('mcp__prospeccao_agente__*'));
+  for (const r of ['Read(//srv/ws/config/**)', 'Edit(//srv/ws/config/**)', 'Write(//srv/ws/config/**)', 'Read(//**/.env)', 'Edit(//**/.env)', 'Read(//**/.ssh/**)']) assert.ok(deny.includes(r), r);
+  for (const r of [...allow, ...deny]) assert.match(r, /^[A-Za-z_]+(\(.+\))?(\*)?$/, r);
+  assert.ok(!configuracaoDoAgenteProspeccao({ pastaDoAgente: pasta, raiz: '/srv/ws', node: 'node', script: 'h.mjs', reposDir: '/srv/repos' }).permissions.allow.includes('mcp__prospeccao_agente__*'), 'sem o módulo, sem o MCP');
+  assert.throws(() => configuracaoDoAgenteProspeccao({ raiz: '/srv/ws', node: 'n', script: 's', reposDir: '/r' }));
+});
+
+test('configuracaoDoAgenteProspeccao: caminho do Windows vira //c/..., e o AGENTE.md do agente é negado para Edit e Write', () => {
+  const pasta = 'C:\\Users\\ana\\ws\\privado\\ana\\agentes\\vendas';
+  const { allow, deny } = configuracaoDoAgenteProspeccao({ pastaDoAgente: pasta, raiz: 'C:\\Users\\ana\\ws', node: 'node', script: 'h.mjs', reposDir: 'C:/r' }).permissions;
+  const base = '//c/Users/ana/ws/privado/ana/agentes/vendas';
+  assert.ok(allow.includes(`Edit(${base}/**)`) && allow.includes(`Write(${base}/**)`), allow.join(' '));
+  for (const t of ['Edit', 'Write']) assert.ok(deny.includes(`${t}(${base}/AGENTE.md)`), t);
+  assert.ok(deny.includes('Read(//c/Users/ana/ws/config/**)'));
+  assert.ok(![...allow, ...deny].some((r) => /\(\w:/.test(r)), 'nenhuma regra com letra de unidade solta');
 });

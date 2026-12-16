@@ -91,8 +91,13 @@ test("modulos que não é objeto vale tudo desligado e os outros campos continua
   assert.equal(erros.length, 1);
 });
 
-test("MODULOS tem as 17 peças: as 10 da fase 2, as contas do Claude, o desenvolvedor, o bot por agente, os ajudantes, o WhatsApp pessoal, as rotinas por evento e o guardar como skill", () => {
-  assert.deepEqual(MODULOS, ["pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes", "entrevista", "voz", "rotinas", "promocaoMemoria", "contasClaude", "desenvolvedor", "telegramAgentes", "subagentes", "whatsappPessoal", "rotinasEvento", "guardarSkill"]);
+test("MODULOS tem as 18 peças: as 10 da fase 2, as contas do Claude, o desenvolvedor, o bot por agente, os ajudantes, o WhatsApp pessoal, as rotinas por evento, o guardar como skill e a prospecção", () => {
+  assert.deepEqual(MODULOS, ["pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes", "entrevista", "voz", "rotinas", "promocaoMemoria", "contasClaude", "desenvolvedor", "telegramAgentes", "subagentes", "whatsappPessoal", "rotinasEvento", "guardarSkill", "prospeccao"]);
+  const raiz = pastaVazia();
+  assert.equal(moduloLigado("prospeccao", raiz), false);
+  mkdirSync(join(raiz, "config"), { recursive: true });
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { prospeccao: true } }));
+  assert.equal(moduloLigado("prospeccao", raiz), true);
   assert.ok(Object.isFrozen(MODULOS));
 });
 

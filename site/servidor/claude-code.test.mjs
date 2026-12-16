@@ -9,6 +9,7 @@ import { symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarClaudeCode } from './claude-code.mjs';
+import { criarVagas } from '../../ops/claude-code/vagas.mjs';
 import { definirBrain } from '../../ops/esteira/config.mjs';
 
 definirBrain('gacherubini/gustavo-brain');
@@ -25,6 +26,8 @@ import { lerPassos } from '../../ops/agente/passos.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
 import { usarFila } from '../../ops/empresa/brain.mjs';
+import { bancoDeTeste, semBanco } from '../../ops/testes/banco-teste.mjs';
+import { abrirExecucao, conferirToken } from '../../ops/prospeccao/rodadas.mjs';
 
 const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -1184,6 +1187,57 @@ test('rodarEtapa qa: perfil ou saída fora de estado/esteira da raiz é recusado
   assert.equal(existsSync(join(fora, 'prints')), false);
 });
 
+test('vaga global: cheia dá 503 com a frase sem rodar; a vaga volta depois de ok, de erro, de parar e de conversa do card', async (t) => {
+  const raiz = pasta(t); let rodou = 0;
+  const vagas = criarVagas({ maximo: 1 });
+  let modo = 'ok';
+  const rodar = (o) => { rodou++; if (modo === 'cai') throw new Error('o claude caiu'); if (modo === 'espera') return new Promise((res, rej) => o.sinal.addEventListener('abort', () => rej(Object.assign(new Error('c'), { cancelado: true })))); return ok(o); };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar, ciclo: cicloFalso(), vagas });
+  assert.equal(cc.vagas, vagas);
+  const fora = vagas.tentar();
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && e.message === 'O servidor está ocupado com outros processos do Claude. Tente em instantes.');
+  assert.equal(rodou, 0); assert.equal(cc.andamento('ana').length, 0);
+  fora();
+  await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(vagas.livres(), 1, 'terminou: a vaga voltou');
+  modo = 'cai';
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), /não conseguiu responder/);
+  assert.equal(vagas.livres(), 1, 'lançou: a vaga voltou');
+  modo = 'espera';
+  const longa = cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(vagas.livres(), 0, 'rodando: a vaga está tomada');
+  assert.equal(cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }), true);
+  await longa;
+  assert.equal(vagas.livres(), 1, 'parada: a vaga voltou uma vez só');
+});
+
+test('vaga global: recusa antes do try (conversa de card, conta desconhecida) não segura a vaga', async (t) => {
+  const raiz = pasta(t);
+  const vagas = criarVagas({ maximo: 1 });
+  const ciclo = cicloFalso();
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: ok, ciclo, vagas });
+  await cc.ciclo.preparar({ conversa: CONVERSA, repo: null, card: 7 });
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 409);
+  assert.equal(vagas.livres(), 1);
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', conta: 'nao-existe' }), (e) => e.status === 400);
+  assert.equal(vagas.livres(), 1);
+});
+
+test('vaga global: a rota não passa sinal do cliente, então quem desconecta não solta a vaga; ela volta quando o processo fecha', async (t) => {
+  const raiz = pasta(t);
+  const vagas = criarVagas({ maximo: 1 });
+  let fechar;
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), vagas, rodar: (o) => new Promise((res) => { fechar = () => res(ok(o)); }) });
+  const p = cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  await new Promise((r) => setTimeout(r, 20));
+  await assert.rejects(cc.enviar({ texto: 'outra', conversa: CONVERSA.replace(/f$/, '0'), pessoa: 'ana' }), (e) => e.status === 503 && /ocupado com outros processos/.test(e.message));
+  assert.equal(vagas.livres(), 0, 'o processo segue vivo: a vaga segue tomada');
+  fechar();
+  await p;
+  assert.equal(vagas.livres(), 1);
+});
+
 test('enviar com conexão: o hook de aprovação vai nas settings, com a entrada e a sessão da conversa, também na sessão liberada', async (t) => {
   const raiz = raizComAgentes(t), chamadas = [];
   process.env.COMPOSIO_MCP_URL_TESTE = 'u'; process.env.COMPOSIO_MCP_TOKEN_TESTE = 't';
@@ -1406,4 +1460,69 @@ test('rodarRotina: a conta fica em uso enquanto a rotina roda', async (t) => {
   assert.deepEqual(cc.andamento('ana'), [], 'não vira conversa no andamento');
   soltar(); await p;
   assert.equal(cc.emUso('trabalho'), false);
+});
+
+// ---------- agente de Prospecção: perfil sem terminal, MCP com token por execução ----------
+function raizDeProspeccao(t, { ligado = true } = {}) {
+  const raiz = raizComAgentes(t);
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { prospeccao: ligado } }));
+  const arq = join(raiz, 'config', 'agentes.json');
+  const lido = JSON.parse(readFileSync(arq, 'utf8'));
+  lido.agentes.vendas = { nome: 'Vendas', personagem: 'prospeccao', faz: 'Prospecta.', instrucoes: 'Seja breve.', modelo: 'claude', contas: [], prospeccao: {} };
+  writeFileSync(arq, JSON.stringify(lido));
+  return raiz;
+}
+const tokenDoMcp = (o) => o.mcpConfig?.mcpServers?.prospeccao_agente?.env;
+
+test('enviar com agente de prospecção: tools e settings sem Bash, MCP prospeccao_agente, execução fechada depois (também no erro)', { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = raizDeProspeccao(t), chamadas = [], vistas = [];
+  const cc = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), prospeccao: { banco, porta: 8123 },
+    rodar: async (o) => {
+      chamadas.push(o);
+      const env = tokenDoMcp(o);
+      vistas.push(await conferirToken(banco, env?.PROSPECCAO_EXECUCAO, env?.PROSPECCAO_TOKEN));
+      if (o.texto.includes('quebra')) throw new Error('claude caiu');
+      return ok(o);
+    } });
+  await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'vendas' });
+  const o = chamadas[0];
+  assert.ok(!o.ferramentas.split(',').includes('Bash'), o.ferramentas);
+  assert.ok(o.ferramentas.split(',').includes('Edit'));
+  assert.ok(o.settings.permissions.deny.includes('Bash'));
+  assert.ok(!o.settings.permissions.allow.includes('Bash') && !o.settings.permissions.allow.includes('Edit'));
+  assert.ok(o.settings.permissions.allow.some((r) => r.startsWith('Edit(') && r.includes('/privado/ana/agentes/vendas/**')));
+  assert.ok(o.settings.permissions.allow.includes('mcp__prospeccao_agente__*'));
+  assert.equal(tokenDoMcp(o).PROSPECCAO_PORTA, '8123');
+  assert.equal(tokenDoMcp(o).PROSPECCAO_PERFIL, 'dono');
+  assert.deepEqual(vistas[0] && { agente: vistas[0].agente, pessoa: vistas[0].pessoa }, { agente: 'vendas', pessoa: 'ana' }, 'o token vale durante a execução');
+  assert.match(o.sistema, /Vendas/);
+  assert.ok(!JSON.stringify(o.settings).includes(tokenDoMcp(o).PROSPECCAO_TOKEN), 'o token não vai nas settings');
+  const { rows: depois } = await banco.consultar('select estado, token_hash from prospeccao_rodadas order by id');
+  assert.deepEqual(depois.map((r) => [r.estado, r.token_hash]), [['pronta', null]]);
+  assert.equal(await conferirToken(banco, tokenDoMcp(o).PROSPECCAO_EXECUCAO, tokenDoMcp(o).PROSPECCAO_TOKEN), null, 'fechada: o token não vale mais');
+  // Erro do claude: a execução fecha como interrompida e a próxima mensagem não dá 409.
+  await assert.rejects(cc.enviar({ texto: 'quebra', conversa: CONVERSA, pessoa: 'ana', agente: 'vendas' }), (e) => e.status === 502);
+  const { rows: erro } = await banco.consultar('select estado from prospeccao_rodadas order by id');
+  assert.deepEqual(erro.map((r) => r.estado), ['pronta', 'interrompida']);
+  await cc.enviar({ texto: 'de novo', conversa: CONVERSA, pessoa: 'ana', agente: 'vendas' });
+});
+
+test('enviar com agente de prospecção: execução aberta do mesmo agente dá 409; módulo desligado ou sem banco roda sem o MCP e sem Bash', { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = raizDeProspeccao(t), chamadas = [];
+  const rodar = async (o) => { chamadas.push(o); return ok(o); };
+  const cc = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), prospeccao: { banco, porta: 1 }, rodar });
+  await abrirExecucao(banco, { agente: 'vendas' });
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'vendas' }), (e) => e.status === 409 && /Espere a resposta anterior/.test(e.message));
+  assert.equal(chamadas.length, 0);
+  const desligado = raizDeProspeccao(t, { ligado: false });
+  for (const c of [criarClaudeCode({ raiz: desligado, env: {}, estadoPassos: () => desligado, login: logado, ciclo: cicloFalso(), prospeccao: { banco, porta: 1 }, rodar }),
+    criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar })]) {
+    await c.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'vendas' });
+    const o = chamadas.at(-1);
+    assert.equal(o.mcpConfig?.mcpServers?.prospeccao_agente, undefined);
+    assert.ok(!o.ferramentas.split(',').includes('Bash'));
+    assert.ok(o.settings.permissions.deny.includes('Bash'));
+  }
 });

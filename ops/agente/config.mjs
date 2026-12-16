@@ -29,7 +29,7 @@ import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { formasDoNumero, pessoasComWhatsapp } from "../canal/whatsapp.mjs";
 import { aprendeLigado } from "../empresa/preferencias.mjs";
-import { REVY, botDoAgente, contaDoBot, idDaEntrada, lerAgentes, variavelDoBot } from "./agentes.mjs";
+import { REVY, botDoAgente, contaDoBot, idDaEntrada, lerAgentes, tipoDoAgente, variavelDoBot } from "./agentes.mjs";
 import { lerDonas } from "../conexoes/composio-donas.mjs";
 import { conexoesDaEntrada, diretasVivas, toolkitsComEscrita } from "../conexoes/conexoes-da-entrada.mjs";
 import { TOOLS_DE_AJUDANTE, configOpenClaw } from "./ajudantes.mjs";
@@ -111,7 +111,7 @@ function regrasDeConexao({ p, a, r, eDono, liberadas = [], externas, composio, n
 const regrasDeAjudante = (ligado) => (ligado ? { allow: TOOLS_DE_AJUDANTE, deny: ["sessions_yield"] } : { allow: [], deny: [...TOOLS_DE_AJUDANTE, "sessions_yield"] });
 
 // Entrada do agente: workspace próprio, sem shell, só com as conexões que regrasDeConexao deu a ela (`conexao`).
-function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende, ajudante }) {
+function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende, ajudante, tipo }) {
   const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`, ...conexao.allow, ...ajudante.allow];
   const deny = ["exec", "process", "code_execution", "browser", ...conexao.deny, ...ajudante.deny];
   deny.push(...nomes.filter((n) => n !== p).map((n) => `brain_${n}__*`));
@@ -120,6 +120,8 @@ function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende, ajudante 
   deny.push(`brain_${p}__propor_cron`, `brain_${p}__prospeccao_*`, `brain_${p}__rodar`, `brain_${p}__perguntar_ao_agente`);
   deny.push(...doWorkspace.map(([nome]) => `${nome}__*`));
   if (!aprende) deny.push(`brain_${p}__aprender`);
+  // Agente de prospecção não trabalha pelo OpenClaw: a entrada do Telegram só manda falar pelo painel (nota-do-canal.mjs), sem nenhuma tool.
+  if (tipo === "prospeccao") return { workspace: `\${BRAIN_WORKSPACE}/privado/${p}/agentes/${a}`, tools: { allow: [], deny: [...allow, ...deny], fs: { workspaceOnly: true }, codeMode: false } };
   return { workspace: `\${BRAIN_WORKSPACE}/privado/${p}/agentes/${a}`, tools: { allow, deny, fs: { workspaceOnly: true }, codeMode: false } };
 }
 
@@ -317,7 +319,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
 
   for (const { p, a } of agentesDasPessoas) {
     const conexao = regrasDeConexao({ p, a, r: conexoes[idDaEntrada(p, a)], eDono: pessoas[p].dono === true, timesheetAcoes: pessoas[p].timesheetAcoes === true, ...comuns });
-    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende: aprendeLigado(registroAgentes[a]), ajudante });
+    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende: aprendeLigado(registroAgentes[a]), ajudante, tipo: tipoDoAgente(registroAgentes[a]) });
   }
 
   // A reflexão noturna e a promoção mensal rodam num perfil só delas (ops/empresa/aprendizado.mjs): lê a

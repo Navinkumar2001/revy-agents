@@ -427,8 +427,11 @@ export default {
         // Quem fala com o Desenvolvedor no Telegram: card, spec e PR são feitos no painel (ops/agente/nota-do-canal.mjs).
         try {
           const entrada = String(entradaDoCtx(ctx) ?? ""), id = entrada.includes("--") ? entrada.slice(entrada.indexOf("--") + 2) : "";
-          const [{ lerAgentes }, { notaDoDesenvolvedor }] = await Promise.all([modulo("agente/agentes.mjs"), modulo("agente/nota-do-canal.mjs")]);
-          if (id) partes.push(notaDoDesenvolvedor({ agente: lerAgentes(WORKSPACE)[id], id, dominio: process.env.PAINEL_DOMINIO }));
+          const [{ lerAgentes }, { notaDoDesenvolvedor, notaDaProspeccao }] = await Promise.all([modulo("agente/agentes.mjs"), modulo("agente/nota-do-canal.mjs")]);
+          if (id) {
+            const agente = lerAgentes(WORKSPACE)[id], dominio = process.env.PAINEL_DOMINIO;
+            partes.push(notaDoDesenvolvedor({ agente, id, dominio }), notaDaProspeccao({ agente, id, dominio }));
+          }
         } catch { /* sem a nota, o resto segue */ }
         try {
           if (await guardarSkillLigado()) partes.push((await modulo("empresa/skill-na-conversa.mjs")).notaDasSkills(await skillsPendentes(await aprovacao, ctx), { vista: (id) => skillsVistas.has(id) }));

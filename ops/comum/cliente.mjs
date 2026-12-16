@@ -17,7 +17,7 @@ export const MODULOS = Object.freeze([
   "pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes",
   "entrevista", "voz", "rotinas", "promocaoMemoria", "contasClaude", "desenvolvedor", "telegramAgentes", "subagentes",
   // Ligado pelo painel quando alguém conecta o próprio WhatsApp (ops/conexoes/whatsapp-pessoal); `false` escrito à mão esconde a conexão.
-  "whatsappPessoal", "rotinasEvento", "guardarSkill",
+  "whatsappPessoal", "rotinasEvento", "guardarSkill", "prospeccao",
 ]);
 
 export const OCULTAVEIS = Object.freeze(["tela", "whatsapp", "telegram"]);
@@ -105,6 +105,8 @@ export const moduloLigado = (nome, raiz = raizDoWorkspace()) => lerCliente(raiz)
 
 export const containerDoBanco = (c) => `${c.projetoBanco}-banco-1`;
 export const pastaNavegador = (c, casa) => posix.join(casa, c.pastaDados, "navegador");
+// Pasta de trabalho do agente de Prospecção: busca, prints e prévias, fora do git.
+export const pastaDaProspeccao = (c, casa, agente) => posix.join(casa, c.pastaDados, "prospeccao", agente);
 export const pastaNavegadorClaudeCode = (c, casa) => posix.join(casa, c.pastaDados, "navegador-claude-code");
 
 // Perfil do OpenClaw desta instalação: BRAIN_PERFIL, senão o do cliente.json, senão vazio (perfil padrão).

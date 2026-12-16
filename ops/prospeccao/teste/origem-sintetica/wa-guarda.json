@@ -1,0 +1,68 @@
+{
+  "conversas": {
+    "555199990003@s.whatsapp.net": {
+      "jid": "555199990003@s.whatsapp.net",
+      "telefone": "+555199990003",
+      "nome": "Exemplo Três",
+      "lidaAte": 1796223600000,
+      "mensagens": [
+        {
+          "id": "m-1",
+          "deMim": true,
+          "texto": "Oi, tudo bem? Falo com a Loja Exemplo Três?",
+          "ts": 1796223540000,
+          "servidor": {
+            "papel": "pedido",
+            "rodada": "r-1"
+          }
+        },
+        {
+          "id": "m-2",
+          "deMim": true,
+          "texto": "A chave PIX é Chave-Falsa-000",
+          "ts": 1796223600000
+        }
+      ]
+    },
+    "111@lid": {
+      "jid": "111@lid",
+      "telefone": null,
+      "nome": "Loja Exemplo Cinco",
+      "lidaAte": 0,
+      "mensagens": [
+        {
+          "id": "m-3",
+          "deMim": true,
+          "texto": "Oi! Esse número é da Loja Exemplo Cinco?",
+          "ts": 1796223480000,
+          "servidor": {
+            "papel": "pedido",
+            "rodada": "r-1"
+          }
+        },
+        {
+          "id": "m-4",
+          "deMim": false,
+          "texto": "Sim, é daqui",
+          "ts": 1796223600000,
+          "vivo": true
+        }
+      ]
+    },
+    "555188880000:2@s.whatsapp.net": {
+      "jid": "555188880000:2@s.whatsapp.net",
+      "telefone": null,
+      "nome": "Contato Exemplo",
+      "lidaAte": 0,
+      "mensagens": [
+        {
+          "id": "m-5",
+          "deMim": false,
+          "texto": "Conversa particular de exemplo",
+          "ts": 1796223600000,
+          "vivo": true
+        }
+      ]
+    }
+  }
+}

@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { arquivoAgentes, relativo } from "../comum/caminhos.mjs";
 import { ESTEIRA_PADRAO, validarEsteira } from "../esteira/config.mjs";
+import { PROSPECCAO_PADRAO, validarProspeccao } from "../prospeccao/config.mjs";
 import { erro, gravarAtomico, ID_CONTA } from "../comum/util.mjs";
 
 export const REVY = "revy";
@@ -74,7 +75,9 @@ export function validarAgente(dados) {
   const contasDoAgente = semAposentadas(dados.contas);
   for (const c of contasDoAgente)
     if (typeof c !== "string" || !(CONTAS_ESPECIAIS.includes(c) || ID_CONTA.test(c))) throw erro(400, `Conta inválida: ${String(c)}.`);
+  if (dados.esteira !== undefined && dados.prospeccao !== undefined) throw erro(400, DOIS_TIPOS);
   const esteira = dados.esteira !== undefined ? { esteira: validarEsteira(dados.esteira) } : {};
+  const prospeccao = dados.prospeccao !== undefined ? { prospeccao: validarProspeccao(dados.prospeccao) } : {};
   // Etiqueta curta e grupo da lista da Equipe: opcionais, uma linha só; vazio fica fora do registro.
   const curto = (campo, rotulo) => {
     if (dados[campo] === undefined) return {};
@@ -83,10 +86,11 @@ export function validarAgente(dados) {
   };
   // `aprende`: grava sozinho as preferências de quem fala com ele. O agente da esteira não tem essa chave.
   if (dados.aprende !== undefined && typeof dados.aprende !== "boolean") throw erro(400, "A chave 'Aprende com você' deve ser ligada ou desligada.");
-  const aprende = dados.aprende === true && dados.esteira === undefined ? { aprende: true } : {};
-  return { nome, personagem: dados.personagem, faz, instrucoes, contas: [...new Set(contasDoAgente)], ...curto("papel", "O papel"), ...curto("grupo", "O grupo"), ...aprende, ...esteira };
+  const aprende = dados.aprende === true && dados.esteira === undefined && dados.prospeccao === undefined ? { aprende: true } : {};
+  return { nome, personagem: dados.personagem, faz, instrucoes, contas: [...new Set(contasDoAgente)], ...curto("papel", "O papel"), ...curto("grupo", "O grupo"), ...aprende, ...esteira, ...prospeccao };
 }
 
+const DOIS_TIPOS = "Um agente não pode ser de dois tipos: Desenvolvedor e Prospecção.";
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 // Raiz do arquivo: { agentes: { id: agente } }. Ausente = vazio; quebrado ou de forma errada lança.
@@ -114,10 +118,26 @@ function esteiraLida(id, bruto) {
 }
 const comEsteiraLida = (id, a) => (objeto(a) && a.esteira !== undefined ? { ...a, esteira: esteiraLida(id, a.esteira) } : a);
 
+// Bloco `prospeccao`: mesma regra da esteira, inválido vale o padrão e avisa.
+function prospeccaoLida(id, bruto) {
+  try { return validarProspeccao(bruto); } catch (e) {
+    console.warn(`config/agentes.json: prospeccao de ${id} inválida (${e.message}); vale o padrão`);
+    return structuredClone(PROSPECCAO_PADRAO);
+  }
+}
+const comProspeccaoLida = (id, a) => (objeto(a) && a.prospeccao !== undefined ? { ...a, prospeccao: prospeccaoLida(id, a.prospeccao) } : a);
+
+// O tipo sai do bloco que o agente tem: esteira = desenvolvedor, prospeccao = prospecção, nenhum = comum.
+export function tipoDoAgente(agente) {
+  if (agente?.esteira !== undefined) return "desenvolvedor";
+  if (agente?.prospeccao !== undefined) return "prospeccao";
+  return "comum";
+}
+
 export function lerAgentes(raiz) {
   const gravado = lerArquivo(raiz);
   const { revy, ...brutos } = gravado;
-  const outros = Object.fromEntries(Object.entries(brutos).filter(([id, v]) => idValido(id) && objeto(v)).map(([id, v]) => [id, comEsteiraLida(id, v)]));
+  const outros = Object.fromEntries(Object.entries(brutos).filter(([id, v]) => idValido(id) && objeto(v)).map(([id, v]) => [id, comProspeccaoLida(id, comEsteiraLida(id, v))]));
   const revyFinal = { ...REVY_PADRAO, ...(objeto(revy) ? revy : {}), contas: "todas" };
   revyFinal.semContas = semContasLidas(revyFinal.semContas);
   revyFinal.maisContas = maisContasLidas(revyFinal.maisContas);
@@ -142,10 +162,16 @@ export function salvarAgente(raiz, id, dados) {
   const gravado = lerArquivo(raiz);
   if (id !== REVY && !Object.hasOwn(gravado, id)) throw erro(404, `Agente não encontrado: ${id}.`);
   const novo = validarAgente(dados);
+  // O bloco que não veio continua gravado (abaixo): mandar o do outro tipo deixaria o agente com os dois.
+  for (const [um, outro] of [["esteira", "prospeccao"], ["prospeccao", "esteira"]]) {
+    if (dados[um] !== undefined && gravado[id]?.[outro] !== undefined) throw erro(400, DOIS_TIPOS);
+  }
   // Quem não manda `esteira` (a tela Configurar antiga) não apaga o bloco gravado.
   if (dados?.esteira === undefined && gravado[id]?.esteira !== undefined) novo.esteira = esteiraLida(id, gravado[id].esteira);
   // O painel não edita os freios e manda a esteira sem eles: o que já está gravado fica, em vez de voltar ao padrão.
   if (dados?.esteira !== undefined && dados.esteira.freios === undefined && gravado[id]?.esteira?.freios !== undefined) novo.esteira = { ...novo.esteira, freios: esteiraLida(id, gravado[id].esteira).freios };
+  // Idem para `prospeccao`: salvar sem o bloco não o apaga.
+  if (dados?.prospeccao === undefined && gravado[id]?.prospeccao !== undefined) novo.prospeccao = prospeccaoLida(id, gravado[id].prospeccao);
   // O bot do Telegram é ligado por definirBot, não pelo formulário: salvar sem `telegram` não o apaga.
   if (id !== REVY && gravado[id]?.telegram !== undefined) novo.telegram = gravado[id].telegram;
   // Quem não manda papel, grupo ou `aprende` não os apaga; a Revy fica fora dos grupos.

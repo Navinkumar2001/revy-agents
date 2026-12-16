@@ -1,4 +1,5 @@
 // Tela Equipe: a Revy primeiro, as contas que sumiram do registro somem do agente, e só o dono lê a rota.
+import { PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,7 +38,7 @@ test('a Revy vem primeiro, os outros por criadoEm; conta sumida do registro some
   assert.equal(e.agentes[1].revy, false);
   assert.deepEqual(e.agentes[2].contas, [{ id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }]);
   assert.deepEqual(e.agentes[0].contas.map((c) => c.id), ['gmail_a', 'notion_c', 'navegador', 'timesheet']);
-  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['aprende', 'contas', 'faz', 'grupo', 'id', 'nome', 'papel', 'personagem', 'quem', 'revy', 'telegram']);
+  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['aprende', 'contas', 'faz', 'grupo', 'id', 'nome', 'papel', 'personagem', 'quem', 'revy', 'telegram', 'tipo']);
   assert.equal(e.agentes[2].telegram, null);
 });
 
@@ -353,6 +354,34 @@ test('módulo desenvolvedor desligado: sem esteira na lista nem no agente, opç�
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: true } }));
   assert.ok(estadoAgentes(raiz, 'gustavo').agentes.find((a) => a.id === 'dev').esteira);
   assert.equal(opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' }).desenvolvedor, true);
+});
+
+test('módulo prospeccao: ligado o agente sai com tipo e bloco; desligado, comum e sem bloco; opções acompanham', async (t) => {
+  const raiz = await fixture(t);
+  const bloco = { ...structuredClone(PROSPECCAO_PADRAO), busca: { profundidade: 7 } };
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
+    pros: { nome: 'Pros', personagem: 'prospeccao', faz: '', instrucoes: '', contas: [], prospeccao: bloco, criadoEm: '2026-12-01T00:00:00.000Z' },
+    dev: { nome: 'Dev', personagem: 'trabalho', faz: '', instrucoes: '', contas: [], esteira: {}, criadoEm: '2026-12-02T00:00:00.000Z' },
+  } }));
+  const de = (id) => estadoAgentes(raiz, 'gustavo').agentes.find((a) => a.id === id);
+  assert.equal(de('pros').tipo, 'comum'); assert.equal('prospeccao' in de('pros'), false);
+  assert.equal(de('revy').tipo, 'comum');
+  assert.equal(opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' }).prospeccao, false);
+  assert.equal('opcoesDaProspeccao' in opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' }), false);
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { prospeccao: true } }));
+  assert.equal(de('pros').tipo, 'prospeccao'); assert.deepEqual(de('pros').prospeccao, bloco);
+  assert.equal(de('dev').tipo, 'comum');
+  assert.deepEqual(estadoAgentes(raiz, 'gustavo', 'pros').agentes[0].prospeccao, bloco);
+  const o = opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' });
+  assert.equal(o.prospeccao, true); assert.deepEqual(o.opcoesDaProspeccao, { padrao: PROSPECCAO_PADRAO, contas: ['pessoal'], contaPadrao: 'pessoal', modelos: [
+    { ref: 'claude-code-deepseek', nome: 'DeepSeek', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high', temChave: false },
+    { ref: 'claude-code', nome: 'Claude', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high', temChave: true }] });
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { prospeccao: true, contasClaude: true } }));
+  await writeFile(join(raiz, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'loja', contas: [{ nome: 'loja' }] }));
+  const comConta = opcoesDoAgente({ raiz, env: { OPENCODE_API_KEY: 'k' }, pessoa: 'gustavo' }).opcoesDaProspeccao;
+  assert.deepEqual([comConta.contas, comConta.contaPadrao, comConta.modelos[0].temChave], [['pessoal', 'loja'], 'loja', true]);
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: true } }));
+  assert.equal(de('dev').tipo, 'desenvolvedor');
 });
 
 test('opcoesDoAgente: traz skills e o padrão, sem projetos, comandos nem contas do Claude', async (t) => {

@@ -35,7 +35,7 @@ test('aplicarIdeia: sem Gmail nas opções, as contas ficam vazias', () => {
 });
 
 test('as ideias e o limite das instruções', () => {
-  assert.deepEqual(IDEIAS.map((i) => i.personagem), ['agenda', 'vendas', 'divulgacao', 'trabalho']);
+  assert.deepEqual(IDEIAS.map((i) => i.personagem), ['agenda', 'vendas', 'divulgacao', 'trabalho', 'prospeccao']);
   assert.equal(limiteInstrucoes, 4000);
 });
 
@@ -69,9 +69,20 @@ test('ideiasHtml: "Desenvolver código" só com o módulo desenvolvedor ligado; 
   assert.ok(i >= 0);
   assert.ok(!ideiasHtml({ ...opcoes, desenvolvedor: false }).includes('Desenvolver código'));
   assert.ok(!ideiasHtml(opcoes).includes('Desenvolver código'));
-  const ligado = ideiasHtml({ ...opcoes, desenvolvedor: true });
+  const ligado = ideiasHtml({ ...opcoes, desenvolvedor: true, prospeccao: true });
   assert.ok(ligado.includes(`data-i="${i}">Desenvolver código`));
   assert.equal((ligado.match(/<button/g) ?? []).length, IDEIAS.length);
+});
+
+test('ideia "Prospectar clientes": só com opcoes.prospeccao, leva `prospeccao: {}` e a ideia seguinte a tira', () => {
+  const i = IDEIAS.findIndex((d) => d.prospeccao);
+  assert.ok(i >= 0);
+  assert.ok(!ideiasHtml(opcoes).includes('Prospectar clientes'));
+  assert.ok(!ideiasHtml({ ...opcoes, prospeccao: false }).includes('Prospectar clientes'));
+  assert.ok(ideiasHtml({ ...opcoes, prospeccao: true }).includes(`data-i="${i}">Prospectar clientes`));
+  const novo = aplicarIdeia(vazio, IDEIAS[i], opcoes);
+  assert.deepEqual(novo.prospeccao, {}); assert.equal(novo.personagem, 'prospeccao'); assert.equal('esteira' in novo, false);
+  assert.equal('prospeccao' in aplicarIdeia(novo, IDEIAS[0], opcoes), false);
 });
 
 test('nomeDaConta: apps da Composio com nome de tela, e o fallback põe a inicial em maiúscula', () => {

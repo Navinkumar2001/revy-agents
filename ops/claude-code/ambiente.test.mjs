@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { ambienteDoFilho, ambienteLivre, somarConfigGit } from './ambiente.mjs';
+import { ambienteDoFilho, ambienteLivre, somarConfigGit, ambienteRestrito } from './ambiente.mjs';
 
 const chavesDoEnvExample = readFileSync(new URL('../../.env.example', import.meta.url), 'utf8')
   .split('\n').map((l) => /^#?\s*([A-Z][A-Z0-9_]+)=/.exec(l)?.[1]).filter(Boolean);
@@ -39,6 +39,31 @@ test('pastaGhVazia: a mesma pasta no processo, e ela some quando o processo term
   const pasta = execFileSync(process.execPath, ['--input-type=module', '-e', codigo], { encoding: 'utf8' }).trim();
   assert.match(pasta, /cc-gh-vazio-/);
   assert.equal(existsSync(pasta), false);
+});
+
+test('ambiente restrito não leva nada do .env, GH_TOKEN, Cloudflare nem Telegram', () => {
+  const e = ambienteRestrito({ PATH: '/bin', GH_TOKEN: 'x', CLOUDFLARE_API_TOKEN: 'y', TELEGRAM_BOT_TOKEN: 'z', BRAIN_DB_URL: 'w', HOME: '/home/d' }, { pasta: '/r', configDir: '/c', plataforma: 'linux' });
+  assert.deepEqual(Object.keys(e).sort(), ['CLAUDE_CONFIG_DIR', 'HOME', 'PATH', 'TMPDIR', 'TZ']);
+  assert.deepEqual(e, { PATH: '/bin', HOME: '/r', TMPDIR: '/r/tmp', TZ: 'America/Sao_Paulo', CLAUDE_CONFIG_DIR: '/c' });
+});
+
+test('ambiente restrito: nenhuma chave do .env.example, idioma passa, fuso fixo, chave de API só a do provedor', () => {
+  const cheio = { PATH: '/bin', LANG: 'pt_BR.UTF-8', LC_ALL: 'x', TZ: 'UTC', USER: 'g', SHELL: '/bin/bash', XDG_RUNTIME_DIR: '/run/user/1000', ANTHROPIC_API_KEY: 'sk-painel', CLAUDE_CODE_OAUTH_TOKEN: 't', CLAUDE_CONFIG_DIR: '/painel' };
+  for (const k of chavesDoEnvExample) cheio[k] = 'segredo';
+  const e = ambienteRestrito(cheio, { pasta: '/r', plataforma: 'linux' });
+  assert.ok(!Object.values(e).includes('segredo'));
+  assert.deepEqual(Object.keys(e).sort(), ['HOME', 'LANG', 'LC_ALL', 'PATH', 'TMPDIR', 'TZ']);
+  assert.equal(e.TZ, 'America/Sao_Paulo');
+  const p = ambienteRestrito(cheio, { pasta: '/r', plataforma: 'linux', configDir: '/oc', provedor: { baseUrl: 'https://opencode.ai/zen/go', chave: 'oc-x', modelo: 'm' } });
+  assert.equal(p.ANTHROPIC_BASE_URL, 'https://opencode.ai/zen/go'); assert.equal(p.ANTHROPIC_API_KEY, 'oc-x'); assert.equal(p.CLAUDE_CONFIG_DIR, '/oc');
+  assert.deepEqual(Object.keys(p).sort(), ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CLAUDE_CONFIG_DIR', 'HOME', 'LANG', 'LC_ALL', 'PATH', 'TMPDIR', 'TZ']);
+});
+
+test('ambiente restrito no Windows: Path, as do sistema, USERPROFILE e TEMP/TMP na pasta', () => {
+  const win = { Path: 'C:\\Windows', SYSTEMROOT: 'C:\\Windows', SystemRoot: 'C:\\Windows', WINDIR: 'C:\\Windows', PATHEXT: '.EXE', COMSPEC: 'cmd.exe', APPDATA: 'C:\\a', LOCALAPPDATA: 'C:\\l', USERPROFILE: 'C:\\Users\\g', GH_TOKEN: 'x' };
+  const e = ambienteRestrito(win, { pasta: 'C:\\r', configDir: 'C:\\c', plataforma: 'win32' });
+  assert.deepEqual(Object.keys(e).sort(), ['CLAUDE_CONFIG_DIR', 'COMSPEC', 'HOME', 'HOMEDRIVE', 'HOMEPATH', 'PATHEXT', 'Path', 'SYSTEMROOT', 'SystemRoot', 'TEMP', 'TMP', 'TZ', 'USERPROFILE', 'WINDIR']);
+  assert.equal(e.USERPROFILE, 'C:\\r'); assert.equal(e.HOME, 'C:\\r'); assert.equal(e.HOMEDRIVE, 'C:'); assert.equal(e.HOMEPATH, '\\r'); assert.equal(e.TEMP, 'C:\\r\\tmp'); assert.equal(e.TMP, 'C:\\r\\tmp');
 });
 
 test('ambienteDoFilho: BRAIN_WORKSPACE e o GH_CONFIG_DIR do dono não chegam à checagem', () => {

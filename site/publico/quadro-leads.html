@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Quadro de leads · Revy</title>
+<script src="/tema.js"></script>
+<link rel="icon" href="/favicon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icone-apple.png">
+<link rel="stylesheet" href="/casca.css">
+<link rel="stylesheet" href="/quadro-leads.css">
+<script type="module" src="/quadro-leads.js"></script>
+</head>
+<body class="editor-page leads-page">
+<a class="skip" href="#colunas">Ir para o quadro</a>
+<!--trilho-->
+
+<main class="quadro vidro" id="quadro" aria-busy="true">
+<div id="recado" class="recado" role="alert" hidden>
+<div id="recado-texto"></div>
+<button type="button" id="recado-fechar" class="fechar" aria-label="Fechar o aviso"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+</div>
+
+<header class="cabeca">
+<div>
+<h1>Quadro de leads</h1>
+<p id="quadro-agente" class="sub"></p>
+</div>
+<div class="cabeca-busca">
+<p id="ultima-busca" class="sub" role="status"></p>
+<button type="button" id="abrir-busca" class="principal" hidden>Buscar</button>
+</div>
+</header>
+
+<dl id="hoje" class="hoje" aria-label="Hoje" hidden></dl>
+<p id="hoje-erro" class="nota-falha" role="alert" hidden>Não deu para ler os números de hoje.</p>
+
+<div id="quadro-erro" class="falha-leitura" role="alert" hidden>
+<div><strong>Não deu para ler o quadro.</strong><p id="quadro-erro-texto"></p></div>
+<button type="button" id="quadro-tentar">Tentar de novo</button>
+</div>
+
+<div id="filtros" class="filtros" hidden>
+<label>Nicho <select id="filtro-nicho"><option value="">Todos os nichos</option></select></label>
+<label>Canal <select id="filtro-canal"><option value="">Todos os canais</option><option value="whatsapp">WhatsApp</option><option value="instagram">Instagram</option></select></label>
+</div>
+
+<p id="quadro-vazio" class="nada" hidden></p>
+<div id="colunas" class="colunas"></div>
+<p class="nada" role="status" id="quadro-status">Carregando o quadro…</p>
+</main>
+
+<dialog id="lead" class="lead" aria-labelledby="lead-nome">
+<header class="lead-cabeca">
+<div>
+<h2 id="lead-nome" tabindex="-1"></h2>
+<p id="lead-onde" class="sub"></p>
+<div id="lead-marcas" class="marcas"></div>
+</div>
+<button type="button" id="lead-fechar" class="fechar" aria-label="Fechar a conversa" title="Fechar (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+</header>
+<div id="lead-rolo" class="lead-rolo" tabindex="0" role="region" aria-label="Conversa">
+<p id="conversa-carregando" class="nada">Carregando a conversa…</p>
+<p id="conversa-vazia" class="nada" hidden>Nenhuma mensagem guardada com esta loja.</p>
+<p id="conversa-cortada" class="nada" hidden>Estas são as 100 últimas mensagens.</p>
+<ol id="conversa" class="conversa"></ol>
+</div>
+<div id="conversa-erro" class="falha-leitura" role="alert" hidden>
+<div><strong>Não deu para ler a conversa.</strong><p id="conversa-erro-texto"></p></div>
+<button type="button" id="conversa-tentar">Tentar de novo</button>
+</div>
+<footer class="lead-pe">
+<p id="lead-com-quem" class="sub"></p>
+<button type="button" id="lead-assumir" class="principal"></button>
+<p id="lead-acao-erro" class="nota-falha" role="alert" hidden></p>
+</footer>
+</dialog>
+
+<dialog id="busca" class="busca" aria-labelledby="busca-t">
+<form id="busca-form">
+<h2 id="busca-t">Buscar lojas</h2>
+<p class="sub">O agente procura no Google Maps e põe as novas na Fila.</p>
+<label>Nicho <select id="busca-nicho" required></select></label>
+<label>Cidade <select id="busca-cidade"></select></label>
+<p id="busca-impede" class="nota-falha" role="status" hidden></p>
+<p id="busca-erro" class="nota-falha" role="alert" hidden></p>
+<div id="busca-avisos" class="busca-avisos" role="status" hidden></div>
+<div class="busca-pe">
+<button type="button" id="busca-fechar">Fechar</button>
+<button type="submit" id="busca-enviar" class="principal">Buscar lojas</button>
+</div>
+</form>
+</dialog>
+</body>
+</html>

@@ -1,0 +1,99 @@
+/* Quadro de leads do agente de Prospecção: cinco colunas de cards; até 900 px viram blocos empilhados (DESIGN.md, Layout).
+   Tokens e trilho vêm de casca.css; nada de cor ou fonte nova. */
+.leads-page{height:auto;min-height:100dvh}
+.quadro{width:min(100%,1400px);margin:28px auto;padding:32px;border-radius:14px}
+.sub{margin:4px 0 0;font-size:13px;line-height:1.5;color:var(--muted)}
+.nada{margin:16px 0 0;font-size:13px;color:var(--muted)}
+.nada:empty{display:none}
+.nota-falha{margin:12px 0 0;font-size:13px;line-height:1.5;color:var(--red);overflow-wrap:anywhere}
+.principal{background:var(--acao);border-color:var(--acao);color:var(--on-accent);padding:10px 20px}
+.principal:hover:not(:disabled){background:color-mix(in srgb,var(--acao) 86%,var(--bg));border-color:var(--acao)}
+
+.cabeca{display:flex;align-items:center;justify-content:space-between;gap:16px 24px;flex-wrap:wrap}
+.cabeca h1{font-size:28px;letter-spacing:-.03em;line-height:1.2}
+.cabeca-busca{display:flex;align-items:center;gap:16px;min-width:0}
+.cabeca-busca .sub{margin:0;text-align:right;max-width:46ch}
+
+/* Hoje: cinco números numa linha; zero fica quieto, e só o que espera a pessoa ganha a cor de atenção. */
+.hoje{margin:24px 0 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-block:1px solid var(--line)}
+.hoje>div{display:flex;flex-direction:column-reverse;justify-content:flex-end;gap:2px;padding:14px 16px;min-width:0}
+.hoje>div:first-child{padding-left:0}
+.hoje>div+div{border-left:1px solid var(--line)}
+.hoje dt{font-size:12px;color:var(--muted)}
+.hoje dd{margin:0;font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}
+.hoje .zero dd{color:var(--muted);font-weight:500}
+.hoje .atencao dd{color:var(--amber)}
+
+.falha-leitura{margin-top:20px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:14px 18px;border:1px solid color-mix(in srgb,var(--error) 45%,transparent);border-radius:12px;background:color-mix(in srgb,var(--error) 6%,transparent)}
+.falha-leitura strong{font-size:14px;color:var(--ink)}
+.falha-leitura p{margin:2px 0 0;font-size:13px;line-height:1.55;color:var(--red);overflow-wrap:anywhere}
+
+.filtros{margin-top:20px;display:flex;flex-wrap:wrap;gap:12px 20px}
+.filtros label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+select{min-height:44px;max-width:100%;min-width:0;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--raised);color:var(--ink);font:550 13px Manrope,system-ui,sans-serif}
+
+.colunas{margin-top:16px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;align-items:start}
+.coluna{display:grid;gap:8px;align-content:start;min-width:0;padding:12px;border:1px solid color-mix(in srgb,var(--line) 70%,transparent);border-radius:14px}
+.coluna h2{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 2px;font-size:13px;letter-spacing:0;font-weight:650}
+.coluna h2 .n{color:var(--muted);font-variant-numeric:tabular-nums}
+.coluna .vazio{margin:0;font-size:12px;color:var(--muted)}
+.ver-mais{border-color:transparent;background:none;color:var(--muted);font-size:12px}
+
+.card{display:grid;gap:4px;width:100%;min-width:0;min-height:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--raised);color:inherit;text-align:left;font-weight:400}
+.card .nome{font-size:13px;font-weight:650;line-height:1.4;overflow-wrap:anywhere}
+.card .onde,.card .meta{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.card .meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;margin-top:4px}
+.etiqueta{font-size:12px;color:var(--muted);border:1px solid var(--line-forte);border-radius:8px;padding:1px 7px}
+.marcas{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:12px;font-weight:600;color:var(--ink)}
+.marcas:empty{display:none}
+.marcas .atencao{color:var(--amber)}
+
+/* O que chegou depois de a pessoa fechar a conversa ou a Busca: acompanha a rolagem até ser fechado. */
+.recado{position:sticky;top:60px;z-index:3;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:20px;padding:14px 14px 14px 18px;border:1px solid var(--line-forte);border-radius:12px;background:var(--surface);font-size:13px;line-height:1.55}
+.recado>div{min-width:0;overflow-wrap:anywhere}
+.recado p:first-child{font-weight:650}
+
+/* A conversa do lead: painel à direita; no celular, folha presa à base. */
+dialog{color:var(--ink);font-size:13px}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+.lead{width:min(470px,calc(100vw - 24px));height:calc(100dvh - 24px);max-height:none;margin:12px 12px 12px auto;padding:0;border:1px solid var(--line-forte);border-radius:14px;background:var(--surface);overflow:hidden}
+.lead[open]{display:flex;flex-direction:column}
+.lead-cabeca{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 20px 16px;border-bottom:1px solid var(--line)}
+.lead-cabeca>div{min-width:0}
+.lead-cabeca h2{overflow-wrap:anywhere;outline:0}
+.lead-cabeca .marcas{margin-top:8px}
+.fechar{flex:none;width:44px;padding:0;display:grid;place-items:center}
+.lead-rolo{flex:1;min-height:0;overflow:auto;padding:4px 20px 20px}
+.conversa{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:10px}
+.fala{max-width:86%;justify-self:start;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--raised)}
+.fala.minha{justify-self:end;background:none;border-color:var(--line-forte)}
+.fala small{display:block;margin-bottom:3px;font-size:12px;color:var(--muted)}
+.fala p{line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.lead>.falha-leitura{margin:0 20px 14px}
+.lead-pe{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:14px 20px;border-top:1px solid var(--line)}
+.lead-pe .sub{flex:1;min-width:18ch;margin:0}
+.lead-pe .nota-falha{flex-basis:100%;margin:0}
+
+.busca{width:min(420px,calc(100vw - 24px));margin:auto;padding:24px;border:1px solid var(--line-forte);border-radius:14px;background:var(--surface)}
+.busca label{display:grid;gap:6px;margin-top:16px;font-weight:650}
+.busca-avisos{margin-top:16px;font-size:13px;line-height:1.5}
+.busca-avisos p+p{margin-top:6px}
+.busca-pe{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+
+@media(max-width:900px){
+  .quadro{padding:18px;margin:12px auto}
+  .cabeca-busca{flex-basis:100%;justify-content:space-between}
+  .cabeca-busca .sub{text-align:left}
+  .hoje{grid-template-columns:minmax(0,1fr);padding:6px 0}
+  .hoje>div,.hoje>div:first-child{flex-direction:row;align-items:baseline;justify-content:space-between;padding:6px 0}
+  .hoje>div+div{border-left:0}
+  .hoje dt{font-size:13px}
+  .hoje dd{font-size:13px}
+  .colunas{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:700px){
+  .filtros{flex-direction:column}
+  .filtros select{flex:1}
+  .lead{width:100%;max-width:100%;height:92dvh;margin:auto 0 0;border-width:1px 0 0;border-radius:14px 14px 0 0}
+  .lead-pe{padding-bottom:calc(14px + env(safe-area-inset-bottom))}
+}
