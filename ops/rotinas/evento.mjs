@@ -11,7 +11,7 @@ const CAMINHO = /^[A-Za-z_][\w.]{0,80}$/;
 const TOOLKIT = /^[A-Z][A-Z0-9_]{1,40}$/;
 const ALVOS_GITHUB = ["prs", "issues"];
 const CAMPOS = {
-  github: ["tipo", "alvo", "consulta"],
+  github: ["tipo", "alvo", "consulta", "semRascunho", "semBot"],
   composio: ["tipo", "toolkit", "tool", "args", "lista", "campoId", "resumo", "conta"],
 };
 
@@ -34,7 +34,13 @@ export function validarGatilho(gatilho) {
     // eslint-disable-next-line no-control-regex
     if (/[\u0000-\u001f\u007f]/.test(c)) throw new Error("a consulta do GitHub não pode ter caractere de controle");
     if (c.startsWith("-")) throw new Error('a consulta do GitHub não pode começar por "-"');
-    return { tipo: "github", alvo: gatilho.alvo, consulta: c };
+    const filtros = {};
+    for (const k of ["semRascunho", "semBot"]) {
+      if (gatilho[k] === undefined) continue;
+      if (typeof gatilho[k] !== "boolean") throw new Error(`o campo ${k} do gatilho precisa ser verdadeiro ou falso`);
+      if (gatilho[k]) filtros[k] = true;
+    }
+    return { tipo: "github", alvo: gatilho.alvo, consulta: c, ...filtros };
   }
   const { toolkit, tool, args, lista, campoId, resumo, conta } = gatilho;
   if (typeof toolkit !== "string" || !TOOLKIT.test(toolkit)) throw new Error("o toolkit da Composio é inválido");
@@ -68,6 +74,17 @@ export function validarExecutor(raiz, executor, pessoa) {
   const repo = repoValido(executor.repo);
   if (!repo) throw new Error("o repo precisa ser dono/nome do GitHub");
   return { tipo: "claude-code", conta, repo };
+}
+
+// A entrega da rotina: nenhuma (o texto final vai ao dono) ou "review", que só existe para PRs do GitHub rodadas pelo
+// Claude Code. Lança fora dessa combinação: a rotina fica parada como inválida.
+export function validarEntrega({ entrega, gatilho, executor }) {
+  if (entrega === undefined || entrega === null) return null;
+  if (entrega !== "review") throw new Error('a entrega precisa ser "review" ou nenhuma');
+  if (!objeto(gatilho) || gatilho.tipo !== "github" || gatilho.alvo !== "prs" || !objeto(executor) || executor.tipo !== "claude-code") {
+    throw new Error("a entrega review é só para PRs do GitHub com o Claude Code");
+  }
+  return "review";
 }
 
 // Forma do executor já gravado. Tudo que não é ausente, agente válido ou claude-code válido vira "invalido": nem agente nem

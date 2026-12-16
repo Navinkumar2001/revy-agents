@@ -13,9 +13,9 @@ import { registrarErro } from "../comum/erros.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
 import { registrarAviso } from "../operacao/avisos.mjs";
 import { CONSULTA_MS, FALHAS_PARA_AVISO, LEITURA_MS, MAX_NOVOS_POR_LEITURA, MAX_TENTATIVAS, ORCAMENTO_AGENTE_MS, ORCAMENTO_EVENTOS_MS, TRAVADO_MS } from "./constantes.mjs";
-import { ehDeEvento, executorDe, validarGatilho } from "./evento.mjs";
+import { ehDeEvento, executorDe, validarEntrega, validarGatilho } from "./evento.mjs";
 import { filaNoBanco } from "./fila.mjs";
-import { lerFonte } from "./fontes.mjs";
+import { lerFonte, repoDaBusca } from "./fontes.mjs";
 import { criarGitHub } from "./github.mjs";
 
 const hora = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
@@ -52,6 +52,10 @@ export async function consultarFontes({ raiz, agora = Date.now(), fila, ler, env
       await fila.gravarFonte(cron.id, { consultada: agora });
       if (executorDe(cron).tipo === "invalido") {
         log({ id: cron.id, pessoa: cron.pessoa, erro: "executor inválido" });
+        continue;
+      }
+      try { validarEntrega({ entrega: cron.entrega, gatilho: cron.gatilho, executor: executorDe(cron) }); } catch {
+        log({ id: cron.id, pessoa: cron.pessoa, erro: "entrega inválida" });
         continue;
       }
       let hashGatilho;
@@ -128,7 +132,8 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
   const falhas = [];
   let rodados = 0;
   if (!moduloLigado("rotinasEvento", raiz)) return { rodados, falhas };
-  const doAgente = new Map(lerCrons(raiz).filter((c) => ehDeEvento(c) && rotinaLigada(c) && executorDe(c).tipo === "agente").map((c) => [c.id, c]));
+  const entregaValida = (c) => { try { validarEntrega({ entrega: c.entrega, gatilho: c.gatilho, executor: executorDe(c) }); return true; } catch { return false; } };
+  const doAgente = new Map(lerCrons(raiz).filter((c) => ehDeEvento(c) && rotinaLigada(c) && executorDe(c).tipo === "agente" && entregaValida(c)).map((c) => [c.id, c]));
   if (!doAgente.size) return { rodados, falhas };
   const registrar = (linha) => { mkdirSync(dirname(arquivoCronsLog(raiz)), { recursive: true }); appendFileSync(arquivoCronsLog(raiz), JSON.stringify({ quando: new Date(agora).toISOString(), ...linha }) + "\n"); };
   const anotar = (c, erro) => registrarErro(raiz, { pessoa: /^[a-z][a-z0-9-]*$/.test(c.pessoa) ? c.pessoa : null, origem: "cron", tipo: "cron", frase: erro, agora });
@@ -213,7 +218,7 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
 // Item agente que ficou `rodando` (processo morto) volta à fila no começo da rodada (A3).
 export function rotinasEventoDoTimer(raiz, { enviar, perguntar, rotinas, cadastrada, abrirBanco = bancoPreguicoso({ raiz }), fila = filaNoBanco(abrirBanco), registro = registroNoBanco(abrirBanco), github = criarGitHub() } = {}) {
   return async (agora) => {
-    const ler = (cron) => lerFonte({ raiz, pessoa: cron.pessoa, gatilho: cron.gatilho, github });
+    const ler = (cron) => lerFonte({ raiz, pessoa: cron.pessoa, gatilho: cron.gatilho, github, soDoRepo: repoDaBusca(cron) });
     await fila.devolverTravados({ agora, idadeMs: TRAVADO_MS, rotinas: lerCrons(raiz).filter((c) => ehDeEvento(c) && executorDe(c).tipo === "agente").map((c) => c.id) });
     // O "sim" do dono às vezes já chegou: os itens de antes entram na fila antes da consulta e da rodada do agente.
     await liberarAtrasados({ registro, fila, agora });

@@ -12,7 +12,8 @@ Roda o `claude` oficial para o painel (Claude Code no chat), para a esteira e pa
 - `login.mjs`, `contas.mjs`: login e conta por assinatura. `repos.mjs`, `escopos.mjs`: repos citados e escopo de escrita.
 - `rotina-gh.mjs`, `rotina-decisao.mjs`, `rotina-hook.mjs`: o Bash do `claude` da rotina por evento. `rotina-gh` classifica o comando
   (passa, pede o "sim" do dono ou nega), `rotina-decisao` monta o cartão e abre o pedido (`github__comando`), `rotina-hook` é a
-  casca do hook PreToolUse (falha fechada: nega com 2). As settings vêm de `configuracaoDaRotina` (`permissoes.mjs`).
+  casca do hook PreToolUse (falha fechada: nega com 2). As settings vêm de `configuracaoDaRotina` (`permissoes.mjs`). Com
+  `--repo/--pr` (rotina de review) tudo que não é `gh` de leitura, o review pendente por heredoc ou leitura local nas pastas nega, e só a escrita do `gh` com ação conhecida pede; sem alvo (genérica) o que não é leitura pede.
 - Chamador: `site/servidor/claude-code.mjs` (rotas `/api/claude-code/*`; `rodarRotina`), `ops/esteira/` (`rodarEtapa`) e
   `ops/rotinas/executor-claude.mjs` (`rodarRotina`, um item por vez, no relógio do painel).
 

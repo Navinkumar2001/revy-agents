@@ -490,3 +490,37 @@ test("executor inválido não é consultado e deixa uma linha de log por consult
   await consultarFontes({ raiz, agora: 1000 + 1000, fila, ler: lido });
   assert.equal(log(raiz).length, 1);
 });
+
+test("entrega review fora de PR do GitHub com Claude Code: não é consultada nem roda no agente", async () => {
+  const cc = { tipo: "claude-code", conta: "x", repo: "a/b" };
+  const raiz = montar([
+    cron({ id: "ag", entrega: "review" }),
+    cron({ id: "iss", entrega: "review", gatilho: { ...GATILHO, alvo: "issues" }, executor: cc }),
+    cron({ id: "outra", entrega: "resumo", executor: cc }),
+    cron({ id: "ok", entrega: "review", executor: cc }),
+  ]);
+  const fila = filaEmMemoria();
+  const lido = ler([item(1)]);
+  await consultarFontes({ raiz, agora: 1000, fila, ler: lido });
+  assert.equal(lido.n, 1, "só a combinação permitida é lida");
+  assert.deepEqual(log(raiz).map((l) => [l.id, l.erro]), [["ag", "entrega inválida"], ["iss", "entrega inválida"], ["outra", "entrega inválida"]]);
+
+  const r2 = await comItens([cron({ id: "ag", entrega: "review" }), cron({ id: "ag2" })], { ag: [item(1)], ag2: [item(2)] });
+  const vistos = [];
+  const r = await rodarItensDoAgente({ raiz: r2.raiz, ...base, fila: r2.fila, perguntar: async (p, t) => { vistos.push(t); return "ok"; }, enviar: async () => {} });
+  assert.equal(r.rodados, 1);
+  assert.match(vistos[0], /a\/b#2/);
+  assert.equal((await r2.fila.proximo(["ag"], 9e9)).item, "a/b#1", "o item da rotina inválida não roda");
+});
+
+test("o passo do timer busca as PRs da rotina de review só no repo do executor", async () => {
+  const cc = { tipo: "claude-code", conta: "x", repo: "acme/app" };
+  const raiz = montar([cron({ id: "rv", entrega: "review", executor: cc, gatilho: { ...GATILHO, consulta: "is:open review-requested:ana" } }), cron({ id: "sem", executor: cc })]);
+  const consultas = [];
+  const passo = rotinasEventoDoTimer(raiz, {
+    enviar: async () => {}, registro: registroEmMemoria(), fila: filaEmMemoria(),
+    github: { buscar: async (alvo, c) => { consultas.push(c); return []; } },
+  });
+  await passo(1000);
+  assert.deepEqual(consultas.sort(), ["is:open", "is:open review-requested:ana repo:acme/app"]);
+});

@@ -21,3 +21,5 @@ export const MAX_ARQUIVOS_CABECA = 30;
 export const MAX_ARQUIVO_BYTES = 100_000;
 export const MAX_COMENTARIOS_NO_AVISO = 20;
 export const MAX_TEXTO_COMENTARIO = 300;
+export const MAX_CABECA_BYTES = 1_000_000; // soma dos arquivos da cabeça da PR gravados para o review (pr.diff à parte)
+export const MAX_TEXTO_AO_DONO = 3500; // uma mensagem do executor das rotinas ao dono (Telegram corta em 4096)
