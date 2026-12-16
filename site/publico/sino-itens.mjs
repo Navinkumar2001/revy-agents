@@ -142,15 +142,17 @@ export function itemDosEnvios(lista, { agentes = {}, agora = Date.now() } = {}) 
     mensagens: lista.map((p) => ({ id: p.id, para: p.envio?.nomeExibicao || 'Lead sem nome', tipo: tipoDoEnvio(p.envio?.tipo) + (p.envio?.comImagem ? ', com a prévia' : ''), texto: p.envio?.texto ?? '' })) };
 }
 const TEXTO_DE = { abertura: 'a primeira mensagem', lembrete: 'o lembrete', 'follow-up': 'a retomada', roteiro: 'o roteiro', negociacao: 'a negociação', rotina: 'a rotina da conversa', 'pos-venda': 'o pós-venda', apresentacao: 'a apresentação', argumentos: 'os argumentos', passagem: 'a passagem do lead para você' };
-// Texto e nicho se decidem no chat do agente: aqui o aviso e o link. pix e call (e tipo novo) se decidem aqui.
+// Texto, nicho e molde se decidem no chat do agente: aqui o aviso e o link. pix e call (e tipo novo) se decidem aqui.
 export function itemDaPendenciaDeProspeccao(p, { agentes = {}, agora = Date.now() } = {}) {
   const quem = agenteDe(p.agente, agentes, p.nomeDoAgente), criado = Date.parse(p.criada ?? '') || 0, ele = pronome(quem);
   const base = { chave: `prosp-${p.id}`, quem, criado, citacao: null, mais: null, onde: ha(criado, agora), vence: null, pendencia: p };
-  if (p.tipo === 'nicho' || p.tipo === 'texto') {
+  if (p.tipo === 'nicho' || p.tipo === 'texto' || p.tipo === 'molde') {
     const titulo = p.tipo === 'nicho'
       ? (p.nicho?.nome ? `${sujeito(quem)} propôs um nicho novo: ${p.nicho.nome}.` : ponto(p.aviso || `${sujeito(quem)} propôs um nicho novo`))
+      : p.tipo === 'molde'
+      ? (p.molde?.nome ? `${sujeito(quem)} propôs ${p.molde.atualizar ? 'uma mudança no molde de prévia' : 'um molde de prévia novo'}: ${p.molde.nome}.` : ponto(p.aviso || `${sujeito(quem)} propôs um molde de prévia`))
       : `${sujeito(quem)} propôs um texto novo para ${TEXTO_DE[p.texto?.chave] ?? (p.texto?.chave ? `o texto “${p.texto.chave}”` : 'uma mensagem')}.`;
-    return { ...base, tipo: 'prosp-proposta', titulo, fazer: `Aprove ou ajuste na conversa${ele ? ` com ${ele}` : ''}.`,
+    return { ...base, tipo: 'prosp-proposta', titulo, fazer: p.tipo === 'molde' ? `Veja a prévia e decida na conversa${ele ? ` com ${ele}` : ''}.` : `Aprove ou ajuste na conversa${ele ? ` com ${ele}` : ''}.`,
       pri: { rotulo: 'Abrir conversa', acao: 'link', href: linkSeguro(p.link) ?? `/conversa?agente=${encodeURIComponent(p.agente)}` }, sec: null };
   }
   const titulo = p.tipo === 'pix' ? `${sujeito(quem)} pede seu ok para um pagamento por PIX.` : p.tipo === 'call' ? `${sujeito(quem)} pede seu ok para marcar uma call.` : `${sujeito(quem)} pede seu ok.`;

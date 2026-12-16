@@ -143,3 +143,17 @@ test("o print leva a assinatura do dono, ou a persona do agente", comBanco, asyn
   await c.prints.passo("vendas");
   assert.equal(c.chamadas[1].dados.assinatura, "Ana Exemplo");
 });
+
+test("amostra de um rascunho de molde: gera da pasta do rascunho, num arquivo próprio, sem confundir com o molde de mesmo nome", comBanco, async (t) => {
+  const c = await montar(t);
+  const rascunho = mkdtempSync(join(tmpdir(), "rascunho-"));
+  t.after(() => rmSync(rascunho, { recursive: true, force: true }));
+  for (const n of ["index.html", "molde.json"]) writeFileSync(join(rascunho, n), "x");
+  const chamadas = [];
+  const prints = criarPrints({ banco: c.banco, raiz: c.raiz, pastaDePrints: () => c.pasta, gerarPrint: async (a) => { chamadas.push(a); writeFileSync(a.saida, "png"); return { ok: true }; } });
+  const arq = await prints.amostra({ agente: "vendas", molde: "estetica.0011aabb", rascunho });
+  assert.equal(chamadas[0].pastaMolde, rascunho);
+  assert.equal(chamadas[0].dados.nome, "Loja Exemplo");
+  assert.ok(arq.endsWith(join("amostras", "rascunho-estetica.0011aabb.png")));
+  assert.ok(existsSync(arq));
+});

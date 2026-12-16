@@ -14,6 +14,12 @@ Spec: "Agente de Prospecção" (2026-12-11-agente-prospeccao-design.md), nos spe
   Cada função recebe o lead e muda só ele; `registrar` devolve o envio `{ data, tipo }` para quem grava.
 - `importar.mjs`: importa o formato antigo (`estado.json`, `wa-guarda.json`, `prints/`) com um arquivo de mapa do workspace. Só lê a origem,
   troca a chave PIX por `{{pix}}`, sai só com contagens (`--seco` nem abre o banco). Rodar de novo não duplica nem mexe em lead já importado.
+- `conteudo.mjs`: o bloco `conteudo` do molde.json (textos, seções, cores, fontes, fotos) que um molde aplica sobre o HTML da base.
+  Formato fechado, conferido contra o HTML (`conferirConteudo`) e aplicado por `montarHtmlSite`; nada de HTML ou CSS livre.
+- `moldes-rascunho.mjs`: o molde que o agente propõe (`rascunho_molde`): rascunho na pasta do agente, vitrine inteira obrigatória,
+  e `instalarMolde` + `commitarMolde` quando o dono aprova no cartão.
+- `fotos.mjs` + `foto-processo.mjs`: busca e download no Unsplash/Pexels (lista fixa de hosts, redirecionamento conferido a cada
+  salto, tipo/tamanho/bytes), regravada como JPEG no Chromium travado; a ficha (fonte, autor, licença) fica ao lado.
 
 ## Invariantes
 

@@ -14,7 +14,7 @@ import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
 import { BOLINHA, bolinhaDoCard, linhaDeBarreira, comentarioHtml, esperaDoCard, faseViva, linhaDeGasto, linhasDeAndamento, nivelDoCard, passosDoCard, situacaoDoCard, nivelHtml, opcoesDeNivelHtml, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 import { montarPassos } from './passos-trilho.mjs';
-import { cartaoDaProposta, semAprovacaoNoChat, separarPropostas } from './prospeccao-proposta.mjs';
+import { cartaoDaProposta, semAprovacaoNoChat, separarPropostas, textoDoAjuste } from './prospeccao-proposta.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -2488,7 +2488,7 @@ async function pintarPropostas({ trocou = false } = {}) {
     ajustar: q => {
       propostasEmAjuste.add(q.id);
       const campo = $('pedido');
-      if (!campo.value.trim()) campo.value = q.tipo === 'texto' ? `Ajuste no texto ${q.texto?.chave ?? ''}: ` : `Ajuste no nicho ${q.nicho?.nome ?? ''}: `;
+      if (!campo.value.trim()) campo.value = textoDoAjuste(q);
       ajustar(); controles(); campo.focus(); campo.setSelectionRange(campo.value.length, campo.value.length);
     },
     aoReabrir: q => propostasEmAjuste.delete(q.id),

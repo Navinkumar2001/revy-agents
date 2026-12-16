@@ -1,5 +1,7 @@
 // As tools do agente de Prospecção. O agente de cada chamada vem do contexto (a linha da execução no banco), nunca de um
 // argumento. Texto de lead é dado de terceiro: o dono só vê os campos de CAMPOS_DO_DONO, e o nome do Maps vai cortado e marcado.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { lerAgentes, slugDoNome } from "../agente/agentes.mjs";
 import { erro } from "../comum/util.mjs";
 import { PROSPECCAO_PADRAO } from "./config.mjs";
@@ -15,12 +17,16 @@ import { enviosDoAgente, lerLead, listarLeads, mensagensDoLead, mudarLead, paraL
 import { nomeDeExibicao, validarNomeExibicao } from "./modelos.mjs";
 import { apagarRascunho, lerListas, lerNicho, listarNichos, salvarNicho, travarAgente, validarNicho } from "./nichos.mjs";
 import { avisoDaProposta, criarPendencia, linkDaProposta, substituirAbertas } from "./pendencias.mjs";
-import { moldesDisponiveis } from "./print.mjs";
+import { mapaDoMolde } from "./conteudo.mjs";
+import { baixarFoto, buscarFotos, fontesComChave } from "./fotos.mjs";
+import { apagarRascunhoDoMolde, montarRascunho, pastaDasFotos, pastaDoAgente } from "./moldes-rascunho.mjs";
+import { lerMolde, moldeDe, moldesDisponiveis } from "./print.mjs";
 import { normalizar } from "./regras.mjs";
 import { lerRodada } from "./rodadas.mjs";
 import { chamarServico, pastaDoServico } from "./servico-comum.mjs";
 
-const TOOLS_DO_DONO = ["estado", "fila", "ver_lead", "nichos", "buscar", "rascunho_texto", "pesquisar_nicho", "rascunho_nicho", "passar_ao_dono",
+const TOOLS_DO_DONO = ["estado", "fila", "ver_lead", "nichos", "buscar", "rascunho_texto", "pesquisar_nicho", "rascunho_nicho",
+  "ver_molde", "buscar_fotos", "baixar_foto", "rascunho_molde", "passar_ao_dono",
   "enfileirar_aberturas", "enfileirar_devidos", "assumir", "devolver", "pausar", "retomar", "desligar_envio"];
 // `pedido` é o chat do dono antigo (mesma lista); `respostas` é a rodada de respostas (2b); `construtor` não existe mais. Nenhuma tool liga o envio:
 // isso é do interruptor do painel (e só com a liberação do código). Respostas ligadas é campo do bloco, no Configurar.
@@ -62,6 +68,24 @@ const NICHO_PROPS = {
   molde: texto("nome de um dos moldes de prévia disponíveis (a lista vem em pesquisar_nicho e no retorno daqui); escolha o mais parecido com o nicho"),
   previa: texto("print (padrão quando há molde) ou nada"),
 };
+const VITRINE_PROPS = {
+  dark: texto("#hex, fundo escuro de cima"), paper: texto("#hex, a mesa clara de baixo"), ink: texto("#hex, texto escuro"), muted: texto("#hex, texto apagado"),
+  destaque: texto("#hex, a estrela da nota"), display: texto("pilha de fonte do nome, ex.: 'Fraunces', Georgia, serif"), texto: texto("pilha de fonte do resto"),
+  peso: { type: "integer", description: "100 a 900, de 100 em 100" }, tracking: texto("ex.: -0.02em ou 0"), caixa: texto("none ou uppercase"),
+  fontes: texto("https://fonts.googleapis.com/css2?family=...&display=block com as duas fontes"),
+};
+const MOLDE_PROPS = {
+  nome: texto("nome do molde novo: letras minúsculas, números e hífen (ex.: estetica)"),
+  base: texto("o molde que existe e serve de ponto de partida (o mais parecido; ver_molde mostra o que mudar). Se a base já tem conteudo, o seu vale no lugar dele: mande de novo o que quer manter"),
+  atualizar: { type: "boolean", description: "true só para mudar um molde que já existe com esse nome" },
+  vitrine: objeto(VITRINE_PROPS, Object.keys(VITRINE_PROPS)),
+  textos: lista("trocas de texto: `de` é um trecho exato da lista `textos` do ver_molde; `para` é o texto novo (sem HTML)", objeto({ de: texto("trecho do molde base"), para: texto("texto novo") }, ["de", "para"])),
+  secoes: lista("as chaves das seções que aparecem, na ordem (a 1ª é a hero); a que ficar fora some"),
+  cores: { type: "object", description: "{ \"--variavel\": \"#hex\" }, só as variáveis de `cores` do ver_molde" },
+  familias: { type: "object", description: "{ \"--variavel\": \"'Fonte', serif\" }, só as variáveis de `familias` do ver_molde" },
+  fontes: texto("https://fonts.googleapis.com/css2?... com as fontes de `familias`"),
+  fotos: lista("fotos novas nos slots do ver_molde", objeto({ slot: texto("o src de uma foto do molde, ex.: assets/hero-cozinha-1600.webp"), foto: texto("o id que baixar_foto devolveu"), alt: texto("descrição curta da foto") }, ["slot", "foto"])),
+};
 const DEFINICOES = {
   estado: ["Números do dia: leads por coluna, envios de hoje, teto, devidos. Sem texto de lead.", objeto({})],
   fila: ["Leads na fila de abordagem (até 30), com o nome do Maps marcado como dado de terceiro.", objeto({ nicho: texto("slug do nicho; sem ele, todos") })],
@@ -71,6 +95,10 @@ const DEFINICOES = {
   rascunho_texto: ["Propõe um texto do agente; o dono decide no cartão do texto (botão Aprovar, Recusar ou Ajustar), nunca por resposta no chat. Propor a mesma chave de novo troca a proposta aberta.", objeto({ chave: texto("roteiro, negociacao, rotina, pos-venda, abertura, lembrete ou follow-up"), texto: texto("o texto inteiro") }, ["chave", "texto"])],
   pesquisar_nicho: ["O que o servidor já sabe (nichos, listas, padrões). Não faz rede: pesquise com a web do chat.", objeto({ nicho: texto("tema, opcional") })],
   rascunho_nicho: ["Propõe um nicho inteiro (rascunho); o dono decide no cartão do nicho (botão Aprovar, Recusar ou Ajustar), nunca por resposta no chat. Propor de novo com o mesmo nome ou slug troca a proposta aberta.", objeto(NICHO_PROPS, ["nome", "buscas", "entra"])],
+  ver_molde: ["Mostra o que dá para mudar num molde de prévia: as seções (chaves), os textos (trechos exatos), os slots de foto, as variáveis de cor e de fonte, a vitrine e o conteúdo que ele já tem.", objeto({ molde: texto("nome de um dos moldes disponíveis") }, ["molde"])],
+  buscar_fotos: ["Busca fotos no Unsplash e no Pexels (licença de uso comercial). Devolve ids para baixar_foto. Sem chave configurada, diz isso e não devolve nada.", objeto({ termo: texto("o que a foto mostra, em inglês funciona melhor"), fonte: texto("unsplash ou pexels; sem ela, as duas"), orientacao: texto("landscape (padrão), portrait ou squarish"), quantas: { type: "integer", description: "1 a 15" } }, ["termo"])],
+  baixar_foto: ["Baixa uma foto que buscar_fotos achou, confere e otimiza. Use o id em rascunho_molde.fotos.", objeto({ foto: texto("o campo foto de buscar_fotos, ex.: unsplash-AbC123") }, ["foto"])],
+  rascunho_molde: ["Propõe um molde de prévia novo a partir de um que existe: textos, cores, fontes, seções e fotos, mais a vitrine inteira. Sem HTML nem CSS. O dono vê a prévia e decide no cartão do molde (Aprovar, Recusar ou Ajustar), nunca por resposta no chat. Propor o mesmo nome de novo troca a proposta aberta.", objeto(MOLDE_PROPS, ["nome", "base", "vitrine"])],
   enfileirar_aberturas: ["Põe na fila de envio a abertura (passo 1) de leads que estão em `fila`, até o teto que sobra hoje. O serviço manda no ritmo dele. Devolve só ids e motivos fixos.", objeto({ leads: lista("os leads, no máximo 100", objeto({ id: { type: "integer" }, nomeExibicao: texto("como chamar a loja, curto; inválido vira o nome do Maps limpo"), artigo: texto("da, do, das ou dos; opcional") }, ["id"])) }, ["leads"])],
   enfileirar_devidos: ["Põe na fila os envios que já venceram: `lembrete` (passo 2 de quem não respondeu à abertura) ou `follow-up` (quem viu o exemplo e sumiu). Devolve só ids e motivos fixos.", objeto({ tipo: texto("lembrete ou follow-up") }, ["tipo"])],
   assumir: ["O dono assume a conversa do lead: o agente para de responder e de enviar a ele.", objeto({ id: { type: "integer" } }, ["id"])],
@@ -129,6 +157,7 @@ function nomeParaEnvio(escolhido, lead, listas) {
  *  `avisar` leva o aviso ao sino e ao push; sem ele a passagem só marca o lead. */
 export function criarTools({
   banco, buscas, raiz, agora = () => Date.now(), avisar = null, acordar = null, base = dominioDoAmbiente(),
+  pastaAgente = (agente) => pastaDoAgente(raiz, agente), env = process.env, fetch = globalThis.fetch, regravarFoto,
   telegram = (aviso) => avisarNoTelegram({ raiz, ...aviso }), donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
 }) {
   // Depois de enfileirar, o serviço despacha já. Serviço parado ou lento: em silêncio, o relógio dele pega depois.
@@ -397,6 +426,43 @@ export function criarTools({
     async pausar({ agente }, _args, contexto) { await mudarControle(banco, agente, (c) => ({ ...c, pausado: true })); await marcarFez(contexto); return { ok: true, pausado: true }; },
     async retomar({ agente }, _args, contexto) { await mudarControle(banco, agente, (c) => ({ ...c, pausado: false })); await marcarFez(contexto); await acordarServico(agente); return { ok: true, pausado: false }; },
     async desligar_envio({ agente }, _args, contexto) { await mudarControle(banco, agente, (c) => ({ ...c, envioLigado: false })); await marcarFez(contexto); return { ok: true, envioLigado: false }; },
+    async ver_molde(_contexto, args) {
+      let pasta;
+      try { pasta = moldeDe(raiz, typeof args.molde === "string" ? args.molde : ""); } catch { throw erro(400, `Esse molde não existe. Os disponíveis: ${moldesDisponiveis(raiz).join(", ")}.`); }
+      const molde = lerMolde(pasta);
+      const ler = (n) => { try { return readFileSync(join(pasta, n), "utf8"); } catch { return ""; } };
+      return { molde: args.molde, nomesDaLoja: molde.nomes, ...mapaDoMolde(ler("index.html"), ler("styles.css")), vitrine: molde.vitrine, conteudo: molde.conteudo ?? null, fotosConfiguradas: fontesComChave(env) };
+    },
+    async buscar_fotos(_contexto, args) {
+      return buscarFotos({ termo: args.termo, fonte: args.fonte, orientacao: args.orientacao, quantas: args.quantas, env, fetch });
+    },
+    async baixar_foto({ agente }, args) {
+      return baixarFoto({ foto: args.foto, pasta: pastaDasFotos(pastaAgente(agente)), env, fetch, ...(regravarFoto && { regravarFoto }), agora });
+    },
+    async rascunho_molde(contexto, args) {
+      const { agente } = contexto;
+      const pastaDoRascunho = pastaAgente(agente);
+      // Monta e confere antes de abrir a transação: o rascunho é uma pasta nova, só vale se a pendência nascer.
+      const r = montarRascunho({ raiz, pastaAgente: pastaDoRascunho, args });
+      let feito;
+      try {
+        feito = await banco.transacao(async (q) => {
+          const tx = { consultar: q };
+          await travarAgente(tx, agente);
+          // Proposta aberta do mesmo nome (o dono pediu um ajuste): sai recusada pelo sistema e o rascunho dela vai junto.
+          const trocadas = await substituirAbertas(tx, { agente, tipo: "molde", alvos: [r.nome] });
+          const dados = { nome: r.nome, base: r.base, atualizar: r.atualizar, pasta: r.pasta, resumo: r.resumo, creditos: r.creditos };
+          return { pendencia: await criarPendencia(tx, { agente, tipo: "molde", dados, rodada: contexto.execucao ?? null }), trocadas };
+        });
+      } catch (e) {
+        apagarRascunhoDoMolde(pastaDoRascunho, r.pasta);
+        throw e;
+      }
+      for (const d of feito.trocadas) if (typeof d?.pasta === "string") apagarRascunhoDoMolde(pastaDoRascunho, d.pasta);
+      await marcarFez(contexto);
+      await avisarProposta(agente, "molde", { nome: r.nome });
+      return { pendencia: feito.pendencia, nome: r.nome, muda: r.resumo, aviso: "Rascunho; só vale quando o dono clicar em Aprovar no cartão do molde, logo abaixo da sua resposta. Peça para ele abrir \"Ver a prévia\" no cartão e julgar pela imagem; você não viu a prévia, então não diga que ficou bonita. Não pergunte se ele aprova." };
+    },
     async rascunho_nicho(contexto, args) {
       const { agente } = contexto;
       if (args.canal !== undefined && args.canal !== "whatsapp") throw erro(400, "Canal recusado: só WhatsApp nesta entrega.");

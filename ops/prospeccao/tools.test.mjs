@@ -1,7 +1,7 @@
 // Tools do agente de Prospecção: o que o dono vê de um lead, o perfil de cada execução e o rascunho de nicho.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { arquivoAgentes } from "../comum/caminhos.mjs";
@@ -542,4 +542,55 @@ test("N9 conserto: passar_ao_dono não marca assumido nem perdido e não regrava
   assert.deepEqual((await lerLead(banco, esperando)).aguardandoDono, { tipo: "duvida", desde: "2026-12-01T10:00:00.000Z" });
   assert.deepEqual(telegrams, []);
   assert.deepEqual(await listarAvisos(banco), []);
+});
+
+// ---- o molde que o agente cria ----
+function moldeDeTeste(t) {
+  const raiz = mkdtempSync(join(tmpdir(), "tools-molde-raiz-"));
+  const agente = mkdtempSync(join(tmpdir(), "tools-molde-agente-"));
+  t.after(() => { rmSync(raiz, { recursive: true, force: true }); rmSync(agente, { recursive: true, force: true }); });
+  const base = join(raiz, "config", "prospeccao", "moldes", "moveis");
+  mkdirSync(join(base, "assets"), { recursive: true });
+  writeFileSync(join(base, "index.html"), `<html><head></head><body><span class="brand__name">Travessa</span><main><section class="hero"><h1>Móveis planejados</h1><p class="hero__lead">Em Porto Alegre.</p><div data-hero-media><img src="assets/hero-1600.webp" alt="x"></div></section><section id="showroom"><p>Showroom</p></section></main></body></html>`);
+  writeFileSync(join(base, "styles.css"), ":root{--accent:#2F4B3F}");
+  writeFileSync(join(base, "molde.json"), JSON.stringify({ nomes: ["Travessa"], cidadeMolde: "Porto Alegre" }));
+  return { raiz, agente };
+}
+const VITRINE_TESTE = { dark: "#222222", paper: "#EEEEEE", ink: "#111111", muted: "#555555", destaque: "#DDAA33", display: "'Fraunces', serif", texto: "'Inter', sans-serif", peso: 500, tracking: "0", caixa: "none", fontes: "https://fonts.googleapis.com/css2?family=Fraunces&family=Inter&display=block" };
+
+test("rascunho_molde: o rascunho na pasta do agente vira pendência molde; o mesmo nome troca a aberta e apaga o rascunho dela; nada vale antes do cartão", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { raiz, agente } = moldeDeTeste(t);
+  const telegram = [];
+  const f = tools(banco, { raiz, pastaAgente: () => agente, donoDe: () => "ana", telegram: async (a) => telegram.push(a) });
+  assert.ok(PERFIS.dono.includes("rascunho_molde") && PERFIS.dono.includes("baixar_foto") && !PERFIS.respostas.includes("rascunho_molde"));
+  const visto = await f.executar(dono, "ver_molde", { molde: "moveis" });
+  assert.deepEqual(visto.secoes, ["hero", "showroom"]);
+  assert.ok(visto.textos.includes("Móveis planejados"));
+  assert.deepEqual(visto.fotosConfiguradas, []);
+  await assert.rejects(f.executar(dono, "ver_molde", { molde: "../x" }), /não existe/);
+  const pedido = { nome: "estetica", base: "moveis", vitrine: VITRINE_TESTE, textos: [{ de: "Móveis planejados", para: "Estética facial" }], secoes: ["hero"] };
+  const a = await f.executar(dono, "rascunho_molde", pedido);
+  assert.match(a.aviso, /Ver a prévia/);
+  assert.match(a.aviso, /não diga que ficou bonita/);
+  const [p1] = await listarPendencias(banco);
+  assert.equal(p1.tipo, "molde");
+  assert.equal(p1.dados.resumo, "1 texto, 1 seção oculta");
+  assert.ok(existsSync(join(agente, "moldes-rascunho", p1.dados.pasta, "molde.json")));
+  assert.ok(!existsSync(join(raiz, "config", "prospeccao", "moldes", "estetica")), "o workspace só muda na aprovação");
+  const b = await f.executar(dono, "rascunho_molde", { ...pedido, secoes: undefined });
+  const abertas = await listarPendencias(banco);
+  assert.deepEqual(abertas.map((p) => p.id), [b.pendencia]);
+  assert.ok(!existsSync(join(agente, "moldes-rascunho", p1.dados.pasta)), "o rascunho trocado sai");
+  assert.equal(telegram.length, 2);
+  assert.match(telegram[0].texto, /propôs um molde de prévia: estetica/);
+  await assert.rejects(f.executar(dono, "rascunho_molde", { ...pedido, vitrine: { ...VITRINE_TESTE, fontes: "https://evil.example/x" } }), (e) => e.status === 400);
+  await assert.rejects(f.executar(dono, "rascunho_molde", { ...pedido, nome: "moveis" }), (e) => e.status === 409);
+  assert.equal((await listarPendencias(banco)).length, 1);
+});
+
+test("buscar_fotos e baixar_foto sem chave: erro com o nome das variáveis e nenhum pedido de rede", async () => {
+  const f = criarTools({ banco: {}, buscas: {}, raiz: "/nao-usada", env: {}, fetch: async () => assert.fail("sem rede"), pastaAgente: () => "/nao-usada" });
+  await assert.rejects(f.executar(dono, "buscar_fotos", { termo: "spa" }), /UNSPLASH_ACCESS_KEY ou PEXELS_API_KEY/);
+  await assert.rejects(f.executar(dono, "baixar_foto", { foto: "unsplash-AbC123" }), /UNSPLASH_ACCESS_KEY/);
 });

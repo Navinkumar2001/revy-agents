@@ -182,3 +182,27 @@ test("notaDasDecisoes: o que o dono decidiu no cartão desde a última rodada da
   assert.equal(await notaDasDecisoes(b, { agente: "vendas", conversa }), '[Painel: desde a sua última resposta, o dono decidiu no cartão: aprovou o nicho "Pet shop".]');
   assert.equal(await notaDasDecisoes(b, { agente: "outras", conversa }), null);
 });
+
+test("molde: aprovar chama instalarMolde dentro da transação (lança = nada muda); sem ela, 409; recusar só muda o estado; entra na nota e no aviso", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  const conversa = "00000000-0000-4000-8000-0000000000aa";
+  await b.consultar("insert into prospeccao_rodadas (agente, pessoa, tipo, estado, conversa, criada) values ('vendas', 'ana', 'pedido', 'pronta', $1, now() - interval '10 minutes')", [conversa]);
+  await assert.rejects(criarPendencia(b, { agente: "vendas", tipo: "molde", dados: { nome: "estetica" } }), { status: 400 });
+  const id = await criarPendencia(b, { agente: "vendas", tipo: "molde", dados: { nome: "estetica", pasta: "estetica.0011aabb" } });
+  await assert.rejects(decidirPendencia(b, { id, decisao: "aprovar", por: "dono" }), { status: 409 });
+  await assert.rejects(decidirPendencia(b, { id, decisao: "aprovar", por: "dono", instalarMolde: async () => { throw Object.assign(new Error("já existe"), { status: 409 }); } }), /já existe/);
+  assert.equal((await listarPendencias(b, {})).length, 1, "falhou ao instalar: continua aberta");
+  let pedido;
+  const r = await decidirPendencia(b, { id, decisao: "aprovar", por: "dono", instalarMolde: async (x) => { pedido = x; return { caminho: "config/prospeccao/moldes/estetica/", atualizou: false }; } });
+  assert.deepEqual(r, { estado: "aprovada", molde: { caminho: "config/prospeccao/moldes/estetica/", atualizou: false } });
+  assert.deepEqual(pedido, { agente: "vendas", dados: { nome: "estetica", pasta: "estetica.0011aabb" } });
+  const outro = await criarPendencia(b, { agente: "vendas", tipo: "molde", dados: { nome: "spa", pasta: "spa.0011aabb" } });
+  assert.deepEqual(await decidirPendencia(b, { id: outro, decisao: "recusar", por: "dono", instalarMolde: async () => assert.fail("recusar não instala") }), { estado: "recusada" });
+  assert.equal(avisoDaProposta("molde", { nomeDoAgente: "Vendas", nome: "estetica" }), "Vendas propôs um molde de prévia: estetica");
+  const a = await criarPendencia(b, { agente: "vendas", tipo: "molde", dados: { nome: "spa", pasta: "spa.00000001" } });
+  await criarPendencia(b, { agente: "outro", tipo: "molde", dados: { nome: "spa", pasta: "spa.00000002" } });
+  const trocadas = await substituirAbertas(b, { agente: "vendas", tipo: "molde", alvos: ["spa"] });
+  assert.deepEqual(trocadas.map((d) => d.pasta), ["spa.00000001"]);
+  assert.equal((await listarPendencias(b, { estado: "recusada" })).find((p) => p.id === a).decididaPor, "sistema");
+  assert.equal(await notaDasDecisoes(b, { agente: "vendas", conversa }), "[Painel: desde a sua última resposta, o dono decidiu no cartão: aprovou o molde estetica; recusou o molde spa.]");
+});

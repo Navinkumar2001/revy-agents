@@ -511,6 +511,7 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .cv-prop-linhas dt{color:var(--text-muted)}
 .cv-prop-linhas dd{margin:0;color:var(--text);overflow-wrap:anywhere}
 .cv-prop-previa{display:grid;justify-items:start;gap:8px;min-width:0}
+.cv-prop-nota{margin:0;font-size:13px;line-height:1.5;color:var(--text-muted)}
 .cv-prop-previa-estado{margin:0;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-muted)}
 .cv-prop-previa-estado:empty{display:none}
 .cv-prop-previa[aria-busy=true] .cv-prop-previa-estado::before{content:"";flex:none;width:12px;height:12px;border-radius:50%;border:2px solid var(--line-forte);border-top-color:var(--text-muted);animation:cv-prop-gira .8s linear infinite}

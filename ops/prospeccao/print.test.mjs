@@ -179,3 +179,21 @@ test("gerarPrint monta o comando do filho sem texto de lead na linha de comando 
   assert.equal(invalido.ok, false);
   assert.equal(chamadas.length, 1);
 });
+
+test("conteudo no molde.json: lerMolde valida, montarHtmlSite aplica antes do nome do lead e validarMolde recusa o que não casa com o HTML", (t) => {
+  const raiz = raizTemporaria(t);
+  const pasta = moldeEm(raiz, "com-conteudo");
+  const conteudo = { textos: [{ de: "Frontão Mármores e Granitos", para: "Frontão Mármores e Granitos, estética" }] };
+  writeFileSync(join(pasta, "molde.json"), JSON.stringify({ ...MOLDE, conteudo }));
+  const molde = lerMolde(pasta);
+  assert.deepEqual(molde.conteudo, conteudo);
+  assert.ok(validarMolde(pasta, molde).ok);
+  const out = montarHtmlSite(HERO, { nome: "Pele & Cia" }, molde);
+  assert.ok(out.includes("<p>Pele &amp; Cia, estética</p>"));
+  writeFileSync(join(pasta, "molde.json"), JSON.stringify({ ...MOLDE, conteudo: { textos: [{ de: "não tem", para: "x" }], fotos: [{ slot: "assets/a.webp", arquivo: "assets/foto-0123456789ab.jpg" }] } }));
+  const ruim = validarMolde(pasta, lerMolde(pasta));
+  assert.equal(ruim.ok, false);
+  assert.match(ruim.avisos.join("\n"), /texto não encontrado[\s\S]*slot assets\/a\.webp[\s\S]*foto ausente/);
+  writeFileSync(join(pasta, "molde.json"), JSON.stringify({ ...MOLDE, conteudo: { html: "<script>" } }));
+  assert.throws(() => lerMolde(pasta), /molde: conteúdo: campo html desconhecido/);
+});
