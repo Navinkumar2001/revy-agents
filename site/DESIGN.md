@@ -285,3 +285,11 @@ ou texto, e "Desconectar" em texto vermelho com confirmação).
 - **Painel escondido**: se o servidor diz que um canal não existe nesta instalação (409/404), o painel some e o outro ocupa a largura; sem os
   dois, a seção some. As âncoras `#telegram` e a do outro canal na URL rolam até o painel e põem o foco nele.
 - **Texto**: nada de "módulo", "plugin", "gateway" ou ".env" na tela; erro diz o que fazer, e 429 mostra a frase do servidor.
+
+### Configurar da Prospecção
+
+Em `/agente?id=<prospecção>`, um cartão de vidro com quatro linhas (WhatsApp, Envio, Nichos, Preços), rótulo de 150px à esquerda e conteúdo à direita (uma coluna abaixo de 760px), e o Avançado fechado no fim (`prospeccao-config.mjs`, regras `.pc-*` em `agente.css`).
+- **Envio**: a chave grande liga e pausa as conversas novas na hora (rota própria); o ritmo (por dia, horário, dias) e a chave "Aprovar cada mensagem antes de sair" vão no Salvar da página. Tipos misturados deixam a chave com a bola no meio e a frase manda ao Avançado.
+- **Nichos**: só os do WhatsApp; selo com ponto e texto (Ativo em `--ok`, Esperando aprovação em `--warn`, Pausado cinza). Nicho novo e textos das mensagens são pela conversa, nunca formulário aqui.
+- **Preços**: degraus em tons de cinza, do mais alto (tinta) ao piso (linha forte); "edite aqui" abre os campos na própria linha.
+- **Avançado**: grupos em duas colunas, borda fina e raio de 10px; listas e print têm botão ou chave própria, o resto vai no Salvar da página.
