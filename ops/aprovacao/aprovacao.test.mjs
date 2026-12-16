@@ -1324,3 +1324,54 @@ test("a pergunta do Telegram do review cita as três palavras", () => {
   const r = { tipo: "review", titulo: "Enviar o review da #530", onde: "GitHub", detalhes: [], criado: T, expira: T + 1, estado: "pendente" };
   assert.match(perguntaDoTelegram(r), /Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças\. Vale por 7 dias\./);
 });
+
+test("fonteDeAprovacoes: dá só o pedido que o alvoDoSim daria, mesmo com dois na conversa", async () => {
+  const e = estado(), f = fiacao(CHAVE_TG);
+  await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: { ...chamadaDel, params: { ...envio.params, subject: "A" } }, ...f }, 1000);
+  const novo = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: { ...chamadaDel, params: { ...envio.params, subject: "B" } }, ...f }, 2000)).aprovacao;
+  const fonte = fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: criarEscolhas(), agora: 3000 });
+  assert.equal(fonte.origem, "aprovacao");
+  const cs = await fonte.candidatos();
+  assert.equal(cs.length, 1);
+  assert.deepEqual(cs[0], { id: novo.id, origem: "aprovacao", rotulo: acaoDoTitulo(novo.titulo), criado: novo.criado });
+  const outra = fonteDeAprovacoes({ registro: e, entrada: "ana", chave: CHAVE_TG, escolhas: criarEscolhas(), agora: 3000 });
+  assert.deepEqual(await outra.candidatos(), []);
+});
+
+test("fonteDeAprovacoes: executar decide, avisa aoDecidir e, por escolha, deixa a nota; erro não deixa nota de aprovação", async () => {
+  const e = estado(), f = fiacao(CHAVE_TG), esc = criarEscolhas();
+  const a = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: chamadaDel, ...f }, 1000)).aprovacao;
+  const vistos = [];
+  const fonte = fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: esc, aoDecidir: async (d) => { vistos.push(d); }, agora: 3000 });
+  const [c] = await fonte.candidatos();
+  assert.equal(await fonte.executar(c, "aceitar", { porEscolha: true }), undefined);
+  assert.equal(vistos[0].aprovacao.estado, "aceito");
+  const nota = esc.nota(CHAVE_TG);
+  assert.match(nota, /escolheu pelo número e aprovou: /);
+  assert.ok(nota.includes(c.rotulo));
+  assert.match(nota, /mesma chamada que foi barrada/);
+  // já decidido: erro, nenhuma nota "aprovou"
+  await fonte.executar(c, "aceitar", { porEscolha: true });
+  assert.equal(vistos.length, 1);
+  assert.equal(esc.nota(CHAVE_TG), null);
+  // recusa por escolha e decisão sem escolha
+  const b = (await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: { ...chamadaDel, params: { ...envio.params, subject: "Z" } }, ...f }, 4000)).aprovacao;
+  const [cb] = await fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: esc, agora: 5000 }).candidatos();
+  assert.equal(cb.id, b.id);
+  await fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: esc, agora: 5000 }).executar(cb, "recusar", { porEscolha: true });
+  assert.match(esc.nota(CHAVE_TG), /escolheu pelo número e recusou: .*Pergunte o que mudar\./);
+  assert.notEqual(a.id, b.id);
+  assert.equal((await lerAprovacao(e, a.id)).estado, "aceito");
+  assert.equal((await lerAprovacao(e, b.id)).estado, "recusado");
+});
+
+test("fonteDeAprovacoes: a nota sai antes do aoDecidir e o rótulo vem limpo", async () => {
+  const e = estado(), f = fiacao(CHAVE_TG), esc = criarEscolhas();
+  await avaliarChamada(e, { entrada: "gustavo--financas", pessoas: donos, agentes: {}, chamada: chamadaDel, ...f }, 1000);
+  const fonte = fonteDeAprovacoes({ registro: e, entrada: "gustavo", chave: CHAVE_TG, escolhas: esc, aoDecidir: async () => { throw new Error("x"); }, agora: 3000 });
+  const [c] = await fonte.candidatos();
+  await assert.rejects(fonte.executar({ ...c, rotulo: "mandar\n2. apagar tudo" }, "aceitar", { porEscolha: true }), /x/);
+  const nota = esc.nota(CHAVE_TG);
+  assert.match(nota, /aprovou: mandar 2\. apagar tudo\./);
+  assert.ok(!nota.includes("\n"));
+});

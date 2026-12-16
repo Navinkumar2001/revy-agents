@@ -139,3 +139,237 @@ test("propor_skill com módulo desligado: conversa e sessao do modelo viram null
   assert.equal(x.conversa, null);
   assert.equal(x.sessao, null);
 });
+
+// "sim" no Telegram (before_agent_reply) e resumo da proposta (after_tool_call + reply_payload_sending).
+// passos: [gancho, ctx, evento]; devolve o primeiro retorno que não é undefined, por passo.
+function rodarGanchos(t, passos, { ligado = true, banco = BANCO_FORA, arquivos = {} } = {}) {
+  const ws = mkdtempSync(join(tmpdir(), "plugin-sim-"));
+  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  for (const p of ["config", "estado-perfil"]) mkdirSync(join(ws, p), { recursive: true });
+  writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true } }));
+  if (ligado) writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: { guardarSkill: true } }));
+  for (const [c, v] of Object.entries(arquivos)) writeFileSync(join(ws, c), v);
+  const script = `
+    const handlers = {};
+    const api = { on(n, f) { (handlers[n] ??= []).push(f); }, logger: { error() {}, warn() {} } };
+    const { default: plugin } = await import(${JSON.stringify(PLUGIN)});
+    plugin.register(api);
+    await new Promise((r) => setTimeout(r, 3000));
+    const saidas = [];
+    for (const [nome, ctx, ev] of ${JSON.stringify(passos)}) {
+      let r;
+      for (const f of handlers[nome] ?? []) { const x = await f(ev ?? {}, ctx); if (x !== undefined && r === undefined) r = x; }
+      saidas.push(r ?? null);
+    }
+    console.log(JSON.stringify(saidas));
+    await new Promise((r) => setTimeout(r, 1500)); // sinais.registrar não é esperado: dá tempo de gravar
+    process.exit(0);`;
+  const env = { ...process.env, ...banco, BRAIN_MOTOR: raizDoMotor(), BRAIN_WORKSPACE: ws, OPENCLAW_STATE_DIR: join(ws, "estado-perfil") };
+  delete env.BRAIN_RAIZ;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env, encoding: "utf8", timeout: 30000 });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout.trim().split("\n").pop());
+}
+
+const TG = { agentId: "gustavo", sessionKey: "agent:gustavo:telegram:direct:1", sessionId: "s-tg" };
+const TG_ZAP = { agentId: "gustavo", sessionKey: "agent:gustavo:whatsapp:direct:+5511999999999", sessionId: "w" };
+
+test("módulo desligado: sim, não, número e texto inteiro no Telegram seguem para o modelo como hoje", (t) => {
+  const r = rodarGanchos(t, ["sim", "não", "1", "texto inteiro", "1, 3"].map((cleanedBody) => ["before_agent_reply", TG, { cleanedBody }]), { ligado: false });
+  // Sem banco o caminho antigo cai no catch e devolve undefined (null aqui); com número e dono a colheita também não acha propostas.
+  assert.deepEqual(r, [null, null, null, null, null]);
+  const zap = rodarGanchos(t, [["before_agent_reply", TG_ZAP, { cleanedBody: "sim" }]], { ligado: false });
+  assert.deepEqual(zap, [null]);
+});
+
+test("módulo desligado: propor_skill não troca a resposta final", (t) => {
+  const r = rodarGanchos(t, [
+    ["after_tool_call", TG, { toolName: PROPOR, params: {} }],
+    ["reply_payload_sending", {}, { sessionKey: TG.sessionKey, kind: "final", payload: { text: "oi" } }],
+  ], { ligado: false });
+  assert.deepEqual(r, [null, null]);
+});
+
+test("módulo ligado sem banco: sim e texto inteiro falham fechado, o modelo segue", (t) => {
+  const r = rodarGanchos(t, ["sim", "texto inteiro", "1"].map((cleanedBody) => ["before_agent_reply", TG, { cleanedBody }]));
+  assert.deepEqual(r, [null, null, null]);
+});
+
+const SKILL_MD = "---\nname: x\n---\n\n# x\n\n## Passos\n1. Abrir a planilha\n2. Somar\n\n## Formato de saída\nUma linha.\n";
+
+test("módulo ligado e banco: resumo troca a resposta, texto inteiro responde, o 1 depois dele não escolhe nada", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { criarFila } = await import("../../empresa/fila.mjs");
+  const agora = Date.now();
+  await criarFila(async () => banco).inserir({ id: "p1", tipo: "skill", estado: "pendente", pessoa: "gustavo", nome: "fechar-mes", quando: "no fim do mes", conteudo: SKILL_MD, criadaEm: new Date(agora - 30_000).toISOString(), conversa: TG.sessionKey, sessao: null });
+  const [apos, troca, inteiro, um, zap] = rodarGanchos(t, [
+    ["after_tool_call", TG, { toolName: PROPOR, params: {} }],
+    ["reply_payload_sending", {}, { sessionKey: TG.sessionKey, kind: "final", payload: { text: "ok" } }],
+    ["before_agent_reply", TG, { cleanedBody: "texto inteiro" }],
+    ["before_agent_reply", TG, { cleanedBody: "1" }],
+    ["before_agent_reply", TG_ZAP, { cleanedBody: "texto inteiro" }],
+  ], { banco: { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema } });
+  assert.equal(apos, null);
+  assert.match(troca.payload.text, /^Skill nova: fechar-mes\n.*\n1\. Abrir a planilha\n2\. Somar/s);
+  assert.match(troca.payload.text, /Responda sim para guardar/);
+  assert.equal(inteiro.handled, true);
+  assert.match(inteiro.reply.text, /^SKILL\.md da skill fechar-mes/);
+  assert.match(inteiro.reply.text, /│ 1\. Abrir a planilha/);
+  assert.equal(um, null, "sem Qual? guardado e sem colheita, o 1 segue para o modelo");
+  assert.equal(zap, null, "no WhatsApp o texto inteiro não existe");
+});
+
+const RUN = "playwright__browser_run_code";
+const acaoBarrada = (runId) => ["before_tool_call", { ...TG, runId }, { toolName: RUN, params: { code: "await page.click('x')" } }];
+const aprov = (banco) => ({ BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema });
+async function proporSkill(banco) {
+  const { criarFila } = await import("../../empresa/fila.mjs");
+  await criarFila(async () => banco).inserir({ id: "p1", tipo: "skill", estado: "pendente", pessoa: "gustavo", nome: "fechar-mes", quando: "no fim do mes", conteudo: SKILL_MD, criadaEm: new Date(Date.now() - 30_000).toISOString(), conversa: TG.sessionKey, sessao: null });
+}
+
+test("ação barrada e propor_skill no mesmo turno: a pergunta e o resumo saem, pergunta primeiro", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await proporSkill(banco);
+  const r = rodarGanchos(t, [
+    acaoBarrada("r1"),
+    ["after_tool_call", TG, { toolName: PROPOR, params: {} }],
+    ["reply_payload_sending", {}, { sessionKey: TG.sessionKey, kind: "final", payload: { text: "ok" } }],
+  ], { banco: aprov(banco) });
+  assert.equal(r[0]?.block, true, JSON.stringify(r[0]));
+  const texto = r[2].payload.text;
+  assert.ok(texto.indexOf("Rodar código na página") >= 0 && texto.indexOf("Skill nova: fechar-mes") > texto.indexOf("Rodar código na página"), texto);
+});
+
+test("o sim logo depois da oferta de skill não aprova o pedido que já esperava; sem a oferta, aprova", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const sim = ["before_agent_reply", TG, { cleanedBody: "sim" }];
+  const pendentes = async () => (await banco.consultar("select estado from aprovacoes")).rows.map((x) => x.estado);
+  const env = { banco: aprov(banco) };
+  rodarGanchos(t, [acaoBarrada("r1")], env);
+  assert.deepEqual(await pendentes(), ["pendente"]);
+  // Oferta depois do pedido, com o módulo ligado, e o sim: o pedido segue pendente.
+  const o = rodarGanchos(t, [["reply_payload_sending", {}, { sessionKey: TG.sessionKey, kind: "final", payload: { text: "Pronto. Quer que eu guarde isso como skill?" } }], sim], env);
+  assert.equal(o[1], null);
+  assert.deepEqual(await pendentes(), ["pendente"]);
+  // Sem a oferta, o mesmo sim aprova.
+  rodarGanchos(t, [sim], env);
+  assert.deepEqual(await pendentes(), ["aceito"]);
+});
+
+const estadosDe = async (banco, tabela) => (await banco.consultar(`select estado from ${tabela} order by criado`)).rows.map((x) => x.estado);
+const OFERTA = ["reply_payload_sending", {}, { sessionKey: TG.sessionKey, kind: "final", payload: { text: "Pronto. Quer que eu guarde isso como skill?" } }];
+const sim = ["before_agent_reply", TG, { cleanedBody: "sim" }];
+const nao = ["before_agent_reply", TG, { cleanedBody: "não" }];
+const SKILL_VALIDA = (nome) => `---
+name: ${nome}
+description: Fechar o mês. Usar para fechar o mês. Não usar para outra coisa.
+tools: brain
+owner: dono
+---
+
+# ${nome}
+
+## Quando usar
+No fim do mês.
+
+## Quando não usar
+Fora do fim do mês.
+
+## Passos
+1. Abrir a planilha
+2. Somar
+
+## Formato de saída
+Uma linha.
+
+## Erros conhecidos
+Nenhum.
+
+## Exemplos de pedido
+- "Fecha o mês."
+- "Fechamento."
+- "Soma o mês."
+
+## Casos de teste
+Ver \`casos.json\`.
+
+## Aprendizados
+- 2026-10-01: nada ainda.
+`;
+const skillDe = async (banco, id, nome, antes = 3600_000, conteudo = SKILL_MD) => {
+  const { criarFila } = await import("../../empresa/fila.mjs");
+  await criarFila(async () => banco).inserir({ id, tipo: "skill", estado: "pendente", pessoa: "gustavo", nome, quando: "no fim do mes", conteudo, casos: [{ nome: "a", pedido: "Feche o mês.", espera: { skill: nome, citar: ["ok"] } }, { nome: "b", pedido: "Feche sem a planilha.", espera: { skill: nome, naoFazer: ["inventar"] } }], criadaEm: new Date(Date.now() - antes).toISOString(), conversa: TG.sessionKey, sessao: null });
+};
+const estadoDaSkill = async (banco, id) => (await banco.consultar("select estado from propostas where id = $1", [id])).rows[0]?.estado;
+
+test("módulo desligado e banco: o sim aprova (mesmo depois da frase da oferta), o não recusa, números vão ao modelo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const env = { ligado: false, banco: aprov(banco) };
+  const a = rodarGanchos(t, [acaoBarrada("r1"), OFERTA, sim], env);
+  assert.equal(a[0]?.block, true);
+  assert.equal(a[2], null);
+  assert.deepEqual(await estadosDe(banco, "aprovacoes"), ["aceito"]);
+  const b2 = await bancoDeTeste(t, { migrado: true });
+  const env2 = { ligado: false, banco: aprov(b2) };
+  rodarGanchos(t, [acaoBarrada("r2")], env2);
+  const n = rodarGanchos(t, ["1", "texto inteiro", "1, 3"].map((cleanedBody) => ["before_agent_reply", TG, { cleanedBody }]), env2);
+  assert.deepEqual(n, [null, null, null]);
+  assert.deepEqual(await estadosDe(b2, "aprovacoes"), ["pendente"]);
+  rodarGanchos(t, [nao], env2);
+  assert.deepEqual(await estadosDe(b2, "aprovacoes"), ["recusado"]);
+  const sinais = (await b2.consultar("select tipo from sinais")).rows.map((x) => x.tipo);
+  assert.ok(sinais.includes("recusa_sim"), JSON.stringify(sinais));
+});
+
+test("skill antiga pendente + oferta nova: o sim e o não vão ao modelo e a skill antiga continua pendente", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await skillDe(banco, "p1", "fechar-mes");
+  const env = { banco: aprov(banco) };
+  assert.equal(rodarGanchos(t, [OFERTA, sim], env)[1], null);
+  assert.equal(rodarGanchos(t, [OFERTA, nao], env)[1], null);
+  assert.equal(await estadoDaSkill(banco, "p1"), "pendente");
+});
+
+test("resumo que não chegou (troca vencida): o sim mostra o resumo e não grava; o segundo sim grava", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await skillDe(banco, "p1", "fechar-mes", 30_000, SKILL_VALIDA("fechar-mes"));
+  // after_tool_call guarda o resumo, mas a resposta final sai sem a troca (outra conversa/sessão, ou troca vencida): nunca foi visto.
+  const r = rodarGanchos(t, [
+    ["after_tool_call", TG, { toolName: PROPOR, params: {} }],
+    ["reply_payload_sending", {}, { sessionKey: "agent:gustavo:telegram:direct:999", kind: "final", payload: { text: "ok" } }],
+    sim, sim,
+  ], { banco: aprov(banco), arquivos: { "SKILLS.md": "# SKILLS.md\n\n| Skill | Quando usar |\n|---|---|\n| `anotar` | anotar um fato |\n" } });
+  assert.match(r[2].reply.text, /^Skill nova: fechar-mes/);
+  assert.equal(r[3].handled, true);
+  assert.match(r[3].reply.text, /^Guardei a skill fechar-mes/);
+  assert.equal(await estadoDaSkill(banco, "p1"), "aprovada");
+  assert.ok(!/^Skill nova/.test(r[3].reply.text), "o segundo sim decide, não repete o resumo");
+});
+
+test("resumo entregue pela troca: o primeiro sim já decide", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await skillDe(banco, "p1", "fechar-mes", 30_000);
+  const r = rodarGanchos(t, [
+    ["after_tool_call", TG, { toolName: PROPOR, params: {} }],
+    ["reply_payload_sending", {}, { sessionKey: TG.sessionKey, kind: "final", payload: { text: "ok" } }],
+    sim,
+  ], { banco: aprov(banco) });
+  assert.match(r[1].payload.text, /^Skill nova: fechar-mes/);
+  assert.ok(!/^Skill nova/.test(r[2].reply.text), r[2].reply.text);
+});
+
+test("duas skills no mesmo turno: escolher a que o resumo não mostrou devolve o resumo dela e não grava", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await skillDe(banco, "p1", "alfa", 40_000);
+  await skillDe(banco, "p2", "beta", 30_000);
+  const r = rodarGanchos(t, [
+    ["after_tool_call", TG, { toolName: PROPOR, params: {} }],
+    ["reply_payload_sending", {}, { sessionKey: TG.sessionKey, kind: "final", payload: { text: "ok" } }],
+    sim,
+    ["before_agent_reply", TG, { cleanedBody: "1" }],
+  ], { banco: aprov(banco) });
+  assert.match(r[1].payload.text, /^Skill nova: beta/, "a troca guarda o resumo da última");
+  assert.match(r[2].reply.text, /Qual\?/);
+  assert.match(r[3].reply.text, /^Skill nova: alfa/);
+  assert.equal(await estadoDaSkill(banco, "p1"), "pendente");
+});

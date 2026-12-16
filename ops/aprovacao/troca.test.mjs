@@ -57,3 +57,16 @@ test("troca: a instância do módulo é a mesma em toda importação do processo
   troca.guardar("agent:x:telegram:direct:5551900000000", "+5551900000000", "compartilhada");
   assert.equal(outra.troca.tirar({ sessao: "agent:x:telegram:direct:5551900000000", kind: "final" }), "compartilhada");
 });
+
+test("pergunta de aprovação e resumo de skill saem juntos, pergunta primeiro, em qualquer ordem de gravação", () => {
+  const t = criarTroca();
+  t.guardar(SESSAO, "+5551900000099", "pergunta");
+  t.guardar(SESSAO, "+5551900000099", "resumo", { resumo: true });
+  assert.equal(t.tirar({ sessao: SESSAO, kind: "final" }), "pergunta\n\nresumo");
+  t.guardar(SESSAO, "+5551900000099", "resumo", { resumo: true });
+  t.guardar(SESSAO, "+5551900000099", "pergunta");
+  assert.equal(t.tirar({ sessao: SESSAO, kind: "final" }), "pergunta\n\nresumo");
+  t.guardar(SESSAO, "+5551900000099", "só resumo", { resumo: true });
+  assert.equal(t.tirar({ sessao: SESSAO, kind: "final" }), "só resumo");
+  assert.equal(t.tirar({ sessao: SESSAO, kind: "final" }), null);
+});
