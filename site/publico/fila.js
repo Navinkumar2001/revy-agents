@@ -145,7 +145,7 @@ function corpo(p, multi) {
     fatos.append(...quando, fato('Pedido', p.pedido), fato('Envia para', (p.enviaPara || []).join(', ') || (multi ? 'só quem pediu' : 'ninguém'))); c.append(fatos);
     // O que a rotina pode fazer sem perguntar: aprovar a rotina aprova estas ações.
     // Claude Code não usa a lista de ações (o que ele pode está na linha Pode): "só lê e responde" seria falso.
-    const claudeCode = p.evento?.some(([rotulo, texto]) => rotulo === 'Quem faz' && texto.startsWith('Claude Code'));
+    const claudeCode = p.executorTipo === 'claude-code';
     if (!claudeCode) c.append(el('p', p.acoes?.length ? 'Ações com efeito aprovadas junto: ' + p.acoes.join(', ') : 'Sem ação com efeito: só lê e responde.', p.acoes?.length ? 'fila-aviso' : 'fila-vazio'));
     if (riscos(p)) c.append(riscos(p));
   } else {

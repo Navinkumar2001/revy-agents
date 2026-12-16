@@ -61,6 +61,7 @@ test('/api/fila: rotina por evento (claude-code) vem com Dispara, Quem faz, Entr
   assert.match(p.evento[1][1], /login do GitHub do servidor/);
   assert.match(p.evento[2][1], /^Claude Code, conta trabalho, repo a\/b$/);
   assert.equal('quandoTexto' in p, false);
+  assert.equal(p.executorTipo, 'claude-code');
 });
 test('módulo ligado, uma pessoa: igual a desligado', async (t) => {
   const { g } = await subir(t, { pessoas: ['gustavo'], modulos: { fila: true } });

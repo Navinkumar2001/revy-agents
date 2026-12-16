@@ -2582,3 +2582,18 @@ test("peça 8: script em skill do motor pede a edição antes", async (t) => {
   const r = raiz(); motorDeSkills(t, r);
   await assert.rejects(() => proporScript(r, { pessoa: "ana", skill: "lint", acao: "contar", nivel: 1, codigo: "x", casos: "[]" }), /vem do motor: proponha antes uma edição de Skills\/lint\/SKILL\.md/);
 });
+
+test("proporCron e o sim recusam acoes com o executor claude-code", async () => {
+  const r = raizEvento();
+  await assert.rejects(async () => proporCron(r, { ...EVENTO, acoes: ["composio__GMAIL_SEND_EMAIL"] }), /acoes não valem com o executor Claude Code/);
+  assert.deepEqual(await pendentes(r), []);
+  await adulterada(r, (l) => { l.acoes = ["composio__GMAIL_SEND_EMAIL"]; }, /acoes não valem com o executor Claude Code/);
+});
+
+test("proporCron recusa URL com token ou só senha antes do @", async () => {
+  const r = raizEvento();
+  const composio = (url) => ({ tipo: "composio", toolkit: "GMAIL", tool: "GMAIL_FETCH_EMAILS", args: { url }, lista: "mensagens", campoId: "id", resumo: ["assunto"], conta: "ca_dono" });
+  for (const url of ["https://token@host.com", "https://:senha@host.com"]) {
+    await assert.rejects(async () => proporCron(r, { pessoa: "dono", gatilho: composio(url), pedido: "ler", agora: T0 }), /segredo/, url);
+  }
+});

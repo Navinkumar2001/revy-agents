@@ -108,7 +108,7 @@ export function executorDe(cron) {
 
 // Texto de terceiro (nome de repo, conta, busca) numa linha só: sem bidi/invisível (Cf), sem controle nem quebra, cortado.
 // Onde ele é mostrado ao modelo (a tool crons), vai dentro de um bloco CONTEXTO com a regra antes.
-const umaLinha = (s, max) => {
+export const umaLinha = (s, max) => {
   const t = String(s ?? "").replace(/[\p{Cf}]/gu, "").replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };

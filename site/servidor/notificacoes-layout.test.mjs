@@ -229,7 +229,7 @@ test('fila de uma pessoa: a rotina proposta mostra o horário em palavras; o per
 test('fila: rotina por evento mostra Dispara, Quem faz e Pode, sem "Horário inválido" nem "só lê e responde", e texto hostil não vira HTML', { skip: !CHROME, timeout: 60000 }, async t => {
   const hostil = '<img src=x onerror="window.__xss=1">';
   const evento = [['Dispara', 'Quando pedirem seu review numa PR de ' + hostil], ['Leitura', 'usa o login do GitHub do servidor (o do dono)'], ['Quem faz', 'Claude Code, conta trabalho, repo ' + hostil], ['Entrega', 'review pendente para o dono enviar'], ['Pode', 'ler a PR e deixar um review pendente; enviar só com o seu manda']];
-  const p = await pagina(t, { contexto: 'painel', pendentes: [{ id: 'e1', tipo: 'cron', pessoa: 'dono', gatilho: { tipo: 'github' }, evento, pedido: 'revisar a PR', enviaPara: [], acoes: [], criado: Date.now() }] });
+  const p = await pagina(t, { contexto: 'painel', pendentes: [{ id: 'e1', tipo: 'cron', pessoa: 'dono', gatilho: { tipo: 'github' }, evento, executorTipo: 'claude-code', pedido: 'revisar a PR', enviaPara: [], acoes: [], criado: Date.now() }] });
   await p.click('#notif-botao'); await p.waitForSelector('.fila-card');
   const rotulos = await p.locator('.fila-fatos dt').allInnerTexts();
   for (const r of ['Dispara', 'Leitura', 'Quem faz', 'Entrega', 'Pode']) assert.ok(rotulos.includes(r), r);

@@ -502,7 +502,7 @@ function exigirGithubSoDoDono(raiz, gatilho, pessoa) {
   if (gatilho.tipo === "github" && !ehDono(raiz, pessoa)) throw new Error("a fonte do GitHub lê com o login do dono: só o dono");
 }
 // Credencial dentro de URL (https://usuario:senha@host) não é pega por acharSegredos e iria para crons.json, que é commitado.
-const URL_COM_CREDENCIAL = /[a-z][a-z0-9+.-]*:\/\/[^\/\s:@]+:[^\/\s@]+@/i;
+const URL_COM_CREDENCIAL = /[a-z][a-z0-9+.-]*:\/\/[^\/\s@]*@/i;
 function exigirSemSegredoDeEvento(texto) {
   if (URL_COM_CREDENCIAL.test(texto)) throw new Error("parece conter segredo: não entra em arquivo");
   exigirSemSegredo(texto);
@@ -564,6 +564,7 @@ export async function proporCron(raiz, opcoes = {}) {
   }
   for (const d of destinos) { exigirSemControle(d, "enviaPara"); exigirSemTelefone(d); }
   const comEfeito = validarAcoes(acoes);
+  if (doEvento?.executor?.tipo === "claude-code" && comEfeito.length) throw new Error("acoes não valem com o executor Claude Code: o que ele pode fazer está no cartão");
   exigirSemSegredo(p, ...destinos, ...(rotulo ? [rotulo] : []), ...(doEvento ? [JSON.stringify(doEvento)] : []));
   if (doEvento) exigirSemSegredoDeEvento(JSON.stringify(doEvento));
   await exigirVaga(raiz, pessoa);
@@ -891,6 +892,7 @@ function aplicarCron(raiz, proposta, { por, agora, direto = false }) {
         return { gatilho, executor, entrega };
       })()
     : null;
+  if (doEvento?.executor?.tipo === "claude-code" && acoes.length) throw new Error("acoes não valem com o executor Claude Code: o que ele pode fazer está no cartão");
   const horario = doEvento ? null : validarHorario(proposta.horario);
   // O projeto pode ter sido arquivado entre a proposta e o "sim": falha clara, segue pendente.
   if (projeto && (typeof projeto !== "string" || !lerProjeto(raiz, projeto))) throw new Error("projeto não encontrado");

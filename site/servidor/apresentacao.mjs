@@ -3,6 +3,7 @@ import { lerAgentes } from '../../ops/agente/agentes.mjs';
 import { FORMATO_DA_FALA } from '../../ops/agente/formato-da-fala.mjs';
 import { estadoAgentes } from './agentes.mjs';
 import { nomeDe } from './perfil.mjs';
+import { executorDe } from '../../ops/rotinas/evento.mjs';
 import { proporCron, pendentes, linhasDoEvento } from '../../ops/empresa/brain.mjs';
 import { descreverHorario, lerCrons, validarHorario } from '../../ops/aprovacao/crons.mjs';
 import { lerBlocos } from '../publico/blocos.mjs';
@@ -55,7 +56,7 @@ export async function proporRotinaDaFala(raiz, pessoa, agente, fala, agora = Dat
 // As rotinas deste agente para a conversa: as propostas ainda pendentes e as já criadas (a conversa casa pelo texto do bloco).
 export async function rotinasDoAgente(raiz, pessoa, agente) {
   const doAgente = (c) => c.pessoa === pessoa && c.agente === agente;
-  const quando = (c) => (c.gatilho ? { evento: linhasDoEvento(c) } : { quandoTexto: descreverHorario(c.horario) });
+  const quando = (c) => (c.gatilho ? { evento: linhasDoEvento(c), executorTipo: executorDe(c).tipo } : { quandoTexto: descreverHorario(c.horario) });
   return {
     pendentes: (await pendentes(raiz)).filter((p) => p.tipo === 'cron' && doAgente(p)).map((p) => ({ id: p.id, nome: p.nome ?? null, horario: p.horario, pedido: p.pedido, ...quando(p) })),
     criadas: lerCrons(raiz).filter(doAgente).map((c) => ({ id: c.id, nome: c.nome ?? null, horario: c.horario, pedido: c.pedido, ...quando(c) })),
