@@ -1,11 +1,11 @@
-// Os números por nicho: taxa de resposta só com pessoa, etapas alcançadas (pelo histórico e inferidas), filtro de data e
+// Os números por nicho: taxa de resposta só com quem conversou (escreveu depois da nossa segunda mensagem), etapas alcançadas (pelo histórico e inferidas), filtro de data e
 // a quebra por cidade/grupo. Sem texto de lead na saída.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { inserirLead } from "./leads.mjs";
 import { salvarNicho } from "./nichos.mjs";
-import { lerDesde, numerosDoAgente } from "./numeros.mjs";
+import { escreveuDepoisDaSegunda, lerDesde, numerosDoAgente } from "./numeros.mjs";
 import { criarTools } from "./tools.mjs";
 
 const comBanco = { skip: semBanco };
@@ -23,8 +23,9 @@ async function lead(banco, extra) {
 async function conversa(banco, leadId, mensagens) {
   const { rows: [c] } = await banco.consultar("insert into prospeccao_conversas (agente, jid, lead) values ('vendas', $1, $2) returning id", [`${leadId}@s.whatsapp.net`, leadId]);
   let i = 0;
-  for (const [deMim, ts] of mensagens) {
-    await banco.consultar("insert into prospeccao_mensagens (conversa, msg_id, de_mim, texto, ts) values ($1, $2, $3, $4, $5)", [c.id, `m${leadId}-${i++}`, deMim, SEGREDO, ts]);
+  for (const [deMim, ts, msgId] of mensagens) {
+    await banco.consultar("insert into prospeccao_mensagens (conversa, msg_id, de_mim, texto, ts) values ($1, $2, $3, $4, $5)", [c.id, msgId ?? `m${leadId}-${i}`, deMim, SEGREDO, ts]);
+    i++;
   }
 }
 const envio = (banco, leadId, nichoSlug, tipo, estado, quando, motivo = null) => banco.consultar(
@@ -79,18 +80,30 @@ test("lerDesde: tudo, Nd e data", () => {
   assert.throws(() => lerDesde("ontem", AGORA), /desde/);
 });
 
-test("numeros: dois nichos, taxa só com pessoa, etapas alcançadas e envios", comBanco, async (t) => {
+test("escreveuDepoisDaSegunda: rajada de 60 s é uma só; a nossa segunda é a 1ª nossa depois da 1ª dela", () => {
+  const S = 1000;
+  assert.equal(escreveuDepoisDaSegunda([], [10 * S]), false);
+  assert.equal(escreveuDepoisDaSegunda([1 * S], []), false, "sem a nossa segunda");
+  assert.equal(escreveuDepoisDaSegunda([1 * S], [300 * S]), false, "automática só, uma rajada");
+  assert.equal(escreveuDepoisDaSegunda([1 * S, 30 * S, 80 * S], [20 * S]), false, "3 mensagens a até 60 s: uma rajada, mesmo com a nossa no meio");
+  assert.equal(escreveuDepoisDaSegunda([1 * S, 600 * S], [300 * S]), true, "escreveu depois da nossa segunda");
+  assert.equal(escreveuDepoisDaSegunda([1 * S, 200 * S], [300 * S]), false, "duas rajadas antes da nossa segunda");
+});
+
+test("numeros: dois nichos, taxa só com quem conversou, etapas alcançadas e envios", comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   await montar(banco);
   const r = await numerosDoAgente(banco, { agente: "vendas", agora: AGORA });
   assert.equal(r.desde, "tudo");
   assert.match(r.nota, /inferidas/);
+  assert.match(r.nota, /só quem conversou/);
   const [mar, mov] = ["marmoraria", "moveis"].map((s) => r.nichos.find((x) => x.nicho === s));
 
   assert.equal(mar.estado, "ativo");
   assert.equal(mar.abordados, 4);
-  assert.deepEqual(mar.responderam, { pessoa: 2, automatica: 1, naoClassificada: 0 });
+  assert.deepEqual(mar.respostas, { qualquer: 3, automaticas: 1, soUmaVez: 0, conversaram: 2 });
   assert.equal(mar.taxaResposta, 50, "a automática fica fora da taxa");
+  assert.equal(mar.taxaQualquerResposta, 75);
   assert.equal(mar.semResposta, 1);
   assert.equal(mar.viuPrint, 1);
   assert.equal(mar.viuExemplo, 1, "pelo histórico de etapas");
@@ -105,7 +118,7 @@ test("numeros: dois nichos, taxa só com pessoa, etapas alcançadas e envios", c
 
   assert.equal(mov.estado, "pausado");
   assert.equal(mov.abordados, 4);
-  assert.deepEqual(mov.responderam, { pessoa: 1, automatica: 0, naoClassificada: 1 }, "legado em negociando conta como pessoa");
+  assert.deepEqual(mov.respostas, { qualquer: 2, automaticas: 0, soUmaVez: 1, conversaram: 1 }, "legado em negociando conversou");
   assert.equal(mov.taxaResposta, 25);
   assert.equal(mov.viuExemplo, 1, "inferido de exemplo_em");
   assert.deepEqual(mov.perdidos, { total: 2, motivos: [{ motivo: "sem interesse", vezes: 2 }] });
@@ -147,4 +160,39 @@ test("tool numeros: no perfil do dono, não na rodada", comBanco, async (t) => {
   const r = await tools.executar({ agente: "vendas", perfil: "dono", dono: "ana", execucao: null }, "numeros", { nicho: "moveis" });
   assert.equal(r.nichos[0].abordados, 4);
   await assert.rejects(tools.executar({ agente: "vendas", perfil: "respostas", execucao: null }, "numeros", {}), /tool indisponível/);
+});
+
+test("numeros: conversou é escrever depois da nossa segunda; automática e uma rajada só ficam fora", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  await salvarNicho(banco, { agente: "vendas", nicho: nicho("vidracaria"), estado: "ativo" });
+  const ab = AGORA - 2 * DIA;
+  const S = 1000;
+  const novo = async (extra, msgs, envios = []) => {
+    const id = await lead(banco, { nicho: "vidracaria", etapa: "respondeu", abordadaEm: iso(ab), ...extra });
+    await conversa(banco, id, [[true, ab], ...msgs]);
+    await envio(banco, id, "vidracaria", "abertura", "enviado", ab);
+    for (const [tipo, quando] of envios) await envio(banco, id, "vidracaria", tipo, "enviado", quando);
+    return id;
+  };
+  // Só a resposta automática (uma rajada) e a nossa resposta depois: não conversou.
+  await novo({}, [[false, ab + S], [true, ab + 300 * S]]);
+  // Respondeu depois da nossa segunda (a nossa só está em prospeccao_envios): conversou.
+  await novo({}, [[false, ab + 600 * S], [false, ab + 1200 * S]], [["resposta", ab + 720 * S]]);
+  // Marcada automática, mas escreveu de novo depois da nossa segunda: alguém assumiu, conversou.
+  await novo({ respostaDe: "automatica" }, [[false, ab + 2 * S], [true, ab + 300 * S], [false, ab + 7200 * S]]);
+  // Marcada gente sem a nossa segunda: o agente julgou, conversou.
+  await novo({ respostaDe: "gente" }, [[false, ab + 3600 * S]]);
+  // Rajada de 3 em até 60 s, com a nossa resposta rápida no meio: uma rajada só, não conversou.
+  await novo({}, [[false, ab + S], [false, ab + 30 * S], [false, ab + 80 * S]], [["resposta", ab + 20 * S]]);
+  // O lembrete não é a nossa segunda: a automática que dispara de novo nele não conta.
+  const lem = await novo({ etapa: "abordada" }, [[false, ab + S], [true, ab + DIA, "lembrete-1"], [false, ab + DIA + 5 * S]]);
+  await banco.consultar(
+    "insert into prospeccao_envios (agente, canal, lead, tipo, nicho, estado, criado, enviado_em, msg_id) values ('vendas', 'whatsapp', $1, 'lembrete', 'vidracaria', 'enviado', $2, $2, 'lembrete-1')",
+    [lem, iso(ab + DIA)]);
+
+  const [vid] = (await numerosDoAgente(banco, { agente: "vendas", nicho: "vidracaria", agora: AGORA })).nichos;
+  assert.equal(vid.abordados, 6);
+  assert.deepEqual(vid.respostas, { qualquer: 6, automaticas: 0, soUmaVez: 3, conversaram: 3 });
+  assert.equal(vid.taxaResposta, 50);
+  assert.equal(vid.taxaQualquerResposta, 100);
 });
