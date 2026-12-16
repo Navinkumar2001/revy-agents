@@ -20,6 +20,8 @@ function montar(crons, { modulo = true } = {}) {
   execFileSync("git", ["init", "-q", r]);
   mkdirSync(dirname(arquivoCrons(r)), { recursive: true });
   writeFileSync(arquivoCrons(r), JSON.stringify(crons));
+  // Fonte github só é lida de rotina do dono da instalação: nos testes a "ana" é a dona.
+  writeFileSync(join(r, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true } }));
   if (modulo) writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: { rotinasEvento: true } }));
   return r;
 }
@@ -36,6 +38,16 @@ test("primeira leitura marca como antes e não põe nada na fila", async () => {
   assert.equal((await fila.fonte("r1")).baseFeita, true);
   assert.equal(r.novos, 0);
   assert.deepEqual(r.consultadas, ["r1"]);
+});
+
+test("fonte github de quem não é dono é pulada e registrada no log", async () => {
+  const raiz = montar([cron({ pessoa: "ana" }), cron({ id: "r2", pessoa: "dono" })]);
+  writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ dono: { dono: true }, ana: {} }));
+  const fila = filaEmMemoria(), l = ler([]);
+  const r = await consultarFontes({ raiz, agora: 0, fila, ler: l });
+  assert.deepEqual(r.consultadas, ["r2"]);
+  assert.equal(l.n, 1);
+  assert.ok(log(raiz).some((x) => x.id === "r1" && /só do dono/.test(x.erro)));
 });
 
 test("consulta só depois de CONSULTA_MS", async () => {

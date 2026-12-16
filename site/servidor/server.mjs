@@ -12,12 +12,14 @@ import { exemplosDaPessoa } from './exemplos.mjs';
 import { contextoDaTela } from './tela.mjs';
 import { criarTelegram } from './telegram.mjs';
 import { execFile } from 'node:child_process';
-import { pendentes, aprovar, recusar, mensagemDaProposta, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
+import { executorDe } from '../../ops/rotinas/evento.mjs';
+import { pendentes, aprovar, recusar, mensagemDaProposta, linhasDoEvento, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprovacao/rotinas.mjs';
 import { descreverHorario, HORARIO_PERSONALIZADO, lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { snapshot } from './estado.mjs';
-import { acaoRotina, estadoRotinas, rotinasLigado } from './rotinas-tela.mjs';
+import { acaoRotina, canalDaRotina, estadoEventos, estadoRotinas, rotinasLigado } from './rotinas-tela.mjs';
+import { ehDeEvento } from '../../ops/rotinas/evento.mjs';
 import { pastaMarcas, salvarContas } from '../../ops/conexoes/composio.mjs';
 import { ligarComposio } from './composio-ligar.mjs';
 import { criarContasComposio, visiveisPara } from './contas-composio.mjs';
@@ -78,7 +80,7 @@ import { botDaRevy, botDaTela, conectarTelegram, desconectarTelegram, estadoTele
 import { cancelarPareamento, esperarPareamento, iniciarPareamento, linkDoPareamento } from './pareamento-telegram.mjs';
 import { criarLigacaoWhatsapp, numeroDoDono } from './ligar-whatsapp.mjs';
 import { motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
-import { idDaEntrada, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
+import { idDaEntrada, lerAgentes, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './apresentacao.mjs';
 import { gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, definirTimesheet, estadoPessoas, pessoaValida, salvarAgentesDaPessoa, salvarPessoa } from './pessoas.mjs';
@@ -268,7 +270,7 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
   return null;
 }
 
-export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
+export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
   conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
@@ -588,14 +590,14 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             resposta.setHeader('Content-Security-Policy',aberto ? "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'self'" : "default-src 'none'; sandbox");
             return terminar(200,await readFile(a.caminho));
           }
-          if (caminho === '/api/rotinas' && rotinasLigado(raiz)) { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{...estadoRotinas(raiz,{agora:agora()}),csrf}); }
+          if (caminho === '/api/rotinas' && rotinasLigado(raiz)) { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); const quando = agora(); const estado = estadoRotinas(raiz,{agora:quando,fila}); const eventos = await estadoEventos(raiz,{fila,agora:quando}); return json(200,{...estado,eventos,csrf}); }
           // A ficha da tarefa agendada: o pedido e os destinos não vão no /api/estado, só aqui, para o dono logado.
           if (caminho.startsWith('/api/rotinas/')) {
             dono();
             const cron = lerCrons(raiz).find(c => c.id === decodeURIComponent(caminho.slice(13)));
             if (!cron) throw erro(404,'Rotina não encontrada.');
             resposta.setHeader('Cache-Control','no-store');
-            return json(200,detalheDaRotina(cron));
+            return json(200,{...detalheDaRotina(cron), canal: canalDaRotina(cron, lerPessoas(raiz))});
           }
           // Print do QA: ramo próprio, binário (o GET genérico abaixo responde JSON). Só o dono, módulo ligado.
           if (caminho === '/api/esteira/print') {
@@ -834,8 +836,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
               try { const atual = lerDaEmpresa(raiz,donoAtual,p.caminho); return {...p,atual,mudou:sha(atual) !== p.base}; }
               catch { return {...p,atual:null,mudou:true}; }
             });
+            let agentes = {};
+            try { agentes = lerAgentes(raiz); } catch { /* registro ilegível: o cartão mostra o id do agente */ }
             // O horário em palavras vai nos dois modos; `personalizado` diz à tela que o cron cru vai na dica.
-            const comHorario = lista.map(p => { if (p.tipo !== 'cron') return p; const quandoTexto = descreverHorario(p.horario); return {...p,quandoTexto,...(quandoTexto === HORARIO_PERSONALIZADO && {personalizado:true})}; });
+            const comHorario = lista.map(p => { if (p.tipo !== 'cron') return p; if (p.gatilho) return {...p,evento:linhasDoEvento(p,agentes),executorTipo:executorDe(p).tipo}; const quandoTexto = descreverHorario(p.horario); return {...p,quandoTexto,...(quandoTexto === HORARIO_PERSONALIZADO && {personalizado:true})}; });
             if (!filaMultipessoa(raiz)) return json(200,{pendentes:comHorario});
             return json(200,{pendentes:comHorario,multipessoa:true});
           }
@@ -954,8 +958,16 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         }
         if (caminho === '/api/rotinas/ligar' || caminho === '/api/rotinas/horario') {
           if (!ehDono()) throw erro(403,'Só o dono.');
-          const r = acaoRotina(raiz,caminho.slice(13),dados,{agora:agora()});
-          return json(200,{rotina:r.rotina,commit:await gravarNoGit(r.mexidos)});
+          const quando = agora(), r = acaoRotina(raiz,caminho.slice(13),dados,{agora:quando});
+          let rotina = r.rotina;
+          const cron = caminho === '/api/rotinas/ligar' && rotina ? lerCrons(raiz).find((c) => c.id === rotina.id) : null;
+          if (cron && ehDeEvento(cron)) {
+            try {
+              const atual = (await estadoEventos(raiz,{fila,agora:quando})).find((e) => e.id === rotina.id);
+              if (atual) rotina = atual;
+            } catch { /* sem a fila, devolve o evento básico; a próxima leitura da tela completa */ }
+          }
+          return json(200,{rotina,commit:await gravarNoGit(r.mexidos)});
         }
         // O botão "Liberar" do painel: tira o "sim" da ação arriscada depois de cinco execuções aprovadas.
         if (caminho === '/api/rotinas/liberar') {

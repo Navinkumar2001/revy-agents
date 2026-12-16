@@ -1,15 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { acaoRotina, canalDaRotina, editavelDe, estadoRotinas, resultadoDaExecucao, rotinasLigado } from './rotinas-tela.mjs';
+import { acaoRotina, canalDaRotina, editavelDe, estadoEventos, estadoRotinas, resultadoDaExecucao, rotinasLigado } from './rotinas-tela.mjs';
 import { AGORA, CRONS, LOG, montarWorkspace as ws } from './rotinas-fixture.mjs';
 import { snapshot } from './estado.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoCrons, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { consultarFontes } from '../../ops/rotinas/rodada.mjs';
+import { filaEmMemoria } from '../../ops/rotinas/fila.mjs';
 
 const CRU = JSON.stringify(CRONS, null, 2) + '\n';
 const lista = (raiz) => JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8'));
+const EVENTO = {
+  id: 'ev', pessoa: 'ana', nome: 'Review das PRs', pedido: 'revisar a PR', enviaPara: ['rotinas'],
+  gatilho: { tipo: 'github', alvo: 'prs', consulta: 'repo:AcmeLabs/repo-travado review-requested:@me', semRascunho: true, semBot: true },
+  executor: { tipo: 'claude-code', conta: 'trabalho', repo: 'AcmeLabs/repo-travado' },
+  entrega: 'review',
+};
+const MOD_EVENTO = { rotinas: true, rotinasEvento: true };
+const QUANDO_EVENTO = 'Quando pedirem seu review numa PR de AcmeLabs/repo-travado (sem rascunho e sem bot)';
+const QUEM_EVENTO = 'Quem faz: Claude Code, conta trabalho, repo AcmeLabs/repo-travado';
 
 test('rotinasLigado segue modulos.rotinas', (t) => {
   assert.equal(rotinasLigado(ws(t)), true);
@@ -97,6 +108,12 @@ test('resultadoDaExecucao: os textos exatos de cada erro e motivo', () => {
     [[{ erro: 'projeto não encontrado' }], 'falha', 'Falhou: projeto não encontrado'],
     [[{ destino: 'rotinas', entregue: false, erro: 'entrega falhou' }], 'falha', 'Falhou: entrega falhou'],
     [[{ erro: 'consulta ao gateway falhou' }], 'falha', 'Falhou: consulta ao gateway falhou'],
+    [[{ erro: 'leitura da fonte falhou' }], 'falha', 'Falhou: leitura da fonte falhou'],
+    [[{ erro: 'gatilho inválido' }], 'falha', 'Falhou: gatilho inválido'],
+    [[{ erro: 'executor inválido' }], 'falha', 'Falhou: executor inválido'],
+    [[{ erro: 'entrega inválida' }], 'falha', 'Falhou: entrega inválida'],
+    [[{ erro: 'fonte do GitHub só do dono: não lida' }], 'falha', 'Falhou: fonte do GitHub só do dono: não lida'],
+    [[{ erro: 'item parou várias vezes' }], 'falha', 'Falhou: item parou várias vezes'],
     [[{ erro: 'outra coisa qualquer' }], 'falha', 'Falhou'],
     [[{ destino: 'a', entregue: true }, { destino: 'b', entregue: false, erro: 'entrega falhou' }], 'falha', 'Falhou: entrega falhou'],
     [[{ destino: 'a', entregue: true }, { destino: 'b', entregue: false, motivo: 'sem canal de entrega' }], 'entregue', 'Mensagem entregue'],
@@ -201,10 +218,10 @@ test('mapa (/api/estado): rotina desligada sai como desligada e sem próxima; a 
   assert.ok(!('ligada' in r1) && !('ligada' in r5));
 });
 
-async function servidor(t, raiz) {
+async function servidor(t, raiz, fila = filaEmMemoria()) {
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const sincronizados = [];
-  const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: (o) => { sincronizados.push(o.apenas); return { status: 'ok' }; }, pausaSync: 0, env: {} });
+  const s = criarServidor({ raiz, fila, senha: 'x', agora: () => AGORA, sincronizar: (o) => { sincronizados.push(o.apenas); return { status: 'ok' }; }, pausaSync: 0, env: {} });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   t.after(() => new Promise((ok) => s.close(ok)));
   const url = `http://127.0.0.1:${s.address().port}`;
@@ -343,4 +360,113 @@ test('estadoRotinas não lista rotina de evento', (t) => {
   const ids = estadoRotinas(ws(t, { crons }), { agora: AGORA }).rotinas.map((r) => r.id);
   assert.equal(ids.includes('ev'), false);
   assert.deepEqual(ids, ['r1', 'r2', 'r3', 'r4', 'r5']);
+});
+
+test('estadoEventos: separa as de evento com gatilho e executor em palavras; olhou e últimas vêm da fila e o log só dá os erros', async (t) => {
+  const log = [
+    ...LOG,
+    { quando: '2026-12-07T12:50:00.000Z', id: 'ev', pessoa: 'ana', destino: 'rotinas', entregue: true },
+    { quando: '2026-12-07T13:00:00.000Z', id: 'ev', pessoa: 'ana', erro: 'leitura da fonte falhou' },
+  ];
+  const raiz = ws(t, { modulos: MOD_EVENTO, crons: [...CRONS, EVENTO], log });
+  const fila = filaEmMemoria();
+  await fila.gravarFonte('ev', { consultada: AGORA - 2 * 60000 });
+  await fila.registrar('ev', [
+    { id: 'AcmeLabs/repo-travado#519', titulo: "recruiters can edit a candidate's source", url: 'https://github.com/AcmeLabs/repo-travado/pull/519', resumo: {}, github: { slug: 'AcmeLabs/repo-travado', numero: 519, autor: 'ana' } },
+    { id: 'outra#1', titulo: 'Título perigoso <img src=x onerror=alert(1)>', url: 'https://evil.example/pr/1', resumo: {} },
+  ], { estado: 'fila', agora: AGORA - 30 * 60000 });
+  await fila.tomar('ev', 'AcmeLabs/repo-travado#519', AGORA - 20 * 60000);
+  await fila.concluir('ev', 'AcmeLabs/repo-travado#519', { estado: 'feito', agora: Date.parse('2026-12-07T13:20:00.000Z') });
+  await fila.tomar('ev', 'outra#1', AGORA - 20 * 60000);
+  await fila.concluir('ev', 'outra#1', { estado: 'falhou', motivo: 'x', agora: Date.parse('2026-12-07T13:10:00.000Z') });
+  const e = estadoRotinas(raiz, { agora: AGORA });
+  assert.deepEqual(e.rotinas.map((r) => r.id), ['r1', 'r2', 'r3', 'r4', 'r5']);
+  assert.equal('eventos' in e, false);
+  const eventos = await estadoEventos(raiz, { fila, agora: AGORA });
+  assert.deepEqual(eventos, [{
+    id: 'ev', pessoa: 'ana', nome: 'Review das PRs', quando: QUANDO_EVENTO, quem: QUEM_EVENTO, ligada: true,
+    olhou: new Date(AGORA - 2 * 60000).toISOString(),
+    ultimas: [
+      { quando: '2026-12-07T13:20:00.000Z', resultado: 'entregue', texto: "#519 recruiters can edit a candidate's source: review enviado", url: 'https://github.com/AcmeLabs/repo-travado/pull/519' },
+      { quando: '2026-12-07T13:10:00.000Z', resultado: 'falha', texto: 'Título perigoso <img src=x onerror=alert(1)>: falhou' },
+      { quando: '2026-12-07T13:00:00.000Z', resultado: 'falha', texto: 'Falhou: leitura da fonte falhou' },
+    ],
+  }]);
+  assert.ok(!JSON.stringify(eventos).includes('evil.example'));
+  assert.equal(eventos[0].ultimas.some((u) => u.quando === '2026-12-07T12:50:00.000Z'), false);
+});
+
+test('estadoEventos: até 5 últimas da rotina de evento; nome vazio cai no id; desligada sai desligada', async (t) => {
+  const fila = filaEmMemoria();
+  const cron = { ...EVENTO, nome: undefined, ligada: false };
+  for (let i = 0; i < 7; i++) {
+    const id = `a/b#${i}`;
+    await fila.registrar('ev', [{ id, titulo: `PR ${i}`, url: null, resumo: {} }], { estado: 'fila', agora: AGORA - 100000 + i });
+    await fila.tomar('ev', id, AGORA - 100000 + i);
+    await fila.concluir('ev', id, { estado: 'feito', agora: Date.UTC(2026, 11, 7, 10, i) });
+  }
+  const [ev] = await estadoEventos(ws(t, { modulos: MOD_EVENTO, crons: [...CRONS, cron], log: [] }), { fila, agora: AGORA });
+  assert.equal(ev.nome, 'ev');
+  assert.equal(ev.ligada, false);
+  assert.equal(ev.ultimas.length, 5);
+  assert.equal(ev.ultimas[0].quando, '2026-12-07T10:06:00.000Z');
+  assert.equal(ev.ultimas[4].quando, '2026-12-07T10:02:00.000Z');
+});
+
+test('estadoEventos: com o módulo rotinasEvento desligado, é vazio e a tela fica como hoje', async (t) => {
+  const eventos = await estadoEventos(ws(t, { crons: [...CRONS, EVENTO] }), { fila: filaEmMemoria(), agora: AGORA });
+  assert.deepEqual(eventos, []);
+  assert.deepEqual(estadoRotinas(ws(t, { crons: [...CRONS, EVENTO] }), { agora: AGORA }).rotinas.map((r) => r.id), ['r1', 'r2', 'r3', 'r4', 'r5']);
+});
+
+test('acaoRotina: ligar e desligar vale para a rotina de evento; horário nela dá 409', (t) => {
+  const raiz = ws(t, { modulos: MOD_EVENTO, crons: [...CRONS, EVENTO] });
+  const desligada = acaoRotina(raiz, 'ligar', { id: 'ev', ligada: false }, { agora: AGORA });
+  assert.deepEqual(desligada.mexidos, [relativo.crons]);
+  assert.equal(desligada.rotina.id, 'ev');
+  assert.equal(desligada.rotina.ligada, false);
+  assert.equal(desligada.rotina.quando, QUANDO_EVENTO);
+  assert.equal(lista(raiz).find((c) => c.id === 'ev').ligada, false);
+  assert.throws(() => acaoRotina(raiz, 'horario', { id: 'ev', hora: '07:30', dias: 'todos' }, { agora: AGORA }),
+    (e) => e.status === 409 && e.message === 'Rotina por evento não tem horário.');
+  assert.equal(lista(raiz).find((c) => c.id === 'ev').horario, undefined);
+  const ligada = acaoRotina(raiz, 'ligar', { id: 'ev', ligada: true }, { agora: AGORA });
+  assert.equal(ligada.rotina.ligada, true);
+  assert.equal('ligada' in lista(raiz).find((c) => c.id === 'ev'), false);
+});
+
+test('rotina de evento desligada: a rodada para de consultar; religada, consulta de novo', async (t) => {
+  const raiz = ws(t, { modulos: MOD_EVENTO, crons: [...CRONS, EVENTO], log: [] });
+  acaoRotina(raiz, 'ligar', { id: 'ev', ligada: false }, { agora: AGORA });
+  const fila = filaEmMemoria();
+  let leituras = 0;
+  const ler = async () => { leituras++; return []; };
+  await consultarFontes({ raiz, agora: AGORA, fila, ler });
+  assert.equal(leituras, 0);
+  assert.equal(await fila.fonte('ev'), null);
+  acaoRotina(raiz, 'ligar', { id: 'ev', ligada: true }, { agora: AGORA });
+  await consultarFontes({ raiz, agora: AGORA, fila, ler });
+  assert.equal(leituras, 1);
+  assert.equal((await fila.fonte('ev')).baseFeita, true);
+});
+
+test('ligado: GET /api/rotinas traz eventos com olhou da fila; POST ligar grava e devolve o evento completo; horario nela dá 409', async (t) => {
+  const raiz = ws(t, { modulos: MOD_EVENTO, crons: [...CRONS, EVENTO] });
+  const fila = filaEmMemoria();
+  await fila.gravarFonte('ev', { consultada: AGORA - 2 * 60000 });
+  const { url, cookie, post } = await servidor(t, raiz, fila);
+  const j = await (await fetch(url + '/api/rotinas', { headers: { cookie } })).json();
+  assert.deepEqual(j.eventos.map((e) => e.id), ['ev']);
+  assert.equal(j.eventos[0].quando, QUANDO_EVENTO);
+  assert.equal(j.eventos[0].olhou, new Date(AGORA - 2 * 60000).toISOString());
+  const a = await post('/api/rotinas/ligar', { id: 'ev', ligada: false });
+  assert.equal(a.status, 200);
+  const ja = await a.json();
+  assert.equal(ja.rotina.ligada, false);
+  assert.equal(ja.rotina.olhou, new Date(AGORA - 2 * 60000).toISOString());
+  assert.deepEqual(ja.rotina.ultimas, []);
+  assert.equal(lista(raiz).find((c) => c.id === 'ev').ligada, false);
+  const h = await post('/api/rotinas/horario', { id: 'ev', hora: '07:30', dias: 'todos' });
+  assert.equal(h.status, 409);
+  assert.deepEqual(await h.json(), { erro: 'Rotina por evento não tem horário.' });
 });

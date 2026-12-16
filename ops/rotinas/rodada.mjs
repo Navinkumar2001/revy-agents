@@ -11,6 +11,7 @@ import { liberarAtrasados, pedidoDeAtrasados, perguntaDeAtrasados } from "../apr
 import { agenteDaRotina, entregarResposta, lerCrons, notaDoProjeto, rotinaLigada } from "../aprovacao/crons.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
+import { ehDono } from "../conexoes/composio-donas.mjs";
 import { registrarAviso } from "../operacao/avisos.mjs";
 import { CONSULTA_MS, FALHAS_PARA_AVISO, LEITURA_MS, MAX_NOVOS_POR_LEITURA, MAX_TENTATIVAS, ORCAMENTO_AGENTE_MS, ORCAMENTO_EVENTOS_MS, TRAVADO_MS } from "./constantes.mjs";
 import { ehDeEvento, executorDe, validarEntrega, validarGatilho } from "./evento.mjs";
@@ -63,6 +64,11 @@ export async function consultarFontes({ raiz, agora = Date.now(), fila, ler, env
         hashGatilho = createHash("sha256").update(estavel(validarGatilho(cron.gatilho))).digest("hex").slice(0, 16);
       } catch {
         log({ id: cron.id, pessoa: cron.pessoa, erro: "gatilho inválido" });
+        continue;
+      }
+      // O GitHub é lido com o login `gh` do servidor (o do dono): fonte github de quem não é dono não é lida, mesmo que a fila tenha sido adulterada.
+      if (hashGatilho && cron.gatilho?.tipo === "github" && !ehDono(raiz, cron.pessoa)) {
+        log({ id: cron.id, pessoa: cron.pessoa, erro: "fonte do GitHub só do dono: não lida" });
         continue;
       }
       consultadas.push(cron.id);
