@@ -17,7 +17,7 @@ import { urlDoBanco } from "../comum/banco.mjs";
 import { lerCliente, moduloLigado } from "../comum/cliente.mjs";
 import { pastaDaProspeccao } from "./config.mjs";
 import { configMcp } from "./mcp.mjs";
-import { montarPromptDasRespostas } from "./prompt.mjs";
+import { montarPromptDasRespostas, prepararRespostas } from "./prompt.mjs";
 import { CANAL_DA_RODADA, fecharExecucao, pegarRodada } from "./rodadas.mjs";
 import { nomesDasTools } from "./tools.mjs";
 
@@ -60,7 +60,8 @@ export function criarExecutor({
     try {
       const { provedor, nome } = provedorDoAgente(agente);
       const tools = nomesDasTools("respostas");
-      const { sistema, texto } = montarPromptDasRespostas({ nome, lote });
+      const dados = await prepararRespostas({ banco, agente, lote, cobranca: lerAgentes(raiz)[agente]?.prospeccao?.cobranca ?? null });
+      const { sistema, texto } = montarPromptDasRespostas({ nome, lote, ...dados });
       const r = await rodar({
         bin, binArgs, cwd: pastaDaRodada(agente, id), texto, sessao: randomUUID(), primeira: true, restrito: true, tools,
         settings: configuracaoRestrita(tools), mcpConfig: { mcpServers: configMcp({ execucao: id, token, porta, perfil: "respostas" }) },
