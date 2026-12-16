@@ -1,8 +1,9 @@
 // O "sim" no Claude Code: a mesma regra do OpenClaw (precisaDeSim, avaliarChamada, conferir), esperando a resposta no próprio hook.
-// Sem resposta no prazo, nega. O pedido fica gravado (30 min): se aprovarem depois, refazer a mesma chamada passa uma vez.
-import { avaliarChamada, conferir, lerAprovacao, publica } from "../aprovacao/aprovacao.mjs";
+// `sim` (cartão pronto, para tool que não é MCP, como o comando da rotina) e `cron` (pedido de rotina) entram na chamada:
+// sem eles `conferir` não acha o que pedir e deixaria passar. Sem resposta no prazo, nega. O pedido fica gravado (30 min): se aprovarem depois, refazer a mesma chamada passa uma vez.
+import { ESPERA_DO_HOOK_MS, avaliarChamada, conferir, lerAprovacao, publica } from "../aprovacao/aprovacao.mjs";
 
-export const ESPERA_MS = 10 * 60_000;
+export const ESPERA_MS = ESPERA_DO_HOOK_MS; // o mesmo prazo que a pergunta do comando da rotina mostra
 // Mais que a espera: o Claude Code não pode matar o hook antes de ele negar sozinho.
 export const TIMEOUT_DO_HOOK_S = 900;
 
@@ -24,9 +25,9 @@ export function nomeDoPedido(tool, entrada, conexoes) {
   return srv === "composio" ? `composio_${entrada}__${resto}` : `${srv}__${resto}`;
 }
 
-export async function esperarAprovacao({ registro, entrada, sessao, tool, params, pessoas, lerAgentes, raiz, conexoes, aoPedido = () => {}, agora = Date.now, dormir = (ms) => new Promise((r) => setTimeout(r, ms)), prazoMs = ESPERA_MS, intervaloMs = 2000 }) {
+export async function esperarAprovacao({ registro, entrada, sessao, tool, params, pessoas, lerAgentes, raiz, conexoes, sim = null, cron = null, aoPedido = () => {}, agora = Date.now, dormir = (ms) => new Promise((r) => setTimeout(r, ms)), prazoMs = ESPERA_MS, intervaloMs = 2000 }) {
   const toolName = nomeDoPedido(tool, entrada, conexoes);
-  const chamada = { chave: `claude-code:${sessao}`, sessao, toolName, params, canal: "claude-code" };
+  const chamada = { chave: `claude-code:${sessao}`, sessao, toolName, params, canal: "claude-code", ...(sim ? { sim } : {}), ...(cron ? { cron } : {}) };
   const r = await avaliarChamada(registro, { entrada, pessoas, lerAgentes, raiz, chamada }, agora());
   if (r.passa) return { passa: true };
   if (r.recusa) return { passa: false, motivo: r.recusa };

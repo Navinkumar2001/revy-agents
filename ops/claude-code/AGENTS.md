@@ -1,6 +1,6 @@
 # ops/claude-code
 
-Roda o `claude` oficial para o painel (Claude Code no chat) e para a esteira.
+Roda o `claude` oficial para o painel (Claude Code no chat), para a esteira e para as rotinas por evento com executor claude-code.
 
 ## Entradas
 
@@ -10,7 +10,13 @@ Roda o `claude` oficial para o painel (Claude Code no chat) e para a esteira.
 - `ajudantes-hook.mjs`: com o módulo `subagentes`, o chat ganha `Agent`; o hook nega o 5º ajudante aberto na conversa,
   `Agent` dentro de ajudante e `run_in_background`. Regra e modelo do ajudante em `ops/agente/ajudantes.mjs`.
 - `login.mjs`, `contas.mjs`: login e conta por assinatura. `repos.mjs`, `escopos.mjs`: repos citados e escopo de escrita.
-- Chamador: `site/servidor/claude-code.mjs` (rotas `/api/claude-code/*`) e `ops/esteira/` (`rodarEtapa`).
+- `rotina-gh.mjs`, `rotina-decisao.mjs`, `rotina-hook.mjs`: o Bash do `claude` da rotina por evento. `rotina-gh` classifica o comando
+  (passa, pede o "sim" do dono ou nega), `rotina-decisao` monta o cartão e abre o pedido (`github__comando`), `rotina-hook` é a
+  casca do hook PreToolUse (falha fechada: nega com 2). As settings vêm de `configuracaoDaRotina` (`permissoes.mjs`). Com
+  `--repo/--pr` (rotina de review) tudo que não é `gh` de leitura, o review pendente por heredoc ou leitura local nas pastas nega, e só a escrita do `gh` com ação conhecida pede; sem alvo (genérica) o que não é leitura pede.
+  Aprovar e pedir mudanças (ordem do dono, 16 dez): na rotina de review o `claude` nunca escolhe o `event`; `gh pr review`, `event=APPROVE`/`REQUEST_CHANGES`, `/events` e mutation de review seguem NEGADOS e quem escolhe é o dono, depois, pela palavra no Telegram ou pelo botão do painel (`ops/aprovacao/aprovacao.mjs`, `ops/rotinas/review.mjs`). Na genérica esses mesmos comandos PEDEM o "sim", com a ação fixa `ACAO_APROVAR` ("aprovar ou pedir mudanças numa PR": título do cartão não vem do comando, que aparece inteiro nos detalhes; só vale se o resto do comando composto também é só revisão, senão o título é o genérico). Push pelo GraphQL (`createCommitOnBranch`, `updateRef(s)`, `createRef`, `deleteRef`), merge e apagar repo pelo GraphQL, GraphQL ilegível e `gh pr review` com palavra que o bash troca seguem negados nas duas. Continuam negados nas duas: token, `gh auth`, ambiente, variável antes do `gh`, `gh alias`/extensão e `gh` com palavra que o bash troca (`$X`, `$(…)`), `xargs`/`find` com `gh`.
+- Chamador: `site/servidor/claude-code.mjs` (rotas `/api/claude-code/*`; `rodarRotina`), `ops/esteira/` (`rodarEtapa`) e
+  `ops/rotinas/executor-claude.mjs` (`rodarRotina`, um item por vez, no relógio do painel).
 
 ## Invariantes
 
@@ -20,6 +26,8 @@ Roda o `claude` oficial para o painel (Claude Code no chat) e para a esteira.
 - Os hooks (aprovação, travas, ajudantes) rodam também dentro do ajudante; ele herda o modo da conversa. Com `provedor`,
   o ajudante fica preso ao modelo do provedor (`ambienteDoAjudante`): nunca um id da Anthropic no OpenCode.
 - Ambiente do filho por allowlist (`ambiente.mjs`): lint e teste podem rodar código escrito pelo modelo e não veem `.env`.
+  Exceção: o `claude` da rotina por evento (`rodarRotina`) leva o `GH_TOKEN` do `gh` do servidor no ambiente (nunca no argv,
+  log ou erro); por isso o Bash dele passa todo pelo `rotina-hook` e o hook roda sem o token (`env -u GH_TOKEN`).
 
 ## Testar
 

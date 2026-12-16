@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { moduloLigado } from '../comum/cliente.mjs';
 import { erro, gravarAtomico, lerJson } from '../comum/util.mjs';
 
-const NOME = /^[a-z0-9][a-z0-9-]{0,30}$/;
+export const NOME = /^[a-z0-9][a-z0-9-]{0,30}$/;
 const PESSOAL = 'pessoal';
 const RELATIVO = 'config/contas-claude.json';
 const arquivo = (raiz) => join(raiz, 'config', 'contas-claude.json');

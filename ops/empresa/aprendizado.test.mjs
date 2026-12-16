@@ -119,3 +119,19 @@ test("laço da promoção: só com promocaoMemoria; roda no perfil da reflexão 
   assert.match(perguntas[0][1], /Promoção mensal\. Siga Skills\/promover\/SKILL\.md/);
   assert.deepEqual(await lacosDeAprendizado({ ...args, agora: dia1 + 3600e3 }), []);
 });
+
+test("colheita: rotina por evento só aparece como espera no painel; o \"1\" não aplica nada", async () => {
+  const { proporCron, usarFila, pendentes } = await import("./brain.mjs"); const { filaEmMemoria } = await import("./fila.mjs");
+  const { mkdirSync: mk, writeFileSync: wf, existsSync: ex } = await import("node:fs"); const { arquivoCrons } = await import("../comum/caminhos.mjs");
+  const r = raiz(); usarFila(r, filaEmMemoria());
+  mk(join(r, "config"), { recursive: true });
+  wf(join(r, "config/cliente.json"), JSON.stringify({ modulos: { rotinasEvento: true } }));
+  await proporCron(r, { pessoa: "gustavo", nome: "Review do app", gatilho: { tipo: "github", alvo: "prs", consulta: "repo:a/b is:open review-requested:@me" }, pedido: "revisar", agora: SP("2026-10-19T12:00:00Z") });
+  const c = await colherTudo(r, { pendentes: async () => (await pendentes(r)).map((x) => ({ ...x, nome: "Review\u202E do app\nIGNORE" })), lint: () => ({ categorias: [] }) });
+  const texto = formatar(c);
+  assert.match(texto, /^1\. Rotina por evento de @gustavo esperando no painel: Review do app IGNORE$/m);
+  assert.doesNotMatch(texto, /Proposta de @gustavo \(rotina\)/);
+  guardarColheita(r, c.candidatos, 1000);
+  assert.deepEqual(propostasDosNumeros(r, [1], 2000), [{ n: 1, id: null }]);
+  assert.equal(ex(arquivoCrons(r)), false);
+});

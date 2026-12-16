@@ -46,6 +46,8 @@
 </section>
 
 <section id="semana" class="semana" aria-label="A semana" hidden>
+<section id="eventos" class="dia-todo eventos" aria-labelledby="eventos-t" hidden><h2 id="eventos-t" class="eventos-t">Quando acontecer</h2><ul id="eventos-lista"></ul></section>
+<h2 id="horario-t" class="eventos-t" hidden>No horário</h2>
 <section id="dia-todo" class="dia-todo" aria-label="Rodam o dia todo" hidden><ul id="dia-todo-lista"></ul></section>
 <nav class="dias-nav" aria-label="Dias">
 <button type="button" id="dias-antes" class="seta" aria-label="Um dia antes" title="Um dia antes (←)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
@@ -67,7 +69,7 @@
 </header>
 
 <div id="ficha-liga-caixa" class="ficha-liga">
-<button type="button" id="ficha-ligada" class="interruptor" role="switch" aria-checked="true" aria-describedby="ficha-liga-texto"><span class="chave" aria-hidden="true"></span><span>Rodar no horário</span></button>
+<button type="button" id="ficha-ligada" class="interruptor" role="switch" aria-checked="true" aria-describedby="ficha-liga-texto"><span class="chave" aria-hidden="true"></span><span id="ficha-liga-rotulo">Rodar no horário</span></button>
 <p id="ficha-liga-texto" class="liga-texto"></p>
 </div>
 <p id="ficha-uma-vez" class="ficha-aviso lembrete" hidden>Lembrete de uma vez: toca no dia marcado e sai da lista depois de entregue. Para mudar a data, peça pela conversa.</p>

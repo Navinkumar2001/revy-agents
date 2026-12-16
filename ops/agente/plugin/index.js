@@ -381,8 +381,10 @@ export default {
         try { agentes = a.lerAgentes(WORKSPACE); } catch { /* sem nomes: vale o id */ }
         partes.push(nota, await a.notaDosPedidosDelegados(a.registro, a.entradaDe(ctx), chave(ctx), Date.now(), agentes));
       } catch { /* sem as notas de pedido, a do canal ainda vale */ }
-      // Quem fala com o Desenvolvedor no Telegram: card, spec e PR são feitos no painel (ops/agente/nota-do-canal.mjs).
+      // No Telegram: escolha por número feita no "Qual?" (a nota vale uma vez) e a nota do Desenvolvedor.
       if (canal === "telegram") {
+        try { partes.push((await modulo("aprovacao/escolha-do-sim.mjs")).escolhas().nota(chave(ctx))); } catch { /* sem a nota da escolha */ }
+        // Quem fala com o Desenvolvedor no Telegram: card, spec e PR são feitos no painel (ops/agente/nota-do-canal.mjs).
         try {
           const entrada = String(entradaDoCtx(ctx) ?? ""), id = entrada.includes("--") ? entrada.slice(entrada.indexOf("--") + 2) : "";
           const [{ lerAgentes }, { notaDoDesenvolvedor }] = await Promise.all([modulo("agente/agentes.mjs"), modulo("agente/nota-do-canal.mjs")]);
@@ -395,17 +397,28 @@ export default {
     // "sim"/"não" de quem pediu, no Telegram: decide o pedido mais recente desta conversa antes de o
     // modelo ler a mensagem. O modelo vê o "sim" e refaz a chamada; o "não", e pergunta o que mudar.
     // Sem pedido na conversa, vale para o pedido de rotina mais recente da pessoa (o primeiro "sim" vale).
+    // O fluxo mora em ops/aprovacao/sim-no-canal.mjs (o mesmo da branch de guardar como skill); aqui só se montam as
+    // fontes, a cada mensagem (aprovacao.mjs decidirPeloTexto). No Telegram, com o módulo rotinasEvento ligado, entra a
+    // fonte do review: "manda" o decide e, com mais de um pedido, o bot pergunta qual (ops/aprovacao/escolha-do-sim.mjs).
+    const rotinasEventoLigado = async () => { try { return (await cliente).moduloLigado("rotinasEvento", WORKSPACE) === true; } catch { return false; } };
     api.on("before_agent_reply", async (ev = {}, ctx = {}) => {
       try {
         const canal = canalDe(ctx);
-        if (!doMensageiro(canal)) return undefined;
-        const a = await aprovacao, decisao = a.respostaDeTexto(ev.cleanedBody);
-        if (!decisao) return canal === "telegram" ? await respostaDaColheita(a, ev, ctx) : undefined;
-        const alvo = await a.alvoDoSim(a.registro, a.entradaDe(ctx), chave(ctx));
-        if (!alvo) return undefined;
-        const d = await a.decidir(a.registro, { id: alvo.id, agente: a.entradaDe(ctx), decisao });
-        if (d.aprovacao?.estado === "recusado") a.sinais.registrar({ pessoa: a.pessoaDe(ctx), tipo: "recusa_sim", conversa: d.aprovacao.sessao ?? null, detalhe: { titulo: d.aprovacao.titulo, onde: d.aprovacao.onde, tool: d.aprovacao.tool, canal } }).catch(() => {});
-        if (d.aprovacao?.estado === "aceito" && d.aprovacao.tipo === "liberar") a.rotinas.liberarAcao(WORKSPACE, d.aprovacao.cron, d.aprovacao.tool);
+        if (!doMensageiro(canal) || semPessoa(ctx)) return undefined;
+        const a = await aprovacao;
+        const [esc, sim] = await Promise.all([modulo("aprovacao/escolha-do-sim.mjs"), modulo("aprovacao/sim-no-canal.mjs")]);
+        // O "sim" pela fonte tem o mesmo efeito do "sim" de antes: registra a recusa e libera a ação da rotina.
+        const aoDecidir = async (d) => {
+          if (d.erro) return; // corrida: já decidido por outro caminho
+          if (d.aprovacao?.estado === "recusado") a.sinais.registrar({ pessoa: a.pessoaDe(ctx), tipo: "recusa_sim", conversa: d.aprovacao.sessao ?? null, detalhe: { titulo: d.aprovacao.titulo, onde: d.aprovacao.onde, tool: d.aprovacao.tool, canal } }).catch(() => {});
+          if (d.aprovacao?.estado === "aceito" && d.aprovacao.tipo === "liberar") a.rotinas.liberarAcao(WORKSPACE, d.aprovacao.cron, d.aprovacao.tool);
+        };
+        const review = canal === "telegram" && await rotinasEventoLigado();
+        const { decisao, fontes, responder } = a.decidirPeloTexto(a.registro, { agente: a.entradaDe(ctx), chave: chave(ctx), texto: ev.cleanedBody, escolhas: esc.escolhas(), aoDecidir, review });
+        return await sim.tratarMensagem({
+          canal, texto: ev.cleanedBody, decisao, chave: chave(ctx), fontes, escolhas: esc.escolhas(), responder,
+          colheita: () => respostaDaColheita(a, ev, ctx),
+        });
       } catch (erro) { api.logger?.warn?.(`brain-tetos: resposta de aprovação não foi lida: ${erro?.message}`); }
       return undefined;
     });

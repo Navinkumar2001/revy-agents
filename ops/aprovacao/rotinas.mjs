@@ -20,11 +20,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { destinatariosDe, ehArriscada, nivelDeRisco } from "./aprovacao.mjs";
+import { destinatariosDe, ehArriscada, estavel, nivelDeRisco } from "./aprovacao.mjs";
 import { eDeUmaVez, lerCrons, validarHorario } from "./crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { arquivoCrons } from "../comum/caminhos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { VALIDADE_ATRASADOS_MS } from "../rotinas/constantes.mjs";
 import { ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 
 export const EXECUCOES_COM_SIM = 5;
@@ -71,7 +72,9 @@ export function riscosDaRotina({ acoes = [], enviaPara = [] } = {}) {
 }
 
 // O que define a rotina para o dono: mudou isto, a aprovação das ações não vale mais.
-export function versaoDaRotina({ horario, pedido, enviaPara = [], projeto = null, agente = null }) {
+export function versaoDaRotina({ horario, pedido, enviaPara = [], projeto = null, agente = null, gatilho = null, executor = null, entrega = null }) {
+  // Rotina de evento: o gatilho, o executor e a entrega também definem o que o dono aprovou.
+  if (gatilho) return createHash("sha256").update(estavel(["evento", gatilho, executor, entrega ?? null, pedido, enviaPara, projeto ?? null, agente ?? null])).digest("hex").slice(0, 16);
   // O agente só entra na conta quando existe: a versão das rotinas de antes não muda.
   return createHash("sha256").update(JSON.stringify(agente ? [horario, pedido, enviaPara, projeto ?? null, agente] : [horario, pedido, enviaPara, projeto ?? null])).digest("hex").slice(0, 16);
 }
@@ -92,7 +95,8 @@ function daVersao(cron) {
 const canonica = (v, tool) => { const t = nomeComum(tool).toLowerCase(); return v.acoes.find((a) => a.toLowerCase() === t) ?? nomeComum(tool); };
 const naLista = (v, tool) => v.acoes.some((a) => a.toLowerCase() === nomeComum(tool).toLowerCase());
 
-const liberada = (v, tool) => v.liberadas.includes(tool) || (Number(v.contagem[tool]) || 0) >= EXECUCOES_COM_SIM;
+// A contagem não libera rotina de evento (com `gatilho`): a entrada é texto de terceiro. Só a liberação manual vale.
+const liberada = (v, tool, cron) => v.liberadas.includes(tool) || (!cron?.gatilho && (Number(v.contagem[tool]) || 0) >= EXECUCOES_COM_SIM);
 
 // "passa", "pular" ou "pedir" (fluxo normal de aprovação). Só é chamada para tool que precisaria de "sim".
 export function decidirNaRotina(cron, toolName, params) {
@@ -104,7 +108,7 @@ export function decidirNaRotina(cron, toolName, params) {
   // Arriscada pede "sim" nas EXECUCOES_COM_SIM primeiras; depois da quinta aprovada passa sozinha
   // (decisão do dono em 23 out 2026). A liberação manual continua valendo.
   if (nivelDeRisco(toolName, params) !== "alto") return "passa";
-  if (!liberada(v, tool)) return "pedir";
+  if (!liberada(v, tool, cron)) return "pedir";
   return destinatariosNovos(cron, toolName, params).length ? "pedir" : "passa";
 }
 
@@ -184,7 +188,7 @@ export function detalheDaRotina(cron) {
     projeto: cron.projeto ?? null,
     acoes: v.acoes.map((tool) => {
       const arriscada = ehArriscada(tool) || Object.hasOwn(v.contagem, tool);
-      return { tool, sim: !arriscada ? "nao" : liberada(v, tool) ? "liberada" : "pede", aprovadas: Number(v.contagem[tool]) || 0, destinatarios: v.destinatarios[tool] ?? [] };
+      return { tool, sim: !arriscada ? "nao" : liberada(v, tool, cron) ? "liberada" : "pede", aprovadas: Number(v.contagem[tool]) || 0, destinatarios: v.destinatarios[tool] ?? [] };
     }),
     // Lista aprovada para outra versão (horário ou pedido mudou): as ações são puladas até novo "sim".
     versaoMudou: typeof cron.versao === "string" && cron.versao !== versaoDaRotina(cron),
@@ -261,6 +265,37 @@ export function pedidoDeLiberar(cron, tool, agora = Date.now()) {
 }
 
 export const perguntaDeLiberar = (cron, puladas) => `Na rotina "${cron.nome || cron.pedido.slice(0, 40)}" não fiz: ${puladas.join(", ")}. Quer liberar? Responda sim ou não.`;
+
+// "Tem N esperando, faço essas também?": ao criar a rotina por evento, o que já existia só entra na fila com o "sim" do
+// dono. Mesmo registro e mesmo "sim" do Telegram do pedido de liberar; `tipo: "atrasados"` diz que a decisão não refaz
+// tool nem mexe na lista da rotina: quem age é `liberarAtrasados`, no timer. Sem resposta em 24 h o pedido vence e os
+// itens de antes nunca rodam.
+export function pedidoDeAtrasados(cron, n, agora = Date.now()) {
+  const nome = cron.nome || cron.pedido.slice(0, 40);
+  return {
+    id: randomBytes(8).toString("hex"), tipo: "atrasados", agente: cron.pessoa, chave: `rotina:${cron.id}`, sessao: null, canal: null, destino: null,
+    hash: null, cron: cron.id, n, base: agora,
+    titulo: `Rodar a rotina "${nome}" nos ${n} itens que já esperavam`, onde: "Rotina", detalhes: [["Rotina", nome], ["Itens que já esperavam", String(n)]],
+    criado: agora, expira: agora + VALIDADE_ATRASADOS_MS, estado: "pendente", decidido: null,
+  };
+}
+
+export const perguntaDeAtrasados = (cron, n) => `A rotina "${cron.nome || cron.pedido.slice(0, 40)}" começou. Já tem ${n} esperando de antes dela. Faço essas também? Responda sim ou não.`;
+
+// O "sim" foi dado: os itens de antes vão para a fila, uma vez. Só pedido aceito e ainda dentro dos 24 h conta; recusado,
+// pendente ou vencido não toca em nada. Quem ganha a troca aceito -> usado é quem libera (dois processos não liberam duas vezes).
+export async function liberarAtrasados({ registro, fila, agora = Date.now() }) {
+  let liberados = 0;
+  for (const r of await registro.listar(0)) {
+    if (r.tipo !== "atrasados" || r.estado !== "aceito" || typeof r.cron !== "string" || !Number.isFinite(r.base)) continue;
+    if (agora > r.expira) {
+      await registro.trocar({ ...r, estado: "expirado", decidido: r.decidido ?? agora }, "aceito");
+      continue;
+    }
+    if (await registro.trocar({ ...r, estado: "usado", usado: agora }, "aceito")) liberados += await fila.liberarAntes(r.cron, { chegou: r.base });
+  }
+  return liberados;
+}
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [comando, id, tool] = process.argv.slice(2);

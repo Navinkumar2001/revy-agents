@@ -1023,6 +1023,220 @@ test("aprovar cron cujo projeto sumiu falha e a proposta continua pendente", asy
 });
 
 // ---------------------------------------------------------------------------
+// Rotina por evento (gatilho, executor, entrega)
+// ---------------------------------------------------------------------------
+const GATILHO_REVIEW = { tipo: "github", alvo: "prs", consulta: "repo:AcmeLabs/repo-travado is:open review-requested:@me", semRascunho: true, semBot: true };
+const EXEC_REVIEW = { tipo: "claude-code", conta: "trabalho", repo: "AcmeLabs/repo-travado" };
+const EVENTO = { pessoa: "dono", gatilho: GATILHO_REVIEW, executor: EXEC_REVIEW, entrega: "review", pedido: "revisar a PR pedida", enviaPara: ["dono"], agora: T0 };
+
+function raizEvento(extra = {}) {
+  return raiz({
+    "config/cliente.json": JSON.stringify({ modulos: { rotinasEvento: true, contasClaude: true } }),
+    "config/contas-claude.json": JSON.stringify({ padrao: "pessoal", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] }),
+    "config/pessoas.json": JSON.stringify({ dono: { dono: true }, ana: {}, bia: {} }),
+    ...extra,
+  });
+}
+
+test("gatilho no lugar do horário; os dois juntos ou nenhum é erro", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, EVENTO);
+  assert.equal(p.tipo, "cron");
+  assert.equal("horario" in p, false);
+  assert.deepEqual(p.gatilho, GATILHO_REVIEW);
+  assert.deepEqual(p.executor, EXEC_REVIEW);
+  assert.equal(p.entrega, "review");
+  await assert.rejects(async () => proporCron(r, { ...EVENTO, horario: "0 8 * * 1-5" }), /horário e gatilho juntos/);
+  await assert.rejects(async () => proporCron(r, { pessoa: "dono", pedido: "sem quando", agora: T0 }), /horário inválido/);
+  assert.equal((await pendentes(r)).length, 1);
+});
+
+test("módulo rotinasEvento desligado recusa gatilho e executor com frase clara", async () => {
+  const r = raiz();
+  await assert.rejects(async () => proporCron(r, EVENTO), /rotina por evento não está ligada nesta instalação/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, executor: EXEC_REVIEW }), /rotina por evento não está ligada nesta instalação/);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("claude-code proposto por quem não é dono é recusado", async () => {
+  const r = raizEvento();
+  await assert.rejects(async () => proporCron(r, { ...EVENTO, pessoa: "ana" }), /só o dono/);
+  assert.deepEqual(await pendentes(r), []);
+  const p = await proporCron(r, { ...EVENTO, pessoa: "dono" });
+  assert.equal(p.executor.tipo, "claude-code");
+});
+
+test("campo desconhecido ou inválido no gatilho, executor ou entrega recusa a proposta inteira", async () => {
+  const r = raizEvento();
+  const ruins = [
+    [{ ...EVENTO, campo: "x" }, /campo desconhecido/],
+    [{ ...EVENTO, gatilho: { ...GATILHO_REVIEW, extra: true } }, /não existe/],
+    [{ ...EVENTO, executor: { ...EXEC_REVIEW, extra: true } }, /extra/],
+    [{ ...EVENTO, gatilho: { ...GATILHO_REVIEW, semRascunho: "sim" } }, /semRascunho/],
+    [{ ...EVENTO, entrega: "review", gatilho: { tipo: "github", alvo: "issues", consulta: "repo:a/b is:open" } }, /entrega review/],
+    [{ ...EVENTO, entrega: "review", executor: { tipo: "agente" } }, /entrega review/],
+    [{ ...EVENTO, entrega: "outra" }, /entrega/],
+    [{ ...CRON, executor: EXEC_REVIEW }, /só valem para rotina por evento/],
+    [{ ...CRON, entrega: "review" }, /só valem para rotina por evento/],
+  ];
+  for (const [args, erro] of ruins) await assert.rejects(async () => proporCron(r, args), erro, JSON.stringify(args));
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("proporCron recusa segredo no gatilho e no executor", async () => {
+  const r = raizEvento();
+  await assert.rejects(async () => proporCron(r, { ...EVENTO, gatilho: { ...GATILHO_REVIEW, consulta: `repo:a/b ${TOKEN_FALSO}` } }), /parece conter segredo/);
+  await assert.rejects(async () => proporCron(r, { ...EVENTO, executor: { ...EXEC_REVIEW, repo: `AcmeLabs/${TOKEN_FALSO}` } }), /parece conter segredo/);
+  await assert.rejects(async () => proporCron(r, { ...EVENTO, pedido: `use ${TOKEN_FALSO}` }), /parece conter segredo/);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("aprovar grava gatilho, executor e entrega, sem horario, com a versão do evento", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, EVENTO);
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 5 });
+  const [entrada] = JSON.parse(readFileSync(arquivoCrons(r), "utf8"));
+  assert.equal("horario" in entrada, false);
+  assert.deepEqual(entrada.gatilho, GATILHO_REVIEW);
+  assert.deepEqual(entrada.executor, EXEC_REVIEW);
+  assert.equal(entrada.entrega, "review");
+  assert.equal(entrada.versao, versaoDaRotina(entrada));
+  assert.equal(entrada.versao, versaoDaRotina({ gatilho: GATILHO_REVIEW, executor: EXEC_REVIEW, entrega: "review", pedido: EVENTO.pedido, enviaPara: EVENTO.enviaPara }));
+  assert.equal(entrada.aprovadoPor, "dono");
+});
+
+test("rotina de evento sem executor grava o executor agente normalizado", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, { ...EVENTO, executor: undefined, entrega: undefined });
+  assert.deepEqual(p.executor, { tipo: "agente" });
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 5 });
+  const [entrada] = JSON.parse(readFileSync(arquivoCrons(r), "utf8"));
+  assert.deepEqual(entrada.executor, { tipo: "agente" });
+  assert.equal(entrada.entrega, null);
+  assert.equal(entrada.versao, versaoDaRotina(entrada));
+});
+
+test("módulo desligado depois de propor recusa aprovar a rotina de evento", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, EVENTO);
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
+  await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 + 5 }), /rotina por evento não está ligada nesta instalação/);
+  assert.equal(filaDe(r).linhas.get(p.id).estado, "pendente");
+  assert.equal(existsSync(arquivoCrons(r)), false);
+});
+
+test("aprovar rotina de evento com gatilho inválido na fila recusa inteira e não grava", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, EVENTO);
+  filaDe(r).linhas.get(p.id).gatilho = { ...GATILHO_REVIEW, extra: true };
+  await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 + 5 }), /não existe/);
+  assert.equal(filaDe(r).linhas.get(p.id).estado, "pendente");
+  assert.equal(existsSync(arquivoCrons(r)), false);
+});
+
+// Fila adulterada: a revalidação do "sim" tem de recusar, deixar pendente e não criar crons.json.
+async function adulterada(r, ajusta, esperado, base = EVENTO) {
+  const p = await proporCron(r, base);
+  ajusta(filaDe(r).linhas.get(p.id));
+  await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 + 5 }), esperado);
+  assert.equal(filaDe(r).linhas.get(p.id).estado, "pendente");
+  assert.equal(existsSync(arquivoCrons(r)), false);
+}
+
+test("revalida no sim: dono do claude-code trocado", async () => {
+  // Gatilho Composio (não github), para o único motivo da recusa ser o dono do claude-code.
+  const composio = { tipo: "composio", toolkit: "GMAIL", tool: "GMAIL_FETCH_EMAILS", args: { max: 5 }, lista: "mensagens", campoId: "id", resumo: ["assunto"], conta: "ca_dono" };
+  await adulterada(raizEvento(), (l) => { l.pessoa = "ana"; }, /só o dono/, { ...EVENTO, gatilho: composio, entrega: undefined });
+});
+
+test("revalida no sim: segredo no pedido do gatilho", async () => {
+  await adulterada(raizEvento(), (l) => { l.gatilho = { ...GATILHO_REVIEW, consulta: `is:open ${TOKEN_FALSO}` }; }, /segredo/);
+});
+
+test("revalida no sim: entrega inválida", async () => {
+  await adulterada(raizEvento(), (l) => { l.executor = { tipo: "agente" }; }, /entrega review/);
+});
+
+test("revalida no sim: gatilho inválido", async () => {
+  await adulterada(raizEvento(), (l) => { l.gatilho = { ...GATILHO_REVIEW, alvo: "nada" }; }, /alvo do gatilho/);
+});
+
+test("revalida no sim: gatilho gravado sai normalizado", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, EVENTO);
+  filaDe(r).linhas.get(p.id).gatilho = { ...GATILHO_REVIEW, semRascunho: false };
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 5 });
+  const [entrada] = JSON.parse(readFileSync(arquivoCrons(r), "utf8"));
+  assert.equal("semRascunho" in entrada.gatilho, false);
+});
+
+test("revalida no sim: horário e gatilho juntos", async () => {
+  await adulterada(raizEvento(), (l) => { l.horario = "0 8 * * 1-5"; }, /horário e gatilho juntos/);
+});
+
+test("gatilho github de quem não é dono é recusado ao propor e ao aprovar", async () => {
+  const r = raizEvento();
+  const ana = { pessoa: "ana", gatilho: { tipo: "github", alvo: "prs", consulta: "org:AcmeLabs is:private is:open" }, pedido: "olhar PRs", agora: T0 };
+  await assert.rejects(async () => proporCron(r, ana), /só o dono/);
+  assert.deepEqual(await pendentes(r), []);
+  // Fila adulterada: proposta do dono trocada para ana, "sim" recusa e segue pendente.
+  const p = await proporCron(r, { ...ana, pessoa: "dono" });
+  filaDe(r).linhas.get(p.id).pessoa = "ana";
+  await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 + 5 }), /só o dono/);
+  assert.equal(filaDe(r).linhas.get(p.id).estado, "pendente");
+  assert.equal(existsSync(arquivoCrons(r)), false);
+});
+
+test("o rascunho do gatilho github avisa que a leitura usa o login do servidor", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, EVENTO);
+  assert.match(rascunho(p), /login do GitHub do servidor/);
+});
+
+test("URL com credencial nos args da Composio é recusada", async () => {
+  const r = raizEvento();
+  const composio = { tipo: "composio", toolkit: "GMAIL", tool: "GMAIL_FETCH_EMAILS", args: { url: "https://u:senhaSecreta1@x.com" }, lista: "mensagens", campoId: "id", resumo: ["assunto"], conta: "ca_dono" };
+  await assert.rejects(async () => proporCron(r, { pessoa: "dono", gatilho: composio, pedido: "ler", agora: T0 }), /segredo/);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("o erro de campo desconhecido não repete a chave que contém segredo", async () => {
+  const r = raizEvento();
+  let msg = "";
+  try { await proporCron(r, { ...EVENTO, gatilho: { ...GATILHO_REVIEW, [TOKEN_FALSO]: 1 } }); } catch (e) { msg = e.message; }
+  assert.match(msg, /campo/);
+  assert.ok(!msg.includes(TOKEN_FALSO), msg);
+});
+
+test("mudar a rotina (muda) preserva ligada=false e troca o gatilho", async () => {
+  const r = raizEvento();
+  const velha = await proporCron(r, EVENTO);
+  await aprovar(r, velha.id, { por: "dono", agora: T0 + 5 });
+  ligarRotina(r, velha.id, false);
+  const outro = { tipo: "github", alvo: "prs", consulta: "repo:AcmeLabs/repo-travado is:open review-requested:@me", semBot: true };
+  const nova = await proporCron(r, { ...EVENTO, id: velha.id, gatilho: outro, agora: T0 + 10 });
+  assert.match(rascunho(nova), new RegExp(`pede para mudar a rotina ${velha.id}`));
+  await aprovar(r, nova.id, { por: "dono", agora: T0 + 20 });
+  const lista = JSON.parse(readFileSync(arquivoCrons(r), "utf8"));
+  assert.equal(lista.length, 1);
+  assert.equal(lista[0].id, velha.id);
+  assert.equal(lista[0].ligada, false);
+  assert.deepEqual(lista[0].gatilho, outro);
+  assert.equal(lista[0].versao, versaoDaRotina(lista[0]));
+});
+
+test("rascunho diz o que dispara, quem executa e o que pode fazer", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, EVENTO);
+  const texto = rascunho(p);
+  assert.match(texto, /Dispara: Quando pedirem seu review numa PR de AcmeLabs\/repo-travado \(sem rascunho e sem bot\)/);
+  assert.match(texto, /Quem faz: Claude Code, conta trabalho, repo AcmeLabs\/repo-travado/);
+  assert.match(texto, /Pode: ler a PR e deixar um review pendente; enviar só com o seu manda/);
+  assert.doesNotMatch(texto, /Cron:/);
+  assert.doesNotMatch(texto, /ghp_/);
+});
+
+// ---------------------------------------------------------------------------
 // O servidor MCP de verdade, por stdio
 // ---------------------------------------------------------------------------
 // Raiz com a fila no Postgres de teste: o MCP, em outro processo, grava no mesmo schema que o teste lê.
@@ -1068,7 +1282,7 @@ test("MCP: lista as tools, lê, lista e propõe com a pessoa do ambiente", { ski
   try {
     await s.pedir("initialize", { protocolVersion: "2025-06-18" });
     const { result } = await s.pedir("tools/list");
-    assert.deepEqual(result.tools.map((t) => t.name).sort(), ["anotar_log", "buscar", "crons", "design_do_exemplo", "gerar_arquivo", "guardar_design", "ler", "ler_documento", "listar", "propor", "propor_arquivo", "propor_cron", "propor_edicao", "propor_script", "propor_skill", "prospeccao_estado", "prospeccao_parar", "prospeccao_pedir", "prospeccao_respostas", "registrar_falha", "rodar"]);
+    assert.deepEqual(result.tools.map((t) => t.name).sort(), ["anotar_log", "aprender", "buscar", "crons", "design_do_exemplo", "gerar_arquivo", "guardar_design", "ler", "ler_documento", "listar", "propor", "propor_arquivo", "propor_cron", "propor_edicao", "propor_script", "propor_skill", "prospeccao_estado", "prospeccao_parar", "prospeccao_pedir", "prospeccao_respostas", "registrar_falha", "rodar"]);
     for (const t of result.tools) {
       assert.deepEqual(Object.keys(t.inputSchema.properties).filter((k) => /pessoa|user|autor|quem/i.test(k)), [], t.name);
     }
@@ -1144,6 +1358,79 @@ test("MCP: propor_cron cria a pendência com a pessoa do ambiente e não agenda 
     const ruim = await s.chamar("propor_cron", { horario: "amanhã", pedido: "x" });
     assert.equal(ruim.erro, true);
     assert.match(ruim.texto, /horário inválido/);
+  } finally {
+    s.fechar();
+  }
+});
+
+test("MCP: propor_cron do dono com gatilho vai para a fila e não agenda nada", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: { rotinasEvento: true, contasClaude: true } }));
+  writeFileSync(join(r, "config", "contas-claude.json"), JSON.stringify({ padrao: "pessoal", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] }));
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ dono: { dono: true } }));
+  const s = servidor(r, "dono", env);
+  try {
+    await s.pedir("initialize", {});
+    const { result } = await s.pedir("tools/list");
+    const tool = result.tools.find((t) => t.name === "propor_cron");
+    assert.deepEqual(tool.inputSchema.required.sort(), ["pedido"]);
+    assert.equal(tool.inputSchema.properties.horario.type, "string");
+    assert.equal(tool.inputSchema.properties.gatilho.type, "object");
+    assert.equal(tool.inputSchema.properties.executor.type, "object");
+    assert.equal(tool.inputSchema.properties.entrega.type, "string");
+    assert.match(tool.inputSchema.properties.gatilho.description, /review-requested:@me/);
+    const res = await s.chamar("propor_cron", { pedido: EVENTO.pedido, enviaPara: ["dono"], gatilho: GATILHO_REVIEW, executor: EXEC_REVIEW, entrega: "review" });
+    assert.equal(res.erro, false, res.texto);
+    assert.match(res.texto, /^Proposta \S+ enviada para aprovação no painel\. Nada foi agendado ainda\. Depois do sim, em até 1 min eu leio a fonte; se já houver itens esperando, pergunto no Telegram se rodo neles também\.$/);
+    // Sonda 8: claude-code vindo da sessão do dono fica pendente, sem crons.json e sem aprovadoPor.
+    assert.equal(existsSync(arquivoCrons(r)), false);
+    const pend = await pendentes(r);
+    assert.equal(pend.length, 1);
+    assert.deepEqual(pend[0].executor, EXEC_REVIEW);
+    assert.equal(pend[0].aprovadoPor, undefined);
+    assert.equal(pend[0].estado, "pendente");
+    assert.doesNotMatch(res.texto, /ghp_|token|segredo/i);
+    // O dono aplica pelo caminho de aprovação, lendo o rascunho.
+    await aprovar(r, pend[0].id, { por: "dono", agora: T0 + 5 });
+    const lista = JSON.parse(readFileSync(arquivoCrons(r), "utf8"));
+    assert.deepEqual(lista[0].gatilho, GATILHO_REVIEW);
+    assert.equal(lista[0].entrega, "review");
+  } finally {
+    s.fechar();
+  }
+});
+
+test("MCP com rotinasEvento desligado: horário e tool crons saem como antes, sem gatilho nem CONTEXTO", async () => {
+  const r = raiz();
+  const s = servidor(r, "ana");
+  try {
+    await s.pedir("initialize", {});
+    const antes = (await s.pedir("tools/list")).result.tools;
+    const cron = antes.find((t) => t.name === "propor_cron");
+    const crons = antes.find((t) => t.name === "crons");
+    assert.equal(cron.inputSchema.properties.horario.description, 'os 5 campos do cron separados por espaço, por exemplo "0 8 * * 1-5"');
+    assert.equal(crons.description, "Lista as tarefas agendadas (crons) ativas que você mesmo pediu: id, horário, pedido, quem recebe e a última execução. Mostra só os seus, nunca os de outra pessoa.");
+    assert.deepEqual(cron.inputSchema.required, ["horario", "pedido"]);
+    assert.equal("gatilho" in cron.inputSchema.properties, false);
+    writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: { rotinasEvento: true } }));
+    const depois = (await s.pedir("tools/list")).result.tools;
+    assert.match(depois.find((t) => t.name === "propor_cron").inputSchema.properties.horario.description, /não use junto com gatilho/);
+    assert.match(depois.find((t) => t.name === "crons").description, /CONTEXTO/);
+  } finally {
+    s.fechar();
+  }
+});
+
+test("MCP: com o módulo desligado, gatilho dá a frase clara e não 'falta horario'", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ dono: { dono: true } }));
+  const s = servidor(r, "dono", env);
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("propor_cron", { pedido: "x", gatilho: GATILHO_REVIEW });
+    assert.equal(res.erro, true);
+    assert.match(res.texto, /rotina por evento não está ligada nesta instalação/);
+    assert.doesNotMatch(res.texto, /falta "horario"/);
   } finally {
     s.fechar();
   }
@@ -2456,4 +2743,19 @@ test("peça 8: nome de skill do motor visível é recusado no propor_skill; desl
 test("peça 8: script em skill do motor pede a edição antes", async (t) => {
   const r = raiz(); motorDeSkills(t, r);
   await assert.rejects(() => proporScript(r, { pessoa: "ana", skill: "lint", acao: "contar", nivel: 1, codigo: "x", casos: "[]" }), /vem do motor: proponha antes uma edição de Skills\/lint\/SKILL\.md/);
+});
+
+test("proporCron e o sim recusam acoes com o executor claude-code", async () => {
+  const r = raizEvento();
+  await assert.rejects(async () => proporCron(r, { ...EVENTO, acoes: ["composio__GMAIL_SEND_EMAIL"] }), /acoes não valem com o executor Claude Code/);
+  assert.deepEqual(await pendentes(r), []);
+  await adulterada(r, (l) => { l.acoes = ["composio__GMAIL_SEND_EMAIL"]; }, /acoes não valem com o executor Claude Code/);
+});
+
+test("proporCron recusa URL com token ou só senha antes do @", async () => {
+  const r = raizEvento();
+  const composio = (url) => ({ tipo: "composio", toolkit: "GMAIL", tool: "GMAIL_FETCH_EMAILS", args: { url }, lista: "mensagens", campoId: "id", resumo: ["assunto"], conta: "ca_dono" });
+  for (const url of ["https://token@host.com", "https://:senha@host.com"]) {
+    await assert.rejects(async () => proporCron(r, { pessoa: "dono", gatilho: composio(url), pedido: "ler", agora: T0 }), /segredo/, url);
+  }
 });

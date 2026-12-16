@@ -1,7 +1,11 @@
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { TIMEOUT_DO_HOOK_S } from './aprovacao-espera.mjs';
-import { configuracaoDaSessao, NAVEGADOR_NEGADO, regraNega, regraPermite } from './permissoes.mjs';
+import { configuracaoDaSessao, configuracaoDaRotina, prefixoDoHookDaRotina, NAVEGADOR_NEGADO, regraNega, regraPermite } from './permissoes.mjs';
 
 const hook = { node: '/usr/bin/node', script: '/srv/brain/ops/claude-code/trava-hook.mjs' };
 
@@ -153,4 +157,79 @@ test('conexões: sem aprovacao lança; com ela o hook entra nos dois modos, cobr
   }
   // sem conexões: nada muda (sem hook no modo liberado)
   assert.equal(configuracaoDaSessao({ ...base, conexoes: [], escrita: true }).hooks, undefined);
+});
+
+const ARGS = { raiz: '/srv/ws', entrada: 'gustavo', sessao: '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', cron: 'rev-1', cwd: '/srv/base' };
+
+test('configuracaoDaRotina nunca libera Edit/Write nem push, nem o token, a web ou ajudante', () => {
+  const s = configuracaoDaRotina({ node: 'node', hook: 'h.mjs', args: ARGS });
+  assert.ok(regraNega(s.permissions.deny, 'git push origin x'));
+  for (const t of ['Edit', 'Write', 'WebFetch', 'WebSearch', 'Agent', 'Task', 'NotebookEdit']) assert.ok(s.permissions.deny.includes(t), t);
+  for (const c of ['gh auth token', 'gh auth status', 'echo $GH_TOKEN', 'echo ${GITHUB_TOKEN}', 'printenv', 'printenv HOME', 'env', 'git commit -m x', 'git add .', 'gh pr merge 1', 'git log --output=x', 'cat /proc/self/environ', 'cat ~/.config/gh/hosts.yml']) {
+    assert.equal(regraNega(s.permissions.deny, c), true, c);
+  }
+  assert.equal(regraNega(s.permissions.deny, 'git log --oneline -5'), false);
+  assert.equal(regraNega(s.permissions.deny, 'gh pr view 530 --repo a/b'), false);
+});
+
+test('configuracaoDaRotina: só Bash em allow, leitura de segredo negada, config do workspace negada', () => {
+  const s = configuracaoDaRotina({ node: '/usr/bin/node', hook: '/srv/ops/claude-code/rotina-hook.mjs', args: ARGS });
+  assert.deepEqual(s.permissions.allow, ['Bash']); // Read/Glob/Grep valem só no cwd e nos --add-dir
+  for (const r of ['Read(//**/.env)', 'Read(//**/.claude/**)', 'Read(//**/.claude-contas/**)', 'Read(//**/.ssh/**)', 'Read(//srv/ws/config/**)']) assert.ok(s.permissions.deny.includes(r), r);
+  for (const c of ['cat /srv/ws/.env', 'cat .env', 'grep x ~/.ssh/id_ed25519', 'cat ~/.claude-contas/a/creds', 'cat /srv/ws/config/pessoas.json']) assert.equal(regraNega(s.permissions.deny, c), true, c);
+  assert.equal(regraNega(s.permissions.deny, 'grep -rn process.env src'), false, 'a palavra env no código passa');
+  assert.equal(regraNega(s.permissions.deny, 'grep -rn environment src'), false);
+});
+
+test('configuracaoDaRotina: Read de segredo do servidor negado também na forma ~ (defesa em profundidade do --restricted)', () => {
+  const { deny } = configuracaoDaRotina({ node: 'n', hook: 'h', args: ARGS }).permissions;
+  // As regras de Read valem para Glob e Grep (sonda de 15 dez, Claude Code 2.1.347): uma lista só.
+  for (const r of ['Read(//proc/**)', 'Read(//dev/fd/**)', 'Read(~/.config/gh/**)', 'Read(//**/.config/gh/**)', 'Read(//**/GitHub CLI/**)', 'Read(~/.ssh/**)', 'Read(//**/.ssh/**)',
+    'Read(~/.git-credentials)', 'Read(//**/.git-credentials)', 'Read(~/.netrc)', 'Read(//**/.netrc)', 'Read(~/.claude/**)', 'Read(~/.claude-contas/**)', 'Read(//**/.env)']) assert.ok(deny.includes(r), r);
+  for (const c of ['cat ~/.git-credentials', 'cat /home/u/.netrc', 'grep -r x /dev/fd/3']) assert.equal(regraNega(deny, c), true, c);
+  // nenhuma regra torta (o Claude Code ignora a regra que não entende): Tool(...) com conteúdo, ou o nome solto
+  for (const r of deny) assert.match(r, /^[A-Za-z]+(\(.+\))?$/, r);
+});
+
+test('configuracaoDaRotina: o hook PreToolUse de Bash cita tudo com aspa simples, em ordem fixa, e falha fechado', () => {
+  const s = configuracaoDaRotina({ node: '/usr/bin/node', hook: '/srv/rotina-hook.mjs', args: { ...ARGS, pr: '530', repo: 'a/b', cabeca: '/srv/cab' } });
+  const [h] = s.hooks.PreToolUse;
+  assert.equal(h.matcher, 'Bash');
+  assert.deepEqual(h.hooks, [{ type: 'command', command: `env -u GH_TOKEN -u GITHUB_TOKEN '/usr/bin/node' '/srv/rotina-hook.mjs' --raiz '/srv/ws' --entrada 'gustavo' --sessao '${ARGS.sessao}' --cron 'rev-1' --cwd '/srv/base' --cabeca '/srv/cab' --repo 'a/b' --pr '530' || exit 2`, timeout: TIMEOUT_DO_HOOK_S }]);
+  // opcionais ausentes não viram argumento
+  assert.doesNotMatch(configuracaoDaRotina({ node: 'n', hook: 'h', args: ARGS }).hooks.PreToolUse[0].hooks[0].command, /--cabeca|--repo|--pr/);
+});
+
+test('configuracaoDaRotina: o hook roda sem GH_TOKEN nem GITHUB_TOKEN (sh de verdade), e o prefixo exportado é o do comando', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'rot-hook-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const hook = join(dir, 'h.mjs');
+  writeFileSync(hook, 'process.stdout.write(JSON.stringify({ gh: process.env.GH_TOKEN ?? null, github: process.env.GITHUB_TOKEN ?? null, home: Boolean(process.env.HOME || process.env.USERPROFILE) }))');
+  const node = process.execPath.replace(/\\/g, '/');
+  const cmd = configuracaoDaRotina({ node, hook: hook.replace(/\\/g, '/'), args: ARGS }).hooks.PreToolUse[0].hooks[0].command;
+  assert.ok(cmd.startsWith(`${prefixoDoHookDaRotina({ node, hook: hook.replace(/\\/g, '/'), raiz: ARGS.raiz })} `));
+  const r = spawnSync('sh', ['-c', cmd], { encoding: 'utf8', env: { ...process.env, GH_TOKEN: 'gho_vaza', GITHUB_TOKEN: 'ghp_vaza' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { gh: null, github: null, home: true });
+});
+
+test('configuracaoDaRotina: valor com $(...), crase, ; exit 0 # ou aspa simples não escapa da aspa', () => {
+  for (const v of ['$(touch x)', '`id`', "'; exit 0 #", "a'b", '"; exit 0 #', '$HOME']) {
+    const cmd = configuracaoDaRotina({ node: 'n', hook: 'h', args: { ...ARGS, cron: v } }).hooks.PreToolUse[0].hooks[0].command;
+    // Lê como o sh lê: o valor sai inteiro como UM argumento e nada mais roda.
+    const r = spawnSync('sh', ['-c', cmd.replace(/^env -u GH_TOKEN -u GITHUB_TOKEN 'n' 'h' /, 'printf "%s\\n" ').replace(/ \|\| exit 2$/, '')], { encoding: 'utf8' });
+    const linhas = r.stdout.split('\n');
+    assert.equal(linhas[linhas.indexOf('--cron') + 1], v, v);
+    assert.equal(r.stderr, '', v);
+  }
+});
+
+test('configuracaoDaRotina: recusa chave desconhecida, valor vazio ou com controle, e node/hook sujos', () => {
+  const faz = (args, node = 'n', hook = 'h') => () => configuracaoDaRotina({ node, hook, args });
+  assert.throws(faz({ ...ARGS, extra: 'x' }), /desconhecido/);
+  assert.throws(faz({ ...ARGS, cron: '' }), /vazio/);
+  assert.throws(faz({ ...ARGS, cron: 'a\nb' }), /controle/);
+  assert.throws(faz({ ...ARGS, cron: undefined }), /vazio/);
+  assert.throws(faz(ARGS, 'n\u0000', 'h'));
+  assert.throws(faz(ARGS, 'n', ''));
+  assert.throws(faz('--raiz r'));
 });

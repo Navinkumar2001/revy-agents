@@ -838,3 +838,24 @@ test('aprovações: pedido do Claude Code só decide, sem retomar canal nem cola
  await new Promise(r=>setTimeout(r,20));
  assert.deepEqual(chamadas,[]); assert.deepEqual(canal,[]);
 });
+
+test('aprovações: o painel escolhe o evento do review só da lista fechada; fora dela é COMMENT, e pedido que não é review ignora o campo', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{gustavo:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
+ const {conferir,registroEmMemoria,pedidoDeReview}=await import('../../ops/aprovacao/aprovacao.mjs'); const estado=registroEmMemoria();
+ const rev=n=>({...pedidoDeReview({cron:{id:'r1'},pessoa:'gustavo',slug:'acme/app',numero:n,autor:'ana',url:`https://github.com/acme/app/pull/${n}`,reviewId:40+n,cabeca:'a'.repeat(40),assinatura:'b',comentarios:[],texto:'aviso'},Date.now())});
+ const casos=[['APPROVE','APPROVE'],['REQUEST_CHANGES','REQUEST_CHANGES'],['COMMENT','COMMENT'],[undefined,'COMMENT'],['approve','COMMENT'],['DISMISS','COMMENT'],['APPROVE -f x=1','COMMENT'],[['APPROVE'],'COMMENT'],[{evento:'APPROVE'},'COMMENT'],[7,'COMMENT'],[null,'COMMENT']];
+ const pedidos=casos.map((_,i)=>rev(100+i)); for(const p of pedidos) await estado.gravar(p);
+ const comum=(await conferir(estado,{agente:'gustavo',chave:'k9',sessao:'11111111-2222-3333-4444-555555555555',toolName:'playwright__browser_click',params:{element:'Enviar',ref:'e1'}})).aprovacao;
+ const recusa=rev(200); await estado.gravar(recusa);
+ const {url,sessao}=await subir(t,raiz,'uma-senha',()=>Date.now(),{aprovacoes:estado}); const headers=await sessao();
+ const {csrf}=await (await fetch(`${url}/api/agente`,{headers})).json();
+ const decidir=(dados)=>fetch(`${url}/api/aprovacoes/decidir`,{method:'POST',headers:{...headers,'content-type':'application/json','x-painel-csrf':csrf},body:JSON.stringify(dados)});
+ for(const [i,[dado,grava]] of casos.entries()){
+  const r=await decidir({id:pedidos[i].id,decisao:'aceitar',evento:dado}); assert.equal(r.status,200,JSON.stringify(dado));
+  assert.equal((await estado.ler(pedidos[i].id)).review.evento,grava,JSON.stringify(dado));
+ }
+ assert.equal((await decidir({id:recusa.id,decisao:'recusar',evento:'APPROVE'})).status,200);
+ assert.equal((await estado.ler(recusa.id)).review.evento,undefined);
+ assert.equal((await decidir({id:comum.id,decisao:'aceitar',evento:'APPROVE'})).status,200);
+ const salvo=await estado.ler(comum.id); assert.equal(salvo.estado,'aceito'); assert.equal(salvo.review,undefined); assert.equal(salvo.evento,undefined);
+});

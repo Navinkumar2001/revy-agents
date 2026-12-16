@@ -18,6 +18,8 @@ import { pathToFileURL } from "node:url";
 import { EXT_PROJETO, MAX_REFERENCIA, adicionarArquivo, filtrarLinks, lerProjeto, podeVer } from "./projetos.mjs";
 import { exigirSemTelefone, lerCrons, validarAgenteDaRotina, validarHorario } from "../aprovacao/crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
+import { moduloLigado } from "../comum/cliente.mjs";
+import { descreverEntrega, descreverExecutor, descreverGatilho, executorDe, validarEntrega, validarExecutor, validarGatilho } from "../rotinas/evento.mjs";
 import { acharSegredos, sync } from "./git-sync.mjs";
 import { bancoPreguicoso, urlDoBanco } from "../comum/banco.mjs";
 import { criarFila, filaEmMemoria } from "./fila.mjs";
@@ -510,16 +512,47 @@ export async function proporLimpeza(raiz, { agora = Date.now(), achar = { repeti
   return novas;
 }
 
+// A fonte do GitHub é lida com o login `gh` do servidor (o GitHub do dono): quem não é dono não a dispara.
+function exigirGithubSoDoDono(raiz, gatilho, pessoa) {
+  if (gatilho.tipo === "github" && !ehDono(raiz, pessoa)) throw new Error("a fonte do GitHub lê com o login do dono: só o dono");
+}
+// Credencial dentro de URL (https://usuario:senha@host) não é pega por acharSegredos e iria para crons.json, que é commitado.
+const URL_COM_CREDENCIAL = /[a-z][a-z0-9+.-]*:\/\/[^\/\s@]*@/i;
+function exigirSemSegredoDeEvento(texto) {
+  if (URL_COM_CREDENCIAL.test(texto)) throw new Error("parece conter segredo: não entra em arquivo");
+  exigirSemSegredo(texto);
+}
+
 // Um cron: quando rodar, o que pedir ao agente e quem recebe mensagem. Só a
 // aprovação grava; quem executa é ops/aprovacao/crons.mjs, lendo config/crons.json.
 // `nome` é opcional: o rótulo que o dono lê na lista de rotinas do painel.
 // `projeto` é opcional: amarra a rotina a um projeto que o proponente pode ver.
 // `acoes` são as tools com efeito que a rotina fará; aprovar o cron aprova essas (ops/aprovacao/rotinas.mjs).
 // `id` é opcional: o id de uma rotina da própria pessoa que esta proposta troca (a proposta guarda em `muda`).
-export async function proporCron(raiz, { pessoa, horario, pedido, enviaPara = [], nome, projeto, acoes, id, agente, agora = Date.now() }) {
+export async function proporCron(raiz, opcoes = {}) {
+  const { pessoa, horario, gatilho, executor, entrega, pedido, enviaPara = [], nome, projeto, acoes, id, agente, agora = Date.now(), ...desconhecidos } = opcoes;
+  if (Object.keys(desconhecidos).length) throw new Error(`campo desconhecido: ${Object.keys(desconhecidos).join(", ")}`);
   exigirPessoa(pessoa);
+  const temHorario = horario !== undefined && horario !== null;
+  const temGatilho = gatilho !== undefined && gatilho !== null;
+  const temExecutor = executor !== undefined && executor !== null;
+  const temEntrega = entrega !== undefined && entrega !== null;
+  // Rotina por evento é uma instalação inteira (módulo): desligado, gatilho e executor são recusados juntos.
+  if ((temGatilho || temExecutor || temEntrega) && !moduloLigado("rotinasEvento", raiz)) throw new Error("rotina por evento não está ligada nesta instalação");
+  if (temHorario && temGatilho) throw new Error("a rotina não pode ter horário e gatilho juntos");
+  if (!temGatilho && (temExecutor || temEntrega)) throw new Error("executor e entrega só valem para rotina por evento (com gatilho)");
   const doAgente = validarAgenteDaRotina(raiz, agente, pessoa);
-  const normalizado = validarHorario(horario);
+  // Gatilho, executor e entrega passam pelos validadores do módulo; um campo inválido recusa a proposta inteira.
+  const doEvento = temGatilho
+    ? (() => {
+        const g = validarGatilho(gatilho);
+        exigirGithubSoDoDono(raiz, g, pessoa);
+        const ex = validarExecutor(raiz, executor, pessoa);
+        const en = validarEntrega({ entrega: entrega ?? null, gatilho: g, executor: ex });
+        return { gatilho: g, executor: ex, entrega: en };
+      })()
+    : null;
+  const normalizado = doEvento ? null : validarHorario(horario);
   // "Muda minha rotina para 9:33" criava outra e a antiga seguia rodando. Com `id`, o "sim" troca a entrada
   // daquela rotina, que mantém o id (e o histórico no crons.log), em vez de acrescentar uma ao lado.
   if (id !== undefined && id !== null && !cronsDe(raiz, pessoa).some((c) => c.id === id)) throw new Error("rotina a mudar não existe entre as suas: veja brain__crons");
@@ -546,7 +579,9 @@ export async function proporCron(raiz, { pessoa, horario, pedido, enviaPara = []
   }
   for (const d of destinos) { exigirSemControle(d, "enviaPara"); exigirSemTelefone(d); }
   const comEfeito = validarAcoes(acoes);
-  exigirSemSegredo(p, ...destinos, ...(rotulo ? [rotulo] : []));
+  if (doEvento?.executor?.tipo === "claude-code" && comEfeito.length) throw new Error("acoes não valem com o executor Claude Code: o que ele pode fazer está no cartão");
+  exigirSemSegredo(p, ...destinos, ...(rotulo ? [rotulo] : []), ...(doEvento ? [JSON.stringify(doEvento)] : []));
+  if (doEvento) exigirSemSegredoDeEvento(JSON.stringify(doEvento));
   await exigirVaga(raiz, pessoa);
 
   const riscos = riscosDaRotina({ acoes: comEfeito, enviaPara: destinos });
@@ -557,7 +592,7 @@ export async function proporCron(raiz, { pessoa, horario, pedido, enviaPara = []
     ...(rotulo ? { nome: rotulo } : {}),
     ...(doProjeto ? { projeto: doProjeto } : {}),
     ...(doAgente ? { agente: doAgente } : {}),
-    horario: normalizado,
+    ...(doEvento ? { gatilho: doEvento.gatilho, executor: doEvento.executor, entrega: doEvento.entrega } : { horario: normalizado }),
     pedido: p,
     enviaPara: destinos,
     acoes: comEfeito,
@@ -847,6 +882,13 @@ function aplicarCron(raiz, proposta, { por, agora, direto = false }) {
   const arquivo = arquivoCrons(raiz);
   const lista = lerCrons(raiz);
   const { id, pessoa, nome, pedido, enviaPara, projeto } = proposta;
+  const temGatilho = proposta.gatilho !== undefined && proposta.gatilho !== null;
+  const temHorario = proposta.horario !== undefined && proposta.horario !== null;
+  const temExecutor = proposta.executor !== undefined && proposta.executor !== null;
+  const temEntrega = proposta.entrega !== undefined && proposta.entrega !== null;
+  if (temHorario && temGatilho) throw new Error("a rotina não pode ter horário e gatilho juntos");
+  if (!temGatilho && (temExecutor || temEntrega)) throw new Error("executor e entrega só valem para rotina por evento (com gatilho)");
+  if (temGatilho && !moduloLigado("rotinasEvento", raiz)) throw new Error("rotina por evento não está ligada nesta instalação");
   // O agente pode ter sido apagado entre a proposta e o "sim": falha clara, segue pendente.
   // Proposta que muda uma rotina sem dizer o agente (propor_cron não manda): a rotina segue no agente em que estava.
   const antiga = proposta.muda ? lista.findIndex((c) => c.id === proposta.muda && c.pessoa === pessoa) : -1;
@@ -855,13 +897,31 @@ function aplicarCron(raiz, proposta, { por, agora, direto = false }) {
   // liberada. Quando tentar uma, o executor pula e pergunta (ops/aprovacao/crons.mjs), e o "sim" libera (RULES.md 3).
   const acoes = direto ? [] : validarAcoes(proposta.acoes);
   // Proposta guardada antes do validador estrito: falha aqui e continua pendente.
-  const horario = validarHorario(proposta.horario);
+  const doEvento = temGatilho
+    ? (() => {
+        const gatilho = validarGatilho(proposta.gatilho);
+        exigirGithubSoDoDono(raiz, gatilho, pessoa);
+        const executor = validarExecutor(raiz, proposta.executor, pessoa);
+        const entrega = validarEntrega({ entrega: proposta.entrega, gatilho, executor });
+        exigirSemSegredoDeEvento(JSON.stringify({ gatilho, executor, entrega }));
+        return { gatilho, executor, entrega };
+      })()
+    : null;
+  if (doEvento?.executor?.tipo === "claude-code" && acoes.length) throw new Error("acoes não valem com o executor Claude Code: o que ele pode fazer está no cartão");
+  const horario = doEvento ? null : validarHorario(proposta.horario);
   // O projeto pode ter sido arquivado entre a proposta e o "sim": falha clara, segue pendente.
   if (projeto && (typeof projeto !== "string" || !lerProjeto(raiz, projeto))) throw new Error("projeto não encontrado");
-  // A versão amarra as ações aprovadas a horário, pedido, enviaPara e projeto: editar zera.
-  const versao = versaoDaRotina({ horario, pedido, enviaPara, projeto: projeto ?? null, agente });
+  // A versão amarra as ações aprovadas ao gatilho/horário, executor, entrega, pedido, enviaPara e projeto: editar zera.
+  const versao = doEvento
+    ? versaoDaRotina({ gatilho: doEvento.gatilho, executor: doEvento.executor, entrega: doEvento.entrega, pedido, enviaPara, projeto: projeto ?? null, agente })
+    : versaoDaRotina({ horario, pedido, enviaPara, projeto: projeto ?? null, agente });
   // Proposta que muda uma rotina: a entrada antiga (da mesma pessoa) sai e a nova ocupa o lugar dela, com o mesmo id.
-  const entrada = { id: antiga >= 0 ? proposta.muda : id, pessoa, ...(nome ? { nome } : {}), ...(projeto ? { projeto } : {}), ...(agente ? { agente } : {}), horario, pedido, enviaPara, acoes, versao, arriscadas: {}, liberadas: [], aprovadoPor: por, aprovadoEm: new Date(agora).toISOString() };
+  const entrada = {
+    id: antiga >= 0 ? proposta.muda : id, pessoa,
+    ...(nome ? { nome } : {}), ...(projeto ? { projeto } : {}), ...(agente ? { agente } : {}),
+    ...(doEvento ? { gatilho: doEvento.gatilho, executor: doEvento.executor, entrega: doEvento.entrega } : { horario }),
+    pedido, enviaPara, acoes, versao, arriscadas: {}, liberadas: [], aprovadoPor: por, aprovadoEm: new Date(agora).toISOString(),
+  };
   // Mudar pela conversa não religa a rotina que o dono desligou na tela.
   if (antiga >= 0 && lista[antiga].ligada === false) entrada.ligada = false;
   if (antiga >= 0) lista[antiga] = entrada; else lista.push(entrada);
@@ -1001,6 +1061,27 @@ const limparControle = (texto) => String(texto).replace(CONTROLE_GLOBAL, "?");
 const casoEmLinhas = (caso, titulo) => [titulo, ...linhasDoCaso(caso)].map((l) => `    ${limparControle(l)}`);
 // "O que pode dar errado", no máximo 5 linhas.
 const linhasDeRisco = (p) => (Array.isArray(p.riscos) && p.riscos.length ? ["    O que pode dar errado:", ...p.riscos.slice(0, 5).map((r) => `      - ${limparControle(r)}`)] : []);
+// O que a rotina por evento pode fazer, para o dono ler antes do "sim".
+export function podeFazer(p) {
+  const ex = executorDe(p);
+  if (ex.tipo !== "claude-code") return null;
+  return p.entrega === "review"
+    ? "Pode: ler a PR e deixar um review pendente; enviar só com o seu manda"
+    : "Pode: ler o repositório e rodar comandos de leitura; o resto pede o seu sim";
+}
+// Os fatos de uma rotina por evento para a tela: [rótulo, texto]. Texto de terceiro (repo, consulta, nome) segue como texto puro.
+export function linhasDoEvento(p, agentes = {}) {
+  const dividir = (linha) => { const i = linha.indexOf(": "); return i < 0 ? ["", linha] : [linha.slice(0, i), linha.slice(i + 2)]; };
+  const dispara = descreverGatilho(p.gatilho);
+  const pode = podeFazer(p);
+  return [
+    ["Dispara", limparControle(dispara.replace(/^Dispara: /, ""))],
+    ...(p.gatilho?.tipo === "github" ? [["Leitura", "usa o login do GitHub do servidor (o do dono)"]] : []),
+    dividir(limparControle(descreverExecutor(p, agentes))),
+    dividir(limparControle(descreverEntrega(p))),
+    ...(pode ? [dividir(limparControle(pode))] : []),
+  ];
+}
 const RASCUNHO = {
   linha: (p) => [
     `${p.id}  @${p.pessoa} → ${p.caminho}`,
@@ -1045,16 +1126,31 @@ const RASCUNHO = {
   confirmacao: (p) => [`${p.id}  ainda vale? ${p.caminho} (confirmado em ${p.confirmadoEm})`, `    ${p.linha.replace(CONTROLE_GLOBAL, "?")}`, "    Aprovar renova a data; recusar propõe tirar a linha."].join("\n"),
   arquivar: (p) => [`${p.id}  arquivar ${p.caminho}?`, `    Sem mudança desde ${p.mudouEm}; ${p.lidoEm ? `última leitura do agente em ${p.lidoEm}` : "o agente nunca leu"}.`, `    Aprovar move para ${p.destino}.`].join("\n"),
   arquivo: (p) => [`${p.id}  @${p.pessoa} quer pôr um anexo no projeto ${p.projeto}`, `    De: arquivos/${p.origem} (${Math.max(1, Math.round(p.bytes / 1024))} KB)`, `    Para: ${p.caminho}`].join("\n"),
-  cron: (p) => [
-    p.muda ? `${p.id}  @${p.pessoa} pede para mudar a rotina ${p.muda}` : `${p.id}  @${p.pessoa} pede um cron`,
-    ...(p.nome ? [`    Nome: ${p.nome}`] : []),
-    ...(p.projeto ? [`    Projeto: ${p.projeto}`] : []),
-    `    Cron: ${p.horario}`,
-    `    Roda: ${p.pedido}`,
-    p.enviaPara.length ? `    Envia mensagem para: ${p.enviaPara.join(", ")}` : `    Resultado só para @${p.pessoa}`,
-    p.acoes?.length ? `    Ações com efeito que você aprova junto: ${p.acoes.join(", ")}` : "    Sem ação com efeito: só lê e responde",
-    ...linhasDeRisco(p),
-  ].join("\n"),
+  cron: (p) => {
+    const evento = p.gatilho !== undefined && p.gatilho !== null;
+    const pode = evento ? podeFazer(p) : null;
+    const claudeCode = evento && executorDe(p).tipo === "claude-code";
+    return [
+      p.muda ? `${p.id}  @${p.pessoa} pede para mudar a rotina ${p.muda}` : `${p.id}  @${p.pessoa} pede um cron`,
+      ...(p.nome ? [`    Nome: ${p.nome}`] : []),
+      ...(p.projeto ? [`    Projeto: ${p.projeto}`] : []),
+      ...(evento
+        ? [
+            `    Dispara: ${limparControle(descreverGatilho(p.gatilho))}`,
+            ...(p.gatilho.tipo === "github" ? ["    A leitura usa o login do GitHub do servidor (o do dono)."] : []),
+            `    ${limparControle(descreverExecutor(p))}`,
+            ...(p.entrega === "review" ? [`    ${limparControle(descreverEntrega(p))}`] : []),
+            ...(pode ? [`    ${limparControle(pode)}`] : []),
+          ]
+        : [`    Cron: ${p.horario}`]),
+      `    Roda: ${p.pedido}`,
+      p.enviaPara?.length ? `    Envia mensagem para: ${p.enviaPara.join(", ")}` : `    Resultado só para @${p.pessoa}`,
+      ...(p.acoes?.length
+        ? [`    Ações com efeito que você aprova junto: ${p.acoes.join(", ")}`]
+        : claudeCode ? [] : ["    Sem ação com efeito: só lê e responde"]),
+      ...linhasDeRisco(p),
+    ].join("\n");
+  },
 };
 
 export function rascunho(proposta, raiz) {

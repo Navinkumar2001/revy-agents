@@ -693,3 +693,23 @@ test("rodarDevidos: registro de agentes quebrado roda na Revy e avisa; agente de
   assert.deepEqual(chamadas, [["gustavo", "revy"], ["ana", "revy"]]);
   assert.equal(lerAvisos(r).avisos.length, 2);
 });
+
+test("rodarDevidos ignora rotina de gatilho", async () => {
+  const r = repo();
+  gravar(r, [{ id: "ev", pessoa: "ana", pedido: "p", enviaPara: [], gatilho: { tipo: "github", alvo: "prs", consulta: "repo:a/b is:open" } }]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  let chamadas = 0;
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => { chamadas++; return "x"; }, enviar: async () => {} });
+  assert.deepEqual(res.falhas, []);
+  assert.deepEqual(res.rodados, []);
+  assert.equal(chamadas, 0);
+  assert.equal(existsSync(arquivoCronsLog(r)) && readFileSync(arquivoCronsLog(r), "utf8").includes("horário inválido"), false);
+});
+
+test("listar mostra evento no lugar do horário da rotina de gatilho", () => {
+  const r = repo();
+  gravar(r, [cron(), { id: "ev", pessoa: "ana", pedido: "p", enviaPara: [], gatilho: { tipo: "github", alvo: "prs", consulta: "x" } }]);
+  const saida = execFileSync(process.execPath, [SCRIPT, "--raiz", r, "listar"], { encoding: "utf8" }).trim().split("\n");
+  assert.equal(saida[1].split("\t")[1], "evento");
+  assert.equal(saida[0].split("\t")[1], "0 8 * * *");
+});
