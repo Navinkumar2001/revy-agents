@@ -97,4 +97,5 @@ async function principal(argv) {
   } finally { await banco?.fechar(); }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) process.exitCode = await principal(process.argv.slice(2));
+// Sem await no topo: `pendencias.mjs` importa este arquivo, e um await aqui travaria o import circular (saída 13).
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) principal(process.argv.slice(2)).then((c) => { process.exitCode = c; });
