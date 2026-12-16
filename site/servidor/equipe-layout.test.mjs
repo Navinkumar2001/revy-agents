@@ -190,13 +190,31 @@ test('aside: "Ver review" abre o pop-up com o corpo e os comentários como texto
   assert.deepEqual(decididos, [{ id: 'rev1', decisao: 'recusar' }]);
 });
 
+test('aside: a explicação em português aparece no cartão e no topo do pop-up, como texto', { skip: !CHROME, timeout: 60000 }, async t => {
+  const explicacao = process.env.FOTOS ? 'A PR troca a exigência de ticket do Linear por issue do GitHub. Está certa e testada. Achei só um detalhe: se alguém escrever "Fixes #535" e o 535 for uma PR, o check passa mas o anúncio do preview falha. Recomendo aprovar.' : 'A PR troca o ticket. <b>Recomendo aprovar.</b>';
+  const review = { numero: 530, url: 'https://github.com/acme/app/pull/530', corpo: 'Ship.', explicacao, comentarios: [] };
+  const pedido = { id: 'rev1', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana'], ['Comentários', '0']], criado: Date.now() - 60000, expira: Date.now() + 7 * 864e5, texto: 'aviso', review };
+  const p = await subir(t, { rotas: async ctx => { await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: [pedido] } })); } });
+  const linha = p.locator('#espera .aviso');
+  await linha.waitFor();
+  assert.equal(await linha.locator('.pedido-explica').textContent(), explicacao);
+  assert.equal(await linha.locator('.pedido-resumo').textContent(), '#530 de ana');
+  assert.equal(await linha.locator('b').count(), 0);
+  await linha.getByRole('button', { name: 'Ver review' }).click();
+  const d = p.locator('dialog[open]');
+  assert.equal(await d.locator('.rev-pop-explica').textContent(), explicacao);
+  assert.equal(await d.locator('b').count(), 0);
+  assert.equal(await d.locator('.rev-pop-sub').textContent(), 'A review, como vai para o GitHub');
+  if (process.env.FOTOS) { await d.press('Escape'); await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(600); await p.screenshot({ path: join(process.env.FOTOS, 'review-cartao.png') }); await linha.getByRole('button', { name: 'Ver review' }).click(); await p.waitForTimeout(400); await p.screenshot({ path: join(process.env.FOTOS, 'review-pop-explica.png') }); }
+});
+
 test('servidor: /api/aprovacoes/pendentes leva ao dono o corpo e os comentários do review, sem id do rascunho, cabeça nem assinatura; o pop-up abre com eles', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { semear: async (registro) => {
     await registro.gravar(pedidoDeReview({ cron: { id: 'r1' }, pessoa: 'ana', slug: 'acme/app', numero: 7, autor: 'bia', url: 'https://github.com/acme/app/pull/7', reviewId: 4141, cabeca: 'c'.repeat(40), assinatura: 'd'.repeat(64), corpo: 'Resumo\nlinha 2', comentarios: [{ caminho: 'src/a.ts', linha: 3, texto: 'x' }], texto: 'aviso' }));
   } });
   const r = await p.evaluate(async () => (await (await fetch('/api/aprovacoes/pendentes', { cache: 'no-store' })).json()).aprovacoes);
   assert.equal(r.length, 1);
-  assert.deepEqual(r[0].review, { numero: 7, url: 'https://github.com/acme/app/pull/7', corpo: 'Resumo\nlinha 2', comentarios: [{ caminho: 'src/a.ts', linha: 3, texto: 'x' }] });
+  assert.deepEqual(r[0].review, { numero: 7, url: 'https://github.com/acme/app/pull/7', corpo: 'Resumo\nlinha 2', explicacao: null, comentarios: [{ caminho: 'src/a.ts', linha: 3, texto: 'x' }] });
   assert.equal(r[0].texto, 'aviso');
   const json = JSON.stringify(r);
   assert.ok(!json.includes('4141') && !json.includes('c'.repeat(40)) && !json.includes('d'.repeat(64)), json);

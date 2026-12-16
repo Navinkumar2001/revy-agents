@@ -200,3 +200,6 @@
 .rev-pop button:focus-visible,.rev-pop-link:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 @media(max-width:560px){.rev-pop>header{padding-left:16px}.rev-pop-miolo{padding:18px 16px 22px}.rev-pop>footer{padding:10px 16px}.rev-pop-acoes button{flex:1 1 40%}.rev-pop-acoes button:last-child{margin-left:0}}
 @media(prefers-reduced-motion:reduce){.rev-pop[open]{animation:none}}
+/* Explicação em português no topo do pop-up da review; a review em inglês vem abaixo do subtítulo. */
+.rev-pop-explica{max-width:70ch;margin:0 0 20px;padding:14px 16px;border-left:3px solid var(--ink);background:var(--hover);font-size:16px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.rev-pop-sub{margin:22px 0 10px;font-size:13px;font-weight:650;color:var(--muted)}

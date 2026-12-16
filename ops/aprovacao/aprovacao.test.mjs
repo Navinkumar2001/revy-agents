@@ -119,7 +119,7 @@ test("publicaComReview: o pedido de review leva corpo, comentários, url e texto
     reviewId: 41, cabeca: "c".repeat(40), assinatura: "d".repeat(64), corpo: "Resumo\nlinha 2", comentarios: [{ caminho: "src/a.ts", linha: 3, texto: "x\ny" }], texto: "aviso",
   }, 1000);
   const p = publicaComReview(r);
-  assert.deepEqual(p.review, { numero: 7, url: "https://github.com/acme/app/pull/7", corpo: "Resumo\nlinha 2", comentarios: [{ caminho: "src/a.ts", linha: 3, texto: "x\ny" }] });
+  assert.deepEqual(p.review, { numero: 7, url: "https://github.com/acme/app/pull/7", corpo: "Resumo\nlinha 2", explicacao: null, comentarios: [{ caminho: "src/a.ts", linha: 3, texto: "x\ny" }] });
   assert.equal(p.texto, "aviso");
   const json = JSON.stringify(p);
   assert.ok(!json.includes("c".repeat(40)) && !json.includes("d".repeat(64)) && !json.includes("reviewId") && !json.includes('"hash"'), json);
@@ -127,7 +127,7 @@ test("publicaComReview: o pedido de review leva corpo, comentários, url e texto
   assert.deepEqual({ ...p, review: undefined, texto: undefined }, { ...publica(r), review: undefined, texto: undefined });
   // pedido antigo, sem corpo guardado: corpo null, o pop-up mostra o texto
   const velho = { ...r, review: { slug: "acme/app", numero: 7, url: "u", reviewId: 41, cabeca: "c", assinatura: "d" } };
-  assert.deepEqual(publicaComReview(velho).review, { numero: 7, url: "u", corpo: null, comentarios: [] });
+  assert.deepEqual(publicaComReview(velho).review, { numero: 7, url: "u", corpo: null, explicacao: null, comentarios: [] });
   // outro tipo de pedido: igual a publica, sem texto
   const outro = { id: "0123456789abcdef", agente: "dono1", titulo: "t", onde: "o", detalhes: [], criado: 1, expira: 2, estado: "pendente", texto: "segredo do agente" };
   assert.deepEqual(publicaComReview(outro), publica(outro));

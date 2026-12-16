@@ -15,7 +15,7 @@ export { assinaturaDoPendente, pedidoDeReview };
 
 export const RODAPE_DO_AVISO = "Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças.";
 const SHA40 = /^[0-9a-f]{40}$/i;
-const MAX_TITULO = 200, MAX_AUTOR = 60, MAX_CAMINHO = 200, MAX_SEM_RASCUNHO = 1500;
+const MAX_TITULO = 200, MAX_AUTOR = 60, MAX_CAMINHO = 200, MAX_SEM_RASCUNHO = 1500, MAX_EXPLICACAO = 900;
 // Modo 120000 = link simbólico no git, em qualquer linha de modo do cabeçalho do diff (novo, apagado, trocado ou alterado).
 const MODO_LINK = /^(?:new file mode|deleted file mode|old mode|new mode) 120000\r?$|^index [0-9a-f]+\.\.[0-9a-f]+ 120000\r?$/m;
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
@@ -32,7 +32,7 @@ export const PEDIDO_DO_REVIEW = `Task: review the GitHub pull request described 
 - Look for: bugs (wrong result, crash, edge cases such as empty, zero, last item, rounding, time zones, a caller broken by the change); security (injection, missing permission or ownership checks, secrets, unchecked user input, unsafe defaults); data loss (swallowed errors, writes in the wrong order, missing transaction or migration risk); scale (check-then-write races, a query per item, lists that only grow); risky new logic with no test that would fail when it breaks; real slowness; code that should not exist (dead code, a helper the repo already has, abstraction with one use).
 - Check before you comment: every finding needs a concrete case ("this input leads to this wrong result"). Re-read the lines to confirm the caller exists or the value can really be empty. No case, no comment. No style taste, no "consider", no vague worries, no praise.
 - Each line comment: start with [must fix], [should fix] or [nit]; then the problem and the concrete case in one or two short sentences; then the smallest fix (a \`\`\`suggestion block when it is a few lines). Plain, everyday English.
-- The review body: "What this change does:" in two or three sentences, then one line per axis (Spec / Standards) with the count and the worst finding, then "Verdict: ship." or "Verdict: fix N and M first.", and "Not checked:" if something mattered and you could not check it. Nothing found: say what you checked and "Looks good."
+- The review body is short and starts with the verdict: "Ship." or "Fix N and M first." (N and M are the comments, named in a few words). Do not describe what the change does: the author knows. Then, only when there is one, a line per problem the line comments cannot hold (a stale doc outside the diff, a missing file), with the file and the fix. Then "Not checked:" only if something mattered and you could not check it. Nothing found: "Looks good." and one line on what you checked.
 - Write the review in English.
 - Create exactly one pending review, only with this command, filling in the JSON:
 gh api -X POST repos/<repo>/pulls/<numero>/reviews --input - <<'EOF'
@@ -40,9 +40,9 @@ gh api -X POST repos/<repo>/pulls/<numero>/reviews --input - <<'EOF'
 EOF
   The JSON has only commit_id, body and comments, without the "event" field: without it the review stays pending and only the owner can submit it. Each comment's line is a line of the PR's version that appears in the diff.
 - Never submit the review, never approve it or ask for changes, never comment outside this pending review, never push, merge, close or edit anything, and never write anywhere else.
-- Final answer: short, one line per comment ("path:line comment"), nothing else.`;
+- Final answer, for the owner only (it never goes to GitHub): in Brazilian Portuguese, 2 to 4 short plain sentences, no jargon and no English where a Portuguese word exists. Say what the PR does, what you found that matters (in everyday words, with the concrete case), and your recommendation: "Recomendo aprovar.", "Recomendo pedir mudanças." or "Recomendo só comentar.". Nothing else.`;
 
-export const PEDIDO_MANUAL = `MANUAL MODE: the owner already has a pending review of their own on this PR. Do not create any review and do not run the gh api command above. Put the whole review in your final answer instead: the summary, then one line per comment ("path:line comment").`;
+export const PEDIDO_MANUAL = `MANUAL MODE: the owner already has a pending review of their own on this PR. Do not create any review and do not run the gh api command above. Put the whole review in your final answer instead, after the Portuguese explanation: the summary, then one line per comment ("path:line comment").`;
 
 // Corta em `max` com "…". O token do gh (só letra, número e _) só é mascarado depois, pelo enviarAoDono do executor, que
 // é quem o conhece: um corte no meio dele deixaria um pedaço que a máscara não reconhece. Por isso a palavra partida
@@ -58,11 +58,14 @@ const umaLinha = (s, max) => cortar(String(s ?? "").replace(/[\p{Cf}]/gu, "").re
 
 // O aviso ao dono: cabeçalho, corpo do review numa linha, um comentário por linha (até o teto e até caber numa mensagem),
 // url e rodapé sempre no fim. Os textos vão como o modelo escreveu (em inglês), já mascarados por quem chama.
-export function avisoDoReview({ numero, autor, url, comentarios = [], corpo = "", rodape }) {
+export function avisoDoReview({ numero, autor, url, comentarios = [], corpo = "", explicacao = "", rodape }) {
   const k = comentarios.length;
   const topo = [`PR #${numero} de ${umaLinha(autor, MAX_AUTOR)}: ${k} ${k === 1 ? "comentário" : "comentários"}`];
   // Com prefixo: o corpo vem do modelo, que leu a PR, e sem rótulo pareceria texto do motor.
-  const resumo = umaLinha(corpo, MAX_TEXTO_COMENTARIO);
+  // A explicação em português (resposta final do modelo) vem antes; sem ela, o corpo em inglês numa linha, como antes.
+  const explica = cortar(String(explicacao ?? "").replace(/[\p{Cf}]/gu, "").replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n").trim(), MAX_EXPLICACAO);
+  const resumo = explica ? "" : umaLinha(corpo, MAX_TEXTO_COMENTARIO);
+  if (explica) topo.push(explica);
   if (resumo) topo.push(`Resumo: ${resumo}`);
   const fim = [umaLinha(url, 300), umaLinha(rodape, 300)].filter(Boolean);
   const linhas = [];
@@ -175,12 +178,13 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
       caminho: limpar(ctx, typeof c?.caminho === "string" ? c.caminho : ""), linha: c?.linha, texto: limpar(ctx, typeof c?.texto === "string" ? c.texto : ""),
     }));
     const corpoLimpo = limpar(ctx, typeof corpo === "string" ? corpo : "");
-    const aviso = avisoDoReview({ numero, autor, url, corpo: corpoLimpo, comentarios: lista, rodape: RODAPE_DO_AVISO });
+    const explicacao = cortar(limpar(ctx, texto).trim(), MAX_EXPLICACAO);
+    const aviso = avisoDoReview({ numero, autor, url, corpo: corpoLimpo, explicacao, comentarios: lista, rodape: RODAPE_DO_AVISO });
     const registro = registroFixo ?? ctx.registro;
     if (!registro?.gravar) throw new Error("sem registro para guardar o pedido do review");
     const pedido = pedidoDeReview({
       cron: ctx.cron, pessoa: ctx.pessoa, slug: repo, numero, autor, url, reviewId: pend.id, cabeca: estado.cabeca,
-      assinatura, corpo: corpoLimpo, comentarios: lista, texto: limpar(ctx, aviso),
+      assinatura, corpo: corpoLimpo, comentarios: lista, explicacao, texto: limpar(ctx, aviso),
     }, agora());
     await registro.gravar(pedido);
     await enviar(ctx, aviso);
