@@ -36,6 +36,12 @@ test("consulta /readyz do gateway local", async () => {
   assert.deepEqual(urls, ["http://127.0.0.1:18789/readyz"]);
 });
 
+test("BRAIN_GATEWAY_PORTA muda a porta do /readyz", async () => {
+  const urls = [];
+  await verificar({ raiz: raiz(), agora: AGORA, buscar: async (url) => { urls.push(url); return pronto(); }, ambiente: { BRAIN_GATEWAY_PORTA: "18801" }, saudeDoBanco: async () => true });
+  assert.deepEqual(urls, ["http://127.0.0.1:18801/readyz"]);
+});
+
 test("gateway fora do ar, canal falhando e timer parado viram problemas com chave própria", async () => {
   assert.deepEqual((await verificar({ raiz: raiz(), agora: AGORA, buscar: caido })).map((p) => p.chave), ["gateway"]);
   assert.deepEqual((await verificar({ raiz: raiz(), agora: AGORA, buscar: falhando("whatsapp") })).map((p) => p.chave), ["gateway:whatsapp"]);

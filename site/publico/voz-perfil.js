@@ -16,8 +16,9 @@ function campoSelect(id, rotulo, itens, valor, dica) {
   return { caixa, s };
 }
 
-// `ctx`: { dados: { ajustes, opcoes }, pedir(rota, corpo), msg(id, texto, erro), antes: nó antes do qual a seção entra }
-export function montarVoz({ dados, pedir, antes }) {
+// `ctx`: { dados: { ajustes, opcoes }, pedir(rota, corpo), antes: nó antes do qual a seção entra, avisar(texto): o aviso (toast)
+// de quando deu certo }. A linha `voz-msg` fica para o erro.
+export function montarVoz({ dados, pedir, antes, avisar = () => {} }) {
   let { ajustes } = dados; const { opcoes } = dados;
   const secao = el('section', 'bloco'); secao.id = 'voz-bloco'; secao.setAttribute('aria-labelledby', 'voz-perfil-titulo');
   const linha = el('div', 'linha');
@@ -66,7 +67,7 @@ export function montarVoz({ dados, pedir, antes }) {
           nome: inome.value.trim(), modo: form.querySelector('input[name="v-modo"]:checked')?.value, voz: voz.s.value, paciencia: pac.s.value,
           sensibilidade: sen.s.value, respostas: res.s.value, camadas: Object.fromEntries(Object.entries(marcas).map(([k, c]) => [k, c.checked])),
         });
-        ajustes = r.ajustes; pintarResumo(); alternar(false, false); dizer('Salvo. Vale a partir da próxima chamada.');
+        ajustes = r.ajustes; pintarResumo(); alternar(false, false); avisar('Salvo. Vale a partir da próxima chamada.');
       } catch (err) { dizer(err.message, true); } finally { salvar.disabled = false; }
     };
   }

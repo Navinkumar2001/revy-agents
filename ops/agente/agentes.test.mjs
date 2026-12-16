@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ESTEIRA_PADRAO } from "../esteira/config.mjs";
 import { PROSPECCAO_PADRAO } from "../prospeccao/config.mjs";
-import { agenteDaEntrada, apagarAgente, botDoAgente, contaDoBot, criarAgente, definirBot, variavelDoBot, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, tipoDoAgente, validarAgente } from "./agentes.mjs";
+import { agenteDaEntrada, apagarAgente, botDoAgente, contaDoBot, criarAgente, definirAprende, definirBot, reivindicarApresentacao, devolverApresentacao, concluirApresentacao, variavelDoBot, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, tipoDoAgente, validarAgente } from "./agentes.mjs";
 
 const ok = { nome: "Carreira", personagem: "carreira", faz: "cuida da carreira", instrucoes: "seja direto", contas: [] };
 const tmp = () => mkdtempSync(join(tmpdir(), "agentes-"));
@@ -25,7 +25,9 @@ test("recusa personagem ou conta desconhecidos", () => {
   for (const ruim of [{ personagem: "pikachu" }, { contas: ["../x"] }, { contas: "todas" }, { nome: "" }, { nome: "x".repeat(41) }, { faz: "x".repeat(161) }, { instrucoes: "x".repeat(4001) }])
     assert.throws(() => validarAgente({ ...ok, ...ruim }), (e) => e.status === 400); });
 test("aceita contas especiais e ids de conta Composio", () => {
-  assert.deepEqual(validarAgente({ ...ok, contas: ["github", "navegador", "ca_abc-123"] }).contas, ["github", "navegador", "ca_abc-123"]); });
+  assert.deepEqual(validarAgente({ ...ok, contas: ["navegador", "ca_abc-123"] }).contas, ["navegador", "ca_abc-123"]); });
+test("a conta github aposentada é ignorada ao validar, sem erro", () => {
+  assert.deepEqual(validarAgente({ ...ok, contas: ["github", "navegador"] }).contas, ["navegador"]); });
 test("slugDoNome: acento, símbolos, vazio, repetição e começo", () => {
   assert.equal(slugDoNome("  Ação & Reação!! ", []), "acao-reacao");
   assert.equal(slugDoNome("!!!", []), "agente");
@@ -197,4 +199,76 @@ test("prospeccao: salvar sem o bloco preserva o gravado; bloco inválido no arqu
   assert.equal(aviso.mock.callCount(), 1);
   salvarAgente(r, "p", { ...ok });
   assert.deepEqual(lerAgentes(r).p.prospeccao, PROSPECCAO_PADRAO);
+});
+
+test("semContas: ausente vira [], só strings válidas ficam, outro agente não tem", () => {
+  const r = tmp();
+  assert.deepEqual(lerAgentes(r).revy.semContas, []);
+  escrever(r, "config/agentes.json", JSON.stringify({ agentes: { revy: { semContas: ["gmail_meu", "navegador", "../x", 3, null, "gmail_meu"] }, x: { nome: "X", semContas: ["gmail_meu"] } } }));
+  assert.deepEqual(lerAgentes(r).revy.semContas, ["gmail_meu", "navegador"]);
+  assert.equal(lerAgentes(r).revy.contas, "todas");
+});
+test("salvarAgente da Revy grava semContas e mantém contas 'todas'; outro agente descarta semContas", () => {
+  const r = tmp();
+  const dados = { nome: "Revy", personagem: "revy", faz: "", instrucoes: "", contas: [] };
+  salvarAgente(r, "revy", { ...dados, semContas: ["gmail_meu", "timesheet"] });
+  assert.deepEqual(lerAgentes(r).revy.semContas, ["gmail_meu", "timesheet"]);
+  assert.equal(lerAgentes(r).revy.contas, "todas");
+  assert.throws(() => salvarAgente(r, "revy", { ...dados, semContas: ["../x"] }), (e) => e.status === 400);
+  const { id } = criarAgente(r, { nome: "Fin", personagem: "financas", faz: "", instrucoes: "", contas: [] });
+  salvarAgente(r, id, { nome: "Fin", personagem: "financas", faz: "", instrucoes: "", contas: [], semContas: ["gmail_meu"] });
+  assert.equal(lerAgentes(r)[id].semContas, undefined);
+  assert.equal(JSON.parse(readFileSync(join(r, "config/agentes.json"), "utf8")).agentes[id].semContas, undefined);
+});
+
+test("agente criado agora falta se apresentar; a Revy e os antigos não", () => {
+  const r = tmp();
+  escrever(r, "config/agentes.json", JSON.stringify({ agentes: { antigo: { ...ok, nome: "Antigo" } } }));
+  const { id, agente } = criarAgente(r, ok);
+  assert.equal(agente.faltaSeApresentar, true);
+  assert.equal(lerAgentes(r)[id].faltaSeApresentar, true);
+  assert.equal(lerAgentes(r).antigo.faltaSeApresentar, undefined);
+  assert.equal(lerAgentes(r).revy.faltaSeApresentar, undefined);
+});
+test("reivindicar a apresentação vale uma vez; sem fala em 10 min vale de novo; concluir tira a marca; salvar não a perde", () => {
+  const r = tmp(); const { id } = criarAgente(r, ok);
+  salvarAgente(r, id, { ...ok, faz: "outra coisa" });
+  assert.equal(lerAgentes(r)[id].faltaSeApresentar, true);
+  assert.equal(reivindicarApresentacao(r, id, 1000), true);
+  assert.equal(reivindicarApresentacao(r, id, 2000), false);
+  assert.equal(lerAgentes(r)[id].faltaSeApresentar, true); // só sai quando a fala foi gravada
+  salvarAgente(r, id, ok); assert.ok(lerAgentes(r)[id].apresentacaoIniciadaEm);
+  assert.equal(reivindicarApresentacao(r, id, 1000 + 10 * 60 * 1000 + 1), true);
+  devolverApresentacao(r, id); assert.equal(reivindicarApresentacao(r, id, 5000), true);
+  concluirApresentacao(r, id);
+  assert.equal(lerAgentes(r)[id].faltaSeApresentar, undefined); assert.equal(lerAgentes(r)[id].apresentacaoIniciadaEm, undefined);
+  assert.equal(reivindicarApresentacao(r, id), false);
+  assert.equal(reivindicarApresentacao(r, "revy"), false); assert.equal(reivindicarApresentacao(r, "nao-existe"), false);
+});
+
+test("papel, grupo e aprende: opcionais, com limite, uma linha só; vazio e falso ficam fora do registro", () => {
+  const a = validarAgente({ ...ok, papel: "  Pesquisador ", grupo: "Meu \n trabalho", aprende: true });
+  assert.deepEqual([a.papel, a.grupo, a.aprende], ["Pesquisador", "Meu trabalho", true]);
+  const vazio = validarAgente({ ...ok, papel: " ", grupo: "", aprende: false });
+  for (const campo of ["papel", "grupo", "aprende"]) assert.equal(campo in vazio, false);
+  for (const ruim of [{ papel: "x".repeat(21) }, { papel: 3 }, { grupo: "x".repeat(31) }, { aprende: "sim" }]) assert.throws(() => validarAgente({ ...ok, ...ruim }), (e) => e.status === 400);
+  assert.equal("aprende" in validarAgente({ ...ok, aprende: true, esteira: {} }), false);
+});
+test("definirAprende mexe só na chave: o resto da ficha fica; esteira, id errado e valor errado são recusados", () => {
+  const r = tmp(); const { id, agente: antes } = criarAgente(r, { ...ok, papel: "Coach", instrucoes: "Seja breve." });
+  assert.deepEqual(definirAprende(r, id, true).agente, { ...antes, aprende: true });
+  assert.deepEqual(definirAprende(r, id, false).agente, antes);
+  assert.deepEqual(lerAgentes(r)[id], antes);
+  assert.throws(() => definirAprende(r, id, "sim"), (e) => e.status === 400);
+  assert.throws(() => definirAprende(r, "fantasma", true), (e) => e.status === 404);
+  assert.throws(() => definirAprende(r, "../x", true), (e) => e.status === 404);
+});
+test("salvar sem papel, grupo e aprende mantém os gravados; vazio e falso tiram; a Revy não tem grupo", () => {
+  const r = tmp(); criarAgente(r, { ...ok, papel: "Coach", grupo: "Pessoal", aprende: true });
+  let a = salvarAgente(r, "carreira", ok).agente;
+  assert.deepEqual([a.papel, a.grupo, a.aprende], ["Coach", "Pessoal", true]);
+  a = salvarAgente(r, "carreira", { ...ok, papel: "", grupo: "", aprende: false }).agente;
+  for (const campo of ["papel", "grupo", "aprende"]) assert.equal(campo in a, false);
+  const revy = salvarAgente(r, "revy", { ...ok, nome: "Revy", personagem: "revy", papel: "Chefe", grupo: "Pessoal", aprende: true }).agente;
+  assert.deepEqual([revy.papel, revy.grupo, revy.aprende], ["Chefe", undefined, true]);
 });

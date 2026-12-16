@@ -1,19 +1,23 @@
 // Adaptador HTTP da tela Equipe: o registro de agentes (config/agentes.json) com as contas resolvidas pelo registro de
 // donas da Composio. Só o dono chega aqui (o servidor confere antes).
 import { readFileSync, rmSync } from 'node:fs';
-import { lerAgentes, criarAgente, salvarAgente, apagarAgente, slugDoNome, idValido, tipoDoAgente, botDoAgente, variavelDoBot, REVY, CONTAS_ESPECIAIS, PERSONAGENS } from '../../ops/agente/agentes.mjs';
+import { lerAgentes, criarAgente, definirAprende, salvarAgente, apagarAgente, slugDoNome, idValido, tipoDoAgente, botDoAgente, variavelDoBot, REVY, CONTAS_ESPECIAIS, PERSONAGENS } from '../../ops/agente/agentes.mjs';
 import { definirVariavel, lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { arquivoAgentes, arquivoCrons, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
 import { lerCrons } from '../../ops/aprovacao/crons.mjs';
+import { proporCron } from '../../ops/empresa/brain.mjs';
 import { FAZ_REVY } from '../publico/personagens.mjs';
 import { caminhoDaMarca } from '../../ops/conexoes/composio.mjs';
 import { lerDonas, podeUsar } from '../../ops/conexoes/composio-donas.mjs';
+import { conexoesDaEntrada, lerConexoes, diretasVivas } from '../../ops/conexoes/conexoes-da-entrada.mjs';
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
-import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas } from '../../ops/pessoas/pessoa.mjs';
+import { donoDoWhatsapp, lerSituacoes, pessoasComConta } from '../../ops/conexoes/whatsapp-pessoal/comum.mjs';
+import { lerPessoas, sincronizar, agentesDaPessoa, gravarPessoas, donoDe } from '../../ops/pessoas/pessoa.mjs';
 import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
-import { temMarca } from '../../ops/conexoes/composio.mjs';
+import { baixarMarcas, CATALOGO, temMarca } from '../../ops/conexoes/composio.mjs';
 import { nomeDe } from './perfil.mjs';
+import { lerModelos, modeloPorId, cronDoModelo } from '../../ops/agente/modelos-de-agente.mjs';
 import { lerContas } from '../../ops/claude-code/contas.mjs';
 import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
@@ -24,7 +28,11 @@ import { SKILLS_DA_ETAPA, ETAPAS_NO_AR } from '../../ops/esteira/etapas.mjs';
 const contasDoDono = (donas, pessoa) => Object.keys(donas).filter((c) => podeUsar(donas[c], pessoa, true))
   .map((id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido }));
 
-// A Revy usa todas as contas que `pessoa` (o dono) pode usar; os outros agentes, as que guardam e que ainda existem no registro.
+// Campo opcional do registro, que pode ter sido editado à mão: só texto vale.
+const textoCurto = (v) => typeof v === 'string' ? v.trim() : '';
+
+// As contas de todo agente, a Revy inclusive, são o que `conexoesDaEntrada` dá para `pessoa` (o dono): a lista do agente
+// já passou pelo registro de donas, pela troca por Composio e, na Revy, por `semContas`.
 // O bloco `esteira` só sai com o módulo `desenvolvedor` ligado: a conversa, o Configurar e o link do Quadro saem dele.
 // Desligado, o agente vira um agente Claude comum na tela (salvar sem `esteira` não apaga o bloco gravado).
 export function estadoAgentes(raiz, pessoa, id = null) {
@@ -36,18 +44,24 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   const conta = (id) => ({ id, toolkit: donas[id].toolkit, apelido: donas[id].apelido, ...(caminhoDaMarca(raiz, donas[id].toolkit) && { marca: caminhoDaMarca(raiz, donas[id].toolkit) }) });
   const registro = lerAgentes(raiz);
   const especial = (id) => ({ id, toolkit: id, apelido: '' });
+  // integracoes.json ilegível não derruba a tela: sem entrada, nenhum agente mostra conta (nunca concede).
+  let entrada = null;
+  try { entrada = lerConexoes(raiz); } catch { /* fecha: sem contas */ }
+  const contasDe = (a) => {
+    if (!entrada) return [];
+    const e = conexoesDaEntrada({ ...entrada, p: pessoa, a });
+    return [...e.composio.map(conta), ...e.diretas.map(especial), ...['navegador', 'timesheet'].filter((c) => e[c]).map(especial), ...(e.whatsapp ? [doWhatsapp(raiz, pessoa)] : [])];
+  };
   const pessoas = lerPessoas(raiz);
   // Quem usa o agente: o dono em todos, o colaborador nos liberados; a Revy é de todos. Canais vêm do registro.
   const canais = (p) => [...(typeof p.numero === 'string' ? ['whatsapp'] : []), ...(Number.isSafeInteger(p.telegram?.id) && p.telegram.id > 0 ? ['telegram'] : [])];
   const quem = (id) => Object.keys(pessoas).sort().filter((p) => id === REVY || agentesDaPessoa(pessoas[p], registro).includes(id))
     .map((p) => ({ pessoa: p, nome: nomeDe(raiz, p), canais: canais(pessoas[p]) }));
   const agentes = Object.entries(registro).map(([id, a]) => ({
-    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), revy: id === REVY, quem: quem(id), tipo: tipo(a), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }), ...(comProspeccao && a.prospeccao !== undefined && { prospeccao: a.prospeccao }),
+    id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), revy: id === REVY, papel: textoCurto(a.papel), grupo: id === REVY ? '' : textoCurto(a.grupo), aprende: a.aprende === true && a.esteira === undefined, quem: quem(id), tipo: tipo(a), ...(a.faltaSeApresentar === true && { faltaSeApresentar: true }), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }), ...(comProspeccao && a.prospeccao !== undefined && { prospeccao: a.prospeccao }),
     // O bot do Telegram do agente: só o @ (o token fica no .env e nunca sai daqui).
     telegram: botDoAgente(a) ? { usuario: botDoAgente(a).usuario } : null,
-    // A Revy fica só com as contas Composio do dono, sem especiais; os outros agentes mantêm github/navegador.
-    contas: id === REVY ? contasDoDono(donas, pessoa).map((c) => conta(c.id))
-      : (Array.isArray(a.contas) ? a.contas : []).filter((c) => CONTAS_ESPECIAIS.includes(c) || Object.hasOwn(donas, c)).map((c) => CONTAS_ESPECIAIS.includes(c) ? especial(c) : conta(c)),
+    contas: contasDe(id),
   }));
   // Com `id` volta só esse agente, com as instruções (a tela Configurar edita); id que não existe é 404.
   if (id !== null) {
@@ -59,16 +73,53 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   return { agentes: [...agentes.filter((a) => a.revy), ...agentes.filter((a) => !a.revy).sort((a, b) => criado(a).localeCompare(criado(b)))] };
 }
 
+// Junta `ultima` (hora e prévia da última mensagem) a cada agente. A conversa vem do banco, que pode estar fora:
+// passou de `limite` ms ou falhou, a lista sai igual, sem prévia.
+export async function comUltimas(agentes, buscar, limite = 800) {
+  let por = {}, timer;
+  try {
+    por = await Promise.race([Promise.resolve().then(buscar), new Promise((_, no) => { timer = setTimeout(no, limite); })]) ?? {};
+  } catch { /* banco fora ou lento: sem prévia */ } finally { clearTimeout(timer); }
+  return agentes.map((a) => ({ ...a, ultima: por[a.id] ?? null }));
+}
+
+export const gruposExistentes = (registro) => [...new Set(Object.values(registro).map((a) => textoCurto(a.grupo)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+
+// O WhatsApp pessoal de quem está na tela, pelo final do número; só ele mesmo marca (a regra é conexoesDaEntrada).
+const doWhatsapp = (raiz, pessoa) => ({ id: 'whatsapp', toolkit: 'whatsapp', apelido: `final ${lerSituacoes(raiz)[pessoa]?.final ?? ''}`.trim(), marca: null });
+export const tiposDosModelos = (modelos = lerModelos()) => [...new Set(modelos.flatMap((m) => [...m.contas, ...(m.algumaDas ?? [])]))].filter((t) => CATALOGO.includes(t));
+
+// Baixa, em segundo plano e uma vez por processo, as marcas que faltam para a galeria de modelos: aparecem na abertura seguinte.
+const marcasPedidas = new Set();
+export async function baixarMarcasDosModelos({ raiz, env, buscar }) {
+  if (!env.COMPOSIO_MCP_URL?.trim() || marcasPedidas.has(raiz)) return;
+  marcasPedidas.add(raiz);
+  await baixarMarcas({ raiz, slugs: tiposDosModelos(), buscar });
+}
+
 // Opções do formulário de agente: contas que o dono pode dar (mais github/navegador se configurados) e personagens.
 export function opcoesDoAgente({ raiz, env, pessoa }) {
   const marca = (toolkit) => temMarca(raiz, toolkit) ? `/marcas/composio/${toolkit}.svg` : null;
-  const contas = contasDoDono(lerDonas(raiz).contas, pessoa).map((c) => ({ ...c, marca: marca(c.toolkit) }));
+  // Conexões ilegíveis: só o que não depende delas (navegador, timesheet, github do brain) aparece; nada da Composio.
+  let { donas, diretas, comEscrita } = { donas: {}, diretas: [], comEscrita: new Set() };
+  try { ({ donas, diretas, comEscrita } = lerConexoes(raiz)); } catch { /* fecha */ }
+  const dono = donoDe(lerPessoas(raiz));
+  const contas = contasDoDono(donas, pessoa).map((c) => ({ ...c, marca: marca(c.toolkit) }));
   const especial = (id) => ({ id, toolkit: id, apelido: '', marca: null });
-  if (env.GITHUB_TOKEN?.trim()) contas.push({ ...especial('github'), marca: marca('github') });
+  // Login direto que a Composio já cobre some: a regra é `substituidas`.
+  for (const nome of diretasVivas(diretas, donas, dono, comEscrita)) contas.push({ ...especial(nome), marca: marca(nome) });
   if (pessoa in navegadoresConfigurados(raiz, lerPessoas(raiz), env)) contas.push(especial('navegador'));
   if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
+  if (donoDoWhatsapp(lerPessoas(raiz), pessoa) && pessoasComConta(raiz).includes(pessoa)) contas.push(doWhatsapp(raiz, pessoa));
+  const modelos = lerModelos();
   return {
     contas, personagens: [...PERSONAGENS],
+    // Modelos prontos do "Novo agente"; `contas` deles são tipos (gmail), que o formulário casa com as contas da pessoa.
+    modelos,
+    // A marca de cada tipo de conta que os modelos citam, para quem ainda não conectou; sem o SVG baixado, a tela usa a inicial.
+    marcas: Object.fromEntries(tiposDosModelos(modelos).filter((t) => temMarca(raiz, t)).map((t) => [t, marca(t)])),
+    // Grupos que já existem, para o campo Grupo sugerir (o texto segue livre).
+    grupos: gruposExistentes(lerAgentes(raiz)),
     // Desligado, o formulário esconde a ideia "Desenvolver código" (ela criaria um agente com esteira sem rotas).
     desenvolvedor: moduloLigado('desenvolvedor', raiz),
     prospeccao: moduloLigado('prospeccao', raiz),
@@ -96,13 +147,47 @@ const lerTexto = (arquivo) => { try { return readFileSync(arquivo, 'utf8'); } ca
 const devolver = (arquivo, texto) => texto === null ? rmSync(arquivo, { force: true }) : gravarAtomico(arquivo, texto);
 
 // Uma fila por raiz: criar, salvar e apagar rodam um de cada vez, então dois "Criar" iguais não viram `x` e `x-2`.
-const filas = new Map();
+// `ocupadas` conta as tarefas na fila de cada raiz (a etapa `fila` sai quando há outra na frente).
+const filas = new Map(), ocupadas = new Map();
 export function naFila(raiz, tarefa) {
-  const fim = (filas.get(raiz) ?? Promise.resolve()).then(tarefa);
+  ocupadas.set(raiz, (ocupadas.get(raiz) ?? 0) + 1);
+  const fim = (filas.get(raiz) ?? Promise.resolve()).then(tarefa).finally(() => ocupadas.set(raiz, ocupadas.get(raiz) - 1));
   filas.set(raiz, fim.catch(() => {}));
   return fim;
 }
-export const aplicarAgente = (args) => naFila(args.raiz, () => aplicar(args));
+
+// As etapas que a tela mostra enquanto a ação roda: chave estável, texto por ação.
+export const ETAPAS_AGENTE = {
+  fila: { criar: 'Esperando outra mudança terminar…', salvar: 'Esperando outra mudança terminar…', apagar: 'Esperando outra mudança terminar…' },
+  guardar: { criar: 'Guardando o agente…', salvar: 'Guardando o agente…', apagar: 'Apagando o agente…' },
+  pasta: { criar: 'Criando a pasta…', salvar: 'Atualizando a pasta…', apagar: 'Limpando a pasta…' },
+  validar: { criar: 'Validando com o gateway…', salvar: 'Validando com o gateway…', apagar: 'Validando com o gateway…' },
+  reiniciar: { apagar: 'Reiniciando o gateway…' },
+  historico: { criar: 'Salvando no histórico…', salvar: 'Salvando no histórico…', apagar: 'Salvando no histórico…' },
+};
+// A etapa de cada pedido em curso, em memória; no máximo 50 (o mais velho sai primeiro).
+const andamentos = new Map();
+const PEDIDO = /^[A-Za-z0-9-]{8,64}$/;
+export const etapaDoPedido = (pedido) => andamentos.get(pedido) ?? null;
+
+// `pedido` (do navegador) guarda a etapa para a rota de andamento; `aoEtapa` avisa cada etapa; `gravar` faz o commit.
+export async function aplicarAgente({ pedido, aoEtapa, gravar, ...args }) {
+  const id = typeof pedido === 'string' && PEDIDO.test(pedido) ? pedido : null;
+  const etapa = (chave) => {
+    if (id) {
+      andamentos.delete(id); andamentos.set(id, { chave, texto: ETAPAS_AGENTE[chave][args.acao] });
+      if (andamentos.size > 50) andamentos.delete(andamentos.keys().next().value);
+    }
+    aoEtapa?.(chave);
+  };
+  try {
+    if (ocupadas.get(args.raiz) > 0) etapa('fila');
+    const r = await naFila(args.raiz, () => aplicar({ ...args, etapa }));
+    if (!gravar) return r;
+    etapa('historico');
+    return { ...r, commit: await gravar(r.mexidos) };
+  } finally { if (id) andamentos.delete(id); }
+}
 
 // Tira o id de agente apagado da lista de cada pessoa (lista que esvazia perde o campo; "todos" fica). Devolve se mudou algo.
 function tirarDasPessoas(raiz, id) {
@@ -136,10 +221,21 @@ function devolverNasPessoas(raiz, arquivo, antes, id, depois) {
 // Grava o agente, sincroniza as pastas e pede a config nova ao gateway; se ele recusar, tudo volta ao que era.
 // Apagar pede a config ANTES de sincronizar: o sincronizar apaga a pasta de trabalho do agente, e isso não volta.
 const NAO_SUBIU = 'Apagado, mas o gateway não subiu de novo. Confira o painel de serviços.';
-const RECUSA = { criar: 'O gateway recusou o agente novo; nada foi salvo.', salvar: 'O gateway recusou a mudança; nada foi salvo.', apagar: 'O gateway recusou apagar o agente; nada foi apagado.' };
-async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now() }) {
+const RECUSA = { criar: 'O gateway recusou o agente novo; nada foi salvo.', salvar: 'O gateway recusou a mudança; nada foi salvo.', aprende: 'O gateway recusou a mudança; nada foi salvo.', apagar: 'O gateway recusou apagar o agente; nada foi apagado.' };
+async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now(), env = process.env, pessoa, etapa }) {
   if (acao !== 'criar' && !idValido(id)) throw erro(400, 'Agente inválido.');
   if (acao === 'apagar' && id === REVY) throw erro(400, 'A Revy não se apaga.');
+  etapa('guardar');
+  // A ficha da Revy só sabe das contas que mostrou: uma conta que ela não mostrou (sem dona, por exemplo) segue como estava.
+  if (acao === 'salvar' && id === REVY && pessoa !== undefined && Array.isArray(dados?.contas)) {
+    try { lerConexoes(raiz); } catch { throw erro(409, 'Não consegui ler as conexões (o arquivo de integrações está com erro). Corrija e salve de novo; nada foi salvo.'); }
+    const mostradas = opcoesDoAgente({ raiz, env, pessoa }).contas.map((c) => c.id), escolhidas = new Set(dados.contas);
+    const antigas = lerAgentes(raiz)[REVY].semContas ?? [];
+    // O WhatsApp pessoal não está em "todas": marcado vai para `maisContas`, e nunca para `semContas`.
+    const fora = mostradas.filter((c) => c !== 'whatsapp' && !escolhidas.has(c));
+    const whatsapp = mostradas.includes('whatsapp') ? { maisContas: escolhidas.has('whatsapp') ? ['whatsapp'] : [] } : {};
+    dados = { ...dados, ...whatsapp, semContas: [...antigas.filter((c) => !mostradas.includes(c)), ...fora] };
+  }
   const arquivo = arquivoAgentes(raiz), antes = lerTexto(arquivo);
   // Agente apagado com bot conectado: a conta dele sai da config, mas o gateway só a larga reiniciando.
   const comBot = acao === 'apagar' && Object.hasOwn(lerAgentes(raiz), id) && (botDoAgente(lerAgentes(raiz)[id]) !== null || Object.hasOwn(lerVariaveis(raiz), variavelDoBot(id)));
@@ -156,13 +252,13 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
       if (tirarDasPessoas(raiz, id)) { mexidos.push(relativo.pessoas); pessoasDepois = lerTexto(quemArq); }
       if (movidas.length) { gravarAtomico(crons, JSON.stringify(lista, null, 2) + '\n'); mexidos.push(relativo.crons); }
     } else {
-      const r = acao === 'criar' ? criarAgente(raiz, dados, agora) : salvarAgente(raiz, id, dados);
+      const r = acao === 'criar' ? criarAgente(raiz, dados, agora) : acao === 'aprende' ? definirAprende(raiz, id, dados?.aprende) : salvarAgente(raiz, id, dados);
       resposta = { id: r.id, agente: r.agente };
     }
   } catch (e) { devolver(arquivo, antes); if (pessoasAntes !== null) devolverNasPessoas(raiz, quemArq, pessoasAntes, id, pessoasDepois); throw e; }
   try {
-    if (acao === 'apagar') { await regenerar(); sincronizar(raiz); }
-    else { sincronizar(raiz); await regenerar(); }
+    if (acao === 'apagar') { etapa('validar'); await regenerar(); etapa('pasta'); sincronizar(raiz); }
+    else { etapa('pasta'); sincronizar(raiz); etapa('validar'); await regenerar(); }
   } catch {
     devolver(arquivo, antes);
     // As rotinas voltam ao agente relendo o arquivo de agora: o que foi escrito nesse meio tempo fica.
@@ -180,8 +276,17 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
   }
   let aviso;
   if (comBot) {
+    etapa('reiniciar');
     try { const r = await reiniciar(); if (Array.isArray(r) && r.some((x) => x?.subiu === false)) aviso = NAO_SUBIU; }
     catch { aviso = NAO_SUBIU; }
   }
   return { ...resposta, mexidos, ...(acao === 'apagar' ? { rotinasMovidas: movidas.length } : {}), ...(aviso && { aviso }) };
+}
+
+// Criou a partir de um modelo com rotina: deixa a proposta na fila (a mesma da conversa), ligada ao agente novo. Nada é criado
+// sem o "sim" do dono. Modelo desconhecido ou sem rotina: nada. Falha ao propor não desfaz o agente.
+export async function proporRotinaDoModelo({ raiz, pessoa, agente, modelo, agora = Date.now() }) {
+  const m = typeof modelo === 'string' ? modeloPorId(modelo) : null;
+  if (!m?.rotina) return null;
+  try { return (await proporCron(raiz, { pessoa, horario: cronDoModelo(m.rotina.quando), pedido: m.rotina.pedido, nome: m.rotina.pedido, agente, agora })).id; } catch (e) { console.warn(`modelo ${m.id}: não consegui propor a rotina de ${agente}: ${e.message}`); return null; }
 }

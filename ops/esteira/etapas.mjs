@@ -1,7 +1,8 @@
 // Etapas da esteira: a ordem, o que cada uma pede ao claude e quando acabou. Funções puras (só `pronta` lê arquivo).
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { ESTEIRA_PADRAO } from "./config.mjs";
+import { NIVEIS, enxuto, nivelDo } from "./nivel.mjs";
 
 export const SKILLS_DA_ETAPA = Object.freeze({
   grill: Object.freeze(["grilling", "research-skills-matt", "domain-modeling"]),
@@ -11,6 +12,29 @@ export const SKILLS_DA_ETAPA = Object.freeze({
   qa: Object.freeze(["verification-before-completion", "run"]),
   review: Object.freeze(["code-review", "ponytail-review", "security-review"]),
 });
+// O que a etapa abre no nível do card. `abertura`: a skill sem a qual ela não roda (null: o pedido não abre nenhuma).
+export function skillsDaEtapa(etapa, card) {
+  const nivel = nivelDo(card);
+  if (etapa === "dev" && nivel === "rapida") return { abertura: null, skills: ["receiving-code-review"] };
+  if (etapa === "review" && nivel !== "cuidadosa") return { abertura: null, skills: [] };
+  const skills = SKILLS_DA_ETAPA[etapa] ?? [];
+  return { abertura: skills[0] ?? null, skills };
+}
+// O último fecho do QA ou do Review (aprovou, ou devolveu ao Dev) e o commit que ele olhou: o `cabeca` da última checagem verde
+// antes dele. `arquivado`: o nome com que o relatório dele foi guardado pelo primeiro começo novo da etapa depois do fecho (null se
+// esse começo não disse; undefined se ainda não houve). Card que depois disso virou cuidadosa confere tudo de novo: null.
+export function rodadaAnterior(lidos, etapa) {
+  const fecho = (e) => e.tipo === etapa || (e.tipo === "volta" && e.dados?.origem === etapa);
+  const i = lidos.findLastIndex(fecho);
+  if (i < 0) return null;
+  const commit = lidos.slice(0, i).findLast(verde)?.dados?.cabeca;
+  const depois = lidos.slice(i + 1);
+  if (!commit || depois.some((e) => e.tipo === "nivel" && e.dados?.para === "cuidadosa" && e.dados?.de !== "cuidadosa")) return null;
+  const itens = (lidos[i].tipo === "volta" ? lidos[i].dados.itens : lidos[i].dados?.[etapa === "qa" ? "criterios" : "achados"]) ?? [];
+  const comeco = depois.find((e) => e.tipo === "etapa" && e.dados?.etapa === etapa && e.dados?.nova);
+  return { commit, rodada: lidos.filter(fecho).length, [etapa === "qa" ? "criterios" : "achados"]: itens, arquivado: comeco ? comeco.dados.arquivado ?? null : undefined };
+}
+
 // Vêm dentro do binário do claude: não existem como arquivo.
 export const EMBUTIDAS = Object.freeze(["run", "security-review"]);
 export const COM_O_DONO = Object.freeze(["grill", "produto", "design"]);
@@ -27,32 +51,78 @@ const ABERTURA = Object.freeze({ grill: "grilling", produto: "to-spec", dev: "im
 export const ABERTURA_DO_QA = "/verification-before-completion";
 export const ABERTURA_DO_REVIEW = "/code-review";
 
+// Rápida: sem aprovação do plano e sem QA. O Dev vem logo depois do Grill (ou da etapa com o dono em que ela virou rápida).
 export function seguinte(card, ligadas = ESTEIRA_PADRAO.etapas) {
   const on = (e) => ligadas?.[e] !== false && (ligadas?.[e] === true || ESTEIRA_PADRAO.etapas[e]);
-  const enxuto = card?.tamanho === "pequeno" || card?.tipo === "refactor";
+  const rapida = nivelDo(card) === "rapida", curto = enxuto(card);
   const etapa = card?.etapa;
-  if (etapa === "dev") return on("qa") ? "qa" : on("review") ? "review" : "pr";
+  if (etapa === "dev") return on("qa") && !rapida ? "qa" : on("review") ? "review" : "pr";
   if (etapa === "qa") return on("review") ? "review" : "pr";
   if (etapa === "review") return "pr";
-  if (etapa === "aprovacao") return "dev";
-  if (etapa === "grill" && !enxuto && on("produto")) return "produto";
-  if ((etapa === "grill" || etapa === "produto") && !enxuto && card?.tela !== false && on("design")) return "design";
+  if (etapa === "aprovacao" || rapida) return "dev";
+  if (etapa === "grill" && !curto && on("produto")) return "produto";
+  if ((etapa === "grill" || etapa === "produto") && !curto && card?.tela !== false && on("design")) return "design";
   return "aprovacao";
 }
 
+// O Dev aberto por mensagem do dono só responde e faz o que ele pediu: não ganha o roteiro de nenhum nível.
+export const soResponde = ({ etapa, retorno, conflitos }) => etapa === "dev" && retorno?.origem === "dono" && !conflitos?.length;
+
 const ARQUIVOS = (pasta) => ({ decisoes: join(pasta, "decisoes.md"), spec: join(pasta, "spec.md") });
 
+// Um `npm ci` por cima de um atalho apaga as dependências do alvo (aconteceu com o motor em produção).
+const SEM_ATALHO = "Precisa das dependências? Instale nesta pasta (`npm ci`). Nunca ligue node_modules por atalho a outra pasta.";
+// Título da PR: a primeira linha do "## Summary" do spec; sem Summary, a primeira linha do pedido. Até 72 caracteres, cortado na última palavra inteira.
+export function tituloDaPr(spec, pedido) {
+  const linhas = String(spec ?? "").replace(/\r\n/g, "\n").split("\n");
+  const i = linhas.findIndex((l) => /^##\s+Summary\s*$/i.test(l.trim()));
+  let linha = "";
+  if (i >= 0) {
+    for (const l of linhas.slice(i + 1)) {
+      if (/^#/.test(l.trim())) break;
+      if (l.trim()) { linha = l.trim(); break; }
+    }
+  }
+  if (!linha) linha = String(pedido ?? "").trim().split(/\r?\n/)[0].trim();
+  if (linha.length <= 72) return linha;
+  const corte = linha.slice(0, 73);
+  const espaco = corte.lastIndexOf(" ");
+  return (espaco > 0 ? corte.slice(0, espaco) : linha.slice(0, 72)).trim();
+}
+
+const SO_A_AREA = "Não rode a suíte inteira, só os testes da área. Não abra code-review nem faça commit: há etapas só para isso.";
+const SEM_COMMIT = "Não faça commit nem push: o servidor commita.";
+const LINHA_DO_COMMIT = "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou, no imperativo, até 60 caracteres, sem as palavras Claude, agent, painel ou panel>`.";
+const CONTE_O_QUE_FAZ = "Enquanto trabalha, fale com o dono em português simples, sem termos técnicos nem nome de arquivo: uma frase ao começar, dizendo o que vai fazer, e uma a cada parte que terminar. Nada de narrar comando.";
+function soOQueMudouNoQa({ arquivo, commit, rodada, criterios = [] }, spec) {
+  const falhos = criterios.filter((c) => !c.passou).map((c) => `C${c.numero}`);
+  return [
+    `Você já conferiu este card: o relatório da rodada ${rodada} é ${arquivo}. Veja o que mudou desde ela com \`git diff ${commit}..HEAD\`.`,
+    `Confira, como ${spec} diz, só ${falhos.length ? `${falhos.join(", ")}, que falhou, e ` : ""}os critérios que esse diff pode afetar. Na dúvida, confira.`,
+    `Para cada um dos outros, repita no relatório novo a linha anterior, com o mesmo resultado e o mesmo print, trocando a evidência por \`evidence: from round ${rodada}, not affected: <por quê>\`.`,
+  ];
+}
 // `extras`: preparo (QA), descartados (Review), cardInteiro (Dev respondendo ao QA, ao Review ou ao dono: sem ticket só),
-// designAnterior (Design: o design.html da rodada anterior, já guardado com outro nome).
+// designAnterior (Design: o design.html da rodada anterior, já guardado com outro nome), padrao (Review: a branch de comparação),
+// anterior (QA e Review: { arquivo, commit, rodada, criterios?, achados? } da rodada anterior; com ela, só o que mudou).
 export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
   const { decisoes, spec } = ARQUIVOS(pasta);
   if (etapa === "grill") {
     return [
-      "Você está na etapa Grill do painel. Pergunte ao dono só com a ferramenta AskUserQuestion, nunca em texto solto.",
-      "Antes de começar, abra também a skill research-skills-matt e use-a. Se o card mexe em termos do domínio, abra também a domain-modeling.",
+      "Você está na etapa Grill do painel. Antes de perguntar, escolha o nível da tarefa. Na dúvida entre dois, escolha o do meio:",
+      "- rapida: texto, nome, constante, cor, ajuste pequeno, bug óbvio. Mudança só de texto, nome ou constante é sempre rapida; o servidor sobe o nível sozinho se tocar arquivo sensível.",
+      "- normal: tela ou função nova.",
+      "- cuidadosa: login, permissão, senha, aprovação, deploy, banco.",
+      "Na rapida, faça no máximo uma pergunta, e nenhuma se o pedido já é claro; não abra as skills research-skills-matt nem domain-modeling.",
+      "Se o pedido tem mais de uma tarefa independente, sua primeira pergunta é qual fazer neste card (\"Isso são N cards: A, B e C. Qual primeiro?\"). Grave cada tarefa que ficou para depois em pedido-card-<curto>.md, na pasta do card, com o texto do dono.",
+      "Pergunte ao dono só com a ferramenta AskUserQuestion, nunca em texto solto.",
+      "O dono lê a pergunta como uma mensagem de chat: uma pergunta por chamada, curta, em português simples, como uma pessoa falaria. " +
+        "Não use termos internos (grill, spec, card, PR, skill, nome de arquivo) nem explique como achou a informação. " +
+        "Opções: de 2 a 4, rótulo de até 6 palavras e descrição de uma frase com o que muda para ele. A que você recomenda vem primeiro, com (recomendado) no rótulo.",
+      "Na normal e na cuidadosa, antes de começar, abra também a skill research-skills-matt e use-a. Se o card mexe em termos do domínio, abra também a domain-modeling.",
       `Ao fechar, grave as decisões em ${decisoes} e ponha no fim do arquivo este bloco, em uma linha:`,
-      '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false} -->',
-      `Se o card é pequeno, refactor ou o Produto está desligado, grave também ${spec} curto, com "## Critérios de aceite" numerados e "Como verificar:" em cada um: a PR tira Summary e Acceptance criteria dele.`,
+      '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa"} -->',
+      `Se o card é de nível rapida, pequeno, refactor ou o Produto está desligado, grave também ${spec} curto, com "## Critérios de aceite" numerados e "Como verificar:" em cada um: a PR tira Summary e Acceptance criteria dele.`,
     ].join("\n");
   }
   if (etapa === "produto") {
@@ -61,6 +131,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       `Grave ${spec} com a seção "## Critérios de aceite": cada critério numerado e com "Como verificar:".`,
       'Se o tamanho for grande, grave também a seção "## Tickets", uma lista numerada.',
       "Não abra issue em lugar nenhum.",
+      CONTE_O_QUE_FAZ,
     ].join("\n");
   }
   if (etapa === "design") {
@@ -71,20 +142,42 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "Siga o arquivo de design do repo, se houver (por exemplo `site/DESIGN.md`). Use a skill `prototype` para os estados clicáveis.",
       "Se a tela depende de módulo ou API novos, use a skill `codebase-design` e acrescente a interface proposta no fim do `spec.md`, na seção `## Interface`.",
       "Não mexa no repo do card: o design.html fica só na pasta do card.",
+      CONTE_O_QUE_FAZ,
       ...(extras.designAnterior ? [`A versão anterior da tela está em \`${extras.designAnterior}\`: parta dela e grave a nova em design.html.`] : []),
     ].join("\n");
   }
   if (etapa === "dev") {
     const n = Number.isInteger(card.subcard) ? card.subcard + 1 : null;
+    const leia = extras.cardInteiro
+      ? `Leia ${spec} e ${decisoes}. O QA e o Review olham o card inteiro: corrija o que voltou, em qualquer ticket do spec.`
+      : `Leia ${spec} e ${decisoes}. Se o spec tiver "## Tickets", trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas.`;
+    const tela = `Se existir \`${join(pasta, "design.html")}\`, a tela segue ele. Não copie o design.html para o repo; ele é só a referência da tela.`;
+    if (nivelDo(card) === "rapida") {
+      return [
+        "Você está na etapa Dev do painel, num worktree do repo do card. É uma tarefa rápida: faça a menor mudança que resolve o pedido e nada além dela.",
+        leia,
+        "Se a mudança tem lógica, escreva um teste para ela; texto e estilo não precisam.",
+        SO_A_AREA,
+        SEM_COMMIT,
+        SEM_ATALHO,
+        ...(card.tela ? [
+          tela,
+          `No fim, suba a app numa porta livre que não seja 8787, 18789 nem 6080, abra no navegador com 390px de largura e tire um print só, da parte que mudou, com browser_take_screenshot sem \`filename\`: ele cai em ${join(pasta, "prints")}; renomeie com mv para rapida-<curto>.png e pare o que você subiu. Se não der, diga em uma frase e siga.`,
+        ] : []),
+        CONTE_O_QUE_FAZ,
+        LINHA_DO_COMMIT,
+      ].join("\n");
+    }
     return [
       "Você está na etapa Dev do painel, num worktree do repo do card.",
-      extras.cardInteiro
-        ? `Leia ${spec} e ${decisoes}. O QA e o Review olham o card inteiro: corrija o que voltou, em qualquer ticket do spec.`
-        : `Leia ${spec} e ${decisoes}. Se o spec tiver "## Tickets", trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas.`,
-      `Se existir \`${join(pasta, "design.html")}\`, a tela segue ele. Não copie o design.html para o repo; ele é só a referência da tela.`,
+      leia,
+      tela,
       "Use também as skills tdd e ponytail, e receiving-code-review se vier feedback. Bug: escreva primeiro o teste que reproduz.",
-      "Não faça commit nem push: o servidor commita.",
-      "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou>`.",
+      SO_A_AREA,
+      SEM_COMMIT,
+      SEM_ATALHO,
+      CONTE_O_QUE_FAZ,
+      LINHA_DO_COMMIT,
     ].join("\n");
   }
   if (etapa === "qa") {
@@ -92,7 +185,8 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
     return [
       "Você está na etapa QA do painel, num worktree do repo do card. Não edite o código do repo.",
       `Rode o preparo${preparo} se precisar e suba a app numa porta livre que não seja 8787, 18789 nem 6080 (o navegador bloqueia essas). Use também a skill run para subir e dirigir a app.`,
-      `Verifique cada critério de ${spec} como ele diz.`,
+      ...(extras.anterior ? soOQueMudouNoQa(extras.anterior, spec) : [`Verifique cada critério de ${spec} como ele diz.`]),
+      ...(card.tela !== true ? ["Este card não tem tela: não abra o navegador e não tire prints. Execute os \"Como verificar\" do spec e registre a saída."] : []),
       ...(card.tela ? [`Com tela, use o navegador e tire prints com browser_take_screenshot sem \`filename\`: eles caem em ${join(pasta, "prints")}; renomeie com mv para c<N>-<curto>.png.`] : []),
       `Grave ${join(pasta, "qa.md")} em inglês, neste formato (um item por critério do spec, com o número dele):`,
       "## Summary",
@@ -100,20 +194,29 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "## Criteria",
       "- C1 [pass] <título curto> — evidence: <o que viu> (print: c1-lista.png)",
       "- C2 [fail] <título curto> — evidence: <o que viu>",
+      "Use `[pending]` no lugar de `[pass]` só no critério cujo \"Como verificar\" exige o ambiente no ar (bot no Telegram, rotina agendada, site publicado) e que você não consegue conferir daqui; na evidence diga o que verificou localmente e o que falta conferir no ar. Nunca use `[pending]` por preguiça: o que dá para verificar aqui é `[pass]` ou `[fail]`.",
       "Antes de terminar, pare o que você subiu.",
+      CONTE_O_QUE_FAZ,
     ].join("\n");
   }
   if (etapa === "review") {
     const linhas = [
       "Você está na etapa Review do painel, num worktree do repo do card. Não edite o código do repo.",
-      `Revise o diff contra ${spec}. Use também a skill ponytail-review.`,
-      ...(extras.seguranca ? ["Use também a skill security-review."] : []),
+      ...(nivelDo(card) === "cuidadosa"
+        ? [`Revise o diff contra ${spec}. Use também as skills ponytail-review e security-review.`]
+        : [
+          extras.anterior
+            ? `Você já revisou este card: o relatório anterior é ${extras.anterior.arquivo}. Leia uma vez só o que mudou desde ele (\`git diff ${extras.anterior.commit}..HEAD\`) e confira contra ${spec}. Confira também se cada bloqueante do relatório anterior foi resolvido, e repita no novo os achados que continuam valendo.`
+            : `Leia o diff uma vez (\`git diff origin/${extras.padrao || "main"}...HEAD\`) e confira contra ${spec}.`,
+          "Faça você mesmo, sem subagentes e sem abrir code-review nem security-review.",
+        ]),
       `Grave ${join(pasta, "review.md")} em inglês, neste formato:`,
       "## Findings",
       "- R1 [blocking] src/a.mjs:12 — <texto>",
       "- R2 [non-blocking] src/b.mjs:40 — <texto>",
       "Sem achado, escreva a linha `None.` na seção.",
       "Bloqueante é só o que quebra um critério de aceite, a checagem, segurança ou dado; estilo e gosto são não bloqueantes.",
+      CONTE_O_QUE_FAZ,
     ];
     const desc = (extras.descartados ?? []).map(textoDoItem).filter(Boolean);
     if (desc.length) linhas.push(`O dono já descartou estes achados; não repita: ${desc.join("; ")}.`);
@@ -134,6 +237,15 @@ function textoDoItem(i) {
 }
 
 const DISCORDAR = "use a skill receiving-code-review; se discordar de um achado, não o corrija e termine com a linha `Discordo de R<n>: <motivo>`";
+const RESPONDER_ANTES = "Comece respondendo a ele em português simples, em uma ou duas frases, antes de usar qualquer ferramenta: diga o que entendeu e o que vai fazer.";
+// O QA e o Review respondem, mas não mexem no código: sem isto eles prometeriam uma mudança que ninguém faz.
+export const notaDeQuemNaoMuda = (etapa) => (etapa === "qa" || etapa === "review"
+  ? " Nesta etapa você não muda o código: se ele pedir uma mudança, diga que é só pedir de novo quando você terminar de conferir." : "");
+// As mensagens do dono ainda sem resposta, com a ordem de responder antes do trabalho.
+export const blocoDeMensagens = (etapa, msgs) => `Mensagens do dono:\n${msgs.map((m) => `- ${m}`).join("\n")}\n\n${RESPONDER_ANTES}${notaDeQuemNaoMuda(etapa)} Depois siga a etapa já contando com isso.`;
+const RESPONDER_AO_DONO = `${RESPONDER_ANTES} ` +
+  "Se for só uma pergunta, responda e não mexa em arquivo nenhum. Se for um pedido, faça e termine dizendo o que mudou. " +
+  "Você não manda na main: se ele pedir, arrume o que falta e diga que, quando os testes passarem, é só tocar em Mandar na main.";
 function fimDoRetorno(retorno) {
   const itens = (Array.isArray(retorno.itens) ? retorno.itens : [retorno.itens]).map(textoDoItem).filter(Boolean);
   if (!itens.length) return "";
@@ -144,24 +256,50 @@ function fimDoRetorno(retorno) {
   if (retorno.origem === "decisao") return `O dono decidiu sobre os achados:\n${lista}`;
   if (retorno.origem === "ci") return `O CI da PR quebrou de novo depois de uma nova tentativa. Fim do log dos jobs que falharam:\n${itens.join("\n\n")}`;
   if (retorno.origem === "comentario") return `Comentários na PR para atender:\n${lista}`;
+  if (retorno.origem === "conflito") return `Ainda há conflito com a branch padrão:\n${lista}`;
+  // O processo anterior respondeu e caiu antes de acabar: o pedido volta, a resposta não.
+  if (retorno.origem === "dono" && retorno.respondida) {
+    return `O dono escreveu na conversa:\n${lista}\n\nVocê já respondeu a ele. Não responda de novo: faça o que faltar do pedido e termine dizendo só o que mudou. Se era só uma pergunta, não mexa em nada.`;
+  }
+  if (retorno.origem === "dono") return `O dono viu o resultado pronto e escreveu na conversa:\n${lista}\n\n${retorno.de === "feito" || retorno.de === "conferir" ? "O trabalho anterior deste card já está na main; o que você mudar agora vai numa PR nova. " : ""}${RESPONDER_AO_DONO}`;
   return "";
 }
 
+// O dono escreveu com o card pronto: responder não precisa do roteiro de programar. O que ele mudar passa pela checagem e pelo
+// nível do card como sempre.
+function pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao }) {
+  const { decisoes, spec } = ARQUIVOS(pasta);
+  const partes = [`Você é o agente que fez este card${card?.titulo ? ` (${card.titulo})` : ""}. Está num worktree do repo dele, com o código como ficou.`];
+  if (situacao) partes.push(situacao);
+  partes.push(`Só se precisar: o spec está em ${spec}, as decisões em ${decisoes}${instrucoes ? ` e as instruções do projeto em ${instrucoes}` : ""}.`);
+  if (anexos?.length) partes.push(`Anexos do dono (abra com Read):\n${anexos.map((a) => `- ${a}`).join("\n")}`);
+  // Volta já respondida: a mensagem nova vai à parte, senão o "não responda de novo" valeria para ela também.
+  if (retorno.respondida) {
+    partes.push(fimDoRetorno(retorno));
+    if (mensagens?.length) partes.push(blocoDeMensagens("dev", mensagens));
+  } else partes.push(fimDoRetorno({ ...retorno, itens: [...[retorno.itens].flat(), ...(mensagens ?? [])] }));
+  partes.push(["Se mudar código:", "Rode só os testes da área que mudou, nunca a suíte inteira.", SEM_COMMIT, SEM_ATALHO, LINHA_DO_COMMIT].join("\n"));
+  return partes.join("\n\n");
+}
+
 // As voltas do QA, do Review, da decisão do dono e as da PR (CI e comentários): a fase em que o Dev olha o card inteiro.
-const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario"];
+const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito", "dono"];
 // `retorno`: { origem: "checagem"|"qa"|"review"|"decisao"|"ci"|"comentario", itens, pendente? } (ultimoRetorno). `falha` (texto da checagem)
 // segue valendo como atalho.
 // `cardInteiro`: o Dev já está na fase de QA e Review (quem chama sabe pelos eventos); sem ele, vale a origem do retorno.
 // `instrucoes`: o caminho do INSTRUCOES.md do projeto do card no brain (instrucoesDoProjeto); sem projeto, null.
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, ligadas, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes }) {
+// `situacao`: o bloco "Situação agora" (situacao.mjs).
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior }) {
+  if (soResponde({ etapa, retorno, conflitos })) return pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao });
   const partes = [];
-  const skill = ABERTURA[etapa];
+  const { abertura } = skillsDaEtapa(etapa, card);
+  const skill = abertura && ABERTURA[etapa];
   const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
   const cardInteiro = etapa === "dev" && (inteiro ?? [volta?.origem, volta?.pendente?.origem].some((o) => DA_CONFERENCIA.includes(o)));
-  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, seguranca: ligadas?.seguranca === true, descartados, cardInteiro, designAnterior });
+  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, descartados, cardInteiro, designAnterior, padrao, anterior });
   if (etapa === "qa") {
     partes.push(SONDA.qaAbre ? ABERTURA_DO_QA : "Abra a skill verification-before-completion e siga o corpo dela.");
-  } else if (etapa === "review") {
+  } else if (etapa === "review" && abertura) {
     partes.push(`${ABERTURA_DO_REVIEW} ponto fixo: \`origin/${padrao || "main"}\`; spec: \`${join(pasta, "spec.md")}\``);
   } else if (skill) {
     if (SONDA.comandoAbre) partes.push(`/${skill}`);
@@ -169,15 +307,22 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
   }
   if (nota) partes.push(nota);
   if (typeof instrucoes === "string" && instrucoes) partes.push(`Instruções do projeto no brain: ${instrucoes}. Leia antes de começar.`);
+  if (situacao) partes.push(situacao);
   partes.push(`Pedido do card${card?.titulo ? ` (${card.titulo})` : ""}:\n${card?.pedido ?? ""}`);
+  if (anexos?.length) partes.push("Anexos do dono (abra com Read antes de começar):\n" + anexos.map((a) => `- ${a}`).join("\n"));
   const msgs = (mensagens ?? []).map(texto).filter(Boolean);
-  if (msgs.length) partes.push("Mensagens do dono:\n" + msgs.map((m) => `- ${m}`).join("\n"));
+  if (msgs.length) partes.push(blocoDeMensagens(etapa, msgs));
   if (etapa === "dev" && volta) {
     // Os itens que seguem abertos vêm antes da saída da checagem que falhou depois deles.
     for (const r of [volta.pendente, volta]) {
       const fim = r ? fimDoRetorno(r) : "";
       if (fim) partes.push(fim);
     }
+  }
+  if (etapa === "dev" && conflitos?.length) {
+    partes.push("A branch padrão andou e conflita com este card. O servidor já começou a junção neste worktree: resolva os marcadores (<<<<<<<, =======, >>>>>>>) " +
+      "guardando o que os dois lados fizeram, e ajuste este card ao que mudou lá. Não rode git add, commit nem merge: o servidor fecha a junção. Arquivos:\n" +
+      conflitos.map((a) => `- ${a}`).join("\n"));
   }
   return partes.join("\n\n");
 }
@@ -194,7 +339,7 @@ export function lerMarcador(textoDecisoes) {
   if (!m || typeof m !== "object" || Array.isArray(m)) return null;
   if (!TIPOS.includes(m.tipo) || !TAMANHOS.includes(m.tamanho) || typeof m.tela !== "boolean") return null;
   // Cards antigos trazem checagem e preparo no bloco: lidos e ignorados (os comandos vêm do comandosDoCard).
-  return { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela };
+  return { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: NIVEIS.includes(m.nivel) ? m.nivel : "normal" };
 }
 
 // Itens numerados de uma seção "## <titulo>", cada um com as linhas de continuação.
@@ -250,14 +395,15 @@ export function conferirDesign(arq) {
   return { ok: true };
 }
 
-// `ligadas`: as etapas do agente; o tipo e o tamanho vêm do marcador do grill (o card ainda não os tem).
+// `ligadas`: as etapas do agente; o tipo e o tamanho vêm do marcador do grill (o card ainda não os tem), e o nível
+// também, a menos que o dono já tenha escolhido um.
 export function pronta(etapa, pasta, { ligadas, card } = {}) {
   const { decisoes, spec } = ARQUIVOS(pasta);
   if (etapa === "grill") {
     if (!existsSync(decisoes)) return { ok: false, motivo: "falta o decisoes.md" };
     const marcador = lerMarcador(readFileSync(decisoes, "utf8"));
     if (!marcador) return { ok: false, motivo: "o decisoes.md não tem o bloco esteira válido" };
-    const semProduto = marcador.tamanho === "pequeno" || marcador.tipo === "refactor"
+    const semProduto = enxuto({ ...marcador, nivel: card?.nivel ?? marcador.nivel })
       || (ligadas?.produto ?? ESTEIRA_PADRAO.etapas.produto) === false;
     if (semProduto) {
       const falta = { ok: false, motivo: "card sem Produto precisa de spec.md curto com critérios de aceite" };
@@ -284,19 +430,15 @@ export function pronta(etapa, pasta, { ligadas, card } = {}) {
     if (repetido !== null) return { ok: false, travar: true, motivo: `${REPETIDO(repetido)} e clique em Retomar` };
     if (!existsSync(arq)) return { ok: false, motivo: "falta o qa.md" };
     if (!criterios.length) return { ok: false, motivo: "o spec.md não tem critérios de aceite" };
-    const { criterios: feitos } = lerQa(readFileSync(arq, "utf8"));
+    const { criterios: feitos } = lerQa(readFileSync(arq, "utf8"), { prints: arquivosDe(join(pasta, "prints")) });
     for (const c of criterios) {
       const achados = feitos.filter((f) => f.numero === c.numero);
       if (!achados.length) return { ok: false, motivo: `critério ${c.numero} sem resultado no qa.md` };
       if (achados.length > 1) return { ok: false, motivo: `critério ${c.numero} repetido no qa.md` };
       if (!achados[0].evidencia) return { ok: false, motivo: `critério ${c.numero} sem evidência` };
     }
-    if (card?.tela) {
-      const prints = feitos.flatMap((f) => f.prints);
-      if (!prints.length) return { ok: false, motivo: "card com tela e nenhum print" };
-      const falta = prints.find((p) => p !== basename(p) || !existsSync(join(pasta, "prints", p)));
-      if (falta) return { ok: false, motivo: `print ${falta} não existe` };
-    }
+    // Print citado que não existe não reabre: só a falta de todos.
+    if (card?.tela && !feitos.some((f) => f.prints.length)) return { ok: false, motivo: "card com tela e nenhum print" };
     return { ok: true };
   }
   if (etapa === "review") {
@@ -304,9 +446,7 @@ export function pronta(etapa, pasta, { ligadas, card } = {}) {
     const txt = existsSync(arq) ? readFileSync(arq, "utf8") : null;
     if (txt !== null && reviewLegivel(txt)) return { ok: true };
     // O motivo volta ao Review na reabertura: diz o que está errado de fato, não manda criar uma seção que já existe.
-    const { ilegiveis } = lerReview(txt ?? "");
-    if (ilegiveis?.length) return { ok: false, motivo: `linha fora do formato no review.md: ${ilegiveis[0].slice(0, 80)}` };
-    if (ilegiveis) return { ok: false, motivo: "a seção Findings do review.md está vazia; sem achado, escreva None." };
+    if (linhasDaSecao(txt, "Findings")) return { ok: false, motivo: "a seção Findings do review.md está vazia; sem achado, escreva None." };
     return { ok: false, motivo: "review.md sem a seção Findings" };
   }
   return { ok: true };
@@ -322,11 +462,25 @@ function linhasDaSecao(txt, titulo) {
 }
 
 const SEPARADOR = /\s[—–-]+\s+/;
+// Os arquivos (não as pastas) de uma pasta; nenhum se ela não existe.
+const arquivosDe = (pasta) => { try { return readdirSync(pasta, { withFileTypes: true }).filter((d) => d.isFile()).map((d) => d.name); } catch { return []; } };
+// Os prints citados que estão em `existentes` (os nomes da pasta prints/): um com `*` vale por todos os que casam com ele; o
+// que não existe sai. Caminho no lugar do nome nunca casa.
+export function printsQueExistem(citados, existentes) {
+  const saida = new Set();
+  for (const c of citados) {
+    if (/[\\/]/.test(c)) continue;
+    const curinga = new RegExp(`^${c.split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")}$`, "i");
+    for (const n of existentes) if (c.includes("*") ? curinga.test(n) : n === c) saida.add(n);
+  }
+  return [...saida];
+}
 // Itens no formato que `assinaturaDaEtapa` (freios.mjs) espera: qa lê `numero`, review lê `local`.
-export function lerQa(txt) {
+// `prints` (a lista de prints/): troca os prints citados pelos que existem (printsQueExistem). Sem ela, vale o que está escrito.
+export function lerQa(txt, { prints: existentes } = {}) {
   const criterios = [];
   for (const l of linhasDaSecao(txt, "Criteria") ?? []) {
-    const m = l.match(/^[-*]\s*C(\d+)\s*\[(pass|fail)\]\s*(.*)$/i);
+    const m = l.match(/^[-*]\s*C(\d+)\s*\[(pass|fail|pending)\]\s*(.*)$/i);
     if (!m) continue;
     let resto = m[3];
     const prints = [];
@@ -336,36 +490,56 @@ export function lerQa(txt) {
       resto = resto.slice(0, p.index).trim();
     }
     const ev = resto.match(/^(.*?)\s*[—–-]+\s*evidence:\s*(.*)$/i);
-    criterios.push({ numero: Number(m[1]), passou: m[2].toLowerCase() === "pass", titulo: (ev ? ev[1] : resto).trim(), evidencia: (ev ? ev[2] : "").trim(), prints });
+    criterios.push({
+      numero: Number(m[1]), passou: m[2].toLowerCase() !== "fail", pendente: m[2].toLowerCase() === "pending", titulo: (ev ? ev[1] : resto).trim(), evidencia: (ev ? ev[2] : "").trim(),
+      prints: Array.isArray(existentes) ? printsQueExistem(prints, existentes) : prints,
+    });
   }
   return { resumo: (linhasDaSecao(txt, "Summary") ?? []).join("\n"), criterios };
 }
 
-const ACHADO = /^[-*]\s*(R\d+)\s*:?\s*\[(blocking|non-blocking)\]\s+(\S*[\p{L}\p{N}/.]\S*)\s+[—–-]+\s+(.*)$/iu;
-// `ilegiveis`: linhas da seção que não são achado nem `None.` (null se a seção não existe). Quem decide precisa olhar as duas listas.
+const ACHADO = /^[-*]\s*(R\d+)\s*:?\s*\[(blocking|non-blocking)\]\s+((?:commit\s+[0-9a-f]{6,40}\b)|\S*[\p{L}\p{N}/.]\S*)\s+[—–-]+\s+(.*)$/iu;
+// `-`, `*` ou número de lista (`1.`, `1)`): a linha que abre um item.
+const MARCADOR_DE_ITEM = /^(?:[-*]\s*|\d+[.)]\s+)/;
+// "blocking" que não é "non-blocking": a linha fora do formato que diz isso é bloqueante.
+const DIZ_BLOQUEANTE = /(?<!non[-\s]?)\bblocking\b/i;
+// Um caminho, com ou sem linha: tem barra, ponto de extensão ou `:<linha>`.
+const LOCAL = /^(?=\S*[\p{L}\p{N}])\S*(?:\/|\.[\p{L}\p{N}]|:\d)\S*$/u;
+// O achado escrito fora do formato: o que der para ler (número, peso, local), o resto é o texto. Sem número, ganha um depois.
+function achadoSolto(linha) {
+  let resto = linha.replace(MARCADOR_DE_ITEM, "");
+  const id = resto.match(/^(R\d+)\b\s*:?\s*/i);
+  if (id) resto = resto.slice(id[0].length);
+  resto = resto.replace(/^[[(]?\s*(?:non[-\s]?)?blocking\s*[\])]?\s*(?:[:—–-]+\s*)?/i, "");
+  const [primeira = "", ...depois] = resto.split(/\s+/);
+  const local = LOCAL.test(primeira) ? primeira.replace(/:+$/, "") : "";
+  const texto = (local ? depois.join(" ") : resto).replace(/^[:—–-]+\s*/, "").trim();
+  return { id: id ? id[1].toUpperCase() : null, bloqueante: DIZ_BLOQUEANTE.test(linha), local, texto };
+}
+// Falha fechado: linha com `-`, `*` ou número que não está no formato vira achado (bloqueante se diz blocking); linha sem marcador continua
+// o achado anterior. `ilegiveis`: [] com a seção, null sem ela (o pronta só reabre por isso ou pela seção vazia).
 export function lerReview(txt) {
   const linhas = linhasDaSecao(txt, "Findings");
   const achados = [];
-  const ilegiveis = linhas ? [] : null;
   for (const l of linhas ?? []) {
+    if (/^none\.?$/i.test(l)) continue;
     const m = l.match(ACHADO);
     if (m) achados.push({ id: m[1].toUpperCase(), bloqueante: m[2].toLowerCase() === "blocking", local: m[3], texto: m[4].trim() });
-    else if (!/^none\.?$/i.test(l)) ilegiveis.push(l);
+    else if (MARCADOR_DE_ITEM.test(l) || !achados.length) achados.push(achadoSolto(l));
+    else achados.at(-1).texto = `${achados.at(-1).texto} ${l}`.trim();
   }
-  return { achados, ilegiveis };
+  let maior = Math.max(0, ...achados.map((a) => Number(a.id?.slice(1)) || 0));
+  for (const a of achados) a.id ??= `R${++maior}`;
+  return { achados, ilegiveis: linhas ? [] : null };
 }
-// A seção existe, tem conteúdo e nenhuma linha dela é ilegível.
-export function reviewLegivel(txt) {
-  const { achados, ilegiveis } = lerReview(txt);
-  if (!ilegiveis || ilegiveis.length) return false;
-  return achados.length > 0 || (linhasDaSecao(txt, "Findings") ?? []).length > 0;
-}
+// A seção existe e tem conteúdo (um achado ou `None.`).
+export const reviewLegivel = (txt) => (linhasDaSecao(txt, "Findings") ?? []).length > 0;
 
 // Descartado pelo dono casa por local + texto normalizado, nunca pelo número R<n> (o número muda de uma rodada para outra).
 const normal = (t) => String(t ?? "").toLowerCase().replace(/\s+/g, " ").trim();
 export function chaveDoAchado(a) {
   if (typeof a === "string") {
-    const m = a.trim().match(/^[-*]?\s*(?:R\d+\s*:?\s*)?(?:\[[a-z-]+\]\s+)?(\S+)\s+[—–-]+\s+(.*)$/i);
+    const m = a.trim().match(/^[-*]?\s*(?:R\d+\s*:?\s*)?(?:\[[a-z-]+\]\s+)?((?:commit\s+)?\S+)\s+[—–-]+\s+(.*)$/i);
     return m ? `${normal(m[1])}|${normal(m[2])}` : null;
   }
   return `${normal(a?.local)}|${normal(a?.texto)}`;
@@ -381,17 +555,17 @@ export function lerDiscordancias(textoFinal) {
 
 const verde = (e) => e.tipo === "checagem" && e.dados?.ok === true;
 // Os `dados` do último evento `volta`, a menos que uma checagem verde tenha vindo depois (a volta já foi atendida).
-// Volta da checagem com uma volta do QA, do Review, do dono, do CI ou dos comentários ainda aberta antes dela (nenhuma
+// Volta da checagem (ou do conflito) com uma volta do QA, do Review, do dono, do CI ou dos comentários ainda aberta antes dela (nenhuma
 // verde no meio): essa vai em `pendente`, para o Dev não perder os itens dela.
 export function ultimoRetorno(eventos = []) {
   const i = eventos.findLastIndex((e) => e.tipo === "volta");
   if (i < 0) return null;
   if (eventos.slice(i + 1).some(verde)) return null;
   const dados = eventos[i].dados ?? null;
-  if (dados?.origem !== "checagem") return dados;
+  if (dados?.origem !== "checagem" && dados?.origem !== "conflito") return dados;
   for (let k = i - 1; k >= 0 && !verde(eventos[k]); k--) {
     const e = eventos[k];
-    if (e.tipo === "volta" && DA_CONFERENCIA.includes(e.dados?.origem)) return { ...dados, pendente: e.dados };
+    if (e.tipo === "volta" && e.dados?.origem !== "conflito" && DA_CONFERENCIA.includes(e.dados?.origem)) return { ...dados, pendente: e.dados };
   }
   return dados;
 }

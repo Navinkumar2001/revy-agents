@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PILULA, estadoDoCartao, fonteDoPasso, fontesDoResumo, fraseAoVivo, fraseDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
+import { PILULA, anoteiDoTurno, estadoDoCartao, fonteDoPasso, fontesDoResumo, fraseAoVivo, fraseDoPasso, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
 
 test('fraseDoPasso: nova, legado e desconhecida', () => {
   assert.equal(fraseDoPasso('Olhando o GitHub'), 'Olhando o GitHub');
@@ -15,6 +15,9 @@ test('fraseDoPasso: nova, legado e desconhecida', () => {
   assert.equal(fraseDoPasso('Usando o navegador'), 'Usando o navegador');
   assert.equal(fraseDoPasso('Usando a skill rotina-trabalho'), 'Usando a skill rotina-trabalho');
   assert.equal(fraseDoPasso(undefined), 'Trabalhando');
+  // Ajudantes: abrir e esperar têm frase própria e não são fonte do resumo.
+  assert.equal(fraseDoPasso('Esperando as partes'), 'Esperando as partes');
+  assert.equal(fonteDoPasso('Esperando as partes'), null);
 });
 
 test('fonteDoPasso: fonte da frase, nova ou de legado', () => {
@@ -90,4 +93,31 @@ test('passoNaLista: frase amigável, e o nome antigo vira detalhe quando não ha
   assert.deepEqual(passoNaLista({ rotulo: 'Olhando o GitHub', ok: true }), { rotulo: 'Olhando o GitHub', ok: true });
   const texto = { texto: 'oi', ok: true };
   assert.equal(passoNaLista(texto), texto);
+});
+
+test('anoteiDoTurno: uma linha por preferência, só de passo que deu certo, e não repete a que o texto já traz', () => {
+  const passos = [{ rotulo: 'Anotando uma preferência', ok: true, anotei: 'prefere resposta curta' }, { rotulo: 'Anotando uma preferência', ok: true, anotei: 'prefere resposta curta' },
+    { rotulo: 'Anotando uma preferência', ok: false, anotei: 'não vale' }, { rotulo: 'Lendo as anotações', ok: true }];
+  assert.deepEqual(anoteiDoTurno({ texto: 'Feito.', passos }), ['prefere resposta curta']);
+  assert.deepEqual(anoteiDoTurno({ texto: 'Feito.\n\nAnotei: prefere resposta curta.', passos }), []);
+  assert.deepEqual(anoteiDoTurno({ texto: '_Anotei: outro jeito de dizer_', passos }), []);
+  assert.deepEqual(anoteiDoTurno({ texto: 'Não anotei nada.', passos: [] }), []);
+  assert.deepEqual(anoteiDoTurno({}), []);
+  assert.equal(fraseDoPasso('Anotando uma preferência'), 'Anotando uma preferência');
+  assert.equal(fonteDoPasso('Anotando uma preferência'), 'anotações');
+});
+
+test('modeloDoPasso: o modelo na frente da tarefa do ajudante, para destacar; só no passo de delegar', () => {
+  assert.deepEqual(modeloDoPasso({ rotulo: 'Delegando uma parte', detalhe: 'Haiku: Ler a pasta A' }), { modelo: 'Haiku', tarefa: 'Ler a pasta A' });
+  assert.deepEqual(modeloDoPasso({ rotulo: 'Delegando uma parte', detalhe: 'DeepSeek: Comparar: A e B' }), { modelo: 'DeepSeek', tarefa: 'Comparar: A e B' });
+  // Tarefa com dois-pontos e sem modelo conhecido não vira modelo.
+  assert.equal(modeloDoPasso({ rotulo: 'Delegando uma parte', detalhe: 'Leia: pasta A' }), null);
+  assert.equal(modeloDoPasso({ rotulo: 'Lendo arquivos', detalhe: 'Haiku: x' }), null);
+  assert.equal(modeloDoPasso({ rotulo: 'Delegando uma parte' }), null);
+});
+
+test('fraseDoPasso: "Perguntei ao <agente>" fica inteira e não conta como fonte', () => {
+  assert.equal(fraseDoPasso('Perguntei ao Desenvolvedor'), 'Perguntei ao Desenvolvedor');
+  assert.equal(fonteDoPasso('Perguntei ao Desenvolvedor'), null);
+  assert.equal(fraseDoPasso('Perguntando a um agente'), 'Perguntando a um agente');
 });

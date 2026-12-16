@@ -50,12 +50,55 @@ export default {
     // RULES, WORKSPACE e SKILLS no prompt: o OpenClaw não injeta esses nomes (ops/agente/contexto.mjs).
     const contexto = import(pathToFileURL(join(MOTOR, "ops", "agente", "contexto.mjs")).href);
     contexto.catch((erro) => api.logger?.error?.(`brain-tetos: contexto extra desligado, ops/agente/contexto.mjs não carregou: ${erro?.message}`));
+    // "Aprende com você": memória geral da pessoa (agente que não é a Revy) e, com a chave ligada, a instrução (ops/empresa/preferencias.mjs).
+    const preferencias = import(pathToFileURL(join(MOTOR, "ops", "empresa", "preferencias.mjs")).href);
+    preferencias.catch((erro) => api.logger?.error?.(`brain-tetos: preferências desligadas, ops/empresa/preferencias.mjs não carregou: ${erro?.message}`));
+    const preferenciasDoTurno = async (ctx) => { try { return (await preferencias).contextoDePreferencias(WORKSPACE, entradaDoCtx(ctx)); } catch { return ""; } };
     // No WhatsApp vai junto o pedido de narrar as etapas (ops/agente/progresso-zap.mjs, NOTA_NARRACAO).
     const notaNarracao = import(pathToFileURL(join(MOTOR, "ops", "agente", "progresso-zap.mjs")).href).then((m) => m.NOTA_NARRACAO).catch(() => "");
+    const quedas = import(pathToFileURL(join(MOTOR, "ops", "conexoes", "quedas.mjs")).href).catch(() => null);
+    const guia = import(pathToFileURL(join(MOTOR, "ops", "agente", "guia-tools.mjs")).href).catch(() => null);
+    // Por último, para o resto do prompt continuar em cache. Qualquer falha aqui: sem aviso.
+    const avisoDeQuedaDoTurno = async (ctx) => {
+      try {
+        const q = await quedas;
+        if (!q) return "";
+        return (await contexto).avisoDeQueda(q.integracoesFora(WORKSPACE), (await contexto).permissoesDoPerfil(ESTADO(), entradaDoCtx(ctx)).allow);
+      } catch { return ""; }
+    };
+    // Guardar como skill (ops/agente/oferta-skill.mjs): o cálculo ligado/delegada/rotina/pessoa fica num lugar só, para o
+    // prompt e o "sim" não divergirem. Devolve { canal, pessoa } ou null. A consulta de rotina vai ao banco, então só roda
+    // depois dos filtros baratos (módulo, formato da chave, jobId/trigger, delegação). Se ela falhar: "oferecer" trata como
+    // conversa (oferecer é inofensivo); "ligar" trata como rotina (nunca ligar o "sim" da skill numa rotina).
+    const oferta = import(pathToFileURL(join(MOTOR, "ops", "agente", "oferta-skill.mjs")).href).catch(() => null);
+    const contextoDaConversa = async (ctx, { emDuvida = "oferecer" } = {}) => {
+      try {
+        if (!(await cliente).moduloLigado("guardarSkill", WORKSPACE)) return null;
+        const o = await oferta, dl = await delegacao;
+        if (!o || !dl) return null;
+        if (!o.conversaComPessoa(ctx)) return null;
+        const delegada = !!dl.chaveDaSessao(WORKSPACE, String(ctx.agentId ?? ""), sessao(ctx));
+        let rotina;
+        try { rotina = !!(await (await aprovacao).vinculos.daSessao(sessao(ctx))); } catch { rotina = emDuvida === "ligar"; }
+        const canal = o.conversaComPessoa(ctx, { delegada, rotina });
+        if (!canal) return null;
+        const pessoa = pessoaDoCtx(await modulo("agente/agentes.mjs"), ctx);
+        // Reflexão, promoção e perfis de teste de skill (skills-*) não são pessoa: sem pessoa cadastrada, sem oferta.
+        if (pessoa === (await modulo("pessoas/pessoa-base.mjs")).PERFIL_REFLEXAO) return null;
+        if (!Object.hasOwn((await modulo("pessoas/pessoa.mjs")).lerPessoas(WORKSPACE), String(pessoa))) return null;
+        return { canal, pessoa };
+      } catch { return null; }
+    };
+    const regraDoTurno = async (ctx, ev) => {
+      // Cron, reflexão e promoção levam o PREAMBULO ("Não faça perguntas nem ofertas"): mesmo sem banco, ficam fora.
+      if (String(ev?.prompt ?? "").startsWith((await modulo("aprovacao/crons.mjs")).PREAMBULO)) return "";
+      const c = await contextoDaConversa(ctx);
+      return c ? (await oferta).regraDaOferta(c.pessoa) : "";
+    };
     api.on("before_prompt_build", async (ev, ctx) => {
       try {
         const doZap = /^agent:[^:]+:whatsapp:/.test(String(ctx?.sessionKey ?? "")) && !ctx?.jobId;
-        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), doZap ? await notaNarracao : ""].filter(Boolean).join("\n\n");
+        const texto = [(await contexto).contextoExtra(ctx?.workspaceDir), await regraDoTurno(ctx, ev), (await guia)?.guiaDoPerfil({ estado: ESTADO(), raiz: WORKSPACE, entrada: entradaDoCtx(ctx), chave: ctx?.sessionKey }) ?? "", doZap ? await notaNarracao : "", await preferenciasDoTurno(ctx), await avisoDeQuedaDoTurno(ctx)].filter(Boolean).join("\n\n");
         return texto ? { appendSystemContext: texto } : undefined;
       } catch { return undefined; }
     });
@@ -65,6 +108,12 @@ export default {
     // Passos ao vivo para o painel. Observar nunca pode quebrar o turno.
     const passos = import(pathToFileURL(join(MOTOR, "ops", "agente", "passos.mjs")).href).then((m) => ({ m }));
     passos.catch((erro) => api.logger?.error?.(`brain-tetos: passos desligados, ops/agente/passos.mjs não carregou: ${erro?.message}`));
+    // Para o rótulo "Perguntei ao <nome>": a delegação resolve o agente como a tool resolve (nome do registro, ou recusa).
+    const moduloDelegacao = import(pathToFileURL(join(MOTOR, "ops", "agente", "delegacao.mjs")).href).catch(() => null);
+    const opcoesDoPasso = async (ev, ctx, modelo) => {
+      const d = await moduloDelegacao, pessoa = /^brain_([a-z0-9-]+)__perguntar_ao_agente$/.exec(String(ev?.toolName ?? ""))?.[1];
+      return { modelo, ...(d && pessoa && { alvoDe: (pedido) => d.alvoDaDelegacao(WORKSPACE, pessoa, pedido) }) };
+    };
     const observa = (fn) => async (evento, ctx) => { try { const p = await passos; fn(p, evento ?? {}, ctx ?? {}); } catch { /* sem passos */ } return undefined; };
     const sessao = (ctx) => ctx.sessionId ?? ctx.sessionKey;
     const chave = (ctx) => ctx.sessionKey ?? sessao(ctx);
@@ -74,17 +123,43 @@ export default {
       ultimoRun.set(sessao(ctx), ctx.runId);
       gravar(p, ctx, { tipo: "inicio", run: ctx.runId ?? null });
     }));
-    api.on("before_tool_call", observa((p, ev, ctx) => gravar(p, ctx, p.m.eventoDeTool("inicio", ev))));
+    // O ctx do before_tool_call não traz o modelo; o do before_agent_reply traz (sonda do card 4). Vai no passo do ajudante.
+    const modeloDaSessao = new Map();
+    api.on("before_agent_reply", observa((p, ev, ctx) => { if (ctx.modelId) modeloDaSessao.set(sessao(ctx), ctx.modelId); }));
+    api.on("before_tool_call", async (ev, ctx) => { try { const p = await passos; gravar(p, ctx ?? {}, p.m.eventoDeTool("inicio", ev ?? {}, await opcoesDoPasso(ev, ctx, modeloDaSessao.get(sessao(ctx ?? {}))))); } catch { /* sem passos */ } return undefined; });
     // Nome do print/PDF do navegador sem pasta: devolve params que o OpenClaw junta aos da chamada.
     api.on("before_tool_call", async (ev) => { try { return (await passos).m.arquivoDoNavegador(ev ?? {}); } catch { return undefined; } });
     // perguntar_ao_agente: a chave da sessão real entra nos params (a tool só entrega a agente da própria pessoa).
     // Params devolvidos juntam aos da chamada; os outros ganchos devolvem só block ou undefined.
     api.on("before_tool_call", async (ev, ctx) => { try { return (await modulo("agente/delegacao.mjs")).paramsComChave(ev ?? {}, ctx ?? {}); } catch { return undefined; } });
-    api.on("after_tool_call", observa((p, ev, ctx) => {
-      gravar(p, ctx, p.m.eventoDeTool("fim", ev));
-      const print = p.m.eventoDePrint(ev);
-      if (print) gravar(p, ctx, print);
-    }));
+    // aprender: a entrada (de que agente é a anotação) vem do contexto, nunca do modelo. Sem o gancho a tool é barrada, não adivinhada.
+    api.on("before_tool_call", async (ev, ctx) => {
+      try { return (await modulo("empresa/preferencias.mjs")).paramsComEntrada(ev ?? {}, ctx ?? {}); } catch {
+        return /^brain_[a-z0-9-]+__aprender$/.test(String(ev?.toolName ?? "")) ? { block: true, blockReason: "Não consegui identificar o agente desta conversa, então não anotei." } : undefined;
+      }
+    });
+    // propor_skill: a conversa de onde a proposta nasceu vem do contexto, nunca do modelo. Fora de conversa com a pessoa
+    // (módulo desligado, rotina, delegação, job, outro canal) vai `conversa: null`, porque params omitidos não apagam os do modelo.
+    // Na dúvida sobre rotina o contexto não liga (emDuvida: "ligar" trata como rotina).
+    api.on("before_tool_call", async (ev, ctx) => {
+      // Mesmo nome que PROPOR_SKILL_RE de skill-na-conversa.mjs (propor_skill e recusou_skill). Fica aqui, antes do import,
+      // para que um import quebrado nunca ponha nulos nos params das outras tools.
+      if (!/^brain_[a-z0-9-]+__(?:propor_skill|recusou_skill)$/.test(String(ev?.toolName ?? ""))) return undefined;
+      try {
+        const sk = await modulo("empresa/skill-na-conversa.mjs");
+        const c = await contextoDaConversa(ctx ?? {}, { emDuvida: "ligar" });
+        return sk.paramsComConversa(ev, ctx ?? {}, { ligado: !!c, delegada: false, rotina: false });
+      } catch { return { params: { ...(ev?.params ?? {}), conversa: null, sessao: null } }; }
+    });
+    api.on("after_tool_call", async (ev, ctx) => {
+      try {
+        const p = await passos, c = ctx ?? {};
+        gravar(p, c, p.m.eventoDeTool("fim", ev ?? {}, await opcoesDoPasso(ev, c, modeloDaSessao.get(sessao(c)))));
+        const print = p.m.eventoDePrint(ev ?? {});
+        if (print) gravar(p, c, print);
+      } catch { /* sem passos */ }
+      return undefined;
+    });
     api.on("llm_output", observa((p, ev, ctx) => {
       const texto = p.m.pensamentoDe(ev.lastAssistant);
       if (texto) gravar(p, ctx, { tipo: "pensamento", texto });
@@ -120,10 +195,10 @@ export default {
 
     // Para o agente delegado: de onde veio a conversa da Revy (ops/agente/delegacao.mjs). Sem o módulo, o pedido segue como painel.
     const delegacao = modulo("agente/delegacao.mjs").catch(() => null);
-    const aprovacao = Promise.all([modulo("aprovacao/aprovacao.mjs"), modulo("comum/banco.mjs"), modulo("aprovacao/rotinas.mjs"), modulo("aprovacao/crons.mjs"), modulo("pessoas/pessoa.mjs"), modulo("operacao/push.mjs"), modulo("empresa/sinais.mjs"), modulo("empresa/aprendizado.mjs"), modulo("empresa/brain.mjs"), modulo("skills/scripts-execucao.mjs"), modulo("agente/agentes.mjs")])
-      .then(([a, b, r, c, p, push, s, ap, br, se, ag]) => {
+    const aprovacao = Promise.all([modulo("aprovacao/aprovacao.mjs"), modulo("comum/banco.mjs"), modulo("aprovacao/rotinas.mjs"), modulo("aprovacao/crons.mjs"), modulo("pessoas/pessoa.mjs"), modulo("operacao/push.mjs"), modulo("empresa/sinais.mjs"), modulo("empresa/aprendizado.mjs"), modulo("empresa/brain.mjs"), modulo("skills/scripts-execucao.mjs"), modulo("agente/agentes.mjs"), modulo("agente/ajudantes.mjs")])
+      .then(([a, b, r, c, p, push, s, ap, br, se, ag, aj]) => {
         const abrir = b.bancoPreguicoso({ raiz: WORKSPACE, motor: MOTOR });
-        return { ...a, rotinas: r, lerCrons: c.lerCrons, lerPessoas: p.lerPessoas, lerAgentes: ag.lerAgentes, registro: a.registroNoBanco(abrir), vinculos: r.vinculosNoBanco(abrir), push: push.criarPush({ raiz: WORKSPACE, abrirBanco: abrir }), sinais: s.sinaisNoBanco(abrir), aprendizado: ap, brain: br, scripts: se, pessoaDe: (ctx) => pessoaDoCtx(ag, ctx), entradaDe: entradaDoCtx };
+        return { ...a, ajudantes: aj, rotinas: r, lerCrons: c.lerCrons, lerPessoas: p.lerPessoas, lerAgentes: ag.lerAgentes, registro: a.registroNoBanco(abrir), vinculos: r.vinculosNoBanco(abrir), push: push.criarPush({ raiz: WORKSPACE, abrirBanco: abrir }), sinais: s.sinaisNoBanco(abrir), aprendizado: ap, brain: br, scripts: se, pessoaDe: (ctx) => pessoaDoCtx(ag, ctx), entradaDe: entradaDoCtx };
       });
     // Pedido novo também vai por push para quem está sem o painel aberto (ops/operacao/push.mjs). Falhar aqui não muda a decisão.
     // Pedido de colaborador ou de um agente delegado: a conversa dele o dono não abre, então o aviso leva à Equipe (a página inicial), onde ele decide.
@@ -158,9 +233,25 @@ export default {
     // A troca vai no reply_payload_sending: o message_sending não roda na resposta do agente (teste de 24 out).
     const troca = modulo("aprovacao/troca.mjs").then((m) => m.troca);
     troca.catch((erro) => api.logger?.error?.(`brain-tetos: troca da pergunta desligada, ops/aprovacao/troca.mjs não carregou: ${erro?.message}`));
+    // Uma por processo, como a troca: o gancho que vê a oferta e o que lê o "sim" podem cair em registros diferentes.
+    const ofertasVistas = (globalThis[Symbol.for("brain.oferta-vista")] ??= new Map());
+    // Skills cujo resumo chegou à pessoa (ou foi mostrado pelo "sim") e os resumos que esperam a troca. Também uma por processo.
+    const skillsVistas = (globalThis[Symbol.for("brain.skills-vistas")] ??= new Set());
+    const resumosEmTroca = (globalThis[Symbol.for("brain.resumos-em-troca")] ??= new Map());
     api.on("reply_payload_sending", async (ev = {}, ctx = {}) => {
       try {
         const texto = (await troca).tirar({ sessao: ev.sessionKey ?? ctx.sessionKey, numeros: [ctx.conversationId, ctx.senderId], kind: ev.kind });
+        // Última fala do bot foi a oferta de guardar como skill (e não uma pergunta de aprovação): o próximo "sim" é dela.
+        // Só no Telegram direto: o painel não passa pelo before_agent_reply e a marca nunca sairia do mapa.
+        const sessaoDaOferta = ev.sessionKey ?? ctx.sessionKey;
+        if (!texto && ev.kind === "final" && sessaoDaOferta && /^agent:[^:]+:telegram:direct:/.test(String(sessaoDaOferta)) && (await guardarSkillLigado())) {
+          if ((await modulo("agente/oferta-skill.mjs")).OFERTA_RE.test(String(ev.payload?.text ?? ""))) ofertasVistas.set(sessaoDaOferta, Date.now());
+        }
+        // O resumo de uma skill só conta como visto quando a troca o levou na resposta.
+        if (texto && ev.kind === "final") for (const [id, r] of resumosEmTroca) {
+          if (texto.includes(r.resumo)) { skillsVistas.add(id); resumosEmTroca.delete(id); }
+          else if (Date.now() - r.em > 5 * 60 * 1000) resumosEmTroca.delete(id);
+        }
         return texto ? { payload: { ...ev.payload, text: texto } } : undefined;
       } catch { return undefined; }
     });
@@ -178,7 +269,11 @@ export default {
       try {
         // brain__rodar com script de nível 3 ainda não liberado pede "sim"; níveis 1 e 2 passam.
         const simRodar = a.ehRodar(ev.toolName) ? a.scripts.simDoScript(WORKSPACE, ev.params?.skill, ev.params?.acao, ev.params?.entrada) : null;
-        if (!simRodar && !a.precisaDeSim(ev.toolName, ev.params)) return undefined;
+        const sim = simRodar ?? a.precisaDeSim(ev.toolName, ev.params);
+        if (!sim) return undefined;
+        // Ajudante não tem conversa para o cartão: barra antes do registro, sem pedido nem aviso; quem chamou pede o "sim".
+        const doAjudante = a.ajudantes.decidir({ tool: ev.toolName, sessao: { chave: ctx.sessionKey }, sim: { titulo: a.acaoDoTitulo(sim.titulo) } });
+        if (!doAjudante.ok) { marcarBarrado(ctx, ev); return { block: true, blockReason: doAjudante.motivo }; }
         const vinculo = await a.vinculos.daSessao(sessao(ctx));
         if (vinculo) return await naRotina(a, vinculo, ev, ctx);
         if (semPessoa(ctx)) { marcarBarrado(ctx, ev); return { block: true, blockReason: "Rotina automática não faz ação com efeito (enviar, clicar em confirmar, criar, apagar): não há quem aprove. Registre o que faria e pare." }; }
@@ -189,6 +284,7 @@ export default {
         const dl = await delegacao;
         // `lerAgentes` é lida só quando o aviso ao dono precisa do nome do agente: arquivo quebrado não barra o pedido.
         const r = await a.avaliarChamada(a.registro, { entrada: a.entradaDe(ctx), pessoas: a.lerPessoas(WORKSPACE), lerAgentes: () => a.lerAgentes(WORKSPACE), raiz: WORKSPACE, chaveDaSessao: dl?.chaveDaSessao, destinoDaChave: dl?.destinoDaChave, chamada: { chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, sim: simRodar } });
+        if (r.recusa) { marcarBarrado(ctx, ev); return { block: true, blockReason: r.recusa }; }
         const aprovador = r.aprovador;
         if (r.passa) { if (simRodar && r.id) a.scripts.contarScript(WORKSPACE, ev.params.skill, ev.params.acao); return undefined; }
         // O cartão do painel vem junto dos passos do turno; a cada novo bloqueio ele aparece de novo.
@@ -229,6 +325,50 @@ export default {
         return { block: true, blockReason: "Não consegui registrar o pedido de aprovação, então a ação não foi feita." };
       }
     });
+    // propor_skill no Telegram: o resumo da proposta recém-criada vira a resposta final do agente (mesma troca da pergunta de
+    // aprovação), para a pessoa ver os passos e dizer "sim" ali. Só proposta desta conversa, de menos de 2 min, com o módulo ligado.
+    api.on("after_tool_call", async (ev = {}, ctx = {}) => {
+      try {
+        if (!/^brain_[a-z0-9-]+__propor_skill$/.test(String(ev.toolName ?? "")) || ev.error) return undefined;
+        if (canalDe(ctx) !== "telegram" || semPessoa(ctx) || !(await guardarSkillLigado())) return undefined;
+        const chat = daChave(ctx)?.[2];
+        if (!chat) return undefined;
+        const a = await aprovacao, sk = await modulo("empresa/skill-na-conversa.mjs"), br = await modulo("empresa/brain.mjs");
+        const pessoa = a.pessoaDe(ctx);
+        const p = (await br.filaDe(WORKSPACE).daConversa({ conversa: chave(ctx) }))
+          .filter((x) => x.tipo === "skill" && x.estado === "pendente" && x.conversa === chave(ctx) && x.pessoa === pessoa && Date.now() - Date.parse(x.criadaEm) < 2 * 60 * 1000).at(-1);
+        if (!p) return undefined;
+        const resumo = sk.resumoDaSkill(p, { podeAprovar: br.ehDono(WORKSPACE, pessoa) });
+        (await troca).guardar(chave(ctx), chat, resumo, { resumo: true });
+        // A troca guarda um resumo por conversa: o de antes (de outra skill) não vai mais sair.
+        for (const [id, r] of resumosEmTroca) if (r.chave === chave(ctx)) resumosEmTroca.delete(id);
+        resumosEmTroca.set(p.id, { chave: chave(ctx), resumo, em: Date.now() });
+      } catch { /* sem o resumo, sai o texto do agente */ }
+      return undefined;
+    });
+    // Ajudantes (regra em ops/agente/ajudantes.mjs): abrir e esperar só na conversa do painel, com modulos.subagentes.
+    // Painel, rotina do timer e delegação têm a mesma forma de chave: o vínculo de rotina (banco) e o arquivo da
+    // delegação separam. Sem conseguir conferir, barra.
+    const cliente = modulo("comum/cliente.mjs");
+    api.on("before_tool_call", async (ev = {}, ctx = {}) => {
+      // Os nomes ficam aqui (e não em TOOLS_DE_AJUDANTE) para barrar mesmo quando a regra não carrega.
+      if (!/^(sessions_spawn|agents_wait)$/.test(String(ev.toolName ?? ""))) return undefined;
+      const barrar = (motivo) => { marcarBarrado(ctx, ev); return { block: true, blockReason: motivo }; };
+      try {
+        const a = await aprovacao, dl = await delegacao;
+        if (!dl) throw new Error("ops/agente/delegacao.mjs não carregou");
+        const base = { ligado: (await cliente).moduloLigado("subagentes", WORKSPACE), tool: ev.toolName, params: ev.params };
+        const s = { chave: ctx.sessionKey, jobId: ctx.jobId, gatilho: ctx.trigger, delegada: !!dl.chaveDaSessao(WORKSPACE, String(ctx.agentId ?? ""), sessao(ctx)) };
+        const antes = a.ajudantes.decidir({ ...base, sessao: s });
+        if (!antes.ok) return barrar(antes.motivo);
+        // O banco só é consultado quando o resto já deixou.
+        const d = a.ajudantes.decidir({ ...base, sessao: { ...s, rotina: !!(await a.vinculos.daSessao(sessao(ctx))) } });
+        return d.ok ? undefined : barrar(d.motivo);
+      } catch (erro) {
+        api.logger?.warn?.(`brain-tetos: ajudante barrado, não deu para conferir a conversa: ${erro?.message}`);
+        return barrar("Não consegui conferir se esta conversa é do painel, então não abri o ajudante.");
+      }
+    });
     // Ação com efeito numa rotina. Na lista aprovada passa; fora dela é pulada sem abrir pedido (o timer
     // pergunta no fim se a pessoa quer liberar); arriscada nas primeiras execuções pede o "sim" da pessoa
     // dona da rotina, pelo Telegram e pelo sino, e o timer retoma a rotina depois do "sim".
@@ -256,6 +396,7 @@ export default {
         }
       }
       const r = await a.conferir(a.registro, { agente: a.entradaDe(ctx), chave: chave(ctx), sessao: sessao(ctx), toolName: ev.toolName, params: ev.params, canal, destino, cron: cron.id });
+      if (r.recusa) { marcarBarrado(ctx, ev); return { block: true, blockReason: r.recusa }; }
       if (r.passa) { a.rotinas.contarArriscada(WORKSPACE, cron.id, ev.toolName, ev.params); return undefined; }
       await a.vinculos.aguardar(vinculo.sessao, r.aprovacao.id);
       if (r.nova) avisarPorPush(a, cron.pessoa, r.aprovacao);
@@ -280,13 +421,18 @@ export default {
         try { agentes = a.lerAgentes(WORKSPACE); } catch { /* sem nomes: vale o id */ }
         partes.push(nota, await a.notaDosPedidosDelegados(a.registro, a.entradaDe(ctx), chave(ctx), Date.now(), agentes));
       } catch { /* sem as notas de pedido, a do canal ainda vale */ }
-      // Quem fala com o Desenvolvedor no Telegram: card, spec e PR são feitos no painel (ops/agente/nota-do-canal.mjs).
+      // No Telegram: escolha por número feita no "Qual?" (a nota vale uma vez), a nota do Desenvolvedor e a proposta de skill esperando o "sim" desta conversa.
       if (canal === "telegram") {
+        try { partes.push((await modulo("aprovacao/escolha-do-sim.mjs")).escolhas().nota(chave(ctx))); } catch { /* sem a nota da escolha */ }
+        // Quem fala com o Desenvolvedor no Telegram: card, spec e PR são feitos no painel (ops/agente/nota-do-canal.mjs).
         try {
           const entrada = String(entradaDoCtx(ctx) ?? ""), id = entrada.includes("--") ? entrada.slice(entrada.indexOf("--") + 2) : "";
           const [{ lerAgentes }, { notaDoDesenvolvedor }] = await Promise.all([modulo("agente/agentes.mjs"), modulo("agente/nota-do-canal.mjs")]);
           if (id) partes.push(notaDoDesenvolvedor({ agente: lerAgentes(WORKSPACE)[id], id, dominio: process.env.PAINEL_DOMINIO }));
         } catch { /* sem a nota, o resto segue */ }
+        try {
+          if (await guardarSkillLigado()) partes.push((await modulo("empresa/skill-na-conversa.mjs")).notaDasSkills(await skillsPendentes(await aprovacao, ctx), { vista: (id) => skillsVistas.has(id) }));
+        } catch { /* sem a nota das skills */ }
       }
       const texto = partes.filter(Boolean).join("\n\n");
       return texto ? { appendSystemContext: texto } : undefined;
@@ -294,17 +440,51 @@ export default {
     // "sim"/"não" de quem pediu, no Telegram: decide o pedido mais recente desta conversa antes de o
     // modelo ler a mensagem. O modelo vê o "sim" e refaz a chamada; o "não", e pergunta o que mudar.
     // Sem pedido na conversa, vale para o pedido de rotina mais recente da pessoa (o primeiro "sim" vale).
+    // O fluxo mora em ops/aprovacao/sim-no-canal.mjs (o mesmo da branch de guardar como skill); aqui só se montam as
+    // fontes, a cada mensagem (aprovacao.mjs decidirPeloTexto). No Telegram, com o módulo rotinasEvento ligado, entra a
+    // fonte do review: "manda" o decide e, com mais de um pedido, o bot pergunta qual (ops/aprovacao/escolha-do-sim.mjs).
+    // Com o módulo guardarSkill ligado o mesmo "sim" também decide a proposta de skill da conversa. Módulo desligado:
+    // só a fonte de aprovações, que decide o pedido mais recente da conversa como sempre.
+    const rotinasEventoLigado = async () => { try { return (await cliente).moduloLigado("rotinasEvento", WORKSPACE) === true; } catch { return false; } };
+    const guardarSkillLigado = async () => { try { return (await cliente).moduloLigado("guardarSkill", WORKSPACE) === true; } catch { return false; } };
+    // Propostas de skill pendentes desta conversa para o dono (as mesmas que a fonte do "sim" listaria).
+    const skillsPendentes = async (a, ctx) => {
+      const [sk, br] = await Promise.all([modulo("empresa/skill-na-conversa.mjs"), modulo("empresa/brain.mjs")]);
+      const ids = new Set((await sk.fonteDeSkills({ raiz: WORKSPACE, entrada: a.entradaDe(ctx), chave: chave(ctx) }).candidatos()).map((c) => c.id));
+      if (!ids.size) return [];
+      return (await br.filaDe(WORKSPACE).daConversa({ conversa: chave(ctx) })).filter((p) => ids.has(p.id));
+    };
     api.on("before_agent_reply", async (ev = {}, ctx = {}) => {
       try {
         const canal = canalDe(ctx);
-        if (!doMensageiro(canal)) return undefined;
-        const a = await aprovacao, decisao = a.respostaDeTexto(ev.cleanedBody);
-        if (!decisao) return canal === "telegram" ? await respostaDaColheita(a, ev, ctx) : undefined;
-        const alvo = await a.alvoDoSim(a.registro, a.entradaDe(ctx), chave(ctx));
-        if (!alvo) return undefined;
-        const d = await a.decidir(a.registro, { id: alvo.id, agente: a.entradaDe(ctx), decisao });
-        if (d.aprovacao?.estado === "recusado") a.sinais.registrar({ pessoa: a.pessoaDe(ctx), tipo: "recusa_sim", conversa: d.aprovacao.sessao ?? null, detalhe: { titulo: d.aprovacao.titulo, onde: d.aprovacao.onde, tool: d.aprovacao.tool, canal } }).catch(() => {});
-        if (d.aprovacao?.estado === "aceito" && d.aprovacao.tipo === "liberar") a.rotinas.liberarAcao(WORKSPACE, d.aprovacao.cron, d.aprovacao.tool);
+        if (!doMensageiro(canal) || semPessoa(ctx)) return undefined;
+        const a = await aprovacao;
+        const telegramComSkill = canal === "telegram" && await guardarSkillLigado();
+        const [esc, sim, sk] = await Promise.all([modulo("aprovacao/escolha-do-sim.mjs"), modulo("aprovacao/sim-no-canal.mjs"), telegramComSkill ? modulo("empresa/skill-na-conversa.mjs") : null]);
+        // O "sim" pela fonte tem o mesmo efeito do "sim" de antes: registra a recusa e libera a ação da rotina.
+        const aoDecidir = async (d) => {
+          if (d.erro) return; // corrida: já decidido por outro caminho
+          if (d.aprovacao?.estado === "recusado") a.sinais.registrar({ pessoa: a.pessoaDe(ctx), tipo: "recusa_sim", conversa: d.aprovacao.sessao ?? null, detalhe: { titulo: d.aprovacao.titulo, onde: d.aprovacao.onde, tool: d.aprovacao.tool, canal } }).catch(() => {});
+          if (d.aprovacao?.estado === "aceito" && d.aprovacao.tipo === "liberar") a.rotinas.liberarAcao(WORKSPACE, d.aprovacao.cron, d.aprovacao.tool);
+        };
+        const review = canal === "telegram" && await rotinasEventoLigado();
+        const { decisao, fontes, responder } = a.decidirPeloTexto(a.registro, { agente: a.entradaDe(ctx), chave: chave(ctx), texto: ev.cleanedBody, escolhas: esc.escolhas(), aoDecidir, review });
+        // Com o módulo ligado, o "sim" logo depois da oferta de skill não aprova pedido que já esperava antes dela
+        // (a oferta é a pergunta mais recente). A marca vale para uma mensagem só e por 30 min.
+        const vista = ofertasVistas.get(chave(ctx));
+        ofertasVistas.delete(chave(ctx));
+        const daOferta = telegramComSkill && vista && Date.now() - vista < 30 * 60 * 1000 ? vista : null;
+        // "envia" (palavra do review) não pode aceitar sozinho a oferta de skill: a fonte de skills só vê candidatos em "sim"/"não".
+        if (telegramComSkill) {
+          const f = sk.fonteDeSkills({ raiz: WORKSPACE, entrada: a.entradaDe(ctx), chave: chave(ctx), vista: (id) => skillsVistas.has(id), marcarVista: (id) => skillsVistas.add(id) });
+          fontes.push({ ...f, candidatos: async () => (a.respostaDeTexto(ev.cleanedBody) ? f.candidatos() : []) });
+        }
+        return await sim.tratarMensagem({
+          canal, texto: ev.cleanedBody, decisao, chave: chave(ctx), fontes, escolhas: esc.escolhas(), responder, desde: daOferta,
+          pedeTextoInteiro: telegramComSkill ? sk.pedeTextoInteiro : undefined,
+          textoDaSkill: telegramComSkill ? async () => { const p = (await skillsPendentes(a, ctx)).at(-1); return p ? sk.textoInteiro(p) : null; } : null,
+          colheita: () => respostaDaColheita(a, ev, ctx),
+        });
       } catch (erro) { api.logger?.warn?.(`brain-tetos: resposta de aprovação não foi lida: ${erro?.message}`); }
       return undefined;
     });

@@ -472,7 +472,7 @@ test("conferirPermissoes com pessoas ligado não regera quando nada mudou", asyn
   mkdirSync(join(raiz, "config"), { recursive: true });
   writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { pessoas: true } }));
   const AGORA = Date.parse("2026-10-19T15:00:00Z");
-  writeFileSync(join(estado, "openclaw.json"), JSON.stringify(montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, AGORA, false, false, {}, [], { pessoas: true })));
+  writeFileSync(join(estado, "openclaw.json"), JSON.stringify(montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, AGORA, false, {}, [], { pessoas: true })));
   const r = await conferirPermissoes(raiz, { estado, regenerar: async () => { throw new Error("não devia regerar"); } })(AGORA);
   assert.equal(r.regenerada, false);
 });
@@ -940,7 +940,7 @@ test("permissões: o bot do agente vem do arquivo .env; config em uso que já te
   escrever(raiz, relativo.agentes, JSON.stringify({ agentes: { financas: { ...agente, telegram: { usuario: "financas_k3f9_bot", id: 777 } } } }));
   writeFileSync(join(raiz, ".env"), "TELEGRAM_BOT_TOKEN_FINANCAS=123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n");
   const AGORA = Date.parse("2026-12-11T15:00:00Z");
-  const emUso = montarConfig(lerPessoas(raiz), {}, undefined, {}, AGORA, false, false, {}, [], { telegramAgentes: true }, undefined, true, agentesParaConfig(raiz), [], ["financas"]);
+  const emUso = montarConfig(lerPessoas(raiz), {}, undefined, {}, AGORA, false, {}, [], { telegramAgentes: true }, undefined, true, agentesParaConfig(raiz), [], ["financas"]);
   assert.ok(emUso.channels.telegram.accounts["agente-financas"]);
   writeFileSync(join(estado, "openclaw.json"), JSON.stringify(emUso));
   const rodar = () => conferirPermissoes(raiz, { estado, regenerar: async () => { throw new Error("não devia regerar"); } })(AGORA);
@@ -953,4 +953,45 @@ test("permissões: o bot do agente vem do arquivo .env; config em uso que já te
   assert.equal(erros.length, 1);
   assert.match(erros[0].frase, /vendas/);
   assert.ok(!JSON.stringify(erros).includes("AAAAAAAAAA"));
+});
+
+test("rodada: o passo rotinas-evento roda na rápida, só com o módulo ligado, e não na lenta", async () => {
+  const { rodada } = await import("./timer.mjs");
+  const pc = mkdtempSync(join(tmpdir(), "timer-evento-"));
+  execFileSync("git", ["init", "-q", pc]);
+  const chamadas = [];
+  const espiao = async (agora) => { chamadas.push(agora); };
+  const base = { historico: undefined, sessoes: undefined, busca: async () => {}, limpeza: undefined, rotinas: undefined, permissoes: undefined, delegacoes: undefined, vencidos: undefined, rotinasEvento: espiao };
+  await rodada({ raiz: pc, agora: 5, parte: "rapida", ...base });
+  assert.deepEqual(chamadas, [], "módulo desligado");
+  mkdirSync(join(pc, "config"), { recursive: true });
+  writeFileSync(join(pc, "config", "cliente.json"), JSON.stringify({ modulos: { rotinasEvento: true } }));
+  await rodada({ raiz: pc, agora: 6, parte: "lenta", ...base });
+  assert.deepEqual(chamadas, []);
+  await rodada({ raiz: pc, agora: 7, parte: "rapida", ...base });
+  assert.deepEqual(chamadas, [7]);
+  const falha = await rodada({ raiz: pc, agora: 8, parte: "rapida", ...base, rotinasEvento: async () => { throw new Error("fonte"); } });
+  assert.ok(falha.alertas.some((a) => /rotinas-evento: fonte/.test(a.detalhe)));
+});
+
+test("timer: reviews-enviar na rápida, reviews-vigia na lenta, só com o módulo", async () => {
+  const pc = mkdtempSync(join(tmpdir(), "timer-reviews-"));
+  execFileSync("git", ["init", "-q", pc]);
+  const chamadas = [];
+  const espiaoEnviar = async (agora) => { chamadas.push(["enviar", agora]); };
+  const espiaoVigia = async (agora) => { chamadas.push(["vigia", agora]); };
+  const base = { historico: undefined, sessoes: undefined, busca: async () => {}, limpeza: undefined, rotinas: undefined, permissoes: undefined, delegacoes: undefined, vencidos: undefined, rotinasEvento: async () => {}, reviewsEnviar: espiaoEnviar, reviewsVigia: espiaoVigia };
+  await rodada({ raiz: pc, agora: 5, parte: "rapida", ...base });
+  await rodada({ raiz: pc, agora: 6, parte: "lenta", ...base });
+  assert.deepEqual(chamadas, [], "módulo desligado");
+  mkdirSync(join(pc, "config"), { recursive: true });
+  writeFileSync(join(pc, "config", "cliente.json"), JSON.stringify({ modulos: { rotinasEvento: true } }));
+  await rodada({ raiz: pc, agora: 7, parte: "rapida", ...base });
+  assert.deepEqual(chamadas, [["enviar", 7]]);
+  await rodada({ raiz: pc, agora: 8, parte: "lenta", ...base });
+  assert.deepEqual(chamadas, [["enviar", 7], ["vigia", 8]]);
+  const falha = await rodada({ raiz: pc, agora: 9, parte: "rapida", ...base, reviewsEnviar: async () => { throw new Error("envio"); } });
+  assert.ok(falha.alertas.some((a) => /reviews-enviar: envio/.test(a.detalhe)));
+  const falhaVigia = await rodada({ raiz: pc, agora: 10, parte: "lenta", ...base, reviewsVigia: async () => { throw new Error("vigia"); } });
+  assert.ok(falhaVigia.alertas.some((a) => /reviews-vigia: vigia/.test(a.detalhe)));
 });

@@ -1,0 +1,154 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+// sw-cache.js é script clássico (o sw.js o carrega por importScripts): roda num contexto com um `self` de mentira.
+const ORIGEM = 'https://painel.teste';
+function carregar() {
+  const self = {};
+  runInNewContext(readFileSync(new URL('./sw-cache.js', import.meta.url), 'utf8'), { self, URL });
+  return self.painelCache;
+}
+const pc = carregar();
+
+// Cache Storage de mentira: nome -> (url -> Response).
+function cachesFalsos() {
+  const todos = new Map();
+  const chave = (r) => (typeof r === 'string' ? r : r.url);
+  const abrir = (nome) => {
+    if (!todos.has(nome)) todos.set(nome, new Map());
+    const m = todos.get(nome);
+    return {
+      match: async (r) => m.get(chave(r))?.clone(),
+      put: async (r, resp) => { m.set(chave(r), resp); },
+      delete: async (r) => m.delete(chave(r)),
+      keys: async () => [...m.keys()].map((url) => ({ url })),
+    };
+  };
+  return {
+    todos,
+    open: async (nome) => abrir(nome),
+    keys: async () => [...todos.keys()],
+    delete: async (nome) => todos.delete(nome),
+    has: async (nome) => todos.has(nome),
+    urls: (nome) => [...(todos.get(nome)?.keys() ?? [])],
+  };
+}
+const pedido = (caminho, { mode = 'cors', method = 'GET' } = {}) => ({ url: ORIGEM + caminho, mode, method });
+const resposta = (corpo, { status = 200, tipo = 'basic', cacheControl = 'no-store', redirected = false } = {}) => {
+  const r = new Response(corpo, { status, headers: { 'cache-control': cacheControl } });
+  Object.defineProperty(r, 'type', { value: tipo });
+  Object.defineProperty(r, 'redirected', { value: redirected });
+  return r;
+};
+const redirecionamento = () => { const r = new Response(null, { status: 200 }); Object.defineProperties(r, { type: { value: 'opaqueredirect' }, status: { value: 0 } }); return r; };
+// Roda `responder` e espera também o que ele deixou para depois (o waitUntil).
+async function responder(p, caches, fetch) {
+  const depois = [];
+  const r = await pc.responder(p, { caches, fetch, origem: ORIGEM, depois: (x) => depois.push(x) });
+  await Promise.all(depois);
+  return r;
+}
+
+test('a lista de páginas do service worker é a do servidor', async () => {
+  const { PAGINAS } = await import('../servidor/server.mjs');
+  assert.deepEqual([...pc.PAGINAS].sort(), Object.keys(PAGINAS).sort());
+});
+
+test('só página do painel, arquivo com ?v= e entrar/sair passam pelo service worker; API, POST e outro site não', () => {
+  const t = (c, o) => pc.tipo(pedido(c, o), ORIGEM);
+  assert.equal(t('/', { mode: 'navigate' }), 'pagina');
+  assert.equal(t('/agente?id=revy', { mode: 'navigate' }), 'pagina');
+  assert.equal(t('/card/1/prints', { mode: 'navigate' }), null);
+  assert.equal(t('/canal-whatsapp', { mode: 'navigate' }), null);
+  assert.equal(t('/entrar', { mode: 'navigate' }), 'saida');
+  assert.equal(t('/sair', { mode: 'navigate', method: 'POST' }), 'saida');
+  assert.equal(t('/entrar', { mode: 'navigate', method: 'POST' }), 'saida');
+  assert.equal(t('/'), null, 'fetch da página (não navegação) passa direto');
+  assert.equal(t('/equipe.js?v=0123456789ab'), 'arquivo');
+  assert.equal(t('/personagens/revy.png'), null, 'imagem sem ?v= fica com o cache do navegador');
+  assert.equal(t('/api/agentes'), null);
+  assert.equal(t('/api/canal-whatsapp/qr?v=1'), null);
+  assert.equal(t('/api/perfil/foto?pessoa=a&v=0123456789ab'), null);
+  assert.equal(t('/sw-cache.js?v=0123456789ab'), 'arquivo');
+  assert.equal(t('/equipe.js?v=0123456789ab', { method: 'POST' }), null);
+  assert.equal(pc.tipo({ url: 'https://outro.site/x.js?v=0123456789ab', mode: 'cors', method: 'GET' }, ORIGEM), null);
+});
+
+test('página: a primeira vem da rede e fica guardada; a segunda abre do guardado e a nova entra por trás', async () => {
+  const caches = cachesFalsos();
+  let versao = 1;
+  const fetch = async () => resposta(`<p>versão ${versao}</p>`);
+  const p = pedido('/', { mode: 'navigate' });
+  assert.equal(await (await responder(p, caches, fetch)).text(), '<p>versão 1</p>');
+  assert.deepEqual(caches.urls(pc.PAGINAS_CACHE), [ORIGEM + '/']);
+  versao = 2;
+  assert.equal(await (await responder(p, caches, fetch)).text(), '<p>versão 1</p>', 'abre o guardado');
+  assert.equal(await (await responder(p, caches, fetch)).text(), '<p>versão 2</p>', 'o novo chegou por trás');
+  // Sem rede, o guardado abre.
+  assert.equal(await (await responder(p, caches, async () => { throw new TypeError('sem rede'); })).text(), '<p>versão 2</p>');
+});
+
+test('página: 302 (sessão acabou), 401 e 403 nunca ficam guardados e apagam páginas e dados; os arquivos ficam', async () => {
+  const casos = [[redirecionamento, true], [() => resposta('x', { status: 401 }), true], [() => resposta('x', { status: 403 }), true], [() => resposta('x', { status: 500 }), false], [() => resposta('x', { redirected: true }), false]];
+  for (const [ruim, apaga] of casos) {
+    const caches = cachesFalsos();
+    await (await caches.open(`${pc.DADOS}abc`)).put('/api/agentes', new Response('{}'));
+    await (await caches.open(pc.ARQUIVOS)).put(ORIGEM + '/a.js?v=0123456789ab', new Response('a'));
+    await (await caches.open(pc.PAGINAS_CACHE)).put(ORIGEM + '/memoria', new Response('velha'));
+    await responder(pedido('/conexoes', { mode: 'navigate' }), caches, async () => ruim());
+    assert.equal(caches.urls(pc.PAGINAS_CACHE).includes(ORIGEM + '/conexoes'), false, 'não guardou');
+    if (!apaga) { assert.equal(await caches.has(`${pc.DADOS}abc`), true, 'erro do servidor ou 200 redirecionado: só não guarda'); continue; }
+    assert.equal(await caches.has(`${pc.DADOS}abc`), false, 'dados apagados');
+    assert.equal(caches.urls(pc.PAGINAS_CACHE).length, 0, 'páginas apagadas');
+    assert.equal(caches.urls(pc.ARQUIVOS).length, 1, 'arquivos ficam');
+  }
+});
+
+test('arquivo com ?v=: guardado para sempre se o servidor mandou guardar; versão velha não entra; até três versões por arquivo', async () => {
+  const caches = cachesFalsos();
+  let chamadas = 0;
+  const atual = async () => { chamadas++; return resposta('novo', { cacheControl: 'private, max-age=31536000, immutable' }); };
+  const a1 = pedido('/a.js?v=111111111111'), a2 = pedido('/a.js?v=222222222222');
+  assert.equal(await (await responder(a1, caches, atual)).text(), 'novo');
+  assert.equal(await (await responder(a1, caches, atual)).text(), 'novo');
+  assert.equal(chamadas, 1, 'a segunda vem do guardado');
+  await responder(a2, caches, atual);
+  await responder(pedido('/a.js?v=333333333330'), caches, atual);
+  assert.equal(caches.urls(pc.ARQUIVOS).length, 3, 'a página guardada de antes do deploy ainda abre o módulo dela');
+  await responder(pedido('/a.js?v=444444444440'), caches, atual);
+  assert.deepEqual(caches.urls(pc.ARQUIVOS), ['/a.js?v=222222222222', '/a.js?v=333333333330', '/a.js?v=444444444440'].map((e) => ORIGEM + e), 'a mais velha saiu');
+  // Versão que não é a atual sai no-store do servidor: não fica.
+  await responder(pedido('/b.js?v=333333333333'), caches, async () => resposta('b'));
+  assert.equal(caches.urls(pc.ARQUIVOS).includes(ORIGEM + '/b.js?v=333333333333'), false);
+  await responder(pedido('/c.js?v=444444444444'), caches, async () => resposta('c', { status: 404, cacheControl: 'immutable' }));
+  assert.equal(caches.urls(pc.ARQUIVOS).includes(ORIGEM + '/c.js?v=444444444444'), false);
+});
+
+test('entrar e sair apagam páginas e dados antes de o pedido seguir', async () => {
+  for (const [caminho, method] of [['/entrar', 'GET'], ['/sair', 'POST'], ['/entrar', 'POST']]) {
+    const caches = cachesFalsos();
+    await (await caches.open(`${pc.DADOS}abc`)).put('/api/perfil', new Response('{}'));
+    await (await caches.open(pc.PAGINAS_CACHE)).put(ORIGEM + '/', new Response('pagina'));
+    let vazioNaHora = null;
+    await responder(pedido(caminho, { mode: 'navigate', method }), caches, async () => {
+      vazioNaHora = !(await caches.has(`${pc.DADOS}abc`)) && !(await caches.has(pc.PAGINAS_CACHE));
+      return resposta('');
+    });
+    assert.equal(vazioNaHora, true, `${method} ${caminho}`);
+  }
+});
+
+test('API e POST seguem para a rede sem o service worker responder', async () => {
+  const caches = cachesFalsos();
+  assert.equal(pc.responder(pedido('/api/agentes'), { caches, fetch: async () => { throw new Error('não devia'); }, origem: ORIGEM }), null);
+  assert.equal(pc.responder(pedido('/api/x', { method: 'POST' }), { caches, fetch: async () => { throw new Error('não devia'); }, origem: ORIGEM }), null);
+});
+
+test('activate apaga os caches de outra versão e deixa os desta', async () => {
+  const caches = cachesFalsos();
+  for (const n of ['painel-v0-paginas', 'painel-v0-dados-x', `${pc.VERSAO}-arquivos`, `${pc.DADOS}y`, 'outro-site']) await caches.open(n);
+  await pc.ativar(caches);
+  assert.deepEqual((await caches.keys()).sort(), [`${pc.VERSAO}-arquivos`, `${pc.DADOS}y`, 'outro-site'].sort());
+});

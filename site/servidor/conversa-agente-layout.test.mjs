@@ -20,6 +20,9 @@ const sem = { skip: !CHROME, timeout: 60_000 };
 const T = Date.parse('2026-12-10T15:00:00Z');
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const msg = (texto) => [{ role: 'user', texto }, { role: 'assistant', texto: `re: ${texto}` }];
+// Só entra com o módulo guardarSkill ligado (os outros testes contam as conversas da Revy).
+const CONVERSA_DA_SKILL =
+  { id: ID(10), titulo: 'Guardar uma skill', agente: undefined, mensagens: [{ role: 'user', texto: 'guarde isso', quando: T }, { role: 'assistant', texto: 'Montei a skill', quando: T + 1000 }, { role: 'user', texto: 'obrigado', quando: T + 60_000 }, { role: 'assistant', texto: 'De nada', quando: T + 61_000 }] };
 const BANCO = [
   { id: ID(1), titulo: 'Conversa da Revy', agente: undefined, mensagens: msg('revy') },
   { id: ID(2), titulo: 'Conversa antiga', agente: null, mensagens: msg('antiga') },
@@ -27,15 +30,16 @@ const BANCO = [
   { id: ID(4), titulo: 'Trocou de motor', agente: 'financas', modelo: 'claude-code', esforco: 'high', mensagens: msg('motor') },
   { id: ID(5), titulo: 'Revisar o código', agente: 'codigo', modelo: 'claude-code', esforco: 'high', mensagens: msg('código') },
   { id: ID(6), titulo: 'De um agente apagado', agente: 'sumiu', mensagens: msg('sumiu') },
+  { id: ID(9), titulo: 'Gravada no Claude Code (DeepSeek)', agente: 'desenvolvedor', modelo: 'claude-code-deepseek', esforco: 'high', mensagens: msg('antigo') },
   { id: ID(7), titulo: 'Fazer a tela X', agente: 'desenvolvedor-2', mensagens: [{ role: 'user', texto: 'Fazer a tela X' }] },
   { id: ID(8), titulo: 'Outro card', agente: 'desenvolvedor-2', mensagens: [{ role: 'user', texto: 'Outro card' }] },
 ];
 
 // `contas`: liga as contas do Claude (pessoal, a padrão, e trabalho), como na VPS.
-async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, banco, design, contas = false } = {}) {
+async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], desenvolvedor = true, banco, design, contas = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'conversa-agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
-  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { ...(comVoz && { voz: true }), ...(desenvolvedor && { desenvolvedor: true }), ...(contas && { contasClaude: true }) } }));
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { ...(comVoz && { voz: true }), ...(desenvolvedor && { desenvolvedor: true }), ...(contas && { contasClaude: true }), ...(guardarSkill && { guardarSkill: true }) } }));
   if (contas) await writeFile(join(raiz, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'pessoal', contas: [{ nome: 'pessoal' }, { nome: 'trabalho' }] }));
   const base = { personagem: 'financas', instrucoes: '', contas: [] };
   await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
@@ -55,8 +59,9 @@ async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, 
   };
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => andamento, falhas: () => [], cancelar: () => true,
     enviar: async (a) => { envios.push(a); if (segurar) await segurar(); return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null }; } };
-  const conversas = { donaDe: async () => 'ana', daPessoa: async (id) => { const g = BANCO.find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
-    listar: async (q, o = {}) => BANCO.filter((c) => (c.agente ?? null) === (o.agente && o.agente !== 'revy' ? o.agente : null)).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
+  const ocultadas = []; // o que chegou ao servidor em /api/conversas/ocultar (o keepalive da saída o Playwright não vê)
+  const conversas = { ocultar: async (d, ids) => { ocultadas.push(ids); return { ocultas: ids.length }; }, donaDe: async () => 'ana', daPessoa: async (id) => { const g = [...BANCO, CONVERSA_DA_SKILL].find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
+    listar: async (q, o = {}) => [...BANCO, ...(guardarSkill ? [CONVERSA_DA_SKILL] : [])].filter((c) => (c.agente ?? null) === (o.agente && o.agente !== 'revy' ? o.agente : null)).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
   const aprovacoes = registroEmMemoria();
   const pedido = (sessao) => ({ agente: 'ana--financas', chave: 'agent:ana--financas:main', sessao, toolName: 'composio__GMAIL_SEND_EMAIL', params: { recipient_email: 'joao@x.com', subject: 'Oi', body: 'oi' } });
   await conferir(aprovacoes, pedido(ID(3)), T); await conferir(aprovacoes, pedido(ID(1)), T);
@@ -64,16 +69,16 @@ async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, 
   const s = criarServidor({ raiz, ...(voz && { voz }), ...(banco && { banco }), senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, aprovacoes, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
-  return { url: `http://127.0.0.1:${s.address().port}`, envios, claude, raiz, iniciosDaVoz, travar: (f) => { segurar = f; } };
+  return { url: `http://127.0.0.1:${s.address().port}`, envios, claude, raiz, ocultadas, iniciosDaVoz, travar: (f) => { segurar = f; } };
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, caminho, { largura = 1440, altura = 900, comVoz = false, andamento, preparar, desenvolvedor, banco, design, contas } = {}) {
-  const srv = await subir(t, { comVoz, andamento, desenvolvedor, banco, design, contas });
+async function abrir(t, caminho, { guardarSkill = false, largura = 1440, altura = 900, comVoz = false, andamento, preparar, desenvolvedor, banco, design, contas, movimento = false } = {}) {
+  const srv = await subir(t, { guardarSkill, comVoz, andamento, desenvolvedor, banco, design, contas });
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
-  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: 'reduce', colorScheme: 'light' });
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: movimento ? 'no-preference' : 'reduce', colorScheme: 'light' });
   t.after(() => ctx.close());
   await ctx.addCookies([{ name: nome, value: valor, url: srv.url }]);
   const p = await ctx.newPage();
@@ -132,7 +137,7 @@ test('agente: o modelo escolhido na conversa decide a rota, mesmo num agente gra
   assert.equal(r.envios[0].entrada, 'ana--codigo');
   // Trocou para o Claude Code no seletor: a mensagem seguinte vai pela rota dele, com o agente.
   await r.p.locator('#escolher-modelo').selectOption('claude-code');
-  assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Código responde com .*Claude Code.*\.$/);
+  assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Código responde com Claude\.$/);
   await r.p.locator('#pedido').fill('dois');
   await r.p.locator('#enviar').click();
   await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length >= 2);
@@ -152,6 +157,182 @@ test('sem agente: Revy como hoje, sem cabeçalho, com as conversas antigas e o s
   await r.p.locator('#enviar').click();
   await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('feito'));
   assert.equal('agente' in r.posts.find((x) => x.url === '/api/agente/mensagem').corpo, false);
+});
+
+// Apagar some na hora e só chega ao banco quando o aviso com Desfazer vai embora (6 s); Desfazer traz de volta e nada é enviado.
+const ocultar = (r) => r.posts.filter((x) => x.url === '/api/conversas/ocultar');
+const fingirOcultar = (p) => p.route('**/api/conversas/ocultar', (x) => x.fulfill({ json: { ocultas: 1 } }));
+test('Apagar histórico: some na hora, "Histórico apagado · Desfazer" por 6 s e só então o POST; Desfazer traz de volta', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  await r.p.locator('#hist-limpar').click();
+  assert.deepEqual(await titulos(r.p), []);
+  const aviso = r.p.locator('.toast');
+  await aviso.waitFor();
+  assert.equal(await aviso.locator('.toast-texto').textContent(), 'Histórico apagado');
+  assert.equal(await aviso.getByRole('button', { name: 'Desfazer' }).count(), 1);
+  await aviso.getByRole('button', { name: 'Desfazer' }).click();
+  assert.deepEqual((await titulos(r.p)).sort(), ['Conversa antiga', 'Conversa da Revy']);
+  assert.equal(await r.p.locator('.toast').count(), 0);
+  await r.p.waitForTimeout(6500);
+  assert.deepEqual(ocultar(r), [], 'desfeito: nada vai ao banco');
+  // De novo, sem desfazer: o POST só sai depois do aviso.
+  const clique = Date.now();
+  await r.p.locator('#hist-limpar').click();
+  await r.p.waitForTimeout(4000);
+  assert.deepEqual(ocultar(r), [], 'ainda dentro do prazo do Desfazer');
+  await r.p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 5000 });
+  await r.p.waitForTimeout(300);
+  assert.equal(ocultar(r).length, 1);
+  assert.deepEqual(ocultar(r)[0].corpo.ids.sort(), [ID(1), ID(2)]);
+  assert.ok(Date.now() - clique >= 5500, 'o POST esperou o aviso');
+  assert.deepEqual(await titulos(r.p), []);
+  assert.deepEqual(r.erros, []);
+});
+
+// Só teclado: Tab até a lixeira, Enter; o foco vai para o Desfazer (não cai no body) e volta para a lista quando o aviso sai.
+const focado = (p) => p.evaluate(() => { const a = document.activeElement; return a === document.body ? 'body' : a.id ? '#' + a.id : a.className + (a.closest('.hist-item') ? ' ' + a.closest('.hist-item').querySelector('.hist-titulo').textContent : ''); });
+async function tabAte(p, alvo) {
+  for (let i = 0; i < 40; i++) { if (await p.evaluate(alvo)) return; await p.keyboard.press('Tab'); }
+  throw new Error('Tab não chegou: ' + await focado(p));
+}
+const lixeiraDa = (titulo) => new Function(`const a = document.activeElement; return a?.classList.contains('hist-apagar') && a.closest('.hist-item').textContent.includes(${JSON.stringify(titulo)});`);
+test('lixeira de um item, só no teclado: Enter leva o foco ao Desfazer; Enter desfaz e o foco volta na conversa; no prazo, o foco vai para a vizinha', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  await tabAte(r.p, lixeiraDa('Conversa antiga'));
+  await r.p.keyboard.press('Enter');
+  assert.deepEqual(await titulos(r.p), ['Conversa da Revy']);
+  assert.equal(await r.p.locator('.toast-texto').textContent(), 'Conversa apagada');
+  assert.equal(await focado(r.p), 'toast-acao', 'o foco foi para o Desfazer');
+  await r.p.keyboard.press('Enter');
+  assert.deepEqual((await titulos(r.p)).sort(), ['Conversa antiga', 'Conversa da Revy']);
+  assert.equal(await focado(r.p), 'hist-abrir Conversa antiga', 'o foco volta para a conversa que voltou');
+  // Sem desfazer: o prazo corre com o foco no Desfazer, o POST sai e o foco vai para a conversa que ficou.
+  await r.p.keyboard.press('Tab');
+  assert.equal(await r.p.evaluate(lixeiraDa('Conversa antiga')), true);
+  await r.p.keyboard.press('Enter');
+  assert.equal(await focado(r.p), 'toast-acao');
+  await r.p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 8000 });
+  await r.p.waitForTimeout(300);
+  assert.deepEqual(ocultar(r).map((x) => x.corpo.ids), [[ID(2)]]);
+  assert.equal(await focado(r.p), 'hist-abrir Conversa da Revy', 'o foco fica na lista, na vizinha');
+  // Apagar histórico pelo teclado: lista vazia, o foco termina em "Nova conversa".
+  await tabAte(r.p, () => document.activeElement?.id === 'hist-limpar');
+  await r.p.keyboard.press('Enter');
+  assert.equal(await focado(r.p), 'toast-acao');
+  await r.p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 8000 });
+  assert.deepEqual(await titulos(r.p), []);
+  assert.equal(await focado(r.p), '#nova-conversa');
+  assert.deepEqual(r.erros, []);
+});
+
+// Sair da página fecha a janela do Desfazer: o que estava pendente (o da tela e o da fila) é gravado na saída.
+test('apagar e sair da página antes dos 6 s: a exclusão sai na saída, a da fila também', { ...sem, timeout: 60_000 }, async (t) => {
+  const r = await abrir(t, '/conversa');
+  await r.p.locator('.hist-titulo').first().waitFor();
+  await r.p.locator('.hist-item', { hasText: 'Conversa antiga' }).locator('.hist-apagar').click({ force: true });
+  await r.p.locator('#hist-limpar').click();
+  await r.p.waitForTimeout(1000);
+  assert.deepEqual(r.ocultadas, []);
+  await r.p.goto(r.url + '/mapa');
+  await r.p.waitForTimeout(500);
+  assert.deepEqual(r.ocultadas, [[ID(2)], [ID(1)]]);
+});
+
+test('aba escondida antes dos 6 s: a exclusão é gravada e o aviso sai', { ...sem, timeout: 60_000 }, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  await r.p.locator('#hist-limpar').click();
+  await r.p.locator('.toast').waitFor();
+  await r.p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await r.p.waitForTimeout(500);
+  assert.equal(ocultar(r).length, 1);
+  assert.deepEqual(ocultar(r)[0].corpo.ids.sort(), [ID(1), ID(2)]);
+  assert.equal(await r.p.locator('.toast').count(), 0);
+  assert.deepEqual(r.erros, []);
+});
+
+test('aba escondida e a gravação falha: ao voltar para a aba, avisa "Histórico não salvo" e a lista volta', { ...sem, timeout: 60_000 }, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/conversas/ocultar', (x) => x.fulfill({ status: 500, json: { erro: 'falhou' } })) });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  const antes = await r.p.locator('.hist-titulo').count();
+  await r.p.locator('#hist-limpar').click();
+  await r.p.locator('.toast').waitFor();
+  const aba = (estado) => r.p.evaluate((e) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => e }); document.dispatchEvent(new Event('visibilitychange')); }, estado);
+  await aba('hidden');
+  await r.p.waitForTimeout(500);
+  assert.equal(await r.p.locator('.toast').count(), 0, 'escondida, nada aparece');
+  await aba('visible');
+  await r.p.locator('.toast', { hasText: 'Histórico não salvo' }).waitFor({ timeout: 3000 });
+  assert.equal(await r.p.locator('.hist-titulo').count(), antes, 'as conversas que não saíram do banco voltam à lista');
+  assert.deepEqual(r.erros, []);
+});
+
+test('histórico que não abriu: o aviso na linha de status some quando a conversa seguinte grava', sem, async (t) => {
+  let falhar = true;
+  const preparar = (p) => p.route((u) => new URL(u).pathname === '/api/conversas', (x) => (falhar ? x.fulfill({ status: 503, json: { erro: 'Não consegui ler o histórico agora.' } }) : x.fallback()));
+  const r = await abrir(t, '/conversa', { preparar });
+  await r.p.locator('#mensagem-status:not([hidden])', { hasText: 'Não consegui ler o histórico agora.' }).waitFor();
+  falhar = false;
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#pedido').press('Enter');
+  for (let i = 0; i < 60 && !r.posts.some((x) => x.url === '/api/conversas/salvar'); i++) await r.p.waitForTimeout(50);
+  await r.p.waitForFunction(() => document.getElementById('mensagem-status').hidden, null, { timeout: 5000 });
+});
+
+test('gravar o histórico falha: avisa no toast, como a exclusão que não salvou, e não na linha de status', sem, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/conversas/salvar', (x) => x.fulfill({ status: 500, json: { erro: 'Disco cheio.' } })) });
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#pedido').press('Enter');
+  await r.p.locator('.toast', { hasText: 'Histórico não salvo' }).waitFor({ timeout: 5000 });
+  assert.equal(await r.p.locator('#mensagem-status').evaluate((n) => n.hidden || !n.textContent.includes('Histórico')), true);
+});
+
+test('agente fora do ar: a mensagem que não foi volta ao campo e não deixa um item vazio no histórico', sem, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/agente/mensagem', (x) => x.fulfill({ status: 503, json: { erro: 'O agente está fora do ar.' } })) });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  const antes = await titulos(r.p);
+  await r.p.locator('#nova-conversa').click();
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#pedido').press('Enter');
+  await r.p.locator('#chat-erro:not([hidden])').waitFor();
+  assert.equal(await r.p.locator('#chat-erro').textContent(), 'O agente está fora do ar.');
+  assert.equal(await r.p.locator('#pedido').inputValue(), 'oi', 'o texto volta ao campo');
+  assert.deepEqual(await titulos(r.p), antes, 'nenhum item "oi" vazio na lista');
+  await r.p.reload(); await r.p.locator('#workspace:not(.carregando)').waitFor(); await r.p.locator('.hist-titulo').first().waitFor();
+  assert.deepEqual(await titulos(r.p), antes, 'nem depois de recarregar');
+  assert.deepEqual(r.erros, []);
+});
+
+test('cabeçalho da conversa: o agente é de uma pessoa, dita pelo nome, sem "perfil" e sem id', sem, async (t) => {
+  const r = await abrir(t, '/conversa');
+  await r.p.waitForFunction(() => document.getElementById('nome-agente')?.textContent.trim());
+  assert.equal(await r.p.locator('#nome-agente').textContent(), 'Agente de Ana');
+});
+
+test('"Salvo" no meio do Desfazer não grava a exclusão antes da hora e aparece depois dele', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  const clique = Date.now();
+  await r.p.locator('#hist-limpar').click();
+  await r.p.locator('.toast').waitFor();
+  await r.p.waitForTimeout(1000);
+  // O mesmo módulo que a página usa: o servidor põe `?v=` no endereço, e outro endereço seria outra fila.
+  await r.p.evaluate(async () => {
+    const url = performance.getEntriesByType('resource').map((e) => e.name).find((n) => new URL(n).pathname === '/toast.mjs');
+    const { mostrarAviso } = await import(url);
+    mostrarAviso('Salvo.');
+  });
+  await r.p.waitForTimeout(300);
+  assert.deepEqual(ocultar(r), [], 'o "Salvo" não encerrou o Desfazer');
+  assert.equal(await r.p.locator('.toast-texto').textContent(), 'Histórico apagado');
+  assert.equal(await r.p.locator('.toast-acao').textContent(), 'Desfazer');
+  await r.p.waitForFunction(() => document.querySelector('.toast-texto')?.textContent === 'Salvo.', null, { timeout: 8000 });
+  assert.ok(Date.now() - clique >= 5500, 'o "Salvo" esperou o Desfazer sair');
+  await r.p.waitForTimeout(300);
+  assert.equal(ocultar(r).length, 1, 'a exclusão foi gravada quando o Desfazer saiu');
+  assert.deepEqual(r.erros, []);
 });
 
 test('?abrir= de uma conversa de agente: o agente e o modelo vêm da conversa, sem linha de troca', sem, async (t) => {
@@ -211,11 +392,11 @@ test('aprovação de um agente aparece na conversa dele, decide-se de lá e não
 test('troca de motor no seletor de uma conversa de agente: a linha avisa uma vez e só quando o motor muda', sem, async (t) => {
   const r = await abrir(t, `/conversa?abrir=${ID(3)}`);
   await r.p.locator('#cabeca-agente').waitFor();
-  // Gateway -> Claude Code: linha. Entre os dois Claude Code (mesma rota): nada. De volta ao gateway: outra linha.
-  await r.p.locator('#escolher-modelo').selectOption('claude-code-deepseek');
-  assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Finanças responde com .*Claude Code.*\.$/);
+  // A linha só aparece quando o motor muda por baixo: DeepSeek -> Ember (os dois no gateway) não avisa; -> Claude avisa; de volta, avisa de novo.
+  await r.p.locator('#escolher-modelo').selectOption('opencode-go/muse-ember-1.1-free');
+  assert.equal(await r.p.locator('.cv-aviso-motor').count(), 0);
   await r.p.locator('#escolher-modelo').selectOption('claude-code');
-  assert.equal(await r.p.locator('.cv-aviso-motor').count(), 1);
+  assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Finanças responde com Claude\.$/);
   await r.p.locator('#escolher-modelo').selectOption('opencode-go/deepseek-v4.1-flash');
   assert.equal(await r.p.locator('.cv-aviso-motor').count(), 2);
   assert.deepEqual(r.erros, []);
@@ -267,7 +448,7 @@ const CARD = (extra = {}, card = {}) => ({
 });
 // As opções do "Novo pedido", no formato de GET /api/esteira/opcoes.
 const ESFORCOS_CLAUDE = ['low', 'medium', 'high', 'xhigh', 'max'];
-const OPCOES = { modelos: [{ ref: 'claude-code', nome: 'Claude Code', esforcos: ESFORCOS_CLAUDE, padrao: 'high' }, { ref: 'claude-code-deepseek', nome: 'Claude Code (DeepSeek)', esforcos: ESFORCOS_CLAUDE, padrao: 'high' }], contas: ['pessoal', 'trabalho'], padrao: { conta: 'pessoal', modelo: 'claude-code', esforco: 'high' } };
+const OPCOES = { modelos: [{ ref: 'claude-code-deepseek', nome: 'DeepSeek', esforcos: ESFORCOS_CLAUDE, padrao: 'high' }, { ref: 'claude-code-ember', nome: 'Ember', esforcos: ESFORCOS_CLAUDE, padrao: 'high' }, { ref: 'claude-code', nome: 'Claude', esforcos: ESFORCOS_CLAUDE, padrao: 'high' }], contas: ['pessoal', 'trabalho'], padrao: { conta: 'pessoal', modelo: 'claude-code', esforco: 'high' } };
 // `estado.card` vale para GET /api/esteira/card; os POSTs respondem ok. `passos`: eventos que a conversa do card devolve.
 const stubEsteira = (estado) => async (p) => {
   await p.route('**/api/esteira/**', (rota) => {
@@ -279,15 +460,22 @@ const stubEsteira = (estado) => async (p) => {
   if (estado.passos) await p.route('**/api/agente/passos**', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify(new URL(rota.request().url()).searchParams.get('desde') === '-1' ? { pos: 0, eventos: [] } : { pos: 1, eventos: estado.passos }) }));
 };
 const DO_CARD = `/conversa?agente=desenvolvedor-2&abrir=${ID(7)}`;
+// A lista de passos (com Cancelar card, "Em <lugar>" e os links dos arquivos) só aparece ao tocar no trilho.
+const abrirPassos = async (r) => { const b = r.p.locator('#faixa-esteira .ps-abre'); if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click(); };
+const nomesDoTrilho = (p) => p.locator('#faixa-esteira .ps-trilho .ps-txt').allTextContents();
 const ETAPA_RODANDO = [{ conversa: ID(7), texto: 'prompt da etapa', agente: 'desenvolvedor-2', card: 7, etapa: 'dev', desde: T }];
 
 test('esteira: a faixa de etapas aparece na conversa do card, com o Dev em andamento e os arquivos', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
   await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
-  assert.equal((await r.p.locator('#faixa-esteira .es-faixa').innerText()).replace(/\s+/g, ' ').trim(), '✓ Grill ✓ Spec ✓ Aprovação ▸ Dev ○ PR');
-  assert.equal(await r.p.locator('#faixa-esteira [aria-current="step"]').innerText(), '▸ Dev');
-  assert.deepEqual(await r.p.locator('#faixa-esteira .es-link').allInnerTexts(), ['decisoes.md', 'spec.md']);
-  await r.p.locator('.es-link', { hasText: 'spec.md' }).click();
+  assert.deepEqual(await nomesDoTrilho(r.p), ['Entender', 'Plano', 'Aprovação', 'Fazer', 'Revisar']);
+  assert.equal(await r.p.locator('#faixa-esteira .ps-trilho [aria-current="step"]').innerText(), 'Fazer');
+  assert.equal(await r.p.locator('#faixa-esteira .ps-abre').getAttribute('aria-expanded'), 'false');
+  assert.equal(await r.p.locator('#faixa-esteira .ps-lista-dentro').isVisible(), false, 'fechada: só o trilho');
+  await abrirPassos(r);
+  assert.deepEqual(await r.p.locator('#faixa-esteira .es-link').allInnerTexts(), ['Cancelar card']);
+  assert.equal(await r.p.locator('#faixa-esteira .ps-tempo').count(), 0, 'sem ms do servidor, sem coluna de tempo');
+  await r.p.locator('.ps-link', { hasText: 'Ver o plano' }).click();
   assert.match(await r.p.locator('#esteira-ponta .es-arquivo').innerText(), /Fazer a tela\./);
   assert.deepEqual(r.erros, []);
 });
@@ -298,30 +486,134 @@ test('esteira: conversa comum do mesmo agente e agente sem esteira ficam sem fai
   assert.equal(r.gets.some((g) => g.startsWith('/api/esteira')), false);
 });
 
-test('esteira: responder a pergunta com botões faz POST em /api/esteira/responder com as respostas', sem, async (t) => {
+test('esteira: as perguntas vêm como conversa, uma por vez, e a última resposta manda todas', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ perguntaAberta: PERGUNTA }, { estado: 'grill', etapa: 'grill' }) }) });
-  await r.p.locator('.es-pergunta').waitFor();
-  assert.equal(await r.p.locator('.es-grupo').count(), 2);
+  await r.p.locator('.es-fala').waitFor();
+  assert.match(await r.p.locator('.es-fala').innerText(), /Qual abordagem\?/);
+  assert.equal(await r.p.locator('.es-fala .ag-av').count(), 1, 'quem pergunta é o agente, com o rosto dele');
+  assert.equal(await r.p.locator('#esteira-ponta input').count(), 0, 'sem formulário: a resposta livre é o campo da conversa');
   await r.p.locator('.es-opcao', { hasText: 'Reusar' }).click();
+  assert.equal(await r.p.locator('.es-dita .cv-corpo').innerText(), 'Reusar');
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/responder'), false, 'falta a segunda');
+  // Mudar reabre a anterior.
+  await r.p.locator('.es-mudar').click();
+  assert.equal(await r.p.locator('.es-fala').count(), 1);
+  await r.p.locator('.es-opcao', { hasText: 'Reusar' }).click();
+  const enviar = r.p.locator('.es-enviar');
+  assert.equal(await enviar.isDisabled(), true);
   await r.p.locator('.es-opcao', { hasText: 'Lista' }).click();
   await r.p.locator('.es-opcao', { hasText: 'Detalhe' }).click();
-  await r.p.locator('.es-pergunta button[type=submit]').click();
-  await r.p.waitForFunction(() => true);
-  const post = await (async () => { for (let i = 0; i < 50; i++) { const x = r.posts.find((q) => q.url === '/api/esteira/responder'); if (x) return x; await r.p.waitForTimeout(50); } })();
-  assert.deepEqual(post.corpo, { numero: 7, id: 'p1', respostas: { 'Qual abordagem?': 'Reusar', 'Quais telas?': 'Lista, Detalhe' } });
+  const [botao, lista] = await Promise.all([enviar.boundingBox(), r.p.locator('.es-opcoes').boundingBox()]);
+  assert.ok(Math.abs(botao.x + botao.width - (lista.x + lista.width)) <= 1, 'Enviar fica à direita');
+  await enviar.click();
+  assert.deepEqual((await esperarPost(r, '/api/esteira/responder')).corpo, { numero: 7, id: 'p1', respostas: { 'Qual abordagem?': 'Reusar', 'Quais telas?': 'Lista, Detalhe' } });
   assert.deepEqual(r.erros, []);
 });
 
-test('esteira: pergunta sem resposta não é enviada', sem, async (t) => {
-  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ perguntaAberta: PERGUNTA }, { estado: 'grill', etapa: 'grill' }) }) });
-  await r.p.locator('.es-pergunta').waitFor();
+test('esteira: clicar numa opção leva junto a foto que está no campo', sem, async (t) => {
+  const uma = { id: 'p3', perguntas: [PERGUNTA.perguntas[0]] };
+  const r = await abrir(t, DO_CARD, { preparar: async (p) => {
+    await stubEsteira({ card: CARD({ perguntaAberta: uma }, { estado: 'grill', etapa: 'grill' }) })(p);
+    await p.route('**/api/arquivos/enviar', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ nome: 'recebido-x-foto.png', bytes: 3 }) }));
+  } });
+  await r.p.locator('.es-fala').waitFor();
+  await r.p.locator('#arquivo').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: Buffer.from('abc') });
+  await r.p.waitForFunction(() => !document.querySelector('#anexos').hidden && !/%|Enviando/.test(document.querySelector('#anexos').textContent));
   await r.p.locator('.es-opcao', { hasText: 'Reusar' }).click();
-  await r.p.locator('.es-pergunta button[type=submit]').click();
-  await r.p.locator('#chat-erro').waitFor({ state: 'visible' });
-  assert.equal(r.posts.some((x) => x.url === '/api/esteira/responder'), false);
+  assert.deepEqual((await esperarPost(r, '/api/esteira/responder')).corpo, { numero: 7, id: 'p3', respostas: { 'Qual abordagem?': 'Reusar' }, anexos: ['recebido-x-foto.png'] });
+  assert.deepEqual(r.erros, []);
 });
 
-test('esteira: spec para aprovar vem renderizado, sem HTML do modelo, e Aprovar faz POST em /api/esteira/aprovar', sem, async (t) => {
+test('esteira: setas e teclado respondem a pergunta; dentro do card o agente fica na linha do topo', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ perguntaAberta: PERGUNTA }, { estado: 'grill', etapa: 'grill' }) }) });
+  await r.p.locator('.es-fala').waitFor();
+  assert.equal(await r.p.locator('.cv-topo #cabeca-agente').count(), 1);
+  const focada = () => r.p.evaluate(() => document.activeElement.querySelector('.es-opcao-rotulo')?.textContent ?? document.activeElement.id);
+  await r.p.locator('#pedido').focus();
+  await r.p.keyboard.press('ArrowDown'); assert.equal(await focada(), 'Nova rota');
+  await r.p.keyboard.press('ArrowDown'); assert.equal(await focada(), 'Reusar');
+  await r.p.keyboard.press('ArrowDown'); assert.equal(await focada(), 'Nova rota', 'dá a volta');
+  await r.p.keyboard.press('ArrowUp'); await r.p.keyboard.press('Enter');
+  assert.equal(await r.p.locator('.es-dita .cv-corpo').innerText(), 'Reusar');
+  // Múltipla: Espaço marca sem mandar, Enter manda. A opção em foco continua em foco depois de marcar.
+  await r.p.locator('#pedido').focus();
+  await r.p.keyboard.press('ArrowUp'); await r.p.keyboard.press(' '); assert.equal(await focada(), 'Detalhe');
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/responder'), false);
+  await r.p.keyboard.press('Enter');
+  assert.deepEqual((await esperarPost(r, '/api/esteira/responder')).corpo.respostas, { 'Qual abordagem?': 'Reusar', 'Quais telas?': 'Detalhe' });
+  // Fora do card, o cabeçalho volta ao lugar.
+  await r.p.locator('#nova-conversa').click();
+  assert.equal(await r.p.locator('.cv-topo #cabeca-agente').count(), 0);
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: o campo da conversa responde a pergunta aberta; recusada, ela volta com o motivo e o texto', sem, async (t) => {
+  const uma = { id: 'p2', perguntas: [PERGUNTA.perguntas[0]] };
+  const r = await abrir(t, DO_CARD, { preparar: async (p) => {
+    await stubEsteira({ card: CARD({ perguntaAberta: uma }, { estado: 'grill', etapa: 'grill' }) })(p);
+    await p.route('**/api/esteira/responder', (rota) => rota.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ erro: 'Não achei esse repo.' }) }));
+  } });
+  await r.p.locator('.es-fala').waitFor();
+  await r.p.locator('#pedido').fill('Outra coisa');
+  await r.p.locator('#enviar').click();
+  assert.deepEqual((await esperarPost(r, '/api/esteira/responder')).corpo, { numero: 7, id: 'p2', respostas: { 'Qual abordagem?': 'Outra coisa' } });
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/mensagem'), false);
+  await r.p.locator('#chat-erro', { hasText: 'Não achei esse repo.' }).waitFor();
+  await r.p.locator('.es-opcao', { hasText: 'Reusar' }).waitFor();
+  assert.equal(await r.p.locator('#pedido').inputValue(), 'Outra coisa');
+});
+
+test('ajudantes: "Delegando uma parte" com o modelo em destaque e "Esperando as partes" com quantas voltaram', sem, async (t) => {
+  const passo = (id, rotulo, ini, fim = ini) => [{ tipo: 'passo', fase: 'inicio', id, rotulo, detalhe: ini }, { tipo: 'passo', fase: 'fim', id, rotulo, detalhe: fim, ms: 1500, ok: true }];
+  const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, ...passo('a', 'Delegando uma parte', 'Haiku: Ler a pasta A'), ...passo('b', 'Delegando uma parte', 'Sonnet: Comparar: contrato e proposta'), ...passo('c', 'Esperando as partes', '2 partes', '1 de 2 partes voltaram')];
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos }) });
+  await r.p.locator('.cv-cartao-topo').click();
+  const detalhes = r.p.locator('.cv-passo-detalhe');
+  await detalhes.nth(2).waitFor();
+  assert.deepEqual(await r.p.locator('.cv-passo-detalhe .cv-modelo').allInnerTexts(), ['Haiku:', 'Sonnet:']);
+  assert.deepEqual(await detalhes.allInnerTexts(), ['Haiku: Ler a pasta A', 'Sonnet: Comparar: contrato e proposta', '1 de 2 partes voltaram']);
+  assert.ok(await r.p.locator('.cv-passo-nome', { hasText: 'Esperando as partes' }).count());
+  await foto(r.p, 'ajudantes-passos.png');
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: cada etapa dos passos recolhe, a última vem aberta, e o texto comprido fica em uma linha', sem, async (t) => {
+  const passo = (id) => [{ tipo: 'passo', fase: 'inicio', id, rotulo: 'Rodando um comando', detalhe: id }, { tipo: 'passo', fase: 'fim', id, rotulo: 'Rodando um comando', ms: 5, ok: true }];
+  const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'grill' }, ...passo('a'), ...passo('b'), { tipo: 'etapa', etapa: 'dev' }, ...passo('c'), { tipo: 'texto', texto: `Relatório\n\n${'linha comprida '.repeat(60)}` }];
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos }) });
+  await r.p.locator('.cv-cartao-topo').click();
+  const dobras = r.p.locator('.cv-etapa-dobra');
+  await dobras.nth(1).waitFor();
+  assert.deepEqual(await dobras.locator(':scope > summary').allInnerTexts().then((l) => l.map((x) => x.replace(/\s+/g, ' ').trim())), ['Etapa Entender 2 passos', 'Etapa Fazer 1 passo']);
+  assert.deepEqual(await dobras.evaluateAll((l) => l.map((d) => d.open)), [false, true]);
+  assert.equal(await r.p.locator('.cv-passo-longo').evaluate((d) => d.open), false);
+  await foto(r.p, 'esteira-etapas.png');
+  await dobras.nth(1).locator(':scope > summary').click();
+  assert.deepEqual(await dobras.evaluateAll((l) => l.map((d) => d.open)), [false, false]);
+  assert.match(await r.p.locator('.cv-cartao-ver').innerText(), /Recolher/);
+  await r.p.locator('.cv-cartao-topo').click();
+  await r.p.locator('.cv-cartao-dentro').waitFor({ state: 'detached' });
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: os comandos ao vivo ficam numa caixa de altura fixa; chegando pergunta, ela se recolhe e a pergunta fica à vista', sem, async (t) => {
+  const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'grill' }, ...Array.from({ length: 30 }, (_, i) => ({ tipo: 'passo', fase: 'inicio', id: `c${i}`, rotulo: 'Rodando um comando' }))];
+  const estado = { card: CARD({}, { estado: 'grill', etapa: 'grill' }), passos };
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira(estado) });
+  await r.p.locator('.cv-cartao-topo').click();
+  const dentro = r.p.locator('.cv-cartao-dentro');
+  await dentro.waitFor();
+  assert.ok((await dentro.boundingBox()).height <= 262);
+  assert.ok(await dentro.evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollTop > 0), 'rola dentro, no fim');
+  estado.card = CARD({ perguntaAberta: PERGUNTA }, { estado: 'grill', etapa: 'grill' });
+  await r.p.locator('.es-fala').waitFor();
+  assert.equal(await r.p.locator('.cv-cartao-passos').evaluate((e) => e.open), false);
+  await r.p.waitForFunction(() => document.querySelector('.cv-msg.digitando .cv-pilula').textContent === 'Esperando você');
+  await foto(r.p, 'esteira-pergunta.png');
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: plano para aprovar vem renderizado, sem HTML do modelo, e Aprovar faz POST em /api/esteira/aprovar', sem, async (t) => {
   const spec = '# Spec\n\n<img src=x onerror="window.__xss=1"> e **forte**';
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ arquivos: { decisoes: '', spec } }, { estado: 'spec-para-aprovar', etapa: 'aprovacao' }) }) });
   await r.p.locator('.es-spec').waitFor();
@@ -329,13 +621,114 @@ test('esteira: spec para aprovar vem renderizado, sem HTML do modelo, e Aprovar 
   assert.equal(await r.p.evaluate(() => window.__xss), undefined);
   assert.match(await r.p.locator('.es-spec').innerText(), /<img src=x/);
   assert.equal(await r.p.getByRole('button', { name: 'Pedir mudança' }).isVisible(), true);
-  // Cancelar card fica na fileira do pacote, junto do Aprovar, e não solto embaixo.
-  assert.equal(await r.p.locator('#esteira-ponta .es-caixa .es-acoes').first().getByRole('button', { name: 'Cancelar card', exact: true }).isVisible(), true);
+  // Cancelar card fica na faixa de etapas (no pé da lista), fora da conversa.
+  await abrirPassos(r);
+  assert.equal(await r.p.locator('#faixa-esteira').getByRole('button', { name: 'Cancelar card', exact: true }).isVisible(), true);
   assert.equal(await r.p.locator('#esteira-ponta > .es-acoes').count(), 0);
   await r.p.getByRole('button', { name: 'Aprovar' }).click();
   await r.p.waitForFunction(() => true);
   for (let i = 0; i < 50 && !r.posts.some((x) => x.url === '/api/esteira/aprovar'); i++) await r.p.waitForTimeout(50);
   assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/aprovar').corpo, { numero: 7 });
+});
+
+// O clique não espera o servidor: o cartão de trabalho entra na hora, e some quando a etapa aparece com os passos dela.
+// A aba que ganha foco durante a abertura relia a lista antes de saber o agente: a da Revy entrava por cima da dele.
+test('aba que volta no meio da abertura não troca a lista do agente pela da Revy', sem, async (t) => {
+  let soltarAgentes, soltarRevy; const agentes = new Promise((ok) => { soltarAgentes = ok; }), revy = new Promise((ok) => { soltarRevy = ok; });
+  let pedidosDaRevy = 0;
+  const abrindo = abrir(t, '/conversa?agente=desenvolvedor-2', { preparar: async (p) => {
+    await stubEsteira({ card: CARD() })(p);
+    await p.route((u) => new URL(u).pathname === '/api/agentes', async (x) => { await agentes; await x.fallback(); });
+    // O primeiro pedido da lista da Revy é o da própria abertura; o segundo, se vier, é o da aba que voltou, e demora.
+    await p.route((u) => new URL(u).pathname === '/api/conversas' && !new URL(u).search, async (x) => { if (++pedidosDaRevy > 1) await revy; await x.fallback(); });
+    const espera = p.waitForRequest((q) => new URL(q.url()).pathname === '/api/agentes');
+    espera.then(async () => { await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(300); soltarAgentes(); });
+  } });
+  const r = await abrindo;
+  await r.p.locator('.hist-item', { hasText: 'Fazer a tela X' }).waitFor();
+  soltarRevy(); await r.p.waitForTimeout(400);
+  assert.ok((await titulos(r.p)).includes('Fazer a tela X'));
+  assert.equal(pedidosDaRevy, 1);
+});
+
+// Nada do que já está na tela é refeito quando chega mensagem: refazer piscava, pulava e desligava a escrita por um instante.
+test('esteira: mensagem nova só se acrescenta; as de antes e os passos ao vivo ficam no lugar', sem, async (t) => {
+  const estado = { card: CARD(), passos: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo arquivos' }] };
+  let extra = [];
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: async (p) => {
+    await stubEsteira(estado)(p);
+    await p.route((u) => new URL(u).pathname === '/api/conversas' && /agente=/.test(u), async (x) => {
+      const resposta = await x.fetch(), corpo = await resposta.json();
+      for (const c of corpo.conversas) if (c.id === ID(7)) c.mensagens = [...c.mensagens, ...extra];
+      await x.fulfill({ response: resposta, json: corpo });
+    });
+  } });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  await r.p.evaluate(() => {
+    window.__saiu = 0; for (const e of document.querySelectorAll('#conversa > .cv-msg')) e.__antes = true;
+    new MutationObserver((ms) => { for (const m of ms) for (const n of m.removedNodes) if (n.__antes) window.__saiu++; }).observe(document.getElementById('conversa'), { childList: true });
+  });
+  const antes = await r.p.locator('#conversa > .cv-msg').count();
+  extra = [{ role: 'assistant', texto: 'Qual cor?' }, { role: 'user', texto: 'Azul' }];
+  estado.card = CARD({}, { atualizado: '2026-12-10T15:01:00Z' });
+  await r.p.locator('.cv-msg.user', { hasText: 'Azul' }).waitFor();
+  assert.equal(await r.p.locator('#conversa > .cv-msg').count(), antes + 2);
+  assert.equal(await r.p.evaluate(() => window.__saiu), 0);
+  assert.equal(await r.p.locator('#conversa > .cv-msg').last().evaluate((e) => e.classList.contains('digitando')), true);
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: Aprovar mostra o cartão trabalhando no clique, e erro devolve a aprovação', sem, async (t) => {
+  const estado = { card: CARD({ etapas: ETAPAS_APROVACAO }, PARA_APROVAR) };
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira(estado) });
+  let soltar, resposta = { status: 500, contentType: 'application/json', body: JSON.stringify({ erro: 'Não deu.' }) };
+  await r.p.route('**/api/esteira/aprovar', async (rota) => { await new Promise((ok) => { soltar = ok; }); await rota.fulfill(resposta); });
+  const aprovar = r.p.getByRole('button', { name: 'Aprovar', exact: true }), cartao = r.p.locator('#esteira-ponta .es-espera .cv-cartao[data-estado=trabalhando]');
+  await aprovar.click();
+  await cartao.waitFor(); // a resposta ainda está presa
+  assert.match(await cartao.innerText(), /Trabalhando\s+Começando…/);
+  assert.equal(await aprovar.isVisible(), false);
+  soltar();
+  await cartao.waitFor({ state: 'detached' });
+  assert.equal(await aprovar.isEnabled(), true);
+  resposta = { status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) };
+  await aprovar.click(); await cartao.waitFor();
+  estado.card = CARD({}, { estado: 'na-fila', atualizado: new Date().toISOString() }); soltar();
+  await r.p.locator('#faixa-esteira .ps-trilho [aria-current="step"]', { hasText: 'Fazer' }).waitFor();
+  assert.equal(await cartao.count(), 1);
+  assert.equal(await r.p.locator('.es-aprovacao').count(), 0);
+  await foto(r.p, 'comecando.png');
+});
+
+test('esteira: na lista, a bolinha diz o estado do card: vermelha, amarela ou cinza, com o nome na dica', sem, async (t) => {
+  const estado = { card: CARD() };
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: async (p) => {
+    await stubEsteira(estado)(p);
+    await p.route('**/api/esteira/cards**', (x) => x.fulfill({ json: { cards: [{ ...estado.card.card }, { ...estado.card.card, numero: 8, conversa: ID(8), estado: 'travou' }] } }));
+  } });
+  const item = r.p.locator('.hist-item.atual'), bola = item.locator('.hist-bola');
+  const cor = () => bola.evaluate((e) => getComputedStyle(e).backgroundColor), token = (n) => r.p.evaluate((v) => { const e = document.createElement('i'); e.style.color = `var(${v})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; }, n);
+  await item.locator('.hist-bola[data-bola=trabalhando]').waitFor();
+  assert.equal(await cor(), await token('--error'));
+  assert.equal(await bola.getAttribute('title'), 'Trabalhando');
+  assert.doesNotMatch(await item.innerText(), /trabalhando/i);
+  assert.match(await item.locator('.hist-abrir').getAttribute('aria-label'), /Trabalhando/);
+  // Pergunta aberta com a etapa ainda viva: é a vez da pessoa.
+  estado.card = CARD({}, { estado: 'grill', esperandoVoce: true, atualizado: '2026-12-10T15:02:00Z' });
+  await item.locator('.hist-bola[data-bola=voce]').waitFor();
+  assert.equal(await cor(), await token('--warn'));
+  await r.p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; }); await r.p.waitForTimeout(400); await foto(r.p, 'lista-bolinhas.png');
+  estado.card = CARD({}, { estado: 'na-fila', atualizado: '2026-12-10T15:03:00Z' });
+  await item.locator('.hist-bola[data-bola=fila]').waitFor();
+  estado.card = CARD({}, { estado: 'feito', atualizado: '2026-12-10T15:04:00Z' });
+  await bola.waitFor({ state: 'detached' });
+});
+
+test('esteira: card parado pelo limite diz quando continua', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({}, { estado: 'na-fila', motivo: 'limite da conta pessoal', retomarEm: new Date(Date.now() + 3600_000).toISOString() }) }) });
+  await r.p.locator('#esteira-ponta .es-espera').waitFor();
+  assert.match(await r.p.locator('#esteira-ponta .es-espera').innerText(), /O limite de uso acabou\. Continuo sozinho .*\d\d:\d\d\./);
+  assert.equal(await r.p.locator('#esteira-ponta .cv-cartao').count(), 0);
 });
 
 test('esteira: Pedir mudança manda o texto para /api/esteira/mudar', sem, async (t) => {
@@ -352,6 +745,7 @@ test('esteira: Mandar na main só existe quando o servidor permite', sem, async 
   await sem_.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
   assert.equal(await sem_.p.getByRole('button', { name: 'Mandar na main' }).count(), 0);
   assert.equal(await sem_.p.locator('#faixa-esteira a.es-link').getAttribute('href'), 'https://github.com/gacherubini/app-a/pull/3');
+  assert.equal(await sem_.p.locator('#faixa-esteira a.es-link').innerText(), 'Ver as mudanças');
   const com = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ podeMandarNaMain: true }, { estado: 'pr-pronta', etapa: 'pr' }) }) });
   await com.p.getByRole('button', { name: 'Mandar na main' }).click();
   await com.p.getByRole('button', { name: 'Confirmar: mandar na main?' }).waitFor();
@@ -378,26 +772,89 @@ test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo e o Para
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos }) });
   await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
   await r.p.locator('.cv-cartao-topo').click();
-  assert.match(await r.p.locator('.cv-cartao-dentro').innerText(), /Dev começou/);
+  assert.match(await r.p.locator('.cv-cartao-dentro').innerText(), /Etapa Fazer/);
   assert.equal(await r.p.locator('#cancelar').isVisible(), true);
   assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Cancelar card');
-  await r.p.locator('#cancelar').click();
-  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Confirmar: cancelar o card?');
+  // O aviso abre acima do campo; clicar de novo, Voltar ou Esc só fecham. Quem cancela é o botão escrito.
+  const aviso = r.p.locator('#parar-conf');
+  await r.p.locator('#cancelar').click(); assert.match(await aviso.innerText(), /o card não volta/);
+  await r.p.locator('#cancelar').click(); assert.equal(await aviso.isVisible(), false);
+  await r.p.locator('#cancelar').click(); await r.p.keyboard.press('Escape'); assert.equal(await aviso.isVisible(), false);
   await r.p.waitForTimeout(200);
   assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
   await r.p.locator('#cancelar').click();
+  await foto(r.p, 'esteira-cancelar.png');
+  await r.p.locator('#parar-sim').click();
   for (let i = 0; i < 50 && !r.posts.some((x) => x.url === '/api/esteira/cancelar'); i++) await r.p.waitForTimeout(50);
   assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/cancelar').corpo, { numero: 7 });
   assert.equal(r.posts.some((x) => x.url === '/api/claude-code/cancelar'), false);
 });
 
-test('esteira: Novo pedido usa o seletor da conversa (Claude Code e Claude Code (DeepSeek), com esforço), sem o OpenClaw nem o padrão da conta', sem, async (t) => {
+test('esteira: mensagem com a etapa rodando fica "Na fila" até o agente ler; Esc faz ele parar, e a resposta entra na conversa', sem, async (t) => {
+  const passo = (id, fase) => ({ tipo: 'passo', fase, id, rotulo: 'Rodando um comando', ...(fase === 'fim' && { ms: 5, ok: true }) });
+  const estado = { card: CARD(), lote: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, passo('a', 'inicio')], pos: 1 };
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: async (p) => {
+    await stubEsteira(estado)(p);
+    await p.route('**/api/agente/passos**', (rota) => {
+      const desde = new URL(rota.request().url()).searchParams.get('desde');
+      const eventos = desde === 'turno' || Number(desde) < estado.pos ? estado.lote : [];
+      return rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ pos: estado.pos, eventos }) });
+    });
+  } });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  const mandar = async (texto) => { await r.p.locator('#pedido').fill(texto); await r.p.keyboard.press('Enter'); await r.p.locator('.cv-msg.user', { hasText: texto }).waitFor(); };
+  await mandar('da uma paradinha');
+  const fila = r.p.locator('.cv-msg.user.na-fila');
+  assert.match(await fila.innerText(), /Na fila · Esc para ele parar e te ouvir/);
+  await foto(r.p, 'esteira-na-fila.png');
+  // O passo termina e começa outro: o agente leu.
+  estado.lote = [passo('a', 'fim'), passo('b', 'inicio')]; estado.pos = 2;
+  await fila.waitFor({ state: 'detached' });
+  // A resposta a quem escreveu no meio do trabalho entra assim que ele fala, sem esperar o fim da etapa.
+  const salvas = BANCO.find((c) => c.id === ID(7)), eram = salvas.mensagens;
+  t.after(() => { salvas.mensagens = eram; });
+  salvas.mensagens = [...eram, { role: 'user', texto: 'da uma paradinha' }, { role: 'assistant', texto: 'Anotei, sigo daqui.' }];
+  estado.lote = [{ tipo: 'texto', texto: 'Anotei, sigo daqui.' }]; estado.pos = 3;
+  await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando)', { hasText: 'Anotei, sigo daqui.' }).waitFor();
+  await mandar('olha isso antes');
+  await fila.waitFor();
+  await r.p.keyboard.press('Escape');
+  assert.deepEqual((await esperarPost(r, '/api/esteira/na-frente')).corpo, { numero: 7 });
+  await fila.waitFor({ state: 'detached' });
+  const ouvindo = r.p.locator('.cv-msg.user.ouvindo');
+  assert.match(await ouvindo.innerText(), /Ele parou para te ouvir/);
+  await foto(r.p, 'esteira-ouvindo.png');
+  assert.equal(r.posts.filter((x) => x.url === '/api/esteira/mensagem').length, 2, 'o Esc não manda a mensagem de novo');
+  // Um passo que ainda terminava não conta como resposta; a fala dele conta, e some o aviso.
+  estado.lote = [passo('b', 'fim'), { tipo: 'pensamento', texto: 'x' }]; estado.pos = 4;
+  await r.p.waitForTimeout(1000);
+  assert.equal(await ouvindo.count(), 1);
+  estado.lote = [{ tipo: 'texto', texto: 'Parei. Vou olhar isso.' }]; estado.pos = 5;
+  await ouvindo.waitFor({ state: 'detached' });
+  assert.deepEqual(r.erros, []);
+});
+
+test('passo de skill: diz o título da skill (de /api/skills/lista) e deixa o slug só na dica', sem, async (t) => {
+  const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', skill: 'relatorio-semanal' }];
+  const preparar = async (p) => {
+    await stubEsteira({ card: CARD(), passos })(p);
+    await p.route('**/api/skills/lista', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ skills: [{ nome: 'relatorio-semanal', titulo: 'Relatório da semana', descricao: '' }] }) }));
+  };
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  await r.p.locator('.cv-cartao-topo').click();
+  const nome = r.p.locator('.cv-passo-nome', { hasText: 'Usando a skill' });
+  assert.equal(await nome.innerText(), 'Usando a skill Relatório da semana…');
+  assert.equal(await nome.getAttribute('title'), 'relatorio-semanal');
+});
+
+test('esteira: Novo pedido usa o seletor da conversa (DeepSeek, Ember e Claude, com esforço), sem o OpenClaw nem o padrão da conta', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
   await r.p.locator('#escolher-modelo option[value="claude-code-deepseek"]').waitFor({ state: 'attached' });
   await r.p.locator('#escolher-conta').waitFor({ state: 'visible' });
   assert.equal(await r.p.locator('#esteira-modelo').count(), 0);
   assert.equal(await r.p.locator('#esteira-repo').count(), 0);
-  assert.deepEqual(await r.p.locator('#escolher-modelo option').allInnerTexts(), ['Claude Code', 'Claude Code (DeepSeek)']);
+  assert.deepEqual(await r.p.locator('#escolher-modelo option').allInnerTexts(), ['DeepSeek', 'Ember', 'Claude']);
   assert.equal(await r.p.locator('#escolher-modelo').inputValue(), 'claude-code');
   assert.equal(await r.p.locator('#escolher-esforco').isVisible(), true);
   assert.deepEqual(await r.p.locator('#escolher-esforco option').allInnerTexts(), ['baixo', 'médio', 'alto', 'muito alto', 'máximo']);
@@ -407,7 +864,7 @@ test('esteira: Novo pedido usa o seletor da conversa (Claude Code e Claude Code 
   // As opções vêm uma vez por página.
   assert.equal(r.gets.filter((g) => g === '/api/esteira/opcoes').length, 1);
   assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /^Novo pedido/);
-  // DeepSeek: sem conta nem bolinha de login; volta ao Claude Code e a pílula da conta volta.
+  // DeepSeek: sem conta nem bolinha de login; volta ao Claude e a pílula da conta volta.
   await r.p.locator('#escolher-modelo').selectOption('claude-code-deepseek');
   assert.equal(await r.p.locator('#cc-conta').isVisible(), false);
   assert.equal(await r.p.locator('#cc-estado').isVisible(), false);
@@ -440,11 +897,17 @@ test('esteira: Novo pedido sem mexer vai no Claude Code alto; no DeepSeek vai se
   await ds.p.locator('#pedido').fill('Fazer a tela Y');
   await ds.p.locator('#enviar').click();
   assert.deepEqual((await esperarPost(ds, '/api/esteira/criar')).corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela Y', modelo: 'claude-code-deepseek', esforco: 'low' });
+  const em = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
+  await em.p.locator('#escolher-modelo option[value="claude-code-ember"]').waitFor({ state: 'attached' });
+  await em.p.locator('#escolher-modelo').selectOption('claude-code-ember');
+  await em.p.locator('#pedido').fill('Fazer a tela Z');
+  await em.p.locator('#enviar').click();
+  assert.deepEqual((await esperarPost(em, '/api/esteira/criar')).corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela Z', modelo: 'claude-code-ember', esforco: 'high' });
   const sem_ = await abrir(t, '/conversa?agente=desenvolvedor', { preparar: stubEsteira({ card: CARD() }) });
   await sem_.p.locator('#cabeca-agente').waitFor();
   assert.match(await sem_.p.locator('#pedido').getAttribute('placeholder'), /^Escreva sua mensagem/);
   assert.equal(sem_.gets.some((g) => g.startsWith('/api/esteira')), false);
-  assert.deepEqual([...r.erros, ...ds.erros, ...sem_.erros], []);
+  assert.deepEqual([...r.erros, ...ds.erros, ...em.erros, ...sem_.erros], []);
 });
 
 test('o esforço vem logo depois do modelo, na conversa comum e no Novo pedido; em 390 os dois ficam na mesma linha', sem, async (t) => {
@@ -474,7 +937,7 @@ test('esteira: agente com `esteira` sem `repos` (o formato de 11 dez) abre o mod
 });
 
 test('esteira: na conversa do card, modelo, esforço e conta ficam travados com os do card, e a faixa diz o repo e o projeto', sem, async (t) => {
-  const r = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: 'app-a', modelo: 'claude-code', modeloNome: 'Claude Code', esforco: 'max', conta: 'trabalho' }) }) });
+  const r = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: 'app-a', modelo: 'claude-code', modeloNome: 'Claude', esforco: 'max', conta: 'trabalho' }) }) });
   await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
   await r.p.locator('#escolher-conta').waitFor({ state: 'visible' });
   await r.p.locator('#escolher-esforco option[value="max"]').waitFor({ state: 'attached' });
@@ -483,29 +946,32 @@ test('esteira: na conversa do card, modelo, esforço e conta ficam travados com 
     assert.equal(await r.p.locator(id).inputValue(), valor, id);
     assert.equal(await r.p.locator(id).getAttribute('title'), 'Fixo neste card', id);
   }
-  assert.equal(await r.p.locator('#escolher-modelo option:checked').innerText(), 'Claude Code');
+  assert.equal(await r.p.locator('#escolher-modelo option:checked').innerText(), 'Claude');
   assert.equal(await r.p.locator('#escolher-esforco option:checked').innerText(), 'máximo');
-  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Repo: gacherubini/app-a · projeto app-a');
-  assert.match(await r.p.locator('#faixa-esteira .es-onde').evaluate((e) => getComputedStyle(e).fontFamily), /Manrope/);
+  await abrirPassos(r);
+  assert.equal(await r.p.locator('#faixa-esteira .ps-onde').innerText(), 'Em App a');
+  assert.equal(await r.p.locator('#faixa-esteira .ps-onde').getAttribute('title'), 'gacherubini/app-a · projeto app-a');
+  assert.match(await r.p.locator('#faixa-esteira .ps-onde').evaluate((e) => getComputedStyle(e).fontFamily), /Manrope/);
   assert.equal(r.gets.some((g) => g === '/api/esteira/opcoes'), false, 'o card traz o que precisa');
   // DeepSeek: travado, e sem a pílula da conta.
-  const ds = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: 'claude-code-deepseek', modeloNome: 'Claude Code (DeepSeek)', esforco: 'low', conta: null }) }) });
+  const ds = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: 'claude-code-deepseek', modeloNome: 'DeepSeek', esforco: 'low', conta: null }) }) });
   await ds.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
   await ds.p.locator('#escolher-modelo option[value="claude-code-deepseek"]').waitFor({ state: 'attached' });
   assert.equal(await ds.p.locator('#escolher-modelo').isDisabled(), true);
-  assert.equal(await ds.p.locator('#escolher-modelo option:checked').innerText(), 'Claude Code (DeepSeek)');
+  assert.equal(await ds.p.locator('#escolher-modelo option:checked').innerText(), 'DeepSeek');
   assert.equal(await ds.p.locator('#escolher-esforco').inputValue(), 'low');
   assert.equal(await ds.p.locator('#cc-conta').isVisible(), false);
   assert.equal(await ds.p.locator('#cc-estado').isVisible(), false);
   // Card de antes (alias do --model, sem esforço): o nome que o servidor manda, sem esforço.
-  const antigo = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: 'opus', modeloNome: 'Claude Code (Opus)', esforco: null, conta: 'pessoal' }) }) });
+  const antigo = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: 'opus', modeloNome: 'Claude (Opus)', esforco: null, conta: 'pessoal' }) }) });
   await antigo.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
   await antigo.p.locator('#escolher-modelo option[value="opus"]').waitFor({ state: 'attached' });
-  assert.equal(await antigo.p.locator('#escolher-modelo option:checked').innerText(), 'Claude Code (Opus)');
+  assert.equal(await antigo.p.locator('#escolher-modelo option:checked').innerText(), 'Claude (Opus)');
   assert.equal(await antigo.p.locator('#escolher-modelo').isDisabled(), true);
   assert.equal(await antigo.p.locator('#escolher-esforco').isVisible(), false);
   assert.equal(await antigo.p.locator('#escolher-conta').inputValue(), 'pessoal');
-  assert.equal(await antigo.p.locator('#faixa-esteira .es-onde').innerText(), 'Repo: gacherubini/app-a');
+  await abrirPassos(antigo);
+  assert.equal(await antigo.p.locator('#faixa-esteira .ps-onde').innerText(), 'Em App a');
   assert.deepEqual([...r.erros, ...ds.erros, ...antigo.erros], []);
 });
 
@@ -516,24 +982,50 @@ const depoisDoPedido = (p, seletores) => p.evaluate((sels) => {
 }, seletores);
 const PERGUNTA_DO_REPO = { id: 'repo-1f2e', perguntas: [{ header: 'Repo', question: 'Em qual repo é este pedido?', multiSelect: false, options: [{ label: 'acme/app' }, { label: 'acme/site' }] }] };
 
-test('esteira: card sem repo mostra a pergunta do repo com as opções e o Outro; o texto digitado vai para /api/esteira/responder', sem, async (t) => {
+test('esteira: card sem repo pergunta o repo com as opções; o nome escrito no campo vai para /api/esteira/responder', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ perguntaAberta: PERGUNTA_DO_REPO, etapas: [{ etapa: 'grill', estado: 'agora' }] }, { repo: null, projeto: null, estado: 'grill', etapa: 'grill' }) }) });
-  await r.p.locator('.es-pergunta').waitFor();
-  assert.match(await r.p.locator('.es-pergunta legend').innerText(), /Em qual repo é este pedido\?/);
+  await r.p.locator('.es-fala').waitFor();
+  assert.match(await r.p.locator('.es-fala').innerText(), /Em qual repo é este pedido\?/);
   assert.deepEqual(await r.p.locator('.es-opcao-rotulo').allInnerTexts(), ['acme/app', 'acme/site']);
-  assert.equal(await r.p.locator('.es-outro input').count(), 1);
-  // "Outro" é o único jeito de digitar um repo fora das opções: tem cara de campo (borda e cantos de 10px).
-  const campo = await r.p.locator('.es-outro input').evaluate((e) => { const c = getComputedStyle(e); return { borda: c.borderTopWidth, estilo: c.borderTopStyle, raio: c.borderTopLeftRadius }; });
-  assert.deepEqual(campo, { borda: '1px', estilo: 'solid', raio: '10px' });
-  assert.equal(await r.p.locator('#faixa-esteira .es-onde').innerText(), 'Repo: a escolher');
-  // O pedido do dono vem antes da pergunta e do Cancelar card.
+  await abrirPassos(r);
+  assert.equal(await r.p.locator('#faixa-esteira .ps-onde').innerText(), 'Lugar a escolher');
   await r.p.locator('#conversa .cv-msg.user').first().waitFor();
-  assert.deepEqual(await depoisDoPedido(r.p, ['.es-pergunta', '.es-cancelar']), [true, true]);
-  await r.p.locator('.es-outro input').fill('acme/novo');
-  await r.p.locator('.es-pergunta button[type=submit]').click();
-  const post = await esperarPost(r, '/api/esteira/responder');
-  assert.deepEqual(post.corpo, { numero: 7, id: 'repo-1f2e', respostas: { 'Em qual repo é este pedido?': 'acme/novo' } });
+  assert.deepEqual(await depoisDoPedido(r.p, ['.es-fala']), [true]);
+  await r.p.locator('#pedido').fill('novo');
+  await r.p.locator('#enviar').click();
+  assert.deepEqual((await esperarPost(r, '/api/esteira/responder')).corpo, { numero: 7, id: 'repo-1f2e', respostas: { 'Em qual repo é este pedido?': 'novo' } });
   assert.deepEqual(r.erros, []);
+});
+
+test('esteira: card cancelado fecha o campo e aponta a Nova conversa; com pergunta aberta, o campo pede a resposta', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({}, { estado: 'cancelado' }) }) });
+  await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+  assert.equal(await r.p.locator('#pedido').isDisabled(), true);
+  assert.equal(await r.p.locator('#enviar').isDisabled(), true);
+  assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /Card cancelado.*Nova conversa/);
+  const aberto = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ perguntaAberta: PERGUNTA_DO_REPO }, { repo: null, projeto: null, estado: 'grill', etapa: 'grill' }) }) });
+  await aberto.p.locator('.es-fala').waitFor();
+  assert.equal(await aberto.p.locator('#pedido').isDisabled(), false);
+  assert.match(await aberto.p.locator('#pedido').getAttribute('placeholder'), /escreva sua resposta/);
+  assert.deepEqual([...r.erros, ...aberto.erros], []);
+});
+
+test('esteira: a foto anexada vai com o Novo pedido e com a mensagem do card, e sai do campo depois', sem, async (t) => {
+  const PNG = { name: 'grog.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') };
+  for (const [caminho, rota] of [['/conversa?agente=desenvolvedor-2', '/api/esteira/criar'], [DO_CARD, '/api/esteira/mensagem']]) {
+    const r = await abrir(t, caminho, { contas: true, preparar: stubEsteira({ card: CARD() }) });
+    if (caminho === DO_CARD) await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+    await r.p.locator('#anexar:not([disabled])').waitFor();
+    await r.p.locator('#arquivo').setInputFiles(PNG);
+    await r.p.locator('#anexos .cv-anexo.ok').waitFor();
+    await r.p.locator('#pedido').fill('Siga a foto');
+    await r.p.locator('#enviar').click();
+    const { corpo } = await esperarPost(r, rota);
+    assert.equal(corpo.anexos.length, 1, rota);
+    assert.match(corpo.anexos[0], /^recebido-\d{4}-\d\d-\d\d-grog.*\.png$/);
+    await r.p.waitForFunction(() => document.querySelector('#anexos').hidden);
+    assert.deepEqual(r.erros, []);
+  }
 });
 
 test('esteira: os avisos do card aparecem como texto, do mais novo ao mais velho', sem, async (t) => {
@@ -541,9 +1033,9 @@ test('esteira: os avisos do card aparecem como texto, do mais novo ao mais velho
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ avisos }) }) });
   await r.p.locator('.es-avisos').waitFor();
   assert.deepEqual(await r.p.locator('.es-avisos li').allInnerTexts(), avisos.map((a) => a.texto));
-  // Os avisos e o Cancelar card ficam depois do pedido; uma mensagem nova para o card entra antes deles.
+  // Os avisos ficam depois do pedido; uma mensagem nova para o card entra antes deles.
   await r.p.locator('#conversa .cv-msg.user').first().waitFor();
-  assert.deepEqual(await depoisDoPedido(r.p, ['.es-avisos', '.es-cancelar']), [true, true]);
+  assert.deepEqual(await depoisDoPedido(r.p, ['.es-avisos']), [true]);
   await r.p.locator('#pedido').fill('Use a cor da marca');
   await r.p.locator('#enviar').click();
   await r.p.waitForFunction(() => [...document.querySelectorAll('#conversa .cv-msg.user')].some((m) => m.textContent.includes('Use a cor da marca')));
@@ -568,8 +1060,8 @@ test('esteira: o link da PR só vale para github.com', sem, async (t) => {
 
 test('esteira: Cancelar pede confirmação no botão e só o segundo clique faz POST', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
-  // Fora do pacote de aprovação, Cancelar card fica numa fileira própria no fim da ponta.
-  const cancelar = r.p.locator('#esteira-ponta > .es-acoes').getByRole('button', { name: 'Cancelar card', exact: true });
+  await abrirPassos(r);
+  const cancelar = r.p.locator('#faixa-esteira').getByRole('button', { name: 'Cancelar card', exact: true });
   await cancelar.click();
   await r.p.getByRole('button', { name: 'Confirmar: cancelar o card?' }).waitFor();
   await r.p.waitForTimeout(200);
@@ -579,16 +1071,15 @@ test('esteira: Cancelar pede confirmação no botão e só o segundo clique faz 
   assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/cancelar').corpo, { numero: 7 });
 });
 
-test('esteira: o que a pessoa marcou ou escreveu na pergunta sobrevive à atualização do card', sem, async (t) => {
+test('esteira: o que a pessoa já respondeu e marcou sobrevive à atualização do card', sem, async (t) => {
   const estado = { card: CARD({ perguntaAberta: PERGUNTA }, { estado: 'grill', etapa: 'grill' }) };
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira(estado) });
-  await r.p.locator('.es-pergunta').waitFor();
   await r.p.locator('.es-opcao', { hasText: 'Reusar' }).click();
-  await r.p.locator('input[name=o1]').fill('Só a home');
+  await r.p.locator('.es-opcao', { hasText: 'Lista' }).click();
   estado.card = CARD({ perguntaAberta: PERGUNTA, etapas: [{ etapa: 'grill', estado: 'feita' }, { etapa: 'pr', estado: 'agora' }] }, { estado: 'grill', etapa: 'grill' });
-  await r.p.waitForFunction(() => document.querySelector('#faixa-esteira').textContent.includes('▸ PR'));
-  assert.equal(await r.p.locator('input[name=q0][value="Reusar"]').isChecked(), true);
-  assert.equal(await r.p.locator('input[name=o1]').inputValue(), 'Só a home');
+  await r.p.waitForFunction(() => document.querySelector('#faixa-esteira .ps-trilho [aria-current="step"]')?.textContent.includes('Revisar'));
+  assert.equal(await r.p.locator('.es-dita .cv-corpo').innerText(), 'Reusar');
+  assert.equal(await r.p.locator('.es-opcao', { hasText: 'Lista' }).getAttribute('aria-pressed'), 'true');
 });
 
 test('esteira: confirmação do Parar e texto da mudança não passam de um card para outro', sem, async (t) => {
@@ -602,7 +1093,7 @@ test('esteira: confirmação do Parar e texto da mudança não passam de um card
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar });
   await r.p.locator('#cancelar').waitFor({ state: 'visible' });
   await r.p.locator('#cancelar').click();
-  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Confirmar: cancelar o card?');
+  assert.equal(await r.p.locator('#parar-conf').isVisible(), true);
   await r.p.getByRole('button', { name: 'Pedir mudança' }).click();
   await r.p.locator('.es-mudanca textarea').fill('texto do card 7');
   await r.p.locator('.hist-abrir', { hasText: 'Outro card' }).click();
@@ -613,7 +1104,7 @@ test('esteira: confirmação do Parar e texto da mudança não passam de um card
   // A etapa do card 7 segue rodando na lista de andamento; voltando, o Parar não vem armado.
   await r.p.locator('.hist-abrir', { hasText: 'Fazer a tela X' }).click();
   await r.p.locator('#cancelar').waitFor({ state: 'visible' });
-  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Cancelar card');
+  assert.equal(await r.p.locator('#parar-conf').isVisible(), false);
   await r.p.locator('#cancelar').click();
   await r.p.waitForTimeout(300);
   assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
@@ -682,18 +1173,34 @@ const esperarPost = async (r, url) => { for (let i = 0; i < 50 && !r.posts.some(
 test('esteira: a faixa mostra QA e Review, o bloco QA tem ✓ e ✗ e o texto do arquivo não vira HTML', sem, async (t) => {
   const criterios = [{ numero: 1, passou: true, titulo: 'Abre a tela', evidencia: 'viu', prints: ['c1.png'] }, { numero: 2, passou: false, titulo: '<img src=x onerror="window.__xss=1">', evidencia: 'erro', prints: [] }];
   const achados = [{ id: 'R1', bloqueante: false, local: 'a.js', texto: 'leve' }, { id: 'R2', bloqueante: true, local: 'b.js', texto: 'grave' }];
-  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_QA, criterios, achados, prints: ['c1.png'], arquivos: { decisoes: '', spec: '', qa: 'x', review: 'y' }, discordancias: [], podeRetomar: false }) }) });
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_QA, criterios, achados, prints: ['c1.png'], arquivos: { decisoes: '', spec: '', qa: 'x', review: 'y' }, discordancias: [], podeRetomar: false, relatorios: { qa: '2026-12-10T14:00:00Z', review: null } }) }) });
   await r.p.locator('.es-qa').waitFor();
-  const faixa = (await r.p.locator('#faixa-esteira .es-faixa').innerText()).replace(/\s+/g, ' ');
-  assert.match(faixa, /▸ QA ○ Review/);
+  const etapasNaFaixa = await nomesDoTrilho(r.p);
+  assert.deepEqual(etapasNaFaixa.slice(etapasNaFaixa.indexOf('Testar'), etapasNaFaixa.indexOf('Testar') + 2), ['Testar', 'Conferir']);
+  assert.equal(await r.p.locator('#faixa-esteira .ps-trilho [aria-current="step"]').innerText(), 'Testar');
   const qa = await r.p.locator('.es-qa').innerText();
-  assert.match(qa, /✓/); assert.match(qa, /✗/);
-  assert.equal(await r.p.locator('.es-qa img').count(), 1);
-  assert.equal(await r.p.locator('.es-qa a.es-print').getAttribute('href'), '/api/esteira/print?numero=7&nome=c1.png');
+  assert.match(qa, /✗\s+QA: 1 de 2 falhou/); // com falha, o bloco abre sozinho e mostra só o que falhou
+  assert.equal(await r.p.locator('.es-qa img').count(), 0);
+  assert.equal(await r.p.locator('.es-qa a.es-link-prints').getAttribute('href'), '/card/7/prints');
   assert.equal(await r.p.evaluate(() => window.__xss), undefined);
   assert.match(qa, /<img src=x/);
   const nomes = await r.p.locator('.es-review .es-achado strong').allInnerTexts();
   assert.match(nomes[0], /R2/);
+});
+
+// 13 dez: o QA ficava sempre no fim, e a mensagem mandada depois dele aparecia em cima.
+test('esteira: com a PR pronta, a mensagem nova fica embaixo do QA e do Review, que não saem do lugar', sem, async (t) => {
+  const criterios = [{ numero: 1, passou: true, titulo: 'Abre a tela', evidencia: 'viu', prints: [] }], achados = [{ id: 'R1', bloqueante: false, local: 'a.js', texto: 'leve' }];
+  const card = CARD({ criterios, achados, arquivos: { decisoes: '', spec: '', qa: 'x', review: 'y' }, podeMandarNaMain: true, relatorios: { qa: '2026-12-10T14:00:00Z', review: '2026-12-10T14:05:00Z' } }, { estado: 'pr-pronta', etapa: 'review' });
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: stubEsteira({ card }) });
+  await r.p.locator('.es-review').waitFor();
+  await r.p.locator('#pedido').fill('arruma e manda'); await r.p.locator('#enviar').click();
+  await r.p.locator('#conversa > .es-relatorio.es-review').waitFor();
+  const ordem = await r.p.locator('#conversa').evaluate((c) => [...c.querySelectorAll('.cv-msg, .es-qa, .es-review, #esteira-ponta')].map((x) => x.id || (x.matches('.es-qa') ? 'qa' : x.matches('.es-review') ? 'review' : x.innerText.trim())));
+  assert.deepEqual(ordem, ['Fazer a tela X', 'qa', 'review', 'arruma e manda', 'esteira-ponta']);
+  assert.equal(await r.p.locator('.es-qa').count(), 1);
+  await r.p.screenshot({ path: process.env.FOTO_CARD || undefined });
+  assert.deepEqual(r.erros, []);
 });
 
 test('esteira: card travado com discordância pede a decisão e Descartar achado faz POST em /api/esteira/decidir', sem, async (t) => {
@@ -732,7 +1239,7 @@ test('esteira: comentário de terceiro na PR aparece como texto, Ignorar faz POS
   assert.match(await r.p.locator('.es-comentario').innerText(), /ignorado/i);
   assert.equal(await r.p.locator('.es-comentario button').count(), 0);
 });
-// ---- Design: a tela proposta no pacote de aprovação, num iframe de origem opaca servido pela rota de verdade ----
+// ---- Design: a aprovação é uma fala com o link da tela (aberta em outra aba, origem opaca) e o plano recolhido ----
 const DESIGN_TESTE = '<!doctype html><html><head><style>body{margin:0;font:16px system-ui;background:#f6f3ee}h1{margin:24px}</style></head><body><h1>Tela de teste</h1><script>document.body.dataset.rodou = "1"</script></body></html>';
 const LINHA_DO_CARD = { numero: 7, agente: 'desenvolvedor-2', pessoa: 'ana', repo: 'gacherubini/app-a', projeto: 'app-a', conta: null, titulo: 'Fazer a tela X', pedido: 'x', estado: 'spec-para-aprovar', etapa: 'aprovacao', volta: 0, sem_progresso: 0, conversa: ID(7), atualizado: '2026-12-10T15:00:00Z', limpo_em: null };
 // Só a leitura do card 7 tem linha; o resto do painel lê vazio.
@@ -740,59 +1247,104 @@ const bancoDoCard = async () => ({ consultar: async (sql, v) => ({ rows: /from e
 const PARA_APROVAR = { estado: 'spec-para-aprovar', etapa: 'aprovacao' };
 const ETAPAS_APROVACAO = [['grill', 'feita'], ['produto', 'feita'], ['design', 'feita'], ['aprovacao', 'agora'], ['dev', 'falta'], ['qa', 'falta'], ['review', 'falta'], ['pr', 'falta']].map(([etapa, estado]) => ({ etapa, estado }));
 const comTela = (largura = 1440, altura = 900) => ({ largura, altura, banco: bancoDoCard, design: DESIGN_TESTE, preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Spec\n\nFazer a tela.', design: true, designVersao: 1 } }, PARA_APROVAR) }) });
-async function quadroDoDesign(r) {
-  const iframe = r.p.locator('#esteira-ponta .es-design iframe');
-  await iframe.scrollIntoViewIfNeeded();
-  const quadro = r.p.frameLocator('#esteira-ponta .es-design iframe');
-  await quadro.locator('h1').waitFor();
-  return { iframe, frame: await (await iframe.elementHandle()).contentFrame() };
-}
+const PLANO_LONGO = '# Plano\n\n' + Array.from({ length: 60 }, (_, i) => `Passo ${i + 1}: fazer a parte ${i + 1} da tela.`).join('\n\n');
+const comPlanoLongo = (extra = {}) => ({ ...comTela(), preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: PLANO_LONGO, design: true, designVersao: 1 } }, PARA_APROVAR) }), ...extra });
+const botoesDaFala = (r) => r.p.locator('#esteira-ponta .es-aprovacao .cv-corpo > .es-aprovar').getByRole('button');
 
-test('design: com tela, o iframe isolado aparece abaixo do spec e o painel consegue emoldurar a rota (frame-ancestors com sandbox)', sem, async (t) => {
+test('design: com tela, a fala traz o link da tela, nenhum iframe, o plano recolhido e Aprovar por último, à direita', sem, async (t) => {
   const r = await abrir(t, DO_CARD, comTela());
-  await r.p.locator('.es-spec').waitFor();
-  const { iframe, frame } = await quadroDoDesign(r);
-  assert.equal(await iframe.getAttribute('sandbox'), 'allow-scripts');
-  assert.equal(await iframe.getAttribute('src'), '/api/esteira/design?numero=7&v=1');
-  const spec = await r.p.locator('.es-spec').boundingBox(), caixa = await iframe.boundingBox();
-  assert.ok(caixa.y >= spec.y + spec.height, 'o iframe fica abaixo do spec');
-  assert.ok(caixa.height > 300, `o iframe tem altura de tela (${caixa.height})`);
-  // O HTML carregou e o script dele rodou: frame-ancestors 'self' com sandbox não barrou o painel.
-  assert.equal(await frame.evaluate(() => document.querySelector('h1').textContent), 'Tela de teste');
-  assert.equal(await frame.evaluate(() => document.body.dataset.rodou), '1');
-  assert.equal(await frame.evaluate(() => self.origin), 'null');
-  assert.equal(await frame.evaluate(() => fetch('/api/estado').then(() => 'resolveu', () => 'rejeitou')), 'rejeitou');
-  assert.equal(await frame.evaluate(() => { try { return typeof document.cookie; } catch (e) { return `lançou ${e.name}`; } }), 'lançou SecurityError');
-  assert.equal(await frame.evaluate(() => { try { return typeof parent.document; } catch (e) { return `lançou ${e.name}`; } }), 'lançou SecurityError');
-  const tela = r.p.getByRole('link', { name: 'Abrir em tela cheia' });
-  assert.equal(await tela.getAttribute('href'), '/api/esteira/design?numero=7&v=1');
-  assert.equal(await tela.getAttribute('target'), '_blank');
-  assert.equal(await tela.getAttribute('rel'), 'noopener noreferrer');
+  const fala = r.p.locator('#esteira-ponta .es-aprovacao');
+  await fala.waitFor();
+  assert.match(await fala.innerText(), /A tela está pronta\. Dá uma olhada e me diz se posso fazer\./);
+  assert.equal(await r.p.locator('iframe').count(), 0);
+  assert.equal(await r.p.locator('#esteira-ponta .es-caixa').count(), 0);
+  const link = fala.getByRole('link', { name: /Abrir a tela/ });
+  assert.equal(await link.getAttribute('href'), '/api/esteira/design?numero=7&v=1');
+  assert.equal(await link.getAttribute('target'), '_blank');
+  assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+  assert.match(await link.innerText(), /Abre em outra aba/);
+  // Linha preenchida, sem contorno.
+  assert.deepEqual(await link.evaluate((x) => { const c = getComputedStyle(x); return [c.borderTopWidth, c.textDecorationLine, c.display]; }), ['0px', 'none', 'grid']);
+  assert.equal(await r.p.locator('details.es-plano').evaluate((d) => d.open), false);
   assert.equal(await r.p.getByRole('button', { name: 'Pedir mudança' }).count(), 0);
-  assert.equal(await r.p.getByRole('button', { name: 'Mudar o spec' }).isVisible(), true);
-  assert.equal(await r.p.getByRole('button', { name: 'Mudar a tela' }).isVisible(), true);
+  assert.equal(await r.p.getByRole('button', { name: 'Mudar o spec' }).count(), 0);
+  // Fileira: secundário à esquerda, Aprovar por último, na ponta direita do texto.
+  assert.deepEqual(await botoesDaFala(r).allInnerTexts(), ['Mudar a tela', 'Aprovar']);
+  const corpo = await fala.locator('.cv-corpo').first().boundingBox(), aprovar = await r.p.getByRole('button', { name: 'Aprovar', exact: true }).boundingBox();
+  assert.ok(Math.abs(aprovar.x + aprovar.width - (corpo.x + corpo.width)) <= 2, 'Aprovar encosta na ponta direita');
+  assert.equal(await r.p.locator('#esteira-ponta > .es-acoes').count(), 0);
+  // "Mudar o plano" mora dentro do plano, depois do texto.
+  await r.p.locator('details.es-plano summary').click();
+  const dentro = await r.p.evaluate(() => { const d = document.querySelector('details.es-plano'), spec = d.querySelector('.es-spec'), b = [...d.querySelectorAll('button')].find((x) => x.textContent === 'Mudar o plano'); return Boolean(b) && Boolean(spec.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); });
+  assert.equal(dentro, true);
   assert.deepEqual(r.erros, []);
 });
 
-test('design: a rota aberta direto numa aba também roda em origem opaca', sem, async (t) => {
+test('design: clicar no link abre a rota numa aba nova de origem opaca: o script roda, mas cookie, API e o painel ficam fora de alcance', sem, async (t) => {
   const r = await abrir(t, DO_CARD, comTela());
-  const aba = await r.ctx.newPage();
-  const resp = await aba.goto(r.url + '/api/esteira/design?numero=7');
-  assert.equal(resp.status(), 200);
+  const [aba] = await Promise.all([r.ctx.waitForEvent('page'), r.p.getByRole('link', { name: /Abrir a tela/ }).click()]);
+  await aba.waitForLoadState();
+  assert.match(aba.url(), /\/api\/esteira\/design\?numero=7&v=1$/);
   assert.equal(await aba.locator('h1').textContent(), 'Tela de teste');
+  assert.equal(await aba.evaluate(() => document.body.dataset.rodou), '1');
   assert.equal(await aba.evaluate(() => self.origin), 'null');
+  assert.equal(await aba.evaluate(() => window.opener), null);
   assert.equal(await aba.evaluate(() => fetch('/api/estado').then(() => 'resolveu', () => 'rejeitou')), 'rejeitou');
+  assert.equal(await aba.evaluate(() => { try { return typeof document.cookie; } catch (e) { return `lançou ${e.name}`; } }), 'lançou SecurityError');
+  assert.equal(await aba.evaluate(() => { try { return typeof localStorage; } catch (e) { return `lançou ${e.name}`; } }), 'lançou SecurityError');
 });
 
-test('design: Mudar a tela e Mudar o spec abrem o mesmo campo e mandam a etapa; a tela não recarrega ao abrir o campo', sem, async (t) => {
-  const r = await abrir(t, DO_CARD, comTela());
-  const { frame } = await quadroDoDesign(r);
-  await frame.evaluate(() => { window.__marca = 1; });
-  // Repintar a ponta (abrir o spec.md) põe o arquivo antes do pacote e não recarrega a tela.
-  await r.p.locator('.es-link', { hasText: 'spec.md' }).click();
+test('design: versão nova da tela troca o link sem nenhuma pintura no meio, e o plano novo aparece', sem, async (t) => {
+  const estado = { card: CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Plano\n\nFazer a tela.', design: true, designVersao: 1 } }, PARA_APROVAR) };
+  const r = await abrir(t, DO_CARD, { banco: bancoDoCard, design: DESIGN_TESTE, preparar: stubEsteira(estado) });
+  const link = r.p.getByRole('link', { name: /Abrir a tela/ });
+  assert.equal(await link.getAttribute('href'), '/api/esteira/design?numero=7&v=1');
+  estado.card = CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Plano\n\nFazer a tela, versão 2.', design: true, designVersao: 2 } }, PARA_APROVAR);
+  await r.p.waitForFunction(() => /\/api\/esteira\/design\?numero=7&v=2$/.test(document.querySelector('#esteira-ponta .es-tela')?.getAttribute('href') ?? ''), null, { timeout: 10_000 });
+  assert.equal(await r.p.locator('#esteira-ponta .es-tela').count(), 1);
+  assert.deepEqual(r.erros, []);
+});
+
+test('design: o plano abre e fecha por escolha da pessoa, e a escolha sobrevive à repintura do mesmo card', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, comPlanoLongo());
+  const plano = r.p.locator('details.es-plano');
+  await plano.locator('summary').waitFor();
+  assert.equal(await plano.evaluate((d) => d.open), false);
+  await plano.locator('summary').click();
+  assert.equal(await plano.evaluate((d) => d.open), true);
+  // Abrir o plano.md na faixa repinta a ponta inteira.
+  await abrirPassos(r); await r.p.locator('.ps-link', { hasText: 'Ver o plano' }).click();
   await r.p.locator('#esteira-ponta .es-arquivo').waitFor();
-  assert.equal(await r.p.evaluate(() => [...document.querySelectorAll('#esteira-ponta > *')].map((x) => x.classList.contains('es-arquivo') ? 'arquivo' : x.classList.contains('es-pacote') ? 'pacote' : 'outro').join(' ')), 'arquivo pacote');
-  assert.equal(await frame.evaluate(() => window.__marca), 1);
+  assert.equal(await r.p.locator('details.es-plano').evaluate((d) => d.open), true);
+  // Aberto, o plano tem altura máxima e rolagem própria.
+  const caixa = await r.p.locator('details.es-plano .es-spec').evaluate((x) => ({ h: x.clientHeight, rolagem: x.scrollHeight, max: Math.min(420, innerHeight * 0.5), sobrou: getComputedStyle(x).overflowY }));
+  assert.ok(caixa.h <= caixa.max + 1 && caixa.rolagem > caixa.h, `altura ${caixa.h}, máximo ${caixa.max}, conteúdo ${caixa.rolagem}`);
+  assert.equal(caixa.sobrou, 'auto');
+  await r.p.locator('details.es-plano summary').click();
+  await abrirPassos(r); await r.p.locator('.ps-link', { hasText: 'Ver o plano' }).click();
+  await r.p.locator('#esteira-ponta .es-arquivo').waitFor({ state: 'detached' });
+  assert.equal(await r.p.locator('details.es-plano').evaluate((d) => d.open), false);
+});
+
+test('design: sem tela, o plano vem aberto, a fala pergunta se pode fazer e a fileira só tem Pedir mudança e Aprovar', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ arquivos: { decisoes: '', spec: '# Plano', design: false } }, PARA_APROVAR) }) });
+  await r.p.locator('.es-spec').waitFor();
+  assert.match(await r.p.locator('#esteira-ponta .es-aprovacao').innerText(), /O plano está pronto\. Posso fazer\?/);
+  assert.equal(await r.p.locator('details.es-plano').evaluate((d) => d.open), true);
+  assert.equal(await r.p.locator('iframe, a.es-tela').count(), 0);
+  assert.deepEqual(await botoesDaFala(r).allInnerTexts(), ['Pedir mudança', 'Aprovar']);
+  assert.equal(await r.p.getByRole('button', { name: 'Mudar a tela' }).count(), 0);
+  assert.equal(await r.p.getByRole('button', { name: 'Mudar o plano' }).count(), 0);
+  assert.equal(r.gets.some((g) => g.startsWith('/api/esteira/design')), false);
+  await r.p.getByRole('button', { name: 'Pedir mudança' }).click();
+  await r.p.locator('.es-mudanca textarea').fill('Tirar o filtro');
+  await r.p.getByRole('button', { name: 'Enviar mudança' }).click();
+  assert.deepEqual((await esperarPost(r, '/api/esteira/mudar')).corpo, { numero: 7, texto: 'Tirar o filtro' });
+});
+
+test('design: Mudar a tela e Mudar o plano abrem o mesmo campo e mandam a etapa; trocar de botão mantém o texto', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, comTela());
+  await r.p.locator('details.es-plano summary').click();
   await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
   const campo = r.p.locator('.es-mudanca textarea');
   assert.equal(await campo.getAttribute('placeholder'), 'O que mudar na tela?');
@@ -810,87 +1362,1066 @@ test('design: Mudar a tela e Mudar o spec abrem o mesmo campo e mandam a etapa; 
   assert.deepEqual(comp.t, ['none', 'none']);
   assert.match(comp.moldura, /0px 0px 0px 3px$/);
   assert.doesNotMatch(comp.moldura, /5px$/);
-  await campo.focus();
-  assert.equal(await frame.evaluate(() => window.__marca), 1);
   await campo.fill('Botão maior');
-  await r.p.getByRole('button', { name: 'Mudar o spec' }).click();
+  await r.p.getByRole('button', { name: 'Mudar o plano' }).click();
   assert.equal(await r.p.locator('.es-mudanca textarea').count(), 1);
-  assert.equal(await campo.getAttribute('placeholder'), 'O que mudar no spec?');
+  assert.equal(await campo.getAttribute('placeholder'), 'O que mudar no plano?');
   assert.equal(await campo.inputValue(), 'Botão maior');
+  assert.doesNotMatch((await r.p.locator('#esteira-ponta button').allInnerTexts()).join(' '), /spec/i);
   await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
+  // Enviar mudança também fica à direita, depois do Fechar.
+  assert.deepEqual(await r.p.locator('.es-mudanca .es-acoes').getByRole('button').allInnerTexts(), ['Fechar', 'Enviar mudança']);
   await r.p.getByRole('button', { name: 'Enviar mudança' }).click();
-  const post = await esperarPost(r, '/api/esteira/mudar');
-  assert.deepEqual(post.corpo, { numero: 7, texto: 'Botão maior', etapa: 'design' });
+  assert.deepEqual((await esperarPost(r, '/api/esteira/mudar')).corpo, { numero: 7, texto: 'Botão maior', etapa: 'design' });
   assert.deepEqual(r.erros, []);
 });
 
-test('design: o card volta a spec-para-aprovar com tela nova sem nenhuma pintura no meio; o iframe troca de versão e mostra a tela nova', sem, async (t) => {
-  const estado = { card: CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Spec\n\nFazer a tela.', design: true, designVersao: 1 } }, PARA_APROVAR) };
-  const r = await abrir(t, DO_CARD, { banco: bancoDoCard, design: DESIGN_TESTE, preparar: stubEsteira(estado) });
-  const { iframe, frame } = await quadroDoDesign(r);
-  await frame.evaluate(() => { window.__marca = 1; });
-  // O Design refez a tela (outro aparelho, aba oculta ou volta mais rápida que o poll): o estado é o mesmo, a versão não.
-  await writeFile(join(pastaEsteira(r.raiz), '7', 'design.html'), DESIGN_TESTE.replace('Tela de teste', 'Tela nova'));
-  estado.card = CARD({ etapas: ETAPAS_APROVACAO, arquivos: { decisoes: '', spec: '# Spec\n\nFazer a tela, versão 2.', design: true, designVersao: 2 } }, PARA_APROVAR);
-  await r.p.waitForFunction(() => /versão 2/.test(document.querySelector('#esteira-ponta .es-spec')?.textContent ?? ''), null, { timeout: 10_000 });
-  assert.equal(await iframe.getAttribute('src'), '/api/esteira/design?numero=7&v=2');
-  assert.equal(await r.p.getByRole('link', { name: 'Abrir em tela cheia' }).getAttribute('href'), '/api/esteira/design?numero=7&v=2');
-  await r.p.frameLocator('#esteira-ponta .es-design iframe').locator('h1', { hasText: 'Tela nova' }).waitFor();
-  assert.equal(await r.p.locator('#esteira-ponta .es-design iframe').count(), 1);
-  assert.deepEqual(r.erros, []);
-});
-
-test('design: Fechar fecha o campo da mudança e devolve o foco ao botão; Cancelar card fica na fileira do pacote', sem, async (t) => {
+test('design: Mudar o plano manda etapa produto e Aprovar faz o POST do card', sem, async (t) => {
   const r = await abrir(t, DO_CARD, comTela());
-  await quadroDoDesign(r);
-  const pacote = r.p.locator('#esteira-ponta .es-pacote');
-  const fileira = pacote.locator(':scope > .es-acoes');
-  assert.deepEqual(await fileira.getByRole('button').allInnerTexts(), ['Aprovar', 'Mudar o spec', 'Mudar a tela', 'Cancelar card']);
-  assert.equal(await r.p.locator('#esteira-ponta > .es-acoes').count(), 0);
+  await r.p.locator('details.es-plano summary').click();
+  await r.p.getByRole('button', { name: 'Mudar o plano' }).click();
+  await r.p.locator('.es-mudanca textarea').fill('Tirar o filtro');
+  await r.p.getByRole('button', { name: 'Enviar mudança' }).click();
+  assert.deepEqual((await esperarPost(r, '/api/esteira/mudar')).corpo, { numero: 7, texto: 'Tirar o filtro', etapa: 'produto' });
+  const r2 = await abrir(t, DO_CARD, comTela());
+  await r2.p.getByRole('button', { name: 'Aprovar', exact: true }).click();
+  assert.deepEqual((await esperarPost(r2, '/api/esteira/aprovar')).corpo, { numero: 7 });
+});
+
+test('design: o texto do campo e o foco sobrevivem à repintura; Fechar devolve o foco ao botão; Cancelar card fica na faixa', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, comTela());
   await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
-  assert.deepEqual(await pacote.locator('.es-mudanca .es-acoes').getByRole('button').allInnerTexts(), ['Enviar mudança', 'Fechar']);
+  await r.p.locator('.es-mudanca textarea').fill('Botão maior');
+  await abrirPassos(r); await r.p.locator('.ps-link', { hasText: 'Ver o plano' }).click();
+  await r.p.locator('#esteira-ponta .es-arquivo').waitFor();
+  assert.equal(await r.p.locator('.es-mudanca textarea').inputValue(), 'Botão maior');
   await r.p.getByRole('button', { name: 'Fechar', exact: true }).click();
   assert.equal(await r.p.locator('.es-mudanca').count(), 0);
   assert.equal(await r.p.getByRole('button', { name: 'Mudar a tela' }).getAttribute('aria-expanded'), 'false');
   assert.equal(await r.p.evaluate(() => document.activeElement?.textContent), 'Mudar a tela');
+  assert.equal(await r.p.locator('#faixa-esteira').getByRole('button', { name: 'Cancelar card', exact: true }).isVisible(), true);
   assert.equal(r.posts.some((x) => x.url === '/api/esteira/mudar' || x.url === '/api/esteira/cancelar'), false);
 });
 
-test('design: Mudar o spec manda etapa produto', sem, async (t) => {
-  const r = await abrir(t, DO_CARD, comTela());
-  await r.p.getByRole('button', { name: 'Mudar o spec' }).click();
-  await r.p.locator('.es-mudanca textarea').fill('Tirar o filtro');
-  await r.p.getByRole('button', { name: 'Enviar mudança' }).click();
-  const post = await esperarPost(r, '/api/esteira/mudar');
-  assert.deepEqual(post.corpo, { numero: 7, texto: 'Tirar o filtro', etapa: 'produto' });
-});
-
-test('design: sem tela, nenhum iframe e um botão só, Pedir mudança', sem, async (t) => {
-  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ arquivos: { decisoes: '', spec: '# Spec', design: false } }, PARA_APROVAR) }) });
-  await r.p.locator('.es-spec').waitFor();
-  assert.equal(await r.p.locator('iframe').count(), 0);
-  assert.equal(await r.p.getByRole('button', { name: 'Pedir mudança' }).count(), 1);
-  assert.equal(await r.p.getByRole('button', { name: 'Mudar a tela' }).count(), 0);
-  assert.equal(await r.p.getByRole('button', { name: 'Mudar o spec' }).count(), 0);
-  assert.equal(r.gets.some((g) => g.startsWith('/api/esteira/design')), false);
-});
-
-test('design: o iframe ocupa a largura do bloco, 70vh no computador e 60vh no celular', sem, async (t) => {
-  for (const [largura, altura, vh] of [[1440, 900, 0.7], [390, 844, 0.6]]) {
-    const r = await abrir(t, DO_CARD, comTela(largura, altura));
-    const { iframe } = await quadroDoDesign(r);
-    const bloco = await r.p.locator('#esteira-ponta .es-design').boundingBox(), caixa = await iframe.boundingBox();
-    assert.ok(Math.abs(caixa.width - bloco.width) <= 1, `${largura}: iframe ${caixa.width} no bloco ${bloco.width}`);
-    assert.ok(Math.abs(caixa.height - altura * vh) <= 2, `${largura}: altura ${caixa.height}, esperado ${altura * vh}`);
-    assert.ok(caixa.x >= 0 && caixa.x + caixa.width <= largura, `${largura}: o iframe cabe na tela`);
-    assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+test('design: no celular a fala cabe sem rolagem lateral, com e sem plano aberto', sem, async (t) => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const r = await abrir(t, DO_CARD, comPlanoLongo({ largura, altura }));
+    await r.p.locator('#esteira-ponta .es-aprovacao').waitFor();
+    for (const aberto of [false, true]) {
+      if (aberto) await r.p.locator('details.es-plano summary').click();
+      assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${largura} aberto=${aberto}`);
+      const caixas = await r.p.locator('#esteira-ponta .es-aprovacao').evaluate((x) => [...x.querySelectorAll('a, button, summary')].map((e) => e.getBoundingClientRect()).map((b) => [b.left, b.right]));
+      assert.ok(caixas.every(([l, d]) => l >= 0 && d <= largura), `${largura}: tudo cabe na tela`);
+    }
     if (FOTOS) {
       mkdirSync(FOTOS, { recursive: true });
-      await r.p.locator('#esteira-ponta .es-pacote').evaluate((x) => x.scrollIntoView({ block: 'start' }));
-      await r.p.screenshot({ path: join(FOTOS, `pacote-com-tela-${largura}.png`) });
-      await r.p.getByRole('button', { name: 'Mudar a tela' }).click();
-      await r.p.locator('.es-mudanca').evaluate((x) => x.scrollIntoView({ block: 'center' }));
-      await r.p.screenshot({ path: join(FOTOS, `pacote-com-tela-${largura}-mudar.png`) });
+      await r.p.locator('#esteira-ponta .es-aprovacao').evaluate((x) => x.scrollIntoView({ block: 'end' }));
+      await foto(r.p, `aprovacao-com-tela-${largura}.png`);
     }
   }
+});
+
+test('design: HTML do modelo no plano não vira HTML', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ arquivos: { decisoes: '', spec: '# Plano\n\n<img src=x onerror="window.__xss=1"> e **forte**', design: false } }, PARA_APROVAR) }) });
+  await r.p.locator('.es-spec').waitFor();
+  assert.equal(await r.p.locator('.es-spec img').count(), 0);
+  assert.equal(await r.p.evaluate(() => window.__xss), undefined);
+  assert.match(await r.p.locator('.es-spec').innerText(), /<img src=x/);
+});
+
+// Claude Code: o hook segura o turno até o "sim". O pedido chega pelos passos e o cartão com os botões entra ao vivo,
+// sem esperar o fim da resposta; no OpenClaw (sem caminho) o turno acaba no pedido e o cartão vem com a resposta.
+test('aprovação do Claude Code: o cartão aparece ao vivo no turno e Aceitar decide sem mandar mensagem nova', sem, async (t) => {
+  const pedido = (id, extra = {}) => ({ tipo: 'aprovacao', id, titulo: 'Você quer mandar um e-mail para ana@exemplo.com?', onde: 'Gmail', detalhes: [['Assunto', 'Teste']], criado: Date.now(), expira: Date.now() + 30 * 60_000, estado: 'pendente', ...extra });
+  const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Mandando o e-mail' }, pedido('a1b2c3d4e5f60718', { caminho: 'claude-code' }), pedido('b1b2c3d4e5f60718')];
+  const decididas = [];
+  const preparar = async (p) => {
+    await stubEsteira({ card: CARD(), passos })(p);
+    await p.route('**/api/aprovacoes/decidir', (rota) => { const c = rota.request().postDataJSON(); decididas.push(c); rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ aprovacao: { ...pedido(c.id, { caminho: 'claude-code' }), estado: 'aceito', decidido: Date.now() } }) }); });
+  };
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar });
+  const card = r.p.locator('.cv-msg.digitando .cv-aprov');
+  await card.waitFor();
+  assert.equal(await card.count(), 1, 'só o pedido do Claude Code entra ao vivo');
+  assert.equal(await card.getAttribute('data-id'), 'a1b2c3d4e5f60718');
+  assert.match(await card.locator('.cv-aprov-acao').innerText(), /mandar um e-mail para ana@exemplo\.com/);
+  assert.equal(await card.locator('.cv-aprov-selo').textContent(), 'Precisa da sua aprovação');
+  await card.locator('.cv-aprov-sim').click();
+  for (let i = 0; i < 50 && !decididas.length; i++) await r.p.waitForTimeout(50);
+  assert.deepEqual(decididas, [{ id: 'a1b2c3d4e5f60718', decisao: 'aceitar' }]);
+  await r.p.waitForFunction(() => document.querySelector('.cv-msg.digitando .cv-aprov-aviso')?.textContent === 'O Claude Code continua.');
+  assert.equal(await card.locator('.cv-aprov-sim').isVisible(), false);
+  assert.equal(r.posts.some((x) => ['/api/agente/mensagem', '/api/claude-code/mensagem', '/api/esteira/mensagem'].includes(x.url)), false);
+  assert.deepEqual(r.erros, []);
+});
+
+// F5 com o turno do Claude Code parado no "sim": a conversa reaberta lê o turno desde o começo (desde=turno) e
+// redesenha o status e o cartão com Aceitar; antes ela lia do fim e ficava só nos três pontinhos.
+test('F5 no meio do turno: a conversa reaberta mostra o pedido de aprovação que já estava esperando', sem, async (t) => {
+  const pedido = { tipo: 'aprovacao', id: 'a1b2c3d4e5f60718', titulo: 'Você quer mandar um e-mail para ana@exemplo.com?', onde: 'Gmail', detalhes: [], criado: Date.now(), expira: Date.now() + 30 * 60_000, estado: 'pendente', caminho: 'claude-code' };
+  const pedidos = [];
+  const preparar = async (p) => {
+    await p.route('**/api/agente/passos**', (rota) => {
+      const desde = new URL(rota.request().url()).searchParams.get('desde'); pedidos.push(desde);
+      rota.fulfill({ contentType: 'application/json', body: JSON.stringify(desde === 'turno' ? { pos: 10, eventos: [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Mandando o e-mail' }, pedido] } : { pos: 10, eventos: [] }) });
+    });
+  };
+  const r = await abrir(t, `/conversa?agente=financas&abrir=${ID(4)}`, { andamento: [{ conversa: ID(4), texto: 'manda o e-mail', agente: 'financas', desde: T, claudeCode: true }], preparar });
+  const card = r.p.locator('.cv-msg.digitando .cv-aprov');
+  await card.waitFor();
+  assert.equal(await card.getAttribute('data-id'), 'a1b2c3d4e5f60718');
+  assert.equal(await card.locator('.cv-aprov-sim').isVisible(), true);
+  assert.ok(pedidos.includes('turno'), JSON.stringify(pedidos));
+  assert.ok(!pedidos.includes('-1'), 'turno retomado não começa do fim');
+});
+
+// Seletor só com modelos (spec modelos-sem-motor, 12 dez): os mesmos três nomes em todo agente, nenhum nome de motor,
+// e cada escolha cai no motor certo sem o dono ver.
+const NOMES = ['DeepSeek', 'Ember', 'Claude'];
+// O popup nativo do select não sai na captura: para a foto, a lista aparece aberta (size) e volta.
+const fotoAberta = async (p, nome) => { await p.evaluate(() => { const s = document.querySelector('#escolher-modelo'); s.size = s.options.length; s.focus(); }); await foto(p, nome); await p.evaluate(() => { document.querySelector('#escolher-modelo').size = 0; }); };
+const semMotor = (t) => assert.doesNotMatch(t.join(' '), /claude code|openclaw|opencode|terminal/i);
+
+test('modelos: Revy e Desenvolvedor mostram os mesmos três nomes, sem nome de motor', sem, async (t) => {
+  const revy = await abrir(t, '/conversa');
+  await revy.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
+  const dev = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
+  await dev.p.locator('#escolher-modelo option[value="claude-code-ember"]').waitFor({ state: 'attached' });
+  const comum = await abrir(t, '/conversa?agente=financas');
+  await comum.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
+  for (const r of [revy, dev, comum]) {
+    const nomes = await r.p.locator('#escolher-modelo option').allInnerTexts();
+    assert.deepEqual(nomes, NOMES);
+    semMotor([...nomes, await r.p.locator('#escolher-modelo').getAttribute('title')]);
+  }
+  await fotoAberta(revy.p, 'modelos-revy-1440.png'); await fotoAberta(dev.p, 'modelos-desenvolvedor-1440.png');
+});
+
+test('modelos: no agente comum DeepSeek e Ember vão pelo gateway (cada um com o seu modelo) e Claude pelo Claude Code', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=financas');
+  await r.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
+  const enviar = async (texto, n) => { await r.p.locator('#pedido').fill(texto); await r.p.locator('#enviar').click(); await r.p.waitForFunction((k) => document.querySelectorAll('#conversa .cv-msg.assistant').length >= k, n); };
+  await enviar('um', 1);
+  await r.p.locator('#escolher-modelo').selectOption('opencode-go/muse-ember-1.1-free');
+  assert.deepEqual(await r.p.locator('#escolher-esforco option').allInnerTexts(), ['máximo']);
+  await enviar('dois', 2);
+  await r.p.locator('#escolher-modelo').selectOption('claude-code');
+  await enviar('tres', 3);
+  assert.deepEqual(r.posts.filter((x) => /\/mensagem$/.test(x.url)).map((x) => [x.url, x.corpo.modelo]),
+    [['/api/agente/mensagem', 'opencode-go/deepseek-v4.1-flash'], ['/api/agente/mensagem', 'opencode-go/muse-ember-1.1-free'], ['/api/claude-code/mensagem', undefined]]);
+  assert.equal(r.envios[1].escolha.modelo, 'opencode-go/muse-ember-1.1-free');
+  assert.equal(r.claude[0].modelo ?? 'claude-code', 'claude-code');
+  assert.deepEqual(r.erros, []);
+});
+
+test('modelos: conversa gravada como "Claude Code (DeepSeek)" num agente comum reabre como DeepSeek; a gravada no Claude Code, como Claude', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(9)}`);
+  await r.p.locator('#cabeca-agente').waitFor();
+  assert.equal(await r.p.locator('#escolher-modelo option:checked').innerText(), 'DeepSeek');
+  const c = await abrir(t, `/conversa?abrir=${ID(4)}`);
+  await c.p.locator('#cabeca-agente').waitFor();
+  assert.equal(await c.p.locator('#escolher-modelo option:checked').innerText(), 'Claude');
+  assert.deepEqual([...r.erros, ...c.erros], []);
+});
+
+test('modelos: o seletor aberto em 390 de largura, Revy e Desenvolvedor', sem, async (t) => {
+  for (const [nome, caminho, extra] of [['revy', '/conversa', {}], ['desenvolvedor', '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) }]]) {
+    const r = await abrir(t, caminho, { largura: 390, altura: 800, ...extra });
+    await r.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
+    const caixa = await r.p.locator('#escolher-modelo').boundingBox();
+    assert.ok(caixa.x >= 0 && caixa.x + caixa.width <= 390, `${nome} cabe na tela`);
+    assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await fotoAberta(r.p, `modelos-${nome}-390.png`);
+  }
+});
+
+// ---- 13 dez: a ordem da conversa do card é por hora, e a página não pula enquanto a pessoa digita ----
+const AGORA = Date.now();
+const CRITERIOS_T1 = [{ numero: 1, passou: true, titulo: 'Abre a tela', evidencia: 'viu', prints: [] }];
+const ACHADOS_T1 = [{ id: 'R1', bloqueante: false, local: 'a.js', texto: 'leve' }];
+const ARQUIVOS_T1 = { decisoes: '', spec: '', qa: 'x', review: 'y' };
+const PRONTO = (relatorios, extra = {}) => CARD({ criterios: CRITERIOS_T1, achados: ACHADOS_T1, arquivos: ARQUIVOS_T1, podeMandarNaMain: true, relatorios, ...extra }, { estado: 'pr-pronta', etapa: 'review' });
+const falaT = (role, texto, quando) => ({ role, texto, quando });
+// As mensagens do card vêm da lista (`msgs`, que o teste muda); a que a pessoa manda entra nela com a hora de agora.
+const comMensagens = (estado, msgs) => async (p) => {
+  await stubEsteira(estado)(p);
+  await p.route('**/api/esteira/mensagem', (rota) => { msgs.push(falaT('user', rota.request().postDataJSON().texto, Date.now())); return rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, entregue: false, card: estado.card.card }) }); });
+  await p.route((u) => new URL(u).pathname === '/api/conversas' && /agente=/.test(u), async (x) => {
+    const resposta = await x.fetch(), corpo = await resposta.json();
+    for (const c of corpo.conversas) if (c.id === ID(7)) c.mensagens = msgs.map((m) => ({ ...m }));
+    await x.fulfill({ response: resposta, json: corpo });
+  });
+};
+const ordemT1 = (p) => p.locator('#conversa').evaluate((c) => [...c.querySelectorAll('.cv-msg:not(.digitando), .es-qa, .es-review')].map((x) => (x.matches('.es-qa') ? 'qa' : x.matches('.es-review') ? 'review' : x.innerText.trim().split('\n')[0]) + (x.closest('#esteira-ponta') ? '(ponta)' : '')));
+const noFim = (p) => p.locator('#conversa').evaluate((c) => c.scrollHeight - c.scrollTop - c.clientHeight < 3);
+const MENSAGENS_T1 = () => [falaT('user', 'Fazer a tela X', AGORA - 3_000_000), falaT('assistant', 'Plano pronto.', AGORA - 2_900_000)];
+const RELATORIOS_ANTIGOS = { qa: new Date(AGORA - 3_100_000).toISOString(), review: new Date(AGORA - 3_050_000).toISOString() };
+
+test('esteira: mensagem nova fica abaixo do QA e do Review sem horário', sem, async (t) => {
+  const msgs = MENSAGENS_T1(), estado = { card: PRONTO({ qa: null, review: null }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-review').waitFor();
+  await r.p.locator('#pedido').fill('arruma e manda'); await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.user', { hasText: 'arruma e manda' }).waitFor();
+  assert.deepEqual((await ordemT1(r.p)).at(-1), 'arruma e manda');
+  assert.deepEqual(await ordemT1(r.p), ['Fazer a tela X', 'Plano pronto.', 'qa', 'review', 'arruma e manda']);
+  await r.p.reload(); await r.p.locator('.es-review').waitFor();
+  assert.deepEqual(await ordemT1(r.p), ['Fazer a tela X', 'Plano pronto.', 'qa', 'review', 'arruma e manda']);
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: mensagem que chega sozinha depois do relatório fica abaixo dele, já na primeira pintura', sem, async (t) => {
+  const msgs = MENSAGENS_T1(), estado = { card: PRONTO({ qa: new Date(AGORA - 1_000_000).toISOString(), review: new Date(AGORA - 900_000).toISOString() }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-review').waitFor();
+  assert.deepEqual(await ordemT1(r.p), ['Fazer a tela X', 'Plano pronto.', 'qa', 'review']);
+  msgs.push(falaT('assistant', 'Mexi no botão.', AGORA - 500_000));
+  estado.card = PRONTO({ qa: new Date(AGORA - 1_000_000).toISOString(), review: new Date(AGORA - 900_000).toISOString() }, {}); estado.card.card.atualizado = '2026-12-10T15:05:00Z';
+  await r.p.locator('.cv-msg', { hasText: 'Mexi no botão.' }).waitFor();
+  assert.deepEqual(await ordemT1(r.p), ['Fazer a tela X', 'Plano pronto.', 'qa', 'review', 'Mexi no botão.']);
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: QA que termina depois da mensagem digitada entra embaixo dela, igual ao recarregar', sem, async (t) => {
+  const msgs = MENSAGENS_T1(), estado = { card: CARD({ etapas: ETAPAS_QA, criterios: [], achados: [], arquivos: { decisoes: '', spec: '' }, relatorios: { qa: null, review: null } }, { etapa: 'qa' }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, andamento: [{ ...ETAPA_RODANDO[0], etapa: 'qa' }], preparar: comMensagens(estado, msgs) });
+  await r.p.locator('#pedido').fill('cuidado com o botão'); await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.user', { hasText: 'cuidado com o botão' }).waitFor();
+  const depois = new Date(Date.now() + 2000).toISOString();
+  estado.card = PRONTO({ qa: depois, review: new Date(Date.now() + 3000).toISOString() }); estado.card.card.atualizado = '2026-12-10T15:09:00Z';
+  await r.p.locator('.es-review').waitFor({ timeout: 8000 });
+  const esperado = ['Fazer a tela X', 'Plano pronto.', 'cuidado com o botão', 'qa', 'review'];
+  assert.deepEqual(await ordemT1(r.p), esperado);
+  await r.p.reload(); await r.p.locator('.es-review').waitFor();
+  assert.deepEqual(await ordemT1(r.p), esperado);
+});
+
+test('esteira: QA rodando não põe caixa na conversa', sem, async (t) => {
+  const msgs = MENSAGENS_T1(), estado = { card: CARD({ etapas: ETAPAS_QA, criterios: [], achados: [], prints: [], relatorios: { qa: null, review: null } }, { etapa: 'qa' }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, andamento: [{ ...ETAPA_RODANDO[0], etapa: 'qa' }], preparar: comMensagens(estado, msgs) });
+  await r.p.locator('#faixa-esteira .ps-trilho').waitFor();
+  await r.p.waitForTimeout(300);
+  assert.equal(await r.p.locator('.es-qa, .es-review').count(), 0);
+});
+
+// Muitas falas, para a conversa rolar. `desde` é a hora da primeira.
+const MUITAS = (n, desde) => Array.from({ length: n }, (_, i) => falaT(i % 2 ? 'assistant' : 'user', `Fala ${i + 1}: ${'texto '.repeat(8)}`, desde + i * 1000));
+
+test('esteira: digitando no campo, conteúdo novo não rola a conversa e mostra o botão "Mensagem nova"', { ...sem, timeout: 90_000 }, async (t) => {
+  const msgs = MUITAS(24, AGORA - 3_000_000), estado = { card: PRONTO(RELATORIOS_ANTIGOS) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-review').waitFor();
+  await r.p.setViewportSize({ width: 390, height: 420 });
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
+  await r.p.locator('#pedido').focus(); await r.p.keyboard.type('escrevendo a resposta');
+  const antes = await r.p.locator('#conversa').evaluate((c) => Math.round(c.scrollTop));
+  for (let i = 0; i < 3; i++) {
+    msgs.push(falaT('assistant', `Novidade ${i}: ${'texto '.repeat(12)}`, Date.now()));
+    estado.card = PRONTO(RELATORIOS_ANTIGOS); estado.card.card.atualizado = `2026-12-10T15:1${i}:00Z`;
+    await r.p.locator('.cv-msg', { hasText: `Novidade ${i}` }).waitFor({ timeout: 8000 });
+    assert.equal(await r.p.locator('#conversa').evaluate((c) => Math.round(c.scrollTop)), antes, `leitura ${i}`);
+  }
+  assert.equal(await r.p.evaluate(() => document.activeElement.id), 'pedido');
+  assert.equal(await r.p.locator('#rolar-fim').isVisible(), true);
+  assert.match(await r.p.locator('#rolar-fim').innerText(), /Mensagem nova/);
+  await r.p.locator('#rolar-fim').click();
+  await r.p.waitForFunction(() => { const c = document.getElementById('conversa'); return c.scrollHeight - c.scrollTop - c.clientHeight < 3; });
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: mandar mensagem leva ao fim', sem, async (t) => {
+  const msgs = MUITAS(24, AGORA - 3_000_000), estado = { card: PRONTO({ qa: null, review: null }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-review').waitFor();
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = 0; });
+  await r.p.locator('#pedido').fill('segue'); await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.user', { hasText: 'segue' }).waitFor();
+  await r.p.waitForFunction(() => { const c = document.getElementById('conversa'); return c.scrollHeight - c.scrollTop - c.clientHeight < 3; });
+});
+
+test('esteira: repintar o card não muda a rolagem de quem está lendo no meio', sem, async (t) => {
+  const msgs = MUITAS(24, AGORA - 3_000_000), estado = { card: PRONTO({ qa: new Date(AGORA - 3_100_000).toISOString(), review: new Date(AGORA - 3_050_000).toISOString() }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-review').waitFor();
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight / 2; });
+  const marca = () => r.p.evaluate(() => { const c = document.getElementById('conversa'), topo = c.getBoundingClientRect().top; const m = [...c.querySelectorAll('.cv-msg')].find((x) => x.getBoundingClientRect().top > topo + 20); return { texto: m.innerText.slice(0, 12), y: Math.round(m.getBoundingClientRect().top) }; });
+  const antes = await marca();
+  estado.card = PRONTO({ qa: new Date(AGORA - 3_100_000).toISOString(), review: new Date(AGORA - 3_050_000).toISOString() }, { avisos: [{ texto: 'Aviso novo do card', em: '2026-12-10T15:20:00Z' }] }); estado.card.card.atualizado = '2026-12-10T15:20:00Z';
+  await r.p.locator('.es-avisos').waitFor({ timeout: 8000 });
+  const depois = await marca();
+  assert.equal(depois.texto, antes.texto);
+  assert.ok(Math.abs(depois.y - antes.y) <= 1, `${antes.y} -> ${depois.y}`);
+});
+
+// ---- QA e Review recolhidos numa linha (13 dez) ----
+const CRITS = (n, falham = []) => Array.from({ length: n }, (_, i) => ({ numero: i + 1, passou: !falham.includes(i + 1), titulo: `O botão ${i + 1} responde ao toque`, evidencia: 'Abri a 390px e toquei no botão.', prints: [`c${i + 1}.png`] }));
+const DOZE_PRINTS = Array.from({ length: 12 }, (_, i) => `c${i + 1}.png`);
+const RODADA = (qa, rodadaQa = 1) => ({ qa: new Date(AGORA - 3_000_000 + rodadaQa * 1000).toISOString(), review: new Date(AGORA - 2_900_000).toISOString(), rodadaQa, rodadaReview: 1, ...qa });
+const comQa = (criterios, rodadaQa = 1, extra = {}) => PRONTO(RODADA({}, rodadaQa), { criterios, prints: DOZE_PRINTS, ...extra });
+const QA_ABERTO = (p) => p.locator('.es-qa details').evaluate((d) => d.open);
+const tique = (estado, card) => { estado.card = card; estado.card.card.atualizado = new Date().toISOString(); };
+
+test('esteira: QA com 12 prints ocupa uma linha, com o link dos prints ao lado', sem, async (t) => {
+  const estado = { card: comQa(CRITS(16)) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, MENSAGENS_T1()) });
+  await r.p.locator('.es-qa').waitFor();
+  const caixa = await r.p.locator('.es-qa').boundingBox();
+  assert.ok(caixa.height <= 56, `altura ${caixa.height}`);
+  assert.equal(await QA_ABERTO(r.p), false);
+  assert.match(await r.p.locator('.es-qa summary').innerText(), /QA: 16 de 16 passaram/);
+  assert.equal(await r.p.locator('.es-qa img').count(), 0);
+  const resumo = await r.p.locator('.es-qa summary').boundingBox(), link = r.p.locator('.es-qa a.es-link-prints');
+  assert.ok(resumo.height >= 44);
+  assert.equal(await link.innerText(), 'Ver prints (12)');
+  assert.ok((await link.boundingBox()).height >= 44);
+  assert.equal(await link.getAttribute('href'), '/card/7/prints');
+  assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await foto(r.p, 'qa-recolhido-390.png');
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: o bloco que a pessoa abriu continua aberto, na mesma posição, depois de três leituras', { ...sem, timeout: 90_000 }, async (t) => {
+  const msgs = MUITAS(14, AGORA - 3_000_000), estado = { card: comQa(CRITS(4)) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-qa summary').click();
+  assert.equal(await QA_ABERTO(r.p), true);
+  const y = () => r.p.locator('.es-qa summary').evaluate((e) => Math.round(e.getBoundingClientRect().top));
+  const antes = await y();
+  for (let i = 0; i < 3; i++) {
+    tique(estado, comQa(CRITS(4), 1, { avisos: [{ texto: `aviso ${i}`, em: new Date().toISOString() }] }));
+    await r.p.locator('.es-avisos li', { hasText: `aviso ${i}` }).waitFor({ timeout: 8000 });
+    assert.equal(await QA_ABERTO(r.p), true, `leitura ${i}`);
+    assert.ok(Math.abs((await y()) - antes) <= 1, `leitura ${i}`);
+  }
+});
+
+test('esteira: o que a pessoa fechou fica fechado; a rodada nova com falha abre sozinha; "Ver todos" mostra o resto', { ...sem, timeout: 90_000 }, async (t) => {
+  const estado = { card: comQa(CRITS(16, [4, 9]), 1) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, MENSAGENS_T1()) });
+  await r.p.locator('.es-qa').waitFor();
+  assert.equal(await QA_ABERTO(r.p), true);
+  assert.equal(await r.p.locator('.es-qa .es-criterio').count(), 2);
+  await foto(r.p, 'qa-falha-aberto-390.png');
+  await r.p.locator('.es-qa .es-ver-todos').click();
+  assert.equal(await r.p.locator('.es-qa .es-criterio').count(), 16);
+  assert.equal(await QA_ABERTO(r.p), true);
+  await r.p.locator('.es-qa summary').click();
+  assert.equal(await QA_ABERTO(r.p), false);
+  tique(estado, comQa(CRITS(16, [4, 9]), 1, { avisos: [{ texto: 'outra leitura', em: new Date().toISOString() }] }));
+  await r.p.locator('.es-avisos li', { hasText: 'outra leitura' }).waitFor({ timeout: 8000 });
+  assert.equal(await QA_ABERTO(r.p), false, 'mesma rodada: continua fechado');
+  tique(estado, comQa(CRITS(16, [2]), 2, { avisos: [{ texto: 'rodada dois', em: new Date().toISOString() }] }));
+  await r.p.locator('.es-avisos li', { hasText: 'rodada dois' }).waitFor({ timeout: 8000 });
+  assert.equal(await QA_ABERTO(r.p), true, 'rodada 2 com falha abre sozinha');
+  assert.match(await r.p.locator('.es-qa summary').innerText(), /QA: 1 de 16 falhou/);
+});
+
+test('esteira: sem rolagem lateral em 390px, com QA e Review abertos e fechados, e o texto de HTML não vira elemento', sem, async (t) => {
+  const achados = [{ id: 'R1', bloqueante: true, local: 'site/publico/um/caminho/muito/comprido/de/arquivo/que/nao/quebra.js:123', texto: '<img src=x onerror="window.__xss=1"> ' + 'palavra '.repeat(30) }];
+  const estado = { card: comQa(CRITS(16, [3]), 1, { achados }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, MENSAGENS_T1()) });
+  await r.p.locator('.es-review').waitFor();
+  const cabe = () => r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.es-recolhe')].every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5));
+  assert.equal(await cabe(), true); // abertos (têm falha)
+  for (const d of await r.p.locator('.es-recolhe summary').all()) await d.click();
+  assert.equal(await cabe(), true); // fechados
+  for (const d of await r.p.locator('.es-recolhe summary').all()) await d.click();
+  assert.equal(await cabe(), true);
+  assert.equal(await r.p.evaluate(() => window.__xss), undefined);
+  assert.equal(await r.p.locator('.es-review img').count(), 0);
+  await foto(r.p, 'qa-review-abertos-390.png');
+});
+
+// ---- Linhas de andamento e fase do servidor (13 dez) ----
+const iso = (ms) => new Date(ms).toISOString();
+const LINHA = (id, texto, ms, link) => ({ id, texto, quando: iso(ms), ...(link && { link }) });
+const comAndamento = (andamento, fase, extra = {}) => { const c = PRONTO({ qa: null, review: null }, { andamento, ...(fase !== undefined && { fase }), ...extra }); return c; };
+const ordemLinhas = (p) => p.locator('#conversa').evaluate((c) => [...c.querySelectorAll(':scope > .cv-msg:not(.digitando), :scope > .es-andamento')].map((x) => x.matches('.es-andamento') ? `> ${x.querySelector('.es-linha-texto').innerText}` : x.innerText.trim().split('\n')[0]));
+
+test('andamento: as linhas ficam na hora delas entre as mensagens, pequenas, sem balão, com a hora na dica e o link', sem, async (t) => {
+  const msgs = [falaT('user', 'Fazer a tela X', AGORA - 3_000_000), falaT('assistant', 'Plano pronto.', AGORA - 2_900_000), falaT('user', 'Pode mandar', AGORA - 1_000_000)];
+  const estado = { card: comAndamento([
+    LINHA('a', 'Rodando os testes do que mudou.', AGORA - 2_800_000), LINHA('b', 'Testes passaram.', AGORA - 2_700_000),
+    LINHA('c', 'Pronto para você ver.', AGORA - 500_000, { texto: 'Ver a PR', url: 'https://github.com/a/b/pull/3' }), LINHA('d', 'Está no ar.', AGORA - 400_000),
+    LINHA('e', 'Link ruim.', AGORA - 300_000, 'https://evil.com/x'),
+  ]) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-andamento').first().waitFor();
+  assert.deepEqual(await ordemLinhas(r.p), ['Fazer a tela X', 'Plano pronto.', '> Rodando os testes do que mudou.', '> Testes passaram.', 'Pode mandar', '> Pronto para você ver.', '> Está no ar.', '> Link ruim.']);
+  const linha = r.p.locator('.es-andamento', { hasText: 'Pronto para você ver.' });
+  assert.match(await linha.getAttribute('title'), /^\d{2}:\d{2}$/);
+  assert.equal(await linha.locator('a').getAttribute('href'), 'https://github.com/a/b/pull/3');
+  assert.equal(await linha.locator('a').innerText(), 'Ver a PR');
+  assert.equal(await r.p.locator('.es-andamento', { hasText: 'Link ruim.' }).locator('a').count(), 0);
+  const estilo = await linha.evaluate((e) => { const s = getComputedStyle(e); return { fundo: s.backgroundColor, borda: s.borderTopWidth, fonte: parseFloat(s.fontSize) }; });
+  assert.deepEqual([estilo.fundo, estilo.borda], ['rgba(0, 0, 0, 0)', '0px']);
+  assert.ok(estilo.fonte <= 13, `fonte ${estilo.fonte}`);
+  const noAr = r.p.locator('.es-andamento.no-ar');
+  assert.equal(await noAr.count(), 1);
+  assert.match(await noAr.innerText(), /✓/);
+  assert.match(await noAr.locator('.es-linha-sinal').evaluate((e) => getComputedStyle(e).color), /^rgb/);
+  assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await r.p.reload(); await r.p.locator('.es-andamento').first().waitFor();
+  assert.equal((await ordemLinhas(r.p)).length, 8);
+  assert.deepEqual(r.erros, []);
+});
+
+test('andamento: mais de 4 linhas seguidas recolhem as antigas em "Ver mais N"; abrir sobrevive às leituras e a nova linha entra', { ...sem, timeout: 90_000 }, async (t) => {
+  const msgs = [falaT('user', 'Fazer a tela X', AGORA - 3_000_000)];
+  const dez = Array.from({ length: 10 }, (_, i) => LINHA(`l${i}`, `Passo ${i + 1} do servidor.`, AGORA - 2_000_000 + i * 1000));
+  const estado = { card: comAndamento(dez) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-andamento-mais').waitFor();
+  const visiveis = () => r.p.locator('.es-andamento:not(.es-andamento-mais):visible').count();
+  assert.equal(await visiveis(), 4);
+  assert.equal((await r.p.locator('.es-andamento-mais').innerText()).trim(), 'Ver mais 6');
+  assert.equal(await r.p.locator('.es-andamento-mais').evaluate((b) => b.getBoundingClientRect().height >= 44 || b.offsetParent !== null), true);
+  assert.equal(await r.p.locator('.es-andamento:visible', { hasText: 'Passo 7 do servidor.' }).count(), 1);
+  assert.equal(await r.p.locator('.es-andamento:visible', { hasText: 'Passo 6 do servidor.' }).count(), 0);
+  await foto(r.p, 'andamento-grupo-recolhido-390.png');
+  await r.p.locator('.es-andamento-mais').click();
+  assert.equal(await visiveis(), 10);
+  assert.equal(await r.p.locator('.es-andamento-mais').getAttribute('aria-expanded'), 'true');
+  tique(estado, comAndamento([...dez, LINHA('l10', 'Passo 11 do servidor.', AGORA - 1_000_000)]));
+  await r.p.locator('.es-andamento', { hasText: 'Passo 11 do servidor.' }).waitFor({ timeout: 8000 });
+  assert.equal(await visiveis(), 11, 'aberto continua aberto');
+  await r.p.locator('.es-andamento-mais').click();
+  assert.equal(await visiveis(), 4);
+  tique(estado, comAndamento([...dez, LINHA('l10', 'Passo 11 do servidor.', AGORA - 1_000_000), LINHA('l11', 'Passo 12 do servidor.', AGORA - 900_000)]));
+  await r.p.locator('.es-andamento', { hasText: 'Passo 12 do servidor.' }).waitFor({ timeout: 8000 });
+  assert.equal(await visiveis(), 4, 'fechado continua fechado');
+  assert.equal((await r.p.locator('.es-andamento-mais').innerText()).trim(), 'Ver mais 8');
+  // Uma mensagem no meio parte o grupo em dois.
+  assert.deepEqual(r.erros, []);
+});
+
+test('andamento: repintar não refaz a animação das linhas que já estavam, nem mexe na rolagem de quem lê no meio', { ...sem, timeout: 90_000 }, async (t) => {
+  const msgs = MUITAS(24, AGORA - 3_000_000);
+  const base = [LINHA('a', 'Rodando os testes do que mudou.', AGORA - 2_990_000), LINHA('b', 'Testes passaram.', AGORA - 2_980_000)];
+  const estado = { card: comAndamento(base) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('.es-andamento').first().waitFor();
+  assert.equal(await r.p.locator('.es-andamento.nova').count(), 0, 'o que já existia ao abrir não anima');
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight / 2; });
+  const y = () => r.p.evaluate(() => { const c = document.getElementById('conversa'), topo = c.getBoundingClientRect().top; const m = [...c.querySelectorAll('.cv-msg')].find((x) => x.getBoundingClientRect().top > topo + 20); return { texto: m.innerText.slice(0, 12), y: Math.round(m.getBoundingClientRect().top) }; });
+  const antes = await y();
+  tique(estado, comAndamento([...base, LINHA('c', 'Pronto para você ver.', AGORA - 2_970_000)]));
+  await r.p.locator('.es-andamento', { hasText: 'Pronto para você ver.' }).waitFor({ timeout: 8000 });
+  assert.equal(await r.p.locator('.es-andamento.nova').count(), 1);
+  assert.equal(await r.p.locator('.es-andamento.nova').innerText().then((x) => /Pronto/.test(x)), true);
+  tique(estado, comAndamento([...base, LINHA('c', 'Pronto para você ver.', AGORA - 2_970_000)], undefined, { avisos: [{ texto: 'aviso', em: iso(Date.now()) }] }));
+  await r.p.locator('.es-avisos').waitFor({ timeout: 8000 });
+  assert.equal(await r.p.locator('.es-andamento.nova').count(), 0, 'a segunda repintura não anima de novo');
+  const depois = await y();
+  assert.equal(depois.texto, antes.texto);
+  assert.ok(Math.abs(depois.y - antes.y) <= 1, `${antes.y} -> ${depois.y}`);
+});
+
+const FASE_VIVA = 'Rodando os testes'; // o texto da fase no servidor (ops/esteira/voz.mjs), com `desde` em ms
+test('fase: o cartão ao vivo mostra o texto e o tempo correndo; a linha igual à fase só aparece quando a fase acaba, sem pisca nem pulo', { ...sem, timeout: 90_000 }, async (t) => {
+  const msgs = MUITAS(24, AGORA - 3_000_000);
+  const FASE = 'Rodando os testes do que mudou.';
+  const linhas = [LINHA('x', 'Entrou na main.', AGORA - 2_990_000), LINHA('f', FASE, Date.now() - 62_000)];
+  const estado = { card: comAndamento(linhas, { nome: 'testes', texto: FASE_VIVA, desde: Date.now() - 62_000 }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, msgs) });
+  await r.p.locator('#esteira-ponta .cv-cartao.fase').waitFor();
+  const cartao = r.p.locator('#esteira-ponta .cv-cartao.fase');
+  assert.match(await cartao.innerText(), new RegExp(FASE_VIVA));
+  assert.match(await cartao.locator('.cv-cartao-tempo').innerText(), /^1 min$/);
+  assert.equal(await r.p.locator('.es-andamento', { hasText: FASE }).count(), 0, 'a linha da fase viva não aparece');
+  assert.equal(await r.p.locator('.es-andamento', { hasText: 'Entrou na main.' }).count(), 1);
+  assert.equal(await r.p.getByText(FASE_VIVA).count(), 1, 'a mesma frase uma vez só na tela');
+  assert.equal(await cartao.evaluate((e) => getComputedStyle(e.closest('.es-fala')).animationName), 'none', 'o cartão da fase não entra animado');
+  await foto(r.p, 'fase-viva-390.png');
+  // O tempo anda sem repintar o card.
+  await r.p.waitForFunction(() => /^\d+ s$|^\d+ min$/.test(document.querySelector('#esteira-ponta .cv-cartao.fase .cv-cartao-tempo').textContent));
+  // Rolagem: no fim, fica no fim; no meio, não anda.
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
+  tique(estado, comAndamento([...linhas, LINHA('y', 'Entrou outra mudança.', Date.now() - 30_000)], { nome: 'testes', texto: FASE_VIVA, desde: Date.now() - 64_000 }));
+  await r.p.locator('.es-andamento', { hasText: 'Entrou outra mudança.' }).waitFor({ timeout: 8000 });
+  assert.equal(await noFim(r.p), true, 'quem estava no fim continua no fim');
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight / 2; });
+  const topo = () => r.p.evaluate(() => { const c = document.getElementById('conversa'), t = c.getBoundingClientRect().top; const m = [...c.querySelectorAll('.cv-msg')].find((x) => x.getBoundingClientRect().top > t + 20); return Math.round(m.getBoundingClientRect().top); });
+  const antes = await topo();
+  tique(estado, comAndamento(linhas, { nome: 'testes', texto: FASE_VIVA, desde: Date.now() - 65_000 }, { avisos: [{ texto: 'outra leitura', em: iso(Date.now()) }] }));
+  await r.p.locator('.es-avisos li', { hasText: 'outra leitura' }).waitFor({ timeout: 8000 });
+  assert.equal(await r.p.locator('#esteira-ponta .cv-cartao.fase').count(), 1);
+  assert.ok(Math.abs((await topo()) - antes) <= 1);
+  // A fase acaba: o cartão sai e a linha entra.
+  tique(estado, comAndamento(linhas, null));
+  await r.p.locator('.es-andamento', { hasText: FASE }).waitFor({ timeout: 8000 });
+  assert.equal(await r.p.locator('.cv-cartao.fase').count(), 0);
+  assert.equal(await r.p.getByText(FASE_VIVA).count(), 1);
+  assert.ok(Math.abs((await topo()) - antes) <= 1);
+  assert.deepEqual(r.erros, []);
+});
+
+test('fase: sem etapa viva e sem fase, nada novo; servidor antigo (sem os campos) fica como hoje; conversa sem card não muda', sem, async (t) => {
+  const estado = { card: CARD({}, { estado: 'pr-pronta', etapa: 'review' }) };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens(estado, MENSAGENS_T1()) });
+  await r.p.locator('#faixa-esteira .ps-trilho').waitFor(); await r.p.waitForTimeout(300);
+  assert.equal(await r.p.locator('.es-andamento, .cv-cartao.fase').count(), 0);
+  const comum = await abrir(t, `/conversa?agente=desenvolvedor-2&abrir=${ID(8)}`, { largura: 390, altura: 844 });
+  await comum.p.locator('.cv-msg').first().waitFor();
+  assert.equal(await comum.p.locator('.es-andamento, .cv-cartao.fase').count(), 0);
+});
+
+test('fase: com a etapa do agente rodando o cartão dela basta: nenhum cartão de fase', sem, async (t) => {
+  const FASE = 'Rodando os testes do que mudou.';
+  const estado = { card: comAndamento([LINHA('f', FASE, Date.now() - 10_000)], { nome: 'testes', texto: FASE_VIVA, desde: Date.now() - 10_000 }), passos: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando' }] };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, andamento: ETAPA_RODANDO, preparar: comMensagens(estado, MENSAGENS_T1()) });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  await r.p.waitForTimeout(300);
+  assert.equal(await r.p.locator('.cv-cartao.fase').count(), 0);
+});
+
+// As capturas da conversa inteira: do pedido até "Está no ar.", claro e escuro, 390 e 1280 (AGENTE_FOTOS).
+test('capturas: conversa inteira de um card, e com a fase viva', { ...sem, timeout: 120_000 }, async (t) => {
+  if (!FOTOS) return t.skip('sem AGENTE_FOTOS');
+  const m = (min) => AGORA - 3_000_000 + min * 60_000;
+  const msgs = [falaT('user', 'Quero um botão de exportar na lista de clientes.', m(0)), falaT('assistant', 'Entendi. Vou fazer o botão e a exportação em CSV.', m(1)), falaT('assistant', 'O botão está na lista e exporta o que está filtrado.', m(14)), falaT('user', 'Pode mandar para a main.', m(30))];
+  const andamento = [
+    LINHA('1', 'Rodando os testes do que mudou.', m(15)), LINHA('2', 'Um teste falhou. Voltei para arrumar.', m(16)), LINHA('3', 'Rodando os testes do que mudou.', m(18)), LINHA('4', 'Testes passaram.', m(19)),
+    LINHA('5', 'Testando como um usuário.', m(20)), LINHA('6', 'Revisando o código.', m(24)), LINHA('7', 'Pronto para você ver.', m(26), { texto: 'Ver a PR', url: 'https://github.com/a/b/pull/3' }),
+    LINHA('8', 'Entrou na main. Sobe às 14:10.', m(31)), LINHA('9', 'Subindo agora.', m(35)), LINHA('10', 'Está no ar.', m(36)),
+  ];
+  for (const [largura, altura] of [[390, 1500], [1280, 1000]]) for (const tema of ['light', 'dark']) {
+    const estado = { card: comAndamento(andamento, null, { podeMandarNaMain: false, relatorios: { qa: iso(m(21)), review: iso(m(25)) } }) };
+    const r = await abrir(t, DO_CARD, { largura, altura, preparar: comMensagens(estado, msgs) });
+    if (tema === 'dark') { await r.p.emulateMedia({ colorScheme: 'dark' }); await r.p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; }); }
+    await r.p.locator('.es-andamento.no-ar').waitFor();
+    await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
+    await r.p.waitForTimeout(150);
+    await foto(r.p, `conversa-completa-${largura}-${tema}.png`);
+    if (tema === 'light') {
+      const f = { nome: 'checagem', texto: 'Rodando os testes do que mudou.', desde: iso(Date.now() - 95_000) };
+      tique(estado, comAndamento([...andamento.slice(0, 6), LINHA('f', f.texto, Date.now() - 95_000)], f, { podeMandarNaMain: false, relatorios: { qa: iso(m(21)), review: iso(m(25)) } }));
+      await r.p.locator('.cv-cartao.fase').waitFor({ timeout: 8000 });
+      await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
+      await r.p.waitForTimeout(150);
+      await foto(r.p, `fase-viva-${largura}-${tema}.png`);
+    }
+    await r.ctx.close();
+  }
+});
+
+test('fase: da etapa viva para a fase e de volta, só um cartão por vez, sem a linha repetida e sem sair do fim', { ...sem, timeout: 90_000 }, async (t) => {
+  const FASE = 'Rodando os testes do que mudou.', desde = Date.now() - 20_000;
+  const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando' }];
+  const viva = [{ ...ETAPA_RODANDO[0], desde: Date.now() }], andamento = [...viva];
+  const estado = { card: comAndamento([LINHA('f', FASE, desde)], { nome: 'testes', texto: FASE_VIVA, desde }), passos };
+  estado.card.card.estado = 'fazendo'; // card parado não procura etapa nova
+  estado.card.podeMandarNaMain = false;
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, andamento, preparar: comMensagens(estado, MUITAS(24, AGORA - 3_000_000)) });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  assert.equal(await r.p.locator('.cv-cartao.fase').count(), 0);
+  await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
+  andamento.length = 0; // a etapa terminou; o servidor segue trabalhando na fase
+  await r.p.locator('.cv-cartao.fase').waitFor({ timeout: 20_000 });
+  assert.equal(await r.p.locator('.cv-msg.digitando').count(), 0);
+  assert.equal(await r.p.getByText(FASE_VIVA).count(), 1);
+  assert.equal(await noFim(r.p), true);
+  tique(estado, comAndamento([LINHA('f', FASE, desde)], null)); estado.card.card.estado = 'fazendo'; estado.card.podeMandarNaMain = false; // a fase acabou
+  andamento.push(...viva); // outra etapa começa
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor({ timeout: 20_000 });
+  assert.equal(await r.p.locator('.cv-cartao.fase').count(), 0);
+  assert.equal(await r.p.getByText(FASE_VIVA).count(), 1, 'a linha igual à fase fica de fora enquanto a fase vale, e depois entra uma vez só');
+  assert.equal(await r.p.locator('.cv-cartao').count(), 1);
+  assert.deepEqual(r.erros, []);
+});
+
+// ---- Nível do card e a linha do que gastou ----
+const COM_NIVEL = (nivel = 'normal', pode = true, extra = {}, card = {}) => CARD({ nivel, podeTrocarNivel: pode, ...extra }, card);
+const GASTO = { ms: 24 * 60_000, entrada: 100_000, cacheLido: 2_500_000, cacheEscrito: 400_000, saida: 100_000 };
+const CARD_PRONTO = { estado: 'pr-pronta', etapa: 'pr' };
+const ETAPAS_PRONTO = ['grill', 'produto', 'aprovacao', 'dev', 'qa', 'review', 'pr'].map((etapa) => ({ etapa, estado: 'feita' }));
+// POST /api/esteira/nivel: `resposta` decide (ou segura) a resposta; os pedidos ficam em `pedidos`.
+const comNivel = (estado, { resposta } = {}) => async (p) => {
+  await stubEsteira(estado)(p);
+  estado.pedidos = [];
+  await p.route('**/api/esteira/nivel', async (rota) => {
+    estado.pedidos.push(rota.request().postDataJSON());
+    const r = (await resposta?.(estado)) ?? { status: 200, json: { ok: true } };
+    if (r.status === 200) estado.card = { ...estado.card, nivel: estado.pedidos.at(-1).nivel };
+    return rota.fulfill({ status: r.status, contentType: 'application/json', body: JSON.stringify(r.json) });
+  });
+};
+const faixaNivel = (r) => r.p.locator('#faixa-esteira .es-nivel');
+
+test('nível: sem os campos (servidor antigo) ou com valor desconhecido, a faixa e o card ficam como eram', sem, async (t) => {
+  for (const card of [CARD(), COM_NIVEL('turbo')]) {
+    const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card }) });
+    await r.p.locator('#faixa-esteira .ps-trilho').waitFor();
+    assert.equal(await r.p.locator('.es-nivel, .es-nivel-opcoes, .es-gasto').count(), 0);
+  }
+  const concluido = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ etapas: ETAPAS_PRONTO, gasto: GASTO }, CARD_PRONTO) }) }); // gasto sem nível: a linha vale
+  await concluido.p.locator('.es-gasto').waitFor();
+});
+
+test('nível: o botão "Normal" com seta cabe na faixa de 390 sem rolar e sem aumentar a faixa; sem podeTrocarNivel só o nome', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comNivel({ card: COM_NIVEL('normal', true) }) });
+  await faixaNivel(r).waitFor();
+  assert.equal((await faixaNivel(r).innerText()).replace(/\s+/g, ' '), 'Normal', 'um botão só: o nome com a seta, sem "Trocar"');
+  const barra = await r.p.locator('#faixa-esteira').boundingBox(), trocar = await r.p.locator('.es-nivel-trocar').boundingBox();
+  assert.ok(trocar.x >= 0 && trocar.x + trocar.width <= 390, 'Trocar à vista sem rolar');
+  assert.ok(trocar.height >= 44 && trocar.width >= 44, `alvo de 44 px (${trocar.width}x${trocar.height})`);
+  assert.ok(barra.height < 60, `a faixa continua numa fileira (${barra.height})`);
+  assert.equal(await r.p.locator('#faixa-esteira').evaluate((e) => e.scrollLeft), 0);
+  assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await foto(r.p, 'nivel-390-claro-fechado.png');
+  const fixo = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comNivel({ card: COM_NIVEL('cuidadosa', false) }) });
+  await abrirPassos(fixo);
+  await faixaNivel(fixo).waitFor();
+  assert.equal((await faixaNivel(fixo).innerText()).replace(/\s+/g, ' ').trim(), 'Nível: Cuidadosa', 'fixo: a linha dentro da lista, não na faixa');
+  assert.equal(await fixo.p.locator('.es-nivel-trocar').count(), 0);
+  assert.deepEqual([r.erros, fixo.erros], [[], []]);
+});
+
+test('nível: abre as três opções com a frase de cada uma, a atual marcada; setas andam, Esc fecha e o foco volta ao botão', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: comNivel({ card: COM_NIVEL('normal', true) }) });
+  const trocar = r.p.locator('.es-nivel-trocar');
+  await trocar.waitFor();
+  assert.equal(await r.p.locator('.es-nivel-opcoes').count(), 0);
+  await trocar.click();
+  const ops = r.p.locator('.es-nivel-opcao');
+  assert.equal(await ops.count(), 3);
+  assert.equal(await trocar.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(await ops.evaluateAll((l) => l.map((b) => b.getAttribute('aria-checked'))), ['false', 'true', 'false']);
+  assert.match(await ops.nth(0).innerText(), /Rápida\s+Faço e reviso\./);
+  assert.match(await ops.nth(2).innerText(), /Cuidadosa\s+Faço, testo tudo e reviso com atenção à segurança\./);
+  assert.equal(await ops.evaluateAll((l) => l.every((b) => b.getBoundingClientRect().height >= 44)), true);
+  assert.equal(await r.p.evaluate(() => document.activeElement.dataset.nivel), 'normal', 'o foco entra na opção atual');
+  await r.p.keyboard.press('ArrowDown');
+  assert.equal(await r.p.evaluate(() => document.activeElement.dataset.nivel), 'cuidadosa');
+  await r.p.keyboard.press('ArrowDown');
+  assert.equal(await r.p.evaluate(() => document.activeElement.dataset.nivel), 'rapida', 'dá a volta');
+  await r.p.keyboard.press('ArrowUp');
+  assert.equal(await r.p.evaluate(() => document.activeElement.dataset.nivel), 'cuidadosa');
+  await foto(r.p, 'nivel-1280-claro-aberto.png');
+  await r.p.keyboard.press('Escape');
+  assert.equal(await r.p.locator('.es-nivel-opcoes').count(), 0);
+  assert.equal(await r.p.evaluate(() => document.activeElement.className), 'es-nivel-trocar');
+  assert.equal(await trocar.getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(r.erros, []);
+});
+
+test('nível: repintar o card a cada 3 s não fecha as opções, não tira o foco e não troca os elementos', sem, async (t) => {
+  const estado = { card: COM_NIVEL('normal', true) };
+  const r = await abrir(t, DO_CARD, { preparar: comNivel(estado) });
+  await r.p.locator('.es-nivel-trocar').click();
+  await r.p.keyboard.press('ArrowDown');
+  await r.p.evaluate(() => { document.querySelector('.es-nivel-opcoes').dataset.marca = 'a'; document.querySelector('.es-nivel-nome').dataset.marca = 'a'; });
+  const antes = r.gets.filter((g) => g.startsWith('/api/esteira/card')).length;
+  tique(estado, estado.card);
+  await r.p.waitForFunction(([n]) => performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/esteira/card')).length >= n, [antes + 2], { timeout: 20_000 });
+  assert.equal(await r.p.locator('.es-nivel-opcao').count(), 3, 'segue aberto');
+  assert.equal(await r.p.evaluate(() => document.activeElement.dataset.nivel), 'cuidadosa', 'o foco ficou onde estava');
+  assert.equal(await r.p.locator('.es-nivel-opcoes[data-marca], .es-nivel-nome[data-marca]').count(), 2, 'nada foi refeito sem mudança');
+  assert.deepEqual(r.erros, []);
+});
+
+test('nível: escolher manda uma vez só, trava os botões enquanto manda, fecha e volta o foco ao botão', sem, async (t) => {
+  const estado = { card: COM_NIVEL('normal', true) };
+  let soltar; const segurar = new Promise((ok) => { soltar = ok; });
+  const r = await abrir(t, DO_CARD, { preparar: comNivel(estado, { resposta: async () => { await segurar; return { status: 200, json: { ok: true } }; } }) });
+  await r.p.locator('.es-nivel-trocar').click();
+  const rapida = r.p.locator('.es-nivel-opcao[data-nivel="rapida"]');
+  await rapida.dblclick();
+  await r.p.waitForFunction(() => [...document.querySelectorAll('.es-nivel-opcao')].every((b) => b.disabled));
+  assert.equal(await r.p.locator('.es-nivel-trocar').isDisabled(), true);
+  soltar();
+  await r.p.locator('.es-nivel-opcoes').waitFor({ state: 'detached' });
+  assert.deepEqual(estado.pedidos, [{ numero: 7, nivel: 'rapida' }]);
+  assert.equal(await r.posts.filter((p) => p.url === '/api/esteira/nivel').length, 1);
+  await r.p.waitForFunction(() => document.querySelector('.es-nivel-nome')?.textContent === 'Rápida');
+  assert.equal(await r.p.evaluate(() => document.activeElement.className), 'es-nivel-trocar');
+  assert.equal(await r.p.locator('.es-nivel-trocar').isDisabled(), false);
+  assert.deepEqual(r.erros, []);
+});
+
+test('nível: escolher o que já está só fecha, sem pedir ao servidor', sem, async (t) => {
+  const estado = { card: COM_NIVEL('normal', true) };
+  const r = await abrir(t, DO_CARD, { preparar: comNivel(estado) });
+  await r.p.locator('.es-nivel-trocar').click();
+  await r.p.locator('.es-nivel-opcao[data-nivel="normal"]').click();
+  await r.p.locator('.es-nivel-opcoes').waitFor({ state: 'detached' });
+  assert.deepEqual(estado.pedidos, []);
+});
+
+test('nível: a recusa do servidor aparece onde os outros erros da conversa aparecem, e o nível não muda', sem, async (t) => {
+  const estado = { card: COM_NIVEL('cuidadosa', true) };
+  const r = await abrir(t, DO_CARD, { preparar: comNivel(estado, { resposta: () => ({ status: 409, json: { erro: 'Este card mexe em login: fica cuidadosa.' } }) }) });
+  await r.p.locator('.es-nivel-trocar').click();
+  await r.p.locator('.es-nivel-opcao[data-nivel="rapida"]').click();
+  await r.p.locator('#chat-erro:not([hidden])').waitFor();
+  assert.equal(await r.p.locator('#chat-erro').textContent(), 'Este card mexe em login: fica cuidadosa.');
+  assert.equal(await r.p.locator('.es-nivel-nome').textContent(), 'Cuidadosa');
+  assert.equal(await r.p.locator('.es-nivel-opcao').first().isDisabled(), false);
+});
+
+test('gasto: card pronto ou concluído com dado ganha a linha apagada; sem dado, em andamento ou travado, nada', sem, async (t) => {
+  const LINHA = 'Levou 24 min de trabalho e 3,1 milhões de tokens.';
+  for (const [card, extra, esperado] of [
+    [CARD_PRONTO, { etapas: ETAPAS_PRONTO, gasto: GASTO }, LINHA],
+    [{ estado: 'feito', etapa: 'pr' }, { etapas: ETAPAS_PRONTO, gasto: GASTO }, LINHA],
+    [CARD_PRONTO, { etapas: ETAPAS_PRONTO, gasto: null }, null],
+    [CARD_PRONTO, { etapas: ETAPAS_PRONTO }, null],
+    [{ estado: 'fazendo' }, { gasto: GASTO }, null],
+    [{ estado: 'travou', motivo: 'x' }, { gasto: GASTO }, null],
+  ]) {
+    const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: stubEsteira({ card: COM_NIVEL('normal', false, extra, card) }) });
+    await r.p.locator('#faixa-esteira .ps-trilho').waitFor();
+    await r.p.waitForTimeout(150);
+    assert.deepEqual(await r.p.locator('.es-gasto').allInnerTexts(), esperado ? [esperado] : [], `${card.estado} ${esperado}`);
+    if (esperado) {
+      const g = r.p.locator('.es-gasto');
+      assert.ok(await g.evaluate((e) => parseFloat(getComputedStyle(e).fontSize) <= 12.5));
+      assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+      if (card.estado === 'feito') await foto(r.p, 'gasto-390-claro-concluido.png');
+    }
+    assert.deepEqual(r.erros, []);
+  }
+});
+
+// ---- Passos: o trilho da conversa do card ----
+const ETAPAS_MS = [{ etapa: 'grill', estado: 'feita', ms: 180_000 }, { etapa: 'produto', estado: 'feita', ms: 360_000 }, { etapa: 'aprovacao', estado: 'feita' }, { etapa: 'dev', estado: 'agora', ms: 38 * 60_000 }, { etapa: 'qa', estado: 'falta' }, { etapa: 'review', estado: 'falta' }, { etapa: 'pr', estado: 'falta' }];
+const PR_URL = 'https://github.com/gacherubini/app-a/pull/3';
+
+test('passos: tocar no trilho abre a lista com o tempo, os links e "Em <lugar>"; Esc fecha e devolve o foco; o nível e a lista não ficam abertos juntos', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { preparar: comNivel({ card: COM_NIVEL('normal', true, { etapas: ETAPAS_MS }) }) });
+  const abre = r.p.locator('#faixa-esteira .ps-abre');
+  await abre.waitFor();
+  assert.equal(await abre.getAttribute('aria-expanded'), 'false');
+  assert.match(await abre.getAttribute('aria-label'), /^Passos, 4 de 7: Fazer\. Trabalhando$/);
+  await abre.click();
+  assert.equal(await abre.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(await r.p.locator('.ps-item .ps-tempo').allInnerTexts(), ['3 min', '6 min', '38 min']);
+  assert.deepEqual(await r.p.locator('.ps-link').allInnerTexts(), ['Ver as decisões', 'Ver o plano']);
+  assert.equal(await r.p.locator('.ps-item.agora .ps-sit').innerText(), 'Trabalhando');
+  assert.equal(await r.p.locator('.ps-onde').innerText(), 'Em App a');
+  assert.equal(await r.p.locator('.ps button button, button button').count(), 0);
+  await r.p.locator('.ps-link', { hasText: 'Ver as decisões' }).focus();
+  await r.p.keyboard.press('Escape');
+  assert.equal(await abre.getAttribute('aria-expanded'), 'false');
+  assert.equal(await r.p.evaluate(() => document.activeElement.className), 'ps-abre', 'o foco volta ao trilho');
+  // O nível abre as opções e fecha a lista; a lista fecha o nível.
+  await abre.click();
+  await r.p.locator('.es-nivel-trocar').click();
+  assert.equal(await abre.getAttribute('aria-expanded'), 'false');
+  assert.equal(await r.p.locator('.es-nivel-opcao').count(), 3);
+  await abre.click();
+  assert.equal(await r.p.locator('.es-nivel-opcao').count(), 0);
+  assert.equal(await r.p.locator('.es-nivel-trocar').getAttribute('aria-expanded'), 'false');
+  assert.equal(await abre.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(r.erros, []);
+});
+
+test('passos: a leitura de 3 s não fecha a lista, não tira o foco, não reinicia o ponto e não muda a altura da faixa fechada', sem, async (t) => {
+  const estado = { card: COM_NIVEL('normal', true, { etapas: ETAPAS_MS }) };
+  const r = await abrir(t, DO_CARD, { preparar: comNivel(estado) });
+  const altura = async () => (await r.p.locator('#faixa-esteira').boundingBox()).height;
+  await r.p.locator('#faixa-esteira .ps-abre').waitFor();
+  const fechada = await altura();
+  await r.p.evaluate(() => { document.querySelector('.ps-passo.agora').dataset.marca = 'a'; });
+  const antes = r.gets.filter((g) => g.startsWith('/api/esteira/card')).length;
+  tique(estado, estado.card);
+  await r.p.waitForFunction(([n]) => performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/esteira/card')).length >= n, [antes + 2], { timeout: 20_000 });
+  assert.equal(await altura(), fechada);
+  assert.equal(await r.p.locator('.ps-passo[data-marca]').count(), 1, 'o trilho não foi refeito sem mudança');
+  await r.p.locator('#faixa-esteira .ps-abre').click();
+  await r.p.locator('.ps-link', { hasText: 'Ver o plano' }).focus();
+  const antes2 = r.gets.filter((g) => g.startsWith('/api/esteira/card')).length;
+  estado.card = COM_NIVEL('normal', true, { etapas: ETAPAS_MS.map((e) => (e.etapa === 'dev' ? { ...e, ms: 39 * 60_000 } : e)) }, { atualizado: '2026-12-10T15:09:00Z' });
+  await r.p.waitForFunction(([n]) => performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/esteira/card')).length >= n, [antes2 + 2], { timeout: 20_000 });
+  await r.p.locator('.ps-tempo', { hasText: '39 min' }).waitFor();
+  assert.equal(await r.p.locator('#faixa-esteira .ps-abre').getAttribute('aria-expanded'), 'true', 'a lista continua aberta');
+  assert.equal(await r.p.evaluate(() => document.activeElement.dataset.link), 'spec', 'o foco ficou no mesmo link');
+  assert.equal(await r.p.locator('.ps-passo[data-marca]').count(), 1, 'o ponto que respira não foi refeito');
+  assert.deepEqual(r.erros, []);
+});
+
+test('passos: em 390 só o passo atual leva nome, com 7 passos, o nível e o link das mudanças, sem rolar e sem cortar nem sobrepor', sem, async (t) => {
+  for (const largura of [390]) {
+    const r = await abrir(t, DO_CARD, { largura, altura: 800, preparar: stubEsteira({ card: COM_NIVEL('normal', true, { etapas: ETAPAS_MS }, { pr: PR_URL, estado: 'fazendo' }) }) });
+    await r.p.locator('#faixa-esteira .ps-abre').waitFor();
+    assert.deepEqual(await r.p.locator('#faixa-esteira .ps-passo .ps-txt').evaluateAll((l) => l.filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.textContent)), ['Fazer'], `${largura}`);
+    const caixa = (s) => r.p.locator(s).boundingBox();
+    const [faixa, atual, nivel, link, abre] = await Promise.all([caixa('#faixa-esteira'), caixa('.ps-passo.agora'), caixa('.es-nivel-trocar'), caixa('.es-link-pr'), caixa('.ps-abre')]);
+    for (const [nome, c] of [['atual', atual], ['nível', nivel], ['link', link]]) assert.ok(c.x >= faixa.x && c.x + c.width <= faixa.x + faixa.width + 0.5, `${nome} dentro da faixa em ${largura}`);
+    assert.ok(atual.x + atual.width <= abre.x + abre.width + 0.5, 'o passo atual não é cortado');
+    const sobrepoe = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    assert.equal(sobrepoe(nivel, link), false);
+    assert.equal(sobrepoe(nivel, atual) || sobrepoe(link, atual), false);
+    assert.ok(nivel.height >= 44 && link.height >= 44 && abre.height >= 44, 'alvos de 44 px');
+    assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    assert.equal(await r.p.locator('#faixa-esteira').evaluate((e) => e.scrollLeft), 0);
+    assert.equal(await r.p.locator('.es-link-pr').getAttribute('href'), PR_URL);
+    assert.equal(await r.p.locator('.es-link-pr').getAttribute('aria-label'), 'Ver as mudanças');
+    assert.equal(await r.p.getByRole('link', { name: 'Ver as mudanças' }).count(), 1, 'o nome acessível é o longo');
+    assert.deepEqual(r.erros, []);
+  }
+});
+
+test('passos: a situação vem do card, em texto e na classe; movimento reduzido para a respiração', sem, async (t) => {
+  const casos = [
+    [{ estado: 'fazendo' }, {}, 'trabalhando', 'Trabalhando'],
+    [{ estado: 'spec-para-aprovar', esperandoVoce: true }, {}, 'voce', 'Esperando você'],
+    [{ estado: 'grill', esperandoVoce: true }, { perguntaAberta: PERGUNTA_DO_REPO }, 'voce', 'Esperando você'],
+    [{ estado: 'pr-pronta', etapa: 'pr' }, { etapas: ETAPAS_PRONTO.map((e, i, l) => (i === l.length - 1 ? { ...e, estado: 'agora' } : e)) }, 'voce', 'Esperando você'],
+    [{ estado: 'travou', motivo: 'x' }, {}, 'travou', 'Travou'],
+    [{ estado: 'feito', etapa: 'pr' }, { etapas: ETAPAS_PRONTO }, 'pronto', 'Pronto'],
+    [{ estado: 'cancelado' }, {}, 'neutra', 'Cancelado'],
+    [{ estado: 'na-fila' }, {}, 'neutra', 'Na fila'],
+  ];
+  for (const [card, extra, classe, rotulo] of casos) {
+    const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: COM_NIVEL('normal', false, extra, card) }) });
+    await r.p.locator('#faixa-esteira .ps-abre').waitFor();
+    assert.equal(await r.p.locator('#faixa-esteira .ps').evaluate((e, c) => e.classList.contains(`ps-${c}`), classe), true, card.estado);
+    assert.match(await r.p.locator('.ps-abre').getAttribute('aria-label'), new RegExp(`${rotulo}$`), card.estado);
+    assert.equal(await r.p.locator('.ps-abre .ps-sit, .ps-abre .ps-fim').count(), classe === 'trabalhando' ? 0 : 1, 'texto no trilho, a cor não vai sozinha');
+    // O contexto do teste pede movimento reduzido: nem o trabalhando respira.
+    if (classe !== 'pronto') assert.equal(await r.p.locator('.ps-passo.agora .ps-bola').first().evaluate((e) => getComputedStyle(e, '::after').animationName), 'none');
+    if (classe === 'pronto') assert.equal(await r.p.locator('.ps-passo.feita').count(), 7, 'tudo verde');
+    assert.deepEqual(r.erros, []);
+  }
+});
+
+test('passos: a faixa fechada tem uma linha só de 52 px em 360, 390 e 1280; nível fixo vai para a lista e o link fica à vista', sem, async (t) => {
+  for (const [largura, estadoCard, extra] of [[360, { pr: PR_URL, estado: 'pr-pronta', etapa: 'pr' }, { etapas: ETAPAS_PRONTO.map((e, i, l) => (i === l.length - 1 ? { ...e, estado: 'agora' } : e)) }], [390, { pr: PR_URL, estado: 'feito', etapa: 'pr' }, { etapas: ETAPAS_PRONTO }], [1280, { pr: PR_URL, estado: 'travou', motivo: 'x' }, {}], [360, { pr: PR_URL, estado: 'fazendo' }, { etapas: ETAPAS_MS }]]) {
+    const r = await abrir(t, DO_CARD, { largura, altura: 800, preparar: stubEsteira({ card: COM_NIVEL('normal', false, extra, estadoCard) }) });
+    await r.p.locator('#faixa-esteira .ps-abre').waitFor();
+    const nome = `${largura} ${estadoCard.estado}`;
+    assert.equal((await r.p.locator('#faixa-esteira .ps-linha').boundingBox()).height, 52, nome);
+    assert.equal(await r.p.locator('.ps-linha .es-nivel').count(), 0, 'o nível fixo não fica na linha');
+    const link = await r.p.locator('.es-link-pr').boundingBox(), faixa = await r.p.locator('#faixa-esteira').boundingBox();
+    assert.ok(link.x + link.width <= faixa.x + faixa.width && link.height >= 44, nome);
+    const vistos = await r.p.locator('.ps-trilho > *').evaluateAll((l) => l.map((e) => { const c = e.getBoundingClientRect(), pai = e.parentElement.getBoundingClientRect(); return { dentro: c.right <= pai.right + 0.5 && c.left >= pai.left - 0.5, traco: e.classList.contains('ps-traco') ? Math.round(c.width * 10) / 10 : null }; }));
+    assert.ok(vistos.every((v) => v.dentro), `nada cortado ${nome}`);
+    const tracos = vistos.filter((v) => v.traco !== null).map((v) => v.traco);
+    assert.ok(tracos.every((w) => Math.abs(w - tracos[0]) <= 0.5), `traços iguais ${nome}: ${tracos}`);
+    await abrirPassos(r);
+    assert.equal((await r.p.locator('.ps-lista-extra .es-nivel').innerText()).replace(/\s+/g, ' '), 'Nível: Normal');
+    assert.deepEqual(r.erros, []);
+  }
+  // Nível trocável sem PR, em 360: 7 passos e o botão do nível na mesma linha.
+  const n360 = await abrir(t, DO_CARD, { largura: 360, altura: 800, preparar: stubEsteira({ card: COM_NIVEL('normal', true, { etapas: ETAPAS_MS }) }) });
+  await n360.p.locator('.es-nivel-trocar').waitFor();
+  assert.equal((await n360.p.locator('#faixa-esteira .ps-linha').boundingBox()).height, 52);
+  const nb = await n360.p.locator('.es-nivel-trocar').boundingBox(), ab = await n360.p.locator('.ps-abre').boundingBox();
+  assert.ok(nb.x >= ab.x + ab.width - 0.5 && nb.x + nb.width <= 360, 'o nível não cobre o trilho');
+  // Nível trocável e link juntos: o link vira só o ícone, com nome acessível, e a linha continua uma só.
+  const j = await abrir(t, DO_CARD, { largura: 390, altura: 800, preparar: stubEsteira({ card: COM_NIVEL('normal', true, { etapas: ETAPAS_MS }, { pr: PR_URL }) }) });
+  await j.p.locator('.es-link-pr').waitFor();
+  assert.equal((await j.p.locator('#faixa-esteira .ps-linha').boundingBox()).height, 52);
+  assert.equal(await j.p.getByRole('link', { name: 'Ver as mudanças' }).count(), 1);
+  assert.equal(await j.p.locator('.es-link-pr .es-link-svg').isVisible(), true);
+  assert.equal(await j.p.locator('.es-link-pr .es-link-longo').isVisible(), false);
+});
+
+// ---- responder por opção: nada pisca, some ou troca de lugar ----
+// Grava, a cada quadro, as falas à vista (U: do dono, A: do agente, D: digitando, E: espera), a distância do fim e as falas que
+// à vista no quadro anterior que foram refeitas e voltaram a fazer a animação de entrada (`pisca`).
+const GRAVAR_FALAS = () => {
+  const c = document.getElementById('conversa');
+  window.__q = []; window.__pisca = []; window.__parar = false;
+  const vis = (e) => e.getClientRects().length > 0 && !e.closest('[hidden]');
+  const chave = (e) => `${e.matches('.es-espera') ? 'E' : e.matches('.digitando') ? 'D' : e.matches('.cv-msg.user, .es-dita') ? 'U' : 'A'}:${(e.querySelector('.cv-corpo p') ?? e.querySelector('.cv-corpo') ?? e).textContent.trim().slice(0, 30)}`;
+  let antes = new Set(), nos = new Set(), ultimo = '';
+  const passo = () => {
+    const falas = [...c.querySelectorAll('.cv-msg, .es-fala, .es-dita, .es-espera')].filter(vis), chaves = falas.map(chave);
+    // Nó novo com a fala de um nó do quadro anterior, entrando de novo: foi refeito à vista.
+    for (const [i, e] of falas.entries()) if (antes.has(chaves[i]) && !nos.has(e) && e.getAnimations().some((a) => a.animationName === 'entra' && a.playState === 'running')) window.__pisca.push(chaves[i]);
+    antes = new Set(chaves); nos = new Set(falas);
+    const f = { falas: chaves, fim: Math.round(c.scrollHeight - c.scrollTop - c.clientHeight) }, k = JSON.stringify(f);
+    if (k !== ultimo) { window.__q.push(f); ultimo = k; }
+  };
+  // A foto sai do que vai ser pintado: depois de todos os requestAnimationFrame do quadro (a tela também rola num deles, como
+  // mostrarPergunta) e do layout. O ResizeObserver roda nesse ponto; a sonda muda de largura a cada quadro para ele disparar.
+  const sonda = document.createElement('div'); sonda.style.cssText = 'position:fixed;top:0;left:0;height:1px;pointer-events:none'; document.body.append(sonda);
+  new ResizeObserver(() => passo()).observe(sonda);
+  let largura = 1;
+  const quadro = () => { if (window.__parar) return; largura = 3 - largura; sonda.style.width = `${largura}px`; requestAnimationFrame(quadro); };
+  passo(); quadro();
+};
+// Quem responde está lendo a última fala: a conversa parte do fim, com as entradas já assentadas.
+const semEntrar = (p) => p.waitForFunction(() => !document.getAnimations().some((a) => a.animationName === 'entra' && a.playState === 'running'));
+const umQuadro = (p) => p.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+const irAoFim = async (p) => { await semEntrar(p); await p.evaluate(() => { const c = document.getElementById('conversa'); c.scrollTo({ top: c.scrollHeight, behavior: 'instant' }); }); await umQuadro(p); };
+// O clique vai direto no botão: o click() do Playwright rola a conversa até ele quando ele passa da tela, e essa rolagem (dele, não
+// da página) aparecia como pulo.
+const clicar = (l) => l.evaluate((b) => b.click());
+const pararDeGravar = (p) => p.evaluate(() => { window.__parar = true; return { quadros: window.__q, pisca: [...new Set(window.__pisca)] }; });
+const HISTORIA = Array.from({ length: 8 }, (_, i) => [{ role: 'user', texto: `pedido ${i}` }, { role: 'assistant', texto: `resposta ${i}\n\n${'linha comprida de texto. '.repeat(12)}` }]).flat();
+// `seq` entra no fim da conversa e, do quadro em que entrou em diante, fica junta, na ordem, cada fala uma vez só (digitando e
+// espera não contam). A bolha ao vivo (D:), quando há, fica do mesmo lado delas o tempo todo: `vivo` diz qual.
+function semPulo(quadros, seq, vivo = null) {
+  const so = (q) => q.falas.filter((x) => !/^[DE]:/.test(x));
+  const i = quadros.findIndex((q) => so(q).includes(seq.at(-1)));
+  assert.ok(i >= 0, `${seq.at(-1)} nunca apareceu`);
+  assert.deepEqual(so(quadros[i]).slice(-seq.length), seq, 'entrou fora do fim');
+  for (const q of quadros.slice(i)) {
+    const falas = so(q), k = falas.indexOf(seq[0]);
+    assert.deepEqual(falas.slice(k, k + seq.length), seq, `fora de ordem ou sumida: ${falas.slice(-6).join(' | ')}`);
+    for (const x of seq) assert.equal(falas.filter((y) => y === x).length, 1, `${x} em dobro`);
+    const d = q.falas.findIndex((x) => x.startsWith('D:'));
+    if (vivo && d >= 0) assert.equal(d < q.falas.indexOf(seq[0]) ? 'antes' : 'depois', vivo, `a bolha ao vivo trocou de lado: ${q.falas.slice(-6).join(' | ')}`);
+  }
+}
+// A rolagem parte do fim e só se afasta dele (para voltar, suave) quando chega fala que ainda não tinha estado na tela.
+function rolagemFirme(quadros) {
+  const vistas = new Set();
+  for (const [i, q] of quadros.entries()) {
+    const nova = q.falas.some((x) => !vistas.has(x)); for (const x of q.falas) vistas.add(x);
+    if (i && !nova) assert.ok(q.fim <= quadros[i - 1].fim + 2, `a rolagem pulou sem fala nova (${quadros[i - 1].fim} → ${q.fim}px)`);
+  }
+  assert.ok(quadros[0].fim <= 2 && quadros.at(-1).fim <= 2, 'fora do fim');
+}
+
+test('esteira: responder a pergunta por opção não pisca nem tira as falas do lugar, até elas entrarem na conversa', { ...sem, timeout: 60_000 }, async (t) => {
+  // A etapa que perguntou segue viva (os passos ao vivo na tela) e continua depois da resposta.
+  const estado = { card: CARD({ perguntaAberta: PERGUNTA }, { estado: 'grill', etapa: 'grill', esperandoVoce: true }), passos: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'grill' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo arquivos' }] };
+  let extra = [];
+  const r = await abrir(t, DO_CARD, { altura: 700, movimento: true, andamento: [{ ...ETAPA_RODANDO[0], etapa: 'grill' }], preparar: async (p) => {
+    await stubEsteira(estado)(p);
+    // Como o servidor: a pergunta sai do card na hora, as falas entram na conversa e então a resposta volta.
+    await p.route('**/api/esteira/responder', async (x) => {
+      estado.card = CARD({ perguntaAberta: null }, { estado: 'grill', etapa: 'grill', esperandoVoce: false });
+      extra = [{ role: 'assistant', texto: 'Qual abordagem?' }, { role: 'user', texto: 'Reusar' }, { role: 'assistant', texto: 'Quais telas?' }, { role: 'user', texto: 'Lista' }];
+      await new Promise((ok) => setTimeout(ok, 300));
+      await x.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, entregue: true }) });
+    });
+    await p.route((u) => new URL(u).pathname === '/api/conversas' && /agente=/.test(u), async (x) => {
+      const resposta = await x.fetch(), corpo = await resposta.json();
+      for (const c of corpo.conversas) if (c.id === ID(7)) c.mensagens = [...HISTORIA, ...c.mensagens, ...extra];
+      if (extra.length) await new Promise((ok) => setTimeout(ok, 250)); // a leitura da conversa demora, como na VPS
+      await x.fulfill({ response: resposta, json: corpo });
+    });
+  } });
+  await r.p.locator('.es-opcao', { hasText: 'Reusar' }).waitFor();
+  await irAoFim(r.p);
+  await r.p.evaluate(GRAVAR_FALAS);
+  await clicar(r.p.locator('.es-opcao', { hasText: 'Reusar' }));
+  await clicar(r.p.locator('.es-opcao', { hasText: 'Lista' }));
+  await clicar(r.p.locator('.es-enviar'));
+  await r.p.locator('#conversa > .cv-msg.user', { hasText: 'Lista' }).waitFor();
+  // Passam duas leituras do card depois da troca: a de 3 s não desfaz nada.
+  const lidas = r.gets.filter((g) => g.startsWith('/api/esteira/card')).length;
+  while (r.gets.filter((g) => g.startsWith('/api/esteira/card')).length < lidas + 2) await r.p.waitForTimeout(100);
+  await semEntrar(r.p); await umQuadro(r.p);
+  const { quadros, pisca } = await pararDeGravar(r.p);
+  assert.deepEqual(pisca, [], 'fala que já estava na tela entrou de novo');
+  semPulo(quadros, ['A:Qual abordagem?', 'U:Reusar', 'A:Quais telas?']); // a segunda pergunta vem junto da primeira resposta
+  semPulo(quadros, ['A:Qual abordagem?', 'U:Reusar', 'A:Quais telas?', 'U:Lista'], 'depois');
+  rolagemFirme(quadros);
+  assert.equal(await r.p.locator('#esteira-ponta .es-conversa').count(), 0, 'a pergunta respondida saiu da ponta');
+  assert.deepEqual(r.erros, []);
+});
+
+test('agente: responder por opção não pisca nem tira as falas do lugar', { ...sem, timeout: 60_000 }, async (t) => {
+  const bloco = 'Escolha uma:\n\n```opcoes\n{"pergunta": "Qual cor?", "opcoes": ["Azul", "Verde"]}\n```';
+  const r = await abrir(t, `/conversa?agente=financas&abrir=${ID(3)}`, { altura: 700, movimento: true, preparar: async (p) => {
+    await p.route((u) => new URL(u).pathname === '/api/conversas' && /agente=/.test(u), async (x) => {
+      const resposta = await x.fetch(), corpo = await resposta.json();
+      for (const c of corpo.conversas) if (c.id === ID(3)) c.mensagens = [...HISTORIA, { role: 'user', texto: 'me pergunta' }, { role: 'assistant', texto: bloco }];
+      await x.fulfill({ response: resposta, json: corpo });
+    });
+  } });
+  await r.p.locator('.cv-perg-opcao', { hasText: 'Azul' }).waitFor();
+  r.travar(() => new Promise((ok) => setTimeout(ok, 1000)));
+  await irAoFim(r.p);
+  await r.p.evaluate(GRAVAR_FALAS);
+  await clicar(r.p.locator('.cv-perg-opcao', { hasText: 'Azul' }));
+  await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'feito' }).waitFor();
+  await semEntrar(r.p); await umQuadro(r.p);
+  const { quadros, pisca } = await pararDeGravar(r.p);
+  assert.deepEqual(pisca, [], 'fala que já estava na tela entrou de novo');
+  semPulo(quadros, ['A:Escolha uma:', 'U:Azul']);
+  semPulo(quadros, ['A:Escolha uma:', 'U:Azul', 'A:feito']);
+  rolagemFirme(quadros);
+  assert.equal(await r.p.locator('.cv-perg-opcao.escolhida .cv-perg-txt').innerText(), 'Azul');
+  assert.deepEqual(r.erros, []);
+});
+
+// ---- cartão da skill proposta na conversa (módulo guardarSkill) ----
+const SKILL_MD = '---\nname: ata-de-reuniao\ndescription: Monta a ata\n---\n# Ata\n<img src=x onerror="window.__xss=1">\n1. Liste os presentes.';
+const proposta = (extra = {}) => ({ id: 'sk1', nome: 'ata-de-reuniao', quando: 'Ao fechar uma reunião <b>longa</b>', conteudo: SKILL_MD, estado: 'pendente', criado: T + 500, podeAprovar: true, ...extra });
+const comSkills = (skills) => async (p) => {
+  await p.route('**/api/fila/skills?*', (rota) => rota.fulfill({ json: { skills } }));
+  await p.route('**/api/fila/aprovar', (rota) => rota.fulfill({ json: { ok: true } }));
+  await p.route('**/api/fila/recusar', (rota) => rota.fulfill({ json: { ok: true } }));
+};
+
+test('skill proposta: cartão depois da fala do agente, conteúdo só como texto, Aprovar guarda e Ajustar escreve na caixa sem enviar', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(10)}`, { guardarSkill: true, preparar: comSkills([proposta()]) });
+  const cartao = r.p.locator('section.cv-skill');
+  await cartao.waitFor();
+  assert.match(await cartao.innerText(), /ata-de-reuniao/);
+  assert.match(await cartao.innerText(), /Quando usar/);
+  assert.equal(await cartao.locator('.cv-skill-quando').textContent(), 'Ao fechar uma reunião <b>longa</b>');
+  assert.equal(await cartao.locator('pre').textContent(), SKILL_MD);
+  assert.equal(await cartao.locator('b, img').count(), 0);
+  assert.equal(await r.p.evaluate(() => window.__xss), undefined);
+  // Fica logo depois da fala "Montei a skill" (e antes da pergunta seguinte).
+  const ordem = await r.p.locator('#conversa > .cv-msg, #conversa > .cv-skill').evaluateAll((els) => els.map((e) => (e.classList.contains('cv-skill') ? 'skill' : e.textContent.trim().slice(0, 5))));
+  assert.deepEqual(ordem.slice(0, 4), ['guard', 'Monte', 'skill', 'obrig']);
+  await foto(r.p, 'cartao-skill.png');
+  // Ajustar: texto na caixa, foco nela, nada enviado.
+  await cartao.getByRole('button', { name: 'Ajustar' }).click();
+  assert.equal(await r.p.locator('#pedido').inputValue(), 'Ajuste na skill ata-de-reuniao: ');
+  assert.equal(await r.p.evaluate(() => document.activeElement?.id), 'pedido');
+  assert.equal(r.posts.filter((x) => x.url === '/api/agente/mensagem').length, 0);
+  // Aprovar: chama a rota da fila e o cartão vira o aviso curto.
+  await cartao.getByRole('button', { name: 'Aprovar' }).click();
+  await r.p.getByText('Skill guardada · vale para todos os agentes').waitFor();
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/fila/aprovar').corpo, { id: 'sk1' });
+  assert.equal(await r.p.locator('section.cv-skill button').count(), 0);
+});
+
+test('skill proposta: Não guardar manda o motivo da conversa e o cartão vira o aviso de não guardada', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(10)}`, { guardarSkill: true, preparar: comSkills([proposta()]) });
+  const cartao = r.p.locator('section.cv-skill');
+  await cartao.waitFor();
+  await cartao.getByRole('button', { name: 'Não guardar' }).click();
+  await r.p.getByText('Não guardada · ata-de-reuniao').waitFor();
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/fila/recusar').corpo, { id: 'sk1', motivo: 'recusada na conversa' });
+  assert.equal(r.posts.some((x) => x.url === '/api/fila/aprovar'), false);
+  assert.equal(await r.p.locator('section.cv-skill button').count(), 0);
+});
+
+test('skill proposta: um focus da aba sem mudança não recria o cartão e o foco em Aprovar fica', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(10)}`, { guardarSkill: true, preparar: comSkills([proposta()]) });
+  const cartao = r.p.locator('section.cv-skill');
+  await cartao.waitFor();
+  await cartao.getByRole('button', { name: 'Aprovar' }).focus();
+  const antes = r.gets.filter((g) => g.startsWith('/api/fila/skills')).length;
+  await r.p.evaluate(() => { window.__cartao = document.querySelector('section.cv-skill'); window.dispatchEvent(new Event('focus')); });
+  await r.p.waitForFunction((n) => performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/fila/skills')).length > n - 1, antes);
+  await r.p.waitForTimeout(300);
+  assert.equal(await r.p.evaluate(() => window.__cartao === document.querySelector('section.cv-skill')), true, 'o cartão foi recriado');
+  assert.equal(await r.p.evaluate(() => document.activeElement?.textContent), 'Aprovar');
+});
+
+test('skill proposta: colaborador sem Aprovar; estados finais sem botões', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(10)}`, { guardarSkill: true, preparar: comSkills([
+    proposta({ id: 'a', podeAprovar: false }),
+    proposta({ id: 'b', nome: 'b-skill', estado: 'recusada', podeAprovar: false }),
+    proposta({ id: 'c', nome: 'c-skill', estado: 'expirada', podeAprovar: false }),
+    proposta({ id: 'd', nome: 'd-skill', estado: 'substituida', podeAprovar: false }),
+  ]) });
+  await r.p.locator('section.cv-skill').nth(3).waitFor();
+  const [a, b, c, d] = await r.p.locator('section.cv-skill').allInnerTexts();
+  assert.match(a, /Enviada ao dono para aprovar\./);
+  assert.equal(await r.p.locator('section.cv-skill').nth(0).getByRole('button', { name: 'Aprovar' }).count(), 0);
+  assert.match(b, /Não guardada/); assert.match(c, /Venceu sem resposta/); assert.match(d, /Trocada por uma versão nova/);
+  assert.equal(await r.p.locator('section.cv-skill').nth(1).locator('button').count(), 0);
+  assert.equal(await r.p.locator('section.cv-skill').nth(3).locator('button').count(), 0);
+});
+
+test('skill proposta: módulo desligado não pede nada e a frase de criar skill fica a antiga', sem, async (t) => {
+  const r = await abrir(t, '/conversa?criar=skill');
+  assert.match(await r.p.locator('#criar-passo').innerText(), /chega nas notificações \(sino\)/);
+  assert.equal(r.gets.some((g) => g.startsWith('/api/fila/skills')), false);
+  assert.equal(await r.p.locator('section.cv-skill').count(), 0);
+  const l = await abrir(t, '/conversa?criar=skill', { guardarSkill: true, preparar: comSkills([]) });
+  assert.match(await l.p.locator('#criar-passo').innerText(), /mostra aqui na conversa para você aprovar\./);
 });

@@ -4,7 +4,13 @@ export const urlDaConversa = (a) => a.sessao ? `/conversa?abrir=${encodeURICompo
 
 export const maiuscula = (t) => { const x = String(t ?? ''); return x.charAt(0).toUpperCase() + x.slice(1); };
 // Texto puro (quem mostra escapa): pedido de colaborador diz quem pediu e por qual agente; o resto fica com o título.
-export const tituloDoPedido = (p, nomeAgente) => p.aprovador ? `${maiuscula(p.pessoa)} pediu pelo ${nomeAgente}: ${p.titulo || ''}` : (p.titulo || '');
+// O servidor manda pessoaNome/aprovadorNome (nomeDe); sem eles, o id com maiúscula.
+export const tituloDoPedido = (p, nomeAgente) => p.aprovador ? `${p.pessoaNome || maiuscula(p.pessoa)} pediu pelo ${nomeAgente}: ${p.titulo || ''}` : (p.titulo || '');
+export const quemDecide = (p) => p.aprovadorNome || maiuscula(p.aprovador);
+// As linhas do cartão (Para, Mensagem...) para quem decide fora da conversa: sem elas, o sim seria dado às cegas (o envio do
+// WhatsApp pessoal põe o destinatário e o texto inteiro só aqui). Texto puro; até 6 linhas.
+export const linhasDoPedido = (p) => (Array.isArray(p.detalhes) ? p.detalhes : []).filter((d) => Array.isArray(d) && d.length === 2 && d.every((x) => typeof x === 'string')).slice(0, 6)
+  .map(([r, v]) => [r.slice(0, 40), v.slice(0, r === 'Mensagem' ? 2000 : 200)]);
 
 export function urlDaDecisao(a, decisao) {
   return `/conversa?abrir=${encodeURIComponent(a.sessao ?? '')}&aprov=${encodeURIComponent(a.id)}&decisao=${decisao}`;
@@ -12,9 +18,10 @@ export function urlDaDecisao(a, decisao) {
 
 // Pedido de colaborador (aprovador) sempre vai por POST: o dono não abre a conversa dele.
 // Painel: navega e devolve { navegou: true }. Outros caminhos: POST e devolve { ok, erro }.
-export async function decidirPedido(a, decisao, pegarCsrf) {
+// `evento`: só para review aceito (APPROVE ou REQUEST_CHANGES); sem ele o envio é comentário.
+export async function decidirPedido(a, decisao, pegarCsrf, evento) {
   if (a.caminho === 'painel' && !a.aprovador) { location.href = urlDaDecisao(a, decisao); return { navegou: true }; }
-  const r = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id: a.id, decisao }) });
+  const r = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id: a.id, decisao, ...(evento && a.tipo === 'review' && decisao === 'aceitar' ? { evento } : {}) }) });
   const d = await r.json().catch(() => ({}));
   return { ok: r.ok, erro: d.erro };
 }

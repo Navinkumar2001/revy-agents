@@ -64,7 +64,10 @@
 .pessoas .papel:hover{border-color:var(--revy-cinza);background:var(--raised)}
 .pessoas .papel[aria-checked=true]{border-color:var(--claro);background:var(--hover)}
 .pessoas .papel[aria-checked=true] svg{color:var(--claro)}
-.pessoas .papel[hidden]{display:none}
+.pessoas .papel[hidden],.papeis[hidden],.papel-texto[hidden]{display:none}
+/* Com outro dono no registro sobra uma opção só: o papel vira texto, não um rádio de uma opção. */
+.papel-texto{display:flex;align-items:baseline;gap:10px;margin:0;font-size:15px}
+.papel-texto span{font-size:13px;font-weight:500;color:var(--muted)}
 
 /* Chave liga/desliga do desenvolvedor. */
 .chave{position:relative;display:inline-flex;align-items:center;gap:12px;margin-top:16px;cursor:pointer}
@@ -142,7 +145,6 @@
 .barra-salvar[hidden]{display:none}
 @media(min-width:701px){.barra-salvar{bottom:-24px}}
 .barra-botoes{display:flex;gap:8px}
-.salvo{margin:14px 0 0;font-size:14px;color:var(--green)}.salvo:empty{display:none}
 
 /* O que fez por último: um título por dia, uma linha curta por ação; o detalhe abre na própria linha. */
 .uso{margin:14px 0 0;display:grid;gap:18px}
@@ -200,7 +202,9 @@
 .agente-av{flex:none;display:inline-flex}
 .agente-av .ag-av{flex:none;display:grid;place-items:center;width:var(--t,34px);height:var(--t,34px);border-radius:32%;background:var(--raised);border:1px solid var(--line);overflow:hidden}
 .agente-av .ag-av img{width:100%;height:100%;object-fit:cover;display:block}
-.troca{flex:none;width:44px;height:26px;border-radius:13px;border:0;background:var(--line-forte);position:relative;cursor:pointer;transition:background .2s}
+/* min-height, padding e o hover desfazem o botão da casca (:where(.editor-page) button), que transformava a chave num quadrado */
+.troca{flex:none;width:44px;height:26px;min-height:0;padding:0;border-radius:13px;border:0;background:var(--line-forte);position:relative;cursor:pointer;transition:background .2s}
+.troca:hover{background:var(--line-forte)}
 .troca::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .25s var(--mola)}
 .troca[aria-checked=true]{background:var(--ink)}
 .troca[aria-checked=true]::after{transform:translateX(18px)}

@@ -16,7 +16,8 @@
 <body class="editor-page">
 <a class="skip" href="#p-nome">Ir para o perfil</a>
 <!--trilho-->
-<main class="perfil vidro">
+<main class="perfil vidro carrega" aria-busy="true">
+<div class="osso-tela osso-pilha" aria-hidden="true"><div class="osso-linha"><span class="osso osso-av"></span><div><span class="osso osso-texto curto"></span><span class="osso osso-texto"></span></div></div><span class="osso osso-titulo"></span><span class="osso osso-campo"></span><span class="osso osso-titulo"></span><span class="osso osso-texto"></span></div>
 <p id="erro" class="aviso erro" role="alert" hidden></p>
 <section class="cracha" aria-label="Nome e foto">
 <label class="foto" id="foto" for="p-foto" title="Trocar foto">
@@ -53,7 +54,7 @@
 <h2 id="senha-titulo">Senha do painel</h2>
 <button id="senha-abrir" type="button" aria-expanded="false" aria-controls="senha-form">Trocar senha</button>
 </div>
-<form id="senha-form" class="senha" hidden>
+<form id="senha-form" class="senha" novalidate hidden>
 <label for="s-atual">Senha atual</label><input id="s-atual" type="password" autocomplete="current-password" required>
 <label for="s-nova">Senha nova</label><input id="s-nova" type="password" autocomplete="new-password" required>
 <label for="s-conf">Repita a senha nova</label><input id="s-conf" type="password" autocomplete="new-password" required>

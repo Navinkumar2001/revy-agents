@@ -88,7 +88,7 @@ importa os tokens e define só os papéis extras do painel (`--hover`, `--poco`,
 - **Tema claro é o principal.** Escuro só por escolha. `tema.js` (no `<head>` de toda página) põe `data-theme="light"` no `<html>` e
   só tira se o `localStorage` guardar a escolha "dark"; o botão "Tema claro/escuro" fica no menu do perfil.
 - **Ação principal invertida**: no escuro, fundo branco e texto preto (`--accent` / `--on-accent`).
-- **Estado**: `--ok`, `--warn`, `--error`; nada mais tem cor.
+- **Estado**: `--ok`, `--warn`, `--error`; nada mais tem cor. Na lista de conversas a bolinha diz quem está com o card: `--error` com onda, trabalhando (luz de gravação); `--warn`, esperando você; cinza, na fila. Ali o texto vai na dica e no nome do botão, por pedido do dono.
 - **Canvas** (`mapa.mjs`) lê os papéis do CSS e repinta no evento `revy-tema`. O tipo do nó é dito pela forma.
 - Projetos escolhem a cor do crachá entre os tons da paleta (Branco a Preto).
 
@@ -158,6 +158,73 @@ Listas com separadores finos, descrição secundária e etiqueta de estado. Clic
 
 A página Conversa tem o histórico à esquerda em painel próprio (232px): título da primeira mensagem, hora e contagem, conversa ativa destacada, apagar por item e limpar o resto. Até (760px) o histórico vira faixa acima do chat. Enquanto o agente responde, uma bolha com três pontos claros em cascata ocupa o lugar da resposta; movimento reduzido mostra os pontos parados. Propostas pendentes abrem num popover de vidro a partir do botão no cabeçalho do chat, com a contagem na cor de atenção.
 
+Na conversa de um card da esteira, o nível (Rápida, Normal, Cuidadosa) é um botão só, "Normal" com seta, no lado direito da peça Passos (ver Passos); sem poder trocar, uma linha de texto dentro da lista. Ele abre as três opções logo abaixo da linha da faixa, fecha a lista de passos e é fechado por ela; a repintura de 3s mantém os nós, o foco e a lista aberta. A linha "Levou 24 min de trabalho e 3,1 milhões de tokens." de um card pronto ou concluído tem a discrição das linhas de andamento.
+
+### Passos
+
+Padrão de qualquer agente que trabalha por etapas (hoje o Desenvolvedor; prospecção e carrossel seguem o mesmo). A peça é genérica, `passos-trilho.mjs` e `passos-trilho.css`, e não sabe de card: recebe `{ passos: [{ id, nome, estado, ms?, link? }], situacao, rotulo, aberto, onde? }` e devolve um trilho no topo da conversa. Use quando há três ou mais passos em ordem e a pessoa quer saber onde o trabalho está; um passo só ou uma lista solta não pede trilho.
+- **Fechado:** sempre uma linha só, de 52px, num painel `--raised`, em qualquer largura. Os passos ficam ligados por traços todos iguais, que dividem por igual o espaço que sobra e vão ficando verdes. Abaixo de 780px de largura (consulta ao contêiner, não à janela) só o passo atual leva nome e os outros viram bolinhas, então 7 passos, o nível e o link cabem em 360px sem rolar. O botão do trilho tem `aria-expanded` e nome com passo, posição e situação em texto; o atual leva `aria-current="step"`. A situação (fora o trabalhando) vem em texto pequeno embaixo do nome do passo atual, ou como "Pronto" no fim quando não há passo atual. Do lado direito, fora do botão, ficam o link principal (`Ver as mudanças`, "Mudanças" no celular) e, só quando o nível pode ser trocado, o botão do nível; nível e link juntos encolhem o link para um ícone com nome acessível. Sem poder trocar (o que acontece quando já há PR), o nível sai da faixa e vira a linha "Nível: Normal" na lista aberta.
+- **Aberto:** tocar no trilho abre a lista vertical embaixo, um passo por linha, com o tempo (`ms`: "38 min"; sem `ms` em nenhum passo a coluna não existe), o link de cada passo que deixou arquivo ("Ver as decisões", "Ver o plano"), a situação ao lado do passo atual e, no pé, "Em <lugar>" e as ações de quem usa (Cancelar card, com confirmação em dois toques). Esc fecha e devolve o foco ao trilho. Nível e lista abertos são exclusivos.
+- **Estados:** feita (verde, com o ✓ desenhado), agora (anel e ponto escuros), falta (apagada). A situação pinta só o passo atual: `trabalhando` (o ponto respira), `voce` (amarelo, esperando o dono aprovar, responder ou revisar), `travou` (vermelho), `pronto` (todos verdes, "Pronto" no fim). Situação nula (cancelado, na fila) não respira. A cor nunca vai sozinha: o rótulo está no nome do botão, ao lado do trilho em telas largas e na lista aberta.
+- **Repintura:** a tela relê o card a cada 3s e a peça só troca o trecho que mudou, então a lista aberta, o foco, a respiração do ponto e a altura da faixa fechada continuam como estão. Movimento reduzido para a respiração e o deslize da lista.
+
+### Quadro do Desenvolvedor
+
+Três raias iguais (Com você, Trabalhando, Na fila) respondem "quem age agora?": mesma largura, mesmo título (Manrope 15px, peso 650, contagem apagada) e superfície um degrau fora do painel, sem contorno, raio 14px. No desktop o painel ocupa a altura da janela (até 1600px de largura) e as raias descem até o fim; com muitos cards rola dentro da raia, com o título fixo, e a página não rola. Cabeçalho compacto: seta de voltar (botão-ícone de 40px, "Voltar à conversa") e "Quadro" no tamanho de título de página; o nome do agente só vai no título da aba. O botão "Terminados N" só existe com card terminado e abre uma quarta raia igual, fechada a cada visita. O card é uma superfície `--raised` (raio 14px, respiro 16px): linha de estado em palavras (cor só em Plano para aprovar, Travou, Pronto para revisar), título em até 3 linhas e rodapé apagado com repo, conta e "há 3 min". Quem trabalha leva um ponto vermelho com onda de luz de gravação (parada com movimento reduzido). Conversas e rotinas sem card ficam numa linha discreta "Também rodando" no rodapé do painel. Até 760px as raias empilham, as vazias somem e a página rola.
+
+### QA e Review na conversa do card
+
+Cada relatório é uma linha recolhida (`.es-recolhe`, raio 14px, 44px de alvo): o sinal ✓ ou ✗ (a única cor), a frase ("QA: 16 de 16 passaram", "Review: 2 problemas para corrigir") e o chevron do plano. Fica na hora em que saiu, entre as mensagens; nunca na ponta. Com falha ou problema grave abre sozinho e mostra só isso, com "Ver todos (n)"; a escolha da pessoa vale por card, etapa e rodada e sobrevive à repintura de 3 s. Sem miniaturas: "Ver prints (12)" fica ao lado da linha, fora do `details`, e abre `/card/<n>/prints` em outra aba. Etapa rodando não desenha bloco: o cartão ao vivo já mostra. O botão de ir ao fim vira "Mensagem nova" quando o conteúdo chega com a pessoa digitando.
+
+O que o servidor faz no card (testes, PR, main, deploy) sai como linha de andamento (`.es-andamento`): 12.5px apagado, sem balão, na coluna do texto do agente e na hora dela. Mais de 5 seguidas recolhem as antigas em "Ver mais N". Só "Está no ar." ganha peso e o ✓ em `--ok`. Enquanto o servidor trabalha, o cartão "Trabalhando" diz a fase, e a linha igual a ela espera a fase acabar.
+
+### Página de prints (`/card/<n>/prints`)
+
+Uma coluna de até 960px, sempre no tema claro (a página não tem JavaScript, então não há botão de tema). Título do card e "12 prints"; cada print em largura cheia até o tamanho dele, com o nome do critério e Passou ou Falhou em cima, e o sinal com a cor de estado. Falhas primeiro; print citado por dois critérios aparece uma vez com os dois nomes; os que nenhum critério cita vão no fim, em "Outros prints". Sem print ou com a pasta já apagada, uma frase.
+
+### Equipe (página inicial)
+
+Uma lista, nas duas colunas e largura de Conexões (`.duas`). Em cima, a Revy, maior: uma superfície quieta (raio 24px,
+sem borda; no claro, sombra macia) que é inteira o link da conversa. Só três coisas: o personagem à esquerda (88px,
+64px no celular) sobre um brilho redondo, o nome (Sora 24px) e a última mensagem numa linha com reticências. Sem hora,
+papel ou botão. A engrenagem fica à direita, no meio da altura. Embaixo, uma linha por agente (72px de altura): o círculo
+do rosto (48px), o nome com o papel em cinza ao lado, a última mensagem numa linha só com reticências, a hora à direita
+e o crachá embaixo dela. A linha inteira abre a conversa. "Esperando você" fica ao lado da Revy e, até 1100px, logo
+abaixo dela, antes da lista.
+
+**Cor:** a do personagem (`.cor-<personagem>`, em `cadernos.css`) entra só no círculo do rosto (17% no claro, 58% no
+escuro, sobre a superfície) e no tom da linha sob o mouse ou o dedo. Cor viva é estado: o crachá e a contagem em
+`--warn`, o fundo morno dos pedidos. Sem faixa lateral colorida nem cartões iguais em grade.
+
+Ordem (regra pura em `equipe-lista.mjs`): a Revy em cima, fora dos grupos; depois os agentes sem grupo, sem título;
+depois os grupos em ordem alfabética (pt-BR, "Trabalho" e "trabalho" são o mesmo), cada um com título pequeno (13px,
+peso 650, cinza, primeira letra maiúscula) e os agentes na ordem de criação. Sem conversa vale o `faz` do agente e some
+a hora; com, a última mensagem com "Você:" quando foi a pessoa. A hora é "20:24" hoje, "ontem", o dia curto ("qui") até
+6 dias atrás e "07/12" depois.
+
+O crachá é uma pílula em `--warn` com o número e o nome acessível ("2 pedidos esperando você", em texto só para leitor de
+tela). Conta as aprovações do agente e, para o agente da esteira (o Desenvolvedor), os cards que esperam o dono. A
+engrenagem de Configurar é um link irmão do link da linha (nunca aninhado), com alvo de 44px, que aparece no hover e no
+foco e fica sempre visível no toque (`hover:none`); na Revy fica sempre visível. "Novo agente" é um botão no topo (só o
+"+" no celular); só o dono o vê, e o colaborador vê só a Revy, sem engrenagem nem lista.
+
+**Esperando você:** sem pedido, uma linha só ("Nada esperando por você." com um visto num círculo verde claro) e o título
+fica só para leitor de tela. Com pedido, aparecem o título e a contagem, e um cartão morno por pedido, com o círculo do
+rosto de quem pediu na cor dele: aprovação com Aceitar, Recusar e Abrir conversa; card do Desenvolvedor com "Abrir
+conversa" e seta.
+
+**Estados:** carregando, o esqueleto no formato da tela (a Revy e três linhas com o círculo); lista vazia, o dono vê
+"Criar um agente" no formato de uma linha, com o "+" num círculo tracejado; erro ao ler a equipe, a Revy fica, a lista
+diz "Não deu para carregar a equipe." e "Tentar de novo" lê outra vez. No celular (390px) não há rolagem lateral; nome e
+papel longos cortam com reticências, e o papel cede primeiro. Agente trabalhando agora não aparece: a página não recebe
+esse dado.
+
+O servidor junta a prévia em GET /api/agentes (`ultima: { quando, texto, minha }`), cortada em 140 caracteres e sem markdown, com uma consulta só e limite de 800ms: banco fora ou lento deixa a lista abrir igual, sem prévia.
+
+Papel (até 20 caracteres) e Grupo (até 30, texto livre com sugestão dos grupos que já existem em um `<datalist>`) ficam logo depois de "O que ele faz" em Novo agente e em Configurar, lado a lado, com rótulo "(opcional)" e uma dica curta. A Revy não tem Grupo.
+
+**Modelo de agente em Novo agente.** A tela abre direto no formulário em branco, com a prévia ao lado. No topo do formulário fica o atalho "Usar um modelo": uma pílula de 44px com até quatro rostos dos personagens (só aparece se o servidor mandar modelos). Ele abre uma galeria (`<dialog>`, 900px, sem estilo inline) com um cartão por modelo: rosto de 56px, nome, o que faz em até três linhas e as marcas das contas que usa (28px, até 4 e "+N"; `algumaDas` entra no mesmo conjunto e a conta especial Timesheet só aparece se a instalação a tem). A busca só existe com mais de 12 modelos. Escolher preenche o formulário, fecha a galeria e leva o foco ao nome; o atalho vira "Modelo: X" com Trocar e Limpar, e o aviso das contas que faltam fica logo abaixo. Se a pessoa já escreveu algo, a pergunta "Trocar o que você escreveu?" aparece dentro da galeria, no lugar da lista, com Voltar e Usar o modelo. Esc e clique fora fecham e o foco volta ao atalho. Limpar tira o vínculo com o modelo (o Criar para de mandar `modelo`) e deixa o texto como está.
+
 ### Project Form
 
 Criar e editar projeto (`/projetos`) abre com o crachá: a pastilha grande (88px, raio 22px) com o ícone na cor do projeto, que muda enquanto a pessoa digita. Ao lado, o nome escrito direto como título (28px, sem caixa, sublinhado claro no foco) e a descrição em linha quieta. A cor sai de amostras da paleta do painel, mais o seletor do navegador. Abaixo ficam duas colunas: Instruções à esquerda, que é o que o agente lê, e uma coluna estreita (300px) com quem vê, skills e fontes. Pessoas e skills são pílulas de marcar, e a marcada fica com borda e ponto claros. Os rótulos dos campos são frases em caixa normal (13px, peso 650), não a monoespaçada maiúscula dos grupos do mapa. O Salvar fica numa barra presa ao pé do painel e diz o que faz ("Criar projeto", "Salvar alterações"). No celular as colunas empilham e a barra fica no fim do formulário, porque o trilho ocupa o rodapé.
@@ -173,3 +240,48 @@ Criar e editar projeto (`/projetos`) abre com o crachá: a pastilha grande (88px
 - **Don't** apresentar configuração como acesso verificado ou serviço saudável.
 - **Don't** apresentar atividade observada como presença online.
 - **Don't** incluir conversas privadas no mapa, inspector ou atividade.
+
+### Aprende com você
+
+A chave é o interruptor `.troca` de sempre, numa linha com título e uma frase de explicação (link para o caderno do
+agente em `/memoria`), no fim do bloco "Quem ele é"; some no agente da esteira. Na
+conversa, a anotação é uma linha pequena e apagada (`.cv-anotei`) no fim da mensagem, no tom das fontes; nunca um cartão.
+
+### Cadernos (Memória)
+
+A Memória é uma estante de cadernos: o da pessoa ("Você", só quem ela é e os fatos gerais), o da Revy (preferências que valem
+para todos) e um por agente com "Aprende com você" ligado, em pé atrás do caderno aberto. Agente que não anota não aparece. A capa é um link
+com endereço próprio (`/memoria?agente=<id>`) e a do caderno aberto sobe. Aberto, a página da esquerda diz de quem é
+(personagem, o que faz, a chave "Aprende com você") e a da direita traz as anotações em linhas pautadas.
+- **Cor:** a exceção ao preto e branco. Cada personagem tem uma cor (`.cor-<personagem>`, em `cadernos.css`), só na capa e na moldura do
+  caderno, escura o bastante para texto branco (4,5:1). O da pessoa é cinza. Dentro das páginas a cor volta a ser só estado. Na Equipe a mesma cor vai só no círculo do rosto.
+- **Grossura:** `--folhas` (pelo CSSOM, o CSP barra `style=""`) cresce com a quantidade de anotações, até 9.
+- **Movimento:** ao abrir, o personagem sai da capa e vai para a página (View Transitions); com movimento reduzido, troca direto.
+- **Esquecer:** a linha some na hora e o Desfazer vale mesmo depois de trocar de caderno.
+
+### Espera
+
+Duas esperas, as duas em `espera.mjs` e `casca.css`, monocromáticas:
+- **Tela carregando:** o esqueleto (`.osso-tela`, feito de peças `.osso-*`) dentro de uma região `.carrega` com
+  `aria-busy="true"`, no formato do que vai aparecer (na Equipe, a Revy e as linhas; na Memória, o caderno e as capas). `esperarTela()` tira o
+  `aria-busy` quando os dados chegam ou falham, e o conteúdo ou o erro da tela toma o lugar.
+- **Ação demorada do agente (criar, salvar, apagar):** o anel (`.anel`) com a etapa que o servidor está rodando, numa região
+  `.aguarde` com `role="status"`, e o formulário travado. No Novo agente o anel fica em volta do retrato (`.orbita`). Com
+  movimento reduzido o anel para e o texto segue.
+
+### Canais da Revy (Configurar)
+
+Em `/agente?id=revy`, a primeira seção depois do título é "Onde falar com a Revy": dois painéis de vidro do mesmo tamanho lado a lado
+(empilhados abaixo de 760px), um por canal, montados por `canais-revy.mjs` e estilizados em `canais-revy.css`. Cada painel tem
+o mesmo esqueleto: pastilha da marca, nome, selo de estado (ponto colorido + texto, nunca só cor) e um corpo que responde de relance
+"está ligado, em qual bot ou número, o que faço agora". Uma ação principal por estado (botão cheio); o resto é discreto (secundário
+ou texto, e "Desconectar" em texto vermelho com confirmação).
+- **Passos**: o fluxo longo (BotFather, número e aviso do chip, andamento, QR) troca o corpo do painel inteiro, e o foco vai para o título
+  do passo novo. O andamento do segundo canal usa o anel de `espera.mjs` na etapa atual e `aria-live`; ao voltar à página, a tela retoma pelo
+  servidor. O que a pessoa digitou (número, token) não se perde quando um erro volta ao mesmo passo.
+- **QR**: sempre em fundo branco com respiro, nos dois temas. O do segundo canal (lido por outro celular) é grande (236px) com as três instruções ao lado. O do Telegram
+  (124px) some no celular, onde não dá para ler a própria tela, e fica o botão "Abrir no Telegram".
+- **Responsivo**: a grade segue a janela (2 colunas a partir de 760px); o desenho de dentro do painel segue a largura do painel (container query).
+- **Painel escondido**: se o servidor diz que um canal não existe nesta instalação (409/404), o painel some e o outro ocupa a largura; sem os
+  dois, a seção some. As âncoras `#telegram` e a do outro canal na URL rolam até o painel e põem o foco nele.
+- **Texto**: nada de "módulo", "plugin", "gateway" ou ".env" na tela; erro diz o que fazer, e 429 mostra a frase do servidor.

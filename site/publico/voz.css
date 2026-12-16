@@ -80,7 +80,11 @@
 .vz-legenda[data-lado=recusado]{color:var(--muted);font-size:17px;font-weight:600}
 
 .vz-falta{margin:14px 0 0;max-width:min(46ch,100%);font-size:15px;line-height:1.75;color:var(--text);text-wrap:pretty}
-.vz-falta code{font:13px var(--mono);padding:1px 6px;border-radius:6px;border:1px solid var(--line);background:var(--poco);color:var(--gelo);white-space:nowrap}
+.vz-detalhes{margin:10px 0 0;max-width:min(46ch,100%);font-size:13px;line-height:1.6;color:var(--muted);text-align:left}
+.vz-detalhes summary{cursor:pointer;color:var(--muted);text-align:center}
+.vz-detalhes p{margin:8px 0 0;text-wrap:pretty}
+.vz-detalhes[hidden]{display:none}
+.vz-falta code,.vz-detalhes code{font:13px var(--mono);padding:1px 6px;border-radius:6px;border:1px solid var(--line);background:var(--poco);color:var(--gelo);white-space:nowrap}
 
 /* O cartão é o mesmo da conversa (.cv-aprov); aqui ele só fica no lugar da legenda. */
 .editor-page .vz-aprov{margin:22px 0 0;width:min(460px,100%);max-width:none;text-align:left}

@@ -13,6 +13,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve as caminho } from "node:path";
 import { pathToFileURL } from "node:url";
+import { umaLinha } from "../rotinas/evento.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { lerErros } from "../comum/erros.mjs";
 import { lint as lintar } from "../skills/lint.mjs";
@@ -111,7 +112,7 @@ const NOME_SINAL = { recusa_sim: ["recusa de \"sim\"", "recusas de \"sim\""], re
 // o resto de `colher`, e os sinais da semana contados por tipo. `sinais` e `pendentes` vêm de quem chama.
 export async function colherTudo(raiz, { agora = Date.now(), sinais, pendentes, lint } = {}) {
   const base = colher(raiz, { agora, lint });
-  const propostas = (pendentes ? await pendentes() : []).map((p) => ({ chave: `proposta:${p.id}`, fonte: "proposta", id: p.id, pessoa: p.pessoa, tipo: p.tipo ?? "linha", alvo: p.tipo === "skill" ? p.nome : p.caminho ?? "", ...(p.tipo === "confirmacao" ? { linha: p.linha } : {}) }));
+  const propostas = (pendentes ? await pendentes() : []).map((p) => ({ chave: `proposta:${p.id}`, fonte: p.tipo === "cron" && p.gatilho ? "rotina-evento" : "proposta", id: p.id, pessoa: p.pessoa, tipo: p.tipo ?? "linha", alvo: p.tipo === "skill" ? p.nome : p.tipo === "cron" && p.gatilho ? umaLinha(p.nome ?? p.pedido ?? "", 80) : p.caminho ?? "", ...(p.tipo === "confirmacao" ? { linha: p.linha } : {}) }));
   const lidos = sinais ? await sinais.desde(agora - JANELA_MS, agora) : [];
   const porTipo = new Map();
   for (const s of lidos) porTipo.set(s.tipo, (porTipo.get(s.tipo) ?? 0) + 1);
@@ -126,6 +127,7 @@ export function formatar({ candidatos, omitidosLint = 0 }) {
   if (!candidatos.length) return VAZIO;
   const linhas = candidatos.map((c, i) => {
     if (c.fonte === "proposta" && c.tipo === "confirmacao") return `${i + 1}. Ainda vale? (${c.alvo}) ${String(c.linha ?? "").replace(/^- /, "").slice(0, 160)}`;
+    if (c.fonte === "rotina-evento") return `${i + 1}. Rotina por evento de @${c.pessoa} esperando no painel: ${c.alvo}`;
     if (c.fonte === "proposta") return `${i + 1}. Proposta de @${c.pessoa} (${ROTULO_PROPOSTA[c.tipo] ?? c.tipo}): ${c.alvo}`;
     if (c.fonte === "sinal") { const [um, varios] = NOME_SINAL[c.tipo] ?? [c.tipo, c.tipo]; return `${i + 1}. Na semana: ${plural(c.vezes, um, varios)}`; }
     if (c.fonte === "skill") {

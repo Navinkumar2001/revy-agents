@@ -41,7 +41,6 @@ const INVALIDOS = {
   "quem desconhecido": { m: { arquivo: "mcps/x.mjs", env: ["A"], quem: ["carla"] } },
   "nome reservado brain_ana": { brain_ana: { arquivo: "mcps/x.mjs", env: ["A"], quem: "dono" } },
   "nome reservado playwright": { playwright: { arquivo: "mcps/x.mjs", env: ["A"], quem: "dono" } },
-  "nome reservado github_escrita": { github_escrita: { arquivo: "mcps/x.mjs", env: ["A"], quem: "dono" } },
 };
 for (const [caso, mcps] of Object.entries(INVALIDOS)) {
   test(`inválido fica de fora e registra: ${caso}`, () => {

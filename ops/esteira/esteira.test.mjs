@@ -8,7 +8,7 @@ import { prepararPasta } from "../claude-code/contas.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarCard as novoCard, evento, eventos, lerCard, listarCards, mudar, vencidosParaLimpar } from "./cards.mjs";
 import { criarAvisos } from "./avisos.mjs";
-import { corpoDaPR, criarEsteira, JA_RESPONDIDA, OUTRO_CARD, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
+import { corpoDaPR, criarEsteira, JA_RESPONDIDA, OUTRO_CARD, pendentes, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
 import { criarVagas } from "../claude-code/vagas.mjs";
 import { lerComandos, limpar, pastaDeTrabalho } from "./pasta.mjs";
 import { definirBrain, qaBarrado } from "./config.mjs";
@@ -77,9 +77,10 @@ function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = { qa: false,
     return r ?? { texto: `fim ${o.etapa}`, textos: [`fim ${o.etapa}`], erro: null };
   };
   // A checagem falsa devolve os resultados de `checar` em ordem; acabou a lista, passa.
-  const checagens = [], commits = [], entregas = [], descartes = [], fila = [...checar];
+  const checagens = [], commits = [], wips = [], entregas = [], descartes = [], fila = [...checar];
   // Worktree falso: `novos` são os não rastreados, `sujo` diz se há rastreado mudado; `foto: null` faz o naoRastreados falhar.
-  const git = { cabeca: "c0ffee", novos: [], sujo: false, foto: true, descartar: null };
+  // `mudados`: os arquivos do card contra a main (null: o git falhou).
+  const git = { cabeca: "c0ffee", naBranch: true, mudados: ["src/a.mjs"], novos: [], sujo: false, foto: true, descartar: null };
   const resultado = (o) => { checagens.push(o); return fila.length ? fila.shift() : { ok: true, saida: "ok", assinatura: "" }; };
   const e = criarEsteira({
     raiz, banco, home, claudeCode: { rodarEtapa },
@@ -87,6 +88,7 @@ function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = { qa: false,
       alcancaRepo: async (r) => { alcances.push(r); return alcanca; },
       estadoDe: () => ({ worktree: "/wt", escrita: true }),
       commitarCard: async (o) => { commits.push(o); return { mudou: true }; },
+      salvarWip: async (o) => { wips.push(o); return { mudou: true, commit: "abc1234" }; },
       entregarCard: async (o) => { entregas.push(o); return { pr: PR }; },
       naoRastreados: async () => (git.foto === null ? null : [...git.novos]),
       descartarMudancas: async (o) => {
@@ -100,11 +102,14 @@ function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = { qa: false,
         return { descartou, novos: [...git.novos], ...(apagados.length && { apagados }) };
       },
       cabecaDoCard: async () => git.cabeca,
+      arquivosMudados: async () => git.mudados,
+      naBranch: async ({ commit }) => git.naBranch && commit === git.cabeca,
       estadoDaPR: async () => null,
       mandarNaPadrao: async () => ({ main: "main", commit: "abc1234" }),
       ...ciclo,
     },
     checagem: { rodarChecagem: async (o) => resultado(o), checagemDoBrain: async (o) => resultado({ brain: true, ...o }) },
+    base: { rodarNaBase: async () => null },
     limites: { ler: () => uso },
     sincronizar: async (o) => { syncs.push(o); return { status: "feito" }; },
     conversas: { registrar: async (p, c) => { regs.push([p, c]); return { id: c.id }; } },
@@ -112,7 +117,7 @@ function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = { qa: false,
     temporizador: { definir: (fn, ms) => { const x = { fn, ms, vivo: true }; timers.push(x); return x; }, limpar: (x) => { if (x) x.vivo = false; } },
     ...extra,
   });
-  return { raiz, home, esteira: e, chamadas, regs, syncs, passos, timers, alcances, checagens, commits, entregas, descartes, git };
+  return { raiz, home, esteira: e, chamadas, regs, syncs, passos, timers, alcances, checagens, commits, wips, entregas, descartes, git };
 }
 
 // Card criado direto no banco, já em `na-fila` na etapa dev (como o aprovar deixa), com o spec na pasta e a checagem
@@ -266,7 +271,7 @@ test("responder a pergunta do repo: inválido e sem push dão 400 sem gravar nad
   const { dados: { id } } = await perguntaDoRepo(banco, card.numero);
   const responder = (respostas) => m.esteira.responder({ numero: card.numero, id, respostas });
   for (const texto of ["a/../b", "-x/y", "git@evil:x/y", "https://gitlab.com/acme/app", ""]) {
-    await assert.rejects(responder({ Outro: texto }), (e) => e.status === 400 && e.message === "Escreva o repo como dono/nome.", texto);
+    await assert.rejects(responder({ Outro: texto }), (e) => e.status === 400 && /^Não achei esse repo/.test(e.message), texto);
   }
   assert.deepEqual(m.alcances, []);
   await assert.rejects(responder({ [PERGUNTA_DO_REPO]: "acme/app" }), (e) => e.status === 400 && e.message === "O GitHub do servidor não pode empurrar para acme/app (permissão: READ).");
@@ -290,6 +295,73 @@ test("responder a pergunta do repo: inválido e sem push dão 400 sem gravar nad
   await m.esteira.cancelar(card.numero);
   await m.esteira.ocioso();
   assert.equal(m.chamadas.length, 1, "o grill rodou uma vez");
+});
+
+test("pergunta do repo: oferece os repos do GitHub e aceita só o nome, pelo formulário ou pelo campo da conversa", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const recentes = ["acme/motor", "acme/site", "outra/site"];
+  const m = montar(t, banco, { rodar: { grill: nunca }, ciclo: { reposRecentes: async () => recentes, alcancaRepo: async (slug) => ({ ...ALCANCA, slug }) } });
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: null });
+  const p = await perguntaDoRepo(banco, card.numero);
+  assert.deepEqual(p.dados.perguntas[0].options, recentes.map((label) => ({ label })));
+  const formulario = (texto) => m.esteira.responder({ numero: card.numero, id: p.dados.id, respostas: { [PERGUNTA_DO_REPO]: texto } });
+  await assert.rejects(formulario("nao-existe"), (e) => e.status === 400 && /^Não achei esse repo/.test(e.message));
+  await assert.rejects(formulario("site"), (e) => e.status === 400 && /acme\/site, outra\/site/.test(e.message));
+  // Pelo campo da conversa: o que não é repo volta como erro e não fica guardado em silêncio.
+  await assert.rejects(m.esteira.mensagem({ numero: card.numero, texto: "oi continua" }), (e) => e.status === 400);
+  assert.equal((await tipos(banco, card.numero, "mensagem")).length, 0);
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: " Motor " }), { entregue: true, reaberta: true });
+  await ate(() => m.chamadas.length === 1);
+  assert.equal((await lerCard(banco, card.numero)).repo, "acme/motor");
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+});
+
+test("mensagem para card cancelado ou já limpo: 409 dizendo o que fazer, sem gravar nada", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  for (const [campos, frase] of [[{ estado: "cancelado" }, /foi cancelado/], [{ estado: "feito", limpoEm: new Date() }, /terminou há mais de uma semana/]]) {
+    const card = await cardEm(m, banco, campos);
+    await assert.rejects(m.esteira.mensagem({ numero: card.numero, texto: "oi" }), (e) => e.status === 409 && frase.test(e.message));
+    assert.equal((await tipos(banco, card.numero, "mensagem")).length, 0);
+  }
+  assert.equal(m.regs.length, 0);
+});
+
+test("anexos do pedido e da mensagem: copiados para a pasta do card, citados no pedido da etapa e na conversa", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { grill: nunca } });
+  const foto = join(m.raiz, "recebido-2026-12-13-foto.png"), outra = join(m.raiz, "recebido-2026-12-13-outra.png");
+  writeFileSync(foto, "a"); writeFileSync(outra, "b");
+  const card = await m.esteira.criarCard({ ...PEDIDO, repo: null, anexos: [foto] });
+  assert.deepEqual(m.regs[0][1].mensagens[0].anexos, [{ nome: "recebido-2026-12-13-foto.png" }]);
+  await m.esteira.mensagem({ numero: card.numero, texto: "acme/app", anexos: [outra] });
+  await ate(() => m.chamadas.length === 1);
+  for (const nome of ["recebido-2026-12-13-foto.png", "recebido-2026-12-13-outra.png"]) {
+    const copia = join(m.raiz, "estado", "esteira", String(card.numero), "anexos", nome);
+    assert.ok(existsSync(copia), nome);
+    assert.ok(m.chamadas[0].texto.includes(copia), nome);
+  }
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+});
+
+test("a pergunta respondida e a resposta viram falas da conversa, sem a marca de recomendada; o anexo vai com a resposta", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let recebida;
+  const m = montar(t, banco, { rodar: { grill: async (o) => { recebida = await o.aoPergunta({ id: "q1", perguntas: [{ question: "Q1?" }, { question: "Q2?" }] }); PADRAO.grill(o); } } });
+  const foto = join(m.raiz, "recebido-2026-12-13-foto.png"); writeFileSync(foto, "a");
+  const card = await m.esteira.criarCard(PEDIDO);
+  await ate(async () => (await tipos(banco, card.numero, "pergunta")).length === 1);
+  const antes = m.regs.length;
+  await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Q1?": "A (Recommended)", "Q2?": "B" }, anexos: [foto] });
+  assert.deepEqual(m.regs.slice(antes, antes + 4).map(([, c]) => { const { quando, ...fala } = c.mensagens[0]; return fala; }), [
+    { role: "assistant", texto: "Q1?" }, { role: "user", texto: "A" },
+    { role: "assistant", texto: "Q2?" }, { role: "user", texto: "B", anexos: [{ nome: "recebido-2026-12-13-foto.png" }] },
+  ]);
+  await m.esteira.ocioso();
+  assert.equal(recebida.answers["Q1?"], "A (Recommended)", "o agente recebe o rótulo dele, inteiro");
+  assert.ok(recebida.answers["Q2?"].includes(join(m.raiz, "estado", "esteira", String(card.numero), "anexos", "recebido-2026-12-13-foto.png")));
 });
 
 test("responder a pergunta do repo com o banco caindo ao gravar o repo: a resposta sai do registro e a pergunta segue aberta", { skip: semBanco }, async (t) => {
@@ -390,6 +462,77 @@ test("grill grava o marcador: o card passa por produto e para em spec-para-aprov
   assert.ok(!publicados.includes("Projects/x/INSTRUCOES.md"), "o marcador não grava comandos no brain");
   assert.ok(m.regs.some(([, c]) => c.mensagens[0].role === "assistant" && c.mensagens[0].texto === "fim grill"));
   assert.equal((await tipos(banco, card.numero, "concluida")).length, 2);
+});
+
+// Grill que fecha com `marcador` e, quando preciso, o spec curto.
+const grillCom = (marcador) => (o) => {
+  writeFileSync(join(o.extraDirs[0], "decisoes.md"), `# Decisões\n\n${MARCADOR(marcador)}\n`);
+  writeFileSync(join(o.extraDirs[0], "spec.md"), SPEC);
+};
+const RAPIDA = "É uma tarefa rápida. Já vou fazer: Botão de exportar. Se não for isso, me fala.";
+
+test("grill rápido: entra na fila do Dev sem aprovação, com a fala no lugar dela, e o Dev roda uma vez; sem QA", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: {}, rodar: { grill: grillCom({ nivel: "rapida", tela: true }) } });
+  projetoNoBrain(m, "x", "acme/app");
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  const fila = await lerCard(banco, card.numero);
+  assert.deepEqual([fila.estado, fila.etapa, fila.nivel, fila.tamanho, fila.retomar], ["na-fila", "dev", "rapida", "medio", false]);
+  assert.ok(m.syncs.flatMap((s) => s.apenas).some((p) => p.endsWith("/spec.md")), "o spec vai para o brain como nos outros");
+  assert.deepEqual(m.regs.flatMap(([, c]) => c.mensagens).filter((x) => x.texto === RAPIDA).length, 1);
+  await rodada(m); await rodada(m);
+  assert.deepEqual(m.chamadas.map((c) => c.etapa), ["grill", "dev", "review"]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.match(m.entregas[0].corpo, /QA was not run/);
+});
+
+test("grill normal ou sem nível: grava o nível e segue para o Produto como sempre", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const [nivel, grava] of [[undefined, "normal"], ["normal", "normal"], ["cuidadosa", "cuidadosa"]]) {
+    const m = montar(t, banco, { rodar: { grill: grillCom({ nivel }) } });
+    const card = await m.esteira.criarCard(PEDIDO);
+    await m.esteira.ocioso();
+    const c = await lerCard(banco, card.numero);
+    assert.deepEqual([c.estado, c.nivel, m.chamadas.map((x) => x.etapa)], ["spec-para-aprovar", grava, ["grill", "produto"]]);
+  }
+});
+
+test("painel reiniciado com o grill rápido fechando: ou o card já está na fila, ou o grill reabre; o Dev roda uma vez", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  // O brain preso segura o concluir depois da escrita: é o painel que morre ali.
+  const preso = nunca();
+  let publicou = 0;
+  const velho = montar(t, banco, { rodar: { grill: grillCom({ nivel: "rapida" }) }, sincronizar: () => { publicou++; return preso; } });
+  projetoNoBrain(velho, "x", "acme/app");
+  const card = await velho.esteira.criarCard(PEDIDO);
+  await ate(() => publicou === 1);
+  const novo = montar(t, banco);
+  writeFileSync(join(pastaDeTrabalho(novo.raiz, card.numero), "spec.md"), SPEC);
+  await novo.esteira.recuperar();
+  assert.equal((await lerCard(banco, card.numero)).estado, "na-fila");
+  await rodada(novo); await rodada(novo);
+  assert.deepEqual(novo.chamadas.map((c) => c.etapa), ["dev"]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("grill rápido: cancelado antes de fechar não entra na fila; o nível que o dono escolheu no meio vale sobre o do grill", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const [trocar, estado, etapas] of [
+    [{ estado: "cancelado", despacho: null }, "cancelado", ["grill"]],
+    [{ nivel: "normal" }, "spec-para-aprovar", ["grill", "produto"]],
+  ]) {
+    // A troca entra entre a leitura do card pelo fim do grill e a escrita dele: quando ele grava a última fala.
+    let numero;
+    const m = montar(t, banco, {
+      rodar: { grill: (o) => { numero = o.card.numero; return grillCom({ nivel: "rapida" })(o); } },
+      conversas: { registrar: async (p, c) => { if (c.mensagens[0].texto === "fim grill") await mudar(banco, numero, trocar); return { id: c.id }; } },
+    });
+    await m.esteira.criarCard(PEDIDO);
+    await m.esteira.ocioso();
+    const c = await lerCard(banco, numero);
+    assert.deepEqual([c.estado, m.chamadas.map((x) => x.etapa)], [estado, etapas]);
+  }
 });
 
 // O grill não propõe nem grava comando: o marcador antigo, com checagem e preparo, é lido e esses campos são ignorados.
@@ -545,6 +688,36 @@ test("duas etapas com o Gustavo: 409 sem card nem conversa enquanto a outra trab
   assert.equal(pa.motivo, null);
 });
 
+test("segundoPlanoVivo: só etapa sem o dono ou processo de card ainda fechando; etapa com o dono não conta", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  // `durante` segura o umProcesso depois do rodarEtapa voltar: é o processo `claude` que ainda não fechou.
+  let soltar;
+  const fechou = new Promise((r) => { soltar = r; });
+  let segurar = false;
+  const m = montar(t, banco, { rodar: { dev: nunca, grill: nunca }, durante: async (fn) => { try { return await fn(); } finally { if (segurar) await fechou; } } });
+  assert.equal(m.esteira.segundoPlanoVivo(), false, "nada rodando");
+  // etapa com o dono (grill): ele está olhando, não é segundo plano
+  const g = await m.esteira.criarCard({ ...PEDIDO, pedido: "Com o dono" });
+  await ate(() => m.chamadas.length === 1);
+  assert.equal(m.esteira.vivo(g.numero), true);
+  assert.equal(m.esteira.segundoPlanoVivo(), false);
+  await m.esteira.cancelar(g.numero);
+  await m.esteira.ocioso();
+  // etapa sem o dono (dev)
+  segurar = true;
+  const card = await cardEm(m, banco);
+  await m.esteira.tique();
+  await ate(() => m.chamadas.length === 2);
+  assert.equal(m.esteira.segundoPlanoVivo(), true);
+  // encerrada: sai de `vivas` na hora, mas o processo ainda fecha
+  await m.esteira.cancelar(card.numero);
+  assert.equal(m.esteira.vivo(card.numero), false);
+  assert.equal(m.esteira.segundoPlanoVivo(), true, "processo do card ainda fechando");
+  soltar();
+  await m.esteira.ocioso();
+  assert.equal(m.esteira.segundoPlanoVivo(), false);
+});
+
 test("skills: a de abertura faltando trava o card; outra faltando vira aviso; plugin instalado e conta ligada valem", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const sem = montar(t, banco, { skills: SKILLS.filter((s) => s !== "grilling") });
@@ -615,7 +788,7 @@ test("conta e modelo: sem conta no pedido, o card nasce no padrão do registro e
 test("Claude Code (DeepSeek): o card nasce sem conta e com o esforço escolhido; sem a chave do OpenCode, 400 e nenhum card", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const sem = montar(t, banco, { contas: { padrao: "trabalho", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] }, rodar: { grill: nunca }, env: {} });
-  await assert.rejects(sem.esteira.criarCard({ ...PEDIDO, modelo: "claude-code-deepseek" }), (e) => e.status === 400 && e.message === "O Claude Code (DeepSeek) precisa da OPENCODE_API_KEY no .env da VPS.");
+  await assert.rejects(sem.esteira.criarCard({ ...PEDIDO, modelo: "claude-code-deepseek" }), (e) => e.status === 400 && e.message === "Este modelo precisa da OPENCODE_API_KEY no .env da VPS.");
   assert.deepEqual(await listarCards(banco), []);
   const m = montar(t, banco, { contas: { padrao: "trabalho", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] }, rodar: { grill: nunca }, env: { OPENCODE_API_KEY: "oc" } });
   prepararPasta("trabalho", m.home);
@@ -677,7 +850,7 @@ test("Claude Code (DeepSeek) no limite: volta à fila sem citar a conta nem espe
   await m.esteira.ocioso();
   const lido = await lerCard(banco, c.numero);
   assert.equal(lido.estado, "na-fila");
-  assert.equal(lido.motivo, "limite do OpenCode (DeepSeek)");
+  assert.equal(lido.motivo, "limite do OpenCode");
   assert.equal(lido.retomarEm.getTime(), agora + 30 * 60_000);
 });
 
@@ -723,12 +896,25 @@ test("mensagem: com a etapa viva entra no turno (agora interrompe antes); com o 
   await ate(() => m.chamadas.length === 1);
   assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "use CSV" }), { entregue: true });
   await m.esteira.mensagem({ numero: card.numero, texto: "pare e veja isso", agora: true });
-  assert.deepEqual(feitos, [["enviar", "use CSV"], ["interromper"], ["enviar", "pare e veja isso"]]);
+  assert.deepEqual(feitos.map(([x]) => x), ["enviar", "interromper", "enviar"]);
+  assert.match(feitos[0][1], /^use CSV\n\n\[Painel: o dono escreveu enquanto você trabalha/);
+  assert.match(feitos[2][1], /^pare e veja isso\n\n\[Painel: o dono te interrompeu/);
+  feitos.length = 0;
+  assert.deepEqual(await m.esteira.passarNaFrente(card.numero), { entregue: true });
+  assert.deepEqual(feitos.map(([x]) => x), ["interromper", "enviar"]);
+  assert.match(feitos[1][1], /^\[Painel: o dono te interrompeu/);
   assert.ok(m.regs.some(([, c]) => c.mensagens[0].role === "user" && c.mensagens[0].texto === "use CSV"));
+  // A resposta a quem interrompeu entra na conversa na hora, e só ela: o turno cortado acaba antes dela.
+  for (const e of [{ tipo: "turno", texto: "" }, { tipo: "pensamento", texto: "hm" }, { tipo: "texto", texto: "Parei. Vou trocar para CSV." }, { tipo: "texto", texto: "Agora leio o resto." }]) m.chamadas[0].aoEvento(e);
+  await ate(() => m.regs.some(([, c]) => c.mensagens[0].role === "assistant"));
+  assert.deepEqual(m.regs.filter(([, c]) => c.mensagens[0].role === "assistant").map(([, c]) => c.mensagens[0].texto).filter((x) => /Parei|Agora leio/.test(x)), ["Parei. Vou trocar para CSV."]);
   await m.esteira.cancelar(card.numero);
   await m.esteira.ocioso();
-  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "guardada" }), { entregue: false });
-  assert.deepEqual((await tipos(banco, card.numero, "mensagem")).map((e) => e.dados.texto), ["guardada"]);
+  assert.deepEqual(await m.esteira.passarNaFrente(card.numero), { entregue: false }, "sem etapa viva, nada a interromper");
+  const parado = await cardEm(m, banco, { estado: "travou" });
+  assert.deepEqual(await m.esteira.mensagem({ numero: parado.numero, texto: "guardada" }), { entregue: false, reaberta: true });
+  assert.equal((await lerCard(banco, parado.numero)).estado, "na-fila", "card travado: a mensagem vale pelo Retomar");
+  assert.deepEqual((await tipos(banco, parado.numero, "mensagem")).map((e) => e.dados.texto), ["guardada"]);
 });
 
 test("aprovar leva a na-fila na etapa dev; pedir mudança roda produto de novo com o texto", { skip: semBanco }, async (t) => {
@@ -1003,7 +1189,7 @@ test("tique: card na fila roda o Dev, a checagem passa e a PR abre; o corpo tem 
   assert.equal(m.chamadas.length, 1);
   assert.equal(m.chamadas[0].etapa, "dev");
   assert.match(m.chamadas[0].texto, /^\/implement\n/);
-  assert.deepEqual(m.commits, [{ conversa: card.conversa, resumo: "Add CSV export" }]);
+  assert.deepEqual(m.commits, [{ conversa: card.conversa, resumo: "Add CSV export", titulo: card.titulo }]);
   assert.equal(m.checagens[0].checagem, "npm test");
   assert.equal(m.checagens[0].cwd, "/wt");
   const [entrega] = m.entregas;
@@ -1355,6 +1541,53 @@ test("refactor em repo sem testes: a checagem da base que se repete (o Dev não 
   assert.equal(avisos.length, 1);
 });
 
+test("tique olha o deploy dos cards que entraram na main; sem o leitor, nada muda", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const OID = "d".repeat(40);
+  const dito = [];
+  const deploy = { situacao: async (c) => { assert.equal(c, OID); return { fase: "no-ar", quando: new Date("2026-12-13T17:05:00Z") }; }, repo: async () => "gacherubini/x" };
+  const m = montar(t, banco, { deploy, avisos: { dizer: async (x) => { dito.push(x); return { enviado: true }; }, depois: async () => ({ enviado: false }) } });
+  const card = await cardEm(m, banco, { estado: "feito", pr: PR });
+  await evento(banco, card.numero, "entrou", { commit: OID, repo: card.repo, por: "pr" });
+  await m.esteira.tique();
+  assert.equal((await tipos(banco, card.numero, "no-ar")).length, 1);
+  assert.deepEqual(dito, ["Está no ar: " + card.titulo]);
+  const sem = montar(t, banco);
+  await sem.esteira.tique();
+});
+
+test("entrou: merge no GitHub guarda o commit do merge; gh fora guarda commit nulo; PR fechada não grava", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const estados = { "pr/1": "mergeada", "pr/2": "mergeada", "pr/3": "fechada" };
+  const OID = "b".repeat(40);
+  const m = montar(t, banco, { ciclo: { estadoDaPR: async (pr) => estados[pr], mergeDaPR: async (pr) => (pr === "pr/1" ? { commit: OID } : null) } });
+  const cards = [];
+  for (const pr of Object.keys(estados)) cards.push(await cardEm(m, banco, { estado: "pr-pronta", pr }));
+  await m.esteira.vigiarFechadas(Date.now());
+  const [um, dois, tres] = await Promise.all(cards.map((c) => tipos(banco, c.numero, "entrou")));
+  assert.equal(um.length, 1); assert.deepEqual(um[0].dados, { commit: OID, repo: cards[0].repo, por: "pr" });
+  assert.deepEqual(dois[0].dados, { commit: null, repo: cards[1].repo, por: "pr" });
+  assert.deepEqual((await tipos(banco, cards[1].numero, "andamento")).map((e) => e.dados.texto), ["Entrou na main."]);
+  assert.equal(tres.length, 0);
+  // O vigia não repete: o card já saiu de pr-pronta.
+  await m.esteira.vigiarFechadas(Date.now() + 10 * 60_000);
+  assert.equal((await tipos(banco, cards[0].numero, "entrou")).length, 1);
+});
+
+test("entrou: mandar na main guarda o commit inteiro; sem ele, commit nulo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const INTEIRO = "c".repeat(40);
+  let resposta = { main: "main", commit: "ccccccc", commitInteiro: INTEIRO };
+  const m = montar(t, banco, { ciclo: { mandarNaPadrao: async () => resposta } });
+  const x = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+  await m.esteira.mandarNaMain(x.numero);
+  assert.deepEqual((await tipos(banco, x.numero, "entrou")).map((e) => e.dados), [{ commit: INTEIRO, repo: x.repo, por: "main" }]);
+  resposta = { main: "main", commit: "abc1234" };
+  const y = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+  await m.esteira.mandarNaMain(y.numero);
+  assert.deepEqual((await tipos(banco, y.numero, "entrou")).map((e) => e.dados), [{ commit: null, repo: y.repo, por: "main" }]);
+});
+
 test("vigiarFechadas: mergeada vira feito (limpa 8 dias depois), fechada vira cancelado, null não muda; 2 tiques em 5 min perguntam uma vez", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const perguntas = [];
@@ -1537,6 +1770,35 @@ test("checagem vermelha sem diff e depois verde sem diff: segue para a PR, não 
   assert.equal(m.entregas.length, 1);
 });
 
+test("falha que a main também tem segue como verde; falha só do card volta de Dev", { skip: semBanco }, async (t) => {
+  const velha = { rodarNaBase: async () => ({ ok: false, saida: "not ok 1 - velho", assinatura: "b" }) };
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { checar: [vermelha("not ok 1 - velho")], base: velha });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  assert.equal((await tipos(banco, card.numero, "volta")).length, 0, "sem volta");
+  const ev = await tipos(banco, card.numero, "checagem");
+  assert.equal(ev[0].dados.ok, true);
+  assert.deepEqual(ev[0].dados.base, { falhas: ["velho"] });
+  assert.ok((await tipos(banco, card.numero, "aviso")).some((e) => e.dados.texto === "Os testes que falharam já falham na main; segui."));
+  const banco2 = await bancoDeTeste(t, { migrado: true });
+  const m2 = montar(t, banco2, { checar: [vermelha("not ok 1 - novo")], base: velha });
+  const card2 = await cardEm(m2, banco2);
+  await rodada(m2);
+  assert.equal((await tipos(banco2, card2.numero, "volta")).length, 1);
+  assert.equal((await lerCard(banco2, card2.numero)).volta, 1);
+});
+
+test("card do brain nunca roda a base", { skip: semBanco }, async (t) => {
+  let chamou = 0;
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { checar: [vermelha("not ok 1 - velho")], base: { rodarNaBase: async () => { chamou++; return { ok: false, saida: "not ok 1 - velho" }; } } });
+  const card = await cardEm(m, banco, {}, { repo: "gacherubini/gustavo-brain" });
+  await rodada(m);
+  assert.equal(chamou, 0);
+  assert.equal((await tipos(banco, card.numero, "volta")).length, 1);
+});
+
 // --- Entrega 2, Task 6: Dev -> checagem -> QA -> Review -> PR, freios, vaga, repo barrado no QA e discordâncias ---
 const TUDO = { qa: true, review: true };
 const SPEC2 = "# Spec\n\nExporta o relatório.\n\n## Critérios de aceite\n\n1. Exporta em CSV.\n   Como verificar: clicar em CSV.\n2. Exporta em PDF.\n   Como verificar: clicar em PDF.\n";
@@ -1555,7 +1817,7 @@ test("tudo ligado: um tique roda Dev, QA e Review, nessa ordem, e o card fica pr
   assert.equal(c.estado, "pr-pronta");
   assert.equal(c.volta, 0);
   assert.match(m.chamadas[1].texto, /^\/verification-before-completion\n/);
-  assert.match(m.chamadas[2].texto, /^\/code-review ponto fixo: `origin\/main`/);
+  assert.match(m.chamadas[2].texto, /Leia o diff uma vez \(`git diff origin\/main\.\.\.HEAD`\)/);
   assert.equal("navegador" in m.chamadas[1], false, "card sem tela: o QA vai sem navegador");
   const { corpo } = m.entregas[0];
   assert.match(corpo, /^## Summary\n\nAdds the CSV export\.\n/);
@@ -1682,7 +1944,7 @@ test("pergunta do QA que expira: o card trava com o aviso e solta a vaga; a resp
   assert.equal(travado.motivo, PERGUNTA_EXPIROU);
   assert.equal(travado.motivo, "A pergunta expirou sem resposta. Clique em Retomar para reabrir a etapa.");
   assert.deepEqual((await tipos(banco, card.numero, "pergunta-expirou")).map((e) => e.dados), [{ id: "q1" }]);
-  assert.deepEqual(enviados, [`Travou: Botão de exportar (gacherubini/x): ${PERGUNTA_EXPIROU}`]);
+  assert.deepEqual(enviados, ["Pergunta: Botão de exportar: Qual usuário de teste?", `Travou: Botão de exportar (gacherubini/x): ${PERGUNTA_EXPIROU}`]);
   assert.deepEqual(await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual usuário de teste?": "admin" } }), { entregue: false });
   assert.equal((await lerCard(banco, card.numero)).estado, "travou");
 
@@ -1910,7 +2172,7 @@ test("seguir sem vaga para o QA (409): o card espera na fila na etapa qa, e o ti
   assert.equal((await lerCard(banco, a.numero)).estado, "pr-pronta");
 });
 
-test("card com tela: o QA recebe o navegador com prints e perfil na pasta do card; o Dev e o Review, não; a PR lista os prints", { skip: semBanco }, async (t) => {
+test("card com tela: o QA recebe o navegador com prints e perfil na pasta do card; o Dev e o Review, não; a PR leva o link da página de prints", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { etapas: TUDO, alcanca: DO_DONO, env: { PAINEL_DOMINIO: "painel.exemplo.com" }, rodar: { qa: (o) => {
     mkdirSync(o.navegador.saida, { recursive: true });
@@ -1924,7 +2186,325 @@ test("card com tela: o QA recebe o navegador com prints e perfil na pasta do car
   assert.deepEqual(qa.navegador, { saida: join(base, "prints"), perfil: join(base, "navegador-perfil") });
   for (const c of m.chamadas.filter((x) => x.etapa !== "qa")) assert.equal("navegador" in c, false, c.etapa);
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
-  assert.ok(m.entregas[0].corpo.includes(`## Screenshots\n\n- [c1-lista.png](https://painel.exemplo.com/api/esteira/print?numero=${card.numero}&nome=c1-lista.png)`));
+  assert.ok(m.entregas[0].corpo.includes(`## Screenshots\n\n- [All screenshots (1)](https://painel.exemplo.com/card/${card.numero}/prints)`));
+});
+
+test("Dev da rápida com tela: navegador próprio, e o perfil que sobrou sai; sem tela, ou só respondendo ao dono, não", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: TUDO, rodar: { dev: nunca } });
+  const card = await cardEm(m, banco, { tela: true, nivel: "rapida" });
+  await m.esteira.tique();
+  await ate(() => m.chamadas.length === 1);
+  const base = pastaDeTrabalho(m.raiz, card.numero);
+  assert.deepEqual(m.chamadas[0].navegador, { saida: join(base, "prints"), perfil: join(base, "navegador-perfil") });
+  assert.match(m.chamadas[0].texto, /É uma tarefa rápida/);
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+  for (const campos of [{ tela: false }, { estado: "pr-pronta", etapa: "review", pr: PR }]) {
+    const n = montar(t, banco, { etapas: TUDO });
+    const outro = await cardEm(n, banco, { tela: true, nivel: "rapida", ...campos });
+    if (campos.pr) await n.esteira.mensagem({ numero: outro.numero, texto: "já está no ar?" });
+    await rodada(n);
+    assert.equal(n.chamadas[0].etapa, "dev");
+    assert.equal("navegador" in n.chamadas[0], false, JSON.stringify(campos));
+    await n.esteira.cancelar(outro.numero).catch(() => {});
+  }
+});
+
+test("esforço: o QA da normal roda em médio e o resto no do card; na cuidadosa, tudo no do card", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const [nivel, esperado] of [["normal", ["max", "medium", "max"]], [null, ["max", "medium", "max"]], ["cuidadosa", ["max", "max", "max"]]]) {
+    const m = montar(t, banco, { etapas: TUDO });
+    const c = await cardEm(m, banco, { nivel });
+    await banco.consultar("update esteira_cards set esforco = 'max' where numero = $1", [c.numero]);
+    await rodada(m);
+    assert.deepEqual(m.chamadas.map((x) => [x.etapa, x.card.esforco]), [["dev", esperado[0]], ["qa", esperado[1]], ["review", esperado[2]]], String(nivel));
+    assert.equal((await lerCard(banco, c.numero)).esforco, "max", "o card não muda");
+  }
+});
+
+test("modelo por etapa: grill, QA e review vão no Sonnet; o dev e o card de outro modelo ficam como estão", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: TUDO });
+  const c = await cardEm(m, banco, {});
+  await banco.consultar("update esteira_cards set modelo = 'claude-code' where numero = $1", [c.numero]);
+  await rodada(m);
+  const porEtapa = Object.fromEntries(m.chamadas.map((x) => [x.etapa, x.card.modelo]));
+  assert.equal(porEtapa.qa, "sonnet");
+  assert.equal(porEtapa.review, "sonnet");
+  assert.equal(porEtapa.dev, "claude-code");
+  assert.equal((await lerCard(banco, c.numero)).modelo, "claude-code", "o card não muda");
+  const d = montar(t, banco, { etapas: TUDO });
+  const outro = await cardEm(d, banco, {});
+  await banco.consultar("update esteira_cards set modelo = 'claude-code-deepseek' where numero = $1", [outro.numero]);
+  await rodada(d);
+  assert.deepEqual(d.chamadas.map((x) => x.card.modelo), d.chamadas.map(() => "claude-code-deepseek"));
+});
+
+test("skill que o nível não usa não trava: sem implement a rápida roda, sem code-review só a cuidadosa trava", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const skills = SKILLS.filter((s) => s !== "implement" && s !== "code-review");
+  const rapida = montar(t, banco, { etapas: TUDO, skills });
+  const a = await cardEm(rapida, banco, { nivel: "rapida" });
+  await rodada(rapida);
+  assert.equal((await lerCard(banco, a.numero)).estado, "pr-pronta");
+  assert.equal((await tipos(banco, a.numero, "aviso")).length, 0, "nem avisa da skill que não usa");
+  for (const [nivel, estado] of [["normal", "pr-pronta"], ["cuidadosa", "travou"]]) {
+    const m = montar(t, banco, { etapas: TUDO, skills: SKILLS.filter((s) => s !== "code-review") });
+    const c = await cardEm(m, banco, { nivel });
+    await rodada(m);
+    const fim = await lerCard(banco, c.numero);
+    assert.equal(fim.estado, estado, nivel);
+    if (estado === "travou") assert.match(fim.motivo, /Falta a skill code-review/);
+  }
+});
+
+// QA e Review que reprovam na primeira rodada e passam na segunda.
+const DUAS_RODADAS = () => {
+  let qas = 0, reviews = 0;
+  return {
+    qa: (o) => escrever(o, "qa.md", QA({ 1: "pass", 2: ++qas === 1 ? "fail" : "pass" })),
+    review: (o) => escrever(o, "review.md", ++reviews === 1 ? REVIEW("- R1 [blocking] src/a.mjs:1 — quebra") : REVIEW()),
+  };
+};
+const ATE_O_FIM = async (m) => { for (let i = 0; i < 4; i++) await rodada(m); };
+
+test("segunda rodada: o QA e o Review recebem o relatório e o commit da anterior e só conferem o que mudou", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: TUDO, rodar: DUAS_RODADAS() });
+  const card = await cardEm(m, banco, {}, { spec: SPEC2 });
+  await ATE_O_FIM(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.deepEqual(m.chamadas.map((x) => x.etapa), ["dev", "qa", "dev", "qa", "review", "dev", "qa", "review"]);
+  const [qa1, qa2, qa3] = m.chamadas.filter((x) => x.etapa === "qa").map((x) => x.texto);
+  const [rev1, rev2] = m.chamadas.filter((x) => x.etapa === "review").map((x) => x.texto);
+  const pasta = pastaDeTrabalho(m.raiz, card.numero);
+  assert.match(qa1, /Verifique cada critério/);
+  assert.doesNotMatch(qa1, /git diff|from round/);
+  const guardado = (texto, etapa) => texto.match(new RegExp(`${etapa}-volta-[\\d-]+\\.md`))?.[0];
+  for (const [texto, n] of [[qa2, 1], [qa3, 2]]) {
+    assert.doesNotMatch(texto, /Verifique cada critério/);
+    assert.ok(texto.includes("`git diff c0ffee..HEAD`"));
+    assert.ok(texto.includes(`evidence: from round ${n}, not affected:`));
+  }
+  assert.match(qa2, /só C2, que falhou, e os critérios que esse diff pode afetar/);
+  assert.match(readFileSync(join(pasta, guardado(qa2, "qa")), "utf8"), /C2 \[fail\]/);
+  assert.match(qa3, /só os critérios que esse diff pode afetar/);
+  assert.match(readFileSync(join(pasta, guardado(qa3, "qa")), "utf8"), /C2 \[pass\]/);
+  assert.match(rev1, /git diff origin\/main\.\.\.HEAD/);
+  assert.match(rev2, /`git diff c0ffee\.\.HEAD`/);
+  assert.doesNotMatch(rev2, /origin\/main/);
+  assert.match(readFileSync(join(pasta, guardado(rev2, "review")), "utf8"), /R1 \[blocking\]/);
+});
+
+test("segunda rodada: sem o relatório, com o commit fora da branch, ou no Review da cuidadosa, o pedido é o inteiro", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const caso of ["sumido", "fora", "cuidadosa", "virou"]) {
+    const rodar = DUAS_RODADAS();
+    const m = montar(t, banco, { etapas: TUDO, rodar: { ...rodar, dev: (o) => {
+      const pasta = o.extraDirs[0];
+      if (caso === "sumido") for (const f of ["qa.md", "review.md"]) rmSync(join(pasta, f), { force: true });
+      if (caso === "virou" && m.chamadas.length > 1) m.git.mudados = ["src/login.mjs"];
+    } } });
+    if (caso === "fora") m.git.naBranch = false;
+    await cardEm(m, banco, { nivel: caso === "cuidadosa" ? "cuidadosa" : "normal" }, { spec: SPEC2 });
+    await ATE_O_FIM(m);
+    const textos = (etapa) => m.chamadas.filter((x) => x.etapa === etapa).map((x) => x.texto);
+    const qa2 = textos("qa")[1], rev2 = textos("review")[1];
+    if (caso === "cuidadosa") assert.match(qa2, /git diff c0ffee/, "o QA da cuidadosa também só olha o que mudou");
+    else { assert.match(qa2, /Verifique cada critério/, caso); assert.doesNotMatch(qa2, /from round/, caso); }
+    assert.doesNotMatch(rev2, /git diff c0ffee/, caso);
+  }
+});
+
+test("segunda rodada do QA interrompida: o retomar recebe o mesmo pedido, com o relatório da rodada que fechou", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let vez = 0;
+  const m = montar(t, banco, { etapas: { ...TUDO, review: false }, rodar: { qa: (o) => {
+    if (++vez === 2) { escrever(o, "qa.md", "pela metade"); throw new Error("caiu"); }
+    escrever(o, "qa.md", QA({ 1: "pass", 2: vez === 1 ? "fail" : "pass" }));
+  } } });
+  const card = await cardEm(m, banco, {}, { spec: SPEC2 });
+  await rodada(m); await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "travou");
+  await m.esteira.retomar({ numero: card.numero });
+  await rodada(m);
+  const [, qa2, qa3] = m.chamadas.filter((x) => x.etapa === "qa").map((x) => x.texto.match(/qa-volta-[\d-]+\.md/)?.[0]);
+  assert.ok(qa2);
+  assert.equal(qa3, qa2);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+// ---------- Nível: a trava de arquivo sensível e a troca do dono ----------
+
+const MAIS_CUIDADO = "Isto mexe em login e senha. Vou conferir com mais cuidado.";
+const niveis = async (banco, numero) => (await tipos(banco, numero, "nivel")).map((e) => e.dados);
+const andamentos = async (banco, numero) => (await tipos(banco, numero, "andamento")).map((e) => e.dados.texto);
+
+test("trava: rápida que mexe em login sobe para cuidadosa e ganha QA e Review completos, com uma linha só", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: TUDO });
+  m.git.mudados = ["site/servidor/login.mjs", "src/a.mjs"];
+  const card = await cardEm(m, banco, { nivel: "rapida" });
+  await rodada(m);
+  const c = await lerCard(banco, card.numero);
+  assert.deepEqual([c.estado, c.nivel, c.nivelMinimo], ["pr-pronta", "cuidadosa", "cuidadosa"]);
+  assert.deepEqual(m.chamadas.map((x) => x.etapa), ["dev", "qa", "review"]);
+  assert.match(m.chamadas[2].texto, /^\/code-review/);
+  assert.deepEqual(await niveis(banco, card.numero), [{ de: "rapida", para: "cuidadosa", por: "sensivel", arquivos: ["site/servidor/login.mjs"] }]);
+  assert.equal((await andamentos(banco, card.numero)).filter((x) => x === MAIS_CUIDADO).length, 1);
+});
+
+test("trava: só CSS, imagem e tela não sobem; os prefixos do projeto sobem; card já cuidadosa trava sem falar", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const [nivel, mudados, sensivel, final, minimo, falas] of [
+    ["rapida", ["site/publico/revy-tokens.css", "img/login.png"], undefined, "rapida", null, 0],
+    ["rapida", ["src/pagamento/cartao.mjs"], ["src/pagamento"], "cuidadosa", "cuidadosa", 1],
+    [null, ["src/auth.mjs"], undefined, "cuidadosa", "cuidadosa", 1],
+    ["cuidadosa", ["src/auth.mjs"], undefined, "cuidadosa", "cuidadosa", 0],
+  ]) {
+    const m = montar(t, banco, { etapas: TUDO, ...(sensivel && { cliente: { esteira: { donosMain: [], orgsBarradas: [], sensivel } } }) });
+    m.git.mudados = mudados;
+    const card = await cardEm(m, banco, { nivel });
+    await rodada(m);
+    const c = await lerCard(banco, card.numero);
+    assert.deepEqual([c.estado, c.nivel, c.nivelMinimo], ["pr-pronta", final, minimo], mudados[0]);
+    assert.equal((await andamentos(banco, card.numero)).filter((x) => /mais cuidado/.test(x)).length, falas, mudados[0]);
+    assert.equal((await niveis(banco, card.numero)).length, minimo ? 1 : 0);
+  }
+});
+
+test("trava: o git fora não derruba a volta; a rápida vira normal e não volta, a cuidadosa fica", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const [nivel, final, falas] of [["rapida", "normal", 1], [null, null, 0], ["cuidadosa", "cuidadosa", 0]]) {
+    const m = montar(t, banco, { etapas: TUDO, rodar: { qa: nunca } });
+    m.git.mudados = null;
+    const card = await cardEm(m, banco, { nivel });
+    await m.esteira.tique();
+    await ate(() => m.chamadas.some((x) => x.etapa === "qa"));
+    const c = await lerCard(banco, card.numero);
+    assert.deepEqual([c.estado, c.nivel, c.nivelMinimo], ["fazendo", final, "normal"], String(nivel));
+    assert.equal((await andamentos(banco, card.numero)).filter((x) => /Não consegui ver tudo/.test(x)).length, falas);
+    await assert.rejects(m.esteira.trocarNivel({ numero: card.numero, nivel: "rapida" }), (e) => e.status === 409 && /conferência normal/.test(e.message));
+    await m.esteira.cancelar(card.numero);
+    await m.esteira.ocioso();
+  }
+});
+
+test("trava: vale na volta aberta por mensagem com a PR pronta, e não desce quando o arquivo sai da mudança", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: TUDO });
+  const card = await cardEm(m, banco, { nivel: "rapida", estado: "pr-pronta", etapa: "review", pr: PR });
+  m.git.mudados = ["src/senha.mjs"];
+  await m.esteira.mensagem({ numero: card.numero, texto: "muda a senha também" });
+  await rodada(m); await rodada(m);
+  assert.deepEqual(m.chamadas.map((x) => x.etapa), ["dev", "qa", "review"]);
+  assert.doesNotMatch(m.chamadas[0].texto, /tarefa rápida|\/implement/, "o pedido segue o de quem só responde");
+  assert.match(m.chamadas[2].texto, /^\/code-review/);
+  m.git.mudados = ["src/a.mjs"];
+  await m.esteira.mensagem({ numero: card.numero, texto: "desfaz a senha" });
+  await rodada(m); await rodada(m);
+  const c = await lerCard(banco, card.numero);
+  assert.deepEqual([c.estado, c.nivel, c.nivelMinimo], ["pr-pronta", "cuidadosa", "cuidadosa"]);
+  assert.deepEqual(m.chamadas.slice(3).map((x) => x.etapa), ["dev", "qa", "review"]);
+  assert.equal((await niveis(banco, card.numero)).length, 1);
+});
+
+test("trava com o card cancelado no meio: não grava nível, evento nem linha", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let numero;
+  const m = montar(t, banco, { etapas: TUDO, ciclo: { arquivosMudados: async () => { await mudar(banco, numero, { estado: "cancelado", despacho: null }); return ["src/login.mjs"]; } } });
+  numero = (await cardEm(m, banco, { nivel: "rapida" })).numero;
+  await rodada(m);
+  const c = await lerCard(banco, numero);
+  assert.deepEqual([c.estado, c.nivel, c.nivelMinimo], ["cancelado", "rapida", null]);
+  assert.deepEqual(await niveis(banco, numero), []);
+  assert.equal(m.checagens.length, 0);
+});
+
+test("o dono troca o nível enquanto a trava grava: a trava ganha, nas duas ordens", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const [de, para] of [["rapida", "normal"], ["cuidadosa", "rapida"], ["normal", "cuidadosa"]]) {
+    let m, numero, trocou = null;
+    // A troca entra entre a leitura do card pela rodada e a escrita da trava.
+    m = montar(t, banco, { etapas: { ...TUDO, review: false }, rodar: { qa: nunca }, ciclo: { arquivosMudados: async () => { trocou ??= await m.esteira.trocarNivel({ numero, nivel: para }); return ["src/login.mjs"]; } } });
+    numero = (await cardEm(m, banco, { nivel: de })).numero;
+    await m.esteira.tique();
+    await ate(() => m.chamadas.some((x) => x.etapa === "qa"));
+    assert.equal(trocou.nivel, para);
+    const c = await lerCard(banco, numero);
+    assert.deepEqual([c.nivel, c.nivelMinimo], ["cuidadosa", "cuidadosa"], `${de} -> ${para}`);
+    assert.equal((await niveis(banco, numero)).at(-1).de, para, "o evento diz de onde ele subiu de verdade");
+    // Depois da trava, o dono não desce.
+    await assert.rejects(m.esteira.trocarNivel({ numero, nivel: "normal" }), (e) => e.status === 409 && e.message === "Este card mexe em login e senha. Ele precisa da conferência completa.");
+    await m.esteira.cancelar(numero);
+    await m.esteira.ocioso();
+  }
+});
+
+test("trocarNivel: grava e conta uma vez; igual não repete; inválido 400, sumido 404, fechado 409", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const { numero, despacho } = await cardEm(m, banco, { nivel: null });
+  assert.equal((await m.esteira.trocarNivel({ numero, nivel: "normal" })).nivel, "normal");
+  assert.deepEqual(await niveis(banco, numero), [], "já valia normal");
+  const [a, b, c] = await Promise.all(["rapida", "cuidadosa", "cuidadosa"].map((nivel) => m.esteira.trocarNivel({ numero, nivel })));
+  assert.deepEqual([a.nivel, b.nivel, c.nivel], ["rapida", "cuidadosa", "cuidadosa"], "uma por vez, na ordem dos cliques");
+  assert.deepEqual(await niveis(banco, numero), [{ de: "normal", para: "rapida", por: "dono" }, { de: "rapida", para: "cuidadosa", por: "dono" }]);
+  assert.equal((await lerCard(banco, numero)).despacho, despacho, "a troca não tira o card de quem está com ele");
+  for (const nivel of ["", "urgente", null, undefined, 3]) assert.throws(() => m.esteira.trocarNivel({ numero, nivel }), (e) => e.status === 400);
+  await assert.rejects(m.esteira.trocarNivel({ numero: 999, nivel: "normal" }), (e) => e.status === 404);
+  for (const campos of [{ pr: PR }, { estado: "pr-pronta", pr: PR }, { estado: "feito" }]) {
+    await mudar(banco, numero, campos);
+    await assert.rejects(m.esteira.trocarNivel({ numero, nivel: "rapida" }), (e) => e.status === 409 && e.message === "A mudança já está pronta. O nível não muda mais.");
+  }
+  await mudar(banco, numero, { estado: "cancelado", pr: null });
+  await assert.rejects(m.esteira.trocarNivel({ numero, nivel: "rapida" }), (e) => e.status === 409);
+});
+
+test("rápida que vira normal com a revisão rodando: o QA que ela pulou roda antes da PR", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const [etapas, esperado] of [[TUDO, ["dev", "review", "qa", "review"]], [{ ...TUDO, qa: false }, ["dev", "review"]]]) {
+    let trocou = false;
+    const m = montar(t, banco, { etapas, rodar: { review: async (o) => {
+      if (!trocou) { trocou = true; await m.esteira.trocarNivel({ numero: o.card.numero, nivel: "normal" }); }
+      escrever(o, "review.md", REVIEW());
+    } } });
+    const card = await cardEm(m, banco, { nivel: "rapida" });
+    await rodada(m); await rodada(m);
+    assert.deepEqual(m.chamadas.map((x) => x.etapa), esperado);
+    assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+    assert.equal(m.entregas.length, 1);
+  }
+});
+
+test("a PR abrindo: a troca em andamento acaba antes, e uma nova é recusada", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let soltar, recusa = null;
+  const presa = new Promise((r) => { soltar = r; });
+  const m = montar(t, banco, { ciclo: { entregarCard: async () => { await presa; return { pr: PR }; } } });
+  const { numero } = await cardEm(m, banco, { nivel: "rapida" });
+  await m.esteira.tique();
+  await ate(() => m.esteira.fase(numero)?.nome === "pr");
+  try { m.esteira.trocarNivel({ numero, nivel: "cuidadosa" }); } catch (e) { recusa = e; }
+  assert.deepEqual([recusa?.status, recusa?.message], [409, "A mudança já está pronta. O nível não muda mais."]);
+  soltar();
+  await m.esteira.ocioso();
+  const c = await lerCard(banco, numero);
+  assert.deepEqual([c.estado, c.nivel], ["pr-pronta", "rapida"]);
+});
+
+test("normal que vira rápida com o QA na fila: o QA não roda e a PR não leva o relatório velho", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: TUDO });
+  const card = await cardEm(m, banco, { nivel: "normal", etapa: "qa" });
+  writeFileSync(join(pastaDeTrabalho(m.raiz, card.numero), "qa.md"), QA({ 1: "pass" }));
+  await evento(banco, card.numero, "checagem", { ok: true, cabeca: m.git.cabeca });
+  await m.esteira.trocarNivel({ numero: card.numero, nivel: "rapida" });
+  await rodada(m); await rodada(m);
+  assert.deepEqual(m.chamadas.map((x) => x.etapa), ["review"]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.match(m.entregas[0].corpo, /QA was not run/);
 });
 
 test("PR em repo público do dono ou privado de outra org: o corpo não tem o domínio do painel, a linha Card: nem o link dos prints", { skip: semBanco }, async (t) => {
@@ -2685,4 +3265,875 @@ test("vaga global: sem vaga a recusa é 409 e a etapa que ia ceder a vaga não �
   await m.esteira.cancelar(a.numero);
   await m.esteira.ocioso();
   assert.equal(vagas.livres(), 1);
+});
+
+// 13 dez: com a PR pronta, a mensagem do dono ficava guardada para uma etapa que nunca vinha.
+const DONO_FALA = { texto: "Arrumei.\nCommit: Fix it", textos: ["Entendi, vou arrumar.", "Arrumei.\nCommit: Fix it"], erro: null };
+const prontaCom = async (t, rodar, ciclo = {}) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar, ciclo });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  return { banco, m, card, falas: () => m.regs.flatMap(([, c]) => c.mensagens) };
+};
+
+test("mensagem com a PR pronta: o card volta ao Dev com o texto, ele responde na hora e a PR fica pronta de novo", { skip: semBanco }, async (t) => {
+  const { banco, m, card, falas } = await prontaCom(t, { dev: (o, n) => {
+    if (n === 1) return PADRAO.dev();
+    o.aoEvento({ tipo: "texto", texto: "Entendi, vou arrumar." });
+    return DONO_FALA;
+  } });
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "troca o botão para azul" }), { entregue: false, reaberta: true });
+  const fila = await lerCard(banco, card.numero);
+  assert.equal(fila.estado, "na-fila"); assert.equal(fila.etapa, "dev"); assert.equal(fila.volta, 0);
+  await rodada(m);
+  assert.match(m.chamadas[1].texto, /O dono viu o resultado pronto e escreveu na conversa:\n- troca o botão para azul/);
+  assert.deepEqual(falas().slice(-3).map((x) => [x.role, x.texto]), [["user", "troca o botão para azul"], ["assistant", "Entendi, vou arrumar."], ["assistant", "Arrumei."]]);
+  assert.ok(falas().every((x) => Number.isFinite(x.quando)), "cada fala leva a hora: a tela põe os relatórios no lugar");
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.equal(m.checagens.length, 2); assert.equal(m.entregas.length, 2);
+});
+
+test("mensagem com a PR pronta que é só pergunta: responde uma vez, sem checagem nem PR de novo", { skip: semBanco }, async (t) => {
+  let vez = 0;
+  const { banco, m, card, falas } = await prontaCom(t, { dev: (o, n) => {
+    if (n === 1) return PADRAO.dev();
+    o.aoEvento({ tipo: "texto", texto: "Mudei só a tela de relatórios." });
+    return { texto: "Mudei só a tela de relatórios.", textos: ["Mudei só a tela de relatórios."], erro: null };
+  } }, { commitarCard: async () => ({ mudou: vez++ === 0 }) });
+  await m.esteira.mensagem({ numero: card.numero, texto: "o que mudou?" });
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.equal(falas().filter((x) => x.texto === "Mudei só a tela de relatórios.").length, 1);
+  assert.equal(m.checagens.length, 1); assert.equal(m.entregas.length, 1);
+  // A segunda pergunta continua a mesma conversa do Claude.
+  await m.esteira.mensagem({ numero: card.numero, texto: "e o botão?" });
+  await rodada(m);
+  assert.equal(m.chamadas[2].primeira, false); assert.equal(m.chamadas[2].sessao, m.chamadas[1].sessao);
+});
+
+test("mensagem com o card concluído: pergunta é respondida e ele segue concluído; pedido vira PR nova", { skip: semBanco }, async (t) => {
+  let mudou = true;
+  const { banco, m, card, falas } = await prontaCom(t, { dev: (o, n) => (n === 1 ? PADRAO.dev() : { texto: `resposta ${n}`, textos: [`resposta ${n}`], erro: null }) },
+    { estadoDaPR: async () => "mergeada", commitarCard: async () => ({ mudou }) });
+  mudou = false;
+  // A PR foi mergeada no GitHub e o vigia ainda não viu: o card fecha e a mensagem é respondida assim mesmo.
+  await m.esteira.mensagem({ numero: card.numero, texto: "o que mudou?" });
+  await rodada(m);
+  let c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "feito"); assert.equal(c.motivo, "merge no GitHub"); assert.ok(c.fim);
+  assert.equal(falas().at(-1).texto, "resposta 2"); assert.match(m.chamadas[1].texto, /já está na main; o que você mudar agora vai numa PR nova/);
+  assert.equal(m.entregas.length, 1);
+  mudou = true;
+  await m.esteira.mensagem({ numero: card.numero, texto: "troca a cor" });
+  assert.equal((await lerCard(banco, card.numero)).fim, null);
+  await rodada(m);
+  c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "pr-pronta"); assert.equal(m.entregas.length, 2);
+});
+
+test("mensagem com a PR fechada sem merge no GitHub: o card vira cancelado e diz isso", { skip: semBanco }, async (t) => {
+  const { banco, m, card } = await prontaCom(t, {}, { estadoDaPR: async () => "fechada" });
+  await assert.rejects(m.esteira.mensagem({ numero: card.numero, texto: "oi" }), (e) => e.status === 409 && /foi cancelado/.test(e.message));
+  assert.equal((await lerCard(banco, card.numero)).estado, "cancelado");
+});
+
+test("mensagem no meio da etapa: a primeira fala depois do passo em curso entra na conversa na hora", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { dev: async (o) => { o.aoControle({ enviar: () => true, interromper: () => {} }); await nunca(); } } });
+  const card = await cardEm(m, banco);
+  await m.esteira.tique();
+  await ate(() => m.chamadas.length === 1);
+  const dele = () => m.regs.flatMap(([, c]) => c.mensagens).filter((x) => x.role === "assistant").map((x) => x.texto);
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "já terminou?" }), { entregue: true });
+  for (const e of [{ tipo: "texto", texto: "Vou ler o arquivo." }, { tipo: "passo", fase: "fim", id: "a" }, { tipo: "texto", texto: "Falta só o botão." }, { tipo: "texto", texto: "Sigo." }]) m.chamadas[0].aoEvento(e);
+  await ate(() => dele().length > 1);
+  assert.deepEqual(dele(), ["Vou ler o arquivo.", "Falta só o botão."], "a que abre a etapa e a resposta; o resto fica em Ver passos");
+  await m.esteira.cancelar(card.numero); await m.esteira.ocioso();
+});
+
+test("Mandar na main com conflito: o card volta ao Dev com os arquivos, avisa na conversa, e marcador sobrando devolve de novo", { skip: semBanco }, async (t) => {
+  let commits = 0;
+  const { banco, m, card, falas } = await prontaCom(t, {}, {
+    mandarNaPadrao: async () => ({ erro: "Não enviei para a main: conflito.", conflito: true }),
+    trazerPadrao: async () => ({ conflitos: ["site/tela.css"] }),
+    commitarCard: async () => (++commits === 2 ? { mudou: false, conflitos: ["site/tela.css"] } : { mudou: true }),
+  });
+  assert.equal((await m.esteira.mandarNaMain(card.numero)).estado, "na-fila");
+  assert.match(falas().at(-1).texto, /deu conflito\. Vou arrumar/);
+  await rodada(m);
+  assert.match(m.chamadas[1].texto, /O servidor já começou a junção[\s\S]*- site\/tela\.css/);
+  assert.equal((await lerCard(banco, card.numero)).estado, "na-fila");
+  await rodada(m);
+  assert.match(m.chamadas[2].texto, /Ele tocou em Mandar na main[\s\S]*Ainda há conflito com a branch padrão:\n- site\/tela\.css/);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("mensagem com o plano esperando aprovação vale pelo Mudar o plano", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const card = await cardEm(m, banco, { estado: "spec-para-aprovar", etapa: "aprovacao" });
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "quero em PDF" }), { entregue: false, reaberta: true });
+  await ate(() => m.chamadas.length === 1);
+  assert.equal(m.chamadas[0].etapa, "produto"); assert.match(m.chamadas[0].texto, /quero em PDF/);
+  await m.esteira.ocioso();
+});
+
+// Entrega 2 do "fluido": o servidor diz na conversa o que está fazendo.
+const linhas = async (banco, numero) => (await tipos(banco, numero, "andamento")).map((e) => e.dados.texto);
+
+test("linhas do servidor: o card que passa por tudo diz cada fase na ordem, e a PR leva o link", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: TUDO });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  assert.deepEqual(await linhas(banco, card.numero), ["Rodando os testes do que mudou.", "Testes passaram.", "Testando como um usuário.", "Revisando o código.", "Pronto para você ver."]);
+  const ultima = (await tipos(banco, card.numero, "andamento")).at(-1).dados;
+  assert.equal(ultima.link, PR); assert.equal(ultima.chave, "pr");
+  assert.equal(m.esteira.fase(card.numero), null);
+});
+
+test("linhas do servidor: teste que falha e QA que reprova dizem que voltou; travado pelo freio, não promete", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let qa = 0;
+  const m = montar(t, banco, { etapas: TUDO, checar: [vermelha("boom")], rodar: { qa: (o) => { qa++; escrever(o, "qa.md", QA({ 1: qa === 1 ? "fail" : "pass" })); } } });
+  const card = await cardEm(m, banco);
+  await rodada(m); await rodada(m); await rodada(m);
+  assert.deepEqual(await linhas(banco, card.numero), [
+    "Rodando os testes do que mudou.", "Um teste falhou. Voltei para arrumar.",
+    "Rodando os testes do que mudou.", "Testes passaram.", "Testando como um usuário.", "O teste achou 1 problema. Voltei para arrumar.",
+    "Rodando os testes do que mudou.", "Testes passaram.", "Testando como um usuário.", "Revisando o código.", "Pronto para você ver."]);
+  const m2 = montar(t, banco, { checar: [vermelha("a"), vermelha("a"), vermelha("a")] });
+  const preso = await cardEm(m2, banco);
+  for (let i = 0; i < 3; i++) await rodada(m2);
+  assert.equal((await lerCard(banco, preso.numero)).estado, "travou");
+  assert.equal((await linhas(banco, preso.numero)).at(-1), "Um teste falhou.");
+});
+
+test("linhas do servidor: repo sem testes não diz que rodou", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { detectar: () => ({ semTestes: true }) });
+  const card = await cardEm(m, banco);
+  semLinhaDeChecagem(m);
+  await rodada(m);
+  assert.deepEqual(await linhas(banco, card.numero), ["Pronto para você ver."]);
+});
+
+test("linhas do servidor: o conflito com a main sai uma vez, mesmo com duas voltas para resolver", { skip: semBanco }, async (t) => {
+  let commits = 0;
+  const { banco, m, card } = await prontaCom(t, {}, {
+    trazerPadrao: async () => ({ conflitos: ["a.css"] }),
+    commitarCard: async () => (++commits === 2 ? { mudou: false, conflitos: ["a.css"] } : { mudou: true }),
+  });
+  await m.esteira.mensagem({ numero: card.numero, texto: "arruma" });
+  await rodada(m); await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.equal((await linhas(banco, card.numero)).filter((x) => x === "A main mudou no mesmo lugar. Estou juntando os dois lados.").length, 1);
+});
+
+test("linhas do servidor: pergunta simples com a PR pronta não gera nenhuma", { skip: semBanco }, async (t) => {
+  let vez = 0;
+  const { banco, m, card } = await prontaCom(t, {}, { commitarCard: async () => ({ mudou: vez++ === 0 }) });
+  const antes = await linhas(banco, card.numero);
+  await m.esteira.mensagem({ numero: card.numero, texto: "o que mudou?" });
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.deepEqual(await linhas(banco, card.numero), antes);
+});
+
+test("fase viva: presente durante a checagem e nula depois, mesmo quando ela lança", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const lanca of [false, true]) {
+    let soltar, vista = null;
+    const espera = new Promise((r) => { soltar = r; });
+    const m = montar(t, banco, { agora: () => 5000, checagem: { rodarChecagem: async () => { await espera; if (lanca) throw new Error("disco cheio"); return { ok: true, saida: "", assinatura: "" }; } } });
+    const card = await cardEm(m, banco);
+    await m.esteira.tique();
+    await ate(() => (vista = m.esteira.fase(card.numero))?.nome === "testes");
+    assert.deepEqual(vista, { nome: "testes", texto: "Rodando os testes", desde: 5000 });
+    soltar();
+    await m.esteira.ocioso();
+    assert.equal(m.esteira.fase(card.numero), null);
+    assert.equal((await lerCard(banco, card.numero)).estado, lanca ? "travou" : "pr-pronta");
+  }
+});
+
+// Nenhuma mensagem do dono fica sem resposta e nenhuma é respondida duas vezes.
+const gravadas = async (banco, numero) => (await tipos(banco, numero, "mensagem")).map((e) => e.dados);
+const respondidas = async (banco, numero) => (await tipos(banco, numero, "respondida")).flatMap((e) => e.dados.ids);
+const falasDe = (m) => m.regs.flatMap(([, c]) => c.mensagens).filter((x) => x.role === "assistant").map((x) => x.texto);
+const fim = (texto) => ({ texto, textos: [texto], erro: null });
+const semFalar = () => ({ texto: "", textos: [], erro: null });
+const fimDePasso = { tipo: "passo", fase: "fim", id: "a" };
+// Um processo falso com stdin aberto: `x.recebeu` são as mensagens que entraram, `x.fechar(r)` o termina.
+function aberto(o) {
+  const x = { o, recebeu: [], interrompeu: 0 };
+  x.acabou = new Promise((r) => { x.fechar = r; });
+  x.abrir = () => o.aoControle({ enviar: (txt) => { x.recebeu.push(txt); return true; }, interromper: () => { x.interrompeu++; } });
+  return x;
+}
+// Esteira cujo Dev fica aberto: `dev[i]` é o i-ésimo processo.
+function comDevAberto(t, banco, extra = {}) {
+  const dev = [];
+  const m = montar(t, banco, { ...extra, rodar: { dev: async (o) => { const x = aberto(o); dev.push(x); x.abrir(); return x.acabou; }, ...extra.rodar } });
+  return { m, dev };
+}
+
+test("pendentes: mensagem com id e sem respondida; evento antigo sem id não conta", () => {
+  const ev = (tipo, dados) => ({ tipo, dados });
+  assert.deepEqual(pendentes([ev("mensagem", { texto: "velha" }), ev("mensagem", { id: "a", texto: "um" }), ev("mensagem", { id: "b", texto: "dois" }), ev("respondida", { ids: ["a"] })]), [{ id: "b", texto: "dois" }]);
+  assert.deepEqual(pendentes([]), []);
+});
+
+test("mensagem com o agente trabalhando: vira evento, e a primeira fala depois do passo em curso a responde; duas seguidas, uma fala só", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m, dev } = comDevAberto(t, banco);
+  const card = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(() => dev.length === 1);
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "já terminou?" }), { entregue: true });
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "e o botão?" }), { entregue: true });
+  const [um, dois] = await gravadas(banco, card.numero);
+  assert.ok(um.id && dois.id && um.id !== dois.id); assert.equal(um.entregue, true); assert.equal(um.texto, "já terminou?");
+  for (const e of [fimDePasso, { tipo: "texto", texto: "Falta só o botão." }]) dev[0].o.aoEvento(e);
+  await ate(async () => (await respondidas(banco, card.numero)).length === 2);
+  assert.deepEqual(await respondidas(banco, card.numero), [um.id, dois.id]);
+  dev[0].fechar(fim("Terminei.\nCommit: Do it"));
+  await m.esteira.ocioso(); await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.equal(dev.length, 1, "nada reabre o card depois");
+  assert.equal(falasDe(m).filter((x) => x === "Falta só o botão.").length, 1);
+});
+
+test("mensagem que chega depois da leitura não conta como respondida pela fala que já vinha", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m, dev } = comDevAberto(t, banco);
+  const card = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(() => dev.length === 1);
+  await m.esteira.mensagem({ numero: card.numero, texto: "um" });
+  dev[0].o.aoEvento(fimDePasso);
+  await m.esteira.mensagem({ numero: card.numero, texto: "dois" });
+  dev[0].o.aoEvento({ tipo: "texto", texto: "Sobre o um: sim." });
+  const [um, dois] = (await gravadas(banco, card.numero)).map((x) => x.id);
+  await ate(async () => (await respondidas(banco, card.numero)).length === 1);
+  assert.deepEqual(await respondidas(banco, card.numero), [um]);
+  // Sem outra fala no meio, a final responde.
+  dev[0].fechar(fim("Sobre o dois: também."));
+  await m.esteira.ocioso();
+  assert.deepEqual(await respondidas(banco, card.numero), [um, dois]);
+});
+
+test("mensagem no fim do turno: quem a responde é o turno seguinte; sem turno seguinte, ela fica e o card reabre", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const leu of [true, false]) {
+    const { m, dev } = comDevAberto(t, banco);
+    const card = await cardEm(m, banco);
+    await m.esteira.tique(); await ate(() => dev.length === 1);
+    await m.esteira.mensagem({ numero: card.numero, texto: "ficou azul?" });
+    dev[0].o.aoEvento({ tipo: "turno", texto: "Terminei." });
+    if (leu) dev[0].o.aoEvento({ tipo: "turno", texto: "Ficou azul, sim." });
+    dev[0].fechar({ texto: leu ? "Ficou azul, sim." : "Terminei.", textos: leu ? ["Terminei.", "Ficou azul, sim."] : ["Terminei."], erro: null });
+    await m.esteira.ocioso();
+    const [{ id }] = await gravadas(banco, card.numero);
+    assert.deepEqual(await respondidas(banco, card.numero), leu ? [id] : []);
+    assert.equal(falasDe(m).filter((x) => x === "Ficou azul, sim.").length, leu ? 1 : 0);
+    await m.esteira.tique();
+    if (!leu) { await ate(() => dev.length === 2); dev[1].fechar(fim("Ficou.")); await m.esteira.ocioso(); }
+    assert.equal(dev.length, leu ? 1 : 2);
+    assert.deepEqual(await respondidas(banco, card.numero), [id]);
+  }
+});
+
+test("passar na frente: o que ele falava antes de parar não vale como resposta", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m, dev } = comDevAberto(t, banco);
+  const card = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(() => dev.length === 1);
+  await m.esteira.mensagem({ numero: card.numero, texto: "pare", agora: true });
+  assert.equal(dev[0].interrompeu, 1);
+  for (const e of [{ tipo: "texto", texto: "Vou ler a tela." }, fimDePasso, { tipo: "turno", texto: "" }, { tipo: "texto", texto: "Parei. O que muda?" }]) dev[0].o.aoEvento(e);
+  await ate(async () => (await respondidas(banco, card.numero)).length === 1);
+  assert.deepEqual(falasDe(m).filter((x) => /Parei/.test(x)), ["Parei. O que muda?"]);
+  await m.esteira.cancelar(card.numero); await m.esteira.ocioso();
+});
+
+test("mensagem com a etapa abrindo: entra no processo quando ele abre, uma vez", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const dev = [];
+  const m = montar(t, banco, { rodar: { dev: async (o) => { const x = aberto(o); dev.push(x); return x.acabou; } } });
+  const card = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(() => dev.length === 1);
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "use azul" }), { entregue: false });
+  assert.deepEqual(await linhas(banco, card.numero), ["Li. Já te respondo."]);
+  dev[0].abrir();
+  assert.equal(dev[0].recebeu.length, 1); assert.match(dev[0].recebeu[0], /^use azul\n/);
+  assert.doesNotMatch(dev[0].o.texto, /use azul/);
+  dev[0].fechar(fim("Azul então."));
+  await m.esteira.ocioso();
+  assert.equal((await respondidas(banco, card.numero)).length, 1);
+});
+
+test("mensagem com o servidor testando: uma linha na hora, e o QA a responde antes de tudo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let soltar; const espera = new Promise((r) => { soltar = r; });
+  const m = montar(t, banco, { etapas: TUDO, checagem: { rodarChecagem: async () => { await espera; return { ok: true, saida: "", assinatura: "" }; } },
+    rodar: { qa: (o) => { escrever(o, "qa.md", QA()); o.aoEvento({ tipo: "texto", texto: "Vai ficar pronto logo." }); } } });
+  const card = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(() => m.esteira.fase(card.numero)?.nome === "testes");
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "falta muito?" }), { entregue: false });
+  assert.equal((await linhas(banco, card.numero)).at(-1), "Li. Estou rodando os testes e já te respondo.");
+  soltar(); await m.esteira.ocioso();
+  const qa = m.chamadas.find((c) => c.etapa === "qa"), review = m.chamadas.find((c) => c.etapa === "review");
+  assert.match(qa.texto, /Mensagens do dono:\n- falta muito\?[\s\S]*antes de usar qualquer ferramenta[\s\S]*não muda o código/);
+  assert.doesNotMatch(review.texto, /falta muito/, "respondida, não vai de novo");
+  assert.equal((await respondidas(banco, card.numero)).length, 1);
+  await rodada(m);
+  assert.deepEqual(etapasDe(m), ["dev", "qa", "review"]);
+});
+
+test("mensagem quando a última fase já acabava: o card fica pronto e o Dev abre para responder, uma vez", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let soltar, mudou = true; const espera = new Promise((r) => { soltar = r; });
+  const m = montar(t, banco, { ciclo: { entregarCard: async () => { await espera; return { pr: PR }; }, commitarCard: async () => ({ mudou }) }, rodar: { dev: (o, n) => fim(n === 1 ? "Feito." : "Mudei a tela.") } });
+  const card = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(() => m.esteira.fase(card.numero)?.nome === "pr");
+  await m.esteira.mensagem({ numero: card.numero, texto: "o que mudou?" });
+  assert.equal((await linhas(banco, card.numero)).at(-1), "Li. Estou abrindo a PR e já te respondo.");
+  mudou = false; soltar(); await m.esteira.ocioso();
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  await rodada(m); await rodada(m);
+  assert.equal(m.chamadas.length, 2); assert.match(m.chamadas[1].texto, /- o que mudou\?/);
+  assert.equal(m.chamadas[1].texto.split("o que mudou?").length, 2, "a mensagem vai uma vez no pedido");
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.equal((await respondidas(banco, card.numero)).length, 1);
+});
+
+test("mensagem na fila: diz o que está na frente; sem nada na frente, que já vai começar; no limite, a hora", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m, dev } = comDevAberto(t, banco, { agora: () => Date.parse("2026-12-13T15:00:00Z") });
+  const sozinho = await cardEm(m, banco);
+  await m.esteira.mensagem({ numero: sozinho.numero, texto: "oi" });
+  assert.deepEqual(await linhas(banco, sozinho.numero), ["Li. Já vou começar."]);
+  await m.esteira.tique(); await ate(() => dev.length === 1);
+  const atras = await cardEm(m, banco, { titulo: "Outro" });
+  await m.esteira.mensagem({ numero: atras.numero, texto: "oi" });
+  assert.deepEqual(await linhas(banco, atras.numero), ["Li. Começo assim que Botão de exportar terminar."]);
+  const limitado = await cardEm(m, banco, { retomarEm: new Date("2026-12-13T17:10:00Z") });
+  await m.esteira.mensagem({ numero: limitado.numero, texto: "oi" });
+  assert.deepEqual(await linhas(banco, limitado.numero), ["Li. Bati o limite de uso. Volto às 14:10 e já te respondo."]);
+  dev[0].fechar(fim("Oi.")); await m.esteira.ocioso();
+  assert.equal((await respondidas(banco, sozinho.numero)).length, 1);
+});
+
+test("duas mensagens com a PR pronta: uma fala responde às duas e nada reabre depois", { skip: semBanco }, async (t) => {
+  let vez = 0;
+  const { banco, m, card } = await prontaCom(t, { dev: (o, n) => fim(`resposta ${n}`) }, { commitarCard: async () => ({ mudou: vez++ === 0 }) });
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "o que mudou?" }), { entregue: false, reaberta: true });
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "e na tela?" }), { entregue: false });
+  await rodada(m); await rodada(m);
+  assert.equal(m.chamadas.length, 2);
+  for (const x of ["- o que mudou?", "- e na tela?"]) assert.equal(m.chamadas[1].texto.split(x).length, 2, x);
+  assert.equal((await respondidas(banco, card.numero)).length, 2);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("painel reinicia entre a mensagem e a resposta: ela chega ao processo seguinte uma vez; respondida, não volta", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m, dev } = comDevAberto(t, banco);
+  const card = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(() => dev.length === 1);
+  await m.esteira.mensagem({ numero: card.numero, texto: "já terminou?" });
+  // O painel novo: outra esteira no mesmo banco. O processo do velho não grava mais nada.
+  const novo = comDevAberto(t, banco, { detectar: () => ({ semTestes: true }) });
+  await novo.m.esteira.recuperar(); await novo.m.esteira.tique(); await ate(() => novo.dev.length === 1);
+  assert.equal(novo.dev[0].o.texto.split("já terminou?").length, 2);
+  novo.dev[0].o.aoEvento({ tipo: "texto", texto: "Quase." });
+  await ate(async () => (await respondidas(banco, card.numero)).length === 1);
+  // Reinicia de novo, agora com ela respondida.
+  const outro = comDevAberto(t, banco, { detectar: () => ({ semTestes: true }) });
+  await outro.m.esteira.recuperar(); await outro.m.esteira.tique(); await ate(() => outro.dev.length === 1);
+  assert.doesNotMatch(outro.dev[0].o.texto, /já terminou\?/);
+  outro.dev[0].fechar(fim("Pronto.")); await outro.m.esteira.ocioso(); await rodada(outro.m);
+  assert.equal(outro.dev.length, 1);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  for (const x of [dev[0], novo.dev[0]]) x.fechar(fim("tarde"));
+  await m.esteira.ocioso(); await novo.m.esteira.ocioso();
+});
+
+test("painel reinicia depois da resposta e antes de o pedido acabar: o Dev volta sabendo que já respondeu", { skip: semBanco }, async (t) => {
+  const { banco, m, card } = await prontaCom(t, { dev: async (o, n) => { if (n === 1) return PADRAO.dev(); o.aoEvento({ tipo: "texto", texto: "Entendi, vou trocar." }); await nunca(); } });
+  await m.esteira.mensagem({ numero: card.numero, texto: "troca para azul" });
+  await m.esteira.tique(); await ate(async () => (await respondidas(banco, card.numero)).length === 1);
+  const novo = montar(t, banco, { detectar: () => ({ semTestes: true }) });
+  await novo.esteira.recuperar(); await rodada(novo);
+  const [c] = novo.chamadas;
+  assert.match(c.texto, /- troca para azul/); assert.match(c.texto, /já respondeu/); assert.doesNotMatch(c.texto, /Comece respondendo/);
+  await m.esteira.cancelar(card.numero).catch(() => {}); await m.esteira.ocioso();
+});
+
+test("processo que morre antes de falar: a linha diz que parou, uma vez, e o Retomar leva a mensagem", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m, dev } = comDevAberto(t, banco);
+  const card = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(() => dev.length === 1);
+  await m.esteira.mensagem({ numero: card.numero, texto: "e aí?" });
+  dev[0].fechar({ texto: "", textos: [], erro: "caiu" });
+  await m.esteira.ocioso(); await rodada(m); await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "travou");
+  assert.deepEqual(await linhas(banco, card.numero), ["Li. Eu parei aqui: toque em Retomar e eu te respondo."]);
+  assert.deepEqual(await respondidas(banco, card.numero), []);
+  await m.esteira.retomar({ numero: card.numero });
+  await m.esteira.tique(); await ate(() => dev.length === 2);
+  assert.match(dev[1].o.texto, /- e aí\?/);
+  dev[1].fechar(fim("Voltei.")); await m.esteira.ocioso();
+  assert.equal((await respondidas(banco, card.numero)).length, 1);
+});
+
+test("mensagem pendente com o plano esperando aprovação: diz o que falta, e o Dev responde depois do sim", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const card = await cardEm(m, banco, { estado: "spec-para-aprovar", etapa: "aprovacao" });
+  await evento(banco, card.numero, "mensagem", { id: "m1", texto: "vai demorar?", entregue: false });
+  await rodada(m); await rodada(m);
+  assert.deepEqual(await linhas(banco, card.numero), ["Li. Aprove o plano ou peça uma mudança e eu te respondo."]);
+  await m.esteira.aprovar(card.numero); await rodada(m);
+  assert.match(m.chamadas[0].texto, /- vai demorar\?/);
+  assert.deepEqual(await respondidas(banco, card.numero), ["m1"]);
+});
+
+test("card cancelado com mensagem pendente não reabre; mensagem antiga sem id também não", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m, dev } = comDevAberto(t, banco);
+  const card = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(() => dev.length === 1);
+  await m.esteira.mensagem({ numero: card.numero, texto: "oi" });
+  await m.esteira.cancelar(card.numero);
+  dev[0].o.aoEvento(fimDePasso); dev[0].o.aoEvento({ tipo: "texto", texto: "Oi." });
+  await m.esteira.ocioso();
+  const velho = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+  await evento(banco, velho.numero, "mensagem", { texto: "antiga" });
+  await rodada(m); await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "cancelado"); assert.equal((await lerCard(banco, velho.numero)).estado, "pr-pronta");
+  assert.equal(dev.length, 1);
+  assert.deepEqual(await respondidas(banco, card.numero), []); assert.ok(!falasDe(m).includes("Oi."));
+});
+
+test("mensagem enquanto vai para a main: entra, e o Dev responde com o card concluído", { skip: semBanco }, async (t) => {
+  let soltar, vez = 0; const espera = new Promise((r) => { soltar = r; });
+  const { banco, m, card } = await prontaCom(t, {}, { mandarNaPadrao: async () => { await espera; return { main: "main", commit: "abc1234" }; }, commitarCard: async () => ({ mudou: vez++ === 0 }) });
+  const indo = m.esteira.mandarNaMain(card.numero);
+  await ate(() => m.esteira.fase(card.numero)?.nome === "main");
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "já foi?" }), { entregue: false });
+  assert.equal((await linhas(banco, card.numero)).at(-1), "Li. Estou mandando para a main e já te respondo.");
+  await rodada(m);
+  assert.equal(m.chamadas.length, 1, "nada abre enquanto vai para a main");
+  soltar(); assert.equal((await indo).estado, "feito");
+  await rodada(m);
+  assert.equal(m.chamadas.length, 2); assert.equal((await lerCard(banco, card.numero)).estado, "feito");
+  assert.equal((await respondidas(banco, card.numero)).length, 1);
+});
+
+test("Dev que nunca fala nada: a esteira tenta duas vezes, diz que não conseguiu e para", { skip: semBanco }, async (t) => {
+  let vez = 0;
+  const { banco, m, card } = await prontaCom(t, { dev: (o, n) => (n === 1 ? PADRAO.dev() : semFalar()) }, { commitarCard: async () => ({ mudou: vez++ === 0 }) });
+  await m.esteira.mensagem({ numero: card.numero, texto: "oi?" });
+  for (let i = 0; i < 5; i++) await rodada(m);
+  assert.equal(m.chamadas.length, 3);
+  assert.equal((await linhas(banco, card.numero)).at(-1), "Não consegui responder a sua mensagem. Escreva de novo, por favor.");
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("resposta que não entrou na conversa não conta: a próxima fala responde", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let falhar = false; const falas = [];
+  const { m, dev } = comDevAberto(t, banco, { conversas: { registrar: async (p, c) => { if (falhar) { falhar = false; throw new Error("banco fora"); } falas.push(c.mensagens[0].texto); return { id: c.id }; } } });
+  const card = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(() => dev.length === 1);
+  await m.esteira.mensagem({ numero: card.numero, texto: "oi" });
+  falhar = true;
+  dev[0].o.aoEvento(fimDePasso); dev[0].o.aoEvento({ tipo: "texto", texto: "Oi, um." });
+  await ate(() => !falhar);
+  dev[0].fechar(fim("Oi, dois.")); await m.esteira.ocioso();
+  assert.ok(falas.includes("Oi, dois.")); assert.equal((await respondidas(banco, card.numero)).length, 1);
+});
+
+// Um `claude` de mentira que lê como o de verdade: a mensagem do meio entra no fim de um passo ou no turno seguinte, e ele responde a
+// cada uma uma vez. As mensagens caem em horas sorteadas, em todas as fases: a conversa tem que ter uma resposta para cada.
+test("mensagens em qualquer hora: cada uma tem uma resposta na conversa, e só uma", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const sorteio = (semente) => () => { semente = (semente * 1103515245 + 12345) % 2147483648; return semente / 2147483648; };
+  const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (const semente of [1, 2, 3, 4, 5, 6]) {
+    const acaso = sorteio(semente), pausa = () => dorme(acaso() * 25);
+    const perguntas = (txt) => [...new Set(txt.match(/pergunta \d+\?/g) ?? [])];
+    const claude = async (o) => {
+      await pausa(); // o worktree sendo preparado
+      let fila = [], fechada = false, textos = [], resposta = perguntas(o.texto);
+      const fala = (extra) => (resposta.length ? `Resposta: ${resposta.join(" ")}` : extra);
+      o.aoControle({ enviar: (x) => { if (fechada) return false; fila.push(x); return true; }, interromper: () => {} });
+      const le = () => { resposta = fila.splice(0).flatMap(perguntas); };
+      for (let turnos = 0; ; turnos++) {
+        for (let i = 0; i < 2; i++) {
+          const dita = fala("Sigo."); o.aoEvento({ tipo: "texto", texto: dita }); textos.push(dita);
+          resposta = []; o.aoEvento({ tipo: "passo", fase: "inicio", id: `${i}` }); await pausa(); le(); o.aoEvento(fimDePasso);
+        }
+        const ultima = fala(`Fim ${turnos}.`); textos.push(ultima); resposta = []; await pausa();
+        fechada = !fila.length;
+        o.aoEvento({ tipo: "turno", texto: ultima });
+        if (fechada) break;
+        le();
+      }
+      if (o.etapa === "qa") escrever(o, "qa.md", QA());
+      if (o.etapa === "review") escrever(o, "review.md", REVIEW());
+      await pausa(); // o processo ainda fechando
+      return { texto: textos.at(-1), textos, erro: null };
+    };
+    let vez = 0;
+    const m = montar(t, banco, { etapas: TUDO, rodar: { dev: claude, qa: claude, review: claude },
+      checagem: { rodarChecagem: async () => { await pausa(); return { ok: true, saida: "", assinatura: "" }; } },
+      ciclo: { commitarCard: async () => { await pausa(); return { mudou: vez++ === 0 }; }, entregarCard: async () => { await pausa(); return { pr: PR }; } } });
+    const card = await cardEm(m, banco);
+    const relogio = setInterval(() => { m.esteira.tique(); }, 15);
+    const total = 12;
+    try {
+      for (let i = 1; i <= total; i++) { await dorme(acaso() * 60); await m.esteira.mensagem({ numero: card.numero, texto: `pergunta ${i}?`, agora: false }); }
+      await ate(async () => (await lerCard(banco, card.numero)).estado === "pr-pronta" && !pendentes(await eventos(banco, card.numero)).length, 15_000);
+    } finally { clearInterval(relogio); }
+    await m.esteira.ocioso();
+    const ditas = falasDe(m).filter((x) => x.startsWith("Resposta:")).flatMap(perguntas);
+    assert.deepEqual(ditas.toSorted(), Array.from({ length: total }, (_, i) => `pergunta ${i + 1}?`).toSorted(), `semente ${semente}`);
+    assert.equal((await tipos(banco, card.numero, "respondida")).some((e) => e.dados.desistiu), false);
+  }
+});
+
+test("fala de andamento: a primeira na hora, a seguinte só 2 min depois, a comprida não, a resposta fura a espera e a final já dita não repete", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let relogio = 1_000_000;
+  const { m, dev } = comDevAberto(t, banco, { agora: () => relogio });
+  const card = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(() => dev.length === 1);
+  const diz = (texto) => dev[0].o.aoEvento({ tipo: "texto", texto });
+  diz("Vou mudar a cor do botão.");
+  relogio += 119_000; diz("Segurada.");
+  await m.esteira.mensagem({ numero: card.numero, texto: "oi" });
+  dev[0].o.aoEvento(fimDePasso); diz("Oi! Já volto ao botão.");
+  relogio += 60_000; diz("Ainda segurada: a resposta também conta.");
+  relogio += 61_000; diz("x".repeat(401)); diz("O botão mudou.");
+  relogio += 121_000; diz("O botão mudou."); diz("Tudo pronto.");
+  dev[0].fechar({ texto: "Tudo pronto.\nCommit: Change the button", textos: ["Tudo pronto.\nCommit: Change the button"], erro: null });
+  await m.esteira.ocioso();
+  assert.deepEqual(falasDe(m), ["Vou mudar a cor do botão.", "Oi! Já volto ao botão.", "O botão mudou.", "Tudo pronto."]);
+  assert.equal((await respondidas(banco, card.numero)).length, 1);
+});
+
+test("fala de andamento: no Grill nada sai no meio; a final de um turno seguido de outro sai sempre", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let grill;
+  const g = montar(t, banco, { rodar: { grill: async (o) => { grill = aberto(o); grill.abrir(); await nunca(); } } });
+  const card = await g.esteira.criarCard(PEDIDO);
+  await ate(() => grill);
+  grill.o.aoEvento({ tipo: "texto", texto: "Vou olhar o código." });
+  await g.esteira.cancelar(card.numero); await g.esteira.ocioso();
+  assert.deepEqual(falasDe(g), []);
+  const { m, dev } = comDevAberto(t, banco);
+  const outro = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(() => dev.length === 1);
+  dev[0].o.aoEvento({ tipo: "texto", texto: "Começando." });
+  await m.esteira.mensagem({ numero: outro.numero, texto: "e aí?" });
+  dev[0].o.aoEvento({ tipo: "turno", texto: "Mudei a tela." });
+  dev[0].o.aoEvento({ tipo: "turno", texto: "Está tudo certo." });
+  dev[0].fechar({ texto: "Está tudo certo.", textos: ["Mudei a tela.", "Está tudo certo."], erro: null });
+  await m.esteira.ocioso();
+  assert.deepEqual(falasDe(m), ["Começando.", "Mudei a tela.", "Está tudo certo."]);
+});
+
+test("pergunta com a PR pronta: o pedido é curto e diz onde o card está; o deploy vem do leitor", { skip: semBanco }, async (t) => {
+  let vez = 0;
+  const { banco, m, card } = await prontaCom(t, { dev: (o, n) => fim(`resposta ${n}`) }, { commitarCard: async () => ({ mudou: vez++ === 0 }) });
+  assert.match(m.chamadas[0].texto, /^\/implement\n[\s\S]*Situação agora[\s\S]*ainda não tem PR/);
+  await m.esteira.mensagem({ numero: card.numero, texto: "deployou?" });
+  await rodada(m);
+  assert.doesNotMatch(m.chamadas[1].texto, /\/implement|tdd|Leia/);
+  assert.match(m.chamadas[1].texto, /PR aberta desde \d\d:\d\d: https:\/\/github\.com/); assert.match(m.chamadas[1].texto, /- deployou\?/);
+  const pedidos = [];
+  const com = montar(t, banco, { detectar: () => ({ semTestes: true }), deploy: { repo: async () => "gacherubini/x", situacao: async (c) => { pedidos.push(c); return { fase: "subindo" }; } } });
+  await evento(banco, card.numero, "entrou", { commit: "c0ffee", repo: "gacherubini/x", por: "pr" });
+  await com.esteira.mensagem({ numero: card.numero, texto: "e agora?" });
+  await rodada(com);
+  assert.deepEqual([...new Set(pedidos)], ["c0ffee"]); assert.match(com.chamadas[0].texto, /subindo agora/);
+});
+
+// Pergunta feita no meio do Dev.
+const COR = { question: "Qual cor?", options: [{ label: "Azul (recomendado)" }, { label: "Verde" }] };
+const SEM_PREFERIDA = { question: "Qual usuário?", options: [{ label: "admin" }, { label: "teste" }] };
+// Dev que pergunta e conta o que ouviu em `ouvidas`.
+function devQuePergunta(t, banco, perguntas = [COR], extra = {}) {
+  const ouvidas = [], avisados = [];
+  const m = montar(t, banco, { agora: () => Date.parse("2026-12-13T15:00:00Z"), avisos: { depois: async () => ({ enviado: true }), dizer: async (...a) => { avisados.push(a); return { enviado: true }; } },
+    rodar: { dev: async (o, n) => { if (n > 1) return fim("Segui."); ouvidas.push(await o.aoPergunta({ id: "q1", perguntas })); return fim("Feito."); } }, ...extra });
+  return { m, ouvidas, avisados };
+}
+const perguntou = async (m, banco, campos) => {
+  const card = await cardEm(m, banco, campos);
+  await m.esteira.tique(); await ate(() => m.esteira.perguntaAberta(card.numero).length === 1);
+  await ate(async () => (await tipos(banco, card.numero, "pergunta")).length === 1);
+  return card;
+};
+
+test("recomendadas: uma marcada em cada pergunta; nenhuma, duas ou lista vazia não valem", () => {
+  const p = (question, ...labels) => ({ question, options: labels.map((label) => ({ label })) });
+  assert.deepEqual(recomendadas([COR, p("Fonte?", "Arial", "Inter (Recommended)")]), { "Qual cor?": "Azul (recomendado)", "Fonte?": "Inter (Recommended)" });
+  for (const lista of [[], null, [SEM_PREFERIDA], [COR, SEM_PREFERIDA], [p("X?", "a (recomendado)", "b (recomendada)")], [{ question: "Y?" }]]) assert.equal(recomendadas(lista), null);
+});
+
+test("pergunta do Dev: grava o prazo, avisa no Telegram na hora, e a resposta do dono chega ao processo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m, ouvidas, avisados } = devQuePergunta(t, banco);
+  const card = await perguntou(m, banco);
+  const [p] = await tipos(banco, card.numero, "pergunta");
+  assert.equal(p.dados.expiraEm, "2026-12-13T15:30:00.000Z");
+  assert.deepEqual(avisados, [["Pergunta: Botão de exportar: Qual cor?", card.conversa]]);
+  assert.deepEqual(await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual cor?": "Verde" } }), { entregue: true });
+  await m.esteira.ocioso();
+  assert.deepEqual(ouvidas, [{ answers: { "Qual cor?": "Verde" } }]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("pergunta do Dev no prazo: com recomendada ele segue com ela e diz; a resposta atrasada do dono vira mensagem", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let segurar; const espera = new Promise((r) => { segurar = r; });
+  const { m, ouvidas } = devQuePergunta(t, banco, [COR], { checagem: { rodarChecagem: async () => { await espera; return { ok: true, saida: "", assinatura: "" }; } } });
+  const card = await perguntou(m, banco);
+  m.timers[0].fn();
+  await ate(() => falasDe(m).some((x) => /Não tive resposta/.test(x)));
+  assert.deepEqual(ouvidas, [{ answers: { "Qual cor?": "Azul (recomendado)" } }]);
+  assert.ok(falasDe(m).includes("Qual cor?")); assert.ok(falasDe(m).includes("Não tive resposta em 30 minutos. Segui com: Azul."));
+  await ate(() => m.esteira.fase(card.numero)?.nome === "testes");
+  // O mesmo que ele já fez não precisa de resposta nova; outra coisa entra como mensagem.
+  assert.deepEqual(await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual cor?": "Azul (recomendado)" } }), { entregue: true });
+  assert.equal((await gravadas(banco, card.numero)).length, 0);
+  assert.deepEqual(await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual cor?": "Verde" } }), { entregue: false });
+  assert.deepEqual((await gravadas(banco, card.numero)).map((x) => x.texto), ["Sobre \"Qual cor?\": Verde"]);
+  segurar(); await m.esteira.ocioso(); await rodada(m);
+  assert.match(m.chamadas[1].texto, /- Sobre "Qual cor\?": Verde/);
+  assert.equal((await respondidas(banco, card.numero)).length, 1);
+});
+
+test("pergunta do Dev no prazo: sem recomendada, ou com duas, o card trava como antes", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const p of [SEM_PREFERIDA, { question: "X?", options: [{ label: "a (recomendado)" }, { label: "b (Recommended)" }] }]) {
+    const { m, ouvidas } = devQuePergunta(t, banco, [p]);
+    const card = await perguntou(m, banco);
+    m.timers[0].fn();
+    assert.equal(m.esteira.vivo(card.numero), false);
+    await m.esteira.ocioso();
+    const c = await lerCard(banco, card.numero);
+    assert.equal(c.estado, "travou"); assert.equal(c.motivo, PERGUNTA_EXPIROU); assert.deepEqual(ouvidas.filter(Boolean), []);
+  }
+});
+
+test("dono e prazo ao mesmo tempo: vale a primeira resposta, e o processo recebe uma só", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const donoAntes of [true, false]) {
+    const { m, ouvidas } = devQuePergunta(t, banco);
+    const card = await perguntou(m, banco);
+    const dono = () => m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual cor?": "Verde" } });
+    let r;
+    if (donoAntes) { r = dono(); m.timers[0].fn(); } else { m.timers[0].fn(); r = dono(); }
+    await r; await m.esteira.ocioso();
+    assert.equal(ouvidas.length, 1);
+    const [gravada, ...mais] = await tipos(banco, card.numero, "resposta");
+    assert.equal(mais.length, 0); assert.deepEqual(ouvidas[0].answers, gravada.dados.respostas);
+    // Perdeu o dono: o que ele disse virou mensagem, não sumiu.
+    assert.equal((await gravadas(banco, card.numero)).length, gravada.dados.automatica ? 1 : 0);
+    assert.equal(falasDe(m).some((x) => /Não tive resposta/.test(x)), gravada.dados.automatica === true);
+  }
+});
+
+test("painel reinicia com a pergunta aberta: dentro do prazo ele pergunta de novo; vencido, segue com a recomendada", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  for (const venceu of [false, true]) {
+    const { m } = devQuePergunta(t, banco);
+    const card = await perguntou(m, banco);
+    const novo = montar(t, banco, { detectar: () => ({ semTestes: true }), agora: () => Date.parse(venceu ? "2026-12-13T15:31:00Z" : "2026-12-13T15:10:00Z") });
+    await novo.esteira.recuperar(); await rodada(novo);
+    const { texto } = novo.chamadas[0];
+    assert.equal(novo.chamadas[0].primeira, false);
+    if (venceu) {
+      assert.match(texto, /O dono não respondeu[^\n]*"Qual cor\?":"Azul \(recomendado\)"/);
+      assert.ok(falasDe(novo).includes("Não tive resposta em 30 minutos. Segui com: Azul."));
+      assert.equal((await tipos(banco, card.numero, "resposta"))[0].dados.automatica, true);
+    } else {
+      assert.match(texto, /Pergunte de novo[^\n]*Qual cor\?/); assert.equal((await tipos(banco, card.numero, "resposta")).length, 0);
+    }
+    m.timers[0].vivo = false; await m.esteira.cancelar(card.numero).catch(() => {}); await m.esteira.ocioso();
+  }
+});
+
+test("painel reinicia e o dono responde antes de a etapa voltar: a resposta vai no pedido", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m } = devQuePergunta(t, banco);
+  const card = await perguntou(m, banco);
+  const novo = montar(t, banco, { detectar: () => ({ semTestes: true }) });
+  await novo.esteira.recuperar();
+  await novo.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual cor?": "Verde" } });
+  await rodada(novo);
+  assert.match(novo.chamadas[0].texto, /O dono respondeu[^\n]*"Qual cor\?":"Verde"/); assert.doesNotMatch(novo.chamadas[0].texto, /Pergunte de novo/);
+  await m.esteira.cancelar(card.numero).catch(() => {}); await m.esteira.ocioso();
+});
+
+test("mensagem com a pergunta do Dev aberta: a linha pede a resposta, e ele fala depois dela", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { dev: async (o) => { o.aoControle({ enviar: () => true, interromper: () => {} }); await o.aoPergunta({ id: "q1", perguntas: [COR] }); o.aoEvento(fimDePasso); o.aoEvento({ tipo: "texto", texto: "Azul, então." }); return fim("Feito."); } } });
+  const card = await perguntou(m, banco);
+  await m.esteira.mensagem({ numero: card.numero, texto: "tanto faz" });
+  assert.deepEqual(await linhas(banco, card.numero), ["Li. Responda a pergunta acima e já te respondo."]);
+  await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual cor?": "Verde" } });
+  await m.esteira.ocioso();
+  assert.equal((await respondidas(banco, card.numero)).length, 1); assert.ok(falasDe(m).includes("Azul, então."));
+});
+
+test("gasto: cada processo com dado grava um evento gasto, inclusive o que falha; sem dado, nada", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const g = (n) => ({ entrada: n, cacheLido: 10 * n, cacheEscrito: 100 * n, saida: 1000 * n });
+  const m = montar(t, banco, { etapas: TUDO, rodar: {
+    dev: () => ({ texto: "feito\nCommit: Add CSV export", textos: ["feito\nCommit: Add CSV export"], erro: null, gasto: g(1) }),
+    qa: (o) => { writeFileSync(join(o.extraDirs[0], "qa.md"), QA()); return { texto: "ok", textos: ["ok"], erro: null, gasto: null }; },
+    review: () => { throw Object.assign(new Error("o Claude Code ficou 30 min sem responder"), { gasto: g(3) }); },
+  } });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "travou");
+  const gastos = (await tipos(banco, card.numero, "gasto")).map((e) => e.dados);
+  assert.deepEqual(gastos.map(({ ms, ...resto }) => resto), [{ etapa: "dev", ...g(1) }, { etapa: "review", ...g(3) }]);
+  for (const { ms } of gastos) assert.ok(Number.isInteger(ms) && ms >= 0, String(ms));
+});
+
+const QA_PENDENTE = { criterios: [{ numero: 1, passou: true, pendente: false, titulo: "a", evidencia: "e", prints: [] }, { numero: 2, passou: true, pendente: true, titulo: "Bot responde", evidencia: "conferir no Telegram", prints: [] }] };
+test("merge com critério pendente do QA: o card fica em conferir até o dono marcar Conferido", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { ciclo: { estadoDaPR: async () => "mergeada", mandarNaPadrao: async () => ({ main: "main", commit: "abc1234" }) } });
+  const a = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+  await evento(banco, a.numero, "qa", QA_PENDENTE);
+  await m.esteira.vigiarFechadas(Date.now());
+  const c = await lerCard(banco, a.numero);
+  assert.equal(c.estado, "conferir");
+  assert.equal(c.motivo, "Falta conferir no ar: C2.");
+  await assert.rejects(m.esteira.conferido(999999), (e) => e.status === 404);
+  const f = await m.esteira.conferido(a.numero);
+  assert.equal(f.estado, "feito");
+  assert.ok((await eventos(banco, a.numero)).some((e) => e.tipo === "conferido"));
+  await assert.rejects(m.esteira.conferido(a.numero), (e) => e.status === 409);
+  const b = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+  await evento(banco, b.numero, "qa", QA_PENDENTE);
+  assert.equal((await m.esteira.mandarNaMain(b.numero)).estado, "conferir");
+  const sem = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+  await evento(banco, sem.numero, "qa", { criterios: [QA_PENDENTE.criterios[0]] });
+  assert.equal((await m.esteira.mandarNaMain(sem.numero)).estado, "feito");
+  await m.esteira.ocioso();
+});
+
+test("limite da conta no meio do Dev: o trabalho vira commit WIP e o evento wip guarda o hash", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { dev: () => { throw Object.assign(new Error("limite"), { limite: { tipo: "five_hour", voltaEm: Date.now() + 3_600_000 } }); } } });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  assert.deepEqual(m.wips, [{ conversa: card.conversa, titulo: card.titulo }]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "na-fila");
+  assert.deepEqual((await eventos(banco, card.numero)).filter((e) => e.tipo === "wip").map((e) => e.dados), [{ etapa: "dev", commit: "abc1234" }]);
+});
+test("limite fora do Dev (QA): nenhum WIP", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: { qa: true, review: false }, rodar: { qa: () => { throw Object.assign(new Error("limite"), { limite: { tipo: "five_hour", voltaEm: Date.now() + 3_600_000 } }); } } });
+  await cardEm(m, banco, { etapa: "qa" });
+  await rodada(m);
+  assert.equal(m.wips.length, 0);
+});
+
+test("QA depois de conflito: só olha o que mudou desde o último QA aprovado", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let commits = 0;
+  const m = montar(t, banco, { etapas: TUDO, rodar: { qa: (o) => escrever(o, "qa.md", QA({ 1: "pass", 2: "pass" })), dev: (o, n) => { if (n > 1) m.git.cabeca = `depois${n}`; } }, ciclo: {
+    naBranch: async () => true,
+    mandarNaPadrao: async () => ({ erro: "conflito", conflito: true }),
+    trazerPadrao: async () => ({ conflitos: ["site/tela.css"] }),
+    commitarCard: async () => (++commits === 2 ? { mudou: false, conflitos: ["site/tela.css"] } : { mudou: true }),
+  } });
+  const card = await cardEm(m, banco, {}, { spec: SPEC2 });
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  await m.esteira.mandarNaMain(card.numero);
+  for (let i = 0; i < 6; i++) await rodada(m);
+  const qas = m.chamadas.filter((x) => x.etapa === "qa").map((x) => x.texto);
+  assert.ok(qas.length >= 2, `rodadas do QA: ${qas.length} (${m.chamadas.map((x) => x.etapa)})`);
+  assert.doesNotMatch(qas.at(-1), /Verifique cada critério/);
+  assert.match(qas.at(-1), /git diff c0ffee\.\.HEAD/);
+});
+
+test("QA e Review gravam o evento barrou: barrou, quantos critérios e quantos achados", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: TUDO, rodar: DUAS_RODADAS() });
+  const card = await cardEm(m, banco, {}, { spec: SPEC2 });
+  await ATE_O_FIM(m);
+  const barrou = (await tipos(banco, card.numero, "barrou")).map((e) => e.dados);
+  assert.deepEqual(barrou, [
+    { etapa: "qa", barrou: true, criterios: 2 }, { etapa: "qa", barrou: false, criterios: 2 }, { etapa: "review", barrou: true, achados: 1 },
+    { etapa: "qa", barrou: false, criterios: 2 }, { etapa: "review", barrou: false, achados: 0 },
+  ]);
+});
+
+test("conferir: aviso ao dono com o motivo, evento conferir (não feito), e mensagem do dono reabre como num card feito", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const ditos = [];
+  const avisos = { dizer: async (texto, conversa) => { ditos.push([texto, conversa]); return { enviado: true }; }, depois: async () => ({ enviado: false }) };
+  let mudou = false;
+  const m = montar(t, banco, { avisos, rodar: { dev: (o, n) => ({ texto: `resposta ${n}`, textos: [`resposta ${n}`], erro: null }) }, ciclo: { estadoDaPR: async () => "mergeada", commitarCard: async () => ({ mudou }) } });
+  const card = await cardEm(m, banco, { estado: "pr-pronta", pr: PR });
+  await evento(banco, card.numero, "qa", QA_PENDENTE);
+  await m.esteira.vigiarFechadas(Date.now());
+  await m.esteira.ocioso();
+  assert.equal((await lerCard(banco, card.numero)).estado, "conferir");
+  assert.equal(ditos.length, 1);
+  assert.match(ditos[0][0], /Falta conferir no ar: C2\./); assert.equal(ditos[0][1], card.conversa);
+  const evs = (await eventos(banco, card.numero)).map((e) => e.tipo);
+  assert.ok(evs.includes("conferir")); assert.ok(!evs.includes("feito"));
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "o bot não responde" }), { entregue: false, reaberta: true });
+  await rodada(m);
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "conferir", "só respondeu: volta a conferir");
+  assert.equal(c.motivo, "Falta conferir no ar: C2.");
+  assert.match(m.chamadas.at(-1).texto, /já está na main; o que você mudar agora vai numa PR nova/);
+  await m.esteira.ocioso();
+});
+
+test("WIP no limite e retomada sem edição nova: o card da resposta ao dono passa pela checagem, não volta direto a pr-pronta", { skip: semBanco }, async (t) => {
+  const { banco, m, card } = await prontaCom(t, { dev: (o, n) => {
+    if (n === 2) throw Object.assign(new Error("limite"), { limite: { tipo: "five_hour", voltaEm: Date.now() - 1000 } });
+    return n === 1 ? PADRAO.dev() : { texto: "ok", textos: ["ok"], erro: null };
+  } }, { commitarCard: async () => ({ mudou: false }) });
+  const checagensAntes = m.checagens.length;
+  await m.esteira.mensagem({ numero: card.numero, texto: "muda a cor" });
+  await rodada(m);
+  assert.equal(m.wips.length, 1);
+  assert.equal((await lerCard(banco, card.numero)).estado, "na-fila");
+  await m.esteira.tique(Date.now() + 5000); await m.esteira.ocioso();
+  assert.equal(m.checagens.length, checagensAntes + 1, "o WIP não pula a checagem");
+  assert.ok((await tipos(banco, card.numero, "mudou")).length >= 1);
+});
+
+test("reinício no meio do Dev: o recuperar salva o WIP antes de retomar", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const { card } = await noMeio(m, banco, { estado: "fazendo" });
+  await m.esteira.recuperar();
+  assert.deepEqual(m.wips, [{ conversa: card.conversa, titulo: card.titulo }]);
+  assert.deepEqual((await tipos(banco, card.numero, "wip")).map((e) => e.dados), [{ etapa: "dev", commit: "abc1234" }]);
+});
+
+test("cancelar não salva WIP", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const { card } = await noMeio(m, banco, { estado: "fazendo" });
+  await m.esteira.cancelar(card.numero);
+  assert.equal(m.wips.length, 0);
 });

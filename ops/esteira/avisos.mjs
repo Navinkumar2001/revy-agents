@@ -28,6 +28,17 @@ export function textoDoAviso(card, { link = null, segredos = segredosPadrao() } 
 // `depois(antes, depois)` recebe o estado de antes (texto) e o card de depois. Nunca lança: devolve { enviado } ou { erro }.
 export function criarAvisos({ enviarAoDono, env = process.env, segredos = segredosPadrao } = {}) {
   return {
+    // Uma linha solta (está no ar, não subiu) com o link do card. Nunca lança.
+    async dizer(texto, conversa) {
+      try {
+        const limpo = uma(mascarar(texto, segredos()));
+        const link = linkDoCard(conversa, env);
+        await enviarAoDono(link ? `${limpo} ${link}` : limpo);
+        return { enviado: true };
+      } catch (e) {
+        return { erro: String(e?.message ?? e) };
+      }
+    },
     async depois(antes, depois) {
       try {
         const estadoAntes = typeof antes === "string" ? antes : antes?.estado;

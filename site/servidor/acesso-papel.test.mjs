@@ -9,6 +9,7 @@ import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { usarFila } from '../../ops/empresa/brain.mjs';
 import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
+import { gravarSituacao } from '../../ops/conexoes/whatsapp-pessoal/comum.mjs';
 
 const AGORA = Date.parse('2026-11-09T15:00:00Z');
 
@@ -21,7 +22,7 @@ async function subir(t) {
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   definirSenha(raiz, 'gustavo', 'senha-do-gustavo-123');
   usarFila(raiz, filaEmMemoria()); // sem fila, /api/fila estoura antes de chegar na checagem de dono
-  const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] } });
+  const s = criarServidor({ raiz, senha: 'x', env: { OPENCODE_API_KEY: 'chave-de-teste' }, agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] } });
   await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrar = async (usuario, senha) => {
@@ -31,11 +32,11 @@ async function subir(t) {
     return { cookie, csrf };
   };
   const tirarDono = (pessoa) => writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, [pessoa]: {} }));
-  return { url, entrar, tirarDono };
+  return { url, entrar, tirarDono, raiz };
 }
 
-const LEITURAS = ['/api/estado', '/api/pessoas', '/api/pessoas/uso?pessoa=gustavo', '/api/fila', '/api/rotinas/qualquer', '/api/rotinas', '/api/conversas', '/api/aprovacoes', '/api/aprovacoes/pendentes', '/api/arquivos/x.pdf', '/api/agente/gasto', '/api/push'];
-const ESCRITAS = ['/api/pessoas/salvar', '/api/pessoas/adicionar', '/api/pessoas/telegram', '/api/skills/remover', '/api/skills/salvar', '/api/consumo/liberar', '/api/rotinas/liberar', '/api/rotinas/remover', '/api/rotinas/ligar', '/api/rotinas/horario', '/api/fila/aprovar', '/api/agente/mensagem', '/api/conversas/salvar', '/api/fontes/buscar', '/api/composio/atualizar', '/api/composio/adicionar', '/api/composio/renomear', '/api/composio/dona', '/api/fontes/remover', '/api/fontes/entrar', '/api/agente/voz/iniciar', '/api/agente/voz/contexto', '/api/agente/voz/ferramenta', '/api/agente/voz/fala', '/api/agente/voz/encerrar'];
+const LEITURAS = ['/api/whatsapp-pessoal', '/api/estado', '/api/pessoas', '/api/pessoas/uso?pessoa=gustavo', '/api/fila', '/api/rotinas/qualquer', '/api/rotinas', '/api/conversas', '/api/aprovacoes', '/api/aprovacoes/pendentes', '/api/arquivos/x.pdf', '/api/agente/gasto', '/api/push'];
+const ESCRITAS = ['/api/whatsapp-pessoal/conectar', '/api/whatsapp-pessoal/agentes', '/api/whatsapp-pessoal/desconectar', '/api/whatsapp-pessoal/apagar-mensagens', '/api/composio/ligar', '/api/pessoas/salvar', '/api/pessoas/adicionar', '/api/pessoas/telegram', '/api/skills/remover', '/api/skills/salvar', '/api/consumo/liberar', '/api/rotinas/liberar', '/api/rotinas/remover', '/api/rotinas/ligar', '/api/rotinas/horario', '/api/fila/aprovar', '/api/agente/mensagem', '/api/conversas/salvar', '/api/fontes/buscar', '/api/composio/atualizar', '/api/composio/adicionar', '/api/composio/renomear', '/api/composio/dona', '/api/fontes/remover', '/api/fontes/entrar', '/api/agente/voz/iniciar', '/api/agente/voz/contexto', '/api/agente/voz/ferramenta', '/api/agente/voz/fala', '/api/agente/voz/encerrar'];
 
 test('quem deixou de ser dono com a sessão aberta leva recusa nas rotas só do dono', async (t) => {
   const { url, entrar, tirarDono } = await subir(t);
@@ -67,4 +68,15 @@ test('dois donos: a conversa de um não abre para o outro', async (t) => {
     const r = await fetch(url + rota, { method: 'POST', headers: { cookie: ana.cookie, 'content-type': 'application/json', 'x-painel-csrf': ana.csrf }, body: corpo });
     assert.equal(r.status, 404, rota);
   }
+});
+
+test('dois donos: o WhatsApp pessoal de um não aparece para o outro', async (t) => {
+  const { url, entrar, raiz } = await subir(t);
+  gravarSituacao(raiz, 'gustavo', { final: '9876', desde: AGORA, situacao: 'ligada' });
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const r = await fetch(url + '/api/whatsapp-pessoal', { headers: { cookie: ana.cookie } });
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  const e = await r.json();
+  assert.deepEqual([e.situacao, e.final, e.agentes], ['desconectada', null, []]);
+  assert.equal(JSON.stringify(e).includes('9876'), false);
 });

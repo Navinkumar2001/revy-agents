@@ -90,7 +90,7 @@ const toast = (p, texto) => p.locator(".toast", { hasText: texto }).waitFor();
 test("as cinco seções começam fechadas, com o resumo do que está salvo", sem, async (t) => {
   const { p } = await abrir(t);
   assert.deepEqual(await resumos(p), [
-    "Claude Code (DeepSeek), esforço alto", "Marmoraria em 2 cidades e mais 1 nicho", "nota ≥ 4, 15 avaliações, região com 2 cidades",
+    "DeepSeek, esforço alto", "Marmoraria em 2 cidades e mais 1 nicho", "nota ≥ 4, 15 avaliações, região com 2 cidades",
     "2 ativos, 1 pausado", "1 de 7 escritos"]);
   assert.equal(await p.locator(".pc-corpo:visible").count(), 0);
   const s = await abrirSecao(p, "Busca");
@@ -104,10 +104,10 @@ test("Como ele roda: modelo, esforço e conta vão no Salvar da página, com o r
   assert.ok(await s.getByText("falta a chave do DeepSeek").isVisible());
   assert.equal(await s.getByLabel("Conta do Claude").isVisible(), false, "o DeepSeek não usa conta");
   assert.equal(await p.locator("#salvar").isDisabled(), true);
-  await s.getByLabel("Modelo").selectOption({ label: "Claude Code" });
+  await s.getByLabel("Modelo").selectOption({ label: "Claude" });
   await s.getByLabel("Esforço").selectOption({ label: "máximo" });
   await s.getByLabel("Conta do Claude").selectOption({ label: "loja" });
-  assert.equal((await resumos(p))[0], "Claude Code, esforço máximo, conta loja");
+  assert.equal((await resumos(p))[0], "Claude, esforço máximo, conta loja");
   await p.locator("#salvar").click();
   await toast(p, "Salvo");
   const salvo = bloco();
@@ -439,7 +439,7 @@ test("duas abas no mesmo nicho e nas listas: a velha manda só o que mudou, e pa
 test("banco fora do ar: as seções dizem, o bloco do agente segue editável, e tentar de novo traz o resto", sem, async (t) => {
   const { p, estado, bloco } = await abrir(t, { falhar: ["config"] });
   await p.locator(".pc-resumo", { hasText: "não deu para ler" }).first().waitFor();
-  assert.deepEqual(await resumos(p), ["Claude Code (DeepSeek), esforço alto", ...Array(4).fill("não deu para ler")]);
+  assert.deepEqual(await resumos(p), ["DeepSeek, esforço alto", ...Array(4).fill("não deu para ler")]);
   const s = await abrirSecao(p, "Busca");
   assert.ok(await s.getByText("Banco fora do ar.").isVisible());
   assert.equal(await s.getByLabel("Cidades do agente").isVisible(), false, "campo vazio aqui pareceria que não há cidade");

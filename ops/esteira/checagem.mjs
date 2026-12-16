@@ -1,10 +1,11 @@
 // Roda o comando de checagem do repo depois de cada volta do Dev. Teto de tempo: passou, mata a árvore e conta como falha.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { lstatSync, rmdirSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
 import { ambienteDoFilho } from "../claude-code/ambiente.mjs";
 import { portaoPadrao } from "../claude-code/ciclo.mjs";
 import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
-import { ehOBrain } from "./config.mjs";
 
 const MAX_SAIDA = 8000;
 const TEMPO_ESGOTADO = "tempo esgotado";
@@ -42,17 +43,29 @@ function rodarComando(comando, { cwd, env, limiteMs, sinal }) {
   });
 }
 
+// `npm ci` numa pasta cujo node_modules é atalho esvazia o alvo: em 13 dez 2026 foi o node_modules do motor em produção.
+// Tira só o atalho; o que ele aponta fica.
+export function tirarAtalhoDeDependencias(cwd) {
+  const pasta = join(cwd, "node_modules");
+  try { if (!lstatSync(pasta).isSymbolicLink()) return false; } catch { return false; }
+  try { unlinkSync(pasta); } catch { rmdirSync(pasta); /* junção do Windows */ }
+  return true;
+}
+
 export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_000, ambiente = {}, sinal }) {
   const env = { ...ambienteDoFilho(process.env), ...ambiente };
   const fimEm = Date.now() + tempoMs;
+  if (preparo && String(preparo).trim()) tirarAtalhoDeDependencias(cwd);
   let acumulado = "";
   for (const comando of [preparo, checagem]) {
     if (!comando || !String(comando).trim()) continue;
+    // `fase` diz onde quebrou: a falha do preparo (npm ci) nunca é comparada com a base.
+    const fase = comando === preparo && comando !== checagem ? "preparo" : "checagem";
     const r = await rodarComando(comando, { cwd, env, limiteMs: fimEm - Date.now(), sinal });
     if (r.abortado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA };
-    if (r.passou) return { ok: false, saida: TEMPO_ESGOTADO, assinatura: TEMPO_ESGOTADO };
+    if (r.passou) return { ok: false, saida: TEMPO_ESGOTADO, assinatura: TEMPO_ESGOTADO, fase };
     acumulado = (acumulado + r.saida).slice(-MAX_SAIDA);
-    if (r.codigo !== 0) return { ok: false, saida: acumulado, assinatura: assinaturaDaFalha(acumulado) };
+    if (r.codigo !== 0) return { ok: false, saida: acumulado, assinatura: assinaturaDaFalha(acumulado), fase, codigo: r.codigo };
   }
   return { ok: true, saida: acumulado, assinatura: "" };
 }
@@ -65,4 +78,3 @@ export async function checagemDoBrain({ cwd, raiz, portao = portaoPadrao }) {
   return { ok: false, saida, assinatura: assinaturaDaFalha(saida) };
 }
 
-export const checagemDoCard = (card, opcoes) => (ehOBrain(card.repo) ? checagemDoBrain(opcoes) : rodarChecagem(opcoes));

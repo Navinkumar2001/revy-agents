@@ -27,11 +27,12 @@
 .notif .fila-card button[data-acao=aprovar]{background:var(--acao);color:var(--on-accent);border-color:var(--acao)}
 .notif .fila-card button:disabled{opacity:.5;cursor:default}
 .notif-avisos{position:fixed;z-index:9;right:16px;top:64px;display:flex;flex-direction:column;gap:8px}
-.notif-toast{font:600 13px Manrope,system-ui,sans-serif;color:var(--ink);background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(14px);border:1px solid var(--claro);border-radius:10px;padding:11px 16px;cursor:pointer;animation:notif-entra .3s var(--mola);transition:opacity .25s,transform .25s}
-.notif-toast.saindo{opacity:0;transform:translateY(-6px)}
+/* O aviso simples do sino é o mesmo toast do resto do painel (toast.mjs, casca.css); aqui só o cartão da proposta. */
+.notif-cartao{font:600 13px Manrope,system-ui,sans-serif;color:var(--ink);border:1px solid var(--claro);border-radius:10px;backdrop-filter:blur(14px);animation:notif-entra .3s var(--mola);transition:opacity .25s,transform .25s}
+.notif-cartao.saindo{opacity:0;transform:translateY(-6px)}
 @keyframes notif-entra{from{opacity:0;transform:translateY(-8px)}}
 @media(max-width:700px){.notif{left:8px;right:8px;top:56px;bottom:12px;width:auto}.notif-sino{right:8px;top:8px}}
-@media(prefers-reduced-motion:reduce){.notif,.notif-fundo,.notif-toast,.notif-sino svg{transition:none;animation:none}}
+@media(prefers-reduced-motion:reduce){.notif,.notif-fundo,.notif-cartao,.notif-sino svg{transition:none;animation:none}}
 .notif-aprovs{display:grid;gap:8px;padding:16px 16px 4px}
 .notif-aprovs[hidden]{display:none}
 .notif-aprov{display:grid;gap:2px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--raised);color:var(--ink);text-decoration:none;font-size:13px}
@@ -139,13 +140,17 @@
   .notif-aviso>summary::after{grid-column:3;grid-row:1/span 2}
   .notif-aviso>p{padding-left:30px}
 }
-/* Aviso de proposta da fila compartilhada (.rico); o aviso em texto simples segue como estava. */
-.notif-toast.rico{position:relative;display:grid;gap:6px;justify-items:start;padding:12px 44px 10px 16px;background:color-mix(in srgb,var(--surface) 97%,transparent);cursor:pointer;box-shadow:0 12px 34px rgba(0,0,0,.45)}
-.notif-toast.rico strong{font-size:14px;font-weight:650;line-height:1.4;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-.notif-toast.rico ul{margin:0;padding:0 0 0 14px;display:grid;gap:2px;font-size:12px;font-weight:500;line-height:1.5;color:var(--muted)}
-.notif-toast.rico li{overflow-wrap:anywhere}.notif-toast.rico li::marker{color:var(--claro)}.notif-toast.rico b{font-weight:650;color:var(--ink)}
-.notif-toast.rico .notif-toast-ver{min-height:36px;margin-left:-8px;padding:4px 8px;border:0;border-radius:6px;background:none;color:var(--claro);font:650 13px Manrope,system-ui,sans-serif;cursor:pointer}
-.notif-toast.rico .notif-toast-ver:hover{background:var(--raised)}
-.notif-toast.rico .notif-toast-x{position:absolute;top:4px;right:4px;width:36px;height:36px;border:0;border-radius:6px;background:none;color:var(--muted);font-size:20px;line-height:1;cursor:pointer}
-.notif-toast.rico .notif-toast-x:hover{color:var(--ink);background:var(--raised)}
-.notif-toast.rico button:focus-visible{outline:2px solid var(--gelo);outline-offset:1px}
+/* Cartão de proposta da fila compartilhada: título em negrito, itens e Ver mais. */
+.notif-cartao{position:relative;display:grid;gap:6px;justify-items:start;padding:12px 44px 10px 16px;background:color-mix(in srgb,var(--surface) 97%,transparent);cursor:pointer;box-shadow:0 12px 34px rgba(0,0,0,.45)}
+.notif-cartao strong{font-size:14px;font-weight:650;line-height:1.4;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.notif-cartao ul{margin:0;padding:0 0 0 14px;display:grid;gap:2px;font-size:12px;font-weight:500;line-height:1.5;color:var(--muted)}
+.notif-cartao li{overflow-wrap:anywhere}.notif-cartao li::marker{color:var(--claro)}.notif-cartao b{font-weight:650;color:var(--ink)}
+.notif-cartao .notif-cartao-ver{min-height:36px;margin-left:-8px;padding:4px 8px;border:0;border-radius:6px;background:none;color:var(--claro);font:650 13px Manrope,system-ui,sans-serif;cursor:pointer}
+.notif-cartao .notif-cartao-ver:hover{background:var(--raised)}
+.notif-cartao .notif-cartao-x{position:absolute;top:4px;right:4px;width:36px;height:36px;border:0;border-radius:6px;background:none;color:var(--muted);font-size:20px;line-height:1;cursor:pointer}
+.notif-cartao .notif-cartao-x:hover{color:var(--ink);background:var(--raised)}
+.notif-cartao button:focus-visible{outline:2px solid var(--gelo);outline-offset:1px}
+/* Linhas do cartão do sim (Para, Mensagem...), para decidir sabendo o quê. */
+.pedido-linhas{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;margin:6px 0 2px;font-size:13px;line-height:1.5}
+.pedido-linhas dt{color:var(--muted)}
+.pedido-linhas dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}

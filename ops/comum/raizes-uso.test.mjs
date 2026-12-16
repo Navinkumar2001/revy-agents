@@ -54,8 +54,7 @@ test("nenhum caminho de código montado a partir da raiz de dados", () => {
 });
 
 test("nenhum dado gravado dentro de ops/", () => {
-  // A triagem da fase 2 só cita o caminho dos resultados; não grava nada.
-  assert.deepEqual(achadosForaDe(["ops/operacao/triagem.mjs"], /["'`]ops\/evals\/(casos-aprendizado|resultados)/), []);
+  assert.deepEqual(achadosForaDe([], /["'`]ops\/evals\/(casos-aprendizado|resultados)/), []);
 });
 
 test("nenhum spawn com script relativo ao cwd", () => {

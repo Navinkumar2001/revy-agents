@@ -294,7 +294,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Commit como o Gustavo (identidade do repo em config/identidade-git.json), com o resumo que o Claude deu em inglês; nada
   // que cite Claude, agente ou painel (spec de 30 nov 2026).
   const slugDe = (e) => (e.repoTravado ? REPO_TRAVADO : e.slug ?? null);
-  async function commitar(e, resumo) {
+  async function commitar(e, resumo, reserva = "") {
     conferirPonteiro(e);
     let sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
     let foraDoCommit = [];
@@ -309,11 +309,42 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       }
       // Só imagens novas: nada ficou no índice, não há o que commitar.
       sujo = (await exigirWt(e, ["diff", "--cached", "--name-only"])).length > 0;
-      if (sujo) await exigirWt(e, ["commit", "--no-verify", "-m", mensagemDeCommit(resumo)], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
+      // Junção aberta (trazerPadrao) resolvida do jeito que a branch já estava: nada no índice, e o commit dela ainda falta.
+      if (sujo || (await juntando(e))) await exigirWt(e, ["commit", "--no-verify", "-m", mensagemDeCommit(resumo, reserva)], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
+    } else if (await juntando(e)) {
+      await exigirWt(e, ["commit", "--no-verify", "-m", mensagemDeCommit(resumo, reserva)], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
     }
     const base = e.base;
     const n = (await gitWt(e, ["rev-list", "--count", `${base}..HEAD`])).stdout.trim();
     return { sujo, adiante: Number(n) > 0, foraDoCommit };
+  }
+
+  const juntando = async (e) => (await gitWt(e, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"])).status === 0;
+  const emConflito = async (e) => (await exigirWt(e, ["diff", "--name-only", "--diff-filter=U", "-z"])).split("\0").filter(Boolean);
+  // Dos arquivos em conflito, os que ainda têm marcador do git ou sumiram sem decisão.
+  const comMarcador = (e, arquivos) => arquivos.filter((f) => {
+    try { return /^(<{7}|>{7})( |$)/m.test(readFileSync(join(e.worktree, f), "utf8")); } catch { return false; }
+  });
+
+  // Card com PR: se a padrão do origin andou e conflita com ele, deixa a junção aberta na worktree, para o Dev resolver os
+  // arquivos e o servidor commitar (o Claude não commita). Sem conflito, não mexe em nada. `{ conflitos: [arquivos] }`.
+  async function trazerPadrao({ conversa }) {
+    let e = ler(conversa);
+    if (!e?.branch || e.escrita !== true || e.repoTravado) return { conflitos: [] };
+    try {
+      if (!e.worktree || !existsSync(e.worktree)) { await preparar({ conversa }); e = ler(conversa); }
+      conferirPonteiro(e);
+      if (await juntando(e)) return { conflitos: await emConflito(e) };
+      if (!e.padrao) return { conflitos: [] };
+      const alvo = `origin/${e.padrao}`;
+      await git(e.principal, ["fetch", "origin"], {}, { rede: true });
+      // Só pergunta se conflita: 0 junta limpo, 1 conflita.
+      if ((await gitWt(e, ["merge-tree", "--write-tree", "HEAD", alvo])).status !== 1) return { conflitos: [] };
+      const m = await gitWt(e, ["merge", "--no-verify", "--no-edit", alvo], ambienteDeAutor(identidadeDe(raiz, slugDe(e))));
+      const conflitos = m.status === 0 ? [] : await emConflito(e);
+      if (m.status !== 0 && !conflitos.length) { await gitWt(e, ["merge", "--abort"]); return { conflitos, erro: fim(m.stderr || m.stdout, 300) }; }
+      return { conflitos };
+    } catch (erro) { return { conflitos: [], erro: String(erro?.message ?? erro) }; }
   }
 
   // Merge da branch atual da raiz na worktree da conversa. Conflito: aborta e devolve o erro (nada é juntado).
@@ -446,8 +477,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   async function enviarNaPadrao(e, resumo, { semPR = false } = {}) {
     const dest = await (verificarDestino ?? ((x) => destinoPermitido(x, true)))(e);
     if (!dest.ok) return { erro: dest.erro };
-    const volta = async (motivo) => {
-      if (semPR) return { erro: `Não enviei para a ${e.padrao}: ${motivo}.` };
+    const volta = async (motivo, conflito = false) => {
+      if (semPR) return { erro: `Não enviei para a ${e.padrao}: ${motivo}.`, ...(conflito && { conflito }) };
       const r = await abrirOuAtualizarPR(e.worktree, e, resumo);
       return r.pr ? { ...r, aviso: `Não enviei para a ${e.padrao}: ${motivo}. Abri o PR rascunho.` } : r;
     };
@@ -462,7 +493,13 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
         const conflito = /CONFLICT/.test(rb.stdout + rb.stderr) || (await gitWt(e, ["diff", "--name-only", "--diff-filter=U"])).stdout.trim() !== "";
         const ab = await gitWt(e, ["rebase", "--abort"]);
         if (ab.status !== 0) return { erro: `Não consegui desfazer o rebase da conversa: ${fim(ab.stderr || ab.stdout, 200)}. Nada foi enviado.` };
-        return volta(conflito ? "a main andou no GitHub com mudança que conflita com esta conversa" : `o rebase sobre a ${e.padrao} falhou: ${fim(rb.stderr || rb.stdout, 200)}`);
+        if (!conflito) return volta(`o rebase sobre a ${e.padrao} falhou: ${fim(rb.stderr || rb.stdout, 200)}`);
+        // Conflito já resolvido numa junção (trazerPadrao): o rebase a desfaz e tropeça de novo; a junção comum passa.
+        const m = semPR ? await gitWt(e, ["merge", "--no-verify", "--no-edit", alvo], ambienteDeAutor(identidadeDe(raiz, slugDe(e)))) : { status: 1 };
+        if (m.status !== 0) {
+          if (semPR) await gitWt(e, ["merge", "--abort"]);
+          return volta(`a ${e.padrao} andou no GitHub com mudança que conflita com esta conversa`, true);
+        }
       }
     }
     let args;
@@ -478,12 +515,30 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   // Cards da esteira (Desenvolvedor). O Claude nunca empurra: quem empurra e abre a PR é o servidor.
   // Commit do que restou na worktree do card; nunca empurra. `mudou` diz se a volta gerou commit.
-  async function commitarCard({ conversa, resumo = "" }) {
+  async function commitarCard({ conversa, resumo = "", titulo = "" }) {
     const e = ler(conversa);
     if (!e?.worktree) return { mudou: false };
     try {
       const antes = (await gitWt(e, ["rev-parse", "HEAD"])).stdout.trim();
-      await commitar(e, resumo);
+      // Junção com marcador sobrando não vira commit: quem chama devolve os arquivos ao Dev.
+      const conflitos = (await juntando(e)) ? comMarcador(e, await emConflito(e)) : [];
+      if (conflitos.length) return { mudou: false, conflitos };
+      await commitar(e, resumo, titulo);
+      const depois = (await exigirWt(e, ["rev-parse", "HEAD"])).trim();
+      if (depois === antes) return { mudou: false };
+      return { mudou: true, commit: (await exigirWt(e, ["rev-parse", "--short=7", "HEAD"])).trim() };
+    } catch (erro) { return { mudou: false, erro: String(erro?.message ?? erro) }; }
+  }
+
+  // Rodada do Dev que para no meio (limite da conta): o que ficou na worktree vira um commit "WIP: <título>", só local, para
+  // a próxima volta começar de worktree limpa com o trabalho já commitado.
+  async function salvarWip({ conversa, titulo = "" }) {
+    const e = ler(conversa);
+    if (!e?.worktree) return { mudou: false };
+    try {
+      const antes = (await gitWt(e, ["rev-parse", "HEAD"])).stdout.trim();
+      if ((await juntando(e)) && comMarcador(e, await emConflito(e)).length) return { mudou: false };
+      await commitar(e, `WIP: ${titulo}`, "WIP: work in progress");
       const depois = (await exigirWt(e, ["rev-parse", "HEAD"])).trim();
       if (depois === antes) return { mudou: false };
       return { mudou: true, commit: (await exigirWt(e, ["rev-parse", "--short=7", "HEAD"])).trim() };
@@ -578,6 +633,25 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     try { conferirPonteiro(e); return (await exigirWt(e, ["rev-parse", "HEAD"])).trim() || null; } catch { return null; }
   }
 
+  // Os arquivos que o card mudou, do ponto em que saiu da branch padrão até o HEAD. null sem worktree ou se o git falhar.
+  // Sem juntar renomeação: o nome antigo também conta, senão mover um arquivo o tiraria da lista.
+  async function arquivosMudados({ conversa }) {
+    const e = ler(conversa);
+    if (!e?.worktree) return null;
+    try {
+      conferirPonteiro(e);
+      const base = await exigirWt(e, ["merge-base", "HEAD", e.base ?? `origin/${e.padrao ?? "main"}`]);
+      return (await exigirWt(e, ["diff", "--name-only", "--no-renames", "-z", base, "HEAD"])).split("\0").filter(Boolean);
+    } catch { return null; }
+  }
+
+  // O commit ainda faz parte do que está no worktree do card? false sem worktree ou se o git falhar.
+  async function naBranch({ conversa, commit }) {
+    const e = ler(conversa);
+    if (!e?.worktree || !/^[0-9a-f]{7,64}$/.test(commit ?? "")) return false;
+    try { conferirPonteiro(e); return (await gitWt(e, ["merge-base", "--is-ancestor", commit, "HEAD"])).status === 0; } catch { return false; }
+  }
+
   // "Mandar na main" do card: só repo de dono liberado (cliente.esteira) e nunca o repo-travado. Sem cair em PR rascunho:
   // qualquer impedimento volta como { erro }. Empurrou, a PR do card é fechada com um comentário.
   async function mandarNaPadrao({ conversa, cliente, resumo = "" }) {
@@ -597,8 +671,10 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       const slug = dest.slug ?? e.slug;
       if (!slug || !podeMandarNaMain(slug, cliente?.esteira)) return RECUSA;
       await commitar(e, resumo);
-      const r = await enviarNaPadrao(e, resumo, { semPR: true });
-      if (r.erro) return r;
+      const enviado = await enviarNaPadrao(e, resumo, { semPR: true });
+      if (enviado.erro) return enviado;
+      // O commit inteiro (40 caracteres) é o que o vigia do deploy compara com o que a VPS já baixou.
+      const r = { ...enviado, commitInteiro: (await exigirWt(e, ["rev-parse", "HEAD"])).trim() };
       let pr = e.pr?.url ?? e.prAberta;
       if (!pr) {
         const l = await executar("gh", ["pr", "list", "--repo", slug, "--head", e.branchRemota ?? e.branch, "--json", "url", "--jq", ".[0].url"], { cwd: e.principal, ambiente: GH });
@@ -619,6 +695,16 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     try { return { OPEN: "aberta", MERGED: "mergeada", CLOSED: "fechada" }[JSON.parse(g.stdout).state] ?? null; } catch { return null; }
   }
 
+  // Commit que a PR deixou na padrão (merge, squash ou rebase, tanto faz). Sem merge ou com o gh fora: null.
+  async function mergeDaPR(pr) {
+    const g = await executar("gh", ["pr", "view", String(pr), "--json", "state,mergeCommit"], { cwd: raiz, ambiente: GH });
+    if (g.status !== 0) return null;
+    try {
+      const oid = JSON.parse(g.stdout).mergeCommit?.oid;
+      return typeof oid === "string" && /^[0-9a-f]{40}$/i.test(oid) ? { commit: oid } : null;
+    } catch { return null; }
+  }
+
   // O gh da VPS enxerga o repo? (hoje não enxerga o AcmeLabs/repo-travado)
   // Alcança e diz o que o destinoPermitido do card vai olhar (permissão e arquivado), mais privado e dono. `slug` é o
   // nameWithOwner do GitHub (a grafia de lá): é ele que o card grava e de que sai a pasta do clone. Slug que não passa em
@@ -632,6 +718,17 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const nome = repoValido(j?.nameWithOwner);
     if (!nome) return { erro: "o gh não devolveu o nome do repo" };
     return { ok: true, privado: j.isPrivate === true, dono: typeof j.owner?.login === "string" ? j.owner.login : null, permissao: typeof j.viewerPermission === "string" && j.viewerPermission ? j.viewerPermission : null, arquivado: j.isArchived === true, slug: nome };
+  }
+
+  // Os repos em que a conta do gh pode dar push, do push mais recente ao mais antigo (dono/nome). Serve de opção na pergunta
+  // do repo e para achar um repo só pelo nome. Nunca lança: sem gh, lista vazia.
+  async function reposRecentes() {
+    try {
+      const g = await executar("gh", ["api", "user/repos?sort=pushed&per_page=100"], { cwd: raiz, ambiente: GH });
+      if (g.status !== 0) return [];
+      const lista = JSON.parse(g.stdout);
+      return (Array.isArray(lista) ? lista : []).filter((r) => r?.permissions?.push === true && r.archived !== true).map((r) => repoValido(r.full_name)).filter(Boolean);
+    } catch { return []; }
   }
 
   // Depois de cada mensagem. Nunca lança: o erro volta no resultado para o Claude/painel dizerem.
@@ -717,5 +814,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, descartarMudancas, naoRastreados, cabecaDoCard, entregarCard, mandarNaPadrao, estadoDaPR, alcancaRepo, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, mergeDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
 }

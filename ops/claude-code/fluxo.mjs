@@ -3,12 +3,15 @@
 // O painel mostra o argumento (`detalhe`) e a saída de cada tool; a máscara de segredos e o corte
 // ficam em registrarPasso (ops/agente/passos.mjs, ops/comum/mascara.mjs), não aqui.
 // O rótulo é a frase do cartão do chat (site/publico/cartao.mjs), sem argumento: esse vai no `detalhe`.
-import { rotuloDaTool } from "../agente/passos.mjs";
+import { anoteiDaSaida, rotuloDaTool } from "../agente/passos.mjs";
+import { nomeDoModelo } from "../agente/ajudantes.mjs";
+import { DO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 
 const ROTULOS = [
   [/^(Read|NotebookRead)$/, "Lendo arquivos"],
   [/^(Edit|Write|MultiEdit|NotebookEdit)$/, "Editando arquivos"],
   [/^(Glob|Grep|LS)$/, "Procurando nos arquivos"],
+  [/^ToolSearch$/, "Procurando a ferramenta"],
   [/^Bash/, "Rodando um comando"],
   [/^(WebFetch)$/, "Lendo uma página"],
   [/^(WebSearch)$/, "Pesquisando na web"],
@@ -33,7 +36,8 @@ const noCwd = (caminho, cwd) => {
   return c.length > base.length && c[base.length] === "/" && igual(c.slice(0, base.length), base) ? c.slice(base.length + 1) : c;
 };
 // Argumento principal de cada tool; "" quando não há (o rótulo cai no genérico).
-function detalheDe(nome, input, cwd) {
+// `modeloDoAjudante`: o do provedor, que vence o `model` pedido pelo agente (CLAUDE_CODE_SUBAGENT_MODEL_FORCE).
+function detalheDe(nome, input, cwd, modeloDoAjudante) {
   const i = input && typeof input === "object" ? input : {};
   const n = String(nome ?? "");
   let d;
@@ -42,7 +46,8 @@ function detalheDe(nome, input, cwd) {
   else if (/^(Grep|Glob)$/.test(n)) d = texto(i.pattern) && (i.path ? `${i.pattern} (${noCwd(i.path, cwd)})` : i.pattern);
   else if (n === "WebFetch") d = texto(i.url);
   else if (n === "WebSearch") d = texto(i.query);
-  else if (/^(Task|Agent)$/.test(n)) d = texto(i.description);
+  // O modelo vai na frente: a linha do cartão corta o fim.
+  else if (/^(Task|Agent)$/.test(n)) d = [nomeDoModelo(modeloDoAjudante || texto(i.model)), texto(i.description)].filter(Boolean).join(": ");
   else d = primeiraString(i);
   return String(d ?? "").slice(0, MAX_DETALHE);
 }
@@ -70,7 +75,18 @@ export function fraseDoLimite({ tipo, voltaEm, conta } = {}, { fuso = "America/S
   return `O Claude Code bateu o limite ${TIPOS_DE_LIMITE[tipo] ?? "de uso"} ${onde}.${volta} ${depois}`;
 }
 
-export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
+const CAMPOS_DO_GASTO = Object.freeze({ entrada: "inputTokens", cacheLido: "cacheReadInputTokens", cacheEscrito: "cacheCreationInputTokens", saida: "outputTokens" });
+// { entrada, cacheLido, cacheEscrito, saida } somados de todos os modelos; null se nenhum modelo traz um desses números.
+function gastoDe(modelUsage) {
+  const modelos = Object.values(modelUsage && typeof modelUsage === "object" ? modelUsage : {}).filter((m) => m && typeof m === "object");
+  const valido = (v) => Number.isFinite(v) && v >= 0;
+  if (!modelos.some((m) => Object.values(CAMPOS_DO_GASTO).some((c) => valido(m[c])))) return null;
+  return Object.fromEntries(Object.entries(CAMPOS_DO_GASTO).map(([nome, c]) => [nome, modelos.reduce((s, m) => s + (valido(m[c]) ? m[c] : 0), 0)]));
+}
+
+// `turnos` (só a esteira): cada `result` vira um evento { tipo: "turno", texto }, com a última fala daquele turno ("" se ele falhou ou
+// foi interrompido). É como quem chama sabe que a mensagem escrita no fim de um turno só foi lida no turno seguinte.
+export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloDoAjudante = null } = {}) {
   const abertos = new Map(); // id -> { rotulo, desde }
   let final = null, sessao = null, ultimoTexto = "", pendentes = [], limite = null, janelas = null, usoDaChamada = null;
   // `usage` do `result` soma todas as chamadas do turno (44 chamadas viraram 2,8 milhões); o contexto é o da última.
@@ -88,6 +104,9 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
       // Subagente (Task) tem contexto próprio: só a conversa principal conta.
       if (!e.parent_tool_use_id && e.message?.usage && typeof e.message.usage === "object") usoDaChamada = e.message.usage;
       for (const b of blocos) {
+        // O texto e o pensamento do subagente são para o agente principal (um relatório inteiro, às vezes): os comandos dele
+        // aparecem como passos, a fala não.
+        if (e.parent_tool_use_id && b?.type !== "tool_use") continue;
         if (b?.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim()) saida.push({ tipo: "pensamento", texto: b.thinking.trim().slice(0, MAX_PENSAMENTO) });
         else if (b?.type === "text" && typeof b.text === "string") { ultimoTexto = b.text; textos.push(b.text); if (b.text.trim()) pendentes.push(b.text); }
         else if (b?.type === "tool_use" && typeof b.id === "string") {
@@ -96,9 +115,10 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
           const rotulo = rotuloDoClaude(b.name);
           // Sem frase própria, o nome da tool vai na frente do detalhe (como no agente, ops/agente/passos.mjs).
           const tool = String(b.name ?? "").replace(/[^\w.:-]/g, "").slice(0, 60);
-          const arg = detalheDe(b.name, b.input, cwd);
+          // WhatsApp pessoal: nem o pedido nem a conversa lida entram nos passos.
+          const arg = DO_WHATSAPP.test(String(b.name ?? "")) ? "" : detalheDe(b.name, b.input, cwd, modeloDoAjudante);
           const detalhe = rotulo === "Trabalhando" ? [tool, arg].filter(Boolean).join(" · ") : arg;
-          abertos.set(b.id, { rotulo, desde: agora() });
+          abertos.set(b.id, { rotulo, desde: agora(), nome: String(b.name ?? "") });
           saida.push({ tipo: "passo", fase: "inicio", id: b.id, tool, rotulo, detalhe });
         }
       }
@@ -108,7 +128,9 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
         const a = abertos.get(b.tool_use_id);
         if (!a) continue;
         abertos.delete(b.tool_use_id);
-        saida.push({ tipo: "passo", fase: "fim", id: b.tool_use_id, tool: "", rotulo: a.rotulo, ms: Math.max(0, agora() - a.desde), ok: b.is_error !== true, saida: saidaDe(b.content) });
+        const conteudo = DO_WHATSAPP.test(a.nome) ? "" : saidaDe(b.content);
+        const anotei = b.is_error !== true ? anoteiDaSaida(a.nome, conteudo) : null;
+        saida.push({ tipo: "passo", fase: "fim", id: b.tool_use_id, tool: "", rotulo: a.rotulo, ms: Math.max(0, agora() - a.desde), ok: b.is_error !== true, saida: conteudo, ...(anotei ? { anotei } : {}) });
       }
     } else if (e.type === "rate_limit_event") {
       const i = e.rate_limit_info;
@@ -123,12 +145,14 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
     } else if (e.type === "result") {
       final = e;
       if (e.api_error === "usage_limit_reached") limite ??= { tipo: null, voltaEm: null };
+      if (turnos) { const falas = pendentes.splice(0); saida.push({ tipo: "turno", texto: e.is_error === true ? "" : falas.at(-1) ?? "" }); }
     }
     return saida;
   }
-  // `texto` é o do `result`; se o fluxo morreu antes dele, a última fala do Claude.
+  // `texto` é o do `result`; se o fluxo morreu antes dele, a última fala do Claude. `gasto`: os tokens do processo inteiro, somados
+  // de todos os modelos do `modelUsage` do último `result` (o Claude Code o acumula no processo); null sem ele.
   function resultado() {
-    if (!final) return { texto: ultimoTexto, textos: [...textos], erro: null, sessao, custo: null, uso: null, completo: false, limite, janelas };
+    if (!final) return { texto: ultimoTexto, textos: [...textos], erro: null, sessao, custo: null, uso: null, gasto: null, completo: false, limite, janelas };
     // Sem `result` (ex.: --resume de sessão que não existe), o motivo vem em `errors[]`; o subtype sozinho não diz nada.
     const primeiroErro = Array.isArray(final.errors) ? final.errors.find((e) => typeof e === "string" && e.trim()) : null;
     const erro = final.is_error === true ? String(final.result || primeiroErro || final.subtype || "o Claude Code terminou com erro").slice(0, 500) : null;
@@ -140,7 +164,8 @@ export function criarFluxo({ agora = Date.now, cwd = "" } = {}) {
     const janela = janelasDeContexto.length ? Math.max(...janelasDeContexto) : 1_000_000;
     return {
       texto: typeof final.result === "string" ? final.result : ultimoTexto, textos: [...textos], erro, sessao: final.session_id ?? sessao, limite: erro ? limite : null, janelas,
-      custo: n(final.total_cost_usd), uso: { contexto, janela, cache: contexto && n(u.cache_read_input_tokens) !== null ? Math.min(1, u.cache_read_input_tokens / contexto) : null }, completo: true,
+      custo: n(final.total_cost_usd), uso: { contexto, janela, cache: contexto && n(u.cache_read_input_tokens) !== null ? Math.min(1, u.cache_read_input_tokens / contexto) : null },
+      gasto: gastoDe(final.modelUsage), completo: true,
     };
   }
   return { linha, resultado, sessao: () => sessao };

@@ -1,18 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { zstdCompressSync } from "node:zlib";
-import { FRASE_TETO_DIA, FRASE_TETO_TOOLS, TETOS_PADRAO, criarGuarda, diarioDe, diarioEmMemoria, diarioNoBanco, lerTetos, tetoDe, usoDoDia, validarTetos } from "./consumo.mjs";
+import { FRASE_TETO_DIA, FRASE_TETO_TOOLS, TETOS_PADRAO, criarGuarda, diarioDe, diarioEmMemoria, diarioNoBanco, estadoDoOpenClaw, lerTetos, tetoDe, usoDoDia, validarTetos } from "./consumo.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { diaDe } from "../comum/erros.mjs";
 import { PREAMBULO } from "../aprovacao/crons.mjs";
 import { lerErros } from "../comum/erros.mjs";
 import { arquivoPessoas, arquivoTetos } from "../comum/caminhos.mjs";
-import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 // 12h em São Paulo. Ontem às 23h de lá é 02h UTC do mesmo dia.
 const AGORA = Date.parse("2026-10-10T15:00:00Z");
@@ -192,6 +191,19 @@ test("entrada de agente (ana--financas) vale como a pessoa: teto do dia e de too
   assert.deepEqual(lerErros(r, { mes: "2026-10" }).map((e) => [e.pessoa, e.tipo]).sort(), [["ana", "teto-dia"], ["ana", "teto-tools"]]);
 });
 
+// Sonda do card 4 da esteira: o ajudante chega com o agentId de quem chamou e com um runId só dele.
+test("ajudante: o gasto cai na pessoa de quem chamou e cada ajudante tem o seu teto de tools", async () => {
+  const estado = estadoNovo();
+  const r = raiz(undefined, { padrao: { usdPorDia: 0.01, toolsPorTurno: 1 } });
+  banco(estado, "ana--financas", [["conversa", HOJE_CEDO, resposta({ custo: 0.004, run: "r1" })], ["ajudante", HOJE_CEDO + 1, resposta({ custo: 0.007, run: "r2" })]]);
+  const guarda = criarGuarda({ raiz: r, estado, agora: () => AGORA, maxIdadeMs: 0, diario: diarioEmMemoria() });
+  assert.equal((await guarda.antesDaResposta({ agentId: "ana--financas", corpo: "oi" })).reply.text, FRASE_TETO_DIA);
+  const chamar = (runId) => guarda.antesDaTool({ agentId: "ana--financas", runId });
+  assert.equal(chamar("r1"), undefined);
+  assert.equal(chamar("r2"), undefined, "o ajudante não gasta o teto de quem chamou");
+  assert.equal(chamar("r2").block, true);
+});
+
 test("o dono é contado e nunca bloqueado; perfil fora do registro passa", async () => {
   const estado = estadoNovo();
   const r = raiz(undefined, { padrao: { usdPorDia: 0.01 } });
@@ -261,9 +273,12 @@ test("tetos.json inválido não desliga a guarda: vale o padrão", () => {
   assert.equal(guarda.antesDaTool({ agentId: "ana", runId: "t1" }).block, true);
 });
 
-test("o tetos.json do repo é válido e o plugin aponta os ganchos que a guarda atende", () => {
+test("um tetos.json válido passa e o plugin aponta os ganchos que a guarda atende", (t) => {
   const aqui = new URL(".", import.meta.url);
-  assert.doesNotThrow(() => validarTetos(JSON.parse(readFileSync(join(raizDoWorkspace(), "config", "tetos.json"), "utf8"))));
+  // Arquivo próprio numa pasta temporária: o teste não lê o workspace de ninguém.
+  const pasta = mkdtempSync(join(tmpdir(), "tetos-")); t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  writeFileSync(join(pasta, "tetos.json"), JSON.stringify({}));
+  assert.doesNotThrow(() => validarTetos(JSON.parse(readFileSync(join(pasta, "tetos.json"), "utf8"))));
   const plugin = readFileSync(new URL("../agente/plugin/index.js", aqui), "utf8");
   for (const gancho of ["before_agent_reply", "before_tool_call", "agent_end", "before_prompt_build"]) assert.ok(plugin.includes(`"${gancho}"`), gancho);
   // O OpenClaw carrega o plugin com require(): import estático de ops/ quebraria a carga.
@@ -300,4 +315,11 @@ test("liberar mais: hoje soma ao teto só no dia; teto troca o diário de vez", 
   assert.equal(JSON.parse(readFileSync(arquivoTetos(raiz), "utf8")).pessoas.ana.usdPorDia, 2);
   assert.throws(() => liberarMais(raiz, "ana", { modo: "hoje", usd: -1 }, hoje));
   assert.throws(() => liberarMais(raiz, "ana", { modo: "outro", usd: 1 }, hoje));
+});
+
+test("estadoDoOpenClaw lê o perfil do cliente.json quando BRAIN_PERFIL falta", (t) => {
+  const ws = mkdtempSync(join(tmpdir(), "consumo-ws-")); t.after(() => rmSync(ws, { recursive: true, force: true }));
+  mkdirSync(join(ws, "config")); writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ perfil: "revy" }));
+  assert.equal(estadoDoOpenClaw({ BRAIN_WORKSPACE: ws }), join(homedir(), ".openclaw-revy"));
+  assert.equal(estadoDoOpenClaw({ BRAIN_WORKSPACE: ws, BRAIN_PERFIL: "x" }), join(homedir(), ".openclaw-x"));
 });

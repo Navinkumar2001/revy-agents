@@ -6,8 +6,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { aprovar, esperarLivre, expirar, filaDe, gravarDireto, gravarNaHora, ler, listar, mensagemDaProposta, nivelDaFonte, pendentes, precisaSim, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
+import { aprovar, aprovarNaConversa, esperarLivre, expirar, filaDe, gravarDireto, gravarNaHora, ler, listar, mensagemDaProposta, nivelDaFonte, pendentes, precisaSim, propor, proporArquivo, proporCron, proporEdicao, proporScript, proporSkill, rascunho, recusar, usarFila } from "./brain.mjs";
 import { filaEmMemoria } from "./fila.mjs";
+import { lerFato } from "./fatos.mjs";
 import { ligarRotina, versaoDaRotina } from "../aprovacao/rotinas.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarFila } from "./fila.mjs";
@@ -367,6 +368,136 @@ test("proporSkill não grava em Skills/ nem no SKILLS.md: cria pendência do tip
   assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
 });
 
+const COM_CONVERSA = { conversa: "agent:ana:explicit:c1", sessao: "c1" };
+
+test("proporSkill com conversa guarda conversa e sessao; sem elas a proposta não tem os campos", async () => {
+  const r = raiz();
+  const p = await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  assert.equal(p.conversa, "agent:ana:explicit:c1");
+  assert.equal(p.sessao, "c1");
+  const r2 = raiz();
+  const q = await proporSkill(r2, SKILL);
+  assert.equal(Object.hasOwn(q, "conversa"), false);
+  assert.equal(Object.hasOwn(q, "sessao"), false);
+});
+
+test("proporSkill com conversa: sessao ausente vira null (Telegram)", async () => {
+  const p = await proporSkill(raiz(), { ...SKILL, conversa: "agent:ana:telegram:1" });
+  assert.equal(p.sessao, null);
+});
+
+test("proporSkill: mesmo nome, pessoa e conversa troca a anterior sem sinal de recusa", async () => {
+  const r = raiz();
+  usarFila(r, filaEmMemoria());
+  const a = await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  const b = await proporSkill(r, { ...SKILL, ...COM_CONVERSA, agora: T0 + 1000 });
+  assert.notEqual(a.id, b.id);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [b.id]);
+  const velha = (await filaDe(r).daConversa({ conversa: COM_CONVERSA.conversa })).find((x) => x.id === a.id);
+  assert.equal(velha.estado, "substituida");
+  assert.equal(velha.motivo, "ajustada na conversa");
+  assert.equal(existsSync(join(r, "estado", "sinais.jsonl")), false);
+});
+
+function raizComAna() {
+  const r = raiz();
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: {}, chefe: { dono: true } }));
+  return r;
+}
+const memoriaDeAna = (r) => (existsSync(join(r, "privado/ana/MEMORY.md")) ? readFileSync(join(r, "privado/ana/MEMORY.md"), "utf8") : "");
+
+test("a dona recusando a própria proposta de skill da conversa anota na memória dela", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  const p = await proporSkill(r, { ...SKILL, pessoa: "chefe", conversa: "agent:chefe:explicit:c1", sessao: "c1" });
+  await recusar(r, p.id, { por: "chefe", motivo: "recusada na conversa", agora: T0 });
+  const m = readFileSync(join(r, "privado/chefe/MEMORY.md"), "utf8");
+  assert.match(m, /^- 2026-\d\d-\d\d: Não quer guardar como skill: enviar-orcamento \(pedido de orçamento de cliente\)$/m);
+  assert.equal(m.split("\n").filter((l) => l.startsWith("- ")).length, 1);
+});
+
+test("dono recusa a proposta da ana: a memória dela continua vazia", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  const p = await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  await recusar(r, p.id, { por: "chefe", agora: T0 });
+  assert.equal(memoriaDeAna(r), "");
+});
+
+test("quando terminado em via @x não vira metadado na linha anotada", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  const p = await proporSkill(r, { ...SKILL, pessoa: "chefe", quando: "via @chefe", conversa: "agent:chefe:explicit:c1", sessao: "c1" });
+  await recusar(r, p.id, { por: "chefe", agora: T0 });
+  const linha = readFileSync(join(r, "privado/chefe/MEMORY.md"), "utf8").split("\n").find((l) => l.includes("Não quer"));
+  const f = lerFato(linha);
+  assert.equal(f.autor, null);
+  assert.match(f.texto, /^Não quer guardar como skill: enviar-orcamento \(via @chefe\)\.?$/);
+});
+
+test("recusar skill sem conversa (sino, fila de hoje) não anota", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  const p = await proporSkill(r, SKILL);
+  await recusar(r, p.id, { por: "chefe", agora: T0 });
+  assert.equal(memoriaDeAna(r), "");
+});
+
+test("a troca por ajuste (substituida) não anota", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  await proporSkill(r, { ...SKILL, ...COM_CONVERSA, agora: T0 + 1000 });
+  assert.equal(memoriaDeAna(r), "");
+});
+
+test("recusar proposta que não é skill não anota; falha ao anotar não derruba a recusa", async () => {
+  const r = raizComAna();
+  usarFila(r, filaEmMemoria());
+  const l = await propor(r, { pessoa: "ana", caminho: "Spaces/acme/MEMORY.md", texto: "aceita reunião só à tarde", agora: T0 });
+  await recusar(r, l.id, { por: "ana", agora: T0 });
+  assert.equal(memoriaDeAna(r), "");
+  // Memória que é pasta: a anotação falha em silêncio e a recusa vale.
+  mkdirSync(join(r, "privado/chefe"), { recursive: true });
+  mkdirSync(join(r, "privado/chefe/MEMORY.md"));
+  const p = await proporSkill(r, { ...SKILL, pessoa: "chefe", conversa: "agent:chefe:explicit:c1", sessao: "c1" });
+  const res = await recusar(r, p.id, { por: "chefe", agora: T0 });
+  assert.equal(res.estado, "recusada");
+});
+
+test("proporSkill: ajuste que falha no contrato não perde a proposta anterior", async () => {
+  const r = raiz();
+  usarFila(r, filaEmMemoria());
+  const a = await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  await assert.rejects(proporSkill(r, { ...SKILL, ...COM_CONVERSA, casos: [] }), /casos vazios|contrato/);
+  // O insert da nova falha: a antiga continua pendente.
+  const real = filaDe(r);
+  usarFila(r, { ...real, inserir: async () => { throw new Error("banco caiu"); } });
+  await assert.rejects(proporSkill(r, { ...SKILL, ...COM_CONVERSA, agora: T0 + 5 }), /banco caiu/);
+  usarFila(r, real);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [a.id]);
+});
+
+test("proporSkill: mesmo nome com outra conversa ou outra pessoa continua recusando", async () => {
+  const r = raiz();
+  usarFila(r, filaEmMemoria());
+  await proporSkill(r, { ...SKILL, ...COM_CONVERSA });
+  await assert.rejects(proporSkill(r, { ...SKILL, conversa: "agent:ana:explicit:c2", sessao: "c2" }), /já há proposta pendente para a skill/);
+  await assert.rejects(proporSkill(r, { ...SKILL, pessoa: "bia", ...COM_CONVERSA }), /já há proposta pendente para a skill/);
+  await assert.rejects(proporSkill(r, SKILL), /já há proposta pendente para a skill/);
+});
+
+test("proporSkill: com conversa, proposta do dono nasce avisada; de colaborador, não", async () => {
+  const r = raiz({ [relativo.pessoas]: JSON.stringify({ gustavo: { dono: true }, ana: {} }) });
+  usarFila(r, filaEmMemoria());
+  const d = await proporSkill(r, { ...SKILL, pessoa: "gustavo", ...COM_CONVERSA });
+  assert.equal(d.avisadaEm, d.criadaEm);
+  const c = await proporSkill(r, { ...SKILL, nome: "outra-skill", conteudo: CONTEUDO_SKILL.replaceAll("enviar-orcamento", "outra-skill"), casos: CASOS_SKILL.map((c) => ({ ...c, espera: { ...c.espera, skill: "outra-skill" } })), ...COM_CONVERSA });
+  assert.equal(Object.hasOwn(c, "avisadaEm"), false);
+  const sem = await proporSkill(r, { ...SKILL, nome: "terceira-skill", pessoa: "gustavo", conteudo: CONTEUDO_SKILL.replaceAll("enviar-orcamento", "terceira-skill"), casos: CASOS_SKILL.map((c) => ({ ...c, espera: { ...c.espera, skill: "terceira-skill" } })) });
+  assert.equal(Object.hasOwn(sem, "avisadaEm"), false);
+});
+
 test("proporSkill recusa nome inválido, skill existente e pendência repetida", async () => {
   const r = raiz();
   for (const nome of ["", "Enviar", "1abc", "a b", "../x", "a/b", "-x", undefined]) {
@@ -421,6 +552,13 @@ test("o teto de pendências por pessoa conta linha e skill juntas", async () => 
   await assert.rejects(async () => proporSkill(r, { ...SKILL, nome: "outra-skill", conteudo: conteudoOutra, casos: casosOutra }), /pendentes demais/);
   await assert.rejects(async () => propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato 11", agora: T0 }), /pendentes demais/);
   await assert.doesNotReject(async () => proporSkill(r, { ...SKILL, pessoa: "bia", nome: "outra-skill", conteudo: conteudoOutra, casos: casosOutra }));
+});
+
+test("proporSkill do dono numa conversa com a fila cheia fala de aprovação dele, não de esperar o dono", async () => {
+  const r = raiz();
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
+  for (let i = 0; i < 10; i++) await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: `fato ${i}`, agora: T0 + i });
+  await assert.rejects(async () => proporSkill(r, { ...SKILL, ...COM_CONVERSA }), /você já tem 10 propostas esperando aprovação; aprove ou recuse alguma antes/);
 });
 
 test("proporSkill confere a vaga antes de gastar a revisão paga", async () => {
@@ -952,6 +1090,220 @@ test("aprovar cron cujo projeto sumiu falha e a proposta continua pendente", asy
 });
 
 // ---------------------------------------------------------------------------
+// Rotina por evento (gatilho, executor, entrega)
+// ---------------------------------------------------------------------------
+const GATILHO_REVIEW = { tipo: "github", alvo: "prs", consulta: "repo:AcmeLabs/repo-travado is:open review-requested:@me", semRascunho: true, semBot: true };
+const EXEC_REVIEW = { tipo: "claude-code", conta: "trabalho", repo: "AcmeLabs/repo-travado" };
+const EVENTO = { pessoa: "dono", gatilho: GATILHO_REVIEW, executor: EXEC_REVIEW, entrega: "review", pedido: "revisar a PR pedida", enviaPara: ["dono"], agora: T0 };
+
+function raizEvento(extra = {}) {
+  return raiz({
+    "config/cliente.json": JSON.stringify({ modulos: { rotinasEvento: true, contasClaude: true } }),
+    "config/contas-claude.json": JSON.stringify({ padrao: "pessoal", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] }),
+    "config/pessoas.json": JSON.stringify({ dono: { dono: true }, ana: {}, bia: {} }),
+    ...extra,
+  });
+}
+
+test("gatilho no lugar do horário; os dois juntos ou nenhum é erro", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, EVENTO);
+  assert.equal(p.tipo, "cron");
+  assert.equal("horario" in p, false);
+  assert.deepEqual(p.gatilho, GATILHO_REVIEW);
+  assert.deepEqual(p.executor, EXEC_REVIEW);
+  assert.equal(p.entrega, "review");
+  await assert.rejects(async () => proporCron(r, { ...EVENTO, horario: "0 8 * * 1-5" }), /horário e gatilho juntos/);
+  await assert.rejects(async () => proporCron(r, { pessoa: "dono", pedido: "sem quando", agora: T0 }), /horário inválido/);
+  assert.equal((await pendentes(r)).length, 1);
+});
+
+test("módulo rotinasEvento desligado recusa gatilho e executor com frase clara", async () => {
+  const r = raiz();
+  await assert.rejects(async () => proporCron(r, EVENTO), /rotina por evento não está ligada nesta instalação/);
+  await assert.rejects(async () => proporCron(r, { ...CRON, executor: EXEC_REVIEW }), /rotina por evento não está ligada nesta instalação/);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("claude-code proposto por quem não é dono é recusado", async () => {
+  const r = raizEvento();
+  await assert.rejects(async () => proporCron(r, { ...EVENTO, pessoa: "ana" }), /só o dono/);
+  assert.deepEqual(await pendentes(r), []);
+  const p = await proporCron(r, { ...EVENTO, pessoa: "dono" });
+  assert.equal(p.executor.tipo, "claude-code");
+});
+
+test("campo desconhecido ou inválido no gatilho, executor ou entrega recusa a proposta inteira", async () => {
+  const r = raizEvento();
+  const ruins = [
+    [{ ...EVENTO, campo: "x" }, /campo desconhecido/],
+    [{ ...EVENTO, gatilho: { ...GATILHO_REVIEW, extra: true } }, /não existe/],
+    [{ ...EVENTO, executor: { ...EXEC_REVIEW, extra: true } }, /extra/],
+    [{ ...EVENTO, gatilho: { ...GATILHO_REVIEW, semRascunho: "sim" } }, /semRascunho/],
+    [{ ...EVENTO, entrega: "review", gatilho: { tipo: "github", alvo: "issues", consulta: "repo:a/b is:open" } }, /entrega review/],
+    [{ ...EVENTO, entrega: "review", executor: { tipo: "agente" } }, /entrega review/],
+    [{ ...EVENTO, entrega: "outra" }, /entrega/],
+    [{ ...CRON, executor: EXEC_REVIEW }, /só valem para rotina por evento/],
+    [{ ...CRON, entrega: "review" }, /só valem para rotina por evento/],
+  ];
+  for (const [args, erro] of ruins) await assert.rejects(async () => proporCron(r, args), erro, JSON.stringify(args));
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("proporCron recusa segredo no gatilho e no executor", async () => {
+  const r = raizEvento();
+  await assert.rejects(async () => proporCron(r, { ...EVENTO, gatilho: { ...GATILHO_REVIEW, consulta: `repo:a/b ${TOKEN_FALSO}` } }), /parece conter segredo/);
+  await assert.rejects(async () => proporCron(r, { ...EVENTO, executor: { ...EXEC_REVIEW, repo: `AcmeLabs/${TOKEN_FALSO}` } }), /parece conter segredo/);
+  await assert.rejects(async () => proporCron(r, { ...EVENTO, pedido: `use ${TOKEN_FALSO}` }), /parece conter segredo/);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("aprovar grava gatilho, executor e entrega, sem horario, com a versão do evento", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, EVENTO);
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 5 });
+  const [entrada] = JSON.parse(readFileSync(arquivoCrons(r), "utf8"));
+  assert.equal("horario" in entrada, false);
+  assert.deepEqual(entrada.gatilho, GATILHO_REVIEW);
+  assert.deepEqual(entrada.executor, EXEC_REVIEW);
+  assert.equal(entrada.entrega, "review");
+  assert.equal(entrada.versao, versaoDaRotina(entrada));
+  assert.equal(entrada.versao, versaoDaRotina({ gatilho: GATILHO_REVIEW, executor: EXEC_REVIEW, entrega: "review", pedido: EVENTO.pedido, enviaPara: EVENTO.enviaPara }));
+  assert.equal(entrada.aprovadoPor, "dono");
+});
+
+test("rotina de evento sem executor grava o executor agente normalizado", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, { ...EVENTO, executor: undefined, entrega: undefined });
+  assert.deepEqual(p.executor, { tipo: "agente" });
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 5 });
+  const [entrada] = JSON.parse(readFileSync(arquivoCrons(r), "utf8"));
+  assert.deepEqual(entrada.executor, { tipo: "agente" });
+  assert.equal(entrada.entrega, null);
+  assert.equal(entrada.versao, versaoDaRotina(entrada));
+});
+
+test("módulo desligado depois de propor recusa aprovar a rotina de evento", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, EVENTO);
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
+  await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 + 5 }), /rotina por evento não está ligada nesta instalação/);
+  assert.equal(filaDe(r).linhas.get(p.id).estado, "pendente");
+  assert.equal(existsSync(arquivoCrons(r)), false);
+});
+
+test("aprovar rotina de evento com gatilho inválido na fila recusa inteira e não grava", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, EVENTO);
+  filaDe(r).linhas.get(p.id).gatilho = { ...GATILHO_REVIEW, extra: true };
+  await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 + 5 }), /não existe/);
+  assert.equal(filaDe(r).linhas.get(p.id).estado, "pendente");
+  assert.equal(existsSync(arquivoCrons(r)), false);
+});
+
+// Fila adulterada: a revalidação do "sim" tem de recusar, deixar pendente e não criar crons.json.
+async function adulterada(r, ajusta, esperado, base = EVENTO) {
+  const p = await proporCron(r, base);
+  ajusta(filaDe(r).linhas.get(p.id));
+  await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 + 5 }), esperado);
+  assert.equal(filaDe(r).linhas.get(p.id).estado, "pendente");
+  assert.equal(existsSync(arquivoCrons(r)), false);
+}
+
+test("revalida no sim: dono do claude-code trocado", async () => {
+  // Gatilho Composio (não github), para o único motivo da recusa ser o dono do claude-code.
+  const composio = { tipo: "composio", toolkit: "GMAIL", tool: "GMAIL_FETCH_EMAILS", args: { max: 5 }, lista: "mensagens", campoId: "id", resumo: ["assunto"], conta: "ca_dono" };
+  await adulterada(raizEvento(), (l) => { l.pessoa = "ana"; }, /só o dono/, { ...EVENTO, gatilho: composio, entrega: undefined });
+});
+
+test("revalida no sim: segredo no pedido do gatilho", async () => {
+  await adulterada(raizEvento(), (l) => { l.gatilho = { ...GATILHO_REVIEW, consulta: `is:open ${TOKEN_FALSO}` }; }, /segredo/);
+});
+
+test("revalida no sim: entrega inválida", async () => {
+  await adulterada(raizEvento(), (l) => { l.executor = { tipo: "agente" }; }, /entrega review/);
+});
+
+test("revalida no sim: gatilho inválido", async () => {
+  await adulterada(raizEvento(), (l) => { l.gatilho = { ...GATILHO_REVIEW, alvo: "nada" }; }, /alvo do gatilho/);
+});
+
+test("revalida no sim: gatilho gravado sai normalizado", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, EVENTO);
+  filaDe(r).linhas.get(p.id).gatilho = { ...GATILHO_REVIEW, semRascunho: false };
+  await aprovar(r, p.id, { por: "dono", agora: T0 + 5 });
+  const [entrada] = JSON.parse(readFileSync(arquivoCrons(r), "utf8"));
+  assert.equal("semRascunho" in entrada.gatilho, false);
+});
+
+test("revalida no sim: horário e gatilho juntos", async () => {
+  await adulterada(raizEvento(), (l) => { l.horario = "0 8 * * 1-5"; }, /horário e gatilho juntos/);
+});
+
+test("gatilho github de quem não é dono é recusado ao propor e ao aprovar", async () => {
+  const r = raizEvento();
+  const ana = { pessoa: "ana", gatilho: { tipo: "github", alvo: "prs", consulta: "org:AcmeLabs is:private is:open" }, pedido: "olhar PRs", agora: T0 };
+  await assert.rejects(async () => proporCron(r, ana), /só o dono/);
+  assert.deepEqual(await pendentes(r), []);
+  // Fila adulterada: proposta do dono trocada para ana, "sim" recusa e segue pendente.
+  const p = await proporCron(r, { ...ana, pessoa: "dono" });
+  filaDe(r).linhas.get(p.id).pessoa = "ana";
+  await assert.rejects(async () => aprovar(r, p.id, { por: "dono", agora: T0 + 5 }), /só o dono/);
+  assert.equal(filaDe(r).linhas.get(p.id).estado, "pendente");
+  assert.equal(existsSync(arquivoCrons(r)), false);
+});
+
+test("o rascunho do gatilho github avisa que a leitura usa o login do servidor", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, EVENTO);
+  assert.match(rascunho(p), /login do GitHub do servidor/);
+});
+
+test("URL com credencial nos args da Composio é recusada", async () => {
+  const r = raizEvento();
+  const composio = { tipo: "composio", toolkit: "GMAIL", tool: "GMAIL_FETCH_EMAILS", args: { url: "https://u:senhaSecreta1@x.com" }, lista: "mensagens", campoId: "id", resumo: ["assunto"], conta: "ca_dono" };
+  await assert.rejects(async () => proporCron(r, { pessoa: "dono", gatilho: composio, pedido: "ler", agora: T0 }), /segredo/);
+  assert.deepEqual(await pendentes(r), []);
+});
+
+test("o erro de campo desconhecido não repete a chave que contém segredo", async () => {
+  const r = raizEvento();
+  let msg = "";
+  try { await proporCron(r, { ...EVENTO, gatilho: { ...GATILHO_REVIEW, [TOKEN_FALSO]: 1 } }); } catch (e) { msg = e.message; }
+  assert.match(msg, /campo/);
+  assert.ok(!msg.includes(TOKEN_FALSO), msg);
+});
+
+test("mudar a rotina (muda) preserva ligada=false e troca o gatilho", async () => {
+  const r = raizEvento();
+  const velha = await proporCron(r, EVENTO);
+  await aprovar(r, velha.id, { por: "dono", agora: T0 + 5 });
+  ligarRotina(r, velha.id, false);
+  const outro = { tipo: "github", alvo: "prs", consulta: "repo:AcmeLabs/repo-travado is:open review-requested:@me", semBot: true };
+  const nova = await proporCron(r, { ...EVENTO, id: velha.id, gatilho: outro, agora: T0 + 10 });
+  assert.match(rascunho(nova), new RegExp(`pede para mudar a rotina ${velha.id}`));
+  await aprovar(r, nova.id, { por: "dono", agora: T0 + 20 });
+  const lista = JSON.parse(readFileSync(arquivoCrons(r), "utf8"));
+  assert.equal(lista.length, 1);
+  assert.equal(lista[0].id, velha.id);
+  assert.equal(lista[0].ligada, false);
+  assert.deepEqual(lista[0].gatilho, outro);
+  assert.equal(lista[0].versao, versaoDaRotina(lista[0]));
+});
+
+test("rascunho diz o que dispara, quem executa e o que pode fazer", async () => {
+  const r = raizEvento();
+  const p = await proporCron(r, EVENTO);
+  const texto = rascunho(p);
+  assert.match(texto, /Dispara: Quando pedirem seu review numa PR de AcmeLabs\/repo-travado \(sem rascunho e sem bot\)/);
+  assert.match(texto, /Quem faz: Claude Code, conta trabalho, repo AcmeLabs\/repo-travado/);
+  assert.match(texto, /Pode: ler a PR e deixar um review pendente; enviar só com o seu manda/);
+  assert.doesNotMatch(texto, /Cron:/);
+  assert.doesNotMatch(texto, /ghp_/);
+});
+
+// ---------------------------------------------------------------------------
 // O servidor MCP de verdade, por stdio
 // ---------------------------------------------------------------------------
 // Raiz com a fila no Postgres de teste: o MCP, em outro processo, grava no mesmo schema que o teste lê.
@@ -997,7 +1349,7 @@ test("MCP: lista as tools, lê, lista e propõe com a pessoa do ambiente", { ski
   try {
     await s.pedir("initialize", { protocolVersion: "2025-06-18" });
     const { result } = await s.pedir("tools/list");
-    assert.deepEqual(result.tools.map((t) => t.name).sort(), ["anotar_log", "buscar", "crons", "gerar_arquivo", "ler", "ler_documento", "listar", "propor", "propor_arquivo", "propor_cron", "propor_edicao", "propor_script", "propor_skill", "prospeccao_estado", "prospeccao_parar", "prospeccao_pedir", "prospeccao_respostas", "registrar_falha", "rodar"]);
+    assert.deepEqual(result.tools.map((t) => t.name).sort(), ["anotar_log", "aprender", "buscar", "crons", "design_do_exemplo", "gerar_arquivo", "guardar_design", "ler", "ler_documento", "listar", "propor", "propor_arquivo", "propor_cron", "propor_edicao", "propor_script", "propor_skill", "prospeccao_estado", "prospeccao_parar", "prospeccao_pedir", "prospeccao_respostas", "registrar_falha", "rodar"]);
     for (const t of result.tools) {
       assert.deepEqual(Object.keys(t.inputSchema.properties).filter((k) => /pessoa|user|autor|quem/i.test(k)), [], t.name);
     }
@@ -1073,6 +1425,79 @@ test("MCP: propor_cron cria a pendência com a pessoa do ambiente e não agenda 
     const ruim = await s.chamar("propor_cron", { horario: "amanhã", pedido: "x" });
     assert.equal(ruim.erro, true);
     assert.match(ruim.texto, /horário inválido/);
+  } finally {
+    s.fechar();
+  }
+});
+
+test("MCP: propor_cron do dono com gatilho vai para a fila e não agenda nada", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: { rotinasEvento: true, contasClaude: true } }));
+  writeFileSync(join(r, "config", "contas-claude.json"), JSON.stringify({ padrao: "pessoal", contas: [{ nome: "pessoal" }, { nome: "trabalho" }] }));
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ dono: { dono: true } }));
+  const s = servidor(r, "dono", env);
+  try {
+    await s.pedir("initialize", {});
+    const { result } = await s.pedir("tools/list");
+    const tool = result.tools.find((t) => t.name === "propor_cron");
+    assert.deepEqual(tool.inputSchema.required.sort(), ["pedido"]);
+    assert.equal(tool.inputSchema.properties.horario.type, "string");
+    assert.equal(tool.inputSchema.properties.gatilho.type, "object");
+    assert.equal(tool.inputSchema.properties.executor.type, "object");
+    assert.equal(tool.inputSchema.properties.entrega.type, "string");
+    assert.match(tool.inputSchema.properties.gatilho.description, /review-requested:@me/);
+    const res = await s.chamar("propor_cron", { pedido: EVENTO.pedido, enviaPara: ["dono"], gatilho: GATILHO_REVIEW, executor: EXEC_REVIEW, entrega: "review" });
+    assert.equal(res.erro, false, res.texto);
+    assert.match(res.texto, /^Proposta \S+ enviada para aprovação no painel\. Nada foi agendado ainda\. Depois do sim, em até 1 min eu leio a fonte; se já houver itens esperando, pergunto no Telegram se rodo neles também\.$/);
+    // Sonda 8: claude-code vindo da sessão do dono fica pendente, sem crons.json e sem aprovadoPor.
+    assert.equal(existsSync(arquivoCrons(r)), false);
+    const pend = await pendentes(r);
+    assert.equal(pend.length, 1);
+    assert.deepEqual(pend[0].executor, EXEC_REVIEW);
+    assert.equal(pend[0].aprovadoPor, undefined);
+    assert.equal(pend[0].estado, "pendente");
+    assert.doesNotMatch(res.texto, /ghp_|token|segredo/i);
+    // O dono aplica pelo caminho de aprovação, lendo o rascunho.
+    await aprovar(r, pend[0].id, { por: "dono", agora: T0 + 5 });
+    const lista = JSON.parse(readFileSync(arquivoCrons(r), "utf8"));
+    assert.deepEqual(lista[0].gatilho, GATILHO_REVIEW);
+    assert.equal(lista[0].entrega, "review");
+  } finally {
+    s.fechar();
+  }
+});
+
+test("MCP com rotinasEvento desligado: horário e tool crons saem como antes, sem gatilho nem CONTEXTO", async () => {
+  const r = raiz();
+  const s = servidor(r, "ana");
+  try {
+    await s.pedir("initialize", {});
+    const antes = (await s.pedir("tools/list")).result.tools;
+    const cron = antes.find((t) => t.name === "propor_cron");
+    const crons = antes.find((t) => t.name === "crons");
+    assert.equal(cron.inputSchema.properties.horario.description, 'os 5 campos do cron separados por espaço, por exemplo "0 8 * * 1-5"');
+    assert.equal(crons.description, "Lista as tarefas agendadas (crons) ativas que você mesmo pediu: id, horário, pedido, quem recebe e a última execução. Mostra só os seus, nunca os de outra pessoa.");
+    assert.deepEqual(cron.inputSchema.required, ["horario", "pedido"]);
+    assert.equal("gatilho" in cron.inputSchema.properties, false);
+    writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: { rotinasEvento: true } }));
+    const depois = (await s.pedir("tools/list")).result.tools;
+    assert.match(depois.find((t) => t.name === "propor_cron").inputSchema.properties.horario.description, /não use junto com gatilho/);
+    assert.match(depois.find((t) => t.name === "crons").description, /CONTEXTO/);
+  } finally {
+    s.fechar();
+  }
+});
+
+test("MCP: com o módulo desligado, gatilho dá a frase clara e não 'falta horario'", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ dono: { dono: true } }));
+  const s = servidor(r, "dono", env);
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("propor_cron", { pedido: "x", gatilho: GATILHO_REVIEW });
+    assert.equal(res.erro, true);
+    assert.match(res.texto, /rotina por evento não está ligada nesta instalação/);
+    assert.doesNotMatch(res.texto, /falta "horario"/);
   } finally {
     s.fechar();
   }
@@ -1780,6 +2205,178 @@ test("MCP dono: propor_skill reprovada no gate não grava e devolve o erro; apro
   } finally { s.fechar(); }
 });
 
+// Skill proposta numa conversa (módulo guardarSkill): fica pendente, também para o dono; só vale com o módulo ligado,
+// com uma conversa da própria pessoa e uma sessão em formato de uuid.
+const SESSAO_UUID = "11111111-2222-3333-4444-555555555555";
+const ligarGuardarSkill = (r) => writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: { guardarSkill: true } }));
+const skillDe = (extra) => ({ nome: "enviar-orcamento", quando: "pedido de orçamento", conteudo: CONTEUDO_SKILL, casos: CASOS_SKILL, ...extra });
+
+test("MCP guardarSkill: colaborador na conversa dele deixa pendente com a conversa; dono também, sem gravar nada", { skip: semBanco }, async (t) => {
+  for (const dono of [false, true]) {
+    const { r, env } = await raizComBanco(t);
+    ligarGuardarSkill(r);
+    if (dono) soDono(r);
+    const s = servidor(r, "ana", env);
+    try {
+      await s.pedir("initialize", {});
+      const res = await s.chamar("propor_skill", skillDe({ conversa: `agent:ana:explicit:${SESSAO_UUID}`, sessao: SESSAO_UUID }));
+      assert.equal(res.erro, false, res.texto);
+      assert.match(res.texto, dono ? /aprovar aqui na conversa.*Nada foi gravado/s : /enviada ao dono.*Nada foi gravado/s);
+      const [p] = await pendentes(r);
+      assert.equal(p.tipo, "skill");
+      assert.equal(p.conversa, `agent:ana:explicit:${SESSAO_UUID}`);
+      assert.equal(p.sessao, SESSAO_UUID);
+      assert.equal(existsSync(join(r, "Skills/enviar-orcamento")), false);
+      if (dono) assert.ok(p.avisadaEm, "o dono vê na conversa: sem push");
+    } finally { s.fechar(); }
+  }
+});
+
+test("MCP guardarSkill: conversa de outra pessoa, mal formada, sessão fora do formato ou módulo desligado seguem o caminho de sempre", { skip: semBanco }, async (t) => {
+  const casos = [
+    ["conversa de outra pessoa", true, { conversa: "agent:bia:explicit:c1", sessao: SESSAO_UUID }],
+    ["entrada de outra pessoa", true, { conversa: "agent:bia--x:telegram:direct:9", sessao: null }],
+    ["WhatsApp", true, { conversa: "agent:ana:whatsapp:direct:+5551999999999" }],
+    ["conversa que não é texto", true, { conversa: { x: 1 } }],
+    ["conversa enorme", true, { conversa: `agent:ana:explicit:${"a".repeat(300)}` }],
+    ["sessão fora do formato", true, { conversa: "agent:ana:explicit:c1", sessao: "c1" }],
+    ["sessão que não é texto", true, { conversa: "agent:ana:explicit:c1", sessao: 7 }],
+    ["sessão diferente do id da chave do painel", true, { conversa: "agent:ana:explicit:c1", sessao: SESSAO_UUID }],
+    ["módulo desligado", false, { conversa: `agent:ana:explicit:${SESSAO_UUID}`, sessao: SESSAO_UUID }],
+  ];
+  for (const [nome, ligado, extra] of casos) {
+    const { r, env } = await raizComBanco(t);
+    if (ligado) ligarGuardarSkill(r);
+    const s = servidor(r, "ana", env);
+    try {
+      await s.pedir("initialize", {});
+      const res = await s.chamar("propor_skill", skillDe(extra));
+      assert.equal(res.erro, false, `${nome}: ${res.texto}`);
+      assert.match(res.texto, /^Proposta \S+ enviada para aprovação/, nome);
+      const [p] = await pendentes(r);
+      assert.equal(p.conversa, undefined, nome);
+      assert.equal(p.sessao, undefined, nome);
+    } finally { s.fechar(); }
+  }
+});
+
+test("MCP guardarSkill: dono com conversa de outra pessoa grava direto, como hoje", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  ligarGuardarSkill(r);
+  soDono(r);
+  repoGit(r);
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("propor_skill", skillDe({ conversa: "agent:bia:explicit:c1", sessao: SESSAO_UUID }));
+    assert.equal(res.erro, false, res.texto);
+    assert.match(res.texto, /^Skill enviar-orcamento gravada/);
+    assert.equal((await pendentes(r)).length, 0);
+  } finally { s.fechar(); }
+});
+
+// recusou_skill: o "não" à oferta de guardar como skill. Só existe com o módulo ligado; descarta só as skills pendentes
+// desta conversa e desta pessoa; conversa e sessão vêm do plugin.
+const memoriaDe = (r, p) => (existsSync(join(r, "privado", p, "MEMORY.md")) ? readFileSync(join(r, "privado", p, "MEMORY.md"), "utf8") : "");
+const CONV_ANA = `agent:ana:explicit:${SESSAO_UUID}`;
+const skillCom = (nome, extra) => ({ pessoa: "ana", quando: "pedido", chamarModelo: aprova, ...extra, nome, conteudo: CONTEUDO_SKILL.replaceAll("enviar-orcamento", nome), casos: JSON.parse(JSON.stringify(CASOS_SKILL).replaceAll("enviar-orcamento", nome)) });
+
+test("MCP recusou_skill: some da lista e recusa a chamada com o módulo desligado; ligado, aparece sem campo de conversa", { skip: semBanco }, async (t) => {
+  const off = await raizComBanco(t);
+  const s0 = servidor(off.r, "ana", off.env);
+  try {
+    await s0.pedir("initialize", {});
+    assert.equal((await s0.pedir("tools/list")).result.tools.some((x) => x.name === "recusou_skill"), false);
+    const res = await s0.chamar("recusou_skill", { tarefa: "fechar o mês", conversa: CONV_ANA, sessao: SESSAO_UUID });
+    assert.equal(res.erro, true);
+    assert.equal(memoriaDe(off.r, "ana"), "");
+  } finally { s0.fechar(); }
+  const on = await raizComBanco(t);
+  ligarGuardarSkill(on.r);
+  const s1 = servidor(on.r, "ana", on.env);
+  try {
+    await s1.pedir("initialize", {});
+    const tool = (await s1.pedir("tools/list")).result.tools.find((x) => x.name === "recusou_skill");
+    assert.ok(tool);
+    assert.deepEqual(tool.inputSchema.required, ["tarefa"]);
+    assert.deepEqual(Object.keys(tool.inputSchema.properties), ["tarefa"]);
+  } finally { s1.fechar(); }
+});
+
+test("MCP recusou_skill: anota na memória da pessoa sem parênteses e não mexe em nenhuma proposta", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  ligarGuardarSkill(r);
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: {}, bia: {}, chefe: { dono: true } }));
+  const minha = await proporSkill(r, skillCom("enviar-orcamento", { pessoa: "ana", conversa: CONV_ANA, sessao: SESSAO_UUID }));
+  const telegram = await proporSkill(r, skillCom("outra-skill", { pessoa: "ana", conversa: "agent:ana:telegram:direct:5" }));
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("recusou_skill", { tarefa: "fechar o mês (do cliente).", conversa: CONV_ANA, sessao: SESSAO_UUID });
+    assert.equal(res.erro, false, res.texto);
+    assert.equal(res.texto, "Anotei que você não quer skill para: fechar o mês do cliente.");
+    assert.match(memoriaDe(r, "ana"), /Não quer guardar como skill: fechar o mês do cliente/);
+    assert.equal(memoriaDe(r, "bia"), "");
+    const todas = [...(await filaDe(r).daConversa({ conversa: CONV_ANA, sessao: SESSAO_UUID })), ...(await filaDe(r).daConversa({ conversa: "agent:ana:telegram:direct:5" }))];
+    assert.equal(todas.find((p) => p.id === minha.id).estado, "pendente");
+    assert.equal(todas.find((p) => p.id === telegram.id).estado, "pendente");
+  } finally { s.fechar(); }
+});
+
+test("MCP recusou_skill: sem conversa válida (ausente, de outra pessoa, mal formada, sessão errada) devolve erro e não grava", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  ligarGuardarSkill(r);
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: {}, bia: {}, chefe: { dono: true } }));
+  const deAna = await proporSkill(r, skillCom("enviar-orcamento", { pessoa: "ana", conversa: CONV_ANA, sessao: SESSAO_UUID }));
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    for (const extra of [{}, { conversa: null }, { conversa: "agent:bia:explicit:c9", sessao: "c9" }, { conversa: { x: 1 } }, { conversa: CONV_ANA, sessao: "outra" }, { conversa: CONV_ANA, sessao: "11111111-2222-3333-4444-666666666666" }, { conversa: `agent:ana:explicit:${"a".repeat(300)}` }]) {
+      const res = await s.chamar("recusou_skill", { tarefa: "tarefa x", ...extra });
+      assert.equal(res.erro, true, JSON.stringify(extra));
+    }
+    assert.equal(memoriaDe(r, "ana"), "");
+    assert.equal(memoriaDe(r, "bia"), "");
+    assert.equal((await filaDe(r).daConversa({ conversa: CONV_ANA, sessao: SESSAO_UUID })).find((p) => p.id === deAna.id).estado, "pendente");
+  } finally { s.fechar(); }
+});
+
+test("MCP recusou_skill: recusa recente pelo recusar não duplica; recusa antiga no mesmo chat do Telegram não impede a linha", { skip: semBanco }, async (t) => {
+  const TG = "agent:ana:telegram:direct:5";
+  for (const [nome, atras, linhas] of [["recente", 0, 1], ["antiga", 2 * 3600e3, 2]]) {
+    const { r, env } = await raizComBanco(t);
+    ligarGuardarSkill(r);
+    writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
+    const p = await proporSkill(r, skillCom("enviar-orcamento", { pessoa: "ana", conversa: TG }));
+    await recusar(r, p.id, { por: "ana", motivo: "recusada na conversa", agora: Date.now() - atras });
+    assert.match(memoriaDe(r, "ana"), /Não quer guardar como skill: enviar-orcamento \(pedido\)/, nome);
+    const s = servidor(r, "ana", env);
+    try {
+      await s.pedir("initialize", {});
+      const res = await s.chamar("recusou_skill", { tarefa: "orçamento de cliente", conversa: TG });
+      assert.equal(res.erro, false, res.texto);
+      assert.equal(memoriaDe(r, "ana").split("\n").filter((l) => l.includes("Não quer guardar como skill")).length, linhas, nome);
+    } finally { s.fechar(); }
+  }
+});
+
+test("recusar pelo botão do cartão (motivo da conversa, painel) anota uma linha só, e a tool depois dele não duplica", { skip: semBanco }, async (t) => {
+  const { r, env } = await raizComBanco(t);
+  ligarGuardarSkill(r);
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ ana: { dono: true } }));
+  const p = await proporSkill(r, skillCom("enviar-orcamento", { pessoa: "ana", conversa: CONV_ANA, sessao: SESSAO_UUID }));
+  await recusar(r, p.id, { por: "ana", motivo: "recusada na conversa" });
+  const linhas = () => memoriaDe(r, "ana").split("\n").filter((l) => l.includes("Não quer guardar como skill"));
+  assert.equal(linhas().length, 1);
+  const s = servidor(r, "ana", env);
+  try {
+    await s.pedir("initialize", {});
+    const res = await s.chamar("recusou_skill", { tarefa: "orçamento de cliente", conversa: CONV_ANA, sessao: SESSAO_UUID });
+    assert.equal(res.erro, false, res.texto);
+    assert.equal(linhas().length, 1);
+  } finally { s.fechar(); }
+});
+
 test("MCP dono: propor_cron agenda na hora, sem ação com efeito liberada", { skip: semBanco }, async (t) => {
   const { r, env } = await raizComBanco(t);
   soDono(r);
@@ -2315,4 +2912,80 @@ test("peça 8: nome de skill do motor visível é recusado no propor_skill; desl
 test("peça 8: script em skill do motor pede a edição antes", async (t) => {
   const r = raiz(); motorDeSkills(t, r);
   await assert.rejects(() => proporScript(r, { pessoa: "ana", skill: "lint", acao: "contar", nivel: 1, codigo: "x", casos: "[]" }), /vem do motor: proponha antes uma edição de Skills\/lint\/SKILL\.md/);
+});
+
+test("proporCron e o sim recusam acoes com o executor claude-code", async () => {
+  const r = raizEvento();
+  await assert.rejects(async () => proporCron(r, { ...EVENTO, acoes: ["composio__GMAIL_SEND_EMAIL"] }), /acoes não valem com o executor Claude Code/);
+  assert.deepEqual(await pendentes(r), []);
+  await adulterada(r, (l) => { l.acoes = ["composio__GMAIL_SEND_EMAIL"]; }, /acoes não valem com o executor Claude Code/);
+});
+
+test("proporCron recusa URL com token ou só senha antes do @", async () => {
+  const r = raizEvento();
+  const composio = (url) => ({ tipo: "composio", toolkit: "GMAIL", tool: "GMAIL_FETCH_EMAILS", args: { url }, lista: "mensagens", campoId: "id", resumo: ["assunto"], conta: "ca_dono" });
+  for (const url of ["https://token@host.com", "https://:senha@host.com"]) {
+    await assert.rejects(async () => proporCron(r, { pessoa: "dono", gatilho: composio(url), pedido: "ler", agora: T0 }), /segredo/, url);
+  }
+});
+
+// Aprovação da skill na conversa (módulo guardarSkill): só o dono, só a proposta desta conversa.
+const CONV_DONO = { conversa: "agent:gustavo:telegram:direct:555", sessao: null };
+async function skillPendenteDoDono(extra = {}) {
+  const r = raiz({ [relativo.pessoas]: JSON.stringify({ gustavo: { dono: true }, ana: {} }) });
+  usarFila(r, filaEmMemoria());
+  const p = await proporSkill(r, { ...SKILL, pessoa: "gustavo", ...CONV_DONO, ...extra });
+  return { r, p };
+}
+
+test("aprovarNaConversa: o dono aprova a skill da própria conversa; grava, indexa e commita só o que mexeu", async () => {
+  const { r, p } = await skillPendenteDoDono(); const c = commits();
+  const f = await aprovarNaConversa(r, p.id, { por: "gustavo", conversa: CONV_DONO.conversa, agora: T0, sincronizar: c.sincronizar });
+  assert.equal(f.estado, "aprovada");
+  assert.equal(f.commit, "feito");
+  assert.ok(existsSync(join(r, "Skills/enviar-orcamento/SKILL.md")));
+  assert.match(readFileSync(join(r, "SKILLS.md"), "utf8"), /enviar-orcamento/);
+  assert.equal(c.chamadas.length, 1);
+  assert.equal(c.chamadas[0].mensagem, "Add skill enviar-orcamento");
+  assert.deepEqual(c.chamadas[0].apenas, f.mexidos);
+  assert.equal((await pendentes(r)).length, 0);
+});
+
+test("aprovarNaConversa: outra conversa, colaborador, tipo errado e proposta já aprovada são recusados sem gravar", async () => {
+  const { r, p } = await skillPendenteDoDono(); const c = commits();
+  const base = { agora: T0, sincronizar: c.sincronizar };
+  await assert.rejects(aprovarNaConversa(r, p.id, { por: "gustavo", conversa: "agent:gustavo:telegram:direct:999", ...base }), /não é desta conversa/);
+  await assert.rejects(aprovarNaConversa(r, p.id, { por: "gustavo", ...base }), /não é desta conversa/);
+  await assert.rejects(aprovarNaConversa(r, p.id, { por: "ana", conversa: CONV_DONO.conversa, ...base }), /só o dono/);
+  assert.equal(existsSync(join(r, "Skills/enviar-orcamento")), false);
+  assert.equal(c.chamadas.length, 0);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
+  const linha = await propor(r, { pessoa: "ana", caminho: "MEMORY.md", texto: "fato novo", agora: T0 });
+  await assert.rejects(aprovarNaConversa(r, linha.id, { por: "gustavo", conversa: CONV_DONO.conversa, ...base }), /só vale para skill/);
+  await aprovarNaConversa(r, p.id, { por: "gustavo", conversa: CONV_DONO.conversa, ...base });
+  await assert.rejects(aprovarNaConversa(r, p.id, { por: "gustavo", conversa: CONV_DONO.conversa, ...base }), /não está pendente/);
+});
+
+test("aprovarNaConversa: skill que já existe na hora de aplicar rejeita e a proposta continua pendente", async () => {
+  const { r, p } = await skillPendenteDoDono(); const c = commits();
+  // alguém criou a skill no meio do caminho: aplicar falha
+  mkdirSync(join(r, "Skills/enviar-orcamento"), { recursive: true });
+  writeFileSync(join(r, "Skills/enviar-orcamento/SKILL.md"), "x");
+  await assert.rejects(aprovarNaConversa(r, p.id, { por: "gustavo", conversa: CONV_DONO.conversa, agora: T0, sincronizar: c.sincronizar }));
+  assert.equal(c.chamadas.length, 0);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
+});
+
+test("aprovarNaConversa: contrato quebrado na aplicação (conteúdo adulterado na fila) rejeita e a proposta continua pendente", async () => {
+  const { r, p } = await skillPendenteDoDono(); const c = commits();
+  const fila = filaDe(r);
+  const antes = fila.resolver;
+  // simula uma proposta gravada com conteúdo que não passa mais no contrato
+  fila.resolver = (id, fazer) => antes.call(fila, id, (prop) => fazer({ ...prop, conteudo: "sem frontmatter" }));
+  try {
+    await assert.rejects(aprovarNaConversa(r, p.id, { por: "gustavo", conversa: CONV_DONO.conversa, agora: T0, sincronizar: c.sincronizar }), /não passou no contrato/);
+  } finally { fila.resolver = antes; }
+  assert.equal(c.chamadas.length, 0);
+  assert.equal(existsSync(join(r, "Skills/enviar-orcamento")), false);
+  assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
 });

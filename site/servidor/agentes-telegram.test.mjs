@@ -46,11 +46,12 @@ function telegramFalso({ rede = false, status = null } = {}) {
     f.n++;
     if (rede) throw new TypeError(`fetch failed ${url}`);
     if (status) return { ok: false, status, json: async () => ({ ok: false, error_code: status, description: 'x' }) };
+    if (/\/getUpdates\?/.test(url)) { const offset = Number(new URL(url).searchParams.get('offset') ?? 0); return { ok: true, status: 200, json: async () => ({ ok: true, result: f.fila.filter((a) => a.update_id >= offset) }) }; }
     const token = /\/bot([^/]+)\/getMe$/.exec(url)?.[1], bot = bots[token];
     const corpo = bot ? { ok: true, result: { ...bot, is_bot: true } } : { ok: false, error_code: 401, description: 'Unauthorized' };
     return { ok: Boolean(bot), status: bot ? 200 : 401, json: async () => corpo };
   };
-  f.n = 0;
+  f.n = 0; f.fila = [];
   return f;
 }
 const gateway = () => {
@@ -132,11 +133,10 @@ test('o mesmo bot já num agente: 409 com o nome; o bot da Revy: 409', async (t)
   assert.ok(antes.includes(`TELEGRAM_BOT_TOKEN_AGENDA=${OUTRO}`));
 });
 
-test('módulo desligado: 409; Revy: 400; agente que não existe: 404; id torto: 400', async (t) => {
+test('módulo desligado: 409; agente que não existe: 404; id torto: 400', async (t) => {
   const desligado = await fixture(t, { ligado: false });
   await assert.rejects(conectar(desligado).r, (e) => e.status === 409);
   const raiz = await fixture(t);
-  await assert.rejects(conectar(raiz, { id: 'revy' }).r, (e) => e.status === 400);
   await assert.rejects(conectar(raiz, { id: 'nao-existe' }).r, (e) => e.status === 404);
   await assert.rejects(conectar(raiz, { id: '../x' }).r, (e) => e.status === 400);
   assert.equal(env(raiz), ENV);
@@ -232,7 +232,6 @@ test('estadoTelegram: bot, link, quem usa e o getMe guardado por 5 min; sem bot,
   await writeFile(join(raiz, '.env'), 'TELEGRAM_BOT_TOKEN_FINANCAS=111111111:ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ\n');
   const caiu = await estadoTelegram({ raiz, id: 'financas', buscar, agora: 1000 + 20 * 60_000 });
   assert.equal(caiu.conectado, false);
-  await assert.rejects(estadoTelegram({ raiz, id: 'revy', buscar, agora: 0 }), (e) => e.status === 400);
   await assert.rejects(estadoTelegram({ raiz, id: 'nao-existe', buscar, agora: 0 }), (e) => e.status === 404);
 });
 
@@ -261,7 +260,7 @@ async function subir(t, raiz) {
   definirSenha(raiz, 'dono', 'senha-do-dono-123'); definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const rebaixar = () => writeFile(arquivoPessoas(raiz), pessoas);
   const g = gateway(), buscar = telegramFalso();
-  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: g.regenerar, reiniciar: (nomes) => { g.ordem.push(['reiniciar', nomes]); return [{ nome: 'gateway', subiu: true }]; }, buscarTelegram: buscar, env: { TELEGRAM_BOT_TOKEN: REVY } });
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: g.regenerar, esperaPareamentoMs: 40, reiniciar: (nomes) => { g.ordem.push(['reiniciar', nomes]); return [{ nome: 'gateway', subiu: true }]; }, buscarTelegram: buscar, env: { TELEGRAM_BOT_TOKEN: REVY } });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrar = async (usuario, senha) => {
@@ -270,7 +269,7 @@ async function subir(t, raiz) {
     return { cookie, csrf };
   };
   const post = (quem, rota, corpo, csrf = quem.csrf) => fetch(url + rota, { method: 'POST', headers: { cookie: quem.cookie, 'content-type': 'application/json', ...(csrf && { 'x-painel-csrf': csrf }) }, body: JSON.stringify(corpo) });
-  return { url, g, entrar, post, rebaixar };
+  return { url, g, entrar, post, rebaixar, buscar };
 }
 
 test('estadoTelegram com o módulo desligado: 409 sem bot (a tela some); com um bot que ficou, o estado (para desconectar)', async (t) => {
@@ -314,4 +313,192 @@ test('rotas: colaborador 403, sem CSRF 403; o dono conecta, lê o estado sem o t
   assert.equal(fora.status, 200); assert.deepEqual(await fora.json(), { telegram: null, commit: 'ok' });
   assert.equal(env(raiz), ENV);
   assert.equal(JSON.parse(await readFile(arquivoAgentes(raiz), 'utf8')).agentes.financas.telegram, undefined);
+});
+
+// ---- A Revy: o bot principal (TELEGRAM_BOT_TOKEN), sem depender do módulo telegramAgentes ----
+
+const ENV_SEM = '# comentário que fica\nOUTRA=1\n';
+async function fixtureRevy(t, { env: texto = ENV, dono = { id: 1000000009 }, cliente = {} } = {}) {
+  const raiz = await fixture(t, { ligado: false });
+  await writeFile(join(raiz, '.env'), texto);
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify(cliente));
+  const pessoas = JSON.parse(await readFile(arquivoPessoas(raiz), 'utf8'));
+  pessoas.dono = dono === null ? { dono: true } : { dono: true, telegram: dono };
+  await writeFile(arquivoPessoas(raiz), JSON.stringify(pessoas));
+  return raiz;
+}
+const conectarRevy = (raiz, extra = {}) => { const g = gateway(), ambiente = { TELEGRAM_BOT_TOKEN: 'velho', OUTRA: '1' }; return { g, ambiente, r: conectarTelegram({ raiz, id: 'revy', token: TOKEN, ...g, buscar: telegramFalso(), env: ambiente, ...extra }) }; };
+const desconectarRevy = (raiz, extra = {}) => { const g = gateway(), ambiente = { TELEGRAM_BOT_TOKEN: REVY }; return { g, ambiente, r: desconectarTelegram({ raiz, id: 'revy', ...g, env: ambiente, ...extra }) }; };
+
+test('Revy, estado: com token, o bot, conectado e a conta do dono; não depende do módulo dos bots de agente', async (t) => {
+  const raiz = await fixtureRevy(t, { dono: { id: 1000000009, grupo: -1009900000001 } });
+  const e = await estadoTelegram({ raiz, id: 'revy', buscar: telegramFalso(), agora: 0 });
+  assert.deepEqual(e, { revy: true, configurado: true, bot: { usuario: 'revy_principal_bot', link: 'https://t.me/revy_principal_bot' }, conectado: true, falta: null, grupo: true, sugestao: null });
+  assert.ok(!JSON.stringify(e).includes(REVY));
+});
+
+test('Revy, estado: sem token vem a sugestão de nome e @; com token e sem a conta do dono, falta "pessoa"', async (t) => {
+  const sem = await fixtureRevy(t, { env: ENV_SEM });
+  const e = await estadoTelegram({ raiz: sem, id: 'revy', buscar: telegramFalso(), agora: 0 });
+  assert.deepEqual({ ...e, sugestao: null }, { revy: true, configurado: false, bot: null, conectado: false, falta: null, grupo: false, sugestao: null });
+  assert.match(e.sugestao.usuario, /^revy_[a-z0-9]{4}_bot$/); assert.equal(e.sugestao.nome, 'Revy');
+  const semConta = await fixtureRevy(t, { dono: null });
+  const f = await estadoTelegram({ raiz: semConta, id: 'revy', buscar: telegramFalso(), agora: 0 });
+  assert.equal(f.falta, 'pessoa'); assert.equal(f.configurado, true); assert.equal(f.grupo, false);
+});
+
+test('Revy, estado: token recusado vira conectado false; sem conseguir conferir, conectado e bot são null, e o próximo pedido pergunta de novo', async (t) => {
+  const raiz = await fixtureRevy(t, { env: '# x\nTELEGRAM_BOT_TOKEN=999999999:ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ\n' });
+  const recusado = await estadoTelegram({ raiz, id: 'revy', buscar: telegramFalso(), agora: 0 });
+  assert.equal(recusado.configurado, true); assert.equal(recusado.conectado, false); assert.equal(recusado.bot, null);
+  const ok = await fixtureRevy(t); const buscar = telegramFalso({ rede: true });
+  const e = await estadoTelegram({ raiz: ok, id: 'revy', buscar, agora: 0 });
+  assert.equal(e.conectado, null); assert.equal(e.bot, null); assert.equal(e.configurado, true);
+  await estadoTelegram({ raiz: ok, id: 'revy', buscar, agora: 1 });
+  assert.equal(buscar.n, 2);
+});
+
+test('Revy, estado: telegram em "ocultar" do cliente.json dá 409; conectar e parear também', async (t) => {
+  const raiz = await fixtureRevy(t, { cliente: { ocultar: ['telegram'] } });
+  await assert.rejects(estadoTelegram({ raiz, id: 'revy', buscar: telegramFalso(), agora: 0 }), (e) => e.status === 409);
+  await assert.rejects(conectarRevy(raiz).r, (e) => e.status === 409);
+  assert.equal(env(raiz), ENV);
+});
+
+test('Revy, conectar: troca a linha no lugar, regenera antes de reiniciar, o ambiente do painel vê o valor novo, sem token na resposta e sem mexer em arquivo versionado', async (t) => {
+  const raiz = await fixtureRevy(t); const antes = await readFile(arquivoPessoas(raiz), 'utf8');
+  const { g, ambiente, r } = conectarRevy(raiz);
+  const d = await r;
+  assert.equal(env(raiz), `# comentário que fica\nTELEGRAM_BOT_TOKEN=${TOKEN}\nOUTRA=1\n`);
+  assert.deepEqual(g.ordem, ['regenerar', 'reiniciar']);
+  assert.deepEqual(d, { telegram: { usuario: 'financas_k3f9_bot' }, falta: null, mexidos: [] });
+  assert.equal(ambiente.TELEGRAM_BOT_TOKEN, TOKEN);
+  assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), antes);
+  assert.ok(!JSON.stringify(d).includes(TOKEN));
+});
+
+test('Revy, conectar sem token antes e sem a conta do dono: a linha entra no fim e a resposta diz falta "pessoa"', async (t) => {
+  const raiz = await fixtureRevy(t, { env: ENV_SEM, dono: null });
+  const { r, ambiente } = conectarRevy(raiz, { env: { OUTRA: '1' } });
+  const d = await r;
+  assert.equal(env(raiz), `${ENV_SEM}TELEGRAM_BOT_TOKEN=${TOKEN}\n`);
+  assert.equal(d.falta, 'pessoa');
+  void ambiente;
+});
+
+test('Revy, conectar: gateway recusou, o .env volta byte a byte, o ambiente também, a config é gerada de novo e nada reinicia', async (t) => {
+  for (const [texto, antigo] of [[ENV, REVY], [ENV_SEM, undefined]]) {
+    const raiz = await fixtureRevy(t, { env: texto }); const ordem = [], ambiente = antigo ? { TELEGRAM_BOT_TOKEN: antigo } : {};
+    let n = 0;
+    await assert.rejects(conectarTelegram({ raiz, id: 'revy', token: TOKEN, buscar: telegramFalso(), env: ambiente, regenerar: async () => { ordem.push('regenerar'); if (!n++) throw new Error('recusou ' + TOKEN); }, reiniciar: async () => { ordem.push('reiniciar'); return []; } }), (e) => e.status === 500 && !e.message.includes(TOKEN));
+    assert.equal(env(raiz), texto); assert.deepEqual(ordem, ['regenerar', 'regenerar']); assert.equal(ambiente.TELEGRAM_BOT_TOKEN, antigo);
+  }
+});
+
+test('Revy, conectar: bot que um agente já usa dá 409 com o nome; token recusado 400; rede fora 502; nada muda', async (t) => {
+  const raiz = await fixtureRevy(t, { cliente: { modulos: { telegramAgentes: true } } });
+  await conectarTelegram({ raiz, id: 'financas', token: OUTRO, ...gateway(), buscar: telegramFalso(), env: {} });
+  const depois = env(raiz);
+  await assert.rejects(conectarRevy(raiz, { token: OUTRO }).r, (e) => e.status === 409 && /Finanças/.test(e.message) && !e.message.includes(OUTRO));
+  await assert.rejects(conectarRevy(raiz, { token: '111111111:ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ' }).r, (e) => e.status === 400);
+  await assert.rejects(conectarRevy(raiz, { token: 'lixo' }).r, (e) => e.status === 400);
+  await assert.rejects(conectarRevy(raiz, { buscar: telegramFalso({ rede: true }) }).r, (e) => e.status === 502);
+  assert.equal(env(raiz), depois);
+});
+
+test('Revy, conectar com o gateway sem subir: conectado, com aviso; o aviso não leva o token', async (t) => {
+  const raiz = await fixtureRevy(t);
+  const d = await conectarRevy(raiz, { reiniciar: async () => [{ nome: 'gateway', subiu: false }] }).r;
+  assert.match(d.aviso, /^Conectado, mas o gateway não subiu/);
+});
+
+test('Revy, desconectar: a linha sai, regenera ANTES de reiniciar (a config não pode citar o token), o ambiente perde o valor e a conta do dono, o grupo e os tópicos ficam', async (t) => {
+  const raiz = await fixtureRevy(t, { dono: { id: 1000000009, grupo: -1009900000001, topicos: { rotinas: 2, alertas: 3 } } }); const pessoas = await readFile(arquivoPessoas(raiz), 'utf8');
+  const { g, ambiente, r } = desconectarRevy(raiz);
+  assert.deepEqual(await r, { telegram: null, mexidos: [] });
+  assert.equal(env(raiz), ENV_SEM); assert.deepEqual(g.ordem, ['regenerar', 'reiniciar']); assert.equal('TELEGRAM_BOT_TOKEN' in ambiente, false);
+  assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), pessoas);
+});
+
+test('Revy, desconectar sem token: nada muda e o gateway não reinicia; com o gateway recusando, a linha volta', async (t) => {
+  const sem = await fixtureRevy(t, { env: ENV_SEM }); const { g, r } = desconectarRevy(sem);
+  assert.deepEqual(await r, { telegram: null, mexidos: [] }); assert.deepEqual(g.ordem, []); assert.equal(env(sem), ENV_SEM);
+  const raiz = await fixtureRevy(t); const ordem = []; let n = 0; const ambiente = { TELEGRAM_BOT_TOKEN: REVY };
+  await assert.rejects(desconectarTelegram({ raiz, id: 'revy', env: ambiente, regenerar: async () => { ordem.push('regenerar'); if (!n++) throw new Error('x'); }, reiniciar: async () => { ordem.push('reiniciar'); return []; } }), (e) => e.status === 500);
+  assert.equal(env(raiz), ENV); assert.deepEqual(ordem, ['regenerar', 'regenerar']); assert.equal(ambiente.TELEGRAM_BOT_TOKEN, REVY);
+});
+
+test('Revy, desconectar funciona com telegram oculto (limpar o que ficou)', async (t) => {
+  const raiz = await fixtureRevy(t, { cliente: { ocultar: ['telegram'] } });
+  await desconectarRevy(raiz).r;
+  assert.equal(env(raiz), ENV_SEM);
+});
+
+test('rotas da Revy: colaborador 403, sem CSRF 403; o dono lê o estado, conecta (sem commit: o .env não é versionado), pareia pelo link/QR, e desconecta', async (t) => {
+  const raiz = await fixtureRevy(t, { dono: null, env: ENV_SEM }); const { url, g, entrar, post, rebaixar, buscar } = await subir(t, raiz);
+  const dono = await entrar('dono', 'senha-do-dono-123'), ana = await entrar('ana', 'senha-da-ana-123');
+  await rebaixar();
+  const pessoasAntes = await readFile(arquivoPessoas(raiz), 'utf8');
+  const get = (rota, quem = dono) => fetch(url + rota, { headers: { cookie: quem.cookie } });
+  // colaborador e CSRF
+  for (const rota of ['/api/agentes/telegram?id=revy', '/api/agentes/telegram/qr?id=revy', '/api/agentes/telegram/parear/qr']) assert.equal((await get(rota, ana)).status, 403, rota);
+  for (const rota of ['conectar', 'desconectar', 'parear', 'parear/esperar']) {
+    assert.equal((await post(ana, '/api/agentes/telegram/' + rota, { id: 'revy', token: TOKEN }, dono.csrf)).status, 403, 'colaborador ' + rota);
+    assert.equal((await post(dono, '/api/agentes/telegram/' + rota, { id: 'revy', token: TOKEN }, null)).status, 403, 'sem csrf ' + rota);
+    assert.equal((await post(dono, '/api/agentes/telegram/' + rota, { id: 'revy', token: TOKEN }, 'errado')).status, 403, 'csrf errado ' + rota);
+  }
+  assert.equal((await fetch(url + '/api/agentes/telegram/parear', { headers: { cookie: dono.cookie } })).status, 405);
+  assert.equal(env(raiz), ENV_SEM); assert.deepEqual(g.ordem, []);
+  // sem bot ainda: a sugestão; QR sem bot e pareamento sem bot dão erro claro
+  const vazio = await get('/api/agentes/telegram?id=revy'), v = await vazio.json();
+  assert.equal(vazio.headers.get('cache-control'), 'no-store'); assert.equal(v.configurado, false); assert.match(v.sugestao.usuario, /^revy_/); assert.ok(v.csrf);
+  assert.equal((await get('/api/agentes/telegram/qr?id=revy')).status, 404);
+  assert.equal((await post(dono, '/api/agentes/telegram/parear', { id: 'revy' })).status, 400);
+  assert.equal((await get('/api/agentes/telegram/parear/qr')).status, 404);
+  // conectar: 200 sem commit, sem o token, a Revy passa a faltar a conta do dono
+  const c = await post(dono, '/api/agentes/telegram/conectar', { id: 'revy', token: TOKEN }), texto = await c.text();
+  assert.equal(c.status, 200); assert.ok(!texto.includes(TOKEN));
+  assert.deepEqual(JSON.parse(texto), { telegram: { usuario: 'financas_k3f9_bot' }, falta: 'pessoa' });
+  assert.deepEqual(g.ordem, ['regenerar', ['reiniciar', ['gateway']]]);
+  const e = await (await get('/api/agentes/telegram?id=revy')).json();
+  assert.equal(e.configurado, true); assert.equal(e.falta, 'pessoa'); assert.equal(e.bot.usuario, 'financas_k3f9_bot'); assert.equal(e.conectado, true);
+  const qr = await get('/api/agentes/telegram/qr?id=revy');
+  assert.equal(qr.status, 200); assert.equal(qr.headers.get('content-type'), 'image/svg+xml');
+  // parear: link com código, QR só da sessão que pediu, esperando, depois a mensagem do dono
+  assert.equal((await post(dono, '/api/agentes/telegram/parear', { id: 'outro' })).status, 400);
+  const p = await post(dono, '/api/agentes/telegram/parear', { id: 'revy' }), pd = await p.json();
+  assert.equal(p.status, 200); assert.equal(pd.validadeMs, 300000); assert.match(pd.link, /^https:\/\/t\.me\/financas_k3f9_bot\?start=[A-Za-z0-9_-]{43}$/);
+  const qrp = await get('/api/agentes/telegram/parear/qr');
+  assert.equal(qrp.status, 200); assert.equal(qrp.headers.get('content-type'), 'image/svg+xml'); assert.equal(qrp.headers.get('cache-control'), 'no-store');
+  assert.equal((await get('/api/agentes/telegram/parear/qr', ana)).status, 403);
+  assert.equal((await post(dono, '/api/agentes/telegram/parear', { id: 'revy' })).status, 200, 'a mesma sessão pode pedir outro código');
+  const link = (await (await post(dono, '/api/agentes/telegram/parear', { id: 'revy' })).json()).link;
+  buscar.fila.push({ update_id: 5, message: { text: 'oi', chat: { id: 1000000009, type: 'private' }, from: { id: 1000000009, is_bot: false } } });
+  const espera = await post(dono, '/api/agentes/telegram/parear/esperar', { id: 'revy' });
+  assert.deepEqual(await espera.json(), { estado: 'esperando' });
+  assert.equal(await readFile(arquivoPessoas(raiz), 'utf8'), pessoasAntes);
+  buscar.fila.push({ update_id: 6, message: { text: '/start ' + new URL(link).searchParams.get('start'), chat: { id: 1000000009, type: 'private' }, from: { id: 1000000009, is_bot: false } } });
+  const g0 = g.ordem.length;
+  const pronto = await (await post(dono, '/api/agentes/telegram/parear/esperar', { id: 'revy' })).json();
+  assert.deepEqual(pronto, { estado: 'pronto', commit: 'ok' });
+  assert.deepEqual(g.ordem.slice(g0), ['regenerar', ['reiniciar', ['gateway']]]);
+  assert.equal(JSON.parse(await readFile(arquivoPessoas(raiz), 'utf8')).dono.telegram.id, 1000000009);
+  assert.equal((await (await get('/api/agentes/telegram?id=revy')).json()).falta, null);
+  assert.equal((await get('/api/agentes/telegram/parear/qr')).status, 404);
+  assert.deepEqual(await (await post(dono, '/api/agentes/telegram/parear/esperar', { id: 'revy' })).json(), { estado: 'expirou' });
+  // desconectar: sem commit; a conta do dono fica
+  const d = await post(dono, '/api/agentes/telegram/desconectar', { id: 'revy' });
+  assert.equal(d.status, 200); assert.deepEqual(await d.json(), { telegram: null });
+  assert.equal(env(raiz), ENV_SEM);
+  assert.equal(JSON.parse(await readFile(arquivoPessoas(raiz), 'utf8')).dono.telegram.id, 1000000009);
+  const depois = await (await get('/api/agentes/telegram?id=revy')).json();
+  assert.equal(depois.configurado, false); assert.equal(depois.bot, null);
+});
+
+test('rotas da Revy: telegram oculto dá 409 no estado, no QR, em conectar e em parear', async (t) => {
+  const raiz = await fixtureRevy(t, { cliente: { ocultar: ['telegram'] } }); const { url, entrar, post, rebaixar } = await subir(t, raiz);
+  const dono = await entrar('dono', 'senha-do-dono-123'); await rebaixar();
+  for (const rota of ['/api/agentes/telegram?id=revy', '/api/agentes/telegram/qr?id=revy']) assert.equal((await fetch(url + rota, { headers: { cookie: dono.cookie } })).status, 409, rota);
+  assert.equal((await post(dono, '/api/agentes/telegram/conectar', { id: 'revy', token: TOKEN })).status, 409);
+  assert.equal((await post(dono, '/api/agentes/telegram/parear', { id: 'revy' })).status, 409);
 });

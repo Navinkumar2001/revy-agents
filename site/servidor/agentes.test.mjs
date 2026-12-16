@@ -7,10 +7,11 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
-import { estadoAgentes, opcoesDoAgente, aplicarAgente } from './agentes.mjs';
+import { estadoAgentes, comUltimas, opcoesDoAgente, baixarMarcasDosModelos, aplicarAgente, etapaDoPedido } from './agentes.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { arquivoCrons } from '../../ops/comum/caminhos.mjs';
-import { arquivoAgentes, arquivoComposioContas, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { arquivoAgentes, arquivoComposioContas, arquivoPessoas, arquivoIntegracoes } from '../../ops/comum/caminhos.mjs';
+import { nomeDaConta } from '../publico/nomes-contas.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 
 async function fixture(t) {
@@ -36,16 +37,16 @@ test('a Revy vem primeiro, os outros por criadoEm; conta sumida do registro some
   assert.equal(e.agentes[0].revy, true);
   assert.equal(e.agentes[1].revy, false);
   assert.deepEqual(e.agentes[2].contas, [{ id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }]);
-  assert.deepEqual(e.agentes[0].contas.map((c) => c.id), ['gmail_a', 'notion_c']);
-  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['contas', 'faz', 'id', 'nome', 'personagem', 'quem', 'revy', 'telegram', 'tipo']);
+  assert.deepEqual(e.agentes[0].contas.map((c) => c.id), ['gmail_a', 'notion_c', 'navegador', 'timesheet']);
+  assert.deepEqual(Object.keys(e.agentes[2]).sort(), ['aprende', 'contas', 'faz', 'grupo', 'id', 'nome', 'papel', 'personagem', 'quem', 'revy', 'telegram', 'tipo']);
   assert.equal(e.agentes[2].telegram, null);
 });
 
-test('agente não-Revy mantém github e navegador como especiais', async (t) => {
+test('agente não-Revy mantém o navegador; a conta github de ficha antiga não aparece', async (t) => {
   const raiz = await fixture(t);
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'dev', faz: '', instrucoes: '', modelo: 'claude', contas: ['github', 'navegador', 'gmail_a'], criadoEm: '2026-12-01T00:00:00.000Z' } } }));
   const dev = estadoAgentes(raiz, 'gustavo').agentes.find((a) => a.id === 'dev');
-  assert.deepEqual(dev.contas, [{ id: 'github', toolkit: 'github', apelido: '' }, { id: 'navegador', toolkit: 'navegador', apelido: '' }, { id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }]);
+  assert.deepEqual(dev.contas, [{ id: 'gmail_a', toolkit: 'gmail', apelido: 'Caixa' }, { id: 'navegador', toolkit: 'navegador', apelido: '' }]);
 });
 
 test('GET /api/agentes: dono lê; colaborador recebe 403', async (t) => {
@@ -64,18 +65,66 @@ test('GET /api/agentes: dono lê; colaborador recebe 403', async (t) => {
   assert.equal(d.agentes[0].id, 'revy'); assert.ok(d.csrf);
 });
 
-test('opcoesDoAgente: contas do dono e personagens, sem modelos', async (t) => {
+test('comUltimas: junta a última de cada agente; banco fora, lento ou sem função deixa a lista igual', async () => {
+  const lista = [{ id: 'revy' }, { id: 'x' }];
+  const ultima = { quando: '2026-12-13T10:00:00.000Z', texto: 'oi', minha: true };
+  assert.deepEqual(await comUltimas(lista, async () => ({ revy: ultima })), [{ id: 'revy', ultima }, { id: 'x', ultima: null }]);
+  const sem = [{ id: 'revy', ultima: null }, { id: 'x', ultima: null }];
+  assert.deepEqual(await comUltimas(lista, async () => { throw Object.assign(new Error('fora'), { status: 503 }); }), sem);
+  assert.deepEqual(await comUltimas(lista, undefined), sem);
+  const t0 = Date.now();
+  assert.deepEqual(await comUltimas(lista, () => new Promise(() => {}), 50), sem);
+  assert.ok(Date.now() - t0 < 1000, 'não espera o banco');
+});
+
+test('GET /api/agentes: devolve ultima por agente (só quando/texto/minha) e abre igual com o banco fora', async (t) => {
+  const raiz = await fixture(t);
+  const chamadas = [];
+  const conversas = { ultimasPorAgente: async (p) => { chamadas.push(p); return { vendas: { quando: '2026-12-13T10:00:00.000Z', texto: 'Fechado', minha: false } }; } };
+  const subir = async (opcoes) => {
+    const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, ...opcoes });
+    await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => { s.closeAllConnections(); s.close(r); }));
+    const url = `http://127.0.0.1:${s.address().port}`;
+    const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'gustavo', senha: 'senha-do-gustavo-1' }) });
+    return { url, cookie: entrada.headers.get('set-cookie').split(';')[0] };
+  };
+  const a = await subir({ conversas });
+  const d = await (await fetch(a.url + '/api/agentes', { headers: { cookie: a.cookie } })).json();
+  assert.deepEqual(chamadas, ['gustavo']);
+  assert.deepEqual(d.agentes.find((x) => x.id === 'vendas').ultima, { quando: '2026-12-13T10:00:00.000Z', texto: 'Fechado', minha: false });
+  assert.equal(d.agentes.find((x) => x.id === 'agenda').ultima, null);
+  // Um agente só (tela Configurar) não consulta conversa.
+  await (await fetch(a.url + '/api/agentes?id=vendas', { headers: { cookie: a.cookie } })).json();
+  assert.equal(chamadas.length, 1);
+  // Banco que falha: 200 e ultima null em todos.
+  const b = await subir({ conversas: { ultimasPorAgente: async () => { throw new Error('fora'); } } });
+  const r = await fetch(b.url + '/api/agentes', { headers: { cookie: b.cookie } });
+  assert.equal(r.status, 200);
+  assert.ok((await r.json()).agentes.every((x) => x.ultima === null));
+});
+
+test('opcoesDoAgente: contas do dono e personagens, mais os modelos prontos', async (t) => {
   const raiz = await fixture(t);
   const o = opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' });
-  assert.equal('modelos' in o, false);
+  assert.ok(['lembretes', 'secretaria'].every((id) => o.modelos.some((m) => m.id === id)));
+  assert.deepEqual(o.marcas, {});
+  const vistos = [], rede = async (url) => { vistos.push(url); return { ok: true, headers: new Headers({ 'content-type': 'image/svg+xml' }), arrayBuffer: async () => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') }; };
+  await baixarMarcasDosModelos({ raiz, env: {}, buscar: rede });
+  assert.equal(vistos.length, 0);
+  for (let i = 0; i < 2; i++) await baixarMarcasDosModelos({ raiz, env: { COMPOSIO_MCP_URL: 'http://fake' }, buscar: rede });
+  assert.equal(new Set(vistos).size, vistos.length);
+  assert.ok(!vistos.some((u) => u.endsWith('timesheet')));
+  assert.equal(opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' }).marcas.excel, '/marcas/composio/excel.svg');
   assert.deepEqual(o.contas.map((c) => c.id), ['gmail_a', 'notion_c']);
   assert.deepEqual(Object.keys(o.contas[0]).sort(), ['apelido', 'id', 'marca', 'toolkit']);
   assert.ok(o.personagens.includes('revy'));
-  const com = opcoesDoAgente({ raiz, env: { OPENCODE_API_KEY: 'k', GITHUB_TOKEN: 't' }, pessoa: 'gustavo' });
-  assert.ok(com.contas.some((c) => c.id === 'github'));
+  const com = opcoesDoAgente({ raiz, env: { OPENCODE_API_KEY: 'k' }, pessoa: 'gustavo' });
+  assert.ok(!com.contas.some((c) => c.id === 'github'));
 });
 
 test('GET /api/agentes/opcoes: só o dono', async (t) => {
+  // O token e o endereço da máquina que roda o teste acrescentariam contas.
+  for (const v of ['TS_MCP_URL', 'PLAYWRIGHT_MCP_EXTENSION_TOKEN', 'BRAIN_NAVEGADOR', 'BRAIN_NAVEGADOR_PERFIL']) { const antes = process.env[v]; delete process.env[v]; t.after(() => { if (antes !== undefined) process.env[v] = antes; }); }
   const raiz = await fixture(t);
   const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
@@ -87,7 +136,7 @@ test('GET /api/agentes/opcoes: só o dono', async (t) => {
   const r = await fetch(url + '/api/agentes/opcoes', { headers: dono });
   assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
   const d = await r.json();
-  assert.deepEqual(d.contas.map((c) => c.id), ['gmail_a', 'notion_c']); assert.equal('modelos' in d, false); assert.ok(d.csrf);
+  assert.deepEqual(d.contas.map((c) => c.id), ['gmail_a', 'notion_c']); assert.ok(['lembretes', 'secretaria'].every((id) => d.modelos.some((m) => m.id === id))); assert.ok(d.modelos.every((m) => m.nome && m.faz && m.instrucoes)); assert.ok(d.csrf);
 });
 
 // Criar, salvar e apagar (aplicarAgente), com um regenerar falso.
@@ -325,8 +374,8 @@ test('módulo prospeccao: ligado o agente sai com tipo e bloco; desligado, comum
   assert.deepEqual(estadoAgentes(raiz, 'gustavo', 'pros').agentes[0].prospeccao, bloco);
   const o = opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' });
   assert.equal(o.prospeccao, true); assert.deepEqual(o.opcoesDaProspeccao, { padrao: PROSPECCAO_PADRAO, contas: ['pessoal'], contaPadrao: 'pessoal', modelos: [
-    { ref: 'claude-code-deepseek', nome: 'Claude Code (DeepSeek)', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high', temChave: false },
-    { ref: 'claude-code', nome: 'Claude Code', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high', temChave: true }] });
+    { ref: 'claude-code-deepseek', nome: 'DeepSeek', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high', temChave: false },
+    { ref: 'claude-code', nome: 'Claude', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high', temChave: true }] });
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { prospeccao: true, contasClaude: true } }));
   await writeFile(join(raiz, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'loja', contas: [{ nome: 'loja' }] }));
   const comConta = opcoesDoAgente({ raiz, env: { OPENCODE_API_KEY: 'k' }, pessoa: 'gustavo' }).opcoesDaProspeccao;
@@ -347,9 +396,140 @@ test('opcoesDoAgente: traz skills e o padrão, sem projetos, comandos nem contas
   assert.ok(o.etapasNoAr);
 });
 
-test('opcoesDoAgente: o github do brain leva a marca do GitHub quando ela já foi baixada', async (t) => {
+// Task 2.3: a Revy tem ficha de contas como qualquer agente.
+const lerRevy = (raiz) => JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes.revy;
+
+test('estadoAgentes: a Revy lista as contas que recebe; desmarcada some', async (t) => {
+  const raiz = await oficina(t);
+  const ids = () => estadoAgentes(raiz, 'gustavo').agentes[0].contas.map((c) => c.id);
+  assert.ok(ids().includes('notion_c'));
+  await aplicarAgente({ raiz, acao: 'salvar', id: 'revy', dados: { nome: 'Revy', personagem: 'revy', faz: '', instrucoes: '', contas: ['gmail_a'] }, regenerar: regenera(), reiniciar: async () => [], env: {}, pessoa: 'gustavo' });
+  assert.ok(ids().includes('gmail_a')); assert.ok(!ids().includes('notion_c'));
+});
+
+test('opcoesDoAgente: Linear direto aparece como "Linear" e some quando a Composio cobre com escrita', async (t) => {
   const raiz = await fixture(t);
-  await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true }); await writeFile(join(raiz, 'estado', 'marcas', 'composio', 'github.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
-  const c = opcoesDoAgente({ raiz, env: { GITHUB_TOKEN: 'x' }, pessoa: 'gustavo' }).contas.find((x) => x.id === 'github');
-  assert.equal(c.marca, '/marcas/composio/github.svg');
+  const linear = { login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['ler'] };
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ linear }));
+  const env = {};
+  const antes = opcoesDoAgente({ raiz, env, pessoa: 'gustavo' }).contas;
+  assert.equal(nomeDaConta(antes.find((c) => c.id === 'linear')), 'Linear');
+  await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: { github_x: { toolkit: 'github', dona: 'empresa', apelido: '' }, linear_x: { toolkit: 'linear', dona: 'empresa', apelido: '' } } }));
+  // Contas na Composio sem escrita dos apps: o Linear direto fica.
+  const composio = { url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, modo: 'leitura', toolkits: { gmail: ['GMAIL_FETCH_EMAILS'], github: ['GITHUB_GET_REPO'], linear: ['LINEAR_LIST_ISSUES'] } };
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio, linear }));
+  const so = opcoesDoAgente({ raiz, env, pessoa: 'gustavo' }).contas.map((c) => c.id);
+  assert.ok(so.includes('linear'), JSON.stringify(so));
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ...composio, toolkits: { ...composio.toolkits, github: ['GITHUB_GET_REPO', 'GITHUB_CREATE_ISSUE'], linear: ['LINEAR_CREATE_ISSUE'] } }, linear }));
+  const depois = opcoesDoAgente({ raiz, env, pessoa: 'gustavo' }).contas.map((c) => c.id);
+  assert.deepEqual(depois, ['github_x', 'linear_x']);
+});
+
+test('integracoes.json ilegível: a tela não cai e salvar a Revy recusa com 409', async (t) => {
+  const raiz = await oficina(t);
+  await writeFile(arquivoIntegracoes(raiz), '{ quebrado');
+  const e = estadoAgentes(raiz, 'gustavo');
+  assert.ok(e.agentes.every((a) => a.contas.length === 0));
+  assert.doesNotThrow(() => opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' }));
+  await assert.rejects(aplicarAgente({ raiz, acao: 'salvar', id: 'revy', dados: { nome: 'Revy', personagem: 'revy', faz: '', instrucoes: '', contas: ['gmail_a'] }, regenerar: regenera(), reiniciar: async () => [], env: {}, pessoa: 'gustavo' }), (err) => err.status === 409);
+});
+
+test('salvar a Revy desmarcando uma conta grava semContas sem a conta que a ficha não mostrou', async (t) => {
+  const raiz = await oficina(t);
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { revy: { nome: 'Revy', personagem: 'revy', faz: '', instrucoes: '', contas: 'todas', semContas: ['sem_dona', 'notion_c'] } } }));
+  // A ficha mostra gmail_a e notion_c; o dono deixa só notion_c marcado: gmail_a entra, notion_c sai, sem_dona (não mostrada) fica.
+  await aplicarAgente({ raiz, acao: 'salvar', id: 'revy', dados: { nome: 'Revy', personagem: 'revy', faz: '', instrucoes: '', contas: ['notion_c'] }, regenerar: regenera(), reiniciar: async () => [], env: {}, pessoa: 'gustavo' });
+  assert.deepEqual([...lerRevy(raiz).semContas].sort(), ['gmail_a', 'sem_dona']);
+});
+
+// Card 2: as etapas que a tela mostra enquanto criar, salvar ou apagar roda. `aoEtapa` dá a ordem; `etapaDoPedido`, o texto.
+const anotar = () => { const f = (k) => f.lista.push(k); f.lista = []; return f; };
+const gravarFalso = async () => 'ok';
+
+test('criar anuncia guardar, pasta, validar e histórico; o texto da etapa lenta é o do gateway e some no fim', async (t) => {
+  const raiz = await oficina(t), aoEtapa = anotar(), pedido = 'pedido-criar-1';
+  let durante;
+  const r = await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: async () => { durante = etapaDoPedido(pedido); }, gravar: gravarFalso, pedido, aoEtapa });
+  assert.deepEqual(aoEtapa.lista, ['guardar', 'pasta', 'validar', 'historico']);
+  assert.deepEqual(durante, { chave: 'validar', texto: 'Validando com o gateway…' });
+  assert.equal(r.commit, 'ok');
+  assert.equal(etapaDoPedido(pedido), null);
+});
+
+test('salvar tem a mesma ordem, com "Atualizando a pasta…"', async (t) => {
+  const raiz = await oficina(t), pedido = 'pedido-salvar-1';
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  const aoEtapa = anotar(), vistos = [];
+  await aplicarAgente({ raiz, acao: 'salvar', id: 'financas', dados: { ...novo, faz: 'outra' }, regenerar: regenera(), gravar: async () => { vistos.push(etapaDoPedido(pedido)); return 'ok'; }, pedido, aoEtapa: (k) => { aoEtapa(k); vistos.push(etapaDoPedido(pedido)); } });
+  assert.deepEqual(aoEtapa.lista, ['guardar', 'pasta', 'validar', 'historico']);
+  assert.equal(vistos[1].texto, 'Atualizando a pasta…');
+  assert.equal(vistos.at(-1).texto, 'Salvando no histórico…');
+});
+
+test('apagar valida antes da pasta; com bot do Telegram passa por "Reiniciando o gateway…"', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  const sem = anotar();
+  await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: regenera(), gravar: gravarFalso, aoEtapa: sem });
+  assert.deepEqual(sem.lista, ['guardar', 'validar', 'pasta', 'historico']);
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: regenera() });
+  await writeFile(join(raiz, '.env'), 'TELEGRAM_BOT_TOKEN_FINANCAS=x\n');
+  const com = anotar(), pedido = 'pedido-apagar-1'; let texto;
+  await aplicarAgente({ raiz, acao: 'apagar', id: 'financas', regenerar: regenera(), reiniciar: async () => { texto = etapaDoPedido(pedido).texto; return []; }, gravar: gravarFalso, pedido, aoEtapa: com });
+  assert.deepEqual(com.lista, ['guardar', 'validar', 'pasta', 'reiniciar', 'historico']);
+  assert.equal(texto, 'Reiniciando o gateway…');
+});
+
+test('pedido atrás de outro na fila anuncia "Esperando outra mudança terminar…" antes de guardar', async (t) => {
+  const raiz = await oficina(t);
+  let soltar; const segura = new Promise((r) => { soltar = r; });
+  const primeiro = aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: () => segura });
+  const aoEtapa = anotar(), pedido = 'pedido-fila-1';
+  const segundo = aplicarAgente({ raiz, acao: 'criar', dados: { ...novo, nome: 'Outro' }, regenerar: regenera(), pedido, aoEtapa });
+  assert.deepEqual(etapaDoPedido(pedido), { chave: 'fila', texto: 'Esperando outra mudança terminar…' });
+  soltar(); await primeiro; await segundo;
+  assert.deepEqual(aoEtapa.lista, ['fila', 'guardar', 'pasta', 'validar']);
+});
+
+test('gateway recusou: nenhuma etapa depois de validar, e o pedido sai da memória', async (t) => {
+  const raiz = await oficina(t), aoEtapa = anotar(), pedido = 'pedido-recusa-1';
+  await assert.rejects(aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: async () => { throw new Error('não'); }, gravar: gravarFalso, pedido, aoEtapa }), (e) => e.status === 500);
+  assert.deepEqual(aoEtapa.lista, ['guardar', 'pasta', 'validar']);
+  assert.equal(etapaDoPedido(pedido), null);
+});
+
+test('pedido com formato inválido é ignorado: a ação roda e nada fica guardado', async (t) => {
+  const raiz = await oficina(t); let durante = 'nao-lido';
+  await aplicarAgente({ raiz, acao: 'criar', dados: novo, regenerar: async () => { durante = etapaDoPedido('curto'); }, pedido: 'curto' });
+  assert.equal(durante, null);
+});
+
+test('GET /api/agentes/andamento: só o dono, sem cache, a etapa durante o POST e nada depois', async (t) => {
+  const raiz = await fixture(t);
+  await mkdir(join(raiz, 'privado', 'gustavo'), { recursive: true });
+  let soltar, chegou; const segura = new Promise((r) => { soltar = r; }), noGateway = new Promise((r) => { chegou = r; });
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: () => { chegou(); return segura; } });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => { soltar(); s.closeAllConnections(); return new Promise((r) => s.close(r)); });
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrar = async (usuario, senha) => ({ cookie: (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.get('set-cookie').split(';')[0] });
+  const colab = await entrar('ana', 'senha-da-ana-123'), dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  const pedido = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d', andamento = (quem) => fetch(`${url}/api/agentes/andamento?pedido=${pedido}`, { headers: quem });
+  const post = fetch(url + '/api/agentes/criar', { method: 'POST', headers: { ...dono, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ dados: novo, pedido }) });
+  await noGateway;
+  assert.equal((await andamento(colab)).status, 403);
+  const r = await andamento(dono);
+  assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await r.json(), { etapa: { chave: 'validar', texto: 'Validando com o gateway…' } });
+  soltar();
+  const feito = await (await post).json();
+  assert.equal(feito.id, 'financas'); assert.equal(feito.commit, 'ok'); assert.equal('mexidos' in feito, false);
+  assert.deepEqual(await (await andamento(dono)).json(), { etapa: null });
+});
+
+test('nenhum id técnico na ficha: nomes de tela via nomeDaConta', async (t) => {
+  const raiz = await fixture(t);
+  const nomes = opcoesDoAgente({ raiz, env: { TS_MCP_URL: 'https://ts/mcp' }, pessoa: 'gustavo' }).contas.map((c) => nomeDaConta(c));
+  assert.deepEqual(nomes, ['Gmail · Caixa', 'Notion · Meu', 'Timesheet · login de quem fala']);
 });

@@ -26,7 +26,7 @@ import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { lerCliente, moduloLigado } from "../comum/cliente.mjs";
 import { limpar as limparEsteira } from "../esteira/pasta.mjs";
 import { lerMcpsDoWorkspace } from "../agente/mcps-workspace.mjs";
-import { lerIntegracoes } from "../conexoes/integracoes.mjs";
+import { lerIntegracoesComCatalogo } from "../conexoes/integracoes.mjs";
 import { lerModelo } from "../agente/modelo.mjs";
 import { liberacoesVencidas } from "../aprovacao/permissoes.mjs";
 import { pathToFileURL } from "node:url";
@@ -57,6 +57,9 @@ import { registrarErro } from "../comum/erros.mjs";
 import { usoNoBanco } from "./uso.mjs";
 import { sync } from "../empresa/git-sync.mjs";
 import { chamarComposio } from "../conexoes/composio.mjs";
+import { rotinasEventoDoTimer } from "../rotinas/rodada.mjs";
+import { criarGitHub } from "../rotinas/github.mjs";
+import { enviarAceitos, vigiarAbertos } from "../rotinas/review.mjs";
 import { contasDaEmpresa } from "../conexoes/composio-donas.mjs";
 import { FONTES, adaptadorDe, contaDaColeta, lerChaves } from "../conexoes/fontes-coleta.mjs";
 import { coletarFontes } from "../empresa/coleta-fontes.mjs";
@@ -64,6 +67,8 @@ import { coletaFontesLigada } from "../empresa/memoria-projetos.mjs";
 import { chamarRevisor } from "../skills/scripts-checagem.mjs";
 import { lerPessoas, sincronizar, textoDaResposta } from "../pessoas/pessoa.mjs";
 import { raizDoWorkspace, raizDoMotor, ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
+import { pessoasComConta } from "../conexoes/whatsapp-pessoal/comum.mjs";
+import { limparDoTimer, manterServico } from "../conexoes/whatsapp-pessoal/manter.mjs";
 
 const INTERVALO_MINIMO_S = 30;
 // O gateway.sh é do motor; roda com cwd no workspace e as duas raízes no ambiente.
@@ -319,7 +324,7 @@ export function conferirPermissoes(raiz, { estado = estadoDoOpenClaw(), regenera
     const agentes = agentesParaConfig(raiz, (err, onde) => registrarErro(raiz, { origem: "timer", tipo: `config-${onde}`, frase: `config gerada sem ${onde}: ${err.message}`, agora, unico: true }));
     // O token do bot do agente também vem do arquivo .env, como o do timesheet.
     const comBot = agentesComBot(agentes, lerVariaveis(raiz), (frase) => registrarErro(raiz, { origem: "timer", tipo: "config-bot-repetido", frase, agora, unico: true }));
-    const nova = montarConfig(pessoas, lerIntegracoes(raiz), lerModelo(raiz), {}, agora, false, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal, agentes, comTokenNoArquivo(raiz, pessoas), comBot);
+    const nova = montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), {}, agora, false, lerMcpsDoWorkspace(raiz), [], lerCliente(raiz).modulos, undefined, lerCliente(raiz).terminal, agentes, comTokenNoArquivo(raiz, pessoas), comBot, { comWhatsapp: pessoasComConta(raiz) });
     if (toolsDosPerfis(atual) === toolsDosPerfis(nova)) return { regenerada: false, vencidas };
     await regenerar();
     return { regenerada: true, vencidas };
@@ -401,10 +406,16 @@ export function esteiraLimpezaDoTimer(raiz) {
 // Falha de tarefa do workspace (config/tarefas.json) vira alerta com o nome do cliente; a chave do dia é por tarefa.
 export const alertasDasTarefas = (raiz, r) => (r?.falhas ?? []).map((f) => ({ tipo: "erro", detalhe: `tarefa ${f.tarefa} (${lerCliente(raiz).nome}): ${f.causa}`, novo: true }));
 export const PARTES = ["tudo", "rapida", "lenta"];
+// Os passos do review da rotina por evento usam o mesmo registro de pedidos e o gh do servidor; o teste injeta outros.
+function reviewsDoTimer(raiz, enviar, acao) {
+  const registro = registroNoBanco(bancoPreguicoso({ raiz }));
+  const github = criarGitHub();
+  return (agora) => acao({ registro, github, enviar, agora });
+}
 // O gateway só sobe com o .env do workspace e o gateway.sh do motor. Sem os dois (pasta de teste), a rodada não mexe
 // nas sessões nem nas permissões do gateway.
 const temGateway = (motor, workspace) => existsSync(join(workspace, ".env")) && existsSync(join(motor, "ops", "agente", "gateway.sh"));
-export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, vencidos = urlDoBanco({ raiz }) ? (quando) => avisarVencidos({ registro: registroNoBanco(bancoPreguicoso({ raiz })), raiz, agora: quando }) : undefined, delegacoes = () => varrerTodos(raiz), permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }), esteiraLimpeza = urlDoBanco({ raiz }) ? esteiraLimpezaDoTimer(raiz) : undefined }) {
+export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, vencidos = urlDoBanco({ raiz }) ? (quando) => avisarVencidos({ registro: registroNoBanco(bancoPreguicoso({ raiz })), raiz, agora: quando }) : undefined, delegacoes = () => varrerTodos(raiz), permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }), esteiraLimpeza = urlDoBanco({ raiz }) ? esteiraLimpezaDoTimer(raiz) : undefined, whatsappPessoal = urlDoBanco({ raiz }) ? { manter: () => manterServico(raiz), limpar: limparDoTimer(bancoPreguicoso({ raiz })) } : undefined, rotinasEvento = urlDoBanco({ raiz }) ? rotinasEventoDoTimer(raiz, { enviar, perguntar, rotinas, cadastrada: (pessoa) => Boolean(lerPessoas(raiz)[pessoa]) }) : undefined, reviewsEnviar = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, enviarAceitos) : undefined, reviewsVigia = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, vigiarAbertos) : undefined }) {
   const erros = [];
   const passo = async (nome, fn, valorSeFalhar) => {
     try {
@@ -438,6 +449,8 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
   if (lenta && esteiraLimpeza && moduloLigado("desenvolvedor", raiz)) await passo("esteira-limpeza", () => esteiraLimpeza(agora));
   const resultado = lenta ? await passo("sync", () => sync({ raiz, agora }), { status: "erro" }) : { status: "limpo", commits: [], retidos: [], alertas: [] };
   if (lenta) await passo("busca", busca);
+  if (rapida && whatsappPessoal) await passo("whatsapp-pessoal", () => whatsappPessoal.manter());
+  if (lenta && whatsappPessoal) await passo("whatsapp-pessoal-limpar", () => whatsappPessoal.limpar(agora));
   if (lenta && limpeza) await passo("limpeza", limpeza);
   if (rapida && rotinas) await passo("retomar", () => rotinas.retomar(perguntar));
   // Pedido de colaborador que o dono deixou vencer: a pessoa recebe o aviso uma vez (ops/aprovacao/retomar-pedido.mjs).
@@ -449,6 +462,11 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
   if (lenta && rotinas) await passo("aprendizado", () => lacosDeAprendizado({ raiz, agora, perguntar, enviar }));
   if (lenta) marcarLenta(raiz, agora);
   const crons = rapida ? await passo("crons", () => rodarDevidos({ raiz, agora, perguntar, enviar, cadastrada: (pessoa) => Boolean(lerPessoas(raiz)[pessoa]), orcamentoMs: orcamentoCronsMs, relogio, rotinas }), { rodados: [], falhas: [], adiados: 0 }) : { rodados: [], falhas: [], adiados: 0 };
+  // Rotinas por evento: a consulta das fontes (a cada ~5 min por rotina) roda na rápida, atrás do módulo.
+  if (rapida && rotinasEvento && moduloLigado("rotinasEvento", raiz)) await passo("rotinas-evento", () => rotinasEvento(agora));
+  // Review da rotina por evento: envia o que o dono aceitou na rápida e vigia os rascunhos abertos na lenta, atrás do módulo.
+  if (rapida && reviewsEnviar && moduloLigado("rotinasEvento", raiz)) await passo("reviews-enviar", () => reviewsEnviar(agora));
+  if (lenta && reviewsVigia && moduloLigado("rotinasEvento", raiz)) await passo("reviews-vigia", () => reviewsVigia(agora));
   // Cron que falhou também é alerta: só o id e a causa (texto fixo). A mensagem do erro segue só em `crons.falhas`, no JSON da rodada.
   // O registro de erros já recebeu a falha do próprio executor (origem cron).
   for (const f of crons.falhas) {

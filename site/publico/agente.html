@@ -15,11 +15,12 @@
 <link rel="stylesheet" href="/equipe.css">
 <link rel="stylesheet" href="/agente-form.css">
 <link rel="stylesheet" href="/agente.css">
+<link rel="stylesheet" href="/canais-revy.css">
 </head>
 <body class="casa agente-pagina">
 <!--trilho-->
 <main>
-<div class="config" id="config"><p class="carregando">Carregando…</p></div>
+<div class="config carrega" id="config" aria-busy="true"><div class="osso-tela osso-cab" aria-hidden="true"><span class="osso osso-texto"></span><span class="osso osso-titulo grande"></span></div><div class="osso-tela osso-bloco" aria-hidden="true"><div class="osso-linha"><span class="osso osso-av grande"></span><div><span class="osso osso-texto curto"></span><span class="osso osso-campo"></span></div></div></div><div class="osso-tela osso-bloco" aria-hidden="true"><span class="osso osso-titulo"></span><span class="osso osso-campo"></span><span class="osso osso-campo"></span><span class="osso osso-caixa"></span></div><div class="osso-tela osso-bloco" aria-hidden="true"><span class="osso osso-titulo"></span><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span></div><span class="osso osso-chave"></span></div><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span></div><span class="osso osso-chave"></span></div><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span></div><span class="osso osso-chave"></span></div></div><div class="osso-tela osso-bloco" aria-hidden="true"><span class="osso osso-titulo"></span><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span></div><span class="osso osso-chave"></span></div><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span></div><span class="osso osso-chave"></span></div></div></div>
 </main>
 <div id="avisos" role="status" aria-live="polite"></div>
 <dialog class="apagar vidro" id="apagar" aria-labelledby="apagar-titulo" aria-describedby="apagar-texto">
@@ -27,6 +28,7 @@
 <h2 id="apagar-titulo"></h2>
 <p id="apagar-texto"></p>
 <p id="apagar-erro" class="apagar-erro" role="alert"></p>
+<div class="aguarde" id="apagar-espera" role="status" aria-live="polite"></div>
 <div class="apagar-bts"><button type="button" id="apagar-nao" class="acao fantasma">Cancelar</button><button type="button" id="apagar-sim" class="acao perigo cheio"></button></div>
 </dialog>
 <dialog class="apagar vidro" id="tg-sair" aria-labelledby="tg-sair-titulo" aria-describedby="tg-sair-texto">

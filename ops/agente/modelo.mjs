@@ -2,24 +2,31 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gravarAtomico } from '../comum/util.mjs';
-import { arquivoModelo } from "../comum/caminhos.mjs";
+import { arquivoModelo, relativo } from "../comum/caminhos.mjs";
 
 // Perfis confirmados pelo RPC models.list do OpenClaw em 13/10/2026.
 // Haiku 5.5 requer OpenClaw >= 2026.10.3 para envio nativo de adaptive/effort.
 // Sonnet/Haiku 5.5: platform.claude.com/docs/en/models/{sonnet,haiku}-5-5/overview.
 const claude = ['low', 'medium', 'high', 'xhigh', 'max'];
+// Ember (Muse Ember 1.1, Meta): grátis por tempo limitado na OpenCode Go (até ~15 dez 2026). O id vive SÓ aqui: quando mudar,
+// troca esta linha. Responde no formato do OpenClaw e no da Anthropic (Claude Code). Janela de 1M. O raciocínio dele não
+// desliga e "max" é o nível mais alto; só esse fica oferecido no OpenClaw até alguém medir os intermediários.
+export const EMBER_ID = 'muse-ember-1.1-free';
 // `contexto` é a janela declarada ao OpenClaw: ele compacta perto dela (menos a reserva de 16 mil da
 // compactação). Spec do agente da empresa, seção 1: DeepSeek 400 mil, Claude 200 mil.
 // O primeiro é o padrão (opencode-go). O segundo é o mesmo modelo pelo DeepSeek direto (plugin @openclaw/deepseek-provider),
 // a reserva: lá o id é `deepseek-flash`, o nome antigo deepseek-v4.1-flash volta 400 (medido em 11 nov 2026).
+// Desde 14 dez 2026 os dois ids servem o DeepSeek V4.1 Flash 1214, sem trocar o id. Ele aceita 1M de janela;
+// os 400 mil são escolha nossa (custo e velocidade), não o limite do modelo.
 // `imagem`: o opencode-go aceita imagem nesse modelo (7 dez 2026: DeepSeek e MiMo acertaram a cor de um PNG; o Muse errou).
 // Sem `image` no `input`, o OpenClaw nem manda a foto e o agente responde que não vê.
 export const MODELOS = [
-  { ref: 'opencode-go/deepseek-v4.1-flash', nome: 'DeepSeek V4.1 Flash', esforcos: ['off', 'low', 'high', 'max'], padrao: 'max', contexto: 400000, imagem: true },
-  { ref: 'deepseek/deepseek-flash', nome: 'DeepSeek V4.1 Flash (direto)', esforcos: ['off', 'low', 'high', 'max'], padrao: 'max', contexto: 400000 },
+  { ref: 'opencode-go/deepseek-v4.1-flash', nome: 'DeepSeek V4.1 Flash 1214', esforcos: ['off', 'low', 'high', 'max'], padrao: 'max', contexto: 400000, imagem: true },
+  { ref: 'deepseek/deepseek-flash', nome: 'DeepSeek V4.1 Flash 1214 (direto)', esforcos: ['off', 'low', 'high', 'max'], padrao: 'max', contexto: 400000 },
   { ref: 'anthropic/claude-opus-5-5', nome: 'Claude Opus 5.5', esforcos: claude, padrao: 'medium', contexto: 200000 },
   { ref: 'anthropic/claude-sonnet-5-5', nome: 'Claude Sonnet 5.5', esforcos: claude, padrao: 'high', contexto: 200000 },
   { ref: 'anthropic/claude-haiku-5-5', nome: 'Claude Haiku 5.5', esforcos: claude, padrao: 'medium', contexto: 200000 },
+  { ref: `opencode-go/${EMBER_ID}`, nome: 'Muse Ember 1.1', esforcos: ['max'], padrao: 'max', contexto: 1000000 },
   { ref: 'opencode-go/muse-spark-1.3-contributor', nome: 'Muse Spark 1.3 Contributor', esforcos: ['minimal', 'low', 'medium', 'high', 'xhigh'], padrao: 'medium', contexto: 256000 },
   { ref: 'opencode-go/mimo-v2.6-flash', nome: 'MiMo V2.6 Flash', esforcos: ['off'], padrao: 'off', fixo: 'Raciocínio sempre ativo. Este modelo não permite ajustar o esforço.', contexto: 256000, imagem: true },
 ];
@@ -27,35 +34,86 @@ export const MODELOS = [
 // só a lista que o painel oferece esconde. Para voltar a oferecer, tire o ref daqui.
 export const FORA_DO_SELETOR = Object.freeze(['opencode-go/muse-spark-1.3-contributor', 'opencode-go/mimo-v2.6-flash']);
 export const MODELO_PADRAO = { primary: MODELOS[0].ref, fallbacks: [MODELOS[1].ref] };
-export const CHAVES_MODELO = { anthropic: 'ANTHROPIC_API_KEY', 'opencode-go': 'OPENCODE_API_KEY', deepseek: 'DEEPSEEK_API_KEY' };
+// Credencial de cada provedor, uma entrada por provedor: as variáveis que contam como conectado; a primeira é a que
+// o gateway lê. O Claude aceita também CLAUDE_API_KEY, o nome do .env do piloto (gateway.sh copia para ANTHROPIC_API_KEY).
+// Só DeepSeek e Claude nesta entrega: a GEMINI_API_KEY (hoje a da voz) não conta como modelo conectado.
+const CREDENCIAIS = { anthropic: ['ANTHROPIC_API_KEY', 'CLAUDE_API_KEY'], 'opencode-go': ['OPENCODE_API_KEY'], deepseek: ['DEEPSEEK_API_KEY'] };
+// Outros nomes que o OpenClaw 2026.9.6 lê para os mesmos provedores (o setup.providers[].envVars de cada plugin e a chave
+// de administração da Anthropic). De toda *_API_KEY ele lê também a lista *_API_KEYS e as numeradas *_API_KEY_1.
+const APELIDOS = ['ANTHROPIC_OAUTH_TOKEN', 'ANTHROPIC_ADMIN_KEY', 'ANTHROPIC_ADMIN_API_KEY', 'ANTHROPIC_WORKSPACE_ID', 'OPENCODE_ZEN_API_KEY', 'OPENCODE_GO_API_KEY'];
+const NOMES_DE_CREDENCIAL = [...Object.values(CREDENCIAIS).flat(), ...APELIDOS];
+export const ehCredencialDeModelo = (nome) => NOMES_DE_CREDENCIAL.some((v) => nome === v || (v.endsWith('_API_KEY') && (nome === `${v}S` || nome.startsWith(`${v}_`))));
+export const CHAVES_MODELO = Object.fromEntries(Object.entries(CREDENCIAIS).map(([provedor, [variavel]]) => [provedor, variavel]));
+// Modelo padrão pelo que está conectado: um por provedor, nessa ordem.
+export const PREFERENCIA = ['opencode-go/deepseek-v4.1-flash', 'deepseek/deepseek-flash', 'anthropic/claude-sonnet-5-5'];
+export const CONECTE_UM_MODELO = 'Conecte um modelo: no seu terminal, rode node ops/agente/modelos.mjs chave opencode-go (DeepSeek) ou node ops/agente/modelos.mjs chave anthropic (Claude).';
 
 // Seletor da conversa (spec do banco, seção 6): o padrão é o DeepSeek no esforço máximo. O Claude só para quem
 // usa o painel (os donos); o Telegram não passa por aqui e fica sempre no modelo do gateway.
 export const PADRAO_CONVERSA = { modelo: MODELOS[0].ref, esforco: 'max' };
 // Claude Code (binário oficial na VPS, assinatura do dono): fora de MODELOS de propósito. Não passa pelo gateway,
-// não entra na config nem no catálogo, e tem rota própria (/api/claude-code/*).
-export const CLAUDE_CODE = { ref: 'claude-code', nome: 'Claude Code', esforcos: claude, padrao: 'high', contexto: 1000000 };
-// O mesmo `claude` (worktree, portão, skills do superpowers), com o DeepSeek do OpenCode Go no lugar do Claude. O OpenCode
+// não entra na config nem no catálogo, e tem rota própria (/api/claude-code/*). Na tela ele é só "Claude": o motor não aparece.
+export const CLAUDE_CODE = { ref: 'claude-code', nome: 'Claude', esforcos: claude, padrao: 'high', contexto: 1000000 };
+// O mesmo `claude` (worktree, portão, skills do superpowers), com um modelo do OpenCode Go no lugar do Claude. O OpenCode
 // Go fala a API Messages da Anthropic e valida o Claude Code como cliente; a chave vai em x-api-key (ANTHROPIC_API_KEY),
 // porque o Bearer (ANTHROPIC_AUTH_TOKEN) é recusado (medido em 7 dez 2026). Só aparece com OPENCODE_API_KEY no ambiente.
-export const CLAUDE_CODE_DEEPSEEK = { ref: 'claude-code-deepseek', nome: 'Claude Code (DeepSeek)', esforcos: claude, padrao: 'high', contexto: 400000 };
-export const PROVEDOR_CLAUDE_CODE_DEEPSEEK = { baseUrl: 'https://opencode.ai/zen/go', modelo: 'deepseek-v4.1-flash', chave: 'OPENCODE_API_KEY' };
-export const SEM_CHAVE_DO_DEEPSEEK = `O Claude Code (DeepSeek) precisa da ${PROVEDOR_CLAUDE_CODE_DEEPSEEK.chave} no .env da VPS.`;
-export const ehClaudeCode = (ref) => ref === CLAUDE_CODE.ref || ref === CLAUDE_CODE_DEEPSEEK.ref;
-export const temClaudeCodeDeepseek = (env = process.env) => Boolean(env[PROVEDOR_CLAUDE_CODE_DEEPSEEK.chave]?.trim());
+// `janela`: o Claude Code não conhece o id e assumiria 1M; CLAUDE_CODE_MAX_CONTEXT_TOKENS corrige (docs, model-config).
+const OPENCODE_GO = { baseUrl: 'https://opencode.ai/zen/go', chave: 'OPENCODE_API_KEY' };
+export const CLAUDE_CODE_DEEPSEEK = { ref: 'claude-code-deepseek', nome: 'DeepSeek', esforcos: claude, padrao: 'high', contexto: 400000 };
+export const PROVEDOR_CLAUDE_CODE_DEEPSEEK = { ...OPENCODE_GO, modelo: 'deepseek-v4.1-flash', janela: 400000 };
+export const CLAUDE_CODE_EMBER = { ref: 'claude-code-ember', nome: 'Ember', esforcos: claude, padrao: 'high', contexto: 1000000 };
+export const PROVEDOR_CLAUDE_CODE_EMBER = { ...OPENCODE_GO, modelo: EMBER_ID };
+// Modelos do esteira/Claude Code que rodam pela chave do OpenCode: ref -> provedor. Sem conta, sem login.
+export const PROVEDORES_CLAUDE_CODE = { [CLAUDE_CODE_DEEPSEEK.ref]: PROVEDOR_CLAUDE_CODE_DEEPSEEK, [CLAUDE_CODE_EMBER.ref]: PROVEDOR_CLAUDE_CODE_EMBER };
+export const ehClaudeCodeOpencode = (ref) => Object.hasOwn(PROVEDORES_CLAUDE_CODE, ref);
+export const SEM_CHAVE_DO_DEEPSEEK = `Este modelo precisa da ${OPENCODE_GO.chave} no .env da VPS.`;
+export const ehClaudeCode = (ref) => ref === CLAUDE_CODE.ref || ehClaudeCodeOpencode(ref);
+export const temClaudeCodeDeepseek = (env = process.env) => Boolean(env[OPENCODE_GO.chave]?.trim());
 export const ehClaude = (ref) => String(ref).startsWith('anthropic/');
+export const provedorDe = (ref) => String(ref).split('/')[0];
+export const conectado = (provedor, env = process.env) => (CREDENCIAIS[provedor] ?? []).some((variavel) => Boolean(env[variavel]?.trim()));
+export const provedoresConectados = (env = process.env) => Object.keys(CHAVES_MODELO).filter((provedor) => conectado(provedor, env));
 // O modelo só é oferecido com a chave do provedor no ambiente do painel (veio da página Modelos, que saiu).
-export const temChave = (ref, env = process.env) => Boolean(env[CHAVES_MODELO[String(ref).split('/')[0]]]?.trim() || ehClaude(ref) && env.CLAUDE_API_KEY?.trim());
+export const temChave = (ref, env = process.env) => conectado(provedorDe(ref), env);
+// Os refs de PREFERENCIA conectados: o primeiro é o primário, os outros (até 2) a reserva. Nenhum conectado: null.
+export function modeloDoConectado(env = process.env) {
+  const [primary, ...fallbacks] = PREFERENCIA.filter((ref) => temChave(ref, env));
+  return primary ? { primary, fallbacks: fallbacks.slice(0, 2) } : null;
+}
+// Padrão da conversa: o primeiro conectado, no esforço padrão dele. `semClaude` é a volta do teto do Claude.
+export function padraoDaConversa(env = process.env, { semClaude = false } = {}) {
+  const ref = PREFERENCIA.find((r) => temChave(r, env) && !(semClaude && ehClaude(r)));
+  return ref ? { modelo: ref, esforco: MODELOS.find((m) => m.ref === ref).padrao } : null;
+}
+// O gateway sobe sem modelo conectado (`nenhuma`); com algum conectado, o primário escolhido precisa da chave dele.
+export function credencialDoPrimario(raiz, env = process.env) {
+  if (!provedoresConectados(env).length) return { estado: 'nenhuma' };
+  const provedor = provedorDe(lerModelo(raiz).primary);
+  return conectado(provedor, env) ? { estado: 'ok' } : { estado: 'falta', variavel: CHAVES_MODELO[provedor] };
+}
 // `entrada` (US$ por milhão de tokens) serve ao aviso antes de trocar de modelo; null quando não há preço.
 // A tabela vem de quem chama (PRECOS de consumo.mjs): importar daqui fecha um ciclo com crons.mjs.
-export const opcoesDaConversa = (env = process.env, precos = {}, { claudeCode = false } = {}) => [
-  ...MODELOS.filter((m) => temChave(m.ref, env) && !FORA_DO_SELETOR.includes(m.ref)).map(({ ref, nome, esforcos, padrao, contexto }) => ({ ref, nome, esforcos, padrao, contexto, entrada: precos[ref]?.entrada ?? null })),
-  ...(claudeCode ? [{ ...CLAUDE_CODE, entrada: null }] : []),
-  ...(claudeCode && temClaudeCodeDeepseek(env) ? [{ ...CLAUDE_CODE_DEEPSEEK, entrada: precos['opencode-go/deepseek-v4.1-flash']?.entrada ?? null }] : []),
-];
+// O seletor mostra só modelos: DeepSeek, Ember, Claude. O motor (gateway ou Claude Code) o painel escolhe pelo ref.
+// A mesma lista para todo agente; a esteira (Desenvolvedor) tem a dela em ops/esteira/config.mjs, com os mesmos nomes.
+const NOMES_DO_SELETOR = { deepseek: 'DeepSeek', ember: 'Ember', claude: 'Claude' };
+export const opcoesDaConversa = (env = process.env, precos = {}, { claudeCode = false } = {}) => {
+  const doGateway = (ref, nome) => { const { esforcos, padrao, contexto } = MODELOS.find((m) => m.ref === ref); return { ref, nome, esforcos, padrao, contexto, entrada: precos[ref]?.entrada ?? null }; };
+  const deepseek = ['opencode-go/deepseek-v4.1-flash', 'deepseek/deepseek-flash'].find((ref) => temChave(ref, env));
+  const ember = `opencode-go/${EMBER_ID}`;
+  const claudeApi = !claudeCode && temChave('anthropic/claude-sonnet-5-5', env) ? 'anthropic/claude-sonnet-5-5' : null;
+  return [
+    ...(deepseek ? [doGateway(deepseek, NOMES_DO_SELETOR.deepseek)] : []),
+    ...(temChave(ember, env) && !FORA_DO_SELETOR.includes(ember) ? [doGateway(ember, NOMES_DO_SELETOR.ember)] : []),
+    ...(claudeCode ? [{ ...CLAUDE_CODE, nome: NOMES_DO_SELETOR.claude, entrada: null }] : claudeApi ? [doGateway(claudeApi, NOMES_DO_SELETOR.claude)] : []),
+  ];
+};
 // Escolha que veio do navegador: modelo da lista, com chave, e esforço que ele aceita. Sem escolha, o padrão.
 export function escolhaDaConversa({ modelo, esforco } = {}, env = process.env) {
-  if (modelo === undefined || modelo === null) return { ...PADRAO_CONVERSA };
+  if (modelo === undefined || modelo === null) {
+    const padrao = padraoDaConversa(env);
+    if (!padrao) throw Object.assign(new Error(CONECTE_UM_MODELO), { status: 503 });
+    return padrao;
+  }
   const m = MODELOS.find((x) => x.ref === modelo);
   if (!m || !temChave(m.ref, env)) throw Object.assign(new Error('Modelo indisponível.'), { status: 400 });
   const e = esforco ?? m.padrao;
@@ -102,7 +160,7 @@ export const CATALOGO_MODELOS = {
 
 export function lerModelo(raiz) {
   try { return validarModelo(JSON.parse(readFileSync(arquivoModelo(raiz), 'utf8')), { legado: true }); }
-  catch (e) { if (e.code === 'ENOENT') return validarModelo(MODELO_PADRAO, { legado: true }); throw new Error('configuração de modelo inválida'); }
+  catch (e) { if (e.code === 'ENOENT') return validarModelo(MODELO_PADRAO, { legado: true }); throw new Error(`configuração de modelo inválida em ${relativo.modelo}`); }
 }
 
 export function salvarModelo(raiz, valor) {

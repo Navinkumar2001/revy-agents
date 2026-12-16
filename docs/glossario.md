@@ -26,5 +26,7 @@ Palavras em português que o código e os commits usam. Uma linha cada; o detalh
 | **freios** | Limites que travam o card: voltas, sem progresso, mesma falha. | `ops/esteira/freios.mjs` |
 | **tique** | O despachante periódico da esteira. | `ops/esteira/esteira.mjs` |
 | **delegação** | A Revy passa um pedido a outro agente da mesma pessoa. | `ops/agente/delegacao.mjs` |
+| **ajudante** (subagente) | Cópia do mesmo agente que ele abre no meio do turno para fazer uma parte do pedido, com as permissões dele; só no painel, até 4 por conversa, não abre outro (módulo `subagentes`). | `ops/agente/ajudantes.mjs` |
 | **bot do agente** | Bot próprio de um agente no Telegram, ligado pelo token no Configurar (módulo `telegramAgentes`); a Revy segue no bot principal. | `ops/agente/agentes.mjs` |
 | **canal** | Telegram, WhatsApp ou painel; por onde a pessoa fala. | `ops/canal/` |
+| **aprende com você** | Chave do agente (`aprende`): ele anota sozinho preferências da pessoa, com a linha "Anotei: ..." na conversa. | `ops/empresa/preferencias.mjs` |

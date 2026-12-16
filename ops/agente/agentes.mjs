@@ -8,11 +8,28 @@ import { erro, gravarAtomico, ID_CONTA } from "../comum/util.mjs";
 
 export const REVY = "revy";
 export const PERSONAGENS = Object.freeze(["revy", "carreira", "trabalho", "financas", "prospeccao", "ideias", "atendimento", "agenda", "vendas", "divulgacao"]);
-export const CONTAS_ESPECIAIS = Object.freeze(["github", "navegador", "timesheet"]);
+export const CONTAS_ESPECIAIS = Object.freeze(["navegador", "timesheet"]);
+// Conta que "todas" não inclui: só entra marcada de propósito (na Revy, em `maisContas`).
+export const SO_MARCADAS = Object.freeze(["whatsapp"]);
+// Conta que já existiu e não existe mais (o GitHub do brain, por token). Ficha antiga que ainda a lista é lida sem erro; ela some na próxima gravação.
+const CONTAS_APOSENTADAS = Object.freeze(["github"]);
+const semAposentadas = (v) => v.filter((c) => !CONTAS_APOSENTADAS.includes(c));
 
-const LIMITES = { nome: 40, faz: 160, instrucoes: 4000 };
+const LIMITES = { nome: 40, faz: 160, instrucoes: 4000, papel: 20, grupo: 30 };
 const ID_AGENTE = /^[a-z](?:[a-z0-9]|-(?=[a-z0-9]))*$/;
-const REVY_PADRAO = { nome: "Revy", personagem: "revy", faz: "", instrucoes: "", contas: "todas" };
+const REVY_PADRAO = { nome: "Revy", personagem: "revy", faz: "", instrucoes: "", contas: "todas", semContas: [], maisContas: [] };
+
+const contaValida = (c) => typeof c === "string" && (CONTAS_ESPECIAIS.includes(c) || ID_CONTA.test(c));
+// semContas da Revy: o que o dono desmarcou. Só tira do universo dela, nunca acrescenta; lido de arquivo, o inválido some.
+const semContasLidas = (v) => (Array.isArray(v) ? [...new Set(v.filter(contaValida))] : []);
+// maisContas da Revy: o contrário, o que só entra marcado. Só nomes de SO_MARCADAS; qualquer outro some.
+const maisContasLidas = (v) => (Array.isArray(v) ? SO_MARCADAS.filter((c) => v.includes(c)) : []);
+function validarSemContas(v) {
+  if (!Array.isArray(v)) throw erro(400, "As contas desmarcadas devem ser uma lista.");
+  v = semAposentadas(v);
+  for (const c of v) if (!contaValida(c)) throw erro(400, `Conta inválida: ${String(c)}.`);
+  return [...new Set(v)];
+}
 
 export function idValido(id) { return typeof id === "string" && ID_AGENTE.test(id); }
 
@@ -55,12 +72,22 @@ export function validarAgente(dados) {
   const instrucoes = texto("instrucoes", "As instruções", false);
   if (!PERSONAGENS.includes(dados.personagem)) throw erro(400, `Personagem desconhecido: ${String(dados.personagem)}.`);
   if (!Array.isArray(dados.contas)) throw erro(400, "As contas devem ser uma lista.");
-  for (const c of dados.contas)
+  const contasDoAgente = semAposentadas(dados.contas);
+  for (const c of contasDoAgente)
     if (typeof c !== "string" || !(CONTAS_ESPECIAIS.includes(c) || ID_CONTA.test(c))) throw erro(400, `Conta inválida: ${String(c)}.`);
   if (dados.esteira !== undefined && dados.prospeccao !== undefined) throw erro(400, DOIS_TIPOS);
   const esteira = dados.esteira !== undefined ? { esteira: validarEsteira(dados.esteira) } : {};
   const prospeccao = dados.prospeccao !== undefined ? { prospeccao: validarProspeccao(dados.prospeccao) } : {};
-  return { nome, personagem: dados.personagem, faz, instrucoes, contas: [...new Set(dados.contas)], ...esteira, ...prospeccao };
+  // Etiqueta curta e grupo da lista da Equipe: opcionais, uma linha só; vazio fica fora do registro.
+  const curto = (campo, rotulo) => {
+    if (dados[campo] === undefined) return {};
+    const t = texto(campo, rotulo, false).replace(/\s+/g, " ");
+    return t ? { [campo]: t } : {};
+  };
+  // `aprende`: grava sozinho as preferências de quem fala com ele. O agente da esteira não tem essa chave.
+  if (dados.aprende !== undefined && typeof dados.aprende !== "boolean") throw erro(400, "A chave 'Aprende com você' deve ser ligada ou desligada.");
+  const aprende = dados.aprende === true && dados.esteira === undefined && dados.prospeccao === undefined ? { aprende: true } : {};
+  return { nome, personagem: dados.personagem, faz, instrucoes, contas: [...new Set(contasDoAgente)], ...curto("papel", "O papel"), ...curto("grupo", "O grupo"), ...aprende, ...esteira, ...prospeccao };
 }
 
 const DOIS_TIPOS = "Um agente não pode ser de dois tipos: Desenvolvedor e Prospecção.";
@@ -112,6 +139,8 @@ export function lerAgentes(raiz) {
   const { revy, ...brutos } = gravado;
   const outros = Object.fromEntries(Object.entries(brutos).filter(([id, v]) => idValido(id) && objeto(v)).map(([id, v]) => [id, comProspeccaoLida(id, comEsteiraLida(id, v))]));
   const revyFinal = { ...REVY_PADRAO, ...(objeto(revy) ? revy : {}), contas: "todas" };
+  revyFinal.semContas = semContasLidas(revyFinal.semContas);
+  revyFinal.maisContas = maisContasLidas(revyFinal.maisContas);
   return { [REVY]: revyFinal, ...outros };
 }
 
@@ -121,7 +150,8 @@ function gravar(raiz, agentes) {
 }
 
 export function criarAgente(raiz, dados, agora = Date.now()) {
-  const agente = { ...validarAgente(dados), criadoEm: new Date(agora).toISOString() };
+  // `faltaSeApresentar`: só o agente criado agora se apresenta na primeira conversa; a Revy e os que já existem ficam sem a marca.
+  const agente = { ...validarAgente(dados), criadoEm: new Date(agora).toISOString(), faltaSeApresentar: true };
   const todos = lerAgentes(raiz);
   const id = slugDoNome(agente.nome, Object.keys(todos));
   const arquivo = gravar(raiz, { ...lerArquivo(raiz), [id]: agente });
@@ -144,10 +174,65 @@ export function salvarAgente(raiz, id, dados) {
   if (dados?.prospeccao === undefined && gravado[id]?.prospeccao !== undefined) novo.prospeccao = prospeccaoLida(id, gravado[id].prospeccao);
   // O bot do Telegram é ligado por definirBot, não pelo formulário: salvar sem `telegram` não o apaga.
   if (id !== REVY && gravado[id]?.telegram !== undefined) novo.telegram = gravado[id].telegram;
-  const agente = id === REVY ? { ...novo, contas: "todas" } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}) };
+  // Quem não manda papel, grupo ou `aprende` não os apaga; a Revy fica fora dos grupos.
+  for (const campo of ["papel", "grupo", "aprende"]) if (dados?.[campo] === undefined && gravado[id]?.[campo] !== undefined) novo[campo] = gravado[id][campo];
+  if (id === REVY) delete novo.grupo;
+  if (novo.esteira !== undefined) delete novo.aprende;
+  const semContas = dados?.semContas !== undefined ? validarSemContas(dados.semContas) : semContasLidas(gravado[REVY]?.semContas);
+  const maisContas = maisContasLidas(dados?.maisContas !== undefined ? dados.maisContas : gravado[REVY]?.maisContas);
+  const agente = id === REVY ? { ...novo, contas: "todas", semContas, ...(maisContas.length ? { maisContas } : {}) } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}), ...(gravado[id].faltaSeApresentar === true ? { faltaSeApresentar: true, ...(gravado[id].apresentacaoIniciadaEm !== undefined ? { apresentacaoIniciadaEm: gravado[id].apresentacaoIniciadaEm } : {}) } : {}) };
   const arquivo = gravar(raiz, { ...gravado, [id]: agente });
   return { id, agente, arquivo };
 }
+
+// Marca uma conta de SO_MARCADAS em `ids` e tira de todos os outros, sem tocar no resto das fichas. Devolve o arquivo, ou null se nada mudou.
+export function marcarConta(raiz, conta, ids) {
+  if (!SO_MARCADAS.includes(conta)) throw erro(400, "Conta inválida.");
+  if (!Array.isArray(ids)) throw erro(400, "Os agentes devem ser uma lista.");
+  const gravado = lerArquivo(raiz), todos = lerAgentes(raiz);
+  for (const id of ids) if (!Object.hasOwn(todos, id)) throw erro(404, "Esse agente não existe mais.");
+  const novo = { ...gravado };
+  for (const id of Object.keys(todos)) {
+    const campo = id === REVY ? "maisContas" : "contas", lista = Array.isArray(gravado[id]?.[campo]) ? gravado[id][campo] : [];
+    if (lista.includes(conta) === ids.includes(id)) continue;
+    novo[id] = { ...(objeto(gravado[id]) ? gravado[id] : {}), [campo]: ids.includes(id) ? [...lista, conta] : lista.filter((c) => c !== conta) };
+  }
+  return JSON.stringify(novo) === JSON.stringify(gravado) ? null : gravar(raiz, novo);
+}
+
+// Liga ou desliga só a chave "Aprende com você" (tela Memória): o resto da ficha fica como está no arquivo.
+export function definirAprende(raiz, id, ligado) {
+  if (typeof ligado !== "boolean") throw erro(400, "A chave 'Aprende com você' deve ser ligada ou desligada.");
+  const gravado = lerArquivo(raiz);
+  if (!idValido(id) || !Object.hasOwn(gravado, id)) throw erro(404, "Esse agente não existe mais.");
+  if (gravado[id].esteira !== undefined) throw erro(400, "Este agente não anota preferências.");
+  const { aprende, ...resto } = gravado[id];
+  const agente = ligado ? { ...resto, aprende: true } : resto;
+  const arquivo = gravar(raiz, { ...gravado, [id]: agente });
+  return { id, agente, arquivo };
+}
+
+// A apresentação do agente novo. `faltaSeApresentar` só sai quando a fala foi gravada (`concluirApresentacao`). Quem pede a
+// apresentação reivindica antes de rodar: `apresentacaoIniciadaEm` impede a segunda aba (uma fala). Reivindicação com mais de
+// 10 min e sem fala (reinício do painel no meio) vale de novo; `devolverApresentacao` reabre na hora quando a fala falhou.
+const ESPERA_DA_APRESENTACAO_MS = 10 * 60 * 1000;
+export function reivindicarApresentacao(raiz, id, agora = Date.now()) {
+  if (id === REVY || !idValido(id)) return false;
+  const gravado = lerArquivo(raiz), a = gravado[id];
+  if (!objeto(a) || a.faltaSeApresentar !== true) return false;
+  const inicio = Date.parse(a.apresentacaoIniciadaEm);
+  if (Number.isFinite(inicio) && agora - inicio < ESPERA_DA_APRESENTACAO_MS) return false;
+  gravar(raiz, { ...gravado, [id]: { ...a, apresentacaoIniciadaEm: new Date(agora).toISOString() } });
+  return true;
+}
+function tirarDaApresentacao(raiz, id, campos) {
+  const gravado = lerArquivo(raiz);
+  if (id === REVY || !objeto(gravado[id]) || !campos.some((c) => c in gravado[id])) return;
+  const resto = { ...gravado[id] }; for (const c of campos) delete resto[c];
+  gravar(raiz, { ...gravado, [id]: resto });
+}
+export const concluirApresentacao = (raiz, id) => tirarDaApresentacao(raiz, id, ["faltaSeApresentar", "apresentacaoIniciadaEm"]);
+export const devolverApresentacao = (raiz, id) => tirarDaApresentacao(raiz, id, ["apresentacaoIniciadaEm"]);
 
 // Bot do Telegram do agente: a conta no gateway e a variável do token no .env saem do id do agente.
 export const contaDoBot = (id) => `agente-${id}`;

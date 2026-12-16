@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { ambienteDoFilho, ambienteLivre, ambienteRestrito } from './ambiente.mjs';
+import { ambienteDoFilho, ambienteLivre, somarConfigGit, ambienteRestrito } from './ambiente.mjs';
 
 const chavesDoEnvExample = readFileSync(new URL('../../.env.example', import.meta.url), 'utf8')
   .split('\n').map((l) => /^#?\s*([A-Z][A-Z0-9_]+)=/.exec(l)?.[1]).filter(Boolean);
@@ -64,4 +64,23 @@ test('ambiente restrito no Windows: Path, as do sistema, USERPROFILE e TEMP/TMP 
   const e = ambienteRestrito(win, { pasta: 'C:\\r', configDir: 'C:\\c', plataforma: 'win32' });
   assert.deepEqual(Object.keys(e).sort(), ['CLAUDE_CONFIG_DIR', 'COMSPEC', 'HOME', 'PATHEXT', 'Path', 'SYSTEMROOT', 'SystemRoot', 'TEMP', 'TMP', 'TZ', 'USERPROFILE', 'WINDIR']);
   assert.equal(e.USERPROFILE, 'C:\\r'); assert.equal(e.HOME, 'C:\\r'); assert.equal(e.TEMP, 'C:\\r\\tmp'); assert.equal(e.TMP, 'C:\\r\\tmp');
+});
+
+test('ambienteDoFilho: BRAIN_WORKSPACE e o GH_CONFIG_DIR do dono não chegam à checagem', () => {
+  const e = ambienteDoFilho({ PATH: '/bin', BRAIN_WORKSPACE: '/dono/brain', GH_CONFIG_DIR: '/dono/gh' }, { ghConfigDir: '/vazio' });
+  assert.equal(Object.hasOwn(e, 'BRAIN_WORKSPACE'), false);
+  assert.equal(e.GH_CONFIG_DIR, '/vazio');
+});
+
+test('somarConfigGit: acrescenta as entradas depois das que já existem, sem sobrescrever', () => {
+  const vazio = somarConfigGit({ A: '1' }, [['safe.bareRepository', 'explicit']]);
+  assert.deepEqual(vazio, { A: '1', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.bareRepository', GIT_CONFIG_VALUE_0: 'explicit' });
+  const com = somarConfigGit({ GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'a.b', GIT_CONFIG_VALUE_0: 'x', GIT_CONFIG_KEY_1: 'c.d', GIT_CONFIG_VALUE_1: 'y' }, [['safe.bareRepository', 'explicit']]);
+  assert.equal(com.GIT_CONFIG_COUNT, '3');
+  assert.equal(com.GIT_CONFIG_KEY_0, 'a.b'); assert.equal(com.GIT_CONFIG_VALUE_1, 'y');
+  assert.equal(com.GIT_CONFIG_KEY_2, 'safe.bareRepository'); assert.equal(com.GIT_CONFIG_VALUE_2, 'explicit');
+  for (const ruim of ['-1', 'x', '1.5']) assert.throws(() => somarConfigGit({ GIT_CONFIG_COUNT: ruim }, [['a.b', 'c']]), /GIT_CONFIG_COUNT/);
+  // o git lê de verdade a entrada somada
+  const r = execFileSync('git', ['config', '--get', 'safe.bareRepository'], { env: { ...process.env, ...com }, encoding: 'utf8' });
+  assert.equal(r.trim(), 'explicit');
 });

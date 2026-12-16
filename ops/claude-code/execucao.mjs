@@ -3,11 +3,13 @@
 // A exceção é o `provedor` (Claude Code com DeepSeek do OpenCode Go): a chave é a do OpenCode e só vai para a base dele.
 import { spawn, spawnSync } from "node:child_process";
 import { criarFluxo } from "./fluxo.mjs";
-import { homedir } from "node:os";
-import { existsSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
 import { ambienteDoFilho, ambienteLivre, ambienteRestrito } from "./ambiente.mjs";
+import { ambienteDoAjudante } from "../agente/ajudantes.mjs";
 
 // Chaves de API no ambiente fariam o Claude Code cobrar da API em vez de usar a assinatura.
 export const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN_API_KEY"];
@@ -17,8 +19,11 @@ export const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_A
 // As nossas regras entram só por --settings. Conversa só leitura (sem a liberação do dono): sem Bash nem escrita.
 // Skill: as skills dos plugins de `pluginDirs` (superpowers, vendor/superpowers). Ela só carrega texto; o que a skill
 // mandar fazer continua preso às outras tools e às permissões da sessão.
-export const TOOLS = "Bash,Read,Edit,Write,Glob,Grep,Skill";
-export const TOOLS_LEITURA = "Read,Glob,Grep,Skill";
+// ToolSearch: sem ela na lista, o Claude Code não adia as tools dos MCPs e manda o esquema de todas em cada chamada. Com as contas
+// do Desenvolvedor eram 457 tools, uns 385 mil tokens por chamada (13 dez 2026); com ela, o esquema só entra quando a tool é usada.
+// Ela só carrega esquema: quem autoriza a chamada continua sendo a permissão e o hook de aprovação.
+export const TOOLS = "Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch";
+export const TOOLS_LEITURA = "Read,Glob,Grep,Skill,ToolSearch";
 // Etapas da esteira (Desenvolvedor): um `claude` por etapa, stdin aberto, perguntas pelo protocolo de controle.
 // Valores da sonda da Task 4 (PC, 2.1.341); a coluna da VPS está pendente: se mudar, muda aqui, numa linha.
 // `manual`: o AskUserQuestion chega como control_request e o resto sai das regras do --settings.
@@ -29,16 +34,24 @@ export const INTERRUPT_GERA_RESULT = true;
 // Só ganha `result` próprio o pedido inicial e a primeira mensagem depois de um `interrupt`. O `result` traz
 // `queued_turn_count`: num `result` comum ele manda (é o que o claude ainda tem na fila); sem o campo, vale a contagem.
 export const TOOLS_ESTEIRA = `${TOOLS},AskUserQuestion,Agent`;
-export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false }) {
+// Rotina por evento (revisão de PR sem ninguém olhando): Bash (que passa pelo hook da rotina) e leitura, sem Edit nem Write.
+// Read/Glob/Grep não passam por hook: quem os prende ao cwd e aos --add-dir é o --restricted (sonda de 15 dez, 2.1.347).
+export const TOOLS_ROTINA = "Bash,Read,Glob,Grep,Skill,ToolSearch";
+// Compactação automática de toda sessão do painel: perto de 400 mil tokens o Claude Code resume a conversa e segue. Sem isto ela só
+// viria perto do 1M do modelo, e cada chamada relê o contexto inteiro. Modelo com janela menor usa a dele. Quem passar o seu valor, ganha.
+export const COMPACTAR_EM = 400_000;
+// `ajudantes` (módulo `subagentes`): o chat ganha `Agent`, na escrita e no só leitura; a esteira já tem.
+// `ferramentas`: a lista do --tools dada por quem chamou (a rotina), no lugar do cálculo por modo.
+export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false, ajudantes = false, ferramentas = null }) {
   return [
     "-p", ...(esteira ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--verbose",
-    ...(esteira ? [] : ["--restricted"]), "--strict-mcp-config", ...(mcpConfig ? ["--mcp-config", JSON.stringify(mcpConfig)] : []),
-    "--tools", esteira ? TOOLS_ESTEIRA : leitura ? TOOLS_LEITURA : TOOLS,
+    ...(esteira ? [] : ["--restricted"]), "--strict-mcp-config", ...(mcpConfig ? ["--mcp-config", typeof mcpConfig === "string" ? mcpConfig : JSON.stringify(mcpConfig)] : []),
+    "--tools", ferramentas ?? (esteira ? TOOLS_ESTEIRA : `${leitura ? TOOLS_LEITURA : TOOLS}${ajudantes ? ",Agent" : ""}`),
     ...pluginDirs.flatMap((d) => ["--plugin-dir", d]),
     ...(modelo ? ["--model", modelo] : []),
     ...(sistema ? ["--append-system-prompt", sistema] : []),
     ...(esteira ? ["--permission-prompts", "host", "--permission-prompt-tool", "stdio", "--permission-mode", MODO_DA_ESTEIRA] : ["--permission-mode", "dontAsk", "--permission-prompts", "none"]),
-    "--settings", JSON.stringify(settings ?? {}),
+    "--settings", JSON.stringify({ autoCompactWindow: COMPACTAR_EM, ...settings }),
     ...(primeira ? ["--session-id", sessao] : ["--resume", sessao]),
     ...(esforco ? ["--effort", esforco] : []),
     ...extraDirs.flatMap((d) => ["--add-dir", d]),
@@ -53,7 +66,7 @@ export function argumentos({ sessao, primeira, settings, esforco, extraDirs = []
 // de CLAUDE.md). Versão nova do claude: rodar a sonda de novo.
 export function argumentosRestritos({ sessao, tools, mcpConfig, settings, sistema = null, esforco = null, modelo = null }) {
   return [
-    "-p", "--output-format", "stream-json", "--verbose", "--restricted", "--strict-mcp-config", "--mcp-config", JSON.stringify(mcpConfig),
+    "-p", "--output-format", "stream-json", "--verbose", "--restricted", "--strict-mcp-config", "--mcp-config", typeof mcpConfig === "string" ? mcpConfig : JSON.stringify(mcpConfig),
     "--tools", "", "--allowedTools", tools.join(","), "--permission-mode", "dontAsk", "--permission-prompts", "none",
     "--settings", JSON.stringify(settings), "--session-id", sessao,
     ...(modelo ? ["--model", modelo] : []),
@@ -97,12 +110,13 @@ export function comandoDoClaude({ bin, binArgs = [], args = [], ambiente, teto, 
   for (const k of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) if (envPainel[k] !== undefined) env[k] = envPainel[k];
   return {
     comando: "systemd-run",
-    args: ["--user", "--scope", "--quiet", "--collect", `--unit=${unidade}`, "-p", `MemoryMax=${teto}`, "-p", "MemorySwapMax=1G", "choom", "-n", "1000", "--",
+    args: ["--user", "--scope", "--quiet", "--collect", `--unit=${unidade}`, "--description=claude", "-p", `MemoryMax=${teto}`, "-p", "MemorySwapMax=1G", "choom", "-n", "1000", "--",
       ...(tinhaSystemd ? [] : ["env", "-u", "XDG_RUNTIME_DIR", "-u", "DBUS_SESSION_BUS_ADDRESS"]), bin, ...binArgs, ...args],
     env,
   };
 }
 
+// `--description` fixo: sem ele a descrição da unidade é a linha de comando inteira, que leva o --mcp-config com segredo, e o journal registra.
 // Scope do systemd: `systemctl --user stop` derruba tudo o que está no cgroup. Fora dele, a árvore de processos.
 // O nome leva `.scope`: sem sufixo o systemctl procura um `.service` que não existe.
 export function matarArvoreDoClaude({ filho, unidade, escopo, env, executar = spawnSync }) {
@@ -140,7 +154,7 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 // Na esteira, o `close` chama `parar` uma vez e só resolve ou rejeita depois dele: quem chamou recebe a etapa com o scope
 // já parado. `matar` (síncrono) segue para o corte e o cancelamento.
 // `restrito` + `tools`: argumentosRestritos e ambienteRestrito (cwd = pasta da rodada, com `tmp/`); vale o `tempoMax`.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, aoPergunta = null, aoControle = () => {}, silencioMax = 30 * 60_000, tempoMax = 30 * 60_000, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, aoPergunta = null, aoControle = () => {}, silencioMax = 30 * 60_000, tempoMax = 30 * 60_000, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     if (restrito && esteira) return falha(new Error("o modo restrito não roda como esteira"));
@@ -159,20 +173,35 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
         delete ambiente.CLAUDE_CODE_OAUTH_TOKEN;
         ambiente.ANTHROPIC_BASE_URL = provedor.baseUrl;
         ambiente.ANTHROPIC_API_KEY = provedor.chave;
+        // O Claude Code não conhece o id do modelo e assumiria 1M: a janela real vai pela variável da doc (model-config).
+        if (provedor.janela) ambiente.CLAUDE_CODE_MAX_CONTEXT_TOKENS = String(provedor.janela);
+        Object.assign(ambiente, ambienteDoAjudante(provedor));
       }
     }
     let filho;
     const unidade = `brain-claude-${randomUUID()}`;
+    // O --mcp-config leva o token da Composio: no argv qualquer processo da máquina o lê pelo `ps`. Vai num arquivo
+    // 0600 dentro de uma pasta 0700 própria, que some quando o claude sai (ou não chega a nascer).
+    let pastaMcp = null;
+    const limparMcp = () => { if (pastaMcp) { try { rmSync(pastaMcp, { recursive: true, force: true }); } catch { /* o tmp limpa */ } pastaMcp = null; } };
+    let mcpArquivo = null;
+    if (mcpConfig) {
+      try {
+        pastaMcp = mkdtempSync(join(tmpdir(), "brain-mcp-"));
+        mcpArquivo = join(pastaMcp, "mcp.json");
+        writeFileSync(mcpArquivo, JSON.stringify(mcpConfig), { mode: 0o600 });
+      } catch (e) { limparMcp(); return falha(e); }
+    }
     const comando = comandoDoClaude({
       bin, binArgs, teto, unidade, temSystemdRun, ambiente,
       args: restrito
-        ? argumentosRestritos({ sessao, tools, mcpConfig, settings, sistema, esforco, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null) })
-        : argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, mcpConfig, pluginDirs, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null), sistema }),
+        ? argumentosRestritos({ sessao, tools, mcpConfig: mcpArquivo, settings, sistema, esforco, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null) })
+        : argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, mcpConfig: mcpArquivo, pluginDirs, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null), sistema, ajudantes, ferramentas }),
     });
-    try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: lideraGrupo() && comando.comando !== "systemd-run" }); } catch (e) { return falha(e); }
-    const fluxo = criarFluxo({ cwd });
+    try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: lideraGrupo() && comando.comando !== "systemd-run" }); } catch (e) { limparMcp(); return falha(e); }
+    const fluxo = criarFluxo({ cwd, turnos: esteira, modeloDoAjudante: provedor?.modelo ?? null });
     let cortado = null, entradaFechada = false, resto = "", erros = "", terminou = false, abortado = false;
-    const fim = (f) => { if (terminou) return; terminou = true; clearTimeout(relogio); clearTimeout(total); sinal?.removeEventListener("abort", aoAbortar); f(); };
+    const fim = (f) => { if (terminou) return; terminou = true; limparMcp(); clearTimeout(relogio); clearTimeout(total); sinal?.removeEventListener("abort", aoAbortar); f(); };
     // Só rejeita quando o filho já morreu: a próxima mensagem não começa com o anterior ainda mexendo na worktree.
     const matarTudo = () => matar({ filho, unidade, escopo: comando.comando === "systemd-run", env: comando.env });
     const aoAbortar = () => { abortado = true; matarTudo(); };
@@ -231,9 +260,11 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     filho.stdout.on("data", (p) => { armar(); resto += p; let i; while ((i = resto.indexOf("\n")) >= 0) { emitir(resto.slice(0, i)); resto = resto.slice(i + 1); } });
     filho.stderr.on("data", (p) => { erros = (erros + p).slice(-2000); });
     filho.on("error", (e) => fim(() => falha(e)));
+    // Parado depois de um `result` (turno anterior): o que o processo já gastou vai no erro, e a esteira conta o processo.
+    const comGasto = (e) => { const g = fluxo.resultado().gasto; return g ? Object.assign(e, { gasto: g }) : e; };
     const decidir = (codigo) => {
-      if (abortado) return falha(cancelado());
-      if (cortado) return falha(new Error(cortado));
+      if (abortado) return falha(comGasto(cancelado()));
+      if (cortado) return falha(comGasto(new Error(cortado)));
       emitir(resto);
       const r = fluxo.resultado();
       // Sem `result`, mas com o limite da assinatura recusado no fluxo: o erro leva o limite para o painel dizer quando volta.

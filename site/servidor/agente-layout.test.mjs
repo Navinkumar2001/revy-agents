@@ -12,6 +12,8 @@ import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
+// As variáveis da máquina que roda o teste acrescentariam contas (navegador); quem precisa delas passa `env`.
+for (const v of ['TS_MCP_URL', 'PLAYWRIGHT_MCP_EXTENSION_TOKEN', 'BRAIN_NAVEGADOR', 'BRAIN_NAVEGADOR_PERFIL']) delete process.env[v];
 const ROTINAS = { rotinas: [
   { id: 'r1', agente: 'financas', nome: 'Conferir faturas', quando: 'Todo dia às 18h', ligada: true },
   { id: 'r2', agente: 'financas', nome: 'Resumo do mês', quando: 'Dia 1 às 8h', ligada: false },
@@ -25,7 +27,7 @@ async function subir(t, { caminho, largura = 1280, altura = 900, rotas, desenvol
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
   // gmail_x é de outra pessoa: o agente a guarda, mas ela não está nas opções que a Ana pode dar.
   await writeFile(arquivoComposioContas(raiz), JSON.stringify({ migrado: true, contas: { gmail_a: { toolkit: 'gmail', dona: 'ana', apelido: 'pessoal' }, gmail_x: { toolkit: 'gmail', dona: 'bia', apelido: 'da Bia' } } }));
-  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: ['gmail_a', 'gmail_x'], criadoEm: '2026-12-01T00:00:00.000Z' },
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', papel: 'Contadora', grupo: 'Trabalho', faz: 'Cuida do dinheiro.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: ['gmail_a', 'gmail_x', 'navegador'], criadoEm: '2026-12-01T00:00:00.000Z' },
     desenvolvedor: { nome: 'Desenvolvedor', personagem: 'trabalho', faz: 'Leva um pedido até a PR.', instrucoes: '', contas: [], criadoEm: '2026-12-02T00:00:00.000Z', esteira: { repos: [{ repo: 'gacherubini/x', projeto: 'x' }] } },
     vendas: { nome: 'Prospecção', personagem: 'prospeccao', faz: '', instrucoes: '', contas: [], criadoEm: '2026-12-03T00:00:00.000Z', prospeccao: {} } } })); // `repos` de antes de 11 dez: ignorado, sai no Salvar
   await mkdir(join(raiz, 'estado', 'marcas', 'composio'), { recursive: true });
@@ -72,6 +74,28 @@ test('Novo: ideia "Vendas" preenche, o cartão da prévia tem 160px e Criar mand
   assert.equal(posts[0].corpo.dados.nome, 'Vendas'); assert.equal(posts[0].corpo.dados.personagem, 'vendas');
 });
 
+// O display:contents do Configurar largo vazava para o #form do Novo agente e os cartões encostavam (vão de 0 px).
+test('Novo: cartões com vão, prévia alinhada ao primeiro cartão e o Criar desabilitado diz o que falta, a 1440 e a 390', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const largura of [1440, 390]) {
+    const { p } = await subir(t, { caminho: '/agentes/novo', largura });
+    await p.waitForSelector('.agente-form .ideias-rapidas');
+    const blocos = await p.locator('.af-bloco').evaluateAll(l => l.map(e => { const r = e.getBoundingClientRect(); return { topo: r.top, fundo: r.bottom }; }));
+    assert.equal(blocos.length, 3);
+    for (let i = 1; i < blocos.length; i++) assert.ok(blocos[i].topo - blocos[i - 1].fundo >= 14, `a ${largura}, vão entre o cartão ${i} e o ${i + 1}: ${blocos[i].topo - blocos[i - 1].fundo}`);
+    if (largura === 1440) {
+      const cartao = await p.locator('#cartao').evaluate(e => e.getBoundingClientRect().top);
+      assert.ok(Math.abs(cartao - blocos[0].topo) <= 1, `prévia (${cartao}) alinhada ao primeiro cartão (${blocos[0].topo})`);
+    }
+    const dica = await p.locator('#criar').getAttribute('aria-describedby');
+    assert.ok(dica, 'o Criar aponta para a dica');
+    assert.equal(await p.locator('#' + dica).textContent(), 'Escolha um nome para criar.');
+    assert.equal(await p.locator('#' + dica).isVisible(), true);
+    await p.locator('[data-af=nome]').fill('Compras');
+    assert.equal(await p.locator('#criar').isDisabled(), false);
+    assert.equal(await p.locator('#' + dica).isVisible(), false);
+  }
+});
+
 test('módulo desenvolvedor desligado: sem a ideia "Desenvolver código" e o Configurar do Desenvolvedor sem as seções da esteira', { skip: !CHROME, timeout: 60000 }, async t => {
   const ligado = await subir(t, { caminho: '/agentes/novo' });
   await ligado.p.waitForSelector('.agente-form .ideias-rapidas');
@@ -114,7 +138,7 @@ test('Configurar: grade fechada, conta que sumiu fica .desconectada e não vai n
   assert.equal(await p.locator('#trocar-p').getAttribute('aria-expanded'), 'true');
   const sumiu = p.locator('li.desconectada');
   assert.equal(await sumiu.count(), 1);
-  assert.match(await sumiu.textContent(), /Gmail · da Bia/);
+  assert.match(await sumiu.textContent(), /Navegador/); // gmail_x é de outra pessoa: a regra única já o tira da lista
   assert.equal(await sumiu.locator('.troca').count(), 0);
   assert.equal(await p.locator('#salvar').isDisabled(), true);
   await p.locator('[data-af=nome]').fill('Caixa');
@@ -134,6 +158,18 @@ test('Configurar: grade fechada, conta que sumiu fica .desconectada e não vai n
   assert.equal(await p.locator('[data-af=nome]').isDisabled(), false);
 });
 
+test('Configurar: rotina sem frase curta diz "Horário personalizado" e guarda o cron na dica', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: ctx => ctx.route('**/api/rotinas', r => r.fulfill({ json: { rotinas: [
+    { id: 'r1', agente: 'financas', nome: 'Dia sim, dia não', quando: 'Horário personalizado', personalizado: true, horario: '0 8 */2 * *', ligada: true },
+    { id: 'r2', agente: 'financas', nome: 'Conferir faturas', quando: 'Todo dia, às 18:00', horario: '0 18 * * *', ligada: true },
+  ] } })) });
+  await p.waitForSelector('#rotinas .troca');
+  const quando = p.locator('#rotinas li small');
+  assert.deepEqual(await quando.allTextContents(), ['Horário personalizado', 'Todo dia, às 18:00']);
+  assert.equal(await quando.nth(0).getAttribute('title'), '0 8 */2 * *');
+  assert.equal(await quando.nth(1).getAttribute('title'), null);
+});
+
 test('Configurar: rotinas do agente com liga/desliga e apagar com a confirmação das rotinas', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=financas' });
   await p.waitForSelector('#rotinas .troca');
@@ -147,15 +183,22 @@ test('Configurar: rotinas do agente com liga/desliga e apagar com a confirmaçã
   assert.match(await p.locator('#apagar-texto').textContent(), /As 2 rotinas dele passam para a Revy\./);
   await p.locator('#apagar-sim').click();
   await p.waitForURL(u => u.pathname === '/');
-  assert.deepEqual(posts.find(x => x.rota === 'apagar').corpo, { id: 'financas' });
+  const { id, pedido, ...resto } = posts.find(x => x.rota === 'apagar').corpo;
+  assert.equal(id, 'financas'); assert.match(pedido, /^[A-Za-z0-9-]{8,64}$/); assert.deepEqual(resto, {});
 });
 
-test('Configurar a Revy: sem botão Apagar e sem bloco de contas', { skip: !CHROME, timeout: 60000 }, async t => {
-  const { p } = await subir(t, { caminho: '/agente?id=revy' });
-  await p.waitForSelector('.agente-form [data-af=nome]');
-  assert.equal(await p.locator('h1').textContent(), 'Configurar Revy');
-  assert.equal(await p.getByRole('button', { name: /^Apagar/ }).count(), 0);
-  assert.equal(await p.locator('[data-af=contas]').count(), 0);
+test('Configurar a Revy: sem botão Apagar e com o bloco de contas como os outros agentes', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const largura of [1440, 390]) {
+    const { p } = await subir(t, { caminho: '/agente?id=revy', largura, altura: 1000 });
+    await p.waitForSelector('.agente-form [data-af=nome]');
+    assert.equal(await p.locator('h1').textContent(), 'Configurar Revy');
+    assert.equal(await p.getByRole('button', { name: /^Apagar/ }).count(), 0);
+    assert.equal(await p.locator('[data-af=contas] [data-c]').count(), 1);
+    assert.equal(await p.locator('[data-af=contas] [data-c="gmail_a"]').getAttribute('aria-checked'), 'true');
+    assert.equal(await p.locator('.af-bloco h2', { hasText: 'Contas que ele pode usar' }).count(), 1);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${largura}: rolagem horizontal`);
+    if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, `revy-ficha-${largura}.png`), fullPage: true });
+  }
 });
 
 test('Configurar: id que não existe mostra a mensagem e o link para a Equipe', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -168,7 +211,15 @@ test('Configurar: id que não existe mostra a mensagem e o link para a Equipe', 
 test('Configurar o Desenvolvedor: só "Como ele trabalha" antes do Salvar, sem Repos, e o Salvar faz um POST só, sem repos', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=desenvolvedor' });
   await p.waitForSelector('.esteira-config [data-etapa]');
-  assert.match(await p.locator('.es-nota').textContent(), /Roda com shell livre na VPS, sem sandbox\./);
+  const nota = await p.locator('.es-nota').textContent();
+  assert.match(nota, /qualquer comando/);
+  assert.doesNotMatch(nota, /VPS|sandbox|shell/i, 'aviso em palavras do dono');
+  // Cada etapa diz o que faz; os nomes das skills (ids) ficam em "Detalhes", fechado.
+  assert.equal(await p.locator('.esteira-config .es-skills').count(), 0, 'sem lista de ids na linha da etapa');
+  assert.equal(await p.locator('.esteira-config details.es-detalhes:not([open]) > summary').textContent(), 'Detalhes');
+  assert.match(await p.locator('.esteira-config details.es-detalhes').textContent(), /grilling/);
+  assert.equal(await p.getByText('grilling').isVisible(), false);
+  assert.match(await p.locator('.esteira-config [data-etapa="grill"]').locator('xpath=..').textContent(), /entender o pedido/i);
   assert.deepEqual(await p.locator('.esteira-config h2').allTextContents(), ['Como ele trabalha']);
   const antes = await p.evaluate(() => {
     const sal = document.getElementById('salvar'), h = [...document.querySelectorAll('h2')].find(x => x.textContent === 'Como ele trabalha');
@@ -177,18 +228,18 @@ test('Configurar o Desenvolvedor: só "Como ele trabalha" antes do Salvar, sem R
   assert.equal(antes, true);
   assert.equal(await p.getByRole('heading', { name: 'Repos' }).count(), 0);
   assert.equal(await p.locator('.es-repo, [data-es-add], [data-es]').count(), 0);
-  assert.equal(await p.getByRole('switch', { name: 'QA' }).isDisabled(), false);
-  assert.equal(await p.getByRole('switch', { name: 'Review' }).isDisabled(), false);
+  assert.equal(await p.getByRole('switch', { name: 'Testar' }).isDisabled(), false);
+  assert.equal(await p.getByRole('switch', { name: 'Conferir' }).isDisabled(), false);
   assert.equal(await p.getByRole('switch', { name: 'Segurança' }).isDisabled(), false);
-  assert.equal(await p.getByRole('switch', { name: 'Design' }).isDisabled(), false);
-  assert.equal(await p.getByRole('switch', { name: 'Design' }).getAttribute('aria-checked'), 'true');
-  assert.equal(await p.getByRole('switch', { name: 'Código' }).isDisabled(), false);
-  assert.equal(await p.getByRole('switch', { name: 'Código' }).getAttribute('aria-checked'), 'true');
+  assert.equal(await p.getByRole('switch', { name: 'Tela' }).isDisabled(), false);
+  assert.equal(await p.getByRole('switch', { name: 'Tela' }).getAttribute('aria-checked'), 'true');
+  assert.equal(await p.getByRole('switch', { name: 'Fazer' }).isDisabled(), false);
+  assert.equal(await p.getByRole('switch', { name: 'Fazer' }).getAttribute('aria-checked'), 'true');
   assert.equal(await p.locator('.es-tag').count(), 0);
   assert.equal(await p.locator('[role=switch][data-etapa]').count(), 7);
   assert.equal(await p.locator('[role=switch][data-etapa]:disabled').count(), 0);
   assert.equal(await p.locator('#salvar').isDisabled(), true);
-  await p.getByRole('switch', { name: 'QA' }).click();
+  await p.getByRole('switch', { name: 'Testar' }).click();
   assert.equal(await p.locator('#salvar').isDisabled(), false);
   await p.locator('#salvar').click();
   await p.waitForSelector('.toast');
@@ -213,7 +264,7 @@ test('Configurar: a Prospecção mostra as cinco seções, só com o módulo, e 
   await p.locator('#salvar').click();
   await p.waitForSelector('.toast');
   const { dados } = posts.find(x => x.rota === 'salvar').corpo;
-  assert.deepEqual(Object.keys(dados).sort(), ['contas', 'faz', 'instrucoes', 'nome', 'personagem', 'prospeccao']);
+  assert.deepEqual(Object.keys(dados).sort(), ['contas', 'faz', 'grupo', 'instrucoes', 'nome', 'papel', 'personagem', 'prospeccao']);
   assert.deepEqual(Object.keys(dados.prospeccao).sort(), Object.keys(PROSPECCAO_PADRAO).sort(), 'só o bloco: nichos, listas e textos têm rota própria');
 
   const dev = await subir(t, { caminho: '/agente?id=desenvolvedor', prospeccao: true });
@@ -282,18 +333,16 @@ test('Configurar: a pessoa dona e a Revy mostram "Sempre ligado" (cadeado), sem 
   }
 });
 
-const ENV_CONTAS = { GITHUB_TOKEN: 'x', PLAYWRIGHT_MCP_EXTENSION_TOKEN: 'x' };
+const ENV_CONTAS = { PLAYWRIGHT_MCP_EXTENSION_TOKEN: 'x' };
 
-test('Configurar: contas especiais com nome claro, Navegador com a marca do Chrome e GitHub em pastilha clara', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Configurar: contas especiais com nome claro, Navegador com a marca do Chrome', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor', env: ENV_CONTAS });
   await p.waitForSelector('[data-af=contas] li');
   const nomes = await p.locator('[data-af=contas] strong').allTextContents();
-  assert.deepEqual(nomes, ['Gmail · pessoal', 'GitHub do brain', 'Navegador']);
+  assert.deepEqual(nomes, ['Gmail · pessoal', 'Navegador']);
   const chip = (nome) => p.locator('[data-af=contas] li', { hasText: nome }).locator('.brand-chip');
   assert.equal(await chip('Navegador').locator('svg').count(), 1);
   assert.equal(await chip('Navegador').textContent(), '');
-  assert.equal(await chip('GitHub do brain').locator('img').count(), 1);
-  assert.match(await chip('GitHub do brain').getAttribute('class'), /\blight\b/);
 });
 
 test('Configurar a 1850px: Contas e Rotinas começam na mesma altura, sem buraco, e o Salvar cabe na janela', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -313,12 +362,14 @@ test('Configurar a 1850px: Contas e Rotinas começam na mesma altura, sem buraco
   assert.equal(await p.locator('.es-nota').evaluate(e => e.parentElement.classList.contains('af-bloco')), true);
 });
 
-test('Configurar a Revy a 1890px: Quem fala com ele sobe, sem buraco embaixo do Personagem', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Configurar a Revy a 1890px: a coluna da direita (Contas, Rotinas, Quem fala) empilha sem buraco e começa junto do Personagem', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p } = await subir(t, { caminho: '/agente?id=revy', largura: 1890, altura: 1000 });
   await p.waitForSelector('#quem-fala');
+  if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, 'revy-ficha-1890.png') });
   const caixa = (sel) => p.locator(sel).evaluate(e => { const r = e.getBoundingClientRect(); return { y: r.y, b: r.bottom }; });
-  const retrato = await caixa('.bloco:has(.retrato)'), quem = await caixa('#quem-fala');
-  assert.ok(quem.y - retrato.b <= 24, `buraco de ${quem.y - retrato.b}px`);
+  const retrato = await caixa('.bloco:has(.retrato)'), contas = await caixa('.af-bloco:has([data-af=contas])'), rotinas = await caixa('#rotinas >> xpath=ancestor::div[contains(@class,"bloco")]'), quem = await caixa('#quem-fala');
+  assert.ok(Math.abs(contas.y - retrato.y) <= 2, 'Contas começa na altura do Personagem');
+  assert.ok(rotinas.y - contas.b <= 24 && quem.y - rotinas.b <= 24, `buraco entre Contas, Rotinas e Quem fala: ${rotinas.y - contas.b}px, ${quem.y - rotinas.b}px`);
 });
 
 test('Configurar o Desenvolvedor: com mudança, o Salvar vira uma barra no pé que não cobre nenhum campo', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -494,13 +545,13 @@ test('Telegram: sem conseguir conferir o bot (conectado null), "não consegui co
   assert.equal(await bloco.getByRole('button', { name: 'Desconectar' }).count(), 1);
 });
 
-test('Telegram: o bloco não existe na Revy nem com o módulo desligado (409 do servidor de verdade)', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Telegram: a Revy tem o painel de canais (não o bloco dos outros agentes); com o módulo desligado o bloco dos outros nem aparece (409 do servidor de verdade)', { skip: !CHROME, timeout: 60000 }, async t => {
   const falso = botFalso();
   const revy = await subir(t, { caminho: '/agente?id=revy', rotas: falso.rotas });
-  // Na Revy o bloco nem pergunta: o pedido sairia logo depois do Quem fala com ele.
-  await revy.p.waitForSelector('#quem-fala'); await revy.p.waitForTimeout(400);
-  assert.equal(await revy.p.locator('#telegram').count(), 0);
-  assert.equal(falso.pedidos.length, 0);
+  // Na Revy o painel vive em canais-revy.mjs (testado em canais-revy-layout.test.mjs): um só #telegram, dentro da seção de canais.
+  await revy.p.waitForSelector('#quem-fala'); await revy.p.waitForSelector('#canais-revy #telegram.canal');
+  assert.equal(await revy.p.locator('#telegram').count(), 1);
+  assert.equal(await revy.p.locator('#telegram.bloco').count(), 0);
   const desligado = await subir(t, { caminho: '/agente?id=financas' });
   await desligado.p.waitForFunction(() => performance.getEntriesByType('resource').some((e) => new URL(e.name).pathname === '/api/agentes/telegram'));
   await desligado.p.waitForTimeout(100);
@@ -522,4 +573,336 @@ test('Telegram a 390 e a 1440: sem rolagem horizontal no passo guiado nem conect
     await bloco.getByText('Conectado: @financas_k3f9_bot').waitFor();
     m = await largo(); assert.ok(m.sw <= m.vw && m.r <= m.vw, `${largura}: conectado passa da tela`);
   }
+});
+
+// ---- Espera: esqueleto nas telas que carregam e anel com a etapa em criar, salvar e apagar. ----
+const segurar = () => { let soltar; const segura = new Promise((r) => { soltar = r; }); return { segura, soltar }; };
+// A rota de andamento devolve a etapa que o teste escolher (`etapa.atual`).
+const andamento = (ctx, etapa) => ctx.route((u) => u.pathname === '/api/agentes/andamento', (r) => r.fulfill({ json: { etapa: etapa.atual } }));
+const vaza = (p) => p.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+
+test('Espera: cada tela mostra o esqueleto, ocupada, até os dados chegarem; depois o conteúdo; erro tira o esqueleto; nada vaza a 390', { skip: !CHROME, timeout: 120000 }, async t => {
+  const { p, url } = await subir(t, { caminho: '/perfil', largura: 390, altura: 844 });
+  const TELAS = [
+    ['/', '/api/agentes', '.eq-item'],
+    ['/agentes/novo', '/api/agentes/opcoes', '#mdl-abrir'],
+    ['/agente?id=financas', '/api/agentes', '#t-config'],
+    ['/memoria', '/api/perfil/memoria', '#mem-titulo:visible, #erro:visible'],
+    ['/conexoes', '/api/estado', '#conectadas li:visible, #passo:visible'],
+    ['/pessoas', '/api/pessoas', '#elenco li'],
+    ['/perfil', '/api/perfil', '#p-nome'],
+  ];
+  // O esqueleto é da primeira visita: com a leitura guardada (pegar-rapido.mjs) a tela abre já com os dados.
+  const esquecer = () => p.evaluate(async () => { for (const k of await caches.keys()) await caches.delete(k); });
+  for (const [caminho, dados, pronto] of TELAS) {
+    await esquecer();
+    const { segura, soltar } = segurar(), pega = (u) => u.pathname === dados;
+    await p.route(pega, async (r) => { await segura; await r.fallback(); });
+    await p.goto(url + caminho, { waitUntil: 'commit' });
+    await p.locator('.carrega[aria-busy=true] > .osso-tela').first().waitFor();
+    assert.equal(await vaza(p), false, `${caminho}: o esqueleto vaza a 390`);
+    soltar();
+    await p.locator(pronto).first().waitFor();
+    assert.equal(await p.locator('.carrega[aria-busy=true]').count(), 0, `${caminho}: ficou ocupada`);
+    assert.equal(await p.locator('.osso-tela:visible').count(), 0, `${caminho}: o esqueleto ficou`);
+    await p.unroute(pega);
+  }
+  await esquecer();
+  await p.route((u) => u.pathname === '/api/perfil', (r) => r.fulfill({ status: 500, json: { erro: 'O painel não respondeu.' } }));
+  await p.goto(url + '/perfil');
+  await p.locator('#erro').getByText('O painel não respondeu.').waitFor();
+  assert.equal(await p.locator('.osso-tela:visible').count(), 0);
+});
+
+// Tela larga, Configurar em duas colunas: o esqueleto cortava os cartões ao meio entre as colunas e não guardava
+// o lugar do "Voltar" e do título, então a página pulava quando os dados chegavam.
+for (const largura of [1280, 390]) test(`Espera: o esqueleto do Configurar a ${largura} não corta cartão entre colunas e começa onde o primeiro cartão vai ficar`, { skip: !CHROME, timeout: 60000 }, async t => {
+  const { segura, soltar } = segurar();
+  const { p } = await subir(t, { caminho: '/perfil', largura, altura: largura === 390 ? 844 : 900, rotas: (ctx) => ctx.route((u) => u.pathname === '/api/agentes', async (r) => { await segura; await r.fallback(); }) });
+  await p.goto(p.url().replace('/perfil', '/agente?id=financas'), { waitUntil: 'commit' });
+  await p.locator('#config[aria-busy=true] > .osso-tela').first().waitFor();
+  const cortados = await p.locator('#config .osso-bloco').evaluateAll((l) => l.filter((e) => e.getClientRects().length !== 1).length);
+  assert.equal(cortados, 0, 'cartão do esqueleto partido entre colunas');
+  const topoOsso = await p.locator('#config .osso-bloco').first().evaluate((e) => e.getBoundingClientRect().top);
+  soltar();
+  await p.locator('#t-config').waitFor();
+  const topoCartao = await p.locator('#config > .bloco').first().evaluate((e) => e.getBoundingClientRect().top);
+  assert.ok(Math.abs(topoOsso - topoCartao) <= 16, `esqueleto em ${topoOsso}px, cartão em ${topoCartao}px`);
+});
+
+test('Espera: Criar mostra o anel e a etapa do servidor com o formulário travado; a recusa tira o anel, mostra o erro e destrava', { skip: !CHROME, timeout: 60000 }, async t => {
+  const etapa = { atual: null }, { segura, soltar } = segurar(); let corpo;
+  const { p } = await subir(t, { caminho: '/agentes/novo', largura: 390, altura: 844, rotas: async (ctx) => {
+    await andamento(ctx, etapa);
+    await ctx.route('**/api/agentes/criar', async (r) => { corpo = r.request().postDataJSON(); await segura; await r.fulfill({ status: 500, json: { erro: 'O gateway recusou o agente novo; nada foi salvo.' } }); });
+  } });
+  await p.getByRole('button', { name: 'Acompanhar as vendas' }).click();
+  await p.locator('#criar').click();
+  const regiao = p.locator('#espera');
+  assert.equal(await regiao.getAttribute('role'), 'status'); assert.equal(await regiao.getAttribute('aria-live'), 'polite');
+  await regiao.getByText('Guardando o agente…').waitFor();
+  assert.equal(await p.locator('.previa .orbita .anel').isVisible(), true);
+  assert.equal(await p.locator('#form [data-af=nome]').isDisabled(), true);
+  assert.equal(await p.locator('#criar').isDisabled(), true);
+  etapa.atual = { chave: 'validar', texto: 'Validando com o gateway…' };
+  await regiao.getByText('Validando com o gateway…').waitFor();
+  await regiao.getByText('O gateway confere a config inteira antes de ligar o agente.').waitFor();
+  assert.equal(await vaza(p), false, 'o anel vaza a 390');
+  assert.match(corpo.pedido, /^[A-Za-z0-9-]{8,64}$/);
+  soltar();
+  await p.locator('#erro').getByText('O gateway recusou o agente novo; nada foi salvo.').waitFor();
+  assert.equal(await p.locator('.anel').count(), 0);
+  assert.equal(await regiao.textContent(), '');
+  assert.equal(await p.locator('#form [data-af=nome]').isDisabled(), false);
+  assert.equal(await p.locator('#criar').isDisabled(), false);
+});
+
+test('Espera: Salvar no Configurar mostra o anel com a etapa e trava até a resposta', { skip: !CHROME, timeout: 60000 }, async t => {
+  const etapa = { atual: null }, { segura, soltar } = segurar();
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: async (ctx) => {
+    await andamento(ctx, etapa);
+    await ctx.route('**/api/agentes/salvar', async (r) => { await segura; await r.fulfill({ json: { id: 'financas' } }); });
+  } });
+  await p.waitForSelector('.agente-form [data-af=nome]');
+  await p.locator('[data-af=faz]').fill('Cuida do dinheiro e das faturas.');
+  await p.locator('#salvar').click();
+  const regiao = p.locator('#espera');
+  await regiao.getByText('Guardando o agente…').waitFor();
+  assert.equal(await regiao.locator('.anel').isVisible(), true);
+  etapa.atual = { chave: 'pasta', texto: 'Atualizando a pasta…' };
+  await regiao.getByText('Atualizando a pasta…').waitFor();
+  for (const travado of ['[data-af=faz]', '#salvar', '#apagar-abrir']) assert.equal(await p.locator(travado).isDisabled(), true, travado);
+  soltar();
+  await p.locator('.toast').getByText('Salvo').waitFor();
+  assert.equal(await regiao.locator('.anel').count(), 0);
+  assert.equal(await p.locator('[data-af=faz]').isDisabled(), false);
+  assert.equal(await p.locator('#apagar-abrir').isDisabled(), false);
+});
+
+test('Espera: Apagar mostra o anel e a etapa no diálogo até voltar à Equipe; com movimento reduzido o anel fica parado e visível', { skip: !CHROME, timeout: 60000 }, async t => {
+  const etapa = { atual: null }, { segura, soltar } = segurar();
+  const { p } = await subir(t, { caminho: '/agente?id=financas', rotas: async (ctx) => {
+    await andamento(ctx, etapa);
+    await ctx.route('**/api/agentes/apagar', async (r) => { await segura; await r.fulfill({ json: { id: 'financas', rotinasMovidas: 2 } }); });
+  } });
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  await p.getByRole('button', { name: 'Apagar Finanças' }).click();
+  await p.locator('#apagar-sim').click();
+  const regiao = p.locator('#apagar-espera');
+  await regiao.getByText('Apagando o agente…').waitFor();
+  etapa.atual = { chave: 'reiniciar', texto: 'Reiniciando o gateway…' };
+  await regiao.getByText('Reiniciando o gateway…').waitFor();
+  const anel = await regiao.locator('.anel').evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return { w: r.width, h: r.height, opacidade: Number(getComputedStyle(e.querySelector('.anel-arco')).opacity), animacoes: e.getAnimations({ subtree: true }).length };
+  });
+  assert.ok(anel.w > 0 && anel.h > 0 && anel.opacidade > 0, JSON.stringify(anel));
+  assert.equal(anel.animacoes, 0);
+  assert.equal(await p.locator('#apagar-sim').isDisabled(), true);
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('dialog#apagar[open]').count(), 1, 'Esc não fecha enquanto apaga');
+  soltar();
+  await p.waitForURL((u) => u.pathname === '/');
+});
+
+// "Aprende com você": a chave no Configurar (começa desligada nos agentes que já existem) e no Novo agente (já marcada).
+const FOTOS_APRENDE = process.env.AGENTE_FOTOS;
+const fotoAprende = async (p, nome) => { if (!FOTOS_APRENDE) return; const { mkdirSync } = await import('node:fs'); mkdirSync(FOTOS_APRENDE, { recursive: true }); await p.screenshot({ path: join(FOTOS_APRENDE, nome) }); };
+
+test('Configurar: a chave Aprende com você começa desligada, liga, salva e manda aprende: true; a esteira fica sem ela', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agente?id=financas', escuro: true });
+  const chave = p.locator('[data-aprende]');
+  await chave.waitFor();
+  assert.equal(await chave.getAttribute('aria-checked'), 'false');
+  assert.equal(await chave.getAttribute('aria-label'), 'Aprende com você');
+  const texto = await p.locator('.af-aprende').innerText();
+  assert.match(texto, /Guarda sozinho o jeito que você gosta das coisas e avisa na conversa\. Você vê e apaga tudo em Memória\./);
+  assert.equal(await p.locator('.af-aprende a').getAttribute('href'), '/memoria?agente=financas');
+  await chave.scrollIntoViewIfNeeded();
+  await fotoAprende(p, 'aprende-configurar-escuro.png');
+  await chave.click();
+  assert.equal(await chave.getAttribute('aria-checked'), 'true');
+  assert.equal(await p.evaluate(() => document.activeElement?.hasAttribute('data-aprende')), true);
+  await p.locator('#salvar').click();
+  await p.waitForFunction(() => document.querySelector('#salvar')?.disabled);
+  assert.equal(posts.find(x => x.rota === 'salvar').corpo.dados.aprende, true);
+  const dev = await subir(t, { caminho: '/agente?id=desenvolvedor' });
+  await dev.p.locator('[data-af="aprende-bloco"]').waitFor({ state: 'attached' });
+  assert.equal(await dev.p.locator('[data-af="aprende-bloco"]').isHidden(), true);
+});
+
+test('Novo agente: a chave já vem marcada, desmarcar vale, e a ideia do Desenvolvedor esconde a chave', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
+  const chave = p.locator('[data-aprende]');
+  await chave.waitFor();
+  assert.equal(await chave.getAttribute('aria-checked'), 'true');
+  await p.getByRole('button', { name: 'Acompanhar as vendas' }).click();
+  assert.equal(await chave.getAttribute('aria-checked'), 'true');
+  await chave.scrollIntoViewIfNeeded();
+  await fotoAprende(p, 'aprende-novo-agente.png');
+  await p.getByRole('button', { name: 'Desenvolver código' }).click();
+  assert.equal(await p.locator('[data-af="aprende-bloco"]').isHidden(), true);
+  await p.getByRole('button', { name: 'Acompanhar as vendas' }).click();
+  await chave.click();
+  assert.equal(await chave.getAttribute('aria-checked'), 'false');
+  await p.locator('#criar').click();
+  await p.waitForURL(/\/conversa\?agente=vendas$/);
+  assert.equal(posts[0].corpo.dados.aprende, false);
+});
+
+test('Novo: Papel e Grupo perto do nome, com dica, sugestão dos grupos que existem, e vão no Criar', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
+  await p.waitForSelector('.agente-form .ideias-rapidas');
+  const papel = p.getByLabel('Papel'), grupo = p.getByLabel('Grupo');
+  assert.equal(await papel.getAttribute('maxlength'), '20');
+  assert.equal(await grupo.getAttribute('maxlength'), '30');
+  assert.match(await p.locator('#af-papel-dica').textContent(), /Etiqueta curta/);
+  assert.match(await p.locator('#af-grupo-dica').textContent(), /mesmo grupo/);
+  assert.equal(await grupo.getAttribute('list'), 'af-grupos');
+  assert.deepEqual(await p.locator('#af-grupos option').evaluateAll(l => l.map(o => o.value)), ['Trabalho']);
+  // Perto do nome: na mesma coluna, logo depois do "O que ele faz", antes das instruções.
+  const y = async (l) => (await l.boundingBox()).y;
+  assert.ok(await y(papel) > await y(p.locator('[data-af=faz]')) && await y(papel) < await y(p.locator('[data-af=instrucoes]')));
+  await p.locator('[data-af=nome]').fill('Compras');
+  await papel.fill('Comprador'); await grupo.fill('Loja');
+  await p.locator('#criar').click();
+  await p.waitForURL(/\/conversa\?agente=/);
+  assert.equal(posts[0].corpo.dados.papel, 'Comprador'); assert.equal(posts[0].corpo.dados.grupo, 'Loja');
+});
+
+test('Configurar: Papel e Grupo vêm preenchidos e salvam; a Revy não tem o campo Grupo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agente?id=financas' });
+  await p.waitForSelector('.agente-form [data-af=nome]');
+  assert.equal(await p.getByLabel('Papel').inputValue(), 'Contadora');
+  assert.equal(await p.getByLabel('Grupo').inputValue(), 'Trabalho');
+  await p.getByLabel('Papel').fill('Analista'); await p.getByLabel('Grupo').fill('');
+  await p.locator('#salvar').click();
+  await p.waitForFunction(() => document.querySelector('#salvar').disabled === false || document.querySelector('#avisos').textContent.length > 0);
+  await p.waitForTimeout(300);
+  const salvo = posts.find(x => x.rota === 'salvar');
+  assert.equal(salvo.corpo.dados.papel, 'Analista'); assert.equal(salvo.corpo.dados.grupo, '');
+  const revy = await subir(t, { caminho: '/agente?id=revy' });
+  await revy.p.waitForSelector('.agente-form [data-af=nome]');
+  assert.equal(await revy.p.getByLabel('Papel').count(), 1);
+  assert.equal(await revy.p.locator('[data-af=grupo]').count(), 0);
+  assert.equal(await revy.p.getByLabel('Grupo').count(), 0);
+});
+
+test('foto novo-agente-campos', { skip: !CHROME || !process.env.FOTOS, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agentes/novo', largura: 1440, altura: 1000, escuro: true });
+  await p.waitForSelector('.agente-form .ideias-rapidas');
+  await p.getByRole('button', { name: 'Organizar minha agenda' }).click();
+  await p.getByLabel('Papel').fill('Secretária'); await p.getByLabel('Grupo').fill('Trab');
+  await p.waitForTimeout(400);
+  await p.screenshot({ path: join(process.env.FOTOS, 'inicio-novo-agente.png') });
+});
+
+// Troca a lista de modelos que o servidor manda (`n` modelos simulados) ou tira todos (`n = 0`).
+const comModelos = (n) => (ctx) => ctx.route((u) => u.pathname === '/api/agentes/opcoes', async (r) => {
+  const j = await (await r.fetch()).json();
+  if (n !== undefined) j.modelos = Array.from({ length: n }, (_, i) => ({ id: `m${i}`, nome: `Modelo ${i + 1}`, faz: `Faz a tarefa número ${i + 1} sozinho.`, personagem: j.personagens[i % j.personagens.length], instrucoes: `Instruções ${i + 1}.`, contas: i % 3 === 0 ? [] : ['gmail', 'googlecalendar', 'instagram'].slice(0, (i % 3) + 1), aprende: true }));
+  r.fulfill({ json: j });
+});
+
+test('Novo: abre direto no formulário em branco com o atalho "Usar um modelo"; sem Começar do zero', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agentes/novo' });
+  await p.locator('#mdl-abrir').waitFor();
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), '');
+  assert.equal(await p.locator('#previa').isVisible(), true);
+  assert.equal(await p.getByRole('button', { name: 'Começar do zero' }).count(), 0);
+  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), false);
+  assert.equal((await p.locator('#mdl-abrir').boundingBox()).height >= 44, true);
+});
+
+test('Novo: a galeria mostra rosto, nome, o que faz e as contas; escolher preenche, foca o nome e Criar manda o modelo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
+  await p.locator('#mdl-abrir').click();
+  await p.locator('.mdl-cartao').first().waitFor();
+  assert.deepEqual(await p.locator('.mdl-cartao strong').allTextContents(), ['Anúncios', 'Apresentações', 'Instagram', 'Lembretes', 'Pesquisador', 'Propostas', 'Reuniões', 'Secretária', 'Tarefas e projetos']);
+  assert.equal(await p.locator('#mdl-busca').isVisible(), false);
+  assert.ok(await p.locator('.mdl-cartao').first().locator('.ag-av img').count());
+  assert.ok(await p.locator('.mdl-cartao', { hasText: 'Secretária' }).locator('.brand-chip').count() >= 1);
+  await p.getByRole('button', { name: /Secretária/ }).click();
+  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), false);
+  assert.equal(await p.evaluate(() => document.activeElement?.dataset.af), 'nome');
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Secretária');
+  assert.match(await p.locator('[data-af=faz]').inputValue(), /resumo da manhã/);
+  assert.match(await p.locator('[data-af=instrucoes]').inputValue(), /Resumo da manhã/);
+  // A Ana tem o Gmail dela (gmail_a) e nenhuma agenda: o Gmail vem marcado e o aviso cita só a Google Agenda.
+  assert.equal(await p.locator('[data-c=gmail_a]').getAttribute('aria-checked'), 'true');
+  assert.match(await p.locator('#modelo-nota').textContent(), /Google Agenda/);
+  assert.match(await p.locator('.mdl-atual').textContent(), /Modelo: Secretária/);
+  await p.locator('#criar').click();
+  await p.waitForURL(/\/conversa\?agente=/);
+  assert.equal(posts[0].corpo.modelo, 'secretaria'); assert.equal(posts[0].corpo.dados.nome, 'Secretária');
+});
+
+test('Novo: Limpar tira o modelo e o aviso, e Criar não manda modelo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
+  await p.locator('#mdl-abrir').click(); await p.getByRole('button', { name: /Secretária/ }).click();
+  await p.getByRole('button', { name: 'Limpar o modelo' }).click();
+  assert.equal(await p.locator('#modelo-nota').isVisible(), false);
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'mdl-abrir');
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), ''); // sem mexer, volta ao branco
+  await p.locator('[data-af=nome]').fill('Vendas');
+  await p.locator('#criar').click();
+  await p.waitForURL(/\/conversa\?agente=/);
+  assert.equal('modelo' in posts[0].corpo, false);
+});
+
+test('Novo: com texto já escrito, escolher pergunta dentro da galeria; Voltar mantém, Usar o modelo troca; Trocar sem mexer não pergunta', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agentes/novo' });
+  await p.locator('[data-af=nome]').fill('Meu agente');
+  await p.locator('#mdl-abrir').click(); await p.getByRole('button', { name: /Lembretes/ }).click();
+  assert.equal(await p.locator('#mdl-aviso').isVisible(), true);
+  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), true);
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Meu agente');
+  await p.getByRole('button', { name: 'Voltar' }).click();
+  assert.equal(await p.locator('#mdl-aviso').isVisible(), false);
+  assert.equal(await p.locator('.mdl-cartao').count(), 9); await fotoAprende(p, 'galeria-real.png');
+  await p.getByRole('button', { name: /Lembretes/ }).click();
+  await p.getByRole('button', { name: 'Usar o modelo' }).click();
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Lembretes');
+  await p.getByRole('button', { name: 'Trocar' }).click(); await p.getByRole('button', { name: /Secretária/ }).click();
+  assert.equal(await p.locator('[data-af=nome]').inputValue(), 'Secretária');
+  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), false);
+});
+
+test('Novo: Esc e clique fora fecham a galeria e o foco volta ao atalho; com 15 modelos aparece a busca', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: comModelos(15) });
+  await p.locator('#mdl-abrir').click();
+  await p.locator('#mdl-q').waitFor();
+  assert.equal(await p.locator('.mdl-cartao').count(), 15);
+  await p.locator('#mdl-q').fill('modelo 1');
+  assert.equal(await p.locator('.mdl-cartao').count(), 7); // 1, 10 a 15
+  await p.locator('#mdl-q').fill('zzz');
+  assert.equal(await p.locator('#mdl-vazio').isVisible(), true);
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), false);
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'mdl-abrir');
+  await p.locator('#mdl-abrir').click();
+  await p.mouse.click(5, 5);
+  assert.equal(await p.locator('#mdl').evaluate((d) => d.open), false);
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'mdl-abrir');
+});
+
+test('Novo: sem modelos no servidor o atalho não aparece e o formulário segue igual', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas: comModelos(0) });
+  await p.locator('[data-af=nome]').waitFor();
+  assert.equal(await p.locator('#mdl-barra').isVisible(), false);
+});
+
+test('Novo: modelo com algumaDas mostra até 4 marcas com "+N" e, sem nenhuma dessas contas, avisa pedindo uma delas', { skip: !CHROME, timeout: 60000 }, async t => {
+  const rotas = (ctx) => ctx.route((u) => u.pathname === '/api/agentes/opcoes', async (r) => {
+    const j = await (await r.fetch()).json();
+    j.modelos = [{ id: 'tarefas', nome: 'Tarefas', faz: 'Cuida da lista de tarefas.', personagem: 'trabalho', instrucoes: 'Anote.', contas: ['gmail'], algumaDas: ['excel', 'googlesheets', 'notion', 'trello'], aprende: true }];
+    r.fulfill({ json: j });
+  });
+  const { p } = await subir(t, { caminho: '/agentes/novo', rotas });
+  await p.locator('#mdl-abrir').click();
+  assert.equal(await p.locator('.mdl-cartao .brand-chip').count(), 3);
+  assert.equal((await p.locator('.mdl-mais').textContent()).trim(), '+2');
+  await p.getByRole('button', { name: /Tarefas/ }).click();
+  assert.equal(await p.locator('#modelo-nota').textContent(), 'Este modelo usa Excel, Google Sheets, Notion ou Trello. Conecte um deles em Conexões.');
+  assert.equal(await p.locator('[data-c=gmail_a]').getAttribute('aria-checked'), 'true');
 });

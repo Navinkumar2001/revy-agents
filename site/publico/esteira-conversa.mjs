@@ -1,76 +1,116 @@
-// Conversa de um card da esteira do Desenvolvedor: faixa de etapas e perguntas com botões (AskUserQuestion).
+// Conversa de um card da esteira do Desenvolvedor: perguntas com botões (AskUserQuestion).
 // Tudo que vem do modelo passa por `escapar`; nada aqui monta HTML com texto cru.
 import { escapar } from './personagens.mjs';
+import { ICONE_SETA, tempoEmPalavras } from './passos-trilho.mjs';
 
+// Nome de cada etapa para o dono, em português comum; o id (grill, produto, dev, pr...) fica só no código.
 export const ROTULO_ETAPA = Object.freeze({
-  grill: 'Grill', produto: 'Spec', design: 'Design', aprovacao: 'Aprovação', dev: 'Dev', qa: 'QA', review: 'Review', seguranca: 'Segurança', pr: 'PR',
+  grill: 'Entender', produto: 'Plano', design: 'Tela', aprovacao: 'Aprovação', dev: 'Fazer', qa: 'Testar', review: 'Conferir', seguranca: 'Segurança', pr: 'Revisar',
 });
-const MARCA = { feita: '✓', agora: '▸', falta: '○' };
+const ESTADOS = ['feita', 'agora', 'falta'];
+// Onde o card trabalha, para o dono: o projeto ou o nome do repo em palavras ("dono/loja-nova" vira "Loja nova").
+// O slug inteiro (dono/repo) só vai na dica: não é texto da tela.
+const emPalavras = (slug) => { const t = String(slug).replace(/[-_]+/g, ' ').trim(); return t ? t[0].toUpperCase() + t.slice(1) : String(slug); };
+export function ondeDoCard({ repo, projeto } = {}) {
+  if (!repo) return { texto: null, dica: '' };
+  return { texto: emPalavras(projeto || repo.split('/').pop()), dica: `${repo}${projeto ? ` · projeto ${projeto}` : ''}` };
+}
+// O que a conversa mostra quando o card anda sem nada na tela: entre o Aprovar e a etapa, entre duas etapas, ou por horas quando
+// o limite da conta acaba. `trabalhando` usa o cartão de trabalho; `volta` é uma fala com a hora (a do aparelho). Texto puro.
+const DEMOROU = 90_000; // a fila anda a cada minuto: passou disso, outro card está na frente
+export function esperaDoCard({ estado, retomarEm, motivo, atualizado } = {}, agora = new Date()) {
+  if (estado === 'fazendo') return { tipo: 'trabalhando', texto: 'Começando…' };
+  if (estado !== 'na-fila') return null;
+  const volta = retomarEm ? new Date(retomarEm) : null;
+  if (!volta || !(volta > agora)) return { tipo: 'trabalhando', texto: agora - new Date(atualizado ?? agora) > DEMOROU ? 'Esperando a vez…' : 'Começando…' };
+  const hora = volta.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const quando = volta.toDateString() === agora.toDateString() ? `às ${hora}` : `em ${volta.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}, às ${hora}`;
+  return { tipo: 'volta', texto: `${String(motivo ?? '').startsWith('limite') ? 'O limite de uso acabou. ' : ''}Continuo sozinho ${quando}.` };
+}
+// A bolinha da lista de conversas: quem está com o card agora. Terminado não leva nenhuma.
+export const BOLINHA = Object.freeze({ trabalhando: 'Trabalhando', voce: 'Esperando você', fila: 'Na fila' });
+export function bolinhaDoCard({ estado, esperandoVoce } = {}) {
+  if (esperandoVoce === true || ['spec-para-aprovar', 'travou', 'pr-pronta', 'conferir'].includes(estado)) return 'voce';
+  if (['grill', 'produto', 'fazendo'].includes(estado)) return 'trabalhando';
+  return estado === 'na-fila' ? 'fila' : null;
+}
+// "QA: nada barrado · Review: nada barrado" do card concluído; etapa que nunca fechou fica de fora.
+export function linhaDeBarreira(barrou) {
+  const partes = [['qa', 'QA'], ['review', 'Review']].filter(([k]) => typeof barrou?.[k] === 'boolean').map(([k, nome]) => `${nome}: ${barrou[k] ? 'barrou' : 'nada barrado'}`);
+  return partes.join(' · ');
+}
 export const rotuloDaEtapa = (etapa) => ROTULO_ETAPA[etapa] ?? String(etapa);
 
-// Etapas puladas não entram. `etapas`: [{ etapa, estado: feita | agora | falta | pulada }].
-export function faixaHtml(etapas) {
-  const itens = (Array.isArray(etapas) ? etapas : []).filter((e) => e && MARCA[e.estado]);
-  return `<ol class="es-faixa" aria-label="Etapas do card">${itens.map((e) => `<li class="es-etapa ${e.estado}"${e.estado === 'agora' ? ' aria-current="step"' : ''}><span class="es-marca" aria-hidden="true">${MARCA[e.estado]}</span> ${escapar(rotuloDaEtapa(e.etapa))}</li>`).join(' ')}</ol>`;
-}
-
-// `perguntas`: [{ question, header, options: [{ label, description }], multiSelect }]. Campos: q<i> (opções) e o<i> (Outro).
-export function perguntaHtml({ id, perguntas }) {
-  const grupos = (Array.isArray(perguntas) ? perguntas : []).map((p, i) => {
-    const multi = p?.multiSelect === true, tipo = multi ? 'checkbox' : 'radio';
-    const opcoes = (Array.isArray(p?.options) ? p.options : []).map((o) => `<label class="es-opcao"><input type="${tipo}" name="q${i}" value="${escapar(o?.label ?? '')}"><span class="es-opcao-txt"><span class="es-opcao-rotulo">${escapar(o?.label ?? '')}</span>${o?.description ? `<span class="es-opcao-desc">${escapar(o.description)}</span>` : ''}</span></label>`).join('');
-    return `<fieldset class="es-grupo" data-i="${i}"><legend class="es-pergunta-q">${p?.header ? `<span class="es-cabeca">${escapar(p.header)}</span> ` : ''}${escapar(p?.question ?? '')}</legend>${opcoes}<label class="es-outro"><span>Outro</span><input type="text" name="o${i}" data-outro maxlength="4000" autocomplete="off" aria-label="Outro: ${escapar(p?.question ?? '')}"></label></fieldset>`;
-  }).join('');
-  return `<form class="es-pergunta" data-id="${escapar(id ?? '')}" novalidate>${grupos}<div class="es-acoes"><button type="submit" class="primary-button">Responder</button></div></form>`;
-}
-
-// `dados`: FormData (ou algo com get/getAll). Devolve { [question]: rótulo | rótulos separados por vírgula | texto livre }.
-// "Outro" preenchido vale no lugar da escolha; em múltipla escolha soma ao que está marcado. Pergunta sem resposta fica de fora.
-export function respostasDoFormulario(dados, perguntas) {
-  const respostas = {};
-  (perguntas ?? []).forEach((p, i) => {
-    const marcados = dados.getAll(`q${i}`).map(String);
-    const livre = String(dados.get(`o${i}`) ?? '').trim();
-    const partes = p?.multiSelect === true ? [...marcados, ...(livre ? [livre] : [])] : livre ? [livre] : marcados.slice(0, 1);
-    if (partes.length) respostas[p.question] = partes.join(', ');
+// Os passos do card para a peça de passos (passos-trilho.mjs). Etapa pulada não entra. Etapa feita que deixou um arquivo
+// (`arquivos`) leva o link que abre ele; `ms` é o tempo da etapa, quando o servidor o manda.
+const ARQUIVO_DA_ETAPA = { grill: ['decisoes', 'Ver as decisões'], produto: ['spec', 'Ver o plano'] };
+export function passosDoCard(etapas, arquivos = null) {
+  return (Array.isArray(etapas) ? etapas : []).filter((e) => e && ESTADOS.includes(e.estado)).map((e) => {
+    const [chave, texto] = (e.estado === 'feita' && Object.hasOwn(ARQUIVO_DA_ETAPA, e.etapa) && ARQUIVO_DA_ETAPA[e.etapa]) || [];
+    return { id: e.etapa, nome: rotuloDaEtapa(e.etapa), estado: e.estado, ...(Number.isFinite(e.ms) && e.ms >= 0 && { ms: e.ms }), ...(chave && arquivos?.[chave] && { link: { chave, texto } }) };
   });
-  return respostas;
+}
+// Quem está com o card, para a cor e o texto da peça: travou, esperando o dono (aprovar o plano, responder, revisar a PR),
+// pronto, ou trabalhando. Cancelado e na fila não respiram: situação nula, só o texto.
+export function situacaoDoCard({ card, perguntaAberta } = {}) {
+  const estado = card?.estado;
+  if (estado === 'cancelado') return { situacao: null, rotulo: 'Cancelado' };
+  if (estado === 'feito') return { situacao: 'pronto', rotulo: 'Pronto' };
+  if (estado === 'travou') return { situacao: 'travou', rotulo: 'Travou' };
+  if (card?.esperandoVoce === true || Boolean(perguntaAberta?.id) || ['spec-para-aprovar', 'pr-pronta'].includes(estado)) return { situacao: 'voce', rotulo: 'Esperando você' };
+  if (estado === 'na-fila') return { situacao: null, rotulo: 'Na fila' };
+  return { situacao: 'trabalhando', rotulo: 'Trabalhando' };
 }
 
-// ---- QA, Review e achados em discordância (Task 8). Todo texto que veio de arquivo do card entra escapado. ----
-const urlDoPrint = (numero, nome) => `/api/esteira/print?numero=${encodeURIComponent(numero)}&nome=${encodeURIComponent(nome)}`;
-const miniatura = (numero, nome) => `<a class="es-print" href="${escapar(urlDoPrint(numero, nome))}" target="_blank" rel="noopener noreferrer"><img src="${escapar(urlDoPrint(numero, nome))}" alt="${escapar(nome)}" loading="lazy"></a>`;
+// A pergunta do agente vira uma fala da conversa, uma por vez (conversa.js desenha). `valor` é o rótulo como o agente mandou, e é
+// ele que volta na resposta; `rotulo` sai sem a marca "(Recommended)", que vira `recomendada`.
+const RECOMENDADA = /\s*\((?:recommended|recomendad[oa])\)/i;
+export function opcoesDaPergunta(p) {
+  return (Array.isArray(p?.options) ? p.options : []).filter((o) => typeof o?.label === 'string' && o.label.trim())
+    .map((o) => ({ valor: o.label, rotulo: o.label.replace(RECOMENDADA, '').trim(), descricao: typeof o.description === 'string' ? o.description : '', recomendada: RECOMENDADA.test(o.label) }));
+}
+export const semMarca = (texto) => String(texto ?? '').replace(new RegExp(RECOMENDADA.source, 'gi'), '');
+// As respostas dadas em ordem, no formato do AskUserQuestion: { [question]: texto }.
+export const respostasEmOrdem = (perguntas, textos) => Object.fromEntries((perguntas ?? []).map((p, i) => [p.question, textos[i]]).filter(([, v]) => typeof v === 'string' && v));
 
-// `criterios`: [{ numero, passou, titulo, evidencia, prints }]. `prints`: todos os nomes em prints/ (os que nenhum critério cita
-// entram numa fileira à parte). Sem critério e sem print, só aparece se o QA está rodando (`emAndamento`).
-export function qaHtml({ criterios, prints, numero, emAndamento = false } = {}) {
-  const lista = Array.isArray(criterios) ? criterios : [], todos = Array.isArray(prints) ? prints : [];
-  if (!lista.length && !todos.length) return emAndamento ? '<section class="es-caixa es-qa" aria-label="QA"><h3 class="es-titulo">QA</h3><p class="es-nota">O QA está rodando. Os critérios aparecem quando ele fechar.</p></section>' : '';
-  const citados = new Set(lista.flatMap((c) => (Array.isArray(c?.prints) ? c.prints : [])));
-  const itens = lista.map((c) => {
-    const donos = (Array.isArray(c?.prints) ? c.prints : []).filter((p) => todos.includes(p));
-    return `<li class="es-criterio ${c?.passou ? 'passou' : 'falhou'}"><span class="es-marca-q" aria-label="${c?.passou ? 'Passou' : 'Falhou'}">${c?.passou ? '✓' : '✗'}</span><div class="es-criterio-txt"><strong>C${escapar(c?.numero ?? '')} ${escapar(c?.titulo ?? '')}</strong>${c?.evidencia ? `<span class="es-evidencia">${escapar(c.evidencia)}</span>` : ''}${donos.length ? `<span class="es-prints">${donos.map((p) => miniatura(numero, p)).join('')}</span>` : ''}</div></li>`;
-  }).join('');
-  const soltos = todos.filter((p) => !citados.has(p));
-  return `<section class="es-caixa es-qa" aria-label="QA"><h3 class="es-titulo">QA</h3>${itens ? `<ul class="es-criterios">${itens}</ul>` : ''}${soltos.length ? `<span class="es-prints" aria-label="Prints">${soltos.map((p) => miniatura(numero, p)).join('')}</span>` : ''}</section>`;
+// ---- QA, Review e achados em discordância. Todo texto que veio de arquivo do card entra escapado. ----
+// QA e Review são uma linha cada, recolhida: o sinal (cor só nele), a frase, e um chevron do details. O que falhou (ou é grave)
+// abre sozinho; `aberto` (a escolha da pessoa) e `todos` ("Ver todos") vêm de conversa.js, que os guarda por card, etapa e rodada.
+const plural = (n, um, varios) => (n === 1 ? um : varios);
+const linha = (ok, frase) => `<summary><span class="es-sinal ${ok ? 'ok' : 'falha'}" aria-hidden="true">${ok ? '✓' : '✗'}</span><span class="es-frase">${escapar(frase)}</span></summary>`;
+const verTodos = (n) => `<button type="button" class="es-ver-todos" data-ver-todos>Ver todos (${n})</button>`;
+
+// `criterios`: [{ numero, passou, titulo, evidencia }]. `prints`: os nomes em prints/, só para contar no link da página de prints.
+export function qaHtml({ criterios, prints, numero, aberto, todos = false } = {}) {
+  const lista = (Array.isArray(criterios) ? criterios : []).filter(Boolean), imagens = Array.isArray(prints) ? prints : [];
+  if (!lista.length && !imagens.length) return '';
+  const falhas = lista.filter((c) => !c.passou), mostrados = falhas.length && !todos ? falhas : lista;
+  const frase = falhas.length ? `QA: ${falhas.length} de ${lista.length} ${plural(falhas.length, 'falhou', 'falharam')}` : `QA: ${lista.length} de ${lista.length} ${plural(lista.length, 'passou', 'passaram')}`;
+  const itens = mostrados.map((c) => `<li class="es-criterio ${c.passou ? 'passou' : 'falhou'}"><span class="es-marca-q" aria-label="${c.passou ? 'Passou' : 'Falhou'}">${c.passou ? '✓' : '✗'}</span><div class="es-criterio-txt"><strong>C${escapar(c.numero ?? '')} ${escapar(c.titulo ?? '')}</strong>${c.evidencia ? `<span class="es-evidencia">${escapar(c.evidencia)}</span>` : ''}${c.pendente ? '<span class="es-evidencia">conferir no ar</span>' : ''}</div></li>`).join('');
+  const corpo = `${itens ? `<ul class="es-criterios">${itens}</ul>` : ''}${falhas.length && !todos && lista.length > falhas.length ? verTodos(lista.length) : ''}`;
+  // Rodada nova ainda sem critério (o qa.md anterior já foi guardado): só o link dos prints que existem.
+  const link = imagens.length ? `<a class="es-link-prints" href="/card/${encodeURIComponent(numero)}/prints" target="_blank" rel="noopener noreferrer">Ver prints (${imagens.length})</a>` : '';
+  if (!lista.length) return `<div class="es-recolhe es-qa"><p class="es-simples"><span class="es-frase">Prints do teste</span></p>${link}</div>`;
+  return `<div class="es-recolhe es-qa${link ? ' com-link' : ''}"><details${aberto ?? falhas.length > 0 ? ' open' : ''}>${linha(!falhas.length, frase)}${corpo}</details>${link}</div>`;
 }
 
-// Tela proposta do Design: o design.html do card num iframe de origem opaca. O sandbox é só allow-scripts, nunca
-// allow-same-origin: o HTML roda sem ler o painel, os cookies ou a API (a rota ainda manda a CSP sandbox dela).
-// `versao` (arquivos.designVersao): entra como `&v=`, que a rota ignora; muda o src quando o Design reescreve a tela.
+// Tela proposta do Design: só um link para o design.html do card, que abre em outra aba. A rota manda a CSP sandbox dela, então a
+// página roda sem ler o painel, os cookies ou a API. `versao` (arquivos.designVersao) entra como `&v=`, que a rota ignora: o link muda
+// quando o Design reescreve a tela.
 const urlDoDesign = (numero, versao) => `/api/esteira/design?numero=${encodeURIComponent(numero)}${versao != null ? `&v=${encodeURIComponent(versao)}` : ''}`;
 export function designHtml(numero, versao) {
-  const url = escapar(urlDoDesign(numero, versao));
-  return `<section class="es-design" aria-label="Tela proposta"><div class="es-design-topo"><h4 class="es-subtitulo">Tela proposta</h4><a class="es-link" href="${url}" target="_blank" rel="noopener noreferrer">Abrir em tela cheia</a></div><iframe sandbox="allow-scripts" src="${url}" title="Tela proposta" referrerpolicy="no-referrer" loading="lazy"></iframe></section>`;
+  return `<div class="es-opcoes"><a class="es-opcao es-tela" href="${escapar(urlDoDesign(numero, versao))}" target="_blank" rel="noopener noreferrer"><span class="es-opcao-rotulo">Abrir a tela</span><span class="es-opcao-desc">Abre em outra aba</span></a></div>`;
 }
 
 // `achados`: [{ id, bloqueante, local, texto }]; os bloqueantes primeiro. `existe`: o review.md já foi escrito.
-export function achadosHtml(achados, { existe = false } = {}) {
+export function achadosHtml(achados, { existe = false, aberto, todos = false } = {}) {
   const lista = (Array.isArray(achados) ? achados : []).filter(Boolean);
-  if (!lista.length) return existe ? '<section class="es-caixa es-review" aria-label="Review"><h3 class="es-titulo">Review</h3><p class="es-nota">Sem achados.</p></section>' : '';
-  const ordenados = [...lista.filter((a) => a.bloqueante), ...lista.filter((a) => !a.bloqueante)];
-  const itens = ordenados.map((a) => `<li class="es-achado ${a.bloqueante ? 'bloqueante' : 'leve'}"><span class="es-etiqueta">${a.bloqueante ? 'Bloqueante' : 'Leve'}</span><div class="es-achado-txt"><strong>${escapar(a.id ?? '')} <code>${escapar(a.local ?? '')}</code></strong><span>${escapar(a.texto ?? '')}</span></div></li>`).join('');
-  return `<section class="es-caixa es-review" aria-label="Review"><h3 class="es-titulo">Review</h3><ul class="es-achados">${itens}</ul></section>`;
+  if (!lista.length) return existe ? `<div class="es-recolhe es-review"><p class="es-simples"><span class="es-sinal ok" aria-hidden="true">✓</span><span class="es-frase">Review: nada a corrigir</span></p></div>` : '';
+  const graves = lista.filter((a) => a.bloqueante), leves = lista.filter((a) => !a.bloqueante);
+  const ordenados = [...graves, ...leves], mostrados = graves.length && !todos ? graves : ordenados;
+  const frase = graves.length ? `Review: ${graves.length} ${plural(graves.length, 'problema', 'problemas')} para corrigir` : `Review: nada grave, ${leves.length} ${plural(leves.length, 'observação', 'observações')}`;
+  const itens = mostrados.map((a) => `<li class="es-achado ${a.bloqueante ? 'bloqueante' : 'leve'}"><span class="es-etiqueta">${a.bloqueante ? 'Bloqueante' : 'Leve'}</span><div class="es-achado-txt"><strong>${escapar(a.id ?? '')} <code>${escapar(a.local ?? '')}</code></strong><span>${escapar(a.texto ?? '')}</span></div></li>`).join('');
+  return `<div class="es-recolhe es-review"><details${aberto ?? graves.length > 0 ? ' open' : ''}>${linha(!graves.length, frase)}<ul class="es-achados">${itens}</ul>${graves.length && !todos && leves.length ? verTodos(lista.length) : ''}</details></div>`;
 }
 
 // Um achado de que o Dev discorda: o motivo dele e as duas decisões do dono, com um "Por quê" opcional.
@@ -91,4 +131,78 @@ export function comentarioHtml({ id, autor, texto, url, local } = {}, { decidido
   const fim = decidido === 'atendido' ? '<span class="es-etiqueta es-decidido">Atendido</span>' : decidido === 'ignorado' ? '<span class="es-etiqueta es-decidido">Ignorado</span>'
     : `<button type="button" class="primary-button" data-acao="atender" data-id="${escapar(id ?? '')}">Atender</button><button type="button" class="es-secundario" data-acao="ignorar" data-id="${escapar(id ?? '')}">Ignorar</button>`;
   return `<article class="es-comentario" data-id="${escapar(id ?? '')}"><p class="es-comentario-quem"><strong>Comentário de ${escapar(autor ?? '')}</strong>${local ? ` <code>${escapar(local)}</code>` : ''}</p><p class="es-comentario-texto">${escapar(texto ?? '')}</p><div class="es-acoes">${fim}${link}</div></article>`;
+}
+
+// ---- Linhas de andamento e fase do servidor (o card as manda; o servidor antigo não manda nada, e a tela fica como era) ----
+const SO_CAMINHO = /^\/(?![/\\])[^\s\u0000-\u001f]*$/;
+// Só caminho do painel ou endereço https do GitHub viram link; qualquer outra coisa fica sem link. `link` é texto ou { texto, url }.
+export function linkDoAndamento(link) {
+  const url = typeof link === 'string' ? link : typeof link?.url === 'string' ? link.url : null;
+  if (!url) return null;
+  const texto = typeof link?.texto === 'string' && link.texto.trim() ? link.texto.trim() : /\/pull\/\d+$/.test(url) ? 'Ver a PR' : 'Abrir';
+  if (SO_CAMINHO.test(url)) return { texto, href: url };
+  try { const u = new URL(url); return u.protocol === 'https:' && u.hostname === 'github.com' ? { texto, href: u.href } : null; } catch { return null; }
+}
+const horaBrt = (ms) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms);
+// A fase viva do servidor: { nome, texto, desde } ou null; `desde` vem em ms. Sem texto ou sem hora de começo, não há o que mostrar.
+export function faseViva(fase) {
+  const desde = typeof fase?.desde === 'number' ? fase.desde : Date.parse(fase?.desde);
+  if (typeof fase?.texto !== 'string' || !fase.texto.trim() || !Number.isFinite(desde)) return null;
+  return { nome: typeof fase.nome === 'string' ? fase.nome : '', texto: fase.texto.trim(), desde };
+}
+// As linhas prontas para a tela, na ordem recebida (a do servidor: mais velha primeiro). Enquanto a fase está viva, a linha que
+// começa com o texto dela ("Rodando os testes" e "Rodando os testes do que mudou.") fica de fora: só o cartão aparece, e a linha entra quando a fase acaba.
+export function linhasDeAndamento(andamento, fase = null) {
+  const viva = faseViva(fase);
+  const linhas = (Array.isArray(andamento) ? andamento : []).filter((e) => e && typeof e.texto === 'string' && e.texto.trim() && Number.isFinite(Date.parse(e.quando)))
+    .slice(-60).map((e, i) => {
+      const ms = Date.parse(e.quando), texto = e.texto.trim();
+      return { id: String(e.id ?? `${i}:${ms}`), texto, ms, hora: horaBrt(ms), link: linkDoAndamento(e.link), noAr: /^Está no ar\b/.test(texto) };
+    });
+  if (viva) {
+    const i = linhas.findLastIndex((l) => l.texto.startsWith(viva.texto) && l.ms >= viva.desde - 30_000);
+    if (i >= 0) linhas.splice(i, 1);
+  }
+  return linhas;
+}
+
+// ---- Nível do card e o que a etapa gastou (o servidor antigo não manda nada disso, e a tela fica como era) ----
+export const NIVEIS_TELA = Object.freeze([
+  { valor: 'rapida', rotulo: 'Rápida', frase: 'Faço e reviso.' },
+  { valor: 'normal', rotulo: 'Normal', frase: 'Faço, testo o que mudou e reviso.' },
+  { valor: 'cuidadosa', rotulo: 'Cuidadosa', frase: 'Faço, testo tudo e reviso com atenção à segurança.' },
+]);
+// `valor` desconhecido (ou ausente) não mostra nada; `pode` só vale com `podeTrocarNivel === true`.
+export function nivelDoCard(c) {
+  const n = typeof c?.nivel === 'string' ? NIVEIS_TELA.find((x) => x.valor === c.nivel) : null;
+  return n ? { valor: n.valor, rotulo: n.rotulo, pode: c.podeTrocarNivel === true } : null;
+}
+// `emLinha`: sem poder trocar o nível vai para dentro da lista de passos, como a linha "Nível: Normal".
+export function nivelHtml(n, { aberto = false, enviando = false, emLinha = false } = {}) {
+  if (!n) return '';
+  const nome = `<span class="es-nivel-nome">${escapar(n.rotulo)}</span>`;
+  const dentro = n.pode ? `<button type="button" class="es-nivel-trocar" aria-expanded="${aberto}" aria-haspopup="true" aria-label="Nível: ${escapar(n.rotulo)}. Trocar"${enviando ? ' disabled' : ''}>${nome}${ICONE_SETA}</button>` : nome;
+  if (emLinha && !n.pode) return `<span class="es-nivel es-nivel-linha">Nível: ${nome}</span>`;
+  return `<span class="es-nivel" role="group" aria-label="Nível da tarefa">${dentro}</span>`;
+}
+// Três opções de um grupo de rádio: Tab chega em cada uma, e as setas (conversa.js) andam entre elas.
+export function opcoesDeNivelHtml(atual, { enviando = false } = {}) {
+  const itens = NIVEIS_TELA.map((n) => `<button type="button" role="radio" class="es-opcao es-nivel-opcao" data-nivel="${n.valor}" aria-checked="${n.valor === atual}"${enviando ? ' disabled' : ''}><span class="es-opcao-rotulo">${n.rotulo}</span><span class="es-opcao-desc">${n.frase}</span></button>`).join('');
+  return `<div class="es-nivel-opcoes" role="radiogroup" aria-label="Nível da tarefa">${itens}</div>`;
+}
+const finito = (x) => Number.isFinite(x) && x >= 0;
+const tokensEmPalavras = (n) => {
+  if (n < 1000) return `${n} ${n === 1 ? 'token' : 'tokens'}`;
+  if (n < 999_500) return `${Math.round(n / 1000)} mil tokens`;
+  const m = Math.round(n / 100_000) / 10;
+  return m === 1 ? '1 milhão de tokens' : `${String(m).replace('.', ',')} milhões de tokens`;
+};
+// "Levou 24 min de trabalho e 3,1 milhões de tokens." A soma dos quatro campos; sem dado, nada.
+export function linhaDeGasto(g) {
+  if (!g || typeof g !== 'object') return null;
+  const campos = [g.entrada, g.cacheLido, g.cacheEscrito, g.saida];
+  const tokens = campos.every(finito) ? Math.round(campos.reduce((a, b) => a + b, 0)) : null;
+  const ms = finito(g.ms) ? g.ms : null;
+  if (!ms && !tokens) return null;
+  return `Levou ${ms ? `${tempoEmPalavras(ms)} de trabalho` : 'pouco tempo'}${tokens ? `${ms ? ' e ' : ': '}${tokensEmPalavras(tokens)}` : ''}.`;
 }

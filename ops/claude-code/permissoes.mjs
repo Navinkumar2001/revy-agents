@@ -4,13 +4,16 @@
 // commita nem empurra no modo restrito. Toda conversa liberada (repo-travado inclusive) roda sem sandbox, com shell livre
 // (pedido do Gustavo, 01 dez 2026; repo-travado liberado também): sem deny e sem hook; o servidor ainda commita ao fim (ciclo.mjs).
 import { join } from "node:path";
+import { TIMEOUT_DO_HOOK_S } from "./aprovacao-espera.mjs";
 
 // Conversa liberada (qualquer repo, repo-travado incluso): qualquer Bash, sem deny nem hook (sem sandbox, pedido do Gustavo, 01 dez 2026).
 const LIVRE = ["Read", "Glob", "Grep", "Edit", "Write", "Bash"];
 // repo-travado: só as tools de leitura (a sessão nem tem Bash: execucao.mjs). git log/show/diff aceitam --output, então não entram.
 const SOMENTE_LEITURA = ["Read", "Glob", "Grep"];
 // Nunca ler o ambiente do processo nem a config do gh/claude.
-const SEM_SEGREDO = ["Bash(*/proc/*)", "Read(//proc/**)", "Bash(*.config/gh*)", "Read(//**/.config/gh/**)"];
+const SEM_SEGREDO = ["Bash(*/proc/*)", "Read(//proc/**)", "Bash(*.config/gh*)", "Read(//**/.config/gh/**)",
+  // A sessão do WhatsApp pessoal (ops/conexoes/whatsapp-pessoal/comum.mjs): quem tem esses arquivos tem o WhatsApp da pessoa.
+  "Bash(*whatsapp-pessoal*sessoes*)", "Bash(*whatsapp-pessoal*servico.json*)", "Read(//**/whatsapp-pessoal/*/sessoes/**)", "Read(//**/whatsapp-pessoal/*/servico.json)"];
 
 // Flags de git que gravam arquivo ou executam programa externo, em qualquer subcomando. Só no git: `jest --outputFile` passa.
 const GIT_ESCREVE = ["Bash(git *--output*)", "Bash(git *--ext-diff*)", "Bash(git *--textconv*)", "Bash(git * -o *)", "Bash(git -o *)"];
@@ -26,16 +29,91 @@ const REPO_TRAVADO = ["Bash(*git*push*)", "Bash(gh:*)", "Bash(*gh *)", "Bash(*ap
 // run_code_unsafe executa JS no processo do MCP; file_upload e drop (paths) mandam qualquer arquivo da VPS para uma página.
 export const NAVEGADOR_NEGADO = ["mcp__navegador__browser_run_code_unsafe", "mcp__navegador__browser_file_upload", "mcp__navegador__browser_drop"];
 
-export function configuracaoDaSessao({ repoTravado = false, escrita = false, navegador = false, prospeccao = false, composio = false, node, script, reposDir }) {
-  const extras = [...(navegador ? ["mcp__navegador__*"] : []), ...(prospeccao ? ["mcp__prospeccao__*"] : []), ...(composio ? ["mcp__composio__*"] : [])];
-  if (escrita) return { permissions: { allow: [...LIVRE, ...extras], deny: navegador ? NAVEGADOR_NEGADO : [] } };
+// Um padrão por servidor de conta (composio e logins diretos): a Task 1.5 liga o hook de aprovação neles, todos.
+export const padroesDeConexao = (conexoes) => (Array.isArray(conexoes) ? conexoes : []).map((n) => `mcp__${n}__*`);
+
+const escaparRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const aspas = (s) => `"${s}"`;
+
+// Hook de aprovação das conexões (Task 1.5): casa todo servidor de conta (composio e logins diretos), nos dois modos.
+// Sem `aprovacao`, qualquer conexão lança: a escrita nunca fica sem o "sim". Os argumentos vão no comando, não na entrada do hook.
+function hookDeAprovacao({ conexoes, aprovacao, node }) {
+  if (!conexoes.length) return null;
+  if (!aprovacao?.script || !Array.isArray(aprovacao.args)) throw new Error("composio sem hook de aprovação");
+  const args = [...aprovacao.args, "--conexoes", conexoes.join(",")];
+  return { matcher: `mcp__(?:${conexoes.map(escaparRegex).join("|")})__.*`, hooks: [{ type: "command", command: `${aspas(node)} ${aspas(aprovacao.script)} ${args.map(aspas).join(" ")} || exit 2`, timeout: TIMEOUT_DO_HOOK_S }] };
+}
+
+// Ajudantes (módulo `subagentes`): `ajudantes-hook.mjs` conta os `Agent` abertos por conversa, antes e depois de cada um.
+// No `init` a tool vem como `Task` e no `tool_use` como `Agent` (sonda do card 4): o matcher pega as duas.
+function hooksDosAjudantes({ ajudantes, node }) {
+  if (!ajudantes) return {};
+  const cmd = [node, ajudantes.script, "--pasta", ajudantes.pasta].map(aspas).join(" ");
+  const h = (command) => [{ matcher: "Agent|Task", hooks: [{ type: "command", command }] }];
+  return { PreToolUse: h(`${cmd} || exit 2`), PostToolUse: h(cmd), PostToolUseFailure: h(cmd) };
+}
+
+// `ajudantes` ({ script, pasta }) ou null: com ele, `Agent` entra no allow e o hook dos ajudantes entra nos dois modos.
+export function configuracaoDaSessao({ repoTravado = false, escrita = false, navegador = false, prospeccao = false, aprende = false, conexoes = [], aprovacao = null, ajudantes = null, node, script, reposDir }) {
+  const lista = Array.isArray(conexoes) ? conexoes : [];
+  const extras = [...(navegador ? ["mcp__navegador__*"] : []), ...(prospeccao ? ["mcp__prospeccao__*"] : []), ...(aprende ? ["mcp__memoria__aprender"] : []), ...(ajudantes ? ["Agent"] : []), ...padroesDeConexao(lista)];
+  const hookConexao = hookDeAprovacao({ conexoes: lista, aprovacao, node });
+  const aj = hooksDosAjudantes({ ajudantes, node });
+  const pre = [...(hookConexao ? [hookConexao] : []), ...(aj.PreToolUse ?? [])];
+  if (escrita) return { permissions: { allow: [...LIVRE, ...extras], deny: navegador ? NAVEGADOR_NEGADO : [] }, ...(pre.length && { hooks: { ...aj, PreToolUse: pre } }) };
   const ub = join(reposDir, "repo-travado").replace(/\\/g, "/");
   const caminho = ub.startsWith("/") ? `/${ub}` : ub; // `//` = absoluto na sintaxe de regras do Claude Code
   const doUB = repoTravado ? REPO_TRAVADO : [];
   const deny = [...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, ...doUB, "Edit", "Write", "Bash", ...(navegador ? NAVEGADOR_NEGADO : [])];
   return {
     permissions: { allow: [...SOMENTE_LEITURA, ...extras], deny },
-    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}" || exit 2` }] }] },
+    hooks: { ...aj, PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}" || exit 2` }] }, ...pre] },
+  };
+}
+
+// Sessão do `claude` de uma rotina por evento (revisão de PR sem ninguém olhando; Task 2.3). Só leitura e Bash, e o Bash passa
+// por `rotina-hook.mjs` (classificar): leitura passa, o resto pede o "sim" do dono ou nega. `deny` ganha de `allow`.
+// Read/Glob/Grep não entram em `allow`: a leitura no cwd e nos --add-dir já vale, e um `Read` solto abriria o servidor todo.
+// `args` é um objeto com os argumentos do hook; a função cita cada valor (o `sh -c` do hook não pode ler nada deles).
+// `args.raiz` é o workspace: o `config/` dele fica negado.
+// O claude da rotina tem o GH_TOKEN no ambiente. Read/Glob/Grep não passam pelo hook: o --restricted já os prende ao cwd e aos
+// --add-dir (sonda de 15 dez, Claude Code 2.1.347: fora deles nega mesmo com allow). Estas regras são a segunda camada, para um
+// --add-dir largo demais: nas duas formas (`//` absoluto com `**`, e `~`), que a sonda viu valerem para Read, Glob e Grep.
+const SEM_SEGREDO_DA_ROTINA = ["Read(//**/.env)", "Read(//**/.env.*)", "Read(//**/.claude/**)", "Read(//**/.claude-contas/**)", "Read(//**/.ssh/**)",
+  "Read(~/.claude/**)", "Read(~/.claude-contas/**)", "Read(~/.ssh/**)", "Read(~/.config/gh/**)", "Read(//**/GitHub CLI/**)", "Read(//dev/fd/**)",
+  "Read(~/.git-credentials)", "Read(//**/.git-credentials)", "Read(~/.netrc)", "Read(//**/.netrc)",
+  "Bash(*/.env)", "Bash(*/.env *)", "Bash(* .env)", "Bash(* .env *)", "Bash(.env*)", "Bash(*.claude/*)", "Bash(*.claude-contas*)", "Bash(*.ssh/*)",
+  "Bash(*.git-credentials*)", "Bash(*.netrc*)", "Bash(*/dev/fd/*)"];
+const SEM_REDE_E_AJUDANTE = ["WebFetch", "WebSearch", "Agent", "Task", "NotebookEdit"];
+const SEM_TOKEN = ["Bash(gh auth*)", "Bash(*GH_TOKEN*)", "Bash(*GITHUB_TOKEN*)", "Bash(printenv*)", "Bash(env)"];
+
+// Aspa simples POSIX: nada dentro dela é lido pelo shell ($(...), crase, ;, ", \). Recusa vazio e caractere de controle.
+const aspaSimples = (v, nome) => {
+  if (typeof v !== "string" || v === "" || /\p{Cc}/u.test(v)) throw new Error(`configuracaoDaRotina: ${nome} vazio, sem texto ou com caractere de controle`);
+  return `'${v.replaceAll("'", "'\\''")}'`;
+};
+const ARGS_DA_ROTINA = ["raiz", "entrada", "sessao", "cron", "cwd", "cabeca", "repo", "pr"];
+const ARGS_OPCIONAIS = new Set(["cabeca", "repo", "pr"]);
+
+// Começo fixo do comando do hook: sem o token no ambiente (o hook só classifica e abre o pedido; não usa o GH_TOKEN que o
+// claude da rotina herdou), o node, o script e a raiz. `rodarRotina` confere as settings contra ele.
+export const prefixoDoHookDaRotina = ({ node, hook, raiz }) => `env -u GH_TOKEN -u GITHUB_TOKEN ${aspaSimples(node, "node")} ${aspaSimples(hook, "hook")} --raiz ${aspaSimples(raiz, "raiz")}`;
+
+// `args`: objeto { raiz, entrada, sessao, cron, cwd, cabeca?, repo?, pr? }; a função monta `--k 'v'` em ordem fixa.
+export function configuracaoDaRotina({ node, hook, args }) {
+  if (!args || typeof args !== "object") throw new Error("configuracaoDaRotina: args é um objeto");
+  const fora = Object.keys(args).find((k) => !ARGS_DA_ROTINA.includes(k));
+  if (fora) throw new Error(`configuracaoDaRotina: argumento desconhecido ${fora}`);
+  const linha = ARGS_DA_ROTINA.filter((k) => k !== "raiz").filter((k) => !(ARGS_OPCIONAIS.has(k) && (args[k] === undefined || args[k] === null))).map((k) => `--${k} ${aspaSimples(String(args[k] ?? ""), k)}`).join(" ");
+  const raiz = args.raiz;
+  const dir = typeof raiz === "string" && raiz ? raiz.replace(/\\/g, "/").replace(/\/+$/, "") : null;
+  const doConfig = dir ? [`Read(${dir.startsWith("/") ? `/${dir}` : dir}/config/**)`, `Bash(*${dir}/config*)`] : []; // `//` = absoluto
+  return {
+    permissions: {
+      allow: ["Bash"],
+      deny: ["Edit", "Write", ...SEM_REDE_E_AJUDANTE, ...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, ...SEM_SEGREDO_DA_ROTINA, ...doConfig, ...SEM_TOKEN],
+    },
+    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `${prefixoDoHookDaRotina({ node, hook, raiz: String(args.raiz ?? "") })} ${linha} || exit 2`, timeout: TIMEOUT_DO_HOOK_S }] }] },
   };
 }
 

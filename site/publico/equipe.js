@@ -1,82 +1,127 @@
-// Tela Equipe: os cartões dos agentes (GET /api/agentes, só o dono) e o que espera o "sim" (GET /api/aprovacoes/pendentes).
-import { avatarHtml, ajustarAvatares, FAZ_REVY } from '/personagens.mjs';
-import { decidirPedido, urlDaConversa, tituloDoPedido } from '/decidir-aprovacao.mjs';
-import { iconeFonte, marcaFonte } from '/galaxia.mjs';
+// Tela Equipe: a lista dos agentes (GET /api/agentes, só o dono) e o que espera o "sim" (GET /api/aprovacoes/pendentes).
+import { avatarHtml, ajustarAvatares, FAZ_REVY, PERSONAGENS } from '/personagens.mjs';
+import { decidirPedido, urlDaConversa, tituloDoPedido, quemDecide, linhasDoPedido } from '/decidir-aprovacao.mjs';
+import { eventosDoPedido, rotulosDoPedido } from '/pedido-rotulos.mjs';
+import { esperarTela } from '/espera.mjs';
+import { organizar, resumo } from '/equipe-lista.mjs';
+import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: FAZ_REVY, contas: [] }];
 
-// Uma pastilha por marca: duas contas Gmail viram uma.
-function pastilhas(contas) {
-  const vistos = new Set();
-  return contas.filter((c) => !vistos.has(c.toolkit) && vistos.add(c.toolkit)).map((c) => {
-    const m = marcaFonte(c.toolkit, undefined, c.marca), t = esc(c.toolkit);
-    const miolo = m ? `<svg viewBox="${m.vb}" aria-hidden="true">${m.miolo}</svg>` : `<svg viewBox="0 0 24 24" aria-hidden="true" class="inline-icon">${iconeFonte(c.toolkit)}</svg>`;
-    return `<span class="brand-chip${m?.clara ? ' light' : ''}" title="${t}">${miolo}</span>`;
-  }).join('');
-}
+const ENGRENAGEM = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/></svg>';
 
-const ESTADO = { ok: { t: 'tudo certo', k: 'st-ok' }, espera: { t: 'espera você', k: 'st-espera' } };
-
-function cartao(a, i, n) {
-  const est = ESTADO[n ? 'espera' : 'ok'];
-  const contas = Array.isArray(a.contas) && a.contas.length ? `<span class="contas" aria-label="Contas que usa">${pastilhas(a.contas)}</span>` : '';
-  const config = lista === SO_REVY ? '' : `<a class="ag-config" href="/agente?id=${encodeURIComponent(a.id)}" aria-label="Configurar ${esc(a.nome)}" title="Configurar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg></a>`;
-  return `<div class="ag-caixa" data-i="${i}">${config}<a class="ag vidro" href="/conversa?agente=${encodeURIComponent(a.id)}" data-i="${i}">${n ? `<span class="cracha" aria-label="${n} esperando você">${n}</span>` : ''}${avatarHtml(a, 160)}<b>${esc(a.nome)}</b><span class="faz">${esc(a.faz || '')}</span>${contas}<span class="tag ${est.k}"><i class="ponto"></i>${est.t}</span></a></div>`;
-}
-
-async function agentes() {
-  try {
-    const r = await fetch('/api/agentes', { cache: 'no-store' });
-    if (r.ok) return (await r.json()).agentes;
-  } catch {}
-  return SO_REVY; // colaborador (403) ou rede fora: só a Revy
-}
-
-async function pendentes() {
-  try {
-    const r = await fetch('/api/aprovacoes/pendentes', { cache: 'no-store' });
-    if (r.ok) return (await r.json()).aprovacoes.filter((p) => p.expira > Date.now());
-  } catch {}
-  return [];
-}
-
-// Cards do Desenvolvedor que esperam o Gustavo. Módulo desligado (404), colaborador (403) ou rede fora: nada a mostrar.
-async function esperandoCards() {
-  try {
-    const r = await fetch('/api/esteira/esperando', { cache: 'no-store' });
-    if (r.ok) return (await r.json()).itens ?? [];
-  } catch {}
-  return [];
-}
 const SETA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>';
-const VAZIO = '<div class="vazio"><span class="vazio-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><p class="nada">Nada esperando por você.</p><small>Quando um agente precisar de um sim, o pedido aparece aqui.</small></div>';
-const FRASE_CARD = { aprovar: 'Aprovar spec', pergunta: 'Responder pergunta', travou: 'Travou', comentario: 'Comentário na PR' };
+const MAIS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+const cor = (a) => `cor-${PERSONAGENS.includes(a.personagem) ? a.personagem : 'revy'}`;
+
+// Uma linha da lista (ou a Revy, maior, em cima): o link da conversa e o da engrenagem são irmãos, nunca um dentro do outro.
+function linha(a, n, { destaque = false, configurar = true, agora }) {
+  const r = resumo(a, agora);
+  const papel = typeof a.papel === 'string' && a.papel ? `<span class="eq-papel">${esc(a.papel)}</span>` : '';
+  const hora = r.hora ? `<time class="eq-hora" datetime="${esc(r.quando)}">${esc(r.hora)}</time>` : '';
+  const cracha = n ? `<span class="eq-cracha"><span aria-hidden="true">${n}</span><span class="so-leitor">${n} ${n === 1 ? 'pedido esperando' : 'pedidos esperando'} você</span></span>` : '';
+  const engrenagem = configurar ? `<a class="eq-config" href="/agente?id=${encodeURIComponent(a.id)}" aria-label="Configurar ${esc(a.nome)}" title="Configurar">${ENGRENAGEM}</a>` : '';
+  const previa = `<span class="eq-previa${r.hora ? '' : ' eq-faz'}">${esc(r.texto)}</span>`;
+  const href = `/conversa?agente=${encodeURIComponent(a.id)}`;
+  // A Revy em cima: o personagem, o nome e uma linha da última conversa. Nada mais (pedido do dono).
+  if (destaque) return `<div class="eq-item eq-revy ${cor(a)}"><a class="eq-link" href="${href}">${avatarHtml(a, 88, 'deco')}<span class="eq-nome"><b>${esc(a.nome)}</b>${cracha}</span>${previa}</a>${engrenagem}</div>`;
+  return `<li class="eq-item ${cor(a)}"><a class="eq-link" href="${href}">${avatarHtml(a, 48, 'deco')}<span class="eq-nome"><b>${esc(a.nome)}</b>${papel}</span>${hora}${previa}${cracha}</a>${engrenagem}</li>`;
+}
+
+// Sem nenhum agente além da Revy, a lista convida a criar o primeiro (só o dono cria).
+const CONVITE = `<a class="eq-criar" href="/agentes/novo"><span class="eq-criar-ico">${MAIS}</span><span class="eq-nome"><b>Criar um agente</b></span><span class="eq-previa">Um para cada área: contas, agenda, vendas.</span></a>`;
+const ERRO = '<div class="eq-erro" role="alert"><p>Não deu para carregar a equipe.</p><button type="button" class="acao" id="eq-de-novo">Tentar de novo</button></div>';
+
+// Duas partes: a Revy em cima e os outros em linhas (soltos primeiro, depois os grupos).
+function listaHtml(agentes, contagem, agora, { configurar, falhou }) {
+  const { revy, soltos, grupos } = organizar(agentes);
+  const l = (a, extra) => linha(a, contagem[a.id] || 0, { configurar, agora, ...extra });
+  const linhas = (soltos.length ? `<ul class="eq-lista">${soltos.map((a) => l(a)).join('')}</ul>` : '')
+    + grupos.map((g, i) => `<section class="eq-grupo" aria-labelledby="eq-g${i}"><h2 id="eq-g${i}">${esc(g.nome)}</h2><ul class="eq-lista">${g.agentes.map((a) => l(a)).join('')}</ul></section>`).join('');
+  return { revy: revy ? l(revy, { destaque: true }) : '', time: falhou ? ERRO : linhas || (configurar ? CONVITE : '') };
+}
+
+// As três leituras abrem do guardado (pegar-rapido.mjs) e, se a rede trouxer outra coisa, `aoAtualizar` recebe o novo.
+// `ler(resposta)` vira o valor da tela; falha de rede é `falha`.
+async function leitura(url, ler, falha, aoAtualizar) {
+  try { return await ler(await pegarRapido(url, (r) => ler(r).catch(() => falha).then(aoAtualizar))); } catch {}
+  return falha;
+}
+// 403 é o colaborador (vê só a Revy); outra falha é erro de leitura, que a lista mostra com "Tentar de novo".
+const agentes = (aoAtualizar = () => {}) => leitura('/api/agentes', async (r) => {
+  if (r.ok) return { lista: (await r.json()).agentes, falhou: false };
+  return { lista: SO_REVY, falhou: r.status !== 403 };
+}, { lista: SO_REVY, falhou: true }, aoAtualizar);
+
+const pendentes = (aoAtualizar) => leitura('/api/aprovacoes/pendentes', async (r) => {
+  if (r.ok) return (await r.json()).aprovacoes.filter((p) => p.expira > Date.now());
+  return [];
+}, [], aoAtualizar);
+
+// Cards do Desenvolvedor que esperam o dono. Módulo desligado (404), colaborador (403) ou rede fora: nada a mostrar.
+const esperandoCards = (aoAtualizar) => leitura('/api/esteira/esperando', async (r) => (r.ok ? (await r.json()).itens ?? [] : []), [], aoAtualizar);
+const VAZIO = '<div class="vazio"><span class="vazio-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><p class="nada">Nada esperando por você.</p></div>';
+const FRASE_CARD = { aprovar: 'Aprovar spec', pergunta: 'Responder pergunta', travou: 'Travou', conferir: 'Conferir no ar', comentario: 'Comentário na PR' };
 
 function quando(ms) {
   const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
   return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : `há ${Math.round(m / 60)} h`;
 }
 
-let csrf = null;
-async function pegarCsrf() { return csrf || (csrf = (await (await fetch('/api/agente', { cache: 'no-store' })).json()).csrf); }
+// O csrf nunca vem do guardado: é o da rede (pegar-rapido.mjs).
+const pegarCsrf = csrfDaRede;
 
-const equipe = document.getElementById('equipe'), espera = document.getElementById('espera');
-const [lista, todas, doQuadro] = await Promise.all([agentes(), pendentes(), esperandoCards()]);
-let abertas = todas;
-const porId = Object.fromEntries(lista.map((a) => [a.id, a]));
-// Só o dono cria agente: com a lista de verdade o cartão "Novo agente" aparece; colaborador (só a Revy) não o vê.
-equipe.querySelector('.novo').hidden = lista === SO_REVY;
+// Sem modelo conectado a equipe abre igual, mas o painel diz o que falta em vez de falhar na primeira conversa.
+{
+  const avisar = async (r) => {
+    try {
+      const dados = await r.json();
+      const aviso = document.getElementById('sem-modelo'), texto = dados.agente?.aviso;
+      if (aviso) { aviso.textContent = texto ?? ''; aviso.hidden = !texto; }
+    } catch {}
+  };
+  pegarRapido('/api/agente', avisar).then(avisar).catch(() => {});
+}
+
+const time = document.getElementById('equipe'), paginaRevy = document.getElementById('revy'), espera = document.getElementById('espera');
+const ladoEspera = espera.closest('aside'), ossoTime = time.querySelector('.osso-tela').cloneNode(true);
+// O que chega da rede depois do guardado entra aqui e a tela se redesenha. A rede pode chegar antes das outras
+// leituras: aí o valor novo fica (`ja`) e o desenho espera a tela ficar pronta.
+let lista, falhou, abertas, doQuadro, pronto = false;
+const ja = {};
+const novo = (k, f) => (v) => { ja[k] = true; f(v); if (pronto) { receber(); desenhar(); } };
+const [primeira, todas, cards] = await esperarTela(() => Promise.all([
+  agentes(novo('agentes', (v) => { ({ lista, falhou } = v); })),
+  pendentes(novo('pendentes', (v) => { abertas = v; })),
+  esperandoCards(novo('cards', (v) => { doQuadro = v; })),
+]));
+if (!ja.agentes) ({ lista, falhou } = primeira);
+if (!ja.pendentes) abertas = todas;
+if (!ja.cards) doQuadro = cards;
+let porId, soColaborador;
+// Só o dono cria agente (e configura): com a lista de verdade o "+" aparece; colaborador (só a Revy) não o vê.
+function receber() {
+  porId = Object.fromEntries(lista.map((a) => [a.id, a]));
+  soColaborador = lista === SO_REVY;
+  document.getElementById('novo-agente').hidden = soColaborador;
+}
+receber();
 const dono = (p) => p.agente || 'revy';
+// Os cards do quadro são do agente da esteira (o Desenvolvedor): contam no crachá dele e levam o rosto dele.
+const daEsteira = () => lista.find((a) => a.esteira !== undefined);
 
 function desenhar() {
-  const contagem = {};
+  const contagem = {}, dev = daEsteira();
   for (const p of abertas) contagem[dono(p)] = (contagem[dono(p)] || 0) + 1;
-  equipe.querySelectorAll('.ag-caixa').forEach((e) => e.remove());
-  equipe.insertAdjacentHTML('afterbegin', lista.map((a, i) => cartao(a, i, contagem[a.id] || 0)).join(''));
-  const cardsEsperando = doQuadro.filter((i) => i && FRASE_CARD[i.tipo]).map((i) => {
+  const cards = doQuadro.filter((i) => i && FRASE_CARD[i.tipo]);
+  if (dev && cards.length) contagem[dev.id] = (contagem[dev.id] || 0) + cards.length;
+  const html = listaHtml(lista, contagem, new Date(), { configurar: !soColaborador, falhou });
+  paginaRevy.innerHTML = html.revy; time.innerHTML = html.time;
+  const cardsEsperando = cards.map((i) => {
     const a = document.createElement('a');
-    a.className = 'aviso vidro card-esperando'; a.href = `/conversa?abrir=${encodeURIComponent(i.conversa ?? '')}`;
+    a.className = `aviso card-esperando${dev ? ` ${cor(dev)}` : ''}`; a.href = `/conversa?abrir=${encodeURIComponent(i.conversa ?? '')}`;
+    if (dev) a.insertAdjacentHTML('beforeend', avatarHtml(dev, 40, 'deco'));
     const q = document.createElement('div'); q.className = 'q';
     const frase = i.tipo === 'aprovar' && i.comTela === true ? 'Aprovar spec e tela' : FRASE_CARD[i.tipo];
     const p = document.createElement('p'); p.textContent = `${frase}: ${i.titulo ?? ''}`;
@@ -86,17 +131,28 @@ function desenhar() {
   espera.innerHTML = abertas.length ? abertas.map((p) => {
     const a = porId[dono(p)] ?? { id: 'revy', nome: 'Agente apagado', personagem: 'revy' };
     const alheio = Boolean(p.aprovador); // pedido de um colaborador: quem decide é o dono, e ele não abre a conversa do outro (o do agente delegado, `delegado`, também não tem conversa aberta aqui)
-    const aguarda = alheio && lista === SO_REVY; // o colaborador vê o próprio pedido; decidir daria 403
+    const aguarda = alheio && soColaborador; // o colaborador vê o próprio pedido; decidir daria 403
     const titulo = tituloDoPedido(p, a.nome);
-    const acoes = aguarda ? `<small>Esperando o ${esc(p.aprovador)}</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">Aceitar</button><button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">Recusar</button>${alheio || p.caminho === 'delegado' ? '' : `<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Ver na conversa</a>`}`;
-    return `<section class="aviso vidro" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 44, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p><div class="acoes">${acoes}</div></div></section>`;
+    const { sim, nao } = rotulosDoPedido(p);
+    const acoes = aguarda ? `<small>Esperando ${esc(quemDecide(p))} decidir</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">${esc(sim)}</button>${eventosDoPedido(p).map((e) => `<button type="button" class="acao" data-id="${esc(p.id)}" data-d="aceitar" data-e="${esc(e.evento)}">${esc(e.rotulo)}</button>`).join('')}<button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">${esc(nao)}</button>${alheio || p.caminho === 'delegado' ? '' : `<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Abrir conversa</a>`}`;
+    return `<section class="aviso ${cor(a)}" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 40, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p>${linhasDoPedido(p).length ? `<dl class="pedido-linhas">${linhasDoPedido(p).map(([r, v]) => `<dt>${esc(r)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}<div class="acoes">${acoes}</div></div></section>`;
   }).join('') : (cardsEsperando.length ? '' : VAZIO);
   espera.append(...cardsEsperando);
   const total = abertas.length + cardsEsperando.length, n = document.getElementById('espera-n');
   n.hidden = !total; n.textContent = total; n.setAttribute('aria-label', `${total} ${total === 1 ? 'pedido' : 'pedidos'}`);
-  ajustarAvatares(); for (const c of equipe.querySelectorAll(".ag-caixa[data-i] a.ag")) c.style.setProperty("--i", c.dataset.i);
+  ladoEspera.classList.toggle('quieto', !total);
+  ajustarAvatares();
 }
 desenhar();
+pronto = true;
+
+// Erro de leitura: "Tentar de novo" lê a equipe outra vez, com o esqueleto no lugar enquanto espera.
+time.addEventListener('click', async (ev) => {
+  if (!ev.target.closest('#eq-de-novo')) return;
+  time.prepend(ossoTime.cloneNode(true)); time.setAttribute('aria-busy', 'true');
+  ({ lista, falhou } = await esperarTela(agentes));
+  receber(); desenhar();
+});
 
 espera.addEventListener('click', async (ev) => {
   const b = ev.target.closest('button[data-id]'); if (!b) return;
@@ -105,7 +161,7 @@ espera.addEventListener('click', async (ev) => {
   const falhou = (texto) => { irmaos.forEach((x) => { x.disabled = false; }); const e = document.createElement('span'); e.className = 'erro'; e.setAttribute('role', 'alert'); e.textContent = texto; q.append(e); };
   try {
     const pedido = abertas.find((p) => p.id === b.dataset.id);
-    const r = await decidirPedido(pedido ?? { id: b.dataset.id }, b.dataset.d, pegarCsrf);
+    const r = await decidirPedido(pedido ?? { id: b.dataset.id }, b.dataset.d, pegarCsrf, b.dataset.e);
     if (r.navegou) return; // pedido do painel: a conversa decide e o agente retoma lá
     if (!r.ok) return falhou(r.erro || 'Não foi possível concluir.');
     abertas = abertas.filter((p) => p.id !== b.dataset.id); desenhar();

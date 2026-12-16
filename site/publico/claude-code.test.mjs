@@ -13,8 +13,10 @@ test('rota por modelo: Claude Code tem rota própria, o resto vai pelo agente', 
 test('bolinha: um estado por classe, com rótulo e dica; desconhecido vale login expirou', () => {
   assert.deepEqual([bolinha({ estado: 'logado' }).classe, bolinha({ estado: 'logado' }).rotulo], ['cv-cc-logado', 'logado']);
   assert.equal(bolinha({ estado: 'expirou', dica: 'Login expirou: rode /login na VPS.' }).dica, 'Login expirou: rode /login na VPS.');
-  assert.equal(bolinha({ estado: 'ausente' }).rotulo, 'binário ausente');
-  for (const torto of [undefined, null, {}, { estado: 'sei lá' }]) { assert.equal(bolinha(torto).chave, 'expirou'); assert.match(bolinha(torto).dica, /\/login/); }
+  assert.equal(bolinha({ estado: 'ausente' }).rotulo, 'não instalado');
+  // Sem dica do servidor, a dica padrão fala com o dono: sem VPS, sem binário, sem comando.
+  for (const estado of ['logado', 'expirou', 'ausente']) assert.doesNotMatch(bolinha({ estado }).dica, /VPS|binário|\/login/, estado);
+  for (const torto of [undefined, null, {}, { estado: 'sei lá' }]) { assert.equal(bolinha(torto).chave, 'expirou'); assert.match(bolinha(torto).dica, /login do Claude Code expirou/); }
 });
 
 test('só logado envia; o corpo leva texto, conversa e esforço e nada do agente', () => {
@@ -72,7 +74,7 @@ test('corpoDoClaudeCode leva a conta só quando vem; rotuloDaConta mostra o uso 
   const { corpoDoClaudeCode, rotuloDaConta } = await import('./claude-code.mjs');
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', esforco: 'high', conta: 'trabalho' }), { texto: 'oi', conversa: 'c', esforco: 'high', conta: 'trabalho' });
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c' }), { texto: 'oi', conversa: 'c' });
-  assert.equal(rotuloDaConta({ nome: 'trabalho', limites: { janelas: { cincoHoras: { uso: 0.34, renovaEm: 1 }, seteDias: { uso: 0.651, renovaEm: 2 } } } }), 'trabalho · 5h 34% · 7d 65%');
+  assert.equal(rotuloDaConta({ nome: 'trabalho', limites: { janelas: { cincoHoras: { uso: 0.34, renovaEm: 1 }, seteDias: { uso: 0.651, renovaEm: 2 } } } }), 'trabalho · 5 horas: 34% · semana: 65%');
   assert.equal(rotuloDaConta({ nome: 'casa', limites: null }), 'casa');
 });
 

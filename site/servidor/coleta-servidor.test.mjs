@@ -91,6 +91,7 @@ test('o cartão do Email mostra o interruptor só quando /api/estado traz coleta
     const page = await (await navegador.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })).newPage();
     await page.goto(url + '/entrar'); await page.fill('#usuario', 'dono'); await page.fill('#senha', 'senha-dono-12345');
     await Promise.all([page.waitForURL(url + '/'), page.click('button[type=submit]')]);
+    await page.goto(url + '/mapa');   // / abre a Equipe; o Mapa mora em /mapa
     await page.waitForSelector('#nos-do-mapa [data-k="fonte:email"]', { state: 'attached' });
     await page.evaluate(() => document.querySelector('#nos-do-mapa [data-k="fonte:email"]').click());
     await page.waitForSelector('.ficha.on');

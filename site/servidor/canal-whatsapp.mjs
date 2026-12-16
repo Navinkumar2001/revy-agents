@@ -17,8 +17,9 @@ export const TEXTOS = {
   qr: { titulo: 'Leia o código com o celular do agente', texto: 'O código muda sozinho de tempos em tempos. Esta página acompanha.' },
   expirou: { titulo: 'O código expirou', texto: 'Ninguém leu o código a tempo. Gere outro e leia em seguida.' },
   conectou: { titulo: 'Conectou', texto: 'O WhatsApp do agente está ligado. Pode fechar esta página.' },
-  'fora-do-ar': { titulo: 'Agente fora do ar', texto: 'O agente está fora do ar. Avise quem instalou a Revy.' },
+  'fora-do-ar': { titulo: 'Agente fora do ar', texto: 'Enquanto ele não voltar, as mensagens ficam sem resposta. Avise quem instalou a Revy.' },
   indisponivel: { titulo: 'WhatsApp ainda não instalado', texto: 'O WhatsApp ainda não foi instalado no agente. Avise quem instalou a Revy.' },
+  desligado: { titulo: 'WhatsApp desligado', texto: 'O agente não usa o WhatsApp. Informe o número de quem vai conversar com ele para ligar.' },
   erro: { titulo: 'Não deu certo', texto: 'Não foi possível concluir. Tente de novo em um minuto. Se continuar, avise quem instalou a Revy.' },
 };
 const tela = (estado, extra) => ({ estado, ...TEXTOS[estado], ...extra });

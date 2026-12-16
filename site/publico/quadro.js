@@ -1,15 +1,17 @@
-// Quadro do Desenvolvedor: os cards de /api/esteira/cards em colunas, a faixa só leitura do que roda na VPS e a releitura a cada 10 s.
+// Quadro do Desenvolvedor: os cards de /api/esteira/cards em três raias iguais (mais a dos terminados, sob pedido) (quem age agora), a linha "Também rodando" e a releitura a cada 10 s.
+// Estados e etapas com nome de dono (Plano para aprovar, Fazer...); os ids da esteira ficam só no código.
+import { ondeDoCard, rotuloDaEtapa } from './esteira-conversa.mjs';
+import { pegarRapido } from './pegar-rapido.mjs';
 // Título, repo, conta e motivo (que pode ter saída de comando) são texto de fora: entram sempre por textContent, nunca por innerHTML.
 const COLUNAS = [
-  { id: 'grill', nome: 'Grill', estados: ['grill', 'produto'], vazio: 'Nada em conversa.' },
-  { id: 'spec', nome: 'Spec para aprovar', estados: ['spec-para-aprovar'], vazio: 'Nenhuma spec esperando.' },
-  { id: 'fila', nome: 'Na fila', estados: ['na-fila'], vazio: 'Fila vazia.' },
-  { id: 'fazendo', nome: 'Fazendo', estados: ['fazendo'], vazio: 'Nada rodando.' },
-  { id: 'travou', nome: 'Travou', estados: ['travou'], vazio: 'Nada travado.' },
-  { id: 'pr', nome: 'PR pronta', estados: ['pr-pronta'], vazio: 'Nenhuma PR esperando.' },
+  { id: 'voce', nome: 'Com você', vazio: 'Nada esperando você.' },
+  { id: 'trabalhando', nome: 'Trabalhando', vazio: 'Ninguém trabalhando agora.' },
+  { id: 'fila', nome: 'Na fila', vazio: 'Fila vazia.' },
 ];
-const TERMINADOS = { id: 'feito', nome: 'Terminados', estados: ['feito', 'cancelado'], vazio: 'Nenhum card terminado.', fim: true };
-const ETAPA = { grill: 'Grill', produto: 'Spec', design: 'Design', aprovacao: 'Aprovação', dev: 'Dev', qa: 'QA', review: 'Review', seguranca: 'Segurança', pr: 'PR' };
+const COM_VOCE = ['spec-para-aprovar', 'travou', 'pr-pronta', 'conferir'];
+const TRABALHANDO = ['grill', 'produto', 'fazendo'];
+const FIM = ['feito', 'cancelado'];
+const COLUNA_FIM = { id: 'feito', nome: 'Terminados', vazio: '' };
 const ESTADO_FIM = { feito: 'Feito', cancelado: 'Cancelado' };
 const PERIODO = 10_000;
 
@@ -24,69 +26,139 @@ function desde(valor) {
   return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} d`;
 }
 
+// Cada card não terminado cai em exatamente uma coluna; estado desconhecido vai para a fila.
+function colunaDoCard(c) {
+  if (FIM.includes(c.estado)) return null;
+  if (c.esperandoVoce === true || COM_VOCE.includes(c.estado)) return 'voce';
+  if (TRABALHANDO.includes(c.estado)) return 'trabalhando';
+  return 'fila';
+}
+
+// Linha de estado: { texto, tom, onda }
+function estadoDoCard(c, coluna) {
+  if (coluna === 'feito') return { texto: ESTADO_FIM[c.estado] ?? 'Terminado', tom: '' };
+  if (coluna === 'voce') {
+    if (c.estado === 'travou') return { texto: 'Travou', tom: 'erro' };
+    if (c.estado === 'pr-pronta') return { texto: 'Pronto para revisar', tom: 'ok' };
+    if (c.estado === 'conferir') return { texto: 'Conferir no ar', tom: 'aviso' };
+    if (c.estado === 'spec-para-aprovar') return { texto: 'Plano para aprovar', tom: 'aviso' };
+    return { texto: 'Fez uma pergunta', tom: 'aviso' };
+  }
+  if (coluna === 'trabalhando') return { texto: c.etapa ? rotuloDaEtapa(c.etapa) : 'Trabalhando', tom: '', onda: true };
+  const volta = c.retomarEm ? Date.parse(c.retomarEm) : NaN;
+  if (Number.isFinite(volta) && volta > Date.now()) return { texto: `Volta às ${new Date(volta).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`, tom: '' };
+  return { texto: 'Esperando a vez', tom: '' };
+}
+
 let maxVoltas = 5;
-function cartao(c) {
+const hrefDe = (c) => c.conversa ? `/conversa?${agente ? `agente=${encodeURIComponent(agente)}&` : ''}abrir=${encodeURIComponent(c.conversa)}` : '/conversa';
+function quandoEl(c) { const q = el('span', 'quando', desde(c.atualizado)); q.dataset.t = String(c.atualizado ?? ''); return q; }
+
+function cartao(c, coluna) {
   const a = el('a', 'card');
   a.dataset.estado = c.estado; a.dataset.numero = String(c.numero);
-  a.href = c.conversa ? `/conversa?${agente ? `agente=${encodeURIComponent(agente)}&` : ''}abrir=${encodeURIComponent(c.conversa)}` : '/conversa';
-  // Card sem repo espera a resposta da pergunta do repo, na conversa dele.
-  a.append(c.repo ? el('span', 'repo', c.repo) : el('span', 'repo sem-repo', 'Repo: a escolher'), el('span', 'titulo', c.titulo ?? ''));
-  const meta = el('div', 'meta');
-  if (c.estado === 'feito' || c.estado === 'cancelado') meta.append(el('span', 'tag', ESTADO_FIM[c.estado]));
-  else if (c.etapa) meta.append(el('span', 'tag', ETAPA[c.etapa] ?? String(c.etapa)));
-  if (Number.isFinite(c.volta) && c.volta > 0) meta.append(el('span', 'volta', `volta ${c.volta} de ${maxVoltas}`));
-  // O DeepSeek não usa conta: o card diz o modelo, nunca a conta pessoal.
-  meta.append(el('span', 'conta', c.modelo === 'claude-code-deepseek' ? c.modeloNome || 'Claude Code (DeepSeek)' : c.conta || 'pessoal'));
-  const quando = desde(c.atualizado);
-  if (quando) meta.append(el('span', 'quando', quando));
-  a.append(meta);
+  a.href = hrefDe(c);
+  const est = estadoDoCard(c, coluna);
+  const linha = el('span', `estado${est.tom ? ` ${est.tom}` : ''}`);
+  if (est.onda) linha.append(el('span', 'rec'));
+  linha.append(el('span', 'estado-t', est.texto));
+  a.append(linha, el('span', 'titulo', c.titulo ?? ''));
   if (c.estado === 'travou' && c.motivo) a.append(el('p', 'motivo', c.motivo));
+  // Card sem repo espera a resposta da pergunta do repo, na conversa dele. O slug dono/repo só na dica.
+  const onde = ondeDoCard(c), repo = el('span', onde.texto ? 'repo' : 'repo sem-repo', onde.texto ?? 'Onde: a escolher');
+  if (onde.dica) repo.title = onde.dica;
+  const rodape = el('span', 'rodape'), esq = el('span', 'esq');
+  esq.append(repo);
+  if (Number.isFinite(c.volta) && c.volta > 0) esq.append(el('span', 'volta', `volta ${c.volta} de ${maxVoltas}`));
+  // O DeepSeek não usa conta: o card diz o modelo, nunca a conta pessoal.
+  esq.append(el('span', 'conta', /^claude-code-/.test(c.modelo ?? '') ? c.modeloNome || 'DeepSeek' : c.conta || 'pessoal'));
+  rodape.append(esq);
+  if (desde(c.atualizado)) rodape.append(quandoEl(c));
+  a.append(rodape);
   return a;
 }
 
 let cards = null; // o último quadro bom: uma releitura que falha não o apaga
+let outros = null; // o que roda fora dos cards: { itens } ou { falhou: true }
+let assinatura = '';
+let terminadosAberto = false; // fechado a cada visita
+
 function desenhar() {
-  const alvo = $('colunas'), verTerminados = $('mostrar-terminados').checked;
-  alvo.replaceChildren();
+  const alvo = $('colunas');
   $('quadro-vazio').hidden = !(cards && cards.length === 0);
-  if (!cards) return;
-  for (const col of verTerminados ? [...COLUNAS, TERMINADOS] : COLUNAS) {
-    const do_ = cards.filter((c) => col.estados.includes(c.estado));
-    const sec = el('section', `coluna${col.fim ? ' fim' : ''}`);
-    sec.dataset.coluna = col.id; sec.setAttribute('aria-label', col.nome);
-    const h = el('h2'); h.append(el('span', '', col.nome), el('span', 'n', String(do_.length)));
-    sec.append(h);
-    if (do_.length) for (const c of do_) sec.append(cartao(c)); else sec.append(el('p', 'vazio', col.vazio));
-    alvo.append(sec);
+  const lista = cards ?? [];
+  const fim = lista.filter((c) => FIM.includes(c.estado));
+  const botao = $('terminados-botao');
+  botao.hidden = fim.length === 0; $('terminados-n').textContent = fim.length ? String(fim.length) : '';
+  const ver = terminadosAberto && fim.length > 0;
+  botao.setAttribute('aria-expanded', String(ver));
+  const nova = JSON.stringify([lista, ver, maxVoltas, outros]);
+  // Dados iguais: não refaz a árvore (o foco e a rolagem ficam); só o "há 3 min" anda.
+  if (nova === assinatura) { for (const q of document.querySelectorAll('.quando[data-t]')) q.textContent = desde(Number.isNaN(Number(q.dataset.t)) ? q.dataset.t : Number(q.dataset.t)); return; }
+  assinatura = nova;
+  const foco = document.activeElement?.closest?.('#colunas a.card'), chaveFoco = foco?.dataset.numero ?? null;
+  const rolagem = new Map([...alvo.querySelectorAll('.coluna')].map((s) => [s.dataset.coluna, s.scrollTop]));
+  alvo.replaceChildren();
+  alvo.hidden = lista.length === 0;
+  if (lista.length) {
+    const porColuna = Object.fromEntries([...COLUNAS, COLUNA_FIM].map((c) => [c.id, []]));
+    for (const c of lista) { const k = colunaDoCard(c) ?? 'feito'; porColuna[k].push(c); }
+    const tudoVazio = COLUNAS.every((c) => porColuna[c.id].length === 0);
+    alvo.dataset.tudoVazio = String(tudoVazio);
+    alvo.dataset.quatro = String(ver);
+    for (const col of ver ? [...COLUNAS, COLUNA_FIM] : COLUNAS) {
+      const itens = porColuna[col.id];
+      const sec = el('section', 'coluna'); sec.dataset.coluna = col.id; sec.setAttribute('aria-label', col.nome);
+      if (!itens.length) sec.dataset.vazia = 'true';
+      const h = el('h2'); h.append(el('span', '', col.nome)); if (itens.length) h.append(el('span', 'n', String(itens.length)));
+      sec.append(h);
+      if (itens.length) for (const c of itens) sec.append(cartao(c, col.id)); else sec.append(el('p', 'vazio', col.vazio));
+      alvo.append(sec);
+    }
+    for (const sec of alvo.querySelectorAll('.coluna')) sec.scrollTop = rolagem.get(sec.dataset.coluna) ?? 0;
   }
+  desenharOutros();
+  if (chaveFoco) document.querySelector(`#colunas a.card[data-numero="${CSS.escape(chaveFoco)}"]`)?.focus({ preventScroll: true });
 }
 
-function desenharVps(v) {
-  const lista = $('vps-lista'); lista.replaceChildren();
-  const itens = [...(v.conversas ?? []).map((c) => ({ titulo: c.card !== undefined ? `Card ${c.card}${c.etapa ? ` · ${ETAPA[c.etapa] ?? c.etapa}` : ''}` : (c.texto || 'Conversa').slice(0, 80), desde: c.desde })),
-    ...(v.rotinas ?? []).map((r) => ({ titulo: `Rotina ${r.cron ?? r.sessao ?? ''}`.trim(), desde: r.criada }))];
-  for (const i of itens) { const li = el('li'); li.append(el('span', '', i.titulo), el('small', '', desde(i.desde))); lista.append(li); }
-  $('vps-vazio').hidden = itens.length > 0; $('vps-vazio').textContent = 'Nada rodando agora.';
+function desenharOutros() {
+  const p = $('vps-linha');
+  if (!outros || (!outros.falhou && !outros.itens.length)) { p.hidden = true; p.textContent = ''; return; }
+  p.hidden = false;
+  p.textContent = outros.falhou ? 'Não deu para ler o que está rodando.' : `Também rodando: ${outros.itens.map((i) => `${i.titulo}${i.desde ? ` (${i.desde})` : ''}`).join(', ')}`;
 }
 
-async function pegar(url) {
-  const r = await fetch(url, { cache: 'no-store' });
+function lerOutros(v) {
+  if (!v) return { falhou: true };
+  // Conversa de card já aparece como card; aqui só o que não tem card.
+  const itens = [...(v.conversas ?? []).filter((c) => c.card === undefined).map((c) => ({ titulo: (c.texto || 'Conversa').slice(0, 60), desde: desde(c.desde) })),
+    ...(v.rotinas ?? []).map((r) => ({ titulo: `Rotina ${r.cron ?? r.sessao ?? ''}`.trim(), desde: desde(r.criada) }))];
+  return { itens };
+}
+
+async function pegar(url, aoAtualizar) {
+  return lerResposta(await (aoAtualizar ? pegarRapido(url, (r) => lerResposta(r).then(aoAtualizar, () => {})) : fetch(url, { cache: 'no-store' })));
+}
+async function lerResposta(r) {
   if (r.status === 404) throw Object.assign(new Error('O Desenvolvedor está desligado neste painel.'), { desligado: true });
   if (!r.ok) throw new Error(`O painel respondeu ${r.status}.`);
   return r.json();
 }
 
 let lendo = false;
-async function ler() {
+// `guardado`: a primeira leitura abre do que o navegador guardou (pegar-rapido.mjs) e o quadro da rede redesenha por trás;
+// as releituras de 10 s vão sempre à rede.
+async function ler(guardado = false) {
   if (lendo) return; lendo = true;
+  const novo = guardado && ((f) => (d) => { f(d); desenhar(); });
   try {
     const [c, v] = await Promise.all([
-      pegar('/api/esteira/cards' + (agente ? `?agente=${encodeURIComponent(agente)}` : '')),
-      pegar('/api/esteira/vps').catch(() => null),
+      pegar('/api/esteira/cards' + (agente ? `?agente=${encodeURIComponent(agente)}` : ''), novo && novo((d) => { cards = Array.isArray(d.cards) ? d.cards : []; })),
+      pegar('/api/esteira/vps', novo && novo((d) => { outros = lerOutros(d); })).catch(() => null),
     ]);
     cards = Array.isArray(c.cards) ? c.cards : [];
+    outros = lerOutros(v);
     $('quadro-erro').hidden = true;
-    if (v) desenharVps(v); else { $('vps-lista').replaceChildren(); $('vps-vazio').hidden = false; $('vps-vazio').textContent = 'Não deu para ler o que roda na VPS.'; }
     desenhar();
     $('quadro-status').textContent = '';
   } catch (e) {
@@ -104,17 +176,18 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) parar
 addEventListener('pagehide', parar);
 addEventListener('pageshow', (e) => { if (e.persisted && !document.hidden) { ler().then(agendar); } });
 
-$('mostrar-terminados').addEventListener('change', desenhar);
+$('terminados-botao').addEventListener('click', () => { terminadosAberto = !terminadosAberto; desenhar(); });
 $('quadro-tentar').addEventListener('click', () => ler());
 
+// O nome do agente e os cards saem juntos (antes, o quadro esperava o agente para só então pedir os cards).
 (async () => {
-  if (agente) {
-    $('quadro-agente').textContent = agente;
-    try {
-      const a = (await pegar(`/api/agentes?id=${encodeURIComponent(agente)}`)).agentes?.[0];
-      if (a?.nome) $('quadro-agente').textContent = a.nome;
-      const v = a?.esteira?.freios?.voltas; if (Number.isInteger(v) && v > 0) maxVoltas = v;
-    } catch { /* o quadro vale sem o nome e com as 5 voltas do padrão */ }
-  }
-  await ler(); agendar();
+  const doAgente = (d) => {
+    const a = d.agentes?.[0];
+    if (a?.nome) document.title = `Quadro · ${a.nome}`;
+    const v = a?.esteira?.freios?.voltas; if (Number.isInteger(v) && v > 0) maxVoltas = v;
+  };
+  const comNome = (d) => { doAgente(d); if (cards) desenhar(); }; // as voltas entram no desenho: redesenha se o quadro já está na tela
+  const nome = agente ? pegar(`/api/agentes?id=${encodeURIComponent(agente)}`, comNome).then(comNome).catch(() => { /* o quadro vale sem o nome e com as 5 voltas do padrão */ }) : null;
+  if (agente) $('quadro-voltar').href = `/conversa?agente=${encodeURIComponent(agente)}`;
+  await Promise.all([nome, ler(true)]); agendar();
 })();

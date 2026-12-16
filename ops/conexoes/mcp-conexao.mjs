@@ -1,10 +1,11 @@
 // Adaptador stdio de um MCP remoto com login (OAuth ou token colado): usa os tokens guardados, renova quando
-// vencem e só expõe as tools de leitura que o dono confirmou. Generaliza o padrão de composio-mcp.mjs.
+// vencem e expõe as tools que o dono confirmou (escritas como acao_<nome>). Generaliza o padrão de composio-mcp.mjs.
 import { createInterface } from 'node:readline';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { lerIntegracoes, validarIntegracoes } from './integracoes.mjs';
 import { lerConexao, gravarConexao, renovar } from './mcp-login.mjs';
+import { comQueda } from './quedas.mjs';
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -55,14 +56,29 @@ export async function listarTools(rpc) {
 }
 export const soLeitura = tools => tools.filter(t => t.annotations?.readOnlyHint === true);
 
+// Nome que o agente vê: leitura com o nome do app; o resto como acao_<nome>, que sempre pede o "sim" (precisaDeSim).
+export const nomeExposto = t => t.annotations?.readOnlyHint === true ? t.name : 'acao_' + t.name;
+
 export function criarLeituras({ tools, rpc }) {
-  if (!Array.isArray(tools) || !tools.length) throw new Error('Nenhuma leitura permitida');
+  if (!Array.isArray(tools) || !tools.length) throw new Error('Nenhuma ferramenta permitida');
   const permitidas = new Set(tools);
   let lista;
-  const listar = async () => lista ??= soLeitura(await listarTools(rpc)).filter(t => permitidas.has(t.name)).map(({ name, title, description, inputSchema, annotations }) => ({ name, ...(title ? { title } : {}), description: `Somente leitura. ${description ?? name}`, inputSchema: objeto(inputSchema) ? inputSchema : { type: 'object' }, annotations }));
+  // Só entra o que o dono liberou, pelo nome exposto: registro antigo (só leituras) não ganha escritas sozinho.
+  const doApp = async () => {
+    if (lista) return lista;
+    const todas = (await listarTools(rpc)).filter(t => permitidas.has(nomeExposto(t)));
+    if (new Set(todas.map(nomeExposto)).size !== todas.length) throw new Error('Nome de ferramenta repetido');
+    return lista = todas;
+  };
+  const listar = async () => (await doApp()).map(t => {
+    const { name, title, description, inputSchema, annotations } = t, leitura = annotations?.readOnlyHint === true;
+    return { name: nomeExposto(t), ...(title ? { title } : {}), description: leitura ? `Somente leitura. ${description ?? name}` : `Ação com efeito: pede o "sim" da pessoa antes. ${description ?? name}`, inputSchema: objeto(inputSchema) ? inputSchema : { type: 'object' }, annotations: { ...annotations, readOnlyHint: leitura } };
+  });
   async function executar(name, args) {
-    if (!permitidas.has(name) || !objeto(args) || !(await listar()).some(t => t.name === name)) throw new Error('Leitura não permitida');
-    return rpc('tools/call', { name, arguments: args });
+    // Mapa pelo nome exposto: acao_<leitura> e <escrita> sem acao_ não existem nele, então não há burla por renomear.
+    const t = typeof name === 'string' && objeto(args) ? (await doApp()).find(x => nomeExposto(x) === name) : null;
+    if (!t) throw new Error('Ferramenta não permitida');
+    return rpc('tools/call', { name: t.name, arguments: args });
   }
   return { listar, executar };
 }
@@ -71,7 +87,7 @@ async function iniciar() {
   const raiz = raizDoWorkspace(), nome = process.env.CONEXAO ?? '';
   const i = validarIntegracoes(lerIntegracoes(raiz))[nome];
   if (!i || i.login !== 'oauth') throw new Error('Conexão não configurada');
-  const leituras = criarLeituras({ tools: i.tools, rpc: clienteMcp({ url: i.url, ...cabecalhoDaConexao({ raiz, nome }) }) });
+  const leituras = criarLeituras({ tools: i.tools, rpc: comQueda(clienteMcp({ url: i.url, ...cabecalhoDaConexao({ raiz, nome }) }), { raiz, nome, apps: [nome] }) });
   for await (const linha of createInterface({ input: process.stdin })) {
     let msg;
     try { msg = JSON.parse(linha); } catch { continue; }

@@ -1,5 +1,6 @@
 // O avatar do menu: foto ou inicial da pessoa da sessão, e o menu com as telas fora do trilho.
 import { errosPara } from './vista.mjs';
+import { pegarRapido, registrarServiceWorker } from '/pegar-rapido.mjs';
 const botao = document.getElementById('eu-botao'), menu = document.getElementById('eu-menu');
 const PAPEL = { dono: 'Dono', colaborador: 'Colaborador' };
 const COR_ESTADO = { ok: 'var(--green)', atencao: 'var(--amber)', problema: 'var(--red)', 'sem-informacao': 'var(--muted)' }; // o mesmo do app.js
@@ -48,10 +49,14 @@ if (botao && menu) {
   botao.addEventListener('keydown', e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); abrir(true, true); } });
   menu.addEventListener('keydown', e => {
     const itens = [...menu.querySelectorAll('[role=menuitem]')], i = itens.indexOf(document.activeElement);
-    if (e.key === 'Escape') { e.preventDefault(); abrir(false, true); }
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); itens[(i + (e.key === 'ArrowDown' ? 1 : -1) + itens.length) % itens.length].focus(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); itens[(i + (e.key === 'ArrowDown' ? 1 : -1) + itens.length) % itens.length].focus(); }
     else if (e.key === 'Tab') abrir(false, false);
   });
   document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target) && !botao.contains(e.target)) abrir(false, false); });
-  fetch('/api/perfil', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(p => { if (p) pintarAvatar(p); }).catch(() => {});
+  // Esc fecha o menu de onde estiver o foco (no botão, depois de abrir com o mouse, ou dentro do menu) e o devolve ao botão.
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { e.preventDefault(); abrir(false, true); } });
+  // Do guardado, o avatar (e a foto, que depende do id) sai na hora; o perfil novo repinta se mudou.
+  const pintar = r => (r.ok ? r.json() : null).then(p => { if (p) pintarAvatar(p); }).catch(() => {});
+  pegarRapido('/api/perfil', pintar).then(pintar).catch(() => {});
 }
+registrarServiceWorker();

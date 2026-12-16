@@ -60,6 +60,14 @@ export function criarFila(abrirBanco) {
         return final;
       });
     },
+    // As skills propostas numa conversa (chave do gateway) ou numa sessão do painel, em qualquer estado.
+    async daConversa({ conversa = null, sessao = null } = {}) {
+      const { rows } = await (await abrirBanco()).consultar(
+        "select dados, estado from propostas where tipo = 'skill' and ((dados->>'conversa') = $1 or (dados->>'sessao') = $2) order by criada, id",
+        [conversa, sessao],
+      );
+      return rows.map(linha);
+    },
     // Recusadas com motivo, para a colheita e o aprendizado.
     async resolvidas({ desde } = {}) {
       const { rows } = await (await abrirBanco()).consultar(
@@ -106,6 +114,11 @@ export function filaEmMemoria() {
       const final = { ...copia(p), ...(await fazer(copia(p))) };
       linhas.set(id, copia(final));
       return final;
+    },
+    async daConversa({ conversa = null, sessao = null } = {}) {
+      return [...linhas.values()]
+        .filter((p) => p.tipo === "skill" && ((conversa !== null && p.conversa === conversa) || (sessao !== null && p.sessao === sessao)))
+        .sort((a, b) => a.criadaEm.localeCompare(b.criadaEm) || a.id.localeCompare(b.id)).map(copia);
     },
     async resolvidas({ desde } = {}) {
       return [...linhas.values()].filter((p) => p.estado !== "pendente" && (!desde || Date.parse(p.resolvidaEm) >= desde)).map(copia);

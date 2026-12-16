@@ -27,3 +27,11 @@ export function moverLimites(raiz, de, para) {
   gravarAtomico(arquivo(raiz), JSON.stringify(novo, null, 2) + "\n");
   return novo;
 }
+
+// O limite gravado da conta (limites.json): bloqueia se alguma janela está cheia e ainda não renovou. Devolve quando renova
+// (a maior das cheias), ou null. A esteira e o executor das rotinas por evento usam a mesma regra.
+export function limiteDaConta(registro, agoraMs) {
+  const janelas = registro?.janelas && typeof registro.janelas === "object" ? Object.values(registro.janelas) : [];
+  const cheias = [registro, ...janelas].filter((j) => Number.isFinite(j?.uso) && j.uso >= 1 && Number.isFinite(j?.renovaEm) && j.renovaEm > agoraMs);
+  return cheias.length ? Math.max(...cheias.map((j) => j.renovaEm)) : null;
+}

@@ -5,9 +5,8 @@ import { join } from 'node:path';
 import { MAGIC } from '../../ops/empresa/projetos.mjs';
 import { erro } from './skills.mjs';
 import { lerJson } from '../../ops/comum/util.mjs';
-import { relativo, pastaPerfis } from "../../ops/comum/caminhos.mjs";
+import { pastaPerfis } from "../../ops/comum/caminhos.mjs";
 
-export const PASTA_PERFIS = relativo.perfis;
 export const MAX_FOTO = 2 * 1024 * 1024;
 export const LIMITE_FOTO = Math.ceil(MAX_FOTO * 4 / 3) + 1024;
 const TIPOS = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };

@@ -20,10 +20,10 @@
 <main class="quadro vidro" id="quadro" aria-busy="true">
 <header class="cabeca">
 <div class="cabeca-titulo">
+<a id="quadro-voltar" class="voltar" href="/conversa" aria-label="Voltar à conversa" title="Voltar à conversa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></a>
 <h1>Quadro</h1>
-<p id="quadro-agente" class="sub"></p>
 </div>
-<label class="terminados"><input type="checkbox" id="mostrar-terminados"> Mostrar terminados</label>
+<button type="button" id="terminados-botao" class="terminados-botao" aria-expanded="false" aria-controls="colunas" hidden>Terminados <span id="terminados-n" class="n"></span></button>
 </header>
 
 <div id="quadro-erro" class="falha-leitura" role="alert" hidden>
@@ -31,14 +31,10 @@
 <button type="button" id="quadro-tentar">Tentar de novo</button>
 </div>
 
-<section class="vps" aria-labelledby="vps-t">
-<h2 id="vps-t" class="rotulo">Rodando na VPS</h2>
-<ul id="vps-lista" class="vps-lista"></ul>
-<p id="vps-vazio" class="nada" hidden>Nada rodando agora.</p>
-</section>
-
 <p id="quadro-vazio" class="nada" hidden>Nenhum card ainda. Peça pela conversa do Desenvolvedor e ele aparece aqui.</p>
 <div id="colunas" class="colunas"></div>
+
+<p id="vps-linha" class="rodando" hidden></p>
 <p class="visually-hidden" role="status" id="quadro-status">Carregando o quadro…</p>
 </main>
 </body>

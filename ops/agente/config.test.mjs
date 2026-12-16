@@ -4,9 +4,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { agentesComBot, agentesComToolkits, montarConfig, pessoasComTokenDoTimesheet, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO } from "./config.mjs";
+import { PRAZO_MCP_MS, agentesComBot, agentesParaConfig, montarConfig, pessoasComTokenDoTimesheet, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO } from "./config.mjs";
 import { formasDoNumero } from "../canal/whatsapp.mjs";
 import { lerAgentes } from "./agentes.mjs";
+import { conexoesDaEntrada } from "../conexoes/conexoes-da-entrada.mjs";
 import { PERFIL_REFLEXAO } from "../pessoas/pessoa-base.mjs";
 import { arquivoConexao, arquivoPessoas, pastaConexoes } from "../comum/caminhos.mjs";
 
@@ -20,6 +21,7 @@ function servidorBrain(pessoa) {
     command: "node",
     args: ["${BRAIN_MOTOR}/ops/empresa/brain-mcp.mjs"],
     env: { BRAIN_PESSOA: pessoa, BRAIN_RAIZ: "${BRAIN_WORKSPACE}", OPENCODE_API_KEY: "${OPENCODE_API_KEY}" },
+    requestTimeoutMs: PRAZO_MCP_MS,
   };
 }
 
@@ -32,13 +34,14 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
       auth: { mode: "token", token: "${OPENCLAW_GATEWAY_TOKEN}" },
     },
     models: { providers: { deepseek: { baseUrl: 'https://api.deepseek.com', api: 'openai-completions', models: [
-      { id: 'deepseek-flash', name: 'DeepSeek V4.1 Flash (direto)', reasoning: true, input: ['text'], contextWindow: 400000, maxTokens: 384000, compat: { supportsUsageInStreaming: true, supportsReasoningEffort: true, maxTokensField: 'max_tokens' } },
+      { id: 'deepseek-flash', name: 'DeepSeek V4.1 Flash 1214 (direto)', reasoning: true, input: ['text'], contextWindow: 400000, maxTokens: 384000, compat: { supportsUsageInStreaming: true, supportsReasoningEffort: true, maxTokensField: 'max_tokens' } },
     ] }, anthropic: { models: [
       { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', reasoning: true, input: ['text', 'image'], contextWindow: 200000, maxTokens: 128000, thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' } },
       { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', reasoning: true, input: ['text', 'image'], contextWindow: 200000, maxTokens: 128000, thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' } },
       { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', reasoning: true, input: ['text', 'image'], contextWindow: 200000, maxTokens: 128000, thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' } },
     ] }, 'opencode-go': { baseUrl: 'https://opencode.ai/zen/go/v1', api: 'openai-completions', models: [
-      { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', reasoning: true, input: ['text', 'image'], contextWindow: 400000, maxTokens: 384000, compat: { supportsReasoningEffort: true, supportedReasoningEfforts: ['low', 'high', 'max'] } },
+      { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash 1214', reasoning: true, input: ['text', 'image'], contextWindow: 400000, maxTokens: 384000, compat: { supportsReasoningEffort: true, supportedReasoningEfforts: ['low', 'high', 'max'] } },
+      { id: 'muse-ember-1.1-free', name: 'Muse Ember 1.1', reasoning: true, input: ['text'], contextWindow: 1000000, maxTokens: 64000, compat: { supportsReasoningEffort: true, supportedReasoningEfforts: ['max'] } },
       { id: 'muse-spark-1.3-contributor', name: 'Muse Spark 1.3 Contributor', reasoning: true, input: ['text'], contextWindow: 256000, maxTokens: 64000, compat: { supportsReasoningEffort: true, supportedReasoningEfforts: ['minimal', 'low', 'medium', 'high', 'xhigh'] } },
       { id: 'mimo-v2.6-flash', name: 'MiMo V2.6 Flash', reasoning: true, input: ['text', 'image'], contextWindow: 256000, maxTokens: 64000 },
     ] } } },
@@ -69,6 +72,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
           'anthropic/claude-opus-5-5': { params: { thinking: 'medium' } },
           'anthropic/claude-sonnet-5-5': { params: { thinking: 'high' } },
           'anthropic/claude-haiku-5-5': { params: { thinking: 'medium' } },
+          'opencode-go/muse-ember-1.1-free': { params: { thinking: 'max' } },
           'opencode-go/muse-spark-1.3-contributor': { params: { thinking: 'medium' } },
           'opencode-go/mimo-v2.6-flash': { params: { thinking: 'off' } },
         },
@@ -81,7 +85,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
           workspace: "${BRAIN_WORKSPACE}/privado/ana",
           tools: {
             allow: ["read", "write", "edit", "web_search", "web_fetch", "brain_ana__*"],
-            deny: ["exec", "process", "code_execution", "browser", "playwright__*", "brain_bia__*"],
+            deny: ["exec", "process", "code_execution", "browser", "playwright__*", "sessions_spawn", "agents_wait", "sessions_yield", "brain_bia__*", "brain_ana__aprender"],
             fs: { workspaceOnly: true },
             codeMode: false,
           },
@@ -90,7 +94,7 @@ test("com ana e bia, a config é a que o modelo escrito à mão descrevia", () =
           workspace: "${BRAIN_WORKSPACE}/privado/bia",
           tools: {
             allow: ["read", "write", "edit", "web_search", "web_fetch", "brain_bia__*"],
-            deny: ["exec", "process", "code_execution", "browser", "playwright__*", "brain_ana__*"],
+            deny: ["exec", "process", "code_execution", "browser", "playwright__*", "sessions_spawn", "agents_wait", "sessions_yield", "brain_ana__*", "brain_bia__aprender"],
             fs: { workspaceOnly: true },
             codeMode: false,
           },
@@ -140,6 +144,7 @@ test("o navegador (Playwright) é do dono com token; sem token não entra, e os 
     command: "node",
     args: ["${BRAIN_MOTOR}/ops/conexoes/navegador-mcp.mjs"],
     env: { BRAIN_PESSOA: "gustavo", BRAIN_RAIZ: "${BRAIN_WORKSPACE}" },
+    requestTimeoutMs: PRAZO_MCP_MS,
   });
   assert.ok(config.agents.entries.gustavo.tools.allow.includes("playwright__*"));
   assert.ok(!config.agents.entries.gustavo.tools.deny.includes("playwright__*"));
@@ -158,10 +163,10 @@ test("navegador em modo perfil: sem token na config, só BRAIN_NAVEGADOR (e o pe
   assert.deepEqual(sem.mcp.servers.playwright.env, base);
   assert.ok(!JSON.stringify(sem).includes("PLAYWRIGHT_MCP_EXTENSION_TOKEN"));
   assert.ok(sem.agents.entries.gustavo.tools.allow.includes("playwright__*"));
-  const com = montarConfig(dono, {}, undefined, { gustavo: "perfil" }, Date.now(), false, true);
+  const com = montarConfig(dono, {}, undefined, { gustavo: "perfil" }, Date.now(), true);
   assert.deepEqual(com.mcp.servers.playwright.env, { ...base, BRAIN_NAVEGADOR_PERFIL: "${BRAIN_NAVEGADOR_PERFIL}" });
   // O modo extensão de hoje não ganha nenhuma das duas.
-  assert.ok(!JSON.stringify(montarConfig(dono, {}, undefined, { gustavo: "painel" }, Date.now(), false, true)).includes("BRAIN_NAVEGADOR"));
+  assert.ok(!JSON.stringify(montarConfig(dono, {}, undefined, { gustavo: "painel" }, Date.now(), true)).includes("BRAIN_NAVEGADOR"));
 });
 
 test("a CLI liga o navegador quando o dono tem token no painel, e não o põe na config", () => {
@@ -227,12 +232,12 @@ test("sem whatsapp em lugar nenhum", () => assert.ok(!JSON.stringify(montarConfi
 // ---- WhatsApp (peça 3 da fase 2): só com o módulo ligado e alguém com número ----
 const AGORA = Date.UTC(2026, 11, 4);
 const zapOn = { whatsapp: true };
-const chamar = (pessoas, modulos = zapOn) => montarConfig(pessoas, {}, undefined, {}, AGORA, false, false, {}, [], modulos);
+const chamar = (pessoas, modulos = zapOn) => montarConfig(pessoas, {}, undefined, {}, AGORA, false, {}, [], modulos);
 const zap = { gustavo: { ...gustavo, numero: "+5551900000001" }, ana: { ...ana, numero: "+5551900000002" } };
 
 // Fixa o que já existe: sem o módulo, número no registro não muda a config.
 test("whatsapp desligado com números no registro: config igual à de hoje", () => {
-  const hoje = montarConfig(zap, {}, undefined, {}, AGORA, false, false, {}, [], { pessoas: true });
+  const hoje = montarConfig(zap, {}, undefined, {}, AGORA, false, {}, [], { pessoas: true });
   assert.ok(!JSON.stringify(hoje).toLowerCase().includes("whatsapp"));
   assert.deepEqual(chamar(zap, {}), chamar({ gustavo: zap.gustavo, ana: zap.ana }, { whatsapp: false }));
 });
@@ -296,7 +301,7 @@ test("celular brasileiro vale com e sem o nono dígito, no binding e na allowlis
 const dona = { dono: true, telegram: { id: 990000000001, grupo: -1009900000001, topicos: { rotinas: 2, alertas: 3 } } };
 const jo = { dono: true, telegram: { id: 990000000003 } };
 const lu = { telegram: { id: 990000000002 } };
-const conf = (pessoas, modulos) => montarConfig(pessoas, {}, undefined, {}, AGORA, false, false, {}, [], modulos);
+const conf = (pessoas, modulos) => montarConfig(pessoas, {}, undefined, {}, AGORA, false, {}, [], modulos);
 test("telegramMultipessoa desligado (ausente ou false) com colaborador de Telegram: config igual à de hoje (fixa)", () => {
   assert.deepEqual(conf({ dona, lu }, { telegramMultipessoa: false }), conf({ dona, lu }, {}));
   assert.deepEqual(conf({ dona, lu }, {}).channels.telegram.allowFrom, ["990000000001"]);
@@ -379,14 +384,23 @@ test("registro vazio devolve config válida sem pessoas", () => {
   assert.equal(config.gateway.port, 18789);
 });
 
+test("opcoes.porta troca a porta do gateway", () => {
+  const config = montarConfig({}, {}, undefined, {}, Date.now(), false, {}, [], {}, false, true, {}, [], [], { porta: 18801 });
+  assert.equal(config.gateway.port, 18801);
+});
+
 test("a CLI com --raiz imprime o JSON da config do registro daquela pasta", () => {
   const r = mkdtempSync(join(tmpdir(), "config-"));
   mkdirSync(dirname(arquivoPessoas(r)), { recursive: true });
   writeFileSync(arquivoPessoas(r), JSON.stringify({ ana }));
-  const saida = execFileSync("node", [join(import.meta.dirname, "config.mjs"), "--raiz", r], { encoding: "utf8" });
+  const saida = execFileSync("node", [join(import.meta.dirname, "config.mjs"), "--raiz", r], { encoding: "utf8", env: { ...process.env, TELEGRAM_BOT_TOKEN: "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } });
   const config = JSON.parse(saida);
   assert.deepEqual(Object.keys(config.agents.entries), ["ana"]);
   assert.deepEqual(config, montarConfig({ ana }));
+  // Sem TELEGRAM_BOT_TOKEN no ambiente a CLI não deixa referência a ele nem canal do Telegram.
+  const sem = JSON.parse(execFileSync("node", [join(import.meta.dirname, "config.mjs"), "--raiz", r], { encoding: "utf8", env: { ...process.env, TELEGRAM_BOT_TOKEN: "  " } }));
+  assert.equal(sem.channels, undefined);
+  assert.ok(!JSON.stringify(sem).includes("TELEGRAM_BOT_TOKEN"));
 });
 
 test("a CLI com registro inválido falha com código 1 e a mensagem em stderr", () => {
@@ -459,27 +473,11 @@ test("exceção vigente dá a tool ao colaborador e tira o deny do servidor; ven
     assert.ok(!entries[p].tools.allow.includes("linear__create_issue"), p);
     assert.ok(entries[p].tools.deny.includes("linear__*"), p);
   }
-  // O dono segue com as tools da integração, sem mudança.
-  assert.ok(entries.gustavo.tools.allow.includes("linear__list_issues"));
+  // O dono segue com a integração, inteira (login direto: `<nome>__*`).
+  assert.ok(entries.gustavo.tools.allow.includes("linear__*"));
   // Um dia depois do fim, a de ana sai na próxima geração.
   const depois = montarConfig(pessoas, conexao, undefined, {}, Date.parse("2027-01-01T15:00:00Z")).agents.entries;
   assert.ok(depois.ana.tools.deny.includes("linear__*"));
-});
-
-test("github_escrita: só entra com token e só para o dono; os outros e a reflexão ficam negados", () => {
-  const ag = (g) => montarConfig({ ana, gustavo: { dono: true } }, {}, undefined, {}, Date.now(), g);
-  assert.equal(ag(false).mcp.servers.github_escrita, undefined);
-  assert.ok(!JSON.stringify(ag(false)).includes("github_escrita"));
-  const c = ag(true);
-  assert.deepEqual(c.mcp.servers.github_escrita, {
-    command: "node",
-    args: ["${BRAIN_MOTOR}/ops/conexoes/github-mcp.mjs"],
-    env: { BRAIN_RAIZ: "${BRAIN_WORKSPACE}", GITHUB_TOKEN: "${GITHUB_TOKEN}" },
-  });
-  assert.ok(c.agents.entries.gustavo.tools.allow.includes("github_escrita__*"));
-  assert.ok(c.agents.entries.ana.tools.deny.includes("github_escrita__*"));
-  assert.ok(c.agents.entries.reflexao.tools.deny.includes("github_escrita__*"));
-  assert.equal(montarConfig({ ana }, {}, undefined, {}, Date.now(), true).mcp.servers.github_escrita, undefined);
 });
 
 // Teto do turno: a chave que o OpenClaw lê é agents.defaults.timeoutSeconds.
@@ -495,7 +493,7 @@ test("a reserva é o DeepSeek direto, com o id que a API dele aceita", () => {
 });
 
 test("MCP do workspace só para o dono, negado à reflexão", () => {
-  const c = montarConfig({ ana: { dono: true }, bia: {} }, {}, undefined, {}, Date.now(), false, false, { pluggy: { arquivo: "mcps/p.mjs", env: ["A"], quem: "dono" } });
+  const c = montarConfig({ ana: { dono: true }, bia: {} }, {}, undefined, {}, Date.now(), false, { pluggy: { arquivo: "mcps/p.mjs", env: ["A"], quem: "dono" } });
   assert.equal(c.mcp.servers.pluggy.args[0], "${BRAIN_WORKSPACE}/mcps/p.mjs");
   assert.deepEqual(c.mcp.servers.pluggy.env, { A: "${A}" });
   assert.ok(c.agents.entries.ana.tools.allow.includes("pluggy__*"));
@@ -504,7 +502,7 @@ test("MCP do workspace só para o dono, negado à reflexão", () => {
 });
 
 test("MCP do workspace: quem lista ou todos; sem MCP, nada dele na config", () => {
-  const c = montarConfig({ ana: { dono: true }, bia: {}, caio: {} }, {}, undefined, {}, Date.now(), false, false,
+  const c = montarConfig({ ana: { dono: true }, bia: {}, caio: {} }, {}, undefined, {}, Date.now(), false,
     { m: { arquivo: "mcps/m.mjs", env: [], quem: ["bia"] }, t: { arquivo: "mcps/t.mjs", env: [], quem: "todos" } });
   assert.ok(c.agents.entries.bia.tools.allow.includes("m__*"));
   assert.ok(c.agents.entries.ana.tools.deny.includes("m__*") && c.agents.entries.caio.tools.deny.includes("m__*"));
@@ -533,14 +531,14 @@ test("dono: exec e process liberados, fs fora do workspace", () => {
 
 test("prospeccao: só o brain do dono recebe o token e a porta, por referência", () => {
   const pessoas = { ana, gustavo };
-  const c = montarConfig(pessoas, {}, undefined, {}, Date.now(), false, false, false, ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"]);
+  const c = montarConfig(pessoas, {}, undefined, {}, Date.now(), false, false, ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"]);
   assert.equal(c.mcp.servers.brain_gustavo.env.PROSPECCAO_TOKEN, "${PROSPECCAO_TOKEN}");
   assert.equal(c.mcp.servers.brain_gustavo.env.PROSPECCAO_PORTA, "${PROSPECCAO_PORTA}");
   assert.ok(!JSON.stringify(c.mcp.servers.brain_ana).includes("PROSPECCAO"));
-  const soToken = montarConfig(pessoas, {}, undefined, {}, Date.now(), false, false, false, ["PROSPECCAO_TOKEN"]);
+  const soToken = montarConfig(pessoas, {}, undefined, {}, Date.now(), false, false, ["PROSPECCAO_TOKEN"]);
   assert.equal(soToken.mcp.servers.brain_gustavo.env.PROSPECCAO_PORTA, undefined);
   // Sem token não entra referência nenhuma: um ${VAR} vazio deixaria a config inválida.
-  for (const sem of [montarConfig(pessoas), montarConfig(pessoas, {}, undefined, {}, Date.now(), false, false, false, ["PROSPECCAO_PORTA"])]) {
+  for (const sem of [montarConfig(pessoas), montarConfig(pessoas, {}, undefined, {}, Date.now(), false, false, ["PROSPECCAO_PORTA"])]) {
     assert.ok(!JSON.stringify(sem).includes("PROSPECCAO"));
   }
 });
@@ -554,11 +552,11 @@ test("MCPs do motor apontam para BRAIN_MOTOR, dados para BRAIN_WORKSPACE", () =>
 });
 
 test("nenhum MCP do motor sobra em BRAIN_WORKSPACE/ops", () => {
-  const texto = JSON.stringify(montarConfig({ ana: { dono: true } }, {}, undefined, { ana: "env" }, Date.now(), true));
+  const texto = JSON.stringify(montarConfig({ ana: { dono: true } }, {}, undefined, { ana: "env" }, Date.now()));
   assert.doesNotMatch(texto, /\$\{BRAIN_WORKSPACE\}\/ops\//);
 });
 
-// ---- Composio por dono (módulo pessoas) ----
+// ---- Composio: um adaptador por entrada, pela regra única (ops/conexoes/conexoes-da-entrada.mjs) ----
 
 const pessoasComposio = {
   gustavo: { dono: true },
@@ -568,37 +566,190 @@ const pessoasComposio = {
 const integracoesComposio = {
   composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", tools: ["GMAIL_FETCH_EMAILS"] },
 };
+const montar = ({ pessoas = { gustavo: { dono: true } }, integracoes = integracoesComposio, modulos = {}, agentes } = {}) =>
+  montarConfig(pessoas, integracoes, undefined, {}, 1, false, {}, [], modulos, false, true, agentes);
+const servidoresComposio = (c) => Object.keys(c.mcp.servers).filter((n) => n.startsWith("composio")).sort();
 
-test("pessoas desligado: a Composio é um servidor só, como hoje", () => {
-  const c = montarConfig(pessoasComposio, integracoesComposio);
-  assert.ok(c.mcp.servers.composio);
-  assert.deepEqual(Object.keys(c.mcp.servers).filter((n) => n.startsWith("composio_")), []);
-  assert.equal(c.mcp.servers.composio.env.BRAIN_PESSOA, undefined);
-  const igual = montarConfig(pessoasComposio, integracoesComposio, undefined, {}, Date.now(), false, false, {}, [], {});
-  assert.equal(JSON.stringify(igual.mcp.servers), JSON.stringify(c.mcp.servers));
+test("Revy do dono ganha composio_<dono> com BRAIN_AGENTE revy e allow __*", () => {
+  const c = montar({ agentes: { revy: { contas: "todas" }, financas: { contas: ["gmail_a"] }, __donas: { gmail_a: { toolkit: "gmail", dona: "empresa" } }, __migrado: true } });
+  const s = c.mcp.servers.composio_gustavo, tools = (e) => c.agents.entries[e].tools;
+  assert.equal(s.env.BRAIN_AGENTE, "revy"); assert.equal(s.env.BRAIN_FALANTE, "gustavo"); assert.equal(s.env.BRAIN_PESSOA, "gustavo");
+  assert.equal(s.args[0], "${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs");
+  assert.equal(s.env.COMPOSIO_MCP_TOKEN, "${COMPOSIO_MCP_TOKEN}");
+  assert.ok(tools("gustavo").allow.includes("composio_gustavo__*"));
+  assert.ok(!tools("gustavo").allow.some((t) => t.startsWith("composio_gustavo__") && t !== "composio_gustavo__*"), "nenhuma tool enumerada");
+  assert.ok(tools("gustavo").deny.includes("composio_gustavo--financas__*"));
+  assert.ok(tools("gustavo--financas").allow.includes("composio_gustavo--financas__*"));
+  assert.ok(tools("gustavo--financas").deny.includes("composio_gustavo__*"));
+  assert.ok(tools("reflexao").deny.includes("composio_gustavo__*") && tools("reflexao").deny.includes("composio_gustavo--financas__*"));
+  assert.equal(c.mcp.servers.composio, undefined, "não existe servidor sem dono");
+});
+
+test("sem modulos.pessoas e sem outros agentes: a Revy do dono continua com a Composio", () => {
+  // Hoje (923657f): servidor `composio` sem BRAIN_PESSOA e as tools da integração no allow da Revy do dono.
+  for (const agentes of [undefined, {}, { revy: REVY_DO_ARQUIVO, __donas: {}, __migrado: false }]) {
+    const c = montar({ agentes });
+    assert.deepEqual(servidoresComposio(c), ["composio_gustavo"], JSON.stringify(agentes));
+    assert.equal(c.mcp.servers.composio_gustavo.env.BRAIN_PESSOA, "gustavo");
+    assert.ok(c.agents.entries.gustavo.tools.allow.includes("composio_gustavo__*"));
+  }
+  // Do disco: sem config/pessoas.json do módulo e sem composio-contas.json, com ou sem `contas` no integracoes.json.
+  for (const contas of [undefined, [{ app: "gmail", conta: "ca_um", rotulo: "pessoal" }]]) {
+    const raiz = mkdtempSync(join(tmpdir(), "composio-sem-pessoas-"));
+    mkdirSync(join(raiz, "config"), { recursive: true });
+    writeFileSync(join(raiz, "config", "integracoes.json"), JSON.stringify({ composio: { ...integracoesComposio.composio, ...(contas ? { contas } : {}) } }));
+    const agentes = agentesParaConfig(raiz);
+    const c = montar({ integracoes: integracoesComposio, agentes });
+    assert.deepEqual(servidoresComposio(c), ["composio_gustavo"], JSON.stringify(contas));
+    assert.ok(c.agents.entries.gustavo.tools.allow.includes("composio_gustavo__*"));
+    const r = conexoesDaEntrada({ pessoas: { gustavo: { dono: true } }, agentes: lerAgentes(raiz), donas: agentes.__donas, diretas: [], migrado: agentes.__migrado, p: "gustavo", a: "revy" });
+    assert.deepEqual(r.composio, contas ? ["ca_um"] : []);
+    assert.equal(r.composioAoVivo, !contas);
+  }
+});
+
+test("registro migrado e vazio: ninguém ganha adaptador", () => {
+  const c = montar({ agentes: { revy: REVY_DO_ARQUIVO, __donas: {}, __migrado: true } });
+  assert.deepEqual(servidoresComposio(c), []);
+  assert.ok(!c.agents.entries.gustavo.tools.allow.some((t) => t.startsWith("composio")));
+});
+
+test("registro de donas ilegível: config sai, sem adaptador Composio, e aoFalhar recebe \"contas\"", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "donas-quebrado-"));
+  mkdirSync(join(raiz, "config"), { recursive: true });
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { financas: { ...financas, contas: ["ca_gmail"] } } }));
+  writeFileSync(join(raiz, "config", "composio-contas.json"), "{ quebrado");
+  const falhas = [];
+  const agentes = agentesParaConfig(raiz, (err, onde) => falhas.push(onde));
+  assert.deepEqual(falhas, ["contas"]);
+  assert.deepEqual(agentes.__donas, {});
+  assert.equal("__toolkits" in agentes, false);
+  const c = montar({ integracoes: integracoesAgentes, modulos: modulosPessoas, agentes });
+  assert.ok(c.agents.entries["gustavo--financas"], "o agente continua com entrada");
+  assert.deepEqual(servidoresComposio(c), []);
+});
+
+test("agentesParaConfig: só com a Revy também traz __donas, do registro de donas", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "donas-so-revy-"));
+  mkdirSync(join(raiz, "config"), { recursive: true });
+  const donas = { ca_um: { toolkit: "gmail", dona: "empresa", apelido: "Pessoal" } };
+  writeFileSync(join(raiz, "config", "composio-contas.json"), JSON.stringify({ migrado: true, contas: donas }));
+  const agentes = agentesParaConfig(raiz);
+  assert.deepEqual(Object.keys(agentes).sort(), ["__donas", "__migrado", "revy"]);
+  assert.deepEqual(agentes.__donas, donas);
+  assert.equal(agentes.__migrado, true);
+});
+
+test("sem config/pessoas.json: como hoje, Composio ativa sem dono não gera config, e sem ela não há adaptador", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "sem-pessoas-"));
+  mkdirSync(join(raiz, "config"), { recursive: true });
+  writeFileSync(join(raiz, "config", "integracoes.json"), JSON.stringify(integracoesComposio));
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, SYSTEMROOT: process.env.SYSTEMROOT };
+  const r = spawnSync(process.execPath, [join(import.meta.dirname, "config.mjs"), "--raiz", raiz], { env, encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /exige um perfil escolhido como dono/);
+  const c = montarConfig({}, {}, undefined, {}, 1, false, {}, [], {}, false, true, agentesParaConfig(raiz));
+  assert.deepEqual(servidoresComposio(c), []);
 });
 
 test("pessoas ligado: um adaptador por dono, colaborador sem Composio nem por exceção", () => {
-  const c = montarConfig(pessoasComposio, integracoesComposio, undefined, {}, Date.now(), false, false, {}, [], { pessoas: true });
+  const c = montar({ pessoas: pessoasComposio, modulos: { pessoas: true } });
   const s = c.mcp.servers, tools = (p) => c.agents.entries[p].tools;
-  assert.equal(s.composio, undefined);
-  assert.equal(s.composio_gustavo.env.BRAIN_PESSOA, "gustavo");
-  assert.equal(s.composio_gustavo.args[0], "${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs");
-  assert.equal(s.composio_gustavo.env.BRAIN_RAIZ, "${BRAIN_WORKSPACE}");
-  assert.equal(s.composio_gustavo.env.COMPOSIO_MCP_TOKEN, "${COMPOSIO_MCP_TOKEN}");
-  assert.equal(s.composio_ana, undefined);
-  assert.ok(tools("gustavo").allow.includes("composio_gustavo__GMAIL_FETCH_EMAILS"));
+  assert.deepEqual(servidoresComposio(c), ["composio_gustavo", "composio_joao"]);
+  assert.equal(s.composio_joao.env.BRAIN_PESSOA, "joao");
+  assert.ok(tools("gustavo").allow.includes("composio_gustavo__*"));
   assert.ok(tools("gustavo").deny.includes("composio_joao__*"));
   assert.ok(!tools("ana").allow.some((t) => /^composio/.test(t)));
-  assert.ok(["composio__*", "composio_gustavo__*", "composio_joao__*"].every((t) => tools("ana").deny.includes(t)));
+  assert.ok(["composio_gustavo__*", "composio_joao__*"].every((t) => tools("ana").deny.includes(t)));
   assert.ok(["composio_gustavo__*", "composio_joao__*"].every((t) => tools("reflexao").deny.includes(t)));
 });
 
-test("pessoas ligado: servidor sem modo leitura (login) segue um só", () => {
+test("login direto: um servidor só; `<nome>__*` na entrada que tem a conta, deny nas outras", () => {
   const i = { linear: { url: "https://mcp.linear.app/mcp", login: "oauth", tools: ["list_issues"] } };
-  const c = montarConfig({ gustavo: { dono: true } }, i, undefined, {}, Date.now(), false, false, {}, [], { pessoas: true });
+  const agentes = { revy: REVY_DO_ARQUIVO, com: { ...financas, contas: ["linear"] }, sem: { ...financas, contas: [] }, __donas: {}, __migrado: true };
+  const c = montar({ pessoas: { gustavo: { dono: true }, ana: { agentes: ["com"] } }, integracoes: i, modulos: { pessoas: true }, agentes });
   assert.ok(c.mcp.servers.linear);
   assert.deepEqual(Object.keys(c.mcp.servers).filter((n) => n.startsWith("linear_")), []);
+  const tools = (e) => c.agents.entries[e].tools;
+  assert.ok(tools("gustavo").allow.includes("linear__*"));
+  assert.ok(tools("gustavo--com").allow.includes("linear__*"));
+  for (const e of ["gustavo--sem", "ana", "ana--com", "reflexao"]) {
+    assert.ok(tools(e).deny.includes("linear__*"), e);
+    assert.ok(!tools(e).allow.some((t) => t.startsWith("linear__")), e);
+  }
+});
+
+test("colaboradora nunca vê adaptador de outra entrada", () => {
+  const pessoas = { gustavo: { dono: true }, joao: { dono: true }, ana: { agentes: ["financas", "vendas"] }, bia: { agentes: ["financas"] } };
+  const agentes = { revy: REVY_DO_ARQUIVO, financas, vendas: { ...financas, contas: ["ca_notion"] }, __donas: donasAg, __migrado: true };
+  const c = montar({ pessoas, integracoes: integracoesAgentes, modulos: { pessoas: true }, agentes });
+  const todos = servidoresComposio(c);
+  assert.ok(todos.includes("composio_ana--financas") && todos.includes("composio_ana--vendas") && todos.includes("composio_bia--financas"));
+  for (const [entrada, e] of Object.entries(c.agents.entries)) {
+    const composio = e.tools.allow.filter((t) => t.startsWith("composio"));
+    assert.deepEqual(composio, todos.includes(`composio_${entrada}`) ? [`composio_${entrada}__*`] : [], entrada);
+    for (const s of todos.filter((n) => n !== `composio_${entrada}`)) assert.ok(e.tools.deny.includes(`${s}__*`), `${entrada} nega ${s}`);
+  }
+  assert.ok(!todos.includes("composio_ana") && !todos.includes("composio_bia"), "a Revy da colaboradora não ganha adaptador");
+});
+
+// Forma real da instalação do Gustavo (config/ do workspace em 11 dez 2026; ids das contas como no agentes.json).
+const IDS_GUSTAVO = ["github_azul-lago", "gmail_verde-mata", "gmail_cobre-vale", "gmail_jade-rio", "outlook_musgo-ilha", "gmail_ouro-serra", "gmail_prata-lua", "googledrive_rubi-monte", "googlecalendar_anil-porto", "googledocs_ambar-campo", "linkedin_giz-praia", "googlecalendar_coral-duna"];
+const APPS_GUSTAVO = ["gmail", "googletasks", "outlook", "linkedin", "github", "googledocs", "googlecalendar"];
+
+test("instalação do Gustavo: nenhuma conta some na troca", () => {
+  const integracoes = {
+    composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", toolkits: Object.fromEntries(APPS_GUSTAVO.map((a) => [a, [`${a.toUpperCase()}_FETCH`]])) },
+    linear: { url: "https://mcp.linear.app/mcp", login: "oauth", nome: "Linear", tools: ["list_issues"] },
+  };
+  const donas = Object.fromEntries(IDS_GUSTAVO.map((id) => [id, { toolkit: id.split("_")[0], dona: "empresa", apelido: id }]));
+  const desenvolvedor = { ...financas, nome: "Desenvolvedor", contas: ["github_azul-lago", "navegador", ...IDS_GUSTAVO.slice(1), "github"] };
+  const pessoas = { gustavo: { dono: true } };
+  const registro = { revy: REVY_DO_ARQUIVO, desenvolvedor };
+  const c = montar({ pessoas, integracoes, modulos: { pessoas: true }, agentes: { ...registro, __donas: donas, __migrado: true } });
+  // Contas que a config de 923657f liberava (só as dos apps com tools na integração; googledrive não tinha).
+  const antes = ["github_azul-lago", "gmail_verde-mata", "gmail_prata-lua", "gmail_cobre-vale", "gmail_ouro-serra", "gmail_jade-rio", "googlecalendar_coral-duna", "googlecalendar_anil-porto", "googledocs_ambar-campo", "linkedin_giz-praia", "outlook_musgo-ilha"];
+  for (const [a, entrada] of [["revy", "gustavo"], ["desenvolvedor", "gustavo--desenvolvedor"]]) {
+    const r = conexoesDaEntrada({ pessoas, agentes: registro, donas, diretas: ["linear"], migrado: true, p: "gustavo", a });
+    for (const id of antes) assert.ok(r.composio.includes(id), `${entrada} perdeu ${id}`);
+    assert.ok(c.mcp.servers[`composio_${entrada}`], entrada);
+    assert.ok(c.agents.entries[entrada].tools.allow.includes(`composio_${entrada}__*`), entrada);
+  }
+  assert.ok(c.agents.entries.gustavo.tools.allow.includes("linear__*"));
+  assert.deepEqual(servidoresComposio(c), ["composio_gustavo", "composio_gustavo--desenvolvedor"]);
+});
+
+test("instalação do Gustavo: com GitHub na Composio com escrita, o desenvolvedor segue com github_<id>", () => {
+  const integracoes = {
+    composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", toolkits: Object.fromEntries(APPS_GUSTAVO.map((a) => [a, [`${a.toUpperCase()}_FETCH`]])) },
+  };
+  const comEscritaGit = { composio: { ...integracoes.composio, toolkits: { ...integracoes.composio.toolkits, github: ["GITHUB_FETCH", "GITHUB_CREATE_ISSUE"] } } };
+  const donas = Object.fromEntries(IDS_GUSTAVO.map((id) => [id, { toolkit: id.split("_")[0], dona: "empresa", apelido: id }]));
+  const desenvolvedor = { ...financas, nome: "Desenvolvedor", contas: ["github_azul-lago", "navegador", ...IDS_GUSTAVO.slice(1), "github"] };
+  const agentes = { revy: REVY_DO_ARQUIVO, desenvolvedor, __donas: donas, __migrado: true };
+  const c = montarConfig({ gustavo: { dono: true } }, comEscritaGit, undefined, {}, 1, false, {}, [], { pessoas: true }, false, true, agentes);
+  const e = c.agents.entries["gustavo--desenvolvedor"];
+  assert.ok(e.tools.allow.includes("composio_gustavo--desenvolvedor__*"));
+  const r = conexoesDaEntrada({ pessoas: { gustavo: { dono: true } }, agentes: { revy: REVY_DO_ARQUIVO, desenvolvedor }, donas, diretas: [], migrado: true, comEscrita: new Set(["github"]), p: "gustavo", a: "desenvolvedor" });
+  assert.ok(r.composio.includes("github_azul-lago"));
+});
+
+test("Linear direto: o servidor linear só existe enquanto a Composio não tem conta linear", () => {
+  const integracoes = {
+    composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", toolkits: { gmail: ["GMAIL_FETCH_EMAILS"], linear: ["LINEAR_LIST"] } },
+    linear: { url: "https://mcp.linear.app/mcp", login: "oauth", nome: "Linear", tools: ["list_issues"] },
+  };
+  const gm = { gmail_a: { toolkit: "gmail", dona: "gustavo", apelido: "" } };
+  const com = (donas) => montarConfig({ gustavo: { dono: true } }, integracoes, undefined, {}, 1, false, {}, [], { pessoas: true }, false, true, { revy: REVY_DO_ARQUIVO, __donas: donas, __migrado: true });
+  const antes = com(gm);
+  assert.ok(antes.mcp.servers.linear);
+  assert.ok(antes.agents.entries.gustavo.tools.allow.includes("linear__*"));
+  const comLinear = { ...gm, linear_x: { toolkit: "linear", dona: "gustavo", apelido: "" } };
+  // Conta Linear na Composio, mas só com leituras: o login direto fica.
+  assert.ok(com(comLinear).mcp.servers.linear);
+  const depois = montarConfig({ gustavo: { dono: true } }, { ...integracoes, composio: { ...integracoes.composio, toolkits: { gmail: ["GMAIL_FETCH_EMAILS"], linear: ["LINEAR_LIST", "LINEAR_CREATE_ISSUE"] } } }, undefined, {}, 1, false, {}, [], { pessoas: true }, false, true, { revy: REVY_DO_ARQUIVO, __donas: comLinear, __migrado: true });
+  assert.equal(depois.mcp.servers.linear, undefined);
+  assert.ok(!depois.agents.entries.gustavo.tools.allow.includes("linear__*"));
 });
 
 // ---- Agentes do dono (config/agentes.json) ----
@@ -610,30 +761,30 @@ const modulosPessoas = { pessoas: true };
 const REVY_DO_ARQUIVO = { nome: "Revy", personagem: "revy", faz: "", instrucoes: "", modelo: "openclaw", contas: "todas" };
 const financas = { nome: "Finanças", personagem: "financas", faz: "", instrucoes: "", modelo: "openclaw", contas: ["ca_gmail"] };
 const comAgentes = (agentes, { pessoas = pessoasComposio, nav = {}, github = false } = {}) =>
-  montarConfig(pessoas, integracoesAgentes, undefined, nav, Date.now(), github, false, {}, [], modulosPessoas, false, true, agentes);
-const toolkitsAg = { ca_gmail: "gmail", ca_notion: "notion" };
+  montarConfig(pessoas, integracoesAgentes, undefined, nav, Date.now(), false, {}, [], modulosPessoas, false, true, agentes);
+const donasAg = { ca_gmail: { toolkit: "gmail", dona: "empresa", apelido: "" }, ca_notion: { toolkit: "notion", dona: "empresa", apelido: "" } };
 
 test("agentes: sem agentes, ou só a Revy, a config não muda", () => {
-  const base = montarConfig(pessoasComposio, integracoesAgentes, undefined, {}, 1, false, false, {}, [], modulosPessoas);
-  const com = (a) => montarConfig(pessoasComposio, integracoesAgentes, undefined, {}, 1, false, false, {}, [], modulosPessoas, false, true, a);
+  const base = montarConfig(pessoasComposio, integracoesAgentes, undefined, {}, 1, false, {}, [], modulosPessoas);
+  const com = (a) => montarConfig(pessoasComposio, integracoesAgentes, undefined, {}, 1, false, {}, [], modulosPessoas, false, true, a);
   assert.deepEqual(com({}), base);
-  assert.deepEqual(com({ revy: REVY_DO_ARQUIVO, __toolkits: toolkitsAg }), base);
+  assert.deepEqual(com({ revy: REVY_DO_ARQUIVO, __donas: donasAg, __migrado: true }), base);
 });
 
 test("agentes: lerAgentes de workspace sem config/agentes.json deixa a config igual", () => {
   const raiz = mkdtempSync(join(tmpdir(), "agentes-vazio-"));
   assert.deepEqual(Object.keys(lerAgentes(raiz)), ["revy"]);
-  assert.deepEqual(montarConfig({ ana, bia }, {}, undefined, {}, 1, false, false, {}, [], {}, false, true, lerAgentes(raiz)), montarConfig({ ana, bia }, {}, undefined, {}, 1));
-  assert.deepEqual(agentesComToolkits(raiz), lerAgentes(raiz));
+  assert.deepEqual(montarConfig({ ana, bia }, {}, undefined, {}, 1, false, {}, [], {}, false, true, lerAgentes(raiz)), montarConfig({ ana, bia }, {}, undefined, {}, 1));
+  assert.deepEqual(montarConfig({ ana, bia }, {}, undefined, {}, 1, false, {}, [], {}, false, true, agentesParaConfig(raiz)), montarConfig({ ana, bia }, {}, undefined, {}, 1));
 });
 
 test("agentes: o agente financas do gustavo tem entrada própria, sem shell", () => {
-  const c = comAgentes({ revy: REVY_DO_ARQUIVO, financas, __toolkits: toolkitsAg });
+  const c = comAgentes({ revy: REVY_DO_ARQUIVO, financas, __donas: donasAg });
   const e = c.agents.entries["gustavo--financas"];
   assert.equal(e.workspace, "${BRAIN_WORKSPACE}/privado/gustavo/agentes/financas");
-  assert.ok(e.tools.allow.includes("composio_gustavo--financas__GMAIL_FETCH_EMAILS"));
-  assert.ok(!e.tools.allow.some((t) => t === "exec" || t === "process" || t === "composio_gustavo__*" || t.includes("NOTION")));
-  assert.ok(["exec", "process", "code_execution", "browser", "brain_joao__*", "brain_ana__*", "composio__*", "composio_gustavo__*", "composio_joao__*", "github_escrita__*", "playwright__*"].every((t) => e.tools.deny.includes(t)));
+  assert.ok(e.tools.allow.includes("composio_gustavo--financas__*"));
+  assert.ok(!e.tools.allow.some((t) => t === "exec" || t === "process" || t === "composio_gustavo__*"));
+  assert.ok(["exec", "process", "code_execution", "browser", "brain_joao__*", "brain_ana__*", "composio_gustavo__*", "composio_joao__*", "playwright__*"].every((t) => e.tools.deny.includes(t)));
   assert.ok(e.tools.allow.includes("brain_gustavo__*"));
   assert.deepEqual(e.tools.fs, { workspaceOnly: true });
   assert.equal(e.tools.codeMode, false);
@@ -646,7 +797,7 @@ test("agentes: o agente financas do gustavo tem entrada própria, sem shell", ()
 });
 
 test("agentes: a Revy, os outros donos, o colaborador e a reflexão não veem o adaptador do agente", () => {
-  const c = comAgentes({ revy: REVY_DO_ARQUIVO, financas, __toolkits: toolkitsAg });
+  const c = comAgentes({ revy: REVY_DO_ARQUIVO, financas, __donas: donasAg });
   for (const p of ["gustavo", "joao", "ana", "reflexao"])
     for (const s of ["composio_gustavo--financas", "composio_joao--financas"])
       assert.ok(c.agents.entries[p].tools.deny.includes(`${s}__*`), `${p} nega ${s}`);
@@ -658,42 +809,40 @@ test("agentes: a Revy, os outros donos, o colaborador e a reflexão não veem o 
 });
 
 test("agentes: agente sem conta de email não ganha tool de email nem servidor", () => {
-  const c = comAgentes({ revy: REVY_DO_ARQUIVO, x: { ...financas, contas: ["github"] }, __toolkits: toolkitsAg }, { github: true });
+  const c = comAgentes({ revy: REVY_DO_ARQUIVO, x: { ...financas, contas: ["github"] }, __donas: donasAg }, { github: true });
   const e = c.agents.entries["gustavo--x"];
   assert.ok(!e.tools.allow.some((t) => t.startsWith("composio_")));
   assert.equal(c.mcp.servers["composio_gustavo--x"], undefined);
-  assert.ok(e.tools.allow.includes("github_escrita__*"));
-  assert.ok(!e.tools.deny.includes("github_escrita__*"));
   assert.ok(e.tools.deny.includes("playwright__*"));
-  assert.ok(c.agents.entries.gustavo.tools.allow.includes("github_escrita__*"));
 });
 
 test("agentes: github e navegador só entram se o servidor existe", () => {
-  const ag = { revy: REVY_DO_ARQUIVO, x: { ...financas, contas: ["github", "navegador"] }, __toolkits: toolkitsAg };
+  const ag = { revy: REVY_DO_ARQUIVO, x: { ...financas, contas: ["github", "navegador"] }, __donas: donasAg };
   const sem = comAgentes(ag).agents.entries["gustavo--x"].tools;
-  assert.ok(sem.deny.includes("github_escrita__*") && sem.deny.includes("playwright__*"));
-  assert.ok(!sem.allow.includes("github_escrita__*") && !sem.allow.includes("playwright__*"));
+  assert.ok(sem.deny.includes("playwright__*"));
+  assert.ok(!sem.allow.includes("playwright__*"));
   const com = comAgentes(ag, { github: true, nav: { gustavo: "env" } }).agents.entries["gustavo--x"].tools;
-  assert.ok(com.allow.includes("github_escrita__*") && com.allow.includes("playwright__*"));
+  assert.ok(com.allow.includes("playwright__*"));
 });
 
 test("agentes: conta que o registro não conhece ou item que não é texto é ignorado", () => {
-  const c = comAgentes({ revy: REVY_DO_ARQUIVO, x: { ...financas, contas: [1, null, "ca_fantasma", "ca_notion"] }, __toolkits: toolkitsAg });
+  const c = comAgentes({ revy: REVY_DO_ARQUIVO, x: { ...financas, contas: [1, null, "ca_fantasma", "ca_notion"] }, __donas: donasAg });
   const allow = c.agents.entries["gustavo--x"].tools.allow;
-  assert.ok(allow.includes("composio_gustavo--x__NOTION_SEARCH"));
-  assert.ok(!allow.some((t) => t.includes("GMAIL")));
-  const sem = comAgentes({ revy: REVY_DO_ARQUIVO, x: { ...financas, contas: "todas" }, __toolkits: toolkitsAg });
+  assert.ok(allow.includes("composio_gustavo--x__*"));
+  // só ca_notion chega ao adaptador: o resto da lista não é conta do registro
+  assert.deepEqual(conexoesDaEntrada({ pessoas: pessoasComposio, agentes: { revy: REVY_DO_ARQUIVO, x: { ...financas, contas: [1, null, "ca_fantasma", "ca_notion"] } }, donas: donasAg, diretas: [], p: "gustavo", a: "x" }).composio, ["ca_notion"]);
+  const sem = comAgentes({ revy: REVY_DO_ARQUIVO, x: { ...financas, contas: "todas" }, __donas: donasAg });
   assert.equal(sem.mcp.servers["composio_gustavo--x"], undefined);
 });
 
 test("agentes: colaborador sem `agentes` não ganha entrada de agente", () => {
-  const c = comAgentes({ revy: REVY_DO_ARQUIVO, financas, __toolkits: toolkitsAg });
+  const c = comAgentes({ revy: REVY_DO_ARQUIVO, financas, __donas: donasAg });
   assert.deepEqual(Object.keys(c.agents.entries).filter((k) => k.startsWith("ana--")), []);
   assert.deepEqual(Object.keys(c.mcp.servers).filter((k) => k.startsWith("composio_ana")), []);
 });
 
 test("agentes: os MCPs do workspace ficam negados ao agente", () => {
-  const c = montarConfig({ gustavo: { dono: true } }, integracoesAgentes, undefined, {}, 1, false, false, { crm: { arquivo: "mcps/crm.mjs", env: [], quem: "todos" } }, [], modulosPessoas, false, true, { revy: REVY_DO_ARQUIVO, financas, __toolkits: toolkitsAg });
+  const c = montarConfig({ gustavo: { dono: true } }, integracoesAgentes, undefined, {}, 1, false, { crm: { arquivo: "mcps/crm.mjs", env: [], quem: "todos" } }, [], modulosPessoas, false, true, { revy: REVY_DO_ARQUIVO, financas, __donas: donasAg });
   assert.ok(c.agents.entries["gustavo--financas"].tools.deny.includes("crm__*"));
 });
 
@@ -702,18 +851,16 @@ test("agentes: os MCPs do workspace ficam negados ao agente", () => {
 const integracoesLeitura = {
   composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", toolkits: { gmail: ["GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL"] } },
 };
-const comColab = (agentes, pessoas) => montarConfig(pessoas, integracoesLeitura, undefined, {}, Date.now(), true, false, {}, [], modulosPessoas, false, true, agentes);
+const comColab = (agentes, pessoas) => montarConfig(pessoas, integracoesLeitura, undefined, {}, Date.now(), false, {}, [], modulosPessoas, false, true, agentes);
 const trabalho = { ...financas, nome: "Trabalho" };
-const donasAg = { ca_gmail: "empresa", ca_notion: "empresa" };
-const registroColab = { revy: REVY_DO_ARQUIVO, financas, trabalho, __toolkits: toolkitsAg, __donas: donasAg };
+const registroColab = { revy: REVY_DO_ARQUIVO, financas, trabalho, __donas: donasAg };
 
 test("agentes: colaborador com Finanças lê e escreve (a escrita pede o cartão do dono)", () => {
   const c = comColab(registroColab, { gustavo: { dono: true }, ana: { agentes: ["financas"] } });
   const e = c.agents.entries["ana--financas"];
-  assert.ok(e.tools.allow.includes("composio_ana--financas__GMAIL_FETCH_EMAILS"));
-  assert.ok(e.tools.allow.includes("composio_ana--financas__GMAIL_SEND_EMAIL"));
-  assert.ok(!e.tools.deny.includes("composio_ana--financas__GMAIL_SEND_EMAIL"));
-  assert.ok(["github_escrita__*", "playwright__*", "brain_gustavo__*", "brain_ana__propor_cron", "brain_ana__rodar", "composio_gustavo--financas__*", "composio__*", "composio_gustavo__*", "exec"].every((t) => e.tools.deny.includes(t)));
+  assert.ok(e.tools.allow.includes("composio_ana--financas__*"));
+  assert.ok(!e.tools.deny.some((t) => t.startsWith("composio_ana--financas__")));
+  assert.ok(["playwright__*", "brain_gustavo__*", "brain_ana__propor_cron", "brain_ana__rodar", "composio_gustavo--financas__*", "composio_gustavo__*", "exec"].every((t) => e.tools.deny.includes(t)));
   assert.ok(e.tools.allow.includes("brain_ana__*"));
   assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_PESSOA, "gustavo");
   assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_AGENTE, "financas");
@@ -723,7 +870,7 @@ test("agentes: colaborador com Finanças lê e escreve (a escrita pede o cartão
   assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_SO_LEITURA, undefined);
   assert.equal(c.mcp.servers["composio_gustavo--financas"].env.BRAIN_SO_LEITURA, undefined);
   // o dono continua com escrita
-  assert.ok(c.agents.entries["gustavo--financas"].tools.allow.includes("composio_gustavo--financas__GMAIL_SEND_EMAIL"));
+  assert.ok(c.agents.entries["gustavo--financas"].tools.allow.includes("composio_gustavo--financas__*"));
   // a Revy dela não vê o adaptador do agente
   assert.ok(c.agents.entries.ana.tools.deny.includes("composio_ana--financas__*"));
 });
@@ -751,7 +898,7 @@ test("agentes: sem `agentes`, só a Revy; agente apagado da lista é ignorado", 
 });
 
 test("agentes: colaborador sem dono no registro fica sem Composio", () => {
-  const c = montarConfig({ ana: { agentes: ["financas"] } }, {}, undefined, {}, 1, false, false, {}, [], modulosPessoas, false, true, registroColab);
+  const c = montarConfig({ ana: { agentes: ["financas"] } }, {}, undefined, {}, 1, false, {}, [], modulosPessoas, false, true, registroColab);
   assert.ok(c.agents.entries["ana--financas"]);
   assert.equal(c.mcp.servers["composio_ana--financas"], undefined);
 });
@@ -762,67 +909,81 @@ const integracoesDuas = {
   composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", toolkits: { gmail: ["GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL"], notion: ["NOTION_SEARCH"] } },
 };
 const vendas = { ...financas, nome: "Vendas", contas: ["ca_gmail", "ca_notion", "timesheet"] };
-const registroDois = (donas = donasAg) => ({ revy: REVY_DO_ARQUIVO, vendas, __toolkits: toolkitsAg, __donas: donas });
-const comDois = (pessoas, agentes = registroDois(), github = true) => montarConfig(pessoas, integracoesDuas, undefined, { chefe: "env" }, Date.now(), github, false, {}, [], modulosPessoas, false, true, agentes);
+const registroDois = (donas = donasAg) => ({ revy: REVY_DO_ARQUIVO, vendas, __donas: donas });
+const comDois = (pessoas, agentes = registroDois(), github = true) => montarConfig(pessoas, integracoesDuas, undefined, { chefe: "env" }, Date.now(), false, {}, [], modulosPessoas, false, true, agentes);
 const toolsDe = (c, entrada) => c.agents.entries[entrada].tools;
+// As contas que o adaptador da entrada libera: a config só diz se o adaptador existe; quais contas, a regra única.
+const contasDa = (pessoas, { __donas: donas = {}, __migrado: migrado, ...agentes }, p, a) => conexoesDaEntrada({ pessoas, agentes, donas, diretas: [], migrado, p, a }).composio;
+const donasDe = (donas) => Object.fromEntries(Object.entries(donas).map(([id, dona]) => [id, { ...donasAg[id], dona }]));
 
 test("dois portões: o colaborador ganha só as tools das contas do agente que estão na ficha dele", () => {
-  const c = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"], contas: ["ca_notion"] } });
-  const allow = toolsDe(c, "ana--vendas").allow;
-  assert.ok(allow.includes("composio_ana--vendas__NOTION_SEARCH"));
-  assert.ok(!allow.some((t) => t.includes("GMAIL")));
+  const pessoas = { chefe: { dono: true }, ana: { agentes: ["vendas"], contas: ["ca_notion"] } };
+  const c = comDois(pessoas);
+  assert.ok(toolsDe(c, "ana--vendas").allow.includes("composio_ana--vendas__*"));
+  assert.deepEqual(contasDa(pessoas, registroDois(), "ana", "vendas"), ["ca_notion"]);
   assert.equal(c.mcp.servers["composio_ana--vendas"].env.BRAIN_FALANTE, "ana");
   assert.equal(c.mcp.servers["composio_ana--vendas"].env.BRAIN_PESSOA, "chefe");
   // o dono fica com todas as contas do agente
-  const dono = toolsDe(c, "chefe--vendas").allow;
-  assert.ok(["composio_chefe--vendas__GMAIL_FETCH_EMAILS", "composio_chefe--vendas__GMAIL_SEND_EMAIL", "composio_chefe--vendas__NOTION_SEARCH"].every((t) => dono.includes(t)));
+  assert.ok(toolsDe(c, "chefe--vendas").allow.includes("composio_chefe--vendas__*"));
+  assert.deepEqual(contasDa(pessoas, registroDois(), "chefe", "vendas"), ["ca_gmail", "ca_notion"]);
+  // conta da ficha que não está no agente não abre adaptador
+  const fora = { ...pessoas, ana: { agentes: ["vendas"], contas: ["ca_outra"] } };
+  assert.equal(comDois(fora).mcp.servers["composio_ana--vendas"], undefined);
 });
 
 test("dois portões: conta \"Só minha\" nunca chega ao colaborador, nem na ficha nem pela união de antes", () => {
-  const donas = { ca_gmail: "chefe", ca_notion: "empresa" };
+  const donas = donasDe({ ca_gmail: "chefe", ca_notion: "empresa" });
   for (const ana of [{ agentes: ["vendas"], contas: ["ca_gmail", "ca_notion"] }, { agentes: ["vendas"] }]) {
-    const c = comDois({ chefe: { dono: true }, ana }, registroDois(donas));
-    assert.ok(!toolsDe(c, "ana--vendas").allow.some((t) => t.includes("GMAIL")), JSON.stringify(ana));
-    assert.ok(toolsDe(c, "ana--vendas").allow.includes("composio_ana--vendas__NOTION_SEARCH"));
-    assert.ok(toolsDe(c, "chefe--vendas").allow.includes("composio_chefe--vendas__GMAIL_SEND_EMAIL"), "o dono continua com a dele");
+    const pessoas = { chefe: { dono: true }, ana };
+    const c = comDois(pessoas, registroDois(donas));
+    assert.deepEqual(contasDa(pessoas, registroDois(donas), "ana", "vendas"), ["ca_notion"], JSON.stringify(ana));
+    assert.ok(toolsDe(c, "ana--vendas").allow.includes("composio_ana--vendas__*"));
+    assert.ok(contasDa(pessoas, registroDois(donas), "chefe", "vendas").includes("ca_gmail"), "o dono continua com a dele");
+    assert.ok(toolsDe(c, "chefe--vendas").allow.includes("composio_chefe--vendas__*"));
   }
+  // só a "Só minha" na ficha: a colaboradora fica sem adaptador
+  const so = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"], contas: ["ca_gmail"] } }, registroDois(donas));
+  assert.equal(so.mcp.servers["composio_ana--vendas"], undefined);
+  assert.ok(!toolsDe(so, "ana--vendas").allow.some((t) => t.startsWith("composio")));
 });
 
 test("dois portões: sem `contas` na ficha vale a união dos agentes; [] explícito é nenhuma conta", () => {
-  const sem = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"] } });
-  assert.ok(["composio_ana--vendas__GMAIL_FETCH_EMAILS", "composio_ana--vendas__NOTION_SEARCH"].every((t) => toolsDe(sem, "ana--vendas").allow.includes(t)));
+  const semFicha = { chefe: { dono: true }, ana: { agentes: ["vendas"] } };
+  const sem = comDois(semFicha);
+  assert.ok(toolsDe(sem, "ana--vendas").allow.includes("composio_ana--vendas__*"));
+  assert.deepEqual(contasDa(semFicha, registroDois(), "ana", "vendas"), ["ca_gmail", "ca_notion"]);
   const vazia = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"], contas: [] } });
   assert.ok(!toolsDe(vazia, "ana--vendas").allow.some((t) => t.startsWith("composio_")));
   assert.equal(vazia.mcp.servers["composio_ana--vendas"], undefined);
-  // registro de donas ausente: fecha para o colaborador, não para o dono
-  const semDonas = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"] } }, { revy: REVY_DO_ARQUIVO, vendas, __toolkits: toolkitsAg });
+  // registro de donas ausente: nenhum agente ganha conta; só a Revy do dono segue com a Composio de hoje (ao vivo)
+  const semDonas = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"] } }, { revy: REVY_DO_ARQUIVO, vendas });
   assert.equal(semDonas.mcp.servers["composio_ana--vendas"], undefined);
-  assert.ok(semDonas.mcp.servers["composio_chefe--vendas"]);
+  assert.equal(semDonas.mcp.servers["composio_chefe--vendas"], undefined);
+  assert.ok(semDonas.mcp.servers.composio_chefe);
 });
 
 test("dois portões: a Revy do colaborador segue sem conta nenhuma, mesmo com `contas` na ficha", () => {
   const c = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"], contas: ["ca_gmail", "ca_notion"] } });
   assert.ok(!toolsDe(c, "ana").allow.some((t) => t.startsWith("composio")));
-  assert.ok(["composio__*", "composio_chefe__*", "composio_ana--vendas__*"].every((t) => toolsDe(c, "ana").deny.includes(t)));
+  assert.ok(["composio_chefe__*", "composio_ana--vendas__*"].every((t) => toolsDe(c, "ana").deny.includes(t)));
   assert.deepEqual(Object.keys(c.mcp.servers).filter((n) => n.startsWith("composio_ana") && n !== "composio_ana--vendas"), []);
 });
 
-test("agirSemAprovacao: shell, navegador e github_escrita continuam negados ao colaborador", () => {
+test("agirSemAprovacao: shell e navegador continuam negados ao colaborador", () => {
   const com = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"], agirSemAprovacao: true } }, { ...registroDois(), vendas: { ...vendas, contas: [...vendas.contas, "github", "navegador"] } });
   const sem = comDois({ chefe: { dono: true }, ana: { agentes: ["vendas"] } }, { ...registroDois(), vendas: { ...vendas, contas: [...vendas.contas, "github", "navegador"] } });
   for (const entrada of ["ana", "ana--vendas"]) {
     const t = toolsDe(com, entrada);
-    assert.ok(["exec", "process", "code_execution", "browser", "playwright__*", "github_escrita__*"].every((x) => t.deny.includes(x)), entrada);
-    assert.ok(!["exec", "process", "playwright__*", "github_escrita__*"].some((x) => t.allow.includes(x)), entrada);
+    assert.ok(["exec", "process", "code_execution", "browser", "playwright__*"].every((x) => t.deny.includes(x)), entrada);
+    assert.ok(!["exec", "process", "playwright__*"].some((x) => t.allow.includes(x)), entrada);
     assert.deepEqual(t, toolsDe(sem, entrada), "a config é a mesma com ou sem a marca");
   }
-  assert.ok(toolsDe(com, "chefe--vendas").allow.includes("github_escrita__*"), "o dono segue com github no agente");
 });
 
 // --- voz no painel: bloco talk do gateway ---
 
-const configAtual = () => montarConfig({ ana: { ...ana, dono: true }, bia }, {}, undefined, {}, 0, false, false, {}, [], {});
-const comVoz = (modulos, chave) => montarConfig({ ana: { ...ana, dono: true }, bia }, {}, undefined, {}, 0, false, false, {}, [], modulos, chave);
+const configAtual = () => montarConfig({ ana: { ...ana, dono: true }, bia }, {}, undefined, {}, 0, false, {}, [], {});
+const comVoz = (modulos, chave) => montarConfig({ ana: { ...ana, dono: true }, bia }, {}, undefined, {}, 0, false, {}, [], modulos, chave);
 
 test("voz: sem modulos.voz, com ou sem chave, a config é a de hoje e sem talk", () => {
   const base = JSON.stringify(configAtual());
@@ -915,7 +1076,7 @@ test("superpowers: as skills de código ficam no allowlist só do dono, sem usin
 test("terminal desligado: o dono fica sem shell, sem Code Mode e com arquivos só na área privada", () => {
   const ligado = montarConfig({ ana, gustavo }).agents.entries.gustavo.tools;
   assert.ok(ligado.allow.includes("exec") && ligado.fs.workspaceOnly === false);
-  const { tools, skills } = montarConfig({ ana, gustavo }, {}, undefined, {}, Date.now(), false, false, {}, [], {}, false, false).agents.entries.gustavo;
+  const { tools, skills } = montarConfig({ ana, gustavo }, {}, undefined, {}, Date.now(), false, {}, [], {}, false, false).agents.entries.gustavo;
   assert.ok(!tools.allow.includes("exec") && !tools.allow.includes("process"));
   assert.ok(tools.deny.includes("exec") && tools.deny.includes("process"));
   assert.equal(tools.fs.workspaceOnly, true);
@@ -929,7 +1090,7 @@ test("nome de pessoa com -- não entra na config", () => {
 });
 
 test("agentes: o agente nega as tools do brain que criam rotina, rodam script ou acionam a prospecção; a Revy não", () => {
-  const c = comAgentes({ revy: REVY_DO_ARQUIVO, financas, __toolkits: toolkitsAg });
+  const c = comAgentes({ revy: REVY_DO_ARQUIVO, financas, __donas: donasAg });
   const negadas = ["brain_gustavo__propor_cron", "brain_gustavo__prospeccao_*", "brain_gustavo__rodar", "brain_gustavo__perguntar_ao_agente"];
   const d = c.agents.entries["gustavo--financas"].tools.deny;
   for (const t of negadas) assert.ok(d.includes(t), `agente nega ${t}`);
@@ -973,10 +1134,10 @@ test("agentes: CLI com composio-contas.json quebrado mantém o agente, sem tools
 // ---- Timesheet por pessoa ----
 
 const TS = { usuario: "u@x.com", id: "11111111-2222-4333-8444-555555555555", tokenId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" };
-const agentesTs = { revy: REVY_DO_ARQUIVO, trabalho: { ...financas, nome: "Trabalho", contas: ["timesheet"] }, __toolkits: toolkitsAg };
+const agentesTs = { revy: REVY_DO_ARQUIVO, trabalho: { ...financas, nome: "Trabalho", contas: ["timesheet"] }, __donas: donasAg };
 // `comToken`: quem tem TS_TOKEN_<P> no .env (por padrão, todos com login).
 const comTs = (pessoas, { comToken = Object.keys(pessoas).filter((p) => pessoas[p].timesheet), agentes = agentesTs } = {}) =>
-  montarConfig(pessoas, {}, undefined, {}, Date.now(), false, false, {}, [], modulosPessoas, false, true, agentes, comToken);
+  montarConfig(pessoas, {}, undefined, {}, Date.now(), false, {}, [], modulosPessoas, false, true, agentes, comToken);
 const pessoasTs = { gustavo: { dono: true, timesheet: { ...TS, usuario: "g@x.com" } }, ana: { timesheet: TS, agentes: ["trabalho"] }, bia: { agentes: ["trabalho"] } };
 
 test("timesheet: a entrada de agente com a conta e login ganha só as tools da própria pessoa", () => {
@@ -1000,7 +1161,7 @@ test("timesheet: sem TS_MCP_URL (lista vazia) não há servidor nem tool", () =>
 
 test("timesheet: o servidor de cada pessoa usa a URL e o token dela, por referência", () => {
   const s = comTs(pessoasTs).mcp.servers;
-  assert.deepEqual(s.timesheet_ana, { url: "${TS_MCP_URL}", transport: "streamable-http", headers: { Authorization: "Bearer ${TS_TOKEN_ANA}" } });
+  assert.deepEqual(s.timesheet_ana, { url: "${TS_MCP_URL}", transport: "streamable-http", headers: { Authorization: "Bearer ${TS_TOKEN_ANA}" }, requestTimeoutMs: PRAZO_MCP_MS });
   assert.equal(s.timesheet_bia, undefined);
 });
 
@@ -1033,11 +1194,11 @@ test("timesheet: pessoasComTokenDoTimesheet exige URL, login e token não vazio"
   assert.deepEqual(pessoasComTokenDoTimesheet(pessoasTs, { ...env, TS_MCP_URL: "" }), []);
 });
 
-test("timesheet: a Revy de colaborador com contas em lista com timesheet ganha a tool, com acao_* negada", () => {
+test("timesheet: a Revy de colaborador não ganha a tool nem com timesheet nas contas dela (decisão do dono, 11 dez 2026)", () => {
   const agentes = { ...agentesTs, revy: { ...REVY_DO_ARQUIVO, contas: ["timesheet"] } };
   const ana = comTs(pessoasTs, { agentes }).agents.entries.ana.tools;
-  assert.ok(ana.allow.includes("timesheet_ana__*"));
-  assert.ok(ana.deny.includes("timesheet_ana__acao_*") && ana.deny.includes("timesheet_gustavo__*"));
+  assert.ok(!ana.allow.some((t) => t.startsWith("timesheet_")));
+  assert.ok(ana.deny.includes("timesheet_ana__*") && ana.deny.includes("timesheet_gustavo__*"));
 });
 
 test("timesheet: timesheetAcoes na ficha tira acao_* do deny da entrada do colaborador; sem o campo, fica negada", () => {
@@ -1046,8 +1207,6 @@ test("timesheet: timesheetAcoes na ficha tira acao_* do deny da entrada do colab
   assert.ok(e.allow.includes("timesheet_ana__*") && !e.deny.includes("timesheet_ana__acao_*"));
   assert.ok(e.deny.includes("timesheet_gustavo__*"));
   assert.ok(comTs(pessoasTs).agents.entries["ana--trabalho"].tools.deny.includes("timesheet_ana__acao_*"));
-  const revy = comTs({ ...pessoasTs, ana: { ...pessoasTs.ana, timesheetAcoes: true } }, { agentes: { ...agentesTs, revy: { ...REVY_DO_ARQUIVO, contas: ["timesheet"] } } }).agents.entries.ana.tools;
-  assert.ok(revy.allow.includes("timesheet_ana__*") && !revy.deny.includes("timesheet_ana__acao_*"));
   // bia não ganha nada por causa da ana
   assert.ok(!com.agents.entries["bia--trabalho"].tools.allow.some((t) => t.startsWith("timesheet_")));
 });
@@ -1057,8 +1216,8 @@ test("timesheet: timesheetAcoes na ficha tira acao_* do deny da entrada do colab
 test("telegram e whatsapp: o modelo gravado no agente não muda a config; os bindings só apontam para a pessoa", () => {
   const pessoas = { gustavo: { dono: true, telegram: { id: 1000000009 }, numero: "+5551900000001" }, ana: { telegram: { id: 1000000001 } } };
   const modulos = { pessoas: true, whatsapp: true, telegramMultipessoa: true };
-  const com = (modelo) => montarConfig(pessoas, integracoesAgentes, undefined, {}, 1, false, false, {}, [], modulos, false, true,
-    { revy: { ...REVY_DO_ARQUIVO, modelo }, financas: { ...financas, modelo }, codigo: { ...financas, nome: "Código", modelo }, __toolkits: toolkitsAg });
+  const com = (modelo) => montarConfig(pessoas, integracoesAgentes, undefined, {}, 1, false, {}, [], modulos, false, true,
+    { revy: { ...REVY_DO_ARQUIVO, modelo }, financas: { ...financas, modelo }, codigo: { ...financas, nome: "Código", modelo }, __donas: donasAg });
   const base = com("openclaw");
   for (const modelo of ["claude", "claude-code", "gpt-qualquer"]) assert.deepEqual(com(modelo), base, modelo);
   const canais = base.bindings.filter((b) => ["telegram", "whatsapp"].includes(b.match.channel));
@@ -1073,14 +1232,14 @@ test("telegram e whatsapp: o modelo gravado no agente não muda a config; os bin
 
 const TOKEN_FALSO = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const botFinancas = { usuario: "financas_k3f9_bot", id: 777 };
-const registroBot = { revy: REVY_DO_ARQUIVO, financas: { ...financas, telegram: botFinancas }, __toolkits: toolkitsAg };
+const registroBot = { revy: REVY_DO_ARQUIVO, financas: { ...financas, telegram: botFinancas }, __donas: donasAg };
 const pessoasBot = { dono: { dono: true, telegram: { id: 1, grupo: -1009900000001 } }, ana: { telegram: { id: 2 }, agentes: ["financas"] }, beto: { telegram: { id: 3 } } };
-const comBot = (pessoas, modulos, bots, registro = registroBot) => montarConfig(pessoas, {}, undefined, {}, AGORA, false, false, {}, [], modulos, false, true, registro, [], bots);
+const comBot = (pessoas, modulos, bots, registro = registroBot) => montarConfig(pessoas, {}, undefined, {}, AGORA, false, {}, [], modulos, false, true, registro, [], bots);
 const ligado = { telegramAgentes: true };
 const daConta = (c, conta) => c.bindings.filter((b) => b.match.accountId === conta);
 
 test("bot de agente: sem bot, com o módulo desligado ou sem dono com Telegram, a config é byte a byte a de hoje", () => {
-  const hoje = (pessoas, modulos) => JSON.stringify(montarConfig(pessoas, {}, undefined, {}, AGORA, false, false, {}, [], modulos, false, true, registroBot, []));
+  const hoje = (pessoas, modulos) => JSON.stringify(montarConfig(pessoas, {}, undefined, {}, AGORA, false, {}, [], modulos, false, true, registroBot, []));
   assert.equal(JSON.stringify(comBot(pessoasBot, {}, ["financas"])), hoje(pessoasBot, {}));
   assert.equal(JSON.stringify(comBot(pessoasBot, { telegramAgentes: false }, ["financas"])), hoje(pessoasBot, { telegramAgentes: false }));
   assert.equal(JSON.stringify(comBot(pessoasBot, ligado, [])), hoje(pessoasBot, ligado));
@@ -1153,4 +1312,102 @@ test("agentesComBot: só agente com bot válido e variável não vazia; bot repe
   assert.equal(avisos.length, 1);
   assert.match(avisos[0], /vendas/);
   assert.ok(!avisos[0].includes(TOKEN_FALSO));
+});
+
+const local = () => montarConfig({ ana: { dono: true } }, {}, undefined, {}, Date.now(), false, {}, [], {}, false, true, {}, [], [], { local: true });
+function comEnv(env, fn) {
+  const antes = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, env);
+  try { return fn(); } finally { for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+}
+test("local: sem busca na web, sem groq e sem áudio, mesmo com as chaves no ambiente; web_fetch fica", () => {
+  const c = comEnv({ BRAVE_API_KEY: "", PARALLEL_API_KEY: "x", GROQ_API_KEY: "x" }, local);
+  assert.deepEqual(c.tools.web.search, { enabled: false });
+  assert.equal(c.tools.web.fetch.enabled, true);
+  assert.equal(c.tools.media, undefined);
+  assert.equal(c.plugins.entries.groq, undefined);
+});
+test("local com BRAVE_API_KEY: a busca da Brave continua; nunca parallel", () => {
+  const c = comEnv({ BRAVE_API_KEY: "x", PARALLEL_API_KEY: "x" }, local);
+  assert.deepEqual(c.tools.web.search, { enabled: true, provider: "brave" });
+});
+test("fora do modo local nada muda: groq, áudio e busca parallel-free", () => {
+  const c = comEnv({ BRAVE_API_KEY: "", PARALLEL_API_KEY: "" }, () => montarConfig({ ana: { dono: true } }));
+  assert.deepEqual(c.plugins.entries.groq, { enabled: true });
+  assert.equal(c.tools.media.models[0].provider, "groq");
+  assert.deepEqual(c.tools.web.search, { enabled: true, provider: "parallel-free" });
+});
+
+test("todo servidor MCP tem prazo próprio: sem ele o OpenClaw desiste da lista em 1,5 s", () => {
+  const { servers } = montarConfig({ gustavo, ana }, { linear: { url: "https://mcp.linear.app/mcp", login: "oauth", tools: ["list_issues"] } }).mcp;
+  assert.ok(Object.keys(servers).length >= 4);
+  for (const [nome, s] of Object.entries(servers)) assert.equal(s.requestTimeoutMs, PRAZO_MCP_MS, nome);
+});
+
+// Ajudantes (subagentes): sessions_spawn abre, agents_wait espera dentro do turno; sessions_yield encerraria o turno
+// e o painel receberia resposta vazia (sonda do card 4, 13/12/2026), por isso fica sempre no deny.
+const comAjudantes = (modulos) => montarConfig({ gustavo: { dono: true }, ana: { agentes: ["financas"] } }, {}, undefined, {}, 1, false, {}, [], { pessoas: true, ...modulos }, false, true, { revy: REVY_DO_ARQUIVO, financas, __donas: {}, __migrado: true });
+const AJUDANTE = ["sessions_spawn", "agents_wait"];
+
+test("ajudantes: sem modulos.subagentes, nenhum perfil tem as tools de ajudante e todos as negam", () => {
+  const c = comAjudantes({});
+  assert.deepEqual(Object.keys(c.agents.entries).sort(), ["ana", "ana--financas", "gustavo", "gustavo--financas", "reflexao"]);
+  for (const [e, { tools }] of Object.entries(c.agents.entries)) {
+    for (const t of AJUDANTE) assert.ok(!tools.allow.includes(t) && tools.deny.includes(t), `${e} nega ${t}`);
+    assert.ok(tools.deny.includes("sessions_yield"), `${e} nega sessions_yield`);
+  }
+  assert.equal(c.agents.defaults.subagents, undefined);
+});
+
+test("ajudantes: com modulos.subagentes, a Revy e pessoa--agente abrem e esperam; a reflexão não", () => {
+  const c = comAjudantes({ subagentes: true });
+  for (const e of ["gustavo", "ana", "gustavo--financas", "ana--financas"]) {
+    const { allow, deny } = c.agents.entries[e].tools;
+    for (const t of AJUDANTE) assert.ok(allow.includes(t) && !deny.includes(t), `${e} tem ${t}`);
+    assert.ok(deny.includes("sessions_yield") && !allow.includes("sessions_yield"), `${e} nega sessions_yield`);
+  }
+  const reflexao = c.agents.entries.reflexao.tools;
+  for (const t of [...AJUDANTE, "sessions_yield"]) assert.ok(!reflexao.allow.includes(t) && reflexao.deny.includes(t), `reflexão nega ${t}`);
+});
+
+test("ajudantes: com modulos.subagentes, os padrões limitam profundidade, quantidade e tempo, e herdam o modelo", () => {
+  const { subagents } = comAjudantes({ subagentes: true }).agents.defaults;
+  assert.deepEqual(subagents, { maxSpawnDepth: 1, maxChildrenPerAgent: 4, maxConcurrent: 4, thinking: "max", runTimeoutSeconds: 480 });
+  assert.ok(subagents.runTimeoutSeconds < 600, "sobra tempo para responder dentro do turno");
+});
+
+// ---- Revy sem token do Telegram: a config não pode citar ${TELEGRAM_BOT_TOKEN} (variável faltando invalida tudo) ----
+
+const semRevy = (pessoas, modulos, bots, registro = registroBot) => montarConfig(pessoas, {}, undefined, {}, AGORA, false, {}, [], modulos, false, true, registro, [], bots, { revyComBot: false });
+const citaToken = (c) => JSON.stringify(c).includes("${TELEGRAM_BOT_TOKEN}");
+
+test("Revy sem token e sem bot de agente: nenhum canal Telegram, nenhum binding de Telegram, nenhuma referência ao token", () => {
+  const c = semRevy(pessoasBot, {}, []);
+  assert.equal(c.channels?.telegram, undefined);
+  assert.ok(!c.bindings.some((b) => b.match.channel === "telegram"));
+  assert.equal(c.commands?.ownerAllowFrom, undefined);
+  assert.ok(!citaToken(c));
+  // com o token (padrão) nada muda
+  assert.equal(JSON.stringify(montarConfig(pessoasBot, {}, undefined, {}, AGORA, false, {}, [], {}, false, true, registroBot, [], [], { revyComBot: true })), JSON.stringify(comBot(pessoasBot, {}, [])));
+  assert.ok(citaToken(comBot(pessoasBot, {}, [])));
+});
+
+test("Revy sem token com bot de agente: só a conta do agente, sem default, sem binding da conta padrão, sem token da Revy", () => {
+  const c = semRevy(pessoasBot, ligado, ["financas"]);
+  const tg = c.channels.telegram;
+  assert.deepEqual(Object.keys(tg.accounts), ["agente-financas"]);
+  assert.equal("botToken" in tg, false);
+  assert.equal("defaultAccount" in tg, false);
+  assert.ok(!citaToken(c));
+  assert.ok(c.bindings.filter((b) => b.match.channel === "telegram").every((b) => b.match.accountId === "agente-financas"));
+  assert.ok(c.bindings.some((b) => b.match.accountId === "agente-financas"));
+});
+
+test("Revy sem token: o WhatsApp e o resto da config seguem como com token", () => {
+  const modulos = { whatsapp: true };
+  const pessoas = { dono: { dono: true, telegram: { id: 1 }, numero: "+5551900000001" } };
+  const a = semRevy(pessoas, modulos, []), b = montarConfig(pessoas, {}, undefined, {}, AGORA, false, {}, [], modulos, false, true, registroBot, [], []);
+  assert.deepEqual(a.channels.whatsapp, b.channels.whatsapp);
+  assert.deepEqual(a.bindings.filter((x) => x.match.channel === "whatsapp"), b.bindings.filter((x) => x.match.channel === "whatsapp"));
+  assert.deepEqual(a.plugins, b.plugins);
 });

@@ -5,6 +5,8 @@ import { criarLigarApp } from '/ligar-app.mjs';
 import { porEmail, miolo, linhaDoApp, separarConexoes, pastilha, nomeDoApp } from '/contas-lista.mjs';
 import { chaveDaConta } from '/contas-app.mjs';
 import { avatarHtml, ajustarAvatares } from '/personagens.mjs';
+import { mostrarAviso } from '/toast.mjs';
+import { esperarTela } from '/espera.mjs';
 const $ = id => document.getElementById(id);
 let conexoes = { itens: [], soApps: [] }; // as ligações do escritório (GET /api/estado, só o dono), as mesmas da tela Conexões
 let csrf = null, dados = null, sel = null, rascunho = null, original = '', salvando = false;
@@ -69,7 +71,6 @@ function escolher(id, foco) {
   sel = id;
   rascunho = doRascunho(pessoa(id)); original = JSON.stringify(rascunho);
   history.replaceState(null, '', '/pessoas?pessoa=' + encodeURIComponent(id));
-  $('salvo').textContent = '';
   elenco(); ficha(); carregarUso(); carregarSozinha();
   if (foco) $('ficha').focus();
 }
@@ -85,7 +86,11 @@ function ficha() {
   timesheet(p);
   for (const b of document.querySelectorAll('[data-papel]')) b.setAttribute('aria-checked', String(b.dataset.papel === rascunho.papel));
   // Um dono por instalação: com outro dono no registro, "Dono" nem aparece.
-  document.querySelector('[data-papel=dono]').hidden = dados.pessoas.some(x => x.papel === 'dono' && x.id !== p.id);
+  // Sem a opção Dono sobra uma só: o grupo de rádio dá lugar a uma linha de texto.
+  const outroDono = dados.pessoas.some(x => x.papel === 'dono' && x.id !== p.id);
+  document.querySelector('[data-papel=dono]').hidden = outroDono;
+  document.querySelector('.papeis').hidden = outroDono && rascunho.papel !== 'dono';
+  $('papel-texto').hidden = !document.querySelector('.papeis').hidden;
   // Aprovar automação (nível 3) é marca de dono; o colaborador nem vê a chave. "Agir sem aprovação" é só do colaborador.
   $('chave-dev').hidden = rascunho.papel !== 'dono';
   $('desenvolvedor').checked = rascunho.desenvolvedor;
@@ -123,7 +128,8 @@ async function gravarTelegram(id, valor, ok) {
     const d = await pedir('/api/pessoas/telegram', { pessoa: id, id: valor });
     dados.pessoas = dados.pessoas.map(x => (x.id === id ? d.pessoa : x));
     telegramOcupado = false;
-    if (sel === id) { elenco(); ficha(); $('telegram-nota').textContent = ok; }
+    if (sel === id) { elenco(); ficha(); }
+    mostrarAviso(ok);
   } catch (e) { telegramOcupado = false; if ($('telegram-nota')) { $('telegram-nota').classList.add('erro'); $('telegram-nota').textContent = e.message; } }
 }
 
@@ -167,7 +173,8 @@ async function gravarTimesheet(id, corpo, ok) {
     const d = await pedir('/api/pessoas/timesheet', { pessoa: id, ...corpo });
     dados.pessoas = dados.pessoas.map(x => (x.id === id ? d.pessoa : x));
     timesheetOcupado = false;
-    if (sel === id) { for (const c of ['ts-usuario', 'ts-token']) if ($(c)) $(c).value = ''; elenco(); ficha(); $('ts-nota').textContent = d.aviso || ok; }
+    if (sel === id) { for (const c of ['ts-usuario', 'ts-token']) if ($(c)) $(c).value = ''; elenco(); ficha(); if (d.aviso) $('ts-nota').textContent = d.aviso; }
+    if (!d.aviso) mostrarAviso(ok);
   } catch (e) { timesheetOcupado = false; if ($('ts-nota')) { $('ts-nota').classList.add('erro'); $('ts-nota').textContent = e.message; } }
 }
 // Agentes que a pessoa usa (a Revy é de todos e não entra). Cada troca grava na hora, sem passar pela barra Salvar.
@@ -316,7 +323,6 @@ function barra() {
   const s = sujo();
   $('barra').hidden = !s;
   $('salvar').disabled = salvando || !csrf;
-  if (s) $('salvo').textContent = '';
 }
 async function salvar() {
   if (!sujo() || salvando) return;
@@ -327,7 +333,7 @@ async function salvar() {
     rascunho = doRascunho(d.pessoa); original = JSON.stringify(rascunho);
     salvando = false; elenco(); ficha(); carregarSozinha();
     $('salvar-nota').textContent = 'Mudanças não salvas';
-    $('salvo').textContent = 'Salvo. O agente passa a seguir em alguns minutos.';
+    mostrarAviso('Salvo. O agente passa a seguir em alguns minutos.', { ms: 4000 });
   } catch (e) { salvando = false; barra(); $('salvar-nota').textContent = e.message; }
 }
 
@@ -450,8 +456,20 @@ function abrirNovo(aberto) {
 }
 $('abrir-novo').addEventListener('click', () => abrirNovo($('novo').hidden));
 $('novo-cancelar').addEventListener('click', () => { abrirNovo(false); $('abrir-novo').focus(); });
+// Campo vazio: o erro fica no formulário, em português, e não no balão do navegador (que vem na língua dele).
+function faltando(campos, msg) {
+  for (const [id] of campos) $(id).removeAttribute('aria-invalid');
+  const vazio = campos.find(([id]) => !$(id).value.trim());
+  if (!vazio) return false;
+  $(vazio[0]).setAttribute('aria-invalid', 'true'); $(vazio[0]).focus();
+  $(msg).textContent = vazio[1]; $(msg).classList.add('erro');
+  return true;
+}
+// Digitar no campo marcado tira a marca e a mensagem (mesma regra do formulário de senha em perfil.js).
+$('novo').addEventListener('input', e => { if (e.target.getAttribute('aria-invalid')) { e.target.removeAttribute('aria-invalid'); $('novo-msg').textContent = ''; $('novo-msg').classList.remove('erro'); } });
 $('novo').addEventListener('submit', async e => {
   e.preventDefault();
+  if (faltando([['novo-nome', 'Preencha o nome.'], ['novo-cel', 'Preencha o celular.']], 'novo-msg')) return;
   const botao = $('novo').querySelector('[type=submit]'); botao.disabled = true; $('novo-msg').classList.remove('erro'); $('novo-msg').textContent = 'Adicionando…';
   try {
     const d = await pedir('/api/pessoas/adicionar', { nome: $('novo-nome').value, celular: $('novo-cel').value });
@@ -459,7 +477,7 @@ $('novo').addEventListener('submit', async e => {
     abrirNovo(false);
     if (sujo()) { rascunho = JSON.parse(original); }
     escolher(d.pessoa.id, true);
-    $('salvo').textContent = `Pronto: ${d.pessoa.nome} já pode falar com o agente.`;
+    mostrarAviso(`Pronto: ${d.pessoa.nome} já pode falar com o agente.`, { ms: 4000 });
   } catch (err) { $('novo-msg').textContent = err.message; $('novo-msg').classList.add('erro'); }
   botao.disabled = false;
 });
@@ -483,13 +501,15 @@ $('sozinha-atualizar').addEventListener('click', carregarSozinha);
 $('uso-mais').addEventListener('click', e => { usoVisiveis = e.currentTarget.dataset.acao === 'mais' ? usoVisiveis + POR_VEZ : VISIVEIS; desenharUso(); });
 addEventListener('beforeunload', e => { if (sujo()) e.preventDefault(); });
 
-try {
-  dados = await buscar('/api/pessoas');
+await esperarTela(async () => { try {
+  // As três leituras saem juntas (do Brasil à VPS, cada ida e volta custa ~280 ms). A tela edita um rascunho da pessoa:
+  // por isso lê da rede, não do guardado (pegar-rapido.mjs), para nunca editar sobre um dado velho.
+  const [lidos, agentes] = await Promise.all([buscar('/api/pessoas'), buscar('/api/agentes').catch(() => ({ agentes: [] })), lerConexoes()]);
+  dados = lidos;
   csrf = dados.csrf;
-  dados.agentes = (await buscar('/api/agentes').catch(() => ({ agentes: [] }))).agentes.filter(a => !a.revy);
-  await lerConexoes();
+  dados.agentes = agentes.agentes.filter(a => !a.revy);
   const pedida = new URLSearchParams(location.search).get('pessoa');
   elenco();
   const primeira = dados.pessoas.find(p => p.id === pedida) ?? dados.pessoas.find(p => p.papel !== 'dono') ?? dados.pessoas[0];
   if (primeira) escolher(primeira.id, false);
-} catch (e) { aviso('erro', e.message); }
+} catch (e) { aviso('erro', e.message); } });

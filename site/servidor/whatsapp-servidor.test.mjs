@@ -85,7 +85,10 @@ test('o item WhatsApp do trilho aparece só para o dono', async t => {
   assert.match(dono, /<a href="\/vps" data-s="tela">/);
   const pg = await fetch(url + '/whatsapp', { headers: { cookie } });
   assert.equal(pg.status, 200);
-  assert.match(await pg.text(), /data-s="whatsapp" aria-current="page"/);
+  const html = await pg.text();
+  assert.match(html, /data-s="whatsapp" aria-current="page"/);
+  // A página tem o nome do item do menu: Prospecção, não "WhatsApp" (que é o canal da Revy).
+  assert.match(html, /<title>Prospecção · Revy<\/title>/); assert.match(html, /<h1>Prospecção<\/h1>/);
   await gravar(relativo.pessoas, { ana: {} });
   const colab = await (await fetch(url + '/projetos', { headers: { cookie } })).text();
   assert.ok(!colab.includes('href="/whatsapp"')); assert.ok(!colab.includes('href="/vps"'));
@@ -106,4 +109,25 @@ test('ponta a ponta: /status 200 e /pedido 401 no serviço viram token-invalido 
   const r = await fetch(url + '/api/whatsapp/estado', { headers: { cookie } });
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { whatsapp: 'fora', erro: 'token-invalido' });
+});
+
+// A página vai para qualquer cliente: sem o nome de um, sem plano de projeto escrito na tela e sem termo de servidor
+// para o dono. O que só quem instalou usa (variável, comando) fica dentro de "Detalhes".
+test('página da prospecção: genérica, sem nome de cliente nem roadmap; o detalhe técnico fica em "Detalhes"', async t => {
+  const { url, cookie } = await montar(t, falsa({ whatsapp: 'conectado' }));
+  const html = await (await fetch(url + '/whatsapp', { headers: { cookie } })).text();
+  const js = await (await fetch(url + '/whatsapp.js', { headers: { cookie } })).text();
+  const cliente = new RegExp(['cheru', 'bini'].join(''), 'i'); // o nome do primeiro cliente, montado para não aparecer inteiro aqui
+  const tela = html.replace(/<script[\s\S]*?<\/script>|<!--[\s\S]*?-->/g, '');
+  const textos = [...js.matchAll(/'([^'\n]*)'/g)].map((m) => m[1]).join('\n');
+  for (const [nome, fonte] of [['html', tela], ['js', textos]]) {
+    assert.doesNotMatch(fonte, cliente, `${nome}: sem nome de cliente`);
+    assert.doesNotMatch(fonte, /DeepSeek|projeto 2/, `${nome}: sem roadmap`);
+  }
+  assert.doesNotMatch(tela, /\bVPS\b/, 'sem VPS na tela');
+  assert.match(html, /<details id="zap-detalhes"[^>]*hidden[^>]*>\s*<summary>Detalhes<\/summary>\s*<p id="zap-dica"/, 'a dica técnica dentro de Detalhes');
+  // Mensagens para o dono: sem token, .env, VPS nem gateway fora do Detalhes.
+  const doDono = [...js.matchAll(/(?:msg\.textContent|estadoDaPilula\()\s*=?\s*'([^']*)'/g)].map((m) => m[1]);
+  assert.ok(doDono.length >= 5, 'achou as frases da tela');
+  for (const f of doDono) assert.doesNotMatch(f, /token|\.env|VPS|gateway/i, f);
 });

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { cardDaConversa, criarCard, evento, eventos, lerCard, listarCards, mudar, proximoNaFila, reposUsados, vencidosParaLimpar } from "./cards.mjs";
+import { cardDaConversa, criarCard, esperandoDeploy, evento, eventos, lerCard, listarCards, mudar, proximoNaFila, reposUsados, vencidosParaLimpar } from "./cards.mjs";
 
 const novo = (banco, extra = {}) => criarCard(banco, { agente: "dev", pessoa: "gustavo", repo: "gacherubini/x", projeto: "x", titulo: "T", pedido: "P", conversa: randomUUID(), ...extra });
 const DIA = 24 * 3600 * 1000;
@@ -47,6 +47,19 @@ test("mudar com `de`: só grava se o card está num dos estados", { skip: semBan
   assert.equal(await mudar(banco, c.numero, { estado: "fazendo" }, { de: ["na-fila"] }), null);
   assert.equal((await lerCard(banco, c.numero)).estado, "grill");
   assert.equal((await mudar(banco, c.numero, { estado: "na-fila" }, { de: ["grill", "fazendo"] })).estado, "na-fila");
+});
+
+test("mudar com `nivelDe`: só grava se o nível e o mínimo são os do card lido; nível fora da lista é recusado", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const c = await novo(banco);
+  assert.deepEqual([c.nivel, c.nivelMinimo], [null, null]);
+  const n = await mudar(banco, c.numero, { nivel: "normal" }, { nivelDe: c });
+  assert.equal(n.nivel, "normal");
+  assert.equal(await mudar(banco, c.numero, { nivel: "rapida" }, { nivelDe: c }), null);
+  await mudar(banco, c.numero, { nivelMinimo: "cuidadosa" });
+  assert.equal(await mudar(banco, c.numero, { nivel: "rapida" }, { nivelDe: n }), null, "o mínimo subiu no meio");
+  assert.equal((await lerCard(banco, c.numero)).nivel, "normal");
+  await assert.rejects(mudar(banco, c.numero, { nivel: "urgente" }), /check/);
 });
 
 test("mudar para feito grava fim; tela e retomar gravam", { skip: semBanco }, async (t) => {
@@ -159,4 +172,26 @@ test("reposUsados: distintos do agente, do card mais novo ao mais velho", { skip
   await novo(banco, { agente: "outro", repo: "zzz/z" });
   assert.deepEqual(await reposUsados(banco, { agente: "dev" }), ["acme/app", "gacherubini/x"]);
   assert.deepEqual(await reposUsados(banco, { agente: "dev", limite: 1 }), ["acme/app"]);
+});
+
+test("esperandoDeploy: entrou com commit dos últimos 7 dias, sem no-ar depois dele", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const agora = new Date("2026-12-13T17:00:00Z");
+  const a = await novo(banco), b = await novo(banco), c = await novo(banco), d = await novo(banco), e = await novo(banco);
+  const dados = (commit) => ({ commit, repo: "gacherubini/x", por: "pr" });
+  await evento(banco, a.numero, "entrou", dados("a".repeat(40)));
+  await evento(banco, b.numero, "entrou", dados("b".repeat(40)));
+  await evento(banco, b.numero, "no-ar", { commit: "b".repeat(40), quando: agora.toISOString() });
+  await evento(banco, c.numero, "entrou", dados(null));
+  await evento(banco, d.numero, "entrou", dados("d".repeat(40)));
+  await banco.consultar("update esteira_eventos set quando = $1 where card = $2", [new Date(agora.getTime() - 8 * DIA), d.numero]);
+  // Duas PRs no mesmo card: o no-ar da primeira não cobre a segunda.
+  await evento(banco, e.numero, "entrou", dados("e".repeat(40)));
+  await evento(banco, e.numero, "no-ar", { commit: "e".repeat(40), entrou: 0 });
+  const lista = await esperandoDeploy(banco, agora);
+  assert.deepEqual(lista.map((x) => x.card.numero).sort(), [a.numero, e.numero].sort());
+  const dela = lista.find((x) => x.card.numero === a.numero);
+  assert.equal(dela.card.titulo, "T");
+  assert.deepEqual([dela.entrou.commit, dela.entrou.repo, dela.entrou.por], ["a".repeat(40), "gacherubini/x", "pr"]);
+  assert.equal(typeof dela.entrou.id, "number");
 });

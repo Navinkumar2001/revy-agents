@@ -1,15 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_ARQUIVO, arquivoDoNavegador, eventoDeTool, lerPassos, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
+import { MAX_ARQUIVO, arquivoDoNavegador, eventoDeTool, anoteiDaSaida, lerPassos, lerTurnoAtual, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
 
 test("rótulos: tools conhecidas em português comum, desconhecida vira Trabalhando", () => {
   assert.equal(rotuloDaTool("brain__listar"), "Lendo as anotações");
   assert.equal(rotuloDaTool("brain_gustavo__ler"), "Lendo as anotações");
   assert.equal(rotuloDaTool("brain__propor"), "Anotando");
   assert.equal(rotuloDaTool("brain_gustavo__propor_skill"), "Propondo uma skill");
+  assert.equal(rotuloDaTool("brain_ana__recusou_skill"), "Anotando que não quer a skill");
   assert.equal(rotuloDaTool("brain_gustavo__gerar_arquivo"), "Gerando o arquivo");
   assert.equal(rotuloDaTool("brain_gustavo__rodar"), "Rodando um comando");
   assert.equal(rotuloDaTool("brain_gustavo__crons"), "Olhando os lembretes");
@@ -22,7 +23,6 @@ test("rótulos: tools conhecidas em português comum, desconhecida vira Trabalha
   assert.equal(rotuloDaTool("GOOGLECALENDAR_LIST_EVENTS"), "Olhando a agenda");
   assert.equal(rotuloDaTool("GITHUB_LIST_PULL_REQUESTS"), "Olhando o GitHub");
   assert.equal(rotuloDaTool("GITHUB_CREATE_AN_ISSUE"), "Mexendo no GitHub");
-  assert.equal(rotuloDaTool("github_escrita__abrir_pr"), "Mexendo no GitHub");
   assert.equal(rotuloDaTool("LINEAR_LIST_ISSUES"), "Olhando o Linear");
   assert.equal(rotuloDaTool("LINKEDIN_GET_MY_INFO"), "Olhando o LinkedIn");
   assert.equal(rotuloDaTool("GOOGLEDRIVE_FIND_FILE"), "Olhando o Drive");
@@ -178,4 +178,91 @@ test("tool sem frase própria: o nome dela vai no detalhe, antes do argumento", 
   assert.equal(eventoDeTool("inicio", { toolName: "pluggy__extrato", toolCallId: "p", params: { conta: "itau" } }).detalhe, "pluggy__extrato · itau");
   assert.equal(eventoDeTool("inicio", { toolName: "tool_call", toolCallId: "p", params: { id: "mcp:composio:composio__NOTION_SEARCH", args: { query: "ata" } } }).detalhe, "composio__NOTION_SEARCH · ata");
   assert.equal(eventoDeTool("inicio", { toolName: "web_search", toolCallId: "p", params: { query: "x" } }).detalhe, "x");
+});
+
+test("lerTurnoAtual: devolve os eventos desde o último inicio e a posição do fim, para retomar um turno depois do F5", (t) => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-turno-")); t.after(() => rmSync(estado, { recursive: true, force: true }));
+  assert.deepEqual(lerTurnoAtual(estado, "s1"), { pos: 0, eventos: [] });
+  registrarPasso(estado, "s1", { tipo: "inicio" }, { agora: 1 });
+  registrarPasso(estado, "s1", { tipo: "passo", fase: "inicio", id: "a", rotulo: "velho" }, { agora: 2 });
+  registrarPasso(estado, "s1", { tipo: "fim" }, { agora: 3 });
+  registrarPasso(estado, "s1", { tipo: "inicio" }, { agora: 4 });
+  registrarPasso(estado, "s1", { tipo: "aprovacao", id: "a1b2c3d4e5f60718", titulo: "Mandar e-mail?" }, { agora: 5 });
+  const r = lerTurnoAtual(estado, "s1");
+  assert.deepEqual(r.eventos.map((e) => e.tipo), ["inicio", "aprovacao"]);
+  assert.equal(r.pos, lerPassos(estado, "s1", -1).pos);
+  // Turno já acabado: nada a retomar.
+  registrarPasso(estado, "s1", { tipo: "fim" }, { agora: 6 });
+  assert.deepEqual(lerTurnoAtual(estado, "s1").eventos, []);
+});
+
+test("aprender: rótulo em português e a linha Anotei sai do dado da ferramenta", () => {
+  for (const nome of ["brain_ana__aprender", "brain__aprender", "mcp__memoria__aprender"]) assert.equal(rotuloDaTool(nome.replace(/^mcp__/, "")), "Anotando uma preferência", nome);
+  const params = { texto: "sem emoji", vale: "geral", entrada: "ana" };
+  const ok = eventoDeTool("fim", { toolName: "brain_ana__aprender", params, result: { content: [{ type: "text", text: "Anotei: sem emoji\nSe a conversa não mostrar os passos, termine com: Anotei: sem emoji" }] } });
+  assert.equal(ok.anotei, "sem emoji");
+  assert.equal(ok.detalhe, "sem emoji");
+  // Repetição, recusa e erro não geram a linha.
+  assert.equal(eventoDeTool("fim", { toolName: "brain_ana__aprender", params, result: "Já estava anotado: sem emoji." }).anotei, undefined);
+  assert.equal(eventoDeTool("fim", { toolName: "brain_ana__aprender", params, error: "x", result: "Anotei: sem emoji" }).anotei, undefined);
+  assert.equal(eventoDeTool("fim", { toolName: "brain_ana__ler", params: {}, result: "Anotei: texto" }).anotei, undefined);
+  assert.equal(anoteiDaSaida("mcp__memoria__aprender", "Anotei: usa reais"), "usa reais");
+});
+
+test("registrarPasso mascara e corta a linha Anotei", () => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-"));
+  try {
+    registrarPasso(estado, "s1", { tipo: "passo", fase: "fim", anotei: "x".repeat(500) });
+    assert.equal(lerPassos(estado, "s1", 0).eventos[0].anotei.length, 300);
+  } finally { rmSync(estado, { recursive: true, force: true }); }
+});
+
+test("ajudante no OpenClaw: abrir é 'Delegando uma parte' com o modelo na frente da tarefa", () => {
+  const spawn = { task: "Leia a pasta A\ne resuma", label: "Pasta A", collect: true };
+  const ini = eventoDeTool("inicio", { toolName: "sessions_spawn", toolCallId: "s", params: spawn }, { modelo: "deepseek-v4.1-flash" });
+  assert.equal(ini.rotulo, "Delegando uma parte");
+  assert.equal(ini.detalhe, "DeepSeek: Pasta A");
+  // Sem label, a primeira linha da tarefa; o modelo pedido na chamada vence o da sessão; sem modelo, só a tarefa.
+  assert.equal(eventoDeTool("inicio", { toolName: "sessions_spawn", params: { task: "Leia a pasta A\ne resuma", model: "opencode-go/muse-ember-1.1-free" } }, { modelo: "deepseek-v4.1-flash" }).detalhe, "Ember: Leia a pasta A");
+  assert.equal(eventoDeTool("inicio", { toolName: "sessions_spawn", params: spawn }).detalhe, "Pasta A");
+  // Pelo envelope do toolSearch, o mesmo passo.
+  assert.equal(eventoDeTool("inicio", { toolName: "tool_call", params: { id: "sessions_spawn", args: spawn } }, { modelo: "deepseek-v4.1-flash" }).detalhe, "DeepSeek: Pasta A");
+});
+
+test("ajudante no OpenClaw: a espera é 'Esperando as partes', com quantas partes e quantas voltaram", () => {
+  const params = { ids: ["a", "b", "c"], timeoutSeconds: 60 };
+  const ini = eventoDeTool("inicio", { toolName: "agents_wait", params });
+  assert.equal(ini.rotulo, "Esperando as partes");
+  assert.equal(ini.detalhe, "3 partes");
+  assert.equal(eventoDeTool("inicio", { toolName: "agents_wait", params: { ids: ["a"] } }).detalhe, "1 parte");
+  // O resultado (AgentsWaitResult do OpenClaw) diz quais voltaram prontas; timeout e falha não contam.
+  const espera = { completed: [{ runId: "a", status: "done", result: "x" }, { runId: "b", status: "timeout", result: "" }], pending: ["c"] };
+  assert.equal(eventoDeTool("fim", { toolName: "agents_wait", params, result: { content: [{ type: "text", text: JSON.stringify(espera) }] } }).detalhe, "1 de 3 partes voltaram");
+  assert.equal(eventoDeTool("fim", { toolName: "agents_wait", params, result: { content: [], details: espera } }).detalhe, "1 de 3 partes voltaram");
+  assert.equal(eventoDeTool("fim", { toolName: "tool_call", params: { id: "agents_wait", args: params }, result: JSON.stringify(espera) }).detalhe, "1 de 3 partes voltaram");
+  // Resultado que não se lê (erro, texto solto): fica a conta da chamada.
+  assert.equal(eventoDeTool("fim", { toolName: "agents_wait", params, error: "x", result: "falhou" }).detalhe, "3 partes");
+});
+
+test("perguntar_ao_agente: o rótulo diz a quem a pergunta foi, o detalhe é o pedido e a saída é a resposta", () => {
+  const params = { agente: "  Desenvolvedor\n", pedido: "Como está o card 12?" };
+  const ini = eventoDeTool("inicio", { toolName: "brain_gustavo__perguntar_ao_agente", toolCallId: "d1", params });
+  assert.equal(ini.rotulo, "Perguntei ao Desenvolvedor");
+  assert.equal(ini.detalhe, "Como está o card 12?");
+  const fim = eventoDeTool("fim", { toolName: "brain_gustavo__perguntar_ao_agente", toolCallId: "d1", durationMs: 4000, params, result: { content: [{ type: "text", text: "Está em revisão." }] } });
+  assert.equal(fim.rotulo, "Perguntei ao Desenvolvedor");
+  assert.equal(fim.saida, "Está em revisão.");
+  assert.equal(rotuloDaTool("brain__perguntar_ao_agente"), "Perguntando a um agente");
+});
+
+test("perguntar_ao_agente: mostra o nome resolvido; recusa vira 'Não consegui perguntar' com o motivo", () => {
+  const ev = { toolName: "brain_ana__perguntar_ao_agente", toolCallId: "d2" };
+  const achou = eventoDeTool("inicio", { ...ev, params: { agente: "desenvolvedor", pedido: "oi" } }, { alvoDe: () => ({ ok: true, id: "dev", nome: "Desenvolvedor" }) });
+  assert.equal(achou.rotulo, "Perguntei ao Desenvolvedor");
+  assert.equal(achou.detalhe, "oi");
+  const nega = eventoDeTool("fim", { ...ev, params: { agente: "Zé", pedido: "oi" }, result: "Você ainda não tem acesso ao Zé. Peça ao dono." }, { alvoDe: () => ({ ok: false, texto: "Você ainda não tem acesso ao Zé. Peça ao dono." }) });
+  assert.equal(nega.rotulo, "Não consegui perguntar ao Zé");
+  assert.equal(nega.detalhe, "Você ainda não tem acesso ao Zé. Peça ao dono.");
+  const quebra = eventoDeTool("inicio", { ...ev, params: { agente: "Zé", pedido: "oi" } }, { alvoDe: () => { throw new Error("x"); } });
+  assert.equal(quebra.rotulo, "Perguntei ao Zé");
 });

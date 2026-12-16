@@ -123,3 +123,16 @@ export const ESPERA_OCUPADA_MS = 5000;
 export const ehConversaOcupada = e => /ainda está respondendo/.test(String(e?.message ?? ''));
 // `tentativas`: quantas vezes este item já voltou por isso. Passou do máximo, cai no comportamento de antes (parar a fila).
 export const tentarDeNovo = (e, tentativas) => ehConversaOcupada(e) && tentativas < MAX_TENTATIVAS_OCUPADA;
+
+// Conversa de card: a mensagem já entrou na etapa e o agente a lê entre um passo e outro. `espera` é { fim }; devolve true quando
+// os eventos mostram que ele já leu: um passo terminou depois do envio e o agente fez outra coisa em seguida.
+// `espera.parou` (Esc): ele já parou; a espera é pela resposta, a primeira fala dele.
+export function jaLeu(espera, eventos) {
+  if (espera.parou) return (eventos ?? []).some((e) => e.tipo === 'texto' || e.tipo === 'pergunta' || e.tipo === 'etapa');
+  for (const e of eventos ?? []) {
+    if (e.tipo === 'passo' && e.fase === 'fim') espera.fim = true;
+    else if (e.tipo === 'inicio' || e.tipo === 'etapa' || e.tipo === 'pergunta') return true;
+    else if (espera.fim && ['passo', 'texto', 'pensamento'].includes(e.tipo)) return true;
+  }
+  return false;
+}

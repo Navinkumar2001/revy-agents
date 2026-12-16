@@ -2,8 +2,8 @@
 // são publicadas no gustavo-brain, em Projects/<projeto>/esteira/<numero>-<título>/ (nunca no repo do card).
 // Os comandos de checagem e preparo moram no INSTRUCOES.md do projeto. `sincronizar` é o commit do brain
 // ({ raiz, mensagem, apenas }), injetado para os testes não tocarem num git de verdade.
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { slugDoNome } from "../agente/agentes.mjs";
 import { pastaEsteira } from "../comum/caminhos.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
@@ -28,6 +28,19 @@ export function pastaDeTrabalho(raiz, numero) {
   const pasta = join(pastaEsteira(raiz), String(exigirNumero(numero)));
   mkdirSync(pasta, { recursive: true });
   return pasta;
+}
+
+// Anexos do dono (prints, PDFs): cópias em anexos/, dentro da pasta que toda etapa já pode ler. Devolve os caminhos das cópias.
+const pastaDosAnexos = (raiz, numero) => join(pastaEsteira(raiz), String(exigirNumero(numero)), "anexos");
+export function guardarAnexos(raiz, numero, arquivos = []) {
+  if (!arquivos?.length) return [];
+  const pasta = pastaDosAnexos(raiz, numero);
+  mkdirSync(pasta, { recursive: true });
+  return arquivos.map((de) => { const para = join(pasta, basename(de)); copyFileSync(de, para); return para; });
+}
+export function anexosDoCard(raiz, numero) {
+  const pasta = pastaDosAnexos(raiz, numero);
+  return existsSync(pasta) ? readdirSync(pasta).sort().map((n) => join(pasta, n)) : [];
 }
 
 // Navegador da etapa de QA (Chromium próprio): os prints ficam (o painel e a PR mostram); o perfil é temporário,

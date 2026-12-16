@@ -14,8 +14,18 @@ A ligação com o **gateway OpenClaw**: quem gera a config dele, quais agentes e
 - `agentes.mjs` também guarda o bot do agente (`definirBot`: só `{usuario,id}`; o token vai ao `.env` como `TELEGRAM_BOT_TOKEN_<AGENTE>`). Com o módulo `telegramAgentes`, `config.mjs` cria `accounts["agente-<id>"]` (allowlist) e bindings; `defaultAccount` segue `"default"` (a Revy). Sem bot, a config não muda.
 - `nota-do-canal.mjs`: no Telegram, pedido de código ao Desenvolvedor é apontado ao painel.
 - `plugin/`: plugin `brain-tetos`, roda dentro do gateway (teto de tools por turno, gasto por pessoa por dia, guarda de aprovação).
-  Só liga ganchos; a regra mora em `ops/operacao/consumo.mjs` e `ops/aprovacao/`.
+  Quase só liga ganchos; a regra mora em `ops/operacao/consumo.mjs`, `ops/aprovacao/` e `ajudantes.mjs`, e a das skills no Telegram em
+  `ops/empresa/skill-na-conversa.mjs`. O que o plugin ainda decide: a marca da oferta de skill (grava no `reply_payload_sending`, vira `desde` em
+  `tratarMensagem`), o filtro de propostas do `after_tool_call` (só as de menos de 2 min desta conversa), `skillsPendentes` e quais resumos já foram vistos.
+  Também monta, no `before_prompt_build`, a regra de guardar como skill (`oferta-skill.mjs`), só com o módulo `guardarSkill`.
+- `oferta-skill.mjs`: módulo `guardarSkill` (desligado por padrão). `regraDaOferta(pessoa)` é o texto da regra, `FRASE_OFERTA` a pergunta,
+  `OFERTA_RE` acha a oferta num texto, `conversaComPessoa` diz "painel" | "telegram" ou null (job, cron, heartbeat, delegação, rotina, WhatsApp).
+  Reflexão, perfis `skills-*` e prompt com o PREAMBULO de crons ficam fora, no plugin. Puro, sem I/O.
+- `ajudantes.mjs`: regra dos ajudantes (módulo `subagentes`, `docs/arquitetura.md`): `decidir` diz se a tool passa
+  (abrir só no painel, ajudante não abre outro nem pede o "sim"), `configOpenClaw` dá `agents.defaults.subagents`,
+  `orientacao` o texto do prompt, `ambienteDoAjudante` o modelo do ajudante no Claude Code com provedor. Puro, sem I/O.
 - `modelo.mjs`, `provedor.mjs`, `passos.mjs`, `contexto.mjs`: modelos e esforço, provedor, passos mostrados no painel, contexto do turno.
+- `guia-tools.mjs`: o guia "Ferramentas à mão" (nomes completos das ferramentas comuns do perfil, no prompt de cada turno, depois do TOOLS.md). `contexto.mjs` também traz `avisoDeQueda` e `permissoesDoPerfil`.
 - `portao-delegacao.md`: medição da entrega 7 (histórico).
 
 ## Invariantes
@@ -24,6 +34,8 @@ A ligação com o **gateway OpenClaw**: quem gera a config dele, quais agentes e
 - O plugin roda no processo do OpenClaw e importa código do motor: ache o motor por `raizDoMotor()` (`ops/agente/plugin/raizes.test.mjs` trava isso).
 - Um "sim" falado não aprova nada: só canal de texto ou botão do cartão (`plugin/voz.test.mjs`).
 - Mudou `config.mjs`: rode `config.test.mjs`; ele checa a forma exata da config por cenário.
+- Ajudante é sempre o mesmo agente (sem `allowAgents`): é isso que garante as permissões de quem chamou. Trabalho de outro
+  agente continua pela delegação. `sessions_yield` fica no deny: encerra o turno e o painel lê só a resposta dele.
 
 ## Testar
 

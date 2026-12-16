@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ALIASES_ANTIGOS, ESCRITA, ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, aliasAntigo, definirBrain, ehOBrain, escolhaDoCard, modelosDaEsteira, nomeDoModeloDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido, slugDoRemote, validarEsteira } from "./config.mjs";
+import { ALIASES_ANTIGOS, ESCRITA, ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, aliasAntigo, definirBrain, ehOBrain, escolhaDoCard, esforcoDaEtapa, modeloDaEtapa, modelosDaEsteira, nomeDoModeloDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido, slugDoRemote, validarEsteira } from "./config.mjs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -144,11 +144,11 @@ test("reposDoPedido: slug hostil não sai", () => {
   assert.deepEqual(reposDoPedido(undefined), []);
 });
 
-test("modelosDaEsteira: o Claude Code e, só com a chave do OpenCode, o Claude Code (DeepSeek); nunca o OpenClaw", () => {
-  assert.deepEqual(modelosDaEsteira({}), [{ ref: "claude-code", nome: "Claude Code", esforcos: ["low", "medium", "high", "xhigh", "max"], padrao: "high" }]);
+test("modelosDaEsteira: Claude e, só com a chave do OpenCode, DeepSeek e Ember (todos no Claude Code); nunca o OpenClaw", () => {
+  assert.deepEqual(modelosDaEsteira({}), [{ ref: "claude-code", nome: "Claude", esforcos: ["low", "medium", "high", "xhigh", "max"], padrao: "high" }]);
   assert.deepEqual(modelosDaEsteira({ OPENCODE_API_KEY: "  " }).map((m) => m.ref), ["claude-code"]);
   const com = modelosDaEsteira({ OPENCODE_API_KEY: "oc" });
-  assert.deepEqual(com.map((m) => [m.ref, m.nome, m.padrao]), [["claude-code", "Claude Code", "high"], ["claude-code-deepseek", "Claude Code (DeepSeek)", "high"]]);
+  assert.deepEqual(com.map((m) => [m.ref, m.nome, m.padrao]), [["claude-code-deepseek", "DeepSeek", "high"], ["claude-code-ember", "Ember", "high"], ["claude-code", "Claude", "high"]]);
   assert.deepEqual(com[1].esforcos, ["low", "medium", "high", "xhigh", "max"]);
 });
 
@@ -165,22 +165,37 @@ test("escolhaDoCard: sem modelo, o Claude Code no esforço padrão; fora da list
   for (const esforco of ["off", "minimal", "", "MAX", 3]) {
     assert.throws(() => escolhaDoCard({ modelo: "claude-code", esforco }, env), status400("Esforço indisponível para esse modelo."), String(esforco));
   }
-  assert.throws(() => escolhaDoCard({ modelo: "claude-code-deepseek" }, {}), status400("O Claude Code (DeepSeek) precisa da OPENCODE_API_KEY no .env da VPS."));
+  assert.deepEqual(escolhaDoCard({ modelo: "claude-code-ember" }, env), { modelo: "claude-code-ember", esforco: "high" });
+  assert.throws(() => escolhaDoCard({ modelo: "claude-code-deepseek" }, {}), status400("Este modelo precisa da OPENCODE_API_KEY no .env da VPS."));
+  assert.throws(() => escolhaDoCard({ modelo: "claude-code-ember" }, {}), status400("Este modelo precisa da OPENCODE_API_KEY no .env da VPS."));
 });
 
 test("nomeDoModeloDoCard: o nome do seletor; card antigo sem modelo rodou no Claude Code, com alias diz qual", () => {
-  assert.equal(nomeDoModeloDoCard("claude-code"), "Claude Code");
-  assert.equal(nomeDoModeloDoCard("claude-code-deepseek"), "Claude Code (DeepSeek)");
-  assert.equal(nomeDoModeloDoCard(null), "Claude Code");
-  assert.equal(nomeDoModeloDoCard("opus"), "Claude Code (Opus)");
-  assert.equal(nomeDoModeloDoCard("haiku"), "Claude Code (Haiku)");
-  assert.equal(nomeDoModeloDoCard("<b>x</b>"), "Claude Code");
+  assert.equal(nomeDoModeloDoCard("claude-code"), "Claude");
+  assert.equal(nomeDoModeloDoCard("claude-code-deepseek"), "DeepSeek");
+  assert.equal(nomeDoModeloDoCard("claude-code-ember"), "Ember");
+  assert.equal(nomeDoModeloDoCard(null), "Claude");
+  assert.equal(nomeDoModeloDoCard("opus"), "Claude (Opus)");
+  assert.equal(nomeDoModeloDoCard("haiku"), "Claude (Haiku)");
+  assert.equal(nomeDoModeloDoCard("<b>x</b>"), "Claude");
 });
 
 test("aliasAntigo: os aliases dos cards de antes de 11 dez continuam valendo só na execução", () => {
   assert.deepEqual(ALIASES_ANTIGOS, ["fable", "opus", "sonnet", "haiku"]);
   for (const m of ["fable", "opus", "sonnet", "haiku"]) assert.equal(aliasAntigo(m), true, m);
   for (const m of [null, undefined, "claude-code", "claude-code-deepseek", "gpt", "", "Sonnet", " sonnet", "--model", 7, {}]) assert.equal(aliasAntigo(m), false, String(m));
+});
+
+test("esforcoDaEtapa: o QA abaixo da cuidadosa desce para médio; o menor, o sem esforço, a cuidadosa e as outras etapas ficam", () => {
+  for (const modelo of ["claude-code", "claude-code-deepseek", null, "opus"]) {
+    for (const nivel of [null, "normal"]) {
+      for (const [esforco, qa] of [["max", "medium"], ["high", "medium"], ["medium", "medium"], ["low", "low"], [null, null]]) {
+        assert.equal(esforcoDaEtapa({ modelo, nivel, esforco }, "qa"), qa, `${modelo} ${esforco}`);
+        for (const etapa of ["grill", "dev", "review"]) assert.equal(esforcoDaEtapa({ modelo, nivel, esforco }, etapa), esforco);
+      }
+    }
+    assert.equal(esforcoDaEtapa({ modelo, nivel: "cuidadosa", esforco: "max" }, "qa"), "max");
+  }
 });
 
 test("qaBarrado: repo da lista (sem diferenciar maiúscula) dá o motivo com o nome dele; fora da lista, null", () => {
@@ -193,4 +208,15 @@ test("qaBarrado: repo da lista (sem diferenciar maiúscula) dá o motivo com o n
   assert.equal(qaBarrado("gacherubini/x", { qaBarrado: [] }), null);
   assert.equal(qaBarrado("gacherubini/x", undefined), null);
   assert.equal(qaBarrado("", regras), null);
+});
+
+test("modeloDaEtapa: grill, QA e review rodam no Sonnet; o dev e quem escolheu outro modelo ficam como estão", () => {
+  for (const etapa of ["grill", "qa", "review"]) {
+    for (const modelo of [undefined, null, "", "claude-code"]) assert.equal(modeloDaEtapa({ modelo }, etapa), "sonnet", `${etapa} ${modelo}`);
+    assert.equal(modeloDaEtapa({}, etapa), "sonnet");
+    for (const modelo of ["claude-code-deepseek", "claude-code-ember", "opus"]) assert.equal(modeloDaEtapa({ modelo }, etapa), modelo, `${etapa} ${modelo}`);
+  }
+  assert.equal(modeloDaEtapa({}, "dev"), undefined);
+  assert.equal(modeloDaEtapa({ modelo: "claude-code" }, "dev"), "claude-code");
+  assert.equal(modeloDaEtapa({ modelo: "claude-code-deepseek" }, "dev"), "claude-code-deepseek");
 });

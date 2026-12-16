@@ -35,14 +35,14 @@ const semTags = s => (PARECE_HTML.test(s)
   : s).replace(/\s+/g, ' ').trim();
 
 // Resposta grande vem sem `data`, só com `data_preview`. Sem nenhum dos dois não há como saber se a caixa está vazia: lança.
-function lerResposta(r) {
+export function lerResposta(r, quem = 'o Gmail') {
   if (r?.isError) throw new Error('Composio recusou a leitura');
   const t = r?.structuredContent ?? r?.content?.find(c => c.type === 'text')?.text;
   const j = typeof t === 'string' ? JSON.parse(t) : t;
   const resp = j?.data?.results?.[0]?.response;
-  if (!resp || resp.successful === false) throw new Error('Composio não leu o Gmail');
+  if (!resp || resp.successful === false) throw new Error(`Composio não leu ${quem}`);
   const d = resp.data ?? resp.data_preview;
-  if (!d || typeof d !== 'object') throw new Error('Composio não leu o Gmail');
+  if (!d || typeof d !== 'object') throw new Error(`Composio não leu ${quem}`);
   return { d, previa: !resp.data };
 }
 

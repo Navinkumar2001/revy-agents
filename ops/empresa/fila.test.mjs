@@ -19,6 +19,24 @@ async function conferir(fila) {
   await assert.rejects(fila.carregar("a"), /não está pendente/);
   assert.deepEqual((await fila.pendentes()).map((p) => p.id), ["b"]);
   assert.deepEqual((await fila.resolvidas()).map((p) => [p.id, p.estado, p.motivo]), [["a", "recusada", "repetido"]]);
+  // daConversa: só skills, em qualquer estado, por chave da conversa ou por sessão.
+  const skill = (id, criadaEm, extra) => ({ ...proposta(id, criadaEm), tipo: "skill", nome: id, ...extra });
+  await fila.inserir(skill("s2", "2026-10-19T10:00:05Z", { conversa: "k", sessao: "s" }));
+  await fila.inserir(skill("s1", "2026-10-19T10:00:04Z", { conversa: "k", sessao: null }));
+  await fila.inserir(skill("s3", "2026-10-19T10:00:06Z", { conversa: "outra", sessao: "s" }));
+  await fila.inserir(skill("s4", "2026-10-19T10:00:07Z", { conversa: "outra", sessao: "z" }));
+  await fila.inserir({ ...proposta("l1", "2026-10-19T10:00:08Z"), conversa: "k", sessao: "s" });
+  await fila.resolver("s1", () => ({ estado: "aprovada", resolvidaEm: "2026-10-19T12:00:00Z" }));
+  assert.deepEqual((await fila.daConversa({ conversa: "k" })).map((p) => [p.id, p.estado]), [["s1", "aprovada"], ["s2", "pendente"]]);
+  assert.deepEqual((await fila.daConversa({ sessao: "s" })).map((p) => p.id), ["s2", "s3"]);
+  assert.deepEqual((await fila.daConversa({ conversa: "k", sessao: "s" })).map((p) => p.id), ["s1", "s2", "s3"]);
+  // "substituida" é um estado válido na fila (no Postgres, a constraint precisa aceitar).
+  const subst = await fila.descartar("s3", { estado: "substituida", motivo: "ajustada na conversa", resolvidaPor: "gustavo" });
+  assert.equal(subst.estado, "substituida");
+  assert.deepEqual((await fila.daConversa({ conversa: "outra" })).map((p) => [p.id, p.estado]), [["s3", "substituida"], ["s4", "pendente"]]);
+  assert.equal((await fila.daConversa({ conversa: "outra" }))[0].motivo, "ajustada na conversa");
+  assert.deepEqual(await fila.daConversa({}), []);
+  assert.deepEqual(await fila.daConversa({ conversa: "nenhuma" }), []);
 }
 
 test("fila em memória: ordem, resolver que falha e histórico", () => conferir(filaEmMemoria()));

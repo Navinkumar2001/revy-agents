@@ -7,6 +7,7 @@ import { lerIntegracoes, validarIntegracoes, ehLeituraComposio, ehEscritaComposi
 import { clienteComposio, expandir } from './composio-mcp.mjs';
 import { listarAtivas, sincronizarContas, ID_CONTA } from './composio-donas.mjs';
 import { arquivoConexao } from "../comum/caminhos.mjs";
+import { lerCatalogo, salvarCatalogo } from './composio-catalogo.mjs';
 import { moduloLigado } from "../comum/cliente.mjs";
 
 // ---- contas ----
@@ -22,7 +23,7 @@ const NOMES = {
   figma: 'Figma', typeform: 'Typeform', docusign: 'DocuSign', discord: 'Discord', twitter: 'X (Twitter)',
   custom_plaud: 'Plaud', custom_rd_station_crm: 'RD Station CRM',
   youtube: 'YouTube', salesforce: 'Salesforce', shopify: 'Shopify', stripe: 'Stripe', mailchimp: 'Mailchimp',
-  monday: 'Monday', linear: 'Linear', miro: 'Miro', googleads: 'Google Ads', facebookads: 'Facebook Ads',
+  monday: 'Monday', linear: 'Linear', miro: 'Miro', googleads: 'Google Ads', metaads: 'Meta Ads',
 };
 export const CATALOGO = Object.keys(NOMES);
 export const nomeToolkit = slug => NOMES[slug] ?? slug;
@@ -122,7 +123,7 @@ export function salvarContas(raiz, lista) {
 // e juntamos. A regra de leitura (ops/conexoes/integracoes.mjs) decide o que vale; readOnlyHint, quando vem, só restringe.
 
 const PEDIDOS = ['list', 'get', 'fetch', 'search', 'find', 'read', 'retrieve', 'query', 'describe', 'lookup', 'count', 'view details',
-  'list all items', 'get by id', 'list notes', 'list contacts', 'list events', 'list files', 'list users', 'get profile', 'get metadata', 'list history'];
+  'list all items', 'get by id', 'list notes', 'list contacts', 'list events', 'list files', 'list users', 'get profile', 'get metadata', 'list history', 'list comments', 'get insights'];
 
 const PEDIDOS_ESCRITA = ['send', 'reply', 'forward', 'create', 'add', 'insert', 'update', 'edit', 'delete', 'remove', 'move', 'share', 'upload', 'post',
   'create draft', 'create event', 'update event', 'add row', 'update row', 'create deal', 'update deal', 'create contact', 'create task', 'add comment', 'create folder'];
@@ -134,29 +135,51 @@ export const descobrirEscritas = (o) => descobrir({ pedidos: PEDIDOS_ESCRITA, ..
 
 async function descobrir({ chamar, toolkit, pedidos, vale, leitura }) {
   const achadas = new Map();
+  let respondeu = false;
   for (let i = 0; i < pedidos.length; i += 5) {
     const lote = pedidos.slice(i, i + 5);
     let d;
     try { d = dados(await chamar('COMPOSIO_SEARCH_TOOLS', { queries: lote.map(u => ({ use_case: `${u} ${toolkit.replaceAll('_', ' ')}`, known_fields: `toolkit: ${toolkit}` })), session: { generate_id: true } })); } catch { continue; }
+    respondeu = true;
     for (const [slug, t] of Object.entries(d?.tool_schemas ?? {})) {
       if (String(t?.toolkit ?? '').toLowerCase() !== toolkit || !vale(slug, toolkit)) continue;
       if (leitura && t.annotations?.readOnlyHint === false) continue;
       achadas.set(slug, { slug, descricao: String(t.description ?? '').split('\n')[0].slice(0, 200), ...(leitura ? {} : { escrita: true }) });
     }
   }
-  return [...achadas.values()].sort((a, b) => a.slug.localeCompare(b.slug));
+  // `buscou`: ao menos um lote respondeu (sem isso, "não achou nada" não quer dizer que o app não tem a tool).
+  return Object.assign([...achadas.values()].sort((a, b) => a.slug.localeCompare(b.slug)), { buscou: respondeu });
 }
 
-// Catálogo local (ignorado pelo git, como composio-contas.json): o que a descoberta achou, para a tela não refazer a busca.
-const arquivo = raiz => arquivoConexao(raiz, 'composio-tools');
-export function lerCatalogo(raiz) {
-  try { const c = JSON.parse(readFileSync(arquivo(raiz), 'utf8')); return c && typeof c === 'object' && !Array.isArray(c) ? c : {}; } catch { return {}; }
+// Ao conectar um app, guarda todas as tools dele (leituras e escritas). Entra o app sem entrada no catálogo, o que
+// não está em `_escritas` (catálogo de antes das escritas, só com leituras) e o listado em `forcar`.
+// Falha num app não impede os outros; devolve os apps atualizados.
+export async function garantirCatalogo({ raiz, chamar, toolkits, forcar = [] }) {
+  const feitos = [];
+  for (const nome of toolkits) {
+    if (!CATALOGO.includes(nome)) continue;
+    try {
+      const antes = lerCatalogo(raiz), buscadas = Array.isArray(antes._escritas) ? antes._escritas : [];
+      if (antes[nome]?.length && buscadas.includes(nome) && !forcar.includes(nome)) continue;
+      const guardadas = (antes[nome] ?? []).filter(t => !t.escrita);
+      const achadas = await descobrirLeituras({ chamar, toolkit: nome });
+      const leituras = achadas.length ? achadas : guardadas, escritas = await descobrirEscritas({ chamar, toolkit: nome });
+      // Só marca o app como "escritas descobertas" se a busca funcionou (ao menos um lote respondeu). Redescoberta forçada
+      // parcial ou falha nunca encolhe a lista que já existia: une com as escritas guardadas.
+      const buscou = escritas.buscou !== false;
+      const antigas = forcar.includes(nome) ? (antes[nome] ?? []).filter(t => t.escrita) : [];
+      const todas = [...new Map([...leituras, ...antigas, ...escritas].map(t => [t.slug, t])).values()].sort((a, b) => a.slug.localeCompare(b.slug));
+      if (!todas.length) continue;
+      const atual = lerCatalogo(raiz), marcadas = Array.isArray(atual._escritas) ? atual._escritas : [];
+      salvarCatalogo(raiz, { ...atual, [nome]: todas, _escritas: buscou ? [...new Set([...marcadas, nome])] : marcadas });
+      feitos.push(nome);
+    } catch {}
+  }
+  return feitos;
 }
-export function salvarCatalogo(raiz, catalogo) {
-  mkdirSync(dirname(arquivo(raiz)), { recursive: true });
-  writeFileSync(arquivo(raiz), JSON.stringify(catalogo, null, 2) + '\n');
-  return catalogo;
-}
+
+// Catálogo local: vive em composio-catalogo.mjs (sem ciclo com o adaptador); reexportado aqui para quem já importa daqui.
+export { lerCatalogo, salvarCatalogo };
 
 // ---- marcas ----
 // Logos oficiais das contas da Composio: baixadas só a pedido do botão e guardadas em estado/ do workspace

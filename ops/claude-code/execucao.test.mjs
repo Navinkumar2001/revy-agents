@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
-import { argumentos, argumentosRestritos, comandoDoClaude, matarArvoreDoClaude, pararArvoreDoClaude, reiniciarSondaSystemd, rodar } from './execucao.mjs';
+import { argumentos, argumentosRestritos, comandoDoClaude, matarArvoreDoClaude, pararArvoreDoClaude, reiniciarSondaSystemd, rodar, TOOLS_ROTINA } from './execucao.mjs';
 import { criarFluxo, fraseDoLimite } from './fluxo.mjs';
 import { ambienteRestrito } from './ambiente.mjs';
 import { configuracaoRestrita } from './permissoes.mjs';
@@ -17,6 +17,12 @@ const SESSAO = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 function pasta(t) { const p = mkdtempSync(join(tmpdir(), 'cc-')); t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })); return p; }
 const base = (extra = {}) => ({ bin: process.execPath, binArgs: [FALSO], texto: 'oi', sessao: SESSAO, primeira: true, settings: { permissions: { allow: [], deny: [] } }, temSystemdRun: false, ...extra });
 
+test('argumentos: toda sessão compacta aos 400 mil, conversa, só leitura ou etapa; quem passa o seu valor, ganha', () => {
+  const janela = (o) => { const a = argumentos({ sessao: SESSAO, primeira: true, ...o }); return JSON.parse(a[a.indexOf('--settings') + 1]).autoCompactWindow; };
+  for (const o of [{}, { leitura: true }, { esteira: true }, { settings: { permissions: { allow: [] } } }]) assert.equal(janela(o), 400_000);
+  assert.equal(janela({ settings: { autoCompactWindow: 200_000 } }), 200_000);
+});
+
 test('argumentos: sempre sem terminal e sem cartão; primeira mensagem cria a sessão, as outras retomam', () => {
   const a = argumentos({ sessao: SESSAO, primeira: true, settings: { x: 1 }, esforco: 'high' });
   for (const f of ['-p', '--verbose']) assert.ok(a.includes(f), f);
@@ -24,7 +30,7 @@ test('argumentos: sempre sem terminal e sem cartão; primeira mensagem cria a se
   assert.deepEqual(a.slice(a.indexOf('--permission-prompts'), a.indexOf('--permission-prompts') + 2), ['--permission-prompts', 'none']);
   assert.deepEqual(a.slice(a.indexOf('--permission-mode'), a.indexOf('--permission-mode') + 2), ['--permission-mode', 'dontAsk']);
   assert.deepEqual(a.slice(a.indexOf('--session-id'), a.indexOf('--session-id') + 2), ['--session-id', SESSAO]);
-  assert.deepEqual(JSON.parse(a[a.indexOf('--settings') + 1]), { x: 1 });
+  assert.deepEqual(JSON.parse(a[a.indexOf('--settings') + 1]), { autoCompactWindow: 400_000, x: 1 });
   assert.deepEqual(a.slice(a.indexOf('--effort'), a.indexOf('--effort') + 2), ['--effort', 'high']);
   assert.ok(!a.includes('--resume'));
   const b = argumentos({ sessao: SESSAO, primeira: false, settings: {} });
@@ -35,10 +41,10 @@ test('argumentos: sempre sem terminal e sem cartão; primeira mensagem cria a se
 test('argumentos: toda sessão é --restricted, sem MCP, com tools nomeadas; repo-travado só lê (sem Bash, Edit nem Write)', () => {
   const normal = argumentos({ sessao: SESSAO, primeira: true, settings: {} });
   assert.ok(normal.includes('--restricted') && normal.includes('--strict-mcp-config'));
-  assert.equal(normal[normal.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill');
+  assert.equal(normal[normal.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch');
   const ub = argumentos({ sessao: SESSAO, primeira: true, settings: {}, leitura: true });
   assert.ok(ub.includes('--restricted') && ub.includes('--strict-mcp-config'));
-  assert.equal(ub[ub.indexOf('--tools') + 1], 'Read,Glob,Grep,Skill');
+  assert.equal(ub[ub.indexOf('--tools') + 1], 'Read,Glob,Grep,Skill,ToolSearch');
   assert.ok(!/Bash|Edit|Write/.test(ub[ub.indexOf('--tools') + 1]));
   for (const a of ub) assert.ok(!/^(Bash|Edit|Write)(,|$)/.test(a), a);
 });
@@ -55,7 +61,9 @@ test('o filho não herda segredo do .env nem GH_TOKEN; gh aponta para uma pasta 
 test('livre: o filho recebe o ambiente inteiro e --add-dir da home', async (t) => {
   const dir = pasta(t), registro = join(dir, 'reg.jsonl');
   process.env.GH_TOKEN = 'ghp_x'; process.env.XDG_RUNTIME_DIR = '/run/user/1000'; process.env.ANTHROPIC_API_KEY = 'sk-x';
-  t.after(() => { delete process.env.GH_TOKEN; delete process.env.XDG_RUNTIME_DIR; delete process.env.ANTHROPIC_API_KEY; });
+  // A checagem da esteira roda dentro de um filho do painel, que já traz GH_CONFIG_DIR da pasta vazia: o livre repassaria.
+  const ghAntes = process.env.GH_CONFIG_DIR; delete process.env.GH_CONFIG_DIR;
+  t.after(() => { delete process.env.GH_TOKEN; delete process.env.XDG_RUNTIME_DIR; delete process.env.ANTHROPIC_API_KEY; if (ghAntes !== undefined) process.env.GH_CONFIG_DIR = ghAntes; });
   await rodar(base({ cwd: dir, livre: true, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }));
   const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
   assert.equal(reg.temGh, true, 'GH_TOKEN passa');
@@ -100,6 +108,7 @@ test('detalhe por tool: web, busca, delegação, mcp e caminho fora do cwd; saí
   assert.equal(uso('b', 'WebSearch', { query: 'node 24' }).rotulo, 'Pesquisando na web');
   assert.equal(uso('c', 'Grep', { pattern: 'foo', path: 'src' }).detalhe, 'foo (src)');
   assert.equal(uso('d', 'Grep', { pattern: 'foo' }).rotulo, 'Procurando nos arquivos');
+  assert.equal(uso('ts', 'ToolSearch', { query: 'email' }).rotulo, 'Procurando a ferramenta');
   assert.equal(uso('e', 'Task', { description: 'achar bug' }).detalhe, 'achar bug');
   assert.equal(uso('g', 'Read', { file_path: 'C:\\proj\\src\\a.mjs' }).detalhe, 'src/a.mjs');
   assert.equal(uso('h', 'Read', { file_path: '/fora/b.txt' }).detalhe, '/fora/b.txt');
@@ -126,6 +135,24 @@ test('vários blocos de texto antes da tool saem todos, em ordem; em branco não
   assert.deepEqual(forma(turno([t('A'), t('B')])), []);
 });
 
+test('fluxo: a fala do subagente não aparece nem conta como texto do agente; os comandos dele, sim', () => {
+  const f = criarFluxo(), linha = (blocos, extra = {}) => f.linha(JSON.stringify({ type: 'assistant', message: { content: blocos }, ...extra }));
+  const tool = (id) => ({ type: 'tool_use', id, name: 'Bash', input: { command: 'ls' } });
+  const eventos = [...linha([{ type: 'thinking', thinking: 'x' }, { type: 'text', text: 'Relatório do ajudante' }, tool('a')], { parent_tool_use_id: 'toolu_1' }), ...linha([{ type: 'text', text: 'Achei' }, tool('b')])];
+  assert.deepEqual(eventos.map((e) => e.texto ?? e.id), ['a', 'Achei', 'b']);
+  assert.deepEqual(f.resultado().textos, ['Achei']);
+});
+
+test('fluxo: o passo do ajudante leva o modelo na frente da tarefa; com provedor, o do provedor', () => {
+  const passo = (input, opcoes) => criarFluxo(opcoes).linha(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Agent', input }] } }))[0];
+  assert.equal(passo({ description: 'Ler a pasta A', prompt: 'x', model: 'haiku' }).rotulo, 'Delegando uma parte');
+  assert.equal(passo({ description: 'Ler a pasta A', prompt: 'x', model: 'haiku' }).detalhe, 'Haiku: Ler a pasta A');
+  assert.equal(passo({ description: 'Ler a pasta A', prompt: 'x' }).detalhe, 'Ler a pasta A');
+  // Com provedor, o ajudante roda no modelo dele, peça o agente o que pedir (CLAUDE_CODE_SUBAGENT_MODEL_FORCE).
+  assert.equal(passo({ description: 'Ler a pasta A', prompt: 'x', model: 'sonnet' }, { modeloDoAjudante: 'muse-ember-1.1-free' }).detalhe, 'Ember: Ler a pasta A');
+  assert.equal(passo({ description: 'Ler a pasta A', prompt: 'x' }, { modeloDoAjudante: 'deepseek-v4.1-flash' }).detalhe, 'DeepSeek: Ler a pasta A');
+});
+
 test('janela do contexto vem do modelUsage do Claude Code; sem ele, 1M', () => {
   const f = criarFluxo();
   f.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 2, cache_read_input_tokens: 8, cache_creation_input_tokens: 0 }, modelUsage: { 'claude-haiku-5-5': { contextWindow: 1000000 }, 'claude-opus-5-5': { contextWindow: 1000000 } } }));
@@ -136,6 +163,34 @@ test('janela do contexto vem do modelUsage do Claude Code; sem ele, 1M', () => {
   const h = criarFluxo();
   h.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 10 }, modelUsage: { x: { contextWindow: 200000 } } }));
   assert.equal(h.resultado().uso.janela, 200000);
+});
+
+test('gasto: soma os tokens de todos os modelos do modelUsage do result; sem modelUsage ou sem result, null', () => {
+  const f = criarFluxo();
+  f.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 2 }, modelUsage: {
+    'claude-opus-5-5': { inputTokens: 10, outputTokens: 200, cacheReadInputTokens: 3000, cacheCreationInputTokens: 400, contextWindow: 1000000 },
+    'claude-haiku-5-5': { inputTokens: 5, outputTokens: 20, cacheReadInputTokens: 100, cacheCreationInputTokens: 0, contextWindow: 200000 },
+  } }));
+  assert.deepEqual(f.resultado().gasto, { entrada: 15, cacheLido: 3100, cacheEscrito: 400, saida: 220 });
+  const erro = criarFluxo();
+  erro.linha(JSON.stringify({ type: 'result', is_error: true, result: 'falhou', modelUsage: { x: { inputTokens: 1, outputTokens: 2 } } }));
+  assert.deepEqual(erro.resultado().gasto, { entrada: 1, cacheLido: 0, cacheEscrito: 0, saida: 2 });
+  for (const modelUsage of [undefined, {}, { x: { contextWindow: 200000 } }, { x: null }]) {
+    const g = criarFluxo();
+    g.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 10 }, modelUsage }));
+    assert.equal(g.resultado().gasto, null, JSON.stringify(modelUsage));
+  }
+  assert.equal(criarFluxo().resultado().gasto, null);
+});
+
+test('cancelado depois de um result: o erro leva o gasto do que já rodou', async (t) => {
+  const dir = pasta(t), parar = new AbortController();
+  const linhas = [
+    JSON.stringify({ type: 'result', result: 'ok', modelUsage: { x: { inputTokens: 3, outputTokens: 4, cacheReadInputTokens: 5, cacheCreationInputTokens: 6 } } }),
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }] } }),
+  ];
+  const promessa = rodar(base({ cwd: dir, sinal: parar.signal, aoEvento: (e) => { if (e.tipo === 'passo') parar.abort(); }, env: { FALSO_CLAUDE: JSON.stringify({ linhas, dormir: 300 }) } }));
+  await assert.rejects(promessa, (e) => e.cancelado === true && JSON.stringify(e.gasto) === JSON.stringify({ entrada: 3, cacheLido: 5, cacheEscrito: 6, saida: 4 }));
 });
 
 test('contexto é o da última chamada da conversa, não a soma do turno nem a do subagente', () => {
@@ -179,9 +234,17 @@ test('saída com código 1 e sem result: erro com o fim do stderr', async (t) =>
 
 test('argumentos: leitura usa só Read,Glob,Grep e Skill; escrita usa as tools de trabalho', () => {
   const ler = argumentos({ sessao: SESSAO, primeira: true, settings: {}, leitura: true });
-  assert.equal(ler[ler.indexOf('--tools') + 1], 'Read,Glob,Grep,Skill');
+  assert.equal(ler[ler.indexOf('--tools') + 1], 'Read,Glob,Grep,Skill,ToolSearch');
   const escrever = argumentos({ sessao: SESSAO, primeira: true, settings: {}, leitura: false });
-  assert.equal(escrever[escrever.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill');
+  assert.equal(escrever[escrever.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch');
+});
+
+test('argumentos: com ajudantes, Agent entra no chat com escrita e no só leitura; a esteira não muda', () => {
+  const tools = (o) => { const a = argumentos({ sessao: SESSAO, primeira: true, settings: {}, ...o }); return a[a.indexOf('--tools') + 1]; };
+  assert.equal(tools({ ajudantes: true }), 'Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch,Agent');
+  assert.equal(tools({ ajudantes: true, leitura: true }), 'Read,Glob,Grep,Skill,ToolSearch,Agent');
+  assert.equal(tools({ ajudantes: true, esteira: true }), tools({ esteira: true }));
+  assert.ok(!/Agent/.test(tools({})) && !/Agent/.test(tools({ leitura: true })));
 });
 
 test('argumentos: sem mcpConfig igual a hoje; com mcpConfig põe --mcp-config com o JSON logo depois de --strict-mcp-config', () => {
@@ -306,6 +369,9 @@ test('provedor: a chave do OpenCode vai ao filho com a base e o --model; o token
   assert.equal(comProvedor.args[comProvedor.args.indexOf('--model') + 1], 'deepseek-v4.1-flash');
   assert.equal(normal.temChaveApi, false, 'sem provedor a chave do painel segue fora');
   assert.equal(normal.base, null);
+  // Um `haiku` pedido pelo agente iria ao OpenCode com id da Anthropic: o ajudante fica no modelo do provedor, esforço máximo.
+  assert.deepEqual(comProvedor.ajudante, { CLAUDE_CODE_SUBAGENT_MODEL: 'deepseek-v4.1-flash', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_SUBAGENT_EFFORT: 'max' });
+  assert.deepEqual(normal.ajudante, {});
 });
 
 const PAINEL = { XDG_RUNTIME_DIR: '/run/user/1000', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' };
@@ -315,7 +381,7 @@ reiniciarSondaSystemd();
 test('comandoDoClaude: no linux com systemd-run o claude roda num scope com teto, choom e sem o systemd do usuário', () => {
   const r = cdc();
   assert.equal(r.comando, 'systemd-run');
-  assert.deepEqual(r.args, ['--user', '--scope', '--quiet', '--collect', '--unit=brain-claude-x', '-p', 'MemoryMax=2500M', '-p', 'MemorySwapMax=1G', 'choom', '-n', '1000', '--', 'env', '-u', 'XDG_RUNTIME_DIR', '-u', 'DBUS_SESSION_BUS_ADDRESS', 'claude', '--x', '-p']);
+  assert.deepEqual(r.args, ['--user', '--scope', '--quiet', '--collect', '--unit=brain-claude-x', '--description=claude', '-p', 'MemoryMax=2500M', '-p', 'MemorySwapMax=1G', 'choom', '-n', '1000', '--', 'env', '-u', 'XDG_RUNTIME_DIR', '-u', 'DBUS_SESSION_BUS_ADDRESS', 'claude', '--x', '-p']);
   assert.equal(r.env.XDG_RUNTIME_DIR, '/run/user/1000');
   assert.equal(r.env.DBUS_SESSION_BUS_ADDRESS, 'unix:path=/run/user/1000/bus');
   assert.equal(r.env.PATH, '/bin');
@@ -323,7 +389,7 @@ test('comandoDoClaude: no linux com systemd-run o claude roda num scope com teto
 
 test('comandoDoClaude: conversa liberada (ambiente já com XDG_RUNTIME_DIR) não leva o env -u', () => {
   const r = cdc({ ambiente: { PATH: '/bin', ...PAINEL } });
-  assert.deepEqual(r.args, ['--user', '--scope', '--quiet', '--collect', '--unit=brain-claude-x', '-p', 'MemoryMax=2500M', '-p', 'MemorySwapMax=1G', 'choom', '-n', '1000', '--', 'claude', '--x', '-p']);
+  assert.deepEqual(r.args, ['--user', '--scope', '--quiet', '--collect', '--unit=brain-claude-x', '--description=claude', '-p', 'MemoryMax=2500M', '-p', 'MemorySwapMax=1G', 'choom', '-n', '1000', '--', 'claude', '--x', '-p']);
 });
 
 test('comandoDoClaude: darwin, win32, sem systemd-run ou teto 0 rodam o binário direto', () => {
@@ -372,7 +438,7 @@ test('argumentos esteira: sem --restricted, entrada em stream-json, prompts pelo
   assert.deepEqual(par('--permission-prompts'), ['--permission-prompts', 'host']);
   assert.deepEqual(par('--permission-prompt-tool'), ['--permission-prompt-tool', 'stdio']);
   assert.deepEqual(par('--permission-mode'), ['--permission-mode', 'manual']);
-  assert.equal(a[a.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill,AskUserQuestion,Agent');
+  assert.equal(a[a.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch,AskUserQuestion,Agent');
   assert.ok(a.includes('--strict-mcp-config'));
 });
 
@@ -482,6 +548,18 @@ test('rodar esteira: interromper seguido de enviar no mesmo tick não fecha o st
   const reg = lerRegistro(registro);
   assert.equal(JSON.parse(reg.linhas[1]).request.subtype, 'interrupt');
   assert.equal(JSON.parse(reg.linhas[2]).message.content, 'outra');
+});
+
+test('rodar esteira: cada result avisa o fim do turno com a última fala dele, e a fala velha não vaza para o turno seguinte', async (t) => {
+  const dir = pasta(t), eventos = [];
+  const fala = (...content) => JSON.stringify({ type: 'assistant', message: { content } });
+  const texto = (x) => ({ type: 'text', text: x }), tool = { type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'ls' } };
+  const linhas = [fala(texto('Pronto.')), RES('Pronto.'), fala(texto('Sobre a sua pergunta: sim.')), fala(tool), RES_ERRO];
+  await rodar(base({ cwd: dir, esteira: true, aoEvento: (e) => eventos.push(e), env: falso({ roteiro: [{ esperarStdin: 'user' }, { escrever: linhas.join('\n') }] }) }));
+  assert.deepEqual(eventos.map((e) => [e.tipo, e.texto ?? null]), [['turno', 'Pronto.'], ['texto', 'Sobre a sua pergunta: sim.'], ['passo', null], ['turno', '']]);
+  // A conversa comum não muda: sem a esteira, o result não vira evento.
+  const f = criarFluxo();
+  assert.deepEqual([fala(texto('Pronto.')), RES('Pronto.')].flatMap((l) => f.linha(l)), []);
 });
 
 test('rodar: silencioMax corta o filho calado; pergunta aberta pausa o relógio', async (t) => {
@@ -649,6 +727,22 @@ test('argumentos: o modelo do card vira --model; sem modelo nada muda', () => {
   assert.equal(com[com.indexOf('--model') + 1], 'sonnet');
 });
 
+test('provedor: o DeepSeek leva a janela de 400 mil no ambiente; o Ember (1M) e o Claude sem provedor não levam', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  process.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS = '123';
+  t.after(() => { delete process.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS; });
+  const { PROVEDORES_CLAUDE_CODE } = await import('../agente/modelo.mjs');
+  const env = { FALSO_CLAUDE: JSON.stringify({ registro }) };
+  await rodar(base({ cwd: dir, livre: true, provedor: { ...PROVEDORES_CLAUDE_CODE['claude-code-deepseek'], chave: 'oc-x' }, env }));
+  await rodar(base({ cwd: dir, livre: true, provedor: { ...PROVEDORES_CLAUDE_CODE['claude-code-ember'], chave: 'oc-x' }, env }));
+  const [ds, ember] = readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(ds.janela, '400000');
+  assert.equal(ds.args[ds.args.indexOf('--model') + 1], 'deepseek-v4.1-flash');
+  assert.equal(ember.args[ember.args.indexOf('--model') + 1], 'muse-ember-1.1-free');
+  assert.equal(ember.base, 'https://opencode.ai/zen/go');
+  assert.equal(ember.chave, 'oc-x');
+});
+
 test('rodar: modelo do card vai em --model sem provedor; com provedor vale o do provedor', async (t) => {
   const dir = pasta(t), registro = join(dir, 'reg.jsonl');
   const env = { FALSO_CLAUDE: JSON.stringify({ registro }) };
@@ -668,15 +762,15 @@ test('rodar: modelo do card vai em --model sem provedor; com provedor vale o do 
 test('argumentos dos modos de hoje não mudam: conversa completa, leitura retomando e esteira', () => {
   const conversa = argumentos({ sessao: SESSAO, primeira: true, settings: { a: 1 }, esforco: 'high', extraDirs: ['/x'], mcpConfig: { mcpServers: {} }, pluginDirs: ['/p'], modelo: 'opus', sistema: 'sys' });
   assert.deepEqual(conversa, ['-p', '--output-format', 'stream-json', '--verbose', '--restricted', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
-    '--tools', 'Bash,Read,Edit,Write,Glob,Grep,Skill', '--plugin-dir', '/p', '--model', 'opus', '--append-system-prompt', 'sys',
-    '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--settings', '{"a":1}', '--session-id', SESSAO, '--effort', 'high', '--add-dir', '/x']);
+    '--tools', 'Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch', '--plugin-dir', '/p', '--model', 'opus', '--append-system-prompt', 'sys',
+    '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--settings', '{"autoCompactWindow":400000,"a":1}', '--session-id', SESSAO, '--effort', 'high', '--add-dir', '/x']);
   const leitura = argumentos({ sessao: SESSAO, primeira: false, leitura: true });
-  assert.deepEqual(leitura, ['-p', '--output-format', 'stream-json', '--verbose', '--restricted', '--strict-mcp-config', '--tools', 'Read,Glob,Grep,Skill',
-    '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--settings', '{}', '--resume', SESSAO]);
+  assert.deepEqual(leitura, ['-p', '--output-format', 'stream-json', '--verbose', '--restricted', '--strict-mcp-config', '--tools', 'Read,Glob,Grep,Skill,ToolSearch',
+    '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--settings', '{"autoCompactWindow":400000}', '--resume', SESSAO]);
   const esteira = argumentos({ sessao: SESSAO, primeira: true, settings: {}, esteira: true, extraDirs: ['/x'], pluginDirs: ['/p'], modelo: 'sonnet', sistema: 's', esforco: 'max', mcpConfig: { m: 1 } });
   assert.deepEqual(esteira, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--mcp-config', '{"m":1}',
-    '--tools', 'Bash,Read,Edit,Write,Glob,Grep,Skill,AskUserQuestion,Agent', '--plugin-dir', '/p', '--model', 'sonnet', '--append-system-prompt', 's',
-    '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio', '--permission-mode', 'manual', '--settings', '{}', '--session-id', SESSAO, '--effort', 'max', '--add-dir', '/x']);
+    '--tools', 'Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch,AskUserQuestion,Agent', '--plugin-dir', '/p', '--model', 'sonnet', '--append-system-prompt', 's',
+    '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio', '--permission-mode', 'manual', '--settings', '{"autoCompactWindow":400000}', '--session-id', SESSAO, '--effort', 'max', '--add-dir', '/x']);
 });
 
 test('rodar sem restrito segue com os argumentos de hoje', async (t) => {
@@ -684,7 +778,8 @@ test('rodar sem restrito segue com os argumentos de hoje', async (t) => {
   const opcoes = { sessao: SESSAO, primeira: true, settings: { permissions: { allow: [], deny: [] } }, esforco: 'low', extraDirs: ['/x'], pluginDirs: ['/p'], modelo: 'haiku', sistema: 's', mcpConfig: { mcpServers: {} } };
   await rodar(base({ cwd: dir, ...opcoes, env: falso({ registro }) }));
   const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
-  assert.deepEqual(reg.args, argumentos(opcoes));
+  assert.deepEqual(reg.args, argumentos({ ...opcoes, mcpConfig: reg.mcpLido.caminho }));
+  assert.deepEqual(JSON.parse(reg.mcpLido.texto), opcoes.mcpConfig);
 });
 
 test('argv restrito: sem tool interna, sem pasta extra, sem plugin, sem resume', () => {
@@ -720,7 +815,9 @@ test('rodar restrito com o claude-falso recebe o argv e o ambiente restritos', a
   });
   assert.match(r.texto, /Editei a skill/);
   const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
-  assert.deepEqual(reg.args, argumentosRestritos({ sessao: SESSAO, tools, mcpConfig, settings, sistema: 's', esforco: 'low', modelo: 'haiku' }));
+  assert.deepEqual(reg.args, argumentosRestritos({ sessao: SESSAO, tools, mcpConfig: reg.mcpLido.caminho, settings, sistema: 's', esforco: 'low', modelo: 'haiku' }));
+  assert.deepEqual(JSON.parse(reg.mcpLido.texto), mcpConfig);
+  assert.equal(reg.args.some((a) => a.includes('mcp.mjs')), false, 'o MCP vai por arquivo, não no argv');
   for (const f of ['--add-dir', '--plugin-dir', '/extra', '/plugin', homedir()]) assert.ok(!reg.args.includes(f), f);
   assert.equal(reg.entrada, 'oi');
   const esperado = ambienteRestrito(process.env, { pasta: dir, configDir });
@@ -747,4 +844,58 @@ test('rodar restrito: vale o tempoMax; esteira junto é recusada', async (t) => 
   const comum = { cwd: dir, texto: 'oi', sessao: SESSAO, primeira: true, temSystemdRun: false, restrito: true, tools, settings: configuracaoRestrita(tools), mcpConfig: {} };
   await assert.rejects(rodar({ ...falsoRestrito(dir, { linhas: [RES(), RES()], dormir: 600 }), ...comum, tempoMax: 200 }), /passou do tempo máximo/);
   await assert.rejects(rodar({ ...falsoRestrito(dir, {}), ...comum, esteira: true }), /restrito/);
+});
+
+test('rodar: o --mcp-config vai num arquivo privado (0600), não no argv, e o arquivo some quando o claude sai', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const cfg = { mcpServers: { composio_gustavo: { type: 'http', url: 'https://x.composio.dev/mcp', headers: { 'x-api-key': 'SEGREDO-DO-TOKEN-123' } } } };
+  await rodar(base({ cwd: dir, mcpConfig: cfg, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }));
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
+  assert.ok(!reg.args.some((a) => a.includes('SEGREDO-DO-TOKEN-123')), 'o token não pode estar no argv');
+  assert.ok(reg.mcpLido, 'o claude recebe um caminho de arquivo');
+  assert.deepEqual(JSON.parse(reg.mcpLido.texto), cfg);
+  if (process.platform !== 'win32') assert.equal(reg.mcpLido.modo, 0o600);
+  assert.equal(existsSync(reg.mcpLido.caminho), false, 'o arquivo é apagado no fim');
+});
+
+test('rodar: o arquivo do --mcp-config também some quando o claude falha', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'reg.jsonl');
+  const cfg = { mcpServers: { a: { type: 'http', url: 'https://x.composio.dev/mcp' } } };
+  await assert.rejects(rodar(base({ cwd: dir, mcpConfig: cfg, env: { FALSO_CLAUDE: JSON.stringify({ registro, codigo: 3, linhas: [] }) } })));
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
+  assert.equal(existsSync(reg.mcpLido.caminho), false);
+});
+
+test("fluxo: a tool aprender do Claude Code leva a linha Anotei no passo, só quando deu certo", async () => {
+  const { criarFluxo } = await import("./fluxo.mjs");
+  const f = criarFluxo();
+  const uso = (id) => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "mcp__memoria__aprender", input: { texto: "sem emoji", vale: "geral" } }] } });
+  const resultado = (id, content, erro) => JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content, ...(erro ? { is_error: true } : {}) }] } });
+  const inicio = f.linha(uso("a"));
+  assert.equal(inicio[0].rotulo, "Anotando uma preferência");
+  assert.equal(inicio[0].detalhe, "sem emoji");
+  assert.equal(f.linha(resultado("a", [{ type: "text", text: "Anotei: sem emoji\nresto" }]))[0].anotei, "sem emoji");
+  f.linha(uso("b"));
+  assert.equal(f.linha(resultado("b", "Erro: desligada", true))[0].anotei, undefined);
+});
+
+test("argumentos com ferramentas troca a lista de tools", () => {
+  const a = argumentos({ sessao: "s", primeira: true, settings: {}, ferramentas: TOOLS_ROTINA });
+  assert.equal(TOOLS_ROTINA, "Bash,Read,Glob,Grep,Skill,ToolSearch");
+  assert.equal(a[a.indexOf("--tools") + 1], "Bash,Read,Glob,Grep,Skill,ToolSearch");
+  assert.equal(a.filter((x) => x === "--tools").length, 1);
+  assert.ok(a.includes("--restricted"));
+  assert.ok(a.includes("--strict-mcp-config") && !a.includes("--mcp-config"));
+  assert.equal(a[a.indexOf("--permission-mode") + 1], "dontAsk");
+  assert.equal(a[a.indexOf("--permission-prompts") + 1], "none");
+  // sem ferramentas, o cálculo de sempre
+  const b = argumentos({ sessao: "s", primeira: true, settings: {} });
+  assert.equal(b[b.indexOf("--tools") + 1], "Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch");
+});
+
+test("rodar repassa ferramentas ao --tools do claude", async (t) => {
+  const dir = pasta(t), registro = join(dir, "reg.jsonl");
+  await rodar(base({ cwd: dir, ferramentas: TOOLS_ROTINA, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }));
+  const reg = JSON.parse(readFileSync(registro, "utf8").trim());
+  assert.equal(reg.args[reg.args.indexOf("--tools") + 1], TOOLS_ROTINA);
 });

@@ -19,10 +19,11 @@ function ambienteComEnv(raiz, ambiente) {
 export function enviosDoMotor(raiz, { ambiente = process.env } = {}) {
   const env = ambienteComEnv(raiz, ambiente);
   return {
-    enviarAoDono: async (texto) => {
+    // `cru` (opcional): sem Markdown nem prévia de link (texto de terceiro; ops/canal/telegram.mjs).
+    enviarAoDono: async (texto, { cru = false } = {}) => {
       const cfg = configDoTelegram(env, lerPessoas(raiz));
       if (!cfg) throw new Error("Telegram não configurado");
-      await enviarTelegram(cfg, { para: "dono", texto });
+      await enviarTelegram(cfg, { para: "dono", texto, cru });
     },
     enviarAPessoa: (alvo, texto) => enviarAPessoaNoTelegram(raiz, alvo, texto, { ambiente: env }),
     enviarPeloBot: (alvo, texto) => enviarPeloBotDoAgente(raiz, alvo, texto, { ambiente: env }),

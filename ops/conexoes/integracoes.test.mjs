@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { montarConfig } from "../agente/config.mjs";
+import { PRAZO_MCP_MS, montarConfig } from "../agente/config.mjs";
 import { validarIntegracoes } from "./integracoes.mjs";
 import { arquivoIntegracoes, arquivoPessoas } from "../comum/caminhos.mjs";
 
@@ -13,9 +13,10 @@ const composio = () => ({ url: "${COMPOSIO_MCP_URL}", headers: { Authorization: 
 test('Composio Connect usa um adaptador que só expõe leituras concretas', () => {
   const i = { composio: { ...composio(), modo: 'leitura', tools: ['GMAIL_FETCH_EMAILS', 'GOOGLEDRIVE_FIND_FILE'] } };
   const cfg = montarConfig({ gustavo: { dono: true }, ana: {} }, i);
-  assert.deepEqual(cfg.mcp.servers.composio, { command: 'node', args: ['${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', COMPOSIO_MCP_URL: '${COMPOSIO_MCP_URL}', COMPOSIO_MCP_TOKEN: '${COMPOSIO_MCP_TOKEN}' } });
-  assert.ok(cfg.agents.entries.gustavo.tools.allow.includes('composio__GMAIL_FETCH_EMAILS'));
-  assert.ok(cfg.agents.entries.ana.tools.deny.includes('composio__*'));
+  assert.equal(cfg.mcp.servers.composio, undefined);
+  assert.deepEqual(cfg.mcp.servers.composio_gustavo, { command: 'node', args: ['${BRAIN_MOTOR}/ops/conexoes/composio-mcp.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', BRAIN_PESSOA: 'gustavo', BRAIN_AGENTE: 'revy', BRAIN_FALANTE: 'gustavo', COMPOSIO_MCP_URL: '${COMPOSIO_MCP_URL}', COMPOSIO_MCP_TOKEN: '${COMPOSIO_MCP_TOKEN}' }, requestTimeoutMs: PRAZO_MCP_MS });
+  assert.ok(cfg.agents.entries.gustavo.tools.allow.includes('composio_gustavo__*'));
+  assert.ok(cfg.agents.entries.ana.tools.deny.includes('composio_gustavo__*'));
   for (const tool of ['COMPOSIO_MULTI_EXECUTE_TOOL', 'COMPOSIO_REMOTE_BASH_TOOL', 'GOOGLESHEETS_EXECUTE_SQL']) assert.throws(() => montarConfig({ gustavo: { dono: true } }, { composio: { ...i.composio, tools: [tool] } }));
 });
 
@@ -80,8 +81,8 @@ test('nomes livres e modo oauth com URL literal https; segredos literais seguem 
   assert.throws(() => validarIntegracoes({ composio: oauth }));
   assert.throws(() => validarIntegracoes({ outro: { url: '${U}', headers: { Authorization: 'Bearer literal' }, tools: ['x'] } }));
   const cfg = montarConfig({ ana: { dono: true } }, { linear: oauth });
-  assert.deepEqual(cfg.mcp.servers.linear, { command: 'node', args: ['${BRAIN_MOTOR}/ops/conexoes/mcp-conexao.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', CONEXAO: 'linear' } });
-  assert.ok(cfg.agents.entries.ana.tools.allow.includes('linear__ler'));
+  assert.deepEqual(cfg.mcp.servers.linear, { command: 'node', args: ['${BRAIN_MOTOR}/ops/conexoes/mcp-conexao.mjs'], env: { BRAIN_RAIZ: '${BRAIN_WORKSPACE}', CONEXAO: 'linear' }, requestTimeoutMs: PRAZO_MCP_MS });
+  assert.ok(cfg.agents.entries.ana.tools.allow.includes('linear__*'));
 });
 
 import { ehLeituraComposio } from "./integracoes.mjs";
@@ -101,7 +102,9 @@ test('toolkits: cada tool pertence a um app; leitura e escrita do app passam, ex
   const legado = validarIntegracoes({ composio: { ...base, tools: ['GMAIL_FETCH_EMAILS'] } }).composio;
   assert.deepEqual(legado.toolkits, { gmail: ['GMAIL_FETCH_EMAILS'] });
   assert.deepEqual(validarIntegracoes({ composio: { ...base, toolkits: { gmail: ['GMAIL_SEND_EMAIL', 'GMAIL_FETCH_EMAILS'] } } }).composio.tools, ['GMAIL_FETCH_EMAILS', 'GMAIL_SEND_EMAIL']);
-  for (const toolkits of [{ gmail: ['GMAIL_RUN_SCRIPT'] }, { gmail: ['GOOGLEDRIVE_FIND_FILE'] }, { gmail: [] }, []]) assert.throws(() => validarIntegracoes({ composio: { ...base, toolkits } }), /inválida/);
+  for (const toolkits of [{ gmail: ['GMAIL_RUN_SCRIPT'] }, { gmail: ['GOOGLEDRIVE_FIND_FILE'] }, []]) assert.throws(() => validarIntegracoes({ composio: { ...base, toolkits } }), /inválida/);
+  // Sem tool nenhuma a Composio vale (o catálogo preenche depois): app com lista vazia some, não recusa.
+  assert.deepEqual(validarIntegracoes({ composio: { ...base, toolkits: { gmail: [] } } }).composio.tools, []);
   assert.throws(() => validarIntegracoes({ composio: { ...base, toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] }, tools: ['GMAIL_FETCH_EMAILS'] } }), /inválida/);
   assert.throws(() => validarIntegracoes({ outra: { url: '${X}', toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] }, tools: undefined } }), /inválida/);
 });
@@ -122,4 +125,9 @@ test('contas: mais de uma por app, com id e rótulo; sem a lista nada muda', () 
   ]) assert.throws(() => validarIntegracoes({ composio: { ...base, contas: ruim } }), /inválida/);
   assert.throws(() => validarIntegracoes({ composio: { url: '${X}', tools: ['GMAIL_FETCH_EMAILS'], contas } }), /inválida/); // formato sem modo leitura
   assert.throws(() => validarIntegracoes({ outra: { url: '${X}', tools: ['x'], contas } }), /inválida/);
+});
+
+test("login direto não pode se chamar composio_x", async () => {
+  const { validarIntegracoes } = await import("./integracoes.mjs");
+  assert.throws(() => validarIntegracoes({ composio_x: { login: "oauth", url: "https://x.test/mcp", tools: ["a"] } }));
 });

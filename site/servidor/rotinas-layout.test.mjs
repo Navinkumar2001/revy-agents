@@ -9,19 +9,31 @@ import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoCrons } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
-import { AGORA, CRONS_RICAS, CRONS_UMA_PESSOA, LOG_RICO, montarWorkspace } from './rotinas-fixture.mjs';
+import { filaEmMemoria } from '../../ops/rotinas/fila.mjs';
+import { AGORA, CRONS, CRONS_RICAS, CRONS_UMA_PESSOA, LOG, LOG_RICO, montarWorkspace } from './rotinas-fixture.mjs';
 
 const CHROME = encontrarChrome();
 const FOTOS = process.env.ROTINAS_FOTOS;
+const EVENTO = {
+  id: 'ev', pessoa: 'ana', nome: 'Review das PRs do repo-travado', pedido: 'Revise a PR em inglês e deixe um rascunho de review.', enviaPara: ['rotinas'],
+  gatilho: { tipo: 'github', alvo: 'prs', consulta: 'repo:AcmeLabs/repo-travado review-requested:@me', semRascunho: true, semBot: true },
+  executor: { tipo: 'claude-code', conta: 'trabalho', repo: 'AcmeLabs/repo-travado' },
+  entrega: 'review',
+};
+const LOG_EVENTO = [
+  ...LOG,
+  { quando: '2026-12-07T13:10:00.000Z', id: 'ev', pessoa: 'ana', erro: 'leitura da fonte falhou' },
+  { quando: '2026-12-07T13:20:00.000Z', id: 'ev', pessoa: 'ana', destino: 'rotinas', entregue: true },
+];
 
 // Um servidor, um Chrome, um contexto em Tóquio (hora calculada no fuso do navegador quebraria 09:00 e 07:30).
-async function abrir(t, { modulos = { rotinas: true }, largura = 1440, agora = AGORA, crons, log, rotas = {}, caminho = '/rotinas' } = {}) {
+async function abrir(t, { modulos = { rotinas: true }, largura = 1440, agora = AGORA, crons, log, rotas = {}, caminho = '/rotinas', fila = filaEmMemoria() } = {}) {
   const opcoes = { modulos };
   if (crons !== undefined) opcoes.crons = crons;
   if (log !== undefined) opcoes.log = log;
   const raiz = montarWorkspace(t, opcoes);
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
-  const s = criarServidor({ raiz, senha: 'x', agora: () => agora, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, env: {} });
+  const s = criarServidor({ raiz, fila, senha: 'x', agora: () => agora, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, env: {} });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   const url = `http://127.0.0.1:${s.address().port}`;
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
@@ -42,6 +54,13 @@ const dentroDaTela = (p, sel) => p.locator(sel).first().evaluate((n) => { const 
 const escondido = (p, sel) => p.locator(sel).evaluate((n) => getComputedStyle(n).display === 'none');
 const crons = (raiz) => JSON.parse(readFileSync(arquivoCrons(raiz), 'utf8'));
 const lerRotina = (raiz, id) => crons(raiz).find((c) => c.id === id);
+const MOD_EVENTO = { rotinas: true, rotinasEvento: true };
+const PR = { titulo: "recruiters can edit a candidate's source", url: 'https://github.com/AcmeLabs/repo-travado/pull/519', github: { slug: 'AcmeLabs/repo-travado', numero: 519, autor: 'ana' } };
+async function itemNaFila(fila, id, dados, estado, terminou, motivo = null, rotina = 'ev') {
+  await fila.registrar(rotina, [{ id, resumo: {}, ...dados }], { estado: 'fila', agora: terminou - 1000 });
+  await fila.tomar(rotina, id, terminou - 1000);
+  await fila.concluir(rotina, id, { estado, motivo, agora: terminou });
+}
 
 test('desligado: /rotinas dá 404 e o item Rotinas some do trilho e do menu do perfil', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p, url, cookie } = await abrir(t, { modulos: {}, caminho: '/mapa' });
@@ -126,6 +145,36 @@ test('a rotina que roda a cada 30 min vira uma faixa em cima, e o "Agora" só ap
   assert.ok(await y('.agora') < await y('.coluna[data-quando="hoje"] .vez[data-rotina="r4"]'));
 });
 
+// DESIGN.md: cor só para estado. A hora que ainda vai rodar hoje e a faixa do dia todo são texto comum.
+test('cor só para estado: a hora prevista de hoje e a faixa do dia todo não usam âmbar', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const { p } = await abrir(t);
+  await p.locator('#dia-todo .faixa').waitFor();
+  const cor = (loc, prop = 'color') => loc.first().evaluate((n, x) => getComputedStyle(n)[x], prop);
+  const ambar = await p.evaluate(() => [...['--amber', '--warn']].map((v) => { const s = document.createElement('span'); s.style.color = `var(${v})`; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }));
+  const comum = await cor(carta(p, 'r2', '2026-12-08').locator('.vez-hora'));
+  assert.equal(await carta(p, 'r2').getAttribute('data-estado'), 'previsto');
+  assert.equal(await cor(carta(p, 'r2').locator('.vez-hora')), comum, 'a hora de hoje tem a cor da hora dos outros dias');
+  const faixa = p.locator('#dia-todo .faixa[data-rotina="r3"]');
+  assert.ok(!ambar.includes(await cor(faixa.locator('.faixa-hora'))), 'a frequência da faixa sem âmbar');
+  const css = readFileSync(new URL('../publico/rotinas.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css.match(/\.faixa\{[^}]*\}/)[0], /--warn|--amber/, 'a faixa não puxa a cor de atenção');
+  // Na ficha também: a próxima vez e o ícone não são estado.
+  for (const sel of ['.ficha-ico', '.ficha-proxima b']) assert.doesNotMatch(css.match(new RegExp(sel.replace(/\./g, '\\.') + '\\{[^}]*\\}'))[0], /--warn|--amber/, sel);
+});
+
+test('a ficha diz o horário em palavras; o que não cabe numa frase diz "Horário personalizado" e guarda o cron na dica', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const { p } = await abrir(t, { crons: [...CRONS_RICAS, { id: 'r9', pessoa: 'ana', nome: 'Dia sim, dia não', horario: '0 8 */2 * *', pedido: 'olhar', enviaPara: [] }] });
+  await carta(p, 'r9').click();
+  await p.locator('dialog#ficha-rotina[open]').waitFor();
+  assert.equal(await p.locator('#ficha-quando').textContent(), 'Horário personalizado');
+  assert.equal(await p.locator('#ficha-quando').getAttribute('title'), '0 8 */2 * *');
+  await p.keyboard.press('Escape');
+  await carta(p, 'agenda').click();
+  await p.locator('dialog#ficha-rotina[open]').waitFor();
+  assert.equal(await p.locator('#ficha-quando').textContent(), 'Todo dia, às 07:00');
+  assert.equal(await p.locator('#ficha-quando').getAttribute('title'), null, 'sem dica quando a frase já diz tudo');
+});
+
 test('dia sem nada: "Nada programado"', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t, { crons: [{ id: 'so-sabado', pessoa: 'ana', nome: 'Só no sábado', horario: '0 8 * * 6', pedido: 'x', enviaPara: [] }] });
   await p.locator('#colunas .coluna').first().waitFor({ state: 'visible' });
@@ -200,6 +249,12 @@ test('clique no cartão abre a ficha; trocar o horário grava, manda HH:MM e mov
   await p.locator('#ficha-dias').selectOption('todos');
   await p.locator('#ficha-salvar-horario').click();
   await p.locator('#ficha-quando', { hasText: 'Todo dia, às 07:30' }).waitFor();
+  await p.locator('.toast', { hasText: 'Horário salvo. A próxima execução já segue o novo.' }).waitFor();
+  // A ficha é um diálogo modal: o aviso tem de ficar por cima dele, não atrás do fundo borrado. Fora do diálogo tudo é inerte
+  // (elementFromPoint não acha), então o teste olha a camada de cima: o contêiner do aviso é um popover aberto.
+  assert.equal(await p.locator('dialog#ficha-rotina').evaluate((d) => d.matches(':modal')), true);
+  assert.equal(await p.locator('#avisos').evaluate((c) => c.matches(':popover-open')), true, 'o aviso sobe para a camada de cima, acima da ficha');
+  assert.doesNotMatch(await p.locator('#ficha-proxima').textContent(), /Horário salvo/);
   assert.equal(lerRotina(raiz, 'r1').horario, '30 7 * * *');
   await p.waitForFunction(() => document.querySelector('.coluna[data-quando="hoje"] .vez[data-rotina="r1"] .vez-hora')?.textContent === '07:30');
   assert.equal(await carta(p, 'r1').getAttribute('data-estado'), 'sem registro');
@@ -260,6 +315,157 @@ test('erro ao salvar: a mensagem do servidor aparece e o interruptor volta', { s
   assert.equal(await p.locator('#ficha-ligada').getAttribute('aria-checked'), 'true');
 });
 
+test('evento: sem rotina de evento ou com o módulo desligado, a tela fica como hoje, sem a seção nem o título No horário', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  for (const opcoes of [
+    {},
+    { modulos: { rotinas: true, rotinasEvento: true } },
+    { crons: [...CRONS, EVENTO] },
+  ]) {
+    const { p } = await abrir(t, opcoes);
+    await p.locator('#colunas .coluna').first().waitFor({ state: 'visible' });
+    assert.equal(await escondido(p, '#eventos'), true);
+    assert.equal(await escondido(p, '#horario-t'), true);
+    assert.equal(await p.locator('#eventos-lista .faixa').count(), 0);
+    assert.equal(await escondido(p, '#semana'), false);
+    assert.equal(await semRolagem(p), true);
+  }
+});
+
+test('evento: Quando acontecer com o gatilho em palavras, o interruptor e as últimas execuções, sem controle de horário', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const fila = filaEmMemoria();
+  await fila.gravarFonte('ev', { consultada: AGORA - 2 * 60000 });
+  await itemNaFila(fila, 'AcmeLabs/repo-travado#519', PR, 'feito', Date.parse('2026-12-07T13:20:00.000Z'));
+  const { p, raiz } = await abrir(t, { modulos: MOD_EVENTO, crons: [...CRONS, EVENTO], log: LOG_EVENTO, fila });
+  const faixa = p.locator('#eventos .faixa[data-evento]');
+  await faixa.waitFor({ state: 'visible' });
+  assert.equal(await escondido(p, '#eventos'), false);
+  assert.equal(await p.locator('#eventos-t').textContent(), 'Quando acontecer');
+  assert.equal(await escondido(p, '#horario-t'), false);
+  assert.equal(await p.locator('#horario-t').textContent(), 'No horário');
+  const ordem = await p.evaluate(() => {
+    const a = document.getElementById('eventos'), b = document.getElementById('colunas');
+    return Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  assert.equal(ordem, true, 'a seção de eventos fica acima da semana');
+  assert.equal(await faixa.getAttribute('data-rotina'), 'ev');
+  assert.equal(await faixa.locator('.faixa-hora').textContent(), 'A cada 5 min');
+  assert.equal(await faixa.locator('.faixa-nome').textContent(), 'Review das PRs do repo-travado');
+  assert.equal(await faixa.locator('.faixa-dias').textContent(), 'Quando pedirem seu review numa PR de AcmeLabs/repo-travado (sem rascunho e sem bot)');
+  assert.equal(await faixa.locator('.faixa-ultima').textContent(), 'Em dia');
+  assert.equal(await semRolagem(p), true);
+
+  await faixa.click();
+  await p.locator('dialog#ficha-rotina[open]').waitFor();
+  assert.equal(await p.locator('#ficha-liga-rotulo').textContent(), 'Vigiar');
+  assert.equal(await p.locator('#ficha-ligada').getAttribute('aria-checked'), 'true');
+  assert.equal(await p.locator('#ficha-quem').textContent(), 'Rotina por evento · Claude Code, conta trabalho, repo AcmeLabs/repo-travado');
+  assert.equal(await p.locator('#ficha-quando').textContent(), 'Quando pedirem seu review numa PR de AcmeLabs/repo-travado (sem rascunho e sem bot)');
+  assert.equal(await p.locator('#ficha-proxima').textContent(), 'Olhou há 2 min.');
+  assert.equal(await escondido(p, '#ficha-horario'), true);
+  assert.equal(await p.locator('#ficha-so-conversa').isVisible(), true);
+  await p.locator('#ficha-faz .pedido').waitFor();
+  assert.equal(await p.locator('#ficha-faz .pedido').textContent(), EVENTO.pedido);
+  assert.deepEqual(await p.locator('#ficha-canal li').allTextContents(), ['Telegram · tópico Rotinas']);
+  const ultimas = p.locator('#ficha-ultimas li');
+  assert.equal(await ultimas.count(), 2);
+  assert.equal(await ultimas.nth(0).getAttribute('data-estado'), 'entregue');
+  assert.equal(await ultimas.nth(0).locator('span').textContent(), "#519 recruiters can edit a candidate's source: review enviado");
+  assert.equal(await ultimas.nth(0).locator('time').textContent(), 'hoje 10:20');
+  const link = ultimas.nth(0).locator('.item-acoes a');
+  assert.equal(await link.textContent(), 'Abrir no GitHub');
+  assert.equal(await link.getAttribute('href'), 'https://github.com/AcmeLabs/repo-travado/pull/519');
+  assert.equal(await link.getAttribute('target'), '_blank');
+  assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+  assert.equal(await ultimas.nth(1).getAttribute('data-estado'), 'falha');
+  assert.equal(await ultimas.nth(1).locator('span').textContent(), 'Falhou: leitura da fonte falhou');
+  assert.equal(await ultimas.nth(1).locator('time').textContent(), 'hoje 10:10');
+
+  await p.locator('#ficha-ligada').click();
+  await p.waitForFunction(() => document.querySelector('#eventos .faixa[data-evento]')?.dataset.ligada === 'false');
+  assert.equal(lerRotina(raiz, 'ev').ligada, false);
+  assert.equal(await p.locator('#ficha-ligada').getAttribute('aria-checked'), 'false');
+  assert.match(await p.locator('#ficha-liga-texto').textContent(), /^Desligada\./);
+  assert.equal(await p.locator('#ficha-proxima').textContent(), 'Parada: não está olhando.');
+  assert.equal(await p.locator('#eventos .faixa[data-evento] .faixa-hora').textContent(), 'Parada');
+  assert.equal(await p.locator('#eventos .faixa[data-evento] .faixa-ultima').textContent(), 'Desligada');
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('dialog#ficha-rotina').evaluate((d) => d.open), false);
+  assert.equal(await p.evaluate(() => document.activeElement?.matches('#eventos .faixa[data-evento]')), true);
+});
+
+test('evento: a última execução que falhou deixa a faixa rubra com a frase de ultimaFrase, e não "Em dia"', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const fila = filaEmMemoria();
+  await itemNaFila(fila, 'AcmeLabs/repo-travado#530', { ...PR, github: { ...PR.github, numero: 530 }, url: 'https://github.com/AcmeLabs/repo-travado/pull/530' }, 'falhou', Date.parse('2026-12-07T13:30:00.000Z'), 'entrega falhou');
+  const { p } = await abrir(t, { modulos: MOD_EVENTO, crons: [...CRONS, EVENTO], log: [], fila });
+  const ult = p.locator('#eventos .faixa[data-evento] .faixa-ultima');
+  await ult.waitFor({ state: 'visible' });
+  assert.equal(await ult.getAttribute('data-estado'), 'falha');
+  assert.equal(await ult.textContent(), 'Falhou hoje às 10:30');
+});
+
+test('evento: só rotinas de evento escondem "No horário" e as colunas vazias', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const { p } = await abrir(t, { modulos: MOD_EVENTO, crons: [EVENTO], log: [] });
+  await p.locator('#eventos .faixa[data-evento]').waitFor({ state: 'visible' });
+  assert.equal(await escondido(p, '#horario-t'), true);
+  assert.equal(await escondido(p, '#colunas'), true);
+  assert.equal(await escondido(p, '.dias-nav'), true);
+  assert.equal(await escondido(p, '#dia-todo'), true);
+  assert.equal(await escondido(p, '#semana'), false);
+  assert.equal(await semRolagem(p), true);
+});
+
+test('evento: título da PR vira texto (nunca HTML) e só URL do GitHub vira link', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const fila = filaEmMemoria();
+  const titulo = 'PR <img src=x onerror=alert(1)>';
+  await itemNaFila(fila, 'a/b#1', { titulo, url: 'https://github.com/a/b/pull/1', github: { slug: 'a/b', numero: 1 } }, 'feito', Date.parse('2026-12-07T13:20:00.000Z'));
+  await itemNaFila(fila, 'a/b#2', { titulo: 'sem link', url: 'https://evil.example/pr/2', github: { slug: 'a/b', numero: 2 } }, 'feito', Date.parse('2026-12-07T13:10:00.000Z'));
+  const { p } = await abrir(t, { modulos: MOD_EVENTO, crons: [EVENTO], log: [], fila });
+  await p.locator('#eventos .faixa[data-evento]').click();
+  await p.locator('dialog#ficha-rotina[open]').waitFor();
+  await p.locator('#ficha-ultimas li').nth(1).waitFor();
+  assert.equal(await p.locator('#ficha-ultimas .item-acoes a').count(), 1);
+  const link = p.locator('#ficha-ultimas .item-acoes a').first();
+  assert.equal(await link.textContent(), 'Abrir no GitHub');
+  assert.equal(await link.getAttribute('href'), 'https://github.com/a/b/pull/1');
+  assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+  assert.equal(await link.getAttribute('target'), '_blank');
+  assert.equal(await p.locator('#ficha-ultimas img').count(), 0);
+  assert.equal(await p.locator('#ficha-ultimas li').nth(0).locator('span').textContent(), `#1 ${titulo}: review enviado`);
+  assert.equal(await p.locator('#ficha-ultimas li').nth(1).locator('.item-acoes').count(), 0);
+});
+
+test('evento sem última execução: ficha diz Ainda não disparou.; a ficha de horário continua com o rótulo de horário', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const { p } = await abrir(t, { modulos: MOD_EVENTO, crons: [...CRONS, { ...EVENTO, id: 'ev2', nome: 'Evento novo', enviaPara: [] }], log: [] });
+  await p.locator('#eventos .faixa[data-rotina="ev2"]').waitFor({ state: 'visible' });
+  await p.locator('#eventos .faixa[data-rotina="ev2"]').click();
+  await p.locator('dialog#ficha-rotina[open]').waitFor();
+  assert.equal(await p.locator('#ficha-proxima').textContent(), 'Ainda não olhou.');
+  assert.equal(await p.locator('#ficha-ultimas li').textContent(), 'Ainda não disparou.');
+  await p.locator('#ficha-canal li', { hasText: 'Telegram · privado do dono' }).waitFor();
+  assert.deepEqual(await p.locator('#ficha-canal li').allTextContents(), ['Telegram · privado do dono']);
+  await p.keyboard.press('Escape');
+  await carta(p, 'r1').click();
+  await p.locator('dialog#ficha-rotina[open]').waitFor();
+  assert.equal(await p.locator('#ficha-liga-rotulo').textContent(), 'Rodar no horário');
+  assert.equal(await p.locator('#ficha-conversa').textContent(), 'Mudar o pedido ou quem recebe pela conversa');
+  assert.equal(await escondido(p, '#ficha-horario'), false);
+});
+
+test('390 px: faixa de evento com gatilho longo mantém a hora numa linha e o gatilho sem cruzar o nome', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const { p } = await abrir(t, { largura: 390, modulos: MOD_EVENTO, crons: [...CRONS, EVENTO], log: LOG_EVENTO });
+  await p.locator('#eventos .faixa[data-evento]').waitFor({ state: 'visible' });
+  const c = await p.evaluate(() => {
+    const f = document.querySelector('#eventos .faixa[data-evento]');
+    const caixa = (s) => { const b = f.querySelector(s).getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom, h: b.height }; };
+    const hora = f.querySelector('.faixa-hora');
+    return { hora: caixa('.faixa-hora'), nome: caixa('.faixa-nome'), dias: caixa('.faixa-dias'), fonte: parseFloat(getComputedStyle(hora).fontSize) };
+  });
+  assert.ok(c.hora.h <= c.fonte * 2, 'a hora ocupa uma linha só: ' + JSON.stringify(c.hora));
+  const cruza = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+  assert.equal(cruza(c.dias, c.nome), false, JSON.stringify(c));
+  assert.equal(await semRolagem(p), true);
+});
+
 test('390 px: um dia por vez, uma tira com os 5 dias, sem rolagem lateral, e a ficha como folha de baixo', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const { p } = await abrir(t, { largura: 390 });
   await p.locator('#colunas .coluna[data-escolhido]').waitFor({ state: 'visible' });
@@ -317,6 +523,16 @@ test('vazio e erro de leitura', { skip: !CHROME, timeout: 60000 }, async (t) => 
   const b = await abrir(t, { rotas: { '**/api/rotinas': { status: 500, contentType: 'application/json', body: '{"erro":"x"}' } } });
   await b.p.locator('#rotinas-erro').waitFor({ state: 'visible' });
   assert.equal(await b.p.locator('#rotinas-erro').getAttribute('role'), 'alert');
+  // A frase é nossa; o detalhe do servidor fica pequeno e cinza, não em vermelho como se fosse o recado.
+  assert.equal(await b.p.locator('#rotinas-erro strong').textContent(), 'Não consegui ler as rotinas agora.');
+  assert.equal(await b.p.locator('#rotinas-erro button').textContent(), 'Tentar de novo');
+  const detalhe = await b.p.locator('#rotinas-erro-texto').evaluate((n) => {
+    const cor = (v) => { const s = document.createElement('span'); s.style.color = v; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; };
+    const st = getComputedStyle(n);
+    return { cor: st.color, cinza: cor('var(--muted)'), tamanho: parseFloat(st.fontSize), frase: parseFloat(getComputedStyle(n.previousElementSibling).fontSize) };
+  });
+  assert.equal(detalhe.cor, detalhe.cinza, 'detalhe em cinza');
+  assert.ok(detalhe.tamanho < detalhe.frase, `detalhe menor que a frase (${detalhe.tamanho} < ${detalhe.frase})`);
   assert.equal(await escondido(b.p, '#semana'), true);
 });
 

@@ -24,7 +24,7 @@
 </header>
 <p id="erro" class="aviso erro" role="alert" hidden></p>
 
-<form id="novo" class="novo-form" hidden>
+<form id="novo" class="novo-form" novalidate hidden>
 <h2>Quem vai usar o agente?</h2>
 <div class="novo-campos">
 <label>Nome<input id="novo-nome" maxlength="60" autocomplete="off" placeholder="Como a pessoa é chamada" required></label>
@@ -34,7 +34,9 @@
 <div class="botoes"><button class="primary-button" type="submit">Adicionar</button><button id="novo-cancelar" class="text-button" type="button">Cancelar</button></div>
 </form>
 
-<div class="corpo">
+<div class="corpo carrega" aria-busy="true">
+<div class="osso-tela" aria-hidden="true"><div class="osso-linha"><span class="osso osso-av"></span><div><span class="osso osso-texto curto"></span><span class="osso osso-texto"></span></div></div><div class="osso-linha"><span class="osso osso-av"></span><div><span class="osso osso-texto curto"></span><span class="osso osso-texto"></span></div></div><div class="osso-linha"><span class="osso osso-av"></span><div><span class="osso osso-texto curto"></span><span class="osso osso-texto"></span></div></div></div>
+<div class="osso-tela osso-pilha" aria-hidden="true"><div class="osso-linha"><span class="osso osso-av"></span><div><span class="osso osso-texto curto"></span><span class="osso osso-texto"></span></div></div><span class="osso osso-titulo"></span><span class="osso osso-campo"></span><span class="osso osso-titulo"></span><span class="osso osso-campo"></span></div>
 <nav class="elenco" aria-label="Pessoas cadastradas"><ul id="elenco"></ul></nav>
 <section id="ficha" class="ficha" tabindex="-1" aria-labelledby="ficha-nome" hidden>
 <div class="ficha-topo">
@@ -51,6 +53,8 @@
 <button type="button" class="papel" role="radio" data-papel="dono" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 4.5 4L12 5l4.5 7L21 8l-2 11H5Z"/></svg><b>Dono</b><span>Vê tudo e aprova</span></button>
 <button type="button" class="papel" role="radio" data-papel="colaborador" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><b>Colaborador</b><span>Usa o que você liberar</span></button>
 </div>
+<!-- Mesmo texto da opção "Colaborador" dos papéis acima: mudou lá, muda aqui. -->
+<p id="papel-texto" class="papel-texto" hidden><b>Colaborador</b><span>Usa o que você liberar</span></p>
 <label class="chave" id="chave-dev"><input type="checkbox" id="desenvolvedor" role="switch" aria-describedby="dev-explica"><span class="chave-trilho" aria-hidden="true"></span><span><b>Pode aprovar automações</b><span id="dev-explica">Algumas skills rodam um pequeno programa no computador do escritório, como a que fecha o mês. Antes de valer, alguém da área de tecnologia confere e aprova. Ligue só para essa pessoa; para o resto da equipe, deixe desligado.</span></span></label>
 <label class="chave" id="chave-agir" hidden><input type="checkbox" id="agir-sem-aprovacao" role="switch" aria-describedby="agir-explica"><span class="chave-trilho" aria-hidden="true"></span><span><b>Pode agir sem aprovação</b><span id="agir-explica">O que ela pedir para enviar ou mudar sai sem o seu cartão: ela mesma confirma, como você faz. Vale também para os scripts que rodam um programa no computador do escritório.</span></span></label>
 </section>
@@ -80,7 +84,6 @@
 <span id="salvar-nota" role="status">Mudanças não salvas</span>
 <div class="barra-botoes"><button id="descartar" class="text-button" type="button">Descartar</button><button id="salvar" class="primary-button" type="button">Salvar</button></div>
 </div>
-<p id="salvo" class="salvo" role="status"></p>
 
 <section class="bloco" id="sozinha" aria-labelledby="sozinha-titulo" hidden>
 <div class="bloco-cabeca"><h3 id="sozinha-titulo">Confirmou sem você</h3><button id="sozinha-atualizar" class="text-button" type="button">Atualizar</button></div>

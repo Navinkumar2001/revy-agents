@@ -10,6 +10,7 @@ import { raizDoMotor } from "../comum/raizes.mjs";
 export const SKILLS_DO_MOTOR = Object.freeze({
   anotar: { quando: '"anota", "não esquece"' },
   "captura-aprendizado": { quando: '"deu errado, faz assim": correção de skill' },
+  lembretes: { quando: '"me lembra amanhã às 8h": lembrete com hora' },
   "gerar-arquivo": { quando: '"faz um PDF disso", "me manda em planilha"' },
   lint: { quando: "saúde da pasta" },
   entrevista: { quando: '"quero ensinar uma tarefa"', modulo: "entrevista" },

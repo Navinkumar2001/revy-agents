@@ -13,18 +13,22 @@ import { podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../op
 import { CLAUDE_CODE } from "../../ops/agente/modelo.mjs";
 import { lerContas } from "../../ops/claude-code/contas.mjs";
 import { discordanciasAbertas } from "../../ops/esteira/esteira.mjs";
+import { MAX_ANEXOS, NOME_GERADO } from "./anexos.mjs";
+import { localizarArquivo } from "./arquivos.mjs";
 import { MAX_DESIGN, lerQa, lerReview } from "../../ops/esteira/etapas.mjs";
+import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
 
 export const ROTAS_POST_ESTEIRA = Object.freeze([
-  "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/aprovar", "/api/esteira/mudar",
+  "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/decidir", "/api/esteira/retomar",
-  "/api/esteira/comentario",
+  "/api/esteira/comentario", "/api/esteira/nivel",
 ]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ORDEM = ["grill", "produto", "design", "aprovacao", "dev", "qa", "review", "pr"];
 const SEMPRE = new Set(["aprovacao", "pr"]);
 const MAX_AVISOS = 5;
+const MAX_ANDAMENTO = 60;
 // Só imagem, nome simples, sem barra nem "..": o que a rota de prints serve de dentro de prints/ do card.
 const NOME_DO_PRINT = /^[A-Za-z0-9_][\w.-]{0,79}\.(png|jpe?g|webp)$/i;
 const TIPO_DO_PRINT = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
@@ -34,28 +38,44 @@ const SEM_TELA = "Este card não tem tela.";
 // Perguntas do card sem resposta gravada, na ordem em que foram feitas. Vale também depois de um restart (vem do diário).
 function perguntasAbertas(lidos) {
   const respondidas = new Set(lidos.filter((e) => e.tipo === "resposta").map((e) => e.dados?.id));
-  return lidos.filter((e) => e.tipo === "pergunta" && !respondidas.has(e.dados?.id)).map((e) => ({ id: e.dados?.id, perguntas: e.dados?.perguntas ?? [] }));
+  return lidos.filter((e) => e.tipo === "pergunta" && !respondidas.has(e.dados?.id))
+    .map((e) => ({ id: e.dados?.id, perguntas: e.dados?.perguntas ?? [], ...(e.dados?.expiraEm && { expiraEm: e.dados.expiraEm }) }));
 }
 
+// Com o card rodando sozinho (`fazendo`), só vale a pergunta da rodada atual: a de uma rodada que acabou não tem mais quem a ouça.
 async function perguntaDo(banco, card) {
-  if (card.estado !== "grill") return null;
-  return perguntasAbertas(await eventos(banco, card.numero)).at(-1) ?? null;
+  if (card.estado !== "grill" && card.estado !== "fazendo") return null;
+  const lidos = await eventos(banco, card.numero);
+  return perguntasAbertas(card.estado === "grill" ? lidos : lidos.slice(lidos.findLastIndex((e) => e.tipo === "etapa") + 1)).at(-1) ?? null;
 }
 
-function etapasDoCard(card, esteira) {
+// A soma dos eventos `gasto` (um por processo `claude`): { ms, entrada, cacheLido, cacheEscrito, saida }, ou null sem nenhum com número.
+const CAMPOS_DO_GASTO = ["ms", "entrada", "cacheLido", "cacheEscrito", "saida"];
+function somaDoGasto(lista) {
+  const numero = (v) => Number.isFinite(v) && v >= 0;
+  const validos = lista.filter((d) => d && typeof d === "object" && CAMPOS_DO_GASTO.some((c) => numero(d[c])));
+  if (!validos.length) return null;
+  return Object.fromEntries(CAMPOS_DO_GASTO.map((c) => [c, validos.reduce((s, d) => s + (numero(d[c]) ? d[c] : 0), 0)]));
+}
+
+// `gastos`: os dados dos eventos gasto; cada etapa leva o `ms` somado dos processos dela, quando há.
+function etapasDoCard(card, esteira, gastos = []) {
   const ligadas = esteira?.etapas ?? {};
-  const enxuto = card.tamanho === "pequeno" || card.tipo === "refactor";
+  const curto = enxuto(card), rapida = nivelDo(card) === "rapida";
   const atual = ORDEM.indexOf(card.etapa);
   const terminou = card.estado === "feito" || card.estado === "pr-pronta";
   return ORDEM.map((etapa, i) => {
     let estado;
     if (!SEMPRE.has(etapa) && ligadas[etapa] !== true) estado = "pulada";
-    else if (enxuto && (etapa === "produto" || etapa === "design")) estado = "pulada";
+    // A etapa em que o card está aparece mesmo que o nível trocado no meio dela a pule.
+    else if (i !== atual && curto && (etapa === "produto" || etapa === "design")) estado = "pulada";
+    else if (i !== atual && rapida && (etapa === "aprovacao" || etapa === "qa")) estado = "pulada";
     else if (etapa === "design" && card.tela === false) estado = "pulada";
     else if (terminou) estado = "feita";
     else if (i === atual) estado = "agora";
     else estado = atual >= 0 && i < atual ? "feita" : "falta";
-    return { etapa, estado };
+    const ms = somaDoGasto(gastos.filter((g) => g?.etapa === etapa && Number.isFinite(g.ms)))?.ms;
+    return { etapa, estado, ...(ms !== undefined && { ms }) };
   });
 }
 
@@ -94,15 +114,23 @@ export function tiqueSeLigado(esteira, raiz) {
 }
 
 export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = process.env }) {
+  // Anexos do painel (já salvos por /api/arquivos/enviar): só nome que o servidor gerou, na área de quem pede. A esteira recebe caminhos.
+  const comAnexos = (pessoa, nomes) => {
+    if (nomes === undefined || nomes === null) return {};
+    if (!Array.isArray(nomes) || nomes.length > MAX_ANEXOS || nomes.some((n) => typeof n !== "string" || !NOME_GERADO.test(n))) throw erro(400, "Anexos inválidos.");
+    const anexos = [...new Set(nomes)].map((n) => localizarArquivo(raiz, pessoa, n));
+    if (anexos.some((a) => !a)) throw erro(400, "Anexos inválidos.");
+    return anexos.length ? { anexos: anexos.map((a) => a.caminho) } : {};
+  };
   // Comentários de terceiros esperando o Atender ou o Ignorar. Só a PR pronta os recebe; a esteira falsa dos testes pode devolver outra coisa.
   const pendentesDe = async (numero) => { const l = await esteira.comentariosPendentes(numero); return Array.isArray(l) ? l : []; };
   const resumo = async (c) => {
-    const pergunta = c.estado === "grill" ? await perguntaDo(banco, c) : null;
+    const pergunta = await perguntaDo(banco, c);
     const comentarios = c.estado === "pr-pronta" ? await pendentesDe(c.numero) : [];
     return {
       numero: c.numero, titulo: c.titulo, repo: c.repo, projeto: c.projeto ?? null, modelo: c.modelo ?? null, modeloNome: nomeDoModeloDoCard(c.modelo), esforco: c.esforco ?? null, estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
-      motivo: c.motivo, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado,
-      esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || pergunta !== null || comentarios.length > 0,
+      motivo: c.motivo, retomarEm: c.retomarEm ?? null, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado,
+      esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || c.estado === "conferir" || pergunta !== null || comentarios.length > 0,
     };
   };
 
@@ -122,24 +150,44 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
     const caminho = join(pastaEsteira(raiz), String(c.numero));
     const pasta = !c.limpoEm && existsSync(caminho) ? caminho : null;
     const qa = pasta ? lerArquivo(pasta, "qa.md") : "", review = pasta ? lerArquivo(pasta, "review.md") : "";
+    const prints = pasta ? listarPrints(pasta) : [];
     const todos = await eventos(banco, c.numero);
     const abertas = c.estado === "travou" ? discordanciasAbertas(todos) : [];
     const avisos = todos.filter((e) => e.tipo === "aviso" && typeof e.dados?.texto === "string").slice(-MAX_AVISOS).reverse();
     const segredos = avisos.length ? segredosPadrao() : [];
+    const andamento = todos.filter((e) => e.tipo === "andamento" && typeof e.dados?.texto === "string").slice(-MAX_ANDAMENTO);
+    const fase = c.estado === "cancelado" ? null : esteira.fase?.(c.numero);
+    const gastos = todos.filter((e) => e.tipo === "gasto").map((e) => e.dados);
+    // Quando cada relatório saiu: a tela o põe ali na conversa, e o que veio depois fica embaixo dele. A rodada é quantas vezes
+    // a etapa fechou: a tela guarda por rodada se o bloco estava aberto, e a rodada nova com falha abre sozinha.
+    const fechos = (etapa) => todos.filter((e) => e.tipo === etapa || (e.tipo === "volta" && e.dados?.origem === etapa));
+    const saiuEm = (etapa) => fechos(etapa).at(-1)?.quando ?? null;
     return {
       card: await resumo(c),
-      etapas: etapasDoCard(c, bloco),
+      etapas: etapasDoCard(c, bloco, gastos),
       // design: só se há tela; o HTML vai pela rota de design, nunca no JSON. designVersao (só com tela): o mtime do
       // design.html em ms, que muda quando o Design reescreve; a tela do pacote troca o iframe por ele.
       arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec: pasta ? lerArquivo(pasta, "spec.md") : "", qa, review, ...comTela(pasta && designDoCard(raiz, c.numero)) },
       // Os mesmos arquivos já lidos pelo motor (lerQa/lerReview), para a tela não reler o texto.
-      criterios: qa ? lerQa(qa).criterios : [],
+      // Os prints de cada critério são os que existem (um nome com * vale pelos que casam com ele).
+      criterios: qa ? lerQa(qa, { prints }).criterios : [],
       achados: review ? lerReview(review).achados : [],
-      prints: pasta ? listarPrints(pasta) : [],
+      prints,
+      // Se o QA e o Review já barraram o card alguma vez (evento barrou); null quando a etapa nunca fechou.
+      barrou: Object.fromEntries(["qa", "review"].map((et) => { const l = todos.filter((e) => e.tipo === "barrou" && e.dados?.etapa === et); return [et, l.length ? l.some((e) => e.dados.barrou === true) : null]; })),
+      relatorios: { qa: saiuEm("qa"), review: saiuEm("review"), rodadaQa: fechos("qa").length, rodadaReview: fechos("review").length },
       discordancias: abertas.map((a) => ({ achado: a.achado, motivo: a.motivo ?? "", local: a.local ?? "", texto: a.texto ?? "" })),
       // Os últimos avisos do card (empate de projeto, conta, skill faltando, sem testes...), do mais novo ao mais velho.
       // Mascarados: um aviso pode trazer a mensagem de erro de um push (publicar no brain), com token na URL.
       avisos: avisos.map((e) => ({ texto: mascarar(e.dados.texto, segredos), em: e.quando })),
+      // As linhas do servidor, da mais velha à mais nova, e o que ele faz agora (`desde` em ms), entre um processo e outro.
+      andamento: andamento.map((e) => ({ id: e.id, texto: e.dados.texto, quando: e.quando, ...(e.dados.link && { link: e.dados.link }) })),
+      fase: typeof fase?.texto === "string" ? fase : null,
+      // Com a PR abrindo a esteira já recusa a troca.
+      nivel: nivelDo(c),
+      podeTrocarNivel: podeTrocarNivel(c) && fase?.nome !== "pr",
+      // Tokens e tempo de trabalho do card inteiro, somados dos processos (eventos gasto); null sem dado.
+      gasto: somaDoGasto(gastos),
       podeRetomar: c.estado === "travou" && abertas.length === 0,
       perguntaAberta: await perguntaDo(banco, c),
       comentarios: await pendentesDe(c.numero),
@@ -149,8 +197,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
 
   async function esperando() {
     const itens = [];
-    for (const c of await listarCards(banco, { estados: ["grill", "spec-para-aprovar", "travou", "pr-pronta"] })) {
-      const tipo = c.estado === "spec-para-aprovar" ? "aprovar" : c.estado === "travou" ? "travou"
+    for (const c of await listarCards(banco, { estados: ["grill", "fazendo", "spec-para-aprovar", "travou", "pr-pronta", "conferir"] })) {
+      const tipo = c.estado === "spec-para-aprovar" ? "aprovar" : c.estado === "travou" ? "travou" : c.estado === "conferir" ? "conferir"
         : c.estado === "pr-pronta" ? ((await pendentesDe(c.numero)).length ? "comentario" : null)
         : (await perguntaDo(banco, c)) ? "pergunta" : null;
       if (!tipo) continue;
@@ -188,6 +236,17 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       } catch { throw erro(404, "Imagem não encontrada."); }
       return { tipo: TIPO_DO_PRINT[nome.split(".").pop().toLowerCase()], dados };
     },
+    // Os dados da página /card/<n>/prints. Sem mkdir (um GET não cria pasta). Card limpo (7 dias depois do fim): sem pasta, `limpo`.
+    async prints(numero) {
+      const n = String(numero);
+      if (!/^[1-9]\d{0,8}$/.test(n)) throw erro(404, "Card não encontrado.");
+      const c = await lerCard(banco, Number(n));
+      if (!c) throw erro(404, "Card não encontrado.");
+      const caminho = join(pastaEsteira(raiz), n), pasta = !c.limpoEm && existsSync(caminho) ? caminho : null;
+      const qa = pasta ? lerArquivo(pasta, "qa.md") : "";
+      const prints = pasta ? listarPrints(pasta) : [];
+      return { numero: c.numero, titulo: c.titulo, criterios: qa ? lerQa(qa, { prints }).criterios : [], prints, limpo: Boolean(c.limpoEm) };
+    },
     // GET /api/esteira/design: o design.html do card (Buffer) ou 404. Card limpo não tem tela, mesmo com o arquivo lá.
     async design(consulta) {
       const n = consulta.get("numero") ?? "";
@@ -218,10 +277,24 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
     },
     async escrever(caminho, d, { dono }) {
       switch (caminho) {
-        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null }) };
-        case "/api/esteira/responder": return esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas });
-        case "/api/esteira/mensagem": return esteira.mensagem({ numero: d.numero, texto: d.texto, agora: d.agora === true });
-        case "/api/esteira/aprovar": return { card: await esteira.aprovar(d.numero) };
+        case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...comAnexos(dono, d.anexos) }) };
+        case "/api/esteira/responder": {
+          const r = await esteira.responder({ numero: d.numero, id: d.id, respostas: d.respostas, ...comAnexos(dono, d.anexos) });
+          if (r?.reaberta) tiqueSeLigado(esteira, raiz); // resposta que chegou depois do prazo e virou mensagem
+          return r;
+        }
+        case "/api/esteira/mensagem": {
+          const r = await esteira.mensagem({ numero: d.numero, texto: d.texto, agora: d.agora === true, ...comAnexos(dono, d.anexos) });
+          if (r?.reaberta) tiqueSeLigado(esteira, raiz); // o card parado voltou à fila: começa já, sem esperar o relógio
+          return r;
+        }
+        case "/api/esteira/na-frente": return esteira.passarNaFrente(d.numero);
+        case "/api/esteira/aprovar": {
+          const card = await esteira.aprovar(d.numero);
+          // Não espera o relógio (até 1 min): o tique começa já, em segundo plano. Ele nunca rejeita.
+          tiqueSeLigado(esteira, raiz);
+          return { card };
+        }
         case "/api/esteira/mudar": {
           const etapa = d.etapa === undefined ? "produto" : d.etapa;
           if (etapa !== "produto" && etapa !== "design") throw erro(400, "Etapa inválida.");
@@ -229,7 +302,14 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
         }
         case "/api/esteira/cancelar": return { card: await esteira.cancelar(d.numero) };
         case "/api/esteira/main": {
-          try { return { card: await esteira.mandarNaMain(d.numero) }; } catch (e) { return como409(e); }
+          try {
+            const card = await esteira.mandarNaMain(d.numero);
+            if (card?.estado === "na-fila") tiqueSeLigado(esteira, raiz); // conflito com a main: o agente já foi arrumar
+            return { card };
+          } catch (e) { return como409(e); }
+        }
+        case "/api/esteira/conferido": {
+          try { return { card: await esteira.conferido(d.numero) }; } catch (e) { return como409(e); }
         }
         case "/api/esteira/decidir": {
           if (d.decisao !== "manter" && d.decisao !== "descartar") throw erro(400, "Decisão inválida.");
@@ -240,6 +320,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
           const decidir = d.acao === "atender" ? esteira.atenderComentario : esteira.ignorarComentario;
           try { return { card: await decidir({ numero: d.numero, id: d.id }) }; } catch (e) { return como409(e); }
         }
+        case "/api/esteira/nivel": return { card: await esteira.trocarNivel({ numero: d.numero, nivel: d.nivel }) };
         case "/api/esteira/retomar": return { card: await esteira.retomar({ numero: d.numero, texto: d.texto }) };
         default: return undefined;
       }

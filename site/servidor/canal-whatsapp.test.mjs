@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lerErros } from '../../ops/comum/erros.mjs';
@@ -27,7 +27,7 @@ const recusa = (mensagem) => Object.assign(new Error(mensagem), { tipo: 'pedido'
 
 async function subir(t, respostas = {}, { relogio = () => Date.now() } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'whatsapp-')); t.after(() => rm(raiz, { recursive: true, force: true }));
-  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true, numero: '+5551900000001' } })); await writeFile(join(raiz, '.env'), ''); await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { whatsapp: true } }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true, numero: '+5551933330000' } })); await writeFile(join(raiz, '.env'), ''); await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { whatsapp: true } }));
   const chamadas = [];
   const padrao = { 'channels.status': DESLIGADO, 'web.login.start': { qrDataUrl: QR, message: 'Scan this QR in WhatsApp → Linked Devices.', sessionKey: CHAVE }, 'web.login.wait': { connected: true, message: '✅ Linked! WhatsApp is ready.' }, 'channels.logout': { cleared: true, loggedOut: true } };
   const chamar = async (metodo, params, opcoes) => {
@@ -36,7 +36,7 @@ async function subir(t, respostas = {}, { relogio = () => Date.now() } = {}) {
     return typeof r === 'function' ? r(params, opcoes) : r;
   };
   const canalWhatsapp = criarCanalWhatsapp({ raiz, chamar, agora: relogio });
-  const s = criarServidor({ raiz, senha: 'x', agora: relogio, env: {}, canalWhatsapp }); await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+  const s = criarServidor({ raiz, senha: 'x', agora: relogio, env: {}, canalWhatsapp, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: async () => { chamadas.push({ metodo: 'regenerar' }); }, reiniciar: () => { chamadas.push({ metodo: 'reiniciar' }); return [{ nome: 'gateway', subiu: true }]; } }); await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const corpos = [];
   const entrar = async () => {
@@ -53,18 +53,20 @@ async function subir(t, respostas = {}, { relogio = () => Date.now() } = {}) {
 test('sem sessão, a página e todas as rotas do WhatsApp negam e nada chega ao agente', async t => {
   const { url, chamadas } = await subir(t);
   for (const caminho of ['/canal-whatsapp', '/canal-whatsapp.js', '/canal-whatsapp.css']) assert.equal((await fetch(url + caminho, { redirect: 'manual' })).status, 302, caminho);
-  for (const caminho of ['/api/canal-whatsapp', '/api/canal-whatsapp/qr']) assert.equal((await fetch(url + caminho, { redirect: 'manual' })).status, 401, caminho);
-  for (const caminho of ['/api/canal-whatsapp/conectar', '/api/canal-whatsapp/esperar', '/api/canal-whatsapp/desconectar']) {
+  for (const caminho of ['/api/canal-whatsapp', '/api/canal-whatsapp/qr', '/api/canal-whatsapp/andamento']) assert.equal((await fetch(url + caminho, { redirect: 'manual' })).status, 401, caminho);
+  for (const caminho of ['/api/canal-whatsapp/ligar', '/api/canal-whatsapp/conectar', '/api/canal-whatsapp/esperar', '/api/canal-whatsapp/desconectar']) {
     const r = await fetch(url + caminho, { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': 'qualquer' }, body: '{}' });
     assert.equal(r.status, 401, caminho); assert.equal(r.headers.get('cache-control'), 'no-store');
   }
   assert.equal(chamadas.length, 0);
 });
 
-test('com sessão, a página abre; rota de escrita sem CSRF, com CSRF errado, com origem errada ou por GET nega', async t => {
+test('com sessão, a página antiga redireciona para a Revy; rota de escrita sem CSRF, com CSRF errado, com origem errada ou por GET nega', async t => {
   const { url, chamadas, entrar } = await subir(t); const { cookie, csrf, post } = await entrar(); chamadas.length = 0;
-  for (const caminho of ['/canal-whatsapp', '/canal-whatsapp.js', '/canal-whatsapp.css']) assert.equal((await fetch(url + caminho, { headers: { cookie } })).status, 200, caminho);
-  for (const caminho of ['/api/canal-whatsapp/conectar', '/api/canal-whatsapp/esperar', '/api/canal-whatsapp/desconectar']) {
+  const antiga = await fetch(url + '/canal-whatsapp', { headers: { cookie }, redirect: 'manual' });
+  assert.equal(antiga.status, 302); assert.equal(antiga.headers.get('location'), '/agente?id=revy#whatsapp');
+  for (const caminho of ['/canal-whatsapp.js', '/canal-whatsapp.css']) assert.equal((await fetch(url + caminho, { headers: { cookie } })).status, 404, caminho);
+  for (const caminho of ['/api/canal-whatsapp/ligar', '/api/canal-whatsapp/conectar', '/api/canal-whatsapp/esperar', '/api/canal-whatsapp/desconectar']) {
     const semCsrf = await fetch(url + caminho, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' });
     assert.equal(semCsrf.status, 403, caminho);
     assert.equal((await post(caminho, { 'x-painel-csrf': csrf.slice(0, -1) + (csrf.endsWith('A') ? 'B' : 'A') })).res.status, 403, caminho);
@@ -123,7 +125,9 @@ test('QR que ninguém leu: continua esperando enquanto vale, depois expira e ped
 test('agente fora do ar: a tela diz para avisar quem instalou a Revy e o registro guarda só a frase fixa', async t => {
   const { raiz, corpos, entrar } = await subir(t, { 'channels.status': () => { throw fora(); }, 'web.login.start': () => { throw fora(); }, 'channels.logout': () => { throw fora(); } }); const { ler, post } = await entrar();
   const estado = (await ler('/api/canal-whatsapp')).json();
-  assert.equal(estado.estado, 'fora-do-ar'); assert.equal(estado.texto, 'O agente está fora do ar. Avise quem instalou a Revy.');
+  assert.equal(estado.estado, 'fora-do-ar'); assert.match(estado.texto, /Avise quem instalou a Revy\.$/);
+  // O título já diz "fora do ar": o corpo diz o que isso muda, sem repetir.
+  assert.doesNotMatch(estado.texto, /fora do ar/);
   assert.deepEqual(lerErros(raiz), [], 'só olhar o estado não registra erro');
   assert.deepEqual((await post('/api/canal-whatsapp/conectar')).dados, { estado: 'fora-do-ar', ...TEXTOS['fora-do-ar'] });
   assert.equal((await post('/api/canal-whatsapp/desconectar')).dados.estado, 'fora-do-ar');
@@ -213,6 +217,7 @@ test('estado: conectado mostra só o final do número; sem o canal instalado e s
   const { corpos, entrar } = await subir(t, { 'channels.status': () => estado }); const { ler } = await entrar(); corpos.length = 0;
   const ligado = (await ler('/api/canal-whatsapp')).json();
   assert.equal(ligado.estado, 'conectado'); assert.equal(ligado.texto, 'O agente está usando o número com final 0001.');
+  assert.equal(ligado.numero, '+5551933330000');
   assert.ok(!corpos.join('\n').includes('5190000')); assert.ok(!corpos.join('\n').includes('s.whatsapp.net'));
   estado = canal({ linked: true, connected: true, self: { e164: null, jid: null, lid: null } });
   assert.deepEqual((({ estado: e, titulo, texto }) => ({ estado: e, titulo, texto }))((await ler('/api/canal-whatsapp')).json()), { estado: 'conectado', ...TEXTOS.conectado });
@@ -235,10 +240,15 @@ test('conectar com o canal já ligado ou não instalado devolve o estado certo, 
 
 test('desconectar desloga o canal e encerra o fluxo aberto', async t => {
   let saida = { cleared: true, loggedOut: true };
-  const { chamadas, entrar } = await subir(t, { 'channels.logout': () => saida, 'channels.status': LIGADO }); const { ler, post } = await entrar();
+  const { raiz, chamadas, entrar } = await subir(t, { 'channels.logout': () => saida, 'channels.status': LIGADO }); const { ler, post } = await entrar();
   await post('/api/canal-whatsapp/conectar');
-  assert.deepEqual((await post('/api/canal-whatsapp/desconectar')).dados, { estado: 'desconectado', ...TEXTOS.desconectado });
+  // Desligar: desloga o chip e desliga o canal (cliente.json, config nova, gateway reiniciado), o número fica guardado.
+  assert.deepEqual((await post('/api/canal-whatsapp/desconectar')).dados, { estado: 'desligado', ...TEXTOS.desligado, commit: 'ok' });
   assert.deepEqual(chamadas.find(c => c.metodo === 'channels.logout').params, { channel: 'whatsapp' });
+  assert.deepEqual(chamadas.map(c => c.metodo).filter(m => ['regenerar', 'reiniciar'].includes(m)), ['regenerar', 'reiniciar']);
+  assert.equal(JSON.parse(readFileSync(join(raiz, 'config', 'cliente.json'), 'utf8')).modulos.whatsapp, false);
+  assert.equal(JSON.parse(readFileSync(arquivoPessoas(raiz), 'utf8')).ana.numero, '+5551933330000');
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { whatsapp: true } }));
   assert.equal((await ler('/api/canal-whatsapp/qr')).res.status, 404);
   // Se o agente diz que não limpou nada, a tela mostra o estado que ele informa, não o que o dono pediu.
   saida = { cleared: false };
@@ -265,10 +275,12 @@ test('os textos da tela não trazem termo técnico', () => {
 
 // ---- Predicado: o canal só existe com whatsappAtivo (módulo ligado e alguém com número), lido a cada pedido ----
 
-const itensDoTrilho = (html) => [...(html.match(/<nav class="trilho[\s\S]*?<\/nav>/)?.[0] ?? '').matchAll(/<a [^>]*data-s="([a-z-]+)"/g)].map((m) => m[1]);
+// Os dois itens de WhatsApp moram no menu do perfil (#eu-menu), não na barra do trilho.
+const itensDoTrilho = (html) => [...(html.match(/<div class="eu-menu[\s\S]*?<hr>/)?.[0] ?? '').matchAll(/<a [^>]*data-s="([a-z-]+)"/g)].map((m) => m[1]);
+const itemDoMenu = (html, s) => { const m = html.match(new RegExp(`<a [^>]*data-s="${s}"[^>]*>(<svg[\\s\\S]*?</svg>)([^<]*)</a>`)); return m && { icone: m[1], nome: m[2] }; };
 
 // Painel com a configuração pedida: `modulos` no cliente.json e, com `numero`, a dona com número cadastrado.
-async function subirPainel(t, { modulos, numero }) {
+async function subirPainel(t, { modulos, numero, extras = {} }) {
   const raiz = await mkdtemp(join(tmpdir(), 'canal-painel-')); t.after(() => rm(raiz, { recursive: true, force: true }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
@@ -276,49 +288,50 @@ async function subirPainel(t, { modulos, numero }) {
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const chamadas = [];
   const canalWhatsapp = criarCanalWhatsapp({ raiz, chamar: async (metodo, params) => { chamadas.push({ metodo, params }); return metodo === 'channels.status' ? DESLIGADO : { cleared: true }; } });
-  const s = criarServidor({ raiz, senha: 'x', env: {}, canalWhatsapp }); await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
+  const s = criarServidor({ raiz, senha: 'x', env: {}, canalWhatsapp, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: async () => { chamadas.push({ metodo: 'regenerar' }); }, reiniciar: () => { chamadas.push({ metodo: 'reiniciar' }); return [{ nome: 'gateway', subiu: true }]; }, ...extras }); await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const cookie = e.headers.get('set-cookie').split(';')[0];
-  const g = { get: (rota) => fetch(url + rota, { headers: { cookie } }), pedir: (metodo, rota) => fetch(url + rota, { method: metodo, headers: { cookie }, body: metodo === 'POST' ? '{}' : undefined }) };
+  const g = { get: (rota, opcoes = {}) => fetch(url + rota, { headers: { cookie }, ...opcoes }), pedir: (metodo, rota) => fetch(url + rota, { method: metodo, headers: { cookie }, body: metodo === 'POST' ? '{}' : undefined }) };
   return { g, raiz, chamadas, url, cookie };
 }
 
-test('predicado falso (desligado, ou ligado sem número): página e rotas dão 404, sem CSRF e sem chegar ao gateway', async (t) => {
+test('desligado (módulo desligado, ou ligado sem número): o estado diz "desligado" sem chamar o gateway; QR, conectar e esperar dão 404', async (t) => {
   for (const cfg of [{ modulos: {}, numero: true }, { modulos: { whatsapp: true }, numero: false }]) {
     const { g, chamadas } = await subirPainel(t, cfg);
-    for (const [m, c] of [['GET', '/canal-whatsapp'], ['GET', '/api/canal-whatsapp'], ['GET', '/api/canal-whatsapp/qr'], ['POST', '/api/canal-whatsapp/conectar'], ['POST', '/api/canal-whatsapp/esperar'], ['POST', '/api/canal-whatsapp/desconectar']]) assert.equal((await g.pedir(m, c)).status, 404, m + ' ' + c);
+    const r = await g.get('/api/canal-whatsapp'), d = await r.json();
+    assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
+    assert.deepEqual({ ...d, csrf: undefined }, { estado: 'desligado', ...TEXTOS.desligado, numero: cfg.numero ? '+5551900000001' : null, csrf: undefined });
+    assert.equal((await g.get('/api/canal-whatsapp/andamento')).status, 200);
+    for (const [m, c] of [['GET', '/api/canal-whatsapp/qr'], ['POST', '/api/canal-whatsapp/conectar'], ['POST', '/api/canal-whatsapp/esperar']]) assert.equal((await g.pedir(m, c)).status, 404, m + ' ' + c);
     assert.equal(chamadas.length, 0);
     assert.ok(!(await (await g.get('/')).text()).includes('data-s="canal-whatsapp"'));
   }
 });
 
-test('predicado verdadeiro: item Canal WhatsApp no menu do dono, depois do da prospecção', async (t) => {
-  const { g } = await subirPainel(t, { modulos: { whatsapp: true }, numero: true });
-  const html = await (await g.get('/')).text();
-  const nav = itensDoTrilho(html);
-  assert.equal(nav[nav.indexOf('whatsapp') + 1], 'canal-whatsapp');
-  assert.ok(/<a href="\/canal-whatsapp" data-s="canal-whatsapp" data-canal-whatsapp>/.test(html), 'visível, sem hidden');
-  const pagina = await g.get('/canal-whatsapp');
-  assert.equal(pagina.status, 200);
-  const corpo = await pagina.text();
-  assert.match(corpo, /<title>Canal WhatsApp · Revy<\/title>/); assert.match(corpo, /<h1>Canal WhatsApp<\/h1>/);
-  assert.match(corpo, /data-s="canal-whatsapp" aria-current="page"/);
+test('o item "WhatsApp da Revy" saiu do menu, com o canal ligado ou não; a prospecção continua; a página antiga redireciona o dono', async (t) => {
+  for (const cfg of [{ modulos: { whatsapp: true }, numero: true }, { modulos: {}, numero: false }]) {
+    const { g } = await subirPainel(t, cfg);
+    const html = await (await g.get('/')).text();
+    assert.ok(!itensDoTrilho(html).includes('canal-whatsapp')); assert.ok(!html.includes('data-canal-whatsapp'));
+    assert.equal(itemDoMenu(html, 'whatsapp').nome, 'Prospecção');
+    const antiga = await g.get('/canal-whatsapp', { redirect: 'manual' });
+    assert.equal(antiga.status, 302); assert.equal(antiga.headers.get('location'), '/agente?id=revy#whatsapp');
+  }
 });
 
-test('liga e desliga sem reiniciar: o pedido seguinte segue o cliente.json', async (t) => {
+test('liga e desliga sem reiniciar o painel: o pedido seguinte segue o cliente.json', async (t) => {
   const { g, raiz } = await subirPainel(t, { modulos: { whatsapp: true }, numero: true });
-  assert.equal((await g.get('/api/canal-whatsapp')).status, 200);
+  assert.equal((await (await g.get('/api/canal-whatsapp')).json()).estado, 'desconectado');
   writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: {} }));
-  assert.equal((await g.get('/api/canal-whatsapp')).status, 404);
-  assert.equal((await g.get('/canal-whatsapp')).status, 404);
-  assert.ok(!(await (await g.get('/')).text()).includes('data-s="canal-whatsapp"'));
+  assert.equal((await (await g.get('/api/canal-whatsapp')).json()).estado, 'desligado');
+  assert.equal((await g.get('/api/canal-whatsapp/qr')).status, 404);
 });
 
 test('colaborador: com o predicado verdadeiro, página e API dão 403 e o gateway não é chamado', async (t) => {
   const { g, raiz, chamadas } = await subirPainel(t, { modulos: { whatsapp: true }, numero: true });
   writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { numero: '+5551900000001' } }));
-  for (const c of ['/canal-whatsapp', '/api/canal-whatsapp', '/api/canal-whatsapp/qr']) assert.equal((await g.get(c)).status, 403, c);
+  for (const c of ['/canal-whatsapp', '/api/canal-whatsapp', '/api/canal-whatsapp/qr', '/api/canal-whatsapp/andamento']) assert.equal((await g.get(c)).status, 403, c);
   assert.equal(chamadas.length, 0);
 });
 
@@ -358,14 +371,38 @@ test('o gateway é chamado pelo script do motor, com as duas raízes no ambiente
   assert.equal(typeof ambienteComRaizes('/w').BRAIN_MOTOR, 'string');
 });
 
-test('colaborador com CSRF válido: conectar, esperar e desconectar dão 403 e o gateway não é chamado', async (t) => {
+test('colaborador com CSRF válido: ligar, conectar, esperar e desconectar dão 403 e o gateway não é chamado', async (t) => {
   const { url, cookie, raiz, g, chamadas } = await subirPainel(t, { modulos: { whatsapp: true }, numero: true });
   const csrf = (await (await g.get('/api/canal-whatsapp')).json()).csrf;
   chamadas.length = 0; // a leitura do estado, como dono, chamou o gateway; o que vale é o que vem depois
   writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { numero: '+5551900000001' } }));
-  for (const rota of ['conectar', 'esperar', 'desconectar']) {
+  for (const rota of ['ligar', 'conectar', 'esperar', 'desconectar']) {
     const r = await fetch(`${url}/api/canal-whatsapp/${rota}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: '{}' });
     assert.equal(r.status, 403, rota);
   }
   assert.equal(chamadas.length, 0);
+});
+
+test('ligar pela tela: número normalizado, andamento até pronto, commit dos dois arquivos, e o estado passa a vir do gateway', async (t) => {
+  const comandos = [];
+  const comandoGateway = async (args) => { comandos.push(args); return { codigo: 0, stderr: '', stdout: args[0] === '--version' ? 'OpenClaw 2026.9.6 (eb377ac)' : args[1] === 'list' ? JSON.stringify({ plugins: [{ id: 'whatsapp', version: '2026.9.6', status: 'loaded' }] }) : '' }; };
+  const sincronizadas = [];
+  const { g, raiz, url, cookie, chamadas } = await subirPainel(t, { modulos: {}, numero: false, extras: { comandoGateway, sincronizar: (a) => { sincronizadas.push(a.apenas); return { status: 'ok' }; } } });
+  const inicial = await (await g.get('/api/canal-whatsapp')).json();
+  assert.equal(inicial.estado, 'desligado'); assert.equal(inicial.numero, null);
+  assert.deepEqual(await (await g.get('/api/canal-whatsapp/andamento')).json(), { estado: 'nada' });
+  const ligar = (corpo) => fetch(url + '/api/canal-whatsapp/ligar', { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': inicial.csrf }, body: JSON.stringify(corpo) });
+  const ruim = await ligar({ numero: 'abc' }); assert.equal(ruim.status, 400); assert.match((await ruim.json()).erro, /^Número inválido/);
+  assert.equal((await ligar({})).status, 400);
+  const r = await ligar({ numero: '(51) 99999-0000' }), dados = await r.json();
+  assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store'); assert.equal(dados.estado, 'ligando'); assert.ok(dados.etapa && dados.texto);
+  let a; for (let n = 0; n < 200; n++) { a = await (await g.get('/api/canal-whatsapp/andamento')).json(); if (a.estado !== 'ligando') break; await new Promise((ok) => setTimeout(ok, 5)); }
+  assert.deepEqual(a, { estado: 'pronto' });
+  assert.deepEqual(sincronizadas, [['config/pessoas.json', 'config/cliente.json']]);
+  assert.equal(JSON.parse(readFileSync(arquivoPessoas(raiz), 'utf8')).ana.numero, '+5551999990000');
+  assert.equal(JSON.parse(readFileSync(join(raiz, 'config', 'cliente.json'), 'utf8')).modulos.whatsapp, true);
+  assert.deepEqual(chamadas.map((c) => c.metodo).filter((m) => ['regenerar', 'reiniciar'].includes(m)), ['regenerar', 'reiniciar']);
+  const depois = await (await g.get('/api/canal-whatsapp')).json();
+  assert.equal(depois.estado, 'desconectado'); assert.equal(depois.numero, '+5551999990000');
+  assert.ok(!JSON.stringify(comandos).includes('latest'));
 });

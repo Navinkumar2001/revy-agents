@@ -10,6 +10,9 @@
 import { appendFileSync, closeSync, mkdirSync, openSync, readSync, statSync, truncateSync } from "node:fs";
 import { join } from "node:path";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
+import { nomeDoModelo } from "./ajudantes.mjs";
+import { DO_WHATSAPP, ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
+import { ROTULO_ENVIAR, ROTULO_LER } from "../conexoes/whatsapp-pessoal/rastro.mjs";
 
 export const MAX_ARQUIVO = 256 * 1024;
 export const MAX_PENSAMENTO = 8000;
@@ -21,7 +24,12 @@ export const MAX_TEXTO = 8000;
 // (site/publico/cartao.mjs tem a mesma lista com a fonte de cada uma); nome de tool e argumento ficam só no detalhe.
 // As tools do brain chegam como brain_<pessoa>__<nome> (ou brain__<nome>).
 const BRAIN = (nomes) => new RegExp(`^brain_[a-z0-9-]*__?(${nomes})$`, "i");
+// A tool `aprender`: no gateway é brain_<pessoa>__aprender; no Claude Code, mcp__memoria__aprender.
+export const EH_APRENDER = /^(?:mcp__)?(?:brain_[a-z0-9-]*__?|memoria__)aprender$/i;
 const ROTULOS = [
+  [ENVIO_WHATSAPP, ROTULO_ENVIAR],
+  [DO_WHATSAPP, ROTULO_LER],
+  [BRAIN("perguntar_ao_agente"), "Perguntando a um agente"],
   [/prospeccao_pedir/i, "Pedindo à prospecção"],
   [/prospeccao_estado/i, "Olhando a prospecção"],
   [/^tool_(search|describe)$/i, "Procurando a ferramenta"],
@@ -31,7 +39,9 @@ const ROTULOS = [
   [BRAIN("rodar"), "Rodando um comando"],
   [BRAIN("crons"), "Olhando os lembretes"],
   [/^read$/i, "Lendo arquivos"],
+  [BRAIN("recusou_skill"), "Anotando que não quer a skill"],
   [/propor_?(skill|script)/i, "Propondo uma skill"],
+  [EH_APRENDER, "Anotando uma preferência"],
   [BRAIN("propor\\w*|anotar_log|registrar_falha"), "Anotando"],
   [/^write$|^edit$|^apply_patch$/i, "Editando arquivos"],
   [/web_search/i, "Pesquisando na web"],
@@ -39,15 +49,27 @@ const ROTULOS = [
   [/(gmail|outlook).*(send|reply)/i, "Mandando o e-mail"],
   [/gmail|outlook/i, "Lendo o e-mail"],
   [/calendar/i, "Olhando a agenda"],
-  [/github_escrita|github.*(create|update|merge|push|comment|delete|add)/i, "Mexendo no GitHub"],
+  [/github.*(create|update|merge|push|comment|delete|add)/i, "Mexendo no GitHub"],
   [/github/i, "Olhando o GitHub"],
   [/linear/i, "Olhando o Linear"],
   [/linkedin/i, "Olhando o LinkedIn"],
   [/drive|docs|sheets|slides/i, "Olhando o Drive"],
   [/^exec$|^bash$|^process$/i, "Rodando um comando"],
+  [/^sessions_spawn$/, "Delegando uma parte"],
+  [/^agents_wait$/, "Esperando as partes"],
   [/browser|playwright/i, "Usando o navegador"],
 ];
 
+// "Anotei: <texto>": a primeira linha que a tool `aprender` devolve quando gravou. O painel mostra isso na mensagem; vem do dado da
+// ferramenta, não do que o modelo escreve. Recusa e repetição não começam assim.
+export function anoteiDaSaida(nome, saida) {
+  if (!EH_APRENDER.test(String(nome ?? ""))) return null;
+  const m = /^Anotei: (.+)$/m.exec(String(saida ?? "").split("\n")[0]);
+  return m ? m[1].slice(0, 300) : null;
+}
+
+// perguntar_ao_agente: o rótulo da conversa diz a quem a Revy perguntou; o pedido vai no detalhe e a resposta na saída.
+const EH_DELEGACAO = BRAIN("perguntar_ao_agente");
 const nomeCurto = (nome) => String(nome ?? "").replace(/[^\w.:-]/g, "").slice(0, 60) || "tool";
 
 export function rotuloDaTool(nome) {
@@ -74,6 +96,7 @@ function limpar(evento, segredos) {
   if (typeof e.detalhe === "string") e.detalhe = mascarar(e.detalhe, segredos).slice(0, MAX_DETALHE);
   if (typeof e.saida === "string") e.saida = fimEmBytes(mascarar(e.saida, segredos), MAX_SAIDA);
   if (typeof e.texto === "string") e.texto = mascarar(e.texto, segredos).slice(0, MAX_TEXTO);
+  if (typeof e.anotei === "string") e.anotei = mascarar(e.anotei, segredos).slice(0, 300);
   return e;
 }
 
@@ -102,7 +125,8 @@ const txt = (v) => (typeof v === "string" ? v : "");
 const primeiraString = (p) => Object.values(p && typeof p === "object" ? p : {}).find((v) => typeof v === "string" && v.trim()) ?? "";
 
 // Argumento principal de cada tool; "" quando não há (o rótulo cai no genérico).
-function detalheDe(nome, params) {
+// `modelo`: o da sessão; o ajudante herda dele quando a chamada não pede outro.
+function detalheDe(nome, params, modelo) {
   const i = params && typeof params === "object" ? params : {};
   const n = String(nome ?? "");
   let d;
@@ -110,6 +134,13 @@ function detalheDe(nome, params) {
   else if (/^(read|write|edit)$/i.test(n)) d = txt(i.path);
   else if (n === "web_fetch") d = txt(i.url);
   else if (n === "web_search") d = txt(i.query);
+  else if (EH_APRENDER.test(n)) d = txt(i.texto);
+  else if (EH_DELEGACAO.test(n)) d = txt(i.pedido);
+  else if (n === "sessions_spawn") {
+    // O modelo vai na frente: a linha do cartão corta o fim.
+    const m = nomeDoModelo(txt(i.model) || modelo);
+    d = [m, txt(i.label) || txt(i.task).split("\n")[0]].filter(Boolean).join(": ");
+  } else if (n === "agents_wait" && Array.isArray(i.ids)) d = `${i.ids.length} ${i.ids.length === 1 ? "parte" : "partes"}`;
   else d = primeiraString(i) || n; // o rótulo já diz a ferramenta: o detalhe é só o argumento
   return d.slice(0, MAX_DETALHE_BRUTO);
 }
@@ -124,22 +155,42 @@ function saidaDe(result) {
   return t.slice(-MAX_SAIDA_BRUTA);
 }
 
-export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, params, result }) {
+// "2 de 3 partes voltaram", do resultado do agents_wait (AgentsWaitResult: completed, pending, errors); null se não se lê.
+function esperaDe(result) {
+  let r = result?.details;
+  if (!Array.isArray(r?.completed)) { try { r = JSON.parse(saidaDe(result) ?? ""); } catch { return null; } }
+  if (!Array.isArray(r?.completed)) return null;
+  const total = r.completed.length + (Array.isArray(r.pending) ? r.pending.length : 0) + (Array.isArray(r.errors) ? r.errors.length : 0);
+  return `${r.completed.filter((c) => c?.status === "done").length} de ${total} ${total === 1 ? "parte voltou" : "partes voltaram"}`;
+}
+
+// `alvoDe(pedido)`: quem a delegação resolve ({ ok, nome } ou { ok: false, texto }); sem ele, o nome cru que o modelo escreveu.
+export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, params, result }, { modelo, alvoDe } = {}) {
   const skill = skillLida(toolName, params);
   // tool_call leva a tool de verdade em params.id ("mcp:composio:composio__GMAIL_SEND_EMAIL"): o rótulo é o dela.
   const dentro = toolName === "tool_call" ? String(params?.id ?? "").split(":").pop() : "";
   const nome = dentro || String(toolName ?? "");
+  // WhatsApp pessoal: o passo aparece, mas nem o pedido nem a conversa lida vão para o arquivo de passos.
+  if (DO_WHATSAPP.test(nome)) return { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo: rotuloDaTool(nome), ...(fase === "inicio" ? {} : { ms: Number.isFinite(durationMs) ? Math.round(durationMs) : null, ok: !error }) };
   // No envelope, o detalhe é a tool de dentro + o primeiro texto dos argumentos dela.
-  const detalhe = dentro ? detalheDe(dentro, params?.args ?? params?.arguments ?? {}) : detalheDe(toolName, params);
+  const espera = fase === "fim" && nome === "agents_wait" && !error ? esperaDe(result) : null;
+  const detalhe = espera ?? (dentro ? detalheDe(dentro, params?.args ?? params?.arguments ?? {}, modelo) : detalheDe(toolName, params, modelo));
   // Leitura de skill: só o nome da skill sai, nunca o caminho (nem no rótulo nem no detalhe).
   const util = !skill && detalhe && detalhe !== nome ? detalhe : "";
-  const rotulo = rotuloDaTool(nome);
+  const cru = EH_DELEGACAO.test(nome) ? txt(params?.agente).replace(/\s+/g, " ").trim().slice(0, 40) : "";
+  let alvo = null;
+  if (cru && alvoDe) { try { alvo = alvoDe(cru); } catch { /* sem resolver, vale o nome cru */ } }
+  const recusada = cru && alvo?.ok === false;
+  const quem = alvo?.ok ? String(alvo.nome ?? cru).slice(0, 40) : cru;
+  const rotulo = recusada ? `Não consegui perguntar ao ${cru}` : quem ? `Perguntei ao ${quem}` : rotuloDaTool(nome);
+  const motivo = recusada ? String(alvo.texto ?? "") : "";
   // Sem frase própria ("Trabalhando"), o nome da tool vai no detalhe: em "Ver passos" nada fica sem nome.
-  const det = !skill && rotulo === "Trabalhando" ? [nomeCurto(nome), util].filter(Boolean).join(" · ") : util;
+  const det = motivo || (!skill && rotulo === "Trabalhando" ? [nomeCurto(nome), util].filter(Boolean).join(" · ") : util);
   const base = { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo, ...(det ? { detalhe: det } : {}), ...(skill ? { skill } : {}) };
   if (fase === "inicio") return base;
   const saida = saidaDe(result);
-  return { ...base, ms: Number.isFinite(durationMs) ? Math.round(durationMs) : null, ok: !error, ...(saida ? { saida } : {}) };
+  const anotei = !error ? anoteiDaSaida(nome, saida) : null;
+  return { ...base, ms: Number.isFinite(durationMs) ? Math.round(durationMs) : null, ok: !error, ...(saida ? { saida } : {}), ...(anotei ? { anotei } : {}) };
 }
 
 // Blocos `text` da última resposta do modelo, juntos (sem thinking nem chamadas de tool).
@@ -185,6 +236,26 @@ export function eventoDePrint({ toolName, params, error } = {}) {
 }
 
 // Lê as linhas novas desde o byte `desde` (-1 = só diz onde o arquivo termina). Só linhas completas.
+// Turno em andamento depois de um F5: os eventos desde o último `inicio` (lidos do fim do arquivo, até MAX_ARQUIVO) e a
+// posição para continuar. Turno que já teve `fim` não devolve nada: não há o que retomar.
+export function lerTurnoAtual(estado, sessao) {
+  const arquivo = arquivoDe(estado, sessao);
+  let tamanho;
+  try { tamanho = statSync(arquivo).size; } catch { return { pos: 0, eventos: [] }; }
+  const inicio = Math.max(0, tamanho - MAX_ARQUIVO), buf = Buffer.alloc(tamanho - inicio);
+  const fd = openSync(arquivo, "r");
+  try { readSync(fd, buf, 0, buf.length, inicio); } finally { closeSync(fd); }
+  const fim = buf.lastIndexOf(10);
+  if (fim < 0) return { pos: inicio, eventos: [] };
+  const eventos = [];
+  for (const linha of buf.subarray(0, fim).toString("utf8").split("\n")) {
+    try { const e = JSON.parse(linha); if (e && typeof e === "object") eventos.push(e); } catch { /* linha torta ou cortada no começo */ }
+  }
+  const i = eventos.findLastIndex((e) => e.tipo === "inicio");
+  const turno = i < 0 ? [] : eventos.slice(i);
+  return { pos: inicio + fim + 1, eventos: turno.some((e) => e.tipo === "fim") ? [] : turno };
+}
+
 export function lerPassos(estado, sessao, desde) {
   const arquivo = arquivoDe(estado, sessao);
   let tamanho;

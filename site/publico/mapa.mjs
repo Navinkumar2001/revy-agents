@@ -132,8 +132,9 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     return r * n.s;
   };
   // caixa (x, y, w, h) toca o círculo c?
+  const cruzaCaixa = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const retocaCirculo = (x, y, w, h, c) => Math.hypot(Math.max(x, Math.min(c.x, x + w)) - c.x, Math.max(y, Math.min(c.y, y + h)) - c.y) >= c.r;
-  let circulos = [], anelBox = null;   // rostos e rotinas na tela, e a caixa do rótulo AGENTES, relidos a cada quadro
+  let circulos = [], anelBox = null;   // rostos, rotinas, centro e ícones de fonte e skill na tela, e a caixa do rótulo AGENTES, relidos a cada quadro
   const lugar = n => n.tipo === 'agente' ? { x: 0, y: 0, d: 1 } : LUGAR[vista](n);
 
   // ── dados: reaproveita os nós entre leituras para o movimento não recomeçar ─
@@ -220,6 +221,26 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     if (p0 === 0 && p1 === 1) { const [ax, ay] = tela(e.a.x, e.a.y), [bx, by] = tela(e.b.x, e.b.y), [qx, qy] = tela(mx, my); g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(qx, qy, bx, by); return; }
     const [ax, ay] = pt(p0), [bx, by] = pt(p1); g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); return [bx, by];
   }
+  // Nome embaixo do nó; na roda ele escorrega para fora do círculo. A caixa não passa da borda do canvas (no celular as
+  // fontes da beirada perdiam metade do nome) e não cobre rosto, rotina, o centro, o AGENTES nem um nome já posto. Fora
+  // da roda, se embaixo não cabe, o nome inteiro tenta ir para o lado e depois para cima do nó; sem lugar livre ele só
+  // aparece no foco, nunca cortado. O do próprio foco sai sempre. O lugar escolhido fica em n.lugar e é o primeiro a ser
+  // testado no quadro seguinte: com a Esfera girando, o nome só muda de lugar quando o dele fica ocupado, sem ir e voltar.
+  function nomear({ n, x, y, r, al }, k, foco, postos) {
+    const grande = n.tipo !== 'skill' && n.tipo !== 'cron';
+    g.font = grande ? `650 ${12 * Math.sqrt(k)}px Manrope,sans-serif` : `500 ${10.5 * Math.sqrt(k)}px ui-monospace,Consolas,monospace`; g.textAlign = 'center';
+    const h = Math.hypot(n.x, n.y) || 1, q = n.tipo === 'agente' ? 0 : guia.roda, dx = n.x / h * q, dy = (1 - q) + n.y / h * q, w = g.measureText(n.nome).width;
+    const posicao = (lado, acima) => { const tx = clamp(x + lado * w + dx * (r + 10 + w / 2), w / 2 + 4, W - w / 2 - 4), ty = acima ? y - r - 6 : y + dy * (r + 15 * Math.sqrt(k)) + 4 * q; return { acima, tx, ty, b: { x: tx - w / 2 - 4, y: ty - 11, w: w + 8, h: 15 } }; };
+    const livre = b => circulos.every(c => c.n === n || retocaCirculo(b.x, b.y, b.w, b.h, c)) && [anelBox, ...postos].every(o => !o || !cruzaCaixa(b, o));
+    const lados = q > .01 ? [0] : [0, -.25, .25, -.5, .5], lugares = [...lados.map(l => posicao(l, false)), ...(q > .01 ? [] : lados.map(l => posicao(l, true)))];
+    // o lugar de antes primeiro; ocupado, os do mesmo lado (embaixo ou em cima) antes dos do outro
+    const antes = lugares[n.lugar], ordem = antes ? [antes, ...lugares.filter(l => l.acima === antes.acima), ...lugares.filter(l => l.acima !== antes.acima)] : lugares;
+    const pos = ordem.find(l => livre(l.b)) ?? (n === foco ? lugares[0] : null);
+    if (!pos) return;
+    n.lugar = lugares.indexOf(pos);
+    const b = pos.b; postos.push(b); n.rotStr = [b.x, b.y, b.w, b.h].map(v => Math.round(v * 10) / 10).join(' ');
+    g.globalAlpha = al * .72; g.fillStyle = P.bg; g.fillRect(b.x, b.y, b.w, b.h); g.globalAlpha = al; g.fillStyle = grande ? P.text : P.muted; g.fillText(n.nome, pos.tx, pos.ty);
+  }
   function quadro(ms) {
     const dt = Math.min(.05, (ms - agora) / 1000 || 0); agora = ms;
     gravarLi = ms - tLi >= 200; if (gravarLi) tLi = ms;
@@ -240,7 +261,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
     if (sel && seguir) { alvo.x = sel.x; alvo.y = sel.y; }
     cam.x = aprox(cam.x, alvo.x, T.CAM, dt); cam.y = aprox(cam.y, alvo.y, T.CAM, dt); cam.z = aprox(cam.z, alvo.z, T.CAM * .8, dt);
 
-    { const kk = Math.pow(cam.z, .55) * base * dens; circulos = nos.filter(m => (m.tipo === 'pessoa' && m.rosto) || m.tipo === 'cron' || m.tipo === 'agente').map(m => { const [cx, cy] = tela(m.x, m.y); return { n: m, x: cx, y: cy, r: m.tipo === 'cron' ? RAIO.cron * kk * m.d * 1.25 : m.tipo === 'agente' ? RAIO.agente * kk * 1.15 : raioDe(m, kk) }; }); }
+    { const kk = Math.pow(cam.z, .55) * base * dens; circulos = nos.filter(m => m.rosto || m.tipo !== 'pessoa').map(m => { const [cx, cy] = tela(m.x, m.y); return { n: m, x: cx, y: cy, r: m.tipo === 'cron' ? RAIO.cron * kk * m.d * 1.25 : m.tipo === 'agente' ? RAIO.agente * kk * 1.15 : raioDe(m, kk) }; }); }
     fundo(); guias();
     g.lineCap = 'round';
     for (const e of elos) {
@@ -258,7 +279,7 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       }
     } else pulsos.length = 0;
 
-    const k = Math.pow(cam.z, .55) * base * dens;
+    const k = Math.pow(cam.z, .55) * base * dens, vistos = [];
     for (const n of [...nos].sort((a, b) => a.d - b.d)) {
       const [x, y] = tela(n.x, n.y), r = raioDe(n, k), cor = falhou(n) ? P.erro : COR[n.tipo], al = n.a * clamp(n.d, .35, 1) * (ausente(n) ? .5 : 1);
       const onda = (ms - n.onda) / T.ONDA;   // evento novo entre duas leituras: o nó pulsa uma vez
@@ -284,31 +305,24 @@ export function criarMapa(cv, { aoSelecionar = () => {} } = {}) {
       }
       else if (n.tipo === 'pessoa') { g.fillStyle = P.bg; g.font = `750 ${r * 1.05}px Manrope,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n.nome[0], x, y + r * .06); g.textBaseline = 'alphabetic'; }
       const apertado = n.tipo === 'pessoa' && n.rosto && pessoas.length > 1 && 2 * 125 * Math.sin(Math.PI / pessoas.length) * cam.z * base - 8 < 44;   // cordas curtas: o nome não cabe no anel
-      const rotulo = n === foco || (foco && foco.viz.has(n)) || n.tipo === 'agente' || (!foco && !apertado && (nomes || n.tipo === 'pessoa' || n.tipo === 'fonte'));
-      n.rotStr = null;
-      if (rotulo && n.a > .5) {
-        const grande = n.tipo !== 'skill' && n.tipo !== 'cron';
-        g.font = grande ? `650 ${12 * Math.sqrt(k)}px Manrope,sans-serif` : `500 ${10.5 * Math.sqrt(k)}px ui-monospace,Consolas,monospace`; g.textAlign = 'center';
-        // rótulo embaixo do nó; na roda ele escorrega para fora do círculo
-        let nome = n.nome, escondido = false;
-        // rosto no anel (como no mockup): o nome fica embaixo do rosto, cortado com reticências para caber na vaga entre
-        // vizinhos e sem tocar rosto nem rotina; se nem assim cabe, o nome só aparece no foco
-        const face = n.tipo === 'pessoa' && n.rosto && guia.orbitas > .99 && guia.roda < .01 && pessoas.length > 1;
-        const h = Math.hypot(n.x, n.y) || 1, q = n.tipo === 'agente' ? 0 : guia.roda, dx = n.x / h * q, dy = (1 - q) + n.y / h * q;
-        if (face && n !== foco) {
-          const vaga = 2 * 125 * Math.sin(Math.PI / pessoas.length) * cam.z * base - 8, ty0 = y + r + 15 * Math.sqrt(k);
-          const cabe = w => circulos.every(c => c.n === n || retocaCirculo(x - w / 2 - 4, ty0 - 11, w + 8, 15, c)) && (!anelBox || x - w / 2 - 4 >= anelBox.x + anelBox.w || x + w / 2 + 4 <= anelBox.x || ty0 + 4 <= anelBox.y || ty0 - 11 >= anelBox.y + anelBox.h);
-          while (nome.length > 1 && (g.measureText(nome).width > vaga || !cabe(g.measureText(nome).width))) nome = nome.slice(0, -2).trimEnd() + '…';
-          const wf = g.measureText(nome).width; escondido = nome.length < 4 || wf > vaga || !cabe(wf);
-        }
-        const w = g.measureText(nome).width;
-        const tx = x + dx * (r + 10 + w / 2), ty = y + dy * (r + 15 * Math.sqrt(k)) + 4 * q;
-        if (face) n.rotStr = escondido ? null : [tx - w / 2 - 4, ty - 11, w + 8, 15].map(v => Math.round(v * 10) / 10).join(' ');
-        if (!escondido) { g.globalAlpha = al * .72; g.fillStyle = P.bg; g.fillRect(tx - w / 2 - 4, ty - 11, w + 8, 15); g.globalAlpha = al; g.fillStyle = grande ? P.text : P.muted; g.fillText(nome, tx, ty); }
-      }
-      if (gravarLi && ((n.tipo === 'pessoa' && n.rosto) || n.tipo === 'cron')) {   // caixa do rosto e da rotina na lista acessível
-        if (!n.li?.isConnected) n.li = cv.querySelector(`li[data-id="${CSS.escape(n.chave)}"]`);
-        if (n.li) { n.li.dataset.caixa = [x, y, r].map(v => Math.round(v * 10) / 10).join(' '); if (n.rotStr) n.li.dataset.rotulo = n.rotStr; else n.li.removeAttribute('data-rotulo'); }
+      // rotina só mostra o nome no foco dela ou com o agente dela selecionado (o zoom afasta as rotinas): em volta de um
+      // rosto elas ficam a poucos pixels umas das outras, e no hover ou no foco do agente os nomes longos caíam uns sobre
+      // os outros e sobre os rostos. A rotina com falha mantém o nome, para o ponto vermelho dizer qual é
+      const viz = foco && foco.viz.has(n) && (n.tipo !== 'cron' || sel === foco);
+      const rotulo = n === foco || viz || n.tipo === 'agente' || (!foco && !apertado && (n.tipo !== 'cron' || falhou(n)) && (nomes || n.tipo === 'pessoa' || n.tipo === 'fonte'));
+      vistos.push({ n, x, y, r, al, rotulo: rotulo && n.a > .5 });
+    }
+    // nomes por cima dos nós, nesta ordem: o do foco, os rostos, o do centro (o dono logado, que já está no canto) e o
+    // resto, e no mesmo grupo o da frente antes do de trás; quem chega antes fica com o lugar
+    const postos = [], vez = v => v.n === foco ? 0 : v.n.tipo === 'pessoa' ? 1 : v.n.tipo === 'agente' ? 2 : 3;
+    for (const v of vistos) v.n.rotStr = null;
+    for (const v of vistos.filter(v => v.rotulo).sort((a, b) => vez(a) - vez(b) || b.n.d - a.n.d)) nomear(v, k, foco, postos);
+    if (gravarLi) for (const { n, x, y, r } of vistos) if (n.tipo === 'agente') { if (n.rotStr) cv.dataset.centro = n.rotStr; else cv.removeAttribute('data-centro'); }   // o centro não está na lista
+    else {   // caixa do rosto, da rotina e do ícone de fonte e skill, e a do nome de qualquer nó, na lista acessível
+      if (!n.li?.isConnected) n.li = cv.querySelector(`li[data-id="${CSS.escape(n.chave)}"]`);
+      if (n.li) {
+        if (n.rosto || n.tipo !== 'pessoa') n.li.dataset.caixa = [x, y, r].map(v => Math.round(v * 10) / 10).join(' ');
+        if (n.rotStr) n.li.dataset.rotulo = n.rotStr; else n.li.removeAttribute('data-rotulo');
       }
     }
     g.globalAlpha = 1;

@@ -13,14 +13,14 @@ import { criarServidor } from './server.mjs';
 const CHROME = encontrarChrome();
 const resp = o => ({ ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), text: async () => JSON.stringify(o) });
 
-async function subir(t, { dono = true, largura = 1280, altura = 900, linear = false } = {}) {
+async function subir(t, { dono = true, largura = 1280, altura = 900, linear = false, env = {}, contasFin = ['gmail_a'] } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'conexoes-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, toolkits: { gmail: ['GMAIL_FETCH_EMAILS'] } }, ...(linear && { linear: { login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['ler'] } }) }));
   if (linear) { await mkdir(pastaConexoes(raiz), { recursive: true }); await writeFile(join(pastaConexoes(raiz), 'linear.json'), '{}'); }
-  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: '', modelo: 'claude', contas: ['gmail_a'], criadoEm: '2026-12-01T00:00:00.000Z' } } }));
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: '', modelo: 'claude', contas: contasFin, criadoEm: '2026-12-01T00:00:00.000Z' } } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const rede = async (u, o) => {
     const m = JSON.parse(o.body);
@@ -29,7 +29,7 @@ async function subir(t, { dono = true, largura = 1280, altura = 900, linear = fa
       ? { data: { results: { gmail: { status: 'active', accounts: [{ id: 'gmail_a', alias: 'pessoal', status: 'active', user_info: { email: 'a@x.com' } }, { id: 'gmail_b', alias: 'trabalho', status: 'active', user_info: { email: 'b@x.com' } }, { id: 'gmail_c', alias: '', status: 'active', user_info: { email: 'a@x.com' } }, { id: 'gmail_d', alias: '', status: 'active', user_info: { email: 'b@x.com' } }] } } } } : { data: {} };
     return resp({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(r) }] } });
   };
-  const s = criarServidor({ raiz, senha: 'x', agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't' } });
+  const s = criarServidor({ raiz, senha: 'x', agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't', ...env } });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
@@ -92,6 +92,30 @@ test('app conectado sem lista de contas aparece como linha do app', { skip: !CHR
   assert.equal(await p.locator('.conexoes-vazio').count(), 0);
 });
 
+test('navegador só do .env e timesheet entram na lista como os apps, com quem usa; sem TS_MCP_URL não há timesheet nem GitHub do brain', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 1440, altura: 900, env: { PLAYWRIGHT_MCP_EXTENSION_TOKEN: 'segredo-do-env', TS_MCP_URL: 'https://ts.exemplo/mcp?k=segredo-ts', GITHUB_TOKEN: 'ghp_segredo' }, contasFin: ['gmail_a', 'navegador', 'timesheet'] });
+  const nav = p.locator('.conexoes-lista .linha', { hasText: 'Navegador' }), ts = p.locator('.conexoes-lista .linha', { hasText: 'Timesheet' });
+  await nav.waitFor(); await ts.waitFor();
+  assert.equal(await nav.locator('.tag').textContent(), 'conectado');
+  assert.equal(await nav.locator('.brand-chip').count(), 1);
+  assert.equal(await ts.locator('.brand-chip').count(), 1);
+  assert.equal(await nav.locator('.usam').getAttribute('title'), 'Usada por Revy, Finanças');
+  assert.equal(await ts.locator('.usam .ag-av').count(), 2);
+  assert.equal(await p.locator('.conexoes-lista .linha', { hasText: /GitHub/i }).count(), 0);
+  assert.doesNotMatch(await p.locator('.conexoes-lista').innerHTML(), /segredo/);
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await foto(p, 'conexoes-nav-ts-1440');
+  await p.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await foto(p, 'conexoes-nav-ts-390');
+});
+
+test('sem TS_MCP_URL e sem token do navegador a lista não ganha as duas linhas', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { env: { GITHUB_TOKEN: 'ghp_segredo' } });
+  await p.locator('.conexoes-lista .linha').first().waitFor();
+  assert.equal(await p.locator('.conexoes-lista .linha', { hasText: /Navegador|Timesheet|GitHub/ }).count(), 0);
+});
+
 test('desktop: "Conectar nova" à direita da lista', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t);
   await p.locator('.conexoes-lista .linha').first().waitFor();
@@ -114,6 +138,10 @@ test('celular 390x844: "Conectar nova" abaixo da lista', { skip: !CHROME, timeou
 test('colaborador: sem o item Conexões no trilho, estado vazio honesto e nenhum erro de script', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { dono: false });
   await p.locator('.conexoes-vazio').waitFor();
+  // O 403 não é "nenhuma conta": a lista do escritório é do dono.
+  assert.equal(await p.locator('.conexoes-vazio').textContent(), 'Só o dono vê as contas conectadas do escritório.');
+  assert.equal(await p.getByText('Nenhuma conta conectada').count(), 0);
+  assert.equal(await p.getByRole('button', { name: 'Tentar de novo' }).count(), 0);
   assert.equal(await p.locator('h1').textContent(), 'Conexões');
   assert.equal(await p.locator('#trilho a[href="/conexoes"]').count(), 0);
   assert.deepEqual(p.erros, []);
@@ -158,6 +186,123 @@ test('conta sem dona: decide entre "Da equipe" e "Só minha", com a dica de cada
   assert.equal(await p.getByText('Todos os donos').count(), 0);
   assert.equal(await p.locator('.conta-painel [title]:not(button)').count(), 0);
   await botoes.nth(0).click();
-  await p.locator('.conta-painel .contas-msg', { hasText: 'Agora é da equipe.' }).waitFor();
+  await p.locator('.toast', { hasText: 'Agora é da equipe.' }).waitFor();
+  assert.equal(await p.locator('.conta-painel .contas-msg').first().textContent(), '');
   assert.equal(JSON.parse(await readFile(arquivo, 'utf8')).contas.gmail_b.dona, 'empresa');
+});
+
+test('conta só minha: "Passar para a equipe" é botão, o renomear diz o que renomeia, a busca cabe e as colunas começam juntas', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 1440, altura: 900 });
+  const arquivo = join(p.raiz, 'config', 'composio-contas.json'), d = JSON.parse(await readFile(arquivo, 'utf8'));
+  for (const id of ['gmail_a', 'gmail_c']) d.contas[id].dona = 'ana';
+  await writeFile(arquivo, JSON.stringify(d));
+  await p.reload();
+  await p.locator('.conexoes-lista .linha-conta').first().waitFor();
+  const topos = await p.evaluate(() => [document.querySelector('.duas>section>.bloco'), document.getElementById('nova')].map(e => e.getBoundingClientRect().top));
+  assert.ok(Math.abs(topos[0] - topos[1]) <= 1, `os cartões das duas colunas começam juntos: ${topos.join(' e ')}`);
+  const busca = p.locator('.ligar-busca input');
+  assert.equal(await busca.getAttribute('placeholder'), 'Buscar app');
+  assert.ok(await busca.evaluate(e => { const c = getComputedStyle(e), m = document.createElement('canvas').getContext('2d'); m.font = `${c.fontWeight} ${c.fontSize} ${c.fontFamily}`; return m.measureText(e.placeholder).width <= e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight); }), 'o placeholder cabe inteiro');
+  await p.locator('.conexoes-lista .linha-conta').filter({ hasText: 'pessoal' }).click();
+  const passar = p.locator('.conta-painel button', { hasText: 'Passar para a equipe' });
+  assert.match(await passar.getAttribute('class'), /\bacao\b/, 'botão secundário, não link de texto');
+  assert.ok((await passar.boundingBox()).height >= 32, 'alvo de toque de botão');
+  await p.locator('.conta-painel .conta-icone[aria-label^="Renomear"]').click();
+  const campo = p.locator('.conta-painel .conta-form.renomear input');
+  await campo.waitFor();
+  assert.equal(await campo.evaluate(e => e.labels?.[0]?.textContent), 'Apelido da conta');
+  assert.equal(await campo.inputValue(), 'pessoal');
+  assert.equal(await passar.isVisible(), false, 'com o renomear aberto, o "Passar para a equipe" sai do meio');
+});
+
+test('erro ao ler as contas: "Não consegui ler as contas agora" com Tentar de novo, sem o erro cru; ao ler, a lista volta', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t);
+  await p.locator('.conexoes-lista .linha-conta').first().waitFor();
+  let falhar = true;
+  await p.route('**/api/estado', (r) => (falhar ? r.fulfill({ status: 500, json: { erro: 'connect ECONNREFUSED 127.0.0.1:5432' } }) : r.continue()));
+  // Com a lista guardada da visita anterior (pegar-rapido.mjs), o erro da rede não a troca: fica a lista boa.
+  await p.reload();
+  await p.locator('.conexoes-lista .linha-conta').first().waitFor();
+  await p.waitForTimeout(600);
+  assert.equal(await p.locator('.conexoes-vazio.falhou').count(), 0, 'a lista guardada não vira erro');
+  // Sem nada guardado (primeira visita), o erro aparece.
+  await p.evaluate(async () => { for (const k of await caches.keys()) await caches.delete(k); });
+  await p.reload();
+  const falha = p.locator('.conexoes-vazio.falhou');
+  await falha.waitFor();
+  assert.match(await falha.textContent(), /^Não consegui ler as contas agora\./);
+  assert.equal(await p.getByText('Nenhuma conta conectada').count(), 0);
+  assert.equal(await p.getByText('ECONNREFUSED').count(), 0);
+  falhar = false;
+  await falha.getByRole('button', { name: 'Tentar de novo' }).click();
+  await p.locator('.conexoes-lista .linha-conta').first().waitFor();
+  assert.equal(await p.locator('.conexoes-vazio').count(), 0);
+  // O botão sumiu com a lista nova: o foco fica na lista, não no body.
+  assert.equal(await p.evaluate(() => document.activeElement?.closest('.conexoes-lista') !== null), true, 'o foco fica na lista');
+  await foto(p, 'conexoes-erro-lido');
+  // Releitura em segundo plano (voltar à aba) que falha mantém a lista boa na tela.
+  falhar = true;
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await p.waitForTimeout(600);
+  assert.equal(await p.locator('.conexoes-vazio.falhou').count(), 0, 'a lista boa não vira erro');
+  assert.ok(await p.locator('.conexoes-lista .linha-conta').count() > 0);
+});
+
+// Primeiro passo: sem Composio ligada a página mostra só o cartão "Ligue a Composio".
+const semComposio = { env: { COMPOSIO_MCP_URL: '', COMPOSIO_MCP_TOKEN: '' } };
+
+test('sem Composio: só o cartão "Ligue a Composio"; lista e "Conectar nova" escondidas; nenhum nome técnico', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const p = await subir(t, { ...semComposio, largura, altura });
+    const cartao = p.locator('.passo-composio');
+    await cartao.waitFor();
+    assert.equal(await cartao.locator('h2').textContent(), 'Ligue a Composio');
+    assert.equal(await cartao.locator('ol li').count(), 3);
+    assert.equal(await cartao.locator('input[type=url]').count(), 1);
+    assert.equal(await cartao.locator('input[type=password][autocomplete=off]').count(), 1);
+    assert.equal(await cartao.locator('button[type=submit]').textContent(), 'Conferir e ligar');
+    assert.equal(await p.locator('.duas').isVisible(), false, 'lista e "Conectar nova" escondidas');
+    assert.equal(await p.locator('#conectadas .linha').count(), 0);
+    assert.ok(!(await p.locator('body').innerText()).includes('COMPOSIO_MCP'));
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sem rolagem lateral');
+    await foto(p, `composio-passo-vazio-${largura}`);
+    assert.deepEqual(p.erros, []);
+  }
+});
+
+test('sem Composio: erro do servidor aparece em role=status e a chave segue no campo; ligou: limpa a chave e mostra a tela normal', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const p = await subir(t, { ...semComposio, largura, altura });
+    let ligada = false, corpo = null;
+    await p.route('**/api/composio/ligar', async r => {
+      corpo = JSON.parse(r.request().postData());
+      if (!ligada) return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ erro: 'A Composio recusou o endereço ou a chave. Confira e cole de novo.' }) });
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+    });
+    await p.route('**/api/estado', async r => { const res = await r.fetch(); const j = await res.json(); if (ligada) j.composioLigada = true; await r.fulfill({ response: res, json: j }); });
+    await p.reload();
+    const cartao = p.locator('.passo-composio');
+    await cartao.locator('input[type=url]').fill('https://mcp.composio.dev/abc');
+    await cartao.locator('input[type=password]').fill('ck_segredo');
+    await cartao.locator('button[type=submit]').click();
+    const msg = cartao.locator('[role=status]');
+    await p.waitForFunction(() => /recusou/.test(document.querySelector('.passo-composio [role=status]')?.textContent || ''));
+    assert.deepEqual(corpo, { url: 'https://mcp.composio.dev/abc', chave: 'ck_segredo' });
+    assert.equal(await cartao.locator('input[type=password]').inputValue(), 'ck_segredo');
+    await foto(p, `composio-passo-erro-${largura}`);
+    ligada = true;
+    await cartao.locator('button[type=submit]').click();
+    await p.locator('.duas').waitFor({ state: 'visible' });
+    assert.equal(await p.locator('.passo-composio').count(), 0);
+    assert.ok(!(await p.content()).includes('ck_segredo'), 'chave não fica na página');
+    await p.locator('h2#t-nova').waitFor();
+    await foto(p, `composio-passo-depois-${largura}`);
+  }
+});
+
+test('com Composio ligada o cartão não aparece', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t);
+  await p.locator('.conexoes-lista .linha').first().waitFor();
+  assert.equal(await p.locator('.passo-composio').count(), 0);
+  assert.equal(await p.locator('.duas').isVisible(), true);
 });

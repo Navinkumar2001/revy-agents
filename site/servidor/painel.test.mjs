@@ -36,12 +36,24 @@ test('snapshot projeta metadados, cron São Paulo, mudanças e readonly', async 
  await gravar(relativo.crons,'{'); const vazio=await snapshot({raiz,agora,buscar}); assert.equal(vazio.crons.length,0); assert.ok(vazio.avisos.includes('crons: arquivo inválido'));
 });
 async function subir(t,raiz,senha,relogio=()=>agora,extra={}) {
- const {criarServidor}=await import('./server.mjs');const s=criarServidor({raiz,senha,agora:relogio,buscar,...extra});await new Promise(r=>s.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>s.close(r)));
+ const {criarServidor}=await import('./server.mjs');const s=criarServidor({raiz,senha,agora:relogio,buscar,env:{OPENCODE_API_KEY:'chave-de-teste'},...extra});await new Promise(r=>s.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>s.close(r)));
  const url=`http://127.0.0.1:${s.address().port}`;
  const entrar=(usuario,tentativa,extra={})=>fetch(url+'/entrar',{method:'POST',redirect:'manual',headers:{'content-type':'application/x-www-form-urlencoded',...extra},body:new URLSearchParams({usuario,senha:tentativa})});
  const sessao=async()=>({cookie:(await entrar('dono',senha)).headers.get('set-cookie').split(';')[0]});
  return {url,entrar,sessao};
 }
+test('/saude é pública, diz se há modelo e não leva mais nada', async t => {
+  const { raiz } = await fixture(t);
+  const sem = await subir(t, raiz, 'segredo', undefined, { env: {} });
+  const r = await fetch(sem.url + '/saude');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await r.json(), { painel: 'ok', modelo: 'conecte um modelo' });
+  const com = await subir(t, raiz, 'segredo', undefined, { env: { OPENCODE_API_KEY: 'chave-de-teste' } });
+  const texto = await (await fetch(com.url + '/saude')).text();
+  assert.deepEqual(JSON.parse(texto), { painel: 'ok', modelo: 'conectado' });
+  assert.ok(!texto.includes('chave-de-teste'));
+});
 test('todas as rotas exigem sessão, somente leitura e caminhos explícitos', async t=>{
  const {criarServidor}=await import('./server.mjs'); const {raiz}=await fixture(t); const {url,entrar,sessao}=await subir(t,raiz,'uma-senha');
  for(const path of ['/','/app.js','/vista.mjs','/galaxia.mjs','/mapa.mjs','/painel.css','/casca.css','/skill','/conversa','/conversa.js','/conversa.css','/fila.js','/fila-modelo.mjs','/fila.css','/notificacoes.js','/notificacoes.css','/.env']){const r=await fetch(url+path,{redirect:'manual'});assert.equal(r.status,302,path);assert.equal(r.headers.get('location'),'/entrar');}
@@ -83,6 +95,29 @@ test('sair encerra a sessão no servidor e limpa o cookie',async t=>{
  assert.equal((await fetch(url+'/sair',{method:'POST',headers:{...headers,origin:'https://evil.invalid'},redirect:'manual'})).status,403);
  const saida=await fetch(url+'/sair',{method:'POST',headers,redirect:'manual'});assert.equal(saida.status,303);assert.equal(saida.headers.get('location'),'/entrar');assert.match(saida.headers.get('set-cookie'),/painel_sessao=;.*Max-Age=0/);
  assert.equal((await fetch(url+'/api/estado',{headers})).status,401);assert.equal((await fetch(url+'/api/estado',{headers:outra})).status,200);
+});
+test('marca da sessão para o cache do navegador: legível pelo JS, uma por sessão, vem na página se faltar e sai no /sair com o cache',async t=>{
+ const {raiz}=await fixture(t);const {url,entrar}=await subir(t,raiz,'uma-senha');
+ const marcas=async()=>{const r=await entrar('dono','uma-senha');const c=r.headers.getSetCookie();return {sessao:c.find(x=>x.startsWith('painel_sessao=')),vista:c.find(x=>x.startsWith('painel_vista='))};};
+ const a=await marcas(),b=await marcas();
+ assert.match(a.vista,/^painel_vista=[0-9a-f]{24}; SameSite=Lax; Path=\/; Max-Age=7776000$/);assert.doesNotMatch(a.vista,/HttpOnly/);
+ assert.notEqual(a.vista.split(';')[0],b.vista.split(';')[0],'outra sessão, outra marca');
+ const token=a.sessao.split(';')[0].split('=')[1];assert.ok(!a.vista.includes(token),'a marca não é o token');
+ const cookie=a.sessao.split(';')[0];
+ // Sessão de antes da marca: a página a põe; com a marca certa, não mexe.
+ const pagina=await fetch(url+'/',{headers:{cookie}});assert.equal(pagina.headers.get('set-cookie')?.split(';')[0],a.vista.split(';')[0]);
+ assert.equal((await fetch(url+'/',{headers:{cookie:`${cookie}; ${a.vista.split(';')[0]}`}})).headers.get('set-cookie'),null);
+ assert.equal((await fetch(url+'/',{headers:{cookie:`${cookie}; painel_vista=outra`}})).headers.get('set-cookie')?.split(';')[0],a.vista.split(';')[0]);
+ const saida=await fetch(url+'/sair',{method:'POST',headers:{cookie},redirect:'manual'});
+ assert.equal(saida.headers.get('clear-site-data'),'"cache"');
+ assert.ok(saida.headers.getSetCookie().some(c=>/^painel_vista=;.*Max-Age=0/.test(c)));
+});
+test('service worker: sai sem sessão e com o ?v= do sw-cache.js, que também sai sem sessão',async t=>{
+ const {raiz}=await fixture(t);const {url}=await subir(t,raiz,'uma-senha');
+ const sw=await fetch(url+'/sw.js');assert.equal(sw.status,200);assert.equal(sw.headers.get('cache-control'),'no-store');
+ const [,v]=/importScripts\('\/sw-cache\.js\?v=([0-9a-f]{12})'\)/.exec(await sw.text());
+ const cache=await fetch(`${url}/sw-cache.js?v=${v}`);assert.equal(cache.status,200);assert.match(cache.headers.get('cache-control'),/immutable/);
+ assert.match(await cache.text(),/painel-v1/);
 });
 test('a sessão sobrevive ao reinício do painel; o arquivo guarda só o hash do token e quem saiu continua fora',async t=>{
  const {raiz}=await fixture(t);let relogio=agora;const primeiro=await subir(t,raiz,'uma-senha',()=>relogio);const headers=await primeiro.sessao(),saiu=await primeiro.sessao();
@@ -327,7 +362,7 @@ test('Composio só é consultada pelo botão: estado não busca, POST exige csrf
  assert.equal(await nota(),'via Composio · a@x.com'); const antes=chamadas; await nota(); assert.equal(chamadas,antes);
  const fontes=async()=>(await (await fetch(url+'/api/estado',{headers:h})).json()).conexoes; const f=await fontes();
  assert.equal(f.find(c=>c.id==='googlesheets').marca,'/marcas/composio/googlesheets.svg'); assert.equal(f.find(c=>c.id==='linkedin').marca,undefined); assert.equal(f.find(c=>c.id==='email').marca,undefined);
- const svg=await fetch(url+'/marcas/composio/googlesheets.svg',{headers:h}); assert.equal(svg.status,200); assert.equal(svg.headers.get('content-type'),'image/svg+xml'); assert.match(svg.headers.get('content-security-policy'),/default-src 'none'/);
+ const svg=await fetch(url+'/marcas/composio/googlesheets.svg',{headers:h}); assert.equal(svg.status,200); assert.equal(svg.headers.get('content-type'),'image/svg+xml'); assert.match(svg.headers.get('cache-control'),/max-age=86400/); assert.match(svg.headers.get('content-security-policy'),/default-src 'none'/);
  assert.equal((await fetch(url+'/marcas/composio/linkedin.svg',{headers:h})).status,404); assert.notEqual((await fetch(url+'/marcas/composio/googlesheets.svg',{redirect:'manual'})).status,200);
  const n=baixados.length; await post({'x-painel-csrf':csrf}); assert.equal(baixados.length-n,2);
  const {marcaFonte}=await import('../publico/galaxia.mjs'); assert.match(marcaFonte('googlesheets',null,'/marcas/composio/googlesheets.svg').miolo,/<image href="\/marcas\/composio\/googlesheets.svg"/); assert.equal(marcaFonte('googlesheets',null,'http://x/a.svg'),null);
@@ -341,7 +376,7 @@ test('contas da Composio sobrevivem ao reinício do painel', async t => {
  salvarContas(raiz,[{toolkit:'figma',conta:'p@x.com'},{toolkit:'linkedin',conta:''},{toolkit:'inventado',conta:''}]);
  assert.deepEqual(lerContasSalvas(raiz),[{toolkit:'figma',conta:'p@x.com'},{toolkit:'linkedin',conta:''}]);
  const {criarServidor}=await import('./server.mjs');
- const s=criarServidor({raiz,senha:'segredo',agora:()=>agora,buscar,buscarContas:async()=>{throw new Error('não deve consultar');}}); await new Promise(r=>s.listen(0,'127.0.0.1',r)); t.after(()=>new Promise(r=>s.close(r)));
+ const s=criarServidor({raiz,senha:'segredo',agora:()=>agora,buscar,env:{OPENCODE_API_KEY:'chave-de-teste'},buscarContas:async()=>{throw new Error('não deve consultar');}}); await new Promise(r=>s.listen(0,'127.0.0.1',r)); t.after(()=>new Promise(r=>s.close(r)));
  const url=`http://127.0.0.1:${s.address().port}`;
  const login=await fetch(url+'/entrar',{method:'POST',redirect:'manual',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({usuario:'dono',senha:'segredo'})});
  const conexoes=(await (await fetch(url+'/api/estado',{headers:{cookie:login.headers.get('set-cookie').split(';')[0]}})).json()).conexoes;
@@ -612,6 +647,25 @@ test('conversas: sem banco configurado a rota responde 503 com a frase, sem grav
  const r=await fetch(`${url}/api/conversas`,{headers}); assert.equal(r.status,503); assert.match((await r.json()).erro,/Banco/);
 });
 
+test('cache: arquivo com o ?v= dele fica guardado, versão velha não; imagem sem ?v= guarda um dia com ETag e 304', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
+ const html=await (await fetch(url+'/',{headers})).text();
+ const [,v]=/src="\/equipe\.js\?v=([0-9a-f]{12})"/.exec(html);
+ assert.equal((await fetch(`${url}/equipe.js?v=${v}`,{headers})).headers.get('cache-control'),'private, max-age=31536000, immutable');
+ assert.equal((await fetch(`${url}/equipe.js?v=000000000000`,{headers})).headers.get('cache-control'),'no-store');
+ // O módulo servido cita os filhos cada um com a sua versão.
+ const js=await (await fetch(`${url}/equipe.js?v=${v}`,{headers})).text();
+ const filhos=[...js.matchAll(/'(\/[a-z-]+\.mjs)\?v=([0-9a-f]{12})'/g)];
+ assert.ok(filhos.length>=3); assert.ok(new Set(filhos.map(f=>f[2])).size>1,'cada filho com a sua versão');
+ for(const [,e,n] of filhos) assert.match((await fetch(`${url}${e}?v=${n}`,{headers})).headers.get('cache-control'),/immutable/,e);
+ const img=await fetch(url+'/personagens/revy.png',{headers});
+ assert.equal(img.status,200); assert.equal(img.headers.get('cache-control'),'private, max-age=86400, stale-while-revalidate=604800');
+ const etag=img.headers.get('etag'); assert.match(etag,/^"[0-9a-f]{32}"$/);
+ const de=await fetch(url+'/personagens/revy.png',{headers:{...headers,'if-none-match':etag}}); assert.equal(de.status,304); assert.equal((await de.arrayBuffer()).byteLength,0);
+ assert.equal((await fetch(url+'/personagens/revy.png',{headers:{...headers,'if-none-match':'"outro"'}})).status,200);
+ assert.equal((await fetch(url+'/personagens/revy.png',{redirect:'manual'})).status,302,'imagem do painel segue pedindo sessão');
+ const api=await fetch(url+'/api/agente',{headers}); assert.equal(api.headers.get('etag'),null); assert.notEqual(api.headers.get('cache-control'),'private, max-age=86400, stale-while-revalidate=604800');
+});
 test('push: manifest, ícones e service worker sem login; chave e inscrição só com sessão e CSRF', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
  const chamadas=[]; const push={chavePublica:()=>'CHAVE',inscrever:async(p,d)=>{chamadas.push(['inscrever',p,d.endpoint]);return {inscrito:true};},remover:async()=>({removido:true}),marcarPresenca:async(p)=>{chamadas.push(['presenca',p]);},avisar:async()=>0};
@@ -720,7 +774,7 @@ test('snapshot leva os agentes do dono com as contas que usam e o nome do centro
  await gravar('config/agentes.json',{agentes:{financas:{nome:'Finanças',personagem:'x',faz:'f',modelo:'m',contas:['github','conta-sumida'],criadoEm:'2026-12-01T00:00:00Z'}}});
  const e=await snapshot({raiz,agora,buscar,pessoa:'ana'}); assert.equal(e.centro,'Ana');
  assert.deepEqual(e.agentes.map(a=>a.id),['revy','financas']);
- assert.deepEqual(e.agentes[0].contas,e.conexoes.map(c=>c.id));
+ assert.ok(e.agentes[0].contas.length > 0 && e.agentes[0].contas.every(c=>e.conexoes.some(f=>f.id===c))); // a Revy usa as próprias contas, como os outros
  assert.ok(e.agentes[1].contas.every(c=>e.conexoes.some(f=>f.id===c)));
 });
 test('registro de agentes quebrado: snapshot sem agentes, o resto segue', async t => {
@@ -744,6 +798,8 @@ test('aprovações: pedido de colaborador sobe para o dono, e decidir retoma a c
  const {csrf}=await (await fetch(`${url}/api/agente`,{headers})).json();
  const sino=await (await fetch(`${url}/api/aprovacoes/pendentes`,{headers})).json();
  assert.deepEqual(sino.aprovacoes.map(a=>[a.id,a.aprovador,a.pessoa]),[[dela.id,'gustavo','ana']]);
+ // A tela mostra as pessoas pelo nome (nomeDe), não pelo id.
+ assert.deepEqual(sino.aprovacoes.map(a=>[a.pessoaNome,a.aprovadorNome]),[['Ana','Gustavo']]);
  const decidir=(dados)=>fetch(`${url}/api/aprovacoes/decidir`,{method:'POST',headers:{...headers,'content-type':'application/json','x-painel-csrf':csrf},body:JSON.stringify(dados)});
  assert.equal((await decidir({id:dela.id,decisao:'aceitar'})).status,200);
  await new Promise(r=>setTimeout(r,20));
@@ -765,4 +821,41 @@ test('aprovações: pedido do agente do dono (com conversa, sem aprovador) decid
  assert.equal((await decidir({id:dele.id,decisao:'aceitar'})).status,200);
  await new Promise(r=>setTimeout(r,20));
  assert.deepEqual(chamadas,[[dele.id,'aceitar']]); assert.deepEqual(canal,[]);
+});
+
+test('aprovações: pedido do Claude Code só decide, sem retomar canal nem colaborador', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{gustavo:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
+ const {conferir,registroEmMemoria}=await import('../../ops/aprovacao/aprovacao.mjs'); const estado=registroEmMemoria();
+ const sessaoCC='11111111-2222-3333-4444-555555555555';
+ const pedido=(await conferir(estado,{agente:'gustavo--claude-code',chave:`claude-code:${sessaoCC}`,sessao:sessaoCC,toolName:'composio__GMAIL_SEND_EMAIL',params:{recipient_email:'joao@x.com',subject:'Oi',body:'x'},canal:'claude-code'})).aprovacao;
+ const chamadas=[], canal=[];
+ const {url,sessao}=await subir(t,raiz,'uma-senha',()=>Date.now(),{aprovacoes:estado,retomar:async(r)=>{canal.push(r.id);},retomarColaborador:async(r,d)=>{chamadas.push([r.id,d]);}}); const headers=await sessao();
+ const {csrf}=await (await fetch(`${url}/api/agente`,{headers})).json();
+ const sino=await (await fetch(`${url}/api/aprovacoes/pendentes`,{headers})).json();
+ assert.deepEqual(sino.aprovacoes.map(a=>[a.id,a.caminho]),[[pedido.id,'claude-code']]);
+ const decidir=(dados)=>fetch(`${url}/api/aprovacoes/decidir`,{method:'POST',headers:{...headers,'content-type':'application/json','x-painel-csrf':csrf},body:JSON.stringify(dados)});
+ const r=await decidir({id:pedido.id,decisao:'aceitar'}); assert.equal(r.status,200); assert.equal((await r.json()).aprovacao.estado,'aceito');
+ await new Promise(r=>setTimeout(r,20));
+ assert.deepEqual(chamadas,[]); assert.deepEqual(canal,[]);
+});
+
+test('aprovações: o painel escolhe o evento do review só da lista fechada; fora dela é COMMENT, e pedido que não é review ignora o campo', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{gustavo:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
+ const {conferir,registroEmMemoria,pedidoDeReview}=await import('../../ops/aprovacao/aprovacao.mjs'); const estado=registroEmMemoria();
+ const rev=n=>({...pedidoDeReview({cron:{id:'r1'},pessoa:'gustavo',slug:'acme/app',numero:n,autor:'ana',url:`https://github.com/acme/app/pull/${n}`,reviewId:40+n,cabeca:'a'.repeat(40),assinatura:'b',comentarios:[],texto:'aviso'},Date.now())});
+ const casos=[['APPROVE','APPROVE'],['REQUEST_CHANGES','REQUEST_CHANGES'],['COMMENT','COMMENT'],[undefined,'COMMENT'],['approve','COMMENT'],['DISMISS','COMMENT'],['APPROVE -f x=1','COMMENT'],[['APPROVE'],'COMMENT'],[{evento:'APPROVE'},'COMMENT'],[7,'COMMENT'],[null,'COMMENT']];
+ const pedidos=casos.map((_,i)=>rev(100+i)); for(const p of pedidos) await estado.gravar(p);
+ const comum=(await conferir(estado,{agente:'gustavo',chave:'k9',sessao:'11111111-2222-3333-4444-555555555555',toolName:'playwright__browser_click',params:{element:'Enviar',ref:'e1'}})).aprovacao;
+ const recusa=rev(200); await estado.gravar(recusa);
+ const {url,sessao}=await subir(t,raiz,'uma-senha',()=>Date.now(),{aprovacoes:estado}); const headers=await sessao();
+ const {csrf}=await (await fetch(`${url}/api/agente`,{headers})).json();
+ const decidir=(dados)=>fetch(`${url}/api/aprovacoes/decidir`,{method:'POST',headers:{...headers,'content-type':'application/json','x-painel-csrf':csrf},body:JSON.stringify(dados)});
+ for(const [i,[dado,grava]] of casos.entries()){
+  const r=await decidir({id:pedidos[i].id,decisao:'aceitar',evento:dado}); assert.equal(r.status,200,JSON.stringify(dado));
+  assert.equal((await estado.ler(pedidos[i].id)).review.evento,grava,JSON.stringify(dado));
+ }
+ assert.equal((await decidir({id:recusa.id,decisao:'recusar',evento:'APPROVE'})).status,200);
+ assert.equal((await estado.ler(recusa.id)).review.evento,undefined);
+ assert.equal((await decidir({id:comum.id,decisao:'aceitar',evento:'APPROVE'})).status,200);
+ const salvo=await estado.ler(comum.id); assert.equal(salvo.estado,'aceito'); assert.equal(salvo.review,undefined); assert.equal(salvo.evento,undefined);
 });

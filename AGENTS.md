@@ -26,8 +26,9 @@ Stack: Node 24, ESM (`.mjs`), `node:test`, Postgres (`pg`). Sem build, sem frame
 | `ops/claude-code/` | roda o `claude` oficial: `execucao.mjs`, worktree por conversa (`ciclo.mjs`), permissões e travas de git |
 | `ops/esteira/` | esteira do agente Desenvolvedor: pedido, etapas, PR |
 | `ops/prospeccao/` | agente de Prospecção: etapas do lead (máquina de estados), regras de horário, preço e telefone |
-| `ops/aprovacao/` | aprovação do "sim" antes de ação com efeito, rotinas e crons |
-| `ops/empresa/` | pasta de conhecimento: MCP `brain-mcp.mjs`, fila de propostas, busca, memória, git-sync |
+| `ops/aprovacao/` | aprovação do "sim" antes de ação com efeito, rotinas e crons; `escolha-do-sim.mjs` decide o "Qual?" numerado (10 min) e `sim-no-canal.mjs` trata "sim"/"não"/"1"/"2" antes do modelo |
+| `ops/empresa/` | pasta de conhecimento: MCP `brain-mcp.mjs`, fila de propostas, busca, memória, git-sync; `propor_cron` cria rotina por evento (gatilho/executor/entrega) sempre pela fila, inclusive a do dono; gatilho github só do dono da instalação; na colheita, rotina por evento só aparece como "esperando no painel"; `linhasDoEvento` (`brain.mjs`) é o texto do cartão de aprovação |
+| `ops/rotinas/` | rotinas por evento: fila, leitura das fontes, passo do timer, executor claude-code do painel (`executor-claude.mjs`), entrega de review (`review.mjs`) e envio/vigia dos reviews (`enviarAceitos`/`vigiarAbertos` em `review.mjs`); o `event` do envio (`COMMENT`/`APPROVE`/`REQUEST_CHANGES`) é escolha do dono, gravada em `review.evento` do pedido aceito de uma lista fechada (`EVENTOS_DO_REVIEW` em `constantes.mjs`; fora dela é `COMMENT`): "manda"/"pode mandar"/"envia" = comentário, "aprova"/"pode aprovar" = aprovar ("aprovo" não: é um "sim" genérico), "pede mudança(s)"/"pedir mudanças" = pedir mudanças (mesmas regras: janela de 30 min, "qual?", painel, nunca no bot de agente), "sim" sozinho nunca aprova; o painel tem Aprovar e Pedir mudanças ao lado de Enviar e o claude da rotina de review nunca escolhe; `evento.mjs` valida e descreve em palavras (`descreverGatilho`/`descreverExecutor`/`descreverEntrega`) |
 | `ops/conexoes/` | Composio, MCPs externos, navegador, fontes de coleta |
 | `ops/canal/` | Telegram, WhatsApp, avisos, sessões de conversa |
 | `ops/pessoas/` | pessoas do registro, papel dono/colaborador, senha, área privada |
@@ -39,7 +40,8 @@ Stack: Node 24, ESM (`.mjs`), `node:test`, Postgres (`pg`). Sem build, sem frame
 | `site/publico/` | front do painel (HTML/CSS/JS puro, lido do disco a cada pedido). Design: `site/DESIGN.md`, `site/PRODUCT.md` |
 | `Skills/` | skills do motor (`SKILL.md` + `casos.json`) |
 | `landing/` | landing estática da Revy (`landing/README.md`) |
-| `docs/` | `negocio/`, `produto/`, `superpowers/` (planos e ledgers) |
+| `docs/` | `negocio/`, `produto/`, `motor/`, `superpowers/` (planos e ledgers) |
+| `modelos/` | `workspace/`, o molde que o instalador copia para um workspace novo |
 | `vendor/superpowers/` | cópia das skills superpowers (origem em `ORIGEM.md`) |
 
 Guias por módulo, em arquivo próprio (o mais próximo do arquivo que você edita vale): `ops/esteira/AGENTS.md`,
@@ -56,11 +58,12 @@ Detalhe e modelo de permissão em `docs/arquitetura.md`. Resumo:
 4. **Claude Code no chat do painel** é outro caminho: `site/servidor/claude-code.mjs` → `ops/claude-code/execucao.mjs`
    (o binário `claude` oficial, na assinatura do dono, nunca por chave de API: `SEM_CHAVE` tira as chaves do ambiente).
 5. O **Desenvolvedor** (esteira) usa o mesmo `claude`, uma rodada por etapa: `ops/esteira/esteira.mjs`.
-6. **Timer** (`ops/operacao/timer.mjs`, units de `servico.mjs`): rotinas no horário, retomada depois do "sim", manutenção.
+6. **Timer** (`ops/operacao/timer.mjs`, units de `servico.mjs`): rotinas no horário e por evento (passo `rotinas-evento`, `ops/rotinas/rodada.mjs`), envio dos reviews aceitos (`reviews-enviar`, rápida) e vigia dos abertos (`reviews-vigia`, lenta), retomada depois do "sim", manutenção.
 
 ## Rodar e testar
 
 - `npm ci`; `npm run painel` (lê `.env`; painel em `127.0.0.1:8787`); `npm run lint`; `npm run skills:teste`.
+- **Instalação local** (o brain no computador de alguém, sem VPS): siga o `INSTALAR.md`, passo a passo.
 - **Teste um arquivo por vez:** `BRAIN_WORKSPACE=<workspace> node --test ops/esteira/cards.test.mjs`. A suíte inteira (`npm test`) é só para o PC do dono.
 - **Nunca rode a suíte inteira na VPS.** Causou OOM em 07/12/2026. Na VPS, só os testes da área que você mudou.
 - Testes com Postgres precisam de `BRAIN_DB_URL_TESTE` (database `brain_teste`, `ops/testes/banco-teste.mjs`). Sem a variável, pulam sozinhos.

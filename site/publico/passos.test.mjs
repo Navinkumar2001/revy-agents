@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, rotuloAtual, situacaoDaAprovacao } from './passos.mjs';
+import { abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, passoParaGravar, rotuloAtual, situacaoDaAprovacao } from './passos.mjs';
 
 test('juntar: início, fim por id e rótulo do que está rodando', () => {
   const e = novoPassos();
@@ -11,6 +11,15 @@ test('juntar: início, fim por id e rótulo do que está rodando', () => {
   assert.equal(rotuloAtual(e), 'Gerando o arquivo…');
   juntar(e, [{ tipo: 'passo', fase: 'fim', id: 'b', ms: 20, ok: false }, { tipo: 'pensamento', texto: 'x' }, { tipo: 'fim', ok: true }]);
   assert.equal(e.passos[1].ok, false); assert.equal(e.pensamento, 'x'); assert.equal(e.fim, true); assert.equal(rotuloAtual(e), null);
+});
+
+test('juntar: o detalhe do fim vence o do início ("3 partes" vira "2 de 3 partes voltaram"); fim sem detalhe não apaga', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'w', rotulo: 'Esperando as partes', detalhe: '3 partes' }, { tipo: 'passo', fase: 'inicio', id: 'b', rotulo: 'Rodando um comando', detalhe: 'ls' }]);
+  juntar(e, [{ tipo: 'passo', fase: 'fim', id: 'w', rotulo: 'Esperando as partes', detalhe: '2 de 3 partes voltaram', ms: 9000, ok: true }, { tipo: 'passo', fase: 'fim', id: 'b', ms: 5, ok: true }]);
+  assert.deepEqual(e.passos.map(p => p.detalhe), ['2 de 3 partes voltaram', 'ls']);
+  juntar(e, [{ tipo: 'passo', fase: 'fim', id: 'z', rotulo: 'Esperando as partes', detalhe: '1 de 1 parte voltou', ms: 5, ok: true }]);
+  assert.equal(e.passos.at(-1).detalhe, '1 de 1 parte voltou');
 });
 
 test('juntar: procurar e descrever viram um passo só; tool_call sai quando a tool de dentro aparece', () => {
@@ -49,6 +58,16 @@ test('juntar: skill lida vira "Usando a skill <nome>"', () => {
   juntar(e, [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo documentos', skill: 'fonte' }]);
   assert.equal(e.passos[0].rotulo, 'Usando a skill fonte');
   assert.equal(rotuloAtual(e), 'Usando a skill fonte…');
+});
+
+test('juntar: com o título da skill, o passo diz o título e guarda o slug à parte; sem título conhecido fica o slug', () => {
+  const titulos = { 'relatorio-semanal': 'Relatório da semana' }, e = novoPassos();
+  juntar(e, [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', skill: 'relatorio-semanal' }], titulos);
+  assert.equal(e.passos[0].rotulo, 'Usando a skill Relatório da semana');
+  assert.equal(e.passos[0].skill, 'relatorio-semanal');
+  juntar(e, [{ tipo: 'passo', fase: 'fim', id: 'a', skill: 'relatorio-semanal', ms: 1200, ok: true }, { tipo: 'passo', fase: 'fim', id: 'b', skill: 'sem-titulo', ok: true }], titulos);
+  assert.equal(e.passos[0].rotulo, 'Usando a skill Relatório da semana');
+  assert.deepEqual([e.passos[1].rotulo, e.passos[1].skill], ['Usando a skill sem-titulo', 'sem-titulo']);
 });
 
 test('juntar: um novo turno zera o anterior; fim sem início vira passo pronto', () => {
@@ -147,17 +166,18 @@ test('juntar: mesmo rótulo com detalhes diferentes não se junta', () => {
   assert.deepEqual(e.passos.map(p => p.detalhe), ['ls', 'pwd']);
 });
 
-test("juntar: o caminho do pedido sobrevive só se for telegram ou whatsapp", () => {
+test("juntar: o caminho do pedido sobrevive só se for telegram, whatsapp ou claude-code", () => {
   const base = { tipo: 'aprovacao', id: '0123456789abcdef', titulo: 't', onde: 'Gmail', detalhes: [], expira: 1000, estado: 'pendente' };
   const caminhoDe = (caminho) => { const e = novoPassos(); juntar(e, [{ ...base, caminho }]); return e.aprovacoes[0].caminho; };
   assert.equal(caminhoDe('telegram'), 'telegram');
   assert.equal(caminhoDe('whatsapp'), 'whatsapp');
+  assert.equal(caminhoDe('claude-code'), 'claude-code');
   assert.equal(caminhoDe('outro'), undefined);
 });
 
 test('juntar: etapa da esteira vira divisor; pergunta fica guardada e o início zera', () => {
   const e = juntar(novoPassos(), [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'pergunta', id: 'q1', perguntas: [{ question: 'x' }] }]);
-  assert.deepEqual(e.passos.map(p => [p.rotulo, p.ok, p.divisor]), [['Dev começou', true, true]]);
+  assert.deepEqual(e.passos.map(p => [p.rotulo, p.ok, p.divisor]), [['Começou a etapa Fazer', true, true]]);
   assert.deepEqual(e.perguntas, [{ id: 'q1', perguntas: [{ question: 'x' }] }]);
   juntar(e, [{ tipo: 'inicio' }]);
   assert.deepEqual(e.perguntas, []);
@@ -168,4 +188,28 @@ test('juntar: comentário de terceiro vira item próprio, sem colar no texto do 
   const e = juntar(novoPassos(), [{ tipo: 'texto', texto: 'oi' }, c, c, { tipo: 'texto', texto: 'tchau' }]);
   assert.deepEqual(e.passos.map(p => p.texto ?? p.comentario?.autor), ['oi', 'fulano', 'tchau']);
   assert.deepEqual(e.passos[1].comentario, { id: 'rc-1', autor: 'fulano', texto: 'conserte', url: c.url, local: 'a.mjs:9' });
+});
+
+test('juntar: a linha Anotei vem do fim do passo, só quando deu certo', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Anotando uma preferência' }, { tipo: 'passo', fase: 'fim', id: 'a', ok: true, ms: 5, anotei: 'sem emoji' }]);
+  assert.equal(e.passos[0].anotei, 'sem emoji');
+  const f = novoPassos();
+  juntar(f, [{ tipo: 'passo', fase: 'inicio', id: 'b', rotulo: 'Anotando uma preferência' }, { tipo: 'passo', fase: 'fim', id: 'b', ok: false, ms: 5, anotei: 'não vale' }]);
+  assert.equal('anotei' in f.passos[0], false);
+});
+
+test('passoParaGravar: a saída vai ao banco só no passo de delegação, cortada em 4000', () => {
+  const longa = 'x'.repeat(5000);
+  assert.equal(passoParaGravar({ rotulo: 'Perguntei ao Desenvolvedor', ok: true, saida: longa }).saida.length, 4000);
+  assert.equal(passoParaGravar({ rotulo: 'Perguntei ao Desenvolvedor', ok: true, saida: 'Está em revisão.' }).saida, 'Está em revisão.');
+  assert.equal('saida' in passoParaGravar({ rotulo: 'Rodando um comando', ok: true, saida: 'ls' }), false);
+  assert.equal('saida' in passoParaGravar({ rotulo: 'Não consegui perguntar ao Zé', ok: false, saida: 'recusa' }), false);
+});
+
+test('aprovacaoValida: a linha Mensagem vai inteira (até 2000), as outras seguem cortadas em 200', () => {
+  const longa = 'b'.repeat(1800);
+  const a = aprovacaoValida({ id: 'a'.repeat(16), titulo: 'Você quer mandar esta mensagem no WhatsApp?', expira: Date.now() + 60_000, detalhes: [['Para', 'Ana'], ['Mensagem', longa], ['Outra', longa]] });
+  assert.equal(a.detalhes[1][1], longa);
+  assert.equal(a.detalhes[2][1].length, 200);
 });

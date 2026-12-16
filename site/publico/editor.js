@@ -1,5 +1,6 @@
 import { diferenca } from '../diff.mjs';
 import { semJson } from './resposta.mjs';
+import { mostrarAviso } from './toast.mjs';
 
 const $ = id => document.getElementById(id);
 const skill = new URL(location.href).searchParams.get('skill');
@@ -42,11 +43,13 @@ function contasNoCabecalho(lista) {
   $('conta-caixa').hidden = false;
   sincronizarConta();
 }
+// A faixa do topo diz o que está em andamento e os problemas; o "deu certo" vai no aviso (toast).
 function avisar(texto, problema = false) {
   $('mensagem-status').textContent = texto;
   $('mensagem-status').classList.toggle('problem', problema);
   $('mensagem-status').hidden = !texto;
 }
+function pronto(texto) { avisar(''); mostrarAviso(texto); }
 async function api(url, dados, signal) {
   const resposta = await fetch(url, dados ? {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf },
@@ -93,9 +96,11 @@ function documento() {
   $('contagem-diff').children[0].textContent = `+${inclusoes}`;
   $('contagem-diff').children[1].textContent = `−${remocoes}`;
   $('contagem-diff').setAttribute('aria-label', `${inclusoes} linhas adicionadas e ${remocoes} removidas`);
+  $('contagem-diff').hidden = !inclusoes && !remocoes; // "+0 −0" em verde e vermelho seria cor sem estado
   $('markdown').textContent = a.conteudo || 'Arquivo vazio.';
   if ($('texto-md').value !== a.conteudo) $('texto-md').value = a.conteudo;
-  $('arquivo-caminho').textContent = `Skills/${skill}/${nome}`;
+  // O nome do arquivo, sem a pasta: o caminho no brain é coisa de quem instalou.
+  $('arquivo-caminho').textContent = nome;
   $('diff-vazio').hidden = modificado(a);
   $('linhas-diff').replaceChildren(); exibidas = 0;
   $('comparacao').querySelector('table').hidden = !modificado(a);
@@ -138,7 +143,7 @@ function scripts(lista = []) {
       b.addEventListener('click', async () => {
         if (b.dataset.confirmar !== '1') { b.dataset.confirmar = '1'; b.textContent = 'Confirmar revogação'; return; }
         b.disabled = true;
-        try { const r = await api('/api/skills/revogar-script', { skill, acao: s.acao }); scripts(r.scripts); avisar(`Script ${s.acao} revogado. Ele só volta a rodar com uma nova proposta aprovada.`); }
+        try { const r = await api('/api/skills/revogar-script', { skill, acao: s.acao }); scripts(r.scripts); pronto(`Script ${s.acao} revogado. Ele só volta a rodar com uma nova proposta aprovada.`); }
         catch (e) { b.disabled = false; avisar(e.message, true); }
       });
       li.append(b);
@@ -151,9 +156,11 @@ async function abrir() {
     if (!skill) throw new Error('Escolha uma skill no painel para abrir o editor.');
     const dados = await api(`/api/skills?skill=${encodeURIComponent(skill)}`);
     csrf = dados.csrf;
-    $('nome-skill').textContent = dados.skill;
+    // O nome para o dono: o "# " do SKILL.md, ou o slug em palavras (tituloDaSkill em site/servidor/skills.mjs).
+    const titulo = dados.titulo || dados.skill;
+    $('nome-skill').textContent = titulo;
     scripts(dados.scripts);
-    document.title = `${dados.skill} · Editor de skill · Revy`;
+    document.title = `${titulo} · Editor de skill · Revy`;
     $('arquivos').replaceChildren();
     for (const arquivo of dados.arquivos) {
       arquivos.set(arquivo.nome, { ...arquivo, salvo: arquivo.conteudo, conflito: false });
@@ -171,7 +178,7 @@ async function salvar() {
   try {
     const salvo = await api('/api/skills/salvar', { skill, nome, conteudo: a.conteudo, revisao: a.revisao });
     a.salvo = salvo.conteudo; a.conteudo = salvo.conteudo; a.revisao = salvo.revisao;
-    documento(); avisar('Alterações salvas na skill.');
+    documento(); pronto('Alterações salvas na skill.');
   } catch (e) { if (e.status === 409) a.conflito = true; avisar(e.message, true); }
   finally { trabalhando = false; controles(); }
 }
@@ -189,7 +196,7 @@ $('conta-claude').addEventListener('change', async () => {
     const fresco = dados.arquivos.find(x => x.nome === 'SKILL.md');
     if (a && fresco) a.revisao = fresco.revisao;
     documento();
-    avisar(conta ? `Conta do Claude: ${conta}.` : 'Skill sem conta padrão do Claude.');
+    pronto(conta ? `Conta do Claude: ${conta}.` : 'Skill sem conta padrão do Claude.');
   } catch (e) { avisar(e.message, true); sincronizarConta(); }
   finally { trabalhando = false; controles(); }
 });

@@ -5,6 +5,8 @@
 // sai do mapa e da Saúde (cliente que não fala pelo Telegram).
 // `terminal: false` tira o shell do dono: sem exec/process/Code Mode no agente, arquivos só na área privada e sem
 // Claude Code no Chat. Para rodar fora de uma VPS dedicada (o PC do cliente), onde o shell lê o disco todo.
+// `local: true` marca a instalação no PC do cliente (sem VPS); `perfil` é o nome do perfil do OpenClaw (`~/.openclaw-<perfil>`),
+// que BRAIN_PERFIL, quando existe, sobrepõe; menos nos serviços da instalação local (ops/operacao/servico.mjs).
 // `modulos` liga as peças da fase 2, uma a uma ({ "pessoas": true }); o que não está lá, ou não é true, fica desligado.
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -13,7 +15,9 @@ import { raizDoWorkspace } from "./raizes.mjs";
 
 export const MODULOS = Object.freeze([
   "pessoas", "fila", "whatsapp", "telegramMultipessoa", "memoriaProjetos", "coletaFontes",
-  "pedidos", "entrevista", "voz", "observabilidade", "rotinas", "promocaoMemoria", "contasClaude", "desenvolvedor", "telegramAgentes", "prospeccao",
+  "entrevista", "voz", "rotinas", "promocaoMemoria", "contasClaude", "desenvolvedor", "telegramAgentes", "subagentes",
+  // Ligado pelo painel quando alguém conecta o próprio WhatsApp (ops/conexoes/whatsapp-pessoal); `false` escrito à mão esconde a conexão.
+  "whatsappPessoal", "rotinasEvento", "guardarSkill", "prospeccao",
 ]);
 
 export const OCULTAVEIS = Object.freeze(["tela", "whatsapp", "telegram"]);
@@ -29,8 +33,11 @@ export const PADRAO_CLIENTE = Object.freeze({
   usuarioSsh: null,
   ocultar: Object.freeze([]),
   terminal: true,
+  local: false,
+  perfil: null,
   modulos: Object.freeze({}),
   // `qaBarrado`: repos cujo card trava ao chegar no QA (decisão 1 de 10 dez: o repo-travado espera o ambiente de teste).
+  // `sensivel` (opcional): prefixos de caminho que, mexidos por um card, pedem a conferência completa (ops/esteira/nivel.mjs).
   esteira: Object.freeze({ donosMain: Object.freeze(["gacherubini"]), orgsBarradas: Object.freeze(["AcmeLabs"]), qaBarrado: Object.freeze(["AcmeLabs/repo-travado"]) }),
 });
 
@@ -45,12 +52,14 @@ const REGRAS = {
   prefixoBranch: (v) => typeof v === "string" && /^[a-z0-9][a-z0-9-]*$/.test(v),
   canalMotor: (v) => v === "estavel" || v === "main",
   terminal: (v) => typeof v === "boolean",
+  local: (v) => typeof v === "boolean",
+  perfil: (v) => typeof v === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(v),
   ocultar: (v) => Array.isArray(v) && v.every((x) => OCULTAVEIS.includes(x)),
-  esteira: (v) => v !== null && typeof v === "object" && !Array.isArray(v) && listaDeTextos(v.donosMain) && listaDeTextos(v.orgsBarradas) && (v.qaBarrado === undefined || listaDeTextos(v.qaBarrado)),
+  esteira: (v) => v !== null && typeof v === "object" && !Array.isArray(v) && listaDeTextos(v.donosMain) && listaDeTextos(v.orgsBarradas) && (v.qaBarrado === undefined || listaDeTextos(v.qaBarrado)) && (v.sensivel === undefined || listaDeTextos(v.sensivel)),
   usuarioSsh: (v) => v === null || (typeof v === "string" && /^[^@\s]+@[^@\s]+$/.test(v)),
 };
 
-const copiarEsteira = (v) => ({ donosMain: [...v.donosMain], orgsBarradas: [...v.orgsBarradas], qaBarrado: [...(v.qaBarrado ?? PADRAO_CLIENTE.esteira.qaBarrado)] });
+const copiarEsteira = (v) => ({ donosMain: [...v.donosMain], orgsBarradas: [...v.orgsBarradas], qaBarrado: [...(v.qaBarrado ?? PADRAO_CLIENTE.esteira.qaBarrado)], ...(v.sensivel && { sensivel: [...v.sensivel] }) });
 
 export function lerCliente(raiz = raizDoWorkspace(), { registrar = registrarErro } = {}) {
   const avisar = (frase) => {
@@ -99,3 +108,8 @@ export const pastaNavegador = (c, casa) => posix.join(casa, c.pastaDados, "naveg
 // Pasta de trabalho do agente de Prospecção: busca, prints e prévias, fora do git.
 export const pastaDaProspeccao = (c, casa, agente) => posix.join(casa, c.pastaDados, "prospeccao", agente);
 export const pastaNavegadorClaudeCode = (c, casa) => posix.join(casa, c.pastaDados, "navegador-claude-code");
+
+// Perfil do OpenClaw desta instalação: BRAIN_PERFIL, senão o do cliente.json, senão vazio (perfil padrão).
+export function perfilDoOpenClaw({ env = process.env, raiz } = {}) {
+  return env.BRAIN_PERFIL || lerCliente(raiz ?? raizDoWorkspace({ env })).perfil || "";
+}

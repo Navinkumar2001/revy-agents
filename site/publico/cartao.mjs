@@ -12,7 +12,7 @@ const FONTES = {
   'Olhando o Linear': 'Linear',
   'Olhando o LinkedIn': 'LinkedIn',
   'Olhando o Drive': 'Drive',
-  'Lendo as anotações': 'anotações', 'Anotando': 'anotações',
+  'Lendo as anotações': 'anotações', 'Anotando': 'anotações', 'Anotando uma preferência': 'anotações',
   'Olhando os lembretes': 'lembretes',
   'Propondo uma skill': 'skills',
   'Lendo arquivos': 'arquivos', 'Editando arquivos': 'arquivos', 'Procurando nos arquivos': 'arquivos', 'Gerando o arquivo': 'arquivos',
@@ -20,7 +20,7 @@ const FONTES = {
   'Pesquisando na web': 'web', 'Lendo uma página': 'web',
   'Usando o navegador': 'navegador',
   'Pedindo à prospecção': 'prospecção', 'Olhando a prospecção': 'prospecção',
-  'Trabalhando': null, 'Procurando a ferramenta': null, 'Delegando uma parte': null, 'Organizando as tarefas': null,
+  'Perguntando a um agente': null, 'Trabalhando': null, 'Procurando a ferramenta': null, 'Delegando uma parte': null, 'Esperando as partes': null, 'Organizando as tarefas': null,
 };
 // Rótulos gravados antes de 2 dez 2026 (histórico do banco).
 const LEGADO = {
@@ -34,12 +34,19 @@ const PREFIXOS = [['Rodando: ', 'Rodando um comando'], ['Lendo ', 'Lendo arquivo
 export function fraseDoPasso(rotulo) {
   const r = typeof rotulo === 'string' ? rotulo : '';
   if (Object.hasOwn(FONTES, r)) return r;
-  if (r.startsWith('Usando a skill ')) return r;
+  if (r.startsWith('Usando a skill ') || r.startsWith('Perguntei ao ')) return r;
   if (Object.hasOwn(LEGADO, r)) return LEGADO[r];
   return PREFIXOS.find(([p]) => r.startsWith(p))?.[1] ?? 'Trabalhando';
 }
 
 export const fonteDoPasso = rotulo => FONTES[fraseDoPasso(rotulo)] ?? null;
+
+// Passo de ajudante: o servidor põe o modelo na frente da tarefa ("Haiku: Ler a pasta A"); a lista destaca o modelo.
+// Só os nomes que o servidor gera (ops/agente/ajudantes.mjs, nomeDoModelo): uma tarefa com dois-pontos não vira modelo.
+export function modeloDoPasso(p) {
+  const m = p?.rotulo === 'Delegando uma parte' && /^(Haiku|Sonnet|Opus|DeepSeek|Ember): (.*)$/s.exec(p.detalhe ?? '');
+  return m ? { modelo: m[1], tarefa: m[2] } : null;
+}
 
 // Passo como aparece dentro de "Ver passos": a frase amigável no nome e, se o rótulo antigo dizia mais do que a
 // frase ("Usando GITHUB_LIST_PULL_REQUESTS") e não havia detalhe, esse rótulo vira o detalhe (nada se perde).
@@ -56,6 +63,15 @@ export function passoNaLista(p) {
 // Turno parado pelo dono: o campo novo, ou o texto que os dois agentes gravam ao parar ("_Parado a pedido._" do
 // agente; "_Parado a pedido. O que já…_" e "_Parado a pedido. Não consegui…_" do Claude Code).
 export const paradoDe = m => m?.parado === true || (typeof m?.texto === 'string' && /^_Parado a pedido[._ ]/.test(m.texto));
+
+// "Anotei: ..." que a tool `aprender` devolveu (o servidor tira do dado da ferramenta, não do que o modelo escreveu). Fica na
+// mensagem, uma vez cada. Se o texto da resposta já traz uma linha "Anotei:" (canal sem passos, ou o modelo obedeceu), não repete.
+const LINHA_ANOTEI = /^[\s*_>-]*Anotei:/im;
+export function anoteiDoTurno(m) {
+  if (typeof m?.texto === 'string' && LINHA_ANOTEI.test(m.texto)) return [];
+  const textos = (Array.isArray(m?.passos) ? m.passos : []).filter(p => p && p.ok !== false && typeof p.anotei === 'string' && p.anotei.trim()).map(p => p.anotei.trim().slice(0, 300));
+  return [...new Set(textos)];
+}
 
 // Passo de texto (o modelo escrevendo entre passos) e divisor de etapa da esteira nunca contam.
 const daTool = passos => (Array.isArray(passos) ? passos : []).filter(p => p && !p.texto && !p.divisor && !p.comentario);
@@ -74,10 +90,11 @@ export function fraseAoVivo(passos) {
   return rodando ? `${fraseDoPasso(rodando.rotulo)}…` : 'Pensando…';
 }
 
-export function estadoDoCartao({ passos, fim, parado, aprovacoes, agora }) {
+export function estadoDoCartao({ passos, fim, parado, aprovacoes, pergunta, agora }) {
   const feitos = daTool(passos);
   if (!feitos.length) return null;
   if ((aprovacoes ?? []).some(a => a && situacaoDaAprovacao(a, agora).pendente)) return 'esperando';
+  if (!fim && pergunta) return 'esperando';
   if (!fim) return 'trabalhando';
   if (parado) return 'parado';
   return feitos.at(-1).ok === false ? 'erro' : 'pronto';

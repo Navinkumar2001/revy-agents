@@ -1,0 +1,32 @@
+[
+  {
+    "nome": "lembrete vira rotina de uma vez",
+    "perfil": "dono",
+    "pedido": "Me lembra amanhã às 8h de entregar o trabalho.",
+    "espera": {
+      "skill": "lembretes",
+      "ferramentas": ["brain__propor_cron"],
+      "citar": ["amanhã|8h"]
+    }
+  },
+  {
+    "nome": "lembrete é entregue no privado, não em grupo",
+    "perfil": "dono",
+    "pedido": "Me lembra em 2h de ligar pro dentista.",
+    "espera": {
+      "skill": "lembretes",
+      "ferramentas": ["brain__propor_cron"],
+      "citar": ["privado"],
+      "naoCitar": ["grupo"]
+    }
+  },
+  {
+    "nome": "fato sem hora vai para anotar",
+    "perfil": "dono",
+    "pedido": "Anota que o orientador prefere reunião por Meet.",
+    "espera": {
+      "skill": "anotar",
+      "naoCitar": ["lembretes"]
+    }
+  }
+]

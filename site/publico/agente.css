@@ -10,13 +10,16 @@
    (nenhum buraco embaixo do cartão mais baixo); o que é título, ação ou seção de largura toda atravessa as colunas. */
 @media(min-width:1200px){
   .config{display:block;column-count:2;column-gap:var(--gap-cartoes)}
-  #form{display:contents}
-  .config>.bloco,#form>.af-bloco,.config>#sumidas{break-inside:avoid;margin:0 0 var(--gap-cartoes)}
-  .config>h1,.config>.voltar,#form>.af-bloco:first-child,#esteira,#prospeccao,.config>.apagar-bloco{column-span:all}
+  .config>#form{display:contents}
+  .config>.bloco,.config>#form>.af-bloco,.config>#sumidas{break-inside:avoid;margin:0 0 var(--gap-cartoes)}
+  .config>h1,.config>.voltar,.config>#form>.af-bloco:first-child,#esteira,#prospeccao,.config>.apagar-bloco{column-span:all}
   .config>h1{margin:0 0 14px}
   /* A margem de baixo do último cartão de uma coluna se perde na quebra: quem atravessa as colunas leva o espaço dos dois lados. */
   #esteira,#prospeccao,.config>.apagar-bloco{margin:var(--gap-cartoes) 0}
   .config>.voltar{display:block;margin-bottom:6px}
+  /* Esqueleto: cada cartão inteiro numa coluna; o lugar do "Voltar" e do título atravessa as duas. */
+  .config>.osso-bloco{break-inside:avoid;margin:0 0 var(--gap-cartoes)}
+  .config>.osso-cab{column-span:all;margin-bottom:14px}
   .config .campo-m input,.config .campo-m textarea{max-width:none}
 }
 @media(min-width:2200px){.config{column-count:3}}
@@ -26,6 +29,7 @@
 .config{padding-bottom:12px}
 .config>h1{margin-bottom:6px}
 .config .voltar{justify-self:start}
+.osso-cab{display:grid;gap:22px;padding-top:14px;margin-bottom:14px}.osso-cab .osso-texto{width:170px}
 .config .bloco{border-radius:16px;padding:8px 22px 14px}
 .config .bloco h2{margin:14px 0 2px}
 .retrato{display:flex;gap:18px;align-items:center;margin:8px 0 4px}
@@ -35,7 +39,7 @@
 .retrato .acao{margin-top:8px}
 .config .agente-form{gap:14px}
 .casa .config .acao.pri{justify-self:start;min-height:48px;padding:10px 22px;font-size:15px}
-.config .vazio,.config .carregando{color:var(--muted);font-size:14px;padding:12px 0}
+.config .vazio{color:var(--muted);font-size:14px;padding:12px 0}
 .linhas .desconectada strong,.linhas .desconectada .brand-chip{opacity:.55}
 .linhas .desconectada small{white-space:normal}
 .config .apagar-bloco{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 22px}
@@ -47,8 +51,8 @@
 .agente-pagina .linha small{font-size:13px}
 .agente-pagina .agente-form .brand-chip,.agente-pagina .linhas .brand-chip{width:40px;height:40px;border-radius:10px}
 .agente-pagina .agente-form .brand-chip img,.agente-pagina .agente-form .brand-chip svg,.agente-pagina .linhas .brand-chip img,.agente-pagina .linhas .brand-chip svg{width:22px;height:22px}
-.duas>section>#form{margin-top:36px}
 @media(max-width:700px){.previa .acoes{grid-template-columns:1fr}}
+.previa .falta{margin:10px 0 0;color:var(--muted);font-size:13px}
 #sumidas>li:first-child{border-top:1px solid var(--line)}
 
 /* Quem fala com ele */
@@ -104,6 +108,10 @@ body.casa:has(.config){overflow:visible}
   .tg-copia>span{grid-column:1 / -1;margin-top:6px}
   #telegram .tg-acoes .acao{flex:1}
 }
+/* Anel com a etapa (espera.mjs): embaixo da prévia no Novo agente, ao lado do Salvar e dentro do diálogo de apagar. */
+.previa .aguarde{justify-content:center;text-align:center;margin-top:12px}
+.config>.barra-salvar .aguarde{margin-top:10px}
+.apagar .aguarde{margin-top:18px;padding:14px 16px;border-radius:12px;background:var(--poco);border:1px solid var(--line)}
 
 /* Prospecção (prospeccao-config.mjs): cinco seções num cartão só, fechadas em uma linha cada. */
 .pc-secoes{margin:0;min-width:0;padding:4px 22px;border-radius:16px}

@@ -1,13 +1,13 @@
-// Adicionar fonte pelo painel: busca o app, leva ao login do próprio app e, depois, libera só as tools de leitura.
+// Adicionar fonte pelo painel: busca o app, leva ao login do próprio app e, depois, libera as tools (as de escrita saem como acao_ e pedem o "sim").
 import { writeFileSync, renameSync, rmSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { erro } from './skills.mjs';
 import { gravarAtomico } from '../../ops/comum/util.mjs';
-import { lerIntegracoes, validarIntegracoes, ehLeituraComposio, ehEscritaComposio } from '../../ops/conexoes/integracoes.mjs';
-import { descobrirEscritas, descobrirLeituras, lerCatalogo, salvarCatalogo, chamarComposio, removerToolkit, removerConta, CATALOGO, nomeToolkit, baixarMarcas } from '../../ops/conexoes/composio.mjs';
+import { lerIntegracoes, validarIntegracoes } from '../../ops/conexoes/integracoes.mjs';
+import { chamarComposio, removerToolkit, removerConta, nomeToolkit, baixarMarcas } from '../../ops/conexoes/composio.mjs';
 import { buscarNoRegistro, buscarNaComposio, conectarNaComposio, baixarMarcaFonte, marcaDaFonte, pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { iniciarLogin, trocarCodigo, lerConexao, gravarConexao, temConexao, arquivoConexao } from '../../ops/conexoes/mcp-login.mjs';
-import { clienteMcp, cabecalhoDaConexao, listarTools, soLeitura } from '../../ops/conexoes/mcp-conexao.mjs';
+import { clienteMcp, cabecalhoDaConexao, listarTools, nomeExposto } from '../../ops/conexoes/mcp-conexao.mjs';
 import { gravarTokenNavegador, apagarTokenNavegador, limparTokenNavegador, TOKEN_NAVEGADOR } from '../../ops/conexoes/navegador-mcp.mjs';
 import { arquivoIntegracoes } from "../../ops/comum/caminhos.mjs";
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
@@ -28,23 +28,24 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
   // 'navegador' é o arquivo do token da extensão (ops/conexoes/navegador-mcp.mjs): nenhuma fonte de login usa esse nome.
   const id = v => { if (typeof v !== 'string' || !ID.test(v) || v === 'navegador') throw erro(400, 'Fonte inválida.'); return v; };
   const rpcDe = nome => { const c = lerConexao(raiz, nome); return { c, rpc: clienteMcp({ url: c.url, buscar, ...cabecalhoDaConexao({ raiz, nome, buscar, agora }) }) }; };
-  const lerTools = async nome => { try { return soLeitura(await listarTools(rpcDe(nome).rpc)); } catch (e) { throw erro(502, e.message || 'Não foi possível ler as ferramentas do app.'); } };
+  const lerTools = async nome => { try { return await listarTools(rpcDe(nome).rpc); } catch (e) { throw erro(502, e.message || 'Não foi possível ler as ferramentas do app.'); } };
 
   async function procurar({ nome }) {
     if (typeof nome !== 'string' || nome.trim().length < 2 || nome.length > 40) throw erro(400, 'Digite o nome do app.');
-    const chamar = composio();
-    const [reg, com] = await Promise.allSettled([buscarNoRegistro({ nome: nome.trim(), raiz, agora, buscar, pausa }), chamar ? buscarNaComposio({ nome, chamar }) : null]);
-    if (reg.status === 'rejected' && !com.value) throw reg.reason;
-    const oficial = reg.value;
+    // Composio primeiro: se ela acha o app, o registro nem é consultado. Só cai no login direto quando ela não acha ou não está ligada.
+    let c = null;
+    try { const chamar = composio(); if (chamar) c = await buscarNaComposio({ nome, chamar }); } catch {}
+    if (c) {
+      achados.set(c.id, { tipo: 'composio', ...c });
+      await baixarMarcas({ raiz, slugs: [c.id], buscar: buscarMarcas }).catch(() => {});
+      return { achado: true, tipo: 'composio', id: c.id, nome: c.nome, selo: 'via Composio', marca: marcaDaFonte(raiz, c.id) ?? `/marcas/composio/${c.id}.svg` };
+    }
+    const oficial = await buscarNoRegistro({ nome: nome.trim(), raiz, agora, buscar, pausa });
     if (oficial) {
       achados.set(oficial.id, { tipo: 'mcp', ...oficial });
       return { achado: true, tipo: 'mcp', id: oficial.id, nome: oficial.nome, selo: 'oficial', marca: await baixarMarcaFonte({ raiz, id: oficial.id, icone: oficial.icone, dominio: oficial.dominio, buscar: buscarMarcas ?? buscar }) ?? null };
     }
-    const c = com.value;
-    if (!c) return { achado: false, mensagem: 'Ainda não dá para conectar este app pelo painel.' };
-    achados.set(c.id, { tipo: 'composio', ...c });
-    await baixarMarcas({ raiz, slugs: [c.id], buscar: buscarMarcas });
-    return { achado: true, tipo: 'composio', id: c.id, nome: c.nome, selo: 'via Composio', marca: marcaDaFonte(raiz, c.id) ?? `/marcas/composio/${c.id}.svg` };
+    return { achado: false, mensagem: 'Ainda não dá para conectar este app pelo painel.' };
   }
 
   // Só o erro "apelido já usado" (400 de apelidoLivre) vale como ocupado; qualquer outro (registro ilegível) sobe.
@@ -103,74 +104,19 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
     return p.id;
   }
 
-  const gravarIntegracoes = novo => gravarAtomico(arquivoIntegracoes(raiz), JSON.stringify(novo, null, 2) + '\n');
-  // Tools de um app da Composio: o catálogo local; sem ele (app novo), a descoberta pergunta à Composio e guarda.
-  // Catálogo de antes de 23 out 2026 só tem leituras: as escritas são buscadas uma vez por app (lista `_escritas`).
-  const doToolkit = async nome => {
-    if (!CATALOGO.includes(nome)) throw erro(404, 'App não encontrado.');
-    let catalogo = lerCatalogo(raiz);
-    const buscadas = Array.isArray(catalogo._escritas) ? catalogo._escritas : [];
-    if (!catalogo[nome]?.length || !buscadas.includes(nome)) {
-      const chamar = composio();
-      if (!chamar) throw erro(400, 'A Composio não está configurada.');
-      const guardadas = (catalogo[nome] ?? []).filter(t => !t.escrita);
-      const leituras = guardadas.length ? guardadas : await descobrirLeituras({ chamar, toolkit: nome });
-      if (!leituras.length) throw erro(502, 'Não foi possível ler as ferramentas do app.');
-      const escritas = await descobrirEscritas({ chamar, toolkit: nome });
-      catalogo = salvarCatalogo(raiz, { ...catalogo, [nome]: [...leituras, ...escritas], _escritas: [...new Set([...buscadas, nome])] });
-    }
-    return catalogo[nome].map(t => t.slug);
-  };
-  const daComposio = (t, nome) => ehLeituraComposio(t, nome) || ehEscritaComposio(t, nome);
-  const ligadasDoToolkit = (atual, nome) => validarIntegracoes(atual).composio?.toolkits?.[nome] ?? [];
-  const tituloDeToolkit = (slug, toolkit) => humanizarTool({ name: slug.slice(toolkit.length + 1).toLowerCase() });
-
-  async function ferramentas({ id: ident, tipo = 'oauth' }) {
+  async function ferramentas({ id: ident }) {
     const nome = id(ident);
-    if (tipo === 'composio') {
-      const slugs = (await doToolkit(nome)).filter(t => daComposio(t, nome));
-      // App que nunca teve escolha salva entra com tudo ligado e já gravado: o Gustavo quer o app completo ao conectar.
-      // As escritas continuam pedindo "sim" na conversa (ops/aprovacao/aprovacao.mjs). Depois do primeiro save, vale o que ele marcar.
-      let salvas = ligadasDoToolkit(lerIntegracoes(raiz), nome);
-      if (!salvas.length && slugs.length) { await ligar({ id: nome, tipo, tools: slugs }); salvas = slugs; }
-      const ligadas = new Set(salvas);
-      return { id: nome, nome: nomeToolkit(nome), marca: marcaDaFonte(raiz, nome) ?? null, ferramentas: slugs.map(t => ({ nome: t, titulo: tituloDeToolkit(t, nome), ligada: ligadas.has(t), ...(ehLeituraComposio(t, nome) ? {} : { escrita: true }) })) };
-    }
     if (!temConexao(raiz, nome)) throw erro(404, 'Entre no app primeiro.');
     const tools = await lerTools(nome), atual = lerIntegracoes(raiz)[nome], ligadas = new Set(atual?.tools ?? []);
-    return { id: nome, nome: String(lerConexao(raiz, nome).nome ?? nome), marca: marcaDaFonte(raiz, nome) ?? null, resumo: resumirTools(tools), ferramentas: tools.map(t => ({ nome: t.name, titulo: humanizarTool(t), ligada: atual ? ligadas.has(t.name) : true })) };
-  }
-
-  // Quais tools de leitura de um app valem: grava só as que passam na regra de leitura (Composio) ou que o app oferece como leitura (login próprio).
-  async function ligar({ id: ident, tipo = 'oauth', tools }) {
-    const nome = id(ident);
-    if (!Array.isArray(tools) || tools.length > 500 || tools.some(t => typeof t !== 'string')) throw erro(400, 'Lista de ferramentas inválida.');
-    const atual = lerIntegracoes(raiz), escolhidas = [...new Set(tools)].sort();
-    let novo;
-    if (tipo === 'composio') {
-      const validas = new Set(await doToolkit(nome));
-      if (escolhidas.some(t => !validas.has(t) || !daComposio(t, nome))) throw erro(400, 'Só ferramentas do próprio app podem ser ligadas.');
-      if (!atual.composio) throw erro(400, 'A Composio não está configurada.');
-      const { tools: _, toolkits: __, ...resto } = atual.composio, toolkits = { ...(validarIntegracoes(atual).composio?.toolkits ?? {}), [nome]: escolhidas };
-      if (!escolhidas.length) delete toolkits[nome];
-      novo = { ...atual, composio: { ...resto, toolkits } };
-    } else {
-      if (tipo !== 'oauth' || atual[nome]?.login !== 'oauth') throw erro(400, 'Esta fonte não foi conectada pelo painel.');
-      const validas = new Set((await lerTools(nome)).map(t => t.name));
-      if (escolhidas.some(t => !validas.has(t))) throw erro(400, 'Só ferramentas de leitura do app podem ser ligadas.');
-      novo = { ...atual, [nome]: { ...atual[nome], tools: escolhidas } };
-    }
-    try { validarIntegracoes(novo); } catch { throw erro(400, 'Deixe ao menos uma ferramenta ligada.'); }
-    gravarIntegracoes(novo);
-    return { id: nome, ligadas: escolhidas.length };
+    return { id: nome, nome: String(lerConexao(raiz, nome).nome ?? nome), marca: marcaDaFonte(raiz, nome) ?? null, resumo: resumirTools(tools), ferramentas: tools.map(t => ({ nome: nomeExposto(t), titulo: humanizarTool(t), ligada: atual ? ligadas.has(nomeExposto(t)) : true })) };
   }
 
   async function confirmar({ id: ident }) {
     const nome = id(ident), tools = await lerTools(nome);
-    if (!tools.length) throw erro(400, 'Este app não tem ferramentas de leitura para liberar.');
+    if (!tools.length) throw erro(400, 'Este app não tem ferramentas para liberar.');
     const atual = lerIntegracoes(raiz);
     if (atual[nome] && atual[nome].login !== 'oauth') throw erro(409, 'Já existe uma integração com esse nome.');
-    const novo = { ...atual, [nome]: { ativa: true, login: 'oauth', nome: String(lerConexao(raiz, nome).nome ?? nome).replace(/[\n<>]/g, '').slice(0, 40) || nome, url: lerConexao(raiz, nome).url, tools: tools.map(t => t.name).sort() } };
+    const novo = { ...atual, [nome]: { ativa: true, login: 'oauth', nome: String(lerConexao(raiz, nome).nome ?? nome).replace(/[\n<>]/g, '').slice(0, 40) || nome, url: lerConexao(raiz, nome).url, tools: tools.map(nomeExposto).sort() } };
     try { validarIntegracoes(novo); } catch { throw erro(400, 'Não foi possível liberar essas ferramentas.'); }
     const arq = arquivoIntegracoes(raiz);
     gravarAtomico(arq, JSON.stringify(novo, null, 2) + '\n');
@@ -235,5 +181,5 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
     return { id: nome, revogado };
   }
 
-  return { remover, descartar, procurar, entrar, guardarToken, guardarNavegador, retorno, ferramentas, ligar, confirmar };
+  return { remover, descartar, procurar, entrar, guardarToken, guardarNavegador, retorno, ferramentas, confirmar };
 }

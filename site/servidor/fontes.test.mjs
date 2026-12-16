@@ -63,8 +63,8 @@ test('fontes: dono, CSRF, busca oficial, login OAuth, resumo e confirmação', a
   if (process.platform !== 'win32') assert.equal(infoConexao.mode & 0o777, 0o600);
 
   const f = await (await post('/api/fontes/ferramentas', { id: 'linear' })).json();
-  assert.equal(f.resumo, 'O agente vai poder: listar tarefas, get issue.'); assert.equal(f.ferramentas.length, 2);
-  assert.deepEqual(f.ferramentas.map(x => x.titulo), ['Listar tarefas', 'Get issue']); assert.equal(f.nome, 'Linear');
+  assert.equal(f.resumo, 'O agente vai poder: listar tarefas, get issue, save issue.'); assert.equal(f.ferramentas.length, 3);
+  assert.deepEqual(f.ferramentas.map(x => x.titulo), ['Listar tarefas', 'Get issue', 'Save issue']); assert.equal(f.nome, 'Linear');
   await writeFile(arquivoConexao(raiz, 'outra'), '{}');
   for (const ruim of ['../x', 'A', 'x', 7]) assert.equal((await post('/api/fontes/descartar', { id: ruim })).status, 400, String(ruim));
   assert.equal((await stat(arquivoConexao(raiz, 'linear'))).isFile(), true);
@@ -72,9 +72,9 @@ test('fontes: dono, CSRF, busca oficial, login OAuth, resumo e confirmação', a
   await assert.rejects(stat(arquivoConexao(raiz, 'outra'))); assert.equal((await stat(arquivoConexao(raiz, 'linear'))).isFile(), true);
   assert.equal(await readFile(arquivoIntegracoes(raiz), 'utf8'), '{}');
   assert.ok(!JSON.stringify(f).includes('SEGREDO'));
-  assert.deepEqual(await (await post('/api/fontes/confirmar', { id: 'linear' })).json(), { id: 'linear', liberadas: 2 });
+  assert.deepEqual(await (await post('/api/fontes/confirmar', { id: 'linear' })).json(), { id: 'linear', liberadas: 3 });
   const manifesto = JSON.parse(await readFile(arquivoIntegracoes(raiz), 'utf8'));
-  assert.deepEqual(manifesto.linear, { ativa: true, login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['get_issue', 'list_issues'] });
+  assert.deepEqual(manifesto.linear, { ativa: true, login: 'oauth', nome: 'Linear', url: 'https://mcp.linear.app/mcp', tools: ['acao_save_issue', 'get_issue', 'list_issues'] });
   const estado = await (await fetch(url + '/api/estado', { headers: h })).json(), c = estado.conexoes.find(x => x.id === 'linear');
   assert.deepEqual([c.nome, c.estado, c.marca], ['Linear', 'conectado', '/marcas/fontes/linear.ico']);
   assert.ok(!JSON.stringify(estado).includes('SEGREDO'));
@@ -126,6 +126,55 @@ test('fontes: registro fora do ar, a Composio em paralelo responde no lugar', as
   const c = await post('/api/fontes/buscar', { nome: 'Trello' });
   assert.deepEqual([c.achado, c.tipo, c.selo, c.id, c.marca], [true, 'composio', 'via Composio', 'trello', '/marcas/composio/trello.svg']);
   assert.deepEqual(await post('/api/fontes/entrar', { id: 'trello' }), { url: 'https://connect.composio.dev/l' });
+});
+
+// Busca com dois catálogos falsos: a Composio responde pelo endereço fake; o registro, pelo endereço do registro. Conta o que foi chamado.
+async function subirBusca(t, { integracoes, env, chamadas, naComposio }) {
+  const raiz = await mkdtemp(join(tmpdir(), 'fontes-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); await writeFile(join(raiz, '.env'), '');
+  await writeFile(arquivoIntegracoes(raiz), JSON.stringify(integracoes));
+  const rede3 = async (url, o = {}) => {
+    if (url.startsWith('https://registry.')) { chamadas.push('registro'); return j(REGISTRO); }
+    if (url.startsWith('https://logos.composio.dev/')) return { ...j(''), headers: new Headers({ 'content-type': 'image/svg+xml' }) };
+    const m = JSON.parse(o.body), a = m.params?.arguments?.toolkits?.[0];
+    if (m.method === 'tools/call') chamadas.push('composio');
+    const dados = a?.action === 'list' && naComposio ? { results: { linear: { status: 'connected' } } } : { results: { linear: { error: 'não encontrado' } } };
+    return { ok: true, status: 200, headers: new Headers(), text: async () => JSON.stringify({ jsonrpc: '2.0', id: m.id, result: m.method === 'tools/call' ? { structuredContent: { data: dados } } : {} }) };
+  };
+  const { criarServidor } = await import('./server.mjs');
+  const s = criarServidor({ raiz, senha: 'segredo', agora: () => agora, buscar: saude, buscarFontes: rede3, env });
+  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const login = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'segredo' }) });
+  const h = { cookie: login.headers.get('set-cookie').split(';')[0] };
+  const { csrf } = await (await fetch(url + '/api/agente', { headers: h })).json();
+  return (rota, corpo) => fetch(url + rota, { method: 'POST', headers: { ...h, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }).then(r => r.json());
+}
+const COMPOSIO_LIGADA = { composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', headers: { Authorization: 'Bearer ${COMPOSIO_MCP_TOKEN}' }, tools: ['GMAIL_FETCH_EMAILS'] } };
+const ENV_COMPOSIO = { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't' };
+
+test('busca: app nos dois catálogos, vem o da Composio e o registro nem é consultado', async t => {
+  const chamadas = [];
+  const post = await subirBusca(t, { integracoes: COMPOSIO_LIGADA, env: ENV_COMPOSIO, chamadas, naComposio: true });
+  const c = await post('/api/fontes/buscar', { nome: 'Linear' });
+  assert.deepEqual([c.achado, c.tipo, c.selo, c.id], [true, 'composio', 'via Composio', 'linear']);
+  assert.deepEqual(chamadas, ['composio']);
+});
+
+test('busca: fora da Composio, cai no registro oficial com login direto', async t => {
+  const chamadas = [];
+  const post = await subirBusca(t, { integracoes: COMPOSIO_LIGADA, env: ENV_COMPOSIO, chamadas, naComposio: false });
+  const c = await post('/api/fontes/buscar', { nome: 'Linear' });
+  assert.deepEqual([c.achado, c.tipo, c.selo, c.id], [true, 'mcp', 'oficial', 'linear']);
+  assert.deepEqual(chamadas, ['composio', 'registro']);
+});
+
+test('busca: Composio não ligada, vai direto ao registro', async t => {
+  const chamadas = [];
+  const post = await subirBusca(t, { integracoes: {}, env: {}, chamadas, naComposio: true });
+  const c = await post('/api/fontes/buscar', { nome: 'Linear' });
+  assert.deepEqual([c.achado, c.tipo, c.selo, c.id], [true, 'mcp', 'oficial', 'linear']);
+  assert.deepEqual(chamadas, ['registro']);
 });
 
 import { humanizarTool } from './fontes.mjs';
@@ -267,7 +316,7 @@ test('fontes/navegador: token só no .env aparece como configurado, sem remoçã
   const raiz = await mkdtemp(join(tmpdir(), 'nav-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true } }));
   const f = (await snapshot({ raiz, agora, buscar: saude, ambiente: { PLAYWRIGHT_MCP_EXTENSION_TOKEN: 'do-env-123' } })).conexoes.find(c => c.id === 'navegador');
-  assert.deepEqual([f.estado, !!f.removivel], ['configurado', false]); assert.match(f.nota, /\.env/);
+  assert.deepEqual([f.estado, !!f.removivel], ['configurado', false]); assert.match(f.nota, /instalação/); assert.doesNotMatch(f.nota, /token|\.env/);
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: {} }));
   assert.equal((await snapshot({ raiz, agora, buscar: saude, ambiente: {} })).conexoes.find(c => c.id === 'navegador'), undefined);
 });
@@ -295,40 +344,6 @@ test('fontes/navegador: diz quando o token foi salvo e se o gateway já subiu co
   // Subiu depois, mas sem o servidor: não.
   await writeFile(config, JSON.stringify({ mcp: { servers: {} } }));
   assert.equal((await fonte()).ativo, false);
-});
-
-test('fontes: ligar grava leituras e escritas do próprio app, por toolkit', async t => {
-  const raiz = await mkdtemp(join(tmpdir(), 'ligar-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, relativo.conexoes), { recursive: true });
-  const integ = { composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', toolkits: { gmail: ['GMAIL_FETCH_EMAILS'], figma: ['FIGMA_GET_FILE_JSON'] } } };
-  await writeFile(arquivoIntegracoes(raiz), JSON.stringify(integ));
-  await writeFile(arquivoConexao(raiz, 'composio-tools'), JSON.stringify({ gmail: [{ slug: 'GMAIL_FETCH_EMAILS' }, { slug: 'GMAIL_LIST_LABELS' }, { slug: 'GMAIL_SEND_EMAIL', escrita: true }, { slug: 'COMPOSIO_REMOTE_BASH_TOOL' }], figma: [{ slug: 'FIGMA_GET_FILE_JSON' }], _escritas: ['gmail', 'figma'] }));
-  const { criarFontes } = await import('./fontes.mjs');
-  const f = criarFontes({ raiz, env: {}, buscar: async () => { throw new Error('sem rede'); } });
-  const r = await f.ferramentas({ id: 'gmail', tipo: 'composio' });
-  assert.deepEqual(r.ferramentas.map(x => [x.nome, x.titulo, x.ligada, x.escrita ?? false]), [['GMAIL_FETCH_EMAILS', 'Fetch emails', true, false], ['GMAIL_LIST_LABELS', 'List labels', false, false], ['GMAIL_SEND_EMAIL', 'Send email', false, true]]);
-  await assert.rejects(f.ligar({ id: 'gmail', tipo: 'composio', tools: ['COMPOSIO_REMOTE_BASH_TOOL'] }), /próprio app/);
-  await assert.rejects(f.ligar({ id: 'gmail', tipo: 'composio', tools: ['FIGMA_GET_FILE_JSON'] }), /próprio app/);
-  assert.deepEqual(await f.ligar({ id: 'gmail', tipo: 'composio', tools: ['GMAIL_LIST_LABELS', 'GMAIL_FETCH_EMAILS', 'GMAIL_SEND_EMAIL'] }), { id: 'gmail', ligadas: 3 });
-  const gravado = JSON.parse(await readFile(arquivoIntegracoes(raiz), 'utf8'));
-  assert.deepEqual(gravado.composio.toolkits, { gmail: ['GMAIL_FETCH_EMAILS', 'GMAIL_LIST_LABELS', 'GMAIL_SEND_EMAIL'], figma: ['FIGMA_GET_FILE_JSON'] });
-  assert.equal(gravado.composio.tools, undefined);
-  await f.ligar({ id: 'gmail', tipo: 'composio', tools: [] });
-  assert.deepEqual(Object.keys(JSON.parse(await readFile(arquivoIntegracoes(raiz), 'utf8')).composio.toolkits), ['figma']);
-  await assert.rejects(f.ligar({ id: 'figma', tipo: 'composio', tools: [] }), /ao menos/);
-});
-
-test('fontes: app da Composio sem nada salvo abre com todas as tools do app ligadas e já gravadas', async t => {
-  const raiz = await mkdtemp(join(tmpdir(), 'ligar-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, relativo.conexoes), { recursive: true });
-  await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, modo: 'leitura', url: '${COMPOSIO_MCP_URL}', toolkits: { figma: ['FIGMA_GET_FILE_JSON'] } } }));
-  await writeFile(arquivoConexao(raiz, 'composio-tools'), JSON.stringify({ gmail: [{ slug: 'GMAIL_FETCH_EMAILS' }, { slug: 'GMAIL_LIST_LABELS' }, { slug: 'GMAIL_SEND_EMAIL', escrita: true }, { slug: 'COMPOSIO_REMOTE_BASH_TOOL' }], figma: [{ slug: 'FIGMA_GET_FILE_JSON' }], _escritas: ['gmail', 'figma'] }));
-  const { criarFontes } = await import('./fontes.mjs');
-  const f = criarFontes({ raiz, env: {}, buscar: async () => { throw new Error('sem rede'); } });
-  const r = await f.ferramentas({ id: 'gmail', tipo: 'composio' });
-  assert.deepEqual(r.ferramentas.map(x => [x.nome, x.ligada]), [['GMAIL_FETCH_EMAILS', true], ['GMAIL_LIST_LABELS', true], ['GMAIL_SEND_EMAIL', true]]);
-  assert.deepEqual(JSON.parse(await readFile(arquivoIntegracoes(raiz), 'utf8')).composio.toolkits, { figma: ['FIGMA_GET_FILE_JSON'], gmail: ['GMAIL_FETCH_EMAILS', 'GMAIL_LIST_LABELS', 'GMAIL_SEND_EMAIL'] });
-  // Depois de salvo, a escolha do dono vale: abrir de novo não religa o que ele desligou.
-  await f.ligar({ id: 'gmail', tipo: 'composio', tools: ['GMAIL_FETCH_EMAILS'] });
-  assert.deepEqual((await f.ferramentas({ id: 'gmail', tipo: 'composio' })).ferramentas.filter(x => x.ligada).map(x => x.nome), ['GMAIL_FETCH_EMAILS']);
 });
 
 test('login de fonte: localhost volta por http; pelo túnel do domínio volta por https; o resto é recusado', async () => {
@@ -416,4 +431,17 @@ test('desligado: entrar não manda alias nem grava o registro; remover tira o ap
   assert.deepEqual(await fontes.remover({ id: 'gmail', tipo: 'composio', conta: 'gmail_a' }, lista), { id: 'gmail', tipo: 'composio' });
   assert.equal(chamadas.some(a => a.action === 'remove' && a.account_id === 'gmail_a') && chamadas.length === 1, false);
   assert.equal(existsSync(join(raiz, 'config', 'composio-contas.json')), false);
+});
+
+test('confirmar grava todas as tools do login direto, com acao_ nas de escrita', async () => {
+  const { criarFontes } = await import('./fontes.mjs'), { gravarConexao } = await import('../../ops/conexoes/mcp-login.mjs');
+  const raiz2 = await mkdtemp(join(tmpdir(), 'fontes-t34-'));
+  gravarConexao(raiz2, 'linear', { nome: 'Linear', url: 'https://mcp.linear.app/mcp', bearer: 'T' });
+  const mcp = async (url, o) => { const m = JSON.parse(o.body); return { ok: true, status: 200, headers: new Headers(), text: async () => m.id ? JSON.stringify({ jsonrpc: '2.0', id: m.id, result: m.method === 'tools/list' ? { tools: TOOLS } : {} }) : '' }; };
+  const f = criarFontes({ raiz: raiz2, buscar: mcp });
+  const info = await f.ferramentas({ id: 'linear' });
+  assert.deepEqual(info.ferramentas.map(x => x.nome).sort(), ['acao_save_issue', 'get_issue', 'list_issues']);
+  assert.deepEqual(await f.confirmar({ id: 'linear' }), { id: 'linear', liberadas: 3 });
+  const m = JSON.parse(await readFile(arquivoIntegracoes(raiz2), 'utf8'));
+  assert.deepEqual(m.linear.tools, ['acao_save_issue', 'get_issue', 'list_issues']);
 });

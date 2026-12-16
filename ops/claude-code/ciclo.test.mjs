@@ -616,6 +616,15 @@ test('estadoDaPR: MERGED, CLOSED, OPEN e erro do gh', async (t) => {
   assert.equal(await cl.estadoDaPR(URL_PR), null);
 });
 
+test('mergeDaPR: devolve o commit do merge; sem merge ou com o gh fora, null', async (t) => {
+  const OID = 'a'.repeat(40);
+  const com = (saida) => { const c = tudo(t); return criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async (cmd, args) => { assert.deepEqual(args.slice(0, 2), ['pr', 'view']); assert.ok(args.includes('state,mergeCommit')); return saida; } }); };
+  assert.deepEqual(await com({ status: 0, stdout: JSON.stringify({ state: 'MERGED', mergeCommit: { oid: OID } }), stderr: '' }).mergeDaPR(URL_PR), { commit: OID });
+  assert.equal(await com({ status: 0, stdout: JSON.stringify({ state: 'CLOSED', mergeCommit: null }), stderr: '' }).mergeDaPR(URL_PR), null);
+  assert.equal(await com({ status: 0, stdout: 'lixo', stderr: '' }).mergeDaPR(URL_PR), null);
+  assert.equal(await com({ status: 1, stdout: '', stderr: 'rede caiu' }).mergeDaPR(URL_PR), null);
+});
+
 test('alcancaRepo: o erro do gh volta com o texto dele', async (t) => {
   const c = tudo(t);
   const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async () => ({ status: 1, stdout: '', stderr: 'Could not resolve to a Repository' }) });
@@ -637,6 +646,15 @@ test('alcancaRepo: permissão, arquivado e o slug do GitHub (nameWithOwner), pú
   // isArchived vira booleano estrito; sem permissão legível, permissao null.
   const torto = com({ isArchived: 'true', isPrivate: 'true', nameWithOwner: 'outra/x', owner: { login: 'outra' } });
   assert.deepEqual(await torto.alcancaRepo('outra/x'), { ok: true, privado: false, dono: 'outra', permissao: null, arquivado: false, slug: 'outra/x' });
+});
+
+test('reposRecentes: só os que aceitam push e não arquivados, na ordem do GitHub; gh falhando dá lista vazia', async (t) => {
+  const c = tudo(t);
+  const com = (r) => criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: async () => r });
+  const push = { push: true };
+  const lista = [{ full_name: 'acme/b', permissions: push }, { full_name: 'acme/velho', permissions: push, archived: true }, { full_name: 'x/leitura', permissions: { push: false } }, { full_name: 'acme/a', permissions: push }, null];
+  assert.deepEqual(await com({ status: 0, stdout: JSON.stringify(lista), stderr: '' }).reposRecentes(), ['acme/b', 'acme/a']);
+  for (const r of [{ status: 1, stdout: '', stderr: 'x' }, { status: 0, stdout: 'não é json', stderr: '' }, { status: 0, stdout: '{}', stderr: '' }]) assert.deepEqual(await com(r).reposRecentes(), []);
 });
 
 test('alcancaRepo: slug hostil não chega ao gh; nameWithOwner ausente ou torto vira erro', async (t) => {
@@ -759,6 +777,35 @@ test('cabecaDoCard: o HEAD do worktree do card; sem worktree, null', async (t) =
   assert.equal(await cl.cabecaDoCard({ conversa: CONVERSA }), git(p.cwd, 'rev-parse', 'HEAD'));
 });
 
+test('arquivosMudados: tudo o que o card mudou desde a main, mesmo em commits antigos; renomear ou apagar não esconde o nome antigo; sem worktree ou com git quebrado, null', async (t) => {
+  const { cl } = entrega(t);
+  assert.equal(await cl.arquivosMudados({ conversa: CONVERSA }), null);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  assert.deepEqual(await cl.arquivosMudados({ conversa: CONVERSA }), []);
+  mkdirSync(join(p.cwd, 'migrações'));
+  writeFileSync(join(p.cwd, 'migrações', '1 x.sql'), 'select 1;\n');
+  git(p.cwd, 'mv', 'a.txt', 'entrada.txt');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Move it' });
+  writeFileSync(join(p.cwd, 'b.txt'), 'b\n');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add b' });
+  assert.deepEqual((await cl.arquivosMudados({ conversa: CONVERSA })).sort(), ['a.txt', 'b.txt', 'entrada.txt', 'migrações/1 x.sql']);
+  git(p.cwd, 'update-ref', '-d', 'refs/remotes/origin/main');
+  assert.equal(await cl.arquivosMudados({ conversa: CONVERSA }), null);
+});
+
+test('naBranch: o commit está no histórico do worktree do card', async (t) => {
+  const { cl } = entrega(t);
+  assert.equal(await cl.naBranch({ conversa: CONVERSA, commit: 'c0ffee0' }), false);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  const base = git(p.cwd, 'rev-parse', 'HEAD');
+  writeFileSync(join(p.cwd, 'b.txt'), 'b\n');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add b' });
+  const feito = git(p.cwd, 'rev-parse', 'HEAD');
+  for (const commit of [base, feito]) assert.equal(await cl.naBranch({ conversa: CONVERSA, commit }), true);
+  git(p.cwd, 'reset', '-q', '--hard', base);
+  for (const commit of [feito, 'c0ffee0', '--all', '', null]) assert.equal(await cl.naBranch({ conversa: CONVERSA, commit }), false, String(commit));
+});
+
 test('entregarCard: empurra a branch e abre a PR pronta (sem --draft) com o corpo; main intacta', async (t) => {
   const { origem, cl, gh } = entrega(t);
   const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
@@ -834,6 +881,7 @@ test('mandarNaPadrao: gacherubini/x → main do origin recebe o commit e a PR é
   writeFileSync(join(p.cwd, 'm.txt'), '1\n');
   const r = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: { esteira: { donosMain: ['gacherubini'], orgsBarradas: ['AcmeLabs'] } }, resumo: 'Add m' });
   assert.equal(r.main, 'main'); assert.equal(r.commit, git(origem, 'rev-parse', '--short=7', 'main'));
+  assert.equal(r.commitInteiro, git(origem, 'rev-parse', 'main')); assert.equal(r.commitInteiro.length, 40);
   assert.ok(git(origem, 'ls-tree', '--name-only', 'main').split('\n').includes('m.txt'));
   const [fechar] = comando(gh, 'pr', 'close');
   assert.equal(fechar[2], url); assert.equal(fechar[fechar.indexOf('--comment') + 1], 'Merged by push to main.');
@@ -857,6 +905,37 @@ test('mandarNaPadrao: worktree do card removida pela limpeza volta pelo preparar
   assert.equal(r.erro, undefined);
   assert.equal(r.main, 'main');
   assert.ok(git(origem, 'ls-tree', '--name-only', 'main').split('\n').includes('m.txt'));
+});
+
+test('card em conflito com a main: trazerPadrao deixa a junção aberta, marcador não vira commit, e resolvido chega na main', async (t) => {
+  const { origem, cl } = entrega(t), tmp = join(origem, '..');
+  const CLIENTE = { esteira: { donosMain: ['gacherubini'], orgsBarradas: [] } };
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  writeFileSync(join(p.cwd, 'm.txt'), 'do card\n');
+  await cl.commitarCard({ conversa: CONVERSA, resumo: 'Add m' });
+  assert.deepEqual(await cl.trazerPadrao({ conversa: CONVERSA }), { conflitos: [] }, 'sem conflito não mexe');
+  const outro = join(tmp, 'outro'); git(tmp, 'clone', '-q', origem, outro);
+  const empurrar = (texto) => {
+    writeFileSync(join(outro, 'm.txt'), texto); git(outro, 'add', '-A');
+    git(outro, '-c', 'user.name=x', '-c', 'user.email=x@x', 'commit', '-q', '-m', 'm da main'); git(outro, 'push', '-q', 'origin', 'HEAD:main');
+  };
+  empurrar('da main\n');
+  const r = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: CLIENTE });
+  assert.equal(r.conflito, true); assert.match(r.erro, /conflita/);
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '', 'a tentativa não deixa nada pela metade');
+  assert.deepEqual(await cl.trazerPadrao({ conversa: CONVERSA }), { conflitos: ['m.txt'] });
+  assert.match(readFileSync(join(p.cwd, 'm.txt'), 'utf8'), /<<<<<<</);
+  assert.deepEqual(await cl.commitarCard({ conversa: CONVERSA, resumo: 'Join main' }), { mudou: false, conflitos: ['m.txt'] });
+  assert.deepEqual(await cl.trazerPadrao({ conversa: CONVERSA }), { conflitos: ['m.txt'] }, 'a junção aberta segue a mesma');
+  // Resolvido do jeito do card: nada muda no índice, e a junção fecha assim mesmo.
+  writeFileSync(join(p.cwd, 'm.txt'), 'do card\n');
+  assert.equal((await cl.commitarCard({ conversa: CONVERSA, resumo: 'Join main' })).mudou, true);
+  // A main anda de novo noutro arquivo: o rebase tropeçaria no conflito já resolvido; a junção passa.
+  writeFileSync(join(outro, 'n.txt'), 'n\n'); empurrar('da main\n');
+  const fim = await cl.mandarNaPadrao({ conversa: CONVERSA, cliente: CLIENTE });
+  assert.equal(fim.erro, undefined, JSON.stringify(fim)); assert.equal(fim.main, 'main');
+  assert.equal(git(origem, 'show', 'main:m.txt'), 'do card');
+  assert.ok(git(origem, 'ls-tree', '--name-only', 'main').split('\n').includes('n.txt'));
 });
 
 test('mandarNaPadrao: push recusado na main volta { erro }, sem PR rascunho', async (t) => {
@@ -918,4 +997,16 @@ test('entregarCard: prAberta mergeada é descartada e uma PR nova é aberta; abe
   assert.deepEqual(await cl.entregarCard({ conversa: CONVERSA, titulo: 'a', corpo: 'd' }), { pr: nova });
   assert.equal(comando(gh, 'pr', 'create').length, 2);
   assert.equal(cl.estadoDe(CONVERSA).prAberta, nova);
+});
+
+test('salvarWip: commita o trabalho como "WIP: <título>" sem empurrar, e o worktree fica limpo', async (t) => {
+  const { origem, cl } = entrega(t);
+  const p = await prepararLiberado(cl, { conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  assert.deepEqual(await cl.salvarWip({ conversa: CONVERSA, titulo: 'Botão de exportar' }), { mudou: false });
+  writeFileSync(join(p.cwd, 'm.txt'), '1\n');
+  const r = await cl.salvarWip({ conversa: CONVERSA, titulo: 'Export button for the report' });
+  assert.equal(r.mudou, true); assert.equal(r.commit, git(p.cwd, 'rev-parse', '--short=7', 'HEAD'));
+  assert.equal(git(p.cwd, 'log', '-1', '--format=%s'), 'WIP: Export button for the report');
+  assert.equal(git(p.cwd, 'status', '--porcelain'), '');
+  assert.equal(git(origem, 'branch', '--list', p.branch), '');
 });

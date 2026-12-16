@@ -1,6 +1,8 @@
 // Notificações do painel: sino no trilho, gaveta com os pedidos de aprovação e a fila de propostas, e aviso quando chega um novo.
-import { decidirPedido, urlDaConversa, tituloDoPedido, maiuscula } from '/decidir-aprovacao.mjs';
+import { decidirPedido, urlDaConversa, tituloDoPedido, maiuscula, linhasDoPedido } from '/decidir-aprovacao.mjs';
+import { eventosDoPedido, prazoDoPedido, rotulosDoPedido } from '/pedido-rotulos.mjs';
 import { agruparColheita, resumoDaProposta } from '/fila-modelo.mjs';
+import { mostrarAviso } from '/toast.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
 const TIPO_PROPOSTA = { 'skill nova': 'Nova skill', 'edição': 'Edição de arquivo', rotina: 'Nova rotina', linha: 'Linha para a memória', anexo: 'Anexo' };
 function gruposDaColheita(g) {
@@ -55,31 +57,37 @@ if (botao) {
     if (!lista.length) return;
     aprovCaixa.append(el('h3', 'Esperando sua aprovação', 'notif-secao'));
     for (const a of lista) {
-      const min = Math.max(0, Math.ceil((a.expira - Date.now()) / 60000));
-      aprovCaixa.append(pedidoDeAprovacao(a, min > 90 ? `expira em ${Math.round(min / 60)} h` : `expira em ${min} min`));
+      aprovCaixa.append(pedidoDeAprovacao(a, prazoDoPedido(a.expira, Date.now())));
     }
   }
-  // Todo pedido tem Aceitar e Recusar. No painel quem decide é a conversa (o navegador manda "Aprovado: …" ao agente),
+  // Todo pedido tem Aceitar e Recusar (no review, Enviar e Descartar). No painel quem decide é a conversa (o navegador manda "Aprovado: …" ao agente),
   // então os botões levam até ela; nos demais caminhos o sino decide aqui e o servidor cuida da retomada.
   function pedidoDeAprovacao(a, prazo) {
     const caixaPedido = el('div', undefined, 'notif-aprov notif-aprov-rotina');
-    const sim = el('button', 'Aceitar', 'notif-aceitar'), nao = el('button', 'Recusar', 'notif-recusar'), retorno = el('span', undefined, 'notif-retorno');
+    const rotulos = rotulosDoPedido(a);
+    const sim = el('button', rotulos.sim, 'notif-aceitar'), nao = el('button', rotulos.nao, 'notif-recusar'), retorno = el('span', undefined, 'notif-retorno');
     sim.type = nao.type = 'button';
-    const decidir = async (decisao) => {
+    // Review: Aprovar e Pedir mudanças ao lado de Enviar (mesmo estilo do botão secundário).
+    const extras = eventosDoPedido(a).map((e) => { const b = el('button', e.rotulo, 'notif-recusar'); b.type = 'button'; b.dataset.evento = e.evento; return [b, e]; });
+    const todos = [sim, nao, ...extras.map(([b]) => b)];
+    const decidir = async (decisao, evento) => {
       if (a.caminho === 'painel' && !a.aprovador) { await decidirPedido(a, decisao, pegarCsrf); return; }
-      sim.disabled = nao.disabled = true;
+      for (const b of todos) b.disabled = true;
       try {
-        const { ok, erro } = await decidirPedido(a, decisao, pegarCsrf);
-        const aceito = a.caminho === 'telegram' ? 'Aceito. O agente continua pelo Telegram.' : a.caminho === 'whatsapp' ? 'Aceito. O agente continua pelo WhatsApp.' : 'Aceito.';
+        const { ok, erro } = await decidirPedido(a, decisao, pegarCsrf, evento);
+        const aceito = a.tipo === 'review' ? (eventosDoPedido(a).find((e) => e.evento === evento)?.aviso ?? 'Aceito. Envio em até 1 min.') : a.caminho === 'telegram' ? 'Aceito. O agente continua pelo Telegram.' : a.caminho === 'whatsapp' ? 'Aceito. O agente continua pelo WhatsApp.' : 'Aceito.';
         retorno.textContent = ok ? (decisao === 'aceitar' ? aceito : 'Recusado.') : (erro || 'Não foi possível concluir.');
-        if (ok) setTimeout(ler, 800); else sim.disabled = nao.disabled = false;
-      } catch { retorno.textContent = 'O painel não respondeu.'; sim.disabled = nao.disabled = false; }
+        if (ok) setTimeout(ler, 800); else for (const b of todos) b.disabled = false;
+      } catch { retorno.textContent = 'O painel não respondeu.'; for (const b of todos) b.disabled = false; }
     };
     sim.addEventListener('click', () => decidir('aceitar')); nao.addEventListener('click', () => decidir('recusar'));
-    const botoes = el('div', undefined, 'notif-aprov-botoes'); botoes.append(sim, nao);
+    for (const [b, e] of extras) b.addEventListener('click', () => decidir('aceitar', e.evento));
+    const botoes = el('div', undefined, 'notif-aprov-botoes'); botoes.append(sim, ...extras.map(([b]) => b), nao);
     if (a.caminho === 'painel' && !a.aprovador) { const ver = el('a', 'Abrir conversa'); ver.href = urlDaConversa(a); botoes.append(ver); }
     botoes.append(retorno);
-    caixaPedido.append(el('strong', tituloDoPedido(a, a.agente === 'revy' || !a.agente ? 'Revy' : maiuscula(a.agente))), el('span', `${a.onde ? `${a.onde} · ` : ''}${prazo}`), botoes);
+    const linhas = linhasDoPedido(a), dl = el('dl', undefined, 'pedido-linhas');
+    for (const [r, v] of linhas) dl.append(el('dt', r), el('dd', v));
+    caixaPedido.append(el('strong', tituloDoPedido(a, a.agente === 'revy' || !a.agente ? 'Revy' : maiuscula(a.agente))), ...(linhas.length ? [dl] : []), el('span', `${a.onde ? `${a.onde} · ` : ''}${prazo}`), botoes);
     return caixaPedido;
   }
   const ROTULO_AVISO = { rotina: 'Rotina', lembrete: 'Lembrete', alerta: 'Alerta' };
@@ -134,23 +142,21 @@ if (botao) {
     novosAvisos = 0; contar();
     try { await pegarCsrf(); await fetch('/api/avisos/lidos', { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: '{}' }); } catch {}
   }
+  // O mesmo aviso (toast) do resto do painel; "Ver" abre a gaveta.
   function toast(texto) {
     botao.classList.remove('tem'); void botao.offsetWidth; botao.classList.add('tem');
-    avisos ||= document.body.appendChild(el('div', undefined, 'notif-avisos'));
-    const t = el('button', texto, 'notif-toast'); t.type = 'button'; t.setAttribute('role', 'status');
-    const fechar = () => { t.classList.add('saindo'); setTimeout(() => t.remove(), 250); };
-    t.addEventListener('click', () => { fechar(); abrir(); }); avisos.append(t); setTimeout(fechar, 7000);
+    mostrarAviso(texto, { ms: 7000, acao: { texto: 'Ver', fazer: () => abrir() } });
   }
-  // Com a fila compartilhada: aviso em negrito e bullets; "Ver mais" abre o pop-up da proposta, ou a gaveta quando são várias.
-  // Parado com o mouse em cima, não some.
+  // Com a fila compartilhada: cartão com o título em negrito e bullets; "Ver mais" abre o pop-up da proposta, ou a gaveta
+  // quando são várias. Parado com o mouse em cima, não some.
   function toastDaProposta({ titulo, itens = [], id }) {
     botao.classList.remove('tem'); void botao.offsetWidth; botao.classList.add('tem');
     avisos ||= document.body.appendChild(el('div', undefined, 'notif-avisos'));
-    const t = el('div', undefined, 'notif-toast rico'); t.setAttribute('role', 'status');
+    const t = el('div', undefined, 'notif-cartao'); t.setAttribute('role', 'status');
     const some = () => { t.classList.add('saindo'); setTimeout(() => t.remove(), 250); };
     let prazo; const esperar = () => { prazo = setTimeout(some, 12000); };
-    const x = el('button', '×', 'notif-toast-x'); x.type = 'button'; x.setAttribute('aria-label', 'Dispensar aviso'); x.addEventListener('click', some);
-    const ver = el('button', 'Ver mais', 'notif-toast-ver'); ver.type = 'button'; t.addEventListener('click', e => { if (e.target.closest('.notif-toast-x')) return; some(); abrir(id); });
+    const x = el('button', '×', 'notif-cartao-x'); x.type = 'button'; x.setAttribute('aria-label', 'Dispensar aviso'); x.addEventListener('click', some);
+    const ver = el('button', 'Ver mais', 'notif-cartao-ver'); ver.type = 'button'; t.addEventListener('click', e => { if (e.target.closest('.notif-cartao-x')) return; some(); abrir(id); });
     t.append(el('strong', titulo));
     if (itens.length) { const ul = el('ul'); for (const i of itens) { const li = el('li'); if (i.rotulo) li.append(el('b', i.rotulo + ': ')); li.append(i.valor); ul.append(li); } t.append(ul); }
     t.append(ver, x);

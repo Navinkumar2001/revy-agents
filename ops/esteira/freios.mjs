@@ -8,7 +8,7 @@ export function avaliarVolta(card, { ok, mudou, assinatura, origem = "checagem",
   const volta = card.volta ?? 0;
   const semProgresso = card.semProgresso ?? 0;
   const falhas = { ...(card.falhas ?? {}) };
-  const etapa = { checagem: "checagem", qa: "QA", review: "review", ci: "CI", comentario: "comentários na PR" }[origem] ?? "review";
+  const etapa = { checagem: "checagem", qa: "QA", review: "review", ci: "CI", comentario: "comentários na PR", conflito: "conflito com a main" }[origem] ?? "review";
   let campos;
   if (origem === "checagem") {
     const sp = mudou ? 0 : ok && !contarProgresso ? semProgresso : semProgresso + 1;
@@ -40,5 +40,6 @@ export function assinaturaDaEtapa(origem, itens = []) {
   // ci: assinaturaDaFalha dos logs. comentario: "comentario:" + ids em ordem.
   if (origem === "ci") return assinaturaDaFalha(itens.join("\n"));
   if (origem === "comentario") return `comentario:${itens.join(",")}`;
+  if (origem === "conflito") return "conflito";
   throw new Error(`origem sem assinatura: ${origem}`);
 }
