@@ -136,6 +136,8 @@
 .notif-mais-botao:hover{color:var(--ink)}
 .notif-pe{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-top:8px}
 .notif-pri{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border:0;border-radius:8px;background:var(--acao);color:var(--on-accent);font:650 13px Manrope,system-ui,sans-serif;text-decoration:none;cursor:pointer}
+/* Link com cara de botão: .casa a{color:inherit} (painel.css) ganharia de .notif-pri e deixaria o texto na cor da página. */
+a.notif-pri.notif-pri{color:var(--on-accent)}
 .notif-pri:hover{background:color-mix(in srgb,var(--acao) 85%,var(--surface))}
 .notif-sec{min-height:40px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--muted);font:600 13px Manrope,system-ui,sans-serif;cursor:pointer}
 .notif-sec:hover{color:var(--ink);background:var(--raised)}
