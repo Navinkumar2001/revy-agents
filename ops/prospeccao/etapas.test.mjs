@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {
   ANTES_DO_PIX, COLUNAS, ETAPAS, ETAPAS_LIVRES, ROTULO_DA_ETAPA, TIPOS_ENVIO,
   anotar, assumir, colunaDoLead, conferir, confirmarCall, confirmarPix, detectarAssumida, devidoLembrete, devolver,
-  enviosQueContamHoje, hashDoTexto, marcar, marcarPerdido, motivoSemFollowUp, pediuParaParar, previa, registrar, tetoDoDia,
+  enviosQueContamHoje, hashDoTexto, marcar, marcarCliente, marcarEntregue, marcarPerdido, motivoSemFollowUp, pediuParaParar, previa, registrar, tetoDoDia,
 } from "./etapas.mjs";
 
 // 2026-10-21 é quarta. 15:00Z = 12:00 em SP.
@@ -464,4 +464,21 @@ test("devidoLembrete é o port exato: resposta dela não tira o lembrete (M-c)",
   const l = lead({ etapa: "abordada", abordadaEm: "2026-10-17T15:00:00Z", ultimaDelaEm: "2026-10-18T15:00:00Z" });
   assert.equal(devidoLembrete(l, AGORA, { canal: "whatsapp" }), true);
   assert.equal(devidoLembrete(l, AGORA, { canal: "instagram" }), false);
+});
+
+test("marcarCliente: sem preço passa, com preço grava, e limpa a espera; etapa errada recusa", () => {
+  const a = lead({ etapa: "negociando", aguardandoDono: { tipo: "interesse", motivo: "fechar" } });
+  marcarCliente(a, {}, AGORA);
+  assert.equal(a.etapa, "entrada-paga");
+  assert.equal(a.precoAtual, null);
+  assert.equal(a.aguardandoDono, null);
+  const b = lead({ etapa: "call" });
+  marcarCliente(b, { preco: 847 }, AGORA);
+  assert.equal(b.precoAtual, 847);
+  for (const preco of [0, -1, "abc", NaN]) assert.throws(() => marcarCliente(lead({ etapa: "abordada" }), { preco }, AGORA), { code: "preco" });
+  for (const etapa of ["fila", "perdido", "entrada-paga", "entregue"]) assert.throws(() => marcarCliente(lead({ etapa }), {}, AGORA), { code: "etapa" }, etapa);
+  assert.throws(() => marcarEntregue(lead({ etapa: "negociando" }), AGORA), { code: "etapa" });
+  const c = lead({ etapa: "entrada-paga" });
+  marcarEntregue(c, AGORA);
+  assert.equal(c.etapa, "entregue");
 });

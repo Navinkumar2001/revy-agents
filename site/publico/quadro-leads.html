@@ -48,7 +48,10 @@
 <div id="filtros" class="filtros" hidden>
 <label>Nicho <select id="filtro-nicho"><option value="">Todos os nichos</option></select></label>
 <label>Canal <select id="filtro-canal"><option value="">Todos os canais</option><option value="whatsapp">WhatsApp</option><option value="instagram">Instagram</option></select></label>
+<button type="button" id="filtro-espera" class="filtro-espera" aria-pressed="false">Esperando você <span id="filtro-espera-n" class="n">0</span></button>
+<button type="button" id="devolver-lote" class="devolver-lote" hidden></button>
 </div>
+<p id="lote-erro" class="nota-falha" role="alert" hidden></p>
 
 <p id="quadro-vazio" class="nada" hidden></p>
 <div id="colunas" class="colunas"></div>
@@ -64,6 +67,9 @@
 </div>
 <button type="button" id="lead-fechar" class="fechar" aria-label="Fechar a conversa" title="Fechar (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
 </header>
+<section id="lead-espera" class="lead-espera" aria-label="Passagem ao dono" hidden>
+<p class="espera-quando"><strong>Esperando você</strong> <span id="espera-motivo"></span></p>
+</section>
 <div id="lead-rolo" class="lead-rolo" tabindex="0" role="region" aria-label="Conversa">
 <p id="conversa-carregando" class="nada">Carregando a conversa…</p>
 <p id="conversa-vazia" class="nada" hidden>Nenhuma mensagem guardada com esta loja.</p>
@@ -77,6 +83,18 @@
 <footer class="lead-pe">
 <p id="lead-com-quem" class="sub"></p>
 <button type="button" id="lead-assumir" class="principal"></button>
+<div id="lead-passagem" class="lead-passagem" role="group" aria-label="Resolver o lead" hidden>
+<button type="button" data-passagem="cliente" class="principal">Virou cliente</button>
+<button type="button" data-passagem="entregue">Site entregue</button>
+<button type="button" data-passagem="perdido">Perdido</button>
+<button type="button" data-passagem="devolver">Devolver ao agente</button>
+</div>
+<form id="passagem-form" class="passagem-form" hidden>
+<label id="passagem-rotulo" for="passagem-campo"></label>
+<input id="passagem-campo" autocomplete="off">
+<button type="submit" id="passagem-ok" class="principal"></button>
+<button type="button" id="passagem-volta">Voltar</button>
+</form>
 <p id="lead-acao-erro" class="nota-falha" role="alert" hidden></p>
 </footer>
 </dialog>

@@ -256,8 +256,8 @@ test('Configurar: a Prospecção mostra as nove seções, só com o módulo, e o
   const secoes = p => p.locator('#prospeccao h2').evaluateAll(hs => hs.map(h => h.querySelector('.pc-titulo').textContent));
   const { p, posts } = await subir(t, { caminho: '/agente?id=vendas', prospeccao: true, rotas });
   await p.waitForSelector('#prospeccao h2');
-  assert.deepEqual(await secoes(p), ['Como ele roda', 'Conexão', 'Busca', 'Fila', 'Nichos', 'Abordagem', 'Ritmo', 'Envio', 'Textos']);
-  assert.equal(await p.locator('#prospeccao h2 button[aria-expanded=false]').count(), 9, 'todas começam fechadas');
+  assert.deepEqual(await secoes(p), ['Como ele roda', 'Conexão', 'Busca', 'Fila', 'Nichos', 'Abordagem', 'Conversa', 'Preços', 'Ritmo', 'Envio', 'Textos']);
+  assert.equal(await p.locator('#prospeccao h2 button[aria-expanded=false]').count(), 11, 'todas começam fechadas');
   assert.equal(await p.locator('.esteira-config').count(), 0);
   assert.equal(await p.locator('#salvar').isDisabled(), true);
   await p.fill('[data-af=faz]', 'Acha lojas.');

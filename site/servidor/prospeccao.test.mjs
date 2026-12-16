@@ -196,6 +196,48 @@ test("assumir: lead de outro agente dá 404 e não muda; pedido torto dá 400", 
   for (const ruim of [{ id }, { id, assumir: "sim" }, { assumir: true }, { id: "1; drop", assumir: true }]) await assert.rejects(r.escrever("lead/assumir", ruim), { status: 400 });
 });
 
+test("passagem: Virou cliente com e sem preço; Perdido exige motivo; Site entregue só depois do cliente", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const a = await lead(banco, { etapa: "negociando", aguardandoDono: { tipo: "interesse", motivo: "fechar", desde: "2026-12-03T14:00:00.000Z" } });
+  const r = rotas(t, banco);
+  assert.equal((await r.ler("lead", { id: String(a) })).lead.esperando.motivo, "quer fechar");
+  await assert.rejects(r.escrever("lead/entregue", { id: a }), { status: 409 });
+  const feito = await r.escrever("lead/cliente", { id: a });
+  assert.equal(feito.lead.etapa, "entrada-paga");
+  assert.equal(feito.lead.esperando, undefined);
+  assert.equal((await lerLead(banco, a)).precoAtual, null);
+  assert.equal((await r.escrever("lead/entregue", { id: a })).lead.etapa, "entregue");
+  const b = await lead(banco, { etapa: "call" });
+  await assert.rejects(r.escrever("lead/cliente", { id: b, preco: "caro" }), { status: 400 });
+  await r.escrever("lead/cliente", { id: b, preco: 767 });
+  assert.equal((await lerLead(banco, b)).precoAtual, 767);
+  const c = await lead(banco, { etapa: "respondeu", aguardandoDono: { tipo: "duvida" } });
+  for (const motivo of [undefined, "", "   "]) await assert.rejects(r.escrever("lead/perdido", { id: c, motivo }), { status: 400 });
+  assert.equal((await lerLead(banco, c)).etapa, "respondeu");
+  await r.escrever("lead/perdido", { id: c, motivo: "achou caro" });
+  const perdido = await lerLead(banco, c);
+  assert.deepEqual([perdido.etapa, perdido.motivoPerda, perdido.aguardandoDono], ["perdido", "achou caro", null]);
+});
+
+test("Devolver em lote não toca perdido e encerra a espera dos outros", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const a = await lead(banco, { etapa: "negociando", assumida: true, aguardandoDono: { tipo: "interesse", motivo: "call" } });
+  const b = await lead(banco, { etapa: "perdido", motivoPerda: "sem interesse", assumida: true });
+  const r = rotas(t, banco);
+  assert.deepEqual(await r.escrever("devolver-em-lote", { ids: [a, b] }), { devolvidos: 1, ignorados: 1 });
+  const x = await lerLead(banco, a), y = await lerLead(banco, b);
+  assert.deepEqual([x.assumida, x.aguardandoDono, x.etapa], [false, null, "negociando"]);
+  assert.deepEqual([y.assumida, y.etapa, y.motivoPerda], [true, "perdido", "sem interesse"]);
+  await assert.rejects(r.escrever("lead/devolver", { id: b }), { status: 409 });
+  await assert.rejects(r.escrever("devolver-em-lote", { ids: [] }), { status: 400 });
+  // Um id de outro agente no meio desfaz tudo.
+  const c = await lead(banco, { etapa: "negociando", assumida: true });
+  const alheio = await lead(banco, { agente: "outras", assumida: true });
+  const d = await lead(banco, { etapa: "negociando", assumida: true });
+  await assert.rejects(r.escrever("devolver-em-lote", { ids: [c, alheio, d] }), { status: 404 });
+  assert.deepEqual([(await lerLead(banco, c)).assumida, (await lerLead(banco, d)).assumida], [true, true]);
+});
+
 test("agente que não existe ou de outro tipo dá 404 em toda rota", async (t) => {
   const r = rotas(t, { consultar: async () => { throw new Error("abriu o banco"); } });
   for (const id of ["sumido", "comum", "revy", "A B"]) {

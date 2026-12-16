@@ -50,6 +50,17 @@ select{min-height:44px;max-width:100%;min-width:0;border:1px solid var(--line);b
 .marcas:empty{display:none}
 .marcas .atencao{color:var(--amber)}
 
+/* Passagem ao dono: o filtro no topo, o motivo sobre a conversa e os botões no pé. */
+.filtro-espera[aria-pressed="true"]{border-color:var(--amber);color:var(--amber)}
+.filtro-espera .n{font-variant-numeric:tabular-nums}
+.lead-espera{padding:12px 20px;border-bottom:1px solid var(--line);border-left:3px solid var(--amber);font-size:13px;line-height:1.5}
+.lead-espera p{margin:0;overflow-wrap:anywhere}
+.lead-espera strong{color:var(--amber)}
+.lead-passagem{display:flex;flex-wrap:wrap;gap:8px;flex-basis:100%}
+.passagem-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex-basis:100%}
+.passagem-form label{flex-basis:100%;font-size:13px;color:var(--muted)}
+.passagem-form input{flex:1;min-width:14ch}
+
 /* O que chegou depois de a pessoa fechar a conversa ou a Busca: acompanha a rolagem até ser fechado. */
 .recado{position:sticky;top:60px;z-index:3;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:20px;padding:14px 14px 14px 18px;border:1px solid var(--line-forte);border-radius:12px;background:var(--surface);font-size:13px;line-height:1.55}
 .recado>div{min-width:0;overflow-wrap:anywhere}
@@ -96,6 +107,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 @media(max-width:700px){
   .filtros{flex-direction:column}
   .filtros select{flex:1}
+  .lead-passagem button{flex:1 1 calc(50% - 8px)}
   .lead{width:100%;max-width:100%;height:92dvh;margin:auto 0 0;border-width:1px 0 0;border-radius:14px 14px 0 0}
   .lead-pe{padding-bottom:calc(14px + env(safe-area-inset-bottom))}
 }

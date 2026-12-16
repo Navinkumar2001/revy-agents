@@ -16,14 +16,14 @@ export async function lerControle(banco, agente, { travar = false } = {}) {
   return lido(rows[0]);
 }
 
-/** `fn(controle)` devolve o controle novo (ou muda o recebido). Grava tudo numa transação. */
+/** `fn(controle, tx)` (`tx.consultar` roda na mesma transação) devolve o controle novo (ou muda o recebido). Grava tudo numa transação. */
 export async function mudarControle(banco, agente, fn) {
   if (typeof fn !== "function") throw erro(400, "Falta a função que muda o controle.");
   const trabalho = async (tx) => {
     await tx.consultar("insert into prospeccao_controle (agente) values ($1) on conflict do nothing", [agente]);
     const { rows } = await tx.consultar("select * from prospeccao_controle where agente = $1 for update", [agente]);
     const atual = lido(rows[0]);
-    const novo = (await fn({ ...atual })) ?? atual;
+    const novo = (await fn({ ...atual }, tx)) ?? atual;
     await tx.consultar(
       `update prospeccao_controle set envio_ligado = $2, envio_ligado_em = $3, trava_ate = $4, pausado = $5,
          despertador = $6, rodizio = $7, atualizado = now() where agente = $1`,

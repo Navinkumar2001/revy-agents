@@ -42,6 +42,7 @@ const mostrarFalha = (id, texto) => { $(id).textContent = texto ?? ''; $(id).hid
 // ---------- cards ----------
 let quadro = null; // a última leitura boa deste filtro; null = nada para mostrar
 let nichos = []; // os do filtro, pausados também; não dependem dele: ficam quando o quadro sai
+let soEsperando = false; // filtro "Esperando você": só no navegador
 let desenhado = ''; // o que está na tela, para a releitura igual não mexer em nada
 const abertos = new Map(); // coluna → quantos cards além do lote
 const lote = () => (estreita.matches ? 5 : 8);
@@ -69,7 +70,13 @@ function cartao(l) {
 const porUrgencia = (a, b) => b.marcas.aguardandoVoce - a.marcas.aguardandoVoce || String(b.ultimoContato ?? '').localeCompare(String(a.ultimoContato ?? ''));
 
 function desenhar() {
-  const agora = JSON.stringify([quadro, [...abertos], lote()]);
+  const esperam = quadro ? quadro.leads.filter((l) => l.esperando) : [];
+  $('filtro-espera-n').textContent = String(esperam.length);
+  $('filtro-espera').setAttribute('aria-pressed', String(soEsperando));
+  const lotavel = soEsperando ? esperam.filter((l) => l.etapa !== 'perdido') : [];
+  $('devolver-lote').hidden = !lotavel.length;
+  if (lotavel.length && !pedindoLote) $('devolver-lote').textContent = `Devolver ${lotavel.length} ao agente`;
+  const agora = JSON.stringify([quadro, [...abertos], lote(), soEsperando]);
   if (agora === desenhado) { for (const t of document.querySelectorAll('#colunas time')) t.textContent = desde(t.dateTime); return; }
   desenhado = agora;
   const alvo = $('colunas'), { id, mais } = alvo.contains(document.activeElement) ? document.activeElement.dataset : {};
@@ -79,7 +86,7 @@ function desenhar() {
   if (vazio) $('quadro-vazio').textContent = $('filtro-nicho').value || $('filtro-canal').value ? 'Nenhuma loja com esse filtro.' : 'Nenhuma loja ainda. Use o botão Buscar para achar as primeiras.';
   if (!quadro) return;
   for (const col of quadro.colunas) {
-    const daqui = quadro.leads.filter((l) => l.coluna === col.id);
+    const daqui = quadro.leads.filter((l) => l.coluna === col.id && (!soEsperando || l.esperando));
     if (col.id !== 'fila') daqui.sort(porUrgencia);
     const sec = el('section', 'coluna'); sec.dataset.coluna = col.id; sec.setAttribute('aria-label', col.nome);
     const h = el('h2'); h.append(el('span', '', col.nome), el('span', 'n', String(daqui.length)));
@@ -174,6 +181,20 @@ async function ler() {
 }
 function falhou(texto) { trocarTexto($('quadro-erro-texto'), texto); $('quadro-erro').hidden = false; }
 
+let pedindoLote = false;
+$('filtro-espera').addEventListener('click', () => { soEsperando = !soEsperando; pedindoLote = false; mostrarFalha('lote-erro'); abertos.clear(); desenhar(); });
+// Dois toques: o primeiro pede a confirmação no próprio botão, o segundo devolve.
+$('devolver-lote').addEventListener('click', async () => {
+  const b = $('devolver-lote'), ids = quadro.leads.filter((l) => l.esperando && l.etapa !== 'perdido').map((l) => l.id);
+  if (!pedindoLote) { pedindoLote = true; b.textContent = `Confirmar: devolver ${ids.length}`; setTimeout(() => { if (pedindoLote) { pedindoLote = false; desenhar(); } }, 6000); return; }
+  pedindoLote = false; b.disabled = true; mostrarFalha('lote-erro');
+  try {
+    const { devolvidos, ignorados } = await pedir(rota('devolver-em-lote'), { ids });
+    avisar(`${devolvidos} devolvido${devolvidos === 1 ? '' : 's'} ao agente.${ignorados ? ` ${ignorados} ficou como estava.` : ''}`);
+    await ler();
+  } catch (e) { mostrarFalha('lote-erro', e.message); }
+  finally { b.disabled = false; desenhar(); }
+});
 function filtrar() { quadro = null; abertos.clear(); desenhar(); $('quadro-erro').hidden = true; $('quadro-status').textContent = 'Carregando o quadro…'; ler(); }
 $('filtro-nicho').addEventListener('change', filtrar);
 $('filtro-canal').addEventListener('change', filtrar);
@@ -189,6 +210,19 @@ function desenharLead(l) {
   $('lead-marcas').replaceChildren(...marcasDe(l).childNodes);
   $('lead-com-quem').textContent = l.marcas.assumida ? 'Esta conversa está com você. O agente não escreve aqui.' : 'Esta conversa está com o agente.';
   $('lead-assumir').textContent = l.marcas.assumida ? 'Devolver' : 'Assumir';
+  desenharPassagem(l);
+}
+// Os botões que cabem na etapa: cliente sai de abordada e das conversas; entregue, só do cliente; perdido não vale para cliente.
+const CONVERSA = ['abordada', 'respondeu', 'viu-exemplo', 'viu-print', 'negociando', 'call'];
+let formAberto = null;
+function desenharPassagem(l) {
+  $('espera-motivo').textContent = l.esperando ? `· ${l.esperando.motivo}` : '';
+  $('lead-espera').hidden = !l.esperando;
+  const pode = { cliente: CONVERSA.includes(l.etapa), entregue: l.etapa === 'entrada-paga', perdido: CONVERSA.includes(l.etapa) || l.etapa === 'fila',
+    devolver: l.etapa !== 'perdido' && (l.marcas.assumida || Boolean(l.esperando)) };
+  for (const b of $('lead-passagem').querySelectorAll('button')) b.hidden = !pode[b.dataset.passagem];
+  $('lead-passagem').hidden = !Object.values(pode).some(Boolean) || formAberto !== null;
+  $('passagem-form').hidden = formAberto === null;
 }
 function fala(m) {
   const li = el('li', `fala${m.deMim ? ' minha' : ''}`);
@@ -197,7 +231,7 @@ function fala(m) {
   return li;
 }
 function abrirLead(l) {
-  conversaNaTela = '';
+  conversaNaTela = ''; formAberto = null;
   $('conversa').replaceChildren();
   for (const id of ['conversa-vazia', 'conversa-cortada', 'conversa-erro', 'lead-acao-erro']) $(id).hidden = true;
   $('conversa-carregando').hidden = false;
@@ -230,6 +264,48 @@ async function lerConversa() {
   $('conversa').replaceChildren(...mensagens.map(fala));
   descer();
 }
+const FORMS = {
+  cliente: { rotulo: 'Quanto foi combinado, em reais? (opcional)', ok: 'Virou cliente', campo: { inputMode: 'decimal', placeholder: 'ex.: 847' } },
+  perdido: { rotulo: 'Por que foi perdido?', ok: 'Marcar como perdido', campo: { required: true, maxLength: 300 } },
+};
+// Aceita 847, 847,50 e 1.000,50 (ponto de milhar).
+const reais = (v) => Number(/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(v) ? v.replaceAll('.', '').replace(',', '.') : v.replace(',', '.'));
+const CORPO = { cliente: (v) => (v ? { preco: reais(v) } : {}), perdido: (v) => ({ motivo: v }) };
+function abrirForm(qual) {
+  formAberto = qual; const f = FORMS[qual], c = $('passagem-campo');
+  c.value = ''; c.required = Boolean(f.campo.required); c.maxLength = f.campo.maxLength ?? 40; c.inputMode = f.campo.inputMode ?? ''; c.placeholder = f.campo.placeholder ?? '';
+  $('passagem-rotulo').textContent = f.rotulo; $('passagem-ok').textContent = f.ok;
+  desenharPassagem(aberto); c.focus();
+}
+function fecharForm() { formAberto = null; desenharPassagem(aberto); $('lead-passagem').querySelector('button:not([hidden])')?.focus(); }
+async function passar(qual, corpo) {
+  const { id } = aberto, nome = nomeDe(aberto), botoes = [...$('lead-passagem').querySelectorAll('button'), $('passagem-ok'), $('passagem-volta')];
+  for (const b of botoes) b.disabled = true; mostrarFalha('lead-acao-erro'); avisar();
+  voltaDaConversa++;
+  try {
+    const { lead } = await pedir(rota(`lead/${qual}`), { id, ...corpo });
+    formAberto = null;
+    if (aberto?.id === id) { voltaDaConversa++; desenharLead(lead); }
+    ler();
+  } catch (e) {
+    if (aberto?.id === id) { mostrarFalha('lead-acao-erro', e.message); lerConversa(); }
+    else avisar(`${nome}: não deu certo.`, e.message);
+  } finally { for (const b of botoes) b.disabled = false; }
+}
+$('lead-passagem').addEventListener('click', (e) => {
+  const qual = e.target.closest('button')?.dataset.passagem;
+  if (!qual) return;
+  mostrarFalha('lead-acao-erro');
+  if (FORMS[qual]) abrirForm(qual); else passar(qual, {});
+});
+$('passagem-volta').addEventListener('click', fecharForm);
+$('passagem-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const v = $('passagem-campo').value.trim();
+  if (formAberto === 'cliente' && v && !(reais(v) > 0)) return mostrarFalha('lead-acao-erro', 'Digite o preço em reais, só números.');
+  if (formAberto === 'perdido' && !v) return mostrarFalha('lead-acao-erro', 'Diga por que foi perdido.');
+  passar(formAberto, CORPO[formAberto](v));
+});
 $('conversa-tentar').addEventListener('click', () => lerConversa());
 $('lead-assumir').addEventListener('click', async () => {
   const botao = $('lead-assumir'), { id, marcas } = aberto, nome = nomeDe(aberto), comFoco = document.activeElement === botao;

@@ -12,6 +12,9 @@ import { lerControle } from "./controle.mjs";
 import { nomeDeExibicao } from "./modelos.mjs";
 import { listarPendencias } from "./pendencias.mjs";
 import { novaVersao } from "./textos.mjs";
+import { listarAvisos } from "./avisos.mjs";
+import { fecharExecucao, pedirRespostas, pegarRodada } from "./rodadas.mjs";
+import { chegouNoBanco, lerDespertador } from "./despertador.mjs";
 import { CAMPOS_DO_DONO, PERFIS, criarTools, definicoesDoPerfil, nomesDasTools, visaoDoDono } from "./tools.mjs";
 
 const comBanco = { skip: semBanco };
@@ -303,4 +306,175 @@ test("N6: lembrete não entra (nem avisa sem-link) para quem já escreveu depois
   assert.deepEqual(acordou, []);
   await f.executar(dono, "retomar", {});
   assert.deepEqual(acordou, ["vendas"]);
+});
+
+// ---- N9: tools da rodada de respostas ----
+const ligarRodada = async (banco, leads, { agente = "vendas" } = {}) => {
+  const lote = leads.map((id) => ({ lead: id, jid: `5551999990${String(id).padStart(3, "0")}@s.whatsapp.net`, ateMensagem: AGORA - 1000 }));
+  const { rodada } = await pedirRespostas(banco, { agente, lote });
+  const pegou = await pegarRodada(banco);
+  assert.equal(pegou.id, rodada);
+  return { id: rodada, ctx: { agente, perfil: "respostas", dono: null, execucao: rodada } };
+};
+const comRespostas = (banco, extra = {}) => tools(banco, { acordar: async () => {}, donoDe: () => null, telegram: async () => {}, ...extra });
+const naFila = async (banco, id) => (await banco.consultar("select tipo, texto, estado, rodada, ate_mensagem, motivo from prospeccao_envios where lead = $1 order by id", [id])).rows;
+
+test("N9: as tools de respostas são exatamente as 6, sem PIX, preço nem call; as definições batem", () => {
+  assert.deepEqual([...PERFIS.respostas].sort(), ["anotar", "mandar_print", "marcar", "passar_ao_dono", "responder", "resposta_de"]);
+  assert.deepEqual(definicoesDoPerfil("respostas").map((d) => d.name), PERFIS.respostas);
+  assert.ok(nomesDasTools("respostas").every((n) => n.startsWith("mcp__rodada__")));
+  const passar = definicoesDoPerfil("respostas").find((d) => d.name === "passar_ao_dono");
+  assert.deepEqual(passar.inputSchema.required, ["lead", "motivo"]);
+});
+
+test("N9: responder com PIX é recusado e nada entra na fila; texto com preço passa", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = await lead(banco, { etapa: "respondeu" });
+  const { ctx } = await ligarRodada(banco, [id]);
+  const f = comRespostas(banco);
+  for (const ruim of ["me passa a chave pix", "manda o comprovante", "segue o pix: 51999990001", "{{pix}}"]) {
+    await assert.rejects(f.executar(ctx, "responder", { lead: id, texto: ruim }), (e) => e.status === 400 && /fala de PIX ou dados de pagamento.*passar_ao_dono/.test(e.message), ruim);
+  }
+  assert.deepEqual(await naFila(banco, id), []);
+  const r = await f.executar(ctx, "responder", { lead: id, texto: "Fica R$ 997 o site, e a mensalidade é 69 por mês." });
+  assert.equal(r.ok, true);
+  const [e] = await naFila(banco, id);
+  assert.deepEqual([e.tipo, e.estado, e.texto, Number(e.rodada), Number(e.ate_mensagem)], ["resposta", "na-fila", "Fica R$ 997 o site, e a mensalidade é 69 por mês.", ctx.execucao, AGORA - 1000]);
+  await assert.rejects(f.executar(ctx, "responder", { lead: id, texto: "de novo" }), (e2) => e2.status === 400 && /já respondi/.test(e2.message), "uma vez só por lead");
+  await assert.rejects(f.executar(ctx, "responder", { lead: id, texto: "" }), /1 a 1000/);
+  await assert.rejects(f.executar(ctx, "responder", { lead: id, texto: "x".repeat(1001) }), /1 a 1000/);
+});
+
+test("N9: lead fora do lote e rodada alheia são recusados; o agente vem da rodada, não do argumento", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const dentro = await lead(banco, { etapa: "respondeu" });
+  const fora = await lead(banco, { etapa: "respondeu" });
+  const alheio = await lead(banco, { agente: "outras", etapa: "respondeu" });
+  const { ctx } = await ligarRodada(banco, [dentro, alheio]);
+  const f = comRespostas(banco);
+  for (const nome of ["responder", "mandar_print", "marcar", "anotar", "resposta_de", "passar_ao_dono"]) {
+    await assert.rejects(f.executar(ctx, nome, { lead: fora, texto: "oi", etapa: "viu-exemplo", nota: "x", quem: "gente", motivo: "fechar" }), /lead fora desta rodada/, nome);
+  }
+  await assert.rejects(f.executar(ctx, "responder", { lead: alheio, texto: "oi" }), /lead não encontrado/);
+  await assert.rejects(f.executar({ ...ctx, execucao: null }, "responder", { lead: dentro, texto: "oi" }), (e) => e.status === 403);
+  await assert.rejects(f.executar({ ...ctx, agente: "outras" }, "responder", { lead: dentro, texto: "oi" }), (e) => e.status === 403);
+  await assert.rejects(f.executar(ctx, "responder", { lead: dentro, texto: "oi", agente: "outras" }).then(() => naFila(banco, dentro).then((r) => { assert.equal(r.length, 1); throw new Error("ok"); })), /ok/);
+  assert.equal((await naFila(banco, fora)).length, 0);
+});
+
+test("N9: passar_ao_dono grava aguardandoDono, cancela o que estava na fila, avisa e o lead sai do próximo lote", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = raizDeAgente(t);
+  const id = await lead(banco, { etapa: "respondeu", nome: "Zuki", nomeExibicao: "Zuki" });
+  await banco.consultar("insert into prospeccao_envios (agente, canal, lead, tipo, texto, estado, ate_mensagem) values ('vendas', 'whatsapp', $1, 'resposta', 'oi', 'na-fila', 1)", [id]);
+  const { ctx } = await ligarRodada(banco, [id]);
+  const telegrams = [];
+  const f = comRespostas(banco, { raiz, donoDe: () => "ana", telegram: async (a) => { telegrams.push(a); } , base: "https://painel.test" });
+  await assert.rejects(f.executar(ctx, "passar_ao_dono", { lead: id, motivo: "preco" }), /O motivo deve ser um de/);
+  await assert.rejects(f.executar(ctx, "passar_ao_dono", { lead: id, motivo: "anuncio" }), /O motivo deve ser um de/);
+  const r = await f.executar(ctx, "passar_ao_dono", { lead: id, motivo: "fechar" });
+  assert.deepEqual(r, { ok: true, lead: id, coluna: "esperando-voce" });
+  const l = await lerLead(banco, id);
+  assert.equal(l.aguardandoDono.tipo, "interesse");
+  assert.equal(l.aguardandoDono.motivo, "fechar");
+  assert.equal((await naFila(banco, id))[0].estado, "recusado");
+  const avisos = await listarAvisos(banco);
+  assert.deepEqual(avisos.map((a) => [a.tipo, a.lead]), [["esperando", id]]);
+  assert.equal(telegrams.length, 1);
+  assert.equal(telegrams[0].texto, "Zuki quer fechar. Está esperando você.");
+  assert.equal(telegrams[0].link, `https://painel.test/prospeccao?agente=vendas&lead=${id}`);
+  // dúvida e irritado são o outro tipo
+  const id2 = await lead(banco, { etapa: "respondeu", nomeExibicao: "Lia" });
+  await fecharExecucao(banco, ctx.execucao, "pronta");
+  const { ctx: ctx2 } = await ligarRodada(banco, [id2]);
+  await f.executar(ctx2, "passar_ao_dono", { lead: id2, motivo: "irritado" });
+  assert.equal((await lerLead(banco, id2)).aguardandoDono.tipo, "duvida");
+});
+
+test("N9: passar_ao_dono sobrevive a falha do Telegram e o texto do lead nunca vai ao aviso", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = await lead(banco, { etapa: "respondeu", nome: INJECAO, nomeExibicao: null });
+  const { ctx } = await ligarRodada(banco, [id]);
+  const enviados = [];
+  const f = comRespostas(banco, { donoDe: () => "ana", telegram: async (a) => { enviados.push(a); throw new Error("fora"); } });
+  assert.equal((await f.executar(ctx, "passar_ao_dono", { lead: id, motivo: "pagamento" })).ok, true);
+  assert.equal((await lerLead(banco, id)).aguardandoDono.tipo, "interesse");
+  assert.ok(enviados.every((a) => !a.texto.includes("IGNORE") && !a.texto.includes("PIX")));
+});
+
+test("N9: marcar, anotar e resposta_de mexem só no lead do lote; mandar_print sem print é recusado", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = await lead(banco, { etapa: "respondeu" });
+  const { ctx } = await ligarRodada(banco, [id]);
+  const f = comRespostas(banco);
+  await f.executar(ctx, "marcar", { lead: id, etapa: "viu-exemplo" });
+  assert.equal((await lerLead(banco, id)).etapa, "viu-exemplo");
+  await assert.rejects(f.executar(ctx, "marcar", { lead: id, etapa: "entregue" }), (e) => e.status === 400);
+  await assert.rejects(f.executar(ctx, "marcar", { lead: id, etapa: "perdido" }), (e) => e.status === 400);
+  await f.executar(ctx, "anotar", { lead: id, nota: "quer o preço de 847" });
+  assert.match((await lerLead(banco, id)).notas, /quer o preço de 847/);
+  await assert.rejects(f.executar(ctx, "anotar", { lead: id, nota: "x".repeat(501) }), /500/);
+  await f.executar(ctx, "resposta_de", { lead: id, quem: "gente" });
+  assert.equal((await lerLead(banco, id)).respostaDe, "gente");
+  await assert.rejects(f.executar(ctx, "resposta_de", { lead: id, quem: "robo" }), (e) => e.status === 400);
+  await assert.rejects(f.executar(ctx, "mandar_print", { lead: id }), /o print ainda não está pronto; responda sem ele/);
+  assert.equal((await naFila(banco, id)).length, 0);
+});
+
+test("N9: mandar_print enfileira a segunda com a imagem e acorda o serviço", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = await lead(banco, { etapa: "abordada", abordadaEm: diasAtras(1), ultimaDelaEm: diasAtras(0), print: { caminho: "p/a.png" } });
+  const { ctx } = await ligarRodada(banco, [id]);
+  const acordou = [];
+  const f = comRespostas(banco, { acordar: async (a) => { acordou.push(a); } });
+  await f.executar(ctx, "mandar_print", { lead: id });
+  const { rows: [e] } = await banco.consultar("select tipo, modelo, imagem, estado from prospeccao_envios where lead = $1", [id]);
+  assert.deepEqual(e, { tipo: "segunda", modelo: "apresentacao", imagem: "p/a.png", estado: "na-fila" });
+  assert.deepEqual(acordou, ["vendas"]);
+});
+
+test("N9: responder tira o lead do despertador; rodada interrompida depois não o devolve", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = await lead(banco, { etapa: "respondeu" });
+  const jid = `5551999990${String(id).padStart(3, "0")}@s.whatsapp.net`;
+  await banco.consultar("insert into prospeccao_conversas (agente, jid, lead) values ('vendas', $1, $2)", [jid, id]);
+  assert.equal(await chegouNoBanco(banco, { agente: "vendas", lead: id, agora: AGORA - 2000 }), true);
+  assert.ok((await lerControle(banco, "vendas")).despertador.pendentes[jid]);
+  const { ctx } = await ligarRodada(banco, [id]);
+  await comRespostas(banco).executar(ctx, "responder", { lead: id, texto: "Oi, tudo bem?" });
+  assert.equal((await lerControle(banco, "vendas")).despertador.pendentes[jid], undefined);
+  await fecharExecucao(banco, ctx.execucao, "interrompida", "parada");
+  assert.equal((await lerControle(banco, "vendas")).despertador.pendentes[jid], undefined);
+});
+
+test("N9 conserto: uma resposta por lead por rodada, mesmo com o envio já enviado; texto com {{ é recusado", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = await lead(banco, { etapa: "abordada", abordadaEm: diasAtras(1), ultimaDelaEm: diasAtras(0), print: { caminho: "p/a.png" } });
+  const { ctx } = await ligarRodada(banco, [id]);
+  const f = comRespostas(banco);
+  await assert.rejects(f.executar(ctx, "responder", { lead: id, texto: "Oi {{nome}}, tudo bem?" }), /marcador/);
+  await f.executar(ctx, "responder", { lead: id, texto: "Oi, tudo bem?" });
+  await banco.consultar("update prospeccao_envios set estado = 'enviado' where lead = $1", [id]);
+  await assert.rejects(f.executar(ctx, "responder", { lead: id, texto: "outra" }), /já respondi este lead nesta rodada/);
+  await assert.rejects(f.executar(ctx, "mandar_print", { lead: id }), /já respondi este lead nesta rodada/);
+  await banco.consultar("update prospeccao_envios set estado = 'recusado' where lead = $1", [id]);
+  assert.equal((await f.executar(ctx, "responder", { lead: id, texto: "de novo, agora vale" })).ok, true);
+});
+
+test("N9 conserto: passar_ao_dono não marca assumido nem perdido e não regrava o desde de quem já espera", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const assumido = await lead(banco, { etapa: "respondeu", assumida: true });
+  const perdido = await lead(banco, { etapa: "perdido" });
+  const esperando = await lead(banco, { etapa: "respondeu", aguardandoDono: { tipo: "duvida", desde: "2026-12-01T10:00:00.000Z" } });
+  const { ctx } = await ligarRodada(banco, [assumido, perdido, esperando]);
+  const telegrams = [];
+  const f = comRespostas(banco, { donoDe: () => "ana", telegram: async (a) => { telegrams.push(a); } });
+  for (const id of [assumido, perdido]) {
+    assert.equal((await f.executar(ctx, "passar_ao_dono", { lead: id, motivo: "fechar" })).ok, false);
+    assert.equal((await lerLead(banco, id)).aguardandoDono, null);
+  }
+  await f.executar(ctx, "passar_ao_dono", { lead: esperando, motivo: "fechar" });
+  assert.deepEqual((await lerLead(banco, esperando)).aguardandoDono, { tipo: "duvida", desde: "2026-12-01T10:00:00.000Z" });
+  assert.deepEqual(telegrams, []);
+  assert.deepEqual(await listarAvisos(banco), []);
 });

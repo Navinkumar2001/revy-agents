@@ -30,6 +30,8 @@ const RESUMOS = {
   conexao: ['Conexão', ({ estado, final, falhou }) => (falhou ? 'não deu para ler' : estado === 'ligada' ? `conectado${final ? `, número com final ${final}` : ''}`
     : { qr: 'esperando a leitura do QR', conectando: 'conectando', esperando: 'reconectando' }[estado] ?? 'desconectado')],
   abordagem: ['Abordagem', ({ escritos, total, lembrete }) => `${escritos} de ${total} textos escritos, lembrete ${lembrete === 1 ? 'no dia seguinte' : `depois de ${lembrete} dias`}`],
+  conversa: ['Conversa', ({ escritos, total }) => (escritos ? `${escritos} de ${total} textos escritos` : 'nenhum texto escrito ainda')],
+  precos: ['Preços', ({ escada, mensalidade, entradaPct }) => `de R$ ${escada[0]} até R$ ${escada.at(-1)}, mensalidade R$ ${mensalidade}, entrada de ${entradaPct}%`],
   ritmo: ['Ritmo', ({ primeiroDia, diario, inicio, fim }) => `${primeiroDia} no primeiro dia, ${diario} por dia, das ${inicio}h às ${fim}h`],
   envio: ['Envio', ({ liberado, envioLigado, pausado }) => `${!liberado ? 'ainda não liberado nesta versão' : envioLigado ? 'ligado' : 'desligado'}${pausado ? ', fila pausada' : ''}`],
 };
@@ -44,7 +46,8 @@ export function comBloco(bloco, { modelo, esforco, conta: c, profundidade, notaM
   poe(novo.ritmo.whatsapp, 'primeiroDia', ritmo.primeiroDia); poe(novo.ritmo.whatsapp, 'diario', ritmo.diario);
   poe(novo.ritmo.whatsapp.intervalo, 'min', ritmo.intervaloMin); poe(novo.ritmo.whatsapp.intervalo, 'max', ritmo.intervaloMax);
   poe(novo.ritmo.horario, 'inicio', ritmo.inicio); poe(novo.ritmo.horario, 'fim', ritmo.fim);
-  poe(novo.dias, 'lembrete', ritmo.lembreteDias); poe(novo, 'respostasLigadas', ritmo.respostasLigadas);
+  poe(novo.dias, 'lembrete', ritmo.lembreteDias);
+  poe(novo.cobranca, 'escada', ritmo.escada); poe(novo.cobranca, 'mensalidade', ritmo.mensalidade); poe(novo.cobranca, 'entradaPct', ritmo.entradaPct); poe(novo, 'respostasLigadas', ritmo.respostasLigadas);
   for (const [chave, tipo] of Object.entries(ENSAIOS)) poe(novo.ensaio, tipo, ritmo[chave]);
   return novo;
 }
@@ -69,7 +72,7 @@ const emLista = new Intl.ListFormat('pt-BR');
 // De que campo destas seções a frase do servidor fala. `null` = não é daqui.
 const ERROS_DO_BLOCO = [[/^A profundidade da busca/, 'profundidade'], [/^A nota mínima/, 'notaMin'], [/^As avaliações mínimas/, 'avaliacoesMin'], [/^A exigência de celular/, 'exigeCelular'],
   [/^O modelo da prospecção/, 'modelo'], [/^O esforço da prospecção/, 'esforco'], [/^A conta da prospecção/, 'conta'], [/^O teto do primeiro dia/, 'primeiroDia'], [/^O teto diário/, 'diario'], [/^O intervalo mínimo/, 'intervaloMin'], [/^O intervalo máximo/, 'intervaloMax'], [/^O intervalo \(/, 'intervaloMin'],
-  [/^O início do horário/, 'inicio'], [/^O fim do horário/, 'fim'], [/^O horário deve/, 'inicio'], [/^O prazo do lembrete/, 'lembreteDias'], [/^O texto deve ter/, 'texto'], [/^Já existe um nicho/, 'nome']];
+  [/^O início do horário/, 'inicio'], [/^O fim do horário/, 'fim'], [/^O horário deve/, 'inicio'], [/^O prazo do lembrete/, 'lembreteDias'], [/^A escada de preço/, 'escada'], [/^A mensalidade/, 'mensalidade'], [/^A entrada \(%\)/, 'entradaPct'], [/^O texto deve ter/, 'texto'], [/^Já existe um nicho/, 'nome']];
 export function campoDoErro(frase) {
   const [, oQue, chave] = /^(O campo|A lista) (\w+)/.exec(frase) ?? [];
   if (Object.hasOwn(ROTULOS, chave ?? '')) return { campo: chave, frase: frase.replace(`${oQue} ${chave}`, `${oQue} "${ROTULOS[chave]}"`) };
@@ -187,12 +190,12 @@ function forma({ campos, rotulo, salvar, aoMudar }) {
   return f;
 }
 
-const SECOES = ['roda', 'conexao', 'busca', 'fila', 'nichos', 'abordagem', 'ritmo', 'envio', 'textos'];
+const SECOES = ['roda', 'conexao', 'busca', 'fila', 'nichos', 'abordagem', 'conversa', 'precos', 'ritmo', 'envio', 'textos'];
 // Estas não esperam o banco: a conexão e o envio lêem a rota deles, e o ritmo é só o bloco.
-const SEM_BANCO = new Set(['roda', 'conexao', 'ritmo', 'envio']);
-// Os três textos da conversa moram na Abordagem; argumentos e passagem ficam para a próxima entrega.
-const ABORDAGEM = ['abertura', 'apresentacao', 'follow-up'], ESCONDIDOS = ['argumentos', 'passagem'];
-const OUTROS_TEXTOS = Object.keys(NOMES_DOS_TEXTOS).filter((k) => !ABORDAGEM.includes(k) && !ESCONDIDOS.includes(k));
+const SEM_BANCO = new Set(['roda', 'conexao', 'precos', 'ritmo', 'envio']);
+// Os três passos moram na Abordagem; argumentos e passagem, na Conversa; o resto, em Textos.
+const ABORDAGEM = ['abertura', 'apresentacao', 'follow-up'], CONVERSA = ['argumentos', 'passagem'];
+const OUTROS_TEXTOS = Object.keys(NOMES_DOS_TEXTOS).filter((k) => !ABORDAGEM.includes(k) && !CONVERSA.includes(k));
 
 export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf }) {
   const { modelos = [], contas = [], contaPadrao = 'pessoal' } = opcoes.opcoesDaProspeccao ?? {};
@@ -245,6 +248,14 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
 
   // Abordagem: o prazo do lembrete é do bloco; os três textos entram em montarAbordagem.
   noBloco('abordagem', campo({ chave: 'lembreteDias', rotulo: 'Dias até o lembrete', controle: inteiro(1, 365), ler: numero, dica: 'Quem não respondeu à primeira mensagem recebe o lembrete depois desses dias. Vale ao clicar no Salvar do fim da página.' }), bloco.dias.lembrete);
+
+  // Preços: a tabela que o agente usa na conversa. A escada é a lista de preços do mais alto ao mais baixo.
+  const cob = bloco.cobranca;
+  noBloco('precos', campo({ chave: 'escada', rotulo: 'Escada de preços (em reais, do mais alto ao mais baixo)', controle: Object.assign(el('input'), { type: 'text', inputMode: 'numeric', autocomplete: 'off' }),
+    mostrar: (v) => { doBloco.escada.controle.value = v.join(', '); }, ler: (v) => v.split(/[\s,;]+/).filter(Boolean).map(Number),
+    dica: 'Ele começa no primeiro valor e só desce quando precisa. Separe por vírgula, por exemplo 997, 847, 767. Vale ao clicar no Salvar do fim da página.' }), cob.escada);
+  noBloco('precos', campo({ chave: 'mensalidade', rotulo: 'Mensalidade (em reais)', controle: inteiro(0, 100000), ler: numero }), cob.mensalidade);
+  noBloco('precos', campo({ chave: 'entradaPct', rotulo: 'Entrada (% do valor)', controle: inteiro(1, 100), ler: numero, dica: 'A parte paga para começar o site.' }), cob.entradaPct);
 
   // Ritmo: só o WhatsApp; o do Instagram segue como está.
   const r = bloco.ritmo;
@@ -390,6 +401,11 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     secoes.textos.noBanco.append(el('p', 'pc-dica', 'Ficam guardados aqui. Ele começa a usar estes textos quando o envio de mensagens for ligado.'), lista);
     for (const chave of OUTROS_TEXTOS) lista.append(linhaDeTexto(chave, NOMES_DOS_TEXTOS[chave], 'textos'));
   }
+  function montarConversa() {
+    const lista = el('ul', 'linhas');
+    secoes.conversa.noBanco.append(el('p', 'pc-dica', 'Argumentos que o agente pode usar para convencer; ele escolhe quando usar. A passagem diz quando ele para de responder e chama você.'), lista);
+    for (const chave of CONVERSA) lista.append(linhaDeTexto(chave, NOMES_DOS_TEXTOS[chave], 'conversa'));
+  }
   function montarAbordagem() {
     const passos = el('ol', 'pc-passos'), lista = el('ul', 'linhas');
     passos.append(el('li', '', 'Primeiro, o “Oi, tudo bem?”.'), el('li', '', 'Quando ela responde, ou no dia útil seguinte, a apresentação com a prévia.'), el('li', '', 'Se ela viu o exemplo e não escreveu, uma retomada no dia seguinte.'));
@@ -467,6 +483,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     if (id === 'ritmo') return { primeiroDia: tela.primeiroDia ?? 0, diario: tela.diario ?? 0, inicio: tela.inicio ?? 0, fim: tela.fim ?? 0 };
     if (id === 'envio') return controle && { liberado: controle.liberado, envioLigado: controle.envioLigado, pausado: controle.pausado };
     if (id === 'roda') return { modelo: doModelo(tela.modelo)?.nome ?? tela.modelo, esforco: tela.esforco ?? esforcoPadrao(tela.modelo), conta: tela.modelo === 'claude-code' ? tela.conta : null };
+    if (id === 'precos') return { escada: tela.escada?.length ? tela.escada : cob.escada, mensalidade: tela.mensalidade ?? cob.mensalidade, entradaPct: tela.entradaPct ?? cob.entradaPct };
     if (!salvo.lido) return null;
     const { nichos, listas, textos } = salvo, ativos = nichos.filter((n) => n.estado === 'ativo');
     if (id === 'busca') return { nome: ativos[0]?.nome, cidades: ativos.length ? (ativos[0].cidades.length || listas.cidades.length) : 0, outros: ativos.length - 1 };
@@ -474,6 +491,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     if (id === 'nichos') return Object.fromEntries(['ativo', 'pausado', 'rascunho'].map((e) => [e, nichos.filter((n) => n.estado === e).length]));
     const escritos = (chaves) => textos.filter((t) => chaves.includes(t.chave)).length;
     if (id === 'abordagem') return { escritos: escritos(ABORDAGEM), total: ABORDAGEM.length, lembrete: tela.lembreteDias ?? 1 };
+    if (id === 'conversa') return { escritos: escritos(CONVERSA), total: CONVERSA.length };
     return { escritos: escritos(OUTROS_TEXTOS), total: OUTROS_TEXTOS.length };
   }
   function repintar() {
@@ -594,7 +612,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
 
   async function carregar() {
     raiz.setAttribute('aria-busy', 'true'); salvo.falha = ''; repintar();
-    try { const { nichos, listas, textos } = await pegar(rota('config')); Object.assign(salvo, { lido: true, nichos, listas, textos }); montarBusca(); montarFila(); montarNichos(); montarAbordagem(); montarTextos(); }
+    try { const { nichos, listas, textos } = await pegar(rota('config')); Object.assign(salvo, { lido: true, nichos, listas, textos }); montarBusca(); montarFila(); montarNichos(); montarAbordagem(); montarConversa(); montarTextos(); }
     catch (e) { salvo.falha = e.message; }
     raiz.removeAttribute('aria-busy'); repintar();
   }

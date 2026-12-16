@@ -3,22 +3,27 @@
 import { lerAgentes, slugDoNome } from "../agente/agentes.mjs";
 import { erro } from "../comum/util.mjs";
 import { PROSPECCAO_PADRAO } from "./config.mjs";
-import { avisar as avisarDoLead } from "./avisos.mjs";
+import { donoDe as donoDaInstalacao, lerPessoas } from "../pessoas/pessoa.mjs";
+import { avisar as avisarDoLead, avisarNoTelegram } from "./avisos.mjs";
+import { barrarTexto } from "./barreira.mjs";
+import { nomeSeguro } from "./chegada.mjs";
+import { respondidaNoBanco } from "./despertador.mjs";
 import { mudarControle } from "./controle.mjs";
-import { assumir as assumirLead, colunaDoLead, devidoLembrete, devolver as devolverLead, enviosQueContamHoje, esperarDono, motivoSemFollowUp, tetoDoDia } from "./etapas.mjs";
-import { enfileirar } from "./envios.mjs";
+import { ETAPAS_LIVRES, anotar as anotarNoLead, assumir as assumirLead, checarSegunda, colunaDoLead, devidoLembrete, devolver as devolverLead, enviosQueContamHoje, esperarDono, marcar as marcarLead, motivoSemFollowUp, respostaDe as respostaDoLead, tetoDoDia } from "./etapas.mjs";
+import { cancelarDoLead, enfileirar } from "./envios.mjs";
 import { enviosDoAgente, lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "./leads.mjs";
 import { nomeDeExibicao, validarNomeExibicao } from "./modelos.mjs";
 import { lerListas, lerNicho, listarNichos, salvarNicho, travarAgente, validarNicho } from "./nichos.mjs";
 import { criarPendencia } from "./pendencias.mjs";
 import { normalizar } from "./regras.mjs";
+import { lerRodada } from "./rodadas.mjs";
 import { chamarServico, pastaDoServico } from "./servico-comum.mjs";
 
 const TOOLS_DO_DONO = ["estado", "fila", "ver_lead", "nichos", "buscar", "rascunho_texto", "pesquisar_nicho", "rascunho_nicho", "passar_ao_dono",
   "enfileirar_aberturas", "enfileirar_devidos", "assumir", "devolver", "pausar", "retomar", "desligar_envio"];
-// `pedido` é o chat do dono antigo (mesma lista); `respostas` e `construtor` chegam na entrega 2b. Nenhuma tool liga o envio:
+// `pedido` é o chat do dono antigo (mesma lista); `respostas` é a rodada de respostas (2b); `construtor` não existe mais. Nenhuma tool liga o envio:
 // isso é do interruptor do painel (e só com a liberação do código). Respostas ligadas é campo do bloco, no Configurar.
-export const PERFIS = Object.freeze({ dono: TOOLS_DO_DONO, pedido: TOOLS_DO_DONO, respostas: [], construtor: [] });
+export const PERFIS = Object.freeze({ dono: TOOLS_DO_DONO, pedido: TOOLS_DO_DONO, respostas: ["anotar", "mandar_print", "marcar", "passar_ao_dono", "responder", "resposta_de"], construtor: [] });
 /** A execução (prospeccao_rodadas.tipo) diz o perfil. */
 export const PERFIL_DO_TIPO = Object.freeze({ pedido: "dono", respostas: "respostas", construtor: "construtor" });
 
@@ -73,8 +78,20 @@ const DEFINICOES = {
   desligar_envio: ["Desliga o interruptor de envio: o que estiver na fila vira ensaio. Ligar de novo é só pelo painel.", objeto({})],
   passar_ao_dono: ["Passa o lead ao dono quando ele QUER FECHAR (aceitou o preço, perguntou como pagar, pediu para começar). Só pergunta de preço não passa.", objeto({ id: { type: "integer" }, motivo: texto("por que o lead quer fechar, em uma frase") }, ["id", "motivo"])],
 };
+// A rodada de respostas tem as dela (`passar_ao_dono` aqui leva `lead` e um motivo de lista fechada). O lote vem da rodada, nunca de argumento.
+export const MOTIVOS_DA_PASSAGEM = Object.freeze(["fechar", "proposta", "call", "pagamento", "duvida", "irritado"]);
+const FRASE_DA_PASSAGEM = { fechar: "quer fechar", proposta: "pediu uma proposta", call: "pediu uma call", pagamento: "perguntou do pagamento", duvida: "tem uma dúvida", irritado: "precisa de você agora" };
+const LEAD = { lead: { type: "integer", description: "id do lead, um dos que estão no lote desta rodada" } };
+const DEFINICOES_DA_RODADA = {
+  responder: ["Responde ao lead com uma mensagem curta (1 a 1000 caracteres), uma vez por lead. Não fale de PIX, chave, comprovante nem boleto: o texto é recusado.", objeto({ ...LEAD, texto: texto("a mensagem, como no celular") }, ["lead", "texto"])],
+  mandar_print: ["Manda o print da pesquisa dele no Google (passo 2). Sem print pronto, responda sem ele.", objeto({ ...LEAD }, ["lead"])],
+  marcar: ["Muda a etapa do lead. viu-exemplo quando a resposta levou o link da prévia; perdido pede o motivo.", objeto({ ...LEAD, etapa: texto(ETAPAS_LIVRES.join(", ")), motivo: texto("só para perdido") }, ["lead", "etapa"])],
+  anotar: ["Anota um fato da conversa no lead (até 500 caracteres): preço combinado, objeção, horário que ele falou.", objeto({ ...LEAD, nota: texto("a nota") }, ["lead", "nota"])],
+  resposta_de: ["Diz quem respondeu à abertura: uma pessoa ou a resposta automática do comércio.", objeto({ ...LEAD, quem: texto("gente ou automatica") }, ["lead", "quem"])],
+  passar_ao_dono: ["Passa o lead ao dono e NÃO responde a ele: quer fechar (aceitou o preço, perguntou como pagar, pediu para começar), proposta, call, pagamento, dúvida que você não resolve ou irritado. Pergunta de preço não passa: você responde.", objeto({ ...LEAD, motivo: texto(MOTIVOS_DA_PASSAGEM.join(", ")) }, ["lead", "motivo"])],
+};
 /** As definições MCP de um perfil, sem banco: o servidor MCP (processo à parte) só precisa disto. */
-export const definicoesDoPerfil = (perfil) => (PERFIS[perfil] ?? []).map((name) => ({ name, description: DEFINICOES[name][0], inputSchema: DEFINICOES[name][1] }));
+export const definicoesDoPerfil = (perfil) => (PERFIS[perfil] ?? []).map((name) => { const [description, inputSchema] = (perfil === "respostas" ? DEFINICOES_DA_RODADA : DEFINICOES)[name]; return { name, description, inputSchema }; });
 
 const idDe = (v) => {
   const id = Number(v);
@@ -89,6 +106,12 @@ const textoOpcional = (v, rotulo) => {
   return v;
 };
 
+// Link absoluto no Telegram (só vira clicável com https://); sem domínio, o relativo.
+const dominioDoAmbiente = () => { const d = String(process.env.PAINEL_DOMINIO ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, ""); return d ? `https://${d}` : ""; };
+const MAX_RESPOSTA = 1000;
+const MAX_NOTA = 500;
+// As frases de falha das etapas são fixas (sem texto de lead): viram 400 para o agente ler.
+const comoErro = (e) => (e?.status ? e : typeof e?.code === "string" && /^[a-z][a-z-]*$/.test(e.code) ? erro(400, e.message) : e);
 const MAX_IGNORAR = 20;
 const MAX_LOTE = 100;
 const ARTIGOS = ["da", "do", "das", "dos"];
@@ -102,7 +125,10 @@ function nomeParaEnvio(escolhido, lead, listas) {
 }
 /** @param {{ banco: { consultar: Function, transacao: Function }, buscas: { iniciar: Function }, raiz: string, agora?: () => number, avisar?: (aviso: { agente: string, dono: string|null, titulo: string, texto: string }) => unknown }} deps
  *  `avisar` leva o aviso ao sino e ao push; sem ele a passagem só marca o lead. */
-export function criarTools({ banco, buscas, raiz, agora = () => Date.now(), avisar = null, acordar = null }) {
+export function criarTools({
+  banco, buscas, raiz, agora = () => Date.now(), avisar = null, acordar = null, base = dominioDoAmbiente(),
+  telegram = (aviso) => avisarNoTelegram({ raiz, ...aviso }), donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
+}) {
   // Depois de enfileirar, o serviço despacha já. Serviço parado ou lento: em silêncio, o relógio dele pega depois.
   const acordarServico = acordar ?? (async (agente) => { try { await chamarServico(pastaDoServico(raiz), "/acordar", { agente }, { prazoMs: 3000 }); } catch { /* sem serviço */ } });
   const noAgente = (agente, fazer) => banco.transacao(async (q) => { const tx = { consultar: q }; await travarAgente(tx, agente); return fazer(tx); });
@@ -116,6 +142,99 @@ export function criarTools({ banco, buscas, raiz, agora = () => Date.now(), avis
        from prospeccao_mensagens m join prospeccao_conversas c on c.id = m.conversa where c.lead = $1`, [leadId]);
     return { enviadas: c.enviadas, recebidas: c.recebidas };
   }
+
+  // ---- a rodada de respostas: o lote e o agente vêm da rodada gravada no banco, nunca do que o modelo mandou ----
+  async function doLote(contexto, args) {
+    const rodada = contexto.execucao ? await lerRodada(banco, contexto.execucao) : null;
+    if (!rodada || rodada.tipo !== "respostas" || rodada.agente !== contexto.agente) throw erro(403, "Não permitido.");
+    const id = idDe(args.lead);
+    const item = rodada.lote.find((l) => l.lead === id);
+    if (!item) throw erro(400, "lead fora desta rodada");
+    const lead = doAgente(await lerLead(banco, id), contexto.agente);
+    return { id, item, lead, rodada: rodada.id };
+  }
+  // Uma resposta por lead por rodada: o que já saiu (ou espera sair) conta; recusado e cancelado não.
+  const jaRespondido = async (lead, rodada) => {
+    const { rows } = await banco.consultar("select 1 from prospeccao_envios where lead = $1 and rodada = $2 and tipo in ('resposta', 'segunda') and estado not in ('recusado', 'cancelado') limit 1", [lead, rodada]);
+    if (rows.length) throw erro(400, "já respondi este lead nesta rodada");
+  };
+  const aposEnfileirar = async (contexto, { item, lead }) => {
+    await respondidaNoBanco(banco, { agente: contexto.agente, lead: lead.id, ts: item.ateMensagem });
+    await marcarFez(contexto);
+    await acordarServico(contexto.agente);
+  };
+  const rodarRodada = {
+    async responder(contexto, args) {
+      const { id, item, lead, rodada } = await doLote(contexto, args);
+      const t = typeof args.texto === "string" ? args.texto.trim() : "";
+      if (t.length < 1 || t.length > MAX_RESPOSTA) throw erro(400, `A resposta deve ter de 1 a ${MAX_RESPOSTA} caracteres.`);
+      if (barrarTexto(t)) throw erro(400, "Esse texto fala de PIX ou dados de pagamento. Não mande; chame passar_ao_dono.");
+      if (t.includes("{{")) throw erro(400, "O texto tem um marcador {{...}} sem preencher. Escreva a frase pronta.");
+      await jaRespondido(id, rodada);
+      const envio = await enfileirar(banco, { agente: contexto.agente, canal: lead.canal, lead: id, tipo: "resposta", texto: t, nicho: lead.nicho, rodada, ateMensagem: item.ateMensagem });
+      await aposEnfileirar(contexto, { item, lead });
+      return { ok: true, lead: id, envio };
+    },
+    async mandar_print(contexto, args) {
+      const { id, item, lead, rodada } = await doLote(contexto, args);
+      const imagem = caminhoDoPrint(lead.print);
+      if (!imagem) throw erro(400, "o print ainda não está pronto; responda sem ele");
+      const temLink = Boolean(lead.nicho && (await lerNicho(banco, contexto.agente, lead.nicho))?.link);
+      try { checarSegunda(lead, { temLink }); } catch (e) { throw comoErro(e); }
+      await jaRespondido(id, rodada);
+      const envio = await enfileirar(banco, { agente: contexto.agente, canal: lead.canal, lead: id, tipo: "segunda", modelo: "apresentacao", nicho: lead.nicho, rodada, ateMensagem: item.ateMensagem, imagem });
+      await aposEnfileirar(contexto, { item, lead });
+      return { ok: true, lead: id, envio };
+    },
+    async marcar(contexto, args) {
+      const { id } = await doLote(contexto, args);
+      try { await mudarLead(banco, id, (l) => { doAgente(l, contexto.agente); marcarLead(l, args.etapa, args.motivo, new Date(agora())); }); } catch (e) { throw comoErro(e); }
+      await marcarFez(contexto);
+      return { ok: true, lead: id, etapa: args.etapa };
+    },
+    async anotar(contexto, args) {
+      const { id } = await doLote(contexto, args);
+      if (typeof args.nota !== "string" || !args.nota.trim() || args.nota.length > MAX_NOTA) throw erro(400, `A nota deve ter de 1 a ${MAX_NOTA} caracteres.`);
+      try { await mudarLead(banco, id, (l) => { doAgente(l, contexto.agente); anotarNoLead(l, args.nota.trim(), new Date(agora())); }); } catch (e) { throw comoErro(e); }
+      await marcarFez(contexto);
+      return { ok: true, lead: id };
+    },
+    async resposta_de(contexto, args) {
+      const { id } = await doLote(contexto, args);
+      try { await mudarLead(banco, id, (l) => { doAgente(l, contexto.agente); respostaDoLead(l, args.quem); }); } catch (e) { throw comoErro(e); }
+      await marcarFez(contexto);
+      return { ok: true, lead: id };
+    },
+    async passar_ao_dono(contexto, args) {
+      const { id, item, lead } = await doLote(contexto, args);
+      if (!MOTIVOS_DA_PASSAGEM.includes(args.motivo)) throw erro(400, `O motivo deve ser um de: ${MOTIVOS_DA_PASSAGEM.join(", ")}.`);
+      const tipo = args.motivo === "duvida" || args.motivo === "irritado" ? "duvida" : "interesse";
+      // Assumido ou perdido não é marcado; quem já espera o dono não ganha outro `desde`.
+      let jaEsperava = false, marcou = true;
+      await mudarLead(banco, id, (l) => {
+        doAgente(l, contexto.agente);
+        if (l.assumida || l.etapa === "perdido") { marcou = false; return; }
+        if (l.aguardandoDono) { jaEsperava = true; return; }
+        esperarDono(l, tipo, agora(), args.motivo);
+      });
+      if (!marcou) return { ok: false, lead: id, motivo: "lead assumido ou perdido; não responda" };
+      // Passou ao dono: a resposta que estava na fila para este lead já não vale.
+      await cancelarDoLead(banco, id, "passou ao dono");
+      await respondidaNoBanco(banco, { agente: contexto.agente, lead: id, ts: item.ateMensagem });
+      await marcarFez(contexto);
+      // O aviso é cortesia: o lead já está marcado, então uma falha do sino ou do Telegram não desfaz a passagem.
+      if (jaEsperava) return { ok: true, lead: id, coluna: "esperando-voce" };
+      try {
+        const { novo } = await avisarDoLead(banco, { agente: contexto.agente, lead: id, tipo: "esperando", agora: new Date(agora()) });
+        const dono = novo ? donoDe(contexto.agente) : null;
+        if (dono) {
+          const nome = nomeSeguro(lead, await lerListas(banco, contexto.agente)) ?? "O lead";
+          await telegram({ agente: contexto.agente, dono, texto: `${nome} ${FRASE_DA_PASSAGEM[args.motivo]}. Está esperando você.`, link: `${base}/prospeccao?agente=${encodeURIComponent(contexto.agente)}&lead=${id}` });
+        }
+      } catch { /* sem aviso */ }
+      return { ok: true, lead: id, coluna: "esperando-voce" };
+    },
+  };
 
   const rodar = {
     async estado({ agente }) {
@@ -289,7 +408,7 @@ export function criarTools({ banco, buscas, raiz, agora = () => Date.now(), avis
     async executar(contexto, nome, args = {}) {
       if (!Object.hasOwn(PERFIS, contexto.perfil) || !PERFIS[contexto.perfil].includes(nome)) throw erro(400, "tool indisponível");
       if (args === null || typeof args !== "object" || Array.isArray(args)) throw erro(400, "Os argumentos devem ser um objeto.");
-      return rodar[nome](contexto, args, contexto);
+      return (contexto.perfil === "respostas" ? rodarRodada : rodar)[nome](contexto, args, contexto);
     },
   };
 }

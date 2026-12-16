@@ -33,10 +33,10 @@ export async function abrirExecucao(banco, { agente, conversa = null, tipo = "pe
 
 /** Fecha a execução e apaga o hash: dali em diante o token não vale mais. Estado fora da lista fecha como `interrompida`
  *  (num `finally` lançar deixaria a execução aberta). Devolve se fechou. */
-export async function fecharExecucao(banco, id, estado = "pronta") {
+export async function fecharExecucao(banco, id, estado = "pronta", motivo = null) {
   const fim = FINS.includes(estado) ? estado : "interrompida";
   const { rowCount } = await banco.consultar(
-    "update prospeccao_rodadas set estado = $2, fim = now(), token_hash = null where id = $1 and estado = 'rodando'", [id, fim]);
+    "update prospeccao_rodadas set estado = $2, fim = now(), token_hash = null, erro = coalesce($3, erro) where id = $1 and estado = 'rodando'", [id, fim, motivo]);
   return rowCount > 0;
 }
 
@@ -56,4 +56,58 @@ export async function conferirToken(banco, id, token) {
   const certo = Buffer.from(r.token_hash, "hex"), dado = Buffer.from(hashDe(token), "hex");
   if (certo.length !== dado.length || !timingSafeEqual(certo, dado)) return null;
   return { id: Number(r.id), agente: r.agente, tipo: r.tipo, pessoa: r.pessoa };
+}
+
+export const CANAL_DA_RODADA = "prospeccao_rodada";
+const MAX_LOTE = 50;
+
+/** O lote da rodada de respostas: `[{ lead, jid, ateMensagem }]`. Só o que o executor e o prompt precisam; nenhum texto de lead. */
+function validarLote(lote) {
+  if (!Array.isArray(lote) || lote.length < 1 || lote.length > MAX_LOTE) throw erro(400, "O lote da rodada deve ter de 1 a 50 leads.");
+  return lote.map((l) => {
+    if (!Number.isSafeInteger(l?.lead) || l.lead < 1 || typeof l.jid !== "string" || l.jid === "" || l.jid.length > 100 || !Number.isFinite(l.ateMensagem)) throw erro(400, "Item inválido no lote da rodada.");
+    return { lead: l.lead, jid: l.jid, ateMensagem: l.ateMensagem };
+  });
+}
+
+/**
+ * Grava a rodada `respostas` na fila (o lote vai em `jids`) e acorda o painel com NOTIFY, na mesma transação do insert.
+ * Uma só aberta (`na-fila` ou `rodando`) por agente: a segunda dá 409.
+ */
+export async function pedirRespostas(banco, { agente, lote }) {
+  const itens = validarLote(lote);
+  const trabalho = async (q) => {
+    let rows;
+    try {
+      ({ rows } = await q(
+      `insert into prospeccao_rodadas (agente, tipo, estado, jids) select $1, 'respostas', 'na-fila', $2::jsonb
+       where not exists (select 1 from prospeccao_rodadas where agente = $1 and tipo = 'respostas' and estado in ('na-fila', 'rodando')) returning id`,
+      [agente, JSON.stringify(itens)]));
+    } catch (e) { if (e.code === "23505") throw erro(409, "Já há uma rodada de respostas aberta."); throw e; }
+    if (!rows[0]) throw erro(409, "Já há uma rodada de respostas aberta.");
+    await q("select pg_notify($1, $2)", [CANAL_DA_RODADA, String(rows[0].id)]);
+    return { rodada: Number(rows[0].id) };
+  };
+  return banco.transacao ? banco.transacao(trabalho) : trabalho((sql, v) => banco.consultar(sql, v));
+}
+
+/**
+ * Pega a rodada `respostas` mais antiga na fila (`for update skip locked`: dois painéis não pegam a mesma) e a põe `rodando` com
+ * token novo. `{ id, agente, lote, token }` ou null. Quem chama já tem a vaga do claude: sem rodada, solta.
+ */
+export async function pegarRodada(banco) {
+  const token = novoToken();
+  const pegou = await banco.transacao(async (q) => {
+    const { rows: [r] } = await q("select id, agente, jids from prospeccao_rodadas where tipo = 'respostas' and estado = 'na-fila' order by id for update skip locked limit 1");
+    if (!r) return null;
+    await q("update prospeccao_rodadas set estado = 'rodando', inicio = now(), token_hash = $2 where id = $1", [r.id, hashDe(token)]);
+    return r;
+  });
+  return pegou ? { id: Number(pegou.id), agente: pegou.agente, lote: pegou.jids ?? [], token } : null;
+}
+
+/** A rodada como o serviço acompanha: estado e lote. null se não existe. */
+export async function lerRodada(banco, id) {
+  const { rows: [r] } = await banco.consultar("select id, agente, tipo, estado, jids from prospeccao_rodadas where id = $1", [id]);
+  return r ? { id: Number(r.id), agente: r.agente, tipo: r.tipo, estado: r.estado, lote: r.jids ?? [] } : null;
 }
