@@ -5,6 +5,7 @@
 import { lerAgentes } from "../agente/agentes.mjs";
 import { donoDe as donoDaInstalacao, lerPessoas } from "../pessoas/pessoa.mjs";
 import { avisar, avisarNoTelegram, textoDoAviso } from "./avisos.mjs";
+import { chegouNoBanco, respondidaNoBanco } from "./despertador.mjs";
 import { conferir } from "./etapas.mjs";
 import { cancelarDoLead, enfileirar } from "./envios.mjs";
 import { lerLead, mensagensDoLead, mudarLead, paraLeitura } from "./leads.mjs";
@@ -34,7 +35,7 @@ export const nomeSeguro = (lead, listas) => {
 const caminhoDoPrint = (print) => (typeof print === "string" ? print : print?.caminho ?? null);
 
 export function criarChegada({
-  banco, raiz, agora = Date.now, fase = "2a", base = "", acordar = () => {}, ocupados = new Set(), reconferir = new Set(),
+  banco, raiz, agora = Date.now, fase = "2a", base = "", acordar = () => {}, acordarRespostas = () => {}, ocupados = new Set(), reconferir = new Set(),
   telegram = (aviso) => avisarNoTelegram({ raiz, ...aviso }),
   donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
   configDe = (agente) => lerAgentes(raiz)[agente]?.prospeccao ?? {},
@@ -82,7 +83,7 @@ export function criarChegada({
 
   return {
     /** Mensagem dela. Devolve `{ pediuParaParar, assumida, passo2 }`. */
-    async aoChegar({ agente, lead }) {
+    async aoChegar({ agente, lead, conversa = null }) {
       // O eco do nosso envio ainda sem a marca do servidor viraria "o dono escreveu": o despacho chama de novo ao terminar.
       if (ocupados.has(Number(lead))) { reconferir.add(Number(lead)); return { ...NADA }; }
       const feito = await conferirLead({ agente, lead });
@@ -91,12 +92,20 @@ export function criarChegada({
       if (r.pediuParaParar) return { pediuParaParar: true, assumida: false, passo2: false };
       if (regraDoAviso({ lead: atual, respostasLigadas: configDe(agente).respostasLigadas, fase })) await avisarODono(agente, atual);
       if (r.assumida) return { pediuParaParar: false, assumida: true, passo2: false };
-      return { pediuParaParar: false, assumida: false, passo2: await passo2(agente, atual) };
+      const foiPasso2 = await passo2(agente, atual);
+      // Fase 2b: a mensagem entra no despertador e acorda a rodada de respostas, a não ser que o agente não vá responder
+      // (respostas desligadas, esperando o dono) ou que a própria mensagem já tenha ganhado o passo 2 (a apresentação é a resposta).
+      if (fase === "2b" && !foiPasso2 && configDe(agente).respostasLigadas === true && !atual.aguardandoDono && atual.etapa !== "perdido") {
+        if (await chegouNoBanco(banco, { agente, conversa, lead: atual.id, agora: agora() })) acordarRespostas(agente);
+      }
+      return { pediuParaParar: false, assumida: false, passo2: foiPasso2 };
     },
     /** Mensagem do dono, escrita pelo celular. O eco de um envio do servidor (lead em `ocupados`) não conta. */
-    async aoMeu({ agente, lead }) {
+    async aoMeu({ agente, lead, ts }) {
       if (ocupados.has(Number(lead))) return { ...NADA };
       const feito = await conferirLead({ agente, lead });
+      // O dono respondeu pelo celular: o lead sai da fila do despertador (se ela não escreveu depois).
+      if (feito && fase === "2b" && lead !== null && lead !== undefined) await respondidaNoBanco(banco, { agente, lead: Number(lead), ts: Number.isFinite(ts) ? ts : Infinity });
       return feito ? { pediuParaParar: false, assumida: feito.r.assumida, passo2: false } : { ...NADA };
     },
     /** Leads que o despacho está enviando agora: o eco do envio não pode virar "o dono escreveu". */

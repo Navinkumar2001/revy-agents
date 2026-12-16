@@ -26,6 +26,7 @@ import { pastaDaProspeccao } from "./config.mjs";
 import { criarDespacho } from "./despacho.mjs";
 import { lerLead } from "./leads.mjs";
 import { lerListas } from "./nichos.mjs";
+import { criarRespostas } from "./respostas.mjs";
 import { dataLocal, horasUteis } from "./regras.mjs";
 import { agenteValido, apagarSessao, chamarServico, criarPastaPrivada, gravarPrivado, gravarSituacao, lerServico, lerSituacoes, MODULO, pastaDaSessao, pastaDoServico, temSessao } from "./servico-comum.mjs";
 import { guardaDaProspeccao } from "./whatsapp/guarda.mjs";
@@ -37,7 +38,7 @@ const CAIDAS = new Set(["deslogada", "recusada", "substituida"]);
 
 export function criarServico({
   raiz, casa = homedir(), pasta = pastaDoServico(raiz, { casa }), abrirBanco, abrirSocket, agora = Date.now, ociosoMs = OCIOSO_MS,
-  tiqueMs = TIQUE_MS, minutoMs = MINUTO_MS, esperaAckMs, liberado, agendar, base = "", dizer = () => {}, aoEncerrar = () => {},
+  tiqueMs = TIQUE_MS, minutoMs = MINUTO_MS, silencioMs, esperaAckMs, liberado, agendar, base = "", dizer = () => {}, aoEncerrar = () => {},
   telegram = (aviso) => avisarNoTelegram({ raiz, ...aviso }),
   donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
 }) {
@@ -58,14 +59,20 @@ export function criarServico({
   function nucleo() {
     nucleoPromessa ??= (async () => {
       const banco = await abrirBanco();
-      let despacho = null;
-      const chegada = criarChegada({ banco, raiz, agora, base, telegram, donoDe, ocupados, reconferir, acordar: (agente) => { despacho?.acordar(agente).catch(() => {}); } });
+      let despacho = null, respostas = null;
+      const chegada = criarChegada({
+        banco, raiz, agora, base, telegram, donoDe, ocupados, reconferir, fase: "2b",
+        acordar: (agente) => { despacho?.acordar(agente).catch(() => {}); },
+        acordarRespostas: (agente) => { respostas?.acordar(agente); },
+      });
+      respostas = criarRespostas({ banco, raiz, agora, base, dizer, telegram, donoDe, ...(silencioMs === undefined ? {} : { silencioMs }), configDe: (agente) => lerAgentes(raiz)[agente]?.prospeccao });
       despacho = criarDespacho({
+        despertar: (agente) => { respostas?.acordar(agente); },
         banco, raiz, ocupados, reconferir, conferirDe: (a) => chegada.aoChegar(a), agora, pastaDePrints, sessaoDe: (agente) => sessoes.get(agente) ?? null, guardaDe: (agente) => guardas.get(agente) ?? null,
         ...(esperaAckMs === undefined ? {} : { esperaAckMs }), ...(liberado === undefined ? {} : { liberado }),
       });
       await despacho.recuperar();
-      nucleoPronto = { banco, chegada, despacho };
+      nucleoPronto = { banco, chegada, despacho, respostas };
       return nucleoPronto;
     })().catch((e) => { nucleoPromessa = null; throw e; });
     return nucleoPromessa;
@@ -141,8 +148,9 @@ export function criarServico({
     // O painel avisa quando o dono aprova ou enfileira algo: o envio sai agora, sem esperar o relógio.
     "/acordar": async ({ agente }) => {
       exigirAgente(agente);
-      const { despacho } = await nucleo();
+      const { despacho, respostas } = await nucleo();
       despacho.acordar(agente).catch(() => {});
+      respostas.acordar(agente);
       return { ok: true };
     },
   };
@@ -179,12 +187,12 @@ export function criarServico({
     return true;
   }
 
-  /** A cada 15 s: um tique do despacho para cada agente com sessão ligada. */
+  /** A cada 15 s: um tique do despacho e um passo da rodada de respostas para cada agente com sessão ligada. */
   async function tique() {
     if (desligadoPeloModulo()) return;
     if (!nucleoPronto) return;
     const ligadas = [...sessoes].filter(([, s]) => s.estado().estado === "ligada").map(([agente]) => agente);
-    await Promise.allSettled(ligadas.map((agente) => nucleoPronto.despacho.tique(agente)));
+    await Promise.allSettled(ligadas.flatMap((agente) => [nucleoPronto.despacho.tique(agente), nucleoPronto.respostas.rodada(agente)]));
   }
 
   // D12: o ensaio do dia anterior (hora de SP) vence, e o envio dele deixa de esperar o sim.
@@ -275,6 +283,7 @@ export function criarServico({
     servidor = null;
     for (const r of relogios) clearInterval(r);
     // Primeiro o despacho: o envio em curso e o ack dele precisam da sessão de pé para o registro ficar completo.
+    nucleoPronto?.respostas.parar();
     await nucleoPronto?.despacho.parar().catch(() => {});
     for (const sessao of sessoes.values()) sessao.fechar();
     await Promise.race([Promise.all([...sessoes.values()].map((x) => x.assentar())), new Promise((ok) => setTimeout(ok, 5000).unref())]);

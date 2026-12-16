@@ -25,21 +25,21 @@ const ate = async (cond, ms = 3000) => { const fim = Date.now() + ms; while (!(a
 const TEL = "+5551999990011", JID = "5551999990011@s.whatsapp.net";
 const HUGE = 2_000_000_000;
 
-function workspace({ modulo = true } = {}) {
+function workspace({ modulo = true, respostasLigadas = true } = {}) {
   const raiz = mkdtempSync(join(tmpdir(), "prosp-servico-"));
   mkdirSync(join(raiz, "config"));
   writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ ana: { nome: "Ana", dono: true } }));
   writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { prospeccao: modulo } }));
   writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: {
-    vendas: { nome: "Vendas", personagem: "prospeccao", faz: "", instrucoes: "", contas: [], prospeccao: { ensaio: SEM_ENSAIO } },
+    vendas: { nome: "Vendas", personagem: "prospeccao", faz: "", instrucoes: "", contas: [], prospeccao: { ensaio: SEM_ENSAIO, respostasLigadas } },
     recados: { nome: "Recados", personagem: "agenda", faz: "", instrucoes: "", contas: [] },
   } }));
   return raiz;
 }
 
-async function montar(t, { modulo = true, liberado = false, relogio = { agora: DIA }, antes = async () => {}, ...opcoes } = {}) {
+async function montar(t, { modulo = true, respostasLigadas = true, liberado = false, relogio = { agora: DIA }, antes = async () => {}, ...opcoes } = {}) {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const raiz = workspace({ modulo }), casa = mkdtempSync(join(tmpdir(), "prosp-casa-")), pasta = pastaDoServico(raiz, { casa });
+  const raiz = workspace({ modulo, respostasLigadas }), casa = mkdtempSync(join(tmpdir(), "prosp-casa-")), pasta = pastaDoServico(raiz, { casa });
   await antes({ banco, raiz, casa, pasta });
   const sockets = [], falas = [], telegrams = [];
   const abrirSocket = async (dir) => {
@@ -184,8 +184,9 @@ test("desconectar tira a situação; sem sessão viva por um tempo o serviço sa
   assert.equal(existsSync(join(pasta, "servico.json")), false);
 });
 
+// Fase 2b: o aviso sai quando o agente não vai responder (respostas desligadas); com elas ligadas a rodada responde.
 test("chegou mensagem de lead: guarda, confere, avisa o dono e o texto dela não aparece em nenhuma saída", comBanco, async (t) => {
-  const c = await montar(t);
+  const c = await montar(t, { respostasLigadas: false });
   const lead = await novoLead(c.banco, { etapa: "abordada", abordadaEm: new Date(DIA - 3_600_000).toISOString() });
   await c.ligar();
   c.sockets.at(-1).ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: JID, id: "L1", fromMe: false }, messageTimestamp: Math.floor(DIA / 1000), message: { conversation: "SENTINELA-TEXTO-DELA quero saber o preço" }, pushName: "Loja Exemplo" }] });
@@ -298,4 +299,25 @@ test("a saída do processo não leva texto de mensagem, telefone nem nome, nem q
   await c.servico.minuto().catch(() => {});
   for (const f of c.falas) assert.match(f, /^[a-z/ :0-9-]+$/, f);
   assert.doesNotMatch(c.falas.join("\n"), /SENTINELA|5551999990011|Oi, tudo bem/);
+});
+
+test("lead escreve: o serviço grava a rodada de respostas logo depois do silêncio, sem esperar o relógio, e acorda uma só", comBanco, async (t) => {
+  const c = await montar(t, { silencioMs: 50 });
+  const lead = await novoLead(c.banco, { etapa: "viu-exemplo", abordadaEm: new Date(DIA - 3_600_000).toISOString() });
+  await c.ligar();
+  const chegar = (id, texto) => c.sockets.at(-1).ev.emit("messages.upsert", { type: "notify", messages: [{ key: { remoteJid: JID, id, fromMe: false }, messageTimestamp: Math.floor(DIA / 1000), message: { conversation: texto }, pushName: "Loja Exemplo" }] });
+  chegar("L1", "oi"); chegar("L2", "tem preço?"); chegar("L3", "e prazo?");
+  // O relógio do teste é de mentira: depois que as três entraram no despertador, passam os 15 s de silêncio.
+  await ate(async () => (await c.banco.consultar("select despertador from prospeccao_controle where agente = 'vendas'")).rows[0]?.despertador?.pendentes?.[JID]);
+  await esperar(100);
+  c.relogio.agora = DIA + 20_000;
+  const rodadas = async () => (await c.banco.consultar("select estado, jids from prospeccao_rodadas where tipo = 'respostas'")).rows;
+  await ate(async () => (await rodadas()).length > 0, 3000);
+  await esperar(300);
+  const linhas = await rodadas();
+  assert.equal(linhas.length, 1);
+  assert.equal(linhas[0].estado, "na-fila");
+  assert.equal(linhas[0].jids[0].lead, lead);
+  assert.equal(linhas[0].jids[0].jid, JID);
+  for (const f of c.falas) assert.doesNotMatch(f, /e prazo|tem preço|5551999990011/);
 });

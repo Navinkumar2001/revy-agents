@@ -61,6 +61,9 @@ import { bancoPreguicoso } from '../../ops/comum/banco.mjs';
 import { registrarAviso } from '../../ops/operacao/avisos.mjs';
 import { avisarNoTelegram } from '../../ops/prospeccao/aviso-telegram.mjs';
 import { recuperarExecucoes } from '../../ops/prospeccao/rodadas.mjs';
+import { criarExecutor as criarExecutorDeRespostas } from '../../ops/prospeccao/executor.mjs';
+import { rodar as rodarDoClaude } from '../../ops/claude-code/execucao.mjs';
+import { BINARIO } from '../../ops/claude-code/login.mjs';
 import { criarConversas } from '../../ops/empresa/conversas.mjs';
 import { criarPush } from '../../ops/operacao/push.mjs';
 import { lerAvisos, marcarLidos } from '../../ops/operacao/avisos.mjs';
@@ -1549,7 +1552,14 @@ function iniciar() {
     }
     // Prospecção: busca que o restart cortou vira interrompida e o container dela sai.
     // E a execução do chat que ficou `rodando` morreu com o processo: fecha, senão o agente trava no 409 e o token seguiria vivo.
-    if (moduloLigado('prospeccao', raizDoPainel)) recuperarExecucoes(bancoDaProspeccao(banco)).catch((e) => console.error(`Painel: as execuções da prospecção não se recuperaram: ${e?.message ?? e}`));
+    let pararRespostas = null;
+    if (moduloLigado('prospeccao', raizDoPainel)) {
+      // Rodada de respostas: o serviço grava `na-fila` + NOTIFY e o executor roda o claude restrito aqui, na vaga do painel.
+      // Só depois de fechar o que ficou `rodando`: a que estava `na-fila` segue na fila.
+      const executorDeRespostas = criarExecutorDeRespostas({ raiz: raizDoPainel, banco: bancoDaProspeccao(banco), vagas: claudeCode.vagas, porta, rodar: rodarDoClaude, env: process.env, bin: BINARIO(process.env) });
+      pararRespostas = () => executorDeRespostas.parar().catch(() => {});
+      recuperarExecucoes(bancoDaProspeccao(banco)).catch((e) => console.error(`Painel: as execuções da prospecção não se recuperaram: ${e?.message ?? e}`)).then(() => executorDeRespostas.iniciar());
+    }
     servidor.buscasDaProspeccao?.recuperar().catch((e) => console.error(`Painel: as buscas da prospecção não se recuperaram: ${e?.message ?? e}`));
     // Rotinas por evento com executor claude-code: só com o módulo ligado na subida; desligado, nada é criado. O recuperar
     // devolve à fila o que morreu com o processo anterior e só depois o relógio de 60 s começa. Um item por vez.
@@ -1573,7 +1583,8 @@ function iniciar() {
     // Deploy (systemd) manda SIGTERM: fecha as chamadas de voz antes de sair, para o Google não continuar a sessão.
     const encerrar = () => {
       servidor.encerrarVoz?.();
-      servidor.close(() => process.exit(0));
+      // Corta a rodada de respostas em andamento (vira `interrompida`) antes de sair.
+      Promise.resolve(pararRespostas?.()).finally(() => servidor.close(() => process.exit(0)));
       setTimeout(() => process.exit(0), 10_000).unref();
     };
     process.once('SIGTERM', encerrar);

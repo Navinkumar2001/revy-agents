@@ -318,3 +318,16 @@ test("chegada durante o envio do lead vai para a reconferência e roda ao fim do
   assert.deepEqual(chamadas, [{ agente: "vendas", lead }]);
   assert.equal(reconferir.size, 0);
 });
+
+test("recusa 'ela escreveu de novo': o lead volta ao despertador e a rodada é acordada", comBanco, async (t) => {
+  const acordadas = [];
+  const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO, extraDespacho: { despertar: (agente) => acordadas.push(agente) } });
+  const lead = await c.novoLead({ etapa: "abordada", abordadaEm: new Date(DIA - 3_600_000).toISOString() });
+  const conversa = await c.conversaDe(lead, [{ deMim: false, texto: "quanto custa?", ts: DIA - 60_000 }]);
+  const resposta = await enfileirar(c.banco, { agente: "vendas", canal: "whatsapp", lead, tipo: "resposta", texto: "Posso te explicar.", ateMensagem: DIA - 120_000 });
+  assert.equal(await c.despacho.tique("vendas"), "recusado");
+  assert.match((await c.estadoDe(resposta)).motivo, /^ela-escreveu/);
+  const { despertador } = await lerControle(c.banco, "vendas");
+  assert.ok(despertador.pendentes[conversa.jid]);
+  assert.deepEqual(acordadas, ["vendas"]);
+});

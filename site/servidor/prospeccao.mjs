@@ -300,7 +300,8 @@ export function criarRotasProspeccao({
     if (!Number.isSafeInteger(id) || id < 1) throw erro(400, "Pendência inválida.");
     const { rows: [antes] } = await banco.consultar("select agente, tipo from prospeccao_pendencias where id = $1", [id]);
     const feito = await decidirPendencia(banco, { id, decisao: dados.decisao, por: dono, liberado });
-    if (antes?.tipo === "envio" && feito.estado === "aprovada") await acordar(antes.agente);
+    // Aprovado sai agora; recusado de resposta volta ao despertador e a rodada seguinte tenta de novo.
+    if (antes?.tipo === "envio") await acordar(antes.agente);
     return feito;
   }
 

@@ -11,6 +11,7 @@ import { avisar } from "./avisos.mjs";
 import { nomeSeguro } from "./chegada.mjs";
 import { pastaDaProspeccao } from "./config.mjs";
 import { lerControle, mudarControle } from "./controle.mjs";
+import { chegouNoBanco } from "./despertador.mjs";
 import { ENVIO_LIBERADO, destino, liberar } from "./envio.mjs";
 import { marcarEnvio, proximoNaFila } from "./envios.mjs";
 import { falha, registrar } from "./etapas.mjs";
@@ -48,7 +49,7 @@ function modeloPadrao(chave) {
  */
 export function criarDespacho({
   banco, raiz, sessaoDe, guardaDe = () => null, ocupados = new Set(), reconferir = new Set(), conferirDe = async () => {}, agora = Date.now, sortear = Math.random,
-  liberado = ENVIO_LIBERADO, esperaAckMs = 20_000,
+  liberado = ENVIO_LIBERADO, esperaAckMs = 20_000, despertar = () => {},
   configDe = (agente) => lerAgentes(raiz)[agente]?.prospeccao,
   pastaDePrints = (agente) => join(pastaDaProspeccao(lerCliente(raiz), homedir(), agente), "prints"),
 }) {
@@ -115,6 +116,10 @@ export function criarDespacho({
     await banco.consultar("update prospeccao_envios set estado = 'recusado', motivo = $2 where id = $1 and estado in ('na-fila', 'enviando')", [envio.id, motivo.slice(0, 300)]);
     if (FRIOS.includes(envio.tipo) && lead && lead.etapa !== "perdido" && !lead.assumida) {
       await avisar(banco, { agente, lead: lead.id, tipo: "nao-enviado", agora: agoraData() });
+    }
+    // "Ela escreveu de novo": a resposta já não vale; o lead volta ao despertador e a próxima rodada lê tudo de novo.
+    if (envio.tipo === "resposta" && lead && motivo.startsWith("ela-escreveu")) {
+      if (await chegouNoBanco(banco, { agente, lead: lead.id, agora: agora() })) despertar(agente);
     }
     return "recusado";
   }
