@@ -14,7 +14,7 @@ import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
 import { BOLINHA, bolinhaDoCard, linhaDeBarreira, comentarioHtml, esperaDoCard, faseViva, linhaDeGasto, linhasDeAndamento, nivelDoCard, passosDoCard, situacaoDoCard, nivelHtml, opcoesDeNivelHtml, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 import { montarPassos } from './passos-trilho.mjs';
-import { cartaoDaProposta, separarPropostas } from './prospeccao-proposta.mjs';
+import { cartaoDaProposta, semAprovacaoNoChat, separarPropostas } from './prospeccao-proposta.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -858,9 +858,15 @@ function montarFala(role, texto, pendente = false, skill = null, anexos = [], cu
     // Blocos do agente (opções e rotina) só valem em conversa de agente; o bloco válido sai do texto e vira cartão.
     const blocos = agenteId ? lerBlocos(texto) : { texto, opcoes: [], rotinas: [] };
     const { texto: limpo, midias } = extrairMedia(blocos.texto);
-    const p = blocos.opcoes.length ? null : lerPergunta(limpo);
+    let p = blocos.opcoes.length ? null : lerPergunta(limpo);
+    // No agente de Prospecção a proposta só se aprova no cartão dela: opção de "aprovar" vinda da fala sai.
+    if (agenteFixo?.tipo === 'prospeccao') {
+      blocos.opcoes = blocos.opcoes.map(o => ({ ...o, opcoes: semAprovacaoNoChat(o.opcoes) }));
+      // Sem a opção, a numeração da fala não bate mais: a resposta vai pelo texto da opção.
+      if (p && semAprovacaoNoChat(p.opcoes).length !== p.opcoes.length) p = { ...p, opcoes: semAprovacaoNoChat(p.opcoes), direto: true };
+    }
     renderTexto(corpo, p ? p.antes : limpo); for (const m of midias) corpo.append(cartao(m));
-    if (p) { corpo.append(cartaoDePergunta(p)); if (p.depois) { const d = elemento('div'); renderTexto(d, p.depois); corpo.append(...d.childNodes); } }
+    if (p) { corpo.append(cartaoDePergunta(p, p.direto === true)); if (p.depois) { const d = elemento('div'); renderTexto(d, p.depois); corpo.append(...d.childNodes); } }
     for (const o of blocos.opcoes) corpo.append(cartaoDePergunta(o, true));
     for (const r of blocos.rotinas) corpo.append(cartaoDeRotina(r));
     if (blocos.rotinas.length) agendarRotinas();

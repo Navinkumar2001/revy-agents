@@ -77,6 +77,23 @@ export async function listarPendencias(banco, { estado = "aberta" } = {}) {
 }
 
 /**
+ * O que o dono decidiu no cartão (nicho e texto) desde que a última rodada desta conversa começou: o próximo turno do agente sabe,
+ * sem perguntar de novo. A troca feita pelo sistema (proposta nova no lugar da antiga) não conta. Sem rodada anterior, nada.
+ * Devolve a nota para o começo do pedido, ou null.
+ */
+export async function notaDasDecisoes(banco, { agente, conversa }) {
+  const { rows } = await banco.consultar(
+    `select tipo, estado, dados from prospeccao_pendencias
+      where agente = $1 and tipo in ('nicho', 'texto') and estado <> 'aberta' and decidida_por <> 'sistema'
+        and decidida > (select max(criada) from prospeccao_rodadas where agente = $1 and conversa = $2 and tipo = 'pedido')
+      order by id limit 5`, [agente, conversa]);
+  if (!rows.length) return null;
+  const alvo = (r) => (r.tipo === "texto" ? `o texto ${String(r.dados.chave ?? "").slice(0, 20)}` : `o nicho "${String(r.dados.nome ?? r.dados.slug ?? "").slice(0, 80)}"`);
+  const itens = rows.map((r) => `${r.estado === "aprovada" ? "aprovou" : "recusou"} ${alvo(r)}`);
+  return `[Painel: desde a sua última resposta, o dono decidiu no cartão: ${itens.join("; ")}.]`;
+}
+
+/**
  * O dono recusou a resposta que o agente ia mandar (ensaio). A primeira vez o lead volta ao despertador e a próxima rodada tenta de
  * novo; a segunda recusa do mesmo lead vira dúvida para o dono (coluna "Esperando você") com aviso, em vez de um laço.
  */

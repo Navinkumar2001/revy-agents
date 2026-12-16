@@ -27,6 +27,8 @@ import { idDaEntrada, lerAgentes, REVY, tipoDoAgente } from '../../ops/agente/ag
 import { abrirExecucao, fecharExecucao } from '../../ops/prospeccao/rodadas.mjs';
 import { configMcp as configMcpDoAgenteDeProspeccao } from '../../ops/prospeccao/mcp.mjs';
 import { promptDoAgente } from '../../ops/prospeccao/prompt.mjs';
+import { semAprovacaoNaFala } from '../../ops/prospeccao/fala.mjs';
+import { notaDasDecisoes } from '../../ops/prospeccao/pendencias.mjs';
 import { pastaDoAgente } from '../../ops/pessoas/pessoa.mjs';
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
@@ -238,7 +240,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     falhas.limpar(pessoa, id);
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
     // Execução do agente de Prospecção (token do MCP): fecha logo que o claude acaba e, sem falta, no finally.
-    let execProsp = null;
+    let execProsp = null, notaDoCartao = null;
     const soltarExecucao = async (estado) => { if (execProsp) { const e = execProsp; execProsp = null; try { await fecharExecucao(prospeccaoDoPainel.banco, e.id, estado); } catch (err) { console.error(`Painel: não fechei a execução da prospecção: ${err?.message ?? err}`); } } };
     try {
       // Repo: o da conversa (fixo desde a primeira mensagem) ou o que a mensagem cita; sem nenhum, o brain.
@@ -321,6 +323,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         sistema = [promptDoAgente({ nome: lerAgentes(raiz)[agente].nome }), sistema].filter(Boolean).join('\n\n');
         // O segundo pedido do mesmo agente dá 409 aqui (o índice único do banco), igual a qualquer 409 da rota.
         if (prospeccaoDoPainel?.banco && moduloLigado('prospeccao', raiz)) {
+          // Lida antes de abrir a rodada nova: o que o dono decidiu no cartão desde a última resposta vai no começo do pedido.
+          try { notaDoCartao = await notaDasDecisoes(prospeccaoDoPainel.banco, { agente, conversa: id }); } catch { /* sem nota: o turno segue */ }
           execProsp = await abrirExecucao(prospeccaoDoPainel.banco, { agente, conversa: id, pessoa });
           // O token vai só no --mcp-config, que o rodar grava num arquivo 0600; nunca no argv nem em log.
           mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpDoAgenteDeProspeccao({ execucao: execProsp.id, token: execProsp.token, porta: prospeccaoDoPainel.porta, perfil: 'dono' }) } };
@@ -345,6 +349,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const avisos = [...((p.nota ?? p.primeira) && nota ? [nota] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
       if (ciclo.consumirParado(id)) avisos.unshift(NOTA_PARADO);
       if (arquivos.length) avisos.push(notaDeAnexosDoClaude(arquivos.map((a) => a.caminho)));
+      if (notaDoCartao) avisos.push(notaDoCartao);
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r, recomecou = false;
       const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura, mcpConfig, sistema, ajudantes, ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}`, extraDirs: [pastaProspeccao] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, sinal: parar.signal, aoEvento: passo, ...(envConta && { env: envConta }),
@@ -394,6 +399,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const { resposta, resumo } = resumoDoTurno(r.textos?.length ? r.textos : [r.texto]);
       const f = await ciclo.fechar({ conversa: id, resumo, escrita: !leitura });
       let mensagem = resposta || '(sem texto)';
+      // Prospecção: proposta só se aprova no cartão; opção de "aprovar" na fala sai e uma linha aponta o cartão.
+      if (ehProspeccao) mensagem = semAprovacaoNaFala(mensagem).texto;
       if (recomecou) mensagem = `_O Claude Code não achou a conversa anterior; comecei uma nova, sem o histórico dela._\n\n${mensagem}`;
       if (semNavegador) mensagem += `
 

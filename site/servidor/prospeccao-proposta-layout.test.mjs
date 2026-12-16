@@ -3,7 +3,7 @@
 // PRINT_PROPOSTA=<pasta> grava os prints (1440 claro, 390 e o sino).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -12,6 +12,7 @@ import { arquivoAgentes, arquivoPessoas } from "../../ops/comum/caminhos.mjs";
 import { salvar as salvarConversa } from "../../ops/empresa/conversas.mjs";
 import { definirSenha } from "../../ops/pessoas/senha.mjs";
 import { salvarNicho } from "../../ops/prospeccao/nichos.mjs";
+import { criarPrints } from "../../ops/prospeccao/prints.mjs";
 import { criarPendencia, listarPendencias } from "../../ops/prospeccao/pendencias.mjs";
 import { lerTexto, novaVersao } from "../../ops/prospeccao/textos.mjs";
 import { bancoDeTeste, semBanco } from "../../ops/testes/banco-teste.mjs";
@@ -40,7 +41,20 @@ async function semear(banco, { nova = NOVA } = {}) {
 
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, { largura = 1440, altura = 900, quem = "ana", dados = semear } = {}) {
+// O print de amostra de mentira: um site de exemplo desenhado pelo próprio Chrome do teste, depois de `ms` (gerar leva segundos).
+// PRINT_PROPOSTA_AMOSTRA=<png> usa um print de verdade nos prints.
+const gerarFalso = ({ ms = 700, ok = true } = {}) => async ({ saida }) => {
+  await new Promise((pronto) => setTimeout(pronto, ms));
+  if (!ok) return { ok: false, motivo: "falha" };
+  if (PRINTS && process.env.PRINT_PROPOSTA_AMOSTRA) { writeFileSync(saida, readFileSync(process.env.PRINT_PROPOSTA_AMOSTRA)); return { ok: true }; }
+  const pagina = await navegador.newPage({ viewport: { width: 540, height: 960 } });
+  await pagina.setContent(`<body style="margin:0;font:16px system-ui;background:#f4efe8;color:#2b2420"><header style="padding:28px;background:#3b2f27;color:#fff"><b style="font-size:26px">Loja Exemplo</b><p>4,8 ★ · 120 avaliações · Canoas</p></header><main style="padding:28px"><h1>Móveis planejados sob medida</h1><p>Projeto, fabricação e montagem.</p><div style="height:420px;border-radius:12px;background:linear-gradient(135deg,#c9b39b,#8a6d55)"></div></main></body>`);
+  await pagina.screenshot({ path: saida });
+  await pagina.close();
+  return { ok: true };
+};
+
+async function abrir(t, { largura = 1440, altura = 900, quem = "ana", dados = semear, gerarPrint = gerarFalso() } = {}) {
   const banco = await bancoDeTeste(t, { migrado: true });
   const ids = await dados(banco);
   const raiz = mkdtempSync(join(tmpdir(), "prospeccao-proposta-"));
@@ -48,6 +62,11 @@ async function abrir(t, { largura = 1440, altura = 900, quem = "ana", dados = se
   for (const p of ["config", "estado"]) mkdirSync(join(raiz, p), { recursive: true });
   writeFileSync(join(raiz, ".env"), "");
   writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { prospeccao: true } }));
+  const molde = join(raiz, "config", "prospeccao", "moldes", "moveis");
+  mkdirSync(molde, { recursive: true });
+  for (const f of ["index.html", "styles.css", "molde.json"]) writeFileSync(join(molde, f), "");
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
+  const prints = criarPrints({ banco, raiz, gerarPrint, pastaDePrints: (agente) => join(raiz, "estado", "prints", agente) });
   // Só dono define senha e entra: a bia entra como dona e deixa de ser logo depois, com a sessão aberta (como em prospeccao.test.mjs).
   writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true }, bia: { dono: true } }));
   definirSenha(raiz, "ana", "senha-da-ana-123");
@@ -55,7 +74,7 @@ async function abrir(t, { largura = 1440, altura = 900, quem = "ana", dados = se
   writeFileSync(arquivoAgentes(raiz), JSON.stringify({ agentes: { vendas: { nome: "Vendas", personagem: "prospeccao", faz: "Acha lojas e puxa conversa", instrucoes: "", contas: [], prospeccao: { modelo: "claude-code-deepseek" } } } }));
   const buscas = { async ultimas() { return []; }, async recuperar() { return 0; } };
   // O banco vai como a função preguiçosa de produção: conversas, aprovações e gastos o pedem assim.
-  const s = criarServidor({ raiz, senha: "x", env: {}, sincronizar: () => ({ status: "ok" }), pausaSync: 0, banco: async () => banco, buscasDaProspeccao: buscas, regenerarConfig: async () => {} });
+  const s = criarServidor({ raiz, senha: "x", env: {}, sincronizar: () => ({ status: "ok" }), pausaSync: 0, banco: async () => banco, buscasDaProspeccao: buscas, printsDaProspeccao: prints, regenerarConfig: async () => {} });
   await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
   t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
   const url = `http://127.0.0.1:${s.address().port}`;
@@ -177,4 +196,65 @@ test("colaborador no chat do agente: nenhum cartão e nenhuma pendência vazada"
   await p.waitForTimeout(500);
   assert.equal(await p.locator(".cv-prop, .cv-props-topo").count(), 0);
   assert.ok(estado.pendencias.every((s) => s === 403 || s === 404), `respostas: ${estado.pendencias}`);
+});
+
+// O nicho proposto nesta conversa, com o molde "moveis", e uma pergunta do agente que oferece aprovar pelo chat.
+const PERGUNTA = 'Quer mudar algo antes de decidir?\n\n```opcoes\n{"pergunta": "Como seguimos?", "opcoes": ["Aprovo assim", "Mudar cidades", "Aprovo sem ver a prévia", "Trocar o molde"]}\n```';
+async function semearNicho(banco) {
+  await salvarConversa(banco, "ana", { id: CONVERSA, titulo: "Clínica de estética", agente: "vendas", mensagens: [
+    { role: "user", texto: "Prospecta clínica de estética feminina." },
+    { role: "assistant", texto: `Montei o nicho. ${PERGUNTA}` },
+  ] });
+  const { rows: [r] } = await banco.consultar("insert into prospeccao_rodadas (agente, pessoa, tipo, estado, conversa) values ('vendas', 'ana', 'pedido', 'pronta', $1) returning id", [CONVERSA]);
+  await salvarNicho(banco, { agente: "vendas", nicho: { slug: "estetica", nome: "Clínica de estética feminina", canal: "whatsapp", buscas: ["clínica de estética", "estética facial"], cidades: [{ nome: "Canoas", lat: -29.9178, lon: -51.1839 }], entra: ["est[ée]tica"], corta: ["veterin"], molde: "moveis", previa: "print" }, estado: "rascunho" });
+  const nicho = await criarPendencia(banco, { agente: "vendas", tipo: "nicho", dados: { slug: "estetica", nome: "Clínica de estética feminina" }, rodada: Number(r.id) });
+  return { nicho };
+}
+const cartaoDoNicho = (p) => p.locator(".cv-prop[data-tipo=nicho]");
+
+test("nicho com molde: 'Ver a prévia' mostra 'gerando' e depois o print de amostra, contido no cartão; o clique abre em tamanho real", sem, async (t) => {
+  const { p } = await abrir(t, { dados: semearNicho, gerarPrint: gerarFalso({ ms: 1500 }) });
+  const card = cartaoDoNicho(p);
+  await card.waitFor();
+  assert.ok(await card.locator(".cv-prop-linhas dt", { hasText: "Molde da prévia" }).isVisible());
+  const ver = card.getByRole("button", { name: "Ver a prévia" });
+  await ver.click();
+  const estado = card.locator(".cv-prop-previa-estado");
+  assert.equal(await estado.textContent(), "Gerando a prévia… leva alguns segundos.");
+  assert.equal(await card.locator(".cv-prop-previa").getAttribute("aria-busy"), "true");
+  assert.equal(await ver.isDisabled(), true, "sem segundo pedido enquanto gera");
+  const foto = card.locator(".cv-prop-previa-img");
+  await foto.waitFor({ state: "visible", timeout: 15_000 });
+  assert.ok(await foto.evaluate((i) => i.complete && i.naturalWidth > 0), "a imagem carregou");
+  assert.equal(await estado.isVisible(), false);
+  const caixa = await foto.boundingBox();
+  assert.ok(caixa.width <= 320 && caixa.height <= 420, `prévia com ${caixa.width}x${caixa.height}`);
+  const link = card.locator(".cv-prop-previa-link");
+  assert.match(await link.getAttribute("href"), /^\/api\/prospeccao\/vendas\/previa\/amostra\?nicho=estetica&t=\d+$/);
+  assert.equal(await link.getAttribute("target"), "_blank");
+  assert.deepEqual(await card.getByRole("button").allTextContents(), ["Esconder a prévia", "Aprovar", "Recusar", "Ajustar"]);
+  if (PRINTS) {
+    await esconderAvisoDoModelo(p);
+    await card.scrollIntoViewIfNeeded();
+    await p.screenshot({ path: join(PRINTS, "nicho-previa.png") });
+  }
+  await card.getByRole("button", { name: "Esconder a prévia" }).click();
+  assert.equal(await foto.isVisible(), false);
+});
+
+test("a prévia que falha diz isso em português e deixa tentar de novo; nicho sem molde não tem o botão", sem, async (t) => {
+  const { p } = await abrir(t, { dados: async (b) => ({ ...(await semear(b)), ...(await semearNicho(b)) }), gerarPrint: gerarFalso({ ms: 100, ok: false }) });
+  const card = cartaoDoNicho(p).filter({ hasText: "estética" });
+  await card.getByRole("button", { name: "Ver a prévia" }).click();
+  await card.getByRole("button", { name: "Tentar de novo" }).waitFor();
+  assert.equal(await card.locator(".cv-prop-previa-estado").textContent(), "Não deu para gerar a prévia agora. Tente de novo em instantes.");
+  assert.equal(await card.locator(".cv-prop-previa-img").isVisible(), false);
+  assert.equal(await p.locator(".cv-props-topo .cv-prop").filter({ hasText: "Pet shop" }).getByRole("button", { name: "Ver a prévia" }).count(), 0);
+});
+
+test("chat do agente de Prospecção: opção de aprovar pelo chat não é desenhada; a de ajuste fica", sem, async (t) => {
+  const { p } = await abrir(t, { dados: semearNicho });
+  const perg = p.locator(".cv-perg");
+  await perg.waitFor();
+  assert.deepEqual(await perg.locator(".cv-perg-txt").allTextContents(), ["Mudar cidades", "Trocar o molde"]);
 });

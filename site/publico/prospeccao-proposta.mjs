@@ -13,6 +13,11 @@ export function separarPropostas(pendencias, { agente, conversa }) {
   };
 }
 
+// Proposta só se aprova no botão Aprovar do cartão. Uma opção clicável do agente que "aprova" pelo chat ("Aprovo assim",
+// "Aprovo sem ver a prévia") não decide nada e engana o dono: no chat do agente de Prospecção ela não é desenhada.
+const APROVA_NO_CHAT = /^\s*(aprov|pode aprovar|posso aprovar)/i;
+export const semAprovacaoNoChat = opcoes => opcoes.filter(o => !APROVA_NO_CHAT.test(o));
+
 export function tituloDaProposta(p) {
   if (p.tipo === 'texto') return `Novo texto: ${p.texto?.chave ?? ''}`;
   return `Novo nicho: ${p.nicho?.nome ?? '(o rascunho não existe mais)'}`;
@@ -37,7 +42,39 @@ function corpoDoNicho(p) {
   for (const [r, v] of [['Buscas', lista(n?.buscas)], ['Cidades', lista(n?.cidades)], ['Entra', lista(n?.entra)], ['Corta', lista(n?.corta)], ['Persona', p.persona], ['Molde da prévia', n?.molde]]) {
     if (v) dl.append(el('dt', r), el('dd', v));
   }
-  return dl.children.length ? [dl] : [];
+  return [...(dl.children.length ? [dl] : []), ...(n?.molde && n.slug ? [previaDoNicho(p)] : [])];
+}
+
+/** O endereço do print de amostra do molde do nicho (o rascunho também serve); `t` fura o cache do navegador. */
+export const enderecoDaPrevia = (p, t = Date.now()) =>
+  `/api/prospeccao/${encodeURIComponent(p.agente)}/previa/amostra?nicho=${encodeURIComponent(p.nicho?.slug ?? '')}&t=${t}`;
+
+// "Ver a prévia": o print de amostra do molde, no próprio cartão. Gerar leva alguns segundos; o clique na imagem abre o tamanho real.
+function previaDoNicho(p) {
+  const caixa = el('div', undefined, 'cv-prop-previa');
+  const ver = el('button', 'Ver a prévia', 'cv-prop-mini'); ver.type = 'button';
+  ver.setAttribute('aria-expanded', 'false');
+  const estado = el('p', undefined, 'cv-prop-previa-estado'); estado.setAttribute('role', 'status');
+  const link = el('a', undefined, 'cv-prop-previa-link'); link.target = '_blank'; link.rel = 'noopener'; link.hidden = true;
+  link.setAttribute('aria-label', 'Abrir a prévia em tamanho real');
+  const foto = el('img', undefined, 'cv-prop-previa-img'); foto.alt = `Prévia do molde ${p.nicho.molde}: um site de exemplo`;
+  link.append(foto);
+  const fechar = () => { link.hidden = true; estado.textContent = ''; ver.textContent = 'Ver a prévia'; ver.setAttribute('aria-expanded', 'false'); caixa.removeAttribute('aria-busy'); foto.removeAttribute('src'); };
+  foto.addEventListener('load', () => { caixa.removeAttribute('aria-busy'); estado.textContent = ''; link.hidden = false; ver.disabled = false; ver.textContent = 'Esconder a prévia'; });
+  foto.addEventListener('error', () => {
+    if (!foto.getAttribute('src')) return;
+    caixa.removeAttribute('aria-busy'); link.hidden = true; ver.disabled = false; ver.textContent = 'Tentar de novo'; ver.setAttribute('aria-expanded', 'false');
+    estado.textContent = 'Não deu para gerar a prévia agora. Tente de novo em instantes.';
+  });
+  ver.addEventListener('click', () => {
+    if (ver.getAttribute('aria-expanded') === 'true') { fechar(); return; }
+    const url = enderecoDaPrevia(p);
+    ver.disabled = true; ver.setAttribute('aria-expanded', 'true');
+    caixa.setAttribute('aria-busy', 'true'); estado.textContent = 'Gerando a prévia… leva alguns segundos.';
+    link.href = url; foto.src = url;
+  });
+  caixa.append(ver, estado, link);
+  return caixa;
 }
 
 /** A linha que fica no lugar do cartão decidido. */

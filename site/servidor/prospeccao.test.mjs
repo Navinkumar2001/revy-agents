@@ -775,4 +775,9 @@ test("N12 previa: print sem molde dá 400; com molde grava; a amostra sai em PNG
   assert.deepEqual([...png.png], [137, 80, 78, 71]);
   assert.deepEqual(geradas, [{ agente: "vendas", molde: "marmoraria", cidade: "Canoas" }]);
   await assert.rejects(r.ler("previa/amostra", { nicho: "marmoraria" }), { status: 404 });
+  // O rascunho de uma proposta aberta (o cartão do chat) também tem amostra, pelo molde dele; o de outro agente não.
+  await salvarNicho(banco, { agente: "vendas", nicho: { ...NICHO, slug: "proposto", nome: "Proposto", molde: "marmoraria", cidades: [] }, estado: "rascunho", raiz });
+  assert.deepEqual([...(await r.ler("previa/amostra", { nicho: "proposto" })).png], [137, 80, 78, 71]);
+  assert.deepEqual(geradas.at(-1), { agente: "vendas", molde: "marmoraria", cidade: undefined });
+  await assert.rejects(r.ler("previa/amostra", { nicho: "proposto" }, "outras"), { status: 404 });
 });
