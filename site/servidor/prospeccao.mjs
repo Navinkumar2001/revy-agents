@@ -8,7 +8,9 @@ import { COLUNAS, ROTULO_DA_ETAPA, assumir, colunaDoLead, devolver } from "../..
 import { lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "../../ops/prospeccao/leads.mjs";
 import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho, travarAgente, validarListas, validarNicho } from "../../ops/prospeccao/nichos.mjs";
 import { normalizar } from "../../ops/prospeccao/regras.mjs";
+import { conferirToken } from "../../ops/prospeccao/rodadas.mjs";
 import { CHAVES_DE_TEXTO, lerTexto, listarTextos, novaVersao } from "../../ops/prospeccao/textos.mjs";
+import { PERFIL_DO_TIPO, criarTools } from "../../ops/prospeccao/tools.mjs";
 
 // /api/prospeccao/<agente>/<ação>; a ação pode ter barra ("lead/assumir").
 const CAMINHO = /^\/api\/prospeccao\/([^/]+)\/(.+)$/;
@@ -17,6 +19,14 @@ const partes = (caminho) => { const [, agente, acao] = CAMINHO.exec(caminho) ?? 
 // As ações que escrevem, na lista de POST do server.mjs. Toda chave de `escritas` (abaixo) entra aqui.
 const ACOES_POST = Object.freeze(["lead/assumir", "buscar", "nicho", "listas", "texto"]);
 export const ehRotaPostProspeccao = (caminho) => ACOES_POST.includes(partes(caminho).acao);
+
+// A rota das tools (/api/prospeccao/rodada/<execução>/tool) é do MCP, que roda na mesma máquina: só chega direto por loopback,
+// nunca pelo túnel nem por proxy (esses levam cabeçalhos de quem veio de fora).
+const LOOPBACK = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
+const CABECALHOS_DE_PROXY = ["cf-connecting-ip", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "forwarded"];
+export const ehLoopbackDireto = (pedido) => LOOPBACK.includes(pedido.socket?.remoteAddress) && !CABECALHOS_DE_PROXY.some((h) => pedido.headers?.[h] !== undefined);
+export const ROTA_TOOL = /^\/api\/prospeccao\/rodada\/(\d{1,15})\/tool$/;
+export const LIMITE_TOOL = 64 * 1024;
 
 /** Em produção `banco` é a função preguiçosa (ops/comum/banco.mjs); leads e buscas precisam de `consultar` e `transacao`. */
 export const bancoDaProspeccao = (banco) => (typeof banco !== "function" ? banco : {
@@ -179,6 +189,17 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
     },
   };
 
+  const tools = criarTools({ banco, buscas, raiz, agora });
+  // O token manda: o agente e o perfil saem da linha da execução, nunca do corpo. Qualquer recusa é o mesmo 403, sem detalhe.
+  async function tool(id, token, dados) {
+    const execucao = await conferirToken(banco, id, token);
+    const agentes = execucao ? lerAgentes(raiz) : {};
+    if (!execucao || !Object.hasOwn(agentes, execucao.agente) || tipoDoAgente(agentes[execucao.agente]) !== "prospeccao") throw erro(403, "Não permitido.");
+    if (dados === null || typeof dados !== "object" || typeof dados.nome !== "string") throw erro(400, "Diga qual tool chamar.");
+    const contexto = { agente: execucao.agente, perfil: PERFIL_DO_TIPO[execucao.tipo], dono: execucao.pessoa, execucao: execucao.id };
+    return { resultado: await tools.executar(contexto, dados.nome, dados.args ?? {}) };
+  }
+
   // `undefined` = rota que não existe; agente que não é de prospecção não tem rota nenhuma.
   const chamar = async (tabela, caminho, dados) => {
     const { agente, acao } = partes(caminho);
@@ -190,5 +211,6 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
   return {
     ler: (caminho, consulta) => chamar(leituras, caminho, consulta),
     escrever: (caminho, dados) => chamar(escritas, caminho, dados),
+    tool,
   };
 }

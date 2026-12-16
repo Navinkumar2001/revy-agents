@@ -16,7 +16,8 @@ import { inserirLead, lerLead, mensagensDoLead, paraLeitura } from "../../ops/pr
 import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho } from "../../ops/prospeccao/nichos.mjs";
 import { novaVersao } from "../../ops/prospeccao/textos.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../../ops/testes/banco-teste.mjs";
-import { bancoDaProspeccao, criarRotasProspeccao, ehRotaPostProspeccao } from "./prospeccao.mjs";
+import { bancoDaProspeccao, criarRotasProspeccao, ehLoopbackDireto, ehRotaPostProspeccao } from "./prospeccao.mjs";
+import { abrirExecucao, fecharExecucao } from "../../ops/prospeccao/rodadas.mjs";
 import { criarServidor } from "./server.mjs";
 
 const AGORA = Date.parse("2026-12-03T15:00:00Z");
@@ -486,4 +487,57 @@ test("subida do painel com o banco fora do ar: recuperar é chamado uma vez, avi
     assert.equal(avisos(), 1, p.saida);
     assert.equal(p.vivo(), true);
   } finally { await p.parar(); }
+});
+
+test("rota das tools: só loopback direto com o token da execução, 403 sem detalhe, 64 KB e 404 com o módulo desligado", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = workspace(t);
+  const { url, ler } = await servidor(t, { raiz, banco });
+  const { id, token } = await abrirExecucao(banco, { agente: "vendas", pessoa: "ana" });
+  const chamar = (idDaRota, tk, corpo = { nome: "nichos", args: {} }, cab = {}) => fetch(`${url}/api/prospeccao/rodada/${idDaRota}/tool`, {
+    method: "POST", headers: { "content-type": "application/json", ...(tk && { authorization: `Bearer ${tk}` }), ...cab }, body: typeof corpo === "string" ? corpo : JSON.stringify(corpo) });
+
+  const ok = await chamar(id, token);
+  assert.equal(ok.status, 200, "sem cookie nem CSRF");
+  assert.deepEqual((await ok.json()).resultado, { nichos: [] });
+
+  for (const r of [await chamar(id, "token-errado"), await chamar(id, null), await chamar(id + 1, token)]) {
+    assert.equal(r.status, 403);
+    assert.deepEqual(await r.json(), { erro: "Não permitido." });
+  }
+  assert.equal((await chamar(id, token, undefined, { "cf-connecting-ip": "1.2.3.4" })).status, 403, "pelo túnel não");
+  assert.equal((await chamar(id, token, undefined, { "x-forwarded-for": "1.2.3.4" })).status, 403);
+  assert.equal((await chamar(id, token, { nome: "enviar_mensagem" })).status, 400, "tool fora do perfil");
+  assert.equal((await chamar(id, token, JSON.stringify({ nome: "nichos", args: { x: "a".repeat(70_000) } }))).status, 413);
+  assert.equal((await fetch(`${url}/api/prospeccao/rodada/${id}/tool`, { headers: { authorization: `Bearer ${token}` } })).status, 405);
+  assert.equal((await ler("/api/prospeccao/rodada/1/tool", {})).status, 405, "GET com cookie não vira rota de agente");
+
+  await fecharExecucao(banco, id, "pronta");
+  assert.equal((await chamar(id, token)).status, 403, "execução fechada");
+});
+
+test("rota das tools: módulo desligado dá 404, e o agente vem da execução, não do corpo", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = workspace(t, { ligado: false });
+  const { url } = await servidor(t, { raiz, banco });
+  const r = await fetch(`${url}/api/prospeccao/rodada/1/tool`, { method: "POST", headers: { authorization: "Bearer x", "content-type": "application/json" }, body: "{}" });
+  assert.equal(r.status, 404);
+
+  const ligado = await servidor(t, { raiz: workspace(t), banco });
+  const meu = await lead(banco), alheio = await lead(banco, { agente: "outras" });
+  const { id, token } = await abrirExecucao(banco, { agente: "vendas" });
+  const ver = (leadId, extra = {}) => fetch(`${ligado.url}/api/prospeccao/rodada/${id}/tool`, {
+    method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ nome: "ver_lead", args: { id: leadId, agente: "outras", ...extra } }) });
+  assert.equal((await ver(meu)).status, 200);
+  const negado = await ver(alheio);
+  assert.equal(negado.status, 404);
+  assert.match((await negado.json()).erro, /lead não encontrado/);
+});
+
+test("ehLoopbackDireto: loopback sem cabeçalho de proxy", () => {
+  const p = (remoteAddress, headers = {}) => ({ socket: { remoteAddress }, headers });
+  assert.equal(ehLoopbackDireto(p("127.0.0.1")), true);
+  assert.equal(ehLoopbackDireto(p("::ffff:127.0.0.1")), true);
+  assert.equal(ehLoopbackDireto(p("192.168.0.9")), false);
+  assert.equal(ehLoopbackDireto(p("127.0.0.1", { "cf-connecting-ip": "1.1.1.1" })), false);
 });

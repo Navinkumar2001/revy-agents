@@ -63,6 +63,11 @@ test("eventoDeTool: o argumento vai só no detalhe, o rótulo fica em português
   assert.equal(brain.detalhe, "Spaces/x.md");
   assert.equal(brain.rotulo, "Lendo as anotações");
   assert.equal(eventoDeTool("inicio", { toolName: "brain_gustavo__prospeccao_pedir", params: { texto: "roda" } }).rotulo, "Pedindo à prospecção");
+  const rotulo = (nome) => eventoDeTool("inicio", { toolName: nome, params: {} }).rotulo;
+  assert.equal(rotulo("prospeccao_agente__buscar"), "Buscando lojas no Maps");
+  assert.equal(rotulo("prospeccao_agente__rascunho_nicho"), "Escrevendo um rascunho");
+  assert.equal(rotulo("prospeccao_agente__pesquisar_nicho"), "Pesquisando o nicho");
+  assert.equal(rotulo("prospeccao_agente__fila"), "Olhando a prospecção");
 });
 
 test("eventoDeTool: fim traz a saída de result com content[].text", () => {
