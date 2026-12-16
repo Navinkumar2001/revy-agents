@@ -144,6 +144,7 @@ body.casa:has(.config){overflow:visible}
 .pc-marcas label{display:flex;align-items:center;gap:8px;min-height:44px;font-size:14px;color:var(--ink);cursor:pointer}
 .pc-marcas input{width:18px;height:18px;margin:0;accent-color:var(--ink)}
 .pc-pe{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
+.pc-amostra{display:block;width:min(260px,100%);height:auto;margin-top:14px;border:1px solid var(--linha,rgba(0,0,0,.12));border-radius:10px}
 .pc-secoes .acao,.casa .config .pc-secoes .acao.pri{min-height:44px;padding:9px 16px;font-size:14px}
 .pc-secoes .acao.pri:disabled{opacity:1;background:var(--surface);color:var(--muted);border-color:var(--line)}
 .pc-espera{display:grid;gap:10px;justify-items:start;padding-top:14px}
