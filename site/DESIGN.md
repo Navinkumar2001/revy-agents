@@ -295,3 +295,20 @@ Em `/agente?id=<prospecção>`, um cartão de vidro com quatro linhas (WhatsApp,
 - **Nichos**: só os do WhatsApp; selo com ponto e texto (Ativo em `--ok`, Esperando aprovação em `--warn`, Pausado cinza). Nicho novo e textos das mensagens são pela conversa, nunca formulário aqui.
 - **Preços**: degraus em tons de cinza, do mais alto (tinta) ao piso (linha forte); "edite aqui" abre os campos na própria linha.
 - **Avançado**: grupos em duas colunas, borda fina e raio de 10px; listas e print têm botão ou chave própria, o resto vai no Salvar da página.
+
+### Propostas da Prospecção no chat
+
+Texto fixo e nicho novo que o agente de Prospecção propõe são decididos no chat dele, não no sino (`prospeccao-proposta.mjs`,
+regras `.cv-prop*` em `conversa.css`). O cartão é da família do cartão de skill: superfície, linha forte, raio 14px, até 72ch.
+- **Ordem:** linha de estado (ponto `--warn` com "Vendas propôs. Só vale quando você aprovar."), título ("Novo texto: abertura",
+  "Novo nicho: Pet shop", Manrope 15px peso 650), a versão nova e as ações Aprovar (cheio), Recusar e Ajustar (contorno).
+- **Texto:** a versão nova é prosa (Manrope 13.5px, pre-wrap) num poço `--raised` de até 320px que rola por dentro: roteiro de 10 mil
+  caracteres não estica a conversa. "Ver o atual" é um `details` recolhido, com o atual em borda tracejada e texto apagado.
+- **Nicho:** as linhas Buscas, Cidades, Entra, Corta, Persona e Molde, como no sino antigo.
+- **Onde:** a proposta da conversa aberta vem depois da última resposta; a de outra conversa, de rotina ou sem rodada fica num bloco
+  no topo ("Uma proposta espera você"), separado das mensagens por uma linha fina, até ser decidida.
+- **Depois:** decidido, o cartão vira uma linha ("Aprovado: o texto abertura já vale.", com o ✓ em `--ok`; recusado em cinza).
+  Ajustar não decide: o cartão vira uma linha com "Reabrir", a caixa de mensagem ganha o foco e o começo "Ajuste no texto abertura: ".
+- **Sino:** só um aviso sem botões ("Texto para decidir" / "Vendas propôs um texto: abertura") com "Decidir no chat"; some quando a
+  proposta é decidida. O mesmo aviso vai ao Telegram do dono, uma vez por proposta. `envio` continua com Aprovar e Recusar no sino.
+- Tudo da proposta entra por textContent.

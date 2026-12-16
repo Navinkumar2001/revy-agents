@@ -13,7 +13,7 @@ import { estadoFino } from "../../ops/prospeccao/estado-fino.mjs";
 import { COLUNAS, ROTULO_DA_ETAPA, assumir, colunaDoLead, devolver, encerrarEspera, marcarCliente, marcarEntregue, marcarPerdido, motivoEmPalavras } from "../../ops/prospeccao/etapas.mjs";
 import { lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "../../ops/prospeccao/leads.mjs";
 import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho, travarAgente, validarListas, validarNicho } from "../../ops/prospeccao/nichos.mjs";
-import { decidirPendencia, listarPendencias } from "../../ops/prospeccao/pendencias.mjs";
+import { avisoDaProposta, decidirPendencia, linkDaProposta, listarPendencias } from "../../ops/prospeccao/pendencias.mjs";
 import { normalizar } from "../../ops/prospeccao/regras.mjs";
 import { conferirToken } from "../../ops/prospeccao/rodadas.mjs";
 import { CHAVES_DE_TEXTO, lerTexto, listarTextos, novaVersao } from "../../ops/prospeccao/textos.mjs";
@@ -358,12 +358,13 @@ export function criarRotasProspeccao({
     return { resultado: await tools.executar(contexto, dados.nome, dados.args ?? {}) };
   }
 
-  // O sino do dono: cada pendência aberta, com o nome do agente e o que ele precisa ver (o nicho do rascunho, o texto atual e o novo).
+  // As pendências abertas do dono, com o nome do agente e o que ele precisa ver (o nicho do rascunho, o texto atual e o novo). O sino
+  // decide `envio`; `texto` e `nicho` são decididos no chat do agente (`conversa` = a da rodada que propôs) e o sino só mostra `aviso`.
   async function pendenciasAbertas() {
     const agentes = lerAgentes(raiz), saida = [];
     for (const p of await listarPendencias(banco)) {
       if (!Object.hasOwn(agentes, p.agente) || tipoDoAgente(agentes[p.agente]) !== "prospeccao") continue;
-      const item = { id: p.id, agente: p.agente, nomeDoAgente: agentes[p.agente].nome, tipo: p.tipo, criada: p.criada };
+      const item = { id: p.id, agente: p.agente, nomeDoAgente: agentes[p.agente].nome, tipo: p.tipo, criada: p.criada, rodada: p.rodada, conversa: p.conversa };
       // Uma linha ruim não derruba a lista; o log leva só o id da pendência, nunca dado de lead.
       try {
       if (p.tipo === "nicho") {
@@ -372,7 +373,12 @@ export function criarRotasProspeccao({
         if (typeof p.dados.persona === "string" && p.dados.persona) item.persona = p.dados.persona;
       } else if (p.tipo === "texto") {
         item.texto = { chave: p.dados.chave, atual: (await lerTexto(banco, p.agente, p.dados.chave))?.texto ?? null, nova: p.dados.texto };
-      } else if (p.tipo === "envio") {
+      }
+      if (p.tipo === "nicho" || p.tipo === "texto") {
+        item.aviso = avisoDaProposta(p.tipo, { nomeDoAgente: item.nomeDoAgente, chave: p.dados.chave, nome: item.nicho?.nome ?? p.dados.nome });
+        item.link = linkDaProposta(p.agente);
+      }
+      if (p.tipo === "envio") {
         // O texto do ensaio é o nosso (modelo renderizado), não de lead; o nome já passou por `nomeSeguro` ao nascer.
         item.envio = { tipo: String(p.dados.tipo ?? "").slice(0, 20), texto: String(p.dados.texto ?? "").slice(0, 2000), comImagem: Boolean(p.dados.imagem), lead: Number(p.dados.lead) || null, nomeExibicao: String(p.dados.nomeExibicao ?? "").slice(0, 80) || null };
       }

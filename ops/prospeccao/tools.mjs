@@ -13,8 +13,8 @@ import { ETAPAS_LIVRES, anotar as anotarNoLead, assumir as assumirLead, checarSe
 import { cancelarDoLead, enfileirar } from "./envios.mjs";
 import { enviosDoAgente, lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "./leads.mjs";
 import { nomeDeExibicao, validarNomeExibicao } from "./modelos.mjs";
-import { lerListas, lerNicho, listarNichos, salvarNicho, travarAgente, validarNicho } from "./nichos.mjs";
-import { criarPendencia } from "./pendencias.mjs";
+import { apagarRascunho, lerListas, lerNicho, listarNichos, salvarNicho, travarAgente, validarNicho } from "./nichos.mjs";
+import { avisoDaProposta, criarPendencia, linkDaProposta, substituirAbertas } from "./pendencias.mjs";
 import { moldesDisponiveis } from "./print.mjs";
 import { normalizar } from "./regras.mjs";
 import { lerRodada } from "./rodadas.mjs";
@@ -68,9 +68,9 @@ const DEFINICOES = {
   ver_lead: ["Um lead do agente, só com os campos permitidos.", objeto({ id: { type: "integer" } }, ["id"])],
   nichos: ["Os nichos do agente e o estado de cada um.", objeto({})],
   buscar: ["Inicia uma busca no Maps para um nicho ativo.", objeto({ nicho: texto("slug do nicho"), cidade: texto("nome de uma cidade cadastrada; sem ela, todas") }, ["nicho"])],
-  rascunho_texto: ["Propõe um texto do agente; o dono aprova no sino.", objeto({ chave: texto("roteiro, negociacao, rotina, pos-venda, abertura, lembrete ou follow-up"), texto: texto("o texto inteiro") }, ["chave", "texto"])],
+  rascunho_texto: ["Propõe um texto do agente; o dono decide no chat (Aprovar, Recusar ou Ajustar). Propor a mesma chave de novo troca a proposta aberta.", objeto({ chave: texto("roteiro, negociacao, rotina, pos-venda, abertura, lembrete ou follow-up"), texto: texto("o texto inteiro") }, ["chave", "texto"])],
   pesquisar_nicho: ["O que o servidor já sabe (nichos, listas, padrões). Não faz rede: pesquise com a web do chat.", objeto({ nicho: texto("tema, opcional") })],
-  rascunho_nicho: ["Propõe um nicho inteiro (rascunho); o dono aprova no sino.", objeto(NICHO_PROPS, ["nome", "buscas", "entra"])],
+  rascunho_nicho: ["Propõe um nicho inteiro (rascunho); o dono decide no chat. Propor de novo com o mesmo nome ou slug troca a proposta aberta.", objeto(NICHO_PROPS, ["nome", "buscas", "entra"])],
   enfileirar_aberturas: ["Põe na fila de envio a abertura (passo 1) de leads que estão em `fila`, até o teto que sobra hoje. O serviço manda no ritmo dele. Devolve só ids e motivos fixos.", objeto({ leads: lista("os leads, no máximo 100", objeto({ id: { type: "integer" }, nomeExibicao: texto("como chamar a loja, curto; inválido vira o nome do Maps limpo"), artigo: texto("da, do, das ou dos; opcional") }, ["id"])) }, ["leads"])],
   enfileirar_devidos: ["Põe na fila os envios que já venceram: `lembrete` (passo 2 de quem não respondeu à abertura) ou `follow-up` (quem viu o exemplo e sumiu). Devolve só ids e motivos fixos.", objeto({ tipo: texto("lembrete ou follow-up") }, ["tipo"])],
   assumir: ["O dono assume a conversa do lead: o agente para de responder e de enviar a ele.", objeto({ id: { type: "integer" } }, ["id"])],
@@ -135,6 +135,17 @@ export function criarTools({
   const acordarServico = acordar ?? (async (agente) => { try { await chamarServico(pastaDoServico(raiz), "/acordar", { agente }, { prazoMs: 3000 }); } catch { /* sem serviço */ } });
   const noAgente = (agente, fazer) => banco.transacao(async (q) => { const tx = { consultar: q }; await travarAgente(tx, agente); return fazer(tx); });
   const aberto = async (tx, lead, tipo) => (await tx.consultar("select 1 from prospeccao_envios where lead = $1 and tipo = $2 and estado in ('na-fila', 'enviando', 'ensaio')", [lead, tipo])).rows.length > 0;
+
+  // A proposta de texto ou nicho avisa o dono no Telegram (o mesmo aviso do sino), uma vez por pendência, com o link do chat do
+  // agente. Cortesia: a pendência já existe, então falha aqui não desfaz nada.
+  async function avisarProposta(agente, tipo, dados) {
+    try {
+      const dono = donoDe(agente);
+      if (!dono) return;
+      const nomeDoAgente = lerAgentes(raiz)[agente]?.nome ?? agente;
+      await telegram({ agente, dono, texto: avisoDaProposta(tipo, { nomeDoAgente, ...dados }), link: `${base}${linkDaProposta(agente)}` });
+    } catch { /* sem aviso */ }
+  }
 
   const marcarFez = (contexto) => (contexto.execucao ? banco.consultar("update prospeccao_rodadas set fez = true where id = $1", [contexto.execucao]) : null);
 
@@ -263,10 +274,18 @@ export function criarTools({
       return { busca: id, avisos };
     },
     async rascunho_texto(contexto, args) {
-      // Só `chave` e `texto`: a base da comparação vem do banco, em criarPendencia.
-      const pendencia = await criarPendencia(banco, { agente: contexto.agente, tipo: "texto", dados: { chave: args.chave, texto: args.texto }, rodada: contexto.execucao ?? null });
+      // Só `chave` e `texto`: a base da comparação vem do banco, em criarPendencia. A aberta da mesma chave (o dono pediu um
+      // ajuste) sai recusada pelo sistema: fica só a proposta nova.
+      const { agente } = contexto;
+      const pendencia = await banco.transacao(async (q) => {
+        const tx = { consultar: q };
+        await travarAgente(tx, agente);
+        if (typeof args.chave === "string") await substituirAbertas(tx, { agente, tipo: "texto", alvos: [args.chave] });
+        return criarPendencia(tx, { agente, tipo: "texto", dados: { chave: args.chave, texto: args.texto }, rodada: contexto.execucao ?? null });
+      });
       await marcarFez(contexto);
-      return { pendencia, aviso: "Fica no sino até o dono aprovar." };
+      await avisarProposta(agente, "texto", { chave: args.chave });
+      return { pendencia, aviso: "O dono decide no chat: aprova, recusa ou pede ajuste." };
     },
     async pesquisar_nicho({ agente }, args) {
       const [nichos, listas] = await Promise.all([listarNichos(banco, agente), lerListas(banco, agente)]);
@@ -388,6 +407,11 @@ export function criarTools({
       const feito = await banco.transacao(async (q) => {
         const tx = { consultar: q };
         await travarAgente(tx, agente);
+        // Proposta aberta com o mesmo nome ou slug (o dono pediu um ajuste): sai recusada pelo sistema e o rascunho dela vai junto.
+        const antes = await listarNichos(tx, agente, { estados: ["rascunho"] });
+        const mesmoNome = typeof args.nome === "string" ? normalizar(args.nome) : null;
+        const trocadas = await substituirAbertas(tx, { agente, tipo: "nicho", alvos: antes.filter((s) => s.slug === args.slug || normalizar(s.nome) === mesmoNome).map((s) => s.slug) });
+        for (const d of trocadas) await apagarRascunho(tx, agente, d.slug);
         const salvos = await listarNichos(tx, agente);
         if (args.slug !== undefined && salvos.some((s) => s.slug === args.slug)) throw erro(409, "Já existe um nicho com esse slug.");
         const slug = args.slug ?? slugDoNome(String(args.nome ?? "").slice(0, 30), salvos.map((s) => s.slug));
@@ -398,10 +422,11 @@ export function criarTools({
         await salvarNicho(tx, { agente, nicho, estado: "rascunho", raiz });
         const dados = { slug: nicho.slug, nome: nicho.nome, ...(persona !== undefined && { persona }) };
         const pendencia = await criarPendencia(tx, { agente, tipo: "nicho", dados, rodada: contexto.execucao ?? null });
-        return { pendencia, slug: nicho.slug };
+        return { pendencia, slug: nicho.slug, nome: nicho.nome };
       });
       await marcarFez(contexto);
-      return { ...feito, moldes: moldesDisponiveis(raiz), aviso: "Rascunho no sino; só vale quando o dono aprovar." };
+      await avisarProposta(agente, "nicho", { nome: feito.nome });
+      return { pendencia: feito.pendencia, slug: feito.slug, moldes: moldesDisponiveis(raiz), aviso: "Rascunho; só vale quando o dono aprovar no chat (ou pedir ajuste)." };
     },
   };
 

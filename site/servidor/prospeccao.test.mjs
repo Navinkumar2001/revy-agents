@@ -601,6 +601,22 @@ test("pendências do sino: aprovar o nicho o ativa, decidir de novo dá 409 e co
   assert.deepEqual((await ler("/api/prospeccao/pendencias")).corpo.pendencias, []);
 });
 
+test("pendências de texto e nicho: a rota traz rodada, conversa da rodada, o aviso e o link do chat; envio não ganha aviso", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const conversa = "6f1c2b9e-1d2a-4c3b-8e4f-123456789abc";
+  const { rows: [r] } = await banco.consultar("insert into prospeccao_rodadas (agente, tipo, estado, conversa) values ('vendas', 'pedido', 'pronta', $1) returning id", [conversa]);
+  const texto = await criarPendencia(banco, { agente: "vendas", tipo: "texto", dados: { chave: "abertura", texto: "<b>Oi</b>" }, rodada: Number(r.id) });
+  await salvarNicho(banco, { agente: "vendas", nicho: { ...NICHO, slug: "novo", nome: "Nicho novo" }, estado: "rascunho" });
+  const nicho = await criarPendencia(banco, { agente: "vendas", tipo: "nicho", dados: { slug: "novo" } });
+  const { ler } = await servidor(t, { raiz: workspace(t), banco });
+  const lista = (await ler("/api/prospeccao/pendencias")).corpo.pendencias;
+  assert.deepEqual(lista.map((p) => [p.id, p.tipo, p.rodada, p.conversa, p.aviso, p.link]), [
+    [texto, "texto", Number(r.id), conversa, "Vendas propôs um texto: abertura", "/conversa?agente=vendas"],
+    [nicho, "nicho", null, null, "Vendas propôs um nicho: Nicho novo", "/conversa?agente=vendas"],
+  ]);
+  assert.equal(lista[0].texto.nova, "<b>Oi</b>");
+});
+
 test("ativar um rascunho na Configurar decide a pendência dele; recusar depois de uma edição não apaga", comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const r = rotas(t, banco);
