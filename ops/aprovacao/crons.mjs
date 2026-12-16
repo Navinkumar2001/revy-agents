@@ -425,9 +425,11 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
         }
       }
     } catch (err) {
-      registrar({ id: c.id, pessoa: c.pessoa, erro: "consulta ao gateway falhou" });
-      falhas.push({ id: c.id, erro: err.message, causa: "consulta ao gateway falhou" });
-      anotar(c, "consulta ao gateway falhou");
+      // Tempo esgotado não é gateway fora do ar: o dono lê no painel o que de fato aconteceu.
+      const causa = /^passou do tempo/.test(err?.message ?? "") ? "passou do tempo e foi cortada" : "consulta ao gateway falhou";
+      registrar({ id: c.id, pessoa: c.pessoa, erro: causa });
+      falhas.push({ id: c.id, erro: err.message, causa });
+      anotar(c, causa);
     }
     // O que a rotina pulou vira pergunta para a pessoa; falhar aqui não desfaz a execução.
     try {

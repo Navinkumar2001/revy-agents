@@ -76,12 +76,16 @@ const GATEWAY = () => scriptDoMotor("ops/agente/gateway.sh", { barra: true });
 
 // Roda o pedido no perfil da pessoa, pelo gateway. Custa dinheiro: os testes injetam um falso.
 // Com `agente` (rotina de um agente do dono) a entrada é pessoa--agente; sem ele, a Revy da pessoa.
+// Uma rotina pode ler caixa de e-mail, mexer num repo e escrever o resumo: o padrão de 10 min do gateway cortou a de
+// recrutamento no fim (15 dez). A rotina ganha 15 min pelo --timeout (que vale só nesta chamada); o processo, 1 min a mais.
+export const TEMPO_DA_ROTINA_S = 900;
 export function perguntarAoGateway(raiz, { executar = spawnSync } = {}) {
   return async (pessoa, pedido, sessao = randomUUID(), agente = REVY) => {
-    const r = executar("bash", [GATEWAY(), "agent", "--agent", idDaEntrada(pessoa, agente), "--session-id", sessao, "--message", pedido, "--json"], { cwd: raiz, env: ambienteComRaizes(raiz), encoding: "utf8", timeout: 660_000, maxBuffer: 16 * 1024 * 1024 });
+    const r = executar("bash", [GATEWAY(), "agent", "--agent", idDaEntrada(pessoa, agente), "--session-id", sessao, "--message", pedido, "--timeout", String(TEMPO_DA_ROTINA_S), "--json"], { cwd: raiz, env: ambienteComRaizes(raiz), encoding: "utf8", timeout: (TEMPO_DA_ROTINA_S + 60) * 1000, maxBuffer: 16 * 1024 * 1024 });
     if (r.status !== 0) {
       // A última linha do stderr é só "Help: ..."; a causa vem na linha "Reason:".
       const linhas = (r.stderr || "").trim().split("\n");
+      if (r.error?.code === "ETIMEDOUT" || /timed out/i.test(r.stderr || "")) throw new Error(`passou do tempo: a rotina não terminou em ${TEMPO_DA_ROTINA_S / 60} min`);
       throw new Error("o gateway não respondeu: " + (linhas.find((l) => l.includes("Reason:")) ?? linhas.pop()));
     }
     return textoDaResposta(JSON.parse(r.stdout.slice(r.stdout.indexOf("{"))));
