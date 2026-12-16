@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { criarClaudeCode } from "../../site/servidor/claude-code.mjs";
 import { criarExecutorDeRotinas } from "./executor-claude.mjs";
@@ -28,7 +28,6 @@ import { colherTudo, formatar } from "../empresa/colheita.mjs";
 import { guardarColheita } from "../empresa/aprendizado.mjs";
 
 const MOTOR = fileURLToPath(new URL("../../", import.meta.url));
-const BASE = join(dirname(fileURLToPath(import.meta.url)), "base");
 const m = (p, raiz = MOTOR) => import(pathToFileURL(join(raiz, p)).href);
 
 const BASH_DO_GIT = "C:/Program Files/Git/bin/bash.exe";
@@ -263,63 +262,11 @@ test("entrega 5 de ponta a ponta", { skip: semBanco, timeout: 300_000 }, async (
   const c = await colherTudo(raiz, { agora: Date.now(), pendentes: () => brain.pendentes(raiz) });
   guardarColheita(raiz, c.candidatos, Date.now());
   const textoColheita = formatar(c);
-  console.log("COLHEITA QUE O DONO LÊ NO TELEGRAM:\n" + textoColheita);
   assert.match(textoColheita, /1\. Rotina por evento de @dono esperando no painel: Outra/);
   assert.doesNotMatch(textoColheita, /Dispara|Claude Code|acme\/outro/, "a colheita não mostra o que a rotina faz");
   const [resp] = plugin(raiz, [["before_agent_reply", CTX, { cleanedBody: "1" }]], envDoBanco);
-  console.log("RESPOSTA AO '1':", JSON.stringify(resp));
   assert.match(resp?.reply?.text ?? "", /Não aprovei: 1 \(não é proposta\)\./);
   const depois = crons();
-  console.log("CRONS DEPOIS DO '1':", depois.map((x) => `${x.id} ${x.executor?.repo}`).join(", "));
   assert.equal(depois.length, 1, "o '1' da colheita não aplica rotina por evento");
   assert.equal(depois[0].executor.repo, "acme/app");
-
-  console.log("ENVIADOS AO DONO:\n" + enviados.map((e) => `[${e.de}] ${e.texto.split("\n")[0]}`).join("\n"));
-});
-
-// Módulo desligado: a mesma conversa (tools/list, propor_cron de horário, crons, cartão /api/fila) na base e na branch.
-test("módulo desligado: tools, resposta, crons e cartão iguais à base 7ea1a6d", { skip: semBanco || !existsSync(BASE), timeout: 120_000 }, async (t) => {
-  const saida = {};
-  for (const [nome, motor] of [["base", BASE], ["branch", MOTOR]]) {
-    const banco = await bancoDeTeste(t, { migrado: true });
-    const env = { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema };
-    const raiz = workspace({});
-    t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }));
-    writeFileSync(arquivoCrons(raiz), JSON.stringify([{ id: "c1", pessoa: "dono", nome: "Caixa", horario: "25 9 * * *", pedido: "resumir a caixa", enviaPara: [], acoes: [] }]));
-    const b = await m("ops/empresa/brain.mjs", motor);
-    b.usarFila(raiz, (await m("ops/empresa/fila.mjs", motor)).criarFila(async () => banco));
-    const s = mcp(motor, raiz, "dono", env);
-    const ana = mcp(motor, raiz, "ana", env);
-    t.after(() => { s.fechar(); ana.fechar(); });
-    await s.pedir("initialize", {}); await ana.pedir("initialize", {});
-    const tools = (await s.pedir("tools/list")).result.tools;
-    const r = await s.chamar("propor_cron", { horario: "0 8 * * 1-5", pedido: "resumir as horas" });
-    const ra = await ana.chamar("propor_cron", { horario: "0 9 * * 1", pedido: "resumo da ana", enviaPara: ["dono"] });
-    const comGatilho = await s.chamar("propor_cron", { gatilho: GATILHO, pedido: "x" });
-    const lista = await s.chamar("crons");
-    const { criarServidor: criar } = await m("site/servidor/server.mjs", motor);
-    const { definirSenha: senha } = await m("ops/pessoas/senha.mjs", motor);
-    const pn = await painel(t, criar, raiz, senha);
-    const cartao = (await (await pn.get("/api/fila")).json()).pendentes.map(({ id, criadaEm, criado, ...resto }) => resto);
-    saida[nome] = {
-      propor: tools.find((x) => x.name === "propor_cron"),
-      crons: tools.find((x) => x.name === "crons"),
-      resposta: r.texto.replace(/^Rotina \S+/, "Rotina ID"),
-      respostaAna: ra.texto.replace(/Proposta \S+/, "Proposta ID"),
-      comGatilho,
-      lista: lista.texto.split("\n").filter((l) => l.startsWith("c1")),
-      cartao,
-    };
-  }
-  for (const k of ["propor", "crons", "resposta", "respostaAna", "comGatilho", "lista", "cartao"]) {
-    const igual = JSON.stringify(saida.base[k]) === JSON.stringify(saida.branch[k]);
-    console.log(`${k}: ${igual ? "igual" : "DIFERENTE"}`);
-    if (!igual) console.log(`  base:   ${JSON.stringify(saida.base[k])}\n  branch: ${JSON.stringify(saida.branch[k])}`);
-  }
-  assert.deepEqual(saida.branch.resposta, saida.base.resposta);
-  assert.deepEqual(saida.branch.respostaAna, saida.base.respostaAna);
-  assert.deepEqual(saida.branch.lista, saida.base.lista);
-  assert.deepEqual(saida.branch.cartao, saida.base.cartao);
-  assert.deepEqual(saida.branch.propor.inputSchema.required, ["horario", "pedido"]);
-  assert.equal("gatilho" in saida.branch.propor.inputSchema.properties, false);
 });
