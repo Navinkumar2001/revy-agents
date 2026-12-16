@@ -6,6 +6,7 @@ import { arquivar, escolhasDoAndamento, escolhasGuardadas } from './historico.mj
 import { caiuNoCaminho, semJson } from './resposta.mjs';
 import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
 import { lerBlocos } from './blocos.mjs';
+import { semFormatoDoPainel } from './formato-do-painel.mjs';
 import { inscreverPush } from './push.js';
 import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, jaLeu, tentarDeNovo } from './fila-envio.mjs';
 import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
@@ -268,7 +269,7 @@ function enfileirar(url, dados) {
 }
 function tituloDe(msgs) {
   const primeira = msgs.find(m => m.role === 'user');
-  const texto = (primeira?.texto || '').replace(/\s+/g, ' ').trim();
+  const texto = (semFormatoDoPainel(primeira?.texto) || '').replace(/\s+/g, ' ').trim();
   return texto ? texto.slice(0, 40) + (texto.length > 40 ? '…' : '') : msgs.some(m => m.resumo) ? 'Continuação' : 'Conversa';
 }
 function quandoRelativo(iso) {
@@ -870,6 +871,8 @@ function montarFala(role, texto, pendente = false, skill = null, anexos = [], cu
   const div = elemento('div', undefined, `cv-msg ${role}${pendente ? ' pending' : ''}`);
   const corpo = elemento('div', undefined, 'cv-corpo');
   if (role === 'user') {
+    // Fala do dono é só o que ele escreveu: a instrução que o painel manda junto ao agente nunca aparece aqui.
+    texto = semFormatoDoPainel(texto);
     if (skill) corpo.append(elemento('span', `/${skill}`, 'cv-chip'));
     corpo.append(texto);
     if (anexos?.length) {
@@ -2690,7 +2693,8 @@ async function adotarAndamento() {
     if (typeof id !== 'string' || typeof t.texto !== 'string' || emCurso.has(id) || (t.agente ?? null) !== agenteId) continue;
     // Etapa da esteira rodando: só os passos ao vivo. O texto de `andamento` é o prompt da etapa, não uma fala da pessoa.
     if (t.card !== undefined) { adotarEtapa(t); continue; }
-    const pergunta = { role: 'user', texto: t.texto, skill: typeof t.skill === 'string' ? t.skill : undefined, anexos: anexosValidos((t.anexos ?? []).map(nome => ({ nome }))) };
+    // O servidor já manda só o texto do dono; a marca sai aqui também, para nada da instrução do painel virar fala dele.
+    const pergunta = { role: 'user', texto: semFormatoDoPainel(t.texto), skill: typeof t.skill === 'string' ? t.skill : undefined, anexos: anexosValidos((t.anexos ?? []).map(nome => ({ nome }))) };
     let entrada = hist.itens.find(e => e.id === id);
     // Modelo, esforço, conta e projeto do turno que está rodando: sem eles a conversa reabria no padrão (primeiro turno,
     // ainda fora do banco) ou na escolha antiga (o banco só grava a nova quando o turno acaba).

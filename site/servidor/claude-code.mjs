@@ -49,6 +49,7 @@ import { localizarArquivo } from './arquivos.mjs';
 import { aliasAntigo, ehOBrain, repoValido } from '../../ops/esteira/config.mjs';
 import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 import { orientacao } from '../../ops/agente/ajudantes.mjs';
+import { semFormatoDoPainel } from '../publico/formato-do-painel.mjs';
 
 // `alvo` fica abaixo de `base` (não é a própria base nem sai dela por ..).
 const dentroDe = (base, alvo) => { const r = relative(resolve(base), resolve(alvo)); return r !== '' && r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r); };
@@ -232,7 +233,10 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
 
     const parar = new AbortController();
     // fase: 'rodando' (o Claude trabalha; parar corta) ou 'fechando' (portão e junção; parar não tem o que cortar).
-    const entrada = { dono: pessoa, conversa: id, texto, desde: agora(), parar, fase: 'rodando', conta, esforco: esforco ?? null, modelo, agente: agente && agente !== REVY ? agente : null };
+    // O que o dono escreveu, sem a instrução do painel (comFormatoDoPainel): é o que o andamento mostra como fala dele e o que
+    // escolhe repo, PR e título. O pedido inteiro vai só ao Claude.
+    const doDono = semFormatoDoPainel(texto);
+    const entrada = { dono: pessoa, conversa: id, texto: doDono, desde: agora(), parar, fase: 'rodando', conta, esforco: esforco ?? null, modelo, agente: agente && agente !== REVY ? agente : null };
     // A vaga global do processo `claude` sai logo antes do ocupados.set: daqui ao try não há throw, e o finally a solta.
     const soltarVaga = vagas.tentar();
     if (!soltarVaga) throw erro(503, SEM_VAGA_DO_CLAUDE);
@@ -249,7 +253,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // Estado só com a liberação (Liberar antes da primeira mensagem) ainda não tem repo: segue para achar (revisão final, I1).
       if (salvo && salvo.nome !== undefined) repo = salvo.nome === null ? null : { nome: salvo.nome, repoTravado: salvo.repoTravado };
       else {
-        const achado = acharRepo(texto, { local: listarLocais(reposDir), apelidos: apelidos() });
+        const achado = acharRepo(doDono, { local: listarLocais(reposDir), apelidos: apelidos() });
         if (achado) {
           try { await clonar({ nome: achado.nome, repo: achado.repo, reposDir, executar }); }
           catch (e) { throw erro(400, `Não consegui preparar o repo ${achado.nome}: ${e.message}`); }
@@ -275,14 +279,14 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const est = ciclo.estadoDe(id);
       const slug = repo ? (repo.repoTravado ? REPO_TRAVADO : (repo.slug ?? est?.slug ?? null)) : null;
       const primeiraLiberada = est?.escrita === true && est.modoVisto !== 'escrita';
-      let citada = slug && (primeiraLiberada || est?.pr) ? acharPR(texto, slug) : null;
+      let citada = slug && (primeiraLiberada || est?.pr) ? acharPR(doDono, slug) : null;
       if (citada && est?.prAberta && String(est.prAberta).endsWith(`/pull/${citada}`)) citada = null;
       if (citada && est.pr && citada !== est.pr.numero) avisoPR = `Esta conversa já trabalha na PR #${est.pr.numero}; para a PR #${citada}, abra uma conversa nova.`;
       else if (citada && !est.pr) {
         const c = await conferir({ slug, numero: citada, executar });
         if (c.ok) pr = c; else avisoPR = `Não vou trabalhar na PR #${citada}: ${c.motivo}. Segui na branch da conversa.`;
       }
-      const titulo = texto.split('\n')[0];
+      const titulo = doDono.split('\n')[0];
       let p;
       try { p = await ciclo.preparar({ conversa: id, repo, titulo, pr }); }
       catch (e) {

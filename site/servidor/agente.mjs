@@ -17,6 +17,7 @@ import { MAX_ANEXOS, NOME_GERADO, notaDeAnexos } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
 import { criarFalhas } from './falhas.mjs';
 import { MAX_NOME_ROTINA, MAX_NOME_SKILL, SLUG_SKILL } from '../publico/criar.mjs';
+import { semFormatoDoPainel } from '../publico/formato-do-painel.mjs';
 import { ambienteComRaizes, scriptDoMotor } from "../../ops/comum/raizes.mjs";
 
 const LIMITE_TEXTO = 4000;
@@ -233,7 +234,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     const parar = new AbortController();
     if (sinal) sinal.addEventListener('abort', () => parar.abort(), { once: true });
     // Modelo, esforço e projeto vão junto para o andamento: a página recarregada no meio do turno reabre como estava.
-    ocupados.set(trava, { dono: atual.dono, conversa: conversa.toLowerCase(), texto, skill: typeof skill === 'string' ? skill : null, anexos: nomes, desde: Date.now(), parar, pedidoParar: false, agente: typeof agente === 'string' && agente !== 'revy' ? agente : null,
+    ocupados.set(trava, { dono: atual.dono, conversa: conversa.toLowerCase(), texto: semFormatoDoPainel(texto), skill: typeof skill === 'string' ? skill : null, anexos: nomes, desde: Date.now(), parar, pedidoParar: false, agente: typeof agente === 'string' && agente !== 'revy' ? agente : null,
       modelo: typeof escolha?.modelo === 'string' ? escolha.modelo : null, esforco: typeof escolha?.esforco === 'string' ? escolha.esforco : null, projeto: typeof projeto === 'string' ? projeto : null });
     falhas.limpar(atual.dono, conversa);
     sinal = parar.signal;

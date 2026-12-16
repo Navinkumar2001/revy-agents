@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
+import { comFormatoDoPainel, semFormatoDoPainel } from './apresentacao.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { usarFila, pendentes, proporCron } from '../../ops/empresa/brain.mjs';
@@ -45,6 +46,13 @@ async function subir(t, { resposta = () => 'Oi, Ana! Quero acertar o formato.', 
   const marcas = () => JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes;
   return { raiz, envios, claude, registros, post, get, marcas, existentes };
 }
+
+test('semFormatoDoPainel desfaz comFormatoDoPainel; texto sem a instrução volta como veio', () => {
+  for (const t of ['oi', '', 'duas\nlinhas\n\ncom parágrafo', 'cito [Mensagem do dono]\nno meio', '[Instrução do painel, não é do dono] escrito à mão'])
+    assert.equal(semFormatoDoPainel(comFormatoDoPainel(t)), t, JSON.stringify(t));
+  for (const t of ['oi', '[Instrução do painel, não é do dono] escrito à mão', '[Instrução do painel, não é do dono]\nsem a marca do dono', undefined, null])
+    assert.equal(semFormatoDoPainel(t), t, JSON.stringify(t));
+});
 
 test('/api/agentes diz quem falta se apresentar', async (t) => {
   const s = await subir(t);

@@ -152,6 +152,19 @@ test('sem dono marcado: agente indisponível e aprovar devolve 503', async t => 
  assert.equal((await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA })).status, 503);
 });
 
+test('andamento mostra só o texto do dono; o gateway recebe a instrução do painel junto', async t => {
+ const raiz = await fixture(t);
+ const { criarAgente } = await import('./agente.mjs');
+ const { comFormatoDoPainel } = await import('./apresentacao.mjs');
+ let soltar, recebido;
+ const ag = criarAgente({ raiz, perguntar: (pessoa, texto) => new Promise(ok => { recebido = texto; soltar = () => ok('Feito.'); }), env: {} });
+ const turno = ag.enviar({ texto: comFormatoDoPainel('quanto falta fechar?'), conversa: CONVERSA });
+ for (let i = 0; i < 100 && !soltar; i++) await new Promise(r => setTimeout(r, 10));
+ assert.equal(ag.andamento()[0].texto, 'quanto falta fechar?');
+ assert.match(recebido, /\[Instrução do painel, não é do dono\][\s\S]*\[Mensagem do dono\]\nquanto falta fechar\?$/);
+ soltar(); await turno;
+});
+
 test('andamento leva o modelo e o esforço do turno, para a página recarregada reabrir como estava', async t => {
  const raiz = await fixture(t);
  const { criarAgente } = await import('./agente.mjs');

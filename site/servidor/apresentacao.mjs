@@ -7,10 +7,13 @@ import { executorDe } from '../../ops/rotinas/evento.mjs';
 import { proporCron, pendentes, linhasDoEvento } from '../../ops/empresa/brain.mjs';
 import { descreverHorario, lerCrons, validarHorario } from '../../ops/aprovacao/crons.mjs';
 import { lerBlocos } from '../publico/blocos.mjs';
+import { MARCA_DO_DONO, MARCA_DO_PAINEL, semFormatoDoPainel } from '../publico/formato-do-painel.mjs';
 
 // O formato dos blocos só o painel entende (Telegram e WhatsApp mostrariam o JSON cru): vai só nas rotas do painel, junto da
 // mensagem daquela vez, em conversa de agente. O que o painel grava como mensagem do dono continua sendo só o texto dele.
-export const comFormatoDoPainel = (texto) => `[Instrução do painel, não é do dono]\n${FORMATO_DA_FALA}\n\n[Mensagem do dono]\n${texto}`;
+// semFormatoDoPainel desfaz: o que vira fala do dono (andamento, título, bolha) passa por ela.
+export const comFormatoDoPainel = (texto) => `${MARCA_DO_PAINEL}\n${FORMATO_DA_FALA}\n\n${MARCA_DO_DONO}\n${texto}`;
+export { semFormatoDoPainel };
 
 export function pedidoDeApresentacao(raiz, pessoa, id) {
   const a = lerAgentes(raiz)[id];
