@@ -516,7 +516,7 @@ async function atualizarEstadoClaudeCode() {
 }
 // Modelo guardado na conversa, se ainda for oferecido; senão o padrão.
 // Conversa gravada no antigo "Claude Code (DeepSeek)": num agente sem esteira ele reabre como DeepSeek, que agora roda no gateway.
-const modeloGravado = ref => ref === CLAUDE_CODE_DEEPSEEK && !comEsteira() ? padraoModelo.modelo : ref;
+const modeloGravado = ref => ref === CLAUDE_CODE_DEEPSEEK && !comEsteira() && agenteFixo?.tipo !== 'prospeccao' ? padraoModelo.modelo : ref;
 function usarModelo(modelo, esforco) {
   // Agente com esteira: o do card, o do Novo pedido ou o Claude Code (escolherNaEsteira). Os outros agentes seguem a regra da
   // Revy: o da conversa, ou o padrão.
@@ -1470,7 +1470,8 @@ async function abrir() {
     estadoClaudeCode = dados.claudeCode ?? null; modelos = Array.isArray(dados.modelos) ? dados.modelos : []; padraoModelo = dados.padrao ?? padraoModelo;
     // Agente de Prospecção só roda no Claude Code (servidor: motorDoAgente): o seletor oferece só DeepSeek e Claude dele, DeepSeek por padrão.
     if (agenteFixo?.tipo === 'prospeccao') {
-      const doClaudeCode = modelos.filter(m => ehClaudeCode(m.ref));
+      // O seletor comum não traz o DeepSeek do Claude Code (lá DeepSeek roda no gateway): o servidor o manda à parte.
+      const doClaudeCode = [...(dados.deepseekDoClaudeCode ? [dados.deepseekDoClaudeCode] : []), ...modelos.filter(m => ehClaudeCode(m.ref))];
       if (doClaudeCode.length) { modelos = doClaudeCode; padraoModelo = { ...padraoModelo, modelo: (doClaudeCode.find(m => m.ref === CLAUDE_CODE_DEEPSEEK) ?? doClaudeCode[0]).ref, esforco: null }; }
     }
     usarModelo(null, null); pintarAgente();
