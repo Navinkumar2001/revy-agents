@@ -16,7 +16,7 @@ export const PROSPECCAO_PADRAO = congelar({
     horario: { inicio: 9, fim: 18, dias: [1, 2, 3, 4, 5] },
   },
   cobranca: { escada: [997, 847, 767, 693], mensalidade: 69, entradaPct: 50 },
-  dias: { lembrete: 3, apagarPrevia: 30 },
+  dias: { lembrete: 1, apagarPrevia: 30 },
   ensaio: { abertura: true, lembrete: true, "follow-up": true, segunda: true, previa: true, resposta: true, pix: true },
   respostasLigadas: true,
 });

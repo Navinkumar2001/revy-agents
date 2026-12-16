@@ -18,6 +18,7 @@ test("o padrão é congelado e traz os números combinados", () => {
   assert.deepEqual(PROSPECCAO_PADRAO.cobranca.escada, [997, 847, 767, 693]);
   assert.equal(PROSPECCAO_PADRAO.modelo, "claude-code-deepseek");
   assert.equal(PROSPECCAO_PADRAO.respostasLigadas, true);
+  assert.equal(PROSPECCAO_PADRAO.dias.lembrete, 1);
 });
 
 test("recusa chave desconhecida, escada que sobe e intervalo invertido", () => {
