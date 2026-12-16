@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { cancelarDoLead, enfileirar, marcarEnvio, proximoNaFila } from "./envios.mjs";
 import { inserirLead } from "./leads.mjs";
+import { salvarNicho } from "./nichos.mjs";
 import { criarPendencia, listarPendencias } from "./pendencias.mjs";
 
 let n = 0;
@@ -49,6 +50,27 @@ test("soRespostas não deixa abertura sair; segunda entra; a espera segura o env
   assert.equal(await proximoNaFila(b, "vendas", { soRespostas: true }), null);
   const s = await enfileirar(b, { ...base, lead: await lead(b), tipo: "segunda" });
   assert.equal((await proximoNaFila(b, "vendas", { soRespostas: true })).id, s);
+});
+
+test("nicho pausado segura o frio na fila sem apagar; resposta e segunda passam; reativar solta o frio", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  const nicho = { slug: "pet", nome: "Pet", canal: "whatsapp", buscas: ["pet shop"], cidades: [{ nome: "Canoas", lat: -29.9, lon: -51.1 }], entra: ["pet"], corta: [] };
+  await salvarNicho(b, { agente: "vendas", nicho, estado: "pausado" });
+  const l = await lead(b);
+  await b.consultar("update prospeccao_leads set nicho = 'pet' where id = $1", [l]);
+  const frios = [];
+  for (const tipo of ["abertura", "lembrete", "follow-up"]) frios.push(await enfileirar(b, { ...base, lead: l, tipo }));
+  assert.equal(await proximoNaFila(b, "vendas"), null);
+  const r = await enfileirar(b, { ...base, lead: l, tipo: "resposta" });
+  assert.equal((await proximoNaFila(b, "vendas")).id, r);
+  await marcarEnvio(b, r, { estado: "enviado" });
+  const s = await enfileirar(b, { ...base, lead: l, tipo: "segunda" });
+  assert.equal((await proximoNaFila(b, "vendas")).id, s);
+  await marcarEnvio(b, s, { estado: "enviado" });
+  assert.equal(await proximoNaFila(b, "vendas"), null);
+  for (const id of frios) assert.equal(await estado(b, id), "na-fila");
+  await salvarNicho(b, { agente: "vendas", nicho, estado: "ativo" });
+  assert.equal((await proximoNaFila(b, "vendas")).id, frios[0]);
 });
 
 test("dois pedidos juntos do mesmo lead e tipo: um passa e o outro leva 409 (índice único)", { skip: semBanco }, async (t) => {

@@ -22,7 +22,7 @@ import { cancelarDoLead, marcarEnvio, proximoNaFila } from "./envios.mjs";
 import { esperarDono, falha, registrar } from "./etapas.mjs";
 import { lerLead, mudarLead } from "./leads.mjs";
 import { render } from "./modelos.mjs";
-import { lerListas, lerNicho } from "./nichos.mjs";
+import { lerListas, lerNicho, nichosParados } from "./nichos.mjs";
 import { criarPendencia } from "./pendencias.mjs";
 import { dataLocal } from "./regras.mjs";
 import { lerTexto } from "./textos.mjs";
@@ -217,6 +217,8 @@ export function criarDespacho({
       const devolver = (ate) => marcarEnvio(banco, envio.id, { estado: "na-fila", ate }).then(() => "espera");
       if (!cfg || destino({ liberado, controle: controleAgora, ensaio: cfg.ensaio, envio: { tipo: envio.tipo, aprovado: envio.aprovado }, lead: atual, agora: agoraData() }) === "ensaio") return await devolver(null);
       if (controleAgora.pausado && FRIOS.includes(envio.tipo)) return await devolver(new Date(agora() + ESPERA_SEM_CONEXAO_MS));
+      // O dono pode ter pausado o nicho desde o tique: o frio volta para a fila, parado até o nicho voltar.
+      if (FRIOS.includes(envio.tipo) && atual.nicho && (await nichosParados(banco, agente)).has(atual.nicho)) return await devolver(null);
       guardaDe(agente)?.esquecerLeads?.();
       // "digitando…" nos últimos segundos da espera; falhar aqui não segura a resposta.
       const digitando = digitarMs > 0 && typeof sessao.digitando === "function";

@@ -342,6 +342,31 @@ test("N6: enfileirar_devidos follow-up só de viu-exemplo devido", comBanco, asy
   assert.deepEqual((await nasFilas(banco)).map((e) => [Number(e.lead), e.tipo, e.modelo]), [[devido, "follow-up", "follow-up"]]);
 });
 
+test("nicho pausado: sem abertura (nicho-pausado), sem lembrete nem follow-up; a fila e o estado mostram; lead de nicho ativo segue", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = raizDeAgente(t);
+  await salvarNicho(banco, { agente: "vendas", nicho: { ...NICHO, link: "https://exemplo.example/site" }, estado: "ativo" });
+  await salvarNicho(banco, { agente: "vendas", nicho: { ...NICHO, slug: "vidracaria", nome: "Vidraçaria", link: "https://exemplo.example/site" }, estado: "pausado" });
+  const f = tools(banco, { raiz, acordar: async () => {} });
+  const ativo = await lead(banco, { nome: "Ativa" });
+  const pausado = await lead(banco, { nicho: "vidracaria", nome: "Pausada" });
+  const r = await f.executar(dono, "enfileirar_aberturas", { leads: [{ id: ativo }, { id: pausado }] });
+  assert.equal(r.enfileiradas, 1);
+  assert.deepEqual(r.recusadas, [{ id: pausado, motivo: "nicho-pausado" }]);
+  const fila = await f.executar(dono, "fila", {});
+  assert.deepEqual([fila.total, fila.deNichoPausado, fila.leads.map((l) => l.id)], [1, 1, [ativo]]);
+  await banco.consultar("delete from prospeccao_envios");
+  const lembreteAtivo = await lead(banco, { etapa: "abordada", abordadaEm: diasAtras(3), nome: "L ativa" });
+  await lead(banco, { etapa: "abordada", abordadaEm: diasAtras(3), nicho: "vidracaria", nome: "L pausada" });
+  const followAtivo = await lead(banco, { etapa: "viu-exemplo", exemploEm: diasAtras(3), abordadaEm: diasAtras(4), nome: "F ativa" });
+  await lead(banco, { etapa: "viu-exemplo", exemploEm: diasAtras(3), abordadaEm: diasAtras(4), nicho: "vidracaria", nome: "F pausada" });
+  const e = await f.executar(dono, "estado", {});
+  assert.deepEqual([e.devidos, e.nichosPausados], [{ lembrete: 1, followUp: 1 }, ["vidracaria"]]);
+  assert.deepEqual(await f.executar(dono, "enfileirar_devidos", { tipo: "lembrete" }), { enfileiradas: 1, recusadas: [] });
+  assert.deepEqual(await f.executar(dono, "enfileirar_devidos", { tipo: "follow-up" }), { enfileiradas: 1, recusadas: [] });
+  assert.deepEqual((await nasFilas(banco)).map((x) => Number(x.lead)), [lembreteAtivo, followAtivo]);
+});
+
 test("N6: assumir e devolver mexem só no lead do agente; pausar e retomar gravam o controle", comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const f = tools(banco);
