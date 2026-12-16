@@ -91,7 +91,9 @@
 .aviso p{margin:2px 0 0;font-size:15px;line-height:1.5;color:var(--ink);overflow-wrap:anywhere}
 .aviso .acoes{margin-top:12px;gap:6px}
 .aviso .acao{min-height:44px}
+.aviso .acoes [hidden]{display:none}
 .aviso .erro{display:block;margin-top:8px;font-size:13px;font-weight:650;color:var(--red)}
+.aviso .pedido-resumo{display:block;margin-top:2px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 .card-esperando{color:inherit;text-decoration:none;transition:background .15s}
 .card-esperando:hover{--pede:color-mix(in srgb,var(--warn) 15%,var(--surface))}
 .card-esperando:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}

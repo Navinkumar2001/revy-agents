@@ -133,7 +133,7 @@ test('aside: pedido pendente com Aceitar/Recusar/Abrir conversa, .eq-cracha na l
   assert.match(await p.locator('#espera').textContent(), /Nada esperando por você/);
 });
 
-test('aside: pedido de review mostra Enviar, Aprovar, Pedir mudanças e Descartar, com o texto do aviso nas linhas e tudo como texto; Enviar decide aceitar', { skip: !CHROME, timeout: 60000 }, async t => {
+test('aside: pedido de review mostra só a PR, quantos comentários e "Ver review"; as decisões ficam escondidas na linha, sem Abrir conversa; tudo como texto', { skip: !CHROME, timeout: 60000 }, async t => {
   const decididos = [];
   const comentario = '<img src=x onerror="window.__xss=1"> Missing null check.';
   const pedido = { id: 'rev1', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana'], ['Comentários', '1'], ['src/a.ts:12', comentario]], criado: Date.now() - 60000, expira: Date.now() + 7 * 864e5 };
@@ -145,11 +145,14 @@ test('aside: pedido de review mostra Enviar, Aprovar, Pedir mudanças e Descarta
   const linha = p.locator('#espera .aviso');
   await linha.waitFor();
   assert.equal(await linha.locator('p').textContent(), 'Enviar o review da #530');
-  assert.deepEqual(await linha.locator('.pedido-linhas').evaluate(dl => [...dl.children].map(x => x.textContent)), ['PR', '#530 de ana', 'Comentários', '1', 'src/a.ts:12', comentario]);
+  assert.equal(await linha.locator('.pedido-resumo').textContent(), '#530 de ana, 1 comentário no código');
+  assert.equal(await linha.locator('.pedido-linhas').count(), 0);
+  assert.equal(await linha.getByText('Abrir conversa').count(), 0);
+  assert.deepEqual(await linha.locator('.acoes button:visible').allTextContents(), ['Ver review']);
   assert.equal(await linha.locator('.q img').count(), 0);
   assert.equal(await p.evaluate(() => window.__xss), undefined);
-  assert.deepEqual(await linha.locator('.acoes button').allTextContents(), ['Enviar', 'Aprovar', 'Pedir mudanças', 'Descartar']);
-  await linha.locator('button[data-d=aceitar]:not([data-e])').click();
+  await linha.getByRole('button', { name: 'Ver review' }).click();
+  await p.locator('dialog[open]').getByRole('button', { name: 'Enviar', exact: true }).click();
   await p.waitForFunction(() => !document.querySelector('#espera .aviso'));
   assert.deepEqual(decididos, [{ id: 'rev1', decisao: 'aceitar' }]);
 });
@@ -166,7 +169,7 @@ test('aside: "Ver review" abre o pop-up com o corpo e os comentários como texto
   } });
   const linha = p.locator('#espera .aviso');
   await linha.waitFor();
-  assert.deepEqual(await linha.locator('.acoes button').allTextContents(), ['Enviar', 'Aprovar', 'Pedir mudanças', 'Descartar']);
+  assert.deepEqual(await linha.locator('.acoes button[data-id]').allTextContents(), ['Enviar', 'Aprovar', 'Pedir mudanças', 'Descartar']);
   const ver = linha.getByRole('button', { name: 'Ver review' });
   await ver.click();
   const d = p.locator('dialog.rev-pop[open]');
@@ -212,7 +215,8 @@ test('aside: Aprovar e Pedir mudanças do pedido de review decidem aceitar com o
     } });
     const linha = p.locator('#espera .aviso');
     await linha.waitFor();
-    await linha.getByRole('button', { name: rotulo, exact: true }).click();
+    await linha.getByRole('button', { name: 'Ver review' }).click();
+    await p.locator('dialog[open]').getByRole('button', { name: rotulo, exact: true }).click();
     await p.waitForFunction(() => !document.querySelector('#espera .aviso'));
     assert.deepEqual(decididos, [{ id: 'rev1', decisao: 'aceitar', evento }]);
   }
