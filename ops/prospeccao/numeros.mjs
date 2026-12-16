@@ -1,5 +1,5 @@
-// Os números da prospecção por nicho, para o dono decidir onde focar: abordados, quem respondeu (pessoa x resposta
-// automática), até onde cada lead chegou, perdas, tempo até a 1ª resposta e envios. Só lê. Sai só número e rótulo fixo:
+// Os números da prospecção por nicho, para o dono decidir onde focar: abordados, quem respondeu e quem conversou de
+// verdade, até onde cada lead chegou, perdas, tempo até a 1ª resposta e envios. Só lê. Sai só número e rótulo fixo:
 // nada de nome, telefone ou texto de mensagem.
 //
 // "Chegou à etapa" é "chegou alguma vez". O histórico de etapas (prospeccao_eventos, tipo 'etapa') só existe desde
@@ -7,8 +7,13 @@
 // - abordado: abordada_em, etapa atual depois da fila, envio que saiu ou mensagem dela (perdido sem nada disso não conta);
 // - respondeu: resposta_de, ultima_dela_em, mensagem dela depois da abertura, print enviado (a 2ª mensagem só sai
 //   depois de resposta dela) ou etapa de conversa (respondeu, viu-exemplo, negociando, call, cliente);
-// - pessoa x automática: resposta_de; sem ela, etapa de conversa marcada pelo agente conta como pessoa; quem chegou a
-//   negociando ou além conta como pessoa mesmo marcado automática; o resto fica "naoClassificada" (fora da taxa);
+// - conversou (a taxa): quase toda empresa tem resposta automática no WhatsApp, e ela dispara uma vez, na 1ª mensagem.
+//   Conversou quem escreveu depois da nossa segunda mensagem (a 1ª nossa depois da 1ª dela: resposta, segunda, prévia
+//   ou follow-up; abertura e lembrete não contam). As mensagens dela a até 60 s uma da outra são uma rajada só, e a 1ª
+//   rajada nunca conta como "depois". Também conversou: resposta_de 'gente' (o agente julgou), quem chegou a negociando
+//   ou além e quem foi passado ao dono. resposta_de 'automatica' só conversou se escreveu depois da nossa segunda.
+//   Quem respondeu e não conversou: "automaticas" se marcada automática, senão "soUmaVez" (inclui lead antigo sem
+//   histórico de mensagens, que não dá para provar);
 // - viu-print: print_em ou a etapa; viu-exemplo: exemplo_em, prévia enviada, follow-up (só sai para viu-exemplo) ou a etapa;
 // - negociando: a etapa negociando ou uma depois dela (call, entrada-paga, entregue); fechados: entrada-paga ou entregue;
 // - passados ao dono: aguardando_dono agora ou um aviso 'esperando' do lead;
@@ -22,7 +27,7 @@ const NEGOCIANDO_OU_ALEM = ["negociando", "call", "entrada-paga", "entregue"];
 const FECHADO = ["entrada-paga", "entregue"];
 const MOTIVOS_DA_PASSAGEM = ["fechar", "proposta", "call", "pagamento", "duvida", "irritado"];
 const MAX_CHAVES = 12;
-export const NOTA = "Etapas anteriores a 16/12 inferidas das marcas de hora do lead; taxas em % dos abordados; só respostas de pessoa entram na taxa.";
+export const NOTA = "Etapas anteriores a 16/12 inferidas das marcas de hora do lead; taxas em % dos abordados. A taxa conta só quem conversou (escreveu depois da nossa segunda mensagem); resposta automática e quem só respondeu uma vez ficam fora. taxaQualquerResposta conta toda resposta.";
 
 /** "tudo" | "7d" | "30d" | "AAAA-MM-DD" → Date ou null (tudo). */
 export function lerDesde(desde, agora) {
@@ -48,9 +53,26 @@ const rotulo = (v) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ").
 const topo = (mapa, n = 3) => [...mapa].sort((a, b) => b[1] - a[1]).slice(0, n).map(([motivo, vezes]) => ({ motivo, vezes }));
 const somar = (mapa, chave) => mapa.set(chave, (mapa.get(chave) ?? 0) + 1);
 const ms = (d) => (d == null ? null : new Date(d).getTime());
+const RAJADA_MS = 60 * 1000;
+const NOSSA_SEGUNDA = ["resposta", "segunda", "previa", "follow-up"];
+
+/** Ela escreveu depois da nossa segunda mensagem? dela/nossas: ts em ms, depois da abertura. */
+export function escreveuDepoisDaSegunda(dela, nossas) {
+  if (!dela.length) return false;
+  const ts = [...dela].sort((a, b) => a - b);
+  let fimRajada = ts[0];
+  for (const t of ts.slice(1)) {
+    if (t - fimRajada > RAJADA_MS) break;
+    fimRajada = t;
+  }
+  const segunda = nossas.filter((t) => t > ts[0]).sort((a, b) => a - b)[0];
+  if (segunda == null) return false;
+  const corte = Math.max(segunda, fimRajada);
+  return ts.some((t) => t > corte);
+}
 
 /** O que um lead viveu, inferido (ver o topo do arquivo). */
-function percurso(l, { eventos, primeira, passou, enviosDoLead }) {
+function percurso(l, { eventos, primeira, passou, enviosDoLead, dela = [], nossas = [] }) {
   const foi = (etapas) => etapas.includes(l.etapa) || etapas.some((e) => eventos?.has(e));
   const tipos = enviosDoLead ?? new Set();
   // Lead antigo perdido sem abordada_em, mas com mensagem dela ou envio que saiu, foi abordado.
@@ -60,26 +82,28 @@ function percurso(l, { eventos, primeira, passou, enviosDoLead }) {
   const negociando = foi(NEGOCIANDO_OU_ALEM);
   const viuPrint = l.print_em != null || foi(["viu-print"]) || tipos.has("segunda");
   const respondeu = abordado && (l.resposta_de != null || l.ultima_dela_em != null || primeira != null || viuPrint || conversa);
+  const passouAoDono = l.aguardando_dono != null || passou;
   let quem = null;
   if (respondeu) {
-    if (negociando || l.resposta_de === "gente") quem = "pessoa";
-    else if (l.resposta_de === "automatica") quem = "automatica";
-    else quem = conversa ? "pessoa" : "naoClassificada";
+    if (negociando || passouAoDono || l.resposta_de === "gente" || escreveuDepoisDaSegunda(dela, nossas)) quem = "conversaram";
+    else if (l.resposta_de === "automatica") quem = "automaticas";
+    else quem = "soUmaVez";
   }
   return {
     abordado, respondeu, quem, viuPrint,
     viuExemplo: l.exemplo_em != null || l.previa_enviada != null || l.follow_up_em != null || foi(["viu-exemplo"]) || tipos.has("follow-up"),
     negociando, call: foi(["call", ...FECHADO]), fechado: foi(FECHADO),
-    passou: l.aguardando_dono != null || passou,
+    passou: passouAoDono,
     lembrete: l.lembrete_em != null || tipos.has("lembrete"),
     perdido: l.etapa === "perdido",
-    minutos: quem === "pessoa" && primeira != null && l.abordada_em != null ? (primeira - ms(l.abordada_em)) / 60000 : null,
+    minutos: quem === "conversaram" && primeira != null && l.abordada_em != null ? (primeira - ms(l.abordada_em)) / 60000 : null,
   };
 }
 
 function blocoVazio() {
   return {
-    aindaNaFila: 0, abordados: 0, responderam: { pessoa: 0, automatica: 0, naoClassificada: 0 }, taxaResposta: null,
+    aindaNaFila: 0, abordados: 0,
+    respostas: { qualquer: 0, automaticas: 0, soUmaVez: 0, conversaram: 0 }, taxaResposta: null, taxaQualquerResposta: null,
     semResposta: 0, viuPrint: 0, viuExemplo: 0, negociando: 0, call: 0, passadosAoDono: 0, fechados: 0,
     perdidos: 0, descartadosNaFila: 0, medianaPrimeiraRespostaMin: null,
     envios: { enviados: {}, recusados: 0, naFila: 0 },
@@ -96,7 +120,7 @@ function contarLead(b, l, p, desde) {
   }
   if (!naJanela) return;
   b.abordados++;
-  if (p.respondeu) b.responderam[p.quem]++;
+  if (p.respondeu) { b.respostas.qualquer++; b.respostas[p.quem]++; }
   else if (p.lembrete) b.semResposta++;
   for (const k of ["viuPrint", "viuExemplo", "negociando", "call"]) if (p[k]) b[k]++;
   if (p.fechado) b.fechados++;
@@ -118,7 +142,8 @@ function contarEnvio(b, e, desde) {
 
 function fechar(b) {
   const { _minutos, _perdas, _passagens, _recusas, ...fora } = b;
-  fora.taxaResposta = pct(b.responderam.pessoa, b.abordados);
+  fora.taxaResposta = pct(b.respostas.conversaram, b.abordados);
+  fora.taxaQualquerResposta = pct(b.respostas.qualquer, b.abordados);
   fora.medianaPrimeiraRespostaMin = mediana(_minutos);
   fora.passadosAoDono = { total: b.passadosAoDono, motivos: topo(_passagens) };
   fora.perdidos = { total: b.perdidos, motivos: topo(_perdas) };
@@ -140,13 +165,15 @@ export async function numerosDoAgente(banco, { agente, nicho, desde: desdeTexto,
       `select id, nicho, cidade, grupo, etapa, resposta_de, abordada_em, lembrete_em, follow_up_em, exemplo_em, print_em,
               ultima_dela_em, aguardando_dono, motivo_perda, previa->>'enviadaEm' as previa_enviada, criado
        from prospeccao_leads where agente = $1 and ($2::text is null or nicho = $2)`, [agente, soNicho]),
-    // A 1ª mensagem dela depois da abertura (ts em ms).
+    // As mensagens depois da abertura (ts em ms), sem texto. As nossas que saíram como abertura ou lembrete não contam
+    // como "nossa segunda".
     banco.consultar(
-      `select c.lead, min(m.ts) as primeira from prospeccao_mensagens m
+      `select c.lead, m.de_mim, m.ts from prospeccao_mensagens m
        join prospeccao_conversas c on c.id = m.conversa join prospeccao_leads l on l.id = c.lead
-       where l.agente = $1 and ($2::text is null or l.nicho = $2) and not m.de_mim
+       where l.agente = $1 and ($2::text is null or l.nicho = $2)
          and (l.abordada_em is null or m.ts > extract(epoch from l.abordada_em) * 1000)
-       group by c.lead`, [agente, soNicho]),
+         and not (m.de_mim and exists (select 1 from prospeccao_envios e
+                  where e.lead = c.lead and e.msg_id = m.msg_id and e.tipo in ('abertura', 'lembrete')))`, [agente, soNicho]),
     banco.consultar(
       "select lead, array_agg(distinct dados->>'para') as para from prospeccao_eventos where agente = $1 and tipo = 'etapa' and lead is not null group by lead",
       [agente]),
@@ -159,7 +186,10 @@ export async function numerosDoAgente(banco, { agente, nicho, desde: desdeTexto,
     listarNichos(banco, agente),
   ]);
 
-  const primeiraDe = new Map(mensagens.rows.map((r) => [Number(r.lead), Number(r.primeira)]));
+  const delaDe = new Map();
+  const nossasDe = new Map();
+  const empilhar = (mapa, id, t) => { if (!mapa.has(id)) mapa.set(id, []); mapa.get(id).push(t); };
+  for (const r of mensagens.rows) empilhar(r.de_mim ? nossasDe : delaDe, Number(r.lead), Number(r.ts));
   const eventosDe = new Map(eventos.rows.map((r) => [Number(r.lead), new Set(r.para)]));
   const passouDe = new Set(avisos.rows.map((r) => Number(r.lead)));
   const tiposDe = new Map();
@@ -168,6 +198,7 @@ export async function numerosDoAgente(banco, { agente, nicho, desde: desdeTexto,
     const id = Number(e.lead);
     if (!tiposDe.has(id)) tiposDe.set(id, new Set());
     tiposDe.get(id).add(e.tipo);
+    if (NOSSA_SEGUNDA.includes(e.tipo) && e.quando != null) empilhar(nossasDe, id, ms(e.quando));
   }
 
   const estadoDe = new Map(nichos.map((n) => [n.slug, n.estado]));
@@ -189,7 +220,9 @@ export async function numerosDoAgente(banco, { agente, nicho, desde: desdeTexto,
 
   for (const l of leads.rows) {
     const id = Number(l.id);
-    const p = percurso(l, { eventos: eventosDe.get(id), primeira: primeiraDe.get(id) ?? null, passou: passouDe.has(id), enviosDoLead: tiposDe.get(id) });
+    const dela = delaDe.get(id) ?? [];
+    const primeira = dela.length ? Math.min(...dela) : null;
+    const p = percurso(l, { eventos: eventosDe.get(id), primeira, passou: passouDe.has(id), enviosDoLead: tiposDe.get(id), dela, nossas: nossasDe.get(id) ?? [] });
     const alvo = doNicho(l.nicho);
     contarLead(alvo.geral, l, p, desde);
     const parte = parteDe(alvo, l);
