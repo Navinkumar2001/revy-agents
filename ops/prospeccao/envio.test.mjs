@@ -39,6 +39,8 @@ test("destino liberado: interruptor, ensaio do tipo e aprovação; importado esp
   assert.equal(destino({ ...base, lead: velho, envio: { tipo: "lembrete", aprovado: true } }), "ensaio");
   assert.equal(destino({ ...base, lead: velho, envio: { tipo: "abertura", aprovado: true } }), "enviar");
   assert.equal(destino({ ...base, lead: velho, agora: new Date("2026-10-29T00:00:00Z"), envio: { tipo: "follow-up" } }), "enviar");
+  // sem data de ligação não há como medir os 7 dias: importado fica em ensaio
+  assert.equal(destino({ ...base, controle: { envioLigado: true, envioLigadoEm: null }, lead: velho, envio: { tipo: "follow-up", aprovado: true } }), "ensaio");
 });
 
 test("ligarEnvio sem liberação dá 409 e não muda o controle", () => {
@@ -100,6 +102,9 @@ test("lembrete: um só, de abordada, nunca no Instagram, e só depois de dias.le
   assert.equal(codigo(() => pedir(el("lembrete"), abordada, { canal: "instagram" })), "etapa");
   assert.equal(codigo(() => pedir(el("lembrete"), { ...abordada, abordadaEm: "2026-10-21T12:00:00Z" })), "cedo");
   assert.equal(codigo(() => pedir(el("lembrete"), abordada, { dias: { lembrete: 3 } })), "cedo");
+  // quem respondeu ao passo 1 não recebe o passo 2 como lembrete
+  assert.equal(codigo(() => pedir(el("lembrete"), { ...abordada, ultimaDelaEm: "2026-10-20T15:00:00Z" })), "etapa");
+  assert.equal(pedir(el("lembrete"), { ...abordada, ultimaDelaEm: "2026-10-20T13:00:00Z" }).ok, true);
   // o horário segura o de sexta até segunda
   const sexta = pedir(el("lembrete"), { ...abordada, abordadaEm: "2026-10-22T14:00:00Z" }, { agora: new Date("2026-10-24T15:00:00Z") });
   assert.equal(sexta.espera, "horario");
@@ -109,21 +114,25 @@ test("lembrete: um só, de abordada, nunca no Instagram, e só depois de dias.le
 test("resposta e segunda passam fora do horário, acima do teto e dentro do intervalo, e não contam no teto", () => {
   const noite = new Date("2026-10-21T23:00:00Z");
   const cheio = Array.from({ length: 30 }, () => ({ data: "2026-10-21", tipo: "abertura", em: noite.toISOString() }));
-  const l = lead({ etapa: "respondeu", print: { arquivo: "x.png" } });
+  const l = lead({ etapa: "respondeu", abordadaEm: "2026-10-20T14:00:00Z", ultimaDelaEm: "2026-10-21T14:00:00Z", print: { arquivo: "x.png" } });
   const extra = { agora: noite, envios: cheio, ultimoFrioEm: noite.toISOString() };
-  assert.deepEqual(pedir(el("resposta", "Tá aqui"), l, extra), { ok: true, esperarMin: 0 });
+  assert.deepEqual(pedir(el("resposta", "Tá aqui", { ateMensagem: 1 }), l, extra), { ok: true, esperarMin: 0 });
   assert.deepEqual(pedir(el("segunda", "Sou desenvolvedor"), l, extra), { ok: true, esperarMin: 0 });
-  assert.equal(codigo(() => pedir(el("segunda"), lead({ etapa: "respondeu" }), extra)), "etapa");
-  assert.equal(codigo(() => pedir(el("segunda"), lead({ etapa: "negociando", print: { arquivo: "x.png" } }), extra)), "etapa");
-  assert.equal(pedir(el("segunda"), lead({ etapa: "abordada", print: { arquivo: "x.png" } }), extra).ok, true);
+  assert.equal(codigo(() => pedir(el("segunda"), lead({ ...l, print: null }), extra)), "etapa");
+  assert.equal(pedir(el("segunda"), lead({ ...l, print: null }), { ...extra, temLink: true }).ok, true);
+  assert.equal(codigo(() => pedir(el("segunda"), lead({ ...l, etapa: "negociando" }), extra)), "etapa");
+  assert.equal(pedir(el("segunda"), lead({ ...l, etapa: "abordada" }), extra).ok, true);
+  // só para quem respondeu depois da abertura
+  assert.equal(codigo(() => pedir(el("segunda"), lead({ ...l, ultimaDelaEm: null }), extra)), "etapa");
+  assert.equal(codigo(() => pedir(el("segunda"), lead({ ...l, etapa: "abordada", ultimaDelaEm: "2026-10-20T13:00:00Z" }), extra)), "etapa");
   // a conversa pendente e a última mensagem nossa recente não seguram resposta nem segunda
   const conversa = { pendente: true, ultimaNossa: { ts: noite.getTime() - 1000, papel: "abertura", rodada: 1 } };
-  assert.equal(pedir(el("resposta", "ok", { rodada: 2 }), l, { ...extra, conversa }).ok, true);
+  assert.equal(pedir(el("resposta", "ok", { rodada: 2, ateMensagem: 1 }), l, { ...extra, conversa }).ok, true);
 });
 
 test("perdido, assumida e prévia recusam; segunda e resposta também", () => {
-  assert.equal(codigo(() => pedir(el("resposta"), lead({ etapa: "perdido" }))), "etapa");
-  assert.equal(codigo(() => pedir(el("resposta"), lead({ etapa: "respondeu", assumida: true }))), "assumida");
+  assert.equal(codigo(() => pedir(el("resposta", "oi", { ateMensagem: 1 }), lead({ etapa: "perdido" }))), "etapa");
+  assert.equal(codigo(() => pedir(el("resposta", "oi", { ateMensagem: 1 }), lead({ etapa: "respondeu", assumida: true }))), "assumida");
   assert.equal(codigo(() => pedir(el("abertura"), lead({ assumida: true }))), "assumida");
   assert.equal(codigo(() => pedir(el("previa", "oi"), lead({ etapa: "respondeu" }))), "etapa");
 });
@@ -132,12 +141,13 @@ test("lead esperando o dono não recebe lembrete, follow-up nem segunda; respost
   const esp = lead({ etapa: "respondeu", aguardandoDono: { tipo: "duvida", desde: LINK_TERCA }, print: { arquivo: "x.png" } });
   for (const tipo of ["lembrete", "follow-up", "segunda", "abertura"]) assert.equal(codigo(() => pedir(el(tipo), esp)), "aguardando-dono", tipo);
   assert.equal(codigo(() => pedir(el("resposta"), esp)), "aguardando-dono");
-  assert.equal(pedir(el("resposta", "ok", { aprovado: true }), esp).ok, true);
+  assert.equal(pedir(el("resposta", "ok", { aprovado: true, ateMensagem: 1 }), esp).ok, true);
 });
 
 test("resposta recusada quando ela escreveu depois de ateMensagem; a 3ª seguida passa", () => {
   const l = lead({ etapa: "respondeu" });
   const e = el("resposta", "Oi", { ateMensagem: 1000 });
+  assert.equal(codigo(() => pedir(el("resposta", "Oi"), l, { conversa: { ultimaDelaTs: 1000 } })), "entrada-invalida");
   assert.equal(pedir(e, l, { conversa: { ultimaDelaTs: 1000 } }).ok, true);
   assert.equal(codigo(() => pedir(e, l, { conversa: { ultimaDelaTs: 2000 } })), "ela-escreveu");
   assert.equal(codigo(() => pedir(e, l, { conversa: { ultimaDelaTs: 2000, recusasSeguidas: 1 } })), "ela-escreveu");

@@ -211,11 +211,15 @@ function checarPrevia(lead) {
   if (!lead.previa?.publicadaEm || lead.previa.enviadaEm) throw falha("etapa", "link da prévia só depois de publicada e uma vez só");
 }
 
-// A 2ª com o print: só com print gerado e para quem respondeu ou foi abordada.
-function checarSegunda(lead) {
-  if (!lead.print) throw falha("etapa", "sem print");
+// A 2ª (passo 2 da abertura) é para quem respondeu ao passo 1: precisa de mensagem dela depois da abertura, e de
+// print gerado ou de link no nicho (`temLink`) para ter o que mostrar.
+export function checarSegunda(lead, { temLink = false } = {}) {
+  if (!lead.print && !temLink) throw falha("etapa", "sem print e sem link do nicho");
   if (lead.etapa !== "respondeu" && lead.etapa !== "abordada") {
     throw falha("etapa", `segunda só sai de respondeu ou abordada (está em ${lead.etapa})`);
+  }
+  if (lead.ultimaDelaEm == null || new Date(lead.ultimaDelaEm) <= new Date(lead.abordadaEm ?? 0)) {
+    throw falha("etapa", "segunda só para quem respondeu ao passo 1");
   }
 }
 
@@ -224,7 +228,7 @@ function checarSegunda(lead) {
  * no teto). Recusa abertura fora de `fila`, segundo lembrete, follow-up fora da regra e qualquer envio
  * para `perdido`.
  */
-export function registrar(lead, tipo, texto, agora) {
+export function registrar(lead, tipo, texto, agora, { temLink = false } = {}) {
   if (!TIPOS_ENVIO.includes(tipo)) throw falha("entrada-invalida", `tipo ${tipo}: use ${TIPOS_ENVIO.join("|")}`);
   const t = exigirTexto(texto, "texto");
   if (lead.etapa === "perdido") throw falha("etapa", "conversa perdida não recebe mais nada");
@@ -234,7 +238,7 @@ export function registrar(lead, tipo, texto, agora) {
   }
   if (tipo === "follow-up") checarFollowUp(lead, agora);
   if (tipo === "previa") checarPrevia(lead);
-  if (tipo === "segunda") checarSegunda(lead);
+  if (tipo === "segunda") checarSegunda(lead, { temLink });
   const quando = agora.toISOString();
   lead.enviadasPelaIA.push(enviadaPelaIA(t));
   if (tipo === "abertura") lead.abordadaEm = quando;
@@ -349,8 +353,8 @@ export function conferir(lead, mensagens, agora) {
   return { assumida: false, pediuParaParar: parar, novasDela, semRegistro };
 }
 
-/** Lembrete devido: 3 dias (ou `dias`) depois da abertura, um só, só no WhatsApp. */
-export function devidoLembrete(lead, agora, { canal, dias = 3 }) {
+/** Lembrete devido: 1 dia (ou `dias`) depois da abertura, um só, só no WhatsApp. */
+export function devidoLembrete(lead, agora, { canal, dias = 1 }) {
   // Quem não aceitou a solicitação de mensagem não recebe uma segunda no Instagram: sem lembrete.
   if (canal === "instagram") return false;
   return (

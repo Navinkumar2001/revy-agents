@@ -3,7 +3,7 @@
 // Quem manda de verdade é o despacho; aqui só se decide se um envio pode sair, se espera ou se vai a ensaio.
 import { erro } from "../comum/util.mjs";
 import { PROSPECCAO_PADRAO } from "./config.mjs";
-import { TIPOS_ENVIO, devidoLembrete, enviosQueContamHoje, falha, motivoSemFollowUp, tetoDoDia } from "./etapas.mjs";
+import { TIPOS_ENVIO, checarSegunda, devidoLembrete, enviosQueContamHoje, falha, motivoSemFollowUp, tetoDoDia } from "./etapas.mjs";
 import { dataLocal, dentroDoHorario } from "./regras.mjs";
 
 /**
@@ -23,14 +23,6 @@ const FRIOS = ["abertura", "lembrete", "follow-up"];
 
 const ms = (d) => (d == null ? null : new Date(d).getTime());
 
-// A 2ª com o print: só com print gerado e para quem respondeu ou foi abordada.
-function checarSegunda(lead) {
-  if (!lead.print) throw falha("etapa", "sem print");
-  if (lead.etapa !== "respondeu" && lead.etapa !== "abordada") {
-    throw falha("etapa", `segunda só sai de respondeu ou abordada (está em ${lead.etapa})`);
-  }
-}
-
 // Follow-up: um só, para quem está em viu-exemplo e não escreveu depois do link, no dia útil seguinte.
 function checarFollowUp(lead, agora) {
   const motivo = motivoSemFollowUp(lead, agora);
@@ -42,6 +34,8 @@ function checarFollowUp(lead, agora) {
 function checarLembrete(lead, agora, canal, dias) {
   if (canal === "instagram") throw falha("etapa", "no Instagram não há lembrete");
   if (lead.etapa !== "abordada" || lead.lembreteEm != null) throw falha("etapa", "lembrete é um só, e só para quem está em abordada");
+  // Quem respondeu ao passo 1 recebe o passo 2 como `segunda`, nunca como lembrete.
+  if (lead.ultimaDelaEm != null && new Date(lead.ultimaDelaEm) > new Date(lead.abordadaEm ?? 0)) throw falha("etapa", "ela respondeu: o passo 2 sai como segunda");
   if (!devidoLembrete(lead, agora, { canal, dias })) throw falha("cedo", "o lembrete ainda não é devido");
 }
 
@@ -67,9 +61,9 @@ function proximaAbertura(agora, horario, diaSeguinte) {
  * `conversa`: `{ pendente, ultimaDelaTs, ultimaNossa: { ts, papel, rodada }|null, recusasSeguidas? }`.
  * `envios`: `[{ data, tipo, em? }]` do agente e canal (só os frios contam no teto e no intervalo).
  * `ritmo`: `PROSPECCAO.ritmo` inteiro (`ritmo[canal]` e `ritmo.horario`). `ultimoFrioEm`: o maior entre `abordadaEm`,
- * `lembreteEm` e `followUpEm` de todos os leads do agente e canal. `dias`: `PROSPECCAO.dias`.
+ * `lembreteEm` e `followUpEm` de todos os leads do agente e canal. `dias`: `PROSPECCAO.dias`. `temLink`: o nicho do lead tem link (a `segunda` sai sem print).
  */
-export function liberar({ envio, lead, conversa = {}, envios = [], ritmo, canal, agora, ultimoFrioEm = null, dias = PROSPECCAO_PADRAO.dias, sortear = Math.random }) {
+export function liberar({ envio, lead, conversa = {}, envios = [], ritmo, canal, agora, ultimoFrioEm = null, temLink = false, dias = PROSPECCAO_PADRAO.dias, sortear = Math.random }) {
   const { tipo } = envio;
   // 1. tipo válido e texto não vazio
   if (!TIPOS_ENVIO.includes(tipo)) throw falha("entrada-invalida", `tipo ${tipo}: use ${TIPOS_ENVIO.join("|")}`);
@@ -83,7 +77,8 @@ export function liberar({ envio, lead, conversa = {}, envios = [], ritmo, canal,
   }
   // 4. resposta: a quem escreveu, sem teto, horário nem intervalo
   if (tipo === "resposta") {
-    const nova = envio.ateMensagem != null && conversa.ultimaDelaTs != null && conversa.ultimaDelaTs > envio.ateMensagem;
+    if (envio.ateMensagem == null) throw falha("entrada-invalida", "a resposta precisa dizer até qual mensagem dela leu");
+    const nova = conversa.ultimaDelaTs != null && conversa.ultimaDelaTs > envio.ateMensagem;
     if (nova && (conversa.recusasSeguidas ?? 0) < RESPOSTAS_RECUSADAS_ATE_A_RAJADA) {
       throw falha("ela-escreveu", "ela escreveu de novo depois da mensagem que esta resposta leu");
     }
@@ -91,7 +86,7 @@ export function liberar({ envio, lead, conversa = {}, envios = [], ritmo, canal,
   }
   // 5. segunda: também resposta a quem escreveu, fora do teto, do horário e do intervalo
   if (tipo === "segunda") {
-    checarSegunda(lead);
+    checarSegunda(lead, { temLink });
     return { ok: true, esperarMin: 0 };
   }
   // 6. prévia: sem site de exemplo nesta versão
@@ -130,8 +125,9 @@ export function liberar({ envio, lead, conversa = {}, envios = [], ritmo, canal,
  */
 export function destino({ liberado = ENVIO_LIBERADO, controle, ensaio, envio, lead, agora }) {
   if (!liberado || !controle.envioLigado) return "ensaio";
-  if ((envio.tipo === "lembrete" || envio.tipo === "follow-up") && lead?.importado && controle.envioLigadoEm) {
-    if (agora.getTime() < new Date(controle.envioLigadoEm).getTime() + 7 * 24 * HORA) return "ensaio";
+  if ((envio.tipo === "lembrete" || envio.tipo === "follow-up") && lead?.importado) {
+    // Sem data de ligação não há como medir os 7 dias: fica em ensaio.
+    if (!controle.envioLigadoEm || agora.getTime() < new Date(controle.envioLigadoEm).getTime() + 7 * 24 * HORA) return "ensaio";
   }
   if (ensaio[envio.tipo] !== false && envio.aprovado !== true) return "ensaio";
   return "enviar";

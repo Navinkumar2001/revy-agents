@@ -315,13 +315,16 @@ test("registrar previa: só publicada e não enviada, sem contar no teto", () =>
   assert.equal(codigo(() => registrar(l, "previa", LINK, AGORA)), "etapa");
 });
 
-test("segunda só sai com print e leva a viu-print", () => {
-  const l = lead({ id: "p", etapa: "respondeu", print: null });
+test("segunda só sai para quem respondeu, com print ou link, e leva a viu-print", () => {
+  const l = lead({ id: "p", etapa: "respondeu", print: null, abordadaEm: "2026-10-20T14:00:00.000Z", ultimaDelaEm: "2026-10-21T14:00:00.000Z" });
   assert.equal(codigo(() => registrar(l, "segunda", "oi", AGORA)), "etapa");
-  l.print = { arquivo: "x.png", geradoEm: AGORA.toISOString() };
-  const envio = registrar(l, "segunda", "oi", AGORA);
-  assert.equal(l.etapa, "viu-print");
-  assert.equal(l.printEm, AGORA.toISOString());
+  assert.equal(codigo(() => registrar(l, "segunda", "oi", AGORA, { temLink: true })), null);
+  const m = lead({ id: "q", etapa: "abordada", abordadaEm: "2026-10-20T14:00:00.000Z", print: { arquivo: "x.png", geradoEm: AGORA.toISOString() } });
+  assert.equal(codigo(() => registrar(m, "segunda", "oi", AGORA)), "etapa");
+  m.ultimaDelaEm = "2026-10-21T14:00:00.000Z";
+  const envio = registrar(m, "segunda", "oi", AGORA);
+  assert.equal(m.etapa, "viu-print");
+  assert.equal(m.printEm, AGORA.toISOString());
   assert.equal(enviosQueContamHoje([envio], AGORA), 0);
 });
 
@@ -363,10 +366,16 @@ test("registrar empurra em enviadasPelaIA, devolve o envio e marca datas", () =>
   assert.equal(l.lembreteEm, agora.toISOString());
 });
 
+test("devidoLembrete sem dias vale 1 dia (padrão da config)", () => {
+  const l = lead({ etapa: "abordada", abordadaEm: "2026-10-20T15:00:00.000Z" });
+  assert.equal(devidoLembrete(l, new Date("2026-10-21T14:59:00Z"), { canal: "whatsapp" }), false);
+  assert.equal(devidoLembrete(l, new Date("2026-10-21T15:00:00Z"), { canal: "whatsapp" }), true);
+});
+
 test("lembrete só depois de 3 dias e uma vez", () => {
   const base = { etapa: "abordada", abordadaEm: "2026-10-18T13:00:00.000Z" };
   const mk = (extra) => lead({ ...base, ...extra });
-  const wa = { canal: "whatsapp" };
+  const wa = { canal: "whatsapp", dias: 3 };
   const antes = new Date("2026-10-21T12:59:00Z");
   const depois = new Date("2026-10-21T13:00:00Z");
   assert.equal(devidoLembrete(mk({}), antes, wa), false);

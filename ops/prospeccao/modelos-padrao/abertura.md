@@ -1,4 +1,4 @@
-Oi, tudo bem? Aqui é {{persona}}. Falo com {{artigo}} {{nome}}?
+Oi, tudo bem? Aqui é {{persona}}. Esse contato é {{artigo}} {{nome}}?
 ---
 Oi, tudo bom? Aqui é {{persona}}. É {{artigo}} {{nome}}?
 ---

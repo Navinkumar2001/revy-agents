@@ -88,7 +88,9 @@ function escolher({ chave, lista, lead, nicho, rodizio }) {
   if (chave === "apresentacao") {
     if (!lead.print) {
       if (!nicho?.link) throw falha("modelo", "sem print e sem link do nicho: a apresentação não tem o que mostrar");
-      return lista.length >= 3 ? 2 : 0;
+      const i = lista.length >= 3 ? 2 : 0;
+      if (!/\{\{\s*link\s*\}\}/.test(lista[i])) throw falha("modelo", "sem print, a apresentação precisa da variação com {{link}}");
+      return i;
     }
     return lead.nota >= NOTA_ALTA || lista.length < 2 ? 0 : 1;
   }

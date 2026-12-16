@@ -83,6 +83,8 @@ test("apresentação sem print leva o link do nicho; sem print e sem link lança
   assert.equal(r.variacao, 2);
   assert.equal(codigo(() => render({ ...sem, nicho: { ...nicho, link: null } })), "modelo");
   assert.equal(codigo(() => render({ ...sem, nicho: null })), "modelo");
+  // sem print a variação escolhida precisa ter {{link}}: sem 3ª variação, a 1ª sem link recusa
+  assert.equal(codigo(() => render({ ...sem, modelo: LEGENDA, nicho })), "modelo");
   // com print, o link não faz falta
   assert.match(render({ ...sem, lead: loja({ print: { arquivo: "x.png" } }), nicho: null }).texto, /^Sou desenvolvedor de sites\. Vi que a Loja Exemplo tem nota 4,8/);
 });
@@ -137,10 +139,10 @@ test("os padrões do motor renderizam, sem link na abertura e com marcadores con
 test("as quatro aberturas do workspace batem com o script e nunca casam TEM_LINK", { skip: semWorkspace }, () => {
   const modelo = lido(WORKSPACE, "abertura");
   const esperado = [
-    ["Oi, tudo bem? Aqui é o Lia. Falo com a Loja Exemplo?", "Boa tarde"],
-    ["Oi, tudo bom? Aqui é o Lia. É da Loja Exemplo?", "Boa tarde"],
-    ["Boa tarde! Aqui é o Lia. Esse número é da Loja Exemplo?", "Boa tarde"],
-    ["Oi! Aqui é o Lia, tudo certo? Esse número é da Loja Exemplo?", "Boa tarde"],
+    ["Oi, tudo bem? Aqui é Lia. Esse contato é da Loja Exemplo?"],
+    ["Oi, tudo bom? Aqui é Lia. É da Loja Exemplo?"],
+    ["Boa tarde! Aqui é Lia. Esse número é da Loja Exemplo?"],
+    ["Oi! Aqui é Lia, tudo certo? Esse número é da Loja Exemplo?"],
   ];
   assert.equal(variacoes(modelo).length, 4);
   let ultima = null;
@@ -151,16 +153,17 @@ test("as quatro aberturas do workspace batem com o script e nunca casam TEM_LINK
     ultima = r.variacao;
   }
   const manha = render({ chave: "abertura", modelo, lead: loja(), listas, rodizio: 1, agora: new Date("2026-10-21T13:00:00Z") });
-  assert.equal(manha.texto, "Bom dia! Aqui é o Lia. Esse número é da Loja Exemplo?");
+  assert.equal(manha.texto, "Bom dia! Aqui é Lia. Esse número é da Loja Exemplo?");
 });
 
 test("a apresentação e o follow-up do workspace renderizam; sem print e sem link lança", { skip: semWorkspace }, () => {
   const modelo = lido(WORKSPACE, "apresentacao");
   const base = { chave: "apresentacao", modelo, lead: loja(), listas };
   const comPrint = render({ ...base, lead: loja({ print: { arquivo: "x.png" } }) });
-  assert.equal(comPrint.texto, "Sou desenvolvedor de sites. Vi que a Loja Exemplo tem nota 4,8 e 47 avaliações no Google, é uma loja bem avaliada. Vocês já têm site? Montei uma prévia de como ficaria:");
+  assert.equal(comPrint.texto, "Sou desenvolvedor de sites. Vi o perfil da Loja Exemplo no Google: nota 4,8 e 47 avaliações, uma loja bem avaliada. Vocês já têm site? Montei uma prévia de como ficaria:");
+  assert.match(render({ ...base, lead: loja({ artigo: "do", nome: "Reino", print: { arquivo: "x.png" } }) }).texto, /perfil do Reino no Google/);
   const semPrint = render({ ...base, nicho });
-  assert.match(semPrint.texto, /^Oi! Sou o Lia\. Procurei a Loja Exemplo no Google e não achei o site de vocês\. Deve ter gente procurando bancada de granito aí na região e caindo no concorrente\.\n\nEu faço site pra marmorarias, esse aqui é um exemplo: https:\/\/exemplo\.test\/site\n\n/);
+  assert.match(semPrint.texto, /^Oi! Sou Lia\. Procurei o site da Loja Exemplo no Google e não achei\. Deve ter gente procurando bancada de granito aí na região e caindo no concorrente\.\n\nEu faço site pra marmorarias, esse aqui é um exemplo: https:\/\/exemplo\.test\/site\n\n/);
   assert.equal(codigo(() => render(base)), "modelo");
   assert.equal(render({ chave: "follow-up", modelo: lido(WORKSPACE, "follow-up"), lead: loja(), listas }).texto,
     "Oi! Conseguiu dar uma olhada no site de exemplo?\n\nAtrapalharia se eu montasse uma prévia com as fotos da Loja Exemplo pra você ver como ficaria?");
