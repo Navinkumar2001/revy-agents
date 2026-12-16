@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
-import { argumentos, argumentosRestritos, comandoDoClaude, matarArvoreDoClaude, pararArvoreDoClaude, reiniciarSondaSystemd, rodar, TOOLS_ROTINA } from './execucao.mjs';
-import { criarFluxo, fraseDoLimite } from './fluxo.mjs';
+import { argumentos, argumentosRestritos, comandoDoClaude, contextoDoTranscript, matarArvoreDoClaude, pararArvoreDoClaude, reiniciarSondaSystemd, rodar, TOOLS_ROTINA } from './execucao.mjs';
+import { criarFluxo, fraseDoLimite, usoDoTranscript } from './fluxo.mjs';
 import { ambienteRestrito } from './ambiente.mjs';
 import { configuracaoRestrita } from './permissoes.mjs';
 
@@ -201,6 +201,80 @@ test('contexto é o da última chamada da conversa, não a soma do turno nem a d
   f.linha(chamada({ input_tokens: 1, cache_read_input_tokens: 500 }, { parent_tool_use_id: 'toolu_1' }));
   f.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 7, cache_read_input_tokens: 2800000, cache_creation_input_tokens: 4003 } }));
   assert.equal(f.resultado().uso.contexto, 144000);
+});
+
+// Claude Code com DeepSeek (OpenCode Go), como gravado na VPS em 13 e 16 dez: os eventos `assistant` do fluxo vêm com o usage
+// zerado (um evento por bloco, mesmo id), o subagente tem parent_tool_use_id, o `result` soma as chamadas da conversa
+// principal. O número certo de cada chamada só está no transcript.
+const ZERO = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 };
+const evDeepseek = (id, tipo, extra = {}, usage = ZERO) => JSON.stringify({ type: 'assistant', ...extra, message: { id, model: 'deepseek-v4.1-flash', role: 'assistant', content: [tipo === 'tool_use' ? { type: 'tool_use', id: `call_${id}`, name: 'Read', input: { file_path: 'a' } } : tipo === 'text' ? { type: 'text', text: 'pronto' } : { type: 'thinking', thinking: 'pensando' }], usage }, session_id: SESSAO });
+const FLUXO_DEEPSEEK = [
+  JSON.stringify({ type: 'system', subtype: 'init', session_id: SESSAO, model: 'deepseek-v4.1-flash' }),
+  evDeepseek('msg_1', 'thinking'), evDeepseek('msg_1', 'tool_use'),
+  evDeepseek('msg_sub', 'tool_use', { parent_tool_use_id: 'call_msg_1' }),
+  evDeepseek('msg_2', 'thinking'), evDeepseek('msg_2', 'tool_use'),
+  evDeepseek('msg_3', 'thinking'), evDeepseek('msg_3', 'text'),
+  JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'pronto', session_id: SESSAO,
+    usage: { input_tokens: 4769, cache_read_input_tokens: 289152, cache_creation_input_tokens: 0, output_tokens: 3881 },
+    modelUsage: { 'deepseek-v4.1-flash': { inputTokens: 9000, cacheReadInputTokens: 300000, cacheCreationInputTokens: 0, outputTokens: 4000, contextWindow: 400000 } } }),
+];
+// O transcript da mesma sessão: cada bloco com o usage final da chamada; a chamada do subagente (isSidechain) é maior.
+const tr = (id, usage, extra = {}) => JSON.stringify({ type: 'assistant', isSidechain: false, ...extra, message: { id, model: 'deepseek-v4.1-flash', role: 'assistant', content: [{ type: 'thinking', thinking: 'x' }], usage: { output_tokens: 10, ...usage } }, sessionId: SESSAO });
+const TRANSCRIPT_DEEPSEEK = [
+  '"cortada no meio pela leitura do fim"}',
+  JSON.stringify({ type: 'user', message: { role: 'user', content: '[Instrução do painel, não é do dono]\n...' } }),
+  tr('msg_1', { input_tokens: 963, cache_read_input_tokens: 70016, cache_creation_input_tokens: 0 }),
+  tr('msg_1', { input_tokens: 963, cache_read_input_tokens: 70016, cache_creation_input_tokens: 0 }),
+  tr('msg_2', { input_tokens: 374, cache_read_input_tokens: 73984, cache_creation_input_tokens: 0 }),
+  tr('msg_3', { input_tokens: 292, cache_read_input_tokens: 74240, cache_creation_input_tokens: 0 }),
+  tr('msg_sub', { input_tokens: 5000, cache_read_input_tokens: 150000, cache_creation_input_tokens: 0 }, { isSidechain: true }),
+  tr('msg_sint', { input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, { message: undefined }),
+  JSON.stringify({ type: 'last-prompt' }),
+].join('\n') + '\n';
+
+test('DeepSeek no fluxo: usage zerado nas chamadas não vira contexto, nem a soma do result; fica para o transcript', () => {
+  const f = criarFluxo();
+  for (const l of FLUXO_DEEPSEEK) f.linha(l);
+  assert.deepEqual(f.resultado().uso, { contexto: null, janela: 400000, cache: null });
+  // Uma chamada só: aí o usage do result é o dela.
+  const g = criarFluxo();
+  for (const l of [evDeepseek('msg_1', 'thinking'), evDeepseek('msg_1', 'text'), JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 963, cache_read_input_tokens: 70016, cache_creation_input_tokens: 0 } })]) g.linha(l);
+  assert.equal(g.resultado().uso.contexto, 70979);
+});
+
+test('fluxo com usage nas chamadas: vale a última da conversa principal com número; zerada e subagente não contam', () => {
+  const f = criarFluxo();
+  f.linha(evDeepseek('msg_1', 'thinking', {}, { input_tokens: 963, cache_read_input_tokens: 70016, cache_creation_input_tokens: 0 }));
+  f.linha(evDeepseek('msg_sub', 'tool_use', { parent_tool_use_id: 'call_msg_1' }, { input_tokens: 9000, cache_read_input_tokens: 150000 }));
+  f.linha(evDeepseek('msg_2', 'thinking', {}, { input_tokens: 292, cache_read_input_tokens: 74240, cache_creation_input_tokens: 0 }));
+  f.linha(evDeepseek('msg_2', 'text'));
+  f.linha(FLUXO_DEEPSEEK.at(-1));
+  assert.deepEqual(f.resultado().uso, { contexto: 74532, janela: 400000, cache: 74240 / 74532 });
+});
+
+test('usoDoTranscript: a última chamada da conversa principal com número; subagente, sintética e linha cortada ficam de fora', () => {
+  assert.deepEqual(usoDoTranscript(TRANSCRIPT_DEEPSEEK), { output_tokens: 10, input_tokens: 292, cache_read_input_tokens: 74240, cache_creation_input_tokens: 0 });
+  assert.equal(usoDoTranscript(''), null);
+  assert.equal(usoDoTranscript(tr('a', { input_tokens: 1 }, { isSidechain: true })), null);
+});
+
+test('rodar com DeepSeek: o contexto é o da última chamada principal, lido do transcript da sessão na pasta da conta', async (t) => {
+  const dir = pasta(t), config = join(dir, 'config'), cwd = join(dir, 'trab');
+  mkdirSync(cwd);
+  const projeto = join(config, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+  mkdirSync(projeto, { recursive: true });
+  writeFileSync(join(projeto, `${SESSAO}.jsonl`), TRANSCRIPT_DEEPSEEK);
+  const r = await rodar(base({ cwd, env: { CLAUDE_CONFIG_DIR: config, FALSO_CLAUDE: JSON.stringify({ linhas: FLUXO_DEEPSEEK }) } }));
+  assert.deepEqual(r.uso, { contexto: 74532, janela: 400000, cache: 74240 / 74532 });
+  // Pasta com outro nome (caminho longo): a sessão é achada em projects/.
+  const outra = join(dir, 'config2');
+  mkdirSync(join(outra, 'projects', 'nome-curto'), { recursive: true });
+  writeFileSync(join(outra, 'projects', 'nome-curto', `${SESSAO}.jsonl`), TRANSCRIPT_DEEPSEEK);
+  assert.equal(contextoDoTranscript({ configDir: outra, cwd, sessao: SESSAO }).contexto, 74532);
+  assert.equal(contextoDoTranscript({ configDir: join(dir, 'nada'), cwd, sessao: SESSAO }), null);
+  // Sem transcript: o medidor fica sem número (antes mostrava o da última resposta que tinha um).
+  const sem = await rodar(base({ cwd, env: { CLAUDE_CONFIG_DIR: join(dir, 'vazia'), FALSO_CLAUDE: JSON.stringify({ linhas: FLUXO_DEEPSEEK }) } }));
+  assert.equal(sem.uso.contexto, null);
 });
 
 test('result com is_error vira erro com a mensagem', () => {

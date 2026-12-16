@@ -76,6 +76,34 @@ export function fraseDoLimite({ tipo, voltaEm, conta } = {}, { fuso = "America/S
   return `O Claude Code bateu o limite ${TIPOS_DE_LIMITE[tipo] ?? "de uso"} ${onde}.${volta} ${depois}`;
 }
 
+// Tokens que a chamada mandou ao modelo (o contexto dela): entrada + cache lido + cache escrito; 0 sem nenhum número.
+const naoNegativo = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
+export const contextoDoUso = (u) => [u?.input_tokens, u?.cache_read_input_tokens, u?.cache_creation_input_tokens].reduce((s, v) => s + (naoNegativo(v) ?? 0), 0);
+
+// Contexto da última chamada da conversa principal no transcript do Claude Code (<config>/projects/<pasta>/<sessão>.jsonl).
+// O Claude Code com provedor (DeepSeek pelo OpenCode Go) manda o `usage` zerado nos eventos `assistant` do fluxo (sondas de
+// 13 dez na VPS): o número certo só fica no transcript, gravado com o usage final de cada chamada. Subagente (isSidechain)
+// e chamada sem número (a sintética do Claude Code) não contam. `texto`: o arquivo inteiro ou o fim dele (linha cortada é pulada).
+export function usoDoTranscript(texto) {
+  const linhas = String(texto ?? "").split("\n");
+  for (let i = linhas.length - 1; i >= 0; i--) {
+    if (!linhas[i].includes('"assistant"')) continue;
+    let e;
+    try { e = JSON.parse(linhas[i]); } catch { continue; }
+    if (e?.type !== "assistant" || e.isSidechain === true || e.parent_tool_use_id) continue;
+    const u = e.message?.usage;
+    if (u && typeof u === "object" && contextoDoUso(u) > 0) return u;
+  }
+  return null;
+}
+
+// { contexto, cache } de um `usage`: null onde não há número.
+export function contextoECache(u) {
+  const contexto = contextoDoUso(u) || null;
+  const lido = naoNegativo(u?.cache_read_input_tokens);
+  return { contexto, cache: contexto && lido !== null ? Math.min(1, lido / contexto) : null };
+}
+
 const CAMPOS_DO_GASTO = Object.freeze({ entrada: "inputTokens", cacheLido: "cacheReadInputTokens", cacheEscrito: "cacheCreationInputTokens", saida: "outputTokens" });
 // { entrada, cacheLido, cacheEscrito, saida } somados de todos os modelos; null se nenhum modelo traz um desses números.
 function gastoDe(modelUsage) {
@@ -91,6 +119,8 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
   const abertos = new Map(); // id -> { rotulo, desde }
   let final = null, sessao = null, ultimoTexto = "", pendentes = [], limite = null, janelas = null, usoDaChamada = null;
   // `usage` do `result` soma todas as chamadas do turno (44 chamadas viraram 2,8 milhões); o contexto é o da última.
+  // `chamadas`: as da conversa principal (um evento por bloco; o id da mensagem junta os blocos da mesma chamada).
+  const chamadas = new Set();
   const textos = []; // cada bloco `text` do turno, em ordem
   function linha(bruta) {
     const s = String(bruta ?? "").trim();
@@ -103,7 +133,11 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
     const blocos = Array.isArray(e.message?.content) ? e.message.content : [];
     if (e.type === "assistant") {
       // Subagente (Task) tem contexto próprio: só a conversa principal conta.
-      if (!e.parent_tool_use_id && e.message?.usage && typeof e.message.usage === "object") usoDaChamada = e.message.usage;
+      // Usage zerado (provedor que só o manda no fim do stream, como o DeepSeek) não é o contexto: fica o último com número.
+      if (!e.parent_tool_use_id) {
+        chamadas.add(typeof e.message?.id === "string" ? e.message.id : chamadas.size);
+        if (e.message?.usage && typeof e.message.usage === "object" && contextoDoUso(e.message.usage) > 0) usoDaChamada = e.message.usage;
+      }
       for (const b of blocos) {
         // O texto e o pensamento do subagente são para o agente principal (um relatório inteiro, às vezes): os comandos dele
         // aparecem como passos, a fala não.
@@ -157,16 +191,18 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
     // Sem `result` (ex.: --resume de sessão que não existe), o motivo vem em `errors[]`; o subtype sozinho não diz nada.
     const primeiroErro = Array.isArray(final.errors) ? final.errors.find((e) => typeof e === "string" && e.trim()) : null;
     const erro = final.is_error === true ? String(final.result || primeiroErro || final.subtype || "o Claude Code terminou com erro").slice(0, 500) : null;
-    const u = usoDaChamada ?? final.usage ?? {};
-    const n = (v) => (Number.isFinite(v) && v >= 0 ? v : null);
-    const contexto = [u.input_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens].reduce((s, v) => s + (n(v) ?? 0), 0) || null;
+    // Sem usage nas chamadas: o do `result` só vale com uma chamada (com mais, é a soma delas). Senão contexto null, e quem
+    // chamou procura no transcript (execucao.mjs).
+    const u = usoDaChamada ?? (chamadas.size <= 1 ? final.usage : null) ?? {};
+    const n = naoNegativo;
+    const { contexto, cache } = contextoECache(u);
     // A janela é a que o próprio Claude Code informa por modelo (Opus 5.5 = 1M); sem ela, 1M, a dos modelos atuais. O medidor
     // mostra onde a conversa compacta: min(janela, 400 mil), o mesmo ponto do CLAUDE_CODE_AUTO_COMPACT_WINDOW.
     const janelasDeContexto = Object.values(final.modelUsage ?? {}).map((m) => n(m?.contextWindow)).filter((v) => v);
     const janela = janelaAteCompactar(janelasDeContexto.length ? Math.max(...janelasDeContexto) : 1_000_000);
     return {
       texto: typeof final.result === "string" ? final.result : ultimoTexto, textos: [...textos], erro, sessao: final.session_id ?? sessao, limite: erro ? limite : null, janelas,
-      custo: n(final.total_cost_usd), uso: { contexto, janela, cache: contexto && n(u.cache_read_input_tokens) !== null ? Math.min(1, u.cache_read_input_tokens / contexto) : null },
+      custo: n(final.total_cost_usd), uso: { contexto, janela, cache },
       gasto: gastoDe(final.modelUsage), completo: true,
     };
   }

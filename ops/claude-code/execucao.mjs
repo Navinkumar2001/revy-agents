@@ -2,9 +2,9 @@
 // Só o binário oficial, logado com a assinatura do dono. Nada de Agent SDK nem de chave de API da Anthropic (termos dela).
 // A exceção é o `provedor` (Claude Code com DeepSeek do OpenCode Go): a chave é a do OpenCode e só vai para a base dele.
 import { spawn, spawnSync } from "node:child_process";
-import { criarFluxo } from "./fluxo.mjs";
+import { contextoECache, criarFluxo, usoDoTranscript } from "./fluxo.mjs";
 import { homedir, tmpdir } from "node:os";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
@@ -144,6 +144,27 @@ export function pararArvoreDoClaude({ filho, unidade, escopo, env, executar = sp
   return Promise.resolve();
 }
 
+// O transcript da sessão: <config>/projects/<cwd com tudo que não é letra ou número trocado por "-">/<sessão>.jsonl (o nome
+// que o Claude Code dá à pasta); caminho longo demais ganha outro nome, e aí procura a sessão nas pastas de projects/.
+// Lê só o fim (MAX_FIM_DO_TRANSCRIPT): a última chamada está lá. Qualquer falha devolve null: o medidor fica sem número.
+const MAX_FIM_DO_TRANSCRIPT = 4 * 1024 * 1024;
+export function contextoDoTranscript({ configDir, cwd, sessao }) {
+  try {
+    const projetos = join(configDir, "projects");
+    const arquivo = `${sessao}.jsonl`;
+    let caminho = join(projetos, String(cwd).replace(/[^a-zA-Z0-9]/g, "-"), arquivo);
+    if (!existsSync(caminho)) caminho = readdirSync(projetos).map((d) => join(projetos, d, arquivo)).find((c) => existsSync(c));
+    if (!caminho) return null;
+    const fd = openSync(caminho, "r");
+    try {
+      const tamanho = fstatSync(fd).size, n = Math.min(tamanho, MAX_FIM_DO_TRANSCRIPT), buf = Buffer.alloc(n);
+      readSync(fd, buf, 0, n, tamanho - n);
+      const u = usoDoTranscript(buf.toString("utf8"));
+      return u ? contextoECache(u) : null;
+    } finally { closeSync(fd); }
+  } catch { return null; }
+}
+
 const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true });
 
 // `binArgs` vai antes dos argumentos (os testes usam `node claude-falso.mjs`). O prompt vai pelo stdin: as flags
@@ -278,6 +299,11 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       const comLimite = (e) => (r.limite ? Object.assign(e, { limite: r.limite, ...(r.janelas && { janelas: r.janelas }) }) : e);
       if (!r.completo && codigo !== 0) return falha(comLimite(new Error(erros.trim().split("\n").pop() || `o claude saiu com código ${codigo}`)));
       if (!r.completo) return falha(comLimite(new Error("o fluxo do Claude Code acabou sem resultado")));
+      // Provedor sem usage por chamada no fluxo (DeepSeek): o contexto da última chamada vem do transcript, já fechado.
+      if (r.uso && r.uso.contexto === null) {
+        const doTranscript = contextoDoTranscript({ configDir: comando.env.CLAUDE_CONFIG_DIR || join(comando.env.HOME || homedir(), ".claude"), cwd, sessao: r.sessao ?? sessao });
+        if (doTranscript?.contexto) r.uso = { ...r.uso, ...doTranscript };
+      }
       ok(r);
     };
     filho.on("close", (codigo) => fim(() => {
