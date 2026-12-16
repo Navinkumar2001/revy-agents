@@ -1,5 +1,6 @@
 // Notificações do painel: sino no trilho, gaveta com os pedidos de aprovação e a fila de propostas, e aviso quando chega um novo.
 import { decidirPedido, urlDaConversa, tituloDoPedido, maiuscula, linhasDoPedido } from '/decidir-aprovacao.mjs';
+import { eventosDoPedido, prazoDoPedido, rotulosDoPedido } from '/pedido-rotulos.mjs';
 import { agruparColheita, resumoDaProposta } from '/fila-modelo.mjs';
 import { mostrarAviso } from '/toast.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
@@ -56,28 +57,32 @@ if (botao) {
     if (!lista.length) return;
     aprovCaixa.append(el('h3', 'Esperando sua aprovação', 'notif-secao'));
     for (const a of lista) {
-      const min = Math.max(0, Math.ceil((a.expira - Date.now()) / 60000));
-      aprovCaixa.append(pedidoDeAprovacao(a, min > 90 ? `expira em ${Math.round(min / 60)} h` : `expira em ${min} min`));
+      aprovCaixa.append(pedidoDeAprovacao(a, prazoDoPedido(a.expira, Date.now())));
     }
   }
-  // Todo pedido tem Aceitar e Recusar. No painel quem decide é a conversa (o navegador manda "Aprovado: …" ao agente),
+  // Todo pedido tem Aceitar e Recusar (no review, Enviar e Descartar). No painel quem decide é a conversa (o navegador manda "Aprovado: …" ao agente),
   // então os botões levam até ela; nos demais caminhos o sino decide aqui e o servidor cuida da retomada.
   function pedidoDeAprovacao(a, prazo) {
     const caixaPedido = el('div', undefined, 'notif-aprov notif-aprov-rotina');
-    const sim = el('button', 'Aceitar', 'notif-aceitar'), nao = el('button', 'Recusar', 'notif-recusar'), retorno = el('span', undefined, 'notif-retorno');
+    const rotulos = rotulosDoPedido(a);
+    const sim = el('button', rotulos.sim, 'notif-aceitar'), nao = el('button', rotulos.nao, 'notif-recusar'), retorno = el('span', undefined, 'notif-retorno');
     sim.type = nao.type = 'button';
-    const decidir = async (decisao) => {
+    // Review: Aprovar e Pedir mudanças ao lado de Enviar (mesmo estilo do botão secundário).
+    const extras = eventosDoPedido(a).map((e) => { const b = el('button', e.rotulo, 'notif-recusar'); b.type = 'button'; b.dataset.evento = e.evento; return [b, e]; });
+    const todos = [sim, nao, ...extras.map(([b]) => b)];
+    const decidir = async (decisao, evento) => {
       if (a.caminho === 'painel' && !a.aprovador) { await decidirPedido(a, decisao, pegarCsrf); return; }
-      sim.disabled = nao.disabled = true;
+      for (const b of todos) b.disabled = true;
       try {
-        const { ok, erro } = await decidirPedido(a, decisao, pegarCsrf);
-        const aceito = a.caminho === 'telegram' ? 'Aceito. O agente continua pelo Telegram.' : a.caminho === 'whatsapp' ? 'Aceito. O agente continua pelo WhatsApp.' : 'Aceito.';
+        const { ok, erro } = await decidirPedido(a, decisao, pegarCsrf, evento);
+        const aceito = a.tipo === 'review' ? (eventosDoPedido(a).find((e) => e.evento === evento)?.aviso ?? 'Aceito. Envio em até 1 min.') : a.caminho === 'telegram' ? 'Aceito. O agente continua pelo Telegram.' : a.caminho === 'whatsapp' ? 'Aceito. O agente continua pelo WhatsApp.' : 'Aceito.';
         retorno.textContent = ok ? (decisao === 'aceitar' ? aceito : 'Recusado.') : (erro || 'Não foi possível concluir.');
-        if (ok) setTimeout(ler, 800); else sim.disabled = nao.disabled = false;
-      } catch { retorno.textContent = 'O painel não respondeu.'; sim.disabled = nao.disabled = false; }
+        if (ok) setTimeout(ler, 800); else for (const b of todos) b.disabled = false;
+      } catch { retorno.textContent = 'O painel não respondeu.'; for (const b of todos) b.disabled = false; }
     };
     sim.addEventListener('click', () => decidir('aceitar')); nao.addEventListener('click', () => decidir('recusar'));
-    const botoes = el('div', undefined, 'notif-aprov-botoes'); botoes.append(sim, nao);
+    for (const [b, e] of extras) b.addEventListener('click', () => decidir('aceitar', e.evento));
+    const botoes = el('div', undefined, 'notif-aprov-botoes'); botoes.append(sim, ...extras.map(([b]) => b), nao);
     if (a.caminho === 'painel' && !a.aprovador) { const ver = el('a', 'Abrir conversa'); ver.href = urlDaConversa(a); botoes.append(ver); }
     botoes.append(retorno);
     const linhas = linhasDoPedido(a), dl = el('dl', undefined, 'pedido-linhas');

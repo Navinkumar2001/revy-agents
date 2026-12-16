@@ -18,9 +18,10 @@ export function urlDaDecisao(a, decisao) {
 
 // Pedido de colaborador (aprovador) sempre vai por POST: o dono não abre a conversa dele.
 // Painel: navega e devolve { navegou: true }. Outros caminhos: POST e devolve { ok, erro }.
-export async function decidirPedido(a, decisao, pegarCsrf) {
+// `evento`: só para review aceito (APPROVE ou REQUEST_CHANGES); sem ele o envio é comentário.
+export async function decidirPedido(a, decisao, pegarCsrf, evento) {
   if (a.caminho === 'painel' && !a.aprovador) { location.href = urlDaDecisao(a, decisao); return { navegou: true }; }
-  const r = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id: a.id, decisao }) });
+  const r = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id: a.id, decisao, ...(evento && a.tipo === 'review' && decisao === 'aceitar' ? { evento } : {}) }) });
   const d = await r.json().catch(() => ({}));
   return { ok: r.ok, erro: d.erro };
 }

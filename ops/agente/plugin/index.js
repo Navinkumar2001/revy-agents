@@ -421,17 +421,15 @@ export default {
         try { agentes = a.lerAgentes(WORKSPACE); } catch { /* sem nomes: vale o id */ }
         partes.push(nota, await a.notaDosPedidosDelegados(a.registro, a.entradaDe(ctx), chave(ctx), Date.now(), agentes));
       } catch { /* sem as notas de pedido, a do canal ainda vale */ }
-      // Quem fala com o Desenvolvedor no Telegram: card, spec e PR são feitos no painel (ops/agente/nota-do-canal.mjs).
+      // No Telegram: escolha por número feita no "Qual?" (a nota vale uma vez), a nota do Desenvolvedor e a proposta de skill esperando o "sim" desta conversa.
       if (canal === "telegram") {
+        try { partes.push((await modulo("aprovacao/escolha-do-sim.mjs")).escolhas().nota(chave(ctx))); } catch { /* sem a nota da escolha */ }
+        // Quem fala com o Desenvolvedor no Telegram: card, spec e PR são feitos no painel (ops/agente/nota-do-canal.mjs).
         try {
           const entrada = String(entradaDoCtx(ctx) ?? ""), id = entrada.includes("--") ? entrada.slice(entrada.indexOf("--") + 2) : "";
           const [{ lerAgentes }, { notaDoDesenvolvedor }] = await Promise.all([modulo("agente/agentes.mjs"), modulo("agente/nota-do-canal.mjs")]);
           if (id) partes.push(notaDoDesenvolvedor({ agente: lerAgentes(WORKSPACE)[id], id, dominio: process.env.PAINEL_DOMINIO }));
         } catch { /* sem a nota, o resto segue */ }
-      }
-      // Escolha por número feita no "Qual?" (a nota vale uma vez) e proposta de skill esperando o "sim" desta conversa.
-      if (canal === "telegram") {
-        try { partes.push((await modulo("aprovacao/escolha-do-sim.mjs")).escolhas().nota(chave(ctx))); } catch { /* sem a nota da escolha */ }
         try {
           if (await guardarSkillLigado()) partes.push((await modulo("empresa/skill-na-conversa.mjs")).notaDasSkills(await skillsPendentes(await aprovacao, ctx), { vista: (id) => skillsVistas.has(id) }));
         } catch { /* sem a nota das skills */ }
@@ -442,10 +440,12 @@ export default {
     // "sim"/"não" de quem pediu, no Telegram: decide o pedido mais recente desta conversa antes de o
     // modelo ler a mensagem. O modelo vê o "sim" e refaz a chamada; o "não", e pergunta o que mudar.
     // Sem pedido na conversa, vale para o pedido de rotina mais recente da pessoa (o primeiro "sim" vale).
-    // Com o módulo guardarSkill ligado o mesmo "sim" também decide a proposta de skill da conversa, e com dois pedidos
-    // abertos o bot pergunta qual (ops/aprovacao/escolha-do-sim.mjs). O fluxo mora em ops/aprovacao/sim-no-canal.mjs;
-    // aqui só se montam as fontes, a cada mensagem (o `agora` delas é fixado ao criar). Módulo desligado: só a fonte de
-    // aprovações, que decide o pedido mais recente da conversa como sempre.
+    // O fluxo mora em ops/aprovacao/sim-no-canal.mjs (o mesmo da branch de guardar como skill); aqui só se montam as
+    // fontes, a cada mensagem (aprovacao.mjs decidirPeloTexto). No Telegram, com o módulo rotinasEvento ligado, entra a
+    // fonte do review: "manda" o decide e, com mais de um pedido, o bot pergunta qual (ops/aprovacao/escolha-do-sim.mjs).
+    // Com o módulo guardarSkill ligado o mesmo "sim" também decide a proposta de skill da conversa. Módulo desligado:
+    // só a fonte de aprovações, que decide o pedido mais recente da conversa como sempre.
+    const rotinasEventoLigado = async () => { try { return (await cliente).moduloLigado("rotinasEvento", WORKSPACE) === true; } catch { return false; } };
     const guardarSkillLigado = async () => { try { return (await cliente).moduloLigado("guardarSkill", WORKSPACE) === true; } catch { return false; } };
     // Propostas de skill pendentes desta conversa para o dono (as mesmas que a fonte do "sim" listaria).
     const skillsPendentes = async (a, ctx) => {
@@ -457,8 +457,8 @@ export default {
     api.on("before_agent_reply", async (ev = {}, ctx = {}) => {
       try {
         const canal = canalDe(ctx);
-        if (!doMensageiro(canal)) return undefined;
-        const a = await aprovacao, decisao = a.respostaDeTexto(ev.cleanedBody);
+        if (!doMensageiro(canal) || semPessoa(ctx)) return undefined;
+        const a = await aprovacao;
         const telegramComSkill = canal === "telegram" && await guardarSkillLigado();
         const [esc, sim, sk] = await Promise.all([modulo("aprovacao/escolha-do-sim.mjs"), modulo("aprovacao/sim-no-canal.mjs"), telegramComSkill ? modulo("empresa/skill-na-conversa.mjs") : null]);
         // O "sim" pela fonte tem o mesmo efeito do "sim" de antes: registra a recusa e libera a ação da rotina.
@@ -467,16 +467,20 @@ export default {
           if (d.aprovacao?.estado === "recusado") a.sinais.registrar({ pessoa: a.pessoaDe(ctx), tipo: "recusa_sim", conversa: d.aprovacao.sessao ?? null, detalhe: { titulo: d.aprovacao.titulo, onde: d.aprovacao.onde, tool: d.aprovacao.tool, canal } }).catch(() => {});
           if (d.aprovacao?.estado === "aceito" && d.aprovacao.tipo === "liberar") a.rotinas.liberarAcao(WORKSPACE, d.aprovacao.cron, d.aprovacao.tool);
         };
-        const fonteAcao = a.fonteDeAprovacoes({ registro: a.registro, entrada: a.entradaDe(ctx), chave: chave(ctx), escolhas: esc.escolhas(), aoDecidir });
+        const review = canal === "telegram" && await rotinasEventoLigado();
+        const { decisao, fontes, responder } = a.decidirPeloTexto(a.registro, { agente: a.entradaDe(ctx), chave: chave(ctx), texto: ev.cleanedBody, escolhas: esc.escolhas(), aoDecidir, review });
         // Com o módulo ligado, o "sim" logo depois da oferta de skill não aprova pedido que já esperava antes dela
         // (a oferta é a pergunta mais recente). A marca vale para uma mensagem só e por 30 min.
         const vista = ofertasVistas.get(chave(ctx));
         ofertasVistas.delete(chave(ctx));
         const daOferta = telegramComSkill && vista && Date.now() - vista < 30 * 60 * 1000 ? vista : null;
-        const fontes = [fonteAcao];
-        if (telegramComSkill) fontes.push(sk.fonteDeSkills({ raiz: WORKSPACE, entrada: a.entradaDe(ctx), chave: chave(ctx), vista: (id) => skillsVistas.has(id), marcarVista: (id) => skillsVistas.add(id) }));
+        // "envia" (palavra do review) não pode aceitar sozinho a oferta de skill: a fonte de skills só vê candidatos em "sim"/"não".
+        if (telegramComSkill) {
+          const f = sk.fonteDeSkills({ raiz: WORKSPACE, entrada: a.entradaDe(ctx), chave: chave(ctx), vista: (id) => skillsVistas.has(id), marcarVista: (id) => skillsVistas.add(id) });
+          fontes.push({ ...f, candidatos: async () => (a.respostaDeTexto(ev.cleanedBody) ? f.candidatos() : []) });
+        }
         return await sim.tratarMensagem({
-          canal, texto: ev.cleanedBody, decisao, chave: chave(ctx), fontes, escolhas: esc.escolhas(), desde: daOferta,
+          canal, texto: ev.cleanedBody, decisao, chave: chave(ctx), fontes, escolhas: esc.escolhas(), responder, desde: daOferta,
           pedeTextoInteiro: telegramComSkill ? sk.pedeTextoInteiro : undefined,
           textoDaSkill: telegramComSkill ? async () => { const p = (await skillsPendentes(a, ctx)).at(-1); return p ? sk.textoInteiro(p) : null; } : null,
           colheita: () => respostaDaColheita(a, ev, ctx),

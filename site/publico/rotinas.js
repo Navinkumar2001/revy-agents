@@ -23,6 +23,7 @@ const ICONE_FICHA = {
   lembrete: '<path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21Z"/><circle cx="12" cy="10.5" r="2.3"/>',
   faixa: '<path d="M4.5 12a7.5 7.5 0 0 1 13-5.1L19.5 9M19.5 4v5h-5"/><path d="M19.5 12a7.5 7.5 0 0 1-13 5.1L4.5 15M4.5 20v-5h5"/>',
 };
+const RAIO = '<path d="M13 3 5 13.5h6L10 21l8-10.5h-6L13 3Z"/>';
 
 let dados = null, csrf = null, desvio = 0, detalhe = null, aberta = null, origem = null, salvando = false, lendo = false;
 let baseHorario = null, inicio = 0, escolhido = 0;
@@ -52,7 +53,33 @@ const pedir = (rota, corpo) => fetch(rota, { method: 'POST', headers: { 'content
 const agoraIso = () => new Date(Date.now() + desvio).toISOString();
 const pessoaNome = (id) => dados.pessoas.find((p) => p.id === id)?.nome ?? id;
 const variasPessoas = () => dados.pessoas.length > 1;
-const rotinaDe = (id) => dados?.rotinas.find((x) => x.id === id);
+const eventoDe = (id) => dados?.eventos?.find((x) => x.id === id);
+const rotinaDe = (id) => eventoDe(id) ?? dados?.rotinas.find((x) => x.id === id);
+
+// ---- rotinas por evento ----
+function faixaDeEvento(r) {
+  const li = elemento('li'), b = elemento('button', undefined, 'faixa');
+  b.type = 'button'; b.dataset.rotina = r.id; b.dataset.foco = `${r.id}|evento`; b.dataset.ligada = String(r.ligada); b.dataset.evento = '';
+  const hora = elemento('span', undefined, 'faixa-hora'); hora.append(icone(RAIO), elemento('span', r.ligada ? 'A cada 5 min' : 'Parada'));
+  const u = !r.ligada ? { estado: 'desligada', texto: 'Desligada' } : r.ultimas?.[0]?.resultado === 'falha' ? ultimaFrase(r) : { estado: 'entregue', texto: 'Em dia' };
+  const ult = elemento('span', undefined, 'faixa-ultima'); ult.dataset.estado = u.estado; ult.append(bola(u.estado), elemento('span', u.texto));
+  b.append(hora, elemento('span', r.nome, 'faixa-nome'), elemento('span', r.quando, 'faixa-dias'), ult);
+  b.setAttribute('aria-label', `${r.nome}. ${r.quando}. ${u.texto}.`);
+  li.append(b);
+  return li;
+}
+function desenharEventos() {
+  const eventos = dados?.eventos ?? [];
+  const temEventos = eventos.length > 0, temHorario = (dados?.rotinas ?? []).length > 0;
+  $('eventos').hidden = !temEventos;
+  $('horario-t').hidden = !temEventos || !temHorario;
+  $('eventos-lista').replaceChildren(...eventos.map(faixaDeEvento));
+  const nav = document.querySelector('.dias-nav');
+  if (nav) nav.hidden = !temHorario;
+  $('dias-tira').hidden = !temHorario;
+  $('colunas').hidden = !temHorario;
+  if (!temHorario) $('dia-todo').hidden = true;
+}
 
 function avatar(pessoa) { const a = elemento('span', pessoaNome(pessoa)[0].toUpperCase(), 'av'); a.setAttribute('aria-hidden', 'true'); return a; }
 // A bolinha de estado: cheia = já rodou (verde deu certo, âmbar não entregou, rosa falhou); anel = ainda vai rodar; tracejada = desligada.
@@ -167,10 +194,11 @@ function redesenharSemana() {
 }
 function desenhar() {
   $('rotinas-dia').textContent = diaEmPalavras(dados.dia);
-  const vazio = !dados.rotinas.length;
+  const vazio = !dados.rotinas.length && !(dados.eventos ?? []).length;
   $('rotinas-vazio').hidden = !vazio;
   $('semana').hidden = vazio;
-  if (!vazio) redesenharSemana();
+  desenharEventos();
+  if (!vazio && dados.rotinas.length) redesenharSemana();
   if (aberta) {
     if (rotinaDe(aberta)) preencherFicha(aberta);
     else { origem = null; $('ficha-rotina').close(); }
@@ -229,9 +257,63 @@ function desenharFaz(r) {
   alvo.replaceChildren(...faz);
 }
 
+function textoEvento(r) {
+  const p = $('ficha-liga-texto'); p.replaceChildren();
+  if (r.ligada) p.append(elemento('b', 'Ligada.'), ' Olha a cada 5 minutos e só trabalha quando chega algo novo.');
+  else p.append(elemento('b', 'Desligada.'), ' Não olha até você ligar de novo. O que vigia e o pedido ficam guardados.');
+}
+function notaConversa(texto) {
+  const so = $('ficha-so-conversa');
+  so.replaceChildren(texto + ' ', Object.assign(elemento('a', 'Mudar pela conversa'), { href: '/conversa?de=rotinas' }));
+}
+function olhouTexto(r) {
+  if (!r.olhou) return 'Ainda não olhou.';
+  const olhou = typeof r.olhou === 'number' ? r.olhou : Date.parse(r.olhou);
+  if (!Number.isFinite(olhou)) return 'Ainda não olhou.';
+  const min = Math.max(0, Math.floor((Date.parse(agoraIso()) - olhou) / MINUTO));
+  return `Olhou há ${min} min.`;
+}
+function preencherEvento(r) {
+  ficha.dataset.ligada = String(r.ligada);
+  $('ficha-ico').replaceChildren(icone(RAIO));
+  $('ficha-nome').textContent = r.nome;
+  $('ficha-quem').replaceChildren(`Rotina por evento · ${String(r.quem).replace(/^Quem faz:\s*/, '')}`);
+  $('ficha-liga-caixa').hidden = false; $('ficha-uma-vez').hidden = true;
+  $('ficha-liga-rotulo').textContent = 'Vigiar';
+  if (!salvando) { $('ficha-ligada').setAttribute('aria-checked', String(r.ligada)); textoEvento(r); }
+  $('ficha-quando').textContent = r.quando; $('ficha-quando').removeAttribute('title');
+  $('ficha-proxima').replaceChildren(r.ligada ? olhouTexto(r) : 'Parada: não está olhando.');
+  $('ficha-horario').hidden = true;
+  const so = $('ficha-so-conversa'); so.hidden = false;
+  notaConversa('O que ela vigia só muda pela conversa.');
+  const d = detalhe && detalhe.id === r.id ? detalhe : null;
+  const canais = d && Array.isArray(d.canal) ? d.canal : [];
+  $('ficha-canal').replaceChildren(...canais.map((c) => elemento('li', c, c === 'Destino inválido' ? 'invalido' : undefined)));
+  desenharFaz(r);
+  const ultimas = Array.isArray(r.ultimas) ? r.ultimas : [];
+  $('ficha-ultimas').replaceChildren(...(ultimas.length ? ultimas.map((u) => {
+    const li = elemento('li'), ponto = elemento('i', undefined, 'ponto'); li.dataset.estado = u.resultado;
+    ponto.append(icone(ICONE[u.resultado] ?? ICONE['sem registro']));
+    li.append(ponto, elemento('span', u.texto), elemento('time', passadoCurto(u.quando, dados.dia)));
+    const url = typeof u.url === 'string' && u.url.startsWith('https://github.com/') ? u.url : null;
+    if (url) {
+      const acoes = elemento('div', undefined, 'item-acoes');
+      const a = elemento('a', 'Abrir no GitHub');
+      a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      acoes.append(a); li.append(acoes);
+    }
+    return li;
+  }) : [elemento('li', 'Ainda não disparou.', 'nunca')]));
+  $('ficha-conversa').textContent = 'Mudar o que vigia ou quem recebe pela conversa';
+}
+
 function preencherFicha(id) {
   const r = rotinaDe(id);
   if (!r) return;
+  if (eventoDe(id)) return preencherEvento(r);
+  $('ficha-liga-rotulo').textContent = 'Rodar no horário';
+  $('ficha-conversa').textContent = 'Mudar o pedido ou quem recebe pela conversa';
+  notaConversa('Este horário só muda pela conversa.');
   ficha.dataset.ligada = String(r.ligada);
   $('ficha-ico').replaceChildren(icone(ICONE_FICHA[r.deUmaVez ? 'lembrete' : r.hoje === null ? 'faixa' : 'rotina']));
   $('ficha-nome').textContent = r.nome;
@@ -270,9 +352,15 @@ function abrirFicha(id, botao) {
   $('ficha-erro').hidden = true; $('ficha-apagar-confirma').hidden = true; $('ficha-pe').hidden = false;
   preencherFicha(id);
   ficha.showModal(); ficha.querySelector('.ficha-rolo').scrollTop = 0; $('ficha-nome').focus();
+  const comDetalhe = (novo) => {
+    detalhe = novo;
+    const r = rotinaDe(id);
+    if (!r) return;
+    if (eventoDe(id)) preencherEvento(r); else desenharFaz(r);
+  };
   buscar(`/api/rotinas/${encodeURIComponent(id)}`)
-    .then((d) => { if (aberta === id) { detalhe = d; desenharFaz(rotinaDe(id)); } })
-    .catch(() => { if (aberta === id) { detalhe = { falhou: id }; desenharFaz(rotinaDe(id)); } });
+    .then((d) => { if (aberta === id) comDetalhe(d); })
+    .catch(() => { if (aberta === id) comDetalhe({ falhou: id }); });
 }
 ficha.addEventListener('close', () => {
   const volta = origem && document.querySelector(origem);
@@ -290,8 +378,14 @@ const mostrarErro = (texto) => { $('ficha-erro').textContent = texto; $('ficha-e
 const semPonto = (texto) => String(texto).replace(/\.+$/, '');
 // A rotina devolvida pelo servidor entra no lugar da antiga e a página inteira se redesenha com ela.
 function trocar(nova) {
-  const i = dados.rotinas.findIndex((x) => x.id === nova.id);
-  if (i >= 0) dados.rotinas[i] = nova;
+  if (!nova) return;
+  const eventos = dados.eventos ?? (dados.eventos = []);
+  const i = eventos.findIndex((x) => x.id === nova.id);
+  if (i >= 0) eventos[i] = nova;
+  else {
+    const j = dados.rotinas.findIndex((x) => x.id === nova.id);
+    if (j >= 0) dados.rotinas[j] = nova;
+  }
   desenhar();
 }
 
@@ -306,6 +400,7 @@ function travar(sim) {
 chave.addEventListener('click', async () => {
   const r = rotinaDe(aberta);
   if (!r || salvando) return;
+  const evento = Boolean(eventoDe(aberta));
   const novo = !r.ligada;
   chave.setAttribute('aria-checked', String(novo)); chave.setAttribute('aria-busy', 'true'); travar(true);
   $('ficha-liga-texto').textContent = novo ? 'Ligando…' : 'Desligando…'; $('ficha-erro').hidden = true;
@@ -315,7 +410,8 @@ chave.addEventListener('click', async () => {
     trocar(d.rotina);
   } catch (e) {
     chave.removeAttribute('aria-busy'); travar(false);
-    chave.setAttribute('aria-checked', String(r.ligada)); textoLigada(r);
+    chave.setAttribute('aria-checked', String(r.ligada));
+    if (evento) textoEvento(r); else textoLigada(r);
     mostrarErro(`Não deu para ${novo ? 'ligar' : 'desligar'}: ${semPonto(e.message)}. A rotina continua ${r.ligada ? 'ligada' : 'desligada'}; tente de novo.`);
   }
 });
@@ -374,6 +470,7 @@ $('apagar-sim').addEventListener('click', async () => {
     await pedir('/api/rotinas/remover', { id });
     origem = null; ficha.close();
     dados.rotinas = dados.rotinas.filter((x) => x.id !== id);
+    if (dados.eventos) dados.eventos = dados.eventos.filter((x) => x.id !== id);
     desenhar(); $('nova-rotina').focus();
   } catch (e) {
     $('ficha-apagar-confirma').hidden = true; $('ficha-pe').hidden = false;
@@ -397,7 +494,7 @@ async function carregar({ silenciosa = false } = {}) {
   }
   try {
     const d = await buscar('/api/rotinas');
-    csrf = d.csrf; desvio = Date.parse(d.agora) - Date.now(); dados = { agora: d.agora, dia: d.dia, pessoas: d.pessoas, rotinas: d.rotinas };
+    csrf = d.csrf; desvio = Date.parse(d.agora) - Date.now(); dados = { agora: d.agora, dia: d.dia, pessoas: d.pessoas, rotinas: d.rotinas, eventos: Array.isArray(d.eventos) ? d.eventos : [] };
     $('rotinas-carregando').hidden = true; $('rotinas-erro').hidden = true;
     $('rotinas').setAttribute('aria-busy', 'false'); $('rotinas-status').textContent = '';
     desenhar();

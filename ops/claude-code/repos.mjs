@@ -1,11 +1,12 @@
 // Repos em ~/repos/<nome>: achar o que a mensagem cita e clonar na primeira vez.
 // Conversa comum: só a conta gacherubini e o AcmeLabs/repo-travado. Card da esteira: qualquer repo (pastaDoRepo).
 // O repo-travado nasce com push desligado (pushurl inválido).
-import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, rmSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { TRAVAS_GIT, ambienteGit } from "./git-seguro.mjs";
 import { repoValido, slugDoRemote } from "../esteira/config.mjs";
+import { REF_VALIDA } from "../rotinas/github.mjs";
 
 export const REPO_TRAVADO = "AcmeLabs/repo-travado";
 export const PUSHURL_INVALIDA = "no-push://repo-travado-somente-leitura";
@@ -130,4 +131,46 @@ async function puxarRepoTravado({ pasta, executar }) {
   } catch (e) {
     return { ok: false, motivo: String(e?.message ?? e).slice(0, 200) };
   }
+}
+
+// Worktree destacada na base do repo, para a rotina por evento ler (a PR em si vem por `gh pr diff`).
+// `base` vem de evento de terceiro: passa por REF_VALIDA e vai ao git só como argumento (sem shell), com `origin/` na frente.
+// symlinks desligado: arquivo que é symlink vira arquivo de texto com o caminho.
+export { REF_VALIDA };
+const SEM_SYMLINK = ["-c", "core.symlinks=false"];
+// A base de uma rotina é filha direta de <repos>/.worktrees/rotinas. `ehBaseDeRotina` é a mesma regra vista de quem só tem
+// a pasta dos repos (rodarRotina confere o cwd do claude da rotina com ela).
+export const ehBaseDeRotina = (reposDir, destino) => {
+  const raiz = resolve(String(reposDir ?? ""), ".worktrees", "rotinas");
+  const d = resolve(String(destino ?? ""));
+  return dirname(d) === raiz && basename(d) !== "" && basename(d) !== ".";
+};
+const dentroDeBases = (pasta, destino) => ehBaseDeRotina(dirname(resolve(pasta)), destino);
+
+export async function prepararBase({ pasta, base, destino, repoTravado = false, executar }) {
+  if (typeof base !== "string" || !REF_VALIDA.test(base)) throw new Error("branch base inválido");
+  if (typeof pasta !== "string" || !pasta) throw new Error("pasta do repo inválida");
+  if (!dentroDeBases(pasta, destino)) throw new Error("destino da base fora de .worktrees/rotinas");
+  if (repoTravado) {
+    const r = await atualizarRepoTravado({ pasta, executar });
+    if (!r?.ok) throw new Error(`não atualizei o repo-travado: ${r?.motivo ?? "falhou"}`);
+  } else {
+    const f = await executar("git", ["-C", pasta, ...TRAVAS_GIT, "fetch", "origin", base], { ambiente: ambienteGit(), tempo: 60_000 });
+    if (f.status !== 0) throw new Error(`não busquei ${base}: ${String(f.stderr ?? "").trim().split("\n")[0].slice(0, 200)}`);
+  }
+  const w = await executar("git", ["-C", pasta, ...TRAVAS_GIT, ...SEM_SYMLINK, "worktree", "add", "--detach", destino, `origin/${base}`], { ambiente: ambienteGit(), tempo: 60_000 });
+  if (w.status !== 0) throw new Error(`não criei a worktree da base: ${String(w.stderr ?? "").trim().split("\n")[0].slice(0, 200)}`);
+  return destino;
+}
+
+// Nunca lança. Só mexe em <repos>/.worktrees/rotinas/<id>.
+export async function removerBase({ pasta, destino, executar }) {
+  try {
+    if (!dentroDeBases(pasta, destino)) return;
+    const r = await executar("git", ["-C", pasta, ...TRAVAS_GIT, "worktree", "remove", "--force", destino], { ambiente: ambienteGit(), tempo: 30_000 });
+    if (r?.status !== 0) {
+      rmSync(resolve(destino), { recursive: true, force: true });
+      await executar("git", ["-C", pasta, ...TRAVAS_GIT, "worktree", "prune"], { ambiente: ambienteGit(), tempo: 30_000 });
+    }
+  } catch { /* nunca lança */ }
 }

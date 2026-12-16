@@ -71,6 +71,52 @@ export function configuracaoDaSessao({ repoTravado = false, escrita = false, nav
   };
 }
 
+// Sessão do `claude` de uma rotina por evento (revisão de PR sem ninguém olhando; Task 2.3). Só leitura e Bash, e o Bash passa
+// por `rotina-hook.mjs` (classificar): leitura passa, o resto pede o "sim" do dono ou nega. `deny` ganha de `allow`.
+// Read/Glob/Grep não entram em `allow`: a leitura no cwd e nos --add-dir já vale, e um `Read` solto abriria o servidor todo.
+// `args` é um objeto com os argumentos do hook; a função cita cada valor (o `sh -c` do hook não pode ler nada deles).
+// `args.raiz` é o workspace: o `config/` dele fica negado.
+// O claude da rotina tem o GH_TOKEN no ambiente. Read/Glob/Grep não passam pelo hook: o --restricted já os prende ao cwd e aos
+// --add-dir (sonda de 15 dez, Claude Code 2.1.347: fora deles nega mesmo com allow). Estas regras são a segunda camada, para um
+// --add-dir largo demais: nas duas formas (`//` absoluto com `**`, e `~`), que a sonda viu valerem para Read, Glob e Grep.
+const SEM_SEGREDO_DA_ROTINA = ["Read(//**/.env)", "Read(//**/.env.*)", "Read(//**/.claude/**)", "Read(//**/.claude-contas/**)", "Read(//**/.ssh/**)",
+  "Read(~/.claude/**)", "Read(~/.claude-contas/**)", "Read(~/.ssh/**)", "Read(~/.config/gh/**)", "Read(//**/GitHub CLI/**)", "Read(//dev/fd/**)",
+  "Read(~/.git-credentials)", "Read(//**/.git-credentials)", "Read(~/.netrc)", "Read(//**/.netrc)",
+  "Bash(*/.env)", "Bash(*/.env *)", "Bash(* .env)", "Bash(* .env *)", "Bash(.env*)", "Bash(*.claude/*)", "Bash(*.claude-contas*)", "Bash(*.ssh/*)",
+  "Bash(*.git-credentials*)", "Bash(*.netrc*)", "Bash(*/dev/fd/*)"];
+const SEM_REDE_E_AJUDANTE = ["WebFetch", "WebSearch", "Agent", "Task", "NotebookEdit"];
+const SEM_TOKEN = ["Bash(gh auth*)", "Bash(*GH_TOKEN*)", "Bash(*GITHUB_TOKEN*)", "Bash(printenv*)", "Bash(env)"];
+
+// Aspa simples POSIX: nada dentro dela é lido pelo shell ($(...), crase, ;, ", \). Recusa vazio e caractere de controle.
+const aspaSimples = (v, nome) => {
+  if (typeof v !== "string" || v === "" || /\p{Cc}/u.test(v)) throw new Error(`configuracaoDaRotina: ${nome} vazio, sem texto ou com caractere de controle`);
+  return `'${v.replaceAll("'", "'\\''")}'`;
+};
+const ARGS_DA_ROTINA = ["raiz", "entrada", "sessao", "cron", "cwd", "cabeca", "repo", "pr"];
+const ARGS_OPCIONAIS = new Set(["cabeca", "repo", "pr"]);
+
+// Começo fixo do comando do hook: sem o token no ambiente (o hook só classifica e abre o pedido; não usa o GH_TOKEN que o
+// claude da rotina herdou), o node, o script e a raiz. `rodarRotina` confere as settings contra ele.
+export const prefixoDoHookDaRotina = ({ node, hook, raiz }) => `env -u GH_TOKEN -u GITHUB_TOKEN ${aspaSimples(node, "node")} ${aspaSimples(hook, "hook")} --raiz ${aspaSimples(raiz, "raiz")}`;
+
+// `args`: objeto { raiz, entrada, sessao, cron, cwd, cabeca?, repo?, pr? }; a função monta `--k 'v'` em ordem fixa.
+export function configuracaoDaRotina({ node, hook, args }) {
+  if (!args || typeof args !== "object") throw new Error("configuracaoDaRotina: args é um objeto");
+  const fora = Object.keys(args).find((k) => !ARGS_DA_ROTINA.includes(k));
+  if (fora) throw new Error(`configuracaoDaRotina: argumento desconhecido ${fora}`);
+  const linha = ARGS_DA_ROTINA.filter((k) => k !== "raiz").filter((k) => !(ARGS_OPCIONAIS.has(k) && (args[k] === undefined || args[k] === null))).map((k) => `--${k} ${aspaSimples(String(args[k] ?? ""), k)}`).join(" ");
+  const raiz = args.raiz;
+  const dir = typeof raiz === "string" && raiz ? raiz.replace(/\\/g, "/").replace(/\/+$/, "") : null;
+  const doConfig = dir ? [`Read(${dir.startsWith("/") ? `/${dir}` : dir}/config/**)`, `Bash(*${dir}/config*)`] : []; // `//` = absoluto
+  return {
+    permissions: {
+      allow: ["Bash"],
+      deny: ["Edit", "Write", ...SEM_REDE_E_AJUDANTE, ...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, ...SEM_SEGREDO_DA_ROTINA, ...doConfig, ...SEM_TOKEN],
+    },
+    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `${prefixoDoHookDaRotina({ node, hook, raiz: String(args.raiz ?? "") })} ${linha} || exit 2`, timeout: TIMEOUT_DO_HOOK_S }] }] },
+  };
+}
+
 // Modelo do casamento de `Bash(...)`: `prefixo:*` casa o comando começando por ele; `*` em qualquer outro lugar é curinga.
 // Comando composto (&&, ||, ;, |) é avaliado trecho a trecho, e também inteiro (para os curingas largos pegarem `bash -c "..."`).
 // É só uma prova de cobertura dos nossos testes; quem aplica de verdade é o Claude Code.
