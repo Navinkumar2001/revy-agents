@@ -27,7 +27,7 @@ const TEMPO_MAX_MS = 25 * 60_000;
 
 /** Uma conexão `pg` só para o LISTEN (o pool não serve: a conexão precisa ficar presa). */
 export const abrirEscutaDoBanco = ({ raiz, env = process.env }) => async () => {
-  const cliente = new pg.Client({ connectionString: urlDoBanco({ raiz, env }), connectionTimeoutMillis: 3000 });
+  const cliente = new pg.Client({ connectionString: urlDoBanco({ raiz, env }), connectionTimeoutMillis: 3000, keepAlive: true });
   cliente.on("error", () => {});
   await cliente.connect();
   return cliente;
@@ -105,6 +105,7 @@ export function criarExecutor({
     const cair = () => {
       if (escuta === cliente) escuta = null;
       cliente?.removeAllListeners?.();
+      cliente?.on?.("error", () => {});
       cliente?.end?.().catch?.(() => {});
       if (!parado && !religando) { religando = setTimeout(escutar, reconectarMs); religando.unref?.(); }
     };
@@ -114,7 +115,7 @@ export function criarExecutor({
       cliente.on("error", cair);
       cliente.on("end", cair);
       await cliente.query(`listen ${CANAL_DA_RODADA}`);
-      if (parado) { cliente.removeAllListeners(); await cliente.end(); return; }
+      if (parado) { cliente.removeAllListeners(); cliente.on("error", () => {}); await cliente.end(); return; }
       escuta = cliente;
       // O que entrou na fila enquanto a escuta estava caída.
       processar().catch(() => {});
@@ -138,7 +139,7 @@ export function criarExecutor({
     for (const c of controles) c.abort();
     const antiga = escuta;
     escuta = null;
-    if (antiga) { antiga.removeAllListeners(); await antiga.end().catch(() => {}); }
+    if (antiga) { antiga.removeAllListeners(); antiga.on("error", () => {}); await antiga.end().catch(() => {}); }
     await Promise.allSettled([...emCurso]);
   }
 

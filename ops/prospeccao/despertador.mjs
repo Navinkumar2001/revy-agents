@@ -124,12 +124,12 @@ export function soltarNaMao(d) {
 
 // ---------- no banco ----------
 
-/** Muda o despertador do agente numa transação (trava a linha do controle). `fn(d)` pode devolver um valor, que volta daqui. */
+/** Muda o despertador do agente numa transação (trava a linha do controle). `fn(d, tx)` (tx = a transação, para gravar junto) pode devolver um valor, que volta daqui. */
 export async function mudarDespertador(banco, agente, fn) {
   let saida;
-  await mudarControle(banco, agente, async (c) => {
+  await mudarControle(banco, agente, async (c, tx) => {
     const d = lerDespertador(c.despertador);
-    saida = await fn(d);
+    saida = await fn(d, tx);
     return { ...c, despertador: d };
   });
   return saida;

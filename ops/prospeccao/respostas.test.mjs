@@ -208,3 +208,62 @@ test("pendência de resposta recusada: a 1ª volta ao despertador, a 2ª vira d�
   assert.equal(lead.aguardandoDono.tipo, "duvida");
   assert.deepEqual((await listarAvisos(c.banco, { agente: "vendas" })).map((a) => a.tipo), ["esperando"]);
 });
+
+// ---------- conserto 1 ----------
+test("seis chegadas juntas de leads diferentes não esgotam o pool e geram uma rodada só", comBanco, async (t) => {
+  const c = await montar(t);
+  const leads = [];
+  for (let i = 0; i < 6; i += 1) leads.push(await c.lead());
+  await Promise.all(leads.map((l) => c.chegou(l)));
+  c.relogio.agora = T0 + 20_000;
+  const passos = await Promise.all([c.respostas.rodada("vendas"), c.respostas.rodada("vendas")]);
+  assert.equal(passos[0].leads?.length ?? passos[1].leads?.length, 6);
+  const linhas = await c.rodadas();
+  assert.equal(linhas.length, 1);
+  assert.equal(linhas[0].jids.length, 6);
+});
+
+test("o banco só deixa uma rodada de respostas aberta por agente", comBanco, async (t) => {
+  const c = await montar(t);
+  await c.banco.consultar("insert into prospeccao_rodadas (agente, tipo, estado) values ('vendas', 'respostas', 'na-fila')");
+  await assert.rejects(c.banco.consultar("insert into prospeccao_rodadas (agente, tipo, estado) values ('vendas', 'respostas', 'rodando')"), (e) => e.code === "23505");
+});
+
+test("rodada rodando além da validade do token vira interrompida e o agente volta a responder", comBanco, async (t) => {
+  const c = await montar(t);
+  const l = await c.lead();
+  await c.chegou(l);
+  c.relogio.agora = T0 + 20_000;
+  const { rodada } = await c.respostas.rodada("vendas");
+  const pega = await pegarRodada(c.banco);
+  assert.equal(pega.id, rodada);
+  await c.banco.consultar("update prospeccao_rodadas set inicio = now() - interval '40 minutes' where id = $1", [rodada]);
+  const r = await c.respostas.rodada("vendas");
+  assert.equal((await lerRodada(c.banco, rodada)).estado, "interrompida");
+  assert.deepEqual(r.leads, [l.id]);
+});
+
+test("rodada na fila há mais de 10 min (painel fora) avisa o dono uma vez", comBanco, async (t) => {
+  const c = await montar(t);
+  const l = await c.lead();
+  await c.chegou(l);
+  c.relogio.agora = T0 + 20_000;
+  const { rodada } = await c.respostas.rodada("vendas");
+  await c.banco.consultar("update prospeccao_rodadas set criada = now() - interval '11 minutes' where id = $1", [rodada]);
+  await c.respostas.rodada("vendas");
+  await c.respostas.rodada("vendas");
+  assert.deepEqual((await listarAvisos(c.banco, { agente: "vendas" })).map((a) => [a.tipo, a.lead]), [["desistiu", null]]);
+  assert.equal(c.telegrams.length, 1);
+});
+
+test("modelo do bloco que não é do OpenCode: sem rodada e um aviso por agente, não um por lead", comBanco, async (t) => {
+  const c = await montar(t, { bloco: { ...BLOCO, modelo: "claude-code" } });
+  const a = await c.lead(), b = await c.lead();
+  await c.chegou(a); await c.chegou(b);
+  c.relogio.agora = T0 + 20_000;
+  assert.deepEqual(await c.respostas.rodada("vendas"), { motivo: "ninguem" });
+  await c.respostas.rodada("vendas");
+  assert.equal((await c.rodadas()).length, 0);
+  assert.deepEqual((await listarAvisos(c.banco, { agente: "vendas" })).map((x) => [x.tipo, x.lead]), [["desistiu", null]]);
+  assert.equal(c.telegrams.length, 1);
+});

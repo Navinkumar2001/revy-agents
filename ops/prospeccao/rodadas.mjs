@@ -77,10 +77,13 @@ function validarLote(lote) {
 export async function pedirRespostas(banco, { agente, lote }) {
   const itens = validarLote(lote);
   const trabalho = async (q) => {
-    const { rows } = await q(
+    let rows;
+    try {
+      ({ rows } = await q(
       `insert into prospeccao_rodadas (agente, tipo, estado, jids) select $1, 'respostas', 'na-fila', $2::jsonb
        where not exists (select 1 from prospeccao_rodadas where agente = $1 and tipo = 'respostas' and estado in ('na-fila', 'rodando')) returning id`,
-      [agente, JSON.stringify(itens)]);
+      [agente, JSON.stringify(itens)]));
+    } catch (e) { if (e.code === "23505") throw erro(409, "Já há uma rodada de respostas aberta."); throw e; }
     if (!rows[0]) throw erro(409, "Já há uma rodada de respostas aberta.");
     await q("select pg_notify($1, $2)", [CANAL_DA_RODADA, String(rows[0].id)]);
     return { rodada: Number(rows[0].id) };
