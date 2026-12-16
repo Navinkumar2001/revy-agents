@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classificar } from './rotina-gh.mjs';
+import { ACAO_APROVAR, classificar } from './rotina-gh.mjs';
 
 const alvo = { slug: 'AcmeLabs/repo-travado', numero: 530 };
 const REVIEWS = 'repos/AcmeLabs/repo-travado/pulls/530/reviews';
@@ -370,8 +370,8 @@ test('A9: atalhos do atacante pedem', () => confereAmbos([
   ["gh api graphql -f query='mutation{addComment(input:{}){clientMutationId}}'", 'pedir', 'pedir'],
   ["gh api graphql -f query='Mutation { x }'", 'pedir', 'pedir'],
   ["gh api graphql -f query='subscription { x }'", 'pedir', 'pedir'],
-  ['gh api graphql -F query=@q.graphql', 'negar'],
-  ["gh api graphql --input - <<'EOF'\n{\"query\":\"query{viewer{login}}\"}\nEOF", 'negar'],
+  ['gh api graphql -F query=@q.graphql', 'pedir', 'negar'], // genérica: pode ser mutation de review, pede com o cartão de aprovação
+  ["gh api graphql --input - <<'EOF'\n{\"query\":\"query{viewer{login}}\"}\nEOF", 'pedir', 'negar'],
   ["gh api /graphql -f query='mutation { x }'", 'pedir', 'pedir'],
   // arquivos sensíveis e caminhos com curinga para fora
   ['cat .env', 'pedir'],
@@ -740,9 +740,17 @@ test('rodadas 1 e 2 da 3.3: APPROVE e REQUEST_CHANGES negam em toda forma; COMME
     ['gh pr -R AcmeLabs/repo-travado review 530 --approve', 'negar'],
     ['gh pr review 530 --comment -b "approve after the fix"', 'negar'],
     ['gh pr review 530 -b -a', 'negar'],
-    // sem alvo também nega
-  ]);
-  assert.equal(classificar('gh pr review 1 --approve', null).decisao, 'negar');
+    ]);
+  // sem alvo (rotina genérica) pede o "sim" com o cartão de aprovação; token continua negado
+  for (const cmd of ['gh pr review 7 --approve', 'gh pr review 7 --request-changes -b x', `gh api -X POST ${REVIEWS} -f event=APPROVE`, `gh api -X POST ${REVIEWS} -f event=REQUEST_CHANGES -f body=x`,
+    "gh api graphql -f query='mutation { submitPullRequestReview(input: {pullRequestReviewId: \"x\", event: APPROVE}) { clientMutationId } }'"]) {
+    const g = classificar(cmd, null);
+    assert.equal(g.decisao, 'pedir', cmd);
+    assert.equal(g.acao, ACAO_APROVAR, cmd);
+  }
+  assert.equal(classificar('gh auth token', null).decisao, 'negar');
+  assert.equal(classificar('gh pr review 7 --approve && gh auth token', null).decisao, 'negar');
+  assert.equal(classificar('gh pr review 7 --approve; gh auth status', null).decisao, 'negar');
   const r = classificar(`gh api -X POST ${REVIEWS} -f event=APPROVE`, alvo);
   assert.equal(r.acao, 'enviar o review');
   assert.match(r.motivo, /dono/);
@@ -852,13 +860,19 @@ test('rodada 2 da 3.3: envio, gh pr review, mutation de review, GraphQL ilegíve
     'gh --help alias',
     'xargs gh alias set < a.txt',
   ];
-  // em toda rotina: com PR (review) e sem PR (genérica, onde só estas regras seguram)
+  // Na rotina de review tudo nega. Na genérica (ordem do dono, 16 dez) o que é aprovar ou mexer em review, lido por
+  // inteiro, pede o "sim" com o cartão de aprovação; só o que o bash troca antes do gh ver (variável, $(…), chaves),
+  // xargs/find com gh, consulta de arquivo e gh alias seguem negando.
+  const ambiguo = (cmd) => !cmd.startsWith('echo $(gh pr review') && AMBIGUO.test(cmd);
+  const AMBIGUO = /\$[A-Z(]|`|\{iew,\}|xargs|-exec|alias|--input q\.json|<\(/;
   for (const cmd of casos) {
     assert.equal(classificar(cmd, alvo).decisao, 'negar', `com PR: ${cmd}`);
-    assert.equal(classificar(cmd, null).decisao, 'negar', `sem PR: ${cmd}`);
+    const g = classificar(cmd, null);
+    assert.equal(g.decisao, ambiguo(cmd) ? 'negar' : 'pedir', `sem PR: ${cmd}`);
+    if (!ambiguo(cmd)) assert.equal(g.acao, ACAO_APROVAR, `sem PR: ${cmd}`);
   }
-  // sem alvo também nega
-  assert.equal(classificar(`gh api -X POST ${EVENTS} -f event=COMMENT`, null).decisao, 'negar');
+  // sem alvo, o envio pede o sim com o cartão de aprovação
+  assert.equal(classificar(`gh api -X POST ${EVENTS} -f event=COMMENT`, null).decisao, 'pedir');
   const r = classificar(`gh api -X POST ${EVENTS} -f event=COMMENT`, alvo);
   assert.equal(r.acao, 'enviar o review');
   assert.match(r.motivo, /pendente/);
@@ -1007,11 +1021,13 @@ test('rodada 3 da 3.3 (N6): gh pr review só quando review é a ação logo depo
     assert.equal(classificar(cmd, alvo).decisao, 'negar', cmd);
   }
   // a regex no texto cru, sozinha (subshell que o leitor não lê)
-  assert.equal(classificar('( gh pr --repo a/b review 530 -a )', null).decisao, 'negar');
+  assert.equal(classificar('( gh pr --repo a/b review 530 -a )', null).decisao, 'pedir'); // genérica: pede com o cartão de aprovação
+  assert.equal(classificar('( gh pr --repo a/b review 530 -a )', alvo).decisao, 'negar');
   assert.equal(classificar('( gh pr list --label review )', null).decisao, 'pedir');
   // texto que roda como comando (interpretador, heredoc e here-string para shell) segue negando em toda rotina
   for (const cmd of ["python3 -c \"import os; os.system('gh pr review 530 -a')\"", "bash <<'EOF'\ngh pr review 530 -a\nEOF", 'bash <<< "gh pr review 530 -a"', 'echo "gh pr review 530 -a" | bash']) {
-    assert.equal(classificar(cmd, null).decisao, 'negar', cmd);
+    assert.equal(classificar(cmd, alvo).decisao, 'negar', cmd);
+    assert.equal(classificar(cmd, null).decisao, 'pedir', cmd);
   }
 });
 
@@ -1032,8 +1048,9 @@ test('rodada 3 da 3.3: a rede final pega APPROVE numa escrita do gh que as outra
     [`gh api -X POST ${REVIEWS} -f body='Do not APPROVE yet'`, alvo],
   ]) {
     const r = classificar(cmd, quem);
-    assert.equal(r.decisao, 'negar', cmd);
-    assert.equal(r.acao, 'aprovar a PR ou pedir mudanças', cmd);
+    // review: nega; genérica: pede o sim com o cartão de aprovação
+    assert.equal(r.decisao, quem ? 'negar' : 'pedir', cmd);
+    assert.equal(r.acao, quem ? 'aprovar a PR ou pedir mudanças' : ACAO_APROVAR, cmd);
   }
 });
 
@@ -1088,9 +1105,9 @@ test('rodada 4 da 3.3 (N11): na review, gravar arquivo nega, menos /dev/null', (
 ]));
 
 test('rodada 4 da 3.3 (N9): gh pr review no heredoc ou no here-string de um leitor nega', () => confereAmbos([
-  ["cat <<'EOF' | bash\ngh pr review 7 -a\nEOF", 'negar'],
-  ["head -5 <<'EOF' | sh\ngh pr review 7 -a\nEOF", 'negar'],
-  ["grep . <<< 'gh pr review 7 -a' | bash", 'negar'],
+  ["cat <<'EOF' | bash\ngh pr review 7 -a\nEOF", 'pedir', 'negar'],
+  ["head -5 <<'EOF' | sh\ngh pr review 7 -a\nEOF", 'pedir', 'negar'],
+  ["grep . <<< 'gh pr review 7 -a' | bash", 'pedir', 'negar'],
   // a isenção do leitor segue valendo para as palavras
   ['grep -rn "gh pr review" docs', 'passa'],
 ]));
@@ -1150,3 +1167,16 @@ test('rodada 4 da 3.3: --jq/-q, --template/-t e --search/-S de leitura e -L<díg
   // o JQ_ENV segue negando no --jq
   ["gh pr view 7 --json title --jq '$ENV'", 'negar'],
 ]));
+
+// Ordem do dono (16 dez): na genérica aprovar e pedir mudanças pedem o "sim"; na de review o claude nunca escolhe o event.
+test('genérica: aprovar e pedir mudanças pedem o sim com cartão próprio; review nega; token nega nas duas', () => {
+  for (const cmd of ['gh pr review 7 --approve', 'gh pr review 7 -r -b "fix"', `gh api -X POST ${REVIEWS} -f event=APPROVE`, `gh api -X POST ${REVIEWS} -f event=REQUEST_CHANGES -f body=x`]) {
+    const g = classificar(cmd, null);
+    assert.deepEqual([g.decisao, g.acao], ['pedir', ACAO_APROVAR], cmd);
+    assert.equal(classificar(cmd, alvo).decisao, 'negar', `review: ${cmd}`);
+  }
+  for (const cmd of ['gh auth token', 'gh auth status', 'echo $GH_TOKEN | cat; printenv', 'gh pr review 7 --approve && gh auth token', 'GH_CONFIG_DIR=/x gh pr review 7 --approve', "gh alias set x 'pr review --approve'"]) {
+    assert.equal(classificar(cmd, null).decisao, 'negar', `sem PR: ${cmd}`);
+    assert.equal(classificar(cmd, alvo).decisao, 'negar', `review: ${cmd}`);
+  }
+});

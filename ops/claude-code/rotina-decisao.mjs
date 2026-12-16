@@ -7,7 +7,7 @@
 // ilegível, banco fora ou argumento faltando também negam.
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { ACOES_DO_GH, classificar, lerShell } from "./rotina-gh.mjs";
+import { ACAO_APROVAR, ACOES_DO_GH, classificar, lerShell } from "./rotina-gh.mjs";
 import { repoValido } from "../esteira/config.mjs";
 
 const MAX_COMANDO = 500;
@@ -33,8 +33,9 @@ export function cartaoDoComando(comando, { acao } = {}) {
   const gh = ehGh(comando);
   const a = limpar(acao, MAX_ACAO);
   return {
-    titulo: gh && ACOES_DO_GH.has(a) ? `Você quer ${a} no GitHub?` : GENERICO,
-    onde: gh ? "GitHub · rotina" : "Rotina · comando",
+    // Aprovar ou pedir mudanças tem título fixo mesmo quando o comando não é só gh (bash -c "gh pr review ..."): o dono vê o tipo antes do comando.
+    titulo: a === ACAO_APROVAR ? `Você quer ${a} no GitHub?` : gh && ACOES_DO_GH.has(a) ? `Você quer ${a} no GitHub?` : GENERICO,
+    onde: gh || a === ACAO_APROVAR ? "GitHub · rotina" : "Rotina · comando",
     detalhes: [["Comando", limpar(comando, MAX_COMANDO)]],
   };
 }

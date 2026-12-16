@@ -2,7 +2,8 @@
 // GH_TOKEN do servidor no ambiente, então o padrão é invertido e depende do modo. Com alvo (`--repo/--pr`, rotina de
 // review) só passa o `gh` de leitura, o review pendente criado por heredoc citado e a leitura local nas pastas; o resto
 // nega, e só a escrita do `gh` com ação conhecida pede o "sim" do dono. Sem alvo (rotina genérica) a leitura passa e o
-// que não é leitura pede; o que toca o token, empurra, faz merge, apaga repo ou mexe em review nega.
+// que não é leitura pede, e aprovar, pedir mudanças ou mexer em review pede com cartão próprio; o que toca o token,
+// empurra, faz merge ou apaga repo nega. Na rotina de review aprovar nunca é do claude: o dono escolhe pelo envio.
 // `classificar` não roda nada: lê o comando como o bash leria (aspas, escapes, heredoc, separadores). Ordem:
 // classifica cada comando simples (na review, o "pedir" vira "negar"); aplica as negações no texto e por comando
 // (token, push, embrulhos, variável de ambiente com gh); fecha com três redes tardias: `gh pr review` onde pode rodar,
@@ -179,6 +180,13 @@ const MUTATION = /\bmutation\b/i;
 // PullRequestReview (dismiss, update, delete). Leitura (`... on PullRequestReview` numa query) não tem `mutation`.
 const mutacaoDeReview = (t) => MUTATION_DE_REVIEW.test(t) || (MUTATION.test(t) && /PullRequestReview/i.test(t));
 const nega = () => negar(M_REVIEW, A_REVIEW);
+// Rotina genérica (sem PR): aprovar, pedir mudanças e mexer em review pedem o "sim" do dono, com título fixo no cartão.
+// Na rotina de review nada disso é do claude: o dono escolhe o event do envio (aprovacao.mjs), então nega.
+const M_PEDE_APROVAR = "aprovar a PR, pedir mudanças ou mexer em review muda o GitHub: pede o sim do dono.";
+export const ACAO_APROVAR = "aprovar ou pedir mudanças numa PR";
+const aprovar = () => pedir(M_PEDE_APROVAR, ACAO_APROVAR);
+const mexeEmReview = (review) => (review ? nega() : aprovar());
+const aprovaOuNega = (review) => (review ? negar(M_APROVAR, A_APROVAR) : aprovar());
 // Palavra que o bash troca antes de o gh ver: variável, $(…), crase, curinga ou chaves com vírgula.
 const opaca = (w) => w.expande || w.curinga || (w.glob && CHAVES.test(semAspas(w.cru)));
 // `event` como chave, também com fuga, maiúscula, espaço, [] ou NUL em volta.
@@ -206,43 +214,44 @@ function apiEscreve(a) {
 }
 
 // `gh api` (palavras depois de `api`) fora do permitido em review: devolve a negação ou null.
-function negacaoDoReview(cmd, palavras) {
+function negacaoDoReview(cmd, palavras, review) {
+  const mexe = () => mexeEmReview(review);
   // Método, endpoint e campos que o bash troca (gh api $X, -f event=$(…), --field={…,event=x}): podem ser review.
   if (palavras.some(opaca)) return nega();
   const a = lerApi(palavras.map((w) => w.valor));
   // Opção que o leitor não conhece (--verbose): o resto não foi lido; se fala de review ou GraphQL, nega.
-  if (a.erro) return palavras.some((w) => /reviews?\b|graphql/i.test(desfeito(w.valor))) ? nega() : null;
+  if (a.erro) return palavras.some((w) => /reviews?\b|graphql/i.test(desfeito(w.valor))) ? mexe() : null;
   const campos = [...a.raw, ...a.field];
   if (ehGraphql(a)) {
     const textos = campos.map(desfeito);
-    if (textos.some(mutacaoDeReview)) return nega();
+    if (textos.some(mutacaoDeReview)) return mexe();
     // consulta que não dá para ler (@arquivo, --input) pode ser uma mutation de review
-    if (a.input.length || a.field.some((f) => f.slice(f.indexOf("=") + 1).startsWith("@"))) return nega();
-    if (textos.some((t) => MUTATION.test(t) && APROVAR_TEXTO.test(t.toUpperCase()))) return negar(M_APROVAR, A_APROVAR);
+    if (a.input.length || a.field.some((f) => f.slice(f.indexOf("=") + 1).startsWith("@"))) return mexe();
+    if (textos.some((t) => MUTATION.test(t) && APROVAR_TEXTO.test(t.toUpperCase()))) return aprovaOuNega(review);
     return null;
   }
   if (!apiEscreve(a)) return null;
   const caminhos = caminhosDe(a);
   // /reviews/<id>/events (envio), /dismissals, PUT e DELETE no review: nada disso é da rotina.
-  if (caminhos.some((p) => /(?:^|\/)reviews\/+[^/?#]/i.test(p) || ENVIO_DE_REVIEW.test(p))) return nega();
+  if (caminhos.some((p) => /(?:^|\/)reviews\/+[^/?#]/i.test(p) || ENVIO_DE_REVIEW.test(p))) return mexe();
   if (!caminhos.some((p) => /(?:^|\/)reviews\/*(?:[?#]|$)/i.test(p))) return null;
   // POST em /pulls/<n>/reviews: só o corpo legível e sem event passa adiante (a regra 4 decide); o resto nega.
-  if (caminhos.some((p) => p.includes("?"))) return nega();
-  if (cmd.pipe) return nega();
-  if (cmd.redirs.some((x) => x.op.startsWith("<") && x.op !== "<<" && x.op !== "<<-")) return nega();
-  if (campos.some(campoEvent) || a.field.some((f) => f.slice(f.indexOf("=") + 1).startsWith("@"))) return nega();
+  if (caminhos.some((p) => p.includes("?"))) return mexe();
+  if (cmd.pipe) return mexe();
+  if (cmd.redirs.some((x) => x.op.startsWith("<") && x.op !== "<<" && x.op !== "<<-")) return mexe();
+  if (campos.some(campoEvent) || a.field.some((f) => f.slice(f.indexOf("=") + 1).startsWith("@"))) return mexe();
   if (a.input.length) {
     const h = cmd.heredocs[0];
-    if (a.input.some((v) => v !== "-") || cmd.heredocs.length !== 1 || !h.citado || (h.redir.fd !== null && h.redir.fd !== 0)) return nega();
+    if (a.input.some((v) => v !== "-") || cmd.heredocs.length !== 1 || !h.citado || (h.redir.fd !== null && h.redir.fd !== 0)) return mexe();
     let j;
-    try { j = JSON.parse(h.corpo); } catch { return nega(); }
-    if (temEvent(j)) return nega();
+    try { j = JSON.parse(h.corpo); } catch { return mexe(); }
+    if (temEvent(j)) return mexe();
   }
   return null;
 }
 
 // Regex sobre o texto (pega o que vem embrulhado e o que não deu para ler).
-function negacaoNoTexto(partes) {
+function negacaoNoTexto(partes, review) {
   const algum = (re) => partes.some((p) => re.test(p));
   if (algum(TOKEN) || algum(GH_AUTH)) return negar(M_TOKEN, "ler o token do GitHub");
   if (algum(PRINTENV)) return negar(M_ENV, "mostrar o ambiente");
@@ -254,7 +263,7 @@ function negacaoNoTexto(partes) {
   if (algum(GH_INPUT_ARQUIVO)) return negar(M_INPUT, "mandar um arquivo pela API do GitHub");
   if (algum(GH_ALIAS)) return nega();
   const comGh = partes.filter((p) => /(^|[^\w.-])gh(?:\.exe)?(?![\w.-])/.test(p)).map(desfeito);
-  if (comGh.some((p) => ENVIO_DE_REVIEW.test(p) || (/graphql/i.test(p) && mutacaoDeReview(p)))) return nega();
+  if (comGh.some((p) => ENVIO_DE_REVIEW.test(p) || (/graphql/i.test(p) && mutacaoDeReview(p)))) return mexeEmReview(review);
   return null;
 }
 
@@ -291,7 +300,8 @@ function negacaoNoComando(cmd, review = false) {
     return negar(M_NUNCA, sub2 === "merge" ? "fazer merge da PR" : `rodar gh ${sub} ${sub2}`);
   }
   if (temJq(args) && args.some((w) => JQ_ENV.test(w))) return negar(M_ENV, "mostrar o ambiente");
-  if (sub === "alias" || (sub === "pr" && sub2 === "review")) return nega();
+  if (sub === "alias") return nega();
+  if (sub === "pr" && sub2 === "review") return mexeEmReview(review);
   // Subcomando ou ação que o bash troca (gh "$X", gh pr $(…), gh pr rev{iew,}): pode ser pr review ou alias.
   if (sub !== "api" && palavras.some(opaca) && (!sub || opaca(palavras[iSub]) || (sub === "pr" && (!sub2 || opaca(palavras[iSub2]))))) return nega();
   // N5(a), rotina de review: subcomando fora dos embutidos (alias, extensão) nega. Camada dupla com o N12 (a reserva
@@ -299,7 +309,7 @@ function negacaoNoComando(cmd, review = false) {
   if (review && sub && !opaca(palavras[iSub]) && !GH_EMBUTIDOS.has(sub)) return negar(M_GH_FORA, "rodar um comando do gh");
   if (sub === "api") {
     // Também com opção antes de api (gh -R x api …): o leitor do gh api vê a opção como desconhecida e nega se é review.
-    const n = negacaoDoReview(cmd, palavras.filter((_, k) => k !== iSub));
+    const n = negacaoDoReview(cmd, palavras.filter((_, k) => k !== iSub), review);
     if (n) return n;
   }
   if (sub === "api" && args[0] === "api") {
@@ -453,7 +463,7 @@ const GH_ACAO = { "pr review": "enviar o review", "pr comment": "comentar na PR"
 const ACAO_GH_RESERVA = "rodar um comando do gh";
 // As ações de comando gh que podem ir ao título do cartão ("Você quer <ação> no GitHub?"): todas frases fixas do motor.
 // Qualquer outra (ex.: "gravar <arquivo>" de um redirecionamento) traz texto do comando e o cartão usa o título genérico.
-export const ACOES_DO_GH = new Set([...Object.values(GH_ACAO), ACAO_GH_RESERVA, "rodar gh", "rodar gh api", "chamar outro endereço com o login do GitHub",
+export const ACOES_DO_GH = new Set([...Object.values(GH_ACAO), ACAO_GH_RESERVA, ACAO_APROVAR, "rodar gh", "rodar gh api", "chamar outro endereço com o login do GitHub",
   "mudar algo pelo GraphQL do GitHub", "enviar o review", "comentar na PR", "editar a PR", "escrever no GitHub pela API"]);
 
 // Para onde o gh vai: lista de permitidos (Ruling da rodada 2 da 2.2). Repositório só como OWNER/REPO,
@@ -778,11 +788,15 @@ export function classificar(comando, alvo = null, { pastas = [], cwd = null } = 
   // O corpo de heredoc e here-string vale para todo comando (cat <<EOF | bash roda o corpo); a isenção do leitor é só das palavras.
   const corpos = (c) => [...c.redirs.filter((r) => r.op === "<<<").map((r) => r.alvo.valor), ...c.heredocs.filter((h) => !excluir.includes(h)).map((h) => h.corpo)];
   const rodaveis = [...ilegiveis, ...lidos.map((c) => (leitor(c) ? corpos(c) : [...c.palavras.map((w) => w.valor), ...c.redirs.map((r) => r.op + r.alvo.valor), ...corpos(c)]).join(" "))];
-  if (rodaveis.some((p) => GH_PR_REVIEW.test(p))) return nega();
+  // Na genérica o `gh pr review` pede o "sim" (cartão de aprovação) no fim, depois das negações de token e afins.
+  let aprova = null;
+  if (rodaveis.some((p) => GH_PR_REVIEW.test(p))) { if (review) return nega(); aprova = aprovar(); }
   for (const c of lidos) partes.push([...c.palavras.map((w) => w.valor), ...c.redirs.map((r) => r.op + r.alvo.valor)].join(" "));
 
-  const n1 = negacaoNoTexto(partes) ?? lidos.map((c) => negacaoNoComando(c, review)).find(Boolean);
+  const achados = [negacaoNoTexto(partes, review), ...lidos.map((c) => negacaoNoComando(c, review))].filter(Boolean);
+  const n1 = achados.find((x) => x.decisao === "negar");
   if (n1) return n1;
+  aprova ??= achados[0] ?? null; // só sobra "pedir" (aprovar, na genérica)
   // N5(b), em toda rotina: variável de ambiente (antes do comando, sozinha, ou por export/declare/env) num comando que
   // tem gh. GH_CONFIG_DIR, XDG_* e GH_* trocam a config, o alias ou a extensão; a rotina nunca precisa disso.
   const atribui = (c) => {
@@ -809,6 +823,6 @@ export function classificar(comando, alvo = null, { pastas = [], cwd = null } = 
     const [sub] = posicionais(args);
     return sub === "api" && args[0] === "api" && apiEscreve(lerApi(args.slice(1)));
   });
-  if (ghEscreve && partes.some((p) => APROVAR_TEXTO.test(desfeito(p)))) return negar(M_APROVAR, A_APROVAR);
-  return resultado;
+  if (ghEscreve && partes.some((p) => APROVAR_TEXTO.test(desfeito(p)))) { if (review) return negar(M_APROVAR, A_APROVAR); aprova = aprovar(); }
+  return aprova && resultado.decisao !== "negar" ? aprova : resultado;
 }
