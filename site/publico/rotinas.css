@@ -308,3 +308,16 @@
 @media(prefers-reduced-motion:reduce){
   .rotinas *,.rotinas *::before,.rotinas *::after,.ficha-rotina,.ficha-rotina *,.ficha-rotina::backdrop,.ficha-rotina *::after{animation:none!important;transition:none!important}
 }
+/* Rotinas por evento */
+.eventos{margin-top:24px}
+.eventos-t{margin:0 0 10px;font-size:13px;font-weight:650;color:var(--text-muted);letter-spacing:0}
+#horario-t{margin-top:24px}
+.faixa[data-evento] .faixa-hora{display:flex;align-items:center;gap:8px}
+.faixa[data-evento] .faixa-hora svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.bola[data-estado=espera]{--c:var(--amber)}
+.faixa-ultima[data-estado=espera]{color:var(--warn);font-weight:650}
+[data-estado=espera]>.ponto{--c:var(--previsto)}
+.item-acoes{grid-column:2/-1;display:flex;gap:8px;flex-wrap:wrap;margin:-4px 0 6px}
+.item-acoes a,.item-acoes button{font:inherit;font-size:13px;font-weight:650;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text);display:inline-flex;align-items:center;cursor:pointer;text-decoration:none}
+.item-acoes button{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.item-enviado{grid-column:2/-1;color:var(--green);font-weight:650;font-size:13px;margin:-4px 0 6px}

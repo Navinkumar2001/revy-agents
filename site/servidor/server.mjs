@@ -18,7 +18,7 @@ import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprova
 import { descreverHorario, HORARIO_PERSONALIZADO, lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { snapshot } from './estado.mjs';
-import { acaoRotina, estadoRotinas, rotinasLigado } from './rotinas-tela.mjs';
+import { acaoRotina, canalDaRotina, estadoRotinas, rotinasLigado } from './rotinas-tela.mjs';
 import { pastaMarcas, salvarContas } from '../../ops/conexoes/composio.mjs';
 import { ligarComposio } from './composio-ligar.mjs';
 import { criarContasComposio, visiveisPara } from './contas-composio.mjs';
@@ -596,7 +596,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             const cron = lerCrons(raiz).find(c => c.id === decodeURIComponent(caminho.slice(13)));
             if (!cron) throw erro(404,'Rotina não encontrada.');
             resposta.setHeader('Cache-Control','no-store');
-            return json(200,detalheDaRotina(cron));
+            return json(200,{...detalheDaRotina(cron), canal: canalDaRotina(cron, lerPessoas(raiz))});
           }
           // Print do QA: ramo próprio, binário (o GET genérico abaixo responde JSON). Só o dono, módulo ligado.
           if (caminho === '/api/esteira/print') {

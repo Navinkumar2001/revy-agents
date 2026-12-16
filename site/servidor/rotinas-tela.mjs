@@ -7,7 +7,9 @@ import { ligarRotina, mudarHorarioDaRotina } from '../../ops/aprovacao/rotinas.m
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { arquivoCronsLog, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro } from '../../ops/comum/util.mjs';
+import { lerAgentes } from '../../ops/agente/agentes.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
+import { descreverExecutor, descreverGatilho, ehDeEvento } from '../../ops/rotinas/evento.mjs';
 import { horarioCron } from '../publico/criar.mjs';
 import { CONTROLE, proximaExecucao } from './estado.mjs';
 
@@ -15,12 +17,12 @@ const FUSO = 'America/Sao_Paulo';
 const LINHAS_DO_LOG = 2000;
 const MAX_NOME = 60;
 const MAX_HOJE = 12;
-const MAX_ULTIMAS = 5;
+export const MAX_ULTIMAS = 5;
 const JANELA_MS = 60 * 60000;
 const SLUG = /^[a-z][a-z0-9-]{0,79}$/;
 
 // As strings que o `rodarDevidos` escreve em `erro` (crons.mjs) e em `motivo` quando nada foi entregue.
-const ERROS_CONHECIDOS = ['horário inválido', 'pessoa não cadastrada', 'projeto não encontrado', 'entrega falhou', 'consulta ao gateway falhou'];
+const ERROS_CONHECIDOS = ['horário inválido', 'pessoa não cadastrada', 'projeto não encontrado', 'entrega falhou', 'consulta ao gateway falhou', 'leitura da fonte falhou', 'gatilho inválido'];
 const MOTIVOS_SEM_ENTREGA = ['resposta vazia', 'sem canal de entrega'];
 
 const objeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -106,8 +108,30 @@ function linhaDoDia(execucoes, grupos, ligada, agora) {
   });
 }
 
+const nomeDaRotina = (cron) => {
+  const nome = typeof cron.nome === 'string' ? cron.nome.trim() : '';
+  return nome && nome.length <= MAX_NOME && !CONTROLE.test(nome) ? nome : cron.id;
+};
+const ultimasDoLog = (grupos) => grupos.slice(-MAX_ULTIMAS).reverse().map((g) => ({ quando: g.quando, ...resultadoDaExecucao(g.linhas) }));
+const agentesDoWorkspace = (raiz) => {
+  try { return lerAgentes(raiz); } catch { return {}; }
+};
+function eventoDaTela(cron, log, agentes) {
+  return {
+    id: cron.id,
+    pessoa: cron.pessoa,
+    nome: nomeDaRotina(cron),
+    quando: descreverGatilho(cron.gatilho),
+    quem: descreverExecutor(cron, agentes),
+    ligada: rotinaLigada(cron),
+    ultimas: ultimasDoLog(log.get(cron.id) ?? []),
+  };
+}
+
 export function estadoRotinas(raiz, { agora = Date.now() } = {}) {
-  const crons = lerLista(raiz).filter(valida).filter((c) => !c.gatilho); // rotina de evento só aparece na tela depois da entrega 5
+  const todos = lerLista(raiz).filter(valida);
+  const crons = todos.filter((c) => !ehDeEvento(c));
+  const deEvento = moduloLigado('rotinasEvento', raiz) ? todos.filter(ehDeEvento) : [];
   const registro = lerPessoas(raiz);
   const log = gruposDoLog(raiz);
   const dia = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO }).format(new Date(agora));
@@ -119,12 +143,11 @@ export function estadoRotinas(raiz, { agora = Date.now() } = {}) {
     const deUmaVez = eDeUmaVez(cron);
     const execucoes = horario ? execucoesDoDia(horario, agora) : [];
     const grupos = log.get(cron.id) ?? [];
-    const nome = typeof cron.nome === 'string' ? cron.nome.trim() : '';
     return {
       id: cron.id,
       pessoa: cron.pessoa,
       agente: typeof cron.agente === 'string' ? cron.agente : null,
-      nome: nome && nome.length <= MAX_NOME && !CONTROLE.test(nome) ? nome : cron.id,
+      nome: nomeDaRotina(cron),
       horario,
       quando: descreverHorario(cron.horario),
       // A tela decide a dica pelo campo, não comparando a frase.
@@ -135,14 +158,16 @@ export function estadoRotinas(raiz, { agora = Date.now() } = {}) {
       proxima: ligada && horario ? proximaExecucao(horario, agora) : null,
       vezesHoje: execucoes.length,
       hoje: execucoes.length > MAX_HOJE ? null : linhaDoDia(execucoes, grupos, ligada, agora),
-      ultimas: grupos.slice(-MAX_ULTIMAS).reverse().map((g) => ({ quando: g.quando, ...resultadoDaExecucao(g.linhas) })),
+      ultimas: ultimasDoLog(grupos),
       editavel: deUmaVez ? null : editavelDe(horario),
     };
   });
 
-  const comRotina = new Set(rotinas.map((r) => r.pessoa));
+  const agentes = deEvento.length ? agentesDoWorkspace(raiz) : {};
+  const eventos = deEvento.map((cron) => eventoDaTela(cron, log, agentes));
+  const comRotina = new Set([...rotinas, ...eventos].map((r) => r.pessoa));
   const pessoas = Object.keys(registro).filter((id) => SLUG.test(id) && objeto(registro[id]) && comRotina.has(id)).map((id) => ({ id, nome: nomeDe(id) }));
-  return { agora: new Date(agora).toISOString(), dia, fuso: FUSO, pessoas, rotinas };
+  return { agora: new Date(agora).toISOString(), dia, fuso: FUSO, pessoas, rotinas, eventos };
 }
 
 // Ligar ou mudar o horário de uma rotina. A ordem das checagens: rotina, valor, lembrete de uma vez.
@@ -154,16 +179,21 @@ export function acaoRotina(raiz, acao, dados, { agora = Date.now() } = {}) {
     if (typeof dados.ligada !== 'boolean') throw erro(400, 'Pedido inválido.');
     gravarRotina(() => ligarRotina(raiz, id, dados.ligada));
   } else if (acao === 'horario') {
+    const cron = lista.find((c) => c.id === id);
+    if (ehDeEvento(cron)) throw erro(409, 'Rotina por evento não tem horário.');
     const horario = horarioCron(dados.hora, dados.dias);
     if (horario === null) throw erro(400, 'Horário inválido.');
     // Horário fora dos formatos do formulário só muda pela conversa; um horário quebrado pode ser consertado aqui.
-    const cron = lista.find((c) => c.id === id);
     let atual = null;
     try { atual = validarHorario(cron.horario); } catch { /* horário inválido: a ficha conserta */ }
     if (!eDeUmaVez(cron) && atual !== null && editavelDe(atual) === null) throw erro(409, 'Este horário só muda pela conversa.');
     gravarRotina(() => mudarHorarioDaRotina(raiz, id, horario));
   } else {
     throw erro(404, 'Página não encontrada.');
+  }
+  if (ehDeEvento(lista.find((c) => c.id === id))) {
+    const atual = lerLista(raiz).find((c) => c.id === id);
+    return { rotina: eventoDaTela(atual, gruposDoLog(raiz), agentesDoWorkspace(raiz)), mexidos: [relativo.crons] };
   }
   return { rotina: estadoRotinas(raiz, { agora }).rotinas.find((r) => r.id === id), mexidos: [relativo.crons] };
 }
