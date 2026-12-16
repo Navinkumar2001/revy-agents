@@ -8,6 +8,7 @@ import { PROSPECCAO_PADRAO } from "./config.mjs";
 import { donoDe as donoDaInstalacao, lerPessoas } from "../pessoas/pessoa.mjs";
 import { avisar as avisarDoLead, avisarNoTelegram } from "./avisos.mjs";
 import { barrarTexto } from "./barreira.mjs";
+import { verBusca } from "./busca.mjs";
 import { nomeSeguro } from "./chegada.mjs";
 import { respondidaNoBanco } from "./despertador.mjs";
 import { mudarControle } from "./controle.mjs";
@@ -25,7 +26,7 @@ import { normalizar } from "./regras.mjs";
 import { lerRodada } from "./rodadas.mjs";
 import { chamarServico, pastaDoServico } from "./servico-comum.mjs";
 
-const TOOLS_DO_DONO = ["estado", "fila", "ver_lead", "nichos", "buscar", "rascunho_texto", "pesquisar_nicho", "rascunho_nicho",
+const TOOLS_DO_DONO = ["estado", "fila", "ver_lead", "nichos", "buscar", "ver_busca", "rascunho_texto", "pesquisar_nicho", "rascunho_nicho",
   "ver_molde", "buscar_fotos", "baixar_foto", "rascunho_molde", "passar_ao_dono",
   "enfileirar_aberturas", "enfileirar_devidos", "assumir", "devolver", "pausar", "retomar", "desligar_envio"];
 // `pedido` é o chat do dono antigo (mesma lista); `respostas` é a rodada de respostas (2b); `construtor` não existe mais. Nenhuma tool liga o envio:
@@ -92,6 +93,7 @@ const DEFINICOES = {
   ver_lead: ["Um lead do agente, só com os campos permitidos.", objeto({ id: { type: "integer" } }, ["id"])],
   nichos: ["Os nichos do agente e o estado de cada um.", objeto({})],
   buscar: ["Inicia uma busca no Maps para um nicho ativo.", objeto({ nicho: texto("slug do nicho"), cidade: texto("nome de uma cidade cadastrada; sem ela, todas") }, ["nicho"])],
+  ver_busca: ["Como vai uma busca no Maps: estado, nicho, a cidade em que está, cidades feitas e o total, leads que já entraram na Fila, erro, início e fim. Só lê.", objeto({ busca: { type: "integer", description: "id da busca (o que buscar devolveu); sem ele, a mais recente" } })],
   rascunho_texto: ["Propõe um texto do agente; o dono decide no cartão do texto (botão Aprovar, Recusar ou Ajustar), nunca por resposta no chat. Propor a mesma chave de novo troca a proposta aberta.", objeto({ chave: texto("roteiro, negociacao, rotina, pos-venda, abertura, lembrete ou follow-up"), texto: texto("o texto inteiro") }, ["chave", "texto"])],
   pesquisar_nicho: ["O que o servidor já sabe (nichos, listas, padrões). Não faz rede: pesquise com a web do chat.", objeto({ nicho: texto("tema, opcional") })],
   rascunho_nicho: ["Propõe um nicho inteiro (rascunho); o dono decide no cartão do nicho (botão Aprovar, Recusar ou Ajustar), nunca por resposta no chat. Propor de novo com o mesmo nome ou slug troca a proposta aberta.", objeto(NICHO_PROPS, ["nome", "buscas", "entra"])],
@@ -301,6 +303,14 @@ export function criarTools({
       const cidade = typeof args.cidade === "string" && args.cidade.trim() ? args.cidade.trim() : undefined;
       const { id, avisos } = await buscas.iniciar({ agente, nicho: args.nicho, cidade });
       return { busca: id, avisos };
+    },
+    async ver_busca({ agente }, args) {
+      const id = args.busca === undefined || args.busca === null ? null : Number(args.busca);
+      if (id !== null && (!Number.isSafeInteger(id) || id < 1)) throw erro(400, "Busca inválida.");
+      const visto = await verBusca(banco, agente, id);
+      if (visto) return visto;
+      if (id !== null) throw erro(404, "busca não encontrada");
+      return { busca: null, aviso: "Nenhuma busca deste agente ainda." };
     },
     async rascunho_texto(contexto, args) {
       // Só `chave` e `texto`: a base da comparação vem do banco, em criarPendencia. A aberta da mesma chave (o dono pediu um
