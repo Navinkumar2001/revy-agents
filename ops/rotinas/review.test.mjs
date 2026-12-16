@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { caminhoDaDecisao, registroEmMemoria } from "../aprovacao/aprovacao.mjs";
+import { caminhoDaDecisao, MAX_COMENTARIO_REVIEW, MAX_COMENTARIOS_REVIEW, MAX_CORPO_REVIEW, registroEmMemoria } from "../aprovacao/aprovacao.mjs";
 import { arquivoCrons } from "../comum/caminhos.mjs";
 import { MASCARA } from "../comum/mascara.mjs";
 import { FALHAS_PARA_AVISO, MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO, VALIDADE_REVIEW_MS } from "./constantes.mjs";
@@ -318,6 +318,11 @@ test("pendente criado agora: comentários mascarados e numa linha, segredo inter
   assert.ok(!gravado.includes(SEGREDO) && !gravado.includes(partido));
   assert.ok(pedido.detalhes.some(([, v]) => v.includes(MASCARA)), "detalhes mascarados");
   assert.ok(pedido.texto.includes(MASCARA), "texto mascarado");
+  // o corpo e os comentários inteiros do pop-up também, com as quebras de linha
+  const doPopup = JSON.stringify([pedido.review.corpo, pedido.review.comentarios]);
+  assert.ok(!doPopup.includes(SEGREDO) && !doPopup.includes(partido) && !doPopup.includes("segredo-do"), doPopup);
+  assert.equal(pedido.review.corpo, `Body ${MASCARA}`);
+  assert.deepEqual(pedido.review.comentarios, [{ caminho: "src/a.ts", linha: 3, texto: `Token\n${MASCARA}\nend` }]);
 });
 
 test("reexecução depois de um aviso que não saiu: reenvia o aviso gravado, sem outro pedido", async (t) => {
@@ -623,7 +628,7 @@ test("pedido de review vale 7 dias e é de rotina", () => {
   assert.equal(r.titulo, "Enviar o review da #7");
   assert.equal(r.onde, "GitHub");
   assert.deepEqual(r.detalhes, [["PR", "#7 de ana"], ["Comentários", "1"], ["src/a.ts:1", "Nice."]]);
-  assert.deepEqual(r.review, { slug: "acme/app", numero: 7, url: "https://github.com/acme/app/pull/7", reviewId: 41, cabeca: SHA, assinatura: "abc" });
+  assert.deepEqual(r.review, { slug: "acme/app", numero: 7, url: "https://github.com/acme/app/pull/7", reviewId: 41, cabeca: SHA, assinatura: "abc", corpo: "", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice." }] });
   assert.equal(r.texto, "aviso");
   assert.equal(r.criado, 1000);
   assert.equal(r.estado, "pendente");
@@ -634,6 +639,27 @@ test("pedido de review vale 7 dias e é de rotina", () => {
   }, 1000);
   assert.equal(muitos.detalhes.length, 2 + 6);
   assert.equal(muitos.detalhes[1][1], "8");
+});
+
+test("pedido de review guarda o corpo com as quebras e todos os comentários, dentro dos tetos", () => {
+  const base = { cron: { id: "r1" }, pessoa: "dono1", slug: "acme/app", numero: 7, autor: "ana", url: "u", reviewId: 1, cabeca: SHA, assinatura: "x", texto: "t" };
+  const r = pedidoDeReview({ ...base, corpo: "Resumo\n\n- um\n- dois", comentarios: Array.from({ length: 8 }, (_, i) => ({ caminho: `f${i}.ts`, linha: i + 1, texto: `linha 1\nlinha 2 de c${i}` })) }, 1000);
+  assert.equal(r.review.corpo, "Resumo\n\n- um\n- dois");
+  assert.equal(r.review.comentarios.length, 8, "o pop-up mostra todos, não só os 6 das linhas");
+  assert.deepEqual(r.review.comentarios[7], { caminho: "f7.ts", linha: 8, texto: "linha 1\nlinha 2 de c7" });
+  assert.equal(r.detalhes.length, 2 + 6, "detalhes como antes");
+  assert.equal(r.texto, "t");
+  // Tetos: corpo 20 000, 50 comentários de 4 000; linha que não é inteiro vira null.
+  const grande = pedidoDeReview({ ...base, corpo: "a".repeat(MAX_CORPO_REVIEW + 500), comentarios: Array.from({ length: 70 }, (_, i) => ({ caminho: "x.ts", linha: i === 0 ? "3" : i, texto: "b".repeat(MAX_COMENTARIO_REVIEW + 10) })) }, 1000);
+  assert.equal([MAX_CORPO_REVIEW, MAX_COMENTARIOS_REVIEW, MAX_COMENTARIO_REVIEW].join(), "20000,50,4000");
+  assert.equal(grande.review.corpo.length, MAX_CORPO_REVIEW);
+  assert.ok(grande.review.corpo.endsWith("…"));
+  assert.equal(grande.review.comentarios.length, MAX_COMENTARIOS_REVIEW);
+  assert.ok(grande.review.comentarios.every((c) => c.texto.length === MAX_COMENTARIO_REVIEW && c.texto.endsWith("…")));
+  assert.equal(grande.review.comentarios[0].linha, null);
+  assert.equal(grande.detalhes[1][1], "70", "a contagem segue a lista inteira");
+  // Sem corpo (chamada antiga): string vazia.
+  assert.equal(pedidoDeReview({ ...base, comentarios: [] }, 1000).review.corpo, "");
 });
 
 test("assinatura muda com um comentário a mais e não muda com a ordem das chaves", () => {

@@ -174,12 +174,13 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
     const lista = brutos.map((c) => ({
       caminho: limpar(ctx, typeof c?.caminho === "string" ? c.caminho : ""), linha: c?.linha, texto: limpar(ctx, typeof c?.texto === "string" ? c.texto : ""),
     }));
-    const aviso = avisoDoReview({ numero, autor, url, corpo: limpar(ctx, typeof corpo === "string" ? corpo : ""), comentarios: lista, rodape: RODAPE_DO_AVISO });
+    const corpoLimpo = limpar(ctx, typeof corpo === "string" ? corpo : "");
+    const aviso = avisoDoReview({ numero, autor, url, corpo: corpoLimpo, comentarios: lista, rodape: RODAPE_DO_AVISO });
     const registro = registroFixo ?? ctx.registro;
     if (!registro?.gravar) throw new Error("sem registro para guardar o pedido do review");
     const pedido = pedidoDeReview({
       cron: ctx.cron, pessoa: ctx.pessoa, slug: repo, numero, autor, url, reviewId: pend.id, cabeca: estado.cabeca,
-      assinatura, comentarios: lista, texto: limpar(ctx, aviso),
+      assinatura, corpo: corpoLimpo, comentarios: lista, texto: limpar(ctx, aviso),
     }, agora());
     await registro.gravar(pedido);
     await enviar(ctx, aviso);

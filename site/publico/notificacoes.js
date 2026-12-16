@@ -3,6 +3,7 @@ import { decidirPedido, urlDaConversa, tituloDoPedido, maiuscula, linhasDoPedido
 import { eventosDoPedido, prazoDoPedido, rotulosDoPedido } from '/pedido-rotulos.mjs';
 import { agruparColheita, resumoDaProposta } from '/fila-modelo.mjs';
 import { mostrarAviso } from '/toast.mjs';
+import { abrirReview, temReview } from '/review-popup.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
 const TIPO_PROPOSTA = { 'skill nova': 'Nova skill', 'edição': 'Edição de arquivo', rotina: 'Nova rotina', linha: 'Linha para a memória', anexo: 'Anexo' };
 function gruposDaColheita(g) {
@@ -91,7 +92,16 @@ if (botao) {
     botoes.append(retorno);
     const linhas = linhasDoPedido(a), dl = el('dl', undefined, 'pedido-linhas');
     for (const [r, v] of linhas) dl.append(el('dt', r), el('dd', v));
-    caixaPedido.append(el('strong', tituloDoPedido(a, a.agente === 'revy' || !a.agente ? 'Revy' : maiuscula(a.agente))), ...(linhas.length ? [dl] : []), el('span', `${a.onde ? `${a.onde} · ` : ''}${prazo}`), botoes);
+    // Review: "Ver review" abre o pop-up com o texto inteiro; o rodapé dele usa estes mesmos botões.
+    const verReview = [];
+    if (temReview(a)) {
+      caixaPedido.dataset.id = a.id;
+      const ver = el('button', 'Ver review', 'notif-ver-review'); ver.type = 'button';
+      const doCartao = () => { const c = aprovCaixa?.querySelector(`.notif-aprov[data-id="${CSS.escape(a.id)}"]`); return c ? [...c.querySelectorAll('.notif-aprov-botoes button')] : []; };
+      ver.addEventListener('click', () => abrirReview(a, { de: ver, botoes: doCartao }));
+      verReview.push(ver);
+    }
+    caixaPedido.append(el('strong', tituloDoPedido(a, a.agente === 'revy' || !a.agente ? 'Revy' : maiuscula(a.agente))), ...(linhas.length ? [dl] : []), ...verReview, el('span', `${a.onde ? `${a.onde} · ` : ''}${prazo}`), botoes);
     return caixaPedido;
   }
   // Texto do agente e do modelo entra só por textContent (el). Aprovar ou Recusar tira o item e baixa o número do sino.
@@ -386,8 +396,8 @@ if (botao) {
     document.body.classList.remove('notif-aberta'); botao.focus();
   }
   botao.addEventListener('click', () => gaveta?.classList.contains('aberta') ? fechar() : abrir());
-  // Com o pop-up da proposta aberto, o Esc fecha só ele e a gaveta fica.
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('dialog.fila-det[open]')) fechar(); });
+  // Com o pop-up da proposta ou o da review aberto, o Esc fecha só ele e a gaveta fica.
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('dialog.fila-det[open], dialog.rev-pop[open]')) fechar(); });
   // Item "Propostas" do menu: abre a gaveta sem recarregar a página. Com tecla de abrir em outra aba, o link segue normal.
   document.addEventListener('click', e => {
     const item = e.target.closest?.('#trilho [data-s="fila"]');

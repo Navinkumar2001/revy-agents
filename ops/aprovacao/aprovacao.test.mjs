@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono, marcarAvisadoAoDono, todasDoAgente, SIM_DO_HOOK_MS, ESPERA_DO_HOOK_MS, pedidoDeReview, nomeDoPedidoAberto, decidirPeloTexto, fonteDeAprovacoes } from "./aprovacao.mjs";
+import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, publicaComReview, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono, marcarAvisadoAoDono, todasDoAgente, SIM_DO_HOOK_MS, ESPERA_DO_HOOK_MS, pedidoDeReview, nomeDoPedidoAberto, decidirPeloTexto, fonteDeAprovacoes } from "./aprovacao.mjs";
 import { criarEscolhas, VALIDADE_ESCOLHA_MS } from "./escolha-do-sim.mjs";
 import { ESCOLHA_MS, REVIEW_EM_PAUTA_MS } from "../rotinas/constantes.mjs";
 import { tratarMensagem } from "./sim-no-canal.mjs";
@@ -111,6 +111,26 @@ test("publica leva o tipo", () => {
   const base = { id: "0123456789abcdef", agente: "dono1", titulo: "Enviar o review da #7", onde: "GitHub", detalhes: [], criado: 1, expira: 2, estado: "pendente" };
   assert.equal(publica({ ...base, tipo: "review" }).tipo, "review");
   assert.equal(publica(base).tipo, null);
+});
+
+test("publicaComReview: o pedido de review leva corpo, comentários, url e texto; nunca id do rascunho, cabeça nem assinatura", () => {
+  const r = pedidoDeReview({
+    cron: { id: "r1" }, pessoa: "dono1", slug: "acme/app", numero: 7, autor: "ana", url: "https://github.com/acme/app/pull/7",
+    reviewId: 41, cabeca: "c".repeat(40), assinatura: "d".repeat(64), corpo: "Resumo\nlinha 2", comentarios: [{ caminho: "src/a.ts", linha: 3, texto: "x\ny" }], texto: "aviso",
+  }, 1000);
+  const p = publicaComReview(r);
+  assert.deepEqual(p.review, { numero: 7, url: "https://github.com/acme/app/pull/7", corpo: "Resumo\nlinha 2", comentarios: [{ caminho: "src/a.ts", linha: 3, texto: "x\ny" }] });
+  assert.equal(p.texto, "aviso");
+  const json = JSON.stringify(p);
+  assert.ok(!json.includes("c".repeat(40)) && !json.includes("d".repeat(64)) && !json.includes("reviewId") && !json.includes('"hash"'), json);
+  // o resto é o mesmo de publica
+  assert.deepEqual({ ...p, review: undefined, texto: undefined }, { ...publica(r), review: undefined, texto: undefined });
+  // pedido antigo, sem corpo guardado: corpo null, o pop-up mostra o texto
+  const velho = { ...r, review: { slug: "acme/app", numero: 7, url: "u", reviewId: 41, cabeca: "c", assinatura: "d" } };
+  assert.deepEqual(publicaComReview(velho).review, { numero: 7, url: "u", corpo: null, comentarios: [] });
+  // outro tipo de pedido: igual a publica, sem texto
+  const outro = { id: "0123456789abcdef", agente: "dono1", titulo: "t", onde: "o", detalhes: [], criado: 1, expira: 2, estado: "pendente", texto: "segredo do agente" };
+  assert.deepEqual(publicaComReview(outro), publica(outro));
 });
 
 test("o painel recebe só o necessário: sem hash nem destino do Telegram", async (t) => {

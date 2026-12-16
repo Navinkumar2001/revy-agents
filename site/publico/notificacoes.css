@@ -163,3 +163,40 @@
 .notif-envios[open]>summary{margin-bottom:8px}
 .notif-envios>.notif-aprov{margin-top:8px;background:var(--bg)}
 .notif-envios .pedido-linhas dd{white-space:pre-wrap;overflow-wrap:anywhere}
+/* "Ver review" no cartão do review (sino e Equipe) e o pop-up dele (review-popup.mjs). Texto da review sempre como texto. */
+.notif-ver-review,.ver-review{justify-self:start;display:inline-flex;align-items:center;min-height:44px;margin:6px 0 2px;padding:8px 14px;border:1px solid var(--line-forte,var(--line));border-radius:8px;background:transparent;color:var(--ink);font:650 13px Manrope,system-ui,sans-serif;cursor:pointer}
+.notif-ver-review:hover,.ver-review:hover{background:var(--hover)}
+.notif-ver-review:focus-visible,.ver-review:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.rev-pop{width:min(780px,calc(100vw - 32px));max-height:min(860px,calc(100dvh - 32px));padding:0;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);font-family:Manrope,system-ui,sans-serif;overflow:hidden}
+.rev-pop[open]{display:flex;flex-direction:column;animation:rev-pop-entra .24s var(--mola)}
+.rev-pop::backdrop{background:rgba(0,0,0,.66);backdrop-filter:blur(3px)}
+@keyframes rev-pop-entra{from{opacity:0;transform:translateY(8px)}}
+.rev-pop>header{flex:none;display:flex;align-items:flex-start;gap:12px;padding:14px 12px 14px 28px;border-bottom:1px solid var(--line)}
+.rev-pop-cab{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;padding-top:9px}
+.rev-pop-titulo{margin:0;font:650 17px/1.3 Sora,Manrope,system-ui,sans-serif;letter-spacing:-.01em}
+.rev-pop-link{font-size:13px;font-weight:650;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+.rev-pop-link:hover{color:var(--ink)}
+.rev-pop-x{flex:none;width:44px;height:44px;border:0;border-radius:8px;background:none;color:var(--muted);font-size:22px;line-height:1;cursor:pointer}
+.rev-pop-x:hover{color:var(--ink);background:var(--raised)}
+.rev-pop-miolo{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:24px 28px 28px}
+.rev-pop-miolo:focus-visible{outline:2px solid var(--gelo);outline-offset:-4px}
+.rev-pop-corpo{max-width:70ch;font-size:15px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+.rev-pop-corpo.vazio,.rev-pop-nota{color:var(--muted);font-size:13px}
+.rev-pop-nota{margin:0 0 12px}
+.rev-pop-coms{margin-top:28px}
+.rev-pop-coms h3{margin:0 0 12px;font-size:13px;font-weight:650;color:var(--muted)}
+.rev-pop-coms ol{display:grid;gap:12px;margin:0;padding:0;list-style:none}
+.rev-pop-com{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--raised)}
+.rev-pop-com code{display:block;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--poco);color:var(--muted);font:500 12px/1.5 var(--mono,"JetBrains Mono",monospace);overflow-wrap:anywhere}
+.rev-pop-com p{margin:0;padding:12px 14px;font-size:14px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.rev-pop>footer{flex:none;padding:12px 28px;border-top:1px solid var(--line);background:var(--raised)}
+.rev-pop-acoes{display:flex;flex-wrap:wrap;gap:8px}
+.rev-pop-acoes button{min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:650 13px Manrope,system-ui,sans-serif;cursor:pointer}
+.rev-pop-acoes button:hover:not(:disabled){background:var(--hover)}
+.rev-pop-acoes .rev-pop-pri{min-width:110px;background:var(--acao);border-color:var(--acao);color:var(--on-accent)}
+.rev-pop-acoes .rev-pop-pri:hover:not(:disabled){background:var(--acao);filter:brightness(1.08)}
+.rev-pop-acoes button:last-child{margin-left:auto}
+.rev-pop-acoes button:disabled{opacity:.45;cursor:default}
+.rev-pop button:focus-visible,.rev-pop-link:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+@media(max-width:560px){.rev-pop>header{padding-left:16px}.rev-pop-miolo{padding:18px 16px 22px}.rev-pop>footer{padding:10px 16px}.rev-pop-acoes button{flex:1 1 40%}.rev-pop-acoes button:last-child{margin-left:0}}
+@media(prefers-reduced-motion:reduce){.rev-pop[open]{animation:none}}
