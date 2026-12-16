@@ -1411,3 +1411,11 @@ test("Revy sem token: o WhatsApp e o resto da config seguem como com token", () 
   assert.deepEqual(a.bindings.filter((x) => x.match.channel === "whatsapp"), b.bindings.filter((x) => x.match.channel === "whatsapp"));
   assert.deepEqual(a.plugins, b.plugins);
 });
+
+test("agente de prospecção: a entrada do OpenClaw não tem tool, e as do dono ficam negadas", () => {
+  const c = montar({ agentes: { revy: REVY_DO_ARQUIVO, vendas: { nome: "Vendas", prospeccao: {} }, __donas: {}, __migrado: true } });
+  const t = c.agents.entries["gustavo--vendas"].tools;
+  assert.deepEqual(t.allow, []);
+  assert.ok(t.deny.includes("brain_gustavo__*"));
+  assert.ok(t.deny.includes("exec"));
+});
