@@ -16,18 +16,19 @@ const ate = async (cond, ms = 3000) => { const fim = Date.now() + ms; while (!(a
 const CHAVE = PROVEDORES_CLAUDE_CODE["claude-code-deepseek"].chave;
 const LOTE = [{ lead: 1, jid: "5551999990011@s.whatsapp.net", ateMensagem: 1000 }];
 
-function workspace({ bloco = {} } = {}) {
+function workspace({ bloco = {}, contas = null } = {}) {
   const raiz = mkdtempSync(join(tmpdir(), "prosp-exec-"));
   mkdirSync(join(raiz, "config"));
   writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ ana: { nome: "Ana", dono: true } }));
-  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { prospeccao: true } }));
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { prospeccao: true, ...(contas && { contasClaude: true }) } }));
+  if (contas) writeFileSync(join(raiz, "config", "contas-claude.json"), JSON.stringify({ padrao: "pessoal", contas: contas.map((nome) => ({ nome })) }));
   writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { vendas: { nome: "Vendas", personagem: "prospeccao", faz: "", instrucoes: "", contas: [], prospeccao: bloco } } }));
   return raiz;
 }
 
-async function montar(t, { bloco, env = { [CHAVE]: "chave-falsa" }, maximo = 2, rodar, tiqueMs = 3_600_000 } = {}) {
+async function montar(t, { bloco, contas, env = { [CHAVE]: "chave-falsa" }, maximo = 2, rodar, tiqueMs = 3_600_000 } = {}) {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const raiz = workspace({ bloco }), casa = mkdtempSync(join(tmpdir(), "prosp-exec-casa-"));
+  const raiz = workspace({ bloco, contas }), casa = mkdtempSync(join(tmpdir(), "prosp-exec-casa-"));
   const vagas = criarVagas({ maximo });
   const chamadas = [];
   const rodarFalso = rodar ?? (async (args) => { chamadas.push(args); return { texto: "ok", erro: null }; });
@@ -41,7 +42,7 @@ async function montar(t, { bloco, env = { [CHAVE]: "chave-falsa" }, maximo = 2, 
   t.after(() => executor.parar());
   await ate(() => executor.escutando());
   const estadoDe = async (id) => (await banco.consultar("select estado, erro from prospeccao_rodadas where id = $1", [id])).rows[0];
-  return { banco, vagas, executor, chamadas, estadoDe };
+  return { banco, vagas, executor, chamadas, estadoDe, casa };
 }
 
 test("o NOTIFY faz o painel pegar a rodada sem esperar o tique", comBanco, async (t) => {
@@ -111,11 +112,37 @@ test("o claude que falha fecha `falhou` e solta a vaga", comBanco, async (t) => 
   assert.doesNotMatch((await estadoDe(rodada)).erro, /lead/);
 });
 
-test("modelo do bloco sem provedor do OpenCode falha a rodada sem rodar o claude (nunca escolhe Claude sozinho)", comBanco, async (t) => {
+test("Claude escolhido sem a conta no registro falha a rodada sem rodar o claude (padrão pessoal1)", comBanco, async (t) => {
   const { banco, chamadas, estadoDe } = await montar(t, { bloco: { modelo: "claude-code" } });
   const { rodada } = await pedirRespostas(banco, { agente: "vendas", lote: LOTE });
   await ate(async () => (await estadoDe(rodada)).estado === "falhou");
+  assert.equal((await estadoDe(rodada)).erro, "conta-inexistente");
   assert.equal(chamadas.length, 0);
+});
+
+test("Claude escolhido pelo dono: sem provedor, login pela pasta da conta (pessoal1 por padrão), nenhuma chave", comBanco, async (t) => {
+  const { banco, chamadas, estadoDe, casa } = await montar(t, { bloco: { modelo: "claude-code" }, contas: ["pessoal1"] });
+  const { rodada } = await pedirRespostas(banco, { agente: "vendas", lote: LOTE });
+  await ate(async () => (await estadoDe(rodada)).estado === "pronta");
+  const [a] = chamadas;
+  assert.equal(a.provedor, null);
+  assert.equal(a.restrito, true);
+  assert.deepEqual(a.env, { CLAUDE_CONFIG_DIR: join(casa, ".claude-contas", "pessoal1") });
+});
+
+test("Claude com a conta do bloco: usa a pasta dela", comBanco, async (t) => {
+  const { banco, chamadas, estadoDe, casa } = await montar(t, { bloco: { modelo: "claude-code", conta: "loja" }, contas: ["loja"] });
+  const { rodada } = await pedirRespostas(banco, { agente: "vendas", lote: LOTE });
+  await ate(async () => (await estadoDe(rodada)).estado === "pronta");
+  assert.deepEqual(chamadas[0].env, { CLAUDE_CONFIG_DIR: join(casa, ".claude-contas", "loja") });
+});
+
+test("Ember do bloco roda pelo provedor do OpenCode", comBanco, async (t) => {
+  const { banco, chamadas, estadoDe, casa } = await montar(t, { bloco: { modelo: "claude-code-ember" } });
+  const { rodada } = await pedirRespostas(banco, { agente: "vendas", lote: LOTE });
+  await ate(async () => (await estadoDe(rodada)).estado === "pronta");
+  assert.equal(chamadas[0].provedor.modelo, PROVEDORES_CLAUDE_CODE["claude-code-ember"].modelo);
+  assert.deepEqual(chamadas[0].env, { CLAUDE_CONFIG_DIR: join(casa, "conta") });
 });
 
 test("sem a chave do OpenCode falha a rodada sem rodar", comBanco, async (t) => {

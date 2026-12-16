@@ -15,6 +15,8 @@ import { bancoDeTeste, semBanco } from "../../ops/testes/banco-teste.mjs";
 import { criarServidor } from "./server.mjs";
 
 const CHROME = encontrarChrome();
+// Fotos: PROSPECCAO_CONFIG_FOTOS=<pasta>.
+const FOTOS = process.env.PROSPECCAO_CONFIG_FOTOS;
 const sem = { skip: semBanco || (!CHROME && "sem Chrome"), timeout: 60_000 };
 const cidade = (nome, lat = -29.9, lon = -51.1) => ({ nome, lat, lon });
 const nicho = (slug, nome, extra) => ({ slug, nome, canal: "whatsapp", buscas: [nome.toLowerCase()], cidades: [], entra: ["granito"], corta: [], ...extra });
@@ -231,10 +233,15 @@ test("Avançado: modelo, fila, lojas por cidade e lembrete no Salvar da página;
   const av = await abrirAvancado(p);
   assert.equal(await p.getByRole("button", { name: /^Avançado/ }).getAttribute("aria-expanded"), "true");
   assert.ok(await av.getByLabel("Lojas por cidade em cada busca").isVisible());
-  assert.ok(await av.getByText("falta a chave do DeepSeek").isVisible());
+  assert.ok(await av.getByText("falta a chave do OpenCode").isVisible());
   assert.equal(await av.getByLabel("Conta do Claude").isVisible(), false, "o DeepSeek não usa conta");
+  assert.deepEqual(await av.getByLabel("Modelo").locator("option").allTextContents(), ["DeepSeek", "Ember", "Claude"]);
   assert.equal(await av.getByLabel("Cidades", { exact: true }).inputValue(), "Canoas, -29.9, -51.1\nPorto Alegre, -29.9, -51.1\nViamão, -29.9, -51.1");
   await av.getByLabel("Modelo").selectOption({ label: "Claude" });
+  // Só as contas que existem no registro; sem a pessoal1 não há "a padrão", e a primeira já vem marcada.
+  assert.deepEqual(await av.getByLabel("Conta do Claude").locator("option").allTextContents(), ["pessoal", "loja"]);
+  assert.equal(await av.getByLabel("Conta do Claude").inputValue(), "pessoal");
+  if (FOTOS) await av.screenshot({ path: join(FOTOS, "avancado-modelo-claude.png") });
   await av.getByLabel("Conta do Claude").selectOption({ label: "loja" });
   await av.getByLabel("Nota mínima no Google").fill("4.2");
   await av.getByRole("switch", { name: "Só lojas com celular" }).click();

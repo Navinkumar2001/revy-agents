@@ -373,13 +373,17 @@ test('módulo prospeccao: ligado o agente sai com tipo e bloco; desligado, comum
   assert.equal(de('dev').tipo, 'comum');
   assert.deepEqual(estadoAgentes(raiz, 'gustavo', 'pros').agentes[0].prospeccao, bloco);
   const o = opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' });
-  assert.equal(o.prospeccao, true); assert.deepEqual(o.opcoesDaProspeccao, { padrao: PROSPECCAO_PADRAO, contas: ['pessoal'], contaPadrao: 'pessoal', modelos: [
+  assert.equal(o.prospeccao, true); assert.deepEqual(o.opcoesDaProspeccao, { padrao: PROSPECCAO_PADRAO, contas: ['pessoal'], contaPadrao: null, modelos: [
     { ref: 'claude-code-deepseek', nome: 'DeepSeek', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high', temChave: false },
+    { ref: 'claude-code-ember', nome: 'Ember', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high', temChave: false },
     { ref: 'claude-code', nome: 'Claude', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high', temChave: true }] });
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { prospeccao: true, contasClaude: true } }));
   await writeFile(join(raiz, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'loja', contas: [{ nome: 'loja' }] }));
   const comConta = opcoesDoAgente({ raiz, env: { OPENCODE_API_KEY: 'k' }, pessoa: 'gustavo' }).opcoesDaProspeccao;
-  assert.deepEqual([comConta.contas, comConta.contaPadrao, comConta.modelos[0].temChave], [['pessoal', 'loja'], 'loja', true]);
+  // A padrão da prospecção é a pessoal1 (não a padrão do registro): sem ela no registro, não há opção "a padrão".
+  assert.deepEqual([comConta.contas, comConta.contaPadrao, comConta.modelos[0].temChave, comConta.modelos[1].temChave], [['pessoal', 'loja'], null, true, true]);
+  await writeFile(join(raiz, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'loja', contas: [{ nome: 'loja' }, { nome: 'pessoal1' }] }));
+  assert.equal(opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' }).opcoesDaProspeccao.contaPadrao, 'pessoal1');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: true } }));
   assert.equal(de('dev').tipo, 'desenvolvedor');
 });

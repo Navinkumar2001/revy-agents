@@ -2,7 +2,8 @@
 // `prospeccao_rodadas` (`na-fila`) e avisa com NOTIFY; aqui um LISTEN numa conexão própria acorda na hora e um tique de reserva
 // pega o que o aviso perdeu. A rodada vira `rodando` com token, toma a vaga PRIORITÁRIA, roda o `claude` no modo restrito (só o MCP
 // da rodada, perfil `respostas`) com o modelo do bloco do agente (DeepSeek) e fecha `pronta`/`falhou`/`interrompida`; a vaga
-// sai num `finally`. Nunca escolhe Claude sozinho: o modelo sem provedor do OpenCode falha a rodada.
+// sai num `finally`. O Claude só roda quando o dono o escolhe no bloco (`modelo: "claude-code"`): aí vai pela assinatura, na pasta da
+// conta do bloco (padrão `pessoal1`), sem provedor e sem chave de API. Modelo fora da lista falha a rodada; nunca cai no Claude sozinho.
 //
 // Nada de lead vai a log, ao `erro` da rodada ou ao prompt: o prompt leva só ids; o resto o agente lê pelas tools.
 import { randomUUID } from "node:crypto";
@@ -10,12 +11,12 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
 import { lerAgentes } from "../agente/agentes.mjs";
-import { PROVEDORES_CLAUDE_CODE } from "../agente/modelo.mjs";
+import { CLAUDE_CODE, PROVEDORES_CLAUDE_CODE } from "../agente/modelo.mjs";
 import { configuracaoRestrita } from "../claude-code/permissoes.mjs";
-import { prepararPastaDoOpencode } from "../claude-code/contas.mjs";
+import { lerContas, prepararPasta, prepararPastaDoOpencode } from "../claude-code/contas.mjs";
 import { urlDoBanco } from "../comum/banco.mjs";
 import { lerCliente, moduloLigado } from "../comum/cliente.mjs";
-import { pastaDaProspeccao } from "./config.mjs";
+import { CONTA_DA_PROSPECCAO, pastaDaProspeccao } from "./config.mjs";
 import { configMcp } from "./mcp.mjs";
 import { montarPromptDasRespostas, prepararRespostas } from "./prompt.mjs";
 import { CANAL_DA_RODADA, fecharExecucao, pegarRodada } from "./rodadas.mjs";
@@ -38,19 +39,30 @@ export function criarExecutor({
   abrirEscuta = abrirEscutaDoBanco({ raiz, env }), tiqueMs = TIQUE_MS, reconectarMs = RECONECTAR_MS,
   pastaDaRodada = (agente, id) => join(pastaDaProspeccao(lerCliente(raiz), home, agente), "rodadas", String(id)),
   pastaDoProvedor = () => prepararPastaDoOpencode(home),
+  pastaDaConta = (nome) => prepararPasta(nome, home), contas = lerContas,
 }) {
   const emCurso = new Set(), controles = new Set();
   let parado = true, varrendo = false, denovo = false, escuta = null, relogio = null, religando = null;
 
-  /** Modelo do bloco (padrão DeepSeek) -> provedor do OpenCode com a chave do ambiente. Sem provedor ou sem chave: erro fixo. */
-  function provedorDoAgente(agente) {
-    const bloco = lerAgentes(raiz)[agente]?.prospeccao;
-    if (!bloco) throw Object.assign(new Error("agente-sem-prospeccao"), { motivo: "agente-sem-prospeccao" });
+  /**
+   * Modelo do bloco -> como o `claude` roda. DeepSeek/Ember: provedor do OpenCode com a chave do ambiente, na pasta do OpenCode.
+   * Claude (só se o dono escolheu): sem provedor, login da pasta da conta do bloco, que precisa existir no registro. Outro: erro fixo.
+   */
+  const falhaFixa = (motivo) => Object.assign(new Error(motivo), { motivo });
+  function motorDoAgente(agente) {
+    const registro = lerAgentes(raiz)[agente];
+    const bloco = registro?.prospeccao;
+    if (!bloco) throw falhaFixa("agente-sem-prospeccao");
+    if (bloco.modelo === CLAUDE_CODE.ref) {
+      const conta = bloco.conta ?? CONTA_DA_PROSPECCAO;
+      if (!contas(raiz).contas.some((c) => c.nome === conta)) throw falhaFixa("conta-inexistente");
+      return { provedor: null, configDir: pastaDaConta(conta), nome: registro.nome };
+    }
     const base = PROVEDORES_CLAUDE_CODE[bloco.modelo];
-    if (!base) throw Object.assign(new Error("modelo-sem-provedor"), { motivo: "modelo-sem-provedor" });
+    if (!base) throw falhaFixa("modelo-sem-provedor");
     const chave = env[base.chave]?.trim();
-    if (!chave) throw Object.assign(new Error("sem-chave"), { motivo: "sem-chave" });
-    return { provedor: { ...base, chave }, nome: lerAgentes(raiz)[agente].nome };
+    if (!chave) throw falhaFixa("sem-chave");
+    return { provedor: { ...base, chave }, configDir: pastaDoProvedor(), nome: registro.nome };
   }
 
   async function executar({ id, agente, lote, token }, soltar) {
@@ -58,14 +70,14 @@ export function criarExecutor({
     const parar = new AbortController();
     controles.add(parar);
     try {
-      const { provedor, nome } = provedorDoAgente(agente);
+      const { provedor, configDir, nome } = motorDoAgente(agente);
       const tools = nomesDasTools("respostas");
       const dados = await prepararRespostas({ banco, agente, lote, cobranca: lerAgentes(raiz)[agente]?.prospeccao?.cobranca ?? null });
       const { sistema, texto } = montarPromptDasRespostas({ nome, lote, ...dados });
       const r = await rodar({
         bin, binArgs, cwd: pastaDaRodada(agente, id), texto, sessao: randomUUID(), primeira: true, restrito: true, tools,
         settings: configuracaoRestrita(tools), mcpConfig: { mcpServers: configMcp({ execucao: id, token, porta, perfil: "respostas" }) },
-        sistema, provedor, env: { CLAUDE_CONFIG_DIR: pastaDoProvedor() }, tempoMax: TEMPO_MAX_MS, sinal: parar.signal,
+        sistema, provedor, env: { CLAUDE_CONFIG_DIR: configDir }, tempoMax: TEMPO_MAX_MS, sinal: parar.signal,
       });
       if (r?.erro) motivo = "o claude terminou com erro"; else { estado = "pronta"; motivo = null; }
     } catch (e) {

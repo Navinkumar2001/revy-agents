@@ -179,7 +179,7 @@ const QUANDO = (i, total) => (i === 0 ? (total === 1 ? 'preço único' : 'oferta
 const ESTADOS = { ativo: 'Ativo', pausado: 'Pausado', rascunho: 'Esperando aprovação' };
 
 export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf }) {
-  const { modelos = [], contas = [], contaPadrao = 'pessoal' } = opcoes.opcoesDaProspeccao ?? {};
+  const { modelos = [], contas = [], contaPadrao = null } = opcoes.opcoesDaProspeccao ?? {};
   const rota = (acao) => `/api/prospeccao/${encodeURIComponent(agente)}/${acao}`;
   const salvo = { lido: false, falha: '', nichos: [], listas: null }; // o que o banco tem
 
@@ -468,11 +468,16 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     noBloco(campo({ chave: 'esforco', rotulo: 'Esforço', controle: seletor([['', `o padrão (${ESFORCOS[esforcoPadrao(bloco.modelo)]})`], ...esforcos.map((e) => [e, ESFORCOS[e] ?? e])]), dica: 'Mais esforço pensa mais e demora mais.', ler: (v) => v || null }), bloco.esforco, roda, abrir);
     // Conta que saiu do registro continua na lista até a pessoa trocar.
     const sumida = bloco.conta && !contas.includes(bloco.conta) ? [[bloco.conta, `${bloco.conta} (não existe mais)`]] : [];
-    noBloco(campo({ chave: 'conta', rotulo: 'Conta do Claude', controle: seletor([['', `a padrão (${contaPadrao})`], ...contas.map((c) => [c, c]), ...sumida]), ler: (v) => v || null }), bloco.conta, roda, abrir);
+    // Só contas que existem; a padrão da prospecção (pessoal1) só vira a opção vazia se existir.
+    const padraoDaConta = contaPadrao ? [['', `a padrão (${contaPadrao})`]] : [];
+    noBloco(campo({ chave: 'conta', rotulo: 'Conta do Claude', controle: seletor([...padraoDaConta, ...contas.map((c) => [c, c]), ...sumida]), dica: 'O Claude roda pela assinatura desta conta.', ler: (v) => v || null }), bloco.conta, roda, abrir);
     pintarModelo = () => {
       const m = doModelo(daTela().modelo);
-      doBloco.modelo.ajudar(m?.temChave === false ? 'Este não roda ainda: falta a chave do DeepSeek no servidor.' : '');
+      doBloco.modelo.ajudar(m?.temChave === false ? "Este não roda ainda: falta a chave do OpenCode no servidor." : '');
       doBloco.conta.caixa.hidden = m?.ref !== 'claude-code';
+      // Claude sem conta e sem a padrão no registro: a primeira que existe já vem marcada (o Salvar recusaria o vazio).
+      const seletorDaConta = doBloco.conta.controle;
+      if (m?.ref === 'claude-code' && !contaPadrao && !seletorDaConta.value && contas.length) seletorDaConta.value = contas[0];
     };
 
     const filaG = grupo('Quem entra na fila');
