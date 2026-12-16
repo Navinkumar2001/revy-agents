@@ -26,8 +26,8 @@ Stack: Node 24, ESM (`.mjs`), `node:test`, Postgres (`pg`). Sem build, sem frame
 | `ops/claude-code/` | roda o `claude` oficial: `execucao.mjs`, worktree por conversa (`ciclo.mjs`), permissões e travas de git |
 | `ops/esteira/` | esteira do agente Desenvolvedor: pedido, etapas, PR |
 | `ops/aprovacao/` | aprovação do "sim" antes de ação com efeito, rotinas e crons; `escolha-do-sim.mjs` decide o "Qual?" numerado (10 min) e `sim-no-canal.mjs` trata "sim"/"não"/"1"/"2" antes do modelo |
-| `ops/empresa/` | pasta de conhecimento: MCP `brain-mcp.mjs`, fila de propostas, busca, memória, git-sync |
-| `ops/rotinas/` | rotinas por evento: fila, leitura das fontes, passo do timer, executor claude-code do painel (`executor-claude.mjs`), entrega de review (`review.mjs`) e envio/vigia dos reviews (`enviarAceitos`/`vigiarAbertos` em `review.mjs`) |
+| `ops/empresa/` | pasta de conhecimento: MCP `brain-mcp.mjs`, fila de propostas, busca, memória, git-sync; `propor_cron` cria rotina por evento (gatilho/executor/entrega) sempre pela fila, inclusive a do dono; gatilho github só do dono da instalação; na colheita, rotina por evento só aparece como "esperando no painel"; `linhasDoEvento` (`brain.mjs`) é o texto do cartão de aprovação |
+| `ops/rotinas/` | rotinas por evento: fila, leitura das fontes, passo do timer, executor claude-code do painel (`executor-claude.mjs`), entrega de review (`review.mjs`) e envio/vigia dos reviews (`enviarAceitos`/`vigiarAbertos` em `review.mjs`); `evento.mjs` valida e descreve em palavras (`descreverGatilho`/`descreverExecutor`/`descreverEntrega`) |
 | `ops/conexoes/` | Composio, MCPs externos, navegador, fontes de coleta |
 | `ops/canal/` | Telegram, WhatsApp, avisos, sessões de conversa |
 | `ops/pessoas/` | pessoas do registro, papel dono/colaborador, senha, área privada |

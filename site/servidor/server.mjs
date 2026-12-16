@@ -79,7 +79,7 @@ import { botDaRevy, botDaTela, conectarTelegram, desconectarTelegram, estadoTele
 import { cancelarPareamento, esperarPareamento, iniciarPareamento, linkDoPareamento } from './pareamento-telegram.mjs';
 import { criarLigacaoWhatsapp, numeroDoDono } from './ligar-whatsapp.mjs';
 import { motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
-import { idDaEntrada, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
+import { idDaEntrada, lerAgentes, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './apresentacao.mjs';
 import { gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, definirTimesheet, estadoPessoas, pessoaValida, salvarAgentesDaPessoa, salvarPessoa } from './pessoas.mjs';
@@ -835,8 +835,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
               try { const atual = lerDaEmpresa(raiz,donoAtual,p.caminho); return {...p,atual,mudou:sha(atual) !== p.base}; }
               catch { return {...p,atual:null,mudou:true}; }
             });
+            let agentes = {};
+            try { agentes = lerAgentes(raiz); } catch { /* registro ilegível: o cartão mostra o id do agente */ }
             // O horário em palavras vai nos dois modos; `personalizado` diz à tela que o cron cru vai na dica.
-            const comHorario = lista.map(p => { if (p.tipo !== 'cron') return p; if (p.gatilho) return {...p,evento:linhasDoEvento(p),executorTipo:executorDe(p).tipo}; const quandoTexto = descreverHorario(p.horario); return {...p,quandoTexto,...(quandoTexto === HORARIO_PERSONALIZADO && {personalizado:true})}; });
+            const comHorario = lista.map(p => { if (p.tipo !== 'cron') return p; if (p.gatilho) return {...p,evento:linhasDoEvento(p,agentes),executorTipo:executorDe(p).tipo}; const quandoTexto = descreverHorario(p.horario); return {...p,quandoTexto,...(quandoTexto === HORARIO_PERSONALIZADO && {personalizado:true})}; });
             if (!filaMultipessoa(raiz)) return json(200,{pendentes:comHorario});
             return json(200,{pendentes:comHorario,multipessoa:true});
           }

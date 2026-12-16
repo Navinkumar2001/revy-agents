@@ -56,7 +56,9 @@ export async function proporRotinaDaFala(raiz, pessoa, agente, fala, agora = Dat
 // As rotinas deste agente para a conversa: as propostas ainda pendentes e as já criadas (a conversa casa pelo texto do bloco).
 export async function rotinasDoAgente(raiz, pessoa, agente) {
   const doAgente = (c) => c.pessoa === pessoa && c.agente === agente;
-  const quando = (c) => (c.gatilho ? { evento: linhasDoEvento(c), executorTipo: executorDe(c).tipo } : { quandoTexto: descreverHorario(c.horario) });
+  let agentes = {};
+  try { agentes = lerAgentes(raiz); } catch { /* registro ilegível: o cartão mostra o id do agente */ }
+  const quando = (c) => (c.gatilho ? { evento: linhasDoEvento(c, agentes), executorTipo: executorDe(c).tipo } : { quandoTexto: descreverHorario(c.horario) });
   return {
     pendentes: (await pendentes(raiz)).filter((p) => p.tipo === 'cron' && doAgente(p)).map((p) => ({ id: p.id, nome: p.nome ?? null, horario: p.horario, pedido: p.pedido, ...quando(p) })),
     criadas: lerCrons(raiz).filter(doAgente).map((c) => ({ id: c.id, nome: c.nome ?? null, horario: c.horario, pedido: c.pedido, ...quando(c) })),

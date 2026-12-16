@@ -6,7 +6,7 @@ import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
-import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { propor, proporCron, usarFila } from '../../ops/empresa/brain.mjs';
 import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
@@ -62,6 +62,14 @@ test('/api/fila: rotina por evento (claude-code) vem com Dispara, Quem faz, Entr
   assert.match(p.evento[2][1], /^Claude Code, conta trabalho, repo a\/b$/);
   assert.equal('quandoTexto' in p, false);
   assert.equal(p.executorTipo, 'claude-code');
+});
+test('/api/fila: rotina por evento de agente nomeado mostra o nome, não o id', async (t) => {
+  const { g, raiz } = await subir(t, { pessoas: ['gustavo'], modulos: { rotinasEvento: true } });
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { noticias: { nome: 'Notícias', personagem: 'revy', contas: [] } } }));
+  await proporCron(raiz, { pessoa: 'gustavo', agente: 'noticias', gatilho: { tipo: 'github', alvo: 'prs', consulta: 'repo:a/b is:open review-requested:@me' }, executor: { tipo: 'agente' }, pedido: 'resumir as notícias', agora: AGORA });
+  const p = (await (await g.get('/api/fila')).json()).pendentes.find((x) => x.tipo === 'cron' && x.gatilho);
+  assert.deepEqual(p.evento.find(([r]) => r === 'Quem faz'), ['Quem faz', 'o agente Notícias']);
+  assert.equal(p.executorTipo, 'agente');
 });
 test('módulo ligado, uma pessoa: igual a desligado', async (t) => {
   const { g } = await subir(t, { pessoas: ['gustavo'], modulos: { fila: true } });

@@ -1310,7 +1310,7 @@ test("MCP: propor_cron do dono com gatilho vai para a fila e não agenda nada", 
     assert.match(tool.inputSchema.properties.gatilho.description, /review-requested:@me/);
     const res = await s.chamar("propor_cron", { pedido: EVENTO.pedido, enviaPara: ["dono"], gatilho: GATILHO_REVIEW, executor: EXEC_REVIEW, entrega: "review" });
     assert.equal(res.erro, false, res.texto);
-    assert.match(res.texto, /enviada para aprovação\. Nada foi agendado ainda/);
+    assert.match(res.texto, /^Proposta \S+ enviada para aprovação no painel\. Nada foi agendado ainda\. Depois do sim, em até 1 min eu leio a fonte; se já houver itens esperando, pergunto no Telegram se rodo neles também\.$/);
     // Sonda 8: claude-code vindo da sessão do dono fica pendente, sem crons.json e sem aprovadoPor.
     assert.equal(existsSync(arquivoCrons(r)), false);
     const pend = await pendentes(r);
@@ -1324,6 +1324,27 @@ test("MCP: propor_cron do dono com gatilho vai para a fila e não agenda nada", 
     const lista = JSON.parse(readFileSync(arquivoCrons(r), "utf8"));
     assert.deepEqual(lista[0].gatilho, GATILHO_REVIEW);
     assert.equal(lista[0].entrega, "review");
+  } finally {
+    s.fechar();
+  }
+});
+
+test("MCP com rotinasEvento desligado: horário e tool crons saem como antes, sem gatilho nem CONTEXTO", async () => {
+  const r = raiz();
+  const s = servidor(r, "ana");
+  try {
+    await s.pedir("initialize", {});
+    const antes = (await s.pedir("tools/list")).result.tools;
+    const cron = antes.find((t) => t.name === "propor_cron");
+    const crons = antes.find((t) => t.name === "crons");
+    assert.equal(cron.inputSchema.properties.horario.description, 'os 5 campos do cron separados por espaço, por exemplo "0 8 * * 1-5"');
+    assert.equal(crons.description, "Lista as tarefas agendadas (crons) ativas que você mesmo pediu: id, horário, pedido, quem recebe e a última execução. Mostra só os seus, nunca os de outra pessoa.");
+    assert.deepEqual(cron.inputSchema.required, ["horario", "pedido"]);
+    assert.equal("gatilho" in cron.inputSchema.properties, false);
+    writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: { rotinasEvento: true } }));
+    const depois = (await s.pedir("tools/list")).result.tools;
+    assert.match(depois.find((t) => t.name === "propor_cron").inputSchema.properties.horario.description, /não use junto com gatilho/);
+    assert.match(depois.find((t) => t.name === "crons").description, /CONTEXTO/);
   } finally {
     s.fechar();
   }
