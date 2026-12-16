@@ -497,6 +497,17 @@ export async function proporLimpeza(raiz, { agora = Date.now(), achar = { repeti
   return novas;
 }
 
+// A fonte do GitHub é lida com o login `gh` do servidor (o GitHub do dono): quem não é dono não a dispara.
+function exigirGithubSoDoDono(raiz, gatilho, pessoa) {
+  if (gatilho.tipo === "github" && !ehDono(raiz, pessoa)) throw new Error("a fonte do GitHub lê com o login do dono: só o dono");
+}
+// Credencial dentro de URL (https://usuario:senha@host) não é pega por acharSegredos e iria para crons.json, que é commitado.
+const URL_COM_CREDENCIAL = /[a-z][a-z0-9+.-]*:\/\/[^\/\s:@]+:[^\/\s@]+@/i;
+function exigirSemSegredoDeEvento(texto) {
+  if (URL_COM_CREDENCIAL.test(texto)) throw new Error("parece conter segredo: não entra em arquivo");
+  exigirSemSegredo(texto);
+}
+
 // Um cron: quando rodar, o que pedir ao agente e quem recebe mensagem. Só a
 // aprovação grava; quem executa é ops/aprovacao/crons.mjs, lendo config/crons.json.
 // `nome` é opcional: o rótulo que o dono lê na lista de rotinas do painel.
@@ -520,6 +531,7 @@ export async function proporCron(raiz, opcoes = {}) {
   const doEvento = temGatilho
     ? (() => {
         const g = validarGatilho(gatilho);
+        exigirGithubSoDoDono(raiz, g, pessoa);
         const ex = validarExecutor(raiz, executor, pessoa);
         const en = validarEntrega({ entrega: entrega ?? null, gatilho: g, executor: ex });
         return { gatilho: g, executor: ex, entrega: en };
@@ -553,6 +565,7 @@ export async function proporCron(raiz, opcoes = {}) {
   for (const d of destinos) { exigirSemControle(d, "enviaPara"); exigirSemTelefone(d); }
   const comEfeito = validarAcoes(acoes);
   exigirSemSegredo(p, ...destinos, ...(rotulo ? [rotulo] : []), ...(doEvento ? [JSON.stringify(doEvento)] : []));
+  if (doEvento) exigirSemSegredoDeEvento(JSON.stringify(doEvento));
   await exigirVaga(raiz, pessoa);
 
   const riscos = riscosDaRotina({ acoes: comEfeito, enviaPara: destinos });
@@ -871,9 +884,10 @@ function aplicarCron(raiz, proposta, { por, agora, direto = false }) {
   const doEvento = temGatilho
     ? (() => {
         const gatilho = validarGatilho(proposta.gatilho);
+        exigirGithubSoDoDono(raiz, gatilho, pessoa);
         const executor = validarExecutor(raiz, proposta.executor, pessoa);
         const entrega = validarEntrega({ entrega: proposta.entrega, gatilho, executor });
-        exigirSemSegredo(JSON.stringify({ gatilho, executor, entrega }));
+        exigirSemSegredoDeEvento(JSON.stringify({ gatilho, executor, entrega }));
         return { gatilho, executor, entrega };
       })()
     : null;
@@ -1093,6 +1107,7 @@ const RASCUNHO = {
       ...(evento
         ? [
             `    Dispara: ${limparControle(descreverGatilho(p.gatilho))}`,
+            ...(p.gatilho.tipo === "github" ? ["    A leitura usa o login do GitHub do servidor (o do dono)."] : []),
             `    ${limparControle(descreverExecutor(p))}`,
             ...(p.entrega === "review" ? [`    ${limparControle(descreverEntrega(p))}`] : []),
             ...(pode ? [`    ${limparControle(pode)}`] : []),

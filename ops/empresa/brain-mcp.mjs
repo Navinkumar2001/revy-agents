@@ -47,8 +47,9 @@ const PROVA = { type: "object", properties: { pergunta: texto("a pergunta que de
 // seguem pela fila e esperam o sim do dono.
 // `criar` chama o propor*. Dono: a proposta é gravada e commitada na hora, sem depender do banco. Falha real de git
 // volta como erro: o arquivo está gravado, mas não há ponto de desfazer.
-async function escrever(criar, { gravado, enviado }) {
-  if (!ehDono(RAIZ, PESSOA)) return enviado(await criar());
+// `soFila`: proposta que o dono só aplica lendo o rascunho (rotina por evento), mesmo vinda da sessão dele.
+async function escrever(criar, { gravado, enviado, soFila = false }) {
+  if (soFila || !ehDono(RAIZ, PESSOA)) return enviado(await criar());
   const { proposta: p, final: f, trilha } = await gravarDireto(RAIZ, criar);
   if (f.commit === "falhou") throw new Error(`gravei o arquivo, mas o commit falhou: ${f.motivoCommit}`);
   const desfazer = { feito: " Desfazer é pelo git.", "sem-mudanca": "", pendente: " O commit sai na próxima rodada do timer.", "sem-git": " Esta pasta não é um repositório git: não há como desfazer." }[f.commit];
@@ -145,7 +146,7 @@ export function esquemaDoProporCron(raiz) {
     id: texto("opcional: id de uma rotina sua (veja crons) que esta proposta muda, quando a pessoa pede para mudar horário ou pedido; com o sim, a entrada dela é trocada e mantém o id, sem rotina nova ao lado"),
   };
   const descricao = evento
-    ? "Cria uma tarefa agendada (cron) ou uma rotina por evento. Para o dono agenda na hora, sob o teto de custo de config/tetos.json; para outra pessoa vai para o dono e só vale com o sim dele. Use `horario` ou `gatilho`, nunca os dois: `gatilho` lê uma fonte (PRs, issues ou Composio) e dispara um item por novidade; `executor` é a Revy (padrão) ou, só para o dono, o Claude Code numa conta e repo; `entrega: \"review\"` só com gatilho de PRs e Claude Code. `enviaPara` precisa listar todo destino que vai receber mensagem (rotinas, alertas, dono); vazio quer dizer que o resultado vai só para quem pediu. `acoes` lista cada tool com efeito (enviar, criar, clicar em confirmar…) que a rotina vai usar: na execução só elas passam. Ação fora da lista é pulada."
+    ? "Cria uma tarefa agendada (cron) ou uma rotina por evento. Horário do dono agenda na hora, sob o teto de custo de config/tetos.json; rotina por evento (gatilho) e qualquer pedido de outra pessoa vão para a aprovação e só valem com o sim do dono. Use `horario` ou `gatilho`, nunca os dois: `gatilho` lê uma fonte (PRs, issues ou Composio) e dispara um item por novidade; `executor` é a Revy (padrão) ou, só para o dono, o Claude Code numa conta e repo; `entrega: \"review\"` só com gatilho de PRs e Claude Code. `enviaPara` precisa listar todo destino que vai receber mensagem (rotinas, alertas, dono); vazio quer dizer que o resultado vai só para quem pediu. `acoes` lista cada tool com efeito (enviar, criar, clicar em confirmar…) que a rotina vai usar: na execução só elas passam. Ação fora da lista é pulada."
     : "Cria uma tarefa agendada (cron). Para o dono agenda na hora, sob o teto de custo de config/tetos.json; para outra pessoa vai para o dono e só vale com o sim dele. `enviaPara` precisa listar todo destino que vai receber mensagem (rotinas, alertas, dono); vazio quer dizer que o resultado vai só para quem pediu. `acoes` lista cada tool com efeito (enviar, criar, clicar em confirmar…) que a rotina vai usar: na execução só elas passam. Ação fora da lista é pulada.";
   return { description: descricao, inputSchema: { type: "object", properties, required: evento ? ["pedido"] : ["horario", "pedido"] } };
 }
@@ -365,12 +366,18 @@ const TOOLS = [
     name: "propor_cron",
     get description() { return esquemaDoProporCron(RAIZ).description; },
     get inputSchema() { return esquemaDoProporCron(RAIZ).inputSchema; },
+    // Antes do `required`: com o módulo desligado, gatilho/executor/entrega dão a frase clara, não `falta "horario"`.
+    antes: (a) => {
+      if ([a.gatilho, a.executor, a.entrega].some((v) => v !== undefined && v !== null) && !moduloLigado("rotinasEvento", RAIZ)) throw new Error("rotina por evento não está ligada nesta instalação");
+    },
     rodar: async (a) => {
+      const evento = [a.gatilho, a.executor, a.entrega].some((v) => v !== undefined && v !== null);
       return escrever(() => proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, gatilho: a.gatilho, executor: a.executor, entrega: a.entrega, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes, id: a.id }), {
         gravado: (p) => (p.gatilho
           ? `Rotina ${p.id} criada. Em até 1 min eu leio a fonte pela primeira vez; se já houver itens esperando, pergunto no Telegram se rodo neles também.`
           : `Rotina ${p.id} agendada (${p.horario}).${p.acoes?.length ? ` As ações com efeito (${p.acoes.join(", ")}) não ficaram liberadas: na primeira vez que a rotina tentar uma, o dono recebe a pergunta e só roda com o sim dele.` : ""}`),
         enviado: (p) => `Proposta ${p.id} enviada para aprovação. Nada foi agendado ainda.`,
+        soFila: evento,
       });
     },
   },
@@ -511,6 +518,7 @@ createInterface({ input: process.stdin }).on("line", async (linha) => {
       // Argumento obrigatório ausente diz qual é e o que chegou: sem isso, `ler` sem `caminho` respondia
       // "fora do alcance" e o modelo achava que o arquivo era proibido. Apelido conhecido (path, consulta) vira o certo antes.
       const args = ajustarArgumentos(msg.params.arguments, tool.inputSchema);
+      tool.antes?.(args);
       const falta = (tool.inputSchema?.required ?? []).filter((k) => args[k] === undefined);
       if (falta.length) throw new Error(`falta ${falta.map((k) => `"${k}"`).join(", ")}; recebi ${Object.keys(args).join(", ") || "nenhum argumento"}`);
       saida = { content: [{ type: "text", text: await tool.rodar(args) }], isError: false };

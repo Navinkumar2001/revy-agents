@@ -7,6 +7,7 @@ import { repoValido } from "../esteira/config.mjs";
 import { ehDono } from "../conexoes/composio-donas.mjs";
 import { nomeToolkit } from "../conexoes/composio.mjs";
 import { REVY } from "../agente/agentes.mjs";
+import { acharSegredos } from "../empresa/git-sync.mjs";
 
 const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const CAMINHO = /^[A-Za-z_][\w.]{0,80}$/;
@@ -20,7 +21,8 @@ const CAMPOS = {
 export const ehDeEvento = (cron) => objeto(cron?.gatilho);
 
 function soCampos(obj, permitidos, nome) {
-  for (const k of Object.keys(obj)) if (!permitidos.includes(k)) throw new Error(`${nome}: campo "${k}" não existe`);
+  // O nome do campo vem do modelo: pode ser um segredo colado como chave. Não volta inteiro no erro.
+  for (const k of Object.keys(obj)) if (!permitidos.includes(k)) throw new Error(`${nome}: campo "${acharSegredos(k).length ? "(campo com segredo)" : k.slice(0, 40)}" não existe`);
 }
 
 // Devolve o gatilho normalizado ou lança Error com a causa em português.
