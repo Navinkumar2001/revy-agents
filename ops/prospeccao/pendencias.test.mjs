@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { lerNicho, salvarNicho } from "./nichos.mjs";
-import { avisoDaProposta, criarPendencia, decidirPendencia, listarPendencias, substituirAbertas } from "./pendencias.mjs";
+import { avisoDaProposta, criarPendencia, decidirPendencia, listarPendencias, notaDasDecisoes, substituirAbertas } from "./pendencias.mjs";
 import { lerTexto, novaVersao } from "./textos.mjs";
 
 const nicho = { slug: "pet", nome: "Pet shop", canal: "whatsapp", buscas: ["pet shop"], cidades: [], entra: ["pet"], corta: [], link: null };
@@ -162,4 +162,23 @@ test("avisoDaProposta: a mesma frase do sino e do Telegram, com o nome cortado",
   assert.equal(avisoDaProposta("texto", { nomeDoAgente: "Vendas", chave: "abertura" }), "Vendas propôs um texto: abertura");
   assert.equal(avisoDaProposta("nicho", { nomeDoAgente: "Vendas", nome: "x".repeat(200) }).length, "Vendas propôs um nicho: ".length + 80);
   assert.throws(() => avisoDaProposta("envio", { nomeDoAgente: "Vendas" }), { status: 400 });
+});
+
+test("notaDasDecisoes: o que o dono decidiu no cartão desde a última rodada da conversa; troca do sistema e rodada antiga não contam", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  const conversa = "5d0e8a3c-2b1f-4c6d-9e7a-0f1b2c3d4e5f";
+  assert.equal(await notaDasDecisoes(b, { agente: "vendas", conversa }), null, "sem rodada, nada");
+  await salvarNicho(b, { agente: "vendas", nicho, estado: "rascunho" });
+  const antiga = await criarPendencia(b, { agente: "vendas", tipo: "texto", dados: { chave: "abertura", texto: "Oi" } });
+  await decidirPendencia(b, { id: antiga, decisao: "recusar", por: "dono" });
+  await b.consultar("update prospeccao_pendencias set decidida = now() - interval '1 hour' where id = $1", [antiga]);
+  const { rows: [r] } = await b.consultar("insert into prospeccao_rodadas (agente, pessoa, tipo, estado, conversa, criada) values ('vendas', 'ana', 'pedido', 'pronta', $1, now() - interval '10 minutes') returning id", [conversa]);
+  const id = await criarPendencia(b, { agente: "vendas", tipo: "nicho", dados: { slug: "pet", nome: "Pet shop" }, rodada: Number(r.id) });
+  const trocada = await criarPendencia(b, { agente: "vendas", tipo: "texto", dados: { chave: "lembrete", texto: "x" } });
+  await substituirAbertas(b, { agente: "vendas", tipo: "texto", alvos: ["lembrete"] });
+  assert.ok(trocada);
+  assert.equal(await notaDasDecisoes(b, { agente: "vendas", conversa }), null, "aberta e troca do sistema não contam");
+  await decidirPendencia(b, { id, decisao: "aprovar", por: "ana" });
+  assert.equal(await notaDasDecisoes(b, { agente: "vendas", conversa }), '[Painel: desde a sua última resposta, o dono decidiu no cartão: aprovou o nicho "Pet shop".]');
+  assert.equal(await notaDasDecisoes(b, { agente: "outras", conversa }), null);
 });

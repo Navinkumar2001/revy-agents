@@ -510,6 +510,15 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .cv-prop-linhas{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;font-size:13px;line-height:1.55}
 .cv-prop-linhas dt{color:var(--text-muted)}
 .cv-prop-linhas dd{margin:0;color:var(--text);overflow-wrap:anywhere}
+.cv-prop-previa{display:grid;justify-items:start;gap:8px;min-width:0}
+.cv-prop-previa-estado{margin:0;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-muted)}
+.cv-prop-previa-estado:empty{display:none}
+.cv-prop-previa[aria-busy=true] .cv-prop-previa-estado::before{content:"";flex:none;width:12px;height:12px;border-radius:50%;border:2px solid var(--line-forte);border-top-color:var(--text-muted);animation:cv-prop-gira .8s linear infinite}
+@keyframes cv-prop-gira{to{transform:rotate(360deg)}}
+.cv-prop-previa-link{display:block;max-width:min(320px,100%);border-radius:10px;cursor:zoom-in}
+.cv-prop-previa-link[hidden]{display:none}
+.cv-prop-previa-link:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.cv-prop-previa-img{display:block;width:auto;max-width:100%;height:auto;max-height:420px;border:1px solid var(--line);border-radius:10px;background:var(--raised)}
 .cv-prop-pe{display:flex;flex-wrap:wrap;gap:8px}
 .cv-prop-pe button,.cv-prop-mini{min-height:40px;border-radius:10px;padding:8px 18px;font:650 13px Manrope,system-ui,sans-serif;cursor:pointer}
 .cv-prop-sim{border:0;background:var(--claro);color:var(--bg)}
@@ -528,7 +537,7 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .cv-prop.recusada .cv-prop-feita{color:var(--text-muted)}
 .cv-props-topo{display:grid;gap:0;padding-bottom:16px;margin-bottom:8px;border-bottom:1px solid var(--line)}
 .cv-props-titulo{margin:4px 0 0;font:650 13px/1.4 Manrope,system-ui,sans-serif;color:var(--text-muted)}
-@media(prefers-reduced-motion:reduce){.cv-prop{animation:none}.cv-prop-atual summary::before{transition:none}}
+@media(prefers-reduced-motion:reduce){.cv-prop{animation:none}.cv-prop-previa[aria-busy=true] .cv-prop-previa-estado::before{animation-duration:2.4s}.cv-prop-atual summary::before{transition:none}}
 @media(max-width:760px){.cv-prop{padding:12px 14px}.cv-prop-pe button{flex:1 1 auto}.cv-prop-nova{max-height:260px}}
 
 @media(prefers-reduced-motion:reduce){.cv-perg{animation:none}}

@@ -150,7 +150,7 @@ test("proposta de texto e de nicho avisa o dono no Telegram uma vez, com o link 
   const r = await falha.executar(dono, "rascunho_texto", { chave: "roteiro", texto: "y" });
   assert.equal(enviados.length, 2);
   assert.ok(r.pendencia);
-  assert.match(r.aviso, /chat/);
+  assert.match(r.aviso, /cartão do texto/);
 });
 
 test("rascunho_texto: a base vem do banco, não do argumento", comBanco, async (t) => {

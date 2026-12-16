@@ -68,9 +68,9 @@ const DEFINICOES = {
   ver_lead: ["Um lead do agente, só com os campos permitidos.", objeto({ id: { type: "integer" } }, ["id"])],
   nichos: ["Os nichos do agente e o estado de cada um.", objeto({})],
   buscar: ["Inicia uma busca no Maps para um nicho ativo.", objeto({ nicho: texto("slug do nicho"), cidade: texto("nome de uma cidade cadastrada; sem ela, todas") }, ["nicho"])],
-  rascunho_texto: ["Propõe um texto do agente; o dono decide no chat (Aprovar, Recusar ou Ajustar). Propor a mesma chave de novo troca a proposta aberta.", objeto({ chave: texto("roteiro, negociacao, rotina, pos-venda, abertura, lembrete ou follow-up"), texto: texto("o texto inteiro") }, ["chave", "texto"])],
+  rascunho_texto: ["Propõe um texto do agente; o dono decide no cartão do texto (botão Aprovar, Recusar ou Ajustar), nunca por resposta no chat. Propor a mesma chave de novo troca a proposta aberta.", objeto({ chave: texto("roteiro, negociacao, rotina, pos-venda, abertura, lembrete ou follow-up"), texto: texto("o texto inteiro") }, ["chave", "texto"])],
   pesquisar_nicho: ["O que o servidor já sabe (nichos, listas, padrões). Não faz rede: pesquise com a web do chat.", objeto({ nicho: texto("tema, opcional") })],
-  rascunho_nicho: ["Propõe um nicho inteiro (rascunho); o dono decide no chat. Propor de novo com o mesmo nome ou slug troca a proposta aberta.", objeto(NICHO_PROPS, ["nome", "buscas", "entra"])],
+  rascunho_nicho: ["Propõe um nicho inteiro (rascunho); o dono decide no cartão do nicho (botão Aprovar, Recusar ou Ajustar), nunca por resposta no chat. Propor de novo com o mesmo nome ou slug troca a proposta aberta.", objeto(NICHO_PROPS, ["nome", "buscas", "entra"])],
   enfileirar_aberturas: ["Põe na fila de envio a abertura (passo 1) de leads que estão em `fila`, até o teto que sobra hoje. O serviço manda no ritmo dele. Devolve só ids e motivos fixos.", objeto({ leads: lista("os leads, no máximo 100", objeto({ id: { type: "integer" }, nomeExibicao: texto("como chamar a loja, curto; inválido vira o nome do Maps limpo"), artigo: texto("da, do, das ou dos; opcional") }, ["id"])) }, ["leads"])],
   enfileirar_devidos: ["Põe na fila os envios que já venceram: `lembrete` (passo 2 de quem não respondeu à abertura) ou `follow-up` (quem viu o exemplo e sumiu). Devolve só ids e motivos fixos.", objeto({ tipo: texto("lembrete ou follow-up") }, ["tipo"])],
   assumir: ["O dono assume a conversa do lead: o agente para de responder e de enviar a ele.", objeto({ id: { type: "integer" } }, ["id"])],
@@ -285,7 +285,7 @@ export function criarTools({
       });
       await marcarFez(contexto);
       await avisarProposta(agente, "texto", { chave: args.chave });
-      return { pendencia, aviso: "O dono decide no chat: aprova, recusa ou pede ajuste." };
+      return { pendencia, aviso: "O dono decide no cartão do texto, logo abaixo da sua resposta (Aprovar, Recusar ou Ajustar). Diga isso a ele; não pergunte se ele aprova." };
     },
     async pesquisar_nicho({ agente }, args) {
       const [nichos, listas] = await Promise.all([listarNichos(banco, agente), lerListas(banco, agente)]);
@@ -426,7 +426,7 @@ export function criarTools({
       });
       await marcarFez(contexto);
       await avisarProposta(agente, "nicho", { nome: feito.nome });
-      return { pendencia: feito.pendencia, slug: feito.slug, moldes: moldesDisponiveis(raiz), aviso: "Rascunho; só vale quando o dono aprovar no chat (ou pedir ajuste)." };
+      return { pendencia: feito.pendencia, slug: feito.slug, moldes: moldesDisponiveis(raiz), aviso: "Rascunho; só vale quando o dono clicar em Aprovar no cartão do nicho, logo abaixo da sua resposta. Diga isso a ele; não pergunte se ele aprova." };
     },
   };
 

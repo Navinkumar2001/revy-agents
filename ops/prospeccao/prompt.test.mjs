@@ -11,6 +11,17 @@ test("prompt do agente: nome, regra do dado, sem chave PIX, passagem ao dono e n
   assert.doesNotMatch(p, /notas/i);
 });
 
+test("prompt do agente: a decisão da proposta é no cartão; aprovação nunca vira opção no chat; a prévia fica em 'Ver a prévia'", () => {
+  const p = promptDoAgente({ nome: "Zuki" });
+  assert.match(p, /Depois de chamar rascunho_nicho ou rascunho_texto, diga ao dono para decidir no cartão logo abaixo \(Aprovar, Recusar ou Ajustar\)/);
+  assert.match(p, /Nunca ofereça aprovação como pergunta ou opção no chat/);
+  assert.match(p, /"Aprovo sem ver"/);
+  assert.match(p, /nunca diga que algo foi aprovado por causa de uma resposta no chat/);
+  assert.match(p, /Opções de ajuste podem/);
+  assert.match(p, /Nunca diga que o dono está vendo algo que você não consegue conferir/);
+  assert.match(p, /"Ver a prévia"/);
+});
+
 // ---- N9: o prompt da rodada de respostas ----
 import { readFileSync, readdirSync } from "node:fs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
