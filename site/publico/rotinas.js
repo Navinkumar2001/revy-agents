@@ -57,18 +57,11 @@ const eventoDe = (id) => dados?.eventos?.find((x) => x.id === id);
 const rotinaDe = (id) => eventoDe(id) ?? dados?.rotinas.find((x) => x.id === id);
 
 // ---- rotinas por evento ----
-function rotuloCanal(d) {
-  if (d === 'rotinas') return 'Telegram · tópico Rotinas';
-  if (d === 'alertas') return 'Telegram · tópico Alertas';
-  if (d === 'dono') return 'Telegram · privado do dono';
-  const p = dados.pessoas.find((x) => x.id === d);
-  return p ? `Privado de ${p.nome}` : 'Destino inválido';
-}
 function faixaDeEvento(r) {
   const li = elemento('li'), b = elemento('button', undefined, 'faixa');
   b.type = 'button'; b.dataset.rotina = r.id; b.dataset.foco = `${r.id}|evento`; b.dataset.ligada = String(r.ligada); b.dataset.evento = '';
   const hora = elemento('span', undefined, 'faixa-hora'); hora.append(icone(RAIO), elemento('span', r.ligada ? 'A cada 5 min' : 'Parada'));
-  const u = !r.ligada ? { estado: 'desligada', texto: 'Desligada' } : { estado: 'entregue', texto: 'Em dia' };
+  const u = !r.ligada ? { estado: 'desligada', texto: 'Desligada' } : r.ultimas?.[0]?.resultado === 'falha' ? ultimaFrase(r) : { estado: 'entregue', texto: 'Em dia' };
   const ult = elemento('span', undefined, 'faixa-ultima'); ult.dataset.estado = u.estado; ult.append(bola(u.estado), elemento('span', u.texto));
   b.append(hora, elemento('span', r.nome, 'faixa-nome'), elemento('span', r.quando, 'faixa-dias'), ult);
   b.setAttribute('aria-label', `${r.nome}. ${r.quando}. ${u.texto}.`);
@@ -77,9 +70,15 @@ function faixaDeEvento(r) {
 }
 function desenharEventos() {
   const eventos = dados?.eventos ?? [];
-  const tem = eventos.length > 0;
-  $('eventos').hidden = !tem; $('horario-t').hidden = !tem;
+  const temEventos = eventos.length > 0, temHorario = (dados?.rotinas ?? []).length > 0;
+  $('eventos').hidden = !temEventos;
+  $('horario-t').hidden = !temEventos || !temHorario;
   $('eventos-lista').replaceChildren(...eventos.map(faixaDeEvento));
+  const nav = document.querySelector('.dias-nav');
+  if (nav) nav.hidden = !temHorario;
+  $('dias-tira').hidden = !temHorario;
+  $('colunas').hidden = !temHorario;
+  if (!temHorario) $('dia-todo').hidden = true;
 }
 
 function avatar(pessoa) { const a = elemento('span', pessoaNome(pessoa)[0].toUpperCase(), 'av'); a.setAttribute('aria-hidden', 'true'); return a; }
@@ -199,7 +198,7 @@ function desenhar() {
   $('rotinas-vazio').hidden = !vazio;
   $('semana').hidden = vazio;
   desenharEventos();
-  if (!vazio) redesenharSemana();
+  if (!vazio && dados.rotinas.length) redesenharSemana();
   if (aberta) {
     if (rotinaDe(aberta)) preencherFicha(aberta);
     else { origem = null; $('ficha-rotina').close(); }
@@ -267,27 +266,42 @@ function notaConversa(texto) {
   const so = $('ficha-so-conversa');
   so.replaceChildren(texto + ' ', Object.assign(elemento('a', 'Mudar pela conversa'), { href: '/conversa?de=rotinas' }));
 }
+function olhouTexto(r) {
+  if (!r.olhou) return 'Ainda não olhou.';
+  const olhou = typeof r.olhou === 'number' ? r.olhou : Date.parse(r.olhou);
+  if (!Number.isFinite(olhou)) return 'Ainda não olhou.';
+  const min = Math.max(0, Math.floor((Date.parse(agoraIso()) - olhou) / MINUTO));
+  return `Olhou há ${min} min.`;
+}
 function preencherEvento(r) {
   ficha.dataset.ligada = String(r.ligada);
   $('ficha-ico').replaceChildren(icone(RAIO));
   $('ficha-nome').textContent = r.nome;
-  $('ficha-quem').replaceChildren(`Rotina por evento · ${r.quem}`);
+  $('ficha-quem').replaceChildren(`Rotina por evento · ${String(r.quem).replace(/^Quem faz:\s*/, '')}`);
   $('ficha-liga-caixa').hidden = false; $('ficha-uma-vez').hidden = true;
   $('ficha-liga-rotulo').textContent = 'Vigiar';
   if (!salvando) { $('ficha-ligada').setAttribute('aria-checked', String(r.ligada)); textoEvento(r); }
   $('ficha-quando').textContent = r.quando; $('ficha-quando').removeAttribute('title');
-  $('ficha-proxima').replaceChildren(r.ligada ? 'Olha a cada 5 minutos e só trabalha quando chega algo novo.' : 'Parada: não está olhando.');
+  $('ficha-proxima').replaceChildren(r.ligada ? olhouTexto(r) : 'Parada: não está olhando.');
   $('ficha-horario').hidden = true;
   const so = $('ficha-so-conversa'); so.hidden = false;
   notaConversa('O que ela vigia só muda pela conversa.');
   const d = detalhe && detalhe.id === r.id ? detalhe : null;
-  const canais = d ? (Array.isArray(d.canal) ? d.canal : (Array.isArray(d.enviaPara) && d.enviaPara.length ? d.enviaPara.map(rotuloCanal) : [rotuloCanal(r.pessoa)])) : [];
+  const canais = d && Array.isArray(d.canal) ? d.canal : [];
   $('ficha-canal').replaceChildren(...canais.map((c) => elemento('li', c, c === 'Destino inválido' ? 'invalido' : undefined)));
   desenharFaz(r);
-  $('ficha-ultimas').replaceChildren(...(r.ultimas.length ? r.ultimas.map((u) => {
+  const ultimas = Array.isArray(r.ultimas) ? r.ultimas : [];
+  $('ficha-ultimas').replaceChildren(...(ultimas.length ? ultimas.map((u) => {
     const li = elemento('li'), ponto = elemento('i', undefined, 'ponto'); li.dataset.estado = u.resultado;
     ponto.append(icone(ICONE[u.resultado] ?? ICONE['sem registro']));
     li.append(ponto, elemento('span', u.texto), elemento('time', passadoCurto(u.quando, dados.dia)));
+    const url = typeof u.url === 'string' && u.url.startsWith('https://github.com/') ? u.url : null;
+    if (url) {
+      const acoes = elemento('div', undefined, 'item-acoes');
+      const a = elemento('a', 'Abrir no GitHub');
+      a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      acoes.append(a); li.append(acoes);
+    }
     return li;
   }) : [elemento('li', 'Ainda não disparou.', 'nunca')]));
   $('ficha-conversa').textContent = 'Mudar o que vigia ou quem recebe pela conversa';

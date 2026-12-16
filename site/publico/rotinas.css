@@ -113,6 +113,9 @@
   .faixa-nome{grid-row:2;grid-column:1/-1}
   .faixa-dias{grid-row:1;grid-column:2;font-size:12.5px}
   .faixa-ultima{grid-row:3;grid-column:1/-1;font-size:12.5px;margin-top:2px}
+  .faixa[data-evento] .faixa-hora{white-space:nowrap}
+  .faixa[data-evento] .faixa-dias{grid-row:3;grid-column:1/-1;overflow-wrap:anywhere}
+  .faixa[data-evento] .faixa-ultima{grid-row:4}
   .dias-nav{margin-top:20px;justify-content:space-between}
   .dias-faixa{min-width:0;flex:1}
   .volta-hoje{display:none}
@@ -318,6 +321,4 @@
 .faixa-ultima[data-estado=espera]{color:var(--warn);font-weight:650}
 [data-estado=espera]>.ponto{--c:var(--previsto)}
 .item-acoes{grid-column:2/-1;display:flex;gap:8px;flex-wrap:wrap;margin:-4px 0 6px}
-.item-acoes a,.item-acoes button{font:inherit;font-size:13px;font-weight:650;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text);display:inline-flex;align-items:center;cursor:pointer;text-decoration:none}
-.item-acoes button{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
-.item-enviado{grid-column:2/-1;color:var(--green);font-weight:650;font-size:13px;margin:-4px 0 6px}
+.item-acoes a{font:inherit;font-size:13px;font-weight:650;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text);display:inline-flex;align-items:center;cursor:pointer;text-decoration:none}
