@@ -362,7 +362,7 @@ export default {
         if (!doMensageiro(canal)) return undefined;
         const a = await aprovacao, decisao = a.respostaDeTexto(ev.cleanedBody);
         if (!decisao) return canal === "telegram" ? await respostaDaColheita(a, ev, ctx) : undefined;
-        const alvo = await a.alvoDoSim(a.registro, a.entradaDe(ctx), chave(ctx));
+        const alvo = await a.alvoDoSim(a.registro, a.entradaDe(ctx), chave(ctx), Date.now(), ev.cleanedBody);
         if (!alvo) return undefined;
         const d = await a.decidir(a.registro, { id: alvo.id, agente: a.entradaDe(ctx), decisao });
         if (d.aprovacao?.estado === "recusado") a.sinais.registrar({ pessoa: a.pessoaDe(ctx), tipo: "recusa_sim", conversa: d.aprovacao.sessao ?? null, detalhe: { titulo: d.aprovacao.titulo, onde: d.aprovacao.onde, tool: d.aprovacao.tool, canal } }).catch(() => {});

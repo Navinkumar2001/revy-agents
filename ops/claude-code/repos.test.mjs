@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { acharRepo, atualizarRepoTravado, garantirClone, pastaDoRepo, PUSHURL_INVALIDA } from './repos.mjs';
+import { ehBaseDeRotina, acharRepo, atualizarRepoTravado, garantirClone, pastaDoRepo, PUSHURL_INVALIDA, prepararBase, removerBase, REF_VALIDA } from './repos.mjs';
+import { TRAVAS_GIT } from './git-seguro.mjs';
+import { join, resolve } from 'node:path';
 
 const apelidos = { 'repo-travado': { repo: 'AcmeLabs/repo-travado', apelidos: ['repo travado'] }, crm: { repo: 'gacherubini/crm-exemplo', apelidos: ['crm'] } };
 const local = ['loja-exemplo', 'site'];
@@ -185,4 +187,79 @@ test('garantirClone de card: pasta que já existe tem que ser do mesmo repo', as
 test('garantirClone sem card segue só com os repos permitidos', async () => {
   await assert.rejects(garantirClone({ nome: 'x', repo: 'outro/x', reposDir: '/r', ...falso() }), /não permitido/);
   await assert.rejects(garantirClone({ nome: 'acme--app', repo: 'acme/app', reposDir: '/r', ...falso() }), /não permitido/);
+});
+
+// prepararBase / removerBase
+const REPOS = '/r';
+const PASTA = '/r/app';
+const DESTINO = '/r/.worktrees/rotinas/abc';
+function gitBase(falha = () => false) {
+  const chamadas = [];
+  const executar = async (cmd, args, o = {}) => { chamadas.push([cmd, args, o]); return falha(args) ? { status: 1, stdout: '', stderr: 'x\ny' } : { status: 0, stdout: '', stderr: '' }; };
+  return { chamadas, executar };
+}
+
+test('busca e cria worktree destacada na base', async () => {
+  const { chamadas, executar } = gitBase();
+  assert.equal(await prepararBase({ pasta: PASTA, base: 'main', destino: DESTINO, executar }), DESTINO);
+  assert.deepEqual(chamadas[0].slice(0, 2), ['git', ['-C', PASTA, ...TRAVAS_GIT, 'fetch', 'origin', 'main']]);
+  assert.equal(chamadas[0][2].tempo, 60_000);
+  assert.deepEqual(chamadas[1].slice(0, 2), ['git', ['-C', PASTA, ...TRAVAS_GIT, '-c', 'core.symlinks=false', 'worktree', 'add', '--detach', DESTINO, 'origin/main']]);
+  assert.equal(chamadas.length, 2);
+});
+
+test('repo-travado busca pelo atualizarRepoTravado (config conferida)', async () => {
+  const pasta = '/r/repo-travado';
+  const chamadas = [];
+  const executar = async (cmd, args, o = {}) => {
+    chamadas.push(args);
+    if (args.includes('--list')) return { status: 0, stdout: CONFIG_UB.join('\n') + '\n', stderr: '' };
+    return { status: 0, stdout: '', stderr: '' };
+  };
+  await prepararBase({ pasta, base: 'main', destino: '/r/.worktrees/rotinas/u1', repoTravado: true, executar });
+  assert.ok(chamadas.some((a) => a.includes('--list')));
+  assert.ok(chamadas.some((a) => a.includes('--prune')));
+  assert.ok(chamadas.at(-1).includes('worktree'));
+  const ruim = async (cmd, args) => (args.includes('--list') ? { status: 0, stdout: [...CONFIG_UB, 'core.sshcommand=x'].join('\n'), stderr: '' } : { status: 0, stdout: '', stderr: '' });
+  await assert.rejects(prepararBase({ pasta, base: 'main', destino: '/r/.worktrees/rotinas/u2', repoTravado: true, executar: ruim }), /repo-travado/);
+});
+
+test('base inválida lança antes de chamar o git', async () => {
+  const { chamadas, executar } = gitBase();
+  for (const base of ['-x', 'a..b', '', 'a b', 'a;b', '$(x)', undefined, 'x'.repeat(201)])
+    await assert.rejects(prepararBase({ pasta: PASTA, base, destino: DESTINO, executar }));
+  assert.equal(chamadas.length, 0);
+  assert.ok(REF_VALIDA.test('feat/x-1.2'));
+});
+
+test('destino fora de .worktrees/rotinas lança antes do git', async () => {
+  const { chamadas, executar } = gitBase();
+  for (const destino of ['/etc', '/r/app', '/r/.worktrees/rotinas', '/r/.worktrees/rotinas/a/b', '/r/.worktrees/rotinas/..', '', undefined])
+    await assert.rejects(prepararBase({ pasta: PASTA, base: 'main', destino, executar }), undefined, String(destino));
+  assert.equal(chamadas.length, 0);
+});
+
+test('falha do fetch ou do worktree add lança', async () => {
+  await assert.rejects(prepararBase({ pasta: PASTA, base: 'main', destino: DESTINO, executar: gitBase((a) => a.includes('fetch')).executar }), /busquei/);
+  await assert.rejects(prepararBase({ pasta: PASTA, base: 'main', destino: DESTINO, executar: gitBase((a) => a.includes('worktree')).executar }), /worktree/);
+});
+
+test('removerBase tira a worktree e não lança se o git falhar', async () => {
+  const { chamadas, executar } = gitBase();
+  await removerBase({ pasta: PASTA, destino: DESTINO, executar });
+  assert.deepEqual(chamadas[0].slice(0, 2), ['git', ['-C', PASTA, ...TRAVAS_GIT, 'worktree', 'remove', '--force', DESTINO]]);
+  await removerBase({ pasta: PASTA, destino: DESTINO, executar: async () => { throw new Error('boom'); } });
+  await removerBase({ pasta: PASTA, destino: DESTINO, executar: gitBase(() => true).executar });
+});
+
+test('removerBase não toca em destino fora da pasta de worktrees', async () => {
+  const { chamadas, executar } = gitBase();
+  for (const destino of ['/etc', '/r/app', '/r/.worktrees/rotinas', '/r/.worktrees/rotinas/..', '', undefined]) await removerBase({ pasta: PASTA, destino, executar });
+  assert.equal(chamadas.length, 0);
+});
+
+test('ehBaseDeRotina: só filho direto de <repos>/.worktrees/rotinas', () => {
+  const repos = resolve('/srv/repos');
+  assert.equal(ehBaseDeRotina(repos, join(repos, '.worktrees', 'rotinas', 'r1')), true);
+  for (const d of [join(repos, '.worktrees', 'rotinas'), join(repos, '.worktrees', 'rotinas', 'r1', 'x'), join(repos, '.worktrees', 'rotinas', '..', 'r1'), join(repos, 'x'), resolve('/etc'), '', undefined]) assert.equal(ehBaseDeRotina(repos, d), false, String(d));
 });

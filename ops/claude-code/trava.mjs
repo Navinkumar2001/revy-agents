@@ -9,10 +9,10 @@ export const ehRepoTravado = (caminho) => NOME.test(String(caminho ?? ""));
 const REMOTO_UB = /AcmeLabs[/:]repo-travado/i;
 
 // O texto de mensagem de commit pode falar de "push" ou "gh": sai antes da busca.
-const semMensagens = (c) => c.replace(/(?:-m|--message(?:=|\s+)|-F)\s*(?:"[^"]*"|'[^']*')/g, " ");
+export const semMensagens = (c) => c.replace(/(?:-m|--message(?:=|\s+)|-F)\s*(?:"[^"]*"|'[^']*')/g, " ");
 
 // O comando mais o que vem embrulhado nele: $(...), `...`, bash -c "...", eval "...".
-function expandir(comando) {
+export function expandir(comando) {
   const todos = new Set([comando]);
   const fila = [comando];
   const embrulhos = [/\$\(([^()]*)\)/g, /`([^`]*)`/g, /\b(?:ba|z|da)?sh\s+(?:-\w+\s+)*-c\s+(["'])([\s\S]*?)\1/g, /\beval\s+(["'])([\s\S]*?)\1/g];
@@ -26,13 +26,13 @@ function expandir(comando) {
   return [...todos];
 }
 
-const PUSH = /(^|[^\w.-])git(?:\.exe)?(?![\w-])[^\n;&|]*?(?<![\w-])(?:push|send-pack)(?![\w-])/;
+export const PUSH = /(^|[^\w.-])git(?:\.exe)?(?![\w-])[^\n;&|]*?(?<![\w-])(?:push|send-pack)(?![\w-])/;
 const GH = /(^|[\s;&|(`"'=])gh(?:\.exe)?(\s|$)/g;
 const GH_PERIGOSO = /(^|[\s;&|(`"'=])gh(?:\.exe)?\s+(?:pr\s+merge|repo\s+(?:delete|archive)|release\s+delete)\b/;
 const HTTP_GITHUB = /\b(?:curl|wget|http|https)\b[^\n;&|]*api\.github\.com/i;
-const GIT_ALTERA_REMOTO = /(^|[^\w.-])git(?:\.exe)?(?![\w-])[^\n;&|]*?(?:\bremote\s+(?:add|set-url|rename|remove|rm)\b|\bconfig\b[^\n;&|]*(?:pushurl|remote\.|url\.))/i;
+export const GIT_ALTERA_REMOTO = /(^|[^\w.-])git(?:\.exe)?(?![\w-])[^\n;&|]*?(?:\bremote\s+(?:add|set-url|rename|remove|rm)\b|\bconfig\b[^\n;&|]*(?:pushurl|remote\.|url\.))/i;
 // Flags que fazem o git gravar arquivo (git log --output=x) ou rodar programa externo: nunca.
-const GIT_GRAVA = /(^|[^\w.-])git(?:\.exe)?(?![\w-])[^\n;&|]*?\s(?:--output(?:=|\s|$)|--ext-diff|--textconv|-o(?:\s|$))/;
+export const GIT_GRAVA = /(^|[^\w.-])git(?:\.exe)?(?![\w-])[^\n;&|]*?\s(?:--output(?:=|\s|$)|--ext-diff|--textconv|-o(?:\s|$))/;
 const GH_LEITURA = /^gh(?:\.exe)?\s+pr\s+(?:view|list|diff|checks|status)(?:\s|$)/;
 
 // `escrita`: o servidor subiu a sessão do repo-travado com a escrita liberada pelo dono (marca --escrita no comando do hook,

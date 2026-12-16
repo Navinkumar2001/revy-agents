@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { criarGitHub } from "./github.mjs";
+import { criarGitHub, tokenDoServidor, TOKEN_GH } from "./github.mjs";
 
 const ok = (stdout) => async () => ({ status: 0, stdout });
 
@@ -68,4 +68,31 @@ test("baseDoRepo lê o branch padrão e valida o nome", async () => {
   await assert.rejects(gh.baseDoRepo("a/b c"), /repositório/);
   const falha = criarGitHub({ executar: async () => ({ status: 1, stdout: "", stderr: "nope" }) });
   await assert.rejects(falha.baseDoRepo("a/b"), /GitHub/);
+});
+
+const TOKEN = "gho_" + "a1B2".repeat(9);
+
+test("tokenDoServidor: gh auth token sem shell, com o ambiente do git, devolve o token sem espaço", async () => {
+  let visto;
+  const t = await tokenDoServidor({ executar: async (cmd, args, o) => { visto = [cmd, args, o]; return { status: 0, stdout: `${TOKEN}\n` }; } });
+  assert.equal(t, TOKEN);
+  assert.deepEqual(visto.slice(0, 2), ["gh", ["auth", "token"]]);
+  assert.equal(visto[2].ambiente.GIT_TERMINAL_PROMPT, "0");
+  assert.equal(visto[2].ambiente.GH_TOKEN, undefined, "o ambiente é a allowlist do git, não o do painel");
+  assert.ok(visto[2].tempo > 0);
+  assert.ok(TOKEN_GH.test(TOKEN));
+});
+
+test("tokenDoServidor lança sem login: status, tempo, vazio, lixo ou gh ausente; a mensagem nunca leva a saída do gh", async () => {
+  const casos = [
+    async () => ({ status: 1, stdout: "", stderr: `no oauth token found ${TOKEN}` }),
+    async () => ({ status: null, timeout: true, stdout: TOKEN }),
+    async () => ({ status: 0, stdout: "  \n" }),
+    async () => ({ status: 0, stdout: `${TOKEN}\noutra linha` }),
+    async () => ({ status: 0, stdout: "token com espaço e $(x)" }),
+    async () => { throw new Error(`spawn gh ENOENT ${TOKEN}`); },
+  ];
+  for (const executar of casos) {
+    await assert.rejects(tokenDoServidor({ executar }), (e) => e.message === "o gh do servidor não está logado" && !e.message.includes(TOKEN) && !String(e.stack).includes(TOKEN) && e.cause === undefined);
+  }
 });

@@ -479,3 +479,14 @@ test("o passo do timer: com não ou sem resposta em 24 h, nada roda nunca", asyn
     assert.notEqual([...registro.linhas.values()].find((r) => r.id === pedido.id)?.estado, "usado");
   }
 });
+
+test("executor inválido não é consultado e deixa uma linha de log por consulta", async () => {
+  const raiz = montar([cron({ executor: { tipo: "outro" } })]);
+  const fila = filaEmMemoria();
+  const lido = ler([item(1)]);
+  await consultarFontes({ raiz, agora: 1000, fila, ler: lido });
+  assert.equal(lido.n, 0);
+  assert.deepEqual(log(raiz).map((l) => l.erro), ["executor inválido"]);
+  await consultarFontes({ raiz, agora: 1000 + 1000, fila, ler: lido });
+  assert.equal(log(raiz).length, 1);
+});

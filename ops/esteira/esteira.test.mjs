@@ -687,6 +687,36 @@ test("duas etapas com o Gustavo: 409 sem card nem conversa enquanto a outra trab
   assert.equal(pa.motivo, null);
 });
 
+test("segundoPlanoVivo: só etapa sem o dono ou processo de card ainda fechando; etapa com o dono não conta", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  // `durante` segura o umProcesso depois do rodarEtapa voltar: é o processo `claude` que ainda não fechou.
+  let soltar;
+  const fechou = new Promise((r) => { soltar = r; });
+  let segurar = false;
+  const m = montar(t, banco, { rodar: { dev: nunca, grill: nunca }, durante: async (fn) => { try { return await fn(); } finally { if (segurar) await fechou; } } });
+  assert.equal(m.esteira.segundoPlanoVivo(), false, "nada rodando");
+  // etapa com o dono (grill): ele está olhando, não é segundo plano
+  const g = await m.esteira.criarCard({ ...PEDIDO, pedido: "Com o dono" });
+  await ate(() => m.chamadas.length === 1);
+  assert.equal(m.esteira.vivo(g.numero), true);
+  assert.equal(m.esteira.segundoPlanoVivo(), false);
+  await m.esteira.cancelar(g.numero);
+  await m.esteira.ocioso();
+  // etapa sem o dono (dev)
+  segurar = true;
+  const card = await cardEm(m, banco);
+  await m.esteira.tique();
+  await ate(() => m.chamadas.length === 2);
+  assert.equal(m.esteira.segundoPlanoVivo(), true);
+  // encerrada: sai de `vivas` na hora, mas o processo ainda fecha
+  await m.esteira.cancelar(card.numero);
+  assert.equal(m.esteira.vivo(card.numero), false);
+  assert.equal(m.esteira.segundoPlanoVivo(), true, "processo do card ainda fechando");
+  soltar();
+  await m.esteira.ocioso();
+  assert.equal(m.esteira.segundoPlanoVivo(), false);
+});
+
 test("skills: a de abertura faltando trava o card; outra faltando vira aviso; plugin instalado e conta ligada valem", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const sem = montar(t, banco, { skills: SKILLS.filter((s) => s !== "grilling") });

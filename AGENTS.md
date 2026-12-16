@@ -27,7 +27,7 @@ Stack: Node 24, ESM (`.mjs`), `node:test`, Postgres (`pg`). Sem build, sem frame
 | `ops/esteira/` | esteira do agente Desenvolvedor: pedido, etapas, PR |
 | `ops/aprovacao/` | aprovação do "sim" antes de ação com efeito, rotinas e crons |
 | `ops/empresa/` | pasta de conhecimento: MCP `brain-mcp.mjs`, fila de propostas, busca, memória, git-sync |
-| `ops/rotinas/` | rotinas por evento: fila, leitura das fontes, passo do timer |
+| `ops/rotinas/` | rotinas por evento: fila, leitura das fontes, passo do timer, executor claude-code do painel (`executor-claude.mjs`) |
 | `ops/conexoes/` | Composio, MCPs externos, navegador, fontes de coleta |
 | `ops/canal/` | Telegram, WhatsApp, avisos, sessões de conversa |
 | `ops/pessoas/` | pessoas do registro, papel dono/colaborador, senha, área privada |

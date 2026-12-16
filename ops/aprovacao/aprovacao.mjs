@@ -432,17 +432,46 @@ export async function vencerDaConversa(registro, agente, chave, agora = Date.now
   }
   return vencidos;
 }
+// Pedido do hook da rotina por evento (github__comando): o executor do painel (ops/rotinas/executor-claude.mjs) manda a
+// pergunta ao dono e marca aqui. Só pendente; só a marca muda. O "sim" do Telegram só o decide SIM_DO_HOOK_MS depois do
+// aviso (alvoDoSim): o dono precisa ter tido a pergunta na tela.
+export const SIM_DO_HOOK_MS = 15_000;
+// Quanto o hook do Claude Code espera o "sim" antes de negar (ops/claude-code/aprovacao-espera.mjs usa este valor). O pedido
+// fica gravado 30 min, mas o comando do hook só vale até aqui: é o prazo que a pergunta do comando da rotina mostra.
+export const ESPERA_DO_HOOK_MS = 10 * 60_000;
+export const marcarAvisadoAoDono = (registro, r, agora) => registro.trocar({ ...r, estado: "pendente", avisadoAoDono: agora }, "pendente");
+// Boot do painel: nenhum hook de rotina por evento está vivo (o claude morreu com o processo anterior). Os pedidos do hook das
+// rotinas dadas vencem: ninguém espera a resposta, e um pendente velho travaria o "sim" da reexecução ("único pendente").
+export async function vencerPedidosDoHook(registro, rotinas, agora = Date.now()) {
+  let n = 0;
+  for (const r of await todas(registro, agora)) {
+    if (r.estado !== "pendente" || r.tool !== "github__comando" || r.canal !== "claude-code" || !String(r.chave ?? "").startsWith("claude-code:") || !rotinas.includes(r.cron)) continue;
+    if (await registro.trocar({ ...r, estado: "expirado", decidido: agora }, "pendente")) n++;
+  }
+  return n;
+}
 // O "sim" do Telegram: o pedido desta conversa (da Revy, ou de um agente dela que nasceu nesta conversa) e, sem ele, o pedido
 // de rotina mais recente da pessoa (a rotina grava o pedido na entrada em que roda, que pode ser a de um agente). Na conversa
 // com o bot de um agente (entrada pessoa--agente), só o pedido de rotina dessa mesma entrada: o "sim" ali não decide o da Revy.
-export async function alvoDoSim(registro, agente, chave, agora = Date.now()) {
+export async function alvoDoSim(registro, agente, chave, agora = Date.now(), texto = null) {
   const pessoa = pessoaDaEntrada(agente ?? "");
   const abertos = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && !r.aprovador);
   const daConversa = abertos.filter((r) => (r.agente === agente && r.chave === chave) || (r.conversa && r.conversa === chave && pessoaDaEntrada(r.agente ?? "") === pessoa));
   // Pedido de mensagem do WhatsApp pessoal: com outro aberto na conversa, ou vindo de rotina, o "sim" escrito não diz qual. Só o painel decide.
   if (daConversa.length > 1 && daConversa.at(-1).envio) return null;
   const daEntrada = String(agente ?? "").includes("--") ? (r) => r.agente === agente : (r) => pessoaDaEntrada(r.agente ?? "") === pessoa;
-  return daConversa.at(-1) ?? abertos.filter((r) => r.cron && !r.envio && daEntrada(r)).at(-1) ?? null;
+  const alvo = daConversa.at(-1) ?? abertos.filter((r) => r.cron && !r.envio && daEntrada(r)).at(-1) ?? null;
+  // Comando de shell da rotina por evento (hook; o texto do comando vem de terceiro): só "sim" ou "não" exatos, e só se for
+  // o único pedido aberto da pessoa. "ok", "s", "👍" dados a outra pergunta não o decidem; sem texto, não decide.
+  // E só SIM_DO_HOOK_MS depois de a pergunta dele ter saído ao dono (o executor marca `avisadoAoDono`): um "sim" que chega
+  // antes foi escrito para outra coisa.
+  if (alvo?.tool === "github__comando") {
+    if (!["sim", "nao"].includes(normalizar(texto))) return null;
+    if (!Number.isFinite(alvo.avisadoAoDono) || agora - alvo.avisadoAoDono < SIM_DO_HOOK_MS) return null;
+    const daPessoa = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && pessoaDaEntrada(r.agente ?? "") === pessoa);
+    if (daPessoa.length !== 1) return null;
+  }
+  return alvo;
 }
 
 // A pergunta de rotina ("não fiz X, quer liberar?" e o "sim" de ação arriscada) sai pelo Bot API, fora da sessão do
@@ -451,13 +480,18 @@ export async function notaDosPedidosDeRotina(registro, agente, agora = Date.now(
   const abertos = (await todas(registro, agora)).filter((r) => pessoaDaEntrada(r.agente ?? "") === pessoaDaEntrada(agente ?? "") && r.estado === "pendente" && r.cron).slice(-3);
   if (!abertos.length) return "";
   const hora = (ms) => new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
-  const linhas = abertos.map((r) => r.tipo === "atrasados"
+  // Pedido do hook da rotina por evento: título e comando vêm de texto que o claude escreveu depois de ler a PR de terceiro.
+  // Nada dele entra aqui (contexto de sistema da Revy): linha fixa, com o id da rotina só se for um nome simples.
+  const doHook = (r) => `- ${hora(r.criado)}: a rotina${/^[A-Za-z0-9_-]{1,64}$/.test(String(r.cron)) ? ` "${r.cron}"` : ""} pediu para rodar um comando (pergunta enviada no Telegram). Só "sim" ou "não", escritos assim, decidem; com outro pedido aberto, o dono decide no painel, em Esperando você.`;
+  const linhas = abertos.map((r) => r.tool === "github__comando" ? doHook(r) : r.tipo === "atrasados"
     ? `- ${hora(r.criado)}: ${r.titulo}. A rotina por evento começou e já havia ${r.n} itens esperando de antes dela. "sim" roda a rotina nesses itens que já esperavam; "não" deixa só os novos.`
     : r.tipo === "liberar"
     ? `- ${hora(r.criado)}: ${r.titulo}. A rotina rodou sozinha e pulou "${r.tool}" porque ação com efeito (gravar, enviar, apagar) só roda em rotina depois que o dono libera. "sim" libera essa ação nessa rotina daqui para a frente; "não" deixa como está e a ação continua sendo pulada.`
     : `- ${hora(r.criado)}: ${r.titulo}${r.onde ? ` (${r.onde})` : ""}. A rotina parou esperando o "sim" para essa ação. "sim" deixa fazer agora; "não" cancela só essa vez.`);
-  return ["Pedidos de rotina ainda sem resposta, que a pessoa recebeu fora desta conversa (a pergunta foi enviada pelo sistema):", ...linhas,
-    'Se a mensagem dela for sobre isso (por exemplo "pq?", "o que é isso?"), explique em poucas linhas com estes dados. O "sim" ou "não" dela decide sozinho; não peça para repetir.'].join("\n");
+  const fim = abertos.some((r) => r.tool === "github__comando")
+    ? 'Se a mensagem dela for sobre isso (por exemplo "pq?", "o que é isso?"), explique em poucas linhas com estes dados. Cada linha diz o que a resposta decide; não diga que algo foi decidido nem peça para repetir.'
+    : 'Se a mensagem dela for sobre isso (por exemplo "pq?", "o que é isso?"), explique em poucas linhas com estes dados. O "sim" ou "não" dela decide sozinho; não peça para repetir.';
+  return ["Pedidos de rotina ainda sem resposta, que a pessoa recebeu fora desta conversa (a pergunta foi enviada pelo sistema):", ...linhas, fim].join("\n");
 }
 
 // O pedido de um agente da pessoa chega a ela direto pelo canal, fora da sessão da Revy. Esta nota diz à Revy, na conversa onde nasceu,
@@ -476,8 +510,9 @@ export async function notaDosPedidosDelegados(registro, entrada, chave, agora = 
 }
 
 // Resposta do Telegram: "sim" e "não" e as variações curtas; o resto não decide.
+const normalizar = (texto) => String(texto ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[.!\s]+$/g, "");
 export function respostaDeTexto(texto) {
-  const t = String(texto ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[.!\s]+$/g, "");
+  const t = normalizar(texto);
   if (/^(sim|s|pode|pode sim|ok|aprovo|aprovado|confirmo|manda|pode mandar|pode fazer|👍)$/.test(t)) return "aceitar";
   if (/^(nao|n|nao pode|recuso|recusado|cancela|cancelar|nao faca|👎)$/.test(t)) return "recusar";
   return null;
@@ -499,7 +534,10 @@ export function perguntaDoTelegram(a) {
   const titulo = String(a.titulo).replace(/ (?:para|com) (.+)\?$/, (todo, quem) => (valores.has(quem) ? "?" : todo));
   const linhas = [titulo.endsWith("?") ? `*${titulo}* (${a.onde})` : `Posso fazer isto? *${titulo}* (${a.onde})`];
   for (const [r, v] of a.detalhes ?? []) linhas.push(`${r}: ${v}`);
-  linhas.push(a.envio && a.cron ? "Decida no painel, em Esperando você. Vale por 30 min." : "Responda sim ou não. Vale por 30 min.");
+  // Comando da rotina: o hook nega em ESPERA_DO_HOOK_MS (não nos 30 min do pedido), e só "sim"/"não" exatos decidem.
+  const ate = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+  if (a.tool === "github__comando" && Number.isFinite(a.criado)) linhas.push(`Responda só sim ou não, até ${ate(a.criado + ESPERA_DO_HOOK_MS)}.`);
+  else linhas.push(a.envio && a.cron ? "Decida no painel, em Esperando você. Vale por 30 min." : "Responda sim ou não. Vale por 30 min.");
   return linhas.join("\n");
 }
 

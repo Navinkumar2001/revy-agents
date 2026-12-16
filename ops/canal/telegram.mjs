@@ -69,10 +69,11 @@ function destino(cfg, para, chat) {
 
 // Envia em sequência; devolve os message_id. O erro leva só o código HTTP e a description do Telegram.
 // Cada parte tem `tempoMs` para responder: api.telegram.org pendurado não prende o alerta nem a entrega.
-export async function enviarTelegram(cfg, { para, chat, texto }, { buscar = fetch, tempoMs = 20_000 } = {}) {
-  const base = destino(cfg, para, chat);
+// `cru`: texto de terceiro (rotina por evento) vai sempre em texto puro e sem prévia de link: nada nele vira link ou negrito.
+export async function enviarTelegram(cfg, { para, chat, texto, cru = false }, { buscar = fetch, tempoMs = 20_000 } = {}) {
+  const base = { ...destino(cfg, para, chat), ...(cru && { link_preview_options: { is_disabled: true } }) };
   const ids = [];
-  const comMarkdown = PECA_MD.test(texto);
+  const comMarkdown = !cru && PECA_MD.test(texto);
   const mandar = async (corpoDoPedido) => {
     let resposta;
     try {
