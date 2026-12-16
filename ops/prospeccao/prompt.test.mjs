@@ -13,13 +13,18 @@ test("prompt do agente: nome, regra do dado, sem chave PIX, passagem ao dono e n
 
 test("prompt do agente: a decisão da proposta é no cartão; aprovação nunca vira opção no chat; a prévia fica em 'Ver a prévia'", () => {
   const p = promptDoAgente({ nome: "Zuki" });
-  assert.match(p, /Depois de chamar rascunho_nicho ou rascunho_texto, diga ao dono para decidir no cartão logo abaixo \(Aprovar, Recusar ou Ajustar\)/);
+  assert.match(p, /Depois de chamar rascunho_nicho, rascunho_texto ou rascunho_molde, diga ao dono para decidir no cartão logo abaixo \(Aprovar, Recusar ou Ajustar\)/);
   assert.match(p, /Nunca ofereça aprovação como pergunta ou opção no chat/);
   assert.match(p, /"Aprovo sem ver"/);
   assert.match(p, /nunca diga que algo foi aprovado por causa de uma resposta no chat/);
   assert.match(p, /Opções de ajuste podem/);
   assert.match(p, /Nunca diga que o dono está vendo algo que você não consegue conferir/);
   assert.match(p, /"Ver a prévia"/);
+  // Molde: sem molde parecido, o agente cria um, manda olhar a prévia e nunca diz que ficou bonito sem o dono ver.
+  assert.match(p, /crie um com rascunho_molde/);
+  assert.match(p, /Você não vê a prévia: nunca diga que ficou bonita/);
+  assert.match(p, /UNSPLASH_ACCESS_KEY ou PEXELS_API_KEY/);
+  assert.match(p, /chame rascunho_nicho de novo com esse molde/);
 });
 
 // ---- N9: o prompt da rodada de respostas ----

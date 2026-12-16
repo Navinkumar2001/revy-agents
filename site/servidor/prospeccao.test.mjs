@@ -781,3 +781,39 @@ test("N12 previa: print sem molde dá 400; com molde grava; a amostra sai em PNG
   assert.deepEqual(geradas.at(-1), { agente: "vendas", molde: "marmoraria", cidade: undefined });
   await assert.rejects(r.ler("previa/amostra", { nicho: "proposto" }, "outras"), { status: 404 });
 });
+
+test("molde proposto: a prévia sai do rascunho da pendência (o de outro agente não); aprovar instala no workspace e commita só a pasta; nome que já existe dá 409", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = workspace(t);
+  const agente = mkdtempSync(join(tmpdir(), "rotas-molde-"));
+  t.after(() => rmSync(agente, { recursive: true, force: true }));
+  const base = join(raiz, "config", "prospeccao", "moldes", "moveis");
+  mkdirSync(base, { recursive: true });
+  writeFileSync(join(base, "index.html"), `<html><head></head><body><span class="brand__name">Travessa</span><main><section class="hero"><h1>Móveis</h1><p class="hero__lead">x</p><div data-hero-media><img src="assets/h.webp"></div></section></main></body></html>`);
+  writeFileSync(join(base, "molde.json"), JSON.stringify({ nomes: ["Travessa"] }));
+  const { montarRascunho } = await import("../../ops/prospeccao/moldes-rascunho.mjs");
+  const { TOKENS_PADRAO } = await import("../../ops/prospeccao/vitrine.mjs");
+  const r = montarRascunho({ raiz, pastaAgente: agente, args: { nome: "estetica", base: "moveis", vitrine: { ...TOKENS_PADRAO }, textos: [{ de: "Móveis", para: "Estética" }] } });
+  const id = await criarPendencia(banco, { agente: "vendas", tipo: "molde", dados: { nome: "estetica", base: "moveis", pasta: r.pasta, resumo: r.resumo, creditos: [{ fonte: "unsplash", autor: "<b>Ana</b>" }] } });
+  const geradas = [], commits = [];
+  const prints = { amostra: async (a) => { geradas.push(a); const f = join(agente, "a.png"); writeFileSync(f, Buffer.from([137, 80, 78, 71])); return f; } };
+  const rr = criarRotasProspeccao({ raiz, banco, buscas: buscasFalsas(), agora: () => AGORA, prints, pastaAgente: () => agente, pausaSync: 0, sincronizar: async (o) => { commits.push(o); return { status: "local" }; } });
+  const ler = (acao, consulta, quem = "vendas") => rr.ler(`/api/prospeccao/${quem}/${acao}`, new URLSearchParams(consulta));
+  assert.deepEqual([...(await ler("previa/molde", { pendencia: String(id) })).png], [137, 80, 78, 71]);
+  assert.equal(geradas[0].molde, r.pasta);
+  assert.ok(geradas[0].rascunho.endsWith(r.pasta));
+  await assert.rejects(ler("previa/molde", { pendencia: String(id) }, "outras"), { status: 404 });
+  await assert.rejects(ler("previa/molde", { pendencia: "x" }), { status: 400 });
+  const [item] = (await rr.ler("/api/prospeccao/pendencias")).pendencias;
+  assert.deepEqual(item.molde, { nome: "estetica", base: "moveis", atualizar: false, resumo: "1 texto", creditos: [{ fonte: "unsplash", autor: "<b>Ana</b>" }] });
+  assert.match(item.aviso, /propôs um molde de prévia: estetica/);
+  const feito = await rr.escrever("/api/prospeccao/pendencias/decidir", { id, decisao: "aprovar" }, { dono: "ana" });
+  assert.deepEqual(feito, { estado: "aprovada", molde: { nome: "estetica", commit: "feito" } });
+  assert.deepEqual(commits, [{ raiz, mensagem: "Add preview mold estetica", apenas: ["config/prospeccao/moldes/estetica/"] }]);
+  assert.ok(JSON.parse(readFileSync(join(raiz, "config", "prospeccao", "moldes", "estetica", "molde.json"), "utf8")).conteudo);
+  // Outra proposta com o mesmo nome, sem atualizar (o molde apareceu à mão no meio tempo): 409 e a pendência fica aberta.
+  mkdirSync(join(agente, "moldes-rascunho", "estetica.00aa00aa"), { recursive: true });
+  const outra = await criarPendencia(banco, { agente: "vendas", tipo: "molde", dados: { nome: "estetica", pasta: "estetica.00aa00aa" } });
+  await assert.rejects(rr.escrever("/api/prospeccao/pendencias/decidir", { id: outra, decisao: "aprovar" }, { dono: "ana" }), { status: 409 });
+  assert.equal((await rr.ler("/api/prospeccao/pendencias")).pendencias.length, 1);
+});

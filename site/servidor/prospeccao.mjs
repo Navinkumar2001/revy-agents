@@ -21,6 +21,8 @@ import { chamarServico, pastaDoServico } from "../../ops/prospeccao/servico-comu
 import { PERFIL_DO_TIPO, criarTools } from "../../ops/prospeccao/tools.mjs";
 import { moldesDisponiveis } from "../../ops/prospeccao/print.mjs";
 import { criarPrints } from "../../ops/prospeccao/prints.mjs";
+import { commitarMolde, instalarMolde, apagarRascunhoDoMolde, pastaDoAgente, rascunhoDe } from "../../ops/prospeccao/moldes-rascunho.mjs";
+import { sync } from "../../ops/empresa/git-sync.mjs";
 import { criarConexaoProspeccao } from "./prospeccao-conexao.mjs";
 
 // /api/prospeccao/<agente>/<ação>; a ação pode ter barra ("lead/assumir").
@@ -102,6 +104,9 @@ export function criarRotasProspeccao({
   prints = criarPrints({ banco, raiz }),
   // Depois de uma decisão que libera envio, o serviço despacha já. Serviço parado: em silêncio, o relógio dele pega depois.
   acordar = async (agente) => { try { await chamarServico(pastaDoServico(raiz), "/acordar", { agente }, { prazoMs: 3000 }); } catch { /* sem serviço */ } },
+  // A pasta de trabalho do agente (rascunhos de molde) e o commit do molde aprovado (o painel passa o git-sync em processo à parte).
+  pastaAgente = (agente) => pastaDoAgente(raiz, agente),
+  sincronizar = async (opcoes) => sync(opcoes), pausaSync = 1000,
 }) {
   // O ts da última mensagem de cada lead do agente (ou só do `lead`).
   async function ultimasMensagens(agente, lead = null) {
@@ -158,6 +163,19 @@ export function criarRotasProspeccao({
       let arquivo;
       try { arquivo = await prints.amostra({ agente, molde: nicho.molde, cidade: nicho.cidades?.[0]?.nome }); } catch { arquivo = null; }
       if (!arquivo) throw erro(404, "Não deu para gerar o print de amostra agora.");
+      return { png: readFileSync(arquivo) };
+    },
+    // A vitrine de amostra do molde que o agente propôs (a pendência aberta ou já decidida), pelo mesmo navegador travado.
+    async "previa/molde"(agente, consulta) {
+      const id = Number(consulta.get("pendencia"));
+      if (!Number.isSafeInteger(id) || id < 1) throw erro(400, "Pendência inválida.");
+      const { rows: [p] } = await banco.consultar("select dados from prospeccao_pendencias where id = $1 and agente = $2 and tipo = 'molde'", [id, agente]);
+      if (!p) throw erro(404, "Essa proposta de molde não existe.");
+      let pasta;
+      try { pasta = rascunhoDe(pastaAgente(agente), p.dados.pasta); } catch { throw erro(404, "O rascunho desse molde não existe mais."); }
+      let arquivo;
+      try { arquivo = await prints.amostra({ agente, molde: p.dados.pasta, rascunho: pasta }); } catch { arquivo = null; }
+      if (!arquivo) throw erro(404, "Não deu para gerar a prévia agora.");
       return { png: readFileSync(arquivo) };
     },
     async leads(agente, consulta) {
@@ -373,8 +391,11 @@ export function criarRotasProspeccao({
         if (typeof p.dados.persona === "string" && p.dados.persona) item.persona = p.dados.persona;
       } else if (p.tipo === "texto") {
         item.texto = { chave: p.dados.chave, atual: (await lerTexto(banco, p.agente, p.dados.chave))?.texto ?? null, nova: p.dados.texto };
+      } else if (p.tipo === "molde") {
+        const creditos = Array.isArray(p.dados.creditos) ? p.dados.creditos.slice(0, 40).map((c) => ({ fonte: String(c?.fonte ?? "").slice(0, 20), autor: String(c?.autor ?? "").slice(0, 120) })) : [];
+        item.molde = { nome: String(p.dados.nome ?? "").slice(0, 40), base: String(p.dados.base ?? "").slice(0, 40), atualizar: p.dados.atualizar === true, resumo: String(p.dados.resumo ?? "").slice(0, 200), creditos };
       }
-      if (p.tipo === "nicho" || p.tipo === "texto") {
+      if (p.tipo === "nicho" || p.tipo === "texto" || p.tipo === "molde") {
         item.aviso = avisoDaProposta(p.tipo, { nomeDoAgente: item.nomeDoAgente, chave: p.dados.chave, nome: item.nicho?.nome ?? p.dados.nome });
         item.link = linkDaProposta(p.agente);
       }
@@ -391,9 +412,17 @@ export function criarRotasProspeccao({
     const id = Number(dados?.id);
     if (!Number.isSafeInteger(id) || id < 1) throw erro(400, "Pendência inválida.");
     const { rows: [antes] } = await banco.consultar("select agente, tipo from prospeccao_pendencias where id = $1", [id]);
-    const feito = await decidirPendencia(banco, { id, decisao: dados.decisao, por: dono, liberado });
+    const instalar = ({ agente, dados: d }) => instalarMolde({ raiz, pastaAgente: pastaAgente(agente), dados: d });
+    const feito = await decidirPendencia(banco, { id, decisao: dados.decisao, por: dono, liberado, instalarMolde: instalar });
     // Aprovado sai agora; recusado de resposta volta ao despertador e a rodada seguinte tenta de novo.
     if (antes?.tipo === "envio") await acordar(antes.agente);
+    if (feito.molde) {
+      // O molde já está no workspace: o commit (como o dono, só a pasta dele) é a trilha; falhou, o timer commita depois.
+      const { rows: [p] } = await banco.consultar("select dados from prospeccao_pendencias where id = $1", [id]);
+      const commit = await commitarMolde({ raiz, caminho: feito.molde.caminho, nome: p.dados.nome, atualizou: feito.molde.atualizou, sincronizar, pausaMs: pausaSync });
+      apagarRascunhoDoMolde(pastaAgente(antes.agente), p.dados.pasta);
+      return { estado: feito.estado, molde: { nome: p.dados.nome, commit } };
+    }
     return feito;
   }
 

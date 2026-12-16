@@ -98,13 +98,16 @@ export function criarPrints({
   const emAndamento = new Map(), falhas = new Map();
   const FALHA_MS = 30_000;
 
-  /** O print de amostra do molde ("Loja Exemplo", 4,8, 120 avaliações), guardado por molde e refeito se o molde mudou. */
-  function amostra({ agente, molde, cidade }) {
-    const chave = `${agente}\n${molde}`;
+  /**
+   * O print de amostra do molde ("Loja Exemplo", 4,8, 120 avaliações), guardado por molde e refeito se o molde mudou. Com `rascunho`
+   * (a pasta já conferida de um molde que o agente propôs, `nome` = a pasta dele), a amostra é desse rascunho.
+   */
+  function amostra({ agente, molde, cidade, rascunho = null }) {
+    const chave = `${agente}\n${rascunho ? `rascunho:${molde}` : molde}`;
     const falhou = falhas.get(chave);
     if (falhou && falhou.ate > agora()) return falhou.erro === undefined ? Promise.resolve(null) : Promise.reject(falhou.erro);
     if (!emAndamento.has(chave)) {
-      const feito = gerarAmostra({ agente, molde, cidade }).then(
+      const feito = gerarAmostra({ agente, molde, cidade, rascunho }).then(
         (arq) => { if (!arq) falhas.set(chave, { ate: agora() + FALHA_MS }); return arq; },
         (erro) => { falhas.set(chave, { ate: agora() + FALHA_MS, erro }); throw erro; },
       ).finally(() => emAndamento.delete(chave));
@@ -112,9 +115,9 @@ export function criarPrints({
     }
     return emAndamento.get(chave);
   }
-  async function gerarAmostra({ agente, molde, cidade }) {
-    const pastaMolde = moldeDe(raiz, molde);
-    const saida = join(pastaDePrints(agente), "..", "amostras", `${molde}.png`);
+  async function gerarAmostra({ agente, molde, cidade, rascunho }) {
+    const pastaMolde = rascunho ?? moldeDe(raiz, molde);
+    const saida = join(pastaDePrints(agente), "..", "amostras", `${rascunho ? `rascunho-${molde}` : molde}.png`);
     // Refeito se o molde ou o desenho da vitrine mudou.
     const mudou = Math.max(statSync(VITRINE).mtimeMs, ...readdirSync(pastaMolde).filter((n) => /^(index\.html|styles\.css|molde\.json)$/.test(n)).map((n) => statSync(join(pastaMolde, n)).mtimeMs));
     if (existsSync(saida) && statSync(saida).mtimeMs >= mudou) return saida;

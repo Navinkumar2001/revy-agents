@@ -319,7 +319,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     // Link absoluto quando há domínio (o Telegram só torna clicável com https://); sem domínio, o relativo.
     if (dono) await avisarNoTelegram({ raiz, agente, dono, link: `${dominio ? `https://${dominio}` : ''}/prospeccao?agente=${encodeURIComponent(agente)}` });
   };
-  const rotasProspeccao = buscasDaProspeccao ? criarRotasProspeccao({ raiz, banco: bancoProspeccao, buscas: buscasDaProspeccao, agora, avisar: avisarDaProspeccao, paraSvg: (qr) => QRCode.toString(qr, { type: 'svg' }), ...(conexaoInjetada && { conexao: conexaoInjetada }), ...(acordarInjetado && { acordar: acordarInjetado }), ...(printsInjetados && { prints: printsInjetados }) }) : null;
+  const rotasProspeccao = buscasDaProspeccao ? criarRotasProspeccao({ raiz, banco: bancoProspeccao, buscas: buscasDaProspeccao, agora, avisar: avisarDaProspeccao, sincronizar, pausaSync, paraSvg: (qr) => QRCode.toString(qr, { type: 'svg' }), ...(conexaoInjetada && { conexao: conexaoInjetada }), ...(acordarInjetado && { acordar: acordarInjetado }), ...(printsInjetados && { prints: printsInjetados }) }) : null;
   const prospeccaoLigada = () => rotasProspeccao !== null && moduloLigado('prospeccao', raiz);
   const renovarCanal = () => {
     if (!conferirTelegram || canal.lendo || agora() - canal.quando < 60_000) return;

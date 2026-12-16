@@ -75,6 +75,12 @@ test('Prospecção: pix e call têm o próprio título (antes saíam como "mudan
   const nicho = itemDaPendenciaDeProspeccao({ ...base, id: 4, tipo: 'nicho', nicho: { nome: 'Clínicas' }, link: 'javascript:alert(1)' }, ctx);
   assert.equal(nicho.titulo, 'A Prospecção propôs um nicho novo: Clínicas.');
   assert.equal(nicho.pri.href, '/conversa?agente=prospeccao', 'link que não é deste painel cai no padrão');
+  const molde = itemDaPendenciaDeProspeccao({ ...base, id: 5, tipo: 'molde', molde: { nome: 'estetica' }, link: '/conversa?agente=prospeccao' }, ctx);
+  assert.equal(molde.tipo, 'prosp-proposta');
+  assert.equal(molde.titulo, 'A Prospecção propôs um molde de prévia novo: estetica.');
+  assert.equal(molde.fazer, 'Veja a prévia e decida na conversa com ela.');
+  assert.deepEqual([molde.pri.acao, molde.sec], ['link', null], 'o sino só avisa: nada de aprovar o molde daqui');
+  assert.equal(itemDaPendenciaDeProspeccao({ ...base, id: 6, tipo: 'molde', molde: { nome: 'spa', atualizar: true } }, ctx).titulo, 'A Prospecção propôs uma mudança no molde de prévia: spa.');
 });
 
 test('Prospecção: aviso com o botão concreto e Dispensar; envios viram um item só', () => {

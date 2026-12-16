@@ -9,6 +9,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { comandoDoClaude, matarArvoreDoClaude } from "../claude-code/execucao.mjs";
 import { lideraGrupo } from "../comum/arvore.mjs";
+import { aplicarConteudo, conferirConteudo, validarConteudo } from "./conteudo.mjs";
 import { assinaturaSegura, escapar, tokensDaVitrine } from "./vitrine.mjs";
 
 const MAX_ARQUIVOS = 200;
@@ -17,10 +18,13 @@ const NOME_MOLDE = /^[a-z0-9-]{1,40}$/;
 const TETO_MEMORIA = "1G";
 const HOSTS_PERMITIDOS = ["fonts.googleapis.com", "fonts.gstatic.com"];
 
-/** O site do molde com a loja do lead. Troca de string, sem parser. `molde = { nomes, cidadeMolde }` vem do molde.json da pasta. */
+/**
+ * O site do molde com a loja do lead. Troca de string, sem parser. `molde = { nomes, cidadeMolde, conteudo }` vem do molde.json da
+ * pasta; o `conteudo` (textos, seções, cores, fontes e fotos do molde, conteudo.mjs) entra antes do nome e da foto do lead.
+ */
 export function montarHtmlSite(html, dados, molde) {
   const nome = escapar(dados.nome);
-  let out = html;
+  let out = aplicarConteudo(html, molde.conteudo ?? null);
   for (const antigo of molde.nomes ?? []) if (antigo) out = out.split(antigo).join(nome);
 
   const cidade = String(dados.cidade ?? "").trim();
@@ -72,10 +76,15 @@ export function moldesDisponiveis(raiz) {
   return nomes.filter((n) => { try { moldeDe(raiz, n); return true; } catch { return false; } }).sort();
 }
 
-/** O molde.json: os nomes e a cidade do site do molde e os tokens da vitrine (bloco `vitrine`; token fora do formato lança). */
+/**
+ * O molde.json: os nomes e a cidade do site do molde, os tokens da vitrine (bloco `vitrine`) e o `conteudo` (opcional, conteudo.mjs).
+ * Token ou conteúdo fora do formato lança.
+ */
 export function lerMolde(pasta) {
   const m = JSON.parse(readFileSync(join(pasta, "molde.json"), "utf8"));
-  return { nomes: Array.isArray(m.nomes) ? m.nomes.map(String) : [], cidadeMolde: String(m.cidadeMolde ?? ""), vitrine: tokensDaVitrine(m.vitrine) };
+  let conteudo;
+  try { conteudo = validarConteudo(m.conteudo); } catch (e) { throw new Error(`molde: ${e.message}`); }
+  return { nomes: Array.isArray(m.nomes) ? m.nomes.map(String) : [], cidadeMolde: String(m.cidadeMolde ?? ""), vitrine: tokensDaVitrine(m.vitrine), conteudo };
 }
 
 function percorrer(pasta, problemas) {
@@ -109,6 +118,14 @@ export function validarMolde(pasta, molde) {
     if (!/data-hero-media[^>]*>\s*<img\b/.test(html)) problemas.push("falta [data-hero-media] img");
     if (!/class="brand__name"/.test(html)) problemas.push("falta .brand__name");
     for (const nome of molde?.nomes ?? []) if (nome && !html.includes(nome)) problemas.push(`nome do molde ausente do HTML: ${nome}`);
+    if (molde?.conteudo) {
+      let css = "";
+      try { css = readFileSync(join(pasta, "styles.css"), "utf8"); } catch { /* sem CSS: cores e fontes não casam */ }
+      problemas.push(...conferirConteudo(html, css, molde.conteudo, molde.nomes));
+      for (const f of molde.conteudo.fotos ?? []) {
+        try { if (!lstatSync(join(pasta, f.arquivo)).isFile()) throw new Error(); } catch { problemas.push(`foto ausente: ${f.arquivo}`); }
+      }
+    }
     const refs = [
       ...html.matchAll(/<(?:img|script|link|source|iframe|video|audio|embed|object)\b[^>]*?\b(?:src|href|srcset|data)=["']?(https?:\/\/[^"'\s>]+)/gi),
       ...html.matchAll(/url\(\s*["']?(https?:\/\/[^"')\s]+)/gi),
