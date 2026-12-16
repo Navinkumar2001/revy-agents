@@ -7,10 +7,11 @@ import { TIPOS_ENVIO, checarSegunda, devidoLembrete, enviosQueContamHoje, falha,
 import { dataLocal, dentroDoHorario } from "./regras.mjs";
 
 /**
- * A primeira chave: enquanto for false, nenhum tipo de envio sai de verdade, seja qual for o interruptor
- * do agente. O PR que libera o envio real troca este valor (e o teste dele).
+ * A primeira chave: com false, nenhum tipo de envio sai de verdade, seja qual for o interruptor do agente.
+ * Liberada: o que sai ou não passa a depender do interruptor do agente (Configurar > Envio), do ensaio por tipo,
+ * da janela de 7 dias dos importados e das travas do despacho (horário, teto, intervalo).
  */
-export const ENVIO_LIBERADO = false;
+export const ENVIO_LIBERADO = true;
 
 // Link no texto: http(s), www ou domínio com terminação comum.
 export const TEM_LINK = /https?:\/\/|\bwww\.|\b[\w-]+\.(com|br|dev|net|org|app|site|io)\b/i;

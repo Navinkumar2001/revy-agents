@@ -1,6 +1,7 @@
 // O despacho da fila de envio: um tique por agente, um envio por vez. Resposta e `segunda` passam na frente de tudo e não
 // esperam o intervalo; abertura, lembrete e follow-up (os "frios") respeitam travas, horário, teto e intervalo. É o único
-// que chama `sendMessage` (pela sessão). Com `ENVIO_LIBERADO` falso nada sai: o envio vira pendência de ensaio.
+// que chama `sendMessage` (pela sessão). Sai de verdade só com `ENVIO_LIBERADO` e o interruptor do agente ligados e o ensaio do
+// tipo desligado; senão o envio vira pendência de ensaio (o sino).
 // Portado do laço de envio de antigo:servidor.mjs (envio, consulta do número, ack), sobre a sessão do motor.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
