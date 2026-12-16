@@ -1,10 +1,11 @@
 // Claude Code no Chat: o que o painel chama em /api/claude-code/*. Junta o login (ops/claude-code/login.mjs), o repo citado,
 // a worktree da conversa (ciclo.mjs), as permissões (permissoes.mjs) e a execução do `claude` oficial (execucao.mjs).
 // Os passos vão para o mesmo arquivo que o agente usa (ops/agente/passos.mjs), então o painel os mostra ao vivo sem tela nova.
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
@@ -13,10 +14,10 @@ import { estadoDoClaude, executarSimples, BINARIO } from '../../ops/claude-code/
 import { lerContas, pastaDaConta, prepararPasta, prepararPastaDoOpencode } from '../../ops/claude-code/contas.mjs';
 import { PASTA_SUPERPOWERS } from '../../ops/claude-code/superpowers.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
-import { acharRepo, atualizarRepoTravado, garantirClone, listarLocais, pastaDeRepos, pastaDoRepo, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
+import { acharRepo, atualizarRepoTravado, ehBaseDeRotina, garantirClone, listarLocais, pastaDeRepos, pastaDoRepo, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
-import { configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
+import { configuracaoDaRotina, configuracaoDaSessao } from '../../ops/claude-code/permissoes.mjs';
 import { NAVEGADORES, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
 import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
 import { configMcpMemoria } from '../../ops/claude-code/memoria-mcp.mjs';
@@ -27,8 +28,11 @@ import { pastaDoAgente } from '../../ops/pessoas/pessoa.mjs';
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno } from '../../ops/claude-code/commit.mjs';
-import { rodar as rodarPadrao, SEM_CHAVE } from '../../ops/claude-code/execucao.mjs';
-import { ambienteDoFilho } from '../../ops/claude-code/ambiente.mjs';
+import { rodar as rodarPadrao, SEM_CHAVE, TOOLS_ROTINA } from '../../ops/claude-code/execucao.mjs';
+import { ambienteDoFilho, somarConfigGit } from '../../ops/claude-code/ambiente.mjs';
+import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
+import { TOKEN_GH } from '../../ops/rotinas/github.mjs';
+import { raizDoMotor } from '../../ops/comum/raizes.mjs';
 import { fraseDoLimite, criarFluxo } from '../../ops/claude-code/fluxo.mjs';
 import { criarFalhas } from './falhas.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
@@ -48,6 +52,8 @@ const CACHE_LOGIN_MS = 30_000;
 const HOOK = fileURLToPath(new URL('../../ops/claude-code/trava-hook.mjs', import.meta.url));
 const HOOK_APROVACAO = fileURLToPath(new URL('../../ops/claude-code/aprovacao-hook.mjs', import.meta.url));
 const HOOK_AJUDANTES = fileURLToPath(new URL('../../ops/claude-code/ajudantes-hook.mjs', import.meta.url));
+// O hook do Bash da rotina (2.3): quem monta as settings (configuracaoDaRotina) usa este caminho, e rodarRotina confere.
+export const HOOK_ROTINA = fileURLToPath(new URL('../../ops/claude-code/rotina-hook.mjs', import.meta.url));
 const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 // Conversa de card: só a esteira fala nela. Uma mensagem comum rodaria o `fechar` com a escrita que a etapa liberou e
 // empurraria na branch padrão sem PR nem confirmação.
@@ -89,12 +95,57 @@ ${a.instrucoes}
 ` : null;
 }
 
+// ---------- rotina por evento: o que rodarRotina confere antes de rodar ----------
+// O claude da rotina roda sem ninguém olhando, lendo texto de terceiro, com o GH_TOKEN no ambiente. As settings não vêm de
+// fora: rodarRotina monta as dela com configuracaoDaRotina (nenhum comando de hook de quem chama para conferir). De quem chama
+// vêm só os `hookArgs` abaixo; raiz, cwd e cabeça do hook são os da execução, já conferidos.
+const HOOK_ARGS_DA_ROTINA = ['entrada', 'sessao', 'cron', 'repo', 'pr'];
+const CAMPOS_DA_ROTINA = ['conta', 'cwd', 'texto', 'sistema', 'hookArgs', 'extraDirs', 'ghToken', 'sinal'];
+function conferirHookArgs(h) {
+  if (!h || typeof h !== 'object' || Array.isArray(h)) throw new Error('rodarRotina: hookArgs precisa ser um objeto');
+  const fora = Object.keys(h).find((k) => !HOOK_ARGS_DA_ROTINA.includes(k));
+  if (fora) throw new Error(`rodarRotina: hookArgs não aceita ${fora}`);
+  if (['entrada', 'sessao', 'cron'].some((k) => typeof h[k] !== 'string') || ['repo', 'pr'].some((k) => h[k] != null && typeof h[k] !== 'string')) throw new Error('rodarRotina: hookArgs com valor que não é texto');
+}
+// Pastas da rotina por lista de permitidos (Read/Glob/Grep valem nelas inteiras): o cwd é filho direto de
+// <repos>/.worktrees/rotinas (a base de prepararBase) e a cabeça (extraDirs, no máximo uma: o hook conhece uma só) é
+// exatamente <raiz>/estado/rotinas/<uuid>/cabeca. Devolvem o caminho resolvido: é ele que vai ao rodar e ao hook.
+// As duas precisam existir e o caminho real tem de ser o esperado a partir do real da âncora: um link (symlink ou junction)
+// em qualquer ponto abaixo da âncora recusa. Segunda checagem: não ser nem conter o motor, o workspace ou a home.
+const realDe = (p) => { try { return realpathSync.native(p); } catch { return null; } };
+const formasDe = (p) => { const r = resolve(p); const real = realDe(r); return real && real !== r ? [r, real] : [r]; };
+const cobre = (pasta, alvo) => { const r = relative(pasta, alvo); return r === '' || (r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r)); };
+const ehCaminho = (p) => typeof p === 'string' && p !== '' && !/\p{Cc}/u.test(p) && isAbsolute(p);
+function conferirPastaDaRotina(p, nome, proibidas) {
+  if (formasDe(p).some((a) => proibidas.some((b) => cobre(a, b)))) throw new Error(`rodarRotina: ${nome} não pode ser nem conter o motor, o workspace ou a home (${p})`);
+}
+function conferirBaseDaRotina(cwd, reposDir, proibidas) {
+  if (!ehCaminho(cwd) || !ehBaseDeRotina(reposDir, cwd)) throw new Error('rodarRotina: cwd precisa ser uma base em .worktrees/rotinas');
+  const ancora = realDe(resolve(reposDir));
+  if (!ancora || realDe(cwd) !== join(ancora, '.worktrees', 'rotinas', basename(resolve(cwd)))) throw new Error('rodarRotina: cwd não existe ou passa por um link');
+  conferirPastaDaRotina(cwd, 'cwd', proibidas);
+  return resolve(cwd);
+}
+function conferirCabecaDaRotina(d, raiz, proibidas) {
+  const r = ehCaminho(d) ? resolve(d) : null;
+  const id = r ? basename(dirname(r)) : '';
+  if (!r || basename(r) !== 'cabeca' || !UUID.test(id) || dirname(dirname(r)) !== resolve(raiz, 'estado', 'rotinas')) throw new Error('rodarRotina: extraDirs só aceita <raiz>/estado/rotinas/<id>/cabeca');
+  const ancora = realDe(resolve(raiz));
+  if (!ancora || realDe(r) !== join(ancora, 'estado', 'rotinas', id, 'cabeca')) throw new Error('rodarRotina: extraDirs não existe ou passa por um link');
+  conferirPastaDaRotina(r, 'extraDirs', proibidas);
+  return r;
+}
+// Só o que é seguro levar de um erro do rodar: a mensagem passa pela máscara e a pilha nasce aqui (a antiga leva a mensagem crua).
+const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto'];
+
 export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples }) {
   const bin = binario ?? BINARIO(env);
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
   const ocupados = new Map();
   // Etapas da esteira rodando agora, por conversa do card (só para o andamento e o emUso).
   const etapas = new Map();
+  // Rotinas por evento rodando agora (só para o emUso da conta: não são conversa e não entram no andamento).
+  const rotinas = new Set();
   const falhas = criarFalhas({ agora });
   const caches = new Map(), renovando = new Map();
   // A pasta da conta só vale com o módulo ligado e fora da pessoal; desligado, tudo roda como antes.
@@ -412,6 +463,47 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     }
   }
 
+  // Rotina por evento (Task 2.5): o `claude` de uma rotina, sem ninguém olhando, com o token do `gh` do servidor. O token vai
+  // só ao `env` do filho: nunca ao argv, ao log, ao erro nem ao resultado (os dois passam pela máscara com ele). Sem passos de
+  // conversa, sessão nova por execução, nunca livre nem esteira: --restricted, --strict-mcp-config sem MCP, dontAsk e
+  // --tools TOOLS_ROTINA (execucao.mjs). Read/Glob/Grep ficam presos ao cwd e aos extraDirs pelo --restricted; o Bash, ao hook
+  // da rotina nas settings. `safe.bareRepository=explicit` pelo ambiente: um repositório plantado pela PR não roda a config dele.
+  async function rodarRotina(pedido = {}) {
+    const fora = Object.keys(pedido).find((k) => !CAMPOS_DA_ROTINA.includes(k));
+    if (fora) throw new Error(`rodarRotina: campo desconhecido ${fora}`);
+    const { conta = 'pessoal', cwd, texto, sistema = null, hookArgs, extraDirs = [], ghToken, sinal } = pedido;
+    if (typeof ghToken !== 'string' || !TOKEN_GH.test(ghToken)) throw new Error('rodarRotina: token do gh ausente ou inválido');
+    if (typeof texto !== 'string' || !texto.trim()) throw new Error('rodarRotina: pedido vazio');
+    if (sistema !== null && typeof sistema !== 'string') throw new Error('rodarRotina: sistema precisa ser texto');
+    if (typeof conta !== 'string' || !contas(raiz).contas.some((c) => c.nome === conta)) throw new Error('Conta do Claude desconhecida.');
+    conferirHookArgs(hookArgs);
+    if (!Array.isArray(extraDirs) || extraDirs.length > 1) throw new Error('rodarRotina: extraDirs é uma lista com no máximo a cabeça');
+    const proibidas = [raizDoMotor(), raiz, home, homedir()].flatMap(formasDe);
+    const base = conferirBaseDaRotina(cwd, reposDir, proibidas);
+    const cabecas = extraDirs.map((d) => conferirCabecaDaRotina(d, raiz, proibidas));
+    const settings = configuracaoDaRotina({ node: process.execPath, hook: HOOK_ROTINA, args: { raiz, ...hookArgs, cwd: base, ...(cabecas.length && { cabeca: cabecas[0] }) } });
+    prepararConta(conta);
+    const envConta = ambienteDaConta(conta);
+    const guardarUso = (janelas) => { if (janelas && ligado()) limites.gravar(raiz, conta, janelas, agora()); };
+    const lista = [ghToken, ...segredos()];
+    const limpar = (t) => (typeof t === 'string' ? mascarar(t, lista) : t);
+    const registro = { conta };
+    rotinas.add(registro);
+    try {
+      const r = await rodar({ bin, binArgs, cwd: base, texto, sessao: randomUUID(), primeira: true, settings, leitura: false, livre: false, esteira: false, ferramentas: TOOLS_ROTINA, sistema,
+        mcpConfig: null, provedor: null, modelo: null, ajudantes: false, pluginDirs: [PASTA_SUPERPOWERS], extraDirs: cabecas, tempoMax: TEMPO_MAX_CLAUDE_MS, sinal,
+        env: somarConfigGit({ ...envConta, GH_TOKEN: ghToken }, [['safe.bareRepository', 'explicit']]) });
+      guardarUso(r?.janelas);
+      if (!r || typeof r !== 'object') return r;
+      return { ...r, texto: limpar(r.texto), erro: limpar(r.erro), ...(Array.isArray(r.textos) && { textos: r.textos.map(limpar) }) };
+    } catch (e) {
+      if (e?.limite) guardarUso(e.janelas);
+      const limpo = new Error(limpar(String(e?.message ?? e)));
+      for (const k of CAMPOS_DO_ERRO) if (e?.[k] !== undefined) limpo[k] = e[k];
+      throw limpo;
+    } finally { rotinas.delete(registro); }
+  }
+
   function cancelar({ conversa, pessoa }) {
     const t = ocupados.get(`${pessoa}:${String(conversa).toLowerCase()}`);
     if (!t) return false;
@@ -444,7 +536,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   // Pede ao CLI (prompt mínimo, modelo barato) o uso corrente das janelas da conta. Uma por conta de cada vez.
   const atualizando = new Map();
   // A conta tem algo rodando agora (um turno ou a leitura do uso)? Renomear ou remover espera acabar.
-  const emUso = (conta) => atualizando.has(conta) || [...ocupados.values(), ...etapas.values()].some((t) => t.conta === conta);
+  const emUso = (conta) => atualizando.has(conta) || [...ocupados.values(), ...etapas.values(), ...rotinas].some((t) => t.conta === conta);
   function atualizarLimites(conta) {
     if (atualizando.has(conta)) return atualizando.get(conta);
     const envConta = ambienteDaConta(conta);
@@ -466,5 +558,5 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     return promessa;
   }
 
-  return { ciclo, estado, enviar, rodarEtapa, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), liberar, escrita, navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, limpar: () => ciclo.limparParadas() };
+  return { ciclo, estado, enviar, rodarEtapa, rodarRotina, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), liberar, escrita, navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, limpar: () => ciclo.limparParadas() };
 }

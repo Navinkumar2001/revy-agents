@@ -79,7 +79,7 @@ const FAIXAS = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
 
 // A nota que abre a rotina de um projeto, no mesmo estilo da nota do painel: o agente precisa
 // saber de qual projeto é a tarefa e onde estão as instruções, os arquivos e a memória.
-function notaDoProjeto(p) {
+export function notaDoProjeto(p) {
   const skills = p.skills.length ? ` Skills do projeto: ${p.skills.map((s) => `\`${s}\``).join(", ")}. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta do brain.` : "";
   return `[Rotina do projeto "${p.nome}" (Projects/${p.slug}/). Leia Projects/${p.slug}/INSTRUCOES.md e use os arquivos em Projects/${p.slug}/arquivos/.${skills} Fatos novos vão por brain__propor para Projects/${p.slug}/MEMORY.md.]`;
 }
@@ -248,7 +248,7 @@ export function removerCron(raiz, id) {
 }
 
 // Tolerante a como o modelo escreve a sentinela: crase, asteriscos, aspas, ponto final, caixa.
-function eNada(texto) {
+export function eNada(texto) {
   const sem = (t) => t.replace(/^[\s`*"']+|[\s`*"']+$/g, "");
   return sem(sem(texto).replace(/\.$/, "")).toUpperCase() === NADA;
 }
@@ -297,6 +297,38 @@ function eDono(raiz, pessoa) {
   }
 }
 
+// A entrega da resposta de uma rotina, a mesma para a de horário e a de evento: texto vazio e NADA A ENVIAR não saem;
+// o resto vai para `enviaPara` (ou para quem pediu) e, entregue, também para o sino do dono. Só este código escolhe o destino.
+export async function entregarResposta({ raiz, c, texto, enviar, registrar, falhas, anotar, agora }) {
+  const destinos = c.enviaPara?.length ? c.enviaPara : [c.pessoa];
+  const entregas = [];
+  if (!texto.trim()) {
+    registrar({ id: c.id, pessoa: c.pessoa, entregue: false, motivo: "resposta vazia" });
+  } else if (eNada(texto)) {
+    registrar({ id: c.id, pessoa: c.pessoa, entregue: false, motivo: "nada a enviar" });
+  } else {
+    for (const destino of destinos) {
+      try {
+        if (!enviar) {
+          registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: false, motivo: "sem canal de entrega" });
+        } else {
+          await enviar(destino, texto);
+          registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: true });
+          entregas.push(destino);
+        }
+      } catch (err) {
+        registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: false, erro: "entrega falhou" });
+        falhas.push({ id: c.id, destino, erro: err.message, causa: "entrega falhou" });
+        anotar(c, "entrega falhou");
+      }
+    }
+  }
+  // O sino do painel guarda o resultado (e o lembrete) além do canal que entregou. O sino é do dono:
+  // rotina de outra pessoa não entra, senão o resultado dela aparece para ele.
+  if (entregas.length && eDono(raiz, c.pessoa)) registrarAviso(raiz, { tipo: eLembrete(c.pedido) ? "lembrete" : "rotina", titulo: c.nome || c.pedido, texto, agora });
+  return { entregas };
+}
+
 // Quem entrega é este executor, e só para `enviaPara` (ou para quem pediu, se vazio). O agente não tem
 // tool de mensagem e este código não lê destino de nenhum outro lugar, nem da resposta.
 // `cadastrada(pessoa)` diz se a pessoa ainda está no registro: quem foi removida não tem perfil para rodar.
@@ -326,7 +358,8 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
   const anotar = (c, erro) => registrarErro(raiz, { pessoa: /^[a-z][a-z0-9-]*$/.test(c.pessoa) ? c.pessoa : null, origem: "cron", tipo: "cron", frase: erro, agora });
   // Horário inválido (entrada antiga ou editada à mão) falha só aquele cron.
   const lista = [];
-  const todos = lerCrons(raiz).filter(rotinaLigada);
+  // Rotina de gatilho não tem horário: quem a roda é o passo rotinas-evento do timer.
+  const todos = lerCrons(raiz).filter(rotinaLigada).filter((c) => !c.gatilho);
   // Os adiados da rodada anterior vão primeiro; quem também casou na janela nova roda uma vez só.
   lista.push(...todos.filter((c) => pendentes.includes(c.id)));
   for (const c of todos) {
@@ -382,32 +415,7 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
       await rotinas?.marcar(sessao, c);
       let texto = String(await perguntar(c.pessoa, PREAMBULO + nota + c.pedido, sessao, agente));
       if (eLembrete(c.pedido) && (!texto.trim() || eNada(texto))) texto = c.pedido.trim();
-      const destinos = c.enviaPara?.length ? c.enviaPara : [c.pessoa];
-      const entregas = [];
-      if (!texto.trim()) {
-        registrar({ id: c.id, pessoa: c.pessoa, entregue: false, motivo: "resposta vazia" });
-      } else if (eNada(texto)) {
-        registrar({ id: c.id, pessoa: c.pessoa, entregue: false, motivo: "nada a enviar" });
-      } else {
-        for (const destino of destinos) {
-          try {
-            if (!enviar) {
-              registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: false, motivo: "sem canal de entrega" });
-            } else {
-              await enviar(destino, texto);
-              registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: true });
-              entregas.push(destino);
-            }
-          } catch (err) {
-            registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: false, erro: "entrega falhou" });
-            falhas.push({ id: c.id, destino, erro: err.message, causa: "entrega falhou" });
-            anotar(c, "entrega falhou");
-          }
-        }
-      }
-      // O sino do painel guarda o resultado (e o lembrete) além do canal que entregou. O sino é do dono:
-      // rotina de outra pessoa não entra, senão o resultado dela aparece para ele.
-      if (entregas.length && eDono(raiz, c.pessoa)) registrarAviso(raiz, { tipo: eLembrete(c.pedido) ? "lembrete" : "rotina", titulo: c.nome || c.pedido, texto, agora });
+      const { entregas } = await entregarResposta({ raiz, c, texto, enviar, registrar, falhas, anotar, agora });
       rodados.push({ id: c.id, pessoa: c.pessoa, entregues: entregas });
       if (entregas.length && eDeUmaVez(c)) {
         try {
@@ -443,7 +451,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const [comando, arg] = args;
   try {
     if (comando === "listar") {
-      for (const c of lerCrons(raiz)) console.log([c.id, c.horario, c.pessoa, c.enviaPara?.length ? c.enviaPara.join(",") : c.pessoa, c.pedido, ...(c.ligada === false ? ["desligada"] : [])].join("\t"));
+      for (const c of lerCrons(raiz)) console.log([c.id, c.horario ?? "evento", c.pessoa, c.enviaPara?.length ? c.enviaPara.join(",") : c.pessoa, c.pedido, ...(c.ligada === false ? ["desligada"] : [])].join("\t"));
     } else if (comando === "remover" && arg) {
       removerCron(raiz, arg);
       console.log(`cron ${arg} removido`);

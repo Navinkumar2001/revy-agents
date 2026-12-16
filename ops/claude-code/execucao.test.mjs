@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
-import { argumentos, comandoDoClaude, matarArvoreDoClaude, pararArvoreDoClaude, reiniciarSondaSystemd, rodar } from './execucao.mjs';
+import { argumentos, comandoDoClaude, matarArvoreDoClaude, pararArvoreDoClaude, reiniciarSondaSystemd, rodar, TOOLS_ROTINA } from './execucao.mjs';
 import { criarFluxo, fraseDoLimite } from './fluxo.mjs';
 
 const FALSO = fileURLToPath(new URL('./teste/claude-falso.mjs', import.meta.url));
@@ -786,4 +786,25 @@ test("fluxo: a tool aprender do Claude Code leva a linha Anotei no passo, só qu
   assert.equal(f.linha(resultado("a", [{ type: "text", text: "Anotei: sem emoji\nresto" }]))[0].anotei, "sem emoji");
   f.linha(uso("b"));
   assert.equal(f.linha(resultado("b", "Erro: desligada", true))[0].anotei, undefined);
+});
+
+test("argumentos com ferramentas troca a lista de tools", () => {
+  const a = argumentos({ sessao: "s", primeira: true, settings: {}, ferramentas: TOOLS_ROTINA });
+  assert.equal(TOOLS_ROTINA, "Bash,Read,Glob,Grep,Skill,ToolSearch");
+  assert.equal(a[a.indexOf("--tools") + 1], "Bash,Read,Glob,Grep,Skill,ToolSearch");
+  assert.equal(a.filter((x) => x === "--tools").length, 1);
+  assert.ok(a.includes("--restricted"));
+  assert.ok(a.includes("--strict-mcp-config") && !a.includes("--mcp-config"));
+  assert.equal(a[a.indexOf("--permission-mode") + 1], "dontAsk");
+  assert.equal(a[a.indexOf("--permission-prompts") + 1], "none");
+  // sem ferramentas, o cálculo de sempre
+  const b = argumentos({ sessao: "s", primeira: true, settings: {} });
+  assert.equal(b[b.indexOf("--tools") + 1], "Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch");
+});
+
+test("rodar repassa ferramentas ao --tools do claude", async (t) => {
+  const dir = pasta(t), registro = join(dir, "reg.jsonl");
+  await rodar(base({ cwd: dir, ferramentas: TOOLS_ROTINA, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }));
+  const reg = JSON.parse(readFileSync(registro, "utf8").trim());
+  assert.equal(reg.args[reg.args.indexOf("--tools") + 1], TOOLS_ROTINA);
 });

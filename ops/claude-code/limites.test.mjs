@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gravarLimites, lerLimites } from './limites.mjs';
+import { gravarLimites, lerLimites, limiteDaConta } from './limites.mjs';
 
 function raiz(t) {
   const p = mkdtempSync(join(tmpdir(), 'cc-limites-'));
@@ -36,4 +36,17 @@ test('lerLimites: arquivo ausente ou torto vale vazio', (t) => {
   assert.deepEqual(lerLimites(r), {});
   writeFileSync(join(r, 'estado', 'claude-code', 'limites.json'), '[]');
   assert.deepEqual(lerLimites(r), {});
+});
+
+test('limiteDaConta: janela cheia não renovada devolve quando renova (a maior); renovada, não cheia ou sem dado, null', () => {
+  const agora = 1_000_000;
+  const cheia = (renovaEm) => ({ uso: 1, renovaEm });
+  assert.equal(limiteDaConta({ janelas: { cincoHoras: cheia(agora + 3_600_000), seteDias: { uso: 0.4, renovaEm: agora + 86_400_000 } } }, agora), agora + 3_600_000);
+  assert.equal(limiteDaConta({ janelas: { cincoHoras: cheia(agora + 3_600_000), seteDias: cheia(agora + 86_400_000) } }, agora), agora + 86_400_000);
+  assert.equal(limiteDaConta({ janelas: { cincoHoras: cheia(agora - 1) } }, agora), null, 'já renovou');
+  assert.equal(limiteDaConta({ janelas: { cincoHoras: cheia(agora) } }, agora), null, 'renova agora');
+  assert.equal(limiteDaConta({ janelas: { cincoHoras: { uso: 0.99, renovaEm: agora + 10 } } }, agora), null);
+  // o registro antigo (uso e renovaEm no topo) também vale
+  assert.equal(limiteDaConta({ uso: 1.2, renovaEm: agora + 5 }, agora), agora + 5);
+  for (const vazio of [undefined, null, {}, { janelas: null }, { janelas: { x: { uso: 'muito', renovaEm: agora + 5 } } }]) assert.equal(limiteDaConta(vazio, agora), null);
 });

@@ -25,8 +25,9 @@ Stack: Node 24, ESM (`.mjs`), `node:test`, Postgres (`pg`). Sem build, sem frame
 | `ops/agente/` | config do gateway OpenClaw (`config.mjs`, gerada de `config/pessoas.json`), subida (`gateway.sh`), agentes, delegação, plugin `brain-tetos` (`plugin/`) |
 | `ops/claude-code/` | roda o `claude` oficial: `execucao.mjs`, worktree por conversa (`ciclo.mjs`), permissões e travas de git |
 | `ops/esteira/` | esteira do agente Desenvolvedor: pedido, etapas, PR |
-| `ops/aprovacao/` | aprovação do "sim" antes de ação com efeito, rotinas e crons |
-| `ops/empresa/` | pasta de conhecimento: MCP `brain-mcp.mjs`, fila de propostas, busca, memória, git-sync |
+| `ops/aprovacao/` | aprovação do "sim" antes de ação com efeito, rotinas e crons; `escolha-do-sim.mjs` decide o "Qual?" numerado (10 min) e `sim-no-canal.mjs` trata "sim"/"não"/"1"/"2" antes do modelo |
+| `ops/empresa/` | pasta de conhecimento: MCP `brain-mcp.mjs`, fila de propostas, busca, memória, git-sync; `propor_cron` cria rotina por evento (gatilho/executor/entrega) sempre pela fila, inclusive a do dono; gatilho github só do dono da instalação; na colheita, rotina por evento só aparece como "esperando no painel"; `linhasDoEvento` (`brain.mjs`) é o texto do cartão de aprovação |
+| `ops/rotinas/` | rotinas por evento: fila, leitura das fontes, passo do timer, executor claude-code do painel (`executor-claude.mjs`), entrega de review (`review.mjs`) e envio/vigia dos reviews (`enviarAceitos`/`vigiarAbertos` em `review.mjs`); o `event` do envio (`COMMENT`/`APPROVE`/`REQUEST_CHANGES`) é escolha do dono, gravada em `review.evento` do pedido aceito de uma lista fechada (`EVENTOS_DO_REVIEW` em `constantes.mjs`; fora dela é `COMMENT`): "manda"/"pode mandar"/"envia" = comentário, "aprova"/"pode aprovar" = aprovar ("aprovo" não: é um "sim" genérico), "pede mudança(s)"/"pedir mudanças" = pedir mudanças (mesmas regras: janela de 30 min, "qual?", painel, nunca no bot de agente), "sim" sozinho nunca aprova; o painel tem Aprovar e Pedir mudanças ao lado de Enviar e o claude da rotina de review nunca escolhe; `evento.mjs` valida e descreve em palavras (`descreverGatilho`/`descreverExecutor`/`descreverEntrega`) |
 | `ops/conexoes/` | Composio, MCPs externos, navegador, fontes de coleta |
 | `ops/canal/` | Telegram, WhatsApp, avisos, sessões de conversa |
 | `ops/pessoas/` | pessoas do registro, papel dono/colaborador, senha, área privada |
@@ -56,7 +57,7 @@ Detalhe e modelo de permissão em `docs/arquitetura.md`. Resumo:
 4. **Claude Code no chat do painel** é outro caminho: `site/servidor/claude-code.mjs` → `ops/claude-code/execucao.mjs`
    (o binário `claude` oficial, na assinatura do dono, nunca por chave de API: `SEM_CHAVE` tira as chaves do ambiente).
 5. O **Desenvolvedor** (esteira) usa o mesmo `claude`, uma rodada por etapa: `ops/esteira/esteira.mjs`.
-6. **Timer** (`ops/operacao/timer.mjs`, units de `servico.mjs`): rotinas no horário, retomada depois do "sim", manutenção.
+6. **Timer** (`ops/operacao/timer.mjs`, units de `servico.mjs`): rotinas no horário e por evento (passo `rotinas-evento`, `ops/rotinas/rodada.mjs`), envio dos reviews aceitos (`reviews-enviar`, rápida) e vigia dos abertos (`reviews-vigia`, lenta), retomada depois do "sim", manutenção.
 
 ## Rodar e testar
 
