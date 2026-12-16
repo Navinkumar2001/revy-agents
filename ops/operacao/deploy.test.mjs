@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fecho, entradasDoGateway, gerarUnitsDoCheckout, guardarMexido, planejar, puxarMotor, rodarDeploy, sincronizarUnits } from "./deploy.mjs";
+import { fecho, entradasDoGateway, gerarUnitsDoCheckout, guardarMexido, planejar, tentarComUnits, puxarMotor, rodarDeploy, sincronizarUnits } from "./deploy.mjs";
 import { criarOcupacao, painelOcupado } from "./ocupado.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 
@@ -108,6 +108,13 @@ test("planejar: o serviço da prospecção só é reiniciado se estiver de pé, 
   assert.deepEqual(p("ops/prospeccao/servico.mjs").tentar, ["prospeccao"]);
   assert.deepEqual(p("package-lock.json").tentar, ["whatsapp-pessoal", "prospeccao"]);
   assert.deepEqual(p("site/servidor/a.mjs").tentar, []);
+});
+
+test("unit mudada do serviço da prospecção (ou do WhatsApp pessoal) também entra em tentar, sem duplicar", () => {
+  assert.deepEqual(tentarComUnits([], ["brain-prospeccao.service"], "brain-"), ["prospeccao"]);
+  assert.deepEqual(tentarComUnits(["prospeccao"], ["brain-prospeccao.service", "brain-vigia.timer"], "brain-"), ["prospeccao"]);
+  assert.deepEqual(tentarComUnits(undefined, ["brain-painel.service"], "brain-"), []);
+  assert.deepEqual(tentarComUnits(["whatsapp-pessoal"], ["revy-prospeccao.service"], "revy-"), ["whatsapp-pessoal", "prospeccao"]);
 });
 
 test("primeira rodada só anota o HEAD; depois puxa a main e reinicia o painel", async (t) => {

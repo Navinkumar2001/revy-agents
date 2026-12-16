@@ -139,6 +139,12 @@ export function planejar(motor, mudados, { ler = lerTexto, workspace = motor } =
   return { npm, reiniciar, configDoGateway, units, checar, importar, tentar };
 }
 
+// Serviço sob demanda com a unit mudada também é reiniciado (se estiver de pé): sem isto ele seguiria com o MemoryMax velho.
+export function tentarComUnits(tentar, mudadas, prefixo) {
+  const sobDemanda = ["whatsapp-pessoal", "prospeccao"].filter((n) => (mudadas ?? []).includes(`${prefixo}${n}.service`));
+  return [...new Set([...(tentar ?? []), ...sobDemanda])];
+}
+
 // ---- units ----
 // As units saem do código que acabou de chegar, num processo novo. Este processo carregou o servico.mjs de antes do
 // pull: gerar com ele regravava a unit velha (7 dez 2026, a da prospecção perdeu o EnvironmentFile no deploy que
@@ -461,7 +467,7 @@ export async function rodarDeploy({
 
   const reiniciar = ORDEM.filter((n) => plano.reiniciar.includes(n) || units.reiniciar.includes(n));
   const naoReiniciou = reiniciar.filter((n) => executar("systemctl", ["--user", "restart", `${cliente.prefixoUnits}${n}.service`], {}).status !== 0);
-  for (const n of plano.tentar ?? []) executar("systemctl", ["--user", "try-restart", `${cliente.prefixoUnits}${n}.service`], {});
+  for (const n of tentarComUnits(plano.tentar, units.mudadas, cliente.prefixoUnits)) executar("systemctl", ["--user", "try-restart", `${cliente.prefixoUnits}${n}.service`], {});
   if (reiniciar.length) await dormir(esperarMs);
   const caidos = reiniciar.filter((n) => naoReiniciou.includes(n) || executar("systemctl", ["--user", "is-active", "--quiet", `${cliente.prefixoUnits}${n}.service`], {}).status !== 0);
 

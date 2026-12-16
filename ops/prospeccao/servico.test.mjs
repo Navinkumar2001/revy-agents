@@ -99,6 +99,26 @@ test("só com o token; rota desconhecida 404; agente comum, inválido e módulo 
   if (process.platform !== "win32") assert.equal((await import("node:fs")).statSync(join(pasta, "servico.json")).mode & 0o777, 0o600);
 });
 
+test("módulo desligado com o serviço de pé: o tique e o minuto encerram e a situação fica para o timer religar", comBanco, async (t) => {
+  for (const relogio of ["tique", "minuto"]) {
+    const c = await montar(t);
+    await c.ligar();
+    writeFileSync(join(c.raiz, "config", "cliente.json"), JSON.stringify({ modulos: { prospeccao: false } }));
+    await c.servico[relogio]();
+    await ate(() => c.encerrou() === 1);
+    assert.equal(lerSituacoes(c.pasta).vendas.situacao, "ligada");
+    assert.equal(existsSync(join(c.pasta, "servico.json")), false);
+  }
+});
+
+test("situação de agente sem bloco de prospecção (ou apagado) é limpa na subida", comBanco, async (t) => {
+  const { pasta } = await montar(t, { antes: ({ pasta }) => {
+    gravarSituacao(pasta, "fantasma", { final: "0001", desde: 1, situacao: "ligada" });
+    gravarSituacao(pasta, "recados", { final: "0002", desde: 1, situacao: "ligada" });
+  } });
+  assert.deepEqual(lerSituacoes(pasta), {});
+});
+
 test("módulo desligado: nenhuma rota abre sessão", comBanco, async (t) => {
   const { pedir, sockets } = await montar(t, { modulo: false });
   await assert.rejects(pedir("/conectar", { agente: "vendas" }), { status: 403 });

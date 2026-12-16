@@ -172,8 +172,16 @@ export function criarServico({
   }
 
   // ---------- relógios ----------
+  // Módulo desligado com o serviço de pé: sai. A situação das sessões fica, para o timer religar quando o módulo voltar.
+  function desligadoPeloModulo() {
+    if (moduloLigado(MODULO, raiz)) return false;
+    encerrar();
+    return true;
+  }
+
   /** A cada 15 s: um tique do despacho para cada agente com sessão ligada. */
   async function tique() {
+    if (desligadoPeloModulo()) return;
     if (!nucleoPronto) return;
     const ligadas = [...sessoes].filter(([, s]) => s.estado().estado === "ligada").map(([agente]) => agente);
     await Promise.allSettled(ligadas.map((agente) => nucleoPronto.despacho.tique(agente)));
@@ -200,12 +208,14 @@ export function criarServico({
       const dono = novo ? donoDe(agente) : null;
       if (!dono) continue;
       const lead = await lerLead(banco, Number(id));
+      if (!lead) continue;
       await telegram({ agente, dono, texto: textoDoAviso("esperando", { nomeExibicao: nomeSeguro(lead, await lerListas(banco, agente)) }), link: link(agente, Number(id)) });
     }
   }
 
   /** A cada 60 s: o vencimento dos ensaios e o reaviso. */
   async function minuto() {
+    if (desligadoPeloModulo()) return;
     const { banco } = await nucleo();
     await vencerEnsaios(banco);
     for (const agente of agentesDeProspeccao()) await reavisar(banco, agente);
@@ -236,6 +246,8 @@ export function criarServico({
         ligar();
       };
       const agentes = new Set(agentesDeProspeccao());
+      // Situação de agente que perdeu o bloco (ou foi apagado): sem isto o timer subiria o serviço a cada minuto à toa.
+      for (const agente of Object.keys(lerSituacoes(pasta))) if (!agentes.has(agente)) gravarSituacao(pasta, agente, null);
       let ligadas = 0;
       for (const [agente, s] of Object.entries(lerSituacoes(pasta))) {
         if (s.situacao !== "ligada" || !agentes.has(agente)) continue;
@@ -289,7 +301,9 @@ async function principal() {
     if (vivo) { dizer("já está de pé"); return; }
   }
   const { abrirSocketDeVerdade } = await import("../conexoes/whatsapp-pessoal/baileys.mjs");
-  const servico = criarServico({ raiz, abrirBanco: bancoPreguicoso({ raiz }), abrirSocket: abrirSocketDeVerdade, dizer, aoEncerrar: () => process.exit(0) });
+  // Link absoluto no Telegram (só vira clicável com https://); sem domínio, o relativo.
+  const dominio = String(process.env.PAINEL_DOMINIO ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  const servico = criarServico({ raiz, base: dominio ? `https://${dominio}` : "", abrirBanco: bancoPreguicoso({ raiz }), abrirSocket: abrirSocketDeVerdade, dizer, aoEncerrar: () => process.exit(0) });
   process.on("unhandledRejection", () => dizer("falha: interna"));
   process.on("uncaughtException", () => { dizer("parou: erro interno"); process.exit(1); });
   for (const sinal of ["SIGTERM", "SIGINT"]) process.on(sinal, () => { servico.encerrar(); });
