@@ -1239,3 +1239,26 @@ test("APPROVE passa pelas mesmas guardas do COMMENT: PR fechada, rascunho editad
   await caso({ pendentes: [null], review: REVIEW_DO_ENVIO }, "rascunho não existe mais");
   await caso({ pendentes: [{ id: 41, commit: SHA }], review: { corpo: "Looks fine.", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice. Editado" }] } }, "rascunho mudou no GitHub");
 });
+
+test("correção 1: APPROVE e REQUEST_CHANGES não saem se a PR recebeu commits depois do review; COMMENT sai", async () => {
+  for (const [evento, aviso] of [["APPROVE", "A PR #7 recebeu commits depois do review; não aprovei. Rode a rotina de novo ou decida no GitHub."], ["REQUEST_CHANGES", "A PR #7 recebeu commits depois do review; não pedi mudanças. Rode a rotina de novo ou decida no GitHub."]]) {
+    const envios = [];
+    const github = falsoGitHub({ pr: { cabeca: "c".repeat(40) }, pendentes: [{ id: 41, commit: SHA }], review: REVIEW_DO_ENVIO, enviarPendente: async (...a) => envios.push(a) });
+    const registro = registroEmMemoria();
+    const p = pedidoDoEnvio();
+    p.review = { ...p.review, evento };
+    await registro.gravar(p);
+    const enviados = [];
+    const r = await enviarT({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000 });
+    assert.equal(envios.length, 0, evento);
+    assert.deepEqual(r, [{ id: p.id, enviado: false, motivo: "PR mudou depois do review" }], evento);
+    assert.deepEqual(enviados, [["dono", aviso]], evento);
+    assert.deepEqual([(await registro.ler(p.id)).estado, (await registro.ler(p.id)).motivo], ["usado", "PR mudou depois do review"], evento);
+  }
+  const envios = [];
+  const github = falsoGitHub({ pr: { cabeca: "c".repeat(40) }, pendentes: [{ id: 41, commit: SHA }], review: REVIEW_DO_ENVIO, enviarPendente: async (...a) => envios.push(a) });
+  const registro = registroEmMemoria();
+  await registro.gravar(pedidoDoEnvio());
+  assert.equal((await enviarT({ registro, github, enviar: async () => {}, agora: 2000 }))[0].enviado, true);
+  assert.equal(envios.length, 1);
+});

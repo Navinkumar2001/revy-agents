@@ -396,6 +396,8 @@ export async function enviarAceitos({ registro, github, enviar, agora = Date.now
       if (!eu) throw new Error("não sei o login do gh do servidor");
       const pr = await github.lerPR(r.review.slug, n);
       if (pr.estado !== "OPEN") situacao = "fechada";
+      // Aprovar e pedir mudanças valem para o código que o dono viu: commits novos depois do review (TOCTOU) não saem.
+      else if (evento !== "COMMENT" && pr.cabeca !== r.review.cabeca) situacao = "cabeca";
       else {
         const pend = await github.pendenteDe(r.review.slug, n, eu);
         if (!pend || pend.id !== r.review.reviewId) situacao = "sumiu";
@@ -409,6 +411,7 @@ export async function enviarAceitos({ registro, github, enviar, agora = Date.now
       continue;
     }
     if (situacao === "fechada") { resultados.push(await marcarUsado(r, "PR fechada", `A PR #${n} já foi fechada; não enviei.`)); continue; }
+    if (situacao === "cabeca") { resultados.push(await marcarUsado(r, "PR mudou depois do review", `A PR #${n} recebeu commits depois do review; ${evento === "APPROVE" ? "não aprovei" : "não pedi mudanças"}. Rode a rotina de novo ou decida no GitHub.`)); continue; }
     if (situacao === "sumiu" && r.falhas > 0) { resultados.push(await marcarUsado(r, "rascunho não existe mais", `O review da #${n} pode ter saído; confira na PR.`)); continue; }
     if (situacao === "sumiu") { resultados.push(await marcarUsado(r, "rascunho não existe mais", `O rascunho da #${n} não existe mais (enviado ou apagado no GitHub); não enviei.`)); continue; }
     if (situacao === "segredo") { resultados.push(await marcarUsado(r, "rascunho com segredo", `O rascunho da #${n} tem um trecho que parece segredo; não enviei. Confira no GitHub.`)); continue; }

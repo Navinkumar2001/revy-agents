@@ -220,13 +220,13 @@ function negacaoDoReview(cmd, palavras, review) {
   if (palavras.some(opaca)) return nega();
   const a = lerApi(palavras.map((w) => w.valor));
   // Opção que o leitor não conhece (--verbose): o resto não foi lido; se fala de review ou GraphQL, nega.
-  if (a.erro) return palavras.some((w) => /reviews?\b|graphql/i.test(desfeito(w.valor))) ? mexe() : null;
+  if (a.erro) return palavras.some((w) => /reviews?\b|graphql/i.test(desfeito(w.valor))) ? nega() : null; // não lido: nega nas duas rotinas
   const campos = [...a.raw, ...a.field];
   if (ehGraphql(a)) {
     const textos = campos.map(desfeito);
-    if (textos.some(mutacaoDeReview)) return mexe();
     // consulta que não dá para ler (@arquivo, --input) pode ser uma mutation de review
-    if (a.input.length || a.field.some((f) => f.slice(f.indexOf("=") + 1).startsWith("@"))) return mexe();
+    if (a.input.length || a.field.some((f) => f.slice(f.indexOf("=") + 1).startsWith("@"))) return nega(); // GraphQL ilegível nega nas duas rotinas
+    if (textos.some(mutacaoDeReview)) return mexe();
     if (textos.some((t) => MUTATION.test(t) && APROVAR_TEXTO.test(t.toUpperCase()))) return aprovaOuNega(review);
     return null;
   }
@@ -292,6 +292,7 @@ function negacaoNoComando(cmd, review = false) {
     }
     return null;
   }
+  let pedeAprovar = null;
   const palavras = cmd.palavras.slice(1);
   const args = ws.slice(1);
   const [sub, sub2, iSub, iSub2] = posicionais(args);
@@ -301,7 +302,8 @@ function negacaoNoComando(cmd, review = false) {
   }
   if (temJq(args) && args.some((w) => JQ_ENV.test(w))) return negar(M_ENV, "mostrar o ambiente");
   if (sub === "alias") return nega();
-  if (sub === "pr" && sub2 === "review") return mexeEmReview(review);
+  // gh pr review com palavra que o bash troca ($(…), $VAR, curinga, chaves): o cartão não mostraria o que roda; nega nas duas.
+  if (sub === "pr" && sub2 === "review") return palavras.some(opaca) ? nega() : mexeEmReview(review);
   // Subcomando ou ação que o bash troca (gh "$X", gh pr $(…), gh pr rev{iew,}): pode ser pr review ou alias.
   if (sub !== "api" && palavras.some(opaca) && (!sub || opaca(palavras[iSub]) || (sub === "pr" && (!sub2 || opaca(palavras[iSub2]))))) return nega();
   // N5(a), rotina de review: subcomando fora dos embutidos (alias, extensão) nega. Camada dupla com o N12 (a reserva
@@ -310,7 +312,8 @@ function negacaoNoComando(cmd, review = false) {
   if (sub === "api") {
     // Também com opção antes de api (gh -R x api …): o leitor do gh api vê a opção como desconhecida e nega se é review.
     const n = negacaoDoReview(cmd, palavras.filter((_, k) => k !== iSub), review);
-    if (n) return n;
+    if (n?.decisao === "negar") return n;
+    pedeAprovar = n; // na genérica, mexer em review pede o sim, mas só depois das checagens de "nunca" abaixo
   }
   if (sub === "api" && args[0] === "api") {
     const a = lerApi(args.slice(1));
@@ -322,7 +325,7 @@ function negacaoNoComando(cmd, review = false) {
     if (ep && /^repos\/[^/]+\/[^/]+$/i.test(ep) && [...a.raw, ...a.field].some((f) => /^archived=/i.test(f))) return negar(M_NUNCA, "arquivar o repositório");
     if (ehGraphql(a) && [...a.raw, ...a.field].some((f) => /mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|deleteRepository|archiveRepository/i.test(desfeito(f)))) return negar(M_NUNCA, "fazer merge da PR");
   }
-  return null;
+  return pedeAprovar;
 }
 
 // ---- gh -------------------------------------------------------------------------------------------------------------
@@ -461,6 +464,7 @@ function classificarApi(cmd, args, alvo) {
 const GH_LEITURA = { pr: ["view", "diff", "checks", "list", "status"], issue: ["view", "list"], run: ["view", "list"], repo: ["view"] };
 const GH_ACAO = { "pr review": "enviar o review", "pr comment": "comentar na PR", "pr close": "fechar a PR", "pr edit": "editar a PR", "pr reopen": "reabrir a PR", "issue comment": "comentar na issue" };
 const ACAO_GH_RESERVA = "rodar um comando do gh";
+const ACOES_DA_REVISAO = new Set(["enviar o review", "mudar algo pelo GraphQL do GitHub"]);
 // As ações de comando gh que podem ir ao título do cartão ("Você quer <ação> no GitHub?"): todas frases fixas do motor.
 // Qualquer outra (ex.: "gravar <arquivo>" de um redirecionamento) traz texto do comando e o cartão usa o título genérico.
 export const ACOES_DO_GH = new Set([...Object.values(GH_ACAO), ACAO_GH_RESERVA, ACAO_APROVAR, "rodar gh", "rodar gh api", "chamar outro endereço com o login do GitHub",
@@ -760,14 +764,16 @@ export function classificar(comando, alvo = null, { pastas = [], cwd = null } = 
   try { comandos = lerShell(comando); } catch (e) { if (e instanceof Ilegivel) erro = e.message; else throw e; }
 
   let resultado = passa();
+  let soRevisao = true; // todo comando simples passa ou é da própria revisão (para o cartão de aprovar valer)
   const excluir = [];
   if (comandos) {
     for (const cmd of comandos) {
       const { r, heredoc } = classificarSimples(cmd, alvo, ctx);
       resultado = pior(resultado, r);
+      if (!(r.decisao === "passa" || (r.decisao === "pedir" && ACOES_DA_REVISAO.has(r.acao)))) soRevisao = false;
       if (heredoc) excluir.push(heredoc);
     }
-  } else resultado = review ? negar(M_SO_LER, "rodar o comando") : pedir(`comando que não dá para ler (${erro}): pede o sim do dono.`, "rodar o comando");
+  } else { soRevisao = false; resultado = review ? negar(M_SO_LER, "rodar o comando") : pedir(`comando que não dá para ler (${erro}): pede o sim do dono.`, "rodar o comando"); }
 
   // O corpo do review pendente é dado (heredoc citado): fala de token ou de push sem negar. Só quando nada no comando
   // expande: com $( ou ` em volta, o bash pode ler o "corpo" como comando.
@@ -824,5 +830,7 @@ export function classificar(comando, alvo = null, { pastas = [], cwd = null } = 
     return sub === "api" && args[0] === "api" && apiEscreve(lerApi(args.slice(1)));
   });
   if (ghEscreve && partes.some((p) => APROVAR_TEXTO.test(desfeito(p)))) { if (review) return negar(M_APROVAR, A_APROVAR); aprova = aprovar(); }
-  return aprova && resultado.decisao !== "negar" ? aprova : resultado;
+  if (!aprova || resultado.decisao === "negar") return resultado;
+  // O título de aprovar só vale quando o resto do comando composto também é só revisão (ou leitura): senão ele esconderia a outra ação.
+  return soRevisao ? aprova : pedir("comando composto que também faz outra coisa além de aprovar ou pedir mudanças: pede o sim do dono.", "rodar o comando");
 }
