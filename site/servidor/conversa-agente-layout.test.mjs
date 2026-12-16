@@ -13,6 +13,7 @@ import { criarServidor } from './server.mjs';
 import { arquivoPessoas, pastaEsteira } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { registroEmMemoria, conferir } from '../../ops/aprovacao/aprovacao.mjs';
+import { comFormatoDoPainel } from './apresentacao.mjs';
 
 const CHROME = encontrarChrome();
 const FOTOS = process.env.AGENTE_FOTOS;
@@ -434,6 +435,18 @@ test('andamento de outro agente não entra na lista da Revy nem na de outro agen
   const dele = await abrirCom('/conversa?agente=financas');
   assert.deepEqual((await titulos(dele.p)).sort(), ['Fechar o mês', 'Trocou de motor']);
   assert.equal(await dele.p.locator('.hist-item.respondendo').count(), 1);
+});
+
+// O pedido ao agente leva a instrução do painel (comFormatoDoPainel). Se ela chegar à tela por qualquer caminho (aqui, o
+// andamento de um servidor que ainda a mande), a bolha do dono mostra só o texto dele.
+test('turno em andamento com a instrução do painel: a bolha do dono mostra só o texto dele', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=financas', { andamento: [{ conversa: ID(4), texto: comFormatoDoPainel('fecha o mês de novembro'), agente: 'financas', desde: T }] });
+  await r.p.locator('.hist-item', { hasText: 'Trocou de motor' }).locator('.hist-abrir').click();
+  const bolha = r.p.locator('#conversa .cv-msg.user').last();
+  await bolha.filter({ hasText: 'fecha o mês de novembro' }).waitFor();
+  assert.equal((await bolha.innerText()).trim(), 'fecha o mês de novembro');
+  assert.equal(await r.p.locator('#conversa').getByText('Instrução do painel').count(), 0);
+  assert.deepEqual(r.erros, []);
 });
 
 // ---- esteira do Desenvolvedor: a conversa de um card, com as rotas /api/esteira stubadas no navegador ----

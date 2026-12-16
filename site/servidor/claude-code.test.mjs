@@ -21,6 +21,7 @@ import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
 import { raizDoMotor } from '../../ops/comum/raizes.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
 import { criarServidor } from './server.mjs';
+import { comFormatoDoPainel } from './apresentacao.mjs';
 import { criarAgente } from './agente.mjs';
 import { lerPassos } from '../../ops/agente/passos.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
@@ -129,6 +130,20 @@ test('andamento leva modelo, esforço e conta do turno, para a página recarrega
   for (let i = 0; i < 100 && !soltar; i++) await new Promise((r) => setTimeout(r, 10));
   const [a] = cc.andamento('ana');
   assert.deepEqual({ conversa: a.conversa, modelo: a.modelo, esforco: a.esforco, conta: a.conta }, { conversa: CONVERSA, modelo: 'claude-code', esforco: 'max', conta: 'trabalho' });
+  soltar(); await turno;
+});
+
+test('pedido com a instrução do painel: o Claude recebe tudo; andamento, título e repo veem só o texto do dono', async (t) => {
+  const raiz = pasta(t); let soltar, pedido;
+  const ciclo = cicloFalso(), titulos = [];
+  const preparar = ciclo.preparar; ciclo.preparar = async (o) => { titulos.push(o.titulo); return preparar(o); };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, rodar: (o) => new Promise((res) => { pedido = o.texto; soltar = () => res(ok(o)); }) });
+  const turno = cc.enviar({ texto: comFormatoDoPainel('procura lojas em Curitiba\nsó as abertas'), conversa: CONVERSA, pessoa: 'ana' });
+  for (let i = 0; i < 100 && !soltar; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.match(pedido, /\[Instrução do painel, não é do dono\]\n## /);
+  assert.match(pedido, /\[Mensagem do dono\]\nprocura lojas em Curitiba\nsó as abertas$/);
+  assert.equal(cc.andamento('ana')[0].texto, 'procura lojas em Curitiba\nsó as abertas');
+  assert.deepEqual(titulos, ['procura lojas em Curitiba']);
   soltar(); await turno;
 });
 
