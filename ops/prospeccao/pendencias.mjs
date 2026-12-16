@@ -62,7 +62,7 @@ export async function decidirPendencia(banco, { id, decisao, por }) {
         const { rowCount } = await tx.consultar("update prospeccao_nichos set estado = 'ativo', atualizado = now() where agente = $1 and slug = $2 and estado = 'rascunho' and versao = $3", [agente, dados.slug, dados.versao ?? null]);
         if (rowCount === 0) throw erro(409, "O rascunho desse nicho mudou ou não existe mais; confira de novo.");
       } else {
-        await apagarRascunho(tx, agente, dados.slug);
+        await apagarRascunho(tx, agente, dados.slug, dados.versao ?? null);
       }
     } else if (tipo === "texto" && decisao === "aprovar") {
       const { rows: [t] } = await tx.consultar("select coalesce(max(versao), 0) as v from prospeccao_textos where agente = $1 and chave = $2", [agente, dados.chave]);

@@ -415,7 +415,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     } catch (e) {
       falhas.anotar(pessoa, id, e?.message ?? String(e));
       throw e;
-    } finally { await soltarExecucao('interrompida'); passo({ tipo: 'fim' }); ocupados.delete(trava); soltarVaga(); }
+    } finally { passo({ tipo: 'fim' }); ocupados.delete(trava); soltarVaga(); await soltarExecucao('interrompida').catch(() => {}); }
   }
 
   // Etapa da esteira (Desenvolvedor): o mesmo preparo do `enviar` (conta, worktree do card, navegador, instruções e Composio

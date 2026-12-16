@@ -27,7 +27,7 @@ if (botao) {
   // Pedidos de aprovação pendentes (ops/aprovacao/aprovacao.mjs) e quantas propostas a fila tem: o número do sino soma os dois.
   let aprovacoes = [], nPropostas = 0;
   // Pendências do agente de Prospecção (rascunho de nicho, mudança de texto): só existem com o módulo ligado e para o dono.
-  let prospeccao = [], prospCaixa;
+  let prospeccao = [], prospCaixa, prospeccaoOff = false; // 404 = módulo desligado: para de perguntar nesta sessão
   // Resultado de rotina, lembrete e alerta (ops/operacao/avisos.mjs): `novos` são os que chegaram depois da última abertura da gaveta.
   let feed = [], novosAvisos = 0, avisosVistos = null, avisosCaixa;
   const pegarCsrf = async () => csrf || (csrf = (await (await fetch('/api/agente', { cache: 'no-store' })).json()).csrf);
@@ -211,12 +211,13 @@ if (botao) {
   async function ler() {
     try {
       lerAvisos();
-      const [r, ra, rp] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), fetch('/api/aprovacoes/pendentes', { cache: 'no-store' }).catch(() => null), fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null)]);
+      const [r, ra, rp] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), fetch('/api/aprovacoes/pendentes', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null)]);
       if (!r.ok) return;
       const { pendentes, multipessoa } = await r.json();
       multi = multipessoa === true;
       if (ra?.ok) aprovacoes = (await ra.json()).aprovacoes ?? [];
       // 404 (módulo desligado) e 403 (não é o dono) deixam o grupo fora do sino.
+      if (rp?.status === 404) prospeccaoOff = true;
       prospeccao = rp?.ok ? (await rp.json().catch(() => ({}))).pendencias ?? [] : [];
       const ids = new Set([...pendentes.map(p => p.id), ...aprovacoes.map(a => `aprov-${a.id}`)]);
       contar(pendentes.length); pintarAprovacoes(); pintarProspeccao();

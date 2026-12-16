@@ -141,7 +141,16 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
     const chave = ({ nome, canal }) => `${canal} ${normalizar(nome)}`;
     const igual = atual && chave(atual) === chave(n) ? null : salvos.find((s) => s.slug !== n.slug && chave(s) === chave(n));
     if (igual) throw erro(409, `Já existe um nicho com o nome "${igual.nome}".`);
-    await salvarNicho(tx, { agente, nicho: n, estado: estado ?? estadoAtual });
+    const novoEstado = estado ?? estadoAtual;
+    await salvarNicho(tx, { agente, nicho: n, estado: novoEstado });
+    // Ativar (ou pausar) um rascunho pela Configurar decide o pedido dele: senão o sino guarda um item que nunca mais aprova.
+    if (atual && estadoAtual === "rascunho" && novoEstado !== "rascunho") {
+      await tx.consultar(
+        `update prospeccao_pendencias set estado = $3, decidida = now(), decidida_por = 'dono'
+         where agente = $1 and tipo = 'nicho' and estado = 'aberta' and dados->>'slug' = $2`,
+        [agente, n.slug, novoEstado === "ativo" ? "aprovada" : "recusada"],
+      );
+    }
     return { nicho: paraConfig(await lerNicho(tx, agente, n.slug)) };
   }
 
@@ -209,6 +218,8 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
     for (const p of await listarPendencias(banco)) {
       if (!Object.hasOwn(agentes, p.agente) || tipoDoAgente(agentes[p.agente]) !== "prospeccao") continue;
       const item = { id: p.id, agente: p.agente, nomeDoAgente: agentes[p.agente].nome, tipo: p.tipo, criada: p.criada };
+      // Uma linha ruim não derruba a lista; o log leva só o id da pendência, nunca dado de lead.
+      try {
       if (p.tipo === "nicho") {
         const n = await lerNicho(banco, p.agente, p.dados.slug);
         item.nicho = n ? paraConfig(n) : null;
@@ -216,6 +227,7 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
       } else if (p.tipo === "texto") {
         item.texto = { chave: p.dados.chave, atual: (await lerTexto(banco, p.agente, p.dados.chave))?.texto ?? null, nova: p.dados.texto };
       }
+      } catch (e) { console.error(`Painel: pulei a pendência ${p.id} da prospecção: ${e?.name ?? "erro"}`); continue; }
       saida.push(item);
     }
     return saida;

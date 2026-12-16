@@ -313,7 +313,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     registrarAviso(raiz, { tipo: 'alerta', titulo, texto, agora: agora() });
     if (dono) await push.avisar(dono, { titulo, corpo: texto, url: `/prospeccao?agente=${encodeURIComponent(agente)}`, tag: `prospeccao-${agente}` }, { agora: agora() }).catch(() => {});
     // Telegram: pelo bot do agente, se ele tem um (a função já não faz nada sem bot e nunca lança).
-    if (dono) await avisarNoTelegram({ raiz, agente, dono, link: `/prospeccao?agente=${encodeURIComponent(agente)}` });
+    // Link absoluto quando há domínio (o Telegram só torna clicável com https://); sem domínio, o relativo.
+    if (dono) await avisarNoTelegram({ raiz, agente, dono, link: `${dominio ? `https://${dominio}` : ''}/prospeccao?agente=${encodeURIComponent(agente)}` });
   };
   const rotasProspeccao = buscasDaProspeccao ? criarRotasProspeccao({ raiz, banco: bancoProspeccao, buscas: buscasDaProspeccao, agora, avisar: avisarDaProspeccao }) : null;
   const prospeccaoLigada = () => rotasProspeccao !== null && moduloLigado('prospeccao', raiz);

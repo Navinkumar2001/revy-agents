@@ -13,7 +13,7 @@ import { definirSenha } from "../../ops/pessoas/senha.mjs";
 import { criarBuscas } from "../../ops/prospeccao/busca.mjs";
 import { COLUNAS, conferir, hashDoTexto } from "../../ops/prospeccao/etapas.mjs";
 import { inserirLead, lerLead, mensagensDoLead, paraLeitura } from "../../ops/prospeccao/leads.mjs";
-import { criarPendencia } from "../../ops/prospeccao/pendencias.mjs";
+import { criarPendencia, decidirPendencia } from "../../ops/prospeccao/pendencias.mjs";
 import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho } from "../../ops/prospeccao/nichos.mjs";
 import { novaVersao } from "../../ops/prospeccao/textos.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../../ops/testes/banco-teste.mjs";
@@ -557,4 +557,21 @@ test("pendências do sino: aprovar o nicho o ativa, decidir de novo dá 409 e co
   assert.equal((await lerNicho(banco, "vendas", "novo")).estado, "ativo");
   assert.equal((await mandar("/api/prospeccao/pendencias/decidir", { id, decisao: "recusar" })).status, 409);
   assert.deepEqual((await ler("/api/prospeccao/pendencias")).corpo.pendencias, []);
+});
+
+test("ativar um rascunho na Configurar decide a pendência dele; recusar depois de uma edição não apaga", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const r = rotas(t, banco);
+  await salvarNicho(banco, { agente: "vendas", nicho: NICHO, estado: "rascunho" });
+  const id = await criarPendencia(banco, { agente: "vendas", tipo: "nicho", dados: { slug: NICHO.slug } });
+  await r.escrever("nicho", { nicho: { slug: NICHO.slug }, estado: "ativo" });
+  const { rows } = await banco.consultar("select estado, decidida_por from prospeccao_pendencias where id = $1", [id]);
+  assert.deepEqual(rows[0], { estado: "aprovada", decidida_por: "dono" });
+
+  // O dono edita o rascunho depois do pedido: recusar o pedido velho não leva o rascunho junto.
+  await salvarNicho(banco, { agente: "vendas", nicho: { ...NICHO, slug: "outro", nome: "Outro" }, estado: "rascunho" });
+  const velha = await criarPendencia(banco, { agente: "vendas", tipo: "nicho", dados: { slug: "outro" } });
+  await r.escrever("nicho", { nicho: { slug: "outro", buscas: ["outra busca"] } });
+  await decidirPendencia(banco, { id: velha, decisao: "recusar", por: "dono" });
+  assert.equal((await lerNicho(banco, "vendas", "outro")).estado, "rascunho");
 });

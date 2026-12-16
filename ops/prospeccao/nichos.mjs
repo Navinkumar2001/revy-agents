@@ -151,8 +151,11 @@ export async function lerNicho(banco, agente, slug, { travar = false } = {}) {
 }
 
 // Só apaga o que ainda é rascunho. Devolve se apagou.
-export async function apagarRascunho(banco, agente, slug) {
-  const { rowCount } = await banco.consultar("delete from prospeccao_nichos where agente = $1 and slug = $2 and estado = 'rascunho'", [agente, slug]);
+// Com `versao`, só apaga se o rascunho ainda é essa versão (o dono pode ter editado depois do pedido).
+export async function apagarRascunho(banco, agente, slug, versao) {
+  const { rowCount } = versao === undefined
+    ? await banco.consultar("delete from prospeccao_nichos where agente = $1 and slug = $2 and estado = 'rascunho'", [agente, slug])
+    : await banco.consultar("delete from prospeccao_nichos where agente = $1 and slug = $2 and estado = 'rascunho' and versao = $3", [agente, slug, versao]);
   return rowCount > 0;
 }
 
