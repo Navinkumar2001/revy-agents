@@ -1,7 +1,8 @@
 // O molde de prévia que o agente de Prospecção cria: um rascunho por proposta, na pasta de trabalho do agente (fora do git), em
 // <pasta da prospecção>/moldes-rascunho/<nome>.<8 hex>/. É uma cópia do molde `base` com um molde.json novo: os nomes e a cidade
-// da base, a `vitrine` inteira que o agente mandou e o `conteudo` (conteudo.mjs). As fotos vêm de <pasta>/fotos (fotos.mjs) e
-// entram em assets/, com a ficha de cada uma em creditos.json. Antes de valer, o rascunho passa por lerMolde e validarMolde,
+// da base, a `vitrine` inteira que o agente mandou e o `conteudo` (conteudo.mjs). As fotos vêm de <pasta>/fotos (fotos.mjs): a do
+// Pexels entra em assets/; a do Unsplash nunca é copiada, o conteudo guarda o endereço em images.unsplash.com e o crédito (regra da
+// API do Unsplash). A ficha de cada uma vai em creditos.json. Antes de valer, o rascunho passa por lerMolde e validarMolde,
 // como qualquer molde. Aprovado no cartão, vira config/prospeccao/moldes/<nome>/ no workspace, num commit normal do dono.
 import { randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -103,18 +104,24 @@ export function montarRascunho({ raiz, pastaAgente, args }) {
   const molde = lerMolde(pastaBase);
   const vitrine = vitrineCompleta(args.vitrine);
 
-  // As fotos: o id que buscar_fotos/baixar_foto devolveu vira assets/foto-<hash>.jpg; a ficha vai junto.
+  // As fotos: o id que buscar_fotos/baixar_foto devolveu vira assets/foto-<hash>.jpg (Pexels) ou o endereço da foto no
+  // images.unsplash.com com o crédito (Unsplash: sem arquivo); a ficha vai junto.
   const fotosPedidas = args.fotos === undefined ? [] : args.fotos;
   if (!Array.isArray(fotosPedidas)) throw erro(400, "fotos deve ser uma lista de { slot, foto, alt }.");
   const creditos = [], copiar = [];
   const fotos = fotosPedidas.map((f, i) => {
     if (f === null || typeof f !== "object" || Array.isArray(f)) throw erro(400, `fotos[${i}] deve ser { slot, foto, alt }.`);
     const ficha = fichaDaFoto(pastaDasFotos(pastaAgente), f.foto);
-    if (!ficha) throw erro(400, `fotos[${i}]: a foto ${String(f.foto ?? "").slice(0, 60)} não foi baixada; chame baixar_foto antes.`);
+    if (!ficha) throw erro(400, `fotos[${i}]: a foto ${String(f.foto ?? "").slice(0, 60)} não foi escolhida; chame baixar_foto antes.`);
+    const alt = f.alt !== undefined && { alt: f.alt };
+    if (ficha.fonte === "unsplash") {
+      creditos.push({ url: ficha.url, slot: f.slot, fonte: "unsplash", autor: ficha.autor, perfil: ficha.perfil, pagina: ficha.pagina, licenca: ficha.licenca });
+      return { slot: f.slot, arquivo: ficha.url, ...alt, credito: { nome: ficha.autor, perfil: ficha.perfil } };
+    }
     const arquivo = `assets/${arquivoDaFoto(f.foto)}`;
     copiar.push([join(pastaDasFotos(pastaAgente), `${f.foto}.jpg`), arquivo]);
     creditos.push({ arquivo, slot: f.slot, fonte: ficha.fonte, autor: ficha.autor, pagina: ficha.pagina, licenca: ficha.licenca });
-    return { slot: f.slot, arquivo, ...(f.alt !== undefined && { alt: f.alt }) };
+    return { slot: f.slot, arquivo, ...alt };
   });
   const bruto = Object.fromEntries(["textos", "secoes", "cores", "familias", "fontes"].filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
   if (fotos.length) bruto.fotos = fotos;

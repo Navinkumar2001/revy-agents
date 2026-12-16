@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gerarPrint, moldeDe } from "./print.mjs";
-import { criarServidor, caminhoDoChromium } from "./print-processo.mjs";
+import { buscarFotoRemota, criarServidor, caminhoDoChromium, fotoRemotaPermitida, urlPermitida } from "./print-processo.mjs";
 
 const semChromium = !existsSync(caminhoDoChromium()) && "sem Chromium";
 const MOLDE = { nomes: ["Frontão"], cidadeMolde: "Porto Alegre" };
@@ -104,4 +104,33 @@ test("os três moldes copiados mostram a hero sem JavaScript", { skip: semChromi
     assert.deepEqual(r, { ok: true }, nome);
     assert.deepEqual(largura(readFileSync(saida)), [1620, 2025], nome);
   }
+});
+
+const FOTO_U = "https://images.unsplash.com/photo-1517841905240?ixid=M3w&w=1920&q=80&fm=jpg&fit=max";
+const pedidoFalso = ({ url = FOTO_U, metodo = "GET", tipo = "image" } = {}) => ({ url: () => url, method: () => metodo, resourceType: () => tipo });
+const respostaFalsa = ({ status = 200, cab = { "content-type": "image/jpeg" }, corpo = Buffer.from([0xff, 0xd8, 0xff]) } = {}) => ({ status: () => status, headers: () => cab, body: async () => corpo });
+
+test("a exceção do Unsplash no navegador travado: só https://images.unsplash.com, e urlPermitida continua sem ele", () => {
+  assert.ok(fotoRemotaPermitida(FOTO_U));
+  for (const ruim of ["http://images.unsplash.com/p", "https://images.unsplash.com:444/p", "https://u:p@images.unsplash.com/p", "https://images.unsplash.com.evil.com/p",
+    "https://plus.unsplash.com/p", "https://unsplash.com/p", "https://api.unsplash.com/photos", "nada"]) assert.equal(fotoRemotaPermitida(ruim), false, ruim);
+  assert.equal(urlPermitida(FOTO_U, "http://127.0.0.1:1"), false, "fora do caminho da foto, o host segue fechado");
+});
+
+test("buscarFotoRemota: só GET de imagem, sem redirecionamento, tipo de imagem e até 10 MB", async () => {
+  const opcoes = [];
+  const busca = (r) => async (o) => { opcoes.push(o); return respostaFalsa(r); };
+  const ok = await buscarFotoRemota(pedidoFalso(), busca());
+  assert.deepEqual({ ...ok, body: ok.body.length }, { status: 200, contentType: "image/jpeg", body: 3 });
+  assert.deepEqual(opcoes[0], { timeout: 8000, maxRedirects: 0 });
+  const nunca = async () => assert.fail("não busca");
+  assert.equal(await buscarFotoRemota(pedidoFalso({ tipo: "stylesheet" }), nunca), null);
+  assert.equal(await buscarFotoRemota(pedidoFalso({ tipo: "document" }), nunca), null);
+  assert.equal(await buscarFotoRemota(pedidoFalso({ metodo: "POST" }), nunca), null);
+  assert.equal(await buscarFotoRemota(pedidoFalso({ url: "https://evil.com/x.jpg" }), nunca), null);
+  for (const status of [301, 302, 307, 404, 500]) assert.equal(await buscarFotoRemota(pedidoFalso(), busca({ status, cab: { location: "https://evil.com/x" } })), null, String(status));
+  assert.equal(await buscarFotoRemota(pedidoFalso(), busca({ cab: { "content-type": "text/html" } })), null);
+  assert.equal(await buscarFotoRemota(pedidoFalso(), busca({ cab: { "content-type": "image/svg+xml" } })), null);
+  assert.equal(await buscarFotoRemota(pedidoFalso(), busca({ cab: { "content-type": "image/jpeg", "content-length": String(11 * 1024 * 1024) } })), null);
+  assert.equal(await buscarFotoRemota(pedidoFalso(), busca({ corpo: Buffer.alloc(10 * 1024 * 1024 + 1) })), null);
 });

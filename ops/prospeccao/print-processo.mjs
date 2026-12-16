@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Filho do print: serve o molde em 127.0.0.1 e, num Chromium travado (sem JavaScript, rede só para o servidor local, fontes
-// do Google e a foto do Maps), renderiza o site no notebook (1440×900 @1,5) e no celular (390×844 @3) e compõe a vitrine
+// do Google, a foto do Maps e, só como imagem, as fotos do Unsplash em images.unsplash.com), renderiza o site no notebook (1440×900 @1,5) e no celular (390×844 @3) e compõe a vitrine
 // 1080×1350 @1,5 com os dois renders servidos pelo mesmo servidor local. Fala por uma linha JSON no stdout; nunca imprime
 // texto de lead.
 import { createServer } from "node:http";
@@ -20,6 +20,35 @@ const SUFIXOS = [".googleusercontent.com", ".ggpht.com"];
 
 export function caminhoDoChromium(env = process.env) {
   return env.BRAIN_PRINT_CHROMIUM || chromium.executablePath();
+}
+
+const HOST_UNSPLASH = "images.unsplash.com";
+const MAX_FOTO_REMOTA = 10 * 1024 * 1024;
+const TIPOS_FOTO_REMOTA = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
+
+/** Foto do Unsplash (hotlink do molde): https em images.unsplash.com, sem porta nem usuário. Outro host: false. */
+export function fotoRemotaPermitida(href) {
+  let u;
+  try { u = new URL(href); } catch { return false; }
+  return u.protocol === "https:" && u.hostname === HOST_UNSPLASH && !u.port && !u.username && !u.password;
+}
+
+/**
+ * Busca a foto do Unsplash para a página: só GET de imagem, sem seguir redirecionamento (3xx ou qualquer não-200 é recusado),
+ * tipo de imagem conferido e até 10 MB. Devolve { status, contentType, body } para o fulfill, ou null (a rota aborta).
+ */
+export async function buscarFotoRemota(req, buscar) {
+  if (req.method() !== "GET" || req.resourceType() !== "image" || !fotoRemotaPermitida(req.url())) return null;
+  const r = await buscar({ timeout: 8000, maxRedirects: 0 });
+  if (r.status() !== 200) return null;
+  const cab = r.headers();
+  const tipo = String(cab["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+  if (!TIPOS_FOTO_REMOTA.has(tipo)) return null;
+  const declarado = Number(cab["content-length"]);
+  if (Number.isFinite(declarado) && declarado > MAX_FOTO_REMOTA) return null;
+  const body = await r.body();
+  if (body.length > MAX_FOTO_REMOTA) return null;
+  return { status: 200, contentType: tipo, body };
 }
 
 /** Quem pode sair do navegador: o servidor local (mesma origem) e, em https, fontes e foto do Maps. */
@@ -72,6 +101,14 @@ export function criarServidor(pasta, html, extras = new Map()) {
 async function travar(page, local, aoFalharImagem) {
   await page.route("**/*", async (rota) => {
     const href = rota.request().url();
+    if (fotoRemotaPermitida(href)) {
+      try {
+        const foto = await buscarFotoRemota(rota.request(), (o) => rota.fetch(o));
+        if (foto) return await rota.fulfill(foto);
+      } catch { /* cai no abort */ }
+      if (rota.request().resourceType() === "image") aoFalharImagem();
+      return rota.abort("blockedbyclient").catch(() => {});
+    }
     if (!urlPermitida(href, local)) return rota.abort("blockedbyclient").catch(() => {});
     if (href.startsWith(local)) return rota.continue().catch(() => {});
     try {

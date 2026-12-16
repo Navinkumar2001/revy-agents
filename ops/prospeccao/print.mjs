@@ -9,7 +9,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { comandoDoClaude, matarArvoreDoClaude } from "../claude-code/execucao.mjs";
 import { lideraGrupo } from "../comum/arvore.mjs";
-import { aplicarConteudo, conferirConteudo, validarConteudo } from "./conteudo.mjs";
+import { aplicarConteudo, conferirConteudo, fotoDoUnsplash, validarConteudo } from "./conteudo.mjs";
 import { assinaturaSegura, escapar, tokensDaVitrine } from "./vitrine.mjs";
 
 const MAX_ARQUIVOS = 200;
@@ -123,6 +123,8 @@ export function validarMolde(pasta, molde) {
       try { css = readFileSync(join(pasta, "styles.css"), "utf8"); } catch { /* sem CSS: cores e fontes não casam */ }
       problemas.push(...conferirConteudo(html, css, molde.conteudo, molde.nomes));
       for (const f of molde.conteudo.fotos ?? []) {
+        // Foto do Unsplash: o endereço remoto já passou por validarConteudo (só https://images.unsplash.com); não há arquivo.
+        if (fotoDoUnsplash(f.arquivo)) continue;
         try { if (!lstatSync(join(pasta, f.arquivo)).isFile()) throw new Error(); } catch { problemas.push(`foto ausente: ${f.arquivo}`); }
       }
     }

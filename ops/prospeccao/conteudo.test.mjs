@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { aplicarConteudo, conferirConteudo, mapaDoMolde, secoesDoHtml, textosDoHtml, validarConteudo } from "./conteudo.mjs";
+import { aplicarConteudo, conferirConteudo, fotoDoUnsplash, mapaDoMolde, secoesDoHtml, textosDoHtml, validarConteudo } from "./conteudo.mjs";
 
 const HTML = `<!doctype html><html><head><title>Travessa</title><style>p{color:red}</style></head><body>
 <!-- comentário com > dentro -->
@@ -79,4 +79,37 @@ test("textosDoHtml decodifica entidades e junta espaços; o texto trocado entra 
   assert.deepEqual(textosDoHtml("<body><p>A&nbsp;&amp;\n  B</p></body>"), ["A & B"]);
   const out = aplicarConteudo("<body><p> A &amp; B </p></body>", validarConteudo({ textos: [{ de: "A & B", para: "C \"D\" 'E'" }] }));
   assert.equal(out, "<body><p> C &quot;D&quot; &#39;E&#39; </p></body>");
+});
+
+const U = "https://images.unsplash.com/photo-1517841905240?ixid=M3wxfDB8MXxhbGx8&ixlib=rb-4.0.3&w=1920&q=80&fm=jpg&fit=max";
+const ANA = { nome: "Ana", perfil: "https://unsplash.com/@ana" };
+
+test("foto do Unsplash: só https://images.unsplash.com, canônico, e sempre com o crédito { nome, perfil }", () => {
+  assert.ok(fotoDoUnsplash(U));
+  for (const ruim of [U.replace("https:", "http:"), U.replace("images.unsplash.com", "images.unsplash.com.evil.com"), U.replace("images.unsplash.com", "images.unsplash.com:444"),
+    U.replace("https://", "https://u@"), `${U}#x`, U.replace("?", "/../x?"), U.replace("?", "\"?"), "https://plus.unsplash.com/p?ixid=a", "https://images.pexels.com/p?w=1", "javascript:alert(1)", 1]) {
+    assert.equal(fotoDoUnsplash(ruim), false, String(ruim));
+    assert.throws(() => validarConteudo({ fotos: [{ slot: "assets/a.webp", arquivo: ruim, credito: ANA }] }), /arquivo fora do formato/, String(ruim));
+  }
+  assert.deepEqual(validarConteudo({ fotos: [{ slot: "assets/a.webp", arquivo: U, credito: ANA }] }).fotos, [{ slot: "assets/a.webp", arquivo: U, credito: ANA }]);
+  for (const credito of [undefined, {}, { nome: "Ana" }, { ...ANA, perfil: "https://evil.com/@ana" }, { ...ANA, perfil: "https://unsplash.com/@ana?x=1" }, { ...ANA, nome: "<b>" }, { ...ANA, extra: 1 }]) {
+    assert.throws(() => validarConteudo({ fotos: [{ slot: "assets/a.webp", arquivo: U, credito }] }), /credito/, JSON.stringify(credito));
+  }
+  assert.throws(() => validarConteudo({ fotos: [{ slot: "assets/a.webp", arquivo: "assets/foto-0123456789ab.jpg", credito: ANA }] }), /só vale para foto do Unsplash/);
+});
+
+test("aplicarConteudo com foto do Unsplash: src remoto escapado e a linha de crédito visível, com os utm do app, um link por fotógrafo", () => {
+  const c = validarConteudo({ fotos: [
+    { slot: "assets/hero-1600.webp", arquivo: U, credito: ANA },
+    { slot: "assets/sala-800.webp", arquivo: U.replace("1517841905240", "99"), credito: ANA },
+  ] });
+  const out = aplicarConteudo(HTML, c);
+  assert.ok(out.includes(`<img src="${U.replaceAll("&", "&amp;")}" alt="Cozinha">`));
+  const utm = "utm_source=brain_prospeccao&amp;utm_medium=referral";
+  const linha = `<p class="fotos-credito">Fotos: <a href="https://unsplash.com/@ana?${utm}" rel="noopener nofollow" target="_blank">Ana</a> no <a href="https://unsplash.com/?${utm}" rel="noopener nofollow" target="_blank">Unsplash</a></p></body>`;
+  assert.ok(out.includes(linha));
+  assert.ok(/<style>\.fotos-credito\{/.test(out));
+  const dois = aplicarConteudo(HTML, validarConteudo({ fotos: [{ slot: "assets/hero-1600.webp", arquivo: U, credito: ANA }, { slot: "assets/sala-800.webp", arquivo: U, credito: { nome: "Leo & Cia", perfil: "https://unsplash.com/@leo" } }] }));
+  assert.ok(dois.includes(`>Ana</a>, <a href="https://unsplash.com/@leo?${utm}" rel="noopener nofollow" target="_blank">Leo &amp; Cia</a> no <a`));
+  assert.ok(!aplicarConteudo(HTML, validarConteudo({ fotos: [{ slot: "assets/hero-1600.webp", arquivo: "assets/foto-0123456789ab.jpg" }] })).includes("fotos-credito"));
 });
