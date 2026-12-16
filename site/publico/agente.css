@@ -160,6 +160,7 @@ body.casa:has(.config){overflow:visible}
 .pc-horas{display:flex;align-items:center;gap:0;height:48px;box-sizing:border-box;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--poco);color:var(--ink);font-size:15px}
 .pc-horas:focus-within{border-color:var(--line-forte);outline:2px solid var(--ink);outline-offset:2px}
 .pc-campo .pc-horas input{width:2.4ch;min-width:0;flex:none;min-height:40px;padding:0;border:0;border-radius:0;background:none;text-align:right;font:inherit;-moz-appearance:textfield;appearance:textfield}
+.pc-campo .pc-horas input[max="300"]{width:3.4ch}
 .pc-horas span{white-space:pre}
 .pc-horas input::-webkit-inner-spin-button{display:none}
 .pc-campo .pc-horas input:focus{outline:0}

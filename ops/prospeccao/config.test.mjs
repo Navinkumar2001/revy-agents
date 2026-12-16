@@ -65,3 +65,21 @@ test("aceita valores válidos nas pontas", () => {
 test("pastaDaProspeccao fica na pasta de dados do cliente", () => {
   assert.equal(pastaDaProspeccao(PADRAO_CLIENTE, "/h", "pros"), posix.join("/h", PADRAO_CLIENTE.pastaDados, "prospeccao", "pros"));
 });
+
+test("a espera antes de responder e o horário das respostas: padrão, validação e mescla", () => {
+  const p = validarProspeccao({});
+  assert.deepEqual(p.ritmo.whatsapp.resposta, { min: 20, max: 45 });
+  assert.deepEqual(p.ritmo.horarioRespostas, { inicio: 8, fim: 22, dias: [0, 1, 2, 3, 4, 5, 6] });
+  // Bloco antigo, sem as chaves novas: vale o padrão.
+  const antigo = validarProspeccao({ ritmo: { whatsapp: { diario: 12, intervalo: { min: 3, max: 5 } }, horario: { inicio: 9, fim: 18 } } });
+  assert.deepEqual([antigo.ritmo.whatsapp.resposta, antigo.ritmo.horarioRespostas.inicio], [{ min: 20, max: 45 }, 8]);
+  const b = validarProspeccao({ ritmo: { whatsapp: { resposta: { min: 0, max: 300 } }, horarioRespostas: { inicio: 7, fim: 23 } } });
+  assert.deepEqual([b.ritmo.whatsapp.resposta, b.ritmo.horarioRespostas.inicio, b.ritmo.horarioRespostas.fim], [{ min: 0, max: 300 }, 7, 23]);
+  recusa({ ritmo: { whatsapp: { resposta: { max: 301 } } } }, /espera máxima antes de responder/);
+  recusa({ ritmo: { whatsapp: { resposta: { min: -1 } } } }, /espera mínima antes de responder/);
+  recusa({ ritmo: { whatsapp: { resposta: { min: 50, max: 40 } } } }, /mínimo maior que o máximo/);
+  recusa({ ritmo: { whatsapp: { resposta: { x: 1 } } } }, /chave desconhecida/);
+  recusa({ ritmo: { horarioRespostas: { inicio: 22, fim: 8 } } }, /horário das respostas deve começar antes de terminar/);
+  recusa({ ritmo: { horarioRespostas: { fim: 25 } } }, /fim do horário das respostas/);
+  recusa({ ritmo: { horarioRespostas: { dias: [] } } }, /dias do horário das respostas/);
+});

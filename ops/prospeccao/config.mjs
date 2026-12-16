@@ -15,9 +15,12 @@ export const PROSPECCAO_PADRAO = congelar({
   busca: { profundidade: 10 },
   fila: { notaMin: 4, avaliacoesMin: 15, exigeCelular: true },
   ritmo: {
-    whatsapp: { primeiroDia: 20, diario: 30, intervalo: { min: 3, max: 8 } },
-    instagram: { primeiroDia: 10, diario: 15, intervalo: { min: 8, max: 15 } },
+    // `resposta`: segundos de espera antes de responder a quem escreveu (sorteada entre min e max, contada da mensagem dela).
+    whatsapp: { primeiroDia: 20, diario: 30, intervalo: { min: 3, max: 8 }, resposta: { min: 20, max: 45 } },
+    instagram: { primeiroDia: 10, diario: 15, intervalo: { min: 8, max: 15 }, resposta: { min: 20, max: 45 } },
+    // `horario` vale para os envios frios; `horarioRespostas`, para resposta e segunda (fora dele a resposta espera a abertura).
     horario: { inicio: 9, fim: 18, dias: [1, 2, 3, 4, 5] },
+    horarioRespostas: { inicio: 8, fim: 22, dias: [0, 1, 2, 3, 4, 5, 6] },
   },
   cobranca: { escada: [997, 847, 767, 693], mensalidade: 69, entradaPct: 50 },
   dias: { lembrete: 1, apagarPrevia: 30 },
@@ -52,17 +55,22 @@ function validarCanal(rotulo) {
         if (m.min > m.max) throw erro(400, `O intervalo (${rotulo}) tem o mínimo maior que o máximo.`);
         return m;
       },
+      resposta: (i, b) => {
+        const m = mesclar(i, b, `A espera antes de responder (${rotulo})`, { min: faixa(`A espera mínima antes de responder (${rotulo})`, 0, 300), max: faixa(`A espera máxima antes de responder (${rotulo})`, 0, 300) });
+        if (m.min > m.max) throw erro(400, `A espera antes de responder (${rotulo}) tem o mínimo maior que o máximo.`);
+        return m;
+      },
     });
   };
 }
 
-function validarHorario(v, base) {
-  const h = mesclar(v, base, "O horário", { inicio: faixa("O início do horário", 0, 24), fim: faixa("O fim do horário", 0, 24),
+function validarHorario(v, base, nome = "horário") {
+  const h = mesclar(v, base, `O ${nome}`, { inicio: faixa(`O início do ${nome}`, 0, 24), fim: faixa(`O fim do ${nome}`, 0, 24),
     dias: (d) => {
-      if (!Array.isArray(d) || d.length === 0 || !d.every((x) => inteiro(x, 0, 6))) throw erro(400, "Os dias do horário devem ser uma lista não vazia de 0 (domingo) a 6.");
+      if (!Array.isArray(d) || d.length === 0 || !d.every((x) => inteiro(x, 0, 6))) throw erro(400, `Os dias do ${nome} devem ser uma lista não vazia de 0 (domingo) a 6.`);
       return [...new Set(d)].sort((a, b) => a - b);
     } });
-  if (h.inicio >= h.fim) throw erro(400, "O horário deve começar antes de terminar.");
+  if (h.inicio >= h.fim) throw erro(400, `O ${nome} deve começar antes de terminar.`);
   return h;
 }
 
@@ -79,7 +87,7 @@ export function validarProspeccao(v) {
     conta: (c) => { if (c !== null && !(typeof c === "string" && ID_CONTA.test(c))) throw erro(400, "A conta da prospecção é inválida."); return c; },
     busca: (b, base) => mesclar(b, base, "A busca", { profundidade: faixa("A profundidade da busca", 1, 20) }),
     fila: (f, base) => mesclar(f, base, "A fila", { notaMin: numero("A nota mínima", 0, 5), avaliacoesMin: faixa("As avaliações mínimas", 0, 10000), exigeCelular: flag("A exigência de celular") }),
-    ritmo: (r, base) => mesclar(r, base, "O ritmo", { whatsapp: validarCanal("WhatsApp"), instagram: validarCanal("Instagram"), horario: validarHorario }),
+    ritmo: (r, base) => mesclar(r, base, "O ritmo", { whatsapp: validarCanal("WhatsApp"), instagram: validarCanal("Instagram"), horario: (h, b) => validarHorario(h, b), horarioRespostas: (h, b) => validarHorario(h, b, "horário das respostas") }),
     cobranca: (c, base) => mesclar(c, base, "A cobrança", { escada: validarEscada, mensalidade: faixa("A mensalidade", 0, 100000), entradaPct: faixa("A entrada (%)", 1, 100) }),
     dias: (d, base) => mesclar(d, base, "Os prazos", { lembrete: faixa("O prazo do lembrete", 1, 365), apagarPrevia: faixa("O prazo para apagar a prévia", 1, 365) }),
     ensaio: (e, base) => mesclar(e, base, "O ensaio", Object.fromEntries(Object.keys(base).map((k) => [k, flag(`O ensaio de ${k}`)]))),

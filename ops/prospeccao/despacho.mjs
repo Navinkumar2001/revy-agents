@@ -1,5 +1,6 @@
 // O despacho da fila de envio: um tique por agente, um envio por vez. Resposta e `segunda` passam na frente de tudo e não
-// esperam o intervalo; abertura, lembrete e follow-up (os "frios") respeitam travas, horário, teto e intervalo. É o único
+// esperam o intervalo, mas esperam como gente (`quandoResponder`: 20-45 s da mensagem dela, "digitando…" no fim, só no
+// horário das respostas): o envio ganha um `ate` e o despacho segue com os outros até lá; abertura, lembrete e follow-up (os "frios") respeitam travas, horário, teto e intervalo. É o único
 // que chama `sendMessage` (pela sessão). Sai de verdade só com `ENVIO_LIBERADO` e o interruptor do agente ligados e o ensaio do
 // tipo desligado; senão o envio vira pendência de ensaio (o sino).
 // Portado do laço de envio de antigo:servidor.mjs (envio, consulta do número, ack), sobre a sessão do motor.
@@ -15,7 +16,7 @@ import { nomeSeguro } from "./chegada.mjs";
 import { pastaDaProspeccao } from "./config.mjs";
 import { lerControle, mudarControle } from "./controle.mjs";
 import { chegouNoBanco, respondidaNoBanco } from "./despertador.mjs";
-import { ENVIO_LIBERADO, destino, liberar } from "./envio.mjs";
+import { ENVIO_LIBERADO, destino, liberar, quandoResponder } from "./envio.mjs";
 import { registrarEvento } from "./eventos.mjs";
 import { cancelarDoLead, marcarEnvio, proximoNaFila } from "./envios.mjs";
 import { esperarDono, falha, registrar } from "./etapas.mjs";
@@ -49,6 +50,8 @@ function modeloPadrao(chave) {
  *   sessaoDe(agente) -> sessão (estado, enviar, existe, assentar) ou null; guardaDe(agente) -> guarda (esquecerLeads);
  *   ocupados: Set compartilhado com a chegada (o eco do nosso envio não é "o dono escreveu"); agora: () => ms;
  *   configDe(agente) -> bloco `prospeccao`; pastaDePrints(agente) -> a prints/ do agente.
+ *   agendar(fn, ms) -> cancelar: acorda o agente na hora de uma resposta agendada (o tique de 15 s também pega);
+ *   dormir(ms): o "digitando…" antes da resposta (a sessão precisa ter `digitando(jid, ligado)`).
  * @returns {{ tique(agente): Promise<string>, acordar(agente): Promise<void>, recuperar(): Promise<number>, parar(): Promise<void>, aoAck({ id, status }): void }}
  */
 export function criarDespacho({
@@ -57,9 +60,11 @@ export function criarDespacho({
   telegram = (aviso) => avisarNoTelegram({ raiz, ...aviso }), donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
   configDe = (agente) => lerAgentes(raiz)[agente]?.prospeccao,
   pastaDePrints = (agente) => join(pastaDaProspeccao(lerCliente(raiz), homedir(), agente), "prints"),
+  agendar = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return () => clearTimeout(t); },
+  dormir = (ms) => new Promise((ok) => { setTimeout(ok, ms).unref?.(); }),
 }) {
   const emCurso = new Map(), repetir = new Set(), pendentes = new Set(), proximoFrio = new Map();
-  const acks = new Map(), esperandoAck = new Map();
+  const acks = new Map(), esperandoAck = new Map(), despertadores = new Set();
   let parando = false;
   const agoraData = () => new Date(agora());
 
@@ -155,6 +160,13 @@ export function criarDespacho({
     return "espera";
   }
 
+  // Resposta agendada: acorda o agente na hora dela (sem isso, sairia no tique seguinte, até 15 s depois).
+  function acordarEm(agente, ate) {
+    if (parando) return;
+    const cancelar = agendar(() => { despertadores.delete(cancelar); acordar(agente); }, Math.max(0, ate.getTime() - agora()));
+    despertadores.add(cancelar);
+  }
+
   async function ensaiar(agente, envio, { lead, listas, texto: t, variacao }) {
     const feito = await banco.transacao(async (q) => {
       const tx = { consultar: q };
@@ -172,7 +184,7 @@ export function criarDespacho({
   }
 
   async function enviar(agente, envio, ctx) {
-    const { lead, sessao, conversa, nicho, texto: t, variacao, esperarMin } = ctx;
+    const { lead, sessao, conversa, nicho, texto: t, variacao, esperarMin, digitarMs = 0 } = ctx;
     const hoje = dataLocal(agoraData());
     let bytes;
     if (envio.imagem) {
@@ -206,10 +218,17 @@ export function criarDespacho({
       if (!cfg || destino({ liberado, controle: controleAgora, ensaio: cfg.ensaio, envio: { tipo: envio.tipo, aprovado: envio.aprovado }, lead: atual, agora: agoraData() }) === "ensaio") return await devolver(null);
       if (controleAgora.pausado && FRIOS.includes(envio.tipo)) return await devolver(new Date(agora() + ESPERA_SEM_CONEXAO_MS));
       guardaDe(agente)?.esquecerLeads?.();
+      // "digitando…" nos últimos segundos da espera; falhar aqui não segura a resposta.
+      const digitando = digitarMs > 0 && typeof sessao.digitando === "function";
+      if (digitando) {
+        await Promise.resolve(sessao.digitando(jid, true)).catch(() => {});
+        await dormir(digitarMs);
+      }
       let saiu;
       try {
         saiu = await sessao.enviar({ conversa: jid, texto: t, imagem: bytes });
       } catch (e) {
+        if (digitando) await Promise.resolve(sessao.digitando(jid, false)).catch(() => {});
         if (e?.status === 503) { await marcarEnvio(banco, envio.id, { estado: "na-fila", ate: new Date(agora() + ESPERA_SEM_CONEXAO_MS) }); return "espera"; }
         return await recusar(agente, envio, lead, "o envio falhou");
       }
@@ -282,6 +301,18 @@ export function criarDespacho({
     }
     const ctx = { lead, sessao, conversa, nicho, listas, texto: t.texto, variacao: t.variacao, esperarMin: decisao.esperarMin };
     const para = destino({ liberado, controle, ensaio: cfg.ensaio, envio: { tipo: envio.tipo, aprovado: envio.aprovado }, lead, agora: agoraData() });
+    // Resposta que sai de verdade espera como gente; a que vai a ensaio não (o dono aprova depois, e aí já passou).
+    if (para === "enviar" && rapido) {
+      const quando = quandoResponder({ base: envio.ateMensagem ?? conversa?.info?.ultimaDelaTs, agora: agoraData(), ritmo: cfg.ritmo, canal: envio.canal,
+        texto: t.texto, jaAgendada: envio.ate != null, sortear });
+      if (quando.ate) {
+        await esperar(envio, quando.ate);
+        acordarEm(agente, quando.ate);
+        // `rapido`: o laço do acordar segue com o resto da fila; esta fica de fora até o `ate`.
+        return { resultado: "agendado", rapido: true };
+      }
+      ctx.digitarMs = quando.digitarMs;
+    }
     const resultado = para === "ensaio" ? await ensaiar(agente, envio, ctx) : await enviar(agente, envio, ctx);
     return { resultado, rapido: rapido && resultado !== "espera" && resultado !== "vazio" };
   }
@@ -333,6 +364,8 @@ export function criarDespacho({
   /** Não pega envio novo e espera o que está em curso (até 25 s). */
   async function parar() {
     parando = true;
+    for (const cancelar of despertadores) cancelar();
+    despertadores.clear();
     let t;
     const limite = new Promise((ok) => { t = setTimeout(ok, PARAR_ATE_MS); t.unref?.(); });
     // Repete: o ack de um envio que termina agora entra em `pendentes` só depois do `parar`.
