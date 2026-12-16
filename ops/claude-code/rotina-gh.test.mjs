@@ -1276,3 +1276,26 @@ test('correção 3: push pelo GraphQL em sh -c, eval e subshell nega como o git 
   }
   assert.equal(classificar("sh -c 'gh api graphql -f query=\"query{viewer{login}}\"'", null).decisao, 'pedir');
 });
+
+// O review lê as issues ligadas à PR (a spec saiu do Linear para o GitHub): issue, comentários dela e commits da PR, só
+// lendo, passam na rotina de review; escrever na issue continua fora, e issue por URL nega (o pedido manda usar número e --repo).
+test('review: issues ligadas e commits da PR se leem pelo gh; escrever na issue não', () => {
+  const pr = { slug: 'acme/app', numero: 7 };
+  for (const cmd of [
+    'gh issue view 12 --repo acme/app --comments',
+    'gh issue view 12 --repo acme/lib --comments',
+    'gh api repos/acme/app/issues/12/comments --paginate',
+    'gh api repos/acme/app/issues/12',
+    "gh api repos/acme/app/pulls/7/commits --paginate --jq '.[].commit.message'",
+    'gh pr view 7 --repo acme/app --json commits,closingIssuesReferences',
+    'gh pr checks 7 --repo acme/app',
+    'gh run view 99 --repo acme/app --log-failed',
+  ]) assert.equal(classificar(cmd, pr).decisao, 'passa', cmd);
+  for (const [cmd, esperado] of [
+    ['gh issue view https://github.com/acme/app/issues/12 --comments', 'negar'],
+    ['gh issue edit 12 --repo acme/app --title x', 'negar'],
+    ['gh issue close 12 --repo acme/app', 'negar'],
+    ['gh issue comment 12 --repo acme/app --body x', 'pedir'],
+    ['gh api -X POST repos/acme/app/issues/12/comments -f body=x', 'pedir'],
+  ]) assert.equal(classificar(cmd, pr).decisao, esperado, cmd);
+});

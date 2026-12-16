@@ -4,6 +4,7 @@
 import { PERSONAGENS } from './personagens.mjs';
 import { linhasDoPedido, maiuscula } from './decidir-aprovacao.mjs';
 import { prazoDoPedido } from './pedido-rotulos.mjs';
+import { linkDaPR } from './link-pr.mjs';
 
 const minuscula = (t) => { const x = String(t ?? ''); return x.charAt(0).toLowerCase() + x.slice(1); };
 const ponto = (t) => { const x = String(t ?? '').trim(); return /[.!?…:]$/.test(x) ? x : `${x}.`; };
@@ -77,7 +78,7 @@ export function itemDoPedido(a, { agentes = {}, agora = Date.now() } = {}) {
     return { ...base, autor, numero,
       titulo: `${sujeito(agente)} revisou a PR${numero ? ` #${numero}` : ''}${autor ? ` de ${autor}` : ''}${n ? ` e achou ${plural(n, 'ponto', 'pontos')}` : ''}.`,
       fazer: 'Leia a review e escolha o que mandar ao GitHub.', citacao: explica, mais: null,
-      pri: { rotulo: 'Ver review', acao: 'review' }, sec: null };
+      pri: { rotulo: 'Ver review', acao: 'review' }, sec: null, github: linkDaPR(rv.slug, rv.numero) };
   }
   if (a.tipo === 'liberar') {
     const nome = valor('Rotina') ?? 'sem nome', acao = valor('Ação que ficou de fora') ?? '', crua = !acao || /^[\w-]+$/.test(acao.replace(/__/g, '_')) && /_/.test(acao);
@@ -237,6 +238,8 @@ export function montarItem(m, acoes = {}) {
     if (m.pri.acao === 'link') b.href = m.pri.href; else { b.type = 'button'; b.addEventListener('click', () => acoes.pri?.(m, b)); }
     b.dataset.acao = m.pri.acao; pe.append(b);
   }
+  // O link da PR no GitHub (só o que linkDaPR montou do repositório e do número): texto discreto, abre em outra aba.
+  if (m.github) { const a = el('a', 'Abrir no GitHub', 'notif-link'); a.href = m.github; a.target = '_blank'; a.rel = 'noopener noreferrer'; pe.append(a); }
   if (m.sec) { const b = el('button', m.sec.rotulo, 'notif-sec'); b.type = 'button'; b.dataset.acao = m.sec.acao; b.addEventListener('click', () => acoes.sec?.(m, b)); pe.append(b); }
   const retorno = el('span', undefined, 'notif-retorno'); retorno.setAttribute('role', 'status'); pe.append(retorno);
   if (m.onde || m.vence) {

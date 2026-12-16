@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { criarGitHub, tokenDoServidor, TOKEN_GH, termosDaConsulta } from "./github.mjs";
+import { criarGitHub, linhaDoTrecho, tokenDoServidor, TOKEN_GH, termosDaConsulta } from "./github.mjs";
 import { MAX_DIFF_BYTES, MAX_ARQUIVO_BYTES } from "./constantes.mjs";
 
 const ok = (stdout) => async () => ({ status: 0, stdout });
@@ -193,10 +193,53 @@ test("comentariosDoPendente lê o corpo e os comentários", async () => {
   } });
   const r = await gh.comentariosDoPendente("o/r", 7, 12);
   assert.deepEqual(chamadas[0], ["api", "repos/o/r/pulls/7/reviews/12", "--jq", ".body"]);
-  assert.deepEqual(chamadas[1], ["api", "repos/o/r/pulls/7/reviews/12/comments", "--paginate", "--jq", ".[] | {caminho: .path, linha: (.line // .original_line), texto: .body} | @json"]);
+  assert.deepEqual(chamadas[1], ["api", "repos/o/r/pulls/7/reviews/12/comments", "--paginate", "--jq", ".[] | {caminho: .path, linha: .line, original: .original_line, trecho: .diff_hunk, texto: .body} | @json"]);
   assert.deepEqual(r, { corpo: "corpo geral", comentarios: [{ caminho: "a.js", linha: 3, texto: "ruim" }, { caminho: "b.js", linha: null, texto: "ok" }] });
   await assert.rejects(gh.comentariosDoPendente("o/r", 7, "12"), /GitHub/);
   await assert.rejects(criarGitHub({ executar: async (c, a) => ({ status: 0, stdout: a.includes(".body") ? "" : "lixo" }) }).comentariosDoPendente("o/r", 7, 12), /GitHub/);
+});
+
+// Como o GitHub devolve o comentário de /reviews/<id>/comments (conferido em 16 dez): line, original_line e side nulos, só
+// position e diff_hunk. Antes a linha vinha de .line // .original_line e todo comentário ficava sem linha.
+test("comentariosDoPendente: sem line nem original_line, a linha sai do diff_hunk", async () => {
+  const trecho = "@@ -127,6 +127,7 @@ func x()\n \n \t// flags\n \tcmd.Flags()\n+\tnovo()";
+  const linhas = [
+    { caminho: "cmd/a.go", linha: null, original: null, trecho, texto: "Nova." },
+    { caminho: "src/b.ts", linha: null, original: null, trecho: "@@ -10,3 +10,2 @@\n ctx\n-removida", texto: "Lado antigo." },
+    { caminho: "src/c.ts", linha: 42, original: 40, trecho, texto: "Com line." },
+    { caminho: "src/d.ts", linha: null, original: 8, trecho, texto: "Só original." },
+    { caminho: "src/e.ts", linha: null, original: null, trecho: null, texto: "Sem trecho." },
+  ].map((c) => JSON.stringify(c)).join("\n");
+  const gh = criarGitHub({ executar: async (cmd, args) => ({ status: 0, stdout: args.at(-1) === ".body" ? "Ship.\n" : `${linhas}\n` }) });
+  const r = await gh.comentariosDoPendente("o/r", 7, 12);
+  assert.deepEqual(r.comentarios.map((c) => [c.caminho, c.linha]), [["cmd/a.go", 130], ["src/b.ts", 11], ["src/c.ts", 42], ["src/d.ts", 8], ["src/e.ts", null]]);
+});
+
+test("linhaDoTrecho: a última linha do trecho, no lado certo", () => {
+  assert.equal(linhaDoTrecho("@@ -1,2 +1,3 @@\n a\n+b"), 2);
+  assert.equal(linhaDoTrecho("@@ -5 +7 @@\n+x\n+y\n"), 8, "cabeçalho sem contagem e quebra no fim");
+  assert.equal(linhaDoTrecho("@@ -20,4 +30,3 @@\n a\n-b\n-c"), 22, "removida leva o número antigo");
+  assert.equal(linhaDoTrecho("@@ -1,2 +1,2 @@\n-a\n+b\n\\ No newline at end of file"), 1);
+  assert.equal(linhaDoTrecho("@@ -1,9 +1,9 @@\n a\n@@ -50,2 +60,2 @@\n b\n+c"), 61, "o último cabeçalho vale");
+  for (const ruim of [null, "", "sem cabeçalho\n+x", "@@ -1 +1 @@", 7]) assert.equal(linhaDoTrecho(ruim), null, String(ruim));
+});
+
+test("checksDaCabeca conta pendentes e falhas dos check runs e dos status, só lendo", async () => {
+  const sha = "a".repeat(40);
+  const chamadas = [];
+  const resposta = (runs, status) => criarGitHub({ executar: async (cmd, args) => {
+    chamadas.push(args);
+    return { status: 0, stdout: args[1].endsWith("/check-runs") ? runs : status };
+  } });
+  const gh = resposta("completed\tsuccess\nin_progress\t\nqueued\t\ncompleted\tfailure\ncompleted\tskipped\ncompleted\ttimed_out\n", "success\npending\nerror\n");
+  assert.deepEqual(await gh.checksDaCabeca("o/r", sha), { pendentes: 3, falharam: 3, total: 9 });
+  assert.deepEqual(chamadas[0], ["api", `repos/o/r/commits/${sha}/check-runs`, "--paginate", "--jq", '.check_runs[] | [.status, (.conclusion // "")] | @tsv']);
+  assert.deepEqual(chamadas[1], ["api", `repos/o/r/commits/${sha}/status`, "--jq", ".statuses[] | .state"]);
+  assert.ok(chamadas.every((a) => !a.includes("-X") && !a.includes("-f") && !a.includes("--input")), "só leitura");
+  assert.deepEqual(await resposta("", "").checksDaCabeca("o/r", sha), { pendentes: 0, falharam: 0, total: 0 });
+  assert.deepEqual(await resposta("completed\tsuccess\n", "success\n").checksDaCabeca("o/r", sha), { pendentes: 0, falharam: 0, total: 2 });
+  await assert.rejects(gh.checksDaCabeca("o/r", "main"), /GitHub/);
+  await assert.rejects(gh.checksDaCabeca("../r", sha), /GitHub/);
 });
 
 test("enviarPendente posta o evento COMMENT e lança sem vazar a saída", async () => {

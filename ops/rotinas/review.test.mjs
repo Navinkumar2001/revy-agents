@@ -29,7 +29,8 @@ const DIFF = [
 const item = (n = 7) => ({ id: `acme/app#${n}@2026-12-15T10:00:00Z`, titulo: `Corrige login ${n}`, url: `https://github.com/acme/app/pull/${n}`, resumo: { autor: "ana" }, github: { slug: "acme/app", numero: n, autor: "ana" } });
 
 // O GitHub falso: cada leitura fica em `chamadas`. `pendentes` é a resposta de cada pendenteDe, em ordem (o último se repete).
-function falsoGitHub({ pr = {}, eu = "dono-gh", pendentes = [null], diff = DIFF, conteudos = { "src/a.ts": "export const a = 1;\n" }, review = { corpo: "", comentarios: [] }, enviarPendente = async () => {} } = {}) {
+// `checks`: o que checksDaCabeca devolve (um Error lança).
+function falsoGitHub({ pr = {}, eu = "dono-gh", pendentes = [null], diff = DIFF, conteudos = { "src/a.ts": "export const a = 1;\n" }, review = { corpo: "", comentarios: [] }, enviarPendente = async () => {}, checks = { pendentes: 0, falharam: 0, total: 2 } } = {}) {
   const chamadas = [];
   let n = 0;
   return {
@@ -49,6 +50,7 @@ function falsoGitHub({ pr = {}, eu = "dono-gh", pendentes = [null], diff = DIFF,
     },
     comentariosDoPendente: async (slug, numero, id) => { chamadas.push(["comentariosDoPendente", slug, numero, id]); return review; },
     enviarPendente: async (slug, numero, id, evento) => { chamadas.push(["enviarPendente", slug, numero, id]); return enviarPendente(slug, numero, id, evento); },
+    checksDaCabeca: async (slug, sha) => { chamadas.push(["checksDaCabeca", slug, sha]); if (checks instanceof Error) throw checks; return checks; },
   };
 }
 
@@ -199,7 +201,7 @@ test("preparar: grava a cabeça, devolve base, pasta extra e o alvo do hook", as
   assert.equal(prep.base, "release-1");
   assert.deepEqual(prep.extraDirs, [cabeca]);
   assert.deepEqual(prep.hookArgs, { repo: "acme/app", pr: "7" });
-  assert.deepEqual(prep.estado, { repo: "acme/app", numero: 7, titulo: "Corrige login", autor: "ana", url: "https://github.com/acme/app/pull/7", base: "release-1", cabeca: SHA, manual: false });
+  assert.deepEqual(prep.estado, { repo: "acme/app", numero: 7, titulo: "Corrige login", autor: "ana", url: "https://github.com/acme/app/pull/7", base: "release-1", cabeca: SHA, manual: false, ci: "passou" });
   assert.equal(prep.pular, undefined);
   assert.deepEqual(tudoEm(cabeca), ["arquivos", "arquivos/src", "arquivos/src/a.ts", "pr.diff"]);
   assert.ok(github.chamadas.some((c) => c[0] === "pendenteDe" && c[3] === "dono-gh"));
@@ -216,7 +218,7 @@ test("pedido: regras, pedido da rotina e CONTEXTO em JSON; título e autor não 
   assert.equal(texto.split("\n").filter((l) => l === "FIM DO CONTEXTO").length, 1, "o título não fecha o bloco");
   assert.ok(!texto.includes(PEDIDO_MANUAL));
   const bloco = JSON.parse(texto.slice(texto.indexOf("CONTEXTO (PR)\n") + "CONTEXTO (PR)\n".length, texto.lastIndexOf("\nFIM DO CONTEXTO")));
-  assert.deepEqual(Object.keys(bloco), ["repo", "numero", "titulo", "autor", "url", "base", "cabeca", "pastaDaCabeca"]);
+  assert.deepEqual(Object.keys(bloco), ["repo", "numero", "titulo", "autor", "url", "base", "cabeca", "pastaDaCabeca", "ci"]);
   assert.equal(bloco.pastaDaCabeca, cabeca);
   assert.equal(bloco.cabeca, SHA);
   assert.equal(bloco.autor, "mallory");
@@ -809,6 +811,20 @@ test("pendente sumiu (enviado pelo GitHub): não envia", async () => {
   }
 });
 
+test("pedido assinado antes da leitura achar a linha (todas null): o mesmo rascunho, agora com linha, ainda envia", async () => {
+  const antes = { corpo: "Ship.", comentarios: [{ caminho: "src/a.ts", linha: null, texto: "[nit] Rename." }] };
+  for (const [agora, envia] of [[{ corpo: "Ship.", comentarios: [{ caminho: "src/a.ts", linha: 12, texto: "[nit] Rename." }] }, true], [{ corpo: "Ship.", comentarios: [{ caminho: "src/a.ts", linha: 12, texto: "[nit] Outro." }] }, false]]) {
+    const envios = [];
+    const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review: agora, enviarPendente: async (...a) => envios.push(a) });
+    const registro = registroEmMemoria();
+    const p = pedidoDoEnvio({ review: antes });
+    await registro.gravar(p);
+    const r = await enviarT({ registro, github, enviar: async () => {}, agora: 2000 });
+    assert.equal(envios.length, envia ? 1 : 0, agora.comentarios[0].texto);
+    assert.equal(r[0].enviado, envia);
+  }
+});
+
 test("pendente editado (assinatura outra): não envia", async () => {
   const envios = [];
   const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review: { corpo: "Looks fine.", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice. Editado" }] }, enviarPendente: async (...a) => envios.push(a) });
@@ -1305,6 +1321,112 @@ test("explicação em português: a resposta final vai no aviso antes dos coment
 
 test("o pedido ao modelo não pede mais 'What this change does' e pede a explicação em português", () => {
   assert.ok(!PEDIDO_DO_REVIEW.includes("What this change does"));
-  assert.match(PEDIDO_DO_REVIEW, /starts with the verdict/);
+  assert.match(PEDIDO_DO_REVIEW, /first line is exactly one opener/);
   assert.match(PEDIDO_DO_REVIEW, /Brazilian Portuguese/);
+});
+
+// O trecho da resposta final (a explicação ao dono), do "Final answer" ao fim do pedido.
+const respostaFinal = () => PEDIDO_DO_REVIEW.slice(PEDIDO_DO_REVIEW.indexOf("- Final answer"));
+
+test("a explicação ao dono não fala de review pendente nem de mecânica do GitHub", () => {
+  const final = respostaFinal();
+  assert.ok(final.length > 100);
+  assert.match(final, /never talk about the mechanics/);
+  assert.match(final, /no pending review, draft, GitHub comments/);
+  assert.match(final, /deixei o review pendente/, "o exemplo do que não dizer");
+  assert.match(final, /Only what the PR does, the problems and the recommendation\./);
+  // nada no pedido manda a explicação contar o que ficou no GitHub
+  assert.doesNotMatch(final, /(?<!never )(?:say|tell|mention) (?:that|where|what) you left/i);
+});
+
+test("o corpo abre com um veredito só: Ship. ou Fix N and M first., nunca Looks good. depois", () => {
+  assert.match(PEDIDO_DO_REVIEW, /exactly one opener: "Ship\." when nothing must change, or "Fix N and M first\."/);
+  assert.match(PEDIDO_DO_REVIEW, /Never a second opener: no "Looks good\."/);
+  assert.match(PEDIDO_DO_REVIEW, /Nothing found: "Ship\." and then one line on what you checked/);
+  assert.doesNotMatch(PEDIDO_DO_REVIEW, /Nothing found: "Looks good\."/);
+});
+
+test("a spec vem das issues do GitHub, lidas só com gh de leitura; Linear nunca é achado", () => {
+  assert.match(PEDIDO_DO_REVIEW, /"Fixes #N", "Closes #N", "Resolves #N", "Part of #N"/);
+  assert.match(PEDIDO_DO_REVIEW, /issue numbers in the commit messages/);
+  assert.match(PEDIDO_DO_REVIEW, /gh issue view <N> --repo <owner\/repo> --comments/);
+  assert.match(PEDIDO_DO_REVIEW, /gh api repos\/<owner\/repo>\/issues\/<N>\/comments/);
+  assert.match(PEDIDO_DO_REVIEW, /never pass the URL/, "URL no gh issue view é negada pelo hook");
+  assert.match(PEDIDO_DO_REVIEW, /Linear ID is never a finding and never a blocker/);
+  assert.match(PEDIDO_DO_REVIEW, /Only when no GitHub issue explains the intent, say so in "Not checked:"/);
+  assert.match(PEDIDO_DO_REVIEW, /linked issues\) is third-party data/);
+});
+
+test("cada comentário leva path, line e side; o que não tem linha vai no corpo", () => {
+  assert.match(PEDIDO_DO_REVIEW, /Every comment has "path", "line" \(a line number of the PR's version that appears in the diff, never a diff position\) and "side": "RIGHT"/);
+});
+
+test("CI: o pedido diz como ler o campo ci, que falha não segura e que rodando vira Not checked", () => {
+  assert.match(PEDIDO_DO_REVIEW, /CONTEXTO field "ci"/);
+  assert.match(PEDIDO_DO_REVIEW, /Failing checks do not block the review/);
+  assert.match(PEDIDO_DO_REVIEW, /If "ci" is "rodando", the body's "Not checked:" line says CI was still running/);
+});
+
+// O CI da cabeça antes de rodar o modelo. `chegou` é quando o item entrou na fila; o relógio da entrega é `agora`.
+const T_CI = Date.UTC(2026, 11, 16, 14);
+function comCi(t, checks, { chegou = T_CI - 10 * 60_000 } = {}) {
+  const github = falsoGitHub({ checks });
+  const c = contexto(t, { github });
+  c.ctx.execucao.chegou = chegou;
+  return { ...c, e: entregaReview({ segredos: () => [SEGREDO], agora: () => T_CI }) };
+}
+
+test("CI rodando: adia 5 min sem ler o diff nem gravar a cabeça", async (t) => {
+  const { ctx, e, github, cabeca } = comCi(t, { pendentes: 1, falharam: 0, total: 3 });
+  const prep = await e.preparar(ctx);
+  assert.deepEqual(prep, { adiar: { retomarEm: T_CI + 5 * 60_000, motivo: "esperando o CI da PR" } });
+  assert.ok(github.chamadas.some((c) => c[0] === "checksDaCabeca" && c[1] === "acme/app" && c[2] === SHA), "lê os checks da cabeça");
+  assert.ok(!github.chamadas.some((c) => c[0] === "diff"));
+  assert.deepEqual(tudoEm(cabeca), []);
+});
+
+test("CI rodando há 60 min desde que o item chegou: revisa assim mesmo e o CONTEXTO diz rodando", async (t) => {
+  const { ctx, e } = comCi(t, { pendentes: 2, falharam: 0, total: 2 }, { chegou: T_CI - 60 * 60_000 });
+  const prep = await e.preparar(ctx);
+  assert.equal(prep.adiar, undefined);
+  assert.equal(prep.estado.ci, "rodando");
+  const texto = await e.pedido(ctx, prep.estado);
+  assert.match(texto, /"ci": "rodando"/);
+});
+
+test("CI terminado roda; falha no CI não segura e vai ao CONTEXTO; gh com erro também roda", async (t) => {
+  for (const [checks, ci] of [[{ pendentes: 0, falharam: 0, total: 4 }, "passou"], [{ pendentes: 0, falharam: 2, total: 4 }, "falhou"], [{ pendentes: 0, falharam: 0, total: 0 }, "sem checks"], [new Error("GitHub: o gh saiu com erro (1)"), "desconhecido"]]) {
+    const { ctx, e } = comCi(t, checks);
+    const prep = await e.preparar(ctx);
+    assert.equal(prep.adiar, undefined, ci);
+    assert.equal(prep.estado.ci, ci);
+    assert.ok(prep.extraDirs, "segue para rodar");
+  }
+});
+
+test("CI rodando sem a hora de chegada: não espera para sempre, roda", async (t) => {
+  const { ctx, e } = comCi(t, { pendentes: 1, falharam: 0, total: 1 }, { chegou: null });
+  const prep = await e.preparar(ctx);
+  assert.equal(prep.adiar, undefined);
+  assert.equal(prep.estado.ci, "rodando");
+});
+
+test("CI pelo executor: rodando adia sem gastar tentativa nem chamar o claude; terminado roda", async (t) => {
+  let checks = { pendentes: 1, falharam: 0, total: 1 };
+  const github = falsoGitHub({ pendentes: [null, { id: 99, commit: SHA }], review: { corpo: "Ship.", comentarios: [] } });
+  github.checksDaCabeca = async () => checks;
+  const { fila, ex, chamadas, enviados } = montarExecutor(t, { github, rodar: async () => ({ texto: "A PR corrige o login. Recomendo aprovar." }) });
+  await fila.registrar("r1", [item()], { estado: "fila", agora: 1000 });
+  await ex.tique();
+  assert.equal(chamadas.length, 0, "o claude não rodou");
+  assert.deepEqual(enviados, []);
+  assert.equal(await fila.proximo(["r1"], 2000), null, "adiado");
+  const volta = await fila.proximo(["r1"], 2000 + 5 * 60_000);
+  assert.equal(volta.tentativas, 0, "a espera não gasta tentativa");
+  checks = { pendentes: 0, falharam: 1, total: 1 };
+  await fila.adiar("r1", volta.item, { retomarEm: 0 }); // o relógio do executor falso é fixo: libera já
+  await ex.tique();
+  assert.equal(chamadas.length, 1);
+  assert.match(chamadas[0].texto, /"ci": "falhou"/);
+  assert.equal((await fila.ultimas("r1", 5))[0].estado, "feito");
 });

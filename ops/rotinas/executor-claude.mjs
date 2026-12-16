@@ -57,7 +57,7 @@ const alvoDoItem = (dados) => {
 
 export function criarExecutorDeRotinas({
   raiz, fila, claudeCode, esteira = null, enviarAoDono, registro, github, agora = Date.now, executar = executarPadrao,
-  reposDir = pastaDeRepos(), porEntrega = { review: entregaReview({ github, registro, enviarAoDono, raiz }) }, segredos = segredosPadrao, intervaloPedidosMs = INTERVALO_PEDIDOS_MS,
+  reposDir = pastaDeRepos(), porEntrega = { review: entregaReview({ github, registro, enviarAoDono, raiz, agora }) }, segredos = segredosPadrao, intervaloPedidosMs = INTERVALO_PEDIDOS_MS,
 }) {
   let ocupado = false;
 
@@ -181,10 +181,21 @@ export function criarExecutorDeRotinas({
       const exigirToken = () => { if (!token) throw semToken ?? new Error("o gh do servidor não está logado"); };
       const ctx = {
         cron: c, id: prox.item, dados: prox.dados, raiz, pessoa: c.pessoa, github, registro,
-        execucao: { id, sessao, cabeca, conta: executor.conta, repo: executor.repo, tentativas: prox.tentativas + 1 },
+        execucao: { id, sessao, cabeca, conta: executor.conta, repo: executor.repo, tentativas: prox.tentativas + 1, chegou: prox.chegou },
         enviarAoDono: (texto) => avisar(texto, token), exigirToken,
       };
       const prep = entrega ? ((await entrega.preparar(ctx)) ?? {}) : {};
+      // A entrega pede para esperar (o review com CI rodando): volta à fila sem gastar a tentativa, nada roda.
+      if (prep.adiar) {
+        concluir = null;
+        const motivo = umaLinha(prep.adiar.motivo, 120) || null;
+        const retomarEm = Number(prep.adiar.retomarEm);
+        try {
+          await fila.adiar(prox.rotina, prox.item, { retomarEm: Number.isFinite(retomarEm) ? retomarEm : agora(), motivo, devolverTentativa: true });
+          log({ id: c.id, item: prox.item, adiado: true, motivo });
+        } catch { log({ id: c.id, item: prox.item, erro: "não adiei o item" }); } // fica rodando: o recuperar devolve à fila
+        return;
+      }
       if (prep.pular) {
         concluir = { estado: prep.pular.estado === "feito" ? "feito" : "falhou", motivo: umaLinha(prep.pular.motivo, 120) || null };
         log({ id: c.id, item: prox.item, entregue: prep.pular.entregue === true, motivo: concluir.motivo });

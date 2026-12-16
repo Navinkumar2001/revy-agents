@@ -61,8 +61,10 @@ export function filaNoBanco(abrirBanco) {
       if (!ESTADOS_FINAIS.includes(estado)) throw new Error(`estado final inválido: ${estado}`);
       await q("update rotina_itens set estado = $3, motivo = $4, terminou = $5 where rotina = $1 and item = $2", [rotina, item, estado, motivo, agora]);
     },
-    async adiar(rotina, item, { retomarEm, motivo = null }) {
-      await q("update rotina_itens set estado = 'fila', retomar_em = $3, motivo = $4 where rotina = $1 and item = $2", [rotina, item, retomarEm, motivo]);
+    // `devolverTentativa`: o item foi tomado (tentativas + 1) mas não chegou a rodar o modelo (o review esperando o CI);
+    // a tentativa volta, senão 3 esperas o dariam por "parou 3 vezes no meio".
+    async adiar(rotina, item, { retomarEm, motivo = null, devolverTentativa = false }) {
+      await q("update rotina_itens set estado = 'fila', retomar_em = $3, motivo = $4, tentativas = case when $5 then greatest(tentativas - 1, 0) else tentativas end where rotina = $1 and item = $2", [rotina, item, retomarEm, motivo, devolverTentativa === true]);
     },
     // Estado da entrega guardado no item (`dados.entrega`), para a reexecução saber o que a execução anterior viu.
     async anotarEntrega(rotina, item, campos) {
@@ -140,9 +142,9 @@ export function filaEmMemoria() {
       const l = itens.get(chave(rotina, item));
       if (l) Object.assign(l, { estado, motivo, terminou: agora });
     },
-    async adiar(rotina, item, { retomarEm, motivo = null }) {
+    async adiar(rotina, item, { retomarEm, motivo = null, devolverTentativa = false }) {
       const l = itens.get(chave(rotina, item));
-      if (l) Object.assign(l, { estado: "fila", retomarEm, motivo });
+      if (l) Object.assign(l, { estado: "fila", retomarEm, motivo, ...(devolverTentativa === true && { tentativas: Math.max(l.tentativas - 1, 0) }) });
     },
     async anotarEntrega(rotina, item, campos) {
       const l = itens.get(chave(rotina, item));
