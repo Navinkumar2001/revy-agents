@@ -3,14 +3,21 @@
 import { lerAgentes, slugDoNome } from "../agente/agentes.mjs";
 import { erro } from "../comum/util.mjs";
 import { PROSPECCAO_PADRAO } from "./config.mjs";
-import { colunaDoLead, esperarDono } from "./etapas.mjs";
-import { lerLead, listarLeads, mudarLead, resumoDoAgente } from "./leads.mjs";
-import { lerListas, listarNichos, salvarNicho, travarAgente, validarNicho } from "./nichos.mjs";
+import { avisar as avisarDoLead } from "./avisos.mjs";
+import { mudarControle } from "./controle.mjs";
+import { assumir as assumirLead, colunaDoLead, devidoLembrete, devolver as devolverLead, enviosQueContamHoje, esperarDono, motivoSemFollowUp, tetoDoDia } from "./etapas.mjs";
+import { enfileirar } from "./envios.mjs";
+import { enviosDoAgente, lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "./leads.mjs";
+import { nomeDeExibicao, validarNomeExibicao } from "./modelos.mjs";
+import { lerListas, lerNicho, listarNichos, salvarNicho, travarAgente, validarNicho } from "./nichos.mjs";
 import { criarPendencia } from "./pendencias.mjs";
 import { normalizar } from "./regras.mjs";
+import { chamarServico, pastaDoServico } from "./servico-comum.mjs";
 
-const TOOLS_DO_DONO = ["estado", "fila", "ver_lead", "nichos", "buscar", "rascunho_texto", "pesquisar_nicho", "rascunho_nicho", "passar_ao_dono"];
-// `pedido` é o chat do dono antigo (mesma lista); `respostas` e `construtor` chegam na entrega 2a.
+const TOOLS_DO_DONO = ["estado", "fila", "ver_lead", "nichos", "buscar", "rascunho_texto", "pesquisar_nicho", "rascunho_nicho", "passar_ao_dono",
+  "enfileirar_aberturas", "enfileirar_devidos", "assumir", "devolver", "pausar", "retomar", "desligar_envio"];
+// `pedido` é o chat do dono antigo (mesma lista); `respostas` e `construtor` chegam na entrega 2b. Nenhuma tool liga o envio:
+// isso é do interruptor do painel (e só com a liberação do código). Respostas ligadas é campo do bloco, no Configurar.
 export const PERFIS = Object.freeze({ dono: TOOLS_DO_DONO, pedido: TOOLS_DO_DONO, respostas: [], construtor: [] });
 /** A execução (prospeccao_rodadas.tipo) diz o perfil. */
 export const PERFIL_DO_TIPO = Object.freeze({ pedido: "dono", respostas: "respostas", construtor: "construtor" });
@@ -57,6 +64,13 @@ const DEFINICOES = {
   rascunho_texto: ["Propõe um texto do agente; o dono aprova no sino.", objeto({ chave: texto("roteiro, negociacao, rotina, pos-venda, abertura, lembrete ou follow-up"), texto: texto("o texto inteiro") }, ["chave", "texto"])],
   pesquisar_nicho: ["O que o servidor já sabe (nichos, listas, padrões). Não faz rede: pesquise com a web do chat.", objeto({ nicho: texto("tema, opcional") })],
   rascunho_nicho: ["Propõe um nicho inteiro (rascunho); o dono aprova no sino.", objeto(NICHO_PROPS, ["nome", "buscas", "entra"])],
+  enfileirar_aberturas: ["Põe na fila de envio a abertura (passo 1) de leads que estão em `fila`, até o teto que sobra hoje. O serviço manda no ritmo dele. Devolve só ids e motivos fixos.", objeto({ leads: lista("os leads, no máximo 100", objeto({ id: { type: "integer" }, nomeExibicao: texto("como chamar a loja, curto; inválido vira o nome do Maps limpo"), artigo: texto("da, do, das ou dos; opcional") }, ["id"])) }, ["leads"])],
+  enfileirar_devidos: ["Põe na fila os envios que já venceram: `lembrete` (passo 2 de quem não respondeu à abertura) ou `follow-up` (quem viu o exemplo e sumiu). Devolve só ids e motivos fixos.", objeto({ tipo: texto("lembrete ou follow-up") }, ["tipo"])],
+  assumir: ["O dono assume a conversa do lead: o agente para de responder e de enviar a ele.", objeto({ id: { type: "integer" } }, ["id"])],
+  devolver: ["O dono devolve a conversa ao agente; o que ele escreveu até agora não conta como nova assunção.", objeto({ id: { type: "integer" } }, ["id"])],
+  pausar: ["Pausa o agente: nenhuma abertura nem lembrete sai; respostas a quem já conversa continuam.", objeto({})],
+  retomar: ["Tira a pausa do agente.", objeto({})],
+  desligar_envio: ["Desliga o interruptor de envio: o que estiver na fila vira ensaio. Ligar de novo é só pelo painel.", objeto({})],
   passar_ao_dono: ["Passa o lead ao dono quando ele QUER FECHAR (aceitou o preço, perguntou como pagar, pediu para começar). Só pergunta de preço não passa.", objeto({ id: { type: "integer" }, motivo: texto("por que o lead quer fechar, em uma frase") }, ["id", "motivo"])],
 };
 /** As definições MCP de um perfil, sem banco: o servidor MCP (processo à parte) só precisa disto. */
@@ -76,9 +90,24 @@ const textoOpcional = (v, rotulo) => {
 };
 
 const MAX_IGNORAR = 20;
+const MAX_LOTE = 100;
+const ARTIGOS = ["da", "do", "das", "dos"];
+const caminhoDoPrint = (print) => (typeof print === "string" ? print : print?.caminho ?? null);
+// O nome da abertura: o do dono se passar pela validação; senão o do Maps limpo (também validado); senão null.
+function nomeParaEnvio(escolhido, lead, listas) {
+  for (const tentar of [() => escolhido, () => nomeDeExibicao(lead.nome, { regiao: listas?.regiao ?? [] })]) {
+    try { const v = tentar(); if (v !== undefined && v !== null) return validarNomeExibicao(v); } catch { /* tenta o próximo */ }
+  }
+  return null;
+}
 /** @param {{ banco: { consultar: Function, transacao: Function }, buscas: { iniciar: Function }, raiz: string, agora?: () => number, avisar?: (aviso: { agente: string, dono: string|null, titulo: string, texto: string }) => unknown }} deps
  *  `avisar` leva o aviso ao sino e ao push; sem ele a passagem só marca o lead. */
-export function criarTools({ banco, buscas, raiz, agora = () => Date.now(), avisar = null }) {
+export function criarTools({ banco, buscas, raiz, agora = () => Date.now(), avisar = null, acordar = null }) {
+  // Depois de enfileirar, o serviço despacha já. Serviço parado ou lento: em silêncio, o relógio dele pega depois.
+  const acordarServico = acordar ?? (async (agente) => { try { await chamarServico(pastaDoServico(raiz), "/acordar", { agente }, { prazoMs: 3000 }); } catch { /* sem serviço */ } });
+  const noAgente = (agente, fazer) => banco.transacao(async (q) => { const tx = { consultar: q }; await travarAgente(tx, agente); return fazer(tx); });
+  const aberto = async (tx, lead, tipo) => (await tx.consultar("select 1 from prospeccao_envios where lead = $1 and tipo = $2 and estado in ('na-fila', 'enviando', 'ensaio')", [lead, tipo])).rows.length > 0;
+
   const marcarFez = (contexto) => (contexto.execucao ? banco.consultar("update prospeccao_rodadas set fez = true where id = $1", [contexto.execucao]) : null);
 
   async function contagens(leadId) {
@@ -143,6 +172,88 @@ export function criarTools({ banco, buscas, raiz, agora = () => Date.now(), avis
       try { await avisar?.({ agente: contexto.agente, dono: contexto.dono ?? null, titulo: `Lead ${id} quer fechar`, texto: motivo.slice(0, 300) }); avisado = Boolean(avisar); } catch { /* sem aviso */ }
       return { ok: true, lead: id, coluna: "esperando-voce", avisado };
     },
+    async enfileirar_aberturas({ agente }, args, contexto) {
+      if (!Array.isArray(args.leads) || args.leads.length > MAX_LOTE || args.leads.some((l) => l === null || typeof l !== "object")) throw erro(400, `Mande uma lista de até ${MAX_LOTE} leads.`);
+      const agoraMs = agora();
+      const { ritmo } = lerAgentes(raiz)[agente].prospeccao;
+      const feito = await noAgente(agente, async (tx) => {
+        const listas = await lerListas(tx, agente);
+        const envios = await enviosDoAgente(tx, agente, "whatsapp");
+        const { rows: [{ n }] } = await tx.consultar("select count(*)::int as n from prospeccao_envios where agente = $1 and tipo = 'abertura' and estado in ('na-fila', 'ensaio')", [agente]);
+        let restante = tetoDoDia(envios, new Date(agoraMs), ritmo.whatsapp) - enviosQueContamHoje(envios, new Date(agoraMs)) - n;
+        const recusadas = [];
+        let enfileiradas = 0;
+        for (const pedido of args.leads) {
+          const id = Number(pedido.id);
+          const recusar = (motivo) => recusadas.push({ id: Number.isSafeInteger(id) ? id : null, motivo });
+          const lead = Number.isSafeInteger(id) && id > 0 ? await lerLead(tx, id) : null;
+          if (lead?.agente !== agente) { recusar("nao-encontrado"); continue; }
+          if (lead.etapa !== "fila" || lead.assumida) { recusar("fora-da-fila"); continue; }
+          if (lead.canal !== "whatsapp") { recusar("outro-canal"); continue; }
+          if (await aberto(tx, id, "abertura")) { recusar("ja-na-fila"); continue; }
+          if (restante <= 0) { recusar("teto"); continue; }
+          const nome = nomeParaEnvio(pedido.nomeExibicao, lead, listas);
+          if (!nome) { recusar("nome"); continue; }
+          const artigo = ARTIGOS.includes(pedido.artigo) ? pedido.artigo : null;
+          await mudarLead(tx, id, (l) => { l.nomeExibicao = nome; if (artigo) l.artigo = artigo; });
+          await enfileirar(tx, { agente, canal: lead.canal, lead: id, tipo: "abertura", modelo: "abertura", nicho: lead.nicho, rodada: contexto.execucao ?? null });
+          restante--; enfileiradas++;
+        }
+        return { enfileiradas, recusadas };
+      });
+      await marcarFez(contexto);
+      if (feito.enfileiradas) await acordarServico(agente);
+      return feito;
+    },
+    async enfileirar_devidos({ agente }, args, contexto) {
+      if (!["lembrete", "follow-up"].includes(args.tipo)) throw erro(400, "O tipo deve ser lembrete ou follow-up.");
+      const agoraData = new Date(agora());
+      const { dias } = lerAgentes(raiz)[agente].prospeccao;
+      const feito = await noAgente(agente, async (tx) => {
+        const lembrete = args.tipo === "lembrete";
+        const leads = await listarLeads(tx, { agente, canal: "whatsapp", etapas: [lembrete ? "abordada" : "viu-exemplo"] });
+        const devidos = leads.filter((l) => (lembrete ? devidoLembrete(l, agoraData, { canal: l.canal, dias: dias.lembrete }) : !l.assumida && motivoSemFollowUp(l, agoraData) === null));
+        const links = new Map();
+        const temLink = async (slug) => { if (!links.has(slug)) links.set(slug, Boolean(slug && (await lerNicho(tx, agente, slug))?.link)); return links.get(slug); };
+        const recusadas = [];
+        let enfileiradas = 0;
+        for (const lead of devidos) {
+          if (await aberto(tx, lead.id, args.tipo)) { recusadas.push({ id: lead.id, motivo: "ja-na-fila" }); continue; }
+          const imagem = lembrete ? caminhoDoPrint(lead.print) : null;
+          // O passo 2 mostra o print ou o link do nicho; sem nenhum dos dois não há o que mandar.
+          if (lembrete && !imagem && !(await temLink(lead.nicho))) {
+            await avisarDoLead(tx, { agente, lead: lead.id, tipo: "sem-link", agora: agoraData });
+            recusadas.push({ id: lead.id, motivo: "sem-link" });
+            continue;
+          }
+          await enfileirar(tx, { agente, canal: lead.canal, lead: lead.id, tipo: args.tipo, modelo: lembrete ? "apresentacao" : "follow-up", nicho: lead.nicho, rodada: contexto.execucao ?? null, imagem });
+          enfileiradas++;
+        }
+        return { enfileiradas, recusadas };
+      });
+      await marcarFez(contexto);
+      if (feito.enfileiradas) await acordarServico(agente);
+      return feito;
+    },
+    async assumir({ agente }, args, contexto) {
+      const id = idDe(args.id);
+      await mudarLead(banco, id, (l) => { doAgente(l, agente); assumirLead(l); });
+      await marcarFez(contexto);
+      return { ok: true, lead: id, assumida: true };
+    },
+    async devolver({ agente }, args, contexto) {
+      const id = idDe(args.id);
+      // O lead fica travado enquanto a conversa é lida; devolver aprende a conversa inteira.
+      await banco.transacao((q) => {
+        const tx = { consultar: q };
+        return mudarLead(tx, id, async (l) => { doAgente(l, agente); devolverLead(l, (await mensagensDoLead(tx, id, { ultimas: null })).map(paraLeitura)); });
+      });
+      await marcarFez(contexto);
+      return { ok: true, lead: id, assumida: false };
+    },
+    async pausar({ agente }, _args, contexto) { await mudarControle(banco, agente, (c) => ({ ...c, pausado: true })); await marcarFez(contexto); return { ok: true, pausado: true }; },
+    async retomar({ agente }, _args, contexto) { await mudarControle(banco, agente, (c) => ({ ...c, pausado: false })); await marcarFez(contexto); return { ok: true, pausado: false }; },
+    async desligar_envio({ agente }, _args, contexto) { await mudarControle(banco, agente, (c) => ({ ...c, envioLigado: false })); await marcarFez(contexto); return { ok: true, envioLigado: false }; },
     async rascunho_nicho(contexto, args) {
       const { agente } = contexto;
       if (args.canal !== undefined && args.canal !== "whatsapp") throw erro(400, "Canal recusado: só WhatsApp nesta entrega.");
@@ -176,7 +287,7 @@ export function criarTools({ banco, buscas, raiz, agora = () => Date.now(), avis
     async executar(contexto, nome, args = {}) {
       if (!Object.hasOwn(PERFIS, contexto.perfil) || !PERFIS[contexto.perfil].includes(nome)) throw erro(400, "tool indisponível");
       if (args === null || typeof args !== "object" || Array.isArray(args)) throw erro(400, "Os argumentos devem ser um objeto.");
-      return rodar[nome](contexto, args);
+      return rodar[nome](contexto, args, contexto);
     },
   };
 }
