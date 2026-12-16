@@ -121,13 +121,20 @@ export function configuracaoDaRotina({ node, hook, args }) {
 // liberada (o hook de aprovação das conexões e o dos ajudantes vêm dela) e troca o allow: sem `Bash`, com `Edit`/`Write`
 // só em `<pastaDoAgente>/**` (`//` = absoluto). `deny` ganha de `allow`: o Edit solto NÃO entra no deny, senão negaria a pasta.
 // `mcp` (módulo ligado): soma as tools do MCP `prospeccao_agente`. Segredo, config/ e .env seguem negados para ler e escrever.
-const dentroDe = (p) => { const d = String(p).replace(/\\/g, "/").replace(/\/+$/, ""); return d.startsWith("/") ? `/${d}` : d; };
+// `//` = absoluto. No Windows `C:/x` vira `//c/x` (a forma que o Claude Code espera para a letra da unidade).
+const dentroDe = (p) => {
+  const d = String(p).replace(/\\/g, "/").replace(/\/+$/, "");
+  const unidade = /^([A-Za-z]):(\/.*)?$/.exec(d);
+  if (unidade) return `//${unidade[1].toLowerCase()}${unidade[2] ?? ""}`;
+  return d.startsWith("/") ? `/${d}` : d;
+};
 export function configuracaoDoAgenteProspeccao({ pastaDoAgente, raiz, mcp = false, ...sessao }) {
   if (typeof pastaDoAgente !== "string" || !pastaDoAgente || typeof raiz !== "string" || !raiz) throw new Error("configuracaoDoAgenteProspeccao: falta pastaDoAgente e raiz");
   const base = configuracaoDaSessao({ ...sessao, escrita: true });
   const pasta = dentroDe(pastaDoAgente), cfg = dentroDe(raiz);
   const allow = [...base.permissions.allow.filter((r) => !["Bash", "Edit", "Write"].includes(r)), `Edit(${pasta}/**)`, `Write(${pasta}/**)`, "WebFetch", "WebSearch", ...(mcp ? ["mcp__prospeccao_agente__*"] : [])];
-  const proibido = ["Edit", "Write"].flatMap((t) => [`${t}(${cfg}/config/**)`, `${t}(//**/.env)`, `${t}(//**/.env.*)`, `${t}(//**/.claude/**)`]);
+  // O AGENTE.md vira o sistema do próximo turno: o agente não o reescreve (deny ganha do allow da pasta).
+  const proibido = ["Edit", "Write"].flatMap((t) => [`${t}(${pasta}/AGENTE.md)`, `${t}(${cfg}/config/**)`, `${t}(//**/.env)`, `${t}(//**/.env.*)`, `${t}(//**/.claude/**)`]);
   const deny = [...new Set([...base.permissions.deny, "Bash", "NotebookEdit", ...SEM_SEGREDO, ...SEM_SEGREDO_DA_ROTINA, `Read(${cfg}/config/**)`, "Read(./config/**)", "Read(./.env)", "Read(./.env.*)", ...proibido])];
   return { ...base, permissions: { allow, deny } };
 }

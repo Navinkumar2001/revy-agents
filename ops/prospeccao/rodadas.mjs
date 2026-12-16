@@ -16,6 +16,10 @@ const hashDe = (token) => createHash("sha256").update(token).digest("hex");
 export async function abrirExecucao(banco, { agente, conversa = null, tipo = "pedido", pessoa = null }) {
   if (!TIPOS.includes(tipo)) throw erro(400, "O tipo da execução é inválido.");
   const token = novoToken();
+  // Execução do agente que passou do teto de idade e continua `rodando` (o fechamento falhou): fecha antes, senão o 409 não sai nunca.
+  await banco.consultar(
+    "update prospeccao_rodadas set estado = 'interrompida', fim = now(), token_hash = null where agente = $1 and estado = 'rodando' and inicio <= now() - ($2::bigint * interval '1 millisecond')",
+    [agente, VALIDADE_DO_TOKEN_MS]);
   try {
     const { rows } = await banco.consultar(
       "insert into prospeccao_rodadas (agente, pessoa, tipo, estado, conversa, token_hash, inicio) values ($1, $2, $3, 'rodando', $4, $5, now()) returning id",

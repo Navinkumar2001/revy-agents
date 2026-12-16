@@ -59,6 +59,7 @@ import { FONTES as FONTES_COLETA, coletaDisponivel, contaDaColeta, gravarChave, 
 import { MAX_AUDIO_BYTES, audioLigado, transcrever } from './transcricao.mjs';
 import { bancoPreguicoso } from '../../ops/comum/banco.mjs';
 import { registrarAviso } from '../../ops/operacao/avisos.mjs';
+import { avisarNoTelegram } from '../../ops/prospeccao/aviso-telegram.mjs';
 import { recuperarExecucoes } from '../../ops/prospeccao/rodadas.mjs';
 import { criarConversas } from '../../ops/empresa/conversas.mjs';
 import { criarPush } from '../../ops/operacao/push.mjs';
@@ -311,6 +312,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   const avisarDaProspeccao = async ({ agente, dono, titulo, texto }) => {
     registrarAviso(raiz, { tipo: 'alerta', titulo, texto, agora: agora() });
     if (dono) await push.avisar(dono, { titulo, corpo: texto, url: `/prospeccao?agente=${encodeURIComponent(agente)}`, tag: `prospeccao-${agente}` }, { agora: agora() }).catch(() => {});
+    // Telegram: pelo bot do agente, se ele tem um (a função já não faz nada sem bot e nunca lança).
+    if (dono) await avisarNoTelegram({ raiz, agente, dono, link: `/prospeccao?agente=${encodeURIComponent(agente)}` });
   };
   const rotasProspeccao = buscasDaProspeccao ? criarRotasProspeccao({ raiz, banco: bancoProspeccao, buscas: buscasDaProspeccao, agora, avisar: avisarDaProspeccao }) : null;
   const prospeccaoLigada = () => rotasProspeccao !== null && moduloLigado('prospeccao', raiz);

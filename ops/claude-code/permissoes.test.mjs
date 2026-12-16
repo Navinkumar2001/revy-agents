@@ -255,3 +255,13 @@ test('configuracaoDoAgenteProspeccao: sem Bash, Edit e Write só na pasta do age
   assert.ok(!configuracaoDoAgenteProspeccao({ pastaDoAgente: pasta, raiz: '/srv/ws', node: 'node', script: 'h.mjs', reposDir: '/srv/repos' }).permissions.allow.includes('mcp__prospeccao_agente__*'), 'sem o módulo, sem o MCP');
   assert.throws(() => configuracaoDoAgenteProspeccao({ raiz: '/srv/ws', node: 'n', script: 's', reposDir: '/r' }));
 });
+
+test('configuracaoDoAgenteProspeccao: caminho do Windows vira //c/..., e o AGENTE.md do agente é negado para Edit e Write', () => {
+  const pasta = 'C:\\Users\\ana\\ws\\privado\\ana\\agentes\\vendas';
+  const { allow, deny } = configuracaoDoAgenteProspeccao({ pastaDoAgente: pasta, raiz: 'C:\\Users\\ana\\ws', node: 'node', script: 'h.mjs', reposDir: 'C:/r' }).permissions;
+  const base = '//c/Users/ana/ws/privado/ana/agentes/vendas';
+  assert.ok(allow.includes(`Edit(${base}/**)`) && allow.includes(`Write(${base}/**)`), allow.join(' '));
+  for (const t of ['Edit', 'Write']) assert.ok(deny.includes(`${t}(${base}/AGENTE.md)`), t);
+  assert.ok(deny.includes('Read(//c/Users/ana/ws/config/**)'));
+  assert.ok(![...allow, ...deny].some((r) => /\(\w:/.test(r)), 'nenhuma regra com letra de unidade solta');
+});

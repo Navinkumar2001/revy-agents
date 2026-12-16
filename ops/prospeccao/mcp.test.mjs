@@ -73,3 +73,14 @@ test("fecharExecucao com estado inválido fecha como interrompida em vez de lan�
   assert.equal(r.estado, "interrompida");
   assert.equal(await conferirToken(banco, id, token), null);
 });
+
+test("abrirExecucao fecha a rodando velha do mesmo agente (fechamento que falhou) e não dá 409 para sempre", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const velha = await abrirExecucao(banco, { agente: "vendas" });
+  await banco.consultar("update prospeccao_rodadas set inicio = now() - interval '2 hours' where id = $1", [velha.id]);
+  const nova = await abrirExecucao(banco, { agente: "vendas" });
+  const { rows: [r] } = await banco.consultar("select estado, token_hash from prospeccao_rodadas where id = $1", [velha.id]);
+  assert.deepEqual([r.estado, r.token_hash], ["interrompida", null]);
+  assert.ok(nova.id !== velha.id);
+  await assert.rejects(abrirExecucao(banco, { agente: "vendas" }), (e) => e.status === 409, "a recente continua valendo");
+});
