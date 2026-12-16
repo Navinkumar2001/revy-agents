@@ -16,7 +16,7 @@ import { ETAPAS_LIVRES, anotar as anotarNoLead, assumir as assumirLead, checarSe
 import { cancelarDoLead, enfileirar } from "./envios.mjs";
 import { enviosDoAgente, lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "./leads.mjs";
 import { nomeDeExibicao, validarNomeExibicao } from "./modelos.mjs";
-import { apagarRascunho, lerListas, lerNicho, listarNichos, salvarNicho, travarAgente, validarNicho } from "./nichos.mjs";
+import { apagarRascunho, lerListas, lerNicho, listarNichos, nichosParados, salvarNicho, travarAgente, validarNicho } from "./nichos.mjs";
 import { avisoDaProposta, criarPendencia, linkDaProposta, substituirAbertas } from "./pendencias.mjs";
 import { mapaDoMolde } from "./conteudo.mjs";
 import { baixarFoto, buscarFotos, fontesComChave } from "./fotos.mjs";
@@ -89,7 +89,7 @@ const MOLDE_PROPS = {
 };
 const DEFINICOES = {
   estado: ["Números do dia: leads por coluna, envios de hoje, teto, devidos. Sem texto de lead.", objeto({})],
-  fila: ["Leads na fila de abordagem (até 30), com o nome do Maps marcado como dado de terceiro.", objeto({ nicho: texto("slug do nicho; sem ele, todos") })],
+  fila: ["Leads na fila de abordagem (até 30), com o nome do Maps marcado como dado de terceiro. Lead de nicho pausado fica fora (só contado em deNichoPausado).", objeto({ nicho: texto("slug do nicho; sem ele, todos") })],
   ver_lead: ["Um lead do agente, só com os campos permitidos.", objeto({ id: { type: "integer" } }, ["id"])],
   nichos: ["Os nichos do agente e o estado de cada um.", objeto({})],
   buscar: ["Inicia uma busca no Maps para um nicho ativo.", objeto({ nicho: texto("slug do nicho"), cidade: texto("nome de uma cidade cadastrada; sem ela, todas") }, ["nicho"])],
@@ -284,12 +284,14 @@ export function criarTools({
     async estado({ agente }) {
       const { ritmo, dias } = lerAgentes(raiz)[agente].prospeccao;
       const r = await resumoDoAgente(banco, agente, { agora: new Date(agora()), ritmo, dias });
-      return { porColuna: r.porColuna, enviadasHoje: r.enviadasHoje, teto: r.teto, filaDeEnvio: r.filaDeEnvio, devidos: r.devidos, respostasEsperando: r.respostasEsperando, aguardandoVoce: r.aguardandoVoce };
+      return { porColuna: r.porColuna, enviadasHoje: r.enviadasHoje, teto: r.teto, filaDeEnvio: r.filaDeEnvio, devidos: r.devidos, respostasEsperando: r.respostasEsperando, aguardandoVoce: r.aguardandoVoce, nichosPausados: [...(await nichosParados(banco, agente))] };
     },
     async fila({ agente }, args) {
       const nicho = typeof args.nicho === "string" && args.nicho ? args.nicho : undefined;
-      const leads = await listarLeads(banco, { agente, nicho, etapas: ["fila"] });
-      return { total: leads.length, leads: leads.slice(0, 30).map((l) => visaoDoDono(l, { nomeDoMaps: true })) };
+      const [todos, parados] = await Promise.all([listarLeads(banco, { agente, nicho, etapas: ["fila"] }), nichosParados(banco, agente)]);
+      // Lead de nicho pausado não se abre: fica fora da lista, só contado.
+      const leads = todos.filter((l) => !parados.has(l.nicho));
+      return { total: leads.length, deNichoPausado: todos.length - leads.length, leads: leads.slice(0, 30).map((l) => visaoDoDono(l, { nomeDoMaps: true })) };
     },
     async ver_lead({ agente }, args) {
       const lead = doAgente(await lerLead(banco, idDe(args.id)), agente);
@@ -358,6 +360,7 @@ export function criarTools({
       const { ritmo } = lerAgentes(raiz)[agente].prospeccao;
       const feito = await noAgente(agente, async (tx) => {
         const listas = await lerListas(tx, agente);
+        const parados = await nichosParados(tx, agente);
         const envios = await enviosDoAgente(tx, agente, "whatsapp");
         const { rows: [{ n }] } = await tx.consultar("select count(*)::int as n from prospeccao_envios where agente = $1 and tipo = 'abertura' and estado in ('na-fila', 'ensaio')", [agente]);
         let restante = tetoDoDia(envios, new Date(agoraMs), ritmo.whatsapp) - enviosQueContamHoje(envios, new Date(agoraMs)) - n;
@@ -370,6 +373,7 @@ export function criarTools({
           if (lead?.agente !== agente) { recusar("nao-encontrado"); continue; }
           if (lead.etapa !== "fila" || lead.assumida) { recusar("fora-da-fila"); continue; }
           if (lead.canal !== "whatsapp") { recusar("outro-canal"); continue; }
+          if (parados.has(lead.nicho)) { recusar("nicho-pausado"); continue; }
           if (await aberto(tx, id, "abertura")) { recusar("ja-na-fila"); continue; }
           if (restante <= 0) { recusar("teto"); continue; }
           const nome = nomeParaEnvio(pedido.nomeExibicao, lead, listas);
@@ -392,7 +396,8 @@ export function criarTools({
       const feito = await noAgente(agente, async (tx) => {
         const lembrete = args.tipo === "lembrete";
         const leads = await listarLeads(tx, { agente, canal: "whatsapp", etapas: [lembrete ? "abordada" : "viu-exemplo"] });
-        const devidos = leads.filter((l) => (lembrete ? devidoLembrete(l, agoraData, { canal: l.canal, dias: dias.lembrete }) : !l.assumida && motivoSemFollowUp(l, agoraData) === null));
+        const parados = await nichosParados(tx, agente);
+        const devidos = leads.filter((l) => !parados.has(l.nicho)).filter((l) => (lembrete ? devidoLembrete(l, agoraData, { canal: l.canal, dias: dias.lembrete }) : !l.assumida && motivoSemFollowUp(l, agoraData) === null));
         const links = new Map();
         const temLink = async (slug) => { if (!links.has(slug)) links.set(slug, Boolean(slug && (await lerNicho(tx, agente, slug))?.link)); return links.get(slug); };
         const recusadas = [];

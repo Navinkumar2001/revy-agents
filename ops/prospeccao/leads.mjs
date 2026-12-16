@@ -146,6 +146,9 @@ export async function enviosDoAgente(banco, agente, canal) {
  */
 export async function resumoDoAgente(banco, agente, { agora, ritmo = PROSPECCAO_PADRAO.ritmo, dias = PROSPECCAO_PADRAO.dias }) {
   const leads = await listarLeads(banco, { agente });
+  // Lead de nicho que não está ativo não tem lembrete nem follow-up devido: o frio dele está parado.
+  const { rows: semFrio } = await banco.consultar("select slug from prospeccao_nichos where agente = $1 and estado <> 'ativo'", [agente]);
+  const parados = new Set(semFrio.map((r) => r.slug));
   const porEtapa = Object.fromEntries(ETAPAS.map((e) => [e, 0]));
   const porColuna = Object.fromEntries(COLUNAS.map((c) => [c.id, 0]));
   const devidos = { lembrete: 0, followUp: 0 };
@@ -153,8 +156,8 @@ export async function resumoDoAgente(banco, agente, { agora, ritmo = PROSPECCAO_
   for (const l of leads) {
     porEtapa[l.etapa]++;
     porColuna[colunaDoLead(l)]++;
-    if (devidoLembrete(l, agora, { canal: l.canal ?? "whatsapp", dias: dias.lembrete })) devidos.lembrete++;
-    if (!l.assumida && motivoSemFollowUp(l, agora) === null) devidos.followUp++;
+    if (!parados.has(l.nicho) && devidoLembrete(l, agora, { canal: l.canal ?? "whatsapp", dias: dias.lembrete })) devidos.lembrete++;
+    if (!parados.has(l.nicho) && !l.assumida && motivoSemFollowUp(l, agora) === null) devidos.followUp++;
     if (l.aguardandoDono) aguardandoVoce++;
   }
   const envios = await enviosDoAgente(banco, agente, "whatsapp");

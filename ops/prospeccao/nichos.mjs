@@ -158,6 +158,12 @@ export async function listarNichos(banco, agente, { estados } = {}) {
   return rows.map(gravado);
 }
 
+/** Os slugs dos nichos que não estão ativos (pausado ou rascunho): lead deles não recebe frio novo. */
+export async function nichosParados(banco, agente) {
+  const { rows } = await banco.consultar("select slug from prospeccao_nichos where agente = $1 and estado <> 'ativo'", [agente]);
+  return new Set(rows.map((r) => r.slug));
+}
+
 // `travar`: dentro de uma transação, quem mais quiser gravar este nicho espera.
 export async function lerNicho(banco, agente, slug, { travar = false } = {}) {
   const { rows } = await banco.consultar(`select * from prospeccao_nichos where agente = $1 and slug = $2${travar ? " for update" : ""}`, [agente, slug]);
