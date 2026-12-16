@@ -44,9 +44,10 @@ export function criarPrints({
       const nichos = (await listarNichos(banco, agente, { estados: ["ativo"] })).filter((n) => n.previa === "print" && n.molde);
       if (!nichos.length) return "nada";
       const pasta = pastaDePrints(agente);
+      const moldeRuim = new Set();
       for (const id of await candidatos(agente, nichos.map((n) => n.slug))) {
         const lead = await lerLead(banco, id);
-        if (!lead) continue;
+        if (!lead || moldeRuim.has(lead.nicho)) continue;
         if (typeof lead.print === "string" && existsSync(join(pasta, lead.print))) continue;
         let pastaMolde;
         try { pastaMolde = moldeDe(raiz, nichos.find((n) => n.slug === lead.nicho).molde); } catch { continue; }
@@ -63,11 +64,16 @@ export function criarPrints({
           await mudarLead(banco, id, (l) => guardarPrint(l, `${id}.png`));
           return "gerou";
         }
-        if (r.motivo === "molde") return "molde";
+        if (r.motivo === "molde") {
+          // O molde do nicho não passou na conferência: avisa o dono uma vez (sem dado de lead) e segue para os outros nichos.
+          moldeRuim.add(lead.nicho);
+          await avisar(banco, { agente, tipo: "molde-ruim", agora: new Date(agora()) });
+          continue;
+        }
         await avisar(banco, { agente, lead: id, tipo: "sem-print", agora: new Date(agora()) });
         return "falhou";
       }
-      return "nada";
+      return moldeRuim.size ? "molde" : "nada";
     } finally { gerando = false; }
   }
 
@@ -76,8 +82,25 @@ export function criarPrints({
     for (const agente of agentes) if ((await passo(agente)) === "gerou") return;
   }
 
+  // Uma geração por agente e molde de cada vez (pedidos juntos dividem a mesma promessa); a falha vale por 30 s sem subir o Chromium de novo.
+  const emAndamento = new Map(), falhas = new Map();
+  const FALHA_MS = 30_000;
+
   /** O print de amostra do molde ("Loja Exemplo", 4,8, 120 avaliações), guardado por molde e refeito se o molde mudou. */
-  async function amostra({ agente, molde, cidade }) {
+  function amostra({ agente, molde, cidade }) {
+    const chave = `${agente}\n${molde}`;
+    const falhou = falhas.get(chave);
+    if (falhou && falhou.ate > agora()) return falhou.erro === undefined ? Promise.resolve(null) : Promise.reject(falhou.erro);
+    if (!emAndamento.has(chave)) {
+      const feito = gerarAmostra({ agente, molde, cidade }).then(
+        (arq) => { if (!arq) falhas.set(chave, { ate: agora() + FALHA_MS }); return arq; },
+        (erro) => { falhas.set(chave, { ate: agora() + FALHA_MS, erro }); throw erro; },
+      ).finally(() => emAndamento.delete(chave));
+      emAndamento.set(chave, feito);
+    }
+    return emAndamento.get(chave);
+  }
+  async function gerarAmostra({ agente, molde, cidade }) {
     const pastaMolde = moldeDe(raiz, molde);
     const saida = join(pastaDePrints(agente), "..", "amostras", `${molde}.png`);
     const mudou = Math.max(0, ...readdirSync(pastaMolde).filter((n) => /^(index\.html|styles\.css|molde\.json)$/.test(n)).map((n) => statSync(join(pastaMolde, n)).mtimeMs));

@@ -37,7 +37,7 @@ async function montar(t, { nicho = NICHO } = {}) {
     return id;
   };
   const abertura = (id) => enfileirar(banco, { agente: "vendas", canal: "whatsapp", lead: id, tipo: "abertura", modelo: "abertura", nicho: "marmoraria" });
-  return { banco, prints, chamadas, pasta, lead, abertura, roteiro: (r) => { roteiro = r; } };
+  return { banco, raiz, prints, chamadas, pasta, lead, abertura, roteiro: (r) => { roteiro = r; } };
 }
 
 test("gera o print do lead com abertura na fila, só um por vez, e guarda o nome relativo; site-fraco fica de fora", comBanco, async (t) => {
@@ -90,4 +90,32 @@ test("duas falhas avisam sem-print e o lead não é tentado de novo", comBanco, 
   assert.equal((await lerLead(c.banco, id)).print, null);
   assert.equal(await c.prints.passo("vendas"), "nada");
   assert.equal(c.chamadas.length, 2);
+});
+
+test("amostra: pedidos juntos dividem uma geração; a falha vale por 30 s sem nova chamada", comBanco, async (t) => {
+  const c = await montar(t);
+  let agora = 1_000_000;
+  const prints = criarPrints({ banco: c.banco, raiz: c.raiz, agora: () => agora, pastaDePrints: () => c.pasta, gerarPrint: async (a) => { c.chamadas.push(a); await new Promise((ok) => setTimeout(ok, 20)); return { ok: false, motivo: "falha" }; } });
+  const pedido = { agente: "vendas", molde: "marmoraria", cidade: "Canoas" };
+  const tres = await Promise.all([prints.amostra(pedido), prints.amostra(pedido), prints.amostra(pedido)]);
+  assert.deepEqual(tres, [null, null, null]);
+  assert.equal(c.chamadas.length, 1);
+  assert.equal(await prints.amostra(pedido), null);
+  assert.equal(c.chamadas.length, 1, "falha em cache");
+  agora += 31_000;
+  await prints.amostra(pedido);
+  assert.equal(c.chamadas.length, 2);
+});
+
+test("molde reprovado avisa o dono uma vez e não trava os leads de outros nichos", comBanco, async (t) => {
+  const c = await montar(t);
+  await salvarNicho(c.banco, { agente: "vendas", nicho: { ...NICHO, slug: "outro", nome: "Outro", molde: "marmoraria" }, estado: "ativo", raiz: c.raiz });
+  const ruim = await c.lead(), bom = await c.lead({ nicho: "outro" });
+  for (const id of [ruim, bom]) await c.abertura(id);
+  c.roteiro([{ ok: false, motivo: "molde" }]);
+  assert.equal(await c.prints.passo("vendas"), "gerou");
+  assert.equal((await lerLead(c.banco, bom)).print, `${bom}.png`);
+  assert.equal((await lerLead(c.banco, ruim)).print, null);
+  const avisos = await listarAvisos(c.banco, { agente: "vendas" });
+  assert.deepEqual(avisos.map((a) => [a.lead, a.tipo]), [[null, "molde-ruim"]]);
 });

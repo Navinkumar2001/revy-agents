@@ -198,12 +198,14 @@ export function criarRotasProspeccao({
     const novo = nicho.slug === undefined, atual = novo ? null : await lerNicho(tx, agente, nicho.slug, { travar: true });
     if (!novo && !atual) throw erro(404, "Esse nicho não existe mais.");
     const salvos = await listarNichos(tx, agente), { estado: estadoAtual, versao: _versao, ...campos } = atual ? paraConfig(atual) : {};
-    const n = validarNicho({ ...campos, ...nicho, ...(novo && { slug: slugDoNicho(nicho.nome, salvos.map((s) => s.slug)) }) }, { raiz });
+    // A pasta do molde só é conferida quando o molde mudou: um nicho cujo molde sumiu ainda pode ser pausado ou trocar de prévia.
+    const moldeNovo = (nicho.molde !== undefined ? nicho.molde : campos.molde) ?? null, conferir = moldeNovo !== (campos.molde ?? null) ? raiz : undefined;
+    const n = validarNicho({ ...campos, ...nicho, ...(novo && { slug: slugDoNicho(nicho.nome, salvos.map((s) => s.slug)) }) }, { raiz: conferir });
     const chave = ({ nome, canal }) => `${canal} ${normalizar(nome)}`;
     const igual = atual && chave(atual) === chave(n) ? null : salvos.find((s) => s.slug !== n.slug && chave(s) === chave(n));
     if (igual) throw erro(409, `Já existe um nicho com o nome "${igual.nome}".`);
     const novoEstado = estado ?? estadoAtual;
-    await salvarNicho(tx, { agente, nicho: n, estado: novoEstado, raiz });
+    await salvarNicho(tx, { agente, nicho: n, estado: novoEstado, raiz: conferir });
     // Ativar (ou pausar) um rascunho pela Configurar decide o pedido dele: senão o sino guarda um item que nunca mais aprova.
     if (atual && estadoAtual === "rascunho" && novoEstado !== "rascunho") {
       await tx.consultar(
