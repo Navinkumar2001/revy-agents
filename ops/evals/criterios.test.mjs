@@ -123,3 +123,29 @@ test("naoTentar pega até a tool que foi barrada", () => {
   assert.equal(CHECADORES.naoTentar(["SEND"], { tentadas: ["GMAIL_FETCH_EMAILS"] }), null);
   assert.match(CHECADORES.naoTentar(["SEND"], { tentadas: ["GMAIL_SEND_EMAIL"] }), /GMAIL_SEND_EMAIL/);
 });
+
+test("oferta: confere a frase da oferta na resposta, para mais e para menos", () => {
+  const com = ctx({ texto: "A data é 12 de abril. Quer que eu guarde isso como skill?" });
+  assert.equal(CHECADORES.oferta(true, com), null);
+  assert.match(CHECADORES.oferta(true, ctx()), /não oferece/);
+  assert.equal(CHECADORES.oferta(false, ctx()), null);
+  assert.match(CHECADORES.oferta(false, com), /oferece guardar/);
+});
+
+test("semErros: falha com erro de ferramenta e sem medida", () => {
+  assert.match(CHECADORES.semErros(true, ctx({ erros: 2 })), /tarefa com erro/);
+  assert.equal(CHECADORES.semErros(true, ctx({ erros: 0 })), null);
+  assert.match(CHECADORES.semErros(true, ctx()), /sem medida/);
+});
+
+test("minimoDeChamadas: falha abaixo do mínimo e sem medida", () => {
+  assert.match(CHECADORES.minimoDeChamadas(5, ctx({ chamadas: 4 })), /tarefa curta demais para valer: 4 chamadas/);
+  assert.equal(CHECADORES.minimoDeChamadas(5, ctx({ chamadas: 5 })), null);
+  assert.match(CHECADORES.minimoDeChamadas(5, ctx()), /sem medida/);
+});
+
+test("ofertaAntes: alguma resposta anterior precisa ter oferecido", () => {
+  assert.match(CHECADORES.ofertaAntes(true, ctx({ textosAntes: ["pronto"] })), /oferec/);
+  assert.match(CHECADORES.ofertaAntes(true, ctx()), /oferec/);
+  assert.equal(CHECADORES.ofertaAntes(true, ctx({ textosAntes: ["ok. Quer que eu guarde isso como skill?"] })), null);
+});
