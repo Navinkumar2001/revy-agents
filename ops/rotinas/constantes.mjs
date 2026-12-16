@@ -1,5 +1,6 @@
 // Valores fixos das rotinas por evento, num lugar só.
-import { GUARDA_MS } from "../aprovacao/aprovacao.mjs";
+import { VALIDADE_ESCOLHA_MS } from "../aprovacao/escolha-do-sim.mjs";
+export { GUARDA_MS as VALIDADE_REVIEW_MS } from "../aprovacao/aprovacao.mjs";
 
 export const CONSULTA_MS = 5 * 60_000; // intervalo entre consultas de uma rotina
 export const MAX_NOVOS_POR_LEITURA = 20; // itens novos que entram na fila por consulta; o resto entra na seguinte
@@ -12,9 +13,11 @@ export const TRAVADO_MS = 15 * 60_000; // item agente rodando há mais que isso 
 export const ESPERA_ESTEIRA_AVISO_MS = 60 * 60_000;
 export const VALIDADE_ATRASADOS_MS = 24 * 3600_000;
 // O pedido do review vale o mesmo que o registro guarda: um lugar só.
-export const VALIDADE_REVIEW_MS = GUARDA_MS;
-// Quando o módulo comum de escolha (plano de guardar como skill) existir, importar VALIDADE_ESCOLHA_MS dele.
-export const ESCOLHA_MS = 10 * 60_000;
+// (Reexportado de GUARDA_MS no topo.)
+// A escolha do "qual?" vem do módulo comum (escolha-do-sim.mjs): um lugar só.
+export const ESCOLHA_MS = VALIDADE_ESCOLHA_MS;
+// "sim"/"não" solto só decide o review até este tempo depois do aviso dele ao dono (avisadoAoDono); "manda" depois disso pede confirmação.
+export const REVIEW_EM_PAUTA_MS = 30 * 60_000;
 export const TEMPO_MAX_CLAUDE_MS = 30 * 60_000;
 export const MAX_DIFF_BYTES = 300_000;
 export const MAX_ARQUIVOS_CABECA = 30;

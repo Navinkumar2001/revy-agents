@@ -973,3 +973,25 @@ test("rodada: o passo rotinas-evento roda na rápida, só com o módulo ligado, 
   const falha = await rodada({ raiz: pc, agora: 8, parte: "rapida", ...base, rotinasEvento: async () => { throw new Error("fonte"); } });
   assert.ok(falha.alertas.some((a) => /rotinas-evento: fonte/.test(a.detalhe)));
 });
+
+test("timer: reviews-enviar na rápida, reviews-vigia na lenta, só com o módulo", async () => {
+  const pc = mkdtempSync(join(tmpdir(), "timer-reviews-"));
+  execFileSync("git", ["init", "-q", pc]);
+  const chamadas = [];
+  const espiaoEnviar = async (agora) => { chamadas.push(["enviar", agora]); };
+  const espiaoVigia = async (agora) => { chamadas.push(["vigia", agora]); };
+  const base = { historico: undefined, sessoes: undefined, busca: async () => {}, limpeza: undefined, rotinas: undefined, permissoes: undefined, delegacoes: undefined, vencidos: undefined, rotinasEvento: async () => {}, reviewsEnviar: espiaoEnviar, reviewsVigia: espiaoVigia };
+  await rodada({ raiz: pc, agora: 5, parte: "rapida", ...base });
+  await rodada({ raiz: pc, agora: 6, parte: "lenta", ...base });
+  assert.deepEqual(chamadas, [], "módulo desligado");
+  mkdirSync(join(pc, "config"), { recursive: true });
+  writeFileSync(join(pc, "config", "cliente.json"), JSON.stringify({ modulos: { rotinasEvento: true } }));
+  await rodada({ raiz: pc, agora: 7, parte: "rapida", ...base });
+  assert.deepEqual(chamadas, [["enviar", 7]]);
+  await rodada({ raiz: pc, agora: 8, parte: "lenta", ...base });
+  assert.deepEqual(chamadas, [["enviar", 7], ["vigia", 8]]);
+  const falha = await rodada({ raiz: pc, agora: 9, parte: "rapida", ...base, reviewsEnviar: async () => { throw new Error("envio"); } });
+  assert.ok(falha.alertas.some((a) => /reviews-enviar: envio/.test(a.detalhe)));
+  const falhaVigia = await rodada({ raiz: pc, agora: 10, parte: "lenta", ...base, reviewsVigia: async () => { throw new Error("vigia"); } });
+  assert.ok(falhaVigia.alertas.some((a) => /reviews-vigia: vigia/.test(a.detalhe)));
+});

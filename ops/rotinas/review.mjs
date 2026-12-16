@@ -7,10 +7,13 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import { dentroDeEstado, gravarAtomico, lerJson } from "../comum/util.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { repoValido } from "../esteira/config.mjs";
-import { MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO } from "./constantes.mjs";
-import { REF_VALIDA } from "./github.mjs";
+import { assinaturaDoPendente, marcarAvisadoAoDono, pedidoDeReview } from "../aprovacao/aprovacao.mjs";
+import { FALHAS_PARA_AVISO, MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO } from "./constantes.mjs";
+import { REF_VALIDA, tokenDoServidor } from "./github.mjs";
 
-export const RODAPE_DO_AVISO = "Para enviar, abra a PR no GitHub.";
+export { assinaturaDoPendente, pedidoDeReview };
+
+export const RODAPE_DO_AVISO = "Responda manda para enviar.";
 const SHA40 = /^[0-9a-f]{40}$/i;
 const MAX_TITULO = 200, MAX_AUTOR = 60, MAX_CAMINHO = 200, MAX_SEM_RASCUNHO = 1500;
 // Modo 120000 = link simbólico no git, em qualquer linha de modo do cabeçalho do diff (novo, apagado, trocado ou alterado).
@@ -120,14 +123,27 @@ function cabecalhosInteiros(diff) {
   return vistos;
 }
 
-export function entregaReview({ github: githubFixo, registro: registroFixo, enviarAoDono: enviarFixo, raiz: raizFixa, segredos = segredosPadrao, pedidoAberto = async () => false } = {}) {
+export function entregaReview({ github: githubFixo, registro: registroFixo, enviarAoDono: enviarFixo, raiz: raizFixa, segredos = segredosPadrao, pedidoAberto, agora = Date.now } = {}) {
   const gh = (ctx) => githubFixo ?? ctx.github;
+  // O caso (a) do preparar: pedido de review pendente da mesma PR no registro. Quem chama pode trocar (testes da 3.3).
+  const haPedidoAberto = pedidoAberto ?? (async ({ registro, repo, numero }) => {
+    if (!registro?.listar) return false;
+    const t = agora();
+    return (await registro.listar(0)).find((r) => r.tipo === "review" && r.estado === "pendente" && t < r.expira && r.review?.slug === repo && r.review?.numero === numero) ?? false;
+  });
   // Todo texto ao dono: sem invisível (antes da máscara, para não remontar segredo intercalado), mascarado.
   const limpar = (ctx, s) => mascarar(String(s ?? "").replace(/[\p{Cf}]/gu, ""), [...segredos(), ...(typeof ctx.token === "string" && ctx.token ? [ctx.token] : [])]);
   async function enviar(ctx, texto) {
     const t = limpar(ctx, texto);
     const ok = ctx.enviarAoDono ? await ctx.enviarAoDono(t) : await enviarFixo(t, { cru: true });
     if (ok === false) throw new Error("o aviso ao dono não saiu");
+  }
+
+  // A hora em que o aviso saiu fica no pedido: o "sim"/"não" solto só vale para o review logo depois dela
+  // (REVIEW_EM_PAUTA_MS, ops/aprovacao/aprovacao.mjs). Sem a marca, só o "manda" com confirmação o decide: falhar aqui não
+  // falha a entrega, que reenviaria o aviso.
+  async function marcarAviso(registro, pedido) {
+    try { if (registro?.trocar && pedido?.id) await marcarAvisadoAoDono(registro, pedido, agora()); } catch { /* fica sem a marca */ }
   }
 
   // Lê o pendente que a execução deixou e avisa o dono. Sem pendente: o texto final, cortado.
@@ -146,10 +162,21 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
       return;
     }
     const { corpo, comentarios } = await gh(ctx).comentariosDoPendente(repo, numero, pend.id);
-    const lista = (Array.isArray(comentarios) ? comentarios : []).map((c) => ({
+    const brutos = Array.isArray(comentarios) ? comentarios : [];
+    const assinatura = assinaturaDoPendente({ corpo: typeof corpo === "string" ? corpo : "", comentarios: brutos });
+    const lista = brutos.map((c) => ({
       caminho: limpar(ctx, typeof c?.caminho === "string" ? c.caminho : ""), linha: c?.linha, texto: limpar(ctx, typeof c?.texto === "string" ? c.texto : ""),
     }));
-    await enviar(ctx, avisoDoReview({ numero, autor, url, corpo: limpar(ctx, typeof corpo === "string" ? corpo : ""), comentarios: lista, rodape: RODAPE_DO_AVISO }));
+    const aviso = avisoDoReview({ numero, autor, url, corpo: limpar(ctx, typeof corpo === "string" ? corpo : ""), comentarios: lista, rodape: RODAPE_DO_AVISO });
+    const registro = registroFixo ?? ctx.registro;
+    if (!registro?.gravar) throw new Error("sem registro para guardar o pedido do review");
+    const pedido = pedidoDeReview({
+      cron: ctx.cron, pessoa: ctx.pessoa, slug: repo, numero, autor, url, reviewId: pend.id, cabeca: estado.cabeca,
+      assinatura, comentarios: lista, texto: limpar(ctx, aviso),
+    }, agora());
+    await registro.gravar(pedido);
+    await enviar(ctx, aviso);
+    await marcarAviso(registro, pedido);
   }
 
   // A cabeça como dado: pr.diff e arquivos/<caminho> com o conteúdo na cabeça da PR, dentro dos tetos.
@@ -210,8 +237,12 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
       let anotar;
       if (pend) {
         // (a) O rascunho anterior espera o "manda" do dono: não faz outro.
-        if (await pedidoAberto({ registro: registroFixo ?? ctx.registro, repo, numero, ctx })) {
-          await enviar(ctx, `A PR #${numero} mudou depois do rascunho; o rascunho anterior ainda não foi enviado.`);
+        const aberto = await haPedidoAberto({ registro: registroFixo ?? ctx.registro, repo, numero, ctx });
+        if (aberto) {
+          // Mesma cabeça e mesmo rascunho: é a reexecução de um aviso que não saiu. Reenvia o aviso gravado, sem outro pedido.
+          const mesmo = aberto !== true && aberto.review?.cabeca === pr.cabeca && aberto.review?.reviewId === pend.id && typeof aberto.texto === "string" && aberto.texto;
+          await enviar(ctx, mesmo || `A PR #${numero} mudou depois do rascunho; o rascunho anterior ainda não foi enviado.`);
+          if (mesmo) await marcarAviso(registroFixo ?? ctx.registro, aberto);
           return { pular: { estado: "feito", motivo: "rascunho anterior ainda não enviado", entregue: true } };
         }
         // A5: reexecução (o painel caiu depois de o claude criar o pendente): o pendente é nosso, o modelo não roda de
@@ -246,4 +277,181 @@ export function entregaReview({ github: githubFixo, registro: registroFixo, envi
 
     depois: entregar,
   };
+}
+
+const ENVIANDO_PRESO_MS = 5 * 60_000; // A24: enviando parado há mais que isso é de processo morto
+const momento = (agora) => (typeof agora === "function" ? agora() : Number.isFinite(agora) ? agora : Date.now());
+// I1: o dono aprova o texto mascarado; o "manda" publica o cru. Antes de enviar, o corpo e cada comentário passam pela mesma
+// limpeza do aviso (sem invisível, depois a máscara com os segredos padrão e o token do servidor). Mudou algo: tem segredo.
+const temSegredo = (pendente, segredos) => {
+  const lista = Array.isArray(pendente?.comentarios) ? pendente.comentarios : [];
+  const textos = [pendente?.corpo, ...lista.flatMap((c) => [c?.caminho, c?.texto])];
+  // Sem invisível (Default_Ignorable cobre FE0F, 034F, 3164, 200D...) e sem <!-- comentário -->, que o GitHub não mostra.
+  const limpo = textos.map((t) => String(t ?? "").replace(/<!--[\s\S]*?-->/g, "").replace(/\p{Default_Ignorable_Code_Point}/gu, ""));
+  // Também o texto todo emendado (corpo e comentários), só contra os segredos literais (.env, ambiente e token do servidor):
+  // pega o segredo partido entre campos ou por marca que o GitHub mostra emendada. Sem o `mascarar` e sem formas de token, que
+  // no texto sem espaço barram review comum ("Token: this...", "task-based...", "weighs_total..."). Dos dois lados saem
+  // espaço, quebra, \ e as marcas * ~ ` _. Do texto sai também a tag HTML, numa segunda versão: a primeira a mantém, para
+  // uma tag aberta num campo e fechada no outro não engolir o segredo.
+  const solto = (t) => String(t ?? "").replace(/[\s*~`\\_]+/g, "");
+  const juntos = [pendente?.corpo, ...lista.map((c) => c?.texto)].map((t) => String(t ?? "").replace(/<!--[\s\S]*?-->/g, "").replace(/\p{Default_Ignorable_Code_Point}/gu, "")).join("");
+  const emendados = [juntos, juntos.replace(/<[^<>]*>/g, "")].map(solto);
+  const literais = segredos.map(solto).filter((x) => x.length >= 8);
+  return limpo.some((l) => mascarar(l, segredos) !== l) || literais.some((x) => emendados.some((e) => e.includes(x)));
+};
+const erroCurto = (e) => umaLinha(e?.message ?? e ?? "erro", 120) || "erro";
+async function avisarDono(enviar, texto) {
+  if (typeof enviar !== "function") return false;
+  try { await enviar("dono", texto); return true; } catch { return false; }
+}
+
+// Envia ao GitHub o review que o dono aceitou ("manda"): cada pedido tipo:"review" em aceito vai a enviando (só um processo
+// segue), confere se a PR ainda está aberta e se o rascunho é o mesmo anunciado, e só então chama enviarPendente (COMMENT).
+// Divergência encerra como usado com o motivo e avisa o dono; falha do gh devolve a aceito até a terceira falha seguida.
+export async function enviarAceitos({ registro, github, enviar, agora = Date.now(), segredos = segredosPadrao, token = tokenDoServidor } = {}) {
+  const t = momento(agora);
+  let segredosDaRodada = null;
+  const segredosAgora = async () => {
+    if (segredosDaRodada) return segredosDaRodada;
+    const tk = await token(); // sem o token do servidor não dá para conferir: o erro vai ao `falhar`, como no I2
+    return (segredosDaRodada = [...segredos(), ...(typeof tk === "string" && tk ? [tk] : [])]);
+  };
+  const resultados = [];
+  const avisar = (texto) => avisarDono(enviar, texto);
+  const pendenteIgual = async (r) => {
+    const eu = await github.eu();
+    if (!eu) throw new Error("não sei o login do gh do servidor");
+    const pend = await github.pendenteDe(r.review.slug, r.review.numero, eu);
+    if (!pend || pend.id !== r.review.reviewId) return "sumiu";
+    const pendente = await github.comentariosDoPendente(r.review.slug, r.review.numero, r.review.reviewId);
+    return assinaturaDoPendente(pendente) === r.review.assinatura ? "igual" : "mudou";
+  };
+  const marcarUsado = async (r, motivo, mensagem) => {
+    const trocou = await registro.trocar({ ...r, estado: "usado", motivo, usado: t, enviandoDesde: null }, "enviando");
+    if (trocou && mensagem) await avisar(mensagem);
+    return { id: r.id, enviado: false, motivo };
+  };
+  const falhar = async (r, e) => {
+    const erro = erroCurto(e);
+    const falhas = (Number.isInteger(r.falhas) ? r.falhas : 0) + 1;
+    if (falhas >= FALHAS_PARA_AVISO) {
+      const trocou = await registro.trocar({ ...r, estado: "usado", motivo: erro, usado: t, falhas, enviandoDesde: null }, "enviando");
+      if (trocou) await avisar(`Não consegui enviar o review da #${r.review.numero}: ${erro}.`);
+      return { id: r.id, enviado: false, motivo: erro };
+    }
+    await registro.trocar({ ...r, estado: "aceito", falhas, enviandoDesde: null }, "enviando");
+    return { id: r.id, enviado: false, motivo: erro };
+  };
+
+  // A24: processo morto no meio do envio deixa o pedido em `enviando`. Passados 5 min, pendente igual volta a aceito;
+  // pendente que sumiu vira usado ("enviado ou apagado") sem reenviar (evita o envio duplo).
+  for (const r of await registro.listar(0)) {
+    if (r.tipo !== "review" || r.estado !== "enviando" || r.aprovador) continue;
+    const desde = Number.isFinite(r.enviandoDesde) ? r.enviandoDesde : Number.isFinite(r.decidido) ? r.decidido : 0;
+    if (t - desde <= ENVIANDO_PRESO_MS) continue;
+    // I2: vencido não tenta de novo; vira expirado e o dono sabe que não saiu.
+    if (!Number.isFinite(r.expira) || t >= r.expira) {
+      if (await registro.trocar({ ...r, estado: "expirado", decidido: r.decidido ?? t, enviandoDesde: null }, "enviando")) {
+        await avisar(`O pedido do review da #${r.review.numero} venceu e pode não ter saído; confira na PR.`);
+        resultados.push({ id: r.id, enviado: false, motivo: "expirado" });
+      }
+      continue;
+    }
+    let situacao;
+    try { situacao = await pendenteIgual(r); } catch (e) { resultados.push(await falhar(r, e)); continue; }
+    if (situacao === "igual") {
+      await registro.trocar({ ...r, estado: "aceito", enviandoDesde: null }, "enviando");
+    } else if (situacao === "sumiu") {
+      const trocou = await registro.trocar({ ...r, estado: "usado", motivo: "enviado ou apagado", usado: t, enviandoDesde: null }, "enviando");
+      if (trocou) {
+        await avisar(`O review da #${r.review.numero} saiu ou foi apagado no GitHub; confira na PR.`);
+        resultados.push({ id: r.id, enviado: false, motivo: "enviado ou apagado" });
+      }
+    } else {
+      const n = r.review.numero;
+      const trocou = await registro.trocar({ ...r, estado: "usado", motivo: "rascunho mudou no GitHub", usado: t, enviandoDesde: null }, "enviando");
+      if (trocou) {
+        await avisar(`O rascunho da #${n} mudou no GitHub; não enviei. Envie por lá.`);
+        resultados.push({ id: r.id, enviado: false, motivo: "rascunho mudou no GitHub" });
+      }
+    }
+  }
+
+  for (const r of await registro.listar(0)) {
+    if (r.tipo !== "review" || r.estado !== "aceito" || r.aprovador) continue;
+    if (!Number.isFinite(r.expira) || t >= r.expira) {
+      if (await registro.trocar({ ...r, estado: "expirado", decidido: r.decidido ?? t }, "aceito")) {
+        resultados.push({ id: r.id, enviado: false, motivo: "expirado" });
+      }
+      continue;
+    }
+    if (!(await registro.trocar({ ...r, estado: "enviando", enviandoDesde: t }, "aceito"))) continue;
+    const n = r.review.numero;
+    let situacao;
+    try {
+      const eu = await github.eu();
+      if (!eu) throw new Error("não sei o login do gh do servidor");
+      const pr = await github.lerPR(r.review.slug, n);
+      if (pr.estado !== "OPEN") situacao = "fechada";
+      else {
+        const pend = await github.pendenteDe(r.review.slug, n, eu);
+        if (!pend || pend.id !== r.review.reviewId) situacao = "sumiu";
+        else {
+          const pendente = await github.comentariosDoPendente(r.review.slug, n, r.review.reviewId);
+          situacao = assinaturaDoPendente(pendente) !== r.review.assinatura ? "mudou" : temSegredo(pendente, await segredosAgora()) ? "segredo" : "ok";
+        }
+      }
+    } catch (e) {
+      resultados.push(await falhar(r, e));
+      continue;
+    }
+    if (situacao === "fechada") { resultados.push(await marcarUsado(r, "PR fechada", `A PR #${n} já foi fechada; não enviei.`)); continue; }
+    if (situacao === "sumiu" && r.falhas > 0) { resultados.push(await marcarUsado(r, "rascunho não existe mais", `O review da #${n} pode ter saído; confira na PR.`)); continue; }
+    if (situacao === "sumiu") { resultados.push(await marcarUsado(r, "rascunho não existe mais", `O rascunho da #${n} não existe mais (enviado ou apagado no GitHub); não enviei.`)); continue; }
+    if (situacao === "segredo") { resultados.push(await marcarUsado(r, "rascunho com segredo", `O rascunho da #${n} tem um trecho que parece segredo; não enviei. Confira no GitHub.`)); continue; }
+    if (situacao === "mudou") { resultados.push(await marcarUsado(r, "rascunho mudou no GitHub", `O rascunho da #${n} mudou no GitHub; não enviei. Envie por lá.`)); continue; }
+    try {
+      await github.enviarPendente(r.review.slug, n, r.review.reviewId);
+    } catch (e) {
+      resultados.push(await falhar(r, e));
+      continue;
+    }
+    await registro.trocar({ ...r, estado: "usado", usado: t, enviandoDesde: null }, "enviando");
+    await avisar(`Enviei o review da #${n}.`);
+    resultados.push({ id: r.id, enviado: true });
+  }
+  return resultados;
+}
+
+// Vigia (lenta) os pedidos de review ainda pendentes: PR fechada ou rascunho sumido vence o pedido calado (sem mensagem,
+// o rascunho perdeu o efeito e não pode gerar envio duplo); cabeça nova avisa o dono uma vez e marca avisouMudanca.
+export async function vigiarAbertos({ registro, github, enviar, agora = Date.now() } = {}) {
+  const t = momento(agora);
+  for (const r of await registro.listar(0)) {
+    if (r.tipo !== "review" || r.estado !== "pendente" || r.aprovador) continue;
+    if (Number.isFinite(r.expira) && t >= r.expira) {
+      await registro.trocar({ ...r, estado: "expirado", decidido: r.decidido ?? t }, "pendente");
+      continue;
+    }
+    try {
+      const eu = await github.eu();
+      if (!eu) throw new Error("não sei o login do gh do servidor");
+      const n = r.review.numero;
+      const pr = await github.lerPR(r.review.slug, n);
+      if (pr.estado !== "OPEN") {
+        await registro.trocar({ ...r, estado: "expirado", decidido: t, motivo: "PR fechada" }, "pendente");
+        continue;
+      }
+      const pend = await github.pendenteDe(r.review.slug, n, eu);
+      if (!pend || pend.id !== r.review.reviewId) {
+        await registro.trocar({ ...r, estado: "expirado", decidido: t, motivo: "rascunho não existe mais" }, "pendente");
+        continue;
+      }
+      if (pr.cabeca !== r.review.cabeca && !r.avisouMudanca) {
+        if (await registro.trocar({ ...r, avisouMudanca: true }, "pendente")) {
+          await avisarDono(enviar, `A PR #${n} mudou depois do rascunho.`);
+        }
+      }
+    } catch { /* gh fora ou falhou nesta rodada: tenta na próxima lenta */ }
+  }
 }

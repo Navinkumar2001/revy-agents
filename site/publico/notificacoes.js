@@ -1,5 +1,6 @@
 // Notificações do painel: sino no trilho, gaveta com os pedidos de aprovação e a fila de propostas, e aviso quando chega um novo.
 import { decidirPedido, urlDaConversa, tituloDoPedido, maiuscula, linhasDoPedido } from '/decidir-aprovacao.mjs';
+import { prazoDoPedido, rotulosDoPedido } from '/pedido-rotulos.mjs';
 import { agruparColheita, resumoDaProposta } from '/fila-modelo.mjs';
 import { mostrarAviso } from '/toast.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
@@ -56,22 +57,22 @@ if (botao) {
     if (!lista.length) return;
     aprovCaixa.append(el('h3', 'Esperando sua aprovação', 'notif-secao'));
     for (const a of lista) {
-      const min = Math.max(0, Math.ceil((a.expira - Date.now()) / 60000));
-      aprovCaixa.append(pedidoDeAprovacao(a, min > 90 ? `expira em ${Math.round(min / 60)} h` : `expira em ${min} min`));
+      aprovCaixa.append(pedidoDeAprovacao(a, prazoDoPedido(a.expira, Date.now())));
     }
   }
-  // Todo pedido tem Aceitar e Recusar. No painel quem decide é a conversa (o navegador manda "Aprovado: …" ao agente),
+  // Todo pedido tem Aceitar e Recusar (no review, Enviar e Descartar). No painel quem decide é a conversa (o navegador manda "Aprovado: …" ao agente),
   // então os botões levam até ela; nos demais caminhos o sino decide aqui e o servidor cuida da retomada.
   function pedidoDeAprovacao(a, prazo) {
     const caixaPedido = el('div', undefined, 'notif-aprov notif-aprov-rotina');
-    const sim = el('button', 'Aceitar', 'notif-aceitar'), nao = el('button', 'Recusar', 'notif-recusar'), retorno = el('span', undefined, 'notif-retorno');
+    const rotulos = rotulosDoPedido(a);
+    const sim = el('button', rotulos.sim, 'notif-aceitar'), nao = el('button', rotulos.nao, 'notif-recusar'), retorno = el('span', undefined, 'notif-retorno');
     sim.type = nao.type = 'button';
     const decidir = async (decisao) => {
       if (a.caminho === 'painel' && !a.aprovador) { await decidirPedido(a, decisao, pegarCsrf); return; }
       sim.disabled = nao.disabled = true;
       try {
         const { ok, erro } = await decidirPedido(a, decisao, pegarCsrf);
-        const aceito = a.caminho === 'telegram' ? 'Aceito. O agente continua pelo Telegram.' : a.caminho === 'whatsapp' ? 'Aceito. O agente continua pelo WhatsApp.' : 'Aceito.';
+        const aceito = a.tipo === 'review' ? 'Aceito. Envio em até 1 min.' : a.caminho === 'telegram' ? 'Aceito. O agente continua pelo Telegram.' : a.caminho === 'whatsapp' ? 'Aceito. O agente continua pelo WhatsApp.' : 'Aceito.';
         retorno.textContent = ok ? (decisao === 'aceitar' ? aceito : 'Recusado.') : (erro || 'Não foi possível concluir.');
         if (ok) setTimeout(ler, 800); else sim.disabled = nao.disabled = false;
       } catch { retorno.textContent = 'O painel não respondeu.'; sim.disabled = nao.disabled = false; }

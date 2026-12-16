@@ -17,6 +17,8 @@ import { agenteDaEntrada, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { donoDe } from "../pessoas/pessoa.mjs";
 import { ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { cartaoDoEnvio } from "../conexoes/whatsapp-pessoal/envio.mjs";
+import { MAX_TEXTO_COMENTARIO, REVIEW_EM_PAUTA_MS, VALIDADE_REVIEW_MS } from "../rotinas/constantes.mjs";
+import { lerEscolha, limpo, responderNoCanal, escolhas as escolhasDoSim } from "./escolha-do-sim.mjs";
 
 export const VALIDADE_MS = 30 * 60 * 1000;
 // Depois do "sim", o agente tem este prazo para refazer a chamada.
@@ -207,6 +209,26 @@ export function estavel(v) {
   return JSON.stringify(v ?? null);
 }
 export const hashDaChamada = (toolName, params) => createHash("sha256").update(`${toolName}\n${estavel(params ?? {})}`).digest("hex");
+export const assinaturaDoPendente = ({ corpo = "", comentarios = [] } = {}) => createHash("sha256")
+  .update(estavel({ corpo: typeof corpo === "string" ? corpo : "", comentarios: Array.isArray(comentarios) ? comentarios : [] })).digest("hex");
+
+// O review pendente que o Claude Code deixou na PR: o dono responde "manda" e o servidor envia (ops/rotinas/review.mjs).
+// Vale 7 dias, o mesmo que o registro guarda; `review` leva o que 4.2/4.3 precisam para conferir e enviar.
+export function pedidoDeReview({ cron, pessoa, slug, numero, autor, url, reviewId, cabeca, assinatura, comentarios, texto }, agora = Date.now()) {
+  const lista = Array.isArray(comentarios) ? comentarios : [];
+  const dasLinhas = lista.slice(0, 6).map((c) => {
+    const onde = corta(c?.caminho, 200) + (Number.isInteger(c?.linha) ? `:${c.linha}` : "");
+    return [onde, corta(c?.texto, MAX_TEXTO_COMENTARIO)];
+  });
+  return {
+    id: randomBytes(8).toString("hex"), tipo: "review", cron: cron?.id, agente: pessoa, chave: `review:${slug}#${numero}`,
+    sessao: null, canal: null, hash: null,
+    titulo: `Enviar o review da #${numero}`, onde: "GitHub",
+    detalhes: [["PR", `#${numero} de ${corta(autor, 60)}`], ["Comentários", String(lista.length)], ...dasLinhas],
+    review: { slug, numero, url, reviewId, cabeca, assinatura }, texto,
+    criado: agora, expira: agora + VALIDADE_REVIEW_MS, estado: "pendente", decidido: null,
+  };
+}
 
 // Onde os pedidos moram. `trocar` só grava se o estado ainda for `antes`: um "sim" passa uma vez só,
 // mesmo com duas chamadas ao mesmo tempo.
@@ -297,7 +319,7 @@ export const textoDaRetomada = (r, decisao) => decisao === "aceitar" ? `Aprovado
 const chaveExplicita = (chave) => (/^agent:[^:]+:explicit:[^:]+$/i.test(String(chave ?? '')) ? chave : null);
 // O que o painel recebe: nunca o hash nem o destino do Telegram. `rotina` diz que o pedido não tem
 // conversa no painel (ação de rotina ou "quer liberar?"); `caminho` diz ao sino como decidir, sem ele saber das regras.
-export const publica = (r) => ({ id: r.id, agente: agenteDaEntrada(r.agente ?? ""), sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r), aprovador: r.aprovador ?? null, pessoa: pessoaDaEntrada(r.agente ?? "") });
+export const publica = (r) => ({ id: r.id, tipo: r.tipo ?? null, agente: agenteDaEntrada(r.agente ?? ""), sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r), aprovador: r.aprovador ?? null, pessoa: pessoaDaEntrada(r.agente ?? "") });
 
 // Quem aprova o que `entrada` pede: o dono, para todo mundo que não é dono (colaborador cadastrado ou pessoa que nem
 // está no registro: falha fechada). Sem nenhum dono no registro (instalação de uma pessoa só), ninguém: o fluxo de sempre.
@@ -455,12 +477,13 @@ export async function vencerPedidosDoHook(registro, rotinas, agora = Date.now())
 // com o bot de um agente (entrada pessoa--agente), só o pedido de rotina dessa mesma entrada: o "sim" ali não decide o da Revy.
 export async function alvoDoSim(registro, agente, chave, agora = Date.now(), texto = null) {
   const pessoa = pessoaDaEntrada(agente ?? "");
-  const abertos = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && !r.aprovador);
+  // O pedido de review (rotina por evento) só o "manda" do escolha-do-sim decide (4.2): nunca este caminho genérico.
+  const abertos = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && !r.aprovador && r.tipo !== "review");
   const daConversa = abertos.filter((r) => (r.agente === agente && r.chave === chave) || (r.conversa && r.conversa === chave && pessoaDaEntrada(r.agente ?? "") === pessoa));
   // Pedido de mensagem do WhatsApp pessoal: com outro aberto na conversa, ou vindo de rotina, o "sim" escrito não diz qual. Só o painel decide.
   if (daConversa.length > 1 && daConversa.at(-1).envio) return null;
   const daEntrada = String(agente ?? "").includes("--") ? (r) => r.agente === agente : (r) => pessoaDaEntrada(r.agente ?? "") === pessoa;
-  const alvo = daConversa.at(-1) ?? abertos.filter((r) => r.cron && !r.envio && daEntrada(r)).at(-1) ?? null;
+  const alvo = daConversa.at(-1) ?? abertos.filter((r) => r.cron && !r.envio && r.tipo !== "review" && daEntrada(r)).at(-1) ?? null;
   // Comando de shell da rotina por evento (hook; o texto do comando vem de terceiro): só "sim" ou "não" exatos, e só se for
   // o único pedido aberto da pessoa. "ok", "s", "👍" dados a outra pergunta não o decidem; sem texto, não decide.
   // E só SIM_DO_HOOK_MS depois de a pergunta dele ter saído ao dono (o executor marca `avisadoAoDono`): um "sim" que chega
@@ -468,10 +491,159 @@ export async function alvoDoSim(registro, agente, chave, agora = Date.now(), tex
   if (alvo?.tool === "github__comando") {
     if (!["sim", "nao"].includes(normalizar(texto))) return null;
     if (!Number.isFinite(alvo.avisadoAoDono) || agora - alvo.avisadoAoDono < SIM_DO_HOOK_MS) return null;
-    const daPessoa = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && pessoaDaEntrada(r.agente ?? "") === pessoa);
+    const daPessoa = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && r.tipo !== "review" && pessoaDaEntrada(r.agente ?? "") === pessoa);
     if (daPessoa.length !== 1) return null;
   }
   return alvo;
+}
+
+// O nome do pedido na pergunta "Qual?" (escolha-do-sim.mjs): o review pelo número da PR; o resto pela ação do título.
+export function nomeDoPedidoAberto(r) {
+  if (r?.tipo !== "review") return acaoDoTitulo(r?.titulo);
+  const n = Number.isInteger(r?.review?.numero) ? r.review.numero : Number(/#(\d+)/.exec(String(r?.titulo ?? ""))?.[1]);
+  return Number.isInteger(n) && n >= 1 ? `o review da #${n}` : acaoDoTitulo(r?.titulo);
+}
+
+// Fonte dos pedidos de ação para o "qual?" do "sim" (escolha-do-sim.mjs). Dá no máximo um pedido, o mesmo que `alvoDoSim`
+// daria hoje; `executar` decide pelo id (a decisão reconfere dono, estado e validade) e avisa `aoDecidir` com o resultado.
+// `texto` (a mensagem): só as palavras de respostaDeTexto decidem pedido de ação ("envia", que só o review aceita, não).
+export function fonteDeAprovacoes({ registro, entrada, chave, escolhas: esc, texto = null, aoDecidir = async () => {}, agora = Date.now() }) {
+  return {
+    origem: "aprovacao",
+    async candidatos() {
+      if (texto !== null && !respostaDeTexto(texto)) return [];
+      const r = await alvoDoSim(registro, entrada, chave, agora, texto);
+      return r ? [{ id: r.id, origem: "aprovacao", rotulo: acaoDoTitulo(r.titulo), criado: r.criado }] : [];
+    },
+    async executar(c, decisao, { porEscolha = false } = {}) {
+      // O comando do hook só se decide com "sim"/"não" exatos e ele sozinho (alvoDoSim): nunca pelo número de uma lista.
+      if (porEscolha && (await lerAprovacao(registro, c.id))?.tool === "github__comando") {
+        return { resposta: 'Esse comando da rotina só se decide com só "sim" ou "não", sem outro pedido esperando, ou no painel, em Esperando você.' };
+      }
+      const d = await decidir(registro, { id: c.id, agente: entrada, decisao }, agora);
+      // Pedido já respondido ou expirado entre a pergunta e o número: não repete o efeito nem a nota.
+      if (d.erro) return undefined;
+      if (porEscolha && esc?.notar) {
+        const rotulo = limpo(c.rotulo);
+        esc.notar(chave, decisao === "aceitar"
+          ? `A pessoa escolheu pelo número e aprovou: ${rotulo}. Refaça exatamente a mesma chamada que foi barrada, com os mesmos parâmetros.`
+          : `A pessoa escolheu pelo número e recusou: ${rotulo}. Pergunte o que mudar.`);
+      }
+      await aoDecidir(d);
+      return undefined;
+    },
+  };
+}
+
+// Palavras do A23 (mensagem inteira, sem caixa nem acento): "manda", "pode mandar" e "envia" são do review; "sim" e as de
+// "não" (respostaDeTexto) servem a qualquer pergunta, então só alcançam o review enquanto o aviso dele é a última
+// pergunta ao dono (REVIEW_EM_PAUTA_MS depois de `avisadoAoDono`, gravado por ops/rotinas/review.mjs), e o "sim" ainda
+// assim só abre a confirmação (responderComReview).
+const PALAVRA_DO_REVIEW = /^(manda|pode mandar|envia)$/;
+const emPauta = (r, agora) => Number.isFinite(r.avisadoAoDono) && agora >= r.avisadoAoDono && agora - r.avisadoAoDono <= REVIEW_EM_PAUTA_MS;
+const numeroDoReview = (r) => (Number.isInteger(r?.review?.numero) && r.review.numero >= 1 ? r.review.numero : null);
+
+// Fonte do pedido de review da rotina por evento (tipo:"review", ops/rotinas/review.mjs) para o "manda" e o "qual?".
+// Candidatos: os reviews pendentes da pessoa sem aprovador. Na conversa com o bot de um agente (entrada pessoa--agente),
+// só os dessa entrada, a mesma regra de alvoDoSim: o review é gravado na entrada da pessoa, então ali não há nenhum.
+// "manda"/"pode mandar"/"envia" listam todos; "sim"/"não" só os avisados há até REVIEW_EM_PAUTA_MS.
+export function fonteDeReview({ registro, entrada, texto = null, agora = Date.now() }) {
+  const pessoa = pessoaDaEntrada(entrada ?? "");
+  const daEntrada = String(entrada ?? "").includes("--") ? (r) => r.agente === entrada : (r) => pessoaDaEntrada(r.agente ?? "") === pessoa;
+  const t = normalizar(texto);
+  const propria = PALAVRA_DO_REVIEW.test(t);
+  const solta = t === "sim" || respostaDeTexto(texto) === "recusar";
+  return {
+    origem: "review",
+    async candidatos() {
+      if (!propria && !solta) return [];
+      return (await todas(registro, agora))
+        .filter((r) => r.tipo === "review" && r.estado === "pendente" && !r.aprovador && daEntrada(r) && (propria || emPauta(r, agora)))
+        .map((r) => ({ id: r.id, origem: "review", rotulo: nomeDoPedidoAberto(r), criado: r.criado, numero: numeroDoReview(r), emPauta: emPauta(r, agora) }));
+    },
+    async executar(c, decisao) {
+      const d = await decidir(registro, { id: c.id, agente: entrada, decisao }, agora);
+      if (d.erro) return { resposta: d.erro };
+      const n = numeroDoReview(d.aprovacao);
+      if (decisao === "aceitar") return { resposta: `Enviando o review${n === null ? "" : ` da #${n}`}. Te aviso quando sair.` };
+      if (decisao === "recusar") return { resposta: `Ok, não envio o review${n === null ? "" : ` da #${n}`}. O rascunho segue no GitHub.` };
+      return undefined;
+    },
+  };
+}
+
+// "manda" sem review pendente: se a vigia (ops/rotinas/review.mjs) encerrou o pedido há pouco porque o dono enviou ou apagou o
+// rascunho pelo GitHub, ou porque a PR fechou, o "manda" diz o porquê em vez de ficar mudo, só na janela do aviso (emPauta) e na mesma entrada (daEntrada). Sem isso, segue como antes (null).
+async function porqueOReviewSumiu(registro, entrada, agora) {
+  const pessoa = pessoaDaEntrada(entrada ?? "");
+  const daEntrada = String(entrada ?? "").includes("--") ? (r) => r.agente === entrada : (r) => pessoaDaEntrada(r.agente ?? "") === pessoa;
+  const achado = (await todas(registro, agora))
+    .filter((r) => r.tipo === "review" && r.estado === "expirado" && !r.aprovador && daEntrada(r) && emPauta(r, agora)
+      && (r.motivo === "PR fechada" || r.motivo === "rascunho não existe mais") && Number.isFinite(r.decidido))
+    .sort((a, b) => b.decidido - a.decidido)[0];
+  if (!achado) return null;
+  const n = numeroDoReview(achado);
+  const da = n === null ? "" : ` da #${n}`;
+  return achado.motivo === "PR fechada" ? `A PR${n === null ? "" : ` #${n}`} já foi fechada; não fiz nada.` : `Esse review${da} já foi enviado ou apagado no GitHub; não fiz nada.`;
+}
+
+// O `responder` do tratarMensagem (sim-no-canal.mjs) quando há fonte de review: as regras do review por cima de
+// responderNoCanal, que segue decidindo tudo o mais.
+//  - Resposta ao "Qual?" guardado (número da lista ou "não"): segue o módulo comum. Número fora da lista gasta a escolha e
+//    responde aqui (não vai para a colheita); outra mensagem gasta a escolha e segue como mensagem nova.
+//  - Com review candidato, todo pedido de ação pendente da pessoa (sem aprovador, qualquer conversa) conta (C1). Se algum
+//    não está entre os candidatos (alvoDoSim o esconde: hook recente ou sem aviso, dois abertos, envio do WhatsApp) ou é o
+//    comando do hook (que não entra em lista), nada é decidido e o dono vai ao painel.
+//  - Review sozinho e fora de pauta ("manda" dias depois do aviso), ou "sim" mesmo em pauta: não envia; pergunta com uma
+//    opção só (I2). Em pauta, "manda"/"pode mandar"/"envia" enviam e "não" recusa (recusar não publica nada).
+export function responderComReview({ registro, entrada, agora = Date.now() }) {
+  const pessoa = pessoaDaEntrada(entrada ?? "");
+  return async ({ texto, decisao, chave, fontes, escolhas: esc }) => {
+    const comum = (fs = fontes) => responderNoCanal({ texto, decisao, chave, fontes: fs, escolhas: esc });
+    const guardada = esc.ver(chave);
+    if (guardada) {
+      if (lerEscolha(texto, guardada) || decisao === "recusar") return comum();
+      esc.tirar(chave);
+      if (/^\d+$/.test(String(texto ?? "").trim())) return { resposta: "Esse número não está na lista; não fiz nada." };
+    }
+    if (!decisao) return null;
+    const review = fontes.find((f) => f.origem === "review");
+    const reviews = review ? await review.candidatos() : [];
+    if (!reviews.length) {
+      const r = await comum();
+      if (r || !PALAVRA_DO_REVIEW.test(normalizar(texto))) return r;
+      const porque = await porqueOReviewSumiu(registro, entrada, agora);
+      return porque ? { resposta: porque } : r;
+    }
+    // Lista uma vez só; responderNoCanal recebe as fontes com a lista já feita.
+    const outras = [];
+    for (const f of fontes) if (f !== review) outras.push({ f, lista: await f.candidatos() });
+    const decidiveis = new Set(outras.flatMap((o) => o.lista.map((c) => c.id)));
+    const acoes = (await todas(registro, agora)).filter((r) => r.estado === "pendente" && !r.aprovador && r.tipo !== "review" && pessoaDaEntrada(r.agente ?? "") === pessoa);
+    if (acoes.some((r) => !decidiveis.has(r.id) || r.tool === "github__comando")) {
+      const nomes = [...reviews.map((c) => ({ nome: c.rotulo, criado: c.criado })), ...acoes.map((r) => ({ nome: nomeDoPedidoAberto(r), criado: r.criado }))]
+        .sort((a, b) => a.criado - b.criado).map((x) => `- ${limpo(x.nome)}`);
+      return { resposta: `Tem ${nomes.length} pedidos esperando e não sei a qual você respondeu:\n${nomes.join("\n")}\nDecida no painel, em Esperando você.` };
+    }
+    const fixas = [...outras.map(({ f, lista }) => ({ ...f, candidatos: async () => lista })), { ...review, candidatos: async () => reviews }];
+    // "sim" serve a qualquer pergunta (a da Revy também): sozinho, nunca envia o review, só abre a confirmação.
+    if (decidiveis.size === 0 && reviews.length === 1 && (!reviews[0].emPauta || normalizar(texto) === "sim")) {
+      esc.guardar(chave, { decisao, candidatos: reviews });
+      const n = reviews[0].numero;
+      return { resposta: `${decisao === "recusar" ? "Descartar" : "Enviar"} o review${n === null ? "" : ` da PR #${n}`}? Responda 1.` };
+    }
+    return comum(fixas);
+  };
+}
+
+// O que o plugin passa ao tratarMensagem (sim-no-canal.mjs) no before_agent_reply: a decisão da mensagem, as fontes e o
+// `responder`. `review` (Telegram com o módulo rotinasEvento ligado) põe a fonte do review; sem ela, é o caminho de antes:
+// respostaDeTexto + alvoDoSim. Na junção com a branch de guardar como skill, a fonte de skills entra na mesma lista.
+export function decidirPeloTexto(registro, { agente, chave, texto, escolhas: esc = escolhasDoSim(), aoDecidir = async () => {}, review = true }, agora = Date.now()) {
+  const fontes = [fonteDeAprovacoes({ registro, entrada: agente, chave, escolhas: esc, texto, aoDecidir, agora })];
+  if (review) fontes.push(fonteDeReview({ registro, entrada: agente, texto, agora }));
+  const decisao = respostaDeTexto(texto) ?? (review && PALAVRA_DO_REVIEW.test(normalizar(texto)) ? "aceitar" : null);
+  return { decisao, fontes, responder: responderComReview({ registro, entrada: agente, agora }) };
 }
 
 // A pergunta de rotina ("não fiz X, quer liberar?" e o "sim" de ação arriscada) sai pelo Bot API, fora da sessão do
@@ -483,12 +655,16 @@ export async function notaDosPedidosDeRotina(registro, agente, agora = Date.now(
   // Pedido do hook da rotina por evento: título e comando vêm de texto que o claude escreveu depois de ler a PR de terceiro.
   // Nada dele entra aqui (contexto de sistema da Revy): linha fixa, com o id da rotina só se for um nome simples.
   const doHook = (r) => `- ${hora(r.criado)}: a rotina${/^[A-Za-z0-9_-]{1,64}$/.test(String(r.cron)) ? ` "${r.cron}"` : ""} pediu para rodar um comando (pergunta enviada no Telegram). Só "sim" ou "não", escritos assim, decidem; com outro pedido aberto, o dono decide no painel, em Esperando você.`;
-  const linhas = abertos.map((r) => r.tool === "github__comando" ? doHook(r) : r.tipo === "atrasados"
+  const doReview = (r) => {
+    const n = Number.isInteger(r.review?.numero) ? r.review.numero : /#(\d+)/.exec(String(r.titulo ?? ""))?.[1];
+    return `- ${hora(r.criado)}: ${r.titulo}${n ? ` (PR #${n})` : ""}. O rascunho do review está pronto no GitHub e espera o dono responder. Só no Telegram: "manda", "pode mandar" e "envia" enviam direto se o aviso chegou há até 30 min; depois disso, ou quando ele diz "sim", o bot pergunta "Responda 1"; "não" nos mesmos 30 min descarta e deixa o rascunho no GitHub; com outro pedido aberto, o bot pergunta qual ou manda ao painel. No painel, o caminho é o sino.`;
+  };
+  const linhas = abertos.map((r) => r.tool === "github__comando" ? doHook(r) : r.tipo === "review" ? doReview(r) : r.tipo === "atrasados"
     ? `- ${hora(r.criado)}: ${r.titulo}. A rotina por evento começou e já havia ${r.n} itens esperando de antes dela. "sim" roda a rotina nesses itens que já esperavam; "não" deixa só os novos.`
     : r.tipo === "liberar"
     ? `- ${hora(r.criado)}: ${r.titulo}. A rotina rodou sozinha e pulou "${r.tool}" porque ação com efeito (gravar, enviar, apagar) só roda em rotina depois que o dono libera. "sim" libera essa ação nessa rotina daqui para a frente; "não" deixa como está e a ação continua sendo pulada.`
     : `- ${hora(r.criado)}: ${r.titulo}${r.onde ? ` (${r.onde})` : ""}. A rotina parou esperando o "sim" para essa ação. "sim" deixa fazer agora; "não" cancela só essa vez.`);
-  const fim = abertos.some((r) => r.tool === "github__comando")
+  const fim = abertos.some((r) => r.tool === "github__comando" || r.tipo === "review")
     ? 'Se a mensagem dela for sobre isso (por exemplo "pq?", "o que é isso?"), explique em poucas linhas com estes dados. Cada linha diz o que a resposta decide; não diga que algo foi decidido nem peça para repetir.'
     : 'Se a mensagem dela for sobre isso (por exemplo "pq?", "o que é isso?"), explique em poucas linhas com estes dados. O "sim" ou "não" dela decide sozinho; não peça para repetir.';
   return ["Pedidos de rotina ainda sem resposta, que a pessoa recebeu fora desta conversa (a pergunta foi enviada pelo sistema):", ...linhas, fim].join("\n");
@@ -537,6 +713,7 @@ export function perguntaDoTelegram(a) {
   // Comando da rotina: o hook nega em ESPERA_DO_HOOK_MS (não nos 30 min do pedido), e só "sim"/"não" exatos decidem.
   const ate = (ms) => new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
   if (a.tool === "github__comando" && Number.isFinite(a.criado)) linhas.push(`Responda só sim ou não, até ${ate(a.criado + ESPERA_DO_HOOK_MS)}.`);
+  else if (a.tipo === "review") linhas.push("Responda manda para enviar. Vale por 7 dias.");
   else linhas.push(a.envio && a.cron ? "Decida no painel, em Esperando você. Vale por 30 min." : "Responda sim ou não. Vale por 30 min.");
   return linhas.join("\n");
 }
