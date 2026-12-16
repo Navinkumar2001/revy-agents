@@ -27,6 +27,8 @@ const ARVORE = {
   "ops/operacao/navegador-vps.mjs": "export const n = 1;\n",
   "ops/operacao/novnc.sh": "#!/bin/sh\n",
   "ops/operacao/servico.mjs": "export const sv = 1;\n",
+  "ops/prospeccao/servico.mjs": 'import "./despacho.mjs";\n',
+  "ops/prospeccao/despacho.mjs": "export const d = 1;\n",
   "Skills/x/SKILL.md": "# x\n",
   "config/pessoas.json": "{}\n",
   "package-lock.json": "{}\n",
@@ -97,6 +99,15 @@ test("planejar: cada mudança reinicia só o que a carrega", (t) => {
   assert.deepEqual([npm.npm, npm.reiniciar], [true, ["gateway", "navegador", "painel"]]);
   assert.equal(p("ops/operacao/servico.mjs").units, true);
   assert.deepEqual(p("site/servidor/a.mjs").importar, ["site/servidor/server.mjs"]);
+});
+
+test("planejar: o serviço da prospecção só é reiniciado se estiver de pé, e quando o fecho dele muda ou há npm ci", (t) => {
+  const c = montar(t);
+  const p = (...m) => planejar(c.raiz, m);
+  assert.deepEqual(p("ops/prospeccao/despacho.mjs").tentar, ["prospeccao"]);
+  assert.deepEqual(p("ops/prospeccao/servico.mjs").tentar, ["prospeccao"]);
+  assert.deepEqual(p("package-lock.json").tentar, ["whatsapp-pessoal", "prospeccao"]);
+  assert.deepEqual(p("site/servidor/a.mjs").tentar, []);
 });
 
 test("primeira rodada só anota o HEAD; depois puxa a main e reinicia o painel", async (t) => {

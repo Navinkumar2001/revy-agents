@@ -77,10 +77,12 @@ const SERVICOS = {
   backup: { args: ["ops/operacao/backup.mjs"] },
   deploy: { args: ["ops/operacao/deploy.mjs"] },
   "whatsapp-pessoal": { args: ["ops/conexoes/whatsapp-pessoal/servico.mjs"] },
+  prospeccao: { args: ["ops/prospeccao/servico.mjs"] },
 };
 
 // O que roda numa instalação local (o PC de quem não tem VPS): sem túnel, sem resumo e sem backup.
 export const CONJUNTO_LOCAL = Object.freeze(["gateway", "painel", "timer", "timer-lento", "vigia", "whatsapp-pessoal"]);
+// A prospecção não vai para a instalação local: é do servidor de quem vende (unit na VPS).
 
 // Quando cada um roda. Não depende do sistema: quem traduz para o agendador é xmlDaTarefa.
 // `limiteMin` mata a rodada travada, que com "ignorar a nova" seguraria todas as seguintes.
@@ -97,6 +99,7 @@ export function montarTarefas({ backup = "02:30", resumo = "08:00", tunel = fals
     { nome: "backup", descricao: "Backup noturno da pasta de estado do OpenClaw.", diarioAs: backup, limiteMin: 60 },
     // Sem gatilho: quem dispara é o painel ou o timer.
     { nome: "whatsapp-pessoal", descricao: "WhatsApp pessoal: só roda com alguém conectado; o painel e o timer o ligam." },
+    { nome: "prospeccao", descricao: "Prospecção: só roda com um agente conectado; o painel e o timer a ligam." },
   ];
   return local ? tarefas.filter((t) => CONJUNTO_LOCAL.includes(t.nome)) : tarefas;
 }
@@ -348,6 +351,7 @@ const SERVICOS_MAC = {
   "vigia-resumo": { rodar: "resumo", diarioAs: "21:00" },
   backup: { rodar: "backup", diarioAs: "02:30" },
   "whatsapp-pessoal": { rodar: "whatsapp-pessoal", sobDemanda: true },
+  prospeccao: { rodar: "prospeccao", sobDemanda: true },
 };
 const ANTIGO_MAC = "ai.openclaw.gateway";
 
@@ -419,6 +423,8 @@ const UNITS = {
   deploy: { cada: "1min", limiteMin: 25, descricao: "Deploy automático: o que entra na main sobe sozinho (ops/operacao/deploy.mjs)" },
   // De pé só com alguém conectado: sem [Install], não sobe no boot (o timer o liga) e só volta sozinho se cair com erro.
   "whatsapp-pessoal": { sempre: true, sobDemanda: true, descricao: "WhatsApp pessoal (só com alguém conectado)" },
+  // Mesma regra, com teto de memória: as sessões e o despacho vivem num processo só (valor a medir na VPS).
+  prospeccao: { sempre: true, sobDemanda: true, memoriaMax: "700M", descricao: "Prospecção: envio e conversas dos leads (só com um agente conectado)" },
 };
 
 // % e $ têm sentido próprio no systemd; espaço pede aspas no ExecStart.
@@ -502,7 +508,7 @@ ${ambientePath}
 ${ambienteDasRaizes(motor, workspace)}
 WorkingDirectory=${paraUnit(barra(workspace))}
 ExecStart=${exec}
-${def.sobDemanda ? "Restart=on-failure\nRestartSec=10" : def.sempre ? "Restart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target" : `TimeoutStartSec=${def.limiteMin}min`}
+${def.memoriaMax ? `MemoryMax=${def.memoriaMax}\n` : ""}${def.sobDemanda ? "Restart=on-failure\nRestartSec=10" : def.sempre ? "Restart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target" : `TimeoutStartSec=${def.limiteMin}min`}
 `;
   if (def.sempre) return { service, timer: null };
   const quando = def.cada ? `OnBootSec=1min\nOnUnitActiveSec=${def.cada}` : `OnCalendar=*-*-* ${def.diarioAs} America/Sao_Paulo`;
