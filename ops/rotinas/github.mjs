@@ -13,6 +13,7 @@ const JQ_PEDIDOS = '.[] | select(.event == "review_requested") | [.requested_rev
 const GUARDA_EU_MS = 3600_000;
 const SHA40 = /^[0-9a-fA-F]{40}$/;
 const CONTROLE = /[\u0000-\u001f\u007f]/;
+const CHECK_FALHOU = new Set(["failure", "timed_out", "cancelled", "action_required", "startup_failure"]);
 
 // O `gh search` junta os argumentos depois do `--` e põe entre aspas o que tem espaço: a consulta inteira num argumento
 // só virava uma frase entre aspas ("Invalid search query", 16 dez). Um argumento por termo; `campo:"duas palavras"` fica inteiro.
@@ -33,6 +34,24 @@ function idValido(id) {
 function cortar(texto, max) {
   if (Buffer.byteLength(texto) <= max) return texto;
   return Buffer.from(texto).subarray(0, max).toString("utf8").replace(/�+$/, "");
+}
+
+// A linha do comentário a partir do diff_hunk que o GitHub devolve: o trecho vai do cabeçalho @@ até a linha comentada,
+// que é a última. Linha com "-" é do lado antigo (LEFT) e leva o número antigo; as outras, o número novo. Sem trecho
+// legível, null (o comentário fica no arquivo).
+export function linhaDoTrecho(trecho) {
+  if (typeof trecho !== "string" || !trecho) return null;
+  let velha = null, nova = null, ultima = null;
+  for (const bruta of trecho.replace(/\r?\n$/, "").split("\n")) {
+    const l = bruta.replace(/\r$/, "");
+    const cab = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(l);
+    if (cab) { velha = Number(cab[1]); nova = Number(cab[2]); ultima = null; continue; }
+    if (nova === null || l.startsWith("\\")) continue; // antes do cabeçalho, ou "\ No newline at end of file"
+    if (l.startsWith("-")) { ultima = velha; velha++; }
+    else if (l.startsWith("+")) { ultima = nova; nova++; }
+    else { ultima = nova; velha++; nova++; }
+  }
+  return Number.isInteger(ultima) && ultima > 0 ? ultima : null;
 }
 
 export function criarGitHub({ executar = executarPadrao, agora = Date.now } = {}) {
@@ -136,14 +155,17 @@ export function criarGitHub({ executar = executarPadrao, agora = Date.now } = {}
     idValido(id);
     const base = `repos/${slug}/pulls/${n}/reviews/${id}`;
     const corpo = (await gh(["api", base, "--jq", ".body"])).trim();
-    const saida = await gh(["api", `${base}/comments`, "--paginate", "--jq", ".[] | {caminho: .path, linha: (.line // .original_line), texto: .body} | @json"]);
+    // O GitHub não devolve line/original_line/side nos comentários de /reviews/<id>/comments (nem no pendente nem no
+    // enviado): só position e diff_hunk. A linha sai do trecho do diff, que termina na linha comentada.
+    const saida = await gh(["api", `${base}/comments`, "--paginate", "--jq", ".[] | {caminho: .path, linha: .line, original: .original_line, trecho: .diff_hunk, texto: .body} | @json"]);
     const comentarios = [];
     for (const linha of saida.split("\n")) {
       if (!linha.trim()) continue;
       let c;
       try { c = JSON.parse(linha); } catch { throw new Error("GitHub: comentário do gh não é JSON"); }
       if (!c || typeof c !== "object") throw new Error("GitHub: comentário do gh inválido");
-      comentarios.push({ caminho: c.caminho, linha: c.linha, texto: c.texto });
+      const numero = [c.linha, c.original].find((n) => Number.isInteger(n) && n > 0) ?? linhaDoTrecho(c.trecho);
+      comentarios.push({ caminho: c.caminho, linha: numero, texto: c.texto });
     }
     return { corpo, comentarios };
   }
@@ -157,7 +179,33 @@ export function criarGitHub({ executar = executarPadrao, agora = Date.now } = {}
     catch (e) { throw new Error(String(e.message).startsWith("GitHub: o gh demorou") ? "GitHub: o gh demorou demais ao enviar o review" : "GitHub: não consegui enviar o review"); }
   }
 
-  return { buscar, eu, baseDoRepo, momentoDoPedido, lerPR, diff, arquivoNaCabeca, pendenteDe, comentariosDoPendente, enviarPendente };
+  // Como estão os checks da cabeça da PR, só leitura: check runs (GitHub Actions e apps) e os status antigos (commit
+  // status). { pendentes, falharam, total }. Check run não terminado (queued, in_progress, waiting...) e status
+  // "pending" contam como pendentes; falha, timeout, cancelado e "error" como falharam.
+  async function checksDaCabeca(slug, sha) {
+    repoValido(slug);
+    if (typeof sha !== "string" || !SHA40.test(sha)) throw new Error("GitHub: sha inválido");
+    const runs = await gh(["api", `repos/${slug}/commits/${sha}/check-runs`, "--paginate", "--jq", '.check_runs[] | [.status, (.conclusion // "")] | @tsv']);
+    const status = await gh(["api", `repos/${slug}/commits/${sha}/status`, "--jq", ".statuses[] | .state"]);
+    let pendentes = 0, falharam = 0, total = 0;
+    for (const linha of runs.split("\n")) {
+      const [estado, conclusao] = linha.replace(/\r$/, "").split("\t");
+      if (!estado) continue;
+      total++;
+      if (estado !== "completed") pendentes++;
+      else if (CHECK_FALHOU.has(conclusao)) falharam++;
+    }
+    for (const linha of status.split("\n")) {
+      const estado = linha.trim();
+      if (!estado) continue;
+      total++;
+      if (estado === "pending") pendentes++;
+      else if (estado === "failure" || estado === "error") falharam++;
+    }
+    return { pendentes, falharam, total };
+  }
+
+  return { buscar, eu, baseDoRepo, momentoDoPedido, lerPR, diff, arquivoNaCabeca, pendenteDe, comentariosDoPendente, enviarPendente, checksDaCabeca };
 }
 
 // Forma de um token do GitHub (ghp_, gho_, github_pat_..., ou o hex antigo): só letra, número e _. Nada que quebre linha ou shell.
