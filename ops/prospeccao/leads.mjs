@@ -5,6 +5,7 @@
 // transação já aberta.
 import { erro } from "../comum/util.mjs";
 import { PROSPECCAO_PADRAO } from "./config.mjs";
+import { registrarEvento } from "./eventos.mjs";
 import { COLUNAS, ETAPAS, colunaDoLead, devidoLembrete, enviosQueContamHoje, motivoSemFollowUp, tetoDoDia } from "./etapas.mjs";
 import { chaveTelefone, normalizar } from "./regras.mjs";
 
@@ -99,7 +100,13 @@ export function mudarLead(banco, id, fn) {
     if (!sets.length) return atual;
     const { rows } = await tx.consultar(
       `update prospeccao_leads set ${sets.join(", ")}, atualizado = now() where id = $1 returning *`, valores);
-    return paraLead(rows[0]);
+    const novo = paraLead(rows[0]);
+    // A troca de etapa vai ao Trabalho do chat do agente, na mesma transação (desfeita junto).
+    if (novo.etapa !== atual.etapa) {
+      const dados = { de: atual.etapa, para: novo.etapa, ...(novo.etapa === "perdido" && novo.motivoPerda && { motivo: String(novo.motivoPerda).slice(0, 120) }) };
+      await registrarEvento(tx, { agente: novo.agente, lead: novo.id, tipo: "etapa", dados });
+    }
+    return novo;
   });
 }
 

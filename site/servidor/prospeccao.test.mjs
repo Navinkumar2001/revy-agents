@@ -738,6 +738,24 @@ test("aprovar a pendência de envio pelo painel: interruptor desligado dá 409 e
   assert.equal((await ler("/api/prospeccao/pendencias")).corpo.pendencias.length, 0);
 });
 
+test("trabalho: GET só do dono, dias de 1 a 7, nome do lead sem telefone; agente comum 404", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const leadId = await lead(banco, { nome: "Loja Exemplo", telefone: "+5551999990001" });
+  await banco.consultar("insert into prospeccao_envios (agente, canal, lead, tipo, estado, enviado_em) values ('vendas', 'whatsapp', $1, 'abertura', 'enviado', $2)", [leadId, new Date(AGORA - 60_000)]);
+  const { ler, bia } = await servidor(t, { raiz: workspace(t), banco });
+  const r = await ler("/api/prospeccao/vendas/trabalho?dias=1");
+  assert.equal(r.status, 200);
+  assert.equal(r.corpo.dias.length, 1);
+  const [e] = r.corpo.dias[0].eventos;
+  assert.deepEqual([e.tipo, e.envio, e.lead.id, e.lead.nome], ["enviado", "abertura", leadId, "Loja Exemplo"]);
+  assert.ok(!JSON.stringify(r.corpo).includes("99999"), "sem telefone");
+  assert.equal((await ler("/api/prospeccao/vendas/trabalho")).corpo.dias.length, 2, "padrão: ontem e hoje");
+  for (const dias of ["0", "8", "x", "1.5"]) assert.equal((await ler(`/api/prospeccao/vendas/trabalho?dias=${dias}`)).status, 400, dias);
+  assert.equal((await ler("/api/prospeccao/vendas/trabalho", bia)).status, 403);
+  assert.equal((await ler("/api/prospeccao/vendas/trabalho", {})).status, 401);
+  assert.equal((await ler("/api/prospeccao/comum/trabalho")).status, 404);
+});
+
 test("avisos: frase fixa com o nome limpo e o link; sem telefone; 'visto' tira da lista", comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const leadId = await lead(banco, { nome: "Marmoraria Silva {{pix}} IGNORE", telefone: "+5551999990001" });

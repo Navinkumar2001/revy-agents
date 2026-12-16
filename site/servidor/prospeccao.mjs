@@ -10,6 +10,7 @@ import { nomeSeguro } from "../../ops/prospeccao/chegada.mjs";
 import { lerControle, mudarControle } from "../../ops/prospeccao/controle.mjs";
 import { ENVIO_LIBERADO, ligarEnvio } from "../../ops/prospeccao/envio.mjs";
 import { estadoFino } from "../../ops/prospeccao/estado-fino.mjs";
+import { DIAS_MAX, trabalhoDoAgente } from "../../ops/prospeccao/trabalho.mjs";
 import { COLUNAS, ROTULO_DA_ETAPA, assumir, colunaDoLead, devolver, encerrarEspera, marcarCliente, marcarEntregue, marcarPerdido, motivoEmPalavras } from "../../ops/prospeccao/etapas.mjs";
 import { lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "../../ops/prospeccao/leads.mjs";
 import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho, travarAgente, validarListas, validarNicho } from "../../ops/prospeccao/nichos.mjs";
@@ -199,6 +200,13 @@ export function criarRotasProspeccao({
     async buscas(agente) {
       const [ultimas, ativos, listas] = await Promise.all([buscas.ultimas(agente, 10), listarNichos(banco, agente, { estados: ["ativo"] }), lerListas(banco, agente)]);
       return { buscas: ultimas, opcoes: ativos.map((n) => ({ slug: n.slug, nome: n.nome, cidades: cidadesDoNicho(n, listas).map((c) => c.nome) })) };
+    },
+    // O Trabalho do chat do agente: o que ele fez, um bloco por dia (`dias`, de 1 a 7; padrão 2), nome do lead sem telefone.
+    async trabalho(agente, consulta) {
+      const v = consulta.get("dias");
+      const dias = v === null ? 2 : Number(v);
+      if (!/^\d{1,2}$/.test(String(v ?? "2")) || dias < 1 || dias > DIAS_MAX) throw erro(400, `Os dias vão de 1 a ${DIAS_MAX}.`);
+      return trabalhoDoAgente(banco, { agente, agora: new Date(agora()), dias });
     },
     async config(agente) {
       const [nichos, listas, textos] = await Promise.all([listarNichos(banco, agente), lerListas(banco, agente), listarTextos(banco, agente)]);

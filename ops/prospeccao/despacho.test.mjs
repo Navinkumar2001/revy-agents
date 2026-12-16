@@ -188,6 +188,22 @@ test("fora do horário fica na fila e sai às 9h de SP", comBanco, async (t) => 
   assert.equal(c.ctx.mandadas.length, 1);
 });
 
+test("o Trabalho do chat: fila parada fora do horário vira um evento só; recusa vira evento com o motivo, sem telefone", comBanco, async (t) => {
+  const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO, agora: NOITE });
+  await c.abertura(); await c.abertura();
+  assert.equal(await c.despacho.tique("vendas"), "espera");
+  assert.equal(await c.despacho.tique("vendas"), "espera");
+  const parados = (await c.banco.consultar("select dados from prospeccao_eventos where tipo = 'parado'")).rows;
+  assert.deepEqual(parados.map((r) => r.dados), [{ motivo: "horario", ate: new Date(ABRE).toISOString() }]);
+  c.ctx.relogio = ABRE;
+  const lead = await c.novoLead({ telefone: null, chaveTelefone: null });
+  await c.banco.consultar("update prospeccao_envios set estado = 'recusado' where estado = 'na-fila'");
+  await enfileirar(c.banco, { agente: "vendas", canal: "whatsapp", lead, tipo: "abertura", modelo: "abertura", nicho: "marmoraria" });
+  assert.equal(await c.despacho.tique("vendas"), "recusado");
+  const { rows } = await c.banco.consultar("select lead, dados from prospeccao_eventos where tipo = 'recusado'");
+  assert.deepEqual(rows.map((r) => [Number(r.lead), r.dados]), [[lead, { tipo: "abertura", motivo: "lead sem telefone" }]]);
+});
+
 test("imagem fora de prints/ é recusada e nada sai", comBanco, async (t) => {
   const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO });
   const lead = await c.novoLead({ etapa: "abordada", abordadaEm: new Date(DIA - 3_600_000).toISOString(), ultimaDelaEm: new Date(DIA - 60_000).toISOString() });
