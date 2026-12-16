@@ -16,6 +16,7 @@ import { ETAPAS_LIVRES, anotar as anotarNoLead, assumir as assumirLead, checarSe
 import { cancelarDoLead, enfileirar } from "./envios.mjs";
 import { enviosDoAgente, lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "./leads.mjs";
 import { nomeDeExibicao, validarNomeExibicao } from "./modelos.mjs";
+import { numerosDoAgente } from "./numeros.mjs";
 import { apagarRascunho, lerListas, lerNicho, listarNichos, salvarNicho, travarAgente, validarNicho } from "./nichos.mjs";
 import { avisoDaProposta, criarPendencia, linkDaProposta, substituirAbertas } from "./pendencias.mjs";
 import { mapaDoMolde } from "./conteudo.mjs";
@@ -26,7 +27,7 @@ import { normalizar } from "./regras.mjs";
 import { lerRodada } from "./rodadas.mjs";
 import { chamarServico, pastaDoServico } from "./servico-comum.mjs";
 
-const TOOLS_DO_DONO = ["estado", "fila", "ver_lead", "nichos", "buscar", "ver_busca", "rascunho_texto", "pesquisar_nicho", "rascunho_nicho",
+const TOOLS_DO_DONO = ["estado", "numeros", "fila", "ver_lead", "nichos", "buscar", "ver_busca", "rascunho_texto", "pesquisar_nicho", "rascunho_nicho",
   "ver_molde", "buscar_fotos", "baixar_foto", "rascunho_molde", "passar_ao_dono",
   "enfileirar_aberturas", "enfileirar_devidos", "assumir", "devolver", "pausar", "retomar", "desligar_envio"];
 // `pedido` é o chat do dono antigo (mesma lista); `respostas` é a rodada de respostas (2b); `construtor` não existe mais. Nenhuma tool liga o envio:
@@ -89,6 +90,7 @@ const MOLDE_PROPS = {
 };
 const DEFINICOES = {
   estado: ["Números do dia: leads por coluna, envios de hoje, teto, devidos. Sem texto de lead.", objeto({})],
+  numeros: ["Números de desempenho por nicho, para decidir onde focar: abordados, quantos responderam (pessoa x resposta automática; a taxa conta só pessoa), até onde chegaram (viu-print, viu-exemplo, negociando, call, passados ao dono, fechados), perdidos com os motivos, sem resposta depois do lembrete, mediana do tempo até a 1ª resposta, envios por tipo e recusados, e quantos ainda estão na fila. Só número; só lê.", objeto({ nicho: texto("slug do nicho; sem ele, todos"), desde: texto("tudo (padrão), 7d, 30d ou uma data AAAA-MM-DD: conta quem foi abordado a partir dela"), por: texto("cidade ou grupo: abre o nicho por cidade ou por grupo (sem-site, site-fraco)") })],
   fila: ["Leads na fila de abordagem (até 30), com o nome do Maps marcado como dado de terceiro.", objeto({ nicho: texto("slug do nicho; sem ele, todos") })],
   ver_lead: ["Um lead do agente, só com os campos permitidos.", objeto({ id: { type: "integer" } }, ["id"])],
   nichos: ["Os nichos do agente e o estado de cada um.", objeto({})],
@@ -285,6 +287,9 @@ export function criarTools({
       const { ritmo, dias } = lerAgentes(raiz)[agente].prospeccao;
       const r = await resumoDoAgente(banco, agente, { agora: new Date(agora()), ritmo, dias });
       return { porColuna: r.porColuna, enviadasHoje: r.enviadasHoje, teto: r.teto, filaDeEnvio: r.filaDeEnvio, devidos: r.devidos, respostasEsperando: r.respostasEsperando, aguardandoVoce: r.aguardandoVoce };
+    },
+    async numeros({ agente }, args) {
+      return numerosDoAgente(banco, { agente, nicho: args.nicho, desde: args.desde, por: args.por, agora: agora() });
     },
     async fila({ agente }, args) {
       const nicho = typeof args.nicho === "string" && args.nicho ? args.nicho : undefined;
