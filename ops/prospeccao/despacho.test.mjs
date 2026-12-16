@@ -334,6 +334,21 @@ test("o controle é relido antes de mandar: envio desligado no meio volta a ensa
   assert.ok(new Date(e.ate).getTime() > DIA);
 });
 
+test("nicho pausado: a abertura fica na fila e nada sai; pausado no meio do envio também segura; a resposta sai", comBanco, async (t) => {
+  const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO });
+  const { envio } = await c.abertura();
+  c.ctx.ganchos.existe = () => salvarNicho(c.banco, { agente: "vendas", nicho: NICHO, estado: "pausado" });
+  assert.equal(await c.despacho.tique("vendas"), "espera");
+  c.ctx.ganchos.existe = undefined;
+  assert.equal(await c.despacho.tique("vendas"), "vazio");
+  const lead = await c.novoLead({ etapa: "abordada", abordadaEm: new Date(DIA - 3_600_000).toISOString(), ultimaDelaEm: new Date(DIA - 60_000).toISOString() });
+  await c.conversaDe(lead, [{ deMim: false, texto: "oi", ts: DIA - 60_000 }]);
+  await enfileirar(c.banco, { agente: "vendas", canal: "whatsapp", lead, tipo: "resposta", texto: "Oi!", ateMensagem: DIA - 60_000 });
+  assert.equal(await c.despacho.tique("vendas"), "enviado");
+  assert.deepEqual(c.ctx.mandadas.map((m) => m.texto), ["Oi!"]);
+  assert.equal((await c.estadoDe(envio)).estado, "na-fila");
+});
+
 test("agente sumido do registro não derruba o tique", comBanco, async (t) => {
   const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO, extraDespacho: { configDe: () => undefined } });
   await c.abertura();

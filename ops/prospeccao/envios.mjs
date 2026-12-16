@@ -35,12 +35,16 @@ export async function enfileirar(banco, { agente, canal, lead, tipo, modelo = nu
 }
 
 /** O próximo da fila: resposta, depois segunda, depois o resto por `criado`. Só o que a espera já liberou.
- *  `soRespostas` (agente pausado) devolve apenas resposta e segunda. */
+ *  `soRespostas` (agente pausado) devolve apenas resposta e segunda. O frio de lead cujo nicho não está ativo
+ *  fica na fila, parado, até o nicho voltar: resposta e segunda passam sempre. */
 export async function proximoNaFila(banco, agente, { soRespostas = false, agora = new Date() } = {}) {
   const { rows } = await banco.consultar(
     `select * from prospeccao_envios
      where agente = $1 and estado = 'na-fila' and (ate is null or ate <= $2)
        and (not $3 or tipo in ('resposta', 'segunda'))
+       and (tipo in ('resposta', 'segunda') or not exists (
+         select 1 from prospeccao_leads l join prospeccao_nichos n on n.agente = l.agente and n.slug = l.nicho
+         where l.id = prospeccao_envios.lead and n.estado <> 'ativo'))
      order by case tipo when 'resposta' then 0 when 'segunda' then 1 else 2 end, criado, id
      limit 1`,
     [agente, agora, soRespostas],
