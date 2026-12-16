@@ -38,3 +38,5 @@ alter table prospeccao_envios
   -- Espera: antes dessa hora o envio não sai da fila.
   add column ate timestamptz;
 create index prospeccao_envios_da_fila on prospeccao_envios (agente, estado, criado);
+-- Um envio aberto por lead e tipo: duas rodadas ao mesmo tempo não enfileiram a mesma mensagem duas vezes.
+create unique index prospeccao_envios_um_aberto on prospeccao_envios (lead, tipo) where estado in ('na-fila', 'enviando', 'ensaio');

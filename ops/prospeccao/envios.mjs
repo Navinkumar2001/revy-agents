@@ -20,15 +20,18 @@ const lido = (r) => ({
 
 export async function enfileirar(banco, { agente, canal, lead, tipo, modelo = null, texto = null, nicho = null, rodada = null, ateMensagem = null, imagem = null, ate = null }) {
   if (!TIPOS_ENVIO.includes(tipo)) throw erro(400, "O tipo do envio é inválido.");
-  const { rows: abertos } = await banco.consultar(
-    "select 1 from prospeccao_envios where lead = $1 and tipo = $2 and estado in ('na-fila', 'enviando', 'ensaio') limit 1", [lead, tipo]);
-  if (abertos[0]) throw erro(409, "Esse envio já está na fila.");
-  const { rows } = await banco.consultar(
-    `insert into prospeccao_envios (agente, canal, lead, tipo, modelo, texto, nicho, rodada, ate_mensagem, imagem, ate)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`,
-    [agente, canal, lead, tipo, modelo, texto, nicho, rodada, ateMensagem, imagem, ate],
-  );
-  return Number(rows[0].id);
+  try {
+    const { rows } = await banco.consultar(
+      `insert into prospeccao_envios (agente, canal, lead, tipo, modelo, texto, nicho, rodada, ate_mensagem, imagem, ate)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`,
+      [agente, canal, lead, tipo, modelo, texto, nicho, rodada, ateMensagem, imagem, ate],
+    );
+    return Number(rows[0].id);
+  } catch (e) {
+    // O índice único parcial (lead, tipo) é a trava: o segundo de dois pedidos juntos cai aqui.
+    if (e.code === "23505") throw erro(409, "Esse envio já está na fila.");
+    throw e;
+  }
 }
 
 /** O próximo da fila: resposta, depois segunda, depois o resto por `criado`. Só o que a espera já liberou.

@@ -50,3 +50,13 @@ test("soRespostas não deixa abertura sair; segunda entra; a espera segura o env
   const s = await enfileirar(b, { ...base, lead: await lead(b), tipo: "segunda" });
   assert.equal((await proximoNaFila(b, "vendas", { soRespostas: true })).id, s);
 });
+
+test("dois pedidos juntos do mesmo lead e tipo: um passa e o outro leva 409 (índice único)", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  const l = await lead(b);
+  const r = await Promise.allSettled([enfileirar(b, { ...base, lead: l, tipo: "abertura" }), enfileirar(b, { ...base, lead: l, tipo: "abertura" })]);
+  assert.deepEqual(r.map((x) => x.status).sort(), ["fulfilled", "rejected"]);
+  assert.equal(r.find((x) => x.status === "rejected").reason.status, 409);
+  const { rows } = await b.consultar("select count(*)::int as n from prospeccao_envios where lead = $1", [l]);
+  assert.equal(rows[0].n, 1);
+});
