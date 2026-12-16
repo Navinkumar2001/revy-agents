@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { arquivoCrons, arquivoCronsLog } from "../comum/caminhos.mjs";
-import { CONSULTA_MS, MAX_NOVOS_POR_LEITURA, ORCAMENTO_AGENTE_MS } from "./constantes.mjs";
+import { CONSULTA_MS, MAX_NOVOS_POR_LEITURA, ORCAMENTO_AGENTE_MS, dentroDoHorarioComercial } from "./constantes.mjs";
 import { filaEmMemoria } from "./fila.mjs";
 import { decidir, registroEmMemoria } from "../aprovacao/aprovacao.mjs";
 import { VALIDADE_ATRASADOS_MS } from "./constantes.mjs";
@@ -85,7 +85,7 @@ test("falha de leitura não dispara e avisa o dono uma vez na terceira seguida",
   for (let i = 1; i <= 4; i++) await consultarFontes({ raiz, agora: i * CONSULTA_MS, fila, ler: l, enviar });
   assert.equal(enviados.length, 1);
   assert.equal(enviados[0][0], "dono");
-  assert.match(enviados[0][1], /A rotina "Revisar PRs" não consegue ler a fonte desde \d\d:\d\d: gh caiu feio\. Tento de novo a cada 5 min\./);
+  assert.match(enviados[0][1], /A rotina "Revisar PRs" não consegue ler a fonte desde \d\d:\d\d: gh caiu feio\. Tento de novo a cada 15 min, em horário comercial\./);
   const erros = log(raiz).filter((x) => x.erro === "leitura da fonte falhou");
   assert.equal(erros.length, 4);
   assert.deepEqual(await fila.fonte("r1").then((f) => [f.falhas, f.avisada]), [4, true]);
@@ -329,7 +329,7 @@ test("o passo do timer devolve o item travado, consulta e roda os itens", async 
   await fila.registrar("r1", [item(1)], { estado: "fila", agora: 1 });
   await fila.tomar("r1", "a/b#1", 1); // processo morto: ficou rodando
   const feitos = [];
-  const passo = rotinasEventoDoTimer(raiz, {
+  const passo = rotinasEventoDoTimer(raiz, { horario: () => true,
     enviar: async () => {}, perguntar: async (p, t) => { feitos.push(t); return "ok"; }, rotinas: undefined,
     abrirBanco: undefined, registro: registroEmMemoria(), fila, github: { buscar: async () => [] },
   });
@@ -346,7 +346,7 @@ test("devolverTravados no passo só devolve item de rotina com executor agente",
   await fila.registrar("cc", [item(2)], { estado: "fila", agora: 1 });
   await fila.tomar("r1", "a/b#1", 1);
   await fila.tomar("cc", "a/b#2", 1);
-  const passo = rotinasEventoDoTimer(raiz, { enviar: async () => {}, perguntar: async () => "ok", fila, registro: registroEmMemoria(), github: { buscar: async () => [] } });
+  const passo = rotinasEventoDoTimer(raiz, { horario: () => true, enviar: async () => {}, perguntar: async () => "ok", fila, registro: registroEmMemoria(), github: { buscar: async () => [] } });
   await passo(1 + 20 * 60_000);
   assert.equal(await fila.tomar("cc", "a/b#2", 9), false); // continua rodando
   assert.equal((await fila.ultimas("r1", 1))[0].item, "a/b#1"); // o do agente voltou e rodou
@@ -360,7 +360,7 @@ test("o passo do timer usa o orçamento do agente: o item que não coube fica na
   let t = 0;
   Date.now = () => t;
   try {
-    const passo = rotinasEventoDoTimer(raiz, { enviar: async () => {}, perguntar: async () => { t += ORCAMENTO_AGENTE_MS; return "ok"; }, fila, registro: registroEmMemoria(), github: { buscar: async () => [] } });
+    const passo = rotinasEventoDoTimer(raiz, { horario: () => true, enviar: async () => {}, perguntar: async () => { t += ORCAMENTO_AGENTE_MS; return "ok"; }, fila, registro: registroEmMemoria(), github: { buscar: async () => [] } });
     const r = await passo(1000);
     assert.equal(r.agente.rodados, 1);
   } finally { Date.now = antes; }
@@ -454,7 +454,7 @@ test("base refeita (religar) não deixa dois pedidos abertos da mesma rotina", a
 async function passoComAtrasados() {
   const raiz = montar([cron()]), registro = registroEmMemoria(), fila = filaEmMemoria(), feitos = [], enviados = [];
   const itens = [1, 2, 3].map((n) => ({ number: n, title: `PR ${n}`, url: `https://github.com/a/b/pull/${n}`, repository: { nameWithOwner: "a/b" }, author: { login: "x" } }));
-  const passo = rotinasEventoDoTimer(raiz, {
+  const passo = rotinasEventoDoTimer(raiz, { horario: () => true,
     enviar: async (p, t) => { enviados.push(t); }, perguntar: async (p, t) => { feitos.push(t); return "NADA A ENVIAR"; }, rotinas: undefined,
     abrirBanco: undefined, fila, registro, github: { buscar: async () => itens },
   });
@@ -529,10 +529,31 @@ test("o passo do timer busca as PRs da rotina de review só no repo do executor"
   const cc = { tipo: "claude-code", conta: "x", repo: "acme/app" };
   const raiz = montar([cron({ id: "rv", entrega: "review", executor: cc, gatilho: { ...GATILHO, consulta: "is:open review-requested:ana" } }), cron({ id: "sem", executor: cc })]);
   const consultas = [];
-  const passo = rotinasEventoDoTimer(raiz, {
+  const passo = rotinasEventoDoTimer(raiz, { horario: () => true,
     enviar: async () => {}, registro: registroEmMemoria(), fila: filaEmMemoria(),
     github: { buscar: async (alvo, c) => { consultas.push(c); return []; } },
   });
   await passo(1000);
   assert.deepEqual(consultas.sort(), ["is:open", "is:open review-requested:ana repo:acme/app"]);
+});
+
+test("fora do horário a fonte não é lida nem marcada; dentro, lê", async () => {
+  const raiz = montar([cron()]);
+  const fila = filaEmMemoria(), l = ler([item(1)]);
+  const r = await consultarFontes({ raiz, agora: 0, fila, ler: l, horario: () => false });
+  assert.equal(l.n, 0);
+  assert.deepEqual(r.consultadas, []);
+  assert.equal((await fila.fonte("r1"))?.consultada ?? null, null);
+  await consultarFontes({ raiz, agora: 0, fila, ler: l, horario: () => true });
+  assert.equal(l.n, 1);
+});
+
+test("horário comercial: dia útil das 8h às 19h de Brasília", () => {
+  assert.equal(dentroDoHorarioComercial(Date.parse("2026-12-16T05:30:00Z")), false); // qua 02:30
+  assert.equal(dentroDoHorarioComercial(Date.parse("2026-12-16T10:59:00Z")), false); // qua 07:59
+  assert.equal(dentroDoHorarioComercial(Date.parse("2026-12-16T11:00:00Z")), true); // qua 08:00
+  assert.equal(dentroDoHorarioComercial(Date.parse("2026-12-16T21:59:00Z")), true); // qua 18:59
+  assert.equal(dentroDoHorarioComercial(Date.parse("2026-12-16T22:00:00Z")), false); // qua 19:00
+  assert.equal(dentroDoHorarioComercial(Date.parse("2026-12-19T15:00:00Z")), false); // sáb 12:00
+  assert.equal(dentroDoHorarioComercial(Date.parse("2026-12-21T15:00:00Z")), true); // seg 12:00
 });

@@ -14,6 +14,12 @@ const GUARDA_EU_MS = 3600_000;
 const SHA40 = /^[0-9a-fA-F]{40}$/;
 const CONTROLE = /[\u0000-\u001f\u007f]/;
 
+// O `gh search` junta os argumentos depois do `--` e põe entre aspas o que tem espaço: a consulta inteira num argumento
+// só virava uma frase entre aspas ("Invalid search query", 16 dez). Um argumento por termo; `campo:"duas palavras"` fica inteiro.
+export function termosDaConsulta(consulta) {
+  return String(consulta).match(/(?:[^\s"]+|"[^"]*")+/g) ?? [];
+}
+
 function repoValido(slug) {
   if (typeof slug !== "string" || !SLUG.test(slug)) throw new Error("GitHub: repositório inválido");
 }
@@ -44,7 +50,7 @@ export function criarGitHub({ executar = executarPadrao, agora = Date.now } = {}
 
   async function buscar(alvo, consulta) {
     if (!Object.hasOwn(CAMPOS, alvo)) throw new Error('GitHub: o alvo precisa ser "prs" ou "issues"');
-    const saida = await gh(["search", alvo, "--json", CAMPOS[alvo], "--limit", "50", "--", consulta]);
+    const saida = await gh(["search", alvo, "--json", CAMPOS[alvo], "--limit", "50", "--", ...termosDaConsulta(consulta)]);
     let lista;
     try { lista = JSON.parse(saida); } catch { throw new Error("GitHub: resposta do gh não é JSON"); }
     if (!Array.isArray(lista)) throw new Error("GitHub: resposta do gh não é uma lista");

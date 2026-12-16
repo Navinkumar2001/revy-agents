@@ -60,7 +60,7 @@ const rotinaDe = (id) => eventoDe(id) ?? dados?.rotinas.find((x) => x.id === id)
 function faixaDeEvento(r) {
   const li = elemento('li'), b = elemento('button', undefined, 'faixa');
   b.type = 'button'; b.dataset.rotina = r.id; b.dataset.foco = `${r.id}|evento`; b.dataset.ligada = String(r.ligada); b.dataset.evento = '';
-  const hora = elemento('span', undefined, 'faixa-hora'); hora.append(icone(RAIO), elemento('span', r.ligada ? 'A cada 5 min' : 'Parada'));
+  const hora = elemento('span', undefined, 'faixa-hora'); hora.append(icone(RAIO), elemento('span', r.ligada ? 'A cada 15 min' : 'Parada'));
   const u = !r.ligada ? { estado: 'desligada', texto: 'Desligada' } : r.ultimas?.[0]?.resultado === 'falha' ? ultimaFrase(r) : { estado: 'entregue', texto: 'Em dia' };
   const ult = elemento('span', undefined, 'faixa-ultima'); ult.dataset.estado = u.estado; ult.append(bola(u.estado), elemento('span', u.texto));
   b.append(hora, elemento('span', r.nome, 'faixa-nome'), elemento('span', r.quando, 'faixa-dias'), ult);
@@ -259,7 +259,7 @@ function desenharFaz(r) {
 
 function textoEvento(r) {
   const p = $('ficha-liga-texto'); p.replaceChildren();
-  if (r.ligada) p.append(elemento('b', 'Ligada.'), ' Olha a cada 5 minutos e só trabalha quando chega algo novo.');
+  if (r.ligada) p.append(elemento('b', 'Ligada.'), ' Olha a cada 15 minutos, em dias úteis das 8h às 19h, e só trabalha quando chega algo novo.');
   else p.append(elemento('b', 'Desligada.'), ' Não olha até você ligar de novo. O que vigia e o pedido ficam guardados.');
 }
 function notaConversa(texto) {

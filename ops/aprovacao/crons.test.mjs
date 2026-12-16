@@ -713,3 +713,12 @@ test("listar mostra evento no lugar do horário da rotina de gatilho", () => {
   assert.equal(saida[1].split("\t")[1], "evento");
   assert.equal(saida[0].split("\t")[1], "0 8 * * *");
 });
+
+test("rotina que passa do tempo registra 'passou do tempo', não falha do gateway", async () => {
+  const r = repo();
+  gravar(r, [cron({ id: "lenta" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, perguntar: async () => { throw new Error("passou do tempo: a rotina não terminou em 15 min"); }, enviar: async () => {} });
+  assert.equal(res.falhas[0].causa, "passou do tempo e foi cortada");
+  assert.ok(log(r).some((l) => l.id === "lenta" && l.erro === "passou do tempo e foi cortada"));
+});
