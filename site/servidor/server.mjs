@@ -44,7 +44,7 @@ import { criarBuscas } from '../../ops/prospeccao/busca.mjs';
 import { LIMITE_TOOL, ROTA_TOOL, bancoDaProspeccao, criarRotasProspeccao, ehLoopbackDireto, ehRotaPostProspeccao } from './prospeccao.mjs';
 import { retomarNoCanal } from './retomar.mjs';
 import { retomarPedido } from '../../ops/aprovacao/retomar-pedido.mjs';
-import { caminhoDaDecisao, confirmadosSemDono, daConversaDoZap, daSessao, decidir, pendentesDaPessoa, publica, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
+import { caminhoDaDecisao, confirmadosSemDono, daConversaDoZap, daSessao, decidir, pendentesDaPessoa, publica, publicaComReview, registroNoBanco, todasDoAgente } from '../../ops/aprovacao/aprovacao.mjs';
 import { criarFontes } from './fontes.mjs';
 import { pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { definirSenha, lerSenhas, MIN_SENHA, quemEntra } from '../../ops/pessoas/senha.mjs';
@@ -813,7 +813,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           }
           // O sino: o que espera o "sim" do dono em qualquer conversa.
           // pessoaNome/aprovadorNome: o pedido de colaborador mostra as pessoas pelo nome, não pelo id.
-          if (caminho === '/api/aprovacoes/pendentes') return json(200,{aprovacoes:(await pendentesDaPessoa(aprovacoes,dono(),agora())).map(publica).map(a=>a.aprovador?{...a,pessoaNome:nomeOuId(a.pessoa),aprovadorNome:nomeOuId(a.aprovador)}:a)});
+          if (caminho === '/api/aprovacoes/pendentes') return json(200,{aprovacoes:(await pendentesDaPessoa(aprovacoes,dono(),agora())).map(publicaComReview).map(a=>a.aprovador?{...a,pessoaNome:nomeOuId(a.pessoa),aprovadorNome:nomeOuId(a.aprovador)}:a)});
           // Histórico da pessoa da sessão (ops/empresa/conversas.mjs), painel e Telegram. Banco fora vira 503 com a frase fixa.
           if (caminho === '/api/conversas') {
             // ?agente=<id>: só as conversas desse agente (a Revy inclui as antigas, sem agente). Só o dono fala com agentes.

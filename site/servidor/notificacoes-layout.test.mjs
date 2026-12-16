@@ -330,6 +330,61 @@ test('pedido de review no sino: Enviar, Aprovar, Pedir mudanças e Descartar, pr
   assert.deepEqual(decididos, [{ id: 'rev1', decisao: 'aceitar' }]);
 });
 
+test('pedido de review no sino: "Ver review" abre o pop-up com o corpo e os comentários como texto; Esc fecha só ele e o foco volta; o rodapé decide pelo cartão', { skip: !CHROME, timeout: 60000 }, async t => {
+  const corpo = 'Resumo da review.\n\n<img src=x onerror="window.__xss=1"> duas linhas\nterceira';
+  const review = { numero: 530, url: 'https://github.com/acme/app/pull/530', corpo, comentarios: [{ caminho: 'src/a.ts', linha: 12, texto: '<b>Missing</b> null check.\nSegunda linha.' }, { caminho: 'src/b.ts', linha: null, texto: 'Sem linha.' }] };
+  const aprovacoes = [{ id: 'rev1', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana']], criado: Date.now(), expira: Date.now() + 7 * 864e5, texto: 'aviso', review }];
+  const decididos = [];
+  const p = await pagina(t, { contexto: 'painel', aprovacoes, decididos });
+  await p.click('#notif-botao');
+  const caixa = p.locator('.notif-aprov');
+  await caixa.waitFor();
+  assert.deepEqual(await caixa.locator('.notif-aprov-botoes button').allTextContents(), ['Enviar', 'Aprovar', 'Pedir mudanças', 'Descartar'], 'Ver review fica fora dos botões de decisão');
+  const ver = caixa.getByRole('button', { name: 'Ver review' });
+  await ver.click();
+  const d = p.locator('dialog.rev-pop[open]');
+  await d.waitFor();
+  assert.equal(await d.locator('h2').textContent(), 'Review da #530');
+  assert.equal(await d.getByRole('link', { name: 'Abrir a PR no GitHub' }).getAttribute('href'), review.url);
+  assert.equal(await d.locator('.rev-pop-corpo').textContent(), corpo);
+  assert.equal(await d.locator('.rev-pop-corpo').evaluate(n => getComputedStyle(n).whiteSpace), 'pre-wrap');
+  assert.deepEqual(await d.locator('.rev-pop-com code').allTextContents(), ['src/a.ts:12', 'src/b.ts']);
+  assert.deepEqual(await d.locator('.rev-pop-com p').allTextContents(), ['<b>Missing</b> null check.\nSegunda linha.', 'Sem linha.']);
+  assert.equal(await d.locator('img, b').count(), 0, 'texto da review não vira HTML');
+  assert.equal(await p.evaluate(() => window.__xss), undefined);
+  assert.deepEqual(await d.locator('footer button').allTextContents(), ['Enviar', 'Aprovar', 'Pedir mudanças', 'Descartar']);
+  assert.ok(await p.evaluate(() => document.querySelector('dialog.rev-pop').contains(document.activeElement)), 'o foco entra no pop-up');
+  await p.keyboard.press('Escape');
+  await p.waitForFunction(() => !document.querySelector('dialog.rev-pop[open]'));
+  assert.ok(await p.locator('.notif.aberta').isVisible(), 'a gaveta segue aberta');
+  assert.equal(await p.evaluate(() => document.activeElement?.textContent), 'Ver review');
+  // Aprovar no rodapé: fecha o pop-up e decide como o botão do cartão
+  await ver.click(); await d.waitFor();
+  await d.getByRole('button', { name: 'Aprovar', exact: true }).click();
+  await p.waitForFunction(() => document.querySelector('.notif-retorno')?.textContent === 'Aceito. Aprovo a PR em até 1 min.');
+  assert.equal(await p.locator('dialog.rev-pop[open]').count(), 0);
+  assert.deepEqual(decididos, [{ id: 'rev1', decisao: 'aceitar', evento: 'APPROVE' }]);
+});
+
+test('pedido de review antigo, sem o corpo guardado: o pop-up mostra o texto do aviso; pedido comum não tem "Ver review"', { skip: !CHROME, timeout: 60000 }, async t => {
+  const texto = 'PR #529 de ana: 1 comentário\nResumo: <i>ok</i>';
+  const aprovacoes = [
+    { id: 'rev0', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #529', onde: 'GitHub', detalhes: [], criado: Date.now(), expira: Date.now() + 864e5, texto, review: { numero: 529, url: 'javascript:alert(1)', corpo: null, comentarios: [] } },
+    { id: 'ap1', agente: 'financas', caminho: 'rotina', titulo: 'Pagar?', criado: Date.now(), expira: Date.now() + 3600000 },
+  ];
+  const p = await pagina(t, { contexto: 'painel', aprovacoes, decididos: [] });
+  await p.click('#notif-botao');
+  await p.locator('.notif-aprov').first().waitFor();
+  assert.equal(await p.getByRole('button', { name: 'Ver review' }).count(), 1);
+  await p.getByRole('button', { name: 'Ver review' }).click();
+  const d = p.locator('dialog.rev-pop[open]');
+  await d.waitFor();
+  assert.equal(await d.locator('h2').textContent(), 'Review da #529');
+  assert.equal(await d.locator('.rev-pop-corpo').textContent(), texto);
+  assert.equal(await d.locator('i').count(), 0);
+  assert.equal(await d.locator('a').count(), 0, 'url que não é https não vira link');
+});
+
 test('pedido de review no sino: Aprovar e Pedir mudanças decidem aceitar com o evento; Descartar e pedido comum não mandam evento', { skip: !CHROME, timeout: 60000 }, async t => {
   for (const [rotulo, evento, aviso] of [['Aprovar', 'APPROVE', 'Aceito. Aprovo a PR em até 1 min.'], ['Pedir mudanças', 'REQUEST_CHANGES', 'Aceito. Peço as mudanças em até 1 min.']]) {
     const aprovacoes = [{ id: 'rev1', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana']], criado: Date.now(), expira: Date.now() + 7 * 864e5 }];

@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 import { arquivoAgentes, arquivoComposioContas, relativo } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
-import { registroEmMemoria, conferir } from '../../ops/aprovacao/aprovacao.mjs';
+import { registroEmMemoria, conferir, pedidoDeReview } from '../../ops/aprovacao/aprovacao.mjs';
 import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
@@ -152,6 +152,53 @@ test('aside: pedido de review mostra Enviar, Aprovar, Pedir mudanças e Descarta
   await linha.locator('button[data-d=aceitar]:not([data-e])').click();
   await p.waitForFunction(() => !document.querySelector('#espera .aviso'));
   assert.deepEqual(decididos, [{ id: 'rev1', decisao: 'aceitar' }]);
+});
+
+test('aside: "Ver review" abre o pop-up com o corpo e os comentários como texto; Esc fecha e o foco volta; Descartar no rodapé decide pela linha', { skip: !CHROME, timeout: 60000 }, async t => {
+  const decididos = [];
+  const corpo = 'Resumo.\n\n<img src=x onerror="window.__xss=1"> linha dois';
+  const review = { numero: 530, url: 'https://github.com/acme/app/pull/530', corpo, comentarios: [{ caminho: 'src/a.ts', linha: 12, texto: 'Missing null check.\nDe novo.' }] };
+  const pedido = { id: 'rev1', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana']], criado: Date.now() - 60000, expira: Date.now() + 7 * 864e5, texto: 'aviso', review };
+  const p = await subir(t, { rotas: async ctx => {
+    let pendentes = [pedido];
+    await ctx.route('**/api/aprovacoes/pendentes', r => r.fulfill({ json: { aprovacoes: pendentes } }));
+    await ctx.route('**/api/aprovacoes/decidir', r => { decididos.push(r.request().postDataJSON()); pendentes = []; r.fulfill({ json: { ok: true } }); });
+  } });
+  const linha = p.locator('#espera .aviso');
+  await linha.waitFor();
+  assert.deepEqual(await linha.locator('.acoes button').allTextContents(), ['Enviar', 'Aprovar', 'Pedir mudanças', 'Descartar']);
+  const ver = linha.getByRole('button', { name: 'Ver review' });
+  await ver.click();
+  const d = p.locator('dialog.rev-pop[open]');
+  await d.waitFor();
+  assert.equal(await d.locator('h2').textContent(), 'Review da #530');
+  assert.equal(await d.getByRole('link', { name: 'Abrir a PR no GitHub' }).getAttribute('href'), review.url);
+  assert.equal(await d.locator('.rev-pop-corpo').textContent(), corpo);
+  assert.deepEqual(await d.locator('.rev-pop-com code').allTextContents(), ['src/a.ts:12']);
+  assert.equal(await d.locator('img').count(), 0);
+  assert.equal(await p.evaluate(() => window.__xss), undefined);
+  assert.deepEqual(await d.locator('footer button').allTextContents(), ['Enviar', 'Aprovar', 'Pedir mudanças', 'Descartar']);
+  await p.keyboard.press('Escape');
+  await p.waitForFunction(() => !document.querySelector('dialog.rev-pop[open]'));
+  assert.equal(await p.evaluate(() => document.activeElement?.textContent), 'Ver review');
+  await ver.click(); await d.waitFor();
+  await d.getByRole('button', { name: 'Descartar' }).click();
+  await p.waitForFunction(() => !document.querySelector('#espera .aviso'));
+  assert.deepEqual(decididos, [{ id: 'rev1', decisao: 'recusar' }]);
+});
+
+test('servidor: /api/aprovacoes/pendentes leva ao dono o corpo e os comentários do review, sem id do rascunho, cabeça nem assinatura; o pop-up abre com eles', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { semear: async (registro) => {
+    await registro.gravar(pedidoDeReview({ cron: { id: 'r1' }, pessoa: 'ana', slug: 'acme/app', numero: 7, autor: 'bia', url: 'https://github.com/acme/app/pull/7', reviewId: 4141, cabeca: 'c'.repeat(40), assinatura: 'd'.repeat(64), corpo: 'Resumo\nlinha 2', comentarios: [{ caminho: 'src/a.ts', linha: 3, texto: 'x' }], texto: 'aviso' }));
+  } });
+  const r = await p.evaluate(async () => (await (await fetch('/api/aprovacoes/pendentes', { cache: 'no-store' })).json()).aprovacoes);
+  assert.equal(r.length, 1);
+  assert.deepEqual(r[0].review, { numero: 7, url: 'https://github.com/acme/app/pull/7', corpo: 'Resumo\nlinha 2', comentarios: [{ caminho: 'src/a.ts', linha: 3, texto: 'x' }] });
+  assert.equal(r[0].texto, 'aviso');
+  const json = JSON.stringify(r);
+  assert.ok(!json.includes('4141') && !json.includes('c'.repeat(40)) && !json.includes('d'.repeat(64)), json);
+  await p.locator('#espera .aviso').getByRole('button', { name: 'Ver review' }).click();
+  assert.equal(await p.locator('dialog.rev-pop[open] .rev-pop-corpo').textContent(), 'Resumo\nlinha 2');
 });
 
 test('aside: Aprovar e Pedir mudanças do pedido de review decidem aceitar com o evento; pedido comum não ganha os botões', { skip: !CHROME, timeout: 60000 }, async t => {

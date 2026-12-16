@@ -212,9 +212,15 @@ export const hashDaChamada = (toolName, params) => createHash("sha256").update(`
 export const assinaturaDoPendente = ({ corpo = "", comentarios = [] } = {}) => createHash("sha256")
   .update(estavel({ corpo: typeof corpo === "string" ? corpo : "", comentarios: Array.isArray(comentarios) ? comentarios : [] })).digest("hex");
 
+// Tetos do que o pedido de review guarda para o pop-up do painel (corpo e comentários inteiros, já mascarados).
+export const MAX_CORPO_REVIEW = 20_000, MAX_COMENTARIOS_REVIEW = 50, MAX_COMENTARIO_REVIEW = 4_000;
+// Corta sem juntar as linhas (o pop-up mostra as quebras). O texto chega mascarado: o corte não remonta segredo.
+const cortaTexto = (v, n) => { const s = typeof v === "string" ? v : ""; return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+
 // O review pendente que o Claude Code deixou na PR: o dono responde "manda" e o servidor envia (ops/rotinas/review.mjs).
-// Vale 7 dias, o mesmo que o registro guarda; `review` leva o que 4.2/4.3 precisam para conferir e enviar.
-export function pedidoDeReview({ cron, pessoa, slug, numero, autor, url, reviewId, cabeca, assinatura, comentarios, texto }, agora = Date.now()) {
+// Vale 7 dias, o mesmo que o registro guarda; `review` leva o que 4.2/4.3 precisam para conferir e enviar, e o corpo e os
+// comentários (mascarados por quem chama) para o pop-up "Ver review".
+export function pedidoDeReview({ cron, pessoa, slug, numero, autor, url, reviewId, cabeca, assinatura, corpo, comentarios, texto }, agora = Date.now()) {
   const lista = Array.isArray(comentarios) ? comentarios : [];
   const dasLinhas = lista.slice(0, 6).map((c) => {
     const onde = corta(c?.caminho, 200) + (Number.isInteger(c?.linha) ? `:${c.linha}` : "");
@@ -225,7 +231,13 @@ export function pedidoDeReview({ cron, pessoa, slug, numero, autor, url, reviewI
     sessao: null, canal: null, hash: null,
     titulo: `Enviar o review da #${numero}`, onde: "GitHub",
     detalhes: [["PR", `#${numero} de ${corta(autor, 60)}`], ["Comentários", String(lista.length)], ...dasLinhas],
-    review: { slug, numero, url, reviewId, cabeca, assinatura }, texto,
+    review: {
+      slug, numero, url, reviewId, cabeca, assinatura, corpo: cortaTexto(corpo, MAX_CORPO_REVIEW),
+      comentarios: lista.slice(0, MAX_COMENTARIOS_REVIEW).map((c) => ({
+        caminho: corta(c?.caminho, 200), linha: Number.isInteger(c?.linha) ? c.linha : null, texto: cortaTexto(c?.texto, MAX_COMENTARIO_REVIEW),
+      })),
+    },
+    texto,
     criado: agora, expira: agora + VALIDADE_REVIEW_MS, estado: "pendente", decidido: null,
   };
 }
@@ -319,6 +331,22 @@ export const textoDaRetomada = (r, decisao) => decisao === "aceitar" ? `Aprovado
 const chaveExplicita = (chave) => (/^agent:[^:]+:explicit:[^:]+$/i.test(String(chave ?? '')) ? chave : null);
 // O que o painel recebe: nunca o hash nem o destino do Telegram. `rotina` diz que o pedido não tem
 // conversa no painel (ação de rotina ou "quer liberar?"); `caminho` diz ao sino como decidir, sem ele saber das regras.
+// Para o sino e o "Esperando você" do dono (/api/aprovacoes/pendentes): o pedido de review leva também o que o pop-up
+// mostra. Corpo e comentários já mascarados; nunca reviewId, cabeça nem assinatura. Pedido antigo sem corpo: o `texto` do aviso.
+export function publicaComReview(r) {
+  const p = publica(r);
+  if (r?.tipo !== "review") return p;
+  const rv = r.review && typeof r.review === "object" ? r.review : {};
+  const lista = Array.isArray(rv.comentarios) ? rv.comentarios : [];
+  return {
+    ...p, texto: typeof r.texto === "string" ? r.texto : "",
+    review: {
+      numero: Number.isInteger(rv.numero) ? rv.numero : null, url: typeof rv.url === "string" ? rv.url : "",
+      corpo: typeof rv.corpo === "string" ? rv.corpo : null,
+      comentarios: lista.map((c) => ({ caminho: String(c?.caminho ?? ""), linha: Number.isInteger(c?.linha) ? c.linha : null, texto: String(c?.texto ?? "") })),
+    },
+  };
+}
 export const publica = (r) => ({ id: r.id, tipo: r.tipo ?? null, agente: agenteDaEntrada(r.agente ?? ""), sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r), aprovador: r.aprovador ?? null, pessoa: pessoaDaEntrada(r.agente ?? "") });
 
 // Quem aprova o que `entrada` pede: o dono, para todo mundo que não é dono (colaborador cadastrado ou pessoa que nem

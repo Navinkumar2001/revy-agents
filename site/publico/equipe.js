@@ -2,6 +2,7 @@
 import { avatarHtml, ajustarAvatares, FAZ_REVY, PERSONAGENS } from '/personagens.mjs';
 import { decidirPedido, urlDaConversa, tituloDoPedido, quemDecide, linhasDoPedido } from '/decidir-aprovacao.mjs';
 import { eventosDoPedido, rotulosDoPedido } from '/pedido-rotulos.mjs';
+import { abrirReview, temReview } from '/review-popup.mjs';
 import { esperarTela } from '/espera.mjs';
 import { organizar, resumo } from '/equipe-lista.mjs';
 import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
@@ -135,7 +136,7 @@ function desenhar() {
     const titulo = tituloDoPedido(p, a.nome);
     const { sim, nao } = rotulosDoPedido(p);
     const acoes = aguarda ? `<small>Esperando ${esc(quemDecide(p))} decidir</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">${esc(sim)}</button>${eventosDoPedido(p).map((e) => `<button type="button" class="acao" data-id="${esc(p.id)}" data-d="aceitar" data-e="${esc(e.evento)}">${esc(e.rotulo)}</button>`).join('')}<button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">${esc(nao)}</button>${alheio || p.caminho === 'delegado' ? '' : `<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Abrir conversa</a>`}`;
-    return `<section class="aviso ${cor(a)}" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 40, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p>${linhasDoPedido(p).length ? `<dl class="pedido-linhas">${linhasDoPedido(p).map(([r, v]) => `<dt>${esc(r)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}<div class="acoes">${acoes}</div></div></section>`;
+    return `<section class="aviso ${cor(a)}" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 40, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p>${linhasDoPedido(p).length ? `<dl class="pedido-linhas">${linhasDoPedido(p).map(([r, v]) => `<dt>${esc(r)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}${temReview(p) && !aguarda ? `<button type="button" class="ver-review" data-ver="${esc(p.id)}">Ver review</button>` : ''}<div class="acoes">${acoes}</div></div></section>`;
   }).join('') : (cardsEsperando.length ? '' : VAZIO);
   espera.append(...cardsEsperando);
   const total = abertas.length + cardsEsperando.length, n = document.getElementById('espera-n');
@@ -154,6 +155,13 @@ time.addEventListener('click', async (ev) => {
   receber(); desenhar();
 });
 
+// "Ver review": o pop-up com o texto inteiro; o rodapé clica os botões da linha, que caem no handler abaixo.
+espera.addEventListener('click', (ev) => {
+  const ver = ev.target.closest('button[data-ver]'); if (!ver) return;
+  const id = ver.dataset.ver, pedido = abertas.find((p) => p.id === id); if (!pedido) return;
+  const daLinha = () => [...espera.querySelectorAll('.acoes button[data-id]')].filter((x) => x.dataset.id === id);
+  abrirReview(pedido, { de: ver, botoes: daLinha });
+});
 espera.addEventListener('click', async (ev) => {
   const b = ev.target.closest('button[data-id]'); if (!b) return;
   const irmaos = b.closest('.acoes').querySelectorAll('button'); irmaos.forEach((x) => { x.disabled = true; });
