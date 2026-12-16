@@ -9,7 +9,7 @@ import { nomeSeguro } from "../../ops/prospeccao/chegada.mjs";
 import { lerControle, mudarControle } from "../../ops/prospeccao/controle.mjs";
 import { ENVIO_LIBERADO, ligarEnvio } from "../../ops/prospeccao/envio.mjs";
 import { estadoFino } from "../../ops/prospeccao/estado-fino.mjs";
-import { COLUNAS, ROTULO_DA_ETAPA, assumir, colunaDoLead, devolver } from "../../ops/prospeccao/etapas.mjs";
+import { COLUNAS, ROTULO_DA_ETAPA, assumir, colunaDoLead, devolver, encerrarEspera, marcarCliente, marcarEntregue, marcarPerdido, motivoEmPalavras } from "../../ops/prospeccao/etapas.mjs";
 import { lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "../../ops/prospeccao/leads.mjs";
 import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho, travarAgente, validarListas, validarNicho } from "../../ops/prospeccao/nichos.mjs";
 import { decidirPendencia, listarPendencias } from "../../ops/prospeccao/pendencias.mjs";
@@ -25,7 +25,7 @@ const CAMINHO = /^\/api\/prospeccao\/([^/]+)\/(.+)$/;
 const partes = (caminho) => { const [, agente, acao] = CAMINHO.exec(caminho) ?? []; return { agente, acao }; };
 
 // As ações que escrevem, na lista de POST do server.mjs. Toda chave de `escritas` (abaixo) entra aqui.
-const ACOES_POST = Object.freeze(["lead/assumir", "buscar", "nicho", "listas", "texto", "conectar", "desconectar", "controle"]);
+const ACOES_POST = Object.freeze(["lead/assumir", "lead/cliente", "lead/entregue", "lead/perdido", "lead/devolver", "devolver-em-lote", "buscar", "nicho", "listas", "texto", "conectar", "desconectar", "controle"]);
 // As pendências e os avisos do sino valem para todos os agentes de prospecção; casam antes das rotas por agente.
 const ROTA_PENDENCIAS = "/api/prospeccao/pendencias", ROTA_DECIDIR = "/api/prospeccao/pendencias/decidir";
 const ROTA_AVISOS = "/api/prospeccao/avisos", ROTA_VISTO = "/api/prospeccao/avisos/visto";
@@ -63,6 +63,8 @@ const paraCard = (lead, tsDaMensagem, estadoFino = null) => ({
     previa: Boolean(lead.previa && !lead.previa.apagadaEm), aguardandoVoce: Boolean(lead.aguardandoDono),
     assumida: lead.assumida, telefoneRepetido: lead.telefoneRepetido,
   },
+  // Por que o lead espera o dono, em palavras (texto nosso, não do lead).
+  ...(lead.aguardandoDono && { esperando: { motivo: motivoEmPalavras(lead.aguardandoDono), desde: lead.aguardandoDono.desde ?? null } }),
 });
 
 function idDoLead(v) {
@@ -198,6 +200,23 @@ export function criarRotasProspeccao({
     return { nicho: paraConfig(await lerNicho(tx, agente, n.slug)) };
   }
 
+  // Uma transação só por lead: trava a linha, confere o agente, roda `regra` (síncrona) e depois `ajuste` (com a conversa).
+  async function comoDono(agente, dados, regra, ajuste) {
+    const id = idDoLead(dados.id);
+    const lead = await banco.transacao((q) => {
+      const tx = { consultar: q };
+      return mudarLead(tx, id, async (l) => {
+        doAgente(l, agente);
+        try { regra(l); if (ajuste) await ajuste(l, tx, id); } catch (e) {
+          if (e.code === "etapa") throw erro(409, "Esse lead não está numa etapa que aceita isso.");
+          if (e.code === "preco" || e.code === "entrada-invalida") throw erro(400, "O preço deve ser um número maior que zero.");
+          throw e;
+        }
+      });
+    });
+    return { lead: await cardDe(lead) };
+  }
+
   const escritas = {
     async conectar(agente) { return conexao.conectar(agente); },
     async desconectar(agente) { return conexao.desconectar(agente); },
@@ -229,6 +248,48 @@ export function criarRotasProspeccao({
         });
       });
       return { lead: await cardDe(lead) };
+    },
+    // O dono resolve a passagem. Cada uma troca a etapa e encerra a espera; erro de regra vira 409 (etapa) ou 400 (valor).
+    async "lead/cliente"(agente, dados) {
+      const preco = dados.preco === undefined || dados.preco === null || dados.preco === "" ? undefined : dados.preco;
+      return comoDono(agente, dados, (l) => marcarCliente(l, { preco }, new Date(agora())));
+    },
+    async "lead/entregue"(agente, dados) { return comoDono(agente, dados, (l) => marcarEntregue(l, new Date(agora()))); },
+    async "lead/perdido"(agente, dados) {
+      const motivo = typeof dados.motivo === "string" ? dados.motivo.trim() : "";
+      if (!motivo) throw erro(400, "Diga por que o lead foi perdido.");
+      if (motivo.length > 300) throw erro(400, "O motivo é longo demais (até 300 letras).");
+      return comoDono(agente, dados, (l) => {
+        if (l.etapa === "perdido") throw erro(409, "Esse lead já está perdido.");
+        if (["entrada-paga", "entregue"].includes(l.etapa)) throw erro(409, "Cliente não vira perdido.");
+        marcarPerdido(l, motivo); encerrarEspera(l);
+      });
+    },
+    // Devolver ao agente: a conversa volta para ele e a espera acaba.
+    async "lead/devolver"(agente, dados) {
+      return comoDono(agente, dados, (l) => { if (l.etapa === "perdido") throw erro(409, "Lead perdido não volta ao agente."); }, async (l, tx, id) => {
+        devolver(l, (await mensagensDoLead(tx, id, { ultimas: null })).map(paraLeitura)); encerrarEspera(l);
+      });
+    },
+    // Perdido fica como está: não entra no agente de novo por engano.
+    async "devolver-em-lote"(agente, dados) {
+      if (!Array.isArray(dados.ids) || !dados.ids.length || dados.ids.length > 200) throw erro(400, "Mande de 1 a 200 leads.");
+      const ids = [...new Set(dados.ids.map(idDoLead))];
+      let devolvidos = 0, ignorados = 0;
+      for (const id of ids) {
+        let fez = false;
+        await banco.transacao((q) => {
+          const tx = { consultar: q };
+          return mudarLead(tx, id, async (l) => {
+            doAgente(l, agente);
+            if (l.etapa === "perdido") return;
+            devolver(l, (await mensagensDoLead(tx, id, { ultimas: null })).map(paraLeitura)); encerrarEspera(l);
+            fez = true;
+          });
+        });
+        if (fez) devolvidos++; else ignorados++;
+      }
+      return { devolvidos, ignorados };
     },
     async buscar(agente, dados) {
       if (typeof dados.nicho !== "string" || !dados.nicho) throw erro(400, "Escolha o nicho da busca.");

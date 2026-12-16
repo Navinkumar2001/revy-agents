@@ -147,6 +147,43 @@ export function marcarPerdido(lead, motivo) {
   lead.motivoPerda = motivo;
 }
 
+/** O motivo da passagem em palavras, para a tela. Valor que não conhecemos cai pelo tipo (dúvida ou interesse). */
+const MOTIVO_EM_PALAVRAS = {
+  fechar: "quer fechar", proposta: "pediu proposta", call: "quer uma call", pagamento: "falou de pagamento",
+  duvida: "dúvida que o agente não resolveu", irritado: "ficou irritado",
+};
+export function motivoEmPalavras(aguardandoDono) {
+  if (!aguardandoDono) return null;
+  return MOTIVO_EM_PALAVRAS[aguardandoDono.motivo] ?? (aguardandoDono.tipo === "duvida" ? MOTIVO_EM_PALAVRAS.duvida : MOTIVO_EM_PALAVRAS.fechar);
+}
+
+/** O dono resolveu a espera (fechou, perdeu ou devolveu): o lead deixa de ser "Esperando você". */
+export function encerrarEspera(lead) {
+  lead.aguardandoDono = null;
+}
+
+/**
+ * O dono diz que virou cliente: vai para entrada-paga sem passar pelo PIX (ele sabe do dinheiro). `preco` é opcional (em reais);
+ * se vem, grava `precoAtual`. Só de abordada ou de uma etapa de conversa.
+ */
+export function marcarCliente(lead, { preco } = {}, agora) {
+  if (lead.etapa !== "abordada" && !ANTES_DO_PIX.includes(lead.etapa)) throw falha("etapa", `virar cliente não cabe em ${lead.etapa}`);
+  if (preco !== undefined && preco !== null) {
+    if (typeof preco !== "number" || !Number.isFinite(preco) || preco <= 0 || preco > 1_000_000) throw falha("preco", "preço deve ser um número maior que zero");
+    lead.precoAtual = preco;
+  }
+  lead.etapa = "entrada-paga";
+  encerrarEspera(lead);
+  anotar(lead, `virou cliente pelo painel${lead.precoAtual != null ? ` (${reais(lead.precoAtual)})` : ""}`, agora);
+}
+
+/** O site foi entregue: só de entrada-paga. */
+export function marcarEntregue(lead, agora) {
+  if (lead.etapa !== "entrada-paga") throw falha("etapa", `entregar só depois de virar cliente (está em ${lead.etapa})`);
+  lead.etapa = "entregue";
+  anotar(lead, "site entregue", agora);
+}
+
 export function assumir(lead) {
   lead.assumida = true;
 }
