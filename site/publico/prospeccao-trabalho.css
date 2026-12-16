@@ -1,0 +1,36 @@
+/* Trabalho (prospeccao-trabalho.mjs): a faixa do agente de Prospecção no topo do chat, da família da peça Passos.
+   Monocromática; cor só no sinal da linha (amarelo precisa de você, vermelho problema), sempre com o texto ao lado. */
+.tb-raiz{margin:0 8px 8px}
+.tb-raiz[hidden]{display:none}
+.tb{border-radius:12px;background:var(--raised);font-size:13px}
+.tb-abre{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;margin:0;padding:0 14px;border:0;border-radius:12px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.tb-abre:hover{background:color-mix(in srgb,var(--hover) 55%,transparent)}
+.tb-abre:focus-visible,.tb-lead:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px;border-radius:10px}
+.tb-titulo{flex:none;font-weight:700;color:var(--ink)}
+.tb-resumo{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-muted);font-weight:550}
+/* aberto, o resumo de hoje vai para o topo do bloco do dia: a linha fica só com o título e o Recolher */
+.tb.aberto .tb-resumo{visibility:hidden}
+.tb-ver{flex:none;color:var(--text-muted);font-weight:600}
+.tb-ver::after{content:"";display:inline-block;width:6px;height:6px;margin:0 0 2px 7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .2s var(--mola)}
+.tb.aberto .tb-ver::after{margin-bottom:-2px;transform:rotate(-135deg)}
+/* aberto: a lista rola por dentro e segue o fim, a não ser que a pessoa tenha subido nela */
+.tb-corpo{max-height:min(46vh,360px);overflow-y:auto;padding:0 14px 10px;border-top:1px solid var(--line);overscroll-behavior:contain}
+.tb-corpo[hidden]{display:none}
+.tb-dia+.tb-dia{border-top:1px solid var(--line)}
+.tb-dia-topo{position:sticky;top:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;margin:0;padding:10px 0 6px;background:var(--raised);font:inherit}
+.tb-dia-nome{font-weight:700;color:var(--ink)}
+.tb-dia-resumo{color:var(--text-muted);font-size:12px}
+.tb-lista{margin:0;padding:0 0 4px;list-style:none}
+.tb-ev{display:grid;grid-template-columns:44px 1fr;gap:10px;padding:4px 0;line-height:1.45}
+.tb-hora{color:var(--text-muted);font:12px/1.6 "JetBrains Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.tb-frase{min-width:0;overflow-wrap:anywhere;color:var(--ink)}
+.tb-lead{color:inherit;font-weight:650;text-decoration:underline;text-decoration-color:var(--line-forte);text-underline-offset:3px}
+.tb-lead:hover{text-decoration-color:currentColor}
+/* o sinal: um ponto antes da frase; o nome dele vai escondido para leitor de tela */
+.tb-voce .tb-frase::before,.tb-erro .tb-frase::before{content:"";display:inline-block;width:7px;height:7px;margin:0 7px 1px 0;border-radius:50%;vertical-align:middle}
+.tb-voce .tb-frase::before{background:var(--warn)}
+.tb-erro .tb-frase::before{background:var(--error)}
+.tb-pausa .tb-frase{color:var(--text-muted)}
+.tb-vazio{margin:0;padding:2px 0 8px;color:var(--text-muted)}
+@media (max-width:760px){.tb-raiz{margin:0 0 8px}.tb-abre{padding:0 12px}.tb-corpo{padding:0 12px 8px}.tb-ev{grid-template-columns:40px 1fr;gap:8px}}
+@media (prefers-reduced-motion:reduce){.tb-ver::after{transition:none}}

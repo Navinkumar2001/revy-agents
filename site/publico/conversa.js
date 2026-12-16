@@ -15,6 +15,7 @@ import { mostrarAviso } from './toast.mjs';
 import { BOLINHA, bolinhaDoCard, linhaDeBarreira, comentarioHtml, esperaDoCard, faseViva, linhaDeGasto, linhasDeAndamento, nivelDoCard, passosDoCard, situacaoDoCard, nivelHtml, opcoesDeNivelHtml, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 import { montarPassos } from './passos-trilho.mjs';
 import { cartaoDaProposta, semAprovacaoNoChat, separarPropostas, textoDoAjuste } from './prospeccao-proposta.mjs';
+import { montarTrabalho } from './prospeccao-trabalho.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -1506,6 +1507,8 @@ async function abrir() {
       if (doClaudeCode.length) { modelos = doClaudeCode; padraoModelo = { ...padraoModelo, modelo: (doClaudeCode.find(m => m.ref === CLAUDE_CODE_DEEPSEEK) ?? doClaudeCode[0]).ref, esforco: null }; }
     }
     usarModelo(null, null); pintarAgente();
+    // Agente de Prospecção: o Trabalho (o que ele fez hoje) no topo do chat, relido sozinho enquanto a aba está aberta.
+    if (agenteFixo?.tipo === 'prospeccao' && !agenteApagado) montarTrabalho($('faixa-trabalho'), { agente: agenteId });
     // Microfone só existe em página segura (https ou localhost) e em navegador com MediaRecorder.
     const microfone = Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
     audioLigado = Boolean(dados.audio && microfone);
