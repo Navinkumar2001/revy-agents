@@ -209,3 +209,11 @@ test("enviarPendente posta o evento COMMENT e lança sem vazar a saída", async 
   await assert.rejects(gh.enviarPendente("../r", 7, 1), /GitHub/);
   assert.equal(chamadas.length, 1);
 });
+
+test("enviarPendente posta o evento pedido só da lista fechada; qualquer outro vira COMMENT", async () => {
+  for (const [dado, posta] of [["APPROVE", "APPROVE"], ["REQUEST_CHANGES", "REQUEST_CHANGES"], ["COMMENT", "COMMENT"], [undefined, "COMMENT"], ["approve", "COMMENT"], ["DISMISS", "COMMENT"], ["APPROVE -f body=x", "COMMENT"], [null, "COMMENT"]]) {
+    const { gh, chamadas } = espiao("");
+    await gh.enviarPendente("o/r", 7, 12, dado);
+    assert.deepEqual(chamadas[0][1], ["api", "-X", "POST", "repos/o/r/pulls/7/reviews/12/events", "-f", `event=${posta}`], String(dado));
+  }
+});

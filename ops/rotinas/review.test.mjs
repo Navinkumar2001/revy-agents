@@ -48,7 +48,7 @@ function falsoGitHub({ pr = {}, eu = "dono-gh", pendentes = [null], diff = DIFF,
       return conteudos[caminho];
     },
     comentariosDoPendente: async (slug, numero, id) => { chamadas.push(["comentariosDoPendente", slug, numero, id]); return review; },
-    enviarPendente: async (slug, numero, id) => { chamadas.push(["enviarPendente", slug, numero, id]); return enviarPendente(slug, numero, id); },
+    enviarPendente: async (slug, numero, id, evento) => { chamadas.push(["enviarPendente", slug, numero, id]); return enviarPendente(slug, numero, id, evento); },
   };
 }
 
@@ -1194,4 +1194,48 @@ test("R3-I1/m1: token do servidor partido por espaço, **, __, _, <b></b>, \\ ou
 test("R3-m1: a tag HTML que envolve o segredo partido entre campos não o esconde", async () => {
   const review = { corpo: `x <span title="${TOKEN_FALSO.slice(0, 20)}`, comentarios: [{ caminho: "a.ts", linha: 1, texto: `${TOKEN_FALSO.slice(20)}">y</span>` }] };
   assert.deepEqual(await enviouOReview(review), { enviou: false, motivo: "rascunho com segredo" });
+});
+
+// Ordem do dono (16 dez): o event do envio é do dono, gravado no pedido aceito (review.evento) de uma lista fechada.
+test("o envio usa o evento gravado no pedido aceito; fora da lista, ou sem evento, é COMMENT", async () => {
+  const casos = [
+    ["COMMENT", "COMMENT", "Enviei o review da #7."],
+    ["APPROVE", "APPROVE", "Aprovei a PR #7."],
+    ["REQUEST_CHANGES", "REQUEST_CHANGES", "Pedi mudanças na PR #7."],
+    [undefined, "COMMENT", "Enviei o review da #7."],
+    ["approve", "COMMENT", "Enviei o review da #7."],
+    ["DISMISS", "COMMENT", "Enviei o review da #7."],
+    ["APPROVE\n", "COMMENT", "Enviei o review da #7."],
+    [["APPROVE"], "COMMENT", "Enviei o review da #7."],
+  ];
+  for (const [gravado, esperado, aviso] of casos) {
+    const envios = [];
+    const github = falsoGitHub({ pendentes: [{ id: 41, commit: SHA }], review: REVIEW_DO_ENVIO, enviarPendente: async (...a) => envios.push(a) });
+    const registro = registroEmMemoria();
+    const p = pedidoDoEnvio();
+    p.review = { ...p.review, ...(gravado === undefined ? {} : { evento: gravado }) };
+    await registro.gravar(p);
+    const enviados = [];
+    const r = await enviarT({ registro, github, enviar: async (d, t) => enviados.push([d, t]), agora: 2000 });
+    assert.deepEqual(r, [{ id: p.id, enviado: true }], String(gravado));
+    assert.deepEqual(envios, [["acme/app", 7, 41, esperado]], String(gravado));
+    assert.deepEqual(enviados, [["dono", aviso]], String(gravado));
+  }
+});
+
+test("APPROVE passa pelas mesmas guardas do COMMENT: PR fechada, rascunho editado, segredo e pendente sumido não enviam", async () => {
+  const caso = async (git, esperado) => {
+    const envios = [];
+    const github = falsoGitHub({ ...git, enviarPendente: async (...a) => envios.push(a) });
+    const registro = registroEmMemoria();
+    const p = pedidoDoEnvio();
+    p.review = { ...p.review, evento: "APPROVE" };
+    await registro.gravar(p);
+    const r = await enviarT({ registro, github, enviar: async () => {}, agora: 2000 });
+    assert.equal(envios.length, 0, esperado);
+    assert.equal(r[0].motivo, esperado);
+  };
+  await caso({ pr: { estado: "CLOSED" }, pendentes: [{ id: 41, commit: SHA }], review: REVIEW_DO_ENVIO }, "PR fechada");
+  await caso({ pendentes: [null], review: REVIEW_DO_ENVIO }, "rascunho não existe mais");
+  await caso({ pendentes: [{ id: 41, commit: SHA }], review: { corpo: "Looks fine.", comentarios: [{ caminho: "src/a.ts", linha: 1, texto: "Nice. Editado" }] } }, "rascunho mudou no GitHub");
 });

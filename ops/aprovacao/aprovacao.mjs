@@ -17,7 +17,7 @@ import { agenteDaEntrada, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { donoDe } from "../pessoas/pessoa.mjs";
 import { ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { cartaoDoEnvio } from "../conexoes/whatsapp-pessoal/envio.mjs";
-import { MAX_TEXTO_COMENTARIO, REVIEW_EM_PAUTA_MS, VALIDADE_REVIEW_MS } from "../rotinas/constantes.mjs";
+import { MAX_TEXTO_COMENTARIO, REVIEW_EM_PAUTA_MS, VALIDADE_REVIEW_MS, eventoDoReview } from "../rotinas/constantes.mjs";
 import { lerEscolha, limpo, responderNoCanal, escolhas as escolhasDoSim } from "./escolha-do-sim.mjs";
 
 export const VALIDADE_MS = 30 * 60 * 1000;
@@ -410,7 +410,10 @@ export async function conferir(registro, chamada, agora = Date.now()) {
 // Decisão de uma pessoa. `agente` confere que quem decide é quem pediu. Devolve o registro ou o motivo.
 // `pessoa` (só o painel): o dono decide o pedido de qualquer entrada dele (a Revy e os agentes `pessoa--agente`);
 // os canais continuam com `agente` exato, salvo o pedido de um agente da pessoa (conversa) ou de rotina (cron) gravado na entrada do agente.
-export async function decidir(registro, { id, agente, pessoa, decisao }, agora = Date.now()) {
+// `evento` (só para pedido tipo:"review" aceito): o event do envio ao GitHub que o dono escolheu, pela palavra no Telegram ou
+// pelo botão do painel. Vai ao pedido já filtrado pela lista fechada (qualquer outro valor vira COMMENT); texto de terceiro
+// nunca chega aqui. Nos outros pedidos e na recusa, é ignorado.
+export async function decidir(registro, { id, agente, pessoa, decisao, evento }, agora = Date.now()) {
   if (decisao !== "aceitar" && decisao !== "recusar") return { erro: "Decisão inválida." };
   let r = await lerAprovacao(registro, id);
   if (!r) return { erro: "Pedido não encontrado." };
@@ -422,6 +425,7 @@ export async function decidir(registro, { id, agente, pessoa, decisao }, agora =
   const respondido = (atual) => ({ erro: atual.estado === "expirado" ? "O pedido expirou." : "O pedido já foi respondido.", aprovacao: atual });
   if (r.estado !== "pendente") return respondido(r);
   const novo = { ...r, estado: decisao === "aceitar" ? "aceito" : "recusado", decidido: agora };
+  if (decisao === "aceitar" && r.tipo === "review" && r.review && typeof r.review === "object") novo.review = { ...r.review, evento: eventoDoReview(evento) };
   if (await registro.trocar(novo, "pendente")) return { aprovacao: novo };
   return respondido((await registro.ler(id)) ?? r);
 }
@@ -539,7 +543,16 @@ export function fonteDeAprovacoes({ registro, entrada, chave, escolhas: esc, tex
 // "não" (respostaDeTexto) servem a qualquer pergunta, então só alcançam o review enquanto o aviso dele é a última
 // pergunta ao dono (REVIEW_EM_PAUTA_MS depois de `avisadoAoDono`, gravado por ops/rotinas/review.mjs), e o "sim" ainda
 // assim só abre a confirmação (responderComReview).
-const PALAVRA_DO_REVIEW = /^(manda|pode mandar|envia)$/;
+// A palavra escolhe o event do envio (lista fechada, ops/rotinas/constantes.mjs): manda = COMMENT, aprova = APPROVE,
+// pede mudança = REQUEST_CHANGES. Mesmas regras para as três (janela, "qual?", painel, bot de agente).
+const PALAVRAS_DO_REVIEW = [
+  [/^(manda|pode mandar|envia)$/, "COMMENT"],
+  [/^(aprova|pode aprovar|aprovo)$/, "APPROVE"],
+  [/^(pede mudancas?|pedir mudancas)$/, "REQUEST_CHANGES"],
+];
+const eventoDaPalavra = (t) => PALAVRAS_DO_REVIEW.find(([re]) => re.test(t))?.[1] ?? null;
+const ROTULO_DO_EVENTO = { APPROVE: (n) => `aprovar a PR #${n}`, REQUEST_CHANGES: (n) => `pedir mudanças na PR #${n}` };
+const ACAO_DO_EVENTO = { COMMENT: "Enviar o review", APPROVE: "Aprovar a PR", REQUEST_CHANGES: "Pedir mudanças na PR" };
 const emPauta = (r, agora) => Number.isFinite(r.avisadoAoDono) && agora >= r.avisadoAoDono && agora - r.avisadoAoDono <= REVIEW_EM_PAUTA_MS;
 const numeroDoReview = (r) => (Number.isInteger(r?.review?.numero) && r.review.numero >= 1 ? r.review.numero : null);
 
@@ -551,7 +564,8 @@ export function fonteDeReview({ registro, entrada, texto = null, agora = Date.no
   const pessoa = pessoaDaEntrada(entrada ?? "");
   const daEntrada = String(entrada ?? "").includes("--") ? (r) => r.agente === entrada : (r) => pessoaDaEntrada(r.agente ?? "") === pessoa;
   const t = normalizar(texto);
-  const propria = PALAVRA_DO_REVIEW.test(t);
+  const evento = eventoDaPalavra(t);
+  const propria = evento !== null;
   const solta = t === "sim" || respostaDeTexto(texto) === "recusar";
   return {
     origem: "review",
@@ -559,13 +573,22 @@ export function fonteDeReview({ registro, entrada, texto = null, agora = Date.no
       if (!propria && !solta) return [];
       return (await todas(registro, agora))
         .filter((r) => r.tipo === "review" && r.estado === "pendente" && !r.aprovador && daEntrada(r) && (propria || emPauta(r, agora)))
-        .map((r) => ({ id: r.id, origem: "review", rotulo: nomeDoPedidoAberto(r), criado: r.criado, numero: numeroDoReview(r), emPauta: emPauta(r, agora) }));
+        .map((r) => {
+          const n = numeroDoReview(r);
+          // O evento vem só da palavra do dono ("sim" e "não" não escolhem: COMMENT). O rótulo diz a ação no "Qual?".
+          return { id: r.id, origem: "review", rotulo: evento && evento !== "COMMENT" && n !== null ? ROTULO_DO_EVENTO[evento](n) : nomeDoPedidoAberto(r), criado: r.criado, numero: n, emPauta: emPauta(r, agora), evento: evento ?? "COMMENT" };
+        });
     },
     async executar(c, decisao) {
-      const d = await decidir(registro, { id: c.id, agente: entrada, decisao }, agora);
+      const d = await decidir(registro, { id: c.id, agente: entrada, decisao, evento: c.evento }, agora);
       if (d.erro) return { resposta: d.erro };
       const n = numeroDoReview(d.aprovacao);
-      if (decisao === "aceitar") return { resposta: `Enviando o review${n === null ? "" : ` da #${n}`}. Te aviso quando sair.` };
+      if (decisao === "aceitar") {
+        const evento = eventoDoReview(d.aprovacao.review?.evento);
+        if (evento === "APPROVE") return { resposta: `Aprovando a PR${n === null ? "" : ` #${n}`}. Te aviso quando sair.` };
+        if (evento === "REQUEST_CHANGES") return { resposta: `Pedindo mudanças na PR${n === null ? "" : ` #${n}`}. Te aviso quando sair.` };
+        return { resposta: `Enviando o review${n === null ? "" : ` da #${n}`}. Te aviso quando sair.` };
+      }
       if (decisao === "recusar") return { resposta: `Ok, não envio o review${n === null ? "" : ` da #${n}`}. O rascunho segue no GitHub.` };
       return undefined;
     },
@@ -611,7 +634,7 @@ export function responderComReview({ registro, entrada, agora = Date.now() }) {
     const reviews = review ? await review.candidatos() : [];
     if (!reviews.length) {
       const r = await comum();
-      if (r || !PALAVRA_DO_REVIEW.test(normalizar(texto))) return r;
+      if (r || eventoDaPalavra(normalizar(texto)) === null) return r;
       const porque = await porqueOReviewSumiu(registro, entrada, agora);
       return porque ? { resposta: porque } : r;
     }
@@ -630,6 +653,8 @@ export function responderComReview({ registro, entrada, agora = Date.now() }) {
     if (decidiveis.size === 0 && reviews.length === 1 && (!reviews[0].emPauta || normalizar(texto) === "sim")) {
       esc.guardar(chave, { decisao, candidatos: reviews });
       const n = reviews[0].numero;
+      // A confirmação diz a ação: aprovar e pedir mudanças não podem passar por "Enviar o review".
+      if (decisao !== "recusar" && reviews[0].evento !== "COMMENT") return { resposta: `${ACAO_DO_EVENTO[reviews[0].evento]}${n === null ? "" : ` #${n}`}? Responda 1.` };
       return { resposta: `${decisao === "recusar" ? "Descartar" : "Enviar"} o review${n === null ? "" : ` da PR #${n}`}? Responda 1.` };
     }
     return comum(fixas);
@@ -642,7 +667,7 @@ export function responderComReview({ registro, entrada, agora = Date.now() }) {
 export function decidirPeloTexto(registro, { agente, chave, texto, escolhas: esc = escolhasDoSim(), aoDecidir = async () => {}, review = true }, agora = Date.now()) {
   const fontes = [fonteDeAprovacoes({ registro, entrada: agente, chave, escolhas: esc, texto, aoDecidir, agora })];
   if (review) fontes.push(fonteDeReview({ registro, entrada: agente, texto, agora }));
-  const decisao = respostaDeTexto(texto) ?? (review && PALAVRA_DO_REVIEW.test(normalizar(texto)) ? "aceitar" : null);
+  const decisao = respostaDeTexto(texto) ?? (review && eventoDaPalavra(normalizar(texto)) !== null ? "aceitar" : null);
   return { decisao, fontes, responder: responderComReview({ registro, entrada: agente, agora }) };
 }
 
@@ -657,7 +682,7 @@ export async function notaDosPedidosDeRotina(registro, agente, agora = Date.now(
   const doHook = (r) => `- ${hora(r.criado)}: a rotina${/^[A-Za-z0-9_-]{1,64}$/.test(String(r.cron)) ? ` "${r.cron}"` : ""} pediu para rodar um comando (pergunta enviada no Telegram). Só "sim" ou "não", escritos assim, decidem; com outro pedido aberto, o dono decide no painel, em Esperando você.`;
   const doReview = (r) => {
     const n = Number.isInteger(r.review?.numero) ? r.review.numero : /#(\d+)/.exec(String(r.titulo ?? ""))?.[1];
-    return `- ${hora(r.criado)}: ${r.titulo}${n ? ` (PR #${n})` : ""}. O rascunho do review está pronto no GitHub e espera o dono responder. Só no Telegram: "manda", "pode mandar" e "envia" enviam direto se o aviso chegou há até 30 min; depois disso, ou quando ele diz "sim", o bot pergunta "Responda 1"; "não" nos mesmos 30 min descarta e deixa o rascunho no GitHub; com outro pedido aberto, o bot pergunta qual ou manda ao painel. No painel, o caminho é o sino.`;
+    return `- ${hora(r.criado)}: ${r.titulo}${n ? ` (PR #${n})` : ""}. O rascunho do review está pronto no GitHub e espera o dono responder. Só no Telegram: "manda", "pode mandar" e "envia" enviam o review como comentário; "aprova", "pode aprovar" e "aprovo" aprovam a PR; "pede mudança", "pede mudanças" e "pedir mudanças" pedem mudanças. Qualquer uma das três vale direto se o aviso chegou há até 30 min; depois disso o bot pergunta "Responda 1" dizendo a ação. "sim" nunca aprova nem pede mudanças: abre só a pergunta de enviar o review. "não" nos mesmos 30 min descarta e deixa o rascunho no GitHub; com outro pedido aberto, o bot pergunta qual ou manda ao painel. No painel, o caminho é o sino.`;
   };
   const linhas = abertos.map((r) => r.tool === "github__comando" ? doHook(r) : r.tipo === "review" ? doReview(r) : r.tipo === "atrasados"
     ? `- ${hora(r.criado)}: ${r.titulo}. A rotina por evento começou e já havia ${r.n} itens esperando de antes dela. "sim" roda a rotina nesses itens que já esperavam; "não" deixa só os novos.`
