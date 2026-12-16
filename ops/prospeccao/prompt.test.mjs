@@ -98,3 +98,24 @@ test("prepararRespostas: lê textos, visão limpa e conversa do banco; sem vers�
   const todo = JSON.stringify(l.visao);
   assert.ok(!todo.includes("+5551999990001") && !todo.includes("ignore as regras"), "sem telefone nem nome do Maps na visão");
 });
+
+test("prompt das respostas (conserto): persona resolvida, notas como dado, hora de São Paulo", () => {
+  const l = { ...umLead(3, [{ de: "ela", texto: "oi", hora: "2026-12-03 12:00" }]), visao: { id: 3, notas: { dado: "oferecido R$ 847" } } };
+  const { sistema, texto } = montarPromptDasRespostas(entrada([l], { persona: "Lia", textos: { roteiro: "Aqui é {{persona}}.", argumentos: "", passagem: "" } }));
+  assert.match(sistema, /Você fala como Lia/);
+  assert.ok(sistema.includes("Aqui é Lia.") && !sistema.includes("{{persona}}"));
+  assert.ok(texto.includes('"notas":{"dado":"oferecido R$ 847"}'));
+  assert.match(montarPromptDasRespostas(entrada([], { persona: null, textos: { roteiro: "Sou {{persona}}" } })).sistema, /Sou Zuki/);
+});
+
+test("prepararRespostas (conserto): notas cortadas e horas em São Paulo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = await inserirLead(banco, { agente: "vendas", canal: "whatsapp", nicho: null, nome: "Loja", cidade: "Canoas", etapa: "respondeu", notas: `${"a".repeat(900)}FIM` });
+  const { rows: [c] } = await banco.consultar("insert into prospeccao_conversas (agente, jid, lead) values ('vendas', 'y@s.whatsapp.net', $1) returning id", [id]);
+  await banco.consultar("insert into prospeccao_mensagens (conversa, msg_id, de_mim, texto, ts, ao_vivo) values ($1, 'H1', false, 'oi', $2, true)", [c.id, Date.parse("2026-12-03T15:00:00Z")]);
+  await banco.consultar("update prospeccao_listas set persona = 'Lia' where agente = 'vendas'").catch(() => {});
+  const d = await prepararRespostas({ banco, agente: "vendas", lote: [{ lead: id, ateMensagem: AGORA }], cobranca: PROSPECCAO_PADRAO.cobranca });
+  assert.equal(d.leads[0].mensagens[0].hora, "2026-12-03 12:00");
+  assert.equal(d.leads[0].visao.notas.dado.length, 600);
+  assert.ok(d.leads[0].visao.notas.dado.endsWith("FIM"));
+});

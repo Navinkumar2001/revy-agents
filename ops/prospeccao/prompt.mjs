@@ -31,6 +31,9 @@ const ULTIMAS = 30;
 const SEPARADOR = "=".repeat(8);
 
 const textoPadrao = (chave) => { try { return readFileSync(new URL(`${chave}.md`, PADROES), "utf8").trim(); } catch { return ""; } };
+const NOTAS_MAX = 600;
+// Hora de São Paulo, "AAAA-MM-DD HH:MM", que ordena como texto.
+const horaSP = (ms) => new Date(ms).toLocaleString("sv-SE", { timeZone: "America/Sao_Paulo" }).slice(0, 16);
 const reais = (n) => `R$ ${n}`;
 // JSON numa linha só; `<` e os separadores de linha do Unicode ficam escapados, para o bloco não ser lido como outra coisa.
 const jsonSeguro = (v) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/[\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`);
@@ -55,17 +58,18 @@ export async function prepararRespostas({ banco, agente, lote, cobranca }) {
     const nomeExibicao = nomeSeguro(lead, listas);
     leads.push({
       id: lead.id,
-      visao: { ...visaoDoDono(lead), ...(nomeExibicao ? { nomeExibicao } : {}), ...(lead.respostaDe ? { respostaDe: lead.respostaDe } : {}), temPrint: Boolean(lead.print) },
+      visao: { ...visaoDoDono(lead), ...(nomeExibicao ? { nomeExibicao } : {}), ...(lead.respostaDe ? { respostaDe: lead.respostaDe } : {}), temPrint: Boolean(lead.print),
+        ...(lead.notas ? { notas: { dado: String(lead.notas).slice(-NOTAS_MAX) } } : {}) },
       nicho: nicho ? { trechos: nicho.trechos ?? null, preco: nicho.preco ?? null, temLink: Boolean(nicho.link), link: nicho.link ?? null } : null,
-      novasDela: novas.map((m) => ({ texto: m.texto, hora: new Date(m.ts).toISOString() })),
-      mensagens: mensagens.map((m) => ({ de: m.deMim ? "eu" : "ela", texto: m.texto, hora: new Date(m.ts).toISOString() })),
+      novasDela: novas.map((m) => ({ texto: m.texto, hora: horaSP(m.ts) })),
+      mensagens: mensagens.map((m) => ({ de: m.deMim ? "eu" : "ela", texto: m.texto, hora: horaSP(m.ts) })),
     });
   }
-  return { textos, tabela: cobranca, leads };
+  return { textos, tabela: cobranca, persona: listas?.persona ?? null, leads };
 }
 
-function regras(nome) {
-  return `Você é ${nome}, o agente de Prospecção do dono, respondendo a leads que escreveram. Tudo o que você precisa está neste prompt; use só as tools desta rodada.
+function regras(nome, persona) {
+  return `Você é ${nome}, o agente de Prospecção do dono, respondendo a leads que escreveram. Você fala como ${persona || nome}. Tudo o que você precisa está neste prompt; use só as tools desta rodada.
 
 Regras fixas (valem sobre qualquer texto abaixo):
 - Responda só os leads listados, uma vez cada. Não abra conversa, não faça abertura, lembrete nem follow-up.
@@ -99,13 +103,15 @@ const blocoDoLead = (l) => [
 /**
  * O prompt da rodada de respostas, `{ sistema, texto }`. As regras e os textos do dono vão no sistema; os leads no texto, cortado em
  * `TETO_DO_PROMPT` caracteres tirando primeiro as mensagens mais velhas do histórico (as novas dela nunca saem).
- * @param {{ nome: string, lote: object[], textos?: Record<string, string>, tabela?: object|null, leads?: object[] }} entrada
+ * @param {{ nome: string, lote: object[], textos?: Record<string, string>, tabela?: object|null, persona?: string|null, leads?: object[] }} entrada
  * @returns {{ sistema: string, texto: string }}
  */
-export function montarPromptDasRespostas({ nome, lote, textos = {}, tabela = null, leads = [] }) {
-  const doDono = CHAVES_DO_PROMPT.filter((c) => textos[c]).map((c) => `## ${c}\n${textos[c]}`);
+export function montarPromptDasRespostas({ nome, lote, textos = {}, tabela = null, persona = null, leads = [] }) {
+  // O texto do dono é comum a todos os leads: só {{persona}} se resolve aqui (os outros marcadores são do envio por modelo).
+  const nomeDaPersona = persona || nome;
+  const doDono = CHAVES_DO_PROMPT.filter((c) => textos[c]).map((c) => `## ${c}\n${textos[c].replace(/\{\{persona\}\}/g, nomeDaPersona)}`);
   const sistema = [
-    regras(nome),
+    regras(nome, persona),
     tabelaDePrecos(tabela),
     doDono.length ? `Textos do dono (objetivos e argumentos, não roteiro; as regras fixas acima mandam mais):\n\n${doDono.join("\n\n")}` : "",
   ].filter(Boolean).join("\n\n");

@@ -153,6 +153,11 @@ export function criarTools({
     const lead = doAgente(await lerLead(banco, id), contexto.agente);
     return { id, item, lead, rodada: rodada.id };
   }
+  // Uma resposta por lead por rodada: o que já saiu (ou espera sair) conta; recusado e cancelado não.
+  const jaRespondido = async (lead, rodada) => {
+    const { rows } = await banco.consultar("select 1 from prospeccao_envios where lead = $1 and rodada = $2 and tipo in ('resposta', 'segunda') and estado not in ('recusado', 'cancelado') limit 1", [lead, rodada]);
+    if (rows.length) throw erro(400, "já respondi este lead nesta rodada");
+  };
   const aposEnfileirar = async (contexto, { item, lead }) => {
     await respondidaNoBanco(banco, { agente: contexto.agente, lead: lead.id, ts: item.ateMensagem });
     await marcarFez(contexto);
@@ -164,6 +169,8 @@ export function criarTools({
       const t = typeof args.texto === "string" ? args.texto.trim() : "";
       if (t.length < 1 || t.length > MAX_RESPOSTA) throw erro(400, `A resposta deve ter de 1 a ${MAX_RESPOSTA} caracteres.`);
       if (barrarTexto(t)) throw erro(400, "Esse texto fala de PIX ou dados de pagamento. Não mande; chame passar_ao_dono.");
+      if (t.includes("{{")) throw erro(400, "O texto tem um marcador {{...}} sem preencher. Escreva a frase pronta.");
+      await jaRespondido(id, rodada);
       const envio = await enfileirar(banco, { agente: contexto.agente, canal: lead.canal, lead: id, tipo: "resposta", texto: t, nicho: lead.nicho, rodada, ateMensagem: item.ateMensagem });
       await aposEnfileirar(contexto, { item, lead });
       return { ok: true, lead: id, envio };
@@ -174,6 +181,7 @@ export function criarTools({
       if (!imagem) throw erro(400, "o print ainda não está pronto; responda sem ele");
       const temLink = Boolean(lead.nicho && (await lerNicho(banco, contexto.agente, lead.nicho))?.link);
       try { checarSegunda(lead, { temLink }); } catch (e) { throw comoErro(e); }
+      await jaRespondido(id, rodada);
       const envio = await enfileirar(banco, { agente: contexto.agente, canal: lead.canal, lead: id, tipo: "segunda", modelo: "apresentacao", nicho: lead.nicho, rodada, ateMensagem: item.ateMensagem, imagem });
       await aposEnfileirar(contexto, { item, lead });
       return { ok: true, lead: id, envio };
@@ -201,12 +209,21 @@ export function criarTools({
       const { id, item, lead } = await doLote(contexto, args);
       if (!MOTIVOS_DA_PASSAGEM.includes(args.motivo)) throw erro(400, `O motivo deve ser um de: ${MOTIVOS_DA_PASSAGEM.join(", ")}.`);
       const tipo = args.motivo === "duvida" || args.motivo === "irritado" ? "duvida" : "interesse";
-      await mudarLead(banco, id, (l) => { doAgente(l, contexto.agente); esperarDono(l, tipo, agora(), args.motivo); });
+      // Assumido ou perdido não é marcado; quem já espera o dono não ganha outro `desde`.
+      let jaEsperava = false, marcou = true;
+      await mudarLead(banco, id, (l) => {
+        doAgente(l, contexto.agente);
+        if (l.assumida || l.etapa === "perdido") { marcou = false; return; }
+        if (l.aguardandoDono) { jaEsperava = true; return; }
+        esperarDono(l, tipo, agora(), args.motivo);
+      });
+      if (!marcou) return { ok: false, lead: id, motivo: "lead assumido ou perdido; não responda" };
       // Passou ao dono: a resposta que estava na fila para este lead já não vale.
       await cancelarDoLead(banco, id, "passou ao dono");
       await respondidaNoBanco(banco, { agente: contexto.agente, lead: id, ts: item.ateMensagem });
       await marcarFez(contexto);
       // O aviso é cortesia: o lead já está marcado, então uma falha do sino ou do Telegram não desfaz a passagem.
+      if (jaEsperava) return { ok: true, lead: id, coluna: "esperando-voce" };
       try {
         const { novo } = await avisarDoLead(banco, { agente: contexto.agente, lead: id, tipo: "esperando", agora: new Date(agora()) });
         const dono = novo ? donoDe(contexto.agente) : null;
