@@ -285,7 +285,9 @@ export function criarDespacho({
     parando = true;
     let t;
     const limite = new Promise((ok) => { t = setTimeout(ok, PARAR_ATE_MS); t.unref?.(); });
-    await Promise.race([Promise.allSettled([...emCurso.values(), ...pendentes]), limite]);
+    // Repete: o ack de um envio que termina agora entra em `pendentes` só depois do `parar`.
+    const vazio = async () => { while (emCurso.size || pendentes.size) await Promise.allSettled([...emCurso.values(), ...pendentes]); };
+    await Promise.race([vazio(), limite]);
     clearTimeout(t);
   }
 
