@@ -41,7 +41,7 @@ function servir(env, { entrada = process.stdin, saida = process.stdout } = {}) {
     try { msg = JSON.parse(linha); } catch { return; }
     if (msg.id === undefined) return;
     if (msg.method === "initialize") {
-      enviar({ id: msg.id, result: { protocolVersion: msg.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "prospeccao", version: "1.0.0" } } });
+      enviar({ id: msg.id, result: { protocolVersion: msg.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "prospeccao_agente", version: "1.0.0" } } });
     } else if (msg.method === "ping") {
       enviar({ id: msg.id, result: {} });
     } else if (msg.method === "tools/list") {

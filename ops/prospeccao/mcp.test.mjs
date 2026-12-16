@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { configMcp, conferirToken, novoToken } from "./mcp.mjs";
-import { abrirExecucao, fecharExecucao } from "./rodadas.mjs";
+import { abrirExecucao, fecharExecucao, recuperarExecucoes } from "./rodadas.mjs";
 
 const comBanco = { skip: semBanco };
 
@@ -44,4 +44,32 @@ test("configMcp: o token vai só dentro do arquivo de config, nunca no argv", ()
   assert.equal(s.env.PROSPECCAO_EXECUCAO, "7");
   assert.equal(s.env.PROSPECCAO_PORTA, "4321");
   assert.deepEqual(Object.keys(configMcp({ execucao: 1, token: "x", porta: 1, perfil: "construtor", motor: "/m" })), ["rodada"]);
+});
+
+test("execução órfã: recuperarExecucoes fecha o que ficou rodando, apaga o hash e libera o próximo pedido", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const velha = await abrirExecucao(banco, { agente: "vendas", pessoa: "ana" });
+  await assert.rejects(abrirExecucao(banco, { agente: "vendas" }), (e) => e.status === 409);
+  assert.equal(await recuperarExecucoes(banco), 1);
+  const { rows: [r] } = await banco.consultar("select estado, token_hash, fim from prospeccao_rodadas where id = $1", [velha.id]);
+  assert.deepEqual([r.estado, r.token_hash, r.fim !== null], ["interrompida", null, true]);
+  assert.equal(await conferirToken(banco, velha.id, velha.token), null, "o token antigo é recusado");
+  const nova = await abrirExecucao(banco, { agente: "vendas" });
+  assert.equal((await conferirToken(banco, nova.id, nova.token)).agente, "vendas");
+});
+
+test("o token não vale além do tempo máximo do chat, mesmo com a execução ainda rodando", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { id, token } = await abrirExecucao(banco, { agente: "vendas" });
+  await banco.consultar("update prospeccao_rodadas set inicio = now() - interval '2 hours' where id = $1", [id]);
+  assert.equal(await conferirToken(banco, id, token), null);
+});
+
+test("fecharExecucao com estado inválido fecha como interrompida em vez de lançar", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { id, token } = await abrirExecucao(banco, { agente: "vendas" });
+  assert.equal(await fecharExecucao(banco, id, "quebrou"), true);
+  const { rows: [r] } = await banco.consultar("select estado from prospeccao_rodadas where id = $1", [id]);
+  assert.equal(r.estado, "interrompida");
+  assert.equal(await conferirToken(banco, id, token), null);
 });
