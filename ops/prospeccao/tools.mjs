@@ -219,6 +219,8 @@ export function criarTools({ banco, buscas, raiz, agora = () => Date.now(), avis
         let enfileiradas = 0;
         for (const lead of devidos) {
           if (await aberto(tx, lead.id, args.tipo)) { recusadas.push({ id: lead.id, motivo: "ja-na-fila" }); continue; }
+          // Quem já escreveu depois da abertura sai como `segunda` (resposta dela), não como lembrete.
+          if (lembrete && lead.ultimaDelaEm && lead.abordadaEm && lead.ultimaDelaEm > lead.abordadaEm) continue;
           const imagem = lembrete ? caminhoDoPrint(lead.print) : null;
           // O passo 2 mostra o print ou o link do nicho; sem nenhum dos dois não há o que mandar.
           if (lembrete && !imagem && !(await temLink(lead.nicho))) {
@@ -252,7 +254,7 @@ export function criarTools({ banco, buscas, raiz, agora = () => Date.now(), avis
       return { ok: true, lead: id, assumida: false };
     },
     async pausar({ agente }, _args, contexto) { await mudarControle(banco, agente, (c) => ({ ...c, pausado: true })); await marcarFez(contexto); return { ok: true, pausado: true }; },
-    async retomar({ agente }, _args, contexto) { await mudarControle(banco, agente, (c) => ({ ...c, pausado: false })); await marcarFez(contexto); return { ok: true, pausado: false }; },
+    async retomar({ agente }, _args, contexto) { await mudarControle(banco, agente, (c) => ({ ...c, pausado: false })); await marcarFez(contexto); await acordarServico(agente); return { ok: true, pausado: false }; },
     async desligar_envio({ agente }, _args, contexto) { await mudarControle(banco, agente, (c) => ({ ...c, envioLigado: false })); await marcarFez(contexto); return { ok: true, envioLigado: false }; },
     async rascunho_nicho(contexto, args) {
       const { agente } = contexto;

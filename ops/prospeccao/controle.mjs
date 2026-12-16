@@ -9,9 +9,10 @@ const lido = (r) => ({
   pausado: r.pausado, despertador: r.despertador, rodizio: r.rodizio,
 });
 
-export async function lerControle(banco, agente) {
+/** `travar` (dentro de uma transação) lê com `for update`: uma mudança simultânea espera esta transação acabar. */
+export async function lerControle(banco, agente, { travar = false } = {}) {
   await banco.consultar("insert into prospeccao_controle (agente) values ($1) on conflict do nothing", [agente]);
-  const { rows } = await banco.consultar("select * from prospeccao_controle where agente = $1", [agente]);
+  const { rows } = await banco.consultar(`select * from prospeccao_controle where agente = $1${travar ? " for update" : ""}`, [agente]);
   return lido(rows[0]);
 }
 

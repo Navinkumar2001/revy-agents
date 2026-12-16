@@ -487,3 +487,10 @@ test("uma rotina chama prospeccao_pausar sem o sim: a tool do brain conta como l
   assert.equal(modoDaTool("brain__prospeccao_pausar"), "leitura");
   assert.equal(modoDaTool("brain__prospeccao_retomar"), "leitura");
 });
+
+test("prospeccao_retomar com o serviço parado ainda retoma (o acordar é ignorado)", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const env = { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema, PROSPECCAO_SERVICO_PASTA: join(tmpdir(), "sem-servico-n6") };
+  const r = await pedir(t, "gustavo", raizComAgentes(), env, "tools/call", { name: "prospeccao_retomar", arguments: { agente: "vendas" } });
+  assert.equal(r.result.isError, false);
+});

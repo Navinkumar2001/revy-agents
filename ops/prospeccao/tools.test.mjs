@@ -291,3 +291,16 @@ test("N6: assumir e devolver mexem só no lead do agente; pausar e retomar grava
   assert.equal((await lerControle(banco, "vendas")).pausado, false);
   assert.equal((await lerControle(banco, "outras")).pausado, false, "só o agente da execução");
 });
+
+test("N6: lembrete não entra (nem avisa sem-link) para quem já escreveu depois da abertura; retomar acorda o serviço", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = raizDeAgente(t);
+  await lead(banco, { etapa: "abordada", abordadaEm: diasAtras(3), ultimaDelaEm: diasAtras(1) });
+  const acordou = [];
+  const f = tools(banco, { raiz, acordar: async (a) => { acordou.push(a); } });
+  assert.deepEqual(await f.executar(dono, "enfileirar_devidos", { tipo: "lembrete" }), { enfileiradas: 0, recusadas: [] });
+  assert.equal((await banco.consultar("select 1 from prospeccao_avisos")).rows.length, 0);
+  assert.deepEqual(acordou, []);
+  await f.executar(dono, "retomar", {});
+  assert.deepEqual(acordou, ["vendas"]);
+});

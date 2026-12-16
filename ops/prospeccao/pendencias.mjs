@@ -72,7 +72,7 @@ export async function decidirPendencia(banco, { id, decisao, por, liberado = ENV
       // nada muda (a decisão acima desfaz junto). Ligado, o envio volta à fila já aprovado e o despacho confere as travas de novo.
       const envio = Number.isSafeInteger(Number(dados?.envio)) ? Number(dados.envio) : null;
       if (decisao === "aprovar") {
-        if (!liberado || !(await lerControle(tx, agente)).envioLigado) throw erro(409, "Envio desligado.");
+        if (!liberado || !(await lerControle(tx, agente, { travar: true })).envioLigado) throw erro(409, "Envio desligado.");
         const { rowCount } = await tx.consultar("update prospeccao_envios set estado = 'na-fila', aprovado = true, ate = null, motivo = null where id = $1 and agente = $2 and estado = 'ensaio'", [envio, agente]);
         if (rowCount === 0) throw erro(409, "Esse envio já não está esperando.");
       } else {

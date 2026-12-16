@@ -29,6 +29,7 @@ import { anotarLog } from "../skills/skills.mjs";
 import { marcarLeitura } from "./limpeza.mjs";
 import { criarProspeccao } from "../conexoes/prospeccao.mjs";
 import { pausarAgente } from "../prospeccao/pausa.mjs";
+import { chamarServico, pastaDoServico } from "../prospeccao/servico-comum.mjs";
 import { delegar } from "../agente/delegacao.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { ajustarArgumentos } from "./argumentos.mjs";
@@ -181,6 +182,8 @@ const TOOLS = [
     rodar: async (a) => {
       soDono();
       const r = await pausarAgente({ banco: await abrirBanco(), raiz: RAIZ, agente: a.agente, pausado });
+      // Retomar acorda o serviço para despachar já; serviço parado, ignora.
+      if (!pausado) { try { await chamarServico(pastaDoServico(RAIZ), "/acordar", { agente: r.agente }, { prazoMs: 3000 }); } catch { /* sem serviço */ } }
       return `Prospecção ${feito} no agente ${r.agente}.`;
     },
   })),
