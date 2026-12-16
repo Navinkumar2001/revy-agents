@@ -58,6 +58,9 @@ import { usoNoBanco } from "./uso.mjs";
 import { sync } from "../empresa/git-sync.mjs";
 import { chamarComposio } from "../conexoes/composio.mjs";
 import { rotinasEventoDoTimer } from "../rotinas/rodada.mjs";
+import { filaNoBanco } from "../rotinas/fila.mjs";
+import { chatDasRotinas } from "../rotinas/no-chat.mjs";
+import { criarConversas } from "../empresa/conversas.mjs";
 import { criarGitHub } from "../rotinas/github.mjs";
 import { enviarAceitos, vigiarAbertos } from "../rotinas/review.mjs";
 import { contasDaEmpresa } from "../conexoes/composio-donas.mjs";
@@ -208,6 +211,11 @@ export function indexarBusca(raiz) {
       await banco.fechar().catch(() => {});
     }
   };
+}
+
+// Rotina de agente do dono vira conversa no painel (ops/rotinas/no-chat.mjs): as conversas e a fila das rotinas no banco.
+export function chatDoTimer(raiz, { abrirBanco = bancoPreguicoso({ raiz }) } = {}) {
+  return chatDasRotinas({ raiz, conversas: criarConversas(abrirBanco), fila: filaNoBanco(abrirBanco) });
 }
 
 // O lado do timer das rotinas que não travam (ops/aprovacao/rotinas.mjs). Sem banco configurado não há vínculo:
@@ -420,7 +428,7 @@ function reviewsDoTimer(raiz, enviar, acao) {
 // O gateway só sobe com o .env do workspace e o gateway.sh do motor. Sem os dois (pasta de teste), a rodada não mexe
 // nas sessões nem nas permissões do gateway.
 const temGateway = (motor, workspace) => existsSync(join(workspace, ".env")) && existsSync(join(motor, "ops", "agente", "gateway.sh"));
-export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, vencidos = urlDoBanco({ raiz }) ? (quando) => avisarVencidos({ registro: registroNoBanco(bancoPreguicoso({ raiz })), raiz, agora: quando }) : undefined, delegacoes = () => varrerTodos(raiz), permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }), esteiraLimpeza = urlDoBanco({ raiz }) ? esteiraLimpezaDoTimer(raiz) : undefined, whatsappPessoal = urlDoBanco({ raiz }) ? { manter: () => manterServico(raiz), limpar: limparDoTimer(bancoPreguicoso({ raiz })) } : undefined, prospeccao = urlDoBanco({ raiz }) ? { manter: () => manterProspeccao(raiz) } : undefined, rotinasEvento = urlDoBanco({ raiz }) ? rotinasEventoDoTimer(raiz, { enviar, perguntar, rotinas, cadastrada: (pessoa) => Boolean(lerPessoas(raiz)[pessoa]) }) : undefined, reviewsEnviar = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, enviarAceitos) : undefined, reviewsVigia = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, vigiarAbertos) : undefined }) {
+export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, vencidos = urlDoBanco({ raiz }) ? (quando) => avisarVencidos({ registro: registroNoBanco(bancoPreguicoso({ raiz })), raiz, agora: quando }) : undefined, delegacoes = () => varrerTodos(raiz), permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }), esteiraLimpeza = urlDoBanco({ raiz }) ? esteiraLimpezaDoTimer(raiz) : undefined, whatsappPessoal = urlDoBanco({ raiz }) ? { manter: () => manterServico(raiz), limpar: limparDoTimer(bancoPreguicoso({ raiz })) } : undefined, prospeccao = urlDoBanco({ raiz }) ? { manter: () => manterProspeccao(raiz) } : undefined, rotinasEvento = urlDoBanco({ raiz }) ? rotinasEventoDoTimer(raiz, { enviar, perguntar, rotinas, cadastrada: (pessoa) => Boolean(lerPessoas(raiz)[pessoa]) }) : undefined, reviewsEnviar = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, enviarAceitos) : undefined, reviewsVigia = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, vigiarAbertos) : undefined, chat = urlDoBanco({ raiz }) ? chatDoTimer(raiz) : undefined }) {
   const erros = [];
   const passo = async (nome, fn, valorSeFalhar) => {
     try {
@@ -467,7 +475,7 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
   if (lenta && coletaFontes && coletaFontesLigada(raiz)) await passo("coleta-fontes", () => coletaFontes(agora));
   if (lenta && rotinas) await passo("aprendizado", () => lacosDeAprendizado({ raiz, agora, perguntar, enviar }));
   if (lenta) marcarLenta(raiz, agora);
-  const crons = rapida ? await passo("crons", () => rodarDevidos({ raiz, agora, perguntar, enviar, cadastrada: (pessoa) => Boolean(lerPessoas(raiz)[pessoa]), orcamentoMs: orcamentoCronsMs, relogio, rotinas }), { rodados: [], falhas: [], adiados: 0 }) : { rodados: [], falhas: [], adiados: 0 };
+  const crons = rapida ? await passo("crons", () => rodarDevidos({ raiz, agora, perguntar, enviar, cadastrada: (pessoa) => Boolean(lerPessoas(raiz)[pessoa]), orcamentoMs: orcamentoCronsMs, relogio, rotinas, chat }), { rodados: [], falhas: [], adiados: 0 }) : { rodados: [], falhas: [], adiados: 0 };
   // Rotinas por evento: a consulta das fontes (a cada ~5 min por rotina) roda na rápida, atrás do módulo.
   if (rapida && rotinasEvento && moduloLigado("rotinasEvento", raiz)) await passo("rotinas-evento", () => rotinasEvento(agora));
   // Review da rotina por evento: envia o que o dono aceitou na rápida e vigia os rascunhos abertos na lenta, atrás do módulo.

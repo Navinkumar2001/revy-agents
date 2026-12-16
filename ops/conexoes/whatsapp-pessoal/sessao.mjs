@@ -156,6 +156,11 @@ export function criarSessao({ pessoa, guarda, abrirSocket, apagarSessao, aoMudar
       if (m && numero) { const num = numero; enfileirar(() => guarda.guardarMensagens(num, [m], { aoVivo: true })); }
       return Buffer.isBuffer(imagem) ? { id: info?.key?.id ?? null, jid: info?.key?.remoteJid ?? conversa } : { id: info?.key?.id ?? null };
     },
+    // "digitando…" (ligado) ou nada (desligado) na conversa. Sem conexão não faz nada; erro de rede sobe (quem chama ignora).
+    async digitando(conversa, ligado = true) {
+      if (estado !== "ligada" || !socket?.sendPresenceUpdate) return;
+      await socket.sendPresenceUpdate(ligado ? "composing" : "paused", conversa);
+    },
     // O número tem conta? O jid certo, ou null. Só com a sessão ligada; erro de rede sobe (quem chama decide).
     async existe(numero) {
       if (estado !== "ligada" || !socket) throw Object.assign(new Error("Sem conexão agora."), { status: 503 });

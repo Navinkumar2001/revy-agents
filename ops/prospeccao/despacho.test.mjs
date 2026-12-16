@@ -7,7 +7,7 @@ import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarChegada } from "./chegada.mjs";
 import { PROSPECCAO_PADRAO } from "./config.mjs";
 import { criarDespacho } from "./despacho.mjs";
-import { ENVIO_LIBERADO } from "./envio.mjs";
+import { ENVIO_LIBERADO, digitarMs } from "./envio.mjs";
 import { enfileirar, marcarEnvio } from "./envios.mjs";
 import { lerControle, mudarControle } from "./controle.mjs";
 import { listarAvisos } from "./avisos.mjs";
@@ -33,7 +33,7 @@ async function montar(t, { liberado = false, ligado = true, ensaio = PROSPECCAO_
   await salvarNicho(banco, { agente: "vendas", nicho: NICHO, estado: "ativo" });
   await salvarListas(banco, "vendas", { persona: "Lia" });
   if (ligado) await mudarControle(banco, "vendas", (c) => ({ ...c, envioLigado: true, envioLigadoEm: new Date(DIA - 30 * 86_400_000).toISOString() }));
-  const ctx = { relogio: agora, mandadas: [], ganchos: {}, ocupadas: 0, maxOcupadas: 0, estado };
+  const ctx = { relogio: agora, mandadas: [], ganchos: {}, ocupadas: 0, maxOcupadas: 0, estado, digitou: [], dormiu: [], agendados: [] };
   const chegada = criarChegada({ banco, raiz: "/nao-usada", agora: () => ctx.relogio, donoDe: () => null, configDe: () => ({ respostasLigadas: true }) });
   let guarda = null;
   const sessao = {
@@ -50,11 +50,13 @@ async function montar(t, { liberado = false, ligado = true, ensaio = PROSPECCAO_
       } finally { ctx.ocupadas -= 1; }
     },
     assentar: async () => { await ctx.ganchos.assentar?.(); },
+    digitando: async (jid, ligado) => { ctx.digitou.push([jid, ligado]); },
   };
   guarda = guardaDaProspeccao({ banco, agente: "vendas", agora: () => ctx.relogio, aoMeu: ({ conversa, lead }) => chegada.aoMeu({ agente: "vendas", conversa, lead }) });
   const despacho = criarDespacho({
     banco, raiz: "/nao-usada", sessaoDe: async () => sessao, guardaDe: () => guarda, ocupados: chegada.ocupados,
-    agora: () => ctx.relogio, sortear: () => 0, liberado, esperaAckMs, configDe: () => ({ ...PROSPECCAO_PADRAO, ensaio }), pastaDePrints: () => join(raiz, "prints"), ...extraDespacho,
+    agora: () => ctx.relogio, sortear: () => 0, liberado, esperaAckMs, configDe: () => ({ ...PROSPECCAO_PADRAO, ensaio }), pastaDePrints: () => join(raiz, "prints"),
+    agendar: (_fn, ms) => { ctx.agendados.push(ms); return () => {}; }, dormir: async (ms) => { ctx.dormiu.push(ms); }, ...extraDespacho,
   });
   const novoLead = async (extra = {}) => {
     n += 1;
@@ -220,7 +222,7 @@ test("segunda com print sai com a imagem e a legenda, passa na frente da abertur
   const a = await c.abertura();
   const lead = await c.novoLead({ etapa: "abordada", abordadaEm: new Date(DIA - 3_600_000).toISOString(), ultimaDelaEm: new Date(DIA - 60_000).toISOString(), print: join(c.raiz, "prints", "1.png"), nota: 4.8, avaliacoes: 120 });
   await c.conversaDe(lead);
-  const segunda = await enfileirar(c.banco, { agente: "vendas", canal: "whatsapp", lead, tipo: "segunda", modelo: "apresentacao", nicho: "marmoraria", imagem: join(c.raiz, "prints", "1.png") });
+  const segunda = await enfileirar(c.banco, { agente: "vendas", canal: "whatsapp", lead, tipo: "segunda", modelo: "apresentacao", nicho: "marmoraria", imagem: join(c.raiz, "prints", "1.png"), ateMensagem: DIA - 60_000 });
   assert.equal(await c.despacho.tique("vendas"), "enviado");
   assert.equal((await c.estadoDe(segunda)).estado, "enviado");
   assert.deepEqual(c.ctx.mandadas[0].imagem, Buffer.from([137, 80, 78, 71]));
@@ -392,4 +394,84 @@ test("N9: pendência de ensaio aprovada com PIX no texto também é barrada", co
   assert.equal(await c.despacho.tique("vendas"), "recusado");
   assert.equal(c.ctx.mandadas.length, 0);
   assert.ok((await lerLead(c.banco, lead)).aguardandoDono);
+});
+
+// ---------- espera de gente antes de responder ----------
+const HORA_SP = (hhmm, dia = "2026-12-03") => Date.parse(`${dia}T${hhmm}-03:00`);
+async function respostaRecente(c, { ts = c.ctx.relogio - 2_000, texto = "Faço sim, quer ver?" } = {}) {
+  const lead = await c.novoLead({ etapa: "abordada", abordadaEm: new Date(ts - 3_600_000).toISOString(), ultimaDelaEm: new Date(ts).toISOString() });
+  const conversa = await c.conversaDe(lead, [{ deMim: false, texto: "vocês fazem pia?", ts }]);
+  const envio = await enfileirar(c.banco, { agente: "vendas", canal: "whatsapp", lead, tipo: "resposta", texto, ateMensagem: ts });
+  return { lead, conversa, envio, ts, texto };
+}
+
+test("resposta recém-gerada espera 20 s da mensagem dela sem segurar a fila; na hora sai com 'digitando…'", comBanco, async (t) => {
+  const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO });
+  const r = await respostaRecente(c);
+  const a = await c.abertura();
+  assert.equal(await c.despacho.tique("vendas"), "agendado");
+  const alvo = r.ts + 20_000 - digitarMs(r.texto);
+  const e = await c.estadoDe(r.envio);
+  assert.deepEqual([e.estado, new Date(e.ate).getTime()], ["na-fila", alvo]);
+  assert.deepEqual(c.ctx.agendados, [alvo - c.ctx.relogio]);
+  // Enquanto espera, o resto da fila anda.
+  assert.equal(await c.despacho.tique("vendas"), "enviado");
+  assert.equal((await c.estadoDe(a.envio)).estado, "enviado");
+  c.ctx.relogio = alvo;
+  assert.equal(await c.despacho.tique("vendas"), "enviado");
+  assert.equal(c.ctx.mandadas.at(-1).texto, r.texto);
+  assert.deepEqual(c.ctx.digitou, [[r.conversa.jid, true]]);
+  assert.deepEqual(c.ctx.dormiu, [digitarMs(r.texto)]);
+});
+
+test("acordar: a resposta agendada não para o laço; a abertura atrás dela sai no mesmo acordar", comBanco, async (t) => {
+  const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO });
+  const r = await respostaRecente(c);
+  const a = await c.abertura();
+  await c.despacho.acordar("vendas");
+  assert.equal((await c.estadoDe(a.envio)).estado, "enviado");
+  assert.equal((await c.estadoDe(r.envio)).estado, "na-fila");
+});
+
+test("ela escreve de novo durante a espera: na hora, a resposta velha é recusada e a rodada é acordada", comBanco, async (t) => {
+  const acordadas = [];
+  const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO, extraDespacho: { despertar: (agente) => acordadas.push(agente) } });
+  const r = await respostaRecente(c);
+  assert.equal(await c.despacho.tique("vendas"), "agendado");
+  await c.banco.consultar("insert into prospeccao_mensagens (conversa, msg_id, de_mim, texto, ts, ao_vivo) values ($1, 'NOVA', false, 'e granito?', $2, true)", [r.conversa.id, r.ts + 8_000]);
+  c.ctx.relogio = r.ts + 20_000;
+  assert.equal(await c.despacho.tique("vendas"), "recusado");
+  assert.match((await c.estadoDe(r.envio)).motivo, /^ela-escreveu/);
+  assert.deepEqual([c.ctx.mandadas.length, acordadas], [0, ["vendas"]]);
+});
+
+test("horário das respostas: 21:59 sai depois da espera; 22:01 e 07:59 ficam para as 8h", comBanco, async (t) => {
+  const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO, agora: HORA_SP("21:59:00") });
+  const tarde = await respostaRecente(c);
+  assert.equal(await c.despacho.tique("vendas"), "agendado");
+  c.ctx.relogio = new Date((await c.estadoDe(tarde.envio)).ate).getTime();
+  assert.equal(await c.despacho.tique("vendas"), "enviado");
+
+  c.ctx.relogio = HORA_SP("22:01:00");
+  const noite = await respostaRecente(c);
+  assert.equal(await c.despacho.tique("vendas"), "agendado");
+  const ate = new Date((await c.estadoDe(noite.envio)).ate).getTime();
+  assert.equal(ate, HORA_SP("08:00:20", "2026-12-04") - digitarMs(noite.texto));
+  c.ctx.relogio = HORA_SP("07:59:00", "2026-12-04");
+  assert.equal(await c.despacho.tique("vendas"), "vazio", "às 7:59 ainda não");
+  c.ctx.relogio = ate;
+  assert.equal(await c.despacho.tique("vendas"), "enviado");
+
+  const cedo = await respostaRecente(c, { ts: HORA_SP("07:59:00", "2026-12-05") });
+  c.ctx.relogio = HORA_SP("07:59:00", "2026-12-05");
+  assert.equal(await c.despacho.tique("vendas"), "agendado");
+  assert.equal(new Date((await c.estadoDe(cedo.envio)).ate).getTime(), HORA_SP("08:00:20", "2026-12-05") - digitarMs(cedo.texto));
+  assert.equal(c.ctx.mandadas.length, 2);
+});
+
+test("resposta que vai a ensaio não espera: vira pedido no sino na hora", comBanco, async (t) => {
+  const c = await montar(t, { liberado: true });
+  await respostaRecente(c);
+  assert.equal(await c.despacho.tique("vendas"), "ensaio");
+  assert.deepEqual(c.ctx.agendados, []);
 });

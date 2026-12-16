@@ -36,6 +36,8 @@ export function comBloco(bloco, { modelo, esforco, conta: c, profundidade, notaM
   poe(novo.ritmo.whatsapp, 'primeiroDia', ritmo.primeiroDia); poe(novo.ritmo.whatsapp, 'diario', ritmo.diario);
   poe(novo.ritmo.whatsapp.intervalo, 'min', ritmo.intervaloMin); poe(novo.ritmo.whatsapp.intervalo, 'max', ritmo.intervaloMax);
   poe(novo.ritmo.horario, 'inicio', ritmo.inicio); poe(novo.ritmo.horario, 'fim', ritmo.fim); poe(novo.ritmo.horario, 'dias', ritmo.diasDaSemana);
+  poe(novo.ritmo.whatsapp, 'resposta', ritmo.esperaResposta);
+  if (ritmo.horarioRespostas !== undefined) novo.ritmo.horarioRespostas = { ...novo.ritmo.horarioRespostas, ...ritmo.horarioRespostas };
   poe(novo.dias, 'lembrete', ritmo.lembreteDias);
   poe(novo.cobranca, 'escada', ritmo.escada); poe(novo.cobranca, 'mensalidade', ritmo.mensalidade); poe(novo.cobranca, 'entradaPct', ritmo.entradaPct); poe(novo, 'respostasLigadas', ritmo.respostasLigadas);
   for (const [chave, tipo] of Object.entries(ENSAIOS)) poe(novo.ensaio, tipo, ritmo[chave]);
@@ -69,6 +71,7 @@ const emLista = new Intl.ListFormat('pt-BR');
 // De que campo da tela a frase do servidor fala. `null` = não é daqui. Início e fim moram no mesmo campo, o Horário.
 const ERROS_DO_BLOCO = [[/^A profundidade da busca/, 'profundidade'], [/^A nota mínima/, 'notaMin'], [/^As avaliações mínimas/, 'avaliacoesMin'], [/^A exigência de celular/, 'exigeCelular'],
   [/^O modelo da prospecção/, 'modelo'], [/^O esforço da prospecção/, 'esforco'], [/^A conta da prospecção/, 'conta'], [/^O teto do primeiro dia/, 'primeiroDia'], [/^O teto diário/, 'diario'], [/^O intervalo mínimo/, 'intervaloMin'], [/^O intervalo máximo/, 'intervaloMax'], [/^O intervalo \(/, 'intervaloMin'],
+  [/^A espera (mínima |máxima )?antes de responder/, 'esperaResposta'], [/^(O início do |O fim do |O |Os dias do )horário das respostas/, 'horarioRespostas'],
   [/^O início do horário/, 'horario'], [/^O fim do horário/, 'horario'], [/^O horário deve/, 'horario'], [/^Os dias do horário/, 'dias'], [/^O prazo do lembrete/, 'lembreteDias'], [/^A escada de preço/, 'escada'], [/^A mensalidade/, 'mensalidade'], [/^A entrada \(%\)/, 'entradaPct'], [/^O texto deve ter/, 'texto'], [/^Já existe um nicho/, 'nome']];
 export function campoDoErro(frase) {
   const [, oQue, chave] = /^(O campo|A lista) (\w+)/.exec(frase) ?? [];
@@ -323,7 +326,7 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
       troca.disabled = !controle?.liberado;
       t.textContent = ligado() ? 'Abrindo conversas novas' : 'Conversas novas pausadas';
       f.textContent = !controle ? (tentar.hidden ? 'Lendo…' : '') : !controle.liberado ? 'O envio ainda não foi liberado nesta versão.'
-        : ligado() ? 'No ritmo abaixo. Quem responde recebe resposta na hora.' : 'Quem já está conversando continua recebendo resposta.';
+        : ligado() ? 'No ritmo abaixo. Quem responde recebe resposta em segundos, no horário das respostas.' : 'Quem já está conversando continua recebendo resposta.';
     };
     const falhou = (texto) => { erro.textContent = texto ?? ''; erro.hidden = !texto; };
     async function ler() {
@@ -505,6 +508,25 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     noBloco(campo({ chave: 'lembreteDias', rotulo: 'Dias até o lembrete', controle: inteiro(1, 365), ler: numero, dica: 'Quem não respondeu à primeira mensagem recebe o lembrete depois desses dias.' }), bloco.dias.lembrete, conversa, abrir);
     for (const [c, rotulo] of TIPOS_DO_ENSAIO) noBloco(campoDeTroca({ chave: c, rotulo: `Aprovar: ${rotulo.toLowerCase()}` }), bloco.ensaio[ENSAIOS[c]], conversa, abrir);
     noBloco(campoDeTroca({ chave: 'respostasLigadas', rotulo: 'Responder quem escreve de volta' }), bloco.respostasLigadas, conversa, abrir);
+    // Espera de gente antes de responder e o horário das respostas: dois números lado a lado, como o Horário do Envio.
+    const par = (rotuloA, rotuloB, min, max, meio, fimTexto) => {
+      const g = el('div', 'pc-horas'), a = inteiro(min, max), b = inteiro(min, max);
+      a.setAttribute('aria-label', rotuloA); b.setAttribute('aria-label', rotuloB);
+      g.setAttribute('role', 'group'); g.append(a, el('span', '', meio), b, el('span', '', fimTexto));
+      return { g, a, b };
+    };
+    const espera = par('Pelo menos (segundos)', 'No máximo (segundos)', 0, 300, ' a ', ' segundos');
+    const esperaCampo = campo({ chave: 'esperaResposta', rotulo: 'Esperar antes de responder', controle: espera.g, cru: () => `${espera.a.value}-${espera.b.value}`,
+      mostrar: (v) => { espera.a.value = v.min; espera.b.value = v.max; }, ler: () => ({ min: numero(espera.a.value), max: numero(espera.b.value) }),
+      dica: 'Contado da última mensagem dela. Sorteia um tempo nessa faixa e mostra "digitando…" nos últimos segundos.' });
+    espera.g.setAttribute('aria-labelledby', `${espera.g.id}-rotulo`);
+    noBloco(esperaCampo, bloco.ritmo.whatsapp.resposta, conversa, abrir);
+    const horasResp = par('Responde a partir das (hora)', 'Responde até as (hora)', 0, 24, 'h às ', 'h');
+    const horarioResp = campo({ chave: 'horarioRespostas', rotulo: 'Horário das respostas', controle: horasResp.g, cru: () => `${horasResp.a.value}-${horasResp.b.value}`,
+      mostrar: (v) => { horasResp.a.value = v.inicio; horasResp.b.value = v.fim; }, ler: () => ({ inicio: numero(horasResp.a.value), fim: numero(horasResp.b.value) }),
+      dica: 'Quem escreve fora desse horário recebe a resposta quando ele abre.' });
+    horasResp.g.setAttribute('aria-labelledby', `${horasResp.g.id}-rotulo`);
+    noBloco(horarioResp, { inicio: bloco.ritmo.horarioRespostas.inicio, fim: bloco.ritmo.horarioRespostas.fim }, conversa, abrir);
 
     // Print por nicho: muda na hora, como pausar. Sem molde não há print.
     const print = grupo('Print do site no lembrete', 'O lembrete leva um print do site de exemplo em vez do link.');

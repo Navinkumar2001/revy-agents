@@ -270,6 +270,8 @@ function enfileirar(url, dados) {
 }
 function tituloDe(msgs) {
   const primeira = msgs.find(m => m.role === 'user');
+  // Conversa aberta por uma rotina: o nome dela fica como título, também quando o dono continua a conversa.
+  if (primeira?.rotina?.titulo) return primeira.rotina.titulo;
   const texto = (semFormatoDoPainel(primeira?.texto) || '').replace(/\s+/g, ' ').trim();
   return texto ? texto.slice(0, 40) + (texto.length > 40 ? '…' : '') : msgs.some(m => m.resumo) ? 'Continuação' : 'Conversa';
 }
@@ -2770,14 +2772,18 @@ function nova() {
 }
 // No celular, focar a caixa abre o teclado e cobre a conversa: lá ela só ganha foco quando a pessoa toca.
 function focarSemTeclado() { if (!matchMedia('(pointer:coarse)').matches) $('pedido').focus(); }
+// O pedido de uma rotina (ops/rotinas/no-chat.mjs): o nome e o título dela, só texto.
+const rotinaValida = (r) => (r && typeof r === 'object' && typeof r.nome === 'string' && typeof r.titulo === 'string'
+  ? { id: typeof r.id === 'string' ? r.id.slice(0, 80) : '', nome: r.nome.slice(0, 80), titulo: r.titulo.slice(0, 80) } : null);
 // Desenha uma conversa do histórico na tela, trocando a que estava.
 const mensagensDe = (entrada) => entrada.mensagens
   .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
-  .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }) }));
+  .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }) }));
 function desenharSalva(m) {
   const d = desenhar(m.role, m.texto, false, m.skill, m.anexos, m.custo != null ? { valor: m.custo, modelo: m.modelo } : null);
   d.dataset.quando = Number.isFinite(m.quando) ? m.quando : 0;
   if (m.resumo) marcarResumo(d);
+  if (m.rotina) marcarRotina(d, m.rotina);
   if (m.role === 'assistant') { anexarPassos(d, m); anexarAprovacoes(d, m.aprovacoes); }
   return d;
 }
@@ -2802,6 +2808,11 @@ function mostrar(entrada) {
 function marcarResumo(div) {
   div.classList.add('cv-resumo');
   div.querySelector('.cv-corpo').prepend(elemento('span', 'Resumo da conversa anterior', 'cv-resumo-rotulo'));
+}
+// O pedido que uma rotina mandou: etiqueta acima do texto, para não parecer que o dono escreveu.
+function marcarRotina(div, r) {
+  div.classList.add('cv-da-rotina');
+  div.querySelector('.cv-corpo')?.prepend(elemento('span', `Rotina · ${r.nome}`, 'cv-resumo-rotulo cv-rotina-rotulo'));
 }
 // A partir de 85% do contexto: o agente resume na sessão atual (cache) e a conversa nova abre com o resumo.
 async function resumirEContinuar() {

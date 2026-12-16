@@ -46,6 +46,17 @@ test('comBloco: muda só os campos da tela, leva o resto do bloco e nada de fora
   assert.deepEqual(validarProspeccao(envio), envio);
 });
 
+test('comBloco: a espera antes de responder e o horário das respostas (os dias ficam como estavam)', () => {
+  const bloco = validarProspeccao({ ritmo: { horarioRespostas: { dias: [1, 2, 3, 4, 5] } } });
+  const tela = { modelo: 'claude-code', esforco: null, conta: null, profundidade: 10, notaMin: 4, avaliacoesMin: 15, exigeCelular: true };
+  const novo = comBloco(bloco, { ...tela, esperaResposta: { min: 30, max: 90 }, horarioRespostas: { inicio: 7, fim: 23 } });
+  assert.deepEqual(novo.ritmo.whatsapp.resposta, { min: 30, max: 90 });
+  assert.deepEqual(novo.ritmo.horarioRespostas, { inicio: 7, fim: 23, dias: [1, 2, 3, 4, 5] });
+  assert.deepEqual(novo.ritmo.instagram, bloco.ritmo.instagram);
+  assert.deepEqual(validarProspeccao(novo), novo);
+  assert.deepEqual(comBloco(bloco, tela).ritmo, bloco.ritmo, 'sem os campos, nada muda');
+});
+
 test('cidades: uma por linha, do jeito que o Google Maps copia, e de volta', () => {
   const lidas = [{ nome: 'Canoas', lat: -29.9178, lon: -51.1839 }, { nome: 'São Leopoldo, RS', lat: -29.76, lon: -51.14 }, { nome: 'Macapá', lat: 0.03, lon: -51 }];
   assert.deepEqual(cidadesDoTexto('Canoas, -29.9178, -51.1839\n\n  São Leopoldo, RS -29.76 -51.14 \r\nMacapá;0,03;-51'), { cidades: lidas });
@@ -77,6 +88,11 @@ test('campoDoErro: a frase do servidor vai para o campo dela, com o nome que a t
     [() => validarProspeccao({ ritmo: { horario: { inicio: 18, fim: 9 } } }), 'horario', /começar antes de terminar/],
     [() => validarProspeccao({ ritmo: { horario: { fim: 30 } } }), 'horario', /fim do horário/],
     [() => validarProspeccao({ ritmo: { horario: { dias: [] } } }), 'dias', /dias do horário/],
+    [() => validarProspeccao({ ritmo: { whatsapp: { resposta: { max: 400 } } } }), 'esperaResposta', /espera máxima antes de responder/],
+    [() => validarProspeccao({ ritmo: { whatsapp: { resposta: { min: 50, max: 40 } } } }), 'esperaResposta', /mínimo maior/],
+    [() => validarProspeccao({ ritmo: { horarioRespostas: { inicio: 22, fim: 8 } } }), 'horarioRespostas', /horário das respostas deve começar/],
+    [() => validarProspeccao({ ritmo: { horarioRespostas: { fim: 30 } } }), 'horarioRespostas', /fim do horário das respostas/],
+    [() => validarProspeccao({ ritmo: { horarioRespostas: { dias: [] } } }), 'horarioRespostas', /dias do horário das respostas/],
     [() => validarProspeccao({ ritmo: { whatsapp: { diario: 0 } } }), 'diario', /teto diário/],
   ];
   for (const [fazer, campo, texto] of casos) {

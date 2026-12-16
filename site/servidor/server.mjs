@@ -92,7 +92,8 @@ import { criarLigacaoWhatsapp, numeroDoDono } from './ligar-whatsapp.mjs';
 import { motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
 import { idDaEntrada, lerAgentes, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './apresentacao.mjs';
-import { gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
+import { entregaDoAmbiente, gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
+import { criarRotinasNoChat } from '../../ops/rotinas/no-chat.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, definirTimesheet, estadoPessoas, pessoaValida, salvarAgentesDaPessoa, salvarPessoa } from './pessoas.mjs';
 import { telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
 import { arquivoConexao, relativo } from "../../ops/comum/caminhos.mjs";
@@ -1573,6 +1574,21 @@ function iniciar() {
       recuperarExecucoes(bancoDaProspeccao(banco)).catch((e) => console.error(`Painel: as execuções da prospecção não se recuperaram: ${e?.message ?? e}`)).then(() => executorDeRespostas.iniciar());
     }
     servidor.buscasDaProspeccao?.recuperar().catch((e) => console.error(`Painel: as buscas da prospecção não se recuperaram: ${e?.message ?? e}`));
+    // Rotina de horário do agente de Prospecção: o timer abre a conversa e põe o item na fila; aqui ela roda no Claude Code,
+    // nessa conversa, como uma mensagem do chat (ops/rotinas/no-chat.mjs). Um item por vez, a cada 30 s.
+    if (moduloLigado('prospeccao', raizDoPainel)) {
+      const rotinasNoChat = criarRotinasNoChat({
+        raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), conversas: criarConversas(banco), claudeCode,
+        enviar: entregaDoAmbiente(raizDoPainel, { ambiente: process.env }), durante: (fn) => (ocupacao ? ocupacao.durante(fn) : fn()),
+      });
+      let relogioNoChat = null, noChatFechado = false;
+      servidor.on('close', () => { noChatFechado = true; clearInterval(relogioNoChat); });
+      Promise.resolve().then(() => rotinasNoChat.recuperar()).catch((e) => console.error(`Painel: as rotinas no chat não recuperaram: ${e?.message ?? e}`)).then(() => {
+        if (noChatFechado) return;
+        relogioNoChat = setInterval(() => { rotinasNoChat.tique().catch((e) => console.error(`Painel: rotina no chat falhou: ${e?.message ?? e}`)); }, 30_000);
+        relogioNoChat.unref();
+      });
+    }
     // Rotinas por evento com executor claude-code: só com o módulo ligado na subida; desligado, nada é criado. O recuperar
     // devolve à fila o que morreu com o processo anterior e só depois o relógio de 60 s começa. Um item por vez.
     if (moduloLigado('rotinasEvento', raizDoPainel)) {

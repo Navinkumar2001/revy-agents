@@ -55,7 +55,8 @@ function proximaAbertura(agora, horario, diaSeguinte) {
 /**
  * Decide se o envio sai agora. Recusa lança `falha(code, frase)`; fora do horário, acima do teto ou antes do
  * intervalo é espera (`{ espera, ate }`), não recusa. Liberado: `{ ok: true, esperarMin }`, os minutos sorteados
- * que o despacho espera antes do próximo envio frio (0 para resposta e segunda).
+ * que o despacho espera antes do próximo envio frio (0 para resposta e segunda; a espera
+ * delas, de parecer gente, é `quandoResponder`).
  *
  * `envio`: `{ tipo, texto, rodada?, ateMensagem?, aprovado? }` (`ateMensagem`: ts em ms da última mensagem dela lida).
  * `lead`: o lead (etapa, assumida, aguardandoDono, abordadaEm, lembreteEm, followUpEm, exemploEm, ultimaDelaEm, print).
@@ -117,6 +118,47 @@ export function liberar({ envio, lead, conversa = {}, envios = [], ritmo, canal,
     throw falha("ja-enviada", "esta conversa já recebeu uma mensagem nossa há menos de 20 h");
   }
   return { ok: true, esperarMin: min + Math.floor(sortear() * (max - min + 1)) };
+}
+
+// Resposta e segunda: quanto "digitando…" aparece antes de sair, pelo tamanho do texto (≈60 ms por caractere, de 1,5 a 8 s).
+const DIGITAR_MIN_MS = 1_500;
+const DIGITAR_MAX_MS = 8_000;
+const DIGITAR_POR_CARACTERE_MS = 60;
+// Resposta segurada fora do horário: além da espera de sempre, até 5 min a mais, para as da noite não saírem juntas às 8h.
+const ESPALHAR_ABERTURA_MS = 5 * MIN;
+// Resposta já agendada que chega ao despacho logo depois do fim do horário (agendada às 21:59 para sair às 22:00:30): sai.
+// A folga é a espera máxima mais 1 min (o tique é de 15 s); passou disso (ex.: WhatsApp fora do ar a noite toda), segura.
+const FOLGA_DO_AGENDADO_MS = MIN;
+
+export const digitarMs = (texto) => Math.min(DIGITAR_MAX_MS, DIGITAR_MIN_MS + String(texto ?? "").length * DIGITAR_POR_CARACTERE_MS);
+
+/**
+ * Quando a resposta (ou a segunda) sai, para não parecer robô: uma espera sorteada entre `ritmo[canal].resposta.min` e
+ * `max` segundos, contada da última mensagem dela (`base`, ms), e só dentro de `ritmo.horarioRespostas`. Fora do horário, a
+ * resposta é segurada até a próxima abertura, mais a espera e um espalhamento. Os últimos segundos da espera são de
+ * "digitando…" (`digitarMs`), nunca mais longos que a espera.
+ *
+ * `jaAgendada`: o envio já tem `ate` (este despacho o agendou, ou voltou da falta de conexão): sai agora, digitando.
+ * Devolve `{ ate: Date }` (agendar e deixar o despacho seguir) ou `{ agora: true, digitarMs }` (digitar e mandar já).
+ */
+export function quandoResponder({ base, agora, ritmo, canal = "whatsapp", texto, jaAgendada = false, sortear = Math.random }) {
+  const faixa = ritmo?.[canal]?.resposta ?? PROSPECCAO_PADRAO.ritmo.whatsapp.resposta;
+  const horario = ritmo?.horarioRespostas ?? PROSPECCAO_PADRAO.ritmo.horarioRespostas;
+  const esperaMs = (faixa.min + sortear() * (faixa.max - faixa.min)) * 1000;
+  const digitar = Math.min(digitarMs(texto), esperaMs);
+  const t = agora.getTime();
+  const segurar = () => {
+    const abre = proximaAbertura(agora, horario, false).getTime();
+    return { ate: new Date(abre + esperaMs + Math.floor(sortear() * ESPALHAR_ABERTURA_MS) - digitar) };
+  };
+  if (jaAgendada) {
+    const folga = faixa.max * 1000 + FOLGA_DO_AGENDADO_MS;
+    return dentroDoHorario(agora, horario) || dentroDoHorario(new Date(t - folga), horario) ? { agora: true, digitarMs: digitar } : segurar();
+  }
+  if (!dentroDoHorario(agora, horario)) return segurar();
+  const alvo = (Number.isFinite(base) ? base : t) + esperaMs;
+  if (alvo - digitar > t) return { ate: new Date(alvo - digitar) };
+  return { agora: true, digitarMs: Math.max(0, alvo - t) };
 }
 
 /**

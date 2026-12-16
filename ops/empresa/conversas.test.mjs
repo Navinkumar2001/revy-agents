@@ -206,3 +206,16 @@ test("ultimasPorAgente: a última mensagem de cada agente da pessoa, Revy como n
   assert.equal(u.revy.minha, true);
   assert.ok(Date.now() - Date.parse(u.financas.quando) < 60_000, "vale a conversa mais nova, não a de dois dias atrás");
 });
+
+test("registrar com título: vale ao criar; depois a conversa só cresce e o título fica", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = randomUUID();
+  await registrar(banco, "gustavo", { id, agente: "prospeccao", mensagens: [{ role: "user", texto: "Enfileirar as aberturas do dia", rotina: { nome: "Manhã" } }] }, { titulo: "Rotina: Manhã — 17/12" });
+  await registrar(banco, "gustavo", { id, agente: "prospeccao", mensagens: [{ role: "assistant", texto: "Feito." }] }, { titulo: "outro" });
+  const [c] = await listar(banco, "gustavo", { agente: "prospeccao" });
+  assert.equal(c.titulo, "Rotina: Manhã — 17/12");
+  assert.deepEqual(c.mensagens.map((m) => m.rotina?.nome ?? m.texto), ["Manhã", "Feito."]);
+  const sem = randomUUID();
+  await registrar(banco, "gustavo", { id: sem, titulo: "ignorado", mensagens: [{ role: "user", texto: "oi tudo bem" }] });
+  assert.equal((await listar(banco, "gustavo")).find((x) => x.id === sem).titulo, "oi tudo bem");
+});

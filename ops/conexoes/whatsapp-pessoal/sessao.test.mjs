@@ -13,7 +13,7 @@ function montar({ user = { id: EU }, falha = {} } = {}) {
   const anotar = (nome) => async (...args) => { chamadas.push([nome, ...args]); await falha[nome]?.(); };
   const guarda = Object.fromEntries(["ligar", "desligar", "guardarContatos", "guardarConversa", "guardarMensagens", "mudarMensagem", "apagarMensagens", "juntar"].map((n) => [n, anotar(n)]));
   const abrirSocket = async () => {
-    const s = { ev: new EventEmitter(), user, fim: 0, saiu: 0, mandou: [], end() { s.fim++; }, async logout() { s.saiu++; s.ev.emit("connection.update", queda(401)); }, async sendMessage(...a) { s.mandou.push(a); return { key: { remoteJid: a[0], id: "ENVIO", fromMe: true }, messageTimestamp: 1_760_000_100, message: { extendedTextMessage: { text: a[1].text ?? a[1].caption } } }; } };
+    const s = { ev: new EventEmitter(), user, fim: 0, saiu: 0, mandou: [], presencas: [], async sendPresenceUpdate(...a) { s.presencas.push(a); }, end() { s.fim++; }, async logout() { s.saiu++; s.ev.emit("connection.update", queda(401)); }, async sendMessage(...a) { s.mandou.push(a); return { key: { remoteJid: a[0], id: "ENVIO", fromMe: true }, messageTimestamp: 1_760_000_100, message: { extendedTextMessage: { text: a[1].text ?? a[1].caption } } }; } };
     sockets.push(s);
     return s;
   };
@@ -166,4 +166,15 @@ test("histórico entra com aoVivo false e o que chega ao vivo com true", async (
   await c.emitir("messaging-history.set", { messages: [texto("H", "antiga")] });
   await c.emitir("messages.upsert", { messages: [texto("A", "nova")], type: "notify" });
   assert.deepEqual(c.de("guardarMensagens").map(([, , , o]) => o.aoVivo), [false, true]);
+});
+
+test("digitando: manda composing e paused na conversa só com a sessão ligada", async () => {
+  const c = montar();
+  await c.sessao.digitando(ANA);
+  assert.equal(c.sockets.length, 0, "desligada: nada");
+  await c.sessao.ligar();
+  await c.emitir("connection.update", { connection: "open" });
+  await c.sessao.digitando(ANA, true);
+  await c.sessao.digitando(ANA, false);
+  assert.deepEqual(c.sockets.at(-1).presencas, [["composing", ANA], ["paused", ANA]]);
 });

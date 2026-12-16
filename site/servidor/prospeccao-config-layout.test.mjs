@@ -158,7 +158,7 @@ test("Envio liberado: ligar abre conversas novas, desligar só pausa as novas", 
   estado.trocar.controle = (c) => ({ ...c, liberado: true, envioLigado: true, pausado: false });
   await chave.click();
   await envio.getByText("Abrindo conversas novas").waitFor();
-  await envio.getByText("No ritmo abaixo. Quem responde recebe resposta na hora.").waitFor();
+  await envio.getByText("No ritmo abaixo. Quem responde recebe resposta em segundos, no horário das respostas.").waitFor();
   assert.equal(await chave.getAttribute("aria-checked"), "true");
   estado.trocar.controle = (c) => ({ ...c, liberado: true, envioLigado: true, pausado: true });
   await chave.click();
@@ -247,9 +247,15 @@ test("Avançado: modelo, fila, lojas por cidade e lembrete no Salvar da página;
   await av.getByRole("switch", { name: "Só lojas com celular" }).click();
   await av.getByLabel("Lojas por cidade em cada busca").fill("5");
   await av.getByLabel("Dias até o lembrete").fill("2");
+  // A espera de gente antes de responder e o horário das respostas: em segundos e em horas, vindos do padrão.
+  assert.deepEqual([await av.getByLabel("Pelo menos (segundos)").inputValue(), await av.getByLabel("No máximo (segundos)").inputValue()], ["20", "45"]);
+  assert.deepEqual([await av.getByLabel("Responde a partir das (hora)").inputValue(), await av.getByLabel("Responde até as (hora)").inputValue()], ["8", "22"]);
+  await av.getByLabel("No máximo (segundos)").fill("60");
+  await av.getByLabel("Responde até as (hora)").fill("21");
   await salvarPagina(p);
   const b = bloco();
   assert.deepEqual([b.modelo, b.conta, b.fila, b.busca, b.dias.lembrete, b.ritmo.whatsapp.primeiroDia], ["claude-code", "loja", { notaMin: 4.2, avaliacoesMin: 15, exigeCelular: false }, { profundidade: 5 }, 2, 7]);
+  assert.deepEqual([b.ritmo.whatsapp.resposta, b.ritmo.horarioRespostas], [{ min: 20, max: 60 }, { inicio: 8, fim: 21, dias: [0, 1, 2, 3, 4, 5, 6] }]);
 
   await av.getByLabel("Franquias que ele pula").fill("Rede Exemplo\nOutra Rede");
   await av.locator(".pc-falta").waitFor();

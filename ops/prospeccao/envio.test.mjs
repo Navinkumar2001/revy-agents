@@ -2,7 +2,7 @@
 // sistema antigo, sem o envelope `estado.conversas`. Dados todos falsos.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ENVIO_LIBERADO, TEM_LINK, destino, ligarEnvio, liberar } from "./envio.mjs";
+import { ENVIO_LIBERADO, TEM_LINK, destino, digitarMs, ligarEnvio, liberar, quandoResponder } from "./envio.mjs";
 import { TIPOS_ENVIO } from "./etapas.mjs";
 import { PROSPECCAO_PADRAO } from "./config.mjs";
 
@@ -209,4 +209,61 @@ test("ja-enviada: abertura, lembrete ou follow-up repetidos de outra rodada em 2
   assert.equal(pedir(el("abertura", "Oi", { rodada: 8 }), l, { conversa: nossa({ ts: AGORA.getTime() - 20 * 3600_000 }) }).ok, true);
   assert.equal(pedir(el("abertura", "Oi", { rodada: 8 }), l, { conversa: nossa({ papel: null }) }).ok, true);
   assert.equal(pedir(el("abertura", "Oi", { rodada: 8 }), l, { conversa: { ultimaNossa: null } }).ok, true);
+});
+
+// ---------- quandoResponder: espera de gente e horário das respostas ----------
+// 2026-12-03 é quinta; 3 h a menos em SP.
+const SP = (hhmmss, dia = "2026-12-03") => new Date(`${dia}T${hhmmss}-03:00`);
+const responder = (agora, extra = {}) => quandoResponder({ base: agora.getTime(), agora, ritmo: RITMO, texto: "Oi! Faço sim.", sortear: () => 0, ...extra });
+
+test("quandoResponder: no horário, a resposta é agendada para a mensagem dela + a espera, menos o 'digitando…'", () => {
+  const agora = SP("12:00:00");
+  const q = responder(agora, { base: agora.getTime() - 5_000 });
+  // sortear 0: 20 s da mensagem dela; o texto curto digita 1,5 s + 13 × 60 ms.
+  assert.equal(q.ate.getTime(), agora.getTime() - 5_000 + 20_000 - digitarMs("Oi! Faço sim."));
+  // sortear ~1: até 45 s.
+  const tarde = responder(agora, { base: agora.getTime(), sortear: () => 0.999999 });
+  assert.ok(tarde.ate.getTime() > agora.getTime() + 44_000 - digitarMs("Oi! Faço sim.") && tarde.ate.getTime() <= agora.getTime() + 45_000);
+});
+
+test("quandoResponder: a geração já passou da espera sai agora sem digitar; perto do fim, digita só o que falta", () => {
+  const agora = SP("12:00:00");
+  assert.deepEqual(responder(agora, { base: agora.getTime() - 60_000 }), { agora: true, digitarMs: 0 });
+  assert.deepEqual(responder(agora, { base: agora.getTime() - 19_000 }), { agora: true, digitarMs: 1_000 });
+});
+
+test("quandoResponder: já agendada, sai digitando o texto inteiro; o digitar é limitado a 8 s e à espera", () => {
+  const agora = SP("12:00:30");
+  assert.deepEqual(responder(agora, { jaAgendada: true }), { agora: true, digitarMs: digitarMs("Oi! Faço sim.") });
+  assert.equal(digitarMs("x".repeat(500)), 8_000);
+  const semEspera = { ...RITMO, whatsapp: { ...RITMO.whatsapp, resposta: { min: 0, max: 0 } } };
+  assert.deepEqual(responder(agora, { ritmo: semEspera }), { agora: true, digitarMs: 0 });
+});
+
+test("quandoResponder: 21:59 sai depois da espera, mesmo que caia depois das 22h", () => {
+  const agora = SP("21:59:50");
+  const q = responder(agora);
+  assert.ok(q.ate > agora && q.ate < SP("22:00:10"));
+  // Na hora agendada (já passou das 22h), sai.
+  assert.deepEqual(responder(SP("22:00:10"), { jaAgendada: true }), { agora: true, digitarMs: digitarMs("Oi! Faço sim.") });
+});
+
+test("quandoResponder: 22:01 é segurada até as 8h do dia seguinte, mais a espera e o espalhamento", () => {
+  const texto = "Oi! Faço sim.";
+  const q = responder(SP("22:01:00"));
+  assert.equal(q.ate.getTime(), SP("08:00:00", "2026-12-04").getTime() + 20_000 - digitarMs(texto));
+  const espalhada = responder(SP("22:01:00"), { sortear: () => 0.5 });
+  const oito = SP("08:00:00", "2026-12-04").getTime();
+  assert.ok(espalhada.ate.getTime() > oito + 32_000 && espalhada.ate.getTime() < oito + 32_500 + 150_000 + 1, "32,5 s de espera + 2,5 min de espalhamento");
+  // Agendada que só volta ao despacho muito depois do fim (WhatsApp fora do ar): segura de novo.
+  assert.ok(responder(SP("23:30:00"), { jaAgendada: true }).ate > SP("08:00:00", "2026-12-04"));
+});
+
+test("quandoResponder: 07:59 é segurada até as 8h do mesmo dia; o horário vale nos 7 dias", () => {
+  const q = responder(SP("07:59:00"));
+  assert.equal(q.ate.getTime(), SP("08:00:00").getTime() + 20_000 - digitarMs("Oi! Faço sim."));
+  // Domingo ao meio-dia: no horário das respostas (o dos frios é só de semana).
+  assert.ok(responder(SP("12:00:00", "2026-12-06")).ate < SP("12:01:00", "2026-12-06"));
+  const soAte18 = { ...RITMO, horarioRespostas: { inicio: 9, fim: 18, dias: [1, 2, 3, 4, 5] } };
+  assert.ok(responder(SP("19:00:00"), { ritmo: soAte18 }).ate >= SP("09:00:00", "2026-12-04"));
 });

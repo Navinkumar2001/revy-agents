@@ -16,6 +16,7 @@ import { registrarErro } from "../comum/erros.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
 import { registrarAviso } from "../operacao/avisos.mjs";
+import { linkDoCard } from "../esteira/avisos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 
 const FUSO = "America/Sao_Paulo";
@@ -299,7 +300,11 @@ function eDono(raiz, pessoa) {
 
 // A entrega da resposta de uma rotina, a mesma para a de horário e a de evento: texto vazio e NADA A ENVIAR não saem;
 // o resto vai para `enviaPara` (ou para quem pediu) e, entregue, também para o sino do dono. Só este código escolhe o destino.
-export async function entregarResposta({ raiz, c, texto, enviar, registrar, falhas, anotar, agora }) {
+// `conversa` (opcional): a conversa que a rotina abriu no painel. O sino ganha o botão para ela e a mensagem, o link
+// (só com o PAINEL_DOMINIO, que é o endereço de fora).
+export async function entregarResposta({ raiz, c, texto, enviar, registrar, falhas, anotar, agora, conversa = null, env = process.env }) {
+  const link = conversa ? `/conversa?abrir=${encodeURIComponent(conversa)}` : null;
+  const deFora = conversa ? linkDoCard(conversa, env) : null;
   const destinos = c.enviaPara?.length ? c.enviaPara : [c.pessoa];
   const entregas = [];
   if (!texto.trim()) {
@@ -312,7 +317,7 @@ export async function entregarResposta({ raiz, c, texto, enviar, registrar, falh
         if (!enviar) {
           registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: false, motivo: "sem canal de entrega" });
         } else {
-          await enviar(destino, texto);
+          await enviar(destino, deFora ? `${texto}\n\nAbrir a conversa no painel: ${deFora}` : texto);
           registrar({ id: c.id, pessoa: c.pessoa, destino, entregue: true });
           entregas.push(destino);
         }
@@ -325,7 +330,7 @@ export async function entregarResposta({ raiz, c, texto, enviar, registrar, falh
   }
   // O sino do painel guarda o resultado (e o lembrete) além do canal que entregou. O sino é do dono:
   // rotina de outra pessoa não entra, senão o resultado dela aparece para ele.
-  if (entregas.length && eDono(raiz, c.pessoa)) registrarAviso(raiz, { tipo: eLembrete(c.pedido) ? "lembrete" : "rotina", titulo: c.nome || c.pedido, texto, agora });
+  if (entregas.length && eDono(raiz, c.pessoa)) registrarAviso(raiz, { tipo: eLembrete(c.pedido) ? "lembrete" : "rotina", titulo: c.nome || c.pedido, texto, agora, link });
   return { entregas };
 }
 
@@ -336,7 +341,9 @@ export async function entregarResposta({ raiz, c, texto, enviar, registrar, falh
 // começa. Os que não começaram ficam no estado (`adiados`, por id) e abrem a fila da rodada seguinte.
 // `rotinas` (opcional, ops/aprovacao/rotinas.mjs): `marcar(sessao, c)` antes de chamar o gateway, para o gancho saber
 // que a sessão é desta rotina, e `encerrar(sessao, c)` depois, que cuida do que foi pulado.
-export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar, cadastrada, orcamentoMs = ORCAMENTO_PADRAO_MS, relogio = Date.now, rotinas }) {
+// `chat` (opcional, chatDasRotinas de ops/rotinas/no-chat.mjs): rotina de agente do dono vira conversa nova no painel. A de
+// agente que só roda no Claude Code (Prospecção) não passa pelo gateway: vai para a fila do painel, que a roda na conversa.
+export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar, cadastrada, orcamentoMs = ORCAMENTO_PADRAO_MS, relogio = Date.now, rotinas, chat }) {
   const estado = arquivoDeEstado(raiz);
   let anterior;
   let pendentes = [];
@@ -410,12 +417,29 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
     if (perdido) {
       registrarAviso(raiz, { tipo: "alerta", titulo: c.nome || c.pedido, texto: `A rotina "${c.nome || c.pedido}" era do agente ${c.agente}, que não existe mais. Ela rodou com a Revy.`, agora });
     }
+    if (chat && agente !== REVY && !perdido && chat.rodaNoPainel(c)) {
+      try {
+        const conversa = await chat.enfileirar(c, { agora });
+        registrar({ id: c.id, pessoa: c.pessoa, conversa, noPainel: true });
+        rodados.push({ id: c.id, pessoa: c.pessoa, entregues: [], conversa });
+      } catch (err) {
+        registrar({ id: c.id, pessoa: c.pessoa, erro: "conversa da rotina não abriu" });
+        falhas.push({ id: c.id, erro: err.message, causa: "conversa da rotina não abriu" });
+        anotar(c, "conversa da rotina não abriu");
+      }
+      continue;
+    }
     const sessao = randomUUID();
     try {
       await rotinas?.marcar(sessao, c);
       let texto = String(await perguntar(c.pessoa, PREAMBULO + nota + c.pedido, sessao, agente));
       if (eLembrete(c.pedido) && (!texto.trim() || eNada(texto))) texto = c.pedido.trim();
-      const { entregas } = await entregarResposta({ raiz, c, texto, enviar, registrar, falhas, anotar, agora });
+      // Agente do dono (não a Revy): a execução vira conversa no painel, com a sessão dela. Falhar aqui não segura a entrega.
+      let conversa = null;
+      if (chat && agente !== REVY && !perdido) {
+        try { conversa = await chat.registrar(c, { conversa: sessao, texto, agora }); } catch { conversa = null; }
+      }
+      const { entregas } = await entregarResposta({ raiz, c, texto, enviar, registrar, falhas, anotar, agora, conversa });
       rodados.push({ id: c.id, pessoa: c.pessoa, entregues: entregas });
       if (entregas.length && eDeUmaVez(c)) {
         try {

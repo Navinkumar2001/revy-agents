@@ -694,6 +694,40 @@ test("rodarDevidos: registro de agentes quebrado roda na Revy e avisa; agente de
   assert.equal(lerAvisos(r).avisos.length, 2);
 });
 
+test("rodarDevidos com chat: agente do gateway grava a conversa da sessão; o do painel vai para a fila sem gateway; a Revy não abre conversa", async () => {
+  const r = repo();
+  comAgentes(r, { financas: {}, prosp: { nome: "Prospecção" } });
+  gravar(r, [cron({ id: "a", pessoa: "gustavo", nome: "Fechar o mês", agente: "financas" }), cron({ id: "p", pessoa: "gustavo", agente: "prosp" }), cron({ id: "b", pessoa: "gustavo" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const perguntas = [], registradas = [], enfileiradas = [], entregues = [];
+  const chat = {
+    rodaNoPainel: (c) => c.agente === "prosp",
+    enfileirar: async (c, { agora }) => { enfileiradas.push([c.id, agora]); return "11111111-1111-4111-8111-111111111111"; },
+    registrar: async (c, { conversa, texto }) => { registradas.push([c.id, conversa, texto]); return conversa; },
+  };
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, chat, enviar: async (destino, texto) => { entregues.push([destino, texto]); },
+    perguntar: async (pessoa, _p, sessao, agente) => { perguntas.push([agente, sessao]); return `feito por ${agente}`; } });
+  assert.deepEqual(perguntas.map(([a]) => a), ["financas", "revy"], "a do painel não passa pelo gateway");
+  assert.deepEqual(registradas, [["a", perguntas[0][1], "feito por financas"]], "a conversa é a sessão da execução");
+  assert.deepEqual(enfileiradas, [["p", T1]]);
+  assert.deepEqual(res.rodados.find((x) => x.id === "p"), { id: "p", pessoa: "gustavo", entregues: [], conversa: "11111111-1111-4111-8111-111111111111" });
+  assert.deepEqual(entregues.map(([, t]) => t), ["feito por financas", "feito por revy"], "sem PAINEL_DOMINIO, a mensagem vai sem link");
+  const avisos = lerAvisos(r).avisos;
+  assert.equal(avisos.find((x) => x.titulo === "Fechar o mês").link, `/conversa?abrir=${perguntas[0][1]}`);
+  assert.equal(avisos.find((x) => x.titulo === "resumir as horas").link, undefined);
+  assert.ok(log(r).some((l) => l.id === "p" && l.noPainel === true));
+});
+
+test("rodarDevidos com chat: fila do painel fora do ar falha só aquela rotina", async () => {
+  const r = repo();
+  comAgentes(r, { prosp: {} });
+  gravar(r, [cron({ id: "p", pessoa: "gustavo", agente: "prosp" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const chat = { rodaNoPainel: () => true, enfileirar: async () => { throw new Error("banco fora"); }, registrar: async () => null };
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, chat, perguntar: async () => assert.fail("não pergunta ao gateway") });
+  assert.deepEqual(res.falhas.map((f) => f.causa), ["conversa da rotina não abriu"]);
+});
+
 test("rodarDevidos ignora rotina de gatilho", async () => {
   const r = repo();
   gravar(r, [{ id: "ev", pessoa: "ana", pedido: "p", enviaPara: [], gatilho: { tipo: "github", alvo: "prs", consulta: "repo:a/b is:open" } }]);
