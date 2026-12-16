@@ -24,7 +24,6 @@ import { aprender } from "./preferencias.mjs";
 import { TIPOS } from "./fatos.mjs";
 import { memoriaProjetosLigada } from "./memoria-projetos.mjs";
 import { conversaValida, sessaoDaConversa, sessaoValida, textoDaPropostaNaConversa } from "./skill-na-conversa.mjs";
-import { moduloLigado } from "../comum/cliente.mjs";
 import { executar } from "../skills/scripts-execucao.mjs";
 import { anotarLog } from "../skills/skills.mjs";
 import { marcarLeitura } from "./limpeza.mjs";
