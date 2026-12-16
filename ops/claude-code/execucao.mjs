@@ -4,7 +4,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { criarFluxo } from "./fluxo.mjs";
 import { homedir, tmpdir } from "node:os";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
@@ -67,7 +67,8 @@ export function argumentos({ sessao, primeira, settings, esforco, extraDirs = []
 export function argumentosRestritos({ sessao, tools, mcpConfig, settings, sistema = null, esforco = null, modelo = null }) {
   return [
     "-p", "--output-format", "stream-json", "--verbose", "--restricted", "--strict-mcp-config", "--mcp-config", typeof mcpConfig === "string" ? mcpConfig : JSON.stringify(mcpConfig),
-    "--tools", "", "--allowedTools", tools.join(","), "--permission-mode", "dontAsk", "--permission-prompts", "none",
+    // Sem comando de barra: um texto de lead que comece com `/` não dispara comando embutido.
+    "--disable-slash-commands", "--tools", "", "--allowedTools", tools.join(","), "--permission-mode", "dontAsk", "--permission-prompts", "none",
     "--settings", JSON.stringify(settings), "--session-id", sessao,
     ...(modelo ? ["--model", modelo] : []),
     ...(sistema ? ["--append-system-prompt", sistema] : []),
@@ -158,6 +159,8 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     if (restrito && esteira) return falha(new Error("o modo restrito não roda como esteira"));
+    // TMPDIR/TEMP do ambiente restrito apontam para <pasta>/tmp: a pasta precisa existir antes do claude subir.
+    if (restrito) { try { mkdirSync(join(cwd, "tmp"), { recursive: true }); } catch (e) { return falha(e); } }
     // Ambiente por allowlist (ambiente.mjs): nada do .env nem GH_TOKEN. `env` são só os extras explícitos de quem chamou.
     // `livre` (conversa liberada, sem sandbox): o ambiente inteiro do painel e a home como pasta de trabalho extra.
     // `restrito` (rodadas da prospecção): o ambiente mínimo de ambienteRestrito; de `env` só vale a pasta da conta, e

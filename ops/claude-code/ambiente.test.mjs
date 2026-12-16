@@ -62,8 +62,8 @@ test('ambiente restrito: nenhuma chave do .env.example, idioma passa, fuso fixo,
 test('ambiente restrito no Windows: Path, as do sistema, USERPROFILE e TEMP/TMP na pasta', () => {
   const win = { Path: 'C:\\Windows', SYSTEMROOT: 'C:\\Windows', SystemRoot: 'C:\\Windows', WINDIR: 'C:\\Windows', PATHEXT: '.EXE', COMSPEC: 'cmd.exe', APPDATA: 'C:\\a', LOCALAPPDATA: 'C:\\l', USERPROFILE: 'C:\\Users\\g', GH_TOKEN: 'x' };
   const e = ambienteRestrito(win, { pasta: 'C:\\r', configDir: 'C:\\c', plataforma: 'win32' });
-  assert.deepEqual(Object.keys(e).sort(), ['CLAUDE_CONFIG_DIR', 'COMSPEC', 'HOME', 'PATHEXT', 'Path', 'SYSTEMROOT', 'SystemRoot', 'TEMP', 'TMP', 'TZ', 'USERPROFILE', 'WINDIR']);
-  assert.equal(e.USERPROFILE, 'C:\\r'); assert.equal(e.HOME, 'C:\\r'); assert.equal(e.TEMP, 'C:\\r\\tmp'); assert.equal(e.TMP, 'C:\\r\\tmp');
+  assert.deepEqual(Object.keys(e).sort(), ['CLAUDE_CONFIG_DIR', 'COMSPEC', 'HOME', 'HOMEDRIVE', 'HOMEPATH', 'PATHEXT', 'Path', 'SYSTEMROOT', 'SystemRoot', 'TEMP', 'TMP', 'TZ', 'USERPROFILE', 'WINDIR']);
+  assert.equal(e.USERPROFILE, 'C:\\r'); assert.equal(e.HOME, 'C:\\r'); assert.equal(e.HOMEDRIVE, 'C:'); assert.equal(e.HOMEPATH, '\\r'); assert.equal(e.TEMP, 'C:\\r\\tmp'); assert.equal(e.TMP, 'C:\\r\\tmp');
 });
 
 test('ambienteDoFilho: BRAIN_WORKSPACE e o GH_CONFIG_DIR do dono não chegam à checagem', () => {

@@ -57,9 +57,18 @@ export function ambienteRestrito(env, { pasta, provedor = null, configDir = null
   saida.TZ = "America/Sao_Paulo";
   const tmp = (windows ? win32 : posix).join(pasta, "tmp");
   saida.HOME = pasta;
-  if (windows) { saida.USERPROFILE = pasta; saida.TEMP = tmp; saida.TMP = tmp; } else saida.TMPDIR = tmp;
+  if (windows) {
+    saida.USERPROFILE = pasta; saida.TEMP = tmp; saida.TMP = tmp;
+    // O libuv completa HOMEDRIVE/HOMEPATH com os do painel quando faltam, e o claude acha a home real por eles: apontam para a pasta.
+    const { root } = win32.parse(pasta);
+    saida.HOMEDRIVE = root.slice(0, 2); saida.HOMEPATH = `\\${pasta.slice(root.length)}`;
+  } else saida.TMPDIR = tmp;
   if (configDir) saida.CLAUDE_CONFIG_DIR = configDir;
-  if (provedor) { saida.ANTHROPIC_BASE_URL = provedor.baseUrl; saida.ANTHROPIC_API_KEY = provedor.chave; }
+  if (provedor) {
+    saida.ANTHROPIC_BASE_URL = provedor.baseUrl; saida.ANTHROPIC_API_KEY = provedor.chave;
+    // O claude não conhece o id do modelo do provedor e assumiria 1M de contexto: a janela real vai pela variável (como em rodar).
+    if (provedor.janela) saida.CLAUDE_CODE_MAX_CONTEXT_TOKENS = String(provedor.janela);
+  }
   return saida;
 }
 

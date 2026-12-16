@@ -786,14 +786,14 @@ test('argv restrito: sem tool interna, sem pasta extra, sem plugin, sem resume',
   const a = argumentosRestritos({ sessao: SESSAO, tools: ['mcp__rodada__estado'], mcpConfig: { mcpServers: {} }, settings: configuracaoRestrita(['mcp__rodada__estado']) });
   assert.equal(a[a.indexOf('--tools') + 1], ''); assert.equal(a[a.indexOf('--allowedTools') + 1], 'mcp__rodada__estado');
   for (const f of ['--add-dir', '--plugin-dir', '--resume', '--input-format']) assert.ok(!a.includes(f), f);
-  assert.ok(a.includes('--restricted') && a.includes('--strict-mcp-config'));
+  assert.ok(a.includes('--restricted') && a.includes('--strict-mcp-config') && a.includes('--disable-slash-commands'));
 });
 
 test('argv restrito: a ordem exata, com modelo, sistema e esforço no fim', () => {
   const settings = configuracaoRestrita(['mcp__rodada__a', 'mcp__rodada__b']);
   const a = argumentosRestritos({ sessao: SESSAO, tools: ['mcp__rodada__a', 'mcp__rodada__b'], mcpConfig: { mcpServers: { rodada: { command: 'node' } } }, settings, sistema: 'seja breve', esforco: 'low', modelo: 'haiku' });
   assert.deepEqual(a, ['-p', '--output-format', 'stream-json', '--verbose', '--restricted', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{"rodada":{"command":"node"}}}',
-    '--tools', '', '--allowedTools', 'mcp__rodada__a,mcp__rodada__b', '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--settings', JSON.stringify(settings),
+    '--disable-slash-commands', '--tools', '', '--allowedTools', 'mcp__rodada__a,mcp__rodada__b', '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--settings', JSON.stringify(settings),
     '--session-id', SESSAO, '--model', 'haiku', '--append-system-prompt', 'seja breve', '--effort', 'low']);
   const curto = argumentosRestritos({ sessao: SESSAO, tools: ['mcp__rodada__a'], mcpConfig: {}, settings: {} });
   assert.ok(!curto.includes('--model') && !curto.includes('--append-system-prompt') && !curto.includes('--effort'));
@@ -822,7 +822,7 @@ test('rodar restrito com o claude-falso recebe o argv e o ambiente restritos', a
   assert.equal(reg.entrada, 'oi');
   const esperado = ambienteRestrito(process.env, { pasta: dir, configDir });
   // No Windows o libuv completa o bloco de ambiente com estas, copiadas do pai, quando faltam (nenhuma é segredo).
-  const doLibuv = process.platform === 'win32' ? ['HOMEDRIVE', 'HOMEPATH', 'LOGONSERVER', 'SYSTEMDRIVE', 'USERDOMAIN', 'USERNAME'] : [];
+  const doLibuv = process.platform === 'win32' ? ['LOGONSERVER', 'SYSTEMDRIVE', 'USERDOMAIN', 'USERNAME'] : [];
   assert.deepEqual(Object.keys(reg.ambiente).filter((k) => !doLibuv.includes(k)).sort(), Object.keys(esperado).sort());
   assert.equal(reg.ambiente.HOME, dir); assert.equal(reg.ambiente.CLAUDE_CONFIG_DIR, configDir); assert.equal(reg.ambiente.TZ, 'America/Sao_Paulo');
   for (const k of ['SEGREDO_TESTE', 'GH_TOKEN', 'CLOUDFLARE_API_TOKEN', 'TELEGRAM_BOT_TOKEN', 'BRAIN_DB_URL', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'FALSO_CLAUDE', 'GH_CONFIG_DIR']) assert.equal(Object.hasOwn(reg.ambiente, k), false, k);
@@ -832,11 +832,18 @@ test('rodar restrito com provedor: a base e a chave dele, e o --model do provedo
   const dir = pasta(t), registro = join(dir, 'reg.jsonl');
   const tools = ['mcp__rodada__eco'];
   await rodar({ ...falsoRestrito(dir, { registro, ambiente: true }), cwd: dir, texto: 'oi', sessao: SESSAO, primeira: true, temSystemdRun: false,
-    restrito: true, tools, settings: configuracaoRestrita(tools), mcpConfig: {}, modelo: 'haiku', provedor: { baseUrl: 'https://opencode.ai/zen/go', modelo: 'deepseek-v4.1-flash', chave: 'oc-x' } });
+    restrito: true, tools, settings: configuracaoRestrita(tools), mcpConfig: {}, modelo: 'haiku', provedor: { baseUrl: 'https://opencode.ai/zen/go', modelo: 'deepseek-v4.1-flash', chave: 'oc-x', janela: 400000 } });
   const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
   assert.equal(reg.ambiente.ANTHROPIC_BASE_URL, 'https://opencode.ai/zen/go'); assert.equal(reg.ambiente.ANTHROPIC_API_KEY, 'oc-x');
+  assert.equal(reg.ambiente.CLAUDE_CODE_MAX_CONTEXT_TOKENS, '400000');
   assert.equal(Object.hasOwn(reg.ambiente, 'CLAUDE_CONFIG_DIR'), false, 'sem configDir, sem a variável');
   assert.equal(reg.args[reg.args.indexOf('--model') + 1], 'deepseek-v4.1-flash');
+});
+
+test('rodar restrito cria a pasta tmp da rodada antes de subir o claude', async (t) => {
+  const dir = pasta(t), tools = ['mcp__rodada__eco'];
+  await rodar({ ...falsoRestrito(dir, {}), cwd: dir, texto: 'oi', sessao: SESSAO, primeira: true, temSystemdRun: false, restrito: true, tools, settings: configuracaoRestrita(tools), mcpConfig: {} });
+  assert.equal(existsSync(join(dir, 'tmp')), true);
 });
 
 test('rodar restrito: vale o tempoMax; esteira junto é recusada', async (t) => {
