@@ -348,7 +348,7 @@ test('evento: Quando acontecer com o gatilho em palavras, o interruptor e as úl
   });
   assert.equal(ordem, true, 'a seção de eventos fica acima da semana');
   assert.equal(await faixa.getAttribute('data-rotina'), 'ev');
-  assert.equal(await faixa.locator('.faixa-hora').textContent(), 'A cada 5 min');
+  assert.equal(await faixa.locator('.faixa-hora').textContent(), 'A cada 15 min');
   assert.equal(await faixa.locator('.faixa-nome').textContent(), 'Review das PRs do repo-travado');
   assert.equal(await faixa.locator('.faixa-dias').textContent(), 'Quando pedirem seu review numa PR de AcmeLabs/repo-travado (sem rascunho e sem bot)');
   assert.equal(await faixa.locator('.faixa-ultima').textContent(), 'Em dia');

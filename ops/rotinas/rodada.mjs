@@ -13,7 +13,7 @@ import { registrarErro } from "../comum/erros.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
 import { ehDono } from "../conexoes/composio-donas.mjs";
 import { registrarAviso } from "../operacao/avisos.mjs";
-import { CONSULTA_MS, FALHAS_PARA_AVISO, LEITURA_MS, MAX_NOVOS_POR_LEITURA, MAX_TENTATIVAS, ORCAMENTO_AGENTE_MS, ORCAMENTO_EVENTOS_MS, TRAVADO_MS } from "./constantes.mjs";
+import { CONSULTA_MS, dentroDoHorarioComercial, FALHAS_PARA_AVISO, LEITURA_MS, MAX_NOVOS_POR_LEITURA, MAX_TENTATIVAS, ORCAMENTO_AGENTE_MS, ORCAMENTO_EVENTOS_MS, TRAVADO_MS } from "./constantes.mjs";
 import { ehDeEvento, executorDe, validarEntrega, validarGatilho } from "./evento.mjs";
 import { filaNoBanco } from "./fila.mjs";
 import { lerFonte, repoDaBusca } from "./fontes.mjs";
@@ -31,7 +31,8 @@ const comTeto = (promessa, ms) => {
 // `ler(cron) → Item[]`; `aoBase(cron, n)` roda quando a leitura da base achou n > 0 itens (a pergunta "tem N esperando").
 // Cada leitura tem teto (`leituraMs`) e a rodada toda tem orçamento (`orcamentoMs`, no molde de rodarDevidos):
 // gasto o orçamento, as rotinas que faltam ficam sem `consultada` e abrem a rodada seguinte.
-export async function consultarFontes({ raiz, agora = Date.now(), fila, ler, enviar, aoBase, leituraMs = LEITURA_MS, orcamentoMs = ORCAMENTO_EVENTOS_MS, relogio = Date.now }) {
+// `horario(agora)`: fora dele nenhuma fonte é consultada (o timer passa o horário comercial; o padrão, nos testes, é sempre).
+export async function consultarFontes({ raiz, agora = Date.now(), fila, ler, enviar, aoBase, leituraMs = LEITURA_MS, orcamentoMs = ORCAMENTO_EVENTOS_MS, relogio = Date.now, horario = () => true }) {
   const consultadas = [], falhas = [];
   let novos = 0;
   if (!moduloLigado("rotinasEvento", raiz)) return { consultadas, novos, falhas };
@@ -46,6 +47,7 @@ export async function consultarFontes({ raiz, agora = Date.now(), fila, ler, env
         if (f?.baseFeita) await fila.gravarFonte(cron.id, { baseFeita: false, falhas: 0, avisada: false });
         continue;
       }
+      if (!horario(agora)) continue;
       const fonte = (await fila.fonte(cron.id)) ?? { consultada: null, falhas: 0, avisada: false, baseFeita: false };
       if (fonte.consultada !== null && agora - fonte.consultada < CONSULTA_MS) continue;
       if (relogio() - inicio >= orcamentoMs) break;
@@ -83,7 +85,7 @@ export async function consultarFontes({ raiz, agora = Date.now(), fila, ler, env
         // Gravado antes de enviar: se o envio quebrar, o aviso não se repete a cada consulta.
         await fila.gravarFonte(cron.id, { falhas: n, avisada: fonte.avisada || avisar });
         if (avisar) {
-          const texto = `A rotina "${cron.nome ?? cron.id}" não consegue ler a fonte desde ${hora(agora - (n - 1) * CONSULTA_MS)}: ${curta(err)}. Tento de novo a cada 5 min.`;
+          const texto = `A rotina "${cron.nome ?? cron.id}" não consegue ler a fonte desde ${hora(agora - (n - 1) * CONSULTA_MS)}: ${curta(err)}. Tento de novo a cada ${Math.round(CONSULTA_MS / 60_000)} min, em horário comercial.`;
           if (enviar) await enviar("dono", texto).catch(() => {});
           else log({ id: cron.id, pessoa: cron.pessoa, erro: "sem canal de entrega" });
           registrarAviso(raiz, { tipo: "alerta", titulo: `Rotina ${cron.nome ?? cron.id}: fonte sem leitura`, texto, agora });
@@ -222,13 +224,13 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
 
 // O passo do timer.
 // Item agente que ficou `rodando` (processo morto) volta à fila no começo da rodada (A3).
-export function rotinasEventoDoTimer(raiz, { enviar, perguntar, rotinas, cadastrada, abrirBanco = bancoPreguicoso({ raiz }), fila = filaNoBanco(abrirBanco), registro = registroNoBanco(abrirBanco), github = criarGitHub() } = {}) {
+export function rotinasEventoDoTimer(raiz, { enviar, perguntar, rotinas, cadastrada, abrirBanco = bancoPreguicoso({ raiz }), fila = filaNoBanco(abrirBanco), registro = registroNoBanco(abrirBanco), github = criarGitHub(), horario = dentroDoHorarioComercial } = {}) {
   return async (agora) => {
     const ler = (cron) => lerFonte({ raiz, pessoa: cron.pessoa, gatilho: cron.gatilho, github, soDoRepo: repoDaBusca(cron) });
     await fila.devolverTravados({ agora, idadeMs: TRAVADO_MS, rotinas: lerCrons(raiz).filter((c) => ehDeEvento(c) && executorDe(c).tipo === "agente").map((c) => c.id) });
     // O "sim" do dono às vezes já chegou: os itens de antes entram na fila antes da consulta e da rodada do agente.
     await liberarAtrasados({ registro, fila, agora });
-    const consulta = await consultarFontes({ raiz, agora, fila, ler, enviar, aoBase: perguntarAtrasados({ raiz, registro, enviar, agora }) });
+    const consulta = await consultarFontes({ raiz, agora, fila, ler, enviar, aoBase: perguntarAtrasados({ raiz, registro, enviar, agora }), horario });
     const agente = perguntar ? await rodarItensDoAgente({ raiz, agora, fila, perguntar, enviar, rotinas, cadastrada, orcamentoMs: ORCAMENTO_AGENTE_MS }) : { rodados: 0, falhas: [] };
     return { consulta, agente };
   };

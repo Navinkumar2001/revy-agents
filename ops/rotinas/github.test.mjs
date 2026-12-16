@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { criarGitHub, tokenDoServidor, TOKEN_GH } from "./github.mjs";
+import { criarGitHub, tokenDoServidor, TOKEN_GH, termosDaConsulta } from "./github.mjs";
 import { MAX_DIFF_BYTES, MAX_ARQUIVO_BYTES } from "./constantes.mjs";
 
 const ok = (stdout) => async () => ({ status: 0, stdout });
@@ -9,7 +9,7 @@ test("busca de prs monta os argumentos sem shell e com -- antes da consulta", as
   let visto;
   const gh = criarGitHub({ executar: async (cmd, args, o) => { visto = [cmd, args, o]; return { status: 0, stdout: "[]" }; } });
   await gh.buscar("prs", "repo:a/b is:open");
-  assert.deepEqual(visto.slice(0, 2), ["gh", ["search", "prs", "--json", "number,title,url,repository,author,isDraft", "--limit", "50", "--", "repo:a/b is:open"]]);
+  assert.deepEqual(visto.slice(0, 2), ["gh", ["search", "prs", "--json", "number,title,url,repository,author,isDraft", "--limit", "50", "--", "repo:a/b", "is:open"]]);
   assert.equal(visto[2].tempo, 30_000);
   assert.equal(visto[2].ambiente.GIT_TERMINAL_PROMPT, "0");
 });
@@ -216,4 +216,10 @@ test("enviarPendente posta o evento pedido só da lista fechada; qualquer outro 
     await gh.enviarPendente("o/r", 7, 12, dado);
     assert.deepEqual(chamadas[0][1], ["api", "-X", "POST", "repos/o/r/pulls/7/reviews/12/events", "-f", `event=${posta}`], String(dado));
   }
+});
+
+test("termosDaConsulta: um termo por argumento; campo com frase entre aspas fica inteiro", () => {
+  assert.deepEqual(termosDaConsulta("repo:AcmeLabs/repo-travado is:open review-requested:@me"), ["repo:AcmeLabs/repo-travado", "is:open", "review-requested:@me"]);
+  assert.deepEqual(termosDaConsulta('repo:a/b  label:"needs review" -author:x'), ["repo:a/b", 'label:"needs review"', "-author:x"]);
+  assert.deepEqual(termosDaConsulta("   "), []);
 });
