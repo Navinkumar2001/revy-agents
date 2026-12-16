@@ -72,7 +72,8 @@ export async function garantirClone({ nome, repo, reposDir, executar, existe = e
   if (card && !slug) throw new Error("repo inválido");
   if (!existe(pasta)) {
     if (!card && (!repo || !PERMITIDO.test(repo))) throw new Error(`repo não permitido: só gacherubini e ${REPO_TRAVADO}`);
-    const r = await executar("gh", ["repo", "clone", slug, pasta]);
+    // Sem o GITHUB_TOKEN do .env (ganharia do login do gh e não alcança a org da Acme): ambiente por allowlist.
+    const r = await executar("gh", ["repo", "clone", slug, pasta], { ambiente: ambienteGit({ GIT_TERMINAL_PROMPT: "0" }) });
     if (r.status !== 0) throw new Error(`não consegui clonar ${slug}`);
   } else if (card) {
     const r = await executar("git", ["-C", pasta, ...TRAVAS_GIT, "config", "--get", "remote.origin.url"], { ambiente: ambienteGit() });

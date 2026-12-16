@@ -263,3 +263,20 @@ test('ehBaseDeRotina: só filho direto de <repos>/.worktrees/rotinas', () => {
   assert.equal(ehBaseDeRotina(repos, join(repos, '.worktrees', 'rotinas', 'r1')), true);
   for (const d of [join(repos, '.worktrees', 'rotinas'), join(repos, '.worktrees', 'rotinas', 'r1', 'x'), join(repos, '.worktrees', 'rotinas', '..', 'r1'), join(repos, 'x'), resolve('/etc'), '', undefined]) assert.equal(ehBaseDeRotina(repos, d), false, String(d));
 });
+
+test('o clone roda sem o GITHUB_TOKEN do .env: o gh usa o login guardado, que alcança a org da Acme', async () => {
+  const antes = { GITHUB_TOKEN: process.env.GITHUB_TOKEN, GH_TOKEN: process.env.GH_TOKEN };
+  process.env.GITHUB_TOKEN = 'token-do-env'; process.env.GH_TOKEN = 'outro-token';
+  try {
+    const opcoes = [];
+    const executar = async (cmd, args, o = {}) => { opcoes.push(o); return { status: 0, stdout: '', stderr: '' }; };
+    await garantirClone({ nome: 'repo-travado', repo: 'AcmeLabs/repo-travado', reposDir: '/r', executar, existe: () => false, repoTravado: true, card: true });
+    const amb = opcoes[0].ambiente;
+    assert.ok(amb, 'o clone passa um ambiente por allowlist');
+    assert.equal(amb.GITHUB_TOKEN, undefined);
+    assert.equal(amb.GH_TOKEN, undefined);
+    assert.equal(amb.GIT_TERMINAL_PROMPT, '0');
+  } finally {
+    for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
