@@ -7,6 +7,7 @@ import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarChegada } from "./chegada.mjs";
 import { PROSPECCAO_PADRAO } from "./config.mjs";
 import { criarDespacho } from "./despacho.mjs";
+import { ENVIO_LIBERADO } from "./envio.mjs";
 import { enfileirar, marcarEnvio } from "./envios.mjs";
 import { lerControle, mudarControle } from "./controle.mjs";
 import { listarAvisos } from "./avisos.mjs";
@@ -95,6 +96,18 @@ test("aprovado à força no banco com a liberação falsa continua ensaio", comB
   assert.equal(c.ctx.mandadas.length, 0);
 });
 
+test("com a constante do código (liberada): interruptor ligado e sem ensaio sai direto, sem pendência; desligado nada sai", comBanco, async (t) => {
+  const c = await montar(t, { ensaio: SEM_ENSAIO, extraDespacho: { liberado: ENVIO_LIBERADO } });
+  await c.abertura();
+  assert.equal(await c.despacho.tique("vendas"), "enviado");
+  assert.equal(c.ctx.mandadas.length, 1);
+  assert.equal((await listarPendencias(c.banco)).length, 0, "sem pendência de envio no sino");
+  const d = await montar(t, { ligado: false, ensaio: SEM_ENSAIO, extraDespacho: { liberado: ENVIO_LIBERADO } });
+  await d.abertura();
+  assert.equal(await d.despacho.tique("vendas"), "ensaio");
+  assert.equal(d.ctx.mandadas.length, 0);
+});
+
 test("liberado, ligado e sem ensaio: sai, registra abordada, conta no teto, marca servidor e não assume o lead", comBanco, async (t) => {
   const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO });
   const { lead, envio } = await c.abertura();
@@ -173,6 +186,22 @@ test("fora do horário fica na fila e sai às 9h de SP", comBanco, async (t) => 
   c.ctx.relogio = ABRE;
   assert.equal(await c.despacho.tique("vendas"), "enviado");
   assert.equal(c.ctx.mandadas.length, 1);
+});
+
+test("o Trabalho do chat: fila parada fora do horário vira um evento só; recusa vira evento com o motivo, sem telefone", comBanco, async (t) => {
+  const c = await montar(t, { liberado: true, ensaio: SEM_ENSAIO, agora: NOITE });
+  await c.abertura(); await c.abertura();
+  assert.equal(await c.despacho.tique("vendas"), "espera");
+  assert.equal(await c.despacho.tique("vendas"), "espera");
+  const parados = (await c.banco.consultar("select dados from prospeccao_eventos where tipo = 'parado'")).rows;
+  assert.deepEqual(parados.map((r) => r.dados), [{ motivo: "horario", ate: new Date(ABRE).toISOString() }]);
+  c.ctx.relogio = ABRE;
+  const lead = await c.novoLead({ telefone: null, chaveTelefone: null });
+  await c.banco.consultar("update prospeccao_envios set estado = 'recusado' where estado = 'na-fila'");
+  await enfileirar(c.banco, { agente: "vendas", canal: "whatsapp", lead, tipo: "abertura", modelo: "abertura", nicho: "marmoraria" });
+  assert.equal(await c.despacho.tique("vendas"), "recusado");
+  const { rows } = await c.banco.consultar("select lead, dados from prospeccao_eventos where tipo = 'recusado'");
+  assert.deepEqual(rows.map((r) => [Number(r.lead), r.dados]), [[lead, { tipo: "abertura", motivo: "lead sem telefone" }]]);
 });
 
 test("imagem fora de prints/ é recusada e nada sai", comBanco, async (t) => {

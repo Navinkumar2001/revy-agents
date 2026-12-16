@@ -18,13 +18,19 @@ const pedir = (envio, l, extra = {}) => liberar({ envio, lead: l, ritmo: RITMO, 
 const el = (tipo, texto = "Oi, tudo bem?", extra = {}) => ({ tipo, texto, ...extra });
 const tudoDesligado = Object.fromEntries(TIPOS_ENVIO.map((t) => [t, false]));
 
-test("ENVIO_LIBERADO é false nesta versão (o PR de liberar muda este teste)", () => assert.equal(ENVIO_LIBERADO, false));
+test("ENVIO_LIBERADO é true: o envio real está liberado no código; o resto das chaves decide", () => assert.equal(ENVIO_LIBERADO, true));
 
 test("com a liberação falsa, todo tipo é ensaio, mesmo com interruptor ligado, ensaio desligado e aprovado", () => {
   for (const tipo of TIPOS_ENVIO) {
     assert.equal(destino({ liberado: false, controle: { envioLigado: true }, ensaio: tudoDesligado, envio: { tipo, aprovado: true }, lead: lead(), agora: AGORA }), "ensaio");
-    // sem passar `liberado`, vale a constante
-    assert.equal(destino({ controle: { envioLigado: true }, ensaio: tudoDesligado, envio: { tipo, aprovado: true }, lead: lead(), agora: AGORA }), "ensaio");
+  }
+});
+
+test("sem passar `liberado` vale a constante: interruptor ligado e ensaio desligado saem; interruptor desligado não", () => {
+  for (const tipo of ["abertura", "resposta", "segunda"]) {
+    assert.equal(destino({ controle: { envioLigado: true }, ensaio: tudoDesligado, envio: { tipo }, lead: lead(), agora: AGORA }), "enviar");
+    assert.equal(destino({ controle: { envioLigado: false }, ensaio: tudoDesligado, envio: { tipo, aprovado: true }, lead: lead(), agora: AGORA }), "ensaio");
+    assert.equal(destino({ controle: { envioLigado: true }, ensaio: { [tipo]: true }, envio: { tipo }, lead: lead(), agora: AGORA }), "ensaio");
   }
 });
 
@@ -46,12 +52,14 @@ test("destino liberado: interruptor, ensaio do tipo e aprovação; importado esp
 test("ligarEnvio sem liberação dá 409 e não muda o controle", () => {
   const controle = { envioLigado: false, envioLigadoEm: null };
   const copia = structuredClone(controle);
-  try { ligarEnvio(controle, { agora: AGORA }); assert.fail("devia lançar"); } catch (e) { assert.equal(e.status, 409); assert.match(e.message, /ainda não foi liberado/); }
+  try { ligarEnvio(controle, { liberado: false, agora: AGORA }); assert.fail("devia lançar"); } catch (e) { assert.equal(e.status, 409); assert.match(e.message, /ainda não foi liberado/); }
   assert.deepEqual(controle, copia);
   const novo = ligarEnvio(controle, { liberado: true, agora: AGORA });
   assert.equal(novo.envioLigado, true);
   assert.equal(novo.envioLigadoEm, AGORA.toISOString());
   assert.equal(controle.envioLigado, false);
+  // Sem passar `liberado`, vale a constante (liberada): liga.
+  assert.equal(ligarEnvio(controle, { agora: AGORA }).envioLigado, true);
 });
 
 test("TEM_LINK pega url, www e domínio", () => {

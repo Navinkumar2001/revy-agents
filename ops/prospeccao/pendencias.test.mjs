@@ -110,11 +110,11 @@ test("aprovar envio com a liberação falsa ou o interruptor desligado: 409 'Env
   const b = await bancoDeTeste(t, { migrado: true });
   const { envio, pendencia } = await envioEmEnsaio(b);
   await mudarControle(b, "vendas", (c) => ({ ...c, envioLigado: true }));
-  // interruptor ligado, mas a constante do código diz não (o caso de hoje)
-  await assert.rejects(decidirPendencia(b, { id: pendencia, decisao: "aprovar", por: "dono" }), { status: 409, message: "Envio desligado." });
-  // liberação verdadeira, mas o interruptor desligado
+  // interruptor ligado, mas a liberação do código falsa
+  await assert.rejects(decidirPendencia(b, { id: pendencia, decisao: "aprovar", por: "dono", liberado: false }), { status: 409, message: "Envio desligado." });
+  // liberação da constante (verdadeira), mas o interruptor desligado
   await mudarControle(b, "vendas", (c) => ({ ...c, envioLigado: false }));
-  await assert.rejects(decidirPendencia(b, { id: pendencia, decisao: "aprovar", por: "dono", liberado: true }), { status: 409, message: "Envio desligado." });
+  await assert.rejects(decidirPendencia(b, { id: pendencia, decisao: "aprovar", por: "dono" }), { status: 409, message: "Envio desligado." });
   assert.equal((await estadoDo(b, envio)).estado, "ensaio");
   assert.equal((await estadoDo(b, envio)).aprovado, false);
   assert.equal((await listarPendencias(b, {})).length, 1, "a pendência segue aberta");

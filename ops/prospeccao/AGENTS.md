@@ -23,6 +23,10 @@ Spec: "Agente de Prospecção" (2026-12-11-agente-prospeccao-design.md), nos spe
   hotlink em images.unsplash.com (com o ixid), o fotógrafo e o perfil, o aviso de download vai uma vez na escolha, e o site do molde
   mostra "Fotos: <nome> no Unsplash" com os utm de `brain_prospeccao`. O print busca essas fotos só como imagem (print-processo.mjs).
 
+- `eventos.mjs` + `trabalho.mjs`: o Trabalho do chat do agente. `registrarEvento` grava em `prospeccao_eventos` o que não tem hora
+  em outra tabela (troca de etapa, por `mudarLead`; recusa e fila parada, pelo despacho). `trabalhoDoAgente` junta isso aos envios,
+  ensaios, mensagens dos leads, buscas e avisos, um bloco por dia de SP, no máximo 300 eventos, com o nome limpo e sem telefone.
+
 ## Invariantes
 
 - **Travas em código.** Etapa, teto, horário, lembrete único, follow-up único e escada são checados aqui, não no prompt.

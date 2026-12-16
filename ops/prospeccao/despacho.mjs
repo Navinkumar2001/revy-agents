@@ -1,6 +1,7 @@
 // O despacho da fila de envio: um tique por agente, um envio por vez. Resposta e `segunda` passam na frente de tudo e não
 // esperam o intervalo; abertura, lembrete e follow-up (os "frios") respeitam travas, horário, teto e intervalo. É o único
-// que chama `sendMessage` (pela sessão). Com `ENVIO_LIBERADO` falso nada sai: o envio vira pendência de ensaio.
+// que chama `sendMessage` (pela sessão). Sai de verdade só com `ENVIO_LIBERADO` e o interruptor do agente ligados e o ensaio do
+// tipo desligado; senão o envio vira pendência de ensaio (o sino).
 // Portado do laço de envio de antigo:servidor.mjs (envio, consulta do número, ack), sobre a sessão do motor.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -15,6 +16,7 @@ import { pastaDaProspeccao } from "./config.mjs";
 import { lerControle, mudarControle } from "./controle.mjs";
 import { chegouNoBanco, respondidaNoBanco } from "./despertador.mjs";
 import { ENVIO_LIBERADO, destino, liberar } from "./envio.mjs";
+import { registrarEvento } from "./eventos.mjs";
 import { cancelarDoLead, marcarEnvio, proximoNaFila } from "./envios.mjs";
 import { esperarDono, falha, registrar } from "./etapas.mjs";
 import { lerLead, mudarLead } from "./leads.mjs";
@@ -117,6 +119,10 @@ export function criarDespacho({
   // ---------- desfechos ----------
   async function recusar(agente, envio, lead, motivo) {
     await banco.consultar("update prospeccao_envios set estado = 'recusado', motivo = $2 where id = $1 and estado in ('na-fila', 'enviando')", [envio.id, motivo.slice(0, 300)]);
+    // O Trabalho do chat mostra a recusa; "ela escreveu de novo" não é falha (a rodada seguinte responde) e fica de fora.
+    if (!motivo.startsWith("ela-escreveu")) {
+      await registrarEvento(banco, { agente, lead: lead?.id ?? null, tipo: "recusado", dados: { tipo: envio.tipo, motivo: motivo.slice(0, 160) } }).catch(() => {});
+    }
     if (FRIOS.includes(envio.tipo) && lead && lead.etapa !== "perdido" && !lead.assumida) {
       await avisar(banco, { agente, lead: lead.id, tipo: "nao-enviado", agora: agoraData() });
     }
@@ -267,7 +273,13 @@ export function criarDespacho({
       }
       return { resultado: await recusar(agente, envio, lead, `${e.code}: ${e.message}`), rapido };
     }
-    if (decisao.espera) return { resultado: await esperar(envio, decisao.ate), rapido };
+    if (decisao.espera) {
+      // Fora do horário ou teto do dia: a fila parou. Um evento por motivo e hora de volta, não um por envio.
+      if (decisao.espera === "horario" || decisao.espera === "teto") {
+        await registrarEvento(banco, { agente, tipo: "parado", dados: { motivo: decisao.espera, ate: decisao.ate.toISOString() }, unico: ["motivo", "ate"] }).catch(() => {});
+      }
+      return { resultado: await esperar(envio, decisao.ate), rapido };
+    }
     const ctx = { lead, sessao, conversa, nicho, listas, texto: t.texto, variacao: t.variacao, esperarMin: decisao.esperarMin };
     const para = destino({ liberado, controle, ensaio: cfg.ensaio, envio: { tipo: envio.tipo, aprovado: envio.aprovado }, lead, agora: agoraData() });
     const resultado = para === "ensaio" ? await ensaiar(agente, envio, ctx) : await enviar(agente, envio, ctx);

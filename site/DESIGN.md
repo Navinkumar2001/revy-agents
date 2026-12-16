@@ -317,3 +317,17 @@ regras `.cv-prop*` em `conversa.css`). O cartão é da família do cartão de sk
   proposta é decidida. O mesmo aviso vai ao Telegram do dono, uma vez por proposta. As mensagens em ensaio viram um item só, e o pop-up
   dele marca uma por uma: "Mandar N" aprova as marcadas e recusa as outras.
 - Tudo da proposta entra por textContent.
+
+### Trabalho da Prospecção no chat
+
+O que o agente de Prospecção fez, no topo do chat dele, logo abaixo da cabeça do agente (`prospeccao-trabalho.mjs`, regras `.tb-*`
+em `prospeccao-trabalho.css`). Da família da peça Passos: painel `--raised`, raio 12px, 13px.
+- **Fechado:** uma linha de 48px: "Trabalho", o resumo de hoje ("Hoje: 23 aberturas, 4 responderam, 1 passou para você") e "Ver".
+- **Aberto:** um bloco por dia, o mais velho em cima e hoje embaixo; dia passado sem nada não aparece. O topo do bloco (gruda ao
+  rolar) leva o nome do dia e o resumo dele; cada linha, a hora em JetBrains Mono 12px e a frase em primeira pessoa ("Mandei a
+  abertura para Clínica X", "Clínica X respondeu: “...”"). O nome do lead é link sublinhado para o card dele no Quadro. A lista rola
+  por dentro (até 360px) e segue o fim enquanto a pessoa não sobe nela. Esc fecha e devolve o foco.
+- **Sinal:** ponto `--warn` quando passou para o dono, `--error` quando não saiu ou falhou, frase apagada na fila parada; o nome do
+  sinal vai escondido para leitor de tela. Sem cor sozinha: a frase diz o que houve.
+- **Ao vivo:** relê a cada 20 s com a aba visível e na volta à aba. Não avisa nada: o que pede o dono segue no sino e no Telegram.
+- Nome do lead e prévia da mensagem dele entram por textContent; telefone não chega à tela.
