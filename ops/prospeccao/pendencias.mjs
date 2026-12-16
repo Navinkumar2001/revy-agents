@@ -1,4 +1,4 @@
-// O que espera o dono no sino. Aprovar nicho ativa o rascunho; aprovar texto grava a versão nova; os outros tipos só mudam de estado.
+// O que espera o dono: `envio` no sino; `texto` e `nicho` no chat do agente (o sino só avisa). Aprovar nicho ativa o rascunho; aprovar texto grava a versão nova; os outros tipos só mudam de estado.
 import { erro } from "../comum/util.mjs";
 import { avisar } from "./avisos.mjs";
 import { lerControle } from "./controle.mjs";
@@ -15,7 +15,34 @@ const ESTADOS = ["aberta", "aprovada", "recusada"];
 const lida = (l) => ({
   id: Number(l.id), agente: l.agente, tipo: l.tipo, estado: l.estado, dados: l.dados, rodada: l.rodada === null ? null : Number(l.rodada),
   criada: l.criada.toISOString(), decidida: l.decidida?.toISOString() ?? null, decididaPor: l.decidida_por,
+  conversa: l.conversa ?? null,
 });
+
+/**
+ * O aviso de uma proposta de texto ou nicho, igual no sino e no Telegram: "Vendas propôs um texto: abertura". O nome do nicho
+ * vem do modelo: vai cortado e só como texto (textContent no painel, `cru` no Telegram).
+ */
+export function avisoDaProposta(tipo, { nomeDoAgente, chave, nome }) {
+  if (tipo === "texto") return `${nomeDoAgente} propôs um texto: ${String(chave ?? "").slice(0, 40)}`;
+  if (tipo === "nicho") return `${nomeDoAgente} propôs um nicho: ${String(nome ?? "").slice(0, 80)}`;
+  throw erro(400, "Só texto e nicho têm aviso de proposta.");
+}
+export const linkDaProposta = (agente) => `/conversa?agente=${encodeURIComponent(agente)}`;
+
+/**
+ * A proposta nova toma o lugar da antiga do mesmo alvo (o "Ajustar" do chat): as abertas de `tipo` cujo `dados.<chave|slug>`
+ * está em `alvos` ficam recusadas pelo sistema. Devolve os dados das recusadas (o nicho apaga o rascunho delas).
+ */
+export async function substituirAbertas(banco, { agente, tipo, alvos }) {
+  if (!["texto", "nicho"].includes(tipo)) throw erro(400, "Só texto e nicho são substituídos.");
+  if (!alvos.length) return [];
+  const { rows } = await banco.consultar(
+    `update prospeccao_pendencias set estado = 'recusada', decidida = now(), decidida_por = 'sistema'
+     where agente = $1 and tipo = $2 and estado = 'aberta' and dados->>$3 = any($4::text[]) returning dados`,
+    [agente, tipo, tipo === "texto" ? "chave" : "slug", alvos],
+  );
+  return rows.map((r) => r.dados);
+}
 
 // Sem `transacao`, o banco já é uma transação aberta (`{ consultar: q }`): roda nela.
 const emTransacao = (banco, fazer) => (banco.transacao ? banco.transacao((q) => fazer({ consultar: q })) : fazer(banco));
@@ -43,7 +70,9 @@ export async function criarPendencia(banco, { agente, tipo, dados, rodada = null
 
 export async function listarPendencias(banco, { estado = "aberta" } = {}) {
   if (!ESTADOS.includes(estado)) throw erro(400, "O estado da pendência é inválido.");
-  const { rows } = await banco.consultar("select * from prospeccao_pendencias where estado = $1 order by id", [estado]);
+  // A conversa sai da rodada que criou a pendência: o chat do agente põe o cartão na conversa certa.
+  const { rows } = await banco.consultar(
+    "select p.*, r.conversa::text as conversa from prospeccao_pendencias p left join prospeccao_rodadas r on r.id = p.rodada where p.estado = $1 order by p.id", [estado]);
   return rows.map(lida);
 }
 

@@ -492,6 +492,45 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .cv-skill-feita{margin:0;font-size:13px;display:flex;align-items:center;gap:8px;color:var(--text)}
 .cv-skill-feita::before{content:"";flex:none;width:9px;height:5px;border:solid var(--ok);border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
 @media(prefers-reduced-motion:reduce){.cv-skill{animation:none}}
+/* Proposta do agente de Prospecção (texto ou nicho): decidida aqui, não no sino. Mesma família do cartão de skill; a versão nova
+   é prosa (Manrope, pre-wrap), com altura limitada e rolagem própria para roteiro longo. Ver "Propostas da Prospecção" no DESIGN.md. */
+.cv-prop{margin-top:14px;max-width:min(72ch,100%);border:1px solid var(--line-forte);background:var(--surface);border-radius:14px;padding:14px 16px;display:grid;gap:10px;animation:entra .28s var(--mola);min-width:0}
+.cv-prop-topo{margin:0;display:flex;align-items:center;gap:8px;font-size:12.5px;line-height:1.4;color:var(--text-muted)}
+.cv-prop-ponto{flex:none;width:8px;height:8px;border-radius:50%;background:var(--warn)}
+.cv-prop-titulo{margin:0;font:650 15px/1.35 Manrope,system-ui,sans-serif;color:var(--ink);overflow-wrap:anywhere}
+.cv-prop-nova,.cv-prop-velho{margin:0;max-height:320px;overflow:auto;padding:12px 14px;border-radius:10px;background:var(--raised);color:var(--text);font:13.5px/1.6 Manrope,system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}
+.cv-prop-velho{margin-top:8px;max-height:220px;background:none;border:1px dashed var(--line-forte);color:var(--text-muted)}
+.cv-prop-nova:focus-visible,.cv-prop-velho:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.cv-prop-atual summary{display:inline-flex;align-items:center;gap:6px;min-height:36px;cursor:pointer;font:650 13px Manrope,system-ui,sans-serif;color:var(--text-muted);list-style:none;border-radius:8px}
+.cv-prop-atual summary::-webkit-details-marker{display:none}
+.cv-prop-atual summary::before{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
+.cv-prop-atual[open] summary::before{transform:rotate(45deg)}
+.cv-prop-atual summary:hover{color:var(--text)}
+.cv-prop-atual summary:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.cv-prop-linhas{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;font-size:13px;line-height:1.55}
+.cv-prop-linhas dt{color:var(--text-muted)}
+.cv-prop-linhas dd{margin:0;color:var(--text);overflow-wrap:anywhere}
+.cv-prop-pe{display:flex;flex-wrap:wrap;gap:8px}
+.cv-prop-pe button,.cv-prop-mini{min-height:40px;border-radius:10px;padding:8px 18px;font:650 13px Manrope,system-ui,sans-serif;cursor:pointer}
+.cv-prop-sim{border:0;background:var(--claro);color:var(--bg)}
+.cv-prop-nao,.cv-prop-mini{border:1px solid var(--line-forte);background:transparent;color:var(--ink)}
+.cv-prop-pe button:disabled{opacity:.5;cursor:progress}
+.cv-prop-pe button:focus-visible,.cv-prop-mini:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.cv-prop-aviso{margin:0;font-size:13px;color:var(--muted)}
+.cv-prop-aviso:empty{display:none}
+.cv-prop.em-ajuste{padding:8px 8px 8px 16px;animation:none}
+.cv-prop-ajuste{margin:0;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--text-muted);min-width:0}
+.cv-prop-ajuste span{overflow-wrap:anywhere}
+.cv-prop-mini{flex:none;padding:6px 14px;min-height:36px}
+.cv-prop.decidida{border:0;background:none;padding:0;gap:0;animation:none}
+.cv-prop-feita{margin:0;font-size:13px;display:flex;align-items:center;gap:8px;color:var(--text);overflow-wrap:anywhere}
+.cv-prop.aprovada .cv-prop-feita::before{content:"";flex:none;width:9px;height:5px;border:solid var(--ok);border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+.cv-prop.recusada .cv-prop-feita{color:var(--text-muted)}
+.cv-props-topo{display:grid;gap:0;padding-bottom:16px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+.cv-props-titulo{margin:4px 0 0;font:650 13px/1.4 Manrope,system-ui,sans-serif;color:var(--text-muted)}
+@media(prefers-reduced-motion:reduce){.cv-prop{animation:none}.cv-prop-atual summary::before{transition:none}}
+@media(max-width:760px){.cv-prop{padding:12px 14px}.cv-prop-pe button{flex:1 1 auto}.cv-prop-nova{max-height:260px}}
+
 @media(prefers-reduced-motion:reduce){.cv-perg{animation:none}}
 
 /* Claude Code: bolinha de estado ao lado do seletor de modelo */

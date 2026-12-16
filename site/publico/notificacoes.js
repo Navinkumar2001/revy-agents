@@ -27,7 +27,8 @@ if (botao) {
   let csrf = '', conhecidas = null, fila = null, multi = false, gaveta, painel, fundo, avisos, caixa, aprovCaixa;
   // Pedidos de aprovação pendentes (ops/aprovacao/aprovacao.mjs) e quantas propostas a fila tem: o número do sino soma os dois.
   let aprovacoes = [], nPropostas = 0;
-  // Pendências do agente de Prospecção (rascunho de nicho, mudança de texto): só existem com o módulo ligado e para o dono.
+  // Pendências do agente de Prospecção: só existem com o módulo ligado e para o dono. `envio` se decide aqui; rascunho de nicho e
+  // mudança de texto, no chat do agente (aqui só o aviso com o link).
   let prospeccao = [], prospAvisos = [], prospCaixa, prospeccaoOff = false; // 404 = módulo desligado: para de perguntar nesta sessão
   // Resultado de rotina, lembrete e alerta (ops/operacao/avisos.mjs): `novos` são os que chegaram depois da última abertura da gaveta.
   let feed = [], novosAvisos = 0, avisosVistos = null, avisosCaixa;
@@ -36,7 +37,9 @@ if (botao) {
     nPropostas = propostas;
     const n = propostas + vivos().length + prospeccao.length + prospAvisos.length + novosAvisos, partes = [];
     if (vivos().length) partes.push(`${vivos().length} ${vivos().length === 1 ? 'pedido de aprovação' : 'pedidos de aprovação'}`);
-    if (prospeccao.length) partes.push(`${prospeccao.length} ${prospeccao.length === 1 ? 'aprovação de Prospecção' : 'aprovações de Prospecção'}`);
+    const propostasProsp = prospeccao.filter(x => x.tipo === 'texto' || x.tipo === 'nicho').length, envios = prospeccao.length - propostasProsp;
+    if (envios) partes.push(`${envios} ${envios === 1 ? 'aprovação de Prospecção' : 'aprovações de Prospecção'}`);
+    if (propostasProsp) partes.push(`${propostasProsp} ${propostasProsp === 1 ? 'proposta de Prospecção' : 'propostas de Prospecção'}`);
     if (prospAvisos.length) partes.push(`${prospAvisos.length} ${prospAvisos.length === 1 ? 'aviso de Prospecção' : 'avisos de Prospecção'}`);
     if (propostas) partes.push(`${propostas} ${propostas === 1 ? 'proposta pendente' : 'propostas pendentes'}`);
     if (novosAvisos) partes.push(`${novosAvisos} ${novosAvisos === 1 ? 'aviso novo' : 'avisos novos'}`);
@@ -111,7 +114,8 @@ if (botao) {
     if (prospCaixa.hidden) return;
     prospCaixa.append(el('h3', 'Prospecção', 'notif-secao'));
     for (const a of prospAvisos) prospCaixa.append(avisoDeProspeccao(a));
-    for (const p of prospeccao.filter(x => x.tipo !== 'envio')) prospCaixa.append(pendenciaDeProspeccao(p));
+    for (const p of prospeccao.filter(x => x.tipo === 'texto' || x.tipo === 'nicho')) prospCaixa.append(avisoDeProposta(p));
+    for (const p of prospeccao.filter(x => !['envio', 'texto', 'nicho'].includes(x.tipo))) prospCaixa.append(pendenciaDeProspeccao(p));
     for (const g of gruposDeEnvio()) prospCaixa.append(grupoDeEnvio(g));
   }
   // Aviso da Prospecção (respondeu, esperando, desconectou...): a frase do servidor, o link do lead e o Visto.
@@ -131,6 +135,14 @@ if (botao) {
     });
     botoes.append(visto, retorno); if (a.link) botoes.prepend(ver);
     caixaAviso.append(el('strong', a.nomeDoAgente), el('span', a.texto), botoes);
+    return caixaAviso;
+  }
+  // Texto e nicho propostos são decididos no chat do agente: aqui só o aviso do servidor e o link. Some quando a pendência é decidida.
+  function avisoDeProposta(p) {
+    const caixaAviso = el('div', undefined, 'notif-aprov notif-aprov-rotina notif-prosp notif-proposta'), botoes = el('div', undefined, 'notif-aprov-botoes');
+    const ver = el('a', 'Decidir no chat', 'notif-prosp-link'); ver.href = p.link || `/conversa?agente=${encodeURIComponent(p.agente)}`;
+    botoes.append(ver);
+    caixaAviso.append(el('strong', p.tipo === 'texto' ? 'Texto para decidir' : 'Nicho para decidir'), el('span', p.aviso || `${p.nomeDoAgente} fez uma proposta.`), botoes);
     return caixaAviso;
   }
   // Os envios em ensaio, por agente e por dia: "8 aberturas em ensaio hoje". Abre a lista com o texto de cada um.

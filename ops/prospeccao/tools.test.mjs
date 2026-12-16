@@ -97,11 +97,60 @@ test("rascunho_nicho: pendência com versao e base do banco, persona só nos dad
   assert.equal((await banco.consultar("select fez from prospeccao_rodadas where id = $1", [r.id])).rows[0].fez, true);
 
   await assert.rejects(ferramentas.executar(contexto, "rascunho_nicho", { ...NICHO, slug: undefined, nome: "Outro", canal: "instagram" }), /só WhatsApp nesta entrega/);
-  await assert.rejects(ferramentas.executar(contexto, "rascunho_nicho", { ...NICHO, nome: "Marmoraria 2", slug: feito.slug }), (e) => e.status === 409);
   for (const molde of ["../fora", "nao-existe", "A B"]) await assert.rejects(ferramentas.executar(contexto, "rascunho_nicho", { ...NICHO, slug: undefined, nome: "Molde ruim", molde }), (e) => e.status === 400, molde);
   await assert.rejects(ferramentas.executar(contexto, "rascunho_nicho", { ...NICHO, slug: undefined, nome: "Torto", entra: ["(a+)+$"] }), (e) => e.status === 400);
   assert.equal((await listarNichos(banco, "vendas")).length, 1);
   assert.equal((await listarPendencias(banco)).length, 1);
+});
+
+test("rascunho_nicho de novo (o Ajustar do chat): a proposta aberta de mesmo nome ou slug sai recusada pelo sistema e o rascunho dela vai junto; nicho ativo continua barrando", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const ferramentas = tools(banco);
+  const primeira = await ferramentas.executar(dono, "rascunho_nicho", { ...NICHO, slug: undefined, nome: "Pet shop", entra: ["pet"] });
+  const segunda = await ferramentas.executar(dono, "rascunho_nicho", { ...NICHO, slug: undefined, nome: "pet  SHOP", entra: ["banho e tosa"] });
+  const { rows } = await banco.consultar("select id, estado, decidida_por from prospeccao_pendencias order by id");
+  assert.deepEqual(rows.map((r) => [Number(r.id), r.estado, r.decidida_por]), [[primeira.pendencia, "recusada", "sistema"], [segunda.pendencia, "aberta", null]]);
+  const nichos = await listarNichos(banco, "vendas");
+  assert.deepEqual(nichos.map((n) => [n.slug, n.estado, n.entra]), [[segunda.slug, "rascunho", ["banho e tosa"]]]);
+  // Pelo slug também troca, mesmo com outro nome.
+  const terceira = await ferramentas.executar(dono, "rascunho_nicho", { ...NICHO, slug: segunda.slug, nome: "Pet shop e banho" });
+  assert.equal((await listarPendencias(banco)).map((p) => p.id).join(), String(terceira.pendencia));
+  // Ativo não é proposta aberta: o mesmo slug segue 409.
+  await salvarNicho(banco, { agente: "vendas", nicho: NICHO, estado: "ativo" });
+  await assert.rejects(ferramentas.executar(dono, "rascunho_nicho", { ...NICHO, nome: "Marmoraria 2" }), (e) => e.status === 409);
+});
+
+test("rascunho_texto de novo na mesma chave troca a proposta aberta; outra chave não mexe", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const f = tools(banco);
+  const a = await f.executar(dono, "rascunho_texto", { chave: "abertura", texto: "um" });
+  const l = await f.executar(dono, "rascunho_texto", { chave: "lembrete", texto: "oi" });
+  const b = await f.executar(dono, "rascunho_texto", { chave: "abertura", texto: "um, ajustado" });
+  assert.deepEqual((await listarPendencias(banco)).map((p) => [p.id, p.dados.texto]), [[l.pendencia, "oi"], [b.pendencia, "um, ajustado"]]);
+  assert.deepEqual((await listarPendencias(banco, { estado: "recusada" })).map((p) => [p.id, p.decididaPor]), [[a.pendencia, "sistema"]]);
+});
+
+test("proposta de texto e de nicho avisa o dono no Telegram uma vez, com o link do chat do agente; sem dono, nada; falha não desfaz", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = mkdtempSync(join(tmpdir(), "aviso-proposta-"));
+  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  mkdirSync(dirname(arquivoAgentes(raiz)), { recursive: true });
+  writeFileSync(arquivoAgentes(raiz), JSON.stringify({ agentes: { vendas: { nome: "Vendas", personagem: "prospeccao", faz: "", instrucoes: "", contas: [], prospeccao: {} } } }));
+  const enviados = [];
+  const f = tools(banco, { raiz, donoDe: () => "ana", base: "https://painel.test", telegram: async (a) => { enviados.push(a); } });
+  await f.executar(dono, "rascunho_texto", { chave: "abertura", texto: "<b>oi</b>" });
+  await f.executar(dono, "rascunho_nicho", { ...NICHO, slug: undefined, nome: "Pet shop" });
+  assert.deepEqual(enviados, [
+    { agente: "vendas", dono: "ana", texto: "Vendas propôs um texto: abertura", link: "https://painel.test/conversa?agente=vendas" },
+    { agente: "vendas", dono: "ana", texto: "Vendas propôs um nicho: Pet shop", link: "https://painel.test/conversa?agente=vendas" },
+  ]);
+  const sem = tools(banco, { raiz, donoDe: () => null, telegram: async (a) => { enviados.push(a); } });
+  await sem.executar(dono, "rascunho_texto", { chave: "lembrete", texto: "x" });
+  const falha = tools(banco, { raiz, donoDe: () => "ana", telegram: async () => { throw new Error("fora"); } });
+  const r = await falha.executar(dono, "rascunho_texto", { chave: "roteiro", texto: "y" });
+  assert.equal(enviados.length, 2);
+  assert.ok(r.pendencia);
+  assert.match(r.aviso, /chat/);
 });
 
 test("rascunho_texto: a base vem do banco, não do argumento", comBanco, async (t) => {

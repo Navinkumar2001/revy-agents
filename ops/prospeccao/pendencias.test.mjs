@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { lerNicho, salvarNicho } from "./nichos.mjs";
-import { criarPendencia, decidirPendencia, listarPendencias } from "./pendencias.mjs";
+import { avisoDaProposta, criarPendencia, decidirPendencia, listarPendencias, substituirAbertas } from "./pendencias.mjs";
 import { lerTexto, novaVersao } from "./textos.mjs";
 
 const nicho = { slug: "pet", nome: "Pet shop", canal: "whatsapp", buscas: ["pet shop"], cidades: [], entra: ["pet"], corta: [], link: null };
@@ -134,4 +134,32 @@ test("aprovar envio com tudo ligado volta à fila aprovado; recusar vira recusad
   await mudarControle(b, "vendas", (x) => ({ ...x, envioLigado: false }));
   assert.deepEqual(await decidirPendencia(b, { id: c.pendencia, decisao: "recusar", por: "dono" }), { estado: "recusada" });
   assert.deepEqual(await estadoDo(b, c.envio), { estado: "recusado", motivo: "recusado pelo dono", aprovado: false });
+});
+
+test("listar traz a conversa da rodada que criou a pendência (null sem rodada)", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  const conversa = "0b7f3c1a-9e2d-4f5a-8b6c-abcdefabcdef";
+  const { rows: [r] } = await b.consultar("insert into prospeccao_rodadas (agente, tipo, estado, conversa) values ('vendas', 'pedido', 'pronta', $1) returning id", [conversa]);
+  await criarPendencia(b, { agente: "vendas", tipo: "texto", dados: { chave: "abertura", texto: "a" }, rodada: Number(r.id) });
+  await criarPendencia(b, { agente: "vendas", tipo: "texto", dados: { chave: "lembrete", texto: "b" } });
+  assert.deepEqual((await listarPendencias(b)).map((p) => [p.rodada, p.conversa]), [[Number(r.id), conversa], [null, null]]);
+});
+
+test("substituirAbertas recusa só as abertas do mesmo alvo, tipo e agente", { skip: semBanco }, async (t) => {
+  const b = await bancoDeTeste(t, { migrado: true });
+  const a = await criarPendencia(b, { agente: "vendas", tipo: "texto", dados: { chave: "abertura", texto: "a" } });
+  await criarPendencia(b, { agente: "vendas", tipo: "texto", dados: { chave: "lembrete", texto: "b" } });
+  await criarPendencia(b, { agente: "outro", tipo: "texto", dados: { chave: "abertura", texto: "c" } });
+  assert.deepEqual(await substituirAbertas(b, { agente: "vendas", tipo: "nicho", alvos: ["abertura"] }), []);
+  const feitas = await substituirAbertas(b, { agente: "vendas", tipo: "texto", alvos: ["abertura"] });
+  assert.deepEqual(feitas.map((d) => d.texto), ["a"]);
+  assert.deepEqual((await listarPendencias(b)).map((p) => [p.agente, p.dados.chave]), [["vendas", "lembrete"], ["outro", "abertura"]]);
+  assert.equal((await listarPendencias(b, { estado: "recusada" }))[0].id, a);
+  await assert.rejects(substituirAbertas(b, { agente: "vendas", tipo: "envio", alvos: ["x"] }), { status: 400 });
+});
+
+test("avisoDaProposta: a mesma frase do sino e do Telegram, com o nome cortado", () => {
+  assert.equal(avisoDaProposta("texto", { nomeDoAgente: "Vendas", chave: "abertura" }), "Vendas propôs um texto: abertura");
+  assert.equal(avisoDaProposta("nicho", { nomeDoAgente: "Vendas", nome: "x".repeat(200) }).length, "Vendas propôs um nicho: ".length + 80);
+  assert.throws(() => avisoDaProposta("envio", { nomeDoAgente: "Vendas" }), { status: 400 });
 });

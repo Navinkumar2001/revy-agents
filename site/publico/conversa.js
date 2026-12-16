@@ -14,6 +14,7 @@ import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
 import { BOLINHA, bolinhaDoCard, linhaDeBarreira, comentarioHtml, esperaDoCard, faseViva, linhaDeGasto, linhasDeAndamento, nivelDoCard, passosDoCard, situacaoDoCard, nivelHtml, opcoesDeNivelHtml, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 import { montarPassos } from './passos-trilho.mjs';
+import { cartaoDaProposta, separarPropostas } from './prospeccao-proposta.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -2237,6 +2238,7 @@ function acrescentar(novas) {
 }
 // Trocou de conversa (abrir, retomar, nova): zera o card e vê se a nova é de card.
 function trocouConversa() {
+  pintarPropostas({ trocou: true });
   cardAtual = null; assinaturaCard = ''; atualizadoDoCard = null; arquivoAberto = null; pedindoMudanca = false; respondida = null; desarmarParar();
   clearInterval(relogioCard); relogioCard = null;
   pintarEsteira();
@@ -2450,8 +2452,49 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   atuais.push(mensagem);
   if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
   emCurso.delete(id); persistir(); pintarContexto();
-  anexarAprovacoes(fala, extra.aprovacoes); rolar(); pintarGasto(); agendarSkills();
+  anexarAprovacoes(fala, extra.aprovacoes); rolar(); pintarGasto(); agendarSkills(); pintarPropostas();
   if (pedindo) chamarAtencao(pedindo);
+}
+// ---- propostas do agente de Prospecção (texto e nicho), decididas aqui no chat; o sino só avisa ----
+// As da conversa aberta vão depois da última resposta; as de outra conversa, de rotina ou sem rodada, num bloco no topo. Relidas ao
+// abrir, ao trocar de conversa e depois de cada resposta. Só o dono abre o chat do agente; a rota também só responde a ele.
+let propostasPedido = 0;
+const propostasEmAjuste = new Set();
+async function pintarPropostas({ trocou = false } = {}) {
+  const raiz = $('conversa');
+  if (trocou) raiz.querySelectorAll('.cv-prop, .cv-props-topo').forEach(n => n.remove());
+  if (agenteFixo?.tipo !== 'prospeccao' || agenteApagado) return;
+  const pedido = ++propostasPedido, id = conversa;
+  let pendencias;
+  try {
+    const r = await fetch('/api/prospeccao/pendencias', { cache: 'no-store' });
+    if (!r.ok) return;
+    pendencias = (await r.json()).pendencias ?? [];
+  } catch { return; }
+  if (pedido !== propostasPedido || id !== conversa) return;
+  const { daConversa, outras } = separarPropostas(pendencias, { agente: agenteId, conversa: id });
+  raiz.querySelectorAll('.cv-prop:not(.decidida), .cv-props-topo').forEach(n => n.remove());
+  const abertos = new Set(pendencias.map(p => p.id));
+  for (const x of propostasEmAjuste) if (!abertos.has(x)) propostasEmAjuste.delete(x);
+  const cartao = p => cartaoDaProposta(p, {
+    emAjuste: propostasEmAjuste.has(p.id),
+    decidir: async decisao => { const r = await pedir('/api/prospeccao/pendencias/decidir', { id: p.id, decisao }); propostasEmAjuste.delete(p.id); return r; },
+    ajustar: q => {
+      propostasEmAjuste.add(q.id);
+      const campo = $('pedido');
+      if (!campo.value.trim()) campo.value = q.tipo === 'texto' ? `Ajuste no texto ${q.texto?.chave ?? ''}: ` : `Ajuste no nicho ${q.nicho?.nome ?? ''}: `;
+      ajustar(); controles(); campo.focus(); campo.setSelectionRange(campo.value.length, campo.value.length);
+    },
+    aoReabrir: q => propostasEmAjuste.delete(q.id),
+  });
+  if (outras.length) {
+    const bloco = elemento('section', undefined, 'cv-props-topo'); bloco.setAttribute('aria-label', 'Propostas esperando você');
+    bloco.append(elemento('h2', outras.length === 1 ? 'Uma proposta espera você' : `${outras.length} propostas esperam você`, 'cv-props-titulo'), ...outras.map(cartao));
+    $('criar').after(bloco);
+  }
+  const pendente = emCurso.get(id)?.pendente;
+  for (const p of daConversa) { const c = cartao(p); if (pendente?.isConnected && pendente.parentNode === raiz) raiz.insertBefore(c, pendente); else raiz.append(c); }
+  if (daConversa.length) rolar();
 }
 
 // ---- fila ----

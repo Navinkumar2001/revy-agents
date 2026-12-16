@@ -13,7 +13,7 @@ const COMUM = new Set(['diff.mjs', 'fila-modelo.mjs']);
 const TIPOS = { '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml' };
 
 // `multipessoa` é um booleano ou uma função lida a cada pedido (o servidor real lê o predicado a cada pedido).
-async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = false, aprovacoes = [], decididos = [] } = {}) {
+async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = false, aprovacoes = [], decididos = [], prospeccao = null } = {}) {
   const multi = () => typeof multipessoa === 'function' ? multipessoa() : multipessoa;
   const servidor = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://local'), caminho = url.pathname;
@@ -38,6 +38,14 @@ async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = fa
     }
     if (caminho === '/api/aprovacoes/pendentes') return json(res, { aprovacoes });
     if (caminho === '/api/fila/colheita') return json(res, { texto: Array.from({ length: 35 }, (_, i) => `${i + 1}. Item longo da colheita semanal`).join('\n') });
+    // Prospecção só quando o teste a liga; sem ela, 404 como o módulo desligado.
+    if (prospeccao && caminho === '/api/prospeccao/pendencias') return json(res, { pendencias: prospeccao });
+    if (prospeccao && caminho === '/api/prospeccao/avisos') return json(res, { avisos: [] });
+    if (prospeccao && caminho === '/api/prospeccao/pendencias/decidir') {
+      let dados = ''; for await (const pedaco of req) dados += pedaco;
+      const corpo = JSON.parse(dados); decididos.push(corpo); const i = prospeccao.findIndex(x => x.id === corpo.id); if (i >= 0) prospeccao.splice(i, 1);
+      return json(res, { estado: corpo.decisao === 'aprovar' ? 'aprovada' : 'recusada' });
+    }
     if (caminho.startsWith('/api/push/')) return json(res, {});
     const relativo = normalize(caminho.slice(1));
     if (!relativo || relativo.startsWith('..')) { res.statusCode = 404; return res.end(); }
@@ -411,4 +419,37 @@ test('pedido de review no sino: Aprovar e Pedir mudanças decidem aceitar com o 
   await p2.click('#notif-botao');
   await p2.locator('.notif-aprov').waitFor();
   assert.deepEqual(await p2.locator('.notif-aprov-botoes button').allTextContents(), ['Aceitar', 'Recusar']);
+});
+
+test('Prospecção no sino: texto e nicho viram aviso sem botões com link para o chat do agente; envio segue com Aprovar e Recusar; decidido some na releitura', { skip: !CHROME, timeout: 60000 }, async t => {
+  const prospeccao = [
+    { id: 1, agente: 'vendas', nomeDoAgente: 'Vendas', tipo: 'texto', criada: new Date().toISOString(), texto: { chave: 'abertura', atual: 'Oi', nova: '<b>Oi</b>' }, aviso: 'Vendas propôs um texto: abertura', link: '/conversa?agente=vendas' },
+    { id: 2, agente: 'vendas', nomeDoAgente: 'Vendas', tipo: 'nicho', criada: new Date().toISOString(), nicho: { nome: 'Pet shop' }, aviso: 'Vendas propôs um nicho: <img src=x onerror=alert(1)>', link: '/conversa?agente=vendas' },
+    { id: 3, agente: 'vendas', nomeDoAgente: 'Vendas', tipo: 'envio', criada: new Date().toISOString(), envio: { tipo: 'abertura', texto: 'Oi, tudo bem?', comImagem: false, lead: 9, nomeExibicao: 'Loja' } },
+  ];
+  const decididos = [];
+  const p = await pagina(t, { prospeccao, decididos });
+  await p.setViewportSize({ width: 1440, height: 900 });
+  // 3 da Prospecção + o aviso de rotina do servidor falso.
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '4');
+  assert.match(await p.locator('#notif-botao').getAttribute('aria-label'), /1 aprovação de Prospecção e 2 propostas de Prospecção/);
+  await p.click('#notif-botao');
+  const avisos = p.locator('.notif-proposta');
+  await avisos.first().waitFor();
+  assert.deepEqual(await avisos.locator('span').allTextContents(), ['Vendas propôs um texto: abertura', 'Vendas propôs um nicho: <img src=x onerror=alert(1)>']);
+  assert.equal(await p.locator('.notif-proposta img').count(), 0, 'o aviso entra como texto');
+  assert.equal(await avisos.locator('button').count(), 0, 'sem Aprovar nem Recusar no aviso');
+  assert.deepEqual(await avisos.getByRole('link', { name: 'Decidir no chat' }).evaluateAll(as => as.map(a => a.getAttribute('href'))), ['/conversa?agente=vendas', '/conversa?agente=vendas']);
+  assert.equal(await p.getByText('mudança de texto').count(), 0);
+  if (FOTOS) await p.screenshot({ path: FOTOS + '/sino-proposta.png' });
+  // O envio continua decidido no sino.
+  await p.locator('.notif-envios summary').click();
+  const envio = p.locator('.notif-envios .notif-prosp');
+  assert.ok(await envio.getByRole('button', { name: 'Aprovar' }).isVisible());
+  assert.ok(await envio.getByRole('button', { name: 'Recusar' }).isVisible());
+  // Decidido no chat (outra aba): some na releitura seguinte, e o número cai.
+  prospeccao.splice(0, 2);
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await p.waitForFunction(() => document.querySelectorAll('.notif-proposta').length === 0);
+  assert.deepEqual(decididos, []);
 });

@@ -289,7 +289,7 @@ export function criarBuscas({
       if (!idValido(agente)) throw erro(400, "Agente inválido.");
       const nicho = await lerNicho(banco, agente, slug);
       if (!nicho) throw erro(404, "Nicho não encontrado.");
-      if (nicho.estado === "rascunho") throw erro(409, "Esse nicho ainda é um rascunho: aprove no sino antes de buscar.");
+      if (nicho.estado === "rascunho") throw erro(409, "Esse nicho ainda é um rascunho: aprove no chat do agente antes de buscar.");
       if (nicho.estado !== "ativo") throw erro(409, "Esse nicho está pausado.");
       const listas = await lerListas(banco, agente);
       const cidades = cidadesDaBusca(nicho, listas, cidade);
