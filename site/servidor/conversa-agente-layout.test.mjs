@@ -20,6 +20,9 @@ const sem = { skip: !CHROME, timeout: 60_000 };
 const T = Date.parse('2026-12-10T15:00:00Z');
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const msg = (texto) => [{ role: 'user', texto }, { role: 'assistant', texto: `re: ${texto}` }];
+// Só entra com o módulo guardarSkill ligado (os outros testes contam as conversas da Revy).
+const CONVERSA_DA_SKILL =
+  { id: ID(10), titulo: 'Guardar uma skill', agente: undefined, mensagens: [{ role: 'user', texto: 'guarde isso', quando: T }, { role: 'assistant', texto: 'Montei a skill', quando: T + 1000 }, { role: 'user', texto: 'obrigado', quando: T + 60_000 }, { role: 'assistant', texto: 'De nada', quando: T + 61_000 }] };
 const BANCO = [
   { id: ID(1), titulo: 'Conversa da Revy', agente: undefined, mensagens: msg('revy') },
   { id: ID(2), titulo: 'Conversa antiga', agente: null, mensagens: msg('antiga') },
@@ -33,10 +36,10 @@ const BANCO = [
 ];
 
 // `contas`: liga as contas do Claude (pessoal, a padrão, e trabalho), como na VPS.
-async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, banco, design, contas = false } = {}) {
+async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], desenvolvedor = true, banco, design, contas = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'conversa-agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
-  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { ...(comVoz && { voz: true }), ...(desenvolvedor && { desenvolvedor: true }), ...(contas && { contasClaude: true }) } }));
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { ...(comVoz && { voz: true }), ...(desenvolvedor && { desenvolvedor: true }), ...(contas && { contasClaude: true }), ...(guardarSkill && { guardarSkill: true }) } }));
   if (contas) await writeFile(join(raiz, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'pessoal', contas: [{ nome: 'pessoal' }, { nome: 'trabalho' }] }));
   const base = { personagem: 'financas', instrucoes: '', contas: [] };
   await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
@@ -57,8 +60,8 @@ async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, 
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => andamento, falhas: () => [], cancelar: () => true,
     enviar: async (a) => { envios.push(a); if (segurar) await segurar(); return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null }; } };
   const ocultadas = []; // o que chegou ao servidor em /api/conversas/ocultar (o keepalive da saída o Playwright não vê)
-  const conversas = { ocultar: async (d, ids) => { ocultadas.push(ids); return { ocultas: ids.length }; }, donaDe: async () => 'ana', daPessoa: async (id) => { const g = BANCO.find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
-    listar: async (q, o = {}) => BANCO.filter((c) => (c.agente ?? null) === (o.agente && o.agente !== 'revy' ? o.agente : null)).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
+  const conversas = { ocultar: async (d, ids) => { ocultadas.push(ids); return { ocultas: ids.length }; }, donaDe: async () => 'ana', daPessoa: async (id) => { const g = [...BANCO, CONVERSA_DA_SKILL].find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
+    listar: async (q, o = {}) => [...BANCO, ...(guardarSkill ? [CONVERSA_DA_SKILL] : [])].filter((c) => (c.agente ?? null) === (o.agente && o.agente !== 'revy' ? o.agente : null)).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
   const aprovacoes = registroEmMemoria();
   const pedido = (sessao) => ({ agente: 'ana--financas', chave: 'agent:ana--financas:main', sessao, toolName: 'composio__GMAIL_SEND_EMAIL', params: { recipient_email: 'joao@x.com', subject: 'Oi', body: 'oi' } });
   await conferir(aprovacoes, pedido(ID(3)), T); await conferir(aprovacoes, pedido(ID(1)), T);
@@ -70,8 +73,8 @@ async function subir(t, { comVoz = false, andamento = [], desenvolvedor = true, 
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, caminho, { largura = 1440, altura = 900, comVoz = false, andamento, preparar, desenvolvedor, banco, design, contas, movimento = false } = {}) {
-  const srv = await subir(t, { comVoz, andamento, desenvolvedor, banco, design, contas });
+async function abrir(t, caminho, { guardarSkill = false, largura = 1440, altura = 900, comVoz = false, andamento, preparar, desenvolvedor, banco, design, contas, movimento = false } = {}) {
+  const srv = await subir(t, { guardarSkill, comVoz, andamento, desenvolvedor, banco, design, contas });
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
@@ -2337,4 +2340,76 @@ test('agente: responder por opção não pisca nem tira as falas do lugar', { ..
   rolagemFirme(quadros);
   assert.equal(await r.p.locator('.cv-perg-opcao.escolhida .cv-perg-txt').innerText(), 'Azul');
   assert.deepEqual(r.erros, []);
+});
+
+// ---- cartão da skill proposta na conversa (módulo guardarSkill) ----
+const SKILL_MD = '---\nname: ata-de-reuniao\ndescription: Monta a ata\n---\n# Ata\n<img src=x onerror="window.__xss=1">\n1. Liste os presentes.';
+const proposta = (extra = {}) => ({ id: 'sk1', nome: 'ata-de-reuniao', quando: 'Ao fechar uma reunião <b>longa</b>', conteudo: SKILL_MD, estado: 'pendente', criado: T + 500, podeAprovar: true, ...extra });
+const comSkills = (skills) => async (p) => {
+  await p.route('**/api/fila/skills?*', (rota) => rota.fulfill({ json: { skills } }));
+  await p.route('**/api/fila/aprovar', (rota) => rota.fulfill({ json: { ok: true } }));
+};
+
+test('skill proposta: cartão depois da fala do agente, conteúdo só como texto, Aprovar guarda e Ajustar escreve na caixa sem enviar', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(10)}`, { guardarSkill: true, preparar: comSkills([proposta()]) });
+  const cartao = r.p.locator('section.cv-skill');
+  await cartao.waitFor();
+  assert.match(await cartao.innerText(), /ata-de-reuniao/);
+  assert.match(await cartao.innerText(), /Quando usar/);
+  assert.equal(await cartao.locator('.cv-skill-quando').textContent(), 'Ao fechar uma reunião <b>longa</b>');
+  assert.equal(await cartao.locator('pre').textContent(), SKILL_MD);
+  assert.equal(await cartao.locator('b, img').count(), 0);
+  assert.equal(await r.p.evaluate(() => window.__xss), undefined);
+  // Fica logo depois da fala "Montei a skill" (e antes da pergunta seguinte).
+  const ordem = await r.p.locator('#conversa > .cv-msg, #conversa > .cv-skill').evaluateAll((els) => els.map((e) => (e.classList.contains('cv-skill') ? 'skill' : e.textContent.trim().slice(0, 5))));
+  assert.deepEqual(ordem.slice(0, 4), ['guard', 'Monte', 'skill', 'obrig']);
+  await foto(r.p, 'cartao-skill.png');
+  // Ajustar: texto na caixa, foco nela, nada enviado.
+  await cartao.getByRole('button', { name: 'Ajustar' }).click();
+  assert.equal(await r.p.locator('#pedido').inputValue(), 'Ajuste na skill ata-de-reuniao: ');
+  assert.equal(await r.p.evaluate(() => document.activeElement?.id), 'pedido');
+  assert.equal(r.posts.filter((x) => x.url === '/api/agente/mensagem').length, 0);
+  // Aprovar: chama a rota da fila e o cartão vira o aviso curto.
+  await cartao.getByRole('button', { name: 'Aprovar' }).click();
+  await r.p.getByText('Skill guardada · vale para todos os agentes').waitFor();
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/fila/aprovar').corpo, { id: 'sk1' });
+  assert.equal(await r.p.locator('section.cv-skill button').count(), 0);
+});
+
+test('skill proposta: um focus da aba sem mudança não recria o cartão e o foco em Aprovar fica', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(10)}`, { guardarSkill: true, preparar: comSkills([proposta()]) });
+  const cartao = r.p.locator('section.cv-skill');
+  await cartao.waitFor();
+  await cartao.getByRole('button', { name: 'Aprovar' }).focus();
+  const antes = r.gets.filter((g) => g.startsWith('/api/fila/skills')).length;
+  await r.p.evaluate(() => { window.__cartao = document.querySelector('section.cv-skill'); window.dispatchEvent(new Event('focus')); });
+  await r.p.waitForFunction((n) => performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/fila/skills')).length > n - 1, antes);
+  await r.p.waitForTimeout(300);
+  assert.equal(await r.p.evaluate(() => window.__cartao === document.querySelector('section.cv-skill')), true, 'o cartão foi recriado');
+  assert.equal(await r.p.evaluate(() => document.activeElement?.textContent), 'Aprovar');
+});
+
+test('skill proposta: colaborador sem Aprovar; estados finais sem botões', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(10)}`, { guardarSkill: true, preparar: comSkills([
+    proposta({ id: 'a', podeAprovar: false }),
+    proposta({ id: 'b', nome: 'b-skill', estado: 'recusada', podeAprovar: false }),
+    proposta({ id: 'c', nome: 'c-skill', estado: 'expirada', podeAprovar: false }),
+    proposta({ id: 'd', nome: 'd-skill', estado: 'substituida', podeAprovar: false }),
+  ]) });
+  await r.p.locator('section.cv-skill').nth(3).waitFor();
+  const [a, b, c, d] = await r.p.locator('section.cv-skill').allInnerTexts();
+  assert.match(a, /Enviada ao dono para aprovar\./);
+  assert.equal(await r.p.locator('section.cv-skill').nth(0).getByRole('button', { name: 'Aprovar' }).count(), 0);
+  assert.match(b, /Não guardada/); assert.match(c, /Venceu sem resposta/); assert.match(d, /Trocada por uma versão nova/);
+  assert.equal(await r.p.locator('section.cv-skill').nth(1).locator('button').count(), 0);
+  assert.equal(await r.p.locator('section.cv-skill').nth(3).locator('button').count(), 0);
+});
+
+test('skill proposta: módulo desligado não pede nada e a frase de criar skill fica a antiga', sem, async (t) => {
+  const r = await abrir(t, '/conversa?criar=skill');
+  assert.match(await r.p.locator('#criar-passo').innerText(), /chega nas notificações \(sino\)/);
+  assert.equal(r.gets.some((g) => g.startsWith('/api/fila/skills')), false);
+  assert.equal(await r.p.locator('section.cv-skill').count(), 0);
+  const l = await abrir(t, '/conversa?criar=skill', { guardarSkill: true, preparar: comSkills([]) });
+  assert.match(await l.p.locator('#criar-passo').innerText(), /mostra aqui na conversa para você aprovar\./);
 });

@@ -209,7 +209,7 @@ function abrirCriacao(tipo) {
   criando = tipo;
   $('criar-titulo').textContent = tipo === 'skill' ? 'Nova skill' : 'Nova rotina';
   $('criar-passo').textContent = tipo === 'skill'
-    ? 'Agora explique ao agente, na conversa abaixo, quando a skill deve ser usada e como ela funciona. Ele monta a proposta e ela chega nas notificações (sino) do painel para você aprovar.'
+    ? (skillsLigado ? 'Agora explique ao agente, na conversa abaixo, quando a skill deve ser usada e como ela funciona. Ele monta a proposta e mostra aqui na conversa para você aprovar.' : 'Agora explique ao agente, na conversa abaixo, quando a skill deve ser usada e como ela funciona. Ele monta a proposta e ela chega nas notificações (sino) do painel para você aprovar.')
     : 'Agora explique ao agente, na conversa abaixo, o que a rotina deve fazer. Ele monta a proposta e ela chega nas notificações (sino) do painel para você aprovar.';
   $('campo-hora').hidden = $('campo-dias').hidden = tipo === 'skill';
   $('criar-nome').maxLength = tipo === 'skill' ? 64 : 60;
@@ -979,6 +979,64 @@ async function decidirRotina(card, acao) {
     pintarRotina(card, acao === 'criar' ? 'criada' : 'nao-criada', { nome: card._nome });
   } catch (e) { aviso.textContent = e.message; botoes.forEach(b => { b.disabled = false; }); agendarRotinas(); }
 }
+// Skill proposta na conversa (módulo guardarSkill): o servidor já a pôs na fila (o sino mostra a mesma); aqui ela vira cartão
+// depois da fala do agente que a trouxe, com Aprovar e Ajustar. Nome, quando e conteúdo entram só por textContent. O módulo
+// desligado (campo do /api/agente) não pede nada e a tela fica como era.
+let skillsLigado = false, skillsAgendadas = false;
+const ENCERRADA_SKILL = { recusada: 'Não guardada', expirada: 'Venceu sem resposta', substituida: 'Trocada por uma versão nova' };
+function cartaoDeSkill(s) {
+  const card = elemento('section', undefined, 'cv-skill'); card.dataset.id = s.id; card.dataset.estado = s.estado; card.setAttribute('aria-label', 'Proposta de skill');
+  if (s.estado === 'aprovada') { card.classList.add('encerrada'); card.append(elemento('p', 'Skill guardada · vale para todos os agentes', 'cv-skill-feita')); return card; }
+  if (ENCERRADA_SKILL[s.estado]) { card.classList.add('encerrada'); card.append(elemento('p', `${ENCERRADA_SKILL[s.estado]} · ${s.nome}`, 'cv-skill-nota')); return card; }
+  const quando = elemento('p', undefined, 'cv-skill-linha');
+  quando.append(elemento('span', 'Quando usar', 'cv-skill-rotulo'), elemento('span', s.quando, 'cv-skill-quando'));
+  const pre = elemento('pre', undefined, 'cv-skill-md'); pre.textContent = s.conteudo; pre.tabIndex = 0;
+  card.append(elemento('div', 'Proposta de skill', 'cv-skill-topo'), elemento('div', s.nome, 'cv-skill-nome'), quando, pre);
+  if (s.estado !== 'pendente') return card;
+  if (!s.podeAprovar) { card.append(elemento('p', 'Enviada ao dono para aprovar.', 'cv-skill-dica')); return card; }
+  const pe = elemento('div', undefined, 'cv-skill-pe'), aprovar = elemento('button', 'Aprovar', 'cv-skill-sim'), ajustar = elemento('button', 'Ajustar', 'cv-skill-nao');
+  for (const b of [aprovar, ajustar]) b.type = 'button';
+  const aviso = elemento('p', undefined, 'cv-skill-aviso'); aviso.setAttribute('role', 'status');
+  aprovar.addEventListener('click', () => aprovarSkill(card, s));
+  ajustar.addEventListener('click', () => { $('pedido').value = `Ajuste na skill ${s.nome}: `; controles(); $('pedido').focus(); $('pedido').setSelectionRange($('pedido').value.length, $('pedido').value.length); });
+  pe.append(aprovar, ajustar); card.append(pe, aviso);
+  return card;
+}
+async function aprovarSkill(card, s) {
+  const botoes = [...card.querySelectorAll('button')], aviso = card.querySelector('.cv-skill-aviso');
+  botoes.forEach(b => { b.disabled = true; }); aviso.textContent = '';
+  try { await pedir('/api/fila/aprovar', { id: s.id }); card.replaceWith(cartaoDeSkill({ ...s, estado: 'aprovada' })); }
+  catch (e) { aviso.textContent = e.message; botoes.forEach(b => { b.disabled = false; }); }
+}
+function agendarSkills() { if (!skillsLigado || skillsAgendadas) return; skillsAgendadas = true; setTimeout(hidratarSkills, 0); }
+let skillsChave = '';
+async function hidratarSkills() {
+  skillsAgendadas = false;
+  const id = conversa;
+  if (!skillsLigado || !id || somenteLeitura) return;
+  let r;
+  try { r = await pedir(`/api/fila/skills?conversa=${encodeURIComponent(id)}`); } catch (e) { if (e.status === 404) skillsLigado = false; return; }
+  if (id !== conversa || !Array.isArray(r?.skills)) return;
+  const lista = r.skills.filter(s => s && typeof s.id === 'string' && typeof s.nome === 'string' && typeof s.conteudo === 'string');
+  // Decidindo agora: não repinta por cima.
+  if ($('conversa').querySelector('.cv-skill button:disabled')) return;
+  // Mesmo conjunto de id:estado e os cartões ainda na tela: não recria (perderia o foco e a rolagem do texto).
+  const chave = lista.map(s => `${s.id}:${s.estado}`).join('|');
+  if (chave === skillsChave && $('conversa').querySelectorAll('.cv-skill').length === lista.length) return;
+  skillsChave = chave;
+  const divs = [...$('conversa').querySelectorAll('.cv-msg')];
+  $('conversa').querySelectorAll('.cv-skill').forEach(n => n.remove());
+  const ultimo = new Map();
+  for (const s of lista) {
+    const card = cartaoDeSkill({ ...s, quando: String(s.quando ?? '') }), i = ancoraDaAprovacao(atuais, s.criado);
+    if (i < 0 || !divs[i] || !atuais.some(m => Number.isFinite(m.quando))) $('conversa').insertBefore(card, $('esteira-ponta'));
+    else (ultimo.get(i) ?? divs[i]).after(card);
+    if (i >= 0) ultimo.set(i, card);
+  }
+  if (lista.length) rolar();
+}
+addEventListener('focus', agendarSkills);
+
 let rotinasAgendadas = false;
 function agendarRotinas() { if (rotinasAgendadas) return; rotinasAgendadas = true; setTimeout(hidratarRotinas, 0); }
 async function hidratarRotinas() {
@@ -1396,7 +1454,7 @@ async function abrir() {
     // Sem isso, uma falha do /api/agente deixaria as outras promessas rejeitando sem ninguém ouvir.
     skillsP.catch(() => {}); histP.catch(() => {});
     const dados = await agenteP;
-    csrf = dados.csrf; agente = dados.agente;
+    csrf = dados.csrf; agente = dados.agente; skillsLigado = dados.guardarSkill === true;
     const q0 = new URLSearchParams(location.search), resolvido = q0.get('agente') || q0.get('abrir') ? await resolverAgente(q0.get('agente'), q0.get('abrir')) : null;
     if (resolvido) { agenteId = resolvido.id; agenteFixo = resolvido.registro; agenteApagado = !resolvido.registro; }
     ligarVoz(dados);
@@ -2377,7 +2435,7 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   atuais.push(mensagem);
   if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
   emCurso.delete(id); persistir(); pintarContexto();
-  anexarAprovacoes(fala, extra.aprovacoes); rolar(); pintarGasto();
+  anexarAprovacoes(fala, extra.aprovacoes); rolar(); pintarGasto(); agendarSkills();
   if (pedindo) chamarAtencao(pedindo);
 }
 
@@ -2609,7 +2667,7 @@ function nova() {
   persistir();
   conversa = crypto.randomUUID(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); pintarGasto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto(); pintarFila();
-  $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-aviso-motor').forEach(n => n.remove()); limparAnexos();
+  $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor').forEach(n => n.remove()); limparAnexos();
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharGaveta();
   hist.ativa = conversa; gravarHist(); renderHist();
   trocouConversa();
@@ -2632,8 +2690,9 @@ function mostrar(entrada) {
   if (telaAtual) { telaAtual = null; pintarTela(); }
   conversa = entrada.id; contaFixa = typeof entrada.contaClaude === 'string' ? entrada.contaClaude : null; projetoAtual = entrada.projeto ?? null; somenteLeitura = canalDeZap(entrada.canal); canalAtual = somenteLeitura ? entrada.canal : null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum';
   atuais = mensagensDe(entrada);
-  $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-aviso-motor').forEach(n => n.remove());
+  $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor').forEach(n => n.remove());
   const divs = atuais.map(desenharSalva);
+  agendarSkills();
   if (somenteLeitura) carregarAprovacoesDoZap(entrada.id, divs);
   // Ainda respondendo: a bolha com os passos ao vivo volta para baixo da pergunta.
   const andamento = emCurso.get(entrada.id);

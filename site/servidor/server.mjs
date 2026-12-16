@@ -13,7 +13,7 @@ import { contextoDaTela } from './tela.mjs';
 import { criarTelegram } from './telegram.mjs';
 import { execFile } from 'node:child_process';
 import { executorDe } from '../../ops/rotinas/evento.mjs';
-import { pendentes, aprovar, recusar, mensagemDaProposta, linhasDoEvento, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
+import { filaDe, pendentes, aprovar, recusar, mensagemDaProposta, linhasDoEvento, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprovacao/rotinas.mjs';
 import { descreverHorario, HORARIO_PERSONALIZADO, lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
@@ -799,7 +799,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/push') { dono(); return json(200,{chave:push.chavePublica()}); }
           // `modelos`: o que o seletor da conversa oferece (só com chave do provedor), e o padrão.
           // `donoNome`: a tela diz "Agente de Ana", não o id do perfil.
-          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:(e=>({...e,...(e.dono && {donoNome:nomeOuId(e.dono)})}))(estadoDoAgente()),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:terminalLigado()}) : [],claudeCode:ehDono() && terminalLigado() ? await claudeCode.estado({rapido:true}) : null,padrao:padraoDaConversa(env ?? process.env),...(vozLigada() && ehDono() && {voz:{...voz.estado(),...voz.limites()}}),csrf});
+          if (caminho === '/api/agente') return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:(e=>({...e,...(e.dono && {donoNome:nomeOuId(e.dono)})}))(estadoDoAgente()),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),guardarSkill:moduloLigado('guardarSkill',raiz),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:terminalLigado()}) : [],claudeCode:ehDono() && terminalLigado() ? await claudeCode.estado({rapido:true}) : null,padrao:padraoDaConversa(env ?? process.env),...(vozLigada() && ehDono() && {voz:{...voz.estado(),...voz.limites()}}),csrf});
           // A colheita da semana (ops/empresa/colheita.mjs), a mesma lista que vai ao dono pelo Telegram.
           if (caminho === '/api/fila/colheita') {
             dono();
@@ -827,6 +827,22 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             if (!png) return json(404,{erro:'Sem código agora.'});
             resposta.setHeader('Content-Type','image/png');
             return terminar(200,png);
+          }
+          // As skills propostas numa conversa do painel (módulo guardarSkill). Só as da pessoa dona da conversa: a sessão sozinha não basta
+          // (o MCP não amarra sessao à conversa). A dona e o dono da instalação veem; outra pessoa leva 404. Estado que muda: fora de LEITURAS.
+          if (caminho === '/api/fila/skills') {
+            if (!moduloLigado('guardarSkill',raiz)) return json(404,{erro:'Página não encontrada.'});
+            resposta.setHeader('Cache-Control','no-store');
+            const conversa = new URL(pedido.url,'http://localhost').searchParams.get('conversa');
+            if (!/^[0-9a-f-]{36}$/i.test(conversa ?? '')) throw erro(400,'Conversa inválida.');
+            const quem = eu(), id = conversa.toLowerCase();
+            // Dona gravada no banco; ainda não gravada, ou com o banco fora, só vale a própria pessoa (nunca a de outra).
+            let dona = null;
+            try { dona = await conversas.donaDe(id); } catch { /* banco fora */ }
+            dona ??= quem;
+            if (dona !== quem && !ehDono()) return json(404,{erro:'Conversa não encontrada.'});
+            const lista = await filaDe(raiz).daConversa({sessao:id});
+            return json(200,{skills:lista.filter(p => p.pessoa === dona).map(p => ({id:p.id,nome:p.nome,quando:p.quando,conteudo:p.conteudo,estado:p.estado,criado:Date.parse(p.criadaEm),podeAprovar:ehDono() && p.estado === 'pendente'}))});
           }
           if (caminho === '/api/fila') {
             if (!ehDono()) throw erro(403,'Só o dono vê a fila.');

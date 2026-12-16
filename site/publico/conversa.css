@@ -470,6 +470,28 @@ img.cv-previa{height:auto;max-height:360px;object-fit:contain;background:var(--s
 .cv-rotina-feita{display:flex;align-items:center;gap:8px;color:var(--text)}
 .cv-rotina-feita::before{content:"";flex:none;width:9px;height:5px;border:solid var(--ok);border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
 @media(prefers-reduced-motion:reduce){.cv-rotina{animation:none}}
+/* skill proposta na conversa (guardarSkill): mesma família do cartão de rotina */
+.cv-skill{margin-top:14px;max-width:min(72ch,100%);border:1px solid var(--line-forte);background:var(--surface);border-radius:14px;padding:14px 16px;display:grid;gap:10px;animation:entra .28s var(--mola)}
+.cv-skill.encerrada{border:0;background:none;padding:0;gap:0;animation:none}
+.cv-skill-topo{font:700 12px/1.4 Manrope,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.cv-skill-nome{font-size:15px;font-weight:650;color:var(--ink);overflow-wrap:anywhere}
+.cv-skill-linha{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:13px;line-height:1.55}
+.cv-skill-rotulo{color:var(--text-muted)}
+.cv-skill-quando{color:var(--text);overflow-wrap:anywhere}
+.cv-skill-md{margin:0;max-height:240px;overflow:auto;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--raised);color:var(--text);font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.cv-skill-md:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.cv-skill-pe{display:flex;flex-wrap:wrap;gap:8px}
+.cv-skill-pe button{min-height:40px;border-radius:10px;padding:8px 18px;font:650 13px Manrope,system-ui,sans-serif;cursor:pointer}
+.cv-skill-sim{border:0;background:var(--claro);color:var(--bg)}
+.cv-skill-nao{border:1px solid var(--line-forte);background:transparent;color:var(--ink)}
+.cv-skill-pe button:disabled{opacity:.5;cursor:progress}
+.cv-skill-pe button:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.cv-skill-dica,.cv-skill-nota{margin:0;font-size:13px;color:var(--text-muted)}
+.cv-skill-aviso{margin:0;font-size:13px;color:var(--muted)}
+.cv-skill-aviso:empty{display:none}
+.cv-skill-feita{margin:0;font-size:13px;display:flex;align-items:center;gap:8px;color:var(--text)}
+.cv-skill-feita::before{content:"";flex:none;width:9px;height:5px;border:solid var(--ok);border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+@media(prefers-reduced-motion:reduce){.cv-skill{animation:none}}
 @media(prefers-reduced-motion:reduce){.cv-perg{animation:none}}
 
 /* Claude Code: bolinha de estado ao lado do seletor de modelo */
