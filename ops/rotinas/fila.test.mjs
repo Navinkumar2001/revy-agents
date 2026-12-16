@@ -72,6 +72,16 @@ const casos = {
     await f.adiar("r1", "a", { retomarEm: 100, motivo: "esteira ocupada" });
     assert.equal(await f.proximo(["r1"], 99), null);
     assert.equal((await f.proximo(["r1"], 100)).item, "a");
+    assert.equal((await f.proximo(["r1"], 100)).tentativas, 1, "sem devolverTentativa, a tentativa fica");
+  },
+  "adiar com devolverTentativa não gasta a tentativa": async (f) => {
+    await f.registrar("r1", [item("a")], { estado: "fila", agora: 1 });
+    await f.tomar("r1", "a", 2);
+    await f.adiar("r1", "a", { retomarEm: 100, motivo: "esperando o CI", devolverTentativa: true });
+    assert.equal(await f.proximo(["r1"], 99), null);
+    assert.equal((await f.proximo(["r1"], 100)).tentativas, 0);
+    await f.adiar("r1", "a", { retomarEm: 100, devolverTentativa: true });
+    assert.equal((await f.proximo(["r1"], 100)).tentativas, 0, "nunca abaixo de zero");
   },
   "devolverRodando volta para a fila só das rotinas dadas": async (f) => {
     await f.registrar("r1", [item("a")], { estado: "fila", agora: 1 });

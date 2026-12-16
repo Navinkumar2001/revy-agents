@@ -33,6 +33,10 @@ export const EVENTOS_DO_REVIEW = Object.freeze(["COMMENT", "APPROVE", "REQUEST_C
 export const eventoDoReview = (v) => (typeof v === "string" && EVENTOS_DO_REVIEW.includes(v) ? v : "COMMENT");
 export const REVIEW_EM_PAUTA_MS = 30 * 60_000;
 export const TEMPO_MAX_CLAUDE_MS = 30 * 60_000;
+// O review espera o CI da cabeça da PR: com check ainda rodando, o item volta à fila e tenta de novo em ESPERA_CI_MS.
+// Passado ESPERA_CI_MAX_MS desde que o item chegou, revisa assim mesmo e o review diz que o CI não tinha terminado.
+export const ESPERA_CI_MS = 5 * 60_000;
+export const ESPERA_CI_MAX_MS = 60 * 60_000;
 export const MAX_DIFF_BYTES = 300_000;
 export const MAX_ARQUIVOS_CABECA = 30;
 export const MAX_ARQUIVO_BYTES = 100_000;
