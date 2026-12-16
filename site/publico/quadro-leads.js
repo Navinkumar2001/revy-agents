@@ -48,10 +48,10 @@ const lote = () => (estreita.matches ? 5 : 8);
 const nomeDe = (l) => l.nomeExibicao || l.nome;
 const nomeDoNicho = (slug) => nichos.find((n) => n.slug === slug)?.nome;
 
-function marcasDe(l) {
+function marcasDe(l, semRepetir = '') {
   const m = el('span', 'marcas');
-  if (l.marcas.aguardandoVoce) m.append(el('span', 'atencao', 'Esperando você'));
-  if (l.marcas.assumida) m.append(el('span', '', 'assumida'));
+  if (l.marcas.aguardandoVoce && semRepetir !== 'Esperando você') m.append(el('span', 'atencao', 'Esperando você'));
+  if (l.marcas.assumida && semRepetir !== 'Você assumiu') m.append(el('span', '', 'assumida'));
   if (l.marcas.previa) m.append(el('span', '', 'prévia'));
   if (l.marcas.telefoneRepetido) m.append(el('span', '', 'telefone repetido'));
   return m;
@@ -59,9 +59,9 @@ function marcasDe(l) {
 function cartao(l) {
   const b = el('button', 'card'); b.type = 'button'; b.dataset.id = String(l.id); b.setAttribute('aria-haspopup', 'dialog');
   const meta = el('span', 'meta');
-  meta.append(el('span', 'etiqueta', l.rotulo));
+  meta.append(el('span', 'etiqueta', l.estadoFino || l.rotulo));
   if (l.ultimoContato) meta.append(tempo(l.ultimoContato));
-  b.append(el('span', 'nome', nomeDe(l)), el('span', 'onde', [l.cidade, CANAL[l.canal]].filter(Boolean).join(' · ')), marcasDe(l), meta);
+  b.append(el('span', 'nome', nomeDe(l)), el('span', 'onde', [l.cidade, CANAL[l.canal]].filter(Boolean).join(' · ')), marcasDe(l, l.estadoFino), meta);
   b.addEventListener('click', () => abrirLead(l));
   return b;
 }
@@ -149,7 +149,7 @@ async function ler() {
   if (!agente) return;
   const minha = ++volta;
   const filtro = new URLSearchParams({ nicho: $('filtro-nicho').value, canal: $('filtro-canal').value });
-  const [l, h, b] = await Promise.allSettled([pedir(rota(`leads?${filtro}`)), pedir(rota('hoje')), pedir(rota('buscas'))]);
+  const [l, h, b, c] = await Promise.allSettled([pedir(rota(`leads?${filtro}`)), pedir(rota('hoje')), pedir(rota('buscas')), pedir(rota('controle'))]);
   if (minha !== volta) return;
   if (l.status === 'fulfilled') {
     const { csrf: _, ...lido } = l.value;
@@ -164,6 +164,7 @@ async function ler() {
   const foraDoAr = l.status === 'rejected';
   if (h.status === 'fulfilled') desenharHoje(h.value);
   $('hoje').hidden = h.status === 'rejected'; $('hoje-erro').hidden = h.status === 'fulfilled' || foraDoAr;
+  if (c.status === 'fulfilled' && !mudandoPausa) desenharPausa(c.value.pausado);
   if (b.status === 'fulfilled') trocarOpcoesDaBusca(b.value.opcoes);
   const ultima = b.status === 'fulfilled' ? b.value.buscas[0] : null;
   trocarTexto($('ultima-busca'), ultima ? fraseDaBusca(ultima) : b.status === 'rejected' && !foraDoAr ? 'Não deu para ler a última busca.' : '');
@@ -245,6 +246,22 @@ $('lead-assumir').addEventListener('click', async () => {
   } finally { botao.disabled = false; if (comFoco) devolverFoco(botao); }
 });
 $('lead').addEventListener('close', () => { const id = aberto?.id; aberto = null; focarCard(id); });
+
+// ---------- Pausar e Retomar ----------
+// Pausado é do agente, não do lead: nenhuma abertura nem lembrete sai; as respostas continuam.
+let mudandoPausa = false, pausado = false;
+function desenharPausa(sim) {
+  pausado = sim;
+  const b = $('pausar'); b.hidden = false; b.textContent = sim ? 'Retomar' : 'Pausar'; b.setAttribute('aria-pressed', String(sim));
+  $('pausado-aviso').hidden = !sim;
+}
+$('pausar').addEventListener('click', async () => {
+  const b = $('pausar'), comFoco = document.activeElement === b;
+  mudandoPausa = true; b.disabled = true; mostrarFalha('pausar-erro');
+  try { desenharPausa((await pedir(rota('controle'), { pausado: !pausado })).pausado); }
+  catch (e) { mostrarFalha('pausar-erro', e.message); }
+  finally { mudandoPausa = false; b.disabled = false; if (comFoco) devolverFoco(b); }
+});
 
 // ---------- a Busca ----------
 // Só o que a Busca aceita: nicho ativo e as cidades dele. null = ainda não deu para ler.

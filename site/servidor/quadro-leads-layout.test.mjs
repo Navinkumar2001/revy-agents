@@ -105,7 +105,7 @@ test("5 colunas com as etiquetas internas", sem, async (t) => {
   assert.ok(await pagina.getByText("viu o print").isVisible());
   assert.equal(await pagina.locator("#quadro-agente").textContent(), "Vendas");
   const cinco = await card(pagina, "Loja Exemplo Cinco").innerText();
-  for (const parte of [/Canoas/, /WhatsApp/, /respondeu/, /aguardando você/, /há \d+ (min|h|d)/]) assert.match(cinco, parte);
+  for (const parte of [/Canoas/, /WhatsApp/, /Esperando você/, /há \d+ (min|h|d)/]) assert.match(cinco, parte);
   assert.match(await card(pagina, "Loja Exemplo Seis").innerText(), /telefone repetido/);
   assert.doesNotMatch(await card(pagina, "Loja Exemplo Um").innerText(), /aguardando|repetido|prévia|assumida/);
   assert.equal(await pagina.locator("#colunas [data-coluna=cliente] .vazio").count(), 1);
@@ -149,7 +149,7 @@ test("clicar abre a conversa; Assumir e Devolver mudam a marca no card", sem, as
   const tres = async () => (await listarLeads(banco, { agente: "vendas" })).find((l) => l.placeId === "p-3");
   assert.equal((await tres()).assumida, true);
   await pagina.locator("#lead-fechar").click();
-  await card(pagina, "Loja Exemplo Três").getByText("assumida").waitFor();
+  await card(pagina, "Loja Exemplo Três").getByText("Você assumiu").waitFor();
   await card(pagina, "Loja Exemplo Três").click();
   await pagina.getByRole("button", { name: "Devolver", exact: true }).click();
   await pagina.getByRole("button", { name: "Assumir", exact: true }).waitFor();

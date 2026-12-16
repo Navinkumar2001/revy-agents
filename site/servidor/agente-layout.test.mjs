@@ -251,13 +251,13 @@ test('Configurar o Desenvolvedor: só "Como ele trabalha" antes do Salvar, sem R
   assert.equal(await p.locator('#salvar').isDisabled(), true);
 });
 
-test('Configurar: a Prospecção mostra as cinco seções, só com o módulo, e o Desenvolvedor segue com "Como ele trabalha"', { skip: !CHROME, timeout: 90000 }, async t => {
+test('Configurar: a Prospecção mostra as nove seções, só com o módulo, e o Desenvolvedor segue com "Como ele trabalha"', { skip: !CHROME, timeout: 90000 }, async t => {
   const rotas = ctx => ctx.route('**/api/prospeccao/vendas/config', r => r.fulfill({ json: { nichos: [], listas: { franquias: [], regiao: [], cidades: [], ignorar: [], persona: null }, textos: [], csrf: 'x' } }));
   const secoes = p => p.locator('#prospeccao h2').evaluateAll(hs => hs.map(h => h.querySelector('.pc-titulo').textContent));
   const { p, posts } = await subir(t, { caminho: '/agente?id=vendas', prospeccao: true, rotas });
   await p.waitForSelector('#prospeccao h2');
-  assert.deepEqual(await secoes(p), ['Como ele roda', 'Busca', 'Fila', 'Nichos', 'Textos']);
-  assert.equal(await p.locator('#prospeccao h2 button[aria-expanded=false]').count(), 5, 'todas começam fechadas');
+  assert.deepEqual(await secoes(p), ['Como ele roda', 'Conexão', 'Busca', 'Fila', 'Nichos', 'Abordagem', 'Ritmo', 'Envio', 'Textos']);
+  assert.equal(await p.locator('#prospeccao h2 button[aria-expanded=false]').count(), 9, 'todas começam fechadas');
   assert.equal(await p.locator('.esteira-config').count(), 0);
   assert.equal(await p.locator('#salvar').isDisabled(), true);
   await p.fill('[data-af=faz]', 'Acha lojas.');

@@ -8,6 +8,7 @@ import { cidadesDoNicho } from "../../ops/prospeccao/busca.mjs";
 import { nomeSeguro } from "../../ops/prospeccao/chegada.mjs";
 import { lerControle, mudarControle } from "../../ops/prospeccao/controle.mjs";
 import { ENVIO_LIBERADO, ligarEnvio } from "../../ops/prospeccao/envio.mjs";
+import { estadoFino } from "../../ops/prospeccao/estado-fino.mjs";
 import { COLUNAS, ROTULO_DA_ETAPA, assumir, colunaDoLead, devolver } from "../../ops/prospeccao/etapas.mjs";
 import { lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "../../ops/prospeccao/leads.mjs";
 import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho, travarAgente, validarListas, validarNicho } from "../../ops/prospeccao/nichos.mjs";
@@ -55,9 +56,9 @@ function ultimoContato(lead, tsDaMensagem) {
 }
 
 // O card do Quadro: só o que a tela mostra.
-const paraCard = (lead, tsDaMensagem) => ({
+const paraCard = (lead, tsDaMensagem, estadoFino = null) => ({
   id: lead.id, nome: lead.nome, nomeExibicao: lead.nomeExibicao, cidade: lead.cidade, canal: lead.canal, nicho: lead.nicho,
-  etapa: lead.etapa, rotulo: ROTULO_DA_ETAPA[lead.etapa], coluna: colunaDoLead(lead), ultimoContato: ultimoContato(lead, tsDaMensagem),
+  etapa: lead.etapa, rotulo: ROTULO_DA_ETAPA[lead.etapa], estadoFino, coluna: colunaDoLead(lead), ultimoContato: ultimoContato(lead, tsDaMensagem),
   marcas: {
     previa: Boolean(lead.previa && !lead.previa.apagadaEm), aguardandoVoce: Boolean(lead.aguardandoDono),
     assumida: lead.assumida, telefoneRepetido: lead.telefoneRepetido,
@@ -102,7 +103,22 @@ export function criarRotasProspeccao({
        where c.agente = $1 and c.lead is not null and ($2::bigint is null or c.lead = $2) group by c.lead`, [agente, lead]);
     return new Map(rows.map((r) => [Number(r.lead), Number(r.ts)]));
   }
-  const cardDe = async (lead) => paraCard(lead, (await ultimasMensagens(lead.agente, lead.id)).get(lead.id));
+  // Envios abertos, pendências abertas e a última mensagem de cada lead, para o estado fino do card.
+  async function contextoDoCard(agente, lead = null) {
+    const [envios, pendencias, mensagens] = await Promise.all([
+      banco.consultar(`select lead, tipo, estado from prospeccao_envios where agente = $1 and estado in ('na-fila', 'enviando', 'ensaio') and lead is not null and ($2::bigint is null or lead = $2)`, [agente, lead]),
+      banco.consultar(`select (dados->>'lead')::bigint as lead, tipo from prospeccao_pendencias where agente = $1 and estado = 'aberta' and dados->>'lead' ~ '^[0-9]+$' and ($2::bigint is null or (dados->>'lead')::bigint = $2)`, [agente, lead]),
+      banco.consultar(`select distinct on (c.lead) c.lead, m.de_mim from prospeccao_conversas c join prospeccao_mensagens m on m.conversa = c.id
+         where c.agente = $1 and c.lead is not null and ($2::bigint is null or c.lead = $2) order by c.lead, m.ts desc, m.id desc`, [agente, lead])]);
+    const porLead = (rows, f) => { const m = new Map(); for (const r of rows) m.set(Number(r.lead), [...(m.get(Number(r.lead)) ?? []), f(r)]); return m; };
+    return { envios: porLead(envios.rows, (r) => ({ tipo: r.tipo, estado: r.estado })), pendencias: porLead(pendencias.rows, (r) => ({ tipo: r.tipo })),
+      mensagens: porLead(mensagens.rows, (r) => ({ deMim: r.de_mim })) };
+  }
+  const fino = (lead, c, dias) => estadoFino(lead, { envios: c.envios.get(lead.id), pendencias: c.pendencias.get(lead.id), mensagens: c.mensagens.get(lead.id), agora: new Date(agora()), dias });
+  const cardDe = async (lead) => {
+    const [ultimas, c] = await Promise.all([ultimasMensagens(lead.agente, lead.id), contextoDoCard(lead.agente, lead.id)]);
+    return paraCard(lead, ultimas.get(lead.id), fino(lead, c, lerAgentes(raiz)[lead.agente].prospeccao.dias));
+  };
   async function textoDoAgente(agente, chave, versao) {
     if (!CHAVES_DE_TEXTO.includes(chave)) throw erro(400, "Esse texto não existe.");
     const texto = await lerTexto(banco, agente, chave, versao);
@@ -130,9 +146,10 @@ export function criarRotasProspeccao({
     async leads(agente, consulta) {
       const nicho = consulta.get("nicho") || undefined, canal = consulta.get("canal") || undefined;
       if (canal && !CANAIS.includes(canal)) throw erro(400, "Canal desconhecido.");
-      const [nichos, leads, ultimas] = await Promise.all([
-        listarNichos(banco, agente, { estados: ["ativo", "pausado"] }), listarLeads(banco, { agente, nicho, canal }), ultimasMensagens(agente)]);
-      return { colunas: COLUNAS, nichos: nichos.map((n) => ({ slug: n.slug, nome: n.nome })), leads: leads.map((l) => paraCard(l, ultimas.get(l.id))) };
+      const [nichos, leads, ultimas, c] = await Promise.all([
+        listarNichos(banco, agente, { estados: ["ativo", "pausado"] }), listarLeads(banco, { agente, nicho, canal }), ultimasMensagens(agente), contextoDoCard(agente)]);
+      const { dias } = lerAgentes(raiz)[agente].prospeccao;
+      return { colunas: COLUNAS, nichos: nichos.map((n) => ({ slug: n.slug, nome: n.nome })), leads: leads.map((l) => paraCard(l, ultimas.get(l.id), fino(l, c, dias))) };
     },
     async hoje(agente) {
       const { ritmo, dias } = lerAgentes(raiz)[agente].prospeccao;

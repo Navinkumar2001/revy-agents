@@ -83,7 +83,7 @@ async function abrir(t, { largura = 1440, altura = 900, tema = "light", dados = 
   return { p, nova, estado, banco, raiz, bloco: () => lerAgentes(raiz).vendas.prospeccao };
 }
 const secao = (p, titulo) => p.locator(".pc-secao", { has: p.locator(".pc-titulo", { hasText: new RegExp(`^${titulo}$`) }) });
-const resumos = (p) => p.locator(".pc-resumo").allTextContents();
+const resumos = (p) => p.locator(".pc-secao:is([data-secao=roda],[data-secao=busca],[data-secao=fila],[data-secao=nichos],[data-secao=textos]) .pc-resumo").allTextContents();
 const abrirSecao = async (p, titulo) => { const s = secao(p, titulo); await s.locator("h2 button").click(); return s; };
 const toast = (p, texto) => p.locator(".toast", { hasText: texto }).waitFor();
 
@@ -91,7 +91,7 @@ test("as cinco seções começam fechadas, com o resumo do que está salvo", sem
   const { p } = await abrir(t);
   assert.deepEqual(await resumos(p), [
     "DeepSeek, esforço alto", "Marmoraria em 2 cidades e mais 1 nicho", "nota ≥ 4, 15 avaliações, região com 2 cidades",
-    "2 ativos, 1 pausado", "1 de 7 escritos"]);
+    "2 ativos, 1 pausado", "1 de 5 escritos"]);
   assert.equal(await p.locator(".pc-corpo:visible").count(), 0);
   const s = await abrirSecao(p, "Busca");
   assert.equal(await s.locator("h2 button").getAttribute("aria-expanded"), "true");
@@ -301,7 +301,7 @@ test("Nichos: pausar e ativar na hora, editar e criar; o digitado em Busca e Fil
 test("Textos: nomes legíveis; salvar cria versão, ver uma antiga e voltar a ela", sem, async (t) => {
   const { p, banco } = await abrir(t);
   const s = await abrirSecao(p, "Textos"), linha = (nome) => s.locator("li", { has: p.locator("strong", { hasText: nome }) });
-  assert.deepEqual(await s.locator("li strong").allTextContents(), ["Roteiro da conversa", "Negociação de preço", "Rotina do dia", "Depois da venda", "Primeira mensagem", "Lembrete para quem não respondeu", "Retomada da conversa"]);
+  assert.deepEqual(await s.locator("li strong").allTextContents(), ["Roteiro da conversa", "Negociação de preço", "Rotina do dia", "Depois da venda", "Lembrete para quem não respondeu"]);
   assert.match(await linha("Roteiro").locator("small").innerText(), /^Versão 2, de .*, por você$/);
   assert.equal(await linha("Rotina").locator("small").innerText(), "Ainda não escrito");
 
@@ -342,7 +342,7 @@ test("Textos: nomes legíveis; salvar cria versão, ver uma antiga e voltar a el
   await nova.getByLabel("Texto", { exact: true }).fill("rotina");
   await nova.getByRole("button", { name: "Salvar versão nova" }).click();
   await nova.locator("small", { hasText: "Versão 1" }).waitFor();
-  assert.equal((await resumos(p))[4], "2 de 7 escritos");
+  assert.equal((await resumos(p))[4], "2 de 5 escritos");
 });
 
 test("a tela não promete o que ainda não existe, e as dicas das expressões não pedem a barra", sem, async (t) => {
@@ -491,11 +491,11 @@ test("duas seções salvando ao mesmo tempo o mesmo nicho: as duas mudanças fic
 
 // Abre tudo o que abre: as cinco seções, a edição de um nicho, o novo nicho e um texto com versão antiga à vista.
 async function abrirTudo(p) {
-  for (const titulo of ["Como ele roda", "Busca", "Fila", "Nichos", "Textos"]) await abrirSecao(p, titulo);
+  for (const titulo of ["Como ele roda", "Conexão", "Busca", "Fila", "Nichos", "Abordagem", "Ritmo", "Envio", "Textos"]) await abrirSecao(p, titulo);
   await p.getByRole("button", { name: "Editar Marmoraria" }).click();
   await p.getByRole("button", { name: "Novo nicho" }).click();
   await p.getByRole("button", { name: /^Roteiro da conversa/ }).click();
-  await p.getByLabel("Versões anteriores").first().selectOption("1");
+  await secao(p, "Textos").getByLabel("Versões anteriores").first().selectOption("1");
   await p.locator(".pc-antigo:visible").waitFor();
 }
 test("390, 768 e 1440 px: nada rola para o lado nem sai da seção, com tudo aberto e nomes compridos", sem, async (t) => {
@@ -507,7 +507,7 @@ test("390, 768 e 1440 px: nada rola para o lado nem sai da seção, com tudo abe
       await novaVersao(banco, { agente: "vendas", chave: "roteiro", texto: "curto", autor: "dono" });
     } });
     await abrirTudo(p);
-    await p.getByLabel("Versões anteriores").first().selectOption("3");
+    await secao(p, "Textos").getByLabel("Versões anteriores").first().selectOption("3");
     await p.locator(".pc-antigo", { hasText: "semespaco" }).waitFor();
     const medida = await p.evaluate(() => {
       const caixa = document.querySelector(".pc-secoes").getBoundingClientRect();

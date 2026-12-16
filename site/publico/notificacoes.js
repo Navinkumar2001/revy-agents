@@ -27,15 +27,16 @@ if (botao) {
   // Pedidos de aprovação pendentes (ops/aprovacao/aprovacao.mjs) e quantas propostas a fila tem: o número do sino soma os dois.
   let aprovacoes = [], nPropostas = 0;
   // Pendências do agente de Prospecção (rascunho de nicho, mudança de texto): só existem com o módulo ligado e para o dono.
-  let prospeccao = [], prospCaixa, prospeccaoOff = false; // 404 = módulo desligado: para de perguntar nesta sessão
+  let prospeccao = [], prospAvisos = [], prospCaixa, prospeccaoOff = false; // 404 = módulo desligado: para de perguntar nesta sessão
   // Resultado de rotina, lembrete e alerta (ops/operacao/avisos.mjs): `novos` são os que chegaram depois da última abertura da gaveta.
   let feed = [], novosAvisos = 0, avisosVistos = null, avisosCaixa;
   const pegarCsrf = async () => csrf || (csrf = (await (await fetch('/api/agente', { cache: 'no-store' })).json()).csrf);
   function contar(propostas = nPropostas) {
     nPropostas = propostas;
-    const n = propostas + vivos().length + prospeccao.length + novosAvisos, partes = [];
+    const n = propostas + vivos().length + prospeccao.length + prospAvisos.length + novosAvisos, partes = [];
     if (vivos().length) partes.push(`${vivos().length} ${vivos().length === 1 ? 'pedido de aprovação' : 'pedidos de aprovação'}`);
     if (prospeccao.length) partes.push(`${prospeccao.length} ${prospeccao.length === 1 ? 'aprovação de Prospecção' : 'aprovações de Prospecção'}`);
+    if (prospAvisos.length) partes.push(`${prospAvisos.length} ${prospAvisos.length === 1 ? 'aviso de Prospecção' : 'avisos de Prospecção'}`);
     if (propostas) partes.push(`${propostas} ${propostas === 1 ? 'proposta pendente' : 'propostas pendentes'}`);
     if (novosAvisos) partes.push(`${novosAvisos} ${novosAvisos === 1 ? 'aviso novo' : 'avisos novos'}`);
     contador.hidden = !n; contador.textContent = n > 9 ? '9+' : String(n);
@@ -96,11 +97,54 @@ if (botao) {
   // Texto do agente e do modelo entra só por textContent (el). Aprovar ou Recusar tira o item e baixa o número do sino.
   function pintarProspeccao() {
     if (!prospCaixa) return;
-    prospCaixa.replaceChildren(); prospCaixa.hidden = !prospeccao.length;
-    if (!prospeccao.length) return;
+    prospCaixa.replaceChildren(); prospCaixa.hidden = !prospeccao.length && !prospAvisos.length;
+    if (prospCaixa.hidden) return;
     prospCaixa.append(el('h3', 'Prospecção', 'notif-secao'));
-    for (const p of prospeccao) prospCaixa.append(pendenciaDeProspeccao(p));
+    for (const a of prospAvisos) prospCaixa.append(avisoDeProspeccao(a));
+    for (const p of prospeccao.filter(x => x.tipo !== 'envio')) prospCaixa.append(pendenciaDeProspeccao(p));
+    for (const g of gruposDeEnvio()) prospCaixa.append(grupoDeEnvio(g));
   }
+  // Aviso da Prospecção (respondeu, esperando, desconectou...): a frase do servidor, o link do lead e o Visto.
+  function avisoDeProspeccao(a) {
+    const caixaAviso = el('div', undefined, 'notif-aprov notif-aprov-rotina notif-prosp'), ver = el('a', 'Abrir', 'notif-prosp-link');
+    ver.href = a.link; const visto = el('button', 'Visto', 'notif-recusar'), retorno = el('span', undefined, 'notif-retorno'), botoes = el('div', undefined, 'notif-aprov-botoes');
+    visto.type = 'button';
+    visto.addEventListener('click', async () => {
+      visto.disabled = true;
+      try {
+        const r = await fetch('/api/prospeccao/avisos/visto', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id: a.id }) });
+        // 404 = já visto em outra aba: some do mesmo jeito.
+        if (r.ok || r.status === 404) { prospAvisos = prospAvisos.filter(x => x.id !== a.id); contar(); pintarProspeccao(); return; }
+        retorno.textContent = (await r.json().catch(() => ({}))).erro || 'Não foi possível concluir.';
+      } catch { retorno.textContent = 'O painel não respondeu.'; }
+      visto.disabled = false;
+    });
+    botoes.append(visto, retorno); if (a.link) botoes.prepend(ver);
+    caixaAviso.append(el('strong', a.nomeDoAgente), el('span', a.texto), botoes);
+    return caixaAviso;
+  }
+  // Os envios em ensaio, por agente e por dia: "8 aberturas em ensaio hoje". Abre a lista com o texto de cada um.
+  const TIPO_DE_ENVIO = { abertura: ['abertura', 'aberturas'], lembrete: ['lembrete', 'lembretes'], 'follow-up': ['follow-up', 'follow-ups'], segunda: ['segunda mensagem', 'segundas mensagens'], resposta: ['resposta', 'respostas'] };
+  function gruposDeEnvio() {
+    const grupos = new Map();
+    for (const p of prospeccao.filter(x => x.tipo === 'envio')) {
+      const chave = `${p.agente}|${diaDe(p.criada)}`;
+      if (!grupos.has(chave)) grupos.set(chave, { agente: p.agente, nomeDoAgente: p.nomeDoAgente, quando: p.criada, itens: [] });
+      grupos.get(chave).itens.push(p);
+    }
+    return [...grupos.values()];
+  }
+  function grupoDeEnvio(g) {
+    const porTipo = new Map(); for (const p of g.itens) porTipo.set(p.envio?.tipo, (porTipo.get(p.envio?.tipo) ?? 0) + 1);
+    const partes = [...porTipo].map(([t, n]) => `${n} ${(TIPO_DE_ENVIO[t] ?? ['mensagem', 'mensagens'])[n === 1 ? 0 : 1]}`);
+    const d = el('details', undefined, 'notif-aprov notif-prosp notif-envios'), r = el('summary');
+    r.append(el('strong', `${partes.join(', ')} em ensaio ${['Hoje', 'Ontem'].includes(rotuloDia(g.quando)) ? rotuloDia(g.quando).toLowerCase() : `em ${new Date(g.quando).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}`}`), el('span', g.nomeDoAgente));
+    d.append(r); for (const p of g.itens) d.append(pendenciaDeProspeccao(p));
+    d.open = abertosDeEnvio.has(`${g.agente}|${diaDe(g.quando)}`);
+    d.addEventListener('toggle', () => { const k = `${g.agente}|${diaDe(g.quando)}`; if (d.open) abertosDeEnvio.add(k); else abertosDeEnvio.delete(k); });
+    return d;
+  }
+  const abertosDeEnvio = new Set();
   function pendenciaDeProspeccao(p) {
     const caixaPedido = el('div', undefined, 'notif-aprov notif-aprov-rotina notif-prosp');
     const dl = el('dl', undefined, 'pedido-linhas'), linha = (r, v) => { if (v) dl.append(el('dt', r), el('dd', v)); };
@@ -111,6 +155,8 @@ if (botao) {
       linha('Entra', lista(n?.entra)); linha('Corta', lista(n?.corta)); linha('Persona', p.persona); linha('Molde da prévia', p.molde);
     } else if (p.tipo === 'texto') {
       linha('Texto', p.texto?.chave); linha('Atual', p.texto?.atual ?? '(ainda não escrito)'); linha('Nova', p.texto?.nova);
+    } else if (p.tipo === 'envio') {
+      linha('Para', p.envio?.nomeExibicao); linha('Mensagem', p.envio?.texto); linha('Imagem', p.envio?.comImagem ? 'vai com a prévia' : '');
     }
     const sim = el('button', 'Aprovar', 'notif-aceitar'), nao = el('button', 'Recusar', 'notif-recusar'), retorno = el('span', undefined, 'notif-retorno');
     sim.type = nao.type = 'button';
@@ -126,7 +172,7 @@ if (botao) {
     };
     sim.addEventListener('click', () => decidir('aprovar')); nao.addEventListener('click', () => decidir('recusar'));
     const botoes = el('div', undefined, 'notif-aprov-botoes'); botoes.append(sim, nao, retorno);
-    caixaPedido.append(el('strong', `${p.nomeDoAgente}: ${p.tipo === 'nicho' ? 'novo nicho' : 'mudança de texto'}`), dl, botoes);
+    caixaPedido.append(el('strong', p.tipo === 'envio' ? (TIPO_DE_ENVIO[p.envio?.tipo]?.[0] ?? 'mensagem') : `${p.nomeDoAgente}: ${p.tipo === 'nicho' ? 'novo nicho' : 'mudança de texto'}`), dl, botoes);
     return caixaPedido;
   }
   const ROTULO_AVISO = { rotina: 'Rotina', lembrete: 'Lembrete', alerta: 'Alerta' };
@@ -211,7 +257,7 @@ if (botao) {
   async function ler() {
     try {
       lerAvisos();
-      const [r, ra, rp] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), fetch('/api/aprovacoes/pendentes', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null)]);
+      const [r, ra, rp, rv] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), fetch('/api/aprovacoes/pendentes', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/avisos', { cache: 'no-store' }).catch(() => null)]);
       if (!r.ok) return;
       const { pendentes, multipessoa } = await r.json();
       multi = multipessoa === true;
@@ -219,6 +265,7 @@ if (botao) {
       // 404 (módulo desligado) e 403 (não é o dono) deixam o grupo fora do sino.
       if (rp?.status === 404) prospeccaoOff = true;
       prospeccao = rp?.ok ? (await rp.json().catch(() => ({}))).pendencias ?? [] : [];
+      prospAvisos = rv?.ok ? (await rv.json().catch(() => ({}))).avisos ?? [] : [];
       const ids = new Set([...pendentes.map(p => p.id), ...aprovacoes.map(a => `aprov-${a.id}`)]);
       contar(pendentes.length); pintarAprovacoes(); pintarProspeccao();
       if (conhecidas && !gaveta?.classList.contains('aberta')) {

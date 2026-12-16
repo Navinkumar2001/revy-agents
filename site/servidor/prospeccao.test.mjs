@@ -115,7 +115,7 @@ test("leads: cada um na sua coluna, com o rótulo da etapa, as marcas e o últim
   assert.deepEqual(r.leads.map((l) => [l.id, l.coluna, l.rotulo]), [
     [fila, "fila", "na fila"], [automatica, "abordado", "viu o print"], [gente, "interessado", "viu o print"], [perdido, "perdido", "perdido"]]);
   const semMarca = { previa: false, aguardandoVoce: false, assumida: false, telefoneRepetido: false };
-  assert.deepEqual(r.leads[0], { id: fila, nome: "Loja Exemplo", nomeExibicao: null, cidade: "Canoas", canal: "whatsapp", nicho: "marmoraria", etapa: "fila", rotulo: "na fila", coluna: "fila", ultimoContato: null, marcas: semMarca });
+  assert.deepEqual(r.leads[0], { id: fila, nome: "Loja Exemplo", nomeExibicao: null, cidade: "Canoas", canal: "whatsapp", nicho: "marmoraria", etapa: "fila", rotulo: "na fila", estadoFino: "na fila", coluna: "fila", ultimoContato: null, marcas: semMarca });
   assert.deepEqual(r.leads[2].marcas, { previa: true, aguardandoVoce: true, assumida: true, telefoneRepetido: true });
   assert.deepEqual(r.leads[3].marcas, semMarca, "prévia apagada não é mais marca");
   assert.equal(r.leads[1].ultimoContato, "2026-12-01T10:00:00.000Z", "sem mensagem guardada, vale a última data do lead");
