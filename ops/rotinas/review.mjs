@@ -8,12 +8,12 @@ import { dentroDeEstado, gravarAtomico, lerJson } from "../comum/util.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { repoValido } from "../esteira/config.mjs";
 import { assinaturaDoPendente, marcarAvisadoAoDono, pedidoDeReview } from "../aprovacao/aprovacao.mjs";
-import { FALHAS_PARA_AVISO, MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO } from "./constantes.mjs";
+import { FALHAS_PARA_AVISO, MAX_ARQUIVOS_CABECA, MAX_CABECA_BYTES, MAX_COMENTARIOS_NO_AVISO, MAX_DIFF_BYTES, MAX_TEXTO_AO_DONO, MAX_TEXTO_COMENTARIO, eventoDoReview } from "./constantes.mjs";
 import { REF_VALIDA, tokenDoServidor } from "./github.mjs";
 
 export { assinaturaDoPendente, pedidoDeReview };
 
-export const RODAPE_DO_AVISO = "Responda manda para enviar.";
+export const RODAPE_DO_AVISO = "Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças.";
 const SHA40 = /^[0-9a-f]{40}$/i;
 const MAX_TITULO = 200, MAX_AUTOR = 60, MAX_CAMINHO = 200, MAX_SEM_RASCUNHO = 1500;
 // Modo 120000 = link simbólico no git, em qualquer linha de modo do cabeçalho do diff (novo, apagado, trocado ou alterado).
@@ -305,6 +305,8 @@ async function avisarDono(enviar, texto) {
   try { await enviar("dono", texto); return true; } catch { return false; }
 }
 
+const AVISO_DO_ENVIO = { COMMENT: (n) => `Enviei o review da #${n}.`, APPROVE: (n) => `Aprovei a PR #${n}.`, REQUEST_CHANGES: (n) => `Pedi mudanças na PR #${n}.` };
+
 // Envia ao GitHub o review que o dono aceitou ("manda"): cada pedido tipo:"review" em aceito vai a enviando (só um processo
 // segue), confere se a PR ainda está aberta e se o rascunho é o mesmo anunciado, e só então chama enviarPendente (COMMENT).
 // Divergência encerra como usado com o motivo e avisa o dono; falha do gh devolve a aceito até a terceira falha seguida.
@@ -387,12 +389,15 @@ export async function enviarAceitos({ registro, github, enviar, agora = Date.now
     }
     if (!(await registro.trocar({ ...r, estado: "enviando", enviandoDesde: t }, "aceito"))) continue;
     const n = r.review.numero;
+    const evento = eventoDoReview(r.review.evento); // o que o dono escolheu; fora da lista (ou ausente) é COMMENT
     let situacao;
     try {
       const eu = await github.eu();
       if (!eu) throw new Error("não sei o login do gh do servidor");
       const pr = await github.lerPR(r.review.slug, n);
       if (pr.estado !== "OPEN") situacao = "fechada";
+      // Aprovar e pedir mudanças valem para o código que o dono viu: commits novos depois do review (TOCTOU) não saem.
+      else if (evento !== "COMMENT" && pr.cabeca !== r.review.cabeca) situacao = "cabeca";
       else {
         const pend = await github.pendenteDe(r.review.slug, n, eu);
         if (!pend || pend.id !== r.review.reviewId) situacao = "sumiu";
@@ -406,18 +411,19 @@ export async function enviarAceitos({ registro, github, enviar, agora = Date.now
       continue;
     }
     if (situacao === "fechada") { resultados.push(await marcarUsado(r, "PR fechada", `A PR #${n} já foi fechada; não enviei.`)); continue; }
+    if (situacao === "cabeca") { resultados.push(await marcarUsado(r, "PR mudou depois do review", `A PR #${n} recebeu commits depois do review; ${evento === "APPROVE" ? "não aprovei" : "não pedi mudanças"}. Rode a rotina de novo ou decida no GitHub.`)); continue; }
     if (situacao === "sumiu" && r.falhas > 0) { resultados.push(await marcarUsado(r, "rascunho não existe mais", `O review da #${n} pode ter saído; confira na PR.`)); continue; }
     if (situacao === "sumiu") { resultados.push(await marcarUsado(r, "rascunho não existe mais", `O rascunho da #${n} não existe mais (enviado ou apagado no GitHub); não enviei.`)); continue; }
     if (situacao === "segredo") { resultados.push(await marcarUsado(r, "rascunho com segredo", `O rascunho da #${n} tem um trecho que parece segredo; não enviei. Confira no GitHub.`)); continue; }
     if (situacao === "mudou") { resultados.push(await marcarUsado(r, "rascunho mudou no GitHub", `O rascunho da #${n} mudou no GitHub; não enviei. Envie por lá.`)); continue; }
     try {
-      await github.enviarPendente(r.review.slug, n, r.review.reviewId);
+      await github.enviarPendente(r.review.slug, n, r.review.reviewId, evento);
     } catch (e) {
       resultados.push(await falhar(r, e));
       continue;
     }
     await registro.trocar({ ...r, estado: "usado", usado: t, enviandoDesde: null }, "enviando");
-    await avisar(`Enviei o review da #${n}.`);
+    await avisar(AVISO_DO_ENVIO[evento](n));
     resultados.push({ id: r.id, enviado: true });
   }
   return resultados;

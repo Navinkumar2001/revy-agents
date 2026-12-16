@@ -167,7 +167,7 @@ test("entrega 4 de ponta a ponta", { skip: semBanco, timeout: 300_000 }, async (
   assert.equal(visto.enviar.code, 2, "o claude não envia o review");
   assert.equal(enviados.length, 1, JSON.stringify(enviados));
   assert.match(enviados[0].texto, /^PR #7 de ana: 1 comentário\n/);
-  assert.ok(enviados[0].texto.endsWith("Responda manda para enviar."), enviados[0].texto);
+  assert.ok(enviados[0].texto.endsWith("Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças."), enviados[0].texto);
   const p7 = await reviewDe(7);
   assert.equal(p7.estado, "pendente");
   assert.equal(p7.expira - p7.criado, 7 * 24 * 3600_000);
@@ -289,5 +289,33 @@ test("entrega 4 de ponta a ponta", { skip: semBanco, timeout: 300_000 }, async (
   assert.equal((await reviewDe(11)).estado, "pendente");
   await timer("rapida");
   assert.equal(posts.length, 2);
+  // ---------- 9. "aprova" e "pede mudanças" (ordem do dono): o event do POST é o da palavra; "sim" nunca aprova.
+  await registro.trocar({ ...(await reviewDe(11)), estado: "recusado" }, "pendente"); // tira o 11 do caminho
+  await novoPedido(13);
+  const [ap] = manda(raiz, envDoBanco, "aprova");
+  assert.deepEqual(ap, { handled: true, reply: { text: "Aprovando a PR #13. Te aviso quando sair." } });
+  await timer("rapida");
+  assert.deepEqual(posts.at(-1), ["-X", "POST", "repos/acme/app/pulls/13/reviews/113/events", "-f", "event=APPROVE"]);
+  assert.ok(enviados.some((e) => e.de === "timer" && e.texto === "Aprovei a PR #13."), JSON.stringify(enviados));
+  await novoPedido(14);
+  const [pm] = manda(raiz, envDoBanco, "pede mudanças");
+  assert.deepEqual(pm, { handled: true, reply: { text: "Pedindo mudanças na PR #14. Te aviso quando sair." } });
+  await timer("rapida");
+  assert.deepEqual(posts.at(-1), ["-X", "POST", "repos/acme/app/pulls/14/reviews/114/events", "-f", "event=REQUEST_CHANGES"]);
+  assert.ok(enviados.some((e) => e.de === "timer" && e.texto === "Pedi mudanças na PR #14."), JSON.stringify(enviados));
+  await novoPedido(15);
+  const [s15a, s15b] = manda(raiz, envDoBanco, "sim", "1");
+  assert.deepEqual(s15a, { handled: true, reply: { text: "Enviar o review da PR #15? Responda 1." } });
+  assert.deepEqual(s15b, { handled: true, reply: { text: "Enviando o review da #15. Te aviso quando sair." } });
+  await timer("rapida");
+  assert.deepEqual(posts.at(-1), ["-X", "POST", "repos/acme/app/pulls/15/reviews/115/events", "-f", "event=COMMENT"]);
+  // fora da janela, "aprova" pede confirmação que diz a ação e só o "1" aprova
+  await novoPedido(16);
+  await registro.trocar({ ...(await reviewDe(16)), avisadoAoDono: Date.now() - 31 * 60_000 }, "pendente");
+  const [fa, fb] = manda(raiz, envDoBanco, "aprova", "1");
+  assert.deepEqual(fa, { handled: true, reply: { text: "Aprovar a PR #16? Responda 1." } });
+  assert.deepEqual(fb, { handled: true, reply: { text: "Aprovando a PR #16. Te aviso quando sair." } });
+  await timer("rapida");
+  assert.deepEqual(posts.at(-1), ["-X", "POST", "repos/acme/app/pulls/16/reviews/116/events", "-f", "event=APPROVE"]);
   console.log("ENVIADOS AO DONO:\n" + enviados.map((e) => `[${e.de}] ${e.texto.split("\n")[0]}`).join("\n"));
 });

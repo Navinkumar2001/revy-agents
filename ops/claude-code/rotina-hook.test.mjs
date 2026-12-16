@@ -197,3 +197,10 @@ test('lerArgumentos: devolve erro para argumento repetido ou valor faltando', ()
   assert.ok(lerArgumentos(['--raiz']).erro);
   assert.ok(lerArgumentos(['--raiz', '/a', '--raiz', '/b']).erro);
 });
+
+test('hook: na rotina de review, aprovar e pedir mudanças negam (sai 2) e token segue negado', (t) => {
+  const dir = pasta(t);
+  for (const c of ['gh pr review 530 --approve', 'gh pr review 530 --request-changes -b x', 'gh api -X POST repos/AcmeLabs/repo-travado/pulls/530/reviews -f event=APPROVE', 'gh auth token']) {
+    assert.equal(chamar(argv(dir), bash(c)).status, 2, c);
+  }
+});

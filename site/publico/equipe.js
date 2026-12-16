@@ -1,7 +1,7 @@
 // Tela Equipe: a lista dos agentes (GET /api/agentes, só o dono) e o que espera o "sim" (GET /api/aprovacoes/pendentes).
 import { avatarHtml, ajustarAvatares, FAZ_REVY, PERSONAGENS } from '/personagens.mjs';
 import { decidirPedido, urlDaConversa, tituloDoPedido, quemDecide, linhasDoPedido } from '/decidir-aprovacao.mjs';
-import { rotulosDoPedido } from '/pedido-rotulos.mjs';
+import { eventosDoPedido, rotulosDoPedido } from '/pedido-rotulos.mjs';
 import { esperarTela } from '/espera.mjs';
 import { organizar, resumo } from '/equipe-lista.mjs';
 import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
@@ -134,7 +134,7 @@ function desenhar() {
     const aguarda = alheio && soColaborador; // o colaborador vê o próprio pedido; decidir daria 403
     const titulo = tituloDoPedido(p, a.nome);
     const { sim, nao } = rotulosDoPedido(p);
-    const acoes = aguarda ? `<small>Esperando ${esc(quemDecide(p))} decidir</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">${esc(sim)}</button><button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">${esc(nao)}</button>${alheio || p.caminho === 'delegado' ? '' : `<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Abrir conversa</a>`}`;
+    const acoes = aguarda ? `<small>Esperando ${esc(quemDecide(p))} decidir</small>` : `<button type="button" class="acao pri" data-id="${esc(p.id)}" data-d="aceitar">${esc(sim)}</button>${eventosDoPedido(p).map((e) => `<button type="button" class="acao" data-id="${esc(p.id)}" data-d="aceitar" data-e="${esc(e.evento)}">${esc(e.rotulo)}</button>`).join('')}<button type="button" class="acao" data-id="${esc(p.id)}" data-d="recusar">${esc(nao)}</button>${alheio || p.caminho === 'delegado' ? '' : `<a class="acao fantasma" href="${esc(urlDaConversa(p))}">Abrir conversa</a>`}`;
     return `<section class="aviso ${cor(a)}" aria-label="Pedido de ${esc(a.nome)}">${avatarHtml(a, 40, 'redondo')}<div class="q"><div class="quem"><strong>${esc(a.nome)}</strong><small>${quando(p.criado)}</small></div><p>${esc(titulo)}</p>${linhasDoPedido(p).length ? `<dl class="pedido-linhas">${linhasDoPedido(p).map(([r, v]) => `<dt>${esc(r)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}<div class="acoes">${acoes}</div></div></section>`;
   }).join('') : (cardsEsperando.length ? '' : VAZIO);
   espera.append(...cardsEsperando);
@@ -161,7 +161,7 @@ espera.addEventListener('click', async (ev) => {
   const falhou = (texto) => { irmaos.forEach((x) => { x.disabled = false; }); const e = document.createElement('span'); e.className = 'erro'; e.setAttribute('role', 'alert'); e.textContent = texto; q.append(e); };
   try {
     const pedido = abertas.find((p) => p.id === b.dataset.id);
-    const r = await decidirPedido(pedido ?? { id: b.dataset.id }, b.dataset.d, pegarCsrf);
+    const r = await decidirPedido(pedido ?? { id: b.dataset.id }, b.dataset.d, pegarCsrf, b.dataset.e);
     if (r.navegou) return; // pedido do painel: a conversa decide e o agente retoma lá
     if (!r.ok) return falhou(r.erro || 'Não foi possível concluir.');
     abertas = abertas.filter((p) => p.id !== b.dataset.id); desenhar();

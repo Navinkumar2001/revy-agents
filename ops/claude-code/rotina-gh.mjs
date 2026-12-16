@@ -2,7 +2,8 @@
 // GH_TOKEN do servidor no ambiente, então o padrão é invertido e depende do modo. Com alvo (`--repo/--pr`, rotina de
 // review) só passa o `gh` de leitura, o review pendente criado por heredoc citado e a leitura local nas pastas; o resto
 // nega, e só a escrita do `gh` com ação conhecida pede o "sim" do dono. Sem alvo (rotina genérica) a leitura passa e o
-// que não é leitura pede; o que toca o token, empurra, faz merge, apaga repo ou mexe em review nega.
+// que não é leitura pede, e aprovar, pedir mudanças ou mexer em review pede com cartão próprio; o que toca o token,
+// empurra, faz merge ou apaga repo nega. Na rotina de review aprovar nunca é do claude: o dono escolhe pelo envio.
 // `classificar` não roda nada: lê o comando como o bash leria (aspas, escapes, heredoc, separadores). Ordem:
 // classifica cada comando simples (na review, o "pedir" vira "negar"); aplica as negações no texto e por comando
 // (token, push, embrulhos, variável de ambiente com gh); fecha com três redes tardias: `gh pr review` onde pode rodar,
@@ -175,10 +176,26 @@ const GH_ALIAS = /(^|[\s;&|(`"'=\\/])gh(?:\.exe)?\s+(?:-\S+\s+)*alias(?![\w-])/;
 const ENVIO_DE_REVIEW = /reviews\/\S*events/i;
 const MUTATION_DE_REVIEW = /\b(?:submit|add)PullRequestReview\w*/i;
 const MUTATION = /\bmutation\b/i;
+// Mutation que empurra código para o remoto: é git push por outro caminho.
+const EMPURRA_GRAPHQL = /\b(?:createCommitOnBranch|updateRefs?|createRef|deleteRef)\b/i;
 // Uma mutation que mexe em review: as quatro do ruling (e as variantes add…Review*), ou qualquer mutation que cite
 // PullRequestReview (dismiss, update, delete). Leitura (`... on PullRequestReview` numa query) não tem `mutation`.
 const mutacaoDeReview = (t) => MUTATION_DE_REVIEW.test(t) || (MUTATION.test(t) && /PullRequestReview/i.test(t));
+// Toda chamada de mutation do documento (`campo(input: …)`) é de review? Documento misto (review + commit, fechar PR…) não é.
+const NOME_DE_REVIEW = /^(?:add|submit|dismiss|update|delete)PullRequestReview\w*$/i;
+function soMutationDeReview(textos) {
+  const nomes = textos.flatMap((t) => [...t.matchAll(/\b([A-Za-z_]\w*)\s*\(\s*input\s*:/g)].map((m) => m[1]));
+  return nomes.length > 0 && nomes.every((n) => NOME_DE_REVIEW.test(n));
+}
+const graphqlSoDeReview = (cmd) => { const ws = cmd.palavras.map((w) => desfeito(w.valor)); return ws.some(mutacaoDeReview) && soMutationDeReview(ws); };
 const nega = () => negar(M_REVIEW, A_REVIEW);
+// Rotina genérica (sem PR): aprovar, pedir mudanças e mexer em review pedem o "sim" do dono, com título fixo no cartão.
+// Na rotina de review nada disso é do claude: o dono escolhe o event do envio (aprovacao.mjs), então nega.
+const M_PEDE_APROVAR = "aprovar a PR, pedir mudanças ou mexer em review muda o GitHub: pede o sim do dono.";
+export const ACAO_APROVAR = "aprovar ou pedir mudanças numa PR";
+const aprovar = () => pedir(M_PEDE_APROVAR, ACAO_APROVAR);
+const mexeEmReview = (review) => (review ? nega() : aprovar());
+const aprovaOuNega = (review) => (review ? negar(M_APROVAR, A_APROVAR) : aprovar());
 // Palavra que o bash troca antes de o gh ver: variável, $(…), crase, curinga ou chaves com vírgula.
 const opaca = (w) => w.expande || w.curinga || (w.glob && CHAVES.test(semAspas(w.cru)));
 // `event` como chave, também com fuga, maiúscula, espaço, [] ou NUL em volta.
@@ -206,43 +223,46 @@ function apiEscreve(a) {
 }
 
 // `gh api` (palavras depois de `api`) fora do permitido em review: devolve a negação ou null.
-function negacaoDoReview(cmd, palavras) {
+function negacaoDoReview(cmd, palavras, review) {
+  const mexe = () => mexeEmReview(review);
   // Método, endpoint e campos que o bash troca (gh api $X, -f event=$(…), --field={…,event=x}): podem ser review.
   if (palavras.some(opaca)) return nega();
   const a = lerApi(palavras.map((w) => w.valor));
   // Opção que o leitor não conhece (--verbose): o resto não foi lido; se fala de review ou GraphQL, nega.
-  if (a.erro) return palavras.some((w) => /reviews?\b|graphql/i.test(desfeito(w.valor))) ? nega() : null;
+  if (a.erro) return palavras.some((w) => /reviews?\b|graphql/i.test(desfeito(w.valor))) ? nega() : null; // não lido: nega nas duas rotinas
   const campos = [...a.raw, ...a.field];
   if (ehGraphql(a)) {
     const textos = campos.map(desfeito);
-    if (textos.some(mutacaoDeReview)) return nega();
     // consulta que não dá para ler (@arquivo, --input) pode ser uma mutation de review
-    if (a.input.length || a.field.some((f) => f.slice(f.indexOf("=") + 1).startsWith("@"))) return nega();
-    if (textos.some((t) => MUTATION.test(t) && APROVAR_TEXTO.test(t.toUpperCase()))) return negar(M_APROVAR, A_APROVAR);
-    return null;
+    if (a.input.length || a.field.some((f) => f.slice(f.indexOf("=") + 1).startsWith("@"))) return nega(); // GraphQL ilegível nega nas duas rotinas
+    const mexeEmReviewGql = textos.some(mutacaoDeReview), falaDeAprovar = textos.some((t) => MUTATION.test(t) && APROVAR_TEXTO.test(t.toUpperCase()));
+    if (!mexeEmReviewGql && !falaDeAprovar) return null;
+    if (review) return mexeEmReviewGql ? nega() : negar(M_APROVAR, A_APROVAR);
+    // Genérica: o cartão de aprovar só aparece quando toda mutation do documento é de review; misto fica no título de GraphQL.
+    return soMutationDeReview(textos) ? aprovar() : pedir("gh api graphql com mutation de review junto de outra mutation: pede o sim do dono.", ACAO_GRAPHQL);
   }
   if (!apiEscreve(a)) return null;
   const caminhos = caminhosDe(a);
   // /reviews/<id>/events (envio), /dismissals, PUT e DELETE no review: nada disso é da rotina.
-  if (caminhos.some((p) => /(?:^|\/)reviews\/+[^/?#]/i.test(p) || ENVIO_DE_REVIEW.test(p))) return nega();
+  if (caminhos.some((p) => /(?:^|\/)reviews\/+[^/?#]/i.test(p) || ENVIO_DE_REVIEW.test(p))) return mexe();
   if (!caminhos.some((p) => /(?:^|\/)reviews\/*(?:[?#]|$)/i.test(p))) return null;
   // POST em /pulls/<n>/reviews: só o corpo legível e sem event passa adiante (a regra 4 decide); o resto nega.
-  if (caminhos.some((p) => p.includes("?"))) return nega();
-  if (cmd.pipe) return nega();
-  if (cmd.redirs.some((x) => x.op.startsWith("<") && x.op !== "<<" && x.op !== "<<-")) return nega();
-  if (campos.some(campoEvent) || a.field.some((f) => f.slice(f.indexOf("=") + 1).startsWith("@"))) return nega();
+  if (caminhos.some((p) => p.includes("?"))) return mexe();
+  if (cmd.pipe) return mexe();
+  if (cmd.redirs.some((x) => x.op.startsWith("<") && x.op !== "<<" && x.op !== "<<-")) return mexe();
+  if (campos.some(campoEvent) || a.field.some((f) => f.slice(f.indexOf("=") + 1).startsWith("@"))) return mexe();
   if (a.input.length) {
     const h = cmd.heredocs[0];
-    if (a.input.some((v) => v !== "-") || cmd.heredocs.length !== 1 || !h.citado || (h.redir.fd !== null && h.redir.fd !== 0)) return nega();
+    if (a.input.some((v) => v !== "-") || cmd.heredocs.length !== 1 || !h.citado || (h.redir.fd !== null && h.redir.fd !== 0)) return mexe();
     let j;
-    try { j = JSON.parse(h.corpo); } catch { return nega(); }
-    if (temEvent(j)) return nega();
+    try { j = JSON.parse(h.corpo); } catch { return mexe(); }
+    if (temEvent(j)) return mexe();
   }
   return null;
 }
 
 // Regex sobre o texto (pega o que vem embrulhado e o que não deu para ler).
-function negacaoNoTexto(partes) {
+function negacaoNoTexto(partes, review) {
   const algum = (re) => partes.some((p) => re.test(p));
   if (algum(TOKEN) || algum(GH_AUTH)) return negar(M_TOKEN, "ler o token do GitHub");
   if (algum(PRINTENV)) return negar(M_ENV, "mostrar o ambiente");
@@ -254,7 +274,8 @@ function negacaoNoTexto(partes) {
   if (algum(GH_INPUT_ARQUIVO)) return negar(M_INPUT, "mandar um arquivo pela API do GitHub");
   if (algum(GH_ALIAS)) return nega();
   const comGh = partes.filter((p) => /(^|[^\w.-])gh(?:\.exe)?(?![\w.-])/.test(p)).map(desfeito);
-  if (comGh.some((p) => ENVIO_DE_REVIEW.test(p) || (/graphql/i.test(p) && mutacaoDeReview(p)))) return nega();
+  if (comGh.some((p) => /graphql/i.test(p) && EMPURRA_GRAPHQL.test(p))) return negar(M_PUSH, "empurrar código pelo GraphQL");
+  if (comGh.some((p) => ENVIO_DE_REVIEW.test(p) || (/graphql/i.test(p) && mutacaoDeReview(p)))) return mexeEmReview(review);
   return null;
 }
 
@@ -283,6 +304,7 @@ function negacaoNoComando(cmd, review = false) {
     }
     return null;
   }
+  let pedeAprovar = null;
   const palavras = cmd.palavras.slice(1);
   const args = ws.slice(1);
   const [sub, sub2, iSub, iSub2] = posicionais(args);
@@ -291,7 +313,9 @@ function negacaoNoComando(cmd, review = false) {
     return negar(M_NUNCA, sub2 === "merge" ? "fazer merge da PR" : `rodar gh ${sub} ${sub2}`);
   }
   if (temJq(args) && args.some((w) => JQ_ENV.test(w))) return negar(M_ENV, "mostrar o ambiente");
-  if (sub === "alias" || (sub === "pr" && sub2 === "review")) return nega();
+  if (sub === "alias") return nega();
+  // gh pr review com palavra que o bash troca ($(…), $VAR, curinga, chaves): o cartão não mostraria o que roda; nega nas duas.
+  if (sub === "pr" && sub2 === "review") return palavras.some(opaca) ? nega() : mexeEmReview(review);
   // Subcomando ou ação que o bash troca (gh "$X", gh pr $(…), gh pr rev{iew,}): pode ser pr review ou alias.
   if (sub !== "api" && palavras.some(opaca) && (!sub || opaca(palavras[iSub]) || (sub === "pr" && (!sub2 || opaca(palavras[iSub2]))))) return nega();
   // N5(a), rotina de review: subcomando fora dos embutidos (alias, extensão) nega. Camada dupla com o N12 (a reserva
@@ -299,8 +323,9 @@ function negacaoNoComando(cmd, review = false) {
   if (review && sub && !opaca(palavras[iSub]) && !GH_EMBUTIDOS.has(sub)) return negar(M_GH_FORA, "rodar um comando do gh");
   if (sub === "api") {
     // Também com opção antes de api (gh -R x api …): o leitor do gh api vê a opção como desconhecida e nega se é review.
-    const n = negacaoDoReview(cmd, palavras.filter((_, k) => k !== iSub));
-    if (n) return n;
+    const n = negacaoDoReview(cmd, palavras.filter((_, k) => k !== iSub), review);
+    if (n?.decisao === "negar") return n;
+    pedeAprovar = n; // na genérica, mexer em review pede o sim, mas só depois das checagens de "nunca" abaixo
   }
   if (sub === "api" && args[0] === "api") {
     const a = lerApi(args.slice(1));
@@ -311,8 +336,12 @@ function negacaoNoComando(cmd, review = false) {
     if (ep && metodo === "DELETE" && /^repos\/[^/]+\/[^/]+$/i.test(ep)) return negar(M_NUNCA, "apagar o repositório");
     if (ep && /^repos\/[^/]+\/[^/]+$/i.test(ep) && [...a.raw, ...a.field].some((f) => /^archived=/i.test(f))) return negar(M_NUNCA, "arquivar o repositório");
     if (ehGraphql(a) && [...a.raw, ...a.field].some((f) => /mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|deleteRepository|archiveRepository/i.test(desfeito(f)))) return negar(M_NUNCA, "fazer merge da PR");
+    // Empurrar código pelo GraphQL é git push por outro caminho: nega como o git push (negacaoNoTexto, M_PUSH), nas duas rotinas.
+    if (ehGraphql(a) && [...a.raw, ...a.field].some((f) => EMPURRA_GRAPHQL.test(desfeito(f)))) return negar(M_PUSH, "empurrar código pelo GraphQL");
+    // Rotina de review: o claude só cria o pendente (REST, heredoc); toda mutation GraphQL nega.
+    if (review && ehGraphql(a) && [...a.raw, ...a.field].some((f) => /mutation|subscription/i.test(desfeito(f)))) return nega();
   }
-  return null;
+  return pedeAprovar;
 }
 
 // ---- gh -------------------------------------------------------------------------------------------------------------
@@ -451,9 +480,11 @@ function classificarApi(cmd, args, alvo) {
 const GH_LEITURA = { pr: ["view", "diff", "checks", "list", "status"], issue: ["view", "list"], run: ["view", "list"], repo: ["view"] };
 const GH_ACAO = { "pr review": "enviar o review", "pr comment": "comentar na PR", "pr close": "fechar a PR", "pr edit": "editar a PR", "pr reopen": "reabrir a PR", "issue comment": "comentar na issue" };
 const ACAO_GH_RESERVA = "rodar um comando do gh";
+const ACAO_GRAPHQL = "mudar algo pelo GraphQL do GitHub";
+const ACOES_DA_REVISAO = new Set(["enviar o review"]); // a mutation GraphQL só conta se for toda de review (soMutationDeReview)
 // As ações de comando gh que podem ir ao título do cartão ("Você quer <ação> no GitHub?"): todas frases fixas do motor.
 // Qualquer outra (ex.: "gravar <arquivo>" de um redirecionamento) traz texto do comando e o cartão usa o título genérico.
-export const ACOES_DO_GH = new Set([...Object.values(GH_ACAO), ACAO_GH_RESERVA, "rodar gh", "rodar gh api", "chamar outro endereço com o login do GitHub",
+export const ACOES_DO_GH = new Set([...Object.values(GH_ACAO), ACAO_GH_RESERVA, ACAO_APROVAR, "rodar gh", "rodar gh api", "chamar outro endereço com o login do GitHub",
   "mudar algo pelo GraphQL do GitHub", "enviar o review", "comentar na PR", "editar a PR", "escrever no GitHub pela API"]);
 
 // Para onde o gh vai: lista de permitidos (Ruling da rodada 2 da 2.2). Repositório só como OWNER/REPO,
@@ -750,14 +781,16 @@ export function classificar(comando, alvo = null, { pastas = [], cwd = null } = 
   try { comandos = lerShell(comando); } catch (e) { if (e instanceof Ilegivel) erro = e.message; else throw e; }
 
   let resultado = passa();
+  let soRevisao = true; // todo comando simples passa ou é da própria revisão (para o cartão de aprovar valer)
   const excluir = [];
   if (comandos) {
     for (const cmd of comandos) {
       const { r, heredoc } = classificarSimples(cmd, alvo, ctx);
       resultado = pior(resultado, r);
+      if (!(r.decisao === "passa" || (r.decisao === "pedir" && (ACOES_DA_REVISAO.has(r.acao) || (r.acao === ACAO_GRAPHQL && graphqlSoDeReview(cmd)))))) soRevisao = false;
       if (heredoc) excluir.push(heredoc);
     }
-  } else resultado = review ? negar(M_SO_LER, "rodar o comando") : pedir(`comando que não dá para ler (${erro}): pede o sim do dono.`, "rodar o comando");
+  } else { soRevisao = false; resultado = review ? negar(M_SO_LER, "rodar o comando") : pedir(`comando que não dá para ler (${erro}): pede o sim do dono.`, "rodar o comando"); }
 
   // O corpo do review pendente é dado (heredoc citado): fala de token ou de push sem negar. Só quando nada no comando
   // expande: com $( ou ` em volta, o bash pode ler o "corpo" como comando.
@@ -778,11 +811,15 @@ export function classificar(comando, alvo = null, { pastas = [], cwd = null } = 
   // O corpo de heredoc e here-string vale para todo comando (cat <<EOF | bash roda o corpo); a isenção do leitor é só das palavras.
   const corpos = (c) => [...c.redirs.filter((r) => r.op === "<<<").map((r) => r.alvo.valor), ...c.heredocs.filter((h) => !excluir.includes(h)).map((h) => h.corpo)];
   const rodaveis = [...ilegiveis, ...lidos.map((c) => (leitor(c) ? corpos(c) : [...c.palavras.map((w) => w.valor), ...c.redirs.map((r) => r.op + r.alvo.valor), ...corpos(c)]).join(" "))];
-  if (rodaveis.some((p) => GH_PR_REVIEW.test(p))) return nega();
+  // Na genérica o `gh pr review` pede o "sim" (cartão de aprovação) no fim, depois das negações de token e afins.
+  let aprova = null;
+  if (rodaveis.some((p) => GH_PR_REVIEW.test(p))) { if (review) return nega(); aprova = aprovar(); }
   for (const c of lidos) partes.push([...c.palavras.map((w) => w.valor), ...c.redirs.map((r) => r.op + r.alvo.valor)].join(" "));
 
-  const n1 = negacaoNoTexto(partes) ?? lidos.map((c) => negacaoNoComando(c, review)).find(Boolean);
+  const achados = [negacaoNoTexto(partes, review), ...lidos.map((c) => negacaoNoComando(c, review))].filter(Boolean);
+  const n1 = achados.find((x) => x.decisao === "negar");
   if (n1) return n1;
+  aprova ??= achados[0] ?? null; // só sobra "pedir" (aprovar, na genérica)
   // N5(b), em toda rotina: variável de ambiente (antes do comando, sozinha, ou por export/declare/env) num comando que
   // tem gh. GH_CONFIG_DIR, XDG_* e GH_* trocam a config, o alias ou a extensão; a rotina nunca precisa disso.
   const atribui = (c) => {
@@ -809,6 +846,8 @@ export function classificar(comando, alvo = null, { pastas = [], cwd = null } = 
     const [sub] = posicionais(args);
     return sub === "api" && args[0] === "api" && apiEscreve(lerApi(args.slice(1)));
   });
-  if (ghEscreve && partes.some((p) => APROVAR_TEXTO.test(desfeito(p)))) return negar(M_APROVAR, A_APROVAR);
-  return resultado;
+  if (ghEscreve && partes.some((p) => APROVAR_TEXTO.test(desfeito(p)))) { if (review) return negar(M_APROVAR, A_APROVAR); aprova = aprovar(); }
+  if (!aprova || resultado.decisao === "negar") return resultado;
+  // O título de aprovar só vale quando o resto do comando composto também é só revisão (ou leitura): senão ele esconderia a outra ação.
+  return soRevisao ? aprova : pedir("comando composto que também faz outra coisa além de aprovar ou pedir mudanças: pede o sim do dono.", "rodar o comando");
 }

@@ -1103,7 +1103,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/arquivos/enviar') { resposta.setHeader('Cache-Control','no-store'); return json(200,salvarAnexo(raiz,dono(),dados)); }
         // Aceitar ou Recusar no cartão: só o dono do painel, e só pedido feito no perfil dele.
         if (caminho === '/api/aprovacoes/decidir') {
-          const r = await decidir(aprovacoes,{id:dados.id,pessoa:dono(),decisao:dados.decisao},agora());
+          const r = await decidir(aprovacoes,{id:dados.id,pessoa:dono(),decisao:dados.decisao,evento:dados.evento},agora());
           if (r.erro) return json(/^Quem aprova/.test(r.erro) ? 403 : 409,{erro:r.erro,...(r.aprovacao && {aprovacao:publica(r.aprovacao)})});
           if (r.aprovacao.estado === 'recusado') sinalizar({pessoa:dono(),tipo:'recusa_sim',conversa:r.aprovacao.sessao ?? null,detalhe:{titulo:r.aprovacao.titulo,onde:r.aprovacao.onde,tool:r.aprovacao.tool}});
           // "Quer liberar?" de uma rotina: o Aceitar acrescenta a tool à lista aprovada dela.

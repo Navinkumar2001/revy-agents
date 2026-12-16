@@ -1,7 +1,7 @@
 // Leituras do GitHub pelo `gh`, sem shell. Toda falha lança Error com causa curta (nunca o stdout inteiro).
 import { executar as executarPadrao } from "../claude-code/proc.mjs";
 import { ambienteGit } from "../claude-code/git-seguro.mjs";
-import { MAX_DIFF_BYTES, MAX_ARQUIVO_BYTES } from "./constantes.mjs";
+import { MAX_DIFF_BYTES, MAX_ARQUIVO_BYTES, eventoDoReview } from "./constantes.mjs";
 
 // Nome de branch aceito: sem "-" na frente, sem "..", só caracteres comuns de ref.
 export const REF_VALIDA = /^(?!-)(?!.*\.\.)[A-Za-z0-9._\/-]{1,200}$/;
@@ -142,11 +142,12 @@ export function criarGitHub({ executar = executarPadrao, agora = Date.now } = {}
     return { corpo, comentarios };
   }
 
-  // Única escrita. Lança em erro; a mensagem não carrega a saída do gh.
-  async function enviarPendente(slug, n, id) {
+  // Única escrita. Lança em erro; a mensagem não carrega a saída do gh. O event é o que o dono escolheu, da lista fechada
+  // (constantes.mjs); qualquer outro valor vira COMMENT.
+  async function enviarPendente(slug, n, id, evento = "COMMENT") {
     prValida(slug, n);
     idValido(id);
-    try { await gh(["api", "-X", "POST", `repos/${slug}/pulls/${n}/reviews/${id}/events`, "-f", "event=COMMENT"]); }
+    try { await gh(["api", "-X", "POST", `repos/${slug}/pulls/${n}/reviews/${id}/events`, "-f", `event=${eventoDoReview(evento)}`]); }
     catch (e) { throw new Error(String(e.message).startsWith("GitHub: o gh demorou") ? "GitHub: o gh demorou demais ao enviar o review" : "GitHub: não consegui enviar o review"); }
   }
 

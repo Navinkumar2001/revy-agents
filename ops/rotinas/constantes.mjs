@@ -17,6 +17,10 @@ export const VALIDADE_ATRASADOS_MS = 24 * 3600_000;
 // A escolha do "qual?" vem do módulo comum (escolha-do-sim.mjs): um lugar só.
 export const ESCOLHA_MS = VALIDADE_ESCOLHA_MS;
 // "sim"/"não" solto só decide o review até este tempo depois do aviso dele ao dono (avisadoAoDono); "manda" depois disso pede confirmação.
+// O event do envio do review é do dono (palavra no Telegram ou botão do painel), nunca do texto de terceiro. Lista fechada;
+// qualquer outro valor vira COMMENT. É o único lugar que a define: aprovação, painel e envio ao GitHub importam daqui.
+export const EVENTOS_DO_REVIEW = Object.freeze(["COMMENT", "APPROVE", "REQUEST_CHANGES"]);
+export const eventoDoReview = (v) => (typeof v === "string" && EVENTOS_DO_REVIEW.includes(v) ? v : "COMMENT");
 export const REVIEW_EM_PAUTA_MS = 30 * 60_000;
 export const TEMPO_MAX_CLAUDE_MS = 30 * 60_000;
 export const MAX_DIFF_BYTES = 300_000;

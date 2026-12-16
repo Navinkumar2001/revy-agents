@@ -786,8 +786,8 @@ test("nota do canal explica o review e o manda", async () => {
   assert.match(nota, /manda/);
   assert.match(nota, /#530/);
   assert.match(nota, /Enviar o review/);
-  assert.match(nota, /"manda", "pode mandar" e "envia" enviam direto se o aviso chegou há até 30 min/);
-  assert.match(nota, /depois disso, ou quando ele diz "sim", o bot pergunta "Responda 1"/);
+  assert.match(nota, /"manda", "pode mandar" e "envia" enviam o review como comentário/);
+  assert.match(nota, /Qualquer uma das três vale direto se o aviso chegou há até 30 min; depois disso o bot pergunta "Responda 1" dizendo a ação/);
   assert.match(nota, /"não" nos mesmos 30 min descarta/);
   assert.match(nota, /com outro pedido aberto, o bot pergunta qual ou manda ao painel/);
   assert.match(nota, /Só no Telegram/);
@@ -1164,4 +1164,163 @@ test("4.3 (N1): 'manda' fora da janela do aviso ou no bot de outro agente segue 
   assert.equal(await falar(e, { texto: "envia", escolhas: esc }, T + 2 * 3600_000), undefined);
   assert.equal(await falar(e, { agente: "dono1--vendas", texto: "manda", escolhas: esc }, T), undefined);
   assert.equal(texto(await falar(e, { texto: "manda", escolhas: esc }, T)), "A PR #530 já foi fechada; não fiz nada.");
+});
+
+// ---- Ordem do dono (16 dez): "aprova" e "pede mudanças" escolhem o event do envio, com as regras do "manda" ----
+const PALAVRAS = [
+  ["manda", "COMMENT"], ["pode mandar", "COMMENT"], ["envia", "COMMENT"],
+  ["aprova", "APPROVE"], ["Aprova!", "APPROVE"], ["pode aprovar", "APPROVE"],
+  ["pede mudança", "REQUEST_CHANGES"], ["pede mudanças", "REQUEST_CHANGES"], ["pedir mudanças", "REQUEST_CHANGES"], ["Pede mudancas", "REQUEST_CHANGES"], ["pedir mudancas.", "REQUEST_CHANGES"],
+];
+const RESPOSTA = { COMMENT: "Enviando o review da #530. Te aviso quando sair.", APPROVE: "Aprovando a PR #530. Te aviso quando sair.", REQUEST_CHANGES: "Pedindo mudanças na PR #530. Te aviso quando sair." };
+const CONFIRMA = { COMMENT: "Enviar o review da PR #530? Responda 1.", APPROVE: "Aprovar a PR #530? Responda 1.", REQUEST_CHANGES: "Pedir mudanças na PR #530? Responda 1." };
+
+test("evento: cada palavra, na janela de 30 min e sozinha, grava o evento dela no pedido aceito", async () => {
+  for (const [t, evento] of PALAVRAS) {
+    const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+    const rev = reviewAberto(530, T - 1000);
+    await e.gravar(rev);
+    assert.equal(texto(await falar(e, { texto: t, escolhas: esc }, T)), RESPOSTA[evento], t);
+    const salvo = await e.ler(rev.id);
+    assert.deepEqual([salvo.estado, salvo.review.evento], ["aceito", evento], t);
+  }
+});
+
+test("evento: frase maior, parte da palavra e variações que não são da lista não decidem o review", async () => {
+  for (const t of ["aprova o de ontem", "> aprova", "aprovado", "aprovar", "pede mudanca na 7", "pedir", "mudanças", "aprova e manda", "approve", "request changes", "pode aprova", "aprovo", "Aprovo!"]) {
+    const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+    const rev = reviewAberto(530, T - 1000);
+    await e.gravar(rev);
+    assert.equal(texto(await falar(e, { texto: t, escolhas: esc }, T)), undefined, t);
+    assert.equal((await e.ler(rev.id)).estado, "pendente", t);
+  }
+});
+
+test("evento: fora da janela, a palavra pede confirmação que diz a ação, e o 1 envia com o evento dela", async () => {
+  for (const [t, evento] of PALAVRAS) {
+    for (const avisado of [T - REVIEW_EM_PAUTA_MS - 1, null]) {
+      const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+      const rev = reviewAberto(530, T - 3_600_000, avisado);
+      await e.gravar(rev);
+      assert.equal(texto(await falar(e, { texto: t, escolhas: esc }, T)), CONFIRMA[evento], t);
+      assert.equal((await e.ler(rev.id)).estado, "pendente", t);
+      assert.equal(texto(await falar(e, { texto: "1", escolhas: esc }, T + 1)), RESPOSTA[evento], t);
+      const salvo = await e.ler(rev.id);
+      assert.deepEqual([salvo.estado, salvo.review.evento], ["aceito", evento], t);
+    }
+  }
+});
+
+test("evento: 'sim' sozinho nunca aprova nem pede mudanças, na janela ou fora dela", async () => {
+  for (const avisado of [T - 1000, T - REVIEW_EM_PAUTA_MS - 1, null]) {
+    for (const t of ["sim", "Sim!"]) {
+      const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+      const rev = reviewAberto(530, T - 3_600_000, avisado);
+      await e.gravar(rev);
+      const r = await falar(e, { texto: t, escolhas: esc }, T);
+      if (avisado === T - 1000) assert.equal(texto(r), CONFIRMA.COMMENT, t);
+      else assert.equal(r, undefined, t);
+      if (avisado === T - 1000) {
+        assert.equal(texto(await falar(e, { texto: "1", escolhas: esc }, T + 1)), RESPOSTA.COMMENT, t);
+        assert.equal((await e.ler(rev.id)).review.evento, "COMMENT", t);
+      } else assert.equal((await e.ler(rev.id)).estado, "pendente", t);
+    }
+  }
+});
+
+test("evento: 'não' recusa como antes e não grava evento", async () => {
+  const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+  const rev = reviewAberto(530, T - 1000);
+  await e.gravar(rev);
+  assert.equal(texto(await falar(e, { texto: "não", escolhas: esc }, T)), "Ok, não envio o review da #530. O rascunho segue no GitHub.");
+  const salvo = await e.ler(rev.id);
+  assert.deepEqual([salvo.estado, salvo.review.evento], ["recusado", undefined]);
+});
+
+test("evento: com dois reviews, a palavra pergunta qual dizendo a ação, e o número escolhe com o evento da palavra", async () => {
+  const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+  const a = reviewAberto(530, T - 2000), b = reviewAberto(531, T - 1000);
+  await e.gravar(a); await e.gravar(b);
+  assert.equal(texto(await falar(e, { texto: "aprova", escolhas: esc }, T)), "Tem 2 pedidos esperando:\n1. aprovar a PR #530\n2. aprovar a PR #531\nQual? Responda 1 ou 2.");
+  assert.equal(texto(await falar(e, { texto: "2", escolhas: esc }, T + 1)), "Aprovando a PR #531. Te aviso quando sair.");
+  assert.deepEqual([(await e.ler(a.id)).estado, (await e.ler(b.id)).estado, (await e.ler(b.id)).review.evento], ["pendente", "aceito", "APPROVE"]);
+  const e2 = registroEmMemoria(), esc2 = criarEscolhas({ agora: () => T });
+  await e2.gravar(reviewAberto(530, T - 2000)); await e2.gravar(reviewAberto(531, T - 1000));
+  assert.match(texto(await falar(e2, { texto: "pede mudanças", escolhas: esc2 }, T)), /^Tem 2 pedidos esperando:\n1. pedir mudanças na PR #530\n2. pedir mudanças na PR #531\n/);
+});
+
+test("evento: com outro pedido aberto, 'aprova' manda decidir no painel e nada é decidido", async () => {
+  const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+  const rev = reviewAberto(530, T - 1000);
+  await e.gravar(rev);
+  await hookAberto(e, T - 500, T - 500);
+  const r = texto(await falar(e, { texto: "aprova", escolhas: esc }, T));
+  assert.match(r, /Decida no painel, em Esperando você\.$/);
+  assert.equal((await e.ler(rev.id)).estado, "pendente");
+});
+
+test("evento: no bot de um agente e fora do dono, 'aprova' e 'pede mudanças' não decidem o review", async () => {
+  for (const t of ["aprova", "pede mudanças"]) {
+    const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+    const rev = reviewAberto(530, T - 1000);
+    await e.gravar(rev);
+    assert.equal(texto(await falar(e, { agente: "dono1--dev", chave: "agent:dono1--dev:telegram:direct:1", texto: t, escolhas: esc }, T)), undefined, t);
+    assert.equal(await falar(e, { agente: "colab1", texto: t, escolhas: esc }, T), undefined, t);
+    assert.equal((await e.ler(rev.id)).estado, "pendente", t);
+  }
+});
+
+test("evento: 'aprova' com o módulo do review desligado ou sem review pendente não decide nada", async () => {
+  const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+  const rev = reviewAberto(530, T - 1000);
+  await e.gravar(rev);
+  assert.equal(await falar(e, { texto: "aprova", escolhas: esc, review: false }, T), "colheita"); // sem a fonte do review, "aprova" é conversa comum
+  assert.equal((await e.ler(rev.id)).estado, "pendente");
+  const vazio = registroEmMemoria();
+  assert.equal(await falar(vazio, { texto: "aprova", escolhas: criarEscolhas({ agora: () => T }) }, T), undefined);
+});
+
+test("evento: decidir grava só evento da lista fechada, só em review aceito; o resto vira COMMENT ou é ignorado", async () => {
+  for (const [dado, grava] of [["APPROVE", "APPROVE"], ["REQUEST_CHANGES", "REQUEST_CHANGES"], ["COMMENT", "COMMENT"], [undefined, "COMMENT"], ["approve", "COMMENT"], ["DISMISS", "COMMENT"], ["APPROVE\n", "COMMENT"], [["APPROVE"], "COMMENT"], [{ evento: "APPROVE" }, "COMMENT"], [null, "COMMENT"], [1, "COMMENT"]]) {
+    const e = registroEmMemoria();
+    const rev = reviewAberto(530, T - 1000);
+    await e.gravar(rev);
+    const d = await decidir(e, { id: rev.id, agente: "dono1", decisao: "aceitar", evento: dado }, T);
+    assert.equal(d.aprovacao.review.evento, grava, JSON.stringify(dado));
+    assert.equal((await e.ler(rev.id)).review.evento, grava, JSON.stringify(dado));
+  }
+  // recusar não grava evento; pedido que não é review ignora o campo
+  const e = registroEmMemoria();
+  const rev = reviewAberto(530, T - 1000);
+  await e.gravar(rev);
+  assert.equal((await decidir(e, { id: rev.id, agente: "dono1", decisao: "recusar", evento: "APPROVE" }, T)).aprovacao.review.evento, undefined);
+  const outro = await emailAberto(e, T);
+  const dec = await decidir(e, { id: outro.aprovacao?.id ?? outro.id, agente: "dono1", decisao: "aceitar", evento: "APPROVE" }, T + 1);
+  assert.equal(dec.aprovacao.review, undefined);
+  assert.equal(dec.aprovacao.evento, undefined);
+});
+
+test("evento: a nota da Revy conhece as palavras novas e diz que 'sim' nunca aprova", async () => {
+  const e = registroEmMemoria();
+  await e.gravar(reviewAberto(530, T - 1000));
+  const nota = await notaDosPedidosDeRotina(e, "dono1", T);
+  assert.match(nota, /"aprova" e "pode aprovar" aprovam a PR/);
+  assert.match(nota, /"pede mudança", "pede mudanças" e "pedir mudanças" pedem mudanças/);
+  assert.match(nota, /"sim" nunca aprova/);
+});
+
+test("'aprovo' é um sim genérico: com o review na janela não gera APPROVE, nem pede confirmação de aprovar", async () => {
+  for (const t of ["aprovo", "Aprovo!"]) {
+    const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+    const rev = reviewAberto(530, T - 1000);
+    await e.gravar(rev);
+    assert.equal(texto(await falar(e, { texto: t, escolhas: esc }, T)), undefined, t);
+    const salvo = await e.ler(rev.id);
+    assert.deepEqual([salvo.estado, salvo.review.evento], ["pendente", undefined], t);
+  }
+});
+
+test("a pergunta do Telegram do review cita as três palavras", () => {
+  const r = { tipo: "review", titulo: "Enviar o review da #530", onde: "GitHub", detalhes: [], criado: T, expira: T + 1, estado: "pendente" };
+  assert.match(perguntaDoTelegram(r), /Responda manda para enviar, aprova para aprovar ou pede mudança para pedir mudanças\. Vale por 7 dias\./);
 });
