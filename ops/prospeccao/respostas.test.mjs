@@ -252,7 +252,7 @@ test("rodada na fila há mais de 10 min (painel fora) avisa o dono uma vez", com
   await c.banco.consultar("update prospeccao_rodadas set criada = now() - interval '11 minutes' where id = $1", [rodada]);
   await c.respostas.rodada("vendas");
   await c.respostas.rodada("vendas");
-  assert.deepEqual((await listarAvisos(c.banco, { agente: "vendas" })).map((a) => [a.tipo, a.lead]), [["desistiu", null]]);
+  assert.deepEqual((await listarAvisos(c.banco, { agente: "vendas" })).map((a) => [a.tipo, a.lead]), [["respostas-paradas", null]]);
   assert.equal(c.telegrams.length, 1);
 });
 
@@ -264,6 +264,6 @@ test("modelo do bloco que não é do OpenCode: sem rodada e um aviso por agente,
   assert.deepEqual(await c.respostas.rodada("vendas"), { motivo: "ninguem" });
   await c.respostas.rodada("vendas");
   assert.equal((await c.rodadas()).length, 0);
-  assert.deepEqual((await listarAvisos(c.banco, { agente: "vendas" })).map((x) => [x.tipo, x.lead]), [["desistiu", null]]);
+  assert.deepEqual((await listarAvisos(c.banco, { agente: "vendas" })).map((x) => [x.tipo, x.lead]), [["respostas-sem-modelo", null]]);
   assert.equal(c.telegrams.length, 1);
 });

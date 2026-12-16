@@ -59,10 +59,10 @@ export function criarRespostas({
   }
 
   /** Aviso do agente (sem lead), uma vez enquanto aberto: o dono vê no sino e, só na primeira vez, no Telegram. */
-  async function avisarAgente(agente) {
-    const { novo } = await avisar(banco, { agente, tipo: "desistiu", agora: new Date(agora()) });
+  async function avisarAgente(agente, tipo) {
+    const { novo } = await avisar(banco, { agente, tipo, agora: new Date(agora()) });
     const dono = novo ? donoDe(agente) : null;
-    if (dono) await telegram({ agente, dono, texto: textoDoAviso("desistiu"), link: `${base}/prospeccao?agente=${encodeURIComponent(agente)}` });
+    if (dono) await telegram({ agente, dono, texto: textoDoAviso(tipo), link: `${base}/prospeccao?agente=${encodeURIComponent(agente)}` });
   }
 
   /** Rodada que travou: `rodando` além da validade do token (o fechamento falhou) vira `interrompida`; `na-fila` há mais de 10 min (painel fora) avisa o dono. */
@@ -72,7 +72,7 @@ export function criarRespostas({
       [agente, VALIDADE_DO_TOKEN_MS]);
     const { rows: [velha] } = await banco.consultar(
       "select 1 from prospeccao_rodadas where agente = $1 and tipo = 'respostas' and estado = 'na-fila' and criada <= now() - ($2::bigint * interval '1 millisecond') limit 1", [agente, NA_FILA_MAX_MS]);
-    if (velha) await avisarAgente(agente);
+    if (velha) await avisarAgente(agente, "respostas-paradas");
   }
 
   /** Monta o lote FORA do lock do controle (as consultas usam outras conexões do pool). `{ lote, descartar }`; cada item leva o `ultima` visto. */
@@ -107,7 +107,7 @@ export function criarRespostas({
       if (aberta) return { motivo: "esperando" };
       // Modelo que não roda pelo OpenCode: respostas desligadas e UM aviso por agente (nunca escolhe Claude sozinho).
       const semProvedor = Boolean(cfg.modelo) && !ehClaudeCodeOpencode(cfg.modelo);
-      if (semProvedor) await avisarAgente(agente);
+      if (semProvedor) await avisarAgente(agente, "respostas-sem-modelo");
       const ligado = cfg.respostasLigadas === true && Boolean(cfg.modelo) && !semProvedor;
       const agoraData = new Date(agora());
       // Sem lock: lê o estado, liga/desliga e monta o lote.
