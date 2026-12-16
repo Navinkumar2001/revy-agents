@@ -24,7 +24,7 @@ export function regraDoAviso({ lead, respostasLigadas = true, fase = "2a" }) {
 }
 
 // O nome que vai ao aviso: o de exibição ou o do Maps limpo, sempre dentro do alfabeto de `validarNomeExibicao`.
-const nomeSeguro = (lead, listas) => {
+export const nomeSeguro = (lead, listas) => {
   for (const candidato of [lead.nomeExibicao, lead.nome && nomeDeExibicao(lead.nome, { regiao: listas?.regiao ?? [] })]) {
     try { if (candidato) return validarNomeExibicao(candidato); } catch { /* tenta o próximo */ }
   }

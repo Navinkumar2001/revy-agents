@@ -156,6 +156,12 @@ export function criarSessao({ pessoa, guarda, abrirSocket, apagarSessao, aoMudar
       if (m && numero) { const num = numero; enfileirar(() => guarda.guardarMensagens(num, [m], { aoVivo: true })); }
       return Buffer.isBuffer(imagem) ? { id: info?.key?.id ?? null, jid: info?.key?.remoteJid ?? conversa } : { id: info?.key?.id ?? null };
     },
+    // O número tem conta? O jid certo, ou null. Só com a sessão ligada; erro de rede sobe (quem chama decide).
+    async existe(numero) {
+      if (estado !== "ligada" || !socket) throw Object.assign(new Error("Sem conexão agora."), { status: 503 });
+      const [r] = (await socket.onWhatsApp(String(numero).replace(/\D/g, ""))) ?? [];
+      return r?.exists ? r.jid : null;
+    },
     assentar: () => fila,
   };
 }
