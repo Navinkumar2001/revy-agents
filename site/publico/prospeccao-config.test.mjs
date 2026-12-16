@@ -5,25 +5,32 @@ import assert from 'node:assert/strict';
 import { PROSPECCAO_PADRAO, validarProspeccao } from '../../ops/prospeccao/config.mjs';
 import { validarListas, validarNicho } from '../../ops/prospeccao/nichos.mjs';
 import { CHAVES_DE_TEXTO, validarTexto } from '../../ops/prospeccao/textos.mjs';
-import { NOMES_DOS_TEXTOS, campoDoErro, cidadesDoTexto, comBloco, resumoDaSecao, textoDasCidades } from './prospeccao-config.mjs';
+import { NOMES_DOS_TEXTOS, campoDoErro, cidadesDoTexto, comBloco, comEnsaioTodo, ensaioResumido, resumoDaSecao, textoDasCidades } from './prospeccao-config.mjs';
 
-test('resumoDaSecao: uma linha por seção, com o singular e o que falta', () => {
-  assert.equal(resumoDaSecao('busca', { nome: 'Marmoraria', cidades: 10 }), 'Busca: Marmoraria em 10 cidades');
-  assert.equal(resumoDaSecao('busca', { nome: 'Marmoraria', cidades: 1, outros: 1 }), 'Busca: Marmoraria em 1 cidade e mais 1 nicho');
-  assert.equal(resumoDaSecao('busca', { nome: 'Marmoraria', cidades: 0, outros: 2 }), 'Busca: Marmoraria sem cidade e mais 2 nichos');
-  assert.equal(resumoDaSecao('busca', { nome: null, cidades: 3 }), 'Busca: nenhum nicho ativo');
-  assert.equal(resumoDaSecao('fila', { notaMin: 4, avaliacoesMin: 15, regiao: 12 }), 'Fila: nota ≥ 4, 15 avaliações, região com 12 cidades');
-  assert.equal(resumoDaSecao('fila', { notaMin: 4.5, avaliacoesMin: 1, regiao: 0 }), 'Fila: nota ≥ 4,5, 1 avaliação, qualquer região');
-  assert.equal(resumoDaSecao('roda', { modelo: 'Claude Code (DeepSeek)', esforco: 'high', conta: null }), 'Como ele roda: Claude Code (DeepSeek), esforço alto');
-  assert.equal(resumoDaSecao('roda', { modelo: 'Claude Code', esforco: 'max', conta: 'loja' }), 'Como ele roda: Claude Code, esforço máximo, conta loja');
-  assert.equal(resumoDaSecao('nichos', { ativo: 3, pausado: 1, rascunho: 1 }), 'Nichos: 3 ativos, 1 pausado, 1 rascunho');
+test('resumoDaSecao: uma linha por parte da tela, com o singular e o que falta', () => {
+  assert.equal(resumoDaSecao('envio', { ligado: false, liberado: true }), 'Envio: conversas novas pausadas');
+  assert.equal(resumoDaSecao('envio', { ligado: true, liberado: true }), 'Envio: abrindo conversas novas');
+  assert.equal(resumoDaSecao('envio', { ligado: false, liberado: false }), 'Envio: ainda não liberado nesta versão');
+  assert.equal(resumoDaSecao('precos', { escada: [997, 847, 767, 693], mensalidade: 69, entradaPct: 50 }), 'Preços: de R$ 997 até R$ 693, mensalidade R$ 69, entrada de 50%');
+  assert.equal(resumoDaSecao('precos', { escada: [500], mensalidade: 0, entradaPct: 100 }), 'Preços: R$ 500, mensalidade R$ 0, entrada de 100%');
+  assert.equal(resumoDaSecao('nichos', { ativo: 3, pausado: 0, rascunho: 0 }), 'Nichos: 3 ativos');
+  assert.equal(resumoDaSecao('nichos', { ativo: 1, pausado: 2, rascunho: 1 }), 'Nichos: 1 ativo, 2 pausados, 1 esperando aprovação');
   assert.equal(resumoDaSecao('nichos', { ativo: 0, pausado: 2, rascunho: 0 }), 'Nichos: nenhum ativo, 2 pausados');
   assert.equal(resumoDaSecao('nichos', { ativo: 0, pausado: 0, rascunho: 0 }), 'Nichos: nenhum ainda');
-  assert.equal(resumoDaSecao('previa', { print: 3, total: 4 }), 'Prévia: print em 3 nichos');
-  assert.equal(resumoDaSecao('previa', { print: 1, total: 4 }), 'Prévia: print em 1 nicho');
-  assert.equal(resumoDaSecao('previa', { print: 0, total: 4 }), 'Prévia: sem print em nenhum nicho');
-  assert.equal(resumoDaSecao('textos', { escritos: 4, total: 7 }), 'Textos: 4 de 7 escritos');
-  assert.equal(resumoDaSecao('textos', { escritos: 0, total: 7 }), 'Textos: nenhum escrito ainda');
+});
+
+test('ensaioResumido e comEnsaioTodo: a chave "Aprovar cada mensagem" resume todos os tipos e muda todos', () => {
+  const todos = { abertura: true, lembrete: true, 'follow-up': true, segunda: true, resposta: true };
+  assert.equal(ensaioResumido(todos), 'todos');
+  assert.equal(ensaioResumido(Object.fromEntries(Object.keys(todos).map((k) => [k, false]))), 'nenhum');
+  assert.equal(ensaioResumido({ ...todos, lembrete: false }), 'alguns');
+  const bloco = validarProspeccao({ ritmo: { whatsapp: { diario: 12 } }, ensaio: { lembrete: false } });
+  const desligado = comEnsaioTodo(bloco, false);
+  assert.ok(Object.values(desligado.ensaio).every((v) => v === false));
+  assert.deepEqual(Object.keys(desligado.ensaio), Object.keys(bloco.ensaio), 'os mesmos tipos, nenhum a mais');
+  assert.deepEqual({ ...desligado, ensaio: bloco.ensaio }, bloco, 'o resto do bloco igual');
+  assert.equal(ensaioResumido(comEnsaioTodo(bloco, true).ensaio), 'todos');
+  assert.equal(bloco.ensaio.lembrete, false, 'não mexe no bloco de entrada');
 });
 
 test('comBloco: muda só os campos da tela, leva o resto do bloco e nada de fora dele', () => {
@@ -33,6 +40,10 @@ test('comBloco: muda só os campos da tela, leva o resto do bloco e nada de fora
   assert.deepEqual(novo, { ...bloco, modelo: 'claude-code', esforco: 'max', conta: 'loja', busca: { profundidade: 5 }, fila: { notaMin: 4.5, avaliacoesMin: 30, exigeCelular: false } });
   assert.deepEqual(validarProspeccao(novo), novo);
   assert.deepEqual(Object.keys(novo).sort(), Object.keys(PROSPECCAO_PADRAO).sort(), 'sem nichos, listas nem textos');
+  // O que a linha do Envio mostra: conversas por dia, horário e dias da semana.
+  const envio = comBloco(bloco, { ...tela, diario: 12, inicio: 8, fim: 20, diasDaSemana: [1, 2, 3, 4, 5, 6] });
+  assert.deepEqual([envio.ritmo.whatsapp.diario, envio.ritmo.horario, envio.ritmo.whatsapp.primeiroDia], [12, { inicio: 8, fim: 20, dias: [1, 2, 3, 4, 5, 6] }, 7]);
+  assert.deepEqual(validarProspeccao(envio), envio);
 });
 
 test('cidades: uma por linha, do jeito que o Google Maps copia, e de volta', () => {
@@ -63,6 +74,10 @@ test('campoDoErro: a frase do servidor vai para o campo dela, com o nome que a t
     [() => validarProspeccao({ fila: { notaMin: null } }), 'notaMin', /0 a 5/],
     [() => validarProspeccao({ fila: { avaliacoesMin: -1 } }), 'avaliacoesMin', /avaliações/],
     [() => validarProspeccao({ conta: '!' }), 'conta', /conta/],
+    [() => validarProspeccao({ ritmo: { horario: { inicio: 18, fim: 9 } } }), 'horario', /começar antes de terminar/],
+    [() => validarProspeccao({ ritmo: { horario: { fim: 30 } } }), 'horario', /fim do horário/],
+    [() => validarProspeccao({ ritmo: { horario: { dias: [] } } }), 'dias', /dias do horário/],
+    [() => validarProspeccao({ ritmo: { whatsapp: { diario: 0 } } }), 'diario', /teto diário/],
   ];
   for (const [fazer, campo, texto] of casos) {
     const r = frase(fazer);
@@ -70,6 +85,8 @@ test('campoDoErro: a frase do servidor vai para o campo dela, com o nome que a t
     assert.doesNotMatch(r.frase, /campo (entra|corta|buscas|nome|link|cidades)\b|compila|regiao/);
   }
   assert.equal(campoDoErro('Já existe um nicho com o nome "Pet shop".').campo, 'nome');
+  // Início e fim moram no mesmo campo, o Horário.
+  for (const f of ['O fim do horário deve ser depois do início.', 'O início do horário deve ser um inteiro de 0 a 24.']) assert.equal(campoDoErro(f).campo, 'horario');
   // O que não é destas seções fica para quem chamou (o erro da página ou o do formulário).
   for (const outra of ['O nome não pode ficar vazio.', 'Conta inválida: x.', 'O painel não respondeu.']) assert.deepEqual(campoDoErro(outra), { campo: null, frase: outra });
 });
