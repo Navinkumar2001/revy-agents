@@ -230,6 +230,12 @@ test("Devolver em lote não toca perdido e encerra a espera dos outros", comBanc
   assert.deepEqual([y.assumida, y.etapa, y.motivoPerda], [true, "perdido", "sem interesse"]);
   await assert.rejects(r.escrever("lead/devolver", { id: b }), { status: 409 });
   await assert.rejects(r.escrever("devolver-em-lote", { ids: [] }), { status: 400 });
+  // Um id de outro agente no meio desfaz tudo.
+  const c = await lead(banco, { etapa: "negociando", assumida: true });
+  const alheio = await lead(banco, { agente: "outras", assumida: true });
+  const d = await lead(banco, { etapa: "negociando", assumida: true });
+  await assert.rejects(r.escrever("devolver-em-lote", { ids: [c, alheio, d] }), { status: 404 });
+  assert.deepEqual([(await lerLead(banco, c)).assumida, (await lerLead(banco, d)).assumida], [true, true]);
 });
 
 test("agente que não existe ou de outro tipo dá 404 em toda rota", async (t) => {

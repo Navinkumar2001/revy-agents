@@ -275,20 +275,22 @@ export function criarRotasProspeccao({
     async "devolver-em-lote"(agente, dados) {
       if (!Array.isArray(dados.ids) || !dados.ids.length || dados.ids.length > 200) throw erro(400, "Mande de 1 a 200 leads.");
       const ids = [...new Set(dados.ids.map(idDoLead))];
+      // Tudo ou nada: um lead de outro agente (404) desfaz os que já tinham sido devolvidos. Em ordem de id, para duas abas não se travarem.
       let devolvidos = 0, ignorados = 0;
-      for (const id of ids) {
-        let fez = false;
-        await banco.transacao((q) => {
-          const tx = { consultar: q };
-          return mudarLead(tx, id, async (l) => {
+      await banco.transacao(async (q) => {
+        const tx = { consultar: q };
+        devolvidos = 0; ignorados = 0;
+        for (const id of ids.sort((x, y) => x - y)) {
+          let fez = false;
+          await mudarLead(tx, id, async (l) => {
             doAgente(l, agente);
             if (l.etapa === "perdido") return;
             devolver(l, (await mensagensDoLead(tx, id, { ultimas: null })).map(paraLeitura)); encerrarEspera(l);
             fez = true;
           });
-        });
-        if (fez) devolvidos++; else ignorados++;
-      }
+          if (fez) devolvidos++; else ignorados++;
+        }
+      });
       return { devolvidos, ignorados };
     },
     async buscar(agente, dados) {

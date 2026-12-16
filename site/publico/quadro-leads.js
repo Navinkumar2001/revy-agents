@@ -268,7 +268,9 @@ const FORMS = {
   cliente: { rotulo: 'Quanto foi combinado, em reais? (opcional)', ok: 'Virou cliente', campo: { inputMode: 'decimal', placeholder: 'ex.: 847' } },
   perdido: { rotulo: 'Por que foi perdido?', ok: 'Marcar como perdido', campo: { required: true, maxLength: 300 } },
 };
-const CORPO = { cliente: (v) => { const n = Number(v.replace(',', '.')); return v ? { preco: n } : {}; }, perdido: (v) => ({ motivo: v }) };
+// Aceita 847, 847,50 e 1.000,50 (ponto de milhar).
+const reais = (v) => Number(/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(v) ? v.replaceAll('.', '').replace(',', '.') : v.replace(',', '.'));
+const CORPO = { cliente: (v) => (v ? { preco: reais(v) } : {}), perdido: (v) => ({ motivo: v }) };
 function abrirForm(qual) {
   formAberto = qual; const f = FORMS[qual], c = $('passagem-campo');
   c.value = ''; c.required = Boolean(f.campo.required); c.maxLength = f.campo.maxLength ?? 40; c.inputMode = f.campo.inputMode ?? ''; c.placeholder = f.campo.placeholder ?? '';
@@ -300,7 +302,7 @@ $('passagem-volta').addEventListener('click', fecharForm);
 $('passagem-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const v = $('passagem-campo').value.trim();
-  if (formAberto === 'cliente' && v && !(Number(v.replace(',', '.')) > 0)) return mostrarFalha('lead-acao-erro', 'Digite o preço em reais, só números.');
+  if (formAberto === 'cliente' && v && !(reais(v) > 0)) return mostrarFalha('lead-acao-erro', 'Digite o preço em reais, só números.');
   if (formAberto === 'perdido' && !v) return mostrarFalha('lead-acao-erro', 'Diga por que foi perdido.');
   passar(formAberto, CORPO[formAberto](v));
 });
