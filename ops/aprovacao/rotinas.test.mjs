@@ -97,7 +97,7 @@ test("no banco: o timer marca, o que foi pulado vira pedido de liberar, e o sim 
   const liberar = (await registro.listar(0)).filter((r) => r.tipo === "liberar");
   assert.equal(liberar.length, 1);
   assert.equal(liberar[0].agente, "gustavo");
-  assert.match(enviados[0][1], /não fiz: composio__X_CREATE\. Quer liberar\?/);
+  assert.match(enviados[0][1], /não fiz: criar no X\. Quer liberar\?/);
   // Ação arriscada esperando o sim: só o aceito retoma, na mesma sessão.
   await rotinas.marcar("s2", base);
   await registro.gravar({ id: "a".repeat(16), agente: "gustavo", estado: "pendente", criado: Date.now(), titulo: "Gmail send email" });
@@ -354,4 +354,15 @@ test("pedido aceito sem o momento da base não libera nada", async () => {
   const { base, ...semBase } = pedido;
   await registro.trocar({ ...semBase, estado: "aceito", decidido: 2000 }, "pendente");
   assert.equal(await liberarAtrasados({ registro, fila, agora: 3000 }), 0);
+});
+
+test("pedido de liberar: título e detalhes dizem a ação em frase; a tool crua fica só em `tool`, que é o que o Liberar grava", async () => {
+  const { pedidoDeLiberar, perguntaDeLiberar } = await import("./rotinas.mjs");
+  const cron = { id: "c1", pessoa: "gustavo", nome: "Resumo das horas", pedido: "somar as horas" };
+  const p = pedidoDeLiberar(cron, "composio_gustavo__GMAIL_SEND_EMAIL", 1000);
+  assert.equal(p.tool, "composio__GMAIL_SEND_EMAIL");
+  assert.equal(p.titulo, 'Liberar a rotina "Resumo das horas" para mandar um e-mail pelo Gmail');
+  assert.deepEqual(p.detalhes, [["Rotina", "Resumo das horas"], ["Ação que ficou de fora", "mandar um e-mail pelo Gmail"]]);
+  assert.doesNotMatch(JSON.stringify([p.titulo, p.detalhes]), /GMAIL_SEND_EMAIL/);
+  assert.equal(perguntaDeLiberar(cron, ["composio__GMAIL_SEND_EMAIL"]), 'Na rotina "Resumo das horas" não fiz: mandar um e-mail pelo Gmail. Quer liberar? Responda sim ou não.');
 });

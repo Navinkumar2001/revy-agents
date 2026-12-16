@@ -90,11 +90,32 @@ const ROTULOS_DO_TIMESHEET = [["projeto", "Projeto"], ["tarefa", "Tarefa"], ["ti
   ["inicio", "Início"], ["fim", "Fim"], ["status", "Vai para"], ["destino", "Vai para"], ["destino_da_anterior", "A anterior vai para"], ["etapa", "Etapa"], ["prioridade", "Prioridade"],
   ["prazo", "Prazo"], ["responsaveis", "Responsáveis"], ["adicionar_responsavel", "Adicionar"], ["remover_responsavel", "Tirar"], ["motivo", "Motivo"], ["descricao", "Descrição"], ["nota", "Nota"], ["id", "Item"]];
 const detalhesDoTimesheet = (p) => ROTULOS_DO_TIMESHEET.filter(([campo]) => p[campo] !== undefined && p[campo] !== null && p[campo] !== "")
-  .map(([campo, rotulo]) => [rotulo, corta(Array.isArray(p[campo]) ? p[campo].join(", ") : p[campo], 160)]);
+  .map(([campo, rotulo]) => [rotulo, dataLegivel(p[campo]) ?? corta(Array.isArray(p[campo]) ? p[campo].join(", ") : p[campo], 160)]);
 const perguntaDoTimesheet = (tool) => {
   const acao = tool.replace(/^acao_/i, "").toLowerCase();
   return `Você quer ${FRASES_DO_TIMESHEET[acao] ?? `fazer isto: ${acao.replace(/_/g, " ")}`} no timesheet?`;
 };
+
+// Data ISO num campo do cartão vira pt-BR: "qui 18/12 às 10h". Sem fuso, vale a hora escrita; com fuso (Z, -03:00), a de São Paulo.
+// O ano só aparece quando não é o corrente. null quando o valor não é uma data inteira (o chamador segue com o texto).
+const DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const FUSO = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const partesEmSp = (d) => Object.fromEntries(FUSO.formatToParts(d).map((x) => [x.type, x.value]));
+export function dataLegivel(v, agora = Date.now()) {
+  if (typeof v !== "string") return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.exec(v.trim());
+  if (!m) return null;
+  let [, ano, mes, dia, hora, minuto] = m;
+  if (m[6]) {
+    const d = new Date(v.trim());
+    if (Number.isNaN(d.getTime())) return null;
+    ({ year: ano, month: mes, day: dia, hour: hora, minute: minuto } = partesEmSp(d));
+  }
+  const data = new Date(Date.UTC(Number(ano), Number(mes) - 1, Number(dia)));
+  if (data.getUTCMonth() !== Number(mes) - 1 || data.getUTCDate() !== Number(dia) || (hora !== undefined && (Number(hora) > 23 || Number(minuto) > 59))) return null;
+  const texto = `${DIAS[data.getUTCDay()]} ${dia}/${mes}${ano === partesEmSp(new Date(agora)).year ? "" : `/${ano}`}`;
+  return hora === undefined ? texto : `${texto} às ${Number(hora)}h${minuto === "00" ? "" : minuto}`;
+}
 
 // Os detalhes do cartão: o que a pessoa precisa ver para decidir. Nunca campo com cara de segredo.
 const CAMPOS = [["to", "Para"], ["recipient", "Para"], ["recipient_email", "Para"], ["email_address", "Para"], ["attendees", "Convidados"], ["cc", "Cópia"], ["extra_recipients", "Cópia"], ["role", "Permissão"], ["subject", "Assunto"], ["title", "Título"], ["summary", "Título"], ["name", "Nome"], ["file_name", "Arquivo"], ["start_datetime", "Início"], ["start", "Início"], ["date", "Data"], ["amount", "Valor"], ["valor", "Valor"], ["horas", "Horas"], ["obra", "Obra"], ["body", "Conteúdo"], ["message", "Conteúdo"], ["text", "Conteúdo"], ["commentary", "Conteúdo"]];
@@ -105,7 +126,7 @@ function detalhesDoMcp(params, { conta = false } = {}) {
     if (saida.length >= 5) break;
     const v = params?.[campo];
     if (v === undefined || v === null || v === "" || SEGREDO.test(campo) || saida.some(([r]) => r === rotulo)) continue;
-    saida.push([rotulo, corta(Array.isArray(v) ? v.join(", ") : typeof v === "object" ? JSON.stringify(v) : v, 160)]);
+    saida.push([rotulo, dataLegivel(v) ?? corta(Array.isArray(v) ? v.join(", ") : typeof v === "object" ? JSON.stringify(v) : v, 160)]);
   }
   return saida;
 }
@@ -135,6 +156,25 @@ function perguntaDaAcao(tool, p, onde, composio) {
 export const acaoDoTitulo = (titulo) => String(titulo ?? "").replace(/^Você quer /, "").replace(/\?$/, "");
 
 const humano = (s) => corta(String(s).toLowerCase().replace(/_/g, " "), 60).replace(/^./, (c) => c.toUpperCase());
+
+// O nome da tool em frase, para quem lê o pedido: "composio__GMAIL_SEND_EMAIL" -> "mandar um e-mail pelo Gmail",
+// "github__gravar_arquivo" -> "gravar arquivo no github". Usa as mesmas regras da pergunta do cartão, sem os parâmetros.
+const maiusculo = (t) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
+export function fraseDaTool(nome) {
+  const s = String(nome ?? ""), mcp = /^(.+?)__(.+)$/.exec(s);
+  if (!mcp) return corta(s.replace(/_/g, " ").toLowerCase(), 80);
+  const [, servidor, bruta] = mcp, tool = bruta.replace(/^acao_/i, "");
+  if (ACAO_TIMESHEET.test(s)) return acaoDoTitulo(perguntaDoTimesheet(tool));
+  // Na Composio o app é o começo do slug (GMAIL_, NOTION_): sem marca conhecida, ele é o "onde", não "composio".
+  const composio = /^composio(_|$)/i.test(servidor), app = /^([a-z0-9]+)_/i.exec(tool)?.[1] ?? servidor;
+  const conhecido = ondeDoMcp(servidor, tool), onde = composio && conhecido === corta(servidor, 40) ? maiusculo(app) : conhecido;
+  const acao = acaoDoTitulo(perguntaDaAcao(tool, {}, onde, composio));
+  const solta = /^fazer isto no (.+?): (.+)$/.exec(acao);
+  // Sem frase pronta: o verbo traduzido ("criar no Notion"); sem verbo conhecido, o nome da tool em palavras.
+  const verbo = VERBOS.find(([v]) => new RegExp(`(^|_)${v}(_|$)`).test(tool.toLowerCase()));
+  if (solta) return `${verbo ? verbo[1] : solta[2]} no ${solta[1]}`;
+  return /\b(agenda|no|na|pelo|pela) /.test(acao) ? acao : `${acao} pelo ${onde}`;
+}
 
 // null quando a tool passa direto; senão o que o cartão mostra: { titulo, onde, detalhes: [[rótulo, valor]] }.
 export function precisaDeSim(toolName, params = {}) {

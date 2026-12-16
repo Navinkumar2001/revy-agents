@@ -20,7 +20,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { destinatariosDe, ehArriscada, estavel, nivelDeRisco } from "./aprovacao.mjs";
+import { destinatariosDe, ehArriscada, estavel, fraseDaTool, nivelDeRisco } from "./aprovacao.mjs";
 import { eDeUmaVez, lerCrons, validarHorario } from "./crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 import { arquivoCrons } from "../comum/caminhos.mjs";
@@ -255,16 +255,17 @@ export function vinculosEmMemoria() {
 // O pedido "não fiz X, quer liberar?", no mesmo registro das aprovações: o sino do painel mostra,
 // e o "sim" do Telegram decide. `tipo: "liberar"` diz que a decisão mexe na rotina, não refaz tool.
 export function pedidoDeLiberar(cron, tool, agora = Date.now()) {
-  const nome = cron.nome || cron.pedido.slice(0, 40);
+  const nome = cron.nome || cron.pedido.slice(0, 40), acao = fraseDaTool(nomeComum(tool));
+  // `tool` guarda o nome cru, que é o que o Liberar grava na rotina; título e detalhes levam a frase, que é o que a pessoa lê.
   return {
     id: randomBytes(8).toString("hex"), tipo: "liberar", agente: cron.pessoa, chave: `rotina:${cron.id}`, sessao: null, canal: null, destino: null,
     hash: null, tool: nomeComum(tool), cron: cron.id,
-    titulo: `Liberar "${nomeComum(tool)}" na rotina "${nome}"`, onde: "Rotina", detalhes: [["Rotina", nome], ["Ação que ficou de fora", nomeComum(tool)]],
+    titulo: `Liberar a rotina "${nome}" para ${acao}`, onde: "Rotina", detalhes: [["Rotina", nome], ["Ação que ficou de fora", acao]],
     criado: agora, expira: agora + VALIDADE_LIBERAR_MS, estado: "pendente", decidido: null,
   };
 }
 
-export const perguntaDeLiberar = (cron, puladas) => `Na rotina "${cron.nome || cron.pedido.slice(0, 40)}" não fiz: ${puladas.join(", ")}. Quer liberar? Responda sim ou não.`;
+export const perguntaDeLiberar = (cron, puladas) => `Na rotina "${cron.nome || cron.pedido.slice(0, 40)}" não fiz: ${puladas.map(fraseDaTool).join(", ")}. Quer liberar? Responda sim ou não.`;
 
 // "Tem N esperando, faço essas também?": ao criar a rotina por evento, o que já existia só entra na fila com o "sim" do
 // dono. Mesmo registro e mesmo "sim" do Telegram do pedido de liberar; `tipo: "atrasados"` diz que a decisão não refaz

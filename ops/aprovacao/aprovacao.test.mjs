@@ -1395,3 +1395,29 @@ test("fonteDeAprovacoes: a nota sai antes do aoDecidir e o rótulo vem limpo", a
   assert.match(nota, /aprovou: mandar 2\. apagar tudo\./);
   assert.ok(!nota.includes("\n"));
 });
+
+test("dataLegivel: data ISO do cartão vira pt-BR; o ano só quando não é o corrente; texto que não é data fica de fora", async () => {
+  const { dataLegivel } = await import("./aprovacao.mjs");
+  const agora = Date.UTC(2026, 11, 16, 12);
+  assert.equal(dataLegivel("2026-12-18T10:00", agora), "sex 18/12 às 10h");
+  assert.equal(dataLegivel("2026-12-18T10:30:00", agora), "sex 18/12 às 10h30");
+  assert.equal(dataLegivel("2026-12-18", agora), "sex 18/12");
+  assert.equal(dataLegivel("2026-12-18T13:00:00Z", agora), "sex 18/12 às 10h", "com fuso, a hora de São Paulo");
+  assert.equal(dataLegivel("2027-01-02", agora), "sáb 02/01/2027");
+  for (const v of ["2026-02-30", "2026-12-18T25:00", "ontem", "", null, 3]) assert.equal(dataLegivel(v, agora), null, String(v));
+});
+
+test("precisaDeSim: o início do evento vai ao cartão em pt-BR, não em ISO", async () => {
+  const r = precisaDeSim("composio__GOOGLECALENDAR_CREATE_EVENT", { title: "Reunião", start_datetime: "2099-12-18T10:00" });
+  assert.deepEqual(r.detalhes.find(([rotulo]) => rotulo === "Início"), ["Início", "sex 18/12/2099 às 10h"]);
+});
+
+test("fraseDaTool: o nome da tool vira frase, sem slug nem sublinhado", async () => {
+  const { fraseDaTool } = await import("./aprovacao.mjs");
+  assert.equal(fraseDaTool("composio__GMAIL_SEND_EMAIL"), "mandar um e-mail pelo Gmail");
+  assert.equal(fraseDaTool("composio__GOOGLECALENDAR_CREATE_EVENT"), "criar o evento na agenda");
+  assert.equal(fraseDaTool("composio__LINKEDIN_CREATE_POST"), "publicar no LinkedIn");
+  assert.equal(fraseDaTool("notion__create_page"), "criar no Notion");
+  assert.equal(fraseDaTool("github__gravar_arquivo"), "gravar arquivo no github");
+  assert.equal(fraseDaTool("timesheet__acao_iniciar_relogio"), "iniciar o relógio no timesheet");
+});
