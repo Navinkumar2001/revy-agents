@@ -73,7 +73,7 @@ const proposta = {
   id: 'p1', pessoa: 'gustavo', caminho: 'MEMORY.md', linha: '- 2026-10-20: exemplo', criadaEm: '2026-10-20T22:07:00Z', estado: 'pendente',
 };
 
-test('cartão pendente mantém leitura vertical e largura útil no painel estreito', { skip: !CHROME, timeout: 60000 }, async t => {
+test('item da proposta no sino: rosto ao lado, texto em coluna, botões de 40px e nada sai da largura no painel estreito', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await pagina(t, {
     contexto: 'painel',
     pendentes: [{ ...proposta, linha: '- 2026-10-20: demonstração com uma linha longa para revisar antes de aprovar' }],
@@ -82,19 +82,15 @@ test('cartão pendente mantém leitura vertical e largura útil no painel estrei
   await p.click('#notif-botao');
   await p.waitForSelector('.fila-card');
   const medir = () => p.locator('.fila-card').evaluate(card => {
-    const caixa = card.getBoundingClientRect();
-    const blocos = [...card.children].slice(0, 4).map(n => {
-      const r = n.getBoundingClientRect();
-      return { classe: n.className, x: r.x, y: r.y, largura: r.width, altura: r.height };
-    });
-    const botoes = [...card.querySelectorAll('footer button')].map(n => n.getBoundingClientRect().height);
-    return { altura: caixa.height, largura: caixa.width, display: getComputedStyle(card).display, blocos, botoes };
+    const caixa = card.getBoundingClientRect(), r = s => card.querySelector(s).getBoundingClientRect();
+    const rosto = r('.notif-rosto'), titulo = r('.notif-titulo'), pe = r('.notif-pe');
+    const botoes = [...card.querySelectorAll('.notif-pe button')].map(n => n.getBoundingClientRect().height);
+    return { altura: caixa.height, direita: caixa.right, rosto: rosto.right, titulo: { x: titulo.x, y: titulo.y, direita: titulo.right }, pe: pe.y, botoes, cabe: card.scrollWidth <= card.clientWidth };
   });
-  const conferir = layout => {
-    assert.ok(layout.altura < 360, JSON.stringify(layout));
-    assert.ok(layout.blocos.every(b => b.largura >= layout.largura - 40), JSON.stringify(layout));
-    assert.ok(layout.blocos.every((b, i) => i === 0 || b.y >= layout.blocos[i - 1].y + layout.blocos[i - 1].altura), JSON.stringify(layout));
-    assert.ok(layout.botoes.every(altura => altura >= 44), JSON.stringify(layout));
+  const conferir = l => {
+    assert.ok(l.altura < 360, JSON.stringify(l));
+    assert.ok(l.titulo.x >= l.rosto && l.titulo.direita <= l.direita && l.pe > l.titulo.y && l.cabe, JSON.stringify(l));
+    assert.ok(l.botoes.length === 2 && l.botoes.every(a => a >= 40), JSON.stringify(l));
   };
   conferir(await medir());
   await p.setViewportSize({ width: 390, height: 844 });
@@ -105,7 +101,7 @@ test('gaveta usa um único scroller e ocupa a área útil em desktop e celular',
   const p = await pagina(t, { pendentes: [proposta] });
   await p.setViewportSize({ width: 1024, height: 768 });
   await p.click('#notif-botao');
-  await p.click('.notif-colheita summary');
+  await p.click('.notif-colheita .notif-sec');
   await p.waitForFunction(() => document.querySelector('.notif-colheita pre')?.textContent.includes('Item longo'));
   const desktop = await p.evaluate(() => {
     const painel = document.querySelector('.notif'), scroll = document.querySelector('.notif-scroll'), r = painel.getBoundingClientRect();
@@ -124,15 +120,16 @@ test('gaveta usa um único scroller e ocupa a área útil em desktop e celular',
   assert.ok(celular.topo <= 57 && celular.fundo <= 13, JSON.stringify(celular));
 });
 
-test('Tab sai do botão fechar e alcança a colheita quando não há propostas', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Tab sai do botão fechar e alcança Ver colheita quando nada espera por você', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await pagina(t);
   await p.click('#notif-botao');
   await p.waitForFunction(() => document.activeElement?.classList.contains('notif-x'));
-  assert.equal(await p.evaluate(() => document.activeElement?.className), 'notif-x');
+  await p.waitForSelector('.notif-colheita .notif-sec');
+  assert.equal(await p.locator('.notif-vazio').innerText(), 'Nada esperando por você.');
   await p.keyboard.press('Tab');
-  // Com push possível e sem permissão, o botão de ativar avisos vem antes da colheita.
-  while (await p.evaluate(() => document.activeElement?.closest('.notif-push') !== null)) await p.keyboard.press('Tab');
-  assert.equal(await p.evaluate(() => document.activeElement?.tagName), 'SUMMARY');
+  assert.equal(await p.evaluate(() => document.activeElement?.textContent), 'Ver colheita');
+  await p.keyboard.press('Enter');
+  assert.equal(await p.locator('.notif-colheita .notif-sec').getAttribute('aria-expanded'), 'true');
 });
 
 test('a gaveta se chama Notificações: a fila deixou de ser o assunto do sino', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -141,19 +138,23 @@ test('a gaveta se chama Notificações: a fila deixou de ser o assunto do sino',
   assert.equal(await p.locator('#notif-titulo').textContent(), 'Notificações');
 });
 
-test('o sino conta e mostra o aviso de rotina; abrir a gaveta zera o contador', { skip: !CHROME, timeout: 60000 }, async t => {
+test('aviso de rotina acende só o ponto, sem número; fica em Para saber; abrir a gaveta apaga o ponto', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await pagina(t, { pendentes: [] });
-  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '1');
+  await p.waitForFunction(() => document.querySelector('#notif-botao')?.getAttribute('aria-label') === 'Notificações: 1 aviso novo');
+  assert.equal(await p.locator('#notif-n').textContent(), '');
+  assert.equal(await p.locator('#notif-n').evaluate(n => !n.hidden && !n.classList.contains('n') && n.classList.contains('ponto')), true);
   await p.click('#notif-botao');
-  await p.waitForSelector('.notif-aviso');
-  assert.match(await p.locator('.notif-aviso').first().textContent(), /Resumo das horas.*Rotina/);
-  await p.waitForFunction(() => document.querySelector('#notif-n')?.hidden === true || document.querySelector('#notif-n')?.textContent === '');
+  await p.waitForSelector('.saber .notif-item');
+  assert.match(await p.locator('.saber .notif-item').first().innerText(), /A rotina Resumo das horas terminou\.[\s\S]*42 horas/);
+  assert.equal(await p.locator('.saber .notif-item.novo').count(), 1, 'o aviso novo leva o ponto aceso');
+  assert.equal(await p.locator('.voce .notif-item').count(), 0, 'aviso não entra em Precisa de você');
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.hidden === true);
 });
 
 const FOTOS = process.env.FOTOS_NOTIF;
 const fatoColeta = (id, texto, tags) => ({ id, pessoa: 'coleta', caminho: 'Projects/assuntos-dos-donos/MEMORY.md', linha: '- 2026-11-01 [' + tags + ']: ' + texto + ' (via coleta)', criadaEm: '2026-11-01T23:45:00Z', estado: 'pendente' });
 
-test('fato da coleta: cartão sem linha crua, Ver mais abre o pop-up, Esc fecha só ele e decidir segue para a próxima', { skip: !CHROME, timeout: 60000 }, async t => {
+test('fato da coleta: item sem linha crua, Ver os detalhes abre o pop-up, Esc fecha só ele e decidir segue para a próxima', { skip: !CHROME, timeout: 60000 }, async t => {
   const pendentes = [
     fatoColeta('f1', 'Falta regra para quem usa a Transferência de Potencial Construtivo e depois quer construir com potencial adicional no mesmo imóvel.', 'regra · Gmail "Re: 25.0.000170050-5 — dúvidas sobre a complementação" · link https://mail.google.com/mail/u/0/#inbox/1a18'),
     fatoColeta('f2', 'Ana precisa autorizar o acesso à pasta 10.6 Incorporação.', 'pendência · até 2026-11-20 · Gmail "Solicitação de compartilhamento" · link https://mail.google.com/mail/u/0/#inbox/1a19 · não conferido'),
@@ -161,29 +162,28 @@ test('fato da coleta: cartão sem linha crua, Ver mais abre o pop-up, Esc fecha 
   const p = await pagina(t, { contexto: 'painel', pendentes, multipessoa: true });
   await p.setViewportSize({ width: 1280, height: 860 });
   await p.click('#notif-botao');
-  await p.waitForSelector('.fila-card .fila-titulo');
+  await p.waitForSelector('.fila-card .notif-titulo');
   const cartao = p.locator('.fila-card').first();
   const texto = await cartao.innerText();
   assert.doesNotMatch(texto, /https:|MEMORY\.md|\[regra|via coleta/);
-  assert.match(texto, /Fonte: Gmail: Re: 25/);
-  assert.equal(await cartao.locator('a.fila-fonte').getAttribute('href'), 'https://mail.google.com/mail/u/0/#inbox/1a18');
+  assert.match(texto, /A coleta achou isto para a memória\.[\s\S]*Falta regra/);
+  assert.deepEqual(await cartao.locator('.notif-pe button').allTextContents(), ['Guardar', 'Não guardar']);
   assert.equal(await p.evaluate(() => document.querySelector('.notif-scroll').scrollWidth <= document.querySelector('.notif-scroll').clientWidth), true);
   if (FOTOS) await p.screenshot({ path: FOTOS + '/1-gaveta.png' });
 
-  assert.equal(await cartao.getByRole('button', { name: /Ver mais/ }).count(), 0);
-  await cartao.locator('.fila-itens').click();
+  await cartao.getByRole('button', { name: 'Ver os detalhes' }).click();
   const dlg = p.locator('dialog.fila-det');
   await dlg.waitFor();
   assert.match(await dlg.locator('.fila-det-pos').innerText(), /1 de 2/);
   assert.equal(await dlg.locator('a.fila-fonte').getAttribute('target'), '_blank');
+  assert.match(await dlg.innerText(), /Fonte: Gmail: Re: 25/);
   if (FOTOS) await p.screenshot({ path: FOTOS + '/2-popup.png' });
 
   await p.keyboard.press('Escape');
   await dlg.waitFor({ state: 'hidden' });
   assert.equal(await p.locator('.notif.aberta').count(), 1);
 
-  await cartao.focus();
-  await p.keyboard.press('Enter');
+  await cartao.getByRole('button', { name: 'Ver os detalhes' }).click();
   await dlg.getByRole('button', { name: 'Aprovar' }).click();
   await p.waitForFunction(() => document.querySelector('.fila-det-titulo')?.textContent.startsWith('Ana precisa'));
   assert.match(await dlg.locator('.fila-det-pos').innerText(), /1 de 1/);
@@ -222,6 +222,7 @@ test('fila de uma pessoa (sem multipessoa): cartão como hoje e nada de pop-up',
   const p = await pagina(t, { contexto: 'painel', pendentes: [{ ...proposta, pessoa: 'ana' }] });
   await p.click('#notif-botao'); await p.waitForSelector('.fila-card');
   assert.equal(await p.locator('.fila-card .fila-linha').count(), 1);
+  assert.equal(await p.locator('.fila-card .notif-pri').textContent(), 'Guardar');
   await p.locator('.fila-card').click({ position: { x: 10, y: 10 } });
   assert.equal(await p.locator('dialog.fila-det').count(), 0);
 });
@@ -239,7 +240,8 @@ test('fila: rotina por evento mostra Dispara, Quem faz e Pode, sem "Horário inv
   const evento = [['Dispara', 'Quando pedirem seu review numa PR de ' + hostil], ['Leitura', 'usa o login do GitHub do servidor (o do dono)'], ['Quem faz', 'Claude Code, conta trabalho, repo ' + hostil], ['Entrega', 'review pendente para o dono enviar'], ['Pode', 'ler a PR e deixar um review pendente; enviar só com o seu manda']];
   const p = await pagina(t, { contexto: 'painel', pendentes: [{ id: 'e1', tipo: 'cron', pessoa: 'dono', gatilho: { tipo: 'github' }, evento, executorTipo: 'claude-code', pedido: 'revisar a PR', enviaPara: [], acoes: [], criado: Date.now() }] });
   await p.click('#notif-botao'); await p.waitForSelector('.fila-card');
-  const rotulos = await p.locator('.fila-fatos dt').allInnerTexts();
+  // Os fatos ficam recolhidos em "Ver os detalhes": confere o texto, não a pintura.
+  const rotulos = await p.locator('.fila-fatos dt').allTextContents();
   for (const r of ['Dispara', 'Leitura', 'Quem faz', 'Entrega', 'Pode']) assert.ok(rotulos.includes(r), r);
   assert.ok(!rotulos.includes('Horário'));
   const texto = await p.locator('.fila-card').innerText();
@@ -270,11 +272,12 @@ test('sem multipessoa, ?fila=<id> só abre a gaveta e o aviso é o texto de hoje
 test('o formato troca na leitura seguinte quando o módulo liga ou desliga', { skip: !CHROME, timeout: 60000 }, async t => {
   let multi = false;
   const p = await pagina(t, { contexto: 'painel', pendentes: [{ ...proposta, pessoa: 'ana' }], multipessoa: () => multi });
-  await p.click('#notif-botao'); await p.waitForSelector('.fila-card .fila-linha');
+  // Uma pessoa: o conteúdo abre no lugar (details); fila compartilhada: "Ver os detalhes" abre o pop-up.
+  await p.click('#notif-botao'); await p.waitForSelector('.fila-card details .fila-linha', { state: 'attached' });
   multi = true; await p.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await p.waitForSelector('.fila-card .fila-titulo');
+  await p.waitForSelector('.fila-card .notif-mais-botao');
   multi = false; await p.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await p.waitForSelector('.fila-card .fila-linha');
+  await p.waitForSelector('.fila-card details .fila-linha', { state: 'attached' });
 });
 
 test('proposta já resolvida por outro dono: o pop-up diz isso e a gaveta segue', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -291,7 +294,7 @@ test('proposta já resolvida por outro dono: o pop-up diz isso e a gaveta segue'
   pendentes.push({ ...proposta, id: 'p7', pessoa: 'ana' });
   await p.evaluate(() => window.dispatchEvent(new Event('focus')));
   await p.waitForFunction(() => document.querySelector('.fila-status')?.textContent === '1 proposta pendente');
-  await p.locator('.fila-card footer button[data-acao=aprovar]').click();
+  await p.locator('.fila-card .notif-pri[data-acao=aprovar]').click();
   await p.waitForFunction(() => /^Aprovada/.test(document.querySelector('.fila-status')?.textContent ?? ''));
   await p.click('.notif-x');
   await p.locator('.notif.aberta').waitFor({ state: 'detached' }).catch(() => {});
@@ -306,53 +309,48 @@ test('o item Propostas do menu abre a gaveta sem sair da página', { skip: !CHRO
   assert.equal(p.url(), antes);
 });
 
-test('pedido de colaborador no sino: "Ana pediu pelo Financas", sem Abrir conversa, Aceitar decide por POST e a lista atualiza', { skip: !CHROME, timeout: 60000 }, async t => {
+test('pedido de colaborador no sino: "Ana pediu a Financas para…", rosto da pessoa, Aprovar decide por POST e o item mostra o resultado', { skip: !CHROME, timeout: 60000 }, async t => {
   const aprovacoes = [{ id: 'ap1', agente: 'financas', pessoa: 'ana', aprovador: 'gustavo', caminho: 'painel', sessao: 's1', titulo: 'Enviar <i>e-mail</i>?', criado: Date.now(), expira: Date.now() + 3600000 }];
   const decididos = [];
   const p = await pagina(t, { contexto: 'painel', aprovacoes, decididos });
   await p.click('#notif-botao');
-  const caixa = p.locator('.notif-aprov');
+  const caixa = p.locator('#notif-voce .notif-item');
   await caixa.waitFor();
-  assert.equal(await caixa.locator('strong').textContent(), 'Ana pediu pelo Financas: Enviar <i>e-mail</i>?');
+  assert.equal(await caixa.locator('.notif-titulo').textContent(), 'Ana pediu a Financas para enviar <i>e-mail</i>.');
+  assert.equal(await caixa.locator('i').count(), 0, 'título como texto');
+  assert.ok(await caixa.locator('.notif-rosto.cor-pessoa').count());
   assert.equal(await caixa.locator('a').count(), 0);
-  await caixa.locator('.notif-aceitar').click();
-  await p.waitForFunction(() => !document.querySelector('.notif-aprov'), null, { timeout: 5000 });
+  await caixa.locator('.notif-pri').click();
+  await p.waitForFunction(() => document.querySelector('.notif-feito')?.textContent === 'Aprovado. Ana fica sabendo.', null, { timeout: 5000 });
   assert.deepEqual(decididos, [{ id: 'ap1', decisao: 'aceitar' }]);
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.hidden === true || document.querySelector('#notif-n')?.textContent === '');
 });
 
-test('pedido de review no sino: Enviar, Aprovar, Pedir mudanças e Descartar, prazo em dias, texto do review como texto e Enviar decide por POST', { skip: !CHROME, timeout: 60000 }, async t => {
-  const comentario = '<b>Missing</b> null check.';
-  const aprovacoes = [{ id: 'rev1', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana'], ['Comentários', '1'], ['src/a.ts:12', comentario]], criado: Date.now(), expira: Date.now() + 7 * 864e5 + 60000 }];
-  const decididos = [];
-  const p = await pagina(t, { contexto: 'painel', aprovacoes, decididos });
+test('pedido de review no sino: a frase da PR, a explicação, só "Ver review" no cartão, prazo em dias e texto como texto', { skip: !CHROME, timeout: 60000 }, async t => {
+  const aprovacoes = [{ id: 'rev1', tipo: 'review', agente: 'desenvolvedor', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana'], ['Comentários', '1']], criado: Date.now(), expira: Date.now() + 7 * 864e5 + 60000,
+    review: { numero: 530, corpo: 'ok', explicacao: 'A <b>PR</b> está boa.', comentarios: [{ caminho: 'a.ts', linha: 1, texto: 'x' }] } }];
+  const p = await pagina(t, { contexto: 'painel', aprovacoes, decididos: [] });
   await p.click('#notif-botao');
-  const caixa = p.locator('.notif-aprov');
+  const caixa = p.locator('#notif-voce .notif-item');
   await caixa.waitFor();
-  assert.equal(await caixa.locator('strong').textContent(), 'Enviar o review da #530');
-  assert.deepEqual(await caixa.locator('.notif-aprov-botoes button').allTextContents(), ['Enviar', 'Aprovar', 'Pedir mudanças', 'Descartar']);
-  assert.match(await caixa.textContent(), /GitHub · expira em 7 dias/);
-  assert.deepEqual(await caixa.locator('.pedido-linhas dd').allTextContents(), ['#530 de ana', '1', comentario]);
-  assert.equal(await caixa.locator('b').count(), 0, 'texto do review não vira HTML');
-  await caixa.locator('.notif-aceitar').click();
-  await p.waitForFunction(() => document.querySelector('.notif-retorno')?.textContent === 'Aceito. Envio em até 1 min.');
-  assert.deepEqual(decididos, [{ id: 'rev1', decisao: 'aceitar' }]);
+  assert.equal(await caixa.locator('.notif-titulo').textContent(), 'O Desenvolvedor revisou a PR #530 de ana e achou 1 ponto.');
+  assert.equal(await caixa.locator('.notif-citacao').textContent(), 'A <b>PR</b> está boa.');
+  assert.equal(await caixa.locator('b').count(), 0, 'explicação não vira HTML');
+  assert.deepEqual(await caixa.locator('.notif-pe button').allTextContents(), ['Ver review']);
+  assert.match(await caixa.locator('.notif-meta').textContent(), /GitHub · vence em 7 dias/);
 });
 
-test('pedido de review no sino: "Ver review" abre o pop-up com o corpo e os comentários como texto; Esc fecha só ele e o foco volta; o rodapé decide pelo cartão', { skip: !CHROME, timeout: 60000 }, async t => {
+test('pedido de review no sino: "Ver review" abre o pop-up com o corpo e os comentários como texto; Esc fecha só ele e o foco volta', { skip: !CHROME, timeout: 60000 }, async t => {
   const corpo = 'Resumo da review.\n\n<img src=x onerror="window.__xss=1"> duas linhas\nterceira';
   const review = { numero: 530, url: 'https://github.com/acme/app/pull/530', corpo, comentarios: [{ caminho: 'src/a.ts', linha: 12, texto: '<b>Missing</b> null check.\nSegunda linha.' }, { caminho: 'src/b.ts', linha: null, texto: 'Sem linha.' }] };
   const aprovacoes = [{ id: 'rev1', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana']], criado: Date.now(), expira: Date.now() + 7 * 864e5, texto: 'aviso', review }];
-  const decididos = [];
-  const p = await pagina(t, { contexto: 'painel', aprovacoes, decididos });
+  const p = await pagina(t, { contexto: 'painel', aprovacoes, decididos: [] });
   await p.click('#notif-botao');
-  const caixa = p.locator('.notif-aprov');
-  await caixa.waitFor();
-  assert.deepEqual(await caixa.locator('.notif-aprov-botoes button').allTextContents(), ['Enviar', 'Aprovar', 'Pedir mudanças', 'Descartar'], 'Ver review fica fora dos botões de decisão');
-  const ver = caixa.getByRole('button', { name: 'Ver review' });
+  const ver = p.getByRole('button', { name: 'Ver review' });
   await ver.click();
   const d = p.locator('dialog.rev-pop[open]');
   await d.waitFor();
-  assert.equal(await d.locator('h2').textContent(), 'Review da #530');
+  assert.equal(await d.locator('h2').textContent(), 'Review da PR #530');
   assert.equal(await d.getByRole('link', { name: 'Abrir a PR no GitHub' }).getAttribute('href'), review.url);
   assert.equal(await d.locator('.rev-pop-corpo').textContent(), corpo);
   assert.equal(await d.locator('.rev-pop-corpo').evaluate(n => getComputedStyle(n).whiteSpace), 'pre-wrap');
@@ -360,18 +358,15 @@ test('pedido de review no sino: "Ver review" abre o pop-up com o corpo e os come
   assert.deepEqual(await d.locator('.rev-pop-com p').allTextContents(), ['<b>Missing</b> null check.\nSegunda linha.', 'Sem linha.']);
   assert.equal(await d.locator('img, b').count(), 0, 'texto da review não vira HTML');
   assert.equal(await p.evaluate(() => window.__xss), undefined);
-  assert.deepEqual(await d.locator('footer button').allTextContents(), ['Enviar', 'Aprovar', 'Pedir mudanças', 'Descartar']);
-  assert.ok(await p.evaluate(() => document.querySelector('dialog.rev-pop').contains(document.activeElement)), 'o foco entra no pop-up');
+  assert.deepEqual(await d.locator('.rev-pop-escolha label > span').evaluateAll(ns => ns.map(n => n.firstChild.textContent)), ['Pedir mudanças', 'Aprovar a PR', 'Só comentar']);
+  assert.equal(await d.locator('.rev-pop-escolha small').first().textContent(), 'ana precisa corrigir antes do merge.');
+  assert.equal(await d.locator('input[type=radio]:checked').count(), 0, 'nenhuma resposta vem marcada');
+  assert.equal(await d.getByRole('button', { name: 'Mandar review' }).isDisabled(), true, 'sem escolha, nada a mandar');
+  assert.ok(await p.evaluate(() => document.querySelector('dialog.rev-pop').contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON'), 'o foco entra no texto, nunca num botão');
   await p.keyboard.press('Escape');
   await p.waitForFunction(() => !document.querySelector('dialog.rev-pop[open]'));
   assert.ok(await p.locator('.notif.aberta').isVisible(), 'a gaveta segue aberta');
   assert.equal(await p.evaluate(() => document.activeElement?.textContent), 'Ver review');
-  // Aprovar no rodapé: fecha o pop-up e decide como o botão do cartão
-  await ver.click(); await d.waitFor();
-  await d.getByRole('button', { name: 'Aprovar', exact: true }).click();
-  await p.waitForFunction(() => document.querySelector('.notif-retorno')?.textContent === 'Aceito. Aprovo a PR em até 1 min.');
-  assert.equal(await p.locator('dialog.rev-pop[open]').count(), 0);
-  assert.deepEqual(decididos, [{ id: 'rev1', decisao: 'aceitar', evento: 'APPROVE' }]);
 });
 
 test('pedido de review antigo, sem o corpo guardado: o pop-up mostra o texto do aviso; pedido comum não tem "Ver review"', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -382,74 +377,94 @@ test('pedido de review antigo, sem o corpo guardado: o pop-up mostra o texto do 
   ];
   const p = await pagina(t, { contexto: 'painel', aprovacoes, decididos: [] });
   await p.click('#notif-botao');
-  await p.locator('.notif-aprov').first().waitFor();
+  await p.locator('#notif-voce .notif-item').first().waitFor();
   assert.equal(await p.getByRole('button', { name: 'Ver review' }).count(), 1);
   await p.getByRole('button', { name: 'Ver review' }).click();
   const d = p.locator('dialog.rev-pop[open]');
   await d.waitFor();
-  assert.equal(await d.locator('h2').textContent(), 'Review da #529');
+  assert.equal(await d.locator('h2').textContent(), 'Review da PR #529');
   assert.equal(await d.locator('.rev-pop-corpo').textContent(), texto);
   assert.equal(await d.locator('i').count(), 0);
   assert.equal(await d.locator('a').count(), 0, 'url que não é https não vira link');
 });
 
-test('pedido de review no sino: Aprovar e Pedir mudanças decidem aceitar com o evento; Descartar e pedido comum não mandam evento', { skip: !CHROME, timeout: 60000 }, async t => {
-  for (const [rotulo, evento, aviso] of [['Aprovar', 'APPROVE', 'Aceito. Aprovo a PR em até 1 min.'], ['Pedir mudanças', 'REQUEST_CHANGES', 'Aceito. Peço as mudanças em até 1 min.']]) {
-    const aprovacoes = [{ id: 'rev1', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana']], criado: Date.now(), expira: Date.now() + 7 * 864e5 }];
+test('pop-up da review: cada escolha manda o evento certo ao servidor; Descartar recusa sem evento; pedido comum segue Aprovar e Recusar', { skip: !CHROME, timeout: 90000 }, async t => {
+  for (const [rotulo, evento, feito] of [
+    ['Pedir mudanças', 'REQUEST_CHANGES', 'Pedido de mudanças: mando ao GitHub em até 1 min.'],
+    ['Aprovar a PR', 'APPROVE', 'PR aprovada: mando ao GitHub em até 1 min.'],
+    ['Só comentar', 'COMMENT', 'Comentários: mando ao GitHub em até 1 min.'],
+  ]) {
+    const aprovacoes = [{ id: 'rev1', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #530', onde: 'GitHub', detalhes: [['PR', '#530 de ana']], criado: Date.now(), expira: Date.now() + 7 * 864e5, review: { numero: 530, corpo: 'ok', comentarios: [] } }];
     const decididos = [];
     const p = await pagina(t, { contexto: 'painel', aprovacoes, decididos });
     await p.click('#notif-botao');
-    const caixa = p.locator('.notif-aprov');
-    await caixa.waitFor();
-    await caixa.getByRole('button', { name: rotulo, exact: true }).click();
-    await p.waitForFunction((x) => document.querySelector('.notif-retorno')?.textContent === x, aviso);
-    assert.deepEqual(decididos, [{ id: 'rev1', decisao: 'aceitar', evento }]);
+    await p.getByRole('button', { name: 'Ver review' }).click();
+    const d = p.locator('dialog.rev-pop[open]');
+    await d.waitFor();
+    await d.getByRole('radio', { name: new RegExp('^' + rotulo) }).check();
+    await d.getByRole('button', { name: 'Mandar review' }).click();
+    await p.waitForFunction(x => document.querySelector('.notif-feito')?.textContent === x, feito);
+    assert.equal(await p.locator('dialog.rev-pop[open]').count(), 0);
+    assert.deepEqual(decididos, [{ id: 'rev1', decisao: 'aceitar', evento }], rotulo);
   }
-  // Descartar não leva evento
-  const aprovacoes = [{ id: 'rev2', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #531', onde: 'GitHub', detalhes: [], criado: Date.now(), expira: Date.now() + 7 * 864e5 }];
+  // Descartar review: recusa, sem evento
+  const aprovacoes = [{ id: 'rev2', tipo: 'review', agente: 'financas', caminho: 'rotina', sessao: null, titulo: 'Enviar o review da #531', onde: 'GitHub', detalhes: [], criado: Date.now(), expira: Date.now() + 7 * 864e5, review: { numero: 531, corpo: 'ok', comentarios: [] } }];
   const decididos = [];
   const p = await pagina(t, { contexto: 'painel', aprovacoes, decididos });
   await p.click('#notif-botao');
-  await p.locator('.notif-recusar', { hasText: 'Descartar' }).click();
-  await p.waitForFunction(() => document.querySelector('.notif-retorno')?.textContent === 'Recusado.');
+  await p.getByRole('button', { name: 'Ver review' }).click();
+  await p.locator('dialog.rev-pop[open]').getByRole('button', { name: 'Descartar review' }).click();
+  await p.waitForFunction(() => /^Review descartada/.test(document.querySelector('.notif-feito')?.textContent ?? ''));
   assert.deepEqual(decididos, [{ id: 'rev2', decisao: 'recusar' }]);
-  // pedido comum: sem Aprovar nem Pedir mudanças
+  // pedido comum: Aprovar e Recusar, sem evento
   const comum = [{ id: 'ap1', agente: 'financas', caminho: 'rotina', titulo: 'Pagar?', criado: Date.now(), expira: Date.now() + 3600000 }];
-  const p2 = await pagina(t, { contexto: 'painel', aprovacoes: comum, decididos: [] });
+  const d2 = [];
+  const p2 = await pagina(t, { contexto: 'painel', aprovacoes: comum, decididos: d2 });
   await p2.click('#notif-botao');
-  await p2.locator('.notif-aprov').waitFor();
-  assert.deepEqual(await p2.locator('.notif-aprov-botoes button').allTextContents(), ['Aceitar', 'Recusar']);
+  await p2.locator('#notif-voce .notif-item').waitFor();
+  assert.deepEqual(await p2.locator('#notif-voce .notif-pe button').allTextContents(), ['Aprovar', 'Recusar']);
+  await p2.getByRole('button', { name: 'Recusar' }).click();
+  await p2.waitForFunction(() => document.querySelector('.notif-feito')?.textContent === 'Recusado.');
+  assert.deepEqual(d2, [{ id: 'ap1', decisao: 'recusar' }]);
 });
 
-test('Prospecção no sino: texto e nicho viram aviso sem botões com link para o chat do agente; envio segue com Aprovar e Recusar; decidido some na releitura', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Prospecção no sino: texto e nicho são aviso com Abrir conversa; os envios viram um item e o pop-up manda só as marcadas; decidido some na releitura', { skip: !CHROME, timeout: 60000 }, async t => {
   const prospeccao = [
     { id: 1, agente: 'vendas', nomeDoAgente: 'Vendas', tipo: 'texto', criada: new Date().toISOString(), texto: { chave: 'abertura', atual: 'Oi', nova: '<b>Oi</b>' }, aviso: 'Vendas propôs um texto: abertura', link: '/conversa?agente=vendas' },
-    { id: 2, agente: 'vendas', nomeDoAgente: 'Vendas', tipo: 'nicho', criada: new Date().toISOString(), nicho: { nome: 'Pet shop' }, aviso: 'Vendas propôs um nicho: <img src=x onerror=alert(1)>', link: '/conversa?agente=vendas' },
+    { id: 2, agente: 'vendas', nomeDoAgente: 'Vendas', tipo: 'nicho', criada: new Date().toISOString(), nicho: { nome: 'Pet <img src=x onerror=alert(1)>' }, aviso: 'x', link: '/conversa?agente=vendas' },
     { id: 3, agente: 'vendas', nomeDoAgente: 'Vendas', tipo: 'envio', criada: new Date().toISOString(), envio: { tipo: 'abertura', texto: 'Oi, tudo bem?', comImagem: false, lead: 9, nomeExibicao: 'Loja' } },
+    { id: 4, agente: 'vendas', nomeDoAgente: 'Vendas', tipo: 'envio', criada: new Date().toISOString(), envio: { tipo: 'resposta', texto: 'Que bom!', comImagem: false, lead: 10, nomeExibicao: 'Pet Feliz' } },
+    { id: 5, agente: 'vendas', nomeDoAgente: 'Vendas', tipo: 'pix', criada: new Date().toISOString() },
   ];
   const decididos = [];
   const p = await pagina(t, { prospeccao, decididos });
   await p.setViewportSize({ width: 1440, height: 900 });
-  // 3 da Prospecção + o aviso de rotina do servidor falso.
+  // 4 itens (texto, nicho, os envios juntos, pix); o aviso de rotina do servidor falso só acende o ponto.
   await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '4');
-  assert.match(await p.locator('#notif-botao').getAttribute('aria-label'), /1 aprovação de Prospecção e 2 propostas de Prospecção/);
+  assert.equal(await p.locator('#notif-botao').getAttribute('aria-label'), 'Notificações: 4 coisas precisam de você e 1 aviso novo');
   await p.click('#notif-botao');
-  const avisos = p.locator('.notif-proposta');
-  await avisos.first().waitFor();
-  assert.deepEqual(await avisos.locator('span').allTextContents(), ['Vendas propôs um texto: abertura', 'Vendas propôs um nicho: <img src=x onerror=alert(1)>']);
-  assert.equal(await p.locator('.notif-proposta img').count(), 0, 'o aviso entra como texto');
-  assert.equal(await avisos.locator('button').count(), 0, 'sem Aprovar nem Recusar no aviso');
-  assert.deepEqual(await avisos.getByRole('link', { name: 'Decidir no chat' }).evaluateAll(as => as.map(a => a.getAttribute('href'))), ['/conversa?agente=vendas', '/conversa?agente=vendas']);
+  const titulos = await p.locator('#notif-voce .notif-titulo').allTextContents();
+  assert.ok(titulos.includes('Vendas propôs um texto novo para a primeira mensagem.'), titulos);
+  assert.ok(titulos.includes('Vendas propôs um nicho novo: Pet <img src=x onerror=alert(1)>.'), titulos);
+  assert.ok(titulos.includes('Vendas escreveu 2 mensagens e espera seu ok.'), titulos);
+  assert.ok(titulos.includes('Vendas pede seu ok para um pagamento por PIX.'), titulos);
   assert.equal(await p.getByText('mudança de texto').count(), 0);
+  assert.equal(await p.locator('#notif-voce img').count(), 0, 'o aviso entra como texto');
+  assert.deepEqual(await p.getByRole('link', { name: 'Abrir conversa' }).evaluateAll(as => as.map(a => a.getAttribute('href'))), ['/conversa?agente=vendas', '/conversa?agente=vendas']);
   if (FOTOS) await p.screenshot({ path: FOTOS + '/sino-proposta.png' });
-  // O envio continua decidido no sino.
-  await p.locator('.notif-envios summary').click();
-  const envio = p.locator('.notif-envios .notif-prosp');
-  assert.ok(await envio.getByRole('button', { name: 'Aprovar' }).isVisible());
-  assert.ok(await envio.getByRole('button', { name: 'Recusar' }).isVisible());
-  // Decidido no chat (outra aba): some na releitura seguinte, e o número cai.
+  // As mensagens: desmarca uma e manda a outra; a desmarcada é recusada.
+  await p.getByRole('button', { name: 'Revisar mensagens' }).click();
+  const d = p.locator('dialog.notif-msgs[open]');
+  await d.waitFor();
+  assert.equal(await d.locator('h2').textContent(), '2 mensagens de Vendas');
+  assert.equal(await d.locator('.rev-pop-pri').textContent(), 'Mandar as 2');
+  await d.getByRole('checkbox').nth(1).uncheck();
+  assert.equal(await d.locator('.rev-pop-pri').textContent(), 'Mandar 1');
+  await d.locator('.rev-pop-pri').click();
+  await p.waitForFunction(() => document.querySelector('.notif-feito')?.textContent === '1 mensagem aprovada. Sai no próximo envio.');
+  assert.deepEqual(decididos, [{ id: 3, decisao: 'aprovar' }, { id: 4, decisao: 'recusar' }]);
+  // Decidido no chat (outra aba): some na releitura seguinte.
   prospeccao.splice(0, 2);
   await p.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await p.waitForFunction(() => document.querySelectorAll('.notif-proposta').length === 0);
-  assert.deepEqual(decididos, []);
+  await p.waitForFunction(() => ![...document.querySelectorAll('#notif-voce .notif-titulo')].some(n => /propôs/.test(n.textContent)));
 });

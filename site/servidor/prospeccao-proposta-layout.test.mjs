@@ -132,8 +132,8 @@ test("Aprovar decide pela rota de sempre: grava a versão nova, o cartão vira l
   await p.route("**/api/fila", (r) => r.fulfill({ json: { pendentes: [] } }));
   await p.evaluate(() => window.dispatchEvent(new Event("focus")));
   await p.locator("#notif-botao").click();
-  await p.locator(".notif-proposta").first().waitFor();
-  assert.deepEqual(await p.locator(".notif-proposta span").allTextContents(), ["Vendas propôs um nicho: Pet shop"]);
+  await p.locator("#notif-voce .notif-titulo").first().waitFor();
+  assert.deepEqual(await p.locator("#notif-voce .notif-titulo").allTextContents(), ["Vendas propôs um nicho novo: Pet shop."]);
   if (PRINTS) { await esconderAvisoDoModelo(p); await p.screenshot({ path: join(PRINTS, "aprovar-no-chat-sino.png") }); }
 });
 

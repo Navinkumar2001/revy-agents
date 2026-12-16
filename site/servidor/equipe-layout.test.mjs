@@ -174,7 +174,7 @@ test('aside: "Ver review" abre o pop-up com o corpo e os comentários como texto
   await ver.click();
   const d = p.locator('dialog.rev-pop[open]');
   await d.waitFor();
-  assert.equal(await d.locator('h2').textContent(), 'Review da #530');
+  assert.equal(await d.locator('h2').textContent(), 'Review da PR #530');
   assert.equal(await d.getByRole('link', { name: 'Abrir a PR no GitHub' }).getAttribute('href'), review.url);
   assert.equal(await d.locator('.rev-pop-corpo').textContent(), corpo);
   assert.deepEqual(await d.locator('.rev-pop-com code').allTextContents(), ['src/a.ts:12']);
