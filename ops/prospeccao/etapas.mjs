@@ -151,6 +151,12 @@ export function assumir(lead) {
   lead.assumida = true;
 }
 
+/** O lead espera o dono (coluna "Esperando você"). `tipo`: interesse (quer fechar) ou duvida. Não grava preço, PIX nem call. */
+export function esperarDono(lead, tipo, agora, motivo) {
+  if (!["interesse", "duvida"].includes(tipo)) throw falha("entrada-invalida", "use interesse|duvida");
+  lead.aguardandoDono = { tipo, desde: new Date(agora).toISOString(), ...(motivo ? { motivo: String(motivo).slice(0, 300) } : {}) };
+}
+
 function validarMensagens(mensagens) {
   if (!Array.isArray(mensagens) || mensagens.some((m) => !m || !["eu", "ela"].includes(m.de))) {
     throw falha("entrada-invalida", 'esperado [{de:"eu"|"ela", texto}]');

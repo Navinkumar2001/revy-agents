@@ -50,7 +50,7 @@ const nomeDoNicho = (slug) => nichos.find((n) => n.slug === slug)?.nome;
 
 function marcasDe(l) {
   const m = el('span', 'marcas');
-  if (l.marcas.aguardandoVoce) m.append(el('span', 'atencao', 'aguardando você'));
+  if (l.marcas.aguardandoVoce) m.append(el('span', 'atencao', 'Esperando você'));
   if (l.marcas.assumida) m.append(el('span', '', 'assumida'));
   if (l.marcas.previa) m.append(el('span', '', 'prévia'));
   if (l.marcas.telefoneRepetido) m.append(el('span', '', 'telefone repetido'));
@@ -155,6 +155,8 @@ async function ler() {
     const { csrf: _, ...lido } = l.value;
     quadro = lido;
     trocarNichos(lido.nichos);
+    // Nesta entrega só há um canal: sem lead de outro e sem filtro escolhido, o filtro de canal não aparece.
+    $('filtro-canal').parentElement.hidden = !$('filtro-canal').value && new Set((lido.leads ?? []).map((x) => x.canal)).size < 2;
     $('filtros').hidden = false; $('abrir-busca').hidden = false; $('quadro-erro').hidden = true;
   } else falhou(`${l.reason.message}${quadro ? ' Os cards abaixo são da última leitura.' : ''}`);
   desenhar();

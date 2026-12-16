@@ -3,13 +3,13 @@
 import { lerAgentes, slugDoNome } from "../agente/agentes.mjs";
 import { erro } from "../comum/util.mjs";
 import { PROSPECCAO_PADRAO } from "./config.mjs";
-import { colunaDoLead } from "./etapas.mjs";
-import { lerLead, listarLeads, resumoDoAgente } from "./leads.mjs";
+import { colunaDoLead, esperarDono } from "./etapas.mjs";
+import { lerLead, listarLeads, mudarLead, resumoDoAgente } from "./leads.mjs";
 import { lerListas, listarNichos, salvarNicho, travarAgente, validarNicho } from "./nichos.mjs";
 import { criarPendencia } from "./pendencias.mjs";
 import { normalizar } from "./regras.mjs";
 
-const TOOLS_DO_DONO = ["estado", "fila", "ver_lead", "nichos", "buscar", "rascunho_texto", "pesquisar_nicho", "rascunho_nicho"];
+const TOOLS_DO_DONO = ["estado", "fila", "ver_lead", "nichos", "buscar", "rascunho_texto", "pesquisar_nicho", "rascunho_nicho", "passar_ao_dono"];
 // `pedido` é o chat do dono antigo (mesma lista); `respostas` e `construtor` chegam na entrega 2a.
 export const PERFIS = Object.freeze({ dono: TOOLS_DO_DONO, pedido: TOOLS_DO_DONO, respostas: [], construtor: [] });
 /** A execução (prospeccao_rodadas.tipo) diz o perfil. */
@@ -57,6 +57,7 @@ const DEFINICOES = {
   rascunho_texto: ["Propõe um texto do agente; o dono aprova no sino.", objeto({ chave: texto("roteiro, negociacao, rotina, pos-venda, abertura, lembrete ou follow-up"), texto: texto("o texto inteiro") }, ["chave", "texto"])],
   pesquisar_nicho: ["O que o servidor já sabe (nichos, listas, padrões). Não faz rede: pesquise com a web do chat.", objeto({ nicho: texto("tema, opcional") })],
   rascunho_nicho: ["Propõe um nicho inteiro (rascunho); o dono aprova no sino.", objeto(NICHO_PROPS, ["nome", "buscas", "entra"])],
+  passar_ao_dono: ["Passa o lead ao dono quando ele QUER FECHAR (aceitou o preço, perguntou como pagar, pediu para começar). Só pergunta de preço não passa.", objeto({ id: { type: "integer" }, motivo: texto("por que o lead quer fechar, em uma frase") }, ["id", "motivo"])],
 };
 /** As definições MCP de um perfil, sem banco: o servidor MCP (processo à parte) só precisa disto. */
 export const definicoesDoPerfil = (perfil) => (PERFIS[perfil] ?? []).map((name) => ({ name, description: DEFINICOES[name][0], inputSchema: DEFINICOES[name][1] }));
@@ -74,8 +75,10 @@ const textoOpcional = (v, rotulo) => {
   return v;
 };
 
-/** @param {{ banco: { consultar: Function, transacao: Function }, buscas: { iniciar: Function }, raiz: string, agora?: () => number }} deps */
-export function criarTools({ banco, buscas, raiz, agora = () => Date.now() }) {
+const MAX_IGNORAR = 20;
+/** @param {{ banco: { consultar: Function, transacao: Function }, buscas: { iniciar: Function }, raiz: string, agora?: () => number, avisar?: (aviso: { agente: string, dono: string|null, titulo: string, texto: string }) => unknown }} deps
+ *  `avisar` leva o aviso ao sino e ao push; sem ele a passagem só marca o lead. */
+export function criarTools({ banco, buscas, raiz, agora = () => Date.now(), avisar = null }) {
   const marcarFez = (contexto) => (contexto.execucao ? banco.consultar("update prospeccao_rodadas set fez = true where id = $1", [contexto.execucao]) : null);
 
   async function contagens(leadId) {
@@ -115,12 +118,30 @@ export function criarTools({ banco, buscas, raiz, agora = () => Date.now() }) {
       await marcarFez(contexto);
       return { pendencia, aviso: "Fica no sino até o dono aprovar." };
     },
-    async pesquisar_nicho({ agente }) {
+    async pesquisar_nicho({ agente }, args) {
       const [nichos, listas] = await Promise.all([listarNichos(banco, agente), lerListas(banco, agente)]);
+      const tema = typeof args.nicho === "string" ? normalizar(args.nicho) : "";
+      const doTema = tema ? nichos.filter((n) => normalizar(`${n.slug} ${n.nome}`).includes(tema)) : nichos;
+      // `ignorar` guarda trechos de nome de loja já abordada: texto de terceiro. Só a contagem e uma amostra cortada, marcada como dado.
+      const { ignorar = [], ...resto } = listas ?? {};
       return {
-        nichos: nichos.map((n) => ({ slug: n.slug, nome: n.nome, estado: n.estado, buscas: n.buscas })),
-        listas, padrao: { busca: PROSPECCAO_PADRAO.busca, fila: PROSPECCAO_PADRAO.fila },
+        nichos: doTema.map((n) => ({ slug: n.slug, nome: n.nome, estado: n.estado, buscas: n.buscas })),
+        listas: { ...resto, ignorar: { total: ignorar.length, amostra: ignorar.slice(0, MAX_IGNORAR).map((i) => dado(i, MAX_NOME)) } },
+        padrao: { busca: PROSPECCAO_PADRAO.busca, fila: PROSPECCAO_PADRAO.fila },
       };
+    },
+    async passar_ao_dono(contexto, args) {
+      const motivo = typeof args.motivo === "string" ? args.motivo.trim() : "";
+      if (!motivo) throw erro(400, "Diga por que o lead quer fechar.");
+      const id = idDe(args.id);
+      doAgente(await lerLead(banco, id), contexto.agente);
+      // O agente do lead foi conferido acima; mudarLead trava a linha e grava só aguardandoDono.
+      await mudarLead(banco, id, (l) => { doAgente(l, contexto.agente); esperarDono(l, "interesse", agora(), motivo); });
+      await marcarFez(contexto);
+      // O aviso é cortesia: o lead já está marcado, então uma falha do sino ou do push não desfaz a passagem.
+      let avisado = false;
+      try { await avisar?.({ agente: contexto.agente, dono: contexto.dono ?? null, titulo: `Lead ${id} quer fechar`, texto: motivo.slice(0, 300) }); avisado = Boolean(avisar); } catch { /* sem aviso */ }
+      return { ok: true, lead: id, coluna: "esperando-voce", avisado };
     },
     async rascunho_nicho(contexto, args) {
       const { agente } = contexto;

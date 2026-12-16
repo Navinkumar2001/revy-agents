@@ -79,7 +79,7 @@ function versaoDoTexto(v) {
  * `buscas` é o criarBuscas do processo (ops/prospeccao/busca.mjs). Rota nova: uma função em `leituras` ou em `escritas`
  * (e, se escreve, o nome dela em ACOES_POST). Todas recebem o id de um agente de prospecção já conferido.
  */
-export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.now() }) {
+export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.now(), avisar = null }) {
   // O ts da última mensagem de cada lead do agente (ou só do `lead`).
   async function ultimasMensagens(agente, lead = null) {
     const { rows } = await banco.consultar(
@@ -189,7 +189,7 @@ export function criarRotasProspeccao({ raiz, banco, buscas, agora = () => Date.n
     },
   };
 
-  const tools = criarTools({ banco, buscas, raiz, agora });
+  const tools = criarTools({ banco, buscas, raiz, agora, avisar });
   // O token manda: o agente e o perfil saem da linha da execução, nunca do corpo. Qualquer recusa é o mesmo 403, sem detalhe.
   async function tool(id, token, dados) {
     const execucao = await conferirToken(banco, id, token);
