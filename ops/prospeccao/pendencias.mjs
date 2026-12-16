@@ -1,5 +1,7 @@
 // O que espera o dono no sino. Aprovar nicho ativa o rascunho; aprovar texto grava a versão nova; os outros tipos só mudam de estado.
 import { erro } from "../comum/util.mjs";
+import { lerControle } from "./controle.mjs";
+import { ENVIO_LIBERADO } from "./envio.mjs";
 import { apagarRascunho } from "./nichos.mjs";
 import { novaVersao, validarTexto } from "./textos.mjs";
 
@@ -41,7 +43,8 @@ export async function listarPendencias(banco, { estado = "aberta" } = {}) {
   return rows.map(lida);
 }
 
-export async function decidirPendencia(banco, { id, decisao, por }) {
+/** `liberado` só existe para os testes: em produção vale a constante do código. */
+export async function decidirPendencia(banco, { id, decisao, por, liberado = ENVIO_LIBERADO }) {
   if (!["aprovar", "recusar"].includes(decisao)) throw erro(400, "A decisão deve ser aprovar ou recusar.");
   if (typeof por !== "string" || por === "") throw erro(400, "Falta dizer quem decidiu.");
   const estado = decisao === "aprovar" ? "aprovada" : "recusada";
@@ -63,6 +66,17 @@ export async function decidirPendencia(banco, { id, decisao, por }) {
         if (rowCount === 0) throw erro(409, "O rascunho desse nicho mudou ou não existe mais; confira de novo.");
       } else {
         await apagarRascunho(tx, agente, dados.slug, dados.versao ?? null);
+      }
+    } else if (tipo === "envio") {
+      // O ensaio de um envio. Aprovar só vale com a liberação do código E o interruptor do agente ligados: senão 409 e
+      // nada muda (a decisão acima desfaz junto). Ligado, o envio volta à fila já aprovado e o despacho confere as travas de novo.
+      const envio = Number.isSafeInteger(Number(dados?.envio)) ? Number(dados.envio) : null;
+      if (decisao === "aprovar") {
+        if (!liberado || !(await lerControle(tx, agente)).envioLigado) throw erro(409, "Envio desligado.");
+        const { rowCount } = await tx.consultar("update prospeccao_envios set estado = 'na-fila', aprovado = true, ate = null, motivo = null where id = $1 and agente = $2 and estado = 'ensaio'", [envio, agente]);
+        if (rowCount === 0) throw erro(409, "Esse envio já não está esperando.");
+      } else {
+        await tx.consultar("update prospeccao_envios set estado = 'recusado', motivo = 'recusado pelo dono' where id = $1 and agente = $2 and estado = 'ensaio'", [envio, agente]);
       }
     } else if (tipo === "texto" && decisao === "aprovar") {
       const { rows: [t] } = await tx.consultar("select coalesce(max(versao), 0) as v from prospeccao_textos where agente = $1 and chave = $2", [agente, dados.chave]);

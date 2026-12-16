@@ -5,6 +5,9 @@ import { servicoVivo } from "../conexoes/whatsapp-pessoal/manter.mjs";
 import { subir as subirDeVerdade } from "../operacao/servico.mjs";
 import { lerSituacoes, MODULO, pastaDoServico, SERVICO } from "./servico-comum.mjs";
 
+// O painel usa o mesmo teste de "serviço de pé" do timer.
+export { servicoVivo };
+
 export function manterServico(raiz, { pasta = pastaDoServico(raiz), vivo = servicoVivo, subir = subirDeVerdade } = {}) {
   if (!moduloLigado(MODULO, raiz)) return "desligado";
   if (!Object.values(lerSituacoes(pasta)).some((s) => s?.situacao === "ligada")) return "ninguem";
