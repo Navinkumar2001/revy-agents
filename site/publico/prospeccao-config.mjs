@@ -8,6 +8,7 @@ const ESFORCOS = { low: 'baixo', medium: 'médio', high: 'alto', xhigh: 'muito a
 export const NOMES_DOS_TEXTOS = {
   roteiro: 'Roteiro da conversa', negociacao: 'Negociação de preço', rotina: 'Rotina do dia', 'pos-venda': 'Depois da venda',
   abertura: 'Primeira mensagem', lembrete: 'Lembrete para quem não respondeu', 'follow-up': 'Retomada da conversa',
+  apresentacao: 'Apresentação (2ª mensagem)', argumentos: 'Argumentos para convencer', passagem: 'Quando passar para você',
 };
 // O nome de cada campo na tela: o rótulo dele e o que a frase de erro do servidor passa a dizer no lugar da chave.
 const ROTULOS = {
