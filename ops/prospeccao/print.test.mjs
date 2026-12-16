@@ -197,3 +197,20 @@ test("conteudo no molde.json: lerMolde valida, montarHtmlSite aplica antes do no
   writeFileSync(join(pasta, "molde.json"), JSON.stringify({ ...MOLDE, conteudo: { html: "<script>" } }));
   assert.throws(() => lerMolde(pasta), /molde: conteúdo: campo html desconhecido/);
 });
+
+test("validarMolde aceita a foto do Unsplash por endereço (sem arquivo) na hero; montarHtmlSite põe o hotlink e o crédito", (t) => {
+  const raiz = raizTemporaria(t);
+  const html = HERO.replace('src="a.webp"', 'src="assets/hero.webp"');
+  const pasta = moldeEm(raiz, "remota", html);
+  const url = "https://images.unsplash.com/photo-1517841905240?ixid=M3w&w=1920&q=80&fm=jpg&fit=max";
+  const fotos = [{ slot: "assets/hero.webp", arquivo: url, credito: { nome: "Ana", perfil: "https://unsplash.com/@ana" } }];
+  writeFileSync(join(pasta, "molde.json"), JSON.stringify({ ...MOLDE, conteudo: { fotos } }));
+  const molde = lerMolde(pasta);
+  assert.deepEqual(validarMolde(pasta, molde), { ok: true, avisos: [] });
+  const out = montarHtmlSite(html, { nome: "Pele" }, molde);
+  assert.match(out, /data-hero-media><img src="https:\/\/images\.unsplash\.com\/photo-1517841905240\?ixid=M3w&amp;w=1920/);
+  assert.match(out, /Fotos: <a href="https:\/\/unsplash\.com\/@ana\?utm_source=brain_prospeccao&amp;utm_medium=referral"[^>]*>Ana<\/a> no <a href="https:\/\/unsplash\.com\/\?utm_source=brain_prospeccao/);
+  // Outro host no lugar da foto: o molde nem é lido.
+  writeFileSync(join(pasta, "molde.json"), JSON.stringify({ ...MOLDE, conteudo: { fotos: [{ ...fotos[0], arquivo: url.replace("images.unsplash.com", "evil.com") }] } }));
+  assert.throws(() => lerMolde(pasta), /arquivo fora do formato/);
+});

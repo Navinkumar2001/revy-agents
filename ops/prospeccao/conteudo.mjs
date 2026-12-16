@@ -5,7 +5,9 @@
 //   cores    { "--var": "#hex" }            só variável do :root do styles.css que já é cor hex
 //   familias { "--var": "'Fonte', serif" }  só variável do :root que já é pilha de fonte
 //   fontes   URL css2 do Google Fonts (a mesma regra da vitrine)
-//   fotos    [{ slot, arquivo, alt? }]       `slot` = o src de um <img> do HTML; `arquivo` = assets/foto-<hex>.jpg do molde
+//   fotos    [{ slot, arquivo, alt?, credito? }]  `slot` = o src de um <img> do HTML; `arquivo` = assets/foto-<hex>.jpg do molde
+//            ou o endereço da foto em https://images.unsplash.com (hotlink, regra da API do Unsplash), que exige
+//            `credito: { nome, perfil }` (perfil = https://unsplash.com/@usuario); o site ganha a linha "Fotos: <nome> no Unsplash"
 // Sem parser: troca de string sobre os trechos de texto e as tags, conferida contra o HTML antes de valer (`conferirConteudo`).
 import { escapar } from "./vitrine.mjs";
 
@@ -15,11 +17,26 @@ const FONTES = /^https:\/\/fonts\.googleapis\.com\/css2\?[A-Za-z0-9+:;@,.&=_%-]{
 const VARIAVEL = /^--[a-z][a-z0-9-]{0,39}$/;
 const CHAVE_SECAO = /^[a-z][a-z0-9-]{0,39}$/;
 const ARQUIVO_FOTO = /^assets\/foto-[0-9a-f]{12}\.jpg$/;
+const FOTO_UNSPLASH = /^https:\/\/images\.unsplash\.com\/[A-Za-z0-9._~-]{1,120}\?[A-Za-z0-9._~=&%-]{1,400}$/;
+const PERFIL_UNSPLASH = /^https:\/\/unsplash\.com\/@[A-Za-z0-9_.-]{1,60}$/;
+/** O nome do app no Unsplash, nos parâmetros utm dos links de crédito (regra da API). */
+export const APP_UNSPLASH = "brain_prospeccao";
+const UTM = `utm_source=${APP_UNSPLASH}&utm_medium=referral`;
 const SLOT = /^assets\/[a-z0-9][a-z0-9._-]{0,80}\.(?:webp|jpe?g|png|avif)$/;
 const CONTROLE = /[\u0000-\u0008\u000b-\u001f\u007f<>]/;
 const PILHA_DE_FONTE = /\b(?:serif|sans-serif|monospace|system-ui|cursive)\b/;
-const MAX = { textos: 200, de: 400, para: 600, secoes: 30, cores: 30, familias: 6, fotos: 40, alt: 200 };
+const MAX = { textos: 200, de: 400, para: 600, secoes: 30, cores: 30, familias: 6, fotos: 40, alt: 200, autor: 80 };
 const CAMPOS = ["textos", "secoes", "cores", "familias", "fontes", "fotos"];
+
+/** Endereço de foto do Unsplash para hotlink: só https://images.unsplash.com, sem porta, usuário nem fragmento, já canônico. */
+export function fotoDoUnsplash(v) {
+  if (typeof v !== "string" || !FOTO_UNSPLASH.test(v)) return false;
+  let u;
+  try { u = new URL(v); } catch { return false; }
+  return u.protocol === "https:" && u.hostname === "images.unsplash.com" && !u.port && !u.username && !u.password && !u.hash && u.href === v;
+}
+/** Perfil de fotógrafo do Unsplash: https://unsplash.com/@usuario. */
+export const perfilDoUnsplash = (v) => typeof v === "string" && PERFIL_UNSPLASH.test(v);
 
 const falha = (msg) => { const e = new Error(`conteúdo: ${msg}`); e.status = 400; return e; };
 const objetoSimples = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -65,10 +82,18 @@ export function validarConteudo(bruto) {
   if (bruto.fotos !== undefined) {
     if (!Array.isArray(bruto.fotos) || bruto.fotos.length > MAX.fotos) throw falha(`fotos deve ser uma lista de até ${MAX.fotos}`);
     c.fotos = bruto.fotos.map((f, i) => {
-      if (!objetoSimples(f) || Object.keys(f).some((k) => !["slot", "arquivo", "alt"].includes(k))) throw falha(`fotos[${i}] deve ter só slot, arquivo e alt`);
+      if (!objetoSimples(f) || Object.keys(f).some((k) => !["slot", "arquivo", "alt", "credito"].includes(k))) throw falha(`fotos[${i}] deve ter só slot, arquivo, alt e credito`);
       if (typeof f.slot !== "string" || !SLOT.test(f.slot)) throw falha(`fotos[${i}].slot deve ser o src de uma foto do molde (assets/...)`);
-      if (typeof f.arquivo !== "string" || !ARQUIVO_FOTO.test(f.arquivo)) throw falha(`fotos[${i}].arquivo fora do formato`);
-      return { slot: f.slot, arquivo: f.arquivo, ...(f.alt !== undefined && { alt: textoCurto(f.alt, MAX.alt, `fotos[${i}].alt`, { vazio: true }) }) };
+      const remota = fotoDoUnsplash(f.arquivo);
+      if (!remota && (typeof f.arquivo !== "string" || !ARQUIVO_FOTO.test(f.arquivo))) throw falha(`fotos[${i}].arquivo fora do formato`);
+      let credito;
+      if (remota) {
+        const c = f.credito;
+        if (!objetoSimples(c) || Object.keys(c).some((k) => k !== "nome" && k !== "perfil")) throw falha(`fotos[${i}].credito deve ser { nome, perfil } (foto do Unsplash)`);
+        if (!perfilDoUnsplash(c.perfil)) throw falha(`fotos[${i}].credito.perfil deve ser https://unsplash.com/@usuario`);
+        credito = { nome: textoCurto(c.nome, MAX.autor, `fotos[${i}].credito.nome`), perfil: c.perfil };
+      } else if (f.credito !== undefined) throw falha(`fotos[${i}].credito só vale para foto do Unsplash`);
+      return { slot: f.slot, arquivo: f.arquivo, ...(f.alt !== undefined && { alt: textoCurto(f.alt, MAX.alt, `fotos[${i}].alt`, { vazio: true }) }), ...(credito && { credito }) };
     });
     if (new Set(c.fotos.map((f) => f.slot)).size !== c.fotos.length) throw falha("o mesmo slot de foto aparece duas vezes");
   }
@@ -193,6 +218,21 @@ export function conferirConteudo(html, css, conteudo, nomes = []) {
   return problemas;
 }
 
+const ESTILO_CREDITO = ".fotos-credito{margin:0;padding:10px 16px;font:12px/1.4 system-ui,sans-serif;text-align:center;color:#555;background:#fff}.fotos-credito a{color:inherit;text-decoration:underline}";
+
+/**
+ * A linha de crédito das fotos do Unsplash (regra da API): "Fotos: <a>Ana</a>, <a>Leo</a> no <a>Unsplash</a>", com os links
+ * do perfil e do unsplash.com e os utm do app. Sem foto do Unsplash: "".
+ */
+export function creditosDoUnsplash(fotos) {
+  const porPerfil = new Map();
+  for (const f of fotos ?? []) if (f.credito && !porPerfil.has(f.credito.perfil)) porPerfil.set(f.credito.perfil, f.credito.nome);
+  if (!porPerfil.size) return "";
+  const link = (href, texto) => `<a href="${escapar(`${href}?${UTM}`)}" rel="noopener nofollow" target="_blank">${escapar(texto)}</a>`;
+  const nomes = [...porPerfil].map(([perfil, nome]) => link(perfil, nome)).join(", ");
+  return `<p class="fotos-credito">Fotos: ${nomes} no ${link("https://unsplash.com/", "Unsplash")}</p>`;
+}
+
 /** O HTML com o `conteudo` aplicado. Só troca o que `conferirConteudo` aceitou; o que não casa fica como estava. */
 export function aplicarConteudo(html, conteudo) {
   if (!conteudo) return html;
@@ -211,12 +251,14 @@ export function aplicarConteudo(html, conteudo) {
     out = out.replace(/<img\b[^>]*>/gi, (tag) => {
       const f = porSlot.get(atributo(tag, "src"));
       if (!f) return tag;
-      let t = tag.replace(/\s+(?:srcset|sizes)="[^"]*"/gi, "").replace(/\ssrc="[^"]*"/i, () => ` src="${f.arquivo}"`);
+      let t = tag.replace(/\s+(?:srcset|sizes)="[^"]*"/gi, "").replace(/\ssrc="[^"]*"/i, () => ` src="${escapar(f.arquivo)}"`);
       if (f.alt !== undefined) t = /\salt="/i.test(t) ? t.replace(/\salt="[^"]*"/i, () => ` alt="${escapar(f.alt)}"`) : t.replace(/^<img\b/i, () => `<img alt="${escapar(f.alt)}"`);
       return t;
     });
     // O preload da hero antiga não serve mais.
     out = out.replace(/<link\b[^>]*rel="preload"[^>]*>/gi, (tag) => (porSlot.has(atributo(tag, "href")) ? "" : tag));
+    const linha = creditosDoUnsplash(conteudo.fotos);
+    if (linha) out = out.replace(/<\/head>/i, () => `<style>${ESTILO_CREDITO}</style></head>`).replace(/<\/body>/i, () => `${linha}</body>`);
   }
   if (conteudo.secoes) {
     const secoes = secoesDoHtml(out);

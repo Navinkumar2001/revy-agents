@@ -18,8 +18,10 @@ Spec: "Agente de Prospecção" (2026-12-11-agente-prospeccao-design.md), nos spe
   Formato fechado, conferido contra o HTML (`conferirConteudo`) e aplicado por `montarHtmlSite`; nada de HTML ou CSS livre.
 - `moldes-rascunho.mjs`: o molde que o agente propõe (`rascunho_molde`): rascunho na pasta do agente, vitrine inteira obrigatória,
   e `instalarMolde` + `commitarMolde` quando o dono aprova no cartão.
-- `fotos.mjs` + `foto-processo.mjs`: busca e download no Unsplash/Pexels (lista fixa de hosts, redirecionamento conferido a cada
-  salto, tipo/tamanho/bytes), regravada como JPEG no Chromium travado; a ficha (fonte, autor, licença) fica ao lado.
+- `fotos.mjs` + `foto-processo.mjs`: busca no Unsplash/Pexels. Pexels: download com lista fixa de hosts (redirecionamento conferido a
+  cada salto, tipo/tamanho/bytes), regravada como JPEG no Chromium travado. Unsplash (regras da API): nunca baixada; a ficha guarda o
+  hotlink em images.unsplash.com (com o ixid), o fotógrafo e o perfil, o aviso de download vai uma vez na escolha, e o site do molde
+  mostra "Fotos: <nome> no Unsplash" com os utm de `brain_prospeccao`. O print busca essas fotos só como imagem (print-processo.mjs).
 
 ## Invariantes
 

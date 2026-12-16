@@ -17,6 +17,7 @@ const HTML = `<!doctype html><html><head><link rel="stylesheet" href="styles.css
 <section class="showroom" id="showroom"><p>Visite o showroom</p></section>
 </main><footer>Travessa Móveis</footer></body></html>`;
 const CSS = ":root{--accent:#2F4B3F;--serif:\"Young Serif\",Georgia,serif}";
+const URL_U = "https://images.unsplash.com/photo-1517841905240?ixid=M3wxfDB8MXxhbGx8&ixlib=rb-4.0.3&w=1920&q=80&fm=jpg&fit=max";
 const VITRINE = { ...TOKENS_PADRAO, dark: "#2A1F24", destaque: "#D9A5B3" };
 
 function cenario(t) {
@@ -31,8 +32,10 @@ function cenario(t) {
   writeFileSync(join(base, "molde.json"), JSON.stringify({ nomes: ["Travessa Móveis", "Travessa"], cidadeMolde: "Porto Alegre" }));
   const fotos = pastaDasFotos(agente);
   mkdirSync(fotos, { recursive: true });
-  writeFileSync(join(fotos, "unsplash-AbC123.jpg"), "jpg");
-  writeFileSync(join(fotos, "unsplash-AbC123.json"), JSON.stringify({ fonte: "unsplash", id: "AbC123", autor: "Ana", pagina: "https://unsplash.com/photos/AbC123", licenca: "Unsplash License", tamanho: { largura: 1920, altura: 1280 } }));
+  // Unsplash: só a ficha, com o endereço da foto (hotlink); Pexels: a ficha e o .jpg baixado.
+  writeFileSync(join(fotos, "unsplash-AbC123.json"), JSON.stringify({ fonte: "unsplash", id: "AbC123", url: URL_U, autor: "Ana", perfil: "https://unsplash.com/@ana", pagina: "https://unsplash.com/photos/AbC123", licenca: "Unsplash License", tamanho: { largura: 1920, altura: 1280 } }));
+  writeFileSync(join(fotos, "pexels-42.jpg"), "jpg");
+  writeFileSync(join(fotos, "pexels-42.json"), JSON.stringify({ fonte: "pexels", id: "42", autor: "Leo", pagina: "https://www.pexels.com/photo/42/", licenca: "Pexels License", tamanho: { largura: 1880, altura: 1253 } }));
   return { raiz, agente };
 }
 const ARGS = {
@@ -42,7 +45,7 @@ const ARGS = {
   fotos: [{ slot: "assets/hero-1600.webp", foto: "unsplash-AbC123", alt: "Rosto" }],
 };
 
-test("montarRascunho copia a base, grava a vitrine inteira e o conteúdo, põe a foto com a ficha e passa na conferência do molde", (t) => {
+test("montarRascunho copia a base, grava a vitrine inteira e o conteúdo, referencia a foto do Unsplash sem arquivo e passa na conferência do molde", (t) => {
   const { raiz, agente } = cenario(t);
   const r = montarRascunho({ raiz, pastaAgente: agente, args: ARGS });
   assert.match(r.pasta, /^estetica\.[0-9a-f]{8}$/);
@@ -53,17 +56,33 @@ test("montarRascunho copia a base, grava a vitrine inteira e o conteúdo, põe a
   assert.deepEqual(molde.vitrine, VITRINE);
   assert.deepEqual(molde.nomes, ["Travessa Móveis", "Travessa"]);
   assert.ok(validarMolde(pasta, molde).ok);
-  assert.ok(existsSync(join(pasta, "assets", arquivoDaFoto("unsplash-AbC123"))));
+  // A foto do Unsplash não é copiada: o molde.json guarda o endereço e o crédito.
+  assert.ok(!existsSync(join(pasta, "assets", arquivoDaFoto("unsplash-AbC123"))));
+  assert.deepEqual(molde.conteudo.fotos, [{ slot: "assets/hero-1600.webp", arquivo: URL_U, alt: "Rosto", credito: { nome: "Ana", perfil: "https://unsplash.com/@ana" } }]);
   assert.ok(!existsSync(join(pasta, "assets", "hero-1600.webp")), "a foto trocada da base não vai junto");
-  assert.equal(JSON.parse(readFileSync(join(pasta, "creditos.json"), "utf8"))[0].pagina, "https://unsplash.com/photos/AbC123");
+  const creditos = JSON.parse(readFileSync(join(pasta, "creditos.json"), "utf8"));
+  assert.deepEqual(creditos[0], { url: URL_U, slot: "assets/hero-1600.webp", fonte: "unsplash", autor: "Ana", perfil: "https://unsplash.com/@ana", pagina: "https://unsplash.com/photos/AbC123", licenca: "Unsplash License" });
   // O site do rascunho: texto do ramo novo, sem o showroom, com o nome do lead e a foto nova.
   const site = montarHtmlSite(readFileSync(join(pasta, "index.html"), "utf8"), { nome: "Loja Exemplo", cidade: "Canoas" }, molde);
   assert.ok(site.includes("Estética &amp; cuidado"));
   assert.ok(!site.includes("showroom"));
   assert.ok(site.includes("Loja Exemplo") && !site.includes("Travessa"));
-  assert.ok(site.includes(`src="assets/${arquivoDaFoto("unsplash-AbC123")}"`));
+  assert.ok(site.includes(`src="${URL_U.replaceAll("&", "&amp;")}"`));
+  // O crédito visível no rodapé, com os utm do app.
+  assert.ok(site.includes(`<p class="fotos-credito">Fotos: <a href="https://unsplash.com/@ana?utm_source=brain_prospeccao&amp;utm_medium=referral" rel="noopener nofollow" target="_blank">Ana</a> no <a href="https://unsplash.com/?utm_source=brain_prospeccao&amp;utm_medium=referral" rel="noopener nofollow" target="_blank">Unsplash</a></p></body>`));
   assert.ok(site.includes(":root{--accent:#8A4B5C;--serif:'Fraunces', Georgia, serif}"));
   assert.equal(aplicarConteudo("x", null), "x");
+});
+
+test("montarRascunho com foto do Pexels copia o arquivo para assets/ e não põe crédito do Unsplash", (t) => {
+  const { raiz, agente } = cenario(t);
+  const r = montarRascunho({ raiz, pastaAgente: agente, args: { ...ARGS, fotos: [{ slot: "assets/hero-1600.webp", foto: "pexels-42" }] } });
+  const pasta = rascunhoDe(agente, r.pasta);
+  const molde = lerMolde(pasta);
+  assert.ok(existsSync(join(pasta, "assets", arquivoDaFoto("pexels-42"))));
+  assert.deepEqual(molde.conteudo.fotos, [{ slot: "assets/hero-1600.webp", arquivo: `assets/${arquivoDaFoto("pexels-42")}` }]);
+  assert.ok(validarMolde(pasta, molde).ok);
+  assert.ok(!montarHtmlSite(readFileSync(join(pasta, "index.html"), "utf8"), { nome: "Loja Exemplo" }, molde).includes("fotos-credito"));
 });
 
 test("montarRascunho recusa nome com traversal, base que não existe, vitrine incompleta, foto não baixada e trecho que não existe, sem deixar pasta", (t) => {
@@ -98,6 +117,9 @@ test("instalarMolde põe o rascunho em config/prospeccao/moldes/<nome>/; nome qu
   assert.deepEqual(feito, { caminho: "config/prospeccao/moldes/estetica/", atualizou: false });
   const instalado = join(raiz, "config", "prospeccao", "moldes", "estetica");
   assert.ok(validarMolde(instalado, lerMolde(instalado)).ok);
+  // O molde aprovado leva o endereço e o crédito, não o arquivo da foto do Unsplash.
+  assert.equal(lerMolde(instalado).conteudo.fotos[0].arquivo, URL_U);
+  assert.deepEqual(readdirSync(join(instalado, "assets")), []);
   assert.throws(() => instalarMolde({ raiz, pastaAgente: agente, dados: { nome: "estetica", pasta: r.pasta } }), (e) => e.status === 409);
   // pasta de outro nome, traversal: recusados
   assert.throws(() => instalarMolde({ raiz, pastaAgente: agente, dados: { nome: "outro", pasta: r.pasta } }), (e) => e.status === 400);
