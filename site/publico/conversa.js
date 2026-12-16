@@ -641,8 +641,32 @@ const escrevendo = () => document.activeElement === $('pedido') && $('pedido').v
 function rolar(forcar = false) {
   const c = $('conversa');
   if (forcar) grudado = true;
-  if (grudado && (forcar || !escrevendo())) c.scrollTo({ top: c.scrollHeight, behavior: movimento() });
+  if (grudado && (forcar || !escrevendo())) {
+    // Abrir uma conversa é um salto: animar milhares de pixels não mostra nada e deixa o fim correr enquanto o resto desenha.
+    const longe = c.scrollHeight - c.scrollTop - c.clientHeight > c.clientHeight;
+    c.scrollTo({ top: c.scrollHeight, behavior: longe ? 'instant' : movimento() });
+  }
   else { $('rolar-fim').hidden = false; $('rolar-fim').classList.add('novo'); }
+}
+// Conteúdo que chega depois (markdown, imagem, cartão de proposta, prévia, opções) muda a altura sem passar por rolar():
+// quem está no fim continua no fim. Quem subiu para ler fica onde está. O ResizeObserver pega o que cresce; o que entra
+// na lista pega o MutationObserver (o primeiro aviso do ResizeObserver de um nó recém-movido nem sempre vem).
+function fixarNoFim() {
+  const c = $('conversa');
+  if (!grudado || escrevendo() || c.scrollHeight - c.scrollTop - c.clientHeight < 1) return;
+  c.scrollTo({ top: c.scrollHeight, behavior: 'instant' });
+}
+const fimVivo = new ResizeObserver(fixarNoFim);
+function vigiarAltura(c) {
+  for (const n of c.children) fimVivo.observe(n);
+  new MutationObserver(ms => {
+    let entrou = false;
+    for (const m of ms) {
+      for (const n of m.removedNodes) if (n.nodeType === 1 && !n.isConnected) fimVivo.unobserve(n);
+      for (const n of m.addedNodes) if (n.nodeType === 1) { fimVivo.observe(n); entrou = true; }
+    }
+    if (entrou) requestAnimationFrame(fixarNoFim);
+  }).observe(c, { childList: true });
 }
 // Texto simples para DOM seguro: parágrafos, listas, blocos de código, **negrito** e `código`. Nunca innerHTML.
 function inline(pai, texto) {
@@ -2978,7 +3002,17 @@ $('fechar-hist').addEventListener('click', fecharGaveta);
 $('cv-fundo').addEventListener('click', fecharGaveta);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && movel.matches && $('workspace').classList.contains('drawer')) { fecharGaveta(); $('alternar-hist').focus(); } });
 movel.addEventListener('change', sincronizarTrilha);
-$('conversa').addEventListener('scroll', () => { grudado = pertoDoFim(); $('rolar-fim').hidden = grudado; if (grudado) $('rolar-fim').classList.remove('novo'); }, { passive: true });
+// Solta do fim só quando a pessoa sobe. O evento de scroll chega um quadro depois: se nesse meio um cartão cresceu no fim,
+// a posição parece longe do fim sem ninguém ter subido; e a rolagem animada passa por posições longe do fim a caminho dele.
+// Nos dois casos o topo não diminuiu, então a conversa continua presa ao fim.
+let ultimoTopo = 0;
+$('conversa').addEventListener('scroll', () => {
+  const topo = $('conversa').scrollTop, perto = pertoDoFim();
+  if (perto) grudado = true; else if (topo < ultimoTopo - 1) grudado = false;
+  ultimoTopo = topo;
+  $('rolar-fim').hidden = grudado; if (grudado) $('rolar-fim').classList.remove('novo');
+}, { passive: true });
+vigiarAltura($('conversa'));
 $('rolar-fim').addEventListener('click', () => { rolar(true); $('rolar-fim').hidden = true; $('rolar-fim').classList.remove('novo'); });
 document.querySelector('.cv-sugestoes').addEventListener('click', e => {
   const b = e.target.closest('button[data-texto]');
