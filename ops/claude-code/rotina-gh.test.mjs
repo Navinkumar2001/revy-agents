@@ -1265,3 +1265,14 @@ test('correção 2: na rotina de review toda mutation GraphQL nega; na genérica
     assert.deepEqual([g.decisao, g.acao], ['pedir', 'mudar algo pelo GraphQL do GitHub'], cmd);
   }
 });
+
+test('correção 3: push pelo GraphQL em sh -c, eval e subshell nega como o git push nas duas rotinas', () => {
+  for (const m of ['createCommitOnBranch(input:{}){commit{oid}}', 'updateRefs(input:{}){clientMutationId}']) {
+    const inner = `gh api graphql -f query="mutation{ ${m} }"`;
+    for (const cmd of [`sh -c '${inner}'`, `bash -c '${inner}'`, `eval '${inner}'`, `( ${inner} )`]) {
+      assert.equal(classificar(cmd, null).decisao, 'negar', `genérica: ${cmd}`);
+      assert.equal(classificar(cmd, alvo).decisao, 'negar', `review: ${cmd}`);
+    }
+  }
+  assert.equal(classificar("sh -c 'gh api graphql -f query=\"query{viewer{login}}\"'", null).decisao, 'pedir');
+});

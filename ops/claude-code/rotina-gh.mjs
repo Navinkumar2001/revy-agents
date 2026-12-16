@@ -176,6 +176,8 @@ const GH_ALIAS = /(^|[\s;&|(`"'=\\/])gh(?:\.exe)?\s+(?:-\S+\s+)*alias(?![\w-])/;
 const ENVIO_DE_REVIEW = /reviews\/\S*events/i;
 const MUTATION_DE_REVIEW = /\b(?:submit|add)PullRequestReview\w*/i;
 const MUTATION = /\bmutation\b/i;
+// Mutation que empurra código para o remoto: é git push por outro caminho.
+const EMPURRA_GRAPHQL = /\b(?:createCommitOnBranch|updateRefs?|createRef|deleteRef)\b/i;
 // Uma mutation que mexe em review: as quatro do ruling (e as variantes add…Review*), ou qualquer mutation que cite
 // PullRequestReview (dismiss, update, delete). Leitura (`... on PullRequestReview` numa query) não tem `mutation`.
 const mutacaoDeReview = (t) => MUTATION_DE_REVIEW.test(t) || (MUTATION.test(t) && /PullRequestReview/i.test(t));
@@ -272,6 +274,7 @@ function negacaoNoTexto(partes, review) {
   if (algum(GH_INPUT_ARQUIVO)) return negar(M_INPUT, "mandar um arquivo pela API do GitHub");
   if (algum(GH_ALIAS)) return nega();
   const comGh = partes.filter((p) => /(^|[^\w.-])gh(?:\.exe)?(?![\w.-])/.test(p)).map(desfeito);
+  if (comGh.some((p) => /graphql/i.test(p) && EMPURRA_GRAPHQL.test(p))) return negar(M_PUSH, "empurrar código pelo GraphQL");
   if (comGh.some((p) => ENVIO_DE_REVIEW.test(p) || (/graphql/i.test(p) && mutacaoDeReview(p)))) return mexeEmReview(review);
   return null;
 }
@@ -334,7 +337,7 @@ function negacaoNoComando(cmd, review = false) {
     if (ep && /^repos\/[^/]+\/[^/]+$/i.test(ep) && [...a.raw, ...a.field].some((f) => /^archived=/i.test(f))) return negar(M_NUNCA, "arquivar o repositório");
     if (ehGraphql(a) && [...a.raw, ...a.field].some((f) => /mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|deleteRepository|archiveRepository/i.test(desfeito(f)))) return negar(M_NUNCA, "fazer merge da PR");
     // Empurrar código pelo GraphQL é git push por outro caminho: nega como o git push (negacaoNoTexto, M_PUSH), nas duas rotinas.
-    if (ehGraphql(a) && [...a.raw, ...a.field].some((f) => /\b(?:createCommitOnBranch|updateRefs?|createRef|deleteRef)\b/i.test(desfeito(f)))) return negar(M_PUSH, "empurrar código pelo GraphQL");
+    if (ehGraphql(a) && [...a.raw, ...a.field].some((f) => EMPURRA_GRAPHQL.test(desfeito(f)))) return negar(M_PUSH, "empurrar código pelo GraphQL");
     // Rotina de review: o claude só cria o pendente (REST, heredoc); toda mutation GraphQL nega.
     if (review && ehGraphql(a) && [...a.raw, ...a.field].some((f) => /mutation|subscription/i.test(desfeito(f)))) return nega();
   }
