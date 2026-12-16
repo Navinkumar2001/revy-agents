@@ -20,11 +20,13 @@ function ler(raiz) {
   }
 }
 
-export function registrarAviso(raiz, { tipo, titulo, texto = "", agora = Date.now() }) {
+// `link` (opcional): caminho deste painel que o sino abre ("/conversa?abrir=…"); outro site ou caminho estranho fica de fora.
+const LINK_DO_PAINEL = /^\/(?!\/)[^\s\\]{0,300}$/;
+export function registrarAviso(raiz, { tipo, titulo, texto = "", agora = Date.now(), link = null }) {
   try {
     if (!TIPOS.includes(tipo)) return null;
     const d = ler(raiz);
-    const aviso = { id: `${agora.toString(36)}-${Math.random().toString(36).slice(2, 6)}`, tipo, titulo: String(titulo).slice(0, 120), texto: String(texto).slice(0, MAX_TEXTO), quando: agora };
+    const aviso = { id: `${agora.toString(36)}-${Math.random().toString(36).slice(2, 6)}`, tipo, titulo: String(titulo).slice(0, 120), texto: String(texto).slice(0, MAX_TEXTO), quando: agora, ...(typeof link === "string" && LINK_DO_PAINEL.test(link) && { link }) };
     gravarAtomico(arquivo(raiz), JSON.stringify({ ...d, avisos: [...d.avisos, aviso].slice(-MAX_AVISOS) }));
     return aviso;
   } catch {

@@ -102,7 +102,9 @@ const tituloDe = (texto) => { const t = texto.replace(/\s+/g, " ").trim(); retur
 // O servidor grava a troca assim que o agente responde, sem esperar o navegador: celular com a tela
 // apagada ou aba fechada perdia a conversa. Acrescenta no fim; o próximo salvar do painel regrava tudo
 // com passos e prints. Conversa de outra pessoa ou do Telegram não muda e volta null.
-export async function registrar(banco, pessoa, entrada) {
+// `opcoes.titulo` vale só ao criar: a conversa aberta por uma rotina já nasce com o nome dela (o `titulo` da entrada é
+// ignorado aqui, como sempre foi).
+export async function registrar(banco, pessoa, entrada, { titulo = null } = {}) {
   const c = validar(entrada);
   return banco.transacao(async (q) => {
     const { rows } = await q(
@@ -110,7 +112,7 @@ export async function registrar(banco, pessoa, entrada) {
        on conflict (id) do update set atualizada = now(), oculta = false, modelo = coalesce(excluded.modelo, conversas.modelo), esforco = coalesce(excluded.esforco, conversas.esforco), conta_claude = coalesce(excluded.conta_claude, conversas.conta_claude)
        where conversas.pessoa = excluded.pessoa and conversas.canal = 'painel'
        returning id`,
-      [c.id, pessoa, tituloDe(c.linhas.find((l) => l.papel === "user")?.texto ?? ""), c.projeto, c.modelo, c.esforco, c.contaClaude, c.agente],
+      [c.id, pessoa, (typeof titulo === "string" && titulo.replace(/\s+/g, " ").trim().slice(0, MAX_TITULO)) || tituloDe(c.linhas.find((l) => l.papel === "user")?.texto ?? ""), c.projeto, c.modelo, c.esforco, c.contaClaude, c.agente],
     );
     if (!rows.length) return null;
     if (c.linhas.length) await q(
@@ -167,7 +169,7 @@ export function criarConversas(abrirBanco) {
   return {
     listar: async (pessoa, opcoes) => listar(await abrirBanco(), pessoa, opcoes),
     salvar: async (pessoa, entrada) => salvar(await abrirBanco(), pessoa, entrada),
-    registrar: async (pessoa, entrada) => registrar(await abrirBanco(), pessoa, entrada),
+    registrar: async (pessoa, entrada, opcoes) => registrar(await abrirBanco(), pessoa, entrada, opcoes),
     ultimasPorAgente: async (pessoa) => ultimasPorAgente(await abrirBanco(), pessoa),
     ocultar: async (pessoa, ids) => ocultar(await abrirBanco(), pessoa, ids),
     daPessoa: async (id, pessoa) => daPessoa(await abrirBanco(), id, pessoa),

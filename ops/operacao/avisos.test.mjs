@@ -36,3 +36,11 @@ test("arquivo corrompido vale como vazio e registrar nunca lança", () => {
   assert.ok(registrarAviso(r, { tipo: "rotina", titulo: "depois" }));
   assert.equal(registrarAviso("/caminho/que/nao/existe\0", { tipo: "rotina", titulo: "x" }), null);
 });
+
+test("link do aviso: só caminho deste painel fica", () => {
+  const r = raiz();
+  registrarAviso(r, { tipo: "rotina", titulo: "A", agora: 1, link: "/conversa?abrir=abc" });
+  for (const link of ["https://fora.test/x", "//fora.test", "/a b", "javascript:alert(1)", 7]) registrarAviso(r, { tipo: "rotina", titulo: "B", agora: 2, link });
+  const { avisos } = lerAvisos(r);
+  assert.deepEqual(avisos.map((a) => a.link ?? null), [null, null, null, null, null, "/conversa?abrir=abc"]);
+});

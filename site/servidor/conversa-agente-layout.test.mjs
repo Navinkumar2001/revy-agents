@@ -31,6 +31,7 @@ const BANCO = [
   { id: ID(4), titulo: 'Trocou de motor', agente: 'financas', modelo: 'claude-code', esforco: 'high', mensagens: msg('motor') },
   { id: ID(5), titulo: 'Revisar o código', agente: 'codigo', modelo: 'claude-code', esforco: 'high', mensagens: msg('código') },
   { id: ID(6), titulo: 'De um agente apagado', agente: 'sumiu', mensagens: msg('sumiu') },
+  { id: ID(10), titulo: 'Rotina: Bom dia — 17/12', agente: 'desenvolvedor', mensagens: [{ role: 'user', texto: 'Ver os PRs abertos', rotina: { id: 'r1', nome: 'Bom dia', titulo: 'Rotina: Bom dia — 17/12' } }, { role: 'assistant', texto: 'Dois PRs abertos.' }] },
   { id: ID(9), titulo: 'Gravada no Claude Code (DeepSeek)', agente: 'desenvolvedor', modelo: 'claude-code-deepseek', esforco: 'high', mensagens: msg('antigo') },
   { id: ID(7), titulo: 'Fazer a tela X', agente: 'desenvolvedor-2', mensagens: [{ role: 'user', texto: 'Fazer a tela X' }] },
   { id: ID(8), titulo: 'Outro card', agente: 'desenvolvedor-2', mensagens: [{ role: 'user', texto: 'Outro card' }] },
@@ -346,6 +347,21 @@ test('?abrir= de uma conversa de agente: o agente e o modelo vêm da conversa, s
   await r.p.locator('.hist-abrir', { hasText: 'Fechar o mês' }).click();
   await r.p.waitForFunction(() => document.querySelector('#escolher-modelo').value === 'opencode-go/deepseek-v4.1-flash');
   assert.equal(await r.p.locator('.cv-aviso-motor').count(), 0);
+  assert.deepEqual(r.erros, []);
+});
+
+test('?abrir= de uma conversa aberta por rotina: o pedido leva a etiqueta da rotina; continuar mantém o título e a marca', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(10)}`);
+  const pedido = r.p.locator('.cv-msg.user.cv-da-rotina');
+  await pedido.waitFor();
+  assert.equal(await pedido.locator('.cv-rotina-rotulo').textContent(), 'Rotina · Bom dia');
+  assert.match(await pedido.innerText(), /Ver os PRs abertos/);
+  const salvou = r.p.waitForRequest((q) => q.url().endsWith('/api/conversas/salvar') && JSON.parse(q.postData() || '{}').id === ID(10));
+  await r.p.locator('#pedido').fill('e os de ontem?');
+  await r.p.locator('#enviar').click();
+  const salvo = JSON.parse((await salvou).postData());
+  assert.equal(salvo.titulo, 'Rotina: Bom dia — 17/12');
+  assert.deepEqual(salvo.mensagens[0].rotina, { id: 'r1', nome: 'Bom dia', titulo: 'Rotina: Bom dia — 17/12' });
   assert.deepEqual(r.erros, []);
 });
 

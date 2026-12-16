@@ -180,7 +180,7 @@ export function itemDoAviso(a, { novo = false } = {}) {
   if (linhas.length && mesmoTexto(linhas[0], a.titulo)) linhas.shift();
   const texto = linhas.join('\n'), longo = texto.length > 180;
   return { chave: `aviso-${a.id}`, tipo: 'aviso', quem: a.tipo === 'rotina' ? ROTINA : agenteDe('revy'), titulo, fazer: longo ? `${texto.slice(0, 160).trimEnd()}…` : texto,
-    citacao: null, mais: longo ? { rotulo: 'Ver tudo', texto } : null, pri: null, sec: null, onde: hora, vence: null, novo, falhou: a.tipo === 'alerta' };
+    citacao: null, mais: longo ? { rotulo: 'Ver tudo', texto } : null, pri: linkSeguro(a.link) ? { rotulo: 'Abrir conversa', acao: 'link', href: linkSeguro(a.link) } : null, sec: null, onde: hora, vence: null, novo, falhou: a.tipo === 'alerta' };
 }
 export const itemDaColheita = (resumo) => ({ chave: 'colheita', tipo: 'colheita', quem: agenteDe('revy'), titulo: 'A colheita da semana está pronta.', fazer: resumo || '',
   citacao: null, mais: null, pri: null, sec: { rotulo: 'Ver colheita', acao: 'colheita' }, onde: '', vence: null });

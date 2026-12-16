@@ -137,3 +137,11 @@ test('propostas da fila: frase com verbo concreto; rotina sem caminho de arquivo
   const coleta = itemDaProposta({ id: 'p3', pessoa: 'coleta' }, { tipo: 'linha', resumo: { titulo: 'Fato.' }, agentes, agora });
   assert.equal(coleta.titulo, 'A coleta achou isto para a memória.');
 });
+
+test('aviso de rotina com a conversa dela: o botão abre a conversa; sem link, nenhum botão', () => {
+  const agora = Date.parse('2026-12-17T12:05:00Z');
+  const com = itemDoAviso({ id: 'r1', tipo: 'rotina', titulo: 'Prospecção da manhã', texto: 'Enfileirei 12 aberturas.', quando: agora, link: '/conversa?abrir=abc' });
+  assert.deepEqual(com.pri, { rotulo: 'Abrir conversa', acao: 'link', href: '/conversa?abrir=abc' });
+  assert.equal(itemDoAviso({ id: 'r2', tipo: 'rotina', titulo: 'x', texto: 'y', quando: agora, link: 'https://fora.test' }).pri, null);
+  assert.equal(itemDoAviso({ id: 'r3', tipo: 'rotina', titulo: 'x', texto: 'y', quando: agora }).pri, null);
+});
