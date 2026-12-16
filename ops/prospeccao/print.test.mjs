@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { montarHtmlPrint, moldeDe, validarMolde, gerarPrint } from "./print.mjs";
+import { lerMolde, montarHtmlSite, moldeDe, validarMolde, gerarPrint } from "./print.mjs";
+import { TOKENS_PADRAO } from "./vitrine.mjs";
 
 const MOLDE = { nomes: ["Frontão Mármores e Granitos", "Frontão"], cidadeMolde: "Porto Alegre" };
 const HERO = `<html><head></head><body><span class="brand__name">Frontão</span><p class="hero__lead">x</p><div data-hero-media><img src="a.webp"></div><div class="hero__actions"></div><p>Frontão Mármores e Granitos</p></body></html>`;
@@ -21,54 +22,53 @@ function moldeEm(raiz, nome, html = HERO) {
   return pasta;
 }
 
-test("troca nome, foto e põe a nota", () => {
-  const out = montarHtmlPrint(HERO, { nome: "Pedra & Cia", nota: 4.8, avaliacoes: 47, foto: "https://x/f.jpg" }, MOLDE);
+test("troca nome e foto; a nota fica na vitrine, não no site", () => {
+  const out = montarHtmlSite(HERO, { nome: "Pedra & Cia", nota: 4.8, avaliacoes: 47, foto: "https://x/f.jpg" }, MOLDE);
   assert.ok(!out.includes("Frontão"));
   assert.ok(out.includes("Pedra &amp; Cia"));
   assert.ok(out.includes('src="https://x/f.jpg"'));
-  assert.ok(out.includes("nota 4,8 em 47 avaliações no Google"));
+  assert.ok(!out.includes("avaliações"));
+  assert.ok(!out.includes("print-nota"));
 });
 
 test("nome com tag e aspas não injeta HTML", () => {
-  const out = montarHtmlPrint(HERO, { nome: '<b>"A"</b>', nota: 4.1, avaliacoes: 9, foto: null }, MOLDE);
+  const out = montarHtmlSite(HERO, { nome: '<b>"A"</b>', nota: 4.1, avaliacoes: 9, foto: null }, MOLDE);
   assert.ok(!out.includes('<b>"A"</b>'));
   assert.ok(out.includes("&lt;b&gt;&quot;A&quot;&lt;/b&gt;"));
-  assert.ok(out.includes("9 avaliações no Google"));
 });
 
 test("foto com aspas não escapa do atributo", () => {
-  const out = montarHtmlPrint(HERO, { nome: "X", nota: 4.6, avaliacoes: 20, foto: 'https://x/"onerror="y' }, MOLDE);
+  const out = montarHtmlSite(HERO, { nome: "X", nota: 4.6, avaliacoes: 20, foto: 'https://x/"onerror="y' }, MOLDE);
   assert.ok(!out.includes('onerror="y'));
 });
 
 test("sem foto, a hero do molde fica", () => {
-  const out = montarHtmlPrint(HERO, { nome: "X", nota: 4.6, avaliacoes: 20, foto: null }, MOLDE);
+  const out = montarHtmlSite(HERO, { nome: "X", nota: 4.6, avaliacoes: 20, foto: null }, MOLDE);
   assert.match(out, /data-hero-media[\s\S]*?<img src="a\.webp"/);
 });
 
-test("estilos do print: nota escura e nome longo menor", () => {
+test("nome longo deixa o nome da marca menor no site", () => {
   const html = "<html><head></head><body><div class=\"hero__actions\"></div></body></html>";
   const molde = { nomes: [], cidadeMolde: "Porto Alegre" };
-  const longo = montarHtmlPrint(html, { nome: "Marmoraria Com Nome Bem Comprido", nota: 4.8, avaliacoes: 9 }, molde);
-  assert.match(longo, /\.print-nota\{color:#17191c/);
+  const longo = montarHtmlSite(html, { nome: "Marmoraria Com Nome Bem Comprido", nota: 4.8, avaliacoes: 9 }, molde);
   assert.match(longo, /\.brand__name\{font-size:17px\}/);
-  assert.doesNotMatch(montarHtmlPrint(html, { nome: "Pedra Nobre", nota: 4.8, avaliacoes: 9 }, molde), /brand__name/);
+  assert.doesNotMatch(montarHtmlSite(html, { nome: "Pedra Nobre", nota: 4.8, avaliacoes: 9 }, molde), /brand__name/);
 });
 
 test("a cidade da loja troca a cidade do molde só no lead da hero", () => {
   const html = '<html><head></head><body><p class="hero__lead">Pedra em <span data-slot="cidade">Porto Alegre</span>. Foto.</p><p>Porto Alegre</p><div class="hero__actions"></div></body></html>';
   const molde = { nomes: [], cidadeMolde: "Porto Alegre" };
-  const out = montarHtmlPrint(html, { nome: "X", nota: 4.8, avaliacoes: 9, cidade: "Canoas" }, molde);
+  const out = montarHtmlSite(html, { nome: "X", nota: 4.8, avaliacoes: 9, cidade: "Canoas" }, molde);
   assert.match(out, /em <span data-slot="cidade">Canoas<\/span>\. Foto/);
   assert.match(out, /<p>Porto Alegre<\/p>/);
-  assert.match(montarHtmlPrint(html, { nome: "X", nota: 4.8, avaliacoes: 9, cidade: "" }, molde), /Porto Alegre<\/span>\. Foto/);
+  assert.match(montarHtmlSite(html, { nome: "X", nota: 4.8, avaliacoes: 9, cidade: "" }, molde), /Porto Alegre<\/span>\. Foto/);
 });
 
 test("a cidade do molde vem do molde.json, não de um texto fixo", () => {
   const html = '<p class="hero__lead">em Caxias do Sul. Uma</p><div class="hero__actions"></div>';
-  const out = montarHtmlPrint(html, { nome: "X", nota: 4.8, avaliacoes: 9, cidade: "Gravataí" }, { nomes: [], cidadeMolde: "Caxias do Sul" });
+  const out = montarHtmlSite(html, { nome: "X", nota: 4.8, avaliacoes: 9, cidade: "Gravataí" }, { nomes: [], cidadeMolde: "Caxias do Sul" });
   assert.match(out, /em Gravataí\. Uma/);
-  const semTroca = montarHtmlPrint(html, { nome: "X", nota: 4.8, avaliacoes: 9, cidade: "Gravataí" }, { nomes: [], cidadeMolde: "Porto Alegre" });
+  const semTroca = montarHtmlSite(html, { nome: "X", nota: 4.8, avaliacoes: 9, cidade: "Gravataí" }, { nomes: [], cidadeMolde: "Porto Alegre" });
   assert.match(semTroca, /Caxias do Sul/);
 });
 
@@ -112,6 +112,29 @@ test("validarMolde confere o contrato e avisa de referência externa", (t) => {
   assert.equal(validarMolde(vazia, MOLDE).ok, false);
 });
 
+test("lerMolde traz os tokens da vitrine, com os padrões sem o bloco, e recusa token fora do formato", (t) => {
+  const raiz = raizTemporaria(t);
+  const pasta = moldeEm(raiz, "moveis");
+  assert.deepEqual(lerMolde(pasta).vitrine, { ...TOKENS_PADRAO });
+  writeFileSync(join(pasta, "molde.json"), JSON.stringify({ ...MOLDE, vitrine: { dark: "#1F2420", caixa: "uppercase" } }));
+  const m = lerMolde(pasta);
+  assert.equal(m.vitrine.dark, "#1F2420");
+  assert.equal(m.vitrine.caixa, "uppercase");
+  assert.equal(m.vitrine.paper, TOKENS_PADRAO.paper);
+  writeFileSync(join(pasta, "molde.json"), JSON.stringify({ ...MOLDE, vitrine: { dark: "red}" } }));
+  assert.throws(() => lerMolde(pasta), /vitrine\.dark/);
+});
+
+test("gerarPrint recusa molde com token da vitrine fora do formato sem chamar o filho", async (t) => {
+  const raiz = raizTemporaria(t);
+  const pasta = moldeEm(raiz, "moveis");
+  writeFileSync(join(pasta, "molde.json"), JSON.stringify({ ...MOLDE, vitrine: { fontes: "https://evil.example/x" } }));
+  let chamou = false;
+  const r = await gerarPrint({ pastaMolde: pasta, dados: { nome: "X", nota: 4.8, avaliacoes: 1 }, saida: join(raiz, "a.png"), executar: async () => { chamou = true; return { codigo: 0, saida: "{\"ok\":true}" }; } });
+  assert.deepEqual(r, { ok: false, motivo: "molde" });
+  assert.equal(chamou, false);
+});
+
 test("validarMolde recusa symlink dentro, passar de 200 arquivos e de 3 MB", (t) => {
   const raiz = raizTemporaria(t);
   const muitos = moldeEm(raiz, "muitos");
@@ -133,8 +156,15 @@ test("gerarPrint monta o comando do filho sem texto de lead na linha de comando 
   const raiz = raizTemporaria(t);
   const pasta = moldeEm(raiz, "moveis");
   const chamadas = [];
-  const executar = async (c) => { chamadas.push(c); return { codigo: 0, saida: JSON.stringify({ ok: true }) }; };
-  const r = await gerarPrint({ pastaMolde: pasta, dados: { nome: "Loja Secreta", nota: 4.8, avaliacoes: 10, cidade: "", foto: null }, saida: join(raiz, "a.png"), executar });
+  let gravado = null;
+  const executar = async (c) => {
+    chamadas.push(c);
+    gravado = JSON.parse(readFileSync(c.args[c.args.indexOf("--dados") + 1], "utf8"));
+    return { codigo: 0, saida: JSON.stringify({ ok: true }) };
+  };
+  const r = await gerarPrint({ pastaMolde: pasta, dados: { nome: "Loja Secreta", nota: 4.8, avaliacoes: 10, cidade: "", foto: null, assinatura: "Ana Exemplo" }, saida: join(raiz, "a.png"), executar });
+  assert.equal(gravado.assinatura, "Ana Exemplo");
+  assert.equal(gravado.nome, "Loja Secreta");
   assert.deepEqual(r, { ok: true });
   assert.equal(chamadas.length, 1);
   assert.ok(!JSON.stringify(chamadas[0]).includes("Loja Secreta"));

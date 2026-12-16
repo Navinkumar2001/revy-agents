@@ -1,5 +1,6 @@
-// Print da prévia: o molde do nicho com o nome, a nota e (se tiver) a foto da loja.
-// O HTML do molde é renderizado só num navegador filho travado (print-processo.mjs): JavaScript desligado, rede fechada.
+// Print da prévia (a "vitrine"): o site do molde com o nome, a cidade e (se tiver) a foto da loja, renderizado num notebook
+// e num celular, composto numa imagem 1080×1350 com o nome, a nota do Google e a assinatura (vitrine.mjs).
+// Tudo renderiza só num navegador filho travado (print-processo.mjs): JavaScript desligado, rede fechada.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -8,7 +9,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { comandoDoClaude, matarArvoreDoClaude } from "../claude-code/execucao.mjs";
 import { lideraGrupo } from "../comum/arvore.mjs";
-import { fraseNota } from "./modelos.mjs";
+import { assinaturaSegura, escapar, tokensDaVitrine } from "./vitrine.mjs";
 
 const MAX_ARQUIVOS = 200;
 const MAX_BYTES = 3 * 1024 * 1024;
@@ -16,14 +17,8 @@ const NOME_MOLDE = /^[a-z0-9-]{1,40}$/;
 const TETO_MEMORIA = "1G";
 const HOSTS_PERMITIDOS = ["fonts.googleapis.com", "fonts.gstatic.com"];
 
-function escapar(s) {
-  return String(s)
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-
-/** Troca de string, sem parser. `molde = { nomes, cidadeMolde }` vem do molde.json da pasta. */
-export function montarHtmlPrint(html, dados, molde) {
+/** O site do molde com a loja do lead. Troca de string, sem parser. `molde = { nomes, cidadeMolde }` vem do molde.json da pasta. */
+export function montarHtmlSite(html, dados, molde) {
   const nome = escapar(dados.nome);
   let out = html;
   for (const antigo of molde.nomes ?? []) if (antigo) out = out.split(antigo).join(nome);
@@ -44,12 +39,10 @@ export function montarHtmlPrint(html, dados, molde) {
     });
   }
 
-  const nota = "<style>.print-nota{color:#17191c;font-weight:600;font-size:15px;margin:0 0 12px}</style>" +
-    `<p class="print-nota">★ ${fraseNota(dados.nota, dados.avaliacoes)} no Google</p>`;
   if (String(dados.nome).length > 20) {
     out = out.replace("</head>", "<style>.brand__name{font-size:17px}</style></head>");
   }
-  return out.replace(/(<div class="hero__actions">)/, () => `<div class="hero__actions">${nota}`);
+  return out;
 }
 
 /** Pasta do molde. Recusa nome fora do padrão, symlink e qualquer coisa que escape de config/prospeccao/moldes/. */
@@ -79,9 +72,10 @@ export function moldesDisponiveis(raiz) {
   return nomes.filter((n) => { try { moldeDe(raiz, n); return true; } catch { return false; } }).sort();
 }
 
+/** O molde.json: os nomes e a cidade do site do molde e os tokens da vitrine (bloco `vitrine`; token fora do formato lança). */
 export function lerMolde(pasta) {
   const m = JSON.parse(readFileSync(join(pasta, "molde.json"), "utf8"));
-  return { nomes: Array.isArray(m.nomes) ? m.nomes.map(String) : [], cidadeMolde: String(m.cidadeMolde ?? "") };
+  return { nomes: Array.isArray(m.nomes) ? m.nomes.map(String) : [], cidadeMolde: String(m.cidadeMolde ?? ""), vitrine: tokensDaVitrine(m.vitrine) };
 }
 
 function percorrer(pasta, problemas) {
@@ -113,7 +107,6 @@ export function validarMolde(pasta, molde) {
   if (html) {
     if (!/class="hero__lead"/.test(html)) problemas.push("falta .hero__lead");
     if (!/data-hero-media[^>]*>\s*<img\b/.test(html)) problemas.push("falta [data-hero-media] img");
-    if (!/class="hero__actions"/.test(html)) problemas.push("falta .hero__actions");
     if (!/class="brand__name"/.test(html)) problemas.push("falta .brand__name");
     for (const nome of molde?.nomes ?? []) if (nome && !html.includes(nome)) problemas.push(`nome do molde ausente do HTML: ${nome}`);
     const refs = [
@@ -163,7 +156,7 @@ export async function gerarPrint({ pastaMolde, dados, saida, executar = rodarNoS
     const arquivo = join(tmp, "dados.json");
     writeFileSync(arquivo, JSON.stringify({
       nome: String(dados.nome), nota: Number(dados.nota) || 0, avaliacoes: Number(dados.avaliacoes) || 0,
-      cidade: String(dados.cidade ?? ""), foto: dados.foto ? String(dados.foto) : null,
+      cidade: String(dados.cidade ?? ""), foto: dados.foto ? String(dados.foto) : null, assinatura: assinaturaSegura(dados.assinatura),
     }));
     const r = await executar({ comando: process.execPath, args: [PROCESSO, "--molde", pastaMolde, "--dados", arquivo, "--saida", saida], tempoMs });
     if (r.estourou) return { ok: false, motivo: "tempo" };

@@ -53,6 +53,17 @@ export function lerPessoas(raiz) {
   return validarPermissoes(existsSync(arquivo) ? JSON.parse(readFileSync(arquivo, "utf8")) : {});
 }
 
+// O nome de exibição do dono (`nome` no perfil dele, opcional), para o que sai assinado em nome da instalação.
+// Sem dono, sem nome ou com o arquivo ilegível: null.
+export function nomeDoDono(raiz) {
+  try {
+    const pessoas = lerPessoas(raiz);
+    const dono = Object.keys(pessoas).sort().find((p) => pessoas[p]?.dono === true);
+    const nome = dono ? pessoas[dono].nome : null;
+    return typeof nome === "string" && nome.trim() ? nome.trim() : null;
+  } catch { return null; }
+}
+
 // Permissões por pessoa (Projects/2026-10-19-spec-agente-da-empresa.md, seção 6). Além do papel
 // (dono ou colaborador), cada perfil pode ter:
 //   desenvolvedor: true      marca à parte do papel; aprova script de nível 3 (fase 7)
@@ -81,6 +92,7 @@ export function validarPermissoes(pessoas) {
   for (const [pessoa, perfil] of Object.entries(pessoas ?? {})) {
     if (pessoa === PESSOA_COLETA) throw new Error(`nome reservado: ${pessoa} (é a coleta de fatos das fontes)`);
     if (!perfil || typeof perfil !== "object") continue; // o resto do perfil é conferido em ops/agente/config.mjs
+    if (perfil.nome !== undefined && !(typeof perfil.nome === "string" && perfil.nome.trim().length >= 2 && perfil.nome.length <= 60 && !/[\r\n\t]/.test(perfil.nome))) throw new Error(`${pessoa}: nome deve ser um texto de 2 a 60 caracteres, numa linha`);
     if (perfil.desenvolvedor !== undefined && typeof perfil.desenvolvedor !== "boolean") throw new Error(`${pessoa}: desenvolvedor deve ser booleano`);
     if (perfil.agentes !== undefined && perfil.agentes !== "todos" && !(Array.isArray(perfil.agentes) && perfil.agentes.every(idValido))) throw new Error(`${pessoa}: agentes deve ser "todos" ou uma lista de ids de agente`);
     if (perfil.timesheetAcoes !== undefined && typeof perfil.timesheetAcoes !== "boolean") throw new Error(`${pessoa}: timesheetAcoes deve ser booleano`);

@@ -7,8 +7,8 @@ import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { listarAvisos } from "./avisos.mjs";
 import { enfileirar } from "./envios.mjs";
 import { inserirLead, lerLead } from "./leads.mjs";
-import { salvarNicho } from "./nichos.mjs";
-import { criarPrints } from "./prints.mjs";
+import { salvarListas, salvarNicho } from "./nichos.mjs";
+import { assinaturaDaVitrine, criarPrints } from "./prints.mjs";
 
 const comBanco = { skip: semBanco };
 const NICHO = { slug: "marmoraria", nome: "Marmoraria", canal: "whatsapp", buscas: ["marmoraria"], cidades: [{ nome: "Canoas", lat: -29.9, lon: -51.1 }], entra: ["m[áa]rmor"], molde: "marmoraria", previa: "print" };
@@ -118,4 +118,28 @@ test("molde reprovado avisa o dono uma vez e não trava os leads de outros nicho
   assert.equal((await lerLead(c.banco, ruim)).print, null);
   const avisos = await listarAvisos(c.banco, { agente: "vendas" });
   assert.deepEqual(avisos.map((a) => [a.lead, a.tipo]), [[null, "molde-ruim"]]);
+});
+
+test("assinatura da vitrine: o nome do dono; sem ele, a persona curta; senão ninguém", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "prints-assina-"));
+  try {
+    assert.equal(assinaturaDaVitrine(raiz, { persona: "Ana" }), "Ana");
+    assert.equal(assinaturaDaVitrine(raiz, { persona: "x".repeat(200) }), null);
+    assert.equal(assinaturaDaVitrine(raiz, null), null);
+    mkdirSync(join(raiz, "config"), { recursive: true });
+    writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true, nome: "Ana Exemplo" } }));
+    assert.equal(assinaturaDaVitrine(raiz, { persona: "Ana" }), "Ana Exemplo");
+  } finally { rmSync(raiz, { recursive: true, force: true }); }
+});
+
+test("o print leva a assinatura do dono, ou a persona do agente", comBanco, async (t) => {
+  const c = await montar(t);
+  await salvarListas(c.banco, "vendas", { persona: "Ana" });
+  await c.abertura(await c.lead());
+  await c.prints.passo("vendas");
+  assert.equal(c.chamadas[0].dados.assinatura, "Ana");
+  writeFileSync(join(c.raiz, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true, nome: "Ana Exemplo" } }));
+  await c.abertura(await c.lead());
+  await c.prints.passo("vendas");
+  assert.equal(c.chamadas[1].dados.assinatura, "Ana Exemplo");
 });
