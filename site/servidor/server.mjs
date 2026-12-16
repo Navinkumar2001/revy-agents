@@ -12,7 +12,7 @@ import { exemplosDaPessoa } from './exemplos.mjs';
 import { contextoDaTela } from './tela.mjs';
 import { criarTelegram } from './telegram.mjs';
 import { execFile } from 'node:child_process';
-import { pendentes, aprovar, recusar, mensagemDaProposta, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
+import { pendentes, aprovar, recusar, mensagemDaProposta, linhasDoEvento, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprovacao/rotinas.mjs';
 import { descreverHorario, HORARIO_PERSONALIZADO, lerCrons, pastaDeEstado, removerCron } from '../../ops/aprovacao/crons.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
@@ -835,7 +835,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
               catch { return {...p,atual:null,mudou:true}; }
             });
             // O horário em palavras vai nos dois modos; `personalizado` diz à tela que o cron cru vai na dica.
-            const comHorario = lista.map(p => { if (p.tipo !== 'cron') return p; const quandoTexto = descreverHorario(p.horario); return {...p,quandoTexto,...(quandoTexto === HORARIO_PERSONALIZADO && {personalizado:true})}; });
+            const comHorario = lista.map(p => { if (p.tipo !== 'cron') return p; if (p.gatilho) return {...p,evento:linhasDoEvento(p)}; const quandoTexto = descreverHorario(p.horario); return {...p,quandoTexto,...(quandoTexto === HORARIO_PERSONALIZADO && {personalizado:true})}; });
             if (!filaMultipessoa(raiz)) return json(200,{pendentes:comHorario});
             return json(200,{pendentes:comHorario,multipessoa:true});
           }

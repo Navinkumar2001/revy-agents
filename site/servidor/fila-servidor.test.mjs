@@ -50,6 +50,18 @@ test('módulo desligado, duas pessoas: menu e /api/fila como hoje', async (t) =>
   assert.equal(corpo.pendentes.find((p) => p.tipo === 'cron').quandoTexto, descreverHorario('25 9 * * *'));
   assert.ok(corpo.pendentes.every((p) => !p.personalizado));
 });
+test('/api/fila: rotina por evento (claude-code) vem com Dispara, Quem faz, Entrega e Pode, sem horário', async (t) => {
+  const { g, raiz } = await subir(t, { pessoas: ['gustavo'], modulos: { rotinasEvento: true, contasClaude: true } });
+  await writeFile(join(raiz, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'pessoal', contas: [{ nome: 'pessoal' }, { nome: 'trabalho' }] }));
+  await proporCron(raiz, { pessoa: 'gustavo', gatilho: { tipo: 'github', alvo: 'prs', consulta: 'repo:a/b is:open review-requested:@me' }, executor: { tipo: 'claude-code', conta: 'trabalho', repo: 'a/b' }, entrega: 'review', pedido: 'revisar a PR', agora: AGORA });
+  const p = (await (await g.get('/api/fila')).json()).pendentes.find((x) => x.tipo === 'cron' && x.gatilho);
+  const rotulos = p.evento.map(([r]) => r);
+  assert.deepEqual(rotulos, ['Dispara', 'Leitura', 'Quem faz', 'Entrega', 'Pode']);
+  assert.match(p.evento[0][1], /review numa PR de a\/b/);
+  assert.match(p.evento[1][1], /login do GitHub do servidor/);
+  assert.match(p.evento[2][1], /^Claude Code, conta trabalho, repo a\/b$/);
+  assert.equal('quandoTexto' in p, false);
+});
 test('módulo ligado, uma pessoa: igual a desligado', async (t) => {
   const { g } = await subir(t, { pessoas: ['gustavo'], modulos: { fila: true } });
   const html = await (await g.get('/')).text();

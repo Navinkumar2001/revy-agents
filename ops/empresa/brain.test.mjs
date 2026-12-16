@@ -1083,7 +1083,7 @@ test("revalida no sim: segredo no pedido do gatilho", async () => {
 });
 
 test("revalida no sim: entrega inválida", async () => {
-  await adulterada(raizEvento(), (l) => { l.executor = { tipo: "agente" }; }, /./);
+  await adulterada(raizEvento(), (l) => { l.executor = { tipo: "agente" }; }, /entrega review/);
 });
 
 test("revalida no sim: gatilho inválido", async () => {

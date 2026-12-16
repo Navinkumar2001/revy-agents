@@ -139,11 +139,14 @@ function corpo(p, multi) {
     const fatos = el('dl', undefined, 'fila-fatos');
     if (p.nome) fatos.append(fato('Nome', p.nome));
     // `quandoTexto` vem do servidor ("Todo dia, às 09:25"); o cron cru só se faltar, ou na dica do horário personalizado.
-    const horario = fato('Horário', p.quandoTexto || p.horario);
-    if (p.personalizado) horario.querySelector('dd').title = p.horario;
-    fatos.append(horario, fato('Pedido', p.pedido), fato('Envia para', (p.enviaPara || []).join(', ') || (multi ? 'só quem pediu' : 'ninguém'))); c.append(fatos);
+    // Rotina por evento: o servidor manda Dispara, Quem faz, Entrega e Pode no lugar do horário (que ela não tem).
+    const quando = Array.isArray(p.evento) ? p.evento.map(([rotulo, texto]) => fato(rotulo, texto)) : [fato('Horário', p.quandoTexto || p.horario)];
+    if (p.personalizado && !p.evento) quando[0].querySelector('dd').title = p.horario;
+    fatos.append(...quando, fato('Pedido', p.pedido), fato('Envia para', (p.enviaPara || []).join(', ') || (multi ? 'só quem pediu' : 'ninguém'))); c.append(fatos);
     // O que a rotina pode fazer sem perguntar: aprovar a rotina aprova estas ações.
-    c.append(el('p', p.acoes?.length ? 'Ações com efeito aprovadas junto: ' + p.acoes.join(', ') : 'Sem ação com efeito: só lê e responde.', p.acoes?.length ? 'fila-aviso' : 'fila-vazio'));
+    // Claude Code não usa a lista de ações (o que ele pode está na linha Pode): "só lê e responde" seria falso.
+    const claudeCode = p.evento?.some(([rotulo, texto]) => rotulo === 'Quem faz' && texto.startsWith('Claude Code'));
+    if (!claudeCode) c.append(el('p', p.acoes?.length ? 'Ações com efeito aprovadas junto: ' + p.acoes.join(', ') : 'Sem ação com efeito: só lê e responde.', p.acoes?.length ? 'fila-aviso' : 'fila-vazio'));
     if (riscos(p)) c.append(riscos(p));
   } else {
     if (p.motivo) c.append(el('p', p.motivo.replace(/^limpeza: /, 'Limpeza da semana: '), 'fila-vazio'));

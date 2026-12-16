@@ -1045,12 +1045,25 @@ const casoEmLinhas = (caso, titulo) => [titulo, ...linhasDoCaso(caso)].map((l) =
 // "O que pode dar errado", no máximo 5 linhas.
 const linhasDeRisco = (p) => (Array.isArray(p.riscos) && p.riscos.length ? ["    O que pode dar errado:", ...p.riscos.slice(0, 5).map((r) => `      - ${limparControle(r)}`)] : []);
 // O que a rotina por evento pode fazer, para o dono ler antes do "sim".
-function podeFazer(p) {
+export function podeFazer(p) {
   const ex = executorDe(p);
   if (ex.tipo !== "claude-code") return null;
   return p.entrega === "review"
     ? "Pode: ler a PR e deixar um review pendente; enviar só com o seu manda"
     : "Pode: ler o repositório e rodar comandos de leitura; o resto pede o seu sim";
+}
+// Os fatos de uma rotina por evento para a tela: [rótulo, texto]. Texto de terceiro (repo, consulta, nome) segue como texto puro.
+export function linhasDoEvento(p, agentes = {}) {
+  const dividir = (linha) => { const i = linha.indexOf(": "); return i < 0 ? ["", linha] : [linha.slice(0, i), linha.slice(i + 2)]; };
+  const dispara = descreverGatilho(p.gatilho);
+  const pode = podeFazer(p);
+  return [
+    ["Dispara", limparControle(dispara.replace(/^Dispara: /, ""))],
+    ...(p.gatilho?.tipo === "github" ? [["Leitura", "usa o login do GitHub do servidor (o do dono)"]] : []),
+    dividir(limparControle(descreverExecutor(p, agentes))),
+    dividir(limparControle(descreverEntrega(p))),
+    ...(pode ? [dividir(limparControle(pode))] : []),
+  ];
 }
 const RASCUNHO = {
   linha: (p) => [
