@@ -17,6 +17,16 @@
 .notif-x{border:0;background:none;color:var(--muted);font-size:22px;line-height:1;width:44px;height:44px;border-radius:8px;cursor:pointer}
 .notif-x:hover{color:var(--ink);background:var(--raised)}
 .notif-x:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px}
+/* Limpar: ação de texto, quieta, ao lado do fechar; só esconde do sino. A linha embaixo confirma e oferece Desfazer por 6 s. */
+.notif-limpar{min-height:40px;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--muted);font:600 13px Manrope,system-ui,sans-serif;cursor:pointer}
+.notif-limpar:hover:not(:disabled){color:var(--ink);background:var(--raised)}
+.notif-limpar:disabled{opacity:.45;cursor:default}
+.notif-limpar[hidden]{display:none}
+.notif-limpar:focus-visible,.notif-desfazer:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.notif-limpo{flex:none;display:flex;align-items:center;gap:12px;margin:0;padding:6px 12px 6px 20px;border-bottom:1px solid var(--line);color:var(--muted);font-size:12.5px}
+.notif-limpo[hidden]{display:none}
+.notif-desfazer{margin-left:auto;min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:none;color:var(--ink);font:650 12.5px Manrope,system-ui,sans-serif;cursor:pointer}
+.notif-desfazer:hover{background:var(--raised)}
 .notif-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:clip;overscroll-behavior:contain;scrollbar-gutter:stable}
 .notif-avisos{position:fixed;z-index:9;right:16px;top:64px;display:flex;flex-direction:column;gap:8px}
 /* O aviso simples do sino é o mesmo toast do resto do painel (toast.mjs, casca.css); aqui só o cartão da proposta. */

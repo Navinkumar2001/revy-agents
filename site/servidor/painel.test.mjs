@@ -752,6 +752,37 @@ test('avisos do sino: colaboradora logada recebe 403 nas duas rotas; o dono rece
  assert.equal((await fetch(url+'/api/avisos',{headers:ana.headers})).status,200);
  assert.equal((await post(ana)).status,200);
 });
+test('sino: dispensar e desfazer pedem sessão do dono e CSRF, validam os itens e valem para a próxima leitura', async t => {
+ const {dispensadosEmMemoria}=await import('../../ops/operacao/sino-dispensados.mjs');
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
+ const sino=dispensadosEmMemoria(); const {url,sessao}=await subir(t,raiz,'uma-senha',undefined,{sino}); const headers=await sessao();
+ assert.equal((await fetch(url+'/api/sino/dispensados')).status,401);
+ const {csrf}=await (await fetch(url+'/api/agente',{headers})).json();
+ const post=(rota,corpo,extra={})=>fetch(url+rota,{method:'POST',headers:{...headers,'content-type':'application/json','x-painel-csrf':csrf,...extra},body:JSON.stringify(corpo)});
+ const itens=[{chave:'prosp-1',versao:'2026-12-01T10:00:00.000Z'},{chave:'aviso-a1',versao:'1'}];
+ assert.equal((await post('/api/sino/dispensar',{itens},{'x-painel-csrf':'outro'})).status,403);
+ assert.equal((await fetch(url+'/api/sino/dispensar',{method:'POST',headers:{cookie:'x','content-type':'application/json','x-painel-csrf':csrf},body:JSON.stringify({itens})})).status,401);
+ for (const ruim of [{},{itens:[]},{itens:[{chave:'a b',versao:'1'}]},{itens:[{chave:'prosp-1'}]},{itens:'prosp-1'}]) assert.equal((await post('/api/sino/dispensar',ruim)).status,400,JSON.stringify(ruim));
+ assert.equal((await post('/api/sino/dispensar',{itens})).status,200);
+ const lido=await fetch(url+'/api/sino/dispensados',{headers}); assert.equal(lido.headers.get('cache-control'),'no-store');
+ assert.deepEqual((await lido.json()).dispensados,itens);
+ assert.equal((await post('/api/sino/desfazer',{chaves:['nao valida']})).status,400);
+ assert.equal((await post('/api/sino/desfazer',{chaves:['prosp-1']})).status,200);
+ assert.deepEqual((await (await fetch(url+'/api/sino/dispensados',{headers})).json()).dispensados,[itens[1]]);
+});
+test('sino: quem deixou de ser dono recebe 403 ao ler, dispensar e desfazer', async t => {
+ const {dispensadosEmMemoria}=await import('../../ops/operacao/sino-dispensados.mjs');
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true},bia:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
+ const {definirSenha}=await import('../../ops/pessoas/senha.mjs'); definirSenha(raiz,'bia','senha-da-bia-123');
+ const sino=dispensadosEmMemoria(); const {url,entrar}=await subir(t,raiz,undefined,undefined,{sino});
+ const headers={cookie:(await entrar('bia','senha-da-bia-123')).headers.get('set-cookie').split(';')[0]}; const {csrf}=await (await fetch(`${url}/api/agente`,{headers})).json();
+ await gravar(relativo.pessoas,{ana:{dono:true},bia:{}});
+ const post=(rota,corpo)=>fetch(url+rota,{method:'POST',headers:{...headers,'content-type':'application/json','x-painel-csrf':csrf},body:JSON.stringify(corpo)});
+ {const r=await fetch(url+'/api/sino/dispensados',{headers}); assert.equal(r.status,403,await r.text());}
+ assert.equal((await post('/api/sino/dispensar',{itens:[{chave:'prosp-1',versao:'1'}]})).status,403);
+ assert.equal((await post('/api/sino/desfazer',{chaves:['prosp-1']})).status,403);
+ assert.deepEqual(await sino.listar('bia'),[]);
+});
 test('/ abre a Equipe e o mapa mora em /mapa', async t=>{
  const {raiz}=await fixture(t); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
  const mapa=await fetch(url+'/mapa',{headers}); assert.equal(mapa.status,200); assert.ok((await mapa.text()).includes('id="mapa"'));

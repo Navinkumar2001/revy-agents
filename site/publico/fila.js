@@ -158,7 +158,7 @@ function corpo(p, multi) {
 }
 
 // criarFila({ container, skill?, csrf: () => token, aoResolver?, aoExpirar?, aoMudar?, aoLer?, sino? }) -> { atualizar, abrirProposta }
-// `sino` ({ modelo, montar }, de notificacoes.js): cada proposta vira um item do sino, com o conteúdo inteiro recolhido; a linha
+// `sino` ({ modelo, montar, oculto? }, de notificacoes.js): cada proposta vira um item do sino, com o conteúdo inteiro recolhido; a linha
 // de estado só aparece quando tem o que dizer (aprovada, já resolvida, erro).
 // `aoMudar(n)` avisa quantas propostas pendentes há, para a pílula da Conversa.
 // `aoLer({ pendentes, multipessoa })` entrega a resposta de cada leitura.
@@ -296,6 +296,8 @@ export function criarFila({ container, skill, csrf, aoResolver, aoExpirar, aoMud
       const { pendentes, multipessoa } = await pedir('/api/fila');
       if (ocupado) return;
       multi = multipessoa === true; itens = filtrarPorSkill(pendentes, skill);
+      // No sino, o que o dono dispensou não entra (sino.oculto); a proposta segue decidível nas outras telas.
+      if (sino?.oculto) itens = itens.filter(p => !sino.oculto(sino.modelo(p, { tipo: tipoDe(p), resumo: resumoDaProposta(p), multi })));
       if (!multi) { fecharDetalhe(); resolvida = null; }
       // Só redesenha se a fila mudou: a leitura periódica não pode tirar foco, rolagem nem aviso de um cartão.
       // O formato do cartão entra na chave: o módulo liga e desliga sem recarregar a página.

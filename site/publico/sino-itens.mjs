@@ -248,8 +248,9 @@ export function montarItem(m, acoes = {}) {
     pe.append(meta);
   }
   li.append(pe);
-  if (m.dispensa) {
-    const x = el('button', '×', 'notif-dispensar'); x.type = 'button'; x.setAttribute('aria-label', `Dispensar: ${m.titulo}`);
+  // O × só esconde do sino (notificacoes.js decide quem ganha um); decidir continua onde o item mora.
+  if (acoes.dispensar) {
+    const x = el('button', '×', 'notif-dispensar'); x.type = 'button'; x.setAttribute('aria-label', 'Dispensar'); x.title = 'Tirar do sino';
     x.addEventListener('click', () => acoes.dispensar?.(m, x)); li.append(x);
   }
   return li;

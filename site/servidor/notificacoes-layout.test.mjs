@@ -13,7 +13,8 @@ const COMUM = new Set(['diff.mjs', 'fila-modelo.mjs']);
 const TIPOS = { '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.svg': 'image/svg+xml' };
 
 // `multipessoa` é um booleano ou uma função lida a cada pedido (o servidor real lê o predicado a cada pedido).
-async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = false, aprovacoes = [], decididos = [], prospeccao = null } = {}) {
+// `sino`: Map chave -> versão (o registro do servidor); sem ele, /api/sino/* é 404 como servidor sem a rota.
+async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = false, aprovacoes = [], decididos = [], prospeccao = null, sino = null, postsDoSino = [] } = {}) {
   const multi = () => typeof multipessoa === 'function' ? multipessoa() : multipessoa;
   const servidor = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://local'), caminho = url.pathname;
@@ -45,6 +46,13 @@ async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = fa
       let dados = ''; for await (const pedaco of req) dados += pedaco;
       const corpo = JSON.parse(dados); decididos.push(corpo); const i = prospeccao.findIndex(x => x.id === corpo.id); if (i >= 0) prospeccao.splice(i, 1);
       return json(res, { estado: corpo.decisao === 'aprovar' ? 'aprovada' : 'recusada' });
+    }
+    if (sino && caminho === '/api/sino/dispensados') return json(res, { dispensados: [...sino].map(([chave, versao]) => ({ chave, versao })) });
+    if (sino && (caminho === '/api/sino/dispensar' || caminho === '/api/sino/desfazer')) {
+      let dados = ''; for await (const pedaco of req) dados += pedaco;
+      const corpo = JSON.parse(dados); postsDoSino.push({ caminho, ...corpo, csrf: req.headers['x-painel-csrf'] });
+      if (corpo.itens) for (const i of corpo.itens) sino.set(i.chave, i.versao); else for (const c of corpo.chaves) sino.delete(c);
+      return json(res, { ok: true });
     }
     if (caminho.startsWith('/api/push/')) return json(res, {});
     const relativo = normalize(caminho.slice(1));
@@ -472,4 +480,66 @@ test('Prospecção no sino: texto e nicho são aviso com Abrir conversa; os envi
   prospeccao.splice(0, 2);
   await p.evaluate(() => window.dispatchEvent(new Event('focus')));
   await p.waitForFunction(() => ![...document.querySelectorAll('#notif-voce .notif-titulo')].some(n => /propôs/.test(n.textContent)));
+});
+
+test('sino: × tira um item, Limpar tira tudo sem decidir nada, Desfazer volta; vale depois de recarregar e item novo aparece', { skip: !CHROME, timeout: 60000 }, async t => {
+  // As 6 propostas de texto antigas (sem rodada) e um PIX; o aviso de rotina do servidor falso fica em Para saber.
+  const prospeccao = [1, 2, 3, 4, 5, 6].map(id => ({ id, agente: 'vendas', nomeDoAgente: 'Vendas', tipo: 'texto', rodada: null, criada: `2026-12-0${id}T10:00:00.000Z`, texto: { chave: 'abertura' }, link: '/conversa?agente=vendas' }));
+  prospeccao.push({ id: 8, agente: 'vendas', nomeDoAgente: 'Vendas', tipo: 'pix', criada: new Date().toISOString() });
+  const decididos = [], sino = new Map(), postsDoSino = [];
+  const p = await pagina(t, { prospeccao, decididos, sino, postsDoSino });
+  await p.setViewportSize({ width: 1440, height: 900 });
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '7');
+  await p.click('#notif-botao');
+  const itensVoce = p.locator('#notif-voce .notif-item');
+  await p.waitForFunction(() => document.querySelectorAll('#notif-voce .notif-dispensar').length === 7);
+  assert.equal(await p.locator('#notif-voce [aria-label="Dispensar"]').count(), 7);
+  // Para saber: o aviso de rotina e a colheita da semana.
+  await p.waitForFunction(() => document.querySelectorAll('.notif-grupo.saber .notif-item').length === 2);
+  // × no primeiro: some da lista e do número; o servidor guarda chave e versão (com CSRF), e nada é decidido.
+  const primeira = await itensVoce.first().getAttribute('data-chave');
+  await itensVoce.first().getByRole('button', { name: 'Dispensar' }).click();
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '6');
+  assert.equal(await p.locator(`#notif-voce [data-chave="${primeira}"]`).count(), 0);
+  assert.equal(postsDoSino[0].caminho, '/api/sino/dispensar'); assert.equal(postsDoSino[0].csrf, 'teste');
+  assert.equal(postsDoSino[0].itens.length, 1); assert.equal(postsDoSino[0].itens[0].chave, primeira);
+  // Limpar: os dois grupos saem, sem pergunta; a linha confirma e oferece Desfazer.
+  await p.getByRole('button', { name: 'Limpar' }).click();
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.hidden === true);
+  assert.equal(await itensVoce.count(), 0);
+  assert.equal(await p.locator('.notif-grupo.saber').isHidden(), true);
+  assert.equal(await p.locator('.notif-vazio').isVisible(), true);
+  assert.equal(await p.locator('.notif-limpo span').textContent(), 'Notificações limpas.');
+  assert.equal(await p.locator('.notif-limpo').getAttribute('role'), 'status');
+  assert.equal(await p.evaluate(() => document.activeElement?.textContent), 'Desfazer', 'o foco vai para o Desfazer');
+  assert.equal(await p.getByRole('button', { name: 'Limpar' }).isDisabled(), true);
+  assert.deepEqual(decididos, [], 'dispensar não decide nada');
+  assert.equal(sino.size, 9, '7 de Precisa de você e 2 de Para saber');
+  if (FOTOS) await p.screenshot({ path: FOTOS + '/sino-limpo.png' });
+  // Desfazer: volta tudo o que o Limpar tirou (o primeiro, tirado antes pelo ×, continua fora).
+  await p.getByRole('button', { name: 'Desfazer' }).click();
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '6');
+  assert.equal(await p.locator('.notif-grupo.saber .notif-item').count(), 2);
+  assert.deepEqual([...sino.keys()], [primeira]);
+  // Limpa de novo e recarrega (outro aparelho lê o mesmo registro): continua limpo.
+  await p.getByRole('button', { name: 'Limpar' }).click();
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.hidden === true);
+  await p.reload();
+  await p.waitForTimeout(1000);
+  assert.equal(await p.locator('#notif-n').textContent(), '', 'nenhum número depois de recarregar');
+  // Proposta nova do mesmo alvo (outro id e data): aparece; a velha segue fora.
+  prospeccao.push({ id: 9, agente: 'vendas', nomeDoAgente: 'Vendas', tipo: 'texto', criada: new Date().toISOString(), texto: { chave: 'abertura' }, link: '/conversa?agente=vendas' });
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '1');
+  await p.click('#notif-botao');
+  assert.deepEqual(await p.locator('#notif-voce .notif-item').evaluateAll(l => l.map(li => li.dataset.chave)), ['prosp-9']);
+});
+
+test('sino sem a rota de dispensar (não é o dono): nem × nem Limpar', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await pagina(t, { aprovacoes: [{ id: 'ap1', agente: 'revy', caminho: 'telegram', titulo: 'Você quer mandar um e-mail?', onde: 'Gmail', criado: Date.now(), expira: Date.now() + 3600e3 * 5, detalhes: [] }] });
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '1');
+  await p.click('#notif-botao');
+  await p.locator('#notif-voce .notif-item').waitFor();
+  assert.equal(await p.locator('.notif-dispensar').count(), 0);
+  assert.equal(await p.getByRole('button', { name: 'Limpar' }).count(), 0);
 });
