@@ -1,10 +1,12 @@
-// O print da prévia de cada lead novo, gerado antes de ele responder: o molde do nicho com o nome, a nota e a foto da loja.
+// O print da prévia de cada lead novo, gerado antes de ele responder: a vitrine (vitrine.mjs) com o site do molde do nicho,
+// o nome, a nota e a foto da loja, assinada pelo dono (`nome` dele em config/pessoas.json) ou, sem ele, pela persona do agente.
 // Um lead por vez por instalação, pelo relógio de 60 s do serviço. O PNG fica em <pasta da prospecção>/prints/<id do lead>.png
 // (nunca o nome da loja) e o lead guarda só `<id>.png`. O molde vem de `moldeDe`, que confere o caminho; o navegador filho
 // (print.mjs) roda travado, sem JavaScript e sem rede.
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { lerCliente } from "../comum/cliente.mjs";
 import { avisar } from "./avisos.mjs";
 import { nomeSeguro } from "./chegada.mjs";
@@ -12,7 +14,16 @@ import { pastaDaProspeccao } from "./config.mjs";
 import { guardarPrint } from "./etapas.mjs";
 import { lerLead, mudarLead } from "./leads.mjs";
 import { lerListas, listarNichos } from "./nichos.mjs";
+import { nomeDoDono } from "../pessoas/pessoa.mjs";
 import { gerarPrint as gerarPrintDeVerdade, moldeDe } from "./print.mjs";
+import { assinaturaSegura } from "./vitrine.mjs";
+
+const VITRINE = fileURLToPath(new URL("./vitrine.mjs", import.meta.url));
+
+/** Quem assina a vitrine: o nome do dono da instalação; sem ele, a persona do agente (se for um nome curto); senão ninguém. */
+export function assinaturaDaVitrine(raiz, listas) {
+  return assinaturaSegura(nomeDoDono(raiz)) ?? assinaturaSegura(listas?.persona);
+}
 
 /**
  * @param {{ banco: object, raiz: string, casa?: string, agora?: () => number, gerarPrint?: Function, pastaDePrints?: (agente: string) => string }} opcoes
@@ -51,12 +62,13 @@ export function criarPrints({
         if (typeof lead.print === "string" && existsSync(join(pasta, lead.print))) continue;
         let pastaMolde;
         try { pastaMolde = moldeDe(raiz, nichos.find((n) => n.slug === lead.nicho).molde); } catch { continue; }
-        const nome = nomeSeguro(lead, await lerListas(banco, agente));
+        const listas = await lerListas(banco, agente);
+        const nome = nomeSeguro(lead, listas);
         const saida = join(pasta, `${id}.png`);
         let r = { ok: false, motivo: "falha" };
         if (nome) {
           mkdirSync(pasta, { recursive: true });
-          const dados = { nome, nota: lead.nota, avaliacoes: lead.avaliacoes, cidade: lead.cidade ?? "", foto: lead.foto || null };
+          const dados = { nome, nota: lead.nota, avaliacoes: lead.avaliacoes, cidade: lead.cidade ?? "", foto: lead.foto || null, assinatura: assinaturaDaVitrine(raiz, listas) };
           r = await gerarPrint({ pastaMolde, dados, saida });
           if (!r.ok && r.motivo !== "molde") r = await gerarPrint({ pastaMolde, dados: r.motivo === "foto" ? { ...dados, foto: null } : dados, saida });
         }
@@ -103,10 +115,12 @@ export function criarPrints({
   async function gerarAmostra({ agente, molde, cidade }) {
     const pastaMolde = moldeDe(raiz, molde);
     const saida = join(pastaDePrints(agente), "..", "amostras", `${molde}.png`);
-    const mudou = Math.max(0, ...readdirSync(pastaMolde).filter((n) => /^(index\.html|styles\.css|molde\.json)$/.test(n)).map((n) => statSync(join(pastaMolde, n)).mtimeMs));
+    // Refeito se o molde ou o desenho da vitrine mudou.
+    const mudou = Math.max(statSync(VITRINE).mtimeMs, ...readdirSync(pastaMolde).filter((n) => /^(index\.html|styles\.css|molde\.json)$/.test(n)).map((n) => statSync(join(pastaMolde, n)).mtimeMs));
     if (existsSync(saida) && statSync(saida).mtimeMs >= mudou) return saida;
     mkdirSync(join(saida, ".."), { recursive: true });
-    const r = await gerarPrint({ pastaMolde, dados: { nome: "Loja Exemplo", nota: 4.8, avaliacoes: 120, cidade: cidade ?? "", foto: null }, saida });
+    const assinatura = assinaturaDaVitrine(raiz, await lerListas(banco, agente));
+    const r = await gerarPrint({ pastaMolde, dados: { nome: "Loja Exemplo", nota: 4.8, avaliacoes: 120, cidade: cidade ?? "", foto: null, assinatura }, saida });
     return r.ok ? saida : null;
   }
 

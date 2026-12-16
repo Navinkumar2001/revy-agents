@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { COPIAS, juntarDiario, adicionar, agentesDaPessoa, definirAgentesDaPessoa, definirPapel, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, paraPerfil, registrar, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor } from "./pessoa.mjs";
+import { COPIAS, juntarDiario, adicionar, agentesDaPessoa, definirAgentesDaPessoa, definirPapel, definirPermissoes, definirTelegram, gravarPessoas, lerPessoas, paraPerfil, registrar, remover, sincronizar, textoDaResposta, validarPermissoes, ehDesenvolvedor, nomeDoDono } from "./pessoa.mjs";
 import { arquivoCrons, arquivoPessoas } from "../comum/caminhos.mjs";
 import { apagarAgente, criarAgente } from "../agente/agentes.mjs";
 import { usarSkillsDoMotor } from "../skills/skills-do-motor.mjs";
@@ -639,4 +639,21 @@ test("remover tira a linha TS_TOKEN_<P> do .env e deixa as outras", () => {
     remover(r, { pessoa: "ana-lu" });
     assert.equal(readFileSync(join(r, ".env"), "utf8"), "# c\nA=1\nTS_TOKEN_GUSTAVO=g\n");
   } finally { rmSync(r, { recursive: true, force: true }); }
+});
+
+test("nomeDoDono: o nome do perfil do dono; sem campo, sem dono ou fora do formato", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "pessoa-nome-"));
+  try {
+    assert.equal(nomeDoDono(raiz), null);
+    mkdirSync(dirname(arquivoPessoas(raiz)), { recursive: true });
+    writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true, nome: " Ana Exemplo " }, bia: { nome: "Bia" } }));
+    assert.equal(nomeDoDono(raiz), "Ana Exemplo");
+    writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+    assert.equal(nomeDoDono(raiz), null);
+    writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true, nome: "A\nB" } }));
+    assert.equal(nomeDoDono(raiz), null);
+  } finally { rmSync(raiz, { recursive: true, force: true }); }
+  assert.throws(() => validarPermissoes({ ana: { nome: 7 } }), /nome/);
+  assert.throws(() => validarPermissoes({ ana: { nome: "x".repeat(61) } }), /nome/);
+  assert.doesNotThrow(() => validarPermissoes({ ana: { nome: "Ana Exemplo" } }));
 });

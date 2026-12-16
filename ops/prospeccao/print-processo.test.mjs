@@ -32,6 +32,17 @@ function pedir(porta, caminho) {
 }
 function largura(png) { return [png.readUInt32BE(16), png.readUInt32BE(20)]; }
 
+test("o servidor serve os extras da memória pelo caminho exato", async (t) => {
+  const dir = temporario(t);
+  const pasta = moldeCom(dir, "<html></html>");
+  const srv = await criarServidor(pasta, "<html>montado</html>", new Map([["/_vitrine/pc.png", { tipo: "image/png", corpo: Buffer.from("x") }]]));
+  t.after(() => srv.close());
+  const p = srv.address().port;
+  assert.equal(await pedir(p, "/_vitrine/pc.png"), 200);
+  assert.equal(await pedir(p, "/_vitrine/cel.png"), 404);
+  assert.equal(await pedir(p, "/_vitrine/pc.png/.."), 404);
+});
+
 test("o servidor do molde recusa .. e symlink e serve o que está dentro", async (t) => {
   const dir = temporario(t);
   const pasta = moldeCom(dir, "<html><body>oi</body></html>");
@@ -75,13 +86,13 @@ test("JavaScript desligado e rede fechada: o servidor de teste não recebe nenhu
   assert.deepEqual(acessos, []);
 });
 
-test("o PNG sai com 780x1688", { skip: semChromium, timeout: 90_000 }, async (t) => {
+test("a vitrine sai com 1620x2025 (1080x1350 a 1,5)", { skip: semChromium, timeout: 90_000 }, async (t) => {
   const dir = temporario(t);
   const pasta = moldeCom(dir, `<html><head></head><body><span class="brand__name">Frontão</span><p class="hero__lead">Pedra em Porto Alegre.</p><div data-hero-media><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></div><div class="hero__actions"></div></body></html>`);
   const saida = join(dir, "p.png");
   const r = await gerarPrint({ pastaMolde: pasta, dados: DADOS, saida });
   assert.deepEqual(r, { ok: true });
-  assert.deepEqual(largura(readFileSync(saida)), [780, 1688]);
+  assert.deepEqual(largura(readFileSync(saida)), [1620, 2025]);
 });
 
 test("os três moldes copiados mostram a hero sem JavaScript", { skip: semChromium || !existsSync(join(process.env.BRAIN_RAIZ_MOLDES ?? "C:/Users/dono/Documents/codigo/gustavo-brain", "config/prospeccao/moldes/moveis")) && "sem os moldes no workspace", timeout: 180_000 }, async (t) => {
@@ -91,6 +102,6 @@ test("os três moldes copiados mostram a hero sem JavaScript", { skip: semChromi
     const saida = join(saidas, `${nome}.png`);
     const r = await gerarPrint({ pastaMolde: moldeDe(raiz, nome), dados: { ...DADOS, nome: "Pedra Nobre", cidade: "Canoas" }, saida });
     assert.deepEqual(r, { ok: true }, nome);
-    assert.deepEqual(largura(readFileSync(saida)), [780, 1688], nome);
+    assert.deepEqual(largura(readFileSync(saida)), [1620, 2025], nome);
   }
 });
