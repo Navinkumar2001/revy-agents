@@ -676,3 +676,15 @@ test("login direto com nome composio_x e ACAO_ em maiúsculas não escapam do si
   assert.doesNotMatch(precisaDeSim("linear___acao_save_issue", {}).titulo, /acao_/);
   assert.doesNotMatch(precisaDeSim("a__b__acao_save_issue", {}).titulo, /acao_/);
 });
+
+test("1.6: o sim do Telegram acha o pedido de atrasados; a nota do canal explica", async () => {
+  const e = registroEmMemoria(), agora = Date.parse("2026-12-15T15:00:00Z");
+  await e.gravar({ id: "d4d4d4d4d4d4d4d4", tipo: "atrasados", agente: "dono1", chave: "rotina:r1", cron: "r1", n: 5, tool: undefined, titulo: 'Rodar a rotina "Revisar PRs" nos 5 itens que já esperavam', onde: "Rotina", criado: agora, expira: agora + 86_400_000, estado: "pendente", decidido: null });
+  assert.equal((await alvoDoSim(e, "dono1", "dm-qualquer", agora)).id, "d4d4d4d4d4d4d4d4");
+  assert.equal(caminhoDaDecisao(await e.ler("d4d4d4d4d4d4d4d4")), "rotina");
+  const nota = await notaDosPedidosDeRotina(e, "dono1", agora + 1000);
+  assert.match(nota, /já esperavam/);
+  assert.match(nota, /"sim" roda a rotina nesses itens que já esperavam/);
+  assert.match(nota, /"não" deixa só os novos/);
+  assert.doesNotMatch(nota, /pulou/);
+});

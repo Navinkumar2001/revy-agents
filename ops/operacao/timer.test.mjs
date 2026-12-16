@@ -954,3 +954,22 @@ test("permissões: o bot do agente vem do arquivo .env; config em uso que já te
   assert.match(erros[0].frase, /vendas/);
   assert.ok(!JSON.stringify(erros).includes("AAAAAAAAAA"));
 });
+
+test("rodada: o passo rotinas-evento roda na rápida, só com o módulo ligado, e não na lenta", async () => {
+  const { rodada } = await import("./timer.mjs");
+  const pc = mkdtempSync(join(tmpdir(), "timer-evento-"));
+  execFileSync("git", ["init", "-q", pc]);
+  const chamadas = [];
+  const espiao = async (agora) => { chamadas.push(agora); };
+  const base = { historico: undefined, sessoes: undefined, busca: async () => {}, limpeza: undefined, rotinas: undefined, permissoes: undefined, delegacoes: undefined, vencidos: undefined, rotinasEvento: espiao };
+  await rodada({ raiz: pc, agora: 5, parte: "rapida", ...base });
+  assert.deepEqual(chamadas, [], "módulo desligado");
+  mkdirSync(join(pc, "config"), { recursive: true });
+  writeFileSync(join(pc, "config", "cliente.json"), JSON.stringify({ modulos: { rotinasEvento: true } }));
+  await rodada({ raiz: pc, agora: 6, parte: "lenta", ...base });
+  assert.deepEqual(chamadas, []);
+  await rodada({ raiz: pc, agora: 7, parte: "rapida", ...base });
+  assert.deepEqual(chamadas, [7]);
+  const falha = await rodada({ raiz: pc, agora: 8, parte: "rapida", ...base, rotinasEvento: async () => { throw new Error("fonte"); } });
+  assert.ok(falha.alertas.some((a) => /rotinas-evento: fonte/.test(a.detalhe)));
+});

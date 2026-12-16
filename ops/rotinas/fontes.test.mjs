@@ -1,0 +1,75 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { lerFonte } from "./fontes.mjs";
+
+const falsoCom = (lista, falha) => ({ buscar: async () => { if (falha) throw new Error("GitHub: o gh saiu com erro (1)"); return lista; } });
+const pr = { number: 7, title: "T", url: "https://github.com/a/b/pull/7", repository: { nameWithOwner: "a/b" }, author: { login: "ana" }, isDraft: false };
+
+test("item do GitHub tem id slug#numero", async () => {
+  const itens = await lerFonte({ gatilho: { tipo: "github", alvo: "prs", consulta: "x" }, github: falsoCom([pr]) });
+  assert.deepEqual(itens, [{ id: "a/b#7", titulo: "T", url: "https://github.com/a/b/pull/7", resumo: { autor: "ana" }, github: { slug: "a/b", numero: 7, autor: "ana" } }]);
+});
+test("item de issue sem isDraft e título longo cortado em 200", async () => {
+  const { isDraft, ...issue } = pr;
+  const itens = await lerFonte({ gatilho: { tipo: "github", alvo: "issues", consulta: "x" }, github: falsoCom([{ ...issue, title: "y".repeat(500) }]) });
+  assert.equal(itens[0].titulo.length, 200);
+  assert.equal(itens[0].id, "a/b#7");
+});
+test("item do GitHub sem repositório ou número é pulado", async () => {
+  const itens = await lerFonte({ gatilho: { tipo: "github", alvo: "prs", consulta: "x" }, github: falsoCom([{ title: "sem" }, pr]) });
+  assert.equal(itens.length, 1);
+});
+test("gh saiu com erro: lerFonte lança", async () => {
+  await assert.rejects(lerFonte({ gatilho: { tipo: "github", alvo: "prs", consulta: "x" }, github: falsoCom([], true) }), /GitHub/);
+});
+
+const resposta = (data) => ({ content: [{ type: "text", text: JSON.stringify({ data: { results: [{ response: { successful: true, data } }] } }) }] });
+const gatilhoC = { tipo: "composio", toolkit: "GMAIL", tool: "GMAIL_FETCH_EMAILS", args: { max_results: 5 }, lista: "messages", campoId: "messageId", resumo: ["subject", "sender"], conta: "c1" };
+const montar = (data, { contas = [{ id: "c1", apelido: "Caixa" }], chamarNulo = false, visto } = {}) => ({
+  raiz: "/x", pessoa: "p", gatilho: gatilhoC,
+  contasPermitidas: async (raiz, pessoa, toolkit, o) => { if (visto) visto.contas = [raiz, pessoa, toolkit, o]; return contas; },
+  chamarComposio: () => chamarNulo ? null : async (nome, args) => { if (visto) visto.chamada = [nome, args]; return resposta(data); },
+});
+
+test("composio: lê a lista pelo caminho e o id pelo campoId", async () => {
+  const visto = {};
+  const itens = await lerFonte(montar({ messages: [{ messageId: "m1", subject: "Oi", sender: "x@y" }] }, { visto }));
+  assert.deepEqual(itens, [{ id: "m1", titulo: "Oi", url: null, resumo: { subject: "Oi", sender: "x@y" } }]);
+  assert.equal(visto.contas[3]?.chamar, undefined); // lê o registro em disco, sem a Composio
+  assert.equal(visto.chamada[0], "COMPOSIO_MULTI_EXECUTE_TOOL");
+  assert.equal(visto.chamada[1].tools[0].account, "c1");
+  assert.equal(visto.chamada[1].tools[0].tool_slug, "GMAIL_FETCH_EMAILS");
+});
+test("composio: acha a conta pelo apelido, id numérico vira texto e valor longo é cortado", async () => {
+  const m = montar({ messages: [{ messageId: 42, subject: "a\nb" + "z".repeat(400), sender: "x" }] }, { contas: [{ id: "c1", apelido: "Caixa" }] });
+  m.gatilho = { ...gatilhoC, conta: "caixa" };
+  const [item] = await lerFonte(m);
+  assert.equal(item.id, "42");
+  assert.ok(!item.resumo.subject.includes("\n"));
+  assert.equal(item.resumo.subject.length, 300);
+});
+test("composio: lista na raiz (caminho vazio) e caminho com ponto", async () => {
+  const m = montar([{ k: { id: "i1" }, t: "x" }]);
+  m.gatilho = { ...gatilhoC, lista: "", campoId: "k.id", resumo: ["t"] };
+  const itens = await lerFonte(m);
+  assert.deepEqual(itens.map((i) => i.id), ["i1"]);
+});
+test("composio: item sem id é pulado", async () => {
+  const itens = await lerFonte(montar({ messages: [{ subject: "sem id" }, { messageId: "m2", subject: "ok" }] }));
+  assert.deepEqual(itens.map((i) => i.id), ["m2"]);
+});
+test("composio: conta não permitida à pessoa lança", async () => {
+  await assert.rejects(lerFonte(montar({ messages: [] }, { contas: [] })), /conta/);
+  await assert.rejects(lerFonte(montar({ messages: [] }, { contas: [{ id: "outra", apelido: "Outra" }] })), /conta/);
+});
+test("composio: resposta sem lista lança", async () => {
+  await assert.rejects(lerFonte(montar({})), /lista/);
+});
+test("composio: sem modo leitura lança", async () => {
+  await assert.rejects(lerFonte(montar({}, { chamarNulo: true })), /modo leitura/);
+});
+test("composio: resposta recusada lança", async () => {
+  const m = montar({});
+  m.chamarComposio = () => async () => ({ isError: true, content: [] });
+  await assert.rejects(lerFonte(m), /Composio/);
+});

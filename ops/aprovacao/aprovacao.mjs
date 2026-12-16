@@ -201,7 +201,7 @@ export function nivelDeRisco(toolName, params = {}) {
 }
 
 // JSON com chaves em ordem: a mesma chamada dá o mesmo hash.
-function estavel(v) {
+export function estavel(v) {
   if (Array.isArray(v)) return `[${v.map(estavel).join(",")}]`;
   if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${estavel(v[k])}`).join(",")}}`;
   return JSON.stringify(v ?? null);
@@ -451,7 +451,9 @@ export async function notaDosPedidosDeRotina(registro, agente, agora = Date.now(
   const abertos = (await todas(registro, agora)).filter((r) => pessoaDaEntrada(r.agente ?? "") === pessoaDaEntrada(agente ?? "") && r.estado === "pendente" && r.cron).slice(-3);
   if (!abertos.length) return "";
   const hora = (ms) => new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
-  const linhas = abertos.map((r) => r.tipo === "liberar"
+  const linhas = abertos.map((r) => r.tipo === "atrasados"
+    ? `- ${hora(r.criado)}: ${r.titulo}. A rotina por evento começou e já havia ${r.n} itens esperando de antes dela. "sim" roda a rotina nesses itens que já esperavam; "não" deixa só os novos.`
+    : r.tipo === "liberar"
     ? `- ${hora(r.criado)}: ${r.titulo}. A rotina rodou sozinha e pulou "${r.tool}" porque ação com efeito (gravar, enviar, apagar) só roda em rotina depois que o dono libera. "sim" libera essa ação nessa rotina daqui para a frente; "não" deixa como está e a ação continua sendo pulada.`
     : `- ${hora(r.criado)}: ${r.titulo}${r.onde ? ` (${r.onde})` : ""}. A rotina parou esperando o "sim" para essa ação. "sim" deixa fazer agora; "não" cancela só essa vez.`);
   return ["Pedidos de rotina ainda sem resposta, que a pessoa recebeu fora desta conversa (a pergunta foi enviada pelo sistema):", ...linhas,
