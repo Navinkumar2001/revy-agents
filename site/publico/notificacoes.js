@@ -2,8 +2,11 @@
 // aprovação, review, rotinas, Prospecção e as propostas da fila), o mais urgente primeiro; "Para saber" traz os resultados de
 // rotina, alertas e a colheita da semana, por dia. O número do sino conta só o primeiro grupo; aviso novo acende um ponto.
 // As frases saem de sino-itens.mjs; aqui ficam a leitura, as decisões (mesmas rotas, CSRF e checagens de antes) e os pop-ups.
+// O × de cada item e o "Limpar" do cabeçalho só tiram do sino (sino-dispensa.mjs, guardado no servidor por item e versão):
+// não decidem nada, e o item segue decidível na conversa do agente ou em "Esperando você".
 import { decidirPedido } from '/decidir-aprovacao.mjs';
-import { agruparColheita, resumoDaProposta } from '/fila-modelo.mjs';
+import { agruparColheita, resumoDaProposta, tipoDe } from '/fila-modelo.mjs';
+import { dispensado, versaoDe } from '/sino-dispensa.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { abrirReview, ESCOLHAS_DO_REVIEW } from '/review-popup.mjs';
 import { itemDoPedido, itemDoAvisoDeProspeccao, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaColheita, itemDaProposta, ordenar, montarItem, com } from '/sino-itens.mjs';
@@ -40,6 +43,13 @@ if (botao) {
   let colheita = null; // { grupos, resumo } depois da primeira leitura com a gaveta aberta
   // Item decidido fica na lista, no mesmo lugar, com o resultado, até a gaveta fechar. chave -> { modelo, texto, pos }
   const feitos = new Map();
+  // Dispensados: chave -> versão, lidos de /api/sino/dispensados. Sem a rota (não é o dono, módulo antigo) não há × nem Limpar.
+  let dispensados = new Map(), podeDispensar = false, limpar, linhaLimpa, prazoLimpa;
+  const listados = new Map(); // chave -> modelo de cada item pintado, para o Limpar saber o que está na gaveta
+  const oculto = m => podeDispensar && dispensado(m, dispensados);
+  const modeloDaProposta = (p, multi) => itemDaProposta(p, { tipo: tipoDe(p), resumo: resumoDaProposta(p), multi, agentes, agora: Date.now() });
+  const avisosVisiveis = () => feed.filter(a => !oculto(itemDoAviso(a)));
+  const colheitaVisivel = () => colheita && !oculto(itemDaColheita(colheita.resumo));
   let caixaVoce, listaVoce, vazio, cabVoce, caixaSaber, filaCaixa, assinaturaVoce = '', assinaturaSaber = '';
   const pegarCsrf = async () => csrf || (csrf = (await (await fetch('/api/agente', { cache: 'no-store' })).json()).csrf);
   const vivos = () => aprovacoes.filter(a => a.expira > Date.now());
@@ -53,7 +63,7 @@ if (botao) {
       ...prospAvisos.map(a => itemDoAvisoDeProspeccao(a, c)),
       ...[...envios.values()].map(l => itemDosEnvios(l, c)),
       ...prospeccao.filter(x => x.tipo !== 'envio').map(p => itemDaPendenciaDeProspeccao(p, c)),
-    ]).filter(m => !feitos.has(m.chave));
+    ]).filter(m => !feitos.has(m.chave) && !oculto(m));
   }
   function contar() {
     const n = modelosVoce().length + nFila, novos = novosAvisos;
@@ -66,6 +76,7 @@ if (botao) {
     botao.setAttribute('aria-label', partes.length ? `Notificações: ${partes.join(' e ')}` : 'Notificações');
     if (cabVoce) { cabVoce.querySelector('.notif-n').textContent = n ? String(n) : ''; cabVoce.querySelector('.notif-dica').hidden = n < 2; }
     if (vazio) vazio.hidden = n > 0 || feitos.size > 0;
+    if (limpar) { limpar.hidden = !podeDispensar; limpar.disabled = !(n || feitos.size || avisosVisiveis().length || colheitaVisivel()); }
   }
 
   // ---------- decisões ----------
@@ -124,8 +135,76 @@ if (botao) {
         return decidirAprovacao(m, m.pri.acao);
       },
       sec: (_, b) => m.pendencia ? decidirPendencia(m, m.sec.acao, b.closest('li')) : decidirAprovacao(m, m.sec.acao),
-      dispensar,
+      dispensar: m.dispensa ? dispensar : podeDispensar ? dispensarUm : undefined,
     };
+  }
+
+  // ---------- tirar do sino ----------
+  const postar = async (rota, corpo) => {
+    const r = await fetch(rota, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify(corpo) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erro || 'Não foi possível concluir.');
+  };
+  const emLotes = async (lista, f) => { for (let i = 0; i < lista.length; i += 300) await f(lista.slice(i, i + 300)); };
+  function repintar() { contar(); pintarVoce(true); pintarSaber(true); fila?.atualizar(); }
+  // Marca na hora (a lista não espera a rede); se o servidor recusa, volta como estava. Devolve as marcas de antes, para desfazer.
+  async function dispensarModelos(modelos) {
+    const itens = [...new Map(modelos.map(m => [m.chave, { chave: m.chave, versao: versaoDe(m) }])).values()];
+    const antes = new Map(itens.map(i => [i.chave, dispensados.get(i.chave)]));
+    for (const i of itens) dispensados.set(i.chave, i.versao);
+    repintar();
+    try { await emLotes(itens, lote => postar('/api/sino/dispensar', { itens: lote })); return { antes, itens }; }
+    catch (e) { voltar(antes); throw e; }
+  }
+  function voltar(antes) {
+    for (const [chave, versao] of antes) { if (versao === undefined) dispensados.delete(chave); else dispensados.set(chave, versao); }
+    repintar();
+  }
+  async function dispensarUm(m, x) {
+    const li = x.closest('li'), proximo = li?.nextElementSibling ?? li?.previousElementSibling;
+    ocupar(li, true);
+    try {
+      await dispensarModelos([m]);
+      const alvo = proximo?.isConnected ? proximo.querySelector('.notif-dispensar, button, a') : null;
+      (alvo ?? gaveta.querySelector('.notif-x')).focus();
+    } catch (e) { avisar(li, e.message || 'O painel não respondeu.'); ocupar(li, false); }
+  }
+  function avisarLimpa(texto, desfazer) {
+    clearTimeout(prazoLimpa);
+    const t = el('span', texto); linhaLimpa.replaceChildren(t); linhaLimpa.hidden = false;
+    if (desfazer) {
+      const b = el('button', 'Desfazer', 'notif-desfazer'); b.type = 'button';
+      b.addEventListener('click', () => { clearTimeout(prazoLimpa); linhaLimpa.hidden = true; linhaLimpa.replaceChildren(); desfazer(); });
+      linhaLimpa.append(b); b.focus();
+    }
+    prazoLimpa = setTimeout(() => { linhaLimpa.hidden = true; linhaLimpa.replaceChildren(); }, 6000);
+  }
+  // Tudo o que está na gaveta agora, nos dois grupos (inclusive os avisos atrás de "Mostrar mais"). Sem pergunta: o Desfazer
+  // fica 6 s na linha embaixo do cabeçalho.
+  async function limparTudo() {
+    const chaves = [...gaveta.querySelectorAll('.notif-scroll li.notif-item[data-chave]:not(.resolvido)')].map(li => li.dataset.chave);
+    const modelos = [...chaves.map(c => listados.get(c)).filter(Boolean), ...avisosVisiveis().map(a => itemDoAviso(a))];
+    const decididos = feitos.size; feitos.clear();
+    if (!modelos.length) { if (decididos) repintar(); return; }
+    limpar.disabled = true;
+    try {
+      const { antes, itens } = await dispensarModelos(modelos);
+      avisarLimpa('Notificações limpas.', async () => {
+        voltar(antes);
+        try { await emLotes([...antes.keys()], lote => postar('/api/sino/desfazer', { chaves: lote })); }
+        catch { for (const i of itens) dispensados.set(i.chave, i.versao); repintar(); avisarLimpa('Não deu para desfazer.'); }
+      });
+    } catch (e) { avisarLimpa(e.message || 'O painel não respondeu.'); contar(); }
+  }
+  async function lerDispensados() {
+    try {
+      const r = await fetch('/api/sino/dispensados', { cache: 'no-store' });
+      // 403 (não é o dono) e 404 (servidor sem a rota): sem × nem Limpar. Outra falha (banco fora) guarda o que já tinha.
+      if (r.status === 403 || r.status === 404) { podeDispensar = false; dispensados = new Map(); return; }
+      if (!r.ok) return;
+      const lista = (await r.json()).dispensados ?? [];
+      dispensados = new Map(lista.filter(d => typeof d?.chave === 'string' && typeof d?.versao === 'string').map(d => [d.chave, d.versao]));
+      podeDispensar = true;
+    } catch {}
   }
 
   // ---------- pop-up das mensagens em ensaio ----------
@@ -186,12 +265,13 @@ if (botao) {
     const vivosM = modelosVoce();
     const lista = [...vivosM];
     for (const [, f] of [...feitos].sort((a, b) => a[1].pos - b[1].pos)) lista.splice(Math.min(f.pos, lista.length), 0, { ...f.modelo, feitoTexto: f.texto });
-    const assinatura = JSON.stringify(lista.map(m => [m.chave, m.titulo, m.fazer, m.citacao, m.onde, m.vence, m.feitoTexto]));
+    const assinatura = JSON.stringify([podeDispensar, lista.map(m => [m.chave, m.titulo, m.fazer, m.citacao, m.onde, m.vence, m.feitoTexto])]);
     if (!forcar && assinatura === assinaturaVoce) return;
     assinaturaVoce = assinatura;
     const foco = document.activeElement?.closest?.('#notif-voce li'), chaveFoco = foco?.dataset.chave, classeFoco = document.activeElement?.className;
     const abertos = new Set([...listaVoce.querySelectorAll('li details[open]')].map(d => d.closest('li').dataset.chave));
     listaVoce.replaceChildren(...lista.map(m => {
+      listados.set(m.chave, m);
       const li = montarItem(m, acoesDe(m));
       if (abertos.has(m.chave)) li.querySelector('details')?.setAttribute('open', '');
       return li;
@@ -213,24 +293,28 @@ if (botao) {
   let colheitaAberta = false;
   function pintarSaber(forcar = false) {
     if (!caixaSaber) return;
-    const assinatura = JSON.stringify([feed.slice(0, avisosMostrar).map(a => a.id), feed.length, destaque, colheita?.resumo, colheitaAberta]);
+    const visiveis = avisosVisiveis(), comColheita = colheitaVisivel(), dispensar = podeDispensar ? dispensarUm : undefined;
+    const assinatura = JSON.stringify([visiveis.slice(0, avisosMostrar).map(a => a.id), visiveis.length, destaque, comColheita && colheita.resumo, colheitaAberta, podeDispensar]);
     if (!forcar && assinatura === assinaturaSaber) return;
     assinaturaSaber = assinatura;
     const filhos = [el('h3', 'Para saber', 'notif-grupo-titulo')];
     let dia = null, ul = null;
-    feed.slice(0, avisosMostrar).forEach((a, i) => {
+    visiveis.slice(0, avisosMostrar).forEach((a, i) => {
       if (diaDe(a.quando) !== dia) { dia = diaDe(a.quando); filhos.push(el('p', rotuloDia(a.quando), 'notif-dia')); ul = el('ul', undefined, 'notif-itens'); filhos.push(ul); }
-      ul.append(montarItem(itemDoAviso(a, { novo: i < destaque })));
+      const m = itemDoAviso(a, { novo: i < destaque }); listados.set(m.chave, m);
+      ul.append(montarItem(m, { dispensar }));
     });
-    if (feed.length > avisosMostrar) {
-      const mais = el('button', `Mostrar mais ${Math.min(feed.length - avisosMostrar, 20)}`, 'notif-mostrar'); mais.type = 'button';
+    if (visiveis.length > avisosMostrar) {
+      const mais = el('button', `Mostrar mais ${Math.min(visiveis.length - avisosMostrar, 20)}`, 'notif-mostrar'); mais.type = 'button';
       mais.addEventListener('click', () => { avisosMostrar += 20; pintarSaber(); });
       filhos.push(mais);
     }
-    if (colheita) {
+    if (comColheita) {
       filhos.push(el('p', 'Esta semana', 'notif-dia'));
-      const ul2 = el('ul', undefined, 'notif-itens'), li = montarItem(itemDaColheita(colheita.resumo), {
+      const mc = itemDaColheita(colheita.resumo); listados.set(mc.chave, mc);
+      const ul2 = el('ul', undefined, 'notif-itens'), li = montarItem(mc, {
         sec: (_, b) => { colheitaAberta = !colheitaAberta; b.setAttribute('aria-expanded', String(colheitaAberta)); corpo.hidden = !colheitaAberta; },
+        dispensar,
       });
       const corpo = el('div', undefined, 'notif-colheita-corpo'); corpo.id = 'notif-colheita-corpo'; corpo.hidden = !colheitaAberta; corpo.append(...colheita.grupos);
       const ver = li.querySelector('.notif-sec'); ver.setAttribute('aria-controls', corpo.id); ver.setAttribute('aria-expanded', String(colheitaAberta));
@@ -315,7 +399,7 @@ if (botao) {
   async function ler() {
     try {
       lerAvisos();
-      const [r, ra, rp, rv] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), fetch('/api/aprovacoes/pendentes', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/avisos', { cache: 'no-store' }).catch(() => null)]);
+      const [r, , ra, rp, rv] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), lerDispensados(), fetch('/api/aprovacoes/pendentes', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/avisos', { cache: 'no-store' }).catch(() => null)]);
       if (!r.ok) return;
       const { pendentes, multipessoa } = await r.json();
       if (ra?.ok) aprovacoes = (await ra.json()).aprovacoes ?? [];
@@ -323,9 +407,9 @@ if (botao) {
       if (rp?.status === 404) prospeccaoOff = true;
       prospeccao = rp?.ok ? (await rp.json().catch(() => ({}))).pendencias ?? [] : [];
       prospAvisos = rv?.ok ? (await rv.json().catch(() => ({}))).avisos ?? [] : [];
-      if (!fila) nFila = pendentes.length;
+      if (!fila) nFila = pendentes.filter(p => !oculto(modeloDaProposta(p, multipessoa === true))).length;
       const ids = new Set([...pendentes.map(p => p.id), ...aprovacoes.map(a => `aprov-${a.id}`)]);
-      contar(); pintarVoce();
+      contar(); pintarVoce(); pintarSaber();
       if (conhecidas && !gaveta?.classList.contains('aberta')) {
         const novas = pendentes.filter(p => !conhecidas.has(p.id)), novosPedidos = aprovacoes.filter(a => !conhecidas.has(`aprov-${a.id}`));
         if (novosPedidos.length) toast(novosPedidos.length === 1 ? itemDoPedido(novosPedidos[0], ctx()).titulo : `${novosPedidos.length} pedidos esperando você`);
@@ -376,7 +460,10 @@ if (botao) {
     gaveta.setAttribute('role', 'dialog'); gaveta.setAttribute('aria-modal', 'true'); gaveta.setAttribute('aria-labelledby', 'notif-titulo'); gaveta.tabIndex = -1;
     const cab = el('header'), x = el('button', '×', 'notif-x'); x.type = 'button'; x.setAttribute('aria-label', 'Fechar notificações');
     const t = el('h2', 'Notificações'); t.id = 'notif-titulo';
-    cab.append(t, x);
+    limpar = el('button', 'Limpar', 'notif-limpar'); limpar.type = 'button'; limpar.hidden = !podeDispensar; limpar.title = 'Tira tudo do sino; nada é aprovado nem recusado';
+    limpar.addEventListener('click', limparTudo);
+    cab.append(t, limpar, x);
+    linhaLimpa = el('p', undefined, 'notif-limpo'); linhaLimpa.setAttribute('role', 'status'); linhaLimpa.hidden = true;
     caixaVoce = el('section', undefined, 'notif-grupo voce'); caixaVoce.setAttribute('aria-labelledby', 'notif-h-voce');
     cabVoce = el('h3', 'Precisa de você ', 'notif-grupo-titulo'); cabVoce.id = 'notif-h-voce';
     cabVoce.append(el('span', '', 'notif-n'), el('span', 'o mais urgente primeiro', 'notif-dica'));
@@ -392,7 +479,7 @@ if (botao) {
     }).catch(() => {});
     const rolagem = el('div', undefined, 'notif-scroll');
     rolagem.append(caixaVoce, caixaSaber, push);
-    gaveta.append(cab, rolagem); document.body.append(fundo, gaveta);
+    gaveta.append(cab, linhaLimpa, rolagem); document.body.append(fundo, gaveta);
     pintarVoce(true); pintarSaber(true); contar();
     x.addEventListener('click', fechar); fundo.addEventListener('click', fechar);
     gaveta.addEventListener('keydown', e => {
@@ -402,7 +489,8 @@ if (botao) {
       if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
     });
     const { criarFila } = await import('/fila.js'); await pegarCsrf();
-    fila = criarFila({ container: filaCaixa, csrf: () => csrf, sino: { modelo: (p, o) => itemDaProposta(p, { ...o, agentes, agora: Date.now() }), montar: montarItem },
+    fila = criarFila({ container: filaCaixa, csrf: () => csrf, sino: { modelo: (p, o) => itemDaProposta(p, { ...o, agentes, agora: Date.now() }), oculto,
+      montar: (m, a) => { listados.set(m.chave, m); return montarItem(m, { ...a, ...(podeDispensar && { dispensar: dispensarUm }) }); } },
       aoMudar: n => { nFila = n; contar(); }, aoExpirar: () => { location.href = '/entrar'; },
       aoResolver: () => { conhecidas = null; ler(); } });
   }
@@ -421,6 +509,7 @@ if (botao) {
     document.body.classList.remove('notif-aberta'); botao.focus();
     // O que foi decidido sai da lista ao fechar; aberto de novo, o sino mostra só o que ainda espera.
     if (feitos.size) { feitos.clear(); pintarVoce(true); }
+    clearTimeout(prazoLimpa); if (linhaLimpa) { linhaLimpa.hidden = true; linhaLimpa.replaceChildren(); }
   }
   botao.addEventListener('click', () => gaveta?.classList.contains('aberta') ? fechar() : abrir());
   // Com um pop-up aberto (proposta, review, mensagens), o Esc fecha só ele e a gaveta fica.
