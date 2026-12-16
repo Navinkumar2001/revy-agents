@@ -28,6 +28,7 @@ import { executar } from "../skills/scripts-execucao.mjs";
 import { anotarLog } from "../skills/skills.mjs";
 import { marcarLeitura } from "./limpeza.mjs";
 import { criarProspeccao } from "../conexoes/prospeccao.mjs";
+import { pausarAgente } from "../prospeccao/pausa.mjs";
 import { delegar } from "../agente/delegacao.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { ajustarArgumentos } from "./argumentos.mjs";
@@ -171,6 +172,18 @@ const TOOLS = [
       return `Não enviei: ${erroDaProspeccao(r.erro)}.`;
     },
   },
+  // As duas abaixo são para a rotina de horário da Revy: efeito local (uma linha no banco), sem "sim". Só com o módulo prospeccao ligado.
+  ...[["prospeccao_pausar", true, "Pausa a prospecção de um agente: nenhuma abertura nem lembrete sai; as respostas a quem já conversa continuam. Só o dono.", "pausada"],
+    ["prospeccao_retomar", false, "Tira a pausa da prospecção de um agente. Só o dono.", "retomada"]].map(([name, pausado, description, feito]) => ({
+    name,
+    description,
+    inputSchema: { type: "object", properties: { agente: texto("id do agente de prospecção, por exemplo vendas") }, required: ["agente"] },
+    rodar: async (a) => {
+      soDono();
+      const r = await pausarAgente({ banco: await abrirBanco(), raiz: RAIZ, agente: a.agente, pausado });
+      return `Prospecção ${feito} no agente ${r.agente}.`;
+    },
+  })),
   {
     name: "prospeccao_respostas",
     description: "Liga ou desliga o agente de respostas da prospecção da Lacerda. Ligado, ele responde as lojas que escreverem (o pedido também liga). Só o dono.",
@@ -521,7 +534,7 @@ const SO_PROSPECCAO = SO === "prospeccao", SO_APRENDER = SO === "aprender";
 // perguntar_ao_agente só aparece para quem tem agente a quem passar o pedido (a reflexão, quem não tem equipe e o registro ilegível ficam sem ela).
 // Lido a cada tools/list: um agente liberado depois vale sem reiniciar o servidor.
 const temEquipe = () => { try { return agentesDaPessoa(lerPessoas(RAIZ)[PESSOA], lerAgentes(RAIZ)).length > 0; } catch { return false; } };
-const visivel = (t) => (t.name !== "recusou_skill" || moduloLigado("guardarSkill", RAIZ)) && (!SO_PROSPECCAO || t.name.startsWith("prospeccao_")) && (!SO_APRENDER || t.name === "aprender") && (t.name !== "perguntar_ao_agente" || temEquipe());
+const visivel = (t) => (t.name !== "recusou_skill" || moduloLigado("guardarSkill", RAIZ)) && (!["prospeccao_pausar", "prospeccao_retomar"].includes(t.name) || moduloLigado("prospeccao", RAIZ)) && (!SO_PROSPECCAO || t.name.startsWith("prospeccao_")) && (!SO_APRENDER || t.name === "aprender") && (t.name !== "perguntar_ao_agente" || temEquipe());
 
 function enviar(msg) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");

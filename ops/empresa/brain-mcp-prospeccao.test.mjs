@@ -431,3 +431,59 @@ test("m1: perguntar_ao_agente aparece para quem tem agente e some para quem não
     assert.ok(nomes.includes("ler"), "as outras tools seguem");
   }
 });
+
+// ---- prospeccao_pausar / prospeccao_retomar: efeito local no banco, só com o módulo ligado, só o dono ----
+import { arquivoAgentes } from "../comum/caminhos.mjs";
+import { modoDaTool } from "../aprovacao/permissoes.mjs";
+import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
+import { lerControle } from "../prospeccao/controle.mjs";
+
+function raizComAgentes({ modulo = true } = {}) {
+  const r = raiz();
+  writeFileSync(arquivoAgentes(r), JSON.stringify({ agentes: {
+    vendas: { nome: "Vendas", personagem: "prospeccao", faz: "", instrucoes: "", contas: [], prospeccao: {} },
+    comum: { nome: "Comum", personagem: "x", faz: "", instrucoes: "", contas: [] },
+  } }));
+  if (modulo) writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: { prospeccao: true } }));
+  return r;
+}
+
+async function pedir(t, pessoa, r, env, metodo, params = {}) {
+  const p = spawn(process.execPath, [SERVIDOR], { env: { ...process.env, BRAIN_RAIZ: r, BRAIN_PESSOA: pessoa, ...env }, stdio: ["pipe", "pipe", "inherit"] });
+  t.after(() => p.kill());
+  const resposta = new Promise((ok) => p.stdout.once("data", (d) => ok(JSON.parse(String(d).split("\n")[0]))));
+  p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: metodo, params }) + "\n");
+  return resposta;
+}
+
+test("prospeccao_pausar e _retomar: grava o controle do agente; só o dono; módulo desligado esconde a tool", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const env = { BRAIN_DB_URL: URL_TESTE, BRAIN_DB_ESQUEMA: banco.esquema };
+  const r = raizComAgentes();
+  const lista = await pedir(t, "gustavo", r, env, "tools/list");
+  const nomes = lista.result.tools.map((x) => x.name);
+  assert.ok(nomes.includes("prospeccao_pausar") && nomes.includes("prospeccao_retomar"));
+  const chamar = (pessoa, name, args, raizUsada = r) => pedir(t, pessoa, raizUsada, env, "tools/call", { name, arguments: args }).then((x) => ({ erro: x.result.isError, texto: x.result.content[0].text }));
+  const a = await chamar("gustavo", "prospeccao_pausar", { agente: "vendas" });
+  assert.equal(a.erro, false);
+  assert.match(a.texto, /pausad/i);
+  assert.equal((await lerControle(banco, "vendas")).pausado, true);
+  const b = await chamar("gustavo", "prospeccao_retomar", { agente: "vendas" });
+  assert.equal(b.erro, false);
+  assert.equal((await lerControle(banco, "vendas")).pausado, false);
+  // agente que não é de prospecção, e quem não é o dono: nada muda
+  assert.equal((await chamar("gustavo", "prospeccao_pausar", { agente: "comum" })).erro, true);
+  assert.equal((await chamar("ana", "prospeccao_pausar", { agente: "vendas" })).erro, true);
+  assert.equal((await lerControle(banco, "vendas")).pausado, false);
+  // módulo desligado: a tool nem aparece nem roda
+  const sem = raizComAgentes({ modulo: false });
+  const listaSem = await pedir(t, "gustavo", sem, env, "tools/list");
+  assert.ok(!listaSem.result.tools.some((x) => x.name.startsWith("prospeccao_pausar") || x.name === "prospeccao_retomar"));
+  assert.equal((await chamar("gustavo", "prospeccao_pausar", { agente: "vendas" }, sem)).erro, true);
+  assert.equal((await lerControle(banco, "vendas")).pausado, false);
+});
+
+test("uma rotina chama prospeccao_pausar sem o sim: a tool do brain conta como leitura", () => {
+  assert.equal(modoDaTool("brain__prospeccao_pausar"), "leitura");
+  assert.equal(modoDaTool("brain__prospeccao_retomar"), "leitura");
+});
