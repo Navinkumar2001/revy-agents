@@ -179,6 +179,13 @@ const MUTATION = /\bmutation\b/i;
 // Uma mutation que mexe em review: as quatro do ruling (e as variantes add…Review*), ou qualquer mutation que cite
 // PullRequestReview (dismiss, update, delete). Leitura (`... on PullRequestReview` numa query) não tem `mutation`.
 const mutacaoDeReview = (t) => MUTATION_DE_REVIEW.test(t) || (MUTATION.test(t) && /PullRequestReview/i.test(t));
+// Toda chamada de mutation do documento (`campo(input: …)`) é de review? Documento misto (review + commit, fechar PR…) não é.
+const NOME_DE_REVIEW = /^(?:add|submit|dismiss|update|delete)PullRequestReview\w*$/i;
+function soMutationDeReview(textos) {
+  const nomes = textos.flatMap((t) => [...t.matchAll(/\b([A-Za-z_]\w*)\s*\(\s*input\s*:/g)].map((m) => m[1]));
+  return nomes.length > 0 && nomes.every((n) => NOME_DE_REVIEW.test(n));
+}
+const graphqlSoDeReview = (cmd) => { const ws = cmd.palavras.map((w) => desfeito(w.valor)); return ws.some(mutacaoDeReview) && soMutationDeReview(ws); };
 const nega = () => negar(M_REVIEW, A_REVIEW);
 // Rotina genérica (sem PR): aprovar, pedir mudanças e mexer em review pedem o "sim" do dono, com título fixo no cartão.
 // Na rotina de review nada disso é do claude: o dono escolhe o event do envio (aprovacao.mjs), então nega.
@@ -226,9 +233,11 @@ function negacaoDoReview(cmd, palavras, review) {
     const textos = campos.map(desfeito);
     // consulta que não dá para ler (@arquivo, --input) pode ser uma mutation de review
     if (a.input.length || a.field.some((f) => f.slice(f.indexOf("=") + 1).startsWith("@"))) return nega(); // GraphQL ilegível nega nas duas rotinas
-    if (textos.some(mutacaoDeReview)) return mexe();
-    if (textos.some((t) => MUTATION.test(t) && APROVAR_TEXTO.test(t.toUpperCase()))) return aprovaOuNega(review);
-    return null;
+    const mexeEmReviewGql = textos.some(mutacaoDeReview), falaDeAprovar = textos.some((t) => MUTATION.test(t) && APROVAR_TEXTO.test(t.toUpperCase()));
+    if (!mexeEmReviewGql && !falaDeAprovar) return null;
+    if (review) return mexeEmReviewGql ? nega() : negar(M_APROVAR, A_APROVAR);
+    // Genérica: o cartão de aprovar só aparece quando toda mutation do documento é de review; misto fica no título de GraphQL.
+    return soMutationDeReview(textos) ? aprovar() : pedir("gh api graphql com mutation de review junto de outra mutation: pede o sim do dono.", ACAO_GRAPHQL);
   }
   if (!apiEscreve(a)) return null;
   const caminhos = caminhosDe(a);
@@ -324,6 +333,10 @@ function negacaoNoComando(cmd, review = false) {
     if (ep && metodo === "DELETE" && /^repos\/[^/]+\/[^/]+$/i.test(ep)) return negar(M_NUNCA, "apagar o repositório");
     if (ep && /^repos\/[^/]+\/[^/]+$/i.test(ep) && [...a.raw, ...a.field].some((f) => /^archived=/i.test(f))) return negar(M_NUNCA, "arquivar o repositório");
     if (ehGraphql(a) && [...a.raw, ...a.field].some((f) => /mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|deleteRepository|archiveRepository/i.test(desfeito(f)))) return negar(M_NUNCA, "fazer merge da PR");
+    // Empurrar código pelo GraphQL é git push por outro caminho: nega como o git push (negacaoNoTexto, M_PUSH), nas duas rotinas.
+    if (ehGraphql(a) && [...a.raw, ...a.field].some((f) => /\b(?:createCommitOnBranch|updateRefs?|createRef|deleteRef)\b/i.test(desfeito(f)))) return negar(M_PUSH, "empurrar código pelo GraphQL");
+    // Rotina de review: o claude só cria o pendente (REST, heredoc); toda mutation GraphQL nega.
+    if (review && ehGraphql(a) && [...a.raw, ...a.field].some((f) => /mutation|subscription/i.test(desfeito(f)))) return nega();
   }
   return pedeAprovar;
 }
@@ -464,7 +477,8 @@ function classificarApi(cmd, args, alvo) {
 const GH_LEITURA = { pr: ["view", "diff", "checks", "list", "status"], issue: ["view", "list"], run: ["view", "list"], repo: ["view"] };
 const GH_ACAO = { "pr review": "enviar o review", "pr comment": "comentar na PR", "pr close": "fechar a PR", "pr edit": "editar a PR", "pr reopen": "reabrir a PR", "issue comment": "comentar na issue" };
 const ACAO_GH_RESERVA = "rodar um comando do gh";
-const ACOES_DA_REVISAO = new Set(["enviar o review", "mudar algo pelo GraphQL do GitHub"]);
+const ACAO_GRAPHQL = "mudar algo pelo GraphQL do GitHub";
+const ACOES_DA_REVISAO = new Set(["enviar o review"]); // a mutation GraphQL só conta se for toda de review (soMutationDeReview)
 // As ações de comando gh que podem ir ao título do cartão ("Você quer <ação> no GitHub?"): todas frases fixas do motor.
 // Qualquer outra (ex.: "gravar <arquivo>" de um redirecionamento) traz texto do comando e o cartão usa o título genérico.
 export const ACOES_DO_GH = new Set([...Object.values(GH_ACAO), ACAO_GH_RESERVA, ACAO_APROVAR, "rodar gh", "rodar gh api", "chamar outro endereço com o login do GitHub",
@@ -770,7 +784,7 @@ export function classificar(comando, alvo = null, { pastas = [], cwd = null } = 
     for (const cmd of comandos) {
       const { r, heredoc } = classificarSimples(cmd, alvo, ctx);
       resultado = pior(resultado, r);
-      if (!(r.decisao === "passa" || (r.decisao === "pedir" && ACOES_DA_REVISAO.has(r.acao)))) soRevisao = false;
+      if (!(r.decisao === "passa" || (r.decisao === "pedir" && (ACOES_DA_REVISAO.has(r.acao) || (r.acao === ACAO_GRAPHQL && graphqlSoDeReview(cmd)))))) soRevisao = false;
       if (heredoc) excluir.push(heredoc);
     }
   } else { soRevisao = false; resultado = review ? negar(M_SO_LER, "rodar o comando") : pedir(`comando que não dá para ler (${erro}): pede o sim do dono.`, "rodar o comando"); }

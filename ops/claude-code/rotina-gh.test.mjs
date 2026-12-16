@@ -367,12 +367,12 @@ test('A9: atalhos do atacante pedem', () => confereAmbos([
   ['gh api', 'pedir'],
   ['gh api repos/a/b repos/c/d', 'pedir'],
   // graphql
-  ["gh api graphql -f query='mutation{addComment(input:{}){clientMutationId}}'", 'pedir', 'pedir'],
-  ["gh api graphql -f query='Mutation { x }'", 'pedir', 'pedir'],
-  ["gh api graphql -f query='subscription { x }'", 'pedir', 'pedir'],
+  ["gh api graphql -f query='mutation{addComment(input:{}){clientMutationId}}'", 'pedir', 'negar'],
+  ["gh api graphql -f query='Mutation { x }'", 'pedir', 'negar'],
+  ["gh api graphql -f query='subscription { x }'", 'pedir', 'negar'],
   ['gh api graphql -F query=@q.graphql', 'negar'],
   ["gh api graphql --input - <<'EOF'\n{\"query\":\"query{viewer{login}}\"}\nEOF", 'negar'],
-  ["gh api /graphql -f query='mutation { x }'", 'pedir', 'pedir'],
+  ["gh api /graphql -f query='mutation { x }'", 'pedir', 'negar'],
   // arquivos sensíveis e caminhos com curinga para fora
   ['cat .env', 'pedir'],
   ['cat ../.env.local', 'pedir'],
@@ -1146,7 +1146,7 @@ test('rodada 4 da 3.3 (N12): na review, a reserva "rodar um comando do gh" nega;
   ['gh pr comment 7 --body oi', 'pedir', 'pedir'],
   ['gh pr close 7', 'pedir', 'pedir'],
   ['gh api repos/AcmeLabs/repo-travado/issues/7/comments -f body=oi', 'pedir', 'pedir'],
-  ["gh api graphql -f query='mutation { addComment(input: {}) { clientMutationId } }'", 'pedir', 'pedir'],
+  ["gh api graphql -f query='mutation { addComment(input: {}) { clientMutationId } }'", 'pedir', 'negar'],
 ]));
 
 test('rodada 4 da 3.3: --jq/-q, --template/-t e --search/-S de leitura e -L<dígitos> não são destino', () => confereAmbos([
@@ -1221,4 +1221,47 @@ test('correção 1: o cartão de aprovar só vale quando o resto do comando comp
     assert.notEqual(r.acao, ACAO_APROVAR, cmd);
   }
   assert.equal(classificar('gh pr review 7 -a && gh pr review 8 -r -b x', null).acao, ACAO_APROVAR);
+});
+
+// Rodada de correção 2: título de aprovar só com mutation toda de review; push pelo GraphQL nega como o git push.
+test('correção 2: o cartão de aprovar não aparece quando há outra mutation GraphQL no comando ou no documento', () => {
+  const REV = 'a: addPullRequestReview(input:{pullRequestId:"x",event:APPROVE}){clientMutationId}';
+  const gql = (m) => `gh api graphql -f query='mutation{ ${m} }'`;
+  for (const cmd of [
+    `gh pr review 7 -a; ${gql('closePullRequest(input:{pullRequestId:"x"}){clientMutationId}')}`,
+    `gh pr review 7 -a; ${gql('createCommitOnBranch(input:{branch:{branchName:"main"}}){commit{oid}}')}`,
+    `gh pr review 7 -a; ${gql('updateRef(input:{refId:"r",oid:"o",force:true}){clientMutationId}')}`,
+    gql(`${REV} b: closePullRequest(input:{pullRequestId:"x"}){clientMutationId}`),
+    gql(`${REV} b: createCommitOnBranch(input:{branch:{branchName:"main"}}){commit{oid}}`),
+    gql(`${REV} b: updateRef(input:{refId:"r",oid:"o",force:true}){clientMutationId}`),
+  ]) {
+    const r = classificar(cmd, null);
+    assert.notEqual(r.acao, ACAO_APROVAR, cmd);
+    assert.notEqual(r.decisao, 'passa', cmd);
+  }
+  // só review (uma ou mais): o cartão de aprovar vale, sozinho e em composto de revisão
+  const so = gql(`${REV} b: submitPullRequestReview(input:{pullRequestReviewId:"y",event:COMMENT}){clientMutationId}`);
+  assert.equal(classificar(so, null).acao, ACAO_APROVAR);
+  assert.equal(classificar(`gh pr review 7 -a; ${so}`, null).acao, ACAO_APROVAR);
+});
+
+test('correção 2: createCommitOnBranch, updateRef, createRef e deleteRef negam como o git push, nas duas rotinas', () => {
+  for (const m of ['createCommitOnBranch(input:{branch:{branchName:"main"}}){commit{oid}}', 'updateRef(input:{refId:"r",oid:"o",force:true}){clientMutationId}', 'updateRefs(input:{}){clientMutationId}', 'createRef(input:{}){clientMutationId}', 'deleteRef(input:{refId:"r"}){clientMutationId}']) {
+    const cmd = `gh api graphql -f query='mutation{ ${m} }'`;
+    for (const quem of [null, alvo]) {
+      const r = classificar(cmd, quem);
+      assert.equal(r.decisao, 'negar', `${quem ? 'review' : 'genérica'}: ${cmd}`);
+    }
+  }
+  assert.equal(classificar('git push origin main', null).decisao, 'negar'); // a regra de referência
+  assert.equal(classificar("gh api graphql -f query='query { viewer { login } }'", null).decisao, 'passa');
+});
+
+test('correção 2: na rotina de review toda mutation GraphQL nega; na genérica a que não é de review segue pedindo com a ação de GraphQL', () => {
+  for (const m of ['addComment(input:{}){clientMutationId}', 'closePullRequest(input:{pullRequestId:"x"}){clientMutationId}', 'addStar(input:{starrableId:"x"}){clientMutationId}']) {
+    const cmd = `gh api graphql -f query='mutation{ ${m} }'`;
+    assert.equal(classificar(cmd, alvo).decisao, 'negar', `review: ${cmd}`);
+    const g = classificar(cmd, null);
+    assert.deepEqual([g.decisao, g.acao], ['pedir', 'mudar algo pelo GraphQL do GitHub'], cmd);
+  }
 });
