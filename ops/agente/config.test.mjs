@@ -1420,3 +1420,11 @@ test("agente de prospecção: a entrada do OpenClaw não tem tool, e as do dono 
   assert.ok(t.deny.includes("brain_gustavo__*"));
   assert.ok(t.deny.includes("exec"));
 });
+
+test("agentes: a rotina que o agente propõe roda nele só no dono; o agente de colaborador nega propor_cron", () => {
+  const pessoas = { gustavo: { dono: true }, ana: { agentes: ["financas"] } };
+  const agentes = { revy: REVY_DO_ARQUIVO, financas, __donas: donasAg, __migrado: true };
+  const c = montar({ pessoas, integracoes: integracoesAgentes, modulos: { pessoas: true }, agentes });
+  assert.ok(c.agents.entries["ana--financas"].tools.deny.includes("brain_ana__propor_cron"));
+  assert.ok(!c.agents.entries["gustavo--financas"].tools.deny.includes("brain_gustavo__propor_cron"));
+});

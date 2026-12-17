@@ -18,12 +18,9 @@ function raiz() {
   return r;
 }
 
+// Usa falar, que junta o stdout por linhas: um pedaço de resposta partido não quebra o JSON.parse.
 function chamar(t, r, args) {
-  const p = spawn(process.execPath, [SERVIDOR], { env: { ...process.env, BRAIN_RAIZ: r, BRAIN_PESSOA: "gustavo" }, stdio: ["pipe", "pipe", "inherit"] });
-  t.after(() => p.kill());
-  const resposta = new Promise((ok) => p.stdout.once("data", (d) => ok(JSON.parse(String(d).split("\n")[0]))));
-  p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "propor_cron", arguments: args } }) + "\n");
-  return resposta.then((x) => ({ erro: x.result.isError, texto: x.result.content[0].text }));
+  return falar(t, r, {}, [{ method: "tools/call", params: { name: "propor_cron", arguments: args } }]).then(([x]) => ({ erro: x.result.isError, texto: x.result.content[0].text }));
 }
 
 test("propor_cron com a entrada de um agente grava a rotina nesse agente", async (t) => {

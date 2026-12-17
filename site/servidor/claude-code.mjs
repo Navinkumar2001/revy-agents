@@ -343,9 +343,11 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const ajudantes = moduloLigado('subagentes', raiz);
       if (ajudantes) sistema = [sistema, orientacao(provedor ? 'provedor' : 'assinatura')].filter(Boolean).join('\n\n');
       if (aprende) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpMemoria({ raiz, pessoa, agente: agente || REVY }) } };
-      // Módulo `rotinas`: a rotina que o chat propõe nasce rodando no agente desta conversa (a Revy é "revy").
-      const rotina = moduloLigado('rotinas', raiz);
-      if (rotina) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpRotina({ raiz, pessoa, agente: agente || REVY }) } };
+      // Módulo `rotinas`: a rotina que o chat propõe nasce rodando no agente desta conversa. Só conversa de agente que não é a
+      // Revy ganha o propor_cron: a Revy cria rotina pelo gateway; no Claude Code a sessão da Revy (inclusive a de só leitura, em
+      // repo ou PR de terceiros) não propõe, porque rotina da Revy roda com shell e a do dono agendada vai salva sem "sim".
+      const rotina = moduloLigado('rotinas', raiz) && Boolean(agente) && agente !== REVY;
+      if (rotina) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpRotina({ raiz, pessoa, agente }) } };
       // Os servidores fixos (navegador, prospecção) entram depois e ganham em nome repetido.
       if (Object.keys(m.servidores).length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
       const sessao = { repoTravado: p.ub, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, aprende, rotina, conexoes: Object.keys(m.servidores), aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude') } : null, node: process.execPath, script: HOOK, reposDir };

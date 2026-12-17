@@ -1541,3 +1541,14 @@ test('enviar com agente de prospecção: execução aberta do mesmo agente dá 4
     assert.ok(o.settings.permissions.deny.includes('Bash'));
   }
 });
+
+test('rotina: só a conversa de um agente que não é a Revy ganha o MCP rotina', async (t) => {
+  const raiz = raizComAgentes(t), chamadas = [];
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { rotinas: true } }));
+  const cc = criarClaudeCode({ raiz, env: { COMPOSIO_MCP_URL_TESTE: 'u', COMPOSIO_MCP_TOKEN_TESTE: 't' }, estadoPassos: () => raiz, login: logado, disponiveis: sondaDe(false, true), rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso() });
+  await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'financas' });
+  assert.equal(chamadas[0].mcpConfig.mcpServers.rotina.env.BRAIN_MCP_AGENTE, 'financas');
+  await cc.enviar({ texto: 'oi', conversa: '9d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana' });
+  assert.equal(chamadas[1].mcpConfig?.mcpServers?.rotina, undefined);
+  assert.equal(chamadas[1].settings.permissions.allow.some((x) => x.includes('rotina')), false);
+});

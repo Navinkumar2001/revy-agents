@@ -2989,3 +2989,12 @@ test("aprovarNaConversa: contrato quebrado na aplicação (conteúdo adulterado 
   assert.equal(existsSync(join(r, "Skills/enviar-orcamento")), false);
   assert.deepEqual((await pendentes(r)).map((x) => x.id), [p.id]);
 });
+
+test("rotina por evento de agente de Prospecção é recusada; horário do mesmo agente passa", async () => {
+  const agentes = { prosp: { nome: "Prosp", personagem: "prosp", faz: "", instrucoes: "", modelo: "openclaw", contas: [], prospeccao: {} } };
+  const r = raizEvento({ "config/agentes.json": JSON.stringify({ agentes }) });
+  await assert.rejects(async () => proporCron(r, { ...EVENTO, agente: "prosp" }), /não roda no agente de Prospecção/);
+  assert.deepEqual(await pendentes(r), []);
+  const p = await proporCron(r, { pessoa: "dono", horario: "0 8 * * 1-5", pedido: "prospectar", agente: "prosp", agora: T0 });
+  assert.equal(p.agente, "prosp");
+});
