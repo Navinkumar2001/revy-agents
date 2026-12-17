@@ -1,0 +1,148 @@
+// Trace do turno: a janela que mostra, numa linha do tempo, cada chamada ao modelo e cada ferramenta de uma resposta.
+// Aqui só o cálculo (sem `document`); trace-janela.mjs desenha. Os dados vêm dos eventos do motor (ops/agente/passos.mjs e
+// ops/claude-code/fluxo.mjs) juntados em passos.mjs: cada passo com `ini` (ms depois do começo do turno) e `ms`, as chamadas
+// ao modelo e o resumo. Número que o motor não mediu não aparece: nada aqui inventa tempo, token ou custo.
+
+const MAX_MODELOS = 100;
+const CAMPOS_USO = ['entrada', 'saida', 'cacheLido', 'cacheEscrito'];
+const naoNeg = (v) => (Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
+const so = (o, campos) => Object.fromEntries(campos.map((c) => [c, naoNeg(o?.[c])]).filter(([, v]) => v !== undefined));
+const decimal = (v, casas = 1) => v.toFixed(casas).replace('.', ',').replace(/,0+$/, '');
+
+// ---- formatos (pt-BR) ----
+// 420 ms, 8,9s, 36s, 2 min 5s, 1 h 3 min.
+export function tempoCurto(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '';
+  if (ms < 950) return `${Math.max(1, Math.round(ms / 10) * 10)} ms`;
+  const s = ms / 1000;
+  if (s < 10) return `${decimal(s)}s`;
+  if (s < 59.5) return `${Math.round(s)}s`;
+  const total = Math.round(s), min = Math.floor(total / 60), seg = total % 60;
+  if (min < 60) return seg ? `${min} min ${seg}s` : `${min} min`;
+  return `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
+}
+// 940, 55 mil, 158,1 mil, 1,2 mi.
+export function milhares(n) {
+  if (!Number.isFinite(n) || n < 0) return '';
+  if (n < 1000) return String(Math.round(n));
+  if (n < 1e6) return `${decimal(n / 1000, n < 1e5 ? 1 : 0)} mil`;
+  return `${decimal(n / 1e6)} mi`;
+}
+export const dinheiro = (v) => `US$ ${v.toFixed(2).replace('.', ',')}`;
+
+// ---- gravar e ler ----
+// Do estado ao vivo (passos.mjs) ao que vai no banco com a mensagem: as chamadas com `ini` relativo ao começo e o resumo.
+export function traceParaGravar(estado) {
+  const t0 = estado?.t0;
+  const modelos = (Array.isArray(estado?.modelos) ? estado.modelos : [])
+    .filter((m) => Number.isFinite(t0) && Number.isFinite(m?.desde) && Number.isFinite(m.ms))
+    .slice(0, MAX_MODELOS)
+    .map((m) => ({ ini: Math.max(0, Math.round(m.desde - t0)), ms: Math.round(m.ms), ...so(m, CAMPOS_USO), ...(typeof m.texto === 'string' && m.texto && { texto: m.texto.slice(0, 160) }) }));
+  const resumo = estado?.resumo && typeof estado.resumo === 'object' ? so(estado.resumo, ['ms', 'chamadas', 'ferramentas', 'erros', ...CAMPOS_USO]) : null;
+  if (!modelos.length && !(resumo && Object.keys(resumo).length)) return null;
+  return { ...(modelos.length && { modelos }), ...(resumo && Object.keys(resumo).length && { resumo }) };
+}
+// O que veio do banco (ou de outra aba): só a forma conhecida passa.
+export function traceValido(t) {
+  if (!t || typeof t !== 'object') return null;
+  const modelos = (Array.isArray(t.modelos) ? t.modelos : []).filter((m) => m && naoNeg(m.ini) !== undefined && naoNeg(m.ms) !== undefined).slice(0, MAX_MODELOS)
+    .map((m) => ({ ini: naoNeg(m.ini), ms: naoNeg(m.ms), ...so(m, CAMPOS_USO), ...(typeof m.texto === 'string' && m.texto && { texto: m.texto.slice(0, 160) }) }));
+  const resumo = t.resumo && typeof t.resumo === 'object' ? so(t.resumo, ['ms', 'chamadas', 'ferramentas', 'erros', ...CAMPOS_USO]) : {};
+  if (!modelos.length && !Object.keys(resumo).length) return null;
+  return { ...(modelos.length && { modelos }), ...(Object.keys(resumo).length && { resumo }) };
+}
+
+// ---- escala ----
+// Marcas da régua: um passo redondo (1, 2, 5, 10, 15, 30 s, 1, 2, 5... min) que dá no máximo 5 intervalos.
+const PASSOS_DA_REGUA = [100, 200, 500, 1000, 2000, 5000, 10_000, 15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000];
+export function marcas(total) {
+  if (!Number.isFinite(total) || total <= 0) return [{ ms: 0, texto: '0s' }];
+  const passo = PASSOS_DA_REGUA.find((p) => total / p <= 5) ?? Math.ceil(total / 5 / 3_600_000) * 3_600_000;
+  const lista = [];
+  for (let ms = 0; ms <= total + 1e-6; ms += passo) lista.push({ ms, texto: ms === 0 ? '0s' : ms < 1000 ? `${ms} ms` : tempoCurto(ms) });
+  return lista;
+}
+// Onde a barra fica, em % da faixa: começo e largura (mínima, para um passo de 30 ms ainda ser visto), sem passar de 100.
+export const LARGURA_MINIMA = 0.5;
+export function posicao(ini, ms, total) {
+  if (!(total > 0)) return { esq: 0, larg: LARGURA_MINIMA };
+  const larg = Math.max(LARGURA_MINIMA, (Math.max(0, ms) / total) * 100);
+  const esq = Math.min(Math.max(0, (Math.max(0, ini) / total) * 100), 100 - larg);
+  return { esq: +esq.toFixed(3), larg: +larg.toFixed(3) };
+}
+
+// ---- montar ----
+const daTool = (p) => p && !p.texto && !p.divisor && !p.comentario && typeof p.rotulo === 'string';
+const ESPERA = /^Esperando\b/;
+const tipoDe = (p) => (ESPERA.test(p.rotulo) ? 'espera' : 'ferramenta');
+
+// `m`: a mensagem como o chat guarda ({ passos, trace, duracao, custo }). Devolve null quando não há o que desenhar (nenhuma
+// ferramenta com tempo). `medido`: os inícios vieram do motor; sem eles os passos ficam em sequência, na ordem em que
+// rodaram, e a janela diz isso. `comModelo`: o motor mediu as chamadas ao modelo.
+export function montarTrace(m) {
+  const tools = (Array.isArray(m?.passos) ? m.passos : []).filter(daTool).filter((p) => naoNeg(p.ms) !== undefined);
+  if (!tools.length) return null;
+  const trace = traceValido(m.trace) ?? {};
+  const medido = tools.every((p) => naoNeg(p.ini) !== undefined);
+  let fim = 0;
+  const linhas = [];
+  for (const [i, p] of tools.entries()) {
+    const ini = medido ? naoNeg(p.ini) : fim;
+    const ms = naoNeg(p.ms);
+    fim = medido ? Math.max(fim, ini + ms) : ini + ms;
+    linhas.push({ id: `p${i}`, tipo: tipoDe(p), rotulo: p.rotulo, detalhe: typeof p.detalhe === 'string' ? p.detalhe : '', ini, ms, ok: p.ok !== false });
+  }
+  const modelos = medido ? trace.modelos ?? [] : [];
+  for (const [i, x] of modelos.entries()) {
+    const tokens = [x.entrada !== undefined && `${milhares(x.entrada)} de entrada`, x.cacheLido && `${milhares(x.cacheLido)} em cache`, x.saida !== undefined && `${milhares(x.saida)} de saída`].filter(Boolean).join(', ');
+    linhas.push({ id: `m${i}`, tipo: 'modelo', rotulo: x.texto || 'Chamada ao modelo', detalhe: tokens, ini: x.ini, ms: x.ms, ok: true });
+    fim = Math.max(fim, x.ini + x.ms);
+  }
+  // Ordem do tempo; empate fica na ordem em que chegaram (o modelo antes da tool que ele pediu).
+  linhas.sort((a, b) => a.ini - b.ini || (a.tipo === 'modelo' ? -1 : 0) - (b.tipo === 'modelo' ? -1 : 0));
+  const resumo = trace.resumo ?? {};
+  const duracaoDoTurno = medido ? resumo.ms ?? naoNeg(m.duracao) : undefined;
+  const total = Math.max(fim, duracaoDoTurno ?? 0) || 1;
+  // O mais lento: só com dois ou mais passos, e com tempo de verdade.
+  if (linhas.length > 1) {
+    const lento = linhas.reduce((a, b) => (b.ms > a.ms ? b : a));
+    if (lento.ms > 0) lento.lento = true;
+  }
+  for (const l of linhas) { l.tempo = tempoCurto(l.ms); Object.assign(l, posicao(l.ini, l.ms, total)); }
+  return { medido, comModelo: modelos.length > 0, total, duracao: duracaoDoTurno ?? fim, linhas, marcas: marcas(total), numeros: numerosDo({ linhas, modelos, resumo, duracao: duracaoDoTurno ?? fim, custo: m.custo, medido }) };
+}
+
+// A faixa de números do topo. `curto`: o rótulo no celular, onde os números ficam em quatro colunas. Cada um só entra se foi medido; erros e ferramentas sempre (contados dos passos).
+function numerosDo({ linhas, modelos, resumo, duracao, custo, medido }) {
+  const soma = (k) => (resumo[k] !== undefined ? resumo[k] : modelos.some((x) => x[k] !== undefined) ? modelos.reduce((s, x) => s + (x[k] ?? 0), 0) : undefined);
+  const entrada = soma('entrada'), saida = soma('saida'), cache = soma('cacheLido');
+  const tokens = entrada !== undefined || saida !== undefined ? (entrada ?? 0) + (saida ?? 0) : undefined;
+  const chamadas = resumo.chamadas ?? (modelos.length || undefined);
+  const tools = linhas.filter((l) => l.tipo !== 'modelo');
+  return [
+    { chave: 'duracao', rotulo: medido ? 'Duração' : 'Soma dos passos', valor: tempoCurto(duracao) },
+    Number.isFinite(custo) && custo > 0 && { chave: 'custo', rotulo: 'Custo', valor: dinheiro(custo) },
+    tokens !== undefined && { chave: 'tokens', rotulo: 'Tokens', valor: milhares(tokens), dica: `${milhares(entrada ?? 0)} de entrada e ${milhares(saida ?? 0)} de saída` },
+    cache !== undefined && { chave: 'cache', rotulo: 'Entrada em cache', curto: 'Em cache', valor: milhares(cache) },
+    chamadas !== undefined && { chave: 'chamadas', rotulo: 'Chamadas ao modelo', curto: 'Modelo', valor: String(chamadas) },
+    { chave: 'ferramentas', rotulo: 'Chamadas de ferramenta', curto: 'Ferramentas', valor: String(tools.length) },
+    { chave: 'erros', rotulo: 'Erros', valor: String(tools.filter((l) => !l.ok).length), alerta: tools.some((l) => !l.ok) },
+  ].filter(Boolean);
+}
+
+// A linha do cartão, como no Trace: "9 passos · 1 falhou · 36s".
+export function linhaDoTrace(t) {
+  const tools = t.linhas.filter((l) => l.tipo !== 'modelo'), falhas = tools.filter((l) => !l.ok).length;
+  return [`${tools.length} ${tools.length === 1 ? 'passo' : 'passos'}`, falhas && `${falhas} ${falhas === 1 ? 'falhou' : 'falharam'}`, tempoCurto(t.duracao)].filter(Boolean).join(' · ');
+}
+
+// Busca nos passos: sem acento e sem caixa, no rótulo e no detalhe. Termo vazio devolve todos.
+const plano = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export function filtrar(linhas, termo) {
+  const t = plano(termo).trim();
+  if (!t) return linhas;
+  return linhas.filter((l) => plano(`${l.rotulo} ${l.detalhe}`).includes(t));
+}
+
+// Memória do turno: "Memória: 1 salva" / "Memória: 3 salvas".
+export const rotuloDaMemoria = (n) => `Memória: ${n} ${n === 1 ? 'salva' : 'salvas'}`;

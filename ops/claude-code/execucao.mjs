@@ -227,7 +227,7 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
         : argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, mcpConfig: mcpArquivo, pluginDirs, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null), sistema, ajudantes, ferramentas }),
     });
     try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: lideraGrupo() && comando.comando !== "systemd-run" }); } catch (e) { limparMcp(); return falha(e); }
-    const fluxo = criarFluxo({ cwd, turnos: esteira, modeloDoAjudante: provedor?.modelo ?? null });
+    const fluxo = criarFluxo({ cwd, turnos: esteira, modeloDoAjudante: provedor?.modelo ?? null, trace: true });
     let cortado = null, entradaFechada = false, resto = "", erros = "", terminou = false, abortado = false;
     const fim = (f) => { if (terminou) return; terminou = true; limparMcp(); clearTimeout(relogio); clearTimeout(total); sinal?.removeEventListener("abort", aoAbortar); f(); };
     // Só rejeita quando o filho já morreu: a próxima mensagem não começa com o anterior ainda mexendo na worktree.

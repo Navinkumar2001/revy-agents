@@ -3,7 +3,7 @@
 // O painel mostra o argumento (`detalhe`) e a saída de cada tool; a máscara de segredos e o corte
 // ficam em registrarPasso (ops/agente/passos.mjs, ops/comum/mascara.mjs), não aqui.
 // O rótulo é a frase do cartão do chat (site/publico/cartao.mjs), sem argumento: esse vai no `detalhe`.
-import { anoteiDaSaida, rotuloDaTool } from "../agente/passos.mjs";
+import { anoteiDaSaida, rotuloDaTool, usoDe } from "../agente/passos.mjs";
 import { nomeDoModelo } from "../agente/ajudantes.mjs";
 import { DO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { janelaAteCompactar } from "../agente/modelo.mjs";
@@ -113,15 +113,32 @@ function gastoDe(modelUsage) {
   return Object.fromEntries(Object.entries(CAMPOS_DO_GASTO).map(([nome, c]) => [nome, modelos.reduce((s, m) => s + (valido(m[c]) ? m[c] : 0), 0)]));
 }
 
+// Resumo do turno para o Trace: duração do `result`, chamadas, tools e erros, e os tokens. O `usage` do `result` soma as
+// chamadas do turno; zerado (DeepSeek), valem os do `modelUsage`, que só é deste turno fora da esteira (`gasto` null nela).
+// Custo não vai: na assinatura o `total_cost_usd` é preço de lista, e o painel não mostra custo do Claude Code.
+function resumoDe(result, { chamadas, ferramentas, erros, gasto }) {
+  let uso = usoDe(result.usage);
+  if (!Object.keys(uso).length && gasto) uso = usoDe({ input: gasto.entrada, output: gasto.saida, cacheRead: gasto.cacheLido, cacheWrite: gasto.cacheEscrito });
+  const ms = Number.isFinite(result.duration_ms) && result.duration_ms >= 0 ? Math.round(result.duration_ms) : null;
+  return { tipo: "resumo", ...(ms !== null && { ms }), chamadas, ferramentas, erros, ...uso };
+}
+
 // `turnos` (só a esteira): cada `result` vira um evento { tipo: "turno", texto }, com a última fala daquele turno ("" se ele falhou ou
 // foi interrompido). É como quem chama sabe que a mensagem escrita no fim de um turno só foi lida no turno seguinte.
-export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloDoAjudante = null } = {}) {
+// `trace`: manda também os eventos do Trace do painel (`modelo` por chamada e `resumo` no `result`); quem só lê o resultado
+// (a leitura dos limites) não precisa deles.
+export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloDoAjudante = null, trace = false } = {}) {
   const abertos = new Map(); // id -> { rotulo, desde }
   let final = null, sessao = null, ultimoTexto = "", pendentes = [], limite = null, janelas = null, usoDaChamada = null;
   // `usage` do `result` soma todas as chamadas do turno (44 chamadas viraram 2,8 milhões); o contexto é o da última.
   // `chamadas`: as da conversa principal (um evento por bloco; o id da mensagem junta os blocos da mesma chamada).
   const chamadas = new Set();
   const textos = []; // cada bloco `text` do turno, em ordem
+  // Trace do painel: cada chamada da conversa principal vira um evento `modelo` (id da mensagem -> { id, desde }). A chamada
+  // começa quando volta o último resultado de tool antes dela (ou no init do processo) e termina no último bloco dela: é o
+  // tempo visto no fluxo, que inclui a espera da rede. `ferramentas`/`erros` contam as tools da conversa principal.
+  const modelos = new Map();
+  let marco = agora(), ferramentas = 0, erros = 0;
   function linha(bruta) {
     const s = String(bruta ?? "").trim();
     if (!s) return [];
@@ -131,12 +148,15 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
     if (typeof e.session_id === "string") sessao = e.session_id;
     const saida = [];
     const blocos = Array.isArray(e.message?.content) ? e.message.content : [];
+    if (e.type === "system" && e.subtype === "init") marco = agora();
     if (e.type === "assistant") {
       // Subagente (Task) tem contexto próprio: só a conversa principal conta.
       // Usage zerado (provedor que só o manda no fim do stream, como o DeepSeek) não é o contexto: fica o último com número.
       if (!e.parent_tool_use_id) {
         chamadas.add(typeof e.message?.id === "string" ? e.message.id : chamadas.size);
         if (e.message?.usage && typeof e.message.usage === "object" && contextoDoUso(e.message.usage) > 0) usoDaChamada = e.message.usage;
+        const chave = typeof e.message?.id === "string" ? e.message.id : `sem-id-${modelos.size}`;
+        if (!modelos.has(chave)) modelos.set(chave, { id: `modelo-${modelos.size + 1}`, desde: marco });
       }
       for (const b of blocos) {
         // O texto e o pensamento do subagente são para o agente principal (um relatório inteiro, às vezes): os comandos dele
@@ -157,6 +177,11 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
           saida.push({ tipo: "passo", fase: "inicio", id: b.id, tool, rotulo, detalhe });
         }
       }
+      // A chamada vai depois dos blocos dela: o evento se repete a cada bloco e o painel guarda o último (mesmo id).
+      if (trace && !e.parent_tool_use_id) {
+        const m = modelos.get(typeof e.message?.id === "string" ? e.message.id : `sem-id-${modelos.size - 1}`);
+        if (m) saida.push({ tipo: "modelo", fase: "fim", id: m.id, desde: m.desde, ms: Math.max(0, agora() - m.desde), ...usoDe(e.message?.usage) });
+      }
     } else if (e.type === "user") {
       for (const b of blocos) {
         if (b?.type !== "tool_result") continue;
@@ -165,7 +190,9 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
         abertos.delete(b.tool_use_id);
         const conteudo = DO_WHATSAPP.test(a.nome) ? "" : saidaDe(b.content);
         const anotei = b.is_error !== true ? anoteiDaSaida(a.nome, conteudo) : null;
-        saida.push({ tipo: "passo", fase: "fim", id: b.tool_use_id, tool: "", rotulo: a.rotulo, ms: Math.max(0, agora() - a.desde), ok: b.is_error !== true, saida: conteudo, ...(anotei ? { anotei } : {}) });
+        const fim = agora();
+        if (!e.parent_tool_use_id) { ferramentas++; if (b.is_error === true) erros++; marco = fim; }
+        saida.push({ tipo: "passo", fase: "fim", id: b.tool_use_id, tool: "", rotulo: a.rotulo, desde: a.desde, ms: Math.max(0, fim - a.desde), ok: b.is_error !== true, saida: conteudo, ...(anotei ? { anotei } : {}) });
       }
     } else if (e.type === "rate_limit_event") {
       const i = e.rate_limit_info;
@@ -180,7 +207,8 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
     } else if (e.type === "result") {
       final = e;
       if (e.api_error === "usage_limit_reached") limite ??= { tipo: null, voltaEm: null };
-      if (turnos) { const falas = pendentes.splice(0); saida.push({ tipo: "turno", texto: e.is_error === true ? "" : falas.at(-1) ?? "" }); }
+      if (trace) saida.push(resumoDe(e, { chamadas: modelos.size, ferramentas, erros, gasto: turnos ? null : gastoDe(e.modelUsage) }));
+      if (turnos) { const falas = pendentes.splice(0); saida.push({ tipo: "turno", texto: e.is_error === true ? "" : falas.at(-1) ?? "" }); modelos.clear(); ferramentas = 0; erros = 0; }
     }
     return saida;
   }

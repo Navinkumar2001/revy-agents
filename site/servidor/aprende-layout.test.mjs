@@ -189,29 +189,30 @@ for (const [nome, largura, escuro] of [['1440-escuro', 1440, true], ['390-escuro
   });
 }
 
-test('conversa: a linha Anotei sai do passo, aparece uma vez e continua depois de recarregar', sem, async (t) => {
+test('conversa: a pílula Memória sai do passo, aparece uma vez e continua depois de recarregar', sem, async (t) => {
   const r = await subir(t, { caminho: '/conversa?agente=financas', largura: 1440, altura: 900 });
   await r.p.locator('#workspace:not(.carregando)').waitFor();
   await r.p.locator('.hist-titulo', { hasText: 'Com a linha' }).click();
-  await r.p.locator('.cv-anotei').waitFor();
-  assert.deepEqual(await r.p.locator('.cv-anotei').allTextContents(), ['Anotei: prefere resposta curta e sem emoji']);
+  await r.p.locator('.cv-memoria').waitFor();
+  assert.equal(await r.p.locator('.cv-memoria > summary').innerText(), 'Memória: 1 salva');
+  assert.deepEqual(await r.p.locator('.cv-memoria-fato').allTextContents(), ['prefere resposta curta e sem emoji']);
   await foto(r.p, 'aprende-conversa-anotei.png');
   await r.p.reload();
   await r.p.locator('#workspace:not(.carregando)').waitFor();
   await r.p.locator('.hist-titulo', { hasText: 'Com a linha' }).click();
-  assert.equal(await r.p.locator('.cv-anotei').count(), 1);
+  assert.equal(await r.p.locator('.cv-memoria').count(), 1);
   // O modelo já escreveu a linha: o painel não mostra duas.
   await r.p.locator('.hist-titulo', { hasText: 'O modelo já escreveu' }).click();
   await r.p.locator('.cv-msg.assistant').last().waitFor();
-  assert.equal(await r.p.locator('.cv-anotei').count(), 0);
+  assert.equal(await r.p.locator('.cv-memoria').count(), 0);
   assert.equal((await r.p.locator('.cv-msg.assistant').last().innerText()).match(/Anotei:/g).length, 1);
   await r.p.locator('.hist-titulo', { hasText: 'Sem anotação' }).click();
   await r.p.locator('.cv-msg.assistant').last().waitFor();
-  assert.equal(await r.p.locator('.cv-anotei').count(), 0);
+  assert.equal(await r.p.locator('.cv-memoria').count(), 0);
   assert.deepEqual(r.erros, []);
 });
 
-test('conversa ao vivo: o passo da ferramenta vira a linha Anotei, é salva com a mensagem e fica depois de recarregar', sem, async (t) => {
+test('conversa ao vivo: o passo da ferramenta vira a pílula Memória, é salva com a mensagem e fica depois de recarregar', sem, async (t) => {
   const r = await subir(t, { caminho: '/conversa?agente=financas', enviar: async (a, estado) => {
     const sessao = a.conversa;
     registrarPasso(estado, sessao, { tipo: 'inicio' });
@@ -222,8 +223,8 @@ test('conversa ao vivo: o passo da ferramenta vira a linha Anotei, é salva com 
   await r.p.locator('#workspace:not(.carregando)').waitFor();
   await r.p.locator('#pedido').fill('daqui em diante, sem tabela, só lista');
   await r.p.locator('#enviar').click();
-  await r.p.locator('.cv-anotei').waitFor({ timeout: 20_000 });
-  assert.deepEqual(await r.p.locator('.cv-anotei').allTextContents(), ['Anotei: sem tabela, só lista']);
+  await r.p.locator('.cv-memoria').waitFor({ timeout: 20_000 });
+  assert.deepEqual(await r.p.locator('.cv-memoria-fato').allTextContents(), ['sem tabela, só lista']);
   await r.p.waitForFunction(() => !document.querySelector('.cv-msg.pending'));
   await r.p.waitForTimeout(800);
   const gravada = r.posts.filter((x) => x.url === '/api/conversas/salvar').at(-1);

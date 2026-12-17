@@ -3,9 +3,23 @@
 // `aprovacoes` são os pedidos de "sim" do turno (ops/aprovacao/aprovacao.mjs), um por id. `prints`, os prints de
 // acompanhamento do navegador (arquivos/prints/), em ordem; o último é o quadro ao vivo.
 // `envoltos` guarda os tool_call que saíram da lista porque a tool de dentro já aparece (eventos chegam repetidos).
+// Trace (trace.mjs): `t0` é a hora do `inicio` do turno, `desde` a hora em que cada passo começou (epoch ms, do `t` que o
+// servidor grava em cada linha ou do `desde` do fim), `modelos` as chamadas ao modelo e `resumo` o que o motor somou no fim.
 import { rotuloDaEtapa } from './esteira-conversa.mjs';
 
-export const novoPassos = () => ({ passos: [], pensamento: '', fim: false, aprovacoes: [], prints: [], envoltos: [] });
+export const novoPassos = () => ({ passos: [], pensamento: '', fim: false, aprovacoes: [], prints: [], envoltos: [], t0: null, modelos: [], resumo: null });
+const hora = v => (Number.isFinite(v) && v > 0 ? v : undefined);
+const naoNeg = v => (Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
+const CAMPOS_USO = ['entrada', 'saida', 'cacheLido', 'cacheEscrito'];
+// Só os números que vieram: campo ausente fica ausente (o Trace não mostra o que não foi medido).
+const numeros = (e, campos) => Object.fromEntries(campos.map(c => [c, naoNeg(e[c])]).filter(([, v]) => v !== undefined));
+function juntarModelo(estado, e) {
+  if (typeof e.id !== 'string' || !e.id) return;
+  const m = (estado.modelos ??= []).find(x => x.id === e.id) ?? (estado.modelos.push({ id: e.id }), estado.modelos.at(-1));
+  const desde = hora(e.desde) ?? (e.fase === 'inicio' ? hora(e.t) : undefined);
+  if (desde !== undefined) m.desde = desde;
+  if (e.fase !== 'inicio') { const ms = naoNeg(e.ms); if (ms !== undefined) m.ms = ms; Object.assign(m, numeros(e, CAMPOS_USO)); }
+}
 export const PRINT = /^prints\/print-[\w-]+\.(png|jpeg)$/;
 export const MAX_PRINTS = 20;
 export const MAX_TEXTO = 8000;
@@ -13,11 +27,18 @@ export const MAX_TEXTO = 8000;
 // `titulos`: slug da skill -> título para o dono (/api/skills/lista). O slug fica no passo (`skill`), para a dica.
 export function juntar(estado, eventos, titulos = {}) {
   for (const e of eventos ?? []) {
-    if (e.tipo === 'inicio') { estado.passos = []; estado.pensamento = ''; estado.fim = false; estado.aprovacoes = []; estado.prints = []; estado.envoltos = []; estado.perguntas = []; }
+    if (e.tipo === 'inicio') { estado.passos = []; estado.pensamento = ''; estado.fim = false; estado.aprovacoes = []; estado.prints = []; estado.envoltos = []; estado.perguntas = []; estado.t0 = hora(e.t) ?? null; estado.modelos = []; estado.resumo = null; }
+    else if (e.tipo === 'modelo') juntarModelo(estado, e);
+    else if (e.tipo === 'resumo') estado.resumo = numeros(e, ['ms', 'chamadas', 'ferramentas', 'erros', ...CAMPOS_USO]);
     else if (e.tipo === 'print') { if (typeof e.nome === 'string' && PRINT.test(e.nome) && !estado.prints.includes(e.nome)) estado.prints = [...estado.prints, e.nome].slice(-MAX_PRINTS); }
     else if (e.tipo === 'aprovacao') { const a = aprovacaoValida(e); if (a) estado.aprovacoes = [...estado.aprovacoes.filter(x => x.id !== a.id), a]; }
     else if (e.tipo === 'pensamento' && typeof e.texto === 'string') estado.pensamento = estado.pensamento ? `${estado.pensamento}\n\n${e.texto}` : e.texto;
-    else if (e.tipo === 'texto' && typeof e.texto === 'string' && e.texto.trim()) estado.passos.push({ id: `texto-${estado.passos.length}`, texto: e.texto.slice(0, MAX_TEXTO), ok: true });
+    else if (e.tipo === 'texto' && typeof e.texto === 'string' && e.texto.trim()) {
+      estado.passos.push({ id: `texto-${estado.passos.length}`, texto: e.texto.slice(0, MAX_TEXTO), ok: true });
+      // O texto entre passos é o que a última chamada ao modelo escreveu: vira o detalhe dela no Trace.
+      const m = estado.modelos?.at(-1);
+      if (m && !m.texto) m.texto = e.texto.trim().split('\n')[0].slice(0, 160);
+    }
     // Etapa da esteira: divisor na lista de passos. Pergunta do card: guardada para quem quiser montar o cartão.
     else if (e.tipo === 'etapa' && typeof e.etapa === 'string') estado.passos.push({ id: `etapa-${estado.passos.length}`, rotulo: `Começou a etapa ${rotuloDaEtapa(e.etapa)}`, ok: true, divisor: true });
     else if (e.tipo === 'pergunta' && typeof e.id === 'string' && Array.isArray(e.perguntas)) estado.perguntas = [...(estado.perguntas ?? []).filter(x => x.id !== e.id), { id: e.id, perguntas: e.perguntas }];
@@ -39,14 +60,16 @@ export function juntar(estado, eventos, titulos = {}) {
         // leva mais o argumento: dois comandos diferentes têm o mesmo rótulo e só o detalhe os separa.
         const ultimo = estado.passos.at(-1);
         if (!envelope && ultimo?.ok === true && !ultimo.texto && ultimo.rotulo === rotulo && (ultimo.detalhe ?? '') === (typeof e.detalhe === 'string' ? e.detalhe : '')) { ultimo.juntos = [...(ultimo.juntos ?? []), e.id]; ultimo.antes = ultimo.ms ?? 0; ultimo.ok = undefined; }
-        else estado.passos.push({ id: e.id, rotulo, ...skill, ms: null, ok: undefined, ...(typeof e.detalhe === 'string' && e.detalhe && { detalhe: e.detalhe }), ...(envelope ? { envelope } : {}) });
+        else estado.passos.push({ id: e.id, rotulo, ...skill, ms: null, ok: undefined, ...(hora(e.t) && { desde: e.t }), ...(typeof e.detalhe === 'string' && e.detalhe && { detalhe: e.detalhe }), ...(envelope ? { envelope } : {}) });
       } else if (e.fase === 'fim') {
         if (p && typeof e.saida === 'string' && e.saida) p.saida = e.saida;
         // O fim pode saber mais que o início (a espera dos ajudantes diz quantas partes voltaram).
         if (p && typeof e.detalhe === 'string' && e.detalhe) p.detalhe = e.detalhe;
         if (p && e.ok !== false && typeof e.anotei === 'string' && e.anotei) p.anotei = e.anotei.slice(0, 300);
-        if (p) { p.ms = e.ms == null ? null : (p.antes ?? 0) + e.ms; p.ok = p.ok !== false && e.ok !== false; }
-        else estado.passos.push({ id: e.id, rotulo, ...skill, ms: e.ms ?? null, ok: e.ok !== false, ...(typeof e.detalhe === 'string' && e.detalhe && { detalhe: e.detalhe }), ...(typeof e.saida === 'string' && e.saida && { saida: e.saida }), ...(e.ok !== false && typeof e.anotei === 'string' && e.anotei && { anotei: e.anotei.slice(0, 300) }) });
+        // O `desde` do fim é o começo medido pelo servidor; vale mais que a hora em que o início foi gravado.
+        const desde = hora(e.desde) ?? (hora(e.t) && Number.isFinite(e.ms) ? e.t - e.ms : undefined);
+        if (p) { p.ms = e.ms == null ? null : (p.antes ?? 0) + e.ms; p.ok = p.ok !== false && e.ok !== false; if (desde !== undefined && !p.juntos) p.desde = desde; }
+        else estado.passos.push({ id: e.id, rotulo, ...skill, ms: e.ms ?? null, ok: e.ok !== false, ...(desde !== undefined && { desde }), ...(typeof e.detalhe === 'string' && e.detalhe && { detalhe: e.detalhe }), ...(typeof e.saida === 'string' && e.saida && { saida: e.saida }), ...(e.ok !== false && typeof e.anotei === 'string' && e.anotei && { anotei: e.anotei.slice(0, 300) }) });
       }
     }
   }
@@ -89,7 +112,9 @@ export function situacaoDaAprovacao(a, agora) {
 
 // Passo como vai para o banco. A saída fica só na tela, salvo a resposta de outro agente (passo "Perguntei ao ..."), cortada em 4000.
 export const MAX_RESPOSTA_DELEGACAO = 4000;
-export const passoParaGravar = p => ({ rotulo: p.rotulo.slice(0, 80), ms: Number.isFinite(p.ms) ? p.ms : null, ok: p.ok !== false, ...(typeof p.detalhe === 'string' && p.detalhe && { detalhe: p.detalhe.slice(0, 300) }), ...(typeof p.anotei === 'string' && p.anotei && { anotei: p.anotei.slice(0, 300) }), ...(p.rotulo.startsWith('Perguntei ao ') && typeof p.saida === 'string' && p.saida && { saida: p.saida.slice(0, MAX_RESPOSTA_DELEGACAO) }) });
+const iniDe = (p, t0) => Number.isFinite(t0) && Number.isFinite(p.desde) ? { ini: Math.max(0, Math.round(p.desde - t0)) } : Number.isFinite(p.ini) && p.ini >= 0 ? { ini: Math.round(p.ini) } : {};
+// `t0` (hora do começo do turno): com ele, o passo guarda `ini`, quantos ms depois do começo ele começou (para o Trace).
+export const passoParaGravar = (p, t0) => ({ rotulo: p.rotulo.slice(0, 80), ms: Number.isFinite(p.ms) ? p.ms : null, ok: p.ok !== false, ...iniDe(p, t0), ...(typeof p.detalhe === 'string' && p.detalhe && { detalhe: p.detalhe.slice(0, 300) }), ...(typeof p.anotei === 'string' && p.anotei && { anotei: p.anotei.slice(0, 300) }), ...(p.rotulo.startsWith('Perguntei ao ') && typeof p.saida === 'string' && p.saida && { saida: p.saida.slice(0, MAX_RESPOSTA_DELEGACAO) }) });
 
 // Saída aberta ao vivo: só o que a pessoa abriu. Nada abre sozinho (o chat fica legível de relance).
 export const abertoAoVivo = (id, i, ultimo, abertos) => !!abertos?.has(id);

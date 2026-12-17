@@ -118,11 +118,16 @@ export default {
     const sessao = (ctx) => ctx.sessionId ?? ctx.sessionKey;
     const chave = (ctx) => ctx.sessionKey ?? sessao(ctx);
     const gravar = (p, ctx, e) => p.m.registrarPasso(ESTADO(), sessao(ctx), e);
+    const medidores = new Map(); // sessão -> medidor do turno (ops/agente/passos.mjs, criarMedidor)
     api.on("llm_input", observa((p, ev, ctx) => {
       if (ctx.runId && ctx.runId === ultimoRun.get(sessao(ctx))) return; // uma volta do modelo por tool; o turno começa uma vez
       ultimoRun.set(sessao(ctx), ctx.runId);
       gravar(p, ctx, { tipo: "inicio", run: ctx.runId ?? null });
+      medidores.set(sessao(ctx), p.m.criarMedidor());
     }));
+    // Trace do painel: cada volta do modelo (llm_input até llm_output) vira um evento `modelo` com o tempo e os tokens dela.
+    api.on("llm_input", observa((p, ev, ctx) => { const m = medidores.get(sessao(ctx)); if (m) gravar(p, ctx, m.modeloInicio()); }));
+    api.on("llm_output", observa((p, ev, ctx) => { const e = medidores.get(sessao(ctx))?.modeloFim(ev.lastAssistant); if (e) gravar(p, ctx, e); }));
     // O ctx do before_tool_call não traz o modelo; o do before_agent_reply traz (sonda do card 4). Vai no passo do ajudante.
     const modeloDaSessao = new Map();
     api.on("before_agent_reply", observa((p, ev, ctx) => { if (ctx.modelId) modeloDaSessao.set(sessao(ctx), ctx.modelId); }));
@@ -160,7 +165,9 @@ export default {
     api.on("after_tool_call", async (ev, ctx) => {
       try {
         const p = await passos, c = ctx ?? {};
-        gravar(p, c, p.m.eventoDeTool("fim", ev ?? {}, await opcoesDoPasso(ev, c, modeloDaSessao.get(sessao(c)))));
+        const fim = p.m.eventoDeTool("fim", ev ?? {}, { ...(await opcoesDoPasso(ev, c, modeloDaSessao.get(sessao(c)))), agora: Date.now() });
+        gravar(p, c, fim);
+        medidores.get(sessao(c))?.tool(fim.ok);
         const print = p.m.eventoDePrint(ev ?? {});
         if (print) gravar(p, c, print);
       } catch { /* sem passos */ }
@@ -545,6 +552,9 @@ export default {
       return undefined;
     });
     api.on("agent_end", observa((p, ev, ctx) => {
+      const medidor = medidores.get(sessao(ctx));
+      medidores.delete(sessao(ctx));
+      if (medidor) gravar(p, ctx, medidor.resumo());
       gravar(p, ctx, { tipo: "fim", ok: ev.success !== false });
       ultimoRun.delete(sessao(ctx));
     }));

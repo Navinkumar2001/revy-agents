@@ -1,0 +1,139 @@
+/* Trace do turno (trace-janela.mjs) e a pílula de Memória da resposta. Monocromático: barra clara é o modelo, cinza a
+   ferramenta, hachura a espera; cor só para estado (vermelho falhou, âmbar "Mais lento"), sempre com texto. */
+dialog.tr{--tr-nome:280px;--tr-linha:34px;--tr-folga:132px;position:fixed;inset:0;margin:max(32px,9vh) auto auto;width:min(1080px,calc(100vw - 48px));max-width:none;height:fit-content;max-height:calc(100dvh - max(32px,9vh) - 32px);padding:0;border:0;background:none;color:var(--ink);font:500 13px/1.4 var(--font-body);overflow:visible}
+dialog.tr::backdrop{background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(3px)}
+dialog.tr[open]{animation:tr-entra .22s var(--ease)}
+@keyframes tr-entra{from{opacity:0;transform:translateY(10px) scale(.985)}}
+.tr svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.tr-caixa{display:flex;flex-direction:column;max-height:calc(100dvh - max(32px,9vh) - 32px);border:1px solid var(--line);border-radius:16px;background:color-mix(in srgb,var(--surface) 90%,transparent);backdrop-filter:blur(18px) saturate(120%);box-shadow:var(--shadow-2);overflow:hidden}
+
+/* topo: título, busca e fechar */
+.tr-topo{display:flex;align-items:center;gap:12px;padding:14px 14px 12px 20px}
+.tr-topo h2{flex:1;margin:0;font:650 17px/1.2 var(--font-display);letter-spacing:-.025em}
+.tr-busca{display:flex;align-items:center;gap:8px;flex:0 1 300px;height:36px;padding:0 6px 0 10px;border:1px solid var(--line);border-radius:8px;background:var(--raised);color:var(--text-muted);cursor:text}
+.tr-busca:focus-within{border-color:var(--line-forte);color:var(--ink)}
+.tr-busca input{flex:1;min-width:0;height:100%;border:0;outline:0;background:none;color:var(--ink);font:500 13px var(--font-body)}
+.tr-busca input::placeholder{color:var(--text-muted)}
+.tr-busca input:focus-visible{outline:none;box-shadow:none}
+.tr-busca input::-webkit-search-cancel-button{display:none}
+.tr-busca kbd{flex:none;padding:1px 6px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--text-muted);font:500 11px var(--font-mono)}
+.tr-fechar{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0;border:0;border-radius:8px;background:none;color:var(--text-muted);cursor:pointer}
+.tr-fechar:hover{background:var(--hover);color:var(--ink)}
+.tr button:focus-visible,.tr-busca:has(input:focus-visible){outline:2px solid var(--gelo);outline-offset:1px;box-shadow:none}
+
+/* faixa de números */
+.tr-numeros{display:flex;margin:0;padding:0 8px 14px 4px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tr-num{flex:none;padding:2px 16px;border-left:1px solid var(--line)}
+.tr-num:first-child{border-left:0}
+.tr-num dt{color:var(--text-muted);font-size:12px;white-space:nowrap}
+.tr-num dd{margin:3px 0 0;font:600 15px/1.2 var(--font-mono);letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tr-num.alerta dd{color:var(--error)}
+.tr-curto{display:none}
+
+/* a tabela: nome à esquerda, linha do tempo à direita */
+.tr-rola{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+.tr-tabela{min-width:640px;padding:0 0 8px}
+.tr-cab,.tr-mae,.tr-linha{display:grid;grid-template-columns:var(--tr-nome) minmax(0,1fr);align-items:center;min-height:var(--tr-linha)}
+.tr-cab{position:sticky;top:0;z-index:2;min-height:30px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--surface) 96%,transparent);color:var(--text-muted);font-size:12px}
+.tr-nome{position:sticky;left:0;z-index:1;display:flex;align-items:center;gap:8px;min-width:0;height:100%;padding:0 14px 0 20px;background:inherit}
+.tr-cab .tr-nome{background:none}
+.tr-faixa{position:relative;align-self:stretch;margin-right:var(--tr-folga)}
+.tr-regua{height:30px}
+.tr-marca{position:absolute;top:0;bottom:0;border-left:1px solid var(--line)}
+.tr-marca span{position:absolute;bottom:6px;left:5px;font:500 11px var(--font-mono);white-space:nowrap}
+.tr-grade{position:absolute;inset:0;pointer-events:none}
+.tr-grade i{position:absolute;top:0;bottom:0;border-left:1px solid color-mix(in srgb,var(--text) 6%,transparent)}
+.tr-rotulo{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tr-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.tr-icone{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:6px;background:var(--raised);color:var(--text-muted)}
+.tr-icone svg{width:13px;height:13px}
+.tr-icone.falhou{background:color-mix(in srgb,var(--error) 14%,transparent);color:var(--error)}
+.tr-icone.falhou svg{stroke-width:2.2}
+
+/* a linha do agente (o turno inteiro) */
+.tr-mae{min-height:44px;border-bottom:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
+.tr-abre{width:100%;margin:0;padding-left:8px;border:0;background:none;color:var(--ink);font:650 13px var(--font-body);text-align:left;cursor:pointer}
+.tr-abre:hover{background:color-mix(in srgb,var(--hover) 50%,transparent)}
+.tr-abre .tr-icone{background:var(--ink);color:var(--bg)}
+.tr-seta{width:12px!important;height:12px!important;color:var(--text-muted);transform:rotate(-90deg);transition:transform .18s var(--ease)}
+.tr-abre[aria-expanded=true] .tr-seta{transform:none}
+.tr-turno{position:absolute;left:0;top:50%;height:14px;transform:translateY(-50%);border-radius:4px;background:color-mix(in srgb,var(--text) 7%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text) 12%,transparent)}
+.tr-turno i{position:absolute;top:3px;bottom:3px;min-width:2px;border-radius:2px}
+.tr-mae .tr-tempo{color:var(--ink);font-weight:600}
+
+/* cada passo */
+.tr-filhos{margin:0;padding:4px 0 0;list-style:none}
+.tr-filhos[hidden],.tr-linha[hidden]{display:none}
+.tr-linha .tr-nome{padding-left:44px;color:var(--ink)}
+.tr-linha:hover{background:color-mix(in srgb,var(--hover) 45%,transparent)}
+.tr-linha.falhou .tr-rotulo{color:var(--error)}
+.tr-barra{position:absolute;top:50%;height:12px;min-width:3px;transform:translateY(-50%);border-radius:3px}
+.tr-tempo{position:absolute;top:50%;display:flex;align-items:center;gap:6px;padding:0 7px;transform:translateY(-50%);color:var(--text-muted);font:500 11.5px var(--font-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tr-tempo.falhou{color:var(--error)}
+.tr-lento{padding:1px 7px;border-radius:99px;background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn);font:700 11px var(--font-body);letter-spacing:0}
+.tr-vazio{margin:0;padding:18px 20px;color:var(--text-muted)}
+
+/* as cores das barras: as mesmas na linha do agente, na tabela e na legenda */
+.tr-barra.modelo,.tr-turno i.modelo,.tr-leg i.modelo{background:color-mix(in srgb,var(--text) 13%,var(--surface));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text) 32%,transparent)}
+.tr-barra.ferramenta,.tr-turno i.ferramenta,.tr-leg i.ferramenta{background:color-mix(in srgb,var(--text) 52%,var(--surface))}
+.tr-barra.espera,.tr-turno i.espera,.tr-leg i.espera{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--text) 38%,transparent) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text) 30%,transparent)}
+.tr-barra.falhou,.tr-turno i.falhou,.tr-leg i.falhou{background:var(--error)}
+
+/* rodapé: legenda e, quando falta medição, o que falta */
+.tr-pe{display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px;padding:12px 20px 14px;border-top:1px solid var(--line);color:var(--text-muted);font-size:12px}
+.tr-legenda{display:flex;flex-wrap:wrap;gap:6px 16px}
+.tr-leg{display:inline-flex;align-items:center;gap:7px}
+.tr-leg i{width:18px;height:9px;border-radius:2px}
+.tr-nota{flex:1 1 260px;text-align:right}
+
+/* celular: folha inferior; a faixa de números e a tabela rolam de lado, o nome do passo fica parado */
+@media(max-width:760px){
+  dialog.tr{--tr-nome:148px;inset:auto 0 0;margin:0;width:100%;max-height:90dvh}
+  dialog.tr[open]{animation:tr-sobe .26s var(--ease)}
+  @keyframes tr-sobe{from{transform:translateY(40px);opacity:0}}
+  .tr-caixa{max-height:90dvh;border-radius:18px 18px 0 0;border-bottom:0}
+  .tr-caixa::before{content:"";align-self:center;flex:none;width:36px;height:4px;margin-top:8px;border-radius:4px;background:var(--line-forte)}
+  .tr-topo{flex-wrap:wrap;gap:10px;padding:8px 10px 10px 16px}
+  .tr-busca{order:3;flex:1 1 100%;height:40px}
+  .tr-busca kbd{display:none}
+  .tr-fechar{width:44px;height:44px}
+  /* os números em quatro colunas, todos à vista, com o rótulo curto (o longo fica para o leitor de tela) */
+  .tr-numeros{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 0;padding:0 6px 12px 2px}
+  .tr-num{padding:0 0 0 14px;border-left:0}
+  .tr-num dd{font-size:14px}
+  .tr-longo{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .tr-curto{display:inline}
+  .tr-tabela{min-width:600px}
+  .tr-nome{padding:0 10px 0 14px;background:var(--surface)}
+  .tr-cab .tr-nome{background:var(--surface)}
+  .tr-linha{min-height:44px}
+  .tr-linha .tr-nome{gap:7px;padding-left:12px}
+  .tr-linha .tr-rotulo{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;font-size:12.5px;line-height:1.3;overflow-wrap:anywhere}
+  dialog.tr{--tr-folga:120px}
+  .tr-pe{padding:10px 16px calc(12px + env(safe-area-inset-bottom))}
+  .tr-nota{text-align:left}
+}
+@media (prefers-reduced-motion:reduce){dialog.tr[open]{animation:none}.tr-seta{transition:none}}
+
+/* o botão Trace no cartão da resposta */
+.cv-cartao-trace{flex:none;display:inline-flex;align-items:center;gap:5px;min-height:0;height:28px;border:1px solid var(--line);background:var(--raised);color:var(--ink);border-radius:8px;padding:0 9px;font:600 12px var(--font-body);cursor:pointer}
+.cv-cartao-trace span{line-height:1}
+/* estreito: só o ícone (o nome fica no aria-label), para a frase do cartão caber */
+@media(max-width:520px){.cv-cartao-trace{width:32px;padding:0;justify-content:center}.cv-cartao-trace span{display:none}}
+.cv-cartao-trace svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+.cv-cartao-trace:hover{border-color:var(--line-forte)}
+
+/* Memória: a pílula recolhida embaixo da resposta, com os fatos que o agente salvou no turno */
+.cv-memoria{margin-top:10px;max-width:min(520px,100%)}
+.cv-memoria>summary{display:inline-flex;align-items:center;gap:7px;min-height:30px;padding:0 10px 0 9px;border:1px solid var(--line);border-radius:99px;background:var(--surface);color:var(--text-muted);font:600 12.5px var(--font-body);list-style:none;cursor:pointer}
+.cv-memoria>summary::-webkit-details-marker{display:none}
+.cv-memoria>summary:hover,.cv-memoria[open]>summary{color:var(--ink);border-color:var(--line-forte)}
+.cv-memoria svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.cv-memoria .cv-memoria-seta{width:12px;height:12px;transition:transform .18s var(--ease)}
+.cv-memoria[open] .cv-memoria-seta{transform:rotate(180deg)}
+.cv-memoria ul{display:grid;gap:2px;margin:6px 0 0;padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--surface);list-style:none}
+.cv-memoria li{display:flex;align-items:baseline;gap:8px;padding:6px 8px;border-radius:8px;font-size:13px;line-height:1.45}
+.cv-memoria li svg{align-self:center;color:var(--text-muted)}
+.cv-memoria-salvo{flex:none;color:var(--text-muted);font-size:12px;font-weight:600}
+.cv-memoria-fato{min-width:0;color:var(--ink);overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){.cv-memoria .cv-memoria-seta{transition:none}}

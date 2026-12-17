@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_ARQUIVO, arquivoDoNavegador, eventoDeTool, anoteiDaSaida, lerPassos, lerTurnoAtual, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
+import { MAX_ARQUIVO, arquivoDoNavegador, criarMedidor, eventoDeTool, usoDe, anoteiDaSaida, lerPassos, lerTurnoAtual, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
 
 test("rótulos: tools conhecidas em português comum, desconhecida vira Trabalhando", () => {
   assert.equal(rotuloDaTool("brain__listar"), "Lendo as anotações");
@@ -270,4 +270,36 @@ test("perguntar_ao_agente: mostra o nome resolvido; recusa vira 'Não consegui p
   assert.equal(nega.detalhe, "Você ainda não tem acesso ao Zé. Peça ao dono.");
   const quebra = eventoDeTool("inicio", { ...ev, params: { agente: "Zé", pedido: "oi" } }, { alvoDe: () => { throw new Error("x"); } });
   assert.equal(quebra.rotulo, "Perguntei ao Zé");
+});
+
+test("trace: o fim da tool leva desde (hora do fim menos a duração) só quando sabe a hora; WhatsApp também", () => {
+  const fim = eventoDeTool("fim", { toolName: "exec", toolCallId: "a", durationMs: 1500.4, params: { command: "ls" } }, { agora: 10_000 });
+  assert.equal(fim.ms, 1500); assert.equal(fim.desde, 8500);
+  assert.ok(!("desde" in eventoDeTool("fim", { toolName: "exec", toolCallId: "a", durationMs: 1500 })));
+  assert.ok(!("desde" in eventoDeTool("fim", { toolName: "exec", toolCallId: "a" }, { agora: 10_000 })));
+  assert.equal(eventoDeTool("fim", { toolName: "whatsapp_pessoal__ler_conversa", toolCallId: "z", durationMs: 200 }, { agora: 1000 }).desde, 800);
+});
+
+test("usoDe: OpenClaw e Anthropic nos nomes do painel; tudo zero ou ausente é não medido", () => {
+  assert.deepEqual(usoDe({ input: 12, output: 30, cacheRead: 4000, cacheWrite: 0, totalTokens: 4042 }), { entrada: 12, saida: 30, cacheLido: 4000, cacheEscrito: 0 });
+  assert.deepEqual(usoDe({ input_tokens: 5, output_tokens: 7 }), { entrada: 5, saida: 7 });
+  assert.deepEqual(usoDe({ input: 0, output: 0 }), {});
+  assert.deepEqual(usoDe({ input: -3, output: "9" }), {});
+  assert.deepEqual(usoDe(null), {});
+});
+
+test("criarMedidor: cada volta do modelo com tempo e tokens; o resumo soma, conta tools e erros e nunca traz custo", () => {
+  let t = 1000;
+  const m = criarMedidor(() => t);
+  t = 1200; assert.deepEqual(m.modeloInicio(), { tipo: "modelo", fase: "inicio", id: "modelo-1", desde: 1200 });
+  t = 4200; assert.deepEqual(m.modeloFim({ usage: { input: 100, output: 20, cacheRead: 9000, cacheWrite: 50 } }), { tipo: "modelo", fase: "fim", id: "modelo-1", desde: 1200, ms: 3000, entrada: 100, saida: 20, cacheLido: 9000, cacheEscrito: 50 });
+  assert.equal(m.modeloFim({}), null, "sem chamada aberta, nada");
+  m.tool(true); m.tool(false);
+  t = 5000; m.modeloInicio();
+  t = 6000; assert.deepEqual(m.modeloFim({ usage: { input: 0, output: 0 } }), { tipo: "modelo", fase: "fim", id: "modelo-2", desde: 5000, ms: 1000 });
+  t = 37_000;
+  assert.deepEqual(m.resumo(), { tipo: "resumo", ms: 36_000, chamadas: 2, ferramentas: 2, erros: 1, entrada: 100, saida: 20, cacheLido: 9000, cacheEscrito: 50 });
+  // Sem usage em nenhuma volta, o resumo vai sem tokens (não zero).
+  const s = criarMedidor(() => 0); s.modeloInicio(); s.modeloFim({});
+  assert.deepEqual(s.resumo(), { tipo: "resumo", ms: 0, chamadas: 1, ferramentas: 0, erros: 0 });
 });
