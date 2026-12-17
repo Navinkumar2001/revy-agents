@@ -694,7 +694,7 @@ test("rodarDevidos: registro de agentes quebrado roda na Revy e avisa; agente de
   assert.equal(lerAvisos(r).avisos.length, 2);
 });
 
-test("rodarDevidos com chat: agente do gateway grava a conversa da sessão; o do painel vai para a fila sem gateway; a Revy não abre conversa", async () => {
+test("rodarDevidos com chat: agente do gateway grava a conversa da sessão; o do painel vai para a fila sem gateway; a Revy também abre conversa", async () => {
   const r = repo();
   comAgentes(r, { financas: {}, prosp: { nome: "Prospecção" } });
   gravar(r, [cron({ id: "a", pessoa: "gustavo", nome: "Fechar o mês", agente: "financas" }), cron({ id: "p", pessoa: "gustavo", agente: "prosp" }), cron({ id: "b", pessoa: "gustavo" })]);
@@ -708,14 +708,40 @@ test("rodarDevidos com chat: agente do gateway grava a conversa da sessão; o do
   const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, chat, enviar: async (destino, texto) => { entregues.push([destino, texto]); },
     perguntar: async (pessoa, _p, sessao, agente) => { perguntas.push([agente, sessao]); return `feito por ${agente}`; } });
   assert.deepEqual(perguntas.map(([a]) => a), ["financas", "revy"], "a do painel não passa pelo gateway");
-  assert.deepEqual(registradas, [["a", perguntas[0][1], "feito por financas"]], "a conversa é a sessão da execução");
+  assert.deepEqual(registradas, [["a", perguntas[0][1], "feito por financas"], ["b", perguntas[1][1], "feito por revy"]], "a conversa é a sessão da execução");
   assert.deepEqual(enfileiradas, [["p", T1]]);
   assert.deepEqual(res.rodados.find((x) => x.id === "p"), { id: "p", pessoa: "gustavo", entregues: [], conversa: "11111111-1111-4111-8111-111111111111" });
   assert.deepEqual(entregues.map(([, t]) => t), ["feito por financas", "feito por revy"], "sem PAINEL_DOMINIO, a mensagem vai sem link");
   const avisos = lerAvisos(r).avisos;
   assert.equal(avisos.find((x) => x.titulo === "Fechar o mês").link, `/conversa?abrir=${perguntas[0][1]}`);
-  assert.equal(avisos.find((x) => x.titulo === "resumir as horas").link, undefined);
+  assert.equal(avisos.find((x) => x.titulo === "resumir as horas").link, `/conversa?abrir=${perguntas[1][1]}`);
   assert.ok(log(r).some((l) => l.id === "p" && l.noPainel === true));
+});
+
+test("rodarDevidos com chat: agente apagado roda na Revy e a conversa abre na Revy", async () => {
+  const r = repo();
+  comAgentes(r, { financas: {} });
+  gravar(r, [cron({ id: "a", pessoa: "gustavo", nome: "Fechar o mês", agente: "sumiu" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const registradas = [];
+  const chat = { rodaNoPainel: () => false, enfileirar: async () => assert.fail("não enfileira"), registrar: async (c, { conversa }) => { registradas.push([c.id, c.agente, conversa]); return conversa; } };
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, chat, enviar: async () => {}, perguntar: async () => "feito" });
+  assert.equal(registradas.length, 1);
+  assert.equal(registradas[0][0], "a");
+  assert.equal(registradas[0][1], undefined, "a conversa abre na Revy, não no agente que sumiu");
+});
+
+test("rodarDevidos com chat: conversa da Revy que não grava não segura a entrega", async () => {
+  const r = repo();
+  comAgentes(r);
+  gravar(r, [cron({ id: "b", pessoa: "gustavo" })]);
+  await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T0, perguntar: async () => "" });
+  const entregues = [];
+  const chat = { rodaNoPainel: () => false, enfileirar: async () => assert.fail("não enfileira"), registrar: async () => { throw new Error("banco fora"); } };
+  const res = await rodarDevidos({ raiz: r, cadastrada: SIM, agora: T1, chat, enviar: async (d, t) => { entregues.push(t); }, perguntar: async () => "feito por revy" });
+  assert.deepEqual(entregues, ["feito por revy"]);
+  assert.deepEqual(res.falhas, []);
+  assert.equal(lerAvisos(r).avisos[0].link, undefined);
 });
 
 test("rodarDevidos com chat: fila do painel fora do ar falha só aquela rotina", async () => {
