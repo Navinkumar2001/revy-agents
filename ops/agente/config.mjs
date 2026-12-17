@@ -115,9 +115,10 @@ function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende, ajudante,
   const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`, ...conexao.allow, ...ajudante.allow];
   const deny = ["exec", "process", "code_execution", "browser", ...conexao.deny, ...ajudante.deny];
   deny.push(...nomes.filter((n) => n !== p).map((n) => `brain_${n}__*`));
-  // O brain MCP é o da dona: o agente lê, anota e propõe, mas não cria rotina (rodaria na Revy, com shell), não delega a outro agente, não aciona a
+  // O brain MCP é o da dona: o agente lê, anota e propõe. Propor rotina pode: o gancho do plugin põe o agente da conversa em `entrada`
+  // (rotinas/dono-da-rotina.mjs) e a rotina roda nele, não na Revy (que tem shell). Não delega a outro agente, não aciona a
   // prospecção nem roda script, que têm efeito fora sem "sim".
-  deny.push(`brain_${p}__propor_cron`, `brain_${p}__prospeccao_*`, `brain_${p}__rodar`, `brain_${p}__perguntar_ao_agente`);
+  deny.push(`brain_${p}__prospeccao_*`, `brain_${p}__rodar`, `brain_${p}__perguntar_ao_agente`);
   deny.push(...doWorkspace.map(([nome]) => `${nome}__*`));
   if (!aprende) deny.push(`brain_${p}__aprender`);
   // Agente de prospecção não trabalha pelo OpenClaw: a entrada do Telegram só manda falar pelo painel (nota-do-canal.mjs), sem nenhuma tool.

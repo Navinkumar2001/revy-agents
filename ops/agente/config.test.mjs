@@ -860,7 +860,7 @@ test("agentes: colaborador com Finanças lê e escreve (a escrita pede o cartão
   const e = c.agents.entries["ana--financas"];
   assert.ok(e.tools.allow.includes("composio_ana--financas__*"));
   assert.ok(!e.tools.deny.some((t) => t.startsWith("composio_ana--financas__")));
-  assert.ok(["playwright__*", "brain_gustavo__*", "brain_ana__propor_cron", "brain_ana__rodar", "composio_gustavo--financas__*", "composio_gustavo__*", "exec"].every((t) => e.tools.deny.includes(t)));
+  assert.ok(["playwright__*", "brain_gustavo__*", "brain_ana__rodar", "composio_gustavo--financas__*", "composio_gustavo__*", "exec"].every((t) => e.tools.deny.includes(t)));
   assert.ok(e.tools.allow.includes("brain_ana__*"));
   assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_PESSOA, "gustavo");
   assert.equal(c.mcp.servers["composio_ana--financas"].env.BRAIN_AGENTE, "financas");
@@ -1089,11 +1089,12 @@ test("nome de pessoa com -- não entra na config", () => {
   assert.throws(() => montarConfig({ "ana--x": ana }), /nome inválido/);
 });
 
-test("agentes: o agente nega as tools do brain que criam rotina, rodam script ou acionam a prospecção; a Revy não", () => {
+test("agentes: o agente nega as tools do brain que rodam script, delegam ou acionam a prospecção, mas pode propor rotina; a Revy não nega nada disso", () => {
   const c = comAgentes({ revy: REVY_DO_ARQUIVO, financas, __donas: donasAg });
-  const negadas = ["brain_gustavo__propor_cron", "brain_gustavo__prospeccao_*", "brain_gustavo__rodar", "brain_gustavo__perguntar_ao_agente"];
+  const negadas = ["brain_gustavo__prospeccao_*", "brain_gustavo__rodar", "brain_gustavo__perguntar_ao_agente"];
   const d = c.agents.entries["gustavo--financas"].tools.deny;
   for (const t of negadas) assert.ok(d.includes(t), `agente nega ${t}`);
+  assert.ok(!d.includes("brain_gustavo__propor_cron"), "agente pode propor rotina (roda nele)");
   assert.ok(c.agents.entries["gustavo--financas"].tools.allow.includes("brain_gustavo__*"));
   for (const t of negadas) assert.ok(!c.agents.entries.gustavo.tools.deny.includes(t), `a Revy não nega ${t}`);
 });

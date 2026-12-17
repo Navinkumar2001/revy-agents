@@ -31,6 +31,7 @@ import { criarProspeccao } from "../conexoes/prospeccao.mjs";
 import { pausarAgente } from "../prospeccao/pausa.mjs";
 import { chamarServico, pastaDoServico } from "../prospeccao/servico-comum.mjs";
 import { delegar } from "../agente/delegacao.mjs";
+import { agenteDaProposta } from "../rotinas/dono-da-rotina.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { ajustarArgumentos } from "./argumentos.mjs";
 
@@ -417,7 +418,7 @@ const TOOLS = [
     },
     rodar: async (a) => {
       const evento = [a.gatilho, a.executor, a.entrega].some((v) => v !== undefined && v !== null);
-      return escrever(() => proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, gatilho: a.gatilho, executor: a.executor, entrega: a.entrega, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes, id: a.id }), {
+      return escrever(() => proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, gatilho: a.gatilho, executor: a.executor, entrega: a.entrega, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes, id: a.id, agente: agenteDaProposta({ pessoa: PESSOA, env: process.env, entrada: a.entrada }) }), {
         gravado: (p) => `Rotina ${p.id} agendada (${p.horario}).${p.acoes?.length ? ` As ações com efeito (${p.acoes.join(", ")}) não ficaram liberadas: na primeira vez que a rotina tentar uma, o dono recebe a pergunta e só roda com o sim dele.` : ""}`,
         enviado: (p) => (p.gatilho
           ? `Proposta ${p.id} enviada para aprovação no painel. Nada foi agendado ainda. Depois do sim, em até 1 min eu leio a fonte; se já houver itens esperando, pergunto no Telegram se rodo neles também.`
