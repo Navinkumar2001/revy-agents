@@ -169,13 +169,14 @@ function esperaDe(result) {
 }
 
 // `alvoDe(pedido)`: quem a delegação resolve ({ ok, nome } ou { ok: false, texto }); sem ele, o nome cru que o modelo escreveu.
-export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, params, result }, { modelo, alvoDe } = {}) {
+// `agora`: a hora do fim (after_tool_call); com ela o fim leva `desde`, a hora em que o passo começou.
+export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, params, result }, { modelo, alvoDe, agora } = {}) {
   const skill = skillLida(toolName, params);
   // tool_call leva a tool de verdade em params.id ("mcp:composio:composio__GMAIL_SEND_EMAIL"): o rótulo é o dela.
   const dentro = toolName === "tool_call" ? String(params?.id ?? "").split(":").pop() : "";
   const nome = dentro || String(toolName ?? "");
   // WhatsApp pessoal: o passo aparece, mas nem o pedido nem a conversa lida vão para o arquivo de passos.
-  if (DO_WHATSAPP.test(nome)) return { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo: rotuloDaTool(nome), ...(fase === "inicio" ? {} : { ms: Number.isFinite(durationMs) ? Math.round(durationMs) : null, ok: !error }) };
+  if (DO_WHATSAPP.test(nome)) return { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo: rotuloDaTool(nome), ...(fase === "inicio" ? {} : { ...duracaoDoPasso(durationMs, agora), ok: !error }) };
   // No envelope, o detalhe é a tool de dentro + o primeiro texto dos argumentos dela.
   const espera = fase === "fim" && nome === "agents_wait" && !error ? esperaDe(result) : null;
   const detalhe = espera ?? (dentro ? detalheDe(dentro, params?.args ?? params?.arguments ?? {}, modelo) : detalheDe(toolName, params, modelo));
@@ -194,7 +195,52 @@ export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, pa
   if (fase === "inicio") return base;
   const saida = saidaDe(result);
   const anotei = !error ? anoteiDaSaida(nome, saida) : null;
-  return { ...base, ms: Number.isFinite(durationMs) ? Math.round(durationMs) : null, ok: !error, ...(saida ? { saida } : {}), ...(anotei ? { anotei } : {}) };
+  return { ...base, ...duracaoDoPasso(durationMs, agora), ok: !error, ...(saida ? { saida } : {}), ...(anotei ? { anotei } : {}) };
+}
+
+// `ms` do passo e, com a hora do fim (`agora`), `desde`: a hora em que ele começou (epoch ms). Sem duração, só ms null.
+function duracaoDoPasso(durationMs, agora) {
+  if (!Number.isFinite(durationMs)) return { ms: null };
+  const ms = Math.max(0, Math.round(durationMs));
+  return { ms, ...(Number.isFinite(agora) ? { desde: agora - ms } : {}) };
+}
+
+// Tokens de uma chamada ao modelo, nos nomes do painel. Aceita o `usage` do OpenClaw (input, output, cacheRead, cacheWrite)
+// e o da API da Anthropic (input_tokens...). Só entra número inteiro não negativo; tudo zero ou ausente vira {} (o DeepSeek
+// pelo Claude Code manda o usage zerado: zero ali é "não medido", não "nada gasto").
+const CAMPOS_DE_USO = [["entrada", "input", "input_tokens"], ["saida", "output", "output_tokens"], ["cacheLido", "cacheRead", "cache_read_input_tokens"], ["cacheEscrito", "cacheWrite", "cache_creation_input_tokens"]];
+export function usoDe(u) {
+  if (!u || typeof u !== "object") return {};
+  const r = {};
+  for (const [nome, ...chaves] of CAMPOS_DE_USO) {
+    const v = chaves.map((c) => u[c]).find((x) => Number.isFinite(x) && x >= 0);
+    if (v !== undefined) r[nome] = Math.round(v);
+  }
+  return Object.values(r).some((v) => v > 0) ? r : {};
+}
+
+// Mede um turno do gateway para o Trace do painel: cada chamada ao modelo (de llm_input a llm_output), as ferramentas e,
+// no fim, o resumo. O que o gateway não entrega fica de fora: sem `usage` na resposta, a chamada vai sem tokens e o resumo
+// também; custo nunca, porque no plano fixo o gateway só tem o preço de lista (ops/evals/usuario/rodar.mjs).
+export function criarMedidor(agora = Date.now) {
+  const inicio = agora(), soma = { entrada: 0, saida: 0, cacheLido: 0, cacheEscrito: 0 };
+  let n = 0, aberta = null, chamadas = 0, ferramentas = 0, erros = 0, comUso = false;
+  return {
+    modeloInicio() {
+      aberta = { id: `modelo-${++n}`, desde: agora() };
+      chamadas++;
+      return { tipo: "modelo", fase: "inicio", id: aberta.id, desde: aberta.desde };
+    },
+    modeloFim(ultima) {
+      if (!aberta) return null;
+      const uso = usoDe(ultima?.usage), a = aberta;
+      aberta = null;
+      for (const [k, v] of Object.entries(uso)) { soma[k] += v; comUso = true; }
+      return { tipo: "modelo", fase: "fim", id: a.id, desde: a.desde, ms: Math.max(0, agora() - a.desde), ...uso };
+    },
+    tool(ok) { ferramentas++; if (!ok) erros++; },
+    resumo() { return { tipo: "resumo", ms: Math.max(0, agora() - inicio), chamadas, ferramentas, erros, ...(comUso ? soma : {}) }; },
+  };
 }
 
 // Blocos `text` da última resposta do modelo, juntos (sem thinking nem chamadas de tool).

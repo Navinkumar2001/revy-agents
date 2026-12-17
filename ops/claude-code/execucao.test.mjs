@@ -630,7 +630,7 @@ test('rodar esteira: cada result avisa o fim do turno com a última fala dele, e
   const texto = (x) => ({ type: 'text', text: x }), tool = { type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'ls' } };
   const linhas = [fala(texto('Pronto.')), RES('Pronto.'), fala(texto('Sobre a sua pergunta: sim.')), fala(tool), RES_ERRO];
   await rodar(base({ cwd: dir, esteira: true, aoEvento: (e) => eventos.push(e), env: falso({ roteiro: [{ esperarStdin: 'user' }, { escrever: linhas.join('\n') }] }) }));
-  assert.deepEqual(eventos.map((e) => [e.tipo, e.texto ?? null]), [['turno', 'Pronto.'], ['texto', 'Sobre a sua pergunta: sim.'], ['passo', null], ['turno', '']]);
+  assert.deepEqual(eventos.filter((e) => e.tipo !== 'modelo' && e.tipo !== 'resumo').map((e) => [e.tipo, e.texto ?? null]), [['turno', 'Pronto.'], ['texto', 'Sobre a sua pergunta: sim.'], ['passo', null], ['turno', '']]);
   // A conversa comum não muda: sem a esteira, o result não vira evento.
   const f = criarFluxo();
   assert.deepEqual([fala(texto('Pronto.')), RES('Pronto.')].flatMap((l) => f.linha(l)), []);
@@ -998,4 +998,38 @@ test("rodar repassa ferramentas ao --tools do claude", async (t) => {
   await rodar(base({ cwd: dir, ferramentas: TOOLS_ROTINA, env: { FALSO_CLAUDE: JSON.stringify({ registro }) } }));
   const reg = JSON.parse(readFileSync(registro, "utf8").trim());
   assert.equal(reg.args[reg.args.indexOf("--tools") + 1], TOOLS_ROTINA);
+});
+
+test('trace: cada chamada vira um evento modelo (do último resultado de tool ao último bloco), o fim da tool leva desde e o result, o resumo', () => {
+  let n = 0;
+  const f = criarFluxo({ trace: true, agora: () => (n += 1000) }); // criação: 1000
+  const ev = (o) => f.linha(JSON.stringify(o));
+  ev({ type: 'system', subtype: 'init', session_id: 's' }); // marco 2000
+  const uso = { input_tokens: 10, output_tokens: 40, cache_read_input_tokens: 5000, cache_creation_input_tokens: 0 };
+  const a = ev({ type: 'assistant', message: { id: 'm1', usage: uso, content: [{ type: 'text', text: 'Vou ler.' }] } }); // fim 3000
+  assert.deepEqual(a.find((e) => e.tipo === 'modelo'), { tipo: 'modelo', fase: 'fim', id: 'modelo-1', desde: 2000, ms: 1000, entrada: 10, saida: 40, cacheLido: 5000, cacheEscrito: 0 });
+  const b = ev({ type: 'assistant', message: { id: 'm1', content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'a' } }] } }); // tool desde 4000, fim do modelo 5000
+  assert.deepEqual(b.map((e) => e.tipo), ['texto', 'passo', 'modelo']);
+  assert.equal(b.at(-1).ms, 3000);
+  assert.ok(!('entrada' in b.at(-1)), 'sem usage, sem tokens');
+  const c = ev({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'x', is_error: true }] } }); // fim 6000
+  assert.equal(c[0].desde, 4000); assert.equal(c[0].ms, 2000);
+  const d = ev({ type: 'assistant', message: { id: 'm2', content: [{ type: 'text', text: 'Pronto.' }] } }); // 7000
+  assert.deepEqual(d.map((e) => [e.id, e.desde, e.ms]), [['modelo-2', 6000, 1000]]);
+  const r = ev({ type: 'result', result: 'Pronto.', duration_ms: 36000, usage: { input_tokens: 55, output_tokens: 900, cache_read_input_tokens: 158100 } });
+  assert.deepEqual(r, [{ tipo: 'resumo', ms: 36000, chamadas: 2, ferramentas: 1, erros: 1, entrada: 55, saida: 900, cacheLido: 158100 }]);
+});
+
+test('trace: subagente não conta como chamada nem ferramenta; usage zerado não vira token; sem trace nada muda', () => {
+  const f = criarFluxo({ trace: true });
+  const sub = f.linha(JSON.stringify({ type: 'assistant', parent_tool_use_id: 'x', message: { id: 's1', usage: { input_tokens: 9 }, content: [{ type: 'tool_use', id: 'u', name: 'Bash', input: {} }] } }));
+  assert.deepEqual(sub.map((e) => e.tipo), ['passo']);
+  f.linha(JSON.stringify({ type: 'user', parent_tool_use_id: 'x', message: { content: [{ type: 'tool_result', tool_use_id: 'u', content: 'ok' }] } }));
+  const zerado = f.linha(JSON.stringify({ type: 'assistant', message: { id: 'm1', usage: { input_tokens: 0, output_tokens: 0 }, content: [{ type: 'text', text: 'ok' }] } }));
+  assert.ok(!('entrada' in zerado[0]));
+  const [resumo] = f.linha(JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 0 } }));
+  assert.deepEqual(resumo, { tipo: 'resumo', chamadas: 1, ferramentas: 0, erros: 0 });
+  const g = criarFluxo();
+  assert.deepEqual(g.linha(JSON.stringify({ type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'ok' }] } })), []);
+  assert.deepEqual(g.linha(JSON.stringify({ type: 'result', result: 'ok' })), []);
 });
