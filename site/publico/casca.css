@@ -199,8 +199,15 @@ html{background:var(--bg)}
 :is(.trilho a,.eu-menu a,.eu-menu button,.notif-sino):hover>svg{overflow:visible;animation:ic-pop .55s cubic-bezier(.3,.7,.4,1.3)}
 :is(.trilho a,.eu-menu a,.eu-menu button,.notif-sino):hover>svg [data-m]{transform-box:view-box;transform-origin:12px 12px;animation:var(--m) .6s cubic-bezier(.3,.7,.4,1.35) var(--d,0s) backwards}
 [data-m=pula]{--m:ic-pula}
-[data-m=lado]{--m:ic-lado}
-[data-m=gira]{--m:ic-gira}
+[data-m^=lado]{--m:ic-lado}
+[data-m=lado-e]{--x:-1.5px}
+[data-m=lado-d]{--x:1.5px}
+[data-m=gira],[data-m=gira-90],[data-m=volta]{--m:ic-gira}
+[data-m=gira-90]{--a:90deg}
+[data-m=volta]{--a:360deg}
+[data-d='1']{--d:.06s}
+[data-d='2']{--d:.12s}
+[data-d='3']{--d:.18s}
 [data-m=abre]{--m:ic-abre}
 [data-m=traca]{--m:ic-traca}
 [data-m=inclina]{--m:ic-inclina}
