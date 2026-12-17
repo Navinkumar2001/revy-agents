@@ -24,11 +24,11 @@ const FRIOS = ["abertura", "lembrete", "follow-up"];
 
 const ms = (d) => (d == null ? null : new Date(d).getTime());
 
-// Follow-up: um só, para quem está em viu-exemplo e não escreveu depois do link, no dia útil seguinte.
+// Follow-up: um só, para quem está em viu-exemplo ou viu-print e não escreveu depois, no dia útil seguinte.
 function checarFollowUp(lead, agora) {
   const motivo = motivoSemFollowUp(lead, agora);
-  if (motivo === "cedo") throw falha("cedo", "follow-up só no dia útil seguinte ao do link");
-  if (motivo) throw falha("etapa", "follow-up é um só, para viu-exemplo sem mensagem dela depois do link e sem espera do dono");
+  if (motivo === "cedo") throw falha("cedo", "follow-up só no dia útil seguinte ao do link ou do print");
+  if (motivo) throw falha("etapa", "follow-up é um só, para viu-exemplo ou viu-print sem mensagem dela depois e sem espera do dono");
 }
 
 // Lembrete = passo 2 da abertura: um só, de `abordada`, nunca no Instagram, `dias.lembrete` dias depois da abertura.

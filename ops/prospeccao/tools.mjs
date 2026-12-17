@@ -12,7 +12,7 @@ import { verBusca } from "./busca.mjs";
 import { nomeSeguro } from "./chegada.mjs";
 import { respondidaNoBanco } from "./despertador.mjs";
 import { mudarControle } from "./controle.mjs";
-import { ETAPAS_LIVRES, anotar as anotarNoLead, assumir as assumirLead, checarSegunda, colunaDoLead, devidoLembrete, devolver as devolverLead, enviosQueContamHoje, esperarDono, marcar as marcarLead, motivoSemFollowUp, respostaDe as respostaDoLead, tetoDoDia } from "./etapas.mjs";
+import { ETAPAS_DO_FOLLOW_UP, ETAPAS_LIVRES, anotar as anotarNoLead, assumir as assumirLead, checarSegunda, colunaDoLead, devidoLembrete, devolver as devolverLead, enviosQueContamHoje, esperarDono, marcar as marcarLead, modeloDoFollowUp, motivoSemFollowUp, respostaDe as respostaDoLead, tetoDoDia } from "./etapas.mjs";
 import { cancelarDoLead, enfileirar } from "./envios.mjs";
 import { enviosDoAgente, lerLead, listarLeads, mensagensDoLead, mudarLead, paraLeitura, resumoDoAgente } from "./leads.mjs";
 import { nomeDeExibicao, validarNomeExibicao } from "./modelos.mjs";
@@ -104,7 +104,7 @@ const DEFINICOES = {
   baixar_foto: ["Escolhe uma foto que buscar_fotos achou. Pexels: baixa, confere e otimiza. Unsplash: não baixa; guarda o endereço oficial da foto e o crédito do fotógrafo, que aparece no rodapé do site. Use o id em rascunho_molde.fotos.", objeto({ foto: texto("o campo foto de buscar_fotos, ex.: unsplash-AbC123") }, ["foto"])],
   rascunho_molde: ["Propõe um molde de prévia novo a partir de um que existe: textos, cores, fontes, seções e fotos, mais a vitrine inteira. Sem HTML nem CSS. O dono vê a prévia e decide no cartão do molde (Aprovar, Recusar ou Ajustar), nunca por resposta no chat. Propor o mesmo nome de novo troca a proposta aberta.", objeto(MOLDE_PROPS, ["nome", "base", "vitrine"])],
   enfileirar_aberturas: ["Põe na fila de envio a abertura (passo 1) de leads que estão em `fila`, até o teto que sobra hoje. O serviço manda no ritmo dele. Devolve só ids e motivos fixos.", objeto({ leads: lista("os leads, no máximo 100", objeto({ id: { type: "integer" }, nomeExibicao: texto("como chamar a loja, curto; inválido vira o nome do Maps limpo"), artigo: texto("da, do, das ou dos; opcional") }, ["id"])) }, ["leads"])],
-  enfileirar_devidos: ["Põe na fila os envios que já venceram: `lembrete` (passo 2 de quem não respondeu à abertura) ou `follow-up` (quem viu o exemplo e sumiu). Devolve só ids e motivos fixos.", objeto({ tipo: texto("lembrete ou follow-up") }, ["tipo"])],
+  enfileirar_devidos: ["Põe na fila os envios que já venceram: `lembrete` (passo 2 de quem não respondeu à abertura) ou `follow-up` (quem viu o exemplo ou o print e sumiu). Devolve só ids e motivos fixos.", objeto({ tipo: texto("lembrete ou follow-up") }, ["tipo"])],
   assumir: ["O dono assume a conversa do lead: o agente para de responder e de enviar a ele.", objeto({ id: { type: "integer" } }, ["id"])],
   devolver: ["O dono devolve a conversa ao agente; o que ele escreveu até agora não conta como nova assunção.", objeto({ id: { type: "integer" } }, ["id"])],
   pausar: ["Pausa o agente: nenhuma abertura nem lembrete sai; respostas a quem já conversa continuam.", objeto({})],
@@ -400,7 +400,7 @@ export function criarTools({
       const { dias } = lerAgentes(raiz)[agente].prospeccao;
       const feito = await noAgente(agente, async (tx) => {
         const lembrete = args.tipo === "lembrete";
-        const leads = await listarLeads(tx, { agente, canal: "whatsapp", etapas: [lembrete ? "abordada" : "viu-exemplo"] });
+        const leads = await listarLeads(tx, { agente, canal: "whatsapp", etapas: lembrete ? ["abordada"] : [...ETAPAS_DO_FOLLOW_UP] });
         const parados = await nichosParados(tx, agente);
         const devidos = leads.filter((l) => !parados.has(l.nicho)).filter((l) => (lembrete ? devidoLembrete(l, agoraData, { canal: l.canal, dias: dias.lembrete }) : !l.assumida && motivoSemFollowUp(l, agoraData) === null));
         const links = new Map();
@@ -418,7 +418,7 @@ export function criarTools({
             recusadas.push({ id: lead.id, motivo: "sem-link" });
             continue;
           }
-          await enfileirar(tx, { agente, canal: lead.canal, lead: lead.id, tipo: args.tipo, modelo: lembrete ? "apresentacao" : "follow-up", nicho: lead.nicho, rodada: contexto.execucao ?? null, imagem });
+          await enfileirar(tx, { agente, canal: lead.canal, lead: lead.id, tipo: args.tipo, modelo: lembrete ? "apresentacao" : modeloDoFollowUp(lead), nicho: lead.nicho, rodada: contexto.execucao ?? null, imagem });
           enfileiradas++;
         }
         return { enfileiradas, recusadas };

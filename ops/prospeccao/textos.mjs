@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { erro } from "../comum/util.mjs";
 
-export const CHAVES_DE_TEXTO = Object.freeze(["roteiro", "negociacao", "rotina", "pos-venda", "abertura", "lembrete", "follow-up", "apresentacao", "argumentos", "passagem"]);
+export const CHAVES_DE_TEXTO = Object.freeze(["roteiro", "negociacao", "rotina", "pos-venda", "abertura", "lembrete", "follow-up", "follow-up-print", "apresentacao", "argumentos", "passagem"]);
 const MAX = 20000;
 
 export function validarTexto({ chave, texto }) {

@@ -142,7 +142,7 @@ export function itemDosEnvios(lista, { agentes = {}, agora = Date.now() } = {}) 
     pri: { rotulo: n === 1 ? 'Revisar mensagem' : 'Revisar mensagens', acao: 'envios' }, sec: null, onde: ha(criado, agora), vence: null,
     mensagens: lista.map((p) => ({ id: p.id, para: p.envio?.nomeExibicao || 'Lead sem nome', tipo: tipoDoEnvio(p.envio?.tipo) + (p.envio?.comImagem ? ', com a prévia' : ''), texto: p.envio?.texto ?? '' })) };
 }
-const TEXTO_DE = { abertura: 'a primeira mensagem', lembrete: 'o lembrete', 'follow-up': 'a retomada', roteiro: 'o roteiro', negociacao: 'a negociação', rotina: 'a rotina da conversa', 'pos-venda': 'o pós-venda', apresentacao: 'a apresentação', argumentos: 'os argumentos', passagem: 'a passagem do lead para você' };
+const TEXTO_DE = { abertura: 'a primeira mensagem', lembrete: 'o lembrete', 'follow-up': 'a retomada', 'follow-up-print': 'a retomada de quem viu o print', roteiro: 'o roteiro', negociacao: 'a negociação', rotina: 'a rotina da conversa', 'pos-venda': 'o pós-venda', apresentacao: 'a apresentação', argumentos: 'os argumentos', passagem: 'a passagem do lead para você' };
 // Texto, nicho e molde se decidem no chat do agente: aqui o aviso e o link. pix e call (e tipo novo) se decidem aqui.
 export function itemDaPendenciaDeProspeccao(p, { agentes = {}, agora = Date.now() } = {}) {
   const quem = agenteDe(p.agente, agentes, p.nomeDoAgente), criado = Date.parse(p.criada ?? '') || 0, ele = pronome(quem);
