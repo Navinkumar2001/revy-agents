@@ -6,6 +6,8 @@ const APPS = {
 // Contas que não vêm da Composio: o id é o nome interno e o rótulo precisa se distinguir do app de mesmo nome.
 const ESPECIAIS = { navegador: 'Navegador', timesheet: 'Timesheet', whatsapp: 'WhatsApp' };
 
+// O catálogo da tela Conexões ensina o nome de tela dos apps que não estão acima (ligados pelo catálogo).
+export const ensinarNomes = (apps) => { for (const a of apps ?? []) if (a?.id && a.nome && !Object.hasOwn(APPS, a.id)) APPS[a.id] = a.nome; };
 export const nomeDoApp = (toolkit) => {
   const t = String(toolkit ?? '');
   return APPS[t] ?? t.charAt(0).toUpperCase() + t.slice(1).replaceAll('_', ' ');

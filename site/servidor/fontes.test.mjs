@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { arquivoConexao, arquivoIntegracoes, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
+import { arquivoConexao, arquivoIntegracoes, arquivoPessoas, relativo, pastaConexoes } from '../../ops/comum/caminhos.mjs';
+import { CATALOGO as CATALOGO_COMPOSIO } from '../../ops/conexoes/composio.mjs';
 
 const agora = Date.parse('2026-10-18T10:00:00Z');
 const saude = async () => ({ json: async () => ({ ready: true, failing: [] }) });
@@ -444,4 +445,17 @@ test('confirmar grava todas as tools do login direto, com acao_ nas de escrita',
   assert.deepEqual(await f.confirmar({ id: 'linear' }), { id: 'linear', liberadas: 3 });
   const m = JSON.parse(await readFile(arquivoIntegracoes(raiz2), 'utf8'));
   assert.deepEqual(m.linear.tools, ['acao_save_issue', 'get_issue', 'list_issues']);
+});
+
+test('catálogo: "Conectar" entra direto pelo id do app da lista, sem busca; app fora da lista é recusado', async t => {
+  const { raiz, fontes, chamadas } = await fontesComposio(t, { ligado: false });
+  await mkdir(pastaConexoes(raiz), { recursive: true });
+  await writeFile(join(pastaConexoes(raiz), 'composio-apps.json'), JSON.stringify({ em: Date.now(), apps: [{ slug: 'fathom', nome: 'Fathom', descricao: '', categorias: ['productivity & project management'], gerenciado: true }] }));
+  assert.deepEqual(await fontes.entrar({ id: 'fathom', catalogo: true }), { url: 'https://connect.composio.dev/l' });
+  assert.deepEqual(chamadas.map(a => [a.name, a.action]), [['fathom', 'add']]);
+  // Fora de NOMES: passa a ser listado nas contas (senão a conta ligada nunca aparecia).
+  assert.ok(CATALOGO_COMPOSIO.includes('fathom'));
+  assert.equal(JSON.parse(await readFile(join(pastaConexoes(raiz), 'composio-extras.json'), 'utf8')).fathom, 'Fathom');
+  await assert.rejects(fontes.entrar({ id: 'naoexiste', catalogo: true }), /saiu do catálogo/);
+  await assert.rejects(fontes.entrar({ id: '../x', catalogo: true }), /saiu do catálogo/);
 });

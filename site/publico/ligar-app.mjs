@@ -4,7 +4,10 @@
 // Login pela Composio acontece numa aba nova; ao voltar o foco, as contas são atualizadas e `aoLigar` avisa
 // a tela. Login de MCP com OAuth termina na outra aba (a volta do servidor cai em Conexões).
 //
-//   criarLigarApp({ api, aoLigar })   api(rota, corpo) -> json ou lança Error com a frase para a pessoa
+//   criarLigarApp({ api, aoLigar, embutido, aoFechar })   api(rota, corpo) -> json ou lança Error com a frase para a pessoa
+//
+// `embutido`: sem o campo de busca próprio (a tela que usa já tem busca e catálogo, e mostra o componente num diálogo).
+// "Buscar outro" e "Ligar outro" viram "Voltar aos apps" e "Concluir" e chamam `aoFechar`.
 const SUGESTOES = ['Notion', 'Slack', 'Trello', 'HubSpot'];
 
 function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
@@ -17,7 +20,8 @@ function marca(nome, url) {
 }
 const LUPA = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>';
 
-export function criarLigarApp({ api, aoLigar = () => {} }) {
+export function criarLigarApp({ api, aoLigar = () => {}, embutido = false, aoFechar = () => {} }) {
+  const OUTRO = embutido ? 'Voltar aos apps' : 'Buscar outro', LIGAR_OUTRO = embutido ? 'Concluir' : 'Ligar outro';
   const raiz = el('div', 'ligar');
   const form = el('form', 'ligar-busca'); form.setAttribute('role', 'search');
   form.innerHTML = LUPA;
@@ -29,12 +33,12 @@ export function criarLigarApp({ api, aoLigar = () => {} }) {
   atalhos.append(el('span', null, 'Por exemplo'));
   for (const nome of SUGESTOES) { const b = botao('ligar-atalho', nome); b.addEventListener('click', () => { campo.value = nome; procurar(); }); atalhos.append(b); }
   const palco = el('div', 'ligar-palco'), msg = el('p', 'ligar-msg'); msg.setAttribute('role', 'status');
-  raiz.append(form, atalhos, palco, msg);
+  if (embutido) raiz.append(palco, msg); else raiz.append(form, atalhos, palco, msg);
 
   let esperando = null; // app da Composio cujo login está aberto em outra aba
   const dizer = (texto, erro = false) => { msg.textContent = texto ?? ''; msg.classList.toggle('erro', erro); };
   const mostrar = (...filhos) => { palco.replaceChildren(...filhos); atalhos.hidden = filhos.length > 0; };
-  const limpar = () => { esperando = null; mostrar(); dizer(''); campo.value = ''; campo.focus(); };
+  const limpar = () => { esperando = null; mostrar(); dizer(''); campo.value = ''; if (embutido) aoFechar(); else campo.focus(); };
   const seguro = (b, fn) => async () => {
     b.disabled = true; dizer('');
     try { await fn(); } catch (e) { dizer(e.message || 'Não foi possível concluir.', true); }
@@ -44,13 +48,13 @@ export function criarLigarApp({ api, aoLigar = () => {} }) {
   async function procurar() {
     const nome = campo.value.trim();
     if (nome.length < 2) { dizer('Digite pelo menos duas letras do nome do app.', true); campo.focus(); return; }
-    form.classList.add('buscando'); campo.disabled = buscar.disabled = true; buscar.textContent = 'Buscando…'; dizer(''); mostrar(); atalhos.hidden = true;
+    form.classList.add('buscando'); campo.disabled = buscar.disabled = true; buscar.textContent = 'Buscando…'; dizer(''); mostrar(...(embutido ? [el('p', 'ligar-procurando', `Procurando “${nome}” no catálogo completo…`)] : [])); atalhos.hidden = true;
     const lento = setTimeout(() => dizer('Procurando no catálogo oficial de apps. A primeira busca pode levar meio minuto.'), 3000);
     try {
       const r = await api('/api/fontes/buscar', { nome });
       clearTimeout(lento); dizer('');
       r.achado ? cartao(r) : naoAchou(nome, r.mensagem);
-    } catch (e) { clearTimeout(lento); dizer(e.message || 'A busca falhou. Tente de novo.', true); }
+    } catch (e) { clearTimeout(lento); mostrar(); dizer(e.message || 'A busca falhou. Tente de novo.', true); }
     form.classList.remove('buscando'); campo.disabled = buscar.disabled = false; buscar.textContent = 'Buscar';
   }
   form.addEventListener('submit', (e) => { e.preventDefault(); procurar(); });
@@ -71,8 +75,8 @@ export function criarLigarApp({ api, aoLigar = () => {} }) {
   function cartao(r) {
     const c = el('div', 'ligar-cartao'), txt = el('div', 'ligar-txt');
     txt.append(el('strong', null, r.nome), el('span', `ligar-selo${r.selo === 'oficial' ? ' oficial' : ''}`, r.selo === 'oficial' ? 'Servidor oficial do app' : 'Pela Composio'));
-    const ir = botao('primary-button ligar-entrar', `Entrar com ${r.nome}`), outro = botao('text-button', 'Buscar outro');
-    ir.addEventListener('click', seguro(ir, () => entrar(r, { id: r.id })));
+    const ir = botao('primary-button ligar-entrar', `Entrar com ${r.nome}`), outro = botao('text-button', OUTRO);
+    ir.addEventListener('click', seguro(ir, () => entrar(r, { id: r.id, ...(r.catalogo && { catalogo: true }) })));
     outro.addEventListener('click', limpar);
     const acoes = el('div', 'ligar-acoes'); acoes.append(ir, outro);
     c.append(marca(r.nome, r.marca), txt, acoes, el('p', 'ligar-nota', 'Você entra com a conta do escritório numa aba nova. O agente só usa o que você liberar para cada pessoa.'));
@@ -83,6 +87,13 @@ export function criarLigarApp({ api, aoLigar = () => {} }) {
     const c = el('div', 'ligar-cartao vazio');
     c.append(el('strong', null, `"${nome}" não está no catálogo`), el('p', 'ligar-nota', mensagem || 'Ainda não dá para conectar este app pelo painel.'));
     const det = el('details', 'ligar-manual'), sum = el('summary', null, 'Tenho o endereço do servidor MCP do app');
+    det.append(sum, formManual()); c.append(det);
+    const outro = botao('text-button', OUTRO); outro.addEventListener('click', limpar); c.append(outro);
+    mostrar(c);
+  }
+
+  // Endereço de um servidor MCP (app que não está no catálogo): o login segue o mesmo caminho do app achado.
+  function formManual() {
     const f = el('form', 'ligar-linha'), url = el('input'); url.type = 'url'; url.placeholder = 'https://…/mcp'; url.setAttribute('aria-label', 'Endereço do servidor MCP'); url.required = true;
     const ir = botao('primary-button', 'Entrar'); ir.type = 'submit'; f.append(url, ir);
     f.addEventListener('submit', (e) => { e.preventDefault(); seguro(ir, async () => {
@@ -92,9 +103,7 @@ export function criarLigarApp({ api, aoLigar = () => {} }) {
       const r = { id, nome: id.replace(/^./, (l) => l.toUpperCase()), tipo: 'mcp' };
       await entrar(r, { id, nome: r.nome, url: url.value.trim() });
     })(); });
-    det.append(sum, f); c.append(det);
-    const outro = botao('text-button', 'Buscar outro'); outro.addEventListener('click', limpar); c.append(outro);
-    mostrar(c);
+    return f;
   }
 
   function aguardando(r) {
@@ -116,7 +125,7 @@ export function criarLigarApp({ api, aoLigar = () => {} }) {
   function pronto(r) {
     const c = el('div', 'ligar-cartao ok'), txt = el('div', 'ligar-txt');
     txt.append(el('strong', null, `${r.nome} ligado ao escritório`), el('span', 'ligar-nota', 'Ele já está na lista. Escolha o acesso de cada pessoa.'));
-    const outro = botao('text-button', 'Ligar outro'); outro.addEventListener('click', limpar);
+    const outro = botao('text-button', LIGAR_OUTRO); outro.addEventListener('click', limpar);
     c.append(marca(r.nome, r.marca), txt, outro); mostrar(c); dizer('');
   }
 
@@ -145,6 +154,21 @@ export function criarLigarApp({ api, aoLigar = () => {} }) {
     mostrar(c); (n ? ok : nao).focus();
   }
 
+  // Catálogo da tela: "Conectar" vai direto ao login, sem a busca por nome. Chamado no clique (a aba nova abre antes do await).
+  raiz.ligar = (app) => {
+    const r = { id: app.id, nome: app.nome, marca: app.marca, tipo: 'composio', catalogo: true };
+    esperando = null; dizer(''); mostrar(); aguardando(r);
+    // Falhou: o cartão do app, com "Entrar com" para tentar de novo, e o erro embaixo.
+    entrar(r, { id: app.id, catalogo: true }).catch((e) => { cartao({ ...r, selo: 'via Composio' }); dizer(e.message || 'Não foi possível abrir o login.', true); });
+  };
+  // "Adicionar personalizado": o endereço de um servidor MCP próprio.
+  raiz.manual = () => {
+    esperando = null; dizer('');
+    const c = el('div', 'ligar-cartao vazio'), f = formManual(), voltar = botao('text-button', OUTRO);
+    voltar.addEventListener('click', limpar);
+    c.append(el('strong', null, 'App pelo endereço do servidor MCP'), el('p', 'ligar-nota', 'Para um app que não está na lista. Cole o endereço que o app informa; o login acontece numa aba nova.'), f, voltar);
+    mostrar(c); f.querySelector('input').focus();
+  };
   // Outra parte da tela pode mandar um nome para buscar (o filtro da lista, quando não acha nada).
   raiz.procurar = (nome) => { campo.value = nome; raiz.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); procurar(); };
   raiz.focar = () => campo.focus();

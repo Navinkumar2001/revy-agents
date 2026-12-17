@@ -20,7 +20,8 @@ import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { snapshot } from './estado.mjs';
 import { acaoRotina, canalDaRotina, estadoEventos, estadoRotinas, rotinasLigado } from './rotinas-tela.mjs';
 import { ehDeEvento } from '../../ops/rotinas/evento.mjs';
-import { pastaMarcas, salvarContas } from '../../ops/conexoes/composio.mjs';
+import { pastaMarcas, salvarContas, baixarMarcas } from '../../ops/conexoes/composio.mjs';
+import { lerApps, appDoCatalogo } from '../../ops/conexoes/composio-apps.mjs';
 import { ligarComposio } from './composio-ligar.mjs';
 import { criarContasComposio, visiveisPara } from './contas-composio.mjs';
 import { paginaDePrints, CSP_DOS_PRINTS } from './prints-do-card.mjs';
@@ -284,10 +285,11 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
   return null;
 }
 
-export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
+export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
   conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
+  const logosFalhas = new Map(); // logo de app do catálogo que não veio: slug -> hora da tentativa
   const canal = { estado: undefined, quando: -Infinity, lendo: false };
   // Conversa em andamento segura o deploy automático (ops/operacao/ocupado.mjs); sem `ocupacao` (testes) não marca nada.
   const durante = (fn) => (ocupacao ? ocupacao.durante(fn) : fn());
@@ -605,6 +607,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             resposta.setHeader('Content-Type','text/plain; charset=utf-8');
             resposta.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");
             return terminar(200,texto);
+          }
+          // Catálogo de apps da tela Conexões: só o dono, como as contas. A chave da Composio não entra aqui.
+          if (caminho === '/api/composio/apps') {
+            if (!podeComposio()) return json(403,{erro:'Só o dono.'});
+            return json(200,await lerApps({ raiz, agora, buscar: buscarApps }));
           }
           if (caminho === '/api/skills/lista') { resposta.setHeader('Cache-Control','no-store'); return json(200,{skills:resumirSkills(raiz)}); }
           if (caminho === '/api/skills') {
@@ -1404,7 +1411,14 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
       }
       const marca = /^\/marcas\/composio\/([a-z0-9_]+)\.svg$/.exec(caminho);
       if (marca) {
-        const svg = await readFile(resolve(pastaMarcas(raiz), marca[1] + '.svg')).catch(() => null);
+        let svg = await readFile(resolve(pastaMarcas(raiz), marca[1] + '.svg')).catch(() => null);
+        // Logo de app do catálogo: baixada na primeira vez que a tela pede (a CSP não deixa a página buscar fora).
+        // Só app da lista e uma tentativa por hora, para a rota não virar um baixador de qualquer coisa.
+        if (!svg && appDoCatalogo(raiz, marca[1]) && !(agora() - (logosFalhas.get(marca[1]) ?? -Infinity) < 3_600_000)) {
+          await baixarMarcas({ raiz, slugs: [marca[1]], buscar: buscarMarcas }).catch(() => {});
+          svg = await readFile(resolve(pastaMarcas(raiz), marca[1] + '.svg')).catch(() => null);
+          if (!svg) logosFalhas.set(marca[1], agora());
+        }
         if (!svg) return terminar(404, 'Página não encontrada.');
         resposta.setHeader('Content-Type', 'image/svg+xml');
         resposta.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
