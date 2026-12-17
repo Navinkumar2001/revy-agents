@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -91,4 +91,44 @@ test('o dono lê /api/limites; ?atualizar=1 chega ao leitor', async (t) => {
   assert.equal(r.headers.get('cache-control'), 'no-store');
   assert.deepEqual((await r.json()).provedores.map((p) => p.id), ['opencode']);
   assert.equal(pedidos[0].atualizar, true);
+});
+
+// Cartão de limite: Atualizar relê de verdade (atualizarLimites da conta) e "Mostrar no menu" grava a escolha.
+// O claudeCode é um dublê: só atualizarLimites importa aqui; o resto responde vazio.
+function claudeCodeDuble(chamadas) {
+  const proprio = { atualizarLimites: async (conta) => { chamadas.push(conta); return {}; } };
+  return new Proxy(proprio, { get: (alvo, k) => (k in alvo ? alvo[k] : () => undefined) });
+}
+
+test('POST /api/limites/atualizar lê a conta pelo atualizarLimites; pede CSRF, conta registrada e dono', async (t) => {
+  const chamadas = [], leituras = [];
+  const limitesProvedores = { ler: async (op) => { leituras.push(op); return { provedores: [], agora: AGORA }; } };
+  const { url, entrar, tirarDono } = await subir(t, { limitesProvedores, claudeCode: claudeCodeDuble(chamadas) });
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const post = (corpo, csrf = ana.csrf) => fetch(url + '/api/limites/atualizar', { method: 'POST', headers: { cookie: ana.cookie, 'content-type': 'application/json', ...(csrf && { 'x-painel-csrf': csrf }) }, body: JSON.stringify(corpo) });
+  const r = await post({ conta: 'pessoal' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(chamadas, ['pessoal']);
+  assert.equal(leituras.at(-1).claudeLigado, true);
+  assert.equal((await post({ conta: 'pessoal' }, null)).status, 403, 'sem CSRF');
+  assert.equal((await post({ conta: 'nao-existe' })).status, 400);
+  await tirarDono('ana');
+  assert.equal((await post({ conta: 'pessoal' })).status, 403, 'não-dono');
+  assert.deepEqual(chamadas, ['pessoal']);
+});
+
+test('POST /api/limites/menu grava a conta do menu fora do git e /api/limites passa a mostrá-la', async (t) => {
+  const { url, entrar, raiz, tirarDono } = await subir(t);
+  await mkdir(join(raiz, 'estado', 'claude-code'), { recursive: true });
+  await writeFile(join(raiz, 'estado', 'claude-code', 'limites.json'), JSON.stringify({ pessoal: { janelas: { cincoHoras: { uso: 0.2, renovaEm: AGORA + 3_600_000 } }, lidoEm: AGORA } }));
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const post = (corpo, csrf = ana.csrf) => fetch(url + '/api/limites/menu', { method: 'POST', headers: { cookie: ana.cookie, 'content-type': 'application/json', ...(csrf && { 'x-painel-csrf': csrf }) }, body: JSON.stringify(corpo) });
+  assert.equal((await post({ conta: 'pessoal' }, null)).status, 403, 'sem CSRF');
+  assert.equal((await post({ conta: 'nao-existe' })).status, 400);
+  const r = await post({ conta: 'pessoal' });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).provedores.find((p) => p.id === 'claude').menu, 'pessoal');
+  assert.deepEqual(JSON.parse(await readFile(join(raiz, 'estado', 'claude-code', 'limites-menu.json'), 'utf8')), { conta: 'pessoal' });
+  await tirarDono('ana');
+  assert.equal((await post({ conta: 'pessoal' })).status, 403, 'não-dono');
 });

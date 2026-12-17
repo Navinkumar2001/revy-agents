@@ -27,19 +27,32 @@ export function estadoDoRestante(pct) {
 }
 
 // Uma linha do cartão: { nome, pct, estado, renova, rotulo } (rotulo é o nome acessível da linha inteira).
+// Janela vencida (a renovação passou depois da última leitura) ou sem medida não ganha número: pede leitura nova.
 export function linhaDaJanela(janela, agora = Date.now()) {
   const nome = NOME_DA_JANELA[janela?.id] ?? 'Janela';
-  const pct = restante(janela?.uso);
+  const pct = janela?.vencida ? null : restante(janela?.uso);
+  if (pct == null) {
+    const renova = janela?.vencida ? 'Renovou depois da última leitura' : 'Sem leitura';
+    return { nome, pct: null, estado: 'sem', renova, rotulo: `${nome}: ${renova}.` };
+  }
   const falta = tempoAte(janela?.renovaEm, agora);
-  const renova = janela?.renovaEm == null ? 'Renovada' : falta === 'menos de 1m' ? 'Renova em menos de 1m' : `Renova em ${falta}`;
-  return { nome, pct, estado: estadoDoRestante(pct), renova, rotulo: `${nome}: ${pct}% livre. ${renova}.` };
+  const renova = janela?.renovaEm == null ? '' : falta === 'menos de 1m' ? 'Renova em menos de 1m' : `Renova em ${falta}`;
+  return { nome, pct, estado: estadoDoRestante(pct), renova, rotulo: `${nome}: ${pct}% livre.${renova ? ` ${renova}.` : ''}` };
+}
+
+// Leitura velha: mais de 30 min, nenhuma leitura, ou alguma janela que renovou depois dela. O cartão relê sozinho ao abrir.
+export const VELHA_MS = 30 * 60_000;
+export function precisaLer(conta, agora = Date.now()) {
+  if (!Number.isFinite(conta?.lidoEm) || agora - conta.lidoEm > VELHA_MS) return true;
+  const janelas = Array.isArray(conta?.janelas) ? conta.janelas : [];
+  return !janelas.length || janelas.some((j) => j?.vencida || (Number.isFinite(j?.renovaEm) && j.renovaEm <= agora));
 }
 
 // A janela mais apertada de uma conta (a que tem menos sobrando): é ela que o anel do trilho desenha.
 export function maisApertada(janelas) {
   let pior = null;
   for (const j of Array.isArray(janelas) ? janelas : []) {
-    const pct = restante(j?.uso);
+    const pct = j?.vencida ? null : restante(j?.uso);
     if (pct != null && (pior == null || pct < pior.pct)) pior = { ...j, pct };
   }
   return pior;

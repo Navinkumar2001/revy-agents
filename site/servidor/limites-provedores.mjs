@@ -4,6 +4,14 @@
 // com cache curto e timeout. Provedor sem leitura válida fica de fora: sem dado, o ícone some.
 import { lerLimites as lerLimitesPadrao } from '../../ops/claude-code/limites.mjs';
 import { lerContas as lerContasPadrao } from '../../ops/claude-code/contas.mjs';
+import { join } from 'node:path';
+import { gravarAtomico, lerJson } from '../../ops/comum/util.mjs';
+
+// Qual conta do Claude o item do trilho mostra: escolha do dono no cartão, em estado/claude-code/limites-menu.json
+// ({ "conta": "nome" }, fora do git). Sem escolha, ou com a conta escolhida já removida, vale a conta padrão.
+const arquivoDoMenu = (raiz) => join(raiz, 'estado', 'claude-code', 'limites-menu.json');
+export function lerContaDoMenu(raiz) { const c = lerJson(arquivoDoMenu(raiz))?.conta; return typeof c === 'string' ? c : null; }
+export function gravarContaDoMenu(raiz, conta) { gravarAtomico(arquivoDoMenu(raiz), JSON.stringify({ conta }, null, 2) + '\n'); }
 
 export const URL_USO_OPENCODE = 'https://opencode.ai/zen/go/v1/usage';
 const CHAVE_OPENCODE = 'OPENCODE_API_KEY';
@@ -39,8 +47,8 @@ export function lerUsoOpencode(corpo, agora = Date.now()) {
   return janelas.length ? janelas : null;
 }
 
-// Uma conta do Claude Code → janelas do cartão. Janela que já renovou desde a leitura vale vazia (renovou, então
-// nada foi usado desde então que o painel saiba) e sem hora de renovação.
+// Uma conta do Claude Code → janelas do cartão. Janela cuja renovação já passou não tem medida que valha: sai com
+// uso null e `vencida`, e o cartão pede uma leitura nova em vez de inventar "100%".
 export function janelasDoClaude(registro, agora = Date.now()) {
   const j = registro?.janelas;
   if (!j || typeof j !== 'object') return null;
@@ -48,12 +56,12 @@ export function janelasDoClaude(registro, agora = Date.now()) {
   for (const [id, chave] of [['sessao', 'cincoHoras'], ['semana', 'seteDias']]) {
     const w = j[chave];
     if (!Number.isFinite(w?.uso) || w.uso < 0 || w.uso > 1 || !Number.isFinite(w?.renovaEm)) continue;
-    janelas.push(w.renovaEm <= agora ? { id, uso: 0, renovaEm: null } : { id, uso: w.uso, renovaEm: w.renovaEm });
+    janelas.push(w.renovaEm <= agora ? { id, uso: null, renovaEm: w.renovaEm, vencida: true } : { id, uso: w.uso, renovaEm: w.renovaEm });
   }
   return janelas.length ? janelas : null;
 }
 
-export function criarLimitesProvedores({ raiz, env = process.env, buscar = fetch, agora = () => Date.now(), lerLimites = lerLimitesPadrao, lerContas = lerContasPadrao, cacheMs = 3 * 60_000, minimoMs = 30_000, tempoMs = 10_000 } = {}) {
+export function criarLimitesProvedores({ raiz, env = process.env, buscar = fetch, agora = () => Date.now(), lerLimites = lerLimitesPadrao, lerContas = lerContasPadrao, lerMenu = lerContaDoMenu, cacheMs = 3 * 60_000, minimoMs = 30_000, tempoMs = 10_000 } = {}) {
   let cache = null; // { quando, valor: { janelas, lidoEm } | null }
   let emVoo = null;
 
@@ -84,8 +92,11 @@ export function criarLimitesProvedores({ raiz, env = process.env, buscar = fetch
     const padrao = typeof registro?.padrao === 'string' ? registro.padrao : 'pessoal';
     // A conta padrão primeiro: é ela que o anel do trilho mostra.
     const ordem = [...new Set([padrao, ...nomes])].filter((n) => nomes.includes(n));
-    const contas = ordem.map((conta) => ({ conta, janelas: janelasDoClaude(guardados[conta], agora()), lidoEm: Number.isFinite(guardados[conta]?.lidoEm) ? guardados[conta].lidoEm : null })).filter((c) => c.janelas);
-    return contas.length ? { id: 'claude', nome: 'Claude', contas } : null;
+    // Conta registrada sem leitura entra vazia (o cartão lê ao abrir); sem nenhuma conta com dado, o Claude some.
+    const contas = ordem.map((conta) => ({ conta, janelas: janelasDoClaude(guardados[conta], agora()) ?? [], lidoEm: Number.isFinite(guardados[conta]?.lidoEm) ? guardados[conta].lidoEm : null }));
+    let menu = null; try { menu = lerMenu(raiz); } catch { /* sem escolha */ }
+    if (!contas.some((c) => c.conta === menu)) menu = contas[0]?.conta ?? null;
+    return contas.some((c) => c.janelas.length) ? { id: 'claude', nome: 'Claude', contas, padrao: nomes.includes(padrao) ? padrao : null, menu, atualizavel: true } : null;
   }
 
   // `claudeLigado`: o Claude Code está ligado nesta instalação (sem ele, o uso guardado é velho e não vale mostrar).

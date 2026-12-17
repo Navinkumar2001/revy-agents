@@ -1,27 +1,27 @@
-/* Cartão de limite (limites-cartao.mjs): os ícones das assinaturas acima do avatar, com o anel do quanto resta,
-   e o cartão de vidro que abre ao lado. Cor só no anel e nas barras, e só para estado: verde, âmbar com 20% ou menos,
-   rosa quando acabou; o texto diz o mesmo. */
-.limites{position:fixed;z-index:7;left:18px;bottom:100px;width:64px;display:flex;flex-direction:column-reverse;align-items:center;gap:8px}
+/* Cartão de limite (limites-cartao.mjs): os itens das assinaturas no pé do trilho, acima do avatar, e o cartão de vidro
+   que abre ao lado. O item tem o desenho dos itens de cima (ícone, rótulo de 12px, mesma largura e raio). Cor só na
+   barrinha e nas barras do cartão, e só para estado: verde, âmbar com 20% ou menos, rosa quando acabou; o número diz o mesmo. */
+.limites{position:fixed;z-index:7;left:18px;bottom:100px;width:64px;display:flex;flex-direction:column;gap:4px}
 .limites[hidden]{display:none}
-/* O trilho guarda o pé para os ícones, além do avatar (--limites-alto vem do script: 52px por ícone). */
-@media(min-width:761px){.trilho{padding-bottom:calc(96px + var(--limites-alto,0px))}}
+/* O trilho guarda o pé para os itens, além do avatar (--limites-n vem do script: 65px de item e 4px de vão). */
+@media(min-width:761px){.trilho{padding-bottom:calc(96px + var(--limites-n,0) * 69px)}}
 
-.lim-botao{position:relative;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;display:grid;place-items:center;cursor:pointer;transition:transform .2s var(--mola)}
-.lim-botao:hover,.lim-botao[aria-expanded=true]{transform:scale(1.06)}
-.lim-botao:focus-visible{outline-offset:3px}
-.lim-anel{position:absolute;inset:0;width:44px;height:44px;overflow:visible}
-.lim-anel circle{fill:none;stroke-width:2.6}
-.lim-anel-trilha{stroke:var(--line-forte);opacity:.55}
-.lim-botao[data-estado=cheio] .lim-anel-trilha{stroke:var(--error);opacity:.9}
-.lim-anel-arco{stroke-linecap:round;transition:stroke-dasharray .6s var(--mola)}
-.lim-botao .lim-marca{width:32px;height:32px;border-radius:50%}
-.lim-botao .lim-marca svg{width:18px;height:18px}
+.lim-botao{position:relative;width:100%;border:0;background:none;border-radius:10px;padding:9px 2px 8px;display:grid;justify-items:center;gap:4px;font:600 12px/1.4 Manrope,system-ui,sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--muted);cursor:pointer;transition:color .2s,background .2s}
+.lim-botao:hover,.lim-botao[aria-expanded=true]{color:var(--ink);background:var(--raised)}
+.lim-botao .lim-logo{width:20px;height:20px;display:block}
+.lim-tira{display:block;width:26px;height:3px;border-radius:3px;background:var(--line);overflow:hidden}
+.lim-tira i{display:block;height:100%;width:var(--resta,0%);border-radius:inherit;background:var(--c,var(--ok));transition:width .5s var(--mola)}
+.lim-botao[data-estado=cheio] .lim-tira{background:color-mix(in srgb,var(--error) 35%,var(--line))}
+.lim-botao[data-estado=cheio] .lim-rotulo{color:var(--error)}
+.lim-botao[data-estado=atencao] .lim-rotulo{color:var(--warn)}
+.lim-botao[aria-busy=true] .lim-rotulo{animation:lim-pisca 1.2s ease-in-out infinite}
+@keyframes lim-pisca{50%{opacity:.45}}
 
 .lim-marca{flex:none;display:grid;place-items:center;background:var(--raised);box-shadow:inset 0 0 0 1px var(--line)}
 .lim-marca.clara{background:var(--revy-branco)}
 .lim-marca svg{display:block}
 
-/* O cartão: vidro como o menu do avatar, ao lado do trilho, o pé alinhado com o ícone aberto (--pe). */
+/* O cartão: vidro como o menu do avatar, ao lado do trilho, o pé alinhado com o item aberto (--pe). */
 .lim-cartao{position:fixed;z-index:9;left:96px;bottom:var(--pe,100px);width:288px;max-height:calc(100dvh - 24px);overflow:auto;box-sizing:border-box;padding:14px 16px 12px;border-radius:14px;background:color-mix(in srgb,var(--surface) 96%,transparent);font-family:Manrope,system-ui,sans-serif;color:var(--ink);animation:lim-abre .18s var(--mola)}
 .lim-cartao[hidden]{display:none}
 @keyframes lim-abre{from{opacity:0;transform:translateX(-6px)}}
@@ -34,17 +34,16 @@
 .lim-quem small{font-size:12px;color:var(--muted);line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lim-atualizar{flex:none;width:32px;height:32px;display:grid;place-items:center;padding:0;border:0;border-radius:8px;background:none;color:var(--muted);cursor:pointer;transition:color .2s,background .2s}
 .lim-atualizar:hover{color:var(--ink);background:var(--raised)}
-.lim-atualizar[aria-disabled=true]{cursor:wait}
+.lim-atualizar[aria-disabled=true]{cursor:wait;color:var(--ink)}
 .lim-atualizar svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .lim-atualizar.girando svg{animation:lim-gira .9s linear infinite}
 @keyframes lim-gira{to{transform:rotate(1turn)}}
 
-.lim-conta{margin:12px 0 0;font-size:12px;font-weight:650;color:var(--muted)}
 .lim-janelas{list-style:none;margin:0;padding:0}
 .lim-janela{display:grid;gap:6px;padding:11px 0 10px}
 .lim-janela+.lim-janela{border-top:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
 .lim-topo{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-.lim-nome{font-size:13px;font-weight:650;letter-spacing:-.01em}
+.lim-nome{font-size:13px;font-weight:650;letter-spacing:-.01em;min-width:0}
 .lim-pct{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .lim-pct b{font-size:15px;font-weight:750;letter-spacing:-.02em;color:var(--ink)}
 .lim-barra{height:5px;border-radius:5px;background:var(--raised);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--line) 60%,transparent);overflow:hidden}
@@ -54,13 +53,42 @@
 .lim-janela[data-estado=cheio] .lim-pct b{color:var(--error)}
 .lim-janela[data-estado=atencao] .lim-pct b{color:var(--warn)}
 .lim-renova{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
-.lim-lido{margin:2px 0 0;padding-top:10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.lim-lido{margin:2px 0 0;padding-top:10px;border-top:1px solid var(--line);font-size:12px;line-height:1.45;color:var(--muted)}
+.lim-lido.erro{color:var(--error)}
+.lim-vazio{margin:8px 0 6px;font-size:12.5px;color:var(--muted)}
 
-/* Celular: o trilho vira faixa no rodapé e o avatar vai ao topo à esquerda. Os ícones ficam no topo, à esquerda do
-   sino, e o toque abre o cartão logo abaixo, encostado à direita. */
+/* Várias contas: cada conta é um bloco curto (nome, as janelas em linha e a barra), sem separador entre janelas. */
+.compacta .lim-bloco+.lim-bloco{border-top:1px solid var(--line)}
+.compacta .lim-bloco{padding:10px 0 8px}
+.lim-conta{display:flex;align-items:center;gap:6px;min-height:28px}
+.lim-conta b{font-size:13px;font-weight:700;letter-spacing:-.01em}
+.lim-uso{white-space:nowrap;padding:1px 7px;border-radius:999px;border:1px solid var(--line-forte);font-size:11px;font-weight:650;color:var(--muted);line-height:16px}
+.lim-lendo{margin-left:auto;white-space:nowrap;font-size:12px;color:var(--muted);animation:lim-pisca 1.2s ease-in-out infinite}
+.lim-menu{margin:0 -8px 0 auto;min-height:28px;padding:0 8px;border:0;border-radius:8px;background:none;font:600 12px Manrope,system-ui,sans-serif;color:var(--muted);cursor:pointer;white-space:nowrap}
+.lim-menu:hover{color:var(--ink);background:var(--raised)}
+.lim-menu[aria-pressed=true]{color:var(--ink);cursor:default;display:inline-flex;align-items:center;gap:6px}
+.lim-menu[aria-pressed=true]::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+.lim-menu[aria-pressed=true]:hover{background:none}
+.compacta .lim-janela{gap:5px;padding:5px 0 4px}
+.compacta .lim-janela+.lim-janela{border-top:0}
+.compacta .lim-nome{font-size:12.5px;font-weight:600}
+.compacta .lim-nome small{margin-left:6px;font-size:11.5px;font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
+.compacta .lim-pct b{font-size:13px}
+.compacta .lim-barra{height:4px}
+.compacta .lim-cab{margin-bottom:0}
+.compacta .lim-lido{margin-top:0}
+
+/* Celular: o trilho vira faixa no rodapé e o avatar vai ao topo à esquerda. Os itens ficam no topo, à esquerda do sino,
+   no mesmo desenho em ponto menor, e o toque abre o cartão logo abaixo, encostado à direita. */
 @media(max-width:760px){
-  .limites{left:auto;right:60px;top:8px;bottom:auto;width:auto;height:44px;flex-direction:row;gap:6px}
+  .limites{left:auto;right:60px;top:8px;bottom:auto;width:auto;flex-direction:row;gap:2px}
+  .lim-botao{width:48px;height:44px;padding:4px 0 3px;gap:2px;font-size:11px;line-height:1.2;border-radius:12px}
+  .lim-botao .lim-logo{width:18px;height:18px}
+  .lim-tira{width:22px}
   .lim-cartao{left:auto;right:8px;top:58px;bottom:auto;width:min(320px,calc(100vw - 16px));max-height:calc(100dvh - 150px);animation-name:lim-desce}
   @keyframes lim-desce{from{opacity:0;transform:translateY(-6px)}}
 }
-@media(prefers-reduced-motion:reduce){.lim-botao,.lim-anel-arco,.lim-barra i,.lim-cartao,.lim-atualizar svg{transition:none;animation:none}}
+@media(prefers-reduced-motion:reduce){.lim-tira i,.lim-barra i,.lim-cartao,.lim-atualizar svg,.lim-lendo,.lim-botao[data-estado=cheio] .lim-tira{background:color-mix(in srgb,var(--error) 35%,var(--line))}
+.lim-botao[data-estado=cheio] .lim-rotulo{color:var(--error)}
+.lim-botao[data-estado=atencao] .lim-rotulo{color:var(--warn)}
+.lim-botao[aria-busy=true] .lim-rotulo{transition:none;animation:none}}

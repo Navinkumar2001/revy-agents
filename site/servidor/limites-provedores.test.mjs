@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { criarLimitesProvedores, lerUsoOpencode, janelasDoClaude, URL_USO_OPENCODE } from './limites-provedores.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { criarLimitesProvedores, lerUsoOpencode, janelasDoClaude, URL_USO_OPENCODE, lerContaDoMenu, gravarContaDoMenu } from './limites-provedores.mjs';
 
 const agora = Date.UTC(2026, 11, 17, 12, 0);
 const h = 3_600_000;
@@ -31,9 +34,9 @@ test('lerUsoOpencode descarta janela torta e devolve null sem nenhuma válida', 
   for (const ruim of [null, 'oi', [], {}, { usage: {} }, { type: 'error', error: { message: 'x' } }]) assert.equal(lerUsoOpencode(ruim, agora), null);
 });
 
-test('janelasDoClaude: janela que já renovou vale vazia', () => {
+test('janelasDoClaude: janela que já renovou sai vencida, sem medida', () => {
   const reg = { janelas: { cincoHoras: { uso: 0.4, renovaEm: agora - h }, seteDias: { uso: 0.6, renovaEm: agora + 50 * h } } };
-  assert.deepEqual(janelasDoClaude(reg, agora), [{ id: 'sessao', uso: 0, renovaEm: null }, { id: 'semana', uso: 0.6, renovaEm: agora + 50 * h }]);
+  assert.deepEqual(janelasDoClaude(reg, agora), [{ id: 'sessao', uso: null, renovaEm: agora - h, vencida: true }, { id: 'semana', uso: 0.6, renovaEm: agora + 50 * h }]);
   assert.equal(janelasDoClaude({ janelas: { cincoHoras: { uso: 2, renovaEm: agora } } }, agora), null);
   assert.equal(janelasDoClaude(undefined, agora), null);
 });
@@ -67,7 +70,7 @@ test('ler: sem chave, com erro ou resposta torta, o OpenCode some', async () => 
   }
 });
 
-test('ler: Claude com a conta padrão primeiro, só contas registradas e com dado, e some com o Claude Code desligado', async () => {
+test('ler: Claude com a conta padrão primeiro, só contas registradas (sem leitura entra vazia), e some com o Claude Code desligado', async () => {
   const lerLimites = () => ({
     pessoal: { janelas: { cincoHoras: { uso: 0.1, renovaEm: agora + h } }, lidoEm: agora - 60_000 },
     trabalho: { janelas: { cincoHoras: { uso: 0.5, renovaEm: agora + h }, seteDias: { uso: 0.2, renovaEm: agora + 90 * h } }, lidoEm: agora },
@@ -79,6 +82,32 @@ test('ler: Claude com a conta padrão primeiro, só contas registradas e com dad
   const r = await lim.ler();
   assert.equal(r.provedores.length, 1);
   assert.equal(r.provedores[0].id, 'claude');
-  assert.deepEqual(r.provedores[0].contas.map((c) => c.conta), ['trabalho', 'pessoal']);
+  assert.deepEqual(r.provedores[0].contas.map((c) => c.conta), ['trabalho', 'pessoal', 'vazia']);
+  assert.deepEqual(r.provedores[0].contas[2].janelas, []);
+  assert.equal(r.provedores[0].atualizavel, true);
   assert.deepEqual((await lim.ler({ claudeLigado: false })).provedores, []);
+});
+
+test('ler: Claude some quando nenhuma conta tem leitura', async () => {
+  const lim = criarLimitesProvedores({ raiz: 'x', env: {}, agora: () => agora, lerLimites: () => ({}), lerContas: () => ({ padrao: 'pessoal', contas: [{ nome: 'pessoal' }] }) });
+  assert.deepEqual((await lim.ler()).provedores, []);
+});
+
+test('conta do menu: a escolhida, ou a padrão quando não há escolha ou a escolhida foi removida', async () => {
+  const lerLimites = () => ({ pessoal: { janelas: { cincoHoras: { uso: 0.1, renovaEm: agora + h } }, lidoEm: agora }, pessoal1: { janelas: { cincoHoras: { uso: 0.7, renovaEm: agora + h } }, lidoEm: agora } });
+  const lerContas = () => ({ padrao: 'pessoal', contas: [{ nome: 'pessoal' }, { nome: 'pessoal1' }] });
+  const com = (menu) => criarLimitesProvedores({ raiz: 'x', env: {}, agora: () => agora, lerLimites, lerContas, lerMenu: () => menu }).ler().then((r) => r.provedores[0]);
+  assert.equal((await com('pessoal1')).menu, 'pessoal1');
+  assert.equal((await com('pessoal1')).padrao, 'pessoal');
+  assert.equal((await com(null)).menu, 'pessoal');
+  assert.equal((await com('apagada')).menu, 'pessoal');
+});
+
+test('gravarContaDoMenu e lerContaDoMenu usam estado/claude-code/limites-menu.json', () => {
+  const raiz = mkdtempSync(join(tmpdir(), 'limites-menu-'));
+  try {
+    assert.equal(lerContaDoMenu(raiz), null);
+    gravarContaDoMenu(raiz, 'pessoal1');
+    assert.equal(lerContaDoMenu(raiz), 'pessoal1');
+  } finally { rmSync(raiz, { recursive: true, force: true }); }
 });

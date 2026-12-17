@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tempoAte, restante, estadoDoRestante, linhaDaJanela, maisApertada, lidoHa } from './limites-formato.mjs';
+import { tempoAte, restante, estadoDoRestante, linhaDaJanela, maisApertada, lidoHa, precisaLer } from './limites-formato.mjs';
 
 const agora = Date.UTC(2026, 11, 17, 12, 0);
 const min = 60_000, h = 60 * min, d = 24 * h;
@@ -37,7 +37,29 @@ test('linhaDaJanela monta nome, porcentagem livre e renovação', () => {
   assert.deepEqual(linhaDaJanela({ id: 'sessao', uso: 0.03, renovaEm: agora + 4 * h + 51 * min }, agora),
     { nome: 'Sessão de 5h', pct: 97, estado: 'ok', renova: 'Renova em 4h 51m', rotulo: 'Sessão de 5h: 97% livre. Renova em 4h 51m.' });
   assert.equal(linhaDaJanela({ id: 'semana', uso: 0.17, renovaEm: agora + 5 * d + 14 * h }, agora).renova, 'Renova em 5d 14h');
-  assert.equal(linhaDaJanela({ id: 'mes', uso: 0, renovaEm: null }, agora).renova, 'Renovada');
+  assert.equal(linhaDaJanela({ id: 'mes', uso: 0, renovaEm: null }, agora).renova, '');
+  assert.equal(linhaDaJanela({ id: 'mes', uso: 0, renovaEm: null }, agora).rotulo, 'Mês: 100% livre.');
+});
+
+test('janela vencida não vira 100%: fica sem número e pede leitura', () => {
+  const l = linhaDaJanela({ id: 'sessao', uso: null, renovaEm: agora - h, vencida: true }, agora);
+  assert.equal(l.pct, null);
+  assert.equal(l.estado, 'sem');
+  assert.equal(l.renova, 'Renovou depois da última leitura');
+  assert.equal(maisApertada([{ id: 'sessao', uso: null, vencida: true }, { id: 'semana', uso: 0.5 }]).id, 'semana');
+  assert.equal(maisApertada([{ id: 'sessao', uso: null, vencida: true }]), null);
+});
+
+test('precisaLer: mais de 30 min, sem leitura ou com janela que já renovou', () => {
+  const janelas = [{ id: 'sessao', uso: 0.1, renovaEm: agora + h }];
+  assert.equal(precisaLer({ lidoEm: agora - 10 * min, janelas }, agora), false);
+  assert.equal(precisaLer({ lidoEm: agora - 30 * min, janelas }, agora), false);
+  assert.equal(precisaLer({ lidoEm: agora - 31 * min, janelas }, agora), true);
+  assert.equal(precisaLer({ lidoEm: agora - 2 * d, janelas }, agora), true);
+  assert.equal(precisaLer({ lidoEm: null, janelas }, agora), true);
+  assert.equal(precisaLer({ lidoEm: agora, janelas: [] }, agora), true);
+  assert.equal(precisaLer({ lidoEm: agora - min, janelas: [{ id: 'sessao', uso: null, vencida: true }] }, agora), true);
+  assert.equal(precisaLer({ lidoEm: agora - min, janelas: [{ id: 'sessao', uso: 0.2, renovaEm: agora - 1 }] }, agora), true);
 });
 
 test('maisApertada escolhe a janela com menos sobrando', () => {
