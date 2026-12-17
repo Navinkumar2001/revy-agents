@@ -136,7 +136,7 @@ export function mensagemDoItem(cron, item, nota = "") {
 
 // Roda, um por vez e na ordem de chegada, os itens na fila das rotinas de evento com executor agente. Quem entrega é
 // entregarResposta (crons.mjs), a mesma das rotinas de horário. Gasto o orçamento, o resto fica na fila.
-export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, perguntar, enviar, rotinas, cadastrada, orcamentoMs = ORCAMENTO_AGENTE_MS, relogio = Date.now }) {
+export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, perguntar, enviar, rotinas, cadastrada, chat, orcamentoMs = ORCAMENTO_AGENTE_MS, relogio = Date.now }) {
   const falhas = [];
   let rodados = 0;
   if (!moduloLigado("rotinasEvento", raiz)) return { rodados, falhas };
@@ -197,7 +197,11 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
       await rotinas?.marcar(sessao, c);
       try {
         const texto = String(await perguntar(c.pessoa, mensagemDoItem(c, prox.dados, nota), sessao, agente));
-        await entregarResposta({ raiz, c, texto, enviar, registrar: linha, falhas: faltas, anotar, agora });
+        // Toda execução vira conversa no painel, com a sessão dela (no agente da rotina, ou na Revy se ele sumiu).
+        // Falhar ao registrar não segura a entrega.
+        let conversa = null;
+        if (chat) { try { conversa = await chat.registrar(perdido ? { ...c, agente: undefined } : c, { conversa: sessao, texto, agora }); } catch { conversa = null; } }
+        await entregarResposta({ raiz, c, texto, enviar, registrar: linha, falhas: faltas, anotar, agora, conversa });
         if (faltas.length) { estado = "falhou"; motivo = "entrega falhou"; }
       } catch (err) {
         linha({ id: c.id, pessoa: c.pessoa, erro: "consulta ao gateway falhou" });
@@ -224,14 +228,14 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
 
 // O passo do timer.
 // Item agente que ficou `rodando` (processo morto) volta à fila no começo da rodada (A3).
-export function rotinasEventoDoTimer(raiz, { enviar, perguntar, rotinas, cadastrada, abrirBanco = bancoPreguicoso({ raiz }), fila = filaNoBanco(abrirBanco), registro = registroNoBanco(abrirBanco), github = criarGitHub(), horario = dentroDoHorarioComercial } = {}) {
+export function rotinasEventoDoTimer(raiz, { enviar, perguntar, rotinas, cadastrada, chat, abrirBanco = bancoPreguicoso({ raiz }), fila = filaNoBanco(abrirBanco), registro = registroNoBanco(abrirBanco), github = criarGitHub(), horario = dentroDoHorarioComercial } = {}) {
   return async (agora) => {
     const ler = (cron) => lerFonte({ raiz, pessoa: cron.pessoa, gatilho: cron.gatilho, github, soDoRepo: repoDaBusca(cron) });
     await fila.devolverTravados({ agora, idadeMs: TRAVADO_MS, rotinas: lerCrons(raiz).filter((c) => ehDeEvento(c) && executorDe(c).tipo === "agente").map((c) => c.id) });
     // O "sim" do dono às vezes já chegou: os itens de antes entram na fila antes da consulta e da rodada do agente.
     await liberarAtrasados({ registro, fila, agora });
     const consulta = await consultarFontes({ raiz, agora, fila, ler, enviar, aoBase: perguntarAtrasados({ raiz, registro, enviar, agora }), horario });
-    const agente = perguntar ? await rodarItensDoAgente({ raiz, agora, fila, perguntar, enviar, rotinas, cadastrada, orcamentoMs: ORCAMENTO_AGENTE_MS }) : { rodados: 0, falhas: [] };
+    const agente = perguntar ? await rodarItensDoAgente({ raiz, agora, fila, perguntar, enviar, rotinas, cadastrada, chat, orcamentoMs: ORCAMENTO_AGENTE_MS }) : { rodados: 0, falhas: [] };
     return { consulta, agente };
   };
 }
