@@ -2,7 +2,7 @@
 <span class="marca"><svg viewBox="-80 -630 670 670" role="img" aria-label="Revy"><path d="M60 -60V-330A190 190 0 0 1 250 -520" fill="none" stroke="currentColor" stroke-width="120" stroke-linecap="round"/><circle cx="440" cy="-520" r="70" fill="currentColor"/></svg></span>
 <a href="/" data-s="equipe"><svg viewBox="0 0 24 24" aria-hidden="true"><g data-m="pula"><circle cx="12" cy="8" r="3.2"/><path d="M6 20v-.5a6 6 0 0 1 12 0v.5"/></g><g data-m="lado-e"><circle cx="5" cy="10.5" r="2.2"/><path d="M1.8 19a4 4 0 0 1 4.4-4"/></g><g data-m="lado-d"><circle cx="19" cy="10.5" r="2.2"/><path d="M22.2 19a4 4 0 0 0-4.4-4"/></g></svg>Equipe</a>
 <a href="/conexoes" data-s="conexoes" data-dono hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path data-m="gira" d="M12 2.5 20.2 7.25v9.5L12 21.5 3.8 16.75v-9.5Z"/></svg>Conexões</a>
-<a href="/mapa" data-s="mapa"><svg viewBox="0 0 24 24" aria-hidden="true"><g data-m="abre"><path d="M9 4 3.5 6.2v13.6L9 17.6l6 2.2 5.5-2.2V4L15 6.2Z"/><path d="M9 4v13.6M15 6.2v13.6"/></g></svg>Mapa</a>
+<a href="/mapa" data-s="mapa"><svg viewBox="0 0 24 24" aria-hidden="true"><g data-m="abre"><path d="M9 4 3.5 6.2v13.6L9 17.6l6 2.2 5.5-2.2V4L15 6.2Z"/><path data-m="traca" pathLength="1" d="M9 4v13.6M15 6.2v13.6"/></g></svg>Mapa</a>
 <a href="/rotinas" data-s="rotinas" data-rotinas data-dono hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17"/><path data-m="pula" d="M8 3v4m8-4v4"/></svg>Rotinas</a>
 </nav>
 <div class="limites" id="limites" aria-label="Limites das assinaturas" role="group" hidden></div>
@@ -11,7 +11,7 @@
 <div class="eu-quem"><span class="eu-av" aria-hidden="true"></span><span><b id="eu-menu-nome">Você</b><small id="eu-menu-papel"></small></span></div>
 <a role="menuitem" href="/perfil" data-s="perfil"><svg viewBox="0 0 24 24" aria-hidden="true"><circle data-m="pula" cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Meu perfil</a>
 <a role="menuitem" href="/pessoas" data-s="pessoas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle data-m="pula" cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m3 9v-2a6 6 0 0 0-3-5"/></svg>Pessoas</a>
-<a role="menuitem" href="/memoria" data-s="memoria" data-dono hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6Z"/><path d="M6 3v18"/><path data-m="traca" pathLength="1" d="M10 8h5M10 12h5"/></svg>Memória</a>
+<a role="menuitem" href="/memoria" data-s="memoria" data-dono hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6Z"/><path data-m="lombada" d="M6 3v18"/><path data-m="traca" pathLength="1" d="M10 8h5M10 12h5"/></svg>Memória</a>
 <button type="button" role="menuitem" data-tema><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path data-m="volta" d="M12 4v16m0-12h4m-4 4h6m-6 4h4"/></svg><span class="so-escuro">Tema claro</span><span class="so-claro">Tema escuro</span></button>
 <div class="eu-grupo">O que os agentes fazem</div>
 <a href="/mapa#skills" data-s="skills"><svg viewBox="0 0 24 24" aria-hidden="true"><path data-m="gira-90" d="m12 3 8 9-8 9-8-9Z"/></svg>Skills</a>
@@ -30,10 +30,11 @@
 <hr>
 <form method="post" action="/sair"><button type="submit" role="menuitem" class="eu-sair"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path data-m="empurra" d="m15 16 4-4-4-4m4 4H9"/></svg>Sair</button></form>
 </div>
-<button type="button" id="notif-botao" class="notif-sino vidro" aria-haspopup="dialog" aria-expanded="false" aria-label="Notificações" title="Notificações"><svg viewBox="0 0 24 24" aria-hidden="true"><g data-m="toca"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15Z"/><path d="M10 21h4"/></g></svg><i class="sinal n" id="notif-n" hidden></i></button>
+<button type="button" id="notif-botao" class="notif-sino vidro" aria-haspopup="dialog" aria-expanded="false" aria-label="Notificações" title="Notificações"><svg viewBox="0 0 24 24" aria-hidden="true"><g data-m="toca"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15Z"/><path data-m="badalo" d="M10 21h4"/></g></svg><i class="sinal n" id="notif-n" hidden></i></button>
+<link rel="stylesheet" href="/limites-cartao.css">
+<script src="/trilho-cedo.js"></script>
 <link rel="stylesheet" href="/fila.css">
 <link rel="stylesheet" href="/notificacoes.css">
 <script type="module" src="/notificacoes.js"></script>
 <script type="module" src="/trilho.js"></script>
-<link rel="stylesheet" href="/limites-cartao.css">
 <script type="module" src="/limites-cartao.mjs"></script>

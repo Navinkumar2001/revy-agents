@@ -24,7 +24,7 @@
 .trilho .marca svg{width:28px;height:28px;color:var(--brand)}
 [data-theme=light] .so-escuro,:root:not([data-theme=light]) .so-claro{display:none}
 .trilho a[hidden]{display:none}
-.trilho a{position:relative;border:0;background:none;border-radius:10px;padding:9px 2px 8px;display:grid;justify-items:center;gap:4px;font:600 12px/1.4 Manrope,system-ui,sans-serif;letter-spacing:-.02em;color:var(--muted);cursor:pointer;text-decoration:none;transition:color .2s,background .2s}
+.trilho a{position:relative;border:0;background:none;border-radius:10px;padding:9px 2px 8px;display:grid;justify-items:center;gap:4px;font:600 12px/1.4 Manrope,system-ui,sans-serif;letter-spacing:-.02em;color:var(--ink);cursor:pointer;text-decoration:none;transition:color .2s,background .2s}
 .trilho svg,.eu-menu svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .trilho a:hover{color:var(--ink);background:var(--raised)}
 .trilho [aria-current=page]{color:var(--bg);background:var(--gelo)}
@@ -195,43 +195,54 @@ html{background:var(--bg)}
 .orbita>.anel{position:absolute;top:-12px;left:-12px;width:calc(100% + 24px);height:calc(100% + 24px)}
 .orbita .anel-trilha,.orbita .anel-arco{stroke-width:1.6}
 
-/* Ícones que mexem: ao passar o mouse num item do trilho, do menu ou no sino, o ícone dá um pulinho e a parte
-   marcada com data-m (em trilho.html) faz o gesto do que o ícone é. Só com mouse e sem movimento reduzido. */
+/* Ícones que mexem: ao passar o mouse num item do trilho, do menu ou no sino, o ícone se encolhe um instante, salta e
+   volta quicando; a parte marcada com data-m (em trilho.html) faz o gesto do que o ícone é, com recuo antes e quique no
+   fim. Só com mouse e sem movimento reduzido. Ao clicar, o ícone afunda. */
 @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
-:is(.trilho a,.eu-menu a,.eu-menu button,.notif-sino):hover>svg{overflow:visible;animation:ic-pop .55s cubic-bezier(.3,.7,.4,1.3)}
-:is(.trilho a,.eu-menu a,.eu-menu button,.notif-sino):hover>svg [data-m]{transform-box:view-box;transform-origin:12px 12px;animation:var(--m) .6s cubic-bezier(.3,.7,.4,1.35) var(--d,0s) backwards}
+:is(.trilho a,.eu-menu a,.eu-menu button,.notif-sino):hover>svg{overflow:visible;animation:ic-pop .7s ease-in-out .04s}
+.lim-botao:hover>svg{overflow:visible;animation:ic-pop .7s ease-in-out .04s}
+.lim-botao[data-provedor=claude]:hover>svg{animation:ic-pop .7s ease-in-out .04s,ic-roda .9s ease-in-out .04s}
+:is(.trilho a,.eu-menu a,.eu-menu button,.notif-sino):active>svg{scale:.86;transition:scale .08s}
+:is(.trilho a,.eu-menu a,.eu-menu button,.notif-sino):hover>svg [data-m]{transform-box:view-box;transform-origin:12px 12px;animation:var(--m) .8s ease-in-out calc(.04s + var(--d,0s)) backwards}
 [data-m=pula]{--m:ic-pula}
-[data-m^=lado]{--m:ic-lado}
-[data-m=lado-e]{--x:-1.5px}
-[data-m=lado-d]{--x:1.5px}
+[data-m^=lado]{--m:ic-lado;--d:.08s}
+[data-m=lado-e]{--x:-3px;--r:-12deg}
+[data-m=lado-d]{--x:3px;--r:12deg}
 [data-m=gira],[data-m=gira-90],[data-m=volta]{--m:ic-gira}
 [data-m=gira-90]{--a:90deg}
 [data-m=volta]{--a:360deg}
-[data-d='1']{--d:.06s}
-[data-d='2']{--d:.12s}
-[data-d='3']{--d:.18s}
 [data-m=abre]{--m:ic-abre}
-[data-m=traca]{--m:ic-traca}
+[data-m=traca]{--m:ic-traca;--d:.12s}
+[data-m=lombada]{--m:ic-lombada}
 [data-m=inclina]{--m:ic-inclina}
 [data-m=treme]{--m:ic-treme}
 [data-m=ondas]{--m:ic-ondas}
 [data-m=afunda]{--m:ic-afunda}
 [data-m=empurra]{--m:ic-empurra}
+[data-d='1']{--d:.08s}
+[data-d='2']{--d:.16s}
+[data-d='3']{--d:.24s}
 .trilho a:hover>svg [data-m=cresce],.eu-menu a:hover>svg [data-m=cresce]{--m:ic-cresce;transform-box:fill-box;transform-origin:50% 100%}
-.notif-sino:hover>svg [data-m=toca]{--m:ic-toca;transform-origin:12px 4px;animation-duration:.8s}
-.eu-menu a:hover>svg [data-m=inclina],.trilho a:hover>svg [data-m=inclina]{transform-origin:3px 19px}
+.notif-sino:hover>svg [data-m=toca]{--m:ic-toca;transform-origin:12px 3px;animation-duration:1s}
+.notif-sino:hover>svg [data-m=badalo]{--m:ic-badalo;transform-origin:12px 3px;animation-duration:1s;--d:.06s}
+:is(.trilho a,.eu-menu a):hover>svg [data-m=inclina]{transform-origin:3px 19px}
 .eu-menu :hover>svg [data-m=treme]{transform-origin:12px 20px}
+:is(.trilho a,.eu-menu a):hover>svg [data-m=lombada]{transform-origin:6px 12px}
 }
-@keyframes ic-pop{35%{transform:scale(1.13)}70%{transform:scale(.97)}}
-@keyframes ic-pula{30%{transform:translateY(-2px)}65%{transform:translateY(.5px)}}
-@keyframes ic-lado{35%{transform:translateX(var(--x))}}
-@keyframes ic-gira{from{transform:none}to{transform:rotate(var(--a,60deg))}}
-@keyframes ic-abre{0%{transform:scaleX(.8)}55%{transform:scaleX(1.06)}}
-@keyframes ic-traca{from{stroke-dasharray:1;stroke-dashoffset:1}to{stroke-dasharray:1;stroke-dashoffset:0}}
-@keyframes ic-inclina{35%{transform:rotate(-9deg)}70%{transform:rotate(2deg)}}
-@keyframes ic-treme{20%{transform:rotate(-9deg)}40%{transform:rotate(8deg)}60%{transform:rotate(-5deg)}80%{transform:rotate(2deg)}}
-@keyframes ic-ondas{from{opacity:0;transform:translateX(-2px)}}
-@keyframes ic-afunda{35%{transform:translateY(1.6px)}70%{transform:translateY(-.4px)}}
-@keyframes ic-empurra{40%{transform:translateX(2.5px)}75%{transform:translateX(-.5px)}}
-@keyframes ic-cresce{from{transform:scaleY(.25)}}
-@keyframes ic-toca{15%{transform:rotate(16deg)}35%{transform:rotate(-14deg)}55%{transform:rotate(8deg)}75%{transform:rotate(-4deg)}}
+/* Salto do ícone inteiro: encolhe, sobe 3px maior, e assenta em quiques cada vez menores. */
+@keyframes ic-pop{0%,100%{transform:none}9%{transform:translateY(.8px) scale(.9)}27%{transform:translateY(-3px) scale(1.2)}45%{transform:translateY(.9px) scale(.96)}61%{transform:translateY(-1.1px) scale(1.05)}77%{transform:translateY(.3px) scale(.99)}}
+@keyframes ic-pula{12%{transform:translateY(.8px) scaleY(.9)}32%{transform:translateY(-4px) scaleY(1.06)}52%{transform:translateY(1px) scaleY(.95)}70%{transform:translateY(-1.2px)}86%{transform:translateY(.3px)}}
+@keyframes ic-lado{30%{transform:translateX(var(--x)) rotate(var(--r))}55%{transform:translateX(calc(var(--x) * -.3)) rotate(calc(var(--r) * -.4))}78%{transform:translateX(calc(var(--x) * .12))}}
+@keyframes ic-gira{0%{transform:none}14%{transform:rotate(-14deg)}62%{transform:rotate(calc(var(--a,60deg) + 12deg))}82%{transform:rotate(calc(var(--a,60deg) - 4deg))}100%{transform:rotate(var(--a,60deg))}}
+@keyframes ic-abre{0%{transform:none}14%{transform:scaleX(.6)}42%{transform:scaleX(1.18) rotate(-4deg)}62%{transform:scaleX(.94) rotate(2deg)}80%{transform:scaleX(1.03)}}
+@keyframes ic-traca{0%{stroke-dasharray:1;stroke-dashoffset:1}70%,100%{stroke-dasharray:1;stroke-dashoffset:0}}
+@keyframes ic-lombada{20%{transform:scaleX(.4)}45%{transform:translateX(-1.5px)}70%{transform:translateX(.5px)}}
+@keyframes ic-inclina{14%{transform:rotate(4deg)}38%{transform:rotate(-18deg) translateY(-1px)}60%{transform:rotate(6deg)}80%{transform:rotate(-2deg)}}
+@keyframes ic-treme{12%{transform:rotate(-15deg)}26%{transform:rotate(13deg)}40%{transform:rotate(-10deg)}54%{transform:rotate(7deg)}68%{transform:rotate(-4deg)}82%{transform:rotate(2deg)}}
+@keyframes ic-ondas{0%{opacity:0;transform:translateX(-3px) scale(.7)}35%{opacity:1;transform:translateX(1.5px) scale(1.1)}55%{transform:translateX(-.5px)}75%{transform:translateX(.6px)}}
+@keyframes ic-afunda{14%{transform:translateY(-1px)}36%{transform:translateY(3px)}58%{transform:translateY(-1.2px)}78%{transform:translateY(.4px)}}
+@keyframes ic-empurra{14%{transform:translateX(-1.5px)}40%{transform:translateX(5px)}52%{opacity:.2;transform:translateX(7px)}53%{opacity:0;transform:translateX(-4px)}70%{opacity:1;transform:translateX(.8px)}85%{transform:translateX(-.3px)}}
+@keyframes ic-cresce{0%{transform:scaleY(.1)}45%{transform:scaleY(1.18)}65%{transform:scaleY(.93)}82%{transform:scaleY(1.03)}}
+@keyframes ic-toca{10%{transform:rotate(-24deg)}26%{transform:rotate(20deg)}42%{transform:rotate(-14deg)}58%{transform:rotate(9deg)}74%{transform:rotate(-4deg)}88%{transform:rotate(1.5deg)}}
+@keyframes ic-badalo{14%{transform:translateX(2.5px)}30%{transform:translateX(-2.5px)}46%{transform:translateX(1.8px)}62%{transform:translateX(-1px)}}
+@keyframes ic-roda{0%{rotate:0deg}14%{rotate:-20deg}62%{rotate:375deg}82%{rotate:355deg}100%{rotate:360deg}}

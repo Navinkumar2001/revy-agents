@@ -8,6 +8,7 @@
 // por conta, por /api/limites/atualizar; o Atualizar relê todas. OpenCode: o Atualizar pede ?atualizar=1.
 import { linhaDaJanela, maisApertada, lidoHa, precisaLer } from '/limites-formato.mjs';
 import { csrfDaRede } from '/pegar-rapido.mjs';
+import { guardarTrilho } from '/trilho-guardado.mjs';
 
 const raiz = document.getElementById('limites');
 const SVG = 'http://www.w3.org/2000/svg';
@@ -161,6 +162,10 @@ function pintarIcones() {
   raiz.replaceChildren(...botoes);
   raiz.hidden = !botoes.length;
   document.documentElement.style.setProperty('--limites-n', String(botoes.length));
+  // A CSP barra style no HTML: no guardado, o estilo de cada barra vai em data-estilo e o trilho-cedo.js o aplica por script.
+  const copia = raiz.cloneNode(true);
+  for (const e of copia.querySelectorAll('[style]')) { e.dataset.estilo = e.getAttribute('style'); e.removeAttribute('style'); }
+  guardarTrilho({ limites: botoes.length ? copia.innerHTML : '', limitesN: botoes.length });
   if (aberto && lista.some((p) => p.id === aberto)) abrir(aberto, { foco, repintar: true }); else if (aberto) fechar();
 }
 
