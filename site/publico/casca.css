@@ -115,6 +115,8 @@ html{background:var(--bg)}
   .eu{left:8px;top:8px;bottom:auto;width:44px;height:44px;padding:0;place-items:center;border-radius:50%;border-width:0;background:none}
   .eu .eu-av{width:40px;height:40px}.eu-nome{display:none}
   .eu-menu{left:8px;top:58px;bottom:auto;width:min(280px,calc(100vw - 16px))}
+  /* Faixa atrás do avatar e do sino: o que rola some por baixo dela em vez de passar sob os dois botões. */
+  body::before{content:'';position:fixed;z-index:5;inset:0 0 auto;height:calc(60px + env(safe-area-inset-top));background:linear-gradient(var(--bg) 62%,color-mix(in srgb,var(--bg) 0%,transparent));pointer-events:none}
   .editor-page,.editor-page:not(:has(.conversa-workspace)){height:auto;min-height:100dvh;padding:60px 8px 150px}
   .editor-page:has(.conversa-workspace){padding:60px 8px 84px}
   .editor-page .editor-header{flex-wrap:wrap;padding:4px 6px}
