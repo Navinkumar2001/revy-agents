@@ -1,0 +1,84 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { criarLimitesProvedores, lerUsoOpencode, janelasDoClaude, URL_USO_OPENCODE } from './limites-provedores.mjs';
+
+const agora = Date.UTC(2026, 11, 17, 12, 0);
+const h = 3_600_000;
+
+test('lerUsoOpencode lê o formato do console (percent usado e resetsAt)', () => {
+  const corpo = { usage: {
+    rolling: { status: 'ok', percent: 3, resetsAt: new Date(agora + 4 * h).toISOString() },
+    weekly: { status: 'ok', percent: 17, resetsAt: new Date(agora + 120 * h).toISOString() },
+    monthly: { status: 'rate-limited', percent: 100, resetsAt: new Date(agora + 300 * h).toISOString() },
+  } };
+  assert.deepEqual(lerUsoOpencode(corpo, agora), [
+    { id: 'sessao', uso: 0.03, renovaEm: agora + 4 * h },
+    { id: 'semana', uso: 0.17, renovaEm: agora + 120 * h },
+    { id: 'mes', uso: 1, renovaEm: agora + 300 * h },
+  ]);
+});
+
+test('lerUsoOpencode aceita os nomes prováveis e resetInSec', () => {
+  const corpo = { rolling5h: { usagePercent: 19.5, resetInSec: 7200 }, weekly: { usedPercent: '29.7', resetInSec: 3600 } };
+  assert.deepEqual(lerUsoOpencode(corpo, agora), [
+    { id: 'sessao', uso: 0.195, renovaEm: agora + 2 * h },
+    { id: 'semana', uso: 0.297, renovaEm: agora + h },
+  ]);
+});
+
+test('lerUsoOpencode descarta janela torta e devolve null sem nenhuma válida', () => {
+  assert.deepEqual(lerUsoOpencode({ usage: { rolling: { percent: 150 }, weekly: { percent: 10 }, monthly: 'x' } }, agora), [{ id: 'semana', uso: 0.1, renovaEm: null }]);
+  for (const ruim of [null, 'oi', [], {}, { usage: {} }, { type: 'error', error: { message: 'x' } }]) assert.equal(lerUsoOpencode(ruim, agora), null);
+});
+
+test('janelasDoClaude: janela que já renovou vale vazia', () => {
+  const reg = { janelas: { cincoHoras: { uso: 0.4, renovaEm: agora - h }, seteDias: { uso: 0.6, renovaEm: agora + 50 * h } } };
+  assert.deepEqual(janelasDoClaude(reg, agora), [{ id: 'sessao', uso: 0, renovaEm: null }, { id: 'semana', uso: 0.6, renovaEm: agora + 50 * h }]);
+  assert.equal(janelasDoClaude({ janelas: { cincoHoras: { uso: 2, renovaEm: agora } } }, agora), null);
+  assert.equal(janelasDoClaude(undefined, agora), null);
+});
+
+function resposta(corpo, status = 200) { return { ok: status < 300, status, json: async () => corpo }; }
+const corpoOk = { usage: { rolling: { status: 'ok', percent: 10, resetsAt: new Date(agora + h).toISOString() } } };
+
+test('ler: OpenCode com chave só no cabeçalho, cache de 3 min e atualizar depois de 30 s', async () => {
+  let t = agora; const pedidos = [];
+  const buscar = async (url, op) => { pedidos.push({ url, op }); return resposta(corpoOk); };
+  const lim = criarLimitesProvedores({ raiz: 'x', env: { OPENCODE_API_KEY: ' sk-teste ' }, buscar, agora: () => t, lerLimites: () => ({}), lerContas: () => ({ padrao: 'pessoal', contas: [{ nome: 'pessoal' }] }) });
+  const r = await lim.ler();
+  assert.equal(pedidos[0].url, URL_USO_OPENCODE);
+  assert.equal(pedidos[0].op.headers.authorization, 'Bearer sk-teste');
+  assert.ok(pedidos[0].op.signal);
+  assert.deepEqual(r.provedores.map((p) => p.id), ['opencode']);
+  assert.equal(JSON.stringify(r).includes('sk-teste'), false);
+  t += 10_000; await lim.ler({ atualizar: true }); assert.equal(pedidos.length, 1);
+  t += 25_000; await lim.ler({ atualizar: true }); assert.equal(pedidos.length, 2);
+  t += 60_000; await lim.ler(); assert.equal(pedidos.length, 2);
+  t += 3 * 60_000; await lim.ler(); assert.equal(pedidos.length, 3);
+});
+
+test('ler: sem chave, com erro ou resposta torta, o OpenCode some', async () => {
+  const base = { raiz: 'x', agora: () => agora, lerLimites: () => ({}), lerContas: () => ({ contas: [] }) };
+  let chamou = false;
+  assert.deepEqual((await criarLimitesProvedores({ ...base, env: {}, buscar: async () => { chamou = true; } }).ler()).provedores, []);
+  assert.equal(chamou, false);
+  for (const buscar of [async () => resposta({ type: 'error' }, 401), async () => resposta({ oi: 1 }), async () => { throw new Error('timeout'); }]) {
+    assert.deepEqual((await criarLimitesProvedores({ ...base, env: { OPENCODE_API_KEY: 'k' }, buscar }).ler()).provedores, []);
+  }
+});
+
+test('ler: Claude com a conta padrão primeiro, só contas registradas e com dado, e some com o Claude Code desligado', async () => {
+  const lerLimites = () => ({
+    pessoal: { janelas: { cincoHoras: { uso: 0.1, renovaEm: agora + h } }, lidoEm: agora - 60_000 },
+    trabalho: { janelas: { cincoHoras: { uso: 0.5, renovaEm: agora + h }, seteDias: { uso: 0.2, renovaEm: agora + 90 * h } }, lidoEm: agora },
+    apagada: { janelas: { cincoHoras: { uso: 0.9, renovaEm: agora + h } }, lidoEm: agora },
+    vazia: {},
+  });
+  const lerContas = () => ({ padrao: 'trabalho', contas: [{ nome: 'pessoal' }, { nome: 'trabalho' }, { nome: 'vazia' }] });
+  const lim = criarLimitesProvedores({ raiz: 'x', env: {}, agora: () => agora, lerLimites, lerContas });
+  const r = await lim.ler();
+  assert.equal(r.provedores.length, 1);
+  assert.equal(r.provedores[0].id, 'claude');
+  assert.deepEqual(r.provedores[0].contas.map((c) => c.conta), ['trabalho', 'pessoal']);
+  assert.deepEqual((await lim.ler({ claudeLigado: false })).provedores, []);
+});

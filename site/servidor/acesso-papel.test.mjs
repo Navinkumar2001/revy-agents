@@ -14,7 +14,7 @@ import { gravarSituacao } from '../../ops/conexoes/whatsapp-pessoal/comum.mjs';
 const AGORA = Date.parse('2026-11-09T15:00:00Z');
 
 // Colaborador não tem senha (só dono entra, quemEntra). O caso real é o de quem perdeu o papel com a sessão aberta.
-async function subir(t) {
+async function subir(t, extra = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'acesso-')); t.after(() => rm(raiz, { recursive: true, force: true }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true, telegramMultipessoa: true, rotinas: true, voz: true } })); // as rotas de contas e a do Telegram só existem com o módulo ligado
@@ -22,7 +22,7 @@ async function subir(t) {
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   definirSenha(raiz, 'gustavo', 'senha-do-gustavo-123');
   usarFila(raiz, filaEmMemoria()); // sem fila, /api/fila estoura antes de chegar na checagem de dono
-  const s = criarServidor({ raiz, senha: 'x', env: { OPENCODE_API_KEY: 'chave-de-teste' }, agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] } });
+  const s = criarServidor({ raiz, senha: 'x', env: { OPENCODE_API_KEY: 'chave-de-teste' }, agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, ...extra });
   await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrar = async (usuario, senha) => {
@@ -35,7 +35,7 @@ async function subir(t) {
   return { url, entrar, tirarDono, raiz };
 }
 
-const LEITURAS = ['/api/whatsapp-pessoal', '/api/estado', '/api/pessoas', '/api/pessoas/uso?pessoa=gustavo', '/api/fila', '/api/rotinas/qualquer', '/api/rotinas', '/api/conversas', '/api/aprovacoes', '/api/aprovacoes/pendentes', '/api/arquivos/x.pdf', '/api/agente/gasto', '/api/push'];
+const LEITURAS = ['/api/whatsapp-pessoal', '/api/estado', '/api/pessoas', '/api/pessoas/uso?pessoa=gustavo', '/api/fila', '/api/rotinas/qualquer', '/api/rotinas', '/api/conversas', '/api/aprovacoes', '/api/aprovacoes/pendentes', '/api/arquivos/x.pdf', '/api/agente/gasto', '/api/push', '/api/limites'];
 const ESCRITAS = ['/api/whatsapp-pessoal/conectar', '/api/whatsapp-pessoal/agentes', '/api/whatsapp-pessoal/desconectar', '/api/whatsapp-pessoal/apagar-mensagens', '/api/composio/ligar', '/api/pessoas/salvar', '/api/pessoas/adicionar', '/api/pessoas/telegram', '/api/skills/remover', '/api/skills/salvar', '/api/consumo/liberar', '/api/rotinas/liberar', '/api/rotinas/remover', '/api/rotinas/ligar', '/api/rotinas/horario', '/api/fila/aprovar', '/api/agente/mensagem', '/api/conversas/salvar', '/api/fontes/buscar', '/api/composio/atualizar', '/api/composio/adicionar', '/api/composio/renomear', '/api/composio/dona', '/api/fontes/remover', '/api/fontes/entrar', '/api/agente/voz/iniciar', '/api/agente/voz/contexto', '/api/agente/voz/ferramenta', '/api/agente/voz/fala', '/api/agente/voz/encerrar'];
 
 test('quem deixou de ser dono com a sessão aberta leva recusa nas rotas só do dono', async (t) => {
@@ -79,4 +79,16 @@ test('dois donos: o WhatsApp pessoal de um não aparece para o outro', async (t)
   const e = await r.json();
   assert.deepEqual([e.situacao, e.final, e.agentes], ['desconectada', null, []]);
   assert.equal(JSON.stringify(e).includes('9876'), false);
+});
+
+test('o dono lê /api/limites; ?atualizar=1 chega ao leitor', async (t) => {
+  const pedidos = [];
+  const limitesProvedores = { ler: async (op) => { pedidos.push(op); return { provedores: [{ id: 'opencode', nome: 'OpenCode Go', contas: [] }], agora: AGORA }; } };
+  const { url, entrar } = await subir(t, { limitesProvedores });
+  const ana = await entrar('ana', 'senha-da-ana-123');
+  const r = await fetch(url + '/api/limites?atualizar=1', { headers: { cookie: ana.cookie } });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.deepEqual((await r.json()).provedores.map((p) => p.id), ['opencode']);
+  assert.equal(pedidos[0].atualizar, true);
 });
