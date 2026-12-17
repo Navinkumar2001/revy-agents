@@ -21,6 +21,7 @@ import { configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspec
 import { NAVEGADORES, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
 import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
 import { configMcpMemoria } from '../../ops/claude-code/memoria-mcp.mjs';
+import { configMcpRotina } from '../../ops/claude-code/rotina-mcp.mjs';
 import { contextoParaClaudeCode, quemAprende } from '../../ops/empresa/preferencias.mjs';
 import { mcpDaEntrada } from '../../ops/claude-code/conexoes-mcp.mjs';
 import { idDaEntrada, lerAgentes, REVY, tipoDoAgente } from '../../ops/agente/agentes.mjs';
@@ -342,9 +343,12 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const ajudantes = moduloLigado('subagentes', raiz);
       if (ajudantes) sistema = [sistema, orientacao(provedor ? 'provedor' : 'assinatura')].filter(Boolean).join('\n\n');
       if (aprende) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpMemoria({ raiz, pessoa, agente: agente || REVY }) } };
+      // Módulo `rotinas`: a rotina que o chat propõe nasce rodando no agente desta conversa (a Revy é "revy").
+      const rotina = moduloLigado('rotinas', raiz);
+      if (rotina) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpRotina({ raiz, pessoa, agente: agente || REVY }) } };
       // Os servidores fixos (navegador, prospecção) entram depois e ganham em nome repetido.
       if (Object.keys(m.servidores).length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
-      const sessao = { repoTravado: p.ub, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, aprende, conexoes: Object.keys(m.servidores), aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude') } : null, node: process.execPath, script: HOOK, reposDir };
+      const sessao = { repoTravado: p.ub, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, aprende, rotina, conexoes: Object.keys(m.servidores), aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude') } : null, node: process.execPath, script: HOOK, reposDir };
       const settings = ehProspeccao
         ? configuracaoDoAgenteProspeccao({ ...sessao, pastaDoAgente: pastaProspeccao, raiz, mcp: execProsp !== null })
         : configuracaoDaSessao({ ...sessao, escrita: !leitura });

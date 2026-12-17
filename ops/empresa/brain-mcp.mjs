@@ -532,13 +532,13 @@ const TOOLS = [
   },
 ];
 
-// BRAIN_MCP_SO: o Claude Code do painel enxerga só as tools da prospecção (prospeccao) ou só o `aprender` (aprender). Outro valor, ignora.
+// BRAIN_MCP_SO: o Claude Code do painel enxerga só as tools da prospecção (prospeccao), só o `aprender` (aprender) ou só as rotinas (rotina: propor_cron e crons). Outro valor, ignora.
 const SO = process.env.BRAIN_MCP_SO;
-const SO_PROSPECCAO = SO === "prospeccao", SO_APRENDER = SO === "aprender";
+const SO_PROSPECCAO = SO === "prospeccao", SO_APRENDER = SO === "aprender", SO_ROTINA = SO === "rotina";
 // perguntar_ao_agente só aparece para quem tem agente a quem passar o pedido (a reflexão, quem não tem equipe e o registro ilegível ficam sem ela).
 // Lido a cada tools/list: um agente liberado depois vale sem reiniciar o servidor.
 const temEquipe = () => { try { return agentesDaPessoa(lerPessoas(RAIZ)[PESSOA], lerAgentes(RAIZ)).length > 0; } catch { return false; } };
-const visivel = (t) => (t.name !== "recusou_skill" || moduloLigado("guardarSkill", RAIZ)) && (!["prospeccao_pausar", "prospeccao_retomar"].includes(t.name) || moduloLigado("prospeccao", RAIZ)) && (!SO_PROSPECCAO || t.name.startsWith("prospeccao_")) && (!SO_APRENDER || t.name === "aprender") && (t.name !== "perguntar_ao_agente" || temEquipe());
+const visivel = (t) => (t.name !== "recusou_skill" || moduloLigado("guardarSkill", RAIZ)) && (!["prospeccao_pausar", "prospeccao_retomar"].includes(t.name) || moduloLigado("prospeccao", RAIZ)) && (!SO_PROSPECCAO || t.name.startsWith("prospeccao_")) && (!SO_APRENDER || t.name === "aprender") && (!SO_ROTINA || ["propor_cron", "crons"].includes(t.name)) && (t.name !== "perguntar_ao_agente" || temEquipe());
 
 function enviar(msg) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");

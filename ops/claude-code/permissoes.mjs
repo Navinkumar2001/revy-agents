@@ -54,9 +54,9 @@ function hooksDosAjudantes({ ajudantes, node }) {
 }
 
 // `ajudantes` ({ script, pasta }) ou null: com ele, `Agent` entra no allow e o hook dos ajudantes entra nos dois modos.
-export function configuracaoDaSessao({ repoTravado = false, escrita = false, navegador = false, prospeccao = false, aprende = false, conexoes = [], aprovacao = null, ajudantes = null, node, script, reposDir }) {
+export function configuracaoDaSessao({ repoTravado = false, escrita = false, navegador = false, prospeccao = false, aprende = false, rotina = false, conexoes = [], aprovacao = null, ajudantes = null, node, script, reposDir }) {
   const lista = Array.isArray(conexoes) ? conexoes : [];
-  const extras = [...(navegador ? ["mcp__navegador__*"] : []), ...(prospeccao ? ["mcp__prospeccao__*"] : []), ...(aprende ? ["mcp__memoria__aprender"] : []), ...(ajudantes ? ["Agent"] : []), ...padroesDeConexao(lista)];
+  const extras = [...(navegador ? ["mcp__navegador__*"] : []), ...(prospeccao ? ["mcp__prospeccao__*"] : []), ...(aprende ? ["mcp__memoria__aprender"] : []), ...(rotina ? ["mcp__rotina__propor_cron", "mcp__rotina__crons"] : []), ...(ajudantes ? ["Agent"] : []), ...padroesDeConexao(lista)];
   const hookConexao = hookDeAprovacao({ conexoes: lista, aprovacao, node });
   const aj = hooksDosAjudantes({ ajudantes, node });
   const pre = [...(hookConexao ? [hookConexao] : []), ...(aj.PreToolUse ?? [])];
