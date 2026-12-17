@@ -470,3 +470,18 @@ test('ligado: GET /api/rotinas traz eventos com olhou da fila; POST ligar grava 
   assert.equal(h.status, 409);
   assert.deepEqual(await h.json(), { erro: 'Rotina por evento não tem horário.' });
 });
+
+test('estadoRotinas: rotina no painel grava abertura e entrega com horários diferentes; a mesma conversa é uma execução entregue', (t) => {
+  const log = [
+    { quando: '2026-12-07T12:00:59.000Z', id: 'r1', pessoa: 'ana', conversa: 'c-1', noPainel: true },
+    { quando: '2026-12-07T12:07:03.000Z', id: 'r1', pessoa: 'ana', destino: 'ana', entregue: true, conversa: 'c-1' },
+  ];
+  const r1 = estadoRotinas(ws(t, { log }), { agora: AGORA }).rotinas.find((r) => r.id === 'r1');
+  assert.deepEqual(r1.hoje, [{ quando: '2026-12-07T12:00:00.000Z', estado: 'entregue' }]);
+  assert.deepEqual(r1.ultimas, [{ quando: '2026-12-07T12:00:59.000Z', resultado: 'entregue', texto: 'Mensagem entregue' }]);
+});
+
+test('resultadoDaExecucao: tempo esgotado e conversa que não abriu têm texto próprio', () => {
+  assert.deepEqual(resultadoDaExecucao([{ erro: 'passou do tempo e foi cortada' }]), { resultado: 'falha', texto: 'Falhou: passou do tempo e foi cortada' });
+  assert.deepEqual(resultadoDaExecucao([{ erro: 'conversa da rotina não abriu' }]), { resultado: 'falha', texto: 'Falhou: conversa da rotina não abriu' });
+});

@@ -19,7 +19,7 @@ export const LEITURA_MS = 60_000; // teto de uma leitura de fonte
 export const ORCAMENTO_EVENTOS_MS = 45_000; // teto da consulta de todas as rotinas numa rodada do timer
 export const ORCAMENTO_AGENTE_MS = 90_000; // teto do executor agente por rodada (soma ao dos crons no timer oneshot)
 export const MAX_TENTATIVAS = 3;
-export const TRAVADO_MS = 15 * 60_000; // item agente rodando há mais que isso volta à fila (processo morto)
+export const TRAVADO_MS = 35 * 60_000; // item agente rodando há mais que isso volta à fila (processo morto); acima do teto de 30 min da rotina
 export const ESPERA_ESTEIRA_AVISO_MS = 60 * 60_000;
 export const VALIDADE_ATRASADOS_MS = 24 * 3600_000;
 // O pedido do review vale o mesmo que o registro guarda: um lugar só.

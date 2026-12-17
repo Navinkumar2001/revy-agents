@@ -1005,3 +1005,9 @@ test("timer: reviews-enviar na rápida, reviews-vigia na lenta, só com o módul
   const falhaVigia = await rodada({ raiz: pc, agora: 10, parte: "lenta", ...base, reviewsVigia: async () => { throw new Error("vigia"); } });
   assert.ok(falhaVigia.alertas.some((a) => /reviews-vigia: vigia/.test(a.detalhe)));
 });
+
+test("gateway que corta a rotina por tempo e avisa no stdout vira 'passou do tempo', não falha do gateway", async () => {
+  const { pc } = montar();
+  const executar = () => ({ status: 1, stdout: "Request timed out before a response was generated. Please try again.", stderr: "Error: agent run failed" });
+  await assert.rejects(perguntarAoGateway(pc, { executar })("gustavo", "rotina"), /^Error: passou do tempo: a rotina não terminou em 30 min$/);
+});

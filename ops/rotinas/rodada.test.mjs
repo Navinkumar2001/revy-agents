@@ -357,7 +357,7 @@ test("o passo do timer devolve o item travado, consulta e roda os itens", async 
     enviar: async () => {}, perguntar: async (p, t) => { feitos.push(t); return "ok"; }, rotinas: undefined,
     abrirBanco: undefined, registro: registroEmMemoria(), fila, github: { buscar: async () => [] },
   });
-  const r = await passo(1 + 20 * 60_000);
+  const r = await passo(1 + 40 * 60_000);
   assert.equal(feitos.length, 1);
   assert.equal(r.agente.rodados, 1);
 });
@@ -371,7 +371,7 @@ test("devolverTravados no passo só devolve item de rotina com executor agente",
   await fila.tomar("r1", "a/b#1", 1);
   await fila.tomar("cc", "a/b#2", 1);
   const passo = rotinasEventoDoTimer(raiz, { horario: () => true, enviar: async () => {}, perguntar: async () => "ok", fila, registro: registroEmMemoria(), github: { buscar: async () => [] } });
-  await passo(1 + 20 * 60_000);
+  await passo(1 + 40 * 60_000);
   assert.equal(await fila.tomar("cc", "a/b#2", 9), false); // continua rodando
   assert.equal((await fila.ultimas("r1", 1))[0].item, "a/b#1"); // o do agente voltou e rodou
 });
