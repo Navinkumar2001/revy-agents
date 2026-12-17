@@ -72,6 +72,20 @@ test("timer: abre a conversa com o pedido, o modelo do bloco e o título, e põe
   assert.deepEqual([item.item, item.dados.conversa], [`horario@${T}`, ID]);
 });
 
+test("registrar: rotina da Revy grava conversa sem agente", async (t) => {
+  const r = raiz(t);
+  const chamadas = [];
+  const conversas = { registrar: async (pessoa, entrada, opcoes) => { chamadas.push([pessoa, entrada, opcoes]); return { id: entrada.id }; } };
+  const chat = chatDasRotinas({ raiz: r, conversas, fila: filaEmMemoria() });
+  const revy = { ...CRON, agente: undefined };
+  assert.equal(await chat.registrar(revy, { conversa: ID, texto: "feito", agora: T }), ID);
+  const [pessoa, entrada, { titulo }] = chamadas[0];
+  assert.equal(pessoa, "gustavo");
+  assert.ok(entrada.agente === undefined || entrada.agente === null);
+  assert.equal(titulo, "Rotina: Prospecção da manhã — 17/12");
+  assert.deepEqual(entrada.mensagens, [falaDaRotina(revy, T), { role: "assistant", texto: "feito", quando: T }]);
+});
+
 test("timer: Claude (assinatura) leva a conta do bloco, ou a padrão da prospecção", async (t) => {
   const conversas = conversasFalsas();
   await chatDasRotinas({ raiz: raiz(t, { bloco: { modelo: "claude-code" } }), conversas, fila: filaEmMemoria(), novoId: () => ID }).enfileirar(CRON, { agora: T });

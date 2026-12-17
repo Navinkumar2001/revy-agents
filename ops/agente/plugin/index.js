@@ -138,6 +138,12 @@ export default {
         return /^brain_[a-z0-9-]+__aprender$/.test(String(ev?.toolName ?? "")) ? { block: true, blockReason: "Não consegui identificar o agente desta conversa, então não anotei." } : undefined;
       }
     });
+    // propor_cron: o agente em que a rotina roda (a entrada) vem do contexto, nunca do modelo. Sem o gancho a tool é barrada.
+    api.on("before_tool_call", async (ev, ctx) => {
+      try { return (await modulo("rotinas/dono-da-rotina.mjs")).paramsComEntradaDaRotina(ev ?? {}, ctx ?? {}); } catch {
+        return /^brain_[a-z0-9-]+__propor_cron$/.test(String(ev?.toolName ?? "")) ? { block: true, blockReason: "Não consegui identificar o agente desta conversa, então não criei a rotina." } : undefined;
+      }
+    });
     // propor_skill: a conversa de onde a proposta nasceu vem do contexto, nunca do modelo. Fora de conversa com a pessoa
     // (módulo desligado, rotina, delegação, job, outro canal) vai `conversa: null`, porque params omitidos não apagam os do modelo.
     // Na dúvida sobre rotina o contexto não liga (emDuvida: "ligar" trata como rotina).

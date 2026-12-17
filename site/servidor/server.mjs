@@ -908,7 +908,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             let agentes = {};
             try { agentes = lerAgentes(raiz); } catch { /* registro ilegível: o cartão mostra o id do agente */ }
             // O horário em palavras vai nos dois modos; `personalizado` diz à tela que o cron cru vai na dica.
-            const comHorario = lista.map(p => { if (p.tipo !== 'cron') return p; if (p.gatilho) return {...p,evento:linhasDoEvento(p,agentes),executorTipo:executorDe(p).tipo}; const quandoTexto = descreverHorario(p.horario); return {...p,quandoTexto,...(quandoTexto === HORARIO_PERSONALIZADO && {personalizado:true})}; });
+            const comHorario = lista.map(p => { if (p.tipo !== 'cron') return p; if (p.gatilho) return {...p,evento:linhasDoEvento(p,agentes),executorTipo:executorDe(p).tipo}; const quandoTexto = descreverHorario(p.horario); return {...p,quandoTexto,...(p.agente && p.agente !== 'revy' && {agenteNome:agentes[p.agente]?.nome ?? p.agente}),...(quandoTexto === HORARIO_PERSONALIZADO && {personalizado:true})}; });
             if (!filaMultipessoa(raiz)) return json(200,{pendentes:comHorario});
             return json(200,{pendentes:comHorario,multipessoa:true});
           }

@@ -71,6 +71,17 @@ test('/api/fila: rotina por evento de agente nomeado mostra o nome, não o id', 
   assert.deepEqual(p.evento.find(([r]) => r === 'Quem faz'), ['Quem faz', 'o agente Notícias']);
   assert.equal(p.executorTipo, 'agente');
 });
+test('/api/fila: rotina por horário de agente nomeado manda agenteNome; sem agente ou da Revy, não', async (t) => {
+  const { g, raiz } = await subir(t, { pessoas: ['gustavo'], modulos: {} });
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { prospeccao: { nome: 'Prospecção', personagem: 'revy', contas: [] } } }));
+  await proporCron(raiz, { pessoa: 'gustavo', agente: 'prospeccao', horario: '0 8 * * *', pedido: 'prospectar', agora: AGORA });
+  await proporCron(raiz, { pessoa: 'gustavo', horario: '0 9 * * *', pedido: 'resumo da Revy', agora: AGORA });
+  await proporCron(raiz, { pessoa: 'gustavo', agente: 'revy', horario: '0 10 * * *', pedido: 'lembrete da Revy', agora: AGORA });
+  const pend = (await (await g.get('/api/fila')).json()).pendentes.filter((x) => x.tipo === 'cron');
+  assert.equal(pend.find((x) => x.pedido === 'prospectar').agenteNome, 'Prospecção');
+  assert.equal('agenteNome' in pend.find((x) => x.pedido === 'resumo da Revy'), false);
+  assert.equal('agenteNome' in pend.find((x) => x.pedido === 'lembrete da Revy'), false);
+});
 test('módulo ligado, uma pessoa: igual a desligado', async (t) => {
   const { g } = await subir(t, { pessoas: ['gustavo'], modulos: { fila: true } });
   const html = await (await g.get('/')).text();

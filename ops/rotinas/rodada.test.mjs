@@ -258,6 +258,30 @@ test("resposta vai para enviaPara (ou a pessoa) e NADA A ENVIAR não entrega", a
   assert.deepEqual(env2, ["ana"]);
 });
 
+test("rodarItensDoAgente com chat: cada item vira conversa com a sessão da execução e o link vai na entrega", async () => {
+  const { raiz, fila } = await comItens([cron({ agente: "financas" }), cron({ id: "r2" })], { r1: [item(1)], r2: [item(2)] });
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { financas: { nome: "Financas", personagem: "financas", faz: "", instrucoes: "", modelo: "openclaw", contas: [] } } }));
+  const sessoes = [], regs = [];
+  const chat = { async registrar(c, { conversa, texto }) { regs.push({ id: c.id, agente: c.agente, conversa, texto }); return `conv-${c.id}`; } };
+  const perguntar = async (p, t, sessao) => { sessoes.push(sessao); return "feito"; };
+  await rodarItensDoAgente({ raiz, ...base, fila, perguntar, enviar: async () => {}, chat });
+  assert.equal(regs.length, 2);
+  assert.deepEqual(regs.map((x) => [x.id, x.agente, x.conversa, x.texto]), [["r1", "financas", sessoes[0], "feito"], ["r2", undefined, sessoes[1], "feito"]]);
+  const avisos = readFileSync(join(raiz, "estado", "avisos.json"), "utf8");
+  assert.ok(avisos.includes("/conversa?abrir=conv-r1") && avisos.includes("/conversa?abrir=conv-r2"));
+});
+
+test("rodarItensDoAgente com chat que falha: entrega segue; sem chat roda como antes", async () => {
+  const a = await comItens([cron()], { r1: [item(1)] });
+  const env = [];
+  const r = await rodarItensDoAgente({ raiz: a.raiz, ...base, fila: a.fila, perguntar: async () => "oi", enviar: async (d) => env.push(d), chat: { registrar: async () => { throw new Error("banco"); } } });
+  assert.equal(r.rodados, 1);
+  assert.deepEqual(env, ["ana"]);
+  const b = await comItens([cron()], { r1: [item(1)] });
+  const r2 = await rodarItensDoAgente({ raiz: b.raiz, ...base, fila: b.fila, perguntar: async () => "oi", enviar: async () => {} });
+  assert.equal(r2.rodados, 1);
+});
+
 test("orçamento gasto: o resto fica na fila", async () => {
   const { raiz, fila } = await comItens([cron()], { r1: [item(1), item(2)] });
   let t = 0;

@@ -138,6 +138,8 @@ function corpo(p, multi) {
   } else if (tipo === 'cron') {
     const fatos = el('dl', undefined, 'fila-fatos');
     if (p.nome) fatos.append(fato('Nome', p.nome));
+    // Rotina de um agente específico (a da Revy não manda o campo).
+    if (p.agenteNome) fatos.append(fato('Agente', p.agenteNome));
     // `quandoTexto` vem do servidor ("Todo dia, às 09:25"); o cron cru só se faltar, ou na dica do horário personalizado.
     // Rotina por evento: o servidor manda Dispara, Quem faz, Entrega e Pode no lugar do horário (que ela não tem).
     const quando = Array.isArray(p.evento) ? p.evento.map(([rotulo, texto]) => fato(rotulo, texto)) : [fato('Horário', p.quandoTexto || p.horario)];

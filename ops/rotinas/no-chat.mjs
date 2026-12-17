@@ -1,4 +1,4 @@
-// Rotina de horário de um agente do dono vira conversa nova no histórico dele no painel: o pedido da rotina como primeira
+// Rotina de horário vira conversa nova no histórico do agente dela no painel (a da Revy, sem agente, no da Revy): o pedido da rotina como primeira
 // mensagem (marcada `rotina`, nunca como se o dono tivesse escrito) e a resposta inteira do agente. O dono abre e continua.
 //
 // Dois caminhos, conforme o agente roda:
@@ -8,7 +8,7 @@
 //   conversa com o pedido e põe um item na fila das rotinas (rotina_itens, item `horario@<ms>`); o painel, que tem o
 //   Claude Code, roda o pedido nessa conversa (claudeCode.enviar, como uma mensagem do chat) e grava a resposta. A sessão
 //   do Claude Code é a da conversa, então ela continua de onde a rotina parou.
-// A Revy fica como sempre: a rotina dela não abre conversa.
+// A Revy segue o caminho do gateway: sem `agente` na rotina, a conversa grava sem agente e abre na Revy.
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -73,7 +73,7 @@ export function chatDasRotinas({ raiz, conversas, fila, novoId = randomUUID }) {
       await fila.registrar(c.id, [{ id: `horario@${agora}`, conversa, agendada: agora }], { estado: "fila", agora });
       return conversa;
     },
-    /** Agente do gateway: grava a conversa (id = sessão da execução) com o pedido e a resposta. Devolve o id, ou null. */
+    /** Agente do gateway (ou a Revy, sem agente): grava a conversa (id = sessão da execução) com o pedido e a resposta. Devolve o id, ou null. */
     async registrar(c, { conversa, texto, agora }) {
       const r = await conversas.registrar(c.pessoa, { id: conversa, agente: c.agente, mensagens: [falaDaRotina(c, agora), { role: "assistant", texto: String(texto ?? ""), quando: agora }] }, { titulo: tituloDaRotina(c, agora) });
       return r?.id ?? null;

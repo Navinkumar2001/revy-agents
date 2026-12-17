@@ -265,3 +265,16 @@ test('configuracaoDoAgenteProspeccao: caminho do Windows vira //c/..., e o AGENT
   assert.ok(deny.includes('Read(//c/Users/ana/ws/config/**)'));
   assert.ok(![...allow, ...deny].some((r) => /\(\w:/.test(r)), 'nenhuma regra com letra de unidade solta');
 });
+
+test('rotina: as duas tools do MCP rotina entram no allow só com a opção', () => {
+  const base = { node: 'node', script: 'h.mjs', reposDir: '/srv/repos' };
+  const duas = ['mcp__rotina__propor_cron', 'mcp__rotina__crons'];
+  for (const escrita of [false, true]) {
+    const com = configuracaoDaSessao({ ...base, escrita, rotina: true }).permissions.allow;
+    for (const t of duas) assert.ok(com.includes(t), t);
+    const sem = configuracaoDaSessao({ ...base, escrita }).permissions.allow;
+    for (const t of duas) assert.ok(!sem.includes(t), t);
+  }
+  const p = configuracaoDoAgenteProspeccao({ ...base, pastaDoAgente: '/srv/ws/privado/gustavo/agentes/p', raiz: '/srv/ws', rotina: true }).permissions.allow;
+  for (const t of duas) assert.ok(p.includes(t), t);
+});

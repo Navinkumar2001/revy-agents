@@ -341,8 +341,9 @@ export async function entregarResposta({ raiz, c, texto, enviar, registrar, falh
 // começa. Os que não começaram ficam no estado (`adiados`, por id) e abrem a fila da rodada seguinte.
 // `rotinas` (opcional, ops/aprovacao/rotinas.mjs): `marcar(sessao, c)` antes de chamar o gateway, para o gancho saber
 // que a sessão é desta rotina, e `encerrar(sessao, c)` depois, que cuida do que foi pulado.
-// `chat` (opcional, chatDasRotinas de ops/rotinas/no-chat.mjs): rotina de agente do dono vira conversa nova no painel. A de
-// agente que só roda no Claude Code (Prospecção) não passa pelo gateway: vai para a fila do painel, que a roda na conversa.
+// `chat` (opcional, chatDasRotinas de ops/rotinas/no-chat.mjs): toda rotina de horário vira conversa nova no painel (a da Revy
+// também). A de agente que só roda no Claude Code (Prospecção) não passa pelo gateway: vai para a fila do painel, que a roda
+// na conversa.
 export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar, cadastrada, orcamentoMs = ORCAMENTO_PADRAO_MS, relogio = Date.now, rotinas, chat }) {
   const estado = arquivoDeEstado(raiz);
   let anterior;
@@ -434,10 +435,11 @@ export async function rodarDevidos({ raiz, agora = Date.now(), perguntar, enviar
       await rotinas?.marcar(sessao, c);
       let texto = String(await perguntar(c.pessoa, PREAMBULO + nota + c.pedido, sessao, agente));
       if (eLembrete(c.pedido) && (!texto.trim() || eNada(texto))) texto = c.pedido.trim();
-      // Agente do dono (não a Revy): a execução vira conversa no painel, com a sessão dela. Falhar aqui não segura a entrega.
+      // Toda execução vira conversa no painel, com a sessão dela: no agente da rotina, ou na Revy (sem agente, ou agente
+      // apagado). Falhar aqui não segura a entrega.
       let conversa = null;
-      if (chat && agente !== REVY && !perdido) {
-        try { conversa = await chat.registrar(c, { conversa: sessao, texto, agora }); } catch { conversa = null; }
+      if (chat) {
+        try { conversa = await chat.registrar(perdido ? { ...c, agente: undefined } : c, { conversa: sessao, texto, agora }); } catch { conversa = null; }
       }
       const { entregas } = await entregarResposta({ raiz, c, texto, enviar, registrar, falhas, anotar, agora, conversa });
       rodados.push({ id: c.id, pessoa: c.pessoa, entregues: entregas });

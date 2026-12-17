@@ -18,6 +18,7 @@ import { pathToFileURL } from "node:url";
 import { EXT_PROJETO, MAX_REFERENCIA, adicionarArquivo, filtrarLinks, lerProjeto, podeVer } from "./projetos.mjs";
 import { exigirSemTelefone, lerCrons, validarAgenteDaRotina, validarHorario } from "../aprovacao/crons.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
+import { lerAgentes, tipoDoAgente } from "../agente/agentes.mjs";
 import { moduloLigado } from "../comum/cliente.mjs";
 import { descreverEntrega, descreverExecutor, descreverGatilho, executorDe, validarEntrega, validarExecutor, validarGatilho } from "../rotinas/evento.mjs";
 import { acharSegredos, sync } from "./git-sync.mjs";
@@ -543,6 +544,8 @@ export async function proporCron(raiz, opcoes = {}) {
   if (temHorario && temGatilho) throw new Error("a rotina não pode ter horário e gatilho juntos");
   if (!temGatilho && (temExecutor || temEntrega)) throw new Error("executor e entrega só valem para rotina por evento (com gatilho)");
   const doAgente = validarAgenteDaRotina(raiz, agente, pessoa);
+  // A entrada do agente de Prospecção no gateway não tem tools: a rotina por evento dele não teria como rodar.
+  if (temGatilho && doAgente && tipoDoAgente(lerAgentes(raiz)[doAgente]) === "prospeccao") throw new Error("rotina por evento não roda no agente de Prospecção: peça na conversa da Revy");
   // Gatilho, executor e entrega passam pelos validadores do módulo; um campo inválido recusa a proposta inteira.
   const doEvento = temGatilho
     ? (() => {
@@ -891,7 +894,7 @@ function aplicarCron(raiz, proposta, { por, agora, direto = false }) {
   if (!temGatilho && (temExecutor || temEntrega)) throw new Error("executor e entrega só valem para rotina por evento (com gatilho)");
   if (temGatilho && !moduloLigado("rotinasEvento", raiz)) throw new Error("rotina por evento não está ligada nesta instalação");
   // O agente pode ter sido apagado entre a proposta e o "sim": falha clara, segue pendente.
-  // Proposta que muda uma rotina sem dizer o agente (propor_cron não manda): a rotina segue no agente em que estava.
+  // Proposta que muda uma rotina sem agente na proposta: a rotina segue no agente em que estava. O propor_cron manda o agente tirado do contexto (hook/env), nunca do modelo.
   const antiga = proposta.muda ? lista.findIndex((c) => c.id === proposta.muda && c.pessoa === pessoa) : -1;
   const agente = validarAgenteDaRotina(raiz, proposta.agente ?? (antiga >= 0 ? lista[antiga].agente : undefined), pessoa);
   // Escrita direta do dono não tem o clique que aprovava as ações com efeito junto: a rotina nasce sem nenhuma

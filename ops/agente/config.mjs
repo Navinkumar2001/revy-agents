@@ -111,15 +111,18 @@ function regrasDeConexao({ p, a, r, eDono, liberadas = [], externas, composio, n
 const regrasDeAjudante = (ligado) => (ligado ? { allow: TOOLS_DE_AJUDANTE, deny: ["sessions_yield"] } : { allow: [], deny: [...TOOLS_DE_AJUDANTE, "sessions_yield"] });
 
 // Entrada do agente: workspace próprio, sem shell, só com as conexões que regrasDeConexao deu a ela (`conexao`).
-function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende, ajudante, tipo }) {
+function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende, ajudante, tipo, eDono }) {
   const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`, ...conexao.allow, ...ajudante.allow];
   const deny = ["exec", "process", "code_execution", "browser", ...conexao.deny, ...ajudante.deny];
   deny.push(...nomes.filter((n) => n !== p).map((n) => `brain_${n}__*`));
-  // O brain MCP é o da dona: o agente lê, anota e propõe, mas não cria rotina (rodaria na Revy, com shell), não delega a outro agente, não aciona a
+  // O brain MCP é o da dona: o agente lê, anota e propõe. Propor rotina pode (só o do dono, ver `eDono`): o gancho do plugin põe o agente da conversa em `entrada`
+  // (rotinas/dono-da-rotina.mjs) e a rotina roda nele, não na Revy (que tem shell). Não delega a outro agente, não aciona a
   // prospecção nem roda script, que têm efeito fora sem "sim".
-  deny.push(`brain_${p}__propor_cron`, `brain_${p}__prospeccao_*`, `brain_${p}__rodar`, `brain_${p}__perguntar_ao_agente`);
+  deny.push(`brain_${p}__prospeccao_*`, `brain_${p}__rodar`, `brain_${p}__perguntar_ao_agente`);
   deny.push(...doWorkspace.map(([nome]) => `${nome}__*`));
   if (!aprende) deny.push(`brain_${p}__aprender`);
+  // A rotina que o agente propõe roda nele só quando quem propõe é o dono; a de colaborador não tem como rodar.
+  if (!eDono) deny.push(`brain_${p}__propor_cron`);
   // Agente de prospecção não trabalha pelo OpenClaw: a entrada do Telegram só manda falar pelo painel (nota-do-canal.mjs), sem nenhuma tool.
   if (tipo === "prospeccao") return { workspace: `\${BRAIN_WORKSPACE}/privado/${p}/agentes/${a}`, tools: { allow: [], deny: [...allow, ...deny], fs: { workspaceOnly: true }, codeMode: false } };
   return { workspace: `\${BRAIN_WORKSPACE}/privado/${p}/agentes/${a}`, tools: { allow, deny, fs: { workspaceOnly: true }, codeMode: false } };
@@ -319,7 +322,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
 
   for (const { p, a } of agentesDasPessoas) {
     const conexao = regrasDeConexao({ p, a, r: conexoes[idDaEntrada(p, a)], eDono: pessoas[p].dono === true, timesheetAcoes: pessoas[p].timesheetAcoes === true, ...comuns });
-    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende: aprendeLigado(registroAgentes[a]), ajudante, tipo: tipoDoAgente(registroAgentes[a]) });
+    entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende: aprendeLigado(registroAgentes[a]), ajudante, tipo: tipoDoAgente(registroAgentes[a]), eDono: pessoas[p].dono === true });
   }
 
   // A reflexão noturna e a promoção mensal rodam num perfil só delas (ops/empresa/aprendizado.mjs): lê a

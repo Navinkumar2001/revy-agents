@@ -31,6 +31,7 @@ import { criarProspeccao } from "../conexoes/prospeccao.mjs";
 import { pausarAgente } from "../prospeccao/pausa.mjs";
 import { chamarServico, pastaDoServico } from "../prospeccao/servico-comum.mjs";
 import { delegar } from "../agente/delegacao.mjs";
+import { agenteDaProposta } from "../rotinas/dono-da-rotina.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { ajustarArgumentos } from "./argumentos.mjs";
 
@@ -417,7 +418,7 @@ const TOOLS = [
     },
     rodar: async (a) => {
       const evento = [a.gatilho, a.executor, a.entrega].some((v) => v !== undefined && v !== null);
-      return escrever(() => proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, gatilho: a.gatilho, executor: a.executor, entrega: a.entrega, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes, id: a.id }), {
+      return escrever(() => proporCron(RAIZ, { pessoa: PESSOA, horario: a.horario, gatilho: a.gatilho, executor: a.executor, entrega: a.entrega, pedido: a.pedido, enviaPara: a.enviaPara, nome: a.nome, projeto: a.projeto, acoes: a.acoes, id: a.id, agente: agenteDaProposta({ pessoa: PESSOA, env: process.env, entrada: a.entrada }) }), {
         gravado: (p) => `Rotina ${p.id} agendada (${p.horario}).${p.acoes?.length ? ` As ações com efeito (${p.acoes.join(", ")}) não ficaram liberadas: na primeira vez que a rotina tentar uma, o dono recebe a pergunta e só roda com o sim dele.` : ""}`,
         enviado: (p) => (p.gatilho
           ? `Proposta ${p.id} enviada para aprovação no painel. Nada foi agendado ainda. Depois do sim, em até 1 min eu leio a fonte; se já houver itens esperando, pergunto no Telegram se rodo neles também.`
@@ -531,13 +532,13 @@ const TOOLS = [
   },
 ];
 
-// BRAIN_MCP_SO: o Claude Code do painel enxerga só as tools da prospecção (prospeccao) ou só o `aprender` (aprender). Outro valor, ignora.
+// BRAIN_MCP_SO: o Claude Code do painel enxerga só as tools da prospecção (prospeccao), só o `aprender` (aprender) ou só as rotinas (rotina: propor_cron e crons). Outro valor, ignora.
 const SO = process.env.BRAIN_MCP_SO;
-const SO_PROSPECCAO = SO === "prospeccao", SO_APRENDER = SO === "aprender";
+const SO_PROSPECCAO = SO === "prospeccao", SO_APRENDER = SO === "aprender", SO_ROTINA = SO === "rotina";
 // perguntar_ao_agente só aparece para quem tem agente a quem passar o pedido (a reflexão, quem não tem equipe e o registro ilegível ficam sem ela).
 // Lido a cada tools/list: um agente liberado depois vale sem reiniciar o servidor.
 const temEquipe = () => { try { return agentesDaPessoa(lerPessoas(RAIZ)[PESSOA], lerAgentes(RAIZ)).length > 0; } catch { return false; } };
-const visivel = (t) => (t.name !== "recusou_skill" || moduloLigado("guardarSkill", RAIZ)) && (!["prospeccao_pausar", "prospeccao_retomar"].includes(t.name) || moduloLigado("prospeccao", RAIZ)) && (!SO_PROSPECCAO || t.name.startsWith("prospeccao_")) && (!SO_APRENDER || t.name === "aprender") && (t.name !== "perguntar_ao_agente" || temEquipe());
+const visivel = (t) => (t.name !== "recusou_skill" || moduloLigado("guardarSkill", RAIZ)) && (!["prospeccao_pausar", "prospeccao_retomar"].includes(t.name) || moduloLigado("prospeccao", RAIZ)) && (!SO_PROSPECCAO || t.name.startsWith("prospeccao_")) && (!SO_APRENDER || t.name === "aprender") && (!SO_ROTINA || ["propor_cron", "crons"].includes(t.name)) && (t.name !== "perguntar_ao_agente" || temEquipe());
 
 function enviar(msg) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
