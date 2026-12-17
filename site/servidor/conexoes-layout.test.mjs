@@ -197,6 +197,13 @@ test('sem Composio: só o cartão "Ligue a Composio"; lista e catálogo escondid
     assert.equal(await p.locator('#tela').isVisible(), false, 'lista e catálogo escondidos');
     assert.ok(!(await p.locator('body').innerText()).includes('COMPOSIO_MCP'));
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sem rolagem lateral');
+    // O WhatsApp fica ao lado do cartão da Composio na largura toda; no celular, embaixo.
+    await p.locator('.passo .wpp-secao .wpp').waitFor();
+    const [c, w] = await p.evaluate(() => ['.passo-composio', '.passo .wpp'].map(s => document.querySelector(s).getBoundingClientRect().toJSON()));
+    if (largura === 1440) {
+      assert.ok(Math.abs(c.top - w.top) < 1 && w.left > c.right, 'lado a lado');
+      assert.ok(largura - w.right <= 41, 'esticado até a borda');
+    } else assert.ok(w.top >= c.bottom, 'no celular, um embaixo do outro');
     await foto(p, `composio-passo-vazio-${largura}`);
     assert.deepEqual(p.erros, []);
   }

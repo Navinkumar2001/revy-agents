@@ -7,11 +7,14 @@
 .conexoes-vazio{color:var(--muted);font-size:15px;padding:14px 0}
 @media(max-width:700px){.bloco{padding:8px 14px 14px}}
 
-/* Primeiro passo (composio-passo.mjs): sem Composio ligada a página é só este cartão, na largura de leitura. */
+/* Primeiro passo (composio-passo.mjs): sem Composio ligada, o cartão dela e o do WhatsApp lado a lado na largura toda;
+   o título do WhatsApp fica só para leitor de tela, porque o cartão já diz "Seu WhatsApp" e os dois começam na mesma linha. */
 .passo[hidden]{display:none}
-.passo{max-width:560px}
-.passo>h1{margin:0 0 22px}
-.passo-aviso{max-width:560px;margin:0 0 16px;font-size:14px;line-height:1.5;color:var(--amber)}
+.passo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;align-items:start}
+.passo>h1{grid-column:1/-1;margin:0 0 22px}
+.passo .wpp-secao>h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:1000px){.passo{grid-template-columns:minmax(0,1fr);gap:32px}}
+.passo-aviso{margin:0 0 16px;font-size:14px;line-height:1.5;color:var(--amber)}
 .passo-composio{padding:24px 26px 26px}
 .passo-composio .passo-intro{margin-top:6px;font-size:14px;line-height:1.6;color:var(--muted)}
 .passo-lista{list-style:none;counter-reset:passo;display:grid;gap:12px;margin:20px 0 22px;padding:0}
@@ -39,7 +42,6 @@
 /* No diálogo o título é o do diálogo, e o cartão perde o vidro: o diálogo já é a moldura. */
 .zap-dialogo .wpp-secao>h2{display:none}
 .zap-dialogo .wpp{margin-top:10px;padding:0;border:0;background:none;box-shadow:none;backdrop-filter:none}
-.passo+.wpp-secao{max-width:560px}
 .wpp{display:grid;gap:14px;padding:18px 18px 20px}
 .wpp-topo{display:flex;align-items:center;gap:14px}
 .casa .wpp-chip{flex:none;display:grid;place-items:center;background:var(--poco);border:1px solid var(--line);color:var(--ink)}

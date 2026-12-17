@@ -176,8 +176,8 @@ function mostrarPasso(sim) {
   }
   if (!sim) passo.replaceChildren();
   passo.hidden = !sim; duas.hidden = sim;
-  // O WhatsApp não depende da Composio: sem ela, vem logo abaixo do primeiro passo; com ela, mora no diálogo.
-  if (sim) { if (zapDialogo.open) zapDialogo.close(); passo.after(whatsapp.elemento); } else zapDialogo.append(whatsapp.elemento);
+  // O WhatsApp não depende da Composio: sem ela, fica ao lado do primeiro passo; com ela, mora no diálogo.
+  if (sim) { if (zapDialogo.open) zapDialogo.close(); passo.append(whatsapp.elemento); } else zapDialogo.append(whatsapp.elemento);
 }
 // Releitura em segundo plano não redesenha o catálogo com o foco dentro dele (o botão sumiria debaixo do teclado).
 const redesenhar = () => { if (!caixa.contains(document.activeElement)) desenharCatalogo(); };
