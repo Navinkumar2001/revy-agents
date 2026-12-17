@@ -1,6 +1,8 @@
 import { lerTabela, extrairMedia, nomeNoPainel, partesDaFonte } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
 import { PILULA, anoteiDoTurno, estadoDoCartao, fontesDoResumo, fraseAoVivo, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
+import { montarTrace, rotuloDaMemoria, traceParaGravar, traceValido } from './trace.mjs';
+import { abrirTrace } from './trace-janela.mjs';
 import { DIAS, horarioCron, slugDeSkill, tipoDeCriacao } from './criar.mjs';
 import { arquivar, escolhasDoAndamento, escolhasGuardadas } from './historico.mjs';
 import { caiuNoCaminho, semJson } from './resposta.mjs';
@@ -1129,14 +1131,16 @@ async function apresentar() {
 }
 // Passos e pensamento do turno (ops/agente/passos.mjs): ao vivo na mensagem pendente, recolhidos na final.
 function passosValidos(m) {
-  const passos = Array.isArray(m.passos) ? m.passos.filter(p => p && (typeof p.rotulo === 'string' || (typeof p.texto === 'string' && p.texto))).slice(0, 200).map(p => typeof p.texto === 'string' && p.texto ? { texto: p.texto.slice(0, 8000), ok: true } : passoParaGravar(p)) : []; // a saída fica só na tela, não vai pro banco; só a resposta de outro agente é guardada
+  const passos = Array.isArray(m.passos) ? m.passos.filter(p => p && (typeof p.rotulo === 'string' || (typeof p.texto === 'string' && p.texto))).slice(0, 200).map(p => typeof p.texto === 'string' && p.texto ? { texto: p.texto.slice(0, 8000), ok: true } : passoParaGravar(p, m.t0)) : []; // a saída fica só na tela, não vai pro banco; só a resposta de outro agente é guardada
   const pensamento = typeof m.pensamento === 'string' ? m.pensamento.slice(0, 8000) : '';
   const aprovacoes = Array.isArray(m.aprovacoes) ? m.aprovacoes.map(aprovacaoValida).filter(Boolean).slice(-10) : [];
   const prints = Array.isArray(m.prints) ? m.prints.filter(n => typeof n === 'string' && PRINT.test(n)).slice(-MAX_PRINTS) : [];
   // Duração do turno e se ele foi parado, para o cartão. Histórico de antes de 2 dez só tem o texto do Parar.
   const duracaoDoTurno = Number.isFinite(m.duracao) && m.duracao >= 0 ? Math.round(m.duracao) : null;
   const parado = paradoDe(m);
-  return { ...(passos.length && { passos }), ...(pensamento && { pensamento }), ...(aprovacoes.length && { aprovacoes }), ...(prints.length && { prints }), ...(duracaoDoTurno != null && { duracao: duracaoDoTurno }), ...(parado && { parado: true }) };
+  // Trace: as chamadas ao modelo e o resumo do motor (trace.mjs); o `ini` de cada passo vai no próprio passo.
+  const trace = traceValido(m.trace);
+  return { ...(passos.length && { passos }), ...(trace && { trace }), ...(pensamento && { pensamento }), ...(aprovacoes.length && { aprovacoes }), ...(prints.length && { prints }), ...(duracaoDoTurno != null && { duracao: duracaoDoTurno }), ...(parado && { parado: true }) };
 }
 // Cartão de aprovação (ops/aprovacao/aprovacao.mjs), abaixo da fala do agente. Pendente pulsa e conta o tempo;
 // Aceitar/Recusar decidem no painel e mandam a mensagem visível para o agente retomar.
@@ -1375,9 +1379,34 @@ function atualizarCartao(card, t) {
 }
 function anexarPassos(div, m) {
   const card = cartaoDoTurno({ passos: m.passos, pensamento: m.pensamento, prints: m.prints, aprovacoes: m.aprovacoes, fim: true, parado: m.parado === true, duracao: m.duracao });
-  if (card) div.querySelector('.cv-corpo').prepend(card);
-  // A linha discreta do "Aprende com você": sai do passo da ferramenta, e continua lá depois de recarregar.
-  for (const t of anoteiDoTurno(m)) div.querySelector('.cv-corpo').append(elemento('p', `Anotei: ${t}`, 'cv-anotei'));
+  if (card) { div.querySelector('.cv-corpo').prepend(card); botaoDoTrace(card, m); }
+  // "Aprende com você": a pílula recolhida "Memória: N salvas" sai do passo da ferramenta e continua lá depois de recarregar.
+  const fatos = anoteiDoTurno(m);
+  if (fatos.length) div.querySelector('.cv-corpo').append(pilulaDaMemoria(fatos));
+}
+// Trace (trace.mjs, trace-janela.mjs): o botão entra no cartão de uma resposta que já acabou e tem ferramenta com tempo.
+const ICONE_TRACE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h6M5 8h8.5M3.5 12h5"/></svg>';
+function botaoDoTrace(card, m) {
+  const t = montarTrace(m);
+  if (!t) return;
+  const b = elemento('button', undefined, 'cv-cartao-trace'); b.type = 'button';
+  b.innerHTML = `${ICONE_TRACE}<span>Trace</span>`; b.setAttribute('aria-label', 'Abrir o Trace desta resposta');
+  b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); abrirTrace(t, { agente: agenteFixo?.nome ?? 'Revy', volta: b }); });
+  card.querySelector('.cv-cartao-tempo').after(b);
+}
+const ICONE_MEMORIA = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5h7v11L8 11l-3.5 2.5Z"/></svg>';
+const SETA_MEMORIA = '<svg class="cv-memoria-seta" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.2 3.5 3.5 3.5-3.5"/></svg>';
+function pilulaDaMemoria(fatos) {
+  const d = elemento('details', undefined, 'cv-memoria'), s = elemento('summary');
+  s.innerHTML = `${ICONE_MEMORIA}<span></span>${SETA_MEMORIA}`; s.querySelector('span').textContent = rotuloDaMemoria(fatos.length);
+  const lista = elemento('ul');
+  for (const f of fatos) {
+    const li = elemento('li'); li.innerHTML = ICONE_MEMORIA;
+    li.append(elemento('span', 'Salvo', 'cv-memoria-salvo'), elemento('span', f, 'cv-memoria-fato'));
+    lista.append(li);
+  }
+  d.append(s, lista);
+  return d;
 }
 // Pergunta ao painel, a cada 0,7 s, o que o plugin do gateway anotou deste turno. Falha de rede não derruba o turno.
 // `retomar`: turno que já estava rodando quando a página abriu (F5, outra aba): lê desde o começo dele, não do fim.
@@ -2476,7 +2505,7 @@ async function enviar(evento, daFila) {
 // Resposta (ou o "parado" do botão Parar) entra na conversa com os passos que andaram.
 async function concluir(id, r, { passos, pendente, guardados }) {
   for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa);
-  const e = await passos.parar(), extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida })), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(pendente.dataset.desde), parado: r.parado === true });
+  const e = await passos.parar(), extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(pendente.dataset.desde), parado: r.parado === true });
   pendente.remove();
   const custo = Number.isFinite(r.custo) ? { custo: r.custo, modelo: r.modelo ?? undefined } : {};
   const mensagem = { role: 'assistant', texto: r.mensagem, ...extra, ...custo, ...usoValido(r) };
@@ -2484,7 +2513,7 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   if (conversa !== id) { emCurso.delete(id); anexarFora(id, mensagem); pintarGasto(); if (pedindo) chamarAtencao(pedindo); return; }
   fecharCriacao();
   const fala = desenhar('assistant', r.mensagem, false, null, [], custo.custo != null ? { valor: custo.custo, modelo: custo.modelo } : null);
-  anexarPassos(fala, { ...extra, texto: r.mensagem });
+  anexarPassos(fala, { ...extra, ...custo, texto: r.mensagem });
   // Teto do Claude batido (ou banco fora): o servidor respondeu com o padrão; o seletor acompanha e avisa.
   if (r.aviso) { usarModelo(r.escolha?.modelo, r.escolha?.esforco); erroDoChat(r.aviso); }
   atuais.push(mensagem);
@@ -2739,7 +2768,7 @@ async function terminarRemoto(id, t, falha) {
   const respondeu = salva && salva.mensagens.at(-1)?.role === 'assistant' && salva.mensagens.length > (local?.mensagens.length ?? 1) - 1;
   if (respondeu) {
     // Os passos vistos ao vivo vão junto da fala, como no envio normal.
-    const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida })), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(t.pendente.dataset.desde) });
+    const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(t.pendente.dataset.desde) });
     const mensagens = [...salva.mensagens.slice(0, -1), { ...salva.mensagens.at(-1), ...extra }];
     const entrada = { ...salva, mensagens };
     hist.itens = hist.itens.some(x => x.id === id) ? hist.itens.map(x => x.id === id ? entrada : x) : [entrada, ...hist.itens];
