@@ -122,7 +122,7 @@
 
 /* ---- Catálogo ---- */
 .catalogo{margin-top:64px}
-.catalogo-topo{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.catalogo-topo{display:flex;align-items:center;gap:12px}
 .catalogo-topo h2{margin-right:20px}
 .catalogo-busca{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);transition:border-color .2s}
 .catalogo-busca:hover{border-color:var(--line-forte)}
@@ -137,17 +137,20 @@
 .catalogo-aviso{margin:4px 0 0;font-size:14px;line-height:1.5;color:var(--muted)}
 .catalogo-aviso:empty{display:none}
 
-.catalogo-lista{display:grid;gap:44px;margin-top:32px}
+.catalogo-lista{display:grid;gap:36px;margin-top:24px}
 .catalogo-lista[aria-busy=true]>:not(.osso-tela),.catalogo-lista:not([aria-busy=true])>.osso-tela{display:none!important}
 .catalogo-osso .catalogo-grade{margin-top:18px}
 .catalogo-osso .osso-linha{padding:12px}
-.categoria-topo{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-.categoria-topo h3{margin:0;font-size:17px;font-weight:650;letter-spacing:-.025em}
-.ver-todos{display:inline-flex;align-items:center;gap:2px;min-height:36px;margin-right:-6px;padding:0 4px 0 10px;border:0;border-radius:8px;background:none;color:var(--muted);font:650 14px Manrope,system-ui,sans-serif;cursor:pointer}
-.ver-todos:hover{color:var(--ink)}
-.ver-todos svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s var(--mola,ease)}
-.ver-todos[aria-expanded=true] svg{transform:rotate(90deg)}
-.catalogo-grade{list-style:none;margin:10px -12px 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 28px}
+.categoria h3{margin:0 0 10px;font-size:17px;font-weight:650;letter-spacing:-.025em}
+/* Pílulas de categoria: uma fileira que rola de lado, sem barra; a escolhida fica cheia. */
+.catalogo-pilulas{display:flex;gap:8px;margin:16px -4px 0;padding:4px;overflow-x:auto;scrollbar-width:none;scroll-padding-inline:4px}
+.catalogo-pilulas::-webkit-scrollbar{display:none}
+/* A fileira que passa da largura esmaece na borda direita: diz que há mais pílulas ao rolar. */
+.catalogo-pilulas.transborda{mask-image:linear-gradient(90deg,#000 calc(100% - 48px),transparent)}
+.pilula{flex:none;min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--muted);font:650 13px Manrope,system-ui,sans-serif;white-space:nowrap;cursor:pointer}
+.pilula:hover{color:var(--ink);border-color:var(--line-forte)}
+.pilula[aria-pressed=true]{background:var(--acao);border-color:var(--acao);color:var(--on-accent)}
+.catalogo-grade{list-style:none;margin:0 -12px;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 28px}
 
 .app{display:flex;align-items:center;gap:14px;min-height:68px;padding:10px 12px;border-radius:12px}
 .app:hover{background:var(--hover)}
@@ -176,10 +179,12 @@
   .casa .catalogo-proprio{width:48px;padding:0;justify-content:center}
   .catalogo-proprio span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .catalogo-grade{grid-template-columns:minmax(0,1fr)}
+  /* Uma coluna: os populares ficam em seis, para a página não passar de uma tela e meia; o resto está nas pílulas. */
+  .catalogo-grade.populares>.app:nth-child(n+7){display:none}
   .catalogo-grade{margin-inline:-8px}
   .app{padding-inline:8px}
 }
-@media(prefers-reduced-motion:reduce){.ver-todos svg,.catalogo-busca{transition:none}}
+@media(prefers-reduced-motion:reduce){.catalogo-busca{transition:none}}
 
 /* ---- Diálogo de conectar (ligar-app.mjs embutido) ---- */
 .ligar-dialogo{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 48px);padding:18px 22px 22px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);font-family:Manrope,system-ui,sans-serif;font-size:15px}

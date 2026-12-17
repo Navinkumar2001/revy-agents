@@ -34,3 +34,30 @@ test('agrupar: categorias na ordem em que aparecem, apps na ordem da lista', () 
   assert.deepEqual(g[1].apps.map(a => a.id), ['googledrive', 'one_drive']);
   assert.deepEqual(agrupar([{ id: 'x', nome: 'X' }]).map(x => x.categoria), ['Outros']);
 });
+
+import { vistaDoCatalogo, categoriasDoCatalogo, POPULARES, IDS_POPULARES } from './catalogo-apps.mjs';
+
+test('vistaDoCatalogo: padrão é Populares, curto e sem cabeçalho, na ordem da seleção', () => {
+  const v = vistaDoCatalogo(APPS);
+  assert.equal(v.cabecalhos, false);
+  assert.deepEqual(v.grupos.map(g => g.categoria), [POPULARES]);
+  assert.deepEqual(v.grupos[0].apps.map(a => a.id), ['gmail', 'googlecalendar', 'googledrive', 'slack', 'hubspot']);
+  assert.ok(IDS_POPULARES.length <= 12);
+  // Catálogo grande: nunca passa de 12.
+  const muitos = Array.from({ length: 200 }, (_, i) => ({ id: IDS_POPULARES[i] ?? `x${i}`, nome: 'X', categoria: 'Outros', descricao: '' }));
+  assert.equal(vistaDoCatalogo(muitos).grupos[0].apps.length, 12);
+  assert.deepEqual(vistaDoCatalogo([]).grupos, []);
+});
+
+test('vistaDoCatalogo: categoria escolhida mostra todos os dela; busca ignora a pílula e agrupa o catálogo todo', () => {
+  assert.deepEqual(vistaDoCatalogo(APPS, { categoria: 'Documentos' }).grupos.map(g => [g.categoria, g.apps.map(a => a.id)]), [['Documentos', ['googledrive', 'one_drive']]]);
+  assert.equal(vistaDoCatalogo(APPS, { categoria: 'Documentos' }).cabecalhos, false);
+  const busca = vistaDoCatalogo(APPS, { termo: 'goo', categoria: 'CRM e vendas' });
+  assert.equal(busca.cabecalhos, true);
+  assert.deepEqual(busca.grupos.map(g => g.categoria), ['Documentos', 'Agenda']);
+  assert.deepEqual(vistaDoCatalogo(APPS, { termo: '  ', categoria: 'Agenda' }).grupos[0].apps.map(a => a.id), ['googlecalendar']);
+});
+
+test('categoriasDoCatalogo: Populares e as categorias na ordem da lista', () => {
+  assert.deepEqual(categoriasDoCatalogo(APPS), [POPULARES, 'Comunicação', 'Documentos', 'Agenda', 'CRM e vendas']);
+});

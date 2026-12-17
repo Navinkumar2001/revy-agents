@@ -29,3 +29,24 @@ export function agrupar(apps) {
   }
   return [...grupos.values()];
 }
+
+// Vista padrão: uma seleção curta dos apps que uma empresa pequena mais usa, na ordem desta lista.
+export const POPULARES = 'Populares';
+export const IDS_POPULARES = ['gmail', 'whatsapp', 'googlecalendar', 'googledrive', 'googlesheets', 'instagram', 'notion', 'slack', 'trello', 'canva', 'outlook', 'hubspot'];
+const MAX_POPULARES = 12;
+
+// O que a tela mostra. Com busca: o catálogo inteiro filtrado, por categoria, ignorando a pílula.
+// Sem busca: "Populares" (sem cabeçalho) ou só a categoria escolhida, inteira.
+//   -> { grupos: [{ categoria, apps }], cabecalhos: bool }
+export function vistaDoCatalogo(apps, { termo = '', categoria = POPULARES } = {}) {
+  if (normalizar(termo)) return { grupos: agrupar(filtrarApps(apps, termo)), cabecalhos: true };
+  if (categoria === POPULARES) {
+    const porId = new Map(apps.map((a) => [a.id, a]));
+    const escolhidos = IDS_POPULARES.map((id) => porId.get(id)).filter(Boolean).slice(0, MAX_POPULARES);
+    return { grupos: escolhidos.length ? [{ categoria: POPULARES, apps: escolhidos }] : [], cabecalhos: false };
+  }
+  return { grupos: agrupar(apps.filter((a) => (a.categoria || 'Outros') === categoria)), cabecalhos: false };
+}
+
+// Pílulas: "Populares" e as categorias na ordem do catálogo.
+export const categoriasDoCatalogo = (apps) => [POPULARES, ...agrupar(apps).map((g) => g.categoria)];

@@ -116,25 +116,32 @@ test('sem TS_MCP_URL e sem token do navegador a lista não ganha as duas linhas'
   assert.equal(await p.locator('.conexoes-lista .linha', { hasText: /Navegador|Timesheet|GitHub/ }).count(), 0);
 });
 
-test('desktop: Conectados em cima, catálogo embaixo em duas colunas, por categoria com contagem e "Ver todos"', { skip: !CHROME, timeout: 60000 }, async t => {
+test('desktop: Conectados em cima; catálogo curto em "Populares", pílulas de categoria e duas colunas', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { largura: 1440, altura: 900 });
   await p.locator('.conexoes-lista .linha').first().waitFor();
   await p.locator('.catalogo .app').first().waitFor();
   assert.equal(await p.locator('.loja-cabeca p').textContent(), 'Conecte as ferramentas que seus agentes usam.');
   const { lista, catalogo } = await p.evaluate(() => ({ lista: document.querySelector('.conexoes-lista').getBoundingClientRect().bottom, catalogo: document.querySelector('.catalogo').getBoundingClientRect().top }));
   assert.ok(catalogo > lista, 'catálogo abaixo da lista');
-  const primeira = p.locator('.categoria').first();
-  assert.match(await primeira.locator('h3').textContent(), /^Comunicação \d+$/);
-  const [a, b] = await primeira.locator('.app').evaluateAll(l => l.slice(0, 2).map(e => e.getBoundingClientRect()));
+  // Vista padrão: Populares marcada, no máximo 12 apps, sem cabeçalhos; a página não vira uma lista infinita.
+  const pilulas = p.locator('#pilulas .pilula');
+  assert.equal(await pilulas.first().textContent(), 'Populares');
+  assert.equal(await pilulas.first().getAttribute('aria-pressed'), 'true');
+  assert.ok(await pilulas.count() > 5);
+  const apps = p.locator('.catalogo .app');
+  assert.ok(await apps.count() <= 12);
+  assert.equal(await p.locator('.catalogo h3').count(), 0);
+  assert.equal(await p.locator('.ver-todos').count(), 0);
+  assert.ok(await p.evaluate(() => document.documentElement.scrollHeight) < 900 * 1.7, 'cerca de uma tela e meia');
+  const [a, b] = await apps.evaluateAll(l => l.slice(0, 2).map(e => e.getBoundingClientRect()));
   assert.ok(Math.abs(a.top - b.top) < 1 && b.left > a.right, 'duas colunas');
-  assert.equal(await primeira.locator('.app').count(), 6, 'até "Ver todos", seis por categoria');
   // O Gmail da conta ligada aparece como conectado, sem botão.
   assert.equal(await p.locator('.app', { hasText: 'Gmail' }).locator('.app-ja').textContent(), 'Conectado');
-  const ver = primeira.locator('.ver-todos');
-  await ver.click();
-  assert.equal(await p.locator('.ver-todos').first().getAttribute('aria-expanded'), 'true');
-  assert.ok(await primeira.locator('.app').count() > 6);
-  assert.equal(await p.evaluate(() => document.activeElement?.classList.contains('ver-todos')), true, 'o foco fica no botão');
+  // Uma categoria: todos os dela, a pílula marcada e o foco nela.
+  await pilulas.filter({ hasText: /^Documentos$/ }).click();
+  assert.equal(await p.locator('#pilulas [aria-pressed=true]').textContent(), 'Documentos');
+  assert.equal(await p.evaluate(() => document.activeElement?.textContent), 'Documentos');
+  assert.ok((await p.locator('.catalogo .app strong').allTextContents()).includes('Dropbox'));
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(p.erros.filter(e => !/404|503/.test(e)), []);
 });
@@ -146,20 +153,26 @@ test('celular 390x844: tudo numa coluna, sem rolagem lateral', { skip: !CHROME, 
   await p.locator('.conta-painel .conta').first().waitFor();
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'painel de contas sem rolagem lateral no celular');
   await p.locator('.catalogo .app').first().waitFor();
-  const [a, b] = await p.locator('.categoria').first().locator('.app').evaluateAll(l => l.slice(0, 2).map(e => e.getBoundingClientRect()));
+  const [a, b] = await p.locator('.catalogo .app').evaluateAll(l => l.slice(0, 2).map(e => e.getBoundingClientRect()));
   assert.ok(b.top >= a.bottom - 1, 'uma coluna');
+  assert.equal(await p.locator('.catalogo .app:visible').count(), 6, 'no celular, seis populares');
+  assert.ok(await p.evaluate(() => document.documentElement.scrollHeight) < 844 * 1.8);
+  // As pílulas rolam de lado dentro da fileira, não a página.
+  assert.ok(await p.locator('#pilulas').evaluate(e => e.scrollWidth > e.clientWidth));
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 
 test('busca filtra o catálogo na hora; sem resultado, procura no catálogo completo; "Conectar" abre o login do app pelo catálogo', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { largura: 1440, altura: 900 });
   await p.locator('.catalogo .app').first().waitFor();
+  await p.locator('#pilulas .pilula', { hasText: 'Design' }).click();
   await p.locator('#filtro').fill('drive');
+  assert.equal(await p.locator('#pilulas [aria-pressed=true]').count(), 0, 'buscando, a pílula não vale');
   // Nome que começa com a palavra vem antes; o id também conta (pipedrive).
   assert.deepEqual(await p.locator('.catalogo .app strong').allTextContents(), ['Google Drive', 'OneDrive', 'Pipedrive']);
-  assert.equal(await p.locator('.ver-todos').count(), 0, 'filtrando, mostra tudo o que achou');
   await p.locator('#filtro').press('Escape');
-  assert.ok(await p.locator('.catalogo .app').count() > 20);
+  assert.equal(await p.locator('#pilulas [aria-pressed=true]').textContent(), 'Design', 'limpar a busca volta à pílula');
+  assert.ok((await p.locator('.catalogo .app strong').allTextContents()).includes('Figma'));
   // Nada na lista: o botão leva à busca antiga (POST /api/fontes/buscar), dentro do diálogo.
   const buscas = [];
   await p.route('**/api/fontes/buscar', r => { buscas.push(JSON.parse(r.request().postData())); r.fulfill({ json: { achado: false, mensagem: 'Ainda não dá para conectar este app pelo painel.' } }); });
@@ -173,6 +186,7 @@ test('busca filtra o catálogo na hora; sem resultado, procura no catálogo comp
   const entradas = [];
   await p.route('**/api/fontes/entrar', r => { entradas.push(JSON.parse(r.request().postData())); r.fulfill({ json: { url: 'about:blank' } }); });
   await p.locator('#filtro').fill('');
+  await p.locator('#pilulas .pilula', { hasText: 'Populares' }).click();
   await p.locator('.app', { hasText: 'Slack' }).getByRole('button', { name: 'Conectar Slack' }).click();
   await p.locator('#ligar .ligar-cartao.espera').waitFor();
   assert.match(await p.locator('#ligar .ligar-cartao.espera strong').textContent(), /Entre no Slack/);

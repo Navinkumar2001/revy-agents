@@ -10,7 +10,7 @@ import { criarPassoComposio } from '/composio-passo.mjs';
 import { criarContasDoApp } from '/contas-app.mjs';
 import { elemento, nomeDoApp, pastilha, porEmail, miolo, linhaDoApp, separarConexoes } from '/contas-lista.mjs';
 import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
-import { filtrarApps, agrupar, normalizar } from '/catalogo-apps.mjs';
+import { filtrarApps, normalizar, vistaDoCatalogo, categoriasDoCatalogo, POPULARES } from '/catalogo-apps.mjs';
 import { ensinarNomes } from '/nomes-contas.mjs';
 import { criarWhatsappPessoal } from '/whatsapp-pessoal.mjs';
 
@@ -101,12 +101,9 @@ function desenhar() {
 }
 
 // ---- catálogo ----
-const LIMITE = 6; // por categoria, até "Ver todos"
 const MAIS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
-const SETA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
-let catalogo = null, termo = '', composioLigada = null;
-const abertas = new Set();
-const caixa = document.getElementById('catalogo'), avisoCat = document.getElementById('catalogo-aviso'), filtro = document.getElementById('filtro');
+let catalogo = null, termo = '', composioLigada = null, escolhida = POPULARES; // escolhida: a pílula de categoria
+const caixa = document.getElementById('catalogo'), pilulas = document.getElementById('pilulas'), avisoCat = document.getElementById('catalogo-aviso'), filtro = document.getElementById('filtro');
 const dialogo = document.getElementById('ligar');
 const ligar = criarLigarApp({ api, aoLigar: () => atualizar(), embutido: true, aoFechar: () => dialogo.close() });
 dialogo.append(ligar);
@@ -145,10 +142,32 @@ function linhaApp(a, ja) {
 
 const procurarFora = () => { const nome = filtro.value.trim(); if (nome.length >= 2) abrirLigar(() => ligar.procurar(nome)); };
 
+// Pílulas: "Populares" e cada categoria. Buscando, a busca vale para o catálogo todo e nenhuma pílula fica marcada.
+function desenharPilulas() {
+  const buscando = Boolean(normalizar(termo));
+  pilulas.replaceChildren(...categoriasDoCatalogo(catalogo).map((c) => {
+    const b = elemento('button', c, 'pilula'); b.type = 'button'; b.dataset.categoria = c;
+    b.setAttribute('aria-pressed', String(!buscando && c === escolhida));
+    b.addEventListener('click', () => {
+      escolhida = c;
+      if (termo) filtro.value = termo = '';
+      desenharCatalogo();
+      const nova = pilulas.querySelector(`[data-categoria="${CSS.escape(c)}"]`);
+      nova?.focus(); nova?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+    return b;
+  }));
+  pilulas.hidden = !catalogo.length;
+  const borda = () => pilulas.classList.toggle('transborda', pilulas.scrollLeft + pilulas.clientWidth < pilulas.scrollWidth - 4);
+  requestAnimationFrame(borda);
+  if (!pilulas.dataset.ouve) { pilulas.dataset.ouve = '1'; pilulas.addEventListener('scroll', borda, { passive: true }); addEventListener('resize', borda); }
+}
+
 function desenharCatalogo() {
   if (!catalogo || composioLigada !== true) return; // sem Composio (ou antes de saber) a tela é só o primeiro passo: nada de pedir as logos
-  const achados = filtrarApps(catalogo, termo), ja = ligados();
-  if (!achados.length) {
+  desenharPilulas();
+  const { grupos, cabecalhos } = vistaDoCatalogo(catalogo, { termo, categoria: escolhida }), ja = ligados();
+  if (!grupos.length) {
     const vazio = elemento('div', undefined, 'catalogo-vazio'), b = elemento('button', `Procurar “${filtro.value.trim()}” no catálogo completo`, 'acao');
     b.type = 'button'; b.addEventListener('click', procurarFora);
     vazio.append(elemento('p', catalogo.length ? `Nenhum app com “${filtro.value.trim()}” nesta lista.` : 'A lista de apps não carregou.'), b);
@@ -156,26 +175,17 @@ function desenharCatalogo() {
     caixa.replaceChildren(vazio);
     return;
   }
-  caixa.replaceChildren(...agrupar(achados).map((g) => {
+  caixa.replaceChildren(...grupos.map((g) => {
     const sec = elemento('section', undefined, 'categoria'), id = `cat-${normalizar(g.categoria).replaceAll(' ', '-')}`;
-    const topo = elemento('div', undefined, 'categoria-topo'), h = elemento('h3'); h.id = id;
-    h.append(`${g.categoria} `, elemento('span', String(g.apps.length), 'loja-conta'));
-    topo.append(h);
-    const dobra = !termo && g.apps.length > LIMITE, aberta = abertas.has(g.categoria);
-    if (dobra) {
-      const v = elemento('button', undefined, 'ver-todos'); v.type = 'button'; v.dataset.categoria = g.categoria;
-      v.setAttribute('aria-expanded', String(aberta)); v.setAttribute('aria-controls', `${id}-lista`);
-      v.append(elemento('span', aberta ? 'Ver menos' : 'Ver todos')); v.insertAdjacentHTML('beforeend', SETA);
-      v.addEventListener('click', () => {
-        if (aberta) abertas.delete(g.categoria); else abertas.add(g.categoria);
-        desenharCatalogo();
-        caixa.querySelector(`.ver-todos[data-categoria="${CSS.escape(g.categoria)}"]`)?.focus();
-      });
-      topo.append(v);
-    }
-    const ul = elemento('ul', undefined, 'catalogo-grade'); ul.id = `${id}-lista`; ul.setAttribute('aria-labelledby', id);
-    ul.append(...(dobra && !aberta ? g.apps.slice(0, LIMITE) : g.apps).map((a) => linhaApp(a, ja)));
-    sec.append(topo, ul);
+    const ul = elemento('ul', undefined, 'catalogo-grade');
+    ul.append(...g.apps.map((a) => linhaApp(a, ja)));
+    if (cabecalhos) {
+      const h = elemento('h3'); h.id = id;
+      h.append(`${g.categoria} `, elemento('span', String(g.apps.length), 'loja-conta'));
+      ul.setAttribute('aria-labelledby', id); sec.append(h);
+    } else ul.setAttribute('aria-label', g.categoria === POPULARES ? 'Apps populares' : `Apps de ${g.categoria}`);
+    ul.classList.toggle('populares', !cabecalhos && g.categoria === POPULARES);
+    sec.append(ul);
     return sec;
   }));
 }
