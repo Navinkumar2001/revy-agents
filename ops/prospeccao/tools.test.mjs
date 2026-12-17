@@ -342,6 +342,16 @@ test("N6: enfileirar_devidos follow-up só de viu-exemplo devido", comBanco, asy
   assert.deepEqual((await nasFilas(banco)).map((e) => [Number(e.lead), e.tipo, e.modelo]), [[devido, "follow-up", "follow-up"]]);
 });
 
+test("enfileirar_devidos follow-up também de quem viu o print, com o modelo do print", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = raizDeAgente(t);
+  const print = await lead(banco, { etapa: "viu-print", printEm: diasAtras(2), abordadaEm: diasAtras(3) });
+  await lead(banco, { etapa: "viu-print", printEm: diasAtras(2), abordadaEm: diasAtras(3), ultimaDelaEm: diasAtras(1) });
+  const r = await tools(banco, { raiz, acordar: async () => {} }).executar(dono, "enfileirar_devidos", { tipo: "follow-up" });
+  assert.equal(r.enfileiradas, 1);
+  assert.deepEqual((await nasFilas(banco)).map((e) => [Number(e.lead), e.tipo, e.modelo]), [[print, "follow-up", "follow-up-print"]]);
+});
+
 test("nicho pausado: sem abertura (nicho-pausado), sem lembrete nem follow-up; a fila e o estado mostram; lead de nicho ativo segue", comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const raiz = raizDeAgente(t);

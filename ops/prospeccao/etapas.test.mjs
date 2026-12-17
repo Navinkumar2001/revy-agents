@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {
   ANTES_DO_PIX, COLUNAS, ETAPAS, ETAPAS_LIVRES, ROTULO_DA_ETAPA, TIPOS_ENVIO,
   anotar, assumir, colunaDoLead, conferir, confirmarCall, confirmarPix, detectarAssumida, devidoLembrete, devolver,
-  enviosQueContamHoje, hashDoTexto, marcar, marcarCliente, marcarEntregue, marcarPerdido, motivoSemFollowUp, pediuParaParar, previa, registrar, tetoDoDia,
+  enviosQueContamHoje, hashDoTexto, marcar, marcarCliente, marcarEntregue, marcarPerdido, modeloDoFollowUp, motivoSemFollowUp, pediuParaParar, previa, registrar, tetoDoDia,
 } from "./etapas.mjs";
 
 // 2026-10-21 é quarta. 15:00Z = 12:00 em SP.
@@ -270,6 +270,21 @@ test("follow-up recusado: outra etapa, ela escreveu depois do link, esperando o 
   assert.equal(codigo(() => registrar(neg, "follow-up", FOLLOW, AGORA)), "etapa");
   assert.equal(codigo(() => registrar(falou, "follow-up", FOLLOW, AGORA)), "etapa");
   assert.equal(codigo(() => registrar(esp, "follow-up", FOLLOW, AGORA)), "etapa");
+});
+
+test("follow-up de quem viu o print: conta do printEm, um só, e escreveu depois do print não recebe", () => {
+  const l = lead({ etapa: "viu-print", printEm: LINK_TERCA });
+  assert.equal(modeloDoFollowUp(l), "follow-up-print");
+  assert.equal(modeloDoFollowUp(lead({ etapa: "viu-exemplo" })), "follow-up");
+  assert.equal(motivoSemFollowUp(l, new Date("2026-10-20T19:00:00Z")), "cedo");
+  assert.equal(motivoSemFollowUp(l, AGORA), null);
+  registrar(l, "follow-up", FOLLOW, AGORA);
+  assert.equal(l.etapa, "viu-print");
+  assert.equal(motivoSemFollowUp(l, AGORA), "etapa");
+  const falou = lead({ etapa: "viu-print", printEm: LINK_TERCA, ultimaDelaEm: "2026-10-20T16:00:00Z" });
+  assert.equal(motivoSemFollowUp(falou, AGORA), "etapa");
+  assert.equal(motivoSemFollowUp(lead({ etapa: "abordada", printEm: LINK_TERCA }), AGORA), "etapa");
+  assert.equal(motivoSemFollowUp(lead({ etapa: "viu-print" }), AGORA), "etapa"); // importado, sem data do print
 });
 
 test("previa: aceita, publicada, enviada", () => {

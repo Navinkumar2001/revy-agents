@@ -24,7 +24,7 @@ test("duas versões ao mesmo tempo não colidem", { skip: semBanco }, async (t) 
 });
 
 test("chave fora da lista, texto vazio ou maior que 20000 são recusados", async () => {
-  assert.equal(CHAVES_DE_TEXTO.length, 10);
+  assert.equal(CHAVES_DE_TEXTO.length, 11);
   const b = { consultar: async () => assert.fail("não deve tocar o banco") };
   for (const r of [{ chave: "outra", texto: "x" }, { chave: "roteiro", texto: "  " }, { chave: "roteiro", texto: "x".repeat(20001) }, { chave: "roteiro", texto: 5 }]) {
     await assert.rejects(novaVersao(b, { agente: "vendas", autor: "painel", ...r }), { status: 400 });

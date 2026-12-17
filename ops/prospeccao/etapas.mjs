@@ -236,23 +236,34 @@ export function guardarPrint(lead, arquivo) {
   lead.print = arquivo;
 }
 
+/** As etapas de quem mostrou interesse (respondeu à abertura e viu o link ou o print): só elas recebem follow-up. */
+export const ETAPAS_DO_FOLLOW_UP = Object.freeze(["viu-exemplo", "viu-print"]);
+const quandoViu = (lead) => (lead.etapa === "viu-print" ? lead.printEm : lead.exemploEm);
+
 /**
- * Por que o follow-up não sai agora: 'etapa' (fora de viu-exemplo, já saiu, ela escreveu depois do
- * link ou espera o dono), 'cedo' (o link saiu hoje) ou null (devido). Sem `exemploEm` = link
- * mandado antes da regra: já está devido.
+ * Por que o follow-up não sai agora: 'etapa' (fora de viu-exemplo e viu-print, já saiu, ela escreveu depois do
+ * link ou do print, ou espera o dono), 'cedo' (o link ou o print saiu hoje) ou null (devido). Link sem data = mandado
+ * antes da regra: já está devido; print sem data (importado) não recebe. Quem viu o print entra desde 17 dez 2026 (pedido do dono: na estética, retomar
+ * quem mostrou interesse).
  */
 export function motivoSemFollowUp(lead, agora) {
-  if (lead.etapa !== "viu-exemplo" || lead.followUpEm != null || lead.aguardandoDono) return "etapa";
-  if (lead.ultimaDelaEm != null && (lead.exemploEm == null || lead.ultimaDelaEm > lead.exemploEm)) return "etapa";
-  if (lead.exemploEm != null && dataLocal(agora) <= dataLocal(new Date(lead.exemploEm))) return "cedo";
+  if (!ETAPAS_DO_FOLLOW_UP.includes(lead.etapa) || lead.followUpEm != null || lead.aguardandoDono) return "etapa";
+  const viu = quandoViu(lead);
+  // Print sem data veio da importação do serviço antigo: lead antigo não recebe retomada.
+  if (lead.etapa === "viu-print" && viu == null) return "etapa";
+  if (lead.ultimaDelaEm != null && (viu == null || lead.ultimaDelaEm > viu)) return "etapa";
+  if (viu != null && dataLocal(agora) <= dataLocal(new Date(viu))) return "cedo";
   return null;
 }
+
+/** O modelo do follow-up: quem viu o print recebe o texto do print; quem viu o link, o do link. */
+export const modeloDoFollowUp = (lead) => (lead.etapa === "viu-print" ? "follow-up-print" : "follow-up");
 
 // Follow-up: um só, para quem está em viu-exemplo e não escreveu depois do link, no dia útil seguinte.
 function checarFollowUp(lead, agora) {
   const motivo = motivoSemFollowUp(lead, agora);
-  if (motivo === "cedo") throw falha("cedo", "follow-up só no dia útil seguinte ao do link");
-  if (motivo) throw falha("etapa", "follow-up é um só, para viu-exemplo sem mensagem dela depois do link e sem espera do dono");
+  if (motivo === "cedo") throw falha("cedo", "follow-up só no dia útil seguinte ao do link ou do print");
+  if (motivo) throw falha("etapa", "follow-up é um só, para viu-exemplo ou viu-print sem mensagem dela depois e sem espera do dono");
 }
 
 // O link da prévia: só depois de publicada e uma vez.
