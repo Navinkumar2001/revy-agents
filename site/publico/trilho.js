@@ -1,6 +1,7 @@
 // O avatar do menu: foto ou inicial da pessoa da sessão, e o menu com as telas fora do trilho.
 import { errosPara } from './vista.mjs';
 import { pegarRapido, registrarServiceWorker } from '/pegar-rapido.mjs';
+import { guardarTrilho } from '/trilho-guardado.mjs';
 const botao = document.getElementById('eu-botao'), menu = document.getElementById('eu-menu');
 const PAPEL = { dono: 'Dono', colaborador: 'Colaborador' };
 const COR_ESTADO = { ok: 'var(--green)', atencao: 'var(--amber)', problema: 'var(--red)', 'sem-informacao': 'var(--muted)' }; // o mesmo do app.js
@@ -19,6 +20,7 @@ export function pintarAvatar(perfil, versao = '') {
   papel = PAPEL[perfil.papel] ?? '';
   document.getElementById('eu-menu-papel').textContent = papel;
   botao.setAttribute('aria-label', `${perfil.nome}: abrir menu`);
+  guardarTrilho({ avatar: document.querySelector('.eu-av')?.innerHTML ?? '', nome: document.getElementById('eu-nome').textContent });
 }
 
 // Sinais de Saúde e Erros e o "N agentes" do cabeçalho: lidos ao abrir; falha fica em silêncio, o menu segue sem eles.

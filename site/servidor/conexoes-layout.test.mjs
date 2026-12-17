@@ -366,3 +366,29 @@ test('com Composio ligada o cartão não aparece', { skip: !CHROME, timeout: 600
   assert.equal(await p.locator('.passo-composio').count(), 0);
   assert.equal(await p.locator('#tela').isVisible(), true);
 });
+
+test('troca de página: avatar e limites já vêm na primeira tela, antes da rede responder', async (t) => {
+  const p = await subir(t);
+  const base = new URL(p.url()).origin, agora = Date.now();
+  const limites = { provedores: [{ id: 'opencode', nome: 'OpenCode Go', contas: [{ conta: null, janelas: [{ id: 'sessao', uso: 0.24, renovaEm: agora + 3600e3 }, { id: 'semana', uso: 0.09, renovaEm: agora + 86400e3 }], lidoEm: agora }] }], agora };
+  let atraso = 0;
+  await p.route('**/api/limites', async (r) => { await new Promise((ok) => setTimeout(ok, atraso)); await r.fulfill({ contentType: 'application/json', body: JSON.stringify(limites) }); });
+  await p.reload(); await p.waitForSelector('#limites .lim-botao');
+  await p.waitForFunction(() => document.querySelector('.eu-av')?.textContent.trim());
+  // Próxima página com a rede lenta: o que aparece antes dela responder é o guardado.
+  atraso = 4000;
+  await p.route('**/api/perfil', async (r) => { await new Promise((ok) => setTimeout(ok, 4000)); await r.continue(); });
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+  const cedo = await p.evaluate(() => ({ limites: !document.getElementById('limites').hidden && document.querySelectorAll('#limites .lim-botao').length, avatar: document.querySelector('.eu-av').textContent.trim(), rotulo: document.querySelector('#limites .lim-rotulo')?.textContent }));
+  assert.deepEqual(cedo, { limites: 1, avatar: 'A', rotulo: '76%' });
+  assert.deepEqual(p.erros.filter((e) => !e.includes('/marcas/composio/')), []);
+  assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('#limites .lim-tira i')).getPropertyValue('--resta').trim()), '76%');
+});
+
+test('o texto do trilho tem a mesma cor na Equipe e nas Conexões', async (t) => {
+  const p = await subir(t);
+  const cor = () => p.evaluate(() => getComputedStyle(document.querySelector('.trilho a:not([aria-current])')).color);
+  const aqui = await cor();
+  await p.goto(new URL(p.url()).origin + '/'); await p.waitForSelector('.trilho a');
+  assert.equal(await cor(), aqui);
+});

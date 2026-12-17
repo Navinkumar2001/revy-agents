@@ -6,7 +6,7 @@
 /* O trilho guarda o pé para os itens, além do avatar (--limites-n vem do script: 65px de item e 4px de vão). */
 @media(min-width:761px){.trilho{padding-bottom:calc(96px + var(--limites-n,0) * 69px)}}
 
-.lim-botao{position:relative;width:100%;border:0;background:none;border-radius:10px;padding:9px 2px 8px;display:grid;justify-items:center;gap:4px;font:600 12px/1.4 Manrope,system-ui,sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--muted);cursor:pointer;transition:color .2s,background .2s}
+.lim-botao{position:relative;width:100%;border:0;background:none;border-radius:10px;padding:9px 2px 8px;display:grid;justify-items:center;gap:4px;font:600 12px/1.4 Manrope,system-ui,sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--ink);cursor:pointer;transition:color .2s,background .2s}
 .lim-botao:hover,.lim-botao[aria-expanded=true]{color:var(--ink);background:var(--raised)}
 .lim-botao .lim-logo{width:20px;height:20px;display:block}
 .lim-tira{display:block;width:26px;height:3px;border-radius:3px;background:var(--line);overflow:hidden}
