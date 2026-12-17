@@ -1,7 +1,7 @@
-// Tela Conexões no servidor de verdade: uma linha por conta, os rostos de quem usa, o painel de contas ao clicar e o catálogo de apps.
+// Tela Conexões no servidor de verdade: só o catálogo de apps, na largura toda; o que está ligado aparece como "Conectado".
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -51,78 +51,30 @@ async function subir(t, { dono = true, largura = 1280, altura = 900, linear = fa
 
 const foto = async (p, nome) => { if (process.env.FOTOS) await p.screenshot({ path: join(process.env.FOTOS, nome + '.png') }); };
 
-test('dono: uma entrada por e-mail (apelido, sem duplicata); o clique abre as ligações e o segundo fecha', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, { largura: 1440, altura: 900 });
-  assert.equal(await p.locator('h1').textContent(), 'Conexões');
-  const entradas = p.locator('.conexoes-lista .linha-conta');
-  await entradas.first().waitFor();
-  // 4 ligações do Gmail, 2 e-mails: duas entradas, com o apelido de quem tem.
-  assert.deepEqual((await entradas.locator('strong').allTextContents()).sort(), ['pessoal', 'trabalho']);
-  const pessoal = entradas.filter({ hasText: 'pessoal' });
-  assert.match(await pessoal.textContent(), /a@x\.com/);
-  assert.equal(await pessoal.locator('.usam .ag-av').count(), 2);
-  assert.equal(await pessoal.locator('.usam').getAttribute('title'), 'Usada por Revy, Finanças');
-  assert.equal(await p.locator('.contas-app').count(), 0);
-  assert.equal(await pessoal.getAttribute('aria-expanded'), 'false');
-  await pessoal.focus(); await p.keyboard.press('Enter');
-  await p.locator('.conta-painel .conta').waitFor();
-  assert.equal(await pessoal.getAttribute('aria-expanded'), 'true');
-  assert.equal(await p.locator('#' + await pessoal.getAttribute('aria-controls')).count(), 1);
-  // Cada ligação é uma linha com o app; a repetida (sem apelido) não vira outra linha.
-  assert.deepEqual(await p.locator('.conta-painel .conta .conta-cabeca strong').allTextContents(), ['Gmail']);
-  assert.equal(await p.locator('.conta-painel .conta-repetida').count(), 1);
-  assert.equal(await p.locator('.conta-painel [title]:not(button)').count(), 0, 'sem tooltip solto por cima das linhas');
-  // O painel abre logo abaixo da própria entrada, sem cobri-la, e nada passa da largura da tela.
-  const { ent, pan, outra } = await p.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { ent: r('.linha-conta[aria-expanded=true]'), pan: r('.conta-painel'), outra: r('.linha-conta[aria-expanded=false]') }; });
-  assert.ok(pan.top >= ent.bottom, 'painel abaixo da entrada');
-  assert.ok(outra.top >= pan.bottom, 'próxima entrada abaixo do painel');
-  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await foto(p, 'conexoes-DEPOIS-1440');
-  await pessoal.click();
-  assert.equal(await p.locator('.conta-painel').count(), 0);
-  assert.equal(await pessoal.getAttribute('aria-expanded'), 'false');
-});
+// A lista "Conectados" saiu da página (o Mapa mostra quem usa cada conta); o servidor segue mandando as ligações.
+const estado = p => p.evaluate(() => fetch('/api/estado', { cache: 'no-store' }).then(r => r.json()));
 
-test('app conectado sem lista de contas aparece como linha do app', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, { linear: true });
-  const l = p.locator('.conexoes-lista .linha', { hasText: 'Linear' });
-  await l.waitFor();
-  assert.equal(await l.locator('.tag').textContent(), 'conectado');
-  assert.equal(await l.locator('.brand-chip').count(), 1);
-  assert.equal(await p.locator('.conexoes-vazio').count(), 0);
-});
-
-test('navegador só do .env e timesheet entram na lista como os apps, com quem usa; sem TS_MCP_URL não há timesheet nem GitHub do brain', { skip: !CHROME, timeout: 60000 }, async t => {
+test('navegador só do .env e timesheet seguem no estado, sem segredo; sem TS_MCP_URL não há timesheet nem GitHub do brain', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { largura: 1440, altura: 900, env: { PLAYWRIGHT_MCP_EXTENSION_TOKEN: 'segredo-do-env', TS_MCP_URL: 'https://ts.exemplo/mcp?k=segredo-ts', GITHUB_TOKEN: 'ghp_segredo' }, contasFin: ['gmail_a', 'navegador', 'timesheet'] });
-  const nav = p.locator('.conexoes-lista .linha', { hasText: 'Navegador' }), ts = p.locator('.conexoes-lista .linha', { hasText: 'Timesheet' });
-  await nav.waitFor(); await ts.waitFor();
-  assert.equal(await nav.locator('.tag').textContent(), 'conectado');
-  assert.equal(await nav.locator('.brand-chip').count(), 1);
-  assert.equal(await ts.locator('.brand-chip').count(), 1);
-  assert.equal(await nav.locator('.usam').getAttribute('title'), 'Usada por Revy, Finanças');
-  assert.equal(await ts.locator('.usam .ag-av').count(), 2);
-  assert.equal(await p.locator('.conexoes-lista .linha', { hasText: /GitHub/i }).count(), 0);
-  assert.doesNotMatch(await p.locator('.conexoes-lista').innerHTML(), /segredo/);
-  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await foto(p, 'conexoes-nav-ts-1440');
-  await p.setViewportSize({ width: 390, height: 844 });
-  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await foto(p, 'conexoes-nav-ts-390');
+  const e = await estado(p), txt = JSON.stringify(e.conexoes);
+  assert.match(txt, /navegador/i); assert.match(txt, /timesheet/i); assert.doesNotMatch(txt, /github/i);
+  assert.doesNotMatch(JSON.stringify(e), /segredo/);
+  assert.equal(await p.locator('.conexoes-lista, #conectadas').count(), 0, 'sem a lista na página');
 });
 
-test('sem TS_MCP_URL e sem token do navegador a lista não ganha as duas linhas', { skip: !CHROME, timeout: 60000 }, async t => {
+test('sem TS_MCP_URL e sem token do navegador o estado não ganha as duas ligações', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { env: { GITHUB_TOKEN: 'ghp_segredo' } });
-  await p.locator('.conexoes-lista .linha').first().waitFor();
-  assert.equal(await p.locator('.conexoes-lista .linha', { hasText: /Navegador|Timesheet|GitHub/ }).count(), 0);
+  const c = (await estado(p)).conexoes;
+  assert.doesNotMatch(JSON.stringify(c), /timesheet|github/i);
+  assert.notEqual(c.find(x => x.id === 'navegador')?.estado, 'conectado', 'navegador sem token não conta como ligado');
 });
 
-test('desktop: Conectados em cima; catálogo curto em "Populares", pílulas de categoria e duas colunas', { skip: !CHROME, timeout: 60000 }, async t => {
+test('desktop: só os apps, na largura toda; catálogo curto em "Populares", pílulas de categoria e várias colunas', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { largura: 1440, altura: 900 });
-  await p.locator('.conexoes-lista .linha').first().waitFor();
   await p.locator('.catalogo .app').first().waitFor();
   assert.equal(await p.locator('.loja-cabeca p').textContent(), 'Conecte as ferramentas que seus agentes usam.');
-  const { lista, catalogo } = await p.evaluate(() => ({ lista: document.querySelector('.conexoes-lista').getBoundingClientRect().bottom, catalogo: document.querySelector('.catalogo').getBoundingClientRect().top }));
-  assert.ok(catalogo > lista, 'catálogo abaixo da lista');
+  assert.equal(await p.getByText('Conectados', { exact: true }).count(), 0, 'sem a lista Conectados');
+  assert.equal(await p.locator('.duas, aside').count(), 0, 'sem coluna do lado');
   // Vista padrão: Populares marcada, no máximo 12 apps, sem cabeçalhos; a página não vira uma lista infinita.
   const pilulas = p.locator('#pilulas .pilula');
   assert.equal(await pilulas.first().textContent(), 'Populares');
@@ -134,7 +86,11 @@ test('desktop: Conectados em cima; catálogo curto em "Populares", pílulas de c
   assert.equal(await p.locator('.ver-todos').count(), 0);
   assert.ok(await p.evaluate(() => document.documentElement.scrollHeight) < 900 * 1.7, 'cerca de uma tela e meia');
   const [a, b] = await apps.evaluateAll(l => l.slice(0, 2).map(e => e.getBoundingClientRect()));
-  assert.ok(Math.abs(a.top - b.top) < 1 && b.left > a.right, 'duas colunas');
+  assert.ok(Math.abs(a.top - b.top) < 1 && b.left > a.right, 'colunas lado a lado');
+  // O catálogo vai até a borda direita da página (o padding do .casa), sem largura máxima.
+  const { direita, busca } = await p.evaluate(() => ({ direita: innerWidth - document.querySelector('.catalogo').getBoundingClientRect().right, busca: document.querySelector('.catalogo-topo').getBoundingClientRect().width }));
+  assert.ok(direita <= 41, `catálogo esticado até a borda (sobra ${direita}px)`);
+  assert.ok(busca > 1100, 'a fileira da busca ocupa a largura');
   // O Gmail da conta ligada aparece como conectado, sem botão.
   assert.equal(await p.locator('.app', { hasText: 'Gmail' }).locator('.app-ja').textContent(), 'Conectado');
   // Uma categoria: todos os dela, a pílula marcada e o foco nela.
@@ -148,10 +104,6 @@ test('desktop: Conectados em cima; catálogo curto em "Populares", pílulas de c
 
 test('celular 390x844: tudo numa coluna, sem rolagem lateral', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { largura: 390, altura: 844 });
-  await p.locator('.conexoes-lista .linha').first().waitFor();
-  await p.locator('.conexoes-lista .linha').first().click();
-  await p.locator('.conta-painel .conta').first().waitFor();
-  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'painel de contas sem rolagem lateral no celular');
   await p.locator('.catalogo .app').first().waitFor();
   const [a, b] = await p.locator('.catalogo .app').evaluateAll(l => l.slice(0, 2).map(e => e.getBoundingClientRect()));
   assert.ok(b.top >= a.bottom - 1, 'uma coluna');
@@ -199,11 +151,9 @@ test('busca filtra o catálogo na hora; sem resultado, procura no catálogo comp
 
 test('colaborador: sem o item Conexões no trilho, estado vazio honesto e nenhum erro de script', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { dono: false });
-  await p.locator('.conexoes-vazio').waitFor();
-  // O 403 não é "nenhuma conta": a lista do escritório é do dono.
-  assert.equal(await p.locator('.conexoes-vazio').textContent(), 'Só o dono vê as contas conectadas do escritório.');
-  assert.equal(await p.getByText('Nenhuma conta conectada').count(), 0);
-  assert.equal(await p.getByRole('button', { name: 'Tentar de novo' }).count(), 0);
+  await p.locator('#so-dono').waitFor();
+  // O 403 não é "nenhum app": quem liga os apps do escritório é o dono.
+  assert.equal(await p.locator('#so-dono').textContent(), 'Só o dono conecta apps do escritório.');
   assert.equal(await p.locator('h1').textContent(), 'Conexões');
   assert.equal(await p.locator('#trilho a[href="/conexoes"]').count(), 0);
   await p.locator('.catalogo').waitFor({ state: 'hidden' });
@@ -227,85 +177,8 @@ test('catálogo: o campo de busca é uma pílula só, sem borda nem contorno no 
   await foto(p, 'conexoes-busca-foco');
   const laterais = await p.locator('.catalogo-busca > *').evaluateAll(l => l.map(e => { const c = getComputedStyle(e); return c.borderLeftWidth + '/' + c.borderRightWidth + '/' + c.outlineWidth; }));
   assert.equal(laterais[1], '0px/0px/0px');
-});
-
-test('conta sem dona: decide entre "Da equipe" e "Só minha", com a dica de cada uma; "Todos os donos" não existe mais', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, { largura: 1440, altura: 900 });
-  const arquivo = join(p.raiz, 'config', 'composio-contas.json'), d = JSON.parse(await readFile(arquivo, 'utf8'));
-  for (const id of ['gmail_b', 'gmail_d']) d.contas[id].dona = null;
-  await writeFile(arquivo, JSON.stringify(d));
-  await p.reload();
-  const pessoal = p.locator('.conexoes-lista .linha-conta').filter({ hasText: 'pessoal' });
-  await pessoal.click();
-  assert.match(await p.locator('.conta-painel .conta-dona').first().textContent(), /^Da equipe$/);
-  await pessoal.click();
-  await p.locator('.conexoes-lista .linha-conta').filter({ hasText: 'trabalho' }).click();
-  const botoes = p.locator('.conta-painel .conta-decidir button');
-  await botoes.first().waitFor();
-  assert.deepEqual(await botoes.allTextContents(), ['Da equipe', 'Só minha']);
-  assert.match(await botoes.nth(0).getAttribute('title'), /pessoas da equipe/);
-  assert.match(await botoes.nth(1).getAttribute('title'), /Nunca sai de você, nem por um agente/);
-  assert.equal(await p.getByText('Todos os donos').count(), 0);
-  assert.equal(await p.locator('.conta-painel [title]:not(button)').count(), 0);
-  await botoes.nth(0).click();
-  await p.locator('.toast', { hasText: 'Agora é da equipe.' }).waitFor();
-  assert.equal(await p.locator('.conta-painel .contas-msg').first().textContent(), '');
-  assert.equal(JSON.parse(await readFile(arquivo, 'utf8')).contas.gmail_b.dona, 'empresa');
-});
-
-test('conta só minha: "Passar para a equipe" é botão, o renomear diz o que renomeia e a busca cabe', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t, { largura: 1440, altura: 900 });
-  const arquivo = join(p.raiz, 'config', 'composio-contas.json'), d = JSON.parse(await readFile(arquivo, 'utf8'));
-  for (const id of ['gmail_a', 'gmail_c']) d.contas[id].dona = 'ana';
-  await writeFile(arquivo, JSON.stringify(d));
-  await p.reload();
-  await p.locator('.conexoes-lista .linha-conta').first().waitFor();
-  const busca = p.locator('.catalogo-busca input');
-  assert.equal(await busca.getAttribute('placeholder'), 'Buscar app');
-  assert.ok(await busca.evaluate(e => { const c = getComputedStyle(e), m = document.createElement('canvas').getContext('2d'); m.font = `${c.fontWeight} ${c.fontSize} ${c.fontFamily}`; return m.measureText(e.placeholder).width <= e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight); }), 'o placeholder cabe inteiro');
-  await p.locator('.conexoes-lista .linha-conta').filter({ hasText: 'pessoal' }).click();
-  const passar = p.locator('.conta-painel button', { hasText: 'Passar para a equipe' });
-  assert.match(await passar.getAttribute('class'), /\bacao\b/, 'botão secundário, não link de texto');
-  assert.ok((await passar.boundingBox()).height >= 32, 'alvo de toque de botão');
-  await p.locator('.conta-painel .conta-icone[aria-label^="Renomear"]').click();
-  const campo = p.locator('.conta-painel .conta-form.renomear input');
-  await campo.waitFor();
-  assert.equal(await campo.evaluate(e => e.labels?.[0]?.textContent), 'Apelido da conta');
-  assert.equal(await campo.inputValue(), 'pessoal');
-  assert.equal(await passar.isVisible(), false, 'com o renomear aberto, o "Passar para a equipe" sai do meio');
-});
-
-test('erro ao ler as contas: "Não consegui ler as contas agora" com Tentar de novo, sem o erro cru; ao ler, a lista volta', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t);
-  await p.locator('.conexoes-lista .linha-conta').first().waitFor();
-  let falhar = true;
-  await p.route('**/api/estado', (r) => (falhar ? r.fulfill({ status: 500, json: { erro: 'connect ECONNREFUSED 127.0.0.1:5432' } }) : r.continue()));
-  // Com a lista guardada da visita anterior (pegar-rapido.mjs), o erro da rede não a troca: fica a lista boa.
-  await p.reload();
-  await p.locator('.conexoes-lista .linha-conta').first().waitFor();
-  await p.waitForTimeout(600);
-  assert.equal(await p.locator('.conexoes-vazio.falhou').count(), 0, 'a lista guardada não vira erro');
-  // Sem nada guardado (primeira visita), o erro aparece.
-  await p.evaluate(async () => { for (const k of await caches.keys()) await caches.delete(k); });
-  await p.reload();
-  const falha = p.locator('.conexoes-vazio.falhou');
-  await falha.waitFor();
-  assert.match(await falha.textContent(), /^Não consegui ler as contas agora\./);
-  assert.equal(await p.getByText('Nenhuma conta conectada').count(), 0);
-  assert.equal(await p.getByText('ECONNREFUSED').count(), 0);
-  falhar = false;
-  await falha.getByRole('button', { name: 'Tentar de novo' }).click();
-  await p.locator('.conexoes-lista .linha-conta').first().waitFor();
-  assert.equal(await p.locator('.conexoes-vazio').count(), 0);
-  // O botão sumiu com a lista nova: o foco fica na lista, não no body.
-  assert.equal(await p.evaluate(() => document.activeElement?.closest('.conexoes-lista') !== null), true, 'o foco fica na lista');
-  await foto(p, 'conexoes-erro-lido');
-  // Releitura em segundo plano (voltar à aba) que falha mantém a lista boa na tela.
-  falhar = true;
-  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await p.waitForTimeout(600);
-  assert.equal(await p.locator('.conexoes-vazio.falhou').count(), 0, 'a lista boa não vira erro');
-  assert.ok(await p.locator('.conexoes-lista .linha-conta').count() > 0);
+  assert.equal(await campo.getAttribute('placeholder'), 'Buscar app');
+  assert.ok(await campo.evaluate(e => { const c = getComputedStyle(e), m = document.createElement('canvas').getContext('2d'); m.font = `${c.fontWeight} ${c.fontSize} ${c.fontFamily}`; return m.measureText(e.placeholder).width <= e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight); }), 'o placeholder cabe inteiro');
 });
 
 // Primeiro passo: sem Composio ligada a página mostra só o cartão "Ligue a Composio".
@@ -322,9 +195,15 @@ test('sem Composio: só o cartão "Ligue a Composio"; lista e catálogo escondid
     assert.equal(await cartao.locator('input[type=password][autocomplete=off]').count(), 1);
     assert.equal(await cartao.locator('button[type=submit]').textContent(), 'Conferir e ligar');
     assert.equal(await p.locator('#tela').isVisible(), false, 'lista e catálogo escondidos');
-    assert.equal(await p.locator('#conectadas .linha').count(), 0);
     assert.ok(!(await p.locator('body').innerText()).includes('COMPOSIO_MCP'));
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sem rolagem lateral');
+    // O WhatsApp fica ao lado do cartão da Composio na largura toda; no celular, embaixo.
+    await p.locator('.passo .wpp-secao .wpp').waitFor();
+    const [c, w] = await p.evaluate(() => ['.passo-composio', '.passo .wpp'].map(s => document.querySelector(s).getBoundingClientRect().toJSON()));
+    if (largura === 1440) {
+      assert.ok(Math.abs(c.top - w.top) < 1 && w.left > c.right, 'lado a lado');
+      assert.ok(largura - w.right <= 41, 'esticado até a borda');
+    } else assert.ok(w.top >= c.bottom, 'no celular, um embaixo do outro');
     await foto(p, `composio-passo-vazio-${largura}`);
     assert.deepEqual(p.erros, []);
   }
@@ -362,7 +241,7 @@ test('sem Composio: erro do servidor aparece em role=status e a chave segue no c
 
 test('com Composio ligada o cartão não aparece', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t);
-  await p.locator('.conexoes-lista .linha').first().waitFor();
+  await p.locator('.catalogo .app').first().waitFor();
   assert.equal(await p.locator('.passo-composio').count(), 0);
   assert.equal(await p.locator('#tela').isVisible(), true);
 });

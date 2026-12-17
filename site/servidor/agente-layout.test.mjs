@@ -588,18 +588,18 @@ test('Espera: cada tela mostra o esqueleto, ocupada, até os dados chegarem; dep
     ['/agentes/novo', '/api/agentes/opcoes', '#mdl-abrir'],
     ['/agente?id=financas', '/api/agentes', '#t-config'],
     ['/memoria', '/api/perfil/memoria', '#mem-titulo:visible, #erro:visible'],
-    ['/conexoes', '/api/estado', '#conectadas li:visible, #passo:visible'],
+    ['/conexoes', '/api/estado', '.catalogo .app:visible, #passo:visible', '#catalogo[aria-busy=true] > .osso-tela'],
     ['/pessoas', '/api/pessoas', '#elenco li'],
     ['/perfil', '/api/perfil', '#p-nome'],
   ];
   // O esqueleto é da primeira visita: com a leitura guardada (pegar-rapido.mjs) a tela abre já com os dados.
   const esquecer = () => p.evaluate(async () => { for (const k of await caches.keys()) await caches.delete(k); });
-  for (const [caminho, dados, pronto] of TELAS) {
+  for (const [caminho, dados, pronto, osso = '.carrega[aria-busy=true] > .osso-tela'] of TELAS) {
     await esquecer();
     const { segura, soltar } = segurar(), pega = (u) => u.pathname === dados;
     await p.route(pega, async (r) => { await segura; await r.fallback(); });
     await p.goto(url + caminho, { waitUntil: 'commit' });
-    await p.locator('.carrega[aria-busy=true] > .osso-tela').first().waitFor();
+    await p.locator(osso).first().waitFor();
     assert.equal(await vaza(p), false, `${caminho}: o esqueleto vaza a 390`);
     soltar();
     await p.locator(pronto).first().waitFor();

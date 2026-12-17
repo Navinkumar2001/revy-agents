@@ -1,6 +1,7 @@
 // Cartão "WhatsApp" da tela Conexões: o WhatsApp da própria pessoa (não o canal WhatsApp da Revy). Conectar → aviso →
 // QR → "Conectado, final 1234" → quais agentes podem usar (nenhum marcado) → pronto. Só o dono vê; o servidor devolve
-// `disponivel: false` para quem não pode e o cartão não aparece.
+// `disponivel: false` para quem não pode e o cartão não aparece. Com a Composio ligada o cartão mora num diálogo aberto
+// pelo app "WhatsApp" do catálogo (`entrar`); sem ela, fica solto abaixo do primeiro passo.
 import { avatarHtml, ajustarAvatares } from '/personagens.mjs';
 
 const ROTA = '/api/whatsapp-pessoal';
@@ -218,5 +219,12 @@ export function criarWhatsappPessoal({ api, aoMudar = () => {} }) {
     desenhar();
   }
 
-  return { elemento: raiz, atualizar };
+  // O catálogo abre o diálogo por aqui: sem conexão nem mensagens guardadas, vai direto ao aviso, sem um segundo "Conectar".
+  function entrar() {
+    if (tela === 'inicio' && estado?.situacao === 'desconectada' && !(estado.mensagens > 0)) tela = 'aviso';
+    desenhar();
+  }
+  const situacao = () => (estado?.disponivel ? estado.situacao : null);
+
+  return { elemento: raiz, atualizar, entrar, situacao };
 }

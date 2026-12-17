@@ -1,4 +1,4 @@
-// Cartão "WhatsApp" da tela Conexões no servidor de verdade, com um serviço de mentira no lugar do Baileys: conectar → aviso →
+// App "WhatsApp" do catálogo da tela Conexões, que abre o cartão num diálogo, no servidor de verdade, com um serviço de mentira no lugar do Baileys: conectar → aviso →
 // código → conectado → agentes (nenhum marcado) → pronto; e desconectar com o pedido à parte para apagar as mensagens.
 // Com FOTOS=<pasta>, grava as telas (claro e escuro, 1440 e 390).
 import test from 'node:test';
@@ -66,7 +66,7 @@ async function subir(t, { largura = 1440, altura = 900, escuro = false } = {}) {
 
 const foto = async (p, nome) => {
   if (!process.env.FOTOS) return;
-  await p.locator('.wpp-secao').scrollIntoViewIfNeeded();
+  if (await p.locator('.wpp-secao').isVisible()) await p.locator('.wpp-secao').scrollIntoViewIfNeeded();
   await p.screenshot({ path: join(process.env.FOTOS, nome + '.png'), fullPage: true });
 };
 
@@ -75,12 +75,19 @@ for (const [largura, altura] of [[1440, 900], [390, 844]]) {
     const sufixo = `${escuro ? 'escuro' : 'claro'}-${largura}`;
     test(`WhatsApp pessoal (${sufixo}): conectar, aviso, código, agentes sem marca, pronto e desconectar`, { skip: !CHROME, timeout: 90000 }, async t => {
       const { p, raiz, servico } = await subir(t, { largura, altura, escuro });
-      const cartao = p.locator('.wpp-secao');
-      await cartao.getByRole('button', { name: 'Conectar' }).waitFor();
-      assert.equal(await cartao.locator('h2').textContent(), 'WhatsApp');
+      // O WhatsApp é um app do catálogo: a frase diz que é o número da pessoa, e "Conectar" abre o diálogo direto no aviso.
+      const app = p.locator('.catalogo .app-zap');
+      await app.getByRole('button', { name: 'Conectar WhatsApp' }).waitFor();
+      assert.equal(await app.locator('strong').textContent(), 'WhatsApp');
+      assert.match(await app.locator('.app-desc').textContent(), /^Seu número/);
+      assert.equal(await p.locator('.duas, aside, .loja > .wpp-secao, #tela .wpp-secao').count(), 0, 'o cartão não fica solto na página');
       await foto(p, `1-desconectado-${sufixo}`);
 
-      await cartao.getByRole('button', { name: 'Conectar' }).click();
+      await app.getByRole('button', { name: 'Conectar WhatsApp' }).click();
+      const dialogo = p.locator('#zap'), cartao = dialogo.locator('.wpp-secao');
+      assert.equal(await dialogo.evaluate(d => d.open), true);
+      assert.equal(await dialogo.locator('#t-zap').textContent(), 'WhatsApp');
+      await cartao.locator('.wpp-aviso').waitFor();
       const aviso = await cartao.locator('.wpp-aviso').textContent();
       for (const trecho of [/não é oficial/, /desconectar ou bloquear o número/, /Nunca envio em massa/, /guardadas no seu servidor por 90 dias/]) assert.match(aviso, trecho);
       await foto(p, `2-aviso-${sufixo}`);
@@ -103,15 +110,31 @@ for (const [largura, altura] of [[1440, 900], [390, 844]]) {
       await cartao.getByText('Usado por Agenda.').waitFor();
       assert.deepEqual(lerAgentes(raiz).agenda.contas, ['whatsapp']);
       assert.deepEqual(lerAgentes(raiz).financas.contas, []);
+      // No Mapa, o WhatsApp vira fonte, só com o final do número, ligada só à Agenda.
+      const mapa = await p.evaluate(() => fetch('/api/estado', { cache: 'no-store' }).then(r => r.json()));
+      assert.deepEqual(mapa.conexoes.find(f => f.id === 'whatsapp'), { id: 'whatsapp', nome: 'WhatsApp', estado: 'configurado', medicao: 'sem medição', nota: 'Seu número, final 1234' });
+      assert.deepEqual(mapa.agentes.filter(a => a.contas.includes('whatsapp')).map(a => a.id), ['agenda']);
       await foto(p, `5-pronto-${sufixo}`);
 
+      // Fechou: o app diz "Conectado", e o foco volta para ele; clicar abre o mesmo cartão, com Desconectar.
+      await p.locator('#fechar-zap').click();
+      const conectado = app.getByRole('button', { name: 'WhatsApp conectado: escolher agentes ou desconectar' });
+      await conectado.waitFor();
+      assert.equal(await conectado.textContent(), 'Conectado');
+      assert.equal(await conectado.evaluate(b => b === document.activeElement), true, 'o foco volta ao app');
+      await conectado.click();
+      await cartao.getByText('Usado por Agenda.').waitFor();
       await cartao.getByRole('button', { name: 'Desconectar' }).click();
       await foto(p, `6-desconectar-${sufixo}`);
       await cartao.getByRole('button', { name: 'Desconectar' }).click();
       await cartao.getByRole('button', { name: 'Conectar' }).waitFor();
       assert.deepEqual(lerAgentes(raiz).agenda.contas, []);
+      await p.keyboard.press('Escape');
+      await app.getByRole('button', { name: 'Conectar WhatsApp' }).waitFor();
+      const depois = await p.evaluate(() => fetch('/api/estado', { cache: 'no-store' }).then(r => r.json()));
+      assert.equal(depois.conexoes.some(f => f.id === 'whatsapp'), false, 'desconectado, sai do mapa');
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nada passa da largura');
-      assert.deepEqual(p.erros, []);
+      assert.deepEqual(p.erros.filter(e => !e.includes('/marcas/composio/')), []);
     });
   }
 }

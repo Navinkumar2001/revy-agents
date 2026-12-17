@@ -1,20 +1,15 @@
-// Tela Conexões: em cima, "Conectados", uma linha por conta (e-mail) (GET /api/estado, só o dono), com o rosto de quem a
-// usa (GET /api/agentes); clicar na linha abre as ligações daquela conta, uma por app (renomear, remover). Ao lado, o
-// WhatsApp pessoal. Embaixo, o catálogo de apps da Composio por categoria (GET /api/composio/apps), com busca que filtra
-// na hora; sem resultado, a busca cai no catálogo completo (ligar-app.mjs). "Conectar" e "Adicionar personalizado"
-// abrem o mesmo ligar-app.mjs num diálogo.
-import { avatarHtml, ajustarAvatares, FAZ_REVY } from '/personagens.mjs';
+// Tela Conexões: o catálogo de apps da Composio por categoria (GET /api/composio/apps), com busca que filtra na hora; sem
+// resultado, a busca cai no catálogo completo (ligar-app.mjs). "Conectar" e "Adicionar personalizado" abrem o mesmo
+// ligar-app.mjs num diálogo. O que já está conectado (GET /api/estado) só marca o app como "Conectado": quem usa cada
+// conta, renomear e remover ficam no Mapa. O WhatsApp pessoal é o app "WhatsApp" do catálogo e abre no seu diálogo.
 import { criarLigarApp } from '/ligar-app.mjs';
 import { esperarTela } from '/espera.mjs';
 import { criarPassoComposio } from '/composio-passo.mjs';
-import { criarContasDoApp } from '/contas-app.mjs';
-import { elemento, nomeDoApp, pastilha, porEmail, miolo, linhaDoApp, separarConexoes } from '/contas-lista.mjs';
+import { elemento, separarConexoes } from '/contas-lista.mjs';
 import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
 import { filtrarApps, normalizar, vistaDoCatalogo, categoriasDoCatalogo, POPULARES } from '/catalogo-apps.mjs';
 import { ensinarNomes } from '/nomes-contas.mjs';
 import { criarWhatsappPessoal } from '/whatsapp-pessoal.mjs';
-
-const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: FAZ_REVY, contas: [] }];
 
 async function api(rota, corpo) {
   const token = await csrfDaRede();
@@ -25,17 +20,11 @@ async function api(rota, corpo) {
   return j;
 }
 
-// Abrindo a página, as leituras vêm do guardado (pegar-rapido.mjs) e o dado novo da rede chega por `aoAtualizar`;
-// depois de abrir (voltar à aba, ligar, remover), a leitura é sempre da rede.
+// Abrindo a página, a leitura vem do guardado (pegar-rapido.mjs) e o dado novo da rede chega por `aoAtualizar`;
+// depois de abrir (voltar à aba, ligar), a leitura é sempre da rede.
 const daRede = (url) => fetch(url, { cache: 'no-store' });
-const lerAgentes = async (r) => (r.ok ? (await r.json()).agentes : SO_REVY); // colaborador (403): só a Revy
-async function agentes(ler = daRede) {
-  try { return await lerAgentes(await ler('/api/agentes')); } catch {}
-  return SO_REVY; // rede fora: só a Revy
-}
 
 // `leitura`: null quando leu; 'so-dono' no 403 (colaborador não lê as contas do escritório); 'falhou' em erro ou rede fora.
-// Nenhum dos dois é "nenhuma conta conectada".
 async function lerConexoes(r) {
   try {
     if (r.ok) { const e = await r.json(); return { todas: e.conexoes ?? [], leitura: null, composio: e.composioLigada !== false }; }
@@ -46,59 +35,8 @@ async function conexoes(ler = daRede) {
   try { return await lerConexoes(await ler('/api/estado')); } catch { return { todas: [], leitura: 'falhou', composio: true }; }
 }
 
-let lista = SO_REVY, itens = [], soApps = [], aberta = null, leitura = null; // aberta: toolkit do app cujo painel de contas está aberto
-const ul = document.getElementById('conectadas');
-const contasDoApp = criarContasDoApp({ elemento, api, aoMudar: () => atualizar() });
-
-// Todo agente, a Revy inclusive, entra quando guarda o id da conta. Ordem da equipe.
-const quemUsa = (conta) => lista.filter((a) => (a.contas ?? []).some((c) => c.id === conta.id));
-
-function rostosDe(usam) {
-  const rostos = elemento('span', undefined, 'usam'); rostos.title = `Usada por ${usam.map((a) => a.nome).join(', ')}`;
-  rostos.innerHTML = usam.map((a) => avatarHtml(a, 34, 'redondo')).join(''); ajustarAvatares(rostos);
-  return rostos;
-}
-
-function linha(g, i) {
-  const li = elemento('li'), id = `conta-${i}`;
-  const usam = lista.filter((a) => g.ligacoes.some(({ conta }) => quemUsa(conta).includes(a)));
-  const b = elemento('button', undefined, 'linha linha-conta'); b.type = 'button'; b.dataset.conta = g.chave; b.setAttribute('aria-controls', id);
-  const [marcas, txt] = miolo(g);
-  const rostos = rostosDe(usam);
-  const seta = elemento('span', undefined, 'seta'); seta.setAttribute('aria-hidden', 'true');
-  b.append(marcas, txt, rostos, seta);
-  const aberto = aberta === g.chave; b.setAttribute('aria-expanded', String(aberto));
-  b.addEventListener('click', () => { aberta = aberta === g.chave ? null : g.chave; desenhar(); });
-  li.append(b); li.style.setProperty('--i', i);
-  if (aberto) {
-    const painel = elemento('div', undefined, 'conta-painel'); painel.id = id;
-    for (const { item } of g.ligacoes) painel.append(contasDoApp(item, { quem: g.chave, nomeApp: nomeDoApp(item.toolkit), chip: pastilha }));
-    li.append(painel);
-  }
-  return li;
-}
-
-function semLeitura() {
-  const li = elemento('li', undefined, 'conexoes-vazio');
-  if (leitura === 'so-dono') { li.textContent = 'Só o dono vê as contas conectadas do escritório.'; return li; }
-  const b = elemento('button', 'Tentar de novo', 'acao'); b.type = 'button';
-  b.addEventListener('click', async () => { b.disabled = true; await atualizar(); ul.querySelector('button:not([disabled]), a[href]')?.focus(); });
-  li.classList.add('falhou'); li.append(elemento('span', 'Não consegui ler as contas agora.'), b);
-  return li;
-}
-
-function desenhar() {
-  if (leitura) { aberta = null; ul.replaceChildren(semLeitura()); return; }
-  const grupos = porEmail(itens);
-  if (aberta && !grupos.some((g) => g.chave === aberta)) aberta = null;
-  const apps = soApps.map((item, i) => {
-    const usam = quemUsa(item);
-    return linhaDoApp(item, grupos.length + i, usam.length ? rostosDe(usam) : null);
-  });
-  ul.replaceChildren(...(grupos.length || apps.length ? [...grupos.map((g, i) => linha(g, i)), ...apps] : [elemento('li', 'Nenhum app conectado ainda. Escolha um na lista de apps.', 'conexoes-vazio')]));
-  document.getElementById('conta-conectados').textContent = grupos.length + apps.length || '';
-  if (catalogo && !caixa.contains(document.activeElement)) desenharCatalogo();
-}
+let itens = [], soApps = [], leitura = null;
+const soDono = document.getElementById('so-dono');
 
 // ---- catálogo ----
 const MAIS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
@@ -114,6 +52,8 @@ const abrirLigar = (passo) => { if (!dialogo.open) dialogo.showModal(); passo();
 document.getElementById('personalizado').addEventListener('click', () => abrirLigar(() => ligar.manual()));
 
 const ligados = () => new Set([...itens.map((f) => f.toolkit), ...soApps.map((f) => f.toolkit ?? f.id)]);
+// Onde há WhatsApp pessoal, o "WhatsApp" do catálogo é ele: o número da própria pessoa, não a API da Composio.
+const ZAP = 'whatsapp', DESC_ZAP = 'Seu número: os agentes que você escolher leem e respondem as suas conversas.';
 const marcaDoApp = (a) => `/marcas/composio/${a.id}.svg`;
 
 // A logo vem do servidor (a CSP não deixa buscar fora); sem logo, a inicial na pastilha.
@@ -125,12 +65,24 @@ function chipDoApp(a) {
   return chip;
 }
 
-function linhaApp(a, ja) {
-  const li = elemento('li', undefined, 'app'), txt = elemento('div', undefined, 'app-txt'), desc = elemento('span', a.descricao, 'app-desc');
+function linhaApp(app, ja) {
+  const zap = app.id === ZAP && whatsapp.situacao() !== null;
+  const a = zap ? { ...app, nome: 'WhatsApp', descricao: DESC_ZAP } : app;
+  const li = elemento('li', undefined, zap ? 'app app-zap' : 'app'), txt = elemento('div', undefined, 'app-txt'), desc = elemento('span', a.descricao, 'app-desc');
   if (a.descricao) desc.title = a.descricao;
   txt.append(elemento('strong', a.nome), desc);
   li.append(chipDoApp(a), txt);
-  if (ja.has(a.id)) li.append(elemento('span', 'Conectado', 'app-ja'));
+  if (zap && whatsapp.situacao() === 'ligada') {
+    const b = elemento('button', 'Conectado', 'app-ja'); b.type = 'button';
+    b.setAttribute('aria-label', 'WhatsApp conectado: escolher agentes ou desconectar');
+    b.addEventListener('click', abrirZap);
+    li.append(b);
+  } else if (zap) {
+    const b = elemento('button', undefined, 'app-conectar'); b.type = 'button'; b.innerHTML = MAIS; b.append(elemento('span', 'Conectar'));
+    b.setAttribute('aria-label', 'Conectar WhatsApp');
+    b.addEventListener('click', abrirZap);
+    li.append(b);
+  } else if (ja.has(a.id)) li.append(elemento('span', 'Conectado', 'app-ja'));
   else {
     const b = elemento('button', undefined, 'app-conectar'); b.type = 'button'; b.innerHTML = MAIS; b.append(elemento('span', 'Conectar'));
     b.setAttribute('aria-label', `Conectar ${a.nome}`);
@@ -163,10 +115,16 @@ function desenharPilulas() {
   if (!pilulas.dataset.ouve) { pilulas.dataset.ouve = '1'; pilulas.addEventListener('scroll', borda, { passive: true }); addEventListener('resize', borda); }
 }
 
+// Leituras que chegam sem mudar nada não refazem a lista: trocar os botões no meio de um clique o perde.
+let vistaDesenhada = '';
 function desenharCatalogo() {
   if (!catalogo || composioLigada !== true) return; // sem Composio (ou antes de saber) a tela é só o primeiro passo: nada de pedir as logos
+  const ja = ligados(), vista = JSON.stringify([catalogo.length, termo, escolhida, [...ja].sort(), whatsapp.situacao()]);
+  if (vista === vistaDesenhada) return;
+  vistaDesenhada = vista;
+  caixa.removeAttribute('aria-busy'); // o esqueleto sai com a lista e o que já está conectado, juntos
   desenharPilulas();
-  const { grupos, cabecalhos } = vistaDoCatalogo(catalogo, { termo, categoria: escolhida }), ja = ligados();
+  const { grupos, cabecalhos } = vistaDoCatalogo(catalogo, { termo, categoria: escolhida });
   if (!grupos.length) {
     const vazio = elemento('div', undefined, 'catalogo-vazio'), b = elemento('button', `Procurar “${filtro.value.trim()}” no catálogo completo`, 'acao');
     b.type = 'button'; b.addEventListener('click', procurarFora);
@@ -198,7 +156,7 @@ document.getElementById('busca').addEventListener('submit', (e) => { e.preventDe
 async function lerCatalogo() {
   try {
     const r = await fetch('/api/composio/apps', { cache: 'no-store' });
-    if (r.status === 403) { document.querySelector('.catalogo').hidden = true; return; } // colaborador não liga apps do escritório
+    if (r.status === 403) { document.querySelector('.catalogo').hidden = true; soDono.hidden = false; return; } // colaborador não liga apps do escritório
     if (!r.ok) throw new Error();
     catalogo = (await r.json()).apps ?? [];
     ensinarNomes(catalogo);
@@ -206,8 +164,7 @@ async function lerCatalogo() {
     catalogo = [];
     avisoCat.textContent = 'Não consegui carregar a lista de apps. Digite o nome e aperte Enter para procurar no catálogo completo.';
   }
-  caixa.removeAttribute('aria-busy');
-  desenhar(); // os nomes do catálogo valem também para a lista de conectados
+  desenharCatalogo();
 }
 
 // Sem a Composio ligada a página é só o cartão do primeiro passo; ligou, volta a tela normal.
@@ -219,10 +176,18 @@ function mostrarPasso(sim) {
   }
   if (!sim) passo.replaceChildren();
   passo.hidden = !sim; duas.hidden = sim;
-  // O WhatsApp não depende da Composio: sem ela, vem logo abaixo do primeiro passo.
-  if (sim) passo.after(whatsapp.elemento); else document.querySelector('aside').append(whatsapp.elemento);
+  // O WhatsApp não depende da Composio: sem ela, fica ao lado do primeiro passo; com ela, mora no diálogo.
+  if (sim) { if (zapDialogo.open) zapDialogo.close(); passo.append(whatsapp.elemento); } else zapDialogo.append(whatsapp.elemento);
 }
-const whatsapp = criarWhatsappPessoal({ api, aoMudar: () => {} });
+// Releitura em segundo plano não redesenha o catálogo com o foco dentro dele (o botão sumiria debaixo do teclado).
+const redesenhar = () => { if (!caixa.contains(document.activeElement)) desenharCatalogo(); };
+const whatsapp = criarWhatsappPessoal({ api, aoMudar: redesenhar });
+const zapDialogo = document.getElementById('zap');
+function abrirZap() { if (!zapDialogo.open) zapDialogo.showModal(); whatsapp.entrar(); }
+document.getElementById('fechar-zap').addEventListener('click', () => zapDialogo.close());
+zapDialogo.addEventListener('click', (e) => { if (e.target === zapDialogo) zapDialogo.close(); });
+// Fechou: o app mostra o estado novo e o foco volta ao botão dele (o que abriu o diálogo pode ter sido trocado no redesenho).
+zapDialogo.addEventListener('close', () => { desenharCatalogo(); caixa.querySelector('.app-zap button')?.focus(); });
 
 function aplicar({ todas, leitura: l, composio }, { soSeMudou } = {}) {
   composioLigada = composio;
@@ -231,24 +196,19 @@ function aplicar({ todas, leitura: l, composio }, { soSeMudou } = {}) {
   // Releitura em segundo plano (voltar à aba) que falha não troca a lista boa pelo erro.
   if (soSeMudou && l && !leitura) return;
   leitura = l;
+  soDono.hidden = leitura !== 'so-dono';
   ({ itens, soApps } = separarConexoes(todas));
-  desenhar();
+  redesenhar();
 }
 async function atualizar(opcoes) { aplicar(await conexoes(), opcoes); }
 
-// O dado novo da rede só redesenha se ninguém está digitando num painel de contas aberto.
-const digitando = () => ul.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
 const ja = {};
 lerCatalogo(); // corre junto com as contas: a primeira leitura da lista da Composio pode levar uns segundos
 await esperarTela(async () => {
   // O WhatsApp pessoal lê o estado na rede (QR e conexão não podem vir do guardado), junto com as outras leituras.
-  const zap = whatsapp.atualizar();
-  const [l, c] = await Promise.all([
-    agentes((u) => pegarRapido(u, async (r) => { ja.agentes = true; lista = await lerAgentes(r).catch(() => lista); if (!digitando()) desenhar(); })),
-    conexoes((u) => pegarRapido(u, async (r) => { ja.conexoes = true; if (!digitando()) aplicar(await lerConexoes(r), { soSeMudou: true }); })),
-  ]);
-  if (!ja.agentes) lista = l;
-  if (!ja.conexoes) aplicar(c); else desenhar();
+  const zap = whatsapp.atualizar().then(redesenhar);
+  const c = await conexoes((u) => pegarRapido(u, async (r) => { ja.conexoes = true; aplicar(await lerConexoes(r), { soSeMudou: true }); }));
+  if (!ja.conexoes) aplicar(c);
   await zap;
 });
 // OAuth feito em outra aba: ao voltar para esta, lê de novo.
