@@ -192,3 +192,37 @@ html{background:var(--bg)}
 .orbita{position:relative;display:grid;place-items:center}
 .orbita>.anel{position:absolute;top:-12px;left:-12px;width:calc(100% + 24px);height:calc(100% + 24px)}
 .orbita .anel-trilha,.orbita .anel-arco{stroke-width:1.6}
+
+/* Ícones que mexem: ao passar o mouse num item do trilho, do menu ou no sino, o ícone dá um pulinho e a parte
+   marcada com data-m (em trilho.html) faz o gesto do que o ícone é. Só com mouse e sem movimento reduzido. */
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+:is(.trilho a,.eu-menu a,.eu-menu button,.notif-sino):hover>svg{overflow:visible;animation:ic-pop .55s cubic-bezier(.3,.7,.4,1.3)}
+:is(.trilho a,.eu-menu a,.eu-menu button,.notif-sino):hover>svg [data-m]{transform-box:view-box;transform-origin:12px 12px;animation:var(--m) .6s cubic-bezier(.3,.7,.4,1.35) var(--d,0s) backwards}
+[data-m=pula]{--m:ic-pula}
+[data-m=lado]{--m:ic-lado}
+[data-m=gira]{--m:ic-gira}
+[data-m=abre]{--m:ic-abre}
+[data-m=traca]{--m:ic-traca}
+[data-m=inclina]{--m:ic-inclina}
+[data-m=treme]{--m:ic-treme}
+[data-m=ondas]{--m:ic-ondas}
+[data-m=afunda]{--m:ic-afunda}
+[data-m=empurra]{--m:ic-empurra}
+.trilho a:hover>svg [data-m=cresce],.eu-menu a:hover>svg [data-m=cresce]{--m:ic-cresce;transform-box:fill-box;transform-origin:50% 100%}
+.notif-sino:hover>svg [data-m=toca]{--m:ic-toca;transform-origin:12px 4px;animation-duration:.8s}
+.eu-menu a:hover>svg [data-m=inclina],.trilho a:hover>svg [data-m=inclina]{transform-origin:3px 19px}
+.eu-menu :hover>svg [data-m=treme]{transform-origin:12px 20px}
+}
+@keyframes ic-pop{35%{transform:scale(1.13)}70%{transform:scale(.97)}}
+@keyframes ic-pula{30%{transform:translateY(-2px)}65%{transform:translateY(.5px)}}
+@keyframes ic-lado{35%{transform:translateX(var(--x))}}
+@keyframes ic-gira{from{transform:none}to{transform:rotate(var(--a,60deg))}}
+@keyframes ic-abre{0%{transform:scaleX(.8)}55%{transform:scaleX(1.06)}}
+@keyframes ic-traca{from{stroke-dasharray:1;stroke-dashoffset:1}to{stroke-dasharray:1;stroke-dashoffset:0}}
+@keyframes ic-inclina{35%{transform:rotate(-9deg)}70%{transform:rotate(2deg)}}
+@keyframes ic-treme{20%{transform:rotate(-9deg)}40%{transform:rotate(8deg)}60%{transform:rotate(-5deg)}80%{transform:rotate(2deg)}}
+@keyframes ic-ondas{from{opacity:0;transform:translateX(-2px)}}
+@keyframes ic-afunda{35%{transform:translateY(1.6px)}70%{transform:translateY(-.4px)}}
+@keyframes ic-empurra{40%{transform:translateX(2.5px)}75%{transform:translateX(-.5px)}}
+@keyframes ic-cresce{from{transform:scaleY(.25)}}
+@keyframes ic-toca{15%{transform:rotate(16deg)}35%{transform:rotate(-14deg)}55%{transform:rotate(8deg)}75%{transform:rotate(-4deg)}}
