@@ -1,45 +1,14 @@
-/* Tela Conexões: título e uma linha do que é; "Conectados" num vidro largo com o WhatsApp pessoal ao lado; embaixo, o
-   catálogo de apps por categoria, em duas colunas de linhas (uma até 760px). O resto da página vem de painel.css. */
-.casa .tag{font-size:13px;padding:3px 9px}
-.casa .linha{padding:14px 0;gap:14px}
-.casa .linha strong{font-size:15px}
+/* Tela Conexões: título e uma linha do que é; embaixo, o catálogo de apps por categoria na largura toda, em quantas colunas
+   couberem (uma até 760px). O WhatsApp pessoal abre num diálogo pelo app do catálogo. O resto da página vem de painel.css. */
 .casa .brand-chip{width:40px;height:40px;border-radius:10px}
 .casa .brand-chip img,.casa .brand-chip svg{width:22px;height:22px}
 
 .bloco{border-radius:16px;padding:8px 22px 14px}
-.bloco .linhas{margin-top:4px}
-.conexoes-lista .linha:focus-visible{outline:2px solid var(--gelo);outline-offset:2px;border-radius:8px}
-/* Uma entrada por conta (e-mail). Fechada: marcas dos apps, nome, rostos e seta. Aberta: as ligações dela numa trilha à esquerda. */
-.conexoes-lista>li{display:block}
-.conexoes-lista .linha-conta{width:100%}
-.marcas{display:flex;flex:none;align-items:center}
-.marcas .brand-chip{margin-left:-12px;box-shadow:0 0 0 2px var(--surface)}
-.marcas .brand-chip:first-child{margin-left:0}
-.casa .linha small{font-size:13px}
-.seta{flex:none;width:9px;height:9px;margin:0 6px 0 2px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(45deg) translate(-2px,-2px);transition:transform .2s var(--mola,ease)}
-.linha-conta[aria-expanded=true] .seta{transform:rotate(-135deg) translate(-2px,-2px)}
-.linha-conta[aria-expanded=true] strong{color:var(--claro)}
-.conta-painel{display:grid;gap:8px;margin:0 0 16px 20px;padding-left:18px;border-left:2px solid var(--line)}
-.conta-painel .contas-app{margin:0;border:0;padding:0}
-.conta-painel .contas-lista{gap:0}
-.conta-painel .conta{padding:12px 8px 12px 14px}
-.conta-painel .conta-topo{align-items:center}
-.conta-painel .brand-chip{flex:none;width:32px;height:32px;border-radius:8px}
-.conta-painel .brand-chip img,.conta-painel .brand-chip svg{width:18px;height:18px}
-.conta-painel .conta-icones{margin:0}
-.conta-painel .conta-cabeca strong{font-size:14px}
-@media(max-width:700px){.conta-painel{margin-left:6px;padding-left:12px}.marcas .brand-chip{margin-left:-14px}}
-@media(prefers-reduced-motion:reduce){.seta{transition:none}}
 .conexoes-vazio{color:var(--muted);font-size:15px;padding:14px 0}
-.conexoes-vazio.falhou{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--ink)}
-.usam{display:flex;align-items:center;flex:none}
-.usam .ag-av{border-radius:50%;margin-left:-6px;border:2px solid var(--surface)}
-.usam .ag-av:first-child{margin-left:0}
 @media(max-width:700px){.bloco{padding:8px 14px 14px}}
 
-:root:not([data-theme=light]) .usam .ag-av{background:color-mix(in srgb,var(--text) 18%,var(--surface))}
 /* Primeiro passo (composio-passo.mjs): sem Composio ligada a página é só este cartão, na largura de leitura. */
-.duas[hidden],.passo[hidden]{display:none}
+.passo[hidden]{display:none}
 .passo{max-width:560px}
 .passo>h1{margin:0 0 22px}
 .passo-aviso{max-width:560px;margin:0 0 16px;font-size:14px;line-height:1.5;color:var(--amber)}
@@ -63,11 +32,13 @@
 .passo-msg.erro{color:var(--red)}
 @media(max-width:700px){.passo-composio{padding:18px 16px 20px}.passo-ligar{justify-self:stretch}}
 
-/* WhatsApp pessoal (whatsapp-pessoal.mjs): um cartão abaixo de "Conectar nova"; sem Composio, abaixo do primeiro passo.
+/* WhatsApp pessoal (whatsapp-pessoal.mjs): no diálogo aberto pelo app do catálogo; sem Composio, abaixo do primeiro passo.
    Monocromático; a cor do ponto diz o estado e vem sempre com o texto. */
 .wpp-secao[hidden]{display:none}
 .wpp-secao>h2{margin:32px 0 14px}
-.loja aside .wpp-secao>h2{margin-top:0}
+/* No diálogo o título é o do diálogo, e o cartão perde o vidro: o diálogo já é a moldura. */
+.zap-dialogo .wpp-secao>h2{display:none}
+.zap-dialogo .wpp{margin-top:10px;padding:0;border:0;background:none;box-shadow:none;backdrop-filter:none}
 .passo+.wpp-secao{max-width:560px}
 .wpp{display:grid;gap:14px;padding:18px 18px 20px}
 .wpp-topo{display:flex;align-items:center;gap:14px}
@@ -109,19 +80,13 @@
 @media(max-width:700px){.wpp-acoes .acao{flex:1 1 auto}}
 
 /* ---- Página ---- */
-.loja{max-width:1180px}
 .loja-cabeca{margin:0 0 36px}
 .loja-cabeca p{margin-top:8px;font-size:16px;line-height:1.5;color:var(--muted)}
-.loja .duas{grid-template-columns:minmax(0,1fr) minmax(300px,380px);gap:32px}
-/* Sem WhatsApp pessoal nesta instalação, "Conectados" ocupa a largura. */
-.loja .duas:has(>aside:empty),.loja .duas:has(>aside>.wpp-secao[hidden]:only-child){grid-template-columns:minmax(0,1fr)}
-.loja .duas>section>h2{margin:0 0 14px}
 .loja-conta{margin-left:4px;font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
 .loja-conta:empty{display:none}
-@media(max-width:1100px){.loja .duas{grid-template-columns:minmax(0,1fr)}}
 
 /* ---- Catálogo ---- */
-.catalogo{margin-top:64px}
+.catalogo{margin-top:8px}
 .catalogo-topo{display:flex;align-items:center;gap:12px}
 .catalogo-topo h2{margin-right:20px}
 .catalogo-busca{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);transition:border-color .2s}
@@ -150,7 +115,7 @@
 .pilula{flex:none;min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--muted);font:650 13px Manrope,system-ui,sans-serif;white-space:nowrap;cursor:pointer}
 .pilula:hover{color:var(--ink);border-color:var(--line-forte)}
 .pilula[aria-pressed=true]{background:var(--acao);border-color:var(--acao);color:var(--on-accent)}
-.catalogo-grade{list-style:none;margin:0 -12px;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 28px}
+.catalogo-grade{list-style:none;margin:0 -12px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr));gap:2px 28px}
 
 .app{display:flex;align-items:center;gap:14px;min-height:68px;padding:10px 12px;border-radius:12px}
 .app:hover{background:var(--hover)}
@@ -165,6 +130,10 @@
 .app-conectar:hover{background:var(--acao);border-color:var(--acao);color:var(--on-accent)}
 .app-ja{flex:none;display:inline-flex;align-items:center;gap:7px;padding-right:4px;font-size:13px;font-weight:650;color:var(--muted)}
 .app-ja::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ok)}
+/* O WhatsApp conectado abre o diálogo dele: o "Conectado" é botão, com a mesma cara e um fundo ao passar. */
+button.app-ja{height:36px;padding:0 14px 0 12px;border:1px solid transparent;border-radius:999px;background:none;font-family:Manrope,system-ui,sans-serif;cursor:pointer}
+button.app-ja:hover{border-color:var(--line-forte);color:var(--ink)}
+.app-conectar:focus-visible,button.app-ja:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 
 .catalogo-vazio{display:grid;justify-items:start;gap:14px;padding:8px 0}
 .catalogo-vazio p{font-size:15px;color:var(--muted)}
@@ -173,7 +142,6 @@
 @media(max-width:760px){
   .loja-cabeca{margin-bottom:28px}
   .loja-cabeca p{font-size:15px}
-  .catalogo{margin-top:48px}
   .catalogo-topo{flex-wrap:wrap}
   .catalogo-topo h2{flex-basis:100%;margin:0 0 4px}
   .casa .catalogo-proprio{width:48px;padding:0;justify-content:center}

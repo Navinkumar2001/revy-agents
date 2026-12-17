@@ -5,6 +5,8 @@ import { casa, descreverHorario, HORARIO_PERSONALIZADO, ultimaRodada, validarHor
 import { prontasParaLiberar } from '../../ops/aprovacao/rotinas.mjs';
 import { verificar } from '../../ops/operacao/vigia.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
+import { CONTA as CONTA_ZAP, lerSituacoes } from '../../ops/conexoes/whatsapp-pessoal/comum.mjs';
+import { whatsappEscondido } from './whatsapp-pessoal.mjs';
 import { canalDoAlerta } from '../../ops/operacao/alerta.mjs';
 import { validarIntegracoes } from '../../ops/conexoes/integracoes.mjs';
 import { lerModelo } from '../../ops/agente/modelo.mjs';
@@ -371,7 +373,17 @@ function projetarConexoes({ raiz, contas = [], pessoas, registro, manifesto, ati
       ...(conta ? { nota: nota(cs) } : viaComposio ? { nota: ativas.length ? 'Sem conta ligada na Composio' : 'Composio configurada; serviço sem medição' } : {}),
       ...(id === 'modelo' ? { modelo } : {}),
     };
-  }), ...projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }), ...timesheet, ...doWorkspace, ...extras, ...proprias];
+  }), ...projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }), ...projetarWhatsappPessoal(raiz, registro), ...timesheet, ...doWorkspace, ...extras, ...proprias];
+}
+
+// O WhatsApp do dono entra como fonte enquanto está ligado; o id é o da conta que os agentes guardam ("whatsapp"),
+// e o mapa liga cada agente marcado a ele. Só o final do número sai daqui.
+function projetarWhatsappPessoal(raiz, registro) {
+  try {
+    const dono = Object.entries(registro).find(([id, perfil]) => slug(id) && perfil?.dono === true)?.[0];
+    const s = dono && !whatsappEscondido(raiz) ? lerSituacoes(raiz)[dono] : null;
+    return s?.situacao === 'ligada' ? [{ id: CONTA_ZAP, nome: 'WhatsApp', estado: 'configurado', medicao: 'sem medição', nota: `Seu número, final ${s.final}` }] : [];
+  } catch { return []; }
 }
 
 const arredondar = (valor, casas) => Math.round(valor * 10 ** casas) / 10 ** casas;

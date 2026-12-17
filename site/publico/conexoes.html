@@ -21,11 +21,7 @@
 <p class="passo-aviso" id="aviso" role="status" hidden></p>
 <div class="loja-tela" id="tela">
 <header class="loja-cabeca"><h1>Conexões</h1><p>Conecte as ferramentas que seus agentes usam.</p></header>
-<div class="duas">
-<section aria-labelledby="t-conexoes"><h2 id="t-conexoes">Conectados <span class="loja-conta" id="conta-conectados"></span></h2>
-<div class="bloco vidro carrega" aria-busy="true"><div class="osso-tela" aria-hidden="true"><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span><span class="osso osso-texto"></span></div><span class="osso osso-chave"></span></div><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span><span class="osso osso-texto"></span></div><span class="osso osso-chave"></span></div><div class="osso-linha"><span class="osso osso-ic"></span><div><span class="osso osso-texto curto"></span><span class="osso osso-texto"></span></div><span class="osso osso-chave"></span></div></div><ul class="linhas conexoes-lista" id="conectadas"></ul></div></section>
-<aside aria-label="WhatsApp pessoal"></aside>
-</div>
+<p class="conexoes-vazio" id="so-dono" hidden>Só o dono conecta apps do escritório.</p>
 <section class="catalogo" aria-labelledby="t-catalogo">
 <div class="catalogo-topo">
 <h2 id="t-catalogo">Apps</h2>
@@ -42,6 +38,9 @@
 </div>
 <dialog class="ligar-dialogo" id="ligar" aria-labelledby="t-ligar">
 <div class="ligar-dialogo-topo"><h2 id="t-ligar">Conectar app</h2><button type="button" class="ligar-fechar" id="fechar-ligar" aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+</dialog>
+<dialog class="ligar-dialogo zap-dialogo" id="zap" aria-labelledby="t-zap">
+<div class="ligar-dialogo-topo"><h2 id="t-zap">WhatsApp</h2><button type="button" class="ligar-fechar" id="fechar-zap" aria-label="Fechar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
 </dialog>
 </main>
 <script type="module" src="/conexoes.js"></script>
