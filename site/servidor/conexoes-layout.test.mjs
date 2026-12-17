@@ -1,4 +1,4 @@
-// Tela Conexões no servidor de verdade: uma linha por conta, os rostos de quem usa, o painel de contas ao clicar e "Conectar nova".
+// Tela Conexões no servidor de verdade: uma linha por conta, os rostos de quem usa, o painel de contas ao clicar e o catálogo de apps.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
@@ -29,7 +29,7 @@ async function subir(t, { dono = true, largura = 1280, altura = 900, linear = fa
       ? { data: { results: { gmail: { status: 'active', accounts: [{ id: 'gmail_a', alias: 'pessoal', status: 'active', user_info: { email: 'a@x.com' } }, { id: 'gmail_b', alias: 'trabalho', status: 'active', user_info: { email: 'b@x.com' } }, { id: 'gmail_c', alias: '', status: 'active', user_info: { email: 'a@x.com' } }, { id: 'gmail_d', alias: '', status: 'active', user_info: { email: 'b@x.com' } }] } } } } : { data: {} };
     return resp({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(r) }] } });
   };
-  const s = criarServidor({ raiz, senha: 'x', agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't', ...env } });
+  const s = criarServidor({ raiz, senha: 'x', agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), buscarApps: async () => { throw new Error('sem rede no teste'); }, env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't', ...env } });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
@@ -116,23 +116,71 @@ test('sem TS_MCP_URL e sem token do navegador a lista não ganha as duas linhas'
   assert.equal(await p.locator('.conexoes-lista .linha', { hasText: /Navegador|Timesheet|GitHub/ }).count(), 0);
 });
 
-test('desktop: "Conectar nova" à direita da lista', { skip: !CHROME, timeout: 60000 }, async t => {
-  const p = await subir(t);
+test('desktop: Conectados em cima, catálogo embaixo em duas colunas, por categoria com contagem e "Ver todos"', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 1440, altura: 900 });
   await p.locator('.conexoes-lista .linha').first().waitFor();
-  assert.equal(await p.locator('h2#t-nova').textContent(), 'Conectar nova');
-  const { lista, lado } = await p.evaluate(() => ({ lista: document.querySelector('.conexoes-lista').getBoundingClientRect(), lado: document.querySelector('aside').getBoundingClientRect() }));
-  assert.ok(lado.left >= lista.right, `aside (${lado.left}) à direita da lista (${lista.right})`);
+  await p.locator('.catalogo .app').first().waitFor();
+  assert.equal(await p.locator('.loja-cabeca p').textContent(), 'Conecte as ferramentas que seus agentes usam.');
+  const { lista, catalogo } = await p.evaluate(() => ({ lista: document.querySelector('.conexoes-lista').getBoundingClientRect().bottom, catalogo: document.querySelector('.catalogo').getBoundingClientRect().top }));
+  assert.ok(catalogo > lista, 'catálogo abaixo da lista');
+  const primeira = p.locator('.categoria').first();
+  assert.match(await primeira.locator('h3').textContent(), /^Comunicação \d+$/);
+  const [a, b] = await primeira.locator('.app').evaluateAll(l => l.slice(0, 2).map(e => e.getBoundingClientRect()));
+  assert.ok(Math.abs(a.top - b.top) < 1 && b.left > a.right, 'duas colunas');
+  assert.equal(await primeira.locator('.app').count(), 6, 'até "Ver todos", seis por categoria');
+  // O Gmail da conta ligada aparece como conectado, sem botão.
+  assert.equal(await p.locator('.app', { hasText: 'Gmail' }).locator('.app-ja').textContent(), 'Conectado');
+  const ver = primeira.locator('.ver-todos');
+  await ver.click();
+  assert.equal(await p.locator('.ver-todos').first().getAttribute('aria-expanded'), 'true');
+  assert.ok(await primeira.locator('.app').count() > 6);
+  assert.equal(await p.evaluate(() => document.activeElement?.classList.contains('ver-todos')), true, 'o foco fica no botão');
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(p.erros.filter(e => !/404|503/.test(e)), []);
 });
 
-test('celular 390x844: "Conectar nova" abaixo da lista', { skip: !CHROME, timeout: 60000 }, async t => {
+test('celular 390x844: tudo numa coluna, sem rolagem lateral', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { largura: 390, altura: 844 });
   await p.locator('.conexoes-lista .linha').first().waitFor();
   await p.locator('.conexoes-lista .linha').first().click();
   await p.locator('.conta-painel .conta').first().waitFor();
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'painel de contas sem rolagem lateral no celular');
-  await p.locator('.conexoes-lista .linha').first().click();
-  const { fundo, topo } = await p.evaluate(() => ({ fundo: document.querySelector('.conexoes-lista').getBoundingClientRect().bottom, topo: document.querySelector('aside').getBoundingClientRect().top }));
-  assert.ok(topo > fundo, `aside (${topo}) abaixo da lista (${fundo})`);
+  await p.locator('.catalogo .app').first().waitFor();
+  const [a, b] = await p.locator('.categoria').first().locator('.app').evaluateAll(l => l.slice(0, 2).map(e => e.getBoundingClientRect()));
+  assert.ok(b.top >= a.bottom - 1, 'uma coluna');
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
+test('busca filtra o catálogo na hora; sem resultado, procura no catálogo completo; "Conectar" abre o login do app pelo catálogo', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 1440, altura: 900 });
+  await p.locator('.catalogo .app').first().waitFor();
+  await p.locator('#filtro').fill('drive');
+  // Nome que começa com a palavra vem antes; o id também conta (pipedrive).
+  assert.deepEqual(await p.locator('.catalogo .app strong').allTextContents(), ['Google Drive', 'OneDrive', 'Pipedrive']);
+  assert.equal(await p.locator('.ver-todos').count(), 0, 'filtrando, mostra tudo o que achou');
+  await p.locator('#filtro').press('Escape');
+  assert.ok(await p.locator('.catalogo .app').count() > 20);
+  // Nada na lista: o botão leva à busca antiga (POST /api/fontes/buscar), dentro do diálogo.
+  const buscas = [];
+  await p.route('**/api/fontes/buscar', r => { buscas.push(JSON.parse(r.request().postData())); r.fulfill({ json: { achado: false, mensagem: 'Ainda não dá para conectar este app pelo painel.' } }); });
+  await p.locator('#filtro').fill('pipefy');
+  await p.locator('.catalogo-vazio').getByRole('button', { name: 'Procurar “pipefy” no catálogo completo' }).click();
+  await p.locator('#ligar .ligar-cartao.vazio').waitFor();
+  assert.deepEqual(buscas, [{ nome: 'pipefy' }]);
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('#ligar').evaluate(d => d.open), false);
+  // "Conectar": o diálogo abre com o app e o servidor recebe só o id, marcado como do catálogo.
+  const entradas = [];
+  await p.route('**/api/fontes/entrar', r => { entradas.push(JSON.parse(r.request().postData())); r.fulfill({ json: { url: 'about:blank' } }); });
+  await p.locator('#filtro').fill('');
+  await p.locator('.app', { hasText: 'Slack' }).getByRole('button', { name: 'Conectar Slack' }).click();
+  await p.locator('#ligar .ligar-cartao.espera').waitFor();
+  assert.match(await p.locator('#ligar .ligar-cartao.espera strong').textContent(), /Entre no Slack/);
+  assert.deepEqual(entradas, [{ id: 'slack', catalogo: true }]);
+  await p.locator('#fechar-ligar').click();
+  // "Adicionar personalizado": o endereço do servidor MCP.
+  await p.locator('#personalizado').click();
+  assert.equal(await p.locator('#ligar input[type=url]').evaluate(e => e === document.activeElement), true);
 });
 
 test('colaborador: sem o item Conexões no trilho, estado vazio honesto e nenhum erro de script', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -144,12 +192,13 @@ test('colaborador: sem o item Conexões no trilho, estado vazio honesto e nenhum
   assert.equal(await p.getByRole('button', { name: 'Tentar de novo' }).count(), 0);
   assert.equal(await p.locator('h1').textContent(), 'Conexões');
   assert.equal(await p.locator('#trilho a[href="/conexoes"]').count(), 0);
+  await p.locator('.catalogo').waitFor({ state: 'hidden' });
   assert.deepEqual(p.erros, []);
 });
 
-test('"Conectar nova": o campo de busca é uma pílula só, sem borda nem contorno no input de dentro', { skip: !CHROME, timeout: 60000 }, async t => {
+test('catálogo: o campo de busca é uma pílula só, sem borda nem contorno no input de dentro', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { largura: 1440, altura: 900 });
-  const campo = p.locator('.ligar-busca input');
+  const campo = p.locator('.catalogo-busca input');
   await campo.waitFor();
   const estilo = async () => campo.evaluate(e => { const c = getComputedStyle(e); return { borda: ['Top', 'Right', 'Bottom', 'Left'].map(l => c['border' + l + 'Width']).join(' '), contorno: c.outlineStyle + ' ' + c.outlineWidth, sombra: c.boxShadow, fundo: c.backgroundColor, aparencia: c.appearance }; });
   const repouso = await estilo();
@@ -158,12 +207,11 @@ test('"Conectar nova": o campo de busca é uma pílula só, sem borda nem contor
   await campo.focus();
   const foco = await estilo();
   assert.equal(foco.borda, '0px 0px 0px 0px'); assert.match(foco.contorno, /^(none|solid) 0px$/); assert.equal(foco.sombra, 'none');
-  // O foco aparece na pílula: borda contínua na cor de destaque, no lugar do tracejado.
-  const pilula = await p.locator('.ligar-busca').evaluate(e => { const c = getComputedStyle(e); return { estilo: c.borderTopStyle, cor: c.borderTopColor, fundo: c.backgroundColor }; });
+  // O foco aparece na pílula: borda contínua na cor de destaque.
+  const pilula = await p.locator('.catalogo-busca').evaluate(e => { const c = getComputedStyle(e); return { estilo: c.borderTopStyle, cor: c.borderTopColor, fundo: c.backgroundColor }; });
   assert.equal(pilula.estilo, 'solid');
   await foto(p, 'conexoes-busca-foco');
-  // Entre a lupa e o botão não passa nenhuma linha vertical: nenhuma borda lateral em nenhum filho.
-  const laterais = await p.locator('.ligar-busca > *').evaluateAll(l => l.map(e => { const c = getComputedStyle(e); return c.borderLeftWidth + '/' + c.borderRightWidth + '/' + c.outlineWidth; }));
+  const laterais = await p.locator('.catalogo-busca > *').evaluateAll(l => l.map(e => { const c = getComputedStyle(e); return c.borderLeftWidth + '/' + c.borderRightWidth + '/' + c.outlineWidth; }));
   assert.equal(laterais[1], '0px/0px/0px');
 });
 
@@ -191,16 +239,14 @@ test('conta sem dona: decide entre "Da equipe" e "Só minha", com a dica de cada
   assert.equal(JSON.parse(await readFile(arquivo, 'utf8')).contas.gmail_b.dona, 'empresa');
 });
 
-test('conta só minha: "Passar para a equipe" é botão, o renomear diz o que renomeia, a busca cabe e as colunas começam juntas', { skip: !CHROME, timeout: 60000 }, async t => {
+test('conta só minha: "Passar para a equipe" é botão, o renomear diz o que renomeia e a busca cabe', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { largura: 1440, altura: 900 });
   const arquivo = join(p.raiz, 'config', 'composio-contas.json'), d = JSON.parse(await readFile(arquivo, 'utf8'));
   for (const id of ['gmail_a', 'gmail_c']) d.contas[id].dona = 'ana';
   await writeFile(arquivo, JSON.stringify(d));
   await p.reload();
   await p.locator('.conexoes-lista .linha-conta').first().waitFor();
-  const topos = await p.evaluate(() => [document.querySelector('.duas>section>.bloco'), document.getElementById('nova')].map(e => e.getBoundingClientRect().top));
-  assert.ok(Math.abs(topos[0] - topos[1]) <= 1, `os cartões das duas colunas começam juntos: ${topos.join(' e ')}`);
-  const busca = p.locator('.ligar-busca input');
+  const busca = p.locator('.catalogo-busca input');
   assert.equal(await busca.getAttribute('placeholder'), 'Buscar app');
   assert.ok(await busca.evaluate(e => { const c = getComputedStyle(e), m = document.createElement('canvas').getContext('2d'); m.font = `${c.fontWeight} ${c.fontSize} ${c.fontFamily}`; return m.measureText(e.placeholder).width <= e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight); }), 'o placeholder cabe inteiro');
   await p.locator('.conexoes-lista .linha-conta').filter({ hasText: 'pessoal' }).click();
@@ -251,7 +297,7 @@ test('erro ao ler as contas: "Não consegui ler as contas agora" com Tentar de n
 // Primeiro passo: sem Composio ligada a página mostra só o cartão "Ligue a Composio".
 const semComposio = { env: { COMPOSIO_MCP_URL: '', COMPOSIO_MCP_TOKEN: '' } };
 
-test('sem Composio: só o cartão "Ligue a Composio"; lista e "Conectar nova" escondidas; nenhum nome técnico', { skip: !CHROME, timeout: 60000 }, async t => {
+test('sem Composio: só o cartão "Ligue a Composio"; lista e catálogo escondidos; nenhum nome técnico', { skip: !CHROME, timeout: 60000 }, async t => {
   for (const [largura, altura] of [[1440, 900], [390, 844]]) {
     const p = await subir(t, { ...semComposio, largura, altura });
     const cartao = p.locator('.passo-composio');
@@ -261,7 +307,7 @@ test('sem Composio: só o cartão "Ligue a Composio"; lista e "Conectar nova" es
     assert.equal(await cartao.locator('input[type=url]').count(), 1);
     assert.equal(await cartao.locator('input[type=password][autocomplete=off]').count(), 1);
     assert.equal(await cartao.locator('button[type=submit]').textContent(), 'Conferir e ligar');
-    assert.equal(await p.locator('.duas').isVisible(), false, 'lista e "Conectar nova" escondidas');
+    assert.equal(await p.locator('#tela').isVisible(), false, 'lista e catálogo escondidos');
     assert.equal(await p.locator('#conectadas .linha').count(), 0);
     assert.ok(!(await p.locator('body').innerText()).includes('COMPOSIO_MCP'));
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sem rolagem lateral');
@@ -292,10 +338,10 @@ test('sem Composio: erro do servidor aparece em role=status e a chave segue no c
     await foto(p, `composio-passo-erro-${largura}`);
     ligada = true;
     await cartao.locator('button[type=submit]').click();
-    await p.locator('.duas').waitFor({ state: 'visible' });
+    await p.locator('#tela').waitFor({ state: 'visible' });
     assert.equal(await p.locator('.passo-composio').count(), 0);
     assert.ok(!(await p.content()).includes('ck_segredo'), 'chave não fica na página');
-    await p.locator('h2#t-nova').waitFor();
+    await p.locator('#t-catalogo').waitFor();
     await foto(p, `composio-passo-depois-${largura}`);
   }
 });
@@ -304,5 +350,5 @@ test('com Composio ligada o cartão não aparece', { skip: !CHROME, timeout: 600
   const p = await subir(t);
   await p.locator('.conexoes-lista .linha').first().waitFor();
   assert.equal(await p.locator('.passo-composio').count(), 0);
-  assert.equal(await p.locator('.duas').isVisible(), true);
+  assert.equal(await p.locator('#tela').isVisible(), true);
 });

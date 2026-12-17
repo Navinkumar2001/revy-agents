@@ -28,6 +28,28 @@ const NOMES = {
 export const CATALOGO = Object.keys(NOMES);
 export const nomeToolkit = slug => NOMES[slug] ?? slug;
 
+// Apps ligados pelo catálogo da tela Conexões que não estão em NOMES: ficam em disco e entram em CATALOGO,
+// para a listagem das contas perguntar por eles também (senão a conta ligada nunca aparecia na lista).
+const arquivoExtras = raiz => arquivoConexao(raiz, 'composio-extras');
+const somarApp = (slug, nome) => {
+  if (typeof slug !== 'string' || !/^[a-z][a-z0-9_]{0,40}$/.test(slug) || typeof nome !== 'string' || !nome.trim()) return;
+  if (!Object.hasOwn(NOMES, slug)) NOMES[slug] = nome.trim().slice(0, 60);
+  if (!CATALOGO.includes(slug)) CATALOGO.push(slug);
+};
+export function carregarExtras(raiz) {
+  try { for (const [slug, nome] of Object.entries(JSON.parse(readFileSync(arquivoExtras(raiz), 'utf8')) ?? {})) somarApp(slug, nome); } catch {}
+}
+export function registrarApp(raiz, slug, nome) {
+  carregarExtras(raiz);
+  if (CATALOGO.includes(slug)) return;
+  somarApp(slug, nome);
+  if (!CATALOGO.includes(slug)) return;
+  let atual = {};
+  try { atual = JSON.parse(readFileSync(arquivoExtras(raiz), 'utf8')) ?? {}; } catch {}
+  mkdirSync(dirname(arquivoExtras(raiz)), { recursive: true });
+  writeFileSync(arquivoExtras(raiz), JSON.stringify({ ...atual, [slug]: NOMES[slug] }, null, 2) + '\n');
+}
+
 const resultados = r => {
   const texto = r?.structuredContent ?? r?.content?.find(c => c.type === 'text')?.text;
   return (typeof texto === 'string' ? JSON.parse(texto) : texto)?.data?.results;
@@ -96,6 +118,7 @@ export function chamarComposio({ raiz, env = process.env, buscar }) {
 }
 
 export async function listarContas({ raiz, env = process.env, buscar }) {
+  carregarExtras(raiz);
   const chamar = chamarComposio({ raiz, env, buscar });
   if (!chamar) return [];
   // Ligado: uma entrada por conta, com dona e apelido; a migração das contas antigas para "empresa" fecha aqui.
@@ -106,6 +129,7 @@ export async function listarContas({ raiz, env = process.env, buscar }) {
 // A última lista lida fica em disco: reiniciar o painel não pode apagar as contas até o próximo clique no botão.
 const arquivoContas = raiz => arquivoConexao(raiz, 'composio-contas');
 export function lerContasSalvas(raiz) {
+  carregarExtras(raiz);
   try {
     const l = JSON.parse(readFileSync(arquivoContas(raiz), 'utf8'));
     return Array.isArray(l) ? l.filter(c => typeof c?.toolkit === 'string' && CATALOGO.includes(c.toolkit)).map(c => ({ toolkit: c.toolkit, conta: typeof c.conta === 'string' ? c.conta : '', ...(typeof c.id === 'string' ? { id: c.id } : {}), ...(typeof c.apelido === 'string' ? { apelido: c.apelido } : {}), ...(typeof c.dona === 'string' ? { dona: c.dona } : {}) })) : [];

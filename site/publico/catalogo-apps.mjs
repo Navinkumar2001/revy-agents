@@ -1,0 +1,31 @@
+// Regras puras do catálogo da tela Conexões: filtro da busca e agrupamento por categoria.
+// Sem import de navegador: o teste de Node carrega este arquivo direto.
+
+export const normalizar = (t) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+// Cada palavra digitada tem de aparecer no nome, no id, na frase ou na categoria do app.
+// O nome que começa com o que foi digitado vem antes; depois, o que só bate na frase ou na categoria.
+export function filtrarApps(apps, termo) {
+  const t = normalizar(termo);
+  if (!t) return apps;
+  const palavras = t.split(' '), junto = t.replaceAll(' ', '');
+  const nota = (a) => {
+    const nome = normalizar(a.nome), id = a.id.replaceAll('_', '');
+    if (nome.startsWith(t) || id.startsWith(junto)) return 0;
+    if (palavras.every((p) => nome.includes(p) || id.includes(p))) return 1;
+    const tudo = `${nome} ${id} ${normalizar(a.descricao)} ${normalizar(a.categoria)}`;
+    return palavras.every((p) => tudo.includes(p)) ? 2 : -1;
+  };
+  return apps.map((a, i) => ({ a, n: nota(a), i })).filter((x) => x.n >= 0).sort((x, y) => x.n - y.n || x.i - y.i).map((x) => x.a);
+}
+
+// Grupos na ordem em que as categorias aparecem na lista (o servidor já manda na ordem da tela).
+export function agrupar(apps) {
+  const grupos = new Map();
+  for (const a of apps) {
+    const c = a.categoria || 'Outros';
+    if (!grupos.has(c)) grupos.set(c, { categoria: c, apps: [] });
+    grupos.get(c).apps.push(a);
+  }
+  return [...grupos.values()];
+}

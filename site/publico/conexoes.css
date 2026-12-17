@@ -1,4 +1,5 @@
-/* Tela Conexões: as contas num vidro largo e "Conectar nova" na borda direita. O resto da página vem de painel.css. */
+/* Tela Conexões: título e uma linha do que é; "Conectados" num vidro largo com o WhatsApp pessoal ao lado; embaixo, o
+   catálogo de apps por categoria, em duas colunas de linhas (uma até 760px). O resto da página vem de painel.css. */
 .casa .tag{font-size:13px;padding:3px 9px}
 .casa .linha{padding:14px 0;gap:14px}
 .casa .linha strong{font-size:15px}
@@ -7,7 +8,6 @@
 
 .bloco{border-radius:16px;padding:8px 22px 14px}
 .bloco .linhas{margin-top:4px}
-#nova.bloco{padding:16px 18px 18px}
 .conexoes-lista .linha:focus-visible{outline:2px solid var(--gelo);outline-offset:2px;border-radius:8px}
 /* Uma entrada por conta (e-mail). Fechada: marcas dos apps, nome, rostos e seta. Aberta: as ligações dela numa trilha à esquerda. */
 .conexoes-lista>li{display:block}
@@ -67,6 +67,7 @@
    Monocromático; a cor do ponto diz o estado e vem sempre com o texto. */
 .wpp-secao[hidden]{display:none}
 .wpp-secao>h2{margin:32px 0 14px}
+.loja aside .wpp-secao>h2{margin-top:0}
 .passo+.wpp-secao{max-width:560px}
 .wpp{display:grid;gap:14px;padding:18px 18px 20px}
 .wpp-topo{display:flex;align-items:center;gap:14px}
@@ -106,3 +107,90 @@
 .wpp-erro[hidden]{display:none}
 .wpp-vivo{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media(max-width:700px){.wpp-acoes .acao{flex:1 1 auto}}
+
+/* ---- Página ---- */
+.loja{max-width:1180px}
+.loja-cabeca{margin:0 0 36px}
+.loja-cabeca p{margin-top:8px;font-size:16px;line-height:1.5;color:var(--muted)}
+.loja .duas{grid-template-columns:minmax(0,1fr) minmax(300px,380px);gap:32px}
+/* Sem WhatsApp pessoal nesta instalação, "Conectados" ocupa a largura. */
+.loja .duas:has(>aside:empty),.loja .duas:has(>aside>.wpp-secao[hidden]:only-child){grid-template-columns:minmax(0,1fr)}
+.loja .duas>section>h2{margin:0 0 14px}
+.loja-conta{margin-left:4px;font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
+.loja-conta:empty{display:none}
+@media(max-width:1100px){.loja .duas{grid-template-columns:minmax(0,1fr)}}
+
+/* ---- Catálogo ---- */
+.catalogo{margin-top:64px}
+.catalogo-topo{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.catalogo-topo h2{margin-right:20px}
+.catalogo-busca{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);transition:border-color .2s}
+.catalogo-busca:hover{border-color:var(--line-forte)}
+.catalogo-busca:focus-within{border-color:var(--claro);box-shadow:var(--ring)}
+.catalogo-busca>svg{flex:none;width:18px;height:18px;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round}
+.catalogo-busca input{flex:1;min-width:0;height:100%;border:0;outline:0;padding:0;background:none;color:var(--ink);font:500 15px Manrope,system-ui,sans-serif}
+.catalogo-busca input:focus,.catalogo-busca input:focus-visible{outline:0;box-shadow:none}
+.catalogo-busca input::placeholder{color:var(--muted)}
+.catalogo-busca input::-webkit-search-cancel-button{-webkit-appearance:none}
+.casa .catalogo-proprio{flex:none;display:inline-flex;align-items:center;gap:8px;height:48px;padding:0 18px 0 14px;border-radius:12px;font-size:14px;color:var(--ink)}
+.catalogo-proprio svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.catalogo-aviso{margin:4px 0 0;font-size:14px;line-height:1.5;color:var(--muted)}
+.catalogo-aviso:empty{display:none}
+
+.catalogo-lista{display:grid;gap:44px;margin-top:32px}
+.catalogo-lista[aria-busy=true]>:not(.osso-tela),.catalogo-lista:not([aria-busy=true])>.osso-tela{display:none!important}
+.catalogo-osso .catalogo-grade{margin-top:18px}
+.catalogo-osso .osso-linha{padding:12px}
+.categoria-topo{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.categoria-topo h3{margin:0;font-size:17px;font-weight:650;letter-spacing:-.025em}
+.ver-todos{display:inline-flex;align-items:center;gap:2px;min-height:36px;margin-right:-6px;padding:0 4px 0 10px;border:0;border-radius:8px;background:none;color:var(--muted);font:650 14px Manrope,system-ui,sans-serif;cursor:pointer}
+.ver-todos:hover{color:var(--ink)}
+.ver-todos svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s var(--mola,ease)}
+.ver-todos[aria-expanded=true] svg{transform:rotate(90deg)}
+.catalogo-grade{list-style:none;margin:10px -12px 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 28px}
+
+.app{display:flex;align-items:center;gap:14px;min-height:68px;padding:10px 12px;border-radius:12px}
+.app:hover{background:var(--hover)}
+.app-chip{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:#fff;border:1px solid var(--line);overflow:hidden}
+.app-chip img{width:24px;height:24px;object-fit:contain;display:block}
+.app-chip.sem-logo{background:var(--raised);color:var(--ink);font:650 16px Manrope,system-ui,sans-serif}
+.app-txt{flex:1;min-width:0;display:grid;gap:2px}
+.app-txt strong{font-size:15px;font-weight:650;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-desc{font-size:13px;line-height:1.4;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-conectar{flex:none;display:inline-flex;align-items:center;gap:5px;height:36px;padding:0 14px 0 10px;border:1px solid var(--line-forte);border-radius:999px;background:transparent;color:var(--ink);font:650 13px Manrope,system-ui,sans-serif;cursor:pointer}
+.app-conectar svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+.app-conectar:hover{background:var(--acao);border-color:var(--acao);color:var(--on-accent)}
+.app-ja{flex:none;display:inline-flex;align-items:center;gap:7px;padding-right:4px;font-size:13px;font-weight:650;color:var(--muted)}
+.app-ja::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ok)}
+
+.catalogo-vazio{display:grid;justify-items:start;gap:14px;padding:8px 0}
+.catalogo-vazio p{font-size:15px;color:var(--muted)}
+.catalogo-vazio .acao{min-height:44px}
+
+@media(max-width:760px){
+  .loja-cabeca{margin-bottom:28px}
+  .loja-cabeca p{font-size:15px}
+  .catalogo{margin-top:48px}
+  .catalogo-topo{flex-wrap:wrap}
+  .catalogo-topo h2{flex-basis:100%;margin:0 0 4px}
+  .casa .catalogo-proprio{width:48px;padding:0;justify-content:center}
+  .catalogo-proprio span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .catalogo-grade{grid-template-columns:minmax(0,1fr)}
+  .catalogo-grade{margin-inline:-8px}
+  .app{padding-inline:8px}
+}
+@media(prefers-reduced-motion:reduce){.ver-todos svg,.catalogo-busca{transition:none}}
+
+/* ---- Diálogo de conectar (ligar-app.mjs embutido) ---- */
+.ligar-dialogo{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 48px);padding:18px 22px 22px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);font-family:Manrope,system-ui,sans-serif;font-size:15px}
+.ligar-dialogo::backdrop{background:rgb(0 0 0 / .45)}
+.ligar-dialogo-topo{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ligar-dialogo h2{margin:0;font-size:17px;font-weight:650;letter-spacing:-.025em}
+.ligar-fechar{display:grid;place-items:center;width:40px;height:40px;margin-right:-8px;border:0;border-radius:10px;background:none;color:var(--muted);cursor:pointer}
+.ligar-fechar:hover{background:var(--hover);color:var(--ink)}
+.ligar-fechar svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.ligar-dialogo .ligar{margin-top:4px}
+.ligar-dialogo .ligar-msg:empty{display:none}
+.ligar-procurando{margin:14px 0 0;font-size:14px;color:var(--muted)}
+.ligar-dialogo .ligar-cartao.vazio{border:0;padding:0;background:none}
+.ligar-dialogo .ligar-linha input:focus-visible{outline:0;box-shadow:none;border-color:var(--claro)}

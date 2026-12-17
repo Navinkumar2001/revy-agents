@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { erro } from './skills.mjs';
 import { gravarAtomico } from '../../ops/comum/util.mjs';
 import { lerIntegracoes, validarIntegracoes } from '../../ops/conexoes/integracoes.mjs';
-import { chamarComposio, removerToolkit, removerConta, nomeToolkit, baixarMarcas } from '../../ops/conexoes/composio.mjs';
+import { chamarComposio, removerToolkit, removerConta, nomeToolkit, baixarMarcas, registrarApp } from '../../ops/conexoes/composio.mjs';
+import { appDoCatalogo } from '../../ops/conexoes/composio-apps.mjs';
 import { buscarNoRegistro, buscarNaComposio, conectarNaComposio, baixarMarcaFonte, marcaDaFonte, pastaFontes } from '../../ops/conexoes/fontes-busca.mjs';
 import { iniciarLogin, trocarCodigo, lerConexao, gravarConexao, temConexao, arquivoConexao } from '../../ops/conexoes/mcp-login.mjs';
 import { clienteMcp, cabecalhoDaConexao, listarTools, nomeExposto } from '../../ops/conexoes/mcp-conexao.mjs';
@@ -51,17 +52,25 @@ export function criarFontes({ raiz, env = process.env, buscar = fetch, buscarMar
   // Só o erro "apelido já usado" (400 de apelidoLivre) vale como ocupado; qualquer outro (registro ilegível) sobe.
   const apelidoDisponivel = (toolkit, apelido) => { try { apelidoLivre(raiz, toolkit, apelido); return true; } catch (e) { if (e?.status === 400) return false; throw e; } };
 
-  async function entrar({ id: ident, url, nome }, redirect) {
+  async function entrar({ id: ident, url, nome, catalogo }, redirect) {
     let a;
     if (typeof url === 'string') {
       if (!/^https:\/\/[^\s]+$/.test(url) || typeof nome !== 'string' || !ID.test(ident)) throw erro(400, 'Endereço ou nome inválido.');
       a = { tipo: 'mcp', id: ident, nome, url };
       achados.set(ident, a);
+    } else if (catalogo === true) {
+      // "Conectar" do catálogo da tela: o app vem da lista da Composio que a tela mostrou, sem a busca por nome.
+      const app = appDoCatalogo(raiz, ident);
+      if (!app) throw erro(404, 'Este app saiu do catálogo. Busque pelo nome.');
+      a = { tipo: 'composio', id: app.id, nome: app.nome };
+      achados.set(app.id, a);
     } else a = achados.get(id(ident));
     if (!a) throw erro(404, 'Busque o app de novo.');
     if (a.tipo === 'composio') {
       const chamar = composio();
       if (!chamar) throw erro(400, 'A Composio não está configurada.');
+      // App fora da lista conhecida (achado no catálogo ou na busca): entra nela, senão a conta ligada não aparece.
+      registrarApp(raiz, a.id, a.nome);
       if (!moduloLigado('pessoas', raiz)) return { url: await conectarNaComposio({ toolkit: a.id, chamar }) };
       // Primeira ligação pelo "Conectar um app": conta da empresa, com o nome do app de apelido (o painel tem "Adicionar outra conta" para as pessoais).
       let apelido = nomeToolkit(a.id);

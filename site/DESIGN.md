@@ -265,6 +265,10 @@ com endereço próprio (`/memoria?agente=<id>`) e a do caderno aberto sobe. Aber
 - **Movimento:** ao abrir, o personagem sai da capa e vai para a página (View Transitions); com movimento reduzido, troca direto.
 - **Esquecer:** a linha some na hora e o Desfazer vale mesmo depois de trocar de caderno.
 
+### Conexões
+
+Título "Conexões" e a linha "Conecte as ferramentas que seus agentes usam.". Em cima, "Conectados" com a contagem (uma linha por conta, como antes) e o WhatsApp pessoal ao lado; sem ele, "Conectados" ocupa a largura. Embaixo, "Apps": busca larga que filtra na hora (nome, id, frase e categoria, sem acento) e "Adicionar personalizado" (endereço de um servidor MCP; só o "+" até 760px). O catálogo vem por categoria em português, com a contagem e "Ver todos" quando passa de seis; categoria com menos de três apps vai para "Outros". Cada app é uma linha de 68px em duas colunas (uma até 760px): a logo da marca num quadrado branco de 40px (raio 10px) nos dois temas, nome, uma linha cinza do que faz com reticências e "+ Conectar" em pílula de contorno, que enche no hover. App já ligado diz "Conectado" com o ponto `--ok`. Sem resultado, a frase e "Procurar “x” no catálogo completo". "Conectar", a busca completa e o personalizado abrem `ligar-app.mjs` num `<dialog>` de 560px.
+
 ### Espera
 
 Duas esperas, as duas em `espera.mjs` e `casca.css`, monocromáticas:

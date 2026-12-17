@@ -1,5 +1,8 @@
-// Tela Conexões: uma linha por conta (e-mail) (GET /api/estado, só o dono), com o rosto de quem a usa (GET /api/agentes).
-// Clicar na linha abre as ligações daquela conta, uma por app (renomear, remover); à direita, "Conectar nova".
+// Tela Conexões: em cima, "Conectados", uma linha por conta (e-mail) (GET /api/estado, só o dono), com o rosto de quem a
+// usa (GET /api/agentes); clicar na linha abre as ligações daquela conta, uma por app (renomear, remover). Ao lado, o
+// WhatsApp pessoal. Embaixo, o catálogo de apps da Composio por categoria (GET /api/composio/apps), com busca que filtra
+// na hora; sem resultado, a busca cai no catálogo completo (ligar-app.mjs). "Conectar" e "Adicionar personalizado"
+// abrem o mesmo ligar-app.mjs num diálogo.
 import { avatarHtml, ajustarAvatares, FAZ_REVY } from '/personagens.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
 import { esperarTela } from '/espera.mjs';
@@ -7,6 +10,8 @@ import { criarPassoComposio } from '/composio-passo.mjs';
 import { criarContasDoApp } from '/contas-app.mjs';
 import { elemento, nomeDoApp, pastilha, porEmail, miolo, linhaDoApp, separarConexoes } from '/contas-lista.mjs';
 import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
+import { filtrarApps, agrupar, normalizar } from '/catalogo-apps.mjs';
+import { ensinarNomes } from '/nomes-contas.mjs';
 import { criarWhatsappPessoal } from '/whatsapp-pessoal.mjs';
 
 const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy', faz: FAZ_REVY, contas: [] }];
@@ -90,11 +95,113 @@ function desenhar() {
     const usam = quemUsa(item);
     return linhaDoApp(item, grupos.length + i, usam.length ? rostosDe(usam) : null);
   });
-  ul.replaceChildren(...(grupos.length || apps.length ? [...grupos.map((g, i) => linha(g, i)), ...apps] : [elemento('li', 'Nenhuma conta conectada.', 'conexoes-vazio')]));
+  ul.replaceChildren(...(grupos.length || apps.length ? [...grupos.map((g, i) => linha(g, i)), ...apps] : [elemento('li', 'Nenhum app conectado ainda. Escolha um na lista de apps.', 'conexoes-vazio')]));
+  document.getElementById('conta-conectados').textContent = grupos.length + apps.length || '';
+  if (catalogo && !caixa.contains(document.activeElement)) desenharCatalogo();
+}
+
+// ---- catálogo ----
+const LIMITE = 6; // por categoria, até "Ver todos"
+const MAIS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+const SETA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+let catalogo = null, termo = '', composioLigada = null;
+const abertas = new Set();
+const caixa = document.getElementById('catalogo'), avisoCat = document.getElementById('catalogo-aviso'), filtro = document.getElementById('filtro');
+const dialogo = document.getElementById('ligar');
+const ligar = criarLigarApp({ api, aoLigar: () => atualizar(), embutido: true, aoFechar: () => dialogo.close() });
+dialogo.append(ligar);
+document.getElementById('fechar-ligar').addEventListener('click', () => dialogo.close());
+dialogo.addEventListener('click', (e) => { if (e.target === dialogo) dialogo.close(); });
+// Abre o diálogo e roda o passo no mesmo clique: o login abre uma aba nova, e o navegador só deixa dentro do clique.
+const abrirLigar = (passo) => { if (!dialogo.open) dialogo.showModal(); passo(); };
+document.getElementById('personalizado').addEventListener('click', () => abrirLigar(() => ligar.manual()));
+
+const ligados = () => new Set([...itens.map((f) => f.toolkit), ...soApps.map((f) => f.toolkit ?? f.id)]);
+const marcaDoApp = (a) => `/marcas/composio/${a.id}.svg`;
+
+// A logo vem do servidor (a CSP não deixa buscar fora); sem logo, a inicial na pastilha.
+function chipDoApp(a) {
+  const chip = elemento('span', undefined, 'app-chip'), img = document.createElement('img');
+  img.src = marcaDoApp(a); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+  img.addEventListener('error', () => { chip.classList.add('sem-logo'); chip.textContent = a.nome.charAt(0).toUpperCase(); }, { once: true });
+  chip.append(img);
+  return chip;
+}
+
+function linhaApp(a, ja) {
+  const li = elemento('li', undefined, 'app'), txt = elemento('div', undefined, 'app-txt'), desc = elemento('span', a.descricao, 'app-desc');
+  if (a.descricao) desc.title = a.descricao;
+  txt.append(elemento('strong', a.nome), desc);
+  li.append(chipDoApp(a), txt);
+  if (ja.has(a.id)) li.append(elemento('span', 'Conectado', 'app-ja'));
+  else {
+    const b = elemento('button', undefined, 'app-conectar'); b.type = 'button'; b.innerHTML = MAIS; b.append(elemento('span', 'Conectar'));
+    b.setAttribute('aria-label', `Conectar ${a.nome}`);
+    b.addEventListener('click', () => abrirLigar(() => ligar.ligar({ ...a, marca: marcaDoApp(a) })));
+    li.append(b);
+  }
+  return li;
+}
+
+const procurarFora = () => { const nome = filtro.value.trim(); if (nome.length >= 2) abrirLigar(() => ligar.procurar(nome)); };
+
+function desenharCatalogo() {
+  if (!catalogo || composioLigada !== true) return; // sem Composio (ou antes de saber) a tela é só o primeiro passo: nada de pedir as logos
+  const achados = filtrarApps(catalogo, termo), ja = ligados();
+  if (!achados.length) {
+    const vazio = elemento('div', undefined, 'catalogo-vazio'), b = elemento('button', `Procurar “${filtro.value.trim()}” no catálogo completo`, 'acao');
+    b.type = 'button'; b.addEventListener('click', procurarFora);
+    vazio.append(elemento('p', catalogo.length ? `Nenhum app com “${filtro.value.trim()}” nesta lista.` : 'A lista de apps não carregou.'), b);
+    b.hidden = filtro.value.trim().length < 2;
+    caixa.replaceChildren(vazio);
+    return;
+  }
+  caixa.replaceChildren(...agrupar(achados).map((g) => {
+    const sec = elemento('section', undefined, 'categoria'), id = `cat-${normalizar(g.categoria).replaceAll(' ', '-')}`;
+    const topo = elemento('div', undefined, 'categoria-topo'), h = elemento('h3'); h.id = id;
+    h.append(`${g.categoria} `, elemento('span', String(g.apps.length), 'loja-conta'));
+    topo.append(h);
+    const dobra = !termo && g.apps.length > LIMITE, aberta = abertas.has(g.categoria);
+    if (dobra) {
+      const v = elemento('button', undefined, 'ver-todos'); v.type = 'button'; v.dataset.categoria = g.categoria;
+      v.setAttribute('aria-expanded', String(aberta)); v.setAttribute('aria-controls', `${id}-lista`);
+      v.append(elemento('span', aberta ? 'Ver menos' : 'Ver todos')); v.insertAdjacentHTML('beforeend', SETA);
+      v.addEventListener('click', () => {
+        if (aberta) abertas.delete(g.categoria); else abertas.add(g.categoria);
+        desenharCatalogo();
+        caixa.querySelector(`.ver-todos[data-categoria="${CSS.escape(g.categoria)}"]`)?.focus();
+      });
+      topo.append(v);
+    }
+    const ul = elemento('ul', undefined, 'catalogo-grade'); ul.id = `${id}-lista`; ul.setAttribute('aria-labelledby', id);
+    ul.append(...(dobra && !aberta ? g.apps.slice(0, LIMITE) : g.apps).map((a) => linhaApp(a, ja)));
+    sec.append(topo, ul);
+    return sec;
+  }));
+}
+
+filtro.addEventListener('input', () => { termo = filtro.value; desenharCatalogo(); });
+filtro.addEventListener('keydown', (e) => { if (e.key === 'Escape' && filtro.value) { e.preventDefault(); filtro.value = termo = ''; desenharCatalogo(); } });
+// Enter sem nada na lista: procura no catálogo completo da Composio, como a busca antiga.
+document.getElementById('busca').addEventListener('submit', (e) => { e.preventDefault(); if (catalogo && !filtrarApps(catalogo, termo).length) procurarFora(); });
+
+async function lerCatalogo() {
+  try {
+    const r = await fetch('/api/composio/apps', { cache: 'no-store' });
+    if (r.status === 403) { document.querySelector('.catalogo').hidden = true; return; } // colaborador não liga apps do escritório
+    if (!r.ok) throw new Error();
+    catalogo = (await r.json()).apps ?? [];
+    ensinarNomes(catalogo);
+  } catch {
+    catalogo = [];
+    avisoCat.textContent = 'Não consegui carregar a lista de apps. Digite o nome e aperte Enter para procurar no catálogo completo.';
+  }
+  caixa.removeAttribute('aria-busy');
+  desenhar(); // os nomes do catálogo valem também para a lista de conectados
 }
 
 // Sem a Composio ligada a página é só o cartão do primeiro passo; ligou, volta a tela normal.
-const passo = document.getElementById('passo'), duas = document.querySelector('.duas'), aviso = document.getElementById('aviso');
+const passo = document.getElementById('passo'), duas = document.getElementById('tela'), aviso = document.getElementById('aviso');
 function mostrarPasso(sim) {
   if (sim && !passo.querySelector('.passo-composio')) {
     const h1 = document.createElement('h1'); h1.textContent = 'Conexões';
@@ -108,6 +215,7 @@ function mostrarPasso(sim) {
 const whatsapp = criarWhatsappPessoal({ api, aoMudar: () => {} });
 
 function aplicar({ todas, leitura: l, composio }, { soSeMudou } = {}) {
+  composioLigada = composio;
   mostrarPasso(!composio);
   if (!composio) return;
   // Releitura em segundo plano (voltar à aba) que falha não troca a lista boa pelo erro.
@@ -121,6 +229,7 @@ async function atualizar(opcoes) { aplicar(await conexoes(), opcoes); }
 // O dado novo da rede só redesenha se ninguém está digitando num painel de contas aberto.
 const digitando = () => ul.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
 const ja = {};
+lerCatalogo(); // corre junto com as contas: a primeira leitura da lista da Composio pode levar uns segundos
 await esperarTela(async () => {
   // O WhatsApp pessoal lê o estado na rede (QR e conexão não podem vir do guardado), junto com as outras leituras.
   const zap = whatsapp.atualizar();
@@ -130,7 +239,6 @@ await esperarTela(async () => {
   ]);
   if (!ja.agentes) lista = l;
   if (!ja.conexoes) aplicar(c); else desenhar();
-  document.getElementById('nova').append(criarLigarApp({ api, aoLigar: () => atualizar() }));
   await zap;
 });
 // OAuth feito em outra aba: ao voltar para esta, lê de novo.
