@@ -67,7 +67,7 @@ test("XML do timer e do backup: intervalo ou horário do dia, com limite, sem ga
   const opcoes = { raiz: RAIZ, node: NODE, conhost: CONHOST, usuario: "maquina\\dono" };
   const timer = xmlDaTarefa(tarefa("timer"), opcoes);
   assert.match(timer, /<Interval>PT1M<\/Interval>/);
-  assert.match(timer, /<ExecutionTimeLimit>PT30M<\/ExecutionTimeLimit>/);
+  assert.match(timer, /<ExecutionTimeLimit>PT70M<\/ExecutionTimeLimit>/);
   assert.match(xmlDaTarefa(tarefa("timer-lento"), opcoes), /<Interval>PT15M<\/Interval>/);
   assert.doesNotMatch(timer, /LogonTrigger|CalendarTrigger/);
   const backup = xmlDaTarefa(tarefa("backup"), opcoes);

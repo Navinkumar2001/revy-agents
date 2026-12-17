@@ -92,7 +92,7 @@ export function montarTarefas({ backup = "02:30", resumo = "08:00", tunel = fals
     { nome: "gateway", descricao: "Gateway do OpenClaw no perfil do brain. Volta em até um minuto se cair.", noLogon: true, aCadaMin: 1 },
     { nome: "painel", descricao: "Painel do brain. Volta em até um minuto se cair.", noLogon: true, aCadaMin: 1 },
     ...(tunel ? [{ nome: "tunel", descricao: "Túnel da Cloudflare até o painel. Volta em até um minuto se cair.", noLogon: true, aCadaMin: 1 }] : []),
-    { nome: "timer", descricao: "Rodada rápida do timer: rotinas no horário e retomada depois do sim.", aCadaMin: 1, limiteMin: 30 },
+    { nome: "timer", descricao: "Rodada rápida do timer: rotinas no horário e retomada depois do sim.", aCadaMin: 1, limiteMin: 70 },
     { nome: "timer-lento", descricao: "Rodada lenta do timer: sincronizar, expirar, git-sync, busca e permissões.", aCadaMin: 15, limiteMin: 60 },
     { nome: "vigia", descricao: "Confere o gateway, o timer e o backup; alerta no Telegram (ou por email).", aCadaMin: 5, limiteMin: 10 },
     ...(comResumo ? [{ nome: "resumo", descricao: "Resumo do dia no Telegram (ou por email).", diarioAs: resumo, limiteMin: 10 }] : []),
@@ -415,7 +415,8 @@ const UNITS = {
   xvfb: { sempre: true, descricao: "Tela virtual (Xvfb :99) do navegador do brain" },
   novnc: { sempre: true, descricao: "noVNC na tela virtual, para ver o navegador do brain", depende: "xvfb" },
   navegador: { sempre: true, descricao: "Chromium do Claude Code na tela :99 (CDP em 127.0.0.1)", depende: "xvfb" },
-  timer: { cada: "1min", limiteMin: 30, descricao: "Rodada rápida do timer" },
+  // 70 min: uma rotina de horário (até 30 min) e um item de rotina por evento (até 30 min) cabem na mesma rodada.
+  timer: { cada: "1min", limiteMin: 70, descricao: "Rodada rápida do timer" },
   "timer-lento": { cada: "15min", limiteMin: 60, descricao: "Rodada lenta do timer" },
   vigia: { cada: "5min", limiteMin: 10, descricao: "Vigia do gateway, do timer e do backup" },
   resumo: { diarioAs: "08:00", limiteMin: 10, descricao: "Resumo do dia" },

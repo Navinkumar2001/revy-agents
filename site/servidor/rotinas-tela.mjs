@@ -25,6 +25,7 @@ const SLUG = /^[a-z][a-z0-9-]{0,79}$/;
 const ERROS_CONHECIDOS = [
   'horário inválido', 'pessoa não cadastrada', 'projeto não encontrado', 'entrega falhou', 'consulta ao gateway falhou',
   'leitura da fonte falhou', 'gatilho inválido', 'executor inválido', 'entrega inválida', 'fonte do GitHub só do dono: não lida', 'item parou várias vezes',
+  'passou do tempo e foi cortada', 'conversa da rotina não abriu',
 ];
 const MOTIVOS_SEM_ENTREGA = ['resposta vazia', 'sem canal de entrega'];
 const URL_DO_GITHUB = 'https://github.com/';
@@ -62,7 +63,9 @@ export function resultadoDaExecucao(linhas) {
   return { resultado: 'sem entrega', texto: MOTIVOS_SEM_ENTREGA.includes(motivo) ? `Nada entregue (${motivo})` : 'Nada entregue' };
 }
 
-// Grupos (id + quando) do log, por id, do mais antigo ao mais novo.
+// Grupos do log, por id, do mais antigo ao mais novo. Uma execução é id + conversa quando a linha tem conversa: a rotina que roda
+// no painel grava a abertura (noPainel) e, minutos depois, a entrega, cada uma com o seu `quando` (17 dez 2026, a Prospecção
+// aparecia como "Não entregou" com a entrega logo depois). Sem conversa, vale id + quando.
 function gruposDoLog(raiz) {
   const arquivo = arquivoCronsLog(raiz);
   const linhas = existsSync(arquivo) ? readFileSync(arquivo, 'utf8').split('\n').slice(-LINHAS_DO_LOG) : [];
@@ -74,9 +77,10 @@ function gruposDoLog(raiz) {
     const instante = Date.parse(l.quando);
     if (!Number.isFinite(instante)) continue;
     const grupos = porId.get(l.id) ?? new Map();
-    const grupo = grupos.get(l.quando) ?? { instante, quando: new Date(instante).toISOString(), linhas: [] };
+    const chave = typeof l.conversa === 'string' && l.conversa ? `conversa:${l.conversa}` : l.quando;
+    const grupo = grupos.get(chave) ?? { instante, quando: new Date(instante).toISOString(), linhas: [] };
     grupo.linhas.push(l);
-    grupos.set(l.quando, grupo);
+    grupos.set(chave, grupo);
     porId.set(l.id, grupos);
   }
   return new Map([...porId].map(([id, grupos]) => [id, [...grupos.values()].sort((a, b) => a.instante - b.instante)]));

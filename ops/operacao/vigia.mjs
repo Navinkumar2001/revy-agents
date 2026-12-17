@@ -7,7 +7,7 @@
 //   - o gateway responde em /readyz e nada está na lista `failing` (canal de mensagens caído aparece ali);
 //   - nenhum agente subiu com o banco travado (log do gateway); se subiu, reinicia o gateway na hora,
 //     no máximo uma vez a cada 30 minutos, e o aviso só sai se continuar travado na rodada seguinte;
-//   - o timer passou pelos crons há menos de --timer-max-min minutos (padrão 20), e a rodada lenta há menos de 45;
+//   - o timer passou pelos crons há menos de --timer-max-min minutos (padrão 40), e a rodada lenta há menos de 45;
 //   - com BACKUP_DESTINO no ambiente, o último backup (ops/operacao/backup.mjs) tem menos de 36 horas;
 //   - com BRAIN_DB_URL (ambiente ou .env), o banco do brain responde.
 // Um problema só vira alerta na segunda rodada seguida: o gateway fica "não pronto"
@@ -32,7 +32,8 @@ import { reiniciar } from "./servico.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { portaDoGateway } from "../comum/portas.mjs";
 
-const TIMER_MAX_PADRAO_MS = 20 * 60 * 1000;
+// A batida é gravada antes das rotinas, e uma rotina pode levar 30 min (TEMPO_DA_ROTINA_S): 40 dá folga sem esconder timer morto.
+const TIMER_MAX_PADRAO_MS = 40 * 60 * 1000;
 const LENTA_MAX_MS = 45 * 60 * 1000;
 const SEGUIDAS_PARA_ALERTAR = 2;
 // Se o gateway volta travado logo depois de reiniciar, não fica em laço: espera meia hora e o aviso sai.

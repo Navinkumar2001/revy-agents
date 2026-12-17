@@ -204,10 +204,12 @@ export async function rodarItensDoAgente({ raiz, agora = Date.now(), fila, pergu
         await entregarResposta({ raiz, c, texto, enviar, registrar: linha, falhas: faltas, anotar, agora, conversa });
         if (faltas.length) { estado = "falhou"; motivo = "entrega falhou"; }
       } catch (err) {
-        linha({ id: c.id, pessoa: c.pessoa, erro: "consulta ao gateway falhou" });
-        faltas.push({ id: c.id, erro: err.message, causa: "consulta ao gateway falhou" });
-        anotar(c, "consulta ao gateway falhou");
-        estado = "falhou"; motivo = "consulta ao gateway falhou";
+        // Tempo esgotado não é gateway fora do ar (como em rodarDevidos).
+        const causa = /^passou do tempo/.test(err?.message ?? "") ? "passou do tempo e foi cortada" : "consulta ao gateway falhou";
+        linha({ id: c.id, pessoa: c.pessoa, erro: causa });
+        faltas.push({ id: c.id, erro: err.message, causa });
+        anotar(c, causa);
+        estado = "falhou"; motivo = causa;
       }
       // O que a rotina pulou vira pergunta para a pessoa; falhar aqui não desfaz a execução.
       try {
