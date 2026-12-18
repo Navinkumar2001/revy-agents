@@ -1922,9 +1922,14 @@ export function criarEsteira({
     }
     const copias = guardarAnexos(raiz, numero, anexos);
     const completo = copias.length ? `${texto}\n\nAnexos (abra com Read):\n${copias.map((c) => `- ${c}`).join("\n")}` : texto;
-    // Travado ou esperando aprovação também não há ninguém lendo: a mensagem vale pelo Retomar e pelo Mudar o plano.
+    // Travado ou esperando aprovação também não há ninguém lendo: a mensagem vale pelo Retomar e pelo pedido de mudança. Com tela,
+    // ela vai ao Design, que mexe no spec só se ela muda o que será feito; o Produto de novo só pelo botão Mudar o plano.
     if (card.estado === "travou") { await retomar({ numero, texto: completo, fala: texto, anexos }); return { entregue: false, reaberta: true }; }
-    if (card.estado === "spec-para-aprovar") { await pedirMudanca(numero, completo, { fala: texto, anexos }); return { entregue: false, reaberta: true }; }
+    if (card.estado === "spec-para-aprovar") {
+      const etapa = existsSync(join(pastaDeTrabalho(raiz, numero), "design.html")) ? "design" : "produto";
+      await pedirMudanca(numero, completo, { etapa, fala: texto, anexos });
+      return { entregue: false, reaberta: true };
+    }
     const m = { id: randomUUID(), texto: completo };
     // A pergunta aberta segura o agente: ele só lê a mensagem depois da resposta dela.
     const viva = vivas.get(numero), presa = jaNaHora !== true && viva && !viva.reserva && temPergunta(viva);
@@ -1999,7 +2004,8 @@ export function criarEsteira({
     throw erro(409, MUDOU);
   }
 
-  // `etapa`: "produto" muda o spec (e passa de novo pelo Design, se o card tem tela); "design" muda só a tela.
+  // `etapa`: "produto" muda o spec (e passa de novo pelo Design, se o card tem tela); "design" muda a tela e, se o pedido muda o
+  // que será feito, só a parte do spec que ele toca.
   // `fala` e `anexos`: o que entra na conversa quando o pedido veio do campo dela (`texto` leva também os caminhos dos anexos).
   async function pedirMudanca(numero, texto, { etapa = "produto", fala = texto, anexos = [] } = {}) {
     if (typeof texto !== "string" || !texto.trim() || fala.length > LIMITE_MENSAGEM) throw erro(400, "Texto inválido.");

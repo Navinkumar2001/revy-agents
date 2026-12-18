@@ -134,6 +134,13 @@ test("pedidoDaEtapa design abre com /frontend-design e pede design.html na pasta
   const volta = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "design", pasta: "/p/2", mensagens: [], designAnterior: join("/p/2", "design-volta-0.html") });
   assert.ok(volta.includes(`A versão anterior da tela está em \`${join("/p/2", "design-volta-0.html")}\``));
 });
+test("Design: a mensagem do dono que muda o que será feito atualiza só a parte do spec.md que ela toca; a só visual mexe só na tela", () => {
+  const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "design", pasta: "/p/2", mensagens: [] });
+  assert.ok(t.includes(`Se o dono pedir algo que muda o que será feito (escopo, comportamento, critério), atualize você mesmo ${join("/p/2", "spec.md")} nesta sessão`), t);
+  assert.match(t, /só as seções afetadas, sem reescrever o resto/);
+  assert.match(t, /Se o pedido é só visual, mude só a tela\./);
+});
+
 test("pedidoDaEtapa dev: a tela segue o design.html, se existir", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p/2", mensagens: [] });
   assert.ok(t.includes(`Se existir \`${join("/p/2", "design.html")}\`, a tela segue ele. Não copie o design.html para o repo; ele é só a referência da tela.`));

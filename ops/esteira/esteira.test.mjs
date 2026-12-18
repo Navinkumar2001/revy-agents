@@ -3497,6 +3497,20 @@ test("mensagem com o plano esperando aprovação vale pelo Mudar o plano", { ski
   await m.esteira.ocioso();
 });
 
+test("mensagem com a tela esperando aprovação vai ao Design, sem o Produto", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: comTela(true) });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  const antes = m.chamadas.length;
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "não precisa disso no topo" }), { entregue: false, reaberta: true });
+  await m.esteira.ocioso();
+  const depois = m.chamadas.slice(antes);
+  assert.deepEqual(depois.map((c) => c.etapa), ["design"]);
+  assert.match(depois[0].texto, /não precisa disso no topo/);
+  assert.equal((await lerCard(banco, card.numero)).estado, "spec-para-aprovar");
+});
+
 // Entrega 2 do "fluido": o servidor diz na conversa o que está fazendo.
 const linhas = async (banco, numero) => (await tipos(banco, numero, "andamento")).map((e) => e.dados.texto);
 

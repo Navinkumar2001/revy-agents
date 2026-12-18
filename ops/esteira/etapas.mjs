@@ -152,6 +152,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "Siga o arquivo de design do repo, se houver (por exemplo `site/DESIGN.md`). Use a skill `prototype` para os estados clicáveis.",
       "Se a tela depende de módulo ou API novos, use a skill `codebase-design` e acrescente a interface proposta no fim do `spec.md`, na seção `## Interface`.",
       "Não mexa no repo do card: o design.html fica só na pasta do card.",
+      `Se o dono pedir algo que muda o que será feito (escopo, comportamento, critério), atualize você mesmo ${spec} nesta sessão: só as seções afetadas, sem reescrever o resto, e diga a ele o que mudou no plano. Se o pedido é só visual, mude só a tela.`,
       CONTE_O_QUE_FAZ,
       ...(extras.designAnterior ? [`A versão anterior da tela está em \`${extras.designAnterior}\`: parta dela e grave a nova em design.html.`] : []),
     ].join("\n");
