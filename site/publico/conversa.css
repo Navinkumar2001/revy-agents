@@ -133,8 +133,17 @@
 .cv-marca svg{width:calc(18*var(--u));height:calc(18*var(--u))}
 .cv-msg.assistant .cv-corpo{color:var(--text);padding-top:2px;min-width:0;max-width:72ch}
 .cv-corpo p{margin:0 0 1em}
-.cv-corpo p.cv-fonte{font-size:calc(12.5*var(--u));color:var(--muted,var(--text-muted));overflow-wrap:anywhere}
-.cv-corpo p.cv-fonte a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+/* fontes: uma linha só, "N fontes", que abre a lista */
+.cv-corpo .cv-fontes{margin:.4em 0 0;font-size:.82em;color:var(--muted,var(--text-muted))}
+.cv-fontes summary{display:inline-flex;align-items:center;gap:.45em;padding:.28em .6em .28em .45em;margin-left:-.45em;border-radius:.6em;cursor:pointer;list-style:none;user-select:none}
+.cv-fontes summary::-webkit-details-marker{display:none}
+.cv-fontes summary:hover{background:var(--hover);color:var(--ink)}
+.cv-fontes summary:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.cv-fontes summary svg{width:1.05em;height:1.05em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.cv-fontes .cv-fontes-seta{transition:transform .18s var(--mola)}
+.cv-fontes[open] .cv-fontes-seta{transform:rotate(90deg)}
+.cv-corpo .cv-fontes ul{list-style:none;margin:.3em 0 .1em;padding:0 0 0 .8em;border-left:1px solid var(--line)}
+.cv-corpo .cv-fontes li{margin:0;padding:.25em 0 .25em .35em;overflow-wrap:anywhere}
 .cv-corpo>:last-child{margin-bottom:0}
 .cv-corpo ul,.cv-corpo ol{margin:0 0 1em;padding-left:1.4em}
 .cv-corpo li{margin:.2em 0}

@@ -1,4 +1,4 @@
-import { lerTabela, extrairMedia, nomeNoPainel, partesDaFonte, pedacosInline } from './markdown.mjs';
+import { lerTabela, extrairMedia, nomeNoPainel, pedacosInline, separarFontes } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
 import { PILULA, anoteiDoTurno, estadoDoCartao, fontesDoResumo, fraseAoVivo, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
 import { montarTrace, rotuloDaMemoria, traceParaGravar, traceValido } from './trace.mjs';
@@ -682,19 +682,31 @@ function tabela(alvo, t) {
   new ResizeObserver(dica).observe(caixa); new ResizeObserver(dica).observe(tab);
 }
 // "Fonte: Spaces/revy/MEMORY.md · github (...)": o caminho abre o arquivo (o servidor confere o acesso); o resto é texto.
-function linhaDeFonte(partes) {
-  const p = elemento('p', undefined, 'cv-fonte');
-  for (const parte of partes) {
-    if (!parte.caminho) { p.append(parte.texto); continue; }
-    const a = elemento('a', parte.texto);
-    a.href = `/api/empresa?caminho=${encodeURIComponent(parte.caminho)}`; a.target = '_blank'; a.rel = 'noopener noreferrer';
-    p.append(a);
+// As fontes de uma resposta viram uma linha só, "N fontes", que abre a lista (sem o "Fonte:" de cada uma).
+const ICONE_FONTE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6Z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>';
+const ICONE_ABRE = '<svg class="cv-fontes-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+function linhaDeFontes(fontes) {
+  const d = elemento('details', undefined, 'cv-fontes'), s = elemento('summary'), ul = elemento('ul');
+  s.insertAdjacentHTML('beforeend', ICONE_FONTE); // markup fixo, sem texto de terceiros
+  s.append(elemento('span', fontes.length === 1 ? '1 fonte' : `${fontes.length} fontes`));
+  s.insertAdjacentHTML('beforeend', ICONE_ABRE);
+  for (const partes of fontes) {
+    const li = elemento('li');
+    for (const parte of partes.slice(1)) {
+      if (!parte.caminho) { li.append(parte.texto); continue; }
+      const a = elemento('a', parte.texto);
+      a.href = `/api/empresa?caminho=${encodeURIComponent(parte.caminho)}`; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      li.append(a);
+    }
+    ul.append(li);
   }
-  return p;
+  d.append(s, ul);
+  return d;
 }
 // `aberto`: resposta ainda chegando (marca sem par não aparece solta).
 function renderTexto(alvo, texto, { aberto = false } = {}) {
-  const blocos = texto.split(/```[^\n]*\n?/);
+  const { corpo, fontes } = separarFontes(texto);
+  const blocos = corpo.split(/```[^\n]*\n?/);
   blocos.forEach((bloco, k) => {
     if (k % 2) { const pre = elemento('pre'); pre.append(elemento('code', bloco.replace(/\n$/, ''))); alvo.append(pre); return; }
     let lista = null;
@@ -720,12 +732,11 @@ function renderTexto(alvo, texto, { aberto = false } = {}) {
       }
       lista = null;
       if (!linha.trim()) continue;
-      const fonte = partesDaFonte(linha);
-      if (fonte) { alvo.append(linhaDeFonte(fonte)); continue; }
       const titulo = linha.match(/^(#{1,4})\s+(.*)/);
       const n = elemento(titulo ? (titulo[1].length <= 2 ? 'h3' : 'h4') : 'p'); inline(n, titulo ? titulo[2] : linha, aberto); alvo.append(n);
     }
   });
+  if (fontes.length && !aberto) alvo.append(linhaDeFontes(fontes)); // ainda chegando: as fontes esperam o fim
 }
 const ICONE_COPIAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
 function botaoCopiar(texto) {

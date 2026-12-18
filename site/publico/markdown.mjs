@@ -63,6 +63,18 @@ export function partesDaFonte(linha) {
   });
   return partes;
 }
+// As linhas "Fonte: ..." saem do corpo (fora de cerca de código) e vêm em partes: o chat as mostra como "N fontes", recolhidas.
+export function separarFontes(texto) {
+  const corpo = [], fontes = []; let cerca = null;
+  for (const linha of String(texto).split('\n')) {
+    const c = linha.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (cerca) { if (c && c[1][0] === cerca[0] && c[1].length >= cerca.length) cerca = null; corpo.push(linha); continue; }
+    if (c) { cerca = c[1]; corpo.push(linha); continue; }
+    const f = partesDaFonte(linha);
+    if (f) fontes.push(f); else corpo.push(linha);
+  }
+  return { corpo: fontes.length ? corpo.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() : String(texto), fontes };
+}
 // Texto de uma linha em pedaços: texto, negrito/itálico (com filhos), código e link (só http/https; o resto fica texto cru).
 // `aberto` (resposta ainda chegando): marca sem par vai até o fim e marca solta no fim some, para não piscar `**` na tela.
 const FECHADO = /`([^`]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*(\S(?:[\s\S]*?\S)?)\*\*(?!\*)|\*([^\s*](?:[^*]*[^\s*])?)\*/.source;

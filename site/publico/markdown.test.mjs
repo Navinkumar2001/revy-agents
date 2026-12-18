@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { celulas, ehNumero, lerTabela, extrairMedia, nomeNoPainel, partesDaFonte, pedacosInline } from './markdown.mjs';
+import { celulas, ehNumero, lerTabela, extrairMedia, nomeNoPainel, partesDaFonte, pedacosInline, separarFontes } from './markdown.mjs';
 
 test('partesDaFonte: caminho .md vira link, tool fica texto', () => {
   assert.deepEqual(partesDaFonte('Fonte: Spaces/acme/MEMORY.md · github (repos.lista)'), [
@@ -111,4 +111,24 @@ test('pedacosInline aberto: marca que ainda não fechou não aparece solta', () 
   assert.deepEqual(pedacosInline('veja [o site](https://exa', { aberto: true }), [{ tipo: 'texto', texto: 'veja [o site](https://exa' }]);
   // sem aberto, nada muda
   assert.deepEqual(pedacosInline('isto é **impor'), [{ tipo: 'texto', texto: 'isto é **impor' }]);
+});
+
+test('separarFontes: tira as linhas Fonte: do corpo e devolve cada uma em partes', () => {
+  const { corpo, fontes } = separarFontes('O repo tem 3 PRs.\nFonte: Spaces/acme/MEMORY.md\n\nE 2 issues.\nFonte: github (issues.lista)');
+  assert.equal(corpo, 'O repo tem 3 PRs.\n\nE 2 issues.');
+  assert.deepEqual(fontes, [
+    [{ texto: 'Fonte: ' }, { texto: 'Spaces/acme/MEMORY.md', caminho: 'Spaces/acme/MEMORY.md' }],
+    [{ texto: 'Fonte: ' }, { texto: 'github (issues.lista)' }],
+  ]);
+});
+
+test('separarFontes: sem fonte, corpo igual e lista vazia', () => {
+  assert.deepEqual(separarFontes('Só texto.\n\nVeja a Fonte: MEMORY.md'), { corpo: 'Só texto.\n\nVeja a Fonte: MEMORY.md', fontes: [] });
+});
+
+test('separarFontes: linha Fonte: dentro de cerca de código fica no corpo', () => {
+  const texto = '```\nFonte: MEMORY.md\n```\nFonte: RULES.md';
+  const { corpo, fontes } = separarFontes(texto);
+  assert.equal(corpo, '```\nFonte: MEMORY.md\n```');
+  assert.equal(fontes.length, 1);
 });
