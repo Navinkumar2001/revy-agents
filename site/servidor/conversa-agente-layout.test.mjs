@@ -240,8 +240,9 @@ test('apagar e sair da página antes dos 6 s: a exclusão sai na saída, a da fi
   await r.p.waitForTimeout(1000);
   assert.deepEqual(r.ocultadas, []);
   await r.p.goto(r.url + '/mapa');
-  await r.p.waitForTimeout(500);
-  assert.deepEqual(r.ocultadas, [[ID(2)], [ID(1)]]);
+  // Os dois envios saem juntos na saída, mas, com a máquina cheia, chegam a qualquer tempo e em qualquer ordem.
+  for (let i = 0; i < 100 && r.ocultadas.length < 2; i++) await r.p.waitForTimeout(50);
+  assert.deepEqual([...r.ocultadas].sort(), [[ID(1)], [ID(2)]]);
 });
 
 test('aba escondida antes dos 6 s: a exclusão é gravada e o aviso sai', { ...sem, timeout: 60_000 }, async (t) => {
