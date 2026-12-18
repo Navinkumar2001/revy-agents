@@ -209,7 +209,10 @@ test('/mapa#pessoas: escolher uma pessoa mantém a ficha aberta depois da leitur
   await p.locator('button.linha[data-k="pessoa:ana"]').click();
   await p.waitForSelector('#ficha.on');
   assert.match(await p.locator('#detalhe').textContent(), /ana/i);
-  await p.waitForTimeout(6000);   // a leitura roda a cada 5 s
+  // A leitura roda a cada 5 s: espera a próxima sair, voltar e acabar de pintar (o #atualizar destrava no fim dela).
+  const leitura = await p.waitForRequest(r => new URL(r.url()).pathname === '/api/estado', { timeout: 8000 });
+  await leitura.response();
+  await p.waitForFunction(() => !document.getElementById('atualizar').disabled);
   assert.equal(await p.locator('#ficha.on').count(), 1);
 });
 
