@@ -3075,7 +3075,6 @@ $('pedido').addEventListener('paste', e => {
 $('lightbox-fechar').addEventListener('click', () => $('lightbox').close());
 $('lightbox').addEventListener('click', e => { if (e.target === $('lightbox') || e.target === $('lightbox-img')) $('lightbox').close(); });
 document.addEventListener('visibilitychange', recarregar);
-sincronizarTrilha();
 abrir();
 // Voz: só existe com o módulo ligado (o /api/agente traz `voz` só para o dono). Sem ela, nada é pedido nem pintado.
 let vigiaDaVoz = null;

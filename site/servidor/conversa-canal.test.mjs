@@ -30,6 +30,8 @@ async function pagina(t) {
     if (caminho.startsWith('/api/')) return json(res, {});
     const rel = caminho === '/' ? 'conversa.html' : normalize(caminho.slice(1));
     if (rel.startsWith('..')) { res.statusCode = 404; return res.end(); }
+    // A página com a barra lateral encaixada, como o servidor faz (pagina() em server.mjs): as conversas moram nela.
+    if (rel === 'conversa.html') { res.setHeader('content-type', TIPOS['.html']); return res.end((await readFile(join(SITE, rel), 'utf8')).replace('<!--trilho-->', await readFile(join(SITE, 'trilho.html'), 'utf8'))); }
     for (const base of [SITE, COMUM]) {
       try { const bytes = await readFile(join(base, rel)); res.setHeader('content-type', TIPOS[extname(rel)] ?? 'application/octet-stream'); return res.end(bytes); } catch { /* tenta o próximo */ }
     }

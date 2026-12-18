@@ -512,10 +512,12 @@ test('esteira: a faixa de etapas aparece na conversa do card, com o Dev em andam
   assert.deepEqual(r.erros, []);
 });
 
+// A conversa sem card não fala com a esteira. A barra lateral lê os cards esperando (o sinal do agente de esteira) em toda página.
+const daConversaNaEsteira = (g) => g.startsWith('/api/esteira') && g !== '/api/esteira/esperando';
 test('esteira: conversa comum do mesmo agente e agente sem esteira ficam sem faixa', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=codigo', { preparar: stubEsteira({ card: CARD() }) });
   assert.equal(await r.p.locator('#faixa-esteira').isVisible(), false);
-  assert.equal(r.gets.some((g) => g.startsWith('/api/esteira')), false);
+  assert.equal(r.gets.some(daConversaNaEsteira), false);
 });
 
 test('esteira: as perguntas vêm como conversa, uma por vez, e a última resposta manda todas', sem, async (t) => {
@@ -938,7 +940,7 @@ test('esteira: Novo pedido sem mexer vai no Claude Code alto; no DeepSeek vai se
   const sem_ = await abrir(t, '/conversa?agente=desenvolvedor', { preparar: stubEsteira({ card: CARD() }) });
   await sem_.p.locator('#cabeca-agente').waitFor();
   assert.match(await sem_.p.locator('#pedido').getAttribute('placeholder'), /^Escreva sua mensagem/);
-  assert.equal(sem_.gets.some((g) => g.startsWith('/api/esteira')), false);
+  assert.equal(sem_.gets.some(daConversaNaEsteira), false);
   assert.deepEqual([...r.erros, ...ds.erros, ...em.erros, ...sem_.erros], []);
 });
 

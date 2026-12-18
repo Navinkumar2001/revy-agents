@@ -172,9 +172,11 @@ listaAgentes?.addEventListener('click', (e) => {
 const lerJson = (url) => fetch(url, { cache: 'no-store' }).then(async (r) => ({ status: r.status, corpo: r.ok ? await r.json() : null })).catch(() => ({ status: 0, corpo: null }));
 async function lerAgentes() {
   if (!listaAgentes || document.hidden) return;
-  const [ag, pend, cards, andamento] = await Promise.all(['/api/agentes', '/api/aprovacoes/pendentes', '/api/esteira/esperando', '/api/agente/andamento'].map(lerJson));
+  const [ag, pend, andamento] = await Promise.all(['/api/agentes', '/api/aprovacoes/pendentes', '/api/agente/andamento'].map(lerJson));
   // 403 é quem não é o dono (só a Revy); outra falha deixa a última lista.
-  if (ag.corpo) lidos.agentes = ag.corpo.agentes; else if (ag.status === 403) lidos.agentes = SO_REVY; else if (!lidos.agentes) return;
+  if (Array.isArray(ag.corpo?.agentes)) lidos.agentes = ag.corpo.agentes; else if (ag.status === 403) lidos.agentes = SO_REVY; else if (!lidos.agentes) return;
+  // Os cards esperando só existem com um agente de esteira na lista (o módulo desligado tira a esteira dos agentes).
+  const cards = lidos.agentes.some((a) => a.esteira !== undefined) ? await lerJson('/api/esteira/esperando') : { corpo: null };
   lidos.esperando = esperandoPorAgente({ agentes: lidos.agentes, pendentes: pend.corpo?.aprovacoes, cards: cards.corpo?.itens });
   lidos.trabalhando = trabalhandoPorAgente(andamento.corpo?.andamento);
   pintarAgentes();
