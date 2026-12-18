@@ -90,8 +90,9 @@ export function escolhaDoCard({ modelo, esforco } = {}, env = process.env) {
   return { modelo: m.ref, esforco: e };
 }
 // O QA abaixo da cuidadosa roda com esforço médio quando o do card é maior. Card antigo sem esforço fica como está.
-export function esforcoDaEtapa(card, etapa) {
-  if (etapa !== "qa" || nivelDo(card) === "cuidadosa") return card.esforco;
+// `mecanico`: o ticket da volta do Dev tem a marca (Mecânico). Ele desce para médio como o QA; nunca sobe.
+export function esforcoDaEtapa(card, etapa, { mecanico = false } = {}) {
+  if (!(etapa === "qa" || (etapa === "dev" && mecanico)) || nivelDo(card) === "cuidadosa") return card.esforco;
   const { esforcos } = DA_ESTEIRA.find((m) => m.ref === card.modelo) ?? CLAUDE_CODE;
   const medio = esforcos.indexOf("medium");
   return medio >= 0 && esforcos.indexOf(card.esforco) > medio ? "medium" : card.esforco;

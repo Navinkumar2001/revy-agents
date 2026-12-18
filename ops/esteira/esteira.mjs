@@ -26,7 +26,7 @@ import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, esforcoDaEtapa, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
-  COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, blocoDeMensagens, desdeDaChecagem, lerCriterios, linhaDoEstado, mesmaArea, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, notaDeQuemNaoMuda, pedidoDaEtapa,
+  COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, blocoDeMensagens, desdeDaChecagem, lerCriterios, linhaDoEstado, mesmaArea, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa,
   pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, tituloDaPr, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
@@ -662,7 +662,7 @@ export function criarEsteira({
     let gasto = null;
     try {
       const r = await durante(() => claudeCode.rodarEtapa({
-        card: { ...card, esforco: esforcoDaEtapa(card, etapa), modelo: modeloDaEtapa(card, etapa) }, etapa, texto, sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal, ...(navegador && { navegador }),
+        card: { ...card, esforco: esforcoDaEtapa(card, etapa, { mecanico: entrada.mecanico === true }), modelo: modeloDaEtapa(card, etapa) }, etapa, texto, sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal, ...(navegador && { navegador }),
         aoPergunta: (p) => aoPergunta(card, entrada, p),
         aoControle: (c) => {
           entrada.controle = c;
@@ -852,6 +852,9 @@ export function criarEsteira({
       const cmds = etapa === "qa" ? comandosDoCard({ raiz, card: gravado, worktree: ciclo.estadoDe?.(gravado.conversa)?.worktree, detectar }) : null;
       const testes = etapa === "dev" ? testesDaChecagem(gravado, lidos) : null;
       entrada.posicao = { etapa, ticket: (gravado.subcard ?? 0) + 1, tickets: lerTickets(specDo(numero)).length };
+      // Ticket (Mecânico) roda em esforço médio. Só na volta do ticket: respondendo ao QA, ao Review, ao dono ou a um conflito, não.
+      entrada.mecanico = etapa === "dev" && !faseDeConferencia(lidos) && !conflitos.length && retorno?.origem !== "dono"
+        && mecanicoDoTicket(lerTickets(specDo(numero))[gravado.subcard ?? 0]);
       entrada.sessao = sessao;
       const estado = estadoDa(entrada);
       const inicial = pedidoDaEtapa({
@@ -1922,9 +1925,14 @@ export function criarEsteira({
     }
     const copias = guardarAnexos(raiz, numero, anexos);
     const completo = copias.length ? `${texto}\n\nAnexos (abra com Read):\n${copias.map((c) => `- ${c}`).join("\n")}` : texto;
-    // Travado ou esperando aprovação também não há ninguém lendo: a mensagem vale pelo Retomar e pelo Mudar o plano.
+    // Travado ou esperando aprovação também não há ninguém lendo: a mensagem vale pelo Retomar e pelo pedido de mudança. Com tela,
+    // ela vai ao Design, que mexe no spec só se ela muda o que será feito; o Produto de novo só pelo botão Mudar o plano.
     if (card.estado === "travou") { await retomar({ numero, texto: completo, fala: texto, anexos }); return { entregue: false, reaberta: true }; }
-    if (card.estado === "spec-para-aprovar") { await pedirMudanca(numero, completo, { fala: texto, anexos }); return { entregue: false, reaberta: true }; }
+    if (card.estado === "spec-para-aprovar") {
+      const etapa = existsSync(join(pastaDeTrabalho(raiz, numero), "design.html")) ? "design" : "produto";
+      await pedirMudanca(numero, completo, { etapa, fala: texto, anexos });
+      return { entregue: false, reaberta: true };
+    }
     const m = { id: randomUUID(), texto: completo };
     // A pergunta aberta segura o agente: ele só lê a mensagem depois da resposta dela.
     const viva = vivas.get(numero), presa = jaNaHora !== true && viva && !viva.reserva && temPergunta(viva);
@@ -1999,7 +2007,8 @@ export function criarEsteira({
     throw erro(409, MUDOU);
   }
 
-  // `etapa`: "produto" muda o spec (e passa de novo pelo Design, se o card tem tela); "design" muda só a tela.
+  // `etapa`: "produto" muda o spec (e passa de novo pelo Design, se o card tem tela); "design" muda a tela e, se o pedido muda o
+  // que será feito, só a parte do spec que ele toca.
   // `fala` e `anexos`: o que entra na conversa quando o pedido veio do campo dela (`texto` leva também os caminhos dos anexos).
   async function pedirMudanca(numero, texto, { etapa = "produto", fala = texto, anexos = [] } = {}) {
     if (typeof texto !== "string" || !texto.trim() || fala.length > LIMITE_MENSAGEM) throw erro(400, "Texto inválido.");

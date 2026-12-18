@@ -139,7 +139,10 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
     return [
       "Você está na etapa Produto do painel. As decisões do Grill estão em " + decisoes + ".",
       `Grave ${spec} com a seção "## Critérios de aceite": cada critério numerado e com "Como verificar:".`,
-      'Se o tamanho for grande, grave também a seção "## Tickets", uma lista numerada. Cada ticket termina com a área do código que ele mexe, como `(Área: chat)`; tickets da mesma área usam o mesmo nome e ficam em sequência.',
+      'Se o tamanho for grande, grave também a seção "## Tickets", uma lista numerada de 4 a 6 tickets: junte num ticket só o trabalho da mesma área. ' +
+        "Cada ticket termina com três marcas. A área do código que ele mexe, como `(Área: chat)`; tickets da mesma área usam o mesmo nome e ficam em sequência. " +
+        "O lote, como `(Lote: 1)`: tickets do mesmo lote não dependem um do outro nem mexem nos mesmos arquivos, então podem ser feitos juntos; os lotes vão em ordem, 1, 2, 3. " +
+        "E `(Mecânico)` se o ticket é só mecânico (renomear, mover, copiar, ajustar testes, texto); sem isso, não ponha a marca.",
       "Não abra issue em lugar nenhum.",
       CONTE_O_QUE_FAZ,
     ].join("\n");
@@ -148,12 +151,21 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
     return [
       `Você está na etapa Design do painel. Leia ${decisoes} e ${spec} antes.`,
       `Grave \`${join(pasta, "design.html")}\`: um arquivo só, com CSS e JS dentro dele, sem nada de fora (sem \`src\` nem \`href\` para a rede, sem \`fetch\`; imagem só em \`data:\`), até 1 MB.`,
-      "Mostre a tela do `spec.md` com dados de exemplo realistas e os estados que o spec cita (vazio, erro, carregando) como abas ou botões dentro da página.",
-      "Siga o arquivo de design do repo, se houver (por exemplo `site/DESIGN.md`). Use a skill `prototype` para os estados clicáveis.",
-      "Se a tela depende de módulo ou API novos, use a skill `codebase-design` e acrescente a interface proposta no fim do `spec.md`, na seção `## Interface`.",
+      // Na rodada de ajuste estas linhas soavam como "faça a página de novo": ficam só na primeira.
+      ...(extras.designAnterior ? [] : [
+        "Mostre a tela do `spec.md` com dados de exemplo realistas e os estados que o spec cita (vazio, erro, carregando) como abas ou botões dentro da página.",
+        "Siga o arquivo de design do repo, se houver (por exemplo `site/DESIGN.md`). Use a skill `prototype` para os estados clicáveis.",
+        "Se a tela depende de módulo ou API novos, use a skill `codebase-design` e acrescente a interface proposta no fim do `spec.md`, na seção `## Interface`.",
+      ]),
       "Não mexa no repo do card: o design.html fica só na pasta do card.",
+      `Se o dono pedir algo que muda o que será feito (escopo, comportamento, critério), atualize você mesmo ${spec} nesta sessão: só as seções afetadas, sem reescrever o resto, e diga a ele o que mudou no plano. Se o pedido é só visual, mude só a tela.`,
       CONTE_O_QUE_FAZ,
-      ...(extras.designAnterior ? [`A versão anterior da tela está em \`${extras.designAnterior}\`: parta dela e grave a nova em design.html.`] : []),
+      // Rodada de ajuste: refazer a página inteira levava de 6 a 26 min por mensagem do dono; editar a anterior, poucos.
+      ...(extras.designAnterior ? [
+        `A versão anterior da tela está em \`${extras.designAnterior}\`: copie esse arquivo para design.html e edite a cópia. ` +
+          "Nesta rodada mude só o que o dono apontou; o resto fica igual, byte a byte, sempre que der. " +
+          "Não gere a página de novo nem refaça os estados que não mudaram, e não tire print de todos os estados: confira só as partes que mudaram.",
+      ] : []),
     ].join("\n");
   }
   if (etapa === "dev") {
@@ -417,6 +429,15 @@ export const lerTickets = (textoSpec) => itensDaSecao(textoSpec, "Tickets");
 export function areaDoTicket(ticket) {
   const m = /\(\s*[ÁáAa]rea\s*:\s*([^)]+?)\s*\)/.exec(String(ticket ?? ""));
   return m ? m[1].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() : null;
+}
+// O lote de um ticket, da marca `(Lote: 2)`: os do mesmo lote podem ser feitos juntos. null sem a marca.
+export function loteDoTicket(ticket) {
+  const m = /\(\s*lote\s*:\s*(\d+)\s*\)/i.exec(String(ticket ?? ""));
+  return m ? Number(m[1]) : null;
+}
+// O ticket tem a marca `(Mecânico)` (renomear, mover, copiar, ajustar testes, texto), com ou sem acento.
+export function mecanicoDoTicket(ticket) {
+  return /\(\s*mecanic[oa]\s*\)/i.test(String(ticket ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
 }
 // Os tickets `a` e `b` (índices, a partir de 0) do spec são da mesma área: o Dev segue na mesma sessão de um para o outro.
 export function mesmaArea(textoSpec, a, b) {

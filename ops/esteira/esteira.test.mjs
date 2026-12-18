@@ -1431,6 +1431,16 @@ test("tickets da mesma área seguem na mesma sessão com só o ticket novo; áre
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
 });
 
+test("ticket mecânico roda o Dev em médio, também na sessão retomada; o ticket seguinte volta ao esforço do card", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const card = await cardEm(m, banco, {}, { spec: `${SPEC}\n## Tickets\n\n1. Lista (Área: chat)\n2. Renomear (Área: chat) (Mecânico)\n3. Conta (Área: conta)\n` });
+  await banco.consultar("update esteira_cards set esforco = 'max' where numero = $1", [card.numero]);
+  await rodada(m); await rodada(m); await rodada(m);
+  assert.deepEqual(m.chamadas.map((x) => [x.primeira, x.card.esforco]), [[true, "max"], [false, "medium"], [true, "max"]]);
+  assert.equal((await lerCard(banco, card.numero)).esforco, "max", "o card não muda");
+});
+
 test("volta da vermelha cuja sessão sumiu: recomeça numa sessão nova com o pedido inteiro e a saída da checagem", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { checar: [vermelha("quebrou")], rodar: { dev: (o) => (o.primeira ? PADRAO.dev() : { texto: "", erro: `No conversation found with session ID: ${o.sessao}` }) } });
@@ -3495,6 +3505,20 @@ test("mensagem com o plano esperando aprovação vale pelo Mudar o plano", { ski
   await ate(() => m.chamadas.length === 1);
   assert.equal(m.chamadas[0].etapa, "produto"); assert.match(m.chamadas[0].texto, /quero em PDF/);
   await m.esteira.ocioso();
+});
+
+test("mensagem com a tela esperando aprovação vai ao Design, sem o Produto", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: comTela(true) });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await m.esteira.ocioso();
+  const antes = m.chamadas.length;
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "não precisa disso no topo" }), { entregue: false, reaberta: true });
+  await m.esteira.ocioso();
+  const depois = m.chamadas.slice(antes);
+  assert.deepEqual(depois.map((c) => c.etapa), ["design"]);
+  assert.match(depois[0].texto, /não precisa disso no topo/);
+  assert.equal((await lerCard(banco, card.numero)).estado, "spec-para-aprovar");
 });
 
 // Entrega 2 do "fluido": o servidor diz na conversa o que está fazendo.
