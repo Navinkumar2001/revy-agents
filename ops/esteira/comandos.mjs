@@ -70,9 +70,19 @@ const temMakeTest = (pasta) => {
   try { return /^test[ \t]*:/m.test(readFileSync(join(pasta, "Makefile"), "utf8")); } catch { return false; }
 };
 
+// Quantos arquivos de teste a checagem roda juntos: os de tela abrem um Chrome cada um. `ESTEIRA_TESTES_JUNTOS` no .env do
+// painel (inteiro de 1 a 8) troca o padrão de 2, que cabe na VPS de 8 GB; vazio ou fora disso vale o padrão.
+export const TESTES_JUNTOS = 2;
+const MAX_TESTES_JUNTOS = 8;
+export function testesJuntos(env = process.env) {
+  const v = String(env?.ESTEIRA_TESTES_JUNTOS ?? "").trim();
+  const n = /^\d+$/.test(v) ? Number(v) : NaN;
+  return n >= 1 && n <= MAX_TESTES_JUNTOS ? n : TESTES_JUNTOS;
+}
+
 // `desde` (checagem de um ticket que não é o último): só os testes ligados ao que mudou depois da última checagem verde. Comparou
 // e nada liga a teste: `nadaLigado`, e nada roda (nunca a suíte inteira).
-export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesDaMudanca, desde = null } = {}) {
+export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesDaMudanca, desde = null, env = process.env } = {}) {
   const pkg = lerPackage(pasta);
   const teste = pkg?.scripts?.test;
   if (typeof teste === "string" && teste.trim() && !TESTE_PADRAO.test(teste)) {
@@ -86,8 +96,7 @@ export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesD
     else if (Object.keys(pkg.dependencies ?? {}).length || Object.keys(pkg.devDependencies ?? {}).length) preparo = "npm install";
     const soNode = SO_NODE_TEST.test(teste.trim());
     const area = soNode ? ligados(pasta, desde ? { desde } : {}) : null;
-    // Dois arquivos por vez: os de tela abrem um Chrome cada um.
-    if (area?.length) return { checagem: `node --test --test-concurrency=2 ${area.join(" ")}`, preparo, origem: "package.json" };
+    if (area?.length) return { checagem: `node --test --test-concurrency=${testesJuntos(env)} ${area.join(" ")}`, preparo, origem: "package.json" };
     if (desde && Array.isArray(area)) return { nadaLigado: true, preparo, origem: "package.json" };
     return { checagem: `${gerenciador} test`, preparo, origem: "package.json" };
   }
