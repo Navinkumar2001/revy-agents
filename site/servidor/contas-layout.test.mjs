@@ -11,6 +11,9 @@ import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 
 const CHROME = encontrarChrome();
+// Um Chrome por arquivo e um contexto por teste: abrir o Chrome a cada teste era boa parte do tempo da checagem.
+let navegador;
+test.after(async () => { await navegador?.close(); });
 const AGORA = Date.parse('2026-11-11T15:00:00Z');
 const resp = o => ({ ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), text: async () => JSON.stringify(o) });
 
@@ -49,9 +52,9 @@ async function subir(t, { ligado = true } = {}) {
 async function abrir(t, { largura, ligado = true } = {}) {
   const { url, entrar } = await subir(t, { ligado });
   if (ligado) assert.equal((await (await entrar('gustavo', 'senha-do-gustavo-123')).post('/api/composio/atualizar')).status, 200);
-  const navegador = await chromium.launch({ executablePath: CHROME, headless: true });
-  t.after(() => navegador.close());
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const contexto = await navegador.newContext({ viewport: { width: largura, height: largura === 390 ? 844 : 900 }, reducedMotion: 'reduce' });
+  t.after(() => contexto.close());
   const page = await contexto.newPage();
   await page.goto(url + '/entrar');
   await page.fill('#usuario', 'gustavo');

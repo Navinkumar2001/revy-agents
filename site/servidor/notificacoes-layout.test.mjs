@@ -7,6 +7,9 @@ import { chromium } from 'playwright';
 import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 
 const CHROME = encontrarChrome();
+// Um Chrome por arquivo e um contexto por teste: abrir o Chrome a cada teste era boa parte do tempo da checagem.
+let navegador;
+test.after(async () => { await navegador?.close(); });
 const SITE = join(import.meta.dirname, '../publico');
 // Rodam nos dois lados e moram em ops/comum; o server.mjs os serve pela mesma rota.
 const COMUM = new Set(['diff.mjs', 'fila-modelo.mjs']);
@@ -64,9 +67,9 @@ async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = fa
     } catch { res.statusCode = 404; res.end(); }
   });
   await new Promise(ok => servidor.listen(0, '127.0.0.1', ok));
-  const navegador = await chromium.launch({ executablePath: CHROME, headless: true });
-  t.after(async () => { await navegador.close(); servidor.closeAllConnections(); await new Promise(ok => servidor.close(ok)); });
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const p = await navegador.newPage();
+  t.after(async () => { await p.context().close(); servidor.closeAllConnections(); await new Promise(ok => servidor.close(ok)); });
   await p.emulateMedia({ reducedMotion: 'reduce' });
   await p.goto(`http://127.0.0.1:${servidor.address().port}/${contexto === 'painel' ? '?painel' : ''}`);
   return p;

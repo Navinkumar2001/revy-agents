@@ -12,6 +12,9 @@ import { registroEmMemoria, conferir, pedidoDeReview } from '../../ops/aprovacao
 import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
+// Um Chrome por arquivo e um contexto por teste: abrir o Chrome a cada teste era boa parte do tempo da checagem.
+let navegador;
+test.after(async () => { await navegador?.close(); });
 // Sem `conversas`, o servidor leria o banco de verdade da máquina (a última mensagem real); aqui ele é o "sem banco".
 delete process.env.BRAIN_DB_URL;
 
@@ -34,8 +37,8 @@ async function subir(t, { marcas = false, dono = true, largura = 1280, altura = 
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   if (!dono) await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: {} })); // rebaixada depois de entrar
   const [nome, valor] = entrada.headers.get('set-cookie').split(';')[0].split('=');
-  const navegador = await chromium.launch({ executablePath: CHROME, headless: true }); t.after(async () => { await navegador.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
-  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura } });
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura } }); t.after(async () => { await ctx.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
   await ctx.addCookies([{ name: nome, value: valor, url }]);
   if (escuro) await ctx.addInitScript(() => { localStorage.setItem('revy-tema', 'dark'); });
   if (rotas) await rotas(ctx);

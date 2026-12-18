@@ -11,6 +11,9 @@ import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
+// Um Chrome por arquivo e um contexto por teste: abrir o Chrome a cada teste era boa parte do tempo da checagem.
+let navegador;
+test.after(async () => { await navegador?.close(); });
 const resp = o => ({ ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), text: async () => JSON.stringify(o) });
 
 async function subir(t, { dono = true, largura = 1280, altura = 900, linear = false, env = {}, contasFin = ['gmail_a'] } = {}) {
@@ -37,8 +40,8 @@ async function subir(t, { dono = true, largura = 1280, altura = 900, linear = fa
   const csrf = (await (await fetch(url + '/api/agente', { headers: { cookie } })).json()).csrf;
   await fetch(url + '/api/composio/atualizar', { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: '{}' });
   if (!dono) await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: {} })); // rebaixada depois de entrar
-  const navegador = await chromium.launch({ executablePath: CHROME, headless: true }); t.after(async () => { await navegador.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
-  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce' });
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce' }); t.after(async () => { await ctx.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
   await ctx.addCookies([{ name: nome, value: valor, url }]);
   const p = await ctx.newPage(); p.erros = [];
   // As consultas /api/* do trilho e da página dão 403/503 para quem não é dono: esperado. Arquivo estático falho ou erro de script conta.

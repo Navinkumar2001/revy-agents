@@ -14,6 +14,9 @@ import { registroEmMemoria } from '../../ops/aprovacao/aprovacao.mjs';
 import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
+// Um Chrome por arquivo e um contexto por teste: abrir o Chrome a cada teste era boa parte do tempo da checagem.
+let navegador;
+test.after(async () => { await navegador?.close(); });
 delete process.env.BRAIN_DB_URL;
 const sem = { skip: !CHROME, timeout: 90_000 };
 const agente = (nome, personagem) => ({ nome, personagem, faz: 'Cuida.', instrucoes: '', modelo: 'claude', contas: [], criadoEm: '2026-12-01T00:00:00.000Z' });
@@ -29,9 +32,9 @@ async function subir(t) {
   const s = criarServidor({ raiz, aprovacoes: registroEmMemoria(), agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
-  const navegador = await chromium.launch({ executablePath: CHROME, headless: true });
-  t.after(async () => { await navegador.close(); s.closeAllConnections(); await new Promise((r) => s.close(r)); });
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await navegador.newContext({ viewport: { width: 1280, height: 900 } });
+  t.after(async () => { await ctx.close(); s.closeAllConnections(); await new Promise((r) => s.close(r)); });
   const p = await ctx.newPage();
   // Entra pelo formulário, como a pessoa: o login põe a sessão e a marca dela.
   await p.goto(url + '/entrar');

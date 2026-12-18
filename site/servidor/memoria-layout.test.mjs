@@ -14,6 +14,9 @@ import { propor, usarFila } from '../../ops/empresa/brain.mjs';
 import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
 
 const CHROME = encontrarChrome();
+// Um Chrome por arquivo e um contexto por teste: abrir o Chrome a cada teste era boa parte do tempo da checagem.
+let navegador;
+test.after(async () => { await navegador?.close(); });
 const AGORA = Date.parse('2026-10-29T15:00:00Z');
 const VELHA = '- 2026-10-01 [responsável]: Ana';
 const ATRASADO = '- 2026-10-01 [prazo · até 2026-10-15]: Entrega do estudo';
@@ -37,9 +40,9 @@ async function pagina(t, { modulos, largura = 1440, fonte = 'email' }) {
   const url = `http://127.0.0.1:${s.address().port}`;
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'senha-dono-12345' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
-  const navegador = await chromium.launch({ executablePath: CHROME, headless: true });
-  t.after(async () => { await navegador.close(); await new Promise(ok => s.close(ok)); });
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const contexto = await navegador.newContext({ viewport: { width: largura, height: 900 } });
+  t.after(async () => { await contexto.close(); await new Promise(ok => s.close(ok)); });
   await contexto.addCookies([{ name: nome, value: valor, url }]);
   const p = await contexto.newPage();
   await p.emulateMedia({ reducedMotion: 'reduce' });
