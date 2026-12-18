@@ -88,3 +88,43 @@ test("node --test: a checagem roda só os testes ligados à mudança da branch; 
 test("outro comando de teste no package.json segue como é", () => {
   assert.equal(detectarComandos(pasta({ "package.json": JSON.stringify({ scripts: { test: "vitest run" } }) }), { tem: sim, ligados: () => ["x.test.js"] }).checagem, "npm test");
 });
+
+test("desde a última checagem verde: só os testes do que mudou depois dela; nada ligado não roda nada; desde inválido vale a branch", () => {
+  const p = pasta({
+    "package.json": JSON.stringify({ scripts: { test: "node --test" } }),
+    "a/espera.mjs": "1", "a/espera.test.mjs": "", "a/equipe.css": "1", "s/equipe-layout.test.mjs": "", "a/nada.mjs": "1", "LEIA.md": "1",
+  });
+  const g = (...a) => { const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: p, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  g("init", "-q", "-b", "main"); g("add", "-A"); g("commit", "-q", "-m", "a"); g("update-ref", "refs/remotes/origin/main", "HEAD"); g("checkout", "-q", "-b", "card");
+  writeFileSync(join(p, "a/equipe.css"), "2"); g("commit", "-q", "-am", "ticket 1");
+  const verde = g("rev-parse", "HEAD");
+  writeFileSync(join(p, "LEIA.md"), "2"); g("commit", "-q", "-am", "ticket 2");
+  assert.deepEqual(testesDaMudanca(p, { desde: verde }), []);
+  assert.deepEqual(detectarComandos(p, { tem: sim, desde: verde }), { nadaLigado: true, preparo: "", origem: "package.json" });
+  // Sem o desde (último ticket, QA), o card inteiro: o teste do ticket 1 volta.
+  assert.equal(detectarComandos(p, { tem: sim }).checagem, "node --test --test-concurrency=2 s/equipe-layout.test.mjs");
+  writeFileSync(join(p, "a/espera.mjs"), "2");
+  assert.deepEqual(testesDaMudanca(p, { desde: verde }), ["a/espera.test.mjs"]);
+  assert.equal(detectarComandos(p, { tem: sim, desde: verde }).checagem, "node --test --test-concurrency=2 a/espera.test.mjs");
+  // Commit fora da história do HEAD, ou que nem é sha: vale a comparação com a branch padrão.
+  assert.deepEqual(testesDaMudanca(p, { desde: "0123456789abcdef0123456789abcdef01234567" }), ["a/espera.test.mjs", "s/equipe-layout.test.mjs"]);
+  assert.deepEqual(testesDaMudanca(p, { desde: "--output=x" }), ["a/espera.test.mjs", "s/equipe-layout.test.mjs"]);
+});
+
+test("git que falha: testesDaMudanca dá null e a checagem cai no npm test, com ou sem desde", () => {
+  const p = pasta({ "package.json": JSON.stringify({ scripts: { test: "node --test" } }) });
+  assert.equal(testesDaMudanca(p, { git: () => null }), null);
+  assert.equal(detectarComandos(p, { tem: sim, ligados: () => null, desde: "abc1234" }).checagem, "npm test");
+  const pedidos = [];
+  detectarComandos(p, { tem: sim, ligados: (_, o) => { pedidos.push(o); return ["x.test.mjs"]; }, desde: "abc1234" });
+  assert.deepEqual(pedidos, [{ desde: "abc1234" }]);
+});
+
+test("comandosDoCard passa o desde ao detectar só quando há", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "raiz-"));
+  const vistos = [];
+  const detectar = (wt, o) => { vistos.push(o); return { nadaLigado: true }; };
+  comandosDoCard({ raiz, worktree: "/x", detectar, brain: "o/brain", card: { repo: "o/x", projeto: null }, desde: "abc1234" });
+  comandosDoCard({ raiz, worktree: "/x", detectar, brain: "o/brain", card: { repo: "o/x", projeto: null } });
+  assert.deepEqual(vistos, [{ desde: "abc1234" }, undefined]);
+});

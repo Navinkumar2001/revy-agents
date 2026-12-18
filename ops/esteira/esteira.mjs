@@ -26,7 +26,7 @@ import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, esforcoDaEtapa, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
-  COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, blocoDeMensagens, lerCriterios, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, notaDeQuemNaoMuda, pedidoDaEtapa,
+  COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, blocoDeMensagens, desdeDaChecagem, lerCriterios, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, notaDeQuemNaoMuda, pedidoDaEtapa,
   pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, tituloDaPr, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
@@ -87,6 +87,8 @@ const NIVEL_SEM_LISTA = "Não consegui ver tudo o que este card mudou. Ele preci
 const MAX_SENSIVEIS = 20;
 // Repo sem testes detectáveis (comandosDoCard): o card segue como verde, com este aviso no card e a nota na PR.
 export const SEM_TESTES = "O repo não tem testes (nem script test no package.json, nem alvo test no Makefile): a checagem não rodou nada.";
+// Ticket que não é o último e a volta não mexeu em nada que um teste cubra: a checagem segue verde sem rodar nada.
+export const NADA_LIGADO = "Nenhum teste cobre o que esta volta mudou: a checagem não rodou nada. O último ticket roda os testes do card inteiro.";
 const REFACTOR_SEM_TESTES = "Refactor sem testes: não há como conferir a base antes.";
 const LIMITE_PEDIDO = 20_000;
 const LIMITE_MENSAGEM = 4000;
@@ -927,13 +929,15 @@ export function criarEsteira({
   // Checagem do card na worktree dele: o portão do brain no gustavo-brain; nos outros, os comandos do comandosDoCard (a linha
   // Checagem do projeto, senão o que o repo tem). `{ travar }`: falta a ferramenta na VPS. Repo sem testes: verde sem rodar nada.
   // `sinal`: o da rodada (ou da reserva); cancelar o card mata a árvore do comando. `aoRodar`: só quando algo vai mesmo rodar.
-  async function checar(card, sinal, aoRodar = async () => {}) {
+  // `desde`: o commit da última checagem verde (ticket que não é o último): só os testes do que mudou depois dela.
+  async function checar(card, sinal, aoRodar = async () => {}, { desde = null } = {}) {
     const cwd = ciclo.estadoDe?.(card.conversa)?.worktree;
     if (!cwd) throw new Error("Não achei a worktree deste card.");
     if (ehOBrain(card.repo)) { await aoRodar(); return { comando: "brain gate", ...(await checagem.checagemDoBrain({ cwd, raiz })) }; }
-    const cmds = comandosDoCard({ raiz, card, worktree: cwd, detectar });
+    const cmds = comandosDoCard({ raiz, card, worktree: cwd, detectar, desde });
     if (cmds.erro) return { travar: cmds.erro };
     if (cmds.semTestes) return { ok: true, semTestes: true, comando: null, saida: SEM_TESTES, assinatura: "" };
+    if (cmds.nadaLigado) return { ok: true, nadaLigado: true, comando: null, saida: NADA_LIGADO, assinatura: "" };
     await aoRodar();
     const r = await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, sinal });
     return { comando: cmds.checagem, preparo: cmds.preparo, cwd, ...r };
@@ -984,7 +988,12 @@ export function criarEsteira({
       }
       return c;
     }
-    const r = await naFase(numero, "testes", () => checar(card, entrada?.parar.signal, () => dizer(numero, "testes", LINHAS.testes)));
+    // Ticket que não é o último: a checagem roda só os testes do que mudou desde a última verde; o último olha o card inteiro.
+    let spec = "";
+    try { spec = readFileSync(join(pastaDeTrabalho(raiz, numero), "spec.md"), "utf8"); } catch { /* sem spec: um ticket só */ }
+    const sub = card.subcard ?? 0;
+    const desde = desdeDaChecagem(await eventos(banco, numero), { tickets: lerTickets(spec).length, subcard: sub });
+    const r = await naFase(numero, "testes", () => checar(card, entrada?.parar.signal, () => dizer(numero, "testes", LINHAS.testes), { desde }));
     if (r.travar) return travar(numero, r.travar, despacho);
     // Falha que a main também tem não é do card: confere contra origin/main e, se for só isso, segue como verde.
     let daBase = null;
@@ -997,9 +1006,10 @@ export function criarEsteira({
     const mudou = houveMudanca;
     // O HEAD que passou na checagem: o QA e o Review não podem mudá-lo.
     const cabeca = r.ok ? ((await ciclo.cabecaDoCard?.({ conversa: card.conversa })) ?? null) : null;
-    await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(r.semTestes && { semTestes: true }), ...(daBase && { base: { falhas: daBase.falhas } }) });
+    await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(r.semTestes && { semTestes: true }), ...(r.nadaLigado && { nadaLigado: true }), ...(daBase && { base: { falhas: daBase.falhas } }) });
     if (daBase) await avisarSoNoCard(numero, "Os testes que falharam já falham na main; segui.");
     if (r.semTestes) await avisarSoNoCard(numero, SEM_TESTES);
+    if (r.nadaLigado) await avisarSoNoCard(numero, NADA_LIGADO);
     if (!r.ok) await anotar(numero, "volta", { origem: "checagem", itens: [r.saida] });
     // Verde sem diff só conta como volta sem progresso quando o Dev respondia ao QA ou ao Review: a vermelha já conta pela
     // checagem, e a decisão do dono pode não pedir mudança nenhuma (contarProgresso false).
@@ -1011,15 +1021,12 @@ export function criarEsteira({
       if (c) await anotar(numero, "freio", { motivo: v.motivo });
       return c;
     }
-    if (!r.semTestes) await dizer(numero, r.ok ? "testes-passaram" : "testes-falharam", r.ok ? LINHAS.testesPassaram : LINHAS.testesFalharam());
+    if (!r.semTestes && !r.nadaLigado) await dizer(numero, r.ok ? "testes-passaram" : "testes-falharam", r.ok ? LINHAS.testesPassaram : LINHAS.testesFalharam());
     // Falhou: a próxima volta é uma sessão nova, com a saída da checagem no pedido (o iniciar lê o último evento volta) e,
     // na fase de QA e Review, os itens da volta deles que ainda não fechou (ultimoRetorno).
     if (v.estado === "dev") return mudar(banco, numero, { ...v.campos, estado: "na-fila", retomar: false, motivo: null }, { despacho });
     // Passou. Ticket que não é o último fecha aqui e os freios zeram (I4); o último segue para o QA e o Review, que olham
     // todos os critérios, e os freios seguem contando até o Review passar.
-    let spec = "";
-    try { spec = readFileSync(join(pastaDeTrabalho(raiz, numero), "spec.md"), "utf8"); } catch { /* sem spec: um ticket só */ }
-    const sub = card.subcard ?? 0;
     if (lerTickets(spec).length > sub + 1) {
       const c = await mudar(banco, numero, { ...ZERADOS, subcard: sub + 1, etapa: "dev", estado: "na-fila", retomar: false, motivo: null }, { despacho });
       if (c) await anotar(numero, "subcard", { subcard: sub + 1 });

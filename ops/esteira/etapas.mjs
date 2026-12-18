@@ -364,6 +364,12 @@ function numeradosDaSecao(textoSpec, titulo) {
 const itensDaSecao = (textoSpec, titulo) => numeradosDaSecao(textoSpec, titulo).map((i) => i.texto);
 
 export const lerTickets = (textoSpec) => itensDaSecao(textoSpec, "Tickets");
+// O commit desde o qual a checagem do Dev procura os testes: o da última checagem verde do card, só num ticket que não é o
+// último. O último ticket e o QA olham o card inteiro (desde a branch padrão): null.
+export function desdeDaChecagem(lidos, { tickets = 0, subcard = 0 } = {}) {
+  if (tickets <= (subcard ?? 0) + 1) return null;
+  return (lidos ?? []).findLast((e) => e.tipo === "checagem" && e.dados?.ok === true && typeof e.dados?.cabeca === "string")?.dados.cabeca ?? null;
+}
 export const lerCriterios = (textoSpec) => itensDaSecao(textoSpec, "Critérios de aceite");
 export const criteriosDoSpec = (textoSpec) => numeradosDaSecao(textoSpec, "Critérios de aceite");
 

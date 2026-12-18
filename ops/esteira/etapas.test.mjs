@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, lerDiscordancias, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, desdeDaChecagem, lerDiscordancias, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -583,4 +583,17 @@ test("pedido do QA: diz quando usar [pending] e que nunca é por preguiça", () 
   assert.match(t, /exige o ambiente no ar/);
   assert.match(t, /o que verificou localmente/);
   assert.match(t, /Nunca use `\[pending\]` por preguiça/);
+});
+
+test("desdeDaChecagem: a cabeça da última verde, só num ticket que não é o último", () => {
+  const lidos = [
+    { tipo: "checagem", dados: { ok: true, cabeca: "aaa1111" } },
+    { tipo: "checagem", dados: { ok: true, cabeca: "bbb2222" } },
+    { tipo: "checagem", dados: { ok: false } },
+    { tipo: "checagem", dados: { ok: true, semTestes: true } },
+  ];
+  assert.equal(desdeDaChecagem(lidos, { tickets: 3, subcard: 1 }), "bbb2222");
+  assert.equal(desdeDaChecagem(lidos, { tickets: 3, subcard: 2 }), null, "último ticket: o card inteiro");
+  assert.equal(desdeDaChecagem(lidos, { tickets: 0, subcard: 0 }), null, "sem tickets");
+  assert.equal(desdeDaChecagem([], { tickets: 3, subcard: 0 }), null, "sem verde antes");
 });

@@ -8,7 +8,7 @@ import { prepararPasta } from "../claude-code/contas.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarCard as novoCard, evento, eventos, lerCard, listarCards, mudar, vencidosParaLimpar } from "./cards.mjs";
 import { criarAvisos } from "./avisos.mjs";
-import { corpoDaPR, criarEsteira, JA_RESPONDIDA, OUTRO_CARD, pendentes, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
+import { corpoDaPR, criarEsteira, JA_RESPONDIDA, NADA_LIGADO, OUTRO_CARD, pendentes, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
 import { criarVagas } from "../claude-code/vagas.mjs";
 import { lerComandos, limpar, pastaDeTrabalho } from "./pasta.mjs";
 import { definirBrain, qaBarrado } from "./config.mjs";
@@ -1349,6 +1349,27 @@ test("repo sem testes: o card passa do Dev à PR sem rodar nada, com um aviso s�
   assert.equal(m.checagens.length, 0, "o rodarChecagem não foi chamado");
   assert.match(m.entregas[0].corpo, /## Checks\n\nNo automated tests found in this repo; no check was run\.\n/);
   assert.ok(detectados.length >= 2 && detectados.every((w) => w === "/wt"));
+});
+
+test("tickets: a checagem de um ticket do meio procura testes desde a última verde; nada ligado segue sem rodar; o último olha o card inteiro", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const pedidos = [], respostas = [{ checagem: "node --test a.test.mjs", preparo: "" }, { nadaLigado: true, preparo: "" }, { checagem: "node --test a.test.mjs b.test.mjs", preparo: "" }];
+  const m = montar(t, banco, { detectar: (wt, o) => { pedidos.push(o); return respostas.shift(); } });
+  const card = await cardEm(m, banco, {}, { spec: `${SPEC}\n## Tickets\n\n1. CSV.\n2. PDF.\n3. XLS.\n` });
+  semLinhaDeChecagem(m);
+  m.git.cabeca = "1111111";
+  await rodada(m);
+  m.git.cabeca = "2222222";
+  await rodada(m);
+  await rodada(m);
+  assert.deepEqual(pedidos, [undefined, { desde: "1111111" }, undefined]);
+  assert.deepEqual(m.checagens.map((o) => o.checagem), ["node --test a.test.mjs", "node --test a.test.mjs b.test.mjs"]);
+  const ev = await tipos(banco, card.numero, "checagem");
+  assert.equal(ev[1].dados.ok, true);
+  assert.equal(ev[1].dados.nadaLigado, true);
+  assert.equal(ev[1].dados.saida, NADA_LIGADO);
+  assert.ok((await tipos(banco, card.numero, "aviso")).some((e) => e.dados.texto === NADA_LIGADO));
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
 });
 
 test("repo com ferramenta que a VPS não tem: o card trava com a frase e nada roda", { skip: semBanco }, async (t) => {
