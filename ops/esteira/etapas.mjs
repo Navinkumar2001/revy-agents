@@ -151,9 +151,12 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
     return [
       `Você está na etapa Design do painel. Leia ${decisoes} e ${spec} antes.`,
       `Grave \`${join(pasta, "design.html")}\`: um arquivo só, com CSS e JS dentro dele, sem nada de fora (sem \`src\` nem \`href\` para a rede, sem \`fetch\`; imagem só em \`data:\`), até 1 MB.`,
-      "Mostre a tela do `spec.md` com dados de exemplo realistas e os estados que o spec cita (vazio, erro, carregando) como abas ou botões dentro da página.",
-      "Siga o arquivo de design do repo, se houver (por exemplo `site/DESIGN.md`). Use a skill `prototype` para os estados clicáveis.",
-      "Se a tela depende de módulo ou API novos, use a skill `codebase-design` e acrescente a interface proposta no fim do `spec.md`, na seção `## Interface`.",
+      // Na rodada de ajuste estas linhas soavam como "faça a página de novo": ficam só na primeira.
+      ...(extras.designAnterior ? [] : [
+        "Mostre a tela do `spec.md` com dados de exemplo realistas e os estados que o spec cita (vazio, erro, carregando) como abas ou botões dentro da página.",
+        "Siga o arquivo de design do repo, se houver (por exemplo `site/DESIGN.md`). Use a skill `prototype` para os estados clicáveis.",
+        "Se a tela depende de módulo ou API novos, use a skill `codebase-design` e acrescente a interface proposta no fim do `spec.md`, na seção `## Interface`.",
+      ]),
       "Não mexa no repo do card: o design.html fica só na pasta do card.",
       `Se o dono pedir algo que muda o que será feito (escopo, comportamento, critério), atualize você mesmo ${spec} nesta sessão: só as seções afetadas, sem reescrever o resto, e diga a ele o que mudou no plano. Se o pedido é só visual, mude só a tela.`,
       CONTE_O_QUE_FAZ,
