@@ -83,7 +83,7 @@ for (const [largura, altura] of [[1440, 900], [390, 844]]) {
       await app.getByRole('button', { name: 'Conectar WhatsApp' }).waitFor();
       assert.equal(await app.locator('strong').textContent(), 'WhatsApp');
       assert.match(await app.locator('.app-desc').textContent(), /^Seu número/);
-      assert.equal(await p.locator('.duas, aside, .loja > .wpp-secao, #tela .wpp-secao').count(), 0, 'o cartão não fica solto na página');
+      assert.equal(await p.locator('.duas, aside:not(.sb), .loja > .wpp-secao, #tela .wpp-secao').count(), 0, 'o cartão não fica solto na página'); // .sb é a barra lateral do painel
       await foto(p, `1-desconectado-${sufixo}`);
 
       await app.getByRole('button', { name: 'Conectar WhatsApp' }).click();
