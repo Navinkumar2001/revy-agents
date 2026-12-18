@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { falhaSoDaBase, falhasDaSaida, rodarNaBase, testesQueFalharam } from "./base.mjs";
+import { arquivosQueFalharam, falhaSoDaBase, falhasDaSaida, mesmoArquivo, rodarNaBase, testesQueFalharam } from "./base.mjs";
 
 test("testesQueFalharam lê TAP e spec, sem duplicata", () => {
   assert.deepEqual(testesQueFalharam("not ok 3 - salva o agente\n✖ abre a tela (12ms)"), ["salva o agente", "abre a tela"]);
@@ -125,4 +125,66 @@ test("rodarNaBase: o primeiro card cancela, o segundo ainda recebe a base; o can
   // card já cancelado nem espera
   const tres = new AbortController(); tres.abort();
   assert.equal(await rodarNaBase({ ...args, sinal: tres.signal }), null);
+});
+
+test("TAP com vários arquivos: a linha do arquivo inteiro sai quando há falha dentro dele; a mesma falha na base é desculpada", () => {
+  const tap = (pasta) => `# Subtest: ${pasta}ops/a.test.mjs\n    # Subtest: soma\n    not ok 1 - soma\nnot ok 1 - ${pasta}ops/a.test.mjs\n# fail 2\n`;
+  assert.deepEqual(falhasDaSaida(tap("")), [{ arquivo: "ops/a.test.mjs", nome: "soma" }]);
+  assert.equal(falhaSoDaBase({ saida: tap("/srv/card/") }, { ok: false, saida: tap("/tmp/base-1/wt/") }), true, "caminhos absolutos de pastas diferentes");
+  assert.equal(falhaSoDaBase({ saida: "not ok 1 - ops/a.test.mjs\n# fail 1" }, { ok: false, saida: tap("") }), false, "arquivo que nem carregou");
+});
+
+test("mesmoArquivo: relativo e absoluto, pastas de worktree diferentes; nome igual em outra pasta não", () => {
+  assert.equal(mesmoArquivo("ops/a.test.mjs", "/srv/wt/ops/a.test.mjs"), true);
+  assert.equal(mesmoArquivo("C:\\wt\\ops\\a.test.mjs", "/tmp/base/wt/ops/a.test.mjs"), true);
+  assert.equal(mesmoArquivo("ops/a.test.mjs", "site/a.test.mjs"), false);
+});
+
+test("falhaSoDaBase lê as linhasDeFalha (a saída inteira) quando há: o começo cortado da saída não esconde falha", () => {
+  const card = { saida: "✖ b (1ms)\nℹ fail 2", linhasDeFalha: "test at ops/a.test.mjs:1:1\n✖ a (2ms)\ntest at ops/b.test.mjs:1:1\n✖ b (1ms)\nℹ fail 2" };
+  assert.equal(falhaSoDaBase(card, { ok: false, saida: "test at ops/b.test.mjs:1:1\n✖ b (3ms)" }), false, "a não falha na base");
+  assert.equal(falhaSoDaBase(card, { ok: false, saida: "x", linhasDeFalha: "test at ops/a.test.mjs:1:1\n✖ a (9ms)\ntest at ops/b.test.mjs:9:1\n✖ b (3ms)" }), true, "tempo e linha diferentes não contam");
+});
+
+test("arquivosQueFalharam: só os do comando node --test, pelo arquivo de cada falha", () => {
+  const cmd = "node --test --test-concurrency=2 ops/a.test.mjs ops/b.test.mjs ops/c.test.mjs";
+  const saida = "test at /srv/wt/ops/a.test.mjs:3:1\n✖ x (1ms)\nnot ok 2 - ops/c.test.mjs\n";
+  assert.deepEqual(arquivosQueFalharam(saida, cmd), ["ops/a.test.mjs", "ops/c.test.mjs"]);
+  assert.deepEqual(arquivosQueFalharam(saida, "npm test"), []);
+  assert.deepEqual(arquivosQueFalharam("✖ x (1ms)", cmd), [], "sem arquivo na falha");
+});
+
+test("rodarNaBase com arquivos: roda na base só os que falharam, um por vez, preparo uma vez, e guarda cada um", async (t) => {
+  const repo = repoTmp(t);
+  writeFileSync(join(repo, "b.test.mjs"), "");
+  execFileSync("git", ["add", "."], { cwd: repo }); execFileSync("git", ["commit", "-qm", "b"], { cwd: repo });
+  const vistos = [];
+  const rodar = async (o) => { vistos.push({ checagem: o.checagem, preparo: o.preparo }); const a = o.checagem.split(" ").at(-1); return { ok: false, saida: `test at ${a}:1:1\n✖ velho ${a} (1ms)`, assinatura: "s", fase: "checagem" }; };
+  const comando = "node --test --test-concurrency=2 a.test.mjs b.test.mjs novo.test.mjs";
+  const r = await rodarNaBase({ repoDir: repo, ref: "HEAD", comando, preparo: "npm ci", rodar, arquivos: ["a.test.mjs", "novo.test.mjs"] });
+  assert.deepEqual(vistos, [{ checagem: "node --test --test-concurrency=2 a.test.mjs", preparo: "npm ci" }]);
+  assert.equal(r.ok, false);
+  assert.deepEqual(testesQueFalharam(r.linhasDeFalha), ["velho a.test.mjs"]);
+  // De novo, com mais um arquivo: o a vem do que foi guardado, só o b roda.
+  const r2 = await rodarNaBase({ repoDir: repo, ref: "HEAD", comando, preparo: "npm ci", rodar, arquivos: ["a.test.mjs", "b.test.mjs"] });
+  assert.deepEqual(vistos.slice(1), [{ checagem: "node --test --test-concurrency=2 b.test.mjs", preparo: "npm ci" }]);
+  assert.deepEqual(testesQueFalharam(r2.linhasDeFalha), ["velho a.test.mjs", "velho b.test.mjs"]);
+  // Só arquivo novo: nada roda.
+  assert.equal(await rodarNaBase({ repoDir: repo, ref: "HEAD", comando, preparo: "npm ci", rodar, arquivos: ["novo.test.mjs"] }), null);
+  assert.equal(vistos.length, 2);
+});
+
+test("rodarNaBase com arquivos: o preparo quebrado na base para a fila e não é desculpa; a base que estoura não fica guardada", async (t) => {
+  const repo = repoTmp(t);
+  let n = 0;
+  const quebrado = async () => { n++; return { ok: false, saida: "npm ERR!", assinatura: "n", fase: "preparo" }; };
+  const r = await rodarNaBase({ repoDir: repo, ref: "HEAD", comando: "node --test a.test.mjs", preparo: "npm ci", rodar: quebrado, arquivos: ["a.test.mjs"] });
+  assert.equal(r.fase, "preparo");
+  assert.equal(falhaSoDaBase({ saida: "not ok 1 - a" }, r), false);
+  const repo2 = repoTmp(t);
+  const lenta = async () => { n++; return { ok: false, saida: "tempo esgotado", assinatura: "tempo esgotado" }; };
+  const args = { repoDir: repo2, ref: "HEAD", comando: "node --test a.test.mjs", rodar: lenta, arquivos: ["a.test.mjs"] };
+  assert.equal(await rodarNaBase(args), null);
+  assert.equal(await rodarNaBase(args), null);
+  assert.equal(n, 3, "o estouro roda de novo na próxima");
 });

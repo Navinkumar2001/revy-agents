@@ -21,7 +21,7 @@ import { erro } from "../comum/util.mjs";
 import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudarComAntes, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./avisos.mjs";
 import { criarNoAr } from "./no-ar.mjs";
-import { rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
+import { arquivosQueFalharam, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, esforcoDaEtapa, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
@@ -942,11 +942,13 @@ export function criarEsteira({
     const r = await checagem.rodarChecagem({ cwd, preparo: cmds.preparo, checagem: cmds.checagem, sinal });
     return { comando: cmds.checagem, preparo: cmds.preparo, cwd, ...r };
   }
-  // A checagem do card falhou: roda o mesmo comando em origin/main. Devolve `{ falhas }` se a falha já existe lá, senão null.
+  // A checagem do card falhou: roda em origin/main só os arquivos de teste que falharam (no `node --test`; senão o mesmo comando).
+  // Devolve `{ falhas }` se a falha já existe lá, senão null.
   async function rodarNaBaseDoCard(r, sinal) {
     try {
-      const b = await base.rodarNaBase({ repoDir: r.cwd, ref: "origin/main", comando: r.comando, preparo: r.preparo, sinal, buscar: true, rodar: checagem.rodarChecagem });
-      return falhaSoDaBase(r, b) ? { falhas: testesQueFalharam(b.saida) } : null;
+      const arquivos = arquivosQueFalharam(r.linhasDeFalha ?? r.saida, r.comando);
+      const b = await base.rodarNaBase({ repoDir: r.cwd, ref: "origin/main", comando: r.comando, preparo: r.preparo, sinal, buscar: true, rodar: checagem.rodarChecagem, arquivos });
+      return falhaSoDaBase(r, b) ? { falhas: testesQueFalharam(b.linhasDeFalha ?? b.saida) } : null;
     } catch { return null; }
   }
   const aindaDono = (numero, despacho) => mudar(banco, numero, {}, { despacho });

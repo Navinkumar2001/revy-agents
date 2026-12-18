@@ -1810,6 +1810,21 @@ test("falha que a main também tem segue como verde; falha só do card volta de 
   assert.equal((await lerCard(banco2, card2.numero)).volta, 1);
 });
 
+test("falha num node --test: a base recebe só os arquivos que falharam e compara pelas linhas de falha da saída inteira", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const pedidos = [];
+  const base = { rodarNaBase: async (o) => { pedidos.push(o); return { ok: false, saida: "", linhasDeFalha: "test at ops/b.test.mjs:1:1\n✖ velho (1ms)" }; } };
+  const falha = { ok: false, saida: "ℹ fail 1", linhasDeFalha: "test at /srv/wt/ops/b.test.mjs:9:1\n✖ velho (4ms)\nℹ fail 1", assinatura: "f" };
+  const m = montar(t, banco, { checar: [falha], base, detectar: () => ({ checagem: "node --test ops/a.test.mjs ops/b.test.mjs", preparo: "npm ci" }) });
+  const card = await cardEm(m, banco);
+  semLinhaDeChecagem(m);
+  await rodada(m);
+  assert.deepEqual(pedidos.map((o) => o.arquivos), [["ops/b.test.mjs"]]);
+  const ev = await tipos(banco, card.numero, "checagem");
+  assert.equal(ev[0].dados.ok, true);
+  assert.deepEqual(ev[0].dados.base, { falhas: ["velho"] });
+});
+
 test("card do brain nunca roda a base", { skip: semBanco }, async (t) => {
   let chamou = 0;
   const banco = await bancoDeTeste(t, { migrado: true });
