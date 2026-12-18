@@ -61,11 +61,13 @@ async function abrir(t, { movimento, altura = 900, largura = 1440 }) {
   return { p, erros };
 }
 const folga = (p) => p.evaluate(() => { const c = document.getElementById('conversa'); return Math.round(c.scrollHeight - c.scrollTop - c.clientHeight); });
-// Espera a rolagem parar (animação incluída) e devolve a folga até o fim.
+// Espera a rolagem parar (animação incluída) e devolve a folga até o fim. Cada leitura vem depois de dois quadros desenhados:
+// o chat acompanha o fim no quadro seguinte (requestAnimationFrame, ResizeObserver) e a roda do mouse também anda por quadro;
+// com a máquina ocupada um quadro passa de 100 ms, e ler antes dele mede o fim de antes.
 async function parada(p) {
   let antes = -1;
   for (let i = 0; i < 40; i++) {
-    const agora = await p.evaluate(() => document.getElementById('conversa').scrollTop);
+    const agora = await p.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(document.getElementById('conversa').scrollTop)))));
     if (agora === antes) break;
     antes = agora; await p.waitForTimeout(100);
   }
