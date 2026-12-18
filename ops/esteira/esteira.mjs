@@ -828,7 +828,7 @@ export function criarEsteira({
         card: gravado, etapa, pasta, comandos: cmds?.checagem ? { checagem: cmds.checagem, preparo: cmds.preparo } : null, mensagens, retorno, descartados,
         padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior, anterior,
         instrucoes: instrucoesDoProjeto(raiz, gravado.projeto), anexos: anexosDoCard(raiz, numero), situacao: bloco,
-        ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos }),
+        ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos, testes: testesDaChecagem(gravado, lidos) }),
       });
       let pedido = texto ?? inicial;
       if (texto && mensagens.length) pedido += `\n\n${bloco}\n\n${blocoDeMensagens(etapa, mensagens)}`;
@@ -929,6 +929,23 @@ export function criarEsteira({
   // Checagem do card na worktree dele: o portão do brain no gustavo-brain; nos outros, os comandos do comandosDoCard (a linha
   // Checagem do projeto, senão o que o repo tem). `{ travar }`: falta a ferramenta na VPS. Repo sem testes: verde sem rodar nada.
   // `sinal`: o da rodada (ou da reserva); cancelar o card mata a árvore do comando. `aoRodar`: só quando algo vai mesmo rodar.
+  // O texto do spec.md do card ("" sem ele: um ticket só).
+  function specDo(numero) {
+    try { return readFileSync(join(pastaDeTrabalho(raiz, numero), "spec.md"), "utf8"); } catch { return ""; }
+  }
+  // O commit desde o qual a checagem do Dev procura testes (desdeDaChecagem): o da última verde, num ticket que não é o último.
+  const desdeDoCard = (card, lidos) => desdeDaChecagem(lidos, { tickets: lerTickets(specDo(card.numero)).length, subcard: card.subcard ?? 0 });
+  // Os arquivos de teste que a checagem rodaria agora, pelo mesmo cálculo do checar, para o Dev rodá-los antes de acabar. null: o
+  // repo não usa `node --test` com arquivos (brain, comando do projeto, outro runner) ou a conta falhou.
+  function testesDaChecagem(card, lidos) {
+    const worktree = ciclo.estadoDe?.(card.conversa)?.worktree;
+    if (!worktree || ehOBrain(card.repo)) return null;
+    let cmds;
+    try { cmds = comandosDoCard({ raiz, card, worktree, detectar, desde: desdeDoCard(card, lidos) }); } catch { return null; }
+    if (cmds?.nadaLigado) return [];
+    if (!/^node --test\b/.test(cmds?.checagem ?? "")) return null;
+    return cmds.checagem.split(/\s+/).filter((p) => /\.test\.[cm]?js$/.test(p));
+  }
   // `desde`: o commit da última checagem verde (ticket que não é o último): só os testes do que mudou depois dela.
   async function checar(card, sinal, aoRodar = async () => {}, { desde = null } = {}) {
     const cwd = ciclo.estadoDe?.(card.conversa)?.worktree;
@@ -991,10 +1008,9 @@ export function criarEsteira({
       return c;
     }
     // Ticket que não é o último: a checagem roda só os testes do que mudou desde a última verde; o último olha o card inteiro.
-    let spec = "";
-    try { spec = readFileSync(join(pastaDeTrabalho(raiz, numero), "spec.md"), "utf8"); } catch { /* sem spec: um ticket só */ }
+    const spec = specDo(numero);
     const sub = card.subcard ?? 0;
-    const desde = desdeDaChecagem(await eventos(banco, numero), { tickets: lerTickets(spec).length, subcard: sub });
+    const desde = desdeDoCard(card, await eventos(banco, numero));
     const r = await naFase(numero, "testes", () => checar(card, entrada?.parar.signal, () => dizer(numero, "testes", LINHAS.testes), { desde }));
     if (r.travar) return travar(numero, r.travar, despacho);
     // Falha que a main também tem não é do card: confere contra origin/main e, se for só isso, segue como verde.

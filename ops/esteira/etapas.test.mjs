@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, desdeDaChecagem, lerDiscordancias, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, desdeDaChecagem, lerDiscordancias, linhaDosTestes, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -596,4 +596,17 @@ test("desdeDaChecagem: a cabeça da última verde, só num ticket que não é o 
   assert.equal(desdeDaChecagem(lidos, { tickets: 3, subcard: 2 }), null, "último ticket: o card inteiro");
   assert.equal(desdeDaChecagem(lidos, { tickets: 0, subcard: 0 }), null, "sem tickets");
   assert.equal(desdeDaChecagem([], { tickets: 3, subcard: 0 }), null, "sem verde antes");
+});
+
+test("Dev: o pedido lista os testes que a checagem vai rodar e diz que os de tela rodam aqui; sem lista, não fala de testes", () => {
+  const pasta = "/p";
+  const card = { titulo: "t", pedido: "p", subcard: 0 };
+  const com = pedidoDaEtapa({ card, etapa: "dev", pasta, testes: ["ops/a.test.mjs", "site/a-layout.test.mjs"] });
+  assert.match(com, /um arquivo por vez \(`node --test <arquivo>`\), os testes que a checagem do servidor vai rodar:\n- ops\/a\.test\.mjs\n- site\/a-layout\.test\.mjs\n/);
+  assert.match(com, /entra na checagem também/);
+  assert.match(com, /Os de tela \(`\*-layout\.test\.mjs`\) também rodam neste servidor, então precisam passar aqui\./);
+  const rapida = pedidoDaEtapa({ card: { ...card, nivel: "rapida" }, etapa: "dev", pasta, testes: [] });
+  assert.match(rapida, /os testes ligados ao que você mudar/);
+  assert.doesNotMatch(pedidoDaEtapa({ card, etapa: "dev", pasta }), /checagem do servidor/);
+  assert.equal(linhaDosTestes(null), null);
 });

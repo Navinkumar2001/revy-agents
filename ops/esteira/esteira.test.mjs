@@ -1353,17 +1353,24 @@ test("repo sem testes: o card passa do Dev à PR sem rodar nada, com um aviso s�
 
 test("tickets: a checagem de um ticket do meio procura testes desde a última verde; nada ligado segue sem rodar; o último olha o card inteiro", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const pedidos = [], respostas = [{ checagem: "node --test a.test.mjs", preparo: "" }, { nadaLigado: true, preparo: "" }, { checagem: "node --test a.test.mjs b.test.mjs", preparo: "" }];
-  const m = montar(t, banco, { detectar: (wt, o) => { pedidos.push(o); return respostas.shift(); } });
+  const pedidos = [];
+  let todos = "node --test a.test.mjs";
+  const m = montar(t, banco, { detectar: (wt, o) => { pedidos.push(o); return o?.desde ? { nadaLigado: true, preparo: "" } : { checagem: todos, preparo: "" }; } });
   const card = await cardEm(m, banco, {}, { spec: `${SPEC}\n## Tickets\n\n1. CSV.\n2. PDF.\n3. XLS.\n` });
   semLinhaDeChecagem(m);
   m.git.cabeca = "1111111";
   await rodada(m);
   m.git.cabeca = "2222222";
   await rodada(m);
+  todos = "node --test a.test.mjs b.test.mjs";
   await rodada(m);
-  assert.deepEqual(pedidos, [undefined, { desde: "1111111" }, undefined]);
+  // O começo de cada volta pergunta o mesmo que a checagem dela, para o pedido do Dev listar os testes.
+  assert.deepEqual(pedidos, [undefined, undefined, { desde: "1111111" }, { desde: "1111111" }, undefined, undefined]);
   assert.deepEqual(m.checagens.map((o) => o.checagem), ["node --test a.test.mjs", "node --test a.test.mjs b.test.mjs"]);
+  assert.match(m.chamadas[0].texto, /os testes que a checagem do servidor vai rodar:\n- a\.test\.mjs\n/);
+  assert.match(m.chamadas[1].texto, /os testes ligados ao que você mudar/);
+  assert.match(m.chamadas[2].texto, /- a\.test\.mjs\n- b\.test\.mjs\n/);
+  assert.match(m.chamadas[2].texto, /`\*-layout\.test\.mjs`\) também rodam neste servidor/);
   const ev = await tipos(banco, card.numero, "checagem");
   assert.equal(ev[1].dados.ok, true);
   assert.equal(ev[1].dados.nadaLigado, true);

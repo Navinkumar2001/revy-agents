@@ -92,6 +92,14 @@ export function tituloDaPr(spec, pedido) {
 
 const SO_A_AREA = "Não rode a suíte inteira, só os testes da área. Não abra code-review nem faça commit: há etapas só para isso.";
 const SEM_COMMIT = "Não faça commit nem push: o servidor commita.";
+// Os testes que a checagem do servidor vai rodar depois desta volta (null: o repo não usa `node --test` com arquivos).
+export function linhaDosTestes(testes) {
+  if (!Array.isArray(testes)) return null;
+  const quais = testes.length
+    ? `Antes de terminar, rode você mesmo, um arquivo por vez (\`node --test <arquivo>\`), os testes que a checagem do servidor vai rodar:\n${testes.map((t) => `- ${t}`).join("\n")}\nTeste ligado ao que você mudar (mesmo nome do arquivo ou que o importa) entra na checagem também.`
+    : "Antes de terminar, rode você mesmo, um arquivo por vez (`node --test <arquivo>`), os testes ligados ao que você mudar (mesmo nome do arquivo ou que o importa): são esses que a checagem do servidor roda.";
+  return `${quais} Os de tela (\`*-layout.test.mjs\`) também rodam neste servidor, então precisam passar aqui.`;
+}
 const LINHA_DO_COMMIT = "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou, no imperativo, até 60 caracteres, sem as palavras Claude, agent, painel ou panel>`.";
 const CONTE_O_QUE_FAZ = "Enquanto trabalha, fale com o dono em português simples, sem termos técnicos nem nome de arquivo: uma frase ao começar, dizendo o que vai fazer, e uma a cada parte que terminar. Nada de narrar comando.";
 function soOQueMudouNoQa({ arquivo, commit, rodada, criterios = [] }, spec) {
@@ -102,7 +110,8 @@ function soOQueMudouNoQa({ arquivo, commit, rodada, criterios = [] }, spec) {
     `Para cada um dos outros, repita no relatório novo a linha anterior, com o mesmo resultado e o mesmo print, trocando a evidência por \`evidence: from round ${rodada}, not affected: <por quê>\`.`,
   ];
 }
-// `extras`: preparo (QA), descartados (Review), cardInteiro (Dev respondendo ao QA, ao Review ou ao dono: sem ticket só),
+// `extras`: preparo (QA), descartados (Review), cardInteiro (Dev respondendo ao QA, ao Review ou ao dono: sem ticket só), testes
+// (Dev: os arquivos que a checagem vai rodar, linhaDosTestes),
 // designAnterior (Design: o design.html da rodada anterior, já guardado com outro nome), padrao (Review: a branch de comparação),
 // anterior (QA e Review: { arquivo, commit, rodada, criterios?, achados? } da rodada anterior; com ela, só o que mudou).
 export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
@@ -158,6 +167,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
         leia,
         "Se a mudança tem lógica, escreva um teste para ela; texto e estilo não precisam.",
         SO_A_AREA,
+        ...(linhaDosTestes(extras.testes) ? [linhaDosTestes(extras.testes)] : []),
         SEM_COMMIT,
         SEM_ATALHO,
         ...(card.tela ? [
@@ -174,6 +184,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       tela,
       "Use também as skills tdd e ponytail, e receiving-code-review se vier feedback. Bug: escreva primeiro o teste que reproduz.",
       SO_A_AREA,
+      ...(linhaDosTestes(extras.testes) ? [linhaDosTestes(extras.testes)] : []),
       SEM_COMMIT,
       SEM_ATALHO,
       CONTE_O_QUE_FAZ,
@@ -289,14 +300,15 @@ const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito
 // `cardInteiro`: o Dev já está na fase de QA e Review (quem chama sabe pelos eventos); sem ele, vale a origem do retorno.
 // `instrucoes`: o caminho do INSTRUCOES.md do projeto do card no brain (instrucoesDoProjeto); sem projeto, null.
 // `situacao`: o bloco "Situação agora" (situacao.mjs).
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior }) {
+// `testes` (Dev): os arquivos de teste que a checagem desta volta roda (null: o repo não usa `node --test` com arquivos).
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior, testes = null }) {
   if (soResponde({ etapa, retorno, conflitos })) return pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao });
   const partes = [];
   const { abertura } = skillsDaEtapa(etapa, card);
   const skill = abertura && ABERTURA[etapa];
   const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
   const cardInteiro = etapa === "dev" && (inteiro ?? [volta?.origem, volta?.pendente?.origem].some((o) => DA_CONFERENCIA.includes(o)));
-  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, descartados, cardInteiro, designAnterior, padrao, anterior });
+  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, descartados, cardInteiro, designAnterior, padrao, anterior, testes });
   if (etapa === "qa") {
     partes.push(SONDA.qaAbre ? ABERTURA_DO_QA : "Abra a skill verification-before-completion e siga o corpo dela.");
   } else if (etapa === "review" && abertura) {
