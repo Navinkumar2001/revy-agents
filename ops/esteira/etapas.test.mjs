@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, areaDoTicket, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, mesmaArea, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, areaDoLote, areaDoTicket, loteAtual, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, mesmaArea, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -685,4 +685,52 @@ test("mensagens do dono: pergunta tem resposta direta primeiro; a linha do estad
   assert.doesNotMatch(blocoDeMensagens("dev", ["x"]), /Estado agora/);
   const t = pedidoDaEtapa({ card: { titulo: "t", pedido: "p", subcard: 0 }, etapa: "dev", pasta: "/p", mensagens: ["e aí?"], estado: "[Estado agora, escrito pelo servidor: etapa Dev.]" });
   assert.match(t, /Mensagens do dono:\n- e aí\?[\s\S]*\[Estado agora, escrito pelo servidor: etapa Dev\.\]/);
+});
+
+test("loteAtual: tickets seguidos do mesmo lote, até o máximo; sem marca, um só; a ordem do spec manda", () => {
+  const t = ["A (Lote: 1)", "B (Lote: 1)", "C (Lote: 2)", "D (Lote: 2)", "E (Lote: 2)", "F", "G (Lote: 3)", "H (Lote: 2)"];
+  assert.deepEqual(loteAtual(t, 0, 2), { inicio: 0, fim: 2 });
+  assert.deepEqual(loteAtual(t, 0, 4), { inicio: 0, fim: 2 }, "para no lote seguinte");
+  assert.deepEqual(loteAtual(t, 2, 2), { inicio: 2, fim: 4 }, "o máximo corta o lote de 3");
+  assert.deepEqual(loteAtual(t, 4, 2), { inicio: 4, fim: 5 }, "o resto do lote cortado");
+  assert.deepEqual(loteAtual(t, 2, 3), { inicio: 2, fim: 5 });
+  assert.deepEqual(loteAtual(t, 5, 4), { inicio: 5, fim: 6 }, "sem marca é sozinho");
+  assert.deepEqual(loteAtual(t, 6, 4), { inicio: 6, fim: 7 }, "o lote 2 depois do 3 não junta");
+  assert.deepEqual(loteAtual(t, 1, 1), { inicio: 1, fim: 2 });
+  assert.deepEqual(loteAtual(["A (Lote: 1)", "B (Lote: 1)"], 0, undefined), { inicio: 0, fim: 1 }, "sem máximo, um por vez");
+  assert.deepEqual(loteAtual([], 0, 3), { inicio: 0, fim: 1 }, "sem tickets");
+  assert.deepEqual(loteAtual(["A", "B"], 0, 3), { inicio: 0, fim: 1 }, "sem marcas, como antes");
+});
+
+test("areaDoLote: a área só quando todos os tickets do lote a têm igual", () => {
+  const t = ["A (Área: chat) (Lote: 1)", "B (área: Chat) (Lote: 1)", "C (Área: conta) (Lote: 1)", "D (Lote: 2)"];
+  assert.equal(areaDoLote(t, { inicio: 0, fim: 2 }), "chat");
+  assert.equal(areaDoLote(t, { inicio: 0, fim: 3 }), null);
+  assert.equal(areaDoLote(t, { inicio: 3, fim: 4 }), null);
+  assert.equal(areaDoLote([], { inicio: 0, fim: 1 }), null);
+});
+
+test("desdeDaChecagem com lote: o último lote olha o card inteiro", () => {
+  const lidos = [{ tipo: "checagem", dados: { ok: true, cabeca: "aaa1111" } }];
+  assert.equal(desdeDaChecagem(lidos, { tickets: 4, subcard: 1, fim: 3 }), "aaa1111");
+  assert.equal(desdeDaChecagem(lidos, { tickets: 4, subcard: 2, fim: 4 }), null);
+});
+
+test("Dev com lote: tickets X a Y, um subagente por ticket, sem tela nem commit neles; lote de um fica como era", () => {
+  const card = { titulo: "t", pedido: "p", subcard: 1 };
+  const lote = pedidoDaEtapa({ card, etapa: "dev", pasta: "/p", ate: 3 });
+  assert.match(lote, /Trabalhe nos tickets 2 a 3 do "## Tickets" do spec/);
+  assert.match(lote, /ferramenta Agent, um subagente por ticket, todos ao mesmo tempo e neste mesmo worktree/);
+  assert.match(lote, /mudar o mesmo arquivo, faça esses você mesmo, um depois do outro/);
+  assert.match(lote, /não rode `\*-layout\.test\.mjs` nem nada que abra navegador, e não faça commit/);
+  assert.match(lote, /rode você mesmo, uma vez, os testes da checagem, um arquivo por vez/);
+  assert.doesNotMatch(lote, /trabalhe só no ticket/);
+  assert.equal(pedidoDaEtapa({ card, etapa: "dev", pasta: "/p", ate: 2 }), pedidoDaEtapa({ card, etapa: "dev", pasta: "/p" }), "lote de um: o texto de antes");
+  assert.match(pedidoDaEtapa({ card, etapa: "dev", pasta: "/p", ate: 2 }), /trabalhe só no ticket 2;/);
+  assert.doesNotMatch(pedidoDaEtapa({ card, etapa: "dev", pasta: "/p", ate: 3, cardInteiro: true }), /subagente/, "na fase do QA, o card inteiro");
+  const seguindo = pedidoDeContinuacao({ card: { subcard: 2 }, motivo: "ticket", ticket: "C", tickets: ["C (Área: chat)", "D (Área: chat)"], ate: 4 });
+  assert.match(seguindo, /^\[Painel: os tickets anteriores passaram na checagem[^\n]*tickets 3 a 4 do spec, da mesma área[^\n]*\]\n3\. C \(Área: chat\)\n4\. D \(Área: chat\)\n\nOs tickets 3 a 4 são do mesmo lote/);
+  assert.equal(pedidoDeContinuacao({ card: { subcard: 2 }, motivo: "ticket", ticket: "C", tickets: ["C"], ate: 3 }), pedidoDeContinuacao({ card: { subcard: 2 }, motivo: "ticket", ticket: "C" }));
+  assert.match(linhaDoEstado({ etapa: "dev", ticket: 2, ate: 3, tickets: 5 }), /tickets 2 a 3 de 5 do spec \(1 já passou na checagem\)/);
+  assert.match(linhaDoEstado({ etapa: "dev", ticket: 2, ate: 2, tickets: 5 }), /: ticket 2 de 5 do spec/);
 });
