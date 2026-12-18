@@ -221,13 +221,13 @@ test('lixeira de um item, só no teclado: Enter leva o foco ao Desfazer; Enter d
   await r.p.waitForTimeout(300);
   assert.deepEqual(ocultar(r).map((x) => x.corpo.ids), [[ID(2)]]);
   assert.equal(await focado(r.p), 'hist-abrir Conversa da Revy', 'o foco fica na lista, na vizinha');
-  // Apagar histórico pelo teclado: lista vazia, o foco termina em "Nova conversa".
+  // Apagar histórico pelo teclado: lista vazia, o foco termina no campo de escrever.
   await tabAte(r.p, () => document.activeElement?.id === 'hist-limpar');
   await r.p.keyboard.press('Enter');
   assert.equal(await focado(r.p), 'toast-acao');
   await r.p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 8000 });
   assert.deepEqual(await titulos(r.p), []);
-  assert.equal(await focado(r.p), '#nova-conversa');
+  assert.equal(await focado(r.p), '#pedido');
   assert.deepEqual(r.erros, []);
 });
 
@@ -298,7 +298,7 @@ test('agente fora do ar: a mensagem que não foi volta ao campo e não deixa um 
   const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/agente/mensagem', (x) => x.fulfill({ status: 503, json: { erro: 'O agente está fora do ar.' } })) });
   await r.p.locator('.hist-titulo').first().waitFor();
   const antes = await titulos(r.p);
-  await r.p.locator('#nova-conversa').click();
+  await r.p.locator('#sb-nova').click();
   await r.p.locator('#pedido').fill('oi');
   await r.p.locator('#pedido').press('Enter');
   await r.p.locator('#chat-erro:not([hidden])').waitFor();
@@ -574,7 +574,7 @@ test('esteira: setas e teclado respondem a pergunta; dentro do card o agente fic
   await r.p.keyboard.press('Enter');
   assert.deepEqual((await esperarPost(r, '/api/esteira/responder')).corpo.respostas, { 'Qual abordagem?': 'Reusar', 'Quais telas?': 'Detalhe' });
   // Fora do card, o cabeçalho volta ao lugar.
-  await r.p.locator('#nova-conversa').click();
+  await r.p.locator('#sb-nova').click();
   assert.equal(await r.p.locator('.cv-topo #cabeca-agente').count(), 0);
   assert.deepEqual(r.erros, []);
 });

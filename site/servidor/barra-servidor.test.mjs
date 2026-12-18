@@ -78,3 +78,11 @@ test('tela em ocultar sai do menu; na conversa nenhuma seção fica acesa', asyn
   assert.ok(barra(conversa));
   assert.doesNotMatch(barra(conversa), /aria-current="page"/);
 });
+
+test('conversa: sem a coluna de histórico; a lista de conversas vem para morar embaixo do agente aberto na barra', async (t) => {
+  const { dono } = await subir(t);
+  const html = await dono('/conversa');
+  assert.match(barra(html), /class="sb-agentes"[\s\S]*id="sb-lista"/);
+  assert.doesNotMatch(html, /class="cv-lado|id="alternar-hist"|id="fechar-hist"|id="cv-fundo"/);
+  assert.match(html, /id="cv-hist" class="sb-convs-caixa" hidden>[\s\S]*id="historico"[\s\S]*id="hist-limpar"/);
+});

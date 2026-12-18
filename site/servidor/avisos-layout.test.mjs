@@ -134,7 +134,7 @@ test('Desfazer pendente: avisos novos esperam na fila; o Desfazer só sai no pra
 test('a região viva existe antes do primeiro aviso (o leitor de tela lê a primeira mudança)', sem, async (t) => {
   const { p } = await abrir(t, '/conversa');
   await p.locator('#trilho').waitFor();
-  await p.waitForFunction(() => document.getElementById('nova-conversa'));
+  await p.waitForFunction(() => document.querySelector('#sb-lista .hist-lista'));
   await p.waitForFunction(() => document.querySelectorAll('#avisos[role="status"][aria-live="polite"]').length === 1);
   assert.equal(await p.locator('.toast').count(), 0);
 });

@@ -45,10 +45,10 @@ async function pagina(t) {
   return p;
 }
 
-// No celular o histórico é uma gaveta: abre pelo botão do topo e fecha sozinha ao escolher a conversa.
+// No celular a barra lateral (com as conversas) é uma gaveta: abre pelo botão do topo e fecha sozinha ao escolher a conversa.
 async function abrir(p, titulo) {
   const item = p.locator('.hist-abrir', { hasText: titulo });
-  if (!await item.isVisible() || await item.evaluate(n => n.getBoundingClientRect().right <= 0)) await p.click('#alternar-hist');
+  if (!await item.isVisible() || await item.evaluate(n => n.getBoundingClientRect().right <= 0)) await p.click('#sb-abrir');
   await item.click();
 }
 const semRolagem = p => p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);

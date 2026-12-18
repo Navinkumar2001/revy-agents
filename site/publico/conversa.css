@@ -5,51 +5,45 @@
 .editor-page .conversa-workspace{position:relative;display:flex;gap:0;overflow:hidden;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--surface) 82%,transparent);backdrop-filter:blur(14px)}
 .cv-icone{display:inline-grid;place-items:center;width:calc(36*var(--u));min-height:calc(36*var(--u));height:calc(36*var(--u));padding:0;border:0;border-radius:calc(10*var(--u));background:transparent;color:var(--muted);transition:background .18s,color .18s}
 .editor-page .cv-icone:hover:not(:disabled){background:var(--hover);color:var(--ink);border:0}
-.cv-so-movel{display:none}
 
-/* histórico */
-.cv-lado{flex:none;width:272px;overflow:hidden;background:var(--poco);border-right:1px solid var(--line);transition:width .24s var(--mola),opacity .2s,border-color .24s}
-.cv-lado-in{width:272px;height:100%;display:flex;flex-direction:column;gap:10px;padding:12px 10px;overflow:auto}
-.cv-lado-topo{display:flex;gap:6px;align-items:center}
-.editor-page .cv-nova{flex:1;display:flex;align-items:center;gap:10px;min-height:40px;padding:8px 12px;background:transparent;border:1px solid var(--line);border-radius:10px;font-size:13px;font-weight:650;color:var(--ink)}
-.editor-page .cv-nova:hover:not(:disabled){background:var(--raised);border-color:var(--revy-cinza)}
-.conversa-workspace.trilha-fechada .cv-lado{width:0;opacity:0;border-right-color:transparent}
-.hist-lista{list-style:none;margin:0;padding:0;display:grid;gap:2px}
-.hist-lista li{min-width:0}
-/* Lixeira de cada conversa: aparece no hover ou no foco, sempre visível no celular. */
-.hist-item{position:relative}
-.editor-page .hist-item .hist-abrir{padding-right:34px}
-.editor-page .hist-apagar{position:absolute;top:50%;right:6px;translate:0 -50%;display:grid;place-items:center;width:26px;height:26px;min-height:0;padding:0;border:0;border-radius:7px;background:transparent;color:var(--muted);opacity:0;transition:opacity .15s,background .15s,color .15s}
-.hist-apagar svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.hist-item:hover .hist-apagar,.hist-item:focus-within .hist-apagar{opacity:1}
-.editor-page .hist-apagar:hover{background:var(--hover);color:var(--red)}
-.editor-page .hist-apagar:focus-visible{opacity:1;outline:2px solid var(--gelo);outline-offset:1px}
-.editor-page .hist-abrir{width:100%;min-width:0;min-height:0;text-align:left;background:transparent;border:0;border-radius:10px;padding:9px 10px;display:grid;gap:2px;font-weight:500}
-.editor-page .hist-abrir:hover{background:var(--raised)}
-.editor-page .hist-item.atual .hist-abrir{background:var(--hover)}
-/* Conversa que o agente ainda responde (pulsa) ou com resposta que a pessoa não viu (ponto azul). */
-.hist-item.pronta .hist-meta{color:var(--claro)}
-.hist-item.pronta .hist-titulo::before{content:'';display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:var(--acao);vertical-align:1px}
-/* A bolinha no fim da linha diz quem está com a conversa: vermelha com onda, trabalhando; amarela, esperando você; cinza, na fila.
-   Com o mouse ou o foco na linha ela dá lugar à lixeira; quem trabalha não tem lixeira, então a vermelha fica. */
-.hist-bola{--bola:var(--muted);position:absolute;right:15px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:var(--bola);transition:opacity .15s}
+/* As conversas do agente aberto: trilho.js põe a caixa na barra lateral, embaixo dele, presa por um fio, por dia.
+   Medidas em em sobre a letra da barra (--fs × .84). */
+.sb-convs-caixa{margin:.15em 0 .45em calc(.35em + .9em);padding-left:.45em;border-left:1px solid var(--line)}
+.hist-lista{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr)}
+.sb-dia{margin:.55em .45em .15em;font-size:.8em;font-weight:650;color:var(--muted)}
+.sb-dia:first-child{margin-top:.25em}
+.sb-convs .sb-nada{margin:.35em .45em .2em;color:var(--muted);font-size:.92em;line-height:1.45}
+.hist-item{position:relative;display:flex;align-items:center;border-radius:.55em}
+.hist-item:hover,.hist-item:focus-within{background:var(--hover)}
+.hist-item.atual{background:var(--bg);box-shadow:0 0 0 1px var(--line)}
+.hist-item.atual::before{content:'';position:absolute;left:calc(-.45em - 1.5px);top:.4em;bottom:.4em;width:2px;border-radius:2px;background:var(--ink)}
+.sb .hist-abrir{flex:1;min-width:0;display:flex;align-items:center;gap:.4em;min-height:2.15em;padding:.25em .4em;border-radius:.55em}
+.hist-titulo{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hist-item.atual .hist-titulo{font-weight:650}
+.hist-meta{flex:none;display:flex;align-items:center;gap:.3em;font-size:.8em;color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
+/* Resposta que a pessoa ainda não viu: o ponto antes do título. */
+.hist-item.pronta .hist-titulo::before{content:'';display:inline-block;width:.45em;height:.45em;margin-right:.4em;border-radius:50%;background:var(--ink);vertical-align:.1em}
+/* Lixeira: no lugar da hora, com o mouse ou o foco na linha; sempre à mostra no celular. Quem trabalha não tem lixeira. */
+.sb .hist-apagar{position:absolute;top:50%;right:.15em;translate:0 -50%;display:grid;place-items:center;width:1.9em;height:1.9em;border-radius:.45em;color:var(--muted);opacity:0;transition:opacity .15s}
+.hist-apagar svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.hist-item:is(:hover,:focus-within) .hist-apagar,.sb .hist-apagar:focus-visible{opacity:1}
+.hist-item:is(:hover,:focus-within):has(.hist-apagar:not([hidden])) :is(.hist-meta,.hist-bola){visibility:hidden}
+.sb .hist-apagar:hover{color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
+/* A bolinha diz quem está com a conversa: vermelha com onda, trabalhando; amarela, esperando você; cinza, na fila. */
+.hist-bola{--bola:var(--muted);position:relative;flex:none;width:.5em;height:.5em;margin:0 .5em 0 .1em;border-radius:50%;background:var(--bola)}
 .hist-bola[data-bola=trabalhando]{--bola:var(--error)}
 .hist-bola[data-bola=voce]{--bola:var(--warn)}
 .hist-bola[data-bola=trabalhando]::before{content:'';position:absolute;inset:0;border-radius:50%;background:var(--bola);animation:hist-onda 1.8s ease-out infinite}
-.hist-item:hover .hist-apagar:not([hidden])~.hist-bola,.hist-item:focus-within .hist-apagar:not([hidden])~.hist-bola{opacity:0}
-@media (max-width:760px){.hist-item:has(.hist-bola) .hist-abrir{padding-right:52px}.hist-item .hist-apagar:not([hidden])~.hist-bola{right:40px;opacity:1}}
 @keyframes hist-onda{from{transform:scale(1);opacity:.6}70%,to{transform:scale(2.8);opacity:0}}
 @media (prefers-reduced-motion:reduce){.hist-bola::before{animation:none}}
-.hist-abrir .hist-titulo{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hist-abrir .hist-meta{font-size:12px;color:var(--muted);font-weight:400;display:flex;align-items:center;gap:5px;min-width:0}
-.hist-meta>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb .sb-limpar{margin:.3em .4em 0;font-size:.84em;color:var(--muted)}
+.sb .sb-limpar:hover{color:var(--ink);text-decoration:underline}
 .icone-zap,.cv-canal{display:inline-grid;place-items:center;flex:none;color:var(--green)}
 .icone-zap svg{width:calc(13*var(--u));height:calc(13*var(--u))}
 .cv-canal{width:calc(28*var(--u));height:calc(28*var(--u));border-radius:calc(8*var(--u));background:var(--raised)}
 .cv-canal svg{width:calc(17*var(--u));height:calc(17*var(--u))}
 .icone-zap svg,.cv-canal svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .cv-canal[hidden]{display:none}
-.cv-lado .text-button{align-self:flex-start;margin-top:auto}
 
 /* painel */
 .cv-pane{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
@@ -266,17 +260,12 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .criar-nota.falta{color:var(--amber)}
 .criar-passo{margin-top:calc(20*var(--u));padding-top:calc(16*var(--u));border-top:1px solid var(--line);font-size:calc(13*var(--u));line-height:1.9;color:var(--text)}
 
-.cv-fundo{position:absolute;inset:0;z-index:3;background:rgba(0,0,0,.6);animation:entra .2s}
-
 @media(max-width:760px){
   body.editor-page:has(.conversa-workspace){height:100dvh;min-height:0}body.editor-page main.conversa-workspace{flex:1;height:auto;min-height:0}
-  .cv-lado{position:absolute;z-index:4;left:0;top:0;bottom:0;width:272px;transform:translateX(-100%);transition:transform .26s var(--mola);border-right-color:var(--line)}
-  .conversa-workspace.trilha-fechada .cv-lado{width:272px;opacity:1;border-right-color:var(--line)}
-  .conversa-workspace.drawer .cv-lado{transform:none}
-  .cv-so-movel{display:inline-grid}
   .cv-msg{font-size:calc(16*var(--u))}
   .cv-acoes{opacity:1}
-  .editor-page .hist-apagar{opacity:1}
+  .sb .hist-apagar{opacity:1}
+  .hist-item:has(.hist-apagar:not([hidden])) :is(.hist-meta,.hist-bola){visibility:hidden}
   .cv-composer textarea{font-size:calc(16*var(--u))}
   .cv-rodape{padding:0 calc(10*var(--u)) calc(10*var(--u))}
   .cv-seletores{margin:0 2px calc(6*var(--u))}
@@ -294,7 +283,7 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
   .cv-baixar,.cv-previa-botao{flex:1;justify-content:center;min-height:calc(40*var(--u))}
   iframe.cv-previa{height:calc(280*var(--u))}
 }
-@media(prefers-reduced-motion:reduce){.cv-lado,.cv-msg,.cv-rolar-fim,.cv-fundo{transition:none!important;animation:none!important}.typing-dots>span{animation:none!important;opacity:.7}.cv-mic.gravando svg{animation:none}}
+@media(prefers-reduced-motion:reduce){.cv-msg,.cv-rolar-fim{transition:none!important;animation:none!important}.typing-dots>span{animation:none!important;opacity:.7}.cv-mic.gravando svg{animation:none}}
 
 /* fila: mensagens escritas enquanto a conversa responde. Ficam na conversa, depois do turno em curso, como no Claude. */
 .cv-fila{margin:calc(-12*var(--u)) 0 calc(28*var(--u));padding:0;list-style:none;display:grid;gap:calc(10*var(--u));justify-items:end}
@@ -405,9 +394,6 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-msg.digitando .cv-vivo{max-width:min(calc(520*var(--u)),100%)}
 @media (prefers-reduced-motion:reduce){.cv-cartao[data-estado=trabalhando] .cv-pilula::before{animation:none}.cv-cartao-ver::after{transition:none}}
 
-.hist-grupo{display:flex;align-items:center;gap:6px;margin-top:10px;padding:4px 10px;font-size:12px;font-weight:700;color:var(--cor,var(--muted))}
-.hist-grupo.arquivado{color:var(--muted);font-weight:500}
-.hist-grupo-nome{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cv-projeto-nome{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* Cartão de aprovação (opção A do mockup): abaixo da fala, alinhado ao texto do agente. */
@@ -580,9 +566,9 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-escrita[aria-checked="true"] .cv-escrita-trilho::after{transform:translateX(calc(10*var(--u)));background:var(--amber)}
 @media (prefers-reduced-motion:reduce){.cv-escrita-trilho,.cv-escrita-trilho::after{transition:none}}
 /* Abertura: até os pedidos voltarem, o histórico mostra linhas pulsando e o centro fica vazio; tudo aparece junto. */
-.hist-esqueleto{height:44px;margin:4px 0;border-radius:10px;background:var(--raised);animation:hist-pulso 1.2s ease-in-out infinite}
+.hist-esqueleto{height:2.15em;margin:.15em 0;border-radius:.55em;background:var(--raised);animation:hist-pulso 1.2s ease-in-out infinite}
 .hist-esqueleto:nth-child(2){animation-delay:.15s}.hist-esqueleto:nth-child(3){animation-delay:.3s}.hist-esqueleto:nth-child(4){animation-delay:.45s}
-.conversa-workspace .cv-rolagem,.conversa-workspace #historico{transition:opacity .25s var(--mola)}
+.conversa-workspace .cv-rolagem{transition:opacity .25s var(--mola)}
 .conversa-workspace.carregando .cv-rolagem{opacity:0}
 .cv-passo-linha{display:flex;align-items:baseline;gap:calc(8*var(--u));flex:1;min-width:0}
 .cv-passo-nome{min-width:0;overflow-wrap:anywhere}

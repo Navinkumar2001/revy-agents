@@ -1,6 +1,8 @@
 // A barra lateral (trilho.html): a pessoa no pé (foto ou inicial, nome, papel) e o menu com as telas fora da barra;
-// recolher e reabrir a barra (PC), a gaveta (celular), Nova conversa e Ctrl K.
+// recolher e reabrir a barra (PC), a gaveta (celular), Nova conversa e Ctrl K; o grupo Agentes, com as conversas do aberto.
 import { errosPara } from './vista.mjs';
+import { agentesDaBarra, esperandoPorAgente, trabalhandoPorAgente } from '/barra-lista.mjs';
+import { PERSONAGENS } from '/personagens.mjs';
 import { pegarRapido, registrarServiceWorker } from '/pegar-rapido.mjs';
 import { guardarTrilho } from '/trilho-guardado.mjs';
 const botao = document.getElementById('eu-botao'), menu = document.getElementById('eu-menu');
@@ -99,4 +101,85 @@ if (abrirBarra && recolherBarra) {
   });
   MOVEL.addEventListener('change', () => gaveta(false, { foco: false }));
 }
+
+// Grupo Agentes: a lista da Equipe (só o dono lê /api/agentes; os outros veem só a Revy), com o sinal de cada um. A página
+// da Conversa diz qual agente está aberto e entrega a lista de conversas dele (mostrarConversas), que mora embaixo dele.
+// Fora da Conversa nenhum agente fica aberto. A primeira pintura vem do guardado (trilho-cedo.js), sem agente aberto.
+const listaAgentes = document.getElementById('sb-lista');
+const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy' }];
+const lidos = { agentes: null, esperando: {}, trabalhando: new Set() };
+let aberta = null, caraDosAgentes = '';
+function agenteNaBarra({ agente: a, sinal }) {
+  const li = document.createElement('li'), link = document.createElement('a'), av = document.createElement('span'), img = document.createElement('img');
+  const p = PERSONAGENS.includes(a.personagem) ? a.personagem : 'revy', nome = String(a.nome ?? a.id);
+  li.className = `sb-ag cor-${p}`; li.dataset.id = a.id;
+  link.className = 'sb-ag-link'; link.href = a.id === 'revy' ? '/conversa' : `/conversa?agente=${encodeURIComponent(a.id)}`;
+  av.className = 'sb-av'; av.setAttribute('aria-hidden', 'true'); img.src = `/personagens/${p}-rosto.png`; img.alt = ''; av.append(img);
+  const n = document.createElement('span'); n.className = 'sb-ag-nome'; n.textContent = nome;
+  link.append(av, n);
+  const texto = sinal?.tipo === 'espera' ? `${sinal.n} ${sinal.n === 1 ? 'pedido esperando' : 'pedidos esperando'} o seu sim` : sinal ? 'trabalhando' : '';
+  if (sinal) {
+    const s = document.createElement('span'); s.className = 'sb-sinal'; s.dataset.sinal = sinal.tipo; s.setAttribute('aria-hidden', 'true');
+    if (sinal.tipo === 'espera') s.textContent = String(sinal.n);
+    link.append(s);
+  }
+  link.setAttribute('aria-label', texto ? `${nome}, ${texto}` : nome); link.title = texto ? `${nome}: ${texto}` : nome;
+  li.append(link);
+  return li;
+}
+// Põe a lista de conversas embaixo do agente aberto. Mover um nó tira o foco dele: quem estava focado lá volta a estar.
+function encaixarConversas() {
+  if (!aberta) return;
+  const li = [...listaAgentes.children].find((x) => x.dataset.id === aberta.agente);
+  for (const a of listaAgentes.querySelectorAll('.sb-ag-link[aria-current]')) a.removeAttribute('aria-current');
+  if (!li) return;
+  li.querySelector('.sb-ag-link')?.setAttribute('aria-current', 'true');
+  if (aberta.caixa.parentElement === li) return;
+  const foco = aberta.caixa.contains(document.activeElement) ? document.activeElement : null;
+  li.append(aberta.caixa); aberta.caixa.hidden = false;
+  foco?.focus({ preventScroll: true });
+}
+function pintarAgentes() {
+  if (!listaAgentes) return;
+  // Antes da leitura, fica o guardado (ou só a Revy); a lista de conversas já entra embaixo do agente dela.
+  const agentes = lidos.agentes ?? (listaAgentes.children.length ? null : SO_REVY);
+  if (agentes) {
+    const trabalhando = new Set(lidos.trabalhando);
+    // A página da conversa sabe do turno dela antes do servidor: para o agente aberto, vale o que ela diz.
+    if (aberta) { trabalhando.delete(aberta.agente); if (aberta.trabalhando) trabalhando.add(aberta.agente); }
+    const itens = agentesDaBarra({ agentes, esperando: lidos.esperando, trabalhando });
+    const cara = JSON.stringify(itens.map((x) => [x.agente.id, x.agente.nome, x.agente.personagem, x.sinal]));
+    if (cara !== caraDosAgentes) {
+      caraDosAgentes = cara;
+      const foco = aberta?.caixa.contains(document.activeElement) ? document.activeElement : null;
+      listaAgentes.replaceChildren(...itens.map(agenteNaBarra));
+      if (lidos.agentes) guardarTrilho({ agentes: listaAgentes.innerHTML });
+      encaixarConversas();
+      foco?.focus({ preventScroll: true });
+      return;
+    }
+  }
+  encaixarConversas();
+}
+export function mostrarConversas({ agente, caixa, trabalhando = false }) { aberta = { agente, caixa, trabalhando }; pintarAgentes(); }
+export function fecharBarra() { gaveta(false, { foco: false }); }
+// O agente aberto não recarrega a página: a barra fecha (celular) e o foco vai para o campo de escrever.
+listaAgentes?.addEventListener('click', (e) => {
+  const link = e.target.closest('.sb-ag-link');
+  if (!link || !aberta || link.closest('.sb-ag')?.dataset.id !== aberta.agente || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault(); fecharBarra(); document.getElementById('pedido')?.focus();
+});
+const lerJson = (url) => fetch(url, { cache: 'no-store' }).then(async (r) => ({ status: r.status, corpo: r.ok ? await r.json() : null })).catch(() => ({ status: 0, corpo: null }));
+async function lerAgentes() {
+  if (!listaAgentes || document.hidden) return;
+  const [ag, pend, cards, andamento] = await Promise.all(['/api/agentes', '/api/aprovacoes/pendentes', '/api/esteira/esperando', '/api/agente/andamento'].map(lerJson));
+  // 403 é quem não é o dono (só a Revy); outra falha deixa a última lista.
+  if (ag.corpo) lidos.agentes = ag.corpo.agentes; else if (ag.status === 403) lidos.agentes = SO_REVY; else if (!lidos.agentes) return;
+  lidos.esperando = esperandoPorAgente({ agentes: lidos.agentes, pendentes: pend.corpo?.aprovacoes, cards: cards.corpo?.itens });
+  lidos.trabalhando = trabalhandoPorAgente(andamento.corpo?.andamento);
+  pintarAgentes();
+}
+lerAgentes();
+setInterval(lerAgentes, 20_000);
+document.addEventListener('visibilitychange', lerAgentes);
 registrarServiceWorker();

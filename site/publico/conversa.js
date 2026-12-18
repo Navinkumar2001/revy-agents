@@ -19,6 +19,8 @@ import { BOLINHA, bolinhaDoCard, linhaDeBarreira, comentarioHtml, esperaDoCard, 
 import { montarPassos } from './passos-trilho.mjs';
 import { cartaoDaProposta, semAprovacaoNoChat, separarPropostas, textoDoAjuste } from './prospeccao-proposta.mjs';
 import { montarTrabalho } from './prospeccao-trabalho.mjs';
+import { conversasPorDia } from './barra-lista.mjs';
+import { fecharBarra, mostrarConversas } from '/trilho.js';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -339,40 +341,29 @@ function pintarCanal() {
   selo.title = nome;
   selo.innerHTML = SVG_CANAL[canalAtual];
 }
+// A lista mora na barra lateral, embaixo do agente aberto (trilho.js), agrupada por dia (barra-lista.mjs).
 function renderHist() {
   const lista = $('historico');
   lista.replaceChildren();
   $('hist-limpar').hidden = !hist.itens.some(e => e.id !== conversa);
   $('hist-conta').textContent = hist.itens.length ? String(hist.itens.length) : '';
-  const grupos = new Map([[null, []]]);
-  for (const e of hist.itens) {
-    const chave = e.projeto ?? null;
-    if (!grupos.has(chave)) grupos.set(chave, []);
-    grupos.get(chave).push(e);
-  }
-  for (const [slug, itens] of grupos) {
-    if (!itens.length) continue;
-    if (slug !== null) {
-      const p = projetos[slug];
-      const cab = elemento('li', undefined, `hist-grupo${p ? '' : ' arquivado'}`);
-      cab.append(elemento('span', p?.icone || '·', 'hist-grupo-icone'), elemento('span', p?.nome || slug, 'hist-grupo-nome'));
-      if (p) cab.style.setProperty('--cor', p.cor);
-      lista.append(cab);
-    }
-    for (const e of itens) {
+  for (const { dia, itens } of conversasPorDia(hist.itens)) {
+    lista.append(elemento('li', dia, 'sb-dia'));
+    for (const { conversa: e, hora } of itens) {
       const li = elemento('li', undefined, `hist-item${e.id === conversa ? ' atual' : ''}${emCurso.has(e.id) ? ' respondendo' : prontas.has(e.id) ? ' pronta' : ''}`);
       li.dataset.id = e.id;
       const abrir = elemento('button', undefined, 'hist-abrir');
       abrir.type = 'button';
       if (e.id === conversa) abrir.setAttribute('aria-current', 'true');
       const zap = canalDeZap(e.canal), meta = elemento('span', undefined, 'hist-meta');
-      if (zap) { meta.append(iconeZap(e.canal), elemento('span', quandoRelativo(e.quando))); abrir.setAttribute('aria-label', `${e.titulo}, ${NOME_CANAL[e.canal]}, ${quandoRelativo(e.quando)}`); }
-      else meta.textContent = quandoRelativo(e.quando);
       // A bolinha diz o estado pela cor; a dica e o nome do botão dizem em palavras.
       const bola = bolinhas.has(e.id) ? bolinhas.get(e.id) : emCurso.has(e.id) ? 'trabalhando' : null;
-      if (prontas.has(e.id)) meta.append(elemento('span', ' · resposta nova'));
-      else if (falhas.has(e.id)) meta.append(elemento('span', ' · não enviada'));
+      const nota = prontas.has(e.id) ? 'resposta nova' : falhas.has(e.id) ? 'não enviada' : '';
+      if (zap) meta.append(iconeZap(e.canal));
+      meta.append(elemento('span', hora, 'hist-hora'));
       abrir.append(elemento('span', e.titulo, 'hist-titulo'), meta);
+      abrir.setAttribute('aria-label', [e.titulo, zap && NOME_CANAL[e.canal], bola && BOLINHA[bola], nota, quandoRelativo(e.quando)].filter(Boolean).join(', '));
+      abrir.title = nota ? `${e.titulo} (${nota})` : e.titulo;
       abrir.addEventListener('click', () => retomar(e.id));
       const apagar = elemento('button', undefined, 'hist-apagar');
       apagar.type = 'button';
@@ -382,13 +373,12 @@ function renderHist() {
       apagar.addEventListener('click', () => apagarConversa(e.id));
       apagar.hidden = emCurso.has(e.id);
       li.append(abrir, apagar);
-      if (bola) {
-        const b = elemento('span', undefined, 'hist-bola'); b.dataset.bola = bola; b.title = BOLINHA[bola]; b.setAttribute('aria-hidden', 'true'); li.append(b);
-        abrir.setAttribute('aria-label', `${e.titulo}, ${BOLINHA[bola]}, ${quandoRelativo(e.quando)}`);
-      }
+      if (bola) { const b = elemento('span', undefined, 'hist-bola'); b.dataset.bola = bola; b.title = BOLINHA[bola]; b.setAttribute('aria-hidden', 'true'); li.append(b); }
       lista.append(li);
     }
   }
+  if (!hist.itens.length) lista.append(elemento('li', 'Nenhuma conversa ainda. Escreva no chat para começar.', 'sb-nada'));
+  mostrarConversas({ agente: agenteId ?? 'revy', caixa: $('cv-hist'), trabalhando: emCurso.size > 0 });
 }
 function pintarModelo() {
   const sm = $('escolher-modelo'), se = $('escolher-esforco'), est = comEsteira() ? seletorDaEsteira() : undefined;
@@ -2806,7 +2796,7 @@ function nova() {
   conversa = crypto.randomUUID(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto(); pintarFila();
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor').forEach(n => n.remove()); limparAnexos();
-  fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharGaveta();
+  fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharBarra();
   hist.ativa = conversa; gravarHist(); renderHist();
   trocouConversa();
   controles(); focarSemTeclado();
@@ -2891,7 +2881,7 @@ function retomar(id) {
   if (falha) { falhas.delete(id); $('pedido').value = falha.texto; escolher(falha.skill); pend = falha.guardados; pintarAnexos(); erroDoChat(falha.motivo); }
   inicio();
   hist.ativa = id; gravarHist(); renderHist();
-  fecharGaveta(); pintarFila(); controles(); rolar(true); focarSemTeclado();
+  fecharBarra(); pintarFila(); controles(); rolar(true); focarSemTeclado();
   trocouConversa();
   seguirFila(id);
 }
@@ -2899,7 +2889,7 @@ function retomar(id) {
 // em 6 s; outro aviso que chegue espera na fila (toast.mjs). Sair da página ou esconder a aba antes disso grava na hora,
 // com keepalive e fora da corrente `gravando`. Enquanto espera, a releitura não traz de volta (`ocultando`, lá em cima).
 // Foco: o botão apertado sumiu, então o foco vai para o Desfazer; quando o aviso sai, volta para a lista, na posição
-// `pos` (ou em "Nova conversa", se a lista ficou vazia).
+// `pos` (ou no campo de escrever, se a lista ficou vazia).
 function apagarComDesfazer(texto, ids, antes, pos = 0) {
   for (const id of ids) ocultando.add(id);
   const soltar = () => { for (const id of ids) ocultando.delete(id); };
@@ -2908,7 +2898,7 @@ function apagarComDesfazer(texto, ids, antes, pos = 0) {
   mostrarAviso(texto, { ms: 6000, focar: true,
     acao: { texto: 'Desfazer', fazer: () => { soltar(); devolver(antes, ids); } },
     aoSumir: (motivo) => { if (motivo === 'saida') ocultarJa(); else enfileirar('/api/conversas/ocultar', { ids }).finally(soltar); },
-    voltarFoco: () => { const itens = $('historico').querySelectorAll('.hist-item .hist-abrir'); return itens[Math.min(pos, itens.length - 1)] ?? $('nova-conversa'); } });
+    voltarFoco: () => { const itens = $('historico').querySelectorAll('.hist-item .hist-abrir'); return itens[Math.min(pos, itens.length - 1)] ?? $('pedido'); } });
 }
 // A gravação da saída falhou: as conversas seguem no banco. Com a aba escondida, ninguém veria o aviso; ele espera a
 // aba voltar. Na volta, as conversas voltam à lista e o aviso diz que não deu.
@@ -2957,20 +2947,6 @@ async function recarregar() {
   await gravando;
   const novo = await lerHist();
   if (!emCurso.size) aplicarMensagens(conversa, novo);
-}
-const movel = matchMedia('(max-width:760px)');
-function sincronizarTrilha() {
-  const ws = $('workspace');
-  const aberta = movel.matches ? ws.classList.contains('drawer') : !ws.classList.contains('trilha-fechada');
-  $('alternar-hist').setAttribute('aria-expanded', String(aberta));
-  $('alternar-hist').setAttribute('aria-label', aberta ? 'Ocultar histórico' : 'Mostrar histórico');
-  $('trilha').inert = !aberta;
-  $('cv-fundo').hidden = !(movel.matches && aberta);
-}
-function fecharGaveta() { $('workspace').classList.remove('drawer'); sincronizarTrilha(); }
-function alternarTrilha() {
-  $('workspace').classList.toggle(movel.matches ? 'drawer' : 'trilha-fechada');
-  sincronizarTrilha();
 }
 $('chat-form').addEventListener('submit', enviar);
 $('pedido').addEventListener('input', () => { controles(); atualizarSlash(); });
@@ -3029,20 +3005,20 @@ $('parar-sim').addEventListener('click', () => {
 // Esc com fila mostra "Rodar agora" no primeiro item (e de novo esconde), como no Claude.
 document.addEventListener('keydown', e => {
   if (e.defaultPrevented || !ocupada() || e.target.closest?.('dialog, select, #troca-modelo')) return;
-  if (!$('lista-projetos').hidden || (movel.matches && $('workspace').classList.contains('drawer'))) return;
+  if (!$('lista-projetos').hidden || document.documentElement.classList.contains('sb-gaveta')) return;
   const selecionado = Boolean(window.getSelection()?.toString()) || (e.target.selectionStart != null && e.target.selectionStart !== e.target.selectionEnd);
   const acao = atalhoDeEnvio(e, { selecionado, ocupada: true, temFila: filas.itens(conversa).length > 0, mostrando: filaAberta >= 0 });
   if (acao === 'agora') { e.preventDefault(); agoraJa(); }
   else if (acao === 'mostrar' || acao === 'esconder') { e.preventDefault(); mostrarFila(acao === 'mostrar'); }
 });
-$('nova-conversa').addEventListener('click', nova);
 // Nova conversa e Ctrl K da barra lateral (trilho.js): conversa nova com o agente aberto. Antes de a página abrir, a
 // barra segue sozinha para /conversa?nova=1.
 document.addEventListener('revy-nova', e => { if (paginaPronta) { e.preventDefault(); nova(); } });
+// A lista já entra na barra, embaixo do agente do endereço, com o esqueleto; ?abrir= só diz o agente depois de ler a conversa.
+if (!new URLSearchParams(location.search).has('abrir')) mostrarConversas({ agente: new URLSearchParams(location.search).get('agente') || 'revy', caixa: $('cv-hist'), trabalhando: false });
 $('escolher-projeto').addEventListener('click', () => ($('lista-projetos').hidden ? abrirMenuProjetos() : fecharMenuProjetos()));
 document.addEventListener('click', e => { if (!e.target.closest('.cv-proj-escolha')) fecharMenuProjetos(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lista-projetos').hidden) { fecharMenuProjetos(); $('escolher-projeto').focus(); } });
-$('alternar-hist').addEventListener('click', alternarTrilha);
 // Escolher a conta à mão fixa a conta na conversa: skill e projeto não mudam mais o seletor.
 $('escolher-conta').addEventListener('change', e => { contaFixa = e.target.value; pintarEstadoClaudeCode(); persistir({ escolha: true }); });
 // No Novo pedido a troca não tem contexto a perder: vale na hora, sem o aviso nem a conversa guardada.
@@ -3060,10 +3036,6 @@ $('escolher-esforco').addEventListener('change', e => {
 });
 $('hist-limpar').addEventListener('click', limparHistorico);
 $('gravar').addEventListener('click', gravar);
-$('fechar-hist').addEventListener('click', fecharGaveta);
-$('cv-fundo').addEventListener('click', fecharGaveta);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && movel.matches && $('workspace').classList.contains('drawer')) { fecharGaveta(); $('alternar-hist').focus(); } });
-movel.addEventListener('change', sincronizarTrilha);
 // Solta do fim só quando a pessoa sobe. O evento de scroll chega um quadro depois: se nesse meio um cartão cresceu no fim,
 // a posição parece longe do fim sem ninguém ter subido; e a rolagem animada passa por posições longe do fim a caminho dele.
 // Nos dois casos o topo não diminuiu, então a conversa continua presa ao fim.

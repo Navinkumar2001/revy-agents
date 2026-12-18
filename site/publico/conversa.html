@@ -22,21 +22,14 @@
   <!--trilho-->
   <p id="mensagem-status" class="editor-status problem" role="status" hidden></p>
   <main class="conversa-workspace carregando" id="workspace">
-    <aside class="cv-lado" id="trilha" aria-label="Histórico de conversas">
-      <div class="cv-lado-in">
-        <div class="cv-lado-topo">
-          <button id="nova-conversa" class="cv-nova" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nova conversa</button>
-          <button id="fechar-hist" class="cv-icone cv-so-movel" type="button" aria-label="Fechar histórico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-        </div>
-        <ul id="historico" class="hist-lista"><li class="hist-esqueleto" aria-hidden="true"></li><li class="hist-esqueleto" aria-hidden="true"></li><li class="hist-esqueleto" aria-hidden="true"></li><li class="hist-esqueleto" aria-hidden="true"></li></ul>
-        <button id="hist-limpar" class="text-button" type="button" title="Apagar tudo, menos a conversa atual" hidden>Apagar histórico</button>
-        <span id="hist-conta" class="visually-hidden"></span>
-      </div>
-    </aside>
-    <div id="cv-fundo" class="cv-fundo" hidden></div>
+    <!-- A lista de conversas do agente aberto: trilho.js a põe na barra lateral, embaixo do agente (mostrarConversas). -->
+    <div id="cv-hist" class="sb-convs-caixa" hidden>
+      <ul id="historico" class="hist-lista sb-convs"><li class="hist-esqueleto" aria-hidden="true"></li><li class="hist-esqueleto" aria-hidden="true"></li><li class="hist-esqueleto" aria-hidden="true"></li></ul>
+      <button id="hist-limpar" class="sb-limpar" type="button" title="Apagar tudo, menos a conversa atual" hidden>Apagar histórico</button>
+      <span id="hist-conta" class="visually-hidden"></span>
+    </div>
     <section class="cv-pane" id="painel-chat" aria-labelledby="chat-titulo">
       <header class="cv-topo">
-        <button id="alternar-hist" class="cv-icone" type="button" aria-expanded="true" aria-controls="trilha" aria-label="Ocultar histórico" title="Histórico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
         <h1 id="chat-titulo">Conversa</h1>
         <span id="canal-zap" class="cv-canal" role="img" aria-label="Conversa do Telegram, só leitura" title="Telegram" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 4 3 11l6 2 2 6 3-4 5 3Z"/><path d="m9 13 12-9"/></svg></span>
         <span id="nome-agente" class="cv-perfil">Conferindo conexão</span>

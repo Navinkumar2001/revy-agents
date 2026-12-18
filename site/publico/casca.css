@@ -58,6 +58,24 @@
 .sb-agentes:has(.sb-lista:empty){display:none}
 .sb-rotulo{margin:.75em .6em .3em;font-size:.84em;font-weight:650;color:var(--muted)}
 .sb-lista{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:1px}
+.sb-ag{position:relative;min-width:0}
+.sb-ag-link{display:flex;align-items:center;gap:.6em;min-height:2.45em;padding:.3em .5em .3em .35em;border-radius:.65em;transition:background .2s}
+.sb-ag-link:hover{background:var(--hover)}
+.sb-ag-link[aria-current=true]{background:var(--bg);box-shadow:0 0 0 1px var(--line);font-weight:650}
+.sb-ag-nome{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* O rosto: o círculo na cor do personagem, como na Equipe (as mesmas cores do sino). */
+.sb-av{flex:none;display:block;width:1.8em;height:1.8em;border-radius:50%;overflow:hidden;background:color-mix(in srgb,var(--c,#2B2B2B) 17%,var(--surface))}
+:root:not([data-theme=light]) .sb-av{background:color-mix(in srgb,var(--c,#2B2B2B) 58%,var(--surface))}
+:root:not([data-theme=light]) .sb .cor-revy .sb-av{background:#3A3A3A}
+.sb-av img{display:block;width:100%;height:100%;object-fit:cover}
+.sb .cor-revy{--c:#2B2B2B}.sb .cor-trabalho{--c:#B44A12}.sb .cor-divulgacao{--c:#5A2CA0}.sb .cor-financas{--c:#1B6A3F}.sb .cor-agenda{--c:#A05208}
+.sb .cor-vendas{--c:#2F7034}.sb .cor-atendimento{--c:#1F4FA8}.sb .cor-carreira{--c:#2A3F86}.sb .cor-prospeccao{--c:#7C2C8C}.sb .cor-ideias{--c:#7D5A00}
+/* Sinais de estado: trabalhando (vermelho com onda) e esperando o seu sim (âmbar com o número). */
+.sb-sinal{flex:none;display:grid;place-items:center}
+.sb-sinal[data-sinal=trabalhando]{width:.55em;height:.55em;margin-right:.3em;border-radius:50%;background:var(--error);animation:sb-onda 1.6s ease-out infinite}
+.sb-sinal[data-sinal=espera]{min-width:1.6em;height:1.6em;padding:0 .45em;border-radius:99px;background:var(--amber);color:var(--bg);font-size:.78em;font-weight:700;font-variant-numeric:tabular-nums}
+@keyframes sb-onda{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--error) 55%,transparent)}80%,100%{box-shadow:0 0 0 .5em transparent}}
+@media (prefers-reduced-motion:reduce){.sb-sinal{animation:none}}
 /* Pé: os limites das assinaturas (limites-cartao.mjs, os mesmos itens, lado a lado) e a pessoa, que abre o menu de hoje. */
 .sb-pe{display:grid;gap:.4em;padding-top:.55em;border-top:1px solid var(--line)}
 .sb .sb-eu{display:flex;align-items:center;gap:.65em;width:100%;min-height:3em;padding:.35em .5em;border-radius:.65em;transition:background .2s}
@@ -128,8 +146,6 @@ html{background:var(--bg)}
 .editor-page .editor-workspace,.editor-page .conversa-workspace{flex:1;width:auto;height:auto;min-height:0;max-width:none;margin:0;padding:0;gap:12px}
 .editor-page .document-pane,.editor-page .chat-pane,.editor-page .conversa-workspace>.chat-pane,.editor-page .trilha{background:color-mix(in srgb,var(--surface) 82%,transparent);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .editor-page .trilha{overflow:auto}
-.editor-page .conversa-workspace.trilha-fechada{gap:0}
-.editor-page .conversa-workspace.trilha-fechada .trilha{border-width:0}
 .editor-page .document-toolbar,.editor-page .document-footer{background:none}
 .editor-page .document-content pre,.editor-page .edit-content textarea{background:none}
 .editor-page .hist-head h2,.editor-page .chat-title h2,.editor-page .propostas-pop h2{font-size:17px;font-weight:650;letter-spacing:-.025em}

@@ -354,7 +354,7 @@ test('Falar some em conversa só de leitura (Telegram) e volta numa conversa nov
   await r.p.locator('#voz').waitFor();
   await r.p.locator('.hist-abrir').first().click();
   await r.p.locator('#voz').waitFor({ state: 'hidden' });
-  await r.p.locator('#nova-conversa').click();
+  await r.p.locator('#sb-nova').click();
   await r.p.locator('#voz').waitFor({ state: 'visible' });
 });
 
@@ -387,7 +387,7 @@ test('fixa: a fala da chamada entra na conversa e o próximo save completo não 
   await r.p.keyboard.press('Escape');
   await r.p.locator('#voz-tela').waitFor({ state: 'hidden' });
   // Trocar de conversa passa pelo persistir(): o servidor recebe a lista inteira da conversa anterior.
-  await r.p.locator('#nova-conversa').click();
+  await r.p.locator('#sb-nova').click();
   await esperar(() => salvos.length > 0);
   const mensagens = salvos.flatMap((s) => s.mensagens ?? []);
   assert.ok(mensagens.some((m) => m.role === 'user' && m.texto === 'Lembrar de comprar café' && m.voz === true), JSON.stringify(mensagens));
