@@ -198,6 +198,17 @@ test("esforcoDaEtapa: o QA abaixo da cuidadosa desce para médio; o menor, o sem
   }
 });
 
+test("esforcoDaEtapa: o ticket mecânico do Dev desce para médio, nunca sobe; na cuidadosa e fora do Dev, fica", () => {
+  for (const modelo of ["claude-code", "claude-code-deepseek", null]) {
+    for (const [esforco, dev] of [["max", "medium"], ["high", "medium"], ["medium", "medium"], ["low", "low"], [null, null]]) {
+      assert.equal(esforcoDaEtapa({ modelo, nivel: "normal", esforco }, "dev", { mecanico: true }), dev, `${modelo} ${esforco}`);
+      assert.equal(esforcoDaEtapa({ modelo, nivel: "normal", esforco }, "dev", { mecanico: false }), esforco);
+      for (const etapa of ["grill", "review"]) assert.equal(esforcoDaEtapa({ modelo, nivel: "normal", esforco }, etapa, { mecanico: true }), esforco);
+    }
+    assert.equal(esforcoDaEtapa({ modelo, nivel: "cuidadosa", esforco: "max" }, "dev", { mecanico: true }), "max");
+  }
+});
+
 test("qaBarrado: repo da lista (sem diferenciar maiúscula) dá o motivo com o nome dele; fora da lista, null", () => {
   const regras = lerCliente(mkdtempSync(join(tmpdir(), "qa-barrado-"))).esteira;
   assert.equal(qaBarrado("AcmeLabs/repo-travado", regras), "O QA do repo-travado precisa do ambiente de teste na VPS (ponto 6 do spec de 8 dez), que ainda não existe. Quando existir, tire o repo de esteira.qaBarrado em config/cliente.json e clique em Retomar.");

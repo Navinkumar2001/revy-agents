@@ -1431,6 +1431,16 @@ test("tickets da mesma área seguem na mesma sessão com só o ticket novo; áre
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
 });
 
+test("ticket mecânico roda o Dev em médio, também na sessão retomada; o ticket seguinte volta ao esforço do card", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const card = await cardEm(m, banco, {}, { spec: `${SPEC}\n## Tickets\n\n1. Lista (Área: chat)\n2. Renomear (Área: chat) (Mecânico)\n3. Conta (Área: conta)\n` });
+  await banco.consultar("update esteira_cards set esforco = 'max' where numero = $1", [card.numero]);
+  await rodada(m); await rodada(m); await rodada(m);
+  assert.deepEqual(m.chamadas.map((x) => [x.primeira, x.card.esforco]), [[true, "max"], [false, "medium"], [true, "max"]]);
+  assert.equal((await lerCard(banco, card.numero)).esforco, "max", "o card não muda");
+});
+
 test("volta da vermelha cuja sessão sumiu: recomeça numa sessão nova com o pedido inteiro e a saída da checagem", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { checar: [vermelha("quebrou")], rodar: { dev: (o) => (o.primeira ? PADRAO.dev() : { texto: "", erro: `No conversation found with session ID: ${o.sessao}` }) } });
