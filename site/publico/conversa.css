@@ -200,7 +200,7 @@
 .cv-composer{display:flex;flex-wrap:wrap;align-items:flex-end;gap:calc(6*var(--u));padding:calc(8*var(--u)) calc(8*var(--u)) calc(8*var(--u)) calc(18*var(--u));background:var(--raised);border:1px solid var(--line);border-radius:calc(26*var(--u));box-shadow:0 calc(10*var(--u)) calc(30*var(--u)) rgba(0,0,0,.28);transition:border-color .18s}
 /* Campos de texto da conversa (compositor e pedido de mudança): um foco só, a borda acende na cor clara com um anel suave
    de 3px. O anel global (--ring, revy-tokens.css) sai do campo: somado à borda virava uma caixa preta de 5px. */
-.editor-page{--anel-campo:0 0 0 calc(3*var(--u)) color-mix(in srgb,var(--claro) 14%,transparent)}
+.editor-page{--anel-campo:0 0 0 3px color-mix(in srgb,var(--claro) 14%,transparent)}
 .cv-composer:focus-within{border-color:var(--claro);box-shadow:0 calc(10*var(--u)) calc(30*var(--u)) rgba(0,0,0,.28),var(--anel-campo)}
 .cv-composer textarea{flex:1;min-width:0;display:block;resize:none;max-height:calc(208*var(--u));padding:calc(8*var(--u)) 0;border:0;background:transparent;color:var(--ink);caret-color:var(--claro);font:calc(15*var(--u))/1.6 Manrope,sans-serif;overflow-y:auto}
 .cv-composer textarea::placeholder{color:var(--text-muted)}

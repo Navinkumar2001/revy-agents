@@ -18,6 +18,8 @@ import { comFormatoDoPainel } from './apresentacao.mjs';
 const CHROME = encontrarChrome();
 const FOTOS = process.env.AGENTE_FOTOS;
 const sem = { skip: !CHROME, timeout: 60_000 };
+// O chat é medido no tamanho do texto (padrão 17px, desenhado para 15px): as medidas de antes vezes U.
+const U = 17 / 15;
 const T = Date.parse('2026-12-10T15:00:00Z');
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const msg = (texto) => [{ role: 'user', texto }, { role: 'assistant', texto: `re: ${texto}` }];
@@ -632,7 +634,7 @@ test('esteira: os comandos ao vivo ficam numa caixa de altura fixa; chegando per
   await r.p.locator('.cv-cartao-topo').click();
   const dentro = r.p.locator('.cv-cartao-dentro');
   await dentro.waitFor();
-  assert.ok((await dentro.boundingBox()).height <= 262);
+  assert.ok((await dentro.boundingBox()).height <= 260 * U + 2);
   assert.ok(await dentro.evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollTop > 0), 'rola dentro, no fim');
   estado.card = CARD({ perguntaAberta: PERGUNTA }, { estado: 'grill', etapa: 'grill' });
   await r.p.locator('.es-fala').waitFor();
@@ -1346,7 +1348,7 @@ test('design: o plano abre e fecha por escolha da pessoa, e a escolha sobrevive 
   await r.p.locator('#esteira-ponta .es-arquivo').waitFor();
   assert.equal(await r.p.locator('details.es-plano').evaluate((d) => d.open), true);
   // Aberto, o plano tem altura máxima e rolagem própria.
-  const caixa = await r.p.locator('details.es-plano .es-spec').evaluate((x) => ({ h: x.clientHeight, rolagem: x.scrollHeight, max: Math.min(420, innerHeight * 0.5), sobrou: getComputedStyle(x).overflowY }));
+  const caixa = await r.p.locator('details.es-plano .es-spec').evaluate((x, u) => ({ h: x.clientHeight, rolagem: x.scrollHeight, max: Math.min(420 * u, innerHeight * 0.5), sobrou: getComputedStyle(x).overflowY }), U);
   assert.ok(caixa.h <= caixa.max + 1 && caixa.rolagem > caixa.h, `altura ${caixa.h}, máximo ${caixa.max}, conteúdo ${caixa.rolagem}`);
   assert.equal(caixa.sobrou, 'auto');
   await r.p.locator('details.es-plano summary').click();
@@ -1382,7 +1384,8 @@ test('design: Mudar a tela e Mudar o plano abrem o mesmo campo e mandam a etapa;
   const estilo = await campo.evaluate((x) => { const c = getComputedStyle(x); return { foco: document.activeElement === x, fonte: c.fontFamily, dica: getComputedStyle(x, '::placeholder').fontFamily, borda: c.borderTopWidth, contorno: c.outlineStyle, anel: c.boxShadow, raio: c.borderTopLeftRadius }; });
   assert.match(estilo.fonte, /^Manrope/);
   assert.equal(estilo.dica, estilo.fonte);
-  assert.deepEqual([estilo.foco, estilo.borda, estilo.contorno, estilo.raio], [true, '1px', 'none', '10px']);
+  assert.deepEqual([estilo.foco, estilo.borda, estilo.contorno], [true, '1px', 'none']);
+  assert.ok(Math.abs(parseFloat(estilo.raio) - 10 * U) < 0.1, `raio ${estilo.raio}`);
   assert.match(estilo.anel, /^\S.*0px 0px 0px 3px$/);
   assert.doesNotMatch(estilo.anel, /5px/);
   // O compositor focado: o textarea sem anel próprio, a moldura dele com borda clara e o mesmo anel suave.
@@ -1784,7 +1787,7 @@ test('andamento: as linhas ficam na hora delas entre as mensagens, pequenas, sem
   assert.equal(await r.p.locator('.es-andamento', { hasText: 'Link ruim.' }).locator('a').count(), 0);
   const estilo = await linha.evaluate((e) => { const s = getComputedStyle(e); return { fundo: s.backgroundColor, borda: s.borderTopWidth, fonte: parseFloat(s.fontSize) }; });
   assert.deepEqual([estilo.fundo, estilo.borda], ['rgba(0, 0, 0, 0)', '0px']);
-  assert.ok(estilo.fonte <= 13, `fonte ${estilo.fonte}`);
+  assert.ok(estilo.fonte <= 13 * U, `fonte ${estilo.fonte}`);
   const noAr = r.p.locator('.es-andamento.no-ar');
   assert.equal(await noAr.count(), 1);
   assert.match(await noAr.innerText(), /✓/);
@@ -2104,7 +2107,7 @@ test('gasto: card pronto ou concluído com dado ganha a linha apagada; sem dado,
     assert.deepEqual(await r.p.locator('.es-gasto').allInnerTexts(), esperado ? [esperado] : [], `${card.estado} ${esperado}`);
     if (esperado) {
       const g = r.p.locator('.es-gasto');
-      assert.ok(await g.evaluate((e) => parseFloat(getComputedStyle(e).fontSize) <= 12.5));
+      assert.ok(await g.evaluate((e, u) => parseFloat(getComputedStyle(e).fontSize) <= 12.5 * u + 0.01, U));
       assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
       if (card.estado === 'feito') await foto(r.p, 'gasto-390-claro-concluido.png');
     }
@@ -2330,6 +2333,8 @@ test('esteira: responder a pergunta por opção não pisca nem tira as falas do 
   await irAoFim(r.p);
   await r.p.evaluate(GRAVAR_FALAS);
   await clicar(r.p.locator('.es-opcao', { hasText: 'Reusar' }));
+  // Gente não clica duas vezes no mesmo quadro: sem esperar um, a foto da segunda pergunta às vezes nem existia.
+  await umQuadro(r.p);
   await clicar(r.p.locator('.es-opcao', { hasText: 'Lista' }));
   await clicar(r.p.locator('.es-enviar'));
   await r.p.locator('#conversa > .cv-msg.user', { hasText: 'Lista' }).waitFor();
