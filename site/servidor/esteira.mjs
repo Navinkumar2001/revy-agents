@@ -21,7 +21,7 @@ import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/decidir", "/api/esteira/retomar",
-  "/api/esteira/comentario", "/api/esteira/nivel",
+  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido",
 ]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -63,7 +63,8 @@ function etapasDoCard(card, esteira, gastos = []) {
   const ligadas = esteira?.etapas ?? {};
   const curto = enxuto(card), rapida = nivelDo(card) === "rapida";
   const atual = ORDEM.indexOf(card.etapa);
-  const terminou = card.estado === "feito" || card.estado === "pr-pronta";
+  // Conferir: já está na main e no ar, só falta o dono olhar. Uma pergunta respondida no meio deixa a etapa em dev, mas nada falta.
+  const terminou = card.estado === "feito" || card.estado === "pr-pronta" || card.estado === "conferir";
   return ORDEM.map((etapa, i) => {
     let estado;
     if (!SEMPRE.has(etapa) && ligadas[etapa] !== true) estado = "pulada";
