@@ -13,6 +13,9 @@ import { filaEmMemoria } from '../../ops/rotinas/fila.mjs';
 import { AGORA, CRONS, CRONS_RICAS, CRONS_UMA_PESSOA, LOG, LOG_RICO, montarWorkspace } from './rotinas-fixture.mjs';
 
 const CHROME = encontrarChrome();
+// Um Chrome por arquivo e um contexto por teste: abrir o Chrome a cada teste era boa parte do tempo da checagem.
+let navegador;
+test.after(async () => { await navegador?.close(); });
 const FOTOS = process.env.ROTINAS_FOTOS;
 const EVENTO = {
   id: 'ev', pessoa: 'ana', nome: 'Review das PRs do repo-travado', pedido: 'Revise a PR em inglês e deixe um rascunho de review.', enviaPara: ['rotinas'],
@@ -38,9 +41,9 @@ async function abrir(t, { modulos = { rotinas: true }, largura = 1440, agora = A
   const url = `http://127.0.0.1:${s.address().port}`;
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
-  const navegador = await chromium.launch({ executablePath: CHROME, headless: true, args: ['--lang=pt-BR'] });
-  t.after(async () => { await navegador.close(); s.closeAllConnections(); await new Promise((ok) => s.close(ok)); });
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true, args: ['--lang=pt-BR'] });
   const contexto = await navegador.newContext({ viewport: { width: largura, height: 900 }, timezoneId: 'Asia/Tokyo', locale: 'pt-BR', reducedMotion: 'reduce' });
+  t.after(async () => { await contexto.close(); s.closeAllConnections(); await new Promise((ok) => s.close(ok)); });
   await contexto.addCookies([{ name: nome, value: valor, url }]);
   const p = await contexto.newPage();
   // O relógio fixo para o Date.now() mas não os timers: nenhum teste espera pela releitura de 60 s.

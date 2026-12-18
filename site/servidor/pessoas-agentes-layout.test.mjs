@@ -11,6 +11,9 @@ import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
+// Um Chrome por arquivo e um contexto por teste: abrir o Chrome a cada teste era boa parte do tempo da checagem.
+let navegador;
+test.after(async () => { await navegador?.close(); });
 const AGENTES = { revy: { nome: 'Revy', personagem: 'revy', faz: 'Cuida de tudo.', modelo: 'openclaw', contas: [], criadoEm: '2026-11-01T00:00:00.000Z' },
   financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida do dinheiro.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: [], criadoEm: '2026-12-01T00:00:00.000Z' },
   vendas: { nome: 'Vendas', personagem: 'vendas', faz: 'Acompanha vendas.', instrucoes: 'Só leia.', modelo: 'openclaw', contas: [], criadoEm: '2026-12-02T00:00:00.000Z' } };
@@ -24,10 +27,10 @@ async function subir(t, { caminho, largura = 1920, altura = 1000, ana }) {
   const s = criarServidor({ raiz, senha: 'x', agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
-  const navegador = await chromium.launch({ executablePath: CHROME, headless: true });
-  // O navegador fecha antes do servidor, e o servidor derruba as conexões abertas antes de fechar.
-  t.after(async () => { await navegador.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce', colorScheme: 'light' });
+  // O contexto fecha antes do servidor, e o servidor derruba as conexões abertas antes de fechar.
+  t.after(async () => { await ctx.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'gustavo', senha: 'senha-do-gustavo-123' }) });
   const [nome, valor] = entrada.headers.get('set-cookie').split(';')[0].split('=');
   await ctx.addCookies([{ name: nome, value: valor, url }]);

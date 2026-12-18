@@ -10,7 +10,8 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `config.mjs`: `ETAPAS`, `ESTEIRA_PADRAO` (etapas ligadas e freios), `validarEsteira`, `modelosDaEsteira`/`escolhaDoCard` (modelo e esforço do card), as regras de repo
   (`repoValido`, `reposDoPedido`, `repoRecebePush`, `podeMandarNaMain`) e `ehOBrain`. Não há lista de repos: o `repos` antigo é ignorado.
 - `comandos.mjs`: os comandos de checagem e preparo do card (`comandosDoCard`): os do projeto no brain, se houver; senão, detectados
-  no repo (`detectarComandos`: package.json, Makefile). Repo sem teste roda sem checagem e o card ganha um aviso.
+  no repo (`detectarComandos`: package.json, Makefile). Repo sem teste roda sem checagem e o card ganha um aviso. Os testes ligados rodam
+  `ESTEIRA_TESTES_JUNTOS` arquivos por vez (`testesJuntos`, padrão 2).
 - `etapas.mjs`: ordem das etapas (`seguinte`), skills de cada uma (`SKILLS_DA_ETAPA`, `skillsDaEtapa` pelo nível), o pedido
   (`pedidoDaEtapa`), a rodada anterior do QA e do Review (`rodadaAnterior`) e quando uma etapa está pronta. Funções puras.
   `lerQa` e `lerReview` aceitam deslize de formato: print com `*` casa com os de `prints/`, citado que não existe é ignorado;

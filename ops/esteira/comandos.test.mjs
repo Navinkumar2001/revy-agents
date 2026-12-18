@@ -85,6 +85,15 @@ test("node --test: a checagem roda só os testes ligados à mudança da branch; 
   assert.deepEqual(testesDaMudanca(p), ["a/espera.test.mjs", "s/equipe-layout.test.mjs", "s/usa.test.mjs"]);
   assert.equal(detectarComandos(p, { tem: sim }).checagem, "node --test --test-concurrency=2 a/espera.test.mjs s/equipe-layout.test.mjs s/usa.test.mjs");
 });
+test("ESTEIRA_TESTES_JUNTOS: quantos arquivos de teste a checagem roda juntos; vazio ou inválido vale 2", () => {
+  const p = pasta({ "package.json": PKG });
+  const ligados = () => ["a.test.mjs", "b.test.mjs"];
+  const checagem = (env) => detectarComandos(p, { tem: sim, ligados, env }).checagem;
+  assert.equal(checagem({}), "node --test --test-concurrency=2 a.test.mjs b.test.mjs");
+  assert.equal(checagem({ ESTEIRA_TESTES_JUNTOS: "4" }), "node --test --test-concurrency=4 a.test.mjs b.test.mjs");
+  assert.equal(checagem({ ESTEIRA_TESTES_JUNTOS: " 1 " }), "node --test --test-concurrency=1 a.test.mjs b.test.mjs");
+  for (const ruim of ["", "0", "-3", "2.5", "quatro", "4; rm -rf /", "99"]) assert.equal(checagem({ ESTEIRA_TESTES_JUNTOS: ruim }), "node --test --test-concurrency=2 a.test.mjs b.test.mjs", ruim);
+});
 test("outro comando de teste no package.json segue como é", () => {
   assert.equal(detectarComandos(pasta({ "package.json": JSON.stringify({ scripts: { test: "vitest run" } }) }), { tem: sim, ligados: () => ["x.test.js"] }).checagem, "npm test");
 });

@@ -11,6 +11,9 @@ import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
+// Um Chrome por arquivo e um contexto por teste: abrir o Chrome a cada teste era boa parte do tempo da checagem.
+let navegador;
+test.after(async () => { await navegador?.close(); });
 
 async function subir(t, dono, viewport = { width: 1280, height: 900 }) {
   const raiz = await mkdtemp(join(tmpdir(), 'trilho-')); t.after(() => rm(raiz, { recursive: true, force: true }));
@@ -24,8 +27,8 @@ async function subir(t, dono, viewport = { width: 1280, height: 900 }) {
   // Entra como dono e só então rebaixa: a sessão segue valendo.
   if (!dono) await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: {} }));
   const [nome, valor] = entrada.headers.get('set-cookie').split(';')[0].split('=');
-  const navegador = await chromium.launch({ executablePath: CHROME, headless: true }); t.after(async () => { await navegador.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
-  const ctx = await navegador.newContext({ viewport });
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
+  const ctx = await navegador.newContext({ viewport }); t.after(async () => { await ctx.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
   await ctx.addCookies([{ name: nome, value: valor, url }]);
   const p = await ctx.newPage(); await p.goto(url + '/');
   return p;

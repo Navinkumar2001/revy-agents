@@ -11,6 +11,9 @@ import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
+// Um Chrome por arquivo e um contexto por teste: abrir o Chrome a cada teste era boa parte do tempo da checagem.
+let navegador;
+test.after(async () => { await navegador?.close(); });
 const PERSONAGENS = ['carreira', 'trabalho', 'financas', 'prospeccao', 'ideias', 'atendimento', 'agenda', 'vendas', 'divulgacao'];
 
 async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, nomes = [], falhas = [], movimento = false, skills = [] } = {}) {
@@ -33,12 +36,12 @@ async function subir(t, { agentes = 14, largura = 1920, altura = 1000, rotinas, 
   if (falhas.length) await writeFile(arquivoCronsLog(raiz), falhas.map(id => JSON.stringify({ quando: new Date(Date.now() - 3600000).toISOString(), id, pessoa: 'ana', destino: 'rotinas', entregue: false, erro: 'entrega falhou' })).join('\n') + '\n');
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
-  await new Promise(r => s.listen(0, '127.0.0.1', r)); let navegador; t.after(async () => { await navegador?.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
+  await new Promise(r => s.listen(0, '127.0.0.1', r)); let ctx; t.after(async () => { await ctx?.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = entrada.headers.get('set-cookie').split(';')[0].split('=');
-  navegador = await chromium.launch({ executablePath: CHROME, headless: true });
-  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: movimento ? 'no-preference' : 'reduce' });
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
+  ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: movimento ? 'no-preference' : 'reduce' });
   await ctx.addCookies([{ name: nome, value: valor, url }]);
   const p = await ctx.newPage(); await p.goto(url + '/mapa'); await p.waitForSelector('#nos-do-mapa li[data-id^="pessoa:"]', { state: 'attached' });
   await p.waitForFunction(() => document.querySelectorAll('#nos-do-mapa li[data-id^="pessoa:"][data-caixa]').length >= 1);
@@ -206,7 +209,10 @@ test('/mapa#pessoas: escolher uma pessoa mantém a ficha aberta depois da leitur
   await p.locator('button.linha[data-k="pessoa:ana"]').click();
   await p.waitForSelector('#ficha.on');
   assert.match(await p.locator('#detalhe').textContent(), /ana/i);
-  await p.waitForTimeout(6000);   // a leitura roda a cada 5 s
+  // A leitura roda a cada 5 s: espera a próxima sair, voltar e acabar de pintar (o #atualizar destrava no fim dela).
+  const leitura = await p.waitForRequest(r => new URL(r.url()).pathname === '/api/estado', { timeout: 8000 });
+  await leitura.response();
+  await p.waitForFunction(() => !document.getElementById('atualizar').disabled);
   assert.equal(await p.locator('#ficha.on').count(), 1);
 });
 

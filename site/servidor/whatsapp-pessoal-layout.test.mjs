@@ -16,6 +16,9 @@ import { lerAgentes } from '../../ops/agente/agentes.mjs';
 import { criarServidor } from './server.mjs';
 
 const CHROME = encontrarChrome();
+// Um Chrome por arquivo e um contexto por teste: abrir o Chrome a cada teste era boa parte do tempo da checagem.
+let navegador;
+test.after(async () => { await navegador?.close(); });
 const TOKEN = 'f'.repeat(64);
 const resp = o => ({ ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), text: async () => JSON.stringify(o) });
 
@@ -53,8 +56,8 @@ async function subir(t, { largura = 1440, altura = 900, escuro = false } = {}) {
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const cookie = entrada.headers.get('set-cookie').split(';')[0], [nome, valor] = cookie.split('=');
-  const navegador = await chromium.launch({ executablePath: CHROME, headless: true }); t.after(async () => { await navegador.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
-  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce', colorScheme: escuro ? 'dark' : 'light' });
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, reducedMotion: 'reduce', colorScheme: escuro ? 'dark' : 'light' }); t.after(async () => { await ctx.close(); s.closeAllConnections(); await new Promise(r => s.close(r)); });
   if (escuro) await ctx.addInitScript(() => localStorage.setItem('revy-tema', 'dark'));
   await ctx.addCookies([{ name: nome, value: valor, url }]);
   const p = await ctx.newPage(); p.erros = [];
