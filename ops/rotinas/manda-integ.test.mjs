@@ -21,6 +21,7 @@ import { registroNoBanco, pedidoDeReview, marcarAvisadoAoDono, assinaturaDoPende
 import { arquivoCrons } from "../comum/caminhos.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { enviarAceitos, vigiarAbertos } from "./review.mjs";
+import { CONSULTA_MS } from "./constantes.mjs";
 import { rodada } from "../operacao/timer.mjs";
 import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 
@@ -105,7 +106,7 @@ test("entrega 4 de ponta a ponta", { skip: semBanco, timeout: 300_000 }, async (
     if (cmd === "gh") {
       if (j === "auth token") return ok(`${TOKEN}\n`);
       if (j === "api user --jq .login") return ok("dono-gh\n");
-      if (args[0] === "search") { st.buscas.push(args.at(-1)); return ok(JSON.stringify(st.busca)); }
+      if (args[0] === "search") { st.buscas.push(args.slice(args.indexOf("--") + 1).join(" ")); return ok(JSON.stringify(st.busca)); }
       if (/^api repos\/acme\/app\/issues\/7\/timeline --paginate/.test(j)) return ok("dono-gh\t2026-12-15T10:00:00Z\n");
       let mm;
       if ((mm = /^pr view (\d+) --repo acme\/app --json/.exec(j))) {
@@ -147,7 +148,7 @@ test("entrega 4 de ponta a ponta", { skip: semBanco, timeout: 300_000 }, async (
   const t0 = Date.now();
   await consultarFontes({ raiz, agora: t0, fila, ler });
   st.busca = [PRB(7)];
-  const r2 = await consultarFontes({ raiz, agora: t0 + 6 * 60_000, fila, ler });
+  const r2 = await consultarFontes({ raiz, agora: t0 + CONSULTA_MS + 60_000, fila, ler });
   assert.equal(r2.novos, 1, JSON.stringify(r2));
   const visto = {};
   const rodar = async (o) => {

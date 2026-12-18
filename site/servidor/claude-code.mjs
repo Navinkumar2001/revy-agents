@@ -133,7 +133,7 @@ function conferirPastaDaRotina(p, nome, proibidas) {
 function conferirBaseDaRotina(cwd, reposDir, proibidas) {
   if (!ehCaminho(cwd) || !ehBaseDeRotina(reposDir, cwd)) throw new Error('rodarRotina: cwd precisa ser uma base em .worktrees/rotinas');
   const ancora = realDe(resolve(reposDir));
-  if (!ancora || realDe(cwd) !== join(ancora, '.worktrees', 'rotinas', basename(resolve(cwd)))) throw new Error('rodarRotina: cwd não existe ou passa por um link');
+  if (!ancora || realDe(resolve(cwd)) !== join(ancora, '.worktrees', 'rotinas', basename(resolve(cwd)))) throw new Error('rodarRotina: cwd não existe ou passa por um link');
   conferirPastaDaRotina(cwd, 'cwd', proibidas);
   return resolve(cwd);
 }

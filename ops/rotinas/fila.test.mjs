@@ -150,7 +150,7 @@ for (const [nome, caso] of Object.entries(casos)) {
 
 test("as constantes de validade não duplicam o que já existe", () => {
   assert.equal(C.VALIDADE_REVIEW_MS, GUARDA_MS);
-  assert.equal(C.CONSULTA_MS, 300_000);
+  assert.equal(C.CONSULTA_MS, 15 * 60_000);
   assert.equal(C.MAX_NOVOS_POR_LEITURA, 20);
 });
 

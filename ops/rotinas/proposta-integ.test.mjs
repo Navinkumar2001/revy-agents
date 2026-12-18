@@ -14,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { criarClaudeCode } from "../../site/servidor/claude-code.mjs";
 import { criarExecutorDeRotinas } from "./executor-claude.mjs";
 import { filaNoBanco } from "./fila.mjs";
+import { CONSULTA_MS } from "./constantes.mjs";
 import { criarGitHub } from "./github.mjs";
 import { rotinasEventoDoTimer } from "./rodada.mjs";
 import { registroNoBanco } from "../aprovacao/aprovacao.mjs";
@@ -230,7 +231,7 @@ test("entrega 5 de ponta a ponta", { skip: semBanco, timeout: 300_000 }, async (
   assert.equal(await filaRotinas.proximo([idProposta], t0), null, "a base não põe nada na fila");
 
   st.busca = [PRB(5), PRB(7)];
-  await timer(t0 + 6 * 60_000);
+  await timer(t0 + CONSULTA_MS + 60_000);
   assert.equal(st.buscas.length, 2);
 
   // ---------- 6. Executor review real no tique do painel: claude falso, hook real; o aviso sai ao dono.
