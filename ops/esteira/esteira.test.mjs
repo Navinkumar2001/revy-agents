@@ -1226,14 +1226,14 @@ test("corpo da PR passa pela máscara: chave privada no spec não chega ao GitHu
   assert.match(m.entregas[0].corpo, /## Summary/);
 });
 
-test("checagem vermelha 3 vezes com a mesma saída: trava com 'a mesma falha 3 vezes'; cada volta é sessão nova com a falha no fim do texto", { skip: semBanco }, async (t) => {
+test("checagem vermelha 3 vezes com a mesma saída: trava com 'a mesma falha 3 vezes'; cada volta retoma a sessão e recebe só a falha", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { checar: [vermelha("FAIL x.test"), vermelha("FAIL x.test"), vermelha("FAIL x.test")] });
   const card = await cardEm(m, banco);
   await rodada(m);
   const depois1 = await lerCard(banco, card.numero);
   assert.equal(depois1.estado, "na-fila");
-  assert.equal(depois1.retomar, false);
+  assert.equal(depois1.retomar, true);
   assert.equal(depois1.volta, 1);
   await rodada(m);
   await rodada(m);
@@ -1243,9 +1243,13 @@ test("checagem vermelha 3 vezes com a mesma saída: trava com 'a mesma falha 3 v
   assert.equal((await tipos(banco, card.numero, "checagem")).length, 3);
   assert.equal((await tipos(banco, card.numero, "freio")).length, 1);
   assert.equal(m.chamadas.length, 3);
-  assert.ok(m.chamadas[1].texto.endsWith("A checagem anterior falhou. Saída:\nFAIL x.test"));
-  assert.equal(m.chamadas[1].primeira, true);
-  assert.notEqual(m.chamadas[1].sessao, m.chamadas[0].sessao);
+  assert.match(m.chamadas[1].texto, /\n\nA checagem anterior falhou\. Saída:\nFAIL x\.test\n\n/);
+  assert.doesNotMatch(m.chamadas[1].texto, /Pedido do card/, "só o que é novo");
+  assert.match(m.chamadas[1].texto, /A última linha da sua resposta é `Commit:/);
+  for (const i of [1, 2]) {
+    assert.equal(m.chamadas[i].primeira, false);
+    assert.equal(m.chamadas[i].sessao, m.chamadas[0].sessao);
+  }
   assert.equal(m.entregas.length, 0);
 });
 
@@ -1379,6 +1383,42 @@ test("tickets: a checagem de um ticket do meio procura testes desde a última ve
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
 });
 
+test("tickets da mesma área seguem na mesma sessão com só o ticket novo; área diferente abre sessão nova com o pedido inteiro", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const card = await cardEm(m, banco, {}, { spec: `${SPEC}\n## Tickets\n\n1. Lista (Área: chat)\n2. Envio (Área: chat)\n3. Conta (Área: conta)\n` });
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).retomar, true);
+  await rodada(m);
+  await rodada(m);
+  assert.equal(m.chamadas.length, 3);
+  assert.equal(m.chamadas[1].primeira, false);
+  assert.equal(m.chamadas[1].sessao, m.chamadas[0].sessao);
+  assert.match(m.chamadas[1].texto, /^\[Painel: o ticket 1 passou na checagem[^\n]*ticket 2 do spec, da mesma área[^\n]*\]\nEnvio \(Área: chat\)/);
+  assert.doesNotMatch(m.chamadas[1].texto, /Pedido do card/);
+  assert.equal(m.chamadas[2].primeira, true);
+  assert.notEqual(m.chamadas[2].sessao, m.chamadas[0].sessao);
+  assert.match(m.chamadas[2].texto, /trabalhe só no ticket 3/);
+  assert.match(m.chamadas[2].texto, /Pedido do card/);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("volta da vermelha cuja sessão sumiu: recomeça numa sessão nova com o pedido inteiro e a saída da checagem", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { checar: [vermelha("quebrou")], rodar: { dev: (o) => (o.primeira ? PADRAO.dev() : { texto: "", erro: `No conversation found with session ID: ${o.sessao}` }) } });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  await rodada(m);
+  assert.equal(m.chamadas.length, 3);
+  assert.equal(m.chamadas[1].primeira, false);
+  assert.match(m.chamadas[1].texto, /^\[Painel: depois da sua última volta/);
+  assert.equal(m.chamadas[2].primeira, true);
+  assert.notEqual(m.chamadas[2].sessao, m.chamadas[0].sessao);
+  assert.match(m.chamadas[2].texto, /Pedido do card/);
+  assert.match(m.chamadas[2].texto, /A checagem anterior falhou\. Saída:\nquebrou/);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
 test("repo com ferramenta que a VPS não tem: o card trava com a frase e nada roda", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { detectar: () => ({ erro: "O repo usa pnpm, que a VPS não tem." }) });
@@ -1457,7 +1497,7 @@ test("recuperar: card fazendo volta à fila com despacho novo; o concluir que ch
   assert.equal(m.checagens.length, 0);
 });
 
-test("recuperar liga retomar; o tique retoma com --resume da mesma sessão; depois de uma volta vermelha, sessão nova", { skip: semBanco }, async (t) => {
+test("recuperar liga retomar; o tique retoma com --resume da mesma sessão; depois de uma volta vermelha, a mesma sessão de novo", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { checar: [vermelha("quebrou")] });
   const { card, sessao } = await noMeio(m, banco, { estado: "fazendo" });
@@ -1466,10 +1506,11 @@ test("recuperar liga retomar; o tique retoma com --resume da mesma sessão; depo
   assert.equal(m.chamadas[0].primeira, false);
   assert.equal(m.chamadas[0].sessao, sessao);
   const depois = await lerCard(banco, card.numero);
-  assert.equal(depois.retomar, false);
+  assert.equal(depois.retomar, true, "a vermelha liga o retomar para a volta seguinte");
   await rodada(m);
-  assert.equal(m.chamadas[1].primeira, true);
-  assert.notEqual(m.chamadas[1].sessao, sessao);
+  assert.equal(m.chamadas[1].primeira, false);
+  assert.equal(m.chamadas[1].sessao, sessao);
+  assert.match(m.chamadas[1].texto, /A checagem anterior falhou\. Saída:\nquebrou\n/);
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
 });
 
@@ -1923,10 +1964,14 @@ test("QA com C2 fail e a volta do Dev deixa a checagem vermelha: o Dev seguinte 
   assert.equal((await lerCard(banco, card.numero)).estado, "na-fila");
   await rodada(m);
   assert.deepEqual(etapasDe(m), ["dev", "qa", "dev", "dev", "qa", "review"]);
+  // A volta depois da vermelha retoma a sessão do Dev que respondeu ao QA e recebe só o que é novo: o C2 que segue aberto e a saída.
   const depoisDaVermelha = m.chamadas[3];
-  assert.equal(depoisDaVermelha.primeira, true);
-  assert.match(depoisDaVermelha.texto, /O QA reprovou estes critérios[^\n]*:\n- C2 \[fail\] Critério 2 — evidence: visto no teste 2\n\nA checagem anterior falhou\. Saída:\nFAIL x\.test$/);
-  assert.match(depoisDaVermelha.texto, /corrija o que voltou, em qualquer ticket do spec/);
+  assert.equal(depoisDaVermelha.primeira, false);
+  assert.equal(depoisDaVermelha.sessao, m.chamadas[2].sessao);
+  assert.match(depoisDaVermelha.texto, /^\[Painel: depois da sua última volta o servidor commitou e rodou a checagem, que falhou/);
+  assert.match(depoisDaVermelha.texto, /O QA reprovou estes critérios[^\n]*:\n- C2 \[fail\] Critério 2 — evidence: visto no teste 2\n\nA checagem anterior falhou\. Saída:\nFAIL x\.test\n/);
+  assert.doesNotMatch(depoisDaVermelha.texto, /Pedido do card/);
+  assert.match(m.chamadas[2].texto, /corrija o que voltou, em qualquer ticket do spec/);
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
 });
 
@@ -1941,7 +1986,8 @@ test("Review com R1 bloqueante e a volta do Dev deixa a checagem vermelha: o Dev
   const card = await cardEm(m, banco);
   for (let i = 0; i < 3; i++) await rodada(m);
   assert.deepEqual(etapasDe(m), ["dev", "qa", "review", "dev", "dev"]);
-  assert.match(m.chamadas[4].texto, /O Review achou estes bloqueantes[^\n]*:\n- R1 \[blocking\] src\/a\.mjs:12 — falta tratar o arquivo vazio\n\nA checagem anterior falhou\. Saída:\nFAIL x\.test$/);
+  assert.match(m.chamadas[4].texto, /O Review achou estes bloqueantes[^\n]*:\n- R1 \[blocking\] src\/a\.mjs:12 — falta tratar o arquivo vazio\n\nA checagem anterior falhou\. Saída:\nFAIL x\.test\n/);
+  assert.equal(m.chamadas[4].sessao, m.chamadas[3].sessao, "a volta da vermelha segue na mesma sessão");
   const c = await lerCard(banco, card.numero);
   assert.equal(c.estado, "travou");
   assert.equal(c.motivo, "O Dev discorda do achado R1. Decida no card.");
@@ -2079,11 +2125,11 @@ test("spec com 2 tickets e 2 critérios, tudo ligado: o ticket 1 fecha na checag
   assert.equal((await lerCard(banco, card.numero)).volta, 2, "checagem vermelha na fase do QA");
   await rodada(m);
   assert.deepEqual(etapasDe(m), ["dev", "dev", "qa", "dev", "dev", "qa", "review"]);
-  for (const i of [3, 4]) {
-    assert.doesNotMatch(m.chamadas[i].texto, /trabalhe só no ticket/, `Dev ${i}`);
-    assert.match(m.chamadas[i].texto, /corrija o que voltou, em qualquer ticket do spec/, `Dev ${i}`);
-  }
-  assert.match(m.chamadas[4].texto, /A checagem anterior falhou\. Saída:\nquebrou$/);
+  for (const i of [3, 4]) assert.doesNotMatch(m.chamadas[i].texto, /trabalhe só no ticket/, `Dev ${i}`);
+  assert.match(m.chamadas[3].texto, /corrija o que voltou, em qualquer ticket do spec/);
+  // A volta da vermelha retoma a sessão da volta anterior, só com a saída (e o C1 que segue aberto).
+  assert.equal(m.chamadas[4].sessao, m.chamadas[3].sessao);
+  assert.match(m.chamadas[4].texto, /A checagem anterior falhou\. Saída:\nquebrou\n/);
   assert.deepEqual(voltasNoQa, [0, 2], "depois que o QA começa, a checagem verde não zera");
   const fim = await lerCard(banco, card.numero);
   assert.equal(fim.estado, "pr-pronta");

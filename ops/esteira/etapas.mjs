@@ -138,7 +138,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
     return [
       "Você está na etapa Produto do painel. As decisões do Grill estão em " + decisoes + ".",
       `Grave ${spec} com a seção "## Critérios de aceite": cada critério numerado e com "Como verificar:".`,
-      'Se o tamanho for grande, grave também a seção "## Tickets", uma lista numerada.',
+      'Se o tamanho for grande, grave também a seção "## Tickets", uma lista numerada. Cada ticket termina com a área do código que ele mexe, como `(Área: chat)`; tickets da mesma área usam o mesmo nome e ficam em sequência.',
       "Não abra issue em lugar nenhum.",
       CONTE_O_QUE_FAZ,
     ].join("\n");
@@ -293,6 +293,29 @@ function pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, sit
   return partes.join("\n\n");
 }
 
+// A volta do Dev que segue na mesma sessão (--resume): só o que é novo, porque o spec, as regras e o código lido ela já tem.
+// `motivo`: "checagem" (a checagem da volta anterior falhou: `retorno` traz a saída e os itens que seguem abertos) ou "ticket"
+// (o ticket anterior passou e o próximo, `ticket`, é da mesma área). `testes`: linhaDosTestes.
+export function pedidoDeContinuacao({ card, motivo, retorno, ticket, mensagens, testes }) {
+  const partes = [];
+  if (motivo === "checagem") {
+    partes.push("[Painel: depois da sua última volta o servidor commitou e rodou a checagem, que falhou. Corrija o que falhou e siga as mesmas regras de antes.]");
+    for (const r of [retorno?.pendente, retorno]) {
+      const fim = r ? fimDoRetorno(r) : "";
+      if (fim) partes.push(fim);
+    }
+  } else {
+    const n = (card?.subcard ?? 0) + 1;
+    partes.push(`[Painel: o ticket ${n - 1} passou na checagem e o servidor já commitou. Agora trabalhe só no ticket ${n} do spec, da mesma área, com as mesmas regras de antes:]\n${ticket ?? ""}`);
+  }
+  const linha = linhaDosTestes(testes);
+  if (linha) partes.push(linha);
+  const msgs = (mensagens ?? []).map(texto).filter(Boolean);
+  if (msgs.length) partes.push(blocoDeMensagens("dev", msgs));
+  partes.push(`${SEM_COMMIT} ${LINHA_DO_COMMIT}`);
+  return partes.join("\n\n");
+}
+
 // As voltas do QA, do Review, da decisão do dono e as da PR (CI e comentários): a fase em que o Dev olha o card inteiro.
 const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito", "dono"];
 // `retorno`: { origem: "checagem"|"qa"|"review"|"decisao"|"ci"|"comentario", itens, pendente? } (ultimoRetorno). `falha` (texto da checagem)
@@ -376,6 +399,17 @@ function numeradosDaSecao(textoSpec, titulo) {
 const itensDaSecao = (textoSpec, titulo) => numeradosDaSecao(textoSpec, titulo).map((i) => i.texto);
 
 export const lerTickets = (textoSpec) => itensDaSecao(textoSpec, "Tickets");
+// A área de um ticket, da marca `(Área: chat)` que o Produto põe nele; sem acento nem caixa. null sem a marca.
+export function areaDoTicket(ticket) {
+  const m = /\(\s*[ÁáAa]rea\s*:\s*([^)]+?)\s*\)/.exec(String(ticket ?? ""));
+  return m ? m[1].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() : null;
+}
+// Os tickets `a` e `b` (índices, a partir de 0) do spec são da mesma área: o Dev segue na mesma sessão de um para o outro.
+export function mesmaArea(textoSpec, a, b) {
+  const tickets = lerTickets(textoSpec);
+  const x = areaDoTicket(tickets[a]);
+  return x !== null && x === areaDoTicket(tickets[b]);
+}
 // O commit desde o qual a checagem do Dev procura os testes: o da última checagem verde do card, só num ticket que não é o
 // último. O último ticket e o QA olham o card inteiro (desde a branch padrão): null.
 export function desdeDaChecagem(lidos, { tickets = 0, subcard = 0 } = {}) {

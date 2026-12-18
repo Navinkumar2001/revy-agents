@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, desdeDaChecagem, lerDiscordancias, linhaDosTestes, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, areaDoTicket, criteriosDoSpec, desdeDaChecagem, lerDiscordancias, linhaDosTestes, mesmaArea, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -609,4 +609,33 @@ test("Dev: o pedido lista os testes que a checagem vai rodar e diz que os de tel
   assert.match(rapida, /os testes ligados ao que você mudar/);
   assert.doesNotMatch(pedidoDaEtapa({ card, etapa: "dev", pasta }), /checagem do servidor/);
   assert.equal(linhaDosTestes(null), null);
+});
+
+test("área do ticket: a marca (Área: x), sem acento nem caixa; mesmaArea só com as duas marcas iguais", () => {
+  assert.equal(areaDoTicket("Lista de conversas (Área: Chat)"), "chat");
+  assert.equal(areaDoTicket("Botão\nPassos: x (area: Configurações )"), "configuracoes");
+  assert.equal(areaDoTicket("Sem marca"), null);
+  assert.equal(areaDoTicket(undefined), null);
+  const spec = "## Tickets\n\n1. Lista (Área: chat)\n2. Envio (área: Chat)\n3. Conta (Área: conta)\n4. Sem marca\n5. Outro sem marca\n";
+  assert.equal(mesmaArea(spec, 0, 1), true);
+  assert.equal(mesmaArea(spec, 1, 2), false);
+  assert.equal(mesmaArea(spec, 3, 4), false, "sem marca é sessão nova");
+  assert.equal(mesmaArea(spec, 2, 9), false);
+});
+
+test("Produto pede a área em cada ticket", () => {
+  assert.match(pedidoDaEtapa({ card: { titulo: "t", pedido: "p" }, etapa: "produto", pasta: "/p" }), /Cada ticket termina com a área do código que ele mexe, como `\(Área: chat\)`/);
+});
+
+test("pedidoDeContinuacao: só o que é novo, para a sessão que segue", () => {
+  const checagem = pedidoDeContinuacao({ card: { subcard: 0 }, motivo: "checagem", retorno: { origem: "checagem", itens: ["FAIL a"], pendente: { origem: "qa", itens: [{ numero: 2, titulo: "T", evidencia: "e" }] } }, mensagens: ["e aí?"], testes: ["a.test.mjs"] });
+  assert.match(checagem, /^\[Painel: depois da sua última volta o servidor commitou e rodou a checagem, que falhou/);
+  assert.match(checagem, /O QA reprovou[^\n]*\n- C2 \[fail\] T — evidence: e\n\nA checagem anterior falhou\. Saída:\nFAIL a\n/);
+  assert.match(checagem, /- a\.test\.mjs/);
+  assert.match(checagem, /Mensagens do dono:\n- e aí\?/);
+  assert.match(checagem, /Não faça commit nem push: o servidor commita\. A última linha da sua resposta é `Commit:/);
+  assert.doesNotMatch(checagem, /Pedido do card|Leia /);
+  const ticket = pedidoDeContinuacao({ card: { subcard: 2 }, motivo: "ticket", ticket: "Envio (Área: chat)", testes: null });
+  assert.match(ticket, /^\[Painel: o ticket 2 passou na checagem e o servidor já commitou\. Agora trabalhe só no ticket 3 do spec, da mesma área, com as mesmas regras de antes:\]\nEnvio \(Área: chat\)/);
+  assert.doesNotMatch(ticket, /checagem do servidor vai rodar/);
 });

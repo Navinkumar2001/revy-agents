@@ -26,7 +26,7 @@ import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, esforcoDaEtapa, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
-  COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, blocoDeMensagens, desdeDaChecagem, lerCriterios, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, notaDeQuemNaoMuda, pedidoDaEtapa,
+  COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, blocoDeMensagens, desdeDaChecagem, lerCriterios, mesmaArea, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, notaDeQuemNaoMuda, pedidoDaEtapa,
   pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, tituloDaPr, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
@@ -277,6 +277,15 @@ function fotoAnterior(lidos, etapa) {
 
 // O card já está na fase de QA e Review: houve começo de QA ou Review, ou a PR, depois da última troca de ticket. O Dev
 // então olha o card inteiro, mesmo depois de uma checagem vermelha.
+// Por que a volta do Dev que retoma a sessão começa: "checagem" (a vermelha veio depois do último começo de etapa), "ticket"
+// (o ticket anterior passou depois dele) ou null (outro retomar: reinício, limite, Retomar), que manda o pedido inteiro.
+function continuacaoDe(lidos, retorno) {
+  const comeco = lidos.findLastIndex((e) => e.tipo === "etapa");
+  if (retorno?.origem === "checagem" && lidos.findLastIndex((e) => e.tipo === "volta" && e.dados?.origem === "checagem") > comeco) return "checagem";
+  if (!retorno && lidos.findLastIndex((e) => e.tipo === "subcard") > comeco) return "ticket";
+  return null;
+}
+
 function faseDeConferencia(lidos) {
   const desde = lidos.findLastIndex((e) => e.tipo === "subcard");
   return lidos.slice(desde + 1).some((e) => e.tipo === "pr" || (e.tipo === "etapa" && (e.dados?.etapa === "qa" || e.dados?.etapa === "review")));
@@ -824,13 +833,17 @@ export function criarEsteira({
       const pasta = pastaDeTrabalho(raiz, numero);
       // Só o QA usa os comandos (o preparo); a detecção no repo lê arquivos e pergunta pelo binário, então fica só nele.
       const cmds = etapa === "qa" ? comandosDoCard({ raiz, card: gravado, worktree: ciclo.estadoDe?.(gravado.conversa)?.worktree, detectar }) : null;
+      const testes = etapa === "dev" ? testesDaChecagem(gravado, lidos) : null;
       const inicial = pedidoDaEtapa({
         card: gravado, etapa, pasta, comandos: cmds?.checagem ? { checagem: cmds.checagem, preparo: cmds.preparo } : null, mensagens, retorno, descartados,
         padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior, anterior,
         instrucoes: instrucoesDoProjeto(raiz, gravado.projeto), anexos: anexosDoCard(raiz, numero), situacao: bloco,
-        ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos, testes: testesDaChecagem(gravado, lidos) }),
+        ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos, testes }),
       });
-      let pedido = texto ?? inicial;
+      // Volta do Dev que retoma a sessão logo depois da checagem vermelha ou do ticket anterior da mesma área: só o que é novo.
+      const continua = etapa === "dev" && retomar && card.sessao && !texto && !conflitos.length ? continuacaoDe(lidos, retorno) : null;
+      let pedido = texto ?? (continua ? pedidoDeContinuacao({ card: gravado, motivo: continua, retorno, mensagens,
+        ticket: lerTickets(specDo(numero))[gravado.subcard ?? 0], testes }) : inicial);
       if (texto && mensagens.length) pedido += `\n\n${bloco}\n\n${blocoDeMensagens(etapa, mensagens)}`;
       const comRecados = (x) => (recados ? `${x}\n\n${recados}` : x);
       const recomeco = texto ? `${inicial}\n\n${texto}` : inicial;
@@ -1040,13 +1053,14 @@ export function criarEsteira({
       return c;
     }
     if (!r.semTestes && !r.nadaLigado) await dizer(numero, r.ok ? "testes-passaram" : "testes-falharam", r.ok ? LINHAS.testesPassaram : LINHAS.testesFalharam());
-    // Falhou: a próxima volta é uma sessão nova, com a saída da checagem no pedido (o iniciar lê o último evento volta) e,
-    // na fase de QA e Review, os itens da volta deles que ainda não fechou (ultimoRetorno).
-    if (v.estado === "dev") return mudar(banco, numero, { ...v.campos, estado: "na-fila", retomar: false, motivo: null }, { despacho });
+    // Falhou: a próxima volta retoma a mesma sessão e recebe só a saída da checagem (o iniciar lê o último evento volta) e, na
+    // fase de QA e Review, os itens da volta deles que ainda não fechou (ultimoRetorno). Sem a sessão, o recomeço manda tudo.
+    if (v.estado === "dev") return mudar(banco, numero, { ...v.campos, estado: "na-fila", retomar: Boolean(card.sessao), motivo: null }, { despacho });
     // Passou. Ticket que não é o último fecha aqui e os freios zeram (I4); o último segue para o QA e o Review, que olham
     // todos os critérios, e os freios seguem contando até o Review passar.
     if (lerTickets(spec).length > sub + 1) {
-      const c = await mudar(banco, numero, { ...ZERADOS, subcard: sub + 1, etapa: "dev", estado: "na-fila", retomar: false, motivo: null }, { despacho });
+      // Próximo ticket da mesma área (a marca `(Área: x)` do spec): segue na mesma sessão, que já leu o spec e o código dela.
+      const c = await mudar(banco, numero, { ...ZERADOS, subcard: sub + 1, etapa: "dev", estado: "na-fila", retomar: Boolean(card.sessao) && mesmaArea(spec, sub, sub + 1), motivo: null }, { despacho });
       if (c) await anotar(numero, "subcard", { subcard: sub + 1 });
       return c;
     }
