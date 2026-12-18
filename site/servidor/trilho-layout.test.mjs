@@ -54,11 +54,11 @@ test('colaborador: sem Tela no HTML', { skip: !CHROME, timeout: 60000 }, async t
   assert.equal(await p.locator('#eu-menu .eu-grupo').count(), 3);
 });
 
-test('PC: a barra encosta na borda esquerda de cima a baixo, sem passar de 232 px, e o conteúdo abre espaço só para ela', { skip: !CHROME, timeout: 60000 }, async t => {
+test('PC: a barra encosta na borda esquerda de cima a baixo, sem passar de 272 px, e o conteúdo abre espaço só para ela', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, true, { width: 1440, height: 900 });
   const barra = await p.locator('#sb').boundingBox();
   assert.deepEqual([barra.x, barra.y, barra.height], [0, 0, 900]);
-  assert.ok(barra.width <= 232, `barra fina (${barra.width} px)`);
+  assert.ok(barra.width <= 272, `barra fina (${barra.width} px)`);
   assert.equal(await p.locator('.trilho, .eu').count(), 0, 'sem trilho flutuante nem avatar solto');
   const titulo = await p.locator('h1').first().boundingBox();
   assert.ok(titulo.x >= barra.width, `o conteúdo começa depois da barra (${titulo.x})`);
@@ -86,19 +86,28 @@ test('conversa: sem moldura nem malha, encostada na barra e nas bordas; o A− /
   }
 });
 
-test('recolher vale para as outras páginas e volta igual ao recarregar; o botão do canto reabre',{ skip: !CHROME, timeout: 60000 }, async t => {
+test('recolher deixa a faixa de ícones, vale para as outras páginas e volta igual ao recarregar; o mesmo botão do topo reabre', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, true, { width: 1440, height: 900 });
+  const centros = async () => p.locator('#trilho a:visible svg, .sb-marca svg, #sb-nova svg').evaluateAll(l => l.map(e => { const r = e.getBoundingClientRect(); return Math.round(r.x + r.width / 2); }));
+  const antes = await centros();
+  assert.equal(new Set(antes).size, 1, `logo, + e ícones das seções na mesma coluna (${antes})`);
   await p.click('#sb-recolher');
-  await p.locator('#sb-abrir').waitFor();
+  assert.equal(await p.getAttribute('#sb-recolher', 'aria-expanded'), 'false');
+  assert.equal(await p.getAttribute('#sb-recolher', 'aria-label'), 'Abrir a barra');
+  assert.deepEqual(await centros(), antes, 'os ícones não saem do lugar ao recolher');
   await p.goto(new URL(p.url()).origin + '/mapa');
   // Já na primeira pintura: a classe vem do tema.js, no <head>.
   assert.equal(await p.evaluate(() => document.documentElement.classList.contains('sb-fechada')), true);
-  await p.locator('#sb-abrir').waitFor();
-  assert.equal(await p.locator('#sb').isVisible(), false);
-  await p.click('#sb-abrir');
-  await p.locator('#sb').waitFor();
+  const faixa = await p.locator('#sb').boundingBox();
+  assert.ok(faixa.width >= 56 && faixa.width <= 72, `faixa de ícones (${faixa.width} px)`);
+  assert.equal(await p.locator('#sb-abrir').isVisible(), false, 'no computador não há botão solto no canto');
+  assert.equal(await p.locator('#trilho a[data-s=mapa]').getAttribute('title'), 'Mapa');
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await p.click('#sb-recolher');
+  assert.ok((await p.locator('#sb').boundingBox()).width > 200);
   await p.reload();
   assert.equal(await p.evaluate(() => document.documentElement.classList.contains('sb-fechada')), false);
+  assert.equal(await p.getAttribute('#sb-recolher', 'aria-expanded'), 'true');
 });
 
 test('celular 390x844: a barra é gaveta, aberta pelo botão do canto e fechada pelo fundo, sem rolagem para o lado', { skip: !CHROME, timeout: 60000 }, async t => {

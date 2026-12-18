@@ -8,7 +8,7 @@
 
 /* As conversas do agente aberto: trilho.js põe a caixa na barra lateral, embaixo dele, presa por um fio, por dia.
    Medidas em em sobre a letra da barra (--fs × .84). */
-.sb-convs-caixa{margin:.15em 0 .45em calc(.35em + .9em);padding-left:.45em;border-left:1px solid var(--line)}
+.sb-convs-caixa{margin:.15em 0 .45em 1.33em;padding-left:.45em;border-left:1px solid var(--line)}
 .hist-lista{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr)}
 .sb-dia{margin:.55em .45em .15em;font-size:.8em;font-weight:650;color:var(--muted)}
 .sb-dia:first-child{margin-top:.25em}
