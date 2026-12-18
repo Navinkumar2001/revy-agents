@@ -66,7 +66,27 @@ test('PC: a barra encosta na borda esquerda de cima a baixo, sem passar de 232 p
   assert.ok(sino.x + sino.width > 1440 - 20 && sino.y < 20, 'o sino segue no canto de cima, à direita');
 });
 
-test('recolher vale para as outras páginas e volta igual ao recarregar; o botão do canto reabre', { skip: !CHROME, timeout: 60000 }, async t => {
+// Como o mockup aprovado: a conversa é lisa, sem moldura de vidro nem malha de hexágonos, e vai da barra até as bordas da janela.
+test('conversa: sem moldura nem malha, encostada na barra e nas bordas; o A− / A+ fica fora do sino e do botão da gaveta', { skip: !CHROME, timeout: 60000 }, async t => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const p = await subir(t, true, { width: largura, height: altura });
+    await p.goto(new URL(p.url()).origin + '/conversa');
+    await p.waitForTimeout(300);
+    // Este servidor não tem agente, então a linha de aviso aparece em cima; ela é passageira e fica fora da medida.
+    await p.evaluate(() => { document.getElementById('mensagem-status').hidden = true; });
+    const barra = largura > 760 ? (await p.locator('#sb').boundingBox()).width : 0;
+    const area = await p.locator('#workspace').boundingBox();
+    assert.deepEqual([area.x, area.y, area.x + area.width, area.y + area.height].map(Math.round), [Math.round(barra), 0, largura, altura], `${largura}: a conversa encosta na barra e nas bordas`);
+    const estilo = await p.evaluate(() => ({ malha: getComputedStyle(document.body).backgroundImage, borda: getComputedStyle(document.getElementById('workspace')).borderTopWidth }));
+    assert.deepEqual(estilo, { malha: 'none', borda: '0px' }, `${largura}: sem malha nem moldura`);
+    const tam = await p.locator('#tamanho').boundingBox(), sino = await p.locator('#notif-botao').boundingBox();
+    const cruza = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    assert.ok(!cruza(tam, sino), `${largura}: o A− / A+ fica sob o sino`);
+    if (largura <= 760) assert.ok(!cruza(tam, await p.locator('#sb-abrir').boundingBox()), 'o A− / A+ fica sob o botão da gaveta');
+  }
+});
+
+test('recolher vale para as outras páginas e volta igual ao recarregar; o botão do canto reabre',{ skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, true, { width: 1440, height: 900 });
   await p.click('#sb-recolher');
   await p.locator('#sb-abrir').waitFor();

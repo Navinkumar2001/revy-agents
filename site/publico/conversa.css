@@ -2,7 +2,7 @@
 /* Tamanho do texto: --fs vem do tema.js (A− / A+, 15 a 22px, padrão 17). Tudo do chat é medido em --u, o px de antes
    (desenhado para 15px) vezes a escala, para texto, campo, botões, passos e coluna crescerem juntos. */
 :root{--u:calc(var(--fs,17px)/15)}
-.editor-page .conversa-workspace{position:relative;display:flex;gap:0;overflow:hidden;border:1px solid var(--line);border-radius:14px;background:color-mix(in srgb,var(--surface) 82%,transparent);backdrop-filter:blur(14px)}
+.editor-page .conversa-workspace{position:relative;display:flex;gap:0;overflow:hidden;border:0;border-radius:0;background:var(--bg)}
 .cv-icone{display:inline-grid;place-items:center;width:calc(36*var(--u));min-height:calc(36*var(--u));height:calc(36*var(--u));padding:0;border:0;border-radius:calc(10*var(--u));background:transparent;color:var(--muted);transition:background .18s,color .18s}
 .editor-page .cv-icone:hover:not(:disabled){background:var(--hover);color:var(--ink);border:0}
 

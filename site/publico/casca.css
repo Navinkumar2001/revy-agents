@@ -132,7 +132,7 @@
 :where(.editor-page) td{padding:16px 24px 16px 0;border-top:1px solid var(--line);color:var(--text);line-height:1.7}
 @media(max-width:700px){:where(.editor-page) td,:where(.editor-page) th{white-space:nowrap;padding-right:22px}}
 
-/* Conversa e editor de skill: o mesmo mundo da home, com painéis de vidro sobre a malha */
+/* Editor de skill (e as outras páginas de casca): o mesmo mundo da home, com painéis de vidro sobre a malha. A Conversa é lisa (abaixo). */
 html{background:var(--bg)}
 .editor-page{margin:0;font-family:Manrope,system-ui,sans-serif;font-synthesis:none;color:var(--ink);height:100dvh;min-height:0;display:flex;flex-direction:column;gap:12px;padding:12px 12px 12px calc(var(--sb-ocupa) + 12px);background:var(--bg) url(/fundo.svg);background-attachment:fixed;font-size:13px}
 .editor-page::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(960px 720px at 56% 44%,color-mix(in srgb,var(--text) 9%,transparent),transparent 70%)}
@@ -161,7 +161,11 @@ html{background:var(--bg)}
 
 /* Na Conversa o sino flutua no canto, como nas outras páginas: a conversa vai até a borda e só o topo do chat guarda o canto. */
 .editor-page .cv-topo{padding-right:calc(12px + 44px + .7em)}
-.editor-page:has(.conversa-workspace)>.editor-status{margin-right:56px}
+/* Conversa lisa, como no mockup aprovado: sem malha nem brilho atrás, sem moldura; vai da barra até as bordas da janela. */
+.editor-page:has(.conversa-workspace){gap:0;padding:0 0 0 var(--sb-ocupa);background:var(--bg)}
+.editor-page:has(.conversa-workspace)::before{display:none}
+.editor-page:has(.conversa-workspace) .cv-topo{min-height:68px;padding-left:1em}
+.editor-page:has(.conversa-workspace)>.editor-status{margin:12px 68px 0 12px}
 @media(max-width:1300px){.editor-page:not(:has(.conversa-workspace)){padding-bottom:88px}}
 /* Editor de skill: ocupa a altura toda, então guarda o pé para o Conversar e o topo direito para o sino. */
 .editor-page:has(.editor-workspace){padding-bottom:88px}
@@ -180,7 +184,9 @@ html{background:var(--bg)}
   /* Faixa atrás do botão do menu e do sino: o que rola some por baixo dela em vez de passar sob os dois botões. */
   body::before{content:'';position:fixed;z-index:5;inset:0 0 auto;height:calc(60px + env(safe-area-inset-top));background:linear-gradient(var(--bg) 62%,color-mix(in srgb,var(--bg) 0%,transparent));pointer-events:none}
   .editor-page,.editor-page:not(:has(.conversa-workspace)){height:auto;min-height:100dvh;padding:60px 8px 40px}
-  .editor-page:has(.conversa-workspace){padding:60px 8px 8px}
+  /* Na conversa, o topo do chat é a primeira linha: o A− / A+ fica entre o botão da gaveta e o sino. */
+  .editor-page:has(.conversa-workspace){padding:0}
+  .editor-page:has(.conversa-workspace) .cv-topo{min-height:60px;padding-left:60px;padding-right:60px}
   .editor-page .editor-header{flex-wrap:wrap;padding:4px 6px}
   .editor-page .editor-workspace,.editor-page .conversa-workspace{flex:none}
 }

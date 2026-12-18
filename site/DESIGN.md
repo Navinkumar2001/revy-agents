@@ -106,7 +106,7 @@ O mapa ocupa a janela inteira. À esquerda, a barra lateral do painel (ver abaix
 
 Seções do trilho, nesta ordem: Mapa, Saúde, Consumo, Pessoas, Rotinas, Skills, Conexões, Erros, Atividade; depois Conversa e Sair. Abrir Pessoas, Rotinas, Skills ou Conexões acende só aquele tipo no mapa.
 
-Conversa e o editor de skill usam a mesma casca: trilho, malha de hexágonos e painéis de vidro com intervalo de (12px), ocupando a altura da janela.
+O editor de skill usa a casca de vidro: barra, malha de hexágonos e painéis de vidro com intervalo de (12px), ocupando a altura da janela. A Conversa é lisa: sem malha nem moldura, fundo `--bg`, da barra até as bordas da janela; só o topo do chat guarda o canto do sino (e, até 760px, também o do botão da gaveta).
 
 Até (760px) a barra lateral vira gaveta, aberta pelo botão do canto de cima à esquerda; o painel da seção vira folha inferior (58vh) e o mapa sobe para continuar visível; nas outras páginas os painéis empilham e a página rola.
 
@@ -156,7 +156,7 @@ Listas com separadores finos, descrição secundária e etiqueta de estado. Clic
 
 ### Conversation History, Typing and Proposals
 
-A página Conversa tem o histórico à esquerda em painel próprio (232px): título da primeira mensagem, hora e contagem, conversa ativa destacada, apagar por item e limpar o resto. Até (760px) o histórico vira faixa acima do chat. Enquanto o agente responde, uma bolha com três pontos claros em cascata ocupa o lugar da resposta; movimento reduzido mostra os pontos parados. Propostas pendentes abrem num popover de vidro a partir do botão no cabeçalho do chat, com a contagem na cor de atenção.
+Na página Conversa, o histórico mora na barra, embaixo do agente aberto, por dia (Hoje, Ontem, Antes): título da primeira mensagem, hora, conversa ativa destacada, apagar por item e limpar o resto. Enquanto o agente responde, uma bolha com três pontos claros em cascata ocupa o lugar da resposta; movimento reduzido mostra os pontos parados. Propostas pendentes abrem num popover de vidro a partir do botão no cabeçalho do chat, com a contagem na cor de atenção.
 
 Tamanho do texto: tudo do chat (mensagens, passos, caixa de escrever, botões, coluna) é medido sobre `--fs` (`--u` em `conversa.css`), em passos de 15 a 22px, padrão 17. O controle `A− | 100% | A+` fica na ponta direita do topo do chat, no lugar do antigo gasto do mês: o do meio volta ao padrão, os extremos se desligam nos limites e a troca é anunciada ao leitor de tela. A escolha fica no navegador (`revy-tamanho`) e o `tema.js` a aplica no `<head>`, antes da primeira pintura.
 
