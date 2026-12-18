@@ -1,0 +1,63 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto } from "./logica.mjs";
+
+test("endereço digitado vira a origem do painel, só https fora do computador", () => {
+  assert.equal(normalizarEndereco("painel.exemplo.com.br"), "https://painel.exemplo.com.br");
+  assert.equal(normalizarEndereco("  https://painel.exemplo.com.br/conversa?agente=x  "), "https://painel.exemplo.com.br");
+  assert.equal(normalizarEndereco("http://127.0.0.1:8787"), "http://127.0.0.1:8787");
+  assert.equal(normalizarEndereco("http://localhost:8787/"), "http://localhost:8787");
+  assert.equal(normalizarEndereco("http://painel.exemplo.com.br"), null);
+  assert.equal(normalizarEndereco("https://eu:senha@painel.exemplo.com.br"), null);
+  assert.equal(normalizarEndereco("file:///C:/x"), null);
+  assert.equal(normalizarEndereco("javascript:alert(1)"), null);
+  assert.equal(normalizarEndereco(""), null);
+  assert.equal(normalizarEndereco("não é endereço"), null);
+});
+
+test("a primeira tela é a conversa", () => {
+  assert.equal(enderecoInicial("https://painel.exemplo.com.br"), "https://painel.exemplo.com.br/conversa");
+});
+
+test("painel e login ficam na janela; o resto vai para o navegador", () => {
+  const origem = "https://painel.exemplo.com.br";
+  assert.equal(ficaNaJanela("https://painel.exemplo.com.br/quadro", origem), true);
+  assert.equal(ficaNaJanela("https://equipe-x.cloudflareaccess.com/cdn-cgi/access/login/painel", origem), true);
+  assert.equal(ficaNaJanela("https://accounts.google.com/o/oauth2/auth", origem), true);
+  assert.equal(ficaNaJanela("https://github.com/login/oauth/authorize", origem), true);
+  assert.equal(ficaNaJanela("https://outro.exemplo.com.br/", origem), false);
+  assert.equal(ficaNaJanela("https://cloudflareaccess.com.golpe.io/", origem), false);
+  assert.equal(ficaNaJanela("https://painel.exemplo.com.br.golpe.io/", origem), false);
+  assert.equal(ficaNaJanela("http://accounts.google.com/", origem), false);
+  assert.equal(ficaNaJanela("lixo", origem), false);
+});
+
+test("janela nova: do painel fica no app, de fora abre no navegador, o resto não abre", () => {
+  const origem = "https://painel.exemplo.com.br";
+  assert.equal(destinoDeJanelaNova("https://painel.exemplo.com.br/design.html", origem), "app");
+  assert.equal(destinoDeJanelaNova("https://github.com/x/y/pull/1", origem), "navegador");
+  assert.equal(destinoDeJanelaNova("mailto:a@b.c", origem), "navegador");
+  assert.equal(destinoDeJanelaNova("file:///C:/Windows/system32/calc.exe", origem), "nada");
+  assert.equal(destinoDeJanelaNova("ms-settings:privacy", origem), "nada");
+});
+
+test("o user agent sai sem a marca do Electron", () => {
+  const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Revy/0.1.0 Chrome/142.0.0.0 Electron/45.8.2 Safari/537.36";
+  assert.equal(agenteSemElectron(ua), "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36");
+});
+
+test("clique no aviso abre só caminho do painel", () => {
+  const origem = "https://painel.exemplo.com.br";
+  assert.equal(enderecoDoAviso(origem, "/conversa?abrir=c1"), "https://painel.exemplo.com.br/conversa?abrir=c1");
+  assert.equal(enderecoDoAviso(origem, "/mapa?fila"), "https://painel.exemplo.com.br/mapa?fila");
+  assert.equal(enderecoDoAviso(origem, "//golpe.io/x"), "https://painel.exemplo.com.br/conversa");
+  assert.equal(enderecoDoAviso(origem, "/\\golpe.io"), "https://painel.exemplo.com.br/conversa");
+  assert.equal(enderecoDoAviso(origem, "https://golpe.io/"), "https://painel.exemplo.com.br/conversa");
+  assert.equal(enderecoDoAviso(origem, undefined), "https://painel.exemplo.com.br/conversa");
+});
+
+test("ponto da busca de avisos só anda com número do servidor", () => {
+  assert.equal(proximoPonto(null, { ultimo: "12" }), "12");
+  assert.equal(proximoPonto("12", { ultimo: "x" }), "12");
+  assert.equal(proximoPonto("12", null), "12");
+});

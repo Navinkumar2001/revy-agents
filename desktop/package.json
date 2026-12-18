@@ -1,0 +1,51 @@
+{
+  "name": "revy-desktop",
+  "productName": "Revy",
+  "version": "0.2.0",
+  "description": "Revy no computador: uma janela para o seu painel.",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test logica.test.mjs",
+    "windows": "electron-builder --win",
+    "mac": "electron-builder --mac"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.revy.desktop",
+    "productName": "Revy",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.mjs",
+      "logica.mjs",
+      "preload.cjs",
+      "icone.png",
+      "paginas/**"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "icone.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Revy-${version}-instalador.exe"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "icone.png",
+      "category": "public.app-category.productivity",
+      "identity": "-"
+    }
+  }
+}

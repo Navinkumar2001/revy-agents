@@ -113,3 +113,26 @@ test("avisoDaProposta: rotina e script mostram o risco", () => {
   assert.match(varios.corpo, /Soma horas\. 3 riscos: a/);
   assert.equal(avisoDaProposta({ id: "t", tipo: "cron", pessoa: "ana" }).corpo, "@ana propôs uma rotina. Toque para revisar.");
 });
+
+test("avisos para o app de desktop: guarda o que saiu, devolve só os novos e recentes, da pessoa", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const raiz = mkdtempSync(join(tmpdir(), "push-"));
+  const push = criarPush({ raiz, abrirBanco: async () => banco, env: {}, enviar: async () => {} });
+  const agora = 50_000_000_000;
+  // Primeira busca do app: só o ponto de partida, sem despejar nada.
+  assert.deepEqual(await push.avisosDesde("ana", undefined, { agora }), { ultimo: "0", avisos: [] });
+  // Sai sem nenhum aparelho inscrito e fica guardado do mesmo jeito.
+  assert.equal(await push.avisar("ana", { titulo: "Velho", corpo: "x", url: "/conversa", tag: "a" }, { agora: agora - 2 * 3600_000 }), 0);
+  await push.avisar("ana", { titulo: "Resposta pronta", corpo: "O agente respondeu.", url: "/conversa?abrir=c1", tag: "r-c1" }, { agora });
+  await push.avisar("bia", { titulo: "De outra pessoa" }, { agora });
+  const { ultimo, avisos } = await push.avisosDesde("ana", "0", { agora: agora + 1000 });
+  assert.deepEqual(avisos.map((a) => [a.titulo, a.corpo, a.url, a.tag]), [["Resposta pronta", "O agente respondeu.", "/conversa?abrir=c1", "r-c1"]]);
+  assert.equal(ultimo, avisos[0].id);
+  assert.deepEqual(await push.avisosDesde("ana", ultimo, { agora: agora + 2000 }), { ultimo, avisos: [] });
+  // Ponto que não é número ou à frente do banco: recomeça do último, sem avisos.
+  assert.deepEqual(await push.avisosDesde("ana", "1; drop table push_avisos", { agora }), { ultimo, avisos: [] });
+  assert.deepEqual(await push.avisosDesde("ana", "999999", { agora }), { ultimo, avisos: [] });
+  // Mais de 7 dias some na próxima gravação.
+  await push.avisar("ana", { titulo: "Bem depois" }, { agora: agora + 8 * 24 * 3600_000 });
+  assert.deepEqual((await banco.consultar("select aviso->>'titulo' as t from push_avisos where pessoa = 'ana' order by id")).rows.map((r) => r.t), ["Bem depois"]);
+});
