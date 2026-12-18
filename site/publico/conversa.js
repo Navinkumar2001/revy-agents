@@ -1,4 +1,4 @@
-import { lerTabela, extrairMedia, nomeNoPainel, partesDaFonte } from './markdown.mjs';
+import { lerTabela, extrairMedia, nomeNoPainel, partesDaFonte, pedacosInline } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
 import { PILULA, anoteiDoTurno, estadoDoCartao, fontesDoResumo, fraseAoVivo, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
 import { montarTrace, rotuloDaMemoria, traceParaGravar, traceValido } from './trace.mjs';
@@ -656,13 +656,14 @@ function vigiarAltura(c) {
     if (entrou) requestAnimationFrame(fixarNoFim);
   }).observe(c, { childList: true });
 }
-// Texto simples para DOM seguro: parágrafos, listas, blocos de código, **negrito** e `código`. Nunca innerHTML.
-function inline(pai, texto) {
-  for (const parte of texto.split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
-    if (!parte) continue;
-    if (parte.startsWith('**') && parte.length > 4) pai.append(elemento('strong', parte.slice(2, -2)));
-    else if (parte.startsWith('`') && parte.length > 2) pai.append(elemento('code', parte.slice(1, -1)));
-    else pai.append(parte);
+// Texto simples para DOM seguro: parágrafos, listas, citações, blocos de código, negrito, itálico, `código` e link. Nunca innerHTML.
+function inline(pai, texto, aberto = false) { montarPedacos(pai, pedacosInline(texto, { aberto })); }
+function montarPedacos(pai, pedacos) {
+  for (const p of pedacos) {
+    if (p.tipo === 'texto') pai.append(p.texto);
+    else if (p.tipo === 'codigo') pai.append(elemento('code', p.texto));
+    else if (p.tipo === 'link') { const a = elemento('a', p.texto); a.href = p.endereco; a.target = '_blank'; a.rel = 'noopener noreferrer'; pai.append(a); }
+    else { const n = elemento(p.tipo === 'negrito' ? 'strong' : 'em'); montarPedacos(n, p.filhos); pai.append(n); }
   }
 }
 function tabela(alvo, t) {
@@ -691,7 +692,8 @@ function linhaDeFonte(partes) {
   }
   return p;
 }
-function renderTexto(alvo, texto) {
+// `aberto`: resposta ainda chegando (marca sem par não aparece solta).
+function renderTexto(alvo, texto, { aberto = false } = {}) {
   const blocos = texto.split(/```[^\n]*\n?/);
   blocos.forEach((bloco, k) => {
     if (k % 2) { const pre = elemento('pre'); pre.append(elemento('code', bloco.replace(/\n$/, ''))); alvo.append(pre); return; }
@@ -701,11 +703,19 @@ function renderTexto(alvo, texto) {
       const linha = linhas[i];
       const t = lerTabela(linhas, i);
       if (t) { lista = null; tabela(alvo, t); i = t.proximo - 1; continue; }
+      if (/^ {0,3}([-*_])(\s*\1){2,}\s*$/.test(linha)) { lista = null; alvo.append(elemento('hr')); continue; }
+      if (/^ {0,3}>/.test(linha)) {
+        const dentro = [];
+        for (; i < linhas.length && /^ {0,3}>/.test(linhas[i]); i++) dentro.push(linhas[i].replace(/^ {0,3}> ?/, ''));
+        i--; lista = null;
+        const citacao = elemento('blockquote'); renderTexto(citacao, dentro.join('\n'), { aberto }); alvo.append(citacao);
+        continue;
+      }
       const item = linha.match(/^\s*(?:[-*]|(\d+)[.)])\s+(.*)/);
       if (item) {
         const tipo = item[1] ? 'ol' : 'ul';
         if (!lista || lista.localName !== tipo) { lista = elemento(tipo); alvo.append(lista); }
-        const li = elemento('li'); inline(li, item[2]); lista.append(li);
+        const li = elemento('li'); inline(li, item[2], aberto); lista.append(li);
         continue;
       }
       lista = null;
@@ -713,7 +723,7 @@ function renderTexto(alvo, texto) {
       const fonte = partesDaFonte(linha);
       if (fonte) { alvo.append(linhaDeFonte(fonte)); continue; }
       const titulo = linha.match(/^(#{1,4})\s+(.*)/);
-      const n = elemento(titulo ? (titulo[1].length <= 2 ? 'h3' : 'h4') : 'p'); inline(n, titulo ? titulo[2] : linha); alvo.append(n);
+      const n = elemento(titulo ? (titulo[1].length <= 2 ? 'h3' : 'h4') : 'p'); inline(n, titulo ? titulo[2] : linha, aberto); alvo.append(n);
     }
   });
 }
@@ -1402,7 +1412,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
   const desenharVivo = () => {
     // Claude Code escrevendo: o texto cresce com o mesmo desenho da resposta, que entra no lugar dele no fim (concluir).
     // O servidor repete o último parcial a cada leitura: só redesenha quando ele muda.
-    if (escrito !== estado.parcial) { escrito = estado.parcial; parcial.replaceChildren(); renderTexto(parcial, escrito); }
+    if (escrito !== estado.parcial) { escrito = estado.parcial; parcial.replaceChildren(); renderTexto(parcial, escrito, { aberto: true }); }
     if (card) atualizarCartao(card, dados());
     else {
       card = cartaoDoTurno(dados());

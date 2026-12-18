@@ -138,12 +138,19 @@
 .cv-corpo>:last-child{margin-bottom:0}
 .cv-corpo ul,.cv-corpo ol{margin:0 0 1em;padding-left:1.4em}
 .cv-corpo li{margin:.2em 0}
-.cv-corpo strong{color:var(--ink);font-weight:700}
+.cv-corpo strong{color:var(--ink);font-weight:760}
+.cv-corpo em{font-style:italic}
+.cv-corpo a{color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.22em}
+.cv-corpo a:hover{text-decoration-thickness:2px}
+.cv-corpo blockquote{margin:0 0 1em;padding:.1em 0 .1em 1em;border-left:3px solid var(--line-forte);color:var(--muted)}
+.cv-corpo blockquote p{margin:0 0 .4em}
+.cv-corpo blockquote>:last-child{margin-bottom:0}
+.cv-corpo hr{border:0;border-top:1px solid var(--line);margin:1.6em 0}
 .cv-corpo code{overflow-wrap:anywhere;word-break:break-word;font:calc(13*var(--u)) var(--mono);background:var(--raised);padding:.1em .4em;border-radius:calc(6*var(--u))}
 .cv-corpo pre{margin:0 0 .8em;padding:calc(12*var(--u)) calc(14*var(--u));background:var(--poco);border:1px solid var(--line);border-radius:calc(10*var(--u));overflow:auto}
 .cv-corpo pre code{overflow-wrap:normal;word-break:normal;background:none;padding:0;font-size:calc(12.5*var(--u));line-height:1.6}
-.cv-corpo h3{margin:1.4em 0 .5em;font-size:calc(17*var(--u));line-height:1.4;font-weight:700;letter-spacing:-.015em;color:var(--ink)}
-.cv-corpo h4{margin:1.2em 0 .4em;font-size:calc(15*var(--u));font-weight:700;letter-spacing:-.01em;color:var(--ink)}
+.cv-corpo h3{margin:1.5em 0 .5em;font:650 1.24em/1.3 Sora,Manrope,sans-serif;letter-spacing:-.025em;color:var(--ink)}
+.cv-corpo h4{margin:1.3em 0 .4em;font:650 1.06em/1.35 Sora,Manrope,sans-serif;letter-spacing:-.015em;color:var(--ink)}
 .cv-corpo>:first-child{margin-top:0}
 .cv-tabela{margin:0 0 1.1em;max-width:100%;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;border:1px solid var(--line);border-radius:calc(10*var(--u))}
 .cv-tabela.mais-dir{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - calc(36*var(--u))),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - calc(36*var(--u))),transparent)}

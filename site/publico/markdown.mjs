@@ -63,6 +63,24 @@ export function partesDaFonte(linha) {
   });
   return partes;
 }
+// Texto de uma linha em pedaços: texto, negrito/itálico (com filhos), código e link (só http/https; o resto fica texto cru).
+// `aberto` (resposta ainda chegando): marca sem par vai até o fim e marca solta no fim some, para não piscar `**` na tela.
+const FECHADO = /`([^`]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*(\S(?:[\s\S]*?\S)?)\*\*(?!\*)|\*([^\s*](?:[^*]*[^\s*])?)\*/.source;
+const ABERTO = /`([^`]+)$|\*\*(\S[\s\S]*)$|\*([^\s*][^*]*)$/.source;
+export function pedacosInline(texto, { aberto = false } = {}) {
+  const t = aberto ? String(texto).replace(/[*`]+$/, '') : String(texto), saida = [];
+  const solto = s => { if (!s) return; const u = saida.at(-1); if (u?.tipo === 'texto') u.texto += s; else saida.push({ tipo: 'texto', texto: s }); };
+  let pos = 0;
+  for (const m of t.matchAll(new RegExp(aberto ? `${FECHADO}|${ABERTO}` : FECHADO, 'g'))) {
+    solto(t.slice(pos, m.index)); pos = m.index + m[0].length;
+    const [, cod, rotulo, endereco, neg, ita, codA, negA, itaA] = m;
+    if (cod ?? codA) saida.push({ tipo: 'codigo', texto: cod ?? codA });
+    else if (rotulo) { if (/^https?:\/\//i.test(endereco)) saida.push({ tipo: 'link', texto: rotulo, endereco }); else solto(m[0]); }
+    else saida.push({ tipo: (neg ?? negA) ? 'negrito' : 'italico', filhos: pedacosInline(neg ?? negA ?? ita ?? itaA, { aberto: Boolean(negA ?? itaA) }) });
+  }
+  solto(t.slice(pos));
+  return saida;
+}
 // Só o que está em /privado/<pessoa>/arquivos/<nome> vira rota do painel (o nome é o último trecho).
 // No Windows o caminho vem com barra invertida.
 export function nomeNoPainel(caminho) {

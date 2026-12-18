@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { celulas, ehNumero, lerTabela, extrairMedia, nomeNoPainel, partesDaFonte } from './markdown.mjs';
+import { celulas, ehNumero, lerTabela, extrairMedia, nomeNoPainel, partesDaFonte, pedacosInline } from './markdown.mjs';
 
 test('partesDaFonte: caminho .md vira link, tool fica texto', () => {
   assert.deepEqual(partesDaFonte('Fonte: Spaces/acme/MEMORY.md · github (repos.lista)'), [
@@ -71,4 +71,44 @@ test('nomeNoPainel aceita a subpasta prints/ e nada além dela', async () => {
  assert.equal(nomeNoPainel(String.raw`C:\x\privado\gustavo\arquivos\prints\print-1.png`), 'prints/print-1.png');
  assert.equal(nomeNoPainel('/x/privado/gustavo/arquivos/outra/print-1.png'), null);
  assert.equal(nomeNoPainel('/x/privado/gustavo/arquivos/prints/../a.png'), null);
+});
+
+test('pedacosInline: negrito, itálico, código e texto, com aninhamento', () => {
+  assert.deepEqual(pedacosInline('a **forte *e leve*** e *só leve* com `x*y*`'), [
+    { tipo: 'texto', texto: 'a ' },
+    { tipo: 'negrito', filhos: [{ tipo: 'texto', texto: 'forte ' }, { tipo: 'italico', filhos: [{ tipo: 'texto', texto: 'e leve' }] }] },
+    { tipo: 'texto', texto: ' e ' },
+    { tipo: 'italico', filhos: [{ tipo: 'texto', texto: 'só leve' }] },
+    { tipo: 'texto', texto: ' com ' },
+    { tipo: 'codigo', texto: 'x*y*' },
+  ]);
+});
+
+test('pedacosInline: asterisco solto e snake_case ficam texto', () => {
+  assert.deepEqual(pedacosInline('2 * 3 = 6 e repos_lista_x'), [{ tipo: 'texto', texto: '2 * 3 = 6 e repos_lista_x' }]);
+  assert.deepEqual(pedacosInline(''), []);
+});
+
+test('pedacosInline: link só para http e https', () => {
+  assert.deepEqual(pedacosInline('veja [o site](https://example.com/a?b=1).'), [
+    { tipo: 'texto', texto: 'veja ' }, { tipo: 'link', texto: 'o site', endereco: 'https://example.com/a?b=1' }, { tipo: 'texto', texto: '.' },
+  ]);
+  assert.deepEqual(pedacosInline('[x](HTTP://a.b)'), [{ tipo: 'link', texto: 'x', endereco: 'HTTP://a.b' }]);
+  for (const ruim of ['[x](javascript:alert(1))', '[x](data:text/html,oi)', '[x](docs/a.md)', '[x](//a.b)', '[x](vbscript:y)']) {
+    const p = pedacosInline(ruim);
+    assert.ok(p.every(q => q.tipo === 'texto'), ruim);
+    assert.equal(p.map(q => q.texto).join(''), ruim);
+  }
+});
+
+test('pedacosInline aberto: marca que ainda não fechou não aparece solta', () => {
+  assert.deepEqual(pedacosInline('isto é **impor', { aberto: true }), [
+    { tipo: 'texto', texto: 'isto é ' }, { tipo: 'negrito', filhos: [{ tipo: 'texto', texto: 'impor' }] },
+  ]);
+  assert.deepEqual(pedacosInline('rode `npm', { aberto: true }), [{ tipo: 'texto', texto: 'rode ' }, { tipo: 'codigo', texto: 'npm' }]);
+  assert.deepEqual(pedacosInline('a *b', { aberto: true }), [{ tipo: 'texto', texto: 'a ' }, { tipo: 'italico', filhos: [{ tipo: 'texto', texto: 'b' }] }]);
+  assert.deepEqual(pedacosInline('fim **', { aberto: true }), [{ tipo: 'texto', texto: 'fim ' }]);
+  assert.deepEqual(pedacosInline('veja [o site](https://exa', { aberto: true }), [{ tipo: 'texto', texto: 'veja [o site](https://exa' }]);
+  // sem aberto, nada muda
+  assert.deepEqual(pedacosInline('isto é **impor'), [{ tipo: 'texto', texto: 'isto é **impor' }]);
 });
