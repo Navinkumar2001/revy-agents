@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ALIASES_ANTIGOS, ESCRITA, ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, aliasAntigo, definirBrain, ehOBrain, escolhaDoCard, esforcoDaEtapa, modeloDaEtapa, modelosDaEsteira, nomeDoModeloDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido, slugDoRemote, validarEsteira } from "./config.mjs";
+import { ALIASES_ANTIGOS, ESCRITA, ESTEIRA_PADRAO, ETAPAS, MSG_REPO_RECUSADO, TICKETS_JUNTOS, aliasAntigo, definirBrain, ehOBrain, escolhaDoCard, esforcoDaEtapa, modeloDaEtapa, modelosDaEsteira, nomeDoModeloDoCard, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido, slugDoRemote, validarEsteira } from "./config.mjs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,6 +25,13 @@ test("freios fora de faixa dão 400; processos vai até 4", () => {
   assert.throws(() => validarEsteira({ freios: { processos: 5 } }), status400());
   assert.throws(() => validarEsteira({ freios: { voltas: 1.5 } }), status400());
   assert.equal(validarEsteira({ freios: { voltas: 20, processos: 4 } }).freios.processos, 4);
+});
+test("ticketsJuntos: de 1 a 6, só quando gravado; o padrão é 2 e não entra no bloco salvo", () => {
+  assert.equal(TICKETS_JUNTOS, 2);
+  assert.equal(validarEsteira({ freios: { ticketsJuntos: 4 } }).freios.ticketsJuntos, 4);
+  assert.equal("ticketsJuntos" in validarEsteira({}).freios, false);
+  assert.throws(() => validarEsteira({ freios: { ticketsJuntos: 0 } }), status400());
+  assert.throws(() => validarEsteira({ freios: { ticketsJuntos: 7 } }), status400());
 });
 test("o padrão liga qa, review e design", () => {
   const e = validarEsteira({});
