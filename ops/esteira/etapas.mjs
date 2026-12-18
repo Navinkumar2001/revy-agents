@@ -154,7 +154,12 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       "Não mexa no repo do card: o design.html fica só na pasta do card.",
       `Se o dono pedir algo que muda o que será feito (escopo, comportamento, critério), atualize você mesmo ${spec} nesta sessão: só as seções afetadas, sem reescrever o resto, e diga a ele o que mudou no plano. Se o pedido é só visual, mude só a tela.`,
       CONTE_O_QUE_FAZ,
-      ...(extras.designAnterior ? [`A versão anterior da tela está em \`${extras.designAnterior}\`: parta dela e grave a nova em design.html.`] : []),
+      // Rodada de ajuste: refazer a página inteira levava de 6 a 26 min por mensagem do dono; editar a anterior, poucos.
+      ...(extras.designAnterior ? [
+        `A versão anterior da tela está em \`${extras.designAnterior}\`: copie esse arquivo para design.html e edite a cópia. ` +
+          "Nesta rodada mude só o que o dono apontou; o resto fica igual, byte a byte, sempre que der. " +
+          "Não gere a página de novo nem refaça os estados que não mudaram, e não tire print de todos os estados: confira só as partes que mudaram.",
+      ] : []),
     ].join("\n");
   }
   if (etapa === "dev") {

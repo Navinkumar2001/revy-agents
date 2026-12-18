@@ -133,6 +133,8 @@ test("pedidoDaEtapa design abre com /frontend-design e pede design.html na pasta
   assert.ok(!t.includes("versão anterior"));
   const volta = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "design", pasta: "/p/2", mensagens: [], designAnterior: join("/p/2", "design-volta-0.html") });
   assert.ok(volta.includes(`A versão anterior da tela está em \`${join("/p/2", "design-volta-0.html")}\``));
+  for (const trecho of ["copie esse arquivo para design.html e edite a cópia", "mude só o que o dono apontou", "o resto fica igual, byte a byte", "Não gere a página de novo", "confira só as partes que mudaram"]) assert.ok(volta.includes(trecho), trecho);
+  assert.ok(!t.includes("byte a byte"), "a primeira rodada segue como era");
 });
 test("Design: a mensagem do dono que muda o que será feito atualiza só a parte do spec.md que ela toca; a só visual mexe só na tela", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "design", pasta: "/p/2", mensagens: [] });
