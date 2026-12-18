@@ -887,11 +887,14 @@ export function criarEsteira({
     return { ...antes, arquivo };
   }
 
-  // Reaberturas por etapa incompleta desde o último começo novo (não retomado) desta etapa.
+  // Reaberturas por etapa incompleta desde o último começo novo (não retomado) desta etapa. No Dev, a volta que retoma a sessão
+  // depois de uma checagem ou de um ticket da mesma área também começa a conta do zero.
   async function jaReabriu(numero, etapa) {
     const lidos = await eventos(banco, numero);
     let desde = -1;
-    lidos.forEach((e, i) => { if (e.tipo === "etapa" && e.dados?.etapa === etapa && e.dados?.nova) desde = i; });
+    lidos.forEach((e, i) => {
+      if ((e.tipo === "etapa" && e.dados?.etapa === etapa && e.dados?.nova) || (etapa === "dev" && (e.tipo === "checagem" || e.tipo === "subcard"))) desde = i;
+    });
     return lidos.slice(desde + 1).filter((e) => e.tipo === "incompleta" && e.dados?.etapa === etapa).length > 1;
   }
 
