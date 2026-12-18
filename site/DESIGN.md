@@ -158,6 +158,8 @@ Listas com separadores finos, descrição secundária e etiqueta de estado. Clic
 
 A página Conversa tem o histórico à esquerda em painel próprio (232px): título da primeira mensagem, hora e contagem, conversa ativa destacada, apagar por item e limpar o resto. Até (760px) o histórico vira faixa acima do chat. Enquanto o agente responde, uma bolha com três pontos claros em cascata ocupa o lugar da resposta; movimento reduzido mostra os pontos parados. Propostas pendentes abrem num popover de vidro a partir do botão no cabeçalho do chat, com a contagem na cor de atenção.
 
+Tamanho do texto: tudo do chat (mensagens, passos, caixa de escrever, botões, coluna) é medido sobre `--fs` (`--u` em `conversa.css`), em passos de 15 a 22px, padrão 17. O controle `A− | 100% | A+` fica na ponta direita do topo do chat, no lugar do antigo gasto do mês: o do meio volta ao padrão, os extremos se desligam nos limites e a troca é anunciada ao leitor de tela. A escolha fica no navegador (`revy-tamanho`) e o `tema.js` a aplica no `<head>`, antes da primeira pintura.
+
 Na conversa de um card da esteira, o nível (Rápida, Normal, Cuidadosa) é um botão só, "Normal" com seta, no lado direito da peça Passos (ver Passos); sem poder trocar, uma linha de texto dentro da lista. Ele abre as três opções logo abaixo da linha da faixa, fecha a lista de passos e é fechado por ela; a repintura de 3s mantém os nós, o foco e a lista aberta. A linha "Levou 24 min de trabalho e 3,1 milhões de tokens." de um card pronto ou concluído tem a discrição das linhas de andamento.
 
 ### Passos

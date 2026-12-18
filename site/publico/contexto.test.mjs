@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { avisoDeTroca, barraDeContexto, medidor, mil, nivelDoContexto, ultimoUso, usd, usoValido } from './contexto.mjs';
+import { avisoDeTroca, barraDeContexto, mil, nivelDoContexto, ultimoUso, usd, usoValido } from './contexto.mjs';
 
 const resp = (custo, uso) => ({ role: 'assistant', texto: 'ok', ...(custo !== undefined && { custo }), ...(uso && { uso }) });
 
@@ -58,14 +58,6 @@ test('barra sem uso: só o custo; sem custo nem uso, nada', () => {
   // Sem janela, o contexto vai sem o "de".
   assert.equal(barraDeContexto([resp(undefined, { contexto: 5000, janela: null, cache: null })]).texto, 'Contexto 5 mil');
   assert.deepEqual(barraDeContexto([resp(undefined, { contexto: 5000, janela: null, cache: null })]).partes, [{ tipo: 'contexto', valor: '5 mil', resto: 'de contexto' }]);
-});
-
-test('medidor do gasto: a mesma régua do contexto, cheio no teto', () => {
-  assert.deepEqual(medidor(0.25, 15.5), { fracao: 0.25 / 15.5, nivel: 'ok' });
-  assert.deepEqual(medidor(60, 100), { fracao: 0.6, nivel: 'alerta' });
-  assert.deepEqual(medidor(140, 100), { fracao: 1, nivel: 'critico' });
-  assert.equal(medidor(1, 0), null);
-  assert.equal(medidor(undefined, 10), null);
 });
 
 test('aviso de troca: tokens do último turno pelo preço de entrada do modelo novo', () => {

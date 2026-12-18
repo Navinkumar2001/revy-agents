@@ -22,13 +22,8 @@ export function usoValido(m) {
 
 export const ultimoUso = msgs => msgs.findLast(m => m.role === 'assistant' && m.uso)?.uso ?? null;
 
-// Fração de um teto e a cor da barra: a mesma régua para o contexto e para o gasto do mês.
-export const nivelDaFracao = f => f >= CRITICO ? 'critico' : f >= ALERTA ? 'alerta' : 'ok';
-export function medidor(valor, teto) {
-  if (!Number.isFinite(valor) || !Number.isFinite(teto) || teto <= 0) return null;
-  const fracao = Math.max(0, valor / teto);
-  return { fracao: Math.min(1, fracao), nivel: nivelDaFracao(fracao) };
-}
+// Cor da barra de contexto pela fração da janela.
+const nivelDaFracao = f => f >= CRITICO ? 'critico' : f >= ALERTA ? 'alerta' : 'ok';
 
 export function nivelDoContexto(uso) {
   if (!uso?.janela) return null;
