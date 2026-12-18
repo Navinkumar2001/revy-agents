@@ -109,6 +109,9 @@ const listaAgentes = document.getElementById('sb-lista');
 const SO_REVY = [{ id: 'revy', nome: 'Revy', personagem: 'revy' }];
 const lidos = { agentes: null, esperando: {}, trabalhando: new Set() };
 let aberta = null, caraDosAgentes = '';
+// Clicar no agente aberto recolhe ou mostra as conversas dele; a escolha vale para os outros agentes e fica guardada.
+const CHAVE_RECOLHIDA = 'sb-convs-recolhida';
+let recolhida = (() => { try { return localStorage.getItem(CHAVE_RECOLHIDA) === '1'; } catch { return false; } })();
 function agenteNaBarra({ agente: a, sinal }) {
   const li = document.createElement('li'), link = document.createElement('a'), av = document.createElement('span'), img = document.createElement('img');
   const p = PERSONAGENS.includes(a.personagem) ? a.personagem : 'revy', nome = String(a.nome ?? a.id);
@@ -131,12 +134,16 @@ function agenteNaBarra({ agente: a, sinal }) {
 function encaixarConversas() {
   if (!aberta) return;
   const li = [...listaAgentes.children].find((x) => x.dataset.id === aberta.agente);
-  for (const a of listaAgentes.querySelectorAll('.sb-ag-link[aria-current]')) a.removeAttribute('aria-current');
+  for (const a of listaAgentes.querySelectorAll('.sb-ag-link[aria-current]')) { a.removeAttribute('aria-current'); a.removeAttribute('aria-expanded'); a.removeAttribute('aria-controls'); }
   if (!li) return;
-  li.querySelector('.sb-ag-link')?.setAttribute('aria-current', 'true');
+  const link = li.querySelector('.sb-ag-link');
+  link?.setAttribute('aria-current', 'true');
+  link?.setAttribute('aria-expanded', String(!recolhida));
+  if (aberta.caixa.id) link?.setAttribute('aria-controls', aberta.caixa.id);
+  aberta.caixa.hidden = recolhida;
   if (aberta.caixa.parentElement === li) return;
   const foco = aberta.caixa.contains(document.activeElement) ? document.activeElement : null;
-  li.append(aberta.caixa); aberta.caixa.hidden = false;
+  li.append(aberta.caixa);
   foco?.focus({ preventScroll: true });
 }
 function pintarAgentes() {
@@ -163,11 +170,14 @@ function pintarAgentes() {
 }
 export function mostrarConversas({ agente, caixa, trabalhando = false }) { aberta = { agente, caixa, trabalhando }; pintarAgentes(); }
 export function fecharBarra() { gaveta(false, { foco: false }); }
-// O agente aberto não recarrega a página: a barra fecha (celular) e o foco vai para o campo de escrever.
+// O agente aberto não recarrega a página: o clique recolhe ou mostra as conversas dele.
 listaAgentes?.addEventListener('click', (e) => {
   const link = e.target.closest('.sb-ag-link');
   if (!link || !aberta || link.closest('.sb-ag')?.dataset.id !== aberta.agente || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  e.preventDefault(); fecharBarra(); document.getElementById('pedido')?.focus();
+  e.preventDefault();
+  recolhida = !recolhida;
+  try { localStorage.setItem(CHAVE_RECOLHIDA, recolhida ? '1' : '0'); } catch { /* modo privado: vale só nesta página */ }
+  encaixarConversas();
 });
 const lerJson = (url) => fetch(url, { cache: 'no-store' }).then(async (r) => ({ status: r.status, corpo: r.ok ? await r.json() : null })).catch(() => ({ status: 0, corpo: null }));
 async function lerAgentes() {

@@ -63,6 +63,9 @@
 .sb-ag-link:hover{background:var(--hover)}
 .sb-ag-link[aria-current=true]{background:var(--bg);box-shadow:0 0 0 1px var(--line);font-weight:650}
 .sb-ag-nome{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* O agente aberto leva a seta das conversas dele: para baixo, abertas; para o lado, recolhidas. */
+.sb-ag-link[aria-expanded]::after{content:"";flex:none;width:.4em;height:.4em;margin:0 .4em 0 .15em;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:translateY(-.12em) rotate(45deg);transition:transform .2s}
+.sb-ag-link[aria-expanded=false]::after{transform:rotate(-45deg)}
 /* O rosto: o círculo na cor do personagem, como na Equipe (as mesmas cores do sino). */
 .sb-av{flex:none;display:block;width:1.8em;height:1.8em;border-radius:50%;overflow:hidden;background:color-mix(in srgb,var(--c,#2B2B2B) 17%,var(--surface))}
 :root:not([data-theme=light]) .sb-av{background:color-mix(in srgb,var(--c,#2B2B2B) 58%,var(--surface))}
@@ -75,7 +78,7 @@
 .sb-sinal[data-sinal=trabalhando]{width:.55em;height:.55em;margin-right:.3em;border-radius:50%;background:var(--error);animation:sb-onda 1.6s ease-out infinite}
 .sb-sinal[data-sinal=espera]{min-width:1.6em;height:1.6em;padding:0 .45em;border-radius:99px;background:var(--amber);color:var(--bg);font-size:.78em;font-weight:700;font-variant-numeric:tabular-nums}
 @keyframes sb-onda{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--error) 55%,transparent)}80%,100%{box-shadow:0 0 0 .5em transparent}}
-@media (prefers-reduced-motion:reduce){.sb-sinal{animation:none}}
+@media (prefers-reduced-motion:reduce){.sb-sinal{animation:none}.sb-ag-link[aria-expanded]::after{transition:none}}
 /* Pé: os limites das assinaturas (limites-cartao.mjs, os mesmos itens, lado a lado) e a pessoa, que abre o menu de hoje. */
 .sb-pe{display:grid;gap:.4em;padding-top:.55em;border-top:1px solid var(--line)}
 .sb .sb-eu{display:flex;align-items:center;gap:.65em;width:100%;min-height:3em;padding:.35em .5em;border-radius:.65em;transition:background .2s}

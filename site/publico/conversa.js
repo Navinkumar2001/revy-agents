@@ -342,12 +342,23 @@ function pintarCanal() {
   selo.innerHTML = SVG_CANAL[canalAtual];
 }
 // A lista mora na barra lateral, embaixo do agente aberto (trilho.js), agrupada por dia (barra-lista.mjs).
+// Histórico grande fica nas VISIVEIS mais novas (mais a aberta e as respondendo); "Ver mais" mostra tudo e a escolha fica guardada.
+const VISIVEIS = 8, CHAVE_TUDO = 'sb-hist-tudo';
+let histTudo = (() => { try { return localStorage.getItem(CHAVE_TUDO) === '1'; } catch { return false; } })();
 function renderHist() {
   const lista = $('historico');
   lista.replaceChildren();
-  $('hist-limpar').hidden = !hist.itens.some(e => e.id !== conversa);
   $('hist-conta').textContent = hist.itens.length ? String(hist.itens.length) : '';
-  for (const { dia, itens } of conversasPorDia(hist.itens)) {
+  const grupos = conversasPorDia(hist.itens);
+  const ordem = grupos.flatMap(g => g.itens.map(x => x.conversa.id));
+  const fica = new Set(histTudo ? ordem : ordem.filter((id, i) => i < VISIVEIS || id === conversa || emCurso.has(id)));
+  const escondidas = ordem.length - fica.size, mais = $('hist-mais');
+  mais.hidden = ordem.length <= VISIVEIS;
+  mais.textContent = histTudo ? 'Ver menos' : `Ver mais (${escondidas})`;
+  mais.setAttribute('aria-expanded', String(histTudo));
+  for (const { dia, itens: todos } of grupos) {
+    const itens = todos.filter(x => fica.has(x.conversa.id));
+    if (!itens.length) continue;
     lista.append(elemento('li', dia, 'sb-dia'));
     for (const { conversa: e, hora } of itens) {
       const li = elemento('li', undefined, `hist-item${e.id === conversa ? ' atual' : ''}${emCurso.has(e.id) ? ' respondendo' : prontas.has(e.id) ? ' pronta' : ''}`);
@@ -2931,15 +2942,6 @@ function apagarConversa(id) {
   gravarHist(); renderHist();
   apagarComDesfazer('Conversa apagada', [id], antes, pos);
 }
-// Apagar histórico: todas menos a aberta e as que estão respondendo.
-function limparHistorico() {
-  const fica = e => e.id === conversa || emCurso.has(e.id);
-  const antes = hist.itens.slice(), ids = antes.filter(e => !fica(e)).map(e => e.id);
-  if (!ids.length) return;
-  hist.itens = hist.itens.filter(fica);
-  gravarHist(); renderHist();
-  apagarComDesfazer('Histórico apagado', ids, antes);
-}
 // De volta à aba: outro aparelho pode ter gravado depois. Recarrega a lista e, se a conversa aberta mudou lá, redesenha.
 async function recarregar() {
   // Com pergunta em andamento o banco ainda não tem a pergunta: trocar a lista agora a apagaria da tela.
@@ -3035,7 +3037,11 @@ $('escolher-esforco').addEventListener('change', e => {
   if (comEsteira()) { escolhaDoPedido = { ...escolhaDoPedido, esforco: e.target.value }; pintarModeloDaEsteira(); return; }
   esforcoAtual = e.target.value; persistir({ escolha: true });
 });
-$('hist-limpar').addEventListener('click', limparHistorico);
+$('hist-mais').addEventListener('click', () => {
+  histTudo = !histTudo;
+  try { localStorage.setItem(CHAVE_TUDO, histTudo ? '1' : '0'); } catch { /* modo privado: vale só nesta página */ }
+  renderHist();
+});
 $('gravar').addEventListener('click', gravar);
 // Solta do fim só quando a pessoa sobe. O evento de scroll chega um quadro depois: se nesse meio um cartão cresceu no fim,
 // a posição parece longe do fim sem ninguém ter subido; e a rolagem animada passa por posições longe do fim a caminho dele.
