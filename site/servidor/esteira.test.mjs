@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { readFileSync, existsSync, statSync, utimesSync } from 'node:fs';
-import { tiqueSeLigado } from './esteira.mjs';
+import { tiqueSeLigado, ROTAS_POST_ESTEIRA } from './esteira.mjs';
 import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
 import { criarConversas } from '../../ops/empresa/conversas.mjs';
@@ -811,4 +811,32 @@ test('esperando: card em conferir entra na lista e esperandoVoce vale', async (t
   assert.deepEqual(cards.map((c) => [c.numero, c.esperandoVoce]), [[7, true]]);
   const { itens } = await (await fetch(url + '/api/esteira/esperando', { headers: dono })).json();
   assert.deepEqual(itens.map((i) => [i.numero, i.tipo]), [[7, 'conferir']]);
+});
+
+// O botão Conferido chamava uma rota que tinha o case mas não estava na lista: o servidor respondia 404 antes de chegar nela.
+test('toda rota POST que o switch atende está na lista; Conferido chega na esteira', async (t) => {
+  const fonte = readFileSync(new URL('./esteira.mjs', import.meta.url), 'utf8');
+  const doSwitch = [...fonte.matchAll(/case "(\/api\/esteira\/[a-z-]+)":/g)].map((m) => m[1]);
+  assert.ok(doSwitch.includes('/api/esteira/conferido'));
+  assert.deepEqual(doSwitch.filter((r) => !ROTAS_POST_ESTEIRA.includes(r)), []);
+  const raiz = await fixture(t);
+  const chamadas = [];
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa(chamadas) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  const r = await post(url, '/api/esteira/conferido', dono, csrf, { numero: 6 });
+  assert.equal(r.status, 200);
+  assert.deepEqual(chamadas.filter(([nome]) => nome === 'conferido'), [['conferido', 6]]);
+});
+
+test('card esperando conferir: todas as etapas feitas, mesmo com a etapa em dev depois de responder uma mensagem', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const linha = { numero: 6, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'conferir', etapa: 'dev', volta: 3, conversa: UUID, atualizado: '2026-12-18T22:17:54Z', sem_progresso: 0, falhas: {} };
+  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? [] : [linha] }) };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const r = await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
+  const estados = r.etapas.filter((e) => e.estado !== 'pulada').map((e) => e.estado);
+  assert.ok(estados.length > 3);
+  assert.deepEqual([...new Set(estados)], ['feita']);
 });
