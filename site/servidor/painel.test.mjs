@@ -178,11 +178,11 @@ test('rotinas da mesma pessoa no anel ficam longe o bastante para o rótulo de u
  // Muitas rotinas não dão a volta no anel e invadem as de outra pessoa.
  for(const irmaos of [6,10,20])assert.ok(passoDasRotinas(irmaos)*(irmaos-1)<=Math.PI,`${irmaos} rotinas`);
 });
-test('o trilho é um só: o servidor encaixa nas quatro páginas e acende o item da página',async t=>{
+test('a barra lateral é uma só: o servidor encaixa nas quatro páginas e acende o item da página',async t=>{
  const {raiz}=await fixture(t); const {url,sessao}=await subir(t,raiz,'uma-senha'); const headers=await sessao();
  for(const [caminho,ativo] of [['/mapa','mapa'],['/conversa',null],['/skill?skill=anotar','skills'],['/projetos','projetos']]) {
   const html=await (await fetch(url+caminho,{headers})).text();
-  assert.ok(!html.includes('<!--trilho-->'),caminho);assert.ok(html.includes('id="notif-botao"')&&html.includes('/notificacoes.js'),caminho);assert.equal(html.split('class="trilho').length,2,caminho);
+  assert.ok(!html.includes('<!--trilho-->'),caminho);assert.ok(html.includes('id="notif-botao"')&&html.includes('/notificacoes.js'),caminho);assert.equal(html.split('<aside class="sb"').length,2,caminho);
   // A Conversa abre pelo cartão do agente e não tem item no menu: nenhum item aceso.
   assert.equal(html.split('aria-current="page"').length,ativo?2:1,caminho);if(ativo)assert.ok(html.includes(`data-s="${ativo}" aria-current="page"`),caminho);
  }

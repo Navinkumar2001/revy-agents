@@ -1,6 +1,6 @@
 /* A tela da VPS: o canvas do noVNC ocupa a área de conteúdo. Até conectar, o carregamento fica por cima
    e o canvas fica invisível (mas com tamanho, para o noVNC medir a escala certa de primeira). */
-.vps{position:fixed;inset:12px 12px 12px 100px;display:flex;flex-direction:column;padding:0;overflow:hidden}
+.vps{position:fixed;inset:12px 12px 12px calc(var(--sb-ocupa) + 12px);display:flex;flex-direction:column;padding:0;overflow:hidden}
 .vps-tela{flex:1;width:100%;overflow:hidden;opacity:0;transition:opacity .35s var(--mola)}
 .vps.pronta .vps-tela{opacity:1;background:#000}
 .vps.caiu .vps-tela{visibility:hidden}

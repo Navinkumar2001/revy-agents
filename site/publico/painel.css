@@ -5,7 +5,7 @@ canvas.pan{cursor:grabbing}canvas.alvo{cursor:pointer}
 button,input{font:inherit;color:inherit}a{color:inherit}
 .so-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 /* barra do mapa */
-.barra{position:fixed;top:12px;left:100px;right:68px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;pointer-events:none}
+.barra{position:fixed;top:12px;left:calc(var(--sb-ocupa) + 12px);right:68px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;pointer-events:none}
 .barra>*{pointer-events:auto}
 .seg{display:flex;border-radius:8px;overflow:hidden}
 .seg button{border:0;background:none;padding:9px 13px;font:600 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);cursor:pointer;transition:color .2s,background .25s}
@@ -31,7 +31,7 @@ button,input{font:inherit;color:inherit}a{color:inherit}
 .abas a[hidden]{display:none}
 .abas .sinal{position:static;flex:none}
 /* Organização do mapa e contagem: canto de baixo, somem quando a ficha do nó abre ali. */
-.canto{position:fixed;left:100px;bottom:12px;display:flex;align-items:center;gap:14px;transition:opacity .3s}
+.canto{position:fixed;left:calc(var(--sb-ocupa) + 12px);bottom:12px;display:flex;align-items:center;gap:14px;transition:opacity .3s}
 .ficha.on~.canto{opacity:0;pointer-events:none}
 
 /* painel lateral e ficha do nó */
@@ -75,7 +75,7 @@ button,input{font:inherit;color:inherit}a{color:inherit}
 .acao:hover{background:var(--hover)}
 .acao.pri{background:var(--acao);border-color:var(--acao);color:var(--on-accent)}
 .txt .acao{margin-top:8px}
-.ficha{position:fixed;left:100px;bottom:12px;width:min(330px,calc(100vw - 24px));max-height:calc(100vh - 88px);overflow:auto;border-radius:14px;padding:16px;opacity:0;visibility:hidden;transform:translateY(14px);transition:opacity .28s,transform .4s var(--mola),visibility 0s .4s}
+.ficha{position:fixed;left:calc(var(--sb-ocupa) + 12px);bottom:12px;width:min(330px,calc(100vw - 24px));max-height:calc(100vh - 88px);overflow:auto;border-radius:14px;padding:16px;opacity:0;visibility:hidden;transform:translateY(14px);transition:opacity .28s,transform .4s var(--mola),visibility 0s .4s}
 .ficha.on{opacity:1;visibility:visible;transform:none;transition:opacity .28s,transform .4s var(--mola)}
 .ficha h3{margin:4px 0 0;font-size:17px;font-weight:650;letter-spacing:-.025em;display:flex;gap:10px;align-items:center}
 .ficha p{margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.7}
@@ -93,8 +93,8 @@ dt{color:var(--muted)}dd{margin:0;text-align:right}
 
 @media(max-width:760px){
   .barra{left:58px;right:58px;top:8px}.abas{flex:1;min-width:0;padding:3px}.abas a{padding:8px 11px}.busca,#atualizar,.vao,.lido,.so-desktop,.canto{display:none}
-  .painel{top:auto;left:8px;right:8px;bottom:76px;width:auto;height:58vh;transform:translateY(18px)}
-  .ficha{left:8px;bottom:76px;max-height:60vh}
+  .painel{top:auto;left:8px;right:8px;bottom:12px;width:auto;height:58vh;transform:translateY(18px)}
+  .ficha{left:8px;bottom:12px;max-height:60vh}
 }
 .nova{margin:12px 0 6px}
 .fonte-form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
@@ -268,7 +268,7 @@ html[data-secao] .painel{opacity:1;visibility:visible;transform:none;transition:
 
 /* Telas largas em página (Equipe, Conexões): fundo, título, duas colunas e avatar do agente. Valores do mockup agentes-fiel. */
 html:has(body.casa),body.casa{height:auto;overflow:auto}
-.casa{margin:0;box-sizing:border-box;min-height:100dvh;padding:32px 40px 64px 124px;font-family:Manrope,system-ui,sans-serif;font-size:15px;color:var(--ink);background:var(--bg) url(/fundo.svg);background-attachment:fixed}
+.casa{margin:0;box-sizing:border-box;min-height:100dvh;padding:32px 40px 64px calc(var(--sb-ocupa) + 40px);font-family:Manrope,system-ui,sans-serif;font-size:15px;color:var(--ink);background:var(--bg) url(/fundo.svg);background-attachment:fixed}
 .casa::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(960px 720px at 56% 44%,color-mix(in srgb,var(--text) 9%,transparent),transparent 70%)}
 .casa *{box-sizing:border-box}
 .casa [hidden]{display:none!important}
@@ -291,4 +291,4 @@ html:has(body.casa),body.casa{height:auto;overflow:auto}
 .ag-av img{width:100%;height:100%;object-fit:cover;display:block}
 .ag-av.redondo{border-radius:50%}
 :root:not([data-theme=light]) .ag-av.redondo{background:color-mix(in srgb,var(--text) 18%,var(--surface))}
-@media(max-width:700px){.casa{padding:64px 12px 110px}}
+@media(max-width:700px){.casa{padding:64px 12px 40px}}

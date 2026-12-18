@@ -9,6 +9,10 @@
   let salvo = null;
   try { salvo = localStorage.getItem('revy-tema'); } catch { /* sem localStorage: claro */ }
   aplicar(salvo === 'dark' ? 'dark' : 'light');
+  // Barra lateral recolhida: classe sb-fechada no <html>, aqui para a página já abrir sem ela. Quem troca é o trilho.js.
+  let fechada = false;
+  try { fechada = localStorage.getItem('revy-barra') === 'fechada'; } catch { /* sem localStorage: aberta */ }
+  raiz.classList.toggle('sb-fechada', fechada);
 
   const PASSOS = [15, 16, 17, 18, 20, 22], PADRAO = 17;
   let tamanho = PADRAO;

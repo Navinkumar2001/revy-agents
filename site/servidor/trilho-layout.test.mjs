@@ -1,4 +1,4 @@
-// Trilho de três lugares e o menu grande do avatar, no servidor de verdade (dono e colaborador).
+// Barra lateral (seções, recolher, gaveta no celular) e o menu grande da pessoa, no servidor de verdade (dono e colaborador).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -34,7 +34,7 @@ async function subir(t, dono, viewport = { width: 1280, height: 900 }) {
   return p;
 }
 
-test('dono: trilho com três lugares e menu em grupos', { skip: !CHROME, timeout: 60000 }, async t => {
+test('dono: barra com três seções e menu em grupos', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, true);
   assert.deepEqual(await p.locator('#trilho a').evaluateAll(a => a.map(x => x.dataset.s)), ['equipe', 'conexoes', 'mapa']);
   await p.click('#eu-botao');
@@ -54,14 +54,49 @@ test('colaborador: sem Tela no HTML', { skip: !CHROME, timeout: 60000 }, async t
   assert.equal(await p.locator('#eu-menu .eu-grupo').count(), 3);
 });
 
-test('celular 390x844: o trilho vira barra no pé da tela, com os três lugares lado a lado', { skip: !CHROME, timeout: 60000 }, async t => {
+test('PC: a barra encosta na borda esquerda de cima a baixo, sem passar de 232 px, e o conteúdo abre espaço só para ela', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, true, { width: 1440, height: 900 });
+  const barra = await p.locator('#sb').boundingBox();
+  assert.deepEqual([barra.x, barra.y, barra.height], [0, 0, 900]);
+  assert.ok(barra.width <= 232, `barra fina (${barra.width} px)`);
+  assert.equal(await p.locator('.trilho, .eu').count(), 0, 'sem trilho flutuante nem avatar solto');
+  const titulo = await p.locator('h1').first().boundingBox();
+  assert.ok(titulo.x >= barra.width, `o conteúdo começa depois da barra (${titulo.x})`);
+  const sino = await p.locator('#notif-botao').boundingBox();
+  assert.ok(sino.x + sino.width > 1440 - 20 && sino.y < 20, 'o sino segue no canto de cima, à direita');
+});
+
+test('recolher vale para as outras páginas e volta igual ao recarregar; o botão do canto reabre', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, true, { width: 1440, height: 900 });
+  await p.click('#sb-recolher');
+  await p.locator('#sb-abrir').waitFor();
+  await p.goto(new URL(p.url()).origin + '/mapa');
+  // Já na primeira pintura: a classe vem do tema.js, no <head>.
+  assert.equal(await p.evaluate(() => document.documentElement.classList.contains('sb-fechada')), true);
+  await p.locator('#sb-abrir').waitFor();
+  assert.equal(await p.locator('#sb').isVisible(), false);
+  await p.click('#sb-abrir');
+  await p.locator('#sb').waitFor();
+  await p.reload();
+  assert.equal(await p.evaluate(() => document.documentElement.classList.contains('sb-fechada')), false);
+});
+
+test('celular 390x844: a barra é gaveta, aberta pelo botão do canto e fechada pelo fundo, sem rolagem para o lado', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, true, { width: 390, height: 844 });
-  const barra = await p.locator('#trilho').boundingBox();
-  assert.ok(barra.y + barra.height > 844 - 20, `barra no pé (fundo em ${barra.y + barra.height})`);
-  assert.ok(barra.width > 390 * 0.9 && barra.height < 100, `barra larga e baixa (${barra.width}x${barra.height})`);
-  const itens = await p.locator('#trilho a').evaluateAll(a => a.map(x => { const r = x.getBoundingClientRect(); return { x: r.x, y: r.y }; }));
-  assert.equal(itens.length, 3);
-  assert.ok(itens.every(i => Math.abs(i.y - itens[0].y) < 2) && itens[0].x < itens[1].x && itens[1].x < itens[2].x, 'itens na mesma linha');
+  assert.equal(await p.locator('#sb').isVisible(), false);
+  await p.click('#sb-abrir');
+  await p.waitForTimeout(350);
+  assert.equal(await p.locator('#sb').isVisible(), true);
+  assert.deepEqual(await p.locator('#trilho a').evaluateAll(a => a.map(x => x.dataset.s)), ['equipe', 'conexoes', 'mapa']);
+  await p.click('#eu-botao');
+  await p.locator('#eu-menu:not([hidden])').waitFor();
+  const menu = await p.locator('#eu-menu').boundingBox();
+  assert.ok(menu.x >= 0 && menu.x + menu.width <= 390 && menu.y >= 0 && menu.y + menu.height <= 844, 'o menu cabe na tela');
+  await p.keyboard.press('Escape');
+  await p.mouse.click(370, 400);
+  await p.waitForTimeout(350);
+  assert.equal(await p.locator('#sb').isVisible(), false);
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
 
 test('menu do perfil: aberto com o mouse, Esc fecha e devolve o foco ao botão; com o foco fora dele, também', { skip: !CHROME, timeout: 60000 }, async t => {

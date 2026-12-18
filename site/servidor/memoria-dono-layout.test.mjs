@@ -83,6 +83,8 @@ test('o perfil não mostra mais a memória, nem para o dono', sem, async (t) => 
 for (const largura of [1440, 390]) {
   test(`dono a ${largura} px: o menu tem Memória e ela abre a página`, sem, async (t) => {
     const { p } = await abrir(t, { largura, rota: '/perfil' });
+    // No celular a pessoa mora no pé da gaveta: abre a gaveta antes.
+    if (largura <= 760) { await p.click('#sb-abrir'); await p.waitForTimeout(350); }
     await p.click('#eu-botao');
     const entrada = p.locator('#eu-menu a[href="/memoria"]');
     assert.equal(await entrada.innerText(), 'Memória');
@@ -90,7 +92,7 @@ for (const largura of [1440, 390]) {
     if (FOTOS) { mkdirSync(FOTOS, { recursive: true }); await p.screenshot({ path: join(FOTOS, `memoria-menu-${largura}.png`) }); }
     await Promise.all([p.waitForURL('**/memoria'), entrada.click()]);
     await p.locator('#mem .mem-item').first().waitFor();
-    assert.equal(await p.locator('#trilho, #eu-botao').first().isVisible(), true);
+    assert.equal(await p.locator(largura <= 760 ? '#sb-abrir' : '#trilho').isVisible(), true);
     assert.equal(await p.locator('#eu-menu a[href="/memoria"]').getAttribute('aria-current'), 'page');
     assert.equal(await p.locator('h1').innerText(), 'Memória');
   });

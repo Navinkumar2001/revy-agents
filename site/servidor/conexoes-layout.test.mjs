@@ -152,7 +152,7 @@ test('busca filtra o catálogo na hora; sem resultado, procura no catálogo comp
   assert.equal(await p.locator('#ligar input[type=url]').evaluate(e => e === document.activeElement), true);
 });
 
-test('colaborador: sem o item Conexões no trilho, estado vazio honesto e nenhum erro de script', { skip: !CHROME, timeout: 60000 }, async t => {
+test('colaborador: sem o item Conexões na barra, estado vazio honesto e nenhum erro de script', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { dono: false });
   await p.locator('#so-dono').waitFor();
   // O 403 não é "nenhum app": quem liga os apps do escritório é o dono.
@@ -267,10 +267,10 @@ test('troca de página: avatar e limites já vêm na primeira tela, antes da red
   assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('#limites .lim-tira i')).getPropertyValue('--resta').trim()), '76%');
 });
 
-test('o texto do trilho tem a mesma cor na Equipe e nas Conexões', async (t) => {
+test('o texto das seções da barra tem a mesma cor na Equipe e nas Conexões', async (t) => {
   const p = await subir(t);
-  const cor = () => p.evaluate(() => getComputedStyle(document.querySelector('.trilho a:not([aria-current])')).color);
+  const cor = () => p.evaluate(() => getComputedStyle(document.querySelector('#trilho a:not([aria-current])')).color);
   const aqui = await cor();
-  await p.goto(new URL(p.url()).origin + '/'); await p.waitForSelector('.trilho a');
+  await p.goto(new URL(p.url()).origin + '/'); await p.waitForSelector('#trilho a');
   assert.equal(await cor(), aqui);
 });

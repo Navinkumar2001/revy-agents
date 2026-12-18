@@ -1,4 +1,4 @@
-/* Casca comum do painel: tokens, vidro e o trilho de seções. A home soma painel.css;
+/* Casca comum do painel: tokens, vidro e a barra lateral. A home soma painel.css;
    Conversa e o editor de skill somam os próprios CSS e o bloco .editor-page daqui. */
 @import url(/revy-tokens.css);
 @font-face{font-family:Manrope;src:url(/fonts/manrope.ttf);font-weight:200 800;font-display:swap}
@@ -18,25 +18,68 @@
 .vidro{background:color-mix(in srgb,var(--surface) 82%,transparent);backdrop-filter:blur(14px);border:1px solid var(--line)}
 .rotulo{font:600 12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
 
-/* trilho: os lugares do painel. O avatar e o botão Conversar ficam fora do <nav>: o vidro prende o que é fixo. */
-.trilho{position:fixed;z-index:6;left:12px;top:12px;bottom:12px;width:76px;border-radius:14px;display:flex;flex-direction:column;align-items:stretch;padding:10px 6px 96px;gap:4px;overflow:auto}
-.trilho .marca{display:grid;place-items:center;height:44px;margin-bottom:8px}
-.trilho .marca svg{width:28px;height:28px;color:var(--brand)}
+/* Barra lateral: uma só, colada na borda esquerda, de cima a baixo, em toda página (trilho.html). Medida sobre
+   --fs × .84 (o A− / A+ do tema.js): cresce junto com o texto do chat. --sb-ocupa é o que o conteúdo das páginas abre
+   à esquerda: a barra inteira, ou só o botão de reabrir quando ela está recolhida (classe sb-fechada no <html>). */
+:root{--sb-l:calc(var(--fs,17px) * .84 * 15.6);--sb-ocupa:var(--sb-l)}
+.sb-fechada{--sb-ocupa:56px}
 [data-theme=light] .so-escuro,:root:not([data-theme=light]) .so-claro{display:none}
-.trilho a[hidden]{display:none}
-.trilho a{position:relative;border:0;background:none;border-radius:10px;padding:9px 2px 8px;display:grid;justify-items:center;gap:4px;font:600 12px/1.4 Manrope,system-ui,sans-serif;letter-spacing:-.02em;color:var(--ink);cursor:pointer;text-decoration:none;transition:color .2s,background .2s}
-.trilho svg,.eu-menu svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.trilho a:hover{color:var(--ink);background:var(--raised)}
-.trilho [aria-current=page]{color:var(--bg);background:var(--gelo)}
+.sb{box-sizing:border-box;position:fixed;z-index:12;top:0;bottom:0;left:0;display:flex;flex-direction:column;width:var(--sb-l);padding:.7em .55em .55em;background:var(--surface);border-right:1px solid var(--line);color:var(--ink);font:500 calc(var(--fs,17px) * .84)/1.35 Manrope,system-ui,sans-serif;transition:transform .24s var(--mola),visibility 0s}
+.sb-fechada .sb{transform:translateX(-101%);visibility:hidden;transition:transform .24s var(--mola),visibility 0s .24s}
+.sb *{box-sizing:border-box}
+.sb [hidden]{display:none!important}
+/* Sem :where: o botão das páginas de editor (:where(.editor-page) button, mais abaixo) não pode vazar para a barra. */
+.sb button{font:inherit;color:inherit;background:none;border:0;margin:0;cursor:pointer;min-height:0;padding:0;text-align:left}
+.sb button:hover{border-color:transparent}
+.sb a{color:inherit;text-decoration:none}
+.sb :is(button,a):focus-visible{outline:2px solid var(--gelo);outline-offset:-2px;border-radius:.55em}
+.sb svg{width:1.15em;height:1.15em;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.eu-menu svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.sb-topo{display:flex;align-items:center;gap:.5em;padding:.1em .1em .55em .5em}
+.sb-marca svg{display:block;width:1.35em;height:1.35em;color:var(--brand);stroke:none}
+.sb-topo b{font:650 1.12em/1 Sora,Manrope,sans-serif;letter-spacing:-.02em}
+.sb .sb-ico{display:grid;place-items:center;width:2.2em;height:2.2em;margin-left:auto;border-radius:.55em;color:var(--muted)}
+.sb .sb-ico:hover{background:var(--hover);color:var(--ink)}
+.sb .sb-fechar{display:none}
+.sb .sb-nova{display:flex;align-items:center;gap:.55em;width:100%;min-height:2.6em;padding:.4em .7em;border:1px solid var(--line);border-radius:.65em;background:var(--bg);font-weight:650}
+.sb .sb-nova:hover{border-color:var(--line-forte);background:var(--bg)}
+.sb-nova span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb-nova kbd{flex:none;font:500 .78em Manrope,sans-serif;color:var(--muted);border:1px solid var(--line);border-radius:.4em;padding:.05em .38em}
+/* Seções e agentes rolam juntos quando não cabem; o topo e o pé ficam parados. */
+.sb-meio{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:.45em -.55em 0;padding:0 .55em .6em}
+.sb-secoes{display:grid;grid-template-columns:minmax(0,1fr);gap:1px;padding-bottom:.45em;border-bottom:1px solid var(--line)}
+.sb-secoes a{display:flex;align-items:center;gap:.65em;min-height:2.1em;padding:.22em .6em;border-radius:.6em;font-weight:550;transition:background .2s}
+.sb-secoes a svg{color:var(--muted)}
+.sb-secoes a:hover{background:var(--hover)}
+.sb-secoes a[aria-current=page]{background:var(--bg);box-shadow:0 0 0 1px var(--line);font-weight:650}
+.sb-secoes a[aria-current=page] svg{color:var(--ink)}
+/* O grupo Agentes: o servidor o entrega vazio; quem pinta a lista é a tela (até lá, fica escondido). */
+.sb-agentes{padding-top:.2em}
+.sb-agentes:has(.sb-lista:empty){display:none}
+.sb-rotulo{margin:.75em .6em .3em;font-size:.84em;font-weight:650;color:var(--muted)}
+.sb-lista{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:1px}
+/* Pé: os limites das assinaturas (limites-cartao.mjs, os mesmos itens, lado a lado) e a pessoa, que abre o menu de hoje. */
+.sb-pe{display:grid;gap:.4em;padding-top:.55em;border-top:1px solid var(--line)}
+.sb .sb-eu{display:flex;align-items:center;gap:.65em;width:100%;min-height:3em;padding:.35em .5em;border-radius:.65em;transition:background .2s}
+.sb .sb-eu:hover,.sb .sb-eu[aria-expanded=true],.sb:has(~.eu-menu [aria-current=page]) .sb-eu{background:var(--hover)}
+.sb-eu .eu-av{width:2.1em;height:2.1em;font-size:1em}
+.sb-eu-nome{flex:1;min-width:0;display:grid;line-height:1.25}
+.sb-eu-nome b{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb-eu-nome small{font-size:.84em;color:var(--muted);font-weight:500}
+.sb-eu-nome small:empty{display:none}
+.sb-eu>svg{color:var(--muted)}
+/* Reabrir a barra recolhida (no celular, abrir a gaveta): botão no canto de cima, à esquerda. */
+.sb-abrir,.sb-fundo{display:none}
+.sb-fechada .sb-abrir{display:grid}
+.sb-abrir{position:fixed;z-index:11;top:12px;left:12px;place-items:center;width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);cursor:pointer}
+.sb-abrir:hover{background:var(--hover)}
+.sb-abrir svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .sinal{position:absolute;top:5px;right:12px;min-width:8px;height:8px;border-radius:8px;background:var(--c,var(--green));font:700 12px var(--mono);color:var(--bg)}
 .sinal.n{height:16px;padding:0 4px;line-height:16px;top:2px;right:6px}
 
-.eu{position:fixed;z-index:7;left:18px;bottom:18px;width:64px;display:grid;justify-items:center;gap:4px;padding:8px 2px 6px;border-radius:12px;border:1px solid var(--line);background:var(--raised);color:var(--ink);font:650 12px/1.3 Manrope,system-ui,sans-serif;cursor:pointer;transition:border-color .2s}
-.eu:hover,.eu[aria-expanded=true],.eu:has(~.eu-menu [aria-current=page]){border-color:var(--claro)}
-.eu-nome{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .eu-av{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:var(--text);color:var(--bg);font:750 15px Manrope,system-ui,sans-serif}
 .eu-av img{width:100%;height:100%;object-fit:cover;display:block}
-.eu-menu{position:fixed;z-index:9;left:96px;bottom:12px;width:240px;border-radius:14px;padding:8px;background:color-mix(in srgb,var(--surface) 96%,transparent);font-family:Manrope,system-ui,sans-serif;animation:eu-abre .2s var(--mola)}
+.eu-menu{position:fixed;z-index:13;left:calc(var(--sb-l) + 8px);bottom:12px;width:240px;border-radius:14px;padding:8px;background:color-mix(in srgb,var(--surface) 96%,transparent);font-family:Manrope,system-ui,sans-serif;animation:eu-abre .2s var(--mola)}
 .eu-menu[hidden]{display:none}
 @keyframes eu-abre{from{opacity:0;transform:translateY(6px)}}
 .eu-quem{display:flex;gap:12px;align-items:center;padding:8px 8px 12px;margin-bottom:6px;border-bottom:1px solid var(--line)}
@@ -73,7 +116,7 @@
 
 /* Conversa e editor de skill: o mesmo mundo da home, com painéis de vidro sobre a malha */
 html{background:var(--bg)}
-.editor-page{margin:0;font-family:Manrope,system-ui,sans-serif;font-synthesis:none;color:var(--ink);height:100dvh;min-height:0;display:flex;flex-direction:column;gap:12px;padding:12px 12px 12px 100px;background:var(--bg) url(/fundo.svg);background-attachment:fixed;font-size:13px}
+.editor-page{margin:0;font-family:Manrope,system-ui,sans-serif;font-synthesis:none;color:var(--ink);height:100dvh;min-height:0;display:flex;flex-direction:column;gap:12px;padding:12px 12px 12px calc(var(--sb-ocupa) + 12px);background:var(--bg) url(/fundo.svg);background-attachment:fixed;font-size:13px}
 .editor-page::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(960px 720px at 56% 44%,color-mix(in srgb,var(--text) 9%,transparent),transparent 70%)}
 .editor-page .editor-header{min-height:40px;padding:0 6px;gap:14px;background:none;border:0;flex-shrink:0}
 .editor-page .editor-heading{align-items:baseline;gap:10px}
@@ -100,37 +143,40 @@ html{background:var(--bg)}
 .editor-page .chat-composer:focus-within{border-color:var(--claro)}
 .editor-page .propostas-pop{background:color-mix(in srgb,var(--surface) 96%,transparent);backdrop-filter:blur(14px);border-radius:14px}
 
-/* Na Conversa o sino fica fixo no canto, como nas outras páginas: a área do chat deixa a calha à direita. */
-.editor-page:has(.conversa-workspace){padding-right:68px}
+/* Na Conversa o sino flutua no canto, como nas outras páginas: a conversa vai até a borda e só o topo do chat guarda o canto. */
+.editor-page .cv-topo{padding-right:calc(12px + 44px + .7em)}
+.editor-page:has(.conversa-workspace)>.editor-status{margin-right:56px}
 @media(max-width:1300px){.editor-page:not(:has(.conversa-workspace)){padding-bottom:88px}}
 /* Editor de skill: ocupa a altura toda, então guarda o pé para o Conversar e o topo direito para o sino. */
 .editor-page:has(.editor-workspace){padding-bottom:88px}
 .editor-page:has(.editor-workspace) .editor-header{padding-right:60px}
 @media(max-width:760px){
-  /* Altura e distância do pé da barra: o aviso (.toast) se apoia nas duas para ficar acima dela. */
-  :root{--trilho-alto:64px;--trilho-pe:8px}
-  .trilho{top:auto;left:8px;right:8px;bottom:var(--trilho-pe);height:var(--trilho-alto);box-sizing:border-box;width:auto;flex-direction:row;padding:5px;gap:2px;border-radius:18px;overflow:visible}
-  .trilho .marca{display:none}
-  .trilho a{flex:1;min-width:0;padding:8px 0 6px;gap:3px;border-radius:13px;font-size:10.5px}
-  .eu{left:8px;top:8px;bottom:auto;width:44px;height:44px;padding:0;place-items:center;border-radius:50%;border-width:0;background:none}
-  .eu .eu-av{width:40px;height:40px}.eu-nome{display:none}
-  .eu-menu{left:8px;top:58px;bottom:auto;width:min(280px,calc(100vw - 16px))}
-  /* Faixa atrás do avatar e do sino: o que rola some por baixo dela em vez de passar sob os dois botões. */
+  /* A barra vira gaveta: o botão do canto abre; o fundo, o X e o Esc fecham. */
+  :root{--sb-ocupa:0px}
+  .sb{z-index:31;width:min(86vw,calc(var(--fs,17px) * .84 * 21));transform:translateX(-102%);visibility:hidden;box-shadow:0 0 40px rgba(0,0,0,.25);transition:transform .24s var(--mola),visibility 0s .24s}
+  .sb-gaveta .sb{transform:none;visibility:visible;transition:transform .24s var(--mola),visibility 0s}
+  .sb .sb-recolher{display:none}
+  .sb .sb-fechar{display:grid}
+  .sb-abrir{display:grid;top:8px;left:8px}
+  .sb-fundo{display:block;position:fixed;z-index:30;inset:0;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s}
+  .sb-gaveta .sb-fundo{opacity:1;pointer-events:auto}
+  .eu-menu{z-index:33;left:12px;top:auto;bottom:calc(var(--fs,17px) * .84 * 3.6 + 14px);width:min(300px,calc(100vw - 24px))}
+  /* Faixa atrás do botão do menu e do sino: o que rola some por baixo dela em vez de passar sob os dois botões. */
   body::before{content:'';position:fixed;z-index:5;inset:0 0 auto;height:calc(60px + env(safe-area-inset-top));background:linear-gradient(var(--bg) 62%,color-mix(in srgb,var(--bg) 0%,transparent));pointer-events:none}
-  .editor-page,.editor-page:not(:has(.conversa-workspace)){height:auto;min-height:100dvh;padding:60px 8px 150px}
-  .editor-page:has(.conversa-workspace){padding:60px 8px 84px}
+  .editor-page,.editor-page:not(:has(.conversa-workspace)){height:auto;min-height:100dvh;padding:60px 8px 40px}
+  .editor-page:has(.conversa-workspace){padding:60px 8px 8px}
   .editor-page .editor-header{flex-wrap:wrap;padding:4px 6px}
   .editor-page .editor-workspace,.editor-page .conversa-workspace{flex:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-/* Troca de página sem piscar: o navegador segura a página velha até a nova pintar e cruza as duas; menu, avatar,
-   e sino têm nome próprio, então ficam parados em vez de sumir e voltar. */
+/* Troca de página sem piscar: o navegador segura a página velha até a nova pintar e cruza as duas; a barra e o sino
+   têm nome próprio, então ficam parados em vez de sumir e voltar. */
 @view-transition{navigation:auto}
-.trilho{view-transition-name:trilho}.eu{view-transition-name:eu}.notif-sino{view-transition-name:sino}
+.sb{view-transition-name:barra}.notif-sino{view-transition-name:sino}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.16s}
 @media(prefers-reduced-motion:reduce){@view-transition{navigation:none}}
 
-/* menu grande do avatar: as telas fora do trilho, por grupo */
+/* menu grande da pessoa: as telas fora da barra, por grupo */
 .eu-menu.grande{width:300px;max-height:calc(100dvh - 24px);overflow:auto}
 .eu-grupo{margin:12px 10px 4px;font:600 11px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
 .eu-menu .eu-n{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--amber);color:var(--bg);font:700 11px/20px var(--mono);text-align:center}
@@ -139,16 +185,15 @@ html{background:var(--bg)}
 .eu-grade{display:grid;grid-template-columns:1fr 1fr;gap:2px}
 .eu-menu .eu-grade a{min-height:40px;padding:8px 10px;font-size:13.5px}
 .eu-menu hr{border:0;border-top:1px solid var(--line);margin:8px 2px}
-@media(max-width:760px){.eu-menu.grande{left:8px;top:58px;bottom:auto;width:min(300px,calc(100vw - 16px));max-height:calc(100dvh - 150px)}}
+@media(max-width:760px){.eu-menu.grande{width:min(300px,calc(100vw - 24px));max-height:calc(100dvh - 130px)}}
 
 /* Aviso que some sozinho (toast.mjs): o "deu certo" de toda tela e as notificações do sino. Com ação (Desfazer, Ver),
-   o botão fica dentro da pílula. No celular sobe acima da barra do trilho (--trilho-pe + --trilho-alto + 12px de folga). */
-.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:10px;width:max-content;max-width:calc(100vw - 24px);padding:11px 20px;border-radius:999px;background:var(--ink);color:var(--bg);font:650 14px/1.4 Manrope,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:toast-sobe .3s var(--mola) both}
+   o botão fica dentro da pílula. */
+.toast{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:10px;width:max-content;max-width:calc(100vw - 24px);padding:11px 20px;border-radius:999px;background:var(--ink);color:var(--bg);font:650 14px/1.4 Manrope,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:toast-sobe .3s var(--mola) both}
 .toast:has(.toast-acao){padding:5px 5px 5px 20px}
 .toast-acao{flex:none;min-height:36px;padding:0 14px;border:0;border-radius:999px;background:color-mix(in srgb,var(--bg) 16%,transparent);color:inherit;font:inherit;cursor:pointer}
 .toast-acao:hover{background:color-mix(in srgb,var(--bg) 28%,transparent)}
 .toast-acao:focus-visible{outline:2px solid var(--bg);outline-offset:-4px}
-@media(max-width:760px){.toast{bottom:calc(var(--trilho-pe) + var(--trilho-alto) + 12px + env(safe-area-inset-bottom))}}
 @keyframes toast-sobe{from{opacity:0;transform:translate(-50%,8px)}}
 @media(prefers-reduced-motion:reduce){.toast{animation:none}}
 /* O contêiner é popover (toast.mjs) para ficar acima de diálogo modal; sem tamanho nem estilo próprio. */
@@ -195,15 +240,15 @@ html{background:var(--bg)}
 .orbita>.anel{position:absolute;top:-12px;left:-12px;width:calc(100% + 24px);height:calc(100% + 24px)}
 .orbita .anel-trilha,.orbita .anel-arco{stroke-width:1.6}
 
-/* Ícones que mexem: ao passar o mouse num item do trilho, do menu ou no sino, o ícone se encolhe um instante, salta e
+/* Ícones que mexem: ao passar o mouse numa seção da barra, do menu ou no sino, o ícone se encolhe um instante, salta e
    volta quicando; a parte marcada com data-m (em trilho.html) faz o gesto do que o ícone é, com recuo antes e quique no
    fim. Só com mouse e sem movimento reduzido. Ao clicar, o ícone afunda. */
 @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
-:is(.trilho a,.eu-menu a,.eu-menu button,.notif-sino):hover>svg{overflow:visible;animation:ic-pop .7s ease-in-out .04s}
+:is(.sb-secoes a,.eu-menu a,.eu-menu button,.notif-sino):hover>svg{overflow:visible;animation:ic-pop .7s ease-in-out .04s}
 .lim-botao:hover>svg{overflow:visible;animation:ic-pop .7s ease-in-out .04s}
 .lim-botao[data-provedor=claude]:hover>svg{animation:ic-pop .7s ease-in-out .04s,ic-roda .9s ease-in-out .04s}
-:is(.trilho a,.eu-menu a,.eu-menu button,.notif-sino):active>svg{scale:.86;transition:scale .08s}
-:is(.trilho a,.eu-menu a,.eu-menu button,.notif-sino):hover>svg [data-m]{transform-box:view-box;transform-origin:12px 12px;animation:var(--m) .8s ease-in-out calc(.04s + var(--d,0s)) backwards}
+:is(.sb-secoes a,.eu-menu a,.eu-menu button,.notif-sino):active>svg{scale:.86;transition:scale .08s}
+:is(.sb-secoes a,.eu-menu a,.eu-menu button,.notif-sino):hover>svg [data-m]{transform-box:view-box;transform-origin:12px 12px;animation:var(--m) .8s ease-in-out calc(.04s + var(--d,0s)) backwards}
 [data-m=pula]{--m:ic-pula}
 [data-m^=lado]{--m:ic-lado;--d:.08s}
 [data-m=lado-e]{--x:-3px;--r:-12deg}
@@ -222,12 +267,12 @@ html{background:var(--bg)}
 [data-d='1']{--d:.08s}
 [data-d='2']{--d:.16s}
 [data-d='3']{--d:.24s}
-.trilho a:hover>svg [data-m=cresce],.eu-menu a:hover>svg [data-m=cresce]{--m:ic-cresce;transform-box:fill-box;transform-origin:50% 100%}
+.sb-secoes a:hover>svg [data-m=cresce],.eu-menu a:hover>svg [data-m=cresce]{--m:ic-cresce;transform-box:fill-box;transform-origin:50% 100%}
 .notif-sino:hover>svg [data-m=toca]{--m:ic-toca;transform-origin:12px 3px;animation-duration:1s}
 .notif-sino:hover>svg [data-m=badalo]{--m:ic-badalo;transform-origin:12px 3px;animation-duration:1s;--d:.06s}
-:is(.trilho a,.eu-menu a):hover>svg [data-m=inclina]{transform-origin:3px 19px}
+:is(.sb-secoes a,.eu-menu a):hover>svg [data-m=inclina]{transform-origin:3px 19px}
 .eu-menu :hover>svg [data-m=treme]{transform-origin:12px 20px}
-:is(.trilho a,.eu-menu a):hover>svg [data-m=lombada]{transform-origin:6px 12px}
+:is(.sb-secoes a,.eu-menu a):hover>svg [data-m=lombada]{transform-origin:6px 12px}
 }
 /* Salto do ícone inteiro: encolhe, sobe 3px maior, e assenta em quiques cada vez menores. */
 @keyframes ic-pop{0%,100%{transform:none}9%{transform:translateY(.8px) scale(.9)}27%{transform:translateY(-3px) scale(1.2)}45%{transform:translateY(.9px) scale(.96)}61%{transform:translateY(-1.1px) scale(1.05)}77%{transform:translateY(.3px) scale(.99)}}

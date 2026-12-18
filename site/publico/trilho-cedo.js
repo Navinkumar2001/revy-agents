@@ -1,11 +1,12 @@
-// Primeira pintura do trilho com o que a última página guardou (trilho-guardado.mjs). Script comum, sem módulo, logo
-// depois do HTML do trilho: roda antes da primeira tela, então avatar e limites já entram na troca de página.
+// Primeira pintura da barra lateral com o que a última página guardou (trilho-guardado.mjs). Script comum, sem módulo,
+// logo depois do HTML da barra: roda antes da primeira tela, então pessoa e limites já entram na troca de página.
 (() => {
   try {
     const m = /(?:^|;\s*)painel_vista=([A-Za-z0-9_-]+)/.exec(document.cookie)?.[1]; if (!m) return;
     const g = JSON.parse(localStorage.getItem('revy:trilho:' + m) || 'null'); if (!g) return;
     if (typeof g.avatar === 'string') for (const av of document.querySelectorAll('.eu-av')) av.innerHTML = g.avatar;
     const nome = document.getElementById('eu-nome'); if (nome && typeof g.nome === 'string') nome.textContent = g.nome;
+    const papel = document.getElementById('eu-papel'); if (papel && typeof g.papel === 'string') papel.textContent = g.papel;
     const lim = document.getElementById('limites');
     if (lim && typeof g.limites === 'string' && g.limites) {
       lim.innerHTML = g.limites; lim.hidden = false;

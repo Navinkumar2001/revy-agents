@@ -71,16 +71,17 @@ test('desligado: /rotinas dá 404 e o item Rotinas some do trilho e do menu do p
   assert.equal(await p.locator('a[data-s="rotinas"]').count(), 0);
 });
 
-test('ligado: Rotinas é o 4º item do trilho principal, depois de Mapa, e não está no menu do perfil', { skip: !CHROME, timeout: 60000 }, async (t) => {
+test('ligado: Rotinas é a 4ª seção da barra, depois de Mapa, e não está no menu do perfil', { skip: !CHROME, timeout: 60000 }, async (t) => {
   for (const largura of [1890, 390]) {
     const { p } = await abrir(t, { largura });
+    if (largura <= 760) { await p.click('#sb-abrir'); await p.waitForTimeout(350); }
     const item = p.locator('#trilho a[data-s="rotinas"]');
     assert.equal(await item.getAttribute('href'), '/rotinas');
     assert.equal(await item.getAttribute('aria-current'), 'page');
     assert.deepEqual(await p.locator('#trilho a').evaluateAll((as) => as.map((a) => a.dataset.s)), ['equipe', 'conexoes', 'mapa', 'rotinas']);
     assert.equal(await p.locator('#eu-menu a[data-s="rotinas"]').count(), 0);
     const caixa = await item.boundingBox(), trilho = await p.locator('#trilho').boundingBox();
-    assert.ok(caixa.x >= trilho.x - 1 && caixa.x + caixa.width <= trilho.x + trilho.width + 1 && caixa.y + caixa.height <= trilho.y + trilho.height + 1, `cabe no trilho a ${largura}px`);
+    assert.ok(caixa.x >= trilho.x - 1 && caixa.x + caixa.width <= trilho.x + trilho.width + 1 && caixa.y + caixa.height <= trilho.y + trilho.height + 1, `cabe na barra a ${largura}px`);
     if (process.env.SHOT_PREFIX) {
       await p.screenshot({ path: `${process.env.SHOT_PREFIX}-trilho-${largura}.png` });
       await p.evaluate(() => localStorage.setItem('revy-tema', 'dark')); await p.reload(); await p.waitForTimeout(500);

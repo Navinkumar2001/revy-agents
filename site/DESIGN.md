@@ -102,13 +102,13 @@ Três tamanhos: título de painel e de página (17px, peso 650), nomes e control
 
 ## Layout
 
-O mapa ocupa a janela inteira. Por cima dele: trilho de seções fixo à esquerda (76px, afastado 12px das bordas), barra do mapa no topo (vistas, busca, nomes, movimento, hora da leitura, Atualizar), painel da seção à direita (390px) e ficha do nó no canto inferior esquerdo (330px). Com o painel aberto, o centro do mapa desliza para a esquerda para o grafo não ficar atrás dele.
+O mapa ocupa a janela inteira. À esquerda, a barra lateral do painel (ver abaixo); por cima do mapa: barra do mapa no topo (vistas, busca, nomes, movimento, hora da leitura, Atualizar), painel da seção à direita (390px) e ficha do nó no canto inferior esquerdo (330px). Com o painel aberto, o centro do mapa desliza para a esquerda para o grafo não ficar atrás dele.
 
 Seções do trilho, nesta ordem: Mapa, Saúde, Consumo, Pessoas, Rotinas, Skills, Conexões, Erros, Atividade; depois Conversa e Sair. Abrir Pessoas, Rotinas, Skills ou Conexões acende só aquele tipo no mapa.
 
 Conversa e o editor de skill usam a mesma casca: trilho, malha de hexágonos e painéis de vidro com intervalo de (12px), ocupando a altura da janela.
 
-Até (760px) o trilho vira faixa horizontal no rodapé, com o item aceso primeiro; o painel da seção vira folha inferior (58vh) e o mapa sobe para continuar visível; nas outras páginas os painéis empilham e a página rola.
+Até (760px) a barra lateral vira gaveta, aberta pelo botão do canto de cima à esquerda; o painel da seção vira folha inferior (58vh) e o mapa sobe para continuar visível; nas outras páginas os painéis empilham e a página rola.
 
 ## Elevation & Depth
 
@@ -126,7 +126,7 @@ A marca é o símbolo da Revy: o "r" (haste e arco, traço 120, pontas redondas)
 
 ### Navigation
 
-O trilho é um arquivo só (`trilho.html`), encaixado pelo servidor nas quatro páginas, que acende o item da página pedida. Cada item tem ícone de traço e nome. Na home os itens de seção abrem o painel sem sair da página; nas outras páginas são links para a home com a seção no endereço (`/#skills`). Saúde mostra um ponto na cor do estado geral e Erros a contagem da semana.
+A barra lateral é um arquivo só (`trilho.html`), encaixado pelo servidor em toda página, que acende o item da página pedida. Colada na borda esquerda, de cima a baixo, sem vidro, fundo `--surface` e linha à direita; largura `--sb-l` (≈ 223px no tamanho padrão), medida sobre `--fs` × .84 para crescer com o A− / A+. De cima para baixo: marca e recolher; Nova conversa (Ctrl K); as seções (Equipe, Conexões, Mapa, Rotinas, com as regras de quem vê); o grupo Agentes; e o pé parado com os limites das assinaturas e a pessoa, que abre o menu. Recolher fica guardado no navegador (`revy-barra`) e o `tema.js` aplica antes da pintura. O sino não mora na barra: flutua no canto de cima, à direita. Cada seção tem ícone de traço e nome. Na home os itens de seção abrem o painel sem sair da página; nas outras páginas são links para a home com a seção no endereço (`/#skills`). Saúde mostra um ponto na cor do estado geral e Erros a contagem da semana.
 
 ### Buttons
 

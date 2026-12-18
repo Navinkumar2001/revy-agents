@@ -1,5 +1,5 @@
-// Cartão de limite: um item por assinatura de modelo (Claude, OpenCode Go) no pé do trilho, acima do avatar, no
-// mesmo desenho dos itens de cima: a marca, a porcentagem livre da janela mais apertada e uma barrinha na cor do
+// Cartão de limite: um item por assinatura de modelo (Claude, OpenCode Go) no pé da barra lateral, acima da pessoa:
+// a marca, a porcentagem livre da janela mais apertada e uma barrinha na cor do
 // estado. Passar o mouse, focar ou tocar abre o cartão de vidro ao lado, com uma linha por janela (sessão de 5h,
 // semana, mês). Dados de /api/limites (só o dono); sem dado, o item some.
 // Várias contas do Claude: o cartão lista todas, a padrão em cima marcada "em uso"; o item do trilho mostra a conta
@@ -109,7 +109,7 @@ function pintarCartao(p) {
 }
 
 function posicionar(botao) {
-  if (MOVEL.matches || !botao) { cartao.style.removeProperty('--pe'); return; }
+  if (!botao) { cartao.style.removeProperty('--pe'); return; }
   const r = botao.getBoundingClientRect();
   // O pé do cartão alinha com o pé do item; se o cartão for mais alto que o espaço, encosta no topo da janela.
   cartao.style.setProperty('--pe', `${Math.max(12, innerHeight - r.bottom)}px`);

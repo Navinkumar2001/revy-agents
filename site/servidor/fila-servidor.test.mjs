@@ -13,8 +13,8 @@ import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
 import { descreverHorario } from '../../ops/aprovacao/crons.mjs';
 
 const AGORA = Date.parse('2026-11-11T15:00:00Z');
-// Só o trilho: a página inicial tem outra navegação com data-s no corpo.
-const trilho = (html) => html.match(/<nav class="trilho[\s\S]*?<\/nav>/)?.[0] ?? '';
+// Só as seções da barra: a página inicial tem outra navegação com data-s no corpo.
+const trilho = (html) => html.match(/<nav class="sb-secoes[\s\S]*?<\/nav>/)?.[0] ?? '';
 const nav = (html) => [...trilho(html).matchAll(/<a [^>]*data-s="([a-z]+)"/g)].map((m) => m[1]).filter((s) => !['perfil', 'pessoas', 'conversa'].includes(s));
 // Casca da entrega 2: o trilho tem Equipe, Conexões e Mapa; Propostas mora no menu do perfil.
 const HOJE = ['equipe', 'conexoes', 'mapa'];

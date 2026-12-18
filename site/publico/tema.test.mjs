@@ -10,13 +10,14 @@ function botao(passo) {
   return { dataset: { tamanho: String(passo) }, disabled: false, textContent: '', atributos: {}, setAttribute(n, v) { this.atributos[n] = v; }, closest(s) { return s === '[data-tamanho]' ? this : null; } };
 }
 
-function abrir(guardado) {
-  const guardados = new Map(guardado === undefined ? [] : [['revy-tamanho', guardado]]);
+function abrir(guardado, barra) {
+  const guardados = new Map([...(guardado === undefined ? [] : [['revy-tamanho', guardado]]), ...(barra === undefined ? [] : [['revy-barra', barra]])]);
+  const classes = new Set();
   const props = new Map(), ouvintes = {};
   const botoes = [botao(-1), botao(0), botao(1)];
   const aviso = { textContent: '' };
   const document = {
-    documentElement: { dataset: {}, style: { setProperty: (n, v) => props.set(n, v) } },
+    documentElement: { dataset: {}, style: { setProperty: (n, v) => props.set(n, v) }, classList: { toggle: (c, sim) => (sim ? classes.add(c) : classes.delete(c)) } },
     readyState: 'complete',
     addEventListener: (tipo, f) => { ouvintes[tipo] = f; },
     querySelectorAll: (s) => (s === '[data-tamanho]' ? botoes : []),
@@ -25,7 +26,7 @@ function abrir(guardado) {
   const localStorage = { getItem: (k) => guardados.get(k) ?? null, setItem: (k, v) => guardados.set(k, String(v)) };
   runInNewContext(CODIGO, { document, localStorage, dispatchEvent: () => {}, Event: class {} });
   const clicar = (passo) => ouvintes.click({ target: { closest: (s) => (s === '[data-tamanho]' ? botoes[passo + 1] : null) } });
-  return { fs: () => props.get('--fs'), guardado: () => guardados.get('revy-tamanho'), botoes, aviso, clicar };
+  return { fs: () => props.get('--fs'), guardado: () => guardados.get('revy-tamanho'), botoes, aviso, clicar, classes };
 }
 
 test('sem escolha guardada, o texto abre em 17px, maior que os 15 de antes', () => {
@@ -56,4 +57,10 @@ test('A+ e A- andam pelos passos, param nos limites e o do meio volta ao padrão
   assert.equal(p.fs(), '15px');
   assert.equal(p.botoes[0].disabled, true, 'A- desliga no mínimo');
   assert.equal(p.botoes[2].disabled, false);
+});
+
+test('a barra lateral recolhida volta recolhida antes da primeira pintura; sem escolha, aberta', () => {
+  assert.ok(abrir(undefined, 'fechada').classes.has('sb-fechada'));
+  assert.ok(!abrir().classes.has('sb-fechada'));
+  assert.ok(!abrir(undefined, 'aberta').classes.has('sb-fechada'));
 });

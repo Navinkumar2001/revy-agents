@@ -1,15 +1,14 @@
-/* Cartão de limite (limites-cartao.mjs): os itens das assinaturas no pé do trilho, acima do avatar, e o cartão de vidro
-   que abre ao lado. O item tem o desenho dos itens de cima (ícone, rótulo de 12px, mesma largura e raio). Cor só na
-   barrinha e nas barras do cartão, e só para estado: verde, âmbar com 20% ou menos, rosa quando acabou; o número diz o mesmo. */
-.limites{position:fixed;z-index:7;left:18px;bottom:100px;width:64px;display:flex;flex-direction:column;gap:4px}
+/* Cartão de limite (limites-cartao.mjs): os itens das assinaturas no pé da barra lateral, acima da pessoa, lado a lado
+   (--limites-n vem do script), e o cartão de vidro que abre ao lado da barra. Cor só na barrinha e nas barras do cartão,
+   e só para estado: verde, âmbar com 20% ou menos, rosa quando acabou; o número diz o mesmo. */
+.limites{display:grid;grid-template-columns:repeat(var(--limites-n,2),minmax(0,1fr));gap:.35em}
 .limites[hidden]{display:none}
-/* O trilho guarda o pé para os itens, além do avatar (--limites-n vem do script: 65px de item e 4px de vão). */
-@media(min-width:761px){.trilho{padding-bottom:calc(96px + var(--limites-n,0) * 69px)}}
 
-.lim-botao{position:relative;width:100%;border:0;background:none;border-radius:10px;padding:9px 2px 8px;display:grid;justify-items:center;gap:4px;font:600 12px/1.4 Manrope,system-ui,sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--ink);cursor:pointer;transition:color .2s,background .2s}
-.lim-botao:hover,.lim-botao[aria-expanded=true]{color:var(--ink);background:var(--raised)}
-.lim-botao .lim-logo{width:20px;height:20px;display:block}
-.lim-tira{display:block;width:26px;height:3px;border-radius:3px;background:var(--line);overflow:hidden}
+/* O item: a marca e a porcentagem na linha de cima, a barrinha embaixo, na largura toda. */
+.sb .lim-botao{position:relative;display:grid;grid-template-columns:auto 1fr;align-items:center;justify-items:start;column-gap:.5em;row-gap:.4em;width:100%;padding:.5em .65em .55em;border:1px solid var(--line);border-radius:.65em;background:var(--bg);font:650 .95em/1.15 Manrope,system-ui,sans-serif;letter-spacing:-.01em;font-variant-numeric:tabular-nums;color:var(--ink);cursor:pointer;transition:background .2s,border-color .2s}
+.sb .lim-botao:hover,.sb .lim-botao[aria-expanded=true]{background:var(--hover);border-color:var(--line-forte)}
+.lim-botao .lim-logo{width:1.2em;height:1.2em;display:block}
+.lim-tira{grid-column:1/-1;display:block;width:100%;height:.25em;border-radius:3px;background:var(--line);overflow:hidden}
 .lim-tira i{display:block;height:100%;width:var(--resta,0%);border-radius:inherit;background:var(--c,var(--ok));transition:width .5s var(--mola)}
 .lim-botao[data-estado=cheio] .lim-tira{background:color-mix(in srgb,var(--error) 35%,var(--line))}
 .lim-botao[data-estado=cheio] .lim-rotulo{color:var(--error)}
@@ -21,8 +20,8 @@
 .lim-marca.clara{background:var(--revy-branco)}
 .lim-marca svg{display:block}
 
-/* O cartão: vidro como o menu do avatar, ao lado do trilho, o pé alinhado com o item aberto (--pe). */
-.lim-cartao{position:fixed;z-index:9;left:96px;bottom:var(--pe,100px);width:288px;max-height:calc(100dvh - 24px);overflow:auto;box-sizing:border-box;padding:14px 16px 12px;border-radius:14px;background:color-mix(in srgb,var(--surface) 96%,transparent);font-family:Manrope,system-ui,sans-serif;color:var(--ink);animation:lim-abre .18s var(--mola)}
+/* O cartão: vidro como o menu da pessoa, ao lado da barra, o pé alinhado com o item aberto (--pe). */
+.lim-cartao{position:fixed;z-index:13;left:calc(var(--sb-l) + 8px);bottom:var(--pe,100px);width:288px;max-height:calc(100dvh - 24px);overflow:auto;box-sizing:border-box;padding:14px 16px 12px;border-radius:14px;background:color-mix(in srgb,var(--surface) 96%,transparent);font-family:Manrope,system-ui,sans-serif;color:var(--ink);animation:lim-abre .18s var(--mola)}
 .lim-cartao[hidden]{display:none}
 @keyframes lim-abre{from{opacity:0;transform:translateX(-6px)}}
 
@@ -78,15 +77,9 @@
 .compacta .lim-cab{margin-bottom:0}
 .compacta .lim-lido{margin-top:0}
 
-/* Celular: o trilho vira faixa no rodapé e o avatar vai ao topo à esquerda. Os itens ficam no topo, à esquerda do sino,
-   no mesmo desenho em ponto menor, e o toque abre o cartão logo abaixo, encostado à direita. */
+/* Celular: os itens ficam no pé da gaveta, e o cartão abre por cima dela, encostado à esquerda. */
 @media(max-width:760px){
-  .limites{left:auto;right:60px;top:8px;bottom:auto;width:auto;flex-direction:row;gap:2px}
-  .lim-botao{width:48px;height:44px;padding:4px 0 3px;gap:2px;font-size:11px;line-height:1.2;border-radius:12px}
-  .lim-botao .lim-logo{width:18px;height:18px}
-  .lim-tira{width:22px}
-  .lim-cartao{left:auto;right:8px;top:58px;bottom:auto;width:min(320px,calc(100vw - 16px));max-height:calc(100dvh - 150px);animation-name:lim-desce}
-  @keyframes lim-desce{from{opacity:0;transform:translateY(-6px)}}
+  .lim-cartao{z-index:33;left:12px;width:min(300px,calc(100vw - 24px));max-height:calc(100dvh - 130px)}
 }
 @media(prefers-reduced-motion:reduce){.lim-tira i,.lim-barra i,.lim-cartao,.lim-atualizar svg,.lim-lendo,.lim-botao[data-estado=cheio] .lim-tira{background:color-mix(in srgb,var(--error) 35%,var(--line))}
 .lim-botao[data-estado=cheio] .lim-rotulo{color:var(--error)}

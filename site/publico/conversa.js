@@ -1601,6 +1601,9 @@ async function abrir() {
     } else if (slug && projetos[slug]) {
       // Conversa nova já no projeto; a URL volta ao normal para recarregar não abrir outra.
       nova(); projetoAtual = slug; history.replaceState(null, '', enderecoLimpo()); inicio(); renderHist(); pintarProjeto();
+    } else if (new URLSearchParams(location.search).has('nova')) {
+      // Nova conversa da barra lateral, vinda de outra página: abre em conversa nova e o endereço volta ao normal.
+      nova(); history.replaceState(null, '', enderecoLimpo());
     } else inicio();
     rolar(true);
     trocouConversa();
@@ -3033,6 +3036,9 @@ document.addEventListener('keydown', e => {
   else if (acao === 'mostrar' || acao === 'esconder') { e.preventDefault(); mostrarFila(acao === 'mostrar'); }
 });
 $('nova-conversa').addEventListener('click', nova);
+// Nova conversa e Ctrl K da barra lateral (trilho.js): conversa nova com o agente aberto. Antes de a página abrir, a
+// barra segue sozinha para /conversa?nova=1.
+document.addEventListener('revy-nova', e => { if (paginaPronta) { e.preventDefault(); nova(); } });
 $('escolher-projeto').addEventListener('click', () => ($('lista-projetos').hidden ? abrirMenuProjetos() : fecharMenuProjetos()));
 document.addEventListener('click', e => { if (!e.target.closest('.cv-proj-escolha')) fecharMenuProjetos(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lista-projetos').hidden) { fecharMenuProjetos(); $('escolher-projeto').focus(); } });

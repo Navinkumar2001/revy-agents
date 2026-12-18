@@ -95,7 +95,7 @@ test('três colunas na ordem; cada card na sua, com o estado em palavras e o mot
   assert.equal(await p.locator('#terminados-botao').isVisible(), true);
   assert.equal(await p.locator('#terminados-botao').getAttribute('aria-expanded'), 'false');
   assert.equal(await p.locator('[data-coluna="feito"]').count(), 0, 'terminados fechado a cada visita');
-  assert.equal(await p.locator('.trilho a[data-s="equipe"]').getAttribute('aria-current'), 'page');
+  assert.equal(await p.locator('#trilho a[data-s="equipe"]').getAttribute('aria-current'), 'page');
   const seta = p.locator('#quadro-voltar');
   assert.equal(await seta.getAttribute('href'), '/conversa?agente=desenvolvedor-2');
   assert.equal(await seta.getAttribute('aria-label'), 'Voltar à conversa');

@@ -109,7 +109,7 @@ test("5 colunas com as etiquetas internas", sem, async (t) => {
   assert.match(await card(pagina, "Loja Exemplo Seis").innerText(), /telefone repetido/);
   assert.doesNotMatch(await card(pagina, "Loja Exemplo Um").innerText(), /aguardando|repetido|prévia|assumida/);
   assert.equal(await pagina.locator("#colunas [data-coluna=cliente] .vazio").count(), 1);
-  assert.equal(await pagina.locator('.trilho a[data-s="equipe"]').getAttribute("aria-current"), "page");
+  assert.equal(await pagina.locator('#trilho a[data-s="equipe"]').getAttribute("aria-current"), "page");
 });
 
 test("a faixa Hoje: enviadas e teto, fila de envio, para retomar, respostas e o que espera você", sem, async (t) => {

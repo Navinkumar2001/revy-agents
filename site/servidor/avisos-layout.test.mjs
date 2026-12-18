@@ -1,5 +1,5 @@
 // O aviso que some sozinho (toast.mjs) no navegador: um só jeito de dizer "deu certo" em toda tela, o botão de ação
-// (Desfazer) que o teclado alcança, e o lugar dele no celular, acima da barra do trilho. Servidor real, nada de rede.
+// (Desfazer) que o teclado alcança, e o lugar dele no celular, no pé da tela. Servidor real, nada de rede.
 // Fotos: AVISOS_FOTOS=<pasta>.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -160,24 +160,18 @@ test('aviso sem pendência com o foco dentro (o "Ver" do sino) não é trocado: 
   await p.waitForFunction(() => document.querySelector('.toast-texto')?.textContent === 'Salvo.', null, { timeout: 3000 });
 });
 
-test('celular 390x844: o aviso fica acima da barra do trilho, com o recuo da área segura; no PC, no pé da tela', sem, async (t) => {
+test('celular 390x844: o aviso fica no pé da tela, com o recuo da área segura (a barra virou gaveta); no PC, também no pé', sem, async (t) => {
   const cel = await abrir(t, '/', { largura: 390, altura: 844 });
-  await cel.p.locator('#trilho').waitFor();
+  await cel.p.locator('#trilho').waitFor({ state: 'attached' });
   await avisar(cel.p, 'Histórico apagado', { ms: 60_000, acao: 'Desfazer' });
   await cel.p.locator('.toast').waitFor();
-  const [aviso, barra] = [await caixa(cel.p, '.toast'), await caixa(cel.p, '#trilho')];
-  assert.ok(aviso.bottom <= barra.top - 8, `o aviso (fundo ${aviso.bottom}) acima da barra (topo ${barra.top})`);
+  const aviso = await caixa(cel.p, '.toast');
+  assert.ok(Math.abs(844 - aviso.bottom - 28) <= 1, `o aviso fica a 28 px do pé (${844 - aviso.bottom})`);
   assert.ok(aviso.left >= 8 && aviso.right <= 390 - 8, `o aviso cabe na largura (${aviso.left}..${aviso.right})`);
   const css = await readFile(new URL('../publico/casca.css', import.meta.url), 'utf8');
   // Guarda de texto: o headless não tem área segura (env() dá 0), então só o CSS mostra que ela entra na conta.
   assert.match(css, /\.toast\{[^}]*bottom:calc\([^}]*env\(safe-area-inset-bottom\)/, 'o pé do aviso soma o recuo da área segura');
   await foto(cel.p, 'toast-390-claro.png');
-  // A altura da barra mora numa variável só; mudou a barra, o aviso acompanha.
-  await cel.p.evaluate(() => document.documentElement.style.setProperty('--trilho-alto', '100px'));
-  const [aviso2, barra2] = [await caixa(cel.p, '.toast'), await caixa(cel.p, '#trilho')];
-  assert.ok(Math.abs(barra2.bottom - barra2.top - 100) <= 0.5, `a barra segue --trilho-alto (${barra2.bottom - barra2.top})`);
-  assert.ok(Math.abs(barra2.top - 12 - aviso2.bottom) <= 0.5, `o aviso fica 12 px acima da barra mais alta (fundo ${aviso2.bottom}, topo ${barra2.top})`);
-  assert.doesNotMatch(css, /\.toast\{[^}]*bottom:calc\(\d+px/, 'sem altura de barra fixa no pé do aviso');
   const pc = await abrir(t, '/', { largura: 1440, altura: 900 });
   await pc.p.locator('#trilho').waitFor();
   await avisar(pc.p, 'Salvo.', { ms: 60_000 });
