@@ -3,7 +3,7 @@
 // O painel mostra o argumento (`detalhe`) e a saída de cada tool; a máscara de segredos e o corte
 // ficam em registrarPasso (ops/agente/passos.mjs, ops/comum/mascara.mjs), não aqui.
 // O rótulo é a frase do cartão do chat (site/publico/cartao.mjs), sem argumento: esse vai no `detalhe`.
-import { anoteiDaSaida, rotuloDaTool, usoDe } from "../agente/passos.mjs";
+import { anoteiDaSaida, MAX_TEXTO, rotuloDaTool, usoDe } from "../agente/passos.mjs";
 import { nomeDoModelo } from "../agente/ajudantes.mjs";
 import { DO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { janelaAteCompactar } from "../agente/modelo.mjs";
@@ -25,6 +25,7 @@ export const rotuloDoClaude = (nome) => {
   return ROTULOS.find(([re]) => re.test(n))?.[1] ?? (n.startsWith("mcp__") ? rotuloDaTool(n.slice(5)) : "Trabalhando");
 };
 const MAX_PENSAMENTO = 8000;
+export const INTERVALO_PARCIAL = 150; // ms entre dois `parcial`; o painel lê a cada ~700 ms
 const MAX_SAIDA = 64 * 1024; // só limita memória; o corte de verdade é do registrarPasso
 const MAX_DETALHE = 4096;
 const texto = (v) => (typeof v === "string" ? v : "");
@@ -127,9 +128,13 @@ function resumoDe(result, { chamadas, ferramentas, erros, gasto }) {
 // foi interrompido). É como quem chama sabe que a mensagem escrita no fim de um turno só foi lida no turno seguinte.
 // `trace`: manda também os eventos do Trace do painel (`modelo` por chamada e `resumo` no `result`); quem só lê o resultado
 // (a leitura dos limites) não precisa deles.
-export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloDoAjudante = null, trace = false } = {}) {
+// `parciais` (só o chat do painel, com --include-partial-messages): os `text_delta` da conversa principal viram
+// { tipo: "parcial", texto } com o acumulado inteiro da chamada (quem recebe troca, não soma), até MAX_TEXTO. O bloco
+// `text` completo manda um último parcial com ele e zera; dali em diante vale o `texto`/resultado de sempre.
+export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloDoAjudante = null, trace = false, parciais = false } = {}) {
   const abertos = new Map(); // id -> { rotulo, desde }
   let final = null, sessao = null, ultimoTexto = "", pendentes = [], limite = null, janelas = null, usoDaChamada = null;
+  let parcial = "", parcialEm = -Infinity;
   // `usage` do `result` soma todas as chamadas do turno (44 chamadas viraram 2,8 milhões); o contexto é o da última.
   // `chamadas`: as da conversa principal (um evento por bloco; o id da mensagem junta os blocos da mesma chamada).
   const chamadas = new Set();
@@ -149,7 +154,14 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
     const saida = [];
     const blocos = Array.isArray(e.message?.content) ? e.message.content : [];
     if (e.type === "system" && e.subtype === "init") marco = agora();
-    if (e.type === "assistant") {
+    if (e.type === "stream_event") {
+      const d = e.event?.delta;
+      if (parciais && !e.parent_tool_use_id && e.event?.type === "content_block_delta" && d?.type === "text_delta" && typeof d.text === "string" && parcial.length < MAX_TEXTO) {
+        parcial = (parcial + d.text).slice(0, MAX_TEXTO);
+        const t = agora();
+        if (t - parcialEm >= INTERVALO_PARCIAL) { parcialEm = t; saida.push({ tipo: "parcial", texto: parcial }); }
+      }
+    } else if (e.type === "assistant") {
       // Subagente (Task) tem contexto próprio: só a conversa principal conta.
       // Usage zerado (provedor que só o manda no fim do stream, como o DeepSeek) não é o contexto: fica o último com número.
       if (!e.parent_tool_use_id) {
@@ -163,7 +175,10 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
         // aparecem como passos, a fala não.
         if (e.parent_tool_use_id && b?.type !== "tool_use") continue;
         if (b?.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim()) saida.push({ tipo: "pensamento", texto: b.thinking.trim().slice(0, MAX_PENSAMENTO) });
-        else if (b?.type === "text" && typeof b.text === "string") { ultimoTexto = b.text; textos.push(b.text); if (b.text.trim()) pendentes.push(b.text); }
+        else if (b?.type === "text" && typeof b.text === "string") {
+          ultimoTexto = b.text; textos.push(b.text); if (b.text.trim()) pendentes.push(b.text);
+          if (parcial) saida.push({ tipo: "parcial", texto: b.text.slice(0, MAX_TEXTO) });
+        }
         else if (b?.type === "tool_use" && typeof b.id === "string") {
           // Texto do mesmo turno antes de uma tool não é a resposta final: sai como "texto entre passos".
           for (const t of pendentes.splice(0)) saida.push({ tipo: "texto", texto: t });
@@ -177,6 +192,7 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
           saida.push({ tipo: "passo", fase: "inicio", id: b.id, tool, rotulo, detalhe });
         }
       }
+      if (!e.parent_tool_use_id) { parcial = ""; parcialEm = -Infinity; }
       // A chamada vai depois dos blocos dela: o evento se repete a cada bloco e o painel guarda o último (mesmo id).
       if (trace && !e.parent_tool_use_id) {
         const m = modelos.get(typeof e.message?.id === "string" ? e.message.id : `sem-id-${modelos.size - 1}`);

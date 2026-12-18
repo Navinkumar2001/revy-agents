@@ -9,6 +9,7 @@ import { argumentos, argumentosRestritos, comandoDoClaude, contextoDoTranscript,
 import { criarFluxo, fraseDoLimite, usoDoTranscript } from './fluxo.mjs';
 import { ambienteRestrito } from './ambiente.mjs';
 import { configuracaoRestrita } from './permissoes.mjs';
+import { MAX_TEXTO } from '../agente/passos.mjs';
 
 const FALSO = fileURLToPath(new URL('./teste/claude-falso.mjs', import.meta.url));
 const GRAVADO = readFileSync(new URL('./teste/fluxo-gravado.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean);
@@ -141,6 +142,66 @@ test('fluxo: a fala do subagente não aparece nem conta como texto do agente; os
   const eventos = [...linha([{ type: 'thinking', thinking: 'x' }, { type: 'text', text: 'Relatório do ajudante' }, tool('a')], { parent_tool_use_id: 'toolu_1' }), ...linha([{ type: 'text', text: 'Achei' }, tool('b')])];
   assert.deepEqual(eventos.map((e) => e.texto ?? e.id), ['a', 'Achei', 'b']);
   assert.deepEqual(f.resultado().textos, ['Achei']);
+});
+
+// Linha `stream_event` de texto do `--include-partial-messages` (2.1.332).
+const delta = (text, extra = {}) => JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }, session_id: SESSAO, parent_tool_use_id: null, ...extra });
+
+test('parciais: os pedaços de texto saem como o acumulado inteiro, no máximo a cada 150 ms', () => {
+  let t = 1000;
+  const f = criarFluxo({ parciais: true, agora: () => t });
+  assert.deepEqual(f.linha(delta('Olá')), [{ tipo: 'parcial', texto: 'Olá' }]);
+  t += 100;
+  assert.deepEqual(f.linha(delta(', tudo')), []);
+  t += 50;
+  assert.deepEqual(f.linha(delta(' bem?')), [{ tipo: 'parcial', texto: 'Olá, tudo bem?' }]);
+});
+
+test('parciais: o bloco de texto completo fecha o parcial e zera; a resposta final é a de sempre', () => {
+  let t = 0;
+  const f = criarFluxo({ parciais: true, agora: () => t });
+  f.linha(delta('Olá'));
+  f.linha(delta(', tudo'));
+  // O bloco inteiro manda um último parcial com o texto completo (o fim pode ter ficado no intervalo).
+  assert.deepEqual(f.linha(JSON.stringify({ type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'Olá, tudo bem?' }] } })), [{ tipo: 'parcial', texto: 'Olá, tudo bem?' }]);
+  t += 1000;
+  assert.deepEqual(f.linha(delta('Depois')), [{ tipo: 'parcial', texto: 'Depois' }]);
+  f.linha(JSON.stringify({ type: 'result', result: 'Olá, tudo bem?', session_id: SESSAO }));
+  assert.equal(f.resultado().texto, 'Olá, tudo bem?');
+});
+
+test('parciais: subagente, delta que não é texto e fluxo desligado não geram parcial', () => {
+  const ligado = criarFluxo({ parciais: true });
+  assert.deepEqual(ligado.linha(delta('do ajudante', { parent_tool_use_id: 'toolu_1' })), []);
+  assert.deepEqual(ligado.linha(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: '{"a"' } } })), []);
+  assert.deepEqual(ligado.linha(JSON.stringify({ type: 'assistant', parent_tool_use_id: 'toolu_1', message: { content: [{ type: 'text', text: 'Relatório' }] } })), []);
+  assert.deepEqual(criarFluxo().linha(delta('Olá')), []);
+});
+
+test('parciais: sem stream_event a saída é a mesma do fluxo desligado', () => {
+  const eventos = (opcoes) => { let t = 0; const f = criarFluxo({ ...opcoes, agora: () => (t += 10) }); return GRAVADO.flatMap((l) => f.linha(l)); };
+  assert.deepEqual(eventos({ parciais: true }), eventos({}));
+});
+
+test('parciais: resposta de 20 mil caracteres nunca passa de MAX_TEXTO no parcial', () => {
+  let t = 0;
+  const f = criarFluxo({ parciais: true, agora: () => (t += 200) });
+  const parciais = Array.from({ length: 200 }, () => f.linha(delta('x'.repeat(100)))).flat();
+  assert.ok(parciais.length > 1);
+  assert.ok(parciais.every((e) => e.tipo === 'parcial' && e.texto.length <= MAX_TEXTO));
+  assert.equal(parciais.at(-1).texto.length, MAX_TEXTO);
+});
+
+test('argumentos: --include-partial-messages só com parciais', () => {
+  assert.ok(!argumentos({ sessao: SESSAO, primeira: true, settings: {} }).includes('--include-partial-messages'));
+  assert.ok(argumentos({ sessao: SESSAO, primeira: true, settings: {}, parciais: true }).includes('--include-partial-messages'));
+});
+
+test('rodar com parciais: os pedaços do claude chegam como parcial antes do texto final', async (t) => {
+  const eventos = [];
+  const r = await rodar(base({ cwd: pasta(t), parciais: true, aoEvento: (e) => eventos.push(e), env: { FALSO_CLAUDE: JSON.stringify({ linhas: [delta('Oi'), JSON.stringify({ type: 'assistant', message: { id: 'm', content: [{ type: 'text', text: 'Oi!' }] } }), JSON.stringify({ type: 'result', result: 'Oi!', session_id: SESSAO })] }) } }));
+  assert.deepEqual(eventos.filter((e) => e.tipo === 'parcial').map((e) => e.texto), ['Oi', 'Oi!']);
+  assert.equal(r.texto, 'Oi!');
 });
 
 test('fluxo: o passo do ajudante leva o modelo na frente da tarefa; com provedor, o do provedor', () => {

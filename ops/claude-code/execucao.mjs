@@ -44,9 +44,10 @@ export const TOOLS_ROTINA = "Bash,Read,Glob,Grep,Skill,ToolSearch";
 export const COMPACTAR_EM = JANELA_DE_COMPACTACAO;
 // `ajudantes` (módulo `subagentes`): o chat ganha `Agent`, na escrita e no só leitura; a esteira já tem.
 // `ferramentas`: a lista do --tools dada por quem chamou (a rotina), no lugar do cálculo por modo.
-export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false, ajudantes = false, ferramentas = null }) {
+// `parciais` (só o chat do painel): a resposta chega em pedaços (`stream_event`), que o fluxo junta em eventos `parcial`.
+export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false, ajudantes = false, ferramentas = null, parciais = false }) {
   return [
-    "-p", ...(esteira ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--verbose",
+    "-p", ...(esteira ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--verbose", ...(parciais ? ["--include-partial-messages"] : []),
     ...(esteira ? [] : ["--restricted"]), "--strict-mcp-config", ...(mcpConfig ? ["--mcp-config", typeof mcpConfig === "string" ? mcpConfig : JSON.stringify(mcpConfig)] : []),
     "--tools", ferramentas ?? (esteira ? TOOLS_ESTEIRA : `${leitura ? TOOLS_LEITURA : TOOLS}${ajudantes ? ",Agent" : ""}`),
     ...pluginDirs.flatMap((d) => ["--plugin-dir", d]),
@@ -178,7 +179,7 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 // Na esteira, o `close` chama `parar` uma vez e só resolve ou rejeita depois dele: quem chamou recebe a etapa com o scope
 // já parado. `matar` (síncrono) segue para o corte e o cancelamento.
 // `restrito` + `tools`: argumentosRestritos e ambienteRestrito (cwd = pasta da rodada, com `tmp/`); vale o `tempoMax`.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, aoPergunta = null, aoControle = () => {}, silencioMax = 30 * 60_000, tempoMax = 30 * 60_000, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, parciais = false, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, aoPergunta = null, aoControle = () => {}, silencioMax = 30 * 60_000, tempoMax = 30 * 60_000, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     if (restrito && esteira) return falha(new Error("o modo restrito não roda como esteira"));
@@ -224,10 +225,10 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       bin, binArgs, teto, unidade, temSystemdRun, ambiente,
       args: restrito
         ? argumentosRestritos({ sessao, tools, mcpConfig: mcpArquivo, settings, sistema, esforco, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null) })
-        : argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, mcpConfig: mcpArquivo, pluginDirs, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null), sistema, ajudantes, ferramentas }),
+        : argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, mcpConfig: mcpArquivo, pluginDirs, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null), sistema, ajudantes, ferramentas, parciais }),
     });
     try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: lideraGrupo() && comando.comando !== "systemd-run" }); } catch (e) { limparMcp(); return falha(e); }
-    const fluxo = criarFluxo({ cwd, turnos: esteira, modeloDoAjudante: provedor?.modelo ?? null, trace: true });
+    const fluxo = criarFluxo({ cwd, turnos: esteira, modeloDoAjudante: provedor?.modelo ?? null, trace: true, parciais });
     let cortado = null, entradaFechada = false, resto = "", erros = "", terminou = false, abortado = false;
     const fim = (f) => { if (terminou) return; terminou = true; limparMcp(); clearTimeout(relogio); clearTimeout(total); sinal?.removeEventListener("abort", aoAbortar); f(); };
     // Só rejeita quando o filho já morreu: a próxima mensagem não começa com o anterior ainda mexendo na worktree.

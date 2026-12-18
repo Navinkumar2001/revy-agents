@@ -79,6 +79,7 @@ test('primeira mensagem cria a sessão, a segunda retoma; passos vão ao arquivo
   assert.match(r.mensagem, /feito/); assert.match(r.mensagem, /Juntado em `feat\/vps-telegram`/); assert.equal(r.modelo, 'claude-code');
   assert.equal(chamadas[0].primeira, true); assert.equal(chamadas[0].sessao, CONVERSA); assert.equal(chamadas[0].esforco, 'high');
   assert.match(chamadas[0].texto, /Painel: conversa do Claude Code/);
+  assert.equal(chamadas[0].parciais, true, 'o chat mostra a resposta sendo escrita');
   await cc.enviar({ texto: 'mais uma', conversa: CONVERSA, pessoa: 'ana' });
   assert.equal(chamadas[1].primeira, false); assert.equal(chamadas[1].texto, 'mais uma');
   const ev = lerPassos(raiz, CONVERSA, 0).eventos.map(e => e.tipo);
@@ -964,6 +965,7 @@ test('rodarEtapa: o claude-falso roda sem --restricted, com stdin em stream-json
   assert.equal(r.texto, 'grill fechado');
   const reg = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').pop());
   assert.ok(!reg.args.includes('--restricted'), 'a esteira roda sem --restricted');
+  assert.ok(!reg.args.includes('--include-partial-messages'), 'a esteira não pede a resposta em pedaços');
   assert.equal(reg.args[reg.args.indexOf('--input-format') + 1], 'stream-json');
   assert.ok(reg.args.some((a, i) => a === '--add-dir' && reg.args[i + 1] === trabalho), 'a pasta do card vai em --add-dir');
   assert.equal(reg.args[reg.args.indexOf('--session-id') + 1], CONVERSA);

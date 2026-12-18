@@ -7,8 +7,9 @@
 // e corta cada campo antes de gravar. O pensamento do modelo vai inteiro, mas o painel é a única
 // tela que lê esses arquivos. O pedido de aprovação
 // (ops/aprovacao/aprovacao.mjs) leva o resumo do cartão, como para quem e assunto, e nunca campo de segredo.
-import { appendFileSync, closeSync, mkdirSync, openSync, readSync, statSync, truncateSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, readSync, rmSync, statSync, truncateSync } from "node:fs";
 import { join } from "node:path";
+import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { nomeDoModelo } from "./ajudantes.mjs";
 import { DO_WHATSAPP, ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
@@ -83,6 +84,13 @@ export function rotuloDaTool(nome) {
 }
 
 const arquivoDe = (estado, sessao) => join(estado, "passos", `${String(sessao).replace(/[^\w-]/g, "_").slice(0, 80)}.jsonl`);
+// O texto que o Claude Code ainda está escrevendo (evento `parcial`, sempre o acumulado inteiro): só o último fica, num
+// arquivo ao lado, para o .jsonl não crescer a cada pedaço. Qualquer outro evento o apaga; as leituras o põem no fim.
+const parcialDe = (estado, sessao) => arquivoDe(estado, sessao).replace(/\.jsonl$/, ".parcial.json");
+const comParcial = (estado, sessao, r) => {
+  const p = lerJson(parcialDe(estado, sessao));
+  return p?.tipo === "parcial" ? { ...r, eventos: [...r.eventos, p] } : r;
+};
 
 // Últimos `max` bytes de UTF-8, sem partir um caractere no meio.
 function fimEmBytes(texto, max) {
@@ -111,6 +119,8 @@ export function registrarPasso(estado, sessao, evento, { agora = Date.now(), seg
     evento = limpar(evento, segredos ?? segredosPadrao());
     const arquivo = arquivoDe(estado, sessao);
     mkdirSync(join(estado, "passos"), { recursive: true });
+    if (evento.tipo === "parcial") return gravarAtomico(parcialDe(estado, sessao), JSON.stringify({ t: agora, ...evento }));
+    rmSync(parcialDe(estado, sessao), { force: true });
     if (evento.tipo === "inicio") { try { if (statSync(arquivo).size > MAX_ARQUIVO) truncateSync(arquivo, 0); } catch { /* ainda não existe */ } }
     appendFileSync(arquivo, JSON.stringify({ t: agora, ...evento }) + "\n");
   } catch { /* sem passos, o painel só mostra "digitando" */ }
@@ -303,7 +313,8 @@ export function lerTurnoAtual(estado, sessao) {
   }
   const i = eventos.findLastIndex((e) => e.tipo === "inicio");
   const turno = i < 0 ? [] : eventos.slice(i);
-  return { pos: inicio + fim + 1, eventos: turno.some((e) => e.tipo === "fim") ? [] : turno };
+  if (!turno.length || turno.some((e) => e.tipo === "fim")) return { pos: inicio + fim + 1, eventos: [] };
+  return comParcial(estado, sessao, { pos: inicio + fim + 1, eventos: turno });
 }
 
 export function lerPassos(estado, sessao, desde) {
@@ -316,10 +327,10 @@ export function lerPassos(estado, sessao, desde) {
   const fd = openSync(arquivo, "r");
   try { readSync(fd, buf, 0, buf.length, desde); } finally { closeSync(fd); }
   const fim = buf.lastIndexOf(10);
-  if (fim < 0) return { pos: desde, eventos: [] };
+  if (fim < 0) return comParcial(estado, sessao, { pos: desde, eventos: [] });
   const eventos = [];
   for (const linha of buf.subarray(0, fim).toString("utf8").split("\n")) {
     try { const e = JSON.parse(linha); if (e && typeof e === "object") eventos.push(e); } catch { /* linha torta */ }
   }
-  return { pos: desde + fim + 1, eventos };
+  return comParcial(estado, sessao, { pos: desde + fim + 1, eventos });
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_ARQUIVO, arquivoDoNavegador, criarMedidor, eventoDeTool, usoDe, anoteiDaSaida, lerPassos, lerTurnoAtual, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
+import { MAX_ARQUIVO, MAX_TEXTO, arquivoDoNavegador, criarMedidor, eventoDeTool, usoDe, anoteiDaSaida, lerPassos, lerTurnoAtual, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
 
 test("rótulos: tools conhecidas em português comum, desconhecida vira Trabalhando", () => {
   assert.equal(rotuloDaTool("brain__listar"), "Lendo as anotações");
@@ -199,6 +199,35 @@ test("lerTurnoAtual: devolve os eventos desde o último inicio e a posição do 
   // Turno já acabado: nada a retomar.
   registrarPasso(estado, "s1", { tipo: "fim" }, { agora: 6 });
   assert.deepEqual(lerTurnoAtual(estado, "s1").eventos, []);
+});
+
+test("parcial: só o último fica guardado, sai no fim de cada leitura e some quando chega outro evento", (t) => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-parcial-")); t.after(() => rmSync(estado, { recursive: true, force: true }));
+  registrarPasso(estado, "s1", { tipo: "inicio" }, { agora: 1 });
+  const marca = lerPassos(estado, "s1", -1).pos;
+  registrarPasso(estado, "s1", { tipo: "parcial", texto: "Olá" }, { agora: 2 });
+  registrarPasso(estado, "s1", { tipo: "parcial", texto: "Olá, tudo" }, { agora: 3 });
+  assert.equal(lerPassos(estado, "s1", -1).pos, marca, "o parcial não entra no arquivo do turno");
+  assert.deepEqual(lerPassos(estado, "s1", marca), { pos: marca, eventos: [{ t: 3, tipo: "parcial", texto: "Olá, tudo" }] });
+  assert.deepEqual(lerTurnoAtual(estado, "s1").eventos.map((e) => e.texto ?? e.tipo), ["inicio", "Olá, tudo"]);
+  assert.deepEqual(lerPassos(estado, "s1", -1).eventos, [], "só a posição, como antes");
+  registrarPasso(estado, "s1", { tipo: "texto", texto: "Olá, tudo bem?" }, { agora: 4 });
+  assert.deepEqual(lerPassos(estado, "s1", marca).eventos.map((e) => e.tipo), ["texto"]);
+});
+
+test("parcial: resposta de 20 mil caracteres não passa de MAX_TEXTO nem faz o arquivo do turno passar de MAX_ARQUIVO; segredo sai mascarado", (t) => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-parcial-")); t.after(() => rmSync(estado, { recursive: true, force: true }));
+  const segredo = "Zq9XkL2mNp7RvT4wYb8H";
+  registrarPasso(estado, "s1", { tipo: "inicio" });
+  let texto = segredo;
+  while (texto.length < 20_000) { texto += "x".repeat(100); registrarPasso(estado, "s1", { tipo: "parcial", texto }, { segredos: [segredo] }); }
+  registrarPasso(estado, "s1", { tipo: "fim", ok: true });
+  assert.ok(lerPassos(estado, "s1", -1).pos < MAX_ARQUIVO);
+  registrarPasso(estado, "s1", { tipo: "inicio" });
+  registrarPasso(estado, "s1", { tipo: "parcial", texto }, { segredos: [segredo] });
+  const [p] = lerTurnoAtual(estado, "s1").eventos.filter((e) => e.tipo === "parcial");
+  assert.equal(p.texto.length, MAX_TEXTO);
+  assert.ok(!p.texto.includes(segredo) && p.texto.includes("•••"));
 });
 
 test("aprender: rótulo em português e a linha Anotei sai do dado da ferramenta", () => {
