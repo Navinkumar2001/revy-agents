@@ -15,6 +15,9 @@ import { lerFato } from "../empresa/fatos.mjs";
 import { memoriaProjetosLigada } from "../empresa/memoria-projetos.mjs";
 
 export const PRESENCA_MS = 90_000;
+const GUARDA_AVISOS_MS = 7 * 24 * 3600_000;
+const RECENTE_MS = 3600_000;
+const MAX_AVISOS = 10;
 const MAX_ENDPOINT = 1000;
 
 export function chavesVapid(raiz) {
@@ -71,6 +74,11 @@ export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, co
     // { titulo, corpo, url, tag }. Não manda para o aparelho com o painel visível (a página já avisa);
     // os outros aparelhos da pessoa recebem. Devolve quantos saíram.
     async avisar(pessoa, aviso, { agora = Date.now() } = {}) {
+      // Guarda para o app de desktop, que busca em vez de receber push. Falha aqui não segura o push.
+      try {
+        await q("insert into push_avisos (pessoa, aviso, quando) values ($1, $2, $3)", [pessoa, JSON.stringify(aviso), agora]);
+        await q("delete from push_avisos where pessoa = $1 and quando < $2", [pessoa, agora - GUARDA_AVISOS_MS]);
+      } catch { /* banco sem a migração 036 */ }
       const { rows: todas } = await q("select endpoint, chaves, visto from push_inscricoes where pessoa = $1", [pessoa]);
       const rows = todas.filter((r) => r.visto == null || agora - Number(r.visto) >= PRESENCA_MS);
       if (!rows.length) return 0;
@@ -85,6 +93,19 @@ export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, co
         }
       }
       return enviados;
+    },
+    // O app de desktop pergunta "o que saiu depois do aviso <desde>?". Sem desde (app que acabou de abrir),
+    // só o ponto de partida: não despeja os avisos antigos. Avisos de mais de uma hora não voltam.
+    async avisosDesde(pessoa, desde, { agora = Date.now() } = {}) {
+      const { rows: [{ ultimo }] } = await q("select coalesce(max(id), 0)::bigint as ultimo from push_avisos where pessoa = $1", [pessoa]);
+      const ponto = /^\d{1,18}$/.test(String(desde ?? "")) ? String(desde) : null;
+      // Ponto à frente do banco (banco recriado): recomeça do último que existe.
+      if (ponto === null || BigInt(ponto) > BigInt(ultimo)) return { ultimo: String(ultimo), avisos: [] };
+      const { rows } = await q("select id, aviso from push_avisos where pessoa = $1 and id > $2 and quando >= $3 order by id limit $4", [pessoa, ponto, agora - RECENTE_MS, MAX_AVISOS]);
+      return {
+        ultimo: String(ultimo),
+        avisos: rows.map((r) => ({ id: String(r.id), titulo: r.aviso.titulo, corpo: r.aviso.corpo, url: r.aviso.url, tag: r.aviso.tag })),
+      };
     },
   };
 }

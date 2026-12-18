@@ -25,5 +25,7 @@ npm run mac         # dist/*.dmg e *.zip (rodar num Mac)
 - Primeira abertura: pede o endereço do painel (`https://`, ou `http://` só para `localhost`). Fica em `config.json` na pasta de dados do app.
 - Navegação: o painel e o login (Cloudflare Access, Google, Microsoft, GitHub) ficam na janela; link de fora abre no navegador.
 - Fechar a janela esconde; sair é pelo menu do ícone perto do relógio. "Trocar o servidor…" volta à primeira tela.
-- Avisos: o Electron não recebe Web Push. Com o app aberto perto do relógio, a página fica viva; o aviso do painel dentro do app ainda falta.
+- Avisos: o Electron não recebe Web Push. A cada 20 s o app pergunta ao painel (`/api/push/avisos`) o que saiu e mostra no Windows/Mac,
+  menos quando a janela está na frente (a página já mostra). Clicar abre a tela do aviso.
+- Testar sem mexer na Revy instalada: `REVY_DADOS=<pasta> npm start`.
 - Sem atualização automática por enquanto: o repositório é privado. Versão nova do app = instalar o `.exe` novo por cima.

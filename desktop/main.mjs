@@ -1,14 +1,15 @@
 // App de desktop da Revy, modo A: uma janela para o painel que roda no servidor (VPS).
 // As telas vêm do servidor; este app só cuida da janela, do ícone perto do relógio, do atalho e de abrir no login.
-import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain } from "electron";
+import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor } from "electron";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto } from "./logica.mjs";
 
 const aqui = dirname(fileURLToPath(import.meta.url));
 const ATALHO = "CommandOrControl+Alt+R";
 const ESCONDIDO = process.argv.includes("--escondido");
+const AVISOS_A_CADA_MS = 20_000;
 
 let janela = null;
 let bandeja = null;
@@ -26,6 +27,9 @@ function gravarConfig(mudanca) {
   renameSync(tmp, arquivoConfig());
   return nova;
 }
+
+// Pasta de dados à parte, para testar sem mexer na Revy instalada (REVY_DADOS=<pasta> npm start).
+if (process.env.REVY_DADOS) app.setPath("userData", process.env.REVY_DADOS);
 
 // --- uma instância só: abrir de novo traz a janela que já existe ---
 if (!app.requestSingleInstanceLock()) {
@@ -48,6 +52,44 @@ function iniciar() {
   criarBandeja();
   if (!globalShortcut.register(ATALHO, alternar)) console.warn(`atalho ${ATALHO} já está em uso`);
   abrirPainelOuPrimeiraTela();
+  buscarAvisos();
+  setInterval(buscarAvisos, AVISOS_A_CADA_MS);
+  powerMonitor.on("resume", buscarAvisos);
+}
+
+// --- avisos: o Electron não recebe Web Push, então o app pergunta ao painel o que saiu ---
+// Os mesmos avisos que vão ao celular (resposta pronta, pedido de aprovação). Com a janela na frente,
+// a própria página já mostra; o aviso do Windows só sai com ela escondida ou atrás de outra.
+let pontoDosAvisos = null;
+let origemDoPonto = null;
+let buscando = false;
+async function buscarAvisos() {
+  const origem = lerConfig().endereco;
+  if (!origem || buscando) return;
+  if (origemDoPonto !== origem) { pontoDosAvisos = null; origemDoPonto = origem; }
+  buscando = true;
+  try {
+    const consulta = pontoDosAvisos ? `?desde=${pontoDosAvisos}` : "";
+    const r = await session.defaultSession.fetch(`${origem}/api/push/avisos${consulta}`, { credentials: "include", redirect: "manual", cache: "no-store" });
+    if (!r.ok || !String(r.headers.get("content-type")).includes("json")) return; // sem login ou servidor fora: tenta na próxima
+    const resposta = await r.json();
+    const primeira = pontoDosAvisos === null;
+    pontoDosAvisos = proximoPonto(pontoDosAvisos, resposta);
+    if (primeira) return;
+    const naFrente = janela?.isVisible() && janela.isFocused();
+    for (const aviso of Array.isArray(resposta.avisos) ? resposta.avisos : []) {
+      if (!naFrente) mostrarAviso(origem, aviso);
+    }
+  } catch { /* rede fora: tenta na próxima */ } finally {
+    buscando = false;
+  }
+}
+
+function mostrarAviso(origem, aviso) {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title: String(aviso.titulo ?? "Revy").slice(0, 80), body: String(aviso.corpo ?? "").slice(0, 300), icon: icone(), silent: false });
+  n.on("click", () => { mostrar(); janela.loadURL(enderecoDoAviso(origem, aviso.url)); });
+  n.show();
 }
 
 function criarJanela() {

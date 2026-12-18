@@ -51,3 +51,17 @@ export function destinoDeJanelaNova(alvo, origem) {
 export function agenteSemElectron(agente) {
   return String(agente).replace(/\s(Electron|revy-desktop|Revy)\/\S+/g, "");
 }
+
+// Onde o clique num aviso leva: só caminhos do próprio painel; o resto abre a primeira tela.
+export function enderecoDoAviso(origem, caminho) {
+  const c = String(caminho ?? "");
+  if (!c.startsWith("/") || c.startsWith("//") || c.includes("\\")) return enderecoInicial(origem);
+  const url = new URL(c, origem);
+  return url.origin === origem ? url.href : enderecoInicial(origem);
+}
+
+// O ponto da busca de avisos: só o número que o servidor devolveu.
+export function proximoPonto(atual, resposta) {
+  const ultimo = String(resposta?.ultimo ?? "");
+  return /^\d{1,18}$/.test(ultimo) ? ultimo : atual;
+}

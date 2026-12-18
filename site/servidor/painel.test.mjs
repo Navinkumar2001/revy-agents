@@ -668,7 +668,7 @@ test('cache: arquivo com o ?v= dele fica guardado, versão velha não; imagem se
 });
 test('push: manifest, ícones e service worker sem login; chave e inscrição só com sessão e CSRF', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
- const chamadas=[]; const push={chavePublica:()=>'CHAVE',inscrever:async(p,d)=>{chamadas.push(['inscrever',p,d.endpoint]);return {inscrito:true};},remover:async()=>({removido:true}),marcarPresenca:async(p)=>{chamadas.push(['presenca',p]);},avisar:async()=>0};
+ const chamadas=[]; const push={chavePublica:()=>'CHAVE',inscrever:async(p,d)=>{chamadas.push(['inscrever',p,d.endpoint]);return {inscrito:true};},remover:async()=>({removido:true}),marcarPresenca:async(p)=>{chamadas.push(['presenca',p]);},avisar:async()=>0,avisosDesde:async(p,desde)=>{chamadas.push(['avisos',p,desde]);return {ultimo:'7',avisos:[]};}};
  const {url,sessao}=await subir(t,raiz,'uma-senha',undefined,{push}); const headers=await sessao();
  for(const p of ['/manifest.webmanifest','/sw.js','/icone-192.png','/icone-512.png','/icone-mascara.png','/icone-apple.png','/favicon.svg']) assert.equal((await fetch(url+p)).status,200,p);
  assert.match((await fetch(url+'/manifest.webmanifest')).headers.get('content-type'),/manifest\+json/);
@@ -679,7 +679,10 @@ test('push: manifest, ícones e service worker sem login; chave e inscrição s�
  assert.equal((await post('/api/push/inscrever',{endpoint:'https://x/1'},{})).status,403);
  assert.equal((await post('/api/push/inscrever',{endpoint:'https://x/1'})).status,200);
  assert.equal((await post('/api/push/presenca',{})).status,200);
- assert.deepEqual(chamadas,[['inscrever','ana','https://x/1'],['presenca','ana']]);
+ // O app de desktop busca os avisos com a sessão; sem sessão não vê nada.
+ assert.equal((await fetch(url+'/api/push/avisos?desde=3')).status,401);
+ const avisos=await fetch(url+'/api/push/avisos?desde=3',{headers}); assert.equal(avisos.headers.get('cache-control'),'no-store'); assert.deepEqual(await avisos.json(),{ultimo:'7',avisos:[]});
+ assert.deepEqual(chamadas,[['inscrever','ana','https://x/1'],['presenca','ana'],['avisos','ana','3']]);
 });
 
 test('rede de casa: PAINEL_HOST valida o IP e o login por IP da LAN funciona em http, sem Secure, com CSRF só para o próprio Host', async t => {

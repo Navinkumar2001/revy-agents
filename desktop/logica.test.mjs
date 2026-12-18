@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto } from "./logica.mjs";
 
 test("endereço digitado vira a origem do painel, só https fora do computador", () => {
   assert.equal(normalizarEndereco("painel.exemplo.com.br"), "https://painel.exemplo.com.br");
@@ -44,4 +44,20 @@ test("janela nova: do painel fica no app, de fora abre no navegador, o resto nã
 test("o user agent sai sem a marca do Electron", () => {
   const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Revy/0.1.0 Chrome/142.0.0.0 Electron/45.8.2 Safari/537.36";
   assert.equal(agenteSemElectron(ua), "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36");
+});
+
+test("clique no aviso abre só caminho do painel", () => {
+  const origem = "https://painel.exemplo.com.br";
+  assert.equal(enderecoDoAviso(origem, "/conversa?abrir=c1"), "https://painel.exemplo.com.br/conversa?abrir=c1");
+  assert.equal(enderecoDoAviso(origem, "/mapa?fila"), "https://painel.exemplo.com.br/mapa?fila");
+  assert.equal(enderecoDoAviso(origem, "//golpe.io/x"), "https://painel.exemplo.com.br/conversa");
+  assert.equal(enderecoDoAviso(origem, "/\\golpe.io"), "https://painel.exemplo.com.br/conversa");
+  assert.equal(enderecoDoAviso(origem, "https://golpe.io/"), "https://painel.exemplo.com.br/conversa");
+  assert.equal(enderecoDoAviso(origem, undefined), "https://painel.exemplo.com.br/conversa");
+});
+
+test("ponto da busca de avisos só anda com número do servidor", () => {
+  assert.equal(proximoPonto(null, { ultimo: "12" }), "12");
+  assert.equal(proximoPonto("12", { ultimo: "x" }), "12");
+  assert.equal(proximoPonto("12", null), "12");
 });
