@@ -26,7 +26,7 @@ import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, esforcoDaEtapa, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
-  COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, blocoDeMensagens, desdeDaChecagem, lerCriterios, mesmaArea, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, notaDeQuemNaoMuda, pedidoDaEtapa,
+  COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, blocoDeMensagens, desdeDaChecagem, lerCriterios, linhaDoEstado, mesmaArea, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, notaDeQuemNaoMuda, pedidoDaEtapa,
   pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, tituloDaPr, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
@@ -69,8 +69,10 @@ const CARD_LIMPO = "Este card terminou há mais de uma semana e o trabalho dele 
 // "Ver passos". Resposta ao dono e fala final não esperam.
 const ENTRE_FALAS = 2 * 60_000;
 const LIMITE_FALA = 400;
-const ESCREVEU_NO_MEIO = "[Painel: o dono escreveu enquanto você trabalha. Antes do próximo passo, responda a ele em texto, em português, em uma ou duas frases: o que entendeu e o que vai fazer. Depois siga o trabalho já contando com isso.]";
-const PAROU_PARA_OUVIR = "[Painel: o dono te interrompeu para ser ouvido. Largue o que estava fazendo. Antes de usar qualquer ferramenta, responda a ele em texto: uma ou duas frases dizendo o que entendeu e o que vai fazer. Depois faça o que ele pediu. Só volte ao trabalho de antes se o pedido dele não mudar isso; se ele pediu para parar, pare e espere.]";
+const ESCREVEU_NO_MEIO = "[Painel: o dono escreveu enquanto você trabalha. Antes do próximo passo, responda a ele em texto, em português. Se ele fez uma pergunta, responda primeiro a ela, direto, com os números do estado abaixo quando servirem. Se é um pedido, diga em uma ou duas frases o que entendeu e o que vai fazer. Depois siga o trabalho já contando com isso.]";
+const PAROU_PARA_OUVIR = "[Painel: o dono te interrompeu para ser ouvido. Largue o que estava fazendo. Antes de usar qualquer ferramenta, responda a ele em texto. Se ele fez uma pergunta, responda primeiro a ela, direto; se é um pedido, diga em uma ou duas frases o que entendeu e o que vai fazer. Depois faça o que ele pediu. Só volte ao trabalho de antes se o pedido dele não mudar isso; se ele pediu para parar, pare e espere.]";
+// Sessões com o contexto conhecido guardadas, no máximo: o número da última chamada de cada uma, para a linha do estado.
+const MAX_CONTEXTOS = 200;
 // Vezes que o card parado reabre por uma mesma mensagem. Passou disso (o Dev acaba sem falar nada), a esteira avisa e desiste.
 const MAX_REABERTURAS = 2;
 const PARADOS = ["pr-pronta", "conferir", "feito", "travou", "spec-para-aprovar"];
@@ -352,6 +354,16 @@ export function criarEsteira({
   // Avisa quando o commit de um card entrou em produção; sem o leitor do deploy não há o que olhar.
   const noAr = deploy ? criarNoAr({ banco, deploy, avisos, agora }) : null;
   const vivas = new Map();
+  // Contexto (tokens) da última chamada de cada sessão do claude, enquanto o processo do painel vive: a volta que retoma a
+  // sessão já começa sabendo. Sem número (DeepSeek manda zerado), a sessão não entra.
+  const contextos = new Map();
+  const guardarContexto = (sessao, n) => {
+    if (!sessao || !Number.isFinite(n) || n <= 0) return;
+    contextos.delete(sessao); contextos.set(sessao, n);
+    while (contextos.size > MAX_CONTEXTOS) contextos.delete(contextos.keys().next().value);
+  };
+  // A linha do estado da rodada viva: ticket, etapa e contexto da sessão, se o Claude Code o contou.
+  const estadoDa = (entrada) => linhaDoEstado({ ...entrada.posicao, contexto: contextos.get(entrada.sessao) });
   // numero -> processos `claude` do card que ainda não fecharam. Uma rodada encerrada sai de `vivas` na hora, mas o
   // processo só fecha depois: até lá, nada abre outra rodada do mesmo card (mesma sessão).
   const rodando = new Map();
@@ -429,7 +441,8 @@ export function criarEsteira({
   function mandar(entrada, m, jaNaHora = false) {
     const nota = notaDeQuemNaoMuda(entrada.etapa);
     if (jaNaHora) entrada.controle.interromper();
-    if (entrada.controle.enviar(`${m.texto}\n\n${jaNaHora ? PAROU_PARA_OUVIR : ESCREVEU_NO_MEIO}${nota}`) !== true) return false;
+    const estado = estadoDa(entrada);
+    if (entrada.controle.enviar(`${m.texto}\n\n${jaNaHora ? PAROU_PARA_OUVIR : ESCREVEU_NO_MEIO}${nota}${estado ? `\n${estado}` : ""}`) !== true) return false;
     if (jaNaHora) entrada.interrompida = true;
     entrada.dadas.add(m.id); entrada.enviadas.push(m); entrada.aLer.push(m.id);
     return true;
@@ -477,6 +490,8 @@ export function criarEsteira({
   // fala depois disso é a resposta.
   function ouvir(card, entrada, e) {
     if (entrada.encerrada) return;
+    // Cada chamada da conversa principal traz o contexto que mandou ao modelo (subagente não vem aqui).
+    if (e.tipo === "modelo" && e.fase === "fim") guardarContexto(entrada.sessao, (e.entrada ?? 0) + (e.cacheLido ?? 0) + (e.cacheEscrito ?? 0));
     const leu = () => entrada.lidas.push(...entrada.aLer.splice(0));
     const dizerSe = (texto, pode) => {
       const fala = turno({ texto }).resposta;
@@ -642,6 +657,7 @@ export function criarEsteira({
     const soltarVaga = vagas ? await esperarVaga(vagas, entrada.parar.signal) : null;
     rodando.set(card.numero, (rodando.get(card.numero) ?? 0) + 1);
     const navegador = entrada.comNavegador ? pastasDoNavegador(raiz, card.numero) : null;
+    entrada.sessao = sessao;
     const desde = agora();
     let gasto = null;
     try {
@@ -655,6 +671,7 @@ export function criarEsteira({
         aoEvento: (e) => ouvir(card, entrada, e),
       }));
       gasto = r?.gasto ?? null;
+      guardarContexto(sessao, r?.uso?.contexto);
       return r;
     } catch (e) {
       gasto = e?.gasto ?? null;
@@ -834,17 +851,20 @@ export function criarEsteira({
       // Só o QA usa os comandos (o preparo); a detecção no repo lê arquivos e pergunta pelo binário, então fica só nele.
       const cmds = etapa === "qa" ? comandosDoCard({ raiz, card: gravado, worktree: ciclo.estadoDe?.(gravado.conversa)?.worktree, detectar }) : null;
       const testes = etapa === "dev" ? testesDaChecagem(gravado, lidos) : null;
+      entrada.posicao = { etapa, ticket: (gravado.subcard ?? 0) + 1, tickets: lerTickets(specDo(numero)).length };
+      entrada.sessao = sessao;
+      const estado = estadoDa(entrada);
       const inicial = pedidoDaEtapa({
         card: gravado, etapa, pasta, comandos: cmds?.checagem ? { checagem: cmds.checagem, preparo: cmds.preparo } : null, mensagens, retorno, descartados,
         padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior, anterior,
         instrucoes: instrucoesDoProjeto(raiz, gravado.projeto), anexos: anexosDoCard(raiz, numero), situacao: bloco,
-        ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos, testes }),
+        ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos, testes }), estado,
       });
       // Volta do Dev que retoma a sessão logo depois da checagem vermelha ou do ticket anterior da mesma área: só o que é novo.
       const continua = etapa === "dev" && retomar && card.sessao && !texto && !conflitos.length ? continuacaoDe(lidos, retorno) : null;
       let pedido = texto ?? (continua ? pedidoDeContinuacao({ card: gravado, motivo: continua, retorno, mensagens,
-        ticket: lerTickets(specDo(numero))[gravado.subcard ?? 0], testes }) : inicial);
-      if (texto && mensagens.length) pedido += `\n\n${bloco}\n\n${blocoDeMensagens(etapa, mensagens)}`;
+        ticket: lerTickets(specDo(numero))[gravado.subcard ?? 0], testes, estado }) : inicial);
+      if (texto && mensagens.length) pedido += `\n\n${bloco}\n\n${blocoDeMensagens(etapa, mensagens, estado)}`;
       const comRecados = (x) => (recados ? `${x}\n\n${recados}` : x);
       const recomeco = texto ? `${inicial}\n\n${texto}` : inicial;
       rodada(gravado, etapa, entrada, { texto: comRecados(pedido), sessao, primeira: !(retomar && card.sessao), pasta, recomeco: comRecados(recomeco) });

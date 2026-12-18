@@ -917,6 +917,34 @@ test("mensagem: com a etapa viva entra no turno (agora interrompe antes); com o 
   assert.deepEqual((await tipos(banco, parado.numero, "mensagem")).map((e) => e.dados.texto), ["guardada"]);
 });
 
+test("mensagem no meio do Dev: o texto pede a resposta direta à pergunta e leva ticket, etapa e o contexto que o Claude Code contou", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const enviados = [];
+  const m = montar(t, banco, { rodar: { dev: async (o) => {
+    o.aoControle({ enviar: (x) => { enviados.push(x); return true; }, interromper: () => {} });
+    if (o.card.titulo === "Com contexto") o.aoEvento({ tipo: "modelo", fase: "fim", id: "modelo-1", entrada: 2_000, cacheLido: 120_000, cacheEscrito: 1_500 });
+    else o.aoEvento({ tipo: "modelo", fase: "fim", id: "modelo-1" });
+    await nunca();
+  } } });
+  const spec = `${SPEC}\n## Tickets\n\n1. A.\n2. B.\n3. C.\n`;
+  const card = await cardEm(m, banco, { subcard: 1, titulo: "Com contexto" }, { spec });
+  await m.esteira.tique();
+  await ate(() => m.chamadas.length === 1);
+  await m.esteira.mensagem({ numero: card.numero, texto: "quantas entregas faltam?" });
+  assert.match(enviados[0], /^quantas entregas faltam\?\n\n\[Painel: o dono escreveu enquanto você trabalha\. [^\]]*Se ele fez uma pergunta, responda primeiro a ela, direto/);
+  assert.match(enviados[0], /\n\[Estado agora, escrito pelo servidor: ticket 2 de 3 do spec \(1 já passou na checagem\); etapa Dev; contexto desta sessão: 124 mil tokens \(compacta sozinha em 400 mil\)\./);
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+  // Sem número de contexto (o DeepSeek manda o uso zerado), a linha sai sem ele.
+  const outro = await cardEm(m, banco, { subcard: 0, titulo: "Sem contexto" }, { spec });
+  await m.esteira.tique();
+  await ate(() => m.chamadas.length === 2);
+  await m.esteira.mensagem({ numero: outro.numero, texto: "e o contexto?" });
+  assert.match(enviados[1], /\[Estado agora, escrito pelo servidor: ticket 1 de 3 do spec \(0 já passaram na checagem\); etapa Dev\. Use estes números se ele perguntar\.\]$/);
+  await m.esteira.cancelar(outro.numero);
+  await m.esteira.ocioso();
+});
+
 test("aprovar leva a na-fila na etapa dev; pedir mudança roda produto de novo com o texto", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco);
