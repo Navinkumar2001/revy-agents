@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, areaDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, mesmaArea, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, areaDoTicket, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, mesmaArea, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -632,8 +632,28 @@ test("área do ticket: a marca (Área: x), sem acento nem caixa; mesmaArea só c
   assert.equal(mesmaArea(spec, 2, 9), false);
 });
 
-test("Produto pede a área em cada ticket", () => {
-  assert.match(pedidoDaEtapa({ card: { titulo: "t", pedido: "p" }, etapa: "produto", pasta: "/p" }), /Cada ticket termina com a área do código que ele mexe, como `\(Área: chat\)`/);
+test("Produto pede de 4 a 6 tickets, com área, lote e Mecânico em cada um", () => {
+  const t = pedidoDaEtapa({ card: { titulo: "t", pedido: "p" }, etapa: "produto", pasta: "/p" });
+  assert.match(t, /uma lista numerada de 4 a 6 tickets/);
+  for (const trecho of ["`(Área: chat)`", "`(Lote: 1)`", "`(Mecânico)`", "não dependem um do outro nem mexem nos mesmos arquivos"]) assert.ok(t.includes(trecho), trecho);
+});
+
+test("lote do ticket: o número da marca (Lote: N), em qualquer caixa; null sem ela", () => {
+  assert.equal(loteDoTicket("Lista (Área: chat) (Lote: 2)"), 2);
+  assert.equal(loteDoTicket("Lista (lote:3 )"), 3);
+  assert.equal(loteDoTicket("Lista ( LOTE : 10 )"), 10);
+  assert.equal(loteDoTicket("Lista (Lote: dois)"), null);
+  assert.equal(loteDoTicket("Lista (Área: lote)"), null);
+  assert.equal(loteDoTicket(undefined), null);
+});
+
+test("ticket mecânico: a marca (Mecânico), com ou sem acento, em qualquer caixa", () => {
+  assert.equal(mecanicoDoTicket("Renomear (Área: chat) (Lote: 1) (Mecânico)"), true);
+  assert.equal(mecanicoDoTicket("Renomear (mecanico)"), true);
+  assert.equal(mecanicoDoTicket("Renomear ( MECÂNICO )"), true);
+  assert.equal(mecanicoDoTicket("Renomear (Mecânica)"), true);
+  assert.equal(mecanicoDoTicket("Trocar o trabalho mecânico por um cálculo (Área: chat)"), false, "a palavra solta não vale");
+  assert.equal(mecanicoDoTicket(undefined), false);
 });
 
 test("pedidoDeContinuacao: só o que é novo, para a sessão que segue", () => {

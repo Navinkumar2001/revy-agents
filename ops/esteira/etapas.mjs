@@ -139,7 +139,10 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
     return [
       "Você está na etapa Produto do painel. As decisões do Grill estão em " + decisoes + ".",
       `Grave ${spec} com a seção "## Critérios de aceite": cada critério numerado e com "Como verificar:".`,
-      'Se o tamanho for grande, grave também a seção "## Tickets", uma lista numerada. Cada ticket termina com a área do código que ele mexe, como `(Área: chat)`; tickets da mesma área usam o mesmo nome e ficam em sequência.',
+      'Se o tamanho for grande, grave também a seção "## Tickets", uma lista numerada de 4 a 6 tickets: junte num ticket só o trabalho da mesma área. ' +
+        "Cada ticket termina com três marcas. A área do código que ele mexe, como `(Área: chat)`; tickets da mesma área usam o mesmo nome e ficam em sequência. " +
+        "O lote, como `(Lote: 1)`: tickets do mesmo lote não dependem um do outro nem mexem nos mesmos arquivos, então podem ser feitos juntos; os lotes vão em ordem, 1, 2, 3. " +
+        "E `(Mecânico)` se o ticket é só mecânico (renomear, mover, copiar, ajustar testes, texto); sem isso, não ponha a marca.",
       "Não abra issue em lugar nenhum.",
       CONTE_O_QUE_FAZ,
     ].join("\n");
@@ -423,6 +426,15 @@ export const lerTickets = (textoSpec) => itensDaSecao(textoSpec, "Tickets");
 export function areaDoTicket(ticket) {
   const m = /\(\s*[ÁáAa]rea\s*:\s*([^)]+?)\s*\)/.exec(String(ticket ?? ""));
   return m ? m[1].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() : null;
+}
+// O lote de um ticket, da marca `(Lote: 2)`: os do mesmo lote podem ser feitos juntos. null sem a marca.
+export function loteDoTicket(ticket) {
+  const m = /\(\s*lote\s*:\s*(\d+)\s*\)/i.exec(String(ticket ?? ""));
+  return m ? Number(m[1]) : null;
+}
+// O ticket tem a marca `(Mecânico)` (renomear, mover, copiar, ajustar testes, texto), com ou sem acento.
+export function mecanicoDoTicket(ticket) {
+  return /\(\s*mecanic[oa]\s*\)/i.test(String(ticket ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
 }
 // Os tickets `a` e `b` (índices, a partir de 0) do spec são da mesma área: o Dev segue na mesma sessão de um para o outro.
 export function mesmaArea(textoSpec, a, b) {
