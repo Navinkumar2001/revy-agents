@@ -2826,9 +2826,10 @@ function mostrar(entrada) {
   const divs = atuais.map(desenharSalva);
   agendarSkills();
   if (somenteLeitura) carregarAprovacoesDoZap(entrada.id, divs);
-  // Ainda respondendo: a bolha com os passos ao vivo volta para baixo da pergunta.
-  const andamento = emCurso.get(entrada.id);
-  if (andamento?.pendente) $('conversa').append(andamento.pendente);
+  // Ainda respondendo: a bolha com os passos ao vivo volta para baixo da pergunta, já antes da ponta (o observador moveria de
+  // novo). Pôr de volta zera a rolagem da caixa de passos aberta: ao vivo, ela volta para o fim, como ao abrir.
+  const vivo = emCurso.get(entrada.id)?.pendente;
+  if (vivo) { $('conversa').insertBefore(vivo, $('esteira-ponta')); for (const d of vivo.querySelectorAll('.cv-cartao-dentro')) d.scrollTop = d.scrollHeight; }
   fecharTroca();
   if (modelos.length || comEsteira()) usarModelo(entrada.modelo, entrada.esforco);
   // Só depois de o modelo da conversa valer: antes, modeloAtual ainda era o da tela anterior e a lista de navegadores era zerada.

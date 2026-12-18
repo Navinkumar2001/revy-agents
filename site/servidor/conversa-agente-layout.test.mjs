@@ -647,6 +647,22 @@ test('esteira: os comandos ao vivo ficam numa caixa de altura fixa; chegando per
   assert.deepEqual(r.erros, []);
 });
 
+// A conversa redesenhada (outra conversa e volta, ou a releitura do card) põe a bolha ao vivo de volta na tela: a caixa
+// de passos aberta continua no fim, não volta para o topo.
+test('esteira: redesenhar a conversa não joga a caixa de passos ao vivo para o topo', sem, async (t) => {
+  const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'grill' }, ...Array.from({ length: 30 }, (_, i) => ({ tipo: 'passo', fase: 'inicio', id: `c${i}`, rotulo: 'Rodando um comando' }))];
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD({}, { estado: 'grill', etapa: 'grill' }), passos }) });
+  await r.p.locator('.cv-cartao-topo').click();
+  await r.p.locator('.cv-cartao-dentro').waitFor();
+  await r.p.locator('.hist-abrir', { hasText: 'Outro card' }).click();
+  await r.p.locator('.hist-item.atual', { hasText: 'Outro card' }).waitFor();
+  await r.p.locator('.hist-abrir', { hasText: 'Fazer a tela X' }).click();
+  const dentro = r.p.locator('.cv-cartao-dentro');
+  await dentro.waitFor();
+  assert.ok(await dentro.evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollHeight - e.scrollTop - e.clientHeight < 40), 'a caixa segue no fim');
+  assert.deepEqual(r.erros, []);
+});
+
 test('esteira: plano para aprovar vem renderizado, sem HTML do modelo, e Aprovar faz POST em /api/esteira/aprovar', sem, async (t) => {
   const spec = '# Spec\n\n<img src=x onerror="window.__xss=1"> e **forte**';
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ arquivos: { decisoes: '', spec } }, { estado: 'spec-para-aprovar', etapa: 'aprovacao' }) }) });
