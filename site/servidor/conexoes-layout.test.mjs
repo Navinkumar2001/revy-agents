@@ -77,7 +77,7 @@ test('desktop: só os apps, na largura toda; catálogo curto em "Populares", pí
   await p.locator('.catalogo .app').first().waitFor();
   assert.equal(await p.locator('.loja-cabeca p').textContent(), 'Conecte as ferramentas que seus agentes usam.');
   assert.equal(await p.getByText('Conectados', { exact: true }).count(), 0, 'sem a lista Conectados');
-  assert.equal(await p.locator('.duas, aside').count(), 0, 'sem coluna do lado');
+  assert.equal(await p.locator('.duas, main aside').count(), 0, 'sem coluna do lado (a barra lateral do painel não conta)');
   // Vista padrão: Populares marcada, no máximo 12 apps, sem cabeçalhos; a página não vira uma lista infinita.
   const pilulas = p.locator('#pilulas .pilula');
   assert.equal(await pilulas.first().textContent(), 'Populares');

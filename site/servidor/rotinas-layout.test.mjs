@@ -394,7 +394,8 @@ test('evento: Quando acontecer com o gatilho em palavras, o interruptor e as úl
   assert.equal(await p.locator('#eventos .faixa[data-evento] .faixa-ultima').textContent(), 'Desligada');
   await p.keyboard.press('Escape');
   assert.equal(await p.locator('dialog#ficha-rotina').evaluate((d) => d.open), false);
-  assert.equal(await p.evaluate(() => document.activeElement?.matches('#eventos .faixa[data-evento]')), true);
+  // O foco volta à faixa no evento close da ficha, que chega um instante depois do Esc.
+  await p.waitForFunction(() => document.activeElement?.matches('#eventos .faixa[data-evento]'), null, { timeout: 3000 });
 });
 
 test('evento: a última execução que falhou deixa a faixa rubra com a frase de ultimaFrase, e não "Em dia"', { skip: !CHROME, timeout: 60000 }, async (t) => {

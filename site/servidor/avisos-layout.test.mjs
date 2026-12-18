@@ -141,7 +141,7 @@ test('a região viva existe antes do primeiro aviso (o leitor de tela lê a prim
 
 test('toque no texto do aviso não segura o prazo (só o mouse em cima segura)', sem, async (t) => {
   const { p } = await abrir(t, '/', { largura: 390, altura: 844, toque: true });
-  await p.locator('#trilho').waitFor();
+  await p.locator('#trilho').waitFor({ state: 'attached' }); // no celular a barra é gaveta, fechada
   await avisar(p, 'Histórico apagado', { ms: 800, acao: 'Desfazer' });
   const b = await caixa(p, '.toast-texto');
   await p.touchscreen.tap((b.left + b.right) / 2, (b.top + b.bottom) / 2);
