@@ -7,7 +7,7 @@
 // servidor grava em cada linha ou do `desde` do fim), `modelos` as chamadas ao modelo e `resumo` o que o motor somou no fim.
 import { rotuloDaEtapa } from './esteira-conversa.mjs';
 
-export const novoPassos = () => ({ passos: [], pensamento: '', fim: false, aprovacoes: [], prints: [], envoltos: [], t0: null, modelos: [], resumo: null });
+export const novoPassos = () => ({ passos: [], pensamento: '', parcial: '', fim: false, aprovacoes: [], prints: [], envoltos: [], t0: null, modelos: [], resumo: null });
 const hora = v => (Number.isFinite(v) && v > 0 ? v : undefined);
 const naoNeg = v => (Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
 const CAMPOS_USO = ['entrada', 'saida', 'cacheLido', 'cacheEscrito'];
@@ -24,9 +24,13 @@ export const PRINT = /^prints\/print-[\w-]+\.(png|jpeg)$/;
 export const MAX_PRINTS = 20;
 export const MAX_TEXTO = 8000;
 
+// `parcial`: o texto que o Claude Code ainda está escrevendo (sempre o acumulado: troca, não soma). Sai quando vira texto
+// definitivo (`texto`), passo, fim ou turno novo; a resposta final entra no lugar dele.
 // `titulos`: slug da skill -> título para o dono (/api/skills/lista). O slug fica no passo (`skill`), para a dica.
 export function juntar(estado, eventos, titulos = {}) {
   for (const e of eventos ?? []) {
+    if (e.tipo === 'parcial') { if (typeof e.texto === 'string') estado.parcial = e.texto.slice(0, MAX_TEXTO); continue; }
+    if (e.tipo === 'inicio' || e.tipo === 'texto' || e.tipo === 'fim' || (e.tipo === 'passo' && e.fase === 'inicio')) estado.parcial = '';
     if (e.tipo === 'inicio') { estado.passos = []; estado.pensamento = ''; estado.fim = false; estado.aprovacoes = []; estado.prints = []; estado.envoltos = []; estado.perguntas = []; estado.t0 = hora(e.t) ?? null; estado.modelos = []; estado.resumo = null; }
     else if (e.tipo === 'modelo') juntarModelo(estado, e);
     else if (e.tipo === 'resumo') estado.resumo = numeros(e, ['ms', 'chamadas', 'ferramentas', 'erros', ...CAMPOS_USO]);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, passoParaGravar, rotuloAtual, situacaoDaAprovacao } from './passos.mjs';
+import { abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, MAX_TEXTO, novoPassos, passoParaGravar, rotuloAtual, situacaoDaAprovacao } from './passos.mjs';
 
 test('juntar: início, fim por id e rótulo do que está rodando', () => {
   const e = novoPassos();
@@ -212,4 +212,28 @@ test('aprovacaoValida: a linha Mensagem vai inteira (até 2000), as outras segue
   const a = aprovacaoValida({ id: 'a'.repeat(16), titulo: 'Você quer mandar esta mensagem no WhatsApp?', expira: Date.now() + 60_000, detalhes: [['Para', 'Ana'], ['Mensagem', longa], ['Outra', longa]] });
   assert.equal(a.detalhes[1][1], longa);
   assert.equal(a.detalhes[2][1].length, 200);
+});
+
+test('juntar: `parcial` guarda o acumulado (troca, não soma) e sai quando o texto vira definitivo, passo ou fim', () => {
+  const e = juntar(novoPassos(), [{ tipo: 'inicio' }, { tipo: 'parcial', texto: 'Olá' }, { tipo: 'parcial', texto: 'Olá, tudo' }]);
+  assert.equal(e.parcial, 'Olá, tudo');
+  assert.deepEqual(e.passos, []); // o parcial não é passo
+  juntar(e, [{ tipo: 'modelo', fase: 'fim', id: 'modelo-1', ms: 5 }]);
+  assert.equal(e.parcial, 'Olá, tudo'); // o fim da chamada não apaga: a resposta final ainda vem
+  juntar(e, [{ tipo: 'texto', texto: 'Olá, tudo bem?' }]);
+  assert.equal(e.parcial, '');
+  juntar(e, [{ tipo: 'parcial', texto: 'Vou ler' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo' }]);
+  assert.equal(e.parcial, '');
+  juntar(e, [{ tipo: 'parcial', texto: 'Pronto' }, { tipo: 'fim' }]);
+  assert.equal(e.parcial, '');
+  juntar(e, [{ tipo: 'parcial', texto: 'resto' }, { tipo: 'inicio' }]);
+  assert.equal(e.parcial, '');
+});
+
+test('juntar: `parcial` corta em MAX_TEXTO e ignora o que não é texto; novoPassos começa vazio', () => {
+  assert.equal(novoPassos().parcial, '');
+  const e = juntar(novoPassos(), [{ tipo: 'parcial', texto: 'x'.repeat(MAX_TEXTO + 50) }]);
+  assert.equal(e.parcial.length, MAX_TEXTO);
+  juntar(e, [{ tipo: 'parcial', texto: 42 }, { tipo: 'parcial' }]);
+  assert.equal(e.parcial.length, MAX_TEXTO);
 });

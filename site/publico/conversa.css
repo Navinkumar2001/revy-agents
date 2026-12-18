@@ -384,6 +384,8 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-cartao-tela{flex:none;border:1px solid var(--line);background:var(--raised);color:var(--claro);border-radius:calc(8*var(--u));padding:2px calc(8*var(--u));font-family:inherit;font-size:calc(12*var(--u));font-weight:600;cursor:pointer}
 .cv-cartao-tela:hover{color:var(--ink)}
 .cv-msg.digitando.com-cartao .typing-dots{display:none}
+.cv-parcial:empty{display:none}
+.cv-msg.digitando:has(.cv-parcial:not(:empty)) .typing-dots{display:none}
 .cv-msg.digitando .cv-vivo{max-width:min(calc(520*var(--u)),100%)}
 @media (prefers-reduced-motion:reduce){.cv-cartao[data-estado=trabalhando] .cv-pilula::before{animation:none}.cv-cartao-ver::after{transition:none}}
 

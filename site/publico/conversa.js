@@ -950,7 +950,8 @@ function digitando(naTela = true) {
   for (let i = 0; i < 3; i++) { const b = document.createElement('span'); b.setAttribute('aria-hidden', 'true'); bolhas.append(b); }
   bolhas.append(elemento('span', 'O agente está digitando…', 'visually-hidden'));
   const vivo = elemento('div', undefined, 'cv-vivo'); vivo.setAttribute('aria-live', 'polite');
-  corpo.append(vivo, bolhas);
+  // O texto que o Claude Code ainda está escrevendo fica fora do aria-live: o leitor de tela não relê cada pedaço.
+  corpo.append(vivo, elemento('div', undefined, 'cv-parcial'), bolhas);
   div.append(marca(), corpo);
   if (naTela) { $('conversa').append(div); rolar(); }
   return div;
@@ -1393,15 +1394,19 @@ function pilulaDaMemoria(fatos) {
 // Pergunta ao painel, a cada 0,7 s, o que o plugin do gateway anotou deste turno. Falha de rede não derruba o turno.
 // `retomar`: turno que já estava rodando quando a página abriu (F5, outra aba): lê desde o começo dele, não do fim.
 function acompanhar(pendente, id, { retomar = false } = {}) {
-  const estado = novoPassos(), vivo = pendente.querySelector('.cv-vivo'), abertos = new Set(), fechados = new Set();
-  let pos = 0, parado = false, ocupado = false, card = null, relogioCartao = null;
+  const estado = novoPassos(), vivo = pendente.querySelector('.cv-vivo'), parcial = pendente.querySelector('.cv-parcial'), abertos = new Set(), fechados = new Set();
+  let pos = 0, parado = false, ocupado = false, card = null, relogioCartao = null, escrito = '';
   // Ao vivo: um cartão só (cartão de status), criado no primeiro passo; até lá ficam os três pontinhos.
   // Cada evento repinta o topo; o tempo corre num relógio de 1 s que só troca o texto do tempo.
   const dados = () => ({ passos: estado.passos, pensamento: estado.pensamento, prints: estado.prints, aprovacoes: estado.aprovacoes, fim: false, pergunta: esperaResposta(id), desde: Number(pendente.dataset.desde), abertos, fechados });
   const desenharVivo = () => {
+    // Claude Code escrevendo: o texto cresce com o mesmo desenho da resposta, que entra no lugar dele no fim (concluir).
+    // O servidor repete o último parcial a cada leitura: só redesenha quando ele muda.
+    if (escrito !== estado.parcial) { escrito = estado.parcial; parcial.replaceChildren(); renderTexto(parcial, escrito); }
     if (card) atualizarCartao(card, dados());
     else {
-      card = cartaoDoTurno(dados()); if (!card) return;
+      card = cartaoDoTurno(dados());
+      if (!card) { if (escrito && pendente.isConnected && !esperaResposta(id)) rolar(); return; }
       vivo.replaceChildren(card); pendente.classList.add('com-cartao');
       if (!parado) relogioCartao = setInterval(() => pintarTempo(card), 1000); // a última puxada depois do parar() não liga relógio
     }
@@ -1424,7 +1429,9 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
     if (ocupado) return; ocupado = true;
     try {
       const r = await pedir(`/api/agente/passos?conversa=${id}&desde=${pos}`);
-      pos = r.pos; if (r.eventos.length) { juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); if (tirarDaFila(id, x => jaLeu(x, r.eventos))) trazerResposta(id); else if (esperandoFala.has(id) && r.eventos.some(e => e.tipo === 'texto')) trazerResposta(id); }
+      // O último parcial vem em toda leitura enquanto existe: repetido não é novidade.
+      pos = r.pos; const novos = r.eventos.filter(e => e.tipo !== 'parcial' || e.texto !== estado.parcial);
+      if (novos.length) { juntar(estado, novos, titulosDasSkills()); desenharVivo(); if (tirarDaFila(id, x => jaLeu(x, novos))) trazerResposta(id); else if (esperandoFala.has(id) && novos.some(e => e.tipo === 'texto')) trazerResposta(id); }
     } catch { /* o próximo ciclo tenta de novo */ } finally { ocupado = false; }
   };
   const pronto = pedir(`/api/agente/passos?conversa=${id}&desde=${retomar ? 'turno' : -1}`).then(r => {
@@ -2742,10 +2749,11 @@ function vigiarRemotos() {
 async function terminarRemoto(id, t, falha) {
   if (emCurso.get(id) !== t) return;
   emCurso.delete(id);
-  const e = await t.passos.parar(); t.pendente.remove();
+  const e = await t.passos.parar();
   const local = hist.itens.find(x => x.id === id), pergunta = local?.mensagens.at(-1)?.role === 'user' ? local.mensagens.at(-1) : null;
   let salva = null;
   try { await gravando; salva = (await lerHist()).itens.find(x => x.id === id) ?? null; } catch { /* sem banco: trata como sem resposta */ }
+  t.pendente.remove(); // só depois de ler: o texto que estava sendo escrito não some antes da resposta chegar
   const respondeu = salva && salva.mensagens.at(-1)?.role === 'assistant' && salva.mensagens.length > (local?.mensagens.length ?? 1) - 1;
   if (respondeu) {
     // Os passos vistos ao vivo vão junto da fala, como no envio normal.
