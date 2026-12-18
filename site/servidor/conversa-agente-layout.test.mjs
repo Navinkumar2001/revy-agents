@@ -635,10 +635,11 @@ test('esteira: os comandos ao vivo ficam numa caixa de altura fixa; chegando per
   const estado = { card: CARD({}, { estado: 'grill', etapa: 'grill' }), passos };
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira(estado) });
   await r.p.locator('.cv-cartao-topo').click();
-  const dentro = r.p.locator('.cv-cartao-dentro');
-  await dentro.waitFor();
-  assert.ok((await dentro.boundingBox()).height <= 260 * U + 2);
-  assert.ok(await dentro.evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollTop > 0), 'rola dentro, no fim');
+  await r.p.locator('.cv-cartao-dentro').waitFor();
+  // A caixa é remontada a cada leitura nova dos passos: mede a da tela numa leitura só, sem guardar uma que já saiu.
+  const caixa = await r.p.evaluate(() => { const e = document.querySelector('.cv-cartao-dentro'); return { altura: e.getBoundingClientRect().height, rola: e.scrollHeight > e.clientHeight, topo: e.scrollTop }; });
+  assert.ok(caixa.altura <= 260 * U + 2);
+  assert.ok(caixa.rola && caixa.topo > 0, 'rola dentro, no fim');
   estado.card = CARD({ perguntaAberta: PERGUNTA }, { estado: 'grill', etapa: 'grill' });
   await r.p.locator('.es-fala').waitFor();
   assert.equal(await r.p.locator('.cv-cartao-passos').evaluate((e) => e.open), false);
@@ -657,9 +658,8 @@ test('esteira: redesenhar a conversa não joga a caixa de passos ao vivo para o 
   await r.p.locator('.hist-abrir', { hasText: 'Outro card' }).click();
   await r.p.locator('.hist-item.atual', { hasText: 'Outro card' }).waitFor();
   await r.p.locator('.hist-abrir', { hasText: 'Fazer a tela X' }).click();
-  const dentro = r.p.locator('.cv-cartao-dentro');
-  await dentro.waitFor();
-  assert.ok(await dentro.evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollHeight - e.scrollTop - e.clientHeight < 40), 'a caixa segue no fim');
+  await r.p.locator('.cv-cartao-dentro').waitFor();
+  assert.ok(await r.p.evaluate(() => { const e = document.querySelector('.cv-cartao-dentro'); return e.scrollHeight > e.clientHeight && e.scrollHeight - e.scrollTop - e.clientHeight < 40; }), 'a caixa segue no fim');
   assert.deepEqual(r.erros, []);
 });
 
