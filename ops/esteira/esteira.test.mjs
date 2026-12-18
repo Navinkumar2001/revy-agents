@@ -1441,6 +1441,103 @@ test("ticket mecânico roda o Dev em médio, também na sessão retomada; o tick
   assert.equal((await lerCard(banco, card.numero)).esforco, "max", "o card não muda");
 });
 
+test("lotes 1, 1, 2: duas voltas, não três; a primeira faz os tickets 1 a 2 com subagentes e pula o subcard para 2", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const card = await cardEm(m, banco, {}, { spec: `${SPEC}\n## Tickets\n\n1. CSV (Lote: 1)\n2. PDF (Lote: 1)\n3. XLS (Lote: 2)\n` });
+  await rodada(m);
+  const um = await lerCard(banco, card.numero);
+  assert.equal(um.subcard, 2);
+  assert.equal(um.estado, "na-fila");
+  assert.deepEqual((await tipos(banco, card.numero, "subcard")).map((e) => e.dados.subcard), [2]);
+  assert.match(m.chamadas[0].texto, /Trabalhe nos tickets 1 a 2 do "## Tickets" do spec/);
+  assert.match(m.chamadas[0].texto, /um subagente por ticket/);
+  await rodada(m);
+  assert.equal(m.chamadas.length, 2);
+  assert.match(m.chamadas[1].texto, /trabalhe só no ticket 3;/);
+  assert.doesNotMatch(m.chamadas[1].texto, /subagente/);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("ticketsJuntos corta o lote: com 2, um lote de 3 vira duas voltas; com 3, uma", { skip: semBanco }, async (t) => {
+  const spec = `${SPEC}\n## Tickets\n\n1. A (Lote: 1)\n2. B (Lote: 1)\n3. C (Lote: 1)\n`;
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const card = await cardEm(m, banco, {}, { spec });
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).subcard, 2);
+  await rodada(m);
+  assert.equal(m.chamadas.length, 2);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  const m3 = montar(t, banco, { esteira: { freios: { ticketsJuntos: 3 } } });
+  const c3 = await cardEm(m3, banco, {}, { spec });
+  await rodada(m3);
+  assert.equal(m3.chamadas.length, 1);
+  assert.match(m3.chamadas[0].texto, /tickets 1 a 3/);
+  assert.equal((await lerCard(banco, c3.numero)).estado, "pr-pronta");
+});
+
+test("o último lote olha o card inteiro, mesmo começando antes do último ticket", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const pedidos = [];
+  const m = montar(t, banco, { detectar: (wt, o) => { pedidos.push(o); return { checagem: "node --test a.test.mjs", preparo: "" }; } });
+  const card = await cardEm(m, banco, {}, { spec: `${SPEC}\n## Tickets\n\n1. A (Lote: 1)\n2. B (Lote: 2)\n3. C (Lote: 2)\n4. D (Lote: 3)\n5. E (Lote: 3)\n` });
+  semLinhaDeChecagem(m);
+  m.git.cabeca = "1111111";
+  await rodada(m);
+  await rodada(m);
+  await rodada(m);
+  assert.equal(m.chamadas.length, 3);
+  // Começo e checagem de cada volta: o lote do meio (2 a 3) desde a verde; o último (4 a 5) desde a branch padrão.
+  assert.deepEqual(pedidos, [undefined, undefined, { desde: "1111111" }, { desde: "1111111" }, undefined, undefined]);
+  assert.match(m.chamadas[2].texto, /tickets 4 a 5/);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("checagem vermelha num lote: retoma a sessão e fica no mesmo lote", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { checar: [vermelha("quebrou")] });
+  const card = await cardEm(m, banco, {}, { spec: `${SPEC}\n## Tickets\n\n1. CSV (Lote: 1)\n2. PDF (Lote: 1)\n3. XLS (Lote: 2)\n` });
+  await rodada(m);
+  const falhou = await lerCard(banco, card.numero);
+  assert.equal(falhou.subcard, 0);
+  assert.equal(falhou.retomar, true);
+  await rodada(m);
+  assert.equal(m.chamadas[1].primeira, false);
+  assert.equal(m.chamadas[1].sessao, m.chamadas[0].sessao);
+  assert.match(m.chamadas[1].texto, /^\[Painel: depois da sua última volta/);
+  assert.match(m.chamadas[1].texto, /quebrou/);
+  assert.equal((await lerCard(banco, card.numero)).subcard, 2);
+  await rodada(m);
+  assert.equal(m.chamadas.length, 3);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("lotes da mesma área seguem na mesma sessão com os tickets novos; lote só de Mecânico roda em médio", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const card = await cardEm(m, banco, {}, { spec: `${SPEC}\n## Tickets\n\n1. A (Área: chat) (Lote: 1) (Mecânico)\n2. B (Área: chat) (Lote: 1)\n3. C (Área: chat) (Lote: 2) (Mecânico)\n4. D (Área: chat) (Lote: 2) (Mecânico)\n5. E (Área: chat) (Lote: 3)\n6. F (Área: conta) (Lote: 3)\n` });
+  await banco.consultar("update esteira_cards set esforco = 'max' where numero = $1", [card.numero]);
+  await rodada(m); await rodada(m); await rodada(m);
+  assert.equal(m.chamadas.length, 3);
+  assert.deepEqual(m.chamadas.map((x) => [x.primeira, x.card.esforco]), [[true, "max"], [false, "medium"], [true, "max"]]);
+  assert.match(m.chamadas[1].texto, /^\[Painel: os tickets anteriores passaram na checagem[^\n]*tickets 3 a 4 do spec, da mesma área[^\n]*\]\n3\. C \(Área: chat\)/);
+  assert.match(m.chamadas[1].texto, /um subagente por ticket/);
+  assert.match(m.chamadas[2].texto, /Pedido do card/, "o lote 3 mistura áreas: sessão nova");
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("sem marcas de lote, um ticket por volta como antes, mesmo com ticketsJuntos alto", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { esteira: { freios: { ticketsJuntos: 4 } } });
+  const card = await cardEm(m, banco, {}, { spec: `${SPEC}\n## Tickets\n\n1. CSV.\n2. PDF.\n3. XLS.\n` });
+  await rodada(m); await rodada(m); await rodada(m);
+  assert.equal(m.chamadas.length, 3);
+  assert.deepEqual((await tipos(banco, card.numero, "subcard")).map((e) => e.dados.subcard), [1, 2]);
+  assert.ok(m.chamadas.every((x, i) => x.texto.includes(`trabalhe só no ticket ${i + 1};`)));
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
 test("volta da vermelha cuja sessão sumiu: recomeça numa sessão nova com o pedido inteiro e a saída da checagem", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { checar: [vermelha("quebrou")], rodar: { dev: (o) => (o.primeira ? PADRAO.dev() : { texto: "", erro: `No conversation found with session ID: ${o.sessao}` }) } });

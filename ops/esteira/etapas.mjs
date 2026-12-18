@@ -101,7 +101,16 @@ export function linhaDosTestes(testes) {
     : "Antes de terminar, rode você mesmo, um arquivo por vez (`node --test <arquivo>`), os testes ligados ao que você mudar (mesmo nome do arquivo ou que o importa): são esses que a checagem do servidor roda.";
   return `${quais} Os de tela (\`*-layout.test.mjs\`) também rodam neste servidor, então precisam passar aqui.`;
 }
-const LINHA_DO_COMMIT = "A última linha da sua resposta é `Commit: <resumo em inglês do que mudou, no imperativo, até 60 caracteres, sem as palavras Claude, agent, painel ou panel>`.";
+// Volta com mais de um ticket (um lote, loteAtual): um subagente por ticket, e a checagem uma vez só, no fim, pelo Dev.
+export function comoFazerOLote(de, ate) {
+  return [
+    `Os tickets ${de} a ${ate} são do mesmo lote: não dependem um do outro e não mexem nos mesmos arquivos (o plano garante). ` +
+      "Use a ferramenta Agent, um subagente por ticket, todos ao mesmo tempo e neste mesmo worktree. Se dois deles precisarem mudar o mesmo arquivo, faça esses você mesmo, um depois do outro.",
+    "Diga a cada subagente: não rode `*-layout.test.mjs` nem nada que abra navegador, e não faça commit (o servidor commita). " +
+      "Quando todos acabarem, rode você mesmo, uma vez, os testes da checagem, um arquivo por vez.",
+  ].join("\n");
+}
+const LINHA_DO_COMMIT ="A última linha da sua resposta é `Commit: <resumo em inglês do que mudou, no imperativo, até 60 caracteres, sem as palavras Claude, agent, painel ou panel>`.";
 const CONTE_O_QUE_FAZ = "Enquanto trabalha, fale com o dono em português simples, sem termos técnicos nem nome de arquivo: uma frase ao começar, dizendo o que vai fazer, e uma a cada parte que terminar. Nada de narrar comando.";
 function soOQueMudouNoQa({ arquivo, commit, rodada, criterios = [] }, spec) {
   const falhos = criterios.filter((c) => !c.passou).map((c) => `C${c.numero}`);
@@ -170,9 +179,13 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
   }
   if (etapa === "dev") {
     const n = Number.isInteger(card.subcard) ? card.subcard + 1 : null;
+    // `ate`: o último ticket do lote (1 em diante), quando a volta faz mais de um.
+    const lote = !extras.cardInteiro && Number.isInteger(extras.ate) && extras.ate > (n ?? 1);
     const leia = extras.cardInteiro
       ? `Leia ${spec} e ${decisoes}. O QA e o Review olham o card inteiro: corrija o que voltou, em qualquer ticket do spec.`
-      : `Leia ${spec} e ${decisoes}. Se o spec tiver "## Tickets", trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas.`;
+      : lote
+        ? `Leia ${spec} e ${decisoes}. Trabalhe nos tickets ${n ?? 1} a ${extras.ate} do "## Tickets" do spec; os outros ficam para as próximas voltas.\n${comoFazerOLote(n ?? 1, extras.ate)}`
+        : `Leia ${spec} e ${decisoes}. Se o spec tiver "## Tickets", trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas.`;
     const tela = `Se existir \`${join(pasta, "design.html")}\`, a tela segue ele. Não copie o design.html para o repo; ele é só a referência da tela.`;
     if (nivelDo(card) === "rapida") {
       return [
@@ -264,10 +277,12 @@ const DISCORDAR = "use a skill receiving-code-review; se discordar de um achado,
 const RESPONDER_ANTES = "Comece respondendo a ele em português simples, antes de usar qualquer ferramenta. Se ele fez uma pergunta, a primeira coisa é a resposta direta a ela; se é um pedido, diga em uma ou duas frases o que entendeu e o que vai fazer.";
 const NOMES_DAS_ETAPAS = { grill: "Grill", produto: "Produto", design: "Design", dev: "Dev", qa: "QA", review: "Review" };
 // Os números que o servidor sabe agora, numa linha, para o agente responder "em que entrega está?" e "quanto contexto?" sem
-// adivinhar. `ticket`: o atual (1 em diante) de `tickets` do spec; `contexto`: tokens da sessão, só se o Claude Code os contou.
-export function linhaDoEstado({ etapa, ticket, tickets, contexto } = {}) {
+// adivinhar. `ticket`: o atual (1 em diante) de `tickets` do spec; `ate`: o último do lote, se a volta faz mais de um;
+// `contexto`: tokens da sessão, só se o Claude Code os contou.
+export function linhaDoEstado({ etapa, ticket, ate, tickets, contexto } = {}) {
   const partes = [];
-  if (tickets > 0 && etapa === "dev") partes.push(`ticket ${ticket} de ${tickets} do spec (${ticket - 1} já ${ticket - 1 === 1 ? "passou" : "passaram"} na checagem)`);
+  const quais = ate > ticket ? `tickets ${ticket} a ${ate}` : `ticket ${ticket}`;
+  if (tickets > 0 && etapa === "dev") partes.push(`${quais} de ${tickets} do spec (${ticket - 1} já ${ticket - 1 === 1 ? "passou" : "passaram"} na checagem)`);
   else if (tickets > 0 && (etapa === "qa" || etapa === "review")) partes.push(`os ${tickets} tickets do spec já passaram na checagem`);
   if (NOMES_DAS_ETAPAS[etapa]) partes.push(`etapa ${NOMES_DAS_ETAPAS[etapa]}`);
   if (Number.isFinite(contexto) && contexto > 0) partes.push(`contexto desta sessão: ${Math.max(1, Math.round(contexto / 1000))} mil tokens (compacta sozinha em ${JANELA_DE_COMPACTACAO / 1000} mil)`);
@@ -320,8 +335,9 @@ function pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, sit
 
 // A volta do Dev que segue na mesma sessão (--resume): só o que é novo, porque o spec, as regras e o código lido ela já tem.
 // `motivo`: "checagem" (a checagem da volta anterior falhou: `retorno` traz a saída e os itens que seguem abertos) ou "ticket"
-// (o ticket anterior passou e o próximo, `ticket`, é da mesma área). `testes`: linhaDosTestes.
-export function pedidoDeContinuacao({ card, motivo, retorno, ticket, mensagens, testes, estado = "" }) {
+// (o ticket anterior passou e o próximo, `ticket`, é da mesma área). `testes`: linhaDosTestes. Lote de mais de um ticket:
+// `ate`, o último dele (1 em diante), e `tickets`, o texto de cada um.
+export function pedidoDeContinuacao({ card, motivo, retorno, ticket, tickets, ate = null, mensagens, testes, estado = "" }) {
   const partes = [];
   if (motivo === "checagem") {
     partes.push("[Painel: depois da sua última volta o servidor commitou e rodou a checagem, que falhou. Corrija o que falhou e siga as mesmas regras de antes.]");
@@ -331,7 +347,11 @@ export function pedidoDeContinuacao({ card, motivo, retorno, ticket, mensagens, 
     }
   } else {
     const n = (card?.subcard ?? 0) + 1;
-    partes.push(`[Painel: o ticket ${n - 1} passou na checagem e o servidor já commitou. Agora trabalhe só no ticket ${n} do spec, da mesma área, com as mesmas regras de antes:]\n${ticket ?? ""}`);
+    if (Number.isInteger(ate) && ate > n) {
+      const lista = (tickets ?? []).map((t, i) => `${n + i}. ${t}`).join("\n");
+      partes.push(`[Painel: os tickets anteriores passaram na checagem e o servidor já commitou. Agora trabalhe nos tickets ${n} a ${ate} do spec, da mesma área, com as mesmas regras de antes:]\n${lista}`);
+      partes.push(comoFazerOLote(n, ate));
+    } else partes.push(`[Painel: o ticket ${n - 1} passou na checagem e o servidor já commitou. Agora trabalhe só no ticket ${n} do spec, da mesma área, com as mesmas regras de antes:]\n${ticket ?? ""}`);
   }
   const linha = linhaDosTestes(testes);
   if (linha) partes.push(linha);
@@ -350,14 +370,15 @@ const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito
 // `situacao`: o bloco "Situação agora" (situacao.mjs).
 // `testes` (Dev): os arquivos de teste que a checagem desta volta roda (null: o repo não usa `node --test` com arquivos).
 // `estado`: a linhaDoEstado, que vai junto das mensagens do dono.
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior, testes = null, estado = "" }) {
+// `ate` (Dev): o último ticket do lote desta volta (1 em diante), quando ela faz mais de um (loteAtual).
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior, testes = null, estado = "", ate = null }) {
   if (soResponde({ etapa, retorno, conflitos })) return pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao, estado });
   const partes = [];
   const { abertura } = skillsDaEtapa(etapa, card);
   const skill = abertura && ABERTURA[etapa];
   const volta = retorno ?? (falha ? { origem: "checagem", itens: [falha] } : null);
   const cardInteiro = etapa === "dev" && (inteiro ?? [volta?.origem, volta?.pendente?.origem].some((o) => DA_CONFERENCIA.includes(o)));
-  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, descartados, cardInteiro, designAnterior, padrao, anterior, testes });
+  const nota = NOTA_DA_ESTEIRA(pasta, etapa, card, { preparo: comandos?.preparo, descartados, cardInteiro, designAnterior, padrao, anterior, testes, ate });
   if (etapa === "qa") {
     partes.push(SONDA.qaAbre ? ABERTURA_DO_QA : "Abra a skill verification-before-completion e siga o corpo dela.");
   } else if (etapa === "review" && abertura) {
@@ -445,10 +466,26 @@ export function mesmaArea(textoSpec, a, b) {
   const x = areaDoTicket(tickets[a]);
   return x !== null && x === areaDoTicket(tickets[b]);
 }
-// O commit desde o qual a checagem do Dev procura os testes: o da última checagem verde do card, só num ticket que não é o
-// último. O último ticket e o QA olham o card inteiro (desde a branch padrão): null.
-export function desdeDaChecagem(lidos, { tickets = 0, subcard = 0 } = {}) {
-  if (tickets <= (subcard ?? 0) + 1) return null;
+// O lote que o Dev faz numa volta, a partir do ticket `inicio` (índice, a partir de 0): os tickets seguidos com a mesma marca
+// `(Lote: N)`, no máximo `max`. Sem a marca, o ticket é um lote sozinho. `fim` não entra; é sempre pelo menos `inicio + 1`.
+export function loteAtual(tickets, inicio = 0, max = 1) {
+  const lista = tickets ?? [];
+  const teto = Math.max(1, Number.isInteger(max) ? max : 1);
+  const lote = loteDoTicket(lista[inicio]);
+  let fim = inicio + 1;
+  if (lote !== null) while (fim < lista.length && fim - inicio < teto && loteDoTicket(lista[fim]) === lote) fim++;
+  return { inicio, fim };
+}
+// A área comum aos tickets do lote, ou null (algum sem a marca, ou áreas diferentes).
+export function areaDoLote(tickets, { inicio, fim }) {
+  const areas = (tickets ?? []).slice(inicio, fim).map(areaDoTicket);
+  return areas.length && areas.every((a) => a !== null && a === areas[0]) ? areas[0] : null;
+}
+// O commit desde o qual a checagem do Dev procura os testes: o da última checagem verde do card, só num lote que não é o
+// último. O último lote e o QA olham o card inteiro (desde a branch padrão): null. `fim`: onde o lote atual acaba (loteAtual);
+// sem ele, o lote é só o ticket `subcard`.
+export function desdeDaChecagem(lidos, { tickets = 0, subcard = 0, fim = null } = {}) {
+  if (tickets <= (fim ?? (subcard ?? 0) + 1)) return null;
   return (lidos ?? []).findLast((e) => e.tipo === "checagem" && e.dados?.ok === true && typeof e.dados?.cabeca === "string")?.dados.cabeca ?? null;
 }
 export const lerCriterios = (textoSpec) => itensDaSecao(textoSpec, "Critérios de aceite");

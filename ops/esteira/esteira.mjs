@@ -24,9 +24,9 @@ import { criarNoAr } from "./no-ar.mjs";
 import { arquivosQueFalharam, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
-import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, ehOBrain, escolhaDoCard, esforcoDaEtapa, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
+import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
-  COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, blocoDeMensagens, desdeDaChecagem, lerCriterios, linhaDoEstado, mesmaArea, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa,
+  COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, areaDoLote, blocoDeMensagens, desdeDaChecagem, lerCriterios, linhaDoEstado, loteAtual, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa,
   pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, tituloDaPr, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
@@ -851,22 +851,25 @@ export function criarEsteira({
       // Só o QA usa os comandos (o preparo); a detecção no repo lê arquivos e pergunta pelo binário, então fica só nele.
       const cmds = etapa === "qa" ? comandosDoCard({ raiz, card: gravado, worktree: ciclo.estadoDe?.(gravado.conversa)?.worktree, detectar }) : null;
       const testes = etapa === "dev" ? testesDaChecagem(gravado, lidos) : null;
-      entrada.posicao = { etapa, ticket: (gravado.subcard ?? 0) + 1, tickets: lerTickets(specDo(numero)).length };
-      // Ticket (Mecânico) roda em esforço médio. Só na volta do ticket: respondendo ao QA, ao Review, ao dono ou a um conflito, não.
+      const lote = loteDoCard(gravado);
+      const doLote = lote.tickets.slice(lote.inicio, lote.fim);
+      entrada.posicao = { etapa, ticket: lote.inicio + 1, ate: lote.fim, tickets: lote.tickets.length };
+      // Lote só de tickets (Mecânico) roda em esforço médio. Só na volta do lote: respondendo ao QA, ao Review, ao dono ou a um
+      // conflito, não.
       entrada.mecanico = etapa === "dev" && !faseDeConferencia(lidos) && !conflitos.length && retorno?.origem !== "dono"
-        && mecanicoDoTicket(lerTickets(specDo(numero))[gravado.subcard ?? 0]);
+        && doLote.length > 0 && doLote.every(mecanicoDoTicket);
       entrada.sessao = sessao;
       const estado = estadoDa(entrada);
       const inicial = pedidoDaEtapa({
         card: gravado, etapa, pasta, comandos: cmds?.checagem ? { checagem: cmds.checagem, preparo: cmds.preparo } : null, mensagens, retorno, descartados,
         padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior, anterior,
         instrucoes: instrucoesDoProjeto(raiz, gravado.projeto), anexos: anexosDoCard(raiz, numero), situacao: bloco,
-        ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos, testes }), estado,
+        ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos, testes, ate: lote.fim }), estado,
       });
       // Volta do Dev que retoma a sessão logo depois da checagem vermelha ou do ticket anterior da mesma área: só o que é novo.
       const continua = etapa === "dev" && retomar && card.sessao && !texto && !conflitos.length ? continuacaoDe(lidos, retorno) : null;
       let pedido = texto ?? (continua ? pedidoDeContinuacao({ card: gravado, motivo: continua, retorno, mensagens,
-        ticket: lerTickets(specDo(numero))[gravado.subcard ?? 0], testes, estado }) : inicial);
+        ticket: doLote[0], tickets: doLote, ate: lote.fim, testes, estado }) : inicial);
       if (texto && mensagens.length) pedido += `\n\n${bloco}\n\n${blocoDeMensagens(etapa, mensagens, estado)}`;
       const comRecados = (x) => (recados ? `${x}\n\n${recados}` : x);
       const recomeco = texto ? `${inicial}\n\n${texto}` : inicial;
@@ -972,8 +975,17 @@ export function criarEsteira({
   function specDo(numero) {
     try { return readFileSync(join(pastaDeTrabalho(raiz, numero), "spec.md"), "utf8"); } catch { return ""; }
   }
-  // O commit desde o qual a checagem do Dev procura testes (desdeDaChecagem): o da última verde, num ticket que não é o último.
-  const desdeDoCard = (card, lidos) => desdeDaChecagem(lidos, { tickets: lerTickets(specDo(card.numero)).length, subcard: card.subcard ?? 0 });
+  // Os tickets do spec e o lote que o Dev faz agora (loteAtual): do ticket `subcard` até `fim` (não entra), no máximo
+  // `freios.ticketsJuntos` do agente. Sem "## Tickets", `tickets` é vazio e o lote é o card inteiro.
+  function loteDoCard(card, spec = specDo(card.numero)) {
+    const tickets = lerTickets(spec);
+    return { tickets, ...loteAtual(tickets, card.subcard ?? 0, freiosDe(card.agente).ticketsJuntos ?? TICKETS_JUNTOS) };
+  }
+  // O commit desde o qual a checagem do Dev procura testes (desdeDaChecagem): o da última verde, num lote que não é o último.
+  const desdeDoCard = (card, lidos) => {
+    const { tickets, fim } = loteDoCard(card);
+    return desdeDaChecagem(lidos, { tickets: tickets.length, fim });
+  };
   // Os arquivos de teste que a checagem rodaria agora, pelo mesmo cálculo do checar, para o Dev rodá-los antes de acabar. null: o
   // repo não usa `node --test` com arquivos (brain, comando do projeto, outro runner) ou a conta falhou.
   function testesDaChecagem(card, lidos) {
@@ -1046,9 +1058,8 @@ export function criarEsteira({
       }
       return c;
     }
-    // Ticket que não é o último: a checagem roda só os testes do que mudou desde a última verde; o último olha o card inteiro.
-    const spec = specDo(numero);
-    const sub = card.subcard ?? 0;
+    // Lote que não é o último: a checagem roda só os testes do que mudou desde a última verde; o último olha o card inteiro.
+    const lote = loteDoCard(card);
     const desde = desdeDoCard(card, await eventos(banco, numero));
     const r = await naFase(numero, "testes", () => checar(card, entrada?.parar.signal, () => dizer(numero, "testes", LINHAS.testes), { desde }));
     if (r.travar) return travar(numero, r.travar, despacho);
@@ -1082,12 +1093,16 @@ export function criarEsteira({
     // Falhou: a próxima volta retoma a mesma sessão e recebe só a saída da checagem (o iniciar lê o último evento volta) e, na
     // fase de QA e Review, os itens da volta deles que ainda não fechou (ultimoRetorno). Sem a sessão, o recomeço manda tudo.
     if (v.estado === "dev") return mudar(banco, numero, { ...v.campos, estado: "na-fila", retomar: Boolean(card.sessao), motivo: null }, { despacho });
-    // Passou. Ticket que não é o último fecha aqui e os freios zeram (I4); o último segue para o QA e o Review, que olham
-    // todos os critérios, e os freios seguem contando até o Review passar.
-    if (lerTickets(spec).length > sub + 1) {
-      // Próximo ticket da mesma área (a marca `(Área: x)` do spec): segue na mesma sessão, que já leu o spec e o código dela.
-      const c = await mudar(banco, numero, { ...ZERADOS, subcard: sub + 1, etapa: "dev", estado: "na-fila", retomar: Boolean(card.sessao) && mesmaArea(spec, sub, sub + 1), motivo: null }, { despacho });
-      if (c) await anotar(numero, "subcard", { subcard: sub + 1 });
+    // Passou. Lote que não é o último fecha aqui, o card pula para o primeiro ticket depois dele e os freios zeram (I4); o
+    // último segue para o QA e o Review, que olham todos os critérios, e os freios seguem contando até o Review passar.
+    if (lote.tickets.length > lote.fim) {
+      // Próximo lote todo da mesma área do que passou (a marca `(Área: x)` do spec): segue na mesma sessão, que já leu o spec e
+      // o código dela.
+      const area = areaDoLote(lote.tickets, lote);
+      const prox = loteDoCard({ ...card, subcard: lote.fim });
+      const mesma = area !== null && area === areaDoLote(prox.tickets, prox);
+      const c = await mudar(banco, numero, { ...ZERADOS, subcard: lote.fim, etapa: "dev", estado: "na-fila", retomar: Boolean(card.sessao) && mesma, motivo: null }, { despacho });
+      if (c) await anotar(numero, "subcard", { subcard: lote.fim });
       return c;
     }
     const atual = await mudar(banco, numero, v.campos, { despacho });
@@ -2096,9 +2111,9 @@ export function criarEsteira({
     const ini = Math.max(comeco, lidos.findLastIndex((e) => e.tipo === "volta"));
     const passou = etapa === "dev" ? (e) => e.tipo === "checagem" && e.dados?.ok === true : (e) => e.tipo === etapa;
     if (!lidos.slice(ini + 1).some(passou)) return false;
-    let spec = "";
-    try { spec = readFileSync(join(pastaDeTrabalho(raiz, card.numero), "spec.md"), "utf8"); } catch { /* sem spec: um ticket só */ }
-    return lerTickets(spec).length <= (card.subcard ?? 0) + 1;
+    // Sem spec: um ticket só. O último lote acaba no último ticket.
+    const { tickets, fim } = loteDoCard(card);
+    return tickets.length <= fim;
   }
 
   // [Retomar] de um card travado: os freios zeram. Etapa em segundo plano volta à fila (o tique a começa); com o dono, abre
