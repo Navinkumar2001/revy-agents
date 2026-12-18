@@ -1,0 +1,53 @@
+// Regras do app de desktop que não dependem do Electron, para testar com node --test.
+
+// Hosts de login que precisam abrir dentro da janela: o painel fica atrás do Cloudflare Access,
+// e o Access pode mandar para o login do Google, da Microsoft ou do GitHub e voltar.
+const LOGIN = ["cloudflareaccess.com", "accounts.google.com", "login.microsoftonline.com", "github.com"];
+
+const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+// O que a pessoa digita vira a origem do painel ("meu.painel.com" -> "https://meu.painel.com").
+// http só vale para o próprio computador; null quando não dá para usar.
+export function normalizarEndereco(texto) {
+  const bruto = String(texto ?? "").trim();
+  if (!bruto) return null;
+  const comEsquema = /^[a-z][a-z0-9+.-]*:\/\//i.test(bruto) ? bruto : `https://${bruto}`;
+  let url;
+  try { url = new URL(comEsquema); } catch { return null; }
+  if (url.username || url.password) return null;
+  if (url.protocol === "https:") return url.origin;
+  if (url.protocol === "http:" && LOCAL.has(url.hostname)) return url.origin;
+  return null;
+}
+
+// A primeira tela do painel, a mesma do app instalado pelo navegador (start_url do manifesto).
+export function enderecoInicial(origem) {
+  return `${origem}/conversa`;
+}
+
+function dominioOuSub(host, dominio) {
+  return host === dominio || host.endsWith(`.${dominio}`);
+}
+
+// Navegação na própria janela: o painel e o login ficam; o resto abre no navegador.
+export function ficaNaJanela(alvo, origem) {
+  let url;
+  try { url = new URL(alvo); } catch { return false; }
+  if (url.origin === origem) return true;
+  if (url.protocol !== "https:") return false;
+  return LOGIN.some((d) => dominioOuSub(url.hostname, d));
+}
+
+// Link que pede janela nova: do painel abre outra janela do app; de fora vai para o navegador.
+export function destinoDeJanelaNova(alvo, origem) {
+  let url;
+  try { url = new URL(alvo); } catch { return "nada"; }
+  if (url.origin === origem) return "app";
+  if (url.protocol === "https:" || url.protocol === "http:" || url.protocol === "mailto:") return "navegador";
+  return "nada";
+}
+
+// O Google recusa login em navegador embutido quando vê "Electron" no user agent.
+export function agenteSemElectron(agente) {
+  return String(agente).replace(/\s(Electron|revy-desktop|Revy)\/\S+/g, "");
+}

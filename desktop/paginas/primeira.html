@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Revy</title>
+<link rel="stylesheet" href="paginas.css">
+</head>
+<body>
+<main>
+  <img src="../icone.png" alt="" width="56" height="56">
+  <h1>Onde está a sua Revy?</h1>
+  <p>Cole o endereço do seu painel, o mesmo que você abre no navegador.</p>
+  <form id="form">
+    <input id="endereco" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="painel.suaempresa.com.br" autofocus required>
+    <button type="submit">Abrir</button>
+  </form>
+  <p id="erro" role="alert"></p>
+</main>
+<script src="primeira.js"></script>
+</body>
+</html>
