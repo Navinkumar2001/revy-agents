@@ -184,7 +184,7 @@
   .novo-campos,.papeis{grid-template-columns:1fr}
   .app{grid-template-columns:auto minmax(0,1fr)}
   .app .segmentos{grid-column:1/-1}.pessoas .segmentos button{flex:1;padding:6px 8px}
-  .barra-salvar{bottom:80px}
+  .barra-salvar{bottom:0}
   .uso-linha summary{grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px}.uso-linha summary time{grid-column:2;grid-row:2}.uso-linha summary .res{grid-column:3;grid-row:1/span 2}
   .uso .oque{white-space:normal}
   .sozinha .pedido{grid-template-columns:minmax(0,1fr) auto}.sozinha .pedido time{grid-column:1;grid-row:2}.sozinha .pedido .res{grid-column:2;grid-row:1/span 2}

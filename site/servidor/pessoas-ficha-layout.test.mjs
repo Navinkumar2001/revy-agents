@@ -156,6 +156,14 @@ test('celular de 390 px: a ficha não rola para o lado, com contas e registro ab
   assert.deepEqual(fora, []);
 });
 
+test('celular de 390 px: com mudança, a barra de salvar encosta no pé da tela (sem o vão da antiga barra de baixo)', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 390, pessoa: 'ana' });
+  await p.locator('#chave-agir .chave-trilho').click();
+  await p.evaluate(() => scrollTo(0, 0));
+  const caixa = await p.locator('#barra').boundingBox(), vista = p.viewportSize();
+  assert.ok(vista.height - (caixa.y + caixa.height) <= 4, `a barra termina em ${caixa.y + caixa.height}, a tela em ${vista.height}`);
+});
+
 test('colaborador: contas da equipe por e-mail com caixa por app, "Pode agir sem aprovação" e sem a opção Dono; salva e grava', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { pessoa: 'ana' });
   const lista = p.locator('#contas-equipe-lista');

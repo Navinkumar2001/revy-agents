@@ -99,6 +99,40 @@ test('celular 390x844: a barra é gaveta, aberta pelo botão do canto e fechada 
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
 
+test('celular 390x844: a gaveta tem seções, agentes e a pessoa no pé; o X fecha e devolve o foco ao botão do canto', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, true, { width: 390, height: 844 });
+  await p.click('#sb-abrir');
+  await p.waitForTimeout(350);
+  assert.equal(await p.getAttribute('#sb-abrir', 'aria-expanded'), 'true');
+  await p.locator('#sb-lista .sb-ag').first().waitFor();
+  assert.equal(await p.locator('#sb-lista .sb-ag').first().getAttribute('data-id'), 'revy');
+  const barra = await p.locator('#sb').boundingBox(), eu = await p.locator('#eu-botao').boundingBox();
+  assert.ok(barra.x === 0 && barra.width < 390, 'a gaveta encosta na esquerda e deixa o fundo à mostra');
+  assert.ok(eu.y + eu.height <= 844, 'a pessoa fica no pé, dentro da tela');
+  await p.click('#sb-fechar');
+  await p.waitForTimeout(350);
+  assert.equal(await p.locator('#sb').isVisible(), false);
+  assert.equal(await p.getAttribute('#sb-abrir', 'aria-expanded'), 'false');
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'sb-abrir');
+});
+
+test('celular 390x844: em toda página, nada rola para o lado, o sino fica no canto de cima à direita e o botão da gaveta à esquerda', { skip: !CHROME, timeout: 120000 }, async t => {
+  const p = await subir(t, true, { width: 390, height: 844 });
+  const origem = new URL(p.url()).origin;
+  for (const caminho of ['/', '/conversa', '/conexoes', '/mapa', '/projetos', '/memoria', '/pessoas', '/perfil', '/whatsapp', '/vps']) {
+    await p.goto(origem + caminho);
+    await p.waitForTimeout(300);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${caminho}: rola para o lado`);
+    const sino = await p.locator('#notif-botao').boundingBox(), abrir = await p.locator('#sb-abrir').boundingBox();
+    assert.ok(sino.x + sino.width > 390 - 16 && sino.y < 16, `${caminho}: sino fora do canto (${sino.x}, ${sino.y})`);
+    assert.ok(abrir.x < 16 && abrir.y < 16, `${caminho}: botão da gaveta fora do canto`);
+  }
+  // A tela da VPS começa abaixo dos dois botões do topo e vai até o pé: sem o vão da antiga barra de baixo.
+  const vps = await p.locator('.vps').boundingBox(), abrir = await p.locator('#sb-abrir').boundingBox();
+  assert.ok(vps.y >= abrir.y + abrir.height, `a tela da VPS fica embaixo do botão da gaveta (${vps.y})`);
+  assert.ok(844 - (vps.y + vps.height) <= 12, `a tela da VPS vai até o pé (${vps.y + vps.height})`);
+});
+
 test('menu do perfil: aberto com o mouse, Esc fecha e devolve o foco ao botão; com o foco fora dele, também', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, true);
   await p.click('#eu-botao');

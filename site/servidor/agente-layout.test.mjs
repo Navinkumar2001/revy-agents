@@ -292,7 +292,8 @@ test('Configurar o Desenvolvedor: a esteira aparece sem modelo', { skip: !CHROME
   const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor' });
   await p.waitForSelector('.esteira-config [data-etapa]');
   // O modelo não é do agente (é escolhido no "Novo pedido" da conversa): nenhum bloco nem botão dele aqui.
-  assert.equal(await p.locator('[data-m]').count(), 0);
+  assert.equal(await p.locator('#config [data-m]').count(), 0); // os ícones da barra lateral também usam data-m
+
   assert.equal(await p.getByRole('heading', { name: 'Modelo' }).count(), 0);
   assert.equal(await p.locator('.esteira-config').isVisible(), true);
 });
@@ -385,6 +386,15 @@ test('Configurar o Desenvolvedor: com mudança, o Salvar vira uma barra no pé q
   const r = await p.evaluate(() => { const b = document.getElementById('barra-salvar').getBoundingClientRect(), c = document.querySelector('[data-etapa=seguranca]').getBoundingClientRect(); return { bt: b.top, bb: b.bottom, bw: b.width, cb: c.bottom, ct: c.top, vh: innerHeight, cw: document.getElementById('config').getBoundingClientRect().width }; });
   assert.ok(r.bb <= r.vh && r.bw > r.cw * 0.9, 'barra de largura toda, dentro da janela');
   assert.ok(r.cb <= r.bt || r.ct >= r.bb, 'a barra não cobre o interruptor da Segurança');
+});
+
+test('Configurar a 390: com mudança, o Salvar encosta no pé da tela (sem o vão da antiga barra de baixo)', { skip: !CHROME, timeout: 60000 }, async t => {
+  const { p } = await subir(t, { caminho: '/agente?id=desenvolvedor', largura: 390, altura: 844 });
+  await p.waitForSelector('.esteira-config [data-etapa]');
+  await p.fill('[data-af=nome]', 'Outro nome');
+  await p.evaluate(() => scrollTo(0, 0));
+  const caixa = await p.locator('#barra-salvar').boundingBox();
+  assert.ok(844 - (caixa.y + caixa.height) <= 4, `o Salvar termina em ${caixa.y + caixa.height}, a tela em 844`);
 });
 
 // Um espaço só entre todos os cartões (o mesmo da coluna ao lado), nas duas colunas, nas seções de largura toda e até o Salvar.

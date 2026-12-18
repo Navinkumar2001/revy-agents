@@ -44,7 +44,7 @@
 
 
 @media (max-width:760px){
-  .zap{margin:8px 8px 84px;width:auto;padding:24px 20px}
+  .zap{margin:8px;width:auto;padding:24px 20px}
   .zap-parear{grid-template-columns:1fr}
   .zap-qr-moldura{grid-row:auto;justify-self:center}
   .zap-pedido{grid-template-columns:1fr}

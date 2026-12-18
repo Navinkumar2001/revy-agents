@@ -13,7 +13,7 @@
 .vps-aviso{color:var(--ink)}
 .vps-aviso button{min-height:36px;padding:0 16px;border-radius:9px;border:1px solid var(--line);background:var(--raised);color:var(--ink);font:inherit;font-weight:650;cursor:pointer}
 .vps-aviso button:hover{background:var(--hover)}
-@media (max-width:760px){.vps{inset:8px 8px 84px 8px}}
+@media (max-width:760px){.vps{inset:calc(60px + env(safe-area-inset-top)) 8px 8px}}
 /* Último quadro da visita anterior: aparece na hora, embaixo do canvas, até o vivo conectar por cima. */
 .vps-quadro{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--hover)}
 .vps-quadro[hidden],.vps-reconectando[hidden]{display:none}
