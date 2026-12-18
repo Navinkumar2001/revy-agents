@@ -21,7 +21,7 @@
 .lim-marca svg{display:block}
 
 /* O cartão: vidro como o menu da pessoa, ao lado da barra, o pé alinhado com o item aberto (--pe). */
-.lim-cartao{position:fixed;z-index:13;left:calc(var(--sb-l) + 8px);bottom:var(--pe,100px);width:288px;max-height:calc(100dvh - 24px);overflow:auto;box-sizing:border-box;padding:14px 16px 12px;border-radius:14px;background:color-mix(in srgb,var(--surface) 96%,transparent);font-family:Manrope,system-ui,sans-serif;color:var(--ink);animation:lim-abre .18s var(--mola)}
+.lim-cartao{position:fixed;z-index:13;left:calc(var(--sb-ocupa) + 8px);bottom:var(--pe,100px);width:288px;max-height:calc(100dvh - 24px);overflow:auto;box-sizing:border-box;padding:14px 16px 12px;border-radius:14px;background:color-mix(in srgb,var(--surface) 96%,transparent);font-family:Manrope,system-ui,sans-serif;color:var(--ink);animation:lim-abre .18s var(--mola)}
 .lim-cartao[hidden]{display:none}
 @keyframes lim-abre{from{opacity:0;transform:translateX(-6px)}}
 

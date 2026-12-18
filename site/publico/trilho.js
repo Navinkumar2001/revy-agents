@@ -66,15 +66,20 @@ if (botao && menu) {
   pegarRapido('/api/perfil', pintar).then(pintar).catch(() => {});
 }
 
-// Recolher vale para todas as páginas: fica no navegador e o tema.js a aplica antes da primeira pintura. No celular a
-// barra é gaveta: o mesmo botão do canto a abre, e o fundo, o X e o Esc fecham, sem guardar nada.
+// Recolher vale para todas as páginas: fica no navegador e o tema.js a aplica antes da primeira pintura. Recolhida, no
+// computador, a barra vira a faixa de ícones e o mesmo botão do topo a abre de novo. No celular a barra é gaveta: o
+// botão do canto a abre, e o fundo, o X e o Esc fecham, sem guardar nada.
 const raiz = document.documentElement, MOVEL = matchMedia('(max-width:760px)');
 const abrirBarra = document.getElementById('sb-abrir'), recolherBarra = document.getElementById('sb-recolher');
+function pintarRecolher() {
+  const fechada = raiz.classList.contains('sb-fechada'), rotulo = fechada ? 'Abrir a barra' : 'Recolher a barra';
+  recolherBarra.setAttribute('aria-expanded', String(!fechada));
+  recolherBarra.setAttribute('aria-label', rotulo); recolherBarra.title = rotulo;
+}
 function recolher(fechada) {
   raiz.classList.toggle('sb-fechada', fechada);
   try { localStorage.setItem('revy-barra', fechada ? 'fechada' : 'aberta'); } catch { /* vale só nesta página */ }
-  abrirBarra.setAttribute('aria-expanded', String(!fechada));
-  (fechada ? abrirBarra : recolherBarra).focus();
+  pintarRecolher();
 }
 function gaveta(aberta, { foco = true } = {}) {
   if (!aberta && !raiz.classList.contains('sb-gaveta')) return;
@@ -89,9 +94,10 @@ function novaConversa() {
   location.href = '/conversa?nova=1';
 }
 if (abrirBarra && recolherBarra) {
-  abrirBarra.setAttribute('aria-expanded', String(!raiz.classList.contains('sb-fechada')));
-  recolherBarra.addEventListener('click', () => recolher(true));
-  abrirBarra.addEventListener('click', () => (MOVEL.matches ? gaveta(true) : recolher(false)));
+  abrirBarra.setAttribute('aria-expanded', 'false');
+  pintarRecolher();
+  recolherBarra.addEventListener('click', () => recolher(!raiz.classList.contains('sb-fechada')));
+  abrirBarra.addEventListener('click', () => gaveta(true));
   document.getElementById('sb-fechar').addEventListener('click', () => gaveta(false));
   document.getElementById('sb-fundo').addEventListener('click', () => gaveta(false));
   document.getElementById('sb-nova').addEventListener('click', novaConversa);

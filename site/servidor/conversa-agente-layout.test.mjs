@@ -238,7 +238,10 @@ test('apagar e sair da página antes dos 6 s: a exclusão sai na saída, a da fi
   const r = await abrir(t, '/conversa');
   await r.p.locator('.hist-titulo').first().waitFor();
   await r.p.locator('.hist-item', { hasText: 'Conversa antiga' }).locator('.hist-apagar').click({ force: true });
+  // A lista repinta depois de cada exclusão: o segundo clique espera a primeira sumir, senão pega a linha velha.
+  await r.p.locator('.hist-item', { hasText: 'Conversa antiga' }).waitFor({ state: 'detached' });
   await r.p.locator('.hist-item', { hasText: 'Conversa da Revy' }).locator('.hist-apagar').click({ force: true });
+  await r.p.locator('.hist-item', { hasText: 'Conversa da Revy' }).waitFor({ state: 'detached' });
   await r.p.waitForTimeout(1000);
   assert.deepEqual(r.ocultadas, []);
   await r.p.goto(r.url + '/mapa');
