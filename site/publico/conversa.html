@@ -40,9 +40,11 @@
         <h1 id="chat-titulo">Conversa</h1>
         <span id="canal-zap" class="cv-canal" role="img" aria-label="Conversa do Telegram, só leitura" title="Telegram" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 4 3 11l6 2 2 6 3-4 5 3Z"/><path d="m9 13 12-9"/></svg></span>
         <span id="nome-agente" class="cv-perfil">Conferindo conexão</span>
-        <div id="orcamento" class="cv-orcamento" aria-label="Gasto do mês" hidden>
-          <div id="gasto-mes" class="cv-medida" hidden><span class="cv-medida-nome">Mês</span><span class="cv-medida-valor"></span><span class="cv-barra" aria-hidden="true"><i></i></span></div>
-          <div id="gasto-claude" class="cv-medida" hidden><span class="cv-medida-nome">Claude</span><span class="cv-medida-valor"></span><span class="cv-barra" aria-hidden="true"><i></i></span></div>
+        <div id="tamanho" class="cv-tamanho" role="group" aria-label="Tamanho do texto">
+          <button type="button" data-tamanho="-1" aria-label="Diminuir o texto" title="Diminuir o texto">A−</button>
+          <button type="button" data-tamanho="0" aria-label="Texto no tamanho padrão" title="Voltar ao tamanho padrão">100%</button>
+          <button type="button" data-tamanho="1" aria-label="Aumentar o texto" title="Aumentar o texto">A+</button>
+          <span class="visually-hidden" role="status" data-tamanho-aviso></span>
         </div>
       </header>
       <div id="cabeca-agente" class="cv-agente" hidden></div>

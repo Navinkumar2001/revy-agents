@@ -12,7 +12,7 @@ import { semFormatoDoPainel } from './formato-do-painel.mjs';
 import { inscreverPush } from './push.js';
 import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, jaLeu, tentarDeNovo } from './fila-envio.mjs';
 import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
-import { avisoDeTroca, barraDeContexto, medidor, usd, usoValido } from './contexto.mjs';
+import { avisoDeTroca, barraDeContexto, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
 import { BOLINHA, bolinhaDoCard, linhaDeBarreira, comentarioHtml, esperaDoCard, faseViva, linhaDeGasto, linhasDeAndamento, nivelDoCard, passosDoCard, situacaoDoCard, nivelHtml, opcoesDeNivelHtml, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
@@ -574,24 +574,6 @@ function acomodarContexto() {
 // A linha muda de largura com a janela, e cada pílula com o nome do modelo ou do projeto.
 const observarLinha = new ResizeObserver(() => requestAnimationFrame(acomodarContexto));
 for (const el of [document.querySelector('.cv-seletores'), $('escolher-projeto'), $('escolher-modelo'), $('escolher-esforco')]) observarLinha.observe(el);
-// Gasto do mês no topo: uma barra por teto, com a mesma régua de cor do contexto. O Claude só aparece quando gastou.
-function pintarMedida(id, valor, teto, mostrar) {
-  const caixa = $(id), m = medidor(valor, teto);
-  caixa.hidden = !mostrar || !m;
-  if (caixa.hidden) return false;
-  caixa.dataset.nivel = m.nivel;
-  caixa.querySelector('.cv-medida-valor').replaceChildren(elemento('b', usd(valor)), elemento('span', ` de ${usd(teto)}`, 'cv-medida-teto'));
-  caixa.querySelector('.cv-barra>i').style.width = `${Math.round(m.fracao * 100)}%`;
-  caixa.title = `${caixa.querySelector('.cv-medida-nome').textContent}: ${usd(valor)} de ${usd(teto)} (${Math.round(valor / teto * 100)}%)`;
-  return true;
-}
-async function pintarGasto() {
-  let g = null;
-  try { g = await pedir(`/api/agente/gasto?conversa=${conversa}`); } catch { /* sem banco: o topo fica sem o gasto */ }
-  const mes = pintarMedida('gasto-mes', g?.mes, g?.tetoMes, Boolean(g));
-  const claude = pintarMedida('gasto-claude', g?.claudeMes, g?.tetoClaude, g?.claudeMes > 0);
-  $('orcamento').hidden = !mes && !claude;
-}
 // Botão "Projetos" acima da caixa de texto: vira a etiqueta do projeto quando a conversa tem um.
 function pintarProjeto() {
   pintarEstadoClaudeCode();
@@ -1593,7 +1575,6 @@ async function abrir() {
       nova(); projetoAtual = slug; history.replaceState(null, '', enderecoLimpo()); inicio(); renderHist(); pintarProjeto();
     } else inicio();
     rolar(true);
-    pintarGasto();
     trocouConversa();
     paginaPronta = true; lerBolinhas();
     apresentar();
@@ -1807,7 +1788,7 @@ function acomodarCabeca(noCard) {
   const pane = $('painel-chat'), cab = $('cabeca-agente');
   if (pane.classList.contains('com-card') === noCard) return;
   pane.classList.toggle('com-card', noCard);
-  if (noCard) $('orcamento').before(cab); else $('faixa-esteira').before(cab);
+  if (noCard) $('tamanho').before(cab); else $('faixa-esteira').before(cab);
 }
 // O relatório do QA e o do Review ficam na conversa na hora em que saíram: entram antes da primeira fala mais nova. Sem nada
 // mais novo, ficam logo antes da ponta (e da bolha ao vivo). Sem hora (card antigo), entram antes da primeira mensagem do dono
@@ -2510,7 +2491,7 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   const custo = Number.isFinite(r.custo) ? { custo: r.custo, modelo: r.modelo ?? undefined } : {};
   const mensagem = { role: 'assistant', texto: r.mensagem, ...extra, ...custo, ...usoValido(r) };
   const pedindo = extra.aprovacoes?.findLast(a => a.estado === 'pendente');
-  if (conversa !== id) { emCurso.delete(id); anexarFora(id, mensagem); pintarGasto(); if (pedindo) chamarAtencao(pedindo); return; }
+  if (conversa !== id) { emCurso.delete(id); anexarFora(id, mensagem); if (pedindo) chamarAtencao(pedindo); return; }
   fecharCriacao();
   const fala = desenhar('assistant', r.mensagem, false, null, [], custo.custo != null ? { valor: custo.custo, modelo: custo.modelo } : null);
   anexarPassos(fala, { ...extra, ...custo, texto: r.mensagem });
@@ -2519,7 +2500,7 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   atuais.push(mensagem);
   if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
   emCurso.delete(id); persistir(); pintarContexto();
-  anexarAprovacoes(fala, extra.aprovacoes); rolar(); pintarGasto(); agendarSkills(); pintarPropostas();
+  anexarAprovacoes(fala, extra.aprovacoes); rolar(); agendarSkills(); pintarPropostas();
   if (pedindo) chamarAtencao(pedindo);
 }
 // ---- propostas do agente de Prospecção (texto e nicho), decididas aqui no chat; o sino só avisa ----
@@ -2776,7 +2757,6 @@ async function terminarRemoto(id, t, falha) {
     if (conversa === id) { mostrar(entrada); inicio(); rolar(true); } else prontas.add(id);
     const pedindo = extra.aprovacoes?.findLast(a => a.estado === 'pendente');
     if (pedindo) chamarAtencao(pedindo);
-    pintarGasto();
   } else {
     const motivo = t.cancelado ? 'Pedido cancelado.' : falha || 'O agente não conseguiu responder. Tente novamente.';
     if (local && pergunta) hist.itens = hist.itens.map(x => x.id === id ? { ...x, mensagens: x.mensagens.slice(0, -1) } : x);
@@ -2791,7 +2771,7 @@ async function terminarRemoto(id, t, falha) {
 }
 function nova() {
   persistir();
-  conversa = crypto.randomUUID(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); pintarGasto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
+  conversa = crypto.randomUUID(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto(); pintarFila();
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor').forEach(n => n.remove()); limparAnexos();
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharGaveta();
@@ -2856,14 +2836,14 @@ async function resumirEContinuar() {
   const item = { role: 'assistant', texto: r.resumo, resumo: true, ...custoValido(r) };
   const modelo = r.escolha?.modelo ?? anterior.modelo, esforco = r.escolha?.esforco ?? anterior.esforco;
   // A pessoa foi para outra conversa: a continuação entra na lista sem tirá-la de onde está.
-  if (conversa !== id) { const novoId = crypto.randomUUID(); salvarEntrada({ id: novoId, titulo: tituloDe([item]), quando: new Date().toISOString(), projeto: anterior.projeto ?? undefined, modelo: modelo ?? undefined, esforco: esforco ?? undefined, mensagens: [item] }); prontas.add(novoId); renderHist(); pintarGasto(); return; }
+  if (conversa !== id) { const novoId = crypto.randomUUID(); salvarEntrada({ id: novoId, titulo: tituloDe([item]), quando: new Date().toISOString(), projeto: anterior.projeto ?? undefined, modelo: modelo ?? undefined, esforco: esforco ?? undefined, mensagens: [item] }); prontas.add(novoId); renderHist(); return; }
   nova();
   projetoAtual = anterior.projeto; pintarProjeto();
   usarModelo(modelo, esforco);
   atuais.push(item);
   marcarResumo(desenhar('assistant', item.texto, false, null, [], item.custo != null ? { valor: item.custo, modelo: item.modelo } : null));
   if (r.aviso) erroDoChat(r.aviso);
-  inicio(); persistir(); pintarContexto(); pintarGasto(); rolar(true);
+  inicio(); persistir(); pintarContexto(); rolar(true);
 }
 const custoValido = m => ({ ...(Number.isFinite(m.custo) && { custo: m.custo }), ...(typeof m.modelo === 'string' && /^[a-z0-9./-]{1,80}$/i.test(m.modelo) && { modelo: m.modelo }) });
 function retomar(id) {

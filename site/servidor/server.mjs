@@ -376,7 +376,6 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // Teto do Claude da pessoa (config/tetos.json); arquivo ilegível vale o padrão.
   const tetosDe = pessoa => { let t; try { t = lerTetos(raiz); } catch { t = validarTetos({}); } return tetoDe(t, pessoa); };
   const tetoDoClaude = pessoa => tetosDe(pessoa).claudeUsdPorMes;
-  const tetoDoDia = pessoa => tetosDe(pessoa).usdPorDia;
   // Modelo da conversa. O Claude tem teto por pessoa no mês; bateu, ou o banco não deixa conferir, volta ao padrão sem
   // Claude e avisa. Sem outro modelo conectado, recusa em vez de responder com o Claude.
   const escolhaComTeto = async (dados, quem) => {
@@ -868,14 +867,6 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             dono();
             const c = await colherTudo(raiz,{agora:agora(),sinais,pendentes:() => pendentes(raiz)});
             return json(200,{texto:formatar(c),itens:c.candidatos.length});
-          }
-          // Gasto do mês da pessoa e da conversa aberta, para o seletor. Banco fora vira 503.
-          if (caminho === '/api/agente/gasto') {
-            const quem = dono(), conversa = new URL(pedido.url,'http://localhost').searchParams.get('conversa');
-            const r = await gastos.resumo(quem,{conversa:/^[0-9a-f-]{36}$/i.test(conversa ?? '') ? conversa.toLowerCase() : null,agora:agora()});
-            // Régua da barra do mês: o teto diário vezes os dias do mês. O dono não é barrado por ele, só medido.
-            const hoje = new Date(agora()), dias = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).getDate();
-            return json(200,{...r,tetoClaude:tetoDoClaude(quem),tetoMes:Math.round(tetoDoDia(quem) * dias * 100) / 100});
           }
           // Só o dono vê o canal do Telegram: o bot responde? quando saiu o último aviso?
           if (caminho === '/api/telegram') { if (!ehDono()) throw erro(403,'Só o dono vê o Telegram.'); return json(200,await telegram.estado()); }
