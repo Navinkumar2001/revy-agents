@@ -18,12 +18,19 @@ export const MAX_TESTES = 25;
 const MAX_CITADO = 12;
 const semFinal = (f) => basename(f).replace(/\.[^.]+$/, "");
 const doGit = (cwd, args) => { const r = spawnSync("git", args, { cwd, encoding: "utf8", timeout: 20_000, windowsHide: true }); return r.status === 0 ? r.stdout.split(/\r?\n/).filter(Boolean) : null; };
-export function testesDaMudanca(cwd, { git = doGit } = {}) {
-  const padrao = git(cwd, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])?.[0] ?? "origin/main";
-  const base = git(cwd, ["merge-base", "HEAD", padrao])?.[0];
-  const mudados = base && git(cwd, ["diff", "--name-only", "--diff-filter=d", base]);
+// `desde`: o commit da última checagem verde do card. Com ele, só o que mudou depois dela; fora da história do HEAD (ou sem ele),
+// desde a branch padrão. null: o git não deu a comparação. []: comparou e nada liga a teste.
+export function testesDaMudanca(cwd, { git = doGit, desde = null } = {}) {
+  const valeODesde = typeof desde === "string" && /^[0-9a-f]{7,64}$/i.test(desde) && git(cwd, ["merge-base", "--is-ancestor", desde, "HEAD"]) !== null;
+  let base = valeODesde ? desde : null;
+  if (!base) {
+    const padrao = git(cwd, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])?.[0] ?? "origin/main";
+    base = git(cwd, ["merge-base", "HEAD", padrao])?.[0];
+  }
+  const mudados = base ? git(cwd, ["diff", "--name-only", "--diff-filter=d", base]) : null;
   const testes = git(cwd, ["ls-files", "--cached", "--others", "--exclude-standard"])?.filter((f) => EH_TESTE.test(f) && CAMINHO_SEGURO.test(f) && !f.startsWith("-"));
-  if (!mudados?.length || !testes?.length) return [];
+  if (!mudados || !testes) return null;
+  if (!mudados.length || !testes.length) return [];
   const mudou = new Set(mudados), codigo = mudados.filter((f) => !EH_TESTE.test(f) && /\.(?:[cm]?js|css|html|json)$/.test(f));
   const textos = new Map(testes.map((t) => { try { return [t, readFileSync(join(cwd, t), "utf8")]; } catch { return [t, ""]; } }));
   const cita = (t, f) => ["\"", "'", "`"].some((aspa) => textos.get(t).includes(`/${basename(f)}${aspa}`));
@@ -63,7 +70,9 @@ const temMakeTest = (pasta) => {
   try { return /^test[ \t]*:/m.test(readFileSync(join(pasta, "Makefile"), "utf8")); } catch { return false; }
 };
 
-export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesDaMudanca } = {}) {
+// `desde` (checagem de um ticket que não é o último): só os testes ligados ao que mudou depois da última checagem verde. Comparou
+// e nada liga a teste: `nadaLigado`, e nada roda (nunca a suíte inteira).
+export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesDaMudanca, desde = null } = {}) {
   const pkg = lerPackage(pasta);
   const teste = pkg?.scripts?.test;
   if (typeof teste === "string" && teste.trim() && !TESTE_PADRAO.test(teste)) {
@@ -75,9 +84,11 @@ export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesD
     else if (gerenciador === "pnpm") preparo = "pnpm install --frozen-lockfile";
     else if (gerenciador === "yarn") preparo = "yarn install --frozen-lockfile";
     else if (Object.keys(pkg.dependencies ?? {}).length || Object.keys(pkg.devDependencies ?? {}).length) preparo = "npm install";
-    const area = SO_NODE_TEST.test(teste.trim()) ? ligados(pasta) : [];
+    const soNode = SO_NODE_TEST.test(teste.trim());
+    const area = soNode ? ligados(pasta, desde ? { desde } : {}) : null;
     // Dois arquivos por vez: os de tela abrem um Chrome cada um.
-    if (area.length) return { checagem: `node --test --test-concurrency=2 ${area.join(" ")}`, preparo, origem: "package.json" };
+    if (area?.length) return { checagem: `node --test --test-concurrency=2 ${area.join(" ")}`, preparo, origem: "package.json" };
+    if (desde && Array.isArray(area)) return { nadaLigado: true, preparo, origem: "package.json" };
     return { checagem: `${gerenciador} test`, preparo, origem: "package.json" };
   }
   if (temMakeTest(pasta)) {
@@ -87,10 +98,11 @@ export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesD
   return { semTestes: true };
 }
 
-export function comandosDoCard({ raiz, card, worktree, detectar = detectarComandos, brain }) {
+// `desde`: o commit da última checagem verde, para a checagem de um ticket que não é o último (detectarComandos).
+export function comandosDoCard({ raiz, card, worktree, detectar = detectarComandos, brain, desde = null }) {
   if (ehOBrain(card?.repo, brain === undefined ? {} : { brain })) return null;
   const cmds = lerComandos(raiz, card?.projeto);
   if (cmds.checagem) return { checagem: cmds.checagem, preparo: cmds.preparo, origem: "projeto" };
   if (!worktree) return null;
-  return detectar(worktree);
+  return desde ? detectar(worktree, { desde }) : detectar(worktree);
 }

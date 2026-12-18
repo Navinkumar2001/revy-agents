@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, criteriosDoSpec, lerDiscordancias, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, areaDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, mesmaArea, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -583,4 +583,77 @@ test("pedido do QA: diz quando usar [pending] e que nunca é por preguiça", () 
   assert.match(t, /exige o ambiente no ar/);
   assert.match(t, /o que verificou localmente/);
   assert.match(t, /Nunca use `\[pending\]` por preguiça/);
+});
+
+test("desdeDaChecagem: a cabeça da última verde, só num ticket que não é o último", () => {
+  const lidos = [
+    { tipo: "checagem", dados: { ok: true, cabeca: "aaa1111" } },
+    { tipo: "checagem", dados: { ok: true, cabeca: "bbb2222" } },
+    { tipo: "checagem", dados: { ok: false } },
+    { tipo: "checagem", dados: { ok: true, semTestes: true } },
+  ];
+  assert.equal(desdeDaChecagem(lidos, { tickets: 3, subcard: 1 }), "bbb2222");
+  assert.equal(desdeDaChecagem(lidos, { tickets: 3, subcard: 2 }), null, "último ticket: o card inteiro");
+  assert.equal(desdeDaChecagem(lidos, { tickets: 0, subcard: 0 }), null, "sem tickets");
+  assert.equal(desdeDaChecagem([], { tickets: 3, subcard: 0 }), null, "sem verde antes");
+});
+
+test("Dev: o pedido lista os testes que a checagem vai rodar e diz que os de tela rodam aqui; sem lista, não fala de testes", () => {
+  const pasta = "/p";
+  const card = { titulo: "t", pedido: "p", subcard: 0 };
+  const com = pedidoDaEtapa({ card, etapa: "dev", pasta, testes: ["ops/a.test.mjs", "site/a-layout.test.mjs"] });
+  assert.match(com, /um arquivo por vez \(`node --test <arquivo>`\), os testes que a checagem do servidor vai rodar:\n- ops\/a\.test\.mjs\n- site\/a-layout\.test\.mjs\n/);
+  assert.match(com, /entra na checagem também/);
+  assert.match(com, /Os de tela \(`\*-layout\.test\.mjs`\) também rodam neste servidor, então precisam passar aqui\./);
+  const rapida = pedidoDaEtapa({ card: { ...card, nivel: "rapida" }, etapa: "dev", pasta, testes: [] });
+  assert.match(rapida, /os testes ligados ao que você mudar/);
+  assert.doesNotMatch(pedidoDaEtapa({ card, etapa: "dev", pasta }), /checagem do servidor/);
+  assert.equal(linhaDosTestes(null), null);
+});
+
+test("área do ticket: a marca (Área: x), sem acento nem caixa; mesmaArea só com as duas marcas iguais", () => {
+  assert.equal(areaDoTicket("Lista de conversas (Área: Chat)"), "chat");
+  assert.equal(areaDoTicket("Botão\nPassos: x (area: Configurações )"), "configuracoes");
+  assert.equal(areaDoTicket("Sem marca"), null);
+  assert.equal(areaDoTicket(undefined), null);
+  const spec = "## Tickets\n\n1. Lista (Área: chat)\n2. Envio (área: Chat)\n3. Conta (Área: conta)\n4. Sem marca\n5. Outro sem marca\n";
+  assert.equal(mesmaArea(spec, 0, 1), true);
+  assert.equal(mesmaArea(spec, 1, 2), false);
+  assert.equal(mesmaArea(spec, 3, 4), false, "sem marca é sessão nova");
+  assert.equal(mesmaArea(spec, 2, 9), false);
+});
+
+test("Produto pede a área em cada ticket", () => {
+  assert.match(pedidoDaEtapa({ card: { titulo: "t", pedido: "p" }, etapa: "produto", pasta: "/p" }), /Cada ticket termina com a área do código que ele mexe, como `\(Área: chat\)`/);
+});
+
+test("pedidoDeContinuacao: só o que é novo, para a sessão que segue", () => {
+  const checagem = pedidoDeContinuacao({ card: { subcard: 0 }, motivo: "checagem", retorno: { origem: "checagem", itens: ["FAIL a"], pendente: { origem: "qa", itens: [{ numero: 2, titulo: "T", evidencia: "e" }] } }, mensagens: ["e aí?"], testes: ["a.test.mjs"] });
+  assert.match(checagem, /^\[Painel: depois da sua última volta o servidor commitou e rodou a checagem, que falhou/);
+  assert.match(checagem, /O QA reprovou[^\n]*\n- C2 \[fail\] T — evidence: e\n\nA checagem anterior falhou\. Saída:\nFAIL a\n/);
+  assert.match(checagem, /- a\.test\.mjs/);
+  assert.match(checagem, /Mensagens do dono:\n- e aí\?/);
+  assert.match(checagem, /Não faça commit nem push: o servidor commita\. A última linha da sua resposta é `Commit:/);
+  assert.doesNotMatch(checagem, /Pedido do card|Leia /);
+  const ticket = pedidoDeContinuacao({ card: { subcard: 2 }, motivo: "ticket", ticket: "Envio (Área: chat)", testes: null });
+  assert.match(ticket, /^\[Painel: o ticket 2 passou na checagem e o servidor já commitou\. Agora trabalhe só no ticket 3 do spec, da mesma área, com as mesmas regras de antes:\]\nEnvio \(Área: chat\)/);
+  assert.doesNotMatch(ticket, /checagem do servidor vai rodar/);
+});
+
+test("linhaDoEstado: ticket de quantos, etapa e contexto quando conhecido; sem nada, vazia", () => {
+  assert.equal(linhaDoEstado({ etapa: "dev", ticket: 3, tickets: 10, contexto: 182_400 }),
+    "[Estado agora, escrito pelo servidor: ticket 3 de 10 do spec (2 já passaram na checagem); etapa Dev; contexto desta sessão: 182 mil tokens (compacta sozinha em 400 mil). Use estes números se ele perguntar.]");
+  assert.equal(linhaDoEstado({ etapa: "dev", ticket: 2, tickets: 3 }), "[Estado agora, escrito pelo servidor: ticket 2 de 3 do spec (1 já passou na checagem); etapa Dev. Use estes números se ele perguntar.]");
+  assert.match(linhaDoEstado({ etapa: "qa", ticket: 3, tickets: 3 }), /os 3 tickets do spec já passaram na checagem; etapa QA\./);
+  assert.equal(linhaDoEstado({ etapa: "grill", ticket: 1, tickets: 0, contexto: 0 }), "[Estado agora, escrito pelo servidor: etapa Grill. Use estes números se ele perguntar.]");
+  assert.equal(linhaDoEstado({}), "");
+});
+
+test("mensagens do dono: pergunta tem resposta direta primeiro; a linha do estado vai junto", () => {
+  const b = blocoDeMensagens("dev", ["quantas entregas faltam?"], "[Estado agora, escrito pelo servidor: etapa Dev.]");
+  assert.match(b, /Se ele fez uma pergunta, a primeira coisa é a resposta direta a ela/);
+  assert.match(b, /\n\[Estado agora, escrito pelo servidor: etapa Dev\.\]$/);
+  assert.doesNotMatch(blocoDeMensagens("dev", ["x"]), /Estado agora/);
+  const t = pedidoDaEtapa({ card: { titulo: "t", pedido: "p", subcard: 0 }, etapa: "dev", pasta: "/p", mensagens: ["e aí?"], estado: "[Estado agora, escrito pelo servidor: etapa Dev.]" });
+  assert.match(t, /Mensagens do dono:\n- e aí\?[\s\S]*\[Estado agora, escrito pelo servidor: etapa Dev\.\]/);
 });

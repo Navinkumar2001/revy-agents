@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assinaturaDaFalha, checagemDoBrain, rodarChecagem } from "./checagem.mjs";
+import { assinaturaDaFalha, checagemDoBrain, coletorDeFalhas, rodarChecagem } from "./checagem.mjs";
 
 const cwd = process.cwd();
 
@@ -83,4 +83,19 @@ test("node_modules por atalho: o preparo não esvazia o alvo", async (t) => {
   assert.equal(existsSync(join(motor, "node_modules", "pg", "index.js")), true);
   assert.equal(lstatSync(join(cwd, "node_modules")).isSymbolicLink(), false);
   assert.equal(existsSync(join(cwd, "node_modules", "novo")), true);
+});
+
+test("coletorDeFalhas guarda só as linhas de falha, com a linha partida entre pedaços", () => {
+  const c = coletorDeFalhas();
+  c.escrever("✔ passa (1ms)\n  ✖ que");
+  c.escrever("bra (2ms)\ntest at ops/a.test.mjs:3:1\nlixo\nℹ fail 1");
+  assert.equal(c.texto(), "  ✖ quebra (2ms)\ntest at ops/a.test.mjs:3:1\nℹ fail 1");
+});
+
+test("checagem vermelha com saída longa: as linhasDeFalha guardam a falha do começo que a saída cortou", async () => {
+  const script = "console.log('not ok 1 - primeira'); console.log('x'.repeat(20000)); console.log('not ok 2 - ultima'); process.exit(1)";
+  const r = await rodarChecagem({ cwd, checagem: `node -e "${script}"` });
+  assert.equal(r.ok, false);
+  assert.doesNotMatch(r.saida, /primeira/);
+  assert.equal(r.linhasDeFalha, "not ok 1 - primeira\nnot ok 2 - ultima");
 });

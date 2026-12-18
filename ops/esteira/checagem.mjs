@@ -8,6 +8,23 @@ import { portaoPadrao } from "../claude-code/ciclo.mjs";
 import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
 
 const MAX_SAIDA = 8000;
+// As linhas que dizem qual teste falhou, da saída inteira: a `saida` guarda só o fim, e com muitos arquivos o começo da lista de
+// falhas (e o arquivo de cada uma) se perde. É com elas que a falha é comparada com a da main (base.mjs).
+const LINHA_DE_FALHA = /^(?:# Subtest: |test at |not ok \d+ - |✖ |ℹ fail |# fail )/;
+const MAX_LINHAS_DE_FALHA = 2000;
+export function coletorDeFalhas() {
+  let resto = "";
+  const linhas = [];
+  const guardar = (l) => { if (linhas.length < MAX_LINHAS_DE_FALHA && LINHA_DE_FALHA.test(l.trim())) linhas.push(l.replace(/\r$/, "")); };
+  return {
+    escrever(pedaco) {
+      const partes = (resto + pedaco).split("\n");
+      resto = partes.pop();
+      for (const l of partes) guardar(l);
+    },
+    texto() { if (resto) { guardar(resto); resto = ""; } return linhas.join("\n"); },
+  };
+}
 const TEMPO_ESGOTADO = "tempo esgotado";
 const INTERROMPIDA = "checagem interrompida";
 
@@ -17,8 +34,8 @@ export function assinaturaDaFalha(saida) {
   return createHash("sha1").update(linhas.join("\n")).digest("hex").slice(0, 12);
 }
 
-// `sinal` (card cancelado): mata a árvore e volta como interrompida.
-function rodarComando(comando, { cwd, env, limiteMs, sinal }) {
+// `sinal` (card cancelado): mata a árvore e volta como interrompida. `coletor`: recebe a saída inteira (coletorDeFalhas).
+function rodarComando(comando, { cwd, env, limiteMs, sinal, coletor = null }) {
   return new Promise((fim) => {
     if (sinal?.aborted) return fim({ codigo: null, saida: "", passou: false, abortado: true });
     let saida = "", passou = false, acabou = false, filho;
@@ -36,7 +53,8 @@ function rodarComando(comando, { cwd, env, limiteMs, sinal }) {
     catch (e) { return fim({ codigo: 1, saida: String(e.message), passou: false }); }
     const relogio = setTimeout(() => { passou = true; matarArvore(filho); concluir({ codigo: null, saida, passou: true }); }, Math.max(1, limiteMs));
     sinal?.addEventListener("abort", aoAbortar, { once: true });
-    filho.stdout.on("data", (d) => { saida = cortar(saida + d); });
+    filho.stdout.setEncoding("utf8"); // o ✖ não se parte entre dois pedaços
+    filho.stdout.on("data", (d) => { coletor?.escrever(d); saida = cortar(saida + d); });
     filho.stderr.on("data", (d) => { saida = cortar(saida + d); });
     filho.on("error", (e) => concluir({ codigo: 1, saida: cortar(saida + e.message), passou }));
     filho.on("close", (codigo) => concluir({ codigo, saida, passou }));
@@ -61,11 +79,13 @@ export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_
     if (!comando || !String(comando).trim()) continue;
     // `fase` diz onde quebrou: a falha do preparo (npm ci) nunca é comparada com a base.
     const fase = comando === preparo && comando !== checagem ? "preparo" : "checagem";
-    const r = await rodarComando(comando, { cwd, env, limiteMs: fimEm - Date.now(), sinal });
+    const coletor = fase === "checagem" ? coletorDeFalhas() : null;
+    const r = await rodarComando(comando, { cwd, env, limiteMs: fimEm - Date.now(), sinal, coletor });
     if (r.abortado) return { ok: false, saida: INTERROMPIDA, assinatura: INTERROMPIDA };
     if (r.passou) return { ok: false, saida: TEMPO_ESGOTADO, assinatura: TEMPO_ESGOTADO, fase };
     acumulado = (acumulado + r.saida).slice(-MAX_SAIDA);
-    if (r.codigo !== 0) return { ok: false, saida: acumulado, assinatura: assinaturaDaFalha(acumulado), fase, codigo: r.codigo };
+    const linhasDeFalha = coletor?.texto();
+    if (r.codigo !== 0) return { ok: false, saida: acumulado, assinatura: assinaturaDaFalha(acumulado), fase, codigo: r.codigo, ...(linhasDeFalha && { linhasDeFalha }) };
   }
   return { ok: true, saida: acumulado, assinatura: "" };
 }
