@@ -36,8 +36,8 @@
 .hist-bola[data-bola=trabalhando]::before{content:'';position:absolute;inset:0;border-radius:50%;background:var(--bola);animation:hist-onda 1.8s ease-out infinite}
 @keyframes hist-onda{from{transform:scale(1);opacity:.6}70%,to{transform:scale(2.8);opacity:0}}
 @media (prefers-reduced-motion:reduce){.hist-bola::before{animation:none}}
-.sb .sb-limpar{margin:.3em .4em 0;font-size:.84em;color:var(--muted)}
-.sb .sb-limpar:hover{color:var(--ink);text-decoration:underline}
+.sb .sb-mais{margin:.3em .45em 0;padding:.15em 0;font-size:.84em;color:var(--muted)}
+.sb .sb-mais:hover{color:var(--ink);text-decoration:underline}
 .icone-zap,.cv-canal{display:inline-grid;place-items:center;flex:none;color:var(--green)}
 .icone-zap svg{width:calc(13*var(--u));height:calc(13*var(--u))}
 .cv-canal{width:calc(28*var(--u));height:calc(28*var(--u));border-radius:calc(8*var(--u));background:var(--raised)}

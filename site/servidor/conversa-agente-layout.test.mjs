@@ -40,7 +40,7 @@ const BANCO = [
 ];
 
 // `contas`: liga as contas do Claude (pessoal, a padrão, e trabalho), como na VPS.
-async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], desenvolvedor = true, banco, design, contas = false } = {}) {
+async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], desenvolvedor = true, banco, design, contas = false, extras = [] } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'conversa-agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { ...(comVoz && { voz: true }), ...(desenvolvedor && { desenvolvedor: true }), ...(contas && { contasClaude: true }), ...(guardarSkill && { guardarSkill: true }) } }));
@@ -65,7 +65,7 @@ async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], 
     enviar: async (a) => { envios.push(a); if (segurar) await segurar(); return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null }; } };
   const ocultadas = []; // o que chegou ao servidor em /api/conversas/ocultar (o keepalive da saída o Playwright não vê)
   const conversas = { ocultar: async (d, ids) => { ocultadas.push(ids); return { ocultas: ids.length }; }, donaDe: async () => 'ana', daPessoa: async (id) => { const g = [...BANCO, CONVERSA_DA_SKILL].find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
-    listar: async (q, o = {}) => [...BANCO, ...(guardarSkill ? [CONVERSA_DA_SKILL] : [])].filter((c) => (c.agente ?? null) === (o.agente && o.agente !== 'revy' ? o.agente : null)).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
+    listar: async (q, o = {}) => [...BANCO, ...(guardarSkill ? [CONVERSA_DA_SKILL] : []), ...extras].filter((c) => (c.agente ?? null) === (o.agente && o.agente !== 'revy' ? o.agente : null)).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
   const aprovacoes = registroEmMemoria();
   const pedido = (sessao) => ({ agente: 'ana--financas', chave: 'agent:ana--financas:main', sessao, toolName: 'composio__GMAIL_SEND_EMAIL', params: { recipient_email: 'joao@x.com', subject: 'Oi', body: 'oi' } });
   await conferir(aprovacoes, pedido(ID(3)), T); await conferir(aprovacoes, pedido(ID(1)), T);
@@ -77,8 +77,8 @@ async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], 
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, caminho, { guardarSkill = false, largura = 1440, altura = 900, comVoz = false, andamento, preparar, desenvolvedor, banco, design, contas, movimento = false } = {}) {
-  const srv = await subir(t, { guardarSkill, comVoz, andamento, desenvolvedor, banco, design, contas });
+async function abrir(t, caminho, { guardarSkill = false, largura = 1440, altura = 900, comVoz = false, andamento, preparar, desenvolvedor, banco, design, contas, movimento = false, extras } = {}) {
+  const srv = await subir(t, { guardarSkill, comVoz, andamento, desenvolvedor, banco, design, contas, extras });
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
@@ -166,31 +166,40 @@ test('sem agente: Revy como hoje, sem cabeçalho, com as conversas antigas e o s
 // Apagar some na hora e só chega ao banco quando o aviso com Desfazer vai embora (6 s); Desfazer traz de volta e nada é enviado.
 const ocultar = (r) => r.posts.filter((x) => x.url === '/api/conversas/ocultar');
 const fingirOcultar = (p) => p.route('**/api/conversas/ocultar', (x) => x.fulfill({ json: { ocultas: 1 } }));
-test('Apagar histórico: some na hora, "Histórico apagado · Desfazer" por 6 s e só então o POST; Desfazer traz de volta', { ...sem, timeout: 90_000 }, async (t) => {
-  const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
+
+test('barra: clicar no agente aberto recolhe e mostra as conversas, e a escolha fica depois de recarregar; sem "Apagar histórico"', sem, async (t) => {
+  const r = await abrir(t, '/conversa');
   await r.p.locator('.hist-titulo').first().waitFor();
-  await r.p.locator('#hist-limpar').click();
-  assert.deepEqual(await titulos(r.p), []);
-  const aviso = r.p.locator('.toast');
-  await aviso.waitFor();
-  assert.equal(await aviso.locator('.toast-texto').textContent(), 'Histórico apagado');
-  assert.equal(await aviso.getByRole('button', { name: 'Desfazer' }).count(), 1);
-  await aviso.getByRole('button', { name: 'Desfazer' }).click();
-  assert.deepEqual((await titulos(r.p)).sort(), ['Conversa antiga', 'Conversa da Revy']);
-  assert.equal(await r.p.locator('.toast').count(), 0);
-  await r.p.waitForTimeout(6500);
-  assert.deepEqual(ocultar(r), [], 'desfeito: nada vai ao banco');
-  // De novo, sem desfazer: o POST só sai depois do aviso.
-  const clique = Date.now();
-  await r.p.locator('#hist-limpar').click();
-  await r.p.waitForTimeout(4000);
-  assert.deepEqual(ocultar(r), [], 'ainda dentro do prazo do Desfazer');
-  await r.p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 5000 });
-  await r.p.waitForTimeout(300);
-  assert.equal(ocultar(r).length, 1);
-  assert.deepEqual(ocultar(r)[0].corpo.ids.sort(), [ID(1), ID(2)]);
-  assert.ok(Date.now() - clique >= 5500, 'o POST esperou o aviso');
-  assert.deepEqual(await titulos(r.p), []);
+  const agente = r.p.locator('.sb-ag-link[aria-current=true]');
+  assert.equal(await agente.getAttribute('aria-expanded'), 'true');
+  assert.equal(await r.p.locator('#hist-limpar').count(), 0);
+  await agente.click();
+  assert.equal(await agente.getAttribute('aria-expanded'), 'false');
+  assert.equal(await r.p.locator('#cv-hist').isHidden(), true);
+  assert.equal(new URL(r.p.url()).pathname, '/conversa', 'não recarregou a página');
+  await r.p.reload(); await r.p.locator('#workspace:not(.carregando)').waitFor();
+  assert.equal(await r.p.locator('.sb-ag-link[aria-current=true]').getAttribute('aria-expanded'), 'false');
+  assert.equal(await r.p.locator('#cv-hist').isHidden(), true);
+  await r.p.locator('.sb-ag-link[aria-current=true]').press('Enter');
+  assert.equal(await r.p.locator('#cv-hist').isVisible(), true);
+  assert.deepEqual(r.erros, []);
+});
+
+test('barra: histórico grande mostra as 8 mais novas e "Ver mais" com quantas faltam; a escolha fica; Ver menos volta', sem, async (t) => {
+  const extras = Array.from({ length: 12 }, (_, i) => ({ id: ID(100 + i), titulo: `Extra ${i + 1}`, agente: undefined, mensagens: msg(`extra ${i + 1}`) }));
+  const r = await abrir(t, '/conversa', { extras });
+  await r.p.locator('.hist-titulo').first().waitFor();
+  assert.equal((await titulos(r.p)).length, 8);
+  const mais = r.p.locator('#hist-mais');
+  assert.equal(await mais.textContent(), 'Ver mais (6)');
+  assert.equal(await mais.getAttribute('aria-expanded'), 'false');
+  await mais.click();
+  assert.equal((await titulos(r.p)).length, 14);
+  assert.equal(await mais.textContent(), 'Ver menos');
+  await r.p.reload(); await r.p.locator('#workspace:not(.carregando)').waitFor(); await r.p.locator('.hist-titulo').first().waitFor();
+  assert.equal((await titulos(r.p)).length, 14, 'aberto continua aberto depois de recarregar');
+  await r.p.locator('#hist-mais').click();
+  assert.equal((await titulos(r.p)).length, 8);
   assert.deepEqual(r.erros, []);
 });
 
@@ -221,13 +230,6 @@ test('lixeira de um item, só no teclado: Enter leva o foco ao Desfazer; Enter d
   await r.p.waitForTimeout(300);
   assert.deepEqual(ocultar(r).map((x) => x.corpo.ids), [[ID(2)]]);
   assert.equal(await focado(r.p), 'hist-abrir Conversa da Revy', 'o foco fica na lista, na vizinha');
-  // Apagar histórico pelo teclado: lista vazia, o foco termina no campo de escrever.
-  await tabAte(r.p, () => document.activeElement?.id === 'hist-limpar');
-  await r.p.keyboard.press('Enter');
-  assert.equal(await focado(r.p), 'toast-acao');
-  await r.p.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 8000 });
-  assert.deepEqual(await titulos(r.p), []);
-  assert.equal(await focado(r.p), '#pedido');
   assert.deepEqual(r.erros, []);
 });
 
@@ -236,7 +238,7 @@ test('apagar e sair da página antes dos 6 s: a exclusão sai na saída, a da fi
   const r = await abrir(t, '/conversa');
   await r.p.locator('.hist-titulo').first().waitFor();
   await r.p.locator('.hist-item', { hasText: 'Conversa antiga' }).locator('.hist-apagar').click({ force: true });
-  await r.p.locator('#hist-limpar').click();
+  await r.p.locator('.hist-item', { hasText: 'Conversa da Revy' }).locator('.hist-apagar').click({ force: true });
   await r.p.waitForTimeout(1000);
   assert.deepEqual(r.ocultadas, []);
   await r.p.goto(r.url + '/mapa');
@@ -248,12 +250,12 @@ test('apagar e sair da página antes dos 6 s: a exclusão sai na saída, a da fi
 test('aba escondida antes dos 6 s: a exclusão é gravada e o aviso sai', { ...sem, timeout: 60_000 }, async (t) => {
   const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
   await r.p.locator('.hist-titulo').first().waitFor();
-  await r.p.locator('#hist-limpar').click();
+  await r.p.locator('.hist-item', { hasText: 'Conversa antiga' }).locator('.hist-apagar').click({ force: true });
   await r.p.locator('.toast').waitFor();
   await r.p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
   await r.p.waitForTimeout(500);
   assert.equal(ocultar(r).length, 1);
-  assert.deepEqual(ocultar(r)[0].corpo.ids.sort(), [ID(1), ID(2)]);
+  assert.deepEqual(ocultar(r)[0].corpo.ids, [ID(2)]);
   assert.equal(await r.p.locator('.toast').count(), 0);
   assert.deepEqual(r.erros, []);
 });
@@ -262,7 +264,7 @@ test('aba escondida e a gravação falha: ao voltar para a aba, avisa "Históric
   const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/conversas/ocultar', (x) => x.fulfill({ status: 500, json: { erro: 'falhou' } })) });
   await r.p.locator('.hist-titulo').first().waitFor();
   const antes = await r.p.locator('.hist-titulo').count();
-  await r.p.locator('#hist-limpar').click();
+  await r.p.locator('.hist-item', { hasText: 'Conversa antiga' }).locator('.hist-apagar').click({ force: true });
   await r.p.locator('.toast').waitFor();
   const aba = (estado) => r.p.evaluate((e) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => e }); document.dispatchEvent(new Event('visibilitychange')); }, estado);
   await aba('hidden');
@@ -320,7 +322,7 @@ test('"Salvo" no meio do Desfazer não grava a exclusão antes da hora e aparece
   const r = await abrir(t, '/conversa', { preparar: fingirOcultar });
   await r.p.locator('.hist-titulo').first().waitFor();
   const clique = Date.now();
-  await r.p.locator('#hist-limpar').click();
+  await r.p.locator('.hist-item', { hasText: 'Conversa antiga' }).locator('.hist-apagar').click({ force: true });
   await r.p.locator('.toast').waitFor();
   await r.p.waitForTimeout(1000);
   // O mesmo módulo que a página usa: o servidor põe `?v=` no endereço, e outro endereço seria outra fila.
@@ -331,7 +333,7 @@ test('"Salvo" no meio do Desfazer não grava a exclusão antes da hora e aparece
   });
   await r.p.waitForTimeout(300);
   assert.deepEqual(ocultar(r), [], 'o "Salvo" não encerrou o Desfazer');
-  assert.equal(await r.p.locator('.toast-texto').textContent(), 'Histórico apagado');
+  assert.equal(await r.p.locator('.toast-texto').textContent(), 'Conversa apagada');
   assert.equal(await r.p.locator('.toast-acao').textContent(), 'Desfazer');
   await r.p.waitForFunction(() => document.querySelector('.toast-texto')?.textContent === 'Salvo.', null, { timeout: 8000 });
   assert.ok(Date.now() - clique >= 5500, 'o "Salvo" esperou o Desfazer sair');
