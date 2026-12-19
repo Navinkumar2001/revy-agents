@@ -50,7 +50,7 @@ import { lerCliente } from "../comum/cliente.mjs";
 // Import em ciclo (estado-do-deploy importa SEGURAR_MS daqui): seguro, nenhum dos dois usa o outro ao carregar.
 import { lerPedidoDePular } from "./estado-do-deploy.mjs";
 
-// Ordem do restart: o painel por último, que é por onde o Gustavo acompanha.
+// Ordem do restart: o painel por último, que é por onde o dono acompanha.
 const ORDEM = ["gateway", "navegador", "novnc", "painel"];
 const EM_NODE = ["gateway", "navegador", "painel"];
 const REPETIR_FALHA_MS = 15 * 60 * 1000;

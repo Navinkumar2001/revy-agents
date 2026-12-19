@@ -9,7 +9,7 @@
 //             quem caiu volta em até um minuto
 //   painel    igual ao gateway: no logon e a cada minuto, uma instância só
 //   tunel     igual ao gateway. No Linux só entra com o cloudflared e o TUNNEL_TOKEN no .env (túnel
-//             `gustavo-brain`, token do painel da Cloudflare, sem config.yml); no Windows, com o
+//             do dono, token do painel da Cloudflare, sem config.yml); no Windows, com o
 //             cloudflared e o ~/.cloudflared/config.yml (Resources/painel-publico.md)
 //   timer     rodada rápida a cada minuto: rotinas no horário, retomada depois do "sim", aviso de proposta,
 //             cópia das conversas do Telegram para o painel, limpeza da conversa parada há 2 h e compactação da grande
@@ -446,7 +446,7 @@ const argumentoUnit = (v) => {
 
 // ---- Prospecção da Lacerda ----
 // NÃO é um processo do brain: roda o servidor do clone do lacerda-tech (prospeccao/servidor.mjs), por isso a unit
-// não leva o prefixo gustavo-brain- e não passa por `servico.mjs rodar`. Fica fora de `rodar`, `reiniciar` e `estado`
+// não leva o prefixo dos serviços do brain e não passa por `servico.mjs rodar`. Fica fora de `rodar`, `reiniciar` e `estado`
 // (só olham UNITS e o prefixo): quem liga e reinicia é o systemctl, ver docs/operacao.md.
 const LACERDA_UNIT = "lacerda-prospeccao";
 const lacerdaDir = (lacerda, casa) => {
@@ -615,7 +615,7 @@ export const ehDoServico = (nome, linha, raiz) => {
   const alvo = escapar(caminhoComparavel(raiz));
   return new RegExp(`\\s--raiz\\s+(?:"${alvo}"|${alvo})(\\s|$)`).test(caminhoComparavel(linha));
 };
-// O gateway do OpenClaw órfão do perfil. `--profile gustavo` não casa com `--profile gustavo-teste`.
+// O gateway do OpenClaw órfão do perfil. `--profile dono` não casa com `--profile dono-teste`.
 // Perfil vazio é o padrão do OpenClaw: vale o gateway que não traz nenhum `--profile`.
 export const ehGatewayOrfao = (perfil, linha) => {
   if (!/openclaw/i.test(linha) || !/(^|[\s"\\/])gateway"?(\s|$)/.test(linha)) return false;

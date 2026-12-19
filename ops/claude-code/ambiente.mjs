@@ -11,7 +11,7 @@ export const COMPACTACAO = Object.freeze({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: Stri
 
 const EXATAS = new Set([
   "PATH", "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "USER", "LOGNAME", "LANG", "TZ", "TERM", "TMPDIR", "SHELL", "CLAUDE_CONFIG_DIR",
-  // Windows (nos testes e no PC do Gustavo)
+  // Windows (nos testes e no PC do dono)
   "USERPROFILE", "SYSTEMROOT", "SystemRoot", "APPDATA", "LOCALAPPDATA", "PATHEXT", "COMSPEC", "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH", "Path",
   // App de desktop (modo B): o bash do MinGit dele, e o `node` dos hooks, que é o próprio app rodando como Node.
   "CLAUDE_CODE_GIT_BASH_PATH", "ELECTRON_RUN_AS_NODE",
@@ -20,7 +20,7 @@ const EXATAS = new Set([
 const PREFIXOS = ["LC_"];
 
 let vazia = null;
-// Pasta vazia, só para o `gh` do filho não achar o login do Gustavo (GH_TOKEN e GITHUB_TOKEN também ficam de fora).
+// Pasta vazia, só para o `gh` do filho não achar o login do dono (GH_TOKEN e GITHUB_TOKEN também ficam de fora).
 // Uma por processo node; sai junto quando o processo termina (melhor esforço: SIGKILL deixa a pasta vazia para trás).
 export function pastaGhVazia() {
   if (vazia) return vazia;
@@ -30,7 +30,7 @@ export function pastaGhVazia() {
   return vazia;
 }
 
-// Sessão liberada fora do repo-travado (sem sandbox, pedido do Gustavo, 01 dez 2026): o ambiente inteiro do painel, menos
+// Sessão liberada fora do repo só leitura (sem sandbox, decisão do dono, 01 dez 2026): o ambiente inteiro do painel, menos
 // chave de API (o Claude Code cobraria da API em vez da assinatura). Mantém XDG_RUNTIME_DIR, DBUS e GH_TOKEN.
 const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN_API_KEY"];
 export function ambienteLivre(env = process.env) {

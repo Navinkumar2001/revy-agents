@@ -1,6 +1,6 @@
 // A seção "Contas do Claude" do Meu perfil (só o dono, só com o módulo contasClaude ligado): cada conta com o login,
 // o uso de 5 h e 7 dias, e os botões Entrar de novo, Renomear e Remover. Adicionar abre o login da conta nova:
-// o painel mostra o link, o Gustavo entra na conta certa no navegador e cola o código que o Claude mostrar.
+// o painel mostra o link, o dono entra na conta certa no navegador e cola o código que o Claude mostrar.
 import { textoDoLimite } from './claude-code.mjs';
 
 const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };

@@ -1,14 +1,15 @@
 // Permissões de uma sessão do Claude Code (vão em --settings). Sem terminal ninguém responde a pedido de permissão
 // (--permission-prompts none, --permission-mode dontAsk): o que não está em `allow` é negado e o Claude diz o que precisaria.
 // `deny` ganha de `allow`. O commit e o push são do servidor (ciclo.mjs): o Claude só edita, então nenhuma sessão
-// commita nem empurra no modo restrito. Toda conversa liberada (repo-travado inclusive) roda sem sandbox, com shell livre
-// (pedido do Gustavo, 01 dez 2026; repo-travado liberado também): sem deny e sem hook; o servidor ainda commita ao fim (ciclo.mjs).
+// commita nem empurra no modo restrito. Toda conversa liberada (repo só leitura inclusive) roda sem sandbox, com shell livre
+// (decisão do dono, 01 dez 2026; repo só leitura liberado também): sem deny e sem hook; o servidor ainda commita ao fim (ciclo.mjs).
 import { join } from "node:path";
+import { argumentoDoHook, listaSoLeitura, nomeDaPasta } from "./so-leitura.mjs";
 import { TIMEOUT_DO_HOOK_S } from "./aprovacao-espera.mjs";
 
-// Conversa liberada (qualquer repo, repo-travado incluso): qualquer Bash, sem deny nem hook (sem sandbox, pedido do Gustavo, 01 dez 2026).
+// Conversa liberada (qualquer repo, só leitura incluso): qualquer Bash, sem deny nem hook (sem sandbox, decisão do dono, 01 dez 2026).
 const LIVRE = ["Read", "Glob", "Grep", "Edit", "Write", "Bash"];
-// repo-travado: só as tools de leitura (a sessão nem tem Bash: execucao.mjs). git log/show/diff aceitam --output, então não entram.
+// Repo só leitura: só as tools de leitura (a sessão nem tem Bash: execucao.mjs). git log/show/diff aceitam --output, então não entram.
 const SOMENTE_LEITURA = ["Read", "Glob", "Grep"];
 // Nunca ler o ambiente do processo nem a config do gh/claude.
 const SEM_SEGREDO = ["Bash(*/proc/*)", "Read(//proc/**)", "Bash(*.config/gh*)", "Read(//**/.config/gh/**)",
@@ -17,14 +18,15 @@ const SEM_SEGREDO = ["Bash(*/proc/*)", "Read(//proc/**)", "Bash(*.config/gh*)", 
 
 // Flags de git que gravam arquivo ou executam programa externo, em qualquer subcomando. Só no git: `jest --outputFile` passa.
 const GIT_ESCREVE = ["Bash(git *--output*)", "Bash(git *--ext-diff*)", "Bash(git *--textconv*)", "Bash(git * -o *)", "Bash(git -o *)"];
-// O commit é do servidor, como o Gustavo (só no modo restrito: conversa só leitura).
+// O commit é do servidor, como o dono (só no modo restrito: conversa só leitura).
 const NUNCA_COMMIT = ["Bash(git add*)", "Bash(git commit*)", "Bash(git * add*)", "Bash(git * commit*)"];
 const NUNCA_PUSH = ["Bash(git push:*)", "Bash(git push*)", "Bash(git * push*)", "Bash(gh pr merge:*)", "Bash(gh repo delete:*)", "Bash(gh repo archive:*)"];
-// Dentro do repo-travado: nenhum gh, push em qualquer forma (inclusive embrulhado), nada de mexer no remoto.
-const REPO_TRAVADO = ["Bash(*git*push*)", "Bash(gh:*)", "Bash(*gh *)", "Bash(*api.github.com*)", "Bash(git remote:*)", "Bash(git config:*)", "Bash(git * remote*)", "Bash(git * config*)"];
+// Dentro de um repo só leitura: nenhum gh, push em qualquer forma (inclusive embrulhado), nada de mexer no remoto.
+const DO_SO_LEITURA = ["Bash(*git*push*)", "Bash(gh:*)", "Bash(*gh *)", "Bash(*api.github.com*)", "Bash(git remote:*)", "Bash(git config:*)", "Bash(git * remote*)", "Bash(git * config*)"];
 
 // `escrita`: a conversa foi liberada pelo dono (padrão: não, só leitura). Liberada = shell livre em qualquer repo
-// (LIVRE, sem deny nem hook). O repo-travado só leitura segue com o deny do repo-travado e o hook.
+// (LIVRE, sem deny nem hook). O repo só leitura segue com o deny dele e o hook.
+// `soLeitura`: a lista do cliente (repos.soLeitura). Cada pasta dela fica sem Edit, e a lista vai ao hook pelo comando.
 // Ferramentas do Playwright MCP que rodam Node ou leem arquivo local: o --caps só soma, então o corte é aqui.
 // run_code_unsafe executa JS no processo do MCP; file_upload e drop (paths) mandam qualquer arquivo da VPS para uma página.
 export const NAVEGADOR_NEGADO = ["mcp__navegador__browser_run_code_unsafe", "mcp__navegador__browser_file_upload", "mcp__navegador__browser_drop"];
@@ -54,20 +56,23 @@ function hooksDosAjudantes({ ajudantes, node }) {
 }
 
 // `ajudantes` ({ script, pasta }) ou null: com ele, `Agent` entra no allow e o hook dos ajudantes entra nos dois modos.
-export function configuracaoDaSessao({ repoTravado = false, escrita = false, navegador = false, prospeccao = false, aprende = false, rotina = false, conexoes = [], aprovacao = null, ajudantes = null, node, script, reposDir }) {
+export function configuracaoDaSessao({ repoTravado = false, soLeitura = [], escrita = false, navegador = false, prospeccao = false, aprende = false, rotina = false, conexoes = [], aprovacao = null, ajudantes = null, node, script, reposDir }) {
   const lista = Array.isArray(conexoes) ? conexoes : [];
   const extras = [...(navegador ? ["mcp__navegador__*"] : []), ...(prospeccao ? ["mcp__prospeccao__*"] : []), ...(aprende ? ["mcp__memoria__aprender"] : []), ...(rotina ? ["mcp__rotina__propor_cron", "mcp__rotina__crons"] : []), ...(ajudantes ? ["Agent"] : []), ...padroesDeConexao(lista)];
   const hookConexao = hookDeAprovacao({ conexoes: lista, aprovacao, node });
   const aj = hooksDosAjudantes({ ajudantes, node });
   const pre = [...(hookConexao ? [hookConexao] : []), ...(aj.PreToolUse ?? [])];
   if (escrita) return { permissions: { allow: [...LIVRE, ...extras], deny: navegador ? NAVEGADOR_NEGADO : [] }, ...(pre.length && { hooks: { ...aj, PreToolUse: pre } }) };
-  const ub = join(reposDir, "repo-travado").replace(/\\/g, "/");
-  const caminho = ub.startsWith("/") ? `/${ub}` : ub; // `//` = absoluto na sintaxe de regras do Claude Code
-  const doUB = repoTravado ? REPO_TRAVADO : [];
-  const deny = [...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, `Edit(${caminho}/**)`, ...doUB, "Edit", "Write", "Bash", ...(navegador ? NAVEGADOR_NEGADO : [])];
+  const listaSL = listaSoLeitura(soLeitura);
+  const semEdit = listaSL.map((s) => {
+    const ub = join(reposDir, nomeDaPasta(s)).replace(/\\/g, "/");
+    return `Edit(${ub.startsWith("/") ? `/${ub}` : ub}/**)`; // `//` = absoluto na sintaxe de regras do Claude Code
+  });
+  const doUB = repoTravado ? DO_SO_LEITURA : [];
+  const deny = [...NUNCA_PUSH, ...NUNCA_COMMIT, ...GIT_ESCREVE, ...SEM_SEGREDO, ...semEdit, ...doUB, "Edit", "Write", "Bash", ...(navegador ? NAVEGADOR_NEGADO : [])];
   return {
     permissions: { allow: [...SOMENTE_LEITURA, ...extras], deny },
-    hooks: { ...aj, PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}" || exit 2` }] }, ...pre] },
+    hooks: { ...aj, PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `"${node}" "${script}"${argumentoDoHook(listaSL)} || exit 2` }] }, ...pre] },
   };
 }
 

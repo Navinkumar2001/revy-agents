@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,6 +50,8 @@ test('clone com outro nome mas remoto do repo-travado: ganha a trava de push (pu
   const raiz = pasta(t), reposDir = join(raiz, 'repos'), dir = join(reposDir, 'ub');
   mkdirSync(dir, { recursive: true });
   execFileSync('git', ['init', '-q'], { cwd: dir }); execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:AcmeLabs/repo-travado.git'], { cwd: dir });
+  // Fixture do cliente do dono: o repo-travado é o repo só leitura (config/cliente.json, repos.soLeitura).
+  mkdirSync(join(raiz, 'config'), { recursive: true }); writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ repos: { soLeitura: ['AcmeLabs/repo-travado'] } }));
   const clones = [], chamadas = [];
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(raiz, { escrita: false }), reposDir, clonar: async (o) => { clones.push(!!o.repoTravado); }, rodar: async (o) => { chamadas.push(o); return { texto: 'ok', erro: null, sessao: o.sessao, custo: null, uso: null }; } });
   await cc.enviar({ texto: 'no ub, onde fica o login?', conversa: CONVERSA, pessoa: 'ana' });

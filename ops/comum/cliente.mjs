@@ -9,6 +9,9 @@
 // arquivos só na worktree da conversa (claudeNoChat; o modo sai em site/servidor/claude-code.mjs).
 // `local: true` marca a instalação no PC do cliente (sem VPS); `perfil` é o nome do perfil do OpenClaw (`~/.openclaw-<perfil>`),
 // que BRAIN_PERFIL, quando existe, sobrepõe; menos nos serviços da instalação local (ops/operacao/servico.mjs).
+// `repos` (ops/claude-code/so-leitura.mjs e repos.mjs): `soLeitura` são repos `dono/nome` de terceiros que o chat só lê (push
+// desligado, sem gh, fetch pelo servidor); `donos` são as contas cujos repos a conversa comum aceita. Vazio, nos dois: nenhum
+// repo só leitura, e qualquer `dono/nome` válido que o gh/git da pessoa clone.
 // `modulos` liga as peças da fase 2, uma a uma ({ "pessoas": true }); o que não está lá, ou não é true, fica desligado.
 import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -39,13 +42,20 @@ export const PADRAO_CLIENTE = Object.freeze({
   local: false,
   perfil: null,
   modulos: Object.freeze({}),
-  // `qaBarrado`: repos cujo card trava ao chegar no QA (decisão 1 de 10 dez: o repo-travado espera o ambiente de teste).
+  repos: Object.freeze({ soLeitura: Object.freeze([]), donos: Object.freeze([]) }),
+  // `donosMain`: donos cujo card pode ir direto na main; `orgsBarradas`: donos que nunca vão; `qaBarrado`: repos cujo card trava
+  // ao chegar no QA (decisão 1 de 10 dez: um repo só leitura espera o ambiente de teste). Vazios no padrão: o cliente diz.
   // `sensivel` (opcional): prefixos de caminho que, mexidos por um card, pedem a conferência completa (ops/esteira/nivel.mjs).
-  esteira: Object.freeze({ donosMain: Object.freeze(["gacherubini"]), orgsBarradas: Object.freeze(["AcmeLabs"]), qaBarrado: Object.freeze(["AcmeLabs/repo-travado"]) }),
+  esteira: Object.freeze({ donosMain: Object.freeze([]), orgsBarradas: Object.freeze([]), qaBarrado: Object.freeze([]) }),
 });
 
 const texto = (v) => typeof v === "string" && v.trim() !== "";
 const listaDeTextos = (v) => Array.isArray(v) && v.every(texto);
+// Mesmo formato do `repoValido` da esteira (sem importar a esteira aqui): dono do GitHub e nome sem "..", sem "-" na frente.
+const SLUG = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._][A-Za-z0-9._-]*$/;
+const DONO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+const slugs = (v) => Array.isArray(v) && v.every((s) => typeof s === "string" && SLUG.test(s) && !s.includes("..") && s.split("/")[1] !== ".");
+const donos = (v) => Array.isArray(v) && v.every((d) => typeof d === "string" && DONO.test(d));
 const REGRAS = {
   nome: texto,
   prefixoUnits: (v) => typeof v === "string" && /^[a-z][a-z0-9-]*-$/.test(v),
@@ -59,10 +69,12 @@ const REGRAS = {
   local: (v) => typeof v === "boolean",
   perfil: (v) => typeof v === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(v),
   ocultar: (v) => Array.isArray(v) && v.every((x) => OCULTAVEIS.includes(x)),
+  repos: (v) => v !== null && typeof v === "object" && !Array.isArray(v) && (v.soLeitura === undefined || slugs(v.soLeitura)) && (v.donos === undefined || donos(v.donos)),
   esteira: (v) => v !== null && typeof v === "object" && !Array.isArray(v) && listaDeTextos(v.donosMain) && listaDeTextos(v.orgsBarradas) && (v.qaBarrado === undefined || listaDeTextos(v.qaBarrado)) && (v.sensivel === undefined || listaDeTextos(v.sensivel)),
   usuarioSsh: (v) => v === null || (typeof v === "string" && /^[^@\s]+@[^@\s]+$/.test(v)),
 };
 
+const copiarRepos = (v) => ({ soLeitura: [...(v.soLeitura ?? [])], donos: [...(v.donos ?? [])] });
 const copiarEsteira = (v) => ({ donosMain: [...v.donosMain], orgsBarradas: [...v.orgsBarradas], qaBarrado: [...(v.qaBarrado ?? PADRAO_CLIENTE.esteira.qaBarrado)], ...(v.sensivel && { sensivel: [...v.sensivel] }) });
 
 export function lerCliente(raiz = raizDoWorkspace(), { registrar = registrarErro } = {}) {
@@ -83,7 +95,7 @@ export function lerCliente(raiz = raizDoWorkspace(), { registrar = registrarErro
   const cliente = { ...PADRAO_CLIENTE };
   for (const [campo, valido] of Object.entries(REGRAS)) {
     if (!(campo in dado)) continue;
-    if (valido(dado[campo])) cliente[campo] = campo === "esteira" ? copiarEsteira(dado[campo]) : dado[campo];
+    if (valido(dado[campo])) cliente[campo] = campo === "esteira" ? copiarEsteira(dado[campo]) : campo === "repos" ? copiarRepos(dado[campo]) : dado[campo];
     else avisar(`config/cliente.json: ${campo} inválido (${JSON.stringify(dado[campo])}); vale ${JSON.stringify(PADRAO_CLIENTE[campo])}`);
   }
   cliente.modulos = lerModulos(dado.modulos, avisar);

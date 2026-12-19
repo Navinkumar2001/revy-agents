@@ -1,18 +1,29 @@
 // Repos em ~/repos/<nome>: achar o que a mensagem cita e clonar na primeira vez.
-// Conversa comum: só a conta gacherubini e o AcmeLabs/repo-travado. Card da esteira: qualquer repo (pastaDoRepo).
-// O repo-travado nasce com push desligado (pushurl inválido).
+// Conversa comum: os repos das contas em `repos.donos` (vazio: qualquer `dono/nome` válido que o gh/git clone) e os de
+// `repos.soLeitura` (config/cliente.json). Card da esteira: qualquer repo (pastaDoRepo).
+// Repo só leitura nasce com push desligado (pushurl inválido).
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { TRAVAS_GIT, ambienteGit } from "./git-seguro.mjs";
 import { repoValido, slugDoRemote } from "../esteira/config.mjs";
 import { REF_VALIDA } from "../rotinas/github.mjs";
+import { listaSoLeitura, nomeDaPasta, slugSoLeitura, urlEhDe } from "./so-leitura.mjs";
 
-export const REPO_TRAVADO = "AcmeLabs/repo-travado";
-export const PUSHURL_INVALIDA = "no-push://repo-travado-somente-leitura";
+export const PUSHURL_INVALIDA = "no-push://repo-somente-leitura";
 // Até 141: cabe a pasta de card do maior slug válido, <dono de 39>--<nome de 100> (pastaDoRepo).
 const NOME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,140}$/;
-const PERMITIDO = /^(?:gacherubini\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}|AcmeLabs\/repo-travado)$/;
+const mesmoDono = (donos, dono) => (donos ?? []).some((d) => String(d).toLowerCase() === String(dono).toLowerCase());
+const escapar = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// A conversa comum aceita o repo? Repo só leitura sempre; com `donos`, só os dessas contas; sem, qualquer slug válido.
+// `repoValido` recusa "../x", "a/b/c" e nome começando por "-".
+export function permitidoNaConversa(repo, { donos = [], soLeitura = [] } = {}) {
+  const s = repoValido(repo);
+  if (!s) return false;
+  if (slugSoLeitura(s, soLeitura)) return true;
+  return !(donos ?? []).length || mesmoDono(donos, s.split("/")[0]);
+}
 
 export const pastaDeRepos = (env = process.env) => env.CLAUDE_REPOS_DIR?.trim() || join(homedir(), "repos");
 export const listarLocais = (reposDir) => { try { return readdirSync(reposDir, { withFileTypes: true }).filter((d) => d.isDirectory() && NOME.test(d.name) && d.name !== ".worktrees").map((d) => d.name); } catch { return []; } };
@@ -20,12 +31,19 @@ export const listarLocais = (reposDir) => { try { return readdirSync(reposDir, {
 const semAcento = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 // `apelidos`: { nome: { repo, apelidos: [] } } (config/claude-repos.json). `local`: nomes das pastas já clonadas.
-// Devolve { nome, repo } (repo null = pasta que já existe) ou null para "sem repo citado".
-export function acharRepo(texto, { local = [], apelidos = {} } = {}) {
+// `soLeitura` e `donos`: os do cliente (repos). Devolve { nome, repo } (repo null = pasta que já existe) ou null para
+// "sem repo citado". `dono/nome` solto conta quando o dono está em `donos`; sem `donos`, só um endereço do GitHub
+// (github.com/dono/nome) ou um `dono/nome` logo depois de "repo", "repositório" ou "projeto": caminho de arquivo
+// (site/servidor.mjs) não vira repo.
+export function acharRepo(texto, { local = [], apelidos = {}, soLeitura = [], donos = [] } = {}) {
   const t = String(texto ?? "");
-  if (/(^|[^\w])AcmeLabs\/repo-travado(?![\w.-])/i.test(t)) return { nome: "repo-travado", repo: REPO_TRAVADO };
-  const explicito = /(^|[^\w./-])gacherubini\/([A-Za-z0-9][A-Za-z0-9._-]*)(?![\w/.-])/.exec(t);
-  if (explicito && NOME.test(explicito[2])) return { nome: explicito[2], repo: `gacherubini/${explicito[2]}` };
+  for (const s of listaSoLeitura(soLeitura)) {
+    if (new RegExp(`(^|[^\\w])${escapar(s)}(?![\\w.-])`, "i").test(t)) return { nome: nomeDaPasta(s), repo: s };
+  }
+  const explicito = explicitoNoTexto(t, donos);
+  if (explicito) {
+    try { return { nome: pastaDoRepo(explicito, { donos, soLeitura }), repo: explicito }; } catch { /* não vira pasta: segue */ }
+  }
   const baixo = semAcento(t);
   const candidatos = new Set();
   for (const m of baixo.matchAll(/(?:^|[^\w])(?:no|na|em|do|da|repo|repositorio|projeto)\s+(?:(?:o|a|repo|repositorio|projeto)\s+)*([a-z0-9][a-z0-9._-]*(?:\s[a-z0-9][a-z0-9._-]*)?)/g)) {
@@ -42,17 +60,32 @@ export function acharRepo(texto, { local = [], apelidos = {} } = {}) {
   return null;
 }
 
-// Pasta do card em ~/repos. Dono em `donos` (os donosMain do cliente) fica com o nome, como na conversa comum; os outros
-// ganham `<dono minúsculo>--<nome>`, para `acme/app` e `<dono>/app` nunca dividirem a pasta. O repo-travado fica na
-// pasta de sempre (as travas por nome valem ali). Nome que não vira pasta sozinho (`.github`) também ganha o dono.
+const URL_DO_GITHUB = /(?<![\w.-])(?:https?:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9][A-Za-z0-9._-]*)/i;
+const DEPOIS_DE_REPO = /(?:^|[^\w])(?:repo|reposit[oó]rio|projeto)\s+([A-Za-z0-9-]+)\/([A-Za-z0-9][A-Za-z0-9._-]*)(?![\w/-])/i;
+function explicitoNoTexto(t, donos) {
+  const lista = (donos ?? []).filter((d) => typeof d === "string" && /^[A-Za-z0-9-]+$/.test(d));
+  const limpo = (dono, nome) => repoValido(`${dono}/${nome.replace(/\.+$/, "").replace(/\.git$/i, "")}`);
+  if (lista.length) {
+    const m = new RegExp(`(^|[^\\w./-])(${lista.map(escapar).join("|")})\\/([A-Za-z0-9][A-Za-z0-9._-]*)(?![\\w/.-])`, "i").exec(t);
+    return m ? limpo(m[2], m[3]) : null;
+  }
+  const m = URL_DO_GITHUB.exec(t) ?? DEPOIS_DE_REPO.exec(t);
+  return m ? limpo(m[1], m[2]) : null;
+}
+
+// Pasta do repo em ~/repos. Dono em `donos` fica com o nome, como na conversa comum; os outros ganham
+// `<dono minúsculo>--<nome>`, para `acme/app` e `<dono>/app` nunca dividirem a pasta. Repo só leitura (`soLeitura`) fica
+// na pasta com o nome dele (as travas por nome valem ali), e nenhum outro repo ganha essa pasta. Nome que não vira pasta
+// sozinho (`.github`) também ganha o dono.
 // Colisão que sobrar (`<dono>/acme--app`) para no garantirClone: a pasta que existe tem que ter o mesmo origin.
-export function pastaDoRepo(slug, { donos = [] } = {}) {
+export function pastaDoRepo(slug, { donos = [], soLeitura = [] } = {}) {
   const s = repoValido(slug);
   if (!s) throw new Error("repo inválido");
-  if (s.toLowerCase() === REPO_TRAVADO.toLowerCase()) return "repo-travado";
+  const sl = slugSoLeitura(s, soLeitura);
+  if (sl && NOME.test(nomeDaPasta(sl))) return nomeDaPasta(sl);
   const [dono, nome] = s.split("/");
-  const doDono = (donos ?? []).some((d) => String(d).toLowerCase() === dono.toLowerCase());
-  const pasta = doDono && NOME.test(nome) ? nome : `${dono.toLowerCase()}--${nome}`;
+  const reservada = listaSoLeitura(soLeitura).some((x) => nomeDaPasta(x).toLowerCase() === nome.toLowerCase());
+  const pasta = mesmoDono(donos, dono) && NOME.test(nome) && !reservada ? nome : `${dono.toLowerCase()}--${nome}`;
   if (!NOME.test(pasta)) throw new Error("repo inválido");
   return pasta;
 }
@@ -64,15 +97,16 @@ const ORIGIN_GITHUB = /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git
 // Garante a pasta clonada. `executar(cmd, args)` e `existe(caminho)` são injetáveis.
 // `card`: o repo do card da esteira. Vale qualquer slug que passe em `repoValido`; a pasta que já existe tem que ter o
 // origin no mesmo repo, senão o card trabalharia no clone de outro.
-export async function garantirClone({ nome, repo, reposDir, executar, existe = existsSync, repoTravado = false, card = false }) {
+// `donos` e `soLeitura`: os do cliente (repos); decidem o que a conversa comum clona e que clone nasce sem push.
+export async function garantirClone({ nome, repo, reposDir, executar, existe = existsSync, repoTravado = false, card = false, donos = [], soLeitura = [] }) {
   if (typeof nome !== "string" || !NOME.test(nome) || nome === "..") throw new Error("nome de repo inválido");
   const pasta = join(reposDir, nome).replace(/\\/g, "/");
-  const ehUB = repoTravado || repo === REPO_TRAVADO || nome === "repo-travado";
+  const ehUB = repoTravado || Boolean(slugSoLeitura(repo, soLeitura)) || listaSoLeitura(soLeitura).some((s) => nomeDaPasta(s).toLowerCase() === nome.toLowerCase());
   const slug = card ? repoValido(repo) : repo;
   if (card && !slug) throw new Error("repo inválido");
   if (!existe(pasta)) {
-    if (!card && (!repo || !PERMITIDO.test(repo))) throw new Error(`repo não permitido: só gacherubini e ${REPO_TRAVADO}`);
-    // Sem o GITHUB_TOKEN do .env (ganharia do login do gh e não alcança a org da Acme): ambiente por allowlist.
+    if (!card && !permitidoNaConversa(repo, { donos, soLeitura })) throw new Error("repo não permitido: fora das contas aceitas (repos.donos em config/cliente.json)");
+    // Sem o GITHUB_TOKEN do .env (ganharia do login do gh e não alcança uma org de terceiros): ambiente por allowlist.
     const r = await executar("gh", ["repo", "clone", slug, pasta], { ambiente: ambienteGit({ GIT_TERMINAL_PROMPT: "0" }) });
     if (r.status !== 0) throw new Error(`não consegui clonar ${slug}`);
   } else if (card) {
@@ -83,20 +117,19 @@ export async function garantirClone({ nome, repo, reposDir, executar, existe = e
   }
   if (ehUB) {
     const r = await executar("git", ["-C", pasta, "config", "remote.origin.pushurl", PUSHURL_INVALIDA]);
-    if (r.status !== 0) throw new Error("não consegui desligar o pushurl do repo-travado");
+    if (r.status !== 0) throw new Error("não consegui desligar o pushurl do repo só leitura");
   }
   return pasta;
 }
 
-// O repo-travado anda sem o Gustavo: a cada mensagem o servidor busca (fetch) no clone antes de o Claude ler; a worktree
+// O repo só leitura anda sem o dono: a cada mensagem o servidor busca (fetch) no clone antes de o Claude ler; a worktree
 // da conversa avança sozinha depois (ciclo.mjs). O clone em si nunca muda de commit nem recebe commit.
 // Roda a cada mensagem num clone de terceiro, então nada nele pode executar código:
 //  - ambiente por allowlist (sem .env, sem GITHUB_TOKEN: o `gh` usa o login guardado) e sem config de sistema;
 //  - `-c` que desligam hooks, fsmonitor, symlinks, submódulos e todo protocolo que não seja https;
 //  - a config local tem que ser só a de um clone comum (filtro, sshCommand, include, insteadOf: recusa) e o remoto
-//    tem que ser https://github.com/AcmeLabs/repo-travado.
+//    tem que ser https://github.com/<slug> (o slug da lista do cliente).
 // Falhou (rede, branch divergente, config estranha): a conversa segue com o que está no disco e o motivo volta para o aviso.
-const URL_UB = /^https:\/\/github\.com\/AcmeLabs\/repo-travado(?:\.git)?\/?$/i;
 const CONFIG_LOCAL_OK = [
   /^core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)$/,
   /^remote\.origin\.(?:url|fetch|pushurl)$/,
@@ -104,15 +137,15 @@ const CONFIG_LOCAL_OK = [
 ];
 const pullsPorPasta = new Map();
 
-export function atualizarRepoTravado({ pasta, executar }) {
-  const vez = (pullsPorPasta.get(pasta) ?? Promise.resolve()).then(() => puxarRepoTravado({ pasta, executar }));
+export function atualizarSoLeitura({ pasta, slug, executar }) {
+  const vez = (pullsPorPasta.get(pasta) ?? Promise.resolve()).then(() => puxarSoLeitura({ pasta, slug, executar }));
   const fim = vez.catch(() => {});
   pullsPorPasta.set(pasta, fim);
   fim.then(() => { if (pullsPorPasta.get(pasta) === fim) pullsPorPasta.delete(pasta); });
   return vez;
 }
 
-async function puxarRepoTravado({ pasta, executar }) {
+async function puxarSoLeitura({ pasta, slug, executar }) {
   const ambiente = ambienteGit();
   const travas = [...TRAVAS_GIT, "-c", "core.symlinks=false", "-c", "submodule.recurse=false", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always"];
   const git = (args, tempo = 15_000) => executar("git", ["-C", pasta, ...travas, ...args], { ambiente, tempo });
@@ -124,7 +157,7 @@ async function puxarRepoTravado({ pasta, executar }) {
     const estranha = pares.find(([k]) => !CONFIG_LOCAL_OK.some((re) => re.test(k)));
     if (estranha) return { ok: false, motivo: `config do clone tem ${estranha[0]}, que o servidor não aceita` };
     const urls = pares.filter(([k]) => k === "remote.origin.url").map(([, v]) => v);
-    if (urls.length !== 1 || !URL_UB.test(urls[0])) return { ok: false, motivo: "o remoto do clone não é https://github.com/AcmeLabs/repo-travado" };
+    if (urls.length !== 1 || !urlEhDe(urls[0], slug)) return { ok: false, motivo: `o remoto do clone não é https://github.com/${repoValido(slug) ?? "<repo só leitura>"}` };
     // Só busca: cada conversa tem worktree própria e avança sozinha (ciclo.mjs, avancar). O clone nunca muda de commit.
     const r = await git(["fetch", "--prune", "origin"], 60_000);
     if (r.status === 0) return { ok: true };
@@ -148,13 +181,14 @@ export const ehBaseDeRotina = (reposDir, destino) => {
 };
 const dentroDeBases = (pasta, destino) => ehBaseDeRotina(dirname(resolve(pasta)), destino);
 
-export async function prepararBase({ pasta, base, destino, repoTravado = false, executar }) {
+// `repoTravado` com `slug`: o repo só leitura é buscado pelo caminho conferido (atualizarSoLeitura).
+export async function prepararBase({ pasta, base, destino, repoTravado = false, slug = null, executar }) {
   if (typeof base !== "string" || !REF_VALIDA.test(base)) throw new Error("branch base inválido");
   if (typeof pasta !== "string" || !pasta) throw new Error("pasta do repo inválida");
   if (!dentroDeBases(pasta, destino)) throw new Error("destino da base fora de .worktrees/rotinas");
   if (repoTravado) {
-    const r = await atualizarRepoTravado({ pasta, executar });
-    if (!r?.ok) throw new Error(`não atualizei o repo-travado: ${r?.motivo ?? "falhou"}`);
+    const r = await atualizarSoLeitura({ pasta, slug, executar });
+    if (!r?.ok) throw new Error(`não atualizei o repo só leitura: ${r?.motivo ?? "falhou"}`);
   } else {
     const f = await executar("git", ["-C", pasta, ...TRAVAS_GIT, "fetch", "origin", base], { ambiente: ambienteGit(), tempo: 60_000 });
     if (f.status !== 0) throw new Error(`não busquei ${base}: ${String(f.stderr ?? "").trim().split("\n")[0].slice(0, 200)}`);

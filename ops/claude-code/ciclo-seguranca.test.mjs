@@ -9,6 +9,9 @@ import { executar } from './proc.mjs';
 
 // Testes que escrevem: a conversa precisa da liberação do dono (spec de 30 nov 2026).
 const IDENTIDADES = JSON.stringify({ padrao: { nome: 'gacherubini', email: 'dono@exemplo.invalid' }, repos: { 'AcmeLabs/repo-travado': { nome: 'gacherubini', email: 'g.lacerda@edu.faculdade.br' } } });
+// Fixture do cliente do dono (config/cliente.json): a conta dele e o repo-travado só leitura.
+const REPOS_DO_DONO = { donos: ['gacherubini'], soLeitura: ['AcmeLabs/repo-travado'] };
+const CLIENTE = JSON.stringify({ repos: REPOS_DO_DONO });
 const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 const ID = '7d4c1f0e';
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).trim();
@@ -21,7 +24,7 @@ function tudo(t) {
   const tmp = mkdtempSync(join(tmpdir(), 'ciclo-seg-'));
   t.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   const raiz = join(tmp, 'brain'), reposDir = join(tmp, 'repos');
-  repo(raiz, 'feat/vps'); mkdirSync(join(raiz, 'node_modules')); writeFileSync(join(raiz, 'package.json'), '{}'); writeFileSync(join(raiz, '.gitignore'), 'node_modules/\nestado/\n.claude/worktrees/\n'); mkdirSync(join(raiz, 'config'), { recursive: true }); writeFileSync(join(raiz, 'config', 'identidade-git.json'), IDENTIDADES); git(raiz, 'add', '-A'); git(raiz, 'commit', '-q', '-m', 'ignore');
+  repo(raiz, 'feat/vps'); mkdirSync(join(raiz, 'node_modules')); writeFileSync(join(raiz, 'package.json'), '{}'); writeFileSync(join(raiz, '.gitignore'), 'node_modules/\nestado/\n.claude/worktrees/\n'); mkdirSync(join(raiz, 'config'), { recursive: true }); writeFileSync(join(raiz, 'config', 'identidade-git.json'), IDENTIDADES); writeFileSync(join(raiz, 'config', 'cliente.json'), CLIENTE); git(raiz, 'add', '-A'); git(raiz, 'commit', '-q', '-m', 'ignore');
   mkdirSync(reposDir);
   return { tmp, raiz, reposDir };
 }
@@ -207,12 +210,40 @@ test('destino: o repo tem que ser o esperado da conversa (alias aponta para outr
 });
 
 test('destinoDoRemoto: formatos ssh e https, e recusas', () => {
-  assert.deepEqual(destinoDoRemoto('git@github.com:gacherubini/crm.git', 'https://github.com/gacherubini/crm', null), { ok: true, slug: 'gacherubini/crm' });
-  for (const [a, b] of [['https://github.com/AcmeLabs/repo-travado.git', 'x'], ['', ''], ['/srv/x.git', '/srv/x.git'], ['https://gitlab.com/gacherubini/x', 'https://gitlab.com/gacherubini/x']]) assert.equal(destinoDoRemoto(a, b).ok, false, a);
-  assert.equal(destinoDoRemoto('ssh://git@github.com/gacherubini/crm.git', 'https://github.com/gacherubini/crm.git').ok, true);
+  const o = REPOS_DO_DONO;
+  assert.deepEqual(destinoDoRemoto('git@github.com:gacherubini/crm.git', 'https://github.com/gacherubini/crm', null, o), { ok: true, slug: 'gacherubini/crm' });
+  for (const [a, b] of [['https://github.com/AcmeLabs/repo-travado.git', 'x'], ['', ''], ['/srv/x.git', '/srv/x.git'], ['https://gitlab.com/gacherubini/x', 'https://gitlab.com/gacherubini/x']]) assert.equal(destinoDoRemoto(a, b, null, o).ok, false, a);
+  assert.equal(destinoDoRemoto('ssh://git@github.com/gacherubini/crm.git', 'https://github.com/gacherubini/crm.git', null, o).ok, true);
   // Sem âncora, "github.com/gacherubini/crm" no meio de qualquer URL passava.
   for (const u of ['https://evil.example/github.com/gacherubini/crm.git', 'git@evil.example:github.com/gacherubini/crm.git', 'ext::sh -c touch% /tmp/pwned github.com/gacherubini/crm', '/home/dono/repos/x/github.com/gacherubini/crm', 'https://github.com.evil.example/gacherubini/crm'])
-    assert.equal(destinoDoRemoto(u, u).ok, false, u);
+    assert.equal(destinoDoRemoto(u, u, null, o).ok, false, u);
+  for (const opcoes of [o, {}]) for (const u of ['https://evil.example/github.com/acme/app.git', 'https://github.com.evil.example/acme/app']) assert.equal(destinoDoRemoto(u, u, null, opcoes).ok, false, u);
+});
+
+test('destinoDoRemoto com as listas do cliente: com donos, só eles; sem donos, qualquer dono, mas fetch e push no mesmo repo', () => {
+  assert.equal(destinoDoRemoto('https://github.com/acme/app.git', 'https://github.com/acme/app.git', null, REPOS_DO_DONO).ok, false, 'acme fora de donos');
+  assert.deepEqual(destinoDoRemoto('https://github.com/acme/app.git', 'git@github.com:acme/app.git', null, {}), { ok: true, slug: 'acme/app' });
+  assert.equal(destinoDoRemoto('https://github.com/acme/app.git', 'https://github.com/outro/app.git', null, {}).ok, false, 'push noutro dono');
+  assert.equal(destinoDoRemoto('https://github.com/acme/app.git', 'https://github.com/acme/app.git', 'acme/outro', {}).ok, false, 'não é o esperado');
+  // repo-travado de outra conta, sem a lista só leitura: repo comum; com a lista, recusado como antes
+  assert.equal(destinoDoRemoto('https://github.com/acme/repo-travado.git', 'https://github.com/acme/repo-travado.git', null, {}).ok, true);
+  assert.equal(destinoDoRemoto('https://github.com/acme/repo-travado.git', 'https://github.com/acme/repo-travado.git', null, { soLeitura: REPOS_DO_DONO.soLeitura }).ok, false);
+});
+
+test('destino sem repos.donos: só repo privado da conta do gh do servidor', async (t) => {
+  for (const [login, dono, empurra] of [['acme', 'acme', true], ['acme', 'outro', false], ['', 'acme', false]]) {
+    const c = tudo(t); writeFileSync(join(c.raiz, 'config', 'cliente.json'), '{}');
+    const dir = repoNoGithub(c, 'crm', `https://github.com/${dono}/crm.git`);
+    git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    const f = falsos({ visivel: { isPrivate: true, owner: { login: dono } } });
+    const exe = async (cmd, args, o) => (cmd === 'gh' && args[0] === 'api' && args[1] === 'user' ? { status: login ? 0 : 1, stdout: `${login}\n`, stderr: '' } : f.exe(cmd, args, o));
+    const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe });
+    const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm' } });
+    writeFileSync(join(p.cwd, 'm.txt'), '1');
+    const r = await cl.fechar({ conversa: CONVERSA });
+    assert.equal(f.empurrou(), empurra, `${login} x ${dono}: ${JSON.stringify(r)}`);
+    if (!empurra) assert.match(r.erro, /de terceiros/);
+  }
 });
 
 test('destinoDoRemoto qualquerDono (cards): fetch e push no esperado, de qualquer dono; sem esperado ou outro repo, não', () => {
@@ -225,12 +256,12 @@ test('destinoDoRemoto qualquerDono (cards): fetch e push no esperado, de qualque
   assert.equal(destinoDoRemoto('https://github.com/acme/app.git', 'https://github.com/acme/outro.git', 'acme/app', ok).ok, false, 'push em outro repo');
   assert.equal(destinoDoRemoto('https://github.com/acme/outro.git', 'https://github.com/acme/app.git', 'acme/app', ok).ok, false, 'fetch em outro repo');
   for (const [a, b] of [['https://github.com/AcmeLabs/repo-travado.git', 'https://github.com/AcmeLabs/repo-travado.git'], ['https://github.com/acme/app.git', 'git@github.com:AcmeLabs/repo-travado.git']])
-    assert.equal(destinoDoRemoto(a, b, 'AcmeLabs/repo-travado', ok).ok, false, b);
+    assert.equal(destinoDoRemoto(a, b, 'AcmeLabs/repo-travado', { ...ok, soLeitura: REPOS_DO_DONO.soLeitura }).ok, false, b);
   for (const u of ['https://gitlab.com/acme/app.git', 'https://evil.example/github.com/acme/app.git', '/srv/acme/app.git', 'ext::sh -c id github.com/acme/app'])
     assert.equal(destinoDoRemoto(u, u, 'acme/app', ok).ok, false, u);
-  // Sem a opção, o de sempre: só gacherubini.
-  assert.equal(destinoDoRemoto('https://github.com/acme/app.git', 'git@github.com:acme/app.git', 'acme/app').ok, false);
-  assert.equal(destinoDoRemoto('https://github.com/acme/app.git', 'git@github.com:acme/app.git', null).ok, false);
+  // Sem a opção, o de sempre: só os donos do cliente.
+  assert.equal(destinoDoRemoto('https://github.com/acme/app.git', 'git@github.com:acme/app.git', 'acme/app', REPOS_DO_DONO).ok, false);
+  assert.equal(destinoDoRemoto('https://github.com/acme/app.git', 'git@github.com:acme/app.git', null, REPOS_DO_DONO).ok, false);
 });
 
 // ---------- card da esteira: push por permissão do GitHub, em qualquer repo ----------
@@ -494,7 +525,7 @@ test('commit como o Gustavo, com o resumo do Claude, sem marca de agente: brain 
 test('repo-travado liberado: commit com o e-mail da Acme, push na URL explícita (nunca origin), PR com --repo e título do resumo', async (t) => {
   const c = tudo(t), ubDir = join(c.reposDir, 'repo-travado'), ubOrigem = join(c.tmp, 'ub-origem.git');
   // Repo de terceiros não pode ver marca de agente nem na branch: o cliente que abre PR fora define prefixoBranch.
-  mkdirSync(join(c.raiz, 'config'), { recursive: true }); writeFileSync(join(c.raiz, 'config', 'cliente.json'), JSON.stringify({ prefixoBranch: 'gustavolacerda' }));
+  mkdirSync(join(c.raiz, 'config'), { recursive: true }); writeFileSync(join(c.raiz, 'config', 'cliente.json'), JSON.stringify({ prefixoBranch: 'gustavolacerda', repos: REPOS_DO_DONO }));
   mkdirSync(ubOrigem); git(ubOrigem, 'init', '-q', '--bare', '-b', 'main'); repo(ubDir); git(ubDir, 'remote', 'add', 'origin', ubOrigem); git(ubDir, 'push', '-q', 'origin', 'main');
   git(ubDir, 'config', 'remote.origin.pushurl', 'no-push://repo-travado-somente-leitura');
   const destinoUB = join(c.tmp, 'destino-ub.git'); mkdirSync(destinoUB); git(destinoUB, 'init', '-q', '--bare', '-b', 'main');
@@ -513,6 +544,23 @@ test('repo-travado liberado: commit com o e-mail da Acme, push na URL explícita
   assert.equal(criar[criar.indexOf('--repo') + 1], 'AcmeLabs/repo-travado');
   assert.equal(criar[criar.indexOf('--title') + 1], 'Fix the login redirect');
   assert.doesNotMatch(criar.join(' '), /claude|agente|agent|painel|panel/i);
+});
+
+test('repo só leitura sem URL de teste: o push vai para https://github.com/<slug da lista>.git; fora da lista, não empurra', async (t) => {
+  for (const [lista, esperado] of [[['acme/somente'], 'https://github.com/acme/somente.git'], [[], null]]) {
+    const c = tudo(t), dir = join(c.reposDir, 'somente');
+    writeFileSync(join(c.raiz, 'config', 'cliente.json'), JSON.stringify({ repos: { soLeitura: lista } }));
+    const origem = join(c.tmp, 'o.git'); mkdirSync(origem); git(origem, 'init', '-q', '--bare', '-b', 'main'); repo(dir); git(dir, 'remote', 'add', 'origin', origem); git(dir, 'push', '-q', 'origin', 'main');
+    const chamadas = [];
+    const exe = async (cmd, args, o) => { chamadas.push([cmd, ...args]); if (cmd === 'gh') return { status: 0, stdout: args[1] === 'list' ? '' : 'https://github.com/acme/somente/pull/1\n', stderr: '' }; if (cmd === 'git' && args.includes('push')) return { status: 0, stdout: '', stderr: '' }; return executar(cmd, args, o); };
+    const cl = criarCiclo({ raiz: c.raiz, reposDir: c.reposDir, executar: exe });
+    const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'somente', repoTravado: true, slug: 'acme/somente' } });
+    writeFileSync(join(p.cwd, 'm.txt'), '1');
+    const r = await cl.fechar({ conversa: CONVERSA, resumo: 'Fix x' });
+    const push = chamadas.find((a) => a[0] === 'git' && a.includes('push'));
+    if (esperado) { assert.ok(push && push.includes(esperado) && !push.includes('origin'), JSON.stringify(r)); const criar = chamadas.find((a) => a[0] === 'gh' && a.includes('create')); assert.equal(criar[criar.indexOf('--repo') + 1], 'acme/somente'); }
+    else { assert.equal(push, undefined); assert.match(r.erro, /saiu da lista só leitura/); }
+  }
 });
 
 test('PR existente: remota que andou recusa o push sem --force; PR fechada entre mensagens recusa antes de empurrar', async (t) => {

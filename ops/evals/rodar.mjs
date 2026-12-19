@@ -9,7 +9,7 @@
 // Custa dinheiro: cada caso é uma conversa nova no modelo.
 //
 // Antes de rodar: gateway no ar, com as variáveis do .env.evals (se houver) no ambiente:
-//   BRAIN_PERFIL=gustavo-evals BRAIN_CONFIG=<motor>/ops/evals/openclaw.evals.json5 <motor>/ops/agente/gateway.sh
+//   BRAIN_PERFIL=dono-evals BRAIN_CONFIG=<motor>/ops/evals/openclaw.evals.json5 <motor>/ops/agente/gateway.sh
 //
 // Casos com `arquivo` também olham a pasta do brain (a raiz do repositório): a
 // fila de propostas do perfil e o conteúdo do arquivo antes e depois do turno.

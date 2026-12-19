@@ -15,7 +15,7 @@
 //
 // Instalar isto como serviço (systemd, launchd ou Scheduled Task) é da instalação,
 // não deste arquivo. O alerta sai no stderr, a rodada sai com 2 e, com ALERTA_* no
-// ambiente (node --env-file=.env ops/operacao/timer.mjs), vai por email ao Gustavo, uma vez
+// ambiente (node --env-file=.env ops/operacao/timer.mjs), vai por email ao dono, uma vez
 // por dia por alerta (ops/operacao/alerta.mjs). Timer parado quem percebe é ops/operacao/vigia.mjs.
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";

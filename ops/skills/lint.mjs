@@ -181,7 +181,7 @@ export function lint(raiz = RAIZ, { motor = raizDoMotor() } = {}) {
   const vazio = cat("aprendizados", "Aprendizados vazios", "info");
   const tool = cat("tools", "Tools declaradas que não existem no TOOLS.md");
   const pastaSkills = join(raiz, "Skills");
-  // Symlink em Skills/ aponta para skill externa do Claude Code (gustavo-kit), não é skill do agente.
+  // Symlink em Skills/ aponta para skill externa do Claude Code (kit de skills do dono), não é skill do agente.
   const nomes = ehPasta(pastaSkills) ? readdirSync(pastaSkills).filter((n) => ehPasta(join(pastaSkills, n)) && !lstatSync(join(pastaSkills, n)).isSymbolicLink()).sort() : [];
   const listadas = existsSync(join(raiz, "SKILLS.md")) ? idsDaTabela(ler(join(raiz, "SKILLS.md"))) : new Map();
   const tools = existsSync(join(raiz, "TOOLS.md")) ? idsDaTabela(ler(join(raiz, "TOOLS.md"))) : new Map();

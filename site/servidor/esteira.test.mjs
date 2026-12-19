@@ -20,7 +20,9 @@ async function fixture(t, { ligado = true } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'esteira-rotas-'));
   t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
-  if (ligado) await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { desenvolvedor: true } }));
+  // Fixture do cliente do dono: a esteira dele (o padrão do cliente.json é vazio).
+  const esteira = { donosMain: ['gacherubini'], orgsBarradas: ['AcmeLabs'], qaBarrado: ['AcmeLabs/repo-travado'] };
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ ...(ligado && { modulos: { desenvolvedor: true } }), esteira }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { dono: true } }));
   definirSenha(raiz, 'gustavo', 'senha-do-gustavo-1'); definirSenha(raiz, 'ana', 'senha-da-ana-123');
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {} }));

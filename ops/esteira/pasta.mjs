@@ -1,5 +1,5 @@
 // Pasta de cada card. O trabalho acontece em estado/esteira/<numero>/ (fora do git); as decisões e a spec
-// são publicadas no gustavo-brain, em Projects/<projeto>/esteira/<numero>-<título>/ (nunca no repo do card).
+// são publicadas no workspace, em Projects/<projeto>/esteira/<numero>-<título>/ (nunca no repo do card).
 // Os comandos de checagem e preparo moram no INSTRUCOES.md do projeto. `sincronizar` é o commit do brain
 // ({ raiz, mensagem, apenas }), injetado para os testes não tocarem num git de verdade.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";

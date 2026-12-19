@@ -31,6 +31,8 @@ import { bancoDeTeste, semBanco } from '../../ops/testes/banco-teste.mjs';
 import { abrirExecucao, conferirToken } from '../../ops/prospeccao/rodadas.mjs';
 
 const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
+// Fixture do cliente do dono (config/cliente.json): a conta dele, o repo-travado só leitura e a esteira dele.
+const CLIENTE_DO_DONO = { repos: { donos: ['gacherubini'], soLeitura: ['AcmeLabs/repo-travado'] }, esteira: { donosMain: ['gacherubini'], orgsBarradas: ['AcmeLabs'], qaBarrado: ['AcmeLabs/repo-travado'] } };
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const FALSO = fileURLToPath(new URL('../../ops/claude-code/teste/claude-falso.mjs', import.meta.url));
 
@@ -102,6 +104,7 @@ test('app de desktop sem Acesso completo: o Claude do Chat roda sem Bash e nunca
 test('repo citado é clonado e fixo na conversa; repo-travado já escreve (acesso completo)', async (t) => {
   const raiz = pasta(t); await mkdir(join(raiz, 'config'), { recursive: true });
   await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ 'repo-travado': { repo: 'AcmeLabs/repo-travado', apelidos: [] } }));
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify(CLIENTE_DO_DONO));
   const clones = [], ciclo = cicloFalso({ escrita: false }), chamadas = []; // escrita: false de um estado antigo é ignorado
   const puxados = [];
   let puxar = { ok: true };
@@ -110,12 +113,34 @@ test('repo citado é clonado e fixo na conversa; repo-travado já escreve (acess
   assert.deepEqual(clones, ['repo-travado']);
   assert.equal(chamadas[0].settings.permissions.allow.includes('Edit'), true);
   assert.deepEqual(puxados, [join(raiz, 'repos', 'repo-travado').replace(/\\/g, '/')],'puxa antes de o Claude ler');
-  assert.doesNotMatch(r1.mensagem, /atualizar o repo-travado/);
+  assert.doesNotMatch(r1.mensagem, /atualizar o repo só leitura/);
   puxar = { ok: false, motivo: 'fatal: Not possible to fast-forward' };
   const r2 = await cc.enviar({ texto: 'e no crm?', conversa: CONVERSA, pessoa: 'ana' });
   assert.deepEqual(clones, ['repo-travado'], 'o repo da conversa não troca');
   assert.equal(puxados.length, 2, 'puxa a cada mensagem');
-  assert.match(r2.mensagem, /Não consegui atualizar o repo-travado \(fatal: Not possible to fast-forward\)/);
+  assert.match(r2.mensagem, /Não consegui atualizar o repo só leitura \(fatal: Not possible to fast-forward\)/);
+});
+
+test('sem repos.soLeitura, repo-travado de outra conta é repo comum: não puxa e roda sem a trava', async (t) => {
+  const raiz = pasta(t); await mkdir(join(raiz, 'config'), { recursive: true });
+  await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ 'repo-travado': { repo: 'acme/repo-travado', apelidos: [] } }));
+  const clones = [], puxados = [], ciclo = cicloFalso();
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => ok(o), ciclo, reposDir: join(raiz, 'repos'), clonar: async (o) => { clones.push(o); }, atualizar: async (o) => { puxados.push(o); return { ok: true }; } });
+  await cc.enviar({ texto: 'no repo-travado, onde fica o login?', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(clones[0].nome, 'repo-travado'); assert.deepEqual(clones[0].soLeitura, []);
+  assert.equal(puxados.length, 0);
+  assert.deepEqual(ciclo.chamadas.find((c) => c[0] === 'preparar')[1], { nome: 'repo-travado', repoTravado: false, slug: 'acme/repo-travado' });
+});
+
+test('com repos.soLeitura, o repo da lista é puxado com o slug dele e o clone recebe a lista', async (t) => {
+  const raiz = pasta(t); await mkdir(join(raiz, 'config'), { recursive: true });
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ repos: { soLeitura: ['acme/somente'] } }));
+  const clones = [], puxados = [], ciclo = cicloFalso();
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => ok(o), ciclo, reposDir: join(raiz, 'repos'), clonar: async (o) => { clones.push(o); }, atualizar: async (o) => { puxados.push(o); return { ok: true }; } });
+  await cc.enviar({ texto: 'lê acme/somente e me diz o que faz', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(clones[0].nome, 'somente'); assert.deepEqual(clones[0].soLeitura, ['acme/somente']);
+  assert.equal(puxados[0].slug, 'acme/somente');
+  assert.deepEqual(ciclo.chamadas.find((c) => c[0] === 'preparar')[1], { nome: 'somente', repoTravado: true, slug: 'acme/somente' });
 });
 
 test('conversa fora do repo-travado não puxa nada', async (t) => {
@@ -958,6 +983,7 @@ const CARD = { numero: 7, conversa: CONVERSA, pessoa: 'gustavo', agente: 'dev', 
 test('rodarEtapa: o claude-falso roda sem --restricted, com stdin em stream-json e a pasta do card em --add-dir; andamento lista a etapa', async (t) => {
   const raiz = pasta(t), registro = join(raiz, 'registro.jsonl'), trabalho = join(raiz, 'estado', 'esteira', '7');
   mkdirSync(trabalho, { recursive: true });
+  mkdirSync(join(raiz, 'config'), { recursive: true }); writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify(CLIENTE_DO_DONO));
   const liberados = [], clones = [];
   const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => { liberados.push(o); return { escrita: o.ligar }; } };
   let durante = null;

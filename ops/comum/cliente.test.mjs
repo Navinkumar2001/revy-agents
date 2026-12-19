@@ -124,9 +124,12 @@ test("claudeSemTerminal: padrão desligado; o Claude do Chat vale com terminal o
 });
 
 test("esteira: sem o campo vale o padrão; válido é lido; inválido cai no padrão", () => {
-  const padrao = { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"], qaBarrado: ["AcmeLabs/repo-travado"] };
+  // Padrão vazio: quem instala diz os donos no cliente.json (o do dono traz os dele).
+  const padrao = { donosMain: [], orgsBarradas: [], qaBarrado: [] };
   assert.deepEqual(lerCliente(pastaVazia()).esteira, padrao);
-  assert.deepEqual(lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [] } })).esteira, { donosMain: ["a"], orgsBarradas: [], qaBarrado: ["AcmeLabs/repo-travado"] });
+  assert.deepEqual(lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [] } })).esteira, { donosMain: ["a"], orgsBarradas: [], qaBarrado: [] });
+  const doDono = { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"], qaBarrado: ["AcmeLabs/repo-travado"] };
+  assert.deepEqual(lerCliente(pastaCom({ esteira: doDono })).esteira, doDono);
   const erros = [];
   const c = lerCliente(pastaCom({ esteira: { donosMain: "x", orgsBarradas: [] } }), { registrar: (_, e) => erros.push(e) });
   assert.deepEqual(c.esteira, padrao);
@@ -136,14 +139,14 @@ test("esteira: sem o campo vale o padrão; válido é lido; inválido cai no pad
 test("esteira.qaBarrado: opcional (sem ele vale o padrão e o resto do arquivo fica); lista lida; inválida derruba o bloco para o padrão", () => {
   const avisos = [];
   const sem = lerCliente(pastaCom({ esteira: { donosMain: ["a", "b"], orgsBarradas: ["Org"] } }), { registrar: (_, e) => avisos.push(e) });
-  assert.deepEqual(sem.esteira, { donosMain: ["a", "b"], orgsBarradas: ["Org"], qaBarrado: ["AcmeLabs/repo-travado"] });
+  assert.deepEqual(sem.esteira, { donosMain: ["a", "b"], orgsBarradas: ["Org"], qaBarrado: [] });
   assert.equal(avisos.length, 0, "sem o campo não é erro");
   assert.deepEqual(lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [], qaBarrado: ["dono/repo"] } })).esteira.qaBarrado, ["dono/repo"]);
   assert.deepEqual(lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [], qaBarrado: [] } })).esteira.qaBarrado, []);
   for (const ruim of ["AcmeLabs/repo-travado", [""], [1], null]) {
     const erros = [];
     const c = lerCliente(pastaCom({ esteira: { donosMain: ["a"], orgsBarradas: [], qaBarrado: ruim } }), { registrar: (_, e) => erros.push(e) });
-    assert.deepEqual(c.esteira, { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"], qaBarrado: ["AcmeLabs/repo-travado"] }, JSON.stringify(ruim));
+    assert.deepEqual(c.esteira, { donosMain: [], orgsBarradas: [], qaBarrado: [] }, JSON.stringify(ruim));
     assert.equal(erros.length, 1);
   }
 });
@@ -177,4 +180,20 @@ test("perfilDoOpenClaw: BRAIN_PERFIL vence; senão o do cliente.json; senão vaz
   assert.equal(perfilDoOpenClaw({ env: {}, raiz }), "revy");
   assert.equal(perfilDoOpenClaw({ env: { BRAIN_WORKSPACE: raiz } }), "revy");
   assert.equal(perfilDoOpenClaw({ env: {}, raiz: pastaVazia() }), "");
+});
+
+test("repos: sem o campo, listas vazias; válido é lido; slug ou dono torto derruba o bloco para o padrão", () => {
+  assert.deepEqual(lerCliente(pastaVazia()).repos, { soLeitura: [], donos: [] });
+  const doDono = { donos: ["gacherubini"], soLeitura: ["AcmeLabs/repo-travado"] };
+  assert.deepEqual(lerCliente(pastaCom({ repos: doDono })).repos, { soLeitura: ["AcmeLabs/repo-travado"], donos: ["gacherubini"] });
+  assert.deepEqual(lerCliente(pastaCom({ repos: { donos: ["acme"] } })).repos, { soLeitura: [], donos: ["acme"] });
+  assert.deepEqual(lerCliente(pastaCom({ repos: {} })).repos, { soLeitura: [], donos: [] });
+  for (const ruim of [{ soLeitura: ["../x"] }, { soLeitura: ["a/b/c"] }, { soLeitura: "AcmeLabs/repo-travado" }, { donos: ["a/b"] }, { donos: [""] }, { donos: ["-x"] }, [], null]) {
+    const erros = [];
+    const c = lerCliente(pastaCom({ repos: ruim }), { registrar: (_, e) => erros.push(e) });
+    assert.deepEqual(c.repos, { soLeitura: [], donos: [] }, JSON.stringify(ruim));
+    assert.equal(erros.length, 1, JSON.stringify(ruim));
+  }
+  // o padrão é congelado: ninguém muda a lista de todos por engano
+  assert.throws(() => { lerCliente(pastaVazia()).repos.soLeitura.push("x/y"); });
 });

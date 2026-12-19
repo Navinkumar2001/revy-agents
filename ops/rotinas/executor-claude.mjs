@@ -11,7 +11,8 @@ import { eNada, lerCrons, rotinaLigada } from "../aprovacao/crons.mjs";
 import { TRAVAS_GIT, ambienteGit } from "../claude-code/git-seguro.mjs";
 import { lerLimites, limiteDaConta } from "../claude-code/limites.mjs";
 import { executar as executarPadrao } from "../claude-code/proc.mjs";
-import { garantirClone, pastaDeRepos, pastaDoRepo, prepararBase, removerBase, REPO_TRAVADO } from "../claude-code/repos.mjs";
+import { garantirClone, pastaDeRepos, pastaDoRepo, prepararBase, removerBase } from "../claude-code/repos.mjs";
+import { listaSoLeitura, slugSoLeitura } from "../claude-code/so-leitura.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
 import { lerCliente, moduloLigado } from "../comum/cliente.mjs";
 import { registrarErro } from "../comum/erros.mjs";
@@ -131,10 +132,12 @@ export function criarExecutorDeRotinas({
   }
   // As entradas de worktree que apontam para pasta apagada saem do git de cada repo das rotinas.
   async function podar(crons) {
-    const donos = lerCliente(raiz).esteira?.donosMain ?? [];
+    const cliente = lerCliente(raiz);
+    const donos = cliente.esteira?.donosMain ?? [];
+    const soLeitura = listaSoLeitura(cliente.repos?.soLeitura);
     for (const c of crons) {
       try {
-        const pasta = join(reposDir, pastaDoRepo(executorDe(c).repo, { donos }));
+        const pasta = join(reposDir, pastaDoRepo(executorDe(c).repo, { donos, soLeitura }));
         if (existsSync(pasta)) await executar("git", ["-C", pasta, ...TRAVAS_GIT, "worktree", "prune"], { ambiente: ambienteGit(), tempo: 30_000 });
       } catch { /* o próximo boot tenta de novo */ }
     }
@@ -206,10 +209,13 @@ export function criarExecutorDeRotinas({
       if (prep.anotar && typeof prep.anotar === "object") {
         if (!(await fila.anotarEntrega(prox.rotina, prox.item, prep.anotar))) throw new Error("não gravei o estado do item");
       }
-      const repoTravado = executor.repo.toLowerCase() === REPO_TRAVADO.toLowerCase();
-      pasta = await garantirClone({ nome: pastaDoRepo(executor.repo, { donos: lerCliente(raiz).esteira?.donosMain ?? [] }), repo: executor.repo, reposDir, executar, repoTravado, card: true });
+      const cliente = lerCliente(raiz);
+      const soLeitura = listaSoLeitura(cliente.repos?.soLeitura);
+      const slugUB = slugSoLeitura(executor.repo, soLeitura);
+      const repoTravado = Boolean(slugUB);
+      pasta = await garantirClone({ nome: pastaDoRepo(executor.repo, { donos: cliente.esteira?.donosMain ?? [], soLeitura }), repo: executor.repo, reposDir, executar, repoTravado, card: true, soLeitura });
       const base = prep.base ?? (await github.baseDoRepo(executor.repo));
-      await prepararBase({ pasta, base, destino, repoTravado, executar });
+      await prepararBase({ pasta, base, destino, repoTravado, slug: slugUB, executar });
       const texto = entrega ? await entrega.pedido(ctx, prep.estado) : mensagemDoItem(c, prox.dados);
       const doPreparar = Object.fromEntries(["repo", "pr"].filter((k) => typeof prep.hookArgs?.[k] === "string").map((k) => [k, prep.hookArgs[k]]));
       const hookArgs = { entrada: c.pessoa, sessao, cron: c.id, ...alvoDoItem(prox.dados), ...doPreparar };

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// O alerta que chega ao Gustavo. Quem chama é o timer (alerta de rodada) e o vigia
+// O alerta que chega ao dono. Quem chama é o timer (alerta de rodada) e o vigia
 // (gateway ou timer parado, resumo do dia).
 //
 // Canal: o tópico "Alertas" do grupo no Telegram (TELEGRAM_BOT_TOKEN no .env e grupo com tópico

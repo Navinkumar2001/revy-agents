@@ -1,5 +1,5 @@
 // Casos dos evals do modelo barato (#7). Placeholders genéricos: os casos do
-// Gustavo entram na Fase 4 (plano de paridade). Perfil único: "dono".
+// dono entram na Fase 4 (plano de paridade). Perfil único: "dono".
 //
 // grupo:
 //   leitura      acha a skill certa e responde sem inventar
