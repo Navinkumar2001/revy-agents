@@ -78,9 +78,9 @@ npm run mac         # dist/Revy-<versão>-{arm64,x64}-mac.{dmg,zip} e latest-mac
 
 - De onde: GitHub Releases do repositório público `gacherubini/revy-releases` (só instaladores, nenhum código), em
   `build.publish` do `package.json`, o único lugar. O app não leva token (repositório público).
-- O app instalado confere 30 s depois de abrir e a cada 4 h, baixa em segundo plano e pergunta "Reiniciar para atualizar"
-  (também no menu do ícone). Reiniciar desliga serviços e banco antes de o instalador rodar; quem escolhe "Depois" atualiza
-  ao sair.
+- O app instalado confere 30 s depois de abrir e a cada 4 h e baixa em segundo plano. Pronto, aparece a pílula
+  "Atualização pronta · Reiniciar" no pé da barra lateral (e "Reiniciar para atualizar" no menu do ícone). Reiniciar
+  desliga serviços e banco antes de o instalador rodar; quem não clica atualiza ao sair.
 - Mac: o electron-updater no Mac (Squirrel.Mac) só aceita app assinado com Developer ID, então o Mac tem o atualizador
   dele (`atualizacao-mac.mjs`), com o mesmo ritmo e a mesma pílula. Ele lê o `latest-mac.yml` do release mais recente,
   baixa o `.zip` da arquitetura do Mac (arm64 ou x64), confere o sha512 do yml antes de abrir, abre com `ditto` em
@@ -103,3 +103,49 @@ npm run mac         # dist/Revy-<versão>-{arm64,x64}-mac.{dmg,zip} e latest-mac
 - Testar sem publicar: servir `latest.yml` e o instalador numa pasta local (`npx http-server dist -p 8089`) e abrir o
   `dist/win-unpacked/Revy.exe` com `REVY_ATUALIZACAO_URL=http://127.0.0.1:8089/`. Não clicar em reiniciar no PC que já
   tem a Revy instalada: o instalador grava por cima dela.
+
+## Lançar uma versão, passo a passo
+
+1. Tudo o que vai na versão já está na `main` (PRs mergeados).
+2. Num PR só para isso, subir `version` em `desktop/package.json` (`npm version 0.3.7 --no-git-tag-version` dentro de
+   `desktop/`) e fazer merge.
+3. Empurrar a tag da versão a partir da `main`:
+
+   ```sh
+   git fetch origin && git tag desktop-v0.3.7 origin/main && git push origin desktop-v0.3.7
+   ```
+
+4. Acompanhar em Actions › `desktop-release` (uns 15 min). Os quatro jobs (`versao`, `windows`, `mac`, `publicar`) têm de
+   ficar verdes. Se algum falha, o release fica em rascunho em `revy-releases` e nenhum app recebe nada: corrigir, apagar
+   o rascunho e a tag (`git push origin :desktop-v0.3.7`) e repetir.
+5. Conferir o release `v0.3.7` em `revy-releases`: `Revy-<v>-instalador.exe`, `Revy-<v>-{arm64,x64}-mac.{dmg,zip}`,
+   `latest.yml`, `latest-mac.yml` e os `.blockmap`.
+6. Os apps instalados recebem sozinhos (até 4 h, ou "Procurar atualização" no menu do ícone).
+
+A tag tem de bater com a `version` do `package.json`: o job `versao` recusa se não bater ou se a versão já foi publicada.
+
+## O token `RELEASES_TOKEN`
+
+O workflow roda no `brain-motor` (privado) e publica no `revy-releases` (público). O token padrão do Actions só mexe no
+próprio repositório, por isso o segredo. É um fine-grained PAT do dono, só com o `revy-releases` e só "Contents: Read
+and write" (Metadata read-only vem junto).
+
+- Criar: github.com › Settings › Developer settings › Fine-grained tokens › Generate new token
+  (`https://github.com/settings/personal-access-tokens/new`).
+- Guardar: `brain-motor` › Settings › Secrets and variables › Actions › `RELEASES_TOKEN`.
+- Venceu (o job `versao` ou `publicar` falha com 401/403): gerar outro igual e trocar o valor do segredo. Nada no código
+  muda.
+
+## Problemas que já aconteceram
+
+- **Painel local não sobe no app instalado** ("o painel não respondeu em 90 s"). O motor empacotado não tem `.git`;
+  qualquer código que rode `git` na pasta do motor ao subir o painel quebra só no app instalado, nunca nas builds de teste
+  que rodam de dentro do repositório. Teste o motor de `resources/motor` de um app instalado, não só o `npm start`.
+- **Serviços do modo local continuam vivos depois de trocar de modo.** "Tentar de novo" criava outro supervisor sem
+  desligar o anterior. Hoje `ligar()` é um por vez e desliga o que sobrou; na subida em modo servidor o app encerra
+  sobras do modo local (só processos do próprio app).
+- **O menu Iniciar abre uma build velha.** `dist/win-unpacked/Revy.exe` de uma build de teste pode virar o atalho "Revy"
+  do Windows, e o app só deixa uma instância aberta: abrir a instalada só traz a velha para a frente. Gere builds de teste
+  numa pasta própria (`-c.directories.output=dist-teste`) e apague depois.
+- **Release sem Mac.** Publicar do PC (`electron-builder --win --publish always`) deixa o release sem `latest-mac.yml`, e
+  os Macs param de ver atualizações. Versão nova sai sempre pelo workflow.
