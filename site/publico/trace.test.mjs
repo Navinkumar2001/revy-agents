@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dinheiro, filtrar, linhaDoTrace, marcas, milhares, montarTrace, posicao, rotuloDaMemoria, tempoCurto, traceParaGravar, traceValido } from './trace.mjs';
-import { juntar, novoPassos, passoParaGravar } from './passos.mjs';
+import { fimDaSaida, juntar, novoPassos, passoParaGravar } from './passos.mjs';
+import { turnoGravavel } from './turnos.mjs';
 
 // Um turno de 36 s: 3 chamadas ao modelo, 6 ferramentas (2 em paralelo, 1 falhou, 1 espera).
 const TURNO = {
@@ -53,7 +54,7 @@ test('montarTrace: linhas na ordem do tempo, paralelos sobrepostos, mais lento e
   assert.equal(t.linhas.find(l => !l.ok).rotulo, 'Rodando um comando');
   assert.equal(t.linhas.find(l => l.ini === 4200).rotulo, 'Vou olhar o e-mail e a agenda.');
   assert.equal(t.linhas[0].rotulo, 'Chamada ao modelo');
-  assert.deepEqual(t.numeros.map(n => [n.rotulo, n.valor]), [['Duração', '36s'], ['Custo', 'US$ 0,25'], ['Tokens', '55 mil'], ['Entrada em cache', '158 mil'], ['Chamadas ao modelo', '3'], ['Chamadas de ferramenta', '6'], ['Erros', '1']]);
+  assert.deepEqual(t.numeros.map(n => [n.rotulo, n.valor]), [['Duração', '36s'], ['Custo', 'US$ 0,25'], ['Tokens', '213 mil'], ['Entrada em cache', '158 mil'], ['Chamadas ao modelo', '3'], ['Chamadas de ferramenta', '6'], ['Erros', '1']]);
   assert.equal(t.numeros.at(-1).alerta, true);
   assert.equal(linhaDoTrace(t), '6 passos · 1 falhou · 36s');
   const gm = t.linhas.find(l => l.rotulo === 'Olhando o Gmail');
@@ -138,4 +139,41 @@ test('montarTrace: turno só com chamadas ao modelo (sem ferramenta) também abr
   assert.ok(t);
   assert.deepEqual(t.linhas.map((l) => [l.tipo, l.ms]), [['modelo', 890]]);
   assert.equal(montarTrace({ passos: [{ texto: 'oi', ok: true }] }), null, 'sem nada medido, nada');
+});
+
+test('tokens: a entrada inteira (nova, do cache e gravada no cache) mais a saída; a dica diz o que entrou', () => {
+  const tok = (t) => montarTrace(t).numeros.find((n) => n.chave === 'tokens');
+  assert.equal(tok(TURNO).dica, '211 mil de entrada (158 mil do cache) e 2 mil de saída.');
+  // O caso do Conferir: 16 chamadas do Claude Code, 2 tokens novos cada e ~70 mil do cache; a saída de cada chamada não
+  // vem (o fluxo só tem a do começo dela) e não há resumo. Antes dava "Tokens 32".
+  const conferir = { passos: [{ rotulo: 'Rodando um comando', ms: 352_000, ini: 1000, ok: false }], trace: { modelos: Array.from({ length: 16 }, (_, i) => ({ ini: i * 1000, ms: 500, entrada: 2, cacheLido: 70_000 })) } };
+  assert.deepEqual([tok(conferir).valor, tok(conferir).dica], ['1,1 mi', '1,1 mi de entrada (1,1 mi do cache). A saída não foi medida.']);
+  assert.equal(montarTrace(conferir).linhas.find((l) => l.tipo === 'modelo').detalhe, '70 mil de entrada (70 mil do cache)');
+});
+
+test('fimDaSaida: as últimas 40 linhas e, delas, os últimos 4 KB, sem partir caractere; cortada começa com …', () => {
+  const linhas = Array.from({ length: 100 }, (_, i) => `linha ${i}`).join('\n');
+  const f = fimDaSaida(linhas);
+  assert.equal(f.split('\n').length, 40); assert.ok(f.startsWith('…linha 60')); assert.ok(f.endsWith('linha 99'));
+  const larga = fimDaSaida('ç'.repeat(5000));
+  assert.ok(new TextEncoder().encode(larga).length <= 4096 + 3); assert.ok(!larga.includes('\uFFFD'));
+  assert.equal(fimDaSaida('erro curto\n\n'), 'erro curto');
+});
+
+test('Trace de turno lido do motor: o passo que falhou leva a saída do erro; o que deu certo, não; o banco segue sem', () => {
+  const eventos = [
+    { t: 1000, tipo: 'inicio' },
+    { t: 1100, tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando', detalhe: 'npm test' },
+    { t: 1200, tipo: 'passo', fase: 'fim', id: 'a', ms: 100, ok: true, saida: 'tudo certo', desde: 1100 },
+    { t: 1300, tipo: 'passo', fase: 'inicio', id: 'b', rotulo: 'Rodando um comando', detalhe: 'npm run conferir' },
+    { t: 9000, tipo: 'passo', fase: 'fim', id: 'b', ms: 7700, ok: false, saida: 'Error: timeout de 5 min', desde: 1300 },
+    { t: 9100, tipo: 'fim' },
+  ];
+  const m = turnoGravavel({ desde: 1000, fim: 9100, eventos });
+  assert.deepEqual(m.passos.map((p) => [p.detalhe, p.saida]), [['npm test', undefined], ['npm run conferir', 'Error: timeout de 5 min']]);
+  const t = montarTrace(m);
+  assert.equal(t.linhas.find((l) => !l.ok).saida, 'Error: timeout de 5 min');
+  assert.ok(!('saida' in t.linhas.find((l) => l.ok)));
+  // Sem a opção (o que vai ao banco com a resposta), a saída do erro fica de fora, como antes.
+  assert.ok(!('saida' in passoParaGravar({ rotulo: 'Rodando um comando', ok: false, saida: 'x' })));
 });

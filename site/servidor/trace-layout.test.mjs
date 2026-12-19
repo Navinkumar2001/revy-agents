@@ -31,7 +31,7 @@ const BANCO = [
 
 // O turno de 36 s, em ms depois do começo. [evento, quando].
 const S = (s) => Math.round(s * 1000);
-function gravarTurno(estado, sessao, { parcial = false, etapa } = {}) {
+function gravarTurno(estado, sessao, { parcial = false, etapa, erro = 'error: failed to push some refs' } = {}) {
   const ev = (e, s) => registrarPasso(estado, sessao, e, { agora: T + S(s) });
   const modelo = (n, de, ate, uso, texto) => {
     ev({ tipo: 'modelo', fase: 'inicio', id: `modelo-${n}`, desde: T + S(de) }, de);
@@ -40,7 +40,7 @@ function gravarTurno(estado, sessao, { parcial = false, etapa } = {}) {
   };
   const tool = (id, rotulo, detalhe, de, ate, ok = true) => {
     ev({ tipo: 'passo', fase: 'inicio', id, tool: 'x', rotulo, detalhe }, de);
-    return () => ev({ tipo: 'passo', fase: 'fim', id, tool: 'x', rotulo, ms: S(ate - de), desde: T + S(de), ok, saida: ok ? 'ok' : 'error: failed to push some refs' }, ate);
+    return () => ev({ tipo: 'passo', fase: 'fim', id, tool: 'x', rotulo, ms: S(ate - de), desde: T + S(de), ok, saida: ok ? 'ok' : erro }, ate);
   };
   ev({ tipo: 'inicio' }, 0);
   if (etapa) ev({ tipo: 'etapa', etapa }, 0);
@@ -122,10 +122,15 @@ for (const [nome, opcoes] of [['claro-desktop', {}], ['escuro-desktop', { escuro
     const janela = r.p.locator('dialog.tr[open]');
     await janela.waitFor();
     assert.deepEqual(await janela.locator('.tr-num dt').evaluateAll((l) => l.map((d) => (d.querySelector('.tr-longo') ?? d).textContent)), ['Duração', 'Custo', 'Tokens', 'Entrada em cache', 'Chamadas ao modelo', 'Chamadas de ferramenta', 'Erros']);
-    assert.deepEqual(await janela.locator('.tr-num dd').allTextContents(), ['36s', 'US$ 0,25', '56,4 mil', '158 mil', '4', '5', '1']);
+    assert.deepEqual(await janela.locator('.tr-num dd').allTextContents(), ['36s', 'US$ 0,25', '214 mil', '158 mil', '4', '5', '1']);
     assert.equal(await janela.locator('.tr-linha').count(), 9);
     assert.deepEqual(await janela.locator('.tr-lento').allTextContents(), ['Mais lento']);
     assert.equal(await janela.locator('.tr-linha.falhou .tr-rotulo').innerText(), 'Rodando um comando');
+    // O comando aparece na linha, embaixo do rótulo; no celular (coluna de 148px) só no bloco aberto.
+    const cmd = janela.locator('.tr-linha.falhou .tr-detalhe');
+    assert.equal(await cmd.textContent(), 'git push origin resumo-do-dia');
+    assert.equal(await cmd.isVisible(), !celular);
+    if (!celular) assert.equal(await janela.locator('.tr-linha', { hasText: 'Olhando o Gmail' }).locator('.tr-detalhe').innerText(), 'is:unread newer_than:1d');
     assert.equal(await janela.locator('.tr-mae .tr-rotulo').innerText(), 'Finanças');
     assert.deepEqual(await janela.locator('.tr-marca').allInnerTexts(), ['0s', '10s', '20s', '30s']);
     // Os dois em paralelo se sobrepõem na faixa.
@@ -222,5 +227,53 @@ for (const [nome, opcoes] of VARIANTES) test(`trace de resposta gravada sem pass
   await foto(r.p, `gravada-sem-passos-${nome}.png`);
   await r.p.keyboard.press('Escape');
   await foto(r.p, `gravada-linha-${nome}.png`);
+  assert.deepEqual(r.erros, []);
+});
+
+// O comando que falhou e por quê (pedido de 19 dez: "Rodando um comando" falhou depois de 5 min e não dava para saber qual
+// nem o erro). A etapa lida do motor traz a saída do passo que falhou; ela entra só como texto (uma saída com <img onerror>
+// e <script> não roda nada).
+const ERRO_HOSTIL = 'npm ERR! code ELIFECYCLE\n<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>\nError: Command failed after 5 min 52s';
+for (const [nome, opcoes] of VARIANTES) test(`trace ${nome}: clicar no passo que falhou abre o comando inteiro e a saída do erro, só como texto`, sem, async (t) => {
+  const SEM = { id: ID(5), titulo: 'Conferir do card', agente: 'financas', mensagens: [{ role: 'user', texto: 'confere', quando: T - 1000 }, { role: 'assistant', texto: 'Conferi: o push falhou.', quando: T + 36_500 }] };
+  BANCO.push(SEM); t.after(() => BANCO.splice(BANCO.indexOf(SEM), 1));
+  const r = await subir(t, { ...opcoes, caminho: `/conversa?agente=financas&abrir=${ID(5)}`, antes: (estado) => gravarTurno(estado, ID(5), { etapa: 'review', erro: ERRO_HOSTIL }) });
+  const celular = opcoes.largura === 390;
+  await r.p.locator('.cv-msg.assistant .cv-cartao-trace').click();
+  const janela = r.p.locator('dialog.tr[open]');
+  await janela.waitFor();
+  // Os tokens de saída do resumo chegam pela rota da etapa (antes ela os tirava junto com a saída das ferramentas).
+  assert.equal(await janela.locator('.tr-num', { hasText: 'Tokens' }).locator('dd').innerText(), '214 mil');
+  const linha = janela.locator('.tr-linha.falhou');
+  const botao = linha.locator('.tr-passo');
+  assert.equal(await botao.getAttribute('aria-expanded'), 'false');
+  // Clique na linha do tempo da linha também abre.
+  await linha.locator('.tr-faixa').click({ position: { x: 5, y: 10 } });
+  assert.equal(await botao.getAttribute('aria-expanded'), 'true');
+  const bloco = linha.locator('.tr-det');
+  await bloco.waitFor();
+  assert.deepEqual(await bloco.locator('.tr-det-titulo').allInnerTexts(), ['COMANDO', 'SAÍDA DO ERRO']);
+  const [comando, saida] = await bloco.locator('.tr-det-texto').allTextContents();
+  assert.equal(comando, 'git push origin resumo-do-dia');
+  assert.equal(saida, ERRO_HOSTIL);
+  assert.equal(await bloco.locator('img, script').count(), 0, 'a saída não vira HTML');
+  assert.equal(await r.p.evaluate(() => window.__xss), undefined);
+  assert.equal(await semRolagem(r.p), true);
+  const caixa = await bloco.boundingBox();
+  assert.ok(caixa.x >= 0 && caixa.x + caixa.width <= (celular ? 390 : 1440) + 1, 'o bloco cabe na largura');
+  // Passo que deu certo não traz saída (a rota só manda a do erro).
+  await janela.locator('.tr-linha', { hasText: 'Lendo as anotações' }).locator('.tr-passo').click();
+  assert.deepEqual(await janela.locator('.tr-linha', { hasText: 'Lendo as anotações' }).locator('.tr-det-titulo').allInnerTexts(), ['ARQUIVO']);
+  await janela.locator('.tr-linha', { hasText: 'Lendo as anotações' }).locator('.tr-passo').click();
+  await bloco.scrollIntoViewIfNeeded();
+  await foto(r.p, `aberto-${nome}.png`);
+  // Teclado: Enter fecha, Espaço abre de novo.
+  await botao.focus(); await r.p.keyboard.press('Enter');
+  assert.equal(await botao.getAttribute('aria-expanded'), 'false'); assert.equal(await bloco.isVisible(), false);
+  await r.p.keyboard.press(' ');
+  assert.equal(await botao.getAttribute('aria-expanded'), 'true');
+  // A busca acha pelo comando.
+  await r.p.keyboard.press('Control+f'); await r.p.keyboard.type('resumo-do-dia');
+  assert.deepEqual(await janela.locator('.tr-linha:visible .tr-rotulo').allInnerTexts(), ['Rodando um comando']);
   assert.deepEqual(r.erros, []);
 });

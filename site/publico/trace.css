@@ -1,6 +1,6 @@
 /* Trace do turno (trace-janela.mjs) e a pílula de Memória da resposta. Monocromático: barra clara é o modelo, cinza a
    ferramenta, hachura a espera; cor só para estado (vermelho falhou, âmbar "Mais lento"), sempre com texto. */
-dialog.tr{--tr-nome:280px;--tr-linha:34px;--tr-folga:132px;position:fixed;inset:0;margin:max(32px,9vh) auto auto;width:min(1080px,calc(100vw - 48px));max-width:none;height:fit-content;max-height:calc(100dvh - max(32px,9vh) - 32px);padding:0;border:0;background:none;color:var(--ink);font:500 13px/1.4 var(--font-body);overflow:visible}
+dialog.tr{--tr-nome:340px;--tr-linha:34px;--tr-folga:132px;position:fixed;inset:0;margin:max(32px,9vh) auto auto;width:min(1080px,calc(100vw - 48px));max-width:none;height:fit-content;max-height:calc(100dvh - max(32px,9vh) - 32px);padding:0;border:0;background:none;color:var(--ink);font:500 13px/1.4 var(--font-body);overflow:visible}
 dialog.tr::backdrop{background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(3px)}
 dialog.tr[open]{animation:tr-entra .22s var(--ease)}
 @keyframes tr-entra{from{opacity:0;transform:translateY(10px) scale(.985)}}
@@ -22,7 +22,7 @@ dialog.tr[open]{animation:tr-entra .22s var(--ease)}
 .tr button:focus-visible,.tr-busca:has(input:focus-visible){outline:2px solid var(--gelo);outline-offset:1px;box-shadow:none}
 
 /* faixa de números */
-.tr-numeros{display:flex;margin:0;padding:0 8px 14px 4px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tr-numeros{display:flex;flex:none;margin:0;padding:2px 8px 16px 4px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
 .tr-num{flex:none;padding:2px 16px;border-left:1px solid var(--line)}
 .tr-num:first-child{border-left:0}
 .tr-num dt{color:var(--text-muted);font-size:12px;white-space:nowrap}
@@ -31,10 +31,11 @@ dialog.tr[open]{animation:tr-entra .22s var(--ease)}
 .tr-curto{display:none}
 
 /* a tabela: nome à esquerda, linha do tempo à direita */
-.tr-rola{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
-.tr-tabela{min-width:640px;padding:0 0 8px}
+.tr-rola{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;container-type:inline-size}
+/* o respiro de cima separa a faixa de números do cabeçalho; rolando, o cabeçalho gruda no topo e ele some */
+.tr-tabela{min-width:640px;padding:10px 0 8px}
 .tr-cab,.tr-mae,.tr-linha{display:grid;grid-template-columns:var(--tr-nome) minmax(0,1fr);align-items:center;min-height:var(--tr-linha)}
-.tr-cab{position:sticky;top:0;z-index:2;min-height:30px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--surface) 96%,transparent);color:var(--text-muted);font-size:12px}
+.tr-cab{position:sticky;top:0;z-index:2;min-height:30px;border-bottom:1px solid var(--line);background:var(--surface);color:var(--text-muted);font-size:12px}
 .tr-nome{position:sticky;left:0;z-index:1;display:flex;align-items:center;gap:8px;min-width:0;height:100%;padding:0 14px 0 20px;background:inherit}
 .tr-cab .tr-nome{background:none}
 .tr-faixa{position:relative;align-self:stretch;margin-right:var(--tr-folga)}
@@ -43,7 +44,9 @@ dialog.tr[open]{animation:tr-entra .22s var(--ease)}
 .tr-marca span{position:absolute;bottom:6px;left:5px;font:500 11px var(--font-mono);white-space:nowrap}
 .tr-grade{position:absolute;inset:0;pointer-events:none}
 .tr-grade i{position:absolute;top:0;bottom:0;border-left:1px solid color-mix(in srgb,var(--text) 6%,transparent)}
+.tr-textos{display:flex;flex-direction:column;gap:1px;min-width:0}
 .tr-rotulo{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tr-detalhe{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-muted);font:500 11px/1.35 var(--font-mono);letter-spacing:-.01em}
 .tr-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .tr-icone{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:6px;background:var(--raised);color:var(--text-muted)}
 .tr-icone svg{width:13px;height:13px}
@@ -64,7 +67,26 @@ dialog.tr[open]{animation:tr-entra .22s var(--ease)}
 /* cada passo */
 .tr-filhos{margin:0;padding:4px 0 0;list-style:none}
 .tr-filhos[hidden],.tr-linha[hidden]{display:none}
-.tr-linha .tr-nome{padding-left:44px;color:var(--ink)}
+.tr-linha{grid-template-rows:minmax(var(--tr-linha),auto)}
+.tr-linha.com-detalhe{grid-template-rows:minmax(44px,auto)}
+.tr-linha .tr-nome{padding-left:44px;background:none;color:var(--ink)}
+.tr-linha.com-detalhe .tr-nome{padding-top:5px;padding-bottom:5px}
+/* passo que abre: o nome é um botão; a seta fica no recuo, à esquerda do ícone */
+.tr-linha.abre{cursor:pointer}
+.tr-linha .tr-passo{width:100%;margin:0;padding-left:24px;border:0;border-radius:0;font:inherit;text-align:left;cursor:pointer}
+.tr .tr-passo:focus-visible{outline-offset:-2px}
+.tr-passo .tr-seta{transform:rotate(-90deg)}
+.tr-passo[aria-expanded=true] .tr-seta{transform:none}
+.tr-linha.aberta{background:color-mix(in srgb,var(--hover) 35%,transparent)}
+/* o bloco aberto: o detalhe inteiro e a saída, preso à esquerda da área visível (no celular a tabela rola de lado) */
+.tr-det{grid-column:1/-1;position:sticky;left:0;box-sizing:border-box;width:100cqi;max-width:100%;padding:2px 20px 14px 44px;cursor:auto}
+.tr-det[hidden]{display:none}
+.tr-det-titulo{margin:8px 0 5px;color:var(--text-muted);font:600 11px var(--font-mono);letter-spacing:.06em;text-transform:uppercase}
+.tr-det-titulo:first-child{margin-top:4px}
+.tr-det-titulo.falhou{color:var(--error)}
+.tr-det-texto{max-height:260px;margin:0;padding:9px 12px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--raised);color:var(--ink);font:500 12px/1.5 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.tr-det-titulo.falhou+.tr-det-texto{border-color:color-mix(in srgb,var(--error) 40%,var(--line))}
+.tr-det-nota{margin:8px 0 0;color:var(--text-muted);font-size:12px}
 .tr-linha:hover{background:color-mix(in srgb,var(--hover) 45%,transparent)}
 .tr-linha.falhou .tr-rotulo{color:var(--error)}
 .tr-barra{position:absolute;top:50%;height:12px;min-width:3px;transform:translateY(-50%);border-radius:3px}
@@ -98,16 +120,23 @@ dialog.tr[open]{animation:tr-entra .22s var(--ease)}
   .tr-busca kbd{display:none}
   .tr-fechar{width:44px;height:44px}
   /* os números em quatro colunas, todos à vista, com o rótulo curto (o longo fica para o leitor de tela) */
-  .tr-numeros{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 0;padding:0 6px 12px 2px}
+  .tr-numeros{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 0;padding:0 6px 14px 2px}
   .tr-num{padding:0 0 0 14px;border-left:0}
   .tr-num dd{font-size:14px}
   .tr-longo{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .tr-curto{display:inline}
-  .tr-tabela{min-width:600px}
+  .tr-tabela{min-width:600px;padding-top:8px}
   .tr-nome{padding:0 10px 0 14px;background:var(--surface)}
   .tr-cab .tr-nome{background:var(--surface)}
   .tr-linha{min-height:44px}
-  .tr-linha .tr-nome{gap:7px;padding-left:12px}
+  .tr-linha .tr-nome{gap:7px;padding-left:12px;background:var(--surface)}
+  /* o nome fica parado e opaco por cima da linha do tempo que rola: o tom da linha aberta vai nele já misturado */
+  .tr-linha.aberta .tr-nome,.tr-linha:hover .tr-nome{background:color-mix(in srgb,var(--hover) 35%,var(--surface))}
+  /* 148px não dão para o comando: ele aparece no bloco aberto, que ocupa a largura da folha */
+  .tr-detalhe,.tr-passo .tr-seta{display:none}
+  .tr-linha.com-detalhe{grid-template-rows:minmax(44px,auto)}
+  .tr-linha.com-detalhe .tr-nome{padding-top:0;padding-bottom:0}
+  .tr-det{padding:2px 14px 14px}
   .tr-linha .tr-rotulo{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;font-size:12.5px;line-height:1.3;overflow-wrap:anywhere}
   dialog.tr{--tr-folga:120px}
   .tr-pe{padding:10px 16px calc(12px + env(safe-area-inset-bottom))}

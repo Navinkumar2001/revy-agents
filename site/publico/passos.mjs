@@ -117,8 +117,23 @@ export function situacaoDaAprovacao(a, agora) {
 // Passo como vai para o banco. A saída fica só na tela, salvo a resposta de outro agente (passo "Perguntei ao ..."), cortada em 4000.
 export const MAX_RESPOSTA_DELEGACAO = 4000;
 const iniDe = (p, t0) => Number.isFinite(t0) && Number.isFinite(p.desde) ? { ini: Math.max(0, Math.round(p.desde - t0)) } : Number.isFinite(p.ini) && p.ini >= 0 ? { ini: Math.round(p.ini) } : {};
+// O fim da saída de um passo que falhou, para o Trace explicar a falha: as últimas `linhas` linhas e, delas, os últimos
+// `bytes` em UTF-8 (sem partir caractere). Cortada, começa com "…". A máscara de segredos já passou no motor (registrarPasso).
+export function fimDaSaida(texto, { linhas = 40, bytes = 4096 } = {}) {
+  const todas = String(texto ?? '').replace(/\s+$/, '').split('\n');
+  let s = todas.slice(-linhas).join('\n'), cortou = todas.length > linhas;
+  const buf = new TextEncoder().encode(s);
+  if (buf.length > bytes) {
+    let ini = buf.length - bytes;
+    while (ini < buf.length && (buf[ini] & 0xc0) === 0x80) ini++;
+    s = new TextDecoder().decode(buf.subarray(ini)); cortou = true;
+  }
+  return cortou && s ? `…${s}` : s;
+}
 // `t0` (hora do começo do turno): com ele, o passo guarda `ini`, quantos ms depois do começo ele começou (para o Trace).
-export const passoParaGravar = (p, t0) => ({ rotulo: p.rotulo.slice(0, 80), ms: Number.isFinite(p.ms) ? p.ms : null, ok: p.ok !== false, ...iniDe(p, t0), ...(typeof p.detalhe === 'string' && p.detalhe && { detalhe: p.detalhe.slice(0, 300) }), ...(typeof p.anotei === 'string' && p.anotei && { anotei: p.anotei.slice(0, 300) }), ...(p.rotulo.startsWith('Perguntei ao ') && typeof p.saida === 'string' && p.saida && { saida: p.saida.slice(0, MAX_RESPOSTA_DELEGACAO) }) });
+// `erro`: o passo que falhou leva o fim da saída (fimDaSaida). Só para a tela (Trace de turno lido do motor), nunca o banco.
+export const passoParaGravar = (p, t0, { erro = false } = {}) => ({ rotulo: p.rotulo.slice(0, 80), ms: Number.isFinite(p.ms) ? p.ms : null, ok: p.ok !== false, ...iniDe(p, t0), ...(typeof p.detalhe === 'string' && p.detalhe && { detalhe: p.detalhe.slice(0, 300) }), ...(typeof p.anotei === 'string' && p.anotei && { anotei: p.anotei.slice(0, 300) }), ...(p.rotulo.startsWith('Perguntei ao ') && typeof p.saida === 'string' && p.saida ? { saida: p.saida.slice(0, MAX_RESPOSTA_DELEGACAO) }
+  : erro && p.ok === false && typeof p.saida === 'string' && p.saida.trim() ? { saida: fimDaSaida(p.saida) } : {}) });
 
 // Saída aberta ao vivo: só o que a pessoa abriu. Nada abre sozinho (o chat fica legível de relance).
 export const abertoAoVivo = (id, i, ultimo, abertos) => !!abertos?.has(id);
