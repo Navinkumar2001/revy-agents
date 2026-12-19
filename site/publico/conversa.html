@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/editor.css">
   <link rel="stylesheet" href="/conversa.css">
   <link rel="stylesheet" href="/passos-trilho.css">
+  <link rel="stylesheet" href="/gaveta-ajustes.css">
   <link rel="stylesheet" href="/trace.css">
   <link rel="stylesheet" href="/prospeccao-trabalho.css">
   <link rel="stylesheet" href="/casca.css">
@@ -39,6 +40,7 @@
           <button type="button" data-tamanho="1" aria-label="Aumentar o texto" title="Aumentar o texto">A+</button>
           <span class="visually-hidden" role="status" data-tamanho-aviso></span>
         </div>
+        <button id="ajustes" class="cv-ajustes" type="button" aria-haspopup="dialog" aria-controls="gaveta" aria-expanded="false" aria-label="Ajustes da conversa" title="Ajustes da conversa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
       </header>
       <div id="cabeca-agente" class="cv-agente" hidden></div>
       <nav id="faixa-esteira" class="ps-raiz" aria-label="Esteira do card" hidden></nav>
@@ -134,6 +136,45 @@
         </form>
       </div>
     </section>
+    <aside id="gaveta" class="gv" role="dialog" aria-labelledby="gv-titulo" hidden>
+      <div id="gv-principal" class="gv-tela">
+        <header class="gv-topo">
+          <button type="button" class="gv-icone gv-so-celular" data-gv-fechar aria-label="Voltar para a conversa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+          <h2 id="gv-titulo">Ajustes</h2>
+          <button type="button" id="gv-fechar" class="gv-icone" data-gv-fechar aria-label="Fechar os ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </header>
+        <div class="gv-corpo">
+          <div id="gv-rosto" class="gv-rosto"></div>
+          <section class="gv-grupo" aria-labelledby="gv-cor-t">
+            <h3 id="gv-cor-t">Cor da conversa <span id="gv-cor-nome" class="gv-h3-valor"></span></h3>
+            <div id="gv-cores" class="gv-cores" role="radiogroup" aria-labelledby="gv-cor-t"></div>
+            <label class="gv-outra"><input type="color" id="gv-cor-livre"> Outra cor</label>
+            <p id="gv-cor-msg" class="gv-msg" role="status"></p>
+          </section>
+          <section id="gv-modelo" class="gv-grupo" aria-labelledby="gv-modelo-t">
+            <h3 id="gv-modelo-t">Modelo</h3>
+            <div id="gv-modelos" class="gv-modelos" role="radiogroup" aria-labelledby="gv-modelo-t"></div>
+            <div id="gv-bloco-esforco">
+              <h3 id="gv-esforco-t">Esforço</h3>
+              <div id="gv-esforcos" class="cv-menu-esforcos" role="radiogroup" aria-labelledby="gv-esforco-t"></div>
+            </div>
+          </section>
+          <section class="gv-grupo" aria-labelledby="gv-agente-t">
+            <h3 id="gv-agente-t">Agente</h3>
+            <ul id="gv-linhas" class="gv-linhas"><li class="gv-vazio">Carregando…</li></ul>
+          </section>
+        </div>
+        <footer class="gv-pe"><a id="gv-configurar" class="gv-configurar" href="/agente?id=revy">Abrir o Configurar completo</a></footer>
+      </div>
+      <div id="gv-sub" class="gv-tela" hidden>
+        <header class="gv-topo">
+          <button type="button" id="gv-voltar" class="gv-icone" aria-label="Voltar aos ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+          <h2 id="gv-sub-titulo"></h2>
+          <button type="button" class="gv-icone" data-gv-fechar aria-label="Fechar os ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </header>
+        <div id="gv-sub-corpo" class="gv-corpo"></div>
+      </div>
+    </aside>
   </main>
   <dialog id="lightbox" class="cv-lightbox" aria-label="Imagem anexada"><button id="lightbox-fechar" class="cv-lightbox-x" type="button" aria-label="Fechar">×</button><img id="lightbox-img" alt=""></dialog>
   <script src="/conversa-cedo.js"></script>

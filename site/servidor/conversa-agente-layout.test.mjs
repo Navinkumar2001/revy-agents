@@ -110,7 +110,8 @@ test('agente: cabeçalho, seletor de modelo como o da Revy com o mesmo padrão, 
   assert.match(await r.p.locator('#cabeca-agente').innerText(), /Finanças/);
   assert.match(await r.p.locator('#cabeca-agente').innerText(), /Fecha o mês e cobra o que falta/);
   assert.equal(await r.p.locator('#cabeca-agente .ag-av').evaluate((e) => getComputedStyle(e).width), '56px');
-  assert.equal(await r.p.locator('#cabeca-agente a').getAttribute('href'), '/agente?id=financas');
+  assert.equal(await r.p.locator('#cabeca-agente a').count(), 0, 'o Configurar saiu do topo: mora na gaveta de ajustes');
+  assert.equal(await r.p.locator('#gv-configurar').getAttribute('href'), '/agente?id=financas');
   assert.equal(await r.p.locator('#seletor').isVisible(), true);
   assert.equal(await r.p.locator('#seletor .cv-seletor-esforco').isVisible(), true);
   const revy = await abrir(t, '/conversa');
@@ -2547,4 +2548,88 @@ test('skill proposta: módulo desligado não pede nada e a frase de criar skill 
   assert.equal(await r.p.locator('section.cv-skill').count(), 0);
   const l = await abrir(t, '/conversa?criar=skill', { guardarSkill: true, preparar: comSkills([]) });
   assert.match(await l.p.locator('#criar-passo').innerText(), /mostra aqui na conversa para você aprovar\./);
+});
+
+// ---- Gaveta de ajustes (19 dez 2026): engrenagem ao lado do sino, cor da conversa, modelo junto com o campo, instruções, memória ----
+const corDaConversa = (p) => p.locator('#painel-chat').evaluate((e) => e.style.getPropertyValue('--cv-cor'));
+test('gaveta: abre pela engrenagem, Esc fecha e devolve o foco; cor padrão por tipo; trocar a cor pinta na hora e grava', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=financas');
+  await r.p.locator('#cabeca-agente').waitFor();
+  assert.equal(await corDaConversa(r.p), '#8a8f98', 'agente comum: grafite');
+  await r.p.locator('#ajustes').click();
+  await r.p.locator('#gaveta').waitFor();
+  assert.equal(await r.p.locator('#ajustes').getAttribute('aria-expanded'), 'true');
+  assert.equal(Math.round((await r.p.locator('#gaveta').boundingBox()).width), 372);
+  await r.p.locator('#gv-linhas .gv-linha', { hasText: 'Instruções' }).waitFor();
+  assert.deepEqual(await r.p.locator('#gv-cores [role=radio]').evaluateAll((l) => l.map((b) => b.getAttribute('aria-label'))), ['Azul', 'Violeta', 'Verde-mar', 'Petróleo', 'Rosa', 'Âmbar', 'Coral', 'Grafite']);
+  assert.equal(await r.p.locator('#gv-cores [aria-checked=true]').getAttribute('aria-label'), 'Grafite');
+  await r.p.locator('#gv-cores [aria-label="Rosa"]').click();
+  assert.equal(await corDaConversa(r.p), '#e25c9e');
+  await r.p.locator('#gv-cor-msg', { hasText: 'Cor Rosa guardada.' }).waitFor();
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/agentes/cor').corpo, { id: 'financas', cor: '#e25c9e' });
+  assert.equal(JSON.parse(await readFile(join(r.raiz, 'config', 'agentes.json'), 'utf8')).agentes.financas.cor, '#e25c9e');
+  assert.equal(await r.p.locator('#gv-linhas', { hasText: 'Acesso completo' }).count(), 1);
+  assert.equal(await r.p.locator('#gv-configurar').innerText(), 'Abrir o Configurar completo');
+  await r.p.keyboard.press('Escape');
+  assert.equal(await r.p.locator('#gaveta').isVisible(), false);
+  assert.equal(await r.p.evaluate(() => document.activeElement.id), 'ajustes');
+  // Recarregar: a cor gravada volta.
+  await r.p.reload(); await r.p.locator('#cabeca-agente').waitFor();
+  await r.p.waitForFunction(() => document.querySelector('#painel-chat').style.getPropertyValue('--cv-cor') === '#e25c9e');
+  assert.deepEqual(r.erros, []);
+});
+
+test('gaveta: modelo e esforço são os mesmos do campo, nos dois sentidos', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=financas');
+  await r.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
+  await r.p.locator('#ajustes').click();
+  await r.p.locator('#gv-modelos [data-modelo="claude-code"]').click();
+  assert.equal(await r.p.locator('#escolher-modelo').inputValue(), 'claude-code');
+  assert.match(await r.p.locator('#seletor').getAttribute('aria-label'), /^Modelo e esforço: Claude/);
+  await r.p.locator('#gv-esforcos [data-esforco="max"]').click();
+  assert.equal(await r.p.locator('#escolher-esforco').inputValue(), 'max');
+  await r.p.keyboard.press('Escape');
+  await escolherNoMenu(r.p, 'modelo', 'opencode-go/deepseek-v4.1-flash');
+  await r.p.locator('#ajustes').click();
+  assert.equal(await r.p.locator('#gv-modelos [aria-checked=true]').getAttribute('data-modelo'), 'opencode-go/deepseek-v4.1-flash');
+  assert.deepEqual(r.erros, []);
+});
+
+test('gaveta: instruções numa subtela que salva pela rota do Configurar; Voltar e Esc voltam à lista; Desenvolvedor azul', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { preparar: async (p) => { await stubEsteira({ card: CARD() })(p); await p.route('**/api/agentes/salvar', (x) => x.fulfill({ contentType: 'application/json', body: '{"ok":true}' })); } });
+  await r.p.locator('#cabeca-agente').waitFor();
+  assert.equal(await corDaConversa(r.p), '#4f7df3', 'agente de cards: azul');
+  await r.p.locator('#ajustes').click();
+  await r.p.locator('#gv-linhas .gv-linha', { hasText: 'Instruções' }).click();
+  await r.p.locator('#gv-instrucoes').fill('Sempre rode os testes antes de entregar.');
+  await r.p.getByRole('button', { name: 'Salvar instruções' }).click();
+  await r.p.locator('#gv-sub .gv-msg', { hasText: 'Instruções salvas' }).waitFor();
+  const corpo = r.posts.find((x) => x.url === '/api/agentes/salvar').corpo;
+  assert.equal(corpo.id, 'desenvolvedor-2');
+  assert.equal(corpo.dados.instrucoes, 'Sempre rode os testes antes de entregar.');
+  assert.deepEqual(Object.keys(corpo.dados).sort(), ['contas', 'faz', 'instrucoes', 'nome', 'personagem'], 'sem esteira: o servidor mantém a gravada');
+  await r.p.keyboard.press('Escape');
+  assert.equal(await r.p.locator('#gv-principal').isVisible(), true, 'Esc na subtela volta à lista');
+  assert.equal(await r.p.locator('#gv-linhas', { hasText: 'Como ele trabalha' }).count(), 1);
+  assert.deepEqual(r.erros, []);
+});
+
+test('gaveta em 390: cobre a tela, com voltar e fechar; a Revy tem memória com Apagar', sem, async (t) => {
+  const r = await abrir(t, '/conversa', { largura: 390, altura: 844, preparar: async (p) => {
+    await p.route('**/api/perfil/memoria', (x) => x.fulfill({ contentType: 'application/json', body: JSON.stringify({ quem: [], lembro: [], areas: [], agentes: [{ id: 'revy', nome: 'Revy', itens: [{ id: 'g:1', texto: 'Prefere respostas curtas.', data: '2026-12-18' }] }] }) }));
+    await p.route('**/api/perfil/memoria/esquecer', (x) => x.fulfill({ contentType: 'application/json', body: '{"commit":"ok"}' }));
+  } });
+  await r.p.locator('#ajustes').click();
+  const caixa = await r.p.locator('#gaveta').boundingBox();
+  assert.deepEqual([Math.round(caixa.x), Math.round(caixa.width)], [0, 390]);
+  assert.equal(await r.p.getByRole('button', { name: 'Voltar para a conversa' }).isVisible(), true);
+  await r.p.locator('#gv-linhas .gv-linha', { hasText: 'Memória' }).click();
+  await r.p.getByRole('button', { name: 'Apagar: Prefere respostas curtas.' }).click();
+  await r.p.locator('#gv-sub .gv-msg', { hasText: 'Apagado.' }).waitFor();
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/perfil/memoria/esquecer').corpo, { id: 'g:1', antes: 'Prefere respostas curtas.' });
+  await r.p.locator('#gv-voltar').click();
+  await r.p.getByRole('button', { name: 'Voltar para a conversa' }).click();
+  assert.equal(await r.p.locator('#gaveta').isVisible(), false);
+  assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.deepEqual(r.erros, []);
 });

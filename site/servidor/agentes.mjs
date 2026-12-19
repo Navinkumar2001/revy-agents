@@ -60,6 +60,8 @@ export function estadoAgentes(raiz, pessoa, id = null) {
   const agentes = Object.entries(registro).map(([id, a]) => ({
     id, nome: a.nome, personagem: a.personagem, faz: a.faz || (id === REVY ? FAZ_REVY : ''), revy: id === REVY, papel: textoCurto(a.papel), grupo: id === REVY ? '' : textoCurto(a.grupo), aprende: a.aprende === true && a.esteira === undefined, quem: quem(id), tipo: tipo(a), ...(a.faltaSeApresentar === true && { faltaSeApresentar: true }), ...(comEsteira && a.esteira !== undefined && { esteira: a.esteira }), ...(comProspeccao && a.prospeccao !== undefined && { prospeccao: a.prospeccao }),
     // O bot do Telegram do agente: só o @ (o token fica no .env e nunca sai daqui).
+    // A cor da conversa, quando o dono escolheu uma na gaveta de ajustes; sem ela a tela usa a do tipo.
+    ...(typeof a.cor === 'string' && { cor: a.cor }),
     telegram: botDoAgente(a) ? { usuario: botDoAgente(a).usuario } : null,
     contas: contasDe(id),
   }));

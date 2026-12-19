@@ -26,12 +26,19 @@ import { guardarConversaCedo, htmlParaGuardar, lerConversaCedo } from './convers
 import { letraDaFonte, manchete, resumoDosPassos, separadorDeHora, tabelaEmCsv, tabelaEmMarkdown } from './chat-forma.mjs';
 import { ligarSeletor } from './seletor-modelo.mjs';
 import { ligarMenuMais } from './menu-mais.mjs';
+import { ligarGaveta } from './gaveta-ajustes.mjs';
+import { corDoAgente } from './gaveta-dados.mjs';
 
 const $ = id => document.getElementById(id);
 // O seletor único de modelo e esforço e o "+" do campo (seletor-modelo.mjs, menu-mais.mjs; spec de 19 dez 2026).
 const seletor = ligarSeletor({ caixa: $('modelo-escolha'), botao: $('seletor'), menu: $('menu-modelo'), selModelo: $('escolher-modelo'), selEsforco: $('escolher-esforco'), listaModelos: $('lista-modelos'), listaEsforcos: $('lista-esforcos'), blocoEsforco: $('bloco-esforco'), nota: $('nota-modelo') });
 const menuMais = ligarMenuMais({ caixa: document.querySelector('.cv-mais'), botao: $('mais'), menu: $('menu-mais'), fechaCom: [() => fecharMenuProjetos()] });
 let conversa = null, csrf, agente, estadoClaudeCode = null;
+// A ficha da Revy na lista de agentes (só a cor dela importa aqui); a de outro agente é o agenteFixo.
+let fichaDaRevy = null;
+const gaveta = ligarGaveta({ botao: $('ajustes'), raiz: $('gaveta'), seletor, csrf: () => csrf, rosto: (a) => avatarHtml(a, 56),
+  agente: () => (agenteFixo ? { id: agenteId, nome: agenteFixo.nome, fixo: agenteFixo } : { id: 'revy', nome: 'Revy', fixo: fichaDaRevy }),
+  aoCor: (cor) => { if (!agenteFixo) fichaDaRevy = { ...(fichaDaRevy ?? {}), cor }; pintarCor(); } });
 let voz = null; // a tela de voz, quando o módulo está ligado (ligarVoz, no fim do arquivo)
 // Conversas esperando o agente: id -> {abortar, pendente, passos}. Cada conversa responde uma vez por vez (o servidor
 // trava igual), mas várias andam juntas. `pendente` é a bolha "digitando", que segue viva fora da tela.
@@ -1591,15 +1598,14 @@ async function resolverAgente(pedido, abrirId) {
 }
 // Cabeçalho do agente: avatar, nome, o que faz e o caminho para o Configurar. Agente apagado fica só com o nome.
 // A cor dos balões do agente (--cv-cor): a escolhida na gaveta de ajustes; sem escolha, azul no Desenvolvedor e grafite no resto.
-const COR_PADRAO = { esteira: '#4F7DF3', outro: '#8A8F98' };
-function pintarCor() { $('painel-chat').style.setProperty('--cv-cor', agenteFixo?.cor || (agenteFixo?.esteira ? COR_PADRAO.esteira : COR_PADRAO.outro)); }
+function pintarCor() { $('painel-chat').style.setProperty('--cv-cor', corDoAgente(agenteFixo ?? fichaDaRevy)); }
 function pintarAgente() {
-  pintarCor();
+  pintarCor(); $('gv-configurar').href = `/agente?id=${encodeURIComponent(agenteFixo ? agenteId : 'revy')}`;
   const cab = $('cabeca-agente');
   cab.hidden = !agenteId;
   if (!agenteId) return;
   const a = agenteFixo ?? { nome: agenteId, personagem: 'revy', faz: '' };
-  cab.innerHTML = `${avatarHtml(a, 56)}<div class="cv-ag-texto"><strong>${escapar(a.nome)}</strong><span>${escapar(a.faz)}</span></div>${agenteFixo?.esteira ? `<a class="cv-proj-botao" href="/quadro?agente=${encodeURIComponent(agenteId)}">Quadro</a>` : ''}${agenteFixo?.tipo === 'prospeccao' ? `<a class="cv-proj-botao" href="/prospeccao?agente=${encodeURIComponent(agenteId)}">Quadro</a>` : ''}${agenteFixo ? `<a class="cv-proj-botao" href="/agente?id=${encodeURIComponent(agenteId)}">Configurar</a>` : ''}`;
+  cab.innerHTML = `${avatarHtml(a, 56)}<div class="cv-ag-texto"><strong>${escapar(a.nome)}</strong><span>${escapar(a.faz)}</span></div>${agenteFixo?.esteira ? `<a class="cv-proj-botao" href="/quadro?agente=${encodeURIComponent(agenteId)}">Quadro</a>` : ''}${agenteFixo?.tipo === 'prospeccao' ? `<a class="cv-proj-botao" href="/prospeccao?agente=${encodeURIComponent(agenteId)}">Quadro</a>` : ''}`; // o Configurar mora na gaveta de ajustes (botão ao lado do sino)
   ajustarAvatares(cab);
   // Tela de abertura: o rosto e o nome do agente no lugar da marca da Revy.
   const inicio = $('chat-inicio');
@@ -1638,6 +1644,7 @@ async function abrir() {
     csrf = dados.csrf; agente = dados.agente; skillsLigado = dados.guardarSkill === true;
     const resolvido = await resolvidoP;
     if (resolvido) { agenteId = resolvido.id; agenteFixo = resolvido.registro; agenteApagado = !resolvido.registro; }
+    else pedir('/api/agentes', undefined, undefined, { junto: true }).then(r => { fichaDaRevy = r.agentes?.find(a => a.revy) ?? null; if (!agenteFixo) pintarCor(); }, () => {});
     ligarVoz(dados);
     exemplosGerais = dados.exemplos; pintarExemplos(dados.exemplos);
     estadoClaudeCode = dados.claudeCode ?? null; modelos = Array.isArray(dados.modelos) ? dados.modelos : []; padraoModelo = dados.padrao ?? padraoModelo;

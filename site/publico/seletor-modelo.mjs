@@ -37,19 +37,26 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
     return b;
   }
   // Setas dentro de um grupo de rádios, como o leitor de tela espera.
-  for (const grupo of [listaModelos, listaEsforcos]) grupo.addEventListener('keydown', (e) => {
+  const comSetas = (grupo) => grupo.addEventListener('keydown', (e) => {
     const itens = [...grupo.querySelectorAll('[role=radio]:not([aria-disabled=true])')], i = itens.indexOf(document.activeElement);
     if (i < 0) return;
     const passo = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
     if (!passo) return;
     e.preventDefault(); itens[(i + passo + itens.length) % itens.length].focus();
   });
+  comSetas(listaModelos); comSetas(listaEsforcos);
+  // Espelhos: a mesma escolha desenhada em outro lugar (a gaveta de ajustes). Mexer num repinta todos, porque o estado é o select.
+  const espelhos = [];
   botao.addEventListener('click', () => (aberto() ? fechar() : abrir()));
   menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fechar(true); } });
   document.addEventListener('click', (e) => { if (aberto() && !caixa.contains(e.target)) fechar(); });
   // Pinta botão e menu a partir dos selects. `visivel` false esconde tudo; `fixo` mostra sem deixar trocar.
-  function pintar({ visivel = true, fixo = false, notaTexto = '', descreve } = {}) {
+  let ultimo = {};
+  function pintar(opcoes = ultimo) {
+    ultimo = opcoes;
+    const { visivel = true, fixo = false, notaTexto = '', descreve } = opcoes;
     if (descreve) descricao = descreve;
+    for (const e of espelhos) e.raiz.hidden = !visivel || !selModelo.options.length;
     caixa.hidden = !visivel || !selModelo.options.length;
     if (caixa.hidden) { fechar(); return; }
     const m = selModelo.selectedOptions[0] ?? selModelo.options[0], e = selEsforco.selectedOptions[0];
@@ -61,7 +68,14 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
     botao.classList.toggle('fixo', fixo);
     const rotulo = `Modelo e esforço: ${m.text}${temEsforco ? `, ${e.text}` : ''}${fixo ? '. Fixo neste card' : ''}`;
     botao.setAttribute('aria-label', rotulo); botao.title = fixo ? 'Fixo neste card' : 'Trocar o modelo e o esforço';
-    listaModelos.replaceChildren(...[...selModelo.options].map((o) => {
+    desenharOpcoes({ listaModelos, listaEsforcos, blocoEsforco }, fixo, temEsforco, () => fechar(true));
+    for (const e of espelhos) desenharOpcoes(e, fixo, temEsforco, () => {});
+    nota.textContent = notaTexto; nota.hidden = !notaTexto;
+  }
+  function desenharOpcoes(alvo, fixo, temEsforco, depoisDoEsforco) {
+    // Redesenhar troca os botões: quem estava com o foco num grupo volta para o marcado do mesmo grupo.
+    const foco = alvo.listaModelos.contains(document.activeElement) ? alvo.listaModelos : alvo.listaEsforcos.contains(document.activeElement) ? alvo.listaEsforcos : null;
+    alvo.listaModelos.replaceChildren(...[...selModelo.options].map((o) => {
       const ic = document.createElement('span'); ic.className = 'cv-menu-ic'; ic.setAttribute('aria-hidden', 'true'); ic.innerHTML = iconeDoModelo(o.value, o.text);
       const texto = document.createElement('span'); texto.className = 'cv-menu-texto';
       const nome = document.createElement('b'); nome.textContent = o.text; texto.append(nome);
@@ -72,13 +86,17 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
       return b;
     }));
     const esforcos = [...selEsforco.options];
-    blocoEsforco.hidden = !temEsforco || !esforcos.length;
-    listaEsforcos.replaceChildren(...esforcos.map((o) => {
-      const b = radio([maiuscula(o.text)], o.value === selEsforco.value, fixo || selEsforco.disabled, () => { mudar(selEsforco, o.value); pintar(); fechar(true); }, 'cv-menu-esforco');
+    alvo.blocoEsforco.hidden = !temEsforco || !esforcos.length;
+    alvo.listaEsforcos.replaceChildren(...esforcos.map((o) => {
+      const b = radio([maiuscula(o.text)], o.value === selEsforco.value, fixo || selEsforco.disabled, () => { mudar(selEsforco, o.value); pintar(); depoisDoEsforco(); }, 'cv-menu-esforco');
       b.dataset.esforco = o.value;
       return b;
     }));
-    nota.textContent = notaTexto; nota.hidden = !notaTexto;
+    foco?.querySelector('[aria-checked=true]')?.focus({ preventScroll: true });
   }
-  return { pintar, fechar, aberto };
+  // `e`: { raiz, listaModelos, listaEsforcos, blocoEsforco }. Devolve como tirar.
+  function espelhar(e) { espelhos.push(e); comSetas(e.listaModelos); comSetas(e.listaEsforcos); pintar(); return () => espelhos.splice(espelhos.indexOf(e), 1); }
+  // O select pode mudar por fora (a troca com aviso volta atrás, a esteira escolhe): os espelhos acompanham.
+  for (const sel of [selModelo, selEsforco]) sel.addEventListener('change', () => { if (espelhos.length) queueMicrotask(() => pintar()); });
+  return { pintar, fechar, aberto, espelhar };
 }

@@ -1,0 +1,86 @@
+/* Gaveta de ajustes do chat (gaveta-ajustes.mjs). Painel de 372px à direita, por cima da conversa; até 700px, a tela toda.
+   Monocromática como o resto do painel: a única cor é a das amostras e o tom da conversa que elas pintam. */
+.editor-page .cv-ajustes{flex:none;display:grid;place-items:center;width:36px;height:36px;min-height:36px;padding:0;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--muted);cursor:pointer}
+.editor-page .cv-ajustes:hover,.editor-page .cv-ajustes[aria-expanded=true]{color:var(--ink);background:var(--hover)}
+.cv-ajustes svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.cv-ajustes:focus-visible,.gv :focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+
+.gv{position:fixed;z-index:60;top:0;right:0;bottom:0;width:372px;display:flex;flex-direction:column;background:var(--raised);border-left:1px solid var(--line);box-shadow:-18px 0 40px rgba(0,0,0,.22);color:var(--ink);font-size:14px;animation:gv-entra .22s cubic-bezier(.2,.8,.2,1)}
+.gv[hidden]{display:none}
+@keyframes gv-entra{from{transform:translateX(24px);opacity:0}}
+.gv-tela{display:flex;flex-direction:column;min-height:0;flex:1}
+.gv-tela[hidden]{display:none}
+.gv-topo{display:flex;align-items:center;gap:6px;min-height:56px;padding:0 8px 0 16px;border-bottom:1px solid var(--line)}
+.gv-topo h2{flex:1;margin:0;font-size:15px;font-weight:650;letter-spacing:-.01em}
+.gv-sub-topo h2,#gv-sub .gv-topo h2{text-align:left}
+#gv-sub .gv-topo{padding-left:4px}
+.editor-page .gv-icone{flex:none;display:grid;place-items:center;width:44px;height:44px;min-height:44px;padding:0;border:0;border-radius:10px;background:transparent;color:var(--muted);cursor:pointer}
+.editor-page .gv-icone:hover{background:var(--hover);color:var(--ink)}
+.gv-icone svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.gv-so-celular{display:none!important}
+.gv-corpo{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px}
+.gv-rosto{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+.gv-rosto .ag-av{flex:none;width:48px;height:48px;border-radius:32%;overflow:hidden;background:var(--hover)}
+.gv-rosto img{width:100%;height:100%;object-fit:cover;display:block}
+.gv-rosto-texto{display:flex;flex-direction:column;gap:2px;min-width:0}
+.gv-rosto-texto strong{font-size:16px;font-weight:650;letter-spacing:-.01em}
+.gv-rosto-texto span{color:var(--muted);font-size:13px;line-height:1.4}
+.gv-grupo{padding:16px 0;border-top:1px solid var(--line)}
+.gv-grupo h3{display:flex;align-items:baseline;gap:8px;margin:0 0 10px;font-size:13px;font-weight:650;color:var(--ink)}
+.gv-h3-valor{font-weight:500;color:var(--muted)}
+#gv-bloco-esforco h3{margin-top:14px}
+#gv-bloco-esforco[hidden],.gv-grupo[hidden]{display:none}
+/* amostras de cor: círculos de 32px num alvo de 40 */
+.gv-cores{display:flex;flex-wrap:wrap;gap:4px;margin:0 -4px}
+.editor-page .gv-amostra{display:grid;place-items:center;width:36px;height:36px;min-height:36px;padding:0;border:0;border-radius:50%;background:transparent;cursor:pointer}
+.gv-amostra::before{content:"";grid-area:1/1;width:28px;height:28px;border-radius:50%;background:var(--amostra);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+.gv-amostra svg{grid-area:1/1;z-index:1;width:16px;height:16px;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;opacity:0}
+.gv-amostra[aria-checked=true]::before{box-shadow:0 0 0 2px var(--raised),0 0 0 4px var(--amostra)}
+.gv-amostra[aria-checked=true] svg{opacity:1}
+.gv-outra{display:inline-flex;align-items:center;gap:8px;margin-top:10px;min-height:36px;color:var(--muted);font-size:13px;cursor:pointer}
+.gv-outra input{width:30px;height:30px;padding:0;border:1px solid var(--line);border-radius:50%;background:none;cursor:pointer}
+.gv-outra input::-webkit-color-swatch-wrapper{padding:2px}.gv-outra input::-webkit-color-swatch{border:0;border-radius:50%}
+.gv-msg{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
+.gv-msg:empty{display:none}
+/* modelo: a mesma lista do menu do campo, sem a caixa do menu */
+.gv-modelos{display:flex;flex-direction:column;gap:2px;margin:0 -8px}
+.gv .cv-menu-esforcos{padding:0}
+/* as linhas do agente */
+.gv-linhas{margin:0 -8px;padding:0;list-style:none}
+.gv-linha{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:8px;border:0;border-radius:10px;background:transparent;color:inherit;font:inherit;text-align:left;text-decoration:none;cursor:pointer;box-sizing:border-box}
+.editor-page button.gv-linha{min-height:52px;border:0;background:transparent;color:inherit;font:inherit}
+.editor-page .gv-linha:hover:not(.gv-fixa){background:var(--hover)}
+.gv-fixa{cursor:default}
+.gv-linha-texto{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.gv-linha-rotulo{font-weight:600}
+.gv-linha-valor{color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gv-linha-nota{color:var(--muted);font-size:12.5px;line-height:1.45;white-space:normal}
+.gv-fixa .gv-linha-valor{color:var(--ink)}
+.gv-seta{flex:none;width:16px;height:16px;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.gv-vazio{padding:8px;color:var(--muted);font-size:13px;line-height:1.5;list-style:none}
+.gv-pe{padding:12px 16px;border-top:1px solid var(--line)}
+.gv-configurar{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--line);border-radius:10px;color:var(--ink);font-weight:600;text-decoration:none}
+.gv-configurar:hover{background:var(--hover)}
+/* subtelas */
+.gv-rotulo{display:block;margin-bottom:8px;font-size:13px;font-weight:600}
+.editor-page .gv-texto{width:100%;min-height:240px;box-sizing:border-box;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:400 14px/1.55 Manrope,system-ui,sans-serif;resize:vertical}
+.gv-acoes{display:flex;justify-content:flex-end;margin-top:12px}
+.editor-page .gv-salvar{min-height:44px;padding:0 18px;border:0;border-radius:10px;background:var(--ink);color:var(--bg);font-weight:650;cursor:pointer}
+.editor-page .gv-salvar:disabled{opacity:.6;cursor:default}
+.gv-explica{margin:0 0 12px;color:var(--muted);font-size:13px;line-height:1.5}
+.gv-memoria{margin:0;padding:0;list-style:none}
+.gv-memoria li{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.gv-memoria-texto{flex:1;min-width:0;line-height:1.5;overflow-wrap:anywhere}
+.editor-page .gv-apagar{flex:none;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--red);font-weight:600;cursor:pointer}
+.editor-page .gv-apagar:hover:not(:disabled){background:color-mix(in srgb,var(--red) 10%,transparent)}
+@media(max-width:700px){
+  .gv{left:0;width:auto;border-left:0;box-shadow:none;animation-name:gv-sobe}
+  .gv-so-celular{display:grid!important}
+  #gv-principal .gv-topo{padding-left:4px}
+  .gv-topo h2{text-align:center}
+  .gv .gv-corpo{padding:16px 16px 24px}
+}
+@keyframes gv-sobe{from{transform:translateY(16px);opacity:0}}
+@media(prefers-reduced-motion:reduce){.gv{animation:none}}
+/* Topo do chat no celular: com a engrenagem, o "100%" do tamanho do texto sai (A− e A+ ficam) para o Quadro caber. */
+@media(max-width:520px){.cv-tamanho [data-tamanho="0"]{display:none}}
