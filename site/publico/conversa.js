@@ -1,7 +1,7 @@
 import { lerTabela, extrairMedia, nomeNoPainel, pedacosInline, separarFontes } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
 import { PILULA, anoteiDoTurno, estadoDoCartao, fontesDoResumo, fraseAoVivo, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
-import { montarTrace, passosDoModelo, rotuloDaMemoria, traceParaGravar, traceValido } from './trace.mjs';
+import { chamadasDoTrace, montarTrace, passosDoModelo, rotuloDaMemoria, traceParaGravar, traceValido } from './trace.mjs';
 import { abrirTrace } from './trace-janela.mjs';
 import { DIAS, horarioCron, slugDeSkill, tipoDeCriacao } from './criar.mjs';
 import { arquivar, escolhasDoAndamento, escolhasGuardadas } from './historico.mjs';
@@ -1468,7 +1468,7 @@ function atualizarCartao(card, t) {
 const temTool = passos => (passos ?? []).some(p => p && !p.texto && !p.divisor && !p.comentario);
 const passosDoCartao = (passos, modelos) => (temTool(passos) ? passos : [...(passos ?? []), ...passosDoModelo(modelos)]);
 function anexarPassos(div, m) {
-  const card = cartaoDoTurno({ passos: passosDoCartao(m.passos, traceValido(m.trace)?.modelos), pensamento: m.pensamento, prints: m.prints, aprovacoes: m.aprovacoes, fim: true, parado: m.parado === true, duracao: m.duracao, etapa: m.etapa });
+  const card = cartaoDoTurno({ passos: passosDoCartao(m.passos, chamadasDoTrace(traceValido(m.trace))), pensamento: m.pensamento, prints: m.prints, aprovacoes: m.aprovacoes, fim: true, parado: m.parado === true, duracao: m.duracao, etapa: m.etapa });
   // A linha "N passos · tempo ›" e a "Memória: N salvas ›" ficam fora do balão da resposta, acima e abaixo dele.
   const corpo = div.querySelector('.cv-corpo');
   if (card) { corpo.before(card); botaoDoTrace(card, m); }
@@ -1556,7 +1556,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
   let pos = 0, parado = false, ocupado = false, card = null, relogioCartao = null, escrito = '';
   // Ao vivo: um cartão só (cartão de status), criado no primeiro passo; até lá ficam os três pontinhos.
   // Cada evento repinta o topo; o tempo corre num relógio de 1 s que só troca o texto do tempo.
-  const dados = () => ({ passos: passosDoCartao(estado.passos, estado.modelos), pensamento: estado.pensamento, prints: estado.prints, aprovacoes: estado.aprovacoes, fim: false, pergunta: esperaResposta(id), desde: Number(pendente.dataset.desde), abertos, fechados });
+  const dados = () => ({ passos: passosDoCartao(estado.passos, estado.modelos?.length ? estado.modelos : chamadasDoTrace({ resumo: estado.resumo })), pensamento: estado.pensamento, prints: estado.prints, aprovacoes: estado.aprovacoes, fim: false, pergunta: esperaResposta(id), desde: Number(pendente.dataset.desde), abertos, fechados });
   const desenharVivo = () => {
     // Claude Code escrevendo: o texto cresce com o mesmo desenho da resposta, que entra no lugar dele no fim (concluir).
     // O servidor repete o último parcial a cada leitura: só redesenha quando ele muda.

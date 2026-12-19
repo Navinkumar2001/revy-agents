@@ -83,7 +83,7 @@ export function montarTrace(m) {
   const tools = (Array.isArray(m?.passos) ? m.passos : []).filter(daTool).filter((p) => naoNeg(p.ms) !== undefined);
   const trace = traceValido(m?.trace) ?? {};
   // Turno sem ferramenta (só o modelo respondeu) também abre, desde que a chamada tenha sido medida.
-  if (!tools.length && !trace.modelos?.length) return null;
+  if (!tools.length && !chamadasDoTrace(trace).length) return null;
   const medido = tools.every((p) => naoNeg(p.ini) !== undefined);
   let fim = 0;
   const linhas = [];
@@ -93,9 +93,9 @@ export function montarTrace(m) {
     fim = medido ? Math.max(fim, ini + ms) : ini + ms;
     linhas.push({ id: `p${i}`, tipo: tipoDe(p), rotulo: p.rotulo, detalhe: typeof p.detalhe === 'string' ? p.detalhe : '', ini, ms, ok: p.ok !== false, ...(typeof p.saida === 'string' && p.saida.trim() && { saida: p.saida }) });
   }
-  const modelos = medido ? trace.modelos ?? [] : [];
+  const modelos = medido ? chamadasDoTrace(trace, tools.length) : [];
   for (const [i, x] of modelos.entries()) {
-    linhas.push({ id: `m${i}`, tipo: 'modelo', rotulo: x.texto || ROTULO_MODELO, detalhe: tokensDaChamada(x), ini: x.ini, ms: x.ms, ok: true });
+    linhas.push({ id: `m${i}`, tipo: 'modelo', rotulo: x.texto || ROTULO_MODELO, detalhe: detalheDaChamada(x), ini: x.ini, ms: x.ms, ok: true });
     fim = Math.max(fim, x.ini + x.ms);
   }
   // Ordem do tempo; empate fica na ordem em que chegaram (o modelo antes da tool que ele pediu).
@@ -124,10 +124,22 @@ export function tokensDaChamada(x) {
 export const ROTULO_MODELO = 'Chamada ao modelo';
 export function passosDoModelo(modelos) {
   return (Array.isArray(modelos) ? modelos : []).filter((x) => x && (naoNeg(x.ms) !== undefined || naoNeg(x.desde) !== undefined)).map((x) => {
-    const ms = naoNeg(x.ms), detalhe = tokensDaChamada(x);
+    const ms = naoNeg(x.ms), detalhe = detalheDaChamada(x);
     return { rotulo: ROTULO_MODELO, modelo: true, ...(detalhe && { detalhe }), ...(ms !== undefined ? { ms, ok: true } : { desde: x.desde }) };
   });
 }
+
+// As chamadas do turno: as medidas e, sem nenhuma, a única que o resumo conta. O gateway às vezes não fecha a chamada (o
+// OpenClaw 2026.9.6 dispara o agent_end antes do llm_output, e o plugin antigo perdia o fim): o resumo traz `ms` e
+// `chamadas`, e com uma chamada e nenhuma ferramenta o turno é essa chamada. O tempo é o do turno inteiro, e o detalhe diz.
+// Mais de uma chamada sem medida não se divide: fica sem.
+export function chamadasDoTrace(trace, ferramentas = 0) {
+  if (trace?.modelos?.length) return trace.modelos;
+  const r = trace?.resumo, ms = naoNeg(r?.ms);
+  if (ferramentas || !r || r.chamadas !== 1 || (r.ferramentas ?? 0) !== 0 || ms === undefined) return [];
+  return [{ ini: 0, ms, ...so(r, CAMPOS_USO), doResumo: true }];
+}
+const detalheDaChamada = (x) => [tokensDaChamada(x), x.doResumo && 'tempo do turno inteiro'].filter(Boolean).join(' · ');
 
 // Tudo o que a chamada mandou ao modelo. `entrada` é só a parte nova, fora do cache (como no `usage` da Anthropic e do
 // OpenClaw): com cache, ela fica em 2 tokens por chamada, e somada sozinha dava "Tokens 32" num turno de 1,1 mi.

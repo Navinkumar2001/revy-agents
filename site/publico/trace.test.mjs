@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dinheiro, filtrar, linhaDoTrace, marcas, milhares, montarTrace, passosDoModelo, posicao, rotuloDaMemoria, tempoCurto, tokensDaChamada, traceParaGravar, traceValido } from './trace.mjs';
+import { chamadasDoTrace, dinheiro, filtrar, linhaDoTrace, marcas, milhares, montarTrace, passosDoModelo, posicao, rotuloDaMemoria, tempoCurto, tokensDaChamada, traceParaGravar, traceValido } from './trace.mjs';
 import { estadoDoCartao, fontesDoResumo, passoNaLista } from './cartao.mjs';
 import { fimDaSaida, juntar, novoPassos, passoParaGravar } from './passos.mjs';
 import { turnoGravavel } from './turnos.mjs';
@@ -220,4 +220,28 @@ test('passosDoModelo: cada chamada vira um passo do cartão com tempo e tokens; 
   assert.equal(estadoDoCartao({ passos: vivo, fim: false }), 'trabalhando');
   assert.deepEqual(passosDoModelo(undefined), []);
   assert.deepEqual(passosDoModelo([{ ini: 1 }, null]), [], 'sem tempo nenhum, não vira passo');
+});
+
+// Arquivo real da VPS (19 dez, "teste" ao DeepSeek pelo gateway da 2026.9.6): sem o fim da chamada ao modelo, só o resumo.
+const VPS_SEM_FIM = [
+  { t: 1797711383854, tipo: 'inicio', run: 'r' },
+  { t: 1797711383855, tipo: 'modelo', fase: 'inicio', id: 'modelo-1', desde: 1797711383855 },
+  { t: 1797711386087, tipo: 'resumo', ms: 2232, chamadas: 1, ferramentas: 0, erros: 0 },
+  { t: 1797711386088, tipo: 'fim', ok: true },
+  { t: 1797711386096, tipo: 'pensamento', texto: 'The user sent "teste" again...' },
+];
+test('sem o fim da chamada, o resumo (1 chamada, sem ferramenta) vira a chamada com o tempo do turno, e o detalhe diz', () => {
+  const gravado = traceParaGravar(juntar(novoPassos(), VPS_SEM_FIM));
+  assert.deepEqual(gravado, { resumo: { ms: 2232, chamadas: 1, ferramentas: 0, erros: 0 } });
+  assert.deepEqual(chamadasDoTrace(gravado), [{ ini: 0, ms: 2232, doResumo: true }]);
+  assert.deepEqual(passosDoModelo(chamadasDoTrace(gravado)), [{ rotulo: 'Chamada ao modelo', modelo: true, detalhe: 'tempo do turno inteiro', ms: 2232, ok: true }]);
+  const t = montarTrace({ trace: gravado, duracao: 2300 });
+  assert.deepEqual(t.linhas.map((l) => [l.tipo, l.rotulo, l.detalhe, l.ms]), [['modelo', 'Chamada ao modelo', 'tempo do turno inteiro', 2232]]);
+  assert.equal(t.numeros.find((n) => n.chave === 'chamadas').valor, '1');
+  // Medida vale mais; mais de uma chamada sem medida, ou com ferramenta, não se inventa.
+  assert.deepEqual(chamadasDoTrace({ modelos: [{ ini: 1, ms: 2 }], resumo: { ms: 9, chamadas: 1 } }), [{ ini: 1, ms: 2 }]);
+  assert.deepEqual(chamadasDoTrace({ resumo: { ms: 9, chamadas: 2, ferramentas: 0 } }), []);
+  assert.deepEqual(chamadasDoTrace({ resumo: { ms: 9, chamadas: 1, ferramentas: 1 } }), []);
+  assert.deepEqual(chamadasDoTrace({ resumo: { ms: 9, chamadas: 1 } }, 1), []);
+  assert.deepEqual(chamadasDoTrace(null), []);
 });

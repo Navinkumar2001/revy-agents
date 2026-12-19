@@ -395,3 +395,41 @@ test('trace: resposta curta gravada do Claude Code (com e sem tokens) e de rotin
   assert.equal(await r.p.locator('dialog.tr .tr-num', { hasText: 'Tokens' }).locator('dd').innerText(), '80');
   assert.deepEqual(r.erros, []);
 });
+
+// O arquivo real da VPS (19 dez): o gateway da 2026.9.6 com o plugin anterior não gravava o fim da chamada ao modelo. O
+// turno tem só inicio, a chamada aberta, o resumo (2,2 s, 1 chamada) e o fim, e o pensamento depois do fim. O cartão
+// usa o resumo: "1 passo · tempo · Trace".
+function turnoSemFimDaChamada() {
+  return async (estado, a) => {
+    const t0 = Date.now(), ev = (e, ms) => registrarPasso(estado, a.conversa, e, { agora: t0 + ms });
+    ev({ tipo: 'inicio', run: 'r' }, 0);
+    ev({ tipo: 'modelo', fase: 'inicio', id: 'modelo-1', desde: t0 + 1 }, 1);
+    await new Promise((ok) => setTimeout(ok, 1500));
+    ev({ tipo: 'resumo', ms: 2232, chamadas: 1, ferramentas: 0, erros: 0 }, 2233);
+    ev({ tipo: 'fim', ok: true }, 2234);
+    ev({ tipo: 'pensamento', texto: 'The user sent "teste" again...' }, 2242);
+    return { mensagem: 'Teste recebido.', modelo: 'opencode-go/deepseek-v4.1-flash', uso: null };
+  };
+}
+for (const [nome, opcoes] of VARIANTES) test(`trace ${nome}: "teste" ao DeepSeek com o arquivo real da VPS, sem o fim da chamada, tem cartão e Trace pelo resumo`, sem, async (t) => {
+  const r = await subir(t, { ...opcoes, caminho: NOVO, agenteDaConversa: 'teste-novo', turno: turnoSemFimDaChamada() });
+  const msg = await mandar(r, 'teste');
+  const card = msg.locator('.cv-cartao');
+  await card.waitFor();
+  assert.equal(await card.locator('.cv-cartao-frase').innerText(), '1 passo');
+  const gravada = r.posts.filter((x) => x.url === '/api/conversas/salvar').at(-1).corpo.mensagens.at(-1);
+  assert.deepEqual(gravada.trace, { resumo: { ms: 2232, chamadas: 1, ferramentas: 0, erros: 0 } });
+  await card.locator('.cv-cartao-frase').click();
+  await card.locator('.cv-passo').first().waitFor();
+  assert.deepEqual(await card.locator('.cv-passo-nome').allInnerTexts(), ['Chamada ao modelo']);
+  assert.equal(await card.locator('.cv-passo-detalhe').innerText(), 'tempo do turno inteiro');
+  await msg.scrollIntoViewIfNeeded();
+  await foto(opcoes.largura === 390 ? r.p : msg, `sem-fim-passos-${nome}.png`);
+  await card.locator('.cv-cartao-trace').click();
+  const janela = r.p.locator('dialog.tr[open]');
+  await janela.waitFor();
+  assert.deepEqual(await janela.locator('.tr-rotulo').allInnerTexts(), ['Teste Novo', 'Chamada ao modelo']);
+  assert.equal(await janela.locator('.tr-num', { hasText: 'Duração' }).locator('dd').innerText(), '2,2s');
+  await foto(r.p, `sem-fim-trace-${nome}.png`);
+  assert.deepEqual(r.erros, []);
+});
