@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { criarLeitorDoDeploy, situacaoDoDeploy } from "./estado-do-deploy.mjs";
+import { criarLeitorDoDeploy, lerPedidoDePular, situacaoDoDeploy } from "./estado-do-deploy.mjs";
 
 const AGORA = Date.parse("2026-12-13T17:00:00Z");
 const MIN = 60_000;
@@ -55,6 +55,29 @@ test("esperando tem vez sobre segurando; canal estavel só sobe por versão marc
   assert.equal(sit({ motor: "M0" }).fase, "na-main");
 });
 
+test("pedido de pular para o sha que segura: subindo; para outro sha: segurando com a hora", () => {
+  const e = { motor: "M0", segurando: { sha: "M1", desde: iso(AGORA - MIN) } };
+  assert.deepEqual(sit(e, { pular: { sha: "M1", quando: iso(AGORA) } }), { fase: "subindo" });
+  const r = sit(e, { pular: { sha: "M9", quando: iso(AGORA) } });
+  assert.equal(r.fase, "segurando");
+  assert.equal(r.sobeAs.toISOString(), iso(AGORA + 9 * MIN));
+  // Pedido velho não faz um commit já no ar ou sem espera parecer subindo.
+  assert.equal(sit({ motor: "M0" }, { pular: { sha: "M1" } }).fase, "na-main");
+});
+
+test("lerPedidoDePular: ausente, vazio, quebrado ou sem sha é null; válido devolve sha e quando", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pular-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const arq = join(dir, "brain-deploy-pular.json");
+  assert.equal(lerPedidoDePular(dir), null);
+  for (const lixo of ["", "{quebrado", "null", "[]", '{"sha":3}', '{"quando":"x"}']) {
+    writeFileSync(arq, lixo);
+    assert.equal(lerPedidoDePular(dir), null, lixo);
+  }
+  writeFileSync(arq, JSON.stringify({ sha: "a".repeat(40), quando: iso(AGORA) }));
+  assert.deepEqual(lerPedidoDePular(dir), { sha: "a".repeat(40), quando: iso(AGORA) });
+});
+
 test("commit desconhecido da VPS (contem null) conta como ainda não; estado ausente ou quebrado é na-main", () => {
   const nulo = () => null;
   assert.equal(sit({ motor: "M1", quando: iso(AGORA) }, { contem: nulo }).fase, "na-main");
@@ -95,6 +118,62 @@ test("leitor com git de verdade: squash na main, deploy atrasado, deploy feito, 
   assert.equal((await leitor.situacao("a".repeat(40))).fase, "na-main");
   r.estado("{quebrado");
   assert.equal((await leitor.situacao(squash)).fase, "na-main");
+});
+
+test("publicarAgora: só com a espera valendo grava o pedido do sha que segura e dispara; a fase passa a subindo", async (t) => {
+  const r = repo(t);
+  const base = r.commitar("a.txt", "1", "base");
+  const card = r.commitar("b.txt", "2", "card");
+  const topo = r.commitar("c.txt", "3", "depois do card");
+  const disparos = [];
+  const leitor = criarLeitorDoDeploy({ motor: r.dir, canal: "main", agora: () => AGORA, segurarMs: 10 * MIN, disparar: async () => { disparos.push(1); return true; } });
+  const pedido = () => lerPedidoDePular(join(r.dir, ".git"));
+
+  r.estado({ motor: base, quando: iso(AGORA - MIN) });
+  assert.deepEqual(await leitor.publicarAgora(card), { publicou: false }, "sem espera, nada");
+  assert.deepEqual(await leitor.publicarAgora(null), { publicou: false });
+  assert.equal(pedido(), null);
+  assert.equal(disparos.length, 0);
+
+  r.estado({ motor: base, quando: iso(AGORA - 5 * MIN), segurando: { sha: topo, desde: iso(AGORA - MIN) } });
+  assert.equal((await leitor.situacao(card)).fase, "segurando");
+  assert.deepEqual(await leitor.publicarAgora(card), { publicou: true, sha: topo, disparou: true });
+  assert.deepEqual(pedido(), { sha: topo, quando: iso(AGORA) }, "o sha do topo que segura, não o do card");
+  assert.equal(disparos.length, 1);
+  assert.equal((await leitor.situacao(card)).fase, "subindo");
+  // Segundo clique: já não segura, nada a mais.
+  assert.deepEqual(await leitor.publicarAgora(card), { publicou: false });
+  assert.equal(disparos.length, 1);
+});
+
+test("publicarAgora: disparo que falha devolve disparou false e o pedido fica gravado", async (t) => {
+  const r = repo(t);
+  const base = r.commitar("a.txt", "1", "base");
+  const card = r.commitar("b.txt", "2", "card");
+  r.estado({ motor: base, segurando: { sha: card, desde: iso(AGORA - MIN) } });
+  const leitor = criarLeitorDoDeploy({ motor: r.dir, canal: "main", agora: () => AGORA, disparar: async () => false });
+  assert.deepEqual(await leitor.publicarAgora(card), { publicou: true, sha: card, disparou: false });
+  assert.equal(lerPedidoDePular(join(r.dir, ".git")).sha, card);
+});
+
+test("publicarAgora sem disparo injetado: systemctl --user start sem bloquear, com o prefixo das units do cliente", async (t) => {
+  const r = repo(t);
+  const base = r.commitar("a.txt", "1", "base");
+  const card = r.commitar("b.txt", "2", "card");
+  r.estado({ motor: base, segurando: { sha: card, desde: iso(AGORA - MIN) } });
+  const ws = mkdtempSync(join(tmpdir(), "ws-"));
+  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  mkdirSync(join(ws, "config"));
+  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ prefixoUnits: "acme-", canalMotor: "main" }));
+  const chamadas = [];
+  const executar = (cmd, args, o) => {
+    if (cmd === "git") return { status: spawnSync("git", args, { cwd: o.cwd }).status, stdout: "", stderr: "" };
+    chamadas.push([cmd, ...args].join(" "));
+    return { status: 0, stdout: "", stderr: "" };
+  };
+  const leitor = criarLeitorDoDeploy({ motor: r.dir, workspace: ws, executar, agora: () => AGORA });
+  assert.deepEqual(await leitor.publicarAgora(card), { publicou: true, sha: card, disparou: true });
+  assert.deepEqual(chamadas, ["systemctl --user start --no-block acme-deploy.service"]);
 });
 
 test("repo(): dono/nome do origin, de https e de ssh; sem origin, null", async (t) => {

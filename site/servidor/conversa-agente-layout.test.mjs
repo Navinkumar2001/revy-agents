@@ -2531,3 +2531,91 @@ test('skill proposta: módulo desligado não pede nada e a frase de criar skill 
   const l = await abrir(t, '/conversa?criar=skill', { guardarSkill: true, preparar: comSkills([]) });
   assert.match(await l.p.locator('#criar-passo').innerText(), /mostra aqui na conversa para você aprovar\./);
 });
+
+// ---- Publicar agora: o botão na linha "Sobe às" enquanto o deploy segura os 10 minutos ----
+const SOBE_ANDAMENTO = () => [LINHA('m', 'Entrou na main.', AGORA - 120_000), LINHA('s', 'Sobe às 14:10.', AGORA - 110_000)];
+const ESPERA = { sha: 'd'.repeat(40), sobeAs: new Date(AGORA + 8 * 60_000).toISOString() };
+const comEspera = (espera, andamento = SOBE_ANDAMENTO()) => comAndamento(andamento, null, { podeMandarNaMain: false, esperaAoVivo: espera });
+// POST /api/esteira/publicar: `resposta(estado)` decide; os pedidos ficam em `estado.publicados`. Rota depois do stub: vale ela.
+const comPublicar = (estado, msgs, resposta) => async (p) => {
+  await comMensagens(estado, msgs)(p);
+  estado.publicados = [];
+  await p.route('**/api/esteira/publicar', async (rota) => {
+    estado.publicados.push(rota.request().postDataJSON());
+    const r = await resposta(estado);
+    return rota.fulfill({ status: r.status ?? 200, contentType: 'application/json', body: JSON.stringify(r.json) });
+  });
+};
+const botaoPublicar = (p) => p.locator('.es-andamento .es-publicar');
+
+test('publicar: o botão fica na linha "Sobe às" só com a espera ao vivo, claro e escuro, 1440 e 390, com alvo de toque de 44px', { ...sem, timeout: 120_000 }, async (t) => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) for (const tema of ['light', 'dark']) {
+    const estado = { card: comEspera(ESPERA) };
+    const r = await abrir(t, DO_CARD, { largura, altura, preparar: comMensagens(estado, MENSAGENS_T1()) });
+    if (tema === 'dark') await r.p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    const b = botaoPublicar(r.p);
+    await b.waitFor();
+    assert.equal(await b.innerText(), 'Publicar agora');
+    assert.equal(await r.p.locator('.es-andamento', { has: r.p.locator('.es-publicar') }).locator('.es-linha-texto').innerText(), 'Sobe às 14:10.');
+    assert.equal(await b.isEnabled(), true);
+    // O alvo de toque passa do desenho: 44px de altura, contados pelo que o dedo acerta.
+    const alvo = await b.evaluate((e) => { const q = e.getBoundingClientRect(), x = q.left + q.width / 2; let topo = q.top; while (document.elementFromPoint(x, topo - 1)?.closest('.es-publicar')) topo--; let fundo = q.bottom; while (document.elementFromPoint(x, fundo)?.closest('.es-publicar')) fundo++; return fundo - topo; });
+    assert.ok(alvo >= 44, `alvo ${alvo}`);
+    // Contraste: o texto do botão não some no fundo.
+    const [cor, fundo] = await b.evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor]);
+    assert.notEqual(cor, fundo);
+    await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
+    await foto(r.p, `publicar-${largura}-${tema}.png`);
+    assert.deepEqual(r.erros, []);
+    await r.ctx.close();
+  }
+  const semEspera = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comMensagens({ card: comEspera(null) }, MENSAGENS_T1()) });
+  await semEspera.p.locator('.es-andamento', { hasText: 'Sobe às 14:10.' }).waitFor();
+  assert.equal(await botaoPublicar(semEspera.p).count(), 0);
+});
+
+test('publicar: um clique sem confirmação, o botão trava em Publicando… e, com a resposta, a linha nova entra e o botão some', { ...sem, timeout: 60_000 }, async (t) => {
+  let soltar; const segura = new Promise((ok) => { soltar = ok; });
+  const estado = { card: comEspera(ESPERA) };
+  const resposta = async (e) => {
+    await segura;
+    tique(e, comEspera(null, [...SOBE_ANDAMENTO(), LINHA('p', 'Publicando agora, pedido do dono.', Date.now())]));
+    return { json: { card: e.card.card, disparou: true } };
+  };
+  const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comPublicar(estado, MENSAGENS_T1(), resposta) });
+  const dialogos = []; r.p.on('dialog', (d) => { dialogos.push(d.message()); d.dismiss(); });
+  await botaoPublicar(r.p).click();
+  await r.p.waitForFunction(() => document.querySelector('.es-publicar')?.disabled === true);
+  assert.equal(await botaoPublicar(r.p).innerText(), 'Publicando…');
+  assert.deepEqual(estado.publicados, [{ numero: 7 }]);
+  soltar();
+  await r.p.locator('.es-andamento', { hasText: 'Publicando agora, pedido do dono.' }).waitFor({ timeout: 8000 });
+  await r.p.waitForFunction(() => !document.querySelector('.es-publicar'));
+  assert.deepEqual(dialogos, []);
+  assert.equal(await r.p.locator('.es-publicar-aviso').count(), 0);
+  assert.deepEqual(r.erros, []);
+});
+
+test('publicar: 409 e disparo que falhou viram aviso com o texto do servidor, sem quebrar a tela', { ...sem, timeout: 60_000 }, async (t) => {
+  const casos = [
+    [{ status: 409, json: { erro: 'Não há nada esperando.' } }, 'Não há nada esperando.'],
+    [{ json: { card: {}, disparou: false, aviso: 'Pedido gravado. Sobe na próxima volta do relógio, em até 1 minuto.' } }, 'Pedido gravado. Sobe na próxima volta do relógio, em até 1 minuto.'],
+  ];
+  for (const [resposta, frase] of casos) {
+    const estado = { card: comEspera(ESPERA) };
+    const r = await abrir(t, DO_CARD, { largura: 390, altura: 844, preparar: comPublicar(estado, MENSAGENS_T1(), async () => resposta) });
+    await botaoPublicar(r.p).click();
+    const aviso = r.p.locator('.es-publicar-aviso');
+    await aviso.waitFor({ timeout: 8000 });
+    assert.equal(await aviso.innerText(), frase);
+    assert.equal(await aviso.getAttribute('role'), 'status');
+    // O aviso fica logo abaixo da linha "Sobe às", na coluna do texto.
+    const [linha, caixa] = [await r.p.locator('.es-andamento', { hasText: 'Sobe às 14:10.' }).boundingBox(), await aviso.boundingBox()];
+    assert.ok(caixa.y >= linha.y + linha.height - 1, 'abaixo da linha');
+    assert.ok(Math.abs(caixa.x - linha.x) <= 1, 'mesma coluna');
+    // A espera ainda vale (o servidor não mudou nada): o botão volta a poder ser clicado.
+    assert.equal(await botaoPublicar(r.p).isEnabled(), true);
+    assert.deepEqual(r.erros, []);
+    await r.ctx.close();
+  }
+});

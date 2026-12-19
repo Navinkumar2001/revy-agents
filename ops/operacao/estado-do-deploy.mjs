@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { pastaDeEstado } from "../aprovacao/crons.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
+import { gravarAtomico } from "../comum/util.mjs";
 import { SEGURAR_MS } from "./deploy.mjs";
 
 const APLICANDO_MAX_MS = 20 * 60 * 1000;
@@ -13,8 +14,23 @@ const ms = (v) => (v instanceof Date ? v.getTime() : typeof v === "number" ? v :
 // `esperando.sha` e `falhou.sha` são `motor+workspace`: vale a parte do motor.
 const doMotor = (sha) => (typeof sha === "string" && sha ? sha.split("+")[0] : null);
 
+// Pedido do dono para pular a espera de 10 min ("Publicar agora"). Arquivo à parte porque deploy.mjs regrava o
+// brain-deploy.json inteiro a cada rodada. Só o painel grava (`publicarAgora`); o deploy só lê.
+const PULAR = "brain-deploy-pular.json";
+
+// `{ sha, quando }` ou null (ausente, vazio, quebrado, sem sha). Nunca lança: ler isto não pode derrubar o deploy.
+export function lerPedidoDePular(pasta) {
+  try {
+    const p = JSON.parse(readFileSync(join(pasta, PULAR), "utf8"));
+    return typeof p?.sha === "string" && p.sha ? { sha: p.sha, quando: p.quando ?? null } : null;
+  } catch {
+    return null;
+  }
+}
+
 // Puro. `contem(sha)`: true se `sha` contém o commit do card, false se não, null se a VPS ainda não tem o commit (conta como não).
-export function situacaoDoDeploy({ estado, contem, segurarMs = SEGURAR_MS, canal = "main", agora = Date.now() }) {
+// `pular`: o pedido de pular a espera; só vale para o sha que está segurando.
+export function situacaoDoDeploy({ estado, contem, segurarMs = SEGURAR_MS, canal = "main", agora = Date.now(), pular = null }) {
   const e = estado && typeof estado === "object" && !Array.isArray(estado) ? estado : {};
   const t = ms(agora);
   const tem = (sha) => !!sha && contem(sha) === true;
@@ -26,7 +42,7 @@ export function situacaoDoDeploy({ estado, contem, segurarMs = SEGURAR_MS, canal
   const aplicando = e.aplicando && tem(doMotor(e.aplicando.sha)) && t - ms(e.aplicando.desde) < APLICANDO_MAX_MS;
   const segurando = e.segurando && tem(e.segurando.sha) ? e.segurando : null;
   const sobeAs = segurando ? ms(segurando.desde) + segurarMs : null;
-  if (aplicando || (segurando && sobeAs <= t)) return { fase: "subindo" };
+  if (aplicando || (segurando && (sobeAs <= t || pular?.sha === segurando.sha))) return { fase: "subindo" };
   if (e.esperando && tem(doMotor(e.esperando.sha))) return { fase: "esperando-conversa" };
   if (segurando && Number.isFinite(sobeAs)) return { fase: "segurando", sobeAs: new Date(sobeAs), sha: segurando.sha };
   // Depois de tudo que é tentativa nova: o commit do conserto também contém o do card.
@@ -41,8 +57,10 @@ function executarDeVerdade(cmd, args, { cwd } = {}) {
 }
 
 // `motor` é o checkout do motor (de onde sai o brain-deploy.json). `canal` e `segurarMs` se omitidos vêm da config do cliente e do deploy.
-export function criarLeitorDoDeploy({ motor, executar = executarDeVerdade, agora = () => Date.now(), canal, segurarMs = SEGURAR_MS } = {}) {
-  const arquivo = join(pastaDeEstado(motor), "brain-deploy.json");
+// `disparar()`: começa o deploy já, sem esperar o minuto do timer; devolve true/false e nunca lança.
+export function criarLeitorDoDeploy({ motor, workspace, executar = executarDeVerdade, agora = () => Date.now(), canal, segurarMs = SEGURAR_MS, disparar } = {}) {
+  const pasta = pastaDeEstado(motor);
+  const arquivo = join(pasta, "brain-deploy.json");
   const lerEstado = () => {
     try {
       return JSON.parse(readFileSync(arquivo, "utf8"));
@@ -50,17 +68,35 @@ export function criarLeitorDoDeploy({ motor, executar = executarDeVerdade, agora
       return null;
     }
   };
-  const canalDeVerdade = () => canal ?? lerCliente(raizDoWorkspace()).canalMotor;
+  const cliente = () => lerCliente(workspace ?? raizDoWorkspace());
+  const canalDeVerdade = () => canal ?? cliente().canalMotor;
+  // --no-block: o deploy pode reiniciar o próprio painel; a resposta não espera por ele.
+  disparar ??= async () => {
+    try {
+      return executar("systemctl", ["--user", "start", "--no-block", `${cliente().prefixoUnits}deploy.service`], { timeout: 5000 }).status === 0;
+    } catch {
+      return false;
+    }
+  };
+  const situacao = async (commit) => {
+    const contem = (sha) => {
+      if (!commit) return null;
+      const r = executar("git", ["merge-base", "--is-ancestor", commit, sha], { cwd: motor });
+      return r.status === 0 ? true : r.status === 1 ? false : null;
+    };
+    let c = canal;
+    try { c = canalDeVerdade(); } catch { c ??= "main"; }
+    return situacaoDoDeploy({ estado: lerEstado(), contem, segurarMs, canal: c, agora: agora(), pular: lerPedidoDePular(pasta) });
+  };
   return {
-    async situacao(commit) {
-      const contem = (sha) => {
-        if (!commit) return null;
-        const r = executar("git", ["merge-base", "--is-ancestor", commit, sha], { cwd: motor });
-        return r.status === 0 ? true : r.status === 1 ? false : null;
-      };
-      let c = canal;
-      try { c = canalDeVerdade(); } catch { c ??= "main"; }
-      return situacaoDoDeploy({ estado: lerEstado(), contem, segurarMs, canal: c, agora: agora() });
+    situacao,
+    // "Publicar agora": só com a espera valendo para o commit. Grava o pedido do sha que segura (o topo da main puxado,
+    // que pode levar outros commits junto) e dispara o deploy. É o único que escreve o arquivo do pedido.
+    async publicarAgora(commit) {
+      const s = await situacao(commit);
+      if (s.fase !== "segurando") return { publicou: false };
+      gravarAtomico(join(pasta, PULAR), JSON.stringify({ sha: s.sha, quando: new Date(agora()).toISOString() }) + "\n");
+      return { publicou: true, sha: s.sha, disparou: await disparar() };
     },
     // `dono/nome` do origin do checkout do motor, ou null.
     async repo() {

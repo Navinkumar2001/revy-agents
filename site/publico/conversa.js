@@ -2117,14 +2117,19 @@ setInterval(() => {
 const MAX_LINHAS = 4, linhasVistas = new Map(), gruposAbertos = new Set();
 function pintarAndamento(c) {
   const numero = c.card.numero, lista = linhasDeAndamento(c.andamento, emCurso.has(conversa) ? null : c.fase), vistas = linhasVistas.get(numero);
+  // "Publicar agora": na linha "Sobe às" mais nova, só enquanto o servidor diz que a espera do deploy vale (esperaAoVivo).
+  const sobe = lista.findLast(l => /sobe às \d{1,2}:\d{2}\.?$/i.test(l.texto));
+  const doPublicar = avisoDoPublicar?.numero === numero ? avisoDoPublicar.texto : null;
   for (const l of lista) {
     const linha = elemento('div', undefined, 'es-andamento'), texto = elemento('span', l.texto, 'es-linha-texto');
     linha.dataset.id = l.id; linha.title = l.hora;
     if (l.noAr) { linha.classList.add('no-ar'); const sinal = elemento('span', '✓', 'es-linha-sinal'); sinal.setAttribute('aria-hidden', 'true'); linha.append(sinal); }
     linha.append(texto);
     if (l.link) { const a = elemento('a', l.link.texto, 'es-linha-link'); a.href = l.link.href; if (/^https?:/.test(l.link.href)) { a.target = '_blank'; a.rel = 'noopener noreferrer'; } linha.append(a); }
+    if (l === sobe && c.esperaAoVivo) linha.append(botaoDePublicar(numero));
     if (vistas && !vistas.has(l.id)) linha.classList.add('nova');
     porNaHora(linha, new Date(l.ms).toISOString());
+    if (l === sobe && doPublicar) { const aviso = elemento('p', doPublicar, 'es-relatorio es-publicar-aviso'); aviso.setAttribute('role', 'status'); linha.after(aviso); }
   }
   linhasVistas.set(numero, new Set(lista.map(l => l.id)));
   const grupos = []; let atual = [];
@@ -2141,6 +2146,21 @@ function pintarAndamento(c) {
     botao.dataset.grupo = chave; pintar();
     g[0].before(botao);
   }
+}
+// Um clique, sem confirmação (o dono já sabe que pula a janela do revert). Trava até a resposta; a repintura de 3 s no meio
+// não o destrava. O 409 ("Não há nada esperando.") e o disparo que falhou viram o aviso logo abaixo da linha.
+let publicandoNo = null, avisoDoPublicar = null;
+function botaoDePublicar(numero) {
+  const b = botaoDeAcao(publicandoNo === numero ? 'Publicando…' : 'Publicar agora', 'es-publicar', async () => {
+    publicandoNo = numero; avisoDoPublicar = null;
+    b.disabled = true; b.textContent = 'Publicando…';
+    try { const r = await pedir('/api/esteira/publicar', { numero }); if (r.aviso) avisoDoPublicar = { numero, texto: r.aviso }; }
+    catch (e) { avisoDoPublicar = { numero, texto: e.message }; }
+    publicandoNo = null;
+    await atualizarCard(true);
+  });
+  b.disabled = publicandoNo === numero;
+  return b;
 }
 function falaDoAgente(texto) {
   const fala = elemento('div', undefined, 'es-fala'), corpo = elemento('div', undefined, 'cv-corpo');

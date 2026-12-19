@@ -515,6 +515,50 @@ test("commit novo durante a espera (um revert) recomeça a contagem e avisa de n
   assert.equal(git(c.raiz, "log", "-1", "--format=%s"), "Revert a");
 });
 
+const lerJson = (c, nome) => JSON.parse(readFileSync(join(c.raiz, ".git", nome), "utf8"));
+const pedirPular = (c, sha) => writeFileSync(join(c.raiz, ".git", "brain-deploy-pular.json"), JSON.stringify({ sha, quando: new Date(T0).toISOString() }));
+
+test("pedido de pular para o sha que segura: sobe antes dos 10 min; as rodadas que seguram não mexem no pedido nem no desde", async (t) => {
+  const { c, o } = separados(t, { segurarMs: 10 * MIN });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 8;\n" }, "Change a");
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + MIN })).puxou, "segurando");
+  const sha = lerJson(c, "brain-deploy.json").segurando.sha;
+  pedirPular(c, "f".repeat(40));
+  const outro = readFileSync(join(c.raiz, ".git", "brain-deploy-pular.json"), "utf8");
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 2 * MIN })).puxou, "segurando", "pedido para outro sha não libera");
+  assert.equal(readFileSync(join(c.raiz, ".git", "brain-deploy-pular.json"), "utf8"), outro, "a rodada que segura não apaga o pedido");
+  assert.equal(lerJson(c, "brain-deploy.json").segurando.desde, new Date(T0 + MIN).toISOString());
+
+  pedirPular(c, sha);
+  const r = await rodarDeploy({ ...o, agora: T0 + 3 * MIN });
+  assert.equal(r.puxou, "puxou");
+  assert.equal(r.status, "ok");
+  assert.equal(git(c.raiz, "rev-parse", "HEAD"), sha);
+});
+
+test("pedido de pular para um sha velho: commit novo na main recomeça a contagem", async (t) => {
+  const { c, o } = separados(t, { segurarMs: 10 * MIN });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 9;\n" }, "Change a");
+  await rodarDeploy({ ...o, agora: T0 + MIN });
+  pedirPular(c, lerJson(c, "brain-deploy.json").segurando.sha);
+  c.empurrar({ "site/servidor/a.mjs": ARVORE["site/servidor/a.mjs"] }, "Revert a");
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 2 * MIN })).puxou, "segurando");
+  const { segurando } = lerJson(c, "brain-deploy.json");
+  assert.equal(segurando.sha, git(c.raiz, "rev-parse", "origin/main"));
+  assert.equal(segurando.desde, new Date(T0 + 2 * MIN).toISOString());
+});
+
+test("arquivo do pedido de pular quebrado: segura normal, sem exceção", async (t) => {
+  const { c, o } = separados(t, { segurarMs: 10 * MIN });
+  await rodarDeploy({ ...o, agora: T0 });
+  c.empurrar({ "site/servidor/a.mjs": "export const a = 10;\n" }, "Change a");
+  writeFileSync(join(c.raiz, ".git", "brain-deploy-pular.json"), "{quebrado");
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + MIN })).puxou, "segurando");
+  assert.equal((await rodarDeploy({ ...o, agora: T0 + 2 * MIN })).puxou, "segurando");
+});
+
 test("mudança no workspace durante a espera sobe na hora e não zera a espera do motor", async (t) => {
   const { c, s, ws, o, alertas } = separados(t, { segurarMs: 10 * MIN });
   await rodarDeploy({ ...o, agora: T0 });
