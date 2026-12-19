@@ -3,7 +3,8 @@
 App de desktop com dois modos, escolhidos na primeira abertura:
 
 - **A, no meu servidor**: abre o painel que roda na VPS. As telas vêm do servidor: deploy do painel não pede app novo.
-- **B, neste computador**: tudo roda dentro do app, sem Docker, Node, Git nem terminal. Ver "Modo B" abaixo.
+- **B, neste computador**: tudo roda dentro do app, sem Docker, Node, Git nem terminal. Ver "Modo B" abaixo. Só no
+  Windows: no Mac o app abre direto a tela do servidor, e um `config.json` com `modo: "local"` (vindo de outro lugar) cai nela.
 
 Nos dois, o app cuida da janela, do ícone perto do relógio, do atalho `Ctrl+Alt+R` e de abrir quando o computador liga.
 
@@ -16,14 +17,17 @@ npm test            # regras de endereço e navegação, e o modo B (banco e pas
 npm run recursos    # recursos/: motor, MinGit, Postgres e npm que vão dentro do instalador (o modo B no `npm start` também usa)
 npm start           # roda sem instalar
 npm run windows     # recursos + dist/Revy-<versão>-instalador.exe
-npm run mac         # dist/*.dmg e *.zip (rodar num Mac)
+npm run mac         # dist/Revy-<versão>-{arm64,x64}-mac.{dmg,zip} e latest-mac.yml (rodar num Mac; o recursos não faz nada lá)
 ```
 
 ## Assinatura
 
 - Windows: sem assinatura. Na primeira vez o Windows mostra "O Windows protegeu o computador": "Mais informações", "Executar assim mesmo".
-- Mac: assinatura ad-hoc (`identity: "-"`), só para teste. Montado no próprio Mac abre direto. Baixado, bloqueia na primeira vez:
-  Ajustes do Sistema, Privacidade e Segurança, "Abrir Mesmo Assim", ou `xattr -dr com.apple.quarantine /Applications/Revy.app`.
+- Mac: assinatura ad-hoc (`identity: "-"`), sem conta de desenvolvedor da Apple. Montado no próprio Mac abre direto.
+  Baixado, bloqueia na primeira vez: no macOS 14 ou anterior, clique direito no app em Aplicativos, "Abrir"; no macOS 15
+  em diante, Ajustes do Sistema, Privacidade e Segurança, "Abrir Mesmo Assim". Último recurso:
+  `xattr -dr com.apple.quarantine /Applications/Revy.app`. As atualizações seguintes não passam por isso (o app baixa sem
+  a marca de quarentena).
 
 ## Como funciona
 
@@ -33,7 +37,7 @@ npm run mac         # dist/*.dmg e *.zip (rodar num Mac)
 - Avisos: o Electron não recebe Web Push. A cada 20 s o app pergunta ao painel (`/api/push/avisos`) o que saiu e mostra no Windows/Mac,
   menos quando a janela está na frente (a página já mostra). Clicar abre a tela do aviso.
 - Testar sem mexer na Revy instalada: `REVY_DADOS=<pasta> npm start`.
-- Atualização automática (`atualizacao.mjs`, electron-updater): ver "Atualizar" abaixo.
+- Atualização automática (`atualizacao.mjs`; no Mac, `atualizacao-mac.mjs`): ver "Atualizar" abaixo.
 
 ## Modo B (tudo neste computador)
 
@@ -67,7 +71,7 @@ npm run mac         # dist/*.dmg e *.zip (rodar num Mac)
   o app já traz. Outra linguagem (Python, Go…) é instalação da pessoa; a tela diz isso.
 - WhatsApp pessoal: o `servico.mjs subir` no app deixa um arquivo em `estado/servicos-pedidos/`; o app confere a cada 2 s e
   sobe o serviço, que só volta se cair com erro. Só roda com o app aberto (o computador desligado desconecta).
-- Fora por enquanto: backup, Mac e assinatura.
+- Fora por enquanto: backup, Mac (o modo B) e assinatura.
 - Testar sem mexer na Revy instalada nem no seu `~`: `REVY_DADOS=<pasta> REVY_CASA=<pasta> npm start`.
 
 ## Atualizar
@@ -77,16 +81,25 @@ npm run mac         # dist/*.dmg e *.zip (rodar num Mac)
 - O app instalado confere 30 s depois de abrir e a cada 4 h, baixa em segundo plano e pergunta "Reiniciar para atualizar"
   (também no menu do ícone). Reiniciar desliga serviços e banco antes de o instalador rodar; quem escolhe "Depois" atualiza
   ao sair.
-- Publicar uma versão: subir `version` no `package.json`, montar e mandar o `.exe`, o `.blockmap` e o `latest.yml` para uma
-  release nova (o electron-builder usa o `GH_TOKEN` de quem publica, com escrita no `revy-releases`):
+- Mac: o electron-updater no Mac (Squirrel.Mac) só aceita app assinado com Developer ID, então o Mac tem o atualizador
+  dele (`atualizacao-mac.mjs`), com o mesmo ritmo e a mesma pílula. Ele lê o `latest-mac.yml` do release mais recente,
+  baixa o `.zip` da arquitetura do Mac (arm64 ou x64), confere o sha512 do yml antes de abrir, abre com `ditto` em
+  `atualizacao/` na pasta de dados e confere o `Revy.app` (bundle id `com.revy.desktop`, versão maior, `codesign --verify`).
+  No "Reiniciar", o app atual vira `Revy.app.old`, o novo entra no lugar e o `.old` sai; se falhar no meio, o `.old`
+  volta. Só segue endereços de `github.com/gacherubini/revy-releases`. Rodando do dmg, da quarentena do macOS ou sem
+  permissão na pasta do app, não baixa: a pílula vira "Nova versão · Baixar" e abre a página do release.
+- Publicar uma versão (Windows e Mac juntos): subir `version` no `package.json`, fazer merge e empurrar a tag
+  `desktop-v<versão>` (ou rodar o workflow `desktop-release` à mão). O `.github/workflows/desktop-release.yml` monta o
+  NSIS no Windows e os dmg/zip no Mac, cria o release `v<versão>` em `revy-releases` como rascunho com tudo (o `.exe`,
+  o `latest.yml`, os dmg, os zip, o `latest-mac.yml` e os `.blockmap`) e só então publica. Usa o segredo
+  `RELEASES_TOKEN` (fine-grained PAT com Contents read/write só no `revy-releases`).
 
   ```sh
-  cd desktop
-  export GH_TOKEN=$(gh auth token)
-  npm run recursos && npx electron-builder --win --publish always
+  git tag desktop-v0.3.6 && git push origin desktop-v0.3.6
   ```
 
-  Ou, com o `dist/` já montado: `gh release create v<versão> --repo gacherubini/revy-releases dist/Revy-<versão>-instalador.exe dist/Revy-<versão>-instalador.exe.blockmap dist/latest.yml --title "Revy <versão>"`.
+  À mão, só o Windows, de um PC: `export GH_TOKEN=$(gh auth token); npm run recursos && npx electron-builder --win --publish always`.
+  Não faça isso numa versão que vai ter Mac: o release sairia sem o `latest-mac.yml`.
 - Testar sem publicar: servir `latest.yml` e o instalador numa pasta local (`npx http-server dist -p 8089`) e abrir o
   `dist/win-unpacked/Revy.exe` com `REVY_ATUALIZACAO_URL=http://127.0.0.1:8089/`. Não clicar em reiniciar no PC que já
   tem a Revy instalada: o instalador grava por cima dela.

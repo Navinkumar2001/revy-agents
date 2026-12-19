@@ -1,5 +1,7 @@
 // A pílula do pé da barra (trilho.html), como a do app do Claude. Duas novidades, uma de cada vez:
 // - "Atualização pronta · Reiniciar": o app de desktop baixou a versão nova (window.revyApp, do preload.cjs do app).
+//   No Mac, quando o app não pode se trocar sozinho (rodando do dmg, sem permissão na pasta), "Nova versão · Baixar":
+//   o app abre a página do release.
 // - "Nova versão · Recarregar": o servidor subiu outra versão do painel e esta página ficou velha. A página sai
 //   com a versão dela (data-versao, posta pelo servidor) e compara com /api/versao-painel ao abrir, ao voltar à aba e a
 //   cada poucos minutos. Com o campo do chat preenchido ela espera: recarregar perderia o que a pessoa escreve.
@@ -10,9 +12,10 @@ const ESPERA_DIGITANDO_MS = 2000;
 // apagá-la mostraria a velha de novo.
 const CACHE_DE_PAGINAS = 'painel-v1-paginas';
 
-// O que a pílula mostra agora, ou null. `app`: a versão pronta do app (ou null); `base`: a versão com que a página saiu;
-// `atual`: a do servidor na última conferência; `digitando`: o campo do chat tem texto.
-export function oQueMostrar({ app = null, base = '', atual = '', digitando = false } = {}) {
+// O que a pílula mostra agora, ou null. `app`: a versão pronta do app (ou null); `appAcao`: "reiniciar" ou "baixar";
+// `base`: a versão com que a página saiu; `atual`: a do servidor na última conferência; `digitando`: o campo do chat tem texto.
+export function oQueMostrar({ app = null, appAcao = 'reiniciar', base = '', atual = '', digitando = false } = {}) {
+  if (app && appAcao === 'baixar') return { tipo: 'app', texto: 'Nova versão', botao: 'Baixar', dica: `Saiu a versão ${app} da Revy. Baixar a versão nova` };
   if (app) return { tipo: 'app', texto: 'Atualização pronta', botao: 'Reiniciar', dica: `A versão ${app} da Revy está pronta. Reiniciar para atualizar` };
   if (base && atual && base !== atual && !digitando) return { tipo: 'painel', texto: 'Nova versão', botao: 'Recarregar', dica: 'Saiu uma versão nova do painel. Recarregar a página' };
   return null;
@@ -23,7 +26,7 @@ export function ligarPilula(win = globalThis.window) {
   const doc = win?.document, caixa = doc?.getElementById('sb-atualizar');
   if (!caixa) return;
   const texto = caixa.querySelector('.sb-atualizar-texto'), botao = caixa.querySelector('.sb-atualizar-botao'), rotulo = botao.querySelector('span');
-  const estado = { app: null, base: caixa.dataset.versao || '', atual: '' };
+  const estado = { app: null, appAcao: 'reiniciar', base: caixa.dataset.versao || '', atual: '' };
   let espera = null;
   const digitando = () => Boolean(doc.getElementById('pedido')?.value.trim());
 
@@ -49,13 +52,13 @@ export function ligarPilula(win = globalThis.window) {
   botao.addEventListener('click', async () => {
     if (caixa.dataset.tipo !== 'app') return recarregar();
     botao.disabled = true;
-    // O app desliga os serviços e o banco antes de instalar; se recusar, o botão volta.
+    // O app desliga os serviços e o banco antes de instalar; se recusar (ou só abriu a página para baixar), o botão volta.
     const ok = await Promise.resolve(win.revyApp?.atualizacao?.reiniciar?.()).catch(() => false);
     if (!ok) botao.disabled = false;
   });
 
   const app = win.revyApp?.atualizacao;
-  if (typeof app?.aoPronto === 'function') app.aoPronto((versao) => { estado.app = String(versao || 'nova'); pintar(); });
+  if (typeof app?.aoPronto === 'function') app.aoPronto((versao, acao) => { estado.app = String(versao || 'nova'); estado.appAcao = acao === 'baixar' ? 'baixar' : 'reiniciar'; pintar(); });
 
   let conferindo = false;
   async function conferir() {

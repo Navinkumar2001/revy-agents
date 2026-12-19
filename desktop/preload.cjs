@@ -33,18 +33,20 @@ if (location.protocol === "file:") {
 if (location.protocol !== "file:") {
   // A pílula "Atualização pronta · Reiniciar" do painel (site/publico/pilula-atualizacao.mjs). O processo principal
   // confere quem pede: só a janela principal, com o painel na origem que o app abriu; aqui a página só recebe a versão.
-  let pronta = null;
+  // `acao`: "reiniciar" (baixada) ou "baixar" (no Mac, quando o app não pode se trocar: a pílula vira "Nova versão · Baixar").
+  let pronta = null, acao = "reiniciar";
   const ouvintes = [];
-  const chegou = (versao) => {
+  const chegou = (versao, qual) => {
     if (!versao || pronta === String(versao)) return;
     pronta = String(versao);
-    for (const fn of ouvintes) { try { fn(pronta); } catch { /* erro da página não para os outros */ } }
+    acao = qual === "baixar" ? "baixar" : "reiniciar";
+    for (const fn of ouvintes) { try { fn(pronta, acao); } catch { /* erro da página não para os outros */ } }
   };
-  ipcRenderer.on("revy:atualizacao-pronta", (_e, versao) => chegou(versao));
-  ipcRenderer.invoke("revy:atualizacao-estado").then(chegou, () => {});
+  ipcRenderer.on("revy:atualizacao-pronta", (_e, versao, qual) => chegou(versao, qual));
+  ipcRenderer.invoke("revy:atualizacao-estado").then((r) => (r ? chegou(r.versao, r.acao) : null), () => {});
   contextBridge.exposeInMainWorld("revyApp", {
     atualizacao: {
-      aoPronto: (fn) => { if (typeof fn !== "function") return; ouvintes.push(fn); if (pronta) fn(pronta); },
+      aoPronto: (fn) => { if (typeof fn !== "function") return; ouvintes.push(fn); if (pronta) fn(pronta, acao); },
       reiniciar: () => ipcRenderer.invoke("revy:atualizacao-reiniciar"),
     },
   });

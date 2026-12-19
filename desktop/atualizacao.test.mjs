@@ -47,6 +47,7 @@ test("confere 30 s depois de abrir e a cada 4 h; baixada, avisa uma vez e para d
   a.emit("update-downloaded", { version: "0.3.1" });
   assert.deepEqual(prontos, ["0.3.1"]);
   assert.equal(at.pronta, "0.3.1");
+  assert.equal(at.acao, "reiniciar", "o electron-updater não tem acao: sempre reiniciar");
   await r.avancar(A_CADA_MS); assert.equal(a.conferidas, 2);
   at.instalar();
   assert.deepEqual(a.instalou, [true, true]);
@@ -61,4 +62,9 @@ test("erro ao conferir não derruba: vai para o log e a próxima segue", async (
   await r.avancar(PRIMEIRA_EM_MS + A_CADA_MS);
   assert.equal(a.conferidas, 2);
   assert.ok(linhas.some((l) => /sem rede/.test(l)));
+});
+
+test("acao vem do atualizador (o do Mac diz baixar quando não pode trocar o app)", () => {
+  const a = Object.assign(falso(), { acao: "baixar" });
+  assert.equal(criarAtualizacao({ atualizador: a, env: {} }).acao, "baixar");
 });

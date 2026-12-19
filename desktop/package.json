@@ -8,7 +8,7 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test logica.test.mjs atualizacao.test.mjs local/logica-local.test.mjs local/supervisor.test.mjs local/sessao.test.mjs local/modo-local.test.mjs local/banco.test.mjs local/tarefa.test.mjs local/desenvolvedor.test.mjs",
+    "test": "node --test logica.test.mjs atualizacao.test.mjs atualizacao-mac.test.mjs local/logica-local.test.mjs local/supervisor.test.mjs local/sessao.test.mjs local/modo-local.test.mjs local/banco.test.mjs local/tarefa.test.mjs local/desenvolvedor.test.mjs",
     "recursos": "node recursos.mjs",
     "windows": "node recursos.mjs && electron-builder --win",
     "mac": "electron-builder --mac"
@@ -31,6 +31,7 @@
       "preload.cjs",
       "icone.png",
       "atualizacao.mjs",
+      "atualizacao-mac.mjs",
       "paginas/**",
       "local/**",
       "!local/**/*.test.mjs",
@@ -47,9 +48,22 @@
     },
     "mac": {
       "target": [
-        "dmg",
-        "zip"
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
       ],
+      "artifactName": "Revy-${version}-${arch}-mac.${ext}",
       "icon": "icone.png",
       "category": "public.app-category.productivity",
       "identity": "-"
@@ -69,6 +83,7 @@
     "claudeCode": "2.1.353"
   },
   "dependencies": {
-    "electron-updater": "6.8.12"
+    "electron-updater": "6.8.12",
+    "js-yaml": "4.3.3"
   }
 }

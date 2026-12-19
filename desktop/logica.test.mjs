@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal } from "./logica.mjs";
 
 test("endereço digitado vira a origem do painel, só https fora do computador", () => {
   assert.equal(normalizarEndereco("painel.exemplo.com.br"), "https://painel.exemplo.com.br");
@@ -99,4 +99,17 @@ test("atualização pelo IPC: só a janela principal, no quadro principal, na or
   assert.equal(podeFalarDaAtualizacao({ ...base, principal: false }), false, "iframe");
   assert.equal(podeFalarDaAtualizacao({ ...base, url: "https://accounts.google.com/signin" }), false, "login de fora");
   assert.equal(podeFalarDaAtualizacao({ ...base, origem: null }), false, "sem painel configurado");
+});
+
+test("primeira tela: no Windows, a escolha do modo; no Mac, só o servidor, e o local de outro computador cai nele", () => {
+  assert.equal(temModoLocal("win32"), true);
+  assert.equal(temModoLocal("darwin"), false);
+  assert.deepEqual(primeiraTela({}, "win32"), { tela: "modo" });
+  assert.deepEqual(primeiraTela({ modo: "remoto" }, "win32"), { tela: "primeira" });
+  assert.deepEqual(primeiraTela({ modo: "local", endereco: "http://127.0.0.1:8787" }, "win32"), { local: true });
+  assert.deepEqual(primeiraTela({ endereco: "https://painel.exemplo.com" }, "win32"), { painel: "https://painel.exemplo.com" });
+  assert.deepEqual(primeiraTela({}, "darwin"), { tela: "primeira" });
+  assert.deepEqual(primeiraTela({ modo: null }, "darwin"), { tela: "primeira" });
+  assert.deepEqual(primeiraTela({ modo: "local", endereco: "http://127.0.0.1:8787" }, "darwin"), { tela: "primeira", limpar: true });
+  assert.deepEqual(primeiraTela({ modo: "remoto", endereco: "https://painel.exemplo.com" }, "darwin"), { painel: "https://painel.exemplo.com" });
 });
