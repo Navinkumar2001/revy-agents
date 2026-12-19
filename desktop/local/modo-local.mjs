@@ -280,6 +280,7 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
       loginGithub = entrarNoGithub({ gh: ghDaPasta(pastas.gh), env: ambiente(), aoCodigo });
       try { return await loginGithub.fim; } finally { loginGithub = null; }
     },
+    cancelarGithub() { loginGithub?.cancelar(); },
     async baixarNavegador(aoLinha) {
       if (!node) prepararNode();
       mkdirSync(pastas.navegadores, { recursive: true });
