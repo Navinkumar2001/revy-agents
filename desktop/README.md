@@ -33,7 +33,7 @@ npm run mac         # dist/*.dmg e *.zip (rodar num Mac)
 - Avisos: o Electron não recebe Web Push. A cada 20 s o app pergunta ao painel (`/api/push/avisos`) o que saiu e mostra no Windows/Mac,
   menos quando a janela está na frente (a página já mostra). Clicar abre a tela do aviso.
 - Testar sem mexer na Revy instalada: `REVY_DADOS=<pasta> npm start`.
-- Sem atualização automática por enquanto: o repositório é privado. Versão nova do app = instalar o `.exe` novo por cima.
+- Atualização automática (`atualizacao.mjs`, electron-updater): ver "Atualizar" abaixo.
 
 ## Modo B (tudo neste computador)
 
@@ -56,5 +56,37 @@ npm run mac         # dist/*.dmg e *.zip (rodar num Mac)
 - Serviços: painel e gateway sempre de pé (voltam se caem); timer a cada minuto, timer lento a cada 15 e vigia a cada 5,
   uma rodada por vez. Cada um roda pela mesma linha da tarefa agendada (`servico.mjs rodar <nome> --raiz <workspace>`), e
   com `BRAIN_SUPERVISOR=desktop` o `servico.mjs reiniciar` só mata: quem sobe de novo é o app. Portas conferidas a cada abertura.
-- Fora por enquanto: WhatsApp pessoal, atualização automática, backup, Mac e assinatura.
+- Acesso completo: escolhido na primeira abertura (padrão desligado) e trocado depois no menu do ícone, com o aviso "o agente
+  pode ler, mudar e rodar qualquer coisa neste computador". Grava `terminal` no `config/cliente.json` do workspace; o
+  `claudeSemTerminal: true` deixa o Claude Code no Chat nos dois casos. Desligado: Claude sem Bash, arquivos só na worktree
+  da conversa, web e conexões; o Desenvolvedor aparece mas explica que precisa do Acesso completo. Ligado: shell do dono como
+  na VPS e o Desenvolvedor roda.
+- Preparar o Desenvolvedor (menu do ícone, e sozinho ao ligar o Acesso completo): entra no GitHub da pessoa pelo código de
+  aparelho (o app baixa o `gh` oficial com sha256 conferido para `gh/` e guarda o login em `gh-config/`, e liga o git a ele
+  com `gh auth setup-git`), baixa o Chromium do QA para `navegadores/` (Playwright do motor) e mostra o Node, npm e git que
+  o app já traz. Outra linguagem (Python, Go…) é instalação da pessoa; a tela diz isso.
+- WhatsApp pessoal: o `servico.mjs subir` no app deixa um arquivo em `estado/servicos-pedidos/`; o app confere a cada 2 s e
+  sobe o serviço, que só volta se cair com erro. Só roda com o app aberto (o computador desligado desconecta).
+- Fora por enquanto: backup, Mac e assinatura.
 - Testar sem mexer na Revy instalada nem no seu `~`: `REVY_DADOS=<pasta> REVY_CASA=<pasta> npm start`.
+
+## Atualizar
+
+- De onde: GitHub Releases do repositório público `gacherubini/revy-releases` (só instaladores, nenhum código), em
+  `build.publish` do `package.json`, o único lugar. O app não leva token (repositório público).
+- O app instalado confere 30 s depois de abrir e a cada 4 h, baixa em segundo plano e pergunta "Reiniciar para atualizar"
+  (também no menu do ícone). Reiniciar desliga serviços e banco antes de o instalador rodar; quem escolhe "Depois" atualiza
+  ao sair.
+- Publicar uma versão: subir `version` no `package.json`, montar e mandar o `.exe`, o `.blockmap` e o `latest.yml` para uma
+  release nova (o electron-builder usa o `GH_TOKEN` de quem publica, com escrita no `revy-releases`):
+
+  ```sh
+  cd desktop
+  export GH_TOKEN=$(gh auth token)
+  npm run recursos && npx electron-builder --win --publish always
+  ```
+
+  Ou, com o `dist/` já montado: `gh release create v<versão> --repo gacherubini/revy-releases dist/Revy-<versão>-instalador.exe dist/Revy-<versão>-instalador.exe.blockmap dist/latest.yml --title "Revy <versão>"`.
+- Testar sem publicar: servir `latest.yml` e o instalador numa pasta local (`npx http-server dist -p 8089`) e abrir o
+  `dist/win-unpacked/Revy.exe` com `REVY_ATUALIZACAO_URL=http://127.0.0.1:8089/`. Não clicar em reiniciar no PC que já
+  tem a Revy instalada: o instalador grava por cima dela.
