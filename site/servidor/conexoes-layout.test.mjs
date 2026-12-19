@@ -193,8 +193,9 @@ test('sem Composio: só o cartão "Ligue a Composio"; lista e catálogo escondid
     const cartao = p.locator('.passo-composio');
     await cartao.waitFor();
     assert.equal(await cartao.locator('h2').textContent(), 'Ligue a Composio');
-    assert.equal(await cartao.locator('ol li').count(), 3);
-    assert.equal(await cartao.locator('input[type=url]').count(), 1);
+    assert.equal(await cartao.locator('ol li').count(), 4);
+    assert.match(await cartao.locator('ol').innerText(), /Settings[\s\S]*Sessions & API Key[\s\S]*Copy[\s\S]*ck_/);
+    assert.equal(await cartao.locator('input[type=url]').count(), 0, 'o endereço do MCP é fixo');
     assert.equal(await cartao.locator('input[type=password][autocomplete=off]').count(), 1);
     assert.equal(await cartao.locator('button[type=submit]').textContent(), 'Conferir e ligar');
     assert.equal(await p.locator('#tela').isVisible(), false, 'lista e catálogo escondidos');
@@ -224,12 +225,11 @@ test('sem Composio: erro do servidor aparece em role=status e a chave segue no c
     await p.route('**/api/estado', async r => { const res = await r.fetch(); const j = await res.json(); if (ligada) j.composioLigada = true; await r.fulfill({ response: res, json: j }); });
     await p.reload();
     const cartao = p.locator('.passo-composio');
-    await cartao.locator('input[type=url]').fill('https://mcp.composio.dev/abc');
     await cartao.locator('input[type=password]').fill('ck_segredo');
     await cartao.locator('button[type=submit]').click();
     const msg = cartao.locator('[role=status]');
     await p.waitForFunction(() => /recusou/.test(document.querySelector('.passo-composio [role=status]')?.textContent || ''));
-    assert.deepEqual(corpo, { url: 'https://mcp.composio.dev/abc', chave: 'ck_segredo' });
+    assert.deepEqual(corpo, { url: 'https://connect.composio.dev/mcp', chave: 'ck_segredo' });
     assert.equal(await cartao.locator('input[type=password]').inputValue(), 'ck_segredo');
     await foto(p, `composio-passo-erro-${largura}`);
     ligada = true;

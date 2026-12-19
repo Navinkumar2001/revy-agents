@@ -1,8 +1,11 @@
 // Primeiro passo da tela Conexões: sem a Composio ligada nada mais funciona, então a página mostra só este cartão.
-// A pessoa cola o endereço e a chave que a Composio mostra no painel dela; o servidor confere antes de guardar.
+// O endereço do MCP é sempre o mesmo (ENDERECO_COMPOSIO); a pessoa só cola a chave da conta dela (ck_…), e o servidor
+// confere antes de guardar.
 //
 //   criarPassoComposio({ api, aoLigar })   api(rota, corpo) -> json ou lança Error com a frase pronta para a pessoa
 //   aoLigar({ aviso })                     chamado quando ligou; `aviso` vem se o servidor ligou mas pede atenção
+export const ENDERECO_COMPOSIO = 'https://connect.composio.dev/mcp';
+
 function el(tag, classe, texto) { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; }
 
 function campo(rotulo, tipo, dica) {
@@ -20,30 +23,34 @@ export function criarPassoComposio({ api, aoLigar = () => {} }) {
   const passos = el('ol', 'passo-lista');
   const um = el('li'), t1 = el('span'); um.append(t1); t1.append('Crie sua conta em ');
   const site = el('a', null, 'composio.dev'); site.href = 'https://composio.dev'; site.target = '_blank'; site.rel = 'noopener noreferrer'; t1.append(site, '.');
-  const passo = (t) => { const li = el('li'); li.append(el('span', null, t)); return li; };
-passos.append(um, passo('No painel dela, copie o endereço do MCP e a chave.'), passo('Cole os dois aqui.'));
+  const passo = (...partes) => { const li = el('li'), s = el('span'); s.append(...partes); li.append(s); return li; };
+  const negrito = (t) => el('strong', null, t);
+  passos.append(um,
+    passo('No painel da Composio, abra ', negrito('Settings'), ' e depois ', negrito('Sessions & API Key'), '.'),
+    passo('Em ', negrito('API Key'), ', clique em ', negrito('Copy'), '. A chave começa com ', el('code', null, 'ck_'), '.'),
+    passo('Cole a chave aqui embaixo.'));
 
   const form = el('form', 'passo-form'); form.noValidate = false;
-  const url = campo('Endereço', 'url', 'https://…'), chave = campo('Chave', 'password', 'Cole a chave');
+  const chave = campo('Chave da Composio', 'password', 'ck_…');
   const botao = el('button', 'primary-button passo-ligar', 'Conferir e ligar'); botao.type = 'submit';
   const msg = el('p', 'passo-msg'); msg.setAttribute('role', 'status');
-  form.append(url.label, chave.label, botao, msg);
+  form.append(chave.label, botao, msg);
   raiz.append(titulo, intro, passos, form);
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (botao.disabled) return;
-    botao.disabled = url.input.disabled = chave.input.disabled = true; botao.textContent = 'Conferindo…';
+    botao.disabled = chave.input.disabled = true; botao.textContent = 'Conferindo…';
     msg.textContent = ''; msg.classList.remove('erro');
     try {
-      const r = await api('/api/composio/ligar', { url: url.input.value.trim(), chave: chave.input.value.trim() });
-      chave.input.value = ''; url.input.value = '';
+      const r = await api('/api/composio/ligar', { url: ENDERECO_COMPOSIO, chave: chave.input.value.trim() });
+      chave.input.value = '';
       aoLigar({ aviso: r?.aviso });
       return;
     } catch (err) {
       msg.textContent = err.message || 'Não consegui ligar agora. Tente de novo.'; msg.classList.add('erro');
     }
-    botao.disabled = url.input.disabled = chave.input.disabled = false; botao.textContent = 'Conferir e ligar';
+    botao.disabled = chave.input.disabled = false; botao.textContent = 'Conferir e ligar';
   });
   return raiz;
 }
