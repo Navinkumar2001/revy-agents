@@ -2,21 +2,24 @@
 // A: uma janela para o painel que roda no servidor (VPS). As telas vêm do servidor.
 // B: tudo neste computador. O app cria o workspace, sobe o Postgres embutido e os serviços do motor como filhos e
 //    abre o painel local. Fechar a janela esconde; Sair desliga os serviços e, por último, o banco (local/modo-local.mjs).
+//    Só no Windows: no Mac o app abre direto a escolha do servidor (logica.mjs, temModoLocal).
 import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor, nativeTheme, dialog } from "electron";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal } from "./logica.mjs";
 import { conferirPrimeiraAbertura, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/logica-local.mjs";
 import { criarModoLocal, limparSobrasDoLocal } from "./local/modo-local.mjs";
 import { cookiesDoLogin, provedorDeChave } from "./local/sessao.mjs";
 import { criarAtualizacao, fonteDaAtualizacao } from "./atualizacao.mjs";
+import { criarAtualizadorMac, ioDoMac, PAGINA_DO_RELEASE } from "./atualizacao-mac.mjs";
 import atualizador from "electron-updater";
 
 const aqui = dirname(fileURLToPath(import.meta.url));
 const ATALHO = "CommandOrControl+Alt+R";
 const ESCONDIDO = process.argv.includes("--escondido");
 const AVISOS_A_CADA_MS = 20_000;
+const MAC = process.platform === "darwin";
 
 let janela = null;
 let bandeja = null;
@@ -73,34 +76,62 @@ function iniciar() {
 // --- atualização automática (atualizacao.mjs): baixa sozinha e avisa sem interromper ---
 // Pronta: a pílula "Atualização pronta · Reiniciar" no pé da barra do painel (site/publico/pilula-atualizacao.mjs, pelo
 // preload), o item da bandeja e um aviso do sistema. Nada de diálogo: quem estiver escrevendo não perde o fio.
+// No Mac, o atualizador próprio (atualizacao-mac.mjs), só no app empacotado e sem REVY_ATUALIZACAO_URL: ele só lê do
+// revy-releases.
 function ligarAtualizacao() {
-  if (!app.isPackaged && !fonteDaAtualizacao()) return;
+  if (MAC ? !app.isPackaged : !app.isPackaged && !fonteDaAtualizacao()) return;
   atualizacao = criarAtualizacao({
-    atualizador: atualizador.autoUpdater,
+    atualizador: MAC ? atualizadorDoMac() : atualizador.autoUpdater,
+    env: MAC ? {} : process.env,
     log: registrar,
     aoPronto: (versao) => {
       montarMenu();
       avisarAtualizacao();
       if (!Notification.isSupported()) return;
-      const n = new Notification({ title: "Revy", body: `A versão ${versao} está pronta. Reinicie pelo botão no pé da barra.`, icon: icone() });
+      const corpo = atualizacao.acao === "baixar"
+        ? `Saiu a versão ${versao}. Baixe pelo botão no pé da barra.`
+        : `A versão ${versao} está pronta. Reinicie pelo botão no pé da barra.`;
+      const n = new Notification({ title: "Revy", body: corpo, icon: icone() });
       n.on("click", () => mostrar());
       n.show();
     },
   });
   atualizacao.ligar();
 }
+function atualizadorDoMac() {
+  return criarAtualizadorMac({
+    versao: app.getVersion(),
+    exe: app.getPath("exe"),
+    arch: process.arch === "arm64" || app.runningUnderARM64Translation ? "arm64" : "x64",
+    pasta: join(app.getPath("userData"), "atualizacao"),
+    io: ioDoMac({ reiniciar: () => { app.relaunch(); app.exit(0); } }),
+    log: registrar,
+  });
+}
 // Manda a versão pronta para a página, só se ela é o painel (não o login do Google nem a tela de erro). A página que
 // abrir depois pergunta sozinha (revy:atualizacao-estado).
 function avisarAtualizacao() {
   const conteudo = janela?.webContents;
   if (!conteudo || conteudo.isDestroyed() || !atualizacao?.pronta) return;
-  if (naOrigemDoPainel(conteudo.getURL(), lerConfig().endereco)) conteudo.send("revy:atualizacao-pronta", atualizacao.pronta);
+  if (naOrigemDoPainel(conteudo.getURL(), lerConfig().endereco)) conteudo.send("revy:atualizacao-pronta", atualizacao.pronta, atualizacao.acao);
 }
-async function reiniciarParaAtualizar() {
+// "Baixar" (Mac sem permissão de trocar o app) abre a página do release e devolve false: nada reiniciou.
+function reiniciarParaAtualizar() {
+  if (atualizacao.acao === "baixar") { shell.openExternal(PAGINA_DO_RELEASE); return false; }
+  instalarAtualizacao();
+  return true;
+}
+async function instalarAtualizacao() {
   saindo = true;
   guardarMedidas();
   await desligarTudo(); // serviços e banco antes de o instalador trocar os arquivos
-  atualizacao.instalar();
+  try {
+    await atualizacao.instalar();
+  } catch (e) { // só no Mac: a troca do Revy.app falhou e ele voltou ao que era
+    saindo = false;
+    registrar(`atualização: ${e.message}`);
+    dialog.showErrorBox("Atualização", `Não deu para trocar a versão da Revy: ${e.message}\n\nEla segue na versão atual. A versão nova está em ${PAGINA_DO_RELEASE}`);
+  }
 }
 
 // --- avisos: o Electron não recebe Web Push, então o app pergunta ao painel o que saiu ---
@@ -210,11 +241,12 @@ function abrirPagina(nome) {
 }
 
 function abrirPainelOuPrimeiraTela() {
-  const { endereco, modo } = lerConfig();
-  if (modo === "local") return ligarLocal();
+  const passo = primeiraTela(lerConfig(), process.platform);
+  if (passo.local) return ligarLocal();
+  if (passo.limpar) { gravarConfig({ modo: "remoto", endereco: null }); montarMenu(); }
   limparSobras();
-  if (endereco) janela.loadURL(enderecoInicial(endereco));
-  else abrirPagina(modo === "remoto" ? "primeira" : "modo");
+  if (passo.painel) janela.loadURL(enderecoInicial(passo.painel));
+  else abrirPagina(passo.tela);
 }
 
 // ---- modo B ----
@@ -308,13 +340,17 @@ ipcMain.handle("revy:salvar-endereco", (_e, texto) => {
 ipcMain.handle("revy:tentar-de-novo", () => abrirPainelOuPrimeiraTela());
 ipcMain.handle("revy:escolher-modo", (_e, modo) => {
   if (modo === "remoto") { gravarConfig({ modo: "remoto" }); limparSobras(); abrirPagina("primeira"); }
-  if (modo === "local") {
+  if (modo === "local" && temModoLocal(process.platform)) {
     // Já foi local antes (veio do "Trocar de modo…"): religa o workspace e o banco de antes, sem preparar de novo.
     if (voltaAoLocal(lerConfig(), existsSync) === "religar") { gravarConfig({ modo: "local" }); montarMenu(); ligarLocal(); }
     else abrirPagina("local");
   }
 });
-ipcMain.handle("revy:voltar", () => { gravarConfig({ modo: null }); abrirPagina("modo"); });
+ipcMain.handle("revy:voltar", () => {
+  if (!temModoLocal(process.platform)) return abrirPagina("primeira"); // no Mac não há o que escolher
+  gravarConfig({ modo: null });
+  abrirPagina("modo");
+});
 ipcMain.handle("revy:pasta-padrao", () => pastaPadrao(app.getPath("documents")));
 ipcMain.handle("revy:escolher-pasta", async () => {
   const r = await dialog.showOpenDialog(janela, { title: "Pasta da Revy", properties: ["openDirectory", "createDirectory"] });
@@ -388,11 +424,10 @@ ipcMain.handle("revy:endereco", () => lerConfig().endereco ?? "");
 const daAtualizacao = (e) => podeFalarDaAtualizacao({
   remetente: e.sender, janela: janela?.webContents, principal: e.senderFrame === e.sender.mainFrame, url: e.senderFrame?.url, origem: lerConfig().endereco,
 });
-ipcMain.handle("revy:atualizacao-estado", (e) => (daAtualizacao(e) ? atualizacao?.pronta ?? null : null));
+ipcMain.handle("revy:atualizacao-estado", (e) => (daAtualizacao(e) && atualizacao?.pronta ? { versao: atualizacao.pronta, acao: atualizacao.acao } : null));
 ipcMain.handle("revy:atualizacao-reiniciar", (e) => {
   if (!daAtualizacao(e) || !atualizacao?.pronta) return false;
-  reiniciarParaAtualizar();
-  return true;
+  return reiniciarParaAtualizar();
 });
 // Barra de título no tema do painel (claro é o padrão dele; escuro só por escolha).
 ipcMain.on("revy:tema", (e, tema) => {
@@ -445,7 +480,7 @@ function montarMenu() {
   bandeja.setContextMenu(Menu.buildFromTemplate([
     { label: "Abrir a Revy", accelerator: ATALHO, click: mostrar },
     { label: "Recarregar", click: () => { mostrar(); janela.webContents.reloadIgnoringCache(); } },
-    ...(lerConfig().modo === "local"
+    ...(lerConfig().modo === "local" && temModoLocal(process.platform)
       ? [
           { label: "Conectar contas…", click: () => { mostrar(); abrirPagina("conectar"); } },
           { label: "Abrir no navegador", click: () => abrirNoNavegador() },
@@ -466,7 +501,9 @@ function montarMenu() {
       },
     },
     { type: "separator" },
-    ...(atualizacao?.pronta ? [{ label: `Reiniciar para atualizar (${atualizacao.pronta})`, click: () => reiniciarParaAtualizar() }] : []),
+    ...(atualizacao?.pronta
+      ? [{ label: atualizacao.acao === "baixar" ? `Baixar a versão ${atualizacao.pronta}…` : `Reiniciar para atualizar (${atualizacao.pronta})`, click: () => reiniciarParaAtualizar() }]
+      : []),
     { label: "Sair", click: () => { saindo = true; app.quit(); } },
   ]));
 }

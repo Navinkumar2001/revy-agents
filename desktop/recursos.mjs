@@ -4,7 +4,7 @@
 //   mingit/    o Git para Windows mínimo, com uma cópia do sh.exe (bash 5) chamada bash.exe
 //   postgres/  os binários do embedded-postgres, sem as DLLs do pgAdmin
 //   npm/       o npm que baixa o OpenClaw e o Claude Code na primeira abertura (o Electron não traz npm)
-// Rodar de novo refaz o motor e o resto só se falta. Uso: npm run recursos
+// Rodar de novo refaz o motor e o resto só se falta. Uso: npm run recursos (só no Windows; no Mac não faz nada)
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
@@ -76,6 +76,11 @@ function npm() {
   cpSync(join(DESKTOP, "node_modules", "npm"), pasta, { recursive: true });
 }
 
+// O modo local só existe no Windows (MinGit e Postgres windows-x64). No Mac o app é só a janela do servidor: nada a montar.
+if (process.platform !== "win32") {
+  passo("fora do Windows não há modo local: nada a preparar");
+  process.exit(0);
+}
 mkdirSync(SAIDA, { recursive: true });
 await mingit();
 postgres();

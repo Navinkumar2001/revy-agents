@@ -45,7 +45,11 @@ export function criarAtualizacao({ atualizador, env = process.env, log = () => {
     desligar() { ligada = false; relogio.clearTimeout(relogioDaProxima); },
     conferir,
     get pronta() { return pronta; },
-    // Só depois de desligar serviços e banco: o instalador fecha o app e troca os arquivos.
-    instalar() { atualizador.quitAndInstall(true, true); },
+    // "reiniciar" (baixada, pronta para instalar) ou "baixar" (o atualizador do Mac não pode trocar o app onde ele está:
+    // a pessoa baixa pela página do release).
+    get acao() { return atualizador.acao ?? "reiniciar"; },
+    // Só depois de desligar serviços e banco: o instalador fecha o app e troca os arquivos. No Mac (atualizacao-mac.mjs)
+    // devolve uma promessa que rejeita se a troca falhou.
+    instalar() { return atualizador.quitAndInstall(true, true); },
   };
 }

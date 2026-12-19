@@ -29,3 +29,12 @@ test('app pronto vem antes do painel novo e aparece mesmo com o campo preenchido
     assert.match(m.dica, /0\.3\.3/);
   }
 });
+
+test('app no Mac sem poder se trocar: Nova versão · Baixar', () => {
+  const m = oQueMostrar({ app: '0.3.6', appAcao: 'baixar', base: 'aaa', atual: 'bbb' });
+  assert.equal(m.tipo, 'app');
+  assert.equal(m.texto, 'Nova versão');
+  assert.equal(m.botao, 'Baixar');
+  assert.match(m.dica, /0\.3\.6/);
+  assert.equal(oQueMostrar({ app: '0.3.6', appAcao: 'outra' }).botao, 'Reiniciar');
+});

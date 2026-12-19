@@ -1,0 +1,147 @@
+# Monta o app de desktop para Windows e Mac e publica os dois no mesmo release de gacherubini/revy-releases.
+#
+# Dispara com uma tag desktop-v<versão> (a mesma do desktop/package.json) ou à mão (Actions > desktop-release > Run
+# workflow, com a versão que está no package.json do ramo escolhido).
+#
+# O release nasce rascunho e só vira publicado depois que Windows e Mac terminaram e todos os arquivos subiram: o app
+# instalado nunca vê um release meio feito (latest.yml sem o latest-mac.yml, ou o contrário).
+#
+# Segredo: RELEASES_TOKEN, um fine-grained PAT só com Contents read/write em gacherubini/revy-releases.
+name: desktop-release
+
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+env:
+  REPO_DOS_INSTALADORES: gacherubini/revy-releases
+
+jobs:
+  versao:
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.v.outputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Versão do package.json (e a tag, se veio por tag)
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN}" ]; then echo "::error::falta o segredo RELEASES_TOKEN"; exit 1; fi
+          versao=$(node -p "require('./desktop/package.json').version")
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "desktop-v${versao}" ]; then
+            echo "::error::a tag ${GITHUB_REF_NAME} não bate com a versão ${versao} do desktop/package.json"; exit 1
+          fi
+          publicado=$(gh api "repos/${REPO_DOS_INSTALADORES}/releases/tags/v${versao}" -q '.draft' 2>/dev/null || true)
+          if [ "${publicado}" = "false" ]; then
+            echo "::error::v${versao} já está publicada em ${REPO_DOS_INSTALADORES}: suba a version do desktop/package.json"; exit 1
+          fi
+          echo "versao=${versao}" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: versao
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      # recursos/ (motor, MinGit, Postgres, npm) + o instalador NSIS e o latest.yml; sem publicar daqui.
+      - run: npm run windows -- --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          if-no-files-found: error
+          path: |
+            desktop/dist/Revy-${{ needs.versao.outputs.versao }}-instalador.exe
+            desktop/dist/Revy-${{ needs.versao.outputs.versao }}-instalador.exe.blockmap
+            desktop/dist/latest.yml
+
+  mac:
+    needs: versao
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # O Postgres do modo local é só do Windows (os: win32): o npm ci no Mac recusa. Sai do package.json só aqui.
+      - name: Dependências (sem o Postgres do Windows)
+        run: |
+          npm pkg delete "devDependencies.@embedded-postgres/windows-x64"
+          npm install --no-audit --no-fund
+      # Os testes do que o Mac roda (os do modo local são do Windows).
+      - run: node --test logica.test.mjs atualizacao.test.mjs atualizacao-mac.test.mjs
+      # dmg + zip para arm64 e x64, assinatura ad-hoc (identity "-"), e o latest-mac.yml que o atualizador do Mac lê.
+      - run: npx electron-builder --mac --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Conferir os arquivos do atualizador
+        run: |
+          set -euo pipefail
+          v=${{ needs.versao.outputs.versao }}
+          for a in "Revy-${v}-arm64-mac.zip" "Revy-${v}-x64-mac.zip" "Revy-${v}-arm64-mac.dmg" "Revy-${v}-x64-mac.dmg" latest-mac.yml; do
+            test -f "dist/${a}" || { echo "::error::faltou dist/${a}"; ls dist; exit 1; }
+          done
+          grep -q "Revy-${v}-arm64-mac.zip" dist/latest-mac.yml
+          grep -q "Revy-${v}-x64-mac.zip" dist/latest-mac.yml
+          codesign --verify --deep --strict dist/mac-arm64/Revy.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          if-no-files-found: error
+          path: |
+            desktop/dist/Revy-${{ needs.versao.outputs.versao }}-*-mac.zip
+            desktop/dist/Revy-${{ needs.versao.outputs.versao }}-*-mac.dmg
+            desktop/dist/*.blockmap
+            desktop/dist/latest-mac.yml
+
+  publicar:
+    needs: [versao, windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: saida
+          merge-multiple: true
+      - name: Rascunho com tudo, depois publicado
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          V: ${{ needs.versao.outputs.versao }}
+        run: |
+          set -euo pipefail
+          ls -la saida
+          test -f saida/latest.yml
+          test -f saida/latest-mac.yml
+          # Rascunho que sobrou de uma rodada que caiu no meio: sai antes do novo.
+          for id in $(gh api "repos/${REPO_DOS_INSTALADORES}/releases?per_page=100" -q ".[] | select(.draft and .tag_name == \"v${V}\") | .id"); do
+            gh api -X DELETE "repos/${REPO_DOS_INSTALADORES}/releases/${id}"
+          done
+          cat > notas.md <<EOF
+          **Windows:** baixe \`Revy-${V}-instalador.exe\`. Na primeira vez o Windows mostra "O Windows protegeu o computador": clique em "Mais informações" e "Executar assim mesmo".
+
+          **Mac:** baixe \`Revy-${V}-arm64-mac.dmg\` (Mac com chip Apple, M1 em diante) ou \`Revy-${V}-x64-mac.dmg\` (Mac com Intel), abra e arraste a Revy para Aplicativos. O app não é assinado pela Apple, então na primeira abertura:
+          - macOS 14 ou anterior: clique com o botão direito na Revy, em Aplicativos, e escolha "Abrir", depois "Abrir" de novo.
+          - macOS 15 ou mais novo: abra uma vez (ele recusa), vá em Ajustes do Sistema > Privacidade e Segurança e clique em "Abrir Mesmo Assim".
+
+          Depois disso o app se atualiza sozinho nos dois.
+          EOF
+          gh release create "v${V}" saida/* --repo "${REPO_DOS_INSTALADORES}" --draft --title "Revy ${V}" --notes-file notas.md
+          gh release edit "v${V}" --repo "${REPO_DOS_INSTALADORES}" --draft=false --latest
