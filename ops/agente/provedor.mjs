@@ -74,6 +74,15 @@ async function saldoDeepSeek({ chave, buscar, tempoMs }) {
   return { estado: corpo.is_available === false ? "sem-saldo" : "ok", saldo: saldos[0] };
 }
 
+// Confere uma chave antes de gravar (rota do painel, site/servidor/chave-modelo.mjs): a mesma medição do vigia, com o
+// modelo barato de cada provedor. Devolve o estado ("ok", "sem-saldo", "chave-recusada", "erro"); nunca a chave.
+const MODELO_DA_CONFERENCIA = { "opencode-go": "deepseek-v4.1-flash", deepseek: "deepseek-flash" };
+export async function conferirChave({ provedor, chave, buscar = fetch }) {
+  const c = CONHECIDOS[provedor];
+  if (!c) throw new Error("provedor sem conferência");
+  return (await c.medir({ chave, modelo: MODELO_DA_CONFERENCIA[provedor], buscar, tempoMs: c.tempoMs })).estado;
+}
+
 // Principal e reserva como a config do gateway declara: [{ id, papel, modelo }].
 export function provedoresDaConfig(raiz) {
   const m = raiz ? lerModelo(raiz) : montarConfig({}).agents.defaults.model;
