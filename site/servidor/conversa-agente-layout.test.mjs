@@ -703,7 +703,55 @@ test('aba que volta no meio da abertura não troca a lista do agente pela da Rev
   await r.p.locator('.hist-item', { hasText: 'Fazer a tela X' }).waitFor();
   soltarRevy(); await r.p.waitForTimeout(400);
   assert.ok((await titulos(r.p)).includes('Fazer a tela X'));
-  assert.equal(pedidosDaRevy, 1);
+  // A abertura de um agente nem pede a lista da Revy (o agente vem do endereço); a aba que voltou também não.
+  assert.equal(pedidosDaRevy, 0);
+});
+
+// Do Brasil à VPS cada ida e volta custa ~250 ms: a abertura pedia /api/agente, depois /api/agentes, depois a lista do agente.
+test('abertura: a lista do agente sai junto com /api/agente e /api/agentes, e cada leitura vai uma vez só', sem, async (t) => {
+  let listaComPreso = false;
+  const r = await abrir(t, '/conversa?agente=financas', { preparar: async (p) => {
+    let soltar; const preso = new Promise((ok) => { soltar = ok; });
+    for (const rota of ['/api/agente', '/api/agentes']) await p.route((u) => new URL(u).pathname === rota, async (x) => { await preso; await x.fallback(); });
+    p.waitForRequest((q) => { const u = new URL(q.url()); return u.pathname + u.search === '/api/conversas?agente=financas'; }, { timeout: 8000 })
+      .then(() => { listaComPreso = true; soltar(); }, () => soltar());
+  } });
+  assert.ok(listaComPreso, 'a lista do agente saiu com /api/agente e /api/agentes ainda sem resposta');
+  assert.deepEqual((await titulos(r.p)).sort(), ['Fechar o mês', 'Trocou de motor']);
+  const vezes = (caminho) => r.gets.filter((u) => u.split('?')[0] === caminho).length;
+  assert.equal(vezes('/api/agente'), 1, 'conversa, sino e push dividem /api/agente');
+  assert.equal(vezes('/api/agentes'), 1, 'conversa e barra dividem /api/agentes');
+  assert.equal(vezes('/api/agente/andamento'), 1, 'conversa e barra dividem o andamento');
+  assert.ok(!r.gets.includes('/api/conversas'), 'sem a lista da Revy na página de um agente');
+  assert.deepEqual(r.erros, []);
+});
+
+test('segunda visita: lista, cabeçalho e rosto do agente aparecem do guardado antes da rede, e a rede troca', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=financas');
+  await r.p.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith('revy:conversa:') && localStorage.getItem(k).includes('Fechar o mês')));
+  const csp = []; r.p.on('console', (m) => { if (/Content Security Policy/i.test(m.text())) csp.push(m.text()); });
+  let soltar; const preso = new Promise((ok) => { soltar = ok; });
+  await r.p.route((u) => new URL(u).pathname.startsWith('/api/'), async (x) => { await preso; await x.fallback(); });
+  await r.p.goto(r.url + '/conversa?agente=financas', { waitUntil: 'domcontentloaded' });
+  // Antes de qualquer resposta: o guardado, já na barra embaixo do agente.
+  assert.equal(await r.p.locator('#workspace').evaluate((e) => e.classList.contains('carregando')), true);
+  assert.deepEqual((await titulos(r.p)).sort(), ['Fechar o mês', 'Trocou de motor']);
+  assert.equal(await r.p.locator('.sb-ag[data-id="financas"] #cv-hist').count(), 1);
+  assert.equal(await r.p.locator('#historico .hist-item.atual').count(), 0);
+  assert.match(await r.p.locator('#cabeca-agente').innerText(), /Finanças/);
+  assert.equal(await r.p.locator('#cabeca-agente .ag-av').evaluate((e) => getComputedStyle(e).width), '56px');
+  // Conversa nova: a abertura com o rosto e o nome já aparece, sem as sugestões da Revy.
+  assert.equal(await r.p.locator('#workspace').getAttribute('data-cedo'), 'nova');
+  assert.equal(await r.p.locator('#chat-inicio h2').innerText(), 'Finanças');
+  assert.equal(await r.p.locator('#chat-inicio .ag-av').count(), 1);
+  assert.equal(await r.p.locator('.cv-sugestoes button').count(), 0);
+  assert.equal(await r.p.locator('#conversa').evaluate((e) => getComputedStyle(e).opacity), '1');
+  soltar();
+  await r.p.locator('#workspace:not(.carregando)').waitFor();
+  assert.deepEqual((await titulos(r.p)).sort(), ['Fechar o mês', 'Trocou de motor']);
+  assert.equal(await r.p.locator('#chat-inicio .ag-av').count(), 1);
+  assert.deepEqual(csp, []);
+  assert.deepEqual(r.erros, []);
 });
 
 // Nada do que já está na tela é refeito quando chega mensagem: refazer piscava, pulava e desligava a escrita por um instante.

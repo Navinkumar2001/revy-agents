@@ -5,6 +5,7 @@ import { agentesDaBarra, esperandoPorAgente, trabalhandoPorAgente } from '/barra
 import { PERSONAGENS } from '/personagens.mjs';
 import { pegarRapido, registrarServiceWorker } from '/pegar-rapido.mjs';
 import { guardarTrilho } from '/trilho-guardado.mjs';
+import { lerJunto } from '/leitura-junta.mjs';
 const botao = document.getElementById('eu-botao'), menu = document.getElementById('eu-menu');
 const PAPEL = { dono: 'Dono', colaborador: 'Colaborador' };
 const COR_ESTADO = { ok: 'var(--green)', atencao: 'var(--amber)', problema: 'var(--red)', 'sem-informacao': 'var(--muted)' }; // o mesmo do app.js
@@ -185,7 +186,8 @@ listaAgentes?.addEventListener('click', (e) => {
   try { localStorage.setItem(CHAVE_RECOLHIDA, recolhida ? '1' : '0'); } catch { /* modo privado: vale só nesta página */ }
   encaixarConversas();
 });
-const lerJson = (url) => fetch(url, { cache: 'no-store' }).then(async (r) => ({ status: r.status, corpo: r.ok ? await r.json() : null })).catch(() => ({ status: 0, corpo: null }));
+// Junto com a Conversa e o sino: /api/agentes e /api/agente/andamento saem uma vez só na abertura (leitura-junta.mjs).
+const lerJson = (url) => lerJunto(url).then(async (r) => ({ status: r.status, corpo: r.ok ? await r.json() : null })).catch(() => ({ status: 0, corpo: null }));
 async function lerAgentes() {
   if (!listaAgentes || document.hidden) return;
   const [ag, pend, andamento] = await Promise.all(['/api/agentes', '/api/aprovacoes/pendentes', '/api/agente/andamento'].map(lerJson));

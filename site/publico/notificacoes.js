@@ -8,6 +8,7 @@ import { decidirPedido } from '/decidir-aprovacao.mjs';
 import { agruparColheita, resumoDaProposta, tipoDe } from '/fila-modelo.mjs';
 import { dispensado, versaoDe } from '/sino-dispensa.mjs';
 import { mostrarAviso } from '/toast.mjs';
+import { lerJunto } from '/leitura-junta.mjs';
 import { abrirReview, ESCOLHAS_DO_REVIEW } from '/review-popup.mjs';
 import { itemDoPedido, itemDoAvisoDeProspeccao, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaColheita, itemDaProposta, ordenar, montarItem, com } from '/sino-itens.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
@@ -51,7 +52,9 @@ if (botao) {
   const avisosVisiveis = () => feed.filter(a => !oculto(itemDoAviso(a)));
   const colheitaVisivel = () => colheita && !oculto(itemDaColheita(colheita.resumo));
   let caixaVoce, listaVoce, vazio, cabVoce, caixaSaber, filaCaixa, assinaturaVoce = '', assinaturaSaber = '';
-  const pegarCsrf = async () => csrf || (csrf = (await (await fetch('/api/agente', { cache: 'no-store' })).json()).csrf);
+  // Um pedido só, mesmo com o push e a presença pedindo juntos; e o mesmo /api/agente da Conversa (leitura-junta.mjs).
+  let csrfLendo = null;
+  const pegarCsrf = async () => csrf || (csrf = await (csrfLendo ??= lerJunto('/api/agente').then(r => r.json()).then(d => d.csrf).finally(() => { csrfLendo = null; })));
   const vivos = () => aprovacoes.filter(a => a.expira > Date.now());
   const ctx = () => ({ agentes, agora: Date.now() });
 
@@ -356,7 +359,7 @@ if (botao) {
   async function lerAgentes() {
     if (agentesLidos) return; agentesLidos = true;
     try {
-      const r = await fetch('/api/agentes', { cache: 'no-store' }); if (!r.ok) return;
+      const r = await lerJunto('/api/agentes'); if (!r.ok) return;
       for (const a of (await r.json()).agentes ?? []) if (a?.id) agentes[a.id] = { nome: a.nome, personagem: a.personagem };
       assinaturaVoce = ''; pintarVoce();
     } catch {}
@@ -396,10 +399,12 @@ if (botao) {
     if (novas.length > 3) itens.push({ valor: `e mais ${novas.length - 3}` });
     return { titulo: `${novas.length} novas propostas`, itens };
   }
-  async function ler() {
+  // `abertura === true`: a primeira leitura da página divide /api/aprovacoes/pendentes com a barra (leitura-junta.mjs); as
+  // outras (relógio, foco, depois de decidir) vão à rede. O evento do foco chega como argumento: por isso o `=== true`.
+  async function ler(abertura) {
     try {
       lerAvisos();
-      const [r, , ra, rp, rv] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), lerDispensados(), fetch('/api/aprovacoes/pendentes', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/avisos', { cache: 'no-store' }).catch(() => null)]);
+      const [r, , ra, rp, rv] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), lerDispensados(), (abertura === true ? lerJunto('/api/aprovacoes/pendentes') : fetch('/api/aprovacoes/pendentes', { cache: 'no-store' })).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/avisos', { cache: 'no-store' }).catch(() => null)]);
       if (!r.ok) return;
       const { pendentes, multipessoa } = await r.json();
       if (ra?.ok) aprovacoes = (await ra.json()).aprovacoes ?? [];
@@ -524,7 +529,7 @@ if (botao) {
   const ligar = () => { clearInterval(timer); timer = setInterval(ler, 45000); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearInterval(timer); else { ler(); ligar(); } });
   window.addEventListener('focus', ler);
-  ler(); ligar();
+  ler(true); ligar();
   // Toque no push de proposta (`?fila` ou `?fila=<id>`): abre a gaveta (e o pop-up dela, com id) e tira o parâmetro do endereço.
   const pedido = new URLSearchParams(location.search);
   if (pedido.has('fila')) { const idProposta = pedido.get('fila') || undefined; pedido.delete('fila'); history.replaceState(null, '', location.pathname + (pedido.size ? `?${pedido}` : '') + location.hash); abrir(idProposta); }

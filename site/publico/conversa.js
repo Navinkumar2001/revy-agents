@@ -21,6 +21,8 @@ import { cartaoDaProposta, semAprovacaoNoChat, separarPropostas, textoDoAjuste }
 import { montarTrabalho } from './prospeccao-trabalho.mjs';
 import { conversasPorDia } from './barra-lista.mjs';
 import { fecharBarra, mostrarConversas } from '/trilho.js';
+import { lerJunto } from './leitura-junta.mjs';
+import { guardarConversaCedo, htmlParaGuardar, lerConversaCedo } from './conversa-guardada.mjs';
 
 const $ = id => document.getElementById(id);
 let conversa = null, csrf, agente, estadoClaudeCode = null;
@@ -390,7 +392,30 @@ function renderHist() {
   }
   if (!hist.itens.length) lista.append(elemento('li', 'Nenhuma conversa ainda. Escreva no chat para começar.', 'sb-nada'));
   mostrarConversas({ agente: agenteId ?? 'revy', caixa: $('cv-hist'), trabalhando: emCurso.size > 0 });
+  guardarCedo();
 }
+// O que a próxima abertura pinta antes da rede (conversa-cedo.js): a lista como está agora, o cabeçalho e o rosto do agente.
+// Só depois da abertura (antes dela a lista é a do guardado ou o esqueleto), e uma vez por volta do relógio.
+let guardarAgendado = false;
+function guardarCedo() {
+  if (!paginaPronta || !agente || guardarAgendado) return;
+  guardarAgendado = true;
+  setTimeout(() => {
+    guardarAgendado = false;
+    const av = $('chat-inicio').querySelector('#inicio-av'), mais = $('hist-mais'); // o rosto só existe na conversa de um agente
+    guardarConversaCedo(agenteId ?? 'revy', {
+      dono: agente.dono || 'geral', hist: htmlParaGuardar($('historico')), mais: mais.hidden ? '' : mais.textContent,
+      cabeca: agenteId ? htmlParaGuardar($('cabeca-agente')) : '', inicioAv: agenteId && av ? htmlParaGuardar(av) : '',
+      inicioNome: agenteId ? $('chat-inicio').querySelector('h2').textContent : '', nome: $('nome-agente').textContent,
+      sugestoes: agenteId || telaAtual ? '' : htmlParaGuardar(document.querySelector('.cv-sugestoes')), // os de uma tela de origem não valem para a próxima
+      titulo: document.title, esteira: Boolean(esteiraDoAgente()),
+    });
+  }, 0);
+}
+const esteiraNaUltimaVisita = () => {
+  const q = new URLSearchParams(location.search), id = q.get('agente');
+  return Boolean(id && !q.has('abrir') && lerConversaCedo(id)?.esteira === true);
+};
 function pintarModelo() {
   const sm = $('escolher-modelo'), se = $('escolher-esforco'), est = comEsteira() ? seletorDaEsteira() : undefined;
   const lista = est ? est.lista : modelos, valor = est ? est.valor : modeloAtual;
@@ -1467,10 +1492,11 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
     async parar() { tirarDaFila(id); esperandoFala.delete(id); parado = true; clearInterval(timer); clearInterval(relogioCartao); await pronto; ocupado = false; await puxar(); return estado; },
   };
 }
-async function pedir(url, dados, signal) {
-  const resposta = await fetch(url, dados ? {
+// `junto`: leitura da abertura, dividida com a barra e o sino (leitura-junta.mjs) em vez de um pedido a mais.
+async function pedir(url, dados, signal, { junto = false } = {}) {
+  const resposta = await (!dados && junto ? lerJunto(url) : fetch(url, dados ? {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify(dados), signal,
-  } : { cache: 'no-store' });
+  } : { cache: 'no-store' }));
   let resultado;
   try { resultado = await resposta.json(); } catch { throw Object.assign(new Error(semJson(resposta.status)), { caminho: caiuNoCaminho(resposta.status), status: resposta.status }); }
   if (resposta.status === 401) { location.href = '/entrar'; throw new Error(resultado.erro || 'Sessão encerrada.'); }
@@ -1499,13 +1525,20 @@ const ID_DE_AGENTE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 // Quem é o agente desta página: o da conversa de ?abrir= (GET /api/conversas?id=, que vale mais que o endereço e acha
 // até a de agente apagado) ou o do endereço (?agente=). Sem ser o dono (/api/agentes dá 403) tudo fica como hoje, Revy.
 // Devolve {id, registro|null (apagado), lista} ou null.
+// Os pedidos saem juntos: /api/agentes, a conversa de ?abrir= e a lista do agente do endereço não esperam um pelo outro
+// (antes eram três idas e voltas em fila). Só a lista de um agente que a conversa de ?abrir= revelou espera a conversa.
 async function resolverAgente(pedido, abrirId) {
+  const doEndereco = pedido && pedido !== 'revy' && ID_DE_AGENTE.test(pedido) ? pedido : null;
+  const registroP = pedir('/api/agentes', undefined, undefined, { junto: true });
+  // undefined: a conversa não é desta pessoa (vale o endereço); null: conversa da Revy.
+  const daConversaP = abrirId ? pedir(`/api/conversas?id=${encodeURIComponent(abrirId)}`).then(r => r.conversa.agente ?? null, () => undefined) : null;
+  const listaP = doEndereco ? lerHist(doEndereco, true) : null;
   let registro;
-  try { registro = (await pedir('/api/agentes')).agentes; } catch { return null; }
-  let id = pedido && pedido !== 'revy' && ID_DE_AGENTE.test(pedido) ? pedido : null;
-  if (abrirId) { try { id = (await pedir(`/api/conversas?id=${encodeURIComponent(abrirId)}`)).conversa.agente ?? null; } catch { /* conversa que não é desta pessoa: vale o endereço */ } }
+  try { registro = (await registroP).agentes; } catch { return null; }
+  let id = doEndereco;
+  if (daConversaP) { const daConversa = await daConversaP; if (daConversa !== undefined) id = daConversa; }
   if (!id || id === 'revy') return null;
-  return { id, registro: registro.find(a => a.id === id && !a.revy) ?? null, lista: await lerHist(id, true) };
+  return { id, registro: registro.find(a => a.id === id && !a.revy) ?? null, lista: await (id === doEndereco ? listaP : lerHist(id, true)) };
 }
 // Cabeçalho do agente: avatar, nome, o que faz e o caminho para o Configurar. Agente apagado fica só com o nome.
 function pintarAgente() {
@@ -1517,7 +1550,8 @@ function pintarAgente() {
   ajustarAvatares(cab);
   // Tela de abertura: o rosto e o nome do agente no lugar da marca da Revy.
   const inicio = $('chat-inicio');
-  inicio.querySelector('.cv-marca-grande')?.replaceWith(Object.assign(document.createElement('span'), { id: 'inicio-av', innerHTML: avatarHtml(a, 96) }));
+  // O rosto pode já estar lá, pintado do guardado (conversa-cedo.js): troca pelo da rede.
+  (inicio.querySelector('#inicio-av') ?? inicio.querySelector('.cv-marca-grande'))?.replaceWith(Object.assign(document.createElement('span'), { id: 'inicio-av', innerHTML: avatarHtml(a, 96) }));
   inicio.querySelector('h2').textContent = a.nome;
   ajustarAvatares(inicio);
   document.title = `${a.nome} · Conversa`;
@@ -1531,16 +1565,25 @@ function avisarTrocaDeMotor(antes) {
 }
 // A abertura pinta uma vez só: os pedidos saem juntos, e histórico, sugestões e conversa aparecem no mesmo quadro
 // (antes, cada resposta repintava a tela: sugestões fixas, as do servidor, as da tela de origem, e o histórico por último).
+// Toda leitura da abertura sai na primeira onda, junto: o agente do endereço já diz de quem é a lista, e o que a barra e o sino
+// também leem (/api/agente, /api/agentes, andamento) vai uma vez só. Do Brasil à VPS cada ida e volta custa ~250 ms; antes eram
+// quatro em fila até a conversa ficar pronta.
 async function abrir() {
   try {
-    const agenteP = pedir('/api/agente' + (new URLSearchParams(location.search).get('de') ? location.search : ''));
+    const q0 = new URLSearchParams(location.search), comAgente = Boolean(q0.get('agente') || q0.get('abrir'));
+    const agenteP = pedir('/api/agente' + (q0.get('de') ? location.search : ''), undefined, undefined, { junto: !q0.get('de') });
+    const resolvidoP = comAgente ? resolverAgente(q0.get('agente'), q0.get('abrir')) : Promise.resolve(null);
     const skillsP = pedir('/api/skills/lista').then(r => r.skills, () => skills);
-    const histP = lerHist(), projetosP = pedir('/api/projetos').then(r => r.projetos, () => null);
+    // A lista da Revy só quando a página é dela; a de um agente vem do resolverAgente.
+    const histP = comAgente ? null : lerHist(), projetosP = pedir('/api/projetos').then(r => r.projetos, () => null);
+    const andamentoP = pedir('/api/agente/andamento', undefined, undefined, { junto: true });
+    // Agente que tinha esteira na última visita (conversa-guardada.mjs): as opções do Novo pedido e os cards já saem agora.
+    if (esteiraNaUltimaVisita()) for (const url of ['/api/esteira/opcoes', `/api/esteira/cards?agente=${encodeURIComponent(q0.get('agente'))}`]) lerJunto(url).catch(() => {});
     // Sem isso, uma falha do /api/agente deixaria as outras promessas rejeitando sem ninguém ouvir.
-    skillsP.catch(() => {}); histP.catch(() => {});
+    skillsP.catch(() => {}); histP?.catch(() => {}); resolvidoP.catch(() => {}); andamentoP.catch(() => {});
     const dados = await agenteP;
     csrf = dados.csrf; agente = dados.agente; skillsLigado = dados.guardarSkill === true;
-    const q0 = new URLSearchParams(location.search), resolvido = q0.get('agente') || q0.get('abrir') ? await resolverAgente(q0.get('agente'), q0.get('abrir')) : null;
+    const resolvido = await resolvidoP;
     if (resolvido) { agenteId = resolvido.id; agenteFixo = resolvido.registro; agenteApagado = !resolvido.registro; }
     ligarVoz(dados);
     exemplosGerais = dados.exemplos; pintarExemplos(dados.exemplos);
@@ -1566,8 +1609,8 @@ async function abrir() {
     if (agenteApagado) { $('agente-motivo').textContent = MOTIVO_APAGADO; $('agente-motivo').hidden = false; }
     // Retoma de onde parou, reusando o id: a conversa ativa volta para a tela.
     skills = await skillsP; // sem skills: o `/` não abre a lista
-    hist = { ...(await (resolvido?.lista ?? histP)), ativa: lerAtiva() };
-    await adotarAndamento();
+    hist = { ...(await (resolvido?.lista ?? histP ?? lerHist())), ativa: lerAtiva() };
+    await adotarAndamento(andamentoP);
     const anterior = hist.ativa ? hist.itens.find(e => e.id === hist.ativa) : null;
     if (anterior) mostrar(anterior);
     else {
@@ -1608,7 +1651,7 @@ async function abrir() {
     } else inicio();
     rolar(true);
     trocouConversa();
-    paginaPronta = true; lerBolinhas();
+    paginaPronta = true; lerBolinhas(true); guardarCedo();
     apresentar();
   } catch (e) { avisar(e.message); }
   controles();
@@ -1735,7 +1778,7 @@ const modoNovoPedido = () => Boolean(esteiraDoAgente() && !cardAtual && atuais.l
 let opcoesDaEsteira = null, opcoesPedidas = false, escolhaDoPedido = { modelo: null, esforco: null }, chaveDaEsteira = '';
 async function pedirOpcoesDaEsteira() {
   opcoesPedidas = true;
-  try { opcoesDaEsteira = await pedir('/api/esteira/opcoes'); } catch { return; } // sem as opções, ficam as do seletor da conversa
+  try { opcoesDaEsteira = await pedir('/api/esteira/opcoes', undefined, undefined, { junto: true }); } catch { return; } // sem as opções, ficam as do seletor da conversa
   // App de desktop sem Acesso completo: o Desenvolvedor não roda; a frase do servidor explica como ligar.
   if (opcoesDaEsteira?.semAcesso) { const e = $('chat-erro'); e.textContent = opcoesDaEsteira.semAcesso; e.hidden = false; }
   pintarModeloDaEsteira();
@@ -2275,9 +2318,10 @@ function marcarBolinha(id, card) {
   const b = bolinhaDoCard(card); if (bolinhas.has(id) && bolinhas.get(id) === b) return false;
   bolinhas.set(id, b); return true;
 }
-async function lerBolinhas() {
+// `junto`: a da abertura, que pode já estar no ar (abrir); a do relógio vai sempre à rede.
+async function lerBolinhas(junto = false) {
   if (document.hidden || !esteiraDoAgente()) return;
-  let cards; try { ({ cards } = await pedir(`/api/esteira/cards?agente=${encodeURIComponent(agenteId)}`)); } catch { return; /* fica a última */ }
+  let cards; try { ({ cards } = await pedir(`/api/esteira/cards?agente=${encodeURIComponent(agenteId)}`, undefined, undefined, { junto })); } catch { return; /* fica a última */ }
   let mudou = false;
   for (const c of Array.isArray(cards) ? cards : []) if (typeof c.conversa === 'string' && c.conversa.toLowerCase() !== (cardAtual ? conversa : null)) mudou = marcarBolinha(c.conversa.toLowerCase(), c) || mudou;
   if (mudou) renderHist();
@@ -2734,9 +2778,10 @@ async function gravar() {
 }
 // Turnos que seguem no servidor sem pedido aberto nesta página (ela foi recarregada, ou a rede caiu no meio).
 // A pergunta volta para o fim da conversa e a bolha mostra os passos ao vivo até o servidor largar o turno.
-async function adotarAndamento() {
+// `lido`: a leitura que a abertura já pôs no ar.
+async function adotarAndamento(lido = null) {
   let andamento;
-  try { ({ andamento } = await pedir('/api/agente/andamento')); } catch { return; }
+  try { ({ andamento } = await (lido ?? pedir('/api/agente/andamento'))); } catch { return; }
   for (const t of andamento) {
     const id = t.conversa;
     if (typeof id !== 'string' || typeof t.texto !== 'string' || emCurso.has(id) || (t.agente ?? null) !== agenteId) continue;
