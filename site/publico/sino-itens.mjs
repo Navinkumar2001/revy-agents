@@ -161,6 +161,18 @@ export function itemDaPendenciaDeProspeccao(p, { agentes = {}, agora = Date.now(
     pri: { rotulo: 'Aprovar', acao: 'aprovar' }, sec: { rotulo: 'Recusar', acao: 'recusar' }, feito: { aprovar: 'Aprovado.', recusar: 'Recusado.' } };
 }
 
+// ---------- configuração pendente (/api/configuracoes) ----------
+// Só o dono recebe. Some quando os obrigatórios ficam prontos; dispensado, volta no próximo login (a versão é a sessão).
+const NOME_DO_PASSO = { claude: 'o Claude', deepseek: 'o DeepSeek', composio: 'a Composio', github: 'o GitHub' };
+const emLista = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} e ${l.at(-1)}`);
+export function itemDaConfiguracao({ prontos, total, faltam, sessao }) {
+  const nomes = faltam.map((k) => NOME_DO_PASSO[k] ?? k);
+  return { chave: 'configuracao', tipo: 'configuracao', config: { sessao }, quem: agenteDe('revy'),
+    titulo: `Termine a configuração · ${prontos} de ${total} prontos`,
+    fazer: `${nomes.length === 1 ? 'Falta ligar' : 'Faltam'} ${emLista(nomes)}. Leva poucos minutos, um passo por vez.`,
+    citacao: null, mais: null, pri: { rotulo: 'Continuar', acao: 'link', href: `/configuracoes?passo=${encodeURIComponent(faltam[0])}` }, sec: null, onde: '', vence: null, criado: 0 };
+}
+
 // ---------- ordem do "Precisa de você" ----------
 // O que vence em até 1 h vem primeiro (o que vence antes, antes); depois o lead e a Prospecção, a review, as rotinas e o resto.
 const CLASSE = { 'prosp-aviso': 1, envios: 2, 'prosp-proposta': 3, 'prosp-pendencia': 3 };

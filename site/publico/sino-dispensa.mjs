@@ -12,7 +12,8 @@ export function resumoCurto(texto) {
 
 /** A versão do item do sino (o modelo de sino-itens.mjs). Sempre um texto não vazio, de uma linha. */
 export function versaoDe(m) {
-  const v = m.pedido ? m.pedido.criado
+  const v = m.config ? m.config.sessao
+    : m.pedido ? m.pedido.criado
     : m.aviso ? (m.aviso.atualizado ?? m.aviso.criado)
     : m.mensagens ? `m${m.mensagens.length}-${resumoCurto(m.mensagens.map((x) => x.id).sort().join(','))}`
     : m.pendencia ? m.pendencia.criada

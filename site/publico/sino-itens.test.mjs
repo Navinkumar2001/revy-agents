@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { artigoDe, com, sujeito, agenteDe, itemDoPedido, itemDoAvisoDeProspeccao, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaProposta, ordenar, linkSeguro, venceEm } from './sino-itens.mjs';
+import { artigoDe, com, sujeito, agenteDe, itemDoPedido, itemDoAvisoDeProspeccao, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaProposta, itemDaConfiguracao, ordenar, linkSeguro, venceEm } from './sino-itens.mjs';
+import { versaoDe, dispensado } from './sino-dispensa.mjs';
 
 const agora = Date.UTC(2026, 11, 16, 15);
 const agentes = { revy: { nome: 'Revy', personagem: 'revy' }, desenvolvedor: { nome: 'Desenvolvedor', personagem: 'trabalho' }, prospeccao: { nome: 'Prospecção', personagem: 'prospeccao' } };
@@ -144,4 +145,17 @@ test('aviso de rotina com a conversa dela: o botão abre a conversa; sem link, n
   assert.deepEqual(com.pri, { rotulo: 'Abrir conversa', acao: 'link', href: '/conversa?abrir=abc' });
   assert.equal(itemDoAviso({ id: 'r2', tipo: 'rotina', titulo: 'x', texto: 'y', quando: agora, link: 'https://fora.test' }).pri, null);
   assert.equal(itemDoAviso({ id: 'r3', tipo: 'rotina', titulo: 'x', texto: 'y', quando: agora }).pri, null);
+});
+
+test('configuração pendente: placar no título, o que falta na linha de baixo e o link para o primeiro passo que falta', () => {
+  const m = itemDaConfiguracao({ prontos: 1, total: 4, faltam: ['deepseek', 'composio', 'github'], sessao: 'abc123' });
+  assert.equal(m.chave, 'configuracao');
+  assert.equal(m.titulo, 'Termine a configuração · 1 de 4 prontos');
+  assert.equal(m.fazer, 'Faltam o DeepSeek, a Composio e o GitHub. Leva poucos minutos, um passo por vez.');
+  assert.deepEqual(m.pri, { rotulo: 'Continuar', acao: 'link', href: '/configuracoes?passo=deepseek' });
+  assert.equal(itemDaConfiguracao({ prontos: 3, total: 4, faltam: ['github'], sessao: 'x' }).fazer.startsWith('Falta ligar o GitHub.'), true);
+  // Dispensado vale para a sessão (o login): no próximo login a versão muda e o item volta.
+  assert.equal(versaoDe(m), 'abc123');
+  assert.equal(dispensado(m, new Map([['configuracao', 'abc123']])), true);
+  assert.equal(dispensado(itemDaConfiguracao({ prontos: 1, total: 4, faltam: ['deepseek'], sessao: 'outra' }), new Map([['configuracao', 'abc123']])), false);
 });

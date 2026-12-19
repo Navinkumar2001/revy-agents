@@ -1727,6 +1727,9 @@ async function abrir() {
     const msg = agente.disponivel ? (soClaudeCode ? agente.avisoSoClaudeCode ?? agente.aviso : agente.aviso) : (agente.motivo || 'O agente não está disponível.');
     $('agente-motivo').hidden = !msg;
     $('agente-motivo').textContent = msg ?? '';
+    // Aviso de modelo faltando (só o dono recebe avisoPasso): o botão abre o assistente no passo que resolve.
+    const passo = agente.disponivel && msg && ['claude', 'deepseek'].includes(agente.avisoPasso) ? agente.avisoPasso : null;
+    if (passo) { const b = document.createElement('a'); b.className = 'agente-motivo-acao'; b.href = `/configuracoes?passo=${passo}`; b.textContent = 'Conectar'; $('agente-motivo').append(' ', b); }
     if (agenteApagado) { $('agente-motivo').textContent = MOTIVO_APAGADO; $('agente-motivo').hidden = false; }
     // Retoma de onde parou, reusando o id: a conversa ativa volta para a tela.
     skills = await skillsP; // sem skills: o `/` não abre a lista

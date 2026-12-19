@@ -7,6 +7,19 @@ import { chromium } from 'playwright';
 import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 
 const CHROME = encontrarChrome();
+// Fotos do item da configuração: FOTOS_CONFIG=<pasta> (claro e escuro, 1440 e 390).
+const FOTOS_CONFIG = process.env.FOTOS_CONFIG;
+async function foto(p, nome) {
+  if (!FOTOS_CONFIG) return;
+  const { mkdirSync } = await import('node:fs'); mkdirSync(FOTOS_CONFIG, { recursive: true });
+  for (const tema of ['light', 'dark']) for (const largura of [1440, 390]) {
+    await p.emulateMedia({ colorScheme: tema, reducedMotion: 'reduce' });
+    await p.evaluate(x => { if (x === 'light') document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme; }, tema);
+    await p.setViewportSize({ width: largura, height: largura > 500 ? 900 : 844 });
+    await p.waitForTimeout(200);
+    await p.screenshot({ path: join(FOTOS_CONFIG, `${nome}-${tema}-${largura}.png`) });
+  }
+}
 // Um Chrome por arquivo e um contexto por teste: abrir o Chrome a cada teste era boa parte do tempo da checagem.
 let navegador;
 test.after(async () => { await navegador?.close(); });
@@ -17,7 +30,7 @@ const TIPOS = { '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/java
 
 // `multipessoa` é um booleano ou uma função lida a cada pedido (o servidor real lê o predicado a cada pedido).
 // `sino`: Map chave -> versão (o registro do servidor); sem ele, /api/sino/* é 404 como servidor sem a rota.
-async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = false, aprovacoes = [], decididos = [], prospeccao = null, sino = null, postsDoSino = [] } = {}) {
+async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = false, aprovacoes = [], decididos = [], prospeccao = null, sino = null, postsDoSino = [], configuracoes = null } = {}) {
   const multi = () => typeof multipessoa === 'function' ? multipessoa() : multipessoa;
   const servidor = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://local'), caminho = url.pathname;
@@ -27,6 +40,7 @@ async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = fa
       const classe = url.searchParams.has('painel') ? '' : ' class="editor-page"';
       return res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/casca.css">${painel}<link rel="stylesheet" href="/fila.css"><link rel="stylesheet" href="/notificacoes.css"></head><body${classe}><nav id="trilho"><a href="/?fila" data-s="fila">Propostas</a></nav><button id="notif-botao" class="notif-sino vidro" type="button"><span id="notif-n"></span>Notificações</button><script type="module" src="/notificacoes.js"></script></body></html>`);
     }
+    if (caminho === '/configuracoes') { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end('<!doctype html><title>Configurações</title>'); }
     if (caminho === '/api/agente') return json(res, { csrf: 'teste' });
     if (caminho === '/api/fila/aprovar' || caminho === '/api/fila/recusar') {
       let dados = ''; for await (const pedaco of req) dados += pedaco;
@@ -58,6 +72,12 @@ async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = fa
       return json(res, { ok: true });
     }
     if (caminho.startsWith('/api/push/')) return json(res, {});
+    // GET /api/configuracoes (só o dono): objeto, função lida a cada pedido, ou um número de status (403 = não é o dono).
+    if (configuracoes !== null && caminho === '/api/configuracoes') {
+      const c = typeof configuracoes === 'function' ? configuracoes() : configuracoes;
+      if (typeof c === 'number') { res.statusCode = c; return json(res, { erro: 'Só o dono.' }); }
+      return json(res, c);
+    }
     const relativo = normalize(caminho.slice(1));
     if (!relativo || relativo.startsWith('..')) { res.statusCode = 404; return res.end(); }
     try {
@@ -545,4 +565,57 @@ test('sino sem a rota de dispensar (não é o dono): nem × nem Limpar', { skip:
   await p.locator('#notif-voce .notif-item').waitFor();
   assert.equal(await p.locator('.notif-dispensar').count(), 0);
   assert.equal(await p.getByRole('button', { name: 'Limpar' }).count(), 0);
+});
+
+// O que /api/configuracoes devolve: Claude logado, o resto por fazer (1 de 4).
+const config = (extra = {}) => ({ claude: { disponivel: true, logado: true, contas: null }, deepseek: { via: null }, composio: { ligada: false }, github: { gh: true, logado: false, conta: null }, desktop: false, sessao: 's1', ...extra });
+
+test('configuração pendente: o sino conta o item, mostra o placar e Continuar leva ao primeiro passo que falta', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await pagina(t, { contexto: 'painel', sino: new Map(), configuracoes: config() });
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '1');
+  await p.click('#notif-botao');
+  const item = p.locator('.voce .notif-item[data-chave="configuracao"]');
+  await item.waitFor();
+  assert.equal(await item.locator('.notif-titulo').innerText(), 'Termine a configuração · 1 de 4 prontos');
+  assert.match(await item.locator('.notif-fazer').innerText(), /^Faltam o DeepSeek, a Composio e o GitHub\./);
+  await foto(p, 'sino');
+  await Promise.all([p.waitForURL('**/configuracoes?passo=deepseek', { waitUntil: 'commit' }), item.locator('a.notif-pri').click()]);
+});
+
+test('configuração dispensada: some do sino até o próximo login, e só volta se ainda faltar algo', { skip: !CHROME, timeout: 60000 }, async t => {
+  let cfg = config();
+  const sino = new Map();
+  const p = await pagina(t, { contexto: 'painel', sino, configuracoes: () => cfg });
+  await p.click('#notif-botao');
+  const item = p.locator('.voce .notif-item[data-chave="configuracao"]');
+  await item.waitFor();
+  await item.locator('.notif-dispensar').click();
+  await item.waitFor({ state: 'detached' });
+  assert.equal(sino.get('configuracao'), 's1', 'a marca guarda a sessão');
+  // Mesma sessão: recarregar não traz de volta.
+  await p.reload(); await p.click('#notif-botao'); await p.locator('.notif-vazio').waitFor();
+  await p.waitForTimeout(300);
+  assert.equal(await item.count(), 0);
+  assert.equal(await p.locator('#notif-n').evaluate(n => n.classList.contains('n')), false);
+  // Outro login, ainda faltando: volta.
+  cfg = config({ sessao: 's2' });
+  await p.reload(); await p.click('#notif-botao');
+  await item.waitFor();
+  // Outro login com tudo pronto: nada.
+  cfg = config({ sessao: 's3', deepseek: { via: 'opencode-go' }, composio: { ligada: true }, github: { gh: true, logado: true, conta: 'ana' } });
+  await p.reload(); await p.click('#notif-botao'); await p.locator('.notif-vazio').waitFor();
+  await p.waitForTimeout(300);
+  assert.equal(await item.count(), 0);
+});
+
+test('configuração completa ou quem não é o dono: o sino não mostra o item', { skip: !CHROME, timeout: 60000 }, async t => {
+  // GitHub sem o gh (fora do desktop) não conta no placar: os outros três prontos bastam.
+  for (const configuracoes of [config({ deepseek: { via: 'deepseek' }, composio: { ligada: true }, github: { gh: false, logado: false, conta: null } }), 403]) {
+    const p = await pagina(t, { contexto: 'painel', sino: new Map(), configuracoes });
+    await p.waitForTimeout(500);
+    // O aviso de rotina do stub acende só o ponto; número, nenhum.
+    assert.equal(await p.locator('#notif-n').evaluate(n => n.classList.contains('n') || n.textContent !== ''), false);
+    await p.click('#notif-botao'); await p.locator('.notif-vazio').waitFor();
+    assert.equal(await p.locator('.notif-item[data-chave="configuracao"]').count(), 0);
+  }
 });
