@@ -78,28 +78,53 @@ const copiarRepos = (v) => ({ soLeitura: [...(v.soLeitura ?? [])], donos: [...(v
 const copiarEsteira = (v) => ({ donosMain: [...v.donosMain], orgsBarradas: [...v.orgsBarradas], qaBarrado: [...(v.qaBarrado ?? PADRAO_CLIENTE.esteira.qaBarrado)], ...(v.sensivel && { sensivel: [...v.sensivel] }) });
 
 export function lerCliente(raiz = raizDoWorkspace(), { registrar = registrarErro } = {}) {
-  const avisar = (frase) => {
+  const { cliente, problemas } = analisarCliente(raiz);
+  for (const { frase } of problemas) {
     try { registrar(raiz, { origem: "agente", tipo: "cliente-invalido", frase, unico: true }); } catch { /* log indisponível */ }
-  };
+  }
+  return cliente;
+}
+
+// O que está errado no config/cliente.json, um item por campo trocado pelo padrão ({ campo, frase }); `campo` é "arquivo"
+// quando o arquivo inteiro não serve. Sem arquivo não é problema. O vigia e a Saúde do painel leem isto (ops/operacao/vigia.mjs).
+export const problemasDoCliente = (raiz = raizDoWorkspace()) => analisarCliente(raiz).problemas;
+
+// O problema em linguagem de gente, com o arquivo e o campo. `repos` e o arquivo ilegível vêm antes: com eles a trava dos repos
+// só leitura fica desligada (repos.soLeitura vazio), e isso é segurança.
+const CONSEQUENCIA = {
+  repos: "a trava dos repos só leitura está desligada",
+  esteira: "as regras da esteira (o que vai direto na main, o que nunca vai, o que trava no QA) voltaram ao padrão",
+  modulos: "as peças com erro ficaram desligadas",
+  terminal: "o terminal do dono voltou ao padrão (ligado)",
+};
+export const campoDeSeguranca = (campo) => campo === "arquivo" || campo === "repos";
+export function avisoDoCliente(campo) {
+  if (campo === "arquivo") return "A config do cliente (config/cliente.json) não abre: tudo voltou ao padrão e a trava dos repos só leitura está desligada.";
+  return `A config do cliente (config/cliente.json) tem um erro no campo ${campo}: ${CONSEQUENCIA[campo] ?? "ele voltou ao padrão"}.`;
+}
+
+function analisarCliente(raiz) {
+  const problemas = [];
+  const avisar = (campo, frase) => { if (!problemas.some((p) => p.campo === campo && p.frase === frase)) problemas.push({ campo, frase }); };
   let dado = {};
   try {
     dado = JSON.parse(readFileSync(join(raiz, "config", "cliente.json"), "utf8"));
   } catch (e) {
-    if (e.code !== "ENOENT") avisar(`config/cliente.json não é JSON válido: ${e.message}`);
-    return { ...PADRAO_CLIENTE };
+    if (e.code !== "ENOENT") avisar("arquivo", `config/cliente.json não é JSON válido: ${e.message}`);
+    return { cliente: { ...PADRAO_CLIENTE }, problemas };
   }
   if (!dado || typeof dado !== "object" || Array.isArray(dado)) {
-    avisar("config/cliente.json não é um objeto");
-    return { ...PADRAO_CLIENTE };
+    avisar("arquivo", "config/cliente.json não é um objeto");
+    return { cliente: { ...PADRAO_CLIENTE }, problemas };
   }
   const cliente = { ...PADRAO_CLIENTE };
   for (const [campo, valido] of Object.entries(REGRAS)) {
     if (!(campo in dado)) continue;
     if (valido(dado[campo])) cliente[campo] = campo === "esteira" ? copiarEsteira(dado[campo]) : campo === "repos" ? copiarRepos(dado[campo]) : dado[campo];
-    else avisar(`config/cliente.json: ${campo} inválido (${JSON.stringify(dado[campo])}); vale ${JSON.stringify(PADRAO_CLIENTE[campo])}`);
+    else avisar(campo, `config/cliente.json: ${campo} inválido (${JSON.stringify(dado[campo])}); vale ${JSON.stringify(PADRAO_CLIENTE[campo])}`);
   }
-  cliente.modulos = lerModulos(dado.modulos, avisar);
-  return cliente;
+  cliente.modulos = lerModulos(dado.modulos, (frase) => avisar("modulos", frase));
+  return { cliente, problemas };
 }
 
 function lerModulos(bruto, avisar) {

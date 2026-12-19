@@ -117,6 +117,8 @@ dt{color:var(--muted)}dd{margin:0;text-align:right}
 .rodape{display:flex;flex-wrap:wrap;gap:8px}
 .linhas>li{flex-wrap:wrap}
 .linha small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Saúde: o texto do item inteiro (a config do cliente diz o arquivo, o campo e o que desligou). */
+.linhas.saude .linha small{white-space:normal;overflow:visible}
 .acao.perigo{color:var(--red);border-color:var(--red);background:transparent}
 .acao.perigo.cheio{background:var(--red);color:var(--bg)}.acao.perigo.cheio:hover{filter:brightness(1.08);background:var(--red)}
 .acao.fantasma{border-color:transparent;background:none;color:var(--muted)}.acao.fantasma:hover{color:var(--ink);background:var(--hover)}
