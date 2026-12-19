@@ -82,3 +82,52 @@ test("oi sem ferramenta, agente novo: inicio, a chamada com tempo e tokens do ll
   const resumo = eventos.find((e) => e.tipo === "resumo");
   assert.deepEqual([resumo.chamadas, resumo.ferramentas, resumo.entrada, resumo.saida, resumo.cacheLido], [1, 0, 40, 12, 15000]);
 });
+
+// Ordem do OpenClaw 2026.9.6 (a da VPS): o agent_end sai ANTES do llm_output da mesma tentativa. O arquivo real de 19 dez
+// tinha inicio, modelo inicio, resumo e fim, sem o fim da chamada: o agent_end apagava o medidor antes do llm_output.
+function rodarPlugin(t, passos, { espera = 300 } = {}) {
+  const ws = mkdtempSync(join(tmpdir(), "plugin-trace-ordem-"));
+  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  for (const p of ["config", "estado", "estado-perfil"]) mkdirSync(join(ws, p), { recursive: true });
+  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
+  writeFileSync(join(ws, "config", "pessoas.json"), "{}");
+  const script = `
+    const handlers = {};
+    const api = { on(n, f) { (handlers[n] ??= []).push(f); }, logger: { error() {}, warn() {} } };
+    const { default: plugin } = await import(${JSON.stringify(PLUGIN)});
+    plugin.register(api);
+    await new Promise((r) => setTimeout(r, 3000));
+    for (const [nome, ctx, ev] of ${JSON.stringify(passos)}) { for (const f of handlers[nome] ?? []) await f(ev ?? {}, ctx); await new Promise((r) => setTimeout(r, 20)); }
+    await new Promise((r) => setTimeout(r, ${espera}));
+    process.exit(0);`;
+  const env = { ...process.env, BRAIN_MOTOR: raizDoMotor(), BRAIN_WORKSPACE: ws, OPENCLAW_STATE_DIR: join(ws, "estado-perfil") };
+  delete env.BRAIN_RAIZ;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env, encoding: "utf8", timeout: 30000 });
+  assert.equal(r.status, 0, r.stderr);
+  return readFileSync(join(ws, "estado-perfil", "passos", "sessao-ordem.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((e) => e.tipo !== "pensamento");
+}
+const CTX = { sessionId: "sessao-ordem", sessionKey: "agent:revy:explicit:sessao-ordem", agentId: "revy", runId: "r1" };
+
+test("ordem da 2026.9.6: agent_end antes do llm_output; a chamada fecha com o tempo e os tokens, e o resumo e o fim vêm depois dela", (t) => {
+  const saida = { lastAssistant: { content: [{ type: "thinking", thinking: "The user sent teste" }, { type: "text", text: "Oi!" }], usage: { input: 3, output: 25, cacheRead: 15000, cacheWrite: 10 } }, usage: { input: 3, output: 25, cacheRead: 15000, cacheWrite: 10 } };
+  const eventos = rodarPlugin(t, [["llm_input", CTX], ["agent_end", CTX, { success: true, messages: [] }], ["llm_output", CTX, saida]]);
+  assert.deepEqual(eventos.map((e) => [e.tipo, e.fase ?? null]), [["inicio", null], ["modelo", "inicio"], ["modelo", "fim"], ["resumo", null], ["fim", null]]);
+  const m = eventos[2];
+  assert.deepEqual([m.id, m.entrada, m.saida, m.cacheLido, m.cacheEscrito], ["modelo-1", 3, 25, 15000, 10]);
+  assert.ok(Number.isFinite(m.ms) && m.ms >= 0);
+  assert.deepEqual([eventos[3].chamadas, eventos[3].entrada, eventos[3].cacheLido], [1, 3, 15000]);
+});
+
+test("agent_end sem llm_output depois (tentativa com erro): o relógio fecha a chamada com o usage da última resposta e grava o fim", (t) => {
+  const mensagens = [{ role: "user", content: "teste" }, { role: "assistant", content: [{ type: "text", text: "Oi" }], usage: { input: 7, output: 9 } }];
+  const eventos = rodarPlugin(t, [["llm_input", CTX], ["agent_end", CTX, { success: false, messages: mensagens }]], { espera: 2200 });
+  assert.deepEqual(eventos.map((e) => [e.tipo, e.fase ?? null]), [["inicio", null], ["modelo", "inicio"], ["modelo", "fim"], ["resumo", null], ["fim", null]]);
+  assert.deepEqual([eventos[2].entrada, eventos[2].saida], [7, 9]);
+  assert.equal(eventos[4].ok, false);
+});
+
+test("turno seguinte antes do relógio: o anterior fecha primeiro, cada um com o seu fim", (t) => {
+  const outro = { ...CTX, runId: "r2" };
+  const eventos = rodarPlugin(t, [["llm_input", CTX], ["agent_end", CTX, { success: true, messages: [] }], ["llm_input", outro], ["llm_output", outro, { lastAssistant: { usage: { input: 1, output: 2 } } }], ["agent_end", outro, { success: true, messages: [] }]]);
+  assert.deepEqual(eventos.map((e) => [e.tipo, e.fase ?? null]), [["inicio", null], ["modelo", "inicio"], ["modelo", "fim"], ["resumo", null], ["fim", null], ["inicio", null], ["modelo", "inicio"], ["modelo", "fim"], ["resumo", null], ["fim", null]]);
+});

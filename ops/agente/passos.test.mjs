@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_ARQUIVO, MAX_TEXTO, arquivoDoNavegador, criarMedidor, eventoDeTool, usoDe, anoteiDaSaida, lerPassos, lerTurnoAtual, lerTurnos, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
+import { MAX_ARQUIVO, MAX_TEXTO, arquivoDoNavegador, criarMedidor, eventoDeTool, ultimaResposta, usoDe, anoteiDaSaida, lerPassos, lerTurnoAtual, lerTurnos, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
 
 test("rótulos: tools conhecidas em português comum, desconhecida vira Trabalhando", () => {
   assert.equal(rotuloDaTool("brain__listar"), "Lendo as anotações");
@@ -333,6 +333,9 @@ test("criarMedidor: cada volta do modelo com tempo e tokens; o resumo soma, cont
   assert.deepEqual(g.modeloFim({ content: [] }, { input: 40, output: 12, cacheRead: 15_000, total: 15_052 }), { tipo: "modelo", fase: "fim", id: "modelo-1", desde: 0, ms: 0, entrada: 40, saida: 12, cacheLido: 15_000 });
   g.modeloInicio();
   assert.equal(g.modeloFim({ usage: { input: 5, output: 1 } }, { input: 999 }).entrada, 5, "o da mensagem vale mais");
+  const a = criarMedidor(() => 0); assert.equal(a.aberta(), false); a.modeloInicio(); assert.equal(a.aberta(), true); a.modeloFim({}); assert.equal(a.aberta(), false);
+  assert.deepEqual(ultimaResposta([{ role: "assistant", usage: { input: 1 } }, { role: "user" }, { role: "assistant", usage: { input: 2 } }, { role: "toolResult" }]), { role: "assistant", usage: { input: 2 } });
+  assert.equal(ultimaResposta(undefined), null);
   // Sem usage em nenhuma volta, o resumo vai sem tokens (não zero).
   const s = criarMedidor(() => 0); s.modeloInicio(); s.modeloFim({});
   assert.deepEqual(s.resumo(), { tipo: "resumo", ms: 0, chamadas: 1, ferramentas: 0, erros: 0 });

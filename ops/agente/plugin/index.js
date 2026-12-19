@@ -119,7 +119,23 @@ export default {
     const chave = (ctx) => ctx.sessionKey ?? sessao(ctx);
     const gravar = (p, ctx, e) => p.m.registrarPasso(ESTADO(), sessao(ctx), e);
     const medidores = new Map(); // sessão -> medidor do turno (ops/agente/passos.mjs, criarMedidor)
+    // Fim do turno: fecha a chamada que ficou aberta, grava o resumo e o `fim`. No OpenClaw 2026.9.6 o agent_end vem ANTES
+    // do llm_output da mesma tentativa (attempt.ts dispara o agent_end; o llm_output sai depois, na finalização), e os dois
+    // sem espera. Por isso o agent_end só marca o fim: quem fecha é o llm_output que ainda vem, ou, se ele não vier
+    // (tentativa com erro não roda o llm_output), o relógio, com o usage da última resposta que o agent_end trouxe.
+    const ESPERA_DO_LLM_OUTPUT = 1500;
+    const fecharTurno = (p, ctx, sess) => {
+      const medidor = medidores.get(sess);
+      if (!medidor?.acabou) return;
+      clearTimeout(medidor.relogio);
+      medidores.delete(sess);
+      if (medidor.aberta()) { const e = medidor.modeloFim(p.m.ultimaResposta(medidor.acabou.mensagens)); if (e) gravar(p, ctx, e); }
+      gravar(p, ctx, medidor.resumo());
+      gravar(p, ctx, { tipo: "fim", ok: medidor.acabou.ok });
+      ultimoRun.delete(sess);
+    };
     api.on("llm_input", observa((p, ev, ctx) => {
+      if (medidores.get(sessao(ctx))?.acabou) fecharTurno(p, ctx, sessao(ctx)); // o turno anterior não pode ficar sem fim
       if (ctx.runId && ctx.runId === ultimoRun.get(sessao(ctx))) return; // uma volta do modelo por tool; o turno começa uma vez
       ultimoRun.set(sessao(ctx), ctx.runId);
       gravar(p, ctx, { tipo: "inicio", run: ctx.runId ?? null });
@@ -127,7 +143,11 @@ export default {
     }));
     // Trace do painel: cada volta do modelo (llm_input até llm_output) vira um evento `modelo` com o tempo e os tokens dela.
     api.on("llm_input", observa((p, ev, ctx) => { const m = medidores.get(sessao(ctx)); if (m) gravar(p, ctx, m.modeloInicio()); }));
-    api.on("llm_output", observa((p, ev, ctx) => { const e = medidores.get(sessao(ctx))?.modeloFim(ev.lastAssistant, ev.usage); if (e) gravar(p, ctx, e); }));
+    api.on("llm_output", observa((p, ev, ctx) => {
+      const m = medidores.get(sessao(ctx)), e = m?.modeloFim(ev.lastAssistant, ev.usage);
+      if (e) gravar(p, ctx, e);
+      if (m?.acabou) fecharTurno(p, ctx, sessao(ctx));
+    }));
     // O ctx do before_tool_call não traz o modelo; o do before_agent_reply traz (sonda do card 4). Vai no passo do ajudante.
     const modeloDaSessao = new Map();
     api.on("before_agent_reply", observa((p, ev, ctx) => { if (ctx.modelId) modeloDaSessao.set(sessao(ctx), ctx.modelId); }));
@@ -552,11 +572,13 @@ export default {
       return undefined;
     });
     api.on("agent_end", observa((p, ev, ctx) => {
-      const medidor = medidores.get(sessao(ctx));
-      medidores.delete(sessao(ctx));
-      if (medidor) gravar(p, ctx, medidor.resumo());
-      gravar(p, ctx, { tipo: "fim", ok: ev.success !== false });
-      ultimoRun.delete(sessao(ctx));
+      const sess = sessao(ctx), medidor = medidores.get(sess);
+      if (!medidor) { gravar(p, ctx, { tipo: "fim", ok: ev.success !== false }); ultimoRun.delete(sess); return; }
+      medidor.acabou = { ok: ev.success !== false, mensagens: ev.messages };
+      // Chamada já fechada (llm_output antes do agent_end): fecha agora. Aberta: espera o llm_output que ainda vem.
+      if (!medidor.aberta()) return fecharTurno(p, ctx, sess);
+      medidor.relogio = setTimeout(() => fecharTurno(p, ctx, sess), ESPERA_DO_LLM_OUTPUT);
+      medidor.relogio.unref?.();
     }));
   },
 };

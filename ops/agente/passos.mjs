@@ -251,8 +251,15 @@ export function criarMedidor(agora = Date.now) {
       return { tipo: "modelo", fase: "fim", id: a.id, desde: a.desde, ms: Math.max(0, agora() - a.desde), ...uso };
     },
     tool(ok) { ferramentas++; if (!ok) erros++; },
+    aberta: () => aberta !== null,
     resumo() { return { tipo: "resumo", ms: Math.max(0, agora() - inicio), chamadas, ferramentas, erros, ...(comUso ? soma : {}) }; },
   };
+}
+
+// A última resposta do modelo nas mensagens que o agent_end traz (o histórico da sessão): é dela o `usage` da chamada que o
+// llm_output não chegou a fechar.
+export function ultimaResposta(mensagens) {
+  return (Array.isArray(mensagens) ? mensagens : []).findLast((x) => x?.role === "assistant") ?? null;
 }
 
 // Blocos `text` da última resposta do modelo, juntos (sem thinking nem chamadas de tool).
