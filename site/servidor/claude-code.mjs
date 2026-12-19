@@ -34,7 +34,7 @@ import { pastaDoAgente } from '../../ops/pessoas/pessoa.mjs';
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno } from '../../ops/claude-code/commit.mjs';
-import { rodar as rodarPadrao, SEM_CHAVE, TOOLS_ROTINA } from '../../ops/claude-code/execucao.mjs';
+import { rodar as rodarPadrao, SEM_CHAVE, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execucao.mjs';
 import { ambienteDoFilho, somarConfigGit } from '../../ops/claude-code/ambiente.mjs';
 import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
 import { TOKEN_GH } from '../../ops/rotinas/github.mjs';
@@ -91,6 +91,9 @@ const NOTA = (cwd, branch, leitura, livre, brain) => leitura
   : livre
     ? `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""} e tem shell livre na VPS como o usuário ${userInfo().username}, sem sandbox: systemctl --user, logs, .env, qualquer pasta pelo Bash (Read/Edit/Write só na worktree e na home). O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.${DEPOIS_DO_COMMIT(brain)}${NOTA_SUPERPOWERS}]`
     : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o dono não a vê). Não rode git push nem gh pr: o servidor commita e envia para a main do repo (ou abre um PR rascunho se não der). O que não estiver nas permissões é negado: diga o que precisaria.${NOTA_SUPERPOWERS}]`;
+
+// Sem shell (app de desktop sem Acesso completo): escreve só na worktree, sem Bash; o servidor commita como no modo comum.
+const NOTA_SEM_SHELL = (branch) => `[Painel: conversa do Claude Code SEM TERMINAL. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""} e só tem Read, Edit, Write, Glob e Grep nela, mais as conexões; não há Bash nem comandos. Se a tarefa precisar rodar algo neste computador, diga que isso pede o Acesso completo (menu da Revy perto do relógio). O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.${NOTA_SUPERPOWERS}]`;
 
 // O AGENTE.md que a sincronização grava em privado/<dono>/agentes/<id>/; se ainda não existe, o mesmo texto do registro.
 function instrucoesDoAgente(raiz, pessoa, id) {
@@ -301,7 +304,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // Liberada: shell livre, sem sandbox (pedido do Gustavo, 01 dez 2026; repo-travado liberado também é livre).
       // Agente que não é a Revy escreve, mas nunca em modo livre (ambiente inteiro do painel, com as chaves da Composio).
       const ehAgente = Boolean(agente && agente !== REVY);
-      const livre = !leitura && !ehAgente;
+      // App de desktop sem Acesso completo (`terminal: false`): Claude Code sem Bash e nunca livre (claudeNoChat).
+      const semShell = lerCliente(raiz).terminal !== true;
+      const livre = !leitura && !ehAgente && !semShell;
       // Agente de Prospecção: perfil sem terminal (settings e tools próprias); o MCP dele só com o módulo ligado e o banco à mão.
       const ehProspeccao = ehAgente && tipoDoAgente(lerAgentes(raiz)[agente]) === 'prospeccao';
       const pastaProspeccao = ehProspeccao ? pastaDoAgente(raiz, pessoa, agente) : null;
@@ -355,14 +360,14 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         ? configuracaoDoAgenteProspeccao({ ...sessao, pastaDoAgente: pastaProspeccao, raiz, mcp: execProsp !== null })
         : configuracaoDaSessao({ ...sessao, escrita: !leitura });
       // O agente de Prospecção não tem a nota de "só leitura" nem a de commit: escreve na pasta dele e o commit não é dele.
-      const nota = ehProspeccao ? null : NOTA(p.cwd, p.branch, leitura, livre, !repo);
+      const nota = ehProspeccao ? null : semShell && !leitura ? NOTA_SEM_SHELL(p.branch) : NOTA(p.cwd, p.branch, leitura, livre, !repo);
       const avisos = [...((p.nota ?? p.primeira) && nota ? [nota] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
       if (ciclo.consumirParado(id)) avisos.unshift(NOTA_PARADO);
       if (arquivos.length) avisos.push(notaDeAnexosDoClaude(arquivos.map((a) => a.caminho)));
       if (notaDoCartao) avisos.push(notaDoCartao);
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r, recomecou = false;
-      const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura, mcpConfig, sistema, ajudantes, ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}`, extraDirs: [pastaProspeccao] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, parciais: true, sinal: parar.signal, aoEvento: passo, ...(envConta && { env: envConta }),
+      const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}`, extraDirs: [pastaProspeccao] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, parciais: true, sinal: parar.signal, aoEvento: passo, ...(envConta && { env: envConta }),
         // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
         aoSessao: () => ciclo.iniciou(id) });
       try {

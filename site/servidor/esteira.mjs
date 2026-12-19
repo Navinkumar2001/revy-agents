@@ -109,8 +109,13 @@ function comTela(arquivo) {
 }
 
 // O relógio do painel chama isto a cada minuto: com o módulo desligado em runtime, nada é despachado.
+// Sem shell (`terminal: false`, o app de desktop sem Acesso completo) o Desenvolvedor aparece, mas não roda: as etapas
+// usam Bash livre neste computador. O Novo pedido mostra a frase e a escrita volta 409 com ela.
+export const SEM_ACESSO = "O Desenvolvedor precisa do Acesso completo: ele roda comandos, testes e git neste computador. Para ligar, clique no ícone da Revy perto do relógio e escolha \"Acesso completo…\".";
+const comAcesso = (raiz) => lerCliente(raiz).terminal === true;
+
 export function tiqueSeLigado(esteira, raiz) {
-  if (!esteira || !moduloLigado("desenvolvedor", raiz)) return null;
+  if (!esteira || !moduloLigado("desenvolvedor", raiz) || !comAcesso(raiz)) return null;
   return esteira.tique();
 }
 
@@ -272,11 +277,12 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       if (caminho === "/api/esteira/vps") return vps(dono);
       if (caminho === "/api/esteira/opcoes") {
         const registro = lerContas(raiz);
-        return { modelos: modelosDaEsteira(env), contas: registro.contas.map((c) => c.nome), padrao: { conta: registro.padrao, modelo: CLAUDE_CODE.ref, esforco: CLAUDE_CODE.padrao } };
+        return { modelos: modelosDaEsteira(env), contas: registro.contas.map((c) => c.nome), semAcesso: comAcesso(raiz) ? null : SEM_ACESSO, padrao: { conta: registro.padrao, modelo: CLAUDE_CODE.ref, esforco: CLAUDE_CODE.padrao } };
       }
       return undefined;
     },
     async escrever(caminho, d, { dono }) {
+      if (!comAcesso(raiz)) throw erro(409, SEM_ACESSO);
       switch (caminho) {
         case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...comAnexos(dono, d.anexos) }) };
         case "/api/esteira/responder": {

@@ -5,6 +5,8 @@
 // sai do mapa e da Saúde (cliente que não fala pelo Telegram).
 // `terminal: false` tira o shell do dono: sem exec/process/Code Mode no agente, arquivos só na área privada e sem
 // Claude Code no Chat. Para rodar fora de uma VPS dedicada (o PC do cliente), onde o shell lê o disco todo.
+// `claudeSemTerminal: true` (app de desktop) devolve o Claude Code ao Chat mesmo com `terminal: false`, sem Bash e com
+// arquivos só na worktree da conversa (claudeNoChat; o modo sai em site/servidor/claude-code.mjs).
 // `local: true` marca a instalação no PC do cliente (sem VPS); `perfil` é o nome do perfil do OpenClaw (`~/.openclaw-<perfil>`),
 // que BRAIN_PERFIL, quando existe, sobrepõe; menos nos serviços da instalação local (ops/operacao/servico.mjs).
 // `modulos` liga as peças da fase 2, uma a uma ({ "pessoas": true }); o que não está lá, ou não é true, fica desligado.
@@ -33,6 +35,7 @@ export const PADRAO_CLIENTE = Object.freeze({
   usuarioSsh: null,
   ocultar: Object.freeze([]),
   terminal: true,
+  claudeSemTerminal: false,
   local: false,
   perfil: null,
   modulos: Object.freeze({}),
@@ -52,6 +55,7 @@ const REGRAS = {
   prefixoBranch: (v) => typeof v === "string" && /^[a-z0-9][a-z0-9-]*$/.test(v),
   canalMotor: (v) => v === "estavel" || v === "main",
   terminal: (v) => typeof v === "boolean",
+  claudeSemTerminal: (v) => typeof v === "boolean",
   local: (v) => typeof v === "boolean",
   perfil: (v) => typeof v === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(v),
   ocultar: (v) => Array.isArray(v) && v.every((x) => OCULTAVEIS.includes(x)),
@@ -100,6 +104,9 @@ function lerModulos(bruto, avisar) {
   }
   return ligados;
 }
+
+// O Chat tem Claude Code: com shell (terminal) ou no modo sem shell do app de desktop.
+export const claudeNoChat = (c) => c.terminal === true || c.claudeSemTerminal === true;
 
 export const moduloLigado = (nome, raiz = raizDoWorkspace()) => lerCliente(raiz).modulos[nome] === true;
 
