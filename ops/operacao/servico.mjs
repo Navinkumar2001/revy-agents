@@ -105,8 +105,10 @@ export function montarTarefas({ backup = "02:30", resumo = "08:00", tunel = fals
 }
 
 // Onde está o bash do Git for Windows. Nunca o do PATH: no Windows ele costuma ser o WSL.
+// O app de desktop traz o próprio bash (MinGit) e diz onde por BRAIN_BASH.
 export function acharBash({ ambiente = process.env, existe = existsSync, plataforma = process.platform } = {}) {
   if (plataforma !== "win32") return "bash";
+  if (ambiente.BRAIN_BASH && existe(ambiente.BRAIN_BASH)) return ambiente.BRAIN_BASH;
   const candidatos = [ambiente.ProgramFiles, ambiente["ProgramFiles(x86)"], ambiente.LOCALAPPDATA && join(ambiente.LOCALAPPDATA, "Programs")].filter(Boolean).map((p) => join(p, "Git", "bin", "bash.exe"));
   // Git instalado em outro lugar: o git.exe do PATH fica em <Git>\cmd.
   const chave = Object.keys(ambiente).find((k) => k.toUpperCase() === "PATH");
@@ -661,17 +663,23 @@ export function reiniciar(nomes = [], { raiz: raizDada, plataforma = process.pla
   if (plataforma === "darwin") return alvos.map((nome) => ({ nome, mortos: [], subiu: executar("launchctl", ["kickstart", "-k", `gui/${uid}/${LABEL_MAC(raiz)}${nome}`]).status === 0 }));
   // Linux: o próprio systemd reinicia a árvore inteira, não há processo para caçar.
   if (plataforma === "linux") return alvos.map((nome) => ({ nome, mortos: [], subiu: executar("systemctl", ["--user", "restart", `${UNIT_PREFIXO(raiz)}${nome}.service`]).status === 0 }));
+  // No app de desktop não há tarefa agendada: quem sobe de novo o serviço morto é o próprio app.
+  const peloApp = doApp(ambiente);
   return parar(alvos, { raiz, plataforma, ambiente, executar, pidProprio }).map(({ nome, mortos }) => ({
     nome,
     mortos,
-    subiu: executar("schtasks", ["/Run", "/TN", UNIT_PREFIXO(raiz) + nome]).status === 0,
+    subiu: peloApp || executar("schtasks", ["/Run", "/TN", UNIT_PREFIXO(raiz) + nome]).status === 0,
   }));
 }
 
+// Os serviços são filhos do app de desktop (modo B), não tarefas do agendador.
+export const doApp = (ambiente = process.env) => ambiente.BRAIN_SUPERVISOR === "desktop";
+
 // Liga um serviço sem matar o que já roda: o systemd e o launchd não sobem o segundo, e a tarefa do Windows ignora a
 // nova rodada com uma de pé. É como o timer e o painel ligam o WhatsApp pessoal.
-export function subir(nome, { raiz = raizDoWorkspace(), plataforma = process.platform, executar = executarDeVerdade, uid = process.getuid?.() ?? 501 } = {}) {
+export function subir(nome, { raiz = raizDoWorkspace(), plataforma = process.platform, executar = executarDeVerdade, uid = process.getuid?.() ?? 501, ambiente = process.env } = {}) {
   exigirServicos([nome]);
+  if (doApp(ambiente)) return false; // o app de desktop ainda não liga serviço sob demanda (WhatsApp pessoal)
   const [comando, args] = plataforma === "linux" ? ["systemctl", ["--user", "start", `${UNIT_PREFIXO(raiz)}${nome}.service`]]
     : plataforma === "darwin" ? ["launchctl", ["kickstart", `gui/${uid}/${LABEL_MAC(raiz)}${nome}`]]
     : ["schtasks", ["/Run", "/TN", UNIT_PREFIXO(raiz) + nome]];

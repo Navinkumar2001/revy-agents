@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { lerPessoas, textoDaResposta } from '../../ops/pessoas/pessoa.mjs';
-import { CONECTE_UM_MODELO, MODELOS, janelaAteCompactar, provedoresConectados } from '../../ops/agente/modelo.mjs';
+import { conecteUmModelo, MODELOS, janelaAteCompactar, provedoresConectados } from '../../ops/agente/modelo.mjs';
 import { registrarErro } from '../../ops/comum/erros.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { acharBash } from '../../ops/operacao/servico.mjs';
@@ -178,7 +178,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     else if (donos.includes(env.PAINEL_DONO)) dono = env.PAINEL_DONO;
     else motivo = 'Há mais de um dono em config/pessoas.json e falta PAINEL_DONO.';
     if (dono && conferirEnv && !existsSync(join(raiz, '.env'))) { dono = null; motivo = 'Falta o arquivo .env na raiz.'; }
-    const aviso = conferirEnv && !provedoresConectados(env).length ? CONECTE_UM_MODELO : null;
+    const aviso = conferirEnv && !provedoresConectados(env).length ? conecteUmModelo(env) : null;
     return { disponivel: dono !== null, dono, motivo, aviso };
   }
   // Sem dono ou sem modelo conectado o pedido para aqui; `andamento` e `cancelar` não barram por falta de modelo: sem modelo não há turno a parar nem lista a mostrar.

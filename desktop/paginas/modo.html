@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Revy</title>
+<link rel="stylesheet" href="paginas.css">
+</head>
+<body>
+<main>
+  <img src="../icone.png" alt="" width="56" height="56">
+  <h1>Onde a Revy vai rodar?</h1>
+  <p>Dá para trocar depois.</p>
+  <div class="escolhas">
+    <button class="escolha" type="button" data-modo="local" autofocus>
+      <strong>Neste computador <span class="etiqueta">sem servidor</span></strong>
+      <span>Tudo fica aqui, numa pasta sua. Ela funciona enquanto o computador estiver ligado.</span>
+    </button>
+    <button class="escolha" type="button" data-modo="remoto">
+      <strong>No meu servidor</strong>
+      <span>Já tenho um painel da Revy rodando num servidor (VPS) e quero abrir por aqui.</span>
+    </button>
+  </div>
+</main>
+<script src="modo.js"></script>
+</body>
+</html>

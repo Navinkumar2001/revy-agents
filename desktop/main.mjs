@@ -1,10 +1,15 @@
-// App de desktop da Revy, modo A: uma janela para o painel que roda no servidor (VPS).
-// As telas vêm do servidor; este app só cuida da janela, do ícone perto do relógio, do atalho e de abrir no login.
-import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor, nativeTheme } from "electron";
-import { readFileSync, writeFileSync, renameSync } from "node:fs";
+// App de desktop da Revy, com dois modos.
+// A: uma janela para o painel que roda no servidor (VPS). As telas vêm do servidor.
+// B: tudo neste computador. O app cria o workspace, sobe o Postgres embutido e os serviços do motor como filhos e
+//    abre o painel local. Fechar a janela esconde; Sair desliga os serviços e, por último, o banco (local/modo-local.mjs).
+import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor, nativeTheme, dialog } from "electron";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto } from "./logica.mjs";
+import { conferirPrimeiraAbertura, pastaPadrao } from "./local/logica-local.mjs";
+import { criarModoLocal } from "./local/modo-local.mjs";
+import { cookiesDoLogin, provedorDeChave } from "./local/sessao.mjs";
 
 const aqui = dirname(fileURLToPath(import.meta.url));
 const ATALHO = "CommandOrControl+Alt+R";
@@ -14,6 +19,10 @@ const AVISOS_A_CADA_MS = 20_000;
 let janela = null;
 let bandeja = null;
 let saindo = false;
+let local = null; // o modo B, quando ligado
+let desligado = false; // o modo B já desligou tudo (o quit pode seguir)
+let senhaDaPrimeiraVez = null; // só na memória, até o login automático depois da primeira abertura
+const versaoDoClaudeCode = () => JSON.parse(readFileSync(join(aqui, "package.json"), "utf8")).revy.claudeCode;
 
 // --- configuração (endereço do painel, tamanho da janela, aviso da bandeja) ---
 const arquivoConfig = () => join(app.getPath("userData"), "config.json");
@@ -117,6 +126,9 @@ function criarJanela() {
   janela.once("ready-to-show", () => { if (!ESCONDIDO) janela.show(); });
 
   // Fechar esconde: a Revy segue perto do relógio. Sair é pelo menu do ícone.
+  // Windows desligando ou saindo da conta: dá tempo de desligar o banco limpo.
+  janela.on("session-end", () => { saindo = true; desligarTudo(); });
+
   janela.on("close", (e) => {
     guardarMedidas();
     if (saindo) return;
@@ -155,13 +167,65 @@ function guardarMedidas() {
   gravarConfig({ janela: { ...(maximizada ? lerConfig().janela : janela.getNormalBounds()), maximizada } });
 }
 
+function abrirPagina(nome) {
+  janela.loadFile(join(aqui, "paginas", `${nome}.html`));
+  if (!janela.isVisible() && !ESCONDIDO) janela.once("ready-to-show", () => janela.show());
+}
+
 function abrirPainelOuPrimeiraTela() {
-  const { endereco } = lerConfig();
+  const { endereco, modo } = lerConfig();
+  if (modo === "local") return ligarLocal();
   if (endereco) janela.loadURL(enderecoInicial(endereco));
-  else {
-    janela.loadFile(join(aqui, "paginas", "primeira.html"));
-    janela.once("ready-to-show", () => janela.show());
+  else abrirPagina(modo === "remoto" ? "primeira" : "modo");
+}
+
+// ---- modo B ----
+function registrar(linha) {
+  try {
+    const pasta = join(app.getPath("userData"), "logs");
+    mkdirSync(pasta, { recursive: true });
+    appendFileSync(join(pasta, "revy.log"), `${new Date().toISOString()} ${linha}\n`);
+  } catch { /* sem log não para o app */ }
+}
+
+function modoLocal() {
+  local ??= criarModoLocal({ dados: app.getPath("userData"), claudeCode: versaoDoClaudeCode(), casa: process.env.REVY_CASA, log: registrar });
+  return local;
+}
+
+const avisarProgresso = (p) => { if (janela && !janela.isDestroyed()) janela.webContents.send("revy:progresso", p); };
+
+// Sobe tudo e abre o painel. Na primeira vez entra sozinho com a senha recém-criada e mostra a tela de conectar.
+async function ligarLocal() {
+  const { workspace } = lerConfig();
+  abrirPagina("preparando");
+  try {
+    const { origem } = await modoLocal().ligar({ workspace }, avisarProgresso);
+    gravarConfig({ endereco: origem });
+    if (senhaDaPrimeiraVez) {
+      await entrarSozinho(origem, lerConfig().dono, senhaDaPrimeiraVez).catch((e) => registrar(`login automático: ${e.message}`));
+      senhaDaPrimeiraVez = null;
+    }
+    if (!lerConfig().conectarVisto) abrirPagina("conectar");
+    else janela.loadURL(enderecoInicial(origem));
+  } catch (e) {
+    registrar(`não ligou: ${e.stack ?? e.message}`);
+    avisarProgresso({ erro: e.message });
   }
+}
+
+// Entra no painel local com a senha da primeira abertura e guarda o cookie na sessão da janela.
+async function entrarSozinho(origem, usuario, senha) {
+  const r = await fetch(`${origem}/entrar`, { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ usuario, senha }).toString() });
+  if (r.status !== 303) throw new Error(`o painel respondeu ${r.status}`);
+  for (const c of cookiesDoLogin(r.headers.getSetCookie(), origem)) await session.defaultSession.cookies.set(c);
+}
+
+// Sair: serviços e banco desligam antes de o app fechar.
+async function desligarTudo() {
+  if (!local || desligado) return;
+  try { await local.desligar(); } catch (e) { registrar(`desligar: ${e.message}`); }
+  desligado = true;
 }
 
 ipcMain.handle("revy:salvar-endereco", (_e, texto) => {
@@ -172,6 +236,65 @@ ipcMain.handle("revy:salvar-endereco", (_e, texto) => {
   return { ok: true };
 });
 ipcMain.handle("revy:tentar-de-novo", () => abrirPainelOuPrimeiraTela());
+ipcMain.handle("revy:escolher-modo", (_e, modo) => {
+  if (modo === "remoto") { gravarConfig({ modo: "remoto" }); abrirPagina("primeira"); }
+  if (modo === "local") abrirPagina("local");
+});
+ipcMain.handle("revy:voltar", () => { gravarConfig({ modo: null }); abrirPagina("modo"); });
+ipcMain.handle("revy:pasta-padrao", () => pastaPadrao(app.getPath("documents")));
+ipcMain.handle("revy:escolher-pasta", async () => {
+  const r = await dialog.showOpenDialog(janela, { title: "Pasta da Revy", properties: ["openDirectory", "createDirectory"] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle("revy:comecar-local", async (_e, dados) => {
+  const conferido = conferirPrimeiraAbertura(dados);
+  if (!conferido.ok) return conferido;
+  const workspace = dados.pasta.trim();
+  abrirPagina("preparando");
+  try {
+    const { dono } = await modoLocal().preparar({ workspace, nome: dados.nome.trim(), email: dados.email.trim(), senha: dados.senha }, avisarProgresso);
+    gravarConfig({ modo: "local", workspace, dono, endereco: null, conectarVisto: false });
+    montarMenu();
+    senhaDaPrimeiraVez = dados.senha;
+    ligarLocal();
+  } catch (e) {
+    registrar(`primeira abertura: ${e.message}`);
+    avisarProgresso({ erro: e.message, voltar: true });
+  }
+  return { ok: true };
+});
+ipcMain.handle("revy:conectar-chave", async (_e, { provedor, chave }) => {
+  try {
+    const { modelo } = await modoLocal().conectarChave(provedorDeChave(provedor), String(chave ?? "").trim());
+    return { ok: true, modelo: modelo.primary };
+  } catch (e) { return { ok: false, erro: e.message }; }
+});
+let loginDoClaude = null;
+ipcMain.handle("revy:claude-comecar", async () => {
+  try {
+    loginDoClaude ??= await modoLocal().loginClaude();
+    const { url } = await loginDoClaude.comecar("pessoal");
+    shell.openExternal(url);
+    return { ok: true };
+  } catch (e) { return { ok: false, erro: e.message }; }
+});
+ipcMain.handle("revy:claude-codigo", async (_e, codigo) => {
+  try {
+    const r = await loginDoClaude.codigo("pessoal", String(codigo ?? "").trim());
+    return r.ok ? { ok: true } : { ok: false, erro: "O Claude não aceitou o código. Comece de novo." };
+  } catch (e) { return { ok: false, erro: e.message }; }
+});
+ipcMain.handle("revy:ligar-composio", async (_e, { url, chave }) => {
+  try {
+    const r = await modoLocal().ligarComposio(String(url ?? "").trim(), String(chave ?? "").trim());
+    return { ok: true, aviso: r.erroAoReiniciar ? "Ligou, mas a Revy ainda está reiniciando." : null };
+  } catch (e) { return { ok: false, erro: e.message }; }
+});
+ipcMain.handle("revy:abrir-painel", () => {
+  gravarConfig({ conectarVisto: true });
+  janela.loadURL(enderecoInicial(lerConfig().endereco));
+});
+ipcMain.handle("revy:abrir-link", (_e, url) => { if (/^https:\/\//.test(String(url))) shell.openExternal(url); });
 ipcMain.handle("revy:endereco", () => lerConfig().endereco ?? "");
 // Barra de título no tema do painel (claro é o padrão dele; escuro só por escolha).
 ipcMain.on("revy:tema", (e, tema) => {
@@ -206,7 +329,12 @@ function montarMenu() {
   bandeja.setContextMenu(Menu.buildFromTemplate([
     { label: "Abrir a Revy", accelerator: ATALHO, click: mostrar },
     { label: "Recarregar", click: () => { mostrar(); janela.webContents.reloadIgnoringCache(); } },
-    { label: "Trocar o servidor…", click: () => { gravarConfig({ endereco: null }); mostrar(); abrirPainelOuPrimeiraTela(); } },
+    ...(lerConfig().modo === "local"
+      ? [
+          { label: "Conectar contas…", click: () => { mostrar(); abrirPagina("conectar"); } },
+          { label: "Abrir a pasta da Revy", click: () => shell.openPath(lerConfig().workspace) },
+        ]
+      : [{ label: "Trocar o servidor…", click: () => { gravarConfig({ endereco: null, modo: null }); mostrar(); abrirPainelOuPrimeiraTela(); } }]),
     { type: "separator" },
     {
       label: "Abrir quando o computador ligar",
@@ -222,7 +350,15 @@ function montarMenu() {
   ]));
 }
 
-app.on("before-quit", () => { saindo = true; guardarMedidas(); });
+app.on("before-quit", (e) => {
+  saindo = true;
+  guardarMedidas();
+  // Modo B: o quit espera os serviços e o banco desligarem.
+  if (local && !desligado) {
+    e.preventDefault();
+    desligarTudo().finally(() => app.quit());
+  }
+});
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("activate", mostrar); // macOS: clique no ícone do Dock
 app.on("window-all-closed", () => {}); // segue viva no ícone perto do relógio

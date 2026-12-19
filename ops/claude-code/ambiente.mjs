@@ -13,6 +13,8 @@ const EXATAS = new Set([
   "PATH", "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "USER", "LOGNAME", "LANG", "TZ", "TERM", "TMPDIR", "SHELL", "CLAUDE_CONFIG_DIR",
   // Windows (nos testes e no PC do Gustavo)
   "USERPROFILE", "SYSTEMROOT", "SystemRoot", "APPDATA", "LOCALAPPDATA", "PATHEXT", "COMSPEC", "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH", "Path",
+  // App de desktop (modo B): o bash do MinGit dele, e o `node` dos hooks, que é o próprio app rodando como Node.
+  "CLAUDE_CODE_GIT_BASH_PATH", "ELECTRON_RUN_AS_NODE",
 ]);
 // XDG_RUNTIME_DIR fica de fora: com ele o código do modelo falaria com o systemd --user.
 const PREFIXOS = ["LC_"];

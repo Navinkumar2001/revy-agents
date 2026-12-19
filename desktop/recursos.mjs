@@ -1,0 +1,84 @@
+#!/usr/bin/env node
+// Monta desktop/recursos/, o que o instalador do modo B leva em resources/ (o depois-de-empacotar.cjs copia):
+//   motor/     o motor deste repo (arquivos do git, sem testes, desktop/, docs/ e landing/) com o node_modules de produção
+//   mingit/    o Git para Windows mínimo, com uma cópia do sh.exe (bash 5) chamada bash.exe
+//   postgres/  os binários do embedded-postgres, sem as DLLs do pgAdmin
+//   npm/       o npm que baixa o OpenClaw e o Claude Code na primeira abertura (o Electron não traz npm)
+// Rodar de novo refaz o motor e o resto só se falta. Uso: npm run recursos
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const DESKTOP = dirname(fileURLToPath(import.meta.url));
+const REPO = join(DESKTOP, "..");
+const SAIDA = join(DESKTOP, "recursos");
+const MINGIT = {
+  url: "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip",
+  sha256: "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28",
+};
+const FORA_DO_MOTOR = [/^desktop\//, /^docs\//, /^landing\//, /\.test\.mjs$/, /^\.github\//];
+
+const passo = (t) => console.log(`recursos: ${t}`);
+
+async function mingit() {
+  const pasta = join(SAIDA, "mingit");
+  if (existsSync(join(pasta, "usr", "bin", "bash.exe"))) return passo("mingit já está");
+  passo("baixando o MinGit");
+  const r = await fetch(MINGIT.url);
+  if (!r.ok) throw new Error(`MinGit: ${r.status}`);
+  const zip = Buffer.from(await r.arrayBuffer());
+  const hash = createHash("sha256").update(zip).digest("hex");
+  if (hash !== MINGIT.sha256) throw new Error(`MinGit com sha256 errado: ${hash}`);
+  rmSync(pasta, { recursive: true, force: true });
+  mkdirSync(pasta, { recursive: true });
+  const arquivo = join(SAIDA, "mingit.zip");
+  writeFileSync(arquivo, zip);
+  // O tar do Windows (bsdtar) abre zip; o do Git Bash, se vier antes no PATH, não.
+  const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+  execFileSync(tar, ["-xf", arquivo, "-C", pasta]);
+  rmSync(arquivo);
+  // O serviço do gateway roda `exec bash ...` e o Claude Code quer um bash.exe: o sh.exe do MinGit é o bash 5.
+  copyFileSync(join(pasta, "usr", "bin", "sh.exe"), join(pasta, "usr", "bin", "bash.exe"));
+}
+
+function motor() {
+  const pasta = join(SAIDA, "motor");
+  passo("copiando o motor");
+  rmSync(pasta, { recursive: true, force: true });
+  const arquivos = execFileSync("git", ["ls-files", "-z"], { cwd: REPO, encoding: "utf8" }).split("\0").filter(Boolean).filter((a) => !FORA_DO_MOTOR.some((r) => r.test(a)));
+  for (const rel of arquivos) {
+    const de = join(REPO, ...rel.split("/"));
+    if (!existsSync(de)) continue;
+    const para = join(pasta, ...rel.split("/"));
+    mkdirSync(dirname(para), { recursive: true });
+    copyFileSync(de, para);
+  }
+  passo(`motor: ${arquivos.length} arquivos; instalando as dependências de produção`);
+  // npm.cmd só roda pelo shell no Windows; a linha é fixa, sem nada de fora.
+  const r = spawnSync("npm ci --omit=dev --no-fund --no-audit", { cwd: pasta, stdio: "inherit", shell: true });
+  if (r.status !== 0) throw new Error("npm ci do motor falhou");
+}
+
+function postgres() {
+  const pasta = join(SAIDA, "postgres");
+  if (existsSync(join(pasta, "bin", "pg_ctl.exe"))) return passo("postgres já está");
+  passo("copiando o Postgres");
+  const origem = join(DESKTOP, "node_modules", "@embedded-postgres", "windows-x64", "native");
+  cpSync(origem, pasta, { recursive: true, filter: (de) => !/[\\/](wx[^\\/]*\.dll|testplug\.dll)$/i.test(de) });
+}
+
+function npm() {
+  const pasta = join(SAIDA, "npm");
+  if (existsSync(join(pasta, "bin", "npm-cli.js"))) return passo("npm já está");
+  passo("copiando o npm");
+  cpSync(join(DESKTOP, "node_modules", "npm"), pasta, { recursive: true });
+}
+
+mkdirSync(SAIDA, { recursive: true });
+await mingit();
+postgres();
+npm();
+if (!process.argv.includes("--sem-motor")) motor();
+passo(`pronto (versão do app ${JSON.parse(readFileSync(join(DESKTOP, "package.json"), "utf8")).version})`);

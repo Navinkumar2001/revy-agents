@@ -617,3 +617,17 @@ test("WhatsApp pessoal: unit sem [Install] e que só volta se cair com erro; sub
   assert.deepEqual(chamadas, ["systemctl --user start brain-whatsapp-pessoal.service", "launchctl kickstart gui/501/dev.brain.whatsapp-pessoal", "schtasks /Run /TN brain-whatsapp-pessoal"]);
   assert.throws(() => subir("outro", { raiz: RAIZ, executar }), /serviço desconhecido/);
 });
+
+test("app de desktop: BRAIN_BASH vence o Git instalado; reiniciar só mata (o app sobe de novo) e subir não chama o agendador", () => {
+  const meu = "C:\\Revy\\mingit\\usr\\bin\\bash.exe";
+  const padrao = join(AMBIENTE.ProgramFiles, "Git", "bin", "bash.exe");
+  assert.equal(acharBash({ ambiente: { ...AMBIENTE, BRAIN_BASH: meu }, existe: () => true, plataforma: "win32" }), meu);
+  assert.equal(acharBash({ ambiente: { ...AMBIENTE, BRAIN_BASH: meu }, existe: (c) => c === padrao, plataforma: "win32" }), padrao);
+  const s = comProcessos();
+  const r = reiniciar(["painel"], { raiz: RAIZ, plataforma: "win32", ambiente: { BRAIN_SUPERVISOR: "desktop" }, executar: s.executar, pidProprio: 1 });
+  assert.deepEqual(r, [{ nome: "painel", mortos: [10, 11], subiu: true }]);
+  assert.equal(s.chamadas.filter((c) => c[0] === "schtasks").length, 0);
+  const n = sistema();
+  assert.equal(subir("whatsapp-pessoal", { raiz: RAIZ, plataforma: "win32", executar: n.executar, ambiente: { BRAIN_SUPERVISOR: "desktop" } }), false);
+  assert.equal(n.chamadas.length, 0);
+});

@@ -2,7 +2,7 @@
 // Todo processo passa por `executar`; o npm roda como `node npm-cli.js`, sem shell.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 
@@ -10,8 +10,9 @@ export function versaoFixa(motor = raizDoMotor()) {
   return JSON.parse(readFileSync(join(motor, "package.json"), "utf8")).brain.openclaw;
 }
 
-export function pastaDoRuntime(motor = raizDoMotor()) {
-  return join(motor, "runtime");
+// O app de desktop guarda o runtime na pasta de dados dele (BRAIN_RUNTIME): o motor vem dentro do app e é trocado a cada versão.
+export function pastaDoRuntime(motor = raizDoMotor(), { env = process.env } = {}) {
+  return env.BRAIN_RUNTIME ? resolve(env.BRAIN_RUNTIME) : join(motor, "runtime");
 }
 
 export function versaoDoRuntime(motor = raizDoMotor()) {
