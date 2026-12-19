@@ -26,12 +26,6 @@ export function bolinha(estado) {
 }
 export const podeEnviar = estado => estado?.estado === 'logado';
 
-// "Liberar escrita": a conversa começa só lendo; o clique do dono deixa o Claude editar e o servidor commitar e empurrar.
-// Um interruptor só (o botão não muda de lugar): o rótulo diz o estado, o clique troca.
-export const escritaNoChat = escrita => escrita === true
-  ? { ligada: true, rotulo: 'Escrita liberada', ligar: false, dica: 'Ligada: o Claude Code edita, roda testes e o servidor commita e empurra. Clique para voltar a só ler.' }
-  : { ligada: false, rotulo: 'Só leitura', ligar: true, dica: 'O Claude Code só lê. Clique para liberar editar, commitar e empurrar.' };
-
 // Uso de uma janela da conta, como o seletor mostra: "5h 34% · renova 21h". No mesmo dia vale a hora;
 // em outro dia, o dia. Leitura com mais de 1 h avisa há quanto tempo foi lida.
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];

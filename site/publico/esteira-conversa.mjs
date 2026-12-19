@@ -34,9 +34,11 @@ export function bolinhaDoCard({ estado, esperandoVoce } = {}) {
   if (['grill', 'produto', 'fazendo'].includes(estado)) return 'trabalhando';
   return estado === 'na-fila' ? 'fila' : null;
 }
-// "QA: nada barrado · Review: nada barrado" do card concluído; etapa que nunca fechou fica de fora.
+// O que os testes e a conferência acharam, no card concluído, em palavras de gente (antes "QA: nada barrado"); etapa que
+// nunca fechou fica de fora.
+const BARREIRA = { qa: ['Testes', 'pediram ajuste', 'passaram de primeira'], review: ['Conferência', 'pediu ajuste', 'sem pedido de ajuste'] };
 export function linhaDeBarreira(barrou) {
-  const partes = [['qa', 'QA'], ['review', 'Review']].filter(([k]) => typeof barrou?.[k] === 'boolean').map(([k, nome]) => `${nome}: ${barrou[k] ? 'barrou' : 'nada barrado'}`);
+  const partes = Object.entries(BARREIRA).filter(([k]) => typeof barrou?.[k] === 'boolean').map(([k, [nome, sim, nao]]) => `${nome}: ${barrou[k] ? sim : nao}`);
   return partes.join(' · ');
 }
 export const rotuloDaEtapa = (etapa) => ROTULO_ETAPA[etapa] ?? String(etapa);
@@ -85,7 +87,7 @@ export function qaHtml({ criterios, prints, numero, aberto, todos = false } = {}
   const lista = (Array.isArray(criterios) ? criterios : []).filter(Boolean), imagens = Array.isArray(prints) ? prints : [];
   if (!lista.length && !imagens.length) return '';
   const falhas = lista.filter((c) => !c.passou), mostrados = falhas.length && !todos ? falhas : lista;
-  const frase = falhas.length ? `QA: ${falhas.length} de ${lista.length} ${plural(falhas.length, 'falhou', 'falharam')}` : `QA: ${lista.length} de ${lista.length} ${plural(lista.length, 'passou', 'passaram')}`;
+  const frase = falhas.length ? `Testes: ${falhas.length} de ${lista.length} ${plural(falhas.length, 'falhou', 'falharam')}` : `Testes: ${lista.length} de ${lista.length} ${plural(lista.length, 'passou', 'passaram')}`;
   const itens = mostrados.map((c) => `<li class="es-criterio ${c.passou ? 'passou' : 'falhou'}"><span class="es-marca-q" aria-label="${c.passou ? 'Passou' : 'Falhou'}">${c.passou ? '✓' : '✗'}</span><div class="es-criterio-txt"><strong>C${escapar(c.numero ?? '')} ${escapar(c.titulo ?? '')}</strong>${c.evidencia ? `<span class="es-evidencia">${escapar(c.evidencia)}</span>` : ''}${c.pendente ? '<span class="es-evidencia">conferir no ar</span>' : ''}</div></li>`).join('');
   const corpo = `${itens ? `<ul class="es-criterios">${itens}</ul>` : ''}${falhas.length && !todos && lista.length > falhas.length ? verTodos(lista.length) : ''}`;
   // Rodada nova ainda sem critério (o qa.md anterior já foi guardado): só o link dos prints que existem.
@@ -105,10 +107,10 @@ export function designHtml(numero, versao) {
 // `achados`: [{ id, bloqueante, local, texto }]; os bloqueantes primeiro. `existe`: o review.md já foi escrito.
 export function achadosHtml(achados, { existe = false, aberto, todos = false } = {}) {
   const lista = (Array.isArray(achados) ? achados : []).filter(Boolean);
-  if (!lista.length) return existe ? `<div class="es-recolhe es-review"><p class="es-simples"><span class="es-sinal ok" aria-hidden="true">✓</span><span class="es-frase">Review: nada a corrigir</span></p></div>` : '';
+  if (!lista.length) return existe ? `<div class="es-recolhe es-review"><p class="es-simples"><span class="es-sinal ok" aria-hidden="true">✓</span><span class="es-frase">Conferência: nada a corrigir</span></p></div>` : '';
   const graves = lista.filter((a) => a.bloqueante), leves = lista.filter((a) => !a.bloqueante);
   const ordenados = [...graves, ...leves], mostrados = graves.length && !todos ? graves : ordenados;
-  const frase = graves.length ? `Review: ${graves.length} ${plural(graves.length, 'problema', 'problemas')} para corrigir` : `Review: nada grave, ${leves.length} ${plural(leves.length, 'observação', 'observações')}`;
+  const frase = graves.length ? `Conferência: ${graves.length} ${plural(graves.length, 'problema', 'problemas')} para corrigir` : `Conferência: nada grave, ${leves.length} ${plural(leves.length, 'observação', 'observações')}`;
   const itens = mostrados.map((a) => `<li class="es-achado ${a.bloqueante ? 'bloqueante' : 'leve'}"><span class="es-etiqueta">${a.bloqueante ? 'Bloqueante' : 'Leve'}</span><div class="es-achado-txt"><strong>${escapar(a.id ?? '')} <code>${escapar(a.local ?? '')}</code></strong><span>${escapar(a.texto ?? '')}</span></div></li>`).join('');
   return `<div class="es-recolhe es-review"><details${aberto ?? graves.length > 0 ? ' open' : ''}>${linha(!graves.length, frase)}<ul class="es-achados">${itens}</ul>${graves.length && !todos && leves.length ? verTodos(lista.length) : ''}</details></div>`;
 }
@@ -139,7 +141,7 @@ const SO_CAMINHO = /^\/(?![/\\])[^\s\u0000-\u001f]*$/;
 export function linkDoAndamento(link) {
   const url = typeof link === 'string' ? link : typeof link?.url === 'string' ? link.url : null;
   if (!url) return null;
-  const texto = typeof link?.texto === 'string' && link.texto.trim() ? link.texto.trim() : /\/pull\/\d+$/.test(url) ? 'Ver a PR' : 'Abrir';
+  const texto = typeof link?.texto === 'string' && link.texto.trim() ? link.texto.trim() : /\/pull\/\d+$/.test(url) ? 'Ver as mudanças' : 'Abrir';
   if (SO_CAMINHO.test(url)) return { texto, href: url };
   try { const u = new URL(url); return u.protocol === 'https:' && u.hostname === 'github.com' ? { texto, href: u.href } : null; } catch { return null; }
 }

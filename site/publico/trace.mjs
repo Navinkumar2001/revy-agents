@@ -81,8 +81,9 @@ const tipoDe = (p) => (ESPERA.test(p.rotulo) ? 'espera' : 'ferramenta');
 // rodaram, e a janela diz isso. `comModelo`: o motor mediu as chamadas ao modelo.
 export function montarTrace(m) {
   const tools = (Array.isArray(m?.passos) ? m.passos : []).filter(daTool).filter((p) => naoNeg(p.ms) !== undefined);
-  if (!tools.length) return null;
-  const trace = traceValido(m.trace) ?? {};
+  const trace = traceValido(m?.trace) ?? {};
+  // Turno sem ferramenta (só o modelo respondeu) também abre, desde que a chamada tenha sido medida.
+  if (!tools.length && !trace.modelos?.length) return null;
   const medido = tools.every((p) => naoNeg(p.ini) !== undefined);
   let fim = 0;
   const linhas = [];

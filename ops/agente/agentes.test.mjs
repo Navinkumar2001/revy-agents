@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ESTEIRA_PADRAO } from "../esteira/config.mjs";
 import { PROSPECCAO_PADRAO } from "../prospeccao/config.mjs";
-import { agenteDaEntrada, apagarAgente, botDoAgente, contaDoBot, criarAgente, definirAprende, definirBot, reivindicarApresentacao, devolverApresentacao, concluirApresentacao, variavelDoBot, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, tipoDoAgente, validarAgente } from "./agentes.mjs";
+import { agenteDaEntrada, apagarAgente, botDoAgente, contaDoBot, criarAgente, definirAprende, definirBot, definirCor, reivindicarApresentacao, devolverApresentacao, concluirApresentacao, variavelDoBot, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, tipoDoAgente, validarAgente } from "./agentes.mjs";
 
 const ok = { nome: "Carreira", personagem: "carreira", faz: "cuida da carreira", instrucoes: "seja direto", contas: [] };
 const tmp = () => mkdtempSync(join(tmpdir(), "agentes-"));
@@ -262,6 +262,19 @@ test("definirAprende mexe só na chave: o resto da ficha fica; esteira, id errad
   assert.throws(() => definirAprende(r, id, "sim"), (e) => e.status === 400);
   assert.throws(() => definirAprende(r, "fantasma", true), (e) => e.status === 404);
   assert.throws(() => definirAprende(r, "../x", true), (e) => e.status === 404);
+});
+test("definirCor grava a cor da conversa (#rrggbb, minúscula); null tira; vale para a Revy; salvar pela ficha não apaga", () => {
+  const r = tmp(); const { id, agente: antes } = criarAgente(r, ok);
+  assert.deepEqual(definirCor(r, id, "#4F7DF3").agente, { ...antes, cor: "#4f7df3" });
+  assert.equal(lerAgentes(r)[id].cor, "#4f7df3");
+  assert.equal(salvarAgente(r, id, { ...ok, faz: "outra coisa" }).agente.cor, "#4f7df3", "a ficha não manda a cor e não a apaga");
+  assert.deepEqual(definirCor(r, id, null).agente, { ...antes, faz: "outra coisa" });
+  assert.equal(definirCor(r, "revy", "#8a8f98").agente.cor, "#8a8f98");
+  assert.equal(lerAgentes(r).revy.cor, "#8a8f98");
+  assert.equal(lerAgentes(r).revy.contas, "todas");
+  for (const ruim of ["azul", "#fff", "#12345g", "url(x)", 3, ""]) assert.throws(() => definirCor(r, id, ruim), (e) => e.status === 400, String(ruim));
+  assert.throws(() => definirCor(r, "fantasma", "#4f7df3"), (e) => e.status === 404);
+  assert.throws(() => definirCor(r, "../x", "#4f7df3"), (e) => e.status === 404);
 });
 test("salvar sem papel, grupo e aprende mantém os gravados; vazio e falso tiram; a Revy não tem grupo", () => {
   const r = tmp(); criarAgente(r, { ...ok, papel: "Coach", grupo: "Pessoal", aprende: true });

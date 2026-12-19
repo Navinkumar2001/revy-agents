@@ -11,7 +11,7 @@ import { lerBlocos } from './blocos.mjs';
 import { semFormatoDoPainel } from './formato-do-painel.mjs';
 import { inscreverPush } from './push.js';
 import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, jaLeu, tentarDeNovo } from './fila-envio.mjs';
-import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
+import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
@@ -23,9 +23,23 @@ import { conversasPorDia } from './barra-lista.mjs';
 import { fecharBarra, mostrarConversas } from '/trilho.js';
 import { lerJunto } from './leitura-junta.mjs';
 import { guardarConversaCedo, htmlParaGuardar, lerConversaCedo } from './conversa-guardada.mjs';
+import { letraDaFonte, manchete, resumoDosPassos, separadorDeHora, tabelaEmCsv, tabelaEmMarkdown } from './chat-forma.mjs';
+import { ligarSeletor } from './seletor-modelo.mjs';
+import { ligarMenuMais } from './menu-mais.mjs';
+import { ligarGaveta } from './gaveta-ajustes.mjs';
+import { corDoAgente } from './gaveta-dados.mjs';
+import { casarTurnos, mensagemAoVivo, rotuloDoTurno, turnoGravavel } from './turnos.mjs';
 
 const $ = id => document.getElementById(id);
+// O seletor único de modelo e esforço e o "+" do campo (seletor-modelo.mjs, menu-mais.mjs; spec de 19 dez 2026).
+const seletor = ligarSeletor({ caixa: $('modelo-escolha'), botao: $('seletor'), menu: $('menu-modelo'), selModelo: $('escolher-modelo'), selEsforco: $('escolher-esforco'), listaModelos: $('lista-modelos'), listaEsforcos: $('lista-esforcos'), blocoEsforco: $('bloco-esforco'), nota: $('nota-modelo') });
+const menuMais = ligarMenuMais({ caixa: document.querySelector('.cv-mais'), botao: $('mais'), menu: $('menu-mais'), fechaCom: [() => fecharMenuProjetos()] });
 let conversa = null, csrf, agente, estadoClaudeCode = null;
+// A ficha da Revy na lista de agentes (só a cor dela importa aqui); a de outro agente é o agenteFixo.
+let fichaDaRevy = null;
+const gaveta = ligarGaveta({ botao: $('ajustes'), raiz: $('gaveta'), seletor, csrf: () => csrf, rosto: (a) => avatarHtml(a, 56),
+  agente: () => (agenteFixo ? { id: agenteId, nome: agenteFixo.nome, fixo: agenteFixo } : { id: 'revy', nome: 'Revy', fixo: fichaDaRevy }),
+  aoCor: (cor) => { if (!agenteFixo) fichaDaRevy = { ...(fichaDaRevy ?? {}), cor }; pintarCor(); } });
 let voz = null; // a tela de voz, quando o módulo está ligado (ligarVoz, no fim do arquivo)
 // Conversas esperando o agente: id -> {abortar, pendente, passos}. Cada conversa responde uma vez por vez (o servidor
 // trava igual), mas várias andam juntas. `pendente` é a bolha "digitando", que segue viva fora da tela.
@@ -115,6 +129,8 @@ function ajustar() {
   campo.style.height = 'auto';
   campo.style.height = `${Math.min(campo.scrollHeight, 208)}px`;
 }
+// "Mensagem para Desenvolvedor"; no celular, só "Mensagem" (o nome não cabe ao lado do seletor).
+const paraOAgente = () => (matchMedia('(max-width: 520px)').matches ? 'Mensagem' : `Mensagem para ${agenteFixo?.nome ?? 'Revy'}`);
 function controles() {
   const podeEscrever = Boolean(agente?.disponivel && !somenteLeitura && !agenteApagado);
   // Falar não abre em cima de um turno de texto: as duas escritas disputariam a mesma conversa.
@@ -123,7 +139,7 @@ function controles() {
   // Com resposta em andamento dá para seguir escrevendo: o Enter põe na fila.
   $('pedido').disabled = !podeEscrever;
   if (agenteApagado) $('pedido').placeholder = MOTIVO_APAGADO;
-  else if (!somenteLeitura) $('pedido').placeholder = ocupada() ? 'Escreva a próxima; ela entra na fila…' : 'Escreva sua mensagem…';
+  else if (!somenteLeitura) $('pedido').placeholder = ocupada() ? 'Escreva a próxima; ela entra na fila…' : paraOAgente();
   const subindo = pend.some(a => a.estado === 'enviando'), falhou = pend.some(a => a.estado === 'erro');
   $('enviar').disabled = ocupada() ? !podeEscrever || !$('pedido').value.trim() : !livre || subindo || falhou || (!$('pedido').value.trim() && !pend.length) || Boolean(criando && !criacao());
   // Com o turno em curso, Enter põe na fila (como no Claude); a fila aparece na conversa. No celular não há Enter: com
@@ -139,7 +155,7 @@ function controles() {
     const escrito = $('pedido').value.trim();
     // Card cancelado não responde mais: o campo fecha e diz o que fazer. Concluído ainda responde e aceita mais pedido. Com a pergunta do repo aberta, o que se escreve é a resposta.
     const fim = cardAtual?.card.estado === 'cancelado' ? 'Card cancelado. Abra uma Nova conversa.' : '';
-    $('pedido').placeholder = novo ? 'Novo pedido: o que você quer que eu faça?' : fim || (temPerguntaAberta(conversa) ? 'Escolha acima ou escreva sua resposta…' : cardAtual?.card.estado === 'feito' ? 'Pergunte ou peça mais alguma coisa…' : 'Escreva para o card…');
+    $('pedido').placeholder = novo ? 'Novo pedido: o que você quer que eu faça?' : fim || (temPerguntaAberta(conversa) ? 'Escolha acima ou escreva sua resposta…' : cardAtual?.card.estado === 'feito' ? 'Pergunte ou peça mais alguma coisa…' : paraOAgente());
     if (fim) { $('pedido').disabled = true; $('anexar').disabled = true; }
     // O repo não é pré-requisito: o pedido pode nomeá-lo, e sem ele o card pergunta.
     $('enviar').disabled = !podeEscrever || !escrito || subindo || falhou || Boolean(fim);
@@ -429,6 +445,8 @@ function pintarModelo() {
   sm.title = fixo ? 'Fixo neste card' : est ? 'Modelo do novo pedido' : 'Modelo desta conversa';
   se.title = fixo ? 'Fixo neste card' : 'Esforço de raciocínio';
   pintarEstadoClaudeCode();
+  seletor.pintar({ visivel: !sm.parentElement.hidden, fixo, notaTexto: fixo ? 'Fixo neste card.' : est ? 'Vale para o novo pedido.' : 'Vale para as próximas mensagens desta conversa.',
+    descreve: ref => (usaConta(ref) ? `Assinatura do Claude${contaAtual && contasLigadas() ? ` · conta ${contaAtual}` : ''}` : '') });
 }
 // Conta do Claude da conversa (contas ligadas: o estado traz `contas` e `padrao`). `contaFixa` é a escolha à mão ou a
 // conta que a conversa já usou (salva no banco); sem ela, a skill do chip e o projeto levam o seletor para a padrão deles.
@@ -470,23 +488,14 @@ function pintarEstadoClaudeCode() {
   const el = $('cc-estado'), ligado = ehClaudeCode(modeloAtual);
   if (ligado && !contasPedidas && estadoClaudeCode && !Array.isArray(estadoClaudeCode.contas)) { contasPedidas = true; atualizarEstadoClaudeCode(); }
   // O DeepSeek não tem login: a bolinha (e a lista de contas) é só do Claude Code da assinatura.
-  el.hidden = !usaConta(modeloAtual);
   recalcularConta(); pintarConta();
-  pintarEscrita(); pintarNavegador();
-  if (!usaConta(modeloAtual)) return;
-  const b = bolinha(estadoDaConta());
-  el.className = `cv-cc-estado ${b.classe}`; el.title = b.dica; el.setAttribute('aria-label', `Claude: ${b.rotulo}. ${b.dica}`); el.querySelector('span').textContent = b.rotulo;
-}
-// "Liberar escrita" (spec de 30 nov 2026): a conversa do Claude Code começa só lendo; o clique libera editar e empurrar.
-let escritaLiberada = false;
-function pintarEscrita() {
-  const caixa = $('cc-escrita'), visivel = ehClaudeCode(modeloAtual) && Boolean(conversa);
-  caixa.hidden = !visivel;
-  if (!visivel) return;
-  // Um interruptor só, sempre no mesmo lugar: liga e desliga no mesmo clique.
-  const e = escritaNoChat(escritaLiberada), b = $('cc-escrita-botao');
-  b.setAttribute('aria-checked', String(e.ligada)); b.title = e.dica;
-  b.querySelector('.cv-escrita-t').textContent = e.rotulo;
+  pintarNavegador();
+  // Logado não aparece (spec de 19 dez 2026): só o problema, dentro do menu do seletor, com a dica do que fazer.
+  const b = usaConta(modeloAtual) ? bolinha(estadoDaConta()) : null;
+  el.hidden = !b || b.chave === 'logado';
+  $('seletor').classList.toggle('com-aviso', !el.hidden);
+  if (el.hidden) return;
+  el.className = `cv-cc-estado ${b.classe}`; el.title = b.dica; el.querySelector('span').textContent = `Claude: ${b.rotulo}. ${b.dica}`;
 }
 // Navegador do Claude Code nesta conversa. Opção fora do ar some da lista, menos a escolha atual (fica desabilitada, com o motivo).
 let navegadorAtual = 'nenhum', navegadoresDisp = [];
@@ -503,15 +512,16 @@ function pintarNavegador() {
   }));
   sel.value = navegadorAtual;
 }
+// O navegador da conversa do Claude Code. A escrita não é mais lida: toda conversa tem acesso completo (19 dez 2026).
 async function atualizarEscrita() {
-  if (!ehClaudeCode(modeloAtual) || !conversa) { escritaLiberada = false; navegadoresDisp = []; pintarEscrita(); pintarNavegador(); return; }
+  if (!ehClaudeCode(modeloAtual) || !conversa) { navegadoresDisp = []; pintarNavegador(); return; }
   const daConversa = conversa;
   try {
     const e = await pedir(`/api/claude-code/estado?conversa=${encodeURIComponent(daConversa)}`);
     if (conversa !== daConversa) return; // a pessoa trocou de conversa: a resposta é da outra
-    escritaLiberada = e.escrita === true; navegadorAtual = e.navegador ?? 'nenhum'; navegadoresDisp = Array.isArray(e.navegadores) ? e.navegadores : [];
-  } catch { if (conversa !== daConversa) return; escritaLiberada = false; navegadoresDisp = []; }
-  pintarEscrita(); pintarNavegador();
+    navegadorAtual = e.navegador ?? 'nenhum'; navegadoresDisp = Array.isArray(e.navegadores) ? e.navegadores : [];
+  } catch { if (conversa !== daConversa) return; navegadoresDisp = []; }
+  pintarNavegador();
 }
 let navegadorPedindo = false;
 $('escolher-navegador').addEventListener('change', async (ev) => {
@@ -537,11 +547,6 @@ $('escolher-navegador').addEventListener('focus', async () => {
     navegadoresDisp = e.navegadores; pintarNavegador();
   } catch { /* mantém a lista que já está */ }
 });
-$('cc-escrita-botao').addEventListener('click', async () => {
-  const quer = escritaNoChat(escritaLiberada).ligar;
-  try { escritaLiberada = (await pedir('/api/claude-code/escrita', { conversa, ligar: quer })).escrita === true; } catch (e) { erroDoChat(e.message); }
-  pintarEscrita();
-});
 async function atualizarEstadoClaudeCode() {
   try { estadoClaudeCode = await pedir('/api/claude-code/estado'); } catch { estadoClaudeCode = null; }
   pintarEstadoClaudeCode();
@@ -565,14 +570,14 @@ function pedirTroca(ref) {
   const novo = modelos.find(m => m.ref === ref);
   const texto = novo && ref !== modeloAtual ? avisoDeTroca(atuais, novo) : null;
   if (!texto) { const antes = modeloAtual; usarModelo(ref, null); avisarTrocaDeMotor(antes); persistir({ escolha: true }); return; }
-  trocaPendente = ref; pintarModelo();
+  trocaPendente = ref; pintarModelo(); seletor.fechar();
   $('troca-texto').textContent = texto; $('troca-sim').textContent = `Trocar para ${novo.nome}`;
   $('troca-modelo').hidden = false; $('troca-modelo').focus();
 }
 function fecharTroca(confirmar = false) {
   const ref = trocaPendente; trocaPendente = null; $('troca-modelo').hidden = true;
   if (confirmar && ref) { const antes = modeloAtual; usarModelo(ref, null); avisarTrocaDeMotor(antes); persistir({ escolha: true }); }
-  if (ref) $('escolher-modelo').focus();
+  if (ref) $('seletor').focus();
 }
 // Contexto acima da caixa de texto: último turno, cache e custo da conversa (site/publico/contexto.mjs).
 // O número vai em destaque e o resto apagado; o leitor de tela recebe a frase inteira.
@@ -599,18 +604,19 @@ function acomodarContexto() {
 }
 // A linha muda de largura com a janela, e cada pílula com o nome do modelo ou do projeto.
 const observarLinha = new ResizeObserver(() => requestAnimationFrame(acomodarContexto));
-for (const el of [document.querySelector('.cv-seletores'), $('escolher-projeto'), $('escolher-modelo'), $('escolher-esforco')]) observarLinha.observe(el);
-// Botão "Projetos" acima da caixa de texto: vira a etiqueta do projeto quando a conversa tem um.
+observarLinha.observe(document.querySelector('.cv-seletores'));
+// O projeto da conversa: o item "Usar um projeto" do "+" diz qual, e a etiqueta dele fica no campo (o × tira).
 function pintarProjeto() {
   pintarEstadoClaudeCode();
-  const botao = $('escolher-projeto');
-  botao.classList.toggle('ligado', Boolean(projetoAtual));
-  botao.style.removeProperty('--cor');
-  if (!projetoAtual) { botao.classList.remove('arquivado'); botao.replaceChildren('Projetos'); return; }
-  const p = projetos[projetoAtual];
-  botao.classList.toggle('arquivado', !p);
-  botao.replaceChildren(elemento('span', p?.icone || '·', 'cv-projeto-icone'), elemento('span', p ? p.nome : `${projetoAtual} (arquivado)`, 'cv-projeto-nome'));
-  if (p) botao.style.setProperty('--cor', p.cor);
+  const chip = $('chip-projeto'), p = projetoAtual ? projetos[projetoAtual] : null;
+  const nome = projetoAtual ? (p ? p.nome : `${projetoAtual} (arquivado)`) : 'nenhum';
+  $('projeto-atual').textContent = nome;
+  chip.hidden = !projetoAtual;
+  chip.classList.toggle('arquivado', Boolean(projetoAtual) && !p);
+  chip.style.removeProperty('--cor');
+  if (!projetoAtual) return;
+  chip.querySelector('.cv-projeto-icone').textContent = p?.icone || '·'; chip.querySelector('.cv-projeto-nome').textContent = nome;
+  if (p) chip.style.setProperty('--cor', p.cor);
 }
 // Botão "Projetos" do topo: liga a conversa aberta a um projeto (ou a nenhum). O contexto entra a partir da próxima mensagem.
 function pintarMenuProjetos() {
@@ -642,7 +648,7 @@ function fecharMenuProjetos() {
   $('escolher-projeto').setAttribute('aria-expanded', 'false');
 }
 function escolherProjeto(slug) {
-  fecharMenuProjetos();
+  fecharMenuProjetos(); menuMais.fechar();
   if (ocupada() || slug === projetoAtual) return;
   projetoAtual = slug;
   pintarProjeto(); persistir({ escolha: true }); $('pedido').focus();
@@ -703,6 +709,18 @@ function tabela(alvo, t) {
     corpo.append(linha);
   }
   tab.append(corpo); caixa.append(tab); alvo.append(caixa);
+  // Copiar como Markdown ou CSV (spec de 19 dez 2026): o texto vem da tabela lida, não do que a tela desenhou.
+  const acoes = elemento('div', undefined, 'cv-tabela-acoes');
+  for (const [rotulo, texto, aviso] of [['Copiar como Markdown', () => tabelaEmMarkdown(t), 'Tabela copiada como Markdown'], ['Copiar como CSV', () => tabelaEmCsv(t), 'Tabela copiada como CSV']]) {
+    const b = elemento('button', undefined, 'cv-tabela-copiar'); b.type = 'button';
+    b.insertAdjacentHTML('beforeend', ICONE_COPIAR); b.append(elemento('span', 'Copiar como ', 'cv-so-largo'), rotulo.replace('Copiar como ', ''));
+    b.setAttribute('aria-label', rotulo);
+    b.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(texto()); mostrarAviso(aviso); } catch { mostrarAviso('Não consegui copiar a tabela.'); }
+    });
+    acoes.append(b);
+  }
+  alvo.append(acoes);
   const dica = () => { const m = caixa.scrollWidth - caixa.clientWidth; caixa.classList.toggle('mais-esq', caixa.scrollLeft > 2); caixa.classList.toggle('mais-dir', caixa.scrollLeft < m - 2); };
   caixa.addEventListener('scroll', dica, { passive: true });
   new ResizeObserver(dica).observe(caixa); new ResizeObserver(dica).observe(tab);
@@ -711,6 +729,12 @@ function tabela(alvo, t) {
 // As fontes de uma resposta viram uma linha só, "N fontes", que abre a lista (sem o "Fonte:" de cada uma).
 const ICONE_FONTE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6Z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>';
 const ICONE_ABRE = '<svg class="cv-fontes-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+// Cada fonte com a inicial do site ou do arquivo num quadradinho (spec de 19 dez 2026): nada é buscado fora do painel.
+function letraDe(partes) {
+  const i = elemento('span', letraDaFonte(partes.slice(1).map(p => p.caminho ?? p.texto).join(' ')), 'cv-fonte-letra');
+  i.setAttribute('aria-hidden', 'true');
+  return i;
+}
 function linhaDeFontes(fontes) {
   const d = elemento('details', undefined, 'cv-fontes'), s = elemento('summary'), ul = elemento('ul');
   s.insertAdjacentHTML('beforeend', ICONE_FONTE); // markup fixo, sem texto de terceiros
@@ -718,6 +742,7 @@ function linhaDeFontes(fontes) {
   s.insertAdjacentHTML('beforeend', ICONE_ABRE);
   for (const partes of fontes) {
     const li = elemento('li');
+    li.append(letraDe(partes));
     for (const parte of partes.slice(1)) {
       if (!parte.caminho) { li.append(parte.texto); continue; }
       const a = elemento('a', parte.texto);
@@ -893,8 +918,28 @@ function marca() {
 }
 // As falas que tomam o lugar do eco da pergunta respondida (acrescentar) já estavam na tela: desenhá-las não rola a conversa.
 let trocandoEco = false;
+// Separador de hora entre blocos (spec de 19 dez 2026): "sex., 18 dez · 14:27" no começo e quando muda o dia, "14:37"
+// quando passam 10 min. A hora é a gravada (`quando`) ou, na fala que acabou de entrar, a de agora (`data-hora`). Uma
+// passada só depois de cada leva de falas: abrir uma conversa desenha todas e separa uma vez.
+let separando = false;
+function separarDepois() { if (separando) return; separando = true; queueMicrotask(() => { separando = false; pintarSeparadores(); }); }
+// Só mexe no separador que mudou: tirar e repor todos faria a leitura pular quando chega fala nova.
+function pintarSeparadores() {
+  const c = $('conversa'), certos = new Set();
+  let antes = null;
+  for (const m of c.querySelectorAll(':scope > .cv-msg:not(.digitando)')) {
+    const ms = Number(m.dataset.hora ?? m.dataset.quando), rotulo = separadorDeHora(antes, ms), ja = m.previousElementSibling?.classList.contains('cv-quando') ? m.previousElementSibling : null;
+    if (rotulo) {
+      if (ja && ja.textContent === rotulo) certos.add(ja);
+      else { const p = elemento('p', undefined, 'cv-quando'), t = elemento('time', rotulo); t.dateTime = new Date(ms).toISOString(); p.append(t); m.before(p); certos.add(p); }
+    }
+    if (Number.isFinite(ms) && ms > 0) antes = ms;
+  }
+  for (const n of c.querySelectorAll(':scope > .cv-quando')) if (!certos.has(n)) n.remove();
+}
 function desenhar(role, texto, pendente = false, skill = null, anexos = [], custo = null) {
   const div = montarFala(role, texto, pendente, skill, anexos, custo);
+  div.dataset.hora = String(Date.now()); separarDepois();
   $('conversa').insertBefore(div, $('esteira-ponta')); // a ponta e a fila ficam sempre depois da última mensagem
   travarPerguntas();
   if (!trocandoEco) rolar(role === 'user');
@@ -926,9 +971,13 @@ function montarFala(role, texto, pendente = false, skill = null, anexos = [], cu
       // Sem a opção, a numeração da fala não bate mais: a resposta vai pelo texto da opção.
       if (p && semAprovacaoNoChat(p.opcoes).length !== p.opcoes.length) p = { ...p, opcoes: semAprovacaoNoChat(p.opcoes), direto: true };
     }
-    renderTexto(corpo, p ? p.antes : limpo); for (const m of midias) corpo.append(cartao(m));
+    // A primeira frase vira manchete (spec de 19 dez 2026), só na resposta inteira: a parcial ainda chegando fica como veio.
+    const base = p ? p.antes : limpo, curtinha = base.trim().length <= 160 && !base.trim().includes('\n'); // fala curta não ganha manchete
+    renderTexto(corpo, pendente || curtinha ? base : manchete(base)); for (const m of midias) corpo.append(cartao(m));
     if (p) { corpo.append(cartaoDePergunta(p, p.direto === true)); if (p.depois) { const d = elemento('div'); renderTexto(d, p.depois); corpo.append(...d.childNodes); } }
     for (const o of blocos.opcoes) corpo.append(cartaoDePergunta(o, true));
+    // Fala curta (a intenção, "Li. Estou rodando os testes") vai num balão menor.
+    if (!p && !blocos.opcoes.length && !blocos.rotinas.length && !midias.length && limpo.trim().length <= 160 && !limpo.trim().includes('\n')) div.classList.add('curta');
     for (const r of blocos.rotinas) corpo.append(cartaoDeRotina(r));
     if (blocos.rotinas.length) agendarRotinas();
     div.append(marca(), corpo, elemento('div', undefined, 'cv-acoes')); div.querySelector('.cv-acoes').append(botaoCopiar(limpo));
@@ -1365,8 +1414,14 @@ function pintarCartao(card) {
   if (!estado) return;
   card.dataset.estado = estado;
   card.querySelector('.cv-pilula').textContent = PILULA[estado];
-  const frase = fraseDoCartao(estado, t), alvo = card.querySelector('.cv-cartao-frase');
-  if (alvo.textContent !== frase) { alvo.textContent = frase; alvo.title = frase; }
+  // Turno que acabou vira uma linha só, sem caixa: "6 passos · 1 falhou · 4 min ›" (spec de 19 dez 2026). O resumo das
+  // fontes fica na dica. Esperando um "sim" segue o cartão de sempre, que chama a atenção.
+  const linha = Boolean(t.fim) && estado !== 'esperando' && estado !== 'trabalhando', r = resumoDosPassos(t.passos);
+  card.classList.toggle('linha', linha && r.n > 0);
+  const frase = linha && r.n ? (t.etapa ? `${rotuloDoTurno(t)} · ${r.texto}` : r.texto) : fraseDoCartao(estado, t), alvo = card.querySelector('.cv-cartao-frase');
+  if (alvo.textContent !== frase) { alvo.textContent = frase; alvo.title = linha ? fraseDoCartao(estado, t) || frase : frase; }
+  const falhou = card.querySelector('.cv-cartao-falhou');
+  falhou.textContent = linha ? r.falhou : ''; falhou.hidden = !falhou.textContent;
   pintarTempo(card);
 }
 function pintarTempo(card) {
@@ -1387,7 +1442,7 @@ function cartaoDoTurno(t) {
   if (!estadoDoCartao({ ...t, agora: Date.now() })) return null;
   const card = elemento('section', undefined, `cv-cartao${t.fim ? '' : ' ao-vivo'}`); card._t = t;
   const det = elemento('details', undefined, 'cv-cartao-passos'), topo = elemento('summary', undefined, 'cv-cartao-topo');
-  topo.append(elemento('span', undefined, 'cv-pilula'), elemento('span', undefined, 'cv-cartao-frase'), elemento('span', undefined, 'cv-cartao-tempo'), elemento('span', 'Ver passos', 'cv-cartao-ver'));
+  topo.append(elemento('span', undefined, 'cv-pilula'), elemento('span', undefined, 'cv-cartao-frase'), elemento('span', undefined, 'cv-cartao-falhou'), elemento('span', undefined, 'cv-cartao-tempo'), elemento('span', 'Ver passos', 'cv-cartao-ver'));
   det.append(topo);
   // O conteúdo só é montado quando abre (e remontado ao vivo enquanto aberto): fechado, o cartão é só uma linha.
   det.addEventListener('toggle', () => { det.querySelector('.cv-cartao-dentro')?.remove(); det.querySelector('.cv-cartao-ver').textContent = det.open ? 'Recolher' : 'Ver passos'; if (!det.open) return; const d = conteudoDoCartao(card._t); det.append(d); if (!card._t.fim) d.scrollTop = d.scrollHeight; });
@@ -1408,21 +1463,79 @@ function atualizarCartao(card, t) {
   novo.scrollTop = noFim ? novo.scrollHeight : topo;
 }
 function anexarPassos(div, m) {
-  const card = cartaoDoTurno({ passos: m.passos, pensamento: m.pensamento, prints: m.prints, aprovacoes: m.aprovacoes, fim: true, parado: m.parado === true, duracao: m.duracao });
-  if (card) { div.querySelector('.cv-corpo').prepend(card); botaoDoTrace(card, m); }
+  const card = cartaoDoTurno({ passos: m.passos, pensamento: m.pensamento, prints: m.prints, aprovacoes: m.aprovacoes, fim: true, parado: m.parado === true, duracao: m.duracao, etapa: m.etapa });
+  // A linha "N passos · tempo ›" e a "Memória: N salvas ›" ficam fora do balão da resposta, acima e abaixo dele.
+  const corpo = div.querySelector('.cv-corpo');
+  if (card) { corpo.before(card); botaoDoTrace(card, m); }
+  else if (montarTrace(m)) { const l = linhaSoDoModelo(m); corpo.before(l); botaoDoTrace(l, m); } // sem ferramenta: só o Trace
   // "Aprende com você": a pílula recolhida "Memória: N salvas" sai do passo da ferramenta e continua lá depois de recarregar.
   const fatos = anoteiDoTurno(m);
-  if (fatos.length) div.querySelector('.cv-corpo').append(pilulaDaMemoria(fatos));
+  if (fatos.length) corpo.after(pilulaDaMemoria(fatos));
 }
-// Trace (trace.mjs, trace-janela.mjs): o botão entra no cartão de uma resposta que já acabou e tem ferramenta com tempo.
+// Trace (trace.mjs, trace-janela.mjs): o botão entra no cartão de toda resposta com algo medido (ferramenta ou chamada ao
+// modelo), na gravada com os passos, na que ganhou o turno lido do arquivo (completarTraces) e no turno ao vivo.
 const ICONE_TRACE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h6M5 8h8.5M3.5 12h5"/></svg>';
 function botaoDoTrace(card, m) {
   const t = montarTrace(m);
   if (!t) return;
   const b = elemento('button', undefined, 'cv-cartao-trace'); b.type = 'button';
-  b.innerHTML = `${ICONE_TRACE}<span>Trace</span>`; b.setAttribute('aria-label', 'Abrir o Trace desta resposta');
-  b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); abrirTrace(t, { agente: agenteFixo?.nome ?? 'Revy', volta: b }); });
+  b.innerHTML = `${ICONE_TRACE}<span>Trace</span>`; b.setAttribute('aria-label', m.etapa ? `Abrir o Trace da etapa ${rotuloDoTurno(m)}` : 'Abrir o Trace desta resposta');
+  b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); abrirTrace(t, { agente: agenteFixo?.nome ?? 'Revy', volta: b, titulo: m.etapa ? `Trace · ${rotuloDoTurno(m)}` : 'Trace' }); });
   card.querySelector('.cv-cartao-tempo').after(b);
+}
+// Resposta sem ferramenta, só o modelo: a mesma linha, com o tempo e o Trace.
+function linhaSoDoModelo(m) {
+  const sec = elemento('section', undefined, 'cv-cartao linha so-modelo'), topo = elemento('div', undefined, 'cv-cartao-topo');
+  topo.append(elemento('span', m.etapa ? `${rotuloDoTurno(m)} · só o modelo` : 'Só o modelo', 'cv-cartao-frase'), elemento('span', tempoDoTurno(m.duracao), 'cv-cartao-tempo'));
+  sec.append(topo);
+  return sec;
+}
+// Os tempos dos eventos são do relógio do servidor: o "agora" do turno ao vivo anda a partir do último evento que chegou,
+// não do relógio deste aparelho (que pode estar adiantado ou atrasado).
+function marcarRelogio(estado, eventos) {
+  const t = Math.max(...eventos.map(e => e?.t).filter(Number.isFinite));
+  if (Number.isFinite(t) && t >= (estado.relogio?.t ?? 0)) estado.relogio = { t, em: Date.now() };
+}
+const agoraDoServidor = (estado) => (estado.relogio ? estado.relogio.t + (Date.now() - estado.relogio.em) : Date.now());
+// Trace do turno ao vivo: o botão aparece no cartão assim que há algo medido e a janela aberta se atualiza a cada segundo.
+function botaoDoTraceAoVivo(card, estado) {
+  if (card.querySelector('.cv-cartao-trace') || !montarTrace(mensagemAoVivo(estado, agoraDoServidor(estado)))) return;
+  const b = elemento('button', undefined, 'cv-cartao-trace'); b.type = 'button';
+  b.innerHTML = `${ICONE_TRACE}<span>Trace</span>`; b.setAttribute('aria-label', 'Abrir o Trace deste turno, ao vivo');
+  b.addEventListener('click', e => {
+    e.preventDefault(); e.stopPropagation();
+    const m = () => mensagemAoVivo(estado, agoraDoServidor(estado)), d = abrirTrace(montarTrace(m()), { agente: agenteFixo?.nome ?? 'Revy', volta: b, titulo: m().etapa ? `Trace · ${rotuloDoTurno(m())} · ao vivo` : 'Trace · ao vivo' });
+    const relogio = setInterval(() => { if (!d.isConnected) clearInterval(relogio); else d.atualizar(montarTrace(m())); }, 1000);
+  });
+  card.querySelector('.cv-cartao-tempo').after(b);
+}
+// Resposta gravada sem passos (rotina que virou conversa, etapa da esteira, Prospecção sozinha): o turno que o motor gravou
+// para esta conversa (/api/agente/turnos) vira a linha com o Trace. Lido no máximo a cada 20 s por conversa.
+const turnosLidos = new Map();
+async function completarTraces(id = conversa) {
+  if (!id) return;
+  const faltam = [...$('conversa').querySelectorAll(':scope > .cv-msg.assistant:not(.digitando)')].filter(d => d._m && !(d._m.passos?.length) && !d.querySelector('.cv-cartao'));
+  if (!faltam.length) return;
+  let lido = turnosLidos.get(id);
+  if (!lido || Date.now() - lido.em > 20_000) {
+    turnosLidos.set(id, { em: Date.now(), turnos: lido?.turnos ?? [] });
+    // Telegram/WhatsApp: os passos estão na sessão do gateway que a resposta copiada guarda; o servidor confere que é desta conversa.
+    const doCanal = canalAtual && faltam.map(d => d._m).find(m => m.sessao), extra = doCanal ? `&sessao=${encodeURIComponent(doCanal.sessao)}&trecho=${doCanal.trecho ?? 0}&canal=${canalAtual}` : '';
+    try { lido = { em: Date.now(), turnos: (await pedir(`/api/agente/turnos?conversa=${id}${extra}`)).turnos ?? [] }; } catch { return; }
+    turnosLidos.set(id, lido);
+  }
+  if (conversa !== id) return;
+  const pares = casarTurnos(faltam.map(d => d._m), lido.turnos);
+  if (!pares.size) return;
+  // A linha entra acima do balão: quem está lendo fica na mesma altura (a primeira fala à vista não se mexe).
+  const c = $('conversa'), noFim = pertoDoFim(), { top: topo, bottom: fundo } = c.getBoundingClientRect();
+  const ancora = noFim ? null : [...c.querySelectorAll(':scope > .cv-msg')].find(m => { const r = m.getBoundingClientRect(); return r.bottom > topo + 1 && r.top < fundo; });
+  const y = ancora?.getBoundingClientRect().top;
+  for (const [i, j] of pares) {
+    const d = faltam[i];
+    if (d.isConnected && !d.querySelector('.cv-cartao')) anexarPassos(d, { ...d._m, ...turnoGravavel(lido.turnos[j]) });
+  }
+  if (ancora?.isConnected) c.scrollTop += ancora.getBoundingClientRect().top - y;
 }
 const ICONE_MEMORIA = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5h7v11L8 11l-3.5 2.5Z"/></svg>';
 const SETA_MEMORIA = '<svg class="cv-memoria-seta" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.2 3.5 3.5 3.5-3.5"/></svg>';
@@ -1464,6 +1577,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
       const meu = aprovVivo.find(x => x.id === a.id) ?? (aprovVivo.push({ ...a }), aprovVivo.at(-1));
       vivo.append(cartaoDeAprovacao(meu)); vigiarAprovacoes();
     }
+    botaoDoTraceAoVivo(card, estado);
     // Com o navegador em uso, "Ver tela" amplia o último print; a faixa de prints fica dentro de "Ver passos".
     if (estado.prints.length && !card.querySelector('.cv-cartao-tela')) {
       const ver = elemento('button', 'Ver tela', 'cv-cartao-tela'); ver.type = 'button';
@@ -1478,12 +1592,12 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
       const r = await pedir(`/api/agente/passos?conversa=${id}&desde=${pos}`);
       // O último parcial vem em toda leitura enquanto existe: repetido não é novidade.
       pos = r.pos; const novos = r.eventos.filter(e => e.tipo !== 'parcial' || e.texto !== estado.parcial);
-      if (novos.length) { juntar(estado, novos, titulosDasSkills()); desenharVivo(); if (tirarDaFila(id, x => jaLeu(x, novos))) trazerResposta(id); else if (esperandoFala.has(id) && novos.some(e => e.tipo === 'texto')) trazerResposta(id); }
+      if (novos.length) { marcarRelogio(estado, novos); juntar(estado, novos, titulosDasSkills()); desenharVivo(); if (tirarDaFila(id, x => jaLeu(x, novos))) trazerResposta(id); else if (esperandoFala.has(id) && novos.some(e => e.tipo === 'texto')) trazerResposta(id); }
     } catch { /* o próximo ciclo tenta de novo */ } finally { ocupado = false; }
   };
   const pronto = pedir(`/api/agente/passos?conversa=${id}&desde=${retomar ? 'turno' : -1}`).then(r => {
     pos = r.pos;
-    if (retomar && r.eventos?.length) { juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); }
+    if (retomar && r.eventos?.length) { marcarRelogio(estado, r.eventos); juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); }
   }, () => { pos = 0; });
   const timer = setInterval(() => { if (!parado) pronto.then(puxar); }, 700);
   return {
@@ -1541,12 +1655,15 @@ async function resolverAgente(pedido, abrirId) {
   return { id, registro: registro.find(a => a.id === id && !a.revy) ?? null, lista: await (id === doEndereco ? listaP : lerHist(id, true)) };
 }
 // Cabeçalho do agente: avatar, nome, o que faz e o caminho para o Configurar. Agente apagado fica só com o nome.
+// A cor dos balões do agente (--cv-cor): a escolhida na gaveta de ajustes; sem escolha, azul no Desenvolvedor e grafite no resto.
+function pintarCor() { $('painel-chat').style.setProperty('--cv-cor', corDoAgente(agenteFixo ?? fichaDaRevy)); }
 function pintarAgente() {
+  pintarCor(); $('gv-configurar').href = `/agente?id=${encodeURIComponent(agenteFixo ? agenteId : 'revy')}`;
   const cab = $('cabeca-agente');
   cab.hidden = !agenteId;
   if (!agenteId) return;
   const a = agenteFixo ?? { nome: agenteId, personagem: 'revy', faz: '' };
-  cab.innerHTML = `${avatarHtml(a, 56)}<div class="cv-ag-texto"><strong>${escapar(a.nome)}</strong><span>${escapar(a.faz)}</span></div>${agenteFixo?.esteira ? `<a class="cv-proj-botao" href="/quadro?agente=${encodeURIComponent(agenteId)}">Quadro</a>` : ''}${agenteFixo?.tipo === 'prospeccao' ? `<a class="cv-proj-botao" href="/prospeccao?agente=${encodeURIComponent(agenteId)}">Quadro</a>` : ''}${agenteFixo ? `<a class="cv-proj-botao" href="/agente?id=${encodeURIComponent(agenteId)}">Configurar</a>` : ''}`;
+  cab.innerHTML = `${avatarHtml(a, 56)}<div class="cv-ag-texto"><strong>${escapar(a.nome)}</strong><span>${escapar(a.faz)}</span></div>${agenteFixo?.esteira ? `<a class="cv-proj-botao" href="/quadro?agente=${encodeURIComponent(agenteId)}">Quadro</a>` : ''}${agenteFixo?.tipo === 'prospeccao' ? `<a class="cv-proj-botao" href="/prospeccao?agente=${encodeURIComponent(agenteId)}">Quadro</a>` : ''}`; // o Configurar mora na gaveta de ajustes (botão ao lado do sino)
   ajustarAvatares(cab);
   // Tela de abertura: o rosto e o nome do agente no lugar da marca da Revy.
   const inicio = $('chat-inicio');
@@ -1585,6 +1702,7 @@ async function abrir() {
     csrf = dados.csrf; agente = dados.agente; skillsLigado = dados.guardarSkill === true;
     const resolvido = await resolvidoP;
     if (resolvido) { agenteId = resolvido.id; agenteFixo = resolvido.registro; agenteApagado = !resolvido.registro; }
+    else pedir('/api/agentes', undefined, undefined, { junto: true }).then(r => { fichaDaRevy = r.agentes?.find(a => a.revy) ?? null; if (!agenteFixo) pintarCor(); }, () => {});
     ligarVoz(dados);
     exemplosGerais = dados.exemplos; pintarExemplos(dados.exemplos);
     estadoClaudeCode = dados.claudeCode ?? null; modelos = Array.isArray(dados.modelos) ? dados.modelos : []; padraoModelo = dados.padrao ?? padraoModelo;
@@ -1893,8 +2011,9 @@ function pintarEsteira() {
   const c = $('conversa'), noFim = pertoDoFim(), { top: topo, bottom: fundo } = c.getBoundingClientRect();
   const ancora = noFim ? null : [...c.querySelectorAll(':scope > .cv-msg')].find(m => { const r = m.getBoundingClientRect(); return r.bottom > topo + 1 && r.top < fundo; });
   const y = ancora?.getBoundingClientRect().top;
-  desenharEsteira();
+  desenharEsteira(); pintarSeparadores(); // os separadores de hora entram antes de medir, senão a leitura pula
   if (ancora?.isConnected) c.scrollTop += ancora.getBoundingClientRect().top - y;
+  completarTraces(); // a etapa que acabou agora ganha o Trace na última fala dela
 }
 function desenharEsteira() {
   const c = cardAtual, faixa = $('faixa-esteira'), ponta = $('esteira-ponta');
@@ -1951,8 +2070,8 @@ function desenharEsteira() {
   const doCard = [...comentariosDecididos].filter(([k]) => k.startsWith(`${card.numero}:`)).map(([, v]) => v);
   const pendentes = (Array.isArray(c.comentarios) ? c.comentarios : []).filter(x => !comentariosDecididos.has(`${card.numero}:${x.id}`));
   if (pendentes.length || doCard.length) {
-    const caixa = elemento('section', undefined, 'es-caixa es-comentarios'); caixa.setAttribute('aria-label', 'Comentários na PR');
-    caixa.append(elemento('h3', 'Comentários na PR', 'es-titulo'));
+    const caixa = elemento('section', undefined, 'es-caixa es-comentarios'); caixa.setAttribute('aria-label', 'Comentários no GitHub');
+    caixa.append(elemento('h3', 'Comentários no GitHub', 'es-titulo'));
     for (const x of [...pendentes.map(d => ({ d, decidido: null })), ...doCard]) {
       const b = html(comentarioHtml(x.d, { decidido: x.decidido }));
       b.addEventListener('click', async e => {
@@ -2379,7 +2498,7 @@ function acrescentar(novas) {
       // A pergunta e a resposta já estavam na tela: só mudam de lugar, sem entrar de novo.
       if (perguntava || m.role === 'user') d.classList.add('sem-entrada');
     }
-  } finally { if (trocandoEco) { trocandoEco = false; pintarEsteira(); } }
+  } finally { if (trocandoEco) { trocandoEco = false; pintarEsteira(); } completarTraces(); }
   inicio(); controles(); pintarContexto();
 }
 // Trocou de conversa (abrir, retomar, nova): zera o card e vê se a nova é de card.
@@ -2403,7 +2522,7 @@ async function enviarAoCard(texto, agora = false, daFila = null) {
   if (!daFila) { $('pedido').value = ''; if (anexos.length) limparAnexos(); }
   const quando = Date.now();
   atuais.push({ role: 'user', texto, quando, ...(anexos.length && { anexos }) }); inicio();
-  const fala = desenhar('user', texto, false, null, anexos); fala.dataset.quando = quando; controles();
+  const fala = desenhar('user', texto, false, null, anexos); fala.dataset.quando = quando; fala.dataset.hora = String(quando); controles();
   if (emCurso.has(id)) { marcarNaFila(id, fala, r?.entregue === true); if (agora && r?.entregue === true) parouParaOuvir(id); }
   atualizarCard(true);
 }
@@ -2871,9 +2990,9 @@ async function terminarRemoto(id, t, falha) {
 }
 function nova() {
   persistir();
-  conversa = crypto.randomUUID(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
+  conversa = crypto.randomUUID(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto(); pintarFila();
-  $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor').forEach(n => n.remove()); limparAnexos();
+  $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando').forEach(n => n.remove()); limparAnexos();
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharBarra();
   hist.ativa = conversa; gravarHist(); renderHist();
   trocouConversa();
@@ -2887,21 +3006,22 @@ const rotinaValida = (r) => (r && typeof r === 'object' && typeof r.nome === 'st
 // Desenha uma conversa do histórico na tela, trocando a que estava.
 const mensagensDe = (entrada) => entrada.mensagens
   .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
-  .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }) }));
+  .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'assistant' && typeof m.sessao === 'string' && { sessao: m.sessao, ...(Number.isSafeInteger(m.trecho) && m.trecho > 0 && { trecho: m.trecho }) }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }) }));
 function desenharSalva(m) {
   const d = desenhar(m.role, m.texto, false, m.skill, m.anexos, m.custo != null ? { valor: m.custo, modelo: m.modelo } : null);
-  d.dataset.quando = Number.isFinite(m.quando) ? m.quando : 0;
+  d.dataset.quando = Number.isFinite(m.quando) ? m.quando : 0; d.dataset.hora = d.dataset.quando;
   if (m.resumo) marcarResumo(d);
   if (m.rotina) marcarRotina(d, m.rotina);
-  if (m.role === 'assistant') { anexarPassos(d, m); anexarAprovacoes(d, m.aprovacoes); }
+  if (m.role === 'assistant') { d._m = m; anexarPassos(d, m); anexarAprovacoes(d, m.aprovacoes); }
   return d;
 }
 function mostrar(entrada) {
   if (telaAtual) { telaAtual = null; pintarTela(); }
-  conversa = entrada.id; contaFixa = typeof entrada.contaClaude === 'string' ? entrada.contaClaude : null; projetoAtual = entrada.projeto ?? null; somenteLeitura = canalDeZap(entrada.canal); canalAtual = somenteLeitura ? entrada.canal : null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); escritaLiberada = false; navegadoresDisp = []; navegadorAtual = 'nenhum';
+  conversa = entrada.id; contaFixa = typeof entrada.contaClaude === 'string' ? entrada.contaClaude : null; projetoAtual = entrada.projeto ?? null; somenteLeitura = canalDeZap(entrada.canal); canalAtual = somenteLeitura ? entrada.canal : null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); navegadoresDisp = []; navegadorAtual = 'nenhum';
   atuais = mensagensDe(entrada);
-  $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor').forEach(n => n.remove());
+  $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando').forEach(n => n.remove());
   const divs = atuais.map(desenharSalva);
+  completarTraces(entrada.id);
   agendarSkills();
   if (somenteLeitura) carregarAprovacoesDoZap(entrada.id, divs);
   // Ainda respondendo: a bolha com os passos ao vivo volta para baixo da pergunta, já antes da ponta (o observador moveria de
@@ -3088,7 +3208,11 @@ document.addEventListener('revy-nova', e => { if (paginaPronta) { e.preventDefau
 if (!new URLSearchParams(location.search).has('abrir')) mostrarConversas({ agente: new URLSearchParams(location.search).get('agente') || 'revy', caixa: $('cv-hist'), trabalhando: false });
 $('escolher-projeto').addEventListener('click', () => ($('lista-projetos').hidden ? abrirMenuProjetos() : fecharMenuProjetos()));
 document.addEventListener('click', e => { if (!e.target.closest('.cv-proj-escolha')) fecharMenuProjetos(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lista-projetos').hidden) { fecharMenuProjetos(); $('escolher-projeto').focus(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lista-projetos').hidden) { e.stopPropagation(); fecharMenuProjetos(); $('escolher-projeto').focus(); } }, true);
+$('chip-projeto').querySelector('button').addEventListener('click', () => { escolherProjeto(null); $('pedido').focus(); });
+// "Usar uma skill": o "/" no começo do campo abre a lista de skills, como digitar.
+$('usar-skill').addEventListener('click', () => { menuMais.fechar(); if (!$('pedido').value.startsWith('/')) $('pedido').value = `/${$('pedido').value}`; $('pedido').focus(); controles(); atualizarSlash(); });
+$('anexar').addEventListener('click', () => menuMais.fechar());
 // Escolher a conta à mão fixa a conta na conversa: skill e projeto não mudam mais o seletor.
 $('escolher-conta').addEventListener('change', e => { contaFixa = e.target.value; pintarEstadoClaudeCode(); persistir({ escolha: true }); });
 // No Novo pedido a troca não tem contexto a perder: vale na hora, sem o aviso nem a conversa guardada.

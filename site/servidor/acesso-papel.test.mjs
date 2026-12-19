@@ -35,7 +35,7 @@ async function subir(t, extra = {}) {
   return { url, entrar, tirarDono, raiz };
 }
 
-const LEITURAS = ['/api/whatsapp-pessoal', '/api/estado', '/api/pessoas', '/api/pessoas/uso?pessoa=gustavo', '/api/fila', '/api/rotinas/qualquer', '/api/rotinas', '/api/conversas', '/api/aprovacoes', '/api/aprovacoes/pendentes', '/api/arquivos/x.pdf', '/api/push', '/api/limites'];
+const LEITURAS = ['/api/agente/turnos?conversa=00000000-0000-4000-8000-000000000001', '/api/whatsapp-pessoal', '/api/estado', '/api/pessoas', '/api/pessoas/uso?pessoa=gustavo', '/api/fila', '/api/rotinas/qualquer', '/api/rotinas', '/api/conversas', '/api/aprovacoes', '/api/aprovacoes/pendentes', '/api/arquivos/x.pdf', '/api/push', '/api/limites'];
 const ESCRITAS = ['/api/whatsapp-pessoal/conectar', '/api/whatsapp-pessoal/agentes', '/api/whatsapp-pessoal/desconectar', '/api/whatsapp-pessoal/apagar-mensagens', '/api/composio/ligar', '/api/pessoas/salvar', '/api/pessoas/adicionar', '/api/pessoas/telegram', '/api/skills/remover', '/api/skills/salvar', '/api/consumo/liberar', '/api/rotinas/liberar', '/api/rotinas/remover', '/api/rotinas/ligar', '/api/rotinas/horario', '/api/fila/aprovar', '/api/agente/mensagem', '/api/conversas/salvar', '/api/fontes/buscar', '/api/composio/atualizar', '/api/composio/adicionar', '/api/composio/renomear', '/api/composio/dona', '/api/fontes/remover', '/api/fontes/entrar', '/api/agente/voz/iniciar', '/api/agente/voz/contexto', '/api/agente/voz/ferramenta', '/api/agente/voz/fala', '/api/agente/voz/encerrar'];
 
 test('quem deixou de ser dono com a sessão aberta leva recusa nas rotas só do dono', async (t) => {
@@ -60,7 +60,7 @@ test('dois donos: a conversa de um não abre para o outro', async (t) => {
   const gustavo = await entrar('gustavo', 'senha-do-gustavo-123'), ana = await entrar('ana', 'senha-da-ana-123');
   const conversa = randomUUID();
   assert.equal((await fetch(`${url}/api/agente/passos?conversa=${conversa}`, { headers: { cookie: gustavo.cookie } })).status, 200);
-  for (const rota of [`/api/agente/passos?conversa=${conversa}`]) {
+  for (const rota of [`/api/agente/passos?conversa=${conversa}`, `/api/agente/turnos?conversa=${conversa}`]) {
     assert.equal((await fetch(url + rota, { headers: { cookie: ana.cookie } })).status, 404, rota);
   }
   const corpo = JSON.stringify({ conversa, valor: 1, ordem: 1, texto: 'oi' });

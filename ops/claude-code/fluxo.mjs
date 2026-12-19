@@ -9,7 +9,15 @@ import { DO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { janelaAteCompactar } from "../agente/modelo.mjs";
 
 const ROTULOS = [
-  [/^(Read|NotebookRead)$/, "Lendo arquivos"],
+  [/^(Read|NotebookRead|ReadMcpResourceTool)$/, "Lendo arquivos"],
+  [/^Skill$/, "Seguindo um procedimento"],
+  [/^(BashOutput|TaskOutput)$/, "Lendo a saída de um comando"],
+  [/^Monitor$/, "Acompanhando um comando"],
+  [/^(KillShell|KillBash|TaskStop)$/, "Parando um comando"],
+  [/^Task(Create|Update|List|Get)$/, "Organizando as tarefas"],
+  [/^(Enter|Exit)PlanMode$/, "Montando o plano"],
+  [/^AskUserQuestion$/, "Perguntando a você"],
+  [/^ListMcpResourcesTool$/, "Procurando a ferramenta"],
   [/^(Edit|Write|MultiEdit|NotebookEdit)$/, "Editando arquivos"],
   [/^(Glob|Grep|LS)$/, "Procurando nos arquivos"],
   [/^ToolSearch$/, "Procurando a ferramenta"],

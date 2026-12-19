@@ -317,6 +317,26 @@ export function lerTurnoAtual(estado, sessao) {
   return comParcial(estado, sessao, { pos: inicio + fim + 1, eventos: turno });
 }
 
+// Os turnos acabados da conversa (inicio..fim), do mais velho ao mais novo, para o Trace de resposta gravada sem passos
+// (rotina, etapa da esteira). Lê o fim do arquivo (até MAX_ARQUIVO): turno mais velho que isso já saiu na limpeza do inicio.
+export function lerTurnos(estado, sessao, { limite = 40 } = {}) {
+  const arquivo = arquivoDe(estado, sessao);
+  let tamanho;
+  try { tamanho = statSync(arquivo).size; } catch { return []; }
+  const inicio = Math.max(0, tamanho - MAX_ARQUIVO * 2), buf = Buffer.alloc(tamanho - inicio);
+  const fd = openSync(arquivo, "r");
+  try { readSync(fd, buf, 0, buf.length, inicio); } finally { closeSync(fd); }
+  const turnos = [];
+  let atual = null;
+  for (const linha of buf.toString("utf8").split("\n")) {
+    let e; try { e = JSON.parse(linha); } catch { continue; }
+    if (!e || typeof e !== "object") continue;
+    if (e.tipo === "inicio") atual = { desde: e.t, eventos: [e] };
+    else if (atual) { atual.eventos.push(e); if (e.tipo === "fim") { turnos.push({ desde: atual.desde, fim: e.t, eventos: atual.eventos }); atual = null; } }
+  }
+  return turnos.slice(-limite);
+}
+
 export function lerPassos(estado, sessao, desde) {
   const arquivo = arquivoDe(estado, sessao);
   let tamanho;

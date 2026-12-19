@@ -31,7 +31,7 @@ const BANCO = [
 
 // O turno de 36 s, em ms depois do começo. [evento, quando].
 const S = (s) => Math.round(s * 1000);
-function gravarTurno(estado, sessao) {
+function gravarTurno(estado, sessao, { parcial = false, etapa } = {}) {
   const ev = (e, s) => registrarPasso(estado, sessao, e, { agora: T + S(s) });
   const modelo = (n, de, ate, uso, texto) => {
     ev({ tipo: 'modelo', fase: 'inicio', id: `modelo-${n}`, desde: T + S(de) }, de);
@@ -43,6 +43,7 @@ function gravarTurno(estado, sessao) {
     return () => ev({ tipo: 'passo', fase: 'fim', id, tool: 'x', rotulo, ms: S(ate - de), desde: T + S(de), ok, saida: ok ? 'ok' : 'error: failed to push some refs' }, ate);
   };
   ev({ tipo: 'inicio' }, 0);
+  if (etapa) ev({ tipo: 'etapa', etapa }, 0);
   modelo(1, 0.4, 3.4, { entrada: 12_400, saida: 310, cacheLido: 40_100 }, 'Vou ver as anotações e o que chegou hoje.');
   tool('a', 'Lendo as anotações', 'USER.md', 3.6, 4.5)();
   modelo(2, 4.7, 7.2, { entrada: 13_900, saida: 420, cacheLido: 38_000 }, 'Olho o e-mail e a agenda ao mesmo tempo.');
@@ -51,13 +52,14 @@ function gravarTurno(estado, sessao) {
   agenda(); gmail();
   modelo(3, 16.5, 18.0, { entrada: 14_800, saida: 260, cacheLido: 39_500 }, 'Subo o resumo para o repositório.');
   tool('d', 'Rodando um comando', 'git push origin resumo-do-dia', 18.2, 19.4, false)();
+  if (parcial) { tool('e', 'Esperando as partes', '', 19.6, 25.6); return; } // a espera ainda roda
   tool('e', 'Esperando as partes', '2 de 2 partes voltaram', 19.6, 25.6)();
   modelo(4, 27.5, 35.6, { entrada: 13_100, saida: 1_190, cacheLido: 40_500 });
   ev({ tipo: 'resumo', ms: 36_000, chamadas: 4, ferramentas: 5, erros: 1, entrada: 54_200, saida: 2_180, cacheLido: 158_100, cacheEscrito: 0 }, 36);
   ev({ tipo: 'fim', ok: true }, 36);
 }
 
-async function subir(t, { largura = 1440, altura = 900, escuro = false } = {}) {
+async function subir(t, { largura = 1440, altura = 900, escuro = false, parcial = false, caminho = '/conversa?agente=financas', antes } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'trace-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   for (const d of ['config', 'estado/openclaw', 'Projects', 'Spaces', 'privado/ana/agentes/financas']) await mkdir(join(raiz, d), { recursive: true });
   await writeFile(join(raiz, '.env'), '');
@@ -67,7 +69,8 @@ async function subir(t, { largura = 1440, altura = 900, escuro = false } = {}) {
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const estado = join(raiz, 'estado', 'openclaw');
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true,
-    enviar: async (a) => { gravarTurno(estado, a.conversa); await new Promise((ok) => setTimeout(ok, 2200)); return { mensagem: 'Hoje chegaram 14 e-mails e a agenda tem 3 reuniões. O push do resumo falhou: o repositório recusou.', custo: 0.25, modelo: a.escolha?.modelo, uso: null }; } };
+    enviar: async (a) => { gravarTurno(estado, a.conversa, { parcial }); await new Promise((ok) => setTimeout(ok, parcial ? 6000 : 2200)); return { mensagem: 'Hoje chegaram 14 e-mails e a agenda tem 3 reuniões. O push do resumo falhou: o repositório recusou.', custo: 0.25, modelo: a.escolha?.modelo, uso: null }; } };
+  antes?.(estado);
   const conversas = { ocultar: async () => ({ ocultas: 0 }), donaDe: async () => 'ana', daPessoa: async (id) => ({ id, agente: 'financas' }), registrar: async () => ({}),
     salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
     listar: async (q, o = {}) => (o.agente === 'financas' ? BANCO : []).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
@@ -86,7 +89,7 @@ async function subir(t, { largura = 1440, altura = 900, escuro = false } = {}) {
   const erros = [], posts = [];
   p.on('pageerror', (x) => erros.push(x.message));
   p.on('request', (r) => { if (r.method() === 'POST') posts.push({ url: new URL(r.url()).pathname, corpo: JSON.parse(r.postData() || '{}') }); });
-  await p.goto(url + '/conversa?agente=financas');
+  await p.goto(url + caminho);
   await p.locator('#workspace:not(.carregando)').waitFor();
   return { p, erros, posts };
 }
@@ -96,7 +99,8 @@ async function mandarTurno(r) {
   await r.p.locator('#pedido').fill('o que chegou hoje? sobe o resumo');
   await r.p.locator('#enviar').click();
   await r.p.waitForFunction(() => !document.querySelector('.cv-msg.pending'), null, { timeout: 30_000 });
-  await r.p.locator('.cv-cartao-trace').waitFor();
+  await r.p.locator('.cv-msg.assistant:not(.digitando) .cv-cartao-trace').waitFor(); // o ao vivo some quando a resposta entra
+  await r.p.waitForFunction(() => !document.querySelector('.cv-msg.digitando'));
 }
 
 for (const [nome, opcoes] of [['claro-desktop', {}], ['escuro-desktop', { escuro: true }], ['claro-390', { largura: 390, altura: 844 }], ['escuro-390', { largura: 390, altura: 844, escuro: true }]]) {
@@ -113,7 +117,7 @@ for (const [nome, opcoes] of [['claro-desktop', {}], ['escuro-desktop', { escuro
     assert.equal(gravada.trace.modelos.length, 4);
     assert.equal(gravada.trace.resumo.cacheLido, 158_100);
 
-    const botao = r.p.locator('.cv-cartao-trace');
+    const botao = r.p.locator('.cv-msg.assistant:not(.digitando) .cv-cartao-trace');
     await botao.click();
     const janela = r.p.locator('dialog.tr[open]');
     await janela.waitFor();
@@ -183,3 +187,40 @@ for (const [nome, opcoes] of [['claro', {}], ['escuro', { escuro: true }]]) {
     assert.deepEqual(r.erros, []);
   });
 }
+
+// ---- 19 dez: Trace em tudo. O turno ao vivo já abre o Trace (parcial, que se atualiza) e a resposta gravada sem passos
+// (rotina, etapa da esteira) ganha o do turno que o motor gravou para a conversa. ----
+const VARIANTES = [['claro-1440', {}], ['escuro-1440', { escuro: true }], ['claro-390', { largura: 390, altura: 844 }], ['escuro-390', { largura: 390, altura: 844, escuro: true }]];
+for (const [nome, opcoes] of VARIANTES) test(`trace ao vivo ${nome}: o cartão do turno que roda tem o botão Trace; a janela diz "ao vivo" e mostra o passo que ainda roda`, sem, async (t) => {
+  const r = await subir(t, { ...opcoes, parcial: true });
+  await r.p.locator('#pedido').fill('o que chegou hoje?');
+  await r.p.locator('#enviar').click();
+  const botao = r.p.locator('.cv-msg.digitando .cv-cartao-trace');
+  await botao.waitFor({ timeout: 8000 });
+  await botao.click();
+  const janela = r.p.locator('dialog.tr[open]');
+  await janela.waitFor();
+  assert.equal(await janela.locator('#tr-titulo').innerText(), 'Trace · ao vivo');
+  assert.ok((await janela.locator('.tr-rotulo').allInnerTexts()).includes('Esperando as partes'), 'o passo aberto entra com o tempo até agora');
+  await foto(r.p, `ao-vivo-${nome}.png`);
+  await r.p.keyboard.press('Escape');
+  assert.deepEqual(r.erros, []);
+});
+
+for (const [nome, opcoes] of VARIANTES) test(`trace de resposta gravada sem passos ${nome} (etapa ou rotina): o turno gravado para a conversa vira a linha com Trace`, sem, async (t) => {
+  const SEM = { id: ID(4), titulo: 'Etapa do card', agente: 'financas', mensagens: [{ role: 'user', texto: 'faça', quando: T - 1000 }, { role: 'assistant', texto: 'Pronto: subi o resumo.', quando: T + 36_500 }] };
+  BANCO.push(SEM); t.after(() => BANCO.splice(BANCO.indexOf(SEM), 1));
+  const r = await subir(t, { ...opcoes, caminho: `/conversa?agente=financas&abrir=${ID(4)}`, antes: (estado) => gravarTurno(estado, ID(4), { etapa: 'dev' }) });
+  const linha = r.p.locator('.cv-msg.assistant .cv-cartao');
+  await linha.waitFor();
+  assert.match(await linha.locator('.cv-cartao-frase').innerText(), /^Fazer · 5 passos/);
+  await linha.locator('.cv-cartao-trace').click();
+  const janela = r.p.locator('dialog.tr[open]');
+  await janela.waitFor();
+  assert.equal(await janela.locator('#tr-titulo').innerText(), 'Trace · Fazer');
+  assert.equal(await janela.locator('.tr-linha').count(), 9);
+  await foto(r.p, `gravada-sem-passos-${nome}.png`);
+  await r.p.keyboard.press('Escape');
+  await foto(r.p, `gravada-linha-${nome}.png`);
+  assert.deepEqual(r.erros, []);
+});

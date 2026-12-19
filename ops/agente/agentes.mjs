@@ -188,8 +188,8 @@ export function salvarAgente(raiz, id, dados) {
   else conferirContaDaProspeccao(raiz, novo.prospeccao, gravado[id]?.prospeccao !== undefined ? prospeccaoLida(id, gravado[id].prospeccao) : null);
   // O bot do Telegram é ligado por definirBot, não pelo formulário: salvar sem `telegram` não o apaga.
   if (id !== REVY && gravado[id]?.telegram !== undefined) novo.telegram = gravado[id].telegram;
-  // Quem não manda papel, grupo ou `aprende` não os apaga; a Revy fica fora dos grupos.
-  for (const campo of ["papel", "grupo", "aprende"]) if (dados?.[campo] === undefined && gravado[id]?.[campo] !== undefined) novo[campo] = gravado[id][campo];
+  // Quem não manda papel, grupo, `aprende` ou `cor` (a ficha nunca manda a cor) não os apaga; a Revy fica fora dos grupos.
+  for (const campo of ["papel", "grupo", "aprende", "cor"]) if (dados?.[campo] === undefined && gravado[id]?.[campo] !== undefined) novo[campo] = gravado[id][campo];
   if (id === REVY) delete novo.grupo;
   if (novo.esteira !== undefined) delete novo.aprende;
   const semContas = dados?.semContas !== undefined ? validarSemContas(dados.semContas) : semContasLidas(gravado[REVY]?.semContas);
@@ -222,6 +222,19 @@ export function definirAprende(raiz, id, ligado) {
   if (gravado[id].esteira !== undefined) throw erro(400, "Este agente não anota preferências.");
   const { aprende, ...resto } = gravado[id];
   const agente = ligado ? { ...resto, aprende: true } : resto;
+  const arquivo = gravar(raiz, { ...gravado, [id]: agente });
+  return { id, agente, arquivo };
+}
+
+// Cor da conversa (gaveta de ajustes do chat): "#rrggbb" guardado em minúscula, ou null para voltar ao padrão. Mexe só na
+// chave; a Revy também tem a dela. Não muda nada no gateway: é só a tela.
+const COR = /^#[0-9a-f]{6}$/i;
+export function definirCor(raiz, id, cor) {
+  if (cor !== null && (typeof cor !== "string" || !COR.test(cor))) throw erro(400, "Cor inválida.");
+  const gravado = lerArquivo(raiz);
+  if (!idValido(id) || (id !== REVY && !Object.hasOwn(gravado, id))) throw erro(404, "Esse agente não existe mais.");
+  const { cor: _antiga, ...resto } = objeto(gravado[id]) ? gravado[id] : {};
+  const agente = cor === null ? resto : { ...resto, cor: cor.toLowerCase() };
   const arquivo = gravar(raiz, { ...gravado, [id]: agente });
   return { id, agente, arquivo };
 }

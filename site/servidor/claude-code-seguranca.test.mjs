@@ -46,7 +46,7 @@ test('cancelar a primeira mensagem depois do init: a segunda usa --resume, não 
   assert.ok(linhas.at(-1).args.includes('--resume') && !linhas.at(-1).args.includes('--session-id'));
 });
 
-test('clone com outro nome mas remoto do repo-travado: continua só leitura e ganha pushurl', async (t) => {
+test('clone com outro nome mas remoto do repo-travado: ganha a trava de push (pushurl) e escreve como os outros', async (t) => {
   const raiz = pasta(t), reposDir = join(raiz, 'repos'), dir = join(reposDir, 'ub');
   mkdirSync(dir, { recursive: true });
   execFileSync('git', ['init', '-q'], { cwd: dir }); execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:AcmeLabs/repo-travado.git'], { cwd: dir });
@@ -54,8 +54,8 @@ test('clone com outro nome mas remoto do repo-travado: continua só leitura e ga
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(raiz, { escrita: false }), reposDir, clonar: async (o) => { clones.push(!!o.repoTravado); }, rodar: async (o) => { chamadas.push(o); return { texto: 'ok', erro: null, sessao: o.sessao, custo: null, uso: null }; } });
   await cc.enviar({ texto: 'no ub, onde fica o login?', conversa: CONVERSA, pessoa: 'ana' });
   assert.deepEqual(clones, [false, true]);
-  assert.equal(chamadas[0].leitura, true, 'sem liberação, só leitura');
-  assert.deepEqual(chamadas[0].settings.permissions.allow, ['Read', 'Glob', 'Grep']);
+  assert.equal(chamadas[0].leitura, false, 'acesso completo sempre (19 dez 2026)');
+  assert.ok(chamadas[0].settings.permissions.allow.includes('Edit'));
 });
 
 test('estado rápido devolve o último valor na hora e renova em segundo plano', async (t) => {

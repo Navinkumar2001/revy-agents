@@ -537,3 +537,29 @@ test('nenhum id técnico na ficha: nomes de tela via nomeDaConta', async (t) => 
   const nomes = opcoesDoAgente({ raiz, env: { TS_MCP_URL: 'https://ts/mcp' }, pessoa: 'gustavo' }).contas.map((c) => nomeDaConta(c));
   assert.deepEqual(nomes, ['Gmail · Caixa', 'Notion · Meu', 'Timesheet · login de quem fala']);
 });
+
+test('POST /api/agentes/cor: o dono grava a cor da conversa (sem mexer no gateway) e a lista a devolve; cor ruim é 400; colaborador 403', async (t) => {
+  const raiz = await fixture(t), sinc = [];
+  let regenerou = 0;
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: (o) => { sinc.push(o.apenas); return { status: 'ok' }; }, pausaSync: 0, regenerarConfig: async () => { regenerou++; } });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrar = async (usuario, senha) => ({ cookie: (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.get('set-cookie').split(';')[0] });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1'), colab = await entrar('ana', 'senha-da-ana-123');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  const cor = (quem, corpo) => fetch(url + '/api/agentes/cor', { method: 'POST', headers: { ...quem, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) });
+  const r = await cor(dono, { id: 'vendas', cor: '#E25C9E' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { id: 'vendas', cor: '#e25c9e', commit: 'ok' });
+  assert.equal(JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes.vendas.cor, '#e25c9e');
+  assert.equal(regenerou, 0, 'cor é só tela: o gateway não é regenerado');
+  assert.ok(sinc.some((a) => Array.isArray(a) && a.includes('config/agentes.json')));
+  const lista = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).agentes;
+  assert.equal(lista.find((a) => a.id === 'vendas').cor, '#e25c9e');
+  assert.equal('cor' in lista.find((a) => a.id === 'agenda'), false, 'sem cor escolhida, sem chave');
+  assert.equal((await cor(dono, { id: 'vendas', cor: 'red' })).status, 400);
+  assert.equal((await cor(dono, { id: 'vendas', cor: null })).status, 200);
+  assert.equal('cor' in JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes.vendas, false);
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  assert.equal((await cor(colab, { id: 'vendas', cor: '#e25c9e' })).status, 403);
+});

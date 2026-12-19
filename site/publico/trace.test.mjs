@@ -132,3 +132,10 @@ test('memória: singular e plural', () => {
   assert.equal(rotuloDaMemoria(3), 'Memória: 3 salvas');
   assert.equal(rotuloDaMemoria(0), 'Memória: 0 salvas');
 });
+
+test('montarTrace: turno só com chamadas ao modelo (sem ferramenta) também abre, com o tempo de cada chamada', () => {
+  const t = montarTrace({ passos: [{ texto: 'oi', ok: true }], trace: { modelos: [{ ini: 10, ms: 890, entrada: 50, saida: 20 }], resumo: { ms: 950, chamadas: 1 } }, duracao: 950 });
+  assert.ok(t);
+  assert.deepEqual(t.linhas.map((l) => [l.tipo, l.ms]), [['modelo', 890]]);
+  assert.equal(montarTrace({ passos: [{ texto: 'oi', ok: true }] }), null, 'sem nada medido, nada');
+});

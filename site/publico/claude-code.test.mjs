@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bolinha, corpoDoClaudeCode, ehClaudeCode, escritaNoChat, podeEnviar, rotaDaMensagem, rotaDeCancelar, textoDoLimite } from './claude-code.mjs';
+import { bolinha, corpoDoClaudeCode, ehClaudeCode, podeEnviar, rotaDaMensagem, rotaDeCancelar, textoDoLimite } from './claude-code.mjs';
 
 test('rota por modelo: Claude Code tem rota própria, o resto vai pelo agente', () => {
   assert.equal(rotaDaMensagem('claude-code'), '/api/claude-code/mensagem');
@@ -25,12 +25,6 @@ test('só logado envia; o corpo leva texto, conversa e esforço e nada do agente
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', esforco: 'high', anexos: ['a'], skill: 's' }), { texto: 'oi', conversa: 'c', esforco: 'high', anexos: ['a'] });
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', anexos: [] }), { texto: 'oi', conversa: 'c' });
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c' }), { texto: 'oi', conversa: 'c' });
-});
-
-test('escritaNoChat: um interruptor só, o rótulo diz o estado', () => {
-  assert.deepEqual([escritaNoChat(false).ligada, escritaNoChat(false).rotulo, escritaNoChat(false).ligar], [false, 'Só leitura', true]);
-  assert.deepEqual([escritaNoChat(true).ligada, escritaNoChat(true).rotulo, escritaNoChat(true).ligar], [true, 'Escrita liberada', false]);
-  assert.equal(escritaNoChat(undefined).ligada, false);
 });
 
 // 7 dez 2026, 12h em São Paulo.

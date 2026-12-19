@@ -92,3 +92,25 @@
   .es-link-longo{display:none}.es-link-curto{display:inline}
 }
 @media (prefers-reduced-motion:reduce){.ps *,.ps *::before,.ps *::after,.ps-lista{animation:none!important;transition:none!important}}
+/* Trilho mais leve (spec de 19 dez 2026): sem caixa nem traços; feita é um ✓ verde, a atual uma bolinha que respira e
+   as que faltam um pontinho. Uma linha fina embaixo separa o trilho da conversa. */
+.ps{border-radius:0;background:transparent;border-bottom:1px solid var(--line)}
+.ps-abre{min-height:44px}
+.ps-abre:hover{background:transparent}
+.ps-abre:hover .ps-passo{color:var(--ink)}
+.ps-traco,.ps-traco.feita{flex:none;width:0;min-width:0;max-width:none;height:0;margin:0 7px;background:transparent}
+.ps .feita .ps-bola{width:13px;height:13px;border:0;background:transparent}
+.ps .feita .ps-ok{width:13px;height:13px;stroke-width:2.6}
+.ps .falta .ps-bola{width:5px;height:5px;border:0;background:var(--muted);opacity:.6}
+.ps .agora .ps-bola{width:8px;height:8px;border:0;background:var(--ink);box-shadow:0 0 0 3px var(--line)}
+.ps .agora .ps-bola::after{display:none}
+.ps-trabalhando .agora .ps-bola{animation:ps-respira 1.6s ease-in-out infinite}
+.ps-voce .agora .ps-bola{background:var(--warn)}.ps-travou .agora .ps-bola{background:var(--error)}
+.ps-passo{gap:5px;font-weight:500}
+.ps-passo.falta{opacity:1;color:var(--muted)}
+@container (max-width:779px){
+  .ps-traco,.ps-traco.feita{margin:0 3px}
+  .ps-passo:not(.agora):not(.ps-fim) .ps-bola{width:5px;height:5px}
+  .ps .feita:not(.agora) .ps-bola{width:10px;height:10px}
+  .ps-passo:not(.agora):not(.ps-fim) .ps-ok{width:10px;height:10px}
+}
