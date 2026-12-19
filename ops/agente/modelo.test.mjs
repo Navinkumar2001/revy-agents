@@ -184,3 +184,22 @@ test('catálogo do OpenClaw: nenhuma janela declarada passa de JANELA_DE_COMPACT
   for (const p of Object.values(CATALOGO_MODELOS.providers)) for (const m of p.models) assert.ok(m.contextWindow <= JANELA_DE_COMPACTACAO, m.id);
   assert.deepEqual([janelaAteCompactar(1000000), janelaAteCompactar(200000), janelaAteCompactar(null), janelaAteCompactar(0)], [400000, 200000, null, null]);
 });
+test("aviso do topo: só quando nenhum modelo do seletor roda; com o Claude Code logado não há aviso", async () => {
+  const { avisoDeModelo, conecteUmModelo, CONECTE_PELO_APP, CONECTE_UM_MODELO, FALTA_CHAVE_PELO_APP, FALTA_CHAVE_DO_GATEWAY } = await import('./modelo.mjs');
+  const desktop = { BRAIN_SUPERVISOR: 'desktop' };
+  // Agente comum: qualquer chave do gateway ou o Claude Code logado bastam.
+  assert.equal(avisoDeModelo(desktop), CONECTE_PELO_APP);
+  assert.equal(avisoDeModelo({}), CONECTE_UM_MODELO);
+  assert.equal(avisoDeModelo(desktop, { claudeCode: true }), null);
+  assert.equal(avisoDeModelo({ ...desktop, OPENCODE_API_KEY: 'x' }), null);
+  assert.equal(avisoDeModelo({ ANTHROPIC_API_KEY: 'x' }), null);
+  // Desenvolvedor (só Claude Code): conta o login do Claude ou a chave do OpenCode; a do Claude pela API não roda nele.
+  assert.equal(avisoDeModelo(desktop, { soClaudeCode: true }), CONECTE_PELO_APP);
+  assert.equal(avisoDeModelo(desktop, { soClaudeCode: true, claudeCode: true }), null);
+  assert.equal(avisoDeModelo({ ...desktop, OPENCODE_API_KEY: 'x' }, { soClaudeCode: true }), null);
+  assert.equal(avisoDeModelo({ ANTHROPIC_API_KEY: 'x' }, { soClaudeCode: true }), CONECTE_UM_MODELO);
+  // Turno do gateway sem chave com o Claude logado: o texto diz que falta só a chave do gateway.
+  assert.equal(conecteUmModelo(desktop, { claudeCode: true }), FALTA_CHAVE_PELO_APP);
+  assert.equal(conecteUmModelo({}, { claudeCode: true }), FALTA_CHAVE_DO_GATEWAY);
+  assert.doesNotMatch(FALTA_CHAVE_PELO_APP, /terminal|node /);
+});

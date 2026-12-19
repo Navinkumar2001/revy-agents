@@ -1722,7 +1722,9 @@ async function abrir() {
     // Sem botão, a tela diz por quê: senão parece que o áudio não foi feito.
     audioMotivo = audioLigado ? '' : !dados.audio ? 'Áudio desligado: a transcrição ainda não foi configurada. Avise quem instalou a Revy.' : 'Áudio indisponível: este navegador não libera o microfone nesta página.';
     $('nome-agente').textContent = !agente.disponivel ? 'Agente indisponível' : agente.donoNome ? `Agente de ${agente.donoNome}` : 'Agente';
-    const msg = agente.disponivel ? agente.aviso : (agente.motivo || 'O agente não está disponível.');
+    // Aviso de modelo: o servidor manda dois, o de agente comum e o de quem só roda no Claude Code (Desenvolvedor, Prospecção).
+    const soClaudeCode = ['desenvolvedor', 'prospeccao'].includes(agenteFixo?.tipo);
+    const msg = agente.disponivel ? (soClaudeCode ? agente.avisoSoClaudeCode ?? agente.aviso : agente.aviso) : (agente.motivo || 'O agente não está disponível.');
     $('agente-motivo').hidden = !msg;
     $('agente-motivo').textContent = msg ?? '';
     if (agenteApagado) { $('agente-motivo').textContent = MOTIVO_APAGADO; $('agente-motivo').hidden = false; }
