@@ -72,17 +72,34 @@ export function ambienteDosServicos(base, { node, motor, workspace, mingit, runt
   };
 }
 
-// Os processos que o app abriu, pela lista do Win32_Process ({ ProcessId, ExecutablePath }): o node.exe dele, o bash e o
-// git do MinGit dele e o que roda da pasta de dados (Claude Code). A varredura pega o que o taskkill /T perde. O Postgres
-// fica de fora (desliga pelo pg_ctl). Sem `node` (testes com o node do sistema), nenhum node entra: seria o do computador todo.
-export function processosDoApp(lista, { node, mingit, dados }) {
-  const norm = (p) => String(p ?? "").replaceAll("/", "\\").toLowerCase();
+// Os processos que o app abriu, pela lista do Win32_Process ({ ProcessId, ExecutablePath, CommandLine }): o node.exe dele,
+// o bash e o git do MinGit dele, o que roda da pasta de dados (Claude Code, OpenClaw) e o que roda um script do motor do
+// app com `--raiz <workspace>` do app (o `servico.mjs rodar`, mesmo se o node.exe mudou de lugar numa atualização). A
+// varredura pega o que o taskkill /T perde e o que sobrou de um modo local que não desligou. O Postgres fica de fora
+// (desliga pelo pg_ctl). Sem `node` (testes com o node do sistema), nenhum node entra só pelo executável: seria o do
+// computador todo. A linha de comando só conta com o motor E o workspace juntos: o motor do repo, no desenvolvimento, é
+// o mesmo que outro painel de quem programa pode estar usando com outra raiz.
+export function processosDoApp(lista, { node, mingit, dados, motor, workspace }) {
+  const norm = (p) => String(p ?? "").replaceAll("/", "\\").replaceAll('"', "").toLowerCase();
   const dentro = (caminho, pasta) => pasta && caminho.startsWith(norm(pasta).replace(/\\?$/, "\\"));
+  const doMotorDoApp = (linha) => {
+    if (!motor || !workspace) return false;
+    const raiz = /--raiz\s+(.+?)\s*$/.exec(linha)?.[1];
+    return linha.includes(norm(motor).replace(/\\?$/, "\\")) && raiz !== undefined && raiz.replace(/\\$/, "") === norm(workspace).replace(/\\$/, "");
+  };
   return lista.filter((p) => {
     const exe = norm(p.ExecutablePath);
-    if (!exe || /\\(postgres|pg_ctl)\.exe$/.test(exe)) return false;
-    return (node && exe === norm(node)) || dentro(exe, mingit) || dentro(exe, dados);
+    if (/\\(postgres|pg_ctl)\.exe$/.test(exe)) return false;
+    if (exe && ((node && exe === norm(node)) || dentro(exe, mingit) || dentro(exe, dados))) return true;
+    return doMotorDoApp(norm(p.CommandLine));
   }).map((p) => p.ProcessId);
+}
+
+// Quem segura a porta do painel ({ ProcessId, Name, ExecutablePath, CommandLine } ou null): "livre", "app" (um painel
+// órfão do próprio app, que pode morrer) ou "outro" (programa de fora: erro claro, nunca matar).
+export function donoDaPorta(dono, identidade) {
+  if (!dono?.ProcessId) return "livre";
+  return processosDoApp([dono], identidade).length ? "app" : "outro";
 }
 
 // npm e npx para quem os chama pelo nome (o gateway do OpenClaw instala plugins com `npm.cmd`; o bash, com `npm`): o

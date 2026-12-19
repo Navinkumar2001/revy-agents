@@ -30,6 +30,7 @@ export function criarSupervisor({ servicos = SERVICOS_DO_APP, iniciar, matar, re
   };
 
   function abrir(e) {
+    if (!ligado) return; // parado: nada sobe, nem de um relógio que escapou
     const { nome } = e.def;
     let p;
     try {
