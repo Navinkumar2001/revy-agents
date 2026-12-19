@@ -144,3 +144,34 @@ test("sob demanda: não sobe no ligar; subir liga uma vez; volta só se caiu com
   await s.desligar({ prazoMs: 100 });
   assert.equal(p.vivos("zap").length, 0);
 });
+
+// O caso do PC do dono (19 dez): banco desligado, painel e gateway caindo e voltando a cada 60 s. Depois de parado,
+// nem a volta que estava na agenda nem a saída tardia de quem ignorou a morte sobem nada.
+test("parado não religa: nem a volta já agendada de um serviço em queda, nem um filho que sai depois do prazo", async () => {
+  const r = relogio(), p = processos();
+  const teimoso = async () => {}; // pede a morte e o processo não sai
+  const s = criarSupervisor({ servicos: [{ nome: "painel", sempre: true }, { nome: "gateway", sempre: true }], iniciar: p.iniciar, matar: teimoso, relogio: r });
+  s.ligar();
+  await r.avancar(0);
+  const [painel, gateway] = p.abertos;
+  p.sair(painel, 1); // caiu: volta na agenda
+  assert.equal(p.abertos.length, 2);
+  await s.desligar({ prazoMs: 10 });
+  p.sair(gateway, 1); // saiu só depois do prazo
+  await r.avancar(10 * 60_000);
+  assert.equal(p.abertos.length, 2, "nada subiu depois de parado");
+  assert.deepEqual(Object.values(s.estado()).map((e) => e.rodando), [false, false]);
+  assert.equal(s.subir("painel"), false);
+});
+
+test("parado não religa: reiniciar e pedidos sob demanda depois do desligar não sobem nada", async () => {
+  const r = relogio(), p = processos();
+  const s = criarSupervisor({ servicos: [{ nome: "painel", sempre: true }, { nome: "whatsapp-pessoal", sobDemanda: true }], iniciar: p.iniciar, matar: p.matar, relogio: r });
+  s.ligar();
+  await r.avancar(0);
+  await s.desligar();
+  await s.reiniciar("painel");
+  assert.equal(s.subir("whatsapp-pessoal"), false);
+  await r.avancar(10 * 60_000);
+  assert.equal(p.abertos.length, 1);
+});

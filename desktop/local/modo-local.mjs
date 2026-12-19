@@ -11,7 +11,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bancoEmbutido } from "./banco.mjs";
 import { pastasDeDados, recursos as recursosPadrao } from "./caminhos.mjs";
-import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, portasParaSubir, processosDoApp } from "./logica-local.mjs";
+import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, donoDaPorta, portasParaSubir, processosDoApp } from "./logica-local.mjs";
 import { criarSupervisor } from "./supervisor.mjs";
 import { baixarGh, baixarNavegador, entrarNoGithub, estadoDoGithub, ghDaPasta, navegadorPronto } from "./desenvolvedor.mjs";
 import { gitDoMinGit } from "./caminhos.mjs";
@@ -71,23 +71,71 @@ function matarArvore(p) {
   });
 }
 
-// Mata tudo o que roda do node.exe do app, do MinGit e da pasta de dados (menos o Postgres). Só no Windows.
-function varrer({ node, mingit, dados, log }) {
+const taskkill = (pid) => new Promise((r) => spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("exit", r).on("error", r));
+
+// A lista do Win32_Process (pid, executável, linha de comando), pelo PowerShell. `filtro`: o -Filter do CIM.
+function listarProcessos(filtro = "") {
   if (process.platform !== "win32") return Promise.resolve([]);
   return new Promise((ok) => {
-    const ps = spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | Select-Object ProcessId,ExecutablePath | ConvertTo-Json -Compress"], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    const onde = filtro ? ` -Filter "${filtro}"` : "";
+    const ps = spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command", `Get-CimInstance Win32_Process${onde} | Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress`], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
     let saida = "";
     ps.stdout.on("data", (p) => { saida += p; });
     ps.on("error", () => ok([]));
-    ps.on("exit", async () => {
-      let lista = [];
-      try { const d = JSON.parse(saida || "[]"); lista = Array.isArray(d) ? d : [d]; } catch { /* sem lista: nada a varrer */ }
-      const pids = processosDoApp(lista, { node, mingit, dados }).filter((pid) => pid !== process.pid);
-      for (const pid of pids) await new Promise((r) => spawn("taskkill", ["/PID", String(pid), "/F"], { stdio: "ignore", windowsHide: true }).on("exit", r).on("error", r));
-      if (pids.length) log(`varredura: ${pids.length} processo(s) do app parado(s)`);
-      ok(pids);
+    ps.on("exit", () => {
+      try { const d = JSON.parse(saida || "[]"); ok(Array.isArray(d) ? d : [d]); } catch { ok([]); }
     });
   });
+}
+
+// Mata tudo o que é do app (processosDoApp: node.exe dele, MinGit, pasta de dados, scripts do motor com a raiz dele),
+// menos o Postgres e o próprio app. Só no Windows.
+async function varrer({ log, ...identidade }) {
+  const pids = processosDoApp(await listarProcessos(), identidade).filter((pid) => pid !== process.pid);
+  for (const pid of pids) await taskkill(pid);
+  if (pids.length) log(`varredura: ${pids.length} processo(s) do app parado(s)`);
+  return pids;
+}
+
+// Quem escuta na porta (Get-NetTCPConnection), com executável e linha de comando; null se ninguém ou fora do Windows.
+async function quemEscuta(porta) {
+  if (process.platform !== "win32") return null;
+  const pid = await new Promise((ok) => {
+    const ps = spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command", `(Get-NetTCPConnection -LocalPort ${Number(porta)} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1).OwningProcess`], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    let saida = "";
+    ps.stdout.on("data", (p) => { saida += p; });
+    ps.on("error", () => ok(null));
+    ps.on("exit", () => ok(Number(saida.trim()) || null));
+  });
+  if (!pid) return null;
+  return (await listarProcessos(`ProcessId=${pid}`))[0] ?? { ProcessId: pid };
+}
+
+// Antes de subir o painel: a porta dele tem de estar livre. Um painel órfão do próprio app morre; outro programa vira
+// erro com o nome dele (nunca é morto).
+async function liberarPorta(porta, { livre, log, ...identidade }) {
+  if (await livre(porta)) return;
+  const dono = await quemEscuta(porta);
+  const quem = donoDaPorta(dono, identidade);
+  if (quem === "outro") {
+    throw new Error(`A porta ${porta} do painel está ocupada por outro programa (${dono.Name ?? "sem nome"}, pid ${dono.ProcessId}). Feche esse programa e tente de novo.`);
+  }
+  if (quem === "app") {
+    log(`porta ${porta}: painel órfão do app (pid ${dono.ProcessId}); encerrando`);
+    await taskkill(dono.ProcessId);
+  }
+  if (!(await esperar(() => livre(porta), { limiteMs: 10_000, passoMs: 250 }))) throw new Error(`A porta ${porta} do painel não ficou livre.`);
+}
+
+// Sobras do modo local com o app em outro modo (troca que não desligou, queda): serviços e, por último, o banco.
+// `workspace`: o da última vez no modo local (config.json), para achar os scripts do motor com essa raiz.
+export async function limparSobrasDoLocal({ dados, exe = process.execPath, recursos = recursosPadrao(), workspace, log = () => {} }) {
+  if (process.platform !== "win32") return [];
+  const node = /^node(\.exe)?$/i.test(basename(exe)) ? null : join(dirname(exe), "node.exe");
+  const pids = await varrer({ node, mingit: recursos.mingit, dados, motor: recursos.motor, workspace, log });
+  const banco = bancoEmbutido({ bin: recursos.postgres, dados: join(pastasDeDados(dados).banco, "pg"), log });
+  if (await banco.rodando()) { await banco.parar(); log("sobras do modo local: banco desligado"); }
+  return pids;
 }
 
 async function esperar(conferir, { limiteMs, passoMs = 1000 }) {
@@ -131,6 +179,24 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
   const { motor, mingit, npm } = recursos;
   const claudeExe = join(pastas.claude, "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe");
   let node = null, supervisor = null, banco = null, workspace = null, pedidos = null, loginGithub = null;
+  // Cada ligar e cada desligar abre uma geração nova: um ligar que ficou para trás (desligado no meio, ou chamado de
+  // novo pelo "Tentar de novo") para no próximo passo e não cria supervisor.
+  let geracao = 0, fila = Promise.resolve();
+
+  // Serviços primeiro (o supervisor, que não religa mais nada, e a caça do que se soltou da árvore), banco por último.
+  async function pararTudo() {
+    clearInterval(pedidos);
+    pedidos = null;
+    const s = supervisor;
+    supervisor = null;
+    if (s) { await s.desligar(); log("serviços desligados"); }
+    // O gateway que o `exec` do bash soltou da árvore: a caça do motor (pelo perfil) e a varredura do que é do app.
+    if (node && workspace) await tarefa("parar", { workspace, nomes: ["gateway", "painel", "timer", "timer-lento", "vigia", "whatsapp-pessoal"] }).catch((e) => log(`parar: ${e.message}`));
+    if (node) await varrer(daVarredura());
+    const b = banco;
+    banco = null;
+    if (b) await b.parar();
+  }
 
   // node.exe ao lado do app e os atalhos do npm na pasta de dados; a cada abertura (o app pode ter mudado de lugar).
   function prepararNode() {
@@ -145,9 +211,62 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
   }
   const tarefa = (passo, pedido, aoProgresso) => rodarTarefa(passo, { motor, ...pedido }, { node, env: ambiente(), aoProgresso });
   // O node.exe só entra na varredura quando é a cópia do app (no teste com o node do sistema seria o do computador todo).
-  const daVarredura = () => ({ node: node && node !== exe ? node : null, mingit, dados, log });
+  const daVarredura = () => ({ node: node && node !== exe ? node : null, mingit, dados, motor, workspace, log });
   // Reinício pedido pelo app (chave nova, Composio): a caça do motor, que pega o gateway solto da árvore; o supervisor sobe de novo.
   const reiniciarServicos = async (nomes) => { await tarefa("parar", { workspace, nomes }); return nomes.map((nome) => ({ nome, subiu: true })); };
+
+  // `ativo()`: false quando um desligar (ou outro ligar) passou na frente; aí para no próximo passo.
+  async function subir(ws, aoProgresso, ativo) {
+    const seguir = () => { if (!ativo()) throw new Error("ligar cancelado: o modo local foi desligado"); };
+    prepararNode();
+    workspace = ws;
+    mkdirSync(pastas.logs, { recursive: true });
+    await varrer(daVarredura()); // o que sobrou de uma queda do app
+    await tarefa("baixar", { runtime: pastas.runtime, claude: pastas.claude, claudeCode, node, npm }, aoProgresso);
+    seguir();
+
+    const { lerVariaveis, definirVariavel } = await doMotor(motor, "ops/comum/env-arquivo.mjs");
+    const { portaLivre } = await doMotor(motor, "ops/comum/portas.mjs");
+    const env = lerVariaveis(ws);
+    // O banco de pé de uma queda ainda segura a porta dele: ela conta como livre para ele mesmo.
+    banco = bancoEmbutido({ dados: join(pastas.banco, "pg"), porta: Number(env.BRAIN_DB_PORTA), senha: env.BRAIN_DB_SENHA, log });
+    if (await banco.rodando()) await banco.parar();
+    const { portas, mudancas } = await portasParaSubir(env, { livre: (p) => portaLivre(p) });
+    for (const [nome, valor] of Object.entries(mudancas)) definirVariavel(ws, nome, valor);
+    if (Object.keys(mudancas).length) log(`portas trocadas: ${Object.keys(mudancas).join(", ")}`);
+
+    aoProgresso({ passo: "banco", texto: "Ligando o banco" });
+    banco = bancoEmbutido({ dados: join(pastas.banco, "pg"), porta: portas.banco, senha: env.BRAIN_DB_SENHA, log });
+    await banco.criarSeFalta();
+    await banco.subir();
+    await tarefa("migrar", { url: lerVariaveis(ws).BRAIN_DB_URL }, aoProgresso);
+    seguir();
+    // A porta do painel: um painel órfão do app (de um supervisor que ficou solto) a seguraria, e o novo cairia com
+    // "não foi possível abrir a porta local".
+    await liberarPorta(portas.painel, { livre: (p) => portaLivre(p), ...daVarredura() });
+    seguir();
+
+    aoProgresso({ passo: "servicos", texto: "Ligando a Revy" });
+    const envDosFilhos = ambiente();
+    supervisor = criarSupervisor({
+      iniciar: (nome) => {
+        const [cmd, args] = comandoDoServico(nome, { node, motor, workspace: ws });
+        return spawn(cmd, args, { cwd: ws, env: envDosFilhos, stdio: "ignore", windowsHide: true });
+      },
+      matar: matarArvore,
+      log: (l) => log(`servico ${l}`),
+    });
+    supervisor.ligar();
+    // O WhatsApp pessoal e outros sob demanda: o motor pede por arquivo; o app confere a cada 2 s.
+    clearInterval(pedidos);
+    pedidos = setInterval(() => { try { const s = atenderPedidos(ws, supervisor); if (s.length) log(`sob demanda: ${s.join(", ")}`); } catch (e) { log(`pedidos: ${e.message}`); } }, 2000);
+    const origem = `http://127.0.0.1:${portas.painel}`;
+    const pronto = await esperar(async () => !ativo() || (await fetch(`${origem}/saude`, { signal: AbortSignal.timeout(3000) })).status === 200, { limiteMs: 90_000 });
+    seguir();
+    if (!pronto) throw new Error(`o painel não respondeu em 90 s; veja ${join(ws, ".git", "brain-servico-painel.log")}`);
+    log(`painel de pé em ${origem}`);
+    return { portas, origem };
+  }
 
   return {
     pastas,
@@ -177,62 +296,30 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
       return { mudou: true };
     },
 
-    // Sobe tudo. Devolve { portas, origem } quando o painel responde.
+    // Sobe tudo. Devolve { portas, origem } quando o painel responde. Chamado de novo (o "Tentar de novo" depois de uma
+    // falha), desliga antes o que a vez anterior deixou: dois supervisores brigariam pelas portas e o de trás ficaria
+    // solto, religando os serviços para sempre. Se falha, desliga tudo: nada fica caindo e voltando sem ninguém olhar.
     async ligar({ workspace: ws }, aoProgresso = () => {}) {
-      prepararNode();
-      workspace = ws;
-      mkdirSync(pastas.logs, { recursive: true });
-      await varrer(daVarredura()); // o que sobrou de uma queda do app
-      await tarefa("baixar", { runtime: pastas.runtime, claude: pastas.claude, claudeCode, node, npm }, aoProgresso);
-
-      const { lerVariaveis, definirVariavel } = await doMotor(motor, "ops/comum/env-arquivo.mjs");
-      const { portaLivre } = await doMotor(motor, "ops/comum/portas.mjs");
-      const env = lerVariaveis(ws);
-      // O banco de pé de uma queda ainda segura a porta dele: ela conta como livre para ele mesmo.
-      banco = bancoEmbutido({ dados: join(pastas.banco, "pg"), porta: Number(env.BRAIN_DB_PORTA), senha: env.BRAIN_DB_SENHA, log });
-      if (await banco.rodando()) await banco.parar();
-      const { portas, mudancas } = await portasParaSubir(env, { livre: (p) => portaLivre(p) });
-      for (const [nome, valor] of Object.entries(mudancas)) definirVariavel(ws, nome, valor);
-      if (Object.keys(mudancas).length) log(`portas trocadas: ${Object.keys(mudancas).join(", ")}`);
-
-      aoProgresso({ passo: "banco", texto: "Ligando o banco" });
-      banco = bancoEmbutido({ dados: join(pastas.banco, "pg"), porta: portas.banco, senha: env.BRAIN_DB_SENHA, log });
-      await banco.criarSeFalta();
-      await banco.subir();
-      await tarefa("migrar", { url: lerVariaveis(ws).BRAIN_DB_URL }, aoProgresso);
-
-      aoProgresso({ passo: "servicos", texto: "Ligando a Revy" });
-      const envDosFilhos = ambiente();
-      supervisor = criarSupervisor({
-        iniciar: (nome) => {
-          const [cmd, args] = comandoDoServico(nome, { node, motor, workspace: ws });
-          return spawn(cmd, args, { cwd: ws, env: envDosFilhos, stdio: "ignore", windowsHide: true });
-        },
-        matar: matarArvore,
-        log: (l) => log(`servico ${l}`),
+      const minha = ++geracao;
+      const ativo = () => minha === geracao;
+      // Um ligar por vez: o de trás para no próximo passo e limpa o que subiu antes de este começar.
+      const vez = fila.then(async () => {
+        try {
+          await pararTudo();
+          return await subir(ws, aoProgresso, ativo);
+        } catch (e) {
+          await pararTudo().catch((erro) => log(`desligar depois da falha: ${erro.message}`));
+          throw e;
+        }
       });
-      supervisor.ligar();
-      // O WhatsApp pessoal e outros sob demanda: o motor pede por arquivo; o app confere a cada 2 s.
-      clearInterval(pedidos);
-      pedidos = setInterval(() => { try { const s = atenderPedidos(ws, supervisor); if (s.length) log(`sob demanda: ${s.join(", ")}`); } catch (e) { log(`pedidos: ${e.message}`); } }, 2000);
-      const origem = `http://127.0.0.1:${portas.painel}`;
-      const pronto = await esperar(async () => (await fetch(`${origem}/saude`, { signal: AbortSignal.timeout(3000) })).status === 200, { limiteMs: 90_000 });
-      if (!pronto) throw new Error(`o painel não respondeu em 90 s; veja ${join(ws, ".git", "brain-servico-painel.log")}`);
-      log(`painel de pé em ${origem}`);
-      return { portas, origem };
+      fila = vez.catch(() => {});
+      return vez;
     },
 
-    // Serviços primeiro, banco por último. Pode ser chamado mais de uma vez.
+    // Serviços primeiro, banco por último. Pode ser chamado mais de uma vez, e no meio de um ligar (que para).
     async desligar() {
-      clearInterval(pedidos);
-      pedidos = null;
-      if (supervisor) { await supervisor.desligar(); log("serviços desligados"); }
-      supervisor = null;
-      // O gateway que o `exec` do bash soltou da árvore: a caça do motor (pelo perfil) e a varredura do que é do app.
-      if (node && workspace) await tarefa("parar", { workspace, nomes: ["gateway", "painel", "timer", "timer-lento", "vigia", "whatsapp-pessoal"] }).catch((e) => log(`parar: ${e.message}`));
-      if (node) await varrer(daVarredura());
-      if (banco) await banco.parar();
-      banco = null;
+      geracao++;
+      await pararTudo();
     },
 
     // Grava a chave de um modelo (a da própria pessoa) e reinicia o gateway e o painel, que leem o .env na subida.

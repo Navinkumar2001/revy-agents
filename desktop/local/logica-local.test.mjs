@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, conferirPrimeiraAbertura, pastaPadrao, portasParaSubir, processosDoApp, trocarDeModo, trocarPortaDaUrl, voltaAoLocal } from "./logica-local.mjs";
+import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, conferirPrimeiraAbertura, donoDaPorta, pastaPadrao, portasParaSubir, processosDoApp, trocarDeModo, trocarPortaDaUrl, voltaAoLocal } from "./logica-local.mjs";
 
 const BOA = { nome: "Ana Souza", email: "ana@exemplo.com", senha: "uma-senha-boa", confirmacao: "uma-senha-boa", pasta: "C:\\Users\\ana\\Documents\\Revy" };
 
@@ -73,6 +73,38 @@ test("varredura do Sair: o node.exe do app, o MinGit e a pasta de dados; nunca o
   const pastas = { mingit: "C:\\Users\\a\\AppData\\Local\\Programs\\Revy\\resources\\mingit", dados: "C:/Users/a/AppData/Roaming/Revy" };
   assert.deepEqual(processosDoApp(lista, { ...pastas, node: "C:\\Users\\a\\AppData\\Local\\Programs\\Revy\\node.exe" }), [1, 3, 5]);
   assert.deepEqual(processosDoApp(lista, { ...pastas, node: null }), [3, 5]);
+});
+
+// Sobras do modo local depois da troca para o VPS: o `servico.mjs rodar` e o OpenClaw da pasta de dados são do app;
+// o node do sistema com o motor de outra raiz, o próprio app e o Postgres não.
+test("órfãos do app: scripts do motor do app com a raiz do app; nunca outra raiz, outro motor, o próprio app ou o Postgres", () => {
+  const motor = "C:\\Users\\a\\AppData\\Local\\Programs\\revy-desktop\\resources\\motor";
+  const ws = "C:\\Users\\a\\Documents\\Revy";
+  const identidade = { node: null, mingit: "C:\\Users\\a\\AppData\\Local\\Programs\\revy-desktop\\resources\\mingit", dados: "C:\\Users\\a\\AppData\\Roaming\\Revy", motor, workspace: ws };
+  const sistema = "C:\\Program Files\\nodejs\\node.exe";
+  const lista = [
+    { ProcessId: 1, ExecutablePath: sistema, CommandLine: `"${sistema}" "${motor}\\ops\\operacao\\servico.mjs" rodar painel --raiz ${ws}` },
+    { ProcessId: 2, ExecutablePath: sistema, CommandLine: `"${sistema}" "${motor}\\ops\\operacao\\servico.mjs" rodar gateway --raiz "${ws}\\"` },
+    { ProcessId: 3, ExecutablePath: sistema, CommandLine: `"${sistema}" "${motor}\\ops\\operacao\\servico.mjs" rodar painel --raiz C:\\Users\\a\\Documents\\Outra` },
+    { ProcessId: 4, ExecutablePath: sistema, CommandLine: `node C:\\codigo\\brain-motor\\ops\\operacao\\servico.mjs rodar painel --raiz ${ws}` },
+    { ProcessId: 5, ExecutablePath: "C:\\Users\\a\\AppData\\Roaming\\Revy\\openclaw\\node_modules\\.bin\\openclaw.exe", CommandLine: "openclaw gateway" },
+    { ProcessId: 6, ExecutablePath: "C:\\Users\\a\\AppData\\Local\\Programs\\revy-desktop\\Revy.exe", CommandLine: `"Revy.exe" --type=renderer --user-data-dir="C:\\Users\\a\\AppData\\Roaming\\Revy" --app-path="C:\\Users\\a\\AppData\\Local\\Programs\\revy-desktop\\resources\\app"` },
+    { ProcessId: 7, ExecutablePath: "C:\\Users\\a\\AppData\\Local\\Programs\\revy-desktop\\resources\\postgres\\bin\\postgres.exe", CommandLine: `postgres -D x --raiz ${ws} ${motor}\\x` },
+    { ProcessId: 8, ExecutablePath: null, CommandLine: null },
+    { ProcessId: 9, ExecutablePath: sistema, CommandLine: `"${sistema}" "${motor}-velho\\ops\\operacao\\servico.mjs" rodar painel --raiz ${ws}` },
+  ];
+  assert.deepEqual(processosDoApp(lista, identidade), [1, 2, 5]);
+  assert.deepEqual(processosDoApp(lista, { ...identidade, workspace: undefined }), [5], "sem workspace, a linha de comando não basta");
+});
+
+test("dono da porta do painel: livre, painel órfão do app (pode morrer) ou outro programa (erro, nunca morre)", () => {
+  const motor = "C:\\Programs\\revy\\resources\\motor", ws = "C:\\Revy";
+  const identidade = { node: "C:\\Programs\\revy\\node.exe", mingit: "C:\\Programs\\revy\\resources\\mingit", dados: "C:\\Dados\\Revy", motor, workspace: ws };
+  assert.equal(donoDaPorta(null, identidade), "livre");
+  assert.equal(donoDaPorta({ ProcessId: 10, ExecutablePath: "C:\\Programs\\revy\\node.exe", CommandLine: `node ${motor}\\site\\servidor\\server.mjs` }, identidade), "app");
+  assert.equal(donoDaPorta({ ProcessId: 11, ExecutablePath: "C:\\Program Files\\nodejs\\node.exe", CommandLine: `node ${motor}\\ops\\operacao\\servico.mjs rodar painel --raiz ${ws}` }, identidade), "app");
+  assert.equal(donoDaPorta({ ProcessId: 12, Name: "python.exe", ExecutablePath: "C:\\Python\\python.exe", CommandLine: "python -m http.server 8787" }, identidade), "outro");
+  assert.equal(donoDaPorta({ ProcessId: 13 }, identidade), "outro", "sem acesso à linha de comando: não é do app");
 });
 
 test("npm e npx pelo nome: o node do app rodando o npm de dentro dele, no cmd e no bash", () => {

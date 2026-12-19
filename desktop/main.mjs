@@ -8,7 +8,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao } from "./logica.mjs";
 import { conferirPrimeiraAbertura, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/logica-local.mjs";
-import { criarModoLocal } from "./local/modo-local.mjs";
+import { criarModoLocal, limparSobrasDoLocal } from "./local/modo-local.mjs";
 import { cookiesDoLogin, provedorDeChave } from "./local/sessao.mjs";
 import { criarAtualizacao, fonteDaAtualizacao } from "./atualizacao.mjs";
 import atualizador from "electron-updater";
@@ -212,11 +212,23 @@ function abrirPagina(nome) {
 function abrirPainelOuPrimeiraTela() {
   const { endereco, modo } = lerConfig();
   if (modo === "local") return ligarLocal();
+  limparSobras();
   if (endereco) janela.loadURL(enderecoInicial(endereco));
   else abrirPagina(modo === "remoto" ? "primeira" : "modo");
 }
 
 // ---- modo B ----
+// Fora do modo local, nada dele pode estar de pé: serviços, OpenClaw e banco que sobraram de uma troca de modo ou de uma
+// queda são encerrados (só os do app: local/logica-local.mjs, processosDoApp).
+let limpando = false;
+function limparSobras() {
+  if (limpando || local || lerConfig().modo === "local") return;
+  limpando = true;
+  limparSobrasDoLocal({ dados: app.getPath("userData"), workspace: lerConfig().workspace, log: registrar })
+    .then((pids) => { if (pids.length) registrar(`sobras do modo local: ${pids.length} processo(s) encerrado(s)`); })
+    .catch((e) => registrar(`sobras do modo local: ${e.message}`))
+    .finally(() => { limpando = false; });
+}
 function registrar(linha) {
   try {
     const pasta = join(app.getPath("userData"), "logs");
@@ -295,7 +307,7 @@ ipcMain.handle("revy:salvar-endereco", (_e, texto) => {
 });
 ipcMain.handle("revy:tentar-de-novo", () => abrirPainelOuPrimeiraTela());
 ipcMain.handle("revy:escolher-modo", (_e, modo) => {
-  if (modo === "remoto") { gravarConfig({ modo: "remoto" }); abrirPagina("primeira"); }
+  if (modo === "remoto") { gravarConfig({ modo: "remoto" }); limparSobras(); abrirPagina("primeira"); }
   if (modo === "local") {
     // Já foi local antes (veio do "Trocar de modo…"): religa o workspace e o banco de antes, sem preparar de novo.
     if (voltaAoLocal(lerConfig(), existsSync) === "religar") { gravarConfig({ modo: "local" }); montarMenu(); ligarLocal(); }
