@@ -31,6 +31,7 @@ export function pastasDeDados(dados) {
     runtime: join(dados, "openclaw"),
     claude: join(dados, "claude-code"),
     logs: join(dados, "logs"),
+    bin: join(dados, "bin"), // npm e npx que chamam o node do app
   };
 }
 

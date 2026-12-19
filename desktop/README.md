@@ -46,7 +46,10 @@ npm run mac         # dist/*.dmg e *.zip (rodar num Mac)
   `claude-code/` (versão em `revy.claudeCode` deste package.json), `banco/` (Postgres e o log dele) e `logs/revy.log`.
   Os dois primeiros são baixados na primeira abertura.
 - Node: o próprio app (`ELECTRON_RUN_AS_NODE`). Um link físico `node.exe` ao lado do `Revy.exe` deixa os scripts que chamam
-  `node` pelo PATH (gateway.sh, hooks) acharem ele.
+  `node` pelo PATH (gateway.sh, hooks) acharem ele. `bin/` na pasta de dados tem `npm`/`npx` (e `.cmd`) que rodam o npm de
+  dentro do app: o gateway do OpenClaw instala plugins com `npm.cmd` na primeira subida.
+- `npm run windows` monta `recursos/` e o `depois-de-empacotar.cjs` copia para `resources/` (não é `extraResources`: o
+  electron-builder tira as pastas `node_modules` dali).
 - Banco: `pg_ctl start` com log em arquivo, nunca o postgres como filho com pipe (no Windows o postmaster morria com o app e
   o `pg_ctl stop` seguinte falhava). Sair desliga os serviços e depois o banco (`stop -m fast`, com `immediate` e por fim
   `taskkill` só se não sair). Se o app cair, o banco fica de pé e a próxima abertura desliga e sobe de novo.

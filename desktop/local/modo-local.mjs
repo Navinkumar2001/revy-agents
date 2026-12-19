@@ -5,13 +5,13 @@
 // migrações → serviços. Ordem de descida: serviços (e os soltos da árvore) → banco, sempre por último: os serviços escrevem
 // nele até sair.
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, linkSync, mkdirSync, rmSync, statSync, utimesSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bancoEmbutido } from "./banco.mjs";
 import { pastasDeDados, recursos as recursosPadrao } from "./caminhos.mjs";
-import { ambienteDosServicos, comandoDoServico, portasParaSubir, processosDoApp } from "./logica-local.mjs";
+import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, portasParaSubir, processosDoApp } from "./logica-local.mjs";
 import { criarSupervisor } from "./supervisor.mjs";
 
 const TAREFA = join(dirname(fileURLToPath(import.meta.url)), "tarefa.mjs");
@@ -104,9 +104,16 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
   const claudeExe = join(pastas.claude, "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe");
   let node = null, supervisor = null, banco = null, workspace = null;
 
+  // node.exe ao lado do app e os atalhos do npm na pasta de dados; a cada abertura (o app pode ter mudado de lugar).
+  function prepararNode() {
+    node = garantirNode(exe);
+    mkdirSync(pastas.bin, { recursive: true });
+    for (const [nome, texto] of Object.entries(atalhosDoNpm({ node, npm }))) writeFileSync(join(pastas.bin, nome), texto, { mode: 0o755 });
+  }
+
   function ambiente() {
     const base = { ...process.env, ...(casa ? { HOME: casa, USERPROFILE: casa } : {}) };
-    return ambienteDosServicos(base, { node, motor, workspace, mingit, runtime: pastas.runtime, claude: claudeExe });
+    return ambienteDosServicos(base, { node, motor, workspace, mingit, runtime: pastas.runtime, claude: claudeExe, bin: pastas.bin });
   }
   const tarefa = (passo, pedido, aoProgresso) => rodarTarefa(passo, { motor, ...pedido }, { node, env: ambiente(), aoProgresso });
   // O node.exe só entra na varredura quando é a cópia do app (no teste com o node do sistema seria o do computador todo).
@@ -122,14 +129,14 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
 
     // Primeira abertura: o workspace com dono, senha e identidade do git. Pode rodar de novo (completa o que falta).
     async preparar({ workspace: ws, nome, email, senha }, aoProgresso) {
-      node = garantirNode(exe);
+      prepararNode();
       workspace = ws;
       return tarefa("workspace", { workspace: ws, nome, email, senha }, aoProgresso);
     },
 
     // Sobe tudo. Devolve { portas, origem } quando o painel responde.
     async ligar({ workspace: ws }, aoProgresso = () => {}) {
-      node = garantirNode(exe);
+      prepararNode();
       workspace = ws;
       mkdirSync(pastas.logs, { recursive: true });
       await varrer(daVarredura()); // o que sobrou de uma queda do app

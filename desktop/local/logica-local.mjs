@@ -49,13 +49,13 @@ export function comandoDoServico(nome, { node, motor, workspace }) {
 
 // O ambiente dos filhos. O app roda como Node (ELECTRON_RUN_AS_NODE) e a cópia dele chamada node.exe vem antes de
 // tudo no PATH, junto com o git e o bash do MinGit. Nada de BRAIN_RAIZ/BRAIN_PERFIL de fora: o workspace é o do app.
-export function ambienteDosServicos(base, { node, motor, workspace, mingit, runtime, claude }) {
+export function ambienteDosServicos(base, { node, motor, workspace, mingit, runtime, claude, bin }) {
   const env = Object.fromEntries(Object.entries(base).filter(([k]) => !["BRAIN_RAIZ", "BRAIN_PERFIL", "BRAIN_CONFIG", "BRAIN_CONFIG_GERAR", "ELECTRON_NO_ATTACH_CONSOLE"].includes(k)));
   const chaves = Object.keys(env).filter((k) => k.toUpperCase() === "PATH");
   const atual = chaves.map((k) => env[k]).find(Boolean) ?? "";
   for (const k of chaves) delete env[k];
   const bash = bashDoMinGit(mingit);
-  env.Path = [dirname(node), join(mingit, "cmd"), join(mingit, "usr", "bin"), atual].filter(Boolean).join(";");
+  env.Path = [dirname(node), bin, join(mingit, "cmd"), join(mingit, "usr", "bin"), atual].filter(Boolean).join(";");
   return {
     ...env,
     ELECTRON_RUN_AS_NODE: "1",
@@ -80,4 +80,17 @@ export function processosDoApp(lista, { node, mingit, dados }) {
     if (!exe || /\\(postgres|pg_ctl)\.exe$/.test(exe)) return false;
     return (node && exe === norm(node)) || dentro(exe, mingit) || dentro(exe, dados);
   }).map((p) => p.ProcessId);
+}
+
+// npm e npx para quem os chama pelo nome (o gateway do OpenClaw instala plugins com `npm.cmd`; o bash, com `npm`): o
+// node do app rodando o npm que vem dentro dele. Devolve { arquivo: conteúdo } para a pasta bin/ dos dados.
+export function atalhosDoNpm({ node, npm }) {
+  const npx = join(dirname(npm), "npx-cli.js");
+  const barra = (p) => p.replaceAll("\\", "/");
+  return {
+    "npm.cmd": `@"${node}" "${npm}" %*\r\n`,
+    "npx.cmd": `@"${node}" "${npx}" %*\r\n`,
+    npm: `#!/bin/sh\nexec "${barra(node)}" "${barra(npm)}" "$@"\n`,
+    npx: `#!/bin/sh\nexec "${barra(node)}" "${barra(npx)}" "$@"\n`,
+  };
 }

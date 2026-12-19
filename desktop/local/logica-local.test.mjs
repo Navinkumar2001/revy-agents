@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { ambienteDosServicos, comandoDoServico, conferirPrimeiraAbertura, pastaPadrao, portasParaSubir, processosDoApp, trocarPortaDaUrl } from "./logica-local.mjs";
+import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, conferirPrimeiraAbertura, pastaPadrao, portasParaSubir, processosDoApp, trocarPortaDaUrl } from "./logica-local.mjs";
 
 const BOA = { nome: "Ana Souza", email: "ana@exemplo.com", senha: "uma-senha-boa", confirmacao: "uma-senha-boa", pasta: "C:\\Users\\ana\\Documents\\Revy" };
 
@@ -40,7 +40,7 @@ test("o comando de cada serviço é o mesmo da tarefa agendada: servico.mjs roda
 
 test("ambiente dos serviços: o app vira o node, o bash e o git são os do MinGit, OpenClaw e Claude Code da pasta de dados", () => {
   const e = ambienteDosServicos({ Path: "C:\\Windows", ELECTRON_NO_ATTACH_CONSOLE: "1", BRAIN_RAIZ: "C:\\outro", BRAIN_PERFIL: "outro" }, {
-    node: "C:\\Revy\\node.exe", motor: "C:\\M", workspace: "C:\\W", mingit: "C:\\G", runtime: "C:\\D\\openclaw", claude: "C:\\D\\claude-code\\claude.exe",
+    node: "C:\\Revy\\node.exe", motor: "C:\\M", workspace: "C:\\W", mingit: "C:\\G", runtime: "C:\\D\\openclaw", claude: "C:\\D\\claude-code\\claude.exe", bin: "C:\\D\\bin",
   });
   assert.equal(e.ELECTRON_RUN_AS_NODE, "1");
   assert.equal(e.BRAIN_SUPERVISOR, "desktop");
@@ -52,7 +52,7 @@ test("ambiente dos serviços: o app vira o node, o bash e o git são os do MinGi
   assert.equal(e.BRAIN_BASH, join("C:\\G", "usr", "bin", "bash.exe"));
   assert.equal(e.CLAUDE_CODE_GIT_BASH_PATH, e.BRAIN_BASH);
   assert.equal(e.CLAUDE_BIN, "C:\\D\\claude-code\\claude.exe");
-  assert.equal(e.Path, ["C:\\Revy", join("C:\\G", "cmd"), join("C:\\G", "usr", "bin"), "C:\\Windows"].join(";"));
+  assert.equal(e.Path, ["C:\\Revy", "C:\\D\\bin", join("C:\\G", "cmd"), join("C:\\G", "usr", "bin"), "C:\\Windows"].join(";"));
   assert.equal(Object.keys(e).filter((k) => k.toUpperCase() === "PATH").length, 1);
 });
 
@@ -70,4 +70,12 @@ test("varredura do Sair: o node.exe do app, o MinGit e a pasta de dados; nunca o
   const pastas = { mingit: "C:\\Users\\a\\AppData\\Local\\Programs\\Revy\\resources\\mingit", dados: "C:/Users/a/AppData/Roaming/Revy" };
   assert.deepEqual(processosDoApp(lista, { ...pastas, node: "C:\\Users\\a\\AppData\\Local\\Programs\\Revy\\node.exe" }), [1, 3, 5]);
   assert.deepEqual(processosDoApp(lista, { ...pastas, node: null }), [3, 5]);
+});
+
+test("npm e npx pelo nome: o node do app rodando o npm de dentro dele, no cmd e no bash", () => {
+  const a = atalhosDoNpm({ node: "C:\\Revy\\node.exe", npm: "C:\\Revy\\resources\\npm\\bin\\npm-cli.js" });
+  assert.deepEqual(Object.keys(a).sort(), ["npm", "npm.cmd", "npx", "npx.cmd"]);
+  assert.equal(a["npm.cmd"], '@"C:\\Revy\\node.exe" "C:\\Revy\\resources\\npm\\bin\\npm-cli.js" %*\r\n');
+  assert.match(a["npx.cmd"], /npx-cli\.js" %\*/);
+  assert.equal(a.npm, '#!/bin/sh\nexec "C:/Revy/node.exe" "C:/Revy/resources/npm/bin/npm-cli.js" "$@"\n');
 });
