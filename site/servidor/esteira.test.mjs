@@ -970,3 +970,45 @@ test('publicar: colaborador leva 403 e nada é gravado nem disparado; a rota est
   assert.deepEqual(deploy.pedidos, []);
   assert.equal(banco.evs.length, 1);
 });
+
+test('esforço: só o dono troca, com CSRF; a esteira recebe numero, esforco e quem pede', async (t) => {
+  const raiz = await fixture(t), chamadas = [];
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa(chamadas) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1'), colab = await entrar('ana', 'senha-da-ana-123');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  assert.equal((await post(url, '/api/esteira/esforco', dono, null, { numero: 1, esforco: 'max' })).status, 403);
+  const r = await post(url, '/api/esteira/esforco', dono, csrf, { numero: 1, esforco: 'max', modelo: 'claude-code-deepseek' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(chamadas.filter(([n]) => n === 'trocarEsforco'), [['trocarEsforco', { numero: 1, esforco: 'max', pessoa: 'gustavo' }]]);
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} })); // rebaixada depois de entrar
+  assert.equal((await post(url, '/api/esteira/esforco', colab, csrf, { numero: 1, esforco: 'max' })).status, 403);
+  assert.ok(ROTAS_POST_ESTEIRA.includes('/api/esteira/esforco'));
+});
+
+// A rota com a esteira e o banco de verdade: o card de outro dono some (404), esforço fora do modelo dá 400, fechado dá 409.
+test('esforço com a esteira de verdade: dono ok, outro dono 404, inválido 400, card fechado 409; o card traz os esforços', { skip: semBanco }, async (t) => {
+  const raiz = await fixture(t), banco = await bancoDeTeste(t, { migrado: true }), conversas = criarConversas(async () => banco);
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'trabalho', faz: 'programa', instrucoes: 'x', modelo: 'claude', contas: [], esteira: { etapas: {} } } } }));
+  const esteira = criarEsteira({ raiz, banco, conversas, home: raiz, claudeCode: { rodarEtapa: async () => ({ texto: '', textos: [] }) }, sincronizar: async () => ({ status: 'feito' }), ciclo: { reposRecentes: async () => [] } });
+  const { url, entrar } = await subir(t, { raiz, banco, esteira, conversas });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1'), outro = await entrar('ana', 'senha-da-ana-123');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  const { rows: [linha] } = await banco.consultar(`insert into esteira_cards (agente, pessoa, repo, modelo, esforco, titulo, pedido, conversa, estado, etapa)
+    values ('dev', 'gustavo', 'acme/app', 'claude-code', 'high', 'T', 'x', $1, 'fazendo', 'dev') returning numero`, [UUID]);
+  const numero = Number(linha.numero);
+  const lido = (await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json()).card;
+  assert.deepEqual([lido.esforco, lido.esforcos, lido.podeTrocarEsforco], ['high', ['low', 'medium', 'high', 'xhigh', 'max'], true]);
+  const ok = await post(url, '/api/esteira/esforco', dono, csrf, { numero, esforco: 'max' });
+  assert.equal(ok.status, 200);
+  assert.deepEqual([(await ok.json()).card.esforco], ['max']);
+  const outroCsrf = (await (await fetch(url + '/api/agentes', { headers: outro })).json()).csrf;
+  assert.equal((await post(url, '/api/esteira/esforco', outro, outroCsrf, { numero, esforco: 'low' })).status, 404);
+  assert.equal((await post(url, '/api/esteira/esforco', dono, csrf, { numero, esforco: 'off' })).status, 400);
+  await banco.consultar("update esteira_cards set estado = 'feito' where numero = $1", [numero]);
+  const fechado = await post(url, '/api/esteira/esforco', dono, csrf, { numero, esforco: 'low' });
+  assert.equal(fechado.status, 409);
+  assert.equal((await fechado.json()).erro, 'Este card já terminou. O esforço não muda mais.');
+  const depois = (await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json());
+  assert.deepEqual([depois.card.esforco, depois.card.podeTrocarEsforco], ['max', false]);
+  assert.ok(depois.andamento.some((l) => l.texto === 'Esforço trocado para Máximo; vale a partir da próxima etapa.'));
+});

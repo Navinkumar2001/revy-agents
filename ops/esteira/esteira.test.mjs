@@ -4391,3 +4391,42 @@ test("cancelar não salva WIP", { skip: semBanco }, async (t) => {
   await m.esteira.cancelar(card.numero);
   assert.equal(m.wips.length, 0);
 });
+
+test("trocarEsforco: a etapa rodando termina no esforço antigo e a seguinte já usa o novo; o modelo não muda", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let numero = null, trocado = null;
+  const m = montar(t, banco, { etapas: TUDO, rodar: { dev: async () => {
+    trocado = await m.esteira.trocarEsforco({ numero, esforco: "low", pessoa: "gustavo" });
+    return PADRAO.dev();
+  } } });
+  const card = await cardEm(m, banco, { nivel: "cuidadosa", modelo: "claude-code", esforco: "high" });
+  numero = card.numero;
+  await rodada(m);
+  assert.deepEqual(m.chamadas.map((x) => [x.etapa, x.card.esforco]), [["dev", "high"], ["qa", "low"], ["review", "low"]]);
+  assert.deepEqual([trocado.esforco, trocado.modelo], ["low", "claude-code"]);
+  const linhas = (await tipos(banco, numero, "andamento")).map((e) => e.dados.texto);
+  assert.ok(linhas.includes("Esforço trocado para Baixo; vale a partir da próxima etapa."), linhas.join("\n"));
+});
+
+test("trocarEsforco: igual não repete a linha; inválido 400; de outra pessoa ou sumido 404; fechado 409", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const { numero } = await cardEm(m, banco, { modelo: "claude-code", esforco: "high", estado: "pr-pronta" });
+  assert.equal((await m.esteira.trocarEsforco({ numero, esforco: "max", pessoa: "gustavo" })).esforco, "max");
+  assert.equal((await m.esteira.trocarEsforco({ numero, esforco: "max", pessoa: "gustavo" })).esforco, "max");
+  assert.equal((await tipos(banco, numero, "andamento")).filter((e) => e.dados.para === "max").length, 1);
+  for (const esforco of ["off", "", "máximo", null, undefined, 3]) {
+    await assert.rejects(m.esteira.trocarEsforco({ numero, esforco, pessoa: "gustavo" }), (e) => e.status === 400, String(esforco));
+  }
+  await assert.rejects(m.esteira.trocarEsforco({ numero, esforco: "low", pessoa: "outra" }), (e) => e.status === 404);
+  await assert.rejects(m.esteira.trocarEsforco({ numero: 999, esforco: "low", pessoa: "gustavo" }), (e) => e.status === 404);
+  await assert.rejects(m.esteira.trocarEsforco({ numero: "x", esforco: "low" }), (e) => e.status === 400);
+  for (const estado of ["feito", "conferir", "cancelado"]) {
+    await mudar(banco, numero, { estado });
+    await assert.rejects(m.esteira.trocarEsforco({ numero, esforco: "low", pessoa: "gustavo" }), (e) => e.status === 409, estado);
+  }
+  assert.equal((await lerCard(banco, numero)).esforco, "max");
+  // DeepSeek no Claude Code: os esforços dele.
+  const ds = await cardEm(m, banco, { modelo: "claude-code-deepseek", esforco: "high" });
+  assert.equal((await m.esteira.trocarEsforco({ numero: ds.numero, esforco: "xhigh", pessoa: "gustavo" })).esforco, "xhigh");
+});

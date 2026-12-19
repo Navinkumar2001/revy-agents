@@ -9,10 +9,10 @@ import { pastaEsteira } from "../../ops/comum/caminhos.mjs";
 import { segredosPadrao, mascarar } from "../../ops/comum/mascara.mjs";
 import { erro } from "../../ops/comum/util.mjs";
 import { cardDaConversa, evento, eventos, lerCard, listarCards } from "../../ops/esteira/cards.mjs";
-import { podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../ops/esteira/config.mjs";
+import { esforcosDoCard, podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../ops/esteira/config.mjs";
 import { CLAUDE_CODE } from "../../ops/agente/modelo.mjs";
 import { lerContas } from "../../ops/claude-code/contas.mjs";
-import { discordanciasAbertas } from "../../ops/esteira/esteira.mjs";
+import { ESTADOS_COM_ESFORCO, discordanciasAbertas } from "../../ops/esteira/esteira.mjs";
 import { MAX_ANEXOS, NOME_GERADO } from "./anexos.mjs";
 import { localizarArquivo } from "./arquivos.mjs";
 import { MAX_DESIGN, lerQa, lerReview } from "../../ops/esteira/etapas.mjs";
@@ -21,7 +21,7 @@ import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/decidir", "/api/esteira/retomar",
-  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar",
+  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco",
 ]);
 const NADA_ESPERANDO = "Não há nada esperando.";
 
@@ -170,7 +170,9 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     const pergunta = await perguntaDo(banco, c);
     const comentarios = c.estado === "pr-pronta" ? await pendentesDe(c.numero) : [];
     return {
-      numero: c.numero, titulo: c.titulo, repo: c.repo, projeto: c.projeto ?? null, modelo: c.modelo ?? null, modeloNome: nomeDoModeloDoCard(c.modelo), esforco: c.esforco ?? null, estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
+      numero: c.numero, titulo: c.titulo, repo: c.repo, projeto: c.projeto ?? null, modelo: c.modelo ?? null, modeloNome: nomeDoModeloDoCard(c.modelo), esforco: c.esforco ?? null,
+      // O esforço muda no meio do card (o modelo não): os do modelo do card, enquanto ele não fechou.
+      esforcos: esforcosDoCard(c.modelo), podeTrocarEsforco: ESTADOS_COM_ESFORCO.includes(c.estado), estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
       motivo: c.motivo, retomarEm: c.retomarEm ?? null, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado,
       esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || c.estado === "conferir" || pergunta !== null || comentarios.length > 0,
     };
@@ -366,6 +368,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
           try { return { card: await decidir({ numero: d.numero, id: d.id }) }; } catch (e) { return como409(e); }
         }
         case "/api/esteira/nivel": return { card: await esteira.trocarNivel({ numero: d.numero, nivel: d.nivel }) };
+        // Só o dono do card: card de outra pessoa responde 404, como card sumido.
+        case "/api/esteira/esforco": return { card: await esteira.trocarEsforco({ numero: d.numero, esforco: d.esforco, pessoa: dono }) };
         case "/api/esteira/retomar": return { card: await esteira.retomar({ numero: d.numero, texto: d.texto }) };
         case "/api/esteira/publicar": return publicar(d.numero);
         default: return undefined;

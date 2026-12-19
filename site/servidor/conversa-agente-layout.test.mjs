@@ -2730,3 +2730,66 @@ test('publicar: 409 e disparo que falhou viram aviso com o texto do servidor, se
     await r.ctx.close();
   }
 });
+
+// Card aberto do Desenvolvedor: o esforço troca no meio (vale a partir da próxima etapa); o modelo segue travado, como texto.
+const comEsforcoLivre = (estado, { escuro = false } = {}) => async (p) => {
+  if (escuro) await p.addInitScript(() => localStorage.setItem('revy-tema', 'dark'));
+  await p.route('**/api/esteira/**', (rota) => {
+    const r = rota.request(), caminho = new URL(r.url()).pathname;
+    if (caminho === '/api/esteira/design') return rota.fallback();
+    if (caminho === '/api/esteira/esforco') { estado.card.card = { ...estado.card.card, esforco: JSON.parse(r.postData()).esforco }; return rota.fulfill({ json: { card: estado.card.card } }); }
+    return rota.fulfill({ json: r.method() === 'GET' ? estado.card : { ok: true, card: estado.card.card } });
+  });
+};
+const CARD_ABERTO = () => ({ card: CARD({}, { modelo: 'claude-code', modeloNome: 'Claude', esforco: 'high', conta: 'pessoal', esforcos: ESFORCOS_CLAUDE, podeTrocarEsforco: true }) });
+
+test('esteira: no card aberto, Máximo manda POST /api/esteira/esforco e o modelo fica travado como texto; a gaveta espelha', sem, async (t) => {
+  const estado = CARD_ABERTO();
+  const r = await abrir(t, DO_CARD, { preparar: comEsforcoLivre(estado) });
+  await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
+  await r.p.locator('#escolher-esforco option[value="max"]').waitFor({ state: 'attached' });
+  assert.equal(await r.p.locator('#escolher-modelo').isDisabled(), true);
+  assert.equal(await r.p.locator('#escolher-esforco').isDisabled(), false);
+  await abrirSeletor(r.p);
+  assert.equal(await r.p.locator('#lista-modelos [role=radio], #lista-modelos button').count(), 0, 'o modelo não tem cara de botão');
+  assert.match(await r.p.locator('#lista-modelos .cv-menu-modelo-fixo').innerText(), /^Claude\b/);
+  assert.equal(await r.p.locator('#nota-modelo').innerText(), 'Modelo fixo neste card. O esforço vale a partir da próxima etapa.');
+  assert.deepEqual(await r.p.locator('#lista-esforcos [data-esforco]').evaluateAll((l) => l.map((b) => [b.dataset.esforco, b.getAttribute('aria-disabled')])),
+    [['low', null], ['medium', null], ['high', null], ['xhigh', null], ['max', null]]);
+  await foto(r.p, 'esforco-card-claro-1440.png');
+  await r.p.locator('#menu-modelo [data-esforco="max"]').click();
+  const post = await esperarPost(r, '/api/esteira/esforco');
+  assert.deepEqual(post.corpo, { numero: 7, esforco: 'max' });
+  await r.p.waitForFunction(() => document.querySelector('#escolher-esforco').value === 'max');
+  assert.equal(await r.p.locator('#escolher-modelo').inputValue(), 'claude-code');
+  assert.match(await r.p.locator('#seletor').getAttribute('aria-label'), /^Modelo e esforço: Claude, máximo\. Modelo fixo neste card$/);
+  assert.equal(r.posts.filter((x) => x.url === '/api/esteira/criar').length, 0);
+  // A gaveta: o mesmo modelo em texto e os esforços livres.
+  await r.p.locator('#ajustes').click();
+  assert.match(await r.p.locator('#gv-modelos .cv-menu-modelo-fixo').innerText(), /^Claude\b/);
+  assert.equal(await r.p.locator('#gv-modelos [role=radio]').count(), 0);
+  assert.equal(await r.p.locator('#gv-nota-modelo').innerText(), 'Modelo fixo neste card. O esforço vale a partir da próxima etapa.');
+  assert.equal(await r.p.locator('#gv-esforcos [data-esforco="max"]').getAttribute('aria-checked'), 'true');
+  await r.p.locator('#gv-esforcos [data-esforco="medium"]').click();
+  await r.p.waitForFunction(() => document.querySelector('#escolher-esforco').value === 'medium');
+  assert.deepEqual(r.posts.filter((x) => x.url === '/api/esteira/esforco').map((x) => x.corpo.esforco), ['max', 'medium']);
+  assert.deepEqual(r.erros, []);
+  // Card fechado: os dois travados, como antes.
+  const fechado = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({}, { estado: 'feito', modelo: 'claude-code', modeloNome: 'Claude', esforco: 'high', esforcos: ESFORCOS_CLAUDE, podeTrocarEsforco: false }) }) });
+  await fechado.p.locator('#escolher-esforco option[value="high"]').waitFor({ state: 'attached' });
+  assert.equal(await fechado.p.locator('#escolher-esforco').isDisabled(), true);
+  assert.deepEqual(await fechado.p.locator('#escolher-esforco option').allInnerTexts(), ['alto']);
+  assert.deepEqual(fechado.erros, []);
+});
+
+test('esteira: prints do esforço livre no card (claro e escuro, 1440 e 390)', { ...sem, skip: !CHROME || !FOTOS }, async (t) => {
+  for (const escuro of [false, true]) for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const r = await abrir(t, DO_CARD, { largura, altura, preparar: comEsforcoLivre(CARD_ABERTO(), { escuro }) });
+    await r.p.locator('#escolher-esforco option[value="max"]').waitFor({ state: 'attached' });
+    await abrirSeletor(r.p); await r.p.waitForTimeout(300);
+    await foto(r.p, `esforco-card-${escuro ? 'escuro' : 'claro'}-${largura}.png`);
+    await r.p.keyboard.press('Escape');
+    await r.p.locator('#ajustes').click(); await r.p.waitForTimeout(400);
+    await foto(r.p, `esforco-gaveta-${escuro ? 'escuro' : 'claro'}-${largura}.png`);
+  }
+});
