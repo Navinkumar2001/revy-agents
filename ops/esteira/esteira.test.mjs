@@ -1452,13 +1452,25 @@ test("lotes 1, 1, 2: duas voltas, não três; a primeira faz os tickets 1 a 2 co
   assert.equal(um.subcard, 2);
   assert.equal(um.estado, "na-fila");
   assert.deepEqual((await tipos(banco, card.numero, "subcard")).map((e) => e.dados.subcard), [2]);
-  assert.match(m.chamadas[0].texto, /Trabalhe nos tickets 1 a 2 do "## Tickets" do spec/);
+  assert.match(m.chamadas[0].texto, /Trabalhe nos tickets 1 a 2 do "## Entregas" do spec/);
   assert.match(m.chamadas[0].texto, /um subagente por ticket/);
   await rodada(m);
   assert.equal(m.chamadas.length, 2);
   assert.match(m.chamadas[1].texto, /trabalhe só no ticket 3;/);
   assert.doesNotMatch(m.chamadas[1].texto, /subagente/);
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("entregas: cada lote que passa na checagem marca as entregas dele como feitas, com o commit", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const card = await cardEm(m, banco, {}, { spec: `${SPEC}\n## Entregas\n\n1. CSV (Critérios: 1) (Lote: 1)\n2. PDF (Lote: 1)\n3. XLS (Lote: 2)\n` });
+  m.git.cabeca = "aaaaaaa";
+  await rodada(m);
+  m.git.cabeca = "bbbbbbb";
+  await rodada(m);
+  assert.deepEqual((await tipos(banco, card.numero, "entregas")).map((e) => e.dados), [{ de: 0, ate: 2, commit: "aaaaaaa" }, { de: 2, ate: 3, commit: "bbbbbbb" }]);
+  assert.match(m.chamadas[0].texto, /Trabalhe nos tickets 1 a 2 do "## Entregas" do spec/);
 });
 
 test("ticketsJuntos corta o lote: com 2, um lote de 3 vira duas voltas; com 3, uma", { skip: semBanco }, async (t) => {

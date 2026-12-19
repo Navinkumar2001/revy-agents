@@ -632,10 +632,11 @@ test("área do ticket: a marca (Área: x), sem acento nem caixa; mesmaArea só c
   assert.equal(mesmaArea(spec, 2, 9), false);
 });
 
-test("Produto pede de 4 a 6 tickets, com área, lote e Mecânico em cada um", () => {
+test("Produto pede a seção Entregas (2 a 3 no médio, 4 a 6 no grande), com título, critérios, área, lote e Mecânico", () => {
   const t = pedidoDaEtapa({ card: { titulo: "t", pedido: "p" }, etapa: "produto", pasta: "/p" });
-  assert.match(t, /uma lista numerada de 4 a 6 tickets/);
-  for (const trecho of ["`(Área: chat)`", "`(Lote: 1)`", "`(Mecânico)`", "não dependem um do outro nem mexem nos mesmos arquivos"]) assert.ok(t.includes(trecho), trecho);
+  assert.match(t, /"## Entregas", uma lista numerada: de 2 a 3 entregas no médio, de 4 a 6 no grande/);
+  assert.doesNotMatch(t, /## Tickets/);
+  for (const trecho of ["`(Critérios: 1, 2, 5-7)`", "`(Área: chat)`", "`(Lote: 1)`", "`(Mecânico)`", "não dependem uma da outra nem mexem nos mesmos arquivos", "título curto"]) assert.ok(t.includes(trecho), trecho);
 });
 
 test("lote do ticket: o número da marca (Lote: N), em qualquer caixa; null sem ela", () => {
@@ -719,7 +720,7 @@ test("desdeDaChecagem com lote: o último lote olha o card inteiro", () => {
 test("Dev com lote: tickets X a Y, um subagente por ticket, sem tela nem commit neles; lote de um fica como era", () => {
   const card = { titulo: "t", pedido: "p", subcard: 1 };
   const lote = pedidoDaEtapa({ card, etapa: "dev", pasta: "/p", ate: 3 });
-  assert.match(lote, /Trabalhe nos tickets 2 a 3 do "## Tickets" do spec/);
+  assert.match(lote, /Trabalhe nos tickets 2 a 3 do "## Entregas" do spec/);
   assert.match(lote, /ferramenta Agent, um subagente por ticket, todos ao mesmo tempo e neste mesmo worktree/);
   assert.match(lote, /mudar o mesmo arquivo, faça esses você mesmo, um depois do outro/);
   assert.match(lote, /não rode `\*-layout\.test\.mjs` nem nada que abra navegador, e não faça commit/);

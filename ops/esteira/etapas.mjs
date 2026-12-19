@@ -148,10 +148,12 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
     return [
       "Você está na etapa Produto do painel. As decisões do Grill estão em " + decisoes + ".",
       `Grave ${spec} com a seção "## Critérios de aceite": cada critério numerado e com "Como verificar:".`,
-      'Se o tamanho for grande, grave também a seção "## Tickets", uma lista numerada de 4 a 6 tickets: junte num ticket só o trabalho da mesma área. ' +
-        "Cada ticket termina com três marcas. A área do código que ele mexe, como `(Área: chat)`; tickets da mesma área usam o mesmo nome e ficam em sequência. " +
-        "O lote, como `(Lote: 1)`: tickets do mesmo lote não dependem um do outro nem mexem nos mesmos arquivos, então podem ser feitos juntos; os lotes vão em ordem, 1, 2, 3. " +
-        "E `(Mecânico)` se o ticket é só mecânico (renomear, mover, copiar, ajustar testes, texto); sem isso, não ponha a marca.",
+      'Se o tamanho for médio ou grande, grave também a seção "## Entregas", uma lista numerada: de 2 a 3 entregas no médio, de 4 a 6 no grande. Junte numa entrega só o trabalho da mesma área. ' +
+        "Cada entrega começa com um título curto, em português simples, do que fica pronto (o dono lê esse título num quadro), e termina com as marcas. " +
+        "Os critérios de aceite que ela cumpre, como `(Critérios: 1, 2, 5-7)`. A área do código que ela mexe, como `(Área: chat)`; entregas da mesma área usam o mesmo nome e ficam em sequência. " +
+        "O lote, como `(Lote: 1)`: entregas do mesmo lote não dependem uma da outra nem mexem nos mesmos arquivos, então podem ser feitas juntas; os lotes vão em ordem, 1, 2, 3. " +
+        "E `(Mecânico)` se a entrega é só mecânica (renomear, mover, copiar, ajustar testes, texto); sem isso, não ponha a marca. " +
+        "Exemplo: `1. Botão na conversa do card (Critérios: 13-15) (Área: conversa) (Lote: 2)`.",
       "Não abra issue em lugar nenhum.",
       CONTE_O_QUE_FAZ,
     ].join("\n");
@@ -184,8 +186,8 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
     const leia = extras.cardInteiro
       ? `Leia ${spec} e ${decisoes}. O QA e o Review olham o card inteiro: corrija o que voltou, em qualquer ticket do spec.`
       : lote
-        ? `Leia ${spec} e ${decisoes}. Trabalhe nos tickets ${n ?? 1} a ${extras.ate} do "## Tickets" do spec; os outros ficam para as próximas voltas.\n${comoFazerOLote(n ?? 1, extras.ate)}`
-        : `Leia ${spec} e ${decisoes}. Se o spec tiver "## Tickets", trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas.`;
+        ? `Leia ${spec} e ${decisoes}. Trabalhe nos tickets ${n ?? 1} a ${extras.ate} do "## Entregas" do spec (em spec antigo, "## Tickets"); os outros ficam para as próximas voltas. Quando a checagem passa, o servidor commita e marca cada um como feito no quadro de entregas do dono, com o commit.\n${comoFazerOLote(n ?? 1, extras.ate)}`
+        : `Leia ${spec} e ${decisoes}. Se o spec tiver "## Entregas" (em spec antigo, "## Tickets"), trabalhe só no ticket ${n ?? 1}; os outros ficam para as próximas voltas. Quando a checagem passa, o servidor commita e marca o ticket como feito no quadro de entregas do dono, com o commit.`;
     const tela = `Se existir \`${join(pasta, "design.html")}\`, a tela segue ele. Não copie o design.html para o repo; ele é só a referência da tela.`;
     if (nivelDo(card) === "rapida") {
       return [
@@ -425,7 +427,7 @@ export function lerMarcador(textoDecisoes) {
 }
 
 // Itens numerados de uma seção "## <titulo>", cada um com as linhas de continuação.
-function numeradosDaSecao(textoSpec, titulo) {
+export function numeradosDaSecao(textoSpec, titulo) {
   const linhas = String(textoSpec ?? "").split(/\r?\n/);
   const ini = linhas.findIndex((l) => new RegExp(`^##\\s+${titulo}\\s*$`, "i").test(l));
   if (ini < 0) return [];
@@ -445,7 +447,8 @@ function numeradosDaSecao(textoSpec, titulo) {
 }
 const itensDaSecao = (textoSpec, titulo) => numeradosDaSecao(textoSpec, titulo).map((i) => i.texto);
 
-export const lerTickets = (textoSpec) => itensDaSecao(textoSpec, "Tickets");
+// As entregas do plano: "## Entregas" (o nome de hoje) ou "## Tickets" (spec antigo). O Dev anda por elas de lote em lote.
+export const lerTickets = (textoSpec) => { const e = itensDaSecao(textoSpec, "Entregas"); return e.length ? e : itensDaSecao(textoSpec, "Tickets"); };
 // A área de um ticket, da marca `(Área: chat)` que o Produto põe nele; sem acento nem caixa. null sem a marca.
 export function areaDoTicket(ticket) {
   const m = /\(\s*[ÁáAa]rea\s*:\s*([^)]+?)\s*\)/.exec(String(ticket ?? ""));

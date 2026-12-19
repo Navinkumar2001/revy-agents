@@ -9,13 +9,14 @@ import { pastaEsteira } from "../../ops/comum/caminhos.mjs";
 import { segredosPadrao, mascarar } from "../../ops/comum/mascara.mjs";
 import { erro } from "../../ops/comum/util.mjs";
 import { cardDaConversa, evento, eventos, lerCard, listarCards } from "../../ops/esteira/cards.mjs";
-import { esforcosDoCard, podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../ops/esteira/config.mjs";
+import { TICKETS_JUNTOS, esforcosDoCard, podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../ops/esteira/config.mjs";
 import { CLAUDE_CODE } from "../../ops/agente/modelo.mjs";
 import { lerContas } from "../../ops/claude-code/contas.mjs";
 import { ESTADOS_COM_ESFORCO, discordanciasAbertas } from "../../ops/esteira/esteira.mjs";
 import { MAX_ANEXOS, NOME_GERADO } from "./anexos.mjs";
 import { localizarArquivo } from "./arquivos.mjs";
 import { MAX_DESIGN, lerQa, lerReview } from "../../ops/esteira/etapas.mjs";
+import { entregasDoCard } from "../../ops/esteira/entregas.mjs";
 import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
 
 export const ROTAS_POST_ESTEIRA = Object.freeze([
@@ -206,15 +207,18 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     // a etapa fechou: a tela guarda por rodada se o bloco estava aberto, e a rodada nova com falha abre sozinha.
     const fechos = (etapa) => todos.filter((e) => e.tipo === etapa || (e.tipo === "volta" && e.dados?.origem === etapa));
     const saiuEm = (etapa) => fechos(etapa).at(-1)?.quando ?? null;
+    const spec = pasta ? lerArquivo(pasta, "spec.md") : "";
     return {
       card: await resumo(c),
       etapas: etapasDoCard(c, bloco, gastos),
       // design: só se há tela; o HTML vai pela rota de design, nunca no JSON. designVersao (só com tela): o mtime do
       // design.html em ms, que muda quando o Design reescreve; a tela do pacote troca o iframe por ele.
-      arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec: pasta ? lerArquivo(pasta, "spec.md") : "", qa, review, ...comTela(pasta && designDoCard(raiz, c.numero)) },
+      arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec, qa, review, ...comTela(pasta && designDoCard(raiz, c.numero)) },
       // Os mesmos arquivos já lidos pelo motor (lerQa/lerReview), para a tela não reler o texto.
       // Os prints de cada critério são os que existem (um nome com * vale pelos que casam com ele).
       criterios: qa ? lerQa(qa, { prints }).criterios : [],
+      // As entregas do plano ("## Entregas" do spec) com o estado de cada uma: { total, feitas, itens }; null no card sem a seção.
+      entregas: entregasDoCard({ spec, eventos: todos, card: c, juntos: bloco?.freios?.ticketsJuntos ?? TICKETS_JUNTOS }),
       achados: review ? lerReview(review).achados : [],
       prints,
       // Se o QA e o Review já barraram o card alguma vez (evento barrou); null quando a etapa nunca fechou.
