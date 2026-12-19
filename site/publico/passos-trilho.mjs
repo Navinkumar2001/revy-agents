@@ -86,6 +86,9 @@ export function montarPassos(raiz, e, ganchos = {}) {
       if (l && raiz.contains(l)) estados.get(raiz).ganchos.aoLink?.(l.dataset.link, l);
       else if (a && raiz.contains(a)) estados.get(raiz).ganchos.aoAlternar?.(a.getAttribute('aria-expanded') !== 'true');
     });
+    // O clique de mouse no trilho não leva o foco para ele: com o botão focado, qualquer tecla depois (o atalho do print, um
+    // Shift) acendia o anel de teclado em volta da fileira toda. Pelo teclado o foco chega com Tab, e Enter abre como antes.
+    raiz.addEventListener('mousedown', (ev) => { if (ev.button === 0 && ev.target.closest('.ps-abre') && raiz.contains(ev.target)) ev.preventDefault(); });
     raiz.addEventListener('keydown', (ev) => {
       const ps = raiz.querySelector('.ps-lista.on');
       if (ev.key !== 'Escape' || !ps || !ps.contains(ev.target) && !ev.target.closest?.('.ps-abre')) return;

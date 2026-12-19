@@ -204,7 +204,7 @@ test('cards e esperando: esperandoVoce vale em aprovar, travou e pergunta aberta
   assert.deepEqual(itens.map((i) => [i.numero, i.tipo]), [[1, 'aprovar'], [2, 'travou'], [3, 'pergunta']]);
 });
 
-test('card: entregas do plano com o estado dos eventos; spec sem "## Entregas" manda null', async (t) => {
+test('card: entregas do plano com o estado dos eventos; spec sem "## Entregas" manda null, fora o da rápida', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', subcard: 2, volta: 0, conversa: UUID, atualizado: 'q', sem_progresso: 0 };
   const lidos = [{ id: 1, card: 7, quando: 'q1', tipo: 'entregas', dados: { de: 0, ate: 2, commit: 'e41c0a7' } }];
@@ -220,6 +220,10 @@ test('card: entregas do plano com o estado dos eventos; spec sem "## Entregas" m
   assert.deepEqual([entregas.total, entregas.feitas], [4, 2]);
   assert.deepEqual(entregas.itens.map((e) => [e.titulo, e.estado, e.commit]), [['Estado', 'feita', 'e41c0a7'], ['Rota', 'feita', 'e41c0a7'], ['Botão', 'fazendo', null], ['Fala', 'falta', null]]);
   assert.deepEqual(entregas.itens[0].criterios, [1, 2]);
+  linha.nivel = 'rapida';
+  await writeFile(join(pasta, 'spec.md'), '# Botão de exportar\n\n## Critérios de aceite\n\n1. A\n');
+  const rapida = (await ler()).entregas;
+  assert.deepEqual([rapida.total, rapida.feitas, rapida.itens[0].titulo, rapida.itens[0].estado, rapida.itens[0].commit], [1, 1, 'Botão de exportar', 'feita', 'e41c0a7'], 'rápida sem Plano: uma entrega só');
 });
 
 test('pergunta do Dev: aparece com o card fazendo, só a da rodada atual, e conta como esperando você', async (t) => {

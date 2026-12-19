@@ -91,3 +91,51 @@ test("leitura: evento quebrado ou commit que não é sha não vira estado invent
   assert.deepEqual(estados(r), ["falta", "falta", "falta", "falta", "feita"]);
   assert.equal(r.itens[4].commit, null);
 });
+
+// O card 9 da VPS: rápida, sem Plano, então sem "## Entregas".
+const RAPIDA = `# Pensamento do DeepSeek ao vivo em "Ver passos"
+
+Gravar o evento \`pensamento\` antes do \`fim\`.
+
+## Critérios de aceite
+
+1. A ordem dos eventos. Como verificar: x
+2. Turno sem pensamento igual. Como verificar: y
+`;
+const rapida = (campos) => ({ nivel: "rapida", titulo: "O pensamento do DeepSeek não aparece ao vivo", etapa: "dev", estado: "fazendo", ...campos });
+
+test("rápida sem a seção: uma entrega só, fazendo no Fazer, com o título do spec e todos os critérios", () => {
+  const r = entregasDoCard({ spec: RAPIDA, eventos: [], card: rapida({ subcard: 3 }), juntos: 2 });
+  assert.deepEqual(r, { total: 1, feitas: 0, itens: [{ numero: 1, titulo: 'Pensamento do DeepSeek ao vivo em "Ver passos"', criterios: [1, 2], estado: "fazendo", commit: null }] });
+  assert.equal(entregasDoCard({ spec: RAPIDA, eventos: [], card: rapida({ etapa: "grill", estado: "grill" }) }).itens[0].estado, "falta");
+  const semTitulo = entregasDoCard({ spec: "# Spec do card 9\n\n## Critérios de aceite\n\n1. A\n", card: rapida() });
+  assert.equal(semTitulo.itens[0].titulo, "O pensamento do DeepSeek não aparece ao vivo", "sem título no spec, o do card");
+});
+
+test("rápida: feita só com o evento do Fazer, com o commit; a volta do Review não troca o commit", () => {
+  const eventos = [{ tipo: "checagem", dados: { ok: true, cabeca: "aaaaaaa" } }, ev({ de: 0, ate: 1, commit: "aaaaaaa" }), ev({ de: 0, ate: 1, commit: "bbbbbbb" })];
+  const r = entregasDoCard({ spec: RAPIDA, eventos, card: rapida({ etapa: "review", estado: "fazendo" }) });
+  assert.deepEqual([r.total, r.feitas, r.itens[0].estado, r.itens[0].commit], [1, 1, "feita", "aaaaaaa"]);
+  const devolvido = entregasDoCard({ spec: RAPIDA, eventos, card: rapida({ estado: "na-fila" }) });
+  assert.equal(devolvido.itens[0].estado, "feita", "de volta ao Fazer, continua feita");
+});
+
+test("rápida sem o evento: checagem verde não basta; depois do Fazer (card de antes da gravação) não há lista", () => {
+  const verde = [{ tipo: "checagem", dados: { ok: true, cabeca: "aaaaaaa" } }];
+  assert.equal(entregasDoCard({ spec: RAPIDA, eventos: verde, card: rapida({ estado: "travou" }) }).itens[0].estado, "falta");
+  for (const [etapa, estado] of [["review", "fazendo"], ["qa", "na-fila"], ["dev", "pr-pronta"], ["dev", "feito"], ["dev", "conferir"]]) {
+    assert.equal(entregasDoCard({ spec: RAPIDA, eventos: verde, card: rapida({ etapa, estado }) }), null, `${etapa}/${estado}`);
+  }
+});
+
+test("só a rápida ganha a entrega única: normal sem a seção segue sem lista; a que o servidor subiu de rápida ganha", () => {
+  const eventos = [ev({ de: 0, ate: 1, commit: "aaaaaaa" })];
+  assert.equal(entregasDoCard({ spec: RAPIDA, eventos, card: rapida({ nivel: "normal" }) }), null);
+  assert.equal(entregasDoCard({ spec: RAPIDA, eventos, card: rapida({ nivel: null }) }), null, "card antigo, sem nível");
+  const subiu = [{ tipo: "nivel", dados: { de: "rapida", para: "cuidadosa", por: "sensivel" } }, ...eventos];
+  assert.equal(entregasDoCard({ spec: RAPIDA, eventos: subiu, card: rapida({ nivel: "cuidadosa" }) }).feitas, 1);
+  assert.equal(entregasDoCard({ spec: "", eventos, card: rapida() }), null, "sem spec, sem lista");
+  assert.equal(entregasDoCard({ spec: `${RAPIDA}\n## Tickets\n\n1. A\n`, eventos, card: rapida() }), null, "spec antigo de Tickets fica como era");
+  const comSecao = entregasDoCard({ spec: SPEC, eventos: [], card: rapida({ subcard: 0 }) });
+  assert.equal(comSecao.total, 5, "rápida com a seção usa a seção");
+});

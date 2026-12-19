@@ -947,7 +947,7 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .com-card .ps-abre{justify-content:center;min-width:0}
 .com-card .ps-trilho{flex:0 1 auto}
 .com-card .ps-lado{justify-self:end}
-.com-card .ps-passo.agora{padding:5px 12px 5px 9px;border-radius:999px;background:var(--ink);color:var(--bg)}
+.com-card .ps-passo.agora,.com-card .ps-abre:hover .ps-passo.agora{padding:5px 12px 5px 9px;border-radius:999px;background:var(--ink);color:var(--bg)}
 .com-card .ps .agora .ps-bola{background:var(--bg);box-shadow:none}
 .com-card .ps-voce .agora .ps-bola{background:var(--warn)}.com-card .ps-travou .agora .ps-bola{background:var(--error)}
 .com-card .ps-passo.agora .ps-sit{color:inherit;opacity:.8}

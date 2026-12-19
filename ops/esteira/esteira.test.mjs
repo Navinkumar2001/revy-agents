@@ -1473,6 +1473,15 @@ test("entregas: cada lote que passa na checagem marca as entregas dele como feit
   assert.match(m.chamadas[0].texto, /Trabalhe nos tickets 1 a 2 do "## Entregas" do spec/);
 });
 
+test("entregas: a rápida, sem Plano, é uma entrega só; a checagem que passa grava a 0 com o commit", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco);
+  const card = await cardEm(m, banco, { nivel: "rapida" });
+  m.git.cabeca = "ccccccc";
+  await rodada(m);
+  assert.deepEqual((await tipos(banco, card.numero, "entregas")).map((e) => e.dados), [{ de: 0, ate: 1, commit: "ccccccc" }]);
+});
+
 test("ticketsJuntos corta o lote: com 2, um lote de 3 vira duas voltas; com 3, uma", { skip: semBanco }, async (t) => {
   const spec = `${SPEC}\n## Tickets\n\n1. A (Lote: 1)\n2. B (Lote: 1)\n3. C (Lote: 1)\n`;
   const banco = await bancoDeTeste(t, { migrado: true });
