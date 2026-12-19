@@ -31,6 +31,7 @@ import { whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
 import { criarCanalWhatsapp, TEXTOS as TEXTOS_ZAP } from './canal-whatsapp.mjs';
 import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
 import { lerPassos, lerTurnoAtual, lerTurnos, registrarPasso as gravarPasso } from '../../ops/agente/passos.mjs';
+import { fimDaSaida } from '../publico/passos.mjs';
 import { segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
 import { criarExecutorDeRotinas } from '../../ops/rotinas/executor-claude.mjs';
@@ -810,7 +811,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,lerPassos(estadoOpenClaw ?? estadoDoOpenClaw(),conversa,Number(q.get('desde') ?? -1)));
           }
           // Os turnos acabados da conversa, para o Trace de resposta gravada sem passos (rotina, etapa da esteira, Prospecção).
-          // Sem a saída das ferramentas nem o pensamento: o Trace não usa, e a resposta fica pequena.
+          // Sem o pensamento nem a saída das ferramentas, salvo a do passo que falhou, cortada no fim (fimDaSaida): é ela que
+          // explica a falha no Trace. A saída já vem mascarada do motor (registrarPasso).
           if (caminho === '/api/agente/turnos') {
             const quem = dono();
             const conversa = new URL(pedido.url,'http://localhost').searchParams.get('conversa');
@@ -826,7 +828,14 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
               arquivo = sessaoDoCanal;
             }
             resposta.setHeader('Cache-Control','no-store');
-            const leve = (e) => { if (e.tipo === 'pensamento' || e.tipo === 'parcial') return null; const { saida: _s, ...resto } = e; return resto; };
+            // Só o passo tem saída de ferramenta: no `modelo` e no `resumo`, `saida` são os tokens de saída e ficam (tirá-los
+            // de tudo fazia o Trace da etapa somar só a entrada fora do cache: "Tokens 32" num turno de 1,1 mi).
+            const leve = (e) => {
+              if (e.tipo === 'pensamento' || e.tipo === 'parcial') return null;
+              if (e.tipo !== 'passo') return e;
+              const { saida, ...resto } = e;
+              return e.ok === false && typeof saida === 'string' && saida.trim() ? { ...resto, saida: fimDaSaida(saida) } : resto;
+            };
             return json(200,{ turnos: lerTurnos(estadoOpenClaw ?? estadoDoOpenClaw(),arquivo).map((t) => ({ ...t, eventos: t.eventos.map(leve).filter(Boolean) })) });
           }
           // Pedidos de aprovação desta conversa (ops/aprovacao/aprovacao.mjs): o cartão pergunta o estado ao abrir e ao esperar.

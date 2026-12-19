@@ -429,7 +429,7 @@ test('passos do agente: só o dono logado lê, por conversa, desde o byte pedido
  assert.deepEqual((await (await fetch(`${url}/api/agente/passos?conversa=${conversa}&desde=${r.pos}`,{headers})).json()).eventos,[]);
 });
 
-test('turnos do agente: só o dono logado lê; vêm os turnos acabados, sem a saída das ferramentas nem o pensamento', async t => {
+test('turnos do agente: só o dono logado lê; vêm os turnos acabados, sem o pensamento; saída só do passo que falhou, cortada no fim', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
  const {registrarPasso}=await import('../../ops/agente/passos.mjs'); const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado,{recursive:true,force:true}));
  const conversa='11111111-2222-3333-4444-555555555555';
@@ -438,10 +438,18 @@ test('turnos do agente: só o dono logado lê; vêm os turnos acabados, sem a sa
  assert.equal((await fetch(`${url}/api/agente/turnos?conversa=../x`,{headers})).status,400);
  assert.deepEqual(await (await fetch(`${url}/api/agente/turnos?conversa=${conversa}`,{headers})).json(),{turnos:[]});
  registrarPasso(estado,conversa,{tipo:'inicio'},{agora:100}); registrarPasso(estado,conversa,{tipo:'pensamento',texto:'segredo do raciocínio'},{agora:101});
- registrarPasso(estado,conversa,{tipo:'passo',fase:'fim',id:'a',rotulo:'Lendo documentos',ms:5,saida:'conteúdo longo'},{agora:105}); registrarPasso(estado,conversa,{tipo:'fim'},{agora:110});
+ registrarPasso(estado,conversa,{tipo:'passo',fase:'fim',id:'a',rotulo:'Lendo documentos',ms:5,ok:true,saida:'conteúdo longo'},{agora:105});
+ const erro=Array.from({length:60},(_,i)=>`linha ${i} `+'x'.repeat(20)).join('\n');
+ registrarPasso(estado,conversa,{tipo:'passo',fase:'fim',id:'b',rotulo:'Rodando um comando',ms:5,ok:false,saida:erro},{agora:106});
+ registrarPasso(estado,conversa,{tipo:'modelo',fase:'fim',id:'modelo-1',ms:3,entrada:2,saida:900,cacheLido:70000},{agora:107}); registrarPasso(estado,conversa,{tipo:'resumo',ms:10,chamadas:1,entrada:2,saida:900,cacheLido:70000},{agora:108}); registrarPasso(estado,conversa,{tipo:'fim'},{agora:110});
  const r=await (await fetch(`${url}/api/agente/turnos?conversa=${conversa}`,{headers})).json();
- assert.deepEqual(r.turnos.map(x=>[x.desde,x.fim,x.eventos.map(e=>e.tipo)]),[[100,110,['inicio','passo','fim']]]);
+ assert.deepEqual(r.turnos.map(x=>[x.desde,x.fim,x.eventos.map(e=>e.tipo)]),[[100,110,['inicio','passo','passo','modelo','resumo','fim']]]);
+ // `saida` no modelo e no resumo são os tokens de saída: ficam.
+ assert.deepEqual(r.turnos[0].eventos.slice(3,5).map(e=>e.saida),[900,900]);
  assert.equal('saida' in r.turnos[0].eventos[1],false);
+ // O erro: o fim da saída (o motor já guardou só os últimos 4 KB): as últimas 40 linhas, começando com … porque foi cortado.
+ const saida=r.turnos[0].eventos[2].saida;
+ assert.ok(saida.startsWith('…')); assert.ok(saida.endsWith('linha 59 '+'x'.repeat(20))); assert.equal(saida.split('\n').length,40); assert.ok(saida.startsWith('…linha 20 ')); assert.ok(Buffer.byteLength(saida)<=4096+3);
 });
 
 test('turnos de conversa do Telegram: vêm da sessão do gateway só quando o id da conversa, refeito, bate com ela', async t => {

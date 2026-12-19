@@ -91,11 +91,12 @@ export function montarTrace(m) {
     const ini = medido ? naoNeg(p.ini) : fim;
     const ms = naoNeg(p.ms);
     fim = medido ? Math.max(fim, ini + ms) : ini + ms;
-    linhas.push({ id: `p${i}`, tipo: tipoDe(p), rotulo: p.rotulo, detalhe: typeof p.detalhe === 'string' ? p.detalhe : '', ini, ms, ok: p.ok !== false });
+    linhas.push({ id: `p${i}`, tipo: tipoDe(p), rotulo: p.rotulo, detalhe: typeof p.detalhe === 'string' ? p.detalhe : '', ini, ms, ok: p.ok !== false, ...(typeof p.saida === 'string' && p.saida.trim() && { saida: p.saida }) });
   }
   const modelos = medido ? trace.modelos ?? [] : [];
   for (const [i, x] of modelos.entries()) {
-    const tokens = [x.entrada !== undefined && `${milhares(x.entrada)} de entrada`, x.cacheLido && `${milhares(x.cacheLido)} em cache`, x.saida !== undefined && `${milhares(x.saida)} de saída`].filter(Boolean).join(', ');
+    const ent = entradaToda(x);
+    const tokens = [ent !== undefined && `${milhares(ent)} de entrada${x.cacheLido ? ` (${milhares(x.cacheLido)} do cache)` : ''}`, x.saida !== undefined && `${milhares(x.saida)} de saída`].filter(Boolean).join(', ');
     linhas.push({ id: `m${i}`, tipo: 'modelo', rotulo: x.texto || 'Chamada ao modelo', detalhe: tokens, ini: x.ini, ms: x.ms, ok: true });
     fim = Math.max(fim, x.ini + x.ms);
   }
@@ -113,17 +114,27 @@ export function montarTrace(m) {
   return { medido, comModelo: modelos.length > 0, total, duracao: duracaoDoTurno ?? fim, linhas, marcas: marcas(total), numeros: numerosDo({ linhas, modelos, resumo, duracao: duracaoDoTurno ?? fim, custo: m.custo, medido }) };
 }
 
+// Tudo o que a chamada mandou ao modelo. `entrada` é só a parte nova, fora do cache (como no `usage` da Anthropic e do
+// OpenClaw): com cache, ela fica em 2 tokens por chamada, e somada sozinha dava "Tokens 32" num turno de 1,1 mi.
+const CAMPOS_ENTRADA = ['entrada', 'cacheLido', 'cacheEscrito'];
+function entradaToda(o) {
+  return CAMPOS_ENTRADA.some((k) => o[k] !== undefined) ? CAMPOS_ENTRADA.reduce((s, k) => s + (o[k] ?? 0), 0) : undefined;
+}
+
 // A faixa de números do topo. `curto`: o rótulo no celular, onde os números ficam em quatro colunas. Cada um só entra se foi medido; erros e ferramentas sempre (contados dos passos).
 function numerosDo({ linhas, modelos, resumo, duracao, custo, medido }) {
   const soma = (k) => (resumo[k] !== undefined ? resumo[k] : modelos.some((x) => x[k] !== undefined) ? modelos.reduce((s, x) => s + (x[k] ?? 0), 0) : undefined);
-  const entrada = soma('entrada'), saida = soma('saida'), cache = soma('cacheLido');
+  // Tokens: a entrada inteira (nova + lida do cache + gravada no cache) e a saída. A dica diz o que entrou.
+  const cache = soma('cacheLido'), saida = soma('saida');
+  const entrada = entradaToda({ entrada: soma('entrada'), cacheLido: cache, cacheEscrito: soma('cacheEscrito') });
   const tokens = entrada !== undefined || saida !== undefined ? (entrada ?? 0) + (saida ?? 0) : undefined;
+  const dica = `${milhares(entrada ?? 0)} de entrada${cache ? ` (${milhares(cache)} do cache)` : ''}${saida !== undefined ? ` e ${milhares(saida)} de saída.` : '. A saída não foi medida.'}`;
   const chamadas = resumo.chamadas ?? (modelos.length || undefined);
   const tools = linhas.filter((l) => l.tipo !== 'modelo');
   return [
     { chave: 'duracao', rotulo: medido ? 'Duração' : 'Soma dos passos', valor: tempoCurto(duracao) },
     Number.isFinite(custo) && custo > 0 && { chave: 'custo', rotulo: 'Custo', valor: dinheiro(custo) },
-    tokens !== undefined && { chave: 'tokens', rotulo: 'Tokens', valor: milhares(tokens), dica: `${milhares(entrada ?? 0)} de entrada e ${milhares(saida ?? 0)} de saída` },
+    tokens !== undefined && { chave: 'tokens', rotulo: 'Tokens', valor: milhares(tokens), dica },
     cache !== undefined && { chave: 'cache', rotulo: 'Entrada em cache', curto: 'Em cache', valor: milhares(cache) },
     chamadas !== undefined && { chave: 'chamadas', rotulo: 'Chamadas ao modelo', curto: 'Modelo', valor: String(chamadas) },
     { chave: 'ferramentas', rotulo: 'Chamadas de ferramenta', curto: 'Ferramentas', valor: String(tools.length) },

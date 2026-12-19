@@ -204,7 +204,9 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
       // A chamada vai depois dos blocos dela: o evento se repete a cada bloco e o painel guarda o último (mesmo id).
       if (trace && !e.parent_tool_use_id) {
         const m = modelos.get(typeof e.message?.id === "string" ? e.message.id : `sem-id-${modelos.size - 1}`);
-        if (m) saida.push({ tipo: "modelo", fase: "fim", id: m.id, desde: m.desde, ms: Math.max(0, agora() - m.desde), ...usoDe(e.message?.usage) });
+        // Sem `saida`: o `output_tokens` dos eventos `assistant` é o do começo da chamada (1 a 25 nas sondas de
+        // teste/fluxo-entrada.jsonl, contra centenas no `result`), não o final. A saída do turno vem do `resumo`.
+        if (m) { const { saida: _parcial, ...uso } = usoDe(e.message?.usage); saida.push({ tipo: "modelo", fase: "fim", id: m.id, desde: m.desde, ms: Math.max(0, agora() - m.desde), ...uso }); }
       }
     } else if (e.type === "user") {
       for (const b of blocos) {

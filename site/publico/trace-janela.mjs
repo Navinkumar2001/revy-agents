@@ -1,6 +1,7 @@
 // A janela do Trace (cálculo em trace.mjs): topo com busca, faixa de números, a tabela de passos com a linha do tempo e
 // a legenda. Um <dialog> modal: Esc fecha, o foco fica dentro e volta ao botão que abriu. Ctrl+F com a janela aberta vai
-// para a busca. Até 760px vira folha inferior e só a linha do tempo rola de lado. Estilo em trace.css.
+// para a busca. Clicar num passo abre embaixo dele o comando inteiro e, se falhou, a saída do erro. Até 760px vira folha
+// inferior e só a linha do tempo rola de lado. Estilo em trace.css.
 import { escapar } from './personagens.mjs';
 import { filtrar, tempoCurto } from './trace.mjs';
 
@@ -40,13 +41,46 @@ function barraHtml(l) {
   return `<span class="${classe}" data-l="${l.esq}" data-w="${l.larg}"></span>`
     + `<span class="tr-tempo${l.ok ? '' : ' falhou'}" data-l="${(l.esq + l.larg).toFixed(3)}">${escapar(l.tempo)}${etiqueta}</span>`;
 }
+// Cada passo: ícone, rótulo e, embaixo, o detalhe (o comando, o arquivo, o endereço, a busca; na chamada ao modelo, os
+// tokens) em mono, cortado com reticências. Passo com detalhe ou que falhou é um botão: abre embaixo o bloco com o detalhe
+// inteiro e a saída (detalheEl). Até 760px o detalhe só aparece aberto (a coluna do nome tem 148px).
 function linhaHtml(l, t) {
   const tipo = l.ok ? l.tipo : 'falhou';
   const quando = `começou em ${tempoCurto(l.ini) || '0s'}, levou ${l.tempo}`;
   const leitor = `${NOME_DO_TIPO[l.tipo]}: ${l.rotulo}${l.detalhe ? ` (${l.detalhe})` : ''}, ${t.medido ? quando : `levou ${l.tempo}`}${l.ok ? '' : ', falhou'}${l.lento ? ', o mais lento' : ''}`;
-  return `<li class="tr-linha ${tipo}" data-id="${l.id}"><span class="tr-nome" title="${escapar(l.detalhe ? `${l.rotulo}\n${l.detalhe}` : l.rotulo)}">`
-    + `<span class="tr-icone ${tipo}">${ICONES[tipo]}</span><span class="tr-rotulo">${escapar(l.rotulo)}</span><span class="tr-leitor">${escapar(leitor)}</span></span>`
+  const abre = Boolean(l.detalhe || l.saida || !l.ok);
+  const visivel = `<span class="tr-textos"${abre ? ' aria-hidden="true"' : ''}><span class="tr-rotulo">${escapar(l.rotulo)}</span>${l.detalhe ? `<span class="tr-detalhe">${escapar(l.detalhe)}</span>` : ''}</span>`;
+  const dentro = `<span class="tr-icone ${tipo}">${ICONES[tipo]}</span>${visivel}<span class="tr-leitor">${escapar(leitor)}</span>`;
+  const titulo = escapar(l.detalhe ? `${l.rotulo}\n${l.detalhe}` : l.rotulo);
+  const nome = abre
+    ? `<button type="button" class="tr-nome tr-passo" aria-expanded="false" aria-controls="tr-det-${l.id}" title="${titulo}">${ICONES.seta}${dentro}</button>`
+    : `<span class="tr-nome" title="${titulo}">${dentro}</span>`;
+  return `<li class="tr-linha ${tipo}${l.detalhe ? ' com-detalhe' : ''}${abre ? ' abre' : ''}" data-id="${l.id}">${nome}`
     + `<span class="tr-faixa" aria-hidden="true">${grade(t)}${barraHtml(l)}</span></li>`;
+}
+// O que o detalhe é, pelo rótulo do passo (as frases de ops/claude-code/fluxo.mjs e do agente).
+function nomeDoDetalhe(l) {
+  if (l.tipo === 'modelo') return 'Tokens';
+  if (/comando/i.test(l.rotulo)) return 'Comando';
+  if (/arquivo|anota/i.test(l.rotulo)) return 'Arquivo';
+  if (/página|link|endereço/i.test(l.rotulo)) return 'Endereço';
+  if (/pesquis|procur|busca/i.test(l.rotulo)) return 'Busca';
+  return 'Detalhe';
+}
+// O bloco aberto embaixo do passo. A saída é texto da ferramenta: entra só por textContent, nunca como HTML.
+function detalheEl(l) {
+  const caixa = document.createElement('div');
+  caixa.className = 'tr-det';
+  caixa.id = `tr-det-${l.id}`;
+  const bloco = (titulo, texto, falhou = false) => {
+    const h = document.createElement('p'); h.className = `tr-det-titulo${falhou ? ' falhou' : ''}`; h.textContent = titulo;
+    const pre = document.createElement('pre'); pre.className = 'tr-det-texto'; pre.textContent = texto; pre.tabIndex = 0;
+    caixa.append(h, pre);
+  };
+  if (l.detalhe) bloco(nomeDoDetalhe(l), l.detalhe);
+  if (l.saida) bloco(l.ok ? 'Saída' : 'Saída do erro', l.saida, !l.ok);
+  else if (!l.ok) { const p = document.createElement('p'); p.className = 'tr-det-nota'; p.textContent = 'A saída deste passo não foi guardada.'; caixa.append(p); }
+  return caixa;
 }
 // A linha do agente: o turno inteiro, com as barras dos filhos encaixadas e "36s · US$ 0,25" no fim.
 function maeHtml(t, agente) {
@@ -87,6 +121,25 @@ export function abrirTrace(t, { agente, volta, titulo } = {}) {
   posicionar(d);
   document.body.append(d);
   const busca = d.querySelector('.tr-busca input'), filhos = d.querySelector('.tr-filhos'), vazio = d.querySelector('.tr-vazio'), abre = d.querySelector('.tr-abre');
+  // Passos abertos (por id): o turno ao vivo refaz as linhas a cada segundo e eles continuam abertos.
+  const abertos = new Set();
+  const alternar = (li, abrir) => {
+    const b = li.querySelector('.tr-passo'), l = t.linhas.find((x) => x.id === li.dataset.id);
+    if (!b || !l) return;
+    b.setAttribute('aria-expanded', String(abrir));
+    li.classList.toggle('aberta', abrir);
+    let det = li.querySelector('.tr-det');
+    if (abrir && !det) { det = detalheEl(l); li.append(det); }
+    if (det) det.hidden = !abrir;
+    if (abrir) abertos.add(l.id); else abertos.delete(l.id);
+  };
+  // Clique em qualquer ponto da linha (nome ou linha do tempo) abre; no bloco aberto não, para dar para selecionar o texto.
+  // Enter e Espaço vêm do próprio botão do nome.
+  filhos.addEventListener('click', (e) => {
+    const li = e.target.closest('.tr-linha.abre');
+    if (!li || e.target.closest('.tr-det')) return;
+    alternar(li, li.querySelector('.tr-passo').getAttribute('aria-expanded') !== 'true');
+  });
   const fechar = () => d.close();
   d.querySelector('.tr-fechar').addEventListener('click', fechar);
   // Clique no fundo (fora da caixa) fecha.
@@ -118,6 +171,7 @@ export function abrirTrace(t, { agente, volta, titulo } = {}) {
     const nova = d.querySelector('.tr-mae .tr-abre'); nova.setAttribute('aria-expanded', expandido);
     nova.addEventListener('click', () => { const ab = nova.getAttribute('aria-expanded') !== 'true'; nova.setAttribute('aria-expanded', String(ab)); filhos.hidden = !ab; });
     filhos.innerHTML = t.linhas.map((l) => linhaHtml(l, t)).join('');
+    for (const id of [...abertos]) { const li = filhos.querySelector(`.tr-linha[data-id="${id}"]`); if (li) alternar(li, true); else abertos.delete(id); }
     posicionar(d);
     if (busca.value) busca.dispatchEvent(new Event('input'));
   };
