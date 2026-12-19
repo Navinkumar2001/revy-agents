@@ -5,9 +5,10 @@
 //  - outros repos: worktree em <reposDir>/.worktrees/<nome>/<id>; repo privado do gacherubini (fora o repo-travado, sem PR fixo):
 //    o servidor envia para a branch padrão; com conflito ou push recusado, cai no PR rascunho. PR fixo e repo-travado seguem
 //    só com o PR rascunho. Nunca merge. O Claude em si nunca empurra (permissoes.mjs).
-//  - repo-travado: worktree como os outros; só leitura até o dono liberar. Liberado, o servidor empurra para a URL
-//    explícita do AcmeLabs/repo-travado (o clone mantém pushurl inválido).
-//  - toda conversa começa só leitura (worktree, Read/Glob/Grep, nada commitado) até o dono clicar em Liberar escrita.
+//  - repo-travado: worktree como os outros; o servidor empurra só para a URL explícita do AcmeLabs/repo-travado (o clone
+//    mantém pushurl inválido).
+//  - acesso completo sempre (decisão do dono, 19 dez 2026): toda conversa escreve e o servidor commita e empurra; não há
+//    mais modo só leitura nem o interruptor "Liberar escrita". Aprovação de sistemas externos segue nos hooks.
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { TRAVAS_GIT, ambienteGit } from "./git-seguro.mjs";
@@ -151,12 +152,12 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   const pastaEstado = pastaClaudeCode(raiz);
   const arquivo = (conversa) => join(pastaEstado, `${String(conversa).toLowerCase()}.json`);
   const ler = (conversa) => { try { return JSON.parse(readFileSync(arquivo(conversa), "utf8")); } catch { return null; } };
-  // `escrita`/`escritaEm` são só do `liberar`: quem grava depois de awaits (preparar, fechar) relê esses campos do disco,
-  // senão um clique em Liberar/Desligar no meio de uma mensagem seria desfeito pela cópia velha (revisão final, I2).
+  // `navegador`/`parado` são de quem os escolhe: quem grava depois de awaits (preparar, fechar) relê esses campos do disco,
+  // senão uma escolha no meio de uma mensagem seria desfeita pela cópia velha (revisão final, I2).
   const gravar = (e, { liberacao = false } = {}) => {
     if (!liberacao) {
       const d = ler(e.conversa);
-      for (const k of ["escrita", "escritaEm", "navegador", "parado"]) { if (d && k in d) e[k] = d[k]; else delete e[k]; }
+      for (const k of ["navegador", "parado"]) { if (d && k in d) e[k] = d[k]; else delete e[k]; }
     }
     mkdirSync(pastaEstado, { recursive: true }); writeFileSync(arquivo(e.conversa), JSON.stringify(e, null, 2));
   };
@@ -224,9 +225,10 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (typeof e.pr === "string") { e.prAberta = e.pr; delete e.pr; } // estado antigo: e.pr era o link da PR rascunho
     e.ultima = agora();
 
-    // Toda conversa tem worktree, inclusive o repo-travado e a conversa só leitura (plano 2026-11-30-liberar-escrita):
-    // liberar no meio da conversa não muda a pasta, então a sessão do Claude continua.
-    const escrita = e.escrita === true, modo = escrita ? "escrita" : "leitura";
+    // Toda conversa tem worktree, inclusive o repo-travado. Escrita sempre ligada; `modoVisto` antigo "leitura" faz a nota
+    // voltar uma vez, para a sessão retomada saber que agora edita.
+    const escrita = true, modo = "escrita";
+    delete e.escrita; delete e.escritaEm;
     const nota = !e.iniciada || e.modoVisto !== modo;
     e.modoVisto = modo;
     const principal = repo ? join(reposDir, repo.nome) : raiz;
@@ -330,7 +332,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // arquivos e o servidor commitar (o Claude não commita). Sem conflito, não mexe em nada. `{ conflitos: [arquivos] }`.
   async function trazerPadrao({ conversa }) {
     let e = ler(conversa);
-    if (!e?.branch || e.escrita !== true || e.repoTravado) return { conflitos: [] };
+    if (!e?.branch || e.repoTravado) return { conflitos: [] };
     try {
       if (!e.worktree || !existsSync(e.worktree)) { await preparar({ conversa }); e = ler(conversa); }
       conferirPonteiro(e);
@@ -425,7 +427,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // `entrega` (cards da esteira): PR pronta para review (sem --draft), com título e corpo do card; PR já aberta para a head é
   // reaproveitada e só tem o corpo atualizado. Sem `entrega`, o PR rascunho de sempre.
   async function abrirOuAtualizarPR(wt, e, resumo, entrega = null) {
-    // repo-travado: só com a escrita liberada (fechar já confere) e só para a URL explícita; o clone segue sem push.
+    // repo-travado: só para a URL explícita; o clone segue sem push.
     const ub = e.repoTravado === true;
     if (!ub && (ehRepoTravado(wt) || ehRepoTravado(e.principal))) return { erro: "repo-travado fora do fluxo liberado: não empurrei." };
     let repo;
@@ -550,7 +552,6 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   async function entregarCard({ conversa, titulo, corpo }) {
     const e = ler(conversa);
     if (!e?.worktree) return { erro: "Não achei a worktree deste card." };
-    if (e.escrita !== true) return { erro: "Card sem escrita liberada." };
     try {
       await commitar(e, titulo);
       const r = await abrirOuAtualizarPR(e.worktree, e, titulo, { titulo: String(titulo), corpo: String(corpo ?? "") });
@@ -658,7 +659,6 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     const RECUSA = { erro: "Este repo não aceita envio direto na main." };
     let e = ler(conversa);
     if (!e?.branch) return { erro: "Não achei a worktree deste card." };
-    if (e.escrita !== true) return { erro: "Card sem escrita liberada." };
     // Card parado em pr-pronta por 7 dias perde a worktree na limparParadas; a branch fica, então o preparar a recria.
     if (!e.worktree || !existsSync(e.worktree)) {
       try { await preparar({ conversa }); } catch (x) { return { erro: `Não consegui recriar a worktree deste card: ${String(x?.message ?? x)}` }; }
@@ -733,12 +733,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   // Depois de cada mensagem. Nunca lança: o erro volta no resultado para o Claude/painel dizerem.
   // `resumo`: a linha "Commit: ..." que o Claude deu (commit.mjs); vira mensagem do commit e título da PR rascunho.
-  // `escrita`: o modo em que a mensagem rodou (o que o preparar devolveu). Commita só se rodou liberada E continua liberada:
-  // liberar durante uma mensagem só leitura não commita o que estiver sujo; desligar no meio não deixa commitar.
-  async function fechar({ conversa, resumo = "", escrita }) {
+  async function fechar({ conversa, resumo = "" }) {
     const e = ler(conversa);
-    // Sem a liberação do dono nada é commitado, empurrado ou juntado, mesmo com a worktree suja.
-    if (!e || !e.worktree || e.escrita !== true || escrita === false) return { mudou: false };
+    if (!e || !e.worktree) return { mudou: false };
     try {
       const { sujo, adiante, foraDoCommit } = await commitar(e, resumo);
       // Avisa o dono: a imagem fica solta na worktree e some na limpeza de 7 dias.
@@ -760,9 +757,9 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   // Pedido parado no meio (botão Parar): o que o Claude já mexeu vira um commit só na branch da conversa, sem juntar,
   // empurrar nem abrir PR. Assim a limpeza de 7 dias não leva o trabalho, e a próxima mensagem junta tudo pelo `fechar`.
-  async function guardar({ conversa, escrita }) {
+  async function guardar({ conversa }) {
     const e = ler(conversa);
-    if (!e || !e.worktree || e.escrita !== true || escrita === false) return { guardou: false };
+    if (!e || !e.worktree) return { guardou: false };
     try {
       const { sujo, foraDoCommit } = await commitar(e, PARADO);
       return { guardou: sujo, branch: e.branch, foraDoCommit };
@@ -788,19 +785,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return removidas;
   }
 
-  // "Liberar escrita" do Chat (spec de 30 nov 2026): só a rota do dono chama. Vale também antes da primeira mensagem.
-  // O estado fica em estado/, fora da worktree e fora do que o sandbox lê ou grava.
-  function liberar({ conversa, ligar }) {
-    if (!UUID_CONVERSA.test(String(conversa))) throw new Error("conversa inválida");
-    if (typeof ligar !== "boolean") throw new Error("ligar tem que ser true ou false");
-    const e = ler(conversa) ?? { conversa: String(conversa).toLowerCase(), sessao: String(conversa).toLowerCase(), iniciada: false, criada: agora() };
-    e.escrita = ligar;
-    e.escritaEm = agora();
-    gravar(e, { liberacao: true });
-    return { escrita: ligar };
-  }
-
-  // Navegador do Chat: gravado como o `liberar` grava a escrita, e preservado pelo `gravar` pelo mesmo motivo.
+  // Navegador do Chat: gravado à parte e preservado pelo `gravar` (relê do disco).
   const navegador = (conversa) => (UUID_CONVERSA.test(String(conversa)) ? ler(conversa)?.navegador ?? NAVEGADOR_PADRAO : "nenhum");
   function escolherNavegador({ conversa, id }) {
     if (!UUID_CONVERSA.test(String(conversa))) throw new Error("conversa inválida");
@@ -814,5 +799,5 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // Turno parado pelo botão: o flag fica no estado até a próxima mensagem da conversa lê-lo (e o apaga).
   function parou(conversa) { const e = ler(conversa); if (e) { e.parado = true; gravar(e, { liberacao: true }); } }
   function consumirParado(conversa) { const e = ler(conversa); if (!e?.parado) return false; delete e.parado; gravar(e, { liberacao: true }); return true; }
-  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, mergeDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, liberar, navegador, escolherNavegador, estadoDe: ler };
+  return { preparar, fechar, guardar, commitarCard, salvarWip, trazerPadrao, descartarMudancas, naoRastreados, cabecaDoCard, arquivosMudados, naBranch, entregarCard, mandarNaPadrao, estadoDaPR, mergeDaPR, alcancaRepo, reposRecentes, parou, consumirParado, iniciou, limparParadas, navegador, escolherNavegador, estadoDe: ler };
 }
