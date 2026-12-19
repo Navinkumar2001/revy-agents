@@ -15,6 +15,13 @@ import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { registroEmMemoria, conferir } from '../../ops/aprovacao/aprovacao.mjs';
 import { comFormatoDoPainel } from './apresentacao.mjs';
 
+// O seletor único do campo (seletor-modelo.mjs): os <select> viraram estado escondido; escolher é abrir o menu e tocar.
+const abrirSeletor = async (p) => { if ((await p.locator('#seletor').getAttribute('aria-expanded')) !== 'true') await p.locator('#seletor').click(); await p.locator('#menu-modelo').waitFor({ state: 'visible' }); };
+const escolherNoMenu = async (p, tipo, valor) => {
+  await abrirSeletor(p); await p.locator(`#menu-modelo [data-${tipo}="${valor}"]`).click();
+  if ((await p.locator('#seletor').getAttribute('aria-expanded')) === 'true') await p.keyboard.press('Escape');
+};
+const escolherConta = async (p, valor) => { await abrirSeletor(p); await p.locator('#escolher-conta').selectOption(valor); await p.keyboard.press('Escape'); };
 const CHROME = encontrarChrome();
 const FOTOS = process.env.AGENTE_FOTOS;
 const sem = { skip: !CHROME, timeout: 60_000 };
@@ -104,8 +111,8 @@ test('agente: cabeçalho, seletor de modelo como o da Revy com o mesmo padrão, 
   assert.match(await r.p.locator('#cabeca-agente').innerText(), /Fecha o mês e cobra o que falta/);
   assert.equal(await r.p.locator('#cabeca-agente .ag-av').evaluate((e) => getComputedStyle(e).width), '56px');
   assert.equal(await r.p.locator('#cabeca-agente a').getAttribute('href'), '/agente?id=financas');
-  assert.equal(await r.p.locator('#escolher-modelo').isVisible(), true);
-  assert.equal(await r.p.locator('#escolher-esforco').isVisible(), true);
+  assert.equal(await r.p.locator('#seletor').isVisible(), true);
+  assert.equal(await r.p.locator('#seletor .cv-seletor-esforco').isVisible(), true);
   const revy = await abrir(t, '/conversa');
   assert.equal(await r.p.locator('#escolher-modelo').inputValue(), await revy.p.locator('#escolher-modelo').inputValue());
   assert.equal(await r.p.locator('#escolher-modelo').inputValue(), 'opencode-go/deepseek-v4.1-flash');
@@ -131,7 +138,7 @@ test('agente: cabeçalho, seletor de modelo como o da Revy com o mesmo padrão, 
 test('agente: o modelo escolhido na conversa decide a rota, mesmo num agente gravado com modelo antigo', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=codigo');
   await r.p.locator('#cabeca-agente').waitFor();
-  assert.equal(await r.p.locator('#escolher-modelo').isVisible(), true);
+  assert.equal(await r.p.locator('#seletor').isVisible(), true);
   assert.deepEqual(await titulos(r.p), ['Revisar o código']);
   // Padrão da conversa: DeepSeek pelo gateway, apesar do modelo antigo `claude` gravado no agente.
   await r.p.locator('#pedido').fill('um');
@@ -140,7 +147,7 @@ test('agente: o modelo escolhido na conversa decide a rota, mesmo num agente gra
   assert.equal(r.posts.find((x) => x.url === '/api/agente/mensagem').corpo.agente, 'codigo');
   assert.equal(r.envios[0].entrada, 'ana--codigo');
   // Trocou para o Claude Code no seletor: a mensagem seguinte vai pela rota dele, com o agente.
-  await r.p.locator('#escolher-modelo').selectOption('claude-code');
+  await escolherNoMenu(r.p, 'modelo', 'claude-code');
   assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Código responde com Claude\.$/);
   await r.p.locator('#pedido').fill('dois');
   await r.p.locator('#enviar').click();
@@ -418,11 +425,11 @@ test('troca de motor no seletor de uma conversa de agente: a linha avisa uma vez
   const r = await abrir(t, `/conversa?abrir=${ID(3)}`);
   await r.p.locator('#cabeca-agente').waitFor();
   // A linha só aparece quando o motor muda por baixo: DeepSeek -> Ember (os dois no gateway) não avisa; -> Claude avisa; de volta, avisa de novo.
-  await r.p.locator('#escolher-modelo').selectOption('opencode-go/muse-ember-1.1-free');
+  await escolherNoMenu(r.p, 'modelo', 'opencode-go/muse-ember-1.1-free');
   assert.equal(await r.p.locator('.cv-aviso-motor').count(), 0);
-  await r.p.locator('#escolher-modelo').selectOption('claude-code');
+  await escolherNoMenu(r.p, 'modelo', 'claude-code');
   assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Finanças responde com Claude\.$/);
-  await r.p.locator('#escolher-modelo').selectOption('opencode-go/deepseek-v4.1-flash');
+  await escolherNoMenu(r.p, 'modelo', 'opencode-go/deepseek-v4.1-flash');
   assert.equal(await r.p.locator('.cv-aviso-motor').count(), 2);
   assert.deepEqual(r.erros, []);
 });
@@ -954,12 +961,12 @@ test('passo de skill: diz o título da skill (de /api/skills/lista) e deixa o sl
 test('esteira: Novo pedido usa o seletor da conversa (DeepSeek, Ember e Claude, com esforço), sem o OpenClaw nem o padrão da conta', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
   await r.p.locator('#escolher-modelo option[value="claude-code-deepseek"]').waitFor({ state: 'attached' });
-  await r.p.locator('#escolher-conta').waitFor({ state: 'visible' });
+  await r.p.locator('#cc-conta:not([hidden])').waitFor({ state: 'attached' });
   assert.equal(await r.p.locator('#esteira-modelo').count(), 0);
   assert.equal(await r.p.locator('#esteira-repo').count(), 0);
   assert.deepEqual(await r.p.locator('#escolher-modelo option').allInnerTexts(), ['DeepSeek', 'Ember', 'Claude']);
   assert.equal(await r.p.locator('#escolher-modelo').inputValue(), 'claude-code');
-  assert.equal(await r.p.locator('#escolher-esforco').isVisible(), true);
+  assert.equal(await r.p.locator('#seletor .cv-seletor-esforco').isVisible(), true);
   assert.deepEqual(await r.p.locator('#escolher-esforco option').allInnerTexts(), ['baixo', 'médio', 'alto', 'muito alto', 'máximo']);
   assert.equal(await r.p.locator('#escolher-esforco').inputValue(), 'high');
   assert.equal(await r.p.locator('#escolher-conta').inputValue(), 'pessoal');
@@ -968,14 +975,14 @@ test('esteira: Novo pedido usa o seletor da conversa (DeepSeek, Ember e Claude, 
   assert.equal(r.gets.filter((g) => g === '/api/esteira/opcoes').length, 1);
   assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /^Novo pedido/);
   // DeepSeek: sem conta nem bolinha de login; volta ao Claude e a pílula da conta volta.
-  await r.p.locator('#escolher-modelo').selectOption('claude-code-deepseek');
-  assert.equal(await r.p.locator('#cc-conta').isVisible(), false);
+  await escolherNoMenu(r.p, 'modelo', 'claude-code-deepseek');
+  assert.equal(await r.p.locator('#cc-conta').evaluate((e) => !e.hidden), false);
   assert.equal(await r.p.locator('#cc-estado').isVisible(), false);
   assert.equal(await r.p.locator('#escolher-esforco').inputValue(), 'high');
-  await r.p.locator('#escolher-modelo').selectOption('claude-code');
-  assert.equal(await r.p.locator('#cc-conta').isVisible(), true);
-  await r.p.locator('#escolher-esforco').selectOption('max');
-  await r.p.locator('#escolher-conta').selectOption('trabalho');
+  await escolherNoMenu(r.p, 'modelo', 'claude-code');
+  assert.equal(await r.p.locator('#cc-conta').evaluate((e) => !e.hidden), true);
+  await escolherNoMenu(r.p, 'esforco', 'max');
+  await escolherConta(r.p, 'trabalho');
   await r.p.locator('#pedido').fill('Fazer a tela X');
   assert.equal(await r.p.locator('#enviar').isDisabled(), false);
   await r.p.locator('#enviar').click();
@@ -995,45 +1002,49 @@ test('esteira: Novo pedido sem mexer vai no Claude Code alto; no DeepSeek vai se
   assert.deepEqual(criar.corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela X', conta: 'pessoal', modelo: 'claude-code', esforco: 'high' });
   const ds = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
   await ds.p.locator('#escolher-modelo option[value="claude-code-deepseek"]').waitFor({ state: 'attached' });
-  await ds.p.locator('#escolher-modelo').selectOption('claude-code-deepseek');
-  await ds.p.locator('#escolher-esforco').selectOption('low');
+  await escolherNoMenu(ds.p, 'modelo', 'claude-code-deepseek');
+  await escolherNoMenu(ds.p, 'esforco', 'low');
   await ds.p.locator('#pedido').fill('Fazer a tela Y');
   await ds.p.locator('#enviar').click();
   assert.deepEqual((await esperarPost(ds, '/api/esteira/criar')).corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela Y', modelo: 'claude-code-deepseek', esforco: 'low' });
   const em = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
   await em.p.locator('#escolher-modelo option[value="claude-code-ember"]').waitFor({ state: 'attached' });
-  await em.p.locator('#escolher-modelo').selectOption('claude-code-ember');
+  await escolherNoMenu(em.p, 'modelo', 'claude-code-ember');
   await em.p.locator('#pedido').fill('Fazer a tela Z');
   await em.p.locator('#enviar').click();
   assert.deepEqual((await esperarPost(em, '/api/esteira/criar')).corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela Z', modelo: 'claude-code-ember', esforco: 'high' });
   const sem_ = await abrir(t, '/conversa?agente=desenvolvedor', { preparar: stubEsteira({ card: CARD() }) });
   await sem_.p.locator('#cabeca-agente').waitFor();
-  assert.match(await sem_.p.locator('#pedido').getAttribute('placeholder'), /^Escreva sua mensagem/);
+  assert.match(await sem_.p.locator('#pedido').getAttribute('placeholder'), /^Mensagem para /);
   assert.equal(sem_.gets.some(daConversaNaEsteira), false);
   assert.deepEqual([...r.erros, ...ds.erros, ...em.erros, ...sem_.erros], []);
 });
 
-test('o esforço vem logo depois do modelo, na conversa comum e no Novo pedido; em 390 os dois ficam na mesma linha', sem, async (t) => {
-  const depoisDoModelo = (p) => p.evaluate(() => document.querySelector('#escolher-modelo').closest('label').nextElementSibling?.contains(document.querySelector('#escolher-esforco')) === true);
+test('seletor único: "<modelo> · <esforço>" no campo; o menu tem os modelos e o esforço; em 390 cabe na linha do campo', sem, async (t) => {
   const comum = await abrir(t, '/conversa?agente=financas');
-  await comum.p.locator('#escolher-esforco').waitFor({ state: 'visible' });
-  assert.equal(await depoisDoModelo(comum.p), true);
+  await comum.p.locator('#seletor .cv-seletor-esforco').waitFor({ state: 'visible' });
+  assert.match(await comum.p.locator('#seletor').getAttribute('aria-label'), /^Modelo e esforço: /);
   const novo = await abrir(t, '/conversa?agente=desenvolvedor-2', { largura: 390, altura: 844, contas: true, preparar: stubEsteira({ card: CARD() }) });
   await novo.p.locator('#escolher-modelo option[value="claude-code-deepseek"]').waitFor({ state: 'attached' });
-  await novo.p.locator('#escolher-conta').waitFor({ state: 'visible' });
-  assert.equal(await depoisDoModelo(novo.p), true);
   for (const modelo of ['claude-code', 'claude-code-deepseek']) {
-    await novo.p.locator('#escolher-modelo').selectOption(modelo);
-    const [m, e] = await Promise.all(['#escolher-modelo', '#escolher-esforco'].map((id) => novo.p.locator(id).boundingBox()));
-    assert.equal(Math.round(m.y), Math.round(e.y), `${modelo}: modelo e esforço na mesma linha`);
-    assert.ok(e.x > m.x, modelo);
+    await escolherNoMenu(novo.p, 'modelo', modelo);
+    assert.equal(await novo.p.locator('#escolher-modelo').inputValue(), modelo);
+    const [s, c] = await Promise.all(['#seletor', '#pedido'].map((id) => novo.p.locator(id).boundingBox()));
+    assert.ok(s.x + s.width <= 390 && s.y >= c.y - 20, `${modelo}: o seletor fica dentro do campo`);
   }
+  await abrirSeletor(novo.p);
+  assert.ok(await novo.p.locator('#lista-modelos [role=radio]').count() >= 3);
+  assert.equal(await novo.p.locator('#lista-esforcos [data-esforco="max"]').isVisible(), true);
+  await escolherNoMenu(novo.p, 'esforco', 'max');
+  assert.equal(await novo.p.locator('#escolher-esforco').inputValue(), 'max');
+  assert.equal(await novo.p.locator('#menu-modelo').isVisible(), false, 'escolher o esforço fecha o menu');
+  assert.match(await novo.p.locator('#seletor').innerText(), /Máximo/);
   assert.deepEqual([...comum.erros, ...novo.erros], []);
 });
 
 test('esteira: agente com `esteira` sem `repos` (o formato de 11 dez) abre o modo esteira', sem, async (t) => {
   const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { preparar: stubEsteira({ card: CARD() }) });
-  await r.p.locator('#escolher-modelo').waitFor({ state: 'visible' });
+  await r.p.locator('#seletor').waitFor({ state: 'visible' });
   assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /^Novo pedido/);
   const card = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
   await card.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
@@ -1042,7 +1053,7 @@ test('esteira: agente com `esteira` sem `repos` (o formato de 11 dez) abre o mod
 test('esteira: na conversa do card, modelo, esforço e conta ficam travados com os do card, e a faixa diz o repo e o projeto', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: 'app-a', modelo: 'claude-code', modeloNome: 'Claude', esforco: 'max', conta: 'trabalho' }) }) });
   await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
-  await r.p.locator('#escolher-conta').waitFor({ state: 'visible' });
+  await r.p.locator('#cc-conta:not([hidden])').waitFor({ state: 'attached' });
   await r.p.locator('#escolher-esforco option[value="max"]').waitFor({ state: 'attached' });
   for (const [id, valor] of [['#escolher-modelo', 'claude-code'], ['#escolher-esforco', 'max'], ['#escolher-conta', 'trabalho']]) {
     assert.equal(await r.p.locator(id).isDisabled(), true, id);
@@ -1063,7 +1074,7 @@ test('esteira: na conversa do card, modelo, esforço e conta ficam travados com 
   assert.equal(await ds.p.locator('#escolher-modelo').isDisabled(), true);
   assert.equal(await ds.p.locator('#escolher-modelo option:checked').innerText(), 'DeepSeek');
   assert.equal(await ds.p.locator('#escolher-esforco').inputValue(), 'low');
-  assert.equal(await ds.p.locator('#cc-conta').isVisible(), false);
+  assert.equal(await ds.p.locator('#cc-conta').evaluate((e) => !e.hidden), false);
   assert.equal(await ds.p.locator('#cc-estado').isVisible(), false);
   // Card de antes (alias do --model, sem esforço): o nome que o servidor manda, sem esforço.
   const antigo = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: 'opus', modeloNome: 'Claude (Opus)', esforco: null, conta: 'pessoal' }) }) });
@@ -1071,7 +1082,7 @@ test('esteira: na conversa do card, modelo, esforço e conta ficam travados com 
   await antigo.p.locator('#escolher-modelo option[value="opus"]').waitFor({ state: 'attached' });
   assert.equal(await antigo.p.locator('#escolher-modelo option:checked').innerText(), 'Claude (Opus)');
   assert.equal(await antigo.p.locator('#escolher-modelo').isDisabled(), true);
-  assert.equal(await antigo.p.locator('#escolher-esforco').isVisible(), false);
+  assert.equal(await antigo.p.locator('#seletor .cv-seletor-esforco').isVisible(), false);
   assert.equal(await antigo.p.locator('#escolher-conta').inputValue(), 'pessoal');
   await abrirPassos(antigo);
   assert.equal(await antigo.p.locator('#faixa-esteira .ps-onde').innerText(), 'Em App a');
@@ -1118,7 +1129,7 @@ test('esteira: a foto anexada vai com o Novo pedido e com a mensagem do card, e 
   for (const [caminho, rota] of [['/conversa?agente=desenvolvedor-2', '/api/esteira/criar'], [DO_CARD, '/api/esteira/mensagem']]) {
     const r = await abrir(t, caminho, { contas: true, preparar: stubEsteira({ card: CARD() }) });
     if (caminho === DO_CARD) await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
-    await r.p.locator('#anexar:not([disabled])').waitFor();
+    await r.p.locator('#anexar:not([disabled])').waitFor({ state: 'attached' });
     await r.p.locator('#arquivo').setInputFiles(PNG);
     await r.p.locator('#anexos .cv-anexo.ok').waitFor();
     await r.p.locator('#pedido').fill('Siga a foto');
@@ -1220,9 +1231,9 @@ test('esteira: o cabeçalho ganha o link Quadro só no agente que tem esteira', 
   assert.equal(await sem_.p.locator('#cabeca-agente a', { hasText: 'Quadro' }).count(), 0);
   // O seletor de modelo é o mesmo nos dois; com esteira, só os modelos que rodam a esteira (sem o OpenClaw).
   await com.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
-  assert.equal(await com.p.locator('#escolher-modelo').isVisible(), true);
+  assert.equal(await com.p.locator('#seletor').isVisible(), true);
   assert.equal(await com.p.locator('#escolher-modelo option[value="opencode-go/deepseek-v4.1-flash"]').count(), 0);
-  assert.equal(await sem_.p.locator('#escolher-modelo').isVisible(), true);
+  assert.equal(await sem_.p.locator('#seletor').isVisible(), true);
   assert.equal(await sem_.p.locator('#escolher-modelo option[value="opencode-go/deepseek-v4.1-flash"]').count(), 1);
   const card = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD() }) });
   await card.p.locator('#faixa-esteira').waitFor();
@@ -1234,7 +1245,7 @@ test('módulo desenvolvedor desligado: sem Quadro, sem Novo pedido, sem faixa e 
   const r = await abrir(t, '/conversa?agente=desenvolvedor-2', { desenvolvedor: false, preparar: stubEsteira({ card: CARD() }) });
   await r.p.locator('#cabeca-agente').waitFor();
   assert.equal(await r.p.locator('#cabeca-agente a', { hasText: 'Quadro' }).count(), 0);
-  assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /^Escreva sua mensagem/);
+  assert.match(await r.p.locator('#pedido').getAttribute('placeholder'), /^Mensagem para /);
   const c = await abrir(t, DO_CARD, { desenvolvedor: false, preparar: stubEsteira({ card: CARD() }) });
   await c.p.locator('#cabeca-agente').waitFor();
   await c.p.waitForTimeout(300);
@@ -1582,8 +1593,8 @@ test('F5 no meio do turno: a conversa reaberta mostra o pedido de aprovação qu
 // Seletor só com modelos (spec modelos-sem-motor, 12 dez): os mesmos três nomes em todo agente, nenhum nome de motor,
 // e cada escolha cai no motor certo sem o dono ver.
 const NOMES = ['DeepSeek', 'Ember', 'Claude'];
-// O popup nativo do select não sai na captura: para a foto, a lista aparece aberta (size) e volta.
-const fotoAberta = async (p, nome) => { await p.evaluate(() => { const s = document.querySelector('#escolher-modelo'); s.size = s.options.length; s.focus(); }); await foto(p, nome); await p.evaluate(() => { document.querySelector('#escolher-modelo').size = 0; }); };
+// Para a foto, o menu do seletor aberto.
+const fotoAberta = async (p, nome) => { await abrirSeletor(p); await foto(p, nome); await p.keyboard.press('Escape'); };
 const semMotor = (t) => assert.doesNotMatch(t.join(' '), /claude code|openclaw|opencode|terminal/i);
 
 test('modelos: Revy e Desenvolvedor mostram os mesmos três nomes, sem nome de motor', sem, async (t) => {
@@ -1596,7 +1607,10 @@ test('modelos: Revy e Desenvolvedor mostram os mesmos três nomes, sem nome de m
   for (const r of [revy, dev, comum]) {
     const nomes = await r.p.locator('#escolher-modelo option').allInnerTexts();
     assert.deepEqual(nomes, NOMES);
-    semMotor([...nomes, await r.p.locator('#escolher-modelo').getAttribute('title')]);
+    await abrirSeletor(r.p);
+    assert.deepEqual((await r.p.locator('#lista-modelos .cv-menu-texto b').allInnerTexts()), NOMES, 'o menu mostra os mesmos nomes');
+    semMotor([...nomes, await r.p.locator('#menu-modelo').innerText(), await r.p.locator('#seletor').getAttribute('aria-label')]);
+    await r.p.keyboard.press('Escape');
   }
   await fotoAberta(revy.p, 'modelos-revy-1440.png'); await fotoAberta(dev.p, 'modelos-desenvolvedor-1440.png');
 });
@@ -1606,10 +1620,10 @@ test('modelos: no agente comum DeepSeek e Ember vão pelo gateway (cada um com o
   await r.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
   const enviar = async (texto, n) => { await r.p.locator('#pedido').fill(texto); await r.p.locator('#enviar').click(); await r.p.waitForFunction((k) => document.querySelectorAll('#conversa .cv-msg.assistant').length >= k, n); };
   await enviar('um', 1);
-  await r.p.locator('#escolher-modelo').selectOption('opencode-go/muse-ember-1.1-free');
+  await escolherNoMenu(r.p, 'modelo', 'opencode-go/muse-ember-1.1-free');
   assert.deepEqual(await r.p.locator('#escolher-esforco option').allInnerTexts(), ['máximo']);
   await enviar('dois', 2);
-  await r.p.locator('#escolher-modelo').selectOption('claude-code');
+  await escolherNoMenu(r.p, 'modelo', 'claude-code');
   await enviar('tres', 3);
   assert.deepEqual(r.posts.filter((x) => /\/mensagem$/.test(x.url)).map((x) => [x.url, x.corpo.modelo]),
     [['/api/agente/mensagem', 'opencode-go/deepseek-v4.1-flash'], ['/api/agente/mensagem', 'opencode-go/muse-ember-1.1-free'], ['/api/claude-code/mensagem', undefined]]);
@@ -1632,8 +1646,10 @@ test('modelos: o seletor aberto em 390 de largura, Revy e Desenvolvedor', sem, a
   for (const [nome, caminho, extra] of [['revy', '/conversa', {}], ['desenvolvedor', '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) }]]) {
     const r = await abrir(t, caminho, { largura: 390, altura: 800, ...extra });
     await r.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
-    const caixa = await r.p.locator('#escolher-modelo').boundingBox();
-    assert.ok(caixa.x >= 0 && caixa.x + caixa.width <= 390, `${nome} cabe na tela`);
+    await abrirSeletor(r.p);
+    const caixa = await r.p.locator('#menu-modelo').boundingBox();
+    assert.ok(caixa.x >= 0 && caixa.x + caixa.width <= 390, `${nome}: o menu cabe na tela`);
+    await r.p.keyboard.press('Escape');
     assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await fotoAberta(r.p, `modelos-${nome}-390.png`);
   }
@@ -1842,7 +1858,7 @@ const LINHA = (id, texto, ms, link) => ({ id, texto, quando: iso(ms), ...(link &
 const comAndamento = (andamento, fase, extra = {}) => { const c = PRONTO({ qa: null, review: null }, { andamento, ...(fase !== undefined && { fase }), ...extra }); return c; };
 const ordemLinhas = (p) => p.locator('#conversa').evaluate((c) => [...c.querySelectorAll(':scope > .cv-msg:not(.digitando), :scope > .es-andamento')].map((x) => x.matches('.es-andamento') ? `> ${x.querySelector('.es-linha-texto').innerText}` : x.innerText.trim().split('\n')[0]));
 
-test('andamento: as linhas ficam na hora delas entre as mensagens, pequenas, sem balão, com a hora na dica e o link', sem, async (t) => {
+test('andamento: as linhas ficam na hora delas entre as mensagens, num balão menor, com a hora na dica e o link', sem, async (t) => {
   const msgs = [falaT('user', 'Fazer a tela X', AGORA - 3_000_000), falaT('assistant', 'Plano pronto.', AGORA - 2_900_000), falaT('user', 'Pode mandar', AGORA - 1_000_000)];
   const estado = { card: comAndamento([
     LINHA('a', 'Rodando os testes do que mudou.', AGORA - 2_800_000), LINHA('b', 'Testes passaram.', AGORA - 2_700_000),
@@ -1858,8 +1874,9 @@ test('andamento: as linhas ficam na hora delas entre as mensagens, pequenas, sem
   assert.equal(await linha.locator('a').innerText(), 'Ver a PR');
   assert.equal(await r.p.locator('.es-andamento', { hasText: 'Link ruim.' }).locator('a').count(), 0);
   const estilo = await linha.evaluate((e) => { const s = getComputedStyle(e); return { fundo: s.backgroundColor, borda: s.borderTopWidth, fonte: parseFloat(s.fontSize) }; });
-  assert.deepEqual([estilo.fundo, estilo.borda], ['rgba(0, 0, 0, 0)', '0px']);
-  assert.ok(estilo.fonte <= 13 * U, `fonte ${estilo.fonte}`);
+  assert.notEqual(estilo.fundo, 'rgba(0, 0, 0, 0)', 'balão na cor do agente (19 dez 2026)');
+  assert.equal(estilo.borda, '0px');
+  assert.ok(estilo.fonte <= 14 * U + 0.01, `fonte ${estilo.fonte}`);
   const noAr = r.p.locator('.es-andamento.no-ar');
   assert.equal(await noAr.count(), 1);
   assert.match(await noAr.innerText(), /✓/);
@@ -2290,12 +2307,12 @@ test('passos: a situação vem do card, em texto e na classe; movimento reduzido
   }
 });
 
-test('passos: a faixa fechada tem uma linha só de 52 px em 360, 390 e 1280; nível fixo vai para a lista e o link fica à vista', sem, async (t) => {
+test('passos: a faixa fechada tem uma linha só de 44 px em 360, 390 e 1280; nível fixo vai para a lista e o link fica à vista', sem, async (t) => {
   for (const [largura, estadoCard, extra] of [[360, { pr: PR_URL, estado: 'pr-pronta', etapa: 'pr' }, { etapas: ETAPAS_PRONTO.map((e, i, l) => (i === l.length - 1 ? { ...e, estado: 'agora' } : e)) }], [390, { pr: PR_URL, estado: 'feito', etapa: 'pr' }, { etapas: ETAPAS_PRONTO }], [1280, { pr: PR_URL, estado: 'travou', motivo: 'x' }, {}], [360, { pr: PR_URL, estado: 'fazendo' }, { etapas: ETAPAS_MS }]]) {
     const r = await abrir(t, DO_CARD, { largura, altura: 800, preparar: stubEsteira({ card: COM_NIVEL('normal', false, extra, estadoCard) }) });
     await r.p.locator('#faixa-esteira .ps-abre').waitFor();
     const nome = `${largura} ${estadoCard.estado}`;
-    assert.equal((await r.p.locator('#faixa-esteira .ps-linha').boundingBox()).height, 52, nome);
+    assert.equal((await r.p.locator('#faixa-esteira .ps-linha').boundingBox()).height, 44, nome);
     assert.equal(await r.p.locator('.ps-linha .es-nivel').count(), 0, 'o nível fixo não fica na linha');
     const link = await r.p.locator('.es-link-pr').boundingBox(), faixa = await r.p.locator('#faixa-esteira').boundingBox();
     assert.ok(link.x + link.width <= faixa.x + faixa.width && link.height >= 44, nome);
@@ -2310,13 +2327,13 @@ test('passos: a faixa fechada tem uma linha só de 52 px em 360, 390 e 1280; ní
   // Nível trocável sem PR, em 360: 7 passos e o botão do nível na mesma linha.
   const n360 = await abrir(t, DO_CARD, { largura: 360, altura: 800, preparar: stubEsteira({ card: COM_NIVEL('normal', true, { etapas: ETAPAS_MS }) }) });
   await n360.p.locator('.es-nivel-trocar').waitFor();
-  assert.equal((await n360.p.locator('#faixa-esteira .ps-linha').boundingBox()).height, 52);
+  assert.equal((await n360.p.locator('#faixa-esteira .ps-linha').boundingBox()).height, 44);
   const nb = await n360.p.locator('.es-nivel-trocar').boundingBox(), ab = await n360.p.locator('.ps-abre').boundingBox();
   assert.ok(nb.x >= ab.x + ab.width - 0.5 && nb.x + nb.width <= 360, 'o nível não cobre o trilho');
   // Nível trocável e link juntos: o link vira só o ícone, com nome acessível, e a linha continua uma só.
   const j = await abrir(t, DO_CARD, { largura: 390, altura: 800, preparar: stubEsteira({ card: COM_NIVEL('normal', true, { etapas: ETAPAS_MS }, { pr: PR_URL }) }) });
   await j.p.locator('.es-link-pr').waitFor();
-  assert.equal((await j.p.locator('#faixa-esteira .ps-linha').boundingBox()).height, 52);
+  assert.equal((await j.p.locator('#faixa-esteira .ps-linha').boundingBox()).height, 44);
   assert.equal(await j.p.getByRole('link', { name: 'Ver as mudanças' }).count(), 1);
   assert.equal(await j.p.locator('.es-link-pr .es-link-svg').isVisible(), true);
   assert.equal(await j.p.locator('.es-link-pr .es-link-longo').isVisible(), false);

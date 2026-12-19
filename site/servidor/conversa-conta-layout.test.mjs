@@ -13,6 +13,13 @@ import { criarServidor } from './server.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 
+// O seletor único do campo (seletor-modelo.mjs): os <select> viraram estado escondido; escolher é abrir o menu e tocar.
+const abrirSeletor = async (p) => { if ((await p.locator('#seletor').getAttribute('aria-expanded')) !== 'true') await p.locator('#seletor').click(); await p.locator('#menu-modelo').waitFor({ state: 'visible' }); };
+const escolherNoMenu = async (p, tipo, valor) => {
+  await abrirSeletor(p); await p.locator(`#menu-modelo [data-${tipo}="${valor}"]`).click();
+  if ((await p.locator('#seletor').getAttribute('aria-expanded')) === 'true') await p.keyboard.press('Escape');
+};
+const escolherConta = async (p, valor) => { await abrirSeletor(p); await p.locator('#escolher-conta').selectOption(valor); await p.keyboard.press('Escape'); };
 const CHROME = encontrarChrome();
 const FOTOS = process.env.CONTAS_FOTOS;
 const sem = { skip: !CHROME, timeout: 90_000 };
@@ -56,7 +63,7 @@ async function abrir(t, { modulos = { contasClaude: true }, largura = 1440 } = {
   const erros = []; p.on('pageerror', (e) => erros.push(e.message));
   await p.goto(srv.url + '/conversa');
   await p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
-  await p.locator('#escolher-modelo').selectOption('claude-code');
+  await escolherNoMenu(p, 'modelo', 'claude-code');
   return { ...srv, p, erros };
 }
 const semRolagem = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
@@ -64,8 +71,10 @@ const foto = async (p, nome) => { if (!FOTOS) return; mkdirSync(FOTOS, { recursi
 
 test('desligado: o seletor de conta não aparece e o envio não leva conta', sem, async (t) => {
   const r = await abrir(t, { modulos: {} });
-  await r.p.locator('#cc-estado').waitFor();
+  await r.p.locator('#seletor').waitFor();
+  await abrirSeletor(r.p);
   assert.equal(await r.p.locator('#cc-conta').isVisible(), false);
+  await r.p.keyboard.press('Escape');
   await r.p.locator('#pedido').fill('oi');
   await r.p.locator('#enviar').click();
   await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('feito'));
@@ -77,18 +86,20 @@ for (const largura of [1440, 390]) {
   test(`ligado a ${largura} px: padrão pessoal com o uso, a skill leva à trabalho, a escolha à mão vai no envio`, sem, async (t) => {
     const r = await abrir(t, { largura });
     const sel = r.p.locator('#escolher-conta');
-    await r.p.locator('#cc-conta').waitFor();
+    await r.p.locator('#cc-conta:not([hidden])').waitFor({ state: 'attached' });
+    await abrirSeletor(r.p);
     assert.equal(await sel.inputValue(), 'pessoal');
     assert.deepEqual(await sel.locator('option').allTextContents(), ['pessoal · 5 horas: 34% · semana: 65%', 'trabalho']);
     assert.ok(await semRolagem(r.p));
     await foto(r.p, `conversa-conta-${largura}.png`);
+    await r.p.keyboard.press('Escape');
     // A skill com conta-claude leva o seletor para a conta dela.
     await r.p.locator('#pedido').fill('/relat');
     await r.p.locator('#slash').waitFor();
     await r.p.keyboard.press('Enter');
     await r.p.waitForFunction(() => document.querySelector('#escolher-conta').value === 'trabalho');
     // A escolha à mão ganha da skill e é a que vai no envio.
-    await sel.selectOption('pessoal');
+    await escolherConta(r.p, 'pessoal');
     await r.p.locator('#pedido').fill('faça o relatório');
     await r.p.locator('#enviar').click();
     await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('feito'));
@@ -100,7 +111,7 @@ for (const largura of [1440, 390]) {
 
 test('a conta da skill vale no envio mesmo com o chip sumindo, e a conversa fica nela', sem, async (t) => {
   const r = await abrir(t);
-  await r.p.locator('#cc-conta').waitFor();
+  await r.p.locator('#cc-conta:not([hidden])').waitFor({ state: 'attached' });
   await r.p.locator('#pedido').fill('/relat');
   await r.p.locator('#slash').waitFor();
   await r.p.keyboard.press('Enter');

@@ -69,7 +69,7 @@
         <ul id="fila-envio" class="cv-fila" aria-label="Mensagens na fila" hidden></ul>
       </div>
       <div class="cv-rodape">
-        <button id="rolar-fim" class="cv-rolar-fim" type="button" aria-label="Ir para a última mensagem" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg><span class="cv-rolar-txt">Mensagem nova</span></button>
+        <button id="rolar-fim" class="cv-rolar-fim" type="button" aria-label="Ir para a última mensagem" title="Ir para a última mensagem" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg><span class="cv-rolar-txt">Mensagem nova</span></button>
         <div id="chat-erro" class="chat-error" role="alert" hidden></div>
         <section id="troca-modelo" class="cv-troca" role="alertdialog" aria-labelledby="troca-texto" tabindex="-1" hidden>
           <p id="troca-texto"></p>
@@ -77,16 +77,7 @@
         </section>
         <div class="cv-seletores">
           <button id="selo-tela" class="cv-proj-botao ligado" type="button" hidden></button>
-          <div class="cv-proj-escolha">
-            <button id="escolher-projeto" class="cv-proj-botao" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="lista-projetos" title="Usar o contexto de um projeto">Projetos</button>
-            <ul id="lista-projetos" class="cv-proj-menu" role="listbox" aria-label="Projetos" hidden></ul>
-          </div>
-          <label class="cv-modelo"><span class="visually-hidden">Modelo</span><select id="escolher-modelo" class="cv-proj-botao" title="Modelo desta conversa"></select></label>
-          <label class="cv-modelo"><span class="visually-hidden">Esforço</span><select id="escolher-esforco" class="cv-proj-botao" title="Esforço de raciocínio"></select></label>
-          <label class="cv-modelo" id="cc-conta" hidden><span class="visually-hidden">Conta do Claude</span><select id="escolher-conta" class="cv-proj-botao" aria-label="Conta do Claude" title="Conta do Claude desta conversa"></select></label>
           <span id="cc-conta-aviso" class="cv-cc-aviso" role="status" hidden></span>
-          <span id="cc-estado" class="cv-cc-estado" role="status" hidden><i aria-hidden="true"></i><span></span></span>
-          <span id="cc-escrita" class="cv-cc-escrita" hidden><button type="button" id="cc-escrita-botao" class="cv-proj-botao cv-escrita" role="switch" aria-checked="false"><span class="cv-escrita-trilho" aria-hidden="true"></span><span class="cv-escrita-t">Só leitura</span></button></span>
           <label class="cv-modelo" id="cc-navegador" hidden><span class="visually-hidden">Navegador</span><select id="escolher-navegador" class="cv-proj-botao" aria-label="Navegador" title="Navegador que o Claude Code usa nesta conversa"></select></label>
           <div id="contexto" class="cv-contexto" hidden>
             <span id="contexto-medidor" class="cv-barra" aria-hidden="true"><i id="contexto-cheio"></i></span>
@@ -101,12 +92,41 @@
         <form id="chat-form" class="cv-composer">
           <ul id="anexos" class="cv-anexos-previa" aria-label="Anexos" hidden></ul>
           <ul id="slash" class="slash" role="listbox" aria-label="Skills" hidden></ul>
+          <div class="cv-mais">
+            <button id="mais" class="cv-icone cv-mais-botao" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-mais" aria-label="Mais opções" title="Anexar, projeto e skill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+            <div id="menu-mais" class="cv-menu cv-menu-mais" role="menu" aria-label="Mais opções" hidden>
+              <button id="anexar" class="cv-menu-item" type="button" role="menuitem" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-8.6 8.6a5 5 0 0 1-7-7L13 4a3.4 3.4 0 0 1 4.8 4.8L9.2 17.4a1.7 1.7 0 0 1-2.4-2.4L15 6.8"/></svg><span class="cv-menu-rotulo">Anexar print ou arquivo</span></button>
+              <div class="cv-proj-escolha">
+                <button id="escolher-projeto" class="cv-menu-item" type="button" role="menuitem" aria-haspopup="listbox" aria-expanded="false" aria-controls="lista-projetos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg><span class="cv-menu-rotulo">Usar um projeto</span><span id="projeto-atual" class="cv-menu-valor">nenhum</span></button>
+                <ul id="lista-projetos" class="cv-proj-menu" role="listbox" aria-label="Projetos" hidden></ul>
+              </div>
+              <button id="usar-skill" class="cv-menu-item" type="button" role="menuitem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 9 20"/></svg><span class="cv-menu-rotulo">Usar uma skill</span><kbd class="cv-menu-tecla">/</kbd></button>
+            </div>
+          </div>
           <label class="visually-hidden" for="pedido">Sua mensagem para o agente</label>
+          <span id="chip-projeto" class="cv-chip cv-chip-projeto" hidden><span class="cv-projeto-icone"></span><span class="cv-projeto-nome"></span><button type="button" aria-label="Tirar o projeto" title="Tirar o projeto">×</button></span>
           <span id="chip-skill" class="cv-chip cv-chip-skill" hidden><span></span><button type="button" aria-label="Remover skill" title="Remover skill">×</button></span>
-          <textarea id="pedido" role="combobox" aria-autocomplete="list" aria-controls="slash" aria-expanded="false" rows="1" maxlength="4000" placeholder="Escreva sua mensagem…" disabled></textarea>
+          <textarea id="pedido" role="combobox" aria-autocomplete="list" aria-controls="slash" aria-expanded="false" rows="1" maxlength="4000" placeholder="Mensagem" disabled></textarea>
           <div class="cv-botoes">
             <input id="arquivo" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,.pdf,.docx,.xlsx,.pptx,.csv">
-            <button id="anexar" class="cv-icone" type="button" aria-label="Anexar arquivo" title="Anexar prints ou PDFs" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20 11-8.6 8.6a5 5 0 0 1-7-7L13 4a3.4 3.4 0 0 1 4.8 4.8L9.2 17.4a1.7 1.7 0 0 1-2.4-2.4L15 6.8"/></svg></button>
+            <div class="cv-modelo-escolha" id="modelo-escolha" hidden>
+              <button id="seletor" class="cv-seletor" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="menu-modelo"><span class="cv-seletor-ic" aria-hidden="true"></span><span class="cv-seletor-nome"></span><span class="cv-seletor-ponto" aria-hidden="true">·</span><span class="cv-seletor-esforco"></span><svg class="cv-seletor-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+              <div id="menu-modelo" class="cv-menu cv-menu-modelo" role="dialog" aria-label="Modelo e esforço" hidden>
+                <p class="cv-menu-titulo" id="titulo-modelos">Modelo</p>
+                <div id="lista-modelos" class="cv-menu-modelos" role="radiogroup" aria-labelledby="titulo-modelos"></div>
+                <div id="bloco-esforco">
+                  <p class="cv-menu-titulo" id="titulo-esforco">Esforço</p>
+                  <div id="lista-esforcos" class="cv-menu-esforcos" role="radiogroup" aria-labelledby="titulo-esforco"></div>
+                </div>
+                <label class="cv-menu-conta" id="cc-conta" hidden><span>Conta</span><select id="escolher-conta" aria-label="Conta do Claude" title="Conta do Claude desta conversa"></select></label>
+                <p id="cc-estado" class="cv-cc-estado" role="status" hidden><i aria-hidden="true"></i><span></span></p>
+                <p class="cv-menu-nota" id="nota-modelo"></p>
+                <div class="cv-modelo-estado" hidden>
+                  <label class="cv-modelo"><span class="visually-hidden">Modelo</span><select id="escolher-modelo" tabindex="-1"></select></label>
+                  <label class="cv-modelo"><span class="visually-hidden">Esforço</span><select id="escolher-esforco" tabindex="-1"></select></label>
+                </div>
+              </div>
+            </div>
             <button id="gravar" class="cv-icone cv-mic" type="button" aria-label="Gravar áudio" title="Gravar áudio" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="cv-mic-t"></span></button>
             <button id="enviar" class="cv-enviar" type="submit" aria-label="Enviar mensagem" title="Enviar (Enter)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
             <button id="cancelar" class="cv-enviar cv-parar" type="button" aria-label="Parar" title="Parar" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg></button>
