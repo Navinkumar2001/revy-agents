@@ -1,0 +1,107 @@
+/* Configurações: o placar, os passos do assistente e o resumo. O resto vem do CSS do painel (painel.css, conexoes.css). */
+.cx .loja-cabeca{margin-bottom:22px}
+.cx .cx-placar{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap;margin:0 0 24px;max-width:1000px}
+.cx .cx-conta{margin:0;font:650 17px Sora,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.cx-barra{flex:1;min-width:140px;max-width:320px;height:6px;border-radius:99px;background:color-mix(in srgb,var(--text) 10%,transparent);overflow:hidden}
+.cx-barra i{display:block;height:100%;width:var(--p,0%);background:var(--ok);border-radius:inherit;transition:width .3s}
+.cx .cx-opc{margin:0;font-size:14px;color:var(--muted)}
+
+/* Assistente: a lista de passos à esquerda, um passo por vez à direita. */
+.cx-wiz{display:grid;grid-template-columns:230px minmax(0,680px);gap:28px;align-items:start}
+.cx-wiz[hidden]{display:none}
+.cx-passos ol{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.cx-passos button{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:6px 10px;border:0;border-radius:10px;background:none;color:var(--muted);font:600 14px Manrope,system-ui,sans-serif;text-align:left;cursor:pointer}
+.cx-passos button:hover{background:var(--hover);color:var(--ink)}
+.cx-passos button[aria-current=step]{background:var(--surface);box-shadow:0 0 0 1px var(--line);color:var(--ink);font-weight:650}
+.cx-passos button:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.cx-passos .ponto{width:8px;height:8px}
+.cx-passos span{display:grid;line-height:1.25}
+.cx-passos small{font-size:12px;font-weight:500;color:var(--muted)}
+.cx-passos .cx-div{margin:12px 10px 4px;font-size:12px;font-weight:650;color:var(--muted)}
+
+.cx-passo{display:grid;gap:16px;padding:24px 26px 22px}
+.cx-passo h2{margin:0}
+.cx .cx-passo .cx-por{margin:-8px 0 0;font-size:14px;line-height:1.6;color:var(--muted)}
+.cx-etiqueta{display:inline-block;margin-left:10px;padding:2px 9px;border:1px solid var(--line);border-radius:99px;font:600 12px Manrope,system-ui,sans-serif;color:var(--muted);vertical-align:3px;letter-spacing:0}
+.cx-passo .passo-lista{margin:0}
+.cx-passo .passo-form{gap:12px}
+.cx-abrir{justify-self:start;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid var(--line-forte);border-radius:10px;background:var(--surface);color:var(--ink);font:650 14px Manrope,system-ui,sans-serif;text-decoration:none}
+.cx-abrir:hover{background:var(--hover)}
+.cx-abrir:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+.cx-abrir svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.cx-pe{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;padding-top:16px;border-top:1px solid var(--line)}
+.cx-pe .passo-ligar{margin-left:auto}
+.cx-pe .acao{min-height:44px}
+.cx-escolha{display:flex;flex-wrap:wrap;gap:8px}
+.cx-passo .pilula{min-height:40px}
+.cx-ok{display:flex;align-items:center;gap:10px;margin:0;font-size:15px;font-weight:650}
+.cx-ok .ponto{--c:var(--ok)}
+.cx-erro{margin:0;color:var(--red);font-size:14px}
+
+/* Contas do Claude */
+.cx-contas{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.cx-conta-li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--poco)}
+.cx-conta-li b{font-weight:650}
+.cx-conta-li .cx-uso{grid-column:2/4;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.cx-conta-li .cx-uso .cx-barra{max-width:180px;min-width:80px}
+.cx-conta-li .ponto{--c:var(--ok)}
+.cx-conta-li input{min-height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--surface);color:var(--ink);font:500 15px Manrope,system-ui,sans-serif;width:min(200px,100%)}
+.cx-conta-li .acao{min-height:36px;font-size:13px;padding:6px 10px}
+.cx .cx-dica{margin:0;font-size:13px;line-height:1.55;color:var(--muted)}
+.cx-mais{justify-self:start}
+.cx-sub{display:grid;gap:12px;padding:14px;border:1px dashed var(--line-forte);border-radius:12px}
+
+/* Código do GitHub e mensagens prontas do Telegram */
+.cx-codigo{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--poco)}
+.cx-codigo strong{font:650 30px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.1em}
+.cx-codigo .acao{margin-left:auto;min-height:40px}
+.cx-copias{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.cx-copias li{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--poco)}
+.cx-copias span{font-size:13px;color:var(--muted);min-width:72px}
+.cx-copias code{flex:1;min-width:0;font:600 14px "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere}
+.cx-copias .acao{min-height:36px;font-size:13px;padding:6px 12px}
+.cx-anel{display:inline-block;width:14px;height:14px;border-radius:50%;border:2px solid var(--line-forte);border-top-color:var(--ink);animation:cx-gira .9s linear infinite}
+@keyframes cx-gira{to{transform:rotate(1turn)}}
+.cx-espera{display:flex;align-items:center;gap:10px;margin:0;font-size:14px;color:var(--muted)}
+#passo .catalogo-grade{grid-template-columns:minmax(0,1fr);margin:0 -12px}
+#passo .catalogo-busca{flex:none}
+
+/* Resumo: uma linha por conta. */
+.cx-resumo[hidden]{display:none}
+.cx-linhas{list-style:none;margin:0;padding:6px 0;max-width:820px}
+.cx-linhas>li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 14px;min-height:64px;padding:10px 20px;border-top:1px solid var(--line)}
+.cx-linhas>li:first-child{border-top:0}
+.cx-linhas .cx-div{display:block;min-height:0;padding:14px 20px 4px;font-size:13px;font-weight:650;color:var(--muted)}
+.cx-linhas strong{font:650 15px Sora,system-ui,sans-serif}
+.cx-linhas small{display:block;font-size:13px;color:var(--muted);line-height:1.45}
+.cx-linhas .acao{min-height:40px}
+.cx-linhas .cx-subcontas{grid-column:2/4;display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted)}
+.cx-linhas .cx-subcontas b{color:var(--ink);font-weight:650}
+.cx-foco{outline:2px solid var(--gelo);outline-offset:2px}
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+@media(max-width:1000px){.cx-wiz{grid-template-columns:minmax(0,1fr);gap:14px}
+.cx-passos ol{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
+.cx-passos li{flex:none}
+.cx-passos button{min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:999px;font-size:13px}
+.cx-passos small,.cx-passos .cx-div{display:none}}
+@media(max-width:700px){.cx-passo{padding:18px 16px}
+.cx-pe .passo-ligar{margin-left:0;flex:1 1 100%;order:-1}
+.cx-pe .acao{flex:1}
+.cx-abrir{justify-self:stretch;justify-content:center}
+.cx-codigo strong{font-size:24px}
+.cx-linhas>li{padding:10px 14px}}
+@media(prefers-reduced-motion:reduce){.cx-anel{animation:none}.cx-barra i{transition:none}}
+.cx-passo h2[tabindex]:focus{outline:0;box-shadow:none}
+
+/* O ponto de cada passo: cor pelo estado, sempre com o nome ou o texto junto. */
+.cx .ponto.nada{--c:var(--line-forte)}
+.cx .ponto.ok{--c:var(--ok)}
+.cx .ponto.falta{--c:var(--warn)}
+.cx-aviso-ok{margin:0;font-size:13px;color:var(--muted)}
+.cx-indisponivel{margin:0;font-size:14px;line-height:1.6}
+/* O WhatsApp pessoal é o mesmo cartão da tela Conexões, aqui sem título e sem vidro próprio (o passo já é o vidro). */
+.cx-passo .wpp-secao>h2{display:none}
+.cx-passo .wpp{padding:0;border:0;background:none;box-shadow:none;backdrop-filter:none}
+#passo .app-chip img{width:100%;height:100%;object-fit:contain}
+.cx-passo .wpp-topo{display:none}
