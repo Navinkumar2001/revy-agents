@@ -2793,3 +2793,72 @@ test('esteira: prints do esforço livre no card (claro e escuro, 1440 e 390)', {
     await foto(r.p, `esforco-gaveta-${escuro ? 'escuro' : 'claro'}-${largura}.png`);
   }
 });
+
+// Coluna larga (19 dez 2026): a conversa usa a área à direita da barra, com margem e um teto só para telas ultralargas;
+// o texto da resposta para em ~100ch e o que é largo (tabela, código) usa a coluna inteira. A caixa de mensagem acompanha.
+const RESPOSTA_LONGA = [
+  'Fechei o resumo da semana. A equipe lançou 142 horas, 9% acima da semana passada, e quase todo o aumento veio do projeto de integração com o banco, que entrou na fase de testes e puxou o time de backend para revisões mais longas do que o previsto no planejamento da sprint.',
+  '',
+  '- **Integração bancária:** 58 h, com duas pessoas revisando o fluxo de conciliação e uma corrigindo os arquivos de retorno que chegavam com a data no formato errado.',
+  '- **Painel do cliente:** 41 h, quase tudo na tela de faturas e na exportação em planilha.',
+  '- **Suporte:** 23 h, a maior parte em chamados de acesso depois da troca de senha obrigatória.',
+  '- **Reuniões:** 20 h, contando o planejamento e duas conversas com o cliente sobre o prazo.',
+  '',
+  '| Pessoa | Integração | Painel | Suporte | Reuniões | Total | Variação |',
+  '| --- | --- | --- | --- | --- | --- | --- |',
+  '| Ana Souza | 22 h | 8 h | 3 h | 5 h | 38 h | +4 h |',
+  '| Bruno Lima | 18 h | 12 h | 2 h | 4 h | 36 h | +1 h |',
+  '| Carla Mendes | 10 h | 15 h | 6 h | 5 h | 36 h | −2 h |',
+  '| Diego Rocha | 8 h | 6 h | 12 h | 6 h | 32 h | +9 h |',
+  '',
+  'Vale olhar o Diego: as 12 h de suporte vieram quase todas da troca de senha, e isso deve cair na semana que vem. A consulta que usei:',
+  '',
+  '```sql',
+  "SELECT pessoa, projeto, SUM(horas) AS horas, SUM(horas) - LAG(SUM(horas)) OVER (PARTITION BY pessoa, projeto ORDER BY semana) AS variacao FROM lancamentos WHERE semana BETWEEN '2026-12-07' AND '2026-12-18' GROUP BY pessoa, projeto, semana ORDER BY pessoa;",
+  '```',
+].join('\n');
+const CONVERSA_LONGA = { id: ID(60), titulo: 'Horas da semana', agente: undefined, mensagens: [
+  { role: 'user', texto: 'Resuma as horas lançadas esta semana por pessoa, com uma tabela e o que mudou em relação à semana passada.' },
+  { role: 'assistant', texto: RESPOSTA_LONGA },
+  { role: 'user', texto: 'Ótimo. E o Diego?' },
+  { role: 'assistant', texto: 'O Diego ficou com o suporte porque estava de plantão. Na semana que vem ele volta para a integração.' },
+] };
+const comTema = (escuro) => async (p) => { if (escuro) await p.addInitScript(() => localStorage.setItem('revy-tema', 'dark')); };
+
+test('coluna larga: em 1920 a conversa ocupa ≥ 75% da área à direita da barra, a caixa tem a largura da coluna e o texto para em ~100ch', sem, async (t) => {
+  const r = await abrir(t, `/conversa?abrir=${ID(60)}`, { largura: 1920, altura: 1080, extras: [CONVERSA_LONGA] });
+  await r.p.locator('#conversa .cv-tabela').waitFor();
+  const m = await r.p.evaluate(() => {
+    const caixa = (s) => document.querySelector(s).getBoundingClientRect();
+    const rol = document.querySelector('#conversa'), cs = getComputedStyle(rol);
+    const area = caixa('#painel-chat');
+    const coluna = { x: caixa('#conversa').x + parseFloat(cs.paddingLeft), largura: rol.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) };
+    const p = document.querySelector('.cv-msg.assistant .cv-corpo p');
+    const ch = (() => { const s = document.createElement('span'); s.textContent = '0'.repeat(100); p.append(s); const w = s.getBoundingClientRect().width; s.remove(); return w; })();
+    const user = [...document.querySelectorAll('.cv-msg.user .cv-corpo')].pop().getBoundingClientRect();
+    return { area: area.width, areaX: area.x, coluna, composer: caixa('#chat-form'), codigo: caixa('.cv-msg.assistant .cv-corpo pre'), p: p.getBoundingClientRect().width, ch, user };
+  });
+  assert.ok(m.coluna.largura >= 0.75 * m.area, `coluna ${m.coluna.largura} de ${m.area}`);
+  assert.ok(Math.abs(m.composer.width - m.coluna.largura) <= 16, `caixa ${m.composer.width} x coluna ${m.coluna.largura}`);
+  assert.ok(Math.abs(m.composer.x - m.coluna.x) <= 16, 'caixa alinhada à coluna');
+  assert.ok(m.p <= m.ch * 1.01, `parágrafo ${m.p} passa de 100ch (${m.ch})`);
+  assert.ok(m.p > m.ch * 0.8, 'o parágrafo comprido chega perto de 100ch');
+  assert.ok(m.codigo.width > m.p + 100, `o código (${m.codigo.width}) passa da medida do texto (${m.p})`);
+  assert.ok(Math.abs(m.user.right - (m.coluna.x + m.coluna.largura)) <= 2, 'a fala do dono encosta à direita da coluna');
+  assert.deepEqual(r.erros, []);
+  // 390: a margem de 16 de sempre.
+  const cel = await abrir(t, `/conversa?abrir=${ID(60)}`, { largura: 390, altura: 844, extras: [CONVERSA_LONGA] });
+  await cel.p.locator('#conversa .cv-tabela').waitFor();
+  const pad = await cel.p.locator('#conversa').evaluate((e) => getComputedStyle(e).paddingLeft);
+  assert.equal(Math.round(parseFloat(pad)), Math.round(16 * U));
+});
+
+test('coluna larga: prints com conversa longa (claro e escuro, 1920, 1440 e 390)', { ...sem, skip: !CHROME || !FOTOS, timeout: 120_000 }, async (t) => {
+  for (const escuro of [false, true]) for (const [largura, altura] of [[1920, 1080], [1440, 900], [390, 844]]) {
+    const r = await abrir(t, `/conversa?abrir=${ID(60)}`, { largura, altura, extras: [CONVERSA_LONGA], preparar: comTema(escuro) });
+    await r.p.locator('#conversa .cv-tabela').waitFor();
+    await r.p.locator('#conversa').evaluate((e) => { e.scrollTop = 0; });
+    await r.p.waitForTimeout(300);
+    await foto(r.p, `chat-largo-${escuro ? 'escuro' : 'claro'}-${largura}.png`);
+  }
+});

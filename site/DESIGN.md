@@ -165,6 +165,7 @@ Na conversa de um card da esteira, o nível (Rápida, Normal, Cuidadosa) é um b
 ### Formato do chat (19 dez 2026)
 
 A conversa lê como troca de mensagens, não como log:
+- **Coluna:** larga, como no OpenBot. Ocupa a área à direita da barra com margem `clamp(16px, 4vw, 56px)` (em `--u`) e teto de 1280 `--u` (≈1450px no tamanho padrão), que só aparece em tela ultralarga. Mensagens, aviso de troca de motor, motivo do agente e caixa de mensagem usam a mesma coluna (`--cv-margem`, `--cv-teto` em `.cv-pane`). O texto da resposta (parágrafo, lista, título, citação) para em 100ch; tabela, código e cartões de passos podem ir até a coluna inteira. A fala do dono encosta à direita da coluna, até 80% dela. Até 760px nada muda.
 - **Hora entre blocos:** `.cv-quando`, centrada e quieta. "sex., 18 dez · 14:27" no começo e na virada do dia; "14:37" quando passam 10 min; nada abaixo disso (`separadorDeHora` em `chat-forma.mjs`).
 - **Falas:** a do dono é uma pílula à direita (raio 20px, a cor de texto invertida). A do agente é um balão de raio 18px na cor dele, `--cv-cor` no `#painel-chat`, misturada ao fundo (24% no escuro, 12% no claro) com `color-mix`. O padrão é grafite (#8A8F98) e, no agente com esteira, azul (#4F7DF3). A cor vai pelo CSSOM (`style.setProperty`), porque a CSP barra o atributo `style`.
 - **Manchete:** a primeira frase de uma resposta de vários parágrafos sai em negrito, e o resto do texto continua normal (`manchete`). Fala curta, de uma linha (a intenção: "Li. Estou rodando os testes"), vai num balão menor.
