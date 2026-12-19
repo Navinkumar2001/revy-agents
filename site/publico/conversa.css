@@ -876,8 +876,8 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-seletor-ic svg{width:calc(15*var(--u));height:calc(15*var(--u))}
 .cv-menu-ic svg{width:calc(18*var(--u));height:calc(18*var(--u))}
 .editor-page svg.ic-claude,.editor-page svg.ic-claude path{fill:none;stroke:#D97757;stroke-width:2.6;stroke-linecap:round}
-.editor-page svg.ic-deepseek circle{fill:#4D6BFE;stroke:none}.editor-page svg.ic-deepseek path{fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round}
-.editor-page svg.ic-ember path{fill:#F2622E;stroke:none}
+.editor-page svg.ic-deepseek path{fill:#4D6BFE;stroke:none}
+.editor-page svg.ic-ember path{fill:#0082FB;stroke:none}
 .editor-page svg.ic-outro{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .cv-menu{position:absolute;bottom:calc(100% + calc(10*var(--u)));z-index:7;box-sizing:border-box;padding:calc(6*var(--u));background:var(--raised);border:1px solid var(--line);border-radius:calc(14*var(--u));box-shadow:0 calc(10*var(--u)) calc(30*var(--u)) rgba(0,0,0,.25);font-size:calc(14*var(--u));text-align:left}
 .cv-menu[hidden]{display:none}
