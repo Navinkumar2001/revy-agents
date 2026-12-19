@@ -3,11 +3,11 @@
 // B: tudo neste computador. O app cria o workspace, sobe o Postgres embutido e os serviços do motor como filhos e
 //    abre o painel local. Fechar a janela esconde; Sair desliga os serviços e, por último, o banco (local/modo-local.mjs).
 import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor, nativeTheme, dialog } from "electron";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto, enderecoNoNavegador } from "./logica.mjs";
-import { conferirPrimeiraAbertura, pastaPadrao } from "./local/logica-local.mjs";
+import { conferirPrimeiraAbertura, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/logica-local.mjs";
 import { criarModoLocal } from "./local/modo-local.mjs";
 import { cookiesDoLogin, provedorDeChave } from "./local/sessao.mjs";
 import { criarAtualizacao, fonteDaAtualizacao } from "./atualizacao.mjs";
@@ -295,7 +295,11 @@ ipcMain.handle("revy:salvar-endereco", (_e, texto) => {
 ipcMain.handle("revy:tentar-de-novo", () => abrirPainelOuPrimeiraTela());
 ipcMain.handle("revy:escolher-modo", (_e, modo) => {
   if (modo === "remoto") { gravarConfig({ modo: "remoto" }); abrirPagina("primeira"); }
-  if (modo === "local") abrirPagina("local");
+  if (modo === "local") {
+    // Já foi local antes (veio do "Trocar de modo…"): religa o workspace e o banco de antes, sem preparar de novo.
+    if (voltaAoLocal(lerConfig(), existsSync) === "religar") { gravarConfig({ modo: "local" }); montarMenu(); ligarLocal(); }
+    else abrirPagina("local");
+  }
 });
 ipcMain.handle("revy:voltar", () => { gravarConfig({ modo: null }); abrirPagina("modo"); });
 ipcMain.handle("revy:pasta-padrao", () => pastaPadrao(app.getPath("documents")));
@@ -385,6 +389,17 @@ function alternar() {
   else mostrar();
 }
 
+// "Trocar de modo…": serviços e banco desligam como no Sair; os dados locais ficam na pasta para a volta.
+async function sairDoLocal() {
+  mostrar();
+  await trocarDeModo({
+    desligar: async () => { await desligarTudo(); local = null; desligado = false; },
+    gravar: gravarConfig,
+    abrirModo: () => { montarMenu(); abrirPagina("modo"); },
+    log: registrar,
+  });
+}
+
 // O painel local no navegador deste computador. Vai só o endereço: nenhum cookie ou senha; lá a pessoa entra com a senha dela.
 function abrirNoNavegador() {
   const url = enderecoNoNavegador(lerConfig().endereco);
@@ -414,6 +429,7 @@ function montarMenu() {
           { label: "Abrir a pasta da Revy", click: () => shell.openPath(lerConfig().workspace) },
           { label: "Acesso completo…", type: "checkbox", checked: modoLocal().acessoCompleto(lerConfig().workspace), click: () => trocarAcesso() },
           { label: "Preparar o Desenvolvedor…", click: () => { mostrar(); abrirPagina("desenvolvedor"); } },
+          { label: "Trocar de modo…", click: () => sairDoLocal() },
         ]
       : [{ label: "Trocar o servidor…", click: () => { gravarConfig({ endereco: null, modo: null }); mostrar(); abrirPainelOuPrimeiraTela(); } }]),
     { type: "separator" },
