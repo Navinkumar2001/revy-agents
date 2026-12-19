@@ -429,6 +429,37 @@ test('passos do agente: só o dono logado lê, por conversa, desde o byte pedido
  assert.deepEqual((await (await fetch(`${url}/api/agente/passos?conversa=${conversa}&desde=${r.pos}`,{headers})).json()).eventos,[]);
 });
 
+test('turnos do agente: só o dono logado lê; vêm os turnos acabados, sem a saída das ferramentas nem o pensamento', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
+ const {registrarPasso}=await import('../../ops/agente/passos.mjs'); const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado,{recursive:true,force:true}));
+ const conversa='11111111-2222-3333-4444-555555555555';
+ const {url,sessao}=await subir(t,raiz,'uma-senha',undefined,{estadoOpenClaw:estado}); const headers=await sessao();
+ assert.equal((await fetch(`${url}/api/agente/turnos?conversa=${conversa}`)).status,401);
+ assert.equal((await fetch(`${url}/api/agente/turnos?conversa=../x`,{headers})).status,400);
+ assert.deepEqual(await (await fetch(`${url}/api/agente/turnos?conversa=${conversa}`,{headers})).json(),{turnos:[]});
+ registrarPasso(estado,conversa,{tipo:'inicio'},{agora:100}); registrarPasso(estado,conversa,{tipo:'pensamento',texto:'segredo do raciocínio'},{agora:101});
+ registrarPasso(estado,conversa,{tipo:'passo',fase:'fim',id:'a',rotulo:'Lendo documentos',ms:5,saida:'conteúdo longo'},{agora:105}); registrarPasso(estado,conversa,{tipo:'fim'},{agora:110});
+ const r=await (await fetch(`${url}/api/agente/turnos?conversa=${conversa}`,{headers})).json();
+ assert.deepEqual(r.turnos.map(x=>[x.desde,x.fim,x.eventos.map(e=>e.tipo)]),[[100,110,['inicio','passo','fim']]]);
+ assert.equal('saida' in r.turnos[0].eventos[1],false);
+});
+
+test('turnos de conversa do Telegram: vêm da sessão do gateway só quando o id da conversa, refeito, bate com ela', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
+ const {registrarPasso}=await import('../../ops/agente/passos.mjs'); const {idDaConversa}=await import('../../ops/canal/historico.mjs');
+ const estado=await mkdtemp(join(tmpdir(),'estado-')); t.after(()=>rm(estado,{recursive:true,force:true}));
+ const conversa=idDaConversa('ana','sess-tg-1',0,'telegram'), outra=idDaConversa('ana','sess-tg-2',0,'telegram');
+ const {url,sessao}=await subir(t,raiz,'uma-senha',undefined,{estadoOpenClaw:estado}); const headers=await sessao();
+ for (const s of ['sess-tg-1','sess-tg-2']) { registrarPasso(estado,s,{tipo:'inicio'},{agora:1}); registrarPasso(estado,s,{tipo:'fim'},{agora:2}); }
+ const ok=await (await fetch(`${url}/api/agente/turnos?conversa=${conversa}&sessao=sess-tg-1&canal=telegram`,{headers})).json();
+ assert.equal(ok.turnos.length,1);
+ // A sessão de outra conversa não passa, nem com o id desta.
+ assert.equal((await fetch(`${url}/api/agente/turnos?conversa=${conversa}&sessao=sess-tg-2&canal=telegram`,{headers})).status,404);
+ assert.equal((await fetch(`${url}/api/agente/turnos?conversa=${outra}&sessao=sess-tg-1&canal=telegram`,{headers})).status,404);
+ assert.equal((await fetch(`${url}/api/agente/turnos?conversa=${conversa}&sessao=sess-tg-1&canal=email`,{headers})).status,404);
+ assert.equal((await fetch(`${url}/api/agente/turnos?conversa=${conversa}&sessao=../x&canal=telegram`,{headers})).status,404);
+});
+
 test('aprovações: só o dono logado vê e decide os pedidos do perfil dele; o sino lista os pendentes de todas as conversas', async t => {
  const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
  const {conferir,registroEmMemoria}=await import('../../ops/aprovacao/aprovacao.mjs'); const estado=registroEmMemoria();

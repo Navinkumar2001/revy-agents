@@ -121,3 +121,8 @@ test('fraseDoPasso: "Perguntei ao <agente>" fica inteira e não conta como fonte
   assert.equal(fonteDoPasso('Perguntei ao Desenvolvedor'), null);
   assert.equal(fraseDoPasso('Perguntando a um agente'), 'Perguntando a um agente');
 });
+
+test('fraseDoPasso: as frases novas das ferramentas do Desenvolvedor aparecem como vieram, não como "Trabalhando"', () => {
+  for (const f of ['Seguindo um procedimento', 'Lendo a saída de um comando', 'Acompanhando um comando', 'Parando um comando', 'Montando o plano', 'Perguntando a você']) assert.equal(fraseDoPasso(f), f);
+  assert.equal(fonteDoPasso('Lendo a saída de um comando'), 'comandos');
+});

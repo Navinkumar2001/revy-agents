@@ -88,7 +88,8 @@ test("resposta do Telegram leva custo do turno e uso da última chamada, para a 
   const q = async (sql, params) => { consultas.push(params); return sql.includes("max(ordem)") ? { rows: [{ proxima: 0 }] } : { rows: [] }; };
   await gravarTurnos({ transacao: (fn) => fn(q) }, "gustavo", { turnos, ate: 3001 });
   const linhas = JSON.parse(consultas.find((p) => typeof p?.[2] === "string" && p[2].startsWith("[")).at(2));
-  assert.deepEqual(linhas[1].dados, { quando: 1003, custo: 0.003, modelo: "opencode-go/deepseek-v4.1-flash", uso: seis.uso });
+  // A resposta leva a sessão do gateway: com ela o painel acha o Trace do turno (/api/agente/turnos confere o id da conversa).
+  assert.deepEqual(linhas[1].dados, { quando: 1003, custo: 0.003, modelo: "opencode-go/deepseek-v4.1-flash", uso: seis.uso, sessao: "tg-1" });
   assert.deepEqual(linhas[0].dados, { quando: 1000 });
 });
 

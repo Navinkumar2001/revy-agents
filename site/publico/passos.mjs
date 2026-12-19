@@ -44,7 +44,7 @@ export function juntar(estado, eventos, titulos = {}) {
       if (m && !m.texto) m.texto = e.texto.trim().split('\n')[0].slice(0, 160);
     }
     // Etapa da esteira: divisor na lista de passos. Pergunta do card: guardada para quem quiser montar o cartão.
-    else if (e.tipo === 'etapa' && typeof e.etapa === 'string') estado.passos.push({ id: `etapa-${estado.passos.length}`, rotulo: `Começou a etapa ${rotuloDaEtapa(e.etapa)}`, ok: true, divisor: true });
+    else if (e.tipo === 'etapa' && typeof e.etapa === 'string') estado.passos.push({ id: `etapa-${estado.passos.length}`, rotulo: `Começou a etapa ${rotuloDaEtapa(e.etapa)}`, ok: true, divisor: true, etapa: e.etapa });
     else if (e.tipo === 'pergunta' && typeof e.id === 'string' && Array.isArray(e.perguntas)) estado.perguntas = [...(estado.perguntas ?? []).filter(x => x.id !== e.id), { id: e.id, perguntas: e.perguntas }];
     // Comentário de terceiro na PR (ops/esteira/esteira.mjs): item próprio, nunca colado ao texto do assistente. Um por id.
     else if (e.tipo === 'comentario' && typeof e.id === 'string' && typeof e.autor === 'string') { if (!estado.passos.some(x => x.comentario?.id === e.id)) estado.passos.push({ id: `comentario-${estado.passos.length}`, comentario: { id: e.id, autor: e.autor, texto: String(e.texto ?? '').slice(0, MAX_TEXTO), url: typeof e.url === 'string' ? e.url : '', local: typeof e.local === 'string' ? e.local : '' }, ok: true }); }

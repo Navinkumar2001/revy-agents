@@ -143,7 +143,8 @@ export async function gravarTurnos(banco, pessoa, { turnos, ate }) {
       await q(
         // `dados` leva a hora e, na resposta, custo, modelo e uso: o painel desenha a barra de contexto com eles.
         "insert into mensagens (conversa, ordem, papel, texto, dados) select $1, $2 + x.i, x.papel, x.texto, x.dados from jsonb_to_recordset($3::jsonb) as x(i int, papel text, texto text, dados jsonb)",
-        [id, proxima, JSON.stringify(lista.map(({ papel, texto, quando, custo, modelo, uso }, i) => ({ i, papel, texto, dados: { quando, ...(custo !== undefined && { custo }), ...(modelo && { modelo }), ...(uso && { uso }) } })))],
+        // A resposta leva também a sessão do gateway (e o trecho): o Trace do turno é lido por ela (/api/agente/turnos).
+        [id, proxima, JSON.stringify(lista.map(({ papel, texto, quando, custo, modelo, uso, sessao, trecho }, i) => ({ i, papel, texto, dados: { quando, ...(custo !== undefined && { custo }), ...(modelo && { modelo }), ...(uso && { uso }), ...(papel === "assistant" && sessao && { sessao, ...(trecho > 0 && { trecho }) }) } })))],
       );
     }
     await q("insert into historico_copiado (pessoa, ate) values ($1, $2) on conflict (pessoa) do update set ate = excluded.ate", [pessoa, ate]);

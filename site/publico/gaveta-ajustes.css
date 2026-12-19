@@ -82,5 +82,12 @@
 }
 @keyframes gv-sobe{from{transform:translateY(16px);opacity:0}}
 @media(prefers-reduced-motion:reduce){.gv{animation:none}}
-/* Topo do chat no celular: com a engrenagem, o "100%" do tamanho do texto sai (A− e A+ ficam) para o Quadro caber. */
-@media(max-width:520px){.cv-tamanho [data-tamanho="0"]{display:none}}
+/* Topo do chat no celular: o tamanho do texto vai para a gaveta, para o nome do agente caber ao lado do Quadro.
+   No computador ele fica no topo e a gaveta não repete. */
+.gv-so-celular-grupo{display:none}
+.editor-page .gv-tamanho{margin-left:0}
+@media(max-width:520px){
+  .cv-topo #tamanho{display:none}
+  .cv-topo .cv-ajustes{margin-left:auto}
+  .gv-so-celular-grupo{display:block}
+}

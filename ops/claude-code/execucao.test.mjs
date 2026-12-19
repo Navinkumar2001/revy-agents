@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { argumentos, argumentosRestritos, comandoDoClaude, contextoDoTranscript, matarArvoreDoClaude, pararArvoreDoClaude, reiniciarSondaSystemd, rodar, TOOLS_ROTINA } from './execucao.mjs';
-import { criarFluxo, fraseDoLimite, usoDoTranscript } from './fluxo.mjs';
+import { criarFluxo, fraseDoLimite, rotuloDoClaude, usoDoTranscript } from './fluxo.mjs';
 import { ambienteRestrito } from './ambiente.mjs';
 import { configuracaoRestrita } from './permissoes.mjs';
 import { MAX_TEXTO } from '../agente/passos.mjs';
@@ -1093,4 +1093,13 @@ test('trace: subagente não conta como chamada nem ferramenta; usage zerado não
   const g = criarFluxo();
   assert.deepEqual(g.linha(JSON.stringify({ type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'ok' }] } })), []);
   assert.deepEqual(g.linha(JSON.stringify({ type: 'result', result: 'ok' })), []);
+});
+
+test('rotuloDoClaude: as ferramentas que o Desenvolvedor usa no dia a dia têm frase de gente, não "Trabalhando"', () => {
+  const casos = { Skill: 'Seguindo um procedimento', BashOutput: 'Lendo a saída de um comando', TaskOutput: 'Lendo a saída de um comando', Monitor: 'Acompanhando um comando',
+    KillShell: 'Parando um comando', TaskStop: 'Parando um comando', TaskCreate: 'Organizando as tarefas', TaskUpdate: 'Organizando as tarefas', TaskList: 'Organizando as tarefas',
+    ExitPlanMode: 'Montando o plano', EnterPlanMode: 'Montando o plano', AskUserQuestion: 'Perguntando a você', ListMcpResourcesTool: 'Procurando a ferramenta', ReadMcpResourceTool: 'Lendo arquivos' };
+  for (const [nome, frase] of Object.entries(casos)) assert.equal(rotuloDoClaude(nome), frase, nome);
+  assert.equal(rotuloDoClaude('Bash'), 'Rodando um comando');
+  assert.equal(rotuloDoClaude('AlgoNovo'), 'Trabalhando', 'o que não se conhece continua genérico, com o nome no detalhe');
 });

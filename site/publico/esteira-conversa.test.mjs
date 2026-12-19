@@ -67,12 +67,12 @@ const PRINTS12 = Array.from({ length: 12 }, (_, i) => `p${i + 1}.png`);
 
 test('qaHtml: a linha diz quantos passaram, no singular e no plural, com o sinal à parte', () => {
   const todos = qaHtml({ criterios: CRIT(16), prints: [], numero: 7 });
-  assert.match(texto(todos), /QA: 16 de 16 passaram/);
+  assert.match(texto(todos), /Testes: 16 de 16 passaram/);
   assert.match(todos, /<details/);
   assert.doesNotMatch(todos, /<details[^>]*\sopen/);
-  assert.match(texto(qaHtml({ criterios: CRIT(16, [4, 9]), prints: [], numero: 7 })), /✗ QA: 2 de 16 falharam/);
-  assert.match(texto(qaHtml({ criterios: CRIT(16, [4]), prints: [], numero: 7 })), /QA: 1 de 16 falhou/);
-  assert.match(texto(qaHtml({ criterios: CRIT(1), prints: [], numero: 7 })), /QA: 1 de 1 passou/);
+  assert.match(texto(qaHtml({ criterios: CRIT(16, [4, 9]), prints: [], numero: 7 })), /✗ Testes: 2 de 16 falharam/);
+  assert.match(texto(qaHtml({ criterios: CRIT(16, [4]), prints: [], numero: 7 })), /Testes: 1 de 16 falhou/);
+  assert.match(texto(qaHtml({ criterios: CRIT(1), prints: [], numero: 7 })), /Testes: 1 de 1 passou/);
   assert.match(texto(todos), /✓/);
 });
 
@@ -114,11 +114,11 @@ test('qaHtml: texto do arquivo entra escapado; sem critério e sem print não h�
 
 test('achadosHtml: nada grave, problemas para corrigir e nada a corrigir, no singular e no plural', () => {
   const leve = (id) => ({ id, bloqueante: false, local: 'a.js', texto: 'leve' }), grave = (id) => ({ id, bloqueante: true, local: 'b.js', texto: '<b>grave</b>' });
-  assert.match(texto(achadosHtml([leve('R1'), leve('R2'), leve('R3'), leve('R4'), leve('R5')])), /✓ Review: nada grave, 5 observações/);
-  assert.match(texto(achadosHtml([leve('R1')])), /Review: nada grave, 1 observação(?!s)/);
-  assert.match(texto(achadosHtml([grave('R1'), grave('R2'), leve('R3')])), /✗ Review: 2 problemas para corrigir/);
-  assert.match(texto(achadosHtml([grave('R1')])), /Review: 1 problema para corrigir/);
-  assert.match(texto(achadosHtml([], { existe: true })), /Review: nada a corrigir/);
+  assert.match(texto(achadosHtml([leve('R1'), leve('R2'), leve('R3'), leve('R4'), leve('R5')])), /✓ Conferência: nada grave, 5 observações/);
+  assert.match(texto(achadosHtml([leve('R1')])), /Conferência: nada grave, 1 observação(?!s)/);
+  assert.match(texto(achadosHtml([grave('R1'), grave('R2'), leve('R3')])), /✗ Conferência: 2 problemas para corrigir/);
+  assert.match(texto(achadosHtml([grave('R1')])), /Conferência: 1 problema para corrigir/);
+  assert.match(texto(achadosHtml([], { existe: true })), /Conferência: nada a corrigir/);
   assert.equal(achadosHtml([]), '');
 });
 
@@ -209,7 +209,7 @@ test('bolinhaDoCard: vermelha trabalhando, amarela com você (pergunta aberta in
 test('linkDoAndamento: caminho do painel e https do GitHub passam, em texto ou objeto; o resto some', () => {
   assert.deepEqual(linkDoAndamento('/card/7/prints'), { texto: 'Abrir', href: '/card/7/prints' });
   assert.deepEqual(linkDoAndamento({ texto: 'Ver a PR', url: 'https://github.com/a/b/pull/3' }), { texto: 'Ver a PR', href: 'https://github.com/a/b/pull/3' });
-  assert.equal(linkDoAndamento('https://github.com/a/b/pull/3').texto, 'Ver a PR');
+  assert.equal(linkDoAndamento('https://github.com/a/b/pull/3').texto, 'Ver as mudanças');
   for (const ruim of ['//evil.com/x', '/\\evil.com', 'http://github.com/a', 'https://evil.com/a', 'https://github.com.evil.com/a', 'javascript:alert(1)', '/a b', '', null, undefined, 3, {}, { url: 'https://x.com' }]) assert.equal(linkDoAndamento(ruim), null, String(ruim));
 });
 
@@ -285,8 +285,9 @@ test('qaHtml: critério pendente mostra "conferir no ar"', () => {
 });
 
 test('linhaDeBarreira: diz o que o QA e o Review barraram; etapa que nunca fechou fica fora', () => {
-  assert.equal(linhaDeBarreira({ qa: false, review: false }), 'QA: nada barrado · Review: nada barrado');
-  assert.equal(linhaDeBarreira({ qa: true, review: null }), 'QA: barrou');
+  assert.equal(linhaDeBarreira({ qa: false, review: false }), 'Testes: passaram de primeira · Conferência: sem pedido de ajuste');
+  assert.equal(linhaDeBarreira({ qa: true, review: null }), 'Testes: pediram ajuste');
+  assert.equal(linhaDeBarreira({ qa: false, review: true }), 'Testes: passaram de primeira · Conferência: pediu ajuste');
   assert.equal(linhaDeBarreira({ qa: null, review: null }), '');
   assert.equal(linhaDeBarreira(undefined), '');
 });

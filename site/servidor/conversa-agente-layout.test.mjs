@@ -1294,7 +1294,7 @@ test('esteira: a faixa mostra QA e Review, o bloco QA tem ✓ e ✗ e o texto do
   assert.deepEqual(etapasNaFaixa.slice(etapasNaFaixa.indexOf('Testar'), etapasNaFaixa.indexOf('Testar') + 2), ['Testar', 'Conferir']);
   assert.equal(await r.p.locator('#faixa-esteira .ps-trilho [aria-current="step"]').innerText(), 'Testar');
   const qa = await r.p.locator('.es-qa').innerText();
-  assert.match(qa, /✗\s+QA: 1 de 2 falhou/); // com falha, o bloco abre sozinho e mostra só o que falhou
+  assert.match(qa, /✗\s+Testes: 1 de 2 falhou/); // com falha, o bloco abre sozinho e mostra só o que falhou
   assert.equal(await r.p.locator('.es-qa img').count(), 0);
   assert.equal(await r.p.locator('.es-qa a.es-link-prints').getAttribute('href'), '/card/7/prints');
   assert.equal(await r.p.evaluate(() => window.__xss), undefined);
@@ -1777,7 +1777,7 @@ test('esteira: repintar o card não muda a rolagem de quem está lendo no meio',
 // ---- QA e Review recolhidos numa linha (13 dez) ----
 const CRITS = (n, falham = []) => Array.from({ length: n }, (_, i) => ({ numero: i + 1, passou: !falham.includes(i + 1), titulo: `O botão ${i + 1} responde ao toque`, evidencia: 'Abri a 390px e toquei no botão.', prints: [`c${i + 1}.png`] }));
 const DOZE_PRINTS = Array.from({ length: 12 }, (_, i) => `c${i + 1}.png`);
-const RODADA = (qa, rodadaQa = 1) => ({ qa: new Date(AGORA - 3_000_000 + rodadaQa * 1000).toISOString(), review: new Date(AGORA - 2_900_000).toISOString(), rodadaQa, rodadaReview: 1, ...qa });
+const RODADA = (qa, rodadaQa = 1) => ({ qa: new Date(AGORA - 3_000_000 + rodadaQa * 1000).toISOString(), review: new Date(AGORA - 2_900_000).toISOString(), rodadaQa, rodadaConferência: 1, ...qa });
 const comQa = (criterios, rodadaQa = 1, extra = {}) => PRONTO(RODADA({}, rodadaQa), { criterios, prints: DOZE_PRINTS, ...extra });
 const QA_ABERTO = (p) => p.locator('.es-qa details').evaluate((d) => d.open);
 const tique = (estado, card) => { estado.card = card; estado.card.card.atualizado = new Date().toISOString(); };
@@ -1789,7 +1789,7 @@ test('esteira: QA com 12 prints ocupa uma linha, com o link dos prints ao lado',
   const caixa = await r.p.locator('.es-qa').boundingBox();
   assert.ok(caixa.height <= 56, `altura ${caixa.height}`);
   assert.equal(await QA_ABERTO(r.p), false);
-  assert.match(await r.p.locator('.es-qa summary').innerText(), /QA: 16 de 16 passaram/);
+  assert.match(await r.p.locator('.es-qa summary').innerText(), /Testes: 16 de 16 passaram/);
   assert.equal(await r.p.locator('.es-qa img').count(), 0);
   const resumo = await r.p.locator('.es-qa summary').boundingBox(), link = r.p.locator('.es-qa a.es-link-prints');
   assert.ok(resumo.height >= 44);
@@ -1834,7 +1834,7 @@ test('esteira: o que a pessoa fechou fica fechado; a rodada nova com falha abre 
   tique(estado, comQa(CRITS(16, [2]), 2, { avisos: [{ texto: 'rodada dois', em: new Date().toISOString() }] }));
   await r.p.locator('.es-avisos li', { hasText: 'rodada dois' }).waitFor({ timeout: 8000 });
   assert.equal(await QA_ABERTO(r.p), true, 'rodada 2 com falha abre sozinha');
-  assert.match(await r.p.locator('.es-qa summary').innerText(), /QA: 1 de 16 falhou/);
+  assert.match(await r.p.locator('.es-qa summary').innerText(), /Testes: 1 de 16 falhou/);
 });
 
 test('esteira: sem rolagem lateral em 390px, com QA e Review abertos e fechados, e o texto de HTML não vira elemento', sem, async (t) => {
@@ -2619,9 +2619,18 @@ test('gaveta em 390: cobre a tela, com voltar e fechar; a Revy tem memória com 
     await p.route('**/api/perfil/memoria', (x) => x.fulfill({ contentType: 'application/json', body: JSON.stringify({ quem: [], lembro: [], areas: [], agentes: [{ id: 'revy', nome: 'Revy', itens: [{ id: 'g:1', texto: 'Prefere respostas curtas.', data: '2026-12-18' }] }] }) }));
     await p.route('**/api/perfil/memoria/esquecer', (x) => x.fulfill({ contentType: 'application/json', body: '{"commit":"ok"}' }));
   } });
+  // No topo do celular o A− / A+ sai (o nome do agente cabe inteiro) e mora na gaveta, que muda o texto igual.
+  assert.equal(await r.p.locator('#tamanho').isVisible(), false);
+  const nome = await r.p.locator('#nome-agente').evaluate((e) => e.scrollWidth <= e.clientWidth);
+  assert.equal(nome, true, 'o nome do agente não corta');
   await r.p.locator('#ajustes').click();
   const caixa = await r.p.locator('#gaveta').boundingBox();
   assert.deepEqual([Math.round(caixa.x), Math.round(caixa.width)], [0, 390]);
+  const fs = () => r.p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--fs'));
+  const antes = await fs();
+  await r.p.locator('#gaveta .gv-tamanho [data-tamanho="1"]').click();
+  assert.notEqual(await fs(), antes);
+  await r.p.locator('#gaveta .gv-tamanho [data-tamanho="0"]').click();
   assert.equal(await r.p.getByRole('button', { name: 'Voltar para a conversa' }).isVisible(), true);
   await r.p.locator('#gv-linhas .gv-linha', { hasText: 'Memória' }).click();
   await r.p.getByRole('button', { name: 'Apagar: Prefere respostas curtas.' }).click();

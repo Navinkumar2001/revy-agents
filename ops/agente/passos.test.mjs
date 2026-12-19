@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_ARQUIVO, MAX_TEXTO, arquivoDoNavegador, criarMedidor, eventoDeTool, usoDe, anoteiDaSaida, lerPassos, lerTurnoAtual, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
+import { MAX_ARQUIVO, MAX_TEXTO, arquivoDoNavegador, criarMedidor, eventoDeTool, usoDe, anoteiDaSaida, lerPassos, lerTurnoAtual, lerTurnos, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
 
 test("rótulos: tools conhecidas em português comum, desconhecida vira Trabalhando", () => {
   assert.equal(rotuloDaTool("brain__listar"), "Lendo as anotações");
@@ -331,4 +331,20 @@ test("criarMedidor: cada volta do modelo com tempo e tokens; o resumo soma, cont
   // Sem usage em nenhuma volta, o resumo vai sem tokens (não zero).
   const s = criarMedidor(() => 0); s.modeloInicio(); s.modeloFim({});
   assert.deepEqual(s.resumo(), { tipo: "resumo", ms: 0, chamadas: 1, ferramentas: 0, erros: 0 });
+});
+
+test("lerTurnos: os turnos acabados da conversa, cada um com os eventos do inicio ao fim, do mais velho ao mais novo", (t) => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-turnos-")); t.after(() => rmSync(estado, { recursive: true, force: true }));
+  assert.deepEqual(lerTurnos(estado, "s1"), []);
+  registrarPasso(estado, "s1", { tipo: "inicio" }, { agora: 10 });
+  registrarPasso(estado, "s1", { tipo: "etapa", etapa: "dev" }, { agora: 11 });
+  registrarPasso(estado, "s1", { tipo: "passo", fase: "fim", id: "a", rotulo: "x", ms: 5 }, { agora: 15 });
+  registrarPasso(estado, "s1", { tipo: "fim" }, { agora: 20 });
+  registrarPasso(estado, "s1", { tipo: "inicio" }, { agora: 30 });
+  registrarPasso(estado, "s1", { tipo: "fim" }, { agora: 40 });
+  registrarPasso(estado, "s1", { tipo: "inicio" }, { agora: 50 }); // o que ainda roda não entra
+  const r = lerTurnos(estado, "s1");
+  assert.deepEqual(r.map((x) => [x.desde, x.fim, x.eventos.map((e) => e.tipo)]), [[10, 20, ["inicio", "etapa", "passo", "fim"]], [30, 40, ["inicio", "fim"]]]);
+  assert.equal(lerTurnos(estado, "s1", { limite: 1 }).length, 1, "só os últimos");
+  assert.equal(lerTurnos(estado, "s1", { limite: 1 })[0].desde, 30);
 });

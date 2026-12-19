@@ -79,7 +79,9 @@ test('conversa: sem moldura nem malha, encostada na barra e nas bordas; o A− /
     assert.deepEqual([area.x, area.y, area.x + area.width, area.y + area.height].map(Math.round), [Math.round(barra), 0, largura, altura], `${largura}: a conversa encosta na barra e nas bordas`);
     const estilo = await p.evaluate(() => ({ malha: getComputedStyle(document.body).backgroundImage, borda: getComputedStyle(document.getElementById('workspace')).borderTopWidth }));
     assert.deepEqual(estilo, { malha: 'none', borda: '0px' }, `${largura}: sem malha nem moldura`);
-    const tam = await p.locator('#tamanho').boundingBox(), sino = await p.locator('#notif-botao').boundingBox();
+    // No celular o A− / A+ mora na gaveta de ajustes (o nome do agente precisa do lugar); o botão da gaveta é que fica no topo.
+    const tam = await p.locator(largura <= 520 ? '#ajustes' : '#tamanho').boundingBox(), sino = await p.locator('#notif-botao').boundingBox();
+    if (largura <= 520) assert.equal(await p.locator('#tamanho').isVisible(), false);
     const cruza = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
     assert.ok(!cruza(tam, sino), `${largura}: o A− / A+ fica sob o sino`);
     if (largura <= 760) assert.ok(!cruza(tam, await p.locator('#sb-abrir').boundingBox()), 'o A− / A+ fica sob o botão da gaveta');

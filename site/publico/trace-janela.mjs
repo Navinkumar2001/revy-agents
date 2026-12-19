@@ -65,8 +65,8 @@ function legendaHtml(t) {
   return `<footer class="tr-pe"><span class="tr-legenda">${item('modelo', 'Modelo')}${item('ferramenta', 'Ferramenta')}${item('espera', 'Espera')}${item('falhou', 'Falhou')}</span>${nota ? `<span class="tr-nota">${nota}</span>` : ''}</footer>`;
 }
 
-export function traceHtml(t, { agente = 'Agente' } = {}) {
-  return `<div class="tr-caixa"><header class="tr-topo"><h2 id="tr-titulo">Trace</h2>`
+export function traceHtml(t, { agente = 'Agente', titulo = 'Trace' } = {}) {
+  return `<div class="tr-caixa"><header class="tr-topo"><h2 id="tr-titulo">${escapar(titulo)}</h2>`
     + `<label class="tr-busca">${ICONES.busca}<input type="search" placeholder="Buscar nos passos" aria-label="Buscar nos passos" autocomplete="off" spellcheck="false"><kbd>Ctrl F</kbd></label>`
     + `<button type="button" class="tr-fechar" aria-label="Fechar o Trace">${ICONES.fechar}</button></header>`
     + numerosHtml(t)
@@ -77,12 +77,13 @@ export function traceHtml(t, { agente = 'Agente' } = {}) {
     + legendaHtml(t) + '</div>';
 }
 
-// Abre a janela. `volta`: o botão que abriu (recebe o foco quando fecha).
-export function abrirTrace(t, { agente, volta } = {}) {
+// Abre a janela. `volta`: o botão que abriu (recebe o foco quando fecha). `titulo`: "Trace", "Trace · ao vivo", "Trace · Fazer".
+// A janela devolvida tem `atualizar(t)`: o turno ao vivo troca os números e as linhas sem fechar nem perder a busca.
+export function abrirTrace(t, { agente, volta, titulo } = {}) {
   const d = document.createElement('dialog');
   d.className = 'tr';
   d.setAttribute('aria-labelledby', 'tr-titulo');
-  d.innerHTML = traceHtml(t, { agente });
+  d.innerHTML = traceHtml(t, { agente, titulo });
   posicionar(d);
   document.body.append(d);
   const busca = d.querySelector('.tr-busca input'), filhos = d.querySelector('.tr-filhos'), vazio = d.querySelector('.tr-vazio'), abre = d.querySelector('.tr-abre');
@@ -104,8 +105,22 @@ export function abrirTrace(t, { agente, volta } = {}) {
     const ids = new Set(filtrar(t.linhas, busca.value).map((l) => l.id));
     for (const li of filhos.children) li.hidden = !ids.has(li.dataset.id);
     vazio.hidden = ids.size > 0;
-    if (busca.value && abre.getAttribute('aria-expanded') !== 'true') abre.click();
+    const a = d.querySelector('.tr-abre'); // a linha do agente é refeita no atualizar()
+    if (busca.value && a.getAttribute('aria-expanded') !== 'true') a.click();
   });
+  d.atualizar = (novo) => {
+    if (!novo || !d.open) return;
+    t = novo;
+    d.querySelector('.tr-numeros').outerHTML = numerosHtml(t);
+    d.querySelector('.tr-cab .tr-regua').innerHTML = reguaHtml(t);
+    const mae = d.querySelector('.tr-mae'), expandido = mae.querySelector('.tr-abre').getAttribute('aria-expanded');
+    mae.outerHTML = maeHtml(t, agente ?? 'Agente');
+    const nova = d.querySelector('.tr-mae .tr-abre'); nova.setAttribute('aria-expanded', expandido);
+    nova.addEventListener('click', () => { const ab = nova.getAttribute('aria-expanded') !== 'true'; nova.setAttribute('aria-expanded', String(ab)); filhos.hidden = !ab; });
+    filhos.innerHTML = t.linhas.map((l) => linhaHtml(l, t)).join('');
+    posicionar(d);
+    if (busca.value) busca.dispatchEvent(new Event('input'));
+  };
   d.showModal();
   // Foco no fechar, não na busca: no celular o teclado não sobe sozinho.
   d.querySelector('.tr-fechar').focus({ preventScroll: true });
