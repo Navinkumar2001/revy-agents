@@ -1777,7 +1777,7 @@ test('esteira: repintar o card não muda a rolagem de quem está lendo no meio',
 // ---- QA e Review recolhidos numa linha (13 dez) ----
 const CRITS = (n, falham = []) => Array.from({ length: n }, (_, i) => ({ numero: i + 1, passou: !falham.includes(i + 1), titulo: `O botão ${i + 1} responde ao toque`, evidencia: 'Abri a 390px e toquei no botão.', prints: [`c${i + 1}.png`] }));
 const DOZE_PRINTS = Array.from({ length: 12 }, (_, i) => `c${i + 1}.png`);
-const RODADA = (qa, rodadaQa = 1) => ({ qa: new Date(AGORA - 3_000_000 + rodadaQa * 1000).toISOString(), review: new Date(AGORA - 2_900_000).toISOString(), rodadaQa, rodadaConferência: 1, ...qa });
+const RODADA = (qa, rodadaQa = 1) => ({ qa: new Date(AGORA - 3_000_000 + rodadaQa * 1000).toISOString(), review: new Date(AGORA - 2_900_000).toISOString(), rodadaQa, rodadaReview: 1, ...qa });
 const comQa = (criterios, rodadaQa = 1, extra = {}) => PRONTO(RODADA({}, rodadaQa), { criterios, prints: DOZE_PRINTS, ...extra });
 const QA_ABERTO = (p) => p.locator('.es-qa details').evaluate((d) => d.open);
 const tique = (estado, card) => { estado.card = card; estado.card.card.atualizado = new Date().toISOString(); };
