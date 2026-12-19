@@ -189,6 +189,7 @@ Padrão de qualquer agente que trabalha por etapas (hoje o Desenvolvedor; prospe
 - **Aberto:** tocar no trilho abre a lista vertical embaixo, um passo por linha, com o tempo (`ms`: "38 min"; sem `ms` em nenhum passo a coluna não existe), o link de cada passo que deixou arquivo ("Ver as decisões", "Ver o plano"), a situação ao lado do passo atual e, no pé, "Em <lugar>" e as ações de quem usa (Cancelar card, com confirmação em dois toques). Esc fecha e devolve o foco ao trilho. Nível e lista abertos são exclusivos.
 - **Estados:** feita (verde, com o ✓ desenhado), agora (anel e ponto escuros), falta (apagada). A situação pinta só o passo atual: `trabalhando` (o ponto respira), `voce` (amarelo, esperando o dono aprovar, responder ou revisar), `travou` (vermelho), `pronto` (todos verdes, "Pronto" no fim). Situação nula (cancelado, na fila) não respira. A cor nunca vai sozinha: o rótulo está no nome do botão, ao lado do trilho em telas largas e na lista aberta.
 - **Repintura:** a tela relê o card a cada 3s e a peça só troca o trecho que mudou, então a lista aberta, o foco, a respiração do ponto e a altura da faixa fechada continuam como estão. Movimento reduzido para a respiração e o deslize da lista.
+- **Foco:** o clique de mouse não leva o foco ao trilho (senão qualquer tecla depois acende o anel de teclado em volta da fileira). Pelo Tab, o trilho ganha um anel só: gelo, 2px, por fora, sem o `--ring` global por cima (os dois juntos faziam uma borda dupla).
 
 ### Trace e Memória na resposta
 

@@ -56,6 +56,17 @@ function card8(n, { entregas = true } = {}) {
   };
 }
 
+// O card 9 da VPS: rápida, sem Plano (produto, design, aprovação e QA pulados), então uma entrega só, a do pedido inteiro.
+function card9({ feita = false } = {}) {
+  const etapas = { grill: 'feita', produto: 'pulada', design: 'pulada', aprovacao: 'pulada', dev: feita ? 'feita' : 'agora', qa: 'pulada', review: feita ? 'agora' : 'falta', pr: 'falta' };
+  return {
+    card: { numero: 9, titulo: 'O pensamento do DeepSeek não aparece ao vivo', repo: 'gacherubini/revy', estado: 'fazendo', etapa: feita ? 'review' : 'dev', conversa: ID, atualizado: '2026-12-19T03:40:00Z', pr: null, motivo: null, esperandoVoce: false },
+    etapas: Object.entries(etapas).map(([etapa, estado]) => ({ etapa, estado })),
+    arquivos: { decisoes: '- decidido', spec: '# Pensamento do DeepSeek ao vivo em "Ver passos"' }, perguntaAberta: null, podeMandarNaMain: false, nivel: 'rapida',
+    entregas: { total: 1, feitas: feita ? 1 : 0, itens: [{ numero: 1, titulo: 'Pensamento do DeepSeek ao vivo em "Ver passos"', criterios: [1, 2, 3, 4], estado: feita ? 'feita' : 'fazendo', commit: feita ? '5d1e9a2' : null }] },
+  };
+}
+
 let navegador;
 test.after(async () => { await navegador?.close(); });
 async function abrir(t, dados, { largura = 1440, altura = 900, tema = 'light' } = {}) {
@@ -89,6 +100,30 @@ test('prints: claro e escuro em 1920, 1440 e 390, com 2 de 5 entregas', { ...sem
     await foto(p, `${SO_FOTOS ? 'antes' : 'depois'}-${largura}-${tema === 'light' ? 'claro' : 'escuro'}.png`);
   }
 });
+
+test('prints: card rápida (1 entrega) e o foco do trilho pelo Tab, claro e escuro em 1440 e 390', { ...sem, timeout: 180_000, skip: !CHROME || !FOTOS || SO_FOTOS }, async (t) => {
+  for (const tema of ['light', 'dark']) for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const nome = `${largura}-${tema === 'light' ? 'claro' : 'escuro'}`;
+    const { p } = await abrir(t, card9(), { largura, altura, tema });
+    await p.locator('#entregas-card').waitFor({ state: 'visible' });
+    await foto(p, `rapida-${nome}.png`);
+    await p.locator('#faixa-esteira .ps-abre').click(); await p.locator('#faixa-esteira .ps-abre').click(); await p.keyboard.press('Shift');
+    await foto(p, `clique-${nome}.png`);
+    await focarComTab(p, '#faixa-esteira .ps-abre');
+    await foto(p, `tab-${nome}.png`);
+  }
+});
+
+// Tab até o seletor ganhar o foco (o caminho de quem usa o teclado); falha se não chegar.
+async function focarComTab(p, sel) {
+  await p.locator('#pedido').focus(); await p.locator('#pedido').blur();
+  for (let i = 0; i < 80; i++) {
+    if (await p.locator(sel).evaluate((n) => n === document.activeElement)) return;
+    await p.keyboard.press('Tab');
+  }
+  assert.fail(`o Tab não chegou em ${sel}`);
+}
+const anelDe = (p, sel) => p.locator(sel).evaluate((n) => { const cs = getComputedStyle(n); return { foco: n === document.activeElement, visivel: n.matches(':focus-visible'), outline: cs.outlineStyle === 'none' ? 'none' : `${cs.outlineWidth} ${cs.outlineStyle}`, offset: cs.outlineOffset, sombra: cs.boxShadow }; });
 
 const soDepois = { ...sem, skip: !CHROME || SO_FOTOS };
 
@@ -167,4 +202,44 @@ test('celular: o painel começa recolhido, o trilho mostra só a etapa atual e o
   await p.locator('#entregas-card .en-abre').click();
   assert.equal(await p.locator('#entregas-card .en-lista').isVisible(), true);
   assert.deepEqual(erros, []);
+});
+
+test('card rápida, sem Plano: o painel mostra 0 de 1 com o Fazer andando e 1 de 1, com o commit, depois da checagem', soDepois, async (t) => {
+  for (const feita of [false, true]) {
+    const { p, erros } = await abrir(t, card9({ feita }));
+    const painel = p.locator('#entregas-card');
+    await painel.waitFor({ state: 'visible' });
+    assert.equal(await painel.locator('.en-conta').innerText(), feita ? '1 de 1' : '0 de 1');
+    assert.deepEqual(await painel.locator('.en-item .en-chip').allInnerTexts(), [feita ? 'Feita' : 'Fazendo']);
+    assert.equal(await painel.locator('.en-item').first().innerText().then((x) => x.includes('Pensamento do DeepSeek ao vivo em "Ver passos"')), true);
+    assert.equal(await painel.locator('.en-item a.en-commit').count(), feita ? 1 : 0);
+    assert.match(await p.locator('#faixa-sub').innerText(), feita ? /^1 de 1 entregas feitas · Etapa \d+ de \d+$/ : /^Fazendo a entrega 1 de 1 · Etapa \d+ de \d+$/);
+    assert.deepEqual(erros, []);
+  }
+});
+
+test('trilho: o clique não deixa contorno na fileira, nem com uma tecla depois, e a pílula não some com o mouse; o Tab mostra o anel do painel, um só', soDepois, async (t) => {
+  for (const tema of ['light', 'dark']) {
+    const { p, erros } = await abrir(t, card8(2), { tema });
+    const abre = '#faixa-esteira .ps-abre';
+    await p.locator(abre).click();
+    assert.equal(await p.locator(abre).getAttribute('aria-expanded'), 'true', 'o clique abre a lista');
+    await p.keyboard.press('Shift'); // o atalho do print: antes, a tecla acendia o anel no botão focado pelo clique
+    const clicado = await anelDe(p, abre);
+    assert.equal(clicado.visivel, false, `${tema}: sem anel depois do clique`);
+    const pilula = p.locator('#faixa-esteira .ps-passo.agora');
+    const [cor, fundo] = await pilula.evaluate((n) => [getComputedStyle(n).color, getComputedStyle(n).backgroundColor]);
+    assert.notEqual(cor, fundo, `${tema}: com o mouse em cima, o nome da etapa atual não some na pílula`);
+    await p.locator(abre).click();
+    assert.equal(await p.locator(abre).getAttribute('aria-expanded'), 'false', 'o segundo clique fecha');
+    await focarComTab(p, abre);
+    const tab = await anelDe(p, abre);
+    assert.deepEqual([tab.visivel, tab.outline, tab.offset, tab.sombra], [true, '2px solid', '2px', 'none'], `${tema}: o anel do teclado, sem o --ring por cima`);
+    await p.keyboard.press('Enter');
+    assert.equal(await p.locator(abre).getAttribute('aria-expanded'), 'true', 'Enter abre');
+    await p.keyboard.press('Escape');
+    assert.equal(await p.locator(abre).getAttribute('aria-expanded'), 'false', 'Esc fecha');
+    assert.equal((await anelDe(p, abre)).foco, true, 'e o foco fica no trilho');
+    assert.deepEqual(erros, []);
+  }
 });

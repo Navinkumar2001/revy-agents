@@ -8,7 +8,10 @@
 .ps-linha{display:flex;align-items:center;gap:0 4px;padding:0 4px 0 2px}
 .ps-abre{flex:1 1 0;min-width:min-content;display:flex;align-items:center;min-height:52px;margin:0;padding:0 8px;border:0;border-radius:10px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .ps-abre:hover{background:color-mix(in srgb,var(--hover) 55%,transparent)}
-.ps button:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px;border-radius:10px}
+/* Um anel só: o --ring global (revy-tokens.css) somado ao contorno virava a borda branca dupla. O trilho leva o do painel
+   (gelo, 2px, por fora); os botões de dentro da lista ficam por dentro, que a lista corta o que passa da borda. */
+.ps button:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px;border-radius:10px;box-shadow:none}
+.ps .ps-abre:focus-visible{outline-offset:2px}
 /* a bola de cada passo */
 .ps-bola{flex:none;display:grid;place-items:center;width:18px;height:18px;border:1.5px solid var(--line-forte);border-radius:50%;transition:background .25s,border-color .25s}
 .ps-ok{width:10px;height:10px;stroke-width:3}
