@@ -24,7 +24,7 @@ import { criarNoAr } from "./no-ar.mjs";
 import { arquivosQueFalharam, rodarNaBase, falhaSoDaBase, testesQueFalharam } from "./base.mjs";
 import { checagemDoBrain, rodarChecagem } from "./checagem.mjs";
 import { comandosDoCard, detectarComandos } from "./comandos.mjs";
-import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
+import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, areaDoLote, blocoDeMensagens, desdeDaChecagem, lerCriterios, linhaDoEstado, loteAtual, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa,
   pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, tituloDaPr, ultimoRetorno, voltaDoReview,
@@ -84,6 +84,9 @@ const FECHANDO = "A etapa anterior deste card ainda está fechando. Tente de nov
 const CONFLITO_NA_MAIN = "A main mudou no mesmo lugar que este card e deu conflito. Vou arrumar e testar de novo. Quando ficar pronto, toque em Mandar na main outra vez.";
 const SEM_MAIN = "Este repo não aceita envio direto na main.";
 const NIVEL_FECHADO = "A mudança já está pronta. O nível não muda mais.";
+// Card fechado (feito, no ar esperando a conferência, cancelado): o esforço não muda mais. Nos outros estados ele muda.
+export const ESTADOS_COM_ESFORCO = Object.freeze(["grill", "spec-para-aprovar", "na-fila", "fazendo", "travou", "pr-pronta"]);
+const ESFORCO_FECHADO = "Este card já terminou. O esforço não muda mais.";
 const NIVEL_SENSIVEL = (assunto) => `Este card mexe em ${assunto}. Ele precisa da conferência completa.`;
 const NIVEL_SEM_LISTA = "Não consegui ver tudo o que este card mudou. Ele precisa pelo menos da conferência normal.";
 const MAX_SENSIVEIS = 20;
@@ -780,6 +783,10 @@ export function criarEsteira({
     const entrada = { numero, etapa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, ...ouvidos() };
     vivas.set(numero, entrada);
     try {
+      // O esforço vem do banco agora: o dono pode ter trocado no meio do card (trocarEsforco) e o `card` que chegou aqui ser de
+      // antes. A etapa que abre usa o novo; a que já roda segue com o dela.
+      const lido = await lerCard(banco, numero);
+      if (lido?.esforco && lido.esforco !== card.esforco) card = { ...card, esforco: lido.esforco };
       for (const n of faltam) await anotar(numero, "aviso", { texto: `Falta a skill ${n} na VPS; a etapa ${etapa} roda sem ela.` });
       // As mensagens do dono sem resposta (as antigas, sem id, só desde o começo da etapa anterior); no Dev, o que voltou
       // (checagem, QA, Review ou decisão do dono). A mensagem que já vai dentro da volta não entra de novo na lista.
@@ -2004,6 +2011,25 @@ export function criarEsteira({
     return esta;
   }
 
+  // O dono do card troca o esforço; o modelo fica (trocar o modelo mexe com sessão e conta). A etapa que está rodando termina
+  // como começou: o `iniciar` relê o esforço do card, e a próxima etapa ou rodada já usa o novo. `pessoa`: quem pede; card de
+  // outra pessoa responde como card sumido.
+  async function trocarEsforco({ numero, esforco, pessoa } = {}) {
+    const n = numeroDoCard(numero);
+    for (let i = 0; i < 5; i++) {
+      const card = await lerCard(banco, n);
+      if (!card || (pessoa !== undefined && card.pessoa !== pessoa)) throw erro(404, "Card não encontrado.");
+      if (!ESTADOS_COM_ESFORCO.includes(card.estado)) throw erro(409, card.estado === "cancelado" ? CARD_CANCELADO : ESFORCO_FECHADO);
+      if (typeof esforco !== "string" || !esforcosDoCard(card.modelo).includes(esforco)) throw erro(400, "Esforço indisponível para esse modelo.");
+      if (card.esforco === esforco) return card;
+      const c = await mudar(banco, n, { esforco }, { de: ESTADOS_COM_ESFORCO });
+      if (!c) continue; // fechou depois da leitura: confere de novo
+      await anotar(n, "andamento", { texto: `Esforço trocado para ${nomeDoEsforco(esforco)}; vale a partir da próxima etapa.`, de: card.esforco ?? null, para: esforco });
+      return c;
+    }
+    throw erro(409, MUDOU);
+  }
+
   async function gravarNivel(numero, nivel) {
     for (let i = 0; i < 5; i++) {
       const card = await lerCard(banco, numero);
@@ -2211,6 +2237,6 @@ export function criarEsteira({
 
   return {
     criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
-    mandarNaMain, conferido, trocarNivel, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, perguntaAberta,
+    mandarNaMain, conferido, trocarNivel, trocarEsforco, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, perguntaAberta,
   };
 }

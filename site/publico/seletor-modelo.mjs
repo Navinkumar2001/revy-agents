@@ -50,11 +50,12 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
   botao.addEventListener('click', () => (aberto() ? fechar() : abrir()));
   menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fechar(true); } });
   document.addEventListener('click', (e) => { if (aberto() && !caixa.contains(e.target)) fechar(); });
-  // Pinta botão e menu a partir dos selects. `visivel` false esconde tudo; `fixo` mostra sem deixar trocar.
+  // Pinta botão e menu a partir dos selects. `visivel` false esconde tudo; `fixo` trava o modelo, que aparece como texto, e
+  // `esforcoFixo` (igual a `fixo` se não vier) trava o esforço. No card aberto do Desenvolvedor só o modelo fica travado.
   let ultimo = {};
   function pintar(opcoes = ultimo) {
     ultimo = opcoes;
-    const { visivel = true, fixo = false, notaTexto = '', descreve } = opcoes;
+    const { visivel = true, fixo = false, esforcoFixo = fixo, notaTexto = '', descreve } = opcoes;
     if (descreve) descricao = descreve;
     for (const e of espelhos) e.raiz.hidden = !visivel || !selModelo.options.length;
     caixa.hidden = !visivel || !selModelo.options.length;
@@ -65,21 +66,35 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
     const temEsforco = Boolean(e) && !selEsforco.parentElement.hidden; // o rótulo do select é o que conversa.js esconde
     botao.querySelector('.cv-seletor-esforco').textContent = temEsforco ? maiuscula(e.text) : '';
     botao.querySelector('.cv-seletor-ponto').hidden = !temEsforco;
-    botao.classList.toggle('fixo', fixo);
-    const rotulo = `Modelo e esforço: ${m.text}${temEsforco ? `, ${e.text}` : ''}${fixo ? '. Fixo neste card' : ''}`;
-    botao.setAttribute('aria-label', rotulo); botao.title = fixo ? 'Fixo neste card' : 'Trocar o modelo e o esforço';
-    desenharOpcoes({ listaModelos, listaEsforcos, blocoEsforco }, fixo, temEsforco, () => fechar(true));
-    for (const e of espelhos) desenharOpcoes(e, fixo, temEsforco, () => {});
+    const tudoFixo = fixo && (esforcoFixo || !temEsforco);
+    botao.classList.toggle('fixo', tudoFixo);
+    const rotulo = `Modelo e esforço: ${m.text}${temEsforco ? `, ${e.text}` : ''}${tudoFixo ? '. Fixo neste card' : fixo ? '. Modelo fixo neste card' : ''}`;
+    botao.setAttribute('aria-label', rotulo); botao.title = tudoFixo ? 'Fixo neste card' : fixo ? 'Trocar o esforço' : 'Trocar o modelo e o esforço';
+    desenharOpcoes({ listaModelos, listaEsforcos, blocoEsforco }, fixo, esforcoFixo, temEsforco, () => fechar(true));
+    for (const e of espelhos) desenharOpcoes(e, fixo, esforcoFixo, temEsforco, () => {});
     nota.textContent = notaTexto; nota.hidden = !notaTexto;
+    // Na gaveta a nota só aparece no card (modelo travado): fora dele a escolha vale como sempre.
+    for (const e of espelhos) if (e.nota) { e.nota.textContent = fixo ? notaTexto : ''; e.nota.hidden = !fixo || !notaTexto; }
   }
-  function desenharOpcoes(alvo, fixo, temEsforco, depoisDoEsforco) {
+  function desenharOpcoes(alvo, fixo, esforcoFixo, temEsforco, depoisDoEsforco) {
     // Redesenhar troca os botões: quem estava com o foco num grupo volta para o marcado do mesmo grupo.
     const foco = alvo.listaModelos.contains(document.activeElement) ? alvo.listaModelos : alvo.listaEsforcos.contains(document.activeElement) ? alvo.listaEsforcos : null;
-    alvo.listaModelos.replaceChildren(...[...selModelo.options].map((o) => {
+    const linhaDoModelo = (o) => {
       const ic = document.createElement('span'); ic.className = 'cv-menu-ic'; ic.setAttribute('aria-hidden', 'true'); ic.innerHTML = iconeDoModelo(o.value, o.text);
       const texto = document.createElement('span'); texto.className = 'cv-menu-texto';
       const nome = document.createElement('b'); nome.textContent = o.text; texto.append(nome);
       const d = descricao(o.value); if (d) { const s = document.createElement('span'); s.textContent = d; texto.append(s); }
+      return [ic, texto];
+    };
+    // Modelo travado: só o do card, como texto (sem cara de botão nem de rádio).
+    alvo.listaModelos.setAttribute('role', fixo ? 'group' : 'radiogroup');
+    if (fixo) {
+      const o = selModelo.selectedOptions[0] ?? selModelo.options[0];
+      const linha = document.createElement('div'); linha.className = 'cv-menu-modelo-fixo'; linha.dataset.modeloFixo = o?.value ?? '';
+      if (o) linha.append(...linhaDoModelo(o));
+      alvo.listaModelos.replaceChildren(linha);
+    } else alvo.listaModelos.replaceChildren(...[...selModelo.options].map((o) => {
+      const [ic, texto] = linhaDoModelo(o);
       const marcado = o.value === selModelo.value, certo = document.createElement('span'); certo.innerHTML = marcado ? CERTO : '';
       const b = radio([ic, texto, certo], marcado, fixo || selModelo.disabled, () => mudar(selModelo, o.value), 'cv-menu-item cv-menu-modelo-item');
       b.dataset.modelo = o.value;
@@ -88,13 +103,13 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
     const esforcos = [...selEsforco.options];
     alvo.blocoEsforco.hidden = !temEsforco || !esforcos.length;
     alvo.listaEsforcos.replaceChildren(...esforcos.map((o) => {
-      const b = radio([maiuscula(o.text)], o.value === selEsforco.value, fixo || selEsforco.disabled, () => { mudar(selEsforco, o.value); pintar(); depoisDoEsforco(); }, 'cv-menu-esforco');
+      const b = radio([maiuscula(o.text)], o.value === selEsforco.value, esforcoFixo || selEsforco.disabled, () => { mudar(selEsforco, o.value); pintar(); depoisDoEsforco(); }, 'cv-menu-esforco');
       b.dataset.esforco = o.value;
       return b;
     }));
     foco?.querySelector('[aria-checked=true]')?.focus({ preventScroll: true });
   }
-  // `e`: { raiz, listaModelos, listaEsforcos, blocoEsforco }. Devolve como tirar.
+  // `e`: { raiz, listaModelos, listaEsforcos, blocoEsforco, nota? }. Devolve como tirar.
   function espelhar(e) { espelhos.push(e); comSetas(e.listaModelos); comSetas(e.listaEsforcos); pintar(); return () => espelhos.splice(espelhos.indexOf(e), 1); }
   // O select pode mudar por fora (a troca com aviso volta atrás, a esteira escolhe): os espelhos acompanham.
   for (const sel of [selModelo, selEsforco]) sel.addEventListener('change', () => { if (espelhos.length) queueMicrotask(() => pintar()); });

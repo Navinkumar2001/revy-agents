@@ -92,6 +92,11 @@ export function escolhaDoCard({ modelo, esforco } = {}, env = process.env) {
   if (!m.esforcos.includes(e)) throw erro(400, "Esforço indisponível para esse modelo.");
   return { modelo: m.ref, esforco: e };
 }
+// Os esforços que o modelo do card aceita: os do modelo da esteira, ou os do Claude Code (card antigo sem modelo ou com alias).
+export const esforcosDoCard = (modelo) => [...(DA_ESTEIRA.find((m) => m.ref === modelo) ?? CLAUDE_CODE).esforcos];
+// O nome do esforço como o seletor mostra (site/publico/conversa.js), com maiúscula.
+const NOMES_DO_ESFORCO = { off: "Sem raciocínio", minimal: "Mínimo", low: "Baixo", medium: "Médio", high: "Alto", xhigh: "Muito alto", max: "Máximo" };
+export const nomeDoEsforco = (e) => NOMES_DO_ESFORCO[e] ?? String(e);
 // O QA abaixo da cuidadosa roda com esforço médio quando o do card é maior. Card antigo sem esforço fica como está.
 // `mecanico`: o ticket da volta do Dev tem a marca (Mecânico). Ele desce para médio como o QA; nunca sobe.
 export function esforcoDaEtapa(card, etapa, { mecanico = false } = {}) {

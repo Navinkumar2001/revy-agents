@@ -440,12 +440,13 @@ function pintarModelo() {
   se.replaceChildren(...esforcos.map(e => new Option(ESFORCOS[e] ?? e, e, false, e === esforcoAtual)));
   sm.parentElement.hidden = est === null || !lista.length;
   se.parentElement.hidden = sm.parentElement.hidden || Boolean(est) && !esforcos.length;
-  const fixo = Boolean(est?.fixo);
-  sm.disabled = fixo; se.disabled = fixo || esforcos.length < 2;
+  // No card aberto o modelo fica e o esforço troca (vale a partir da próxima etapa); card fechado trava os dois.
+  const fixo = Boolean(est?.fixo), livre = Boolean(est?.esforcoLivre), esforcoFixo = fixo && !livre;
+  sm.disabled = fixo; se.disabled = esforcoFixo || esforcos.length < 2;
   sm.title = fixo ? 'Fixo neste card' : est ? 'Modelo do novo pedido' : 'Modelo desta conversa';
-  se.title = fixo ? 'Fixo neste card' : 'Esforço de raciocínio';
+  se.title = esforcoFixo ? 'Fixo neste card' : livre ? 'Esforço do card: vale a partir da próxima etapa' : 'Esforço de raciocínio';
   pintarEstadoClaudeCode();
-  seletor.pintar({ visivel: !sm.parentElement.hidden, fixo, notaTexto: fixo ? 'Fixo neste card.' : est ? 'Vale para o novo pedido.' : 'Vale para as próximas mensagens desta conversa.',
+  seletor.pintar({ visivel: !sm.parentElement.hidden, fixo, esforcoFixo, notaTexto: livre ? 'Modelo fixo neste card. O esforço vale a partir da próxima etapa.' : fixo ? 'Fixo neste card.' : est ? 'Vale para o novo pedido.' : 'Vale para as próximas mensagens desta conversa.',
     descreve: ref => (usaConta(ref) ? `Assinatura do Claude${contaAtual && contasLigadas() ? ` · conta ${contaAtual}` : ''}` : '') });
 }
 // Conta do Claude da conversa (contas ligadas: o estado traz `contas` e `padrao`). `contaFixa` é a escolha à mão ou a
@@ -1859,6 +1860,23 @@ function pintarFaixa(foco = null) {
   else if (!cancelarNo) cancelarNo = botaoConfirmado('Cancelar card', 'Confirmar: cancelar o card?', 'es-link es-cancelar', () => agirNoCard('/api/esteira/cancelar'));
   if (cancelarNo && !cancelarNo.isConnected) nos.pe.append(cancelarNo);
 }
+// O esforço do card aberto: grava no servidor e vale a partir da próxima etapa. Recusado, o seletor volta ao do card.
+let esforcoEnviando = false;
+async function trocarEsforcoDoCard(valor) {
+  const c = cardAtual; if (!c?.card) return;
+  const outro = () => cardAtual?.card.numero !== c.card.numero;
+  if (esforcoEnviando || valor === c.card.esforco) { chaveDaEsteira = ''; pintarModeloDaEsteira(); return; }
+  esforcoEnviando = true;
+  try {
+    const r = await pedir('/api/esteira/esforco', { numero: c.card.numero, esforco: valor });
+    if (outro()) return;
+    $('chat-erro').hidden = true;
+    c.card.esforco = typeof r?.card?.esforco === 'string' ? r.card.esforco : valor;
+    await atualizarCard(true);
+  } catch (e) { if (!outro()) erroDoChat(e.message); }
+  finally { esforcoEnviando = false; }
+  if (!outro()) { chaveDaEsteira = ''; pintarModeloDaEsteira(); }
+}
 async function escolherNivel(valor) {
   const c = cardAtual; if (!c || nivelEnviando) return;
   const outro = () => cardAtual?.card.numero !== c.card.numero; // trocou de card no meio: o resultado não mexe no que está na tela
@@ -1916,7 +1934,9 @@ function seletorDaEsteira() {
   const doCard = cardAtual?.card;
   if (doCard) {
     const ref = doCard.modelo ?? CLAUDE_CODE;
-    return { lista: [{ ref, nome: doCard.modeloNome ?? modelos.find(m => m.ref === ref)?.nome ?? 'Claude' }], valor: ref, esforcos: doCard.esforco ? [doCard.esforco] : [], fixo: true };
+    // Card aberto: os esforços do modelo dele, para trocar no meio (POST /api/esteira/esforco). Fechado, só o gravado.
+    const livre = doCard.podeTrocarEsforco === true && Array.isArray(doCard.esforcos) && doCard.esforcos.length > 1 && doCard.esforcos.includes(doCard.esforco);
+    return { lista: [{ ref, nome: doCard.modeloNome ?? modelos.find(m => m.ref === ref)?.nome ?? 'Claude' }], valor: ref, esforcos: livre ? doCard.esforcos : doCard.esforco ? [doCard.esforco] : [], fixo: true, esforcoLivre: livre };
   }
   if (!modoNovoPedido()) return null;
   const lista = modelosDaEsteira();
@@ -1928,7 +1948,7 @@ function pintarModeloDaEsteira() {
   if (!opcoesPedidas && modoNovoPedido()) pedirOpcoesDaEsteira();
   escolherNaEsteira();
   const doCard = cardAtual?.card;
-  const chave = JSON.stringify([doCard ? [doCard.numero, doCard.modelo, doCard.esforco, doCard.modeloNome] : null, modoNovoPedido(), modeloAtual, esforcoAtual, opcoesDaEsteira?.modelos ?? null, modelos.length]);
+  const chave = JSON.stringify([doCard ? [doCard.numero, doCard.modelo, doCard.esforco, doCard.modeloNome, doCard.esforcos ?? null, doCard.podeTrocarEsforco === true] : null, modoNovoPedido(), modeloAtual, esforcoAtual, opcoesDaEsteira?.modelos ?? null, modelos.length]);
   if (chave === chaveDaEsteira) return;
   chaveDaEsteira = chave;
   pintarModelo();
@@ -3225,6 +3245,7 @@ $('resumir').addEventListener('click', resumirEContinuar);
 $('troca-nao').addEventListener('click', () => fecharTroca(false));
 $('troca-modelo').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); fecharTroca(false); } });
 $('escolher-esforco').addEventListener('change', e => {
+  if (comEsteira() && cardAtual?.card) { trocarEsforcoDoCard(e.target.value); return; }
   if (comEsteira()) { escolhaDoPedido = { ...escolhaDoPedido, esforco: e.target.value }; pintarModeloDaEsteira(); return; }
   esforcoAtual = e.target.value; persistir({ escolha: true });
 });

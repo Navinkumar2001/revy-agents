@@ -29,7 +29,7 @@ export function ligarGaveta({ botao, raiz, seletor, agente, csrf, aoCor, rosto }
     raiz.hidden = false; botao.setAttribute('aria-expanded', 'true');
     document.documentElement.classList.add('gv-aberta');
     voltar(false);
-    tirarEspelho = seletor.espelhar({ raiz: $('gv-modelo'), listaModelos: $('gv-modelos'), listaEsforcos: $('gv-esforcos'), blocoEsforco: $('gv-bloco-esforco') });
+    tirarEspelho = seletor.espelhar({ raiz: $('gv-modelo'), listaModelos: $('gv-modelos'), listaEsforcos: $('gv-esforcos'), blocoEsforco: $('gv-bloco-esforco'), nota: $('gv-nota-modelo') });
     pintarCores(); pintarRosto();
     $('gv-fechar').focus();
     await carregar();
