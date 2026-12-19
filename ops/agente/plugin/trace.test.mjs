@@ -85,7 +85,7 @@ test("oi sem ferramenta, agente novo: inicio, a chamada com tempo e tokens do ll
 
 // Ordem do OpenClaw 2026.9.6 (a da VPS): o agent_end sai ANTES do llm_output da mesma tentativa. O arquivo real de 19 dez
 // tinha inicio, modelo inicio, resumo e fim, sem o fim da chamada: o agent_end apagava o medidor antes do llm_output.
-function rodarPlugin(t, passos, { espera = 300 } = {}) {
+function rodarPlugin(t, passos, { espera = 300, comPensamento = false } = {}) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-trace-ordem-"));
   t.after(() => rmSync(ws, { recursive: true, force: true }));
   for (const p of ["config", "estado", "estado-perfil"]) mkdirSync(join(ws, p), { recursive: true });
@@ -104,7 +104,7 @@ function rodarPlugin(t, passos, { espera = 300 } = {}) {
   delete env.BRAIN_RAIZ;
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env, encoding: "utf8", timeout: 30000 });
   assert.equal(r.status, 0, r.stderr);
-  return readFileSync(join(ws, "estado-perfil", "passos", "sessao-ordem.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((e) => e.tipo !== "pensamento");
+  return readFileSync(join(ws, "estado-perfil", "passos", "sessao-ordem.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((e) => comPensamento || e.tipo !== "pensamento");
 }
 const CTX = { sessionId: "sessao-ordem", sessionKey: "agent:revy:explicit:sessao-ordem", agentId: "revy", runId: "r1" };
 
@@ -130,4 +130,19 @@ test("turno seguinte antes do relógio: o anterior fecha primeiro, cada um com o
   const outro = { ...CTX, runId: "r2" };
   const eventos = rodarPlugin(t, [["llm_input", CTX], ["agent_end", CTX, { success: true, messages: [] }], ["llm_input", outro], ["llm_output", outro, { lastAssistant: { usage: { input: 1, output: 2 } } }], ["agent_end", outro, { success: true, messages: [] }]]);
   assert.deepEqual(eventos.map((e) => [e.tipo, e.fase ?? null]), [["inicio", null], ["modelo", "inicio"], ["modelo", "fim"], ["resumo", null], ["fim", null], ["inicio", null], ["modelo", "inicio"], ["modelo", "fim"], ["resumo", null], ["fim", null]]);
+});
+
+// Raciocínio Alto/Máximo do DeepSeek: o chat para de ler no `fim`, então o pensamento tem de sair antes dele.
+test("ordem da VPS com pensamento: o pensamento é gravado depois do fim da chamada e antes do resumo e do fim", (t) => {
+  const saida = { lastAssistant: { content: [{ type: "thinking", thinking: "Pensando no pedido" }, { type: "text", text: "Oi!" }] }, usage: { input: 3, output: 25 } };
+  const eventos = rodarPlugin(t, [["llm_input", CTX], ["agent_end", CTX, { success: true, messages: [] }], ["llm_output", CTX, saida]], { comPensamento: true });
+  assert.deepEqual(eventos.map((e) => [e.tipo, e.fase ?? null]), [["inicio", null], ["modelo", "inicio"], ["modelo", "fim"], ["pensamento", null], ["resumo", null], ["fim", null]]);
+  assert.equal(eventos[3].texto, "Pensando no pedido");
+});
+
+test("chamada com tool: pensamento e texto entre passos gravados, e o turno ainda não fecha", (t) => {
+  const comTool = { lastAssistant: { content: [{ type: "thinking", thinking: "Preciso ler" }, { type: "text", text: "Vou ler." }, { type: "toolCall" }] } };
+  const eventos = rodarPlugin(t, [["llm_input", CTX], ["llm_output", CTX, comTool]], { comPensamento: true });
+  assert.deepEqual(eventos.map((e) => [e.tipo, e.fase ?? null]), [["inicio", null], ["modelo", "inicio"], ["modelo", "fim"], ["pensamento", null], ["texto", null]]);
+  assert.equal(eventos[4].texto, "Vou ler.");
 });

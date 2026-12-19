@@ -146,6 +146,11 @@ export default {
     api.on("llm_output", observa((p, ev, ctx) => {
       const m = medidores.get(sessao(ctx)), e = m?.modeloFim(ev.lastAssistant, ev.usage);
       if (e) gravar(p, ctx, e);
+      // Pensamento e texto entre passos antes do `fim`: o chat para de ler no `fim` (na VPS o agent_end já chegou).
+      const texto = p.m.pensamentoDe(ev.lastAssistant);
+      if (texto) gravar(p, ctx, { tipo: "pensamento", texto });
+      // Texto antes de uma tool é "texto entre passos"; a resposta final (sem tool) o runner entrega.
+      if (p.m.chamouTool(ev.lastAssistant)) { const falado = p.m.textoDe(ev.lastAssistant); if (falado) gravar(p, ctx, { tipo: "texto", texto: falado }); }
       if (m?.acabou) fecharTurno(p, ctx, sessao(ctx));
     }));
     // O ctx do before_tool_call não traz o modelo; o do before_agent_reply traz (sonda do card 4). Vai no passo do ajudante.
@@ -193,12 +198,6 @@ export default {
       } catch { /* sem passos */ }
       return undefined;
     });
-    api.on("llm_output", observa((p, ev, ctx) => {
-      const texto = p.m.pensamentoDe(ev.lastAssistant);
-      if (texto) gravar(p, ctx, { tipo: "pensamento", texto });
-      // Texto antes de uma tool é "texto entre passos"; a resposta final (sem tool) o runner entrega.
-      if (p.m.chamouTool(ev.lastAssistant)) { const falado = p.m.textoDe(ev.lastAssistant); if (falado) gravar(p, ctx, { tipo: "texto", texto: falado }); }
-    }));
 
     // Aprovação antes de ação com efeito (regra em ops/aprovacao/aprovacao.mjs). A tool com efeito é barrada até
     // quem pediu aceitar no painel ou responder "sim" no Telegram; aí o agente refaz e ela passa uma vez.
