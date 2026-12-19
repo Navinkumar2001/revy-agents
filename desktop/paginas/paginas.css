@@ -1,5 +1,6 @@
 :root { color-scheme: dark; --fundo: #111111; --texto: #f2f2f2; --fraco: #9a9a9a; --borda: #2a2a2a; --campo: #1a1a1a; --acao: #f2f2f2; --acao-texto: #111111; --erro: #ff8a7a; }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
 body { background: var(--fundo); color: var(--texto); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; display: grid; place-items: center; }
 main { width: min(420px, 100% - 48px); }
@@ -13,3 +14,43 @@ input:focus { outline: 2px solid #4a4a4a; outline-offset: 0; border-color: trans
 button { padding: 10px 16px; background: var(--acao); color: var(--acao-texto); border: 0; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
 button:focus-visible { outline: 2px solid #8a8a8a; outline-offset: 2px; }
 #erro { color: var(--erro); margin-top: 12px; min-height: 1.5em; }
+
+/* ---- modo B: escolher o modo, primeira abertura, preparando, conectar ---- */
+main.largo { width: min(520px, 100% - 48px); padding: 40px 0; }
+body.rola { place-items: start center; overflow-y: auto; }
+.escolhas { display: grid; gap: 10px; }
+.escolha { display: block; width: 100%; text-align: left; padding: 16px 18px; background: var(--campo); color: var(--texto); border: 1px solid var(--borda); border-radius: 10px; font-weight: 400; }
+.escolha:hover { border-color: #4a4a4a; }
+.escolha strong { display: block; font-size: 15px; font-weight: 600; margin-bottom: 2px; }
+.escolha span { color: var(--fraco); font-size: 13px; }
+.etiqueta { display: inline-block; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--borda); border-radius: 6px; font: 11px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .04em; text-transform: uppercase; color: var(--fraco); vertical-align: 2px; }
+form.pilha { display: grid; gap: 14px; }
+.campo { display: grid; gap: 6px; }
+.campo > span { font-size: 13px; font-weight: 600; }
+.campo small { color: var(--fraco); font-size: 12px; }
+.campo .erro-campo { color: var(--erro); font-size: 12px; min-height: 0; }
+.linha { display: flex; gap: 8px; }
+.linha input { flex: 1; }
+button.secundario { background: transparent; color: var(--texto); border: 1px solid var(--borda); font-weight: 500; }
+button.link { background: none; border: 0; padding: 0; color: var(--fraco); font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+button:disabled { opacity: .55; cursor: default; }
+.acoes { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-top: 6px; }
+ol.passos { list-style: none; padding: 0; margin: 0 0 20px; display: grid; gap: 10px; }
+ol.passos li { display: grid; grid-template-columns: 18px 1fr; gap: 10px; align-items: baseline; color: var(--fraco); }
+ol.passos li::before { content: ""; width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; border: 1px solid #5a5a5a; }
+ol.passos li.agora { color: var(--texto); }
+ol.passos li.agora::before { background: var(--texto); border-color: var(--texto); animation: pulso 1.4s ease-in-out infinite; }
+ol.passos li.feito::before { background: #5a5a5a; border-color: #5a5a5a; }
+@keyframes pulso { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { ol.passos li.agora::before { animation: none; } }
+section.bloco { border-top: 1px solid var(--borda); padding-top: 22px; margin-top: 22px; }
+section.bloco h2 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+ol.guia { margin: 0 0 16px; padding-left: 20px; color: var(--fraco); }
+ol.guia li { margin-bottom: 4px; }
+ol.guia a, p a { color: var(--texto); }
+.abas { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+.abas button { padding: 6px 10px; font: 12px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .04em; text-transform: uppercase; background: transparent; color: var(--fraco); border: 1px solid var(--borda); }
+.abas button[aria-pressed="true"] { background: var(--acao); color: var(--acao-texto); border-color: var(--acao); }
+.msg { margin: 10px 0 0; min-height: 1.5em; font-size: 13px; }
+.msg.erro { color: var(--erro); }
+.msg.ok { color: var(--texto); }

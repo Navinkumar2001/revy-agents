@@ -1,16 +1,21 @@
-# Revy no computador (modo A)
+# Revy no computador
 
-App de desktop que abre o painel que roda no servidor. As telas vêm do servidor: deploy do painel não pede app novo.
-O app só cuida da janela, do ícone perto do relógio, do atalho `Ctrl+Alt+R` e de abrir quando o computador liga.
+App de desktop com dois modos, escolhidos na primeira abertura:
+
+- **A, no meu servidor**: abre o painel que roda na VPS. As telas vêm do servidor: deploy do painel não pede app novo.
+- **B, neste computador**: tudo roda dentro do app, sem Docker, Node, Git nem terminal. Ver "Modo B" abaixo.
+
+Nos dois, o app cuida da janela, do ícone perto do relógio, do atalho `Ctrl+Alt+R` e de abrir quando o computador liga.
 
 ## Montar
 
 ```sh
 cd desktop
 npm install
-npm test            # regras de endereço e navegação
+npm test            # regras de endereço e navegação, e o modo B (banco e passos de verdade no Windows)
+npm run recursos    # recursos/: motor, MinGit, Postgres e npm que vão dentro do instalador (o modo B no `npm start` também usa)
 npm start           # roda sem instalar
-npm run windows     # dist/Revy-<versão>-instalador.exe
+npm run windows     # recursos + dist/Revy-<versão>-instalador.exe
 npm run mac         # dist/*.dmg e *.zip (rodar num Mac)
 ```
 
@@ -29,3 +34,24 @@ npm run mac         # dist/*.dmg e *.zip (rodar num Mac)
   menos quando a janela está na frente (a página já mostra). Clicar abre a tela do aviso.
 - Testar sem mexer na Revy instalada: `REVY_DADOS=<pasta> npm start`.
 - Sem atualização automática por enquanto: o repositório é privado. Versão nova do app = instalar o `.exe` novo por cima.
+
+## Modo B (tudo neste computador)
+
+- Primeira abertura em telas: nome, e-mail (assinam os commits do workspace), senha do painel e pasta (padrão
+  `Documentos\Revy`). Depois, conectar as contas **da própria pessoa**: chave do OpenCode Go ou da DeepSeek, ou o login do
+  Claude dela; e a Composio dela (endereço do MCP e chave). Nenhuma chave vem embutida no app.
+- O workspace é um repositório git local, sem remoto. Os passos são os do instalador por terminal (`ops/operacao/instalar-workspace.mjs`).
+- Dentro do app (`resources/`): o motor com o `node_modules` de produção, o MinGit (git e bash), os binários do Postgres e o npm.
+  Na pasta de dados do app (`%APPDATA%\Revy`): `openclaw/` (OpenClaw na versão de `package.json → brain.openclaw` do motor),
+  `claude-code/` (versão em `revy.claudeCode` deste package.json), `banco/` (Postgres e o log dele) e `logs/revy.log`.
+  Os dois primeiros são baixados na primeira abertura.
+- Node: o próprio app (`ELECTRON_RUN_AS_NODE`). Um link físico `node.exe` ao lado do `Revy.exe` deixa os scripts que chamam
+  `node` pelo PATH (gateway.sh, hooks) acharem ele.
+- Banco: `pg_ctl start` com log em arquivo, nunca o postgres como filho com pipe (no Windows o postmaster morria com o app e
+  o `pg_ctl stop` seguinte falhava). Sair desliga os serviços e depois o banco (`stop -m fast`, com `immediate` e por fim
+  `taskkill` só se não sair). Se o app cair, o banco fica de pé e a próxima abertura desliga e sobe de novo.
+- Serviços: painel e gateway sempre de pé (voltam se caem); timer a cada minuto, timer lento a cada 15 e vigia a cada 5,
+  uma rodada por vez. Cada um roda pela mesma linha da tarefa agendada (`servico.mjs rodar <nome> --raiz <workspace>`), e
+  com `BRAIN_SUPERVISOR=desktop` o `servico.mjs reiniciar` só mata: quem sobe de novo é o app. Portas conferidas a cada abertura.
+- Fora por enquanto: WhatsApp pessoal, atualização automática, backup, Mac e assinatura.
+- Testar sem mexer na Revy instalada nem no seu `~`: `REVY_DADOS=<pasta> REVY_CASA=<pasta> npm start`.

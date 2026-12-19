@@ -7,6 +7,19 @@ if (location.protocol === "file:") {
     salvarEndereco: (texto) => ipcRenderer.invoke("revy:salvar-endereco", texto),
     tentarDeNovo: () => ipcRenderer.invoke("revy:tentar-de-novo"),
     endereco: () => ipcRenderer.invoke("revy:endereco"),
+    // modo B
+    escolherModo: (modo) => ipcRenderer.invoke("revy:escolher-modo", modo),
+    voltar: () => ipcRenderer.invoke("revy:voltar"),
+    pastaPadrao: () => ipcRenderer.invoke("revy:pasta-padrao"),
+    escolherPasta: () => ipcRenderer.invoke("revy:escolher-pasta"),
+    comecarLocal: (dados) => ipcRenderer.invoke("revy:comecar-local", dados),
+    aoProgresso: (fn) => ipcRenderer.on("revy:progresso", (_e, p) => fn(p)),
+    conectarChave: (provedor, chave) => ipcRenderer.invoke("revy:conectar-chave", { provedor, chave }),
+    claudeComecar: () => ipcRenderer.invoke("revy:claude-comecar"),
+    claudeCodigo: (codigo) => ipcRenderer.invoke("revy:claude-codigo", codigo),
+    ligarComposio: (url, chave) => ipcRenderer.invoke("revy:ligar-composio", { url, chave }),
+    abrirPainel: () => ipcRenderer.invoke("revy:abrir-painel"),
+    abrirLink: (url) => ipcRenderer.invoke("revy:abrir-link", url),
   });
 }
 
