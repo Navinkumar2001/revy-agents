@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dinheiro, filtrar, linhaDoTrace, marcas, milhares, montarTrace, posicao, rotuloDaMemoria, tempoCurto, traceParaGravar, traceValido } from './trace.mjs';
+import { dinheiro, filtrar, linhaDoTrace, marcas, milhares, montarTrace, passosDoModelo, posicao, rotuloDaMemoria, tempoCurto, tokensDaChamada, traceParaGravar, traceValido } from './trace.mjs';
+import { estadoDoCartao, fontesDoResumo, passoNaLista } from './cartao.mjs';
 import { fimDaSaida, juntar, novoPassos, passoParaGravar } from './passos.mjs';
 import { turnoGravavel } from './turnos.mjs';
 
@@ -176,4 +177,47 @@ test('Trace de turno lido do motor: o passo que falhou leva a saída do erro; o 
   assert.ok(!('saida' in t.linhas.find((l) => l.ok)));
   // Sem a opção (o que vai ao banco com a resposta), a saída do erro fica de fora, como antes.
   assert.ok(!('saida' in passoParaGravar({ rotulo: 'Rodando um comando', ok: false, saida: 'x' })));
+});
+
+// Resposta curta do gateway (DeepSeek, Ember) ou do Claude Code, sem ferramenta: os eventos que cada motor grava viram o mesmo
+// formato (trace.modelos com ini/ms/tokens/cache) e as chamadas viram os passos do cartão. Sem lista de agente nem de modelo.
+const GATEWAY_OI = [
+  { t: 1000, tipo: 'inicio' },
+  { t: 1300, tipo: 'modelo', fase: 'inicio', id: 'modelo-1', desde: 1300 },
+  { t: 2900, tipo: 'modelo', fase: 'fim', id: 'modelo-1', desde: 1300, ms: 1600, entrada: 40, saida: 12, cacheLido: 15_000 },
+  { t: 2950, tipo: 'resumo', ms: 1950, chamadas: 1, ferramentas: 0, erros: 0, entrada: 40, saida: 12, cacheLido: 15_000, cacheEscrito: 0 },
+  { t: 3000, tipo: 'fim', ok: true },
+];
+// Claude Code com DeepSeek: o usage vem zerado, então a chamada vai só com o tempo.
+const CLAUDE_CODE_DEEPSEEK_OI = [{ t: 500, tipo: 'inicio' }, { t: 2500, tipo: 'modelo', fase: 'fim', id: 'modelo-1', desde: 600, ms: 1900 }, { t: 2600, tipo: 'resumo', ms: 2000, chamadas: 1, ferramentas: 0, erros: 0 }, { t: 2700, tipo: 'fim' }];
+
+test('resposta sem ferramenta: o turno do gateway vira trace.modelos com ini, ms, tokens e cache', () => {
+  const e = juntar(novoPassos(), GATEWAY_OI);
+  assert.deepEqual(traceParaGravar(e), { modelos: [{ ini: 300, ms: 1600, entrada: 40, saida: 12, cacheLido: 15_000 }], resumo: { ms: 1950, chamadas: 1, ferramentas: 0, erros: 0, entrada: 40, saida: 12, cacheLido: 15_000, cacheEscrito: 0 } });
+  const t = montarTrace({ passos: [], trace: traceParaGravar(e), duracao: 2000 });
+  assert.equal(t.linhas.length, 1);
+  assert.deepEqual([t.linhas[0].tipo, t.linhas[0].rotulo, t.linhas[0].detalhe], ['modelo', 'Chamada ao modelo', '15 mil de entrada (15 mil do cache), 12 de saída']);
+  // Sem número do motor, sem número na tela.
+  const cc = traceParaGravar(juntar(novoPassos(), CLAUDE_CODE_DEEPSEEK_OI));
+  assert.deepEqual(cc, { modelos: [{ ini: 100, ms: 1900 }], resumo: { ms: 2000, chamadas: 1, ferramentas: 0, erros: 0 } });
+});
+
+test('passosDoModelo: cada chamada vira um passo do cartão com tempo e tokens; ao vivo, a aberta fica rodando', () => {
+  assert.equal(tokensDaChamada({ ms: 10 }), '');
+  assert.equal(tokensDaChamada({ entrada: 40, cacheLido: 15_000, cacheEscrito: 200, saida: 12 }), '15,2 mil de entrada (15 mil do cache), 12 de saída');
+  const gravados = passosDoModelo([{ ini: 300, ms: 1600, entrada: 40, saida: 12, cacheLido: 15_000 }, { ini: 2000, ms: 900 }]);
+  assert.deepEqual(gravados, [
+    { rotulo: 'Chamada ao modelo', modelo: true, detalhe: '15 mil de entrada (15 mil do cache), 12 de saída', ms: 1600, ok: true },
+    { rotulo: 'Chamada ao modelo', modelo: true, ms: 900, ok: true },
+  ]);
+  // O cartão conta as chamadas como passos, com a frase delas (não "Trabalhando") e sem fonte.
+  assert.equal(estadoDoCartao({ passos: gravados, fim: true }), 'pronto');
+  assert.equal(fontesDoResumo(gravados), '2 passos');
+  assert.equal(passoNaLista(gravados[0]).rotulo, 'Chamada ao modelo');
+  // Ao vivo (passos.mjs): a chamada que começou e não acabou não tem ms nem ok.
+  const vivo = passosDoModelo(juntar(novoPassos(), GATEWAY_OI.slice(0, 2)).modelos);
+  assert.deepEqual(vivo, [{ rotulo: 'Chamada ao modelo', modelo: true, desde: 1300 }]);
+  assert.equal(estadoDoCartao({ passos: vivo, fim: false }), 'trabalhando');
+  assert.deepEqual(passosDoModelo(undefined), []);
+  assert.deepEqual(passosDoModelo([{ ini: 1 }, null]), [], 'sem tempo nenhum, não vira passo');
 });

@@ -127,7 +127,7 @@ export default {
     }));
     // Trace do painel: cada volta do modelo (llm_input até llm_output) vira um evento `modelo` com o tempo e os tokens dela.
     api.on("llm_input", observa((p, ev, ctx) => { const m = medidores.get(sessao(ctx)); if (m) gravar(p, ctx, m.modeloInicio()); }));
-    api.on("llm_output", observa((p, ev, ctx) => { const e = medidores.get(sessao(ctx))?.modeloFim(ev.lastAssistant); if (e) gravar(p, ctx, e); }));
+    api.on("llm_output", observa((p, ev, ctx) => { const e = medidores.get(sessao(ctx))?.modeloFim(ev.lastAssistant, ev.usage); if (e) gravar(p, ctx, e); }));
     // O ctx do before_tool_call não traz o modelo; o do before_agent_reply traz (sonda do card 4). Vai no passo do ajudante.
     const modeloDaSessao = new Map();
     api.on("before_agent_reply", observa((p, ev, ctx) => { if (ctx.modelId) modeloDaSessao.set(sessao(ctx), ctx.modelId); }));

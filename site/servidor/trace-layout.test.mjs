@@ -59,21 +59,22 @@ function gravarTurno(estado, sessao, { parcial = false, etapa, erro = 'error: fa
   ev({ tipo: 'fim', ok: true }, 36);
 }
 
-async function subir(t, { largura = 1440, altura = 900, escuro = false, parcial = false, caminho = '/conversa?agente=financas', antes } = {}) {
+async function subir(t, { largura = 1440, altura = 900, escuro = false, parcial = false, caminho = '/conversa?agente=financas', antes, turno, agenteDaConversa = 'financas' } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'trace-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   for (const d of ['config', 'estado/openclaw', 'Projects', 'Spaces', 'privado/ana/agentes/financas']) await mkdir(join(raiz, d), { recursive: true });
   await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Casa Teste', modulos: {} }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
-  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { revy: { nome: 'Revy', personagem: 'revy', contas: 'todas' }, financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida das contas.', instrucoes: '', contas: [], criadoEm: '2026-12-01T00:00:00Z' } } }));
+  // `teste-novo`: um agente que só existe nesta fixture. O cartão e o Trace saem do caminho comum, sem nada por nome de agente.
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { revy: { nome: 'Revy', personagem: 'revy', contas: 'todas' }, financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida das contas.', instrucoes: '', contas: [], criadoEm: '2026-12-01T00:00:00Z' }, 'teste-novo': { nome: 'Teste Novo', personagem: 'financas', faz: 'Agente criado agora.', instrucoes: '', contas: [], criadoEm: '2026-12-19T00:00:00Z' } } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const estado = join(raiz, 'estado', 'openclaw');
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true,
-    enviar: async (a) => { gravarTurno(estado, a.conversa, { parcial }); await new Promise((ok) => setTimeout(ok, parcial ? 6000 : 2200)); return { mensagem: 'Hoje chegaram 14 e-mails e a agenda tem 3 reuniões. O push do resumo falhou: o repositório recusou.', custo: 0.25, modelo: a.escolha?.modelo, uso: null }; } };
+    enviar: async (a) => { if (turno) return turno(estado, a); gravarTurno(estado, a.conversa, { parcial }); await new Promise((ok) => setTimeout(ok, parcial ? 6000 : 2200)); return { mensagem: 'Hoje chegaram 14 e-mails e a agenda tem 3 reuniões. O push do resumo falhou: o repositório recusou.', custo: 0.25, modelo: a.escolha?.modelo, uso: null }; } };
   antes?.(estado);
-  const conversas = { ocultar: async () => ({ ocultas: 0 }), donaDe: async () => 'ana', daPessoa: async (id) => ({ id, agente: 'financas' }), registrar: async () => ({}),
+  const conversas = { ocultar: async () => ({ ocultas: 0 }), donaDe: async () => 'ana', daPessoa: async (id) => ({ id, agente: BANCO.find((c) => c.id === id)?.agente ?? agenteDaConversa }), registrar: async () => ({}),
     salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
-    listar: async (q, o = {}) => (o.agente === 'financas' ? BANCO : []).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
+    listar: async (q, o = {}) => BANCO.filter((c) => c.agente === o.agente).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
   const s = criarServidor({ raiz, senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, conversas, estadoOpenClaw: estado, regenerarConfig: async () => {}, sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
@@ -275,5 +276,122 @@ for (const [nome, opcoes] of VARIANTES) test(`trace ${nome}: clicar no passo que
   // A busca acha pelo comando.
   await r.p.keyboard.press('Control+f'); await r.p.keyboard.type('resumo-do-dia');
   assert.deepEqual(await janela.locator('.tr-linha:visible .tr-rotulo').allInnerTexts(), ['Rodando um comando']);
+  assert.deepEqual(r.erros, []);
+});
+
+// ---- 19 dez: cartão e Trace em toda resposta, de todo modelo, motor e agente. ----
+// Gateway (DeepSeek ou Ember pelo OpenClaw): o fim da chamada ao modelo, o resumo e o `fim` saem de hooks que o OpenClaw não
+// espera (llm_output, agent_end), então chegam ao arquivo de passos depois da resposta. Aqui eles são gravados 400 ms depois.
+const DEPOIS_DA_RESPOSTA = 400;
+function turnoDoGateway({ tool = false } = {}) {
+  return async (estado, a) => {
+    const t0 = Date.now(), ev = (e, ms) => registrarPasso(estado, a.conversa, e, { agora: t0 + ms });
+    ev({ tipo: 'inicio' }, 0);
+    ev({ tipo: 'modelo', fase: 'inicio', id: 'modelo-1', desde: t0 + 200 }, 200);
+    if (tool) {
+      ev({ tipo: 'modelo', fase: 'fim', id: 'modelo-1', desde: t0 + 200, ms: 1300, entrada: 30, saida: 20, cacheLido: 14_500 }, 1500);
+      ev({ tipo: 'passo', fase: 'inicio', id: 'c1', tool: 'read', rotulo: 'Lendo as anotações', detalhe: 'USER.md' }, 1600);
+      ev({ tipo: 'passo', fase: 'fim', id: 'c1', tool: '', rotulo: 'Lendo as anotações', ms: 1200, desde: t0 + 1600, ok: true, saida: 'ok' }, 2800);
+      ev({ tipo: 'modelo', fase: 'inicio', id: 'modelo-2', desde: t0 + 2900 }, 2900);
+    }
+    await new Promise((ok) => setTimeout(ok, 1500));
+    setTimeout(() => {
+      const n = tool ? 2 : 1, de = tool ? 2900 : 200;
+      ev({ tipo: 'modelo', fase: 'fim', id: `modelo-${n}`, desde: t0 + de, ms: 1600, entrada: 40, saida: 12, cacheLido: 15_000, cacheEscrito: 200 }, de + 1600);
+      ev({ tipo: 'resumo', ms: de + 1700, chamadas: n, ferramentas: tool ? 1 : 0, erros: 0, entrada: tool ? 70 : 40, saida: tool ? 32 : 12, cacheLido: tool ? 29_500 : 15_000, cacheEscrito: 200 }, de + 1700);
+      ev({ tipo: 'fim', ok: true }, de + 1700);
+    }, DEPOIS_DA_RESPOSTA);
+    return { mensagem: tool ? 'Li suas anotações: nada pendente.' : 'Oi! Em que posso ajudar?', modelo: 'opencode-go/deepseek-v4.1-flash', uso: null };
+  };
+}
+const NOVO = '/conversa?agente=teste-novo';
+async function mandar(r, texto) {
+  await r.p.locator('#pedido').fill(texto);
+  await r.p.locator('#enviar').click();
+  await r.p.waitForFunction(() => !document.querySelector('.cv-msg.pending') && !document.querySelector('.cv-msg.digitando'), null, { timeout: 30_000 });
+  return r.p.locator('.cv-msg.assistant').last();
+}
+
+for (const [nome, opcoes] of VARIANTES) test(`trace ${nome}: "oi" ao DeepSeek pelo gateway, num agente novo, tem o cartão com Ver passos e Trace, mesmo com o fim chegando depois da resposta`, sem, async (t) => {
+  const r = await subir(t, { ...opcoes, caminho: NOVO, agenteDaConversa: 'teste-novo', turno: turnoDoGateway() });
+  const msg = await mandar(r, 'oi');
+  const card = msg.locator('.cv-cartao');
+  await card.waitFor();
+  assert.equal(await card.locator('.cv-cartao-frase').innerText(), '1 passo');
+  assert.equal(await card.locator('.cv-cartao-trace').count(), 1);
+  // O que vai para o banco: a chamada com início, tempo, tokens e cache, e o resumo; nenhum passo inventado.
+  const gravada = r.posts.filter((x) => x.url === '/api/conversas/salvar').at(-1).corpo.mensagens.at(-1);
+  assert.equal(gravada.passos, undefined);
+  assert.deepEqual(gravada.trace.modelos.map(({ ms, entrada, saida, cacheLido, cacheEscrito }) => [ms, entrada, saida, cacheLido, cacheEscrito]), [[1600, 40, 12, 15_000, 200]]);
+  assert.equal(gravada.trace.resumo.chamadas, 1);
+  await msg.scrollIntoViewIfNeeded();
+  await foto(opcoes.largura === 390 ? r.p : msg, `oi-linha-${nome}.png`);
+  await card.locator('.cv-cartao-frase').click();
+  const passo = card.locator('.cv-passo');
+  await passo.first().waitFor();
+  assert.deepEqual(await passo.locator('.cv-passo-nome').allInnerTexts(), ['Chamada ao modelo']);
+  assert.equal(await passo.locator('.cv-passo-tempo').innerText(), '1,6 s');
+  assert.equal(await passo.locator('.cv-passo-detalhe').innerText(), '15,2 mil de entrada (15 mil do cache), 12 de saída');
+  await foto(opcoes.largura === 390 ? r.p : msg, `oi-passos-${nome}.png`);
+  await card.locator('.cv-cartao-trace').click();
+  const janela = r.p.locator('dialog.tr[open]');
+  await janela.waitFor();
+  assert.equal(await janela.locator('.tr-mae .tr-rotulo').innerText(), 'Teste Novo');
+  assert.deepEqual(await janela.locator('.tr-rotulo').allInnerTexts(), ['Teste Novo', 'Chamada ao modelo']);
+  assert.equal(await janela.locator('.tr-num', { hasText: 'Tokens' }).locator('dd').innerText(), '15,3 mil');
+  assert.equal(await janela.locator('.tr-num', { hasText: 'cache' }).locator('dd').innerText(), '15 mil');
+  assert.equal(await semRolagem(r.p), true);
+  await foto(r.p, `oi-trace-${nome}.png`);
+  assert.deepEqual(r.erros, []);
+});
+
+for (const [nome, opcoes] of VARIANTES) test(`trace ${nome}: DeepSeek pelo gateway com ferramenta mostra o passo da ferramenta e as duas chamadas no Trace`, sem, async (t) => {
+  const r = await subir(t, { ...opcoes, caminho: NOVO, agenteDaConversa: 'teste-novo', turno: turnoDoGateway({ tool: true }) });
+  const msg = await mandar(r, 'tem algo pendente?');
+  const card = msg.locator('.cv-cartao');
+  await card.waitFor();
+  assert.equal(await card.locator('.cv-cartao-frase').innerText(), '1 passo');
+  await card.locator('.cv-cartao-frase').click();
+  await card.locator('.cv-passo').first().waitFor();
+  assert.deepEqual(await card.locator('.cv-passo-nome').allInnerTexts(), ['Lendo as anotações']);
+  await foto(opcoes.largura === 390 ? r.p : msg, `tool-passos-${nome}.png`);
+  await card.locator('.cv-cartao-trace').click();
+  const janela = r.p.locator('dialog.tr[open]');
+  await janela.waitFor();
+  assert.deepEqual(await janela.locator('.tr-rotulo').allInnerTexts(), ['Teste Novo', 'Chamada ao modelo', 'Lendo as anotações', 'Chamada ao modelo']);
+  assert.equal(await janela.locator('.tr-num', { hasText: 'Chamadas ao modelo' }).locator('dd').innerText(), '2');
+  await foto(r.p, `tool-trace-${nome}.png`);
+  assert.deepEqual(r.erros, []);
+});
+
+// Resposta já gravada, de qualquer motor: a do Claude Code com DeepSeek ou Ember (usage zerado, só o tempo) e a do Claude
+// (com tokens). E a de rotina, sem passos, que acha o turno só do modelo no arquivo do motor.
+test('trace: resposta curta gravada do Claude Code (com e sem tokens) e de rotina sem passos ganham o cartão e o Trace', sem, async (t) => {
+  const CC = { id: ID(6), titulo: 'Oi pelo Claude Code', agente: 'teste-novo', mensagens: [
+    { role: 'user', texto: 'oi' }, { role: 'assistant', texto: 'Oi! (DeepSeek no Claude Code)', duracao: 2100, trace: { modelos: [{ ini: 100, ms: 1900 }], resumo: { ms: 2000, chamadas: 1, ferramentas: 0, erros: 0 } } },
+    { role: 'user', texto: 'oi de novo' }, { role: 'assistant', texto: 'Oi! (Claude)', duracao: 2600, trace: { modelos: [{ ini: 150, ms: 2300, entrada: 4, cacheLido: 14_541, cacheEscrito: 200, saida: 148 }] } },
+  ] };
+  const ROTINA = { id: ID(7), titulo: 'Rotina das 8h', agente: 'teste-novo', mensagens: [{ role: 'user', texto: 'resumo do dia', quando: T - 1000 }, { role: 'assistant', texto: 'Nada novo hoje.', quando: T + 2500 }] };
+  BANCO.push(CC, ROTINA); t.after(() => { BANCO.splice(BANCO.indexOf(CC), 1); BANCO.splice(BANCO.indexOf(ROTINA), 1); });
+  const r = await subir(t, { caminho: `/conversa?agente=teste-novo&abrir=${ID(6)}`, agenteDaConversa: 'teste-novo', antes: (estado) => {
+    const ev = (e, ms) => registrarPasso(estado, ID(7), e, { agora: T + ms });
+    ev({ tipo: 'inicio' }, 0); ev({ tipo: 'modelo', fase: 'fim', id: 'modelo-1', desde: T + 300, ms: 1800, entrada: 50, saida: 30 }, 2100); ev({ tipo: 'resumo', ms: 2200, chamadas: 1, ferramentas: 0, erros: 0, entrada: 50, saida: 30 }, 2200); ev({ tipo: 'fim' }, 2200);
+  } });
+  const cartoes = r.p.locator('.cv-msg.assistant .cv-cartao');
+  await cartoes.nth(1).waitFor();
+  assert.deepEqual(await cartoes.locator('.cv-cartao-frase').allInnerTexts(), ['1 passo', '1 passo']);
+  assert.equal(await r.p.locator('.cv-msg.assistant .cv-cartao-trace').count(), 2);
+  await cartoes.nth(1).locator('.cv-cartao-frase').click();
+  assert.equal(await cartoes.nth(1).locator('.cv-passo-detalhe').innerText(), '14,7 mil de entrada (14,5 mil do cache), 148 de saída');
+  await cartoes.nth(0).locator('.cv-cartao-frase').click();
+  assert.equal(await cartoes.nth(0).locator('.cv-passo-detalhe').count(), 0, 'sem tokens medidos, sem detalhe');
+  await foto(r.p, 'gravadas-claude-code.png');
+  await r.p.locator('.hist-titulo', { hasText: 'Rotina das 8h' }).click();
+  const linha = r.p.locator('.cv-msg.assistant .cv-cartao');
+  await linha.waitFor();
+  assert.equal(await linha.locator('.cv-cartao-frase').innerText(), '1 passo');
+  await linha.locator('.cv-cartao-trace').click();
+  await r.p.locator('dialog.tr[open]').waitFor();
+  assert.equal(await r.p.locator('dialog.tr .tr-num', { hasText: 'Tokens' }).locator('dd').innerText(), '80');
   assert.deepEqual(r.erros, []);
 });

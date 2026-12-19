@@ -95,9 +95,7 @@ export function montarTrace(m) {
   }
   const modelos = medido ? trace.modelos ?? [] : [];
   for (const [i, x] of modelos.entries()) {
-    const ent = entradaToda(x);
-    const tokens = [ent !== undefined && `${milhares(ent)} de entrada${x.cacheLido ? ` (${milhares(x.cacheLido)} do cache)` : ''}`, x.saida !== undefined && `${milhares(x.saida)} de saída`].filter(Boolean).join(', ');
-    linhas.push({ id: `m${i}`, tipo: 'modelo', rotulo: x.texto || 'Chamada ao modelo', detalhe: tokens, ini: x.ini, ms: x.ms, ok: true });
+    linhas.push({ id: `m${i}`, tipo: 'modelo', rotulo: x.texto || ROTULO_MODELO, detalhe: tokensDaChamada(x), ini: x.ini, ms: x.ms, ok: true });
     fim = Math.max(fim, x.ini + x.ms);
   }
   // Ordem do tempo; empate fica na ordem em que chegaram (o modelo antes da tool que ele pediu).
@@ -112,6 +110,23 @@ export function montarTrace(m) {
   }
   for (const l of linhas) { l.tempo = tempoCurto(l.ms); Object.assign(l, posicao(l.ini, l.ms, total)); }
   return { medido, comModelo: modelos.length > 0, total, duracao: duracaoDoTurno ?? fim, linhas, marcas: marcas(total), numeros: numerosDo({ linhas, modelos, resumo, duracao: duracaoDoTurno ?? fim, custo: m.custo, medido }) };
+}
+
+// "15,2 mil de entrada (14,5 mil do cache), 148 de saída": só o que o motor mediu; nada medido, texto vazio.
+export function tokensDaChamada(x) {
+  const ent = entradaToda(x ?? {});
+  return [ent !== undefined && `${milhares(ent)} de entrada${x.cacheLido ? ` (${milhares(x.cacheLido)} do cache)` : ''}`, x?.saida !== undefined && `${milhares(x.saida)} de saída`].filter(Boolean).join(', ');
+}
+
+// Resposta sem ferramenta (um "oi"): o cartão lista as chamadas ao modelo como passos, para ter "Ver passos" e o Trace como
+// qualquer outra resposta, de qualquer modelo e agente. Aceita as chamadas gravadas (trace.modelos) e as do turno ao vivo
+// (passos.mjs: `desde`, e `ms` só quando acabou). Não vão para o banco: saem do trace na hora de desenhar.
+export const ROTULO_MODELO = 'Chamada ao modelo';
+export function passosDoModelo(modelos) {
+  return (Array.isArray(modelos) ? modelos : []).filter((x) => x && (naoNeg(x.ms) !== undefined || naoNeg(x.desde) !== undefined)).map((x) => {
+    const ms = naoNeg(x.ms), detalhe = tokensDaChamada(x);
+    return { rotulo: ROTULO_MODELO, modelo: true, ...(detalhe && { detalhe }), ...(ms !== undefined ? { ms, ok: true } : { desde: x.desde }) };
+  });
 }
 
 // Tudo o que a chamada mandou ao modelo. `entrada` é só a parte nova, fora do cache (como no `usage` da Anthropic e do

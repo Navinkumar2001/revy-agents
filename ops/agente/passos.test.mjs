@@ -328,6 +328,11 @@ test("criarMedidor: cada volta do modelo com tempo e tokens; o resumo soma, cont
   t = 6000; assert.deepEqual(m.modeloFim({ usage: { input: 0, output: 0 } }), { tipo: "modelo", fase: "fim", id: "modelo-2", desde: 5000, ms: 1000 });
   t = 37_000;
   assert.deepEqual(m.resumo(), { tipo: "resumo", ms: 36_000, chamadas: 2, ferramentas: 2, erros: 1, entrada: 100, saida: 20, cacheLido: 9000, cacheEscrito: 50 });
+  // Resposta sem usage na mensagem: vale o usage do próprio llm_output (o gateway informa o total da tentativa).
+  const g = criarMedidor(() => 0); g.modeloInicio();
+  assert.deepEqual(g.modeloFim({ content: [] }, { input: 40, output: 12, cacheRead: 15_000, total: 15_052 }), { tipo: "modelo", fase: "fim", id: "modelo-1", desde: 0, ms: 0, entrada: 40, saida: 12, cacheLido: 15_000 });
+  g.modeloInicio();
+  assert.equal(g.modeloFim({ usage: { input: 5, output: 1 } }, { input: 999 }).entrada, 5, "o da mensagem vale mais");
   // Sem usage em nenhuma volta, o resumo vai sem tokens (não zero).
   const s = criarMedidor(() => 0); s.modeloInicio(); s.modeloFim({});
   assert.deepEqual(s.resumo(), { tipo: "resumo", ms: 0, chamadas: 1, ferramentas: 0, erros: 0 });

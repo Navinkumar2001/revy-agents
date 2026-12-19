@@ -21,7 +21,7 @@ const FONTES = {
   'Pesquisando na web': 'web', 'Lendo uma página': 'web',
   'Usando o navegador': 'navegador',
   'Pedindo à prospecção': 'prospecção', 'Olhando a prospecção': 'prospecção', 'Buscando lojas no Maps': 'prospecção', 'Escrevendo um rascunho': 'prospecção', 'Pesquisando o nicho': 'prospecção',
-  'Perguntando a um agente': null, 'Trabalhando': null, 'Procurando a ferramenta': null, 'Delegando uma parte': null, 'Esperando as partes': null, 'Organizando as tarefas': null,
+  'Chamada ao modelo': null, 'Perguntando a um agente': null, 'Trabalhando': null, 'Procurando a ferramenta': null, 'Delegando uma parte': null, 'Esperando as partes': null, 'Organizando as tarefas': null,
 };
 // Rótulos gravados antes de 2 dez 2026 (histórico do banco).
 const LEGADO = {

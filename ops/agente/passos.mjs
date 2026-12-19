@@ -241,9 +241,11 @@ export function criarMedidor(agora = Date.now) {
       chamadas++;
       return { tipo: "modelo", fase: "inicio", id: aberta.id, desde: aberta.desde };
     },
-    modeloFim(ultima) {
+    // `doEvento`: o `usage` do próprio llm_output (o total da tentativa). Só vale quando a resposta não traz o dela: há
+    // provedor que não põe usage na mensagem, e o gateway ainda soma o da tentativa.
+    modeloFim(ultima, doEvento) {
       if (!aberta) return null;
-      const uso = usoDe(ultima?.usage), a = aberta;
+      const daResposta = usoDe(ultima?.usage), uso = Object.keys(daResposta).length ? daResposta : usoDe(doEvento), a = aberta;
       aberta = null;
       for (const [k, v] of Object.entries(uso)) { soma[k] += v; comUso = true; }
       return { tipo: "modelo", fase: "fim", id: a.id, desde: a.desde, ms: Math.max(0, agora() - a.desde), ...uso };
