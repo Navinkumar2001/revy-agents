@@ -92,6 +92,21 @@
 .sb-eu-nome small{font-size:.84em;color:var(--muted);font-weight:500}
 .sb-eu-nome small:empty{display:none}
 .sb-eu>svg{color:var(--muted)}
+/* Pílula de atualização, no topo do pé (pilula-atualizacao.mjs): app pronto para reiniciar ou painel novo para recarregar.
+   Azul discreto, a mesma cor do agente com esteira; a frase diz o que é, e o botão claro diz o que fazer. */
+.sb-atualizar{--az:#4F7DF3;display:flex;align-items:center;gap:.4em;min-width:0;min-height:2.6em;padding:.25em .25em .25em .8em;border:1px solid color-mix(in srgb,var(--az) 40%,var(--line));border-radius:999px;background:color-mix(in srgb,var(--az) 15%,var(--surface));color:color-mix(in srgb,var(--az) 30%,var(--ink));font-size:.84em;font-weight:650;letter-spacing:-.01em;animation:sb-atualizar-entra .32s var(--mola)}
+.sb-atualizar-texto{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb .sb-atualizar-botao{flex:none;display:inline-flex;align-items:center;gap:.3em;min-height:2.1em;padding:0 .7em 0 .55em;border-radius:999px;background:var(--revy-branco,#FAFAFA);color:var(--revy-preto,#0A0A0A);font-weight:650;transition:transform .2s var(--mola),opacity .2s}
+.sb .sb-atualizar-botao:hover{background:#fff}
+.sb .sb-atualizar-botao:disabled{opacity:.6;cursor:progress}
+.sb .sb-atualizar-botao svg{width:1.05em;height:1.05em;stroke-width:2.1;transition:transform .4s var(--mola)}
+.sb .sb-atualizar-botao:hover svg{transform:rotate(90deg)}
+[data-theme=light] .sb-atualizar{background:color-mix(in srgb,var(--az) 10%,var(--surface));color:color-mix(in srgb,var(--az) 55%,var(--ink))}
+[data-theme=light] .sb .sb-atualizar-botao{box-shadow:0 0 0 1px color-mix(in srgb,var(--az) 30%,transparent),0 1px 2px rgba(0,0,0,.08)}
+@keyframes sb-atualizar-entra{from{opacity:0;transform:translateY(.4em)}}
+/* No celular a barra é gaveta: um ponto azul no botão que a abre avisa que tem novidade lá dentro. */
+.sb-abrir[data-novidade]::after{content:"";position:absolute;top:7px;right:7px;width:8px;height:8px;border-radius:50%;background:#4F7DF3;box-shadow:0 0 0 2px var(--surface)}
+@media(prefers-reduced-motion:reduce){.sb-atualizar{animation:none}.sb .sb-atualizar-botao svg{transition:none}}
 /* Reabrir a barra recolhida (no celular, abrir a gaveta): botão no canto de cima, à esquerda. */
 .sb-abrir,.sb-fundo{display:none}
 /* Recolhida, no computador: a faixa de ícones. As linhas ficam da largura da coluna e cortam o texto; o nome aparece
@@ -110,6 +125,12 @@
   .sb-fechada .limites{grid-template-columns:minmax(0,1fr);width:var(--sb-cel)}
   .sb-fechada .sb .lim-botao{grid-template-columns:minmax(0,1fr);justify-items:center;padding:.4em .1em;font-size:.82em}
   .sb-fechada .lim-botao :is(.lim-logo,.lim-marca){display:none}
+  /* Recolhida: a pílula vira só o ↻ na coluna dos ícones; o title diz o que é. */
+  .sb-fechada .sb-atualizar{width:var(--sb-cel);min-height:0;font-size:1em;padding:0;border:0;background:none;animation:none}
+  .sb-fechada .sb-atualizar-texto,.sb-fechada .sb-atualizar-botao span{display:none}
+  .sb-fechada .sb .sb-atualizar-botao{width:var(--sb-cel);height:var(--sb-cel);padding:0;justify-content:center;border-radius:.65em;border:1px solid color-mix(in srgb,var(--az) 40%,var(--line));background:color-mix(in srgb,var(--az) 15%,var(--surface));color:color-mix(in srgb,var(--az) 30%,var(--ink));box-shadow:none}
+  [data-theme=light].sb-fechada .sb .sb-atualizar-botao{background:color-mix(in srgb,var(--az) 10%,var(--surface));color:color-mix(in srgb,var(--az) 55%,var(--ink))}
+  .sb-fechada .sb .sb-atualizar-botao svg{width:1.33em;height:1.33em;stroke-width:1.9}
 }
 .sb-abrir{position:fixed;z-index:11;top:12px;left:12px;place-items:center;width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);cursor:pointer}
 .sb-abrir:hover{background:var(--hover)}
