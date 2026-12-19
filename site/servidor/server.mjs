@@ -379,8 +379,6 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // Teto do Claude da pessoa (config/tetos.json); arquivo ilegível vale o padrão.
   const tetosDe = pessoa => { let t; try { t = lerTetos(raiz); } catch { t = validarTetos({}); } return tetoDe(t, pessoa); };
   const tetoDoClaude = pessoa => tetosDe(pessoa).claudeUsdPorMes;
-  // Modelo da conversa. O Claude tem teto por pessoa no mês; bateu, ou o banco não deixa conferir, volta ao padrão sem
-  // Claude e avisa. Sem outro modelo conectado, recusa em vez de responder com o Claude.
   // Claude Code logado (o dono, com o Claude no Chat): o "conecte um modelo" vira "falta a chave do gateway".
   const claudeLogado = async () => { try { return terminalLigado() && (await claudeCode.estado({rapido:true}))?.estado === 'logado'; } catch { return false; } };
   // O aviso do topo da conversa (agente.aviso e, para quem só roda no Claude Code, avisoSoClaudeCode). `cc`: o login do Claude Code, ou null.
@@ -392,6 +390,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // Turno que vai pelo gateway sem chave nenhuma: o texto diz o que falta (com o Claude logado, só a chave do gateway).
   // O Claude Code é só do dono: para o colaborador vale o texto de sempre.
   const semGateway = async quem => { let doDono = false; try { doDono = lerPessoas(raiz)[quem]?.dono === true; } catch { /* sem pessoas.json */ } return erro(503, conecteUmModelo(env ?? process.env, { claudeCode: doDono && await claudeLogado() })); };
+  // Modelo da conversa. O Claude tem teto por pessoa no mês; bateu, ou o banco não deixa conferir, volta ao padrão sem
+  // Claude e avisa. Sem outro modelo conectado, recusa em vez de responder com o Claude.
   const escolhaComTeto = async (dados, quem) => {
     if (!provedoresConectados(env ?? process.env).length) throw await semGateway(quem);
     const escolha = escolhaDaConversa(dados, env ?? process.env);
