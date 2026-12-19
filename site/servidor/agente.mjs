@@ -181,6 +181,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     const aviso = conferirEnv && !provedoresConectados(env).length ? conecteUmModelo(env) : null;
     return { disponivel: dono !== null, dono, motivo, aviso };
   }
+  // `aviso` aqui é o do gateway: todo turno que passa por este módulo roda nele (o Claude Code tem rota própria).
   // Sem dono ou sem modelo conectado o pedido para aqui; `andamento` e `cancelar` não barram por falta de modelo: sem modelo não há turno a parar nem lista a mostrar.
   function exigir(atual) {
     if (!atual.disponivel) throw erro(503, atual.motivo);
@@ -340,5 +341,6 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
 
   // Falhas recentes desta pessoa, para a página que perdeu o pedido mostrar o motivo (site/servidor/falhas.mjs).
   const falhasDe = (pessoa) => { const atual = estado(pessoa); return atual.disponivel ? falhas.de(atual.dono) : []; };
-  return { estado, enviar, resumir, melhorar, andamento, falhas: falhasDe, cancelar };
+  // `confereModelo`: o painel calcula o aviso do topo (avisoDeModelo) só quando este agente confere as chaves do .env.
+  return { estado, enviar, resumir, melhorar, andamento, falhas: falhasDe, cancelar, confereModelo: conferirEnv };
 }

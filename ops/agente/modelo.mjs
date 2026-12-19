@@ -55,7 +55,15 @@ export const PREFERENCIA = ['opencode-go/deepseek-v4.1-flash', 'deepseek/deepsee
 export const CONECTE_UM_MODELO = 'Conecte um modelo: no seu terminal, rode node ops/agente/modelos.mjs chave opencode-go (DeepSeek) ou node ops/agente/modelos.mjs chave anthropic (Claude).';
 // No app de desktop (modo B) não há terminal: a chave entra pela tela de conectar contas do próprio app.
 export const CONECTE_PELO_APP = 'Conecte um modelo: clique no ícone da Revy perto do relógio e escolha "Conectar contas".';
-export const conecteUmModelo = (env = process.env) => (env.BRAIN_SUPERVISOR === 'desktop' ? CONECTE_PELO_APP : CONECTE_UM_MODELO);
+// Com o Claude Code logado o dono já tem um modelo (o Claude): o que falta é só a chave do gateway, para o que roda nele.
+export const FALTA_CHAVE_DO_GATEWAY = 'Falta a chave do DeepSeek (ou OpenCode) para isto. No seu terminal, rode node ops/agente/modelos.mjs chave opencode-go.';
+export const FALTA_CHAVE_PELO_APP = 'Falta a chave do DeepSeek (ou OpenCode) para isto. Conecte em: ícone da Revy perto do relógio → Conectar contas.';
+// `claudeCode`: o Claude Code está logado (o turno que pediu o gateway não é o do Claude).
+export const conecteUmModelo = (env = process.env, { claudeCode = false } = {}) => {
+  const desktop = env.BRAIN_SUPERVISOR === 'desktop';
+  if (claudeCode) return desktop ? FALTA_CHAVE_PELO_APP : FALTA_CHAVE_DO_GATEWAY;
+  return desktop ? CONECTE_PELO_APP : CONECTE_UM_MODELO;
+};
 
 // Seletor da conversa (spec do banco, seção 6): o padrão é o DeepSeek no esforço máximo. O Claude só para quem
 // usa o painel (os donos); o Telegram não passa por aqui e fica sempre no modelo do gateway.
@@ -116,6 +124,14 @@ export const opcoesDaConversa = (env = process.env, precos = {}, { claudeCode = 
     ...(claudeCode ? [{ ...CLAUDE_CODE, nome: NOMES_DO_SELETOR.claude, entrada: null }] : claudeApi ? [doGateway(claudeApi, NOMES_DO_SELETOR.claude)] : []),
   ];
 };
+// O aviso do topo da conversa: só quando nenhum modelo do seletor roda. O seletor só lista modelo com chave (opcoesDaConversa
+// e a lista da esteira), então com o Claude Code logado o Claude está lá e não há o que avisar. `soClaudeCode`: agente que
+// só roda no Claude Code (Desenvolvedor, Prospecção); a chave do gateway só conta para ele se for a do OpenCode.
+export function avisoDeModelo(env = process.env, { claudeCode = false, soClaudeCode = false } = {}) {
+  if (claudeCode) return null;
+  if (soClaudeCode ? temClaudeCodeDeepseek(env) : provedoresConectados(env).length) return null;
+  return conecteUmModelo(env);
+}
 // Escolha que veio do navegador: modelo da lista, com chave, e esforço que ele aceita. Sem escolha, o padrão.
 export function escolhaDaConversa({ modelo, esforco } = {}, env = process.env) {
   if (modelo === undefined || modelo === null) {

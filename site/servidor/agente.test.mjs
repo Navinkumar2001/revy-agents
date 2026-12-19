@@ -10,7 +10,7 @@ import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { lerErros } from '../../ops/comum/erros.mjs';
 import { criarServidor } from './server.mjs';
-import { CONECTE_UM_MODELO } from '../../ops/agente/modelo.mjs';
+import { CONECTE_UM_MODELO, CONECTE_PELO_APP, FALTA_CHAVE_PELO_APP } from '../../ops/agente/modelo.mjs';
 import { arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 
 const NOTA = '[Painel: pode usar markdown — títulos curtos, listas e tabelas para números. Comece pelo resumo em uma linha.]';
@@ -416,6 +416,34 @@ test('só o Claude conectado: o padrão é o Sonnet; no teto ou com o banco fora
  assert.equal(semModelo.status, 503); assert.equal((await semModelo.json()).erro, CONECTE_UM_MODELO);
  const melhorar = await nenhum.post('/api/projetos/melhorar', { texto: 'instruções' });
  assert.equal(melhorar.status, 503); assert.equal((await melhorar.json()).erro, CONECTE_UM_MODELO);
+});
+test('app de desktop sem chave do gateway: com o Claude Code logado o topo não avisa e o turno do gateway diz que falta só a chave', async t => {
+ const raiz = await fixture(t); await writeFile(join(raiz, '.env'), 'x');
+ await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ claudeSemTerminal: true }));
+ const env = { BRAIN_SUPERVISOR: 'desktop' };
+ const subirCom = async login => {
+  const claudeCode = { estado: async () => ({ estado: login, dica: '' }), andamento: () => [], falhas: () => [] };
+  const s = criarServidor({ raiz, senha: 'x', env, claudeCode, agente: (await import('./agente.mjs')).criarAgente({ raiz, env }) });
+  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const cookie = (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'dono', senha: 'x' }) })).headers.get('set-cookie').split(';')[0];
+  const estado = await (await fetch(url + '/api/agente', { headers: { cookie } })).json();
+  const post = (rota, corpo) => fetch(url + rota, { method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-painel-csrf': estado.csrf }, body: JSON.stringify(corpo) });
+  return { estado, post };
+ };
+ const logado = await subirCom('logado');
+ // O seletor só traz o Claude (sem chave, DeepSeek e Ember não aparecem); o topo fica limpo no agente comum e no Desenvolvedor.
+ assert.deepEqual(logado.estado.modelos.map(m => m.ref), ['claude-code']);
+ assert.equal(logado.estado.agente.aviso, null); assert.equal(logado.estado.agente.avisoSoClaudeCode, null);
+ const melhorar = await logado.post('/api/projetos/melhorar', { texto: 'instruções' });
+ assert.equal(melhorar.status, 503); assert.equal((await melhorar.json()).erro, FALTA_CHAVE_PELO_APP);
+ const mensagem = await logado.post('/api/agente/mensagem', { texto: 'oi', conversa: randomUUID() });
+ assert.equal(mensagem.status, 503); assert.equal((await mensagem.json()).erro, FALTA_CHAVE_PELO_APP);
+ // Sem login e sem chave: nada roda, o texto de hoje.
+ const ausente = await subirCom('ausente');
+ assert.equal(ausente.estado.agente.aviso, CONECTE_PELO_APP); assert.equal(ausente.estado.agente.avisoSoClaudeCode, CONECTE_PELO_APP);
+ const semNada = await ausente.post('/api/projetos/melhorar', { texto: 'instruções' });
+ assert.equal((await semNada.json()).erro, CONECTE_PELO_APP);
 });
 
 test('sinais: pergunta refeita logo depois e turno cortado viram sinal; recusar no cartão também', async t => {
