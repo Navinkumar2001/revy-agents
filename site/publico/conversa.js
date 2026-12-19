@@ -15,7 +15,7 @@ import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoCla
 import { avisoDeTroca, barraDeContexto, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
-import { BOLINHA, bolinhaDoCard, linhaDeBarreira, comentarioHtml, esperaDoCard, faseViva, linhaDeGasto, linhasDeAndamento, nivelDoCard, passosDoCard, situacaoDoCard, nivelHtml, opcoesDeNivelHtml, ondeDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
+import { BOLINHA, bolinhaDoCard, linhaDeBarreira, comentarioHtml, esperaDoCard, faseViva, linhaDeGasto, linhasDeAndamento, nivelDoCard, passosDoCard, situacaoDoCard, nivelHtml, opcoesDeNivelHtml, ondeDoCard, linhaDoTopo, entregasHtml, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 import { montarPassos } from './passos-trilho.mjs';
 import { cartaoDaProposta, semAprovacaoNoChat, separarPropostas, textoDoAjuste } from './prospeccao-proposta.mjs';
 import { montarTrabalho } from './prospeccao-trabalho.mjs';
@@ -1832,10 +1832,36 @@ function pintarNivel(foco = null) {
   }
   if (refoco) (refoco === 'trocar' ? nivelNo.querySelector('.es-nivel-trocar') : opcoesNo?.querySelector(`[data-nivel="${refoco}"]`))?.focus({ preventScroll: true });
 }
+// O painel "Entregas do plano" embaixo do trilho (só com a lista da API; card antigo fica sem ele). Aberto no computador, recolhido
+// no celular; a escolha da pessoa fica por card enquanto a página está aberta. Só redesenha quando algo muda, para a leitura de 3 s
+// não tirar o foco do botão. Devolve o encaixe do link das mudanças no cabeçalho, ou null sem painel.
+const entregasAbertas = new Map();
+let entregasChave = '';
+const noCelular = () => matchMedia('(max-width: 779px)').matches;
+function pintarEntregas(c) {
+  const sec = $('entregas-card'), numero = c?.card?.numero;
+  if (!entregasAbertas.has(numero)) entregasAbertas.set(numero, !noCelular());
+  const html = c ? entregasHtml(c.entregas, { aberto: entregasAbertas.get(numero), repo: c.card.repo }) : '';
+  const chave = `${numero}|${html}`;
+  if (chave !== entregasChave) {
+    const tinhaFoco = sec.contains(document.activeElement) && document.activeElement.classList.contains('en-abre');
+    // O link das mudanças que estava no cabeçalho sai junto; pintarFaixa o põe de novo (linksNo desconectado).
+    sec.innerHTML = html; entregasChave = chave; sec.hidden = !html; // escapado em esteira-conversa.mjs
+    if (tinhaFoco) sec.querySelector('.en-abre')?.focus({ preventScroll: true });
+  }
+  return html ? sec.querySelector('[data-encaixe="entregas-lado"]') : null;
+}
+$('entregas-card').addEventListener('click', (e) => {
+  const b = e.target.closest('.en-abre'), numero = cardAtual?.card?.numero;
+  if (!b || numero == null) return;
+  entregasAbertas.set(numero, b.getAttribute('aria-expanded') !== 'true'); pintarFaixa();
+});
 // A peça de passos do card: passos, situação (cor e texto), "Em <lugar>", o link das mudanças ao lado e o Cancelar card no pé da lista.
+// Embaixo do trilho, a linha "Fazendo a entrega 3 de 5 · Etapa 5 de 8" e o painel de entregas; o link das mudanças vai para o
+// cabeçalho do painel quando ele existe.
 function pintarFaixa(foco = null) {
-  const faixa = $('faixa-esteira'), c = cardAtual;
-  if (!c) { montarPassos(faixa, {}); nivelNo = opcoesNo = linksNo = cancelarNo = null; linksChave = ''; passosAbertos = false; pintarNivel(); return; }
+  const faixa = $('faixa-esteira'), c = cardAtual, sub = $('faixa-sub');
+  if (!c) { montarPassos(faixa, {}); nivelNo = opcoesNo = linksNo = cancelarNo = null; linksChave = ''; passosAbertos = false; pintarNivel(); sub.hidden = true; pintarEntregas(null); return; }
   const { card, arquivos } = c, { situacao, rotulo } = situacaoDoCard(c), lugar = ondeDoCard(card);
   const passos = passosDoCard(c.etapas, arquivos).map((p) => (situacao === 'pronto' ? { ...p, estado: 'feita' } : p));
   const nos = montarPassos(faixa, {
@@ -1848,18 +1874,24 @@ function pintarFaixa(foco = null) {
       if (arquivoAberto) $('esteira-ponta').querySelector('.es-arquivo')?.scrollIntoView({ block: 'nearest' });
     },
   });
-  if (!nos) { pintarNivel(); return; }
+  if (!nos) { pintarNivel(); sub.hidden = true; pintarEntregas(null); return; }
   pintarNivel(foco);
+  const linha = linhaDoTopo(passos, c.entregas);
+  if (sub.textContent !== linha) sub.textContent = linha;
+  sub.hidden = !linha;
+  const ladoDoPainel = pintarEntregas(c);
   // O link das mudanças fica à vista com a lista fechada. O texto curto é o do celular; o nome acessível é sempre o longo (aria-label).
   const url = urlDaPr(card.pr);
-  const icone = Boolean(nivelDoCard(c)?.pode), chaveLink = `${url ?? ''}|${icone}`; // nível trocável e link juntos: o link vira só o ícone
+  const destino = ladoDoPainel ?? nos.lado;
+  const icone = !ladoDoPainel && Boolean(nivelDoCard(c)?.pode), chaveLink = `${url ?? ''}|${icone}`; // nível trocável e link juntos: o link vira só o ícone
+  if (linksNo?.isConnected && linksNo.parentElement !== destino) destino.append(linksNo);
   if (chaveLink !== linksChave || (url && !linksNo?.isConnected)) {
     linksNo?.remove(); linksNo = null; linksChave = chaveLink;
     if (url) {
       const a = elemento('a', undefined, `es-link es-link-pr${icone ? ' es-link-icone' : ''}`); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.setAttribute('aria-label', 'Ver as mudanças');
       const longo = elemento('span', 'Ver as mudanças', 'es-link-longo'), curto = elemento('span', 'Mudanças', 'es-link-curto'); curto.setAttribute('aria-hidden', 'true');
       const seta = comoNo('<svg class="es-link-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 17 17 7M9 7h8v8"/></svg>');
-      a.append(longo, curto, seta); nos.lado.append(a); linksNo = a;
+      a.append(longo, curto, seta); destino.append(a); linksNo = a;
     }
   }
   // Cancelar card mora no pé da lista, longe da conversa: nela, parecia uma resposta do agente. Um botão por card, para o pedido de
