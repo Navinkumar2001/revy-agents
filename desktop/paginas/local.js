@@ -12,6 +12,7 @@ $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
   for (const el of document.querySelectorAll("[data-erro]")) el.textContent = "";
   const dados = Object.fromEntries(campos.map((c) => [c, $(c).value]));
+  dados.acessoCompleto = document.querySelector('input[name="acesso"]:checked')?.value === "completo";
   $("criar").disabled = true;
   const r = await window.revy.comecarLocal(dados);
   $("criar").disabled = false;

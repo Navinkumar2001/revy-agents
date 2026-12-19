@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
-import { MODULOS, containerDoBanco, lerCliente, moduloLigado, perfilDoOpenClaw, pastaNavegador, pastaNavegadorClaudeCode } from "./cliente.mjs";
+import { MODULOS, claudeNoChat, containerDoBanco, lerCliente, moduloLigado, perfilDoOpenClaw, pastaNavegador, pastaNavegadorClaudeCode } from "./cliente.mjs";
 import { lerErros } from "./erros.mjs";
 
 const pastaVazia = () => mkdtempSync(join(tmpdir(), "cliente-"));
@@ -113,6 +113,14 @@ test("terminal: padrão ligado; só aceita booleano", () => {
   assert.equal(lerCliente(pastaVazia()).terminal, true);
   assert.equal(lerCliente(pastaCom({ terminal: false })).terminal, false);
   assert.equal(lerCliente(pastaCom({ terminal: "não" }), { registrar: () => {} }).terminal, true);
+});
+
+test("claudeSemTerminal: padrão desligado; o Claude do Chat vale com terminal ou com ele", () => {
+  assert.equal(lerCliente(pastaVazia()).claudeSemTerminal, false);
+  assert.equal(lerCliente(pastaCom({ claudeSemTerminal: "sim" }), { registrar: () => {} }).claudeSemTerminal, false);
+  assert.equal(claudeNoChat(lerCliente(pastaVazia())), true);
+  assert.equal(claudeNoChat(lerCliente(pastaCom({ terminal: false }))), false);
+  assert.equal(claudeNoChat(lerCliente(pastaCom({ terminal: false, claudeSemTerminal: true }))), true);
 });
 
 test("esteira: sem o campo vale o padrão; válido é lido; inválido cai no padrão", () => {

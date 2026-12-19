@@ -471,6 +471,22 @@ test('tiqueSeLigado: com o módulo desligado em runtime nada é despachado', asy
   assert.deepEqual(chamadas, ['tique']);
 });
 
+test('sem Acesso completo (terminal: false): o Desenvolvedor aparece, explica e não roda', async (t) => {
+  const raiz = await fixture(t); const chamadas = [];
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ terminal: false, claudeSemTerminal: true, modulos: { desenvolvedor: true } }));
+  const tiques = [];
+  assert.equal(tiqueSeLigado({ tique: () => { tiques.push(1); return 1; } }, raiz), null);
+  assert.deepEqual(tiques, []);
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa(chamadas) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const opcoes = await (await fetch(url + '/api/esteira/opcoes', { headers: dono })).json();
+  assert.match(opcoes.semAcesso, /Acesso completo/);
+  const r = await post(url, '/api/esteira/criar', dono, opcoes.csrf, { agente: 'dev', pedido: 'oi' });
+  assert.equal(r.status, 409);
+  assert.match((await r.json()).erro, /Acesso completo/);
+  assert.deepEqual(chamadas, []);
+});
+
 test('banco preguiçoso (função, como em produção): a lista de cards chega ao banco sem TypeError', async (t) => {
   const raiz = await fixture(t);
   const consultas = [];

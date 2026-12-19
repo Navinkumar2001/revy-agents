@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BINARIO, estadoDoClaude, executarSimples, versaoDoClaude } from './login.mjs';
+import { BINARIO, DICA_LOGIN_APP, estadoDoClaude, executarSimples, versaoDoClaude } from './login.mjs';
 
 test('BINARIO: CLAUDE_BIN manda; senão o instalador oficial em ~/.local/bin; senão o do PATH', () => {
   const home = '/home/g';
@@ -80,4 +80,11 @@ test('estadoDoClaude repassa env ao executor', async () => {
   const r = await estadoDoClaude({ executar, bin: 'claude', agora: AGORA, env });
   assert.equal(r.estado, 'logado');
   assert.deepEqual(visto, { bin: 'claude', args: ['auth', 'status', '--json'], opcoes: { env } });
+});
+
+test('no app de desktop a dica de login aponta para o menu do app, não para a VPS', async () => {
+  const fora = async () => ({ status: 1, stdout: '{"loggedIn":false}' });
+  const r = await estadoDoClaude({ executar: fora, ambiente: { BRAIN_SUPERVISOR: 'desktop' } });
+  assert.deepEqual(r, { estado: 'expirou', dica: DICA_LOGIN_APP });
+  assert.match((await estadoDoClaude({ executar: fora, ambiente: {} })).dica, /VPS/);
 });

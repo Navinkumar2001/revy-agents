@@ -25,7 +25,7 @@ import { lerApps, appDoCatalogo } from '../../ops/conexoes/composio-apps.mjs';
 import { ligarComposio } from './composio-ligar.mjs';
 import { criarContasComposio, visiveisPara } from './contas-composio.mjs';
 import { paginaDePrints, CSP_DOS_PRINTS } from './prints-do-card.mjs';
-import { lerCliente, moduloLigado } from '../../ops/comum/cliente.mjs';
+import { claudeNoChat, lerCliente, moduloLigado } from '../../ops/comum/cliente.mjs';
 import { filaMultipessoa } from '../../ops/empresa/fila-multipessoa.mjs';
 import { whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
 import { criarCanalWhatsapp, TEXTOS as TEXTOS_ZAP } from './canal-whatsapp.mjs';
@@ -351,8 +351,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   const nomeOuId = (id) => { try { return nomeDe(raiz, id); } catch { return id; } };
   // Voz: lido a cada pedido, como o de pessoas. Desligado, as rotas e os arquivos voz* não existem (404 de sempre).
   const vozLigada = () => moduloLigado('voz', raiz);
-  // terminal: false no config/cliente.json: sem Claude Code no Chat (shell no host do painel).
-  const terminalLigado = () => lerCliente(raiz).terminal;
+  // terminal: false no config/cliente.json: sem Claude Code no Chat (shell no host do painel), a não ser que o app de
+  // desktop o peça sem shell (claudeSemTerminal; claudeNoChat). O nome ficou: é o portão do Claude Code no Chat.
+  const terminalLigado = () => claudeNoChat(lerCliente(raiz));
   // Contas do Claude Code: lido a cada pedido. Desligado, a rota dos limites não existe.
   const contasClaudeLigado = () => moduloLigado('contasClaude', raiz);
   const contasComposio = criarContasComposio({ raiz, env: env ?? process.env, buscar: buscarContas, buscarMarcas, ligado: pessoasLigado });

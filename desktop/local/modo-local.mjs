@@ -4,8 +4,8 @@
 // Ordem de subida: varrer sobras de uma queda → baixar (OpenClaw e Claude Code, só se faltam) → portas livres → banco →
 // migrações → serviços. Ordem de descida: serviços (e os soltos da árvore) → banco, sempre por último: os serviços escrevem
 // nele até sair.
-import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, linkSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -13,6 +13,8 @@ import { bancoEmbutido } from "./banco.mjs";
 import { pastasDeDados, recursos as recursosPadrao } from "./caminhos.mjs";
 import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, portasParaSubir, processosDoApp } from "./logica-local.mjs";
 import { criarSupervisor } from "./supervisor.mjs";
+import { baixarGh, baixarNavegador, entrarNoGithub, estadoDoGithub, ghDaPasta, navegadorPronto } from "./desenvolvedor.mjs";
+import { gitDoMinGit } from "./caminhos.mjs";
 
 const TAREFA = join(dirname(fileURLToPath(import.meta.url)), "tarefa.mjs");
 
@@ -97,12 +99,38 @@ async function esperar(conferir, { limiteMs, passoMs = 1000 }) {
   return false;
 }
 
+// Pedidos de subida que o motor deixa em estado/servicos-pedidos/ (servico.mjs `subir` no app). Cada arquivo vira um
+// `supervisor.subir` e sai da pasta. Devolve os nomes que ficaram de pé.
+const PEDIDOS = join("estado", "servicos-pedidos");
+export function atenderPedidos(ws, supervisor) {
+  let nomes;
+  try { nomes = readdirSync(join(ws, PEDIDOS)); } catch { return []; }
+  const subiram = [];
+  for (const nome of nomes) {
+    try { rmSync(join(ws, PEDIDOS, nome), { force: true }); } catch { continue; }
+    if (supervisor.subir(nome)) subiram.push(nome);
+  }
+  return subiram;
+}
+
+// Acesso completo (escolha da pessoa): `terminal` no config/cliente.json do workspace. O Claude do Chat fica ligado nos
+// dois casos (claudeSemTerminal); sem terminal, ele roda sem Bash. Devolve true se o arquivo mudou.
+export function gravarAcesso(ws, completo) {
+  const arquivo = join(ws, "config", "cliente.json");
+  const atual = JSON.parse(readFileSync(arquivo, "utf8"));
+  if (atual.terminal === Boolean(completo) && atual.claudeSemTerminal === true) return false;
+  const novo = { ...atual, terminal: Boolean(completo), claudeSemTerminal: true };
+  writeFileSync(`${arquivo}.tmp`, JSON.stringify(novo, null, 2) + "\n");
+  renameSync(`${arquivo}.tmp`, arquivo);
+  return true;
+}
+
 // `dados`: pasta do app; `exe`: o executável que vira Node; `casa`: HOME dos filhos (os testes isolam).
 export function criarModoLocal({ dados, exe = process.execPath, recursos = recursosPadrao(), claudeCode, casa, log = () => {} }) {
   const pastas = pastasDeDados(dados);
   const { motor, mingit, npm } = recursos;
   const claudeExe = join(pastas.claude, "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe");
-  let node = null, supervisor = null, banco = null, workspace = null;
+  let node = null, supervisor = null, banco = null, workspace = null, pedidos = null, loginGithub = null;
 
   // node.exe ao lado do app e os atalhos do npm na pasta de dados; a cada abertura (o app pode ter mudado de lugar).
   function prepararNode() {
@@ -113,7 +141,7 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
 
   function ambiente() {
     const base = { ...process.env, ...(casa ? { HOME: casa, USERPROFILE: casa } : {}) };
-    return ambienteDosServicos(base, { node, motor, workspace, mingit, runtime: pastas.runtime, claude: claudeExe, bin: pastas.bin });
+    return ambienteDosServicos(base, { node, motor, workspace, mingit, runtime: pastas.runtime, claude: claudeExe, bin: pastas.bin, gh: join(pastas.gh, "bin"), ghConfig: pastas.ghConfig, navegadores: pastas.navegadores });
   }
   const tarefa = (passo, pedido, aoProgresso) => rodarTarefa(passo, { motor, ...pedido }, { node, env: ambiente(), aoProgresso });
   // O node.exe só entra na varredura quando é a cópia do app (no teste com o node do sistema seria o do computador todo).
@@ -128,10 +156,25 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
     ambiente,
 
     // Primeira abertura: o workspace com dono, senha e identidade do git. Pode rodar de novo (completa o que falta).
-    async preparar({ workspace: ws, nome, email, senha }, aoProgresso) {
+    // `acessoCompleto`: a escolha da tela (terminal no cliente.json); pode mudar depois pelo menu (acesso).
+    async preparar({ workspace: ws, nome, email, senha, acessoCompleto = false }, aoProgresso) {
       prepararNode();
       workspace = ws;
-      return tarefa("workspace", { workspace: ws, nome, email, senha }, aoProgresso);
+      const r = await tarefa("workspace", { workspace: ws, nome, email, senha }, aoProgresso);
+      gravarAcesso(ws, acessoCompleto);
+      return r;
+    },
+
+    // Acesso completo: lido do cliente.json do workspace.
+    acessoCompleto(ws = workspace) {
+      try { return JSON.parse(readFileSync(join(ws, "config", "cliente.json"), "utf8")).terminal === true; } catch { return false; }
+    },
+    // Troca o Acesso completo. O painel lê o cliente.json a cada pedido; o gateway gera a config (shell do dono) ao subir.
+    async trocarAcesso(completo) {
+      if (!gravarAcesso(workspace, completo)) return { mudou: false };
+      log(`acesso completo: ${completo ? "ligado" : "desligado"}`);
+      if (supervisor) await reiniciarServicos(["gateway"]);
+      return { mudou: true };
     },
 
     // Sobe tudo. Devolve { portas, origem } quando o painel responde.
@@ -169,6 +212,9 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
         log: (l) => log(`servico ${l}`),
       });
       supervisor.ligar();
+      // O WhatsApp pessoal e outros sob demanda: o motor pede por arquivo; o app confere a cada 2 s.
+      clearInterval(pedidos);
+      pedidos = setInterval(() => { try { const s = atenderPedidos(ws, supervisor); if (s.length) log(`sob demanda: ${s.join(", ")}`); } catch (e) { log(`pedidos: ${e.message}`); } }, 2000);
       const origem = `http://127.0.0.1:${portas.painel}`;
       const pronto = await esperar(async () => (await fetch(`${origem}/saude`, { signal: AbortSignal.timeout(3000) })).status === 200, { limiteMs: 90_000 });
       if (!pronto) throw new Error(`o painel não respondeu em 90 s; veja ${join(ws, ".git", "brain-servico-painel.log")}`);
@@ -178,10 +224,12 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
 
     // Serviços primeiro, banco por último. Pode ser chamado mais de uma vez.
     async desligar() {
+      clearInterval(pedidos);
+      pedidos = null;
       if (supervisor) { await supervisor.desligar(); log("serviços desligados"); }
       supervisor = null;
       // O gateway que o `exec` do bash soltou da árvore: a caça do motor (pelo perfil) e a varredura do que é do app.
-      if (node && workspace) await tarefa("parar", { workspace, nomes: ["gateway", "painel", "timer", "timer-lento", "vigia"] }).catch((e) => log(`parar: ${e.message}`));
+      if (node && workspace) await tarefa("parar", { workspace, nomes: ["gateway", "painel", "timer", "timer-lento", "vigia", "whatsapp-pessoal"] }).catch((e) => log(`parar: ${e.message}`));
       if (node) await varrer(daVarredura());
       if (banco) await banco.parar();
       banco = null;
@@ -207,6 +255,36 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
         regenerar: async () => {}, // o gateway.sh gera a config de novo ao subir
         reiniciar: () => reiniciarServicos(["gateway", "painel"]),
       });
+    },
+
+    // Preparar o Desenvolvedor (desenvolvedor.mjs): o que já está aqui e o que falta.
+    estadoDoDesenvolvedor() {
+      if (!node) prepararNode();
+      const env = ambiente();
+      const versao = (cmd, args) => { try { return /(\d+\.\d+\.\d+)/.exec(spawnSync(cmd, args, { encoding: "utf8", windowsHide: true, timeout: 10_000 }).stdout)?.[1] ?? "?"; } catch { return "?"; } };
+      let npmVersao = "?";
+      try { npmVersao = JSON.parse(readFileSync(join(dirname(dirname(npm)), "package.json"), "utf8")).version; } catch { /* sem npm */ }
+      return {
+        acesso: this.acessoCompleto(),
+        github: estadoDoGithub({ gh: ghDaPasta(pastas.gh), env }),
+        navegador: navegadorPronto(pastas.navegadores),
+        node: { versao: process.versions.node, npm: npmVersao, git: versao(gitDoMinGit(mingit), ["--version"]) },
+      };
+    },
+    // Baixa o gh (se falta) e entra no GitHub da pessoa pelo código de aparelho. Um login por vez.
+    async entrarNoGithub(aoCodigo) {
+      if (!node) prepararNode();
+      loginGithub?.cancelar();
+      await baixarGh({ pasta: pastas.gh });
+      mkdirSync(pastas.ghConfig, { recursive: true });
+      loginGithub = entrarNoGithub({ gh: ghDaPasta(pastas.gh), env: ambiente(), aoCodigo });
+      try { return await loginGithub.fim; } finally { loginGithub = null; }
+    },
+    cancelarGithub() { loginGithub?.cancelar(); },
+    async baixarNavegador(aoLinha) {
+      if (!node) prepararNode();
+      mkdirSync(pastas.navegadores, { recursive: true });
+      return baixarNavegador({ node, motor, pasta: pastas.navegadores, env: ambiente(), aoLinha });
     },
 
     // Login do Claude da própria pessoa (a conta pessoal, ~/.claude), pelo mesmo fluxo da tela do painel.

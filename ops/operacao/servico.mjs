@@ -674,12 +674,20 @@ export function reiniciar(nomes = [], { raiz: raizDada, plataforma = process.pla
 
 // Os serviços são filhos do app de desktop (modo B), não tarefas do agendador.
 export const doApp = (ambiente = process.env) => ambiente.BRAIN_SUPERVISOR === "desktop";
+// Pedidos de subida para o app (WhatsApp pessoal): um arquivo vazio por serviço; o app vigia a pasta, apaga e sobe.
+export const PEDIDOS_DO_APP = join("estado", "servicos-pedidos");
 
 // Liga um serviço sem matar o que já roda: o systemd e o launchd não sobem o segundo, e a tarefa do Windows ignora a
 // nova rodada com uma de pé. É como o timer e o painel ligam o WhatsApp pessoal.
 export function subir(nome, { raiz = raizDoWorkspace(), plataforma = process.platform, executar = executarDeVerdade, uid = process.getuid?.() ?? 501, ambiente = process.env } = {}) {
   exigirServicos([nome]);
-  if (doApp(ambiente)) return false; // o app de desktop ainda não liga serviço sob demanda (WhatsApp pessoal)
+  if (doApp(ambiente)) {
+    try {
+      mkdirSync(join(raiz, PEDIDOS_DO_APP), { recursive: true });
+      writeFileSync(join(raiz, PEDIDOS_DO_APP, nome), "");
+      return true;
+    } catch { return false; }
+  }
   const [comando, args] = plataforma === "linux" ? ["systemctl", ["--user", "start", `${UNIT_PREFIXO(raiz)}${nome}.service`]]
     : plataforma === "darwin" ? ["launchctl", ["kickstart", `gui/${uid}/${LABEL_MAC(raiz)}${nome}`]]
     : ["schtasks", ["/Run", "/TN", UNIT_PREFIXO(raiz) + nome]];

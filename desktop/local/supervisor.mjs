@@ -1,7 +1,8 @@
 // O lugar do Agendador de Tarefas no modo B: o app abre os serviços como filhos, vigia e fecha.
 // Os sempre de pé (painel, gateway) voltam quando caem, com espera que dobra a cada queda seguida. Os periódicos
 // (timer, timer lento, vigia) rodam uma rodada por vez, como a tarefa agendada com "ignorar a nova", e a rodada
-// travada morre no limite. O WhatsApp pessoal fica de fora nesta versão: o app ainda não o liga sob demanda.
+// travada morre no limite. Os sob demanda (WhatsApp pessoal) só sobem quando o motor pede (servico.mjs `subir`, que no
+// app deixa um arquivo em estado/servicos-pedidos/) e só voltam se caírem com erro, como o Restart=on-failure da VPS.
 const MINUTO = 60_000;
 
 export const SERVICOS_DO_APP = Object.freeze([
@@ -11,6 +12,7 @@ export const SERVICOS_DO_APP = Object.freeze([
   { nome: "timer-lento", aCadaMs: 15 * MINUTO, atrasoMs: 2 * MINUTO, limiteMs: 60 * MINUTO },
   // O gateway leva de 1 a 2 minutos para ficar pronto: a primeira conferência espera.
   { nome: "vigia", aCadaMs: 5 * MINUTO, atrasoMs: 5 * MINUTO, limiteMs: 10 * MINUTO },
+  { nome: "whatsapp-pessoal", sobDemanda: true },
 ]);
 
 export const esperaParaVoltar = (quedasSeguidas) => Math.min(1000 * 2 ** quedasSeguidas, MINUTO);
@@ -55,7 +57,8 @@ export function criarSupervisor({ servicos = SERVICOS_DO_APP, iniciar, matar, re
     const durou = e.processo ? agora() - e.desde : 0;
     e.processo = null;
     if (!ligado) return;
-    if (!e.def.sempre) return; // o periódico já tem a próxima rodada na agenda
+    if (e.def.sobDemanda && codigo === 0) return log(`${nome}: saiu sem erro; fica parado até o próximo pedido`);
+    if (!e.def.sempre && !e.def.sobDemanda) return; // o periódico já tem a próxima rodada na agenda
     if (e.reiniciando) {
       e.reiniciando = false;
       e.quedas = 0;
@@ -80,7 +83,7 @@ export function criarSupervisor({ servicos = SERVICOS_DO_APP, iniciar, matar, re
       ligado = true;
       for (const e of Object.values(estado)) {
         if (e.def.sempre) abrir(e);
-        else agendar(e, e.def.atrasoMs ?? 0, () => rodada(e));
+        else if (!e.def.sobDemanda) agendar(e, e.def.atrasoMs ?? 0, () => rodada(e));
       }
     },
     // Mata e espera todos saírem (até `prazoMs`). Nada sobe depois.
@@ -110,6 +113,13 @@ export function criarSupervisor({ servicos = SERVICOS_DO_APP, iniciar, matar, re
       if (!e.processo) return agendar(e, 0, () => ligado && !e.processo && abrir(e));
       e.reiniciando = true;
       await matar(e.processo);
+    },
+    // Sobe um sob demanda que não está de pé. true = está ou ficou de pé; false = desligado ou nome desconhecido.
+    subir(nome) {
+      const e = estado[nome];
+      if (!ligado || !e?.def.sobDemanda) return false;
+      if (!e.processo) { relogio.clearTimeout(e.relogio); e.quedas = 0; abrir(e); }
+      return true;
     },
     estado() {
       return Object.fromEntries(Object.entries(estado).map(([nome, e]) => [nome, { rodando: Boolean(e.processo), pid: e.processo?.pid ?? null, quedas: e.quedas }]));

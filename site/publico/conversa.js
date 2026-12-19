@@ -1779,6 +1779,8 @@ let opcoesDaEsteira = null, opcoesPedidas = false, escolhaDoPedido = { modelo: n
 async function pedirOpcoesDaEsteira() {
   opcoesPedidas = true;
   try { opcoesDaEsteira = await pedir('/api/esteira/opcoes', undefined, undefined, { junto: true }); } catch { return; } // sem as opções, ficam as do seletor da conversa
+  // App de desktop sem Acesso completo: o Desenvolvedor não roda; a frase do servidor explica como ligar.
+  if (opcoesDaEsteira?.semAcesso) { const e = $('chat-erro'); e.textContent = opcoesDaEsteira.semAcesso; e.hidden = false; }
   pintarModeloDaEsteira();
 }
 const modelosDaEsteira = () => (Array.isArray(opcoesDaEsteira?.modelos) ? opcoesDaEsteira.modelos : modelos)

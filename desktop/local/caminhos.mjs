@@ -32,6 +32,9 @@ export function pastasDeDados(dados) {
     claude: join(dados, "claude-code"),
     logs: join(dados, "logs"),
     bin: join(dados, "bin"), // npm e npx que chamam o node do app
+    gh: join(dados, "gh"), // o GitHub CLI do Desenvolvedor (bin/gh.exe), baixado quando a pessoa entra no GitHub
+    ghConfig: join(dados, "gh-config"), // o login do gh (GH_CONFIG_DIR), só deste app
+    navegadores: join(dados, "navegadores"), // o Chromium do QA (PLAYWRIGHT_BROWSERS_PATH)
   };
 }
 

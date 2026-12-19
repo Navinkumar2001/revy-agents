@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Revy</title>
+<link rel="stylesheet" href="paginas.css">
+</head>
+<body class="rola">
+<main class="largo">
+  <img src="../icone.png" alt="" width="56" height="56">
+  <h1>Preparar o Desenvolvedor</h1>
+  <p>O Desenvolvedor pega um pedido e entrega uma PR no seu GitHub: plano, código, testes e prints. Ele precisa de três coisas neste computador.</p>
+
+  <section class="bloco" id="sem-acesso" hidden>
+    <h2>Primeiro, o Acesso completo</h2>
+    <p>O Desenvolvedor roda comandos, testes e git neste computador. Ligue o Acesso completo no ícone da Revy perto do relógio e volte aqui.</p>
+  </section>
+
+  <section class="bloco" aria-labelledby="t-github">
+    <h2 id="t-github">1. Sua conta do GitHub <span class="etiqueta" id="estado-github">…</span></h2>
+    <p>É onde ficam os seus projetos. A Revy usa a sua conta, com o seu sim pelo código abaixo. Não precisa colar senha nem token.</p>
+    <ol class="guia" id="guia-github">
+      <li>Não tem conta? Crie grátis em <a href="https://github.com/signup" data-externo>github.com/signup</a>.</li>
+      <li>Clique em Entrar no GitHub. A Revy mostra um código de 8 caracteres.</li>
+      <li>Na página do GitHub que abrir, cole o código e clique em Authorize.</li>
+    </ol>
+    <div class="codigo" id="caixa-codigo" hidden>
+      <span>Código</span><strong id="codigo" aria-live="polite"></strong>
+      <button id="copiar" class="secundario" type="button">Copiar</button>
+      <button id="abrir-github" type="button">Abrir o GitHub</button>
+    </div>
+    <div class="acoes"><span></span><button id="entrar-github" type="button">Entrar no GitHub</button></div>
+    <p class="msg" id="msg-github" role="status"></p>
+  </section>
+
+  <section class="bloco" aria-labelledby="t-navegador">
+    <h2 id="t-navegador">2. Navegador para testar as telas <span class="etiqueta" id="estado-navegador">…</span></h2>
+    <p>Na etapa de QA, o Desenvolvedor abre a tela que mudou e tira prints. Ele usa um Chromium só dele, que fica na pasta de dados da Revy (uns 700 MB no disco) e não mexe no seu navegador.</p>
+    <div class="acoes"><span></span><button id="baixar-navegador" type="button">Baixar o navegador</button></div>
+    <p class="msg" id="msg-navegador" role="status"></p>
+  </section>
+
+  <section class="bloco" aria-labelledby="t-node">
+    <h2 id="t-node">3. Node e git <span class="etiqueta" id="estado-node">…</span></h2>
+    <p id="texto-node">A Revy já traz Node, npm e git para rodar os testes dos seus projetos.</p>
+    <p class="fraco">Projeto em outra linguagem (Python, Java, Go…)? Instale a ferramenta dela pelo site oficial e reinicie a Revy. Sem ela, o Desenvolvedor avisa no card qual comando faltou.</p>
+  </section>
+
+  <section class="bloco">
+    <div class="acoes">
+      <span class="fraco">Esta tela fica no ícone da Revy, em Preparar o Desenvolvedor.</span>
+      <button id="abrir" type="button">Abrir a Revy</button>
+    </div>
+  </section>
+</main>
+<script src="desenvolvedor.js"></script>
+</body>
+</html>

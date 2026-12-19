@@ -10,6 +10,8 @@ import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova,
 import { conferirPrimeiraAbertura, pastaPadrao } from "./local/logica-local.mjs";
 import { criarModoLocal } from "./local/modo-local.mjs";
 import { cookiesDoLogin, provedorDeChave } from "./local/sessao.mjs";
+import { criarAtualizacao, fonteDaAtualizacao } from "./atualizacao.mjs";
+import atualizador from "electron-updater";
 
 const aqui = dirname(fileURLToPath(import.meta.url));
 const ATALHO = "CommandOrControl+Alt+R";
@@ -22,6 +24,7 @@ let saindo = false;
 let local = null; // o modo B, quando ligado
 let desligado = false; // o modo B já desligou tudo (o quit pode seguir)
 let senhaDaPrimeiraVez = null; // só na memória, até o login automático depois da primeira abertura
+let atualizacao = null; // só no app instalado (ou com REVY_ATUALIZACAO_URL, nos testes)
 const versaoDoClaudeCode = () => JSON.parse(readFileSync(join(aqui, "package.json"), "utf8")).revy.claudeCode;
 
 // --- configuração (endereço do painel, tamanho da janela, aviso da bandeja) ---
@@ -64,6 +67,39 @@ function iniciar() {
   buscarAvisos();
   setInterval(buscarAvisos, AVISOS_A_CADA_MS);
   powerMonitor.on("resume", buscarAvisos);
+  ligarAtualizacao();
+}
+
+// --- atualização automática (atualizacao.mjs): baixa sozinha e pede para reiniciar ---
+function ligarAtualizacao() {
+  if (!app.isPackaged && !fonteDaAtualizacao()) return;
+  atualizacao = criarAtualizacao({
+    atualizador: atualizador.autoUpdater,
+    log: registrar,
+    aoPronto: (versao) => {
+      montarMenu();
+      const n = new Notification({ title: "Revy", body: `A versão ${versao} está pronta. Reinicie para atualizar.`, icon: icone() });
+      n.on("click", () => perguntarReinicio());
+      n.show();
+      perguntarReinicio();
+    },
+  });
+  atualizacao.ligar();
+}
+async function perguntarReinicio() {
+  if (!atualizacao?.pronta) return;
+  const r = await dialog.showMessageBox({
+    type: "info", title: "Revy", message: `A versão ${atualizacao.pronta} da Revy está pronta.`,
+    detail: "Reiniciar leva menos de um minuto. Se escolher depois, ela entra quando você sair da Revy.",
+    buttons: ["Reiniciar para atualizar", "Depois"], defaultId: 0, cancelId: 1, noLink: true,
+  });
+  if (r.response === 0) reiniciarParaAtualizar();
+}
+async function reiniciarParaAtualizar() {
+  saindo = true;
+  guardarMedidas();
+  await desligarTudo(); // serviços e banco antes de o instalador trocar os arquivos
+  atualizacao.instalar();
 }
 
 // --- avisos: o Electron não recebe Web Push, então o app pergunta ao painel o que saiu ---
@@ -221,6 +257,27 @@ async function entrarSozinho(origem, usuario, senha) {
   for (const c of cookiesDoLogin(r.headers.getSetCookie(), origem)) await session.defaultSession.cookies.set(c);
 }
 
+// Acesso completo pelo menu: liga com o aviso escrito, desliga com uma confirmação. O menu volta com o estado do arquivo.
+async function trocarAcesso() {
+  const agora = modoLocal().acessoCompleto(lerConfig().workspace);
+  const r = await dialog.showMessageBox({
+    type: agora ? "question" : "warning",
+    title: "Acesso completo",
+    message: agora ? "Desligar o Acesso completo?" : "Ligar o Acesso completo?",
+    detail: agora
+      ? "O agente volta a trabalhar só com a pasta da Revy, a internet e as contas conectadas. O Desenvolvedor para de rodar."
+      : "O agente pode ler, mudar e rodar qualquer coisa neste computador. Ligue só se você programa e quer o terminal e o agente Desenvolvedor.",
+    buttons: [agora ? "Desligar" : "Ligar", "Cancelar"], defaultId: 1, cancelId: 1, noLink: true,
+  });
+  if (r.response === 0) {
+    try {
+      await modoLocal().trocarAcesso(!agora);
+      if (!agora) { mostrar(); abrirPagina("desenvolvedor"); } // ligou: o que falta para o Desenvolvedor
+    } catch (e) { registrar(`acesso completo: ${e.message}`); dialog.showErrorBox("Acesso completo", `Não deu para trocar: ${e.message}`); }
+  }
+  montarMenu();
+}
+
 // Sair: serviços e banco desligam antes de o app fechar.
 async function desligarTudo() {
   if (!local || desligado) return;
@@ -252,7 +309,7 @@ ipcMain.handle("revy:comecar-local", async (_e, dados) => {
   const workspace = dados.pasta.trim();
   abrirPagina("preparando");
   try {
-    const { dono } = await modoLocal().preparar({ workspace, nome: dados.nome.trim(), email: dados.email.trim(), senha: dados.senha }, avisarProgresso);
+    const { dono } = await modoLocal().preparar({ workspace, nome: dados.nome.trim(), email: dados.email.trim(), senha: dados.senha, acessoCompleto: dados.acessoCompleto === true }, avisarProgresso);
     gravarConfig({ modo: "local", workspace, dono, endereco: null, conectarVisto: false });
     montarMenu();
     senhaDaPrimeiraVez = dados.senha;
@@ -294,6 +351,20 @@ ipcMain.handle("revy:abrir-painel", () => {
   gravarConfig({ conectarVisto: true });
   janela.loadURL(enderecoInicial(lerConfig().endereco));
 });
+ipcMain.handle("revy:dev-estado", () => modoLocal().estadoDoDesenvolvedor());
+ipcMain.handle("revy:abrir-desenvolvedor", () => abrirPagina("desenvolvedor"));
+ipcMain.handle("revy:dev-github", async (e) => {
+  try {
+    await modoLocal().entrarNoGithub((codigo) => { if (!e.sender.isDestroyed()) e.sender.send("revy:dev-codigo", codigo); });
+    return { ok: true };
+  } catch (err) { registrar(`github: ${err.message}`); return { ok: false, erro: `Não deu para entrar: ${err.message}` }; }
+});
+ipcMain.handle("revy:dev-navegador", async (e) => {
+  try {
+    await modoLocal().baixarNavegador((linha) => { if (!e.sender.isDestroyed()) e.sender.send("revy:dev-navegador-andamento", linha); });
+    return { ok: true };
+  } catch (err) { registrar(`navegador: ${err.message}`); return { ok: false, erro: `Não deu para baixar: ${err.message}` }; }
+});
 ipcMain.handle("revy:abrir-link", (_e, url) => { if (/^https:\/\//.test(String(url))) shell.openExternal(url); });
 ipcMain.handle("revy:endereco", () => lerConfig().endereco ?? "");
 // Barra de título no tema do painel (claro é o padrão dele; escuro só por escolha).
@@ -333,6 +404,8 @@ function montarMenu() {
       ? [
           { label: "Conectar contas…", click: () => { mostrar(); abrirPagina("conectar"); } },
           { label: "Abrir a pasta da Revy", click: () => shell.openPath(lerConfig().workspace) },
+          { label: "Acesso completo…", type: "checkbox", checked: modoLocal().acessoCompleto(lerConfig().workspace), click: () => trocarAcesso() },
+          { label: "Preparar o Desenvolvedor…", click: () => { mostrar(); abrirPagina("desenvolvedor"); } },
         ]
       : [{ label: "Trocar o servidor…", click: () => { gravarConfig({ endereco: null, modo: null }); mostrar(); abrirPainelOuPrimeiraTela(); } }]),
     { type: "separator" },
@@ -346,6 +419,7 @@ function montarMenu() {
       },
     },
     { type: "separator" },
+    ...(atualizacao?.pronta ? [{ label: `Reiniciar para atualizar (${atualizacao.pronta})`, click: () => reiniciarParaAtualizar() }] : []),
     { label: "Sair", click: () => { saindo = true; app.quit(); } },
   ]));
 }

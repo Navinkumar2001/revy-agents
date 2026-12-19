@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
-import { acaoDaTarefa, acharBash, acharCloudflared, ehDoServico, ehGatewayOrfao, estado, gerarPlists, comandosLaunchd, plistDoServico, instalar, unitDoServico, gerarUnits, comandosSystemd, montarTarefas, reiniciar, remover, rodar, subir, xmlDaTarefa } from "./servico.mjs";
+import { acaoDaTarefa, acharBash, acharCloudflared, ehDoServico, ehGatewayOrfao, estado, gerarPlists, comandosLaunchd, plistDoServico, instalar, unitDoServico, gerarUnits, comandosSystemd, montarTarefas, reiniciar, remover, rodar, subir, xmlDaTarefa, PEDIDOS_DO_APP } from "./servico.mjs";
 
 const RAIZ = "C:\\brain";
 const NODE = "C:\\Program Files\\nodejs\\node.exe";
@@ -627,7 +627,13 @@ test("app de desktop: BRAIN_BASH vence o Git instalado; reiniciar só mata (o ap
   const r = reiniciar(["painel"], { raiz: RAIZ, plataforma: "win32", ambiente: { BRAIN_SUPERVISOR: "desktop" }, executar: s.executar, pidProprio: 1 });
   assert.deepEqual(r, [{ nome: "painel", mortos: [10, 11], subiu: true }]);
   assert.equal(s.chamadas.filter((c) => c[0] === "schtasks").length, 0);
+});
+
+test("app de desktop: subir deixa o pedido na pasta que o app vigia, sem chamar o agendador", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "subir-app-"));
   const n = sistema();
-  assert.equal(subir("whatsapp-pessoal", { raiz: RAIZ, plataforma: "win32", executar: n.executar, ambiente: { BRAIN_SUPERVISOR: "desktop" } }), false);
+  assert.equal(subir("whatsapp-pessoal", { raiz, plataforma: "win32", executar: n.executar, ambiente: { BRAIN_SUPERVISOR: "desktop" } }), true);
   assert.equal(n.chamadas.length, 0);
+  assert.deepEqual(readdirSync(join(raiz, PEDIDOS_DO_APP)), ["whatsapp-pessoal"]);
+  rmSync(raiz, { recursive: true, force: true });
 });

@@ -54,3 +54,13 @@ ol.guia a, p a { color: var(--texto); }
 .msg { margin: 10px 0 0; min-height: 1.5em; font-size: 13px; }
 .msg.erro { color: var(--erro); }
 .msg.ok { color: var(--texto); }
+fieldset.escolha-acesso { border: 1px solid var(--borda); border-radius: 10px; padding: 14px 16px; margin: 0; display: grid; gap: 10px; }
+fieldset.escolha-acesso legend { padding: 0 6px; font-size: 13px; font-weight: 600; }
+fieldset.escolha-acesso small { color: var(--fraco); font-size: 12px; }
+label.opcao { display: grid; grid-template-columns: 18px 1fr; gap: 10px; align-items: start; cursor: pointer; }
+label.opcao input { margin: 4px 0 0; flex: none; padding: 0; }
+label.opcao span { color: var(--fraco); font-size: 13px; }
+label.opcao strong { display: block; color: var(--texto); font-size: 14px; font-weight: 600; }
+.codigo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 14px; margin: 0 0 14px; border: 1px solid var(--borda); border-radius: 10px; background: var(--campo); }
+.codigo span { color: var(--fraco); font-size: 13px; }
+.codigo strong { flex: 1; font: 600 22px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: .12em; }
