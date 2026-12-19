@@ -36,8 +36,8 @@ function processos() {
   return { abertos, iniciar, sair, matar, vivos };
 }
 
-test("os serviços do app: painel e gateway sempre de pé; timer, timer lento e vigia de tempos em tempos; nada de WhatsApp pessoal", () => {
-  assert.deepEqual(SERVICOS_DO_APP.map((s) => s.nome), ["painel", "gateway", "timer", "timer-lento", "vigia"]);
+test("os serviços do app: painel e gateway sempre de pé; timer, timer lento e vigia de tempos em tempos; WhatsApp pessoal sob demanda", () => {
+  assert.deepEqual(SERVICOS_DO_APP.map((s) => s.nome), ["painel", "gateway", "timer", "timer-lento", "vigia", "whatsapp-pessoal"]);
   const porNome = Object.fromEntries(SERVICOS_DO_APP.map((s) => [s.nome, s]));
   assert.equal(porNome.painel.sempre, true);
   assert.equal(porNome.gateway.sempre, true);
@@ -121,4 +121,26 @@ test("um iniciar que lança vira queda, não derruba o supervisor", async () => 
   await r.avancar(1000);
   assert.equal(vezes, 2);
   assert.match(erros.join("\n"), /painel: não subiu: ENOENT/);
+});
+
+test("sob demanda: não sobe no ligar; subir liga uma vez; volta só se caiu com erro; desligar mata", async () => {
+  const r = relogio(), p = processos();
+  const s = criarSupervisor({ servicos: [{ nome: "zap", sobDemanda: true }], iniciar: p.iniciar, matar: p.matar, relogio: r });
+  assert.equal(s.subir("zap"), false); // desligado: nada
+  s.ligar();
+  await r.avancar(10 * 60_000);
+  assert.equal(p.vivos("zap").length, 0);
+  assert.equal(s.subir("zap"), true);
+  assert.equal(s.subir("zap"), true); // já de pé: não abre outro
+  assert.equal(p.abertos.length, 1);
+  p.sair(p.vivos("zap")[0], 1);
+  await r.avancar(1000);
+  assert.equal(p.vivos("zap").length, 1); // caiu com erro: volta
+  p.sair(p.vivos("zap")[0], 0);
+  await r.avancar(10 * 60_000);
+  assert.equal(p.vivos("zap").length, 0); // saiu por conta: fica parado até o próximo pedido
+  assert.equal(s.subir("outro"), false);
+  s.subir("zap");
+  await s.desligar({ prazoMs: 100 });
+  assert.equal(p.vivos("zap").length, 0);
 });
