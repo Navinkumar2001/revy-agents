@@ -28,6 +28,14 @@ test("situação: cada estado do deploy em palavras", async () => {
   for (const [s, frase] of casos) assert.match(await com(s), frase, s.fase);
 });
 
+test("situação: só na espera do deploy o agente sabe que publicar já é pelo botão Publicar agora, e que ele não publica", async () => {
+  const segurando = await com({ fase: "segurando", sobeAs: new Date("2026-12-13T18:10:00Z"), sha: "a".repeat(40) });
+  assert.match(segurando, /sobe às 15:10/);
+  assert.match(segurando, /botão "Publicar agora" no card/);
+  assert.match(segurando, /não publica, não mexe no deploy e não muda código/);
+  for (const s of [{ fase: "subindo" }, { fase: "no-ar", quando: null }, { fase: "na-main" }]) assert.doesNotMatch(await com(s), /Publicar agora/, s.fase);
+});
+
 test("situação: outro repo, commit desconhecido ou leitor que falha não falam do deploy; segredo no motivo sai mascarado", async () => {
   assert.doesNotMatch(await com({ fase: "no-ar", quando: null }, [ENTROU], "acme/outro"), /no ar|brain-deploy/);
   assert.doesNotMatch(await com({ fase: "no-ar", quando: null }, [ev("entrou", { commit: null, repo: "acme/motor" })]), /no ar/);

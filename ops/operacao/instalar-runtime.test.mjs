@@ -40,6 +40,13 @@ test("pastaDoRuntime e versaoDoRuntime leem do disco a cada chamada", () => {
   assert.equal(versaoDoRuntime(motor), null);
 });
 
+test("pastaDoRuntime: BRAIN_RUNTIME (app de desktop) manda; sem ele, runtime/ do motor", () => {
+  const motor = motorTemporario();
+  const fora = mkdtempSync(join(tmpdir(), "runtime-app-"));
+  assert.equal(pastaDoRuntime(motor, { env: { BRAIN_RUNTIME: fora } }), fora);
+  assert.equal(pastaDoRuntime(motor, { env: {} }), join(motor, "runtime"));
+});
+
 test("acharNpm: ao lado do node no Windows, em lib/node_modules nos outros", () => {
   const sempre = () => true;
   assert.equal(acharNpm({ node: "C:\\n\\node.exe", plataforma: "win32", existe: sempre }), join("C:\\n", "node_modules", "npm", "bin", "npm-cli.js"));

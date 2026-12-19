@@ -53,6 +53,9 @@ export const CHAVES_MODELO = Object.fromEntries(Object.entries(CREDENCIAIS).map(
 // Modelo padrão pelo que está conectado: um por provedor, nessa ordem.
 export const PREFERENCIA = ['opencode-go/deepseek-v4.1-flash', 'deepseek/deepseek-flash', 'anthropic/claude-sonnet-5-5'];
 export const CONECTE_UM_MODELO = 'Conecte um modelo: no seu terminal, rode node ops/agente/modelos.mjs chave opencode-go (DeepSeek) ou node ops/agente/modelos.mjs chave anthropic (Claude).';
+// No app de desktop (modo B) não há terminal: a chave entra pela tela de conectar contas do próprio app.
+export const CONECTE_PELO_APP = 'Conecte um modelo: clique no ícone da Revy perto do relógio e escolha "Conectar contas".';
+export const conecteUmModelo = (env = process.env) => (env.BRAIN_SUPERVISOR === 'desktop' ? CONECTE_PELO_APP : CONECTE_UM_MODELO);
 
 // Seletor da conversa (spec do banco, seção 6): o padrão é o DeepSeek no esforço máximo. O Claude só para quem
 // usa o painel (os donos); o Telegram não passa por aqui e fica sempre no modelo do gateway.
@@ -117,7 +120,7 @@ export const opcoesDaConversa = (env = process.env, precos = {}, { claudeCode = 
 export function escolhaDaConversa({ modelo, esforco } = {}, env = process.env) {
   if (modelo === undefined || modelo === null) {
     const padrao = padraoDaConversa(env);
-    if (!padrao) throw Object.assign(new Error(CONECTE_UM_MODELO), { status: 503 });
+    if (!padrao) throw Object.assign(new Error(conecteUmModelo(env)), { status: 503 });
     return padrao;
   }
   const m = MODELOS.find((x) => x.ref === modelo);

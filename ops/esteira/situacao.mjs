@@ -22,7 +22,7 @@ function emPalavras(s, agora) {
     case "falhou": return `não subiu: ${mascarar(s.motivo, segredosPadrao())}. O que estava no ar continua`;
     case "subindo": return "subindo agora";
     case "esperando-conversa": return "esperando outra conversa terminar para subir";
-    case "segurando": return `sobe ${aHora(s.sobeAs, agora)}`;
+    case "segurando": return `sobe ${aHora(s.sobeAs, agora)}. Se o dono pedir para publicar já, o caminho é o botão "Publicar agora" no card; você não publica, não mexe no deploy e não muda código por isso: responda numa frase apontando o botão`;
     case "proxima-versao": return "sobe na próxima versão";
     case "na-main": return "ainda não subiu";
     default: return null;

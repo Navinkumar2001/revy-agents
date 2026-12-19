@@ -25,7 +25,7 @@ import { lerApps, appDoCatalogo } from '../../ops/conexoes/composio-apps.mjs';
 import { ligarComposio } from './composio-ligar.mjs';
 import { criarContasComposio, visiveisPara } from './contas-composio.mjs';
 import { paginaDePrints, CSP_DOS_PRINTS } from './prints-do-card.mjs';
-import { lerCliente, moduloLigado } from '../../ops/comum/cliente.mjs';
+import { claudeNoChat, lerCliente, moduloLigado } from '../../ops/comum/cliente.mjs';
 import { filaMultipessoa } from '../../ops/empresa/fila-multipessoa.mjs';
 import { whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
 import { criarCanalWhatsapp, TEXTOS as TEXTOS_ZAP } from './canal-whatsapp.mjs';
@@ -85,7 +85,7 @@ import { criarTela } from './tela-vps.mjs';
 import { criarProspeccao } from '../../ops/conexoes/prospeccao.mjs';
 import QRCode from 'qrcode';
 import { criarWhatsappPessoal, ROTAS_POST_WHATSAPP_PESSOAL } from './whatsapp-pessoal.mjs';
-import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, CONECTE_UM_MODELO, provedoresConectados, padraoDaConversa, ehClaude, ehClaudeCode, ehClaudeCodeOpencode, escolhaDaConversa, opcoesDaConversa, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
+import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, conecteUmModelo, provedoresConectados, padraoDaConversa, ehClaude, ehClaudeCode, ehClaudeCodeOpencode, escolhaDaConversa, opcoesDaConversa, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
 import { estadoAgentes, comUltimas, opcoesDoAgente, baixarMarcasDosModelos, aplicarAgente, etapaDoPedido, proporRotinaDoModelo } from './agentes.mjs';
 import { botDaRevy, botDaTela, conectarTelegram, desconectarTelegram, estadoTelegram } from './agentes-telegram.mjs';
@@ -287,7 +287,7 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
 }
 
 export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
-  conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados }) {
+  conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const logosFalhas = new Map(); // logo de app do catálogo que não veio: slug -> hora da tentativa
@@ -306,12 +306,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // O vigia das PRs prontas lê CI e comentários com o gh do servidor (ops/esteira/vigia.mjs).
         github: criarLeitorGitHub(),
         // Onde o commit de cada card está a caminho da produção: "Está no ar" sai quando o deploy dele termina.
-        deploy: criarLeitorDoDeploy({ motor: raizDoMotor() }),
+        deploy,
         // Os passos da etapa vão para o mesmo registro das conversas comuns (/api/agente/passos).
         registrarPasso: (conversa, evento) => gravarPasso(estadoOpenClaw ?? estadoDoOpenClaw(), conversa, evento, { agora: agora(), segredos: segredosPadrao() }),
       }))
     : null;
-  const rotasEsteira = esteira ? criarRotasEsteira({ raiz, banco: bancoEsteira, esteira, claudeCode, env: env ?? process.env }) : null;
+  const rotasEsteira = esteira ? criarRotasEsteira({ raiz, banco: bancoEsteira, esteira, claudeCode, deploy, env: env ?? process.env }) : null;
   const esteiraLigada = () => rotasEsteira !== null && moduloLigado('desenvolvedor', raiz);
   // Agente de Prospecção: como a esteira, só existe com o módulo ligado na subida. Um criarBuscas por processo (a fila
   // de containers mora nele); quem recupera as buscas interrompidas é a subida do painel, em iniciar().
@@ -352,8 +352,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   const nomeOuId = (id) => { try { return nomeDe(raiz, id); } catch { return id; } };
   // Voz: lido a cada pedido, como o de pessoas. Desligado, as rotas e os arquivos voz* não existem (404 de sempre).
   const vozLigada = () => moduloLigado('voz', raiz);
-  // terminal: false no config/cliente.json: sem Claude Code no Chat (shell no host do painel).
-  const terminalLigado = () => lerCliente(raiz).terminal;
+  // terminal: false no config/cliente.json: sem Claude Code no Chat (shell no host do painel), a não ser que o app de
+  // desktop o peça sem shell (claudeSemTerminal; claudeNoChat). O nome ficou: é o portão do Claude Code no Chat.
+  const terminalLigado = () => claudeNoChat(lerCliente(raiz));
   // Contas do Claude Code: lido a cada pedido. Desligado, a rota dos limites não existe.
   const contasClaudeLigado = () => moduloLigado('contasClaude', raiz);
   const contasComposio = criarContasComposio({ raiz, env: env ?? process.env, buscar: buscarContas, buscarMarcas, ligado: pessoasLigado });
@@ -1036,7 +1037,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const desistiu = new AbortController();
           resposta.on('close', () => { if (!resposta.writableEnded) desistiu.abort(); });
           const quem = dono(), escolha = padraoDaConversa(env ?? process.env);
-          if (!escolha) throw erro(503, CONECTE_UM_MODELO);
+          if (!escolha) throw erro(503, conecteUmModelo(env ?? process.env));
           const r = await agente.melhorar({texto:dados.texto,escolha,sinal:desistiu.signal,pessoa:sessaoAtual.pessoa ?? undefined});
           try { await gastos.registrar({pessoa:quem,conversa:null,modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica de fora */ }
           resposta.setHeader('Cache-Control','no-store');

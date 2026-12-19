@@ -8,7 +8,7 @@ import { lerCliente, moduloLigado } from "../../ops/comum/cliente.mjs";
 import { pastaEsteira } from "../../ops/comum/caminhos.mjs";
 import { segredosPadrao, mascarar } from "../../ops/comum/mascara.mjs";
 import { erro } from "../../ops/comum/util.mjs";
-import { cardDaConversa, eventos, lerCard, listarCards } from "../../ops/esteira/cards.mjs";
+import { cardDaConversa, evento, eventos, lerCard, listarCards } from "../../ops/esteira/cards.mjs";
 import { podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../ops/esteira/config.mjs";
 import { CLAUDE_CODE } from "../../ops/agente/modelo.mjs";
 import { lerContas } from "../../ops/claude-code/contas.mjs";
@@ -21,8 +21,9 @@ import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
 export const ROTAS_POST_ESTEIRA = Object.freeze([
   "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/decidir", "/api/esteira/retomar",
-  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido",
+  "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar",
 ]);
+const NADA_ESPERANDO = "Não há nada esperando.";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ORDEM = ["grill", "produto", "design", "aprovacao", "dev", "qa", "review", "pr"];
@@ -109,12 +110,52 @@ function comTela(arquivo) {
 }
 
 // O relógio do painel chama isto a cada minuto: com o módulo desligado em runtime, nada é despachado.
+// Sem shell (`terminal: false`, o app de desktop sem Acesso completo) o Desenvolvedor aparece, mas não roda: as etapas
+// usam Bash livre neste computador. O Novo pedido mostra a frase e a escrita volta 409 com ela.
+export const SEM_ACESSO = "O Desenvolvedor precisa do Acesso completo: ele roda comandos, testes e git neste computador. Para ligar, clique no ícone da Revy perto do relógio e escolha \"Acesso completo…\".";
+const comAcesso = (raiz) => lerCliente(raiz).terminal === true;
+
 export function tiqueSeLigado(esteira, raiz) {
-  if (!esteira || !moduloLigado("desenvolvedor", raiz)) return null;
+  if (!esteira || !moduloLigado("desenvolvedor", raiz) || !comAcesso(raiz)) return null;
   return esteira.tique();
 }
 
-export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = process.env }) {
+// `deploy`: o leitor do deploy do motor ({ repo, situacao, publicarAgora }, ops/operacao/estado-do-deploy.mjs); sem ele não há "Publicar agora".
+export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = null, env = process.env }) {
+  // O commit do card que entrou na main do motor e ainda não está no ar; senão null (outro repo passa por outro deploy).
+  const commitNoDeploy = async (c, todos) => {
+    const i = todos.findLastIndex((e) => e.tipo === "entrou");
+    const entrou = todos[i]?.dados;
+    if (!deploy || !entrou?.commit || todos.slice(i + 1).some((e) => e.tipo === "no-ar")) return null;
+    const motor = await deploy.repo();
+    return motor && motor.toLowerCase() === String(entrou.repo ?? c.repo).toLowerCase() ? entrou.commit : null;
+  };
+  // A espera de 10 min lida ao vivo do deploy (o "Sobe às" do diário é escrito uma vez): é dela que a tela decide o botão.
+  const esperaAoVivo = async (c, todos) => {
+    try {
+      const commit = await commitNoDeploy(c, todos);
+      const s = commit ? await deploy.situacao(commit) : null;
+      return s?.fase === "segurando" ? { sha: s.sha, sobeAs: s.sobeAs.toISOString() } : null;
+    } catch { return null; }
+  };
+  // "Publicar agora": um pedido por vez, para dois cliques juntos não porem a linha duas vezes.
+  let filaDoPublicar = Promise.resolve();
+  const publicarJa = async (numero) => {
+    const c = Number.isSafeInteger(numero) && numero > 0 ? await lerCard(banco, numero) : null;
+    if (!c) throw erro(404, "Card não encontrado.");
+    const todos = await eventos(banco, c.numero);
+    const commit = await commitNoDeploy(c, todos);
+    const r = commit ? await deploy.publicarAgora(commit) : { publicou: false };
+    if (!r.publicou) throw erro(409, NADA_ESPERANDO);
+    const chave = `publicar:${r.sha}`;
+    if (!todos.some((e) => e.tipo === "andamento" && e.dados?.chave === chave)) await evento(banco, c.numero, "andamento", { chave, texto: "Publicando agora, pedido do dono." });
+    return { card: c, disparou: r.disparou, ...(!r.disparou && { aviso: "Pedido gravado. Sobe na próxima volta do relógio, em até 1 minuto." }) };
+  };
+  const publicar = (numero) => {
+    const vez = filaDoPublicar.then(() => publicarJa(numero));
+    filaDoPublicar = vez.catch(() => {});
+    return vez;
+  };
   // Anexos do painel (já salvos por /api/arquivos/enviar): só nome que o servidor gerou, na área de quem pede. A esteira recebe caminhos.
   const comAnexos = (pessoa, nomes) => {
     if (nomes === undefined || nomes === null) return {};
@@ -193,6 +234,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       perguntaAberta: await perguntaDo(banco, c),
       comentarios: await pendentesDe(c.numero),
       podeMandarNaMain: c.estado === "pr-pronta" && podeMandarNaMain(c.repo, lerCliente(raiz).esteira),
+      // `{ sha, sobeAs }` só enquanto o commit do card espera os 10 min do deploy do motor: o botão "Publicar agora".
+      esperaAoVivo: await esperaAoVivo(c, todos),
     };
   }
 
@@ -272,11 +315,12 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
       if (caminho === "/api/esteira/vps") return vps(dono);
       if (caminho === "/api/esteira/opcoes") {
         const registro = lerContas(raiz);
-        return { modelos: modelosDaEsteira(env), contas: registro.contas.map((c) => c.nome), padrao: { conta: registro.padrao, modelo: CLAUDE_CODE.ref, esforco: CLAUDE_CODE.padrao } };
+        return { modelos: modelosDaEsteira(env), contas: registro.contas.map((c) => c.nome), semAcesso: comAcesso(raiz) ? null : SEM_ACESSO, padrao: { conta: registro.padrao, modelo: CLAUDE_CODE.ref, esforco: CLAUDE_CODE.padrao } };
       }
       return undefined;
     },
     async escrever(caminho, d, { dono }) {
+      if (!comAcesso(raiz)) throw erro(409, SEM_ACESSO);
       switch (caminho) {
         case "/api/esteira/criar": return { card: await esteira.criarCard({ pessoa: dono, agente: d.agente, repo: d.repo ?? null, pedido: d.pedido, conta: d.conta ?? null, modelo: d.modelo ?? null, esforco: d.esforco ?? null, ...comAnexos(dono, d.anexos) }) };
         case "/api/esteira/responder": {
@@ -323,6 +367,7 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, env = proc
         }
         case "/api/esteira/nivel": return { card: await esteira.trocarNivel({ numero: d.numero, nivel: d.nivel }) };
         case "/api/esteira/retomar": return { card: await esteira.retomar({ numero: d.numero, texto: d.texto }) };
+        case "/api/esteira/publicar": return publicar(d.numero);
         default: return undefined;
       }
     },

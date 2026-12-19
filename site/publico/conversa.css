@@ -785,6 +785,14 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .editor-page .es-relatorio.es-andamento-mais::after{content:"";display:inline-block;width:calc(6*var(--u));height:calc(6*var(--u));margin:0 0 calc(3*var(--u)) calc(8*var(--u));border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .15s}
 .editor-page .es-relatorio.es-andamento-mais[aria-expanded="true"]::after{margin-bottom:-1px;transform:rotate(-135deg)}
 .cv-cartao.fase .cv-cartao-frase{white-space:normal;line-height:1.35}
+/* "Publicar agora" na linha "Sobe às": secundário, pequeno como a linha; o ::before leva o alvo de toque a 44px sem crescer o desenho. */
+.editor-page .es-publicar{position:relative;display:inline-flex;align-items:center;height:calc(30*var(--u));min-height:0;margin:calc(4*var(--u)) 0;padding:0 calc(12*var(--u));border:1px solid var(--line-forte);border-radius:calc(8*var(--u));background:var(--surface);color:var(--ink);font:650 calc(12.5*var(--u))/1 Manrope,system-ui,sans-serif;white-space:nowrap;cursor:pointer}
+.editor-page .es-publicar::before{content:"";position:absolute;inset:calc(-7*var(--u)) calc(-2*var(--u))}
+.editor-page .es-publicar:hover:not(:disabled){background:var(--hover)}
+.editor-page .es-publicar:disabled{cursor:default;color:var(--text-muted);border-color:var(--line)}
+.es-publicar:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+/* O que o servidor respondeu ao Publicar agora: frase na coluna do texto, logo abaixo da linha. Nada quebrou; só diz o que houve. */
+.es-relatorio.es-publicar-aviso{max-width:calc(520*var(--u));margin:calc(8*var(--u)) 0 calc(22*var(--u)) calc(40*var(--u));padding:calc(8*var(--u)) calc(12*var(--u));border-left:2px solid var(--warn);border-radius:0 calc(8*var(--u)) calc(8*var(--u)) 0;background:color-mix(in srgb,var(--warn) 8%,transparent);font-size:calc(12.5*var(--u));line-height:1.55;color:var(--ink)}
 @media (prefers-reduced-motion:reduce){.es-andamento-mais::after{transition:none}}
 
 /* ---- Chat no formato aprovado em 19 dez 2026 (mockup "Chat do Desenvolvedor, novo") ----

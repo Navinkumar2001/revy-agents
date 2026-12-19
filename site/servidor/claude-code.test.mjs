@@ -87,6 +87,18 @@ test('primeira mensagem cria a sessão, a segunda retoma; passos vão ao arquivo
   assert.equal(chamadas[0].settings.hooks, undefined, 'liberada fora do repo-travado: sem hook');
 });
 
+test('app de desktop sem Acesso completo: o Claude do Chat roda sem Bash e nunca livre, com a nota de sem terminal', async (t) => {
+  const raiz = pasta(t), chamadas = [];
+  mkdirSync(join(raiz, 'config'), { recursive: true });
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ terminal: false, claudeSemTerminal: true }));
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, segredos: () => [], ciclo: cicloFalso() });
+  await cc.enviar({ texto: 'arruma o texto do README', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(chamadas[0].livre, false);
+  assert.equal(chamadas[0].ferramentas.split(',').includes('Bash'), false);
+  assert.ok(chamadas[0].ferramentas.split(',').includes('Edit'));
+  assert.match(chamadas[0].texto, /SEM TERMINAL/);
+});
+
 test('repo citado é clonado e fixo na conversa; repo-travado já escreve (acesso completo)', async (t) => {
   const raiz = pasta(t); await mkdir(join(raiz, 'config'), { recursive: true });
   await writeFile(join(raiz, 'config', 'claude-repos.json'), JSON.stringify({ 'repo-travado': { repo: 'AcmeLabs/repo-travado', apelidos: [] } }));

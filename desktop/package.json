@@ -1,20 +1,23 @@
 {
   "name": "revy-desktop",
   "productName": "Revy",
-  "version": "0.2.1",
-  "description": "Revy no computador: uma janela para o seu painel.",
+  "version": "0.3.0",
+  "description": "Revy no computador: uma janela para o seu painel, ou tudo neste computador.",
   "private": true,
   "type": "module",
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test logica.test.mjs",
-    "windows": "electron-builder --win",
+    "test": "node --test logica.test.mjs atualizacao.test.mjs local/logica-local.test.mjs local/supervisor.test.mjs local/sessao.test.mjs local/modo-local.test.mjs local/banco.test.mjs local/tarefa.test.mjs local/desenvolvedor.test.mjs",
+    "recursos": "node recursos.mjs",
+    "windows": "node recursos.mjs && electron-builder --win",
     "mac": "electron-builder --mac"
   },
   "devDependencies": {
+    "@embedded-postgres/windows-x64": "16.16.0-beta.19",
     "electron": "45.8.2",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "npm": "11.9.0"
   },
   "build": {
     "appId": "com.revy.desktop",
@@ -27,7 +30,11 @@
       "logica.mjs",
       "preload.cjs",
       "icone.png",
-      "paginas/**"
+      "atualizacao.mjs",
+      "paginas/**",
+      "local/**",
+      "!local/**/*.test.mjs",
+      "package.json"
     ],
     "win": {
       "target": "nsis",
@@ -46,6 +53,22 @@
       "icon": "icone.png",
       "category": "public.app-category.productivity",
       "identity": "-"
-    }
+    },
+    "asar": false,
+    "afterPack": "./depois-de-empacotar.cjs",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "gacherubini",
+        "repo": "revy-releases",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "revy": {
+    "claudeCode": "2.1.353"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.12"
   }
 }

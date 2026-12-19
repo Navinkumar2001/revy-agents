@@ -13,8 +13,12 @@ export const BINARIO = (env = process.env, { home = homedir(), existe = existsSy
   const oficial = join(home, ".local", "bin", "claude").replace(/\\/g, "/");
   return existe(oficial) ? oficial : "claude";
 };
-const DICA_LOGIN = "Login expirou: rode /login na VPS.";
-const DICA_AUSENTE = "O binário claude não está instalado na VPS (instale o Claude Code oficial).";
+const DICA_LOGIN_VPS = "Login expirou: rode /login na VPS.";
+const DICA_AUSENTE_VPS = "O binário claude não está instalado na VPS (instale o Claude Code oficial).";
+// App de desktop (BRAIN_SUPERVISOR=desktop): não há VPS nem terminal; o login e o Claude Code vêm do próprio app.
+export const DICA_LOGIN_APP = 'Entre no Claude: clique no ícone da Revy perto do relógio, escolha "Conectar contas" e depois a aba Claude.';
+const DICA_AUSENTE_APP = "O Claude Code ainda não foi baixado: feche a Revy pelo ícone perto do relógio (Sair) e abra de novo.";
+const doApp = (ambiente) => ambiente.BRAIN_SUPERVISOR === "desktop";
 const TEMPO = 8000;
 
 // Roda o binário e junta stdout; nunca lança por status diferente de 0, só por não conseguir iniciar.
@@ -46,7 +50,9 @@ export async function versaoDoClaude({ executar = executarSimples, bin = BINARIO
   }
 }
 
-export async function estadoDoClaude({ executar = executarSimples, bin = BINARIO(), agora = Date.now(), env } = {}) {
+export async function estadoDoClaude({ executar = executarSimples, bin = BINARIO(), agora = Date.now(), env, ambiente = process.env } = {}) {
+  const DICA_LOGIN = doApp(ambiente) ? DICA_LOGIN_APP : DICA_LOGIN_VPS;
+  const DICA_AUSENTE = doApp(ambiente) ? DICA_AUSENTE_APP : DICA_AUSENTE_VPS;
   let r;
   try { r = await executar(bin, ["auth", "status", "--json"], { env }); }
   catch (e) { return e?.code === "ENOENT" ? { estado: "ausente", dica: DICA_AUSENTE } : { estado: "expirou", dica: DICA_LOGIN }; }

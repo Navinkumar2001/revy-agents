@@ -49,6 +49,22 @@ test("sequência inteira até o no-ar, uma linha por fase, Telegram só no fim",
   assert.deepEqual(m.ditos, ["Está no ar: Botão"]);
 });
 
+test("depois do Publicar agora: Subindo agora e Está no ar, uma vez cada, sem outro Sobe às", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(banco);
+  const card = await novo(banco);
+  await entrou(banco, card);
+  m.fase = { fase: "segurando", sha: C1, sobeAs: new Date("2026-12-13T17:10:00Z") };
+  await m.noAr.olhar();
+  // O que a rota do painel grava no clique; com o pedido gravado o leitor passa a dizer "subindo".
+  await evento(banco, card.numero, "andamento", { chave: `publicar:${C1}`, texto: "Publicando agora, pedido do dono." });
+  m.fase = { fase: "subindo" };
+  await m.noAr.olhar(); await m.noAr.olhar();
+  m.fase = { fase: "no-ar", quando: new Date("2026-12-13T17:02:00Z") };
+  await m.noAr.olhar(); await m.noAr.olhar();
+  assert.deepEqual(await linhas(banco, card), ["Entrou na main.", "Sobe às 14:10.", "Publicando agora, pedido do dono.", "Subindo agora.", "Está no ar."]);
+});
+
 test("reinício no meio: instância nova com o mesmo banco não repete linha nem aviso", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(banco);

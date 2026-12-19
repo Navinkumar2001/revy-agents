@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
-import { argumentos, argumentosRestritos, comandoDoClaude, contextoDoTranscript, matarArvoreDoClaude, pararArvoreDoClaude, reiniciarSondaSystemd, rodar, TOOLS_ROTINA } from './execucao.mjs';
+import { argumentos, argumentosRestritos, comandoDoClaude, contextoDoTranscript, matarArvoreDoClaude, pararArvoreDoClaude, reiniciarSondaSystemd, rodar, TOOLS_ROTINA, toolsDoChat } from './execucao.mjs';
 import { criarFluxo, fraseDoLimite, rotuloDoClaude, usoDoTranscript } from './fluxo.mjs';
 import { ambienteRestrito } from './ambiente.mjs';
 import { configuracaoRestrita } from './permissoes.mjs';
@@ -1102,4 +1102,14 @@ test('rotuloDoClaude: as ferramentas que o Desenvolvedor usa no dia a dia têm f
   for (const [nome, frase] of Object.entries(casos)) assert.equal(rotuloDoClaude(nome), frase, nome);
   assert.equal(rotuloDoClaude('Bash'), 'Rodando um comando');
   assert.equal(rotuloDoClaude('AlgoNovo'), 'Trabalhando', 'o que não se conhece continua genérico, com o nome no detalhe');
+});
+
+test('toolsDoChat: sem shell (app de desktop) tira só o Bash; só leitura segue igual', () => {
+  assert.equal(toolsDoChat({ semShell: true }), 'Read,Edit,Write,Glob,Grep,Skill,ToolSearch');
+  assert.equal(toolsDoChat({ semShell: true, ajudantes: true }), 'Read,Edit,Write,Glob,Grep,Skill,ToolSearch,Agent');
+  assert.equal(toolsDoChat({ semShell: true, leitura: true }), 'Read,Glob,Grep,Skill,ToolSearch');
+  assert.equal(toolsDoChat({}), null);
+  const a = argumentos({ sessao: 's', primeira: true, ferramentas: toolsDoChat({ semShell: true }) });
+  assert.equal(a[a.indexOf('--tools') + 1].split(',').includes('Bash'), false);
+  assert.ok(a.includes('--restricted'));
 });

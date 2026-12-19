@@ -4101,6 +4101,20 @@ test("pergunta com a PR pronta: o pedido é curto e diz onde o card está; o dep
   assert.deepEqual([...new Set(pedidos)], ["c0ffee"]); assert.match(com.chamadas[0].texto, /subindo agora/);
 });
 
+test("\"publica agora\" com o commit segurando: pedido curto, que aponta o botão Publicar agora e não manda publicar", { skip: semBanco }, async (t) => {
+  const { banco, card } = await prontaCom(t, { dev: (o, n) => fim(`resposta ${n}`) });
+  const sobeAs = new Date(Date.now() + 5 * 60_000);
+  const com = montar(t, banco, { detectar: () => ({ semTestes: true }), deploy: { repo: async () => "gacherubini/x", situacao: async () => ({ fase: "segurando", sobeAs, sha: "c0ffee" }) } });
+  await evento(banco, card.numero, "entrou", { commit: "c0ffee", repo: "gacherubini/x", por: "pr" });
+  await com.esteira.mensagem({ numero: card.numero, texto: "publica agora" });
+  await rodada(com);
+  const texto = com.chamadas[0].texto;
+  assert.doesNotMatch(texto, /\/implement|tdd|Leia/);
+  assert.match(texto, /- publica agora/);
+  assert.match(texto, /botão "Publicar agora" no card/);
+  assert.match(texto, /não publica, não mexe no deploy e não muda código/);
+});
+
 // Pergunta feita no meio do Dev.
 const COR = { question: "Qual cor?", options: [{ label: "Azul (recomendado)" }, { label: "Verde" }] };
 const SEM_PREFERIDA = { question: "Qual usuário?", options: [{ label: "admin" }, { label: "teste" }] };

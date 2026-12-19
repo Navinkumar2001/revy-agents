@@ -471,6 +471,22 @@ test('tiqueSeLigado: com o módulo desligado em runtime nada é despachado', asy
   assert.deepEqual(chamadas, ['tique']);
 });
 
+test('sem Acesso completo (terminal: false): o Desenvolvedor aparece, explica e não roda', async (t) => {
+  const raiz = await fixture(t); const chamadas = [];
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ terminal: false, claudeSemTerminal: true, modulos: { desenvolvedor: true } }));
+  const tiques = [];
+  assert.equal(tiqueSeLigado({ tique: () => { tiques.push(1); return 1; } }, raiz), null);
+  assert.deepEqual(tiques, []);
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa(chamadas) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const opcoes = await (await fetch(url + '/api/esteira/opcoes', { headers: dono })).json();
+  assert.match(opcoes.semAcesso, /Acesso completo/);
+  const r = await post(url, '/api/esteira/criar', dono, opcoes.csrf, { agente: 'dev', pedido: 'oi' });
+  assert.equal(r.status, 409);
+  assert.match((await r.json()).erro, /Acesso completo/);
+  assert.deepEqual(chamadas, []);
+});
+
 test('banco preguiçoso (função, como em produção): a lista de cards chega ao banco sem TypeError', async (t) => {
   const raiz = await fixture(t);
   const consultas = [];
@@ -839,4 +855,116 @@ test('card esperando conferir: todas as etapas feitas, mesmo com a etapa em dev 
   const estados = r.etapas.filter((e) => e.estado !== 'pulada').map((e) => e.estado);
   assert.ok(estados.length > 3);
   assert.deepEqual([...new Set(estados)], ['feita']);
+});
+
+// ---- Publicar agora: pular a espera de 10 min do deploy ----
+const MOTOR = 'gacherubini/revy', COMMIT = 'c'.repeat(40), TOPO = 'd'.repeat(40);
+const SOBE = new Date('2026-12-19T14:10:00Z');
+// Banco de memória: o card 7 e os eventos dele; o insert grava (como o evento() de verdade).
+function bancoDoPublicar({ repo = MOTOR, entrou = { commit: COMMIT, repo: MOTOR, por: 'pr' } } = {}) {
+  const linha = linhaDoCard({ repo, estado: 'feito', etapa: 'pr' });
+  const evs = entrou ? [{ id: 1, card: 7, tipo: 'entrou', quando: '2026-12-19T14:00:00Z', dados: entrou }] : [];
+  return { evs, consultar: async (sql, v) => {
+    if (/insert into esteira_eventos/.test(sql)) { evs.push({ id: evs.length + 1, card: v[0], tipo: v[1], quando: '2026-12-19T14:01:00Z', dados: JSON.parse(v[2]) }); return { rows: [{ id: evs.length }] }; }
+    if (/from esteira_eventos/.test(sql)) return { rows: evs.filter((e) => Number(e.card) === Number(v[0])) };
+    if (/where numero = \$1/.test(sql)) return { rows: Number(v?.[0]) === 7 ? [linha] : [] };
+    return { rows: [linha] };
+  } };
+}
+// Leitor do deploy falso: a fase dada; publicarAgora grava o pedido em `pedidos` e devolve `disparou`.
+function deployFalso({ fase = 'segurando', disparou = true } = {}) {
+  const d = { pedidos: [], fase };
+  d.repo = async () => MOTOR;
+  d.situacao = async () => (d.fase === 'segurando' ? { fase: 'segurando', sobeAs: SOBE, sha: TOPO } : { fase: d.fase });
+  d.publicarAgora = async (commit) => {
+    if (d.fase !== 'segurando') return { publicou: false };
+    d.pedidos.push(commit); d.fase = 'subindo';
+    return { publicou: true, sha: TOPO, disparou };
+  };
+  return d;
+}
+async function comPublicar(t, { banco = bancoDoPublicar(), deploy = deployFalso() } = {}) {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]), deploy });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  return { raiz, url, entrar, dono, csrf, banco, deploy, publicar: (n = 7, cab = dono) => post(url, '/api/esteira/publicar', cab, csrf, { numero: n }) };
+}
+const linhasDePublicar = (banco) => banco.evs.filter((e) => e.tipo === 'andamento' && /^publicar:/.test(e.dados.chave));
+
+test('card: esperaAoVivo vem só com o commit do motor segurando; nas outras fases e em outro repo, null', async (t) => {
+  const ler = async (o) => { const { url, dono } = await comPublicar(t, o); return (await (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json()).esperaAoVivo; };
+  assert.deepEqual(await ler({}), { sha: TOPO, sobeAs: SOBE.toISOString() });
+  for (const fase of ['subindo', 'no-ar', 'na-main']) assert.equal(await ler({ deploy: deployFalso({ fase }) }), null, fase);
+  assert.equal(await ler({ banco: bancoDoPublicar({ repo: 'acme/app', entrou: { commit: COMMIT, repo: 'acme/app' } }) }), null, 'outro repo');
+  assert.equal(await ler({ banco: bancoDoPublicar({ entrou: null }) }), null, 'sem commit na main');
+});
+
+test('publicar: com a espera valendo, grava o pedido, dispara e põe a linha no card uma vez só', async (t) => {
+  const { publicar, banco, deploy } = await comPublicar(t);
+  const r = await publicar();
+  assert.equal(r.status, 200);
+  const corpo = await r.json();
+  assert.equal(corpo.disparou, true);
+  assert.equal(corpo.card.numero, 7);
+  assert.equal('aviso' in corpo, false);
+  assert.deepEqual(deploy.pedidos, [COMMIT]);
+  assert.deepEqual(linhasDePublicar(banco).map((e) => [e.dados.chave, e.dados.texto]), [[`publicar:${TOPO}`, 'Publicando agora, pedido do dono.']]);
+  // Segundo clique (outra aba): já não há espera; nada a mais.
+  const outro = await publicar();
+  assert.equal(outro.status, 409);
+  assert.equal((await outro.json()).erro, 'Não há nada esperando.');
+  assert.deepEqual(deploy.pedidos, [COMMIT]);
+  assert.equal(linhasDePublicar(banco).length, 1);
+});
+
+test('publicar: dois pedidos ao mesmo tempo no mesmo sha não repetem a linha', async (t) => {
+  const deploy = deployFalso();
+  deploy.publicarAgora = async () => ({ publicou: true, sha: TOPO, disparou: true }); // os dois viram a espera antes de gravar
+  const { publicar, banco } = await comPublicar(t, { deploy });
+  const rs = await Promise.all([publicar(), publicar()]);
+  assert.deepEqual(rs.map((r) => r.status), [200, 200]);
+  assert.equal(linhasDePublicar(banco).length, 1);
+});
+
+test('publicar: disparo que falha responde 200 com o aviso, e o pedido e a linha ficam', async (t) => {
+  const { publicar, banco, deploy } = await comPublicar(t, { deploy: deployFalso({ disparou: false }) });
+  const r = await publicar();
+  assert.equal(r.status, 200);
+  const corpo = await r.json();
+  assert.equal(corpo.disparou, false);
+  assert.equal(corpo.aviso, 'Pedido gravado. Sobe na próxima volta do relógio, em até 1 minuto.');
+  assert.deepEqual(deploy.pedidos, [COMMIT]);
+  assert.equal(linhasDePublicar(banco).length, 1);
+});
+
+test('publicar: sem nada segurando (subiu, falhou, outro repo, sem commit) é 409 e não grava nada; card que não existe é 404', async (t) => {
+  const casos = [
+    { deploy: deployFalso({ fase: 'no-ar' }) },
+    { deploy: deployFalso({ fase: 'falhou' }) },
+    { banco: bancoDoPublicar({ repo: 'acme/app', entrou: { commit: COMMIT, repo: 'acme/app' } }) },
+    { banco: bancoDoPublicar({ entrou: null }) },
+    { banco: bancoDoPublicar({ entrou: { commit: null, repo: MOTOR } }) },
+  ];
+  for (const caso of casos) {
+    const { publicar, banco, deploy } = await comPublicar(t, caso);
+    const r = await publicar();
+    assert.equal(r.status, 409);
+    assert.equal((await r.json()).erro, 'Não há nada esperando.');
+    assert.deepEqual(deploy.pedidos, []);
+    assert.equal(banco.evs.filter((e) => e.tipo === 'andamento').length, 0);
+  }
+  const { publicar, deploy } = await comPublicar(t);
+  assert.equal((await publicar(8)).status, 404);
+  assert.deepEqual(deploy.pedidos, []);
+});
+
+test('publicar: colaborador leva 403 e nada é gravado nem disparado; a rota está na lista de POST', async (t) => {
+  assert.ok(ROTAS_POST_ESTEIRA.includes('/api/esteira/publicar'));
+  const { raiz, entrar, publicar, banco, deploy } = await comPublicar(t);
+  const colab = await entrar('ana', 'senha-da-ana-123');
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  assert.equal((await publicar(7, colab)).status, 403);
+  assert.deepEqual(deploy.pedidos, []);
+  assert.equal(banco.evs.length, 1);
 });

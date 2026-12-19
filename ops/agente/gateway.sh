@@ -57,21 +57,28 @@ export ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-${CLAUDE_API_KEY:-}}"
 # Nenhum modelo conectado não impede a subida: o painel pede para conectar um.
 node --input-type=module -e 'import { pathToFileURL } from "node:url"; const { credencialDoPrimario } = await import(pathToFileURL(process.argv[1]+"/ops/agente/modelo.mjs")); const c=credencialDoPrimario(process.argv[2]); if(c.estado==="falta"){console.error(`falta ${c.variavel} para o modelo escolhido`);process.exit(1);} if(c.estado==="nenhuma")console.error("aviso: nenhum modelo conectado; o gateway sobe sem modelo e o painel pede para conectar um");' "$MOTOR" "$WS"
 
-if command -v cygpath >/dev/null 2>&1; then
-  export BRAIN_MOTOR="$(cygpath -m "$MOTOR")"
-  export BRAIN_WORKSPACE="$(cygpath -m "$WS")"
-  ESTADO="$(cygpath -m "$HOME")/.openclaw${PERFIL:+-$PERFIL}"
-else
-  export BRAIN_MOTOR="$MOTOR"
-  export BRAIN_WORKSPACE="$WS"
-  ESTADO="$HOME/.openclaw${PERFIL:+-$PERFIL}"
-fi
+# Caminho que o node do Windows entende (C:/...). O MinGit do app de desktop não traz o cygpath: lá a troca é à mão.
+paraNode() {
+  if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"
+  elif [[ "$1" =~ ^/([A-Za-z])(/.*)?$ ]] && [ -n "${WINDIR:-}" ]; then printf '%s:%s\n' "${BASH_REMATCH[1]^^}" "${BASH_REMATCH[2]:-/}"
+  else printf '%s\n' "$1"; fi
+}
+# O contrário, para o PATH do bash (C:/x vira /c/x; com "C:" o ":" quebraria o PATH).
+paraBash() {
+  if [[ "$1" =~ ^([A-Za-z]):[\\/](.*)$ ]]; then local resto="${BASH_REMATCH[2]//\\//}"; printf '/%s/%s\n' "${BASH_REMATCH[1],,}" "$resto"
+  else printf '%s\n' "$1"; fi
+}
+export BRAIN_MOTOR="$(paraNode "$MOTOR")"
+export BRAIN_WORKSPACE="$(paraNode "$WS")"
+ESTADO="$(paraNode "$HOME")/.openclaw${PERFIL:+-$PERFIL}"
 
 # Modo local: só o OpenClaw que o instalador pôs no motor, nunca um do PATH. Fora dele, uma instalação deste
 # perfil pode usar runtime próprio, sem trocar o OpenClaw pessoal.
+# O app de desktop guarda o OpenClaw na pasta de dados dele e diz onde por BRAIN_RUNTIME.
 if [ "$LOCAL" = 1 ]; then
-  [ -x "$MOTOR/runtime/node_modules/.bin/openclaw" ] || { echo "falta o OpenClaw da instalação em $MOTOR/runtime: rode node ops/operacao/instalar.mjs" >&2; exit 1; }
-  PATH="$MOTOR/runtime/node_modules/.bin:$PATH"
+  RUNTIME="$(paraBash "${BRAIN_RUNTIME:-$MOTOR/runtime}")"
+  [ -x "$RUNTIME/node_modules/.bin/openclaw" ] || { echo "falta o OpenClaw da instalação em $RUNTIME: rode node ops/operacao/instalar.mjs" >&2; exit 1; }
+  PATH="$RUNTIME/node_modules/.bin:$PATH"
 elif [ -x "$ESTADO/runtime/node_modules/.bin/openclaw" ]; then
   PATH="$ESTADO/runtime/node_modules/.bin:$PATH"
 fi

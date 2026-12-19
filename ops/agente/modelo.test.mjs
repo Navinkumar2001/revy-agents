@@ -159,6 +159,13 @@ test("padrão da conversa: o primeiro conectado; nenhum conectado pede para cone
   assert.equal(padraoDaConversa({ ANTHROPIC_API_KEY: 'y' }, { semClaude: true }), null);
   assert.throws(() => escolhaDaConversa({}, {}), (e) => e.status === 503 && e.message === CONECTE_UM_MODELO);
 });
+test("no app de desktop o pedido para conectar um modelo aponta para o app, não para o terminal", async () => {
+  const { escolhaDaConversa, conecteUmModelo, CONECTE_PELO_APP, CONECTE_UM_MODELO } = await import('./modelo.mjs');
+  assert.equal(conecteUmModelo({ BRAIN_SUPERVISOR: 'desktop' }), CONECTE_PELO_APP);
+  assert.equal(conecteUmModelo({}), CONECTE_UM_MODELO);
+  assert.doesNotMatch(CONECTE_PELO_APP, /terminal|node /);
+  assert.throws(() => escolhaDaConversa({}, { BRAIN_SUPERVISOR: 'desktop' }), (e) => e.message === CONECTE_PELO_APP);
+});
 test("credencial do primário: ok, nenhuma (o gateway sobe) ou falta a variável do escolhido", async (t) => {
   const { credencialDoPrimario } = await import('./modelo.mjs');
   const raiz = mkdtempSync(join(tmpdir(), 'cred-')); t.after(() => rmSync(raiz, { recursive: true, force: true }));

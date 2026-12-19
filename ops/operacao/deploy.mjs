@@ -47,6 +47,8 @@ import { arquivoDoMarcador, painelOcupado } from "./ocupado.mjs";
 import { gerarUnits } from "./servico.mjs";
 import { ambienteComRaizes, mesmaPasta, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
+// Import em ciclo (estado-do-deploy importa SEGURAR_MS daqui): seguro, nenhum dos dois usa o outro ao carregar.
+import { lerPedidoDePular } from "./estado-do-deploy.mjs";
 
 // Ordem do restart: o painel por último, que é por onde o Gustavo acompanha.
 const ORDEM = ["gateway", "navegador", "novnc", "painel"];
@@ -356,10 +358,12 @@ export async function rodarDeploy({
   const cliente = lerCliente(ws);
 
   // Espera do motor novo (ver o topo). `estado.segurando` guarda o commit que está esperando e desde quando.
+  // "Publicar agora" do dono (arquivo à parte, que esta rodada só lê): libera o sha que está segurando.
   let comecouEspera = null;
+  const pular = segurarMs ? lerPedidoDePular(gitDir) : null;
   const podeAvancar = (sha) => {
     if (!segurarMs) return true;
-    if (estado.segurando?.sha === sha) return agora - Date.parse(estado.segurando.desde) >= segurarMs;
+    if (estado.segurando?.sha === sha) return pular?.sha === sha || agora - Date.parse(estado.segurando.desde) >= segurarMs;
     comecouEspera = { sha, desde: quando };
     return false;
   };
