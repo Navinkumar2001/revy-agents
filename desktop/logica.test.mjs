@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto, enderecoNoNavegador } from "./logica.mjs";
 
 test("endereço digitado vira a origem do painel, só https fora do computador", () => {
   assert.equal(normalizarEndereco("painel.exemplo.com.br"), "https://painel.exemplo.com.br");
@@ -60,4 +60,21 @@ test("ponto da busca de avisos só anda com número do servidor", () => {
   assert.equal(proximoPonto(null, { ultimo: "12" }), "12");
   assert.equal(proximoPonto("12", { ultimo: "x" }), "12");
   assert.equal(proximoPonto("12", null), "12");
+});
+
+test("abrir no navegador: só o painel local, com a porta, sem nada além da origem", () => {
+  assert.equal(enderecoNoNavegador("http://127.0.0.1:8787"), "http://127.0.0.1:8787/conversa");
+  assert.equal(enderecoNoNavegador("http://127.0.0.1:41234"), "http://127.0.0.1:41234/conversa");
+  assert.equal(enderecoNoNavegador("http://127.0.0.1"), null);
+  assert.equal(enderecoNoNavegador("http://127.0.0.1:0"), null);
+  assert.equal(enderecoNoNavegador("http://127.0.0.1:70000"), null);
+  assert.equal(enderecoNoNavegador("http://127.0.0.1:08787"), null);
+  assert.equal(enderecoNoNavegador("http://localhost:8787"), null);
+  assert.equal(enderecoNoNavegador("https://127.0.0.1:8787"), null);
+  assert.equal(enderecoNoNavegador("https://painel.exemplo.com.br"), null);
+  assert.equal(enderecoNoNavegador("http://eu:senha@127.0.0.1:8787"), null);
+  assert.equal(enderecoNoNavegador("http://127.0.0.1:8787/conversa?sessao=x"), null);
+  assert.equal(enderecoNoNavegador("http://127.0.0.1:8787.evil.com"), null);
+  assert.equal(enderecoNoNavegador(null), null);
+  assert.equal(enderecoNoNavegador(undefined), null);
 });

@@ -6,7 +6,7 @@ import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipc
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto, enderecoNoNavegador } from "./logica.mjs";
 import { conferirPrimeiraAbertura, pastaPadrao } from "./local/logica-local.mjs";
 import { criarModoLocal } from "./local/modo-local.mjs";
 import { cookiesDoLogin, provedorDeChave } from "./local/sessao.mjs";
@@ -385,6 +385,13 @@ function alternar() {
   else mostrar();
 }
 
+// O painel local no navegador deste computador. Vai só o endereço: nenhum cookie ou senha; lá a pessoa entra com a senha dela.
+function abrirNoNavegador() {
+  const url = enderecoNoNavegador(lerConfig().endereco);
+  if (url) shell.openExternal(url);
+  else registrar(`abrir no navegador: endereço recusado (${lerConfig().endereco})`);
+}
+
 function abreNoLogin() {
   return app.getLoginItemSettings({ args: ["--escondido"] }).openAtLogin;
 }
@@ -403,6 +410,7 @@ function montarMenu() {
     ...(lerConfig().modo === "local"
       ? [
           { label: "Conectar contas…", click: () => { mostrar(); abrirPagina("conectar"); } },
+          { label: "Abrir no navegador", click: () => abrirNoNavegador() },
           { label: "Abrir a pasta da Revy", click: () => shell.openPath(lerConfig().workspace) },
           { label: "Acesso completo…", type: "checkbox", checked: modoLocal().acessoCompleto(lerConfig().workspace), click: () => trocarAcesso() },
           { label: "Preparar o Desenvolvedor…", click: () => { mostrar(); abrirPagina("desenvolvedor"); } },
