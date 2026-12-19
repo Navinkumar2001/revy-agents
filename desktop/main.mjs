@@ -6,7 +6,7 @@ import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipc
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto, enderecoNoNavegador } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao } from "./logica.mjs";
 import { conferirPrimeiraAbertura, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/logica-local.mjs";
 import { criarModoLocal } from "./local/modo-local.mjs";
 import { cookiesDoLogin, provedorDeChave } from "./local/sessao.mjs";
@@ -70,7 +70,9 @@ function iniciar() {
   ligarAtualizacao();
 }
 
-// --- atualização automática (atualizacao.mjs): baixa sozinha e pede para reiniciar ---
+// --- atualização automática (atualizacao.mjs): baixa sozinha e avisa sem interromper ---
+// Pronta: a pílula "Atualização pronta · Reiniciar" no pé da barra do painel (site/publico/pilula-atualizacao.mjs, pelo
+// preload), o item da bandeja e um aviso do sistema. Nada de diálogo: quem estiver escrevendo não perde o fio.
 function ligarAtualizacao() {
   if (!app.isPackaged && !fonteDaAtualizacao()) return;
   atualizacao = criarAtualizacao({
@@ -78,22 +80,21 @@ function ligarAtualizacao() {
     log: registrar,
     aoPronto: (versao) => {
       montarMenu();
-      const n = new Notification({ title: "Revy", body: `A versão ${versao} está pronta. Reinicie para atualizar.`, icon: icone() });
-      n.on("click", () => perguntarReinicio());
+      avisarAtualizacao();
+      if (!Notification.isSupported()) return;
+      const n = new Notification({ title: "Revy", body: `A versão ${versao} está pronta. Reinicie pelo botão no pé da barra.`, icon: icone() });
+      n.on("click", () => mostrar());
       n.show();
-      perguntarReinicio();
     },
   });
   atualizacao.ligar();
 }
-async function perguntarReinicio() {
-  if (!atualizacao?.pronta) return;
-  const r = await dialog.showMessageBox({
-    type: "info", title: "Revy", message: `A versão ${atualizacao.pronta} da Revy está pronta.`,
-    detail: "Reiniciar leva menos de um minuto. Se escolher depois, ela entra quando você sair da Revy.",
-    buttons: ["Reiniciar para atualizar", "Depois"], defaultId: 0, cancelId: 1, noLink: true,
-  });
-  if (r.response === 0) reiniciarParaAtualizar();
+// Manda a versão pronta para a página, só se ela é o painel (não o login do Google nem a tela de erro). A página que
+// abrir depois pergunta sozinha (revy:atualizacao-estado).
+function avisarAtualizacao() {
+  const conteudo = janela?.webContents;
+  if (!conteudo || conteudo.isDestroyed() || !atualizacao?.pronta) return;
+  if (naOrigemDoPainel(conteudo.getURL(), lerConfig().endereco)) conteudo.send("revy:atualizacao-pronta", atualizacao.pronta);
 }
 async function reiniciarParaAtualizar() {
   saindo = true;
@@ -371,6 +372,16 @@ ipcMain.handle("revy:dev-navegador", async (e) => {
 });
 ipcMain.handle("revy:abrir-link", (_e, url) => { if (/^https:\/\//.test(String(url))) shell.openExternal(url); });
 ipcMain.handle("revy:endereco", () => lerConfig().endereco ?? "");
+// A pílula da barra: a versão pronta (ou null) e o Reiniciar. Só a janela principal, com o painel na origem que o app abriu.
+const daAtualizacao = (e) => podeFalarDaAtualizacao({
+  remetente: e.sender, janela: janela?.webContents, principal: e.senderFrame === e.sender.mainFrame, url: e.senderFrame?.url, origem: lerConfig().endereco,
+});
+ipcMain.handle("revy:atualizacao-estado", (e) => (daAtualizacao(e) ? atualizacao?.pronta ?? null : null));
+ipcMain.handle("revy:atualizacao-reiniciar", (e) => {
+  if (!daAtualizacao(e) || !atualizacao?.pronta) return false;
+  reiniciarParaAtualizar();
+  return true;
+});
 // Barra de título no tema do painel (claro é o padrão dele; escuro só por escolha).
 ipcMain.on("revy:tema", (e, tema) => {
   if (e.sender !== janela?.webContents) return;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto, enderecoNoNavegador } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao } from "./logica.mjs";
 
 test("endereço digitado vira a origem do painel, só https fora do computador", () => {
   assert.equal(normalizarEndereco("painel.exemplo.com.br"), "https://painel.exemplo.com.br");
@@ -77,4 +77,26 @@ test("abrir no navegador: só o painel local, com a porta, sem nada além da ori
   assert.equal(enderecoNoNavegador("http://127.0.0.1:8787.evil.com"), null);
   assert.equal(enderecoNoNavegador(null), null);
   assert.equal(enderecoNoNavegador(undefined), null);
+});
+
+test("na origem do painel: só a mesma origem, com qualquer caminho", () => {
+  assert.equal(naOrigemDoPainel("https://painel.exemplo.com.br/conversa?x=1", "https://painel.exemplo.com.br"), true);
+  assert.equal(naOrigemDoPainel("http://127.0.0.1:8787/", "http://127.0.0.1:8787"), true);
+  assert.equal(naOrigemDoPainel("https://painel.exemplo.com.br.evil.com/", "https://painel.exemplo.com.br"), false);
+  assert.equal(naOrigemDoPainel("http://painel.exemplo.com.br/", "https://painel.exemplo.com.br"), false);
+  assert.equal(naOrigemDoPainel("https://accounts.google.com/", "https://painel.exemplo.com.br"), false);
+  assert.equal(naOrigemDoPainel("file:///C:/app/paginas/erro.html", "https://painel.exemplo.com.br"), false);
+  assert.equal(naOrigemDoPainel("https://painel.exemplo.com.br/", null), false);
+  assert.equal(naOrigemDoPainel("lixo", "https://painel.exemplo.com.br"), false);
+});
+
+test("atualização pelo IPC: só a janela principal, no quadro principal, na origem do painel", () => {
+  const janela = { id: 1 }, outra = { id: 2 }, origem = "https://painel.exemplo.com.br";
+  const base = { remetente: janela, janela, principal: true, url: `${origem}/conversa`, origem };
+  assert.equal(podeFalarDaAtualizacao(base), true);
+  assert.equal(podeFalarDaAtualizacao({ ...base, remetente: outra }), false, "outra janela do app");
+  assert.equal(podeFalarDaAtualizacao({ ...base, remetente: undefined, janela: undefined }), false, "sem janela");
+  assert.equal(podeFalarDaAtualizacao({ ...base, principal: false }), false, "iframe");
+  assert.equal(podeFalarDaAtualizacao({ ...base, url: "https://accounts.google.com/signin" }), false, "login de fora");
+  assert.equal(podeFalarDaAtualizacao({ ...base, origem: null }), false, "sem painel configurado");
 });

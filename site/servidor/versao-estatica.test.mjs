@@ -143,3 +143,17 @@ test('arquivo de teste não entra na conta nem ganha versão', (t) => {
   assert.equal(v.versao('/a.js'), antes);
   assert.equal(v.versao('/a.test.mjs'), null);
 });
+
+test('a versão geral muda com qualquer arquivo servido e fica igual sem mudança de conteúdo', (t) => {
+  const p = pasta(t, { 'a.js': 'um', 'b.css': 'dois', 'c.test.mjs': 'teste' });
+  let agora = 0;
+  const v = criarVersaoEstatica({ pastas: [p], agora: () => agora, validadeMs: 1 });
+  const antes = v.geral();
+  assert.match(antes, /^[0-9a-f]{12}$/);
+  mudar(p, 'a.js', 'um'); agora = 10;
+  assert.equal(v.geral(), antes, 'só a data mudou');
+  mudar(p, 'c.test.mjs', 'outro teste'); agora = 20;
+  assert.equal(v.geral(), antes, 'arquivo de teste não conta');
+  mudar(p, 'b.css', 'três'); agora = 30;
+  assert.notEqual(v.geral(), antes);
+});

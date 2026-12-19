@@ -185,6 +185,8 @@ async function pagina(arquivo, caminho, dono = false, fila = false, rotinas = fa
   if (!rotinas) trilho = trilho.replace(/^<a [^>]*data-rotinas.*\r?\n/gm, '');
   // Telas que o workspace tirou do painel (config/cliente.json > ocultar) saem do menu inteiras.
   for (const s of ocultar) trilho = trilho.replace(new RegExp(`^<a [^>]*data-s="${s}".*\r?\n`, 'm'), '');
+  // A versão do painel com que esta página saiu: a pílula "Nova versão do painel" compara com /api/versao-painel.
+  trilho = trilho.replace('data-versao=""', `data-versao="${VERSAO.geral()}"`);
   const ativo = TRILHO_ATIVO[caminho];
   return html.replace('<!--trilho-->', trilho.replace(`data-s="${ativo}"`, `data-s="${ativo}" aria-current="page"`));
 }
@@ -541,6 +543,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // O que o navegador guardou desta pessoa (páginas e dados) vai embora com ela.
         resposta.setHeader('Clear-Site-Data', '"cache"');
         return ir(303, '/entrar');
+      }
+      // A versão do painel de agora (versao-estatica.mjs): a página aberta compara com a dela e oferece recarregar.
+      if (caminho === '/api/versao-painel' && leitura) {
+        resposta.setHeader('Cache-Control', 'no-store');
+        return json(200, { versao: VERSAO.geral() });
       }
       if (caminho === '/api/tela/estado' && leitura) {
         if (!donoDaSessao(sessaoAtual)) return json(403, { erro: 'Só o dono vê a tela da VPS.' });

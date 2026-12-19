@@ -75,3 +75,16 @@ export function enderecoNoNavegador(origem) {
   if (porta < 1 || porta > 65535 || String(porta) !== m[1]) return null;
   return enderecoInicial(`http://127.0.0.1:${porta}`);
 }
+
+// A página está no painel que o app abriu? Só a origem conta (caminho e consulta não).
+export function naOrigemDoPainel(url, origem) {
+  if (!origem) return false;
+  try { return new URL(url).origin === origem; } catch { return false; }
+}
+
+// Quem pode perguntar pela atualização pronta e pedir para reiniciar: a janela principal do app (`remetente` é o
+// webContents de quem mandou, `janela` o da janela), pelo quadro principal (iframe não), com o painel na origem que o
+// app abriu. Login do Google ou outro site que passe pela janela não chega a reiniciar o app.
+export function podeFalarDaAtualizacao({ remetente, janela, principal, url, origem }) {
+  return Boolean(remetente) && remetente === janela && principal === true && naOrigemDoPainel(url, origem);
+}

@@ -1,4 +1,4 @@
-// As telas locais do app (primeira abertura e erro) usam a ponte `revy`. No painel, só o tema: a barra de título
+// As telas locais do app (primeira abertura e erro) usam a ponte `revy`. No painel, a atualização pronta e o tema: a barra de título
 // do Windows é do sistema e não segue o CSS, então o preload olha o data-theme do <html> e avisa o processo principal.
 const { contextBridge, ipcRenderer } = require("electron");
 
@@ -31,6 +31,23 @@ if (location.protocol === "file:") {
 }
 
 if (location.protocol !== "file:") {
+  // A pílula "Atualização pronta · Reiniciar" do painel (site/publico/pilula-atualizacao.mjs). O processo principal
+  // confere quem pede: só a janela principal, com o painel na origem que o app abriu; aqui a página só recebe a versão.
+  let pronta = null;
+  const ouvintes = [];
+  const chegou = (versao) => {
+    if (!versao || pronta === String(versao)) return;
+    pronta = String(versao);
+    for (const fn of ouvintes) { try { fn(pronta); } catch { /* erro da página não para os outros */ } }
+  };
+  ipcRenderer.on("revy:atualizacao-pronta", (_e, versao) => chegou(versao));
+  ipcRenderer.invoke("revy:atualizacao-estado").then(chegou, () => {});
+  contextBridge.exposeInMainWorld("revyApp", {
+    atualizacao: {
+      aoPronto: (fn) => { if (typeof fn !== "function") return; ouvintes.push(fn); if (pronta) fn(pronta); },
+      reiniciar: () => ipcRenderer.invoke("revy:atualizacao-reiniciar"),
+    },
+  });
   const avisar = () => ipcRenderer.send("revy:tema", document.documentElement.dataset.theme === "light" ? "light" : "dark");
   addEventListener("DOMContentLoaded", () => {
     avisar();

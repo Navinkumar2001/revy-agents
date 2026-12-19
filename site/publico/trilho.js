@@ -6,6 +6,7 @@ import { PERSONAGENS } from '/personagens.mjs';
 import { pegarRapido, registrarServiceWorker } from '/pegar-rapido.mjs';
 import { guardarTrilho } from '/trilho-guardado.mjs';
 import { lerJunto } from '/leitura-junta.mjs';
+import { ligarPilula } from '/pilula-atualizacao.mjs';
 const botao = document.getElementById('eu-botao'), menu = document.getElementById('eu-menu');
 const PAPEL = { dono: 'Dono', colaborador: 'Colaborador' };
 const COR_ESTADO = { ok: 'var(--green)', atencao: 'var(--amber)', problema: 'var(--red)', 'sem-informacao': 'var(--muted)' }; // o mesmo do app.js
@@ -203,3 +204,5 @@ lerAgentes();
 setInterval(lerAgentes, 20_000);
 document.addEventListener('visibilitychange', lerAgentes);
 registrarServiceWorker();
+// A pílula do pé da barra: atualização do app pronta, ou versão nova do painel (pilula-atualizacao.mjs).
+ligarPilula();

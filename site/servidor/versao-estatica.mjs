@@ -116,6 +116,13 @@ export function criarVersaoEstatica({ pastas = [], arquivos = {}, agora = () => 
         return n ? `${aspa}${endereco}?v=${n}` : tudo;
       });
     },
+    // Uma versão para o painel inteiro: muda quando muda qualquer arquivo servido. A página aberta a guarda (trilho.html)
+    // e pergunta a de agora em /api/versao-painel: diferente, o servidor subiu outra versão e a página ficou velha.
+    geral: () => {
+      const h = createHash('sha256');
+      for (const [e, n] of [...atualizar()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) h.update(`${e}\0${n}\n`);
+      return h.digest('hex').slice(0, 12);
+    },
     // O pedido deste arquivo veio com a versão de agora? Só então pode ficar guardado.
     daVersaoAtual: (caminho, query) => {
       const n = atualizar().get(semCodigo(caminho));
