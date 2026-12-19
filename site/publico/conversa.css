@@ -570,6 +570,10 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .hist-esqueleto:nth-child(2){animation-delay:.15s}.hist-esqueleto:nth-child(3){animation-delay:.3s}.hist-esqueleto:nth-child(4){animation-delay:.45s}
 .conversa-workspace .cv-rolagem{transition:opacity .25s var(--mola)}
 .conversa-workspace.carregando .cv-rolagem{opacity:0}
+/* Conversa nova pintada do guardado (conversa-cedo.js): a abertura com o rosto do agente aparece sem esperar a rede. */
+.conversa-workspace.carregando[data-cedo="nova"] .cv-rolagem{opacity:1}
+/* Seletor de modelo ainda sem opções (a lista vem do /api/agente): não mostra a caixa vazia na abertura. */
+.conversa-workspace.carregando .cv-modelo:has(select:empty){display:none}
 .cv-passo-linha{display:flex;align-items:baseline;gap:calc(8*var(--u));flex:1;min-width:0}
 .cv-passo-nome{min-width:0;overflow-wrap:anywhere}
 .cv-passo-detalhe{margin:1px 0 0 calc(22*var(--u));font-size:calc(12.5*var(--u));color:var(--revy-cinza);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
