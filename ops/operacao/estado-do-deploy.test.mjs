@@ -186,3 +186,15 @@ test("repo(): dono/nome do origin, de https e de ssh; sem origin, null", async (
   git(r.dir, "remote", "set-url", "origin", "git@github.com:outro/repo");
   assert.equal(await leitor.repo(), "outro/repo");
 });
+
+test("motor fora de um checkout git (app de desktop instalado): o leitor abre, não há deploy e Publicar agora recusa", async () => {
+  const motor = mkdtempSync(join(tmpdir(), "motor-sem-git-"));
+  try {
+    const leitor = criarLeitorDoDeploy({ motor, canal: "main", disparar: async () => { throw new Error("não devia disparar"); } });
+    const s = await leitor.situacao("abc1234");
+    assert.notEqual(s.fase, "segurando");
+    assert.deepEqual(await leitor.publicarAgora("abc1234"), { publicou: false });
+  } finally {
+    rmSync(motor, { recursive: true, force: true });
+  }
+});
