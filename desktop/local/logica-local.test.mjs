@@ -41,7 +41,10 @@ test("o comando de cada serviço é o mesmo da tarefa agendada: servico.mjs roda
 test("ambiente dos serviços: o app vira o node, o bash e o git são os do MinGit, OpenClaw e Claude Code da pasta de dados", () => {
   const e = ambienteDosServicos({ Path: "C:\\Windows", ELECTRON_NO_ATTACH_CONSOLE: "1", BRAIN_RAIZ: "C:\\outro", BRAIN_PERFIL: "outro" }, {
     node: "C:\\Revy\\node.exe", motor: "C:\\M", workspace: "C:\\W", mingit: "C:\\G", runtime: "C:\\D\\openclaw", claude: "C:\\D\\claude-code\\claude.exe", bin: "C:\\D\\bin",
+    gh: "C:\\D\\gh\\bin", ghConfig: "C:\\D\\gh-config", navegadores: "C:\\D\\navegadores",
   });
+  assert.equal(e.GH_CONFIG_DIR, "C:\\D\\gh-config");
+  assert.equal(e.PLAYWRIGHT_BROWSERS_PATH, "C:\\D\\navegadores");
   assert.equal(e.ELECTRON_RUN_AS_NODE, "1");
   assert.equal(e.BRAIN_SUPERVISOR, "desktop");
   assert.equal(e.BRAIN_MOTOR, "C:\\M");
@@ -52,7 +55,7 @@ test("ambiente dos serviços: o app vira o node, o bash e o git são os do MinGi
   assert.equal(e.BRAIN_BASH, join("C:\\G", "usr", "bin", "bash.exe"));
   assert.equal(e.CLAUDE_CODE_GIT_BASH_PATH, e.BRAIN_BASH);
   assert.equal(e.CLAUDE_BIN, "C:\\D\\claude-code\\claude.exe");
-  assert.equal(e.Path, ["C:\\Revy", "C:\\D\\bin", join("C:\\G", "cmd"), join("C:\\G", "usr", "bin"), "C:\\Windows"].join(";"));
+  assert.equal(e.Path, ["C:\\Revy", "C:\\D\\bin", "C:\\D\\gh\\bin", join("C:\\G", "cmd"), join("C:\\G", "usr", "bin"), "C:\\Windows"].join(";"));
   assert.equal(Object.keys(e).filter((k) => k.toUpperCase() === "PATH").length, 1);
 });
 

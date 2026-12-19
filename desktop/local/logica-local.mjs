@@ -49,13 +49,14 @@ export function comandoDoServico(nome, { node, motor, workspace }) {
 
 // O ambiente dos filhos. O app roda como Node (ELECTRON_RUN_AS_NODE) e a cópia dele chamada node.exe vem antes de
 // tudo no PATH, junto com o git e o bash do MinGit. Nada de BRAIN_RAIZ/BRAIN_PERFIL de fora: o workspace é o do app.
-export function ambienteDosServicos(base, { node, motor, workspace, mingit, runtime, claude, bin }) {
+// `gh`, `ghConfig`, `navegadores` (Desenvolvedor): o gh que o app baixa, o login dele e o Chromium do QA, na pasta de dados.
+export function ambienteDosServicos(base, { node, motor, workspace, mingit, runtime, claude, bin, gh, ghConfig, navegadores }) {
   const env = Object.fromEntries(Object.entries(base).filter(([k]) => !["BRAIN_RAIZ", "BRAIN_PERFIL", "BRAIN_CONFIG", "BRAIN_CONFIG_GERAR", "ELECTRON_NO_ATTACH_CONSOLE"].includes(k)));
   const chaves = Object.keys(env).filter((k) => k.toUpperCase() === "PATH");
   const atual = chaves.map((k) => env[k]).find(Boolean) ?? "";
   for (const k of chaves) delete env[k];
   const bash = bashDoMinGit(mingit);
-  env.Path = [dirname(node), bin, join(mingit, "cmd"), join(mingit, "usr", "bin"), atual].filter(Boolean).join(";");
+  env.Path = [dirname(node), bin, gh, join(mingit, "cmd"), join(mingit, "usr", "bin"), atual].filter(Boolean).join(";");
   return {
     ...env,
     ELECTRON_RUN_AS_NODE: "1",
@@ -66,6 +67,8 @@ export function ambienteDosServicos(base, { node, motor, workspace, mingit, runt
     BRAIN_BASH: bash,
     CLAUDE_CODE_GIT_BASH_PATH: bash,
     CLAUDE_BIN: claude,
+    ...(ghConfig && { GH_CONFIG_DIR: ghConfig }),
+    ...(navegadores && { PLAYWRIGHT_BROWSERS_PATH: navegadores }),
   };
 }
 

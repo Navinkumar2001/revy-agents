@@ -38,6 +38,14 @@
       <small>Onde ficam as memórias, projetos e arquivos dela. Use uma pasta vazia.</small>
       <p class="erro-campo" data-erro="pasta"></p>
     </div>
+    <fieldset class="escolha-acesso">
+      <legend>O que a Revy pode fazer neste computador</legend>
+      <label class="opcao"><input type="radio" name="acesso" value="padrao" checked>
+        <span><strong>Padrão</strong> Conversa, arquivos da pasta da Revy, internet e as contas que você conectar. Nada de comandos no computador.</span></label>
+      <label class="opcao"><input type="radio" name="acesso" value="completo">
+        <span><strong>Acesso completo</strong> Para quem programa: liga o terminal e o agente Desenvolvedor. O agente pode ler, mudar e rodar qualquer coisa neste computador.</span></label>
+      <small>Dá para trocar depois no ícone da Revy perto do relógio.</small>
+    </fieldset>
     <div class="acoes">
       <button id="voltar" class="link" type="button">Voltar</button>
       <button id="criar" type="submit">Criar a Revy</button>

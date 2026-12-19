@@ -20,6 +20,13 @@ if (location.protocol === "file:") {
     ligarComposio: (url, chave) => ipcRenderer.invoke("revy:ligar-composio", { url, chave }),
     abrirPainel: () => ipcRenderer.invoke("revy:abrir-painel"),
     abrirLink: (url) => ipcRenderer.invoke("revy:abrir-link", url),
+    // Preparar o Desenvolvedor
+    devEstado: () => ipcRenderer.invoke("revy:dev-estado"),
+    abrirDesenvolvedor: () => ipcRenderer.invoke("revy:abrir-desenvolvedor"),
+    devGithub: () => ipcRenderer.invoke("revy:dev-github"),
+    devNavegador: () => ipcRenderer.invoke("revy:dev-navegador"),
+    aoCodigoDoGithub: (fn) => ipcRenderer.on("revy:dev-codigo", (_e, c) => fn(c)),
+    aoAndamentoDoNavegador: (fn) => ipcRenderer.on("revy:dev-navegador-andamento", (_e, l) => fn(l)),
   });
 }
 

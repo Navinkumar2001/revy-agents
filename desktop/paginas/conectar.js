@@ -78,3 +78,7 @@ $("form-composio").addEventListener("submit", async (e) => {
 });
 
 $("abrir").addEventListener("click", () => window.revy.abrirPainel());
+
+// Com Acesso completo, o caminho para preparar o Desenvolvedor (GitHub, navegador).
+window.revy.devEstado().then((e) => { document.getElementById("bloco-dev").hidden = !e.acesso; }).catch(() => {});
+document.getElementById("preparar-dev").addEventListener("click", () => window.revy.abrirDesenvolvedor());
