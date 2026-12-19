@@ -1,9 +1,11 @@
 // As entregas do plano: o Produto as escreve em "## Entregas" no spec.md, numeradas e com as marcas da esteira
 // (`(Critérios: 1-5)`, `(Área: x)`, `(Lote: n)`, `(Mecânico)`); o Dev anda por elas de lote em lote, e quando a checagem de um
 // lote passa o servidor grava o evento "entregas" ({ de, ate, commit }: índices a partir de 0, `ate` não entra). A API do card
-// manda a lista com o estado de cada uma. Spec sem "## Entregas" (card antigo, card pequeno ou o de "## Tickets") não tem
-// lista: null, e a tela não mostra o painel. Nada aqui inventa estado: feita só com o evento, fazendo só com o card no Dev.
-import { loteAtual, numeradosDaSecao } from "./etapas.mjs";
+// manda a lista com o estado de cada uma. Spec sem "## Entregas" (card antigo ou o de "## Tickets") não tem lista: null, e a
+// tela não mostra o painel. A exceção é o card rápida, que não passa pelo Plano: o pedido inteiro é uma entrega só (ver
+// entregaDaRapida). Nada aqui inventa estado: feita só com o evento, fazendo só com o card no Dev.
+import { criteriosDoSpec, lerTickets, loteAtual, numeradosDaSecao } from "./etapas.mjs";
+import { nivelDo } from "./nivel.mjs";
 
 const MARCA = /\(\s*(?:crit[ée]rios?|[áa]rea|lote|mec[âa]nic[oa])\b[^)]*\)/gi;
 
@@ -50,17 +52,35 @@ function feitasDosEventos(eventos) {
 }
 
 const NO_DEV = ["fazendo", "na-fila"];
+// Estados de um card que ainda não passou do Fazer (com a etapa antes do QA e do Review).
+const ANTES_DO_FIM = ["grill", "spec-para-aprovar", "na-fila", "fazendo", "travou"];
 
-// A lista para a API do card, ou null sem "## Entregas". `card`: { etapa, estado, subcard }; `juntos`: quantas entregas o Dev
-// faz numa volta (freios.ticketsJuntos). Fazendo: as do lote atual, só com o card no Dev e andando.
+// O card rápida (ou que nasceu rápida e o servidor subiu, por mexer em arquivo sensível) não tem Plano, então não tem
+// "## Entregas": o pedido inteiro vira uma entrega só, com o título do spec ("# ...") ou o do card, e todos os critérios.
+// O Fazer grava o mesmo evento { de: 0, ate: 1, commit } quando a checagem passa. Sem o evento e já depois do Fazer, o card é
+// de antes dessa gravação: sem lista, para não mostrar "0 de 1" num card que já foi feito. Fora isso, null.
+function entregaDaRapida({ spec, eventos, card }) {
+  const foiRapida = nivelDo(card) === "rapida" || (eventos ?? []).some((e) => e?.tipo === "nivel" && e.dados?.de === "rapida");
+  if (!foiRapida || !String(spec ?? "").trim() || lerTickets(spec).length) return null;
+  const comEvento = (eventos ?? []).some((e) => e?.tipo === "entregas");
+  const antesDoFim = !["qa", "review"].includes(card?.etapa) && ANTES_DO_FIM.includes(card?.estado);
+  if (!comEvento && !antesDoFim) return null;
+  const cabeca = /^#[ \t]+(.+)$/m.exec(String(spec))?.[1] ?? "";
+  const titulo = [cabeca, card?.titulo].map(tituloDaEntrega).find((t) => t && !/^spec do card\b/i.test(t)) || "O pedido";
+  return { numero: 1, titulo, criterios: criteriosDoSpec(spec).map((c) => c.numero) };
+}
+
+// A lista para a API do card, ou null sem "## Entregas" (fora o card rápida). `card`: { etapa, estado, subcard, nivel, titulo };
+// `juntos`: quantas entregas o Dev faz numa volta (freios.ticketsJuntos). Fazendo: as do lote atual, só com o card no Dev e andando.
 export function entregasDoCard({ spec, eventos, card, juntos = 1 } = {}) {
   const brutas = numeradosDaSecao(spec, "Entregas");
-  if (!brutas.length) return null;
-  const lista = lerEntregas(spec);
+  const unica = brutas.length ? null : entregaDaRapida({ spec, eventos, card });
+  if (!brutas.length && !unica) return null;
+  const lista = unica ? [unica] : lerEntregas(spec);
   const feitas = feitasDosEventos(eventos);
   const noDev = card?.etapa === "dev" && NO_DEV.includes(card?.estado);
-  const inicio = Number.isInteger(card?.subcard) ? card.subcard : 0;
-  const lote = noDev ? loteAtual(brutas.map((b) => b.texto), inicio, juntos) : null;
+  const inicio = !unica && Number.isInteger(card?.subcard) ? card.subcard : 0;
+  const lote = noDev ? loteAtual(unica ? [unica.titulo] : brutas.map((b) => b.texto), inicio, juntos) : null;
   const itens = lista.map((e, i) => {
     if (feitas.has(i)) return { ...e, estado: "feita", commit: feitas.get(i) };
     if (lote && i >= lote.inicio && i < lote.fim) return { ...e, estado: "fazendo", commit: null };

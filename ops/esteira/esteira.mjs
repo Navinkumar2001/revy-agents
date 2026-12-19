@@ -1101,8 +1101,10 @@ export function criarEsteira({
     // fase de QA e Review, os itens da volta deles que ainda não fechou (ultimoRetorno). Sem a sessão, o recomeço manda tudo.
     if (v.estado === "dev") return mudar(banco, numero, { ...v.campos, estado: "na-fila", retomar: Boolean(card.sessao), motivo: null }, { despacho });
     // Passou: as entregas do lote ficam feitas, com o commit que passou (o quadro de entregas do card, entregas.mjs). A volta
-    // que responde ao QA ou ao Review passa de novo pelo último lote: o leitor guarda o commit da primeira vez.
-    if (lote.tickets.length) await anotar(numero, "entregas", { de: lote.inicio, ate: lote.fim, ...(cabeca && { commit: cabeca }) });
+    // que responde ao QA ou ao Review passa de novo pelo último lote: o leitor guarda o commit da primeira vez. Spec sem
+    // entregas (o card rápida, que não tem Plano) é uma entrega só: a 0.
+    const feitas = lote.tickets.length ? { de: lote.inicio, ate: lote.fim } : { de: 0, ate: 1 };
+    await anotar(numero, "entregas", { ...feitas, ...(cabeca && { commit: cabeca }) });
     // Passou. Lote que não é o último fecha aqui, o card pula para o primeiro ticket depois dele e os freios zeram (I4); o
     // último segue para o QA e o Review, que olham todos os critérios, e os freios seguem contando até o Review passar.
     if (lote.tickets.length > lote.fim) {
