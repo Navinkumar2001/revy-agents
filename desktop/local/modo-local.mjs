@@ -1,28 +1,33 @@
 // O modo B inteiro no processo principal: prepara na primeira vez, sobe banco e serviços, desliga limpo.
 // Não depende do Electron: recebe os caminhos e o executável que roda como Node, para dar para testar com o node comum.
 //
-// Ordem de subida: baixar (OpenClaw e Claude Code, só se faltam) → portas livres → banco → migrações → limpar sobras →
-// serviços. Ordem de descida: serviços → banco (sempre por último: os serviços escrevem nele até sair).
+// Ordem de subida: varrer sobras de uma queda → baixar (OpenClaw e Claude Code, só se faltam) → portas livres → banco →
+// migrações → serviços. Ordem de descida: serviços (e os soltos da árvore) → banco, sempre por último: os serviços escrevem
+// nele até sair.
 import { spawn } from "node:child_process";
-import { existsSync, linkSync, copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, rmSync, statSync, utimesSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bancoEmbutido } from "./banco.mjs";
 import { pastasDeDados, recursos as recursosPadrao } from "./caminhos.mjs";
-import { ambienteDosServicos, comandoDoServico, portasParaSubir } from "./logica-local.mjs";
+import { ambienteDosServicos, comandoDoServico, portasParaSubir, processosDoApp } from "./logica-local.mjs";
 import { criarSupervisor } from "./supervisor.mjs";
 
 const TAREFA = join(dirname(fileURLToPath(import.meta.url)), "tarefa.mjs");
 
 // O app chamado de node.exe, ao lado dele (a pasta tem as DLLs e os .pak de que ele precisa). Link físico: não ocupa
-// espaço; se o disco não deixa, cópia. O node comum (testes) já se chama node.exe.
+// espaço; se o disco não deixa, cópia. Depois de instalar uma versão nova por cima, o node.exe pode ser ainda o
+// executável velho: tamanho ou data diferentes, ele é refeito. O node comum (testes) já se chama node.exe.
 export function garantirNode(exe) {
   if (/^node(\.exe)?$/i.test(basename(exe))) return exe;
   const node = join(dirname(exe), "node.exe");
-  if (!existsSync(node)) {
-    try { linkSync(exe, node); } catch { copyFileSync(exe, node); }
+  if (existsSync(node)) {
+    const [a, b] = [statSync(exe), statSync(node)];
+    if (a.size === b.size && a.mtimeMs === b.mtimeMs) return node;
+    rmSync(node, { force: true });
   }
+  try { linkSync(exe, node); } catch { copyFileSync(exe, node); utimesSync(node, statSync(exe).atime, statSync(exe).mtime); }
   return node;
 }
 
@@ -64,6 +69,25 @@ function matarArvore(p) {
   });
 }
 
+// Mata tudo o que roda do node.exe do app, do MinGit e da pasta de dados (menos o Postgres). Só no Windows.
+function varrer({ node, mingit, dados, log }) {
+  if (process.platform !== "win32") return Promise.resolve([]);
+  return new Promise((ok) => {
+    const ps = spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | Select-Object ProcessId,ExecutablePath | ConvertTo-Json -Compress"], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    let saida = "";
+    ps.stdout.on("data", (p) => { saida += p; });
+    ps.on("error", () => ok([]));
+    ps.on("exit", async () => {
+      let lista = [];
+      try { const d = JSON.parse(saida || "[]"); lista = Array.isArray(d) ? d : [d]; } catch { /* sem lista: nada a varrer */ }
+      const pids = processosDoApp(lista, { node, mingit, dados }).filter((pid) => pid !== process.pid);
+      for (const pid of pids) await new Promise((r) => spawn("taskkill", ["/PID", String(pid), "/F"], { stdio: "ignore", windowsHide: true }).on("exit", r).on("error", r));
+      if (pids.length) log(`varredura: ${pids.length} processo(s) do app parado(s)`);
+      ok(pids);
+    });
+  });
+}
+
 async function esperar(conferir, { limiteMs, passoMs = 1000 }) {
   const fim = Date.now() + limiteMs;
   while (Date.now() < fim) {
@@ -85,6 +109,10 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
     return ambienteDosServicos(base, { node, motor, workspace, mingit, runtime: pastas.runtime, claude: claudeExe });
   }
   const tarefa = (passo, pedido, aoProgresso) => rodarTarefa(passo, { motor, ...pedido }, { node, env: ambiente(), aoProgresso });
+  // O node.exe só entra na varredura quando é a cópia do app (no teste com o node do sistema seria o do computador todo).
+  const daVarredura = () => ({ node: node && node !== exe ? node : null, mingit, dados, log });
+  // Reinício pedido pelo app (chave nova, Composio): a caça do motor, que pega o gateway solto da árvore; o supervisor sobe de novo.
+  const reiniciarServicos = async (nomes) => { await tarefa("parar", { workspace, nomes }); return nomes.map((nome) => ({ nome, subiu: true })); };
 
   return {
     pastas,
@@ -104,6 +132,7 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
       node = garantirNode(exe);
       workspace = ws;
       mkdirSync(pastas.logs, { recursive: true });
+      await varrer(daVarredura()); // o que sobrou de uma queda do app
       await tarefa("baixar", { runtime: pastas.runtime, claude: pastas.claude, claudeCode, node, npm }, aoProgresso);
 
       const { lerVariaveis, definirVariavel } = await doMotor(motor, "ops/comum/env-arquivo.mjs");
@@ -121,7 +150,6 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
       await banco.criarSeFalta();
       await banco.subir();
       await tarefa("migrar", { url: lerVariaveis(ws).BRAIN_DB_URL }, aoProgresso);
-      await tarefa("limpar", { workspace: ws });
 
       aoProgresso({ passo: "servicos", texto: "Ligando a Revy" });
       const envDosFilhos = ambiente();
@@ -145,6 +173,9 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
     async desligar() {
       if (supervisor) { await supervisor.desligar(); log("serviços desligados"); }
       supervisor = null;
+      // O gateway que o `exec` do bash soltou da árvore: a caça do motor (pelo perfil) e a varredura do que é do app.
+      if (node && workspace) await tarefa("parar", { workspace, nomes: ["gateway", "painel", "timer", "timer-lento", "vigia"] }).catch((e) => log(`parar: ${e.message}`));
+      if (node) await varrer(daVarredura());
       if (banco) await banco.parar();
       banco = null;
     },
@@ -155,7 +186,7 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
       return conectarChave(provedor, {
         raiz: workspace,
         ler: async () => chave,
-        reiniciar: async (nomes) => { for (const n of nomes) await supervisor?.reiniciar(n); return nomes.map((nome) => ({ nome, subiu: true })); },
+        reiniciar: reiniciarServicos,
         log: () => {},
       });
     },
@@ -167,7 +198,7 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
       return ligarComposio({
         raiz: workspace, env, url, chave,
         regenerar: async () => {}, // o gateway.sh gera a config de novo ao subir
-        reiniciar: async () => { await supervisor?.reiniciar("gateway"); await supervisor?.reiniciar("painel"); },
+        reiniciar: () => reiniciarServicos(["gateway", "painel"]),
       });
     },
 

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { ambienteDosServicos, comandoDoServico, conferirPrimeiraAbertura, pastaPadrao, portasParaSubir, trocarPortaDaUrl } from "./logica-local.mjs";
+import { ambienteDosServicos, comandoDoServico, conferirPrimeiraAbertura, pastaPadrao, portasParaSubir, processosDoApp, trocarPortaDaUrl } from "./logica-local.mjs";
 
 const BOA = { nome: "Ana Souza", email: "ana@exemplo.com", senha: "uma-senha-boa", confirmacao: "uma-senha-boa", pasta: "C:\\Users\\ana\\Documents\\Revy" };
 
@@ -54,4 +54,20 @@ test("ambiente dos serviços: o app vira o node, o bash e o git são os do MinGi
   assert.equal(e.CLAUDE_BIN, "C:\\D\\claude-code\\claude.exe");
   assert.equal(e.Path, ["C:\\Revy", join("C:\\G", "cmd"), join("C:\\G", "usr", "bin"), "C:\\Windows"].join(";"));
   assert.equal(Object.keys(e).filter((k) => k.toUpperCase() === "PATH").length, 1);
+});
+
+test("varredura do Sair: o node.exe do app, o MinGit e a pasta de dados; nunca o Postgres, o próprio app nem o node do sistema", () => {
+  const lista = [
+    { ProcessId: 1, ExecutablePath: "C:\\Users\\a\\AppData\\Local\\Programs\\Revy\\node.exe" },
+    { ProcessId: 2, ExecutablePath: "C:\\Users\\a\\AppData\\Local\\Programs\\Revy\\Revy.exe" },
+    { ProcessId: 3, ExecutablePath: "C:\\Users\\a\\AppData\\Local\\Programs\\Revy\\resources\\mingit\\usr\\bin\\sh.exe" },
+    { ProcessId: 4, ExecutablePath: "C:\\Users\\a\\AppData\\Local\\Programs\\Revy\\resources\\postgres\\bin\\postgres.exe" },
+    { ProcessId: 5, ExecutablePath: "C:\\Users\\a\\AppData\\Roaming\\Revy\\claude-code\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe" },
+    { ProcessId: 6, ExecutablePath: "C:\\Program Files\\nodejs\\node.exe" },
+    { ProcessId: 7, ExecutablePath: "C:\\Users\\a\\AppData\\Local\\Programs\\Revy\\resources\\mingit-outro\\x.exe" },
+    { ProcessId: 8, ExecutablePath: null },
+  ];
+  const pastas = { mingit: "C:\\Users\\a\\AppData\\Local\\Programs\\Revy\\resources\\mingit", dados: "C:/Users/a/AppData/Roaming/Revy" };
+  assert.deepEqual(processosDoApp(lista, { ...pastas, node: "C:\\Users\\a\\AppData\\Local\\Programs\\Revy\\node.exe" }), [1, 3, 5]);
+  assert.deepEqual(processosDoApp(lista, { ...pastas, node: null }), [3, 5]);
 });

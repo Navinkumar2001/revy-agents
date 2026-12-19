@@ -8,7 +8,7 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test logica.test.mjs local/logica-local.test.mjs local/supervisor.test.mjs local/sessao.test.mjs local/banco.test.mjs local/tarefa.test.mjs",
+    "test": "node --test logica.test.mjs local/logica-local.test.mjs local/supervisor.test.mjs local/sessao.test.mjs local/modo-local.test.mjs local/banco.test.mjs local/tarefa.test.mjs",
     "recursos": "node recursos.mjs",
     "windows": "node recursos.mjs && electron-builder --win",
     "mac": "electron-builder --mac"
@@ -37,25 +37,7 @@
     ],
     "win": {
       "target": "nsis",
-      "icon": "icone.png",
-      "extraResources": [
-        {
-          "from": "recursos/motor",
-          "to": "motor"
-        },
-        {
-          "from": "recursos/mingit",
-          "to": "mingit"
-        },
-        {
-          "from": "recursos/postgres",
-          "to": "postgres"
-        },
-        {
-          "from": "recursos/npm",
-          "to": "npm"
-        }
-      ]
+      "icon": "icone.png"
     },
     "nsis": {
       "oneClick": true,
@@ -71,7 +53,8 @@
       "category": "public.app-category.productivity",
       "identity": "-"
     },
-    "asar": false
+    "asar": false,
+    "afterPack": "./depois-de-empacotar.cjs"
   },
   "revy": {
     "claudeCode": "2.1.353"

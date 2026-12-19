@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Monta desktop/recursos/, o que o instalador do modo B leva fora do asar (electron-builder → extraResources):
+// Monta desktop/recursos/, o que o instalador do modo B leva em resources/ (o depois-de-empacotar.cjs copia):
 //   motor/     o motor deste repo (arquivos do git, sem testes, desktop/, docs/ e landing/) com o node_modules de produção
 //   mingit/    o Git para Windows mínimo, com uma cópia do sh.exe (bash 5) chamada bash.exe
 //   postgres/  os binários do embedded-postgres, sem as DLLs do pgAdmin
@@ -56,8 +56,8 @@ function motor() {
     copyFileSync(de, para);
   }
   passo(`motor: ${arquivos.length} arquivos; instalando as dependências de produção`);
-  const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-  const r = spawnSync(npm, ["ci", "--omit=dev", "--no-fund", "--no-audit"], { cwd: pasta, stdio: "inherit", shell: process.platform === "win32" });
+  // npm.cmd só roda pelo shell no Windows; a linha é fixa, sem nada de fora.
+  const r = spawnSync("npm ci --omit=dev --no-fund --no-audit", { cwd: pasta, stdio: "inherit", shell: true });
   if (r.status !== 0) throw new Error("npm ci do motor falhou");
 }
 

@@ -4,7 +4,7 @@
 //   <node> tarefa.mjs workspace   cria ou completa o workspace (modelo, git, dono, .env, primeiro commit, senha)
 //   <node> tarefa.mjs baixar      OpenClaw na versão fixa do motor e Claude Code na versão fixa do app, na pasta de dados
 //   <node> tarefa.mjs migrar      cria a base `brain` se falta e roda as migrações
-//   <node> tarefa.mjs limpar      mata serviços deste workspace que sobraram de uma queda do app
+//   <node> tarefa.mjs parar       mata serviços deste workspace (para o app subir de novo)
 //
 // O pedido chega em JSON pelo stdin (a senha nunca vai na linha de comando). Cada linha do stdout é um JSON:
 // { passo, texto } para o progresso, { ok: true, ... } no fim, ou { erro } (sem segredo).
@@ -91,15 +91,15 @@ async function migrar({ motor, url }) {
   dizer({ ok: true });
 }
 
-// Serviços deste workspace que ficaram de pé de uma queda do app: a mesma caça do `servico.mjs parar` (pela linha de
-// comando com --raiz, e o gateway órfão do perfil).
-async function limpar({ motor, workspace: ws }) {
+// Para serviços deste workspace pela caça do `servico.mjs parar` (a linha de comando com --raiz, e o gateway órfão do
+// perfil, que o taskkill /T não alcança: o `exec` do bash do MinGit solta o processo da árvore). Quem os sobe de novo é o app.
+async function parar({ motor, workspace: ws, nomes }) {
   const S = await doMotor(motor, "ops/operacao/servico.mjs");
-  const mortos = S.parar(["gateway", "painel", "timer", "timer-lento", "vigia"], { raiz: ws }).flatMap((r) => r.mortos);
+  const mortos = S.parar(nomes, { raiz: ws }).flatMap((r) => r.mortos);
   dizer({ ok: true, mortos });
 }
 
-const PASSOS = { workspace, baixar, migrar, limpar };
+const PASSOS = { workspace, baixar, migrar, parar };
 try {
   const passo = PASSOS[process.argv[2]];
   if (!passo) throw new Error(`passo desconhecido: ${process.argv[2]}`);

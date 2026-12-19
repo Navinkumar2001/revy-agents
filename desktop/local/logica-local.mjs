@@ -68,3 +68,16 @@ export function ambienteDosServicos(base, { node, motor, workspace, mingit, runt
     CLAUDE_BIN: claude,
   };
 }
+
+// Os processos que o app abriu, pela lista do Win32_Process ({ ProcessId, ExecutablePath }): o node.exe dele, o bash e o
+// git do MinGit dele e o que roda da pasta de dados (Claude Code). A varredura pega o que o taskkill /T perde. O Postgres
+// fica de fora (desliga pelo pg_ctl). Sem `node` (testes com o node do sistema), nenhum node entra: seria o do computador todo.
+export function processosDoApp(lista, { node, mingit, dados }) {
+  const norm = (p) => String(p ?? "").replaceAll("/", "\\").toLowerCase();
+  const dentro = (caminho, pasta) => pasta && caminho.startsWith(norm(pasta).replace(/\\?$/, "\\"));
+  return lista.filter((p) => {
+    const exe = norm(p.ExecutablePath);
+    if (!exe || /\\(postgres|pg_ctl)\.exe$/.test(exe)) return false;
+    return (node && exe === norm(node)) || dentro(exe, mingit) || dentro(exe, dados);
+  }).map((p) => p.ProcessId);
+}
