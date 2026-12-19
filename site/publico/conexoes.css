@@ -21,6 +21,7 @@
 .passo-lista li{counter-increment:passo;display:flex;align-items:flex-start;gap:12px;font-size:15px;line-height:1.5}
 .passo-lista li::before{content:counter(passo);flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1px solid var(--line-forte);background:var(--poco);font:650 13px/1 Manrope,system-ui,sans-serif;color:var(--muted)}
 .passo-lista a{color:var(--claro);font-weight:650;text-underline-offset:3px}
+.passo-lista strong{color:var(--ink);font-weight:650}.passo-lista code{padding:1px 5px;border-radius:5px;background:color-mix(in srgb,var(--text) 8%,transparent);font:600 13px var(--font-mono)}
 .passo-form{display:grid;gap:14px}
 .passo-campo{display:grid;gap:6px;font-size:13px;font-weight:650;color:var(--muted)}
 .passo-campo input{min-height:46px;border:1px solid var(--line);border-radius:10px;padding:0 14px;background:var(--poco);color:var(--ink);font:500 15px Manrope,system-ui,sans-serif}
