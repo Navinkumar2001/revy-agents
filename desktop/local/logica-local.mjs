@@ -97,3 +97,18 @@ export function atalhosDoNpm({ node, npm }) {
     npx: `#!/bin/sh\nexec "${barra(node)}" "${barra(npx)}" "$@"\n`,
   };
 }
+
+// "Trocar de modo…" do modo B: desliga serviços e banco (o mesmo desligar do Sair), grava `modo: null` e mostra a escolha
+// de modo. O endereço local sai junto, para nada abrir uma porta que ninguém escuta; workspace e dono ficam.
+export async function trocarDeModo({ desligar, gravar, abrirModo, log = () => {} }) {
+  try { await desligar(); } catch (e) { log(`trocar de modo: ${e.message}`); }
+  gravar({ modo: null, endereco: null });
+  abrirModo();
+}
+
+// Escolheu "neste computador" de novo: com o workspace da última vez de pé (dono gravado, cliente.json e .env na pasta), religa
+// sem preparar; senão, a tela da primeira abertura. `existe` é o existsSync (injetado nos testes).
+export function voltaAoLocal({ workspace, dono } = {}, existe) {
+  if (typeof workspace !== "string" || !workspace || typeof dono !== "string" || !dono) return "preparar";
+  return existe(join(workspace, "config", "cliente.json")) && existe(join(workspace, ".env")) ? "religar" : "preparar";
+}

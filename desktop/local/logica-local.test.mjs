@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, conferirPrimeiraAbertura, pastaPadrao, portasParaSubir, processosDoApp, trocarPortaDaUrl } from "./logica-local.mjs";
+import { ambienteDosServicos, atalhosDoNpm, comandoDoServico, conferirPrimeiraAbertura, pastaPadrao, portasParaSubir, processosDoApp, trocarDeModo, trocarPortaDaUrl, voltaAoLocal } from "./logica-local.mjs";
 
 const BOA = { nome: "Ana Souza", email: "ana@exemplo.com", senha: "uma-senha-boa", confirmacao: "uma-senha-boa", pasta: "C:\\Users\\ana\\Documents\\Revy" };
 
@@ -81,4 +81,30 @@ test("npm e npx pelo nome: o node do app rodando o npm de dentro dele, no cmd e 
   assert.equal(a["npm.cmd"], '@"C:\\Revy\\node.exe" "C:\\Revy\\resources\\npm\\bin\\npm-cli.js" %*\r\n');
   assert.match(a["npx.cmd"], /npx-cli\.js" %\*/);
   assert.equal(a.npm, '#!/bin/sh\nexec "C:/Revy/node.exe" "C:/Revy/resources/npm/bin/npm-cli.js" "$@"\n');
+});
+
+test("trocar de modo: desliga antes de gravar modo null e só então mostra a escolha; falha no desligar não prende a pessoa", async () => {
+  const passos = [];
+  let config = { modo: "local", workspace: "C:\\Revy", dono: "ana", endereco: "http://127.0.0.1:8787", janela: { x: 1 } };
+  const gravar = (m) => { passos.push(["gravar", m]); config = { ...config, ...m }; };
+  await trocarDeModo({ desligar: async () => { passos.push(["desligar"]); }, gravar, abrirModo: () => passos.push(["modo"]) });
+  assert.deepEqual(passos, [["desligar"], ["gravar", { modo: null, endereco: null }], ["modo"]]);
+  assert.deepEqual(config, { modo: null, workspace: "C:\\Revy", dono: "ana", endereco: null, janela: { x: 1 } }, "workspace e dono ficam");
+  const log = [];
+  passos.length = 0;
+  await trocarDeModo({ desligar: async () => { throw new Error("banco não parou"); }, gravar, abrirModo: () => passos.push(["modo"]), log: (l) => log.push(l) });
+  assert.deepEqual(passos.map((p) => p[0]), ["gravar", "modo"]);
+  assert.match(log[0], /banco não parou/);
+});
+
+test("voltar ao modo local: workspace da última vez de pé religa sem preparar; faltando algo, prepara", () => {
+  const ws = join("C:", "Users", "ana", "Documents", "Revy");
+  const tudo = new Set([join(ws, "config", "cliente.json"), join(ws, ".env")]);
+  const existe = (p) => tudo.has(p);
+  assert.equal(voltaAoLocal({ workspace: ws, dono: "ana" }, existe), "religar");
+  assert.equal(voltaAoLocal({ workspace: ws, dono: "ana" }, (p) => p !== join(ws, ".env")), "preparar");
+  assert.equal(voltaAoLocal({ workspace: ws, dono: "ana" }, (p) => p !== join(ws, "config", "cliente.json")), "preparar");
+  assert.equal(voltaAoLocal({ workspace: ws }, existe), "preparar");
+  assert.equal(voltaAoLocal({ dono: "ana" }, existe), "preparar");
+  assert.equal(voltaAoLocal(undefined, existe), "preparar");
 });

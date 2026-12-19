@@ -65,3 +65,13 @@ export function proximoPonto(atual, resposta) {
   const ultimo = String(resposta?.ultimo ?? "");
   return /^\d{1,18}$/.test(ultimo) ? ultimo : atual;
 }
+
+// "Abrir no navegador" do modo local: só o painel deste computador (http://127.0.0.1:<porta>), sem usuário, senha,
+// caminho nem consulta na origem. Abre a primeira tela; no navegador a pessoa entra com a senha dela.
+export function enderecoNoNavegador(origem) {
+  const m = /^http:\/\/127\.0\.0\.1:(\d{1,5})$/.exec(String(origem ?? ""));
+  if (!m) return null;
+  const porta = Number(m[1]);
+  if (porta < 1 || porta > 65535 || String(porta) !== m[1]) return null;
+  return enderecoInicial(`http://127.0.0.1:${porta}`);
+}
