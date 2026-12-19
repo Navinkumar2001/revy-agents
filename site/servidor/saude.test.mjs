@@ -297,3 +297,33 @@ test('saúde no servidor: com o canal ativo lê o gateway no máximo uma vez por
   await sem.ler(); await sem.quieto(); await sem.ler();
   assert.equal(sem.lidas(), 0);
 });
+
+function comCliente(t, conteudo) {
+  const r = raiz(t);
+  mkdirSync(join(r, 'config'), { recursive: true });
+  writeFileSync(join(r, 'config', 'cliente.json'), typeof conteudo === 'string' ? conteudo : JSON.stringify(conteudo));
+  return r;
+}
+const saudeDe = async r => (await snapshot({ raiz: r, agora: AGORA, buscar: pronto, ambiente: EMAIL })).saude;
+
+test('saúde: config do cliente ilegível vira problema no topo, com o arquivo', async t => {
+  const s = await saudeDe(comCliente(t, '{ quebrado'));
+  assert.deepEqual(s.itens[0], { id: 'config', nome: 'Configuração', estado: 'problema', texto: 'A config do cliente (config/cliente.json) não abre: tudo voltou ao padrão e a trava dos repos só leitura está desligada. Avise o dono.' });
+  assert.equal(s.estado, 'problema');
+  assert.equal(s.resumo, 'Atenção: a trava dos repos só leitura está desligada');
+});
+
+test('saúde: campo repos inválido aparece com destaque; outro campo só em atenção', async t => {
+  const s = await saudeDe(comCliente(t, { nome: 7, repos: { donos: ['--'] } }));
+  assert.deepEqual(s.itens[0], { id: 'config', nome: 'Configuração', estado: 'problema', texto: 'A config do cliente (config/cliente.json) tem um erro no campo repos: a trava dos repos só leitura está desligada. Também com erro: nome. Avise o dono.' });
+  assert.equal(s.resumo, 'Atenção: a trava dos repos só leitura está desligada');
+  const leve = await saudeDe(comCliente(t, { canalMotor: 'dev' }));
+  assert.deepEqual(leve.itens[0], { id: 'config', nome: 'Configuração', estado: 'atencao', texto: 'A config do cliente (config/cliente.json) tem um erro no campo canalMotor: ele voltou ao padrão. Avise o dono.' });
+  assert.equal(leve.resumo, 'Atenção: 1 problema');
+});
+
+test('saúde: config do cliente certa não mostra o item', async t => {
+  const s = await saudeDe(comCliente(t, { nome: 'Escritório', repos: { soLeitura: ['empresa/app'] } }));
+  assert.equal(item(s, 'config'), undefined);
+  assert.equal(s.estado, 'ok');
+});

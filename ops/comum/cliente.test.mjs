@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
-import { MODULOS, claudeNoChat, containerDoBanco, lerCliente, moduloLigado, perfilDoOpenClaw, pastaNavegador, pastaNavegadorClaudeCode } from "./cliente.mjs";
+import { MODULOS, avisoDoCliente, claudeNoChat, containerDoBanco, lerCliente, moduloLigado, perfilDoOpenClaw, pastaNavegador, pastaNavegadorClaudeCode, problemasDoCliente } from "./cliente.mjs";
 import { lerErros } from "./erros.mjs";
 
 const pastaVazia = () => mkdtempSync(join(tmpdir(), "cliente-"));
@@ -196,4 +196,17 @@ test("repos: sem o campo, listas vazias; válido é lido; slug ou dono torto der
   }
   // o padrão é congelado: ninguém muda a lista de todos por engano
   assert.throws(() => { lerCliente(pastaVazia()).repos.soLeitura.push("x/y"); });
+});
+
+test("problemasDoCliente: arquivo ilegível, campo repos inválido e config certa", () => {
+  assert.deepEqual(problemasDoCliente(pastaCom("{ quebrado")).map((p) => p.campo), ["arquivo"]);
+  assert.deepEqual(problemasDoCliente(pastaCom([1])).map((p) => p.campo), ["arquivo"]);
+  const repos = problemasDoCliente(pastaCom({ nome: "Escritório", repos: { soLeitura: ["sem-barra"] } }));
+  assert.deepEqual(repos.map((p) => p.campo), ["repos"]);
+  assert.match(repos[0].frase, /repos inválido/);
+  assert.deepEqual(problemasDoCliente(pastaCom({ nome: "Escritório", repos: { soLeitura: ["empresa/app"], donos: ["eu"] }, modulos: { pessoas: true } })), []);
+  assert.deepEqual(problemasDoCliente(pastaVazia()), []);
+  assert.equal(avisoDoCliente("repos"), "A config do cliente (config/cliente.json) tem um erro no campo repos: a trava dos repos só leitura está desligada.");
+  assert.match(avisoDoCliente("arquivo"), /config\/cliente\.json.*não abre.*trava dos repos só leitura está desligada/);
+  assert.match(avisoDoCliente("nome"), /campo nome: ele voltou ao padrão/);
 });

@@ -357,8 +357,9 @@ const SECOES={
     c.append(lista(saude.itens.map(i=>{
       const p=elemento('i',undefined,'ponto');p.style.setProperty('--c',COR_ESTADO[i.estado]||'var(--muted)');
       const partes=[elemento('strong',i.nome),elemento('small',i.texto)];
-      const li=fixa(partes);li.firstChild.prepend(p);return li;
+      const li=fixa(partes);li.firstChild.prepend(p);li.dataset.id=i.id;return li;
     })));
+    c.lastChild.classList.add('saude');
     return {resumo:saude.resumo,estado:saude.estado};
   }},
   consumo:{titulo:'Consumo de hoje',render(c) {

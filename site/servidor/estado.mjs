@@ -20,7 +20,7 @@ import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
 import { arquivoConexao } from '../../ops/conexoes/mcp-login.mjs';
 import { provedoresDaConfig, situacaoDosProvedores } from '../../ops/agente/provedor.mjs';
 import { relativo, relErros } from "../../ops/comum/caminhos.mjs";
-import { lerCliente } from '../../ops/comum/cliente.mjs';
+import { avisoDoCliente, campoDeSeguranca, lerCliente } from '../../ops/comum/cliente.mjs';
 import { pessoasComWhatsapp, whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
 import { TEXTOS as TEXTOS_ZAP } from './canal-whatsapp.mjs';
 import { coletaFontesLigada } from '../../ops/empresa/memoria-projetos.mjs';
@@ -524,8 +524,18 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
     : chaves.includes('timer') ? ['problema', `Paradas desde ${dataHora(batida)}. Avise o dono.`]
     : ['ok', `Última verificação há ${minutos < 1 ? 'menos de 1' : minutos} min`];
   const avisos = avisosLigados ? ['ok', 'Ligados'] : ['atencao', 'Ainda não configurados.'];
+  // config/cliente.json com erro (chaves "cliente:<campo>" do vigia). Só aparece com problema, e no topo da lista; o arquivo
+  // ilegível ou o campo repos (trava dos repos só leitura desligada) são segurança: problema, não atenção.
+  const campos = chaves.filter(c => c.startsWith('cliente:')).map(c => c.slice('cliente:'.length));
+  const grave = campos.find(campoDeSeguranca);
+  const outros = campos.filter(c => !campoDeSeguranca(c));
+  const config = !campos.length ? null
+    : grave ? ['problema', `${avisoDoCliente(grave)}${outros.length ? ` Também com erro: ${outros.join(', ')}.` : ''} Avise o dono.`]
+    : outros.length === 1 ? ['atencao', `${avisoDoCliente(outros[0])} Avise o dono.`]
+    : ['atencao', `A config do cliente (config/cliente.json) tem erro nos campos ${outros.join(', ')}: eles voltaram ao padrão. Avise o dono.`];
 
   const itens = [
+    ...(config ? [['config', 'Configuração', config]] : []),
     ['agente', 'Agente', agente],
     ['telegram', 'Telegram', telegram],
     ...(comZap ? [['canal-whatsapp', 'WhatsApp da Revy', zap]] : []),
@@ -535,7 +545,9 @@ async function projetarSaude({ raiz, agora, buscar, ambiente, telegram: canal, c
   const pendentes = itens.filter(i => i.estado === 'problema' || i.estado === 'atencao').length;
   return {
     estado: itens.some(i => i.estado === 'problema') ? 'problema' : pendentes ? 'atencao' : 'ok',
-    resumo: pendentes ? `Atenção: ${pendentes} ${pendentes === 1 ? 'problema' : 'problemas'}` : 'Tudo funcionando',
+    // A trava dos repos só leitura desligada vence o resumo: é o que o dono vê sem abrir a lista.
+    resumo: grave && itens.some(i => i.id === 'config') ? 'Atenção: a trava dos repos só leitura está desligada'
+      : pendentes ? `Atenção: ${pendentes} ${pendentes === 1 ? 'problema' : 'problemas'}` : 'Tudo funcionando',
     itens,
   };
 }

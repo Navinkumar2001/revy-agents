@@ -9,7 +9,9 @@
 //     no máximo uma vez a cada 30 minutos, e o aviso só sai se continuar travado na rodada seguinte;
 //   - o timer passou pelos crons há menos de --timer-max-min minutos (padrão 40), e a rodada lenta há menos de 45;
 //   - com BACKUP_DESTINO no ambiente, o último backup (ops/operacao/backup.mjs) tem menos de 36 horas;
-//   - com BRAIN_DB_URL (ambiente ou .env), o banco do brain responde.
+//   - com BRAIN_DB_URL (ambiente ou .env), o banco do brain responde;
+//   - config/cliente.json abre e nenhum campo caiu no padrão por estar inválido (com `repos` quebrado a trava dos
+//     repos só leitura desliga sem avisar ninguém).
 // Um problema só vira alerta na segunda rodada seguida: o gateway fica "não pronto"
 // por alguns segundos ao subir. Enquanto durar, um aviso por dia; quando some, um de "voltou".
 //
@@ -31,6 +33,7 @@ import { arquivoCronsLog } from "../comum/caminhos.mjs";
 import { reiniciar } from "./servico.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { portaDoGateway } from "../comum/portas.mjs";
+import { avisoDoCliente, campoDeSeguranca, problemasDoCliente } from "../comum/cliente.mjs";
 
 // A batida é gravada antes das rotinas, e uma rotina pode levar 30 min (TEMPO_DA_ROTINA_S): 40 dá folga sem esconder timer morto.
 const TIMER_MAX_PADRAO_MS = 40 * 60 * 1000;
@@ -116,7 +119,16 @@ export async function verificar({ raiz, agora = Date.now(), buscar = fetch, url,
   // Provedor do modelo (chave recusada, saldo zerado ou abaixo do piso): só lê o que
   // ops/agente/provedor.mjs mediu por último. Quem mede é a rodada, no fim deste arquivo.
   problemas.push(...problemasDoProvedor(raiz));
+  problemas.push(...problemasDaConfig(raiz));
   return problemas;
+}
+
+// Um problema por campo do config/cliente.json que caiu no padrão; os de segurança (arquivo ilegível, repos) primeiro.
+function problemasDaConfig(raiz) {
+  let campos;
+  try { campos = [...new Set(problemasDoCliente(raiz).map((p) => p.campo))]; } catch { return []; }
+  campos.sort((a, b) => campoDeSeguranca(b) - campoDeSeguranca(a));
+  return campos.map((campo) => ({ chave: `cliente:${campo}`, detalhe: avisoDoCliente(campo) }));
 }
 
 const arquivoDeEstado = (raiz) => join(pastaDeEstado(raiz), "brain-vigia-estado.json");

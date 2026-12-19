@@ -228,3 +228,31 @@ test("reinício que falha não derruba a rodada", async () => {
   const res = await rodadaDoVigia({ raiz: r, agora: AGORA, buscar: pronto, ambiente: {}, reiniciarGateway: async () => { throw new Error("sem o serviço"); } });
   assert.deepEqual(res.reinicio, { agentes: ["gustavo"], subiu: false });
 });
+
+// config/cliente.json quebrado: a trava dos repos só leitura desliga sem avisar; o vigia acusa e o alerta diz arquivo e campo.
+function comCliente(conteudo) {
+  const r = raiz();
+  mkdirSync(join(r, "config"), { recursive: true });
+  writeFileSync(join(r, "config", "cliente.json"), typeof conteudo === "string" ? conteudo : JSON.stringify(conteudo));
+  return r;
+}
+
+test("config do cliente: ilegível e repos inválido viram problema; config certa, nenhum", async () => {
+  const ilegivel = await verificar({ raiz: comCliente("{ quebrado"), agora: AGORA, buscar: pronto, ambiente: {} });
+  assert.deepEqual(ilegivel.map((p) => p.chave), ["cliente:arquivo"]);
+  assert.match(ilegivel[0].detalhe, /config\/cliente\.json/);
+  const repos = await verificar({ raiz: comCliente({ nome: 1, repos: { soLeitura: "empresa/app" } }), agora: AGORA, buscar: pronto, ambiente: {} });
+  assert.deepEqual(repos.map((p) => p.chave), ["cliente:repos", "cliente:nome"]);
+  assert.equal(repos[0].detalhe, "A config do cliente (config/cliente.json) tem um erro no campo repos: a trava dos repos só leitura está desligada.");
+  assert.deepEqual(await verificar({ raiz: comCliente({ repos: { soLeitura: ["empresa/app"] } }), agora: AGORA, buscar: pronto, ambiente: {} }), []);
+});
+
+test("config do cliente com repos inválido vira alerta na segunda rodada, com o arquivo e o campo", async () => {
+  const r = comCliente({ repos: { soLeitura: ["sem-barra"] } });
+  const linhas = [];
+  const enviar = async (m) => linhas.push(m.assunto, ...(m.linhas ?? []));
+  await rodadaDoVigia({ raiz: r, agora: AGORA, buscar: pronto, enviar });
+  assert.deepEqual(linhas, []);
+  await rodadaDoVigia({ raiz: r, agora: AGORA + 5 * MIN, buscar: pronto, enviar });
+  assert.ok(linhas.some((l) => l.includes("config/cliente.json") && l.includes("campo repos") && l.includes("trava dos repos só leitura está desligada")), linhas.join("\n"));
+});
