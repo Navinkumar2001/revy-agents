@@ -334,7 +334,10 @@ document.addEventListener('submit', (e) => {
 document.addEventListener('paste', (e) => { if (e.target.id === 'token-tg') setTimeout(() => conferirTelegram(e.target.value), 0); });
 
 // `#resumo` abre a lista; `#<passo>` abre o assistente naquele passo; sem nada, o primeiro obrigatório que falta.
+// `?passo=<passo>` (o aviso do sino e o do chat) vale como `#<passo>` e sai do endereço.
 function deHash() {
+  const pedido = new URLSearchParams(location.search), doLink = pedido.get('passo');
+  if (doLink !== null) { pedido.delete('passo'); history.replaceState(null, '', location.pathname + (pedido.size ? `?${pedido}` : '') + (PASSOS.some(([k]) => k === doLink) ? `#${doLink}` : location.hash)); }
   const h = location.hash.slice(1);
   if (h === 'resumo') { vista = 'resumo'; pintar(); return; }
   const i = PASSOS.findIndex(([k]) => k === h);

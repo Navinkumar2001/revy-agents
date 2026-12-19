@@ -204,6 +204,13 @@ test('Resumo: Concluir leva à lista com Mudar e Configurar; #resumo abre direto
   assert.match(await titulo(p), /^DeepSeek/);
 });
 
+test('?passo= abre direto no passo (o link do sino e do chat)', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { hash: '?passo=github' });
+  await p.getByRole('button', { name: 'Entrar no GitHub' }).waitFor();
+  assert.match(await titulo(p), /^GitHub/);
+  assert.equal(new URL(p.page?.url?.() ?? await p.evaluate(() => location.href)).search, '');
+});
+
 test('tudo pronto: abre no Resumo', { skip: !CHROME, timeout: 60000 }, async t => {
   const e = estadoInicial(); e.cfg.deepseek.via = 'opencode-go'; e.cfg.composio.ligada = true; e.cfg.github = { gh: true, logado: true, conta: 'bruno-dev' };
   const p = await subir(t, { estado: e });
