@@ -59,9 +59,12 @@ function executarDeVerdade(cmd, args, { cwd } = {}) {
 // `motor` é o checkout do motor (de onde sai o brain-deploy.json). `canal` e `segurarMs` se omitidos vêm da config do cliente e do deploy.
 // `disparar()`: começa o deploy já, sem esperar o minuto do timer; devolve true/false e nunca lança.
 export function criarLeitorDoDeploy({ motor, workspace, executar = executarDeVerdade, agora = () => Date.now(), canal, segurarMs = SEGURAR_MS, disparar } = {}) {
-  const pasta = pastaDeEstado(motor);
-  const arquivo = join(pasta, "brain-deploy.json");
+  // Motor fora de um checkout git (o app de desktop instalado): não há deploy para acompanhar, e o painel tem de abrir.
+  let pasta = null;
+  try { pasta = pastaDeEstado(motor); } catch { /* sem .git */ }
+  const arquivo = pasta && join(pasta, "brain-deploy.json");
   const lerEstado = () => {
+    if (!arquivo) return null;
     try {
       return JSON.parse(readFileSync(arquivo, "utf8"));
     } catch {
@@ -93,6 +96,7 @@ export function criarLeitorDoDeploy({ motor, workspace, executar = executarDeVer
     // "Publicar agora": só com a espera valendo para o commit. Grava o pedido do sha que segura (o topo da main puxado,
     // que pode levar outros commits junto) e dispara o deploy. É o único que escreve o arquivo do pedido.
     async publicarAgora(commit) {
+      if (!pasta) return { publicou: false };
       const s = await situacao(commit);
       if (s.fase !== "segurando") return { publicou: false };
       gravarAtomico(join(pasta, PULAR), JSON.stringify({ sha: s.sha, quando: new Date(agora()).toISOString() }) + "\n");
