@@ -58,7 +58,8 @@
 /* O grupo Agentes: o servidor o entrega vazio; quem pinta a lista é a tela (até lá, fica escondido). */
 .sb-agentes{padding-top:.2em}
 .sb-agentes:has(.sb-lista:empty){display:none}
-.sb-rotulo{margin:.8em .67em .35em;font-size:.84em;font-weight:650;color:var(--muted)}
+/* .sb .sb-rotulo: mais forte que o h2 da página (.casa h2 do painel.css deixava "Agentes" com 20px em Conexões e Equipe). */
+.sb .sb-rotulo,.sb-rotulo{margin:.8em .67em .35em;font-size:.84em;font-weight:650;letter-spacing:normal;line-height:normal;color:var(--muted)}
 .sb-lista{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:1px}
 .sb-ag{position:relative;min-width:0}
 .sb-ag-link{display:flex;align-items:center;min-height:2.93em;padding:0 .5em 0 0;border-radius:.65em;transition:background .2s}

@@ -274,3 +274,13 @@ test('o texto das seções da barra tem a mesma cor na Equipe e nas Conexões', 
   await p.goto(new URL(p.url()).origin + '/'); await p.waitForSelector('#trilho a');
   assert.equal(await cor(), aqui);
 });
+
+test('barra lateral: "Agentes" tem o mesmo tamanho em Conexões, Equipe, Mapa e na conversa', { skip: !CHROME, timeout: 90000 }, async t => {
+  const p = await subir(t);
+  const base = new URL(p.url()).origin, tamanhos = {};
+  for (const rota of ['/conexoes', '/pessoas', '/', '/conversa']) {
+    await p.goto(base + rota); await p.locator('#sb-agentes-t').waitFor();
+    tamanhos[rota] = await p.locator('#sb-agentes-t').evaluate((e) => getComputedStyle(e).fontSize);
+  }
+  assert.equal(new Set(Object.values(tamanhos)).size, 1, JSON.stringify(tamanhos));
+});
