@@ -1,7 +1,7 @@
 import { lerTabela, extrairMedia, nomeNoPainel, pedacosInline, separarFontes } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
 import { PILULA, anoteiDoTurno, estadoDoCartao, fontesDoResumo, fraseAoVivo, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
-import { montarTrace, rotuloDaMemoria, traceParaGravar, traceValido } from './trace.mjs';
+import { montarTrace, passosDoModelo, rotuloDaMemoria, traceParaGravar, traceValido } from './trace.mjs';
 import { abrirTrace } from './trace-janela.mjs';
 import { DIAS, horarioCron, slugDeSkill, tipoDeCriacao } from './criar.mjs';
 import { arquivar, escolhasDoAndamento, escolhasGuardadas } from './historico.mjs';
@@ -1463,12 +1463,15 @@ function atualizarCartao(card, t) {
   const novo = conteudoDoCartao(t); det.append(novo);
   novo.scrollTop = noFim ? novo.scrollHeight : topo;
 }
+// Sem ferramenta no turno (um "oi"), os passos do cartão são as chamadas ao modelo: toda resposta medida, de qualquer modelo,
+// motor ou agente, ganha a mesma linha com "Ver passos" e o Trace. Elas não vão para o banco: saem do trace aqui.
+const temTool = passos => (passos ?? []).some(p => p && !p.texto && !p.divisor && !p.comentario);
+const passosDoCartao = (passos, modelos) => (temTool(passos) ? passos : [...(passos ?? []), ...passosDoModelo(modelos)]);
 function anexarPassos(div, m) {
-  const card = cartaoDoTurno({ passos: m.passos, pensamento: m.pensamento, prints: m.prints, aprovacoes: m.aprovacoes, fim: true, parado: m.parado === true, duracao: m.duracao, etapa: m.etapa });
+  const card = cartaoDoTurno({ passos: passosDoCartao(m.passos, traceValido(m.trace)?.modelos), pensamento: m.pensamento, prints: m.prints, aprovacoes: m.aprovacoes, fim: true, parado: m.parado === true, duracao: m.duracao, etapa: m.etapa });
   // A linha "N passos · tempo ›" e a "Memória: N salvas ›" ficam fora do balão da resposta, acima e abaixo dele.
   const corpo = div.querySelector('.cv-corpo');
   if (card) { corpo.before(card); botaoDoTrace(card, m); }
-  else if (montarTrace(m)) { const l = linhaSoDoModelo(m); corpo.before(l); botaoDoTrace(l, m); } // sem ferramenta: só o Trace
   // "Aprende com você": a pílula recolhida "Memória: N salvas" sai do passo da ferramenta e continua lá depois de recarregar.
   const fatos = anoteiDoTurno(m);
   if (fatos.length) corpo.after(pilulaDaMemoria(fatos));
@@ -1483,13 +1486,6 @@ function botaoDoTrace(card, m) {
   b.innerHTML = `${ICONE_TRACE}<span>Trace</span>`; b.setAttribute('aria-label', m.etapa ? `Abrir o Trace da etapa ${rotuloDoTurno(m)}` : 'Abrir o Trace desta resposta');
   b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); abrirTrace(t, { agente: agenteFixo?.nome ?? 'Revy', volta: b, titulo: m.etapa ? `Trace · ${rotuloDoTurno(m)}` : 'Trace' }); });
   card.querySelector('.cv-cartao-tempo').after(b);
-}
-// Resposta sem ferramenta, só o modelo: a mesma linha, com o tempo e o Trace.
-function linhaSoDoModelo(m) {
-  const sec = elemento('section', undefined, 'cv-cartao linha so-modelo'), topo = elemento('div', undefined, 'cv-cartao-topo');
-  topo.append(elemento('span', m.etapa ? `${rotuloDoTurno(m)} · só o modelo` : 'Só o modelo', 'cv-cartao-frase'), elemento('span', tempoDoTurno(m.duracao), 'cv-cartao-tempo'));
-  sec.append(topo);
-  return sec;
 }
 // Os tempos dos eventos são do relógio do servidor: o "agora" do turno ao vivo anda a partir do último evento que chegou,
 // não do relógio deste aparelho (que pode estar adiantado ou atrasado).
@@ -1552,6 +1548,7 @@ function pilulaDaMemoria(fatos) {
   d.append(s, lista);
   return d;
 }
+const ESPERA_DO_FIM_MS = 2000;
 // Pergunta ao painel, a cada 0,7 s, o que o plugin do gateway anotou deste turno. Falha de rede não derruba o turno.
 // `retomar`: turno que já estava rodando quando a página abriu (F5, outra aba): lê desde o começo dele, não do fim.
 function acompanhar(pendente, id, { retomar = false } = {}) {
@@ -1559,7 +1556,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
   let pos = 0, parado = false, ocupado = false, card = null, relogioCartao = null, escrito = '';
   // Ao vivo: um cartão só (cartão de status), criado no primeiro passo; até lá ficam os três pontinhos.
   // Cada evento repinta o topo; o tempo corre num relógio de 1 s que só troca o texto do tempo.
-  const dados = () => ({ passos: estado.passos, pensamento: estado.pensamento, prints: estado.prints, aprovacoes: estado.aprovacoes, fim: false, pergunta: esperaResposta(id), desde: Number(pendente.dataset.desde), abertos, fechados });
+  const dados = () => ({ passos: passosDoCartao(estado.passos, estado.modelos), pensamento: estado.pensamento, prints: estado.prints, aprovacoes: estado.aprovacoes, fim: false, pergunta: esperaResposta(id), desde: Number(pendente.dataset.desde), abertos, fechados });
   const desenharVivo = () => {
     // Claude Code escrevendo: o texto cresce com o mesmo desenho da resposta, que entra no lugar dele no fim (concluir).
     // O servidor repete o último parcial a cada leitura: só redesenha quando ele muda.
@@ -1604,7 +1601,14 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
   return {
     estado,
     repintar() { if (card) atualizarCartao(card, dados()); },
-    async parar() { tirarDaFila(id); esperandoFala.delete(id); parado = true; clearInterval(timer); clearInterval(relogioCartao); await pronto; ocupado = false; await puxar(); return estado; },
+    // `esperarFim`: a resposta chegou, mas no gateway o fim da chamada ao modelo, o resumo e o `fim` saem de hooks que o
+    // OpenClaw não espera (llm_output, agent_end): a última leitura vinha antes deles e o "oi" ficava sem cartão nem Trace.
+    // Com o turno começado e sem `fim`, lê de novo por até ESPERA_DO_FIM_MS.
+    async parar({ esperarFim = false } = {}) {
+      tirarDaFila(id); esperandoFala.delete(id); parado = true; clearInterval(timer); clearInterval(relogioCartao); await pronto; ocupado = false; await puxar();
+      for (const ate = Date.now() + ESPERA_DO_FIM_MS; esperarFim && estado.t0 != null && !estado.fim && Date.now() < ate;) { await new Promise(r => setTimeout(r, 200)); ocupado = false; await puxar(); }
+      return estado;
+    },
   };
 }
 // `junto`: leitura da abertura, dividida com a barra e o sino (leitura-junta.mjs) em vez de um pedido a mais.
@@ -2728,7 +2732,7 @@ async function enviar(evento, daFila) {
 // Resposta (ou o "parado" do botão Parar) entra na conversa com os passos que andaram.
 async function concluir(id, r, { passos, pendente, guardados }) {
   for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa);
-  const e = await passos.parar(), extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(pendente.dataset.desde), parado: r.parado === true });
+  const e = await passos.parar({ esperarFim: r.parado !== true }), extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(pendente.dataset.desde), parado: r.parado === true });
   pendente.remove();
   const custo = Number.isFinite(r.custo) ? { custo: r.custo, modelo: r.modelo ?? undefined } : {};
   const mensagem = { role: 'assistant', texto: r.mensagem, ...extra, ...custo, ...usoValido(r) };
@@ -2985,7 +2989,7 @@ function vigiarRemotos() {
 async function terminarRemoto(id, t, falha) {
   if (emCurso.get(id) !== t) return;
   emCurso.delete(id);
-  const e = await t.passos.parar();
+  const e = await t.passos.parar({ esperarFim: true });
   const local = hist.itens.find(x => x.id === id), pergunta = local?.mensagens.at(-1)?.role === 'user' ? local.mensagens.at(-1) : null;
   let salva = null;
   try { await gravando; salva = (await lerHist()).itens.find(x => x.id === id) ?? null; } catch { /* sem banco: trata como sem resposta */ }

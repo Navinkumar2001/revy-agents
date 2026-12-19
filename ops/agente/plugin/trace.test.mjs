@@ -49,3 +49,36 @@ test("turno no gateway: inicio, modelo por volta, desde no fim da tool, resumo e
   assert.deepEqual({ ...resumo, t: undefined, ms: undefined }, { tipo: "resumo", t: undefined, ms: undefined, chamadas: 2, ferramentas: 1, erros: 1, entrada: 120, saida: 30, cacheLido: 9000, cacheEscrito: 0 });
   assert.ok(resumo.ms >= 0);
 });
+
+// "oi" ao DeepSeek (opencode-go) de um agente que só existe aqui: sem ferramenta, a resposta não traz usage e o llm_output
+// traz o da tentativa. O turno sai com a chamada medida, o resumo e o fim, sem nada por nome de agente ou de modelo.
+test("oi sem ferramenta, agente novo: inicio, a chamada com tempo e tokens do llm_output, resumo e fim", (t) => {
+  const ws = mkdtempSync(join(tmpdir(), "plugin-trace-oi-"));
+  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  for (const p of ["config", "estado", "estado-perfil"]) mkdirSync(join(ws, p), { recursive: true });
+  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
+  writeFileSync(join(ws, "config", "pessoas.json"), "{}");
+  const ctx = { sessionId: "sessao-oi", sessionKey: "agent:teste-novo:explicit:sessao-oi", agentId: "teste-novo", runId: "r9" };
+  const saida = { provider: "opencode-go", model: "deepseek-v4.1-flash", lastAssistant: { content: [{ type: "text", text: "Oi!" }] }, usage: { input: 40, output: 12, cacheRead: 15000, total: 15052 } };
+  const passos = [["llm_input", ctx, { provider: "opencode-go", model: "deepseek-v4.1-flash" }], ["llm_output", ctx, saida], ["agent_end", ctx, { success: true }]];
+  const script = `
+    const handlers = {};
+    const api = { on(n, f) { (handlers[n] ??= []).push(f); }, logger: { error() {}, warn() {} } };
+    const { default: plugin } = await import(${JSON.stringify(PLUGIN)});
+    plugin.register(api);
+    await new Promise((r) => setTimeout(r, 3000));
+    for (const [nome, ctx, ev] of ${JSON.stringify(passos)}) { for (const f of handlers[nome] ?? []) await f(ev ?? {}, ctx); await new Promise((r) => setTimeout(r, 20)); }
+    await new Promise((r) => setTimeout(r, 300));
+    process.exit(0);`;
+  const env = { ...process.env, BRAIN_MOTOR: raizDoMotor(), BRAIN_WORKSPACE: ws, OPENCLAW_STATE_DIR: join(ws, "estado-perfil") };
+  delete env.BRAIN_RAIZ;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env, encoding: "utf8", timeout: 30000 });
+  assert.equal(r.status, 0, r.stderr);
+  const eventos = readFileSync(join(ws, "estado-perfil", "passos", "sessao-oi.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(eventos.filter((e) => e.tipo !== "pensamento").map((e) => [e.tipo, e.fase ?? null]), [["inicio", null], ["modelo", "inicio"], ["modelo", "fim"], ["resumo", null], ["fim", null]]);
+  const m = eventos.find((e) => e.tipo === "modelo" && e.fase === "fim");
+  assert.deepEqual([m.entrada, m.saida, m.cacheLido, m.cacheEscrito], [40, 12, 15000, undefined]);
+  assert.ok(Number.isFinite(m.ms) && Number.isFinite(m.desde));
+  const resumo = eventos.find((e) => e.tipo === "resumo");
+  assert.deepEqual([resumo.chamadas, resumo.ferramentas, resumo.entrada, resumo.saida, resumo.cacheLido], [1, 0, 40, 12, 15000]);
+});
