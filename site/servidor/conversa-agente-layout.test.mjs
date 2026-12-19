@@ -508,6 +508,8 @@ const DO_CARD = `/conversa?agente=desenvolvedor-2&abrir=${ID(7)}`;
 // A lista de passos (com Cancelar card, "Em <lugar>" e os links dos arquivos) só aparece ao tocar no trilho.
 const abrirPassos = async (r) => { const b = r.p.locator('#faixa-esteira .ps-abre'); if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click(); };
 const nomesDoTrilho = (p) => p.locator('#faixa-esteira .ps-trilho .ps-txt').allTextContents();
+// O bloco de trabalho ao vivo já vem aberto (mockup de 19 dez); fechado pela pessoa, abre de novo no topo.
+const abrirBloco = async (p) => { const d = p.locator('.cv-msg.digitando .cv-cartao-passos'); await d.waitFor(); if (!(await d.evaluate((e) => e.open))) await p.locator('.cv-msg.digitando .cv-cartao-topo').click(); await p.locator('.cv-msg.digitando .cv-cartao-dentro').waitFor(); };
 const ETAPA_RODANDO = [{ conversa: ID(7), texto: 'prompt da etapa', agente: 'desenvolvedor-2', card: 7, etapa: 'dev', desde: T }];
 
 test('esteira: a faixa de etapas aparece na conversa do card, com o Dev em andamento e os arquivos', sem, async (t) => {
@@ -614,7 +616,7 @@ test('ajudantes: "Delegando uma parte" com o modelo em destaque e "Esperando as 
   const passo = (id, rotulo, ini, fim = ini) => [{ tipo: 'passo', fase: 'inicio', id, rotulo, detalhe: ini }, { tipo: 'passo', fase: 'fim', id, rotulo, detalhe: fim, ms: 1500, ok: true }];
   const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, ...passo('a', 'Delegando uma parte', 'Haiku: Ler a pasta A'), ...passo('b', 'Delegando uma parte', 'Sonnet: Comparar: contrato e proposta'), ...passo('c', 'Esperando as partes', '2 partes', '1 de 2 partes voltaram')];
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos }) });
-  await r.p.locator('.cv-cartao-topo').click();
+  await abrirBloco(r.p);
   const detalhes = r.p.locator('.cv-passo-detalhe');
   await detalhes.nth(2).waitFor();
   assert.deepEqual(await r.p.locator('.cv-passo-detalhe .cv-modelo').allInnerTexts(), ['Haiku:', 'Sonnet:']);
@@ -624,14 +626,15 @@ test('ajudantes: "Delegando uma parte" com o modelo em destaque e "Esperando as 
   assert.deepEqual(r.erros, []);
 });
 
-test('esteira: cada etapa dos passos recolhe, a última vem aberta, e o texto comprido fica em uma linha', sem, async (t) => {
+test('esteira: duas etapas no mesmo turno viram grupos, a última vem aberta, e o texto comprido fica em uma linha', sem, async (t) => {
   const passo = (id) => [{ tipo: 'passo', fase: 'inicio', id, rotulo: 'Rodando um comando', detalhe: id }, { tipo: 'passo', fase: 'fim', id, rotulo: 'Rodando um comando', ms: 5, ok: true }];
   const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'grill' }, ...passo('a'), ...passo('b'), { tipo: 'etapa', etapa: 'dev' }, ...passo('c'), { tipo: 'texto', texto: `Relatório\n\n${'linha comprida '.repeat(60)}` }];
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos }) });
-  await r.p.locator('.cv-cartao-topo').click();
-  const dobras = r.p.locator('.cv-etapa-dobra');
+  await abrirBloco(r.p);
+  const dobras = r.p.locator('.bt-grupo');
   await dobras.nth(1).waitFor();
-  assert.deepEqual(await dobras.locator(':scope > summary').allInnerTexts().then((l) => l.map((x) => x.replace(/\s+/g, ' ').trim())), ['Etapa Entender 2 passos', 'Etapa Fazer 1 passo']);
+  assert.deepEqual(await dobras.locator(':scope > summary').allInnerTexts().then((l) => l.map((x) => x.replace(/\s+/g, ' ').trim())), ['Entender · 2 passos', 'Fazer · 1 passo']);
+  assert.equal((await r.p.locator('.cv-msg.digitando .bt-etq').innerText()).trim(), 'Fazer ·', 'o topo diz a etapa que roda');
   assert.deepEqual(await dobras.evaluateAll((l) => l.map((d) => d.open)), [false, true]);
   assert.equal(await r.p.locator('.cv-passo-longo').evaluate((d) => d.open), false);
   await foto(r.p, 'esteira-etapas.png');
@@ -647,7 +650,7 @@ test('esteira: os comandos ao vivo ficam numa caixa de altura fixa; chegando per
   const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'grill' }, ...Array.from({ length: 30 }, (_, i) => ({ tipo: 'passo', fase: 'inicio', id: `c${i}`, rotulo: 'Rodando um comando' }))];
   const estado = { card: CARD({}, { estado: 'grill', etapa: 'grill' }), passos };
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira(estado) });
-  await r.p.locator('.cv-cartao-topo').click();
+  await abrirBloco(r.p);
   await r.p.locator('.cv-cartao-dentro').waitFor();
   // A caixa é remontada a cada leitura nova dos passos: mede a da tela numa leitura só, sem guardar uma que já saiu.
   const caixa = await r.p.evaluate(() => { const e = document.querySelector('.cv-cartao-dentro'); return { altura: e.getBoundingClientRect().height, rola: e.scrollHeight > e.clientHeight, topo: e.scrollTop }; });
@@ -666,7 +669,7 @@ test('esteira: os comandos ao vivo ficam numa caixa de altura fixa; chegando per
 test('esteira: redesenhar a conversa não joga a caixa de passos ao vivo para o topo', sem, async (t) => {
   const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'grill' }, ...Array.from({ length: 30 }, (_, i) => ({ tipo: 'passo', fase: 'inicio', id: `c${i}`, rotulo: 'Rodando um comando' }))];
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD({}, { estado: 'grill', etapa: 'grill' }), passos }) });
-  await r.p.locator('.cv-cartao-topo').click();
+  await abrirBloco(r.p);
   await r.p.locator('.cv-cartao-dentro').waitFor();
   await r.p.locator('.hist-abrir', { hasText: 'Outro card' }).click();
   await r.p.locator('.hist-item.atual', { hasText: 'Outro card' }).waitFor();
@@ -882,8 +885,9 @@ test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo e o Para
   const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando' }];
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos }) });
   await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
-  await r.p.locator('.cv-cartao-topo').click();
-  assert.match(await r.p.locator('.cv-cartao-dentro').innerText(), /Etapa Fazer/);
+  await abrirBloco(r.p);
+  assert.equal((await r.p.locator('.cv-msg.digitando .bt-etq').innerText()).trim(), 'Fazer ·');
+  assert.match(await r.p.locator('.cv-cartao-dentro').innerText(), /Rodando um comando/);
   assert.equal(await r.p.locator('#cancelar').isVisible(), true);
   assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Cancelar card');
   // O aviso abre acima do campo; clicar de novo, Voltar ou Esc só fecham. Quem cancela é o botão escrito.
@@ -953,7 +957,7 @@ test('passo de skill: diz o título da skill (de /api/skills/lista) e deixa o sl
   };
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar });
   await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
-  await r.p.locator('.cv-cartao-topo').click();
+  await abrirBloco(r.p);
   const nome = r.p.locator('.cv-passo-nome', { hasText: 'Usando a skill' });
   assert.equal(await nome.innerText(), 'Usando a skill Relatório da semana…');
   assert.equal(await nome.getAttribute('title'), 'relatorio-semanal');
@@ -1859,7 +1863,7 @@ const LINHA = (id, texto, ms, link) => ({ id, texto, quando: iso(ms), ...(link &
 const comAndamento = (andamento, fase, extra = {}) => { const c = PRONTO({ qa: null, review: null }, { andamento, ...(fase !== undefined && { fase }), ...extra }); return c; };
 const ordemLinhas = (p) => p.locator('#conversa').evaluate((c) => [...c.querySelectorAll(':scope > .cv-msg:not(.digitando), :scope > .es-andamento')].map((x) => x.matches('.es-andamento') ? `> ${x.querySelector('.es-linha-texto').innerText}` : x.innerText.trim().split('\n')[0]));
 
-test('andamento: as linhas ficam na hora delas entre as mensagens, num balão menor, com a hora na dica e o link', sem, async (t) => {
+test('andamento: as linhas ficam na hora delas entre as mensagens, sem balão (linha do trabalho), com a hora na dica e o link', sem, async (t) => {
   const msgs = [falaT('user', 'Fazer a tela X', AGORA - 3_000_000), falaT('assistant', 'Plano pronto.', AGORA - 2_900_000), falaT('user', 'Pode mandar', AGORA - 1_000_000)];
   const estado = { card: comAndamento([
     LINHA('a', 'Rodando os testes do que mudou.', AGORA - 2_800_000), LINHA('b', 'Testes passaram.', AGORA - 2_700_000),
@@ -1875,12 +1879,13 @@ test('andamento: as linhas ficam na hora delas entre as mensagens, num balão me
   assert.equal(await linha.locator('a').innerText(), 'Ver a PR');
   assert.equal(await r.p.locator('.es-andamento', { hasText: 'Link ruim.' }).locator('a').count(), 0);
   const estilo = await linha.evaluate((e) => { const s = getComputedStyle(e); return { fundo: s.backgroundColor, borda: s.borderTopWidth, fonte: parseFloat(s.fontSize) }; });
-  assert.notEqual(estilo.fundo, 'rgba(0, 0, 0, 0)', 'balão na cor do agente (19 dez 2026)');
+  assert.equal(estilo.fundo, 'rgba(0, 0, 0, 0)', 'sem balão: a fala de andamento é uma linha do trabalho (bloco de trabalho, 19 dez 2026)');
   assert.equal(estilo.borda, '0px');
   assert.ok(estilo.fonte <= 14 * U + 0.01, `fonte ${estilo.fonte}`);
   const noAr = r.p.locator('.es-andamento.no-ar');
   assert.equal(await noAr.count(), 1);
-  assert.match(await noAr.innerText(), /✓/);
+  assert.equal(await noAr.locator('.es-linha-sinal svg').count(), 1, 'o check do que deu certo');
+  assert.equal(await r.p.locator('.es-andamento.certo', { hasText: 'Testes passaram.' }).count(), 1);
   assert.match(await noAr.locator('.es-linha-sinal').evaluate((e) => getComputedStyle(e).color), /^rgb/);
   assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await r.p.reload(); await r.p.locator('.es-andamento').first().waitFor();
@@ -2721,7 +2726,7 @@ test('publicar: 409 e disparo que falhou viram aviso com o texto do servidor, se
     assert.equal(await aviso.innerText(), frase);
     assert.equal(await aviso.getAttribute('role'), 'status');
     // O aviso fica logo abaixo da linha "Sobe às", na coluna do texto.
-    const [linha, caixa] = [await r.p.locator('.es-andamento', { hasText: 'Sobe às 14:10.' }).boundingBox(), await aviso.boundingBox()];
+    const [linha, caixa] = [await r.p.locator('.es-andamento', { hasText: 'Sobe às 14:10.' }).locator('.es-linha-texto').boundingBox(), await aviso.boundingBox()];
     assert.ok(caixa.y >= linha.y + linha.height - 1, 'abaixo da linha');
     assert.ok(Math.abs(caixa.x - linha.x) <= 1, 'mesma coluna');
     // A espera ainda vale (o servidor não mudou nada): o botão volta a poder ser clicado.
@@ -2860,5 +2865,149 @@ test('coluna larga: prints com conversa longa (claro e escuro, 1920, 1440 e 390)
     await r.p.locator('#conversa').evaluate((e) => { e.scrollTop = 0; });
     await r.p.waitForTimeout(300);
     await foto(r.p, `chat-largo-${escuro ? 'escuro' : 'claro'}-${largura}.png`);
+  }
+});
+
+// ---- 19 dez: o bloco de trabalho no card do Desenvolvedor (mockup aprovado, estado "Card no Conferir", variante "por
+// tarefa"). As etapas feitas viram a linha "Entender · 9 passos ›" com a resposta embaixo; a etapa que roda é o bloco vivo,
+// com as falas do agente como grupos; a fala de andamento não vira balão; o aviso do card é uma linha amarela. ----
+const MIN = 60_000;
+const PASSO_EV = (id, rotulo, detalhe, ms, ok = true, saida = 'ok') => [{ tipo: 'passo', fase: 'inicio', id, rotulo, detalhe }, ...(ok === null ? [] : [{ tipo: 'passo', fase: 'fim', id, rotulo, ms, ok, saida }])];
+const TURNO_FEITO = (desde, fim, etapa, passos) => ({ desde, fim, eventos: [{ tipo: 'inicio', t: desde }, { tipo: 'etapa', etapa }, ...passos.flatMap(([rotulo, detalhe, ms], i) => PASSO_EV(`${etapa}${i}`, rotulo, detalhe, ms)), { tipo: 'fim', ok: true, t: fim }] });
+const ENTENDER = TURNO_FEITO(AGORA - 20 * MIN, AGORA - 19.5 * MIN, 'grill', [['Lendo arquivos', 'site/publico/conversa.js', 500], ['Procurando nos arquivos', '"thinking"', 300], ['Lendo arquivos', 'ops/agente/passos.mjs', 400], ['Procurando nos arquivos', '"reasoning"', 300], ['Lendo arquivos', 'site/publico/conversa.css', 400], ['Lendo as anotações', 'Projects/brain-motor/INSTRUCOES.md', 200], ['Rodando um comando', 'git log --oneline -5', 600], ['Lendo arquivos', 'site/DESIGN.md', 500], ['Montando o plano', '3 mudanças, 1 teste', 2400]]);
+const FAZER = TURNO_FEITO(AGORA - 18 * MIN, AGORA - 15 * MIN, 'dev', [['Editando arquivos', 'ops/agente/passos.mjs', 700], ['Editando arquivos', 'site/publico/conversa.js', 900], ['Editando arquivos', 'site/publico/conversa.css', 500], ['Gerando o arquivo', 'site/publico/pensamento.mjs', 400], ['Gerando o arquivo', 'site/publico/pensamento.test.mjs', 400], ['Rodando um comando', 'node --test site/publico/pensamento.test.mjs', 5800], ['Editando arquivos', 'site/publico/pensamento.mjs', 300], ['Rodando um comando', 'node --test site/publico/pensamento.test.mjs', 5500], ['Rodando um comando', 'git commit -m "Show model thinking live"', 900], ['Rodando um comando', 'git push', 2200]]);
+const ERRO_DOS_TESTES = '✖ cartao.test.mjs › fraseDoPasso: rótulo antigo\n✖ trace.test.mjs › custo sem cache\n\n# pass 212\n# fail 2';
+// A etapa Conferir rodando: as falas viram grupos, um passo falhou, o agente explicou e seguiu.
+const CONFERIR = (desde, { terminado = false } = {}) => [
+  { tipo: 'inicio', t: desde }, { tipo: 'etapa', etapa: 'review' }, { tipo: 'pensamento', texto: 'O card pede o pensamento do modelo no chat enquanto ele roda. Começo pelo que mudou e pelos testes da área.' },
+  { tipo: 'texto', texto: 'Rodando os testes do que mudou.' },
+  ...PASSO_EV('c1', 'Procurando nos arquivos', '"pensamento" · *.test.mjs', 800), ...PASSO_EV('c2', 'Rodando um comando', 'node --test site/publico/pensamento.test.mjs', 6200), ...PASSO_EV('c3', 'Lendo a saída de um comando', '14 testes · 14 ok', 400),
+  { tipo: 'texto', texto: 'Testes passaram.' }, { tipo: 'texto', texto: 'Revisando o código.' },
+  ...PASSO_EV('c4', 'Rodando um comando', 'git diff main --stat', 1100), ...PASSO_EV('c5', 'Lendo arquivos', 'site/publico/conversa.js', 600),
+  ...PASSO_EV('c6', 'Rodando um comando', 'node --test site/publico/', 18_000, false, ERRO_DOS_TESTES),
+  { tipo: 'texto', texto: 'Dois testes falharam e nenhum toca no que mudei. Rodo os mesmos na main para ver se já falhavam antes.' },
+  ...PASSO_EV('c7', 'Rodando um comando', 'node --test site/publico/ (na main)', 15_000), ...PASSO_EV('c8', 'Lendo arquivos', 'site/publico/conversa.css', 400),
+  ...PASSO_EV('c9', 'Usando o navegador', 'localhost:8080/conversa · 390 px', 3800, terminado ? true : null),
+  ...(terminado ? [{ tipo: 'fim', ok: true, t: desde + 4 * MIN }] : []),
+];
+const AVISO_DA_MAIN = { texto: 'Os testes que falharam já falham na main; segui.', em: new Date(AGORA - MIN).toISOString() };
+const NO_CONFERIR = (card = {}) => CARD({ avisos: [AVISO_DA_MAIN], etapas: [{ etapa: 'grill', estado: 'feita' }, { etapa: 'dev', estado: 'feita' }, { etapa: 'review', estado: 'agora' }, { etapa: 'pr', estado: 'falta' }] }, { titulo: 'Mostrar o pensamento do modelo', etapa: 'review', ...card });
+const MSGS_DO_CARD = () => [
+  falaT('user', 'Card #231: mostrar o pensamento do modelo enquanto ele roda.', AGORA - 21 * MIN),
+  falaT('assistant', 'É uma tarefa rápida. Já vou fazer: mostrar o pensamento do modelo no chat enquanto ele roda. Se não for isso, me fala.', AGORA - 19.4 * MIN),
+  falaT('assistant', '**Pronto: o pensamento aparece no chat enquanto o modelo roda.**\n\n- O bloco abre recolhido e conta os segundos.\n- Quando a resposta chega, ele fecha e vai para o resumo dos passos.\n- Testes novos em pensamento.test.mjs.', AGORA - 14.9 * MIN),
+  // As falas do meio do Conferir, marcadas pelo servidor como andamento: nenhuma vira balão.
+  { ...falaT('assistant', 'Rodando os testes do que mudou.', AGORA - 70_000), andamento: true },
+  { ...falaT('assistant', 'Revisando o código.', AGORA - 50_000), andamento: true },
+];
+const comTurnos = (turnos) => async (p) => { await p.route('**/api/agente/turnos**', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ turnos }) })); };
+const juntos = (...fs) => async (p) => { for (const f of fs) await f(p); };
+async function abrirConferir(t, { largura = 1440, altura = 900, escuro = false, terminado = false } = {}) {
+  const desde = AGORA - 74_000, msgs = MSGS_DO_CARD();
+  if (terminado) msgs.push(falaT('assistant', '**Conferi: está pronto para você ver.** Dois testes falham também na main, então não são deste card. O bloco do pensamento abre e fecha certo em 390 px.', desde + 4.1 * MIN));
+  // O último evento tem a hora do servidor, como no arquivo de passos: o tempo conta do começo do turno.
+  const vivo = CONFERIR(desde); vivo[vivo.length - 1] = { ...vivo.at(-1), t: AGORA - 3000 };
+  const estado = { card: NO_CONFERIR(terminado ? { estado: 'pr-pronta', etapa: 'pr' } : {}), ...(!terminado && { passos: vivo }) };
+  const turnos = [ENTENDER, FAZER, ...(terminado ? [{ desde, fim: desde + 4 * MIN, eventos: CONFERIR(desde, { terminado: true }) }] : [])];
+  const andamento = terminado ? [] : [{ ...ETAPA_RODANDO[0], etapa: 'review', desde }];
+  return abrir(t, DO_CARD, { largura, altura, andamento, preparar: juntos(comTema(escuro), comMensagens(estado, msgs), comTurnos(turnos)) });
+}
+
+test('bloco no card: a etapa que roda é o bloco vivo com grupos; as feitas são uma linha cada; fala de andamento não é balão; o aviso é uma linha', sem, async (t) => {
+  const r = await abrirConferir(t);
+  const bloco = r.p.locator('.cv-msg.digitando .cv-cartao.bt.ao-vivo');
+  await bloco.locator('.bt-grupo').nth(2).waitFor({ timeout: 8000 });
+  // Topo vivo: o rosto do agente respirando, a etapa e a frase do passo que roda, com o detalhe em mono.
+  assert.equal(await bloco.locator('.bt-av.vivo .ag-av img').count(), 1);
+  assert.equal((await bloco.locator('.bt-etq').innerText()).trim(), 'Conferir ·');
+  assert.equal(await bloco.locator('.cv-cartao-frase').innerText(), 'Usando o navegador…');
+  assert.equal(await bloco.locator('.bt-det').innerText(), 'localhost:8080/conversa · 390 px');
+  assert.match(await bloco.locator('.cv-cartao-tempo').innerText(), /^1 min$/, 'conta do começo do turno no servidor');
+  // Os grupos: a fala no título, o selo verde do resultado, a falha contada; só o atual aberto.
+  const grupos = bloco.locator('.bt-grupo');
+  const nomes = await grupos.locator(':scope > summary').allInnerTexts().then((l) => l.map((x) => x.replace(/\s+/g, ' ').trim()));
+  assert.deepEqual(nomes, ['Rodando os testes do que mudou · 3 passos Testes passaram', 'Revisando o código · 3 passos 1 falhou', 'Dois testes falharam e nenhum toca no que mudei. Rodo os mesmos na main para ver se já falhavam antes · 3 passos']);
+  assert.equal(await grupos.nth(0).locator('.bt-selo:not(.ruim)').count(), 1);
+  assert.deepEqual(await grupos.evaluateAll((l) => l.map((d) => d.open)), [false, false, true]);
+  assert.equal(await bloco.locator('.bt-pensamento').count(), 1);
+  // As etapas feitas: uma linha só para cada uma, sem repetir o cabeçalho, e a resposta embaixo.
+  const linhas = r.p.locator('#conversa > .cv-msg.assistant:not(.digitando) .cv-cartao.bt.linha');
+  await linhas.nth(1).waitFor({ timeout: 8000 });
+  assert.deepEqual(await linhas.locator('.cv-cartao-frase').allInnerTexts(), ['Entender · 9 passos', 'Fazer · 10 passos']);
+  // As falas de andamento não viram balão: as marcadas, que o bloco já mostra como título, saem da conversa.
+  for (const texto of ['Rodando os testes do que mudou.', 'Revisando o código.']) assert.equal(await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando):visible', { hasText: texto }).count(), 0, texto);
+  // O aviso do card: uma linha amarela, sem quadro, logo abaixo do bloco.
+  const aviso = r.p.locator('#esteira-ponta .es-avisos');
+  assert.equal(await aviso.locator('li').innerText(), AVISO_DA_MAIN.texto);
+  const estilo = await aviso.evaluate((e) => ({ borda: getComputedStyle(e).borderTopWidth, fundo: getComputedStyle(e).backgroundColor, cor: getComputedStyle(e.querySelector('li')).color }));
+  assert.equal(estilo.borda, '0px'); assert.equal(estilo.fundo, 'rgba(0, 0, 0, 0)');
+  assert.notEqual(estilo.cor, await r.p.locator('#conversa').evaluate((e) => getComputedStyle(e).color), 'a linha tem a cor do aviso');
+  assert.ok((await r.p.locator('#esteira-ponta .es-avisos h3').boundingBox()).height <= 1, 'o título "Avisos" fica só para o leitor de tela');
+  // Grupos abrem e fecham: o com falha abre e mostra o "Ver erro" com a saída.
+  await grupos.nth(1).locator(':scope > summary').click();
+  const erro = grupos.nth(1).locator('.cv-passo.erro');
+  await erro.locator('.cv-passo-saida > summary', { hasText: 'Ver erro' }).click();
+  assert.match(await erro.locator('pre').innerText(), /fail 2/);
+  await r.p.waitForTimeout(1600); // as leituras seguintes não desfazem a escolha
+  assert.deepEqual(await bloco.locator('.bt-grupo').evaluateAll((l) => l.map((d) => d.open)), [false, true, true]);
+  assert.equal(await bloco.locator('.cv-passo-saida.erro').evaluate((d) => d.open), true);
+  await grupos.nth(2).locator(':scope > summary').click();
+  assert.equal(await bloco.locator('.bt-grupo').nth(2).evaluate((d) => d.open), false);
+  assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.deepEqual(r.erros, []);
+});
+
+test('bloco no card: terminado, a etapa recolhe numa linha com a falha e o Trace, e a resposta fica embaixo', sem, async (t) => {
+  const r = await abrirConferir(t, { terminado: true });
+  const linhas = r.p.locator('#conversa > .cv-msg.assistant .cv-cartao.bt.linha');
+  await linhas.nth(2).waitFor({ timeout: 8000 });
+  const conferir = linhas.nth(2);
+  assert.equal(await conferir.locator('.cv-cartao-frase').innerText(), 'Conferir · 9 passos');
+  assert.equal(await conferir.locator('.cv-cartao-falhou').innerText(), '1 falhou');
+  assert.equal(await conferir.locator('.cv-cartao-trace').count(), 1);
+  assert.equal(await conferir.locator('.cv-cartao-passos').evaluate((d) => d.open), false, 'acabado, recolhido');
+  assert.equal(await r.p.locator('.cv-msg.digitando').count(), 0);
+  // Aberto, o terminado mostra os grupos fechados, com o total de cada um.
+  await conferir.locator('.cv-cartao-frase').click();
+  await conferir.locator('.bt-grupo').nth(2).waitFor();
+  assert.deepEqual(await conferir.locator('.bt-grupo').evaluateAll((l) => l.map((d) => d.open)), [false, false, false]);
+  assert.deepEqual(r.erros, []);
+});
+
+test('bloco no card: a fala que chega depois não repete o cabeçalho da etapa de cima', sem, async (t) => {
+  const msgs = [falaT('user', 'Card #231', AGORA - 21 * MIN), falaT('assistant', 'Vou fazer o pensamento aparecer na hora.', AGORA - 19.45 * MIN)];
+  const estado = { card: NO_CONFERIR({ estado: 'pr-pronta', etapa: 'pr' }) };
+  const r = await abrir(t, DO_CARD, { preparar: juntos(comMensagens(estado, msgs), comTurnos([ENTENDER])) });
+  await r.p.locator('.cv-cartao.bt.linha').first().waitFor({ timeout: 8000 });
+  msgs.push(falaT('assistant', 'É uma tarefa rápida. Já vou fazer.', AGORA - 19.4 * MIN));
+  estado.card.card.atualizado = new Date(AGORA).toISOString(); // o card andou: a tela relê as mensagens e a nova entra sozinha
+  await r.p.locator('#conversa > .cv-msg.assistant', { hasText: 'É uma tarefa rápida' }).waitFor({ timeout: 15_000 });
+  await r.p.waitForTimeout(800);
+  assert.deepEqual(await r.p.locator('.cv-cartao.bt.linha .cv-cartao-frase').allInnerTexts(), ['Entender · 9 passos']);
+  assert.deepEqual(r.erros, []);
+});
+
+// Prints do bloco no card: claro e escuro em 1920, 1440 e 390 — no meio do Conferir, com o erro aberto e terminado.
+test('bloco no card: prints (meio do Conferir, com erro e terminado)', { ...sem, skip: !CHROME || !FOTOS, timeout: 240_000 }, async (t) => {
+  for (const escuro of [false, true]) for (const [largura, altura] of [[1920, 1080], [1440, 900], [390, 844]]) {
+    const nome = `${escuro ? 'escuro' : 'claro'}-${largura}`;
+    const r = await abrirConferir(t, { largura, altura, escuro });
+    const bloco = r.p.locator('.cv-msg.digitando .cv-cartao.bt.ao-vivo');
+    await bloco.locator('.bt-grupo').nth(2).waitFor({ timeout: 8000 });
+    await r.p.locator('.cv-cartao.bt.linha').nth(1).waitFor({ timeout: 8000 });
+    await r.p.locator('#conversa').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+    await r.p.waitForTimeout(300);
+    await foto(r.p, `bloco-dev-conferir-${nome}.png`);
+    await bloco.locator('.bt-grupo').nth(1).locator(':scope > summary').click();
+    await bloco.locator('.bt-grupo').nth(2).locator(':scope > summary').click();
+    await bloco.locator('.cv-passo.erro .cv-passo-saida > summary').click();
+    await bloco.locator('.cv-passo.erro pre').scrollIntoViewIfNeeded();
+    await r.p.waitForTimeout(300);
+    await foto(r.p, `bloco-dev-erro-${nome}.png`);
+    const fim = await abrirConferir(t, { largura, altura, escuro, terminado: true });
+    await fim.p.locator('.cv-cartao.bt.linha').nth(2).waitFor({ timeout: 8000 });
+    await fim.p.locator('#conversa').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+    await fim.p.waitForTimeout(300);
+    await foto(fim.p, `bloco-dev-terminado-${nome}.png`);
   }
 });

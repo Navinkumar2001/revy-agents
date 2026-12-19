@@ -4085,6 +4085,9 @@ test("fala de andamento: a primeira na hora, a seguinte só 2 min depois, a comp
   await m.esteira.ocioso();
   assert.deepEqual(falasDe(m), ["Vou mudar a cor do botão.", "Oi! Já volto ao botão.", "O botão mudou.", "Tudo pronto."]);
   assert.equal((await respondidas(banco, card.numero)).length, 1);
+  // A fala que não responde ninguém vai marcada como andamento (o chat a põe no bloco de trabalho); a resposta, não.
+  const marca = (texto) => m.regs.map(([, c]) => c.mensagens[0]).find((x) => x.texto === texto)?.andamento === true;
+  assert.deepEqual(["Vou mudar a cor do botão.", "Oi! Já volto ao botão.", "O botão mudou."].map(marca), [true, false, true]);
 });
 
 test("fala de andamento: no Grill nada sai no meio; a final de um turno seguido de outro sai sempre", { skip: semBanco }, async (t) => {

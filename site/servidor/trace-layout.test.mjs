@@ -66,7 +66,7 @@ async function subir(t, { largura = 1440, altura = 900, escuro = false, parcial 
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ nome: 'Casa Teste', modulos: {} }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   // `teste-novo`: um agente que só existe nesta fixture. O cartão e o Trace saem do caminho comum, sem nada por nome de agente.
-  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { revy: { nome: 'Revy', personagem: 'revy', contas: 'todas' }, financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida das contas.', instrucoes: '', contas: [], criadoEm: '2026-12-01T00:00:00Z' }, 'teste-novo': { nome: 'Teste Novo', personagem: 'financas', faz: 'Agente criado agora.', instrucoes: '', contas: [], criadoEm: '2026-12-19T00:00:00Z' } } }));
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { revy: { nome: 'Revy', personagem: 'revy', contas: 'todas' }, financas: { nome: 'Finanças', personagem: 'financas', faz: 'Cuida das contas.', instrucoes: '', contas: [], criadoEm: '2026-12-01T00:00:00Z' }, 'teste-novo': { nome: 'Teste Novo', personagem: 'financas', faz: 'Agente criado agora.', instrucoes: '', contas: [], criadoEm: '2026-12-19T00:00:00Z' }, 'oficina-q7': { nome: 'Oficina Q7', personagem: 'trabalho', cor: '#2F9E6E', faz: 'Agente de id inventado.', instrucoes: '', contas: [], criadoEm: '2026-12-19T00:00:00Z' } } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const estado = join(raiz, 'estado', 'openclaw');
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true,
@@ -431,5 +431,91 @@ for (const [nome, opcoes] of VARIANTES) test(`trace ${nome}: "teste" ao DeepSeek
   assert.deepEqual(await janela.locator('.tr-rotulo').allInnerTexts(), ['Teste Novo', 'Chamada ao modelo']);
   assert.equal(await janela.locator('.tr-num', { hasText: 'Duração' }).locator('dd').innerText(), '2,2s');
   await foto(r.p, `sem-fim-trace-${nome}.png`);
+  assert.deepEqual(r.erros, []);
+});
+
+// ---- 19 dez: o bloco de trabalho (mockup aprovado, variante "por tarefa"). O turno ao vivo mostra o rosto do agente
+// respirando, a frase do momento e o detalhe; sem falas, a lista simples; com falas, os grupos. Vale para todo agente: um id
+// inventado, que só existe nesta fixture, ganha o mesmo bloco. Fotos em 1920, 1440 e 390, claro e escuro. ----
+const LARGURAS = [['1920', { largura: 1920, altura: 1000 }], ['1440', {}], ['390', { largura: 390, altura: 844 }]];
+const TEMAS = [['claro', {}], ['escuro', { escuro: true }]];
+// Um turno que fica rodando até `soltar()`: os eventos entram de uma vez e o último passo segue aberto.
+function turnoPreso(eventos, resposta) {
+  let soltar; const preso = new Promise((ok) => { soltar = ok; });
+  const turno = async (estado, a) => {
+    const ev = (e) => registrarPasso(estado, a.conversa, e, { agora: Date.now() });
+    for (const e of eventos) ev(e);
+    await preso;
+    const aberto = eventos.findLast((e) => e.tipo === 'passo' && e.fase === 'inicio');
+    if (aberto) ev({ tipo: 'passo', fase: 'fim', id: aberto.id, tool: 'x', rotulo: aberto.rotulo, ms: 2400, desde: Date.now() - 2400, ok: true, saida: 'ok' });
+    ev({ tipo: 'fim', ok: true });
+    return { mensagem: resposta, modelo: a.escolha?.modelo, uso: null };
+  };
+  return { turno, soltar: () => soltar() };
+}
+const PASSO = (id, rotulo, detalhe, ok = true, saida = 'ok') => [{ tipo: 'passo', fase: 'inicio', id, tool: 'x', rotulo, detalhe }, ...(ok === null ? [] : [{ tipo: 'passo', fase: 'fim', id, tool: 'x', rotulo, ms: 1300, desde: Date.now() - 1300, ok, saida }])];
+
+for (const [largura, tamanho] of LARGURAS) for (const [tema, cor] of TEMAS) test(`bloco ${largura} ${tema}: a Revy com poucos passos e sem falas trabalha com o rosto vivo, a frase e a lista simples`, sem, async (t) => {
+  const preso = turnoPreso([{ tipo: 'inicio' }, ...PASSO('a', 'Olhando a agenda', 'domingo, 20 dez'), ...PASSO('b', 'Lendo o e-mail', 'não lidos · 9', null)], 'Amanhã você tem um almoço às 12h30 no Vila Nova. O contador pediu o extrato de novembro até segunda.');
+  const r = await subir(t, { ...tamanho, ...cor, caminho: '/conversa', agenteDaConversa: null, turno: preso.turno });
+  await r.p.locator('#pedido').fill('O que tenho amanhã?');
+  await r.p.locator('#enviar').click();
+  const bloco = r.p.locator('.cv-msg.digitando .cv-cartao.bt.ao-vivo');
+  await bloco.locator('.cv-cartao-frase', { hasText: 'Lendo o e-mail…' }).waitFor({ timeout: 8000 });
+  assert.equal(await bloco.locator('.bt-av.vivo .ag-av img').getAttribute('src'), '/personagens/revy-rosto.png');
+  assert.equal(await bloco.locator('.bt-det').innerText(), 'não lidos · 9');
+  assert.match(await bloco.locator('.cv-cartao-tempo').innerText(), /^\d+ s$/);
+  // Aberto ao vivo, sem falas: a lista simples, sem grupos; o passo que roda brilha.
+  await bloco.locator('.cv-passo').nth(1).waitFor();
+  assert.equal(await bloco.locator('.bt-grupo').count(), 0);
+  assert.deepEqual(await bloco.locator('.cv-passo-nome').allInnerTexts(), ['Olhando a agenda', 'Lendo o e-mail…']);
+  assert.equal(await bloco.locator('.cv-passo.rodando .bt-brilho').count(), 1);
+  assert.equal(await r.p.locator('.cv-msg.digitando .typing-dots').isVisible(), false, 'sem os três pontinhos soltos: eles ficam no rosto');
+  assert.equal(await semRolagem(r.p), true);
+  await foto(r.p, `bloco-revy-vivo-${largura}-${tema}.png`);
+  preso.soltar();
+  await r.p.waitForFunction(() => !document.querySelector('.cv-msg.digitando'), null, { timeout: 15_000 });
+  const feito = r.p.locator('.cv-msg.assistant .cv-cartao.bt').last();
+  await feito.waitFor();
+  assert.equal(await feito.evaluate((e) => e.classList.contains('linha')), true);
+  assert.equal(await feito.locator('.cv-cartao-frase').innerText(), '2 passos');
+  assert.equal(await feito.locator('.bt-av.vivo').count(), 0, 'acabado, o rosto para');
+  await foto(r.p, `bloco-revy-pronto-${largura}-${tema}.png`);
+  assert.deepEqual(r.erros, []);
+});
+
+test('bloco: um agente de id inventado ganha o mesmo bloco, com o rosto dele, e as falas viram grupos que abrem e fecham', sem, async (t) => {
+  const preso = turnoPreso([
+    { tipo: 'inicio' }, { tipo: 'texto', texto: 'Entendendo o código.' }, ...PASSO('a', 'Lendo arquivos', 'site/publico/equipe.js'), ...PASSO('b', 'Procurando nos arquivos', '"paraCsv"'),
+    { tipo: 'texto', texto: 'Testando.' }, ...PASSO('c', 'Rodando um comando', 'npm run lint', false, "41:7  error  'linhas' is assigned a value but never used"), ...PASSO('d', 'Rodando um comando', 'npm run lint', null),
+  ], 'Pronto: o botão Exportar CSV está na Equipe.');
+  const r = await subir(t, { caminho: '/conversa?agente=oficina-q7', agenteDaConversa: 'oficina-q7', turno: preso.turno });
+  await r.p.locator('#pedido').fill('faz o botão de exportar');
+  await r.p.locator('#enviar').click();
+  const bloco = r.p.locator('.cv-msg.digitando .cv-cartao.bt.ao-vivo');
+  await bloco.locator('.bt-grupo').nth(1).waitFor({ timeout: 8000 });
+  assert.equal(await bloco.locator('.bt-av.vivo .ag-av img').getAttribute('src'), '/personagens/trabalho-rosto.png');
+  assert.equal(await bloco.locator('.cv-cartao-frase').innerText(), 'Rodando um comando…');
+  const grupos = bloco.locator('.bt-grupo');
+  assert.deepEqual(await grupos.locator(':scope > summary').allInnerTexts().then((l) => l.map((x) => x.replace(/\s+/g, ' ').trim())), ['Entendendo o código · 2 passos', 'Testando · 2 passos 1 falhou']);
+  assert.deepEqual(await grupos.evaluateAll((l) => l.map((d) => d.open)), [false, true], 'só o grupo atual vem aberto');
+  // O passo que falhou: pílula e "Ver erro" com a saída, só como texto.
+  const erro = bloco.locator('.cv-passo.erro');
+  assert.equal(await erro.locator('.bt-falhou').innerText(), 'falhou');
+  await erro.locator('.cv-passo-saida > summary').click();
+  assert.match(await erro.locator('.cv-passo-saida pre').innerText(), /never used/);
+  // Abrir o grupo feito e fechar o atual: a escolha fica nas leituras seguintes.
+  await grupos.nth(0).locator(':scope > summary').click();
+  await grupos.nth(1).locator(':scope > summary').click();
+  await r.p.waitForTimeout(1600);
+  assert.deepEqual(await bloco.locator('.bt-grupo').evaluateAll((l) => l.map((d) => d.open)), [true, false]);
+  // Fechar o bloco inteiro deixa só a frase.
+  await bloco.locator('.cv-cartao-topo').click();
+  await bloco.locator('.cv-cartao-dentro').waitFor({ state: 'detached' });
+  preso.soltar();
+  await r.p.waitForFunction(() => !document.querySelector('.cv-msg.digitando'), null, { timeout: 15_000 });
+  const feito = r.p.locator('.cv-msg.assistant .cv-cartao.bt').last();
+  assert.equal(await feito.locator('.cv-cartao-frase').innerText(), '4 passos');
+  assert.equal(await feito.locator('.cv-cartao-falhou').innerText(), '1 falhou');
   assert.deepEqual(r.erros, []);
 });

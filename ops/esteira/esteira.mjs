@@ -426,8 +426,9 @@ export function criarEsteira({
   }
   const nomesDe = (anexos) => (anexos?.length ? { anexos: anexos.map((a) => ({ nome: basename(a) })) } : {});
   // true se a fala entrou: só ela vale como resposta ao dono.
-  const naConversa = async (card, role, texto, anexos = []) => {
-    try { await conversas.registrar(card.pessoa, { id: card.conversa, agente: card.agente, mensagens: [{ role, texto: mascarar(texto, segredos()), quando: agora(), ...nomesDe(anexos) }] }); return true; }
+  // `extra`: marcas da mensagem que a tela lê (`andamento`: fala do meio do trabalho, que o chat põe dentro do bloco de trabalho).
+  const naConversa = async (card, role, texto, anexos = [], extra = {}) => {
+    try { await conversas.registrar(card.pessoa, { id: card.conversa, agente: card.agente, mensagens: [{ role, texto: mascarar(texto, segredos()), quando: agora(), ...nomesDe(anexos), ...extra }] }); return true; }
     catch (e) { console.error(`esteira: conversa do card ${card.numero} não gravou: ${e.message}`); return false; }
   };
 
@@ -473,14 +474,14 @@ export function criarEsteira({
   }
 
   // Uma fala do agente na conversa, na ordem, com a marca das mensagens que ela responde. Se a conversa não gravou, elas seguem
-  // sem resposta.
+  // sem resposta. Fala que não responde ninguém é andamento ("Rodando os testes."): vai marcada, e o chat a mostra no bloco.
   function falar(card, entrada, fala, ids) {
     entrada.ditas.add(fala);
     entrada.falouEm = agora();
     const antes = entrada.gravando;
     entrada.gravando = acompanhar((async () => {
       await antes;
-      if (await naConversa(card, "assistant", fala)) { if (ids.length) await anotar(card.numero, "respondida", { ids }); }
+      if (await naConversa(card, "assistant", fala, [], ids.length ? {} : { andamento: true })) { if (ids.length) await anotar(card.numero, "respondida", { ids }); }
       else { entrada.ditas.delete(fala); entrada.lidas.unshift(...ids); }
     })());
   }
