@@ -47,6 +47,10 @@
 
 /* painel */
 .cv-pane{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+/* A coluna da conversa (19 dez 2026): usa a área à direita da barra, com margem que cresce com a tela (16 no celular,
+   56 no desktop) e um teto (≈1450px no tamanho padrão) só para telas ultralargas. Mensagens, aviso e caixa de mensagem
+   seguem a mesma coluna. O texto da resposta para em 100ch (.cv-msg.assistant abaixo); tabela, código e cartões usam a coluna. */
+.cv-pane{--cv-margem:clamp(calc(16*var(--u)),4vw,calc(56*var(--u)));--cv-teto:calc(1280*var(--u))}
 .cv-topo{display:flex;align-items:center;gap:calc(8*var(--u));padding:calc(8*var(--u)) calc(12*var(--u));flex:none}
 .cv-topo h1{font-size:calc(15*var(--u));font-weight:650;letter-spacing:-.02em}
 .editor-page .cv-topo h1{font-size:calc(15*var(--u))}
@@ -114,13 +118,13 @@
 .cv-troca:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 .cv-troca p{margin:0 0 calc(10*var(--u));color:var(--ink);font-size:calc(13*var(--u));line-height:1.65;max-width:72ch}
 .cv-troca-acoes{display:flex;flex-wrap:wrap;gap:calc(8*var(--u))}
-.agente-motivo{margin:calc(4*var(--u)) auto 0;width:calc(100% - calc(32*var(--u)));max-width:calc(760*var(--u));padding:calc(12*var(--u)) calc(14*var(--u));background:var(--line-forte);border:1px solid var(--revy-cinza);border-radius:calc(10*var(--u));color:var(--text);font-size:calc(12*var(--u));line-height:1.7;overflow-wrap:anywhere}
+.agente-motivo{margin:calc(4*var(--u)) auto 0;width:calc(100% - 2*var(--cv-margem));max-width:var(--cv-teto);padding:calc(12*var(--u)) calc(14*var(--u));background:var(--line-forte);border:1px solid var(--revy-cinza);border-radius:calc(10*var(--u));color:var(--text);font-size:calc(12*var(--u));line-height:1.7;overflow-wrap:anywhere}
 .agente-motivo-acao{display:inline-flex;align-items:center;min-height:calc(28*var(--u));margin-left:calc(6*var(--u));padding:0 calc(12*var(--u));border-radius:calc(8*var(--u));background:var(--text);color:var(--bg);font-weight:650;text-decoration:none;white-space:nowrap}
 .agente-motivo-acao:hover{opacity:.88}
 .agente-motivo-acao:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* mensagens */
-.cv-rolagem{flex:1;min-height:0;overflow-y:auto;padding:calc(12*var(--u)) max(calc(16*var(--u)),calc((100% - calc(760*var(--u)))/2)) calc(24*var(--u));scroll-behavior:auto;overscroll-behavior:contain;overflow-anchor:none /* quem decide se a conversa rola é o rolar(); o navegador não acompanha o fim sozinho */}
+.cv-rolagem{flex:1;min-height:0;overflow-y:auto;padding:calc(12*var(--u)) max(var(--cv-margem),calc((100% - var(--cv-teto))/2)) calc(24*var(--u));scroll-behavior:auto;overscroll-behavior:contain;overflow-anchor:none /* quem decide se a conversa rola é o rolar(); o navegador não acompanha o fim sozinho */}
 .cv-msg{margin-bottom:calc(28*var(--u));font-size:calc(15*var(--u));line-height:1.75;overflow-wrap:anywhere;animation:entra .28s var(--mola)}
 @keyframes entra{from{opacity:0;transform:translateY(calc(6*var(--u)))}to{opacity:1;transform:none}}
 .cv-msg.user{display:flex;justify-content:flex-end}
@@ -128,7 +132,10 @@
 .cv-msg.assistant{display:grid;grid-template-columns:calc(28*var(--u)) minmax(0,1fr);gap:calc(12*var(--u));align-items:start}
 .cv-marca{display:grid;place-items:center;width:calc(28*var(--u));height:calc(28*var(--u));border-radius:50%;background:var(--hover);color:var(--claro)}
 .cv-marca svg{width:calc(18*var(--u));height:calc(18*var(--u))}
-.cv-msg.assistant .cv-corpo{color:var(--text);padding-top:2px;min-width:0;max-width:72ch}
+.cv-msg.assistant .cv-corpo{color:var(--text);padding-top:2px;min-width:0;max-width:100%}
+/* medida do texto: 100ch; tabela, código e cartões passam disso até a coluna inteira */
+.cv-msg.assistant .cv-corpo :is(p,ul,ol,h1,h2,h3,h4,blockquote,.cv-fontes){max-width:100ch}
+.cv-msg.assistant .cv-corpo :is(li,blockquote,.cv-fontes) :is(p,ul,ol){max-width:none}
 .cv-corpo p{margin:0 0 1em}
 /* fontes: uma linha só, "N fontes", que abre a lista */
 .cv-corpo .cv-fontes{margin:.4em 0 0;font-size:.82em;color:var(--muted,var(--text-muted))}
@@ -203,7 +210,7 @@
 .editor-page .cv-sugestoes button:hover:not(:disabled){background:var(--raised);border-color:var(--revy-cinza)}
 
 /* rodapé e composer */
-.cv-rodape{flex:none;position:relative;width:100%;max-width:calc(792*var(--u));margin:0 auto;padding:0 calc(16*var(--u)) calc(14*var(--u))}
+.cv-rodape{flex:none;position:relative;width:100%;max-width:calc(var(--cv-teto) + 2*var(--cv-margem));margin:0 auto;padding:0 var(--cv-margem) calc(14*var(--u))}
 .cv-rolar-fim{position:absolute;left:50%;top:calc(-56*var(--u));transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:calc(8*var(--u));width:calc(44*var(--u));height:calc(44*var(--u));min-height:calc(44*var(--u));padding:0;border-radius:calc(22*var(--u));white-space:nowrap;font:600 calc(13.5*var(--u))/1 Manrope,system-ui,sans-serif;background:var(--raised);border:1px solid var(--line);color:var(--ink);box-shadow:0 calc(6*var(--u)) calc(18*var(--u)) rgba(0,0,0,.35);animation:entra .2s var(--mola)}
 .cv-rolar-fim svg{width:calc(18*var(--u));height:calc(18*var(--u));flex:none}
 .cv-rolar-txt{display:none}
@@ -365,7 +372,7 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 @media (prefers-reduced-motion:reduce){.cv-passo.rodando .cv-passo-marca::before{animation:none}}
 
 /* cartão de status do turno (cartao.mjs): uma linha fechado; o técnico fica dentro de "Ver passos" */
-.cv-cartao{--cor:var(--azul);margin:0 0 calc(10*var(--u));max-width:min(calc(520*var(--u)),100%);background:var(--surface);border:1px solid var(--line);border-radius:calc(12*var(--u))}
+.cv-cartao{--cor:var(--azul);margin:0 0 calc(10*var(--u));max-width:100%;background:var(--surface);border:1px solid var(--line);border-radius:calc(12*var(--u))}
 .cv-cartao[data-estado=esperando]{--cor:var(--amber)}
 .cv-cartao[data-estado=pronto]{--cor:var(--green)}
 .cv-cartao[data-estado=erro]{--cor:var(--red)}
@@ -394,7 +401,7 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-msg.digitando.com-cartao .typing-dots{display:none}
 .cv-parcial:empty{display:none}
 .cv-msg.digitando:has(.cv-parcial:not(:empty)) .typing-dots{display:none}
-.cv-msg.digitando .cv-vivo{max-width:min(calc(520*var(--u)),100%)}
+.cv-msg.digitando .cv-vivo{max-width:100%}
 @media (prefers-reduced-motion:reduce){.cv-cartao[data-estado=trabalhando] .cv-pilula::before{animation:none}.cv-cartao-ver::after{transition:none}}
 
 .cv-projeto-nome{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -589,7 +596,7 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-ag-texto strong{font-size:calc(15*var(--u));font-weight:650;letter-spacing:-.02em}
 .cv-ag-texto span{color:var(--muted);font-size:calc(12*var(--u));overflow-wrap:anywhere}
 .cv-agente a.cv-proj-botao{flex:none;text-decoration:none}
-.cv-aviso-motor{margin:calc(10*var(--u)) auto;max-width:calc(760*var(--u));width:calc(100% - calc(32*var(--u)));text-align:center;color:var(--muted);font-size:calc(12*var(--u))}
+.cv-aviso-motor{margin:calc(10*var(--u)) 0;text-align:center;color:var(--muted);font-size:calc(12*var(--u))}
 #chat-inicio .ag-av{margin-bottom:calc(14*var(--u))}
 
 /* Esteira do Desenvolvedor: pergunta com botões, spec e ações na conversa de um card. */
