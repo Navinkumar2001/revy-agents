@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { analisar, ehRepoTravado } from './trava.mjs';
+import { analisar as analisarCru, ehSoLeitura } from './trava.mjs';
+
+// Fixture do cliente do dono: o repo-travado é o repo só leitura (config/cliente.json, repos.soLeitura).
+const SO_LEITURA = ['AcmeLabs/repo-travado'];
+const analisar = (c, o = {}) => analisarCru(c, { soLeitura: SO_LEITURA, ...o });
+const ehRepoTravado = (caminho) => ehSoLeitura(caminho, SO_LEITURA);
 
 const UB = '/home/dono/repos/repo-travado';
 const OUTRO = '/home/dono/repos/crm';
@@ -56,16 +61,17 @@ test('ehRepoTravado reconhece o caminho em POSIX e Windows', () => {
   assert.ok(!ehRepoTravado('/home/g/repos/crm'));
 });
 
-const hook = (input) => spawnSync(process.execPath, [HOOK], { input, encoding: 'utf8' });
+const ARG = ['--so-leitura', SO_LEITURA.join(',')];
+const hook = (input, args = ARG) => spawnSync(process.execPath, [HOOK, ...args], { input, encoding: 'utf8' });
 // null = deixou passar (exit 0, nada no stderr); string = negou (exit 2 com o motivo no stderr)
 const decisao = (entrada) => { const r = hook(JSON.stringify(entrada)); if (r.status === 0) { assert.equal(r.stderr, ''); return null; } assert.equal(r.status, 2, r.stderr); return r.stderr.trim(); };
 
 test('o hook de verdade (processo, stdin, JSON) nega com exit 2 e motivo, e falha fechado', () => {
   for (const command of ['git push', 'git -C ' + UB + ' push', 'cd ' + UB + ' && git push', 'gh pr create --draft', 'gh api -X POST repos/AcmeLabs/repo-travado/issues', 'git send-pack x', "gh api graphql -f query='mutation{x}'"]) {
     const motivo = decisao({ tool_name: 'Bash', tool_input: { command }, cwd: command.includes(UB) ? UB : OUTRO });
-    assert.match(motivo, /repo-travado|push|leitura|gh|git/i, command);
+    assert.match(motivo, /push|leitura|gh|git/i, command);
   }
-  assert.match(decisao({ tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: UB }), /repo-travado/, 'toda Bash no repo-travado');
+  assert.match(decisao({ tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: UB }), /só leitura/, 'toda Bash no repo-travado');
   assert.equal(decisao({ tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: OUTRO }), null);
   assert.equal(decisao({ tool_name: 'Read', tool_input: { file_path: '/x' }, cwd: OUTRO }), null);
   for (const ruim of ['lixo', '', '{"tool_name":"Bash","tool_input":{}}', '{"tool_name":"Bash","tool_input":{"command":5}}']) assert.equal(hook(ruim).status, 2, JSON.stringify(ruim));
@@ -92,8 +98,39 @@ test('repo-travado liberado: trabalho passa; push, gh, API do GitHub e remoto co
 });
 
 test('o hook de verdade lê --escrita do próprio comando, nunca da entrada', () => {
-  const comEscrita = (entrada) => { const r = spawnSync(process.execPath, [HOOK, '--escrita'], { input: JSON.stringify(entrada), encoding: 'utf8' }); return r.status; };
+  const comEscrita = (entrada) => { const r = spawnSync(process.execPath, [HOOK, '--escrita', ...ARG], { input: JSON.stringify(entrada), encoding: 'utf8' }); return r.status; };
   assert.equal(comEscrita({ tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd: UB_WT }), 0);
   assert.equal(comEscrita({ tool_name: 'Bash', tool_input: { command: 'git push' }, cwd: UB_WT }), 2);
-  assert.match(decisao({ tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd: UB_WT, escrita: true }), /repo-travado/, 'escrita na entrada não vale');
+  assert.match(decisao({ tool_name: 'Bash', tool_input: { command: 'npm test' }, cwd: UB_WT, escrita: true }), /só leitura/, 'escrita na entrada não vale');
+});
+
+// ---------- lista vazia (o padrão do cliente.json): nenhum repo só leitura ----------
+test('sem repos.soLeitura, um repo-travado de outra conta é um repo comum', () => {
+  const comum = (c, o = {}) => analisarCru(c, { soLeitura: [], ...o });
+  for (const c of ['git status', 'ls', 'npm test', 'gh pr view 3']) {
+    assert.equal(comum(c, { cwd: UB }).bloqueado, false, c);
+    assert.equal(comum(c, { cwd: '/home/g/repos/acme--repo-travado', remoto: 'https://github.com/acme/repo-travado.git' }).bloqueado, false, c);
+  }
+  assert.equal(comum('gh pr view 1', { cwd: OUTRO, remoto: 'git@github.com:AcmeLabs/repo-travado.git' }).bloqueado, false);
+  assert.equal(comum('cd ~/repos/repo-travado && gh pr view 3', { cwd: OUTRO }).bloqueado, false, 'citar o nome não trava');
+  // a trava de push, gh de escrita e git que grava vale em qualquer repo
+  for (const c of ['git push', 'gh pr create --draft', 'gh pr merge 3', 'git log --output=/x'])
+    assert.equal(comum(c, { cwd: UB }).bloqueado, true, c);
+  assert.ok(!ehSoLeitura('/home/g/repos/repo-travado', []));
+});
+
+test('com a lista, a trava segue o repo pelo nome dele e não pelo de outro', () => {
+  const sl = ['acme/somente'];
+  assert.equal(analisarCru('ls', { cwd: '/r/somente', soLeitura: sl }).bloqueado, true);
+  assert.equal(analisarCru('ls', { cwd: '/r/.worktrees/somente/abc', soLeitura: sl }).bloqueado, true);
+  assert.equal(analisarCru('gh pr view 1', { cwd: '/r/x', remoto: 'git@github.com:acme/somente.git', soLeitura: sl }).bloqueado, true);
+  assert.equal(analisarCru('ls', { cwd: UB, soLeitura: sl }).bloqueado, false, 'repo-travado fora da lista');
+});
+
+test('o hook só trava o repo só leitura quando o comando dele traz a lista; a entrada não muda a lista', () => {
+  assert.equal(hook(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: UB }), []).status, 0, 'sem --so-leitura');
+  assert.equal(hook(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: UB })).status, 2, 'com --so-leitura');
+  assert.equal(hook(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: UB, soLeitura: [], so_leitura: [] })).status, 2, 'lista na entrada não vale');
+  assert.equal(hook(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push' }, cwd: OUTRO }), []).status, 2, 'push segue negado sem lista');
+  assert.equal(hook(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: UB }), ['--so-leitura', '../x,a/b/c']).status, 0, 'slug inválido no argumento é ignorado');
 });

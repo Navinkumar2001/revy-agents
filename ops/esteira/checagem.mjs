@@ -90,7 +90,7 @@ export async function rodarChecagem({ cwd, preparo, checagem, tempoMs = 20 * 60_
   return { ok: true, saida: acumulado, assinatura: "" };
 }
 
-// Card do gustavo-brain: a checagem é o portão do próprio brain, no mesmo formato.
+// Card do próprio workspace: a checagem é o portão do próprio brain, no mesmo formato.
 export async function checagemDoBrain({ cwd, raiz, portao = portaoPadrao }) {
   const r = await portao({ cwd, raiz });
   if (r.ok) return { ok: true, saida: "", assinatura: "" };

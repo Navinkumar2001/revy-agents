@@ -1,4 +1,4 @@
-// Trabalhar numa PR que já existe (spec de 30 nov 2026): o Gustavo cita "PR #123" (ou o link) na conversa liberada e o
+// Trabalhar numa PR que já existe (spec de 30 nov 2026): o dono cita "PR #123" (ou o link) na conversa liberada e o
 // servidor passa a empurrar na branch dela. Só PR aberta, dele, do próprio repo (não de fork) e com head não protegida.
 // Conferida ao fixar e de novo antes de cada push.
 const PROTEGIDAS = ["main", "master", "develop", "trunk"];

@@ -6,7 +6,7 @@ import { CLAUDE_CODE, ehClaudeCode } from "../agente/modelo.mjs";
 
 const congelar = (o) => { for (const v of Object.values(o)) if (v !== null && typeof v === "object") congelar(v); return Object.freeze(o); };
 
-// Conta do Claude das rodadas quando o bloco escolhe o Claude e não diz qual (escolha do Gustavo, 16 dez 2026). Precisa existir
+// Conta do Claude das rodadas quando o bloco escolhe o Claude e não diz qual (escolha do dono, 16 dez 2026). Precisa existir
 // em config/contas-claude.json (lerContas): o Salvar recusa e o executor falha a rodada se não existir.
 export const CONTA_DA_PROSPECCAO = "pessoal1";
 

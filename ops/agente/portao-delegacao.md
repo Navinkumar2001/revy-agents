@@ -40,4 +40,4 @@ Para o filho usar uma tool, a Revy precisa ter essa tool liberada, e aí pode ch
 
 ## Decisão
 
-Pelo plano, o portão falhou: as Tasks 2 a 6 da entrega 7 esperam o Gustavo. Caminhos possíveis estão no PR e no ledger.
+Pelo plano, o portão falhou: as Tasks 2 a 6 da entrega 7 esperam o dono. Caminhos possíveis estão no PR e no ledger.

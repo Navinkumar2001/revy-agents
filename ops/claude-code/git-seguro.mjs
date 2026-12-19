@@ -1,4 +1,4 @@
-// Git que o servidor roda em pasta onde o modelo mexe (worktree da conversa, clone do repo-travado): sem o .env no
+// Git que o servidor roda em pasta onde o modelo mexe (worktree da conversa, clone do repo só leitura): sem o .env no
 // ambiente e sem nada que execute programa a partir da config (hooks, fsmonitor).
 // Ambiente por allowlist: o que o git e o helper de credencial do gh precisam (HOME acha ~/.gitconfig e ~/.config/gh).
 // GH_CONFIG_DIR: o app de desktop guarda o login do gh na pasta de dados dele (é caminho, não segredo).

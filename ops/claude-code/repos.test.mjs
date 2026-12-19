@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ehBaseDeRotina, acharRepo, atualizarRepoTravado, garantirClone, pastaDoRepo, PUSHURL_INVALIDA, prepararBase, removerBase, REF_VALIDA } from './repos.mjs';
+import { ehBaseDeRotina, acharRepo as acharRepoCru, atualizarSoLeitura, garantirClone as garantirCloneCru, pastaDoRepo as pastaDoRepoCru, permitidoNaConversa, PUSHURL_INVALIDA, prepararBase as prepararBaseCru, removerBase, REF_VALIDA } from './repos.mjs';
+
+// Fixture do cliente do dono (config/cliente.json, repos): a conta dele e o repo-travado só leitura.
+const UB = 'AcmeLabs/repo-travado';
+const VPS = { donos: ['gacherubini'], soLeitura: [UB] };
+const acharRepo = (t, o = {}) => acharRepoCru(t, { ...VPS, ...o });
+const garantirClone = (o) => garantirCloneCru({ ...VPS, ...o });
+const pastaDoRepo = (s, o = {}) => pastaDoRepoCru(s, { soLeitura: VPS.soLeitura, ...o });
+const prepararBase = (o) => prepararBaseCru({ slug: UB, ...o });
+const atualizarRepoTravado = (o) => atualizarSoLeitura({ slug: UB, ...o });
 import { TRAVAS_GIT } from './git-seguro.mjs';
 import { join, resolve } from 'node:path';
 
@@ -221,7 +230,7 @@ test('repo-travado busca pelo atualizarRepoTravado (config conferida)', async ()
   assert.ok(chamadas.some((a) => a.includes('--prune')));
   assert.ok(chamadas.at(-1).includes('worktree'));
   const ruim = async (cmd, args) => (args.includes('--list') ? { status: 0, stdout: [...CONFIG_UB, 'core.sshcommand=x'].join('\n'), stderr: '' } : { status: 0, stdout: '', stderr: '' });
-  await assert.rejects(prepararBase({ pasta, base: 'main', destino: '/r/.worktrees/rotinas/u2', repoTravado: true, executar: ruim }), /repo-travado/);
+  await assert.rejects(prepararBase({ pasta, base: 'main', destino: '/r/.worktrees/rotinas/u2', repoTravado: true, executar: ruim }), /só leitura/);
 });
 
 test('base inválida lança antes de chamar o git', async () => {
@@ -279,4 +288,52 @@ test('o clone roda sem o GITHUB_TOKEN do .env: o gh usa o login guardado, que al
   } finally {
     for (const [k, v] of Object.entries(antes)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
+});
+
+// ---------- repos do cliente: listas vazias (o padrão) e a do dono ----------
+test('sem repos.soLeitura, um repo-travado de outra conta é um repo comum (pasta com dono, sem pushurl inválido)', async () => {
+  assert.deepEqual(acharRepoCru('no repo acme/repo-travado', {}), { nome: 'acme--repo-travado', repo: 'acme/repo-travado' });
+  assert.equal(pastaDoRepoCru('acme/repo-travado', {}), 'acme--repo-travado');
+  assert.equal(pastaDoRepoCru('AcmeLabs/repo-travado', {}), 'AcmeLabs--repo-travado', 'sem a lista, nem o do dono tem pasta especial');
+  const f = falso();
+  await garantirCloneCru({ nome: 'repo-travado', repo: 'acme/repo-travado', reposDir: '/r', ...f });
+  assert.ok(!f.chamadas.some((c) => c.includes('remote.origin.pushurl')), 'nada de pushurl inválido');
+});
+
+test('com repos.soLeitura, só o repo da lista tem a pasta e a trava; outro dono com o mesmo nome ganha pasta própria', async () => {
+  assert.equal(pastaDoRepo('gacherubini/repo-travado', { donos: ['gacherubini'] }), 'gacherubini--repo-travado');
+  assert.deepEqual(acharRepo('no gacherubini/repo-travado'), { nome: 'gacherubini--repo-travado', repo: 'gacherubini/repo-travado' });
+  assert.deepEqual(acharRepoCru('lê acme/somente agora', { soLeitura: ['acme/somente'] }), { nome: 'somente', repo: 'acme/somente' });
+  const f = falso(['/r/somente']);
+  await garantirCloneCru({ nome: 'somente', repo: 'acme/somente', reposDir: '/r', soLeitura: ['acme/somente'], ...f });
+  assert.deepEqual(f.chamadas, [['git', '-C', '/r/somente', 'config', 'remote.origin.pushurl', PUSHURL_INVALIDA]]);
+});
+
+test('sem repos.donos, a conversa comum aceita qualquer dono/nome válido; caminho torto não', async () => {
+  assert.equal(permitidoNaConversa('acme/app', {}), true);
+  for (const ruim of ['../x', 'a/b/c', 'acme/..', '-x/y', 'acme/-x', '', null]) assert.equal(permitidoNaConversa(ruim, {}), false, String(ruim));
+  const f = falso();
+  assert.equal(await garantirCloneCru({ nome: 'acme--app', repo: 'acme/app', reposDir: '/r', ...f }), '/r/acme--app');
+  assert.deepEqual(f.chamadas[0], ['gh', 'repo', 'clone', 'acme/app', '/r/acme--app']);
+  for (const ruim of ['../x', 'a/b/c']) await assert.rejects(garantirCloneCru({ nome: 'x', repo: ruim, reposDir: '/r', ...falso() }), /não permitido/, ruim);
+  // o chat acha o repo por endereço do GitHub ou depois de "repo"; caminho de arquivo não vira repo
+  assert.deepEqual(acharRepoCru('no repo acme/app, corrige o login', {}), { nome: 'acme--app', repo: 'acme/app' });
+  assert.deepEqual(acharRepoCru('olha https://github.com/acme/app/pull/3', {}), { nome: 'acme--app', repo: 'acme/app' });
+  for (const t of ['no repo ../x', 'no repo a/b/c', 'edita site/servidor.mjs', 'e/ou isso', 'acme/app'])
+    assert.equal(acharRepoCru(t, {}), null, t);
+});
+
+test('com repos.donos do dono, acme/app é recusado na conversa comum, como antes', async () => {
+  assert.equal(permitidoNaConversa('acme/app', VPS), false);
+  assert.equal(permitidoNaConversa('gacherubini/x', VPS), true);
+  assert.equal(permitidoNaConversa(UB, VPS), true);
+  await assert.rejects(garantirClone({ nome: 'acme--app', repo: 'acme/app', reposDir: '/r', ...falso() }), /não permitido/);
+  assert.equal(acharRepo('no repo acme/app'), null);
+});
+
+test('o fetch do repo só leitura confere o remoto contra o slug da lista', async () => {
+  const comUrl = (url) => async (cmd, args) => (args.includes('--list') ? { status: 0, stdout: [...CONFIG_UB.filter((l) => !l.startsWith('remote.origin.url=')), `remote.origin.url=${url}`].join('\n'), stderr: '' } : { status: 0, stdout: '', stderr: '' });
+  assert.deepEqual(await atualizarSoLeitura({ pasta: '/r/somente', slug: 'acme/somente', executar: comUrl('https://github.com/acme/somente.git') }), { ok: true });
+  assert.equal((await atualizarSoLeitura({ pasta: '/r/somente', slug: 'acme/somente', executar: comUrl('https://github.com/AcmeLabs/repo-travado.git') })).ok, false);
+  assert.equal((await atualizarSoLeitura({ pasta: '/r/somente', slug: null, executar: comUrl('https://github.com/acme/somente.git') })).ok, false);
 });

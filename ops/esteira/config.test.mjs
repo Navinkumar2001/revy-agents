@@ -217,7 +217,9 @@ test("esforcoDaEtapa: o ticket mecânico do Dev desce para médio, nunca sobe; n
 });
 
 test("qaBarrado: repo da lista (sem diferenciar maiúscula) dá o motivo com o nome dele; fora da lista, null", () => {
-  const regras = lerCliente(mkdtempSync(join(tmpdir(), "qa-barrado-"))).esteira;
+  // Fixture do cliente do dono: o padrão do cliente.json é vazio.
+  const regras = { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"], qaBarrado: ["AcmeLabs/repo-travado"] };
+  assert.equal(qaBarrado("AcmeLabs/repo-travado", lerCliente(mkdtempSync(join(tmpdir(), "qa-barrado-"))).esteira), null, "sem cliente.json, nada barrado");
   assert.equal(qaBarrado("AcmeLabs/repo-travado", regras), "O QA do repo-travado precisa do ambiente de teste na VPS (ponto 6 do spec de 8 dez), que ainda não existe. Quando existir, tire o repo de esteira.qaBarrado em config/cliente.json e clique em Retomar.");
   assert.equal(qaBarrado("AcmeLabs/repo-travado", regras), qaBarrado("AcmeLabs/repo-travado", regras));
   assert.equal(qaBarrado("gacherubini/x", regras), null);

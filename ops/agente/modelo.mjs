@@ -13,7 +13,7 @@ const claude = ['low', 'medium', 'high', 'xhigh', 'max'];
 // (JANELA_DE_COMPACTACAO) para ele compactar no mesmo ponto dos outros. O raciocínio dele não
 // desliga e "max" é o nível mais alto; só esse fica oferecido no OpenClaw até alguém medir os intermediários.
 export const EMBER_ID = 'muse-ember-1.1-free';
-// Toda rodada de agente compacta perto de 400 mil tokens, qualquer motor (pedido do Gustavo, 16 dez 2026). No Claude Code vai por
+// Toda rodada de agente compacta perto de 400 mil tokens, qualquer motor (pedido do dono, 16 dez 2026). No Claude Code vai por
 // CLAUDE_CODE_AUTO_COMPACT_WINDOW (ambiente.mjs, execucao.mjs) e pelo autoCompactWindow do --settings; no OpenClaw, pelo `contexto`
 // de MODELOS, que nenhum passa disto. O medidor da conversa mostra este ponto, não a janela do modelo.
 export const JANELA_DE_COMPACTACAO = 400000;

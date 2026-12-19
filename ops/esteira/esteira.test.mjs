@@ -23,7 +23,9 @@ const SPEC = "# Spec\n\nExporta o relatório.\n\n## Critérios de aceite\n\n1. E
 const PEDIDO = { pessoa: "gustavo", agente: "dev", repo: "acme/app", pedido: "Botão de exportar\nNa tela de relatórios." };
 // O que o gh do servidor diz de acme/app: pode empurrar, não arquivado.
 const ALCANCA = { ok: true, permissao: "WRITE", arquivado: false, privado: false, dono: "acme", slug: "acme/app" };
-// O repo dos cards de cardEm, privado e de um dono de donosMain (o padrão do cliente.json): só ele leva o link do painel na PR.
+// Fixture do cliente do dono (o padrão do cliente.json é vazio): todo montar grava esta esteira, e `cliente.esteira` a troca.
+const ESTEIRA_DO_DONO = { donosMain: ["gacherubini"], orgsBarradas: ["AcmeLabs"], qaBarrado: ["AcmeLabs/repo-travado"] };
+// O repo dos cards de cardEm, privado e de um dono de donosMain (a fixture acima): só ele leva o link do painel na PR.
 const DO_DONO = { ok: true, permissao: "ADMIN", arquivado: false, privado: true, dono: "gacherubini", slug: "gacherubini/x" };
 const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true });
 const nunca = () => new Promise(() => {});
@@ -64,7 +66,7 @@ function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = { qa: false,
   const raiz = pasta(t, "est-raiz-"), home = pasta(t, "est-home-");
   mkdirSync(join(raiz, "config"), { recursive: true });
   writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { dev: { nome: "Dev", personagem: "trabalho", faz: "programa", instrucoes: "x", modelo: "claude", contas: [], esteira: { etapas, ...esteira } } } }));
-  if (contas || cliente) writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ ...(contas && { modulos: { contasClaude: true } }), ...cliente }));
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ esteira: ESTEIRA_DO_DONO, ...(contas && { modulos: { contasClaude: true } }), ...cliente }));
   if (contas) writeFileSync(join(raiz, "config", "contas-claude.json"), JSON.stringify(contas));
   for (const s of skills) skill(join(home, ".claude", "skills"), s);
   const chamadas = [], regs = [], syncs = [], passos = [], timers = [], alcances = [];

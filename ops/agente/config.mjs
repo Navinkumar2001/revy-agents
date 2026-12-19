@@ -549,7 +549,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // mesmas que o Claude Code do painel carrega. Só aparecem para quem as tem no allowlist do perfil (o dono).
     skills: { workshop: { autonomous: { mode: "off" } }, load: { extraDirs: ["${BRAIN_MOTOR}/vendor/superpowers/skills"] } },
 
-    // Dreaming desligado: no gustavo-brain rodou duas semanas com modelo barato e
+    // Dreaming desligado: no workspace do dono rodou duas semanas com modelo barato e
     // quase não produziu fato aproveitável.
     //
     // groq não vem no OpenClaw: é plugin oficial instalado à parte, na mesma versão do gateway

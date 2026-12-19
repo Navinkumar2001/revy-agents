@@ -24,7 +24,7 @@ const JANELA_MAX_MS = 60 * 60 * 1000;
 const NADA = "NADA A ENVIAR";
 // Vai na frente de todo pedido agendado. Sem isto o modelo responde "já apontou, sem lembrete"
 // em vez da sentinela, e a pessoa receberia mensagem todo dia (medido em 10 out 2026).
-// Mas lembrete e mensagem fixa não são conferência: em 11 nov 2026 "mandar mensagem ao Gustavo pedindo o
+// Mas lembrete e mensagem fixa não são conferência: em 11 nov 2026 "mandar mensagem ao dono pedindo o
 // relatório X de exemplo" virou NADA A ENVIAR porque o modelo achou o "X de exemplo" um marcador. A rotina já
 // foi aprovada pelo dono: pedido de mandar, lembrar ou perguntar algo é a mensagem, sempre.
 export const PREAMBULO = `[Execução agendada, aprovada pelo dono, sem ninguém do outro lado. Se existir skill para este pedido no SKILLS.md, abra e siga. Se o pedido é mandar, lembrar ou perguntar algo a alguém, a sua resposta é essa mensagem, escrita para quem vai ler, mesmo que o texto pareça um exemplo ou teste; nunca ${NADA}. Só quando o pedido é conferir algo e não há nada a avisar, responda exatamente ${NADA}. Não faça perguntas nem ofertas.]\n`;
@@ -53,7 +53,7 @@ export function ultimasExecucoes(raiz) {
   return Object.fromEntries(Object.entries(ultimas).map(([id, x]) => [id,
     `${hora(x.quando)}, ${x.entregue ? "mensagem entregue" : x.erro ? `falhou (${x.erro})` : x.motivo === "nada a enviar" ? "rodou, mas não mandou nada (achou que não havia o que avisar)" : `nada entregue (${x.motivo ?? "sem motivo"})`}`]));
 }
-// Destinos do `enviaPara`: "rotinas" e "alertas" (tópicos do grupo no Telegram), "dono" (o privado do Gustavo) ou o slug
+// Destinos do `enviaPara`: "rotinas" e "alertas" (tópicos do grupo no Telegram), "dono" (o chat privado do dono) ou o slug
 // da pessoa dona, que vira "dono". Número de telefone e JID de grupo (`...@g.us`) não são destino: o canal é o Telegram.
 const ERRO_TELEFONE = 'destino de número de telefone ou de grupo não vale: use "rotinas", "alertas", "dono" ou o slug de uma pessoa';
 export const eDestinoDeTelefone = (destino) => /@g\.us$/i.test(String(destino ?? "").trim()) || /^[+(]?\d[\d\s().-]{6,}$/.test(String(destino ?? "").trim());

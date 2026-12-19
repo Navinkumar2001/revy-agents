@@ -130,11 +130,11 @@ export function esquemaDoProporCron(raiz) {
     ...(evento && {
       gatilho: {
         type: "object",
-        description: 'para rotina por evento, no lugar do horário: { tipo: "github", alvo: "prs", consulta: "repo:AcmeLabs/repo-travado is:open review-requested:@me", semRascunho: true, semBot: true } para PRs pedindo seu review; também aceita alvo "issues" ou tipo "composio" com toolkit, tool, args, lista, campoId, resumo e conta',
+        description: 'para rotina por evento, no lugar do horário: { tipo: "github", alvo: "prs", consulta: "repo:acme/app is:open review-requested:@me", semRascunho: true, semBot: true } para PRs pedindo seu review; também aceita alvo "issues" ou tipo "composio" com toolkit, tool, args, lista, campoId, resumo e conta',
       },
       executor: {
         type: "object",
-        description: 'quem executa a rotina por evento: { tipo: "claude-code", conta: "trabalho", repo: "AcmeLabs/repo-travado" } (só o dono) ou { tipo: "agente" } (padrão)',
+        description: 'quem executa a rotina por evento: { tipo: "claude-code", conta: "trabalho", repo: "acme/app" } (só o dono) ou { tipo: "agente" } (padrão)',
       },
       entrega: {
         type: "string",

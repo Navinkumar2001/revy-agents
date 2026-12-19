@@ -1,5 +1,5 @@
 // Login de uma conta do Claude pelo painel, sem terminal: `claude auth login --claudeai` com a pasta da conta e o
-// stdin em pipe. O CLI imprime o link e "Paste code here if prompted >"; o código que o Gustavo cola no painel vai
+// stdin em pipe. O CLI imprime o link e "Paste code here if prompted >"; o código que o dono cola no painel vai
 // para o stdin (visto na 2.1.332 em 7 dez 2026). Um processo por conta, 10 min no máximo. O código não vai para log.
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';

@@ -57,7 +57,7 @@ function caminhoDentro(raiz, rel) {
 
 const paraPosix = (caminho) => caminho.split(sep).join("/");
 
-// Symlink em Skills/ é skill externa do Claude Code (gustavo-kit), não skill do agente.
+// Symlink em Skills/ é skill externa do Claude Code (kit de skills do dono), não skill do agente.
 function skillsDaPasta(raiz) {
   const pasta = join(raiz, "Skills");
   return existsSync(pasta) ? readdirSync(pasta).filter((n) => !lstatSync(join(pasta, n)).isSymbolicLink() && existsSync(join(pasta, n, "SKILL.md"))).sort() : [];

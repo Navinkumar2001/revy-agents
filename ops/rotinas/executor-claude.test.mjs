@@ -28,12 +28,12 @@ async function ate(cond, ms = 3000) {
 
 // Workspace temporário com o módulo ligado, um dono, as rotinas dadas; repos em outra pasta. O `executar` falso faz o papel
 // do git e do gh (clone, worktree, token); o `rodarRotina` falso, o do claude da rotina.
-function montar(t, { crons = [cron()], modulo = true, rodar, esteira = null, porEntrega, intervaloPedidosMs = 5, contas = null } = {}) {
+function montar(t, { crons = [cron()], modulo = true, rodar, esteira = null, porEntrega, intervaloPedidosMs = 5, contas = null, repos = null } = {}) {
   const raiz = mkdtempSync(join(tmpdir(), "exec-rot-"));
   const reposDir = mkdtempSync(join(tmpdir(), "exec-repos-"));
   t.after(() => { for (const p of [raiz, reposDir]) rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); });
   mkdirSync(join(raiz, "config"), { recursive: true });
-  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { rotinasEvento: modulo, ...(contas && { contasClaude: true }) } }));
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { rotinasEvento: modulo, ...(contas && { contasClaude: true }) }, ...(repos && { repos }) }));
   if (contas) writeFileSync(join(raiz, "config", "contas-claude.json"), JSON.stringify(contas));
   writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ dono1: { dono: true }, colab: {} }));
   writeFileSync(arquivoCrons(raiz), JSON.stringify(crons));
@@ -551,4 +551,20 @@ test("porEntrega: o token já mascara o aviso do preparar; pular com aviso loga 
   await o.ex.tique();
   assert.equal(o.chamadas.length, 0);
   assert.equal((await estadoDo(o)).estado, "falhou");
+});
+
+test("repo só leitura (repos.soLeitura): clone sem push e busca pelo caminho conferido; fora da lista, fetch comum", async (t) => {
+  for (const [repos, soLeitura] of [[{ soLeitura: ["acme/app"] }, true], [null, false]]) {
+    const m = montar(t, { repos });
+    await naFila(m);
+    await m.ex.tique();
+    const pushurl = m.comandos.some((c) => c[0] === "git" && c.includes("remote.origin.pushurl"));
+    const conferida = m.comandos.some((c) => c[0] === "git" && c.includes("--local") && c.includes("--list"));
+    const fetchComum = m.comandos.some((c) => c[0] === "git" && c.includes("fetch") && c.includes("main"));
+    assert.equal(pushurl, soLeitura, `pushurl ${JSON.stringify(repos)}`);
+    assert.equal(conferida, soLeitura, `config conferida ${JSON.stringify(repos)}`);
+    assert.equal(fetchComum, !soLeitura, `fetch comum ${JSON.stringify(repos)}`);
+    const pasta = m.comandos.find((c) => c[0] === "gh" && c[1] === "repo" && c[2] === "clone")?.[4] ?? "";
+    assert.match(pasta.replace(/\\/g, "/"), soLeitura ? /\/app$/ : /\/acme--app$/);
+  }
 });

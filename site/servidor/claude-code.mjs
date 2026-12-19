@@ -14,7 +14,8 @@ import { estadoDoClaude, executarSimples, BINARIO } from '../../ops/claude-code/
 import { lerContas, pastaDaConta, prepararPasta, prepararPastaDoOpencode } from '../../ops/claude-code/contas.mjs';
 import { PASTA_SUPERPOWERS } from '../../ops/claude-code/superpowers.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
-import { acharRepo, atualizarRepoTravado, ehBaseDeRotina, garantirClone, listarLocais, pastaDeRepos, pastaDoRepo, REPO_TRAVADO } from '../../ops/claude-code/repos.mjs';
+import { acharRepo, atualizarSoLeitura, ehBaseDeRotina, garantirClone, listarLocais, pastaDeRepos, pastaDoRepo } from '../../ops/claude-code/repos.mjs';
+import { listaSoLeitura, nomeDaPasta, remotoSoLeitura, slugSoLeitura } from '../../ops/claude-code/so-leitura.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao } from '../../ops/claude-code/permissoes.mjs';
@@ -70,14 +71,14 @@ const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 // empurraria na branch padrão sem PR nem confirmação.
 export const DO_CARD = 'Essa conversa é de um card da esteira; fale pelo card.';
 const CHAVE_RECUSADA = 'O OpenCode recusou a chave (OPENCODE_API_KEY). Confira a assinatura do OpenCode Go e a chave no .env da VPS.';
-// `livre`: conversa da Revy (repo-travado incluso), sem sandbox, com shell livre na VPS (permissoes.mjs, ambiente.mjs).
+// `livre`: conversa da Revy (repo só leitura incluso), sem sandbox, com shell livre na VPS (permissoes.mjs, ambiente.mjs).
 // `brain`: a conversa é do próprio brain (sem repo citado). A nota vai na primeira mensagem e de novo quando o modo muda
 // (conversa antiga que rodava só leitura ganha a nota uma vez).
 const DEPOIS_DO_COMMIT = (brain) => brain
   ? " No brain, o painel roda lint, skills:teste e npm test e só junta na main se passarem; depois de juntar, o deploy automático sobe em até 1 min. Não diga que está pronto ou no ar: o painel acrescenta à resposta se juntou ou por que não juntou."
   : " O servidor envia para a main do repo (ou abre um PR rascunho se não der). Não diga que está pronto ou no ar: o painel acrescenta à resposta o que aconteceu.";
 // --resume de uma sessão que o Claude Code não acha (histórico apagado, pasta de conta sem o link `projects`): a mensagem
-// roda de novo como conversa nova, com a nota da primeira mensagem, e o Gustavo é avisado.
+// roda de novo como conversa nova, com a nota da primeira mensagem, e o dono é avisado.
 const SEM_CONVERSA = /No conversation found with session ID/i;
 const NOTA_RECOMECO = '[Painel: a sessão anterior desta conversa não abriu no Claude Code; esta é uma conversa nova, sem o histórico dela. Se precisar de algo de antes, pergunte.]';
 const NOTA_PARADO ='[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]';
@@ -150,7 +151,7 @@ function conferirCabecaDaRotina(d, raiz, proibidas) {
 // Só o que é seguro levar de um erro do rodar: a mensagem passa pela máscara e a pilha nasce aqui (a antiga leva a mensagem crua).
 const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto'];
 
-export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarRepoTravado, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null }) {
+export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null }) {
   const bin = binario ?? BINARIO(env);
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
   const ocupados = new Map();
@@ -253,25 +254,30 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const salvo = ciclo.estadoDe(id);
       let repo = null;
       // Estado só com a liberação (Liberar antes da primeira mensagem) ainda não tem repo: segue para achar (revisão final, I1).
-      if (salvo && salvo.nome !== undefined) repo = salvo.nome === null ? null : { nome: salvo.nome, repoTravado: salvo.repoTravado };
+      // Repos do cliente (config/cliente.json): os só leitura e as contas que a conversa comum aceita.
+      const { soLeitura: listaSL = [], donos = [] } = lerCliente(raiz).repos ?? {};
+      const soLeitura = listaSoLeitura(listaSL);
+      const porPasta = (nome) => soLeitura.find((s) => nomeDaPasta(s).toLowerCase() === String(nome).toLowerCase()) ?? null;
+      if (salvo && salvo.nome !== undefined) repo = salvo.nome === null ? null : { nome: salvo.nome, repoTravado: salvo.repoTravado, slug: salvo.slug ?? null };
       else {
-        const achado = acharRepo(doDono, { local: listarLocais(reposDir), apelidos: apelidos() });
+        const achado = acharRepo(doDono, { local: listarLocais(reposDir), apelidos: apelidos(), soLeitura, donos });
         if (achado) {
-          try { await clonar({ nome: achado.nome, repo: achado.repo, reposDir, executar }); }
+          try { await clonar({ nome: achado.nome, repo: achado.repo, reposDir, executar, donos, soLeitura }); }
           catch (e) { throw erro(400, `Não consegui preparar o repo ${achado.nome}: ${e.message}`); }
-          // O repo-travado também é reconhecido pelo remoto: um clone com outro nome ganha a mesma trava de push.
-          let repoTravado = achado.nome === 'repo-travado';
-          if (!repoTravado && /AcmeLabs[/:]repo-travado/i.test(remotoDe(join(reposDir, achado.nome)))) {
-            repoTravado = true;
-            try { await clonar({ nome: achado.nome, repo: achado.repo, reposDir, executar, repoTravado: true }); } catch (e) { throw erro(400, `Não consegui travar o repo ${achado.nome}: ${e.message}`); }
+          // Repo só leitura também é reconhecido pelo remoto: um clone com outro nome ganha a mesma trava de push.
+          let ub = slugSoLeitura(achado.repo, soLeitura) ?? porPasta(achado.nome);
+          if (!ub) {
+            ub = remotoSoLeitura(remotoDe(join(reposDir, achado.nome)), soLeitura);
+            if (ub) { try { await clonar({ nome: achado.nome, repo: achado.repo, reposDir, executar, repoTravado: true, donos, soLeitura }); } catch (e) { throw erro(400, `Não consegui travar o repo ${achado.nome}: ${e.message}`); } }
           }
-          repo = { nome: achado.nome, repoTravado, slug: achado.repo ?? null };
+          repo = { nome: achado.nome, repoTravado: Boolean(ub), slug: ub ?? achado.repo ?? null };
         }
       }
-      // O repo-travado é puxado pelo servidor a cada mensagem (só fast-forward); o Claude só lê. Falhar não impede a conversa.
+      // O repo só leitura é buscado pelo servidor a cada mensagem (só fetch); o Claude só lê. Falhar não impede a conversa.
+      const slugUB = repo?.repoTravado ? (slugSoLeitura(repo.slug, soLeitura) ?? porPasta(repo.nome)) : null;
       let semPull = null;
       if (repo?.repoTravado) {
-        const a = await atualizar({ pasta: join(reposDir, repo.nome), executar });
+        const a = slugUB ? await atualizar({ pasta: join(reposDir, repo.nome), slug: slugUB, executar }) : { ok: false, motivo: 'o repo saiu de repos.soLeitura' };
         if (!a.ok) semPull = a.motivo || 'motivo desconhecido';
       }
       // PR existente (revisão final, I4): só a primeira mensagem liberada escolhe a PR, num repo com slug conhecido; a PR
@@ -279,7 +285,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // aviso e a mensagem roda na branch da conversa. Outra PR depois de fixada é ignorada com aviso.
       let pr = null, avisoPR = null;
       const est = ciclo.estadoDe(id);
-      const slug = repo ? (repo.repoTravado ? REPO_TRAVADO : (repo.slug ?? est?.slug ?? null)) : null;
+      const slug = repo ? (repo.repoTravado ? slugUB : (repo.slug ?? est?.slug ?? null)) : null;
       // Acesso completo sempre (19 dez 2026): a primeira mensagem (ou a primeira de uma conversa que era só leitura) escolhe a PR.
       const primeiraLiberada = est?.modoVisto !== 'escrita';
       let citada = slug && (primeiraLiberada || est?.pr) ? acharPR(doDono, slug) : null;
@@ -300,7 +306,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       }
       passo({ tipo: 'inicio' });
       // Toda conversa escreve (acesso completo, decisão do dono de 19 dez 2026). A Revy tem shell livre, sem sandbox
-      // (pedido de 01 dez 2026; repo-travado também). Agente que não é a Revy escreve, mas nunca em modo livre (ambiente
+      // (pedido de 01 dez 2026; repo só leitura também). Agente que não é a Revy escreve, mas nunca em modo livre (ambiente
       // inteiro do painel, com as chaves da Composio).
       const ehAgente = Boolean(agente && agente !== REVY);
       // App de desktop sem Acesso completo (`terminal: false`): Claude Code sem Bash e nunca livre (claudeNoChat).
@@ -309,7 +315,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // Agente de Prospecção: perfil sem terminal (settings e tools próprias); o MCP dele só com o módulo ligado e o banco à mão.
       const ehProspeccao = ehAgente && tipoDoAgente(lerAgentes(raiz)[agente]) === 'prospeccao';
       const pastaProspeccao = ehProspeccao ? pastaDoAgente(raiz, pessoa, agente) : null;
-      // Navegador escolhido na conversa. Fora do ar, a mensagem roda sem ele: o Claude é avisado e o Gustavo também.
+      // Navegador escolhido na conversa. Fora do ar, a mensagem roda sem ele: o Claude é avisado e o dono também.
       let mcpConfig = null, semNavegador = null;
       const escolhido = ciclo.navegador(id);
       // As conexões (Composio, logins diretos, navegador) são as que a regra única dá a esta entrada, a Revy inclusive.
@@ -354,7 +360,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       if (rotina) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpRotina({ raiz, pessoa, agente }) } };
       // Os servidores fixos (navegador, prospecção) entram depois e ganham em nome repetido.
       if (Object.keys(m.servidores).length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
-      const sessao = { repoTravado: p.ub, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, aprende, rotina, conexoes: Object.keys(m.servidores), aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude') } : null, node: process.execPath, script: HOOK, reposDir };
+      const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, aprende, rotina, conexoes: Object.keys(m.servidores), aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude') } : null, node: process.execPath, script: HOOK, reposDir };
       const settings = ehProspeccao
         ? configuracaoDoAgenteProspeccao({ ...sessao, pastaDoAgente: pastaProspeccao, raiz, mcp: execProsp !== null })
         : configuracaoDaSessao({ ...sessao, escrita: true });
@@ -409,7 +415,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         throw erro(502, `O Claude Code terminou com erro: ${r.erro}`);
       }
       guardarUso(r.janelas);
-      // A última linha "Commit: ..." é o resumo para a mensagem do commit; não vai ao Gustavo.
+      // A última linha "Commit: ..." é o resumo para a mensagem do commit; não vai ao dono.
       const { resposta, resumo } = resumoDoTurno(r.textos?.length ? r.textos : [r.texto]);
       const f = await ciclo.fechar({ conversa: id, resumo });
       let mensagem = resposta || '(sem texto)';
@@ -420,7 +426,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
 
 _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._`;
       if (avisoPR) mensagem += `\n\n_${avisoPR}_`;
-      if (semPull) mensagem += `\n\n_Não consegui atualizar o repo-travado (${semPull}): li o que já estava no disco._`;
+      if (semPull) mensagem += `\n\n_Não consegui atualizar o repo só leitura (${semPull}): li o que já estava no disco._`;
       if (f.foraDoCommit?.length) mensagem += `\n\n_Imagens novas ficaram fora do commit (navegador ligado): ${f.foraDoCommit.slice(0, 5).join(', ')}${f.foraDoCommit.length > 5 ? ` e mais ${f.foraDoCommit.length - 5}` : ''}. Estão na worktree ${p.cwd}; peça para commitar se forem de propósito._`;
       if (f.mudou) {
         if (f.juntou && f.deploy) mensagem += `\n\n_Juntado em \`${f.em}\`: lint e testes passaram. Sobe na VPS em até 1 min._`;
@@ -461,10 +467,12 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     // O card do brain segue o fluxo de brain do ciclo (repo null), sem clonar o brain em reposDir; o slug vai à parte, para
     // o push do card conferir o remoto do brain contra ele. Os outros: pasta por dono (pastaDoRepo) e clone conferido.
     let repo = null;
+    const cliente = lerCliente(raiz);
+    const soLeitura = listaSoLeitura(cliente.repos?.soLeitura);
     if (!ehOBrain(card.repo)) {
-      const nome = pastaDoRepo(card.repo, { donos: lerCliente(raiz).esteira.donosMain });
-      const repoTravado = String(card.repo).toLowerCase() === REPO_TRAVADO.toLowerCase();
-      await clonar({ nome, repo: card.repo, reposDir, executar, repoTravado, card: true });
+      const nome = pastaDoRepo(card.repo, { donos: cliente.esteira.donosMain, soLeitura });
+      const repoTravado = Boolean(slugSoLeitura(card.repo, soLeitura));
+      await clonar({ nome, repo: card.repo, reposDir, executar, repoTravado, card: true, soLeitura });
       repo = { nome, repoTravado, slug: card.repo };
     }
     const p = await ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero, ...(repo === null && { slug: card.repo }) });
@@ -488,7 +496,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const sistema = agente && agente !== REVY ? instrucoesDoAgente(raiz, card.pessoa, agente) : null;
     // O QA não recebe conta nenhuma (só o navegador do teste): as conexões entram nas outras etapas.
     if (etapa !== 'qa' && Object.keys(m.servidores).length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
-    const settings = configuracaoDaSessao({ repoTravado: p.ub, escrita: true, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao: false, conexoes: etapa !== 'qa' ? Object.keys(m.servidores) : [], aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(card.pessoa, agente || REVY), '--sessao', id] }, node: process.execPath, script: HOOK, reposDir });
+    const settings = configuracaoDaSessao({ repoTravado: p.ub, soLeitura, escrita: true, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao: false, conexoes: etapa !== 'qa' ? Object.keys(m.servidores) : [], aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(card.pessoa, agente || REVY), '--sessao', id] }, node: process.execPath, script: HOOK, reposDir });
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });

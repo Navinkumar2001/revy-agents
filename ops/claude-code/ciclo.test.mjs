@@ -8,6 +8,8 @@ import { criarCiclo, argumentosDoPushNaPadrao, portaoPadrao } from './ciclo.mjs'
 import { executar } from './proc.mjs';
 
 const IDENTIDADES = JSON.stringify({ padrao: { nome: 'gacherubini', email: 'dono@exemplo.invalid' }, repos: { 'AcmeLabs/repo-travado': { nome: 'gacherubini', email: 'g.lacerda@edu.faculdade.br' } } });
+// Fixture do cliente do dono (config/cliente.json): a conta dele e o repo-travado só leitura.
+const CLIENTE = JSON.stringify({ repos: { donos: ['gacherubini'], soLeitura: ['AcmeLabs/repo-travado'] } });
 const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 const ID = '7d4c1f0e';
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).trim();
@@ -20,7 +22,7 @@ function tudo(t) {
   const tmp = mkdtempSync(join(tmpdir(), 'ciclo-'));
   t.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   const raiz = join(tmp, 'brain'), reposDir = join(tmp, 'repos');
-  repo(raiz, 'feat/vps'); mkdirSync(join(raiz, 'node_modules')); mkdirSync(join(raiz, 'estado')); writeFileSync(join(raiz, '.gitignore'), 'node_modules/\nestado/\n.claude/worktrees/\n'); mkdirSync(join(raiz, 'config'), { recursive: true }); writeFileSync(join(raiz, 'config', 'identidade-git.json'), IDENTIDADES); git(raiz, 'add', '-A'); git(raiz, 'commit', '-q', '-m', 'ignore');
+  repo(raiz, 'feat/vps'); mkdirSync(join(raiz, 'node_modules')); mkdirSync(join(raiz, 'estado')); writeFileSync(join(raiz, '.gitignore'), 'node_modules/\nestado/\n.claude/worktrees/\n'); mkdirSync(join(raiz, 'config'), { recursive: true }); writeFileSync(join(raiz, 'config', 'identidade-git.json'), IDENTIDADES); writeFileSync(join(raiz, 'config', 'cliente.json'), CLIENTE); git(raiz, 'add', '-A'); git(raiz, 'commit', '-q', '-m', 'ignore');
   mkdirSync(reposDir);
   return { tmp, raiz, reposDir };
 }

@@ -1,5 +1,5 @@
 // Orquestrador da esteira do Desenvolvedor: cria o card, roda cada etapa (um `claude` por etapa, pelo claudeCode.rodarEtapa),
-// leva as perguntas ao Gustavo e traz as respostas, e conclui a etapa. O estado durável fica no banco (cards.mjs); aqui só
+// leva as perguntas ao dono e traz as respostas, e conclui a etapa. O estado durável fica no banco (cards.mjs); aqui só
 // ficam, em memória, os processos vivos deste painel e as perguntas que esperam resposta.
 // O `tique` é o despachante: tira da fila a etapa em segundo plano (Dev -> checagem -> PR), vigia as PRs fechadas no GitHub
 // e, nas abertas, o CI e os comentários (vigiarPRs); o `recuperar` roda na subida do painel.
@@ -135,7 +135,7 @@ function repoDaResposta(texto) {
   return daUrl.length === 1 ? daUrl[0] : null;
 }
 
-// Pastas de plugin do Claude Code (`<pasta da conta>/plugins/installed_plugins.json`), a mesma leitura do gustavo-kit:
+// Pastas de plugin do Claude Code (`<pasta da conta>/plugins/installed_plugins.json`), a mesma leitura do kit de skills do dono:
 // registro sem installPath não conta, arquivo torto vale nenhum.
 function pluginsInstalados(pastaConta) {
   try {
@@ -349,7 +349,7 @@ export function criarEsteira({
   temporizador = { definir: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, limpar: (t) => clearTimeout(t) },
 }) {
   // numero -> rodada viva { numero, etapa, comDono, parar, controle, despacho, encerrada }. Uma reserva da criação
-  // (chave Symbol) conta como etapa com o Gustavo trabalhando; a do tique (chave = número do card) segura a vaga dele
+  // (chave Symbol) conta como etapa com o dono trabalhando; a do tique (chave = número do card) segura a vaga dele
   // enquanto a checagem da base roda.
   // Avisa quando o commit de um card entrou em produção; sem o leitor do deploy não há o que olhar.
   const noAr = deploy ? criarNoAr({ banco, deploy, avisos, agora }) : null;
@@ -378,7 +378,7 @@ export function criarEsteira({
   const trocas = new Map();
   // `numero:achado` com decisão em andamento (decidirAchado).
   const decidindo = new Set();
-  // Cards com o Gustavo que o recuperar não reabriu por falta de vaga: o tique os reabre quando a vaga dele fica livre.
+  // Cards com o dono que o recuperar não reabriu por falta de vaga: o tique os reabre quando a vaga dele fica livre.
   const presos = new Set();
   let tiqueVivo = null;
   // numero -> Map(id -> { resolver, timer, entrada }): as perguntas abertas de cada card.
@@ -512,7 +512,7 @@ export function criarEsteira({
     else if (e.tipo === "texto") dizerSe(e.texto, (fala) => podeContar(entrada, fala));
   }
 
-  // Vagas: no máximo `freios.processos` vivos, 1 em segundo plano e 1 com o Gustavo. A outra etapa com o Gustavo parada numa
+  // Vagas: no máximo `freios.processos` vivos, 1 em segundo plano e 1 com o dono. A outra etapa com o dono parada numa
   // pergunta cede a vaga (devolvida para quem chama encerrar); trabalhando, recusa. Síncrona: quem chama ocupa a vaga sem await.
   function conferirVaga(numero, comDono, freios) {
     const outras = [...vivas.values()].filter((v) => v.numero !== numero);
@@ -968,7 +968,7 @@ export function criarEsteira({
     return null;
   }
 
-  // Checagem do card na worktree dele: o portão do brain no gustavo-brain; nos outros, os comandos do comandosDoCard (a linha
+  // Checagem do card na worktree dele: o portão do brain no workspace; nos outros, os comandos do comandosDoCard (a linha
   // Checagem do projeto, senão o que o repo tem). `{ travar }`: falta a ferramenta na VPS. Repo sem testes: verde sem rodar nada.
   // `sinal`: o da rodada (ou da reserva); cancelar o card mata a árvore do comando. `aoRodar`: só quando algo vai mesmo rodar.
   // O texto do spec.md do card ("" sem ele: um ticket só).
@@ -1392,7 +1392,7 @@ export function criarEsteira({
       const fechandoFora = [...rodando.keys()].filter((n) => !vivas.has(n)).length;
       if (vivos.length + fechandoFora >= freiosDe(card.agente).processos) continue;
       if (vivas.has(card.numero) || fechando(card.numero)) continue;
-      // Etapa com o Gustavo só entra com a vaga dele livre: o tique nunca tira o Gustavo de outro card.
+      // Etapa com o dono só entra com a vaga dele livre: o tique nunca tira o dono de outro card.
       if (comDono && vivos.some((v) => v.comDono)) continue;
       const reserva = { numero: card.numero, etapa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, reserva: true };
       vivas.set(card.numero, reserva);
@@ -1561,7 +1561,7 @@ export function criarEsteira({
     await devolver(card, "ci", logs, "o CI quebrou de novo depois de uma nova tentativa", naPR(card), assinaturaDaEtapa("ci", logs));
   }
 
-  // Só com a vaga do Gustavo livre (nunca preempta), e só se o card segue em grill, com o mesmo dono e sem pergunta aberta
+  // Só com a vaga do dono livre (nunca preempta), e só se o card segue em grill, com o mesmo dono e sem pergunta aberta
   // (com pergunta, quem reabre é a resposta).
   async function reabrirPresos() {
     const donoOcupado = () => [...vivas.values()].some((v) => v.comDono);
@@ -1601,7 +1601,7 @@ export function criarEsteira({
   }
 
   // Subida do painel: os cards que tinham etapa rodando ganham um despacho novo (a rodada antiga, se voltar, não grava).
-  // Segundo plano volta à fila para o tique retomar; com o Gustavo, espera a resposta ou reabre na hora, se houver vaga.
+  // Segundo plano volta à fila para o tique retomar; com o dono, espera a resposta ou reabre na hora, se houver vaga.
   async function recuperar() {
     const feito = { fila: [], esperando: [], reabertos: [], parados: [] };
     for (const card of await listarCards(banco, { estados: ["fazendo", "grill"] })) {

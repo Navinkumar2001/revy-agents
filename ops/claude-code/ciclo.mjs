@@ -2,11 +2,12 @@
 //  - brain: worktree em <raiz>/.claude/worktrees/<id> (ignorada pelo git, para o git-sync não pegar trabalho pela metade).
 //    Ao fim de cada mensagem que mudou algo: lint + skills:teste; passou, commita e junta na branch em que o checkout do
 //    brain está agora (lida na hora, nunca `main` fixo); falhou, o commit fica só na branch da conversa e o erro volta.
-//  - outros repos: worktree em <reposDir>/.worktrees/<nome>/<id>; repo privado do gacherubini (fora o repo-travado, sem PR fixo):
-//    o servidor envia para a branch padrão; com conflito ou push recusado, cai no PR rascunho. PR fixo e repo-travado seguem
-//    só com o PR rascunho. Nunca merge. O Claude em si nunca empurra (permissoes.mjs).
-//  - repo-travado: worktree como os outros; o servidor empurra só para a URL explícita do AcmeLabs/repo-travado (o clone
-//    mantém pushurl inválido).
+//  - outros repos: worktree em <reposDir>/.worktrees/<nome>/<id>; repo privado de uma conta de `repos.donos` (sem a lista: da
+//    conta do gh do servidor), fora os só leitura e sem PR fixo: o servidor envia para a branch padrão; com conflito ou push
+//    recusado, cai no PR rascunho. PR fixo e repo só leitura seguem só com o PR rascunho. Nunca merge. O Claude em si nunca
+//    empurra (permissoes.mjs).
+//  - repo só leitura (`repos.soLeitura`, config/cliente.json): worktree como os outros; o servidor empurra só para a URL
+//    explícita do repo (o clone mantém pushurl inválido).
 //  - acesso completo sempre (decisão do dono, 19 dez 2026): toda conversa escreve e o servidor commita e empurra; não há
 //    mais modo só leitura nem o interruptor "Liberar escrita". Aprovação de sistemas externos segue nos hooks.
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, rmdirSync, writeFileSync, appendFileSync } from "node:fs";
@@ -15,12 +16,11 @@ import { TRAVAS_GIT, ambienteGit } from "./git-seguro.mjs";
 import { ambienteDeAutor, identidadeDe } from "../comum/identidade.mjs";
 import { mensagemDeCommit } from "./commit.mjs";
 import { conferirPR as conferirPRPadrao } from "./pr-existente.mjs";
-import { REPO_TRAVADO } from "./repos.mjs";
 import { NAVEGADORES, NAVEGADOR_PADRAO } from "./navegadores.mjs";
-const URL_REPO_TRAVADO = "https://github.com/AcmeLabs/repo-travado.git";
+import { citaSoLeitura, listaSoLeitura, nomeDaPasta, pastaSoLeitura, slugSoLeitura, urlSoLeitura } from "./so-leitura.mjs";
 import { executar as executarPadrao } from "./proc.mjs";
 import { ambienteDoFilho } from "./ambiente.mjs";
-import { ehRepoTravado } from "./trava.mjs";
+import { ehSoLeitura } from "./trava.mjs";
 import { pastaClaudeCode } from "../comum/caminhos.mjs";
 import { pegarTrava } from "../empresa/git-sync.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
@@ -40,7 +40,7 @@ const LOCAL = /^(?:claude\/[0-9a-f]{8}|[a-z0-9][a-z0-9-]*\/[a-z0-9]+(?:-[a-z0-9]
 // Nome de branch remota aceitável: sem ":" (refspec), sem "..", sem espaço, sem começar com "-" ou "refs/".
 const REMOTA = /^(?!-)(?!refs\/)(?!.*\.\.)(?!.*\/$)(?!.*\.lock$)[A-Za-z0-9._/-]+$/;
 
-// Branch nova da conversa no padrão do Gustavo (spec de 30 nov 2026): gustavolacerda/<assunto>-<8 hex do id>. Com 4,
+// Branch nova da conversa no padrão do dono (spec de 30 nov 2026): <prefixoBranch>/<assunto>-<8 hex do id>. Com 4,
 // duas conversas de mesmo assunto e mesmo começo de id dividiriam a branch (o teste do portão pegou).
 export function nomeDaBranch(titulo, conversa, prefixo = "claude") {
   const assunto = String(titulo ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
@@ -52,19 +52,20 @@ const IMAGEM_DE_CAPTURA = /\.(png|jpe?g|webp)$/i;
 const idCurto = (conversa) => String(conversa).toLowerCase().slice(0, 8);
 const SEM_PROMPT = { GIT_TERMINAL_PROMPT: "0" };
 // gh do servidor: ambiente por allowlist (sem GITHUB_TOKEN/GH_TOKEN do .env, que ganhariam do login do gh e não alcançam a
-// org da Acme) e fora da pasta do modelo; --repo vai sempre explícito (revisão final, I5).
+// org de terceiros) e fora da pasta do modelo; --repo vai sempre explícito (revisão final, I5).
 const GH = ambienteGit(SEM_PROMPT);
 // Hooks do repo e fsmonitor nunca rodam pelo servidor (o modelo pode ter gravado um): TRAVAS_GIT (git-seguro.mjs).
-// Para onde o servidor pode empurrar: o remoto de fetch e o de push têm que ser o MESMO repo github.com/gacherubini/<nome>
-// (e o esperado, se a conversa sabe qual é). Fecha o caminho "gravar o remoto do repo-travado no .git/config".
-// Âncora no começo: só https, ssh e scp-like do próprio github.com (sem âncora, ".../github.com/gacherubini/x" em qualquer URL passava).
+// Para onde o servidor pode empurrar: o remoto de fetch e o de push têm que ser o MESMO repo github.com/<dono>/<nome>, com
+// <dono> em `donos` quando a lista existe (e o esperado, se a conversa sabe qual é). Remoto que cita um repo de `soLeitura`
+// nunca passa: fecha o caminho "gravar o remoto do repo só leitura no .git/config".
+// Âncora no começo: só https, ssh e scp-like do próprio github.com (sem âncora, ".../github.com/<dono>/x" em qualquer URL passava).
 // `qualquerDono` (cards da esteira): qualquer dono, mas o `esperado` (o slug gravado no card) é obrigatório e fetch e push
 // têm que ser ele; quem decide se o servidor pode empurrar é a permissão do gh (destinoPermitido).
 const GITHUB = /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i;
-export function destinoDoRemoto(urlFetch, urlPush, esperado = null, { qualquerDono = false } = {}) {
+export function destinoDoRemoto(urlFetch, urlPush, esperado = null, { qualquerDono = false, soLeitura = [], donos = [] } = {}) {
   const ler = (u) => { const m = GITHUB.exec(String(u ?? "").trim()); return m ? { dono: m[1].toLowerCase(), nome: m[2].toLowerCase() } : null; };
   const f = ler(urlFetch), p = ler(urlPush);
-  if (/repo-travado/i.test(String(urlFetch)) || /repo-travado/i.test(String(urlPush))) return { ok: false, motivo: "é o repo-travado (só leitura)" };
+  if (citaSoLeitura(urlFetch, soLeitura) || citaSoLeitura(urlPush, soLeitura)) return { ok: false, motivo: "é um repo só leitura" };
   if (!f || !p) return { ok: false, motivo: "o remoto não é um repo do GitHub" };
   if (qualquerDono) {
     const alvo = repoValido(esperado);
@@ -73,14 +74,15 @@ export function destinoDoRemoto(urlFetch, urlPush, esperado = null, { qualquerDo
     if (`${f.dono}/${f.nome}` !== baixo || `${p.dono}/${p.nome}` !== baixo) return { ok: false, motivo: "o remoto não é o repo esperado desta conversa" };
     return { ok: true, slug: alvo };
   }
-  if (f.dono !== "gacherubini" || p.dono !== "gacherubini") return { ok: false, motivo: "o dono do remoto não é gacherubini" };
-  if (f.nome !== p.nome) return { ok: false, motivo: "o remoto de push é outro repo" };
-  if (esperado && String(esperado).toLowerCase() !== `gacherubini/${f.nome}`) return { ok: false, motivo: "o remoto não é o repo esperado desta conversa" };
-  return { ok: true, slug: `gacherubini/${f.nome}` };
+  const aceitos = (donos ?? []).map((d) => String(d).toLowerCase());
+  if (aceitos.length && (!aceitos.includes(f.dono) || !aceitos.includes(p.dono))) return { ok: false, motivo: "o dono do remoto não está em repos.donos" };
+  if (f.dono !== p.dono || f.nome !== p.nome) return { ok: false, motivo: "o remoto de push é outro repo" };
+  if (esperado && String(esperado).toLowerCase() !== `${f.dono}/${f.nome}`) return { ok: false, motivo: "o remoto não é o repo esperado desta conversa" };
+  return { ok: true, slug: `${f.dono}/${f.nome}` };
 }
 // Push da branch da conversa, nunca outra coisa: refspec explícito local:remota (ignora remote.origin.push que o modelo
-// possa ter gravado). `remota` é a própria branch da conversa ou a head de uma PR existente do Gustavo. Nunca --force.
-// `destino`: origin, ou a URL explícita do repo-travado.
+// possa ter gravado). `remota` é a própria branch da conversa ou a head de uma PR existente do dono. Nunca --force.
+// `destino`: origin, ou a URL explícita do repo só leitura.
 export function argumentosDoPush({ local, remota, padrao, protegidas = [], destino = "origin" }) {
   if (!LOCAL.test(String(local))) throw new Error(`branch local inválida: ${local}`);
   if (!REMOTA.test(String(remota))) throw new Error(`branch remota inválida: ${remota}`);
@@ -147,8 +149,12 @@ ${fim(r.stdout || r.stderr)}` };
   }
 }
 
-// `urlRepoTravado` e `conferirPR` são trocados nos testes (push num repositório local; PR fechada entre mensagens).
-export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = () => Date.now(), portao = portaoPadrao, tentativasTrava = 5, pausaTrava = 1000, verificarDestino, urlRepoTravado = URL_REPO_TRAVADO, conferirPR: conferir = conferirPRPadrao }) {
+// `urlRepoTravado` e `conferirPR` são trocados nos testes (push num repositório local; PR fechada entre mensagens): com
+// `urlRepoTravado`, todo repo só leitura empurra para ela; sem, para https://github.com/<slug>.git.
+export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = () => Date.now(), portao = portaoPadrao, tentativasTrava = 5, pausaTrava = 1000, verificarDestino, urlRepoTravado = null, conferirPR: conferir = conferirPRPadrao }) {
+  // Lido a cada uso: o cliente.json pode mudar sem reiniciar o painel.
+  const reposDoCliente = () => lerCliente(raiz).repos ?? { soLeitura: [], donos: [] };
+  const soLeitura = () => listaSoLeitura(reposDoCliente().soLeitura);
   const pastaEstado = pastaClaudeCode(raiz);
   const arquivo = (conversa) => join(pastaEstado, `${String(conversa).toLowerCase()}.json`);
   const ler = (conversa) => { try { return JSON.parse(readFileSync(arquivo(conversa), "utf8")); } catch { return null; } };
@@ -208,8 +214,8 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return r.status === 0 ? r.stdout.trim().replace(/^origin\//, "") : "main";
   }
 
-  // repo: null (brain) ou { nome, repoTravado? }. Devolve onde o Claude roda.
-  // `pr`: { numero, head, url } já conferida (pr-existente.mjs) quando o Gustavo cita uma PR dele na conversa liberada.
+  // repo: null (brain) ou { nome, repoTravado?, slug? } (`repoTravado`: repo só leitura). Devolve onde o Claude roda.
+  // `pr`: { numero, head, url } já conferida (pr-existente.mjs) quando o dono cita uma PR dele na conversa liberada.
   // `card`: número do card da esteira (rodarEtapa). Fica gravado: a rota comum recusa a conversa dali em diante.
   // `slug`: o repo esperado quando `repo` é null (card do brain); o push do card confere o remoto contra ele.
   async function preparar({ conversa, repo = null, titulo = "", pr = null, card = null, slug = null }) {
@@ -225,7 +231,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (typeof e.pr === "string") { e.prAberta = e.pr; delete e.pr; } // estado antigo: e.pr era o link da PR rascunho
     e.ultima = agora();
 
-    // Toda conversa tem worktree, inclusive o repo-travado. Escrita sempre ligada; `modoVisto` antigo "leitura" faz a nota
+    // Toda conversa tem worktree, inclusive a do repo só leitura. Escrita sempre ligada; `modoVisto` antigo "leitura" faz a nota
     // voltar uma vez, para a sessão retomada saber que agora edita.
     const escrita = true, modo = "escrita";
     delete e.escrita; delete e.escritaEm;
@@ -238,7 +244,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (nova) {
       mkdirSync(dirname(wt), { recursive: true });
       let base;
-      // O repo-travado é buscado pelo servidor antes (atualizarRepoTravado, com a config do clone conferida).
+      // O repo só leitura é buscado pelo servidor antes (atualizarSoLeitura, com a config do clone conferida).
       if (repo) { if (!e.repoTravado) await git(principal, ["fetch", "origin"], {}, { rede: true }); e.padrao = await padraoDoRepo(principal); base = `origin/${e.padrao}`; const t = await git(principal, ["rev-parse", "--verify", base]); if (t.status !== 0) base = e.padrao; }
       else { const atual = await ramoAtualDaRaiz(); base = atual === "HEAD" ? await exigir(principal, ["rev-parse", "HEAD"]) : atual; e.padrao = atual; }
       const existe = (await git(principal, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])).status === 0;
@@ -293,9 +299,12 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   function iniciou(conversa) { const e = ler(conversa); if (e) { e.iniciada = true; e.ultima = agora(); gravar(e); } }
 
-  // Commit como o Gustavo (identidade do repo em config/identidade-git.json), com o resumo que o Claude deu em inglês; nada
+  // Commit como o dono (identidade do repo em config/identidade-git.json), com o resumo que o Claude deu em inglês; nada
   // que cite Claude, agente ou painel (spec de 30 nov 2026).
-  const slugDe = (e) => (e.repoTravado ? REPO_TRAVADO : e.slug ?? null);
+  // Repo só leitura: o slug da lista cuja pasta é a da conversa (estado antigo não tem e.slug); fora da lista, nenhum.
+  const slugSoLeituraDe = (e) => slugSoLeitura(e.slug, soLeitura()) ?? pastaSoLeitura(e.principal ?? join(reposDir, String(e.nome ?? "")), soLeitura())
+    ?? soLeitura().find((s) => nomeDaPasta(s).toLowerCase() === String(e.nome ?? "").toLowerCase()) ?? null;
+  const slugDe = (e) => (e.repoTravado ? slugSoLeituraDe(e) : e.slug ?? null);
   async function commitar(e, resumo, reserva = "") {
     conferirPonteiro(e);
     let sujo = (await exigirWt(e, ["status", "--porcelain"])).length > 0;
@@ -383,7 +392,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
 
   // Antes de qualquer push: o remoto de verdade (fetch e push) e o que o gh do servidor diz do repo. O resultado fica na
   // conversa (e.visto); o remoto é conferido a cada push, porque o .git/config pode ter mudado.
-  //  - conversa comum: repo PRIVADO e de gacherubini;
+  //  - conversa comum: repo PRIVADO e de uma conta de `repos.donos` (sem a lista: da conta do gh do servidor);
   //  - card da esteira (e.card): o remoto tem que ser o repo do card (e.slug), de qualquer dono, e o gh do servidor tem que
   //    poder escrever nele (ADMIN, MAINTAIN ou WRITE) com ele fora do arquivo. Público ou privado.
   // `fresco`: ignora o cache e.visto (o push na padrão confere a cada vez; um repo pode virar público ou perder o acesso no meio).
@@ -391,6 +400,15 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // com --all: o git resolve o destino do push pelo mesmo caminho, com a config da worktree, o includeIf da branch, o
   // insteadOf/pushInsteadOf e todos os url e pushurl. Toda linha tem que apontar para o mesmo repo (revisão da Task 6, I1).
   // Empurrar para a URL explícita não fecharia isso: o pushInsteadOf reescreve a URL explícita também.
+  // Login da conta do gh do servidor (só quando `repos.donos` está vazio): o "dono" é quem instalou. Erro do gh: "" (recusa).
+  let conta = null;
+  async function contaDoGh() {
+    if (conta) return conta;
+    const g = await executar("gh", ["api", "user", "--jq", ".login"], { cwd: raiz, ambiente: GH });
+    const login = g.status === 0 ? String(g.stdout).trim().toLowerCase() : "";
+    if (login) conta = login;
+    return login;
+  }
   async function destinoPermitido(e, fresco = false) {
     const card = e.card != null;
     const recusa = (motivo) => ({ ok: false, erro: `Remoto não confere (${motivo}): commit ficou local em ${e.branch}.` });
@@ -401,7 +419,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (!fetches.length || !pushes.length) return recusa("o remoto não é um repo do GitHub");
     let d = null;
     for (const f of fetches) for (const p of pushes) {
-      const x = destinoDoRemoto(f, p, e.slug, { qualquerDono: card });
+      const x = destinoDoRemoto(f, p, e.slug, { qualquerDono: card, soLeitura: soLeitura(), donos: reposDoCliente().donos });
       if (!x.ok) return recusa(x.motivo);
       if (d && x.slug.toLowerCase() !== d.slug.toLowerCase()) return recusa("o remoto aponta para mais de um repo");
       d = x;
@@ -418,7 +436,10 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } else if (!card && (fresco || e.visto !== d.slug)) {
       const g = await executar("gh", ["repo", "view", d.slug, "--json", "isPrivate,owner"], { cwd: e.principal, ambiente: GH });
       let j = null; try { j = JSON.parse(g.stdout); } catch { /* sem resposta: trata como não permitido */ }
-      if (g.status !== 0 || j?.isPrivate !== true || String(j?.owner?.login ?? "").toLowerCase() !== "gacherubini") return { ok: false, erro: `Repo público ou de terceiros: commit ficou local em ${e.branch}.` };
+      const dono = String(j?.owner?.login ?? "").toLowerCase();
+      const donos = (reposDoCliente().donos ?? []).map((x) => String(x).toLowerCase());
+      const daConta = dono !== "" && (donos.length ? donos.includes(dono) : dono === await contaDoGh());
+      if (g.status !== 0 || j?.isPrivate !== true || !daConta) return { ok: false, erro: `Repo público ou de terceiros: commit ficou local em ${e.branch}.` };
       e.visto = d.slug; gravar(e);
     }
     return { ok: true, slug: d.slug };
@@ -427,12 +448,14 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
   // `entrega` (cards da esteira): PR pronta para review (sem --draft), com título e corpo do card; PR já aberta para a head é
   // reaproveitada e só tem o corpo atualizado. Sem `entrega`, o PR rascunho de sempre.
   async function abrirOuAtualizarPR(wt, e, resumo, entrega = null) {
-    // repo-travado: só para a URL explícita; o clone segue sem push.
+    // Repo só leitura: só para a URL explícita; o clone segue sem push.
     const ub = e.repoTravado === true;
-    if (!ub && (ehRepoTravado(wt) || ehRepoTravado(e.principal))) return { erro: "repo-travado fora do fluxo liberado: não empurrei." };
+    if (!ub && (ehSoLeitura(wt, soLeitura()) || ehSoLeitura(e.principal, soLeitura()))) return { erro: "repo só leitura fora do fluxo liberado: não empurrei." };
     let repo;
-    if (ub) repo = REPO_TRAVADO;
-    else {
+    if (ub) {
+      repo = slugSoLeituraDe(e);
+      if (!repo) return { erro: "este repo saiu da lista só leitura (repos.soLeitura): não empurrei." };
+    } else {
       const dest = await (verificarDestino ?? destinoPermitido)(e);
       if (!dest.ok) return { erro: dest.erro };
       // --repo com o slug conferido: sem ele o gh escolhe o repo pelos remotos (e prefere `upstream` a `origin`).
@@ -445,7 +468,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     }
     const remota = e.branchRemota ?? e.branch;
     let args;
-    try { args = argumentosDoPush({ local: e.branch, remota, padrao: e.padrao, destino: ub ? urlRepoTravado : "origin" }); } catch (x) { return { erro: `Não empurrei (${x.message}).` }; }
+    try { args = argumentosDoPush({ local: e.branch, remota, padrao: e.padrao, destino: ub ? (urlRepoTravado ?? urlSoLeitura(repo)) : "origin" }); } catch (x) { return { erro: `Não empurrei (${x.message}).` }; }
     conferirPonteiro(e);
     const p = await gitWt(e, args, {}, { rede: true });
     if (p.status !== 0) {
@@ -457,7 +480,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       const u = await executar("gh", ["pr", "edit", url, "--repo", repo, "--body", entrega.corpo], { cwd: e.principal, ambiente: GH });
       return u.status === 0 ? { pr: url } : { erro: `A branch foi empurrada, mas não consegui atualizar a PR ${url}: ${fim(u.stderr || u.stdout, 300)}` };
     };
-    if (e.pr?.url) return atualizar(e.pr.url); // PR existente do Gustavo, fixada na conversa
+    if (e.pr?.url) return atualizar(e.pr.url); // PR existente do dono, fixada na conversa
     if (e.prAberta && entrega) {
       // Cartão: a PR guardada pode ter sido mergeada ou fechada desde a última entrega; nesse caso abre-se outra.
       const estado = await estadoDaPR(e.prAberta);
@@ -653,7 +676,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     try { conferirPonteiro(e); return (await gitWt(e, ["merge-base", "--is-ancestor", commit, "HEAD"])).status === 0; } catch { return false; }
   }
 
-  // "Mandar na main" do card: só repo de dono liberado (cliente.esteira) e nunca o repo-travado. Sem cair em PR rascunho:
+  // "Mandar na main" do card: só repo de dono liberado (cliente.esteira) e nunca um repo só leitura. Sem cair em PR rascunho:
   // qualquer impedimento volta como { erro }. Empurrou, a PR do card é fechada com um comentário.
   async function mandarNaPadrao({ conversa, cliente, resumo = "" }) {
     const RECUSA = { erro: "Este repo não aceita envio direto na main." };
@@ -664,7 +687,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
       try { await preparar({ conversa }); } catch (x) { return { erro: `Não consegui recriar a worktree deste card: ${String(x?.message ?? x)}` }; }
       e = ler(conversa);
     }
-    if (e.repoTravado || ehRepoTravado(e.principal) || ehRepoTravado(e.worktree)) return RECUSA;
+    if (e.repoTravado || ehSoLeitura(e.principal, soLeitura()) || ehSoLeitura(e.worktree, soLeitura())) return RECUSA;
     try {
       const dest = await (verificarDestino ?? ((x) => destinoPermitido(x, true)))(e);
       if (!dest.ok) return { erro: dest.erro };
@@ -705,7 +728,7 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     } catch { return null; }
   }
 
-  // O gh da VPS enxerga o repo? (hoje não enxerga o AcmeLabs/repo-travado)
+  // O gh da VPS enxerga o repo? (um repo só leitura de outra org, em geral, não)
   // Alcança e diz o que o destinoPermitido do card vai olhar (permissão e arquivado), mais privado e dono. `slug` é o
   // nameWithOwner do GitHub (a grafia de lá): é ele que o card grava e de que sai a pasta do clone. Slug que não passa em
   // `repoValido` não chega ao gh.
