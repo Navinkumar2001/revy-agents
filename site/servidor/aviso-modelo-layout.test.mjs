@@ -21,11 +21,11 @@ const sem = { skip: !CHROME, timeout: 60_000 };
 const ESFORCOS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const OPCOES = { modelos: [{ ref: 'claude-code', nome: 'Claude', esforcos: ESFORCOS, padrao: 'high' }], contas: [], padrao: { modelo: 'claude-code', esforco: 'high' } };
 
-async function subir(t, login) {
+async function subir(t, login, { claude = true } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'aviso-modelo-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   // O app de desktop liga o Claude no Chat sem shell (claudeSemTerminal).
-  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ claudeSemTerminal: true, modulos: { desenvolvedor: true } }));
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ ...(claude ? { claudeSemTerminal: true } : { terminal: false }), modulos: { desenvolvedor: true } }));
   const base = { personagem: 'trabalho', instrucoes: '', contas: [] };
   await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
     financas: { ...base, nome: 'Finanças', faz: 'Fecha o mês', criadoEm: '2026-12-01T00:00:00Z' },
@@ -47,8 +47,8 @@ async function subir(t, login) {
 
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, caminho, { login = 'logado', tema = 'light' } = {}) {
-  const url = await subir(t, login);
+async function abrir(t, caminho, { login = 'logado', tema = 'light', claude = true } = {}) {
+  const url = await subir(t, login, { claude });
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
@@ -66,7 +66,14 @@ async function abrir(t, caminho, { login = 'logado', tema = 'light' } = {}) {
   await p.waitForTimeout(300);
   return { p, erros };
 }
-const foto = async (p, nome) => { if (!FOTOS) return; mkdirSync(FOTOS, { recursive: true }); await p.screenshot({ path: join(FOTOS, nome) }); };
+// Na largura de 1440 e, com o nome terminado em -1440.png, também em 390.
+const foto = async (p, nome) => {
+  if (!FOTOS) return; mkdirSync(FOTOS, { recursive: true }); await p.screenshot({ path: join(FOTOS, nome) });
+  if (!nome.endsWith('-1440.png')) return;
+  await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(200);
+  await p.screenshot({ path: join(FOTOS, nome.replace('-1440.png', '-390.png')) });
+  await p.setViewportSize({ width: 1440, height: 900 });
+};
 
 for (const tema of ['light', 'dark']) {
   test(`Claude logado sem chave (${tema}): a Revy e o Desenvolvedor abrem sem "Conecte um modelo" e o seletor só traz o Claude`, sem, async (t) => {
@@ -86,7 +93,19 @@ test('sem login e sem chave: o aviso de hoje, na Revy e no Desenvolvedor', sem, 
   for (const [caminho, nome] of [['/conversa', 'revy'], ['/conversa?agente=desenvolvedor', 'desenvolvedor']]) for (const tema of ['light', 'dark']) {
     const r = await abrir(t, caminho, { login: 'ausente', tema });
     await r.p.locator('#agente-motivo').waitFor({ state: 'visible' });
-    assert.equal(await r.p.locator('#agente-motivo').innerText(), CONECTE_PELO_APP);
+    assert.equal(await r.p.locator('#agente-motivo').evaluate((n) => n.firstChild.textContent), CONECTE_PELO_APP);
+    // O botão Conectar abre o assistente no passo do Claude: com o Claude no Chat, entrar nele tira o aviso.
+    assert.equal(await r.p.locator('#agente-motivo a.agente-motivo-acao').innerText(), 'Conectar');
+    assert.equal(await r.p.locator('#agente-motivo a.agente-motivo-acao').getAttribute('href'), '/configuracoes?passo=claude');
     await foto(r.p, `${nome}-sem-nada-${tema}-1440.png`);
   }
+});
+
+test('sem o Claude no Chat e sem chave: o Conectar abre o passo do DeepSeek', sem, async (t) => {
+  const r = await abrir(t, '/conversa', { login: 'ausente', claude: false });
+  await r.p.locator('#agente-motivo').waitFor({ state: 'visible' });
+  const b = r.p.locator('#agente-motivo a.agente-motivo-acao');
+  assert.equal(await b.getAttribute('href'), '/configuracoes?passo=deepseek');
+  await Promise.all([r.p.waitForURL('**/configuracoes?passo=deepseek'), b.click()]);
+  assert.deepEqual(r.erros, []);
 });

@@ -92,6 +92,8 @@ async function abrir(t, { largura = 1440, altura = 900, quem = "ana", dados = se
   ctx.on("response", (r) => { if (new URL(r.url()).pathname === "/api/prospeccao/pendencias") estado.pendencias.push(r.status()); });
   const p = await ctx.newPage();
   p.on("pageerror", (x) => estado.erros.push(x.message));
+  // O sino aqui é o da Prospecção: o aviso "Termine a configuração" (servidor sem nada ligado) fica de fora.
+  await p.route("**/api/configuracoes", (r) => r.fulfill({ status: 404, json: { erro: "Página não encontrada." } }));
   await p.goto(`${url}/conversa?agente=vendas`);
   await p.locator("#workspace:not(.carregando)").waitFor();
   t.after(() => assert.deepEqual(estado.erros, [], "erro de JavaScript na página"));

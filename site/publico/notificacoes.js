@@ -10,7 +10,8 @@ import { dispensado, versaoDe } from '/sino-dispensa.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { lerJunto } from '/leitura-junta.mjs';
 import { abrirReview, ESCOLHAS_DO_REVIEW } from '/review-popup.mjs';
-import { itemDoPedido, itemDoAvisoDeProspeccao, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaColheita, itemDaProposta, ordenar, montarItem, com } from '/sino-itens.mjs';
+import { OBRIGATORIOS, contaNoPlacar, placar, pronto as prontoDaConfig } from '/configuracoes-modelo.mjs';
+import { itemDaConfiguracao, itemDoPedido, itemDoAvisoDeProspeccao, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaColheita, itemDaProposta, ordenar, montarItem, com } from '/sino-itens.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
 const TIPO_PROPOSTA = { 'skill nova': 'Nova skill', 'edição': 'Edição de arquivo', rotina: 'Nova rotina', linha: 'Linha para a memória', anexo: 'Anexo' };
 function gruposDaColheita(g) {
@@ -37,6 +38,8 @@ if (botao) {
   const el = (tag, texto, classe) => { const n = document.createElement(tag); if (texto !== undefined && texto !== null) n.textContent = texto; if (classe) n.className = classe; return n; };
   let csrf = '', conhecidas = null, fila = null, gaveta, fundo, avisos;
   let aprovacoes = [], nFila = 0, agentes = {}, agentesLidos = false;
+  // Configuração pendente (só o dono): { prontos, total, faltam, sessao } quando falta algum obrigatório; null quando não.
+  let configuracao = null, configOff = false;
   // Pendências e avisos da Prospecção: só existem com o módulo ligado e para o dono.
   let prospeccao = [], prospAvisos = [], prospeccaoOff = false; // 404 = módulo desligado: para de perguntar nesta sessão
   // Resultado de rotina, lembrete e alerta (ops/operacao/avisos.mjs): `novos` chegaram depois da última abertura da gaveta.
@@ -62,6 +65,7 @@ if (botao) {
     const c = ctx(), envios = new Map();
     for (const p of prospeccao.filter(x => x.tipo === 'envio')) { if (!envios.has(p.agente)) envios.set(p.agente, []); envios.get(p.agente).push(p); }
     return ordenar([
+      ...(configuracao && !location.pathname.startsWith('/configuracoes') ? [itemDaConfiguracao(configuracao)] : []),
       ...vivos().map(a => itemDoPedido(a, c)),
       ...prospAvisos.map(a => itemDoAvisoDeProspeccao(a, c)),
       ...[...envios.values()].map(l => itemDosEnvios(l, c)),
@@ -399,12 +403,27 @@ if (botao) {
     if (novas.length > 3) itens.push({ valor: `e mais ${novas.length - 3}` });
     return { titulo: `${novas.length} novas propostas`, itens };
   }
+  // Lida ao abrir a página e ao voltar à aba (não no relógio de 45 s): some sozinho quando os obrigatórios ficam prontos.
+  // Sem toast: o número do sino já avisa, e um toast a cada página nova competiria com os avisos de verdade.
+  async function lerConfiguracao() {
+    if (configOff) return;
+    try {
+      const r = await fetch('/api/configuracoes', { cache: 'no-store' });
+      if (r.status === 403 || r.status === 404) { configOff = true; configuracao = null; contar(); pintarVoce(); return; }
+      if (!r.ok) return;
+      const cfg = await r.json(), p = placar(cfg);
+      configuracao = p.falta ? { prontos: p.prontos, total: p.total, faltam: OBRIGATORIOS.filter(k => contaNoPlacar(k, cfg) && !prontoDaConfig(k, cfg)), sessao: String(cfg.sessao || '0') } : null;
+      contar(); pintarVoce();
+    } catch {}
+  }
   // `abertura === true`: a primeira leitura da página divide /api/aprovacoes/pendentes com a barra (leitura-junta.mjs); as
   // outras (relógio, foco, depois de decidir) vão à rede. O evento do foco chega como argumento: por isso o `=== true`.
   async function ler(abertura) {
     try {
       lerAvisos();
       const [r, , ra, rp, rv] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), lerDispensados(), (abertura === true ? lerJunto('/api/aprovacoes/pendentes') : fetch('/api/aprovacoes/pendentes', { cache: 'no-store' })).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/avisos', { cache: 'no-store' }).catch(() => null)]);
+      // Depois dos dispensados: o aviso da configuração confere se já foi tirado do sino.
+      if (abertura !== undefined) lerConfiguracao();
       if (!r.ok) return;
       const { pendentes, multipessoa } = await r.json();
       if (ra?.ok) aprovacoes = (await ra.json()).aprovacoes ?? [];
