@@ -161,3 +161,14 @@ test("token do Telegram velho no ambiente não vence o .env: sem a linha, a conf
   assert.equal(com.status, 0, com.stderr);
   assert.match(readFileSync(join(com.casa, ".openclaw-teste-x", "openclaw.json"), "utf8"), /\$\{TELEGRAM_BOT_TOKEN\}/);
 });
+
+// O app de desktop (modo B) guarda o OpenClaw na pasta de dados dele e passa o caminho do Windows (C:/...) em BRAIN_RUNTIME.
+test("local com BRAIN_RUNTIME: usa o OpenClaw dessa pasta, mesmo com o motor sem runtime/", { skip: PULAR }, (t) => {
+  const motor = motorComRuntimeFalso(t);
+  const fora = join(pastaTemp(t, "dados-app-"), "openclaw");
+  cpSync(join(motor, "runtime"), fora, { recursive: true });
+  rmSync(join(motor, "runtime"), { recursive: true, force: true });
+  const r = rodarGateway(t, { cliente: { local: true, perfil: "teste-x" }, args: ["config", "validate"], motor, ambienteExtra: { BRAIN_RUNTIME: fora.replaceAll("\\", "/") } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /OPENCLAW-FALSO --profile teste-x config validate/);
+});

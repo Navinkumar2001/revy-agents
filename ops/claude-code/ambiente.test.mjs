@@ -97,3 +97,10 @@ test('todo construtor de ambiente do claude leva CLAUDE_CODE_AUTO_COMPACT_WINDOW
   for (const [nome, f] of construtores) assert.equal(f(...args[nome]).CLAUDE_CODE_AUTO_COMPACT_WINDOW, String(JANELA_DE_COMPACTACAO), nome);
   assert.equal(JANELA_DE_COMPACTACAO, 400000);
 });
+
+test('app de desktop: o bash do MinGit e o ELECTRON_RUN_AS_NODE chegam ao claude', () => {
+  const e = ambienteDoFilho({ CLAUDE_CODE_GIT_BASH_PATH: 'C:\\Revy\\bash.exe', ELECTRON_RUN_AS_NODE: '1', GH_TOKEN: 'x' }, { ghConfigDir: '/tmp/gh' });
+  assert.equal(e.CLAUDE_CODE_GIT_BASH_PATH, 'C:\\Revy\\bash.exe');
+  assert.equal(e.ELECTRON_RUN_AS_NODE, '1');
+  assert.equal(e.GH_TOKEN, undefined);
+});
