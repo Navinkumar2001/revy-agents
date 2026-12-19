@@ -208,3 +208,61 @@ export function linhaDeGasto(g) {
   if (!ms && !tokens) return null;
   return `Levou ${ms ? `${tempoEmPalavras(ms)} de trabalho` : 'pouco tempo'}${tokens ? `${ms ? ' e ' : ': '}${tokensEmPalavras(tokens)}` : ''}.`;
 }
+
+// ---- O topo do card: a linha embaixo do trilho e o painel "Entregas do plano" (a API manda `entregas`; card antigo, null) ----
+// "C1–C5", "C6, C8–C9": os critérios de uma entrega em faixas. Sem critério, ''.
+export function faixaDeCriterios(nums) {
+  const l = [...new Set((Array.isArray(nums) ? nums : []).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
+  const partes = [];
+  for (let i = 0; i < l.length; i++) {
+    let j = i; while (j + 1 < l.length && l[j + 1] === l[j] + 1) j++;
+    partes.push(j > i ? `C${l[i]}–C${l[j]}` : `C${l[i]}`); i = j;
+  }
+  return partes.join(', ');
+}
+// O endereço do commit no GitHub: só com repo `dono/nome` e um sha de verdade. Senão, null (o commit vai sem link).
+export function urlDoCommit(repo, sha) {
+  if (typeof repo !== 'string' || !/^[\w-][\w.-]*\/[\w-][\w.-]*$/.test(repo) || typeof sha !== 'string' || !/^[0-9a-f]{7,40}$/i.test(sha)) return null;
+  return `https://github.com/${repo}/commit/${sha}`;
+}
+const ESTADOS_ENTREGA = ['feita', 'fazendo', 'falta'];
+const CHIP = { feita: 'Feita', fazendo: 'Fazendo', falta: 'Falta' };
+// A lista que a tela usa: só itens com título e estado conhecido. null quando não há lista.
+export function entregasDaApi(e) {
+  const itens = (Array.isArray(e?.itens) ? e.itens : []).filter((i) => i && typeof i.titulo === 'string' && i.titulo.trim() && ESTADOS_ENTREGA.includes(i.estado));
+  return itens.length ? itens : null;
+}
+// Embaixo do trilho: "Fazendo a entrega 3 de 5 · Etapa 5 de 8". `passos`: os de passosDoCard (sem as puladas).
+export function linhaDoTopo(passos, entregas) {
+  const lista = (Array.isArray(passos) ? passos : []).filter((p) => p && ESTADOS.includes(p.estado));
+  const i = lista.findIndex((p) => p.estado === 'agora');
+  const etapa = i >= 0 ? `Etapa ${i + 1} de ${lista.length}` : '';
+  const itens = entregasDaApi(entregas), partes = [];
+  if (itens) {
+    const fazendo = itens.map((x, k) => (x.estado === 'fazendo' ? k + 1 : 0)).filter(Boolean), feitas = itens.filter((x) => x.estado === 'feita').length;
+    if (fazendo.length === 1) partes.push(`Fazendo a entrega ${fazendo[0]} de ${itens.length}`);
+    else if (fazendo.length > 1) partes.push(`Fazendo as entregas ${fazendo.slice(0, -1).join(', ')} e ${fazendo.at(-1)} de ${itens.length}`);
+    else if (feitas === itens.length) partes.push(`${feitas} de ${itens.length} entregas feitas`);
+  }
+  if (etapa) partes.push(etapa);
+  return partes.join(' · ');
+}
+// O painel: cabeçalho (botão que abre e fecha, "2 de 5", a barrinha e o encaixe do link das mudanças) e um cartão por entrega.
+// Tudo que veio do spec entra escapado; o commit só vira link pelo urlDoCommit.
+export function entregasHtml(entregas, { aberto = true, repo = null } = {}) {
+  const itens = entregasDaApi(entregas);
+  if (!itens) return '';
+  const feitas = itens.filter((x) => x.estado === 'feita').length;
+  const barra = itens.map((x) => `<i class="${x.estado}"></i>`).join('');
+  const cartoes = itens.map((x, k) => {
+    const n = String(Number.isInteger(x.numero) ? x.numero : k + 1).padStart(2, '0'), crit = faixaDeCriterios(x.criterios);
+    const sha = typeof x.commit === 'string' && /^[0-9a-f]{7,40}$/i.test(x.commit) ? x.commit : null, url = sha && urlDoCommit(repo, sha);
+    const commit = sha ? (url ? `<a class="en-commit" href="${escapar(url)}" target="_blank" rel="noopener noreferrer" title="Ver o commit">${escapar(sha.slice(0, 7))}</a>` : `<span class="en-commit">${escapar(sha.slice(0, 7))}</span>`) : '';
+    return `<li class="en-item ${x.estado}"${x.estado === 'fazendo' ? ' aria-current="step"' : ''}><div class="en-item-topo"><span class="en-num">${n}</span><span class="en-chip">${CHIP[x.estado]}</span></div>`
+      + `<p class="en-titulo">${escapar(x.titulo)}</p>${crit || commit ? `<div class="en-pe">${crit ? `<span class="en-crit" title="Critérios de aceite">${crit}</span>` : ''}${commit}</div>` : ''}</li>`;
+  }).join('');
+  const seta = '<svg class="en-seta" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg>';
+  return `<div class="en-cab"><button type="button" class="en-abre" aria-expanded="${aberto}" aria-controls="entregas-lista"><span class="en-nome">Entregas do plano</span>`
+    + `<span class="en-conta">${feitas} de ${itens.length}</span><span class="en-barra" aria-hidden="true">${barra}</span>${seta}</button><span class="en-lado" data-encaixe="entregas-lado"></span></div>`
+    + `<ol class="en-lista" id="entregas-lista"${aberto ? '' : ' hidden'}>${cartoes}</ol>`;
+}

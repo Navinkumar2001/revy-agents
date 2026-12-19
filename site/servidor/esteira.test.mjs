@@ -204,6 +204,24 @@ test('cards e esperando: esperandoVoce vale em aprovar, travou e pergunta aberta
   assert.deepEqual(itens.map((i) => [i.numero, i.tipo]), [[1, 'aprovar'], [2, 'travou'], [3, 'pergunta']]);
 });
 
+test('card: entregas do plano com o estado dos eventos; spec sem "## Entregas" manda null', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', subcard: 2, volta: 0, conversa: UUID, atualizado: 'q', sem_progresso: 0 };
+  const lidos = [{ id: 1, card: 7, quando: 'q1', tipo: 'entregas', dados: { de: 0, ate: 2, commit: 'e41c0a7' } }];
+  const banco = { consultar: async (sql, v) => ({ rows: /from esteira_eventos/.test(sql) ? lidos : (v?.find(Array.isArray) ?? [linha.estado]).includes(linha.estado) ? [linha] : [] }) };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const ler = async () => (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
+  const pasta = join(pastaEsteira(raiz), '7'); await mkdir(pasta, { recursive: true });
+  await writeFile(join(pasta, 'spec.md'), '# Spec\n\n## Tickets\n\n1. A\n');
+  assert.equal((await ler()).entregas, null, 'card antigo, de "## Tickets": sem lista');
+  await writeFile(join(pasta, 'spec.md'), '# Spec\n\n## Entregas\n\n1. Estado (Critérios: 1-2) (Lote: 1)\n2. Rota (Lote: 1)\n3. Botão (Lote: 2)\n4. Fala (Lote: 3)\n');
+  const { entregas } = await ler();
+  assert.deepEqual([entregas.total, entregas.feitas], [4, 2]);
+  assert.deepEqual(entregas.itens.map((e) => [e.titulo, e.estado, e.commit]), [['Estado', 'feita', 'e41c0a7'], ['Rota', 'feita', 'e41c0a7'], ['Botão', 'fazendo', null], ['Fala', 'falta', null]]);
+  assert.deepEqual(entregas.itens[0].criterios, [1, 2]);
+});
+
 test('pergunta do Dev: aparece com o card fazendo, só a da rodada atual, e conta como esperando você', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', volta: 0, conversa: UUID, atualizado: 'q', sem_progresso: 0 };

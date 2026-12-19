@@ -939,3 +939,61 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
   .cv-tabela-acoes .cv-so-largo{display:none}
 }
 @media(prefers-reduced-motion:reduce){.cv-cartao.linha .cv-cartao-ver::after{transition:none}}
+/* Topo do card (19 dez): o trilho centralizado com a etapa atual numa pílula, a linha "Fazendo a entrega 3 de 5 · Etapa 5 de 8",
+   o painel "Entregas do plano" com "Ver as mudanças" no cabeçalho e 16 px até o chat. Só na conversa de card. */
+.com-card .ps{border-bottom:0}
+.com-card .ps-linha{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+.com-card .ps-linha::before{content:""}
+.com-card .ps-abre{justify-content:center;min-width:0}
+.com-card .ps-trilho{flex:0 1 auto}
+.com-card .ps-lado{justify-self:end}
+.com-card .ps-passo.agora{padding:5px 12px 5px 9px;border-radius:999px;background:var(--ink);color:var(--bg)}
+.com-card .ps .agora .ps-bola{background:var(--bg);box-shadow:none}
+.com-card .ps-voce .agora .ps-bola{background:var(--warn)}.com-card .ps-travou .agora .ps-bola{background:var(--error)}
+.com-card .ps-passo.agora .ps-sit{color:inherit;opacity:.8}
+.com-card .ps-traco,.com-card .ps-traco.feita{width:16px;height:1.5px;margin:0 6px;border-radius:1px;background:var(--line-forte)}
+.com-card .ps-traco.feita{background:color-mix(in srgb,var(--ok) 55%,var(--line-forte))}
+/* Estreito: o lado (nível, link) toma o que precisa e o trilho centra no resto; a grade de três colunas o espremeria. */
+@container (max-width:779px){.com-card .ps-linha{display:flex}.com-card .ps-linha::before{display:none}.com-card .ps-traco,.com-card .ps-traco.feita{width:6px;margin:0 2px}}
+.ps-sub{margin:0 auto 16px;padding:0 var(--cv-margem);color:var(--text-muted);font:500 13px/1.4 Manrope,system-ui,sans-serif;text-align:center}
+.ps-sub[hidden]{display:none}
+.ps-sub:has(+ .en:not([hidden])){margin-bottom:0}
+.en{box-sizing:border-box;width:calc(100% - 2*var(--cv-margem));max-width:var(--cv-teto);margin:10px auto 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);font:500 13px/1.4 Manrope,system-ui,sans-serif}
+.en[hidden]{display:none}
+.en-cab{display:flex;align-items:center;gap:8px;padding-right:6px}
+.en-abre{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:48px;margin:0;padding:0 14px;border:0;border-radius:13px;background:none;color:inherit;font:650 13.5px/1.3 Manrope,system-ui,sans-serif;text-align:left;cursor:pointer}
+.en-abre:focus-visible,.en a:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px;border-radius:10px}
+.en-nome,.en-conta{white-space:nowrap}
+.en-conta{font:500 12.5px/1 var(--mono);color:var(--text-muted)}
+.en-barra{display:flex;gap:3px;margin-left:auto}
+.en-barra i{width:22px;height:5px;border-radius:3px;background:var(--line)}
+.en-barra i.feita{background:var(--ok)}.en-barra i.fazendo{background:var(--ink)}
+.en-seta{flex:none;width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s var(--mola)}
+.en-abre[aria-expanded="true"] .en-seta{transform:rotate(180deg)}
+.en-lado:empty{display:none}
+.en .es-link-pr{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:10px;color:var(--ink);font:650 13px/1 Manrope,system-ui,sans-serif;text-decoration:none;white-space:nowrap}
+.en .es-link-pr:hover{border-color:var(--line-forte)}
+.en .es-link-svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.en .es-link-curto{display:none}
+.en-lista{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:0;padding:0 10px 10px;list-style:none}
+.en-lista[hidden]{display:none}
+.en-item{display:flex;flex-direction:column;gap:6px;min-height:96px;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:var(--bg)}
+.en-item.falta{color:var(--text-muted)}
+.en-item.fazendo{border-color:var(--ink)}
+.en-item-topo{display:flex;align-items:center;gap:6px}
+.en-num{font:500 11.5px/1 var(--mono);color:var(--text-muted)}
+.en-chip{margin-left:auto;padding:2px 8px;border-radius:999px;background:var(--raised);color:var(--text-muted);font:600 11px/1.4 Manrope,system-ui,sans-serif}
+.en-item.feita .en-chip{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.en-item.fazendo .en-chip{background:var(--ink);color:var(--bg)}
+.en-titulo{margin:0;font-weight:650;line-height:1.3;overflow-wrap:anywhere}
+.en-pe{display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:auto;font:500 11.5px/1.4 var(--mono);color:var(--text-muted)}
+.en-commit{color:var(--ink)}a.en-commit{text-decoration:underline;text-underline-offset:2px}
+@media (max-width:779px){
+  .en-abre{gap:8px;padding:0 10px}
+  .en-barra i{width:12px}
+  .en .es-link-pr{justify-content:center;min-width:44px;min-height:44px;padding:0}
+  .en .es-link-longo{display:none}
+  .en-lista{grid-template-columns:1fr;gap:6px}
+  .en-item{min-height:0;gap:3px;padding:8px 10px}
+}
+@media (prefers-reduced-motion:reduce){.en-seta{transition:none}}

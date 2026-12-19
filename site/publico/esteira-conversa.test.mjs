@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nivelDoCard, nivelHtml, opcoesDeNivelHtml, linhaDeGasto, ondeDoCard, passosDoCard, situacaoDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, linhaDeBarreira, achadosHtml, discordanciaHtml, designHtml, comentarioHtml, esperaDoCard, bolinhaDoCard, linkDoAndamento, linhasDeAndamento, faseViva } from './esteira-conversa.mjs';
+import { nivelDoCard, nivelHtml, opcoesDeNivelHtml, linhaDeGasto, ondeDoCard, passosDoCard, situacaoDoCard, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, linhaDeBarreira, achadosHtml, discordanciaHtml, designHtml, comentarioHtml, esperaDoCard, bolinhaDoCard, linkDoAndamento, linhasDeAndamento, faseViva, faixaDeCriterios, urlDoCommit, linhaDoTopo, entregasHtml } from './esteira-conversa.mjs';
 
 const texto = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const PERGUNTAS = [
@@ -290,4 +290,41 @@ test('linhaDeBarreira: diz o que o QA e o Review barraram; etapa que nunca fecho
   assert.equal(linhaDeBarreira({ qa: false, review: true }), 'Testes: passaram de primeira · Conferência: pediu ajuste');
   assert.equal(linhaDeBarreira({ qa: null, review: null }), '');
   assert.equal(linhaDeBarreira(undefined), '');
+});
+
+// ---- topo do card: linha embaixo do trilho e painel de entregas ----
+const PASSOS8 = ['Entender', 'Plano', 'Tela', 'Aprovação', 'Fazer', 'Testar', 'Conferir', 'Revisar'].map((nome, i) => ({ id: String(i), nome, estado: i < 4 ? 'feita' : i === 4 ? 'agora' : 'falta' }));
+const ENTREGAS = (n) => ({ total: 3, feitas: n, itens: ['Estado', 'Rota <b>x</b>', 'Botão'].map((titulo, i) => ({ numero: i + 1, titulo, criterios: i ? [] : [1, 2, 3, 5], estado: i < n ? 'feita' : i === n ? 'fazendo' : 'falta', commit: i < n ? 'e41c0a7aa' : null })) });
+
+test('faixaDeCriterios e urlDoCommit', () => {
+  assert.equal(faixaDeCriterios([5, 1, 2, 3, 3]), 'C1–C3, C5');
+  assert.equal(faixaDeCriterios([]), '');
+  assert.equal(faixaDeCriterios(null), '');
+  assert.equal(urlDoCommit('dono/repo', 'e41c0a7'), 'https://github.com/dono/repo/commit/e41c0a7');
+  assert.equal(urlDoCommit('dono/repo', 'javascript:1'), null);
+  assert.equal(urlDoCommit('../x', 'e41c0a7'), null);
+});
+
+test('linhaDoTopo: entrega em andamento, todas feitas, sem lista', () => {
+  assert.equal(linhaDoTopo(PASSOS8, ENTREGAS(1)), 'Fazendo a entrega 2 de 3 · Etapa 5 de 8');
+  assert.equal(linhaDoTopo(PASSOS8, ENTREGAS(3)), '3 de 3 entregas feitas · Etapa 5 de 8');
+  const dois = ENTREGAS(0); dois.itens[1].estado = 'fazendo';
+  assert.equal(linhaDoTopo(PASSOS8, dois), 'Fazendo as entregas 1 e 2 de 3 · Etapa 5 de 8');
+  assert.equal(linhaDoTopo(PASSOS8, null), 'Etapa 5 de 8');
+  assert.equal(linhaDoTopo(PASSOS8.map((p) => ({ ...p, estado: 'feita' })), null), '');
+});
+
+test('entregasHtml: contagem, barra, chips, commit com link e título escapado; sem lista, nada', () => {
+  const h = entregasHtml(ENTREGAS(1), { repo: 'dono/repo' });
+  assert.match(texto(h), /^Entregas do plano 1 de 3/);
+  assert.equal((h.match(/<i class="feita">/g) ?? []).length, 1);
+  assert.deepEqual([...h.matchAll(/class="en-chip">(\w+)</g)].map((m) => m[1]), ['Feita', 'Fazendo', 'Falta']);
+  assert.match(h, /href="https:\/\/github.com\/dono\/repo\/commit\/e41c0a7aa"[^>]*>e41c0a7</);
+  assert.match(h, /Rota &lt;b&gt;x&lt;\/b&gt;/);
+  assert.match(h, /C1–C3, C5/);
+  assert.match(h, /aria-expanded="true"/);
+  assert.match(entregasHtml(ENTREGAS(1), { aberto: false }), /<ol class="en-lista" id="entregas-lista" hidden>/);
+  assert.doesNotMatch(entregasHtml(ENTREGAS(1)), /<a class="en-commit"/, 'sem repo, o commit vai sem link');
+  assert.equal(entregasHtml(null), '');
+  assert.equal(entregasHtml({ itens: [{ titulo: 'x', estado: 'inventado' }] }), '');
 });
