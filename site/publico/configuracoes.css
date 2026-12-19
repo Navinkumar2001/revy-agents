@@ -1,13 +1,13 @@
 /* Configurações: o placar, os passos do assistente e o resumo. O resto vem do CSS do painel (painel.css, conexoes.css). */
 .cx .loja-cabeca{margin-bottom:22px}
-.cx .cx-placar{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap;margin:0 0 24px;max-width:1000px}
+.cx .cx-placar{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap;margin:0 0 24px}
 .cx .cx-conta{margin:0;font:650 17px Sora,system-ui,sans-serif;font-variant-numeric:tabular-nums}
-.cx-barra{flex:1;min-width:140px;max-width:320px;height:6px;border-radius:99px;background:color-mix(in srgb,var(--text) 10%,transparent);overflow:hidden}
+.cx-barra{flex:1;min-width:140px;max-width:none;height:6px;border-radius:99px;background:color-mix(in srgb,var(--text) 10%,transparent);overflow:hidden}
 .cx-barra i{display:block;height:100%;width:var(--p,0%);background:var(--ok);border-radius:inherit;transition:width .3s}
 .cx .cx-opc{margin:0;font-size:14px;color:var(--muted)}
 
 /* Assistente: a lista de passos à esquerda, um passo por vez à direita. */
-.cx-wiz{display:grid;grid-template-columns:230px minmax(0,680px);gap:28px;align-items:start}
+.cx-wiz{display:grid;grid-template-columns:230px minmax(0,1fr);gap:28px;align-items:start}
 .cx-wiz[hidden]{display:none}
 .cx-passos ol{list-style:none;margin:0;padding:0;display:grid;gap:2px}
 .cx-passos button{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:6px 10px;border:0;border-radius:10px;background:none;color:var(--muted);font:600 14px Manrope,system-ui,sans-serif;text-align:left;cursor:pointer}
@@ -68,7 +68,7 @@
 
 /* Resumo: uma linha por conta. */
 .cx-resumo[hidden]{display:none}
-.cx-linhas{list-style:none;margin:0;padding:6px 0;max-width:820px}
+.cx-linhas{list-style:none;margin:0;padding:6px 0}
 .cx-linhas>li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 14px;min-height:64px;padding:10px 20px;border-top:1px solid var(--line)}
 .cx-linhas>li:first-child{border-top:0}
 .cx-linhas .cx-div{display:block;min-height:0;padding:14px 20px 4px;font-size:13px;font-weight:650;color:var(--muted)}
