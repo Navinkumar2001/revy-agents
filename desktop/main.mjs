@@ -1,6 +1,6 @@
 // App de desktop da Revy, modo A: uma janela para o painel que roda no servidor (VPS).
 // As telas vêm do servidor; este app só cuida da janela, do ícone perto do relógio, do atalho e de abrir no login.
-import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor } from "electron";
+import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor, nativeTheme } from "electron";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -173,6 +173,11 @@ ipcMain.handle("revy:salvar-endereco", (_e, texto) => {
 });
 ipcMain.handle("revy:tentar-de-novo", () => abrirPainelOuPrimeiraTela());
 ipcMain.handle("revy:endereco", () => lerConfig().endereco ?? "");
+// Barra de título no tema do painel (claro é o padrão dele; escuro só por escolha).
+ipcMain.on("revy:tema", (e, tema) => {
+  if (e.sender !== janela?.webContents) return;
+  if (tema === "light" || tema === "dark") nativeTheme.themeSource = tema;
+});
 
 function mostrar() {
   if (!janela) return;
