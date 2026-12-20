@@ -258,6 +258,35 @@ test('responder: a resposta que reabre o card chama o tique na hora', async (t) 
   assert.deepEqual(chamadas, ['tique']);
 });
 
+test('responder: a resposta que espera a vaga volta 200 com guardada, sem erro nem tique', async (t) => {
+  const raiz = await fixture(t), chamadas = [];
+  const esteira = { responder: async (o) => { chamadas.push(o.id); return { entregue: false, guardada: true }; }, tique: async () => { chamadas.push('tique'); } };
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  const r = await post(url, '/api/esteira/responder', dono, csrf, { numero: 7, id: 'p1', respostas: { a: 'texto digitado' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { entregue: false, guardada: true });
+  assert.deepEqual(chamadas, ['p1']);
+});
+
+test('criar: "No repo dono/nome:" sai do título do card e da conversa; o pedido fica inteiro', { skip: semBanco }, async (t) => {
+  const raiz = await fixture(t), banco = await bancoDeTeste(t, { migrado: true }), conversas = criarConversas(async () => banco);
+  await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'trabalho', faz: 'programa', instrucoes: 'x', modelo: 'claude', contas: [], esteira: { etapas: {} } } } }));
+  const esteira = criarEsteira({ raiz, banco, conversas, home: raiz, claudeCode: { rodarEtapa: async () => ({ texto: '', textos: [] }) }, sincronizar: async () => ({ status: 'feito' }), ciclo: { reposRecentes: async () => [] } });
+  const { url, entrar } = await subir(t, { raiz, banco, esteira, conversas });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  const pedido = 'No repo acme/app: adicione um arquivo de configuração do bot';
+  const r = await post(url, '/api/esteira/criar', dono, csrf, { agente: 'dev', pedido });
+  const { card, erro: motivo } = await r.json();
+  assert.equal(r.status, 200, motivo);
+  assert.equal(card.titulo, 'Adicione um arquivo de configuração do bot');
+  assert.equal(card.pedido, pedido);
+  const [conversa] = await conversas.listar('gustavo', { agente: 'dev' });
+  assert.equal(conversa.titulo, 'Adicione um arquivo de configuração do bot');
+});
+
 test('com o módulo ligado e sem esteira injetada, o servidor monta a real e a expõe em servidor.esteira', async (t) => {
   const raiz = await fixture(t);
   const claudeCode = { ciclo: { alcancaRepo: async () => ({ ok: true }) }, andamento: () => [] };

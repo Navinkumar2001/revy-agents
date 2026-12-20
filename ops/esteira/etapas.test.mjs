@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, areaDoLote, areaDoTicket, loteAtual, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte, falasDoDono, pedeDesfazer } from "./etapas.mjs";
+import { ABERTURA_DO_QA, cortarTitulo, reservaDoTitulo, semPrefixoDoRepo, tituloDaPr, tituloDoPedido, ETAPAS_NO_AR, EMBUTIDAS, areaDoLote, areaDoTicket, loteAtual, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte, falasDoDono, pedeDesfazer } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -60,7 +60,7 @@ test("pedidoDaEtapa grill: com comandos detectados, o texto não fala em checage
   assert.ok(!t.includes("Primeiro card deste repo"));
   assert.ok(!t.includes("checagem"));
   assert.ok(!t.includes("Configurar"));
-  assert.ok(t.includes('<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa"} -->'));
+  assert.ok(t.includes('<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","titulo":"<nome curto>"} -->'));
 });
 test("pedidoDaEtapa grill: a nota começa pela escolha do nível, com os exemplos, e poupa a rápida de perguntas e skills", () => {
   const t = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "grill", pasta: "/p", mensagens: [] });
@@ -554,9 +554,44 @@ test("tituloDaPr: primeira linha do Summary do spec, cortada em 72 na última pa
   assert.equal(tituloDaPr("# Spec\n\n## Summary\n\nRename the Flash model to 1214.\nMais texto", "pedido"), "Rename the Flash model to 1214.");
   const longa = "Rename the Flash model so that every place that mentions the old name uses the new one";
   const t = tituloDaPr(`## Summary\n\n${longa}\n`, "p");
-  assert.ok(t.length <= 72 && longa.startsWith(t) && longa[t.length] === " ", t);
+  assert.ok(t.length <= 72 && t.endsWith("…") && longa.startsWith(t.slice(0, -1)) && longa[t.length - 1] === " ", t);
   assert.equal(tituloDaPr("## Criteria\n- C1", "Troca o texto\noutra linha"), "Troca o texto");
   assert.ok(tituloDaPr("", longa).length <= 72);
+});
+test("título do card: sem o prefixo do repo, cortado em palavra inteira com reticências", () => {
+  const pedido = "No repo gacherubini/revy-teste-cards: adicione um arquivo de configuração do bot com as chaves e um exemplo de uso";
+  const t = tituloDoPedido(pedido, "gacherubini/revy-teste-cards");
+  assert.ok(t.startsWith("Adicione um arquivo de configuração"), t);
+  assert.ok(t.length <= 70 && t.endsWith("…") && !/\s…$/.test(t), t);
+  assert.ok(pedido.includes(t.slice(1, -1)), "corta numa palavra inteira");
+  assert.equal(tituloDoPedido("No revy-teste-cards: troque o texto", "gacherubini/revy-teste-cards"), "Troque o texto");
+  assert.equal(tituloDoPedido("No repo acme/app:\ncrie a tela X\nmais", null), "Crie a tela X");
+  // "No geral:" não é repo; sem "repo" e sem barra, só sai o nome do repo do card.
+  assert.equal(tituloDoPedido("No geral: troque o texto", "acme/app"), "No geral: troque o texto");
+  assert.equal(tituloDoPedido("Troque o texto do botão"), "Troque o texto do botão");
+  assert.equal(semPrefixoDoRepo("No repo acme/app, troque", "acme/app"), "Troque");
+  assert.equal(cortarTitulo("palavra ".repeat(20), 30).length <= 30, true);
+  assert.equal(cortarTitulo("curto", 30), "curto");
+  assert.equal(cortarTitulo("Adicione o arquivo de exemplo e um texto de uso", 30), "Adicione o arquivo de exemplo…");
+});
+test("título da PR: sem Summary usa o nome que o Grill deu; sem ele, o pedido sem o prefixo do repo", () => {
+  const pedido = "No repo gacherubini/revy-teste-cards: adicione um arquivo de configuração do bot com as chaves e um exemplo de uso";
+  const card = { pedido, repo: "gacherubini/revy-teste-cards", titulo: tituloDoPedido(pedido, "gacherubini/revy-teste-cards") };
+  const semGrill = tituloDaPr("", reservaDoTitulo(card), card.repo);
+  assert.ok(semGrill.startsWith("Adicione um arquivo de configuração do bot") && semGrill.length <= 72 && semGrill.endsWith("…"), semGrill);
+  assert.equal(tituloDaPr("", reservaDoTitulo({ ...card, titulo: "Arquivo de configuração do bot" }), card.repo), "Arquivo de configuração do bot");
+  assert.equal(tituloDaPr("## Summary\n\nAdd the bot config file.\n", reservaDoTitulo({ ...card, titulo: "Arquivo de configuração do bot" }), card.repo), "Add the bot config file.");
+  // Card antigo: o título é o pedido cortado em 70; a PR usa o pedido.
+  assert.ok(tituloDaPr("", reservaDoTitulo({ ...card, titulo: pedido.slice(0, 70) }), card.repo).startsWith("Adicione"));
+});
+test("lerMarcador: o nome curto do card vem em titulo, sem prefixo e até 60 caracteres", () => {
+  const com = (titulo) => lerMarcador(`<!-- esteira {"tipo":"feature","tamanho":"pequeno","tela":false,"nivel":"rapida","titulo":${JSON.stringify(titulo)}} -->`);
+  assert.equal(com("Arquivo de configuração do bot").titulo, "Arquivo de configuração do bot");
+  assert.equal(com("No repo acme/app: tela nova").titulo, "Tela nova");
+  assert.ok(com("x ".repeat(50)).titulo.length <= 60);
+  assert.equal(com("").titulo, undefined);
+  assert.equal(com("linha\nquebrada").titulo, undefined);
+  assert.equal(lerMarcador('<!-- esteira {"tipo":"feature","tamanho":"medio","tela":false} -->').titulo, undefined);
 });
 test("lerQa: critério [pending] vale como passou, com pendente: true", () => {
   const c = lerQa("## Criteria\n- C2 [pending] Bot responde — evidence: conferir no Telegram\n- C3 [pass] t — evidence: e").criterios;

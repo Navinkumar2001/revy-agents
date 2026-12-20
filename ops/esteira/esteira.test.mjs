@@ -13,6 +13,7 @@ import { criarTelegramNoPainel } from "../../site/servidor/telegram-painel.mjs";
 import { criarAvisos } from "./avisos.mjs";
 import { corpoDaPR, criarEsteira, DESFAZER, PARADO_PELO_DONO, JA_RESPONDIDA, MANTER, NADA_LIGADO, OUTRO_CARD, pendentes, PERGUNTA_DESFAZER, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
 import { criarVagas } from "../claude-code/vagas.mjs";
+import { LI } from "./voz.mjs";
 import { lerComandos, limpar, pastaDeTrabalho } from "./pasta.mjs";
 import { definirBrain, qaBarrado } from "./config.mjs";
 import { fileURLToPath } from "node:url";
@@ -398,7 +399,7 @@ test("responder a pergunta do repo com o banco caindo ao gravar o repo: a respos
   await m.esteira.ocioso();
 });
 
-test("responder a pergunta do repo com outro card trabalhando com o dono: 409 sem gravar nada; quando o outro pergunta, entra", { skip: semBanco }, async (t) => {
+test("responder a pergunta do repo com outro card trabalhando com o dono: o repo fica gravado e o Grill entra quando o outro pergunta", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   let perguntar;
   const vez = new Promise((r) => { perguntar = r; });
@@ -411,13 +412,18 @@ test("responder a pergunta do repo com outro card trabalhando com o dono: 409 se
   const b = await m.esteira.criarCard({ ...PEDIDO, repo: null, pedido: "Segundo" });
   const { dados: { id } } = await perguntaDoRepo(banco, b.numero);
   const responder = () => m.esteira.responder({ numero: b.numero, id, respostas: { [PERGUNTA_DO_REPO]: "acme/app" } });
-  await assert.rejects(responder(), (e) => e.status === 409 && e.message === OUTRO_CARD);
-  assert.equal((await tipos(banco, b.numero, "resposta")).length, 0);
-  assert.equal((await lerCard(banco, b.numero)).repo, null);
+  assert.deepEqual(await responder(), { entregue: false, guardada: true });
+  assert.equal((await tipos(banco, b.numero, "resposta")).length, 1);
+  assert.equal((await lerCard(banco, b.numero)).repo, "acme/app");
   assert.equal(m.esteira.vivo(b.numero), false);
+  assert.equal((await tipos(banco, b.numero, "andamento")).find((e) => e.dados.chave === `li-${id}`)?.dados.texto, LI.atrasDe("Primeiro"));
+  // O outro ainda trabalha: o tique não entra, e a mesma resposta de novo não duplica.
+  await m.esteira.tique();
+  assert.equal(m.esteira.vivo(b.numero), false);
+  await assert.rejects(responder(), (e) => e.status === 409);
   perguntar();
   await ate(() => m.esteira.perguntaAberta(a.numero).length === 1);
-  assert.deepEqual(await responder(), { entregue: true, reaberta: true });
+  await m.esteira.tique();
   await ate(() => m.chamadas.length === 2);
   assert.equal(m.chamadas[1].card.numero, b.numero);
   assert.ok(m.chamadas[0].sinal.aborted, "a primeira cedeu a vaga");
@@ -1117,7 +1123,7 @@ test("etapa que não fecha reabre uma vez com o motivo e, na segunda, trava", { 
   assert.match(c.motivo, /não fechou duas vezes: falta o decisoes\.md/);
 });
 
-test("resposta que não reabre por falta de vaga sai do registro e pode ser mandada de novo", { skip: semBanco }, async (t) => {
+test("resposta com outro card trabalhando com o dono: fica gravada, nunca é recusada, e a etapa reabre com ela quando a vaga libera", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   let soltarB;
   const segue = new Promise((r) => { soltarB = r; });
@@ -1130,14 +1136,30 @@ test("resposta que não reabre por falta de vaga sai do registro e pode ser mand
   await ate(() => m.esteira.perguntaAberta(a.numero).length === 1);
   const b = await m.esteira.criarCard({ ...PEDIDO, pedido: "Segundo" });
   await ate(() => m.chamadas.length === 2);
-  await assert.rejects(m.esteira.responder({ numero: a.numero, id: "qa", respostas: { x: "1" } }), (e) => e.status === 409 && e.message === OUTRO_CARD);
-  assert.equal((await tipos(banco, a.numero, "resposta")).length, 0);
+  // Texto digitado e clique chegam pela mesma rota (responder): a resposta fica gravada.
+  assert.deepEqual(await m.esteira.responder({ numero: a.numero, id: "qa", respostas: { x: "1" } }), { entregue: false, guardada: true });
+  assert.equal((await tipos(banco, a.numero, "resposta")).length, 1);
+  assert.equal((await tipos(banco, a.numero, "andamento")).find((e) => e.dados.chave === "li-qa")?.dados.texto, LI.atrasDe("Segundo"));
+  assert.equal(m.esteira.vivo(a.numero), false);
+  await assert.rejects(m.esteira.responder({ numero: a.numero, id: "qa", respostas: { x: "1" } }), (e) => e.status === 409);
+  // O B segue trabalhando: o tique não o derruba (uma etapa por vez com o dono).
+  await m.esteira.tique();
+  assert.equal(m.esteira.vivo(b.numero), true);
+  assert.equal(m.esteira.vivo(a.numero), false);
   soltarB();
   await ate(async () => (await lerCard(banco, b.numero)).etapa === "produto" || !m.esteira.vivo(b.numero));
   await m.esteira.ocioso();
-  const r = await m.esteira.responder({ numero: a.numero, id: "qa", respostas: { x: "1" } });
-  assert.equal(r.reaberta, true);
+  const antes = m.chamadas.length;
+  await m.esteira.tique();
   await m.esteira.ocioso();
+  const reaberta = m.chamadas.slice(antes).find((c) => c.card.numero === a.numero);
+  assert.ok(reaberta, "o tique reabriu o A");
+  assert.match(reaberta.texto, /Respostas: \{"x":"1"\}/);
+  assert.equal(reaberta.primeira, false);
+  // Reaberta uma vez só: o próximo tique não manda a resposta de novo.
+  await m.esteira.tique();
+  await m.esteira.ocioso();
+  assert.equal(m.chamadas.filter((c) => c.card.numero === a.numero && /Respostas:/.test(c.texto)).length, 1);
   assert.equal((await lerCard(banco, a.numero)).estado, "spec-para-aprovar");
 });
 
@@ -1226,6 +1248,60 @@ test("resposta que reabre numa etapa sem a skill de abertura: reaberta false com
   assert.equal(r.reaberta, false);
   assert.match(r.motivo, /^Falta a skill grilling/);
   assert.equal(m.chamadas.length, 1);
+});
+
+// --- títulos do card (teste real de 20 dez) ---
+const PEDIDO_COM_REPO = "No repo acme/app: adicione um arquivo de configuração do bot com as chaves de exemplo e um texto de uso";
+test("título do card: sem o prefixo do repo, cortado em palavra inteira, e a conversa nasce com o mesmo nome", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const regs = [];
+  const m = montar(t, banco, { rodar: { grill: nunca }, conversas: { registrar: async (p, c, o) => { regs.push([c, o]); return { id: c.id }; } } });
+  const card = await m.esteira.criarCard({ ...PEDIDO, pedido: PEDIDO_COM_REPO });
+  assert.ok(card.titulo.startsWith("Adicione um arquivo de configuração do bot"), card.titulo);
+  assert.ok(card.titulo.length <= 70 && card.titulo.endsWith("…"), card.titulo);
+  assert.ok(PEDIDO_COM_REPO.includes(`${card.titulo.slice(1, -1)} `), "corta numa palavra inteira");
+  assert.equal(regs[0][1].titulo, card.titulo);
+  assert.equal(regs[0][0].mensagens[0].texto, PEDIDO_COM_REPO, "o pedido fica inteiro na conversa");
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+});
+
+test("título do card: o nome curto do Grill vira o título do card e da conversa (só se o dono não a renomeou)", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const nomes = [];
+  const m = montar(t, banco, {
+    rodar: { grill: (o) => writeFileSync(join(o.extraDirs[0], "decisoes.md"), `# Decisões\n\n${MARCADOR({ titulo: "Arquivo de configuração do bot" })}\n`), produto: nunca },
+    conversas: { registrar: async (p, c) => ({ id: c.id }), renomear: async (...a) => { nomes.push(a); return { id: a[1], titulo: a[2] }; } },
+  });
+  const card = await m.esteira.criarCard({ ...PEDIDO, pedido: PEDIDO_COM_REPO });
+  await ate(async () => (await lerCard(banco, card.numero)).titulo === "Arquivo de configuração do bot");
+  assert.deepEqual(nomes, [["gustavo", card.conversa, "Arquivo de configuração do bot", { de: card.titulo }]]);
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+});
+
+test("título do card: Grill sem nome curto deixa o título como nasceu e não renomeia a conversa", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const nomes = [];
+  const m = montar(t, banco, { rodar: { produto: nunca }, conversas: { registrar: async (p, c) => ({ id: c.id }), renomear: async (...a) => { nomes.push(a); } } });
+  const card = await m.esteira.criarCard({ ...PEDIDO, pedido: PEDIDO_COM_REPO });
+  await ate(() => m.chamadas.some((c) => c.etapa === "produto"));
+  assert.equal((await lerCard(banco, card.numero)).titulo, card.titulo);
+  assert.deepEqual(nomes, []);
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+});
+
+test("título da PR: sem Summary no spec, o nome curto do card; card sem nome do Grill, o pedido sem o prefixo do repo", { skip: semBanco }, async (t) => {
+  for (const [titulo, espera] of [["Arquivo de configuração do bot", /^Arquivo de configuração do bot$/], [null, /^Adicione um arquivo de configuração do bot com as chaves de exemplo…$/]]) {
+    const banco = await bancoDeTeste(t, { migrado: true });
+    const m = montar(t, banco, { alcanca: DO_DONO });
+    const card = await cardEm(m, banco, { pedido: PEDIDO_COM_REPO, titulo: titulo ?? PEDIDO_COM_REPO.slice(0, 70) }, { repo: "acme/app" });
+    await rodada(m);
+    assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+    assert.match(m.entregas[0].titulo, espera);
+    assert.ok(m.entregas[0].titulo.length <= 72);
+  }
 });
 
 // --- Task 13: despachante, Dev, checagem, PR e recuperação ---
@@ -1858,7 +1934,7 @@ test("tique retoma a etapa do card: produto parado no limite reabre produto com 
   assert.equal((await lerCard(banco, card.numero)).estado, "spec-para-aprovar");
 });
 
-test("processo encerrado que ainda não fechou: nem a resposta nem o tique abrem outra rodada do card até ele fechar", { skip: semBanco }, async (t) => {
+test("processo encerrado que ainda não fechou: a resposta fica guardada, o tique não abre outra rodada até ele fechar, e fechado o grill retoma com ela", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   let fechar;
   const fechou = new Promise((r) => { fechar = r; });
@@ -1871,14 +1947,12 @@ test("processo encerrado que ainda não fechou: nem a resposta nem o tique abrem
   await ate(() => m.esteira.perguntaAberta(card.numero).length === 1);
   m.timers[0].fn();
   assert.equal(m.esteira.vivo(card.numero), false);
-  await assert.rejects(m.esteira.responder({ numero: card.numero, id: "q1", respostas: { x: 1 } }), (e) => e.status === 409 && /ainda está fechando/.test(e.message));
-  assert.equal((await tipos(banco, card.numero, "resposta")).length, 0, "a resposta sai e pode ser mandada de novo");
-  // O mesmo card posto na fila (como o limite deixaria) também não sai pelo tique enquanto o processo não fecha.
-  await mudar(banco, card.numero, { estado: "na-fila", retomar: true });
+  // Responder uma pergunta aberta nunca é recusado: a resposta fica gravada e espera o processo fechar.
+  assert.deepEqual(await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { x: 1 } }), { entregue: false, guardada: true });
+  assert.equal((await tipos(banco, card.numero, "resposta")).length, 1);
   await m.esteira.tique();
-  assert.equal(m.chamadas.length, 1);
-  assert.equal((await lerCard(banco, card.numero)).estado, "na-fila");
-  // Fechou: o tique seguinte retoma a mesma sessão.
+  assert.equal(m.chamadas.length, 1, "nada roda enquanto o processo não fecha");
+  // Fechou: o tique seguinte retoma a mesma sessão, com a resposta.
   fechar();
   await m.esteira.ocioso();
   await m.esteira.tique();
@@ -1887,6 +1961,7 @@ test("processo encerrado que ainda não fechou: nem a resposta nem o tique abrem
   assert.equal(m.chamadas[1].etapa, "grill");
   assert.equal(m.chamadas[1].primeira, false);
   assert.equal(m.chamadas[1].sessao, m.chamadas[0].sessao);
+  assert.match(m.chamadas[1].texto, /Respostas: \{"x":1\}/);
   await m.esteira.ocioso();
 });
 
