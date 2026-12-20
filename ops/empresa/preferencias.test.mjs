@@ -258,6 +258,22 @@ test("prompt: chave desligada não traz instrução, mas a memória geral contin
   assert.equal(contextoDePreferencias(so, "chefe"), "");
 });
 
+test("prompt: Prospecção de id inventado com a chave ligada aprende no painel; no gateway (sem tools) só a memória, sem mandar chamar a tool", () => {
+  const r = montar();
+  const lidos = JSON.parse(readFileSync(arquivoAgentes(r), "utf8"));
+  lidos.agentes["zq-vende-77"] = { nome: "Vende", personagem: "prospeccao", faz: "", instrucoes: "", contas: [], aprende: true, prospeccao: {} };
+  writeFileSync(arquivoAgentes(r), JSON.stringify(lidos));
+  grava(r, "chefe--financas", "sem emoji", "geral");
+  const noGateway = contextoDePreferencias(r, "chefe--zq-vende-77");
+  assert.match(noGateway, /- sem emoji/, "a memória geral continua indo");
+  assert.doesNotMatch(noGateway, /aprender|Aprende com você/, "a entrada do gateway dela não tem a tool");
+  // No Claude Code do painel (chat e Telegram do dono) a chave vale como em todo agente.
+  const noPainel = contextoParaClaudeCode(r, "chefe", "zq-vende-77");
+  assert.match(noPainel, /- sem emoji/);
+  assert.match(noPainel, /mcp__memoria__aprender/);
+  assert.deepEqual(quemAprende(r, "chefe", "chefe--zq-vende-77"), { pessoa: "chefe", agente: "zq-vende-77" });
+});
+
 test("prompt: instrução diz o que não gravar e que só vale o que a pessoa disse", () => {
   const texto = contextoDePreferencias(montar(), "chefe");
   assert.match(texto, /PRÓPRIA pessoa/);

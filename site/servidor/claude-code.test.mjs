@@ -1393,6 +1393,33 @@ test('rodarEtapa: com "Aprende" desligado (o padrão de quem já existe), a etap
   assert.ok(!chamadas[0].settings.permissions.allow.includes('mcp__memoria__aprender'));
 });
 
+// "Aprende" igual para todos (decisão 3): ligar a chave num Desenvolvedor ou numa Prospecção de id inventado faz a memória e a
+// tool entrarem no chat do Claude Code, como em qualquer agente; desligada (o padrão de quem já existia), só a memória vai.
+function raizDoTipo(t, tipo, { aprende }) {
+  const raiz = raizDoCard(t, { aprende });
+  const arq = join(raiz, 'config', 'agentes.json'), lido = JSON.parse(readFileSync(arq, 'utf8'));
+  const { esteira, ...base } = lido.agentes[INVENTADO];
+  lido.agentes[INVENTADO] = tipo === 'prospeccao' ? { ...base, prospeccao: {} } : { ...base, esteira };
+  writeFileSync(arq, JSON.stringify(lido));
+  return raiz;
+}
+for (const tipo of ['desenvolvedor', 'prospeccao']) {
+  test(`enviar (chat) com ${tipo} de id inventado: "Aprende" ligado leva as anotações, o MCP memoria e a tool; desligado, só as anotações`, async (t) => {
+    for (const aprende of [true, false]) {
+      const raiz = raizDoTipo(t, tipo, { aprende }), chamadas = [];
+      const cc = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: async (o) => { chamadas.push(o); return ok(o); } });
+      await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: INVENTADO });
+      const o = chamadas[0];
+      assert.match(o.sistema, /- prefere resposta curta/, `${tipo}/${aprende}: a memória geral vai sempre, como na Revy`);
+      assert.match(o.sistema, /seu jeito de trabalhar[\s\S]*- PR sempre em inglês/);
+      assert.equal(/mcp__memoria__aprender/.test(o.sistema), aprende);
+      assert.equal(o.settings.permissions.allow.includes('mcp__memoria__aprender'), aprende);
+      assert.equal(o.mcpConfig?.mcpServers?.memoria?.env.BRAIN_MCP_AGENTE, aprende ? INVENTADO : undefined);
+      if (tipo === 'prospeccao') assert.ok(o.settings.permissions.deny.includes('Bash'), 'a Prospecção continua sem terminal');
+    }
+  });
+}
+
 // ---------- rotina por evento (Task 2.5) ----------
 const TOKEN_ROTINA = 'gho_' + 'Zz9x'.repeat(9);
 const HOOK_DA_ROTINA = fileURLToPath(new URL('../../ops/claude-code/rotina-hook.mjs', import.meta.url));

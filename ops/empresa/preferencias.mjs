@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { gravarAtomico } from "../comum/util.mjs";
 import { PERFIL_REFLEXAO, PESSOA_COLETA } from "../pessoas/pessoa-base.mjs";
 import { agentesDaPessoa, lerPessoas } from "../pessoas/pessoa.mjs";
-import { REVY, agenteDaEntrada, idDaEntrada, lerAgentes, pessoaDaEntrada } from "../agente/agentes.mjs";
+import { REVY, agenteDaEntrada, idDaEntrada, lerAgentes, pessoaDaEntrada, tipoDoAgente } from "../agente/agentes.mjs";
 import { acharSegredos } from "./git-sync.mjs";
 import { escreverFato, lerFato } from "./fatos.mjs";
 import { diaDe } from "./memoria.mjs";
@@ -160,10 +160,13 @@ export function instrucaoDeAprender(ferramenta) {
 }
 
 // Prompt do turno: a instrução (chave ligada) e a memória geral (agente que não é a Revy). Chave desligada não traz instrução.
+// A entrada da Prospecção no gateway não tem tool nenhuma (ops/agente/config.mjs, entradaDeAgente): lá a instrução de chamar
+// o `aprender` mandaria o modelo atrás de uma tool que não existe. Ele aprende onde trabalha, no Claude Code do painel.
 export function contextoDePreferencias(raiz, entrada) {
   try {
     const q = quemAprende(raiz, pessoaDaEntrada(String(entrada)), entrada);
-    const partes = [memoriaDaPessoaParaOPrompt(raiz, entrada), q.erro ? "" : instrucaoDeAprender(`brain_${q.pessoa}__aprender`)];
+    const semTools = !q.erro && tipoDoAgente(lerAgentes(raiz)[q.agente]) === "prospeccao";
+    const partes = [memoriaDaPessoaParaOPrompt(raiz, entrada), q.erro || semTools ? "" : instrucaoDeAprender(`brain_${q.pessoa}__aprender`)];
     return partes.filter(Boolean).join("\n\n");
   } catch { return ""; }
 }
