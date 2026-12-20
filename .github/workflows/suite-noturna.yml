@@ -1,0 +1,202 @@
+# A suíte do motor (`node --test`) no GitHub Actions, toda noite. Nunca na VPS: lá ela já derrubou a máquina por falta
+# de memória (7 dez 2026).
+#
+# Dois modos (o critério de "teste de tela" mora em ops/operacao/suite-noturna.mjs, `arquivos <modo>`):
+#   - sem-tela: de segunda a sábado, 06:00 UTC (03:00 em Brasília). Tudo menos os arquivos que abrem navegador. Teto 15 min.
+#   - inteira: domingo, 06:00 UTC. A suíte toda, com o Chromium do Playwright. Teto 35 min.
+# À mão (Run workflow) escolhe o modo; a PR que mexe neste arquivo roda o sem-tela.
+#
+# Custo, como rodar à mão e o card automático quando fica vermelha: .github/workflows/README.md.
+#
+# - `decidir` (segundos): escolhe o modo e, na rodada agendada, para aqui se a main não mudou desde a última execução verde
+#   do MESMO modo (o modo vai no nome do run). À mão e na PR, roda sempre.
+# - `suite`: Postgres (pgvector, como na VPS) para BRAIN_DB_URL_TESTE, o Chromium só no modo inteira, e a suíte. O que
+#   falhou vira o artifact suite-falhas-1 (falhas.txt, 7 dias), que o timer lento da VPS lê para abrir o card do
+#   Desenvolvedor (ops/operacao/suite-noturna.mjs).
+#
+# Sem segredo: só o token automático do próprio run, para o `decidir` ler as execuções anteriores.
+name: suite-noturna
+run-name: "suite-noturna: ${{ (github.event_name == 'schedule' && github.event.schedule == '0 6 * * 0') && 'inteira' || (github.event_name == 'workflow_dispatch' && inputs.modo) || 'sem-tela' }}"
+
+on:
+  schedule:
+    - cron: "0 6 * * 1-6" # sem-tela, 03:00 em Brasília
+    - cron: "0 6 * * 0" # inteira, domingo
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: Qual suíte
+        type: choice
+        options: [sem-tela, inteira]
+        default: sem-tela
+  pull_request:
+    paths:
+      - .github/workflows/suite-noturna.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: suite-noturna
+  cancel-in-progress: false
+
+jobs:
+  decidir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: read
+    outputs:
+      rodar: ${{ steps.d.outputs.rodar }}
+      modo: ${{ steps.d.outputs.modo }}
+    steps:
+      - id: d
+        name: Qual modo, e a main mudou desde a última verde dele?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          AGENDA: ${{ github.event.schedule }}
+          PEDIDO: ${{ inputs.modo }}
+        run: |
+          set -euo pipefail
+          case "${GITHUB_EVENT_NAME}" in
+            schedule) if [ "${AGENDA}" = "0 6 * * 0" ]; then modo=inteira; else modo=sem-tela; fi ;;
+            workflow_dispatch) modo="${PEDIDO:-sem-tela}" ;;
+            *) modo=sem-tela ;;
+          esac
+          echo "modo=${modo}" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_EVENT_NAME}" != "schedule" ]; then echo "rodar=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          verde=$(gh run list --workflow suite-noturna.yml --branch main --status success --limit 30 --json headSha,displayTitle \
+            -q "[.[] | select(.displayTitle == \"suite-noturna: ${modo}\")][0].headSha // \"\"")
+          if [ "${verde}" = "${GITHUB_SHA}" ]; then
+            echo "::notice::a main (${GITHUB_SHA::7}) já passou verde no modo ${modo}; a suíte não roda hoje"
+            echo "rodar=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "rodar=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  suite:
+    needs: decidir
+    if: needs.decidir.outputs.rodar == 'true'
+    runs-on: ubuntu-latest
+    # O teto do custo: 15 min no sem-tela, 35 no inteira (o `timeout` do passo corta a suíte 2 min antes e ela fica
+    # vermelha). Concorrência 2: são 2 vCPUs, e com 4 a suíte ficou mais lenta (validação de 20 dez 2026).
+    timeout-minutes: ${{ needs.decidir.outputs.modo == 'inteira' && 35 || 15 }}
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: teste
+          POSTGRES_PASSWORD: teste
+          POSTGRES_DB: brain_teste
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U teste -d brain_teste"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      BRAIN_DB_URL_TESTE: postgres://teste:teste@localhost:5432/brain_teste
+      MODO: ${{ needs.decidir.outputs.modo }}
+      TELA: ${{ needs.decidir.outputs.modo == 'inteira' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - id: node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      # Os caches são salvos logo depois de montados, não no fim do job: com a suíte vermelha, o fim nunca salvaria.
+      - id: nm
+        name: Cache das dependências
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules
+            desktop/node_modules
+          key: nm-${{ runner.os }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('package-lock.json', 'desktop/package-lock.json') }}
+
+      - name: Dependências (só sem cache)
+        if: steps.nm.outputs.cache-hit != 'true'
+        run: |
+          npm ci --no-audit --no-fund
+          # Do desktop, só as de produção (js-yaml, electron-updater): o Electron não é baixado.
+          npm ci --prefix desktop --omit=dev --ignore-scripts --no-audit --no-fund
+
+      - if: steps.nm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            node_modules
+            desktop/node_modules
+          key: ${{ steps.nm.outputs.cache-primary-key }}
+
+      # O Chromium só no modo inteira: o sem-tela não roda nenhum arquivo que abre navegador.
+      - id: pw
+        if: env.TELA == 'true'
+        name: Versão do Playwright
+        run: echo "versao=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - id: chromium
+        if: env.TELA == 'true'
+        name: Cache do Chromium
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ steps.pw.outputs.versao }}
+
+      - name: Chromium do Playwright (só sem cache)
+        if: env.TELA == 'true' && steps.chromium.outputs.cache-hit != 'true'
+        run: npx playwright install --no-shell chromium
+
+      - if: env.TELA == 'true' && steps.chromium.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.chromium.outputs.cache-primary-key }}
+
+      - name: Chromium e git para os testes
+        run: |
+          if [ "${TELA}" = "true" ]; then
+            echo "CHROME_PATH=$(node -p "require('playwright').chromium.executablePath()")" >> "$GITHUB_ENV"
+          fi
+          # O Ubuntu 24.04 barra o namespace do sandbox do Chrome; o PDF (ops/arquivos) chama o Chrome sem --no-sandbox.
+          # Vale também no sem-tela: o runner já traz o Google Chrome, e um teste que gera PDF por dentro o acha sozinho.
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
+          git config --global user.name "suite-noturna"
+          git config --global user.email "suite-noturna@users.noreply.github.com"
+
+      - name: Suíte (${{ env.MODO }})
+        run: |
+          mkdir -p saida
+          mapfile -t arquivos < <(node ops/operacao/suite-noturna.mjs arquivos "${MODO}")
+          echo "modo ${MODO}: ${#arquivos[@]} arquivos de teste"
+          if [ "${TELA}" = "true" ]; then teto=33m; else teto=13m; fi
+          # Teste travado falha em 3 min em vez de comer a noite.
+          timeout "${teto}" node --test --test-concurrency=2 --test-timeout=180000 \
+            --test-reporter=dot --test-reporter-destination=stdout \
+            --test-reporter=tap --test-reporter-destination=saida/saida.tap \
+            "${arquivos[@]}"
+
+      - name: Testes que falharam
+        if: failure()
+        run: |
+          mkdir -p saida
+          node ops/operacao/suite-noturna.mjs falhas saida/saida.tap --raiz "${GITHUB_WORKSPACE}" > saida/falhas.txt
+          {
+            echo "### Testes que falharam ($(wc -l < saida/falhas.txt))"
+            head -100 saida/falhas.txt | sed 's/^/- /'
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Artifact das falhas
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-falhas-1
+          path: saida/falhas.txt
+          retention-days: 7
+          if-no-files-found: ignore
