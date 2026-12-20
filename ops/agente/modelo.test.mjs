@@ -203,3 +203,42 @@ test("aviso do topo: só quando nenhum modelo do seletor roda; com o Claude Code
   assert.equal(conecteUmModelo({}, { claudeCode: true }), FALTA_CHAVE_DO_GATEWAY);
   assert.doesNotMatch(FALTA_CHAVE_PELO_APP, /terminal|node /);
 });
+
+// ---- um seletor só para todo agente (agentes iguais, decisão 6) ----
+test('seletorDoTipo: todo tipo traz DeepSeek, Ember e Claude, nessa ordem, sem nome de motor; o que não roda vem avisado', async () => {
+  const { seletorDoTipo, AVISO_SEM_CHAVE_DEEPSEEK, AVISO_SEM_CLAUDE } = await import('./modelo.mjs');
+  for (const env of [{}, { OPENCODE_API_KEY: 'x' }, { DEEPSEEK_API_KEY: 'x' }, { ANTHROPIC_API_KEY: 'y' }]) for (const claudeCode of [true, false]) for (const tipo of ['comum', 'desenvolvedor', 'prospeccao']) {
+    const { modelos } = seletorDoTipo(tipo, { env, claudeCode });
+    assert.deepEqual(modelos.map((m) => m.nome), ['DeepSeek', 'Ember', 'Claude'], `${tipo} ${JSON.stringify(env)}`);
+    assert.doesNotMatch(JSON.stringify(modelos.map(({ nome, aviso }) => [nome, aviso])), /claude code|openclaw|opencode|gateway/i);
+    for (const m of modelos) {
+      assert.equal(m.disponivel, !m.aviso, `${tipo} ${m.nome}: só quem não roda tem aviso`);
+      assert.ok(m.esforcos.includes(m.padrao), 'o esforço padrão é um dos que ele aceita');
+    }
+  }
+  // Sem chave nenhuma: DeepSeek e Ember avisam a mesma coisa, em todo tipo; o Claude do comum sem Claude Code nem chave também avisa.
+  for (const tipo of ['comum', 'desenvolvedor', 'prospeccao']) assert.deepEqual(seletorDoTipo(tipo, { env: {}, claudeCode: true }).modelos.slice(0, 2).map((m) => m.aviso), [AVISO_SEM_CHAVE_DEEPSEEK, AVISO_SEM_CHAVE_DEEPSEEK]);
+  assert.equal(seletorDoTipo('comum', { env: {}, claudeCode: false }).modelos[2].aviso, AVISO_SEM_CLAUDE);
+});
+
+test('seletorDoTipo: os que rodam no comum são os de opcoesDaConversa; Desenvolvedor e Prospecção usam os refs da esteira e mudam só o marcado', async () => {
+  const { seletorDoTipo, opcoesDaConversa, padraoDaConversa } = await import('./modelo.mjs');
+  const { modelosDaEsteira } = await import('../esteira/config.mjs');
+  for (const env of [{}, { OPENCODE_API_KEY: 'x' }, { DEEPSEEK_API_KEY: 'x', ANTHROPIC_API_KEY: 'y' }]) for (const claudeCode of [true, false]) {
+    const comum = seletorDoTipo('comum', { env, claudeCode });
+    assert.deepEqual(comum.modelos.filter((m) => m.disponivel).map((m) => m.ref), opcoesDaConversa(env, {}, { claudeCode }).map((m) => m.ref), 'a rota por modelo não muda');
+    const primeiro = comum.modelos.find((m) => m.disponivel);
+    assert.deepEqual(comum.padrao, padraoDaConversa(env) ?? (primeiro ? { modelo: primeiro.ref, esforco: primeiro.padrao } : null));
+    const dev = seletorDoTipo('desenvolvedor', { env, claudeCode }), pro = seletorDoTipo('prospeccao', { env, claudeCode });
+    assert.deepEqual(dev.modelos.map((m) => m.ref), ['claude-code-deepseek', 'claude-code-ember', 'claude-code']);
+    assert.deepEqual(dev.modelos.filter((m) => m.disponivel).map(({ ref, nome, esforcos, padrao }) => ({ ref, nome, esforcos, padrao })), modelosDaEsteira(env), 'o Novo pedido grava o mesmo valor de antes');
+    assert.deepEqual(pro.modelos, dev.modelos);
+    assert.equal(dev.padrao.modelo, 'claude-code', 'o card abre no Claude, como a esteira');
+    assert.equal(pro.padrao.modelo, env.OPENCODE_API_KEY ? 'claude-code-deepseek' : 'claude-code', 'a Prospecção abre no DeepSeek quando ele roda');
+  }
+});
+
+test('seletoresDosTipos: um seletor por tipo, e tipo desconhecido não existe (a tela cai no comum)', async () => {
+  const { seletoresDosTipos } = await import('./modelo.mjs');
+  assert.deepEqual(Object.keys(seletoresDosTipos({ env: {}, claudeCode: true })), ['comum', 'desenvolvedor', 'prospeccao']);
+});

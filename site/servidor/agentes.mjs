@@ -19,7 +19,7 @@ import { baixarMarcas, CATALOGO, temMarca } from '../../ops/conexoes/composio.mj
 import { nomeDe } from './perfil.mjs';
 import { lerModelos, modeloPorId, cronDoModelo } from '../../ops/agente/modelos-de-agente.mjs';
 import { lerContas } from '../../ops/claude-code/contas.mjs';
-import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
+import { seletorDoTipo } from '../../ops/agente/modelo.mjs';
 import { CONTA_DA_PROSPECCAO, PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
 import { SKILLS_DA_ETAPA, ETAPAS_NO_AR } from '../../ops/esteira/etapas.mjs';
@@ -136,8 +136,8 @@ function opcoesDaProspeccao(raiz, env) {
   const contas = lerContas(raiz).contas.map((c) => c.nome);
   return {
     padrao: PROSPECCAO_PADRAO, contas, contaPadrao: contas.includes(CONTA_DA_PROSPECCAO) ? CONTA_DA_PROSPECCAO : null,
-    modelos: [{ ...CLAUDE_CODE_DEEPSEEK, temChave: temClaudeCodeDeepseek(env) }, { ...CLAUDE_CODE_EMBER, temChave: temClaudeCodeDeepseek(env) }, { ...CLAUDE_CODE, temChave: true }]
-      .map(({ ref, nome, esforcos, padrao, temChave }) => ({ ref, nome, esforcos: [...esforcos], padrao, temChave })),
+    // A mesma lista do seletor do chat deste agente (seletorDoTipo): os mesmos nomes, na mesma ordem.
+    modelos: seletorDoTipo('prospeccao', { env }).modelos.map(({ ref, nome, esforcos, padrao, disponivel }) => ({ ref, nome, esforcos, padrao, temChave: disponivel })),
   };
 }
 

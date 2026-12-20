@@ -1,7 +1,7 @@
 // Config da esteira (pedido -> PR) do agente Desenvolvedor: etapas, freios, modelos e as regras de repo, push, main e brain.
 import { spawnSync } from "node:child_process";
 import { erro, ehObjeto as objeto } from "../comum/util.mjs";
-import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCodeOpencode, temClaudeCodeDeepseek } from "../agente/modelo.mjs";
+import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCodeOpencode, temClaudeCodeDeepseek, seletorDoTipo } from "../agente/modelo.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { nivelDo } from "./nivel.mjs";
 
@@ -80,8 +80,9 @@ export function podeMandarNaMain(repo, regras) {
 // card, sem --model; o Claude Code (DeepSeek) só existe com a chave do OpenCode no ambiente. O OpenClaw (DeepSeek V4.1
 // Flash) não entra: a esteira é o `claude` CLI num worktree.
 const DA_ESTEIRA = [CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, CLAUDE_CODE];
+// A lista do Novo pedido é a do seletor do Desenvolvedor (seletorDoTipo), só com o que roda: uma lista só para todo agente.
 export const modelosDaEsteira = (env = process.env) =>
-  DA_ESTEIRA.filter((m) => !ehClaudeCodeOpencode(m.ref) || temClaudeCodeDeepseek(env)).map(({ ref, nome, esforcos, padrao }) => ({ ref, nome, esforcos: [...esforcos], padrao }));
+  seletorDoTipo("desenvolvedor", { env }).modelos.filter((m) => m.disponivel).map(({ ref, nome, esforcos, padrao }) => ({ ref, nome, esforcos, padrao }));
 // Sem modelo, o Claude Code; sem esforço, o padrão do modelo. O resto dá 400.
 export function escolhaDoCard({ modelo, esforco } = {}, env = process.env) {
   const m = DA_ESTEIRA.find((x) => x.ref === (modelo ?? CLAUDE_CODE.ref));

@@ -123,6 +123,42 @@ export const opcoesDaConversa = (env = process.env, precos = {}, { claudeCode = 
     ...(claudeCode ? [{ ...CLAUDE_CODE, nome: NOMES_DO_SELETOR.claude, entrada: null }] : claudeApi ? [doGateway(claudeApi, NOMES_DO_SELETOR.claude)] : []),
   ];
 };
+// Um seletor só para todo agente (decisão 6 de "agentes iguais", 20 dez 2026): os mesmos três nomes, na mesma ordem, vindos
+// daqui. O tipo do agente só decide por qual motor cada nome roda (o comum usa o gateway para DeepSeek e Ember; quem só roda no
+// Claude Code, o Desenvolvedor e a Prospecção, usa o Claude Code para os três) e qual vem marcado. A tela não vê motor nenhum.
+// Cada modelo vem com `disponivel` e, quando não roda, o `aviso` do que falta; a tela só deixa escolher o que roda.
+export const AVISO_SEM_CHAVE_DEEPSEEK = 'Falta a chave. Conecte no passo DeepSeek de Configurações.';
+export const AVISO_SEM_CLAUDE = 'Falta entrar no Claude. Conecte no passo Claude de Configurações.';
+export const TIPOS_SO_CLAUDE_CODE = Object.freeze(['desenvolvedor', 'prospeccao']);
+const DO_CLAUDE_CODE = [CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, CLAUDE_CODE];
+// O que vem marcado numa conversa nova de quem só roda no Claude Code: o Desenvolvedor abre o card no Claude (o padrão da
+// esteira, ops/esteira/config.mjs); a Prospecção, no DeepSeek (o padrão do bloco dela, ops/prospeccao/config.mjs).
+const PADRAO_DO_TIPO = { desenvolvedor: CLAUDE_CODE.ref, prospeccao: CLAUDE_CODE_DEEPSEEK.ref };
+const itemDoSeletor = ({ ref, nome, esforcos, padrao, contexto, entrada = null }, aviso) => ({ ref, nome, esforcos: [...esforcos], padrao, contexto, entrada, disponivel: !aviso, aviso: aviso || null });
+// `claudeCode`: o Claude Code existe neste painel (terminalLigado). `tipo`: o de tipoDoAgente ('comum' por padrão).
+export function seletorDoTipo(tipo = 'comum', { env = process.env, precos = {}, claudeCode = false } = {}) {
+  if (TIPOS_SO_CLAUDE_CODE.includes(tipo)) {
+    const modelos = DO_CLAUDE_CODE.map((m) => itemDoSeletor({ ...m, nome: NOMES_DO_SELETOR[m === CLAUDE_CODE ? 'claude' : m === CLAUDE_CODE_EMBER ? 'ember' : 'deepseek'] }, ehClaudeCodeOpencode(m.ref) && !temClaudeCodeDeepseek(env) ? AVISO_SEM_CHAVE_DEEPSEEK : null));
+    const marcado = modelos.find((m) => m.ref === PADRAO_DO_TIPO[tipo] && m.disponivel) ?? modelos.find((m) => m.disponivel);
+    return { modelos, padrao: marcado ? { modelo: marcado.ref, esforco: marcado.padrao } : null };
+  }
+  // Agente comum: os que rodam são exatamente os de opcoesDaConversa; os que faltam entram avisados, no lugar deles na ordem.
+  const rodam = opcoesDaConversa(env, precos, { claudeCode });
+  const doNome = (nome) => rodam.find((m) => m.nome === nome);
+  const faltando = (ref, nome, aviso) => itemDoSeletor({ ...MODELOS.find((m) => m.ref === ref), nome }, aviso);
+  const ember = `opencode-go/${EMBER_ID}`;
+  const modelos = [
+    doNome(NOMES_DO_SELETOR.deepseek) ? itemDoSeletor(doNome(NOMES_DO_SELETOR.deepseek)) : faltando(MODELOS[0].ref, NOMES_DO_SELETOR.deepseek, AVISO_SEM_CHAVE_DEEPSEEK),
+    ...(FORA_DO_SELETOR.includes(ember) ? [] : [doNome(NOMES_DO_SELETOR.ember) ? itemDoSeletor(doNome(NOMES_DO_SELETOR.ember)) : faltando(ember, NOMES_DO_SELETOR.ember, AVISO_SEM_CHAVE_DEEPSEEK)]),
+    doNome(NOMES_DO_SELETOR.claude) ? itemDoSeletor(doNome(NOMES_DO_SELETOR.claude)) : faltando('anthropic/claude-sonnet-5-5', NOMES_DO_SELETOR.claude, AVISO_SEM_CLAUDE),
+  ];
+  // Sem chave do gateway, o primeiro que roda (o Claude), como a tela já fazia.
+  const primeiro = modelos.find((m) => m.disponivel);
+  return { modelos, padrao: padraoDaConversa(env) ?? (primeiro ? { modelo: primeiro.ref, esforco: primeiro.padrao } : null) };
+}
+// Os três seletores que a tela pode precisar, pelo tipo do agente da conversa (estadoAgentes manda o `tipo`).
+export const seletoresDosTipos = (opcoes) => Object.fromEntries(['comum', ...TIPOS_SO_CLAUDE_CODE].map((tipo) => [tipo, seletorDoTipo(tipo, opcoes)]));
+
 // O aviso do topo da conversa: só quando nenhum modelo do seletor roda. O seletor só lista modelo com chave (opcoesDaConversa
 // e a lista da esteira), então com o Claude Code logado o Claude está lá e não há o que avisar. `soClaudeCode`: agente que
 // só roda no Claude Code (Desenvolvedor, Prospecção); a chave do gateway só conta para ele se for a do OpenCode.

@@ -461,6 +461,13 @@ test('app de desktop sem chave do gateway: com o Claude Code logado o topo não 
  assert.equal(ausente.estado.agente.aviso, CONECTE_PELO_APP); assert.equal(ausente.estado.agente.avisoSoClaudeCode, CONECTE_PELO_APP);
  const semNada = await ausente.post('/api/projetos/melhorar', { texto: 'instruções' });
  assert.equal((await semNada.json()).erro, CONECTE_PELO_APP);
+ // Um seletor por tipo (agentes iguais): os três nomes em todo tipo, só o Claude roda, e cada um leva o aviso do topo dele.
+ for (const [tipo, s] of Object.entries(logado.estado.seletores)) {
+  assert.deepEqual(s.modelos.map(m => [m.nome, m.disponivel]), [['DeepSeek', false], ['Ember', false], ['Claude', true]], tipo);
+  assert.equal(s.padrao.modelo, 'claude-code', tipo); assert.equal(s.aviso, null, tipo);
+ }
+ assert.deepEqual(Object.keys(ausente.estado.seletores), ['comum', 'desenvolvedor', 'prospeccao']);
+ for (const s of Object.values(ausente.estado.seletores)) assert.equal(s.aviso, CONECTE_PELO_APP);
 });
 
 test('sinais: pergunta refeita logo depois e turno cortado viram sinal; recusar no cartão também', async t => {
