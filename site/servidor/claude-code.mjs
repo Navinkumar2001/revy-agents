@@ -1,7 +1,7 @@
 // Claude Code no Chat: o que o painel chama em /api/claude-code/*. Junta o login (ops/claude-code/login.mjs), o repo citado,
 // a worktree da conversa (ciclo.mjs), as permissões (permissoes.mjs) e a execução do `claude` oficial (execucao.mjs).
 // Os passos vão para o mesmo arquivo que o agente usa (ops/agente/passos.mjs), então o painel os mostra ao vivo sem tela nova.
-import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
@@ -18,7 +18,8 @@ import { acharRepo, atualizarSoLeitura, ehBaseDeRotina, garantirClone, listarLoc
 import { listaSoLeitura, nomeDaPasta, remotoSoLeitura, slugSoLeitura } from '../../ops/claude-code/so-leitura.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
-import { configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao } from '../../ops/claude-code/permissoes.mjs';
+import { configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao, configuracaoRestrita, soLeituraEm } from '../../ops/claude-code/permissoes.mjs';
+import { PEDIDO_DE_RESUMO, conferirResumo, notaDaSkill, notaDoProjeto, notaDoResumo, pastasDoContexto, projetoDaConversa, resumoDaResposta } from './contexto-da-conversa.mjs';
 import { NAVEGADORES, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
 import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
 import { configMcpMemoria } from '../../ops/claude-code/memoria-mcp.mjs';
@@ -198,7 +199,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   const apelidos = () => { try { return JSON.parse(readFileSync(join(raiz, 'config', 'claude-repos.json'), 'utf8')); } catch { return {}; } };
 
   // `modelo`: 'claude-code' (assinatura, pela conta) ou 'claude-code-deepseek' (OpenCode Go, sem conta nem login).
-  async function enviar({ texto, conversa, esforco, pessoa, conta = 'pessoal', anexos, modelo = CLAUDE_CODE.ref, agente = null }) {
+  // `skill` (com `chamada`), `projeto` e `resumo`: as mesmas notas e conferências do chat no gateway (contexto-da-conversa.mjs),
+  // com caminho absoluto; as pastas delas entram como --add-dir só de leitura.
+  async function enviar({ texto, conversa, esforco, pessoa, conta = 'pessoal', anexos, modelo = CLAUDE_CODE.ref, agente = null, skill = null, chamada = false, projeto = null, resumo = null }) {
     // Anexos: os mesmos do chat do agente (salvos por /api/arquivos/enviar). O Claude Code recebe o caminho absoluto e abre com Read.
     let arquivos = [];
     if (anexos !== undefined && anexos !== null) {
@@ -212,6 +215,15 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
     if (esforco !== undefined && esforco !== null && !CLAUDE_CODE.esforcos.includes(esforco)) throw erro(400, 'Esforço indisponível para o Claude Code.');
     if (!ehClaudeCode(modelo)) throw erro(400, 'Modelo indisponível para o Claude Code.');
+    // Projeto fechado para a pessoa, skill ou projeto que não existem e resumo torto: recusa antes de rodar, como no gateway.
+    if (resumo !== null && resumo !== undefined) conferirResumo(resumo);
+    const doProjeto = projeto !== null && projeto !== undefined ? projetoDaConversa(raiz, projeto, pessoa) : null;
+    const notasDoContexto = [
+      ...(doProjeto ? [notaDoProjeto(doProjeto, { base: raiz })] : []),
+      ...(resumo ? [notaDoResumo(resumo)] : []),
+      ...(skill !== null && skill !== undefined ? [notaDaSkill(raiz, skill, { chamada, base: raiz })] : []),
+    ];
+    const pastasLidas = pastasDoContexto(raiz, { skill, projeto: doProjeto });
     // DeepSeek: a chave do OpenCode no lugar do login; sem conta, sem limite de assinatura e com pasta própria (contas.mjs).
     const deepseek = ehClaudeCodeOpencode(modelo);
     const chaveOpencode = deepseek ? chaveDoOpencode() : null;
@@ -361,18 +373,19 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // Os servidores fixos (navegador, prospecção) entram depois e ganham em nome repetido.
       if (Object.keys(m.servidores).length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
       const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, aprende, rotina, conexoes: Object.keys(m.servidores), aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude') } : null, node: process.execPath, script: HOOK, reposDir };
-      const settings = ehProspeccao
+      const settings = soLeituraEm(ehProspeccao
         ? configuracaoDoAgenteProspeccao({ ...sessao, pastaDoAgente: pastaProspeccao, raiz, mcp: execProsp !== null })
-        : configuracaoDaSessao({ ...sessao, escrita: true });
+        : configuracaoDaSessao({ ...sessao, escrita: true }), pastasLidas);
       // O agente de Prospecção não tem a nota de commit: escreve na pasta dele e o commit não é dele.
       const nota = ehProspeccao ? null : semShell ? NOTA_SEM_SHELL(p.branch) : NOTA(p.cwd, p.branch, livre, !repo);
       const avisos = [...((p.nota ?? p.primeira) && nota ? [nota] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
       if (ciclo.consumirParado(id)) avisos.unshift(NOTA_PARADO);
       if (arquivos.length) avisos.push(notaDeAnexosDoClaude(arquivos.map((a) => a.caminho)));
       if (notaDoCartao) avisos.push(notaDoCartao);
+      avisos.push(...notasDoContexto);
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r, recomecou = false;
-      const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}`, extraDirs: [pastaProspeccao] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, parciais: true, sinal: parar.signal, aoEvento: passo, ...(envConta && { env: envConta }),
+      const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), ...((ehProspeccao || pastasLidas.length) && { extraDirs: [...(ehProspeccao ? [pastaProspeccao] : []), ...pastasLidas] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, parciais: true, sinal: parar.signal, aoEvento: passo, ...(envConta && { env: envConta }),
         // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
         aoSessao: () => ciclo.iniciou(id) });
       try {
@@ -443,6 +456,52 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       falhas.anotar(pessoa, id, e?.message ?? String(e));
       throw e;
     } finally { passo({ tipo: 'fim' }); ocupados.delete(trava); soltarVaga(); await soltarExecucao('interrompida').catch(() => {}); }
+  }
+
+  // "Resumir e continuar em conversa nova" numa conversa do Claude Code: o mesmo pedido do gateway (PEDIDO_DE_RESUMO), na sessão
+  // da conversa (--resume, na worktree dela e na mesma conta), sem nenhuma tool nem MCP. Divide a trava com o envio. O texto
+  // volta para o painel abrir a conversa nova, que tem outro id e por isso começa outra sessão; nada é gravado aqui.
+  async function resumir({ conversa, pessoa, conta = 'pessoal', modelo = CLAUDE_CODE.ref, sinal } = {}) {
+    if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
+    if (!ehClaudeCode(modelo)) throw erro(400, 'Modelo indisponível para o Claude Code.');
+    const deepseek = ehClaudeCodeOpencode(modelo);
+    const chaveOpencode = deepseek ? chaveDoOpencode() : null;
+    if (deepseek && !chaveOpencode) throw erro(503, SEM_CHAVE_DO_DEEPSEEK);
+    if (deepseek) conta = null;
+    if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
+    const id = conversa.toLowerCase(), trava = `${pessoa}:${id}`;
+    if (ocupados.has(trava)) throw erro(503, OCUPADA);
+    const salvo = ciclo.estadoDe(id);
+    if (etapas.has(id) || salvo?.card != null) throw erro(409, DO_CARD);
+    if (!salvo?.iniciada || typeof salvo.cwd !== 'string' || !existsSync(salvo.cwd)) throw erro(409, 'Esta conversa ainda não tem o que resumir no Claude Code.');
+    const login = deepseek ? { estado: 'logado', dica: '' } : await estado({ forcar: true, conta });
+    if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude Code não está logado na VPS. ${login.dica}`);
+    if (ocupados.has(trava)) throw erro(503, OCUPADA);
+    if (!deepseek) prepararConta(conta);
+    const envConta = deepseek ? { CLAUDE_CONFIG_DIR: prepararPastaDoOpencode(home) } : ambienteDaConta(conta);
+    const provedor = deepseek ? provedorDoOpencode(chaveOpencode, modelo) : null;
+    const soltarVaga = vagas.tentar();
+    if (!soltarVaga) throw erro(503, SEM_VAGA_DO_CLAUDE);
+    const parar = new AbortController();
+    if (sinal) { if (sinal.aborted) parar.abort(); else sinal.addEventListener('abort', () => parar.abort(), { once: true }); }
+    ocupados.set(trava, { dono: pessoa, conversa: id, texto: '', resumo: true, desde: agora(), parar, fase: 'rodando', conta, esforco: null, modelo, agente: null });
+    let r;
+    try {
+      r = await rodar({ bin, binArgs, cwd: salvo.cwd, texto: PEDIDO_DE_RESUMO, sessao: id, primeira: false, settings: configuracaoRestrita([]), ferramentas: '', livre: false, leitura: true, mcpConfig: null, sistema: null, provedor, sinal: parar.signal, ...(envConta && { env: envConta }) });
+    } catch (e) {
+      if (e?.cancelado || parar.signal.aborted) throw erro(499, 'Pedido cancelado.');
+      if (e?.limite) throw erro(429, fraseDoLimite(ligado() && conta ? { ...e.limite, conta } : e.limite));
+      console.error(`Painel: o resumo do Claude Code falhou: ${e?.message ?? e}`);
+      throw erro(502, 'O agente não conseguiu resumir. Tente de novo.');
+    } finally { ocupados.delete(trava); soltarVaga(); }
+    if (r?.erro) {
+      if (r.limite) throw erro(429, fraseDoLimite(ligado() && conta ? { ...r.limite, conta } : r.limite));
+      if (SEM_CONVERSA.test(r.erro)) throw erro(409, 'O Claude Code não achou a sessão desta conversa. Resuma à mão ou continue nela.');
+      throw erro(502, 'O agente não conseguiu resumir. Tente de novo.');
+    }
+    const texto = typeof r?.texto === 'string' && r.texto.trim() ? r.texto : (r?.textos ?? []).filter((t) => typeof t === 'string').join('\n\n');
+    if (!texto.trim()) throw erro(502, 'O agente não conseguiu resumir. Tente de novo.');
+    return { resumo: resumoDaResposta(mascarar(texto, segredos())), custo: null, modelo, uso: r.uso ?? null, ...(conta && { conta }) };
   }
 
   // Etapa da esteira (Desenvolvedor): o mesmo preparo do `enviar` (conta, worktree do card, navegador, instruções e Composio
@@ -583,7 +642,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   }
   // Com modelo, esforço e conta: a página recarregada no meio do turno reabre a conversa como estava.
   // As etapas da esteira entram com o card e a etapa: a conversa do card adota o turno como qualquer outro.
-  const andamento = (pessoa) => [...ocupados.values(), ...etapas.values()].filter((t) => t.dono === pessoa).map(({ conversa, texto, desde, esforco, conta, modelo, modeloClaude, agente, card, etapa }) => ({ conversa, texto, desde, modelo, ...(card !== undefined && { modeloClaude: modeloClaude ?? null }), ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(card !== undefined && { card, etapa }) }));
+  const andamento = (pessoa) => [...ocupados.values(), ...etapas.values()].filter((t) => t.dono === pessoa && !t.resumo).map(({ conversa, texto, desde, esforco, conta, modelo, modeloClaude, agente, card, etapa }) => ({ conversa, texto, desde, modelo, ...(card !== undefined && { modeloClaude: modeloClaude ?? null }), ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(card !== undefined && { card, etapa }) }));
 
 
   const navegador = (conversa) => (typeof conversa === 'string' && UUID.test(conversa) ? ciclo.navegador(conversa.toLowerCase()) : 'nenhum');
@@ -620,5 +679,5 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     return promessa;
   }
 
-  return { ciclo, vagas, estado, enviar, rodarEtapa, rodarRotina, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, limpar: () => ciclo.limparParadas() };
+  return { ciclo, vagas, estado, enviar, resumir, rodarEtapa, rodarRotina, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, limpar: () => ciclo.limparParadas() };
 }

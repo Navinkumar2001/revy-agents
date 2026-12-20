@@ -6,7 +6,7 @@ import { homedir, tmpdir, userInfo } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { symlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarClaudeCode } from './claude-code.mjs';
 import { criarVagas } from '../../ops/claude-code/vagas.mjs';
@@ -1664,4 +1664,123 @@ test('rotina: só a conversa de um agente que não é a Revy ganha o MCP rotina'
   await cc.enviar({ texto: 'oi', conversa: '9d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana' });
   assert.equal(chamadas[1].mcpConfig?.mcpServers?.rotina, undefined);
   assert.equal(chamadas[1].settings.permissions.allow.some((x) => x.includes('rotina')), false);
+});
+
+// ---------- skill, projeto e "Resumir e continuar" (agentes iguais, item 6) ----------
+// Agente de id inventado: a regra vale para qualquer agente, sem lista de nomes.
+const AGENTE_INVENTADO = 'zeta-inventado';
+function raizComContexto(t) {
+  const raiz = pasta(t);
+  mkdirSync(join(raiz, 'config'), { recursive: true });
+  writeFileSync(join(raiz, 'config', 'pessoas.json'), JSON.stringify({ ana: { dono: true }, bia: { dono: false } }));
+  writeFileSync(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: { [AGENTE_INVENTADO]: { nome: 'Zeta', personagem: 'ideias', faz: 'Testa.', instrucoes: 'Seja breve.', contas: [] } } }));
+  for (const s of ['anotar', 'orcar']) { mkdirSync(join(raiz, 'Skills', s), { recursive: true }); writeFileSync(join(raiz, 'Skills', s, 'SKILL.md'), `# ${s}\n`); }
+  writeFileSync(join(raiz, 'SKILLS.md'), '| Skill | Quando |\n|---|---|\n| `anotar` | anota |\n| `orcar` | orça |\n');
+  mkdirSync(join(raiz, 'Projects', 'casa-lima', 'arquivos'), { recursive: true });
+  writeFileSync(join(raiz, 'Projects', 'casa-lima', 'projeto.json'), JSON.stringify({ nome: 'Casa Lima', descricao: '', icone: 'C', cor: '#112233', obra: null, colaboradores: [], skills: ['orcar', 'sumiu'], criado: '2026-10-18' }));
+  writeFileSync(join(raiz, 'Projects', 'casa-lima', 'INSTRUCOES.md'), 'Fale do orçamento.\n');
+  writeFileSync(join(raiz, 'Projects', 'casa-lima', 'MEMORY.md'), '# Memória do projeto Casa Lima\n');
+  return raiz;
+}
+
+test('skill e projeto chegam ao Claude Code de um agente inventado: notas com caminho absoluto e pastas só leitura', async (t) => {
+  const raiz = raizComContexto(t), chamadas = [];
+  const cc = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso() });
+  await cc.enviar({ texto: 'quanto falta?', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE_INVENTADO, skill: 'anotar', chamada: true, projeto: 'casa-lima' });
+  const { texto, extraDirs, settings, sistema } = chamadas[0];
+  const proj = join(raiz, 'Projects', 'casa-lima');
+  assert.ok(texto.includes(`[Painel: esta conversa é do projeto "Casa Lima" (${proj}${sep}). Antes de responder, leia ${proj}${sep}INSTRUCOES.md e use os arquivos em ${proj}${sep}arquivos/`), texto);
+  assert.ok(texto.includes(`Skills do projeto: \`orcar\`, \`sumiu\`.`));
+  assert.ok(texto.includes(`Os fatos do projeto estão em ${proj}${sep}MEMORY.md.`));
+  assert.ok(texto.includes(`[Painel: o dono chamou a skill \`anotar\`. Siga ${join(raiz, 'Skills', 'anotar', 'SKILL.md')}.]`));
+  assert.doesNotMatch(texto, /brain__propor/, 'o Claude Code não tem a tool do gateway');
+  assert.ok(texto.endsWith('\n\nquanto falta?'));
+  // A ordem do gateway: projeto, depois a skill, depois o texto.
+  assert.ok(texto.indexOf('do projeto "Casa Lima"') < texto.indexOf('chamou a skill'));
+  // As pastas entram como --add-dir; a skill do projeto que não existe fica de fora.
+  assert.deepEqual(extraDirs, [join(raiz, 'Skills', 'anotar'), proj, join(raiz, 'Skills', 'orcar')]);
+  for (const p of extraDirs) for (const tool of ['Edit', 'Write']) {
+    const d = p.replace(/\\/g, '/'), u = /^([A-Za-z]):(.*)$/.exec(d), regra = `${tool}(${u ? `//${u[1].toLowerCase()}${u[2]}` : `/${d}`}/**)`;
+    assert.ok(settings.permissions.deny.includes(regra), regra);
+  }
+  // As instruções do agente seguem no sistema, como antes.
+  assert.match(sistema, /Seja breve/);
+  // Sem skill nem projeto: nada de nota nem pasta a mais.
+  await cc.enviar({ texto: 'oi', conversa: '8d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana', agente: AGENTE_INVENTADO });
+  assert.equal(chamadas[1].extraDirs, undefined);
+  assert.doesNotMatch(chamadas[1].texto, /Skills\b|Projects|do projeto/);
+  assert.equal(chamadas[1].settings.permissions.deny.some((r) => r.includes('Projects')), false);
+});
+
+test('acesso negado continua negado no Claude Code: skill ou projeto inexistente, nome torto e projeto fechado para a pessoa', async (t) => {
+  const raiz = raizComContexto(t); let rodou = 0;
+  const cc = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, rodar: async (o) => { rodou++; return ok(o); }, ciclo: cicloFalso() });
+  const base = { texto: 'oi', conversa: CONVERSA, agente: AGENTE_INVENTADO };
+  for (const [extra, status] of [[{ skill: 'nao-existe' }, 400], [{ skill: '../config' }, 400], [{ projeto: 'nao-existe' }, 400], [{ projeto: '../config' }, 400], [{ resumo: ' ' }, 400]])
+    await assert.rejects(cc.enviar({ ...base, ...extra, pessoa: 'ana' }), (e) => e.status === status, JSON.stringify(extra));
+  // Projeto sem a pessoa entre os colaboradores: fechado, como no brain__ler (podeVer).
+  await assert.rejects(cc.enviar({ ...base, projeto: 'casa-lima', pessoa: 'bia' }), (e) => e.status === 403);
+  // Link simbólico dentro da skill: o listarSkill recusa, igual ao gateway.
+  try { symlinkSync(join(raiz, 'config'), join(raiz, 'Skills', 'anotar', 'atalho'), 'junction'); } catch { /* sem link nesta máquina */ }
+  if (existsSync(join(raiz, 'Skills', 'anotar', 'atalho'))) await assert.rejects(cc.enviar({ ...base, skill: 'anotar', pessoa: 'ana' }), (e) => e.status === 400);
+  assert.equal(rodou, 0);
+});
+
+test('primeira mensagem da conversa que continua outra: o resumo vai na nota do gateway', async (t) => {
+  const raiz = raizComContexto(t), chamadas = [];
+  const cc = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso() });
+  await cc.enviar({ texto: 'segue', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE_INVENTADO, resumo: '- objetivo: orçar a obra\n' });
+  assert.ok(chamadas[0].texto.endsWith('[Painel: esta conversa continua outra. Resumo: - objetivo: orçar a obra]\n\nsegue'), chamadas[0].texto);
+  assert.equal(chamadas[0].primeira, true, 'a conversa nova começa sessão nova');
+});
+
+test('resumir no Claude Code: o pedido do gateway na sessão da conversa, sem tools; trava, card e conversa sem sessão recusam', async (t) => {
+  const raiz = raizComContexto(t), chamadas = [], cwd = pasta(t);
+  const estados = new Map([[CONVERSA, { iniciada: true, cwd }]]);
+  const ciclo = { estadoDe: (c) => estados.get(c) ?? null, limparParadas: async () => [], navegador: () => 'nenhum' };
+  let soltar;
+  const rodar = async (o) => { chamadas.push(o); if (o.texto === 'trava') await new Promise((r) => { soltar = r; }); return { texto: '```\n- objetivo: orçar\n```', erro: null, uso: { contexto: 5, janela: 200000, cache: 1 } }; };
+  const cc = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, rodar, ciclo });
+  const r = await cc.resumir({ conversa: CONVERSA.toUpperCase(), pessoa: 'ana' });
+  assert.equal(r.resumo, '- objetivo: orçar');
+  assert.equal(r.modelo, 'claude-code');
+  const o = chamadas[0];
+  assert.equal(o.sessao, CONVERSA); assert.equal(o.primeira, false); assert.equal(o.cwd, cwd);
+  assert.match(o.texto, /continuar esta conversa numa conversa nova/);
+  assert.equal(o.ferramentas, ''); assert.equal(o.mcpConfig, null); assert.deepEqual(o.settings.permissions.allow, []);
+  assert.equal(cc.andamento('ana').length, 0, 'o resumo não aparece como turno');
+  // Conversa que nunca rodou no Claude Code, card e conversa respondendo: recusa sem rodar.
+  await assert.rejects(cc.resumir({ conversa: '8d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana' }), (e) => e.status === 409);
+  estados.set('9d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', { iniciada: true, cwd, card: 7 });
+  await assert.rejects(cc.resumir({ conversa: '9d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana' }), (e) => e.status === 409);
+  await assert.rejects(cc.resumir({ conversa: 'x', pessoa: 'ana' }), (e) => e.status === 400);
+  await assert.rejects(cc.resumir({ conversa: CONVERSA, pessoa: 'ana', modelo: 'anthropic/claude' }), (e) => e.status === 400);
+  assert.equal(chamadas.length, 1);
+  // Sessão perdida e resumo com cara de segredo: erro claro.
+  const perdida = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, ciclo, rodar: async () => ({ texto: '', erro: 'No conversation found with session ID x', uso: null }) });
+  await assert.rejects(perdida.resumir({ conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 409);
+});
+
+test('rota resumir do Claude Code: agente inventado, modelo e conta da conversa; a resposta traz a escolha', async (t) => {
+  const recebidos = [];
+  const a = await subir(t, { ana: { dono: true } }, falsoCC({ resumir: async (x) => { recebidos.push(x); return { resumo: 'r', custo: null, modelo: x.modelo, uso: null }; } }));
+  writeFileSync(join(a.raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: { [AGENTE_INVENTADO]: { nome: 'Zeta', personagem: 'ideias', faz: '', instrucoes: '', contas: [] } } }));
+  const r = await a.post('/api/claude-code/resumir', { conversa: CONVERSA, agente: AGENTE_INVENTADO, modelo: 'claude-code-deepseek' });
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.equal(j.resumo, 'r'); assert.deepEqual(j.escolha, { modelo: 'claude-code-deepseek', esforco: null });
+  assert.equal(recebidos[0].conversa, CONVERSA); assert.equal(recebidos[0].pessoa, 'ana'); assert.equal(recebidos[0].modelo, 'claude-code-deepseek');
+  assert.equal((await a.post('/api/claude-code/resumir', { conversa: CONVERSA, modelo: 'anthropic/claude' })).status, 400);
+  assert.equal((await a.post('/api/claude-code/resumir', { conversa: CONVERSA, agente: 'sumiu' })).status, 404);
+});
+
+test('rota mensagem do Claude Code: skill, projeto e resumo vão ao enviar', async (t) => {
+  const recebidos = [];
+  const a = await subir(t, { ana: { dono: true } }, falsoCC({ enviar: async (x) => { recebidos.push(x); return { mensagem: 'ok', custo: null, modelo: 'claude-code', uso: null }; } }));
+  writeFileSync(join(a.raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: { [AGENTE_INVENTADO]: { nome: 'Zeta', personagem: 'ideias', faz: '', instrucoes: '', contas: [] } } }));
+  const r = await a.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, agente: AGENTE_INVENTADO, skill: 'anotar', chamada: true, projeto: 'casa-lima', resumo: 'antes' });
+  assert.equal(r.status, 200);
+  assert.deepEqual([recebidos[0].skill, recebidos[0].chamada, recebidos[0].projeto, recebidos[0].resumo, recebidos[0].agente], ['anotar', true, 'casa-lima', 'antes', AGENTE_INVENTADO]);
+  await a.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, agente: AGENTE_INVENTADO });
+  for (const k of ['skill', 'chamada', 'projeto', 'resumo']) assert.equal(k in recebidos[1], false, k);
 });

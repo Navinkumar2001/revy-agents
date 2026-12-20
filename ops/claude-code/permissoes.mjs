@@ -144,6 +144,14 @@ export function configuracaoDoAgenteProspeccao({ pastaDoAgente, raiz, mcp = fals
   return { ...base, permissions: { allow, deny } };
 }
 
+// Pastas que o chat só lê (o --add-dir da skill e do projeto escolhidos: site/servidor/contexto-da-conversa.mjs). Edit e Write
+// nelas vão para o `deny`, que ganha do `allow` da sessão liberada. Sem pastas, as settings voltam como vieram.
+export function soLeituraEm(settings, pastas = []) {
+  if (!pastas.length) return settings;
+  const regras = pastas.flatMap((p) => ["Edit", "Write"].map((t) => `${t}(${dentroDe(p)}/**)`));
+  return { ...settings, permissions: { ...settings.permissions, deny: [...new Set([...(settings.permissions?.deny ?? []), ...regras])] } };
+}
+
 // Modelo do casamento de `Bash(...)`: `prefixo:*` casa o comando começando por ele; `*` em qualquer outro lugar é curinga.
 // Comando composto (&&, ||, ;, |) é avaliado trecho a trecho, e também inteiro (para os curingas largos pegarem `bash -c "..."`).
 // É só uma prova de cobertura dos nossos testes; quem aplica de verdade é o Claude Code.

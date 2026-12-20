@@ -7,11 +7,15 @@ export const ehClaudeCode = ref => ref === CLAUDE_CODE || ref === CLAUDE_CODE_DE
 export const usaConta = ref => ref === CLAUDE_CODE;
 export const rotaDaMensagem = ref => ehClaudeCode(ref) ? '/api/claude-code/mensagem' : '/api/agente/mensagem';
 export const rotaDeCancelar = claudeCode => claudeCode ? '/api/claude-code/cancelar' : '/api/agente/cancelar';
+export const rotaDoResumo = ref => ehClaudeCode(ref) ? '/api/claude-code/resumir' : '/api/agente/resumir';
 
-// O Claude Code só leva texto, conversa e esforço: anexos, skill, projeto e criação são do agente.
+// O Claude Code leva o que o chat do agente leva: texto, anexos, a skill escolhida (sempre chamada, como no gateway), o projeto
+// da conversa e o resumo da conversa que ela continua. Criação, tela e navegador seguem só no gateway.
 // A conta só vai quando as contas estão ligadas (o seletor existe); sem ela o servidor usa a pessoal.
 // O modelo só vai quando não é o Claude Code de sempre (o servidor assume 'claude-code').
-export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta, anexos, modelo, agente }) => ({ texto, conversa, ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(anexos?.length && { anexos }), ...(modelo && modelo !== CLAUDE_CODE && { modelo }) });
+export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta, anexos, modelo, agente, skill, projeto, resumo }) => ({ texto, conversa, ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(anexos?.length && { anexos }), ...(skill && { skill, chamada: true }), ...(projeto && { projeto }), ...(resumo && { resumo }), ...(modelo && modelo !== CLAUDE_CODE && { modelo }) });
+// O pedido de resumo de uma conversa do Claude Code: a mesma conversa, agente, conta e modelo do envio.
+export const corpoDoResumoClaudeCode = ({ conversa, conta, modelo, agente }) => ({ conversa, ...(agente && { agente }), ...(conta && { conta }), ...(modelo && modelo !== CLAUDE_CODE && { modelo }) });
 
 const ROTULOS = {
   logado: ['logado', 'Claude Code conectado.'],

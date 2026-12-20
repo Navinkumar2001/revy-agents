@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bolinha, corpoDoClaudeCode, ehClaudeCode, podeEnviar, rotaDaMensagem, rotaDeCancelar, textoDoLimite } from './claude-code.mjs';
+import { bolinha, corpoDoClaudeCode, corpoDoResumoClaudeCode, ehClaudeCode, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotaDoResumo, textoDoLimite } from './claude-code.mjs';
 
 test('rota por modelo: Claude Code tem rota própria, o resto vai pelo agente', () => {
   assert.equal(rotaDaMensagem('claude-code'), '/api/claude-code/mensagem');
@@ -19,10 +19,10 @@ test('bolinha: um estado por classe, com rótulo e dica; desconhecido vale login
   for (const torto of [undefined, null, {}, { estado: 'sei lá' }]) { assert.equal(bolinha(torto).chave, 'expirou'); assert.match(bolinha(torto).dica, /login do Claude Code expirou/); }
 });
 
-test('só logado envia; o corpo leva texto, conversa e esforço e nada do agente', () => {
+test('só logado envia; o corpo leva texto, conversa, esforço, anexos e a skill (chamada, como no gateway)', () => {
   assert.equal(podeEnviar({ estado: 'logado' }), true);
   assert.equal(podeEnviar({ estado: 'expirou' }), false);
-  assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', esforco: 'high', anexos: ['a'], skill: 's' }), { texto: 'oi', conversa: 'c', esforco: 'high', anexos: ['a'] });
+  assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', esforco: 'high', anexos: ['a'], skill: 's' }), { texto: 'oi', conversa: 'c', esforco: 'high', anexos: ['a'], skill: 's', chamada: true });
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', anexos: [] }), { texto: 'oi', conversa: 'c' });
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c' }), { texto: 'oi', conversa: 'c' });
 });
@@ -79,4 +79,18 @@ test('Claude Code (DeepSeek): é Claude Code (mesma rota), mas sem conta; o corp
   assert.ok(usaConta('claude-code') && !usaConta('claude-code-deepseek'));
   assert.equal(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', modelo: 'claude-code-deepseek' }).modelo, 'claude-code-deepseek');
   assert.equal(Object.hasOwn(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', modelo: 'claude-code' }), 'modelo'), false);
+});
+
+test('Claude Code leva skill, projeto e resumo como o chat do agente; agente de id inventado vai junto', () => {
+  assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', agente: 'zeta-inventado', skill: 'anotar', projeto: 'casa-lima', resumo: 'antes: x' }),
+    { texto: 'oi', conversa: 'c', agente: 'zeta-inventado', skill: 'anotar', chamada: true, projeto: 'casa-lima', resumo: 'antes: x' });
+  assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', skill: null, projeto: undefined, resumo: '' }), { texto: 'oi', conversa: 'c' });
+});
+
+test('resumir: Claude Code tem rota própria e leva conversa, agente, conta e modelo', () => {
+  for (const ref of ['claude-code', 'claude-code-deepseek', 'claude-code-ember']) assert.equal(rotaDoResumo(ref), '/api/claude-code/resumir');
+  assert.equal(rotaDoResumo('anthropic/claude-opus-5-5'), '/api/agente/resumir');
+  assert.equal(rotaDoResumo(null), '/api/agente/resumir');
+  assert.deepEqual(corpoDoResumoClaudeCode({ conversa: 'c', agente: 'zeta-inventado', conta: 'trabalho', modelo: 'claude-code' }), { conversa: 'c', agente: 'zeta-inventado', conta: 'trabalho' });
+  assert.deepEqual(corpoDoResumoClaudeCode({ conversa: 'c', modelo: 'claude-code-ember' }), { conversa: 'c', modelo: 'claude-code-ember' });
 });
