@@ -27,7 +27,7 @@ import { skillsDoOpenClaw } from "../claude-code/superpowers.mjs";
 import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
-import { formasDoNumero, pessoasComWhatsapp } from "../canal/whatsapp.mjs";
+import { CONTA_PADRAO, contasDeAgente as contasZapDeAgente, formasDoNumero, pessoasComWhatsapp } from "../canal/whatsapp.mjs";
 import { aprendeLigado } from "../empresa/preferencias.mjs";
 import { REVY, botDoAgente, contaDoBot, idDaEntrada, lerAgentes, tipoDoAgente, variavelDoBot } from "./agentes.mjs";
 import { lerDonas } from "../conexoes/composio-donas.mjs";
@@ -403,6 +403,22 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // que sobra, e o allowFrom abaixo já barra quem não está no registro.
   if (zap && dono) bindings.push({ agentId: dono, match: { channel: "whatsapp", accountId: "default" } });
 
+  // Número de agente (agentes iguais, decisão 4): `whatsapp: true` na ficha vira a conta agente-<id>, no molde do bot do
+  // agente no Telegram. allowFrom: o dono e quem usa o agente, com número; os bindings levam accountId e o de conta inteira
+  // manda o resto à entrada do dono. Cada conta tem a própria allowlist: sem ela herdaria a da Revy (a raiz do canal).
+  // A Revy segue na conta padrão. Com contas de agente ela vai para accounts.default vazia (a mesma pasta de sessão: não pede
+  // QR de novo) e defaultAccount a fixa como a padrão; a raiz fica a de antes. Sem a Revy, a raiz não leva dmPolicy: o
+  // OpenClaw recusa allowlist sem número na raiz.
+  const zapDeAgente = contasZapDeAgente(pessoas, registroAgentes);
+  const contasZap = {};
+  for (const { agente, conta, usam } of zapDeAgente) {
+    contasZap[conta] = { dmPolicy: "allowlist", allowFrom: usam.flatMap((p) => formasDoNumero(pessoas[p].numero)), groupPolicy: "allowlist", groups: {} };
+    for (const p of usam) for (const id of formasDoNumero(pessoas[p].numero)) bindings.push({ agentId: idDaEntrada(p, agente), match: { channel: "whatsapp", accountId: conta, peer: { kind: "direct", id } } });
+    bindings.push({ agentId: idDaEntrada(dono, agente), match: { channel: "whatsapp", accountId: conta } });
+  }
+  const comZapDeAgente = zapDeAgente.length > 0;
+  const algumZap = zap || comZapDeAgente;
+
   return {
     gateway: {
       mode: "local",
@@ -495,7 +511,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     // nem responde. Sem grupo listado, groupPolicy allowlist bloqueia todos. streaming progress
     // é o padrão do OpenClaw: um rascunho de status editado durante o turno e a resposta final em
     // mensagem normal; fica explícito para a config dizer o que o dono vê.
-    ...(comTelegram || zap ? { channels: {
+    ...(comTelegram || algumZap ? { channels: {
       ...(comTelegram ? { telegram: {
       enabled: true,
       // Com bot de agente, o token da Revy sai da raiz e vai para accounts.default: a forma que o OpenClaw 2026.9.6 validou.
@@ -511,14 +527,18 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       // WhatsApp: só os números do registro, e nenhum grupo (groupPolicy allowlist sem lista bloqueia todos).
       // Sem ninguém com número o bloco não entra: allowlist vazia não libera ninguém, e declarar o canal
       // faz o gateway procurar o plugin do WhatsApp.
-      ...(zap ? { whatsapp: { dmPolicy: "allowlist", allowFrom: numeros, groupPolicy: "allowlist" } } : {}),
+      ...(algumZap ? { whatsapp: {
+        ...(zap ? { dmPolicy: "allowlist", allowFrom: numeros } : {}),
+        groupPolicy: "allowlist",
+        ...(comZapDeAgente ? { ...(zap ? { defaultAccount: CONTA_PADRAO } : {}), accounts: { ...(zap ? { [CONTA_PADRAO]: {} } : {}), ...contasZap } } : {}),
+      } } : {}),
     } } : {}),
 
     // messages vale para todo canal do OpenClaw, não só o WhatsApp: a mensagem de quem pergunta ganha 👀 ao
     // chegar, e o emoji muda enquanto o agente trabalha (fila, pensando, tool, pronto). queue collect: mensagem
     // que chega com o agente trabalhando espera e é respondida junto, numa resposta só (no padrão, steer, ela
     // entrava no turno em curso e o turno respondia duas vezes no mesmo segundo). Só entra com o WhatsApp.
-    ...(zap ? { messages: { ackReaction: "👀", ackReactionScope: "direct", statusReactions: { enabled: true }, queue: { mode: "collect" } } } : {}),
+    ...(algumZap ? { messages: { ackReaction: "👀", ackReactionScope: "direct", statusReactions: { enabled: true }, queue: { mode: "collect" } } } : {}),
 
     // Comandos de dono (/restart, /update...) só para o dono do canal (docs/tools/slash-commands.md, formato canal:id).
     ...(comTelegram ? { commands: { ownerAllowFrom: [`telegram:${donoId}`] } } : {}),
@@ -532,7 +552,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     session: {
       dmScope: "per-channel-peer",
       reset: { mode: "none" },
-      resetByChannel: { telegram: { mode: "daily", atHour: 4, idleMinutes: 120 }, ...(zap ? { whatsapp: { mode: "daily", atHour: 4, idleMinutes: 120 } } : {}) },
+      resetByChannel: { telegram: { mode: "daily", atHour: 4, idleMinutes: 120 }, ...(algumZap ? { whatsapp: { mode: "daily", atHour: 4, idleMinutes: 120 } } : {}) },
     },
 
     // Diário: ao zerar a sessão, o gateway grava as últimas mensagens em memory/ do perfil.
@@ -568,7 +588,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
         "memory-core": { config: { dreaming: { enabled: false } } },
         ...(comGroq ? { groq: { enabled: true } } : {}),
         "brain-tetos": { enabled: true, hooks: { allowConversationAccess: true } },
-        ...(zap ? { whatsapp: { enabled: true } } : {}),
+        ...(algumZap ? { whatsapp: { enabled: true } } : {}),
       },
     },
     // Conversa por voz do painel: o gateway fala com o Google em tempo real. A chave fica no ambiente, não aqui.

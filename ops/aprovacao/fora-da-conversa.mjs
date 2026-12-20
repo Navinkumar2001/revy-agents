@@ -24,7 +24,11 @@ export function entradaDoBotDaChave(chave) {
 }
 
 export async function enviarForaDaConversa(raiz, { canal, pessoa, destino, entrada }, texto, { enviarAoDono, enviarPeloZap, enviarAPessoa = (alvo, t) => enviarAPessoaNoTelegram(raiz, alvo, t), enviarPeloBot = (alvo, t) => enviarPeloBotDoAgente(raiz, alvo, t) }) {
-  if (canal === "whatsapp") return enviarPeloZap(destino, texto);
+  if (canal === "whatsapp") {
+    // Conversa com o número de um agente: só pela conta dele, nunca pelo número da Revy.
+    if (doBotDoAgente(entrada) && !destino?.conta) throw new Error("conversa do WhatsApp de um agente sem a conta dele");
+    return enviarPeloZap(destino, texto);
+  }
   if (canal !== "telegram") return;
   if (doBotDoAgente(entrada)) {
     if (pessoaDaEntrada(entrada) !== pessoa) throw new Error("conversa do Telegram fora do cadastro");

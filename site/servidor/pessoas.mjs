@@ -16,7 +16,7 @@ import { nomeToolkit, temMarca } from '../../ops/conexoes/composio.mjs';
 import { marcaDaFonte } from '../../ops/conexoes/fontes-busca.mjs';
 import { arquivoPessoas, relativo } from "../../ops/comum/caminhos.mjs";
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
-import { pessoasComWhatsapp, whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
+import { pessoasComWhatsapp, whatsappLigado } from '../../ops/canal/whatsapp.mjs';
 import { telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
 import { donoDoTelegram } from '../../ops/canal/telegram.mjs';
 import { EMPRESA, contasDoColaborador, lerDonas } from '../../ops/conexoes/composio-donas.mjs';
@@ -49,7 +49,7 @@ const daPessoa = (raiz, id, perfil, agora, registro) => ({
   contas: perfil.dono === true ? null : contasDaFicha(raiz, perfil),
   telegram: Number.isSafeInteger(perfil.telegram?.id) && perfil.telegram.id > 0,
   // Só com o canal ativo (lido a cada pedido); o número em si nunca sai.
-  ...(whatsappAtivo(raiz) && { whatsapp: pessoasComWhatsapp({ [id]: perfil }).length === 1 }),
+  ...(whatsappLigado(raiz) && { whatsapp: pessoasComWhatsapp({ [id]: perfil }).length === 1 }),
   ...(telegramMultipessoaLigado(raiz) && { telegramEditavel: id !== donoDoTelegram(registro)?.[0] }),
   // Dono: "todos". Colaborador: "todos" ou os ids que ainda existem (sem campo, lista vazia: só a Revy).
   agentes: perfil.dono === true || perfil.agentes === 'todos' ? 'todos' : agentesDaPessoa(perfil, lerAgentes(raiz)),

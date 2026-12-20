@@ -479,7 +479,8 @@ test('Telegram de qualquer agente: "Onde falar com <nome>" logo depois do títul
   await tg.getByRole('heading', { name: 'Converse com Finanças pelo Telegram' }).waitFor();
   assert.equal(await p.locator('#t-config + #onde-falar').count(), 1);
   assert.equal(await p.getByRole('heading', { name: 'Onde falar com Finanças' }).count(), 1);
-  assert.equal(await p.locator('#onde-falar .canal').count(), 1, 'só o Telegram: o outro canal é da Revy');
+  // Todo agente comum tem também o número próprio (WhatsApp), o mesmo cartão da Revy.
+  assert.equal(await p.locator('#onde-falar .canal').count(), 2, 'Telegram e WhatsApp, como na Revy');
   assert.equal(await p.locator('#telegram').count(), 1);
   assert.equal(await p.locator('#telegram.bloco').count(), 0, 'o bloco antigo saiu');
   // O texto não supõe gênero do agente.
@@ -622,8 +623,10 @@ test('Telegram: a leitura que falha oferece "Tentar de novo"; com o módulo desl
   await tg.locator('.canal-selo', { hasText: 'Conectado' }).waitFor();
   const desligado = await subir(t, { caminho: '/agente?id=financas' });
   await desligado.p.waitForFunction(() => performance.getEntriesByType('resource').some((e) => new URL(e.name).pathname === '/api/agentes/telegram'));
-  await desligado.p.locator('#onde-falar').waitFor({ state: 'hidden' });
+  // Sem o Telegram, o painel dele some; a seção fica pelo WhatsApp, que todo agente comum pode ligar (como na Revy).
+  await desligado.p.locator('#telegram').waitFor({ state: 'hidden' });
   assert.equal(await desligado.p.locator('#telegram:visible').count(), 0);
+  await desligado.p.locator('#whatsapp h4').waitFor();
 });
 
 test('Telegram a 390 e a 1440: sem rolagem horizontal no passo do BotFather nem conectado; a seção logo depois do título', { skip: !CHROME, timeout: 90000 }, async t => {
@@ -695,7 +698,9 @@ for (const largura of [1280, 390]) test(`Espera: o esqueleto do Configurar a ${l
   const topoOsso = await p.locator('#config .osso-bloco').first().evaluate((e) => e.getBoundingClientRect().top);
   soltar();
   await p.locator('#t-config').waitFor();
-  const topoCartao = await p.locator('#config > .bloco').first().evaluate((e) => e.getBoundingClientRect().top);
+  // O primeiro cartão é a seção dos canais: todo agente comum tem ao menos o WhatsApp.
+  await p.locator('#onde-falar .canal h4').first().waitFor();
+  const topoCartao = await p.locator('#config > #onde-falar:visible, #config > .bloco').first().evaluate((e) => e.getBoundingClientRect().top);
   assert.ok(Math.abs(topoOsso - topoCartao) <= 16, `esqueleto em ${topoOsso}px, cartão em ${topoCartao}px`);
 });
 

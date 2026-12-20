@@ -60,20 +60,20 @@ function canais({ tg = {}, wa = {}, tg409 = false, wa404 = false, andamentos = [
       r.fulfill({ json: e });
     });
     await ctx.route((u) => u.pathname === '/api/canal-whatsapp', (r) => { anotar('wa-estado', r); if (wa404) return r.fulfill({ status: 404, json: { erro: 'nada' } }); r.fulfill({ json: s.wa }); });
-    await ctx.route('**/api/canal-whatsapp/ligar', (r) => {
+    await ctx.route((u) => u.pathname === '/api/canal-whatsapp/ligar', (r) => {
       anotar('wa-ligar', r);
       if (ligar) return r.fulfill(ligar);
       s.wa = { ...s.wa, numero: '+5551999990000' }; ligou = true;
       r.fulfill({ json: { estado: 'ligando', etapa: 'instalando', texto: 'Instalando o WhatsApp. Pode levar alguns minutos.' } });
     });
-    await ctx.route('**/api/canal-whatsapp/andamento', (r) => {
+    await ctx.route((u) => u.pathname === '/api/canal-whatsapp/andamento', (r) => {
       anotar('wa-andamento', r);
       const a = !ligou ? { estado: 'nada' } : filaAnd.length > 1 ? filaAnd.shift() : (filaAnd[0] ?? { estado: 'nada' });
       if (a.estado === 'pronto') s.wa = { ...ZAP[depoisDeLigar], numero: s.wa.numero, csrf: 'y' };
       r.fulfill({ json: a });
     });
-    await ctx.route('**/api/canal-whatsapp/conectar', (r) => { anotar('wa-conectar', r); r.fulfill({ json: { estado: 'qr', versao: filaQr[0] ?? 1, titulo: 'Leia o código', texto: '' } }); });
-    await ctx.route('**/api/canal-whatsapp/esperar', async (r) => {
+    await ctx.route((u) => u.pathname === '/api/canal-whatsapp/conectar', (r) => { anotar('wa-conectar', r); r.fulfill({ json: { estado: 'qr', versao: filaQr[0] ?? 1, titulo: 'Leia o código', texto: '' } }); });
+    await ctx.route((u) => u.pathname === '/api/canal-whatsapp/esperar', async (r) => {
       anotar('wa-esperar', r);
       await new Promise((ok) => setTimeout(ok, 300));
       const e = filaZap.length ? filaZap.shift() : null;
@@ -82,16 +82,17 @@ function canais({ tg = {}, wa = {}, tg409 = false, wa404 = false, andamentos = [
       r.fulfill({ json: e });
     });
     await ctx.route((u) => u.pathname === '/api/canal-whatsapp/qr', (r) => r.fulfill({ contentType: 'image/svg+xml', body: QR }));
-    await ctx.route('**/api/canal-whatsapp/desconectar', (r) => { anotar('wa-desconectar', r); if (sairFalha) return r.fulfill({ json: ZAP['fora-do-ar'] }); s.wa = { ...s.wa, ...ZAP.desligado }; r.fulfill({ json: { ...ZAP.desligado, texto: 'A Revy não responde mais por lá.' } }); });
+    await ctx.route((u) => u.pathname === '/api/canal-whatsapp/desconectar', (r) => { anotar('wa-desconectar', r); if (sairFalha) return r.fulfill({ json: ZAP['fora-do-ar'] }); s.wa = { ...s.wa, ...ZAP.desligado }; r.fulfill({ json: { ...ZAP.desligado, texto: 'A Revy não responde mais por lá.' } }); });
   };
   return { s, pedidos, rotas };
 }
 
-async function subir(t, { caminho = '/agente?id=revy', largura = 1440, altura = 1000, rotas, escuro = false } = {}) {
+async function subir(t, { caminho = '/agente?id=revy', largura = 1440, altura = 1000, rotas, escuro = false, agentes = null, modulos = {} } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'canais-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
-  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true, ...modulos } }));
   await writeFile(join(raiz, relativo.pessoas), JSON.stringify({ ana: { dono: true } }));
+  if (agentes) await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const s = criarServidor({ raiz, agora: () => Date.now(), buscar: async () => ({ json: async () => ({}) }) });
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
@@ -241,18 +242,18 @@ test('WhatsApp: caminho feliz (número, aviso do chip, andamento, QR que troca, 
   const campo = z.getByLabel(/Seu número/);
   await campo.pressSequentially('51999990000');
   assert.equal(await campo.inputValue(), '(51) 99999-0000');
-  assert.match(await z.textContent(), /Use um chip só da Revy/); assert.match(await z.textContent(), /Nunca conecte aqui o seu WhatsApp pessoal/);
+  assert.match(await z.textContent(), /Use um chip só para Revy/); assert.match(await z.textContent(), /Nunca conecte aqui o seu WhatsApp pessoal/);
   assert.equal(await p.evaluate(() => document.activeElement === document.getElementById('zap-numero')), true, 'o foco fica no campo que se digita');
   await foto(p, 'zap-2-numero');
   await z.getByRole('button', { name: 'Continuar' }).click();
   await z.getByRole('heading', { name: 'Deixando o WhatsApp pronto' }).waitFor();
   const lig = c.pedidos.find((x) => x.rota === 'wa-ligar');
-  assert.deepEqual(lig.corpo, { numero: '(51) 99999-0000' }); assert.ok(lig.csrf);
+  assert.deepEqual(lig.corpo, { numero: '(51) 99999-0000', agente: 'revy' }); assert.ok(lig.csrf);
   assert.equal(await z.locator('[data-vivo][aria-live=polite]').count(), 1);
   assert.equal(await z.locator('.cn-etapas li').count(), 3);
   await foto(p, 'zap-3-andamento');
   await z.locator('img[data-qr]').waitFor({ timeout: 20000 });
-  assert.match(await z.locator('img[data-qr]').getAttribute('src'), /^\/api\/canal-whatsapp\/qr\?v=[12]$/); // o falso troca de código em 300 ms
+  assert.match(await z.locator('img[data-qr]').getAttribute('src'), /^\/api\/canal-whatsapp\/qr\?agente=revy&v=[12]$/); // o falso troca de código em 300 ms
   assert.equal(await z.locator('.cn-passos > li').count(), 3);
   await p.waitForFunction(() => document.querySelector('#whatsapp img[data-qr]')?.naturalWidth > 0);
   await foto(p, 'zap-4-qr');
@@ -399,6 +400,86 @@ test('layout: sem rolagem lateral, painéis iguais lado a lado e QR em fundo bra
       await zapP(p).locator('img[data-qr]').waitFor({ timeout: 20000 });
       await semRolagem(p, `${largura} ${tema} qr`);
       await foto(p, `layout-${largura}-${tema}-qr`);
+    }
+  }
+});
+
+// ---- Um número por agente: o mesmo cartão em um agente de id inventado ----
+const AG = 'zq-teste';
+const FICHA_AG = { nome: 'Zq Teste', personagem: 'ideias', faz: 'anota ideias', instrucoes: '', contas: [] };
+const doAgente = (opcoes = {}) => ({ caminho: `/agente?id=${AG}`, agentes: { [AG]: FICHA_AG, 'zq-esteira': { ...FICHA_AG, nome: 'Zq Esteira', esteira: {} } }, ...opcoes });
+const REPETIDO = { estado: 'repetido', titulo: 'Esse chip já atende outro agente', texto: 'O chip que você leu já atende Revy, e um chip só atende um agente. Desconectei daqui. Leia o código com outro chip, ou desconecte Revy antes.' };
+
+test('agente inventado: o cartão do WhatsApp aparece com o nome dele, e tudo vai com ?agente= e o id no corpo', { skip: !CHROME, timeout: 120000 }, async (t) => {
+  const c = canais({ andamentos: [{ estado: 'ligando', etapa: 'gravando', texto: 'Guardando o número.' }, { estado: 'pronto' }], qrs: [1, 2], esperasZap: [{ estado: 'qr', versao: 2, titulo: 'Leia o código', texto: '' }, { estado: 'conectado', titulo: 'WhatsApp conectado', texto: 'O agente responde por lá.' }] });
+  const { p } = await subir(t, doAgente({ rotas: c.rotas }));
+  const z = zapP(p);
+  await z.getByRole('heading', { level: 4 }).waitFor();
+  assert.equal(await p.locator('#onde-falar .canal').count(), 2);
+  assert.match(await z.textContent(), /Zq Teste ganha um número próprio/);
+  await z.getByRole('button', { name: 'Conectar', exact: true }).click();
+  assert.match(await z.textContent(), /Use um chip só para Zq Teste/);
+  assert.match(await z.textContent(), /nem o chip de outro agente/);
+  await z.getByLabel(/Seu número/).fill('51999990000');
+  await z.getByRole('button', { name: 'Continuar' }).click();
+  await z.getByRole('heading', { name: 'Deixando o WhatsApp pronto' }).waitFor();
+  assert.match(await z.locator('.cn-etapas').textContent(), /Reiniciando Zq Teste/);
+  await z.locator('img[data-qr]').waitFor({ timeout: 20000 });
+  assert.match(await z.locator('img[data-qr]').getAttribute('src'), new RegExp(`^/api/canal-whatsapp/qr\\?agente=${AG}&v=[12]$`));
+  await z.locator('.canal-selo', { hasText: 'Conectado' }).waitFor({ timeout: 20000 });
+  const zap = c.pedidos.filter((x) => x.rota.startsWith('wa-'));
+  assert.ok(zap.length >= 4);
+  for (const x of zap) assert.equal(new URL(x.url).searchParams.get('agente') ?? x.corpo?.agente, AG, x.rota);
+  for (const x of zap.filter((y) => y.corpo)) assert.equal(x.corpo.agente, AG, x.rota);
+  assert.doesNotMatch(await p.locator('#onde-falar').textContent(), /módulo|plugin|gateway|\.env|\bela\b/i);
+});
+
+test('agente inventado: chip que já está em outro agente mostra quem tem e oferece conectar outro chip', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const c = canais({ wa: { ...REPETIDO, numero: '+5551999990000' } });
+  const { p } = await subir(t, doAgente({ rotas: c.rotas }));
+  const z = zapP(p);
+  await z.locator('.canal-selo', { hasText: 'Número em outro agente' }).waitFor();
+  assert.match(await z.textContent(), /já atende Revy/);
+  assert.equal((await z.locator('.canal-acoes button').allTextContents())[0], 'Conectar outro chip');
+  await z.getByRole('button', { name: 'Conectar outro chip' }).click();
+  await z.locator('img[data-qr]').waitFor({ timeout: 20000 });
+});
+
+test('agente de esteira: sem cartão do WhatsApp; com o módulo desligado, o 404 do servidor esconde o cartão', { skip: !CHROME, timeout: 60000 }, async (t) => {
+  const c = canais();
+  const { p } = await subir(t, doAgente({ caminho: '/agente?id=zq-esteira', rotas: c.rotas, modulos: { desenvolvedor: true } }));
+  await p.locator('#telegram h4').waitFor();
+  assert.equal(await p.locator('#whatsapp').count(), 0);
+  assert.equal(c.pedidos.some((x) => x.rota.startsWith('wa-') && x.corpo), false);
+  const d = canais({ wa404: true });
+  const sem = await subir(t, doAgente({ caminho: '/agente?id=zq-esteira', rotas: d.rotas }));
+  await sem.p.locator('#telegram h4').waitFor();
+  await sem.p.locator('#whatsapp').waitFor({ state: 'hidden' });
+});
+
+test('agente inventado: prints do cartão a 1440 e 390, claro e escuro', { skip: !CHROME || !FOTOS, timeout: 300000 }, async (t) => {
+  for (const escuro of [false, true]) for (const largura of [1440, 390]) {
+    const nome = (e) => `agente-${largura}-${escuro ? 'escuro' : 'claro'}-${e}`;
+    const cenarios = [
+      ['desligado', {}],
+      ['conectado', { wa: { ...ZAP.conectado, texto: 'O agente está usando o número com final 4321.', numero: '+5551999990000' }, tg: { configurado: true, bot: BOT, conectado: true } }],
+      ['repetido', { wa: { ...REPETIDO, numero: '+5551999990000' } }],
+    ];
+    for (const [estado, cen] of cenarios) {
+      const c = canais(cen);
+      const { p } = await subir(t, doAgente({ largura, escuro, rotas: c.rotas }));
+      await zapP(p).getByRole('heading', { level: 4 }).waitFor();
+      await semRolagem(p, nome(estado));
+      await foto(p, nome(estado));
+      if (estado === 'desligado') {
+        await zapP(p).getByRole('button', { name: 'Conectar', exact: true }).click();
+        await zapP(p).getByLabel(/Seu número/).fill('51999990000');
+        await foto(p, nome('numero'));
+        await zapP(p).getByRole('button', { name: 'Continuar' }).click();
+        await zapP(p).locator('img[data-qr]').waitFor({ timeout: 20000 });
+        await p.waitForFunction(() => document.querySelector('#whatsapp img[data-qr]')?.naturalWidth > 0);
+        await foto(p, nome('qr'));
+      }
     }
   }
 });

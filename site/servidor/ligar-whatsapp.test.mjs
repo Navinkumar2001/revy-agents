@@ -200,3 +200,73 @@ test('desligar com o canal sem plugin ("indisponivel"): não há o que deslogar,
   await assert.rejects(m.ligacao.desligar({ pessoa: 'ana', gravar: m.gravar }), (e) => e.status === 500);
   assert.equal(await ler(raiz, 'config/cliente.json'), antes); assert.deepEqual(m.ordem, ['regenerar', 'regenerar']);
 });
+
+// ---- Um número por agente: o mesmo ligar e desligar, com um agente de id inventado ----
+const AG = 'zq-teste';
+const fichaZap = (extra = {}) => ({ nome: 'Zq Teste', personagem: 'ideias', faz: '', instrucoes: '', contas: [], ...extra });
+async function comAgentes(t, agentes, pessoas = { ana: { dono: true, telegram: { id: 1000000001 } } }) {
+  const raiz = await fixture(t, { pessoas });
+  await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes }, null, 2) + '\n');
+  return raiz;
+}
+
+test('agente: ligar grava o número do dono e a chave na ficha (não o módulo da Revy), espera a conta dele e comita pessoas e agentes', async (t) => {
+  const raiz = await comAgentes(t, { [AG]: fichaZap() });
+  const contas = [];
+  const m = montar(raiz, { estados: ['indisponivel', 'desconectado'] });
+  const estadoOriginal = m.canal.estado; m.canal.estado = async (o) => { contas.push(o?.conta); return estadoOriginal(); };
+  assert.equal(m.ligacao.ligar({ numero: '(51) 99999-0000', gravar: m.gravar, agente: AG }).estado, 'ligando');
+  assert.equal(m.ligacao.andamento().estado, 'nada');
+  assert.equal(m.ligacao.andamento(AG).estado, 'ligando');
+  assert.deepEqual(await (async () => { for (let n = 0; n < 500; n++) { const a = m.ligacao.andamento(AG); if (a.estado !== 'ligando') return a; await new Promise((r) => setTimeout(r, 2)); } })(), { estado: 'pronto' });
+  assert.equal(JSON.parse(await ler(raiz, 'config/pessoas.json')).ana.numero, '+5551999990000');
+  assert.equal(JSON.parse(await ler(raiz, 'config/agentes.json')).agentes[AG].whatsapp, true);
+  assert.deepEqual(JSON.parse(await ler(raiz, 'config/cliente.json')), CLIENTE);
+  assert.deepEqual(m.gravados, [['config/pessoas.json', 'config/agentes.json']]);
+  // espera até a conta do agente aparecer (indisponivel não serve)
+  assert.deepEqual(contas, [`agente-${AG}`, `agente-${AG}`]);
+});
+
+test('agente: config recusada desfaz a ficha e o número byte a byte', async (t) => {
+  const raiz = await comAgentes(t, { [AG]: fichaZap() });
+  const antes = { a: await ler(raiz, 'config/agentes.json'), p: await ler(raiz, 'config/pessoas.json') };
+  const m = montar(raiz, { regenerarFalha: 1 });
+  m.ligacao.ligar({ numero: '(51) 99999-0000', gravar: m.gravar, agente: AG });
+  let a; for (let n = 0; n < 500; n++) { a = m.ligacao.andamento(AG); if (a.estado !== 'ligando') break; await new Promise((r) => setTimeout(r, 2)); }
+  assert.equal(a.estado, 'falhou'); assert.equal(a.erro, ERROS.gateway);
+  assert.equal(await ler(raiz, 'config/agentes.json'), antes.a); assert.equal(await ler(raiz, 'config/pessoas.json'), antes.p);
+});
+
+test('agente: um por vez no servidor; outro agente durante a ligação leva 409 sem ler o número', async (t) => {
+  const raiz = await comAgentes(t, { [AG]: fichaZap(), 'zq-outro': fichaZap({ nome: 'Zq Outro' }) });
+  let soltar; const m = montar(raiz, { saidas: { '--version': () => new Promise((r) => { soltar = () => r({ codigo: 0, stdout: 'OpenClaw 2026.9.6' }); }) } });
+  m.ligacao.ligar({ numero: '(51) 99999-0000', gravar: m.gravar, agente: AG });
+  assert.throws(() => m.ligacao.ligar({ numero: 'lixo', gravar: m.gravar, agente: 'zq-outro' }), (e) => e.status === 409 && /Outro WhatsApp/.test(e.message));
+  assert.throws(() => m.ligacao.ligar({ numero: 'lixo', gravar: m.gravar }), (e) => e.status === 409);
+  assert.equal(m.ligacao.ligar({ numero: 'lixo', gravar: m.gravar, agente: AG }).estado, 'ligando');
+  soltar(); for (let n = 0; n < 500 && m.ligacao.andamento(AG).estado === 'ligando'; n++) await new Promise((r) => setTimeout(r, 2));
+});
+
+test('agente: esteira, prospecção ou id que não existe dão 404 antes de qualquer comando', async (t) => {
+  const raiz = await comAgentes(t, { dev: fichaZap({ esteira: {} }), pro: fichaZap({ prospeccao: {} }) });
+  const m = montar(raiz);
+  for (const agente of ['dev', 'pro', 'sumido', '../x']) {
+    assert.throws(() => m.ligacao.ligar({ numero: '(51) 99999-0000', gravar: m.gravar, agente }), (e) => e.status === 404, agente);
+    await assert.rejects(m.ligacao.desligar({ pessoa: 'ana', gravar: m.gravar, agente }), (e) => e.status === 404, agente);
+  }
+  assert.deepEqual(m.ordem, []);
+});
+
+test('agente: desligar desloga a conta dele, tira a chave da ficha e comita só agentes.json; a Revy não muda', async (t) => {
+  const raiz = await fixture(t, { pessoas: { ana: { dono: true, numero: '+5551999990000' } }, cliente: { modulos: { whatsapp: true } } });
+  await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: { [AG]: fichaZap({ whatsapp: true }) } }));
+  const pedidos = [];
+  const m = montar(raiz, { desconectar: async (o) => { pedidos.push(o); m.ordem.push('logout'); return { estado: 'desconectado' }; } });
+  const r = await m.ligacao.desligar({ pessoa: 'ana', gravar: m.gravar, agente: AG });
+  assert.equal(r.estado, 'desligado');
+  assert.deepEqual(pedidos, [{ pessoa: 'ana', conta: `agente-${AG}` }]);
+  assert.deepEqual(m.ordem, ['logout', 'regenerar', 'reiniciar']);
+  assert.equal(JSON.parse(await ler(raiz, 'config/agentes.json')).agentes[AG].whatsapp, undefined);
+  assert.deepEqual(JSON.parse(await ler(raiz, 'config/cliente.json')), { modulos: { whatsapp: true } });
+  assert.deepEqual(m.gravados, [['config/agentes.json']]);
+});

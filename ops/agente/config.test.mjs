@@ -1428,3 +1428,124 @@ test("agentes: a rotina que o agente propõe roda nele só no dono; o agente de 
   assert.ok(c.agents.entries["ana--financas"].tools.deny.includes("brain_ana__propor_cron"));
   assert.ok(!c.agents.entries["gustavo--financas"].tools.deny.includes("brain_gustavo__propor_cron"));
 });
+
+// ---- Um número por agente (agentes iguais, decisão 4): a conta agente-<id> no molde do bot do agente no Telegram ----
+// Como o OpenClaw 2026.9.6 resolve a conta (lido no plugin @openclaw/whatsapp e em channel-account-config, 20 dez 2026):
+// contas listadas = as chaves de accounts, ou só "default" sem accounts; a conta = raiz sem accounts/defaultAccount, mais
+// (fora da default) o que accounts.default tem de comum, mais a própria conta, sem fundir lista.
+const contasListadas = (wa) => (wa?.accounts ? Object.keys(wa.accounts).sort() : ["default"]);
+function contaEfetiva(wa, conta) {
+  const { accounts = {}, defaultAccount: _d, ...raiz } = wa;
+  const { enabled: _e, name: _n, authDir: _a, selfChatMode: _s, ...comum } = accounts.default ?? {};
+  return { ...raiz, ...(conta === "default" ? {} : comum), ...(accounts[conta] ?? {}) };
+}
+const AGENTE_ZAP = "zq-teste"; // id inventado: nada aqui depende do nome de um agente
+const fichaZap = (extra = {}) => ({ nome: "Zq Teste", personagem: "ideias", faz: "", instrucoes: "", modelo: "openclaw", contas: [], whatsapp: true, ...extra });
+const comZapAg = (pessoas, registro, modulos = {}, bots = []) => montarConfig(pessoas, {}, undefined, {}, AGORA, false, {}, [], modulos, false, true, registro, [], bots);
+const doZap = (c) => c.bindings.filter((b) => b.match.channel === "whatsapp");
+
+// A config de produção, anonimizada (lida na VPS em 20 dez 2026, só a parte do WhatsApp e dos bindings): o dono com um número,
+// o canal da Revy ligado e o Desenvolvedor com bot próprio no Telegram.
+const DONO_PROD = { dono: true, telegram: { id: 1000000009 }, numero: "+5551900000065" };
+const REGISTRO_PROD = { revy: REVY_DO_ARQUIVO, desenvolvedor: { nome: "Desenvolvedor", personagem: "trabalho", faz: "", instrucoes: "", modelo: "claude-code", contas: [], esteira: {}, telegram: { usuario: "dev_k3f9_bot", id: 778 } }, __donas: {} };
+const ZAP_PROD = { dmPolicy: "allowlist", allowFrom: ["+5551900000065", "+555100000065"], groupPolicy: "allowlist" };
+const BINDINGS_ZAP_PROD = [
+  { agentId: "dono", match: { channel: "whatsapp", peer: { kind: "direct", id: "+5551900000065" } } },
+  { agentId: "dono", match: { channel: "whatsapp", peer: { kind: "direct", id: "+555100000065" } } },
+  { agentId: "dono", match: { channel: "whatsapp", accountId: "default" } },
+];
+
+test("Revy de produção: sem número de agente, o WhatsApp e os bindings saem iguais aos da VPS", () => {
+  const c = comZapAg({ dono: DONO_PROD }, REGISTRO_PROD, { whatsapp: true, telegramAgentes: true }, ["desenvolvedor"]);
+  assert.deepEqual(c.channels.whatsapp, ZAP_PROD);
+  assert.deepEqual(doZap(c), BINDINGS_ZAP_PROD);
+  assert.deepEqual(Object.keys(c.channels.telegram.accounts), ["default", "agente-desenvolvedor"]);
+  assert.deepEqual(c.plugins.entries.whatsapp, { enabled: true });
+});
+
+test("Revy de produção com um agente de número: a conta da Revy continua a mesma, sem QR novo", () => {
+  const registro = { ...REGISTRO_PROD, [AGENTE_ZAP]: fichaZap() };
+  const antes = comZapAg({ dono: DONO_PROD }, REGISTRO_PROD, { whatsapp: true, telegramAgentes: true }, ["desenvolvedor"]);
+  const depois = comZapAg({ dono: DONO_PROD }, registro, { whatsapp: true, telegramAgentes: true }, ["desenvolvedor"]);
+  const wa = depois.channels.whatsapp;
+  // a conta padrão é a "default" (a pasta de sessão de hoje) e resolve para exatamente a config de antes
+  assert.equal(wa.defaultAccount, "default");
+  assert.deepEqual(wa.accounts.default, {});
+  assert.deepEqual(contasListadas(wa), ["agente-zq-teste", "default"]);
+  assert.deepEqual(contaEfetiva(wa, "default"), contaEfetiva(antes.channels.whatsapp, "default"));
+  assert.deepEqual(contaEfetiva(wa, "default"), ZAP_PROD);
+  // a raiz é a de antes; os bindings da Revy não mudam e seguem sem accountId no peer (só casam com a conta default)
+  const { accounts: _a, defaultAccount: _d, ...raiz } = wa;
+  assert.deepEqual(raiz, ZAP_PROD);
+  assert.deepEqual(doZap(depois).filter((b) => !b.match.accountId?.startsWith("agente-")), BINDINGS_ZAP_PROD);
+  // o Telegram, as entradas de antes e o resto não mudam por causa do WhatsApp do agente (a entrada nova é a do agente)
+  const { [`dono--${AGENTE_ZAP}`]: nova, ...entradas } = depois.agents.entries;
+  assert.ok(nova);
+  assert.deepEqual(entradas, antes.agents.entries);
+  for (const k of ["commands", "session", "plugins", "messages"]) assert.deepEqual(depois[k], antes[k], k);
+  assert.deepEqual(depois.channels.telegram, antes.channels.telegram);
+});
+
+test("número de agente: conta própria com o dono e quem usa o agente; bindings por número e um da conta para o dono", () => {
+  const pessoas = { dono: { dono: true, numero: "+5551900000001" }, ana: { numero: "+5511900000002", agentes: [AGENTE_ZAP] }, beto: { numero: "+5521900000003" } };
+  const c = comZapAg(pessoas, { revy: REVY_DO_ARQUIVO, [AGENTE_ZAP]: fichaZap() }, { whatsapp: true });
+  const conta = `agente-${AGENTE_ZAP}`;
+  assert.deepEqual(c.channels.whatsapp.accounts[conta], { dmPolicy: "allowlist", allowFrom: ["+5551900000001", "+555100000001", "+5511900000002", "+551100000002"], groupPolicy: "allowlist", groups: {} });
+  // a conta não herda a allowlist da Revy (beto fala com a Revy, não com o agente)
+  assert.deepEqual(contaEfetiva(c.channels.whatsapp, conta).allowFrom, ["+5551900000001", "+555100000001", "+5511900000002", "+551100000002"]);
+  assert.ok(contaEfetiva(c.channels.whatsapp, "default").allowFrom.includes("+5521900000003"));
+  assert.deepEqual(c.bindings.filter((b) => b.match.accountId === conta), [
+    { agentId: `dono--${AGENTE_ZAP}`, match: { channel: "whatsapp", accountId: conta, peer: { kind: "direct", id: "+5551900000001" } } },
+    { agentId: `dono--${AGENTE_ZAP}`, match: { channel: "whatsapp", accountId: conta, peer: { kind: "direct", id: "+555100000001" } } },
+    { agentId: `ana--${AGENTE_ZAP}`, match: { channel: "whatsapp", accountId: conta, peer: { kind: "direct", id: "+5511900000002" } } },
+    { agentId: `ana--${AGENTE_ZAP}`, match: { channel: "whatsapp", accountId: conta, peer: { kind: "direct", id: "+551100000002" } } },
+    { agentId: `dono--${AGENTE_ZAP}`, match: { channel: "whatsapp", accountId: conta } },
+  ]);
+  // toda entrada dos bindings existe no gateway
+  for (const b of doZap(c)) assert.ok(c.agents.entries[b.agentId], b.agentId);
+  assert.ok(!doZap(c).some((b) => b.agentId === `beto--${AGENTE_ZAP}`));
+});
+
+test("número de agente sem a Revy no WhatsApp: só a conta do agente, sem dmPolicy na raiz e sem conta padrão", () => {
+  const pessoas = { dono: { dono: true, numero: "+5551900000001" } };
+  const c = comZapAg(pessoas, { revy: REVY_DO_ARQUIVO, [AGENTE_ZAP]: fichaZap() }, {});
+  const wa = c.channels.whatsapp;
+  assert.deepEqual(contasListadas(wa), [`agente-${AGENTE_ZAP}`]);
+  assert.equal(wa.dmPolicy, undefined);
+  assert.equal(wa.allowFrom, undefined);
+  assert.equal(wa.defaultAccount, undefined);
+  assert.equal(wa.groupPolicy, "allowlist");
+  assert.deepEqual(contaEfetiva(wa, `agente-${AGENTE_ZAP}`).allowFrom, ["+5551900000001", "+555100000001"]);
+  // nenhum binding da Revy no WhatsApp
+  assert.ok(doZap(c).every((b) => b.match.accountId === `agente-${AGENTE_ZAP}`));
+  assert.deepEqual(c.plugins.entries.whatsapp, { enabled: true });
+  assert.deepEqual(c.session.resetByChannel.whatsapp, { mode: "daily", atHour: 4, idleMinutes: 120 });
+});
+
+test("número de agente: desligado na ficha, sem ninguém com número ou sem dono, a config é byte a byte a de hoje", () => {
+  const pessoas = { dono: { dono: true, numero: "+5551900000001" } };
+  const hoje = (p, m = { whatsapp: true }) => JSON.stringify(comZapAg(p, { revy: REVY_DO_ARQUIVO, [AGENTE_ZAP]: fichaZap({ whatsapp: undefined }) }, m));
+  assert.equal(JSON.stringify(comZapAg(pessoas, { revy: REVY_DO_ARQUIVO, [AGENTE_ZAP]: fichaZap({ whatsapp: false }) }, { whatsapp: true })), hoje(pessoas));
+  assert.equal(JSON.stringify(comZapAg(pessoas, { revy: REVY_DO_ARQUIVO, [AGENTE_ZAP]: fichaZap({ whatsapp: "sim" }) }, { whatsapp: true })), hoje(pessoas));
+  const semNumero = { dono: { dono: true, telegram: { id: 1 } } };
+  assert.equal(JSON.stringify(comZapAg(semNumero, { revy: REVY_DO_ARQUIVO, [AGENTE_ZAP]: fichaZap() }, {})), hoje(semNumero, {}));
+  const semDono = { ana: { numero: "+5551900000001" } };
+  assert.equal(JSON.stringify(comZapAg(semDono, { revy: REVY_DO_ARQUIVO, [AGENTE_ZAP]: fichaZap() }, {})), hoje(semDono, {}));
+});
+
+test("número de agente: esteira e prospecção não ganham conta, nem com whatsapp: true escrito à mão; a Revy nunca vira agente-revy", () => {
+  const pessoas = { dono: { dono: true, numero: "+5551900000001" } };
+  const base = JSON.stringify(comZapAg(pessoas, { revy: REVY_DO_ARQUIVO }, {}));
+  assert.equal(JSON.stringify(comZapAg(pessoas, { revy: REVY_DO_ARQUIVO, [AGENTE_ZAP]: fichaZap({ esteira: {} }) }, {})).includes("whatsapp"), false);
+  assert.equal(JSON.stringify(comZapAg(pessoas, { revy: REVY_DO_ARQUIVO, [AGENTE_ZAP]: fichaZap({ prospeccao: {} }) }, {})).includes("whatsapp"), false);
+  assert.equal(JSON.stringify(comZapAg(pessoas, { revy: { ...REVY_DO_ARQUIVO, whatsapp: true } }, {})), base);
+});
+
+test("dois agentes de número: uma conta cada, cada uma com a própria allowlist e os próprios bindings", () => {
+  const pessoas = { dono: { dono: true, numero: "+5551900000001" }, ana: { numero: "+5511900000002", agentes: ["zq-outro"] } };
+  const c = comZapAg(pessoas, { revy: REVY_DO_ARQUIVO, [AGENTE_ZAP]: fichaZap(), "zq-outro": fichaZap({ nome: "Zq Outro" }) }, { whatsapp: true });
+  assert.deepEqual(contasListadas(c.channels.whatsapp), ["agente-zq-outro", `agente-${AGENTE_ZAP}`, "default"].sort());
+  assert.deepEqual(c.channels.whatsapp.accounts[`agente-${AGENTE_ZAP}`].allowFrom, ["+5551900000001", "+555100000001"]);
+  assert.deepEqual(c.channels.whatsapp.accounts["agente-zq-outro"].allowFrom, ["+5551900000001", "+555100000001", "+5511900000002", "+551100000002"]);
+  assert.ok(!c.bindings.some((b) => b.agentId === `ana--${AGENTE_ZAP}`));
+});

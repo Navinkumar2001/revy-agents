@@ -1011,3 +1011,25 @@ test("gateway que corta a rotina por tempo e avisa no stdout vira 'passou do tem
   const executar = () => ({ status: 1, stdout: "Request timed out before a response was generated. Please try again.", stderr: "Error: agent run failed" });
   await assert.rejects(perguntarAoGateway(pc, { executar })("gustavo", "rotina"), /^Error: passou do tempo: a rotina não terminou em 30 min$/);
 });
+
+// Um número por agente: o aviso da sessão do WhatsApp de um agente sai pela conta dele, nunca pelo número da Revy.
+function raizComNumeroDoAgente({ ligado = true } = {}) {
+  const r = raizTg({ whatsapp: true });
+  writeFileSync(join(r, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true, numero: "+5551900000001" }, lu: { numero: "+5551900000002", agentes: ["zq-teste"] } }));
+  writeFileSync(join(r, "config", "agentes.json"), JSON.stringify({ agentes: { "zq-teste": { nome: "Zq Teste", personagem: "ideias", faz: "", instrucoes: "", contas: [], ...(ligado ? { whatsapp: true } : {}) } } }));
+  return r;
+}
+test("aviso da sessão no número de um agente: sai com a conta dele; fora do gateway ou entrada de outra pessoa, nada sai", async () => {
+  const zaps = [], estado = mkdtempSync(join(tmpdir(), "est-"));
+  const enviarZap = async (d, t) => zaps.push([d.chat, d.conta, t]);
+  await enviarAvisoDaSessao(raizComNumeroDoAgente(), { ambiente: {}, enviarZap, estado })({ canal: "whatsapp", numero: "+5551900000002", pessoa: "lu", entrada: "lu--zq-teste", texto: "a" });
+  assert.deepEqual(zaps, [["+5551900000002", "agente-zq-teste", "a"]]);
+  await assert.rejects(enviarAvisoDaSessao(raizComNumeroDoAgente({ ligado: false }), { ambiente: {}, enviarZap, estado })({ canal: "whatsapp", numero: "+5551900000002", pessoa: "lu", entrada: "lu--zq-teste", texto: "b" }), /fora do gateway/);
+  await assert.rejects(enviarAvisoDaSessao(raizComNumeroDoAgente(), { ambiente: {}, enviarZap, estado })({ canal: "whatsapp", numero: "+5551900000002", pessoa: "ana", entrada: "lu--zq-teste", texto: "c" }), /fora do gateway/);
+  assert.equal(zaps.length, 1);
+});
+test("canaisDoHistorico: o WhatsApp entra também com só o número de um agente ligado", () => {
+  const r = raizComNumeroDoAgente();
+  writeFileSync(join(r, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
+  assert.deepEqual(canaisDoHistorico(r), ["telegram", "whatsapp"]);
+});
