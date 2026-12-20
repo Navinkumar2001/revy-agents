@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { registrarPasso } from '../../ops/agente/passos.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { lerCliente, moduloLigado } from '../../ops/comum/cliente.mjs';
-import { estadoDoClaude, executarSimples, BINARIO } from '../../ops/claude-code/login.mjs';
+import { estadoDoClaude, executarSimples, BINARIO, DICA_LOGIN_APP } from '../../ops/claude-code/login.mjs';
 import { lerContas, pastaDaConta, prepararPasta, prepararPastaDoOpencode } from '../../ops/claude-code/contas.mjs';
 import { PASTA_SUPERPOWERS } from '../../ops/claude-code/superpowers.mjs';
 import { gravarLimites, lerLimites } from '../../ops/claude-code/limites.mjs';
@@ -74,6 +74,8 @@ const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 // Conversa de card: só a esteira fala nela. Uma mensagem comum rodaria o `fechar` com a escrita que a etapa liberou e
 // empurraria na branch padrão sem PR nem confirmação.
 export const DO_CARD = 'Essa conversa é de um card da esteira; fale pelo card.';
+// Login vencido, na frase do seletor do painel (site/publico/claude-code.mjs): quem lê está no painel, não no terminal.
+const LOGIN_EXPIROU = 'O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.';
 const CHAVE_RECUSADA = 'O OpenCode recusou a chave (OPENCODE_API_KEY). Confira a assinatura do OpenCode Go e a chave no .env da VPS.';
 // `livre`: conversa da Revy (repo só leitura incluso), sem sandbox, com shell livre na VPS (permissoes.mjs, ambiente.mjs).
 // `brain`: a conversa é do próprio brain (sem repo citado). A nota vai na primeira mensagem e de novo quando o modo muda
@@ -290,19 +292,23 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // chat, volta à fila no card). `lancou`: o `rodar` lançou (`falha` é o erro) ou voltou com `erro` (`falha` é o resultado);
   // os textos que contam como login diferem entre os dois. Volta `{ tipo: 'chave' | 'login' | 'outro', frase }`. O login que
   // falhou no resultado confere o estado da conta de novo, para a dica certa; `dica()` é a do login quando o rodar lançou.
+  // O login que venceu: a conta com nome leva a dica dela; no app, a dica do app; no resto, a frase do seletor.
+  const fraseDoLogin = (conta, dica) => (ligado() && conta !== 'pessoal' ? `O login da conta ${conta} expirou. ${dica}` : dica === DICA_LOGIN_APP ? `O login do Claude expirou. ${dica}` : LOGIN_EXPIROU);
   async function falhaDoClaude(falha, { lancou, deepseek, conta, dica }) {
     if (lancou) {
       const texto = falha?.message ?? '';
       if (deepseek) return /api key|auth|401|403/i.test(texto) ? { tipo: 'chave', frase: CHAVE_RECUSADA } : { tipo: 'outro', frase: 'O DeepSeek não conseguiu responder. Tente novamente.' };
-      return /login|auth|credential/i.test(texto) ? { tipo: 'login', frase: `O Claude pediu login. ${await dica()}` } : { tipo: 'outro', frase: 'O Claude não conseguiu responder. Tente novamente.' };
+      return /login|auth|credential/i.test(texto) ? { tipo: 'login', frase: fraseDoLogin(conta, await dica()) } : { tipo: 'outro', frase: 'O Claude não conseguiu responder. Tente novamente.' };
     }
     const texto = falha?.erro ?? '';
     if (deepseek && /api key|auth|401|403/i.test(texto)) return { tipo: 'chave', frase: CHAVE_RECUSADA };
     if (/login|api key|auth/i.test(texto)) {
       const e2 = await estado({ forcar: true, conta });
-      return { tipo: 'login', frase: ligado() && conta !== 'pessoal' ? `O login da conta ${conta} expirou. ${e2.dica}` : 'O Claude não está logado na VPS. Rode /login na VPS.' };
+      return { tipo: 'login', frase: fraseDoLogin(conta, e2.dica) };
     }
-    return { tipo: 'outro', frase: `O Claude terminou com erro: ${texto}` };
+    // O texto cru do CLI fica no log do painel; na tela, só o que fazer.
+    console.error(`Painel: o Claude Code terminou com erro: ${texto}`);
+    return { tipo: 'outro', frase: 'O Claude não conseguiu terminar. Tente de novo.' };
   }
 
   // Os passos da conversa (o arquivo que a tela lê ao vivo, ops/agente/passos.mjs). `passo(e)` grava um evento e `aoEvento` é o
@@ -368,7 +374,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     // Conversa de card (marcada pelo rodarEtapa no estado do ciclo), com ou sem etapa rodando: nunca pela rota comum.
     if (etapas.has(id) || ciclo.estadoDe(id)?.card != null) throw erro(409, DO_CARD);
     const login = deepseek ? { estado: 'logado', dica: '' } : await estado({ forcar: true, conta });
-    if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude não está logado na VPS. ${login.dica}`);
+    if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : fraseDoLogin(conta, login.dica));
     // A conferência do login leva segundos: a conta pode ter sido removida nesse meio tempo, e prepararConta recriaria a
     // pasta. Daqui até o ocupados.set não há await, então remover depois disso já cai no 409 do emUso.
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
@@ -647,7 +653,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     if (etapas.has(id) || salvo?.card != null) throw erro(409, DO_CARD);
     if (!salvo?.iniciada || typeof salvo.cwd !== 'string' || !existsSync(salvo.cwd)) throw erro(409, 'Esta conversa ainda não tem o que resumir.');
     const login = deepseek ? { estado: 'logado', dica: '' } : await estado({ forcar: true, conta });
-    if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude não está logado na VPS. ${login.dica}`);
+    if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : fraseDoLogin(conta, login.dica));
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
     const { envConta, provedor } = motor.preparar();
     const soltarVaga = vagas.tentar();

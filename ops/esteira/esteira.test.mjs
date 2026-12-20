@@ -4586,7 +4586,7 @@ test("card de ponta a ponta: login expirado trava o card com a frase do chat", {
   await m.esteira.tique();
   await m.esteira.ocioso();
   const lido = await lerCard(banco, card.numero);
-  assert.deepEqual([lido.estado, lido.motivo], ["travou", "O Claude não está logado na VPS. Rode /login na VPS."], "antes: O Claude terminou com erro: Invalid API key · Please run /login");
+  assert.deepEqual([lido.estado, lido.motivo], ["travou", "O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude."], "antes: O Claude terminou com erro: Invalid API key · Please run /login");
 });
 
 // ---- Telegram do Desenvolvedor (site/servidor/telegram-painel.mjs): o card inteiro pelas mesmas rotas do painel ----
