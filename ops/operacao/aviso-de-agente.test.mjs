@@ -2,13 +2,13 @@
 // Agentes de id inventado, um de cada tipo (comum, esteira, prospecção): nada depende do nome.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { arquivoAgentes } from "../comum/caminhos.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { lerAvisos, marcarLidos, registrarAviso } from "./avisos.mjs";
-import { JANELA_MS, NIVEL_PADRAO, criarAvisoDeAgente, formatoDoAviso, passaNoNivel, preferenciasNoBanco, quemAvisa } from "./aviso-de-agente.mjs";
+import { JANELA_MS, NIVEL_PADRAO, RESPONDEU, VOZ_NAO_TERMINOU, avisoDaVoz, criarAvisoDeAgente, formatoDoAviso, passaNoNivel, preferenciasNoBanco, quemAvisa } from "./aviso-de-agente.mjs";
 import { criarPush } from "./push.mjs";
 import { criarAvisos } from "../esteira/avisos.mjs";
 import { avisarDoAgente } from "../prospeccao/aviso-telegram.mjs";
@@ -142,6 +142,60 @@ test("sem barulho: vários avisos da mesma conversa na janela viram um push só,
   assert.equal((await card("no-ar", "Está no ar: X")).push, "saiu");
 });
 
+test("sem perda: na janela, o resumo mostra o aviso que pede o dono, não o último; o informativo não troca a tag dele", async () => {
+  // Prospecção: todo aviso é `lead`, sem conversa. "Ana respondeu", "Lead 7 quer fechar", "Bruno respondeu" em 20 s.
+  const m = montar({ nivel: () => "precisa" });
+  const lead = (tipo, texto, n) => avisarDoAgente({ raiz: m.raiz, agente: "zq-leads-5", dono: "ana", tipo, texto, link: `/prospeccao?agente=zq-leads-5&lead=${n}` }, { avisar: m.a.avisar });
+  await lead("respondeu", "Ana respondeu.", 1);
+  await m.andar(10_000); await lead("esperando", "Lead 7 quer fechar.", 7);
+  await m.andar(10_000); await lead("respondeu", "Bruno respondeu.", 2);
+  await m.andar(JANELA_MS);
+  assert.deepEqual(m.pushes.map((p) => [p.aviso.corpo, p.aviso.tag]), [
+    ["Ana respondeu.", "agente-zq-leads-5-lead-info"],
+    ["Lead 7 quer fechar. E mais 1 aviso.", "agente-zq-leads-5-lead-lead-7"],
+  ], "o \"quer fechar\" não some, e a tag dele não é a do informativo");
+  // Já mostrado o que pede o dono, o informativo que vem depois sai com a tag dele: não troca o aviso na tela bloqueada.
+  await m.andar(JANELA_MS);
+  await lead("esperando", "Lead 9 quer fechar.", 9);
+  await m.andar(5_000); await lead("respondeu", "Caio respondeu.", 3);
+  await m.andar(JANELA_MS);
+  assert.deepEqual(m.pushes.slice(2).map((p) => [p.aviso.corpo, p.aviso.tag]), [
+    ["Lead 9 quer fechar.", "agente-zq-leads-5-lead-lead-9"],
+    ["Caio respondeu.", "agente-zq-leads-5-lead-info"],
+  ]);
+  // O lead que respondeu ainda passa no "Quando precisar de você": quem decide o nível segue sendo o evento.
+  assert.equal(m.pushes.length, 4);
+
+  // Card no "Tudo": travou e depois a resposta do card na mesma janela; o resumo é o travou.
+  const c = montar({ nivel: () => "tudo" });
+  const card = (evento, titulo) => c.a.avisar({ pessoa: "ana", agente: "zq-cards-8", evento, titulo, conversa: CONVERSA });
+  await card("resposta", "Respondeu · card #12");
+  await c.andar(5_000); await card("pr-pronta", "PR pronta · card #12");
+  await c.andar(5_000); await card("travou", "Travou · card #12");
+  await c.andar(5_000); await card("resposta", "Respondeu · card #12");
+  await c.andar(JANELA_MS);
+  assert.deepEqual(c.pushes.map((p) => [p.aviso.corpo, p.aviso.tag]), [
+    ["Respondeu · card #12", `agente-${CONVERSA}-info`],
+    ["Travou · card #12 E mais 2 avisos.", `agente-${CONVERSA}`],
+  ], "entre os que pedem o dono, o mais recente; a resposta depois dele não o engole");
+});
+
+test("voz: a falha depois da chamada pede o dono e passa no padrão; a resposta pronta só no Tudo", async () => {
+  assert.deepEqual(avisoDaVoz({ pessoa: "ana", conversa: CONVERSA, erro: "caiu" }), { pessoa: "ana", agente: null, evento: "interrompida", titulo: VOZ_NAO_TERMINOU, conversa: CONVERSA });
+  const m = montar({ nivel: () => NIVEL_PADRAO });
+  assert.equal((await m.a.avisar(avisoDaVoz({ pessoa: "ana", conversa: CONVERSA, erro: "caiu" }))).push, "saiu");
+  assert.equal(m.pushes[0].aviso.corpo, VOZ_NAO_TERMINOU);
+  assert.equal((await m.a.avisar(avisoDaVoz({ pessoa: "ana", conversa: OUTRA, erro: null }))).push, "nivel");
+  const t = montar({ nivel: () => "tudo" });
+  assert.equal((await t.a.avisar(avisoDaVoz({ pessoa: "ana", conversa: OUTRA }))).push, "saiu");
+  assert.equal(t.pushes[0].aviso.corpo, RESPONDEU);
+});
+
+test("migração 038: o comentário diz o padrão de verdade do Me avisar", () => {
+  const sql = readFileSync(new URL("../comum/banco/migracoes/038-avisos-dos-agentes.sql", import.meta.url), "utf8");
+  assert.match(sql, new RegExp(`Sem linha vale '${NIVEL_PADRAO}'`));
+});
+
 test("sino: a mesma chave junta só enquanto não foi lido; lido, o próximo abre um item novo", () => {
   const raiz = montarRaiz();
   registrarAviso(raiz, { tipo: "agente", agente: "zq-comum-3", titulo: "A", agora: 1000, chave: "k" });
@@ -180,6 +234,8 @@ test("esteira: os eventos do card vão ao push e ao sino depois do Telegram, que
     ["no-ar", "Está no ar: Botão de exportar •••", true],
   ]);
   assert.ok(chamados.every((x) => x.pessoa === "ana" && x.agente === "zq-cards-8" && x.conversa === CONVERSA));
+  // O push (tela bloqueada) leva o evento e o número do card; sem o pedido para comparar, o título do card fica de fora.
+  assert.deepEqual(chamados.map((x) => x.tituloDoPush), ["PR pronta · card #12", "Pergunta · card #12", "Plano para aprovar · card #12", "Respondeu · card #12", "Conferir no ar · card #12", "No ar · card #12"]);
   assert.equal(telegrama.length, 5, "o Telegram de sempre: PR pronta, pergunta, as três linhas soltas");
   // O push e o sino que lançam não mudam o que o Telegram devolveu.
   const b = criarAvisos({ enviarAoDono: async () => {}, env: {}, segredos: () => [], avisarAgente: async () => { throw new Error("x"); } });
@@ -192,7 +248,9 @@ test("prospecção: o aviso do lead vai ao push com o nome do agente e o caminho
   const raiz = montarRaiz();
   const r = await avisarDoAgente({ raiz, agente: "zq-leads-5", dono: "ana", texto: "Maria respondeu.", link: "https://p.exemplo/prospeccao?agente=zq-leads-5&lead=3" }, { avisar });
   assert.equal(r, false, "sem bot do agente, o Telegram não manda, como antes");
-  assert.deepEqual(chamados.map(({ telegram, ...x }) => x), [{ pessoa: "ana", agente: "zq-leads-5", evento: "lead", titulo: "Maria respondeu.", link: "/prospeccao?agente=zq-leads-5&lead=3" }]);
+  assert.deepEqual(chamados.map(({ telegram, ...x }) => x), [{ pessoa: "ana", agente: "zq-leads-5", evento: "lead", titulo: "Maria respondeu.", link: "/prospeccao?agente=zq-leads-5&lead=3", pedeODono: true, assunto: "lead-3" }]);
+  await avisarDoAgente({ raiz, agente: "zq-leads-5", dono: "ana", tipo: "respondeu", texto: "Maria respondeu.", link: "/prospeccao?agente=zq-leads-5" }, { avisar });
+  assert.deepEqual([chamados[1].pedeODono, chamados[1].assunto], [false, null], "o lead que respondeu só informa; sem lead no link, sem assunto");
 });
 
 test("rotina: a resposta entregue vira push com o agente da rotina; NADA A ENVIAR não avisa", async () => {
@@ -203,6 +261,10 @@ test("rotina: a resposta entregue vira push com o agente da rotina; NADA A ENVIA
   await entregarResposta({ ...base, texto: "Três coisas novas." });
   await entregarResposta({ ...base, texto: "NADA A ENVIAR" });
   assert.deepEqual(chamados, [{ pessoa: "ana", agente: "zq-comum-3", evento: "rotina", titulo: "A rotina terminou: Resumo", conversa: CONVERSA, link: `/conversa?abrir=${CONVERSA}` }]);
+  // Sem nome, o pedido não vai ao push.
+  await entregarResposta({ ...base, c: { ...base.c, nome: "", pedido: "mande ao cliente X o valor de R$ 900" }, texto: "Feito." });
+  assert.equal(chamados[1].titulo, "Rotina terminou");
+  assert.doesNotMatch(chamados[1].titulo, /cliente|900/);
 });
 
 test("banco: Me avisar por pessoa e agente, padrão Quando precisar de você; presença por aparelho e saída na hora", { skip: semBanco }, async (t) => {

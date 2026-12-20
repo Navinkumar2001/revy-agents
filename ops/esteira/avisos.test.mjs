@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { criarAvisos, linkDoCard, textoDaPergunta, textoDoAviso } from "./avisos.mjs";
+import { criarAvisos, linkDoCard, textoDaPergunta, textoDoAviso, tituloDoPushDoCard } from "./avisos.mjs";
 
 test("linkDoCard usa o domínio sem espaços e em minúsculas; sem domínio dá null", () => {
   assert.equal(linkDoCard("abc", { PAINEL_DOMINIO: " Painel.Exemplo.com.br " }), "https://painel.exemplo.com.br/conversa?abrir=abc");
@@ -155,6 +155,21 @@ test("plano e resposta: só para card ligado ao Telegram e só pelo bot do agent
   const quebrado = criarAvisos({ enviarAoDono: async () => { throw new Error("x"); }, ligado: () => { throw new Error("y"); } });
   assert.deepEqual(await quebrado.plano(CARD), { enviado: false });
   assert.deepEqual(await quebrado.pergunta(CARD, [COR], { emFundo: true }), { erro: "x" });
+});
+
+test("push do card: evento e número, nunca o começo do pedido; o título só se é curto e não é o pedido; Telegram e sino iguais", async () => {
+  const pedido = "No repo gacherubini/revy-teste-cards: crie um arquivo ola.md com uma linha dizendo oi";
+  const rapido = { numero: 12, titulo: pedido.slice(0, 70), pedido, repo: "gacherubini/revy-teste-cards", estado: "pr-pronta", conversa: "c1", pessoa: "ana", agente: "zq-cards-8" };
+  assert.equal(tituloDoPushDoCard(rapido, "pr-pronta"), "PR pronta · card #12");
+  assert.equal(tituloDoPushDoCard({ ...rapido, titulo: "No repo gacherubini" }, "travou"), "Travou · card #12", "curto, mas é o começo do pedido");
+  assert.equal(tituloDoPushDoCard({ ...rapido, titulo: "Botão de exportar" }, "travou"), "Travou · card #12: Botão de exportar");
+  assert.equal(tituloDoPushDoCard({ ...rapido, titulo: "Um título que passa bem dos quarenta caracteres" }, "plano"), "Plano para aprovar · card #12");
+  const chamados = [], telegrama = [];
+  const a = criarAvisos({ enviarAoDono: async (t) => { telegrama.push(t); }, env: {}, segredos: () => [], avisarAgente: async (x) => { chamados.push(x); } });
+  await a.depois({ estado: "fazendo" }, rapido);
+  assert.equal(chamados[0].tituloDoPush, "PR pronta · card #12");
+  assert.equal(chamados[0].titulo, `PR pronta: ${rapido.titulo}`, "o sino segue com o título de sempre");
+  assert.equal(telegrama[0], `PR pronta: ${rapido.titulo} (gacherubini/revy-teste-cards)`, "o Telegram segue igual");
 });
 
 test("foco: só o aviso de plano, pergunta, PR pronta ou travou pede o foco do Telegram; a fala do card e a linha solta não", async () => {
