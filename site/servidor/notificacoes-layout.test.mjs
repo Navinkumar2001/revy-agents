@@ -195,23 +195,24 @@ test('aviso de agente no sino: o que espera ação em Precisa de você (conta no
     { numero: 42, titulo: 'Botão de exportar', tipo: 'pr-pronta', conversa, agente: 'zq-inventado-77', atualizado: quando },
     { numero: 43, titulo: 'Filtro por data', tipo: 'pergunta', conversa: outra, agente: 'zq-inventado-77', atualizado: quando },
     { numero: 44, titulo: 'Tela de login', tipo: 'travou', conversa: outra, agente: 'zq-inventado-77', atualizado: quando },
+    { numero: 45, titulo: 'Busca na lista', tipo: 'travou', parado: true, conversa: outra, agente: 'zq-inventado-77', atualizado: quando },
   ];
   const p = await pagina(t, { agentes, cards: () => cards, avisos: { novos: 1, avisos: [
-    { id: 'b2', tipo: 'agente', agente: 'zq-inventado-77', titulo: 'Está no ar: Relatório mensal', rotulo: 'No ar', texto: '', quando: Date.now(), link: `/conversa?abrir=${conversa}`, chave: `agente-${conversa}`, antes: ['Conferir no ar', 'Travou'] },
+    { id: 'b2', tipo: 'agente', agente: 'zq-inventado-77', titulo: 'Está no ar: Relatório mensal', rotulo: 'No ar', texto: '', quando: Date.now(), link: `/conversa?abrir=${conversa}`, chave: `agente-${conversa}`, antes: ['Conferir no ar', 'Deploy falhou'] },
   ] } });
-  // O número do sino conta os dois cards que esperam ação; travou não conta (fica no Para saber, pelo aviso).
-  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '2');
+  // O número do sino conta os três cards que esperam ação, o travado também; o que o dono mesmo parou não conta.
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '3');
   await p.click('#notif-botao');
   const voce = p.locator('.voce .notif-item');
   await voce.first().waitFor();
   await p.waitForFunction(() => [...document.querySelectorAll('.notif-item .notif-rosto img')].every(i => i.complete));
-  assert.deepEqual(await voce.locator('.notif-titulo').allInnerTexts(), ['PR pronta: Botão de exportar.', 'Tem uma pergunta: Filtro por data.']);
+  assert.deepEqual(await voce.locator('.notif-titulo').allInnerTexts(), ['PR pronta: Botão de exportar.', 'Tem uma pergunta: Filtro por data.', 'Travou: Tela de login.']);
   assert.equal(await voce.first().locator('.notif-rosto img').getAttribute('src'), '/personagens/ideias-rosto.png');
   assert.equal(await voce.first().locator('a.notif-pri').getAttribute('href'), `/conversa?abrir=${conversa}`);
   assert.match(await voce.first().locator('.notif-meta').innerText(), /^Faísca · há \d+ min$/);
   const item = p.locator('.saber .notif-item').first();
   assert.equal(await item.locator('.notif-titulo').innerText(), 'Está no ar: Relatório mensal.');
-  assert.equal(await item.locator('.notif-fazer').innerText(), 'Antes: Travou · Conferir no ar.', 'o título do card uma vez só');
+  assert.equal(await item.locator('.notif-fazer').innerText(), 'Antes: Deploy falhou · Conferir no ar.', 'o título do card uma vez só');
   assert.match(await item.locator('.notif-meta').innerText(), /^Faísca · \d\d:\d\d$/);
   assert.equal(await item.locator('a.notif-pri').innerText(), 'Abrir conversa');
   assert.equal(await item.evaluate(n => n.classList.contains('falhou')), false, 'aviso de agente não é alerta vermelho');
@@ -225,8 +226,8 @@ test('aviso de agente no sino: o que espera ação em Precisa de você (conta no
       await p.screenshot({ path: join(process.env.PRINTS_AVISOS, `sino-${largura}-${tema === 'light' ? 'claro' : 'escuro'}.png`) });
     }
   }
-  // A pergunta foi respondida e a PR foi para a main: na próxima leitura os dois saem e o número some.
-  cards = cards.filter(c => c.tipo === 'travou');
+  // A pergunta foi respondida, a PR foi para a main e o card travado retomou: na próxima leitura os três saem e o número some.
+  cards = cards.filter(c => c.parado);
   await p.evaluate(() => window.dispatchEvent(new Event('focus')));
   await p.waitForFunction(() => document.querySelectorAll('.voce .notif-item').length === 0, null, { timeout: 15000 });
   assert.equal(await p.locator('#notif-n').innerText(), '');

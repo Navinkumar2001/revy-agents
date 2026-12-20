@@ -7,7 +7,7 @@ import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipc
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal } from "./logica.mjs";
 import { conferirPrimeiraAbertura, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/logica-local.mjs";
 import { criarModoLocal, limparSobrasDoLocal } from "./local/modo-local.mjs";
 import { cookiesDoLogin, provedorDeChave } from "./local/sessao.mjs";
@@ -136,7 +136,8 @@ async function instalarAtualizacao() {
 
 // --- avisos: o Electron não recebe Web Push, então o app pergunta ao painel o que saiu ---
 // Os mesmos avisos que vão ao celular (resposta pronta, pedido de aprovação). Com a janela na frente,
-// a própria página já mostra; o aviso do Windows só sai com ela escondida ou atrás de outra.
+// a própria página já mostra; o aviso do Windows só sai com ela escondida ou atrás de outra. Com ela à mostra e a mesma
+// conversa na tela, o aviso dessa conversa também fica calado (como o push no aparelho que está vendo); as outras avisam.
 let pontoDosAvisos = null;
 let origemDoPonto = null;
 let buscando = false;
@@ -153,13 +154,24 @@ async function buscarAvisos() {
     const primeira = pontoDosAvisos === null;
     pontoDosAvisos = proximoPonto(pontoDosAvisos, resposta);
     if (primeira) return;
-    const naFrente = janela?.isVisible() && janela.isFocused();
+    const naFrente = Boolean(janela?.isVisible() && janela.isFocused());
+    const vendo = naFrente ? null : await conversaNaTela();
     for (const aviso of Array.isArray(resposta.avisos) ? resposta.avisos : []) {
-      if (!naFrente) mostrarAviso(origem, aviso);
+      if (!calarAviso(aviso, { naFrente, vendo })) mostrarAviso(origem, aviso);
     }
   } catch { /* rede fora: tenta na próxima */ } finally {
     buscando = false;
   }
+}
+
+// A conversa aberta na janela, se ela está à mostra (nem escondida perto do relógio nem minimizada). A Conversa marca o id no
+// data-vendo do <html> (o mesmo que manda na presença do push); outra tela não marca. Só lê: nada roda na página além disso.
+async function conversaNaTela() {
+  if (!janela || janela.isDestroyed() || !janela.isVisible() || janela.isMinimized()) return null;
+  try {
+    const v = await janela.webContents.executeJavaScript("document.visibilityState === 'visible' ? (document.documentElement.dataset.vendo || null) : null", false);
+    return typeof v === "string" ? v : null;
+  } catch { return null; }
 }
 
 function mostrarAviso(origem, aviso) {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, calarAviso, conversaDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal } from "./logica.mjs";
 
 test("endereço digitado vira a origem do painel, só https fora do computador", () => {
   assert.equal(normalizarEndereco("painel.exemplo.com.br"), "https://painel.exemplo.com.br");
@@ -54,6 +54,19 @@ test("clique no aviso abre só caminho do painel", () => {
   assert.equal(enderecoDoAviso(origem, "/\\golpe.io"), "https://painel.exemplo.com.br/conversa");
   assert.equal(enderecoDoAviso(origem, "https://golpe.io/"), "https://painel.exemplo.com.br/conversa");
   assert.equal(enderecoDoAviso(origem, undefined), "https://painel.exemplo.com.br/conversa");
+});
+
+test("aviso do sistema: calado com a janela na frente ou mostrando a conversa dele; as outras conversas avisam", () => {
+  const c = "00000000-0000-4000-8000-000000000077", outra = "00000000-0000-4000-8000-000000000078";
+  const aviso = { titulo: "Faísca", corpo: "Respondeu. Toque para ler.", url: `/conversa?abrir=${c}` };
+  assert.equal(conversaDoAviso(aviso), c);
+  assert.equal(conversaDoAviso({ url: "/mapa?fila" }), null, "pedido e proposta não têm conversa");
+  assert.equal(conversaDoAviso({ url: "https://golpe.io/conversa?abrir=" + c }), null, "só caminho do painel");
+  assert.equal(calarAviso(aviso, { naFrente: true }), true);
+  assert.equal(calarAviso(aviso, { vendo: c.toUpperCase() }), true, "janela visível sem foco, com a mesma conversa na tela");
+  assert.equal(calarAviso(aviso, { vendo: outra }), false);
+  assert.equal(calarAviso(aviso, { vendo: null }), false, "janela escondida ou outra tela");
+  assert.equal(calarAviso({ url: "/mapa?fila" }, { vendo: c }), false);
 });
 
 test("ponto da busca de avisos só anda com número do servidor", () => {
