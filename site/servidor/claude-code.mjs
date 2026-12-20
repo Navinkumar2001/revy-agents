@@ -273,6 +273,15 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (conexoes.length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
     return { mcpConfig, sistema, aprende, prospeccao, rotina, conexoes, semNavegador };
   }
+
+  // As settings de uma entrada (chat ou etapa do card), a partir do que extrasDaEntrada montou: as permissões das conexões,
+  // do navegador, da prospecção, da memória e da rotina, o hook de aprovação (com a entrada e a sessão da conversa) e o dos
+  // ajudantes (`ajudantes`: `{ script, pasta, limite? }` ou null). Toda entrada escreve; o agente de Prospecção do chat tem a
+  // configuração dele (`prospeccaoDoAgente`: `{ pastaDoAgente, raiz, mcp }`), sem terminal.
+  function settingsDaEntrada({ p, soLeitura, pessoa, agente, id, extras, ajudantes, prospeccaoDoAgente = null }) {
+    const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(extras.mcpConfig?.mcpServers.navegador), prospeccao: extras.prospeccao, aprende: extras.aprende, rotina: extras.rotina, conexoes: extras.conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes, node: process.execPath, script: HOOK, reposDir };
+    return prospeccaoDoAgente ? configuracaoDoAgenteProspeccao({ ...sessao, ...prospeccaoDoAgente }) : configuracaoDaSessao({ ...sessao, escrita: true });
+  }
   const apelidos = () => { try { return JSON.parse(readFileSync(join(raiz, 'config', 'claude-repos.json'), 'utf8')); } catch { return {}; } };
 
   // `modelo`: 'claude-code' (assinatura, pela conta) ou 'claude-code-deepseek' (OpenCode Go, sem conta nem login).
@@ -445,7 +454,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // vai sempre, com ou sem navegador (o disparo sai com Claude como modelo padrão). Agente que não é a Revy: as instruções
       // dele (AGENTE.md) e só as contas que o dono deu a ele. Módulo `rotinas`: só conversa de agente que não é a Revy ganha o
       // propor_cron (a Revy cria rotina pelo gateway; rotina da Revy roda com shell e a do dono agendada vai salva sem "sim").
-      const { mcpConfig, sistema, aprende, prospeccao, rotina, conexoes, semNavegador } = await extrasDaEntrada({ pessoa, agente, id, perfil: {
+      const extras = await extrasDaEntrada({ pessoa, agente, id, perfil: {
         navegador: 'conversa', prospeccaoDoDono: !ehAgente && ehDono(raiz, pessoa), memoriaSoComAprende: false,
         orientacao: ajudantes ? (provedor ? 'provedor' : 'assinatura') : null, rotina: true, conexoes: true,
         doAgente: ehProspeccao ? async () => {
@@ -460,10 +469,10 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           return { prefixo, servidores: configMcpDoAgenteDeProspeccao({ execucao: execProsp.id, token: execProsp.token, porta: prospeccaoDoPainel.porta, perfil: 'dono' }) };
         } : null,
       } });
-      const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, aprende, rotina, conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude') } : null, node: process.execPath, script: HOOK, reposDir };
-      const settings = soLeituraEm(ehProspeccao
-        ? configuracaoDoAgenteProspeccao({ ...sessao, pastaDoAgente: pastaProspeccao, raiz, mcp: execProsp !== null })
-        : configuracaoDaSessao({ ...sessao, escrita: true }), pastasLidas);
+      const { mcpConfig, sistema, semNavegador } = extras;
+      const settings = soLeituraEm(settingsDaEntrada({ p, soLeitura, pessoa, agente, id, extras,
+        ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude') } : null,
+        prospeccaoDoAgente: ehProspeccao ? { pastaDoAgente: pastaProspeccao, raiz, mcp: execProsp !== null } : null }), pastasLidas);
       // O agente de Prospecção não tem a nota de commit: escreve na pasta dele e o commit não é dele.
       const nota = ehProspeccao ? null : semShell ? NOTA_SEM_SHELL(p.branch) : NOTA(p.cwd, p.branch, livre, !repo);
       const avisos = [...((p.nota ?? p.primeira) && nota ? [nota] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
@@ -668,11 +677,12 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     // "Aprende com você" (decisão do dono de 19 dez 2026): com a chave ligada no agente, as anotações da pessoa e a tool
     // `aprender` vão a toda etapa, como no chat. Desligada (o padrão de quem já existia), a etapa fica como era.
     // O QA não recebe conta nenhuma (só o navegador do teste): as conexões entram nas outras etapas.
-    const { mcpConfig, sistema, aprende, conexoes } = await extrasDaEntrada({ pessoa: card.pessoa, agente, id, perfil: {
+    const extras = await extrasDaEntrada({ pessoa: card.pessoa, agente, id, perfil: {
       navegador: proprio ?? (etapa !== 'qa' ? 'conversa' : 'nenhum'), prospeccaoDoDono: false, memoriaSoComAprende: true,
       orientacao: null, rotina: false, conexoes: etapa !== 'qa', doAgente: null,
     } });
-    const settings = configuracaoDaSessao({ repoTravado: p.ub, soLeitura, escrita: true, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao: false, aprende, conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(card.pessoa, agente || REVY), '--sessao', id] }, ajudantes: { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude'), limite: LIMITE_DE_AJUDANTES_DO_CARD }, node: process.execPath, script: HOOK, reposDir });
+    const { mcpConfig, sistema } = extras;
+    const settings = settingsDaEntrada({ p, soLeitura, pessoa: card.pessoa, agente, id, extras, ajudantes: { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude'), limite: LIMITE_DE_AJUDANTES_DO_CARD } });
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });
