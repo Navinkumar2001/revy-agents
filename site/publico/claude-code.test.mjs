@@ -16,7 +16,7 @@ test('bolinha: um estado por classe, com rótulo e dica; desconhecido vale login
   assert.equal(bolinha({ estado: 'ausente' }).rotulo, 'não instalado');
   // Sem dica do servidor, a dica padrão fala com o dono: sem VPS, sem binário, sem comando.
   for (const estado of ['logado', 'expirou', 'ausente']) assert.doesNotMatch(bolinha({ estado }).dica, /VPS|binário|\/login/, estado);
-  for (const torto of [undefined, null, {}, { estado: 'sei lá' }]) { assert.equal(bolinha(torto).chave, 'expirou'); assert.match(bolinha(torto).dica, /login do Claude Code expirou/); }
+  for (const torto of [undefined, null, {}, { estado: 'sei lá' }]) { assert.equal(bolinha(torto).chave, 'expirou'); assert.match(bolinha(torto).dica, /login do Claude expirou/); }
 });
 
 test('só logado envia; o corpo leva texto, conversa, esforço, anexos e a skill (chamada, como no gateway)', () => {

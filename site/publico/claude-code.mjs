@@ -18,9 +18,9 @@ export const corpoDoClaudeCode = ({ texto, conversa, esforco, conta, anexos, mod
 export const corpoDoResumoClaudeCode = ({ conversa, conta, modelo, agente }) => ({ conversa, ...(agente && { agente }), ...(conta && { conta }), ...(modelo && modelo !== CLAUDE_CODE && { modelo }) });
 
 const ROTULOS = {
-  logado: ['logado', 'Claude Code conectado.'],
-  expirou: ['login expirou', 'O login do Claude Code expirou. Entre de novo em Meu perfil, Contas do Claude.'],
-  ausente: ['não instalado', 'O Claude Code não está instalado. Avise quem instalou a Revy.'],
+  logado: ['logado', 'Claude conectado.'],
+  expirou: ['login expirou', 'O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.'],
+  ausente: ['não instalado', 'O Claude não está instalado. Avise quem instalou a Revy.'],
 };
 // Estado desconhecido ou torto vale "login expirou" (mesma regra do servidor).
 export function bolinha(estado) {
