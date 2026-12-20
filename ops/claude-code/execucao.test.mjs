@@ -1164,6 +1164,35 @@ test('fluxo: `falas` guarda a última fala de cada turno sem erro; o interrompid
   assert.deepEqual(f.resultado().falas, ['Oi.', 'Banana.']);
 });
 
+test('entradaAberta: o processo morre no turno que a mensagem do meio abriu, antes do result dela: ela volta em semResposta', async (t) => {
+  const dir = pasta(t), lidas = [];
+  let controle;
+  const fimComFila = linha({ type: 'result', subtype: 'success', is_error: false, result: 'Primeira.', session_id: 's', queued_turn_count: 1 });
+  // O primeiro turno responde; a mensagem do meio é lida (eco) depois do result dele, abre o segundo turno, e o claude cai.
+  const roteiro = [{ esperarStdin: 'user' }, { escrever: linha({ type: 'assistant', message: { id: 'a', content: [{ type: 'text', text: 'Primeira.' }] } }) }, { escrever: fimComFila },
+    { esperarStdin: 'user' }, { escrever: linha({ type: 'assistant', message: { id: 'b', content: [{ type: 'tool_use', id: 't', name: 'Read', input: {} }] } }) }, { sair: 1 }];
+  const p = rodar({ bin: process.execPath, binArgs: [FALSO], cwd: dir, texto: 'pedido', sessao: 's', primeira: true, settings: {}, temSystemdRun: false, entradaAberta: true,
+    env: { FALSO_CLAUDE: JSON.stringify({ roteiro }) }, aoControle: (c) => { controle = c; }, aoLida: (id) => lidas.push(id) });
+  controle.enviar('e mais isto', 'id-1');
+  const r = await p;
+  assert.deepEqual(lidas, ['id-1'], 'o eco chegou');
+  assert.deepEqual(r.semResposta, ['id-1'], 'mas nenhum result respondeu a ela');
+  assert.equal(r.texto, 'Primeira.');
+});
+
+test('entradaAberta: a mensagem lida e respondida (ou lida dentro do turno) não volta em semResposta', async (t) => {
+  const dir = pasta(t);
+  let controle;
+  const fimComFila = linha({ type: 'result', subtype: 'success', is_error: false, result: 'Primeira.', session_id: 's', queued_turn_count: 1 });
+  const roteiro = [{ esperarStdin: 'user' }, { escrever: fimComFila }, { esperarStdin: 'user' }, { escrever: linha({ type: 'assistant', message: { id: 'b', content: [{ type: 'text', text: 'Segunda.' }] } }) }, { escrever: fimOk }];
+  const p = rodar({ bin: process.execPath, binArgs: [FALSO], cwd: dir, texto: 'pedido', sessao: 's', primeira: true, settings: {}, temSystemdRun: false, entradaAberta: true,
+    env: { FALSO_CLAUDE: JSON.stringify({ roteiro }) }, aoControle: (c) => { controle = c; } });
+  controle.enviar('e mais isto', 'id-1');
+  const r = await p;
+  assert.equal(r.semResposta, undefined);
+  assert.deepEqual(r.falas, ['Segunda.']);
+});
+
 test('entradaAberta: o eco casa pelo texto; eco que não é de nenhuma mandada não marca nada', async (t) => {
   const dir = pasta(t), lidas = [];
   let controle;

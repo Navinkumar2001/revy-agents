@@ -130,7 +130,7 @@ export function criarRotinasNoChat({ raiz, fila, conversas, claudeCode, enviar, 
     if (conversa) await naConversa(c, conversa, `_A rotina não terminou: ${motivo}. Escreva aqui para pedir de novo._`);
     registrarAviso(raiz, { tipo: "alerta", titulo: nomeDe(c), texto: `A rotina "${nomeDe(c)}" não terminou: ${motivo}.`, agora: agora(), ...(conversa && { link: `/conversa?abrir=${conversa}` }) });
     // O push, como o de qualquer agente (aviso-de-agente.mjs): a rotina que falhou pede o dono.
-    if (avisar) { try { await avisar({ pessoa: c.pessoa, agente: c.agente ?? null, evento: "rotina-falhou", titulo: `A rotina não terminou: ${nomeDe(c)}`, conversa }); } catch { /* cortesia */ } }
+    if (avisar) { try { await avisar({ pessoa: c.pessoa, agente: c.agente ?? null, evento: "rotina-falhou", titulo: String(c.nome ?? "").trim() ? `A rotina não terminou: ${nomeDe(c)}` : "Rotina não terminou", conversa }); } catch { /* cortesia */ } }
     return "falhou";
   }
 

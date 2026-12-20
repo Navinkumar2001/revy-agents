@@ -1475,6 +1475,48 @@ test('esteira: card travado sem discordância mostra Retomar e faz POST em /api/
 });
 
 
+// A pergunta de desfazer (o QA quer desfazer o que o dono pediu): o card espera travado por ela, e ela vem como as outras
+// perguntas do card, com as duas opções. Revisão final de 20 dez: antes, só o "Travou", sem os botões.
+const PERGUNTA_DESFAZER = { id: 'desfazer-1f2e', perguntas: [{ header: 'Desfazer?', question: 'O conferente quer desfazer o que você pediu, porque o plano antigo dizia outra coisa. O que eu faço?', multiSelect: false, options: [
+  { label: 'Manter o que fiz', description: 'Fica o que você pediu; atualizo o plano para contar com isso.' },
+  { label: 'Desfazer', description: 'Volto ao plano antigo e desfaço o trabalho.' },
+] }] };
+const CARD_DESFAZER = () => CARD({ discordancias: [], podeRetomar: true, perguntaAberta: PERGUNTA_DESFAZER, etapas: [{ etapa: 'grill', estado: 'feita' }, { etapa: 'produto', estado: 'feita' }, { etapa: 'aprovacao', estado: 'feita' }, { etapa: 'dev', estado: 'agora' }, { etapa: 'qa', estado: 'falta' }, { etapa: 'pr', estado: 'falta' }] },
+  { estado: 'travou', motivo: 'O conferente quer desfazer o que você pediu. Escolha na pergunta: manter ou desfazer.', esperandoVoce: true });
+
+test('esteira: card travado pela pergunta de desfazer mostra as duas opções; escolher uma faz POST em /api/esteira/responder', sem, async (t) => {
+  for (const [rotulo, n] of [['Manter o que fiz', 0], ['Desfazer', 1]]) {
+    const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD_DESFAZER() }) });
+    await r.p.locator('#esteira-ponta .es-opcao').first().waitFor();
+    assert.deepEqual(await r.p.locator('#esteira-ponta .es-opcao-rotulo').allInnerTexts(), ['Manter o que fiz', 'Desfazer']);
+    assert.match(await r.p.locator('#esteira-ponta .es-fala').innerText(), /O conferente quer desfazer o que você pediu/);
+    assert.equal(await r.p.locator('#pedido').getAttribute('placeholder'), 'Escolha acima ou escreva sua resposta…');
+    // A pergunta é a ação: sem a linha de "Travou" e sem o Retomar (que vale como Desfazer) na frente dela.
+    assert.equal(await r.p.locator('#esteira-ponta .es-aviso').count(), 0);
+    assert.equal(await r.p.getByRole('button', { name: 'Retomar' }).count(), 0);
+    assert.match(await r.p.locator('.ps-abre').getAttribute('aria-label'), /Esperando você$/, 'espera a resposta, não é erro');
+    assert.equal(await r.p.locator('#faixa-esteira .ps').evaluate((e) => e.classList.contains('ps-voce')), true);
+    await r.p.locator('#esteira-ponta .es-opcao').nth(n).click();
+    const post = await esperarPost(r, '/api/esteira/responder');
+    assert.deepEqual(post.corpo, { numero: 7, id: 'desfazer-1f2e', respostas: { [PERGUNTA_DESFAZER.perguntas[0].question]: rotulo } });
+    assert.deepEqual(r.erros, []);
+    await r.ctx.close();
+  }
+});
+
+test('fotos: a pergunta de desfazer no card travado, 1440 e 390, claro e escuro', { ...sem, timeout: 120_000 }, async (t) => {
+  if (!FOTOS) return t.skip('sem AGENTE_FOTOS');
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) for (const tema of ['light', 'dark']) {
+    const r = await abrir(t, DO_CARD, { largura, altura, preparar: stubEsteira({ card: CARD_DESFAZER() }) });
+    if (tema === 'dark') { await r.p.emulateMedia({ colorScheme: 'dark' }); await r.p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; }); }
+    await r.p.locator('#esteira-ponta .es-opcao').first().waitFor();
+    await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
+    await r.p.waitForTimeout(400);
+    await foto(r.p, `desfazer-${largura}-${tema === 'light' ? 'claro' : 'escuro'}.png`);
+    await r.ctx.close();
+  }
+});
+
 test('esteira: comentário de terceiro na PR aparece como texto, Ignorar faz POST em /api/esteira/comentario e o bloco passa a dizer Ignorado', sem, async (t) => {
   const comentarios = [{ id: 'rc-1', autor: 'fulano', texto: '<img src=x onerror=alert(1)> ajuste isto', url: 'https://github.com/gacherubini/app-a/pull/3#rc-1', local: 'a.mjs:9' }];
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ comentarios }, { estado: 'pr-pronta', etapa: 'pr', pr: 'https://github.com/gacherubini/app-a/pull/3' }) }) });
@@ -3920,3 +3962,65 @@ for (const [largura, altura] of [[1440, 900], [390, 844]]) {
     assert.deepEqual(r.erros, []);
   });
 }
+
+// ---- fila em duas abas: as ações acham o item pelo id e a outra aba redesenha pelo evento `storage` (agente de id inventado) ----
+test('fila em duas abas: a outra aba vê a fila mudar sem recarregar, e Tirar/Editar acham o item pelo id, não pela posição', { ...sem, timeout: 90_000 }, async (t) => {
+  const conversaDaFila = { id: ID(81), titulo: 'Relatório do mês', agente: 'zq-ajudante-4', mensagens: msg('o relatório de outubro') };
+  const r = await abrir(t, `/conversa?agente=zq-ajudante-4&abrir=${ID(81)}`, { maisAgentes: COMUM_INVENTADO, extras: [conversaDaFila] });
+  const outra = await r.ctx.newPage();
+  const errosDaOutra = []; outra.on('pageerror', (e) => errosDaOutra.push(e.message));
+  await outra.goto(r.url + `/conversa?agente=zq-ajudante-4&abrir=${ID(81)}`);
+  await outra.locator('#workspace:not(.carregando)').waitFor();
+  let soltar; r.travar(() => new Promise((ok) => { soltar = ok; }));
+  await r.p.locator('#pedido').fill('Monte o relatório do mês');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.digitando').waitFor();
+  for (const texto of ['um', 'dois', 'três']) { await r.p.locator('#pedido').fill(texto); await r.p.keyboard.press('Enter'); }
+  const naFila = (p) => p.locator('#fila-envio .cv-fila-item .cv-fila-texto').allTextContents();
+  await r.p.waitForFunction(() => document.querySelectorAll('#fila-envio .cv-fila-item').length === 3);
+  // A outra aba recebe a fila pelo `storage`, sem recarregar, com o mesmo id em cada item.
+  await outra.waitForFunction(() => document.querySelectorAll('#fila-envio .cv-fila-item').length === 3);
+  assert.deepEqual(await outra.locator('#fila-envio .cv-fila-item').evaluateAll((ns) => ns.map((n) => n.dataset.id)), await r.p.locator('#fila-envio .cv-fila-item').evaluateAll((ns) => ns.map((n) => n.dataset.id)));
+  // A outra aba abre o "três" (posição 2); nesta, o "um" sai. Lá, o desenho acompanha e o "três" segue aberto.
+  await outra.locator('#fila-envio .cv-fila-item').nth(2).locator('.cv-fila-bolha').click();
+  await r.p.locator('#fila-envio .cv-fila-item').nth(0).locator('.cv-fila-bolha').click();
+  await r.p.locator('#fila-envio .cv-fila-item').nth(0).locator('.cv-fila-tirar').click();
+  await outra.waitForFunction(() => document.querySelectorAll('#fila-envio .cv-fila-item').length === 2);
+  assert.deepEqual((await naFila(outra)).map((x) => x.trim()), ['dois', 'três']);
+  assert.match(await outra.locator('#fila-envio .cv-fila-item.aberto').innerText(), /três/, 'o aberto é o mesmo item, não a mesma posição');
+  // Editar na outra aba leva o "três" (e não o que estiver na posição antiga) ao campo dela; aqui, a fila fica só com o "dois".
+  await outra.locator('#fila-envio .cv-fila-item.aberto .cv-fila-editar').click();
+  assert.equal(await outra.locator('#pedido').inputValue(), 'três');
+  await r.p.waitForFunction(() => document.querySelectorAll('#fila-envio .cv-fila-item').length === 1);
+  assert.deepEqual((await naFila(r.p)).map((x) => x.trim()), ['dois']);
+  // O item que a outra aba já tirou não faz nada aqui: a ação acha pelo id e não acha.
+  const sobrou = await r.p.evaluate(async (conversa) => { const { criarFilas } = await import('/fila-envio.mjs'); const f = criarFilas(); return { tirou: f.tirar(conversa, 'id-que-nao-existe'), itens: f.itens(conversa).map((i) => i.texto) }; }, ID(81));
+  assert.deepEqual(sobrou, { tirou: null, itens: ['dois'] });
+  await fotoDaFila(r.p, 'fila-duas-abas');
+  soltar();
+  assert.deepEqual([...r.erros, ...errosDaOutra], []);
+});
+
+// ---- mensagens do meio que o agente não leu, gravadas depois da resposta: a página que abre depois as mostra com Mandar ----
+test('não lidas na conversa: ficam no fim, tracejadas, com Mandar; Mandar as manda e elas saem da conversa gravada', { ...sem, timeout: 90_000 }, async (t) => {
+  const conversa = { id: ID(82), titulo: 'Relatório do mês', agente: 'zq-ajudante-4', mensagens: [
+    { role: 'user', texto: 'Monte o relatório do mês', quando: T }, { role: 'assistant', texto: 'Montei o relatório.', quando: T + 60_000 },
+    { role: 'user', texto: 'e separa o que é fixo', quando: T + 30_000, naoLida: true },
+  ] };
+  const r = await abrir(t, `/conversa?agente=zq-ajudante-4&abrir=${ID(82)}`, { maisAgentes: COMUM_INVENTADO, extras: [conversa] });
+  const botao = r.p.locator('#conversa .cv-mandar .cv-continuar-botao');
+  await botao.waitFor();
+  assert.equal((await botao.innerText()).trim(), 'Mandar');
+  assert.equal(await r.p.locator('#conversa .cv-msg.user.nao-lida').count(), 1);
+  assert.match(await r.p.locator('#conversa .cv-mandar').innerText(), /não chegou ao agente/);
+  await foto(r.p, 'nao-lida-mandar-1440.png');
+  await botao.click();
+  await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length === 2);
+  assert.ok(r.envios.at(-1).texto.endsWith('e separa o que é fixo'), 'vai como a próxima mensagem do dono');
+  assert.equal(await r.p.locator('#conversa .cv-msg.user.nao-lida').count(), 0);
+  assert.equal(await r.p.locator('.cv-mandar').count(), 0);
+  const salvas = r.posts.filter((x) => x.url === '/api/conversas/salvar');
+  assert.ok(salvas.length > 0);
+  assert.equal(salvas.at(-1).corpo.mensagens.some((m) => m.naoLida), false, 'a conversa gravada não fica com a pendente');
+  assert.deepEqual(r.erros, []);
+});
