@@ -2,7 +2,7 @@
 // Todo processo passa por `executar`; o npm roda como `node npm-cli.js`, sem shell.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync, rmSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, posix, resolve, win32 } from "node:path";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { gravarAtomico } from "../comum/util.mjs";
 
@@ -44,10 +44,11 @@ export function descreverRuntime(motor = raizDoMotor()) {
 }
 
 export function acharNpm({ node = process.execPath, plataforma = process.platform, existe = existsSync } = {}) {
-  const base = dirname(node);
+  const p = plataforma === "win32" ? win32 : posix;
+  const base = p.dirname(node);
   const caminho = plataforma === "win32"
-    ? join(base, "node_modules", "npm", "bin", "npm-cli.js")
-    : join(base, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js");
+    ? p.join(base, "node_modules", "npm", "bin", "npm-cli.js")
+    : p.join(base, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js");
   return existe(caminho) ? caminho : null;
 }
 

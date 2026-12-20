@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { request } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -320,4 +321,39 @@ test("lead escreve: o serviço grava a rodada de respostas logo depois do silên
   assert.equal(linhas[0].jids[0].lead, lead);
   assert.equal(linhas[0].jids[0].jid, JID);
   for (const f of c.falas) assert.doesNotMatch(f, /e prazo|tem preço|5551999990011/);
+});
+
+// Na suíte do GitHub Actions (2 vCPUs, dois arquivos ao mesmo tempo), o serviço saía por ócio no meio do primeiro
+// /conectar: a sessão ainda não estava viva e o pedido morria com "não respondeu". Pedido em curso não é ócio.
+test("ócio não derruba o serviço com um pedido em curso; terminado o pedido, o ócio volta a valer", async (t) => {
+  const raiz = workspace(), casa = mkdtempSync(join(tmpdir(), "prosp-casa-")), pasta = pastaDoServico(raiz, { casa });
+  let encerrou = 0;
+  // Banco que nunca responde: o /estado não precisa dele, e o relógio do ócio só anda pelo conferirOcio do teste.
+  const servico = criarServico({ raiz, casa, abrirBanco: () => new Promise(() => {}), abrirSocket: async () => { throw new Error("sem socket"); },
+    ociosoMs: 50, tiqueMs: HUGE, minutoMs: HUGE, aoEncerrar: () => encerrou++ });
+  await servico.iniciar();
+  t.after(() => servico.encerrar());
+  const { porta, token } = lerServico(pasta);
+  const corpo = JSON.stringify({ agente: "vendas" });
+  const resposta = new Promise((ok, nao) => {
+    const req = request({ host: "127.0.0.1", port: porta, path: "/estado", method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "content-length": Buffer.byteLength(corpo) } }, (res) => {
+      let texto = ""; res.setEncoding("utf8"); res.on("data", (d) => { texto += d; }); res.on("end", () => ok({ status: res.statusCode, texto }));
+    });
+    req.on("error", nao);
+    req.write(corpo.slice(0, 5));
+    // O resto do corpo só chega depois de o ócio vencer duas vezes.
+    setTimeout(() => req.end(corpo.slice(5)), 250);
+  });
+  await esperar(50);
+  servico.conferirOcio();
+  await esperar(80);
+  servico.conferirOcio();
+  const r = await resposta;
+  assert.equal(r.status, 200, r.texto);
+  assert.equal(JSON.parse(r.texto).estado, "parada");
+  assert.equal(encerrou, 0);
+  servico.conferirOcio();
+  await esperar(80);
+  servico.conferirOcio();
+  await ate(() => encerrou === 1);
 });

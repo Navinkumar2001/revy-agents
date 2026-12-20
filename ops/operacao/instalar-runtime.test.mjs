@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, renameSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, sep } from "node:path";
+import { join, posix, sep, win32 } from "node:path";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { versaoFixa, pastaDoRuntime, runtimeEmDia, versaoDoRuntime, acharNpm, rodarNpm, instalarRuntime } from "./instalar-runtime.mjs";
 
@@ -49,8 +49,8 @@ test("pastaDoRuntime: BRAIN_RUNTIME (app de desktop) manda; sem ele, runtime/ do
 
 test("acharNpm: ao lado do node no Windows, em lib/node_modules nos outros", () => {
   const sempre = () => true;
-  assert.equal(acharNpm({ node: "C:\\n\\node.exe", plataforma: "win32", existe: sempre }), join("C:\\n", "node_modules", "npm", "bin", "npm-cli.js"));
-  assert.equal(acharNpm({ node: "/u/bin/node", plataforma: "linux", existe: sempre }), join("/u/bin", "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"));
+  assert.equal(acharNpm({ node: "C:\\n\\node.exe", plataforma: "win32", existe: sempre }), win32.join("C:\\n", "node_modules", "npm", "bin", "npm-cli.js"));
+  assert.equal(acharNpm({ node: "/u/bin/node", plataforma: "linux", existe: sempre }), posix.join("/u/bin", "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"));
   assert.equal(acharNpm({ node: "/u/bin/node", plataforma: "linux", existe: () => false }), null);
 });
 

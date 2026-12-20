@@ -44,7 +44,7 @@ export function criarServico({
   donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
 }) {
   const token = randomBytes(32).toString("hex"), sessoes = new Map(), guardas = new Map(), ocupados = new Set(), reconferir = new Set(), esperandoBanco = new Set();
-  let servidor = null, paradoDesde = null, relogios = [], nucleoPronto = null, nucleoPromessa = null;
+  let servidor = null, paradoDesde = null, relogios = [], nucleoPronto = null, nucleoPromessa = null, emCurso = 0;
 
   const exigirAgente = (agente) => {
     if (!moduloLigado(MODULO, raiz)) throw erro(403, "A prospecção está desligada nesta instalação.");
@@ -170,6 +170,9 @@ export function criarServico({
   async function atender(req, res) {
     const responder = (status, dado) => { res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(dado)); };
     const rota = req.url;
+    // Quem chama quer o serviço: o relógio do ócio recomeça, e não sai no meio do pedido.
+    emCurso++;
+    paradoDesde = null;
     try {
       if (!autorizado(req)) return responder(401, { erro: "Sem acesso." });
       if (req.method !== "POST" || !Object.hasOwn(rotas, rota)) return responder(404, { erro: "Não existe." });
@@ -178,6 +181,8 @@ export function criarServico({
       const status = Number.isInteger(e?.status) ? e.status : 500;
       dizer(`${Object.hasOwn(rotas, rota) ? rota : "rota"}: ${status}`);
       if (!res.headersSent) responder(status, { erro: Number.isInteger(e?.status) ? e.message : "Não deu certo. Tente de novo." });
+    } finally {
+      emCurso--;
     }
   }
 
@@ -243,6 +248,8 @@ export function criarServico({
   function conferirOcio() {
     const viva = [...sessoes.values()].some((s) => VIVAS.has(s.estado().estado));
     if (viva) { paradoDesde = null; return; }
+    // Pedido em curso (um /conectar que ainda não deixou a sessão viva) não é ócio: sair agora o mataria no meio.
+    if (emCurso) return;
     // Relógio de parede, não o `agora` injetado: o ócio é do processo.
     paradoDesde ??= Date.now();
     if (Date.now() - paradoDesde >= ociosoMs) encerrar();
