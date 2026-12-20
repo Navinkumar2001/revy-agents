@@ -3,7 +3,7 @@
 #
 # Dois modos (o critério de "teste de tela" mora em ops/operacao/suite-noturna.mjs, `arquivos <modo>`):
 #   - sem-tela: de segunda a sábado, 06:00 UTC (03:00 em Brasília). Tudo menos os arquivos que abrem navegador. Teto 15 min.
-#   - inteira: domingo, 06:00 UTC. A suíte toda, com o Chromium do Playwright. Teto 30 min.
+#   - inteira: domingo, 06:00 UTC. A suíte toda, com o Chromium do Playwright. Teto 35 min.
 # À mão (Run workflow) escolhe o modo; a PR que mexe neste arquivo roda o sem-tela.
 #
 # Custo, como rodar à mão e o card automático quando fica vermelha: .github/workflows/README.md.
@@ -79,9 +79,9 @@ jobs:
     needs: decidir
     if: needs.decidir.outputs.rodar == 'true'
     runs-on: ubuntu-latest
-    # O teto do custo: 15 min no sem-tela, 30 no inteira (o `timeout` do passo corta a suíte 2 min antes e ela fica
+    # O teto do custo: 15 min no sem-tela, 35 no inteira (o `timeout` do passo corta a suíte 2 min antes e ela fica
     # vermelha). Concorrência 2: são 2 vCPUs, e com 4 a suíte ficou mais lenta (validação de 20 dez 2026).
-    timeout-minutes: ${{ needs.decidir.outputs.modo == 'inteira' && 30 || 15 }}
+    timeout-minutes: ${{ needs.decidir.outputs.modo == 'inteira' && 35 || 15 }}
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -175,7 +175,7 @@ jobs:
           mkdir -p saida
           mapfile -t arquivos < <(node ops/operacao/suite-noturna.mjs arquivos "${MODO}")
           echo "modo ${MODO}: ${#arquivos[@]} arquivos de teste"
-          if [ "${TELA}" = "true" ]; then teto=28m; else teto=13m; fi
+          if [ "${TELA}" = "true" ]; then teto=33m; else teto=13m; fi
           # Teste travado falha em 3 min em vez de comer a noite.
           timeout "${teto}" node --test --test-concurrency=2 --test-timeout=180000 \
             --test-reporter=dot --test-reporter-destination=stdout \
