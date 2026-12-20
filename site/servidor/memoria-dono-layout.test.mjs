@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,7 +35,7 @@ async function abrir(t, { largura = 1440, dono = true, vazio = false, rota = '/m
   }
   definirSenha(raiz, 'dono', 'senha-dono-12345'); definirSenha(raiz, 'bia', 'senha-bia-12345');
   const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, env: {} });
-  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => { s.closeAllConnections(); return new Promise((r) => s.close(r)); });
   const url = `http://127.0.0.1:${s.address().port}`;
   const usuario = dono ? 'dono' : 'bia';
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha: `senha-${usuario}-12345` }) });
@@ -186,6 +187,9 @@ test('fechar a página com o Desfazer na tela ainda esquece (keepalive)', sem, a
   await mem.locator('.mem-item', { hasText: 'Escrita no brain' }).getByRole('button', { name: /^Esquecer/ }).click();
   await p.locator('.toast-acao').waitFor();
   await p.close({ runBeforeUnload: true });
-  for (let i = 0; i < 50 && /Escrita no brain/.test(await readFile(join(raiz, 'MEMORY.md'), 'utf8')); i++) await new Promise((r) => setTimeout(r, 100));
-  assert.doesNotMatch(await readFile(join(raiz, 'MEMORY.md'), 'utf8'), /Escrita no brain/);
+  // Leitura síncrona: o servidor roda neste processo, e um readFile assíncrono aberto no meio do rename dele (gravarAtomico)
+  // segura o arquivo no Windows (EPERM) até o loop voltar, o que só acontece depois do rename: o esquecer dava 500.
+  const memoria = () => readFileSync(join(raiz, 'MEMORY.md'), 'utf8');
+  for (let i = 0; i < 50 && /Escrita no brain/.test(memoria()); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.doesNotMatch(memoria(), /Escrita no brain/);
 });

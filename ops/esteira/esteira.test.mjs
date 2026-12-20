@@ -4149,6 +4149,9 @@ test("dono e prazo ao mesmo tempo: vale a primeira resposta, e o processo recebe
     // Perdeu o dono: o que ele disse virou mensagem, não sumiu.
     assert.equal((await gravadas(banco, card.numero)).length, gravada.dados.automatica ? 1 : 0);
     assert.equal(falasDe(m).some((x) => /Não tive resposta/.test(x)), gravada.dados.automatica === true);
+    // O card desta volta ainda tem trabalho (a fala do dono que perdeu vira mensagem e o reabre): sem cancelar, ele disputa
+    // a vaga com o card da volta seguinte e, conforme o tempo, a pergunta dela nunca abre.
+    m.timers[0].vivo = false; await m.esteira.cancelar(card.numero).catch(() => {}); await m.esteira.ocioso();
   }
 });
 

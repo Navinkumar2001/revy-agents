@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assinaturaDaFalha, checagemDoBrain, coletorDeFalhas, rodarChecagem } from "./checagem.mjs";
 
-const cwd = process.cwd();
+// Pasta vazia, não a do repositório: com preparo, rodarChecagem tira o atalho de node_modules da pasta (o de uma worktree
+// ligada ao motor sumia no meio da suíte, e todo arquivo de teste seguinte quebrava sem o pg).
+const cwd = mkdtempSync(join(tmpdir(), "checagem-"));
+test.after(() => rmSync(cwd, { recursive: true, force: true }));
 
 test("checagem que passa", async () => {
   assert.equal((await rodarChecagem({ cwd, checagem: 'node -e "process.exit(0)"' })).ok, true);
