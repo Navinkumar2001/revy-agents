@@ -1113,3 +1113,66 @@ test('toolsDoChat: sem shell (app de desktop) tira só o Bash; só leitura segue
   assert.equal(a[a.indexOf('--tools') + 1].split(',').includes('Bash'), false);
   assert.ok(a.includes('--restricted'));
 });
+
+// ---------- entrada aberta (o chat do painel ouvindo no meio do turno) ----------
+test('argumentos com entradaAberta: stream-json na entrada e o eco das lidas, sem mudar o resto do chat', () => {
+  const base = { sessao: 's', primeira: true, settings: {} };
+  const chat = argumentos(base), aberta = argumentos({ ...base, entradaAberta: true });
+  assert.deepEqual(aberta.filter((a) => !['--input-format', 'stream-json', '--replay-user-messages'].includes(a)), chat.filter((a) => a !== 'stream-json'), 'só as duas flags a mais');
+  assert.equal(aberta[aberta.indexOf('--input-format') + 1], 'stream-json');
+  assert.ok(aberta.includes('--restricted') && aberta.includes('--replay-user-messages'));
+  assert.ok(!argumentos({ ...base, esteira: true }).includes('--replay-user-messages'), 'a esteira não pede eco');
+  assert.ok(!argumentos({ ...base, esteira: true, entradaAberta: true }).includes('--replay-user-messages'));
+});
+
+const linha = (o) => JSON.stringify(o);
+const fimOk = linha({ type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: 's', queued_turn_count: 0 });
+
+test('entradaAberta: o pedido vai como `user`, o eco avisa cada mensagem lida e o stdin fecha no último result', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'r.jsonl'), lidas = [];
+  let controle;
+  const roteiro = [{ esperarStdin: 'user' }, { escrever: linha({ type: 'assistant', message: { id: 'a', content: [{ type: 'tool_use', id: 't', name: 'Read', input: {} }] } }) },
+    { esperarStdin: 'user' }, { escrever: linha({ type: 'assistant', message: { id: 'b', content: [{ type: 'text', text: 'ok' }] } }) }, { escrever: fimOk }];
+  const p = rodar({ bin: process.execPath, binArgs: [FALSO], cwd: dir, texto: 'pedido', sessao: 's', primeira: true, settings: {}, temSystemdRun: false, entradaAberta: true,
+    env: { FALSO_CLAUDE: JSON.stringify({ roteiro, registro }) }, aoControle: (c) => { controle = c; }, aoLida: (id) => lidas.push(id) });
+  assert.equal(controle.enviar('meio', 'id-1'), true);
+  const r = await p;
+  assert.equal(r.erro, null); assert.deepEqual(lidas, ['id-1']);
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
+  assert.deepEqual(reg.linhas.map((l) => JSON.parse(l).message.content), ['pedido', 'meio']);
+  assert.equal(reg.fechou, true);
+  assert.equal(controle.enviar('tarde', 'id-2'), false, 'processo acabou: não entra');
+});
+
+test('entradaAberta: pedido de permissão é negado (só a esteira responde a eles)', async (t) => {
+  const dir = pasta(t), registro = join(dir, 'r.jsonl');
+  const roteiro = [{ esperarStdin: 'user' }, { escrever: linha({ type: 'control_request', request_id: 'q1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'rm -rf /' } } }) },
+    { esperarStdin: 'control_response' }, { escrever: fimOk }];
+  await rodar({ bin: process.execPath, binArgs: [FALSO], cwd: dir, texto: 'x', sessao: 's', primeira: true, settings: {}, temSystemdRun: false, entradaAberta: true, env: { FALSO_CLAUDE: JSON.stringify({ roteiro, registro }) } });
+  const resposta = JSON.parse(JSON.parse(readFileSync(registro, 'utf8').trim()).linhas.find((l) => l.includes('control_response')));
+  assert.deepEqual(resposta.response.response.behavior, 'deny');
+  assert.equal(resposta.response.request_id, 'q1');
+});
+
+test('fluxo: `falas` guarda a última fala de cada turno sem erro; o interrompido fica de fora', () => {
+  const f = criarFluxo();
+  for (const o of [
+    { type: 'assistant', message: { content: [{ type: 'text', text: 'antes' }] } }, { type: 'result', is_error: true, subtype: 'error_during_execution' },
+    { type: 'assistant', message: { content: [{ type: 'text', text: 'Oi.' }] } }, { type: 'result', is_error: false, result: 'Oi.' },
+    { type: 'assistant', message: { content: [{ type: 'text', text: 'Banana.' }] } }, { type: 'result', is_error: false, result: 'Banana.' },
+  ]) f.linha(JSON.stringify(o));
+  assert.deepEqual(f.resultado().falas, ['Oi.', 'Banana.']);
+});
+
+test('entradaAberta: o eco casa pelo texto; eco que não é de nenhuma mandada não marca nada', async (t) => {
+  const dir = pasta(t), lidas = [];
+  let controle;
+  const eco = (texto) => ({ escrever: linha({ type: 'user', message: { role: 'user', content: texto }, isReplay: true }) });
+  // As duas do meio não passam por `esperarStdin` (que ecoa sozinho): o eco delas vem à mão, fora de ordem.
+  const roteiro = [{ esperarStdin: 'user' }, eco('uma conversa antiga'), eco('segunda'), eco('primeira'), { escrever: fimOk }];
+  const p = rodar({ bin: process.execPath, binArgs: [FALSO], cwd: dir, texto: 'pedido', sessao: 's', primeira: true, settings: {}, temSystemdRun: false, entradaAberta: true,
+    env: { FALSO_CLAUDE: JSON.stringify({ roteiro }) }, aoControle: (c) => { controle = c; }, aoLida: (id) => lidas.push(id) });
+  controle.enviar('primeira', 'id-1'); controle.enviar('segunda', 'id-2');
+  await p;
+  assert.deepEqual(lidas, ['id-2', 'id-1']);
+});

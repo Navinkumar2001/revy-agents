@@ -147,6 +147,10 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
   // `chamadas`: as da conversa principal (um evento por bloco; o id da mensagem junta os blocos da mesma chamada).
   const chamadas = new Set();
   const textos = []; // cada bloco `text` do turno, em ordem
+  // A última fala de cada turno que acabou sem erro, em ordem. Com a entrada aberta, a mensagem que chega com o turno fechando
+  // abre outro turno no mesmo processo: a resposta do primeiro não pode sumir atrás da do segundo.
+  const falas = [];
+  let falaDoTurno = null;
   // Trace do painel: cada chamada da conversa principal vira um evento `modelo` (id da mensagem -> { id, desde }). A chamada
   // começa quando volta o último resultado de tool antes dela (ou no init do processo) e termina no último bloco dela: é o
   // tempo visto no fluxo, que inclui a espera da rede. `ferramentas`/`erros` contam as tools da conversa principal.
@@ -184,7 +188,7 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
         if (e.parent_tool_use_id && b?.type !== "tool_use") continue;
         if (b?.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim()) saida.push({ tipo: "pensamento", texto: b.thinking.trim().slice(0, MAX_PENSAMENTO) });
         else if (b?.type === "text" && typeof b.text === "string") {
-          ultimoTexto = b.text; textos.push(b.text); if (b.text.trim()) pendentes.push(b.text);
+          ultimoTexto = b.text; textos.push(b.text); if (b.text.trim()) { pendentes.push(b.text); falaDoTurno = b.text; }
           if (parcial) saida.push({ tipo: "parcial", texto: b.text.slice(0, MAX_TEXTO) });
         }
         else if (b?.type === "tool_use" && typeof b.id === "string") {
@@ -232,6 +236,8 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
       if (i?.status === "rejected") limite = { tipo: typeof i.rateLimitType === "string" ? i.rateLimitType : null, voltaEm: Number.isFinite(i.resetsAt) ? i.resetsAt * 1000 : null };
     } else if (e.type === "result") {
       final = e;
+      if (e.is_error !== true && falaDoTurno !== null) falas.push(falaDoTurno);
+      falaDoTurno = null;
       if (e.api_error === "usage_limit_reached") limite ??= { tipo: null, voltaEm: null };
       if (trace) saida.push(resumoDe(e, { chamadas: modelos.size, ferramentas, erros, gasto: turnos ? null : gastoDe(e.modelUsage) }));
       if (turnos) { const falas = pendentes.splice(0); saida.push({ tipo: "turno", texto: e.is_error === true ? "" : falas.at(-1) ?? "" }); modelos.clear(); ferramentas = 0; erros = 0; }
@@ -241,7 +247,7 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
   // `texto` é o do `result`; se o fluxo morreu antes dele, a última fala do Claude. `gasto`: os tokens do processo inteiro, somados
   // de todos os modelos do `modelUsage` do último `result` (o Claude Code o acumula no processo); null sem ele.
   function resultado() {
-    if (!final) return { texto: ultimoTexto, textos: [...textos], erro: null, sessao, custo: null, uso: null, gasto: null, completo: false, limite, janelas };
+    if (!final) return { texto: ultimoTexto, textos: [...textos], falas: [...falas], erro: null, sessao, custo: null, uso: null, gasto: null, completo: false, limite, janelas };
     // Sem `result` (ex.: --resume de sessão que não existe), o motivo vem em `errors[]`; o subtype sozinho não diz nada.
     const primeiroErro = Array.isArray(final.errors) ? final.errors.find((e) => typeof e === "string" && e.trim()) : null;
     const erro = final.is_error === true ? String(final.result || primeiroErro || final.subtype || "o Claude Code terminou com erro").slice(0, 500) : null;
@@ -255,7 +261,7 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
     const janelasDeContexto = Object.values(final.modelUsage ?? {}).map((m) => n(m?.contextWindow)).filter((v) => v);
     const janela = janelaAteCompactar(janelasDeContexto.length ? Math.max(...janelasDeContexto) : 1_000_000);
     return {
-      texto: typeof final.result === "string" ? final.result : ultimoTexto, textos: [...textos], erro, sessao: final.session_id ?? sessao, limite: erro ? limite : null, janelas,
+      texto: typeof final.result === "string" ? final.result : ultimoTexto, textos: [...textos], falas: [...falas], erro, sessao: final.session_id ?? sessao, limite: erro ? limite : null, janelas,
       custo: n(final.total_cost_usd), uso: { contexto, janela, cache },
       gasto: gastoDe(final.modelUsage), completo: true,
     };

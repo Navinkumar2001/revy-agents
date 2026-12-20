@@ -47,6 +47,8 @@ let voz = null; // a tela de voz, quando o módulo está ligado (ligarVoz, no fi
 // Conversas esperando o agente: id -> {abortar, pendente, passos}. Cada conversa responde uma vez por vez (o servidor
 // trava igual), mas várias andam juntas. `pendente` é a bolha "digitando", que segue viva fora da tela.
 const emCurso = new Map();
+// Mensagens mandadas ao turno do Claude Code em curso, por conversa (ver "mensagem no meio do turno").
+const noMeio = new Map();
 // Resposta que chegou com a pessoa em outra conversa (ponto na lista) e envio que falhou lá (volta ao campo ao abrir).
 const prontas = new Set(), falhas = new Map();
 const ocupada = () => emCurso.has(conversa);
@@ -132,6 +134,8 @@ function ajustar() {
   campo.style.height = `${Math.min(campo.scrollHeight, 208)}px`;
 }
 // "Mensagem para Desenvolvedor"; no celular, só "Mensagem" (o nome não cabe ao lado do seletor).
+// No celular o campo divide a linha com o seletor de modelo: o texto longo ficaria cortado no meio.
+const textoOcupado = noTurno => (matchMedia('(max-width: 520px)').matches ? (noTurno ? 'Ele lê no próximo passo' : 'Entra na fila') : noTurno ? 'Escreva; ele lê entre um passo e outro…' : 'Escreva a próxima; ela entra na fila…');
 const paraOAgente = () => (matchMedia('(max-width: 520px)').matches ? 'Mensagem' : `Mensagem para ${agenteFixo?.nome ?? 'Revy'}`);
 function controles() {
   const podeEscrever = Boolean(agente?.disponivel && !somenteLeitura && !agenteApagado);
@@ -140,8 +144,10 @@ function controles() {
   const livre = !ocupada() && podeEscrever;
   // Com resposta em andamento dá para seguir escrevendo: o Enter põe na fila.
   $('pedido').disabled = !podeEscrever;
+  // Claude Code trabalhando: o que se escreve vai a ele, que lê na próxima pausa entre passos.
+  const noTurno = ouveNoMeio(conversa) && !skillEscolhida && !cardAtual;
   if (agenteApagado) $('pedido').placeholder = MOTIVO_APAGADO;
-  else if (!somenteLeitura) $('pedido').placeholder = ocupada() ? 'Escreva a próxima; ela entra na fila…' : paraOAgente();
+  else if (!somenteLeitura) $('pedido').placeholder = ocupada() ? textoOcupado(noTurno) : paraOAgente();
   const subindo = pend.some(a => a.estado === 'enviando'), falhou = pend.some(a => a.estado === 'erro');
   // Com o turno em curso, o que está no campo (texto, anexo ou os dois) vai para a fila; o anexo que ainda sobe segura o envio.
   const temTexto = Boolean($('pedido').value.trim()), temAlgo = temTexto || pend.length > 0;
@@ -149,8 +155,8 @@ function controles() {
   // Com o turno em curso, Enter põe na fila (como no Claude); a fila aparece na conversa. No celular não há Enter: com
   // texto escrito, o botão de enviar volta ao lado do Parar e põe na fila (7 dez 2026).
   $('enviar').hidden = ocupada() && !temAlgo;
-  const rotuloEnviar = ocupada() ? 'Pôr na fila (Enter)' : 'Enviar (Enter)';
-  $('enviar').title = rotuloEnviar; $('enviar').setAttribute('aria-label', ocupada() ? 'Pôr mensagem na fila' : 'Enviar mensagem');
+  const rotuloEnviar = ocupada() ? (noTurno ? 'Enviar: ele lê na próxima pausa (Enter)' : 'Pôr na fila (Enter)') : 'Enviar (Enter)';
+  $('enviar').title = rotuloEnviar; $('enviar').setAttribute('aria-label', ocupada() && !noTurno ? 'Pôr mensagem na fila' : 'Enviar mensagem');
   // O clipe fica livre durante o turno, em todo agente: o anexo espera no campo e vai junto do próximo envio (fila ou card).
   $('anexar').disabled = !podeEscrever || pend.length >= MAX_ANEXOS;
   // Conversa de card ou "Novo pedido" (esteira do Desenvolvedor): o envio vai para a esteira, nunca para a fila.
@@ -1800,7 +1806,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
       const r = await pedir(`/api/agente/passos?conversa=${id}&desde=${pos}`);
       // O último parcial vem em toda leitura enquanto existe: repetido não é novidade.
       pos = r.pos; const novos = r.eventos.filter(e => e.tipo !== 'parcial' || e.texto !== estado.parcial);
-      if (novos.length) { marcarRelogio(estado, novos); juntar(estado, novos, titulosDasSkills()); desenharVivo(); if (tirarDaFila(id, x => jaLeu(x, novos))) trazerResposta(id); else if (esperandoFala.has(id) && novos.some(e => e.tipo === 'texto')) trazerResposta(id); }
+      if (novos.length) { marcarRelogio(estado, novos); juntar(estado, novos, titulosDasSkills()); desenharVivo(); leuNoMeio(id, novos); if (tirarDaFila(id, x => jaLeu(x, novos))) trazerResposta(id); else if (esperandoFala.has(id) && novos.some(e => e.tipo === 'texto')) trazerResposta(id); }
     } catch { /* o próximo ciclo tenta de novo */ } finally { ocupado = false; }
   };
   const pronto = pedir(`/api/agente/passos?conversa=${id}&desde=${retomar ? 'turno' : -1}`).then(r => {
@@ -2854,6 +2860,141 @@ function marcarDeNovo(id, x) {
   x.el.querySelector('.cv-fila-acoes')?.remove();
   itemDaFila(x.el, { dica: DICA_NA_FILA_CARD, acoes: { agora: () => passarNaFrente(id), editar: () => tirarDoCard(id, x, true), tirar: () => tirarDoCard(id, x, false) } });
 }
+// ---- mensagem no meio do turno (Claude Code no chat comum, qualquer agente) ----
+// Com o turno do Claude Code em curso, o Enter manda a mensagem ao processo (/api/claude-code/no-meio): ela entra na próxima pausa
+// entre passos sem parar o trabalho, como no Claude Code. Até ele ler, fica tracejada depois do bloco do turno, com o mesmo item da
+// fila do card (fila-lista.mjs). Lida (o passo `lida` do servidor), vira fala normal e sobe para antes do bloco, onde a conversa
+// gravada a põe (pergunta, as do meio, resposta): no fim do turno nada mais se mexe. Rodar agora e Esc cortam o passo
+// (/api/claude-code/na-frente). Editar e Tirar mandam um aviso para desconsiderar, como no card. A que ele não leu volta para a
+// fila e roda como o próximo turno; o servidor que já não ouve (o turno fechava) também a devolve para a fila.
+// `noMeio` (conversa -> itens) mora junto do emCurso, no topo. Cada item: { id, el, texto, anexos, quando, lida, parou, tirada, aviso }.
+function itensNoMeio(id) { return noMeio.get(id) ?? []; }
+function esperandoNoMeio(id) { return itensNoMeio(id).filter(x => !x.lida && !x.tirada && !x.aviso); }
+function ouveNoMeio(id) { const t = emCurso.get(id); return Boolean(t?.claudeCode && t.card === undefined && !t.cancelado && !t.resumindo); }
+const acoesNoMeio = (id, x) => ({ agora: () => naFrenteNoMeio(id), editar: () => tirarNoMeio(id, x, true), tirar: () => tirarNoMeio(id, x, false) });
+// Só na conversa aberta; a que chegou com outra aberta é desenhada quando ela volta (mostrar).
+function desenharNoMeio(id, x) {
+  if (conversa !== id || x.el) return;
+  const el = desenhar('user', x.texto, false, null, x.anexos); el.dataset.quando = x.quando; el.dataset.hora = String(x.quando);
+  el.classList.add('na-fila', 'no-meio');
+  itemDaFila(el, x.aviso ? { dica: 'Na fila' } : { dica: DICA_NA_FILA_CARD, acoes: acoesNoMeio(id, x) });
+  x.el = el;
+}
+function marcarNoMeioDeNovo(id, x) {
+  if (!x.el || x.lida) return;
+  x.el.querySelector('.cv-fila-card')?.remove(); x.el.querySelector('.cv-fila-acoes')?.remove();
+  x.el.classList.remove('ouvindo'); x.el.classList.add('na-fila');
+  itemDaFila(x.el, { dica: DICA_NA_FILA_CARD, acoes: acoesNoMeio(id, x) });
+}
+// O que está no campo vai ao turno em curso. `agora`: corta o passo (Esc com texto escrito).
+function enviarCampoNoMeio(agora = false) {
+  const id = conversa, texto = $('pedido').value.trim();
+  const anexos = pend.filter(a => a.estado === 'ok' && a.salvo).map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes }));
+  if (!texto && !anexos.length) return;
+  $('pedido').value = ''; fecharSlash(); if (pend.length) limparAnexos();
+  controles();
+  enviarNoMeio(id, { texto, anexos, agora });
+}
+// O passo `lida` que chegou antes da resposta do no-meio (ids do servidor, únicos); e, por conversa, as que o último turno leu.
+const lidasAntes = new Set(), lidasDoFim = new Map();
+async function enviarNoMeio(id, { texto, anexos = [], agora = false }) {
+  $('chat-erro').hidden = true;
+  const turno = emCurso.get(id);
+  const refs = anexos.map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes }));
+  let r;
+  try { r = await pedir('/api/claude-code/no-meio', { conversa: id, texto, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(agora && { agora: true }) }); }
+  catch (e) {
+    // Texto recusado volta ao campo; rede ou servidor fora: vai para a fila, que tenta de novo como o próximo turno.
+    if (e.status === 400 && conversa === id) {
+      const campo = $('pedido'); if (texto) campo.value = campo.value.trim() ? `${texto}\n${campo.value}` : texto;
+      devolverAnexosAoCampo(refs); controles(); return erroDoChat(e.message);
+    }
+    r = { entregue: false };
+  }
+  if (!r?.entregue) {
+    if (agora) filas.adiantar(id, { texto, skill: null, anexos: refs }); else filas.por(id, { texto, skill: null, anexos: refs });
+    if (conversa === id) { pintarFila(); rolar(true); }
+    if (!emCurso.has(id)) seguirFila(id);
+    else if (agora && conversa === id && !emCurso.get(id).cancelado) $('cancelar').click();
+    controles(); return;
+  }
+  const x = { id: r.id, texto, anexos, quando: Date.now(), lida: false };
+  // O turno acabou antes de esta resposta chegar: o fim dele já disse se ela foi lida. Lida, ela entra na conversa antes da
+  // última resposta, como o servidor gravou; não lida, vai para a fila.
+  if (emCurso.get(id) !== turno) {
+    if (!lidasDoFim.get(id)?.has(x.id)) { filas.por(id, { texto, skill: null, anexos: refs }); if (conversa === id) pintarFila(); if (!emCurso.has(id)) seguirFila(id); controles(); return; }
+    if (conversa === id) {
+      const i = atuais.findLastIndex(m => m.role === 'assistant');
+      atuais.splice(i < 0 ? atuais.length : i, 0, { role: 'user', texto, quando: x.quando, ...(anexos.length && { anexos }) });
+      persistir(); const e = hist.itens.find(h => h.id === id); if (e) mostrar(e);
+    }
+    return;
+  }
+  noMeio.set(id, [...itensNoMeio(id), x]);
+  desenharNoMeio(id, x);
+  if (agora) ouvindoNoMeio(id);
+  if (lidasAntes.delete(x.id)) { x.lida = true; virarFala(id, x); }
+  controles(); rolar(true);
+}
+// O passo `lida`: ele leu. A mensagem deixa de estar na fila e sobe para antes do bloco do turno.
+function leuNoMeio(id, eventos) {
+  for (const e of eventos) {
+    if (e.tipo !== 'lida') continue;
+    const x = itensNoMeio(id).find(y => y.id === e.id);
+    if (!x) lidasAntes.add(e.id);
+    else if (!x.lida) { x.lida = true; virarFala(id, x); }
+  }
+}
+function virarFala(id, x) {
+  const el = x.el; if (!el?.isConnected) return;
+  el.classList.remove('na-fila', 'ouvindo', 'aberto'); el.querySelector('.cv-fila-acoes')?.remove(); el.querySelector('.cv-fila-card')?.remove();
+  const vivo = emCurso.get(id)?.pendente;
+  if (vivo?.isConnected && vivo.parentNode === el.parentNode && el.compareDocumentPosition(vivo) & Node.DOCUMENT_POSITION_PRECEDING) { vivo.before(el); el.classList.add('subiu'); }
+}
+function ouvindoNoMeio(id) {
+  for (const x of esperandoNoMeio(id)) { x.parou = true; if (x.el) { x.el.classList.remove('na-fila'); x.el.classList.add('ouvindo'); soAviso(x, 'Ele parou para te ouvir…'); } }
+}
+async function naFrenteNoMeio(id) {
+  const esperando = esperandoNoMeio(id).filter(x => !x.parou);
+  if (id !== conversa || !esperando.length) return;
+  for (const x of esperando) if (x.el) soAviso(x, 'Parando…');
+  let r = null;
+  try { r = await pedir('/api/claude-code/na-frente', { conversa: id }); } catch (e) { erroDoChat(e.message); }
+  if (r?.entregue) ouvindoNoMeio(id); else for (const x of esperando) marcarNoMeioDeNovo(id, x);
+}
+async function tirarNoMeio(id, x, editar) {
+  if (id !== conversa || x.lida || x.tirada || x.parou || !ouveNoMeio(id)) return;
+  x.tirada = true; soAviso(x, 'Tirando…');
+  const nota = notaDeTirada(x.texto);
+  let r = null;
+  try { r = await pedir('/api/claude-code/no-meio', { conversa: id, texto: nota }); } catch (e) { erroDoChat(e.message); }
+  if (!r?.entregue) { x.tirada = false; return marcarNoMeioDeNovo(id, x); }
+  if (x.el) { x.el.classList.remove('na-fila'); x.el.classList.add('tirada'); const d = x.el.querySelector('.cv-fila-card'); if (d) d.textContent = 'Tirada · ele vai desconsiderar'; }
+  const aviso = { id: r.id, texto: nota, anexos: [], quando: Date.now(), lida: false, aviso: true };
+  noMeio.set(id, [...itensNoMeio(id), aviso]);
+  desenharNoMeio(id, aviso);
+  if (editar && conversa === id) {
+    const campo = $('pedido');
+    if (x.texto) campo.value = campo.value.trim() ? `${campo.value.trimEnd()}\n${x.texto}` : x.texto;
+    devolverAnexosAoCampo(x.anexos.map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes })));
+    controles(); campo.focus();
+  }
+  rolar(true);
+}
+// Fim do turno. `lidas`: os ids que o servidor diz que ele leu (sem a resposta dele, vale o passo `lida` visto ao vivo). As lidas
+// ficam como falas e voltam para entrar na conversa antes da resposta; as que ele não leu saem da tela e voltam para a frente da
+// fila (o aviso de tirar e a tirada não voltam). `falhou`: o turno deu erro e nada do meio vale; a fila para, como a pergunta que
+// volta ao campo.
+function fecharNoMeio(id, { lidas = null, falhou = false } = {}) {
+  const itens = itensNoMeio(id); noMeio.delete(id);
+  const foi = x => !falhou && (lidas ? lidas.has(x.id) : x.lida);
+  const voltam = itens.filter(x => !foi(x) && !x.tirada && !x.aviso).map(x => ({ texto: x.texto, skill: null, anexos: x.anexos.map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes })) }));
+  for (const x of itens) { if (!foi(x)) x.el?.remove(); else if (!x.lida) { x.lida = true; virarFala(id, x); } }
+  for (const item of voltam.reverse()) { if (falhou) filas.devolver(id, item); else filas.adiantar(id, item); }
+  if (voltam.length && conversa === id) pintarFila();
+  return itens.filter(foi).map(x => ({ role: 'user', texto: x.texto, quando: x.quando, ...(x.anexos.length && { anexos: x.anexos }) }));
+}
+const lidasDoServidor = r => (Array.isArray(r?.noMeio) || Array.isArray(r?.naoLidas) ? new Set((r.noMeio ?? []).map(m => m.id)) : null);
 // A resposta a quem interrompeu o servidor grava na hora em que ela sai; se a leitura chegar antes da gravação, tenta mais uma vez.
 async function trazerResposta(id) {
   const antes = atuais.length;
@@ -2943,7 +3084,9 @@ async function enviar(evento, daFila) {
   const incerto = cardIncerto();
   if (incerto) { if (daFila) devolverAFila(conversa, daFila); return erroDoChat(incerto); }
   const texto = daFila ? daFila.texto : $('pedido').value.trim();
-  if (!daFila && ocupada()) { if ((texto || pend.length) && !$('enviar').disabled) porNaFila(conversa, { texto, skill: skillEscolhida, anexos: refsDosPendentes() }); return; }
+  // Turno do Claude Code em curso: a mensagem vai a ele e entra na próxima pausa entre passos. Com skill escolhida, a fila de
+  // sempre (a skill abre um turno próprio).
+  if (!daFila && ocupada()) { if ((texto || pend.length) && !$('enviar').disabled) { if (ouveNoMeio(conversa) && !skillEscolhida) enviarCampoNoMeio(); else porNaFila(conversa, { texto, skill: skillEscolhida, anexos: refsDosPendentes() }); } return; }
   if (ocupada() || !agente?.disponivel || (!texto && !(daFila ? daFila.anexos?.length : pend.length)) || (!daFila && $('enviar').disabled)) return;
   const criar = !daFila && criando ? criacao() : undefined;
   if (!daFila && criando && !criar) { $('criar-nome').focus(); return; }
@@ -2984,6 +3127,7 @@ async function enviar(evento, daFila) {
     // Item da fila que bateu no turno anterior ainda fechando (lint, teste, junção): volta para a frente sem parar a fila e
     // tenta de novo em 5 s, até 12 vezes; depois disso vale o comportamento de antes (a fila para).
     if (daFila && tentarDeNovo(e, tentativasOcupada.get(id) ?? 0)) {
+      fecharNoMeio(id, { falhou: true });
       tentativasOcupada.set(id, (tentativasOcupada.get(id) ?? 0) + 1);
       hist.itens = hist.itens.map(x => x.id === id && x.mensagens.at(-1)?.role === 'user' ? { ...x, mensagens: x.mensagens.slice(0, -1) } : x);
       if (conversa === id) { atuais.pop(); (usuario.isConnected ? usuario : [...$('conversa').querySelectorAll('.cv-msg.user')].at(-1))?.remove(); inicio(); }
@@ -2992,6 +3136,8 @@ async function enviar(evento, daFila) {
       return;
     }
     tentativasOcupada.delete(id);
+    // As do meio não valem num turno que falhou: voltam para a fila (que para), antes de a pergunta voltar ao campo.
+    fecharNoMeio(id, { falhou: true });
     const motivo = e.name === 'AbortError' ? 'Pedido cancelado.' : e.message;
     // A pergunta sai da cópia da lista (o banco nunca a recebeu: salvarEntrada a deixa de fora).
     hist.itens = hist.itens.map(x => x.id === id && x.mensagens.at(-1)?.role === 'user' ? { ...x, mensagens: x.mensagens.slice(0, -1) } : x);
@@ -3018,18 +3164,23 @@ async function enviar(evento, daFila) {
 // Resposta (ou o "parado" do botão Parar) entra na conversa com os passos que andaram.
 async function concluir(id, r, { passos, pendente, guardados }) {
   for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa);
-  const e = await passos.parar({ esperarFim: r.parado !== true }), extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(pendente.dataset.desde), parado: r.parado === true });
+  const e = await passos.parar({ esperarFim: r.parado !== true });
+  // As lidas no meio sobem para antes do bloco (se ainda não subiram) e entram na conversa antes da resposta; as outras voltam à fila.
+  const lidas = lidasDoServidor(r);
+  if (lidas) lidasDoFim.set(id, lidas);
+  const doMeio = fecharNoMeio(id, { lidas });
+  const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(pendente.dataset.desde), parado: r.parado === true });
   pendente.remove();
   const custo = Number.isFinite(r.custo) ? { custo: r.custo, modelo: r.modelo ?? undefined } : {};
   const mensagem = { role: 'assistant', texto: r.mensagem, ...extra, ...custo, ...usoValido(r) };
   const pedindo = extra.aprovacoes?.findLast(a => a.estado === 'pendente');
-  if (conversa !== id) { emCurso.delete(id); anexarFora(id, mensagem); if (pedindo) chamarAtencao(pedindo); return; }
+  if (conversa !== id) { emCurso.delete(id); for (const m of doMeio) anexarFora(id, m); anexarFora(id, mensagem); if (pedindo) chamarAtencao(pedindo); return; }
   fecharCriacao();
   const fala = desenhar('assistant', r.mensagem, false, null, [], custo.custo != null ? { valor: custo.custo, modelo: custo.modelo } : null);
   anexarPassos(fala, { ...extra, ...custo, texto: r.mensagem });
   // Teto do Claude batido (ou banco fora): o servidor respondeu com o padrão; o seletor acompanha e avisa.
   if (r.aviso) { usarModelo(r.escolha?.modelo, r.escolha?.esforco); erroDoChat(r.aviso); }
-  atuais.push(mensagem);
+  atuais.push(...doMeio, mensagem);
   if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
   emCurso.delete(id); persistir(); pintarContexto();
   anexarAprovacoes(fala, extra.aprovacoes); rolar(); agendarSkills(); pintarPropostas();
@@ -3115,6 +3266,12 @@ function agoraJa() {
   }
   if (!ocupada() || emCurso.get(conversa)?.cancelado) return;
   const texto = $('pedido').value.trim();
+  // Claude Code: o que está escrito corta o passo e abre o turno seguinte; sem nada escrito, as que esperam passam na frente.
+  // Sem nenhuma das duas, é o Parar de sempre.
+  if (ouveNoMeio(conversa) && !skillEscolhida) {
+    if ((texto || pend.length) && !$('enviar').disabled) return enviarCampoNoMeio(true);
+    if (!texto && !pend.length && esperandoNoMeio(conversa).some(x => !x.parou)) return naFrenteNoMeio(conversa);
+  }
   if ((texto || pend.length) && !$('enviar').disabled) {
     const anexos = refsDosPendentes();
     filas.adiantar(conversa, { texto, skill: skillEscolhida, anexos }); $('pedido').value = ''; escolher(null); fecharSlash(); if (anexos.length) limparAnexos(); pintarFila();
@@ -3302,11 +3459,14 @@ async function terminarRemoto(id, t, falha) {
   if (emCurso.get(id) !== t) return;
   emCurso.delete(id);
   const e = await t.passos.parar({ esperarFim: true });
+  // Com a resposta, a conversa gravada já traz as do meio que ele leu (vista ao vivo pelo passo `lida`); as outras voltam à fila.
+  const restoDoMeio = itensNoMeio(id);
   const local = hist.itens.find(x => x.id === id), pergunta = local?.mensagens.at(-1)?.role === 'user' ? local.mensagens.at(-1) : null;
   let salva = null;
   try { await gravando; salva = (await lerHist()).itens.find(x => x.id === id) ?? null; } catch { /* sem banco: trata como sem resposta */ }
   t.pendente.remove(); // só depois de ler: o texto que estava sendo escrito não some antes da resposta chegar
   const respondeu = salva && salva.mensagens.at(-1)?.role === 'assistant' && salva.mensagens.length > (local?.mensagens.length ?? 1) - 1;
+  if (restoDoMeio.length) { noMeio.set(id, restoDoMeio); fecharNoMeio(id, { falhou: !respondeu }); }
   if (respondeu) {
     // Os passos vistos ao vivo vão junto da fala, como no envio normal.
     const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(t.pendente.dataset.desde) });
@@ -3370,6 +3530,12 @@ function mostrar(entrada) {
   // novo). Pôr de volta zera a rolagem da caixa de passos aberta: ao vivo, ela volta para o fim, como ao abrir.
   const vivo = emCurso.get(entrada.id)?.pendente;
   if (vivo) { $('conversa').insertBefore(vivo, $('esteira-ponta')); for (const d of vivo.querySelectorAll('.cv-cartao-dentro')) d.scrollTop = d.scrollHeight; }
+  // As do meio do turno em curso voltam com ele: as lidas antes do bloco, as que esperam depois.
+  for (const x of itensNoMeio(entrada.id)) {
+    if (!x.el) { if (!x.lida) desenharNoMeio(entrada.id, x); continue; }
+    x.el.classList.remove('subiu');
+    if (x.lida && vivo) vivo.before(x.el); else $('conversa').insertBefore(x.el, $('esteira-ponta'));
+  }
   fecharTroca();
   if (modelos.length || comEsteira()) usarModelo(entrada.modelo, entrada.esforco);
   // Só depois de o modelo da conversa valer: antes, modeloAtual ainda era o da tela anterior e a lista de navegadores era zerada.

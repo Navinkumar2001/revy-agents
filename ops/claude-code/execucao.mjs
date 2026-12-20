@@ -50,9 +50,13 @@ export const COMPACTAR_EM = JANELA_DE_COMPACTACAO;
 // `ajudantes` (módulo `subagentes`): o chat ganha `Agent`, na escrita e no só leitura; a esteira já tem.
 // `ferramentas`: a lista do --tools dada por quem chamou (a rotina), no lugar do cálculo por modo.
 // `parciais` (só o chat do painel): a resposta chega em pedaços (`stream_event`), que o fluxo junta em eventos `parcial`.
-export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false, ajudantes = false, ferramentas = null, parciais = false }) {
+// `entradaAberta` (o chat do painel): a entrada em stream-json, como na esteira, para a mensagem escrita no meio do turno entrar
+// na próxima pausa; o resto (--restricted, dontAsk, tools) segue o do chat. `--replay-user-messages`: cada `user` que o claude lê
+// volta no stdout (isReplay). Sonda de 20 dez 2026 (PC, 2.1.353): a do meio do turno volta só quando ele a lê, depois do
+// tool_result do passo em curso, e não na hora em que chegou ao stdin.
+export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false, entradaAberta = false, ajudantes = false, ferramentas = null, parciais = false }) {
   return [
-    "-p", ...(esteira ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--verbose", ...(parciais ? ["--include-partial-messages"] : []),
+    "-p", ...(esteira || entradaAberta ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--verbose", ...(entradaAberta && !esteira ? ["--replay-user-messages"] : []), ...(parciais ? ["--include-partial-messages"] : []),
     ...(esteira ? [] : ["--restricted"]), "--strict-mcp-config", ...(mcpConfig ? ["--mcp-config", typeof mcpConfig === "string" ? mcpConfig : JSON.stringify(mcpConfig)] : []),
     "--tools", ferramentas ?? (esteira ? TOOLS_ESTEIRA : `${leitura ? TOOLS_LEITURA : TOOLS}${ajudantes ? ",Agent" : ""}`),
     ...pluginDirs.flatMap((d) => ["--plugin-dir", d]),
@@ -184,10 +188,15 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 // Na esteira, o `close` chama `parar` uma vez e só resolve ou rejeita depois dele: quem chamou recebe a etapa com o scope
 // já parado. `matar` (síncrono) segue para o corte e o cancelamento.
 // `restrito` + `tools`: argumentosRestritos e ambienteRestrito (cwd = pasta da rodada, com `tmp/`); vale o `tempoMax`.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, parciais = false, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, aoPergunta = null, aoControle = () => {}, silencioMax = 30 * 60_000, tempoMax = 30 * 60_000, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
+// `entradaAberta` (o chat do painel): o mesmo stdin aberto e o mesmo `aoControle({ enviar, interromper })` da esteira, com o
+// relógio, as permissões e o fechamento do chat. `enviar(texto, id)`: quando o claude lê aquela mensagem, `aoLida(id)`.
+// Pergunta de permissão (`can_use_tool`) não vem no dontAsk do chat; se vier, é negada: só a esteira responde a elas.
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, parciais = false, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, entradaAberta = false, aoLida = () => {}, aoPergunta = null, aoControle = () => {}, silencioMax = 30 * 60_000, tempoMax = 30 * 60_000, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
-    if (restrito && esteira) return falha(new Error("o modo restrito não roda como esteira"));
+    if (restrito && (esteira || entradaAberta)) return falha(new Error("o modo restrito não roda como esteira"));
+    // Stdin em stream-json, com o controle: a esteira e o chat com entrada aberta. Só o chat pede o eco das mensagens lidas.
+    const emFluxo = esteira || entradaAberta, comEco = entradaAberta && !esteira;
     // TMPDIR/TEMP do ambiente restrito apontam para <pasta>/tmp: a pasta precisa existir antes do claude subir.
     if (restrito) { try { mkdirSync(join(cwd, "tmp"), { recursive: true }); } catch (e) { return falha(e); } }
     // Ambiente por allowlist (ambiente.mjs): nada do .env nem GH_TOKEN. `env` são só os extras explícitos de quem chamou.
@@ -230,7 +239,7 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       bin, binArgs, teto, unidade, temSystemdRun, ambiente,
       args: restrito
         ? argumentosRestritos({ sessao, tools, mcpConfig: mcpArquivo, settings, sistema, esforco, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null) })
-        : argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, mcpConfig: mcpArquivo, pluginDirs, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null), sistema, ajudantes, ferramentas, parciais }),
+        : argumentos({ sessao, primeira, settings, esforco, extraDirs: livre ? [...(extraDirs ?? []), homedir()] : extraDirs, leitura, esteira, entradaAberta, mcpConfig: mcpArquivo, pluginDirs, modelo: provedor ? (provedor.modelo ?? null) : (modelo ?? null), sistema, ajudantes, ferramentas, parciais }),
     });
     try { filho = spawn(comando.comando, comando.args, { cwd, env: comando.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: lideraGrupo() && comando.comando !== "systemd-run" }); } catch (e) { limparMcp(); return falha(e); }
     const fluxo = criarFluxo({ cwd, turnos: esteira, modeloDoAjudante: provedor?.modelo ?? null, trace: true, parciais });
@@ -248,7 +257,10 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       setTimeout(() => fim(() => falha(new Error(msg))), esperaDoFechamento).unref();
     };
     // `pendentes`: quantos `result` ainda vêm. `interrompendo`: mandou `interrupt` e o result dele ainda não chegou.
-    let relogio = null, perguntasAbertas = 0, pendentes = esteira ? 1 : 0, interrompendo = false, contouDepois = false;
+    let relogio = null, perguntasAbertas = 0, pendentes = emFluxo ? 1 : 0, interrompendo = false, contouDepois = false;
+    // Com eco: as `user` mandadas e ainda não lidas, na ordem ({ id, texto }; o pedido vai sem id). O eco é casado pelo texto, e
+    // não só pela ordem: um eco que não é de nenhuma delas (o histórico de um --resume, por exemplo) não marca a errada.
+    const aLer = [{ id: null, texto }];
     // Esteira: só o silêncio (sem teto de relógio). Demais usos: teto de relógio como sempre, sem silêncio.
     const armar = () => {
       if (!esteira || cortado) return;
@@ -273,12 +285,17 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       if (terminou || abortado || sinal?.aborted) return;
       responder(id, resp?.answers ? { behavior: "allow", updatedInput: { ...input, answers: resp.answers } } : { behavior: "deny", message: "o dono não respondeu" });
     };
-    // Só a esteira tem controle: a linha é lida uma vez para achar `control_request` e `result`.
+    // Só a esteira e o chat com entrada aberta têm controle: a linha é lida uma vez para achar `control_request`, o eco e `result`.
     const controle = (l) => {
-      if (!esteira || !l) return;
+      if (!emFluxo || !l) return;
       let o; try { o = JSON.parse(l); } catch { return; }
-      if (o?.type === "control_request" && o.request?.subtype === "can_use_tool") aoPedido(o);
-      else if (o?.type === "result") {
+      if (o?.type === "control_request" && o.request?.subtype === "can_use_tool") {
+        if (esteira) aoPedido(o); else responder(o.request_id, { behavior: "deny", message: "sem perguntas de permissão nesta sessão" });
+      } else if (comEco && o?.type === "user" && o.isReplay === true) {
+        const c = o.message?.content, i = aLer.findIndex((m) => m.texto === c);
+        const id = i >= 0 ? aLer.splice(i, 1)[0].id : null;
+        if (id !== null) { try { aoLida(id); } catch { /* quem chamou não derruba o turno */ } }
+      } else if (o?.type === "result") {
         const fila = typeof o.queued_turn_count === "number" ? o.queued_turn_count : null;
         const doInterrupt = interrompendo && INTERRUPT_GERA_RESULT;
         interrompendo = false; contouDepois = false;
@@ -319,16 +336,16 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       parado.catch(() => {}).then(() => { try { decidir(codigo); } catch (e) { falha(e); } });
     }));
     filho.stdin.on("error", () => {});
-    if (!esteira) filho.stdin.end(texto);
+    if (!emFluxo) filho.stdin.end(texto);
     else {
       usuario(texto);
       try {
         aoControle({
           // Com o turno rodando a mensagem entra nele e não conta; depois do `interrupt` a primeira abre turno próprio.
-          enviar: (t) => {
+          enviar: (t, id = null) => {
             if (entradaFechada || terminou) return false;
             if (interrompendo && !contouDepois) { pendentes++; contouDepois = true; }
-            usuario(t); return true;
+            usuario(t); if (comEco) aLer.push({ id, texto: t }); return true;
           },
           interromper: () => {
             if (entradaFechada || terminou) return;

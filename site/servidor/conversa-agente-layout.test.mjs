@@ -65,9 +65,12 @@ async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], 
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   if (design) { await mkdir(join(pastaEsteira(raiz), '7'), { recursive: true }); await writeFile(join(pastaEsteira(raiz), '7', 'design.html'), design); }
   const envios = [], claude = []; let segurar = null;
+  // Claude Code no meio do turno: o envio pode ficar preso (travarClaude devolve a resposta), e no-meio/na-frente respondem o combinado.
+  const meio = [], frente = []; let segurarClaude = null, aoMeio = () => ({ entregue: false }), aoFrente = () => ({ entregue: false });
   const claudeCode = {
     estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => (contas ? [{ nome: 'pessoal', estado: 'logado', dica: '', limites: null }, { nome: 'trabalho', estado: 'logado', dica: '', limites: null }] : []),
-    enviar: async (a) => { claude.push(a); return { mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null, conta: a.conta }; },
+    enviar: async (a) => { claude.push(a); if (segurarClaude) return { mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null, ...(await segurarClaude(a)) }; return { mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null, conta: a.conta }; },
+    mensagemNoMeio: (o) => { meio.push(o); return aoMeio(o); }, naFrente: (o) => { frente.push(o); return aoFrente(o); },
     escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => [], cancelar: () => true, falhas: () => [],
   };
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => andamento, falhas: () => [], cancelar: () => true,
@@ -83,7 +86,8 @@ async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], 
   const s = criarServidor({ raiz, ...(voz && { voz }), ...(banco && { banco }), senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, aprovacoes, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
-  return { url: `http://127.0.0.1:${s.address().port}`, envios, claude, raiz, ocultadas, renomeadas, iniciosDaVoz, travar: (f) => { segurar = f; } };
+  return { url: `http://127.0.0.1:${s.address().port}`, envios, claude, raiz, ocultadas, renomeadas, iniciosDaVoz, travar: (f) => { segurar = f; },
+    meio, frente, travarClaude: (f) => { segurarClaude = f; }, responderMeio: (f) => { aoMeio = f; }, responderFrente: (f) => { aoFrente = f; } };
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
@@ -3634,5 +3638,140 @@ test('fila igual (card de agente inventado com esteira): clipe livre, a foto vai
   await r.p.locator('.cv-msg.user.ouvindo', { hasText: 'Botão azul' }).waitFor();
   assert.equal(mensagens().length, 5, 'Rodar agora não manda a mensagem de novo');
   assert.equal(r.posts.some((x) => ['/api/agente/mensagem', '/api/claude-code/mensagem'].includes(x.url)), false, 'nada vai pelas rotas comuns');
+  assert.deepEqual(r.erros, []);
+});
+
+// ---- Agentes iguais: a mensagem do meio do turno no Claude Code, como no Claude Code de verdade ----
+// Agente de id inventado. O que se escreve com o turno em curso vai ao processo e fica tracejado até ele ler (o passo `lida`); lido,
+// vira fala e sobe para antes do bloco. Esc sem texto corta o passo; Esc com texto corta e manda. Prints: MEIO_FOTOS=<pasta>.
+const MEIO_FOTOS = process.env.MEIO_FOTOS;
+const fotoDoMeio = async (p, nome) => {
+  if (!MEIO_FOTOS) return;
+  mkdirSync(MEIO_FOTOS, { recursive: true });
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    await p.setViewportSize({ width: largura, height: altura }); await p.waitForTimeout(200);
+    await p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
+    await p.waitForTimeout(100);
+    await p.screenshot({ path: join(MEIO_FOTOS, `${nome}-${largura}.png`) });
+  }
+  await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(150);
+};
+const OUVINTE = { 'zq-ouvinte-5': { personagem: 'ideias', instrucoes: '', contas: [], nome: 'Ouvinte', faz: 'Trabalha no repo', criadoEm: '2026-12-06T00:00:00Z' } };
+// Passos ao vivo de mentira: o turno com um passo rodando; `lida(id)` põe o passo `lida` na próxima leitura.
+function passosDoMeio() {
+  const lote = [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando', detalhe: 'npm test' }];
+  return {
+    lote,
+    lida: (id) => lote.push({ tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Rodando um comando', ms: 900, ok: true }, { tipo: 'lida', id }, { tipo: 'passo', fase: 'inicio', id: `b-${id}`, rotulo: 'Lendo arquivos', detalhe: 'CHANGELOG.md' }),
+    rota: (rota) => {
+      const desde = new URL(rota.request().url()).searchParams.get('desde');
+      const de = desde === 'turno' || desde === '-1' ? (desde === '-1' ? lote.length : 0) : Number(desde);
+      return rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ pos: lote.length, eventos: lote.slice(de) }) });
+    },
+  };
+}
+async function abrirOuvinte(t) {
+  const passos = passosDoMeio();
+  const r = await abrir(t, '/conversa?agente=zq-ouvinte-5', { maisAgentes: OUVINTE, preparar: (p) => p.route('**/api/agente/passos**', passos.rota) });
+  await escolherNoMenu(r.p, 'modelo', 'claude-code');
+  let soltar; r.travarClaude(() => new Promise((ok) => { soltar = ok; }));
+  await r.p.locator('#pedido').fill('Arrume o README');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  return { ...r, passos, soltar: (x) => soltar(x) };
+}
+// A ordem do que está na conversa: o papel, o texto e se é o bloco do turno.
+const ordem = (p) => p.locator('#conversa > .cv-msg').evaluateAll((ns) => ns.map((n) => (n.classList.contains('digitando') ? 'bloco' : `${n.classList.contains('user') ? 'eu' : 'ele'}: ${n.querySelector('.cv-texto, .cv-corpo')?.innerText.split('\n')[0].trim()}`)));
+
+test('meio do turno (Claude Code, agente inventado): a mensagem vai ao turno, fica tracejada até ele ler e então sobe como fala', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrirOuvinte(t);
+  r.responderMeio((o) => ({ entregue: true, id: `m${r.meio.length}` }));
+  assert.equal(await r.p.locator('#pedido').getAttribute('placeholder'), 'Escreva; ele lê entre um passo e outro…');
+  await r.p.locator('#pedido').fill('E o CHANGELOG também');
+  await r.p.keyboard.press('Enter');
+  const naFila = r.p.locator('.cv-msg.user.na-fila.no-meio');
+  await naFila.waitFor();
+  assert.deepEqual((await esperarPost(r, '/api/claude-code/no-meio')).corpo, { conversa: r.meio[0].conversa, texto: 'E o CHANGELOG também' });
+  assert.match(await naFila.innerText(), /Na fila · Esc para rodar agora/);
+  assert.equal(await r.p.locator('#fila-envio').isHidden(), true, 'não espera na fila local');
+  assert.deepEqual(await ordem(r.p), ['eu: Arrume o README', 'bloco', 'eu: E o CHANGELOG também'], 'esperando, fica depois do bloco');
+  await naFila.locator('.cv-fila-card').click();
+  assert.deepEqual(await naFila.locator('.cv-fila-acoes button').allTextContents(), ['Rodar agora', 'Editar', 'Tirar'], 'o mesmo item da fila');
+  await naFila.locator('.cv-fila-card').click();
+  await fotoDoMeio(r.p, 'meio-1-esperando');
+  // Ele leu: a dica sai, a bolha fica cheia e sobe para antes do bloco, que segue trabalhando.
+  r.passos.lida('m1');
+  await r.p.locator('.cv-msg.user.na-fila').waitFor({ state: 'detached' });
+  assert.deepEqual(await ordem(r.p), ['eu: Arrume o README', 'eu: E o CHANGELOG também', 'bloco']);
+  assert.equal(await r.p.locator('.cv-msg.user .cv-fila-card').count(), 0);
+  await fotoDoMeio(r.p, 'meio-2-lida');
+  // O turno acaba: a resposta entra depois dela, e nada se mexe.
+  r.soltar({ mensagem: 'Arrumei os dois.', noMeio: [{ id: 'm1', texto: 'E o CHANGELOG também', quando: T }] });
+  await r.p.locator('.cv-msg.assistant', { hasText: 'Arrumei os dois.' }).waitFor();
+  assert.deepEqual(await ordem(r.p), ['eu: Arrume o README', 'eu: E o CHANGELOG também', 'ele: Arrumei os dois.']);
+  const salvo = r.posts.filter((x) => x.url === '/api/conversas/salvar').at(-1);
+  assert.deepEqual(salvo.corpo.mensagens.map((m) => m.texto), ['Arrume o README', 'E o CHANGELOG também', 'Arrumei os dois.'], 'gravada na ordem');
+  assert.equal(r.claude.length, 1, 'não abriu outro turno');
+  assert.deepEqual(r.erros, []);
+});
+
+test('meio do turno: Esc sem texto corta o passo para ele ler; Esc com texto corta e manda; Tirar avisa para desconsiderar', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrirOuvinte(t);
+  r.responderMeio(() => ({ entregue: true, id: `m${r.meio.length}` }));
+  r.responderFrente(() => ({ entregue: true }));
+  await r.p.locator('#pedido').fill('Use a versão 2');
+  await r.p.keyboard.press('Enter');
+  await r.p.locator('.cv-msg.user.na-fila.no-meio').waitFor();
+  await r.p.locator('#pedido').focus();
+  await r.p.keyboard.press('Escape');
+  assert.deepEqual((await esperarPost(r, '/api/claude-code/na-frente')).corpo, { conversa: r.frente[0].conversa });
+  const ouvindo = r.p.locator('.cv-msg.user.ouvindo', { hasText: 'Use a versão 2' });
+  await ouvindo.waitFor();
+  assert.match(await ouvindo.innerText(), /Ele parou para te ouvir…/);
+  await fotoDoMeio(r.p, 'meio-3-esc');
+  r.passos.lida('m1');
+  await r.p.locator('.cv-msg.user.ouvindo').waitFor({ state: 'detached' });
+  // Esc com texto: vai com `agora`, e já entra como "parou para te ouvir".
+  await r.p.locator('#pedido').fill('Pare e rode só o lint');
+  await r.p.keyboard.press('Escape');
+  for (let i = 0; i < 50 && r.meio.length < 2; i++) await r.p.waitForTimeout(50);
+  assert.equal(r.meio[1].agora, true); assert.equal(r.meio[1].texto, 'Pare e rode só o lint');
+  await r.p.locator('.cv-msg.user.ouvindo', { hasText: 'Pare e rode só o lint' }).waitFor();
+  assert.equal(r.posts.some((x) => x.url === '/api/claude-code/cancelar'), false, 'nada foi parado de vez');
+  // Tirar: o aviso vai pelo mesmo caminho e a mensagem fica riscada.
+  await r.p.locator('#pedido').fill('Mude o título');
+  await r.p.keyboard.press('Enter');
+  const titulo = r.p.locator('.cv-msg.user.na-fila', { hasText: 'Mude o título' });
+  await titulo.waitFor();
+  await titulo.locator('.cv-fila-card').click();
+  await titulo.locator('.cv-fila-tirar').click();
+  for (let i = 0; i < 50 && r.meio.length < 4; i++) await r.p.waitForTimeout(50);
+  assert.match(r.meio[3].texto, /^Tirei da fila a mensagem anterior: «Mude o título»\. Desconsidere/);
+  await r.p.locator('.cv-msg.user.tirada', { hasText: 'Mude o título' }).waitFor();
+  assert.equal(r.claude.length, 1);
+  r.soltar({ mensagem: 'Pronto.', noMeio: [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }, { id: 'm4' }].map((m) => ({ ...m, texto: 'x', quando: T })) });
+  await r.p.locator('.cv-msg.assistant', { hasText: 'Pronto.' }).waitFor();
+  assert.deepEqual(r.erros, []);
+});
+
+test('meio do turno: o que ele não leu, ou o que chegou com o turno fechando, roda como o próximo turno', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrirOuvinte(t);
+  r.responderMeio(() => ({ entregue: true, id: 'm1' }));
+  await r.p.locator('#pedido').fill('Não lida');
+  await r.p.keyboard.press('Enter');
+  await r.p.locator('.cv-msg.user.na-fila.no-meio').waitFor();
+  // O servidor já não ouve (o turno fechava): vai para a fila local.
+  r.responderMeio(() => ({ entregue: false }));
+  await r.p.locator('#pedido').fill('Tarde demais');
+  await r.p.keyboard.press('Enter');
+  await r.p.locator('#fila-envio .cv-fila-item', { hasText: 'Tarde demais' }).waitFor();
+  // Acaba com a primeira sem ler: ela sai da conversa, vai para a frente da fila, e as duas rodam em ordem.
+  r.travarClaude(null);
+  r.soltar({ mensagem: 'Feito o README.', naoLidas: [{ id: 'm1', texto: 'Não lida', quando: T }] });
+  for (let i = 0; i < 100 && r.claude.length < 3; i++) await r.p.waitForTimeout(50);
+  assert.deepEqual(r.claude.map((a) => a.texto.split('\n').at(-1)), ['Arrume o README', 'Não lida', 'Tarde demais']);
+  await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length === 3);
+  assert.deepEqual((await ordem(r.p)).filter((x) => x.startsWith('eu')), ['eu: Arrume o README', 'eu: Não lida', 'eu: Tarde demais']);
+  assert.equal(await r.p.locator('.cv-msg.na-fila').count(), 0);
   assert.deepEqual(r.erros, []);
 });
