@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
@@ -181,6 +182,16 @@ test("olhar: fora da VPS do deploy não chama o gh nem abre card", async (t) => 
   assert.deepEqual(await c.olhar({ noDeploy: false }), { pulou: "sem deploy automático do motor aqui" });
   assert.equal(c.chamadas.length, 0);
   assert.equal(c.abertos.length, 0);
+});
+
+test("olhar: o repo vem do origin do motor, também com o apelido de host do ssh da VPS", async (t) => {
+  const motor = pasta(t);
+  execFileSync("git", ["init", "-q"], { cwd: motor });
+  execFileSync("git", ["remote", "add", "origin", "git@github-motor:dono/motor.git"], { cwd: motor });
+  const c = cenario(t, { runs: [RUN_VERDE] });
+  assert.deepEqual(await c.olhar({ slug: undefined, motor }), { verde: 78 });
+  const lista = c.chamadas.find((x) => x[2] === "list");
+  assert.equal(lista[lista.indexOf("--repo") + 1], "dono/motor");
 });
 
 test("olhar: sem agente com esteira ou sem dono, pula antes do gh", async (t) => {

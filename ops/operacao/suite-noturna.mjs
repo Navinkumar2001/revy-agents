@@ -13,7 +13,6 @@
 // adia para a próxima rodada.
 //
 // À mão: node ops/operacao/suite-noturna.mjs falhas <saida.tap> [--raiz <pasta>]   (o que o workflow roda)
-import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,8 +28,9 @@ import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { primeiroDono } from "../empresa/aprendizado.mjs";
 import { registrar } from "../empresa/conversas.mjs";
 import { criarCard, listarCards, mudar } from "../esteira/cards.mjs";
-import { escolhaDoCard, slugDoRemote } from "../esteira/config.mjs";
+import { escolhaDoCard } from "../esteira/config.mjs";
 import { projetoDoRepo } from "../esteira/pasta.mjs";
+import { criarLeitorDoDeploy } from "./estado-do-deploy.mjs";
 
 export const WORKFLOW = "suite-noturna.yml";
 export const PREFIXO_DO_TITULO = "Suíte noturna vermelha";
@@ -70,7 +70,9 @@ export function falhasDoTap(saida, { raiz = null } = {}) {
     };
     arquivo = arquivo ? curto(arquivo) : null;
     // O arquivo inteiro que falhou (não carregou, saiu com erro): o nome é o próprio caminho, e vai uma vez só.
-    const linha = !arquivo ? nome : curto(nome) === arquivo || curto(nome).endsWith(`/${arquivo}`) ? arquivo : `${arquivo} › ${nome}`;
+    const n = nome.replace(/\\/g, "/");
+    const mesmo = arquivo && (n === arquivo || n.endsWith(`/${arquivo}`) || arquivo.endsWith(`/${n}`) || curto(nome) === arquivo);
+    const linha = !arquivo ? nome : mesmo ? arquivo : `${arquivo} › ${nome}`;
     if (!itens.includes(linha)) itens.push(linha);
   }
   return itens.slice(0, MAX_FALHAS);
@@ -139,8 +141,10 @@ export async function abrirCard(banco, { raiz, agente, pessoa, repo, pedido, env
 
 const lerEstado = (arquivo) => lerJson(arquivo, {}) ?? {};
 
-function slugDoMotor(motor) {
-  try { return slugDoRemote(execFileSync("git", ["remote", "get-url", "origin"], { cwd: motor, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()); } catch { return null; }
+// O dono/nome do origin do motor, como o painel lê para o "Está no ar": vale também o apelido de host do ssh
+// (git@github-motor:dono/nome.git, o da VPS), que o slugDoRemote da esteira não aceita.
+async function slugDoMotor(motor) {
+  try { return await criarLeitorDoDeploy({ motor }).repo(); } catch { return null; }
 }
 
 function deployDoMotor(motor) {
@@ -183,7 +187,7 @@ export async function olharSuiteNoturna({
 }) {
   // Na ordem, e só o necessário: fora da VPS do deploy, nada além de um existsSync.
   if (!(noDeploy ?? deployDoMotor(motor))) return { pulou: "sem deploy automático do motor aqui" };
-  slug ??= slugDoMotor(motor);
+  slug ??= await slugDoMotor(motor);
   if (!slug) return { pulou: "o motor não tem origin no GitHub" };
   agente ??= agenteDaEsteira(raiz);
   if (!agente) return { pulou: "nenhum agente com esteira" };
