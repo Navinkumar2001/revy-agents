@@ -4535,6 +4535,18 @@ test("card de ponta a ponta com o rodarEtapa de verdade: texto ao vivo na tela, 
   const execs = readFileSync(registro, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((r) => Array.isArray(r.args) && r.args.includes("-p"));
   assert.equal(execs.length, 2);
   for (const r of execs) assert.ok(r.args.includes("--include-partial-messages"), "as duas rodadas pedem o texto ao vivo");
+  // As flags da etapa (decisão 7), as mesmas nas duas rodadas: o card não pode virar chat por engano numa refatoração.
+  const valor = (args, flag) => args[args.indexOf(flag) + 1];
+  const pastaDoCard = pastaDeTrabalho(m.raiz, card.numero);
+  for (const { args } of execs) {
+    assert.ok(!args.includes("--restricted"), "a etapa roda sem --restricted");
+    assert.equal(valor(args, "--permission-prompt-tool"), "stdio", "as perguntas da etapa vêm pelo stdio");
+    assert.equal(valor(args, "--permission-mode"), "manual");
+    assert.equal(valor(args, "--input-format"), "stream-json", "stdin aberto para a mensagem no meio da etapa");
+    assert.ok(!args.includes("--replay-user-messages"), "a etapa não pede o eco das lidas (isso é do chat)");
+    assert.ok(valor(args, "--tools").split(",").includes("AskUserQuestion"), "a etapa pergunta ao dono");
+    assert.ok(args.some((a, i) => a === "--add-dir" && args[i + 1] === pastaDoCard), "a pasta do card vai em --add-dir");
+  }
   const sessao = execs[0].args[execs[0].args.indexOf("--session-id") + 1];
   assert.equal(execs[1].args[execs[1].args.indexOf("--resume") + 1], sessao, "a segunda rodada retoma a sessão da primeira");
   assert.equal(lerPassos(passosDir, card.conversa, 0).eventos.at(-1).tipo, "fim", "nada de texto ao vivo sobrando depois da etapa");
