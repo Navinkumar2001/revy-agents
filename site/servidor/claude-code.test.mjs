@@ -236,7 +236,8 @@ test('rota: mensagem devolve a resposta, 503 do login chega ao painel, cancelar 
   const r = await a.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, esforco: 'low' });
   assert.equal(r.status, 200);
   const j = await r.json();
-  assert.equal(j.mensagem, 'ok oi'); assert.deepEqual(j.escolha, { modelo: 'claude-code', esforco: 'low' });
+  // A Revy no Claude Code também recebe o formato do painel (opções e rotina), como todo agente.
+  assert.equal(j.mensagem, `ok ${comFormatoDoPainel('oi')}`); assert.deepEqual(j.escolha, { modelo: 'claude-code', esforco: 'low' });
   assert.deepEqual(await (await a.post('/api/claude-code/cancelar', { conversa: CONVERSA })).json(), { cancelado: true });
   const b = await subir(t, { ana: { dono: true } }, falsoCC({ enviar: async () => { throw Object.assign(new Error('Login expirou: rode /login na VPS.'), { status: 503 }); } }));
   const e = await b.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA });

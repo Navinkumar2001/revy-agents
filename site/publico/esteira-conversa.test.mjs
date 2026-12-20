@@ -30,6 +30,7 @@ test('situacaoDoCard: cada estado diz quem está com o card, em texto', () => {
   assert.deepEqual(s({ estado: 'fazendo' }), { situacao: 'trabalhando', rotulo: 'Trabalhando' });
   assert.deepEqual(s({ estado: 'grill' }), { situacao: 'trabalhando', rotulo: 'Trabalhando' });
   assert.deepEqual(s({ estado: 'travou' }), { situacao: 'travou', rotulo: 'Travou' });
+  assert.deepEqual(s({ estado: 'travou', parado: true }), { situacao: 'voce', rotulo: 'Parado' }, 'o Parar do dono espera você, não é erro');
   assert.deepEqual(s({ estado: 'spec-para-aprovar' }), { situacao: 'voce', rotulo: 'Esperando você' });
   assert.deepEqual(s({ estado: 'pr-pronta' }), { situacao: 'voce', rotulo: 'Esperando você' });
   assert.deepEqual(s({ estado: 'fazendo', esperandoVoce: true }), { situacao: 'voce', rotulo: 'Esperando você' });

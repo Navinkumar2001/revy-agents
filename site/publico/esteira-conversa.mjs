@@ -58,7 +58,8 @@ export function situacaoDoCard({ card, perguntaAberta } = {}) {
   const estado = card?.estado;
   if (estado === 'cancelado') return { situacao: null, rotulo: 'Cancelado' };
   if (estado === 'feito') return { situacao: 'pronto', rotulo: 'Pronto' };
-  if (estado === 'travou') return { situacao: 'travou', rotulo: 'Travou' };
+  // Parado pelo Parar do dono: espera você (a próxima mensagem segue), não é erro.
+  if (estado === 'travou') return card?.parado === true ? { situacao: 'voce', rotulo: 'Parado' } : { situacao: 'travou', rotulo: 'Travou' };
   if (card?.esperandoVoce === true || Boolean(perguntaAberta?.id) || ['spec-para-aprovar', 'pr-pronta'].includes(estado)) return { situacao: 'voce', rotulo: 'Esperando você' };
   if (estado === 'na-fila') return { situacao: null, rotulo: 'Na fila' };
   return { situacao: 'trabalhando', rotulo: 'Trabalhando' };

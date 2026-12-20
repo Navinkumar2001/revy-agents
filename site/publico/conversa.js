@@ -167,7 +167,6 @@ function controles() {
   }
   for (const id of ['criar-nome', 'criar-hora', 'criar-dias']) $(id).disabled = ocupada();
   $('cancelar').hidden = !ocupada();
-  repintarParar();
   // Parar já pedido: o botão espera a resposta (o Claude Code salva o que estava feito antes de responder).
   $('cancelar').disabled = Boolean(emCurso.get(conversa)?.cancelado);
   $('escolher-projeto').disabled = ocupada();
@@ -321,7 +320,9 @@ function persistir({ escolha = false } = {}) {
   // Conversa de card: quem grava as mensagens é o servidor (a esteira); salvar daqui apagaria o que ele escreveu.
   if (cardAtual || cartoes.has(conversa)) { gravarHist(); renderHist(); return; }
   if (atuais.some(m => m.role === 'user' || m.resumo)) {
-    const entrada = { id: conversa, titulo: tituloDe(atuais), quando: new Date().toISOString(), projeto: projetoAtual ?? undefined, modelo: modeloAtual ?? undefined, esforco: esforcoAtual ?? undefined, contaClaude: contaFixa ?? undefined, agente: agenteId ?? undefined, mensagens: atuais.slice(-MAX_MSGS) };
+    const antes = hist.itens.find(e => e.id === conversa);
+    // O nome que o dono deu (Renomear) fica; sem ele, o título é o começo da primeira pergunta.
+    const entrada = { id: conversa, titulo: antes?.tituloProprio ? antes.titulo : tituloDe(atuais), ...(antes?.tituloProprio && { tituloProprio: true }), quando: new Date().toISOString(), projeto: projetoAtual ?? undefined, modelo: modeloAtual ?? undefined, esforco: esforcoAtual ?? undefined, contaClaude: contaFixa ?? undefined, agente: agenteId ?? undefined, mensagens: atuais.slice(-MAX_MSGS) };
     const i = hist.itens.findIndex(e => e.id === conversa);
     if (i >= 0 && canalDeZap(hist.itens[i].canal)) { gravarHist(); renderHist(); return; }
     salvarEntrada(entrada, { forcar: escolha });
@@ -342,7 +343,7 @@ function anexarFora(id, mensagem) {
   const e = hist.itens.find(x => x.id === id);
   if (!e) return;
   const mensagens = [...e.mensagens, mensagem].slice(-MAX_MSGS);
-  salvarEntrada({ ...e, titulo: tituloDe(mensagens), quando: new Date().toISOString(), mensagens });
+  salvarEntrada({ ...e, titulo: e.tituloProprio ? e.titulo : tituloDe(mensagens), quando: new Date().toISOString(), mensagens });
   prontas.add(id); renderHist();
 }
 // Ícone do canal: decorativo, o nome acessível fica no item (ou no span do topo).
@@ -365,9 +366,15 @@ function pintarCanal() {
 // Histórico grande fica nas VISIVEIS mais novas (mais a aberta e as respondendo); "Ver mais" mostra tudo e a escolha fica guardada.
 const VISIVEIS = 8, CHAVE_TUDO = 'sb-hist-tudo';
 let histTudo = (() => { try { return localStorage.getItem(CHAVE_TUDO) === '1'; } catch { return false; } })();
+// Renomear: { id, valor } da conversa com o nome em edição. A lista se repinta sozinha (andamento, respostas): o campo e o
+// texto voltam no lugar, com o foco, e o blur dessa troca não conta como "sair do campo".
+let renomeando = null, repintandoHist = false;
 function renderHist() {
   const lista = $('historico');
+  const comFoco = document.activeElement?.classList?.contains('hist-renomear-campo');
+  repintandoHist = true;
   lista.replaceChildren();
+  repintandoHist = false;
   $('hist-conta').textContent = hist.itens.length ? String(hist.itens.length) : '';
   const grupos = conversasPorDia(hist.itens);
   const ordem = grupos.flatMap(g => g.itens.map(x => x.conversa.id));
@@ -403,13 +410,26 @@ function renderHist() {
       apagar.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
       apagar.addEventListener('click', () => apagarConversa(e.id));
       apagar.hidden = emCurso.has(e.id);
-      li.append(abrir, apagar);
+      // Renomear, em todo agente. A conversa de card leva o título do card (Quadro, PR, avisos): ela não tem o lápis.
+      const renomear = elemento('button', undefined, 'hist-renomear');
+      renomear.type = 'button';
+      renomear.title = 'Renomear conversa';
+      renomear.setAttribute('aria-label', `Renomear a conversa ${e.titulo}`);
+      renomear.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4ZM13.5 6.5l4 4"/></svg>';
+      renomear.addEventListener('click', () => comecarRenomear(e.id));
+      renomear.hidden = emCurso.has(e.id) || cartoes.has(e.id) || bolinhas.has(e.id);
+      if (renomeando?.id === e.id) { li.classList.add('renomeando'); li.append(campoDeRenomear(e)); }
+      else li.append(abrir, renomear, apagar);
       if (bola) { const b = elemento('span', undefined, 'hist-bola'); b.dataset.bola = bola; b.title = BOLINHA[bola]; b.setAttribute('aria-hidden', 'true'); li.append(b); }
       lista.append(li);
     }
   }
   if (!hist.itens.length) lista.append(elemento('li', 'Nenhuma conversa ainda. Escreva no chat para começar.', 'sb-nada'));
+  // A barra (trilho.js) pode mudar a lista de lugar: o blur dessa mudança também não conta.
+  repintandoHist = true;
   mostrarConversas({ agente: agenteId ?? 'revy', caixa: $('cv-hist'), trabalhando: emCurso.size > 0 });
+  repintandoHist = false;
+  if (renomeando && comFoco) { const c = lista.querySelector('.hist-renomear-campo'); if (c) { c.focus({ preventScroll: true }); c.setSelectionRange(c.value.length, c.value.length); } }
   guardarCedo();
 }
 // O que a próxima abertura pinta antes da rede (conversa-cedo.js): a lista como está agora, o cabeçalho e o rosto do agente.
@@ -995,8 +1015,8 @@ function montarFala(role, texto, pendente = false, skill = null, anexos = [], cu
     } else div.append(corpo);
   }
   else {
-    // Blocos do agente (opções e rotina) só valem em conversa de agente; o bloco válido sai do texto e vira cartão.
-    const blocos = agenteId ? lerBlocos(texto) : { texto, opcoes: [], rotinas: [] };
+    // Blocos de opções e de rotina, em todo agente (a Revy também): o bloco válido sai do texto e vira cartão.
+    const blocos = lerBlocos(texto);
     const { texto: limpo, midias } = extrairMedia(blocos.texto);
     let p = blocos.opcoes.length ? null : lerPergunta(limpo);
     // No agente de Prospecção a proposta só se aprova no cartão dela: opção de "aprovar" vinda da fala sai.
@@ -1202,9 +1222,9 @@ function agendarRotinas() { if (rotinasAgendadas) return; rotinasAgendadas = tru
 async function hidratarRotinas() {
   rotinasAgendadas = false;
   const cards = [...$('conversa').querySelectorAll('.cv-rotina')].filter(c => ['carregando', 'pendente', 'erro'].includes(c.dataset.estado));
-  if (!cards.length || !agenteId) return;
+  if (!cards.length) return;
   let l;
-  try { l = await pedir(`/api/agentes/rotinas?id=${encodeURIComponent(agenteId)}`); } catch { for (const c of cards) if (c.dataset.estado === 'carregando') pintarRotina(c, 'erro'); return; }
+  try { l = await pedir(`/api/agentes/rotinas?id=${encodeURIComponent(agenteId ?? 'revy')}`); } catch { for (const c of cards) if (c.dataset.estado === 'carregando') pintarRotina(c, 'erro'); return; }
   const acha = (lista, r) => lista.find(x => normaliza(x.pedido) === normaliza(r.pedido) && normaliza(x.horario) === normaliza(r.horario));
   for (const c of cards) {
     if (c.querySelector('button:disabled')) continue; // decidindo agora
@@ -1977,8 +1997,6 @@ async function abrir() {
 // Com card aberto: faixa de etapas no topo, pergunta com botões, spec para aprovar e ações no fim da conversa. O envio vai
 // para /api/esteira/mensagem. Sem conversa aberta, num agente com `esteira`, o campo vira "Novo pedido". Texto vindo do modelo
 // entra sempre por textContent (renderTexto, elemento) ou escapado (esteira-conversa.mjs); nunca innerHTML cru.
-// Pedido de confirmação do Parar: { numero, conversa, timer }; vale só para o card e a conversa em que foi armado.
-let confirmandoParar = null;
 const timersDeConfirmacao = new Set();
 const comentariosDecididos = new Map(); // `numero:id` -> { d: comentário, decidido: 'atendido' | 'ignorado' }
 let caraDaPonta = ''; // o que a ponta mostrava na última pintura
@@ -2199,18 +2217,6 @@ function botaoConfirmado(texto, confirmar, classe, aoConfirmar) {
   });
   return b;
 }
-// Parar de uma etapa cancela o card: mesmo pedido de confirmação, no próprio botão.
-const pararArmado = () => Boolean(confirmandoParar && cardAtual && confirmandoParar.numero === cardAtual.card.numero && confirmandoParar.conversa === conversa);
-function desarmarParar() { confirmandoParar = null; }
-function repintarParar() {
-  const card = emCurso.get(conversa)?.card !== undefined, conf = $('parar-conf');
-  if (!card || !pararArmado()) desarmarParar();
-  const pedindo = card && pararArmado();
-  conf.hidden = !pedindo;
-  if (card) $('cancelar').setAttribute('aria-expanded', String(Boolean(pedindo))); else $('cancelar').removeAttribute('aria-expanded');
-  const rotulo = card ? 'Cancelar card' : 'Parar';
-  $('cancelar').title = rotulo; $('cancelar').setAttribute('aria-label', rotulo);
-}
 // Guarda o que a pessoa já marcou ou escreveu na pergunta (e no pedido de mudança) para o repintar da leitura não apagar.
 function estadoDosCampos() {
   const campos = [...$('esteira-ponta').querySelectorAll('.es-mudanca textarea, .es-discorda input, .es-retomar input')];
@@ -2298,7 +2304,9 @@ function desenharEsteira() {
     const caixa = elemento('section', undefined, 'es-caixa es-arquivo'); caixa.setAttribute('aria-label', `${arquivoAberto}.md`);
     renderTexto(caixa, arquivos[arquivoAberto]); ponta.append(caixa);
   }
-  if (card.estado === 'travou') ponta.append(elemento('p', `Travou: ${card.motivo || 'sem motivo registrado'}`, 'es-aviso'));
+  if (card.estado === 'travou') ponta.append(card.parado
+    ? elemento('p', 'Você parou o card. Escreva o que ele deve fazer, ou toque em Retomar para ele seguir de onde parou.', 'es-nota')
+    : elemento('p', `Travou: ${card.motivo || 'sem motivo registrado'}`, 'es-aviso'));
   // QA e Review: os arquivos do card já lidos pelo servidor; o HTML vem escapado de esteira-conversa.mjs.
   const html = (trecho) => { if (!trecho) return null; const t = document.createElement('template'); t.innerHTML = trecho; return t.content.firstElementChild; };
   // Aberto ou fechado e "Ver todos" são escolha da pessoa, guardada por card, etapa e rodada: a repintura de 3 s não a desfaz,
@@ -2759,7 +2767,7 @@ function acrescentar(novas) {
 // Trocou de conversa (abrir, retomar, nova): zera o card e vê se a nova é de card.
 function trocouConversa() {
   pintarPropostas({ trocou: true });
-  cardAtual = null; assinaturaCard = ''; atualizadoDoCard = null; arquivoAberto = null; pedindoMudanca = false; respondida = null; desarmarParar();
+  cardAtual = null; assinaturaCard = ''; atualizadoDoCard = null; arquivoAberto = null; pedindoMudanca = false; respondida = null;
   clearInterval(relogioCard); relogioCard = null;
   pintarEsteira();
   if (esteiraDoAgente() && conversa && hist.itens.some(e => e.id === conversa)) atualizarCard(true);
@@ -3035,7 +3043,10 @@ function devolverAFila(id, item, motivo) {
 function agoraJa() {
   if (cardAtual) {
     const texto = $('pedido').value.trim();
-    if (texto) { if (!$('enviar').disabled) enviarAoCard(texto, true); } else passarNaFrente(conversa);
+    // Sem nada escrito: a mensagem na fila passa na frente; sem fila, é o Parar (como no chat de todo agente).
+    if (texto) { if (!$('enviar').disabled) enviarAoCard(texto, true); }
+    else if ((esperandoLeitura.get(conversa) ?? []).some(x => !x.parou)) passarNaFrente(conversa);
+    else $('cancelar').click();
     return;
   }
   if (!ocupada() || emCurso.get(conversa)?.cancelado) return;
@@ -3256,7 +3267,8 @@ function nova() {
   controles(); focarSemTeclado();
 }
 // No celular, focar a caixa abre o teclado e cobre a conversa: lá ela só ganha foco quando a pessoa toca.
-function focarSemTeclado() { if (!matchMedia('(pointer:coarse)').matches) $('pedido').focus(); }
+// Quem está renomeando uma conversa na barra segue no campo: a resposta que chega não leva o foco embora.
+function focarSemTeclado() { if (!matchMedia('(pointer:coarse)').matches && !document.activeElement?.classList.contains('hist-renomear-campo')) $('pedido').focus(); }
 // O pedido de uma rotina (ops/rotinas/no-chat.mjs): o nome e o título dela, só texto.
 const rotinaValida = (r) => (r && typeof r === 'object' && typeof r.nome === 'string' && typeof r.titulo === 'string'
   ? { id: typeof r.id === 'string' ? r.id.slice(0, 80) : '', nome: r.nome.slice(0, 80), titulo: r.titulo.slice(0, 80) } : null);
@@ -3386,6 +3398,43 @@ function apagarConversa(id) {
   gravarHist(); renderHist();
   apagarComDesfazer('Conversa apagada', [id], antes, pos);
 }
+// Renomear no lugar: o título vira campo. Enter salva, Esc cancela; sair do campo também salva (como nos outros chats).
+// Vazio ou igual ao de antes: só fecha. O nome aparece na hora; recusado, volta o de antes e o aviso diz por quê.
+function comecarRenomear(id) {
+  const e = hist.itens.find(x => x.id === id);
+  if (!e || emCurso.has(id)) return;
+  renomeando = { id, valor: e.titulo };
+  renderHist();
+  const c = $('historico').querySelector('.hist-renomear-campo');
+  c?.focus({ preventScroll: true }); c?.select();
+}
+function campoDeRenomear(e) {
+  const campo = elemento('input', undefined, 'hist-renomear-campo');
+  campo.type = 'text'; campo.value = renomeando.valor; campo.maxLength = 80; campo.enterKeyHint = 'done';
+  campo.setAttribute('aria-label', `Novo nome da conversa ${e.titulo}. Enter salva, Esc cancela.`);
+  campo.addEventListener('input', () => { if (renomeando?.id === e.id) renomeando.valor = campo.value; });
+  campo.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); terminarRenomear(true); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); terminarRenomear(false); }
+  });
+  // O blur da repintura (o campo saiu da lista e outro igual entrou) não conta; o de quem clicou fora, sim.
+  campo.addEventListener('blur', () => { if (!repintandoHist && campo.isConnected && renomeando?.id === e.id) terminarRenomear(true, false); });
+  return campo;
+}
+async function terminarRenomear(salvar, focar = true) {
+  if (!renomeando) return;
+  const { id, valor } = renomeando, e = hist.itens.find(x => x.id === id);
+  renomeando = null;
+  const titulo = valor.replace(/\s+/g, ' ').trim();
+  const antes = e && { titulo: e.titulo, tituloProprio: e.tituloProprio };
+  const muda = Boolean(salvar && e && titulo && titulo !== e.titulo);
+  if (muda) { e.titulo = titulo; e.tituloProprio = true; }
+  renderHist();
+  if (focar) $('historico').querySelector(`li[data-id="${id}"] .hist-abrir`)?.focus({ preventScroll: true });
+  if (!muda) return;
+  try { const r = await pedir('/api/conversas/renomear', { id, titulo }); if (typeof r?.titulo === 'string' && r.titulo !== e.titulo) { e.titulo = r.titulo; renderHist(); } }
+  catch (err) { Object.assign(e, antes); if (!antes.tituloProprio) delete e.tituloProprio; renderHist(); mostrarAviso(`Não renomeei a conversa: ${err.message}`, { ms: 6000 }); }
+}
 // De volta à aba: outro aparelho pode ter gravado depois. Recarrega a lista e, se a conversa aberta mudou lá, redesenha.
 async function recarregar() {
   // Com pergunta em andamento o banco ainda não tem a pergunta: trocar a lista agora a apagaria da tela.
@@ -3421,10 +3470,15 @@ $('cancelar').addEventListener('click', () => {
   const t = emCurso.get(conversa);
   if (!t) return;
   if (t.cancelado) return;
-  // Etapa da esteira: Parar cancela o card (o servidor encerra a etapa e o andamento some), depois do "sim" no aviso acima do campo.
+  // Etapa da esteira: o mesmo Parar de todo agente. O servidor corta a etapa e o card fica parado esperando você, sem cancelar
+  // nada; a próxima mensagem (ou o Retomar) segue na mesma sessão. Cancelar o card mora no menu do card (a lista de passos).
   if (t.card !== undefined) {
-    if (!pararArmado()) { confirmandoParar = { numero: cardAtual?.card.numero, conversa }; repintarParar(); $('parar-voltar').focus(); return; }
-    desarmarParar(); repintarParar();
+    t.cancelado = true; controles();
+    const id = conversa;
+    pedir('/api/esteira/parar', { numero: t.card })
+      .then(() => { for (const x of esperandoLeitura.get(id) ?? []) { const d = x.el.querySelector('.cv-fila-card'); if (d) { d.disabled = true; d.textContent = 'Guardada: ele lê quando seguir'; } } })
+      .catch(e => { t.cancelado = false; if (conversa === id) { erroDoChat(e.message); controles(); } })
+      .then(() => { if (conversa === id) atualizarCard(true); });
     return;
   }
   t.cancelado = true; controles();
@@ -3438,15 +3492,6 @@ $('cancelar').addEventListener('click', () => {
     if (r?.fechando) { t.cancelado = false; if (conversa === id) { controles(); avisar(NOTA_FECHANDO); } return; }
     setTimeout(() => t.abortar?.abort(), 30_000);
   });
-});
-function fecharParar() { desarmarParar(); repintarParar(); $('cancelar').focus(); }
-$('parar-voltar').addEventListener('click', fecharParar);
-$('parar-conf').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); fecharParar(); } });
-$('parar-sim').addEventListener('click', () => {
-  const t = emCurso.get(conversa);
-  if (!pararArmado() || t?.card === undefined || t.cancelado) return;
-  desarmarParar(); t.cancelado = true; controles();
-  pedir('/api/esteira/cancelar', { numero: t.card }).catch(e => { t.cancelado = false; erroDoChat(e.message); controles(); }).then(() => atualizarCard(true));
 });
 // Com a conversa respondendo: Esc sem fila (ou Ctrl/Cmd+C sem nada selecionado) para e manda a próxima já;
 // Esc com fila mostra "Rodar agora" no primeiro item (e de novo esconde), como no Claude.
