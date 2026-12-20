@@ -1865,7 +1865,8 @@ test("processo encerrado que ainda não fechou: nem a resposta nem o tique abrem
   fechar();
   await m.esteira.ocioso();
   await m.esteira.tique();
-  await ate(() => m.chamadas.length === 2);
+  // ">= 2": o grill retomado conclui e o Produto já abre; com a máquina ocupada, os dois cabem entre duas leituras do `ate`.
+  await ate(() => m.chamadas.length >= 2);
   assert.equal(m.chamadas[1].etapa, "grill");
   assert.equal(m.chamadas[1].primeira, false);
   assert.equal(m.chamadas[1].sessao, m.chamadas[0].sessao);
