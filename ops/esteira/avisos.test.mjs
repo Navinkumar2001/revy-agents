@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { criarAvisos, linkDoCard, textoDoAviso } from "./avisos.mjs";
+import { criarAvisos, linkDoCard, textoDaPergunta, textoDoAviso } from "./avisos.mjs";
 
 test("linkDoCard usa o domínio sem espaços e em minúsculas; sem domínio dá null", () => {
   assert.equal(linkDoCard("abc", { PAINEL_DOMINIO: " Painel.Exemplo.com.br " }), "https://painel.exemplo.com.br/conversa?abrir=abc");
@@ -82,4 +82,77 @@ test("dizer: uma linha com o link do card; segredo mascarado; Telegram fora devo
   assert.equal(enviados.at(-1), "Oi");
   const fora = criarAvisos({ enviarAoDono: async () => { throw new Error("Telegram não configurado"); }, env: {}, segredos: () => [] });
   assert.deepEqual(await fora.dizer("Oi", "abc"), { erro: "Telegram não configurado" });
+});
+
+// ---- O aviso pelo bot do agente do card (Telegram do Desenvolvedor) ----
+const COR = { question: "Qual cor?", options: [{ label: "Azul (Recommended)" }, { label: "Verde" }] };
+const CARD = { numero: 7, agente: "oficina", estado: "fazendo", titulo: "Tela de login", repo: "o/r", conversa: "c7" };
+function comBot({ bot = true, ligados = [], cards = { c7: CARD } } = {}) {
+  const principal = [], peloBot = [];
+  const a = criarAvisos({
+    enviarAoDono: async (t) => { principal.push(t); }, env: { PAINEL_DOMINIO: "p.com" }, segredos: () => ["segredo-123"],
+    enviarPeloAgente: async (card, t) => { if (bot === "quebrado") throw new Error("caiu"); if (!bot) return false; peloBot.push([card.numero, t]); return true; },
+    cardDe: async (conversa) => cards[conversa] ?? null, ligado: (n) => ligados.includes(n),
+  });
+  return { a, principal, peloBot };
+}
+
+test("textoDaPergunta: o card, as opções numeradas com a recomendada marcada, e como responder", () => {
+  assert.equal(textoDaPergunta(CARD, [COR]), "Card #7: Tela de login\n\nQual cor?\n1. Azul (recomendada)\n2. Verde\n\nResponda com o número ou escreva.");
+  assert.equal(textoDaPergunta(CARD, [COR, { question: "Fonte?", options: [{ label: "Inter" }] }], { link: "https://p.com/x" }),
+    "Card #7: Tela de login\n\n1) Qual cor?\n1. Azul (recomendada)\n2. Verde\n\n2) Fonte?\n1. Inter\n\nResponda com um número por pergunta (por exemplo: 1, 2) ou escreva.\n\nhttps://p.com/x");
+  assert.equal(textoDaPergunta(CARD, [{ question: "Qual o repo?" }]), "Card #7: Tela de login\n\nQual o repo?\n\nResponda aqui.");
+});
+
+test("com bot do agente: dizer e depois saem por ele com o mesmo texto; sem bot ou com ele quebrado, pelo principal como antes", async () => {
+  const pr = { ...CARD, estado: "pr-pronta" };
+  const linha = "PR pronta: Tela de login (o/r) https://p.com/conversa?abrir=c7";
+  const com = comBot();
+  assert.deepEqual(await com.a.depois("fazendo", pr), { enviado: true });
+  assert.deepEqual(await com.a.dizer("Está no ar.", "c7"), { enviado: true });
+  assert.deepEqual(com.peloBot, [[7, linha], [7, "Está no ar. https://p.com/conversa?abrir=c7"]]);
+  assert.deepEqual(com.principal, []);
+  for (const bot of [false, "quebrado"]) {
+    const sem = comBot({ bot });
+    await sem.a.depois("fazendo", pr);
+    await sem.a.dizer("Está no ar.", "c7");
+    assert.deepEqual(sem.principal, [linha, "Está no ar. https://p.com/conversa?abrir=c7"], String(bot));
+  }
+  const semCard = comBot({ cards: {} });
+  await semCard.a.dizer("Solto.", "outra");
+  assert.deepEqual([semCard.peloBot, semCard.principal], [[], ["Solto. https://p.com/conversa?abrir=outra"]]);
+});
+
+test("pergunta: em segundo plano vai sempre (pelo bot com as opções; sem bot, a linha de sempre); com o dono olhando, só se o card está ligado ao Telegram", async () => {
+  const com = comBot();
+  assert.deepEqual(await com.a.pergunta(CARD, [COR], { emFundo: true }), { enviado: true });
+  assert.equal(com.peloBot[0][1], `${textoDaPergunta(CARD, [COR])}\n\nhttps://p.com/conversa?abrir=c7`);
+  assert.deepEqual(await com.a.pergunta(CARD, [COR]), { enviado: false }, "o dono está no painel: a pergunta já aparece lá");
+  assert.equal(com.peloBot.length, 1);
+  const ligado = comBot({ ligados: [7] });
+  assert.deepEqual(await ligado.a.pergunta(CARD, [COR]), { enviado: true });
+  const sem = comBot({ bot: false, ligados: [7] });
+  assert.deepEqual(await sem.a.pergunta(CARD, [COR]), { enviado: false });
+  assert.deepEqual(await sem.a.pergunta(CARD, [COR], { emFundo: true }), { enviado: true });
+  assert.deepEqual(sem.principal, ["Pergunta: Tela de login: Qual cor? https://p.com/conversa?abrir=c7"]);
+});
+
+test("plano e resposta: só para card ligado ao Telegram e só pelo bot do agente; segredo mascarado; nunca lança", async () => {
+  const solto = comBot();
+  assert.deepEqual(await solto.a.plano(CARD), { enviado: false });
+  assert.deepEqual(await solto.a.resposta(CARD, "Feito."), { enviado: false });
+  const ligado = comBot({ ligados: [7] });
+  assert.deepEqual(await ligado.a.plano(CARD), { enviado: true });
+  assert.deepEqual(await ligado.a.resposta(CARD, "  Usei a chave segredo-123.  "), { enviado: true });
+  assert.deepEqual(await ligado.a.resposta(CARD, "   "), { enviado: false });
+  assert.deepEqual(ligado.peloBot.map(([, t]) => t), [
+    'Card #7: o plano de "Tela de login" está pronto para você aprovar. https://p.com/conversa?abrir=c7\n\nResponda "aprovar" para seguir, ou escreva o que mudar.',
+    "#7: Usei a chave •••.",
+  ]);
+  const semBot = comBot({ bot: false, ligados: [7] });
+  assert.deepEqual(await semBot.a.resposta(CARD, "Feito."), { enviado: false });
+  assert.deepEqual(semBot.principal, [], "a fala do card nunca vai pelo bot principal");
+  const quebrado = criarAvisos({ enviarAoDono: async () => { throw new Error("x"); }, ligado: () => { throw new Error("y"); } });
+  assert.deepEqual(await quebrado.plano(CARD), { enviado: false });
+  assert.deepEqual(await quebrado.pergunta(CARD, [COR], { emFundo: true }), { erro: "x" });
 });

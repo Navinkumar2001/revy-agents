@@ -415,6 +415,12 @@ export function criarEsteira({
         (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
         (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
     }
+    // Entrou em spec-para-aprovar: com `avisos.plano` (o do painel), o dono que toca o card pelo Telegram é avisado por lá.
+    if (avisos?.plano && !calado && r.antes !== r.depois.estado && r.depois.estado === "spec-para-aprovar") {
+      acompanhar(Promise.resolve().then(() => avisos.plano(r.depois)).then(
+        (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
+        (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
+    }
     // Entrou em conferir: o dono é avisado com o que falta (o aviso do merge no ar sai pelo no-ar, como no feito).
     if (avisos?.dizer && !calado && r.antes !== r.depois.estado && r.depois.estado === "conferir") {
       acompanhar(Promise.resolve().then(() => avisos.dizer(`Conferir no ar: ${r.depois.titulo} (${r.depois.repo}): ${r.depois.motivo}`, r.depois.conversa)).then(
@@ -424,6 +430,13 @@ export function criarEsteira({
     return r.depois;
   };
   const anotar = (numero, tipo, dados) => evento(banco, numero, tipo, dados).catch((e) => console.error(`esteira: evento ${tipo} do card ${numero} falhou: ${e.message}`));
+  // A fala que responde ao dono vai também ao Telegram quando ele escreveu ao card por lá (`avisos.resposta`, só o do painel). Não é esperada.
+  const responderNoTelegram = (card, fala) => {
+    if (!avisos?.resposta) return;
+    acompanhar(Promise.resolve().then(() => avisos.resposta(card, fala)).then(
+      (a) => (a?.erro ? anotar(card.numero, "aviso-falhou", { erro: a.erro }) : undefined),
+      (e) => anotar(card.numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
+  };
   // Linha de andamento na conversa do card: um evento, nunca uma mensagem (a tela só recebe as últimas mensagens).
   const dizer = (numero, chave, texto, extra = {}) => anotar(numero, "andamento", { chave, texto: mascarar(texto, segredos()), ...extra });
   // numero -> { nome, texto, desde }: o que o servidor faz agora no card, entre um processo e outro. Some quando `fn` acaba ou lança.
@@ -490,7 +503,7 @@ export function criarEsteira({
     const antes = entrada.gravando;
     entrada.gravando = acompanhar((async () => {
       await antes;
-      if (await naConversa(card, "assistant", fala, [], ids.length ? {} : { andamento: true })) { if (ids.length) await anotar(card.numero, "respondida", { ids }); }
+      if (await naConversa(card, "assistant", fala, [], ids.length ? {} : { andamento: true })) { if (ids.length) { await anotar(card.numero, "respondida", { ids }); responderNoTelegram(card, fala); } }
       else { entrada.ditas.delete(fala); entrada.lidas.unshift(...ids); }
     })());
   }
@@ -651,7 +664,12 @@ export function criarEsteira({
       abertas.set(id, { resolver, timer, entrada });
       acompanhar(anotar(numero, "pergunta", { id, perguntas: lista ?? [], ...(emFundo && { expiraEm: new Date(agora() + prazoDaPergunta).toISOString() }) }));
       // Com o card rodando sozinho, o dono não está olhando: a pergunta vai ao Telegram. Uma falha de envio vira evento, como nos outros avisos.
-      if (emFundo && avisos?.dizer) {
+      // Com `avisos.pergunta` (o do painel), ela vai também quando o dono toca o card pelo Telegram, com as opções, pelo bot do agente.
+      if (avisos?.pergunta) {
+        acompanhar(Promise.resolve().then(() => avisos.pergunta(card, lista ?? [], { emFundo })).then(
+          (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
+          (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
+      } else if (emFundo && avisos?.dizer) {
         const texto = (lista ?? []).map((p) => p?.question).filter(Boolean).join(" ");
         acompanhar(Promise.resolve().then(() => avisos.dizer(`Pergunta: ${card.titulo}: ${texto}`, card.conversa)).then(
           (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
@@ -934,7 +952,7 @@ export function criarEsteira({
     // A fala que já entrou na hora não entra de novo. A final responde às mensagens que ele recebeu e ainda não tinha respondido.
     if (resposta && !entrada?.ditas.has(resposta)) {
       const ids = entrada && !entrada.turnoFechado ? [...entrada.lidas, ...entrada.aLer] : [];
-      if (await naConversa(dono, "assistant", resposta) && ids.length) await anotar(numero, "respondida", { ids });
+      if (await naConversa(dono, "assistant", resposta) && ids.length) { await anotar(numero, "respondida", { ids }); responderNoTelegram(dono, resposta); }
     }
     if (etapa === "dev") return concluirDev(dono, resultado, despacho, entrada);
     const conferencia = etapa === "qa" || etapa === "review";
