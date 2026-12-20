@@ -5,7 +5,7 @@ A ligação com o **gateway OpenClaw**: quem gera a config dele, quais agentes e
 ## Entradas
 
 - `config.mjs`: gera a config do gateway a partir de `config/pessoas.json` (`node ops/agente/config.mjs [--raiz <dir>]` imprime o JSON).
-  Cada pessoa vira um servidor MCP da pasta da empresa, uma entrada de agente e, se tem Telegram, um binding.
+  Cada pessoa vira um servidor MCP da pasta do brain, uma entrada de agente e, se tem Telegram, um binding.
   Sem segredo na saída: segredo entra por `${VARIAVEL}` do `.env`, trocada pelo OpenClaw.
 - `gateway.sh`: sobe o gateway ou repassa um comando do `openclaw` no perfil do brain (`BRAIN_PERFIL`, `BRAIN_CONFIG`).
   `bash ops/agente/gateway.sh config validate` valida a config gerada. Pré-requisito: plugin `@openclaw/parallel-plugin`.

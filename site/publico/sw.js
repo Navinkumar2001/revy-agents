@@ -4,7 +4,13 @@
 // este arquivo, e o navegador instala o worker novo.
 importScripts('/sw-cache.js');
 
-self.addEventListener('install', () => self.skipWaiting());
+// /api nunca passa por aqui (sw-cache.js deixa passar): vai direto à rede, sem acordar o worker. Passando por ele, o POST
+// com keepalive de uma página que está saindo (apagar e sair antes do Desfazer) às vezes nem saía: com a máquina ocupada,
+// o Chrome o descartava junto com a página. addRoutes é do Chrome 123+; nos outros, o fetch abaixo segue deixando passar.
+self.addEventListener('install', evento => {
+  if (evento.addRoutes && typeof URLPattern === 'function') evento.waitUntil(evento.addRoutes({ condition: { urlPattern: new URLPattern({ pathname: '/api/*' }) }, source: 'network' }).catch(() => {}));
+  self.skipWaiting();
+});
 self.addEventListener('activate', evento => evento.waitUntil(self.painelCache.ativar(caches).then(() => self.clients.claim())));
 self.addEventListener('fetch', evento => {
   const resposta = self.painelCache.responder(evento.request, { caches, fetch, origem: self.location.origin, depois: p => evento.waitUntil(p) });
