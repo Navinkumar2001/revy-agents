@@ -21,14 +21,16 @@ import { criarPush } from "./push.mjs";
 export const NIVEIS = Object.freeze(["tudo", "precisa", "nada"]);
 export const NIVEL_PADRAO = "precisa";
 // Os eventos que pedem o dono: saem no "Quando precisar de você". Os outros (resposta pronta, no ar, rotina que terminou) só no "Tudo".
-export const PEDEM_O_DONO = Object.freeze(["pergunta", "plano", "travou", "pr-pronta", "conferir", "deploy-falhou", "lead", "rotina-falhou"]);
+export const PEDEM_O_DONO = Object.freeze(["pergunta", "plano", "travou", "pr-pronta", "conferir", "deploy-falhou", "lead", "rotina-falhou", "interrompida"]);
 // O que o sino lê do estado (site/publico/notificacoes.js): não entra no estado/avisos.json, senão aparece duas vezes.
 export const SINO_PELO_ESTADO = Object.freeze(["pergunta", "plano", "pr-pronta", "lead"]);
 // O nome curto do evento: é o que fica no "Antes:" do sino quando vários avisos da mesma conversa viram um item.
-export const ROTULO_DO_EVENTO = Object.freeze({ pergunta: "Pergunta", plano: "Plano para aprovar", "pr-pronta": "PR pronta", travou: "Travou", conferir: "Conferir no ar", "no-ar": "No ar", "deploy-falhou": "Deploy falhou", resposta: "Respondeu", rotina: "Rotina", "rotina-falhou": "Rotina falhou", lead: "Lead" });
+export const ROTULO_DO_EVENTO = Object.freeze({ pergunta: "Pergunta", plano: "Plano para aprovar", "pr-pronta": "PR pronta", travou: "Travou", conferir: "Conferir no ar", "no-ar": "No ar", "deploy-falhou": "Deploy falhou", resposta: "Respondeu", rotina: "Rotina", "rotina-falhou": "Rotina falhou", lead: "Lead", interrompida: "Resposta interrompida" });
 export const JANELA_MS = 60_000;
 // A resposta pronta do chat: o push diz o agente no título e isto no corpo. O texto da resposta nunca vai (tela bloqueada).
 export const RESPONDEU = "Respondeu. Toque para ler.";
+// A resposta que o reinício do painel cortou (evento `interrompida`): espera o dono tocar em Continuar.
+export const INTERROMPIDA = "O painel reiniciou no meio da resposta. Toque para continuar.";
 const MAX_TITULO = 140;
 
 const curto = (t, max = MAX_TITULO) => { const s = String(t ?? "").replace(/\s+/g, " ").trim(); return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s; };

@@ -55,7 +55,7 @@ test("formato: o título é o nome do agente, o ícone o rosto dele, o link a co
 
 test("níveis: tudo deixa passar tudo; precisa só o que pede o dono; nada, nada", () => {
   for (const e of ["resposta", "no-ar", "rotina"]) { assert.equal(passaNoNivel("tudo", e), true); assert.equal(passaNoNivel("precisa", e), false); }
-  for (const e of ["pergunta", "plano", "travou", "pr-pronta", "conferir", "deploy-falhou", "lead", "rotina-falhou"]) assert.equal(passaNoNivel("precisa", e), true);
+  for (const e of ["pergunta", "plano", "travou", "pr-pronta", "conferir", "deploy-falhou", "lead", "rotina-falhou", "interrompida"]) assert.equal(passaNoNivel("precisa", e), true);
   assert.equal(passaNoNivel("nada", "pergunta"), false);
 });
 
