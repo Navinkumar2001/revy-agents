@@ -68,13 +68,13 @@ function campos(x, campo, obrigatorios, opcionais = {}) {
 const BLOCOS = ["tabela", "grafico", "numeros", "colunas", "pares", "preco", "foto", "fotoLado", "mosaico"];
 const IMAGENS = { texto: 400, itens: 3, paragrafos: 2, mosaicoMin: 2, mosaicoMax: 4, bytes: 12 * 1024 * 1024 };
 
-// Referência a uma imagem da pasta da empresa: só o caminho relativo e a legenda. O arquivo é aberto
+// Referência a uma imagem da pasta do brain: só o caminho relativo e a legenda. O arquivo é aberto
 // depois (resolverImagens), porque a validação não conhece a pasta.
 function imagemRef(x, campo) {
-  if (!ehObjeto(x)) throw new Error(`${campo}: precisa ser um objeto com arquivo (caminho da imagem na pasta da empresa) e legenda opcional`);
+  if (!ehObjeto(x)) throw new Error(`${campo}: precisa ser um objeto com arquivo (caminho da imagem na pasta do brain) e legenda opcional`);
   const arquivo = texto(x.arquivo, `${campo}.arquivo`, 240).trim().replaceAll("\\", "/");
-  if (arquivo.startsWith("/") || /^[A-Za-z]:/.test(arquivo) || /^[a-z][a-z0-9+.-]*:/i.test(arquivo)) throw new Error(`${campo}.arquivo: use o caminho relativo à pasta da empresa (como o brain__listar mostra), nunca um caminho completo nem um link`);
-  if (arquivo.split("/").some((p) => p === "..")) throw new Error(`${campo}.arquivo: o caminho não pode subir de pasta (..); use o caminho a partir da pasta da empresa`);
+  if (arquivo.startsWith("/") || /^[A-Za-z]:/.test(arquivo) || /^[a-z][a-z0-9+.-]*:/i.test(arquivo)) throw new Error(`${campo}.arquivo: use o caminho relativo à pasta do brain (como o brain__listar mostra), nunca um caminho completo nem um link`);
+  if (arquivo.split("/").some((p) => p === "..")) throw new Error(`${campo}.arquivo: o caminho não pode subir de pasta (..); use o caminho a partir da pasta do brain`);
   const ext = arquivo.slice(arquivo.lastIndexOf(".") + 1).toLowerCase();
   if (!Object.hasOwn(MIMES, ext)) throw new Error(`${campo}.arquivo: a imagem precisa ser ${Object.keys(MIMES).join(", ")}; esse formato não serve`);
   const r = { arquivo };
@@ -360,7 +360,7 @@ export function resolverImagens(c, raiz, pessoa) {
   const abrir = (ref, campo) => {
     let real;
     try { real = caminhoDe(raiz, pessoa, ref.arquivo); }
-    catch { throw new Error(`${campo}: não achei essa imagem na pasta da empresa ("${ref.arquivo}"). Use brain__listar para achar o nome certo, o arquivos/... do anexo se a pessoa mandou a foto no chat, ou troque a peça por uma sem foto. Ao usuário, diga só que não encontrou a foto, sem citar o caminho.`); }
+    catch { throw new Error(`${campo}: não achei essa imagem na pasta do brain ("${ref.arquivo}"). Use brain__listar para achar o nome certo, o arquivos/... do anexo se a pessoa mandou a foto no chat, ou troque a peça por uma sem foto. Ao usuário, diga só que não encontrou a foto, sem citar o caminho.`); }
     const b = readFileSync(real);
     if (b.length > IMAGENS.bytes) throw new Error(`${campo}: a imagem passa de ${IMAGENS.bytes / 1024 / 1024} MB; use uma versão menor`);
     if (!dimensoesImagem(b)) throw new Error(`${campo}: esse arquivo não é uma imagem que eu consiga abrir; use outra foto`);

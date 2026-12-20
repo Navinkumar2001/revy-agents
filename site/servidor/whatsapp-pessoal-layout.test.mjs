@@ -33,7 +33,7 @@ async function servicoFalso(t, pasta, raiz) {
     if (req.url === '/desconectar') { Object.assign(estado, { estado: 'parada', qr: null, final: null }); gravarSituacao(raiz, pessoa, null); }
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(estado));
   });
-  await new Promise(r => http.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => http.close(r)));
+  await new Promise(r => http.listen(0, '127.0.0.1', r)); t.after(() => { http.closeAllConnections(); return new Promise((r) => http.close(r)); });
   await mkdir(pasta, { recursive: true });
   await writeFile(join(pasta, 'servico.json'), JSON.stringify({ porta: http.address().port, token: TOKEN, pid: process.pid }));
   return { ler: () => estado, ligar: () => { Object.assign(estado, { estado: 'ligada', qr: null, final: '1234' }); gravarSituacao(raiz, 'ana', { final: '1234', desde: Date.now(), situacao: 'ligada' }); } };

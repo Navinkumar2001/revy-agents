@@ -49,7 +49,7 @@ async function subir(t, { modulos = { contasClaude: true } } = {}) {
   };
   const conversas = { donaDe: async () => null, registrar: async () => ({}), listar: async () => [] };
   const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, env: {}, claudeCode, loginClaude, casaClaude: join(raiz, 'casa'), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, conversas, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
-  await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise((ok) => s.close(ok)));
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => { s.closeAllConnections(); return new Promise((ok) => s.close(ok)); });
   return { raiz, url: `http://127.0.0.1:${s.address().port}` };
 }
 let navegador;

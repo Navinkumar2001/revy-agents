@@ -87,9 +87,11 @@ function devolver(arquivo, antes, depois, campo) {
 
 // ---- Gateway ----
 
+const GATEWAY = () => scriptDoMotor('ops/agente/gateway.sh', { barra: true });
+
 function comandoDoGateway(raiz) {
   return (args, { timeoutMs }) => new Promise((ok) => {
-    execFile('bash', [scriptDoMotor('ops/agente/gateway.sh', { barra: true }), ...args], { cwd: raiz, env: ambienteComRaizes(raiz), timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (e, stdout, stderr) => {
+    execFile('bash', [GATEWAY(), ...args], { cwd: raiz, env: ambienteComRaizes(raiz), timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (e, stdout, stderr) => {
       ok({ codigo: e ? (typeof e.code === 'number' ? e.code : 1) : 0, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') });
     });
   });

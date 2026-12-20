@@ -117,7 +117,8 @@ export default {
     const observa = (fn) => async (evento, ctx) => { try { const p = await passos; fn(p, evento ?? {}, ctx ?? {}); } catch { /* sem passos */ } return undefined; };
     const sessao = (ctx) => ctx.sessionId ?? ctx.sessionKey;
     const chave = (ctx) => ctx.sessionKey ?? sessao(ctx);
-    const gravar = (p, ctx, e) => p.m.registrarPasso(ESTADO(), sessao(ctx), e);
+    // `agora`: a hora que o evento já usou (o `desde` do fim do passo); sem ela, o `t` do arquivo lê o relógio de novo.
+    const gravar = (p, ctx, e, agora) => p.m.registrarPasso(ESTADO(), sessao(ctx), e, agora === undefined ? {} : { agora });
     const medidores = new Map(); // sessão -> medidor do turno (ops/agente/passos.mjs, criarMedidor)
     // Fim do turno: fecha a chamada que ficou aberta, grava o resumo e o `fim`. No OpenClaw 2026.9.6 o agent_end vem ANTES
     // do llm_output da mesma tentativa (attempt.ts dispara o agent_end; o llm_output sai depois, na finalização), e os dois
@@ -190,8 +191,9 @@ export default {
     api.on("after_tool_call", async (ev, ctx) => {
       try {
         const p = await passos, c = ctx ?? {};
-        const fim = p.m.eventoDeTool("fim", ev ?? {}, { ...(await opcoesDoPasso(ev, c, modeloDaSessao.get(sessao(c)))), agora: Date.now() });
-        gravar(p, c, fim);
+        const opcoes = await opcoesDoPasso(ev, c, modeloDaSessao.get(sessao(c))), agora = Date.now();
+        const fim = p.m.eventoDeTool("fim", ev ?? {}, { ...opcoes, agora });
+        gravar(p, c, fim, agora);
         medidores.get(sessao(c))?.tool(fim.ok);
         const print = p.m.eventoDePrint(ev ?? {});
         if (print) gravar(p, c, print);

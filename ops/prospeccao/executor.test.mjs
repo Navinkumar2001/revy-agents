@@ -87,7 +87,9 @@ test("o token vale durante a rodada e morre quando ela fecha", comBanco, async (
 
 test("sem vaga a rodada espera na fila; com a vaga solta ela roda, e a vaga volta no fim", comBanco, async (t) => {
   const { banco, vagas, estadoDe } = await montar(t, { maximo: 1, tiqueMs: 40 });
-  const solta = vagas.tentar();
+  // Ao subir, o executor varre a fila segurando a vaga enquanto lê o banco: até ela voltar, o tentar() devolve null.
+  let solta = null;
+  await ate(() => (solta = vagas.tentar()) !== null);
   const { rodada } = await pedirRespostas(banco, { agente: "vendas", lote: LOTE });
   await esperar(150);
   assert.equal((await estadoDe(rodada)).estado, "na-fila");

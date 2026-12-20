@@ -823,7 +823,8 @@ test('esteira: na lista, a bolinha diz o estado do card: vermelha, amarela ou ci
     await p.route('**/api/esteira/cards**', (x) => x.fulfill({ json: { cards: [{ ...estado.card.card }, { ...estado.card.card, numero: 8, conversa: ID(8), estado: 'travou' }] } }));
   } });
   const item = r.p.locator('.hist-item.atual'), bola = item.locator('.hist-bola');
-  const cor = () => bola.evaluate((e) => getComputedStyle(e).backgroundColor), token = (n) => r.p.evaluate((v) => { const e = document.createElement('i'); e.style.color = `var(${v})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; }, n);
+  // Numa ida só ao navegador: a lista repinta sozinha, e a bola achada antes da leitura pode já ter saído do DOM (cor '').
+  const cor = () => r.p.evaluate(() => { const e = document.querySelector('.hist-item.atual .hist-bola'); return e && getComputedStyle(e).backgroundColor; }), token = (n) => r.p.evaluate((v) => { const e = document.createElement('i'); e.style.color = `var(${v})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; }, n);
   await item.locator('.hist-bola[data-bola=trabalhando]').waitFor();
   assert.equal(await cor(), await token('--error'));
   assert.equal(await bola.getAttribute('title'), 'Trabalhando');

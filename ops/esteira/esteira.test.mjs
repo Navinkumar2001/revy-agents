@@ -4135,8 +4135,11 @@ test("pergunta do Dev no prazo: sem recomendada, ou com duas, o card trava como 
 });
 
 test("dono e prazo ao mesmo tempo: vale a primeira resposta, e o processo recebe uma só", { skip: semBanco }, async (t) => {
-  const banco = await bancoDeTeste(t, { migrado: true });
   for (const donoAntes of [true, false]) {
+    // Um banco por volta. Quem grava primeiro é uma corrida (o dono lê o card antes de gravar; o prazo grava direto), e quando
+    // o prazo ganha a fala do dono fica como mensagem no card. Num banco só, a esteira da volta seguinte reabria esse card para
+    // responder e ele tomava a vaga do card novo, cuja pergunta nunca abria.
+    const banco = await bancoDeTeste(t, { migrado: true });
     const { m, ouvidas } = devQuePergunta(t, banco);
     const card = await perguntou(m, banco);
     const dono = () => m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "Qual cor?": "Verde" } });

@@ -226,7 +226,10 @@ test("entrega 4 de ponta a ponta", { skip: semBanco, timeout: 300_000 }, async (
   const noSino = sino.aprovacoes.find((a) => a.id === p8.id);
   assert.equal(noSino?.tipo, "review", JSON.stringify(sino));
   assert.equal(noSino.caminho, "rotina");
-  assert.ok(!JSON.stringify(sino).includes("texto"), "o aviso inteiro não vai ao painel");
+  // Desde 88b389c o review vai inteiro ao sino do dono (corpo e comentários mascarados; o aviso, nos pedidos antigos).
+  // Continuam fora do painel: o id do rascunho, a cabeça da PR e a assinatura.
+  const noPainel = JSON.stringify(noSino);
+  assert.ok(!/reviewId|cabeca|assinatura/.test(noPainel) && !noPainel.includes(HEAD), noPainel);
   const { csrf } = await (await fetch(`${url}/api/agente`, { headers })).json();
   const dec = await fetch(`${url}/api/aprovacoes/decidir`, { method: "POST", headers: { ...headers, "content-type": "application/json", "x-painel-csrf": csrf }, body: JSON.stringify({ id: p8.id, decisao: "recusar" }) });
   assert.equal(dec.status, 200);

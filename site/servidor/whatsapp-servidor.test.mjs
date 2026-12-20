@@ -78,16 +78,16 @@ test('falha dentro da rota não vaza stack nem 500 com detalhe', async t => {
   }
 });
 
-test('o item WhatsApp do trilho aparece só para o dono', async t => {
+// O item Prospecção saiu do menu (o número se liga no Configurar do agente); a página fica para os links antigos.
+test('o menu não tem o item da Prospecção; a página /whatsapp continua aberta para o dono', async t => {
   const { gravar, url, cookie } = await montar(t, falsa({ whatsapp: 'conectado' }));
   const dono = await (await fetch(url + '/projetos', { headers: { cookie } })).text();
-  assert.match(dono, /<a href="\/whatsapp" data-s="whatsapp"[^>]*>/); assert.ok(!/data-s="whatsapp" hidden/.test(dono));
+  assert.ok(!dono.includes('href="/whatsapp"'));
   assert.match(dono, /<a href="\/vps" data-s="tela">/);
   const pg = await fetch(url + '/whatsapp', { headers: { cookie } });
   assert.equal(pg.status, 200);
   const html = await pg.text();
-  assert.match(html, /data-s="whatsapp" aria-current="page"/);
-  // A página tem o nome do item do menu: Prospecção, não "WhatsApp" (que é o canal da Revy).
+  // A página tem o nome que o item tinha: Prospecção, não "WhatsApp" (que é o canal da Revy).
   assert.match(html, /<title>Prospecção · Revy<\/title>/); assert.match(html, /<h1>Prospecção<\/h1>/);
   await gravar(relativo.pessoas, { ana: {} });
   const colab = await (await fetch(url + '/projetos', { headers: { cookie } })).text();

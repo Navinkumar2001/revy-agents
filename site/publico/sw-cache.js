@@ -12,7 +12,7 @@
   const VERSAO = 'painel-v1';
   const PAGINAS_CACHE = `${VERSAO}-paginas`, ARQUIVOS = `${VERSAO}-arquivos`, DADOS = `${VERSAO}-dados-`;
   // As páginas do painel (PAGINAS em site/servidor/server.mjs; sw-cache.test.mjs confere que as listas batem).
-  const PAGINAS = ['/', '/mapa', '/conexoes', '/perfil', '/memoria', '/projetos', '/pessoas', '/skill', '/conversa', '/vps', '/whatsapp', '/rotinas', '/quadro', '/agentes/novo', '/agente'];
+  const PAGINAS = ['/', '/mapa', '/conexoes', '/configuracoes', '/perfil', '/memoria', '/projetos', '/pessoas', '/skill', '/conversa', '/vps', '/whatsapp', '/rotinas', '/quadro', '/prospeccao', '/agentes/novo', '/agente'];
   const VERSIONADO = /^[0-9a-f]{12}$/;
   const VERSOES_POR_ARQUIVO = 3;
 
