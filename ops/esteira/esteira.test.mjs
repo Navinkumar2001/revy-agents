@@ -8,7 +8,7 @@ import { prepararPasta } from "../claude-code/contas.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarCard as novoCard, evento, eventos, lerCard, listarCards, mudar, vencidosParaLimpar } from "./cards.mjs";
 import { criarAvisos } from "./avisos.mjs";
-import { corpoDaPR, criarEsteira, JA_RESPONDIDA, NADA_LIGADO, OUTRO_CARD, pendentes, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
+import { corpoDaPR, criarEsteira, DESFAZER, JA_RESPONDIDA, MANTER, NADA_LIGADO, OUTRO_CARD, pendentes, PERGUNTA_DESFAZER, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
 import { criarVagas } from "../claude-code/vagas.mjs";
 import { lerComandos, limpar, pastaDeTrabalho } from "./pasta.mjs";
 import { definirBrain, qaBarrado } from "./config.mjs";
@@ -2031,6 +2031,101 @@ test("QA com C2 fail: volta à fila na etapa dev com volta 1 e o evento volta; o
   assert.equal(fim.estado, "pr-pronta");
   assert.equal(fim.volta, 0);
   assert.deepEqual(fim.falhas, {});
+});
+
+// Card 10 (19 dez): o Grill fechou "só o plano, fora do repo" e o spec ganhou o critério "não altera arquivo do repo". Depois o
+// dono pediu a limpeza; o QA barrou pelo critério velho e o Dev desfez o próprio trabalho. A fala posterior do dono vence.
+const SPEC_C10 = "# Spec\n\nFaxina no motor.\n\n## Critérios de aceite\n\n1. Existe o plano de faxina.\n   Como verificar: abrir o plano.\n2. Este pedido não altera nenhum arquivo do repo.\n   Como verificar: `git diff main` vazio.\n";
+const QA_C10_BARRA = "## Summary\nThe cleanup changed 138 files.\n## Criteria\n- C1 [pass] Plan exists — evidence: plano.md has six sections\n- C2 [fail] Request must not change repo files — evidence: git diff --shortstat shows 138 files changed\n";
+const QA_C10_SUPERADO = "## Summary\nThe cleanup changed 138 files.\n## Criteria\n- C1 [pass] Plan exists — evidence: plano.md has six sections\n- C2 [pass] Request must not change repo files — evidence: superseded by the owner: \"faz a limpeza\"\n";
+async function cardDoC10(m, banco, { fala = true } = {}) {
+  const card = await cardEm(m, banco, {}, { spec: SPEC_C10 });
+  await evento(banco, card.numero, "concluida", { etapa: "grill" });
+  if (fala) {
+    await evento(banco, card.numero, "mensagem", { id: "m-limpeza", texto: "faz a limpeza, eu te pedi pra fazer" });
+    await evento(banco, card.numero, "respondida", { ids: ["m-limpeza"] });
+  }
+  return card;
+}
+
+test("card 10: o spec diz que não altera o repo, o dono pede a limpeza depois do plano; o Dev é mandado atualizar o spec e o QA, com a fala, não barra", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: TUDO, rodar: {
+    // O QA de mentira segue o pedido: com a fala do dono e a regra, o critério 2 sai superado; sem elas, barra como no card 10.
+    qa: (o) => escrever(o, "qa.md", /faz a limpeza, eu te pedi pra fazer/.test(o.texto) && /superseded by the owner/.test(o.texto) ? QA_C10_SUPERADO : QA_C10_BARRA),
+  } });
+  const card = await cardDoC10(m, banco);
+  await rodada(m);
+  assert.deepEqual(etapasDe(m), ["dev", "qa", "review"]);
+  const [dev, qa, review] = m.chamadas;
+  assert.match(dev.texto, /Se o dono mudou o que é para fazer depois do plano[^\n]*atualize \S*spec\.md antes de implementar/);
+  assert.match(dev.texto, /O dono falou isto depois que o plano fechou[^\n]*\n- \[\d{4}-\d\d-\d\d \d\d:\d\d UTC\] faz a limpeza, eu te pedi pra fazer/);
+  assert.match(qa.texto, /Uma decisão posterior do dono vale mais que um critério antigo do spec/);
+  assert.match(review.texto, /faz a limpeza, eu te pedi pra fazer[\s\S]*não é achado bloqueante/);
+  const fim = await lerCard(banco, card.numero);
+  assert.equal(fim.estado, "pr-pronta");
+  assert.equal((await tipos(banco, card.numero, "volta")).length, 0, "o QA não devolveu nada ao Dev");
+  assert.match(m.entregas[0].corpo, /C2 Request must not change repo files — superseded by the owner/);
+});
+
+test("card 10 sem fala do dono depois do plano: o critério do spec vale como antes e o QA devolve ao Dev, sem perguntar nada", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { etapas: TUDO, rodar: { qa: (o) => escrever(o, "qa.md", QA_C10_BARRA) } });
+  const card = await cardDoC10(m, banco, { fala: false });
+  await rodada(m);
+  assert.deepEqual(etapasDe(m), ["dev", "qa"]);
+  assert.doesNotMatch(m.chamadas[1].texto, /O dono falou isto depois/);
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "na-fila");
+  assert.equal(c.etapa, "dev");
+  assert.equal(c.motivo, "QA: critério C2 falhou");
+  assert.deepEqual((await tipos(banco, card.numero, "volta")).map((e) => e.dados.origem), ["qa"]);
+  assert.equal((await tipos(banco, card.numero, "pergunta")).length, 0);
+});
+
+test("card 10, rede do servidor: o QA ainda manda desfazer o que o dono pediu; o card para e pergunta a ele. Manter: o Dev não desfaz e o QA roda de novo", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let qas = 0;
+  const m = montar(t, banco, { etapas: TUDO, rodar: { qa: (o) => escrever(o, "qa.md", ++qas === 1 ? QA_C10_BARRA : QA_C10_SUPERADO) } });
+  const card = await cardDoC10(m, banco);
+  await rodada(m);
+  assert.deepEqual(etapasDe(m), ["dev", "qa"]);
+  const parado = await lerCard(banco, card.numero);
+  assert.equal(parado.estado, "travou");
+  assert.equal(parado.etapa, "dev");
+  assert.match(parado.motivo, /quer desfazer o que você pediu/);
+  assert.equal(parado.volta, 0, "não conta nos freios");
+  const [p] = await tipos(banco, card.numero, "pergunta");
+  assert.match(p.dados.id, /^desfazer-/);
+  assert.equal(p.dados.painel, true);
+  assert.equal(p.dados.perguntas[0].question, PERGUNTA_DESFAZER);
+  assert.deepEqual(p.dados.perguntas[0].options.map((o) => o.label), [MANTER, DESFAZER]);
+  assert.deepEqual((await tipos(banco, card.numero, "volta")).map((e) => e.dados.origem), ["qa"]);
+  // A resposta que chega com o card já seguido não vale; a do card parado reabre o Dev.
+  const r = await m.esteira.responder({ numero: card.numero, id: p.dados.id, respostas: { [PERGUNTA_DESFAZER]: MANTER } });
+  assert.deepEqual(r, { entregue: true, reaberta: true });
+  await assert.rejects(m.esteira.responder({ numero: card.numero, id: p.dados.id, respostas: { [PERGUNTA_DESFAZER]: DESFAZER } }), (e) => e.status === 409);
+  await rodada(m);
+  assert.deepEqual(etapasDe(m), ["dev", "qa", "dev", "qa", "review"]);
+  const dev = m.chamadas[2].texto;
+  assert.match(dev, /O dono decidiu sobre os achados:\n- \[Painel: o QA reprovou C2 \(Request must not change repo files\) pedindo para desfazer o trabalho, e o dono escolheu "Manter o que fiz"\.\] Não desfaça nada\./);
+  assert.match(dev, /Sobre "O conferente quer desfazer[^"]*": Manter o que fiz/);
+  assert.match(m.chamadas[3].texto, /Sobre "O conferente quer desfazer[^"]*": Manter o que fiz/, "o QA de novo sabe da decisão");
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+});
+
+test("card 10, rede do servidor: Desfazer leva ao Dev a volta do QA, como antes da pergunta", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let qas = 0;
+  const m = montar(t, banco, { etapas: TUDO, rodar: { qa: (o) => escrever(o, "qa.md", ++qas === 1 ? QA_C10_BARRA : QA_C10_SUPERADO) } });
+  const card = await cardDoC10(m, banco);
+  await rodada(m);
+  const [p] = await tipos(banco, card.numero, "pergunta");
+  await m.esteira.responder({ numero: card.numero, id: p.dados.id, respostas: { [PERGUNTA_DESFAZER]: DESFAZER } });
+  await rodada(m);
+  assert.deepEqual(etapasDe(m).slice(0, 3), ["dev", "qa", "dev"]);
+  assert.match(m.chamadas[2].texto, /Sobre "O conferente quer desfazer[^"]*": Desfazer[\s\S]*O QA reprovou estes critérios[^\n]*:\n- C2 \[fail\] Request must not change repo files/);
+  assert.doesNotMatch(m.chamadas[2].texto, /Não desfaça nada/);
 });
 
 // Revisão final, FI1: a checagem vermelha no meio da fase de QA e Review não apaga o que o QA devolveu.

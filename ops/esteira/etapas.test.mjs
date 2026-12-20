@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, areaDoLote, areaDoTicket, loteAtual, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, mesmaArea, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte } from "./etapas.mjs";
+import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, areaDoLote, areaDoTicket, loteAtual, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, mesmaArea, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte, falasDoDono, pedeDesfazer } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -734,4 +734,72 @@ test("Dev com lote: tickets X a Y, um subagente por ticket, sem tela nem commit 
   assert.equal(pedidoDeContinuacao({ card: { subcard: 2 }, motivo: "ticket", ticket: "C", tickets: ["C"], ate: 3 }), pedidoDeContinuacao({ card: { subcard: 2 }, motivo: "ticket", ticket: "C" }));
   assert.match(linhaDoEstado({ etapa: "dev", ticket: 2, ate: 3, tickets: 5 }), /tickets 2 a 3 de 5 do spec \(1 já passou na checagem\)/);
   assert.match(linhaDoEstado({ etapa: "dev", ticket: 2, ate: 2, tickets: 5 }), /: ticket 2 de 5 do spec/);
+});
+
+// Card 10 (19 dez): o Grill fechou "só o plano, fora do repo"; depois o dono pediu a limpeza duas vezes, o QA barrou pelo
+// critério velho e o Dev desfez. As falas do dono depois do plano vencem o spec antigo.
+const ev = (tipo, dados, quando = "2026-12-20T01:28:00Z") => ({ tipo, dados, quando });
+test("falasDoDono: só depois do último concluida do Grill, Produto ou Design; mensagem, resposta do dono e volta do dono, com a data, sem repetir", () => {
+  const lidos = [
+    ev("resposta", { id: "repo-1", respostas: { "Em qual repo é este pedido?": "acme/app" } }),
+    ev("resposta", { id: "g1", respostas: { "O que entra?": "Só o plano agora (recomendado)" } }),
+    ev("concluida", { etapa: "grill" }),
+    ev("mensagem", { id: "m1", texto: "nao tem nada nessa PR" }),
+    ev("volta", { origem: "dono", de: "pr-pronta", ids: ["m1"], itens: ["nao tem nada nessa PR"] }),
+    ev("resposta", { id: "d1", respostas: { "O que eu faço nesta PR?": "Tudo do plano" } }),
+    ev("resposta", { id: "d2", respostas: { "Sigo?": "Sim (recomendado)" }, automatica: true }),
+    ev("volta", { origem: "dono", itens: ["tu n fez a limpeza ainda? nao faz sentido eu te pedi pra fazer"] }),
+    ev("volta", { origem: "qa", itens: [{ numero: 8, titulo: "Request must not change repo files" }] }),
+  ];
+  assert.deepEqual(falasDoDono(lidos), [
+    "[2026-12-20 01:28 UTC] nao tem nada nessa PR",
+    "[2026-12-20 01:28 UTC] Sobre \"O que eu faço nesta PR?\": Tudo do plano",
+    "[2026-12-20 01:28 UTC] tu n fez a limpeza ainda? nao faz sentido eu te pedi pra fazer",
+  ]);
+  assert.deepEqual(falasDoDono(lidos.slice(0, 3)), [], "sem fala depois do plano");
+  assert.deepEqual(falasDoDono([ev("mensagem", { id: "x", texto: "oi" })]), [], "sem plano fechado, o spec ainda é o combinado");
+  // O Produto reaberto (Mudar o plano) reescreve o spec: as falas de antes dele já entraram.
+  assert.deepEqual(falasDoDono([...lidos, ev("concluida", { etapa: "produto" }), ev("mensagem", { id: "m9", texto: "e o botão?" })]), ["[2026-12-20 01:28 UTC] e o botão?"]);
+});
+
+test("pedeDesfazer: a volta do QA que manda reverter ou reprova porque o repo mudou; feature de desfazer não conta", () => {
+  assert.equal(pedeDesfazer([{ titulo: "Request must not change repo files", evidencia: "138 files changed" }]), true);
+  assert.equal(pedeDesfazer([{ titulo: "Este pedido não altera nenhum arquivo do repo.", evidencia: "" }]), true);
+  assert.equal(pedeDesfazer([{ titulo: "Cleanup", evidencia: "please revert the cleanup commit" }]), true);
+  assert.equal(pedeDesfazer(["Desfaça a limpeza"]), true);
+  assert.equal(pedeDesfazer([{ titulo: "Exporta em CSV", evidencia: "o botão não aparece" }]), false);
+  assert.equal(pedeDesfazer([{ titulo: "Undo button works", evidencia: "clicking undo does nothing" }]), false);
+  assert.equal(pedeDesfazer([{ titulo: "Botão desfazer", evidencia: "não mudou nada no código" }]), false);
+  assert.equal(pedeDesfazer([]), false);
+});
+
+test("o Dev atualiza o spec quando o dono muda o escopo: a instrução vai no Dev normal, no rápido e no que responde ao dono", () => {
+  const regra = /atualize [\\/]p[\\/]spec\.md antes de implementar: reescreva ou retire os critérios que a fala nova contradiz e acrescente os novos\. Registre a mudança em [\\/]p[\\/]decisoes\.md, com a fala dele entre aspas e a data\./;
+  const normal = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p" });
+  assert.match(normal, regra);
+  assert.match(pedidoDaEtapa({ card: { pedido: "x", nivel: "rapida" }, etapa: "dev", pasta: "/p" }), regra);
+  assert.match(pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", retorno: { origem: "dono", itens: ["faz a limpeza"] } }), regra);
+  assert.match(normal, /se o QA ou o Review pedirem para desfazer o que ele pediu, não desfaça/);
+  assert.doesNotMatch(pedidoDaEtapa({ card: { pedido: "x" }, etapa: "qa", pasta: "/p" }), /antes de implementar/);
+});
+
+test("QA e Review recebem as falas do dono depois do plano: o critério contradito sai como superado, nunca como pedido de desfazer", () => {
+  const falas = ["[2026-12-20 02:06 UTC] tu n fez a limpeza ainda? nao faz sentido eu te pedi pra fazer"];
+  const qa = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "qa", pasta: "/p", falasDoDono: falas });
+  assert.match(qa, /O dono falou isto depois que o plano fechou, da fala mais antiga para a mais nova:\n- \[2026-12-20 02:06 UTC\] tu n fez a limpeza/);
+  assert.match(qa, /Uma decisão posterior do dono vale mais que um critério antigo do spec\./);
+  assert.match(qa, /marque `\[pass\]` com a evidence `superseded by the owner: "<fala dele>"`\. Nunca reprove pedindo para desfazer ou reverter o que ele pediu\./);
+  const review = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "review", pasta: "/p", falasDoDono: falas });
+  assert.match(review, /tu n fez a limpeza/);
+  assert.match(review, /não é achado bloqueante, mesmo contra um critério antigo/);
+  const dev = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "dev", pasta: "/p", falasDoDono: falas, retorno: { origem: "qa", itens: [{ numero: 8, titulo: "t", evidencia: "e" }] } });
+  assert.match(dev, /tu n fez a limpeza[\s\S]*O QA reprovou estes critérios/, "a volta do QA segue no fim do pedido");
+  // Sem fala do dono, o pedido é o de antes.
+  for (const etapa of ["qa", "review", "dev"]) {
+    assert.equal(pedidoDaEtapa({ card: { pedido: "x" }, etapa, pasta: "/p", falasDoDono: [] }), pedidoDaEtapa({ card: { pedido: "x" }, etapa, pasta: "/p" }));
+    assert.doesNotMatch(pedidoDaEtapa({ card: { pedido: "x" }, etapa, pasta: "/p" }), /O dono falou isto depois/);
+  }
+  // A fala que já vai em "Mensagens do dono" não se repete.
+  const comMsg = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "qa", pasta: "/p", mensagens: ["faz a limpeza"], falasDoDono: ["[2026-12-20 02:06 UTC] faz a limpeza"] });
+  assert.doesNotMatch(comMsg, /O dono falou isto depois/);
 });

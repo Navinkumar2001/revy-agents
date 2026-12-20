@@ -48,6 +48,10 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - Mensagem para card `cancelado`, ou concluído e já limpo, é recusada (409). Com a pergunta do repo aberta, a mensagem é a resposta dela; o repo
   vale por `dono/nome`, link ou só o nome (achado em `reposUsados` e `ciclo.reposRecentes`).
 - Resposta do dono grava a pergunta e a resposta como falas da conversa (`responder`): a tela mostra a pergunta só enquanto ela está aberta.
+- O dono muda o escopo depois do plano: a fala posterior vence o critério antigo do spec. O Dev é mandado atualizar o `spec.md` e o
+  `decisoes.md` antes de implementar; o Dev, o QA e o Review recebem as falas do dono desde o último `concluida` do Grill, Produto ou
+  Design (`falasDoDono`). Se o QA ainda pede para desfazer (`pedeDesfazer`) e há fala dele, o card trava com a pergunta `desfazer-<uuid>`
+  ("Manter o que fiz" / "Desfazer", `decidirDesfazer`) em vez de voltar ao Dev em silêncio; Retomar sem responder leva a volta do QA.
 - Anexo do dono é copiado para `anexos/` na pasta do card e listado no pedido de toda etapa (`anexosDoCard`).
 - Etapas e freios são config, não código: mudar o padrão em `config.mjs` e em `config.test.mjs` juntos.
 - O nível muda o caminho (`seguinte`) e o pedido (`pedidoDaEtapa`), nunca a checagem do servidor nem o toque do dono na main.

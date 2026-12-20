@@ -27,7 +27,7 @@ import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, areaDoLote, blocoDeMensagens, desdeDaChecagem, lerCriterios, linhaDoEstado, loteAtual, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa,
-  pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, tituloDaPr, ultimoRetorno, voltaDoReview,
+  falasDoDono, pedeDesfazer, pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, tituloDaPr, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
 import { ESTADOS_COM_TROCA, NIVEIS, abaixo, assuntoDe, nivelDo, podeTrocarNivel, sensiveis } from "./nivel.mjs";
@@ -48,6 +48,13 @@ export const PERGUNTA_DO_REPO = "Em qual repo é este pedido?";
 export const PARADO_PELO_DONO = "Você parou o card.";
 const NADA_RODANDO = "Não há etapa rodando neste card.";
 const PREFIXO_DO_REPO = "repo-";
+// O QA quer desfazer o que o dono pediu depois do plano: a esteira pergunta a ele (evento pergunta com id desfazer-<uuid>)
+// em vez de devolver ao Dev em silêncio. O card espera travado; Retomar sem responder vale como Desfazer.
+const PREFIXO_DESFAZER = "desfazer-";
+export const MANTER = "Manter o que fiz";
+export const DESFAZER = "Desfazer";
+export const PERGUNTA_DESFAZER = "O conferente quer desfazer o que você pediu, porque o plano antigo dizia outra coisa. O que eu faço?";
+const MOTIVO_DESFAZER = "O conferente quer desfazer o que você pediu. Escolha na pergunta: manter ou desfazer.";
 const REPO_INVALIDO = "Escreva o repo como dono/nome.";
 const REPO_NAO_ACHEI = "Não achei esse repo. Escreva o nome dele, dono/nome ou o link do GitHub.";
 const REPO_REPETIDO = (slugs) => `Há mais de um repo com esse nome: ${slugs.join(", ")}. Escreva dono/nome.`;
@@ -876,6 +883,7 @@ export function criarEsteira({
         padrao: ciclo.estadoDe?.(gravado.conversa)?.padrao, designAnterior, anterior,
         instrucoes: instrucoesDoProjeto(raiz, gravado.projeto), anexos: anexosDoCard(raiz, numero), situacao: bloco,
         ...(etapa === "dev" && { cardInteiro: faseDeConferencia(lidos), conflitos, testes, ate: lote.fim }), estado,
+        falasDoDono: falasDoDono(lidos),
       });
       // Volta do Dev que retoma a sessão logo depois da checagem vermelha ou do ticket anterior da mesma área: só o que é novo.
       const continua = etapa === "dev" && retomar && card.sessao && !texto && !conflitos.length ? continuacaoDe(lidos, retorno) : null;
@@ -1258,6 +1266,8 @@ export function criarEsteira({
         await anotar(numero, "qa", { criterios });
         return seguir(card, etapa, despacho, entrada);
       }
+      // A volta pede para desfazer e o dono falou depois do plano: decide ele, não o critério antigo.
+      if (pedeDesfazer(falhos) && falasDoDono(await eventos(banco, numero)).length) return perguntarSeDesfaz(card, falhos, despacho);
       const ids = falhos.map((c) => `C${c.numero}`);
       return devolver(card, "qa", falhos, `QA: ${ids.length > 1 ? `critérios ${emLista(ids)} falharam` : `critério ${ids[0]} falhou`}`, { despacho });
     }
@@ -1270,6 +1280,47 @@ export function criarEsteira({
     }
     const ids = bloqueantes.map((a) => a.id);
     return devolver(card, "review", bloqueantes, `Review: ${ids.length > 1 ? `achados ${emLista(ids)} bloqueantes` : `achado ${ids[0]} bloqueante`}`, { despacho });
+  }
+
+  // A rede do QA que quer desfazer: o card trava na etapa dev com a volta do QA gravada (o Retomar a leva ao Dev, como
+  // sempre) e uma pergunta ao dono. Não conta nos freios: quem decide é ele (decidirDesfazer).
+  async function perguntarSeDesfaz(card, falhos, despacho) {
+    const numero = card.numero;
+    const c = await travar(numero, MOTIVO_DESFAZER, despacho, { etapa: "dev", retomar: false });
+    if (!c) return null;
+    await anotar(numero, "volta", { origem: "qa", itens: falhos });
+    await anotar(numero, "pergunta", { id: `${PREFIXO_DESFAZER}${randomUUID()}`, painel: true, perguntas: [{
+      header: "Desfazer?", question: PERGUNTA_DESFAZER, multiSelect: false, options: [
+        { label: MANTER, description: "Fica o que você pediu; atualizo o plano para contar com isso." },
+        { label: DESFAZER, description: "Volto ao plano antigo e desfaço o trabalho." },
+      ],
+    }] });
+    return c;
+  }
+
+  // A resposta à pergunta do perguntarSeDesfaz. Só vale com o card ainda travado por ela (o Retomar já decidiu). Manter: a
+  // decisão do dono vai ao Dev, que atualiza o spec e não desfaz nada; a checagem e o QA rodam de novo (sem mudança no repo
+  // não conta nos freios). Desfazer: o Retomar leva a volta do QA, como antes.
+  async function decidirDesfazer({ numero, id, respostas }) {
+    const card = await lerCard(banco, numero);
+    if (!card) throw erro(404, "Card não encontrado.");
+    const lidos = await eventos(banco, numero);
+    const i = lidos.findLastIndex((e) => e.tipo === "pergunta" && e.dados?.id === id);
+    if (i < 0) throw erro(400, "Essa pergunta não existe neste card.");
+    if (card.estado !== "travou" || lidos.slice(i + 1).some((e) => e.tipo === "etapa" || e.tipo === "retomado")) throw erro(409, "Essa pergunta já não vale: o card já seguiu.");
+    if (!(await evento(banco, numero, "resposta", { id, respostas }))) throw erro(409, JA_RESPONDIDA);
+    const escolha = semRecomendada(String(Object.values(respostas).find((v) => typeof v === "string" && v.trim()) ?? "")).trim();
+    if (/^manter\b/i.test(escolha)) {
+      const volta = lidos.findLast((e) => e.tipo === "volta" && e.dados?.origem === "qa")?.dados?.itens ?? [];
+      const criterios = volta.map((c) => `C${c.numero}${c.titulo ? ` (${c.titulo})` : ""}`).join(", ");
+      await anotar(numero, "volta", { origem: "decisao", contarProgresso: false, itens: [
+        `[Painel: o QA reprovou ${criterios || "um critério"} pedindo para desfazer o trabalho, e o dono escolheu "${MANTER}".] ` +
+          "Não desfaça nada. Atualize o spec.md: o critério que a fala dele contradiz sai como superado pelo dono, com a fala citada, e registre a decisão no decisoes.md com a data.",
+      ] });
+    }
+    try { await retomar({ numero }); }
+    catch (e) { await desfazerResposta(banco, numero, id).catch(() => {}); throw e; }
+    return { entregue: true, reaberta: true };
   }
 
   // Volta devolvida pelo QA, pelo Review, pelo CI ou por comentário na PR: conta nos freios e o card volta ao Dev com os
@@ -1837,6 +1888,7 @@ export function criarEsteira({
     if (typeof id !== "string" || !id || id.length > 200) throw erro(400, "Pergunta inválida.");
     if (!objeto(respostas)) throw erro(400, "Respostas inválidas.");
     if (id.startsWith(PREFIXO_DO_REPO)) return escolherRepo({ numero, id, respostas });
+    if (id.startsWith(PREFIXO_DESFAZER)) return decidirDesfazer({ numero, id, respostas });
     let gravou;
     try { gravou = await evento(banco, numero, "resposta", { id, respostas, ...(automatica && { automatica }) }); }
     catch (e) { if (e?.code === "23503") throw erro(404, "Card não encontrado."); throw e; }
