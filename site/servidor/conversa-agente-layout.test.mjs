@@ -1724,6 +1724,18 @@ test('design: HTML do modelo no plano não vira HTML', sem, async (t) => {
   assert.match(await r.p.locator('.es-spec').innerText(), /<img src=x/);
 });
 
+test('plano do card: lista numerada com linha em branco entre os itens segue 1, 2, 3', sem, async (t) => {
+  const spec = '# Plano\n\n## Critérios de aceite\n\n1. O arquivo existe.\n   Como verificar: abrir o repo.\n\n2. O bot lê o arquivo.\n\n3. O teste passa.\n';
+  const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ arquivos: { decisoes: '', spec, design: false } }, PARA_APROVAR) }) });
+  await r.p.locator('.es-spec li').first().waitFor();
+  const numeros = await r.p.locator('.es-spec').evaluate((x) => [...x.querySelectorAll('ol > li')].map((li) => {
+    const ol = li.parentElement, antes = [...ol.children].indexOf(li);
+    return li.value || (ol.start || 1) + antes;
+  }));
+  assert.deepEqual(numeros, [1, 2, 3]);
+  assert.equal(await r.p.locator('.es-spec').innerText().then((x) => x.includes('O arquivo existe.')), true);
+});
+
 // Claude Code: o hook segura o turno até o "sim". O pedido chega pelos passos e o cartão com os botões entra ao vivo,
 // sem esperar o fim da resposta; no OpenClaw (sem caminho) o turno acaba no pedido e o cartão vem com a resposta.
 test('aprovação do Claude Code: o cartão aparece ao vivo no turno e Aceitar decide sem mandar mensagem nova', sem, async (t) => {

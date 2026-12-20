@@ -135,12 +135,13 @@ export async function daPessoa(banco, id, pessoa) {
 
 // Renomear: o título que o dono escreveu, de uma conversa dele. Fica marcado como próprio: o salvar do painel (que manda o
 // começo da primeira pergunta) não o troca mais. 404 se a conversa não é dela.
-export async function renomear(banco, pessoa, id, titulo) {
+// `de`: só renomeia se o título ainda é esse (a esteira troca o nome do card sem passar por cima do que o dono escreveu).
+export async function renomear(banco, pessoa, id, titulo, { de = null } = {}) {
   if (typeof id !== "string" || !UUID.test(id)) throw falha(400, "Conversa inválida.");
   if (typeof titulo !== "string") throw falha(400, "Título inválido.");
   const limpo = titulo.replace(/\s+/g, " ").trim();
   if (!limpo || limpo.length > MAX_TITULO || /[\u0000-\u001f\u007f]/.test(limpo)) throw falha(400, `Escreva um título de 1 a ${MAX_TITULO} caracteres.`);
-  const { rows } = await banco.consultar("update conversas set titulo = $3, titulo_proprio = true where id = $1 and pessoa = $2 returning titulo", [id.toLowerCase(), pessoa, limpo]);
+  const { rows } = await banco.consultar("update conversas set titulo = $3, titulo_proprio = true where id = $1 and pessoa = $2 and ($4::text is null or titulo = $4) returning titulo", [id.toLowerCase(), pessoa, limpo, typeof de === "string" ? de : null]);
   if (!rows.length) throw falha(404, "Conversa não encontrada.");
   return { id: id.toLowerCase(), titulo: rows[0].titulo };
 }
@@ -185,7 +186,7 @@ export function criarConversas(abrirBanco) {
     registrar: async (pessoa, entrada, opcoes) => registrar(await abrirBanco(), pessoa, entrada, opcoes),
     ultimasPorAgente: async (pessoa) => ultimasPorAgente(await abrirBanco(), pessoa),
     ocultar: async (pessoa, ids) => ocultar(await abrirBanco(), pessoa, ids),
-    renomear: async (pessoa, id, titulo) => renomear(await abrirBanco(), pessoa, id, titulo),
+    renomear: async (pessoa, id, titulo, opcoes) => renomear(await abrirBanco(), pessoa, id, titulo, opcoes),
     daPessoa: async (id, pessoa) => daPessoa(await abrirBanco(), id, pessoa),
     donaDe: async (id) => donaDe(await abrirBanco(), id),
     janelaDoZap: async (pessoa, id) => janelaDoZap(await abrirBanco(), pessoa, id),
