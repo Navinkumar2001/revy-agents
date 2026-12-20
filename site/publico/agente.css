@@ -12,10 +12,17 @@
   .config{display:block;column-count:2;column-gap:var(--gap-cartoes)}
   .config>#form{display:contents}
   .config>.bloco,.config>#form>.af-bloco,.config>#sumidas{break-inside:avoid;margin:0 0 var(--gap-cartoes)}
-  .config>h1,.config>.voltar,.config>#form>.af-bloco:first-child,#esteira,#prospeccao,.config>.apagar-bloco{column-span:all}
+  .config>h1,.config>.voltar,.config>#form>.af-bloco:first-child,.config>.apagar-bloco{column-span:all}
   .config>h1{margin:0 0 14px}
+  /* A grade de todo agente: à esquerda Personagem e Quem ele é; à direita, a partir do topo, Contas e o que vem depois.
+     Como ele trabalha (Desenvolvedor) entra na coluna da direita como um cartão a mais: atravessar as colunas no meio
+     deixava o Personagem sozinho à esquerda com um buraco embaixo. O bloco da Prospecção precisa da largura toda e vem
+     antes da grade (agente.js). */
+  .config>#form>.af-bloco:last-child{break-before:column}
+  .config>#esteira{break-inside:avoid;margin:0 0 var(--gap-cartoes)}
+  .config>#prospeccao{column-span:all;margin:0 0 var(--gap-cartoes)}
   /* A margem de baixo do último cartão de uma coluna se perde na quebra: quem atravessa as colunas leva o espaço dos dois lados. */
-  #esteira,#prospeccao,.config>.apagar-bloco{margin:var(--gap-cartoes) 0}
+  .config>.apagar-bloco{margin:var(--gap-cartoes) 0}
   .config>.voltar{display:block;margin-bottom:6px}
   /* Esqueleto: cada cartão inteiro numa coluna; o lugar do "Voltar" e do título atravessa as duas. */
   .config>.osso-bloco{break-inside:avoid;margin:0 0 var(--gap-cartoes)}

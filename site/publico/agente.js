@@ -118,8 +118,9 @@ ${ehRevy ? '' : `<div class="bloco vidro apagar-bloco"><button type="button" cla
   }
   // E o de Prospecção, as cinco seções dele (o bloco só vem com o módulo ligado).
   if (inicial.prospeccao) {
+    // A Prospecção é o que este agente faz: o bloco dela vem antes da grade de Personagem, Quem ele é e Contas (agente.css).
     const caixa = document.createElement('div'); caixa.id = 'prospeccao';
-    document.getElementById('barra-salvar').before(caixa);
+    retrato.closest('.bloco').before(caixa);
     es = montarProspeccao({ raiz: caixa, agente: id, bloco: inicial.prospeccao, opcoes, csrf, aoMudar: () => { salvar.disabled = false; } });
   }
 

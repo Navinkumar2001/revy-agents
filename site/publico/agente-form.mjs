@@ -95,8 +95,10 @@ export function previaHtml(estado, opcoes) {
 
 const personagensHtml = (opcoes, sel) => `<div class="personagens" role="radiogroup" aria-label="Personagem">${opcoes.personagens.map((id) =>
   `<button type="button" class="personagem" role="radio" data-p="${escapar(id)}" aria-checked="${id === sel}" aria-label="${escapar(NOMES[id] ?? id)}" title="${escapar(NOMES[id] ?? id)}"><img src="/personagens/${escapar(id)}.png" alt=""></button>`).join('')}</div>`;
-const contasHtml = (opcoes, sel) => opcoes.contas.map((c) => `<li><div class="linha fixa">${pastilhaDaConta(c)}<span class="txt"><strong>${escapar(nomeDaConta(c))}</strong></span>`
-  + `<button type="button" class="troca" role="switch" data-c="${escapar(c.id)}" aria-checked="${sel.includes(c.id)}" aria-label="${escapar(nomeDaConta(c))}"></button></div></li>`).join('');
+// Sem conta conectada, a lista diz isso e leva a Conexões, onde se conecta.
+const SEM_CONTAS = '<li><p class="vazio">Nenhuma conta conectada ainda. <a href="/conexoes">Conectar em Conexões</a></p></li>';
+const contasHtml = (opcoes, sel) => (!opcoes.contas.length ? SEM_CONTAS : opcoes.contas.map((c) => `<li><div class="linha fixa">${pastilhaDaConta(c)}<span class="txt"><strong>${escapar(nomeDaConta(c))}</strong></span>`
+  + `<button type="button" class="troca" role="switch" data-c="${escapar(c.id)}" aria-checked="${sel.includes(c.id)}" aria-label="${escapar(nomeDaConta(c))}"></button></div></li>`).join(''));
 // Papel (etiqueta na lista) e Grupo (a Revy não tem). Os grupos que já existem vêm como sugestão, mas o texto é livre.
 export const papelEGrupoHtml = (opcoes, revy) => `<div class="campo-par">
 <div class="campo-m"><label for="af-papel">Papel <span class="opc">(opcional)</span></label><input id="af-papel" data-af="papel" maxlength="20" autocomplete="off" placeholder="Ex.: Secretária" aria-describedby="af-papel-dica"><small id="af-papel-dica">Etiqueta curta ao lado do nome na lista.</small></div>
