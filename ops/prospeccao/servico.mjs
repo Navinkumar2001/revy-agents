@@ -170,7 +170,9 @@ export function criarServico({
   async function atender(req, res) {
     const responder = (status, dado) => { res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(dado)); };
     const rota = req.url;
+    // Quem chama quer o serviço: o relógio do ócio recomeça, e não sai no meio do pedido.
     emCurso++;
+    paradoDesde = null;
     try {
       if (!autorizado(req)) return responder(401, { erro: "Sem acesso." });
       if (req.method !== "POST" || !Object.hasOwn(rotas, rota)) return responder(404, { erro: "Não existe." });
