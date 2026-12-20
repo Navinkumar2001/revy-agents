@@ -912,6 +912,10 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 #bloco-esforco{margin-top:calc(6*var(--u));padding-top:calc(6*var(--u));border-top:1px solid var(--line)}
 #bloco-esforco[hidden]{display:none}
 .cv-menu-modelo-item[aria-disabled=true]{cursor:default}
+/* Modelo que não roda (sem chave, sem login): apagado, com o aviso do que falta em cor de estado, legível. */
+.cv-menu-modelo-item.sem-uso .cv-menu-ic,.cv-menu-modelo-item.sem-uso .cv-menu-texto b{opacity:.45}
+.cv-menu-texto .cv-menu-aviso{color:var(--warn);line-height:1.35;margin-top:1px}
+.cv-seletor.sem-modelo .cv-seletor-nome{color:var(--muted);font-weight:500}
 /* Modelo travado no card do Desenvolvedor: só texto, sem cara de botão. */
 .cv-menu-modelo-fixo{display:flex;align-items:center;gap:calc(10*var(--u));min-height:calc(40*var(--u));padding:calc(8*var(--u)) calc(10*var(--u));color:var(--ink);font-size:calc(14*var(--u));cursor:default}
 .cv-menu-texto{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}

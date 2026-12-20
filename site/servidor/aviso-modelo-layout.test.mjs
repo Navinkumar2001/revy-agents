@@ -13,7 +13,7 @@ import { criarServidor } from './server.mjs';
 import { criarAgente } from './agente.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
-import { CONECTE_PELO_APP } from '../../ops/agente/modelo.mjs';
+import { AVISO_SEM_CHAVE_DEEPSEEK, CONECTE_PELO_APP } from '../../ops/agente/modelo.mjs';
 
 const CHROME = encontrarChrome();
 const FOTOS = process.env.AVISO_FOTOS;
@@ -76,11 +76,20 @@ const foto = async (p, nome) => {
 };
 
 for (const tema of ['light', 'dark']) {
-  test(`Claude logado sem chave (${tema}): a Revy e o Desenvolvedor abrem sem "Conecte um modelo" e o seletor só traz o Claude`, sem, async (t) => {
+  test(`Claude logado sem chave (${tema}): a Revy e o Desenvolvedor abrem sem "Conecte um modelo"; só o Claude dá para escolher, os outros aparecem apagados com o aviso`, sem, async (t) => {
     const revy = await abrir(t, '/conversa', { tema });
     assert.equal(await revy.p.locator('#agente-motivo').isVisible(), false);
     assert.equal(await revy.p.locator('#escolher-modelo').inputValue(), 'claude-code');
-    assert.deepEqual(await revy.p.locator('#escolher-modelo option').evaluateAll((os) => os.map((o) => o.value)), ['claude-code']);
+    // Decisão do dono (20 dez): o que não roda fica no menu, apagado, com o aviso do que falta, e não pode ser escolhido.
+    assert.deepEqual(await revy.p.locator('#escolher-modelo option').evaluateAll((os) => os.map((o) => [o.value, o.disabled])), [['opencode-go/deepseek-v4.1-flash', true], ['opencode-go/muse-ember-1.1-free', true], ['claude-code', false]]);
+    await revy.p.locator('#seletor').click();
+    const deepseek = revy.p.locator('#lista-modelos [data-modelo="opencode-go/deepseek-v4.1-flash"]');
+    assert.equal(await deepseek.getAttribute('aria-disabled'), 'true');
+    assert.equal(await deepseek.locator('.cv-menu-aviso').innerText(), AVISO_SEM_CHAVE_DEEPSEEK);
+    await deepseek.click({ force: true });
+    assert.equal(await revy.p.locator('#escolher-modelo').inputValue(), 'claude-code', 'clicar no apagado não troca');
+    await foto(revy.p, `revy-menu-sem-chave-${tema}-1440.png`);
+    await revy.p.keyboard.press('Escape');
     await foto(revy.p, `revy-claude-logado-${tema}-1440.png`);
     const dev = await abrir(t, '/conversa?agente=desenvolvedor', { tema });
     assert.equal(await dev.p.locator('#agente-motivo').isVisible(), false);

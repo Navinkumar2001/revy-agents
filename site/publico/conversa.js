@@ -103,6 +103,8 @@ let telaAtual = null, exemplosGerais = null;
 const navegador = 'meu';
 // Modelo e esforço da conversa (/api/agente traz a lista com chave e o padrão: DeepSeek no esforço máximo).
 let modelos = [], padraoModelo = { modelo: null, esforco: null }, modeloAtual = null, esforcoAtual = null, seletorDoServidor = false;
+// O menu mostra também o que não roda, apagado e com o aviso do que falta (decisão do dono, 20 dez 2026); `modelos` são os que rodam.
+let modelosNoMenu = [];
 // Conversa presa a um agente (só o dono): `agenteId` vai em todo envio e no salvar; `agenteFixo` é o registro dele (null com o
 // agente apagado, que abre em leitura). Sem agente vale a Revy: nada disso entra no pedido.
 let agenteId = null, agenteFixo = null, agenteApagado = false;
@@ -465,8 +467,13 @@ const esteiraNaUltimaVisita = () => {
 };
 function pintarModelo() {
   const sm = $('escolher-modelo'), se = $('escolher-esforco'), est = comEsteira() ? seletorDaEsteira() : undefined;
-  const lista = est ? est.lista : modelos, valor = est ? est.valor : modeloAtual;
-  sm.replaceChildren(...lista.map(m => new Option(m.nome, m.ref, false, m.ref === valor)));
+  const lista = est ? est.lista : modelosNoMenu, valor = est ? est.valor : modeloAtual;
+  // O que não roda fica no menu, apagado, com o aviso; não dá para escolher. O da conversa continua marcado mesmo assim.
+  sm.replaceChildren(...lista.map(m => {
+    const o = new Option(m.nome, m.ref, false, m.ref === valor), aviso = est?.fixo ? null : avisoDoModelo(m);
+    if (aviso) { o.dataset.aviso = aviso; o.disabled = m.ref !== valor; }
+    return o;
+  }));
   const esforcos = est ? est.esforcos : modelos.find(x => x.ref === modeloAtual)?.esforcos ?? [];
   se.replaceChildren(...esforcos.map(e => new Option(ESFORCOS[e] ?? e, e, false, e === esforcoAtual)));
   sm.parentElement.hidden = est === null || !lista.length;
@@ -581,8 +588,17 @@ $('escolher-navegador').addEventListener('focus', async () => {
 });
 async function atualizarEstadoClaudeCode() {
   try { estadoClaudeCode = await pedir('/api/claude-code/estado'); } catch { estadoClaudeCode = null; }
-  pintarEstadoClaudeCode();
+  pintarModelo(); // o login pode ter mudado: o Claude acende ou apaga no menu (pintarModelo repinta o estado também)
   atualizarEscrita();
+}
+// Por que o modelo não roda agora, ou null. Sem chave: o aviso do servidor. O Claude da assinatura sem nenhuma conta logada: o
+// mesmo texto da bolinha do login. Sem o estado do login (colaborador, painel sem o Claude), ele não é apagado.
+function avisoDoModelo(m) {
+  if (m?.disponivel === false) return m.aviso || 'Não está disponível agora.';
+  if (!usaConta(m?.ref) || !estadoClaudeCode) return null;
+  if (contasLigadas()) return estadoClaudeCode.contas.some(c => c.estado === 'logado') ? null : 'Nenhuma conta do Claude está logada. Entre de novo em Meu perfil, Contas do Claude.';
+  const b = bolinha(estadoClaudeCode);
+  return b.chave === 'logado' ? null : b.dica;
 }
 // Modelo guardado na conversa, se ainda for oferecido; senão o padrão.
 // Conversa gravada no antigo "Claude Code (DeepSeek)": num agente sem esteira ele reabre como DeepSeek, que agora roda no gateway.
@@ -591,7 +607,9 @@ function usarModelo(modelo, esforco) {
   // Agente com esteira: o do card, o do Novo pedido ou o Claude Code (escolherNaEsteira). Os outros agentes seguem a regra da
   // Revy: o da conversa, ou o padrão.
   if (comEsteira()) { escolherNaEsteira(); pintarModelo(); return; }
-  const m = modelos.find(x => x.ref === modeloGravado(modelo)) ?? modelos.find(x => x.ref === padraoModelo.modelo) ?? modelos[0];
+  // A conversa volta no modelo dela se ele ainda roda; senão (e numa conversa nova) o padrão ou o primeiro que dá para escolher.
+  const livres = modelos.filter(x => !avisoDoModelo(x));
+  const m = modelos.find(x => x.ref === modeloGravado(modelo)) ?? livres.find(x => x.ref === padraoModelo.modelo) ?? livres[0] ?? null;
   modeloAtual = m?.ref ?? null;
   esforcoAtual = m?.esforcos.includes(esforco) ? esforco : m?.ref === padraoModelo.modelo && m.esforcos.includes(padraoModelo.esforco) ? padraoModelo.esforco : m?.padrao ?? null;
   pintarModelo();
@@ -1934,9 +1952,10 @@ async function abrir() {
     exemplosGerais = dados.exemplos; pintarExemplos(dados.exemplos);
     estadoClaudeCode = dados.claudeCode ?? null; modelos = Array.isArray(dados.modelos) ? dados.modelos : []; padraoModelo = dados.padrao ?? padraoModelo;
     // Um seletor só para todo agente (servidor: seletorDoTipo): a lista, o que vem marcado e o aviso do topo do tipo deste
-    // agente. Só entra no seletor o que roda; quem decide o motor de cada nome é o servidor.
+    // agente. O que não roda vem com `aviso` e aparece apagado; quem decide o motor de cada nome é o servidor.
     const doTipo = dados.seletores?.[agenteFixo?.tipo ?? 'comum'] ?? dados.seletores?.comum;
     seletorDoServidor = Boolean(doTipo);
+    modelosNoMenu = doTipo ? doTipo.modelos : modelos;
     if (doTipo) { modelos = doTipo.modelos.filter(m => m.disponivel !== false); padraoModelo = doTipo.padrao ?? padraoModelo; }
     usarModelo(null, null); pintarAgente();
     // Agente de Prospecção: o Trabalho (o que ele fez hoje) no topo do chat, relido sozinho enquanto a aba está aberta.
@@ -2179,13 +2198,14 @@ async function pedirOpcoesDaEsteira() {
   pintarModeloDaEsteira();
 }
 // Com o seletor do servidor, a lista do Novo pedido é a mesma do seletor deste agente (seletorDoTipo); servidor antigo, a da esteira.
-const modelosDaEsteira = () => (!seletorDoServidor && Array.isArray(opcoesDaEsteira?.modelos) ? opcoesDaEsteira.modelos : modelos)
+const modelosDaEsteira = (noMenu = false) => (!seletorDoServidor && Array.isArray(opcoesDaEsteira?.modelos) ? opcoesDaEsteira.modelos : noMenu ? modelosNoMenu : modelos)
   .filter(m => ehClaudeCode(m?.ref) && Array.isArray(m.esforcos));
 function escolherNaEsteira() {
   const doCard = cardAtual?.card;
   if (doCard) { modeloAtual = ehClaudeCode(doCard.modelo) ? doCard.modelo : CLAUDE_CODE; esforcoAtual = doCard.esforco ?? null; return; }
   if (!modoNovoPedido()) { modeloAtual = CLAUDE_CODE; esforcoAtual = 'high'; return; }
-  const lista = modelosDaEsteira(), m = lista.find(x => x.ref === escolhaDoPedido.modelo) ?? lista.find(x => x.ref === CLAUDE_CODE) ?? lista[0];
+  const lista = modelosDaEsteira(), livres = lista.filter(x => !avisoDoModelo(x));
+  const m = livres.find(x => x.ref === escolhaDoPedido.modelo) ?? livres.find(x => x.ref === CLAUDE_CODE) ?? livres[0] ?? lista.find(x => x.ref === CLAUDE_CODE) ?? lista[0];
   modeloAtual = m?.ref ?? CLAUDE_CODE;
   esforcoAtual = m?.esforcos.includes(escolhaDoPedido.esforco) ? escolhaDoPedido.esforco : m?.padrao ?? 'high';
 }
@@ -2199,7 +2219,7 @@ function seletorDaEsteira() {
     return { lista: [{ ref, nome: doCard.modeloNome ?? modelos.find(m => m.ref === ref)?.nome ?? 'Claude' }], valor: ref, esforcos: livre ? doCard.esforcos : doCard.esforco ? [doCard.esforco] : [], fixo: true, esforcoLivre: livre };
   }
   if (!modoNovoPedido()) return null;
-  const lista = modelosDaEsteira();
+  const lista = modelosDaEsteira(true);
   return { lista, valor: modeloAtual, esforcos: lista.find(m => m.ref === modeloAtual)?.esforcos ?? [], fixo: false };
 }
 // Roda a cada controles() (a cada tecla): só repinta quando o card, o modo ou a escolha mudam.

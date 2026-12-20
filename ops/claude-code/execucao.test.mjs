@@ -429,9 +429,9 @@ test('limite da assinatura: o fluxo guarda o tipo e quando volta, e a frase sai 
   f.linha(JSON.stringify({ type: 'result', subtype: 'success', is_error: true, api_error: 'usage_limit_reached', result: "You've hit your weekly limit · resets Dec 4, 7pm (America/Sao_Paulo)" }));
   const r = f.resultado();
   assert.deepEqual(r.limite, { tipo: 'seven_day', voltaEm: 1796421600000 });
-  assert.equal(fraseDoLimite(r.limite), 'O Claude Code bateu o limite semanal da assinatura. Volta em 4 dez, 19h. Até lá, troque o modelo da conversa.');
-  assert.equal(fraseDoLimite({ tipo: 'five_hour', voltaEm: Date.UTC(2026, 11, 3, 18, 30) }), 'O Claude Code bateu o limite de 5 horas da assinatura. Volta em 3 dez, 15h30. Até lá, troque o modelo da conversa.');
-  assert.equal(fraseDoLimite({ tipo: null, voltaEm: null }), 'O Claude Code bateu o limite de uso da assinatura. Até lá, troque o modelo da conversa.');
+  assert.equal(fraseDoLimite(r.limite), 'O Claude bateu o limite semanal da assinatura. Volta em 4 dez, 19h. Até lá, troque o modelo da conversa.');
+  assert.equal(fraseDoLimite({ tipo: 'five_hour', voltaEm: Date.UTC(2026, 11, 3, 18, 30) }), 'O Claude bateu o limite de 5 horas da assinatura. Volta em 3 dez, 15h30. Até lá, troque o modelo da conversa.');
+  assert.equal(fraseDoLimite({ tipo: null, voltaEm: null }), 'O Claude bateu o limite de uso da assinatura. Até lá, troque o modelo da conversa.');
 });
 
 test('limite: aviso que não recusou não conta; api_error sozinho conta', () => {
@@ -466,7 +466,7 @@ test('rate_limit_event com unifiedWindows vira janelas; janela inválida fica fo
 test('fraseDoLimite com conta troca a assinatura pela conta e pede trocar de conta', () => {
   assert.equal(
     fraseDoLimite({ tipo: 'seven_day', voltaEm: Date.UTC(2026, 11, 4, 22), conta: 'trabalho' }),
-    'O Claude Code bateu o limite semanal da conta trabalho. Volta em 4 dez, 19h. Até lá, troque a conta ou o modelo da conversa.',
+    'O Claude bateu o limite semanal da conta trabalho. Volta em 4 dez, 19h. Até lá, troque a conta ou o modelo da conversa.',
   );
   assert.match(fraseDoLimite({ tipo: 'seven_day', conta: 'trabalho' }), /limite semanal da conta trabalho/);
 });

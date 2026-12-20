@@ -1,0 +1,40 @@
+/* O seletor de modelo (seletor-modelo.mjs) fora do chat: hoje, o modelo das rodadas no Configurar da Prospecção. As mesmas
+   classes e o mesmo menu do chat (conversa.css), num campo de formulário: o botão tem cara de campo e o menu abre para baixo. */
+.seletor-modelo{position:relative;min-width:0}
+.seletor-modelo[hidden]{display:none}
+.seletor-modelo .cv-seletor{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;box-sizing:border-box;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--poco);color:var(--muted);font:500 15px/1.5 Manrope,system-ui,sans-serif;white-space:nowrap;cursor:pointer;text-align:left}
+.seletor-modelo .cv-seletor:hover,.seletor-modelo .cv-seletor[aria-expanded=true]{border-color:var(--line-forte)}
+.seletor-modelo .cv-seletor:focus-visible,.seletor-modelo .cv-menu-item:focus-visible,.seletor-modelo .cv-menu-esforco:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.seletor-modelo .cv-seletor:disabled{cursor:default;opacity:.6}
+.seletor-modelo .cv-seletor-nome{color:var(--ink);font-weight:650;overflow:hidden;text-overflow:ellipsis}
+.seletor-modelo .cv-seletor-esforco{overflow:hidden;text-overflow:ellipsis}
+.seletor-modelo .cv-seletor-ponto[hidden]{display:none}
+.seletor-modelo .cv-seletor-seta{width:14px;height:14px;margin-left:auto;flex:none;fill:none;stroke:currentColor;stroke-width:2}
+.seletor-modelo .cv-seletor.sem-modelo .cv-seletor-nome{color:var(--muted);font-weight:500}
+.seletor-modelo .cv-seletor-ic,.seletor-modelo .cv-menu-ic{position:relative;display:inline-grid;place-items:center;flex:none}
+.seletor-modelo .cv-seletor-ic svg{width:16px;height:16px}
+.seletor-modelo .cv-menu-ic svg{width:18px;height:18px}
+.seletor-modelo svg.ic-claude,.seletor-modelo svg.ic-claude path{fill:none;stroke:#D97757;stroke-width:2.6;stroke-linecap:round}
+.seletor-modelo svg.ic-deepseek path{fill:#4D6BFE;stroke:none}
+.seletor-modelo svg.ic-ember path{fill:#0082FB;stroke:none}
+.seletor-modelo svg.ic-outro{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.seletor-modelo .cv-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:7;box-sizing:border-box;width:min(340px,calc(100vw - 24px));padding:8px;background:var(--raised);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.25);font-size:14px;text-align:left}
+.seletor-modelo .cv-menu[hidden]{display:none}
+.seletor-modelo .cv-menu-titulo{margin:4px 8px 6px;font-size:12px;font-weight:650;color:var(--muted)}
+.seletor-modelo .cv-menu-bloco-esforco{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
+.seletor-modelo .cv-menu-bloco-esforco[hidden]{display:none}
+.seletor-modelo .cv-menu-item{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:8px 10px;border:0;border-radius:9px;background:transparent;color:var(--ink);font:500 14px Manrope,system-ui,sans-serif;text-align:left;cursor:pointer}
+.seletor-modelo .cv-menu-item:hover:not([aria-disabled=true]){background:var(--hover)}
+.seletor-modelo .cv-menu-modelo-item[aria-disabled=true]{cursor:default}
+.seletor-modelo .cv-menu-modelo-item.sem-uso .cv-menu-ic,.seletor-modelo .cv-menu-modelo-item.sem-uso .cv-menu-texto b{opacity:.45}
+.seletor-modelo .cv-menu-texto{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.seletor-modelo .cv-menu-texto b{font-weight:650}
+.seletor-modelo .cv-menu-texto span{font-size:12px;color:var(--muted)}
+.seletor-modelo .cv-menu-texto .cv-menu-aviso{color:var(--warn);line-height:1.35;margin-top:1px}
+.seletor-modelo .cv-menu-certo{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.4}
+.seletor-modelo .cv-menu-esforcos{display:flex;flex-wrap:wrap;gap:4px;padding:0 4px 4px}
+.seletor-modelo .cv-menu-esforco{flex:1 0 auto;min-height:34px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--muted);font:600 12.5px Manrope,system-ui,sans-serif;cursor:pointer}
+.seletor-modelo .cv-menu-esforco[aria-checked=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.seletor-modelo .cv-menu-esforco[aria-disabled=true]:not([aria-checked=true]){opacity:.45;cursor:default}
+.seletor-modelo .cv-menu-nota{margin:6px 8px 2px;font-size:12px;color:var(--muted)}
+.seletor-modelo .cv-menu-nota[hidden]{display:none}

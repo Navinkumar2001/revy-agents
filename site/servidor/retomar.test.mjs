@@ -103,3 +103,26 @@ test("retomarNoTelegram: conversa de bot de agente sem a conta no gateway não s
   await assert.rejects(retomarNoCanal(raizComBot(), { ...doTelegram("dono--financas"), agente: "dono" }, "aceitar", { iniciar }), /não sai pelo bot da Revy/);
   assert.equal(chamadas.length, 0);
 });
+
+// Um número por agente: a retomada na conversa com o número do agente sai pela conta dele.
+function raizComNumero({ ligado = true } = {}) {
+  const raiz = mkdtempSync(join(tmpdir(), "retomar-zap-"));
+  mkdirSync(join(raiz, "config"), { recursive: true });
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
+  writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ ana: { dono: true, numero: "+5551900000001" } }));
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { "zq-teste": { nome: "Zq Teste", personagem: "ideias", faz: "", instrucoes: "", contas: [], ...(ligado ? { whatsapp: true } : {}) } } }));
+  return raiz;
+}
+test("retomarNoWhatsapp: conversa com o número de um agente sai com --reply-account dele; fora do gateway ou de outra entrada, não sai", async () => {
+  const k = "agent:ana--zq-teste:whatsapp:direct:+5551900000001", estado = mkdtempSync(join(tmpdir(), "retomar-"));
+  const { chamadas, iniciar } = falso();
+  await retomarNoWhatsapp(raizComNumero(), { ...pedido, agente: "ana--zq-teste", chave: k }, "aceitar", { estado, iniciar });
+  const args = chamadas[0].args;
+  assert.equal(args[args.indexOf("--reply-account") + 1], "agente-zq-teste");
+  await assert.rejects(retomarNoWhatsapp(raizComNumero({ ligado: false }), { ...pedido, agente: "ana--zq-teste", chave: k }, "aceitar", { estado, iniciar }), /não sai pelo número da Revy/);
+  await assert.rejects(retomarNoWhatsapp(raizComNumero(), { ...pedido, agente: "ana", chave: k }, "aceitar", { estado, iniciar }), /não sai pelo número da Revy/);
+  // a Revy segue sem conta
+  await retomarNoWhatsapp(raizComNumero(), pedido, "aceitar", { estado, iniciar });
+  assert.equal(chamadas.length, 2);
+  assert.ok(!chamadas[1].args.includes("--reply-account"));
+});

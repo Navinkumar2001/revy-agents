@@ -107,7 +107,9 @@ export async function cuidarDasSessoes({ raiz, agora = Date.now(), pessoas, esta
           // telegramPorPessoa. Nunca vai ao privado do dono pelo bot da Revy.
           const telegram = d.pessoa.includes("--") ? { canal: "telegram", pessoa: pessoaDaEntrada(d.pessoa), entrada: d.pessoa, chat: d.chat }
             : telegramPorPessoa ? { canal: "telegram", pessoa: pessoaDaEntrada(d.pessoa), chat: d.chat } : { para: "dono" };
-          await enviar({ ...(d.canal === "whatsapp" ? { canal: "whatsapp", numero: d.numero } : telegram), texto: vencidos ? `${AVISO}\n${AVISO_APROVACAO}` : AVISO }).catch((err) => { falhas.push({ chave: d.chave, causa: `aviso: ${err.message}` }); });
+          // No WhatsApp, a conversa com o número de um agente leva a entrada: o aviso sai pela conta dele.
+          const zap = { canal: "whatsapp", numero: d.numero, ...(d.pessoa.includes("--") ? { pessoa: pessoaDaEntrada(d.pessoa), entrada: d.pessoa } : {}) };
+          await enviar({ ...(d.canal === "whatsapp" ? zap : telegram), texto: vencidos ? `${AVISO}\n${AVISO_APROVACAO}` : AVISO }).catch((err) => { falhas.push({ chave: d.chave, causa: `aviso: ${err.message}` }); });
         }
       }
     } catch (err) {

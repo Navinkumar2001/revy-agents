@@ -21,7 +21,7 @@ import { arquivoConexao } from '../../ops/conexoes/mcp-login.mjs';
 import { provedoresDaConfig, situacaoDosProvedores } from '../../ops/agente/provedor.mjs';
 import { relativo, relErros } from "../../ops/comum/caminhos.mjs";
 import { avisoDoCliente, campoDeSeguranca, lerCliente } from '../../ops/comum/cliente.mjs';
-import { pessoasComWhatsapp, whatsappAtivo } from '../../ops/canal/whatsapp.mjs';
+import { pessoasComWhatsapp, whatsappAtivo, whatsappLigado } from '../../ops/canal/whatsapp.mjs';
 import { TEXTOS as TEXTOS_ZAP } from './canal-whatsapp.mjs';
 import { coletaFontesLigada } from '../../ops/empresa/memoria-projetos.mjs';
 import { lerChaves, contaDaColeta, coletaDisponivel } from '../../ops/conexoes/fontes-coleta.mjs';
@@ -574,7 +574,7 @@ export async function snapshot({ raiz, agora = Date.now(), buscar, ambiente = pr
   const saude = projetarSaude({ raiz, agora, buscar, ambiente, telegram, canalWhatsapp });
   const ler = leitores(raiz, avisos);
   const registro = await ler.json(relativo.pessoas, objeto, {});
-  const pessoas = projetarPessoas(registro, whatsappAtivo(raiz));
+  const pessoas = projetarPessoas(registro, whatsappLigado(raiz));
   const atividade = await lerAtividade(ler, agora);
   const lista = await ler.json(relativo.crons, Array.isArray, []);
   const crons = lista

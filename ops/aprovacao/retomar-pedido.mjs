@@ -4,7 +4,7 @@
 import { chaveDaSessao, destinoDaChave, argvDeEntrega, rodarNoGateway } from "../agente/delegacao.mjs";
 import { agenteDaEntrada, lerAgentes, pessoaDaEntrada, REVY } from "../agente/agentes.mjs";
 import { contaDaEntrada } from "../canal/telegram-pessoas.mjs";
-import { numeroParaEnvio } from "../canal/whatsapp.mjs";
+import { contaDoZapDaEntrada, numeroParaEnvio } from "../canal/whatsapp.mjs";
 import { estadoDoOpenClaw } from "../operacao/consumo.mjs";
 import { acaoDoTitulo, marcarAvisado, vencidosSemAviso } from "./aprovacao.mjs";
 import { enviosDoMotor } from "./envios-do-motor.mjs";
@@ -28,12 +28,19 @@ function conversaDe(raiz, r) {
     if (!destinoEhDaPessoa(raiz, pessoa, { ...alvo, entrada })) return null;
     return { chave, ...alvo, entrada, conta };
   }
+  // A conversa com o número de um agente: a mesma regra, pela conta dele no gateway; sem ela nada sai, nunca pelo número da Revy.
+  if (entrada.includes("--") && alvo.canal === "whatsapp" && chave === `agent:${entrada}:whatsapp:direct:${alvo.destino}`) {
+    if (!destinoEhDaPessoa(raiz, pessoa, alvo)) return null;
+    const conta = contaDoZapDaEntrada(raiz, entrada);
+    if (!conta) throw new Error(`a conversa de ${entrada} é com o número do agente, que não está no gateway: nada foi enviado`);
+    return { chave, ...alvo, entrada, conta };
+  }
   if (!String(chave).startsWith(`agent:${pessoa}:`) || !destinoEhDaPessoa(raiz, pessoa, alvo)) return null;
   return { chave, ...alvo };
 }
 
-async function avisarNoCanal(raiz, r, { canal, destino, entrada }, texto, enviar, estado) {
-  const alvo = canal === "whatsapp" ? { chat: numeroParaEnvio(estado ?? estadoDoOpenClaw(), destino) } : { chat: destino };
+async function avisarNoCanal(raiz, r, { canal, destino, entrada, conta }, texto, enviar, estado) {
+  const alvo = canal === "whatsapp" ? { chat: numeroParaEnvio(estado ?? estadoDoOpenClaw(), destino), ...(conta ? { conta } : {}) } : { chat: destino };
   await enviarForaDaConversa(raiz, { canal, pessoa: pessoaDaEntrada(r.agente), destino: alvo, entrada }, texto, enviar);
 }
 

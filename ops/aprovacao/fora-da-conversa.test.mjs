@@ -148,3 +148,12 @@ test("o plugin passa a entrada do bot da conversa no 'Não fiz' e não cai no pr
   assert.match(bloco, /enviarForaDaConversa\(WORKSPACE, \{ canal, pessoa: a\.pessoaDe\(ctx\), destino: quando, entrada: f\.entradaDoBotDaChave\(ctx\.sessionKey\) \}/);
   assert.match(bloco, /catch \{ envio = doBotDoAgente \? Promise\.reject/);
 });
+
+test("WhatsApp na conversa com o número de um agente: só com a conta dele no destino; sem ela, lança e não envia", async () => {
+  const e = envios(), r = raiz({ modulos: {}, pessoas: { dono: { dono: true, numero: "+5551900000001" } } });
+  await enviarForaDaConversa(r, { canal: "whatsapp", pessoa: "dono", destino: { chat: "+5551900000001", conta: "agente-zq-teste" }, entrada: "dono--zq-teste" }, "a", e);
+  await assert.rejects(enviarForaDaConversa(r, { canal: "whatsapp", pessoa: "dono", destino: { chat: "+5551900000001" }, entrada: "dono--zq-teste" }, "b", e), /sem a conta dele/);
+  // a Revy segue sem conta, como sempre
+  await enviarForaDaConversa(r, { canal: "whatsapp", pessoa: "dono", destino: { chat: "+5551900000001" } }, "c", e);
+  assert.deepEqual(e.l, [["zap", "+5551900000001", "a"], ["zap", "+5551900000001", "c"]]);
+});

@@ -103,7 +103,7 @@ export function itemDoPedido(a, { agentes = {}, agora = Date.now() } = {}) {
     : a.caminho === 'telegram' ? 'Aprove aqui ou responda sim no Telegram.'
     : a.caminho === 'whatsapp' ? 'Aprove aqui ou responda sim no WhatsApp.'
     : a.caminho === 'painel' ? 'Decidir abre a conversa, onde o pedido continua.'
-    : a.caminho === 'claude-code' ? 'O Claude Code está esperando a sua resposta.'
+    : a.caminho === 'claude-code' ? 'O Claude está esperando a sua resposta.'
     : 'Confira e aprove se estiver certo.';
   const segue = a.caminho === 'telegram' ? ` ${sujeito(agente)} continua pelo Telegram.` : a.caminho === 'whatsapp' ? ` ${sujeito(agente)} continua por lá.` : pessoa ? ` ${pessoa.nome} fica sabendo.` : '';
   return { ...base, quem: pessoa ?? agente, titulo: ponto(titulo), fazer, citacao, mais,

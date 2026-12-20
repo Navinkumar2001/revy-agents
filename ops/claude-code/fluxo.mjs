@@ -82,7 +82,7 @@ export function fraseDoLimite({ tipo, voltaEm, conta } = {}, { fuso = "America/S
   }
   const onde = conta ? `da conta ${conta}` : "da assinatura";
   const depois = conta ? "Até lá, troque a conta ou o modelo da conversa." : "Até lá, troque o modelo da conversa.";
-  return `O Claude Code bateu o limite ${TIPOS_DE_LIMITE[tipo] ?? "de uso"} ${onde}.${volta} ${depois}`;
+  return `O Claude bateu o limite ${TIPOS_DE_LIMITE[tipo] ?? "de uso"} ${onde}.${volta} ${depois}`;
 }
 
 // Tokens que a chamada mandou ao modelo (o contexto dela): entrada + cache lido + cache escrito; 0 sem nenhum número.

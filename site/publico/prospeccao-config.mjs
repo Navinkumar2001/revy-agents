@@ -4,8 +4,7 @@
 // como HTML. Os textos das mensagens e o nicho novo são pela conversa do agente.
 import { enviar, pegar } from './agente-api.mjs';
 import { mostrarAviso } from './toast.mjs';
-
-const ESFORCOS = { low: 'baixo', medium: 'médio', high: 'alto', xhigh: 'muito alto', max: 'máximo' };
+import { NOMES_DO_ESFORCO as ESFORCOS, seletorNoFormulario } from './seletor-modelo.mjs';
 // O nome de cada campo na tela: o rótulo dele e o que a frase de erro do servidor passa a dizer no lugar da chave.
 const ROTULOS = {
   nome: 'Nome do nicho', canal: 'Por onde ele fala', link: 'Link de exemplo', buscas: 'O que procurar no Maps', cidades: 'Cidades',
@@ -458,11 +457,34 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
   function montarAvancado() {
     const abrir = () => abrirAvancado(true);
     const doModelo = (ref) => modelos.find((m) => m.ref === ref);
-    const esforcos = (doModelo(bloco.modelo) ?? modelos[0])?.esforcos ?? [];
-    const esforcoPadrao = (ref) => doModelo(ref)?.padrao ?? 'high';
+    // O esforço vazio é o padrão do modelo: "padrão (alto)". A lista muda com o modelo escolhido.
+    const opcoesDoEsforco = (ref) => { const m = doModelo(ref) ?? modelos[0]; return [['', `padrão (${ESFORCOS[m?.padrao ?? 'high']})`], ...(m?.esforcos ?? []).map((e) => [e, ESFORCOS[e] ?? e])]; };
     const roda = grupo('Modelo e esforço');
-    noBloco(campo({ chave: 'modelo', rotulo: 'Modelo', controle: seletor(modelos.map((m) => [m.ref, m.nome])) }), bloco.modelo, roda, abrir);
-    noBloco(campo({ chave: 'esforco', rotulo: 'Esforço', controle: seletor([['', `o padrão (${ESFORCOS[esforcoPadrao(bloco.modelo)]})`], ...esforcos.map((e) => [e, ESFORCOS[e] ?? e])]), dica: 'Mais esforço pensa mais e demora mais.', ler: (v) => v || null }), bloco.esforco, roda, abrir);
+    // O mesmo seletor do chat (seletor-modelo.mjs), com a mesma lista do servidor: os <select> do campo seguem sendo o valor do
+    // Salvar; o botão e o menu ficam em volta deles. O que não roda aparece apagado, com o aviso, e não dá para escolher.
+    const cModelo = noBloco(campo({ chave: 'modelo', rotulo: 'Modelo', controle: seletor(modelos.map((m) => [m.ref, m.nome])) }), bloco.modelo, roda, abrir);
+    // Mostrar o esforço (carga, Desfazer) refaz a lista para o modelo da tela antes: "máximo" não existe em todo modelo.
+    const mostrarEsforco = (v) => { trocarOpcoes(cEsforcoSel, opcoesDoEsforco(cModelo.controle.value)); cEsforcoSel.value = v ?? ''; };
+    const cEsforcoSel = seletor(opcoesDoEsforco(bloco.modelo));
+    const cEsforco = noBloco(campo({ chave: 'esforco', rotulo: 'Esforço', controle: cEsforcoSel, mostrar: mostrarEsforco, ler: (v) => v || null }), bloco.esforco, roda, abrir);
+    const selModelo = cModelo.controle, selEsforco = cEsforco.controle;
+    const marcarModelos = () => { for (const o of selModelo.options) { const m = doModelo(o.value); if (m?.temChave === false) { o.dataset.aviso = m.aviso || 'Não está disponível agora.'; o.disabled = o.value !== selModelo.value; } } };
+    marcarModelos();
+    const w = seletorNoFormulario({ id: 'pc-modelo', selModelo, selEsforco, nota: 'Mais esforço pensa mais e demora mais.' });
+    selModelo.hidden = true; selModelo.tabIndex = -1; selEsforco.tabIndex = -1;
+    selModelo.after(w.caixa);
+    w.botao.id = `${selModelo.id}-botao`; cModelo.caixa.querySelector('label').htmlFor = w.botao.id; w.botao.setAttribute('aria-describedby', selModelo.getAttribute('aria-describedby'));
+    // O esforço não tem campo à vista (fica no menu): da caixa dele só sobra o lugar do erro do servidor. A caixa em si não some
+    // (o seletor lê o `hidden` do pai do select para saber se há esforço): `pc-so-erro` a tira do layout.
+    cEsforco.caixa.classList.add('pc-so-erro'); selEsforco.hidden = true; cEsforco.caixa.querySelector('label').hidden = true;
+    const focarNoSeletor = () => { w.botao.focus({ preventScroll: true }); w.caixa.scrollIntoView({ block: 'center' }); };
+    doBloco.modelo.focar = focarNoSeletor; doBloco.esforco.focar = focarNoSeletor;
+    // A escolha no menu vira `change` no select; o formulário ouve `input` (Salvar acende, o erro sai).
+    selModelo.addEventListener('change', () => {
+      trocarOpcoes(selEsforco, opcoesDoEsforco(selModelo.value)); marcarModelos();
+      mexeu(selModelo); mexeu(selEsforco); w.pintar();
+    });
+    selEsforco.addEventListener('change', () => mexeu(selEsforco));
     // Conta que saiu do registro continua na lista até a pessoa trocar.
     const sumida = bloco.conta && !contas.includes(bloco.conta) ? [[bloco.conta, `${bloco.conta} (não existe mais)`]] : [];
     // Só contas que existem; a padrão da prospecção (pessoal1) só vira a opção vazia se existir.
@@ -470,11 +492,13 @@ export function montarProspeccao({ raiz, bloco, opcoes, aoMudar, agente, csrf })
     noBloco(campo({ chave: 'conta', rotulo: 'Conta do Claude', controle: seletor([...padraoDaConta, ...contas.map((c) => [c, c]), ...sumida]), dica: 'O Claude roda pela assinatura desta conta.', ler: (v) => v || null }), bloco.conta, roda, abrir);
     pintarModelo = () => {
       const m = doModelo(daTela().modelo);
-      doBloco.modelo.ajudar(m?.temChave === false ? "Este não roda ainda: falta a chave do OpenCode no servidor." : '');
+      // O modelo salvo que não roda continua marcado; o aviso é o mesmo do menu do chat.
+      doBloco.modelo.ajudar(m?.temChave === false ? (m.aviso || 'Não está disponível agora.') : '');
       doBloco.conta.caixa.hidden = m?.ref !== 'claude-code';
       // Claude sem conta e sem a padrão no registro: a primeira que existe já vem marcada (o Salvar recusaria o vazio).
       const seletorDaConta = doBloco.conta.controle;
       if (m?.ref === 'claude-code' && !contaPadrao && !seletorDaConta.value && contas.length) seletorDaConta.value = contas[0];
+      marcarModelos(); w.pintar();
     };
 
     const filaG = grupo('Quem entra na fila');

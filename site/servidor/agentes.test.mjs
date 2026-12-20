@@ -1,6 +1,7 @@
 // Tela Equipe: a Revy primeiro, as contas que sumiram do registro somem do agente, e só o dono lê a rota.
 import { PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
 import { ESTEIRA_PADRAO } from '../../ops/esteira/config.mjs';
+import { AVISO_SEM_CHAVE_DEEPSEEK } from '../../ops/agente/modelo.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
@@ -374,9 +375,9 @@ test('módulo prospeccao: ligado o agente sai com tipo e bloco; desligado, comum
   assert.deepEqual(estadoAgentes(raiz, 'gustavo', 'pros').agentes[0].prospeccao, bloco);
   const o = opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' });
   assert.equal(o.prospeccao, true); assert.deepEqual(o.opcoesDaProspeccao, { padrao: PROSPECCAO_PADRAO, contas: ['pessoal'], contaPadrao: null, modelos: [
-    { ref: 'claude-code-deepseek', nome: 'DeepSeek', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high', temChave: false },
-    { ref: 'claude-code-ember', nome: 'Ember', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high', temChave: false },
-    { ref: 'claude-code', nome: 'Claude', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high', temChave: true }] });
+    { ref: 'claude-code-deepseek', nome: 'DeepSeek', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high', temChave: false, aviso: AVISO_SEM_CHAVE_DEEPSEEK },
+    { ref: 'claude-code-ember', nome: 'Ember', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high', temChave: false, aviso: AVISO_SEM_CHAVE_DEEPSEEK },
+    { ref: 'claude-code', nome: 'Claude', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high', temChave: true, aviso: null }] });
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { prospeccao: true, contasClaude: true } }));
   await writeFile(join(raiz, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'loja', contas: [{ nome: 'loja' }] }));
   const comConta = opcoesDoAgente({ raiz, env: { OPENCODE_API_KEY: 'k' }, pessoa: 'gustavo' }).opcoesDaProspeccao;
@@ -562,4 +563,17 @@ test('POST /api/agentes/cor: o dono grava a cor da conversa (sem mexer no gatewa
   assert.equal('cor' in JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8')).agentes.vendas, false);
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
   assert.equal((await cor(colab, { id: 'vendas', cor: '#e25c9e' })).status, 403);
+});
+
+test('apagar agente com número de WhatsApp ligado: recusa (409) e nada muda; depois de desligar, apaga', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: { ...novo, nome: 'Zq Teste' }, regenerar: regenera() });
+  const arq = JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8'));
+  arq.agentes['zq-teste'].whatsapp = true;
+  await writeFile(arquivoAgentes(raiz), JSON.stringify(arq));
+  const antes = readFileSync(arquivoAgentes(raiz), 'utf8'), regenerar = regenera();
+  await assert.rejects(aplicarAgente({ raiz, acao: 'apagar', id: 'zq-teste', regenerar }), (e) => e.status === 409 && /Desconecte o WhatsApp de Zq Teste/.test(e.message));
+  assert.equal(readFileSync(arquivoAgentes(raiz), 'utf8'), antes); assert.equal(regenerar.n, 0);
+  delete arq.agentes['zq-teste'].whatsapp; await writeFile(arquivoAgentes(raiz), JSON.stringify(arq));
+  assert.equal((await aplicarAgente({ raiz, acao: 'apagar', id: 'zq-teste', regenerar: regenera() })).id, 'zq-teste');
 });
