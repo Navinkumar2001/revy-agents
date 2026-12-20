@@ -115,8 +115,9 @@ test("5 colunas com as etiquetas internas", sem, async (t) => {
 test("a faixa Hoje: enviadas e teto, fila de envio, para retomar, respostas e o que espera você", sem, async (t) => {
   const { pagina } = await abrir(t, { semear: (banco) => inserirLead(banco, { agente: "vendas", canal: "whatsapp", nome: "Loja parada", etapa: "abordada", abordadaEm: "2026-11-20T13:00:00.000Z" }) });
   const faixa = await pagina.locator("#hoje > div").evaluateAll((ds) => ds.map((d) => `${d.querySelector("dt").textContent}: ${d.querySelector("dd").textContent}`));
-  // O lembrete da Loja parada está devido (mais de 3 dias da abertura); p-5 respondeu por último e espera o dono.
-  assert.deepEqual(faixa, ["Enviadas hoje: 0 de 30", "Na fila de envio: 0", "Para retomar: 1", "Respostas esperando: 1", "Aguardando você: 1"]);
+  // O lembrete da Loja parada está devido (mais de 3 dias da abertura) e o follow-up da p-4 também (viu o print ontem e
+  // não escreveu, 2617620); p-5 respondeu por último e espera o dono.
+  assert.deepEqual(faixa, ["Enviadas hoje: 0 de 30", "Na fila de envio: 0", "Para retomar: 2", "Respostas esperando: 1", "Aguardando você: 1"]);
 });
 
 test("nome com <img onerror> aparece como texto", sem, async (t) => {

@@ -89,7 +89,7 @@ test('colaborador: sem botão Configurar', { skip: !CHROME, timeout: 60000 }, as
 
 test('celular 390x844: sem rolagem lateral, o que espera você logo abaixo da Revy e a lista depois', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { largura: 390, altura: 844 });
-  const c = await p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth - innerWidth, revy: document.querySelector('.eq-revy').getBoundingClientRect().bottom, topo: document.querySelector('aside').getBoundingClientRect().top, fundo: document.querySelector('aside').getBoundingClientRect().bottom, estante: document.querySelector('#equipe').getBoundingClientRect().top, alturaLinha: document.querySelector('.eq-item:not(.eq-revy)').getBoundingClientRect().height }));
+  const c = await p.evaluate(() => ({ rolagem: document.documentElement.scrollWidth - innerWidth, revy: document.querySelector('.eq-revy').getBoundingClientRect().bottom, topo: document.querySelector('.lado-espera').getBoundingClientRect().top, fundo: document.querySelector('.lado-espera').getBoundingClientRect().bottom, estante: document.querySelector('#equipe').getBoundingClientRect().top, alturaLinha: document.querySelector('.eq-item:not(.eq-revy)').getBoundingClientRect().height }));
   assert.ok(c.rolagem <= 0, 'sem rolagem lateral');
   assert.ok(c.topo >= c.revy - 1 && c.estante > c.fundo, `Revy (${c.revy}), espera (${c.topo} a ${c.fundo}), estante (${c.estante})`);
   assert.ok(c.alturaLinha >= 56 && c.alturaLinha <= 110, `linha confortável para o dedo e ainda uma linha (${c.alturaLinha})`);
@@ -522,14 +522,14 @@ test('foto inicio-so-revy (o caso de hoje)', { skip: !CHROME || !process.env.FOT
   await p.screenshot({ path: join(process.env.FOTOS, 'inicio-so-revy.png'), fullPage: true });
 });
 
-// Equipe e Conexões usam a mesma largura (.duas): mesma borda esquerda e direita.
+// Equipe e Conexões usam a mesma largura: mesma borda esquerda e direita. Na Conexões o conteúdo é o #tela (87169a8 tirou o .duas).
 test('A 1920 a Equipe usa a largura toda, igual a Conexões', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { largura: 1920, altura: 1000 });
   const bordas = (s) => p.evaluate((x) => { const r = document.querySelector(x).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; }, s);
   const equipe = await bordas('.equipe');
   // Sem Composio no teste, a tela guarda as colunas: espera ela decidir (o passo aparece) e as mostra.
-  await p.goto(new URL('/conexoes', p.url()).href); await p.waitForSelector('#passo:not([hidden])'); await p.evaluate(() => { document.querySelector('.duas').hidden = false; });
-  assert.deepEqual(equipe, await bordas('.duas'));
+  await p.goto(new URL('/conexoes', p.url()).href); await p.waitForSelector('#passo:not([hidden])'); await p.evaluate(() => { document.getElementById('tela').hidden = false; });
+  assert.deepEqual(equipe, await bordas('#tela'));
 });
 
 // A lista: uma linha por agente, uma embaixo da outra, e a Revy maior em cima de todas.

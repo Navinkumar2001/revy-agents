@@ -91,9 +91,14 @@ test('desktop: só os apps, na largura toda; catálogo curto em "Populares", pí
   const [a, b] = await apps.evaluateAll(l => l.slice(0, 2).map(e => e.getBoundingClientRect()));
   assert.ok(Math.abs(a.top - b.top) < 1 && b.left > a.right, 'colunas lado a lado');
   // O catálogo vai até a borda direita da página (o padding do .casa), sem largura máxima.
-  const { direita, busca } = await p.evaluate(() => ({ direita: innerWidth - document.querySelector('.catalogo').getBoundingClientRect().right, busca: document.querySelector('.catalogo-topo').getBoundingClientRect().width }));
+  // E começa logo depois do menu lateral (264 px desde 3a2b99b): a largura toda é a que sobra ao lado dele.
+  const { direita, esquerda, busca, catalogo } = await p.evaluate(() => {
+    const cat = document.querySelector('.catalogo').getBoundingClientRect();
+    return { direita: innerWidth - cat.right, esquerda: cat.left - document.getElementById('sb').getBoundingClientRect().right, catalogo: cat.width, busca: document.querySelector('.catalogo-topo').getBoundingClientRect().width };
+  });
   assert.ok(direita <= 41, `catálogo esticado até a borda (sobra ${direita}px)`);
-  assert.ok(busca > 1100, 'a fileira da busca ocupa a largura');
+  assert.ok(esquerda >= 0 && esquerda <= 41, `catálogo logo depois do menu (sobra ${esquerda}px)`);
+  assert.ok(busca >= catalogo - 1, `a fileira da busca ocupa a largura (${busca} de ${catalogo}px)`);
   // O Gmail da conta ligada aparece como conectado, sem botão.
   assert.equal(await p.locator('.app', { hasText: 'Gmail' }).locator('.app-ja').textContent(), 'Conectado');
   // Uma categoria: todos os dela, a pílula marcada e o foco nela.
