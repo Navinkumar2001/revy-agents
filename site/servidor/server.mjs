@@ -98,7 +98,7 @@ import { botDaRevy, botDaTela, conectarTelegram, desconectarTelegram, estadoTele
 import { cancelarPareamento, esperarPareamento, iniciarPareamento, linkDoPareamento } from './pareamento-telegram.mjs';
 import { agenteDoZap, criarLigacaoWhatsapp, numeroDoDono } from './ligar-whatsapp.mjs';
 import { motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
-import { criarAvisoDeAgente, preferenciasNoBanco, NIVEIS as NIVEIS_DE_AVISO, RESPONDEU, INTERROMPIDA } from '../../ops/operacao/aviso-de-agente.mjs';
+import { criarAvisoDeAgente, preferenciasNoBanco, NIVEIS as NIVEIS_DE_AVISO, RESPONDEU, INTERROMPIDA, avisoDaVoz } from '../../ops/operacao/aviso-de-agente.mjs';
 import { definirCor, idDaEntrada, idValido, lerAgentes, REVY, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './apresentacao.mjs';
 import { entregaDoAmbiente, gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
@@ -520,8 +520,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // Voz: a resposta que ficou pronta depois de a chamada acabar vai para a conversa e avisa por push (como /api/agente/mensagem).
   voz.aoEntregar(async ({ pessoa, conversa, texto, erro }) => {
     await conversas.registrar(pessoa, { id: conversa, projeto: null, modelo: null, esforco: null, mensagens: [{ role: 'assistant', texto }] });
-    // Falha depois de a voz desligar: o aviso diz o que houve, não que há resposta pronta. A voz é da Revy.
-    avisoDeAgente.avisar({ pessoa, agente: null, evento: 'resposta', titulo: erro ? 'O pedido feito por voz não terminou. Toque para ver.' : RESPONDEU, conversa }).catch(() => {});
+    // Falha depois de a voz desligar: o aviso diz o que houve, não que há resposta pronta, e pede o dono (passa no padrão).
+    avisoDeAgente.avisar(avisoDaVoz({ pessoa, conversa, erro })).catch(() => {});
   });
   // token -> { pessoa, validade }; pessoa null é o login antigo. Fica em disco (sessoes.mjs) e sobrevive ao reinício.
   const sessoes = criarSessoes(arquivoConexao(raiz, 'sessoes-painel'), agora);

@@ -335,7 +335,10 @@ export async function entregarResposta({ raiz, c, texto, enviar, registrar, falh
   if (entregas.length && eDono(raiz, c.pessoa)) registrarAviso(raiz, { tipo: eLembrete(c.pedido) ? "lembrete" : "rotina", titulo: c.nome || c.pedido, texto, agora, link });
   // O push, como o de qualquer agente: o "Me avisar" de quem pediu decide (resultado de rotina só no "Tudo"). O texto não vai.
   if (avisar && texto.trim() && !eNada(texto)) {
-    try { await avisar({ pessoa: c.pessoa, agente: c.agente ?? null, evento: "rotina", titulo: `${eLembrete(c.pedido) ? "Lembrete" : "A rotina terminou"}: ${c.nome || c.pedido}`, conversa, link }); } catch { /* cortesia */ }
+    // Sem nome, o push não leva o pedido à tela bloqueada: diz só "Lembrete" ou "Rotina terminou".
+    const nome = String(c.nome ?? "").replace(/\s+/g, " ").trim();
+    const titulo = nome ? `${eLembrete(c.pedido) ? "Lembrete" : "A rotina terminou"}: ${nome}` : eLembrete(c.pedido) ? "Lembrete" : "Rotina terminou";
+    try { await avisar({ pessoa: c.pessoa, agente: c.agente ?? null, evento: "rotina", titulo, conversa, link }); } catch { /* cortesia */ }
   }
   return { entregas };
 }

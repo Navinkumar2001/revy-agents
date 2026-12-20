@@ -60,7 +60,7 @@ test('push: o nome do agente da conversa, igual pelo gateway e pelo Claude Code 
     for (let k = 0; k < 100 && s.avisos.length <= i; k++) await new Promise((ok) => setTimeout(ok, 10));
     const [pessoa, aviso] = s.avisos.at(-1);
     assert.equal(pessoa, 'ana');
-    assert.deepEqual(aviso, { titulo: nome, corpo: 'Respondeu. Toque para ler.', url: `/conversa?abrir=${corpo.conversa}`, tag: `agente-${corpo.conversa}`, icone: `/personagens/${personagem}-rosto.png`, agente });
+    assert.deepEqual(aviso, { titulo: nome, corpo: 'Respondeu. Toque para ler.', url: `/conversa?abrir=${corpo.conversa}`, tag: `agente-${corpo.conversa}-info`, icone: `/personagens/${personagem}-rosto.png`, agente });
   }
   assert.equal(s.avisos.length, casos.length);
 });

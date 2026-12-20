@@ -1,6 +1,7 @@
 // Avisos da esteira: uma linha no Telegram quando um card ENTRA em pr-pronta ou em travou, a pergunta, o plano e a resposta; com
 // `avisarAgente`, o mesmo evento vai também ao push e ao sino (ops/operacao/aviso-de-agente.mjs).
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
+import { ROTULO_DO_EVENTO } from "../operacao/aviso-de-agente.mjs";
 
 const LIMITE_MOTIVO = 200;
 export const uma = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
@@ -68,6 +69,17 @@ const TITULO_DO_EVENTO = {
   conferir: (c) => `Conferir no ar: ${c.titulo}`,
 };
 
+// O título do push (tela bloqueada): o evento e o número do card. O título do card só entra se é curto e não é o começo do
+// pedido (o card rápido tem o pedido como título). O Telegram e o sino seguem com o título de sempre.
+export const TITULO_CURTO_NO_PUSH = 40;
+export function tituloDoPushDoCard(card, evento) {
+  const rotulo = ROTULO_DO_EVENTO[evento] ?? "Aviso";
+  const numero = Number.isSafeInteger(card?.numero) ? ` · card #${card.numero}` : " · card";
+  const titulo = uma(card?.titulo), pedido = uma(card?.pedido).toLowerCase();
+  const mostra = titulo.length > 0 && titulo.length <= TITULO_CURTO_NO_PUSH && pedido.length > 0 && !pedido.startsWith(titulo.toLowerCase());
+  return `${rotulo}${numero}${mostra ? `: ${titulo}` : ""}`;
+}
+
 // Os avisos do card também no push e no sino. O Telegram sai antes e devolve o de sempre; o resto nunca muda o resultado nem
 // lança. `dizer` só vai além do Telegram com `{ evento }` (conferir, no-ar); sem ele é uma linha solta, só no Telegram.
 // O aviso de agente decide o sino: pergunta, plano, PR pronta e travou o sino lê do card (GET /api/esteira/esperando), o resto vai ao Para saber.
@@ -76,7 +88,7 @@ function alemDoTelegram(metodos, { avisarAgente, cardDe, segredos }) {
   const avisar = async (card, evento, titulo, { noSino = true } = {}) => {
     try {
       if (!card?.conversa) return;
-      await avisarAgente({ pessoa: card.pessoa ?? null, agente: card.agente ?? null, evento, titulo: limpo(titulo ?? TITULO_DO_EVENTO[evento]({ titulo: uma(card.titulo) })), conversa: card.conversa, noSino });
+      await avisarAgente({ pessoa: card.pessoa ?? null, agente: card.agente ?? null, evento, titulo: limpo(titulo ?? TITULO_DO_EVENTO[evento]({ titulo: uma(card.titulo) })), tituloDoPush: limpo(tituloDoPushDoCard(card, evento)), conversa: card.conversa, noSino });
     } catch { /* cortesia: o Telegram já saiu */ }
   };
   return {
