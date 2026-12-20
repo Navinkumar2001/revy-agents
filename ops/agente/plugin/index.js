@@ -262,6 +262,8 @@ export default {
         const { propostaViva } = await modulo("canal/proposta-de-card.mjs");
         const proposta = propostaViva(guardada) ? { pedido: guardada.pedido } : null;
         const r = await ponte.entregarAoPainel({ raiz: WORKSPACE, entrada, texto: ev.cleanedBody, proposta });
+        // O "sim" ficou ambíguo (um card também espera o dono): o painel perguntou qual, e a proposta segue para a próxima mensagem.
+        if (r?.manterProposta && proposta) propostasDeCard.set(chave(ctx), guardada);
         if (!r) return undefined;
         return r.resposta ? { handled: true, reply: { text: r.resposta } } : { handled: true };
       } catch (erro) { api.logger?.warn?.(`brain-tetos: a mensagem do Telegram não foi ao painel: ${erro?.message}`); return undefined; }

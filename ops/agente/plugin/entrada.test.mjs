@@ -209,6 +209,25 @@ test("Telegram do Dev: o bloco de card da resposta vira a pergunta fixa; o próx
   ]);
 });
 
+test("Telegram do Dev: quando o painel acha o 'sim' ambíguo (manterProposta), a proposta vale para a próxima mensagem, com a mesma validade", async (t) => {
+  const sessao = "agent:dona--oficina:telegram:direct:111";
+  const tg = { agentId: "dona--oficina", channel: "telegram", sessionKey: sessao };
+  const fala = 'Dá para fazer.\n\n```card\n{"pedido": "Trocar o rodapé"}\n```';
+  const AMBIGUO = 'Você tem um card proposto e um card esperando você: ... responda "abre o card".';
+  const { saidas, recebidos } = await rodarComPainel(t, [
+    ["reply_payload_sending", tg, { kind: "final", sessionKey: sessao, payload: { text: fala } }],
+    ["before_agent_reply", tg, { cleanedBody: "sim" }],
+    ["before_agent_reply", tg, { cleanedBody: "abre o card" }],
+    ["before_agent_reply", tg, { cleanedBody: "sim" }],
+  ], ({ corpo }) => [200, !corpo.proposta ? { tratada: false } : corpo.texto === "sim" ? { tratada: true, resposta: AMBIGUO, manterProposta: true } : { tratada: true, resposta: "Abri o card #9: Trocar o rodapé." }]);
+  assert.deepEqual(saidas.slice(1), [{ handled: true, reply: { text: AMBIGUO } }, { handled: true, reply: { text: "Abri o card #9: Trocar o rodapé." } }, null]);
+  assert.deepEqual(recebidos.map((r) => r.corpo), [
+    { entrada: "dona--oficina", texto: "sim", proposta: { pedido: "Trocar o rodapé" } },
+    { entrada: "dona--oficina", texto: "abre o card", proposta: { pedido: "Trocar o rodapé" } },
+    { entrada: "dona--oficina", texto: "sim" },
+  ], "depois de abrir, a proposta some");
+});
+
 test("Telegram do Dev: o prompt do dono leva a regra da proposta e os cards do painel; o do colaborador, a nota de sempre", async (t) => {
   const tg = (entrada) => ({ agentId: entrada, channel: "telegram", sessionKey: `agent:${entrada}:telegram:direct:111` });
   const { saidas, recebidos } = await rodarComPainel(t, [

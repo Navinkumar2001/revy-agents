@@ -370,7 +370,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   const avisoDeAgente = criarAvisoDeAgente({ raiz, push, preferencias: preferenciasDeAviso, agora });
   const avisosDaEsteira = () => criarAvisos({
     enviarAoDono: enviosDoMotor(raiz, { ambiente: env ?? process.env }).enviarAoDono, env: env ?? process.env,
-    enviarPeloAgente: async (card, texto) => { const foi = await peloBotDoAgente(card.pessoa, card.agente, texto); if (foi) marcarFoco(raiz, card.agente, card.numero, agora()); return foi; },
+    // Só o aviso de plano, pergunta, PR pronta ou travou muda o foco do Telegram (`foco`); a fala do card não.
+    enviarPeloAgente: async (card, texto, { foco = false } = {}) => { const foi = await peloBotDoAgente(card.pessoa, card.agente, texto); if (foi && foco) marcarFoco(raiz, card.agente, card.numero, agora()); return foi; },
     cardDe: cardDe(bancoEsteira), ligado: (numero) => cardLigado(raiz, numero),
     // Os eventos do card vão também ao push e ao sino, como os de qualquer agente.
     avisarAgente: avisoDeAgente.avisar,

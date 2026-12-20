@@ -72,9 +72,10 @@ const chamarPainel = async (canal, corpo, buscar, tempoMs) => {
 };
 
 /**
- * O lado do plugin: entrega a mensagem ao painel. Devolve { tratada, resposta? } ou null (painel fora, token velho, erro, ou a
- * mensagem não é do painel): com null o gateway segue como antes. `proposta`: a proposta de card que o Dev fez na resposta
- * anterior (ops/canal/proposta-de-card.mjs). Nunca lança.
+ * O lado do plugin: entrega a mensagem ao painel. Devolve { tratada, resposta?, manterProposta? } ou null (painel fora, token
+ * velho, erro, ou a mensagem não é do painel): com null o gateway segue como antes. `proposta`: a proposta de card que o Dev fez
+ * na resposta anterior (ops/canal/proposta-de-card.mjs); `manterProposta`: o painel perguntou qual card o "sim" quer dizer, e a
+ * proposta vale para a próxima mensagem. Nunca lança.
  */
 export async function entregarAoPainel({ raiz, entrada, texto, proposta = null, buscar = fetch, tempoMs = 25_000 }) {
   const canal = lerCanalInterno(raiz);
@@ -82,7 +83,7 @@ export async function entregarAoPainel({ raiz, entrada, texto, proposta = null, 
   try {
     const d = await chamarPainel(canal, { entrada, texto, ...(proposta && { proposta }) }, buscar, tempoMs);
     if (d?.tratada !== true) return null;
-    return { tratada: true, ...(typeof d.resposta === "string" && d.resposta.trim() && { resposta: d.resposta }) };
+    return { tratada: true, ...(typeof d.resposta === "string" && d.resposta.trim() && { resposta: d.resposta }), ...(d.manterProposta === true && { manterProposta: true }) };
   } catch {
     return null;
   }
