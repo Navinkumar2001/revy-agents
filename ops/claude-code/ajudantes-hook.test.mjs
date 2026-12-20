@@ -10,8 +10,8 @@ const HOOK = fileURLToPath(new URL('./ajudantes-hook.mjs', import.meta.url));
 const SESSAO = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 
 function pasta(t) { const p = mkdtempSync(join(tmpdir(), 'ajud-')); t.after(() => rmSync(p, { recursive: true, force: true })); return p; }
-const chamar = (dir, entrada) => {
-  const r = spawnSync(process.execPath, [HOOK, '--pasta', dir], { input: typeof entrada === 'string' ? entrada : JSON.stringify(entrada), encoding: 'utf8' });
+const chamar = (dir, entrada, extra = []) => {
+  const r = spawnSync(process.execPath, [HOOK, '--pasta', dir, ...extra], { input: typeof entrada === 'string' ? entrada : JSON.stringify(entrada), encoding: 'utf8' });
   return { negou: r.status === 2, motivo: r.stderr.trim(), status: r.status };
 };
 const inicio = (id, extra = {}) => ({ hook_event_name: 'PreToolUse', session_id: SESSAO, tool_name: 'Agent', tool_use_id: id, tool_input: { description: 'x', prompt: 'y' }, ...extra });
@@ -65,4 +65,26 @@ test('outra tool passa sem mexer na conta; entrada ilegível ou id estranho nega
   assert.equal(chamar(dir, '{').negou, true);
   assert.equal(chamar(dir, inicio('../../x')).negou, true);
   assert.equal(chamar(dir, inicio('a1', { session_id: '../x' })).negou, true);
+});
+
+test('--limite troca o teto (etapa do card): seis passam, o sétimo é negado com o número dele', (t) => {
+  const dir = pasta(t), seis = ['--limite', '6'];
+  for (const id of ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']) assert.equal(chamar(dir, inicio(id), seis).negou, false, id);
+  const setimo = chamar(dir, inicio('c7'), seis);
+  assert.equal(setimo.negou, true);
+  assert.equal(setimo.motivo, 'Já há 6 ajudantes rodando nesta conversa. Espere um terminar.');
+  assert.equal(chamar(dir, fim('c1'), seis).negou, false);
+  assert.equal(chamar(dir, inicio('c8'), seis).negou, false);
+});
+
+test('--limite ilegível nega todo ajudante (fail-closed), mas o fim ainda libera a vaga', (t) => {
+  const dir = pasta(t);
+  for (const [n, v] of ['0', '-1', 'abc', '6;x', '', '100'].entries()) {
+    const r = chamar(dir, inicio(`x${n}`), ['--limite', v]);
+    assert.equal(r.negou, true, v);
+    assert.equal(r.motivo, 'ajudantes: limite ilegível.');
+  }
+  chamar(dir, inicio('ok'));
+  assert.equal(chamar(dir, fim('ok'), ['--limite', 'abc']).negou, false);
+  assert.deepEqual(readdirSync(join(dir, SESSAO)), []);
 });

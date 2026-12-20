@@ -48,14 +48,15 @@ function hookDeAprovacao({ conexoes, aprovacao, node }) {
 
 // Ajudantes (módulo `subagentes`): `ajudantes-hook.mjs` conta os `Agent` abertos por conversa, antes e depois de cada um.
 // No `init` a tool vem como `Task` e no `tool_use` como `Agent` (sonda do card 4): o matcher pega as duas.
+// `ajudantes.limite` (só a etapa do card): vai ao hook em `--limite`; sem ele o hook usa o LIMITE do chat.
 function hooksDosAjudantes({ ajudantes, node }) {
   if (!ajudantes) return {};
-  const cmd = [node, ajudantes.script, "--pasta", ajudantes.pasta].map(aspas).join(" ");
+  const cmd = [node, ajudantes.script, "--pasta", ajudantes.pasta, ...(ajudantes.limite ? ["--limite", String(ajudantes.limite)] : [])].map(aspas).join(" ");
   const h = (command) => [{ matcher: "Agent|Task", hooks: [{ type: "command", command }] }];
   return { PreToolUse: h(`${cmd} || exit 2`), PostToolUse: h(cmd), PostToolUseFailure: h(cmd) };
 }
 
-// `ajudantes` ({ script, pasta }) ou null: com ele, `Agent` entra no allow e o hook dos ajudantes entra nos dois modos.
+// `ajudantes` ({ script, pasta, limite? }) ou null: com ele, `Agent` entra no allow e o hook dos ajudantes entra nos dois modos.
 export function configuracaoDaSessao({ repoTravado = false, soLeitura = [], escrita = false, navegador = false, prospeccao = false, aprende = false, rotina = false, conexoes = [], aprovacao = null, ajudantes = null, node, script, reposDir }) {
   const lista = Array.isArray(conexoes) ? conexoes : [];
   const extras = [...(navegador ? ["mcp__navegador__*"] : []), ...(prospeccao ? ["mcp__prospeccao__*"] : []), ...(aprende ? ["mcp__memoria__aprender"] : []), ...(rotina ? ["mcp__rotina__propor_cron", "mcp__rotina__crons"] : []), ...(ajudantes ? ["Agent"] : []), ...padroesDeConexao(lista)];

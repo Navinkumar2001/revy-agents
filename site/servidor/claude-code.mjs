@@ -49,9 +49,9 @@ import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDORES_CLAUDE_CODE, SEM_CHAVE_DO
 import { erro, validarTexto } from './skills.mjs';
 import { MAX_ANEXOS, NOME_GERADO } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
-import { aliasAntigo, ehOBrain, repoValido } from '../../ops/esteira/config.mjs';
+import { TICKETS_JUNTOS_MAX, aliasAntigo, ehOBrain, repoValido } from '../../ops/esteira/config.mjs';
 import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
-import { orientacao } from '../../ops/agente/ajudantes.mjs';
+import { LIMITE as LIMITE_DE_AJUDANTES, orientacao } from '../../ops/agente/ajudantes.mjs';
 import { semFormatoDoPainel } from '../publico/formato-do-painel.mjs';
 
 // `alvo` fica abaixo de `base` (não é a própria base nem sai dela por ..).
@@ -65,6 +65,9 @@ const TOOLS_DA_PROSPECCAO = 'Read,Edit,Write,Glob,Grep,Skill,ToolSearch,WebFetch
 const SEM_VAGA_DO_CLAUDE = 'O servidor está ocupado com outros processos do Claude. Tente em instantes.';
 const HOOK_APROVACAO = fileURLToPath(new URL('../../ops/claude-code/aprovacao-hook.mjs', import.meta.url));
 const HOOK_AJUDANTES = fileURLToPath(new URL('../../ops/claude-code/ajudantes-hook.mjs', import.meta.url));
+// Teto de ajudantes da etapa do card (a esteira sempre tem `Agent`): o do chat, ou mais se o Dev pode fazer mais tickets numa
+// volta. O lote pede um subagente por ticket, todos ao mesmo tempo, e `freios.ticketsJuntos` vai até TICKETS_JUNTOS_MAX.
+export const LIMITE_DE_AJUDANTES_DO_CARD = Math.max(LIMITE_DE_AJUDANTES, TICKETS_JUNTOS_MAX);
 // O hook do Bash da rotina (2.3): quem monta as settings (configuracaoDaRotina) usa este caminho, e rodarRotina confere.
 export const HOOK_ROTINA = fileURLToPath(new URL('../../ops/claude-code/rotina-hook.mjs', import.meta.url));
 const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
@@ -647,7 +650,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     }
     // O QA não recebe conta nenhuma (só o navegador do teste): as conexões entram nas outras etapas.
     if (etapa !== 'qa' && Object.keys(m.servidores).length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
-    const settings = configuracaoDaSessao({ repoTravado: p.ub, soLeitura, escrita: true, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao: false, aprende, conexoes: etapa !== 'qa' ? Object.keys(m.servidores) : [], aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(card.pessoa, agente || REVY), '--sessao', id] }, node: process.execPath, script: HOOK, reposDir });
+    const settings = configuracaoDaSessao({ repoTravado: p.ub, soLeitura, escrita: true, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao: false, aprende, conexoes: etapa !== 'qa' ? Object.keys(m.servidores) : [], aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(card.pessoa, agente || REVY), '--sessao', id] }, ajudantes: { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude'), limite: LIMITE_DE_AJUDANTES_DO_CARD }, node: process.execPath, script: HOOK, reposDir });
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });

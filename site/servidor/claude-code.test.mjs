@@ -8,9 +8,10 @@ import { spawnSync } from 'node:child_process';
 import { symlinkSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { criarClaudeCode } from './claude-code.mjs';
+import { criarClaudeCode, LIMITE_DE_AJUDANTES_DO_CARD } from './claude-code.mjs';
+import { LIMITE } from '../../ops/agente/ajudantes.mjs';
 import { criarVagas } from '../../ops/claude-code/vagas.mjs';
-import { definirBrain } from '../../ops/esteira/config.mjs';
+import { TICKETS_JUNTOS_MAX, definirBrain } from '../../ops/esteira/config.mjs';
 
 definirBrain('gacherubini/gustavo-brain');
 import { mcpDaEntrada } from '../../ops/claude-code/conexoes-mcp.mjs';
@@ -827,7 +828,7 @@ test('módulo subagentes: o chat ganha Agent, o hook e a orientação de modelo 
     assert.equal(c.ajudantes, true);
     assert.ok(c.settings.permissions.allow.includes('Agent'));
     const pre = c.settings.hooks.PreToolUse.find((h) => h.matcher === 'Agent|Task').hooks[0].command.replace(/\\/g, '/');
-    assert.match(pre, /ajudantes-hook\.mjs" "--pasta" ".*\/estado\/ajudantes-claude"/);
+    assert.match(pre, /ajudantes-hook\.mjs" "--pasta" ".*\/estado\/ajudantes-claude" \|\| exit 2$/, 'o chat segue no teto padrão, sem --limite');
   }
   assert.match(assinatura.sistema, /use haiku para busca, leitura e resumo, e sonnet para a parte difícil/);
   assert.doesNotMatch(provedor.sistema, /haiku/);
@@ -1156,6 +1157,33 @@ async function etapaComFalso(t, { comNavegador, etapa = 'qa', navegador: comPast
   const i = args.indexOf('--mcp-config');
   return { r, sondas, raiz, nav: navegador, mcp: i < 0 ? null : JSON.parse(mcpLido.texto), settings: JSON.parse(args[args.indexOf('--settings') + 1]) };
 }
+// Etapa do card: a esteira sempre tem `Agent` (TOOLS_ESTEIRA), então toda etapa leva o hook dos ajudantes, com o teto do
+// card, com ou sem o módulo subagentes. O comando que o claude-falso recebeu roda de verdade: o teto vale e a recusa explica.
+for (const etapa of ['dev', 'qa', 'grill']) {
+  test(`rodarEtapa ${etapa}: o --settings leva o hook dos ajudantes com o teto do card; passou do teto, o Claude recebe a recusa`, async (t) => {
+    const { settings } = await etapaComFalso(t, { comNavegador: false, etapa });
+    assert.ok(settings.permissions.allow.includes('Agent'));
+    const doHook = (ev) => settings.hooks[ev].filter((h) => h.matcher === 'Agent|Task');
+    for (const ev of ['PreToolUse', 'PostToolUse', 'PostToolUseFailure']) assert.equal(doHook(ev).length, 1, ev);
+    const pre = doHook('PreToolUse')[0].hooks[0].command, pos = doHook('PostToolUse')[0].hooks[0].command;
+    assert.match(pre.replace(/\\/g, '/'), new RegExp(`ajudantes-hook\\.mjs" "--pasta" ".*/estado/ajudantes-claude" "--limite" "${LIMITE_DE_AJUDANTES_DO_CARD}" \\|\\| exit 2$`));
+    const evento = (hook_event_name, id) => JSON.stringify({ hook_event_name, session_id: CONVERSA, tool_name: 'Agent', tool_use_id: id, tool_input: { description: 'ticket', prompt: 'faça' } });
+    const rodarHook = (cmd, entrada) => spawnSync(cmd, { shell: true, input: entrada, encoding: 'utf8' });
+    for (let n = 1; n <= LIMITE_DE_AJUDANTES_DO_CARD; n++) assert.equal(rodarHook(pre, evento('PreToolUse', `t${n}`)).status, 0, `ajudante ${n}`);
+    const passou = rodarHook(pre, evento('PreToolUse', 'a-mais'));
+    assert.equal(passou.status, 2);
+    assert.equal(passou.stderr.trim(), `Já há ${LIMITE_DE_AJUDANTES_DO_CARD} ajudantes rodando nesta conversa. Espere um terminar.`);
+    // Um terminou: a vaga volta e o próximo abre.
+    assert.equal(rodarHook(pos, evento('PostToolUse', 't1')).status, 0);
+    assert.equal(rodarHook(pre, evento('PreToolUse', 'a-mais')).status, 0);
+  });
+}
+
+test('teto do card: nunca abaixo do chat e cobre o maior lote que o Dev pode fazer numa volta', () => {
+  assert.equal(LIMITE_DE_AJUDANTES_DO_CARD, Math.max(LIMITE, TICKETS_JUNTOS_MAX));
+  assert.ok(LIMITE_DE_AJUDANTES_DO_CARD >= LIMITE && LIMITE_DE_AJUDANTES_DO_CARD >= TICKETS_JUNTOS_MAX);
+});
+
 // As pastas que a esteira passa (pastasDoNavegador): dentro de estado/esteira/<n> da raiz.
 const pastasDoQa = (raiz) => { const base = join(raiz, 'estado', 'esteira', '7'); return { saida: join(base, 'prints'), perfil: join(base, 'navegador-perfil') }; };
 
