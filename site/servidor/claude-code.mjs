@@ -222,6 +222,57 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       fraseDaConta: (limite) => fraseDoLimite(ligado() && daConta ? { ...limite, conta: daConta } : limite),
     };
   }
+
+  // Instruções, memória e MCP de uma entrada (chat ou etapa do card). `perfil` diz o que entra:
+  // - `navegador`: 'conversa' (o escolhido na conversa, com sonda; fora do ar, volta o nome em `semNavegador`), 'nenhum' ou
+  //   `{ saida, perfil }` (o Chromium próprio da etapa: quem chama confere as pastas, e aqui elas são criadas);
+  // - `prospeccaoDoDono`: o MCP da prospecção do dono (a Revy do dono, no chat);
+  // - `doAgente`: async () => ({ prefixo, servidores }), o que é só do agente de Prospecção no chat, chamado no ponto de sempre;
+  // - `memoriaSoComAprende`: a etapa só leva as anotações com o Aprende ligado; o chat as leva sempre;
+  // - `orientacao`: 'assinatura', 'provedor' ou null (a orientação dos ajudantes do chat);
+  // - `rotina` e `conexoes`: se a entrada pode ganhar o MCP rotina e as conexões dela.
+  // Ordem das chaves do MCP (o teste de paridade confere): conexões, prospecção do dono, navegador, o do agente de
+  // Prospecção, memória, rotina. Em nome repetido ganham os fixos: o navegador ganha da prospecção e todos ganham das conexões.
+  // Sistema: instruções do agente (com o prompt da Prospecção antes), memória, orientação.
+  async function extrasDaEntrada({ pessoa, agente, id, perfil }) {
+    const m = mcpDaEntrada({ raiz, pessoa, agente: agente || REVY, env });
+    let mcpConfig = null, semNavegador = null;
+    if (perfil.navegador === 'conversa') {
+      const escolhido = ciclo.navegador(id);
+      if (escolhido !== 'nenhum' && m.navegador) {
+        const nome = NAVEGADORES.find((n) => n.id === escolhido)?.nome ?? escolhido;
+        let vivo = false;
+        try { vivo = (await disponiveis({ env })).find((n) => n.id === escolhido)?.ok === true; } catch { /* sonda falhou: tratado como fora do ar */ }
+        if (vivo) mcpConfig = configMcp(escolhido, { env, home });
+        else semNavegador = nome;
+      }
+    } else if (perfil.navegador?.saida && perfil.navegador?.perfil) {
+      for (const pasta of [perfil.navegador.saida, perfil.navegador.perfil]) mkdirSync(pasta, { recursive: true });
+      mcpConfig = configMcpDoQa({ saida: perfil.navegador.saida, perfil: perfil.navegador.perfil, env });
+    }
+    const prospeccao = perfil.prospeccaoDoDono === true;
+    if (prospeccao) mcpConfig = { mcpServers: { ...configMcpProspeccao({ raiz, pessoa, env }), ...mcpConfig?.mcpServers } };
+    let sistema = agente && agente !== REVY ? instrucoesDoAgente(raiz, pessoa, agente) : null;
+    if (perfil.doAgente) {
+      const { prefixo = null, servidores = null } = await perfil.doAgente();
+      sistema = [prefixo, sistema].filter(Boolean).join('\n\n');
+      if (servidores) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...servidores } };
+    }
+    // "Aprende com você": as duas memórias vão no prompt (a worktree não é a pasta privada) e, com a chave ligada, a tool `aprender`.
+    const aprende = !quemAprende(raiz, pessoa, idDaEntrada(pessoa, agente || REVY)).erro;
+    if (aprende || !perfil.memoriaSoComAprende) {
+      const memoria = contextoParaClaudeCode(raiz, pessoa, agente || REVY);
+      if (memoria) sistema = [sistema, memoria].filter(Boolean).join('\n\n');
+    }
+    if (perfil.orientacao) sistema = [sistema, orientacao(perfil.orientacao)].filter(Boolean).join('\n\n');
+    if (aprende) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpMemoria({ raiz, pessoa, agente: agente || REVY }) } };
+    const rotina = perfil.rotina === true && moduloLigado('rotinas', raiz) && Boolean(agente) && agente !== REVY;
+    if (rotina) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpRotina({ raiz, pessoa, agente }) } };
+    // As conexões ficam por baixo: os servidores fixos (navegador, prospecção, memória, rotina) ganham em nome repetido.
+    const conexoes = perfil.conexoes ? Object.keys(m.servidores) : [];
+    if (conexoes.length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
+    return { mcpConfig, sistema, aprende, prospeccao, rotina, conexoes, semNavegador };
+  }
   const apelidos = () => { try { return JSON.parse(readFileSync(join(raiz, 'config', 'claude-repos.json'), 'utf8')); } catch { return {}; } };
 
   // `modelo`: 'claude-code' (assinatura, pela conta) ou 'claude-code-deepseek' (OpenCode Go, sem conta nem login).
@@ -387,52 +438,29 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // Agente de Prospecção: perfil sem terminal (settings e tools próprias); o MCP dele só com o módulo ligado e o banco à mão.
       const ehProspeccao = ehAgente && tipoDoAgente(lerAgentes(raiz)[agente]) === 'prospeccao';
       const pastaProspeccao = ehProspeccao ? pastaDoAgente(raiz, pessoa, agente) : null;
-      // Navegador escolhido na conversa. Fora do ar, a mensagem roda sem ele: o Claude é avisado e o dono também.
-      let mcpConfig = null, semNavegador = null;
-      const escolhido = ciclo.navegador(id);
-      // As conexões (Composio, logins diretos, navegador) são as que a regra única dá a esta entrada, a Revy inclusive.
-      const m = mcpDaEntrada({ raiz, pessoa, agente: agente || REVY, env });
-      const navegadorPermitido = m.navegador;
-      if (escolhido !== 'nenhum' && navegadorPermitido) {
-        const nome = NAVEGADORES.find((n) => n.id === escolhido)?.nome ?? escolhido;
-        let vivo = false;
-        try { vivo = (await disponiveis({ env })).find((n) => n.id === escolhido)?.ok === true; } catch { /* sonda falhou: tratado como fora do ar */ }
-        if (vivo) mcpConfig = configMcp(escolhido, { env, home });
-        else semNavegador = nome;
-      }
-      // A prospecção (só o dono) vai sempre, com ou sem navegador; o disparo sai com Claude como modelo padrão.
-      const prospeccao = !ehAgente && ehDono(raiz, pessoa);
-      if (prospeccao) mcpConfig = { mcpServers: { ...configMcpProspeccao({ raiz, pessoa, env }), ...mcpConfig?.mcpServers } };
-      // Agente que não é a Revy: as instruções dele (AGENTE.md) e só as contas da Composio que o dono deu a ele.
-      let sistema = ehAgente ? instrucoesDoAgente(raiz, pessoa, agente) : null;
-      if (ehProspeccao) {
-        mkdirSync(pastaProspeccao, { recursive: true });
-        sistema = [promptDoAgente({ nome: lerAgentes(raiz)[agente].nome }), sistema].filter(Boolean).join('\n\n');
-        // O segundo pedido do mesmo agente dá 409 aqui (o índice único do banco), igual a qualquer 409 da rota.
-        if (prospeccaoDoPainel?.banco && moduloLigado('prospeccao', raiz)) {
-          // Lida antes de abrir a rodada nova: o que o dono decidiu no cartão desde a última resposta vai no começo do pedido.
-          try { notaDoCartao = await notaDasDecisoes(prospeccaoDoPainel.banco, { agente, conversa: id }); } catch { /* sem nota: o turno segue */ }
-          execProsp = await abrirExecucao(prospeccaoDoPainel.banco, { agente, conversa: id, pessoa });
-          // O token vai só no --mcp-config, que o rodar grava num arquivo 0600; nunca no argv nem em log.
-          mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpDoAgenteDeProspeccao({ execucao: execProsp.id, token: execProsp.token, porta: prospeccaoDoPainel.porta, perfil: 'dono' }) } };
-        }
-      }
-      // "Aprende com você": as duas memórias vão no prompt (a worktree não é a pasta privada) e, com a chave ligada, a tool `aprender`.
-      const aprende = !quemAprende(raiz, pessoa, idDaEntrada(pessoa, agente || REVY)).erro;
-      const memoria = contextoParaClaudeCode(raiz, pessoa, agente || REVY);
-      if (memoria) sistema = [sistema, memoria].filter(Boolean).join('\n\n');
       // Módulo `subagentes`: o chat abre ajudantes (Agent), com a escolha de modelo da assinatura ou o mesmo do provedor.
       const ajudantes = moduloLigado('subagentes', raiz);
-      if (ajudantes) sistema = [sistema, orientacao(provedor ? 'provedor' : 'assinatura')].filter(Boolean).join('\n\n');
-      if (aprende) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpMemoria({ raiz, pessoa, agente: agente || REVY }) } };
-      // Módulo `rotinas`: a rotina que o chat propõe nasce rodando no agente desta conversa. Só conversa de agente que não é a
-      // Revy ganha o propor_cron: a Revy cria rotina pelo gateway; no Claude Code a sessão da Revy (inclusive a de só leitura, em
-      // repo ou PR de terceiros) não propõe, porque rotina da Revy roda com shell e a do dono agendada vai salva sem "sim".
-      const rotina = moduloLigado('rotinas', raiz) && Boolean(agente) && agente !== REVY;
-      if (rotina) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpRotina({ raiz, pessoa, agente }) } };
-      // Os servidores fixos (navegador, prospecção) entram depois e ganham em nome repetido.
-      if (Object.keys(m.servidores).length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
-      const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, aprende, rotina, conexoes: Object.keys(m.servidores), aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude') } : null, node: process.execPath, script: HOOK, reposDir };
+      // Navegador escolhido na conversa: fora do ar, a mensagem roda sem ele, e o Claude e o dono são avisados. As conexões
+      // (Composio, logins diretos, navegador) são as que a regra única dá a esta entrada, a Revy inclusive. A prospecção do dono
+      // vai sempre, com ou sem navegador (o disparo sai com Claude como modelo padrão). Agente que não é a Revy: as instruções
+      // dele (AGENTE.md) e só as contas que o dono deu a ele. Módulo `rotinas`: só conversa de agente que não é a Revy ganha o
+      // propor_cron (a Revy cria rotina pelo gateway; rotina da Revy roda com shell e a do dono agendada vai salva sem "sim").
+      const { mcpConfig, sistema, aprende, prospeccao, rotina, conexoes, semNavegador } = await extrasDaEntrada({ pessoa, agente, id, perfil: {
+        navegador: 'conversa', prospeccaoDoDono: !ehAgente && ehDono(raiz, pessoa), memoriaSoComAprende: false,
+        orientacao: ajudantes ? (provedor ? 'provedor' : 'assinatura') : null, rotina: true, conexoes: true,
+        doAgente: ehProspeccao ? async () => {
+          mkdirSync(pastaProspeccao, { recursive: true });
+          const prefixo = promptDoAgente({ nome: lerAgentes(raiz)[agente].nome });
+          if (!(prospeccaoDoPainel?.banco && moduloLigado('prospeccao', raiz))) return { prefixo };
+          // Lida antes de abrir a rodada nova: o que o dono decidiu no cartão desde a última resposta vai no começo do pedido.
+          try { notaDoCartao = await notaDasDecisoes(prospeccaoDoPainel.banco, { agente, conversa: id }); } catch { /* sem nota: o turno segue */ }
+          // O segundo pedido do mesmo agente dá 409 aqui (o índice único do banco), igual a qualquer 409 da rota.
+          execProsp = await abrirExecucao(prospeccaoDoPainel.banco, { agente, conversa: id, pessoa });
+          // O token vai só no --mcp-config, que o rodar grava num arquivo 0600; nunca no argv nem em log.
+          return { prefixo, servidores: configMcpDoAgenteDeProspeccao({ execucao: execProsp.id, token: execProsp.token, porta: prospeccaoDoPainel.porta, perfil: 'dono' }) };
+        } : null,
+      } });
+      const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao, aprende, rotina, conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude') } : null, node: process.execPath, script: HOOK, reposDir };
       const settings = soLeituraEm(ehProspeccao
         ? configuracaoDoAgenteProspeccao({ ...sessao, pastaDoAgente: pastaProspeccao, raiz, mcp: execProsp !== null })
         : configuracaoDaSessao({ ...sessao, escrita: true }), pastasLidas);
@@ -633,33 +661,18 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     }
     const p = await ciclo.preparar({ conversa: id, repo, titulo: card.titulo ?? '', card: card.numero, ...(repo === null && { slug: card.repo }) });
     const agente = card.agente;
-    const m = mcpDaEntrada({ raiz, pessoa: card.pessoa, agente: agente || REVY, env });
-    let mcpConfig = null;
     const proprio = (etapa === 'qa' || etapa === 'dev') && navegador?.saida && navegador?.perfil ? navegador : null;
     // O perfil é apagado no fim: só vale dentro de estado/esteira/ da raiz, nunca um caminho qualquer.
     if (proprio && ![proprio.saida, proprio.perfil].every((p) => dentroDe(pastaEsteira(raiz), p))) throw new Error('Pastas do navegador da etapa fora de estado/esteira.');
-    if (proprio) {
-      for (const pasta of [proprio.saida, proprio.perfil]) mkdirSync(pasta, { recursive: true });
-      mcpConfig = configMcpDoQa({ saida: proprio.saida, perfil: proprio.perfil, env });
-    } else if (etapa !== 'qa') {
-      const escolhido = ciclo.navegador(id);
-      if (escolhido !== 'nenhum' && m.navegador) {
-        let vivo = false;
-        try { vivo = (await disponiveis({ env })).find((n) => n.id === escolhido)?.ok === true; } catch { /* fora do ar */ }
-        if (vivo) mcpConfig = configMcp(escolhido, { env, home });
-      }
-    }
-    let sistema = agente && agente !== REVY ? instrucoesDoAgente(raiz, card.pessoa, agente) : null;
+    // Navegador: o próprio da etapa (qa e dev), ou o da conversa (sem aviso quando está fora do ar); o qa nunca usa o compartilhado.
     // "Aprende com você" (decisão do dono de 19 dez 2026): com a chave ligada no agente, as anotações da pessoa e a tool
     // `aprender` vão a toda etapa, como no chat. Desligada (o padrão de quem já existia), a etapa fica como era.
-    const aprende = !quemAprende(raiz, card.pessoa, idDaEntrada(card.pessoa, agente || REVY)).erro;
-    if (aprende) {
-      sistema = [sistema, contextoParaClaudeCode(raiz, card.pessoa, agente || REVY)].filter(Boolean).join('\n\n');
-      mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpMemoria({ raiz, pessoa: card.pessoa, agente: agente || REVY }) } };
-    }
     // O QA não recebe conta nenhuma (só o navegador do teste): as conexões entram nas outras etapas.
-    if (etapa !== 'qa' && Object.keys(m.servidores).length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
-    const settings = configuracaoDaSessao({ repoTravado: p.ub, soLeitura, escrita: true, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao: false, aprende, conexoes: etapa !== 'qa' ? Object.keys(m.servidores) : [], aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(card.pessoa, agente || REVY), '--sessao', id] }, ajudantes: { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude'), limite: LIMITE_DE_AJUDANTES_DO_CARD }, node: process.execPath, script: HOOK, reposDir });
+    const { mcpConfig, sistema, aprende, conexoes } = await extrasDaEntrada({ pessoa: card.pessoa, agente, id, perfil: {
+      navegador: proprio ?? (etapa !== 'qa' ? 'conversa' : 'nenhum'), prospeccaoDoDono: false, memoriaSoComAprende: true,
+      orientacao: null, rotina: false, conexoes: etapa !== 'qa', doAgente: null,
+    } });
+    const settings = configuracaoDaSessao({ repoTravado: p.ub, soLeitura, escrita: true, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao: false, aprende, conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(card.pessoa, agente || REVY), '--sessao', id] }, ajudantes: { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude'), limite: LIMITE_DE_AJUDANTES_DO_CARD }, node: process.execPath, script: HOOK, reposDir });
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });
