@@ -112,6 +112,9 @@ export function comoFazerOLote(de, ate) {
 }
 const LINHA_DO_COMMIT ="A última linha da sua resposta é `Commit: <resumo em inglês do que mudou, no imperativo, até 60 caracteres, sem as palavras Claude, agent, painel ou panel>`.";
 const CONTE_O_QUE_FAZ = "Enquanto trabalha, fale com o dono em português simples, sem termos técnicos nem nome de arquivo: uma frase ao começar, dizendo o que vai fazer, e uma a cada parte que terminar. Nada de narrar comando.";
+// O dono muda o escopo depois do plano (card 10: "só o plano" no Grill, "faz a limpeza" depois): o spec antigo não pode
+// vencer a fala nova, senão o QA barra pelo critério velho e o Dev desfaz o que o dono pediu.
+const ESCOPO_DO_DONO = (spec, decisoes) => `Se o dono mudou o que é para fazer depois do plano (numa mensagem, na volta do card ou respondendo a uma pergunta sua), atualize ${spec} antes de implementar: reescreva ou retire os critérios que a fala nova contradiz e acrescente os novos. Registre a mudança em ${decisoes}, com a fala dele entre aspas e a data. A fala mais recente do dono vale mais que o spec antigo: se o QA ou o Review pedirem para desfazer o que ele pediu, não desfaça; atualize o spec e diga isso na resposta.`;
 function soOQueMudouNoQa({ arquivo, commit, rodada, criterios = [] }, spec) {
   const falhos = criterios.filter((c) => !c.passou).map((c) => `C${c.numero}`);
   return [
@@ -193,6 +196,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
       return [
         "Você está na etapa Dev do painel, num worktree do repo do card. É uma tarefa rápida: faça a menor mudança que resolve o pedido e nada além dela.",
         leia,
+        ESCOPO_DO_DONO(spec, decisoes),
         "Se a mudança tem lógica, escreva um teste para ela; texto e estilo não precisam.",
         SO_A_AREA,
         ...(linhaDosTestes(extras.testes) ? [linhaDosTestes(extras.testes)] : []),
@@ -209,6 +213,7 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
     return [
       "Você está na etapa Dev do painel, num worktree do repo do card.",
       leia,
+      ESCOPO_DO_DONO(spec, decisoes),
       tela,
       "Use também as skills tdd e ponytail, e receiving-code-review se vier feedback. Bug: escreva primeiro o teste que reproduz.",
       SO_A_AREA,
@@ -295,6 +300,59 @@ export const notaDeQuemNaoMuda = (etapa) => (etapa === "qa" || etapa === "review
   ? " Nesta etapa você não muda o código: se ele pedir uma mudança, diga que é só pedir de novo quando você terminar de conferir." : "");
 // As mensagens do dono ainda sem resposta, com a ordem de responder antes do trabalho. `estado`: linhaDoEstado.
 export const blocoDeMensagens = (etapa, msgs, estado = "") => `Mensagens do dono:\n${msgs.map((m) => `- ${m}`).join("\n")}\n\n${RESPONDER_ANTES}${notaDeQuemNaoMuda(etapa)} Depois siga a etapa já contando com isso.${estado ? `\n${estado}` : ""}`;
+// O que o dono disse depois de o plano fechar (o último `concluida` do Grill, do Produto ou do Design, que escrevem o spec):
+// as mensagens, as respostas que ele deu (não as automáticas nem a do repo) e a volta do card com o texto dele. Sem plano
+// fechado, nada: o spec ainda é o que ele combinou. Cada fala sai com a data, `[AAAA-MM-DD HH:MM UTC] texto`, sem repetir.
+const MAX_FALAS = 12;
+export function falasDoDono(lidos = []) {
+  const desde = lidos.findLastIndex((e) => e.tipo === "concluida" && COM_O_DONO.includes(e.dados?.etapa));
+  if (desde < 0) return [];
+  const falas = [], ditas = new Set(), ids = new Set();
+  const quando = (e) => { const d = new Date(e.quando); return Number.isNaN(d.getTime()) ? "" : `[${d.toISOString().slice(0, 16).replace("T", " ")} UTC] `; };
+  const juntar = (e, t) => {
+    const limpo = String(t ?? "").trim();
+    if (!limpo || ditas.has(limpo)) return;
+    ditas.add(limpo);
+    falas.push(`${quando(e)}${limpo}`);
+  };
+  for (const e of lidos.slice(desde + 1)) {
+    const d = e.dados ?? {};
+    if (e.tipo === "mensagem" && typeof d.texto === "string") {
+      if (d.id) ids.add(d.id);
+      juntar(e, d.texto);
+    } else if (e.tipo === "resposta" && !d.automatica && !String(d.id ?? "").startsWith("repo-") && d.respostas && typeof d.respostas === "object") {
+      for (const [pergunta, resposta] of Object.entries(d.respostas)) {
+        if (typeof resposta === "string" && resposta.trim()) juntar(e, `Sobre "${pergunta}": ${resposta.trim()}`);
+      }
+    } else if (e.tipo === "volta" && d.origem === "dono" && !(d.ids?.length && d.ids.every((id) => ids.has(id)))) {
+      for (const i of [d.itens].flat()) juntar(e, textoDoItem(i));
+    }
+  }
+  return falas;
+}
+// A volta do QA que, na prática, manda desfazer o trabalho: pede para reverter, ou reprova porque o repo mudou ("must not
+// change repo files", o critério 8 do card 10). Só serve de alarme: com fala do dono depois do plano, a esteira pergunta a ele.
+const DESFAZER = [
+  /\b(?:revert|undo|roll\s?back)\w*\s+(?:the\s+|this\s+|these\s+|all\s+|that\s+)?(?:changes?|commits?|work|diff|cleanup|edits?)\b/i,
+  /\b(?:desfa\p{L}+|revert\p{L}+)\s+(?:a\s+|o\s+|as\s+|os\s+|essa\s+|esse\s+)?(?:mudan\p{L}+|altera\p{L}+|commits?|trabalho|limpeza)/iu,
+  /\b(?:must|should|does|do|may|can)\s?(?:not|n't)\s+(?:change|alter|modify|touch|edit)\b[^.]{0,40}\b(?:repo|files?|code)\b/i,
+  /\bn[ãa]o\s+(?:deve\s+|pode\s+)?(?:alter|mud|mex)(?:a|ar|e|er)\s[^.]{0,30}\b(?:arquivo|repo|código)/iu,
+];
+export const pedeDesfazer = (itens = []) => itens.some((c) => DESFAZER.some((r) => r.test(typeof c === "string" ? c : `${c?.titulo ?? ""} — ${c?.evidencia ?? ""}`)));
+// As falas do dono depois do plano, no pedido do QA, do Review e do Dev: a decisão posterior dele vence o critério antigo.
+export function blocoDasFalas(etapa, falas, pasta) {
+  if (!falas?.length) return "";
+  const { spec } = ARQUIVOS(pasta);
+  const lista = `O dono falou isto depois que o plano fechou, da fala mais antiga para a mais nova:\n${falas.map((f) => `- ${f}`).join("\n")}`;
+  const regra = "Uma decisão posterior do dono vale mais que um critério antigo do spec.";
+  if (etapa === "qa") {
+    return `${lista}\n\n${regra} Se uma fala dele contradiz um critério de ${spec}, esse critério não é falha: marque \`[pass]\` com a evidence \`superseded by the owner: "<fala dele>"\`. Nunca reprove pedindo para desfazer ou reverter o que ele pediu.`;
+  }
+  if (etapa === "review") {
+    return `${lista}\n\n${regra} O que ele pediu depois do spec não é achado bloqueante, mesmo contra um critério antigo de ${spec}; se quiser registrar, escreva um non-blocking citando a fala. Nunca peça para desfazer ou reverter o que ele pediu.`;
+  }
+  return `${lista}\n\n${regra} Se o spec ainda não conta com elas, atualize ${spec} antes de implementar, como diz acima.`;
+}
 const RESPONDER_AO_DONO = `${RESPONDER_ANTES} ` +
   "Se for só uma pergunta, responda e não mexa em arquivo nenhum. Se for um pedido, faça e termine dizendo o que mudou. " +
   "Você não manda na main: se ele pedir, arrume o que falta e diga que, quando os testes passarem, é só tocar em Mandar na main.";
@@ -324,6 +382,7 @@ function pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, sit
   const partes = [`Você é o agente que fez este card${card?.titulo ? ` (${card.titulo})` : ""}. Está num worktree do repo dele, com o código como ficou.`];
   if (situacao) partes.push(situacao);
   partes.push(`Só se precisar: o spec está em ${spec}, as decisões em ${decisoes}${instrucoes ? ` e as instruções do projeto em ${instrucoes}` : ""}.`);
+  partes.push(ESCOPO_DO_DONO(spec, decisoes));
   if (anexos?.length) partes.push(`Anexos do dono (abra com Read):\n${anexos.map((a) => `- ${a}`).join("\n")}`);
   // Volta já respondida: a mensagem nova vai à parte, senão o "não responda de novo" valeria para ela também.
   if (retorno.respondida) {
@@ -373,7 +432,8 @@ const DA_CONFERENCIA = ["qa", "review", "decisao", "ci", "comentario", "conflito
 // `testes` (Dev): os arquivos de teste que a checagem desta volta roda (null: o repo não usa `node --test` com arquivos).
 // `estado`: a linhaDoEstado, que vai junto das mensagens do dono.
 // `ate` (Dev): o último ticket do lote desta volta (1 em diante), quando ela faz mais de um (loteAtual).
-export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior, testes = null, estado = "", ate = null }) {
+// `falasDoDono` (Dev, QA, Review): o que o dono disse depois de o plano fechar (falasDoDono); vence o critério antigo do spec.
+export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno, falha, padrao, descartados, cardInteiro: inteiro, designAnterior, instrucoes, anexos, conflitos, situacao, anterior, testes = null, estado = "", ate = null, falasDoDono: falas = [] }) {
   if (soResponde({ etapa, retorno, conflitos })) return pedidoDoDono({ card, pasta, mensagens, retorno, instrucoes, anexos, situacao, estado });
   const partes = [];
   const { abertura } = skillsDaEtapa(etapa, card);
@@ -396,6 +456,10 @@ export function pedidoDaEtapa({ card, etapa, pasta, comandos, mensagens, retorno
   if (anexos?.length) partes.push("Anexos do dono (abra com Read antes de começar):\n" + anexos.map((a) => `- ${a}`).join("\n"));
   const msgs = (mensagens ?? []).map(texto).filter(Boolean);
   if (msgs.length) partes.push(blocoDeMensagens(etapa, msgs, estado));
+  // A fala que já vai em "Mensagens do dono" não se repete; as mais recentes bastam.
+  const semRepetir = falas.filter((f) => !msgs.includes(f.replace(/^\[[^\]]*\] /, ""))).slice(-MAX_FALAS);
+  const falasNoPedido = ["dev", "qa", "review"].includes(etapa) ? blocoDasFalas(etapa, semRepetir, pasta) : "";
+  if (falasNoPedido) partes.push(falasNoPedido);
   if (etapa === "dev" && volta) {
     // Os itens que seguem abertos vêm antes da saída da checagem que falhou depois deles.
     for (const r of [volta.pendente, volta]) {
