@@ -126,16 +126,19 @@ export function itemDoAvisoDeProspeccao(a, { agentes = {}, agora = Date.now() } 
     pri: linkSeguro(a.link) ? { rotulo, acao: 'link', href: linkSeguro(a.link) } : null, sec: null, dispensa: true,
     onde: ha(a.atualizado ?? a.criado, agora), vence: null, criado: Date.parse(a.criado ?? '') || 0 };
 }
-// Card que espera o dono (GET /api/esteira/esperando): pergunta aberta, plano para aprovar, PR pronta (com ou sem comentário).
-// Vem do estado do card, então sai sozinho quando a pergunta é respondida, o plano aprovado ou a PR vai para a main ou fecha.
-// Travou e conferir ficam em "Para saber", pelo aviso de agente. Vale para qualquer agente de esteira: o rosto vem do registro.
+// Card que espera o dono (GET /api/esteira/esperando): pergunta aberta, plano para aprovar, PR pronta (com ou sem comentário) e
+// card travado. Vem do estado do card, então sai sozinho quando a pergunta é respondida, o plano aprovado, a PR vai para a main
+// ou fecha, o card retoma ou é cancelado. O card que o próprio dono parou (`parado`) não entra: foi ele quem parou. Conferir
+// fica em "Para saber", pelo aviso de agente. Vale para qualquer agente de esteira: o rosto vem do registro.
 const DO_CARD = {
   pergunta: (c) => [`Tem uma pergunta: ${c.titulo}`, 'Responda na conversa do card.'],
   aprovar: (c) => [`Plano pronto para aprovar: ${c.titulo}`, c.comTela === true ? 'Leia o plano, veja a tela e aprove na conversa.' : 'Leia o plano e aprove na conversa.'],
   'pr-pronta': (c) => [`PR pronta: ${c.titulo}`, 'Revise e mande para a main na conversa do card.'],
   comentario: (c) => [`Comentário na PR: ${c.titulo}`, 'Alguém comentou na PR. Veja na conversa do card.'],
+  travou: (c) => [`Travou: ${c.titulo}`, 'Veja o motivo na conversa do card e retome.'],
 };
 export const CARD_NO_SINO = Object.freeze(Object.keys(DO_CARD));
+export const cardNoSino = (c) => Boolean(c) && CARD_NO_SINO.includes(c.tipo) && !(c.tipo === 'travou' && c.parado === true);
 export function itemDoCardEsperando(c, { agentes = {}, agora = Date.now() } = {}) {
   const rosto = agenteDe(c.agente, agentes), quem = { ...rosto, foto: `/personagens/${rosto.cor}-rosto.png` };
   const [titulo, fazer] = DO_CARD[c.tipo](c), criado = Date.parse(c.atualizado ?? '') || 0, quando = ha(c.atualizado, agora);

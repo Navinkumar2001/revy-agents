@@ -11,7 +11,7 @@ import { mostrarAviso } from '/toast.mjs';
 import { lerJunto } from '/leitura-junta.mjs';
 import { abrirReview, ESCOLHAS_DO_REVIEW } from '/review-popup.mjs';
 import { OBRIGATORIOS, contaNoPlacar, placar, pronto as prontoDaConfig } from '/configuracoes-modelo.mjs';
-import { itemDaConfiguracao, itemDoPedido, itemDoAvisoDeProspeccao, itemDoCardEsperando, CARD_NO_SINO, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaColheita, itemDaProposta, ordenar, montarItem, com } from '/sino-itens.mjs';
+import { itemDaConfiguracao, itemDoPedido, itemDoAvisoDeProspeccao, itemDoCardEsperando, cardNoSino, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaColheita, itemDaProposta, ordenar, montarItem, com } from '/sino-itens.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
 const TIPO_PROPOSTA = { 'skill nova': 'Nova skill', 'edição': 'Edição de arquivo', rotina: 'Nova rotina', linha: 'Linha para a memória', anexo: 'Anexo' };
 function gruposDaColheita(g) {
@@ -42,7 +42,7 @@ if (botao) {
   let configuracao = null, configOff = false;
   // Pendências e avisos da Prospecção: só existem com o módulo ligado e para o dono.
   let prospeccao = [], prospAvisos = [], prospeccaoOff = false; // 404 = módulo desligado: para de perguntar nesta sessão
-  // Cards que esperam o dono (pergunta, plano, PR pronta): saem sozinhos quando o card anda. Só com um agente de esteira na
+  // Cards que esperam o dono (pergunta, plano, PR pronta, travou): saem sozinhos quando o card anda. Só com um agente de esteira na
   // lista do dono (o módulo desligado tira a esteira dos agentes; quem não é o dono não lê /api/agentes), como a barra.
   let cardsEsperando = [];
   // Resultado de rotina, lembrete e alerta (ops/operacao/avisos.mjs): `novos` chegaram depois da última abertura da gaveta.
@@ -71,7 +71,7 @@ if (botao) {
       ...(configuracao && !location.pathname.startsWith('/configuracoes') ? [itemDaConfiguracao(configuracao)] : []),
       ...vivos().map(a => itemDoPedido(a, c)),
       ...prospAvisos.map(a => itemDoAvisoDeProspeccao(a, c)),
-      ...cardsEsperando.filter(x => CARD_NO_SINO.includes(x?.tipo)).map(x => itemDoCardEsperando(x, c)),
+      ...cardsEsperando.filter(cardNoSino).map(x => itemDoCardEsperando(x, c)),
       ...[...envios.values()].map(l => itemDosEnvios(l, c)),
       ...prospeccao.filter(x => x.tipo !== 'envio').map(p => itemDaPendenciaDeProspeccao(p, c)),
     ]).filter(m => !feitos.has(m.chave) && !oculto(m));

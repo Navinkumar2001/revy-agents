@@ -263,6 +263,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
         : (await perguntaDo(banco, c)) ? "pergunta" : null;
       if (!tipo) continue;
       const item = { numero: c.numero, titulo: c.titulo, tipo, conversa: c.conversa, agente: c.agente, atualizado: c.atualizado ?? null };
+      // Parado pelo dono: travou porque ele parou. O sino não o mostra (não é alarme); a Equipe e a barra seguem como antes.
+      if (tipo === "travou" && c.motivo === PARADO_PELO_DONO) item.parado = true;
       if (tipo === "aprovar") item.comTela = !c.limpoEm && designDoCard(raiz, c.numero) !== null;
       itens.push(item);
     }

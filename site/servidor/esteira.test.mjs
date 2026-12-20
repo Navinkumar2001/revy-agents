@@ -186,7 +186,7 @@ test('main: repassa o 403 da esteira e vira 409 num erro comum', async (t) => {
 test('cards e esperando: esperandoVoce vale em aprovar, travou e pergunta aberta', async (t) => {
   const raiz = await fixture(t);
   const linha = (numero, estado, extra = {}) => ({ numero, agente: 'dev', pessoa: 'gustavo', repo: 'a/b', projeto: 'p', conta: 'pessoal', titulo: `T${numero}`, pedido: 'x', estado, etapa: 'grill', volta: 0, conversa: `00000000-0000-4000-8000-00000000000${numero}`, atualizado: '2026-12-10T00:00:00Z', ...extra });
-  const linhas = [linha(1, 'spec-para-aprovar'), linha(2, 'travou', { motivo: 'm' }), linha(3, 'grill'), linha(4, 'grill'), linha(5, 'fazendo')];
+  const linhas = [linha(1, 'spec-para-aprovar'), linha(2, 'travou', { motivo: 'm' }), linha(3, 'grill'), linha(4, 'grill'), linha(5, 'fazendo'), linha(6, 'travou', { motivo: 'Você parou o card.' })];
   const banco = { consultar: async (sql, v) => {
     if (/from esteira_eventos/.test(sql)) {
       const n = v[0];
@@ -199,9 +199,10 @@ test('cards e esperando: esperandoVoce vale em aprovar, travou e pergunta aberta
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
   const dono = await entrar('gustavo', 'senha-do-gustavo-1');
   const { cards } = await (await fetch(url + '/api/esteira/cards', { headers: dono })).json();
-  assert.deepEqual(cards.map((c) => [c.numero, c.esperandoVoce]), [[1, true], [2, true], [3, true], [4, false], [5, false]]);
+  assert.deepEqual(cards.map((c) => [c.numero, c.esperandoVoce]), [[1, true], [2, true], [3, true], [4, false], [5, false], [6, true]]);
   const { itens } = await (await fetch(url + '/api/esteira/esperando', { headers: dono })).json();
-  assert.deepEqual(itens.map((i) => [i.numero, i.tipo]), [[1, 'aprovar'], [2, 'travou'], [3, 'pergunta']]);
+  // O card que o dono parou vem marcado `parado`: o sino o deixa fora (não é alarme); a Equipe e a barra seguem como antes.
+  assert.deepEqual(itens.map((i) => [i.numero, i.tipo, i.parado ?? false]), [[1, 'aprovar', false], [2, 'travou', false], [3, 'pergunta', false], [6, 'travou', true]]);
 });
 
 test('card: entregas do plano com o estado dos eventos; spec sem "## Entregas" manda null, fora o da rápida', async (t) => {

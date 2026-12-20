@@ -7,7 +7,7 @@
 //   com a conversa aberta e visível não recebe: ele já está vendo. Os outros aparelhos recebem, também o que tem o painel
 //   aberto em outra tela.
 // - Sino: os eventos de estado (`noSino`), com o rosto do agente, em "Para saber"; vários da mesma conversa ainda não lidos
-//   viram um item só. O que espera uma ação do dono (pergunta do card, plano, PR pronta, lead) nunca entra por aqui: o sino o
+//   viram um item só. O que espera uma ação do dono (pergunta do card, plano, PR pronta, card travado, lead) nunca entra por aqui: o sino o
 //   lê do estado (cards esperando, avisos da Prospecção), em "Precisa de você", e o item sai sozinho quando a ação é feita.
 // - Telegram: quem chama passa o envio de sempre (`telegram`), que roda primeiro e do mesmo jeito; o resto nunca o segura.
 //
@@ -23,7 +23,7 @@ export const NIVEL_PADRAO = "precisa";
 // Os eventos que pedem o dono: saem no "Quando precisar de você". Os outros (resposta pronta, no ar, rotina que terminou) só no "Tudo".
 export const PEDEM_O_DONO = Object.freeze(["pergunta", "plano", "travou", "pr-pronta", "conferir", "deploy-falhou", "lead", "rotina-falhou", "interrompida"]);
 // O que o sino lê do estado (site/publico/notificacoes.js): não entra no estado/avisos.json, senão aparece duas vezes.
-export const SINO_PELO_ESTADO = Object.freeze(["pergunta", "plano", "pr-pronta", "lead"]);
+export const SINO_PELO_ESTADO = Object.freeze(["pergunta", "plano", "pr-pronta", "travou", "lead"]);
 // O nome curto do evento: é o que fica no "Antes:" do sino quando vários avisos da mesma conversa viram um item.
 export const ROTULO_DO_EVENTO = Object.freeze({ pergunta: "Pergunta", plano: "Plano para aprovar", "pr-pronta": "PR pronta", travou: "Travou", conferir: "Conferir no ar", "no-ar": "No ar", "deploy-falhou": "Deploy falhou", resposta: "Respondeu", rotina: "Rotina", "rotina-falhou": "Rotina falhou", lead: "Lead", interrompida: "Resposta interrompida" });
 export const JANELA_MS = 60_000;

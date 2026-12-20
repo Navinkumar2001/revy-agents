@@ -62,17 +62,17 @@ test("níveis: tudo deixa passar tudo; precisa só o que pede o dono; nada, nada
 test("avisar: Telegram primeiro, depois o sino com o rosto do agente e o push em todos os aparelhos", async () => {
   const m = montar();
   const ordem = [];
-  const s = await m.a.avisar({ pessoa: "ana", agente: "zq-cards-8", evento: "travou", titulo: "Travou: Botão", conversa: CONVERSA, noSino: true, telegram: async () => { ordem.push("telegram"); return { enviado: true }; } });
+  const s = await m.a.avisar({ pessoa: "ana", agente: "zq-cards-8", evento: "deploy-falhou", titulo: "O deploy falhou: Botão", conversa: CONVERSA, noSino: true, telegram: async () => { ordem.push("telegram"); return { enviado: true }; } });
   assert.deepEqual(s, { telegram: { enviado: true }, sino: true, push: "saiu" });
   assert.deepEqual(ordem, ["telegram"]);
   const [aviso] = lerAvisos(m.raiz).avisos;
-  assert.equal(aviso.tipo, "agente"); assert.equal(aviso.agente, "zq-cards-8"); assert.equal(aviso.titulo, "Travou: Botão"); assert.equal(aviso.rotulo, "Travou"); assert.equal(aviso.link, `/conversa?abrir=${CONVERSA}`);
-  assert.deepEqual(m.pushes, [{ pessoa: "ana", presenca: false, excetoVendo: CONVERSA, aviso: { titulo: "Oficina", corpo: "Travou: Botão", url: `/conversa?abrir=${CONVERSA}`, tag: `agente-${CONVERSA}`, icone: "/personagens/trabalho-rosto.png", agente: "zq-cards-8" } }]);
+  assert.equal(aviso.tipo, "agente"); assert.equal(aviso.agente, "zq-cards-8"); assert.equal(aviso.titulo, "O deploy falhou: Botão"); assert.equal(aviso.rotulo, "Deploy falhou"); assert.equal(aviso.link, `/conversa?abrir=${CONVERSA}`);
+  assert.deepEqual(m.pushes, [{ pessoa: "ana", presenca: false, excetoVendo: CONVERSA, aviso: { titulo: "Oficina", corpo: "O deploy falhou: Botão", url: `/conversa?abrir=${CONVERSA}`, tag: `agente-${CONVERSA}`, icone: "/personagens/trabalho-rosto.png", agente: "zq-cards-8" } }]);
 });
 
-test("sino: o que espera uma ação (pergunta, plano, PR pronta, lead) não entra no Para saber; o sino o lê do estado", async () => {
+test("sino: o que espera uma ação (pergunta, plano, PR pronta, travou, lead) não entra no Para saber; o sino o lê do estado", async () => {
   const m = montar();
-  for (const [evento, titulo] of [["pergunta", "Tem uma pergunta: X"], ["plano", "Plano pronto para aprovar: X"], ["pr-pronta", "PR pronta: X"]]) {
+  for (const [evento, titulo] of [["pergunta", "Tem uma pergunta: X"], ["plano", "Plano pronto para aprovar: X"], ["pr-pronta", "PR pronta: X"], ["travou", "Travou: X"]]) {
     const s = await m.a.avisar({ pessoa: "ana", agente: "zq-cards-8", evento, titulo, conversa: CONVERSA, noSino: true });
     assert.equal(s.sino, false, evento);
   }
@@ -97,7 +97,7 @@ test("com a conversa aberta num aparelho: o push vai aos outros, sem aquele; a r
   assert.equal(lerAvisos(m.raiz).avisos.length, 0);
   assert.deepEqual([m.pushes[0].excetoVendo, m.pushes[0].presenca], [CONVERSA, false], "o push.mjs tira só o aparelho que está com a conversa na tela");
   await m.andar(JANELA_MS * 2);
-  assert.equal((await m.a.avisar({ pessoa: "ana", agente: "zq-cards-8", evento: "travou", titulo: "Travou: X", conversa: CONVERSA, noSino: true })).sino, true);
+  assert.equal((await m.a.avisar({ pessoa: "ana", agente: "zq-cards-8", evento: "conferir", titulo: "Conferir no ar: X", conversa: CONVERSA, noSino: true })).sino, true);
   // Outra conversa do mesmo agente, com a primeira na tela: sai para todos (o painel aberto em outra tela também recebe).
   assert.equal((await m.a.avisar({ pessoa: "ana", agente: "zq-cards-8", evento: "pergunta", titulo: "Tem uma pergunta: Y", conversa: OUTRA, noSino: true })).push, "saiu");
   assert.equal(m.pushes.length, 3);
@@ -120,7 +120,7 @@ test("Me avisar: precisa corta a resposta e deixa a pergunta; nada corta o push,
 test("sem barulho: vários avisos da mesma conversa na janela viram um push só, no fim dela, com quantos vieram", async () => {
   const m = montar();
   const card = (evento, titulo) => m.a.avisar({ pessoa: "ana", agente: "zq-cards-8", evento, titulo, conversa: CONVERSA, noSino: true });
-  assert.equal((await card("travou", "Travou: X")).push, "saiu");
+  assert.equal((await card("deploy-falhou", "O deploy falhou: X")).push, "saiu");
   await m.andar(5_000);
   assert.equal((await card("pergunta", "Tem uma pergunta: X")).push, "junto");
   await m.andar(5_000);
@@ -136,7 +136,7 @@ test("sem barulho: vários avisos da mesma conversa na janela viram um push só,
   // O sino juntou os do Para saber num item só; o de antes fica só com o tipo do evento (a pergunta não entra: vem do estado).
   const doCard = lerAvisos(m.raiz).avisos.filter((a) => a.chave === `agente-${CONVERSA}`);
   assert.equal(doCard.length, 1);
-  assert.deepEqual([doCard[0].titulo, doCard[0].antes], ["Conferir no ar: X", ["Travou"]]);
+  assert.deepEqual([doCard[0].titulo, doCard[0].antes], ["Conferir no ar: X", ["Deploy falhou"]]);
   // Passada a janela sem nada novo, o próximo sai na hora.
   await m.andar(JANELA_MS);
   assert.equal((await card("no-ar", "Está no ar: X")).push, "saiu");

@@ -60,6 +60,23 @@ export function enderecoDoAviso(origem, caminho) {
   return url.origin === origem ? url.href : enderecoInicial(origem);
 }
 
+// A conversa de um aviso de agente: o `abrir` do link do painel (/conversa?abrir=<id>). Outro aviso (pedido, proposta): null.
+export function conversaDoAviso(aviso) {
+  try {
+    const u = new URL(String(aviso?.url ?? ""), "http://painel.invalid");
+    const c = u.origin === "http://painel.invalid" && u.pathname === "/conversa" ? u.searchParams.get("abrir") : null;
+    return c && /^[0-9a-f-]{8,64}$/i.test(c) ? c.toLowerCase() : null;
+  } catch { return null; }
+}
+
+// O aviso do sistema fica calado com a janela na frente (a página já mostra) e também com a janela visível, mesmo sem foco,
+// mostrando a conversa do aviso (`vendo`: o data-vendo que a Conversa marca na página). As outras conversas avisam.
+export function calarAviso(aviso, { naFrente = false, vendo = null } = {}) {
+  if (naFrente) return true;
+  const c = conversaDoAviso(aviso);
+  return Boolean(c && typeof vendo === "string" && c === vendo.toLowerCase());
+}
+
 // O ponto da busca de avisos: só o número que o servidor devolveu.
 export function proximoPonto(atual, resposta) {
   const ultimo = String(resposta?.ultimo ?? "");

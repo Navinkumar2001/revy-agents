@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { artigoDe, com, sujeito, agenteDe, itemDoPedido, itemDoAvisoDeProspeccao, itemDoCardEsperando, CARD_NO_SINO, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaProposta, itemDaConfiguracao, ordenar, linkSeguro, venceEm } from './sino-itens.mjs';
+import { artigoDe, com, sujeito, agenteDe, itemDoPedido, itemDoAvisoDeProspeccao, itemDoCardEsperando, CARD_NO_SINO, cardNoSino, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaProposta, itemDaConfiguracao, ordenar, linkSeguro, venceEm } from './sino-itens.mjs';
 import { versaoDe, dispensado } from './sino-dispensa.mjs';
 
 const agora = Date.UTC(2026, 11, 16, 15);
@@ -162,9 +162,9 @@ test('configuração pendente: placar no título, o que falta na linha de baixo 
 
 test('itemDoAviso de agente: rosto e nome do agente (id inventado), os de antes só com o tipo, link para a conversa ou o Quadro', () => {
   const agentes = { 'zq-inventado-77': { nome: 'Faísca', personagem: 'ideias' } };
-  const m = itemDoAviso({ id: 'x', tipo: 'agente', agente: 'zq-inventado-77', titulo: 'Está no ar: Botão', texto: '', quando: Date.parse('2026-12-20T15:04:00Z'), link: '/conversa?abrir=abc', antes: ['Conferir no ar', 'Travou'] }, { agentes });
+  const m = itemDoAviso({ id: 'x', tipo: 'agente', agente: 'zq-inventado-77', titulo: 'Está no ar: Botão', texto: '', quando: Date.parse('2026-12-20T15:04:00Z'), link: '/conversa?abrir=abc', antes: ['Conferir no ar', 'Deploy falhou'] }, { agentes });
   assert.equal(m.titulo, 'Está no ar: Botão.');
-  assert.equal(m.fazer, 'Antes: Travou · Conferir no ar.', 'o título do card uma vez só; do mais velho ao mais novo');
+  assert.equal(m.fazer, 'Antes: Deploy falhou · Conferir no ar.', 'o título do card uma vez só; do mais velho ao mais novo');
   // Aviso gravado antes do rótulo (título inteiro no antes): fica só o tipo; repetido em seguida aparece uma vez.
   assert.equal(itemDoAviso({ id: 'w', tipo: 'agente', titulo: 'Está no ar: Botão', quando: 0, antes: ['Conferir no ar: Botão', 'Travou: Botão', 'Travou: Botão'] }).fazer, 'Antes: Travou · Conferir no ar.');
   assert.deepEqual([m.quem.nome, m.quem.cor, m.quem.foto], ['Faísca', 'ideias', '/personagens/ideias-rosto.png']);
@@ -189,6 +189,8 @@ test('itemDoCardEsperando: pergunta, plano, PR pronta e comentário vão ao Prec
   assert.equal(card('pr-pronta', { conversa: 'javascript:x' }).pri.href, '/conversa', 'conversa estranha não vira link');
   // Tirado do sino com o ×, volta quando o card muda (pergunta nova, outra rodada).
   assert.notEqual(versaoDe(card('pergunta')), versaoDe(card('pergunta', { atualizado: '2026-12-20T15:09:00Z' })));
-  // Travou e conferir ficam no Para saber: não são tipos do sino.
-  assert.deepEqual(CARD_NO_SINO, ['pergunta', 'aprovar', 'pr-pronta', 'comentario']);
+  // Travado também espera o dono; o que ele mesmo parou não é alarme e fica fora. Conferir fica no Para saber.
+  assert.deepEqual(CARD_NO_SINO, ['pergunta', 'aprovar', 'pr-pronta', 'comentario', 'travou']);
+  assert.deepEqual([card('travou').titulo, card('travou').fazer], ['Travou: Botão de exportar.', 'Veja o motivo na conversa do card e retome.']);
+  assert.deepEqual([{ tipo: 'travou' }, { tipo: 'travou', parado: true }, { tipo: 'conferir' }, null].map(cardNoSino), [true, false, false, false]);
 });
