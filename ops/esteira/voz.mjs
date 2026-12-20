@@ -28,6 +28,29 @@ export const LINHAS = Object.freeze({
   semLista: "Não consegui ver tudo o que mudou. Vou conferir com mais cuidado.",
 });
 
+// Os avisos do card (evento `aviso`) são de dois tipos, e a conversa os mostra em lugares diferentes:
+// - interno: a esteira já resolveu sozinha e seguiu ("já falham na main; segui", "nenhum teste cobre", "guardei num stash").
+//   Vira uma linha discreta dentro do bloco de trabalho, uma vez só.
+// - do dono: só ele resolve (skill faltando na VPS, permissão do gh, repo ambíguo, conta). Fica visível fora do bloco.
+// Quem grava marca `interno: true`; os eventos de antes da marca (19 dez 2026) se reconhecem pelo texto. O que não casa com
+// nada é do dono: aviso novo sem marca aparece, em vez de sumir dentro do bloco.
+const AVISOS_INTERNOS = Object.freeze([
+  /^O brain estava ocupado; os arquivos do card entram no próximo commit\.$/,
+  /^Não publiquei (o .+ no brain|os arquivos do card no brain): /,
+  /^Não consegui guardar o trabalho do Dev como WIP: /,
+  /^A sessão da etapa .+ não abriu no Claude Code; a etapa recomeçou do zero/,
+  /^Os testes que falharam já falham na main; segui\.$/,
+  /^O repo não tem testes \(nem script test no package\.json, nem alvo test no Makefile\): a checagem não rodou nada\.$/,
+  /^Nenhum teste cobre o que esta volta mudou: a checagem não rodou nada\./,
+  /; guardei num stash e segui com o código que passou na checagem\.$/,
+  /^Já havia arquivos novos no worktree antes do /,
+]);
+export const avisoInterno = (dados) => dados?.interno === true || (dados?.interno !== false && typeof dados?.texto === "string" && AVISOS_INTERNOS.some((r) => r.test(dados.texto)));
+
+// As linhas de andamento (evento `andamento`, pela `chave`) que contam o trabalho de uma etapa: vão para dentro do bloco de
+// trabalho. As outras (a PR pronta com o link, o "Li." que responde ao dono, o deploy e o "Está no ar") ficam na conversa.
+export const linhaDaEtapa = (chave) => typeof chave === "string" && (["qa", "review", "conflito", "testes", "testes-falharam", "testes-passaram", "nivel"].includes(chave) || chave.endsWith("-devolveu"));
+
 // A fala que fica no lugar da aprovação do plano, na tarefa rápida. O título é o que o dono escreveu: sem a pontuação do fim.
 export const comecoDaRapida = (titulo) => `É uma tarefa rápida. Já vou fazer: ${String(titulo ?? "").trim().replace(/[.!?,;:…]+$/, "")}. Se não for isso, me fala.`;
 
