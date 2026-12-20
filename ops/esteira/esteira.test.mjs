@@ -894,6 +894,20 @@ test("falhas do rodarEtapa: silêncio trava com a mensagem; limite volta à fila
   assert.equal(tb.volta, 0);
 });
 
+test("falhas do rodarEtapa: a frase do painel (login, chave) vira o motivo como está; outro erro leva o prefixo de sempre", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const frase = "O login da conta trabalho expirou. Entre de novo na conta trabalho em Meu perfil › Contas do Claude.";
+  const doPainel = montar(t, banco, { rodar: { grill: () => ({ erro: frase, fraseDoPainel: true }) } });
+  const a = await doPainel.esteira.criarCard(PEDIDO);
+  await doPainel.esteira.ocioso();
+  assert.deepEqual(await lerCard(banco, a.numero).then((c) => [c.estado, c.motivo]), ["travou", frase]);
+
+  const cru = montar(t, banco, { rodar: { grill: () => ({ erro: "Tool crashed" }) } });
+  const b = await cru.esteira.criarCard(PEDIDO);
+  await cru.esteira.ocioso();
+  assert.deepEqual(await lerCard(banco, b.numero).then((c) => [c.estado, c.motivo]), ["travou", "O Claude terminou com erro: Tool crashed"]);
+});
+
 test("mensagem: com a etapa viva entra no turno (agora interrompe antes); com o card parado fica para a próxima etapa", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const feitos = [];
@@ -4550,6 +4564,29 @@ test("card de ponta a ponta com o rodarEtapa de verdade: texto ao vivo na tela, 
   const sessao = execs[0].args[execs[0].args.indexOf("--session-id") + 1];
   assert.equal(execs[1].args[execs[1].args.indexOf("--resume") + 1], sessao, "a segunda rodada retoma a sessão da primeira");
   assert.equal(lerPassos(passosDir, card.conversa, 0).eventos.at(-1).tipo, "fim", "nada de texto ao vivo sobrando depois da etapa");
+});
+
+// Login expirado com o claude-falso e o rodarEtapa de verdade: o motivo do card é a frase do chat, não o texto cru do CLI.
+test("card de ponta a ponta: login expirado trava o card com a frase do chat", { skip: semBanco, timeout: 60_000 }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const passosDir = pasta(t, "est-passos-"), wt = pasta(t, "est-wt-");
+  const fim = JSON.stringify({ type: "result", subtype: "success", is_error: true, result: "Invalid API key · Please run /login", session_id: "s" });
+  const estados = new Map();
+  const cicloDoClaude = {
+    estadoDe: (c) => estados.get(c) ?? null,
+    preparar: async ({ conversa, card }) => { const e = estados.get(conversa) ?? { iniciada: false }; e.card = card; estados.set(conversa, e); return { cwd: wt, branch: "card/1", ub: false, primeira: !e.iniciada }; },
+    iniciou: (c) => { estados.get(c).iniciada = true; },
+    navegador: () => "nenhum",
+  };
+  let cc = null;
+  const m = montar(t, banco, { claudeCode: { rodarEtapa: (o) => cc.rodarEtapa(o) } });
+  cc = criarClaudeCode({ raiz: m.raiz, estadoPassos: () => passosDir, login: async () => ({ estado: "expirou", dica: "Login expirou." }), ciclo: cicloDoClaude, binario: process.execPath, binArgs: [FALSO_CLAUDE], env: {}, reposDir: join(m.raiz, "repos"), clonar: async () => {}, segredos: () => [],
+    rodar: (o) => rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ roteiro: [{ esperarStdin: "user" }, { escrever: fim }] }) } }) });
+  const card = await cardEm(m, banco);
+  await m.esteira.tique();
+  await m.esteira.ocioso();
+  const lido = await lerCard(banco, card.numero);
+  assert.deepEqual([lido.estado, lido.motivo], ["travou", "O Claude não está logado na VPS. Rode /login na VPS."], "antes: O Claude terminou com erro: Invalid API key · Please run /login");
 });
 
 // ---- Telegram do Desenvolvedor (site/servidor/telegram-painel.mjs): o card inteiro pelas mesmas rotas do painel ----

@@ -84,6 +84,9 @@ const DEPOIS_DO_COMMIT = (brain) => brain
 // --resume de uma sessão que o Claude Code não acha (histórico apagado, pasta de conta sem o link `projects`): a mensagem
 // roda de novo como conversa nova, com a nota da primeira mensagem, e o dono é avisado.
 const SEM_CONVERSA = /No conversation found with session ID/i;
+// O teste da esteira para a mesma falha (ops/esteira/esteira.mjs), mais largo: a etapa não troca a frase de um erro que a
+// esteira vai tratar como sessão sumida (o id da sessão pode ter "401" ou "403", que a leitura da chave recusada pegaria).
+const SEM_CONVERSA_NA_ESTEIRA = /No conversation found/i;
 const NOTA_RECOMECO = '[Painel: a sessão anterior desta conversa não abriu no Claude Code; esta é uma conversa nova, sem o histórico dela. Se precisar de algo de antes, pergunte.]';
 // "Rodar agora" (ou Esc) sem texto novo: o passo em curso é cortado e o turno novo precisa de uma `user` para começar. As mensagens
 // do dono que ainda esperavam entram junto, antes desta.
@@ -281,6 +284,25 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   function settingsDaEntrada({ p, soLeitura, pessoa, agente, id, extras, ajudantes, prospeccaoDoAgente = null }) {
     const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(extras.mcpConfig?.mcpServers.navegador), prospeccao: extras.prospeccao, aprende: extras.aprende, rotina: extras.rotina, conexoes: extras.conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes, node: process.execPath, script: HOOK, reposDir };
     return prospeccaoDoAgente ? configuracaoDoAgenteProspeccao({ ...sessao, ...prospeccaoDoAgente }) : configuracaoDaSessao({ ...sessao, escrita: true });
+  }
+
+  // Falha de um turno do Claude Code, lida do mesmo jeito no chat e na etapa do card (o limite fica com quem chama: 429 no
+  // chat, volta à fila no card). `lancou`: o `rodar` lançou (`falha` é o erro) ou voltou com `erro` (`falha` é o resultado);
+  // os textos que contam como login diferem entre os dois. Volta `{ tipo: 'chave' | 'login' | 'outro', frase }`. O login que
+  // falhou no resultado confere o estado da conta de novo, para a dica certa; `dica()` é a do login quando o rodar lançou.
+  async function falhaDoClaude(falha, { lancou, deepseek, conta, dica }) {
+    if (lancou) {
+      const texto = falha?.message ?? '';
+      if (deepseek) return /api key|auth|401|403/i.test(texto) ? { tipo: 'chave', frase: CHAVE_RECUSADA } : { tipo: 'outro', frase: 'O DeepSeek não conseguiu responder. Tente novamente.' };
+      return /login|auth|credential/i.test(texto) ? { tipo: 'login', frase: `O Claude pediu login. ${await dica()}` } : { tipo: 'outro', frase: 'O Claude não conseguiu responder. Tente novamente.' };
+    }
+    const texto = falha?.erro ?? '';
+    if (deepseek && /api key|auth|401|403/i.test(texto)) return { tipo: 'chave', frase: CHAVE_RECUSADA };
+    if (/login|api key|auth/i.test(texto)) {
+      const e2 = await estado({ forcar: true, conta });
+      return { tipo: 'login', frase: ligado() && conta !== 'pessoal' ? `O login da conta ${conta} expirou. ${e2.dica}` : 'O Claude não está logado na VPS. Rode /login na VPS.' };
+    }
+    return { tipo: 'outro', frase: `O Claude terminou com erro: ${texto}` };
   }
 
   // Os passos da conversa (o arquivo que a tela lê ao vivo, ops/agente/passos.mjs). `passo(e)` grava um evento e `aoEvento` é o
@@ -528,8 +550,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           guardarUso(e.janelas);
           throw erro(429, fraseDaConta(e.limite));
         }
-        if (deepseek) throw erro(502, /api key|auth|401|403/i.test(e?.message ?? '') ? CHAVE_RECUSADA : 'O DeepSeek não conseguiu responder. Tente novamente.');
-        throw erro(502, /login|auth|credential/i.test(e?.message ?? '') ? `O Claude pediu login. ${login.dica}` : 'O Claude não conseguiu responder. Tente novamente.');
+        throw erro(502, (await falhaDoClaude(e, { lancou: true, deepseek, conta, dica: () => login.dica })).frase);
       }
       entrada.fase = 'fechando';
       await soltarExecucao(r.erro ? 'interrompida' : 'pronta');
@@ -539,9 +560,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           guardarUso(r.janelas);
           throw erro(429, fraseDaConta(r.limite));
         }
-        if (deepseek && /api key|auth|401|403/i.test(r.erro)) throw erro(503, CHAVE_RECUSADA);
-        if (/login|api key|auth/i.test(r.erro)) { const e2 = await estado({ forcar: true, conta }); throw erro(503, ligado() && conta !== 'pessoal' ? `O login da conta ${conta} expirou. ${e2.dica}` : 'O Claude não está logado na VPS. Rode /login na VPS.'); }
-        throw erro(502, `O Claude terminou com erro: ${r.erro}`);
+        const f = await falhaDoClaude(r, { lancou: false, deepseek, conta });
+        throw erro(f.tipo === 'outro' ? 502 : 503, f.frase);
       }
       guardarUso(r.janelas);
       // A última linha "Commit: ..." é o resumo para a mensagem do commit; não vai ao dono.
@@ -704,16 +724,30 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const esforco = CLAUDE_CODE.esforcos.includes(card.esforco) ? card.esforco : null;
     const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: deepseek ? card.modelo : CLAUDE_CODE.ref, modeloClaude, esforco, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
     etapas.set(id, registro);
+    // Login expirado ou chave recusada: o motivo do card leva a mesma frase do chat, no lugar do texto cru do CLI. O resto
+    // (silêncio, tempo, limite, cancelamento, sessão sumida e qualquer outro erro) segue como era. Falhar ao ler não troca nada.
+    const fraseDaFalha = async (falha, lancou) => {
+      if (falha?.cancelado || falha?.limite || SEM_CONVERSA_NA_ESTEIRA.test((lancou ? falha?.message : falha?.erro) ?? '')) return null;
+      try {
+        const f = await falhaDoClaude(falha, { lancou, deepseek, conta, dica: async () => (await estado({ forcar: true, conta })).dica });
+        return f.tipo === 'chave' || f.tipo === 'login' ? f.frase : null;
+      } catch { return null; }
+    };
     try {
       // Texto ao vivo (`parciais`), como no chat: só vai aos passos da conversa do card (passosDoTurno), nunca à esteira.
-      const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, parciais: true, sinal,
+      let r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, parciais: true, sinal,
         aoEvento: aoEventoDoTurno, aoPergunta, aoControle, ...(envConta && { env: envConta }),
         aoSessao: () => ciclo.iniciou(id) });
       ciclo.iniciou(id);
       guardarUso(r?.janelas);
+      // `fraseDoPainel`: a esteira usa o `erro` como motivo do card, sem o "O Claude terminou com erro:" na frente.
+      const frase = r?.erro ? await fraseDaFalha(r, false) : null;
+      if (frase) r = { ...r, erro: frase, fraseDoPainel: true };
       return r;
     } catch (e) {
       if (e?.limite) guardarUso(e.janelas);
+      const frase = e instanceof Error ? await fraseDaFalha(e, true) : null;
+      if (frase) e.message = frase;
       throw e;
     } finally {
       passo({ tipo: 'fim' }); if (etapas.get(id) === registro) etapas.delete(id);

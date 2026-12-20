@@ -1839,3 +1839,55 @@ test('rota mensagem do Claude Code: skill, projeto e resumo vão ao enviar', asy
   await a.post('/api/claude-code/mensagem', { texto: 'oi', conversa: CONVERSA, agente: AGENTE_INVENTADO });
   for (const k of ['skill', 'chamada', 'projeto', 'resumo']) assert.equal(k in recebidos[1], false, k);
 });
+
+// ---------- falha da etapa (miolo comum, passo 5): login e chave com a frase do chat, o resto como era ----------
+const CHAVE_DO_OPENCODE = 'O OpenCode recusou a chave (OPENCODE_API_KEY). Confira a assinatura do OpenCode Go e a chave no .env da VPS.';
+function etapaQueFalha(t, { falha, lancar = false, contas = false, login = { estado: 'expirou', dica: 'Login expirou: rode /login na VPS.' }, env = {} }) {
+  const raiz = raizDoCard(t);
+  if (contas) {
+    writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ ...CLIENTE_DO_DONO, modulos: { contasClaude: true } }));
+    writeFileSync(join(raiz, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'pessoal', contas: [{ nome: 'pessoal' }, { nome: 'trabalho' }] }));
+  }
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) };
+  const cc = criarClaudeCode({ raiz, env, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: async () => login, ciclo, reposDir: join(raiz, 'repos'), clonar: async () => {},
+    rodar: async () => { if (lancar) throw falha; return falha; } });
+  return (card = {}) => cc.rodarEtapa({ card: { ...CARD_INVENTADO, ...card }, etapa: 'dev', texto: '/x', sessao: CONVERSA, primeira: false, extraDirs: [], sinal: new AbortController().signal });
+}
+
+test('rodarEtapa: login expirado no resultado vira a frase do chat, pronta para o motivo do card', async (t) => {
+  const r = await etapaQueFalha(t, { falha: { erro: 'Invalid API key · Please run /login', sessao: CONVERSA } })();
+  assert.deepEqual([r.erro, r.fraseDoPainel], ['O Claude não está logado na VPS. Rode /login na VPS.', true]);
+  const daConta = await etapaQueFalha(t, { contas: true, falha: { erro: 'OAuth token has expired', sessao: CONVERSA } })({ conta: 'trabalho' });
+  assert.equal(daConta.erro, 'O login da conta trabalho expirou. Entre de novo na conta trabalho em Meu perfil › Contas do Claude.');
+});
+
+test('rodarEtapa: login pedido num erro lançado vira "O Claude pediu login" com a dica, como no chat', async (t) => {
+  const e = Object.assign(new Error('OAuth token has expired. Please run /login'), { gasto: { custo: 1 } });
+  await assert.rejects(etapaQueFalha(t, { falha: e, lancar: true })(), (x) => x === e && x.message === 'O Claude pediu login. Login expirou: rode /login na VPS.' && x.gasto.custo === 1);
+});
+
+test('rodarEtapa no DeepSeek: chave recusada (no resultado ou lançada) vira a frase do OpenCode', async (t) => {
+  const env = { OPENCODE_API_KEY: 'oc-x' };
+  const r = await etapaQueFalha(t, { env, falha: { erro: 'Invalid API key · Fix external API key', sessao: CONVERSA } })({ modelo: 'claude-code-deepseek' });
+  assert.deepEqual([r.erro, r.fraseDoPainel], [CHAVE_DO_OPENCODE, true]);
+  await assert.rejects(etapaQueFalha(t, { env, lancar: true, falha: new Error('401 Unauthorized') })({ modelo: 'claude-code-deepseek' }), (x) => x.message === CHAVE_DO_OPENCODE);
+});
+
+test('rodarEtapa: silêncio, outro erro, limite, cancelamento e sessão sumida seguem com o texto de sempre', async (t) => {
+  const env = { OPENCODE_API_KEY: 'oc-x' };
+  for (const msg of ['o Claude Code ficou 30 min sem responder', 'o claude saiu com código 1']) {
+    await assert.rejects(etapaQueFalha(t, { lancar: true, falha: new Error(msg) })(), (x) => x.message === msg, msg);
+  }
+  const outro = await etapaQueFalha(t, { falha: { erro: 'Tool crashed', sessao: CONVERSA } })();
+  assert.deepEqual([outro.erro, outro.fraseDoPainel], ['Tool crashed', undefined]);
+  const limite = { tipo: 'semanal', voltaEm: null };
+  const comLimite = await etapaQueFalha(t, { falha: { erro: 'Invalid API key · weekly limit', limite, sessao: CONVERSA } })();
+  assert.deepEqual([comLimite.erro, comLimite.fraseDoPainel], ['Invalid API key · weekly limit', undefined]);
+  await assert.rejects(etapaQueFalha(t, { lancar: true, falha: Object.assign(new Error('auth: limite'), { limite }) })(), (x) => x.message === 'auth: limite');
+  await assert.rejects(etapaQueFalha(t, { lancar: true, falha: Object.assign(new Error('cancelado auth'), { cancelado: true }) })(), (x) => x.message === 'cancelado auth');
+  // O id da sessão pode ter "401": a esteira recomeça a etapa, então a frase não pode trocar.
+  const sumiu = 'No conversation found with session ID: 6f5e4013-2b1a-4c9d-8e7f-a1b2c3d4e5f6';
+  const r = await etapaQueFalha(t, { env, falha: { erro: sumiu, sessao: CONVERSA } })({ modelo: 'claude-code-deepseek' });
+  assert.deepEqual([r.erro, r.fraseDoPainel], [sumiu, undefined]);
+  await assert.rejects(etapaQueFalha(t, { env, lancar: true, falha: new Error(sumiu) })({ modelo: 'claude-code-deepseek' }), (x) => x.message === sumiu);
+});

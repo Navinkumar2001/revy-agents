@@ -947,7 +947,8 @@ export function criarEsteira({
     // A marca de respondida entra antes de o card mudar de estado: quem olhar o card parado já a vê.
     await entrada?.gravando;
     if (resultado?.limite) return porLimite(dono, resultado.limite, despacho);
-    if (resultado?.erro) return travar(numero, `O Claude terminou com erro: ${resultado.erro}`, despacho);
+    // `fraseDoPainel` (login expirado, chave recusada): o rodarEtapa já traz a frase do chat, que vai como está.
+    if (resultado?.erro) return travar(numero, resultado.fraseDoPainel ? resultado.erro : `O Claude terminou com erro: ${resultado.erro}`, despacho);
     const resposta = textoDoResultado(resultado);
     // A fala que já entrou na hora não entra de novo. A final responde às mensagens que ele recebeu e ainda não tinha respondido.
     if (resposta && !entrada?.ditas.has(resposta)) {
