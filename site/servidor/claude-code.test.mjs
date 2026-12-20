@@ -865,7 +865,7 @@ test('enviar com claude-code-ember: mesmo caminho do DeepSeek, com o id do Ember
   const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: { OPENCODE_API_KEY: 'oc-x' }, estadoPassos: () => raiz, login: async () => ({ estado: 'expirou', dica: 'relogue' }), ciclo: cicloFalso(), rodar: async (o) => { chamadas.push(o); return ok(o); } });
   const r = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', modelo: 'claude-code-ember', esforco: 'max' });
   assert.equal(r.modelo, 'claude-code-ember');
-  assert.deepEqual(chamadas[0].provedor, { baseUrl: 'https://opencode.ai/zen/go', modelo: 'muse-ember-1.1-free', chave: 'oc-x' });
+  assert.deepEqual(chamadas[0].provedor, { baseUrl: 'https://opencode.ai/zen/go', modelo: 'muse-ember-1.1', chave: 'oc-x' });
   assert.equal(chamadas[0].esforco, 'max');
   const sem = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: {}, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: ok });
   await assert.rejects(sem.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', modelo: 'claude-code-ember' }), (e) => e.status === 503 && /OPENCODE_API_KEY/.test(e.message));

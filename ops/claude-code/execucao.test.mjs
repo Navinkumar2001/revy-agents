@@ -210,7 +210,7 @@ test('fluxo: o passo do ajudante leva o modelo na frente da tarefa; com provedor
   assert.equal(passo({ description: 'Ler a pasta A', prompt: 'x', model: 'haiku' }).detalhe, 'Haiku: Ler a pasta A');
   assert.equal(passo({ description: 'Ler a pasta A', prompt: 'x' }).detalhe, 'Ler a pasta A');
   // Com provedor, o ajudante roda no modelo dele, peça o agente o que pedir (CLAUDE_CODE_SUBAGENT_MODEL_FORCE).
-  assert.equal(passo({ description: 'Ler a pasta A', prompt: 'x', model: 'sonnet' }, { modeloDoAjudante: 'muse-ember-1.1-free' }).detalhe, 'Ember: Ler a pasta A');
+  assert.equal(passo({ description: 'Ler a pasta A', prompt: 'x', model: 'sonnet' }, { modeloDoAjudante: 'muse-ember-1.1' }).detalhe, 'Ember: Ler a pasta A');
   assert.equal(passo({ description: 'Ler a pasta A', prompt: 'x' }, { modeloDoAjudante: 'deepseek-v4.1-flash' }).detalhe, 'DeepSeek: Ler a pasta A');
 });
 
@@ -873,7 +873,7 @@ test('provedor: o DeepSeek leva a janela de 400 mil no ambiente; o Ember (1M) e 
   const [ds, ember] = readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(ds.janela, '400000');
   assert.equal(ds.args[ds.args.indexOf('--model') + 1], 'deepseek-v4.1-flash');
-  assert.equal(ember.args[ember.args.indexOf('--model') + 1], 'muse-ember-1.1-free');
+  assert.equal(ember.args[ember.args.indexOf('--model') + 1], 'muse-ember-1.1');
   assert.equal(ember.base, 'https://opencode.ai/zen/go');
   assert.equal(ember.chave, 'oc-x');
 });
