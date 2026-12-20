@@ -165,21 +165,36 @@ test('GitHub sem o gh aqui: diz que é pelo terminal e não conta no placar', { 
   assert.equal(await p.getByRole('button', { name: 'Continuar' }).isDisabled(), false);
 });
 
-test('Telegram: as três mensagens para o BotFather, o token, e o bot pareado', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Telegram: o mesmo painel do Configurar dos agentes, já no BotFather (nome e @ com o dono), o token, o pareamento e o bot pareado', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { hash: '#telegram' });
-  await p.locator('.cx-copias').waitFor();
-  assert.equal(await p.getByRole('link', { name: /Abrir o BotFather/ }).getAttribute('href'), 'https://t.me/BotFather');
-  assert.deepEqual(await p.locator('.cx-copias code').allInnerTexts(), ['/newbot', 'Revy do Bruno', 'revy_bruno_ab12_bot']);
+  const tg = p.locator('#passo #telegram.canal');
+  await tg.locator('.cn-copias').waitFor();
+  assert.equal(await tg.getByRole('link', { name: /Abra o BotFather/ }).getAttribute('href'), 'https://t.me/BotFather');
+  assert.match(await tg.locator('.cn-passos > li').first().textContent(), /\/newbot/);
+  assert.deepEqual(await tg.locator('.cn-copias code').allInnerTexts(), ['Revy do Bruno', 'revy_bruno_ab12_bot']);
+  // Sem bot, o passo é o próprio pedido: não há "Cancelar" que volte para um painel vazio.
+  assert.equal(await tg.getByRole('button', { name: 'Cancelar' }).count(), 0);
   await foto(p, 'telegram');
-  await p.locator('#token-tg').fill('123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw');
-  await p.locator('#token-tg').press('Enter');
-  await p.getByText('Bot @revy_bruno_ab12_bot encontrado').waitFor();
+  await tg.getByLabel('Token que o BotFather mandou').fill('123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw');
+  await tg.getByLabel('Token que o BotFather mandou').press('Enter');
+  await tg.getByRole('heading', { name: 'Agora diga quem é você' }).waitFor();
   assert.deepEqual(p.estado.pedidos.at(-1), ['telegram', { id: 'revy', token: '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw' }]);
-  assert.equal(await p.getByRole('link', { name: /Abrir meu bot/ }).getAttribute('href'), 'https://t.me/revy_bruno_ab12_bot?start=c0d1g0');
+  assert.equal(await tg.getByRole('link', { name: 'Abrir no Telegram' }).getAttribute('href'), 'https://t.me/revy_bruno_ab12_bot?start=c0d1g0');
   p.estado.tgPronto = true;
-  await p.getByText('Pareado com você · @revy_bruno_ab12_bot').waitFor();
+  await tg.getByRole('heading', { name: '@revy_bruno_ab12_bot' }).waitFor();
   assert.equal(await p.locator('#opc').innerText(), 'Opcionais: 1 de 2');
+  assert.equal(await p.getByRole('button', { name: 'Continuar' }).isDisabled(), false);
   assert.deepEqual(p.erros, []);
+});
+
+test('Telegram: colar o token inteiro conecta sozinho', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { hash: '#telegram' });
+  const campo = p.locator('#passo #tg-token');
+  await campo.waitFor();
+  await campo.focus();
+  await p.evaluate(() => { const i = document.getElementById('tg-token'); const d = new DataTransfer(); d.setData('text/plain', '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw'); i.value = d.getData('text/plain'); i.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true })); });
+  await p.locator('#passo').getByRole('heading', { name: 'Agora diga quem é você' }).waitFor();
+  assert.deepEqual(p.estado.pedidos.at(-1), ['telegram', { id: 'revy', token: '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw' }]);
 });
 
 test('WhatsApp: o mesmo cartão da tela Conexões dentro do passo', { skip: !CHROME, timeout: 60000 }, async t => {
@@ -236,7 +251,7 @@ test('quem não é dono não abre a página', { skip: !CHROME, timeout: 60000 },
 test('celular 390: os passos viram pílulas, tudo cabe na largura, claro e escuro', { skip: !CHROME, timeout: 60000 }, async t => {
   for (const tema of ['light', 'dark']) {
     const p = await subir(t, { largura: 390, altura: 844, tema, hash: '#telegram' });
-    await p.locator('.cx-copias').waitFor();
+    await p.locator('#passo .cn-copias').waitFor();
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'sem rolagem de lado');
     await foto(p, `telegram-390-${tema}`);
   }
@@ -253,7 +268,7 @@ test('prints de cada passo', { skip: !CHROME || !process.env.FOTOS, timeout: 240
     e.cfg.composio.ligada = true; await p.evaluate(() => { location.hash = '#composio'; location.reload(); });
     await p.locator('#passo .app').first().waitFor(); await foto(p, `composio-apps-${sufixo}`);
     await p.locator('.cx-passos [data-i="3"]').click(); await p.getByRole('button', { name: 'Entrar no GitHub' }).click(); await p.locator('.cx-codigo').waitFor(); await foto(p, `github-${sufixo}`);
-    await p.locator('.cx-passos [data-i="4"]').click(); await p.locator('.cx-copias').waitFor(); await foto(p, `telegram-${sufixo}`);
+    await p.locator('.cx-passos [data-i="4"]').click(); await p.locator('#passo .cn-copias').waitFor(); await foto(p, `telegram-${sufixo}`);
     await p.locator('.cx-passos [data-i="5"]').click(); await p.locator('#passo .wpp').waitFor(); await foto(p, `whatsapp-${sufixo}`);
     await p.evaluate(() => { location.hash = '#resumo'; }); await p.locator('#linhas li').first().waitFor(); await foto(p, `resumo-${sufixo}`);
     if (largura < 700) await p.locator('#sb-abrir').click();
