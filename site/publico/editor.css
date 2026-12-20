@@ -1,6 +1,5 @@
 .editor-page{background-size:40px 40px;min-height:100vh}
 .editor-header{display:flex;align-items:center;gap:26px;min-height:98px;padding:20px 30px;background:var(--raised);border-bottom:1px solid var(--line)}
-.back-link{display:flex;align-items:center;gap:5px;min-height:44px;color:var(--muted);font-size:13px;flex-shrink:0}.back-link:hover{color:var(--ink)}
 .editor-page svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 .editor-heading{display:flex;gap:10px;align-items:baseline;min-width:0}.editor-heading>span{color:var(--muted);font-size:13px;white-space:nowrap}.editor-heading h1{font-size:17px;overflow-wrap:anywhere;letter-spacing:-.025em}
 .conta-claude{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;white-space:nowrap}.conta-claude select{min-height:34px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--hover);color:var(--ink);font:inherit}

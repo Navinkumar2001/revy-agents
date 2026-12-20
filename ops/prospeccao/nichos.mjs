@@ -1,6 +1,6 @@
 // Nichos e listas do agente. O nicho é dado (regex, buscas, trechos), nunca código; o servidor valida e limita ao salvar.
 // Toda função recebe primeiro qualquer `{ consultar }`. Rascunho (proposto pelo agente) não vale até a pendência ser aprovada.
-import { erro } from "../comum/util.mjs";
+import { erro, ehObjeto as objeto } from "../comum/util.mjs";
 import { moldeDe } from "./print.mjs";
 
 const SLUG = /^[a-z][a-z0-9-]{1,39}$/;
@@ -11,7 +11,6 @@ const CAMPOS = ["slug", "nome", "canal", "buscas", "cidades", "profundidade", "e
 
 export const LISTAS_PADRAO = Object.freeze({ franquias: [], regiao: [], cidades: [], ignorar: [], persona: null });
 
-const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const texto = (v, max) => typeof v === "string" && v.length <= max;
 
 // Varre a expressão (bem escrita) pulando o que está escapado ou entre colchetes, e devolve o que recusar nela, se houver.

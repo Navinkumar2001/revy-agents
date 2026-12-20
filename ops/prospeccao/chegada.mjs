@@ -32,7 +32,7 @@ export const nomeSeguro = (lead, listas) => {
   return null;
 };
 
-const caminhoDoPrint = (print) => (typeof print === "string" ? print : print?.caminho ?? null);
+export const caminhoDoPrint = (print) => (typeof print === "string" ? print : print?.caminho ?? null);
 
 export function criarChegada({
   banco, raiz, agora = Date.now, fase = "2a", base = "", acordar = () => {}, acordarRespostas = () => {}, ocupados = new Set(), reconferir = new Set(),

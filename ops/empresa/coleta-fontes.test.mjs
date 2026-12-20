@@ -9,7 +9,6 @@ import { arquivoPessoas } from "../comum/caminhos.mjs";
 import { filaDe, pendentes, usarFila } from "./brain.mjs";
 import { PROJETO_DONOS, coletarFontes } from "./coleta-fontes.mjs";
 import { filaEmMemoria } from "./fila.mjs";
-import { lerFato } from "./fatos.mjs";
 import { lerProjeto, listarProjetos, podeVer } from "./projetos.mjs";
 
 const HOJE = "2026-11-01";

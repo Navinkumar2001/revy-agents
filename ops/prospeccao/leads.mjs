@@ -7,7 +7,7 @@ import { erro } from "../comum/util.mjs";
 import { PROSPECCAO_PADRAO } from "./config.mjs";
 import { registrarEvento } from "./eventos.mjs";
 import { COLUNAS, ETAPAS, colunaDoLead, devidoLembrete, enviosQueContamHoje, motivoSemFollowUp, tetoDoDia } from "./etapas.mjs";
-import { chaveTelefone, normalizar } from "./regras.mjs";
+import { chaveTelefone, iso, normalizar } from "./regras.mjs";
 
 // Campo do lead → coluna. `id`, `criado` e `atualizado` só se leem.
 const CAMPOS = {
@@ -23,7 +23,6 @@ const CAMPOS = {
 };
 const SO_LEITURA = new Set(["id", "criado", "atualizado"]);
 const JSON_CAMPOS = new Set(["aguardandoDono", "previa", "print", "enviadasPelaIA"]);
-const iso = (d) => (d == null ? null : new Date(d).toISOString());
 
 function paraLead(r) {
   if (!r) return null;
@@ -74,7 +73,7 @@ export async function listarLeads(banco, { agente, nicho, canal, etapas } = {}) 
 }
 
 // Sem `transacao`, o banco já é uma transação aberta (`{ consultar: q }`): roda nela.
-const emTransacao = (banco, fazer) => (banco.transacao ? banco.transacao((q) => fazer({ consultar: q })) : fazer(banco));
+export const emTransacao = (banco, fazer) => (banco.transacao ? banco.transacao((q) => fazer({ consultar: q })) : fazer(banco));
 
 /**
  * Trava o lead, aplica `fn` a ele (as funções de etapas.mjs) e grava só os campos que mudaram. Se `fn` lança, nada

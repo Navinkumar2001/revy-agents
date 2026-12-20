@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { gerarArquivo } from "./arquivos.mjs";
 import { lerDocumento } from "./documentos.mjs";
 import { linkOuPular } from "../testes/teste-fs.mjs";

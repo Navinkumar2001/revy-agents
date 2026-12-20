@@ -17,10 +17,10 @@
 // não deste arquivo. O alerta sai no stderr, a rodada sai com 2 e, com ALERTA_* no
 // ambiente (node --env-file=.env ops/operacao/timer.mjs), vai por email ao dono, uma vez
 // por dia por alerta (ops/operacao/alerta.mjs). Timer parado quem percebe é ops/operacao/vigia.mjs.
-import { execFile, spawn, spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { agentesComBot, agentesParaConfig, montarConfig, pessoasComTokenDoTimesheet } from "../agente/config.mjs";
 import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { lerCliente, moduloLigado } from "../comum/cliente.mjs";

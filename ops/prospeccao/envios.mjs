@@ -1,8 +1,8 @@
 // A fila de envio (prospeccao_envios). Só grava linhas: quem manda de verdade é o serviço (despacho.mjs).
 import { erro } from "../comum/util.mjs";
 import { TIPOS_ENVIO } from "./etapas.mjs";
+import { iso } from "./regras.mjs";
 
-const iso = (d) => (d == null ? null : new Date(d).toISOString());
 const CAMPOS = {
   estado: "estado", motivo: "motivo", data: "data", texto: "texto", modelo: "modelo", confirmado: "confirmado",
   enviadoEm: "enviado_em", pendencia: "pendencia", imagem: "imagem", variacao: "variacao", msgId: "msg_id",

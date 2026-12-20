@@ -1,6 +1,7 @@
 // Proposta de skill nascida numa conversa com a pessoa (módulo `guardarSkill`): a chave da conversa vem do plugin,
 // nunca do modelo, e a proposta fica pendente para aprovar ali. A fonte do "sim" (no fim) lê a fila e chama brain.mjs; o resto é puro.
 import { pessoaDaEntrada } from "../agente/agentes.mjs";
+import { semAcento } from "../comum/util.mjs";
 
 export const PROPOR_SKILL_RE = /^brain_[a-z0-9-]+__(?:propor_skill|recusou_skill)$/;
 const TELEGRAM_RE = /^agent:([a-z0-9-]+(?:--[a-z0-9-]+)?):telegram:direct:\d+$/;
@@ -165,7 +166,6 @@ export function resumoDaSkill(p, { podeAprovar = false } = {}) {
   ].join("\n");
 }
 
-const semAcento = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 export function pedeTextoInteiro(texto) {
   if (typeof texto !== "string" || texto.length > 60) return false;
   const t = semAcento(texto).replace(/[.!?\s]+$/g, "").trim();

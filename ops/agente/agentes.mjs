@@ -6,7 +6,7 @@ import { ESTEIRA_PADRAO, validarEsteira } from "../esteira/config.mjs";
 import { CONTA_DA_PROSPECCAO, PROSPECCAO_PADRAO, validarProspeccao } from "../prospeccao/config.mjs";
 import { lerContas } from "../claude-code/contas.mjs";
 import { CLAUDE_CODE } from "./modelo.mjs";
-import { erro, gravarAtomico, ID_CONTA } from "../comum/util.mjs";
+import { erro, gravarAtomico, ID_CONTA, ehObjeto as objeto } from "../comum/util.mjs";
 
 export const REVY = "revy";
 export const PERSONAGENS = Object.freeze(["revy", "carreira", "trabalho", "financas", "prospeccao", "ideias", "atendimento", "agenda", "vendas", "divulgacao"]);
@@ -93,7 +93,6 @@ export function validarAgente(dados) {
 }
 
 const DOIS_TIPOS = "Um agente não pode ser de dois tipos: Desenvolvedor e Prospecção.";
-const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 // Raiz do arquivo: { agentes: { id: agente } }. Ausente = vazio; quebrado ou de forma errada lança.
 function lerRaiz(raiz) {

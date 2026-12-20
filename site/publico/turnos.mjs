@@ -29,7 +29,6 @@ export function mensagemAoVivo(estado, agora = Date.now()) {
   const etapa = [...estado.passos].reverse().find((p) => p.divisor)?.etapa;
   return doEstado(copia, Number.isFinite(estado.t0) ? agora - estado.t0 : undefined, { aoVivo: true, ...(etapa && { etapa }) });
 }
-export const turnoAoVivo = (eventos, agora = Date.now()) => ({ ...mensagemAoVivo(juntar(novoPassos(), eventos), agora), ...(etapaDe(eventos) && { etapa: etapaDe(eventos) }) });
 
 // Que turno vai com que resposta (Map índice da mensagem → índice do turno). Vale a resposta sem passos dita durante o turno
 // ou até 15 min depois do fim; o par mais perto do fim ganha primeiro, e cada lado entra uma vez. Assim a última fala de uma

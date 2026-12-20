@@ -1,7 +1,7 @@
 // Adaptador HTTP da tela Equipe: o registro de agentes (config/agentes.json) com as contas resolvidas pelo registro de
 // donas da Composio. Só o dono chega aqui (o servidor confere antes).
 import { readFileSync, rmSync } from 'node:fs';
-import { lerAgentes, criarAgente, definirAprende, salvarAgente, apagarAgente, slugDoNome, idValido, tipoDoAgente, botDoAgente, variavelDoBot, REVY, CONTAS_ESPECIAIS, PERSONAGENS } from '../../ops/agente/agentes.mjs';
+import { lerAgentes, criarAgente, definirAprende, salvarAgente, apagarAgente, slugDoNome, idValido, tipoDoAgente, botDoAgente, variavelDoBot, REVY, PERSONAGENS } from '../../ops/agente/agentes.mjs';
 import { definirVariavel, lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { arquivoAgentes, arquivoCrons, arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
@@ -146,8 +146,8 @@ function opcoesDaEsteira() {
   return { skills: SKILLS_DA_ETAPA, esteiraPadrao: ESTEIRA_PADRAO, etapasNoAr: ETAPAS_NO_AR };
 }
 
-const lerTexto = (arquivo) => { try { return readFileSync(arquivo, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
-const devolver = (arquivo, texto) => texto === null ? rmSync(arquivo, { force: true }) : gravarAtomico(arquivo, texto);
+export const lerTexto = (arquivo) => { try { return readFileSync(arquivo, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+export const devolver = (arquivo, texto) => texto === null ? rmSync(arquivo, { force: true }) : gravarAtomico(arquivo, texto);
 
 // Uma fila por raiz: criar, salvar e apagar rodam um de cada vez, então dois "Criar" iguais não viram `x` e `x-2`.
 // `ocupadas` conta as tarefas na fila de cada raiz (a etapa `fila` sai quando há outra na frente).

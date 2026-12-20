@@ -1,16 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, MAX_TEXTO, novoPassos, passoParaGravar, rotuloAtual, situacaoDaAprovacao } from './passos.mjs';
+import { abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, MAX_TEXTO, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
 
-test('juntar: início, fim por id e rótulo do que está rodando', () => {
+test('juntar: início e fim por id', () => {
   const e = novoPassos();
   juntar(e, [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo documentos' }]);
-  assert.equal(rotuloAtual(e), 'Lendo documentos…');
   juntar(e, [{ tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo documentos' }, { tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Lendo documentos', ms: 1500, ok: true }, { tipo: 'passo', fase: 'inicio', id: 'b', rotulo: 'Gerando o arquivo' }]);
   assert.deepEqual(e.passos.map(p => [p.id, p.ok, p.ms]), [['a', true, 1500], ['b', undefined, null]]);
-  assert.equal(rotuloAtual(e), 'Gerando o arquivo…');
   juntar(e, [{ tipo: 'passo', fase: 'fim', id: 'b', ms: 20, ok: false }, { tipo: 'pensamento', texto: 'x' }, { tipo: 'fim', ok: true }]);
-  assert.equal(e.passos[1].ok, false); assert.equal(e.pensamento, 'x'); assert.equal(e.fim, true); assert.equal(rotuloAtual(e), null);
+  assert.equal(e.passos[1].ok, false); assert.equal(e.pensamento, 'x'); assert.equal(e.fim, true);
 });
 
 test('juntar: o detalhe do fim vence o do início ("3 partes" vira "2 de 3 partes voltaram"); fim sem detalhe não apaga', () => {
@@ -57,7 +55,6 @@ test('juntar: skill lida vira "Usando a skill <nome>"', () => {
   const e = novoPassos();
   juntar(e, [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo documentos', skill: 'fonte' }]);
   assert.equal(e.passos[0].rotulo, 'Usando a skill fonte');
-  assert.equal(rotuloAtual(e), 'Usando a skill fonte…');
 });
 
 test('juntar: com o título da skill, o passo diz o título e guarda o slug à parte; sem título conhecido fica o slug', () => {
@@ -131,7 +128,6 @@ test('juntar: texto entre passos fica na ordem', () => {
     { tipo: 'texto', texto: 'Passou.' }]);
   assert.deepEqual(e.passos.map(p => p.texto ?? p.rotulo), ['Lendo x', 'Achei o arquivo.', 'Rodando: npm test', 'Passou.']);
   assert.deepEqual(e.passos.filter(p => p.texto).map(p => p.id), ['texto-1', 'texto-3']);
-  assert.equal(rotuloAtual(e), null);
 });
 
 test('juntar: detalhe e saída vão para o passo pelo id', () => {

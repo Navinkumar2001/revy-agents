@@ -14,7 +14,7 @@ import { moduloLigado } from "../../comum/cliente.mjs";
 import { raizDoWorkspace } from "../../comum/raizes.mjs";
 import { erro } from "../../comum/util.mjs";
 import { lerPessoas } from "../../pessoas/pessoa.mjs";
-import { chamarServico, DIAS_GUARDADOS, donoDoWhatsapp, MAX_SAIDA, MAX_TEXTO_ENVIO, MODULO, lerSituacoes, pastaDoServico, pessoaValida } from "./comum.mjs";
+import { chamarServico, DIAS_GUARDADOS, donoDoWhatsapp, MAX_SAIDA, MAX_TEXTO_ENVIO, MODULO, lerSituacoes, pastaDoServico } from "./comum.mjs";
 import { guardaDe } from "./guarda.mjs";
 import { anotarLeitura } from "./rastro.mjs";
 import { numeroLegivel } from "./mensagens.mjs";

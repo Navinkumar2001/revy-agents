@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  abandonou, chegou, comecou, ligar, ligarRespostas, novoDespertador, prontas, respondida, soltar, soltarNaMao, terminou, travar,
+  abandonou, chegou, comecou, ligar, novoDespertador, prontas, respondida, soltar, soltarNaMao, terminou, travar,
 } from './despertador.mjs'
 
 test('rodada parada pelo Gustavo não conta tentativa e a loja continua esperando', () => {
@@ -179,36 +179,4 @@ test('o despertador lembra o modelo de quem ligou as respostas', () => {
   ligar(d, false)
   assert.equal(d.modelo, 'claude')
   assert.equal(d.ligado, false)
-})
-
-test('ligarRespostas: ligar exige o motor do modelo pronto e, recusado, não muda nada', () => {
-  const d = novoDespertador()
-  d.modelo = 'claude'
-  const pronto = (m) => m === 'claude'
-  assert.deepEqual(ligarRespostas(d, { ligar: true, modelo: 'deepseek' }, pronto), { ok: false, erro: 'agente-desligado' })
-  assert.equal(d.ligado, false)
-  assert.equal(d.modelo, 'claude')
-  // Sem modelo, vale o atual.
-  d.modelo = 'deepseek'
-  assert.deepEqual(ligarRespostas(d, { ligar: true }, pronto), { ok: false, erro: 'agente-desligado' })
-  assert.equal(d.ligado, false)
-  assert.deepEqual(ligarRespostas(d, { ligar: true, modelo: 'claude' }, pronto), { ok: true })
-  assert.equal(d.ligado, true)
-  assert.equal(d.modelo, 'claude')
-})
-
-test('ligarRespostas: desligar só mexe no interruptor, mesmo com modelo e motor fora', () => {
-  const d = novoDespertador()
-  ligar(d, true, 'claude')
-  assert.deepEqual(ligarRespostas(d, { ligar: false, modelo: 'deepseek' }, () => false), { ok: true })
-  assert.equal(d.ligado, false)
-  assert.equal(d.modelo, 'claude')
-})
-
-test('ligarRespostas: ligar sem modelo no bloco recusa', () => {
-  const d = novoDespertador()
-  assert.deepEqual(ligarRespostas(d, { ligar: true }, (m) => Boolean(m)), { ok: false, erro: 'agente-desligado' })
-  assert.equal(d.ligado, false)
-  assert.deepEqual(ligarRespostas(d, { ligar: true, modelo: 'claude-code-deepseek' }, (m) => Boolean(m)), { ok: true })
-  assert.equal(d.modelo, 'claude-code-deepseek')
 })

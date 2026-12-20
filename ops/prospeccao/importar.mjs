@@ -17,7 +17,7 @@ import { bancoPreguicoso } from "../comum/banco.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { definirVariavel, lerVariaveis } from "../comum/env-arquivo.mjs";
 import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
-import { erro, escapar } from "../comum/util.mjs";
+import { erro, escapar, ehObjeto as objeto } from "../comum/util.mjs";
 import { pastaDaProspeccao } from "./config.mjs";
 import { ETAPAS, TIPOS_ENVIO, hashDoTexto } from "./etapas.mjs";
 import { inserirLead, mudarLead } from "./leads.mjs";
@@ -38,7 +38,6 @@ const IDENTIDADE = new Set(["placeId", "instagram", "telefone", "chaveTelefone",
 
 export const variavelDoPix = (agente) => `PROSPECCAO_PIX_${agente.toUpperCase().replaceAll("-", "_")}`;
 
-const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const contarPor = (lista, campo) => lista.reduce((n, l) => ({ ...n, [l[campo]]: (n[l[campo]] ?? 0) + 1 }), {});
 
 // A chave PIX num texto: a grafia guardada casa sempre, mesmo colada em letra ou número. Além dela, a chave como alguém

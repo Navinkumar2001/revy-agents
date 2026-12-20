@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lstatSync, readdirSync, readFileSync, existsSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { nomeDeSkillDoMotor, SO_DO_WORKSPACE } from "./skills-do-motor.mjs";
 

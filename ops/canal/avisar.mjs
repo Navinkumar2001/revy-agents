@@ -5,7 +5,7 @@
 // Por isso, como comando, ele carrega o .env do brain sozinho (sem sobrescrever o que já está no ambiente).
 // Sai 0 se enviou, 1 se não; na falha, uma linha curta no stderr.
 import { existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { enviarTelegram, configDoTelegram } from "./telegram.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";

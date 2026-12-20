@@ -49,7 +49,7 @@ export function assinar({ chave, segredo, regiao, metodo, url, cabecalhos = {}, 
   return { ...semHost, authorization: `AWS4-HMAC-SHA256 Credential=${chave}/${escopo}, SignedHeaders=${nomes.join(";")}, Signature=${assinatura}` };
 }
 
-const falha = (causa) => Object.assign(new Error(causa), { causaFixa: true });
+export const falha = (causa) => Object.assign(new Error(causa), { causaFixa: true });
 
 async function pedido(cfg, metodo, chaveObjeto, { query = "", corpo, buscar = fetch } = {}) {
   const url = new URL(`${cfg.endpoint}/${codificar(cfg.bucket)}${chaveObjeto ? `/${codificar(chaveObjeto)}` : ""}${query}`);

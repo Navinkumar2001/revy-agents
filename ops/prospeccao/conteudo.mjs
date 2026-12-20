@@ -10,6 +10,7 @@
 //            `credito: { nome, perfil }` (perfil = https://unsplash.com/@usuario); o site ganha a linha "Fotos: <nome> no Unsplash"
 // Sem parser: troca de string sobre os trechos de texto e as tags, conferida contra o HTML antes de valer (`conferirConteudo`).
 import { escapar } from "./vitrine.mjs";
+import { ehObjeto as objetoSimples } from "../comum/util.mjs";
 
 const COR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const FAMILIA = /^[A-Za-z0-9 ,'-]{1,120}$/;
@@ -39,7 +40,6 @@ export function fotoDoUnsplash(v) {
 export const perfilDoUnsplash = (v) => typeof v === "string" && PERFIL_UNSPLASH.test(v);
 
 const falha = (msg) => { const e = new Error(`conteúdo: ${msg}`); e.status = 400; return e; };
-const objetoSimples = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const textoCurto = (v, max, rotulo, { vazio = false } = {}) => {
   if (typeof v !== "string" || v.length > max || (!vazio && !v.trim()) || CONTROLE.test(v)) throw falha(`${rotulo} deve ser um texto de até ${max} caracteres, sem < > nem quebra estranha`);
   return v;

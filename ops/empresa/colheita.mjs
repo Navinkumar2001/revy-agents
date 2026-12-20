@@ -11,7 +11,7 @@
 //   node ops/empresa/colheita.mjs [--json]
 //   node ops/empresa/colheita.mjs resolver <numero|chave>   [--raiz <dir>]
 import { readFileSync, readdirSync } from "node:fs";
-import { dirname, join, resolve as caminho } from "node:path";
+import { join, resolve as caminho } from "node:path";
 import { pathToFileURL } from "node:url";
 import { umaLinha } from "../rotinas/evento.mjs";
 import { gravarAtomico } from "../comum/util.mjs";

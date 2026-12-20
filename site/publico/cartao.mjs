@@ -86,11 +86,6 @@ export function fontesDoResumo(passos) {
   return `${fontes.slice(0, 2).join(', ')} e mais ${fontes.length - 2}`;
 }
 
-export function fraseAoVivo(passos) {
-  const rodando = daTool(passos).findLast(p => p.ok === undefined);
-  return rodando ? `${fraseDoPasso(rodando.rotulo)}…` : 'Pensando…';
-}
-
 export function estadoDoCartao({ passos, fim, parado, aprovacoes, pergunta, agora }) {
   const feitos = daTool(passos);
   if (!feitos.length) return null;

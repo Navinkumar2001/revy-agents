@@ -20,6 +20,7 @@
 // - perdido só a etapa atual (é final): quem se perdeu numa etapa intermediária antes de 16/12 só conta nas marcas de hora.
 import { erro } from "../comum/util.mjs";
 import { listarNichos } from "./nichos.mjs";
+import { ms } from "./regras.mjs";
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 const CONVERSA = ["respondeu", "viu-exemplo", "negociando", "call", "entrada-paga", "entregue"];
@@ -52,7 +53,6 @@ const mediana = (xs) => {
 const rotulo = (v) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ").slice(0, 40) || "sem motivo";
 const topo = (mapa, n = 3) => [...mapa].sort((a, b) => b[1] - a[1]).slice(0, n).map(([motivo, vezes]) => ({ motivo, vezes }));
 const somar = (mapa, chave) => mapa.set(chave, (mapa.get(chave) ?? 0) + 1);
-const ms = (d) => (d == null ? null : new Date(d).getTime());
 const RAJADA_MS = 60 * 1000;
 const NOSSA_SEGUNDA = ["resposta", "segunda", "previa", "follow-up"];
 

@@ -1,7 +1,7 @@
 // O que o sino do painel mostra além dos pedidos de aprovação: resultado de rotina, lembrete e alerta.
 // Fica em estado/avisos.json (fora do git): os 50 mais recentes e o instante da última leitura.
 // Registrar nunca derruba quem chama: o aviso do sino é cortesia, o canal real (Telegram) já saiu.
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gravarAtomico } from "../comum/util.mjs";
 

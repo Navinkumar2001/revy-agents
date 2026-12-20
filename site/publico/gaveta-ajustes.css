@@ -12,7 +12,7 @@
 .gv-tela[hidden]{display:none}
 .gv-topo{display:flex;align-items:center;gap:6px;min-height:56px;padding:0 8px 0 16px;border-bottom:1px solid var(--line)}
 .gv-topo h2{flex:1;margin:0;font-size:15px;font-weight:650;letter-spacing:-.01em}
-.gv-sub-topo h2,#gv-sub .gv-topo h2{text-align:left}
+#gv-sub .gv-topo h2{text-align:left}
 #gv-sub .gv-topo{padding-left:4px}
 .editor-page .gv-icone{flex:none;display:grid;place-items:center;width:44px;height:44px;min-height:44px;padding:0;border:0;border-radius:10px;background:transparent;color:var(--muted);cursor:pointer}
 .editor-page .gv-icone:hover{background:var(--hover);color:var(--ink)}

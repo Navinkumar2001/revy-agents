@@ -2,7 +2,6 @@
 .projetos header p,.ajuda{color:var(--muted);line-height:1.7;margin:8px 0 0;font-size:12px}
 .projetos header p{font-size:13px;margin-top:12px}
 .projetos h2{font-size:17px;font-weight:650;letter-spacing:-.025em;color:var(--ink);margin:0 0 4px}
-.vazio-proj{color:var(--muted);margin:10px 0 0;font-size:14px}
 .acoes{margin:16px 0 8px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .primary-button{background:var(--acao);border-color:var(--acao);color:var(--on-accent)}.primary-button:hover{background:var(--accent)!important;border-color:var(--accent)!important}
 .projetos button:disabled{opacity:.55;cursor:default}

@@ -1,7 +1,7 @@
 // Regras da lista da Equipe, sem DOM: a ordem (Revy, soltos, grupos) e a hora curta da última mensagem.
 const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const doisDigitos = (n) => String(n).padStart(2, '0');
-const meiaNoite = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+export const meiaNoite = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
 // Hoje "20:24"; ontem "ontem"; de 2 a 6 dias atrás o dia curto ("qui"); antes disso "07/12". Data ilegível: vazio.
 export function horaCurta(quando, agora = new Date()) {

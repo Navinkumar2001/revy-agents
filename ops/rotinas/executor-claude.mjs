@@ -19,7 +19,7 @@ import { registrarErro } from "../comum/erros.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { repoValido } from "../esteira/config.mjs";
 import { ESPERA_ESTEIRA_AVISO_MS, MAX_TENTATIVAS, MAX_TEXTO_AO_DONO } from "./constantes.mjs";
-import { ehDeEvento, executorDe, validarEntrega, validarExecutor } from "./evento.mjs";
+import { ehDeEvento, executorDe, umaLinha, validarEntrega, validarExecutor } from "./evento.mjs";
 import { tokenDoServidor } from "./github.mjs";
 import { entregaReview } from "./review.mjs";
 import { mensagemDoItem } from "./rodada.mjs";
@@ -32,11 +32,6 @@ const LIMITE_SEM_HORA_MS = 30 * 60_000; // limite no meio da execução sem hora
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FUSO = "America/Sao_Paulo";
 
-// Texto de terceiro (título da PR) e de erro numa linha só: sem controle, sem bidi/invisível, curto.
-const umaLinha = (s, max) => {
-  const t = String(s ?? "").replace(/[\p{Cf}]/gu, "").replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ").trim();
-  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
-};
 // Invisíveis (Cf: zero-width, bidi) saem ANTES da máscara: tirá-los depois remontaria um token intercalado com eles.
 const semInvisivel = (s) => String(s ?? "").replace(/[\p{Cf}]/gu, "");
 const cortar = (s, max) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);

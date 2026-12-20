@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CABECALHO_CONTEXTO, MAX_TITULO_DECISAO, barrasDe, criarTranscritor, deBase64, deFloat, estadoDaVoz, legendaCurta, mensagemDeAudio, mensagemDeContexto, mensagemDeDecisao, nivel, ondaDePensar, paraBase64, paraPcm16, pcmDeBytes, pedidoDaChamada, reamostrar, relogio, respostaDeFerramenta, suavizar, urlDoGoogle, usaScheduling } from './voz.mjs';
+import { CABECALHO_CONTEXTO, MAX_TITULO_DECISAO, criarTranscritor, deBase64, deFloat, estadoDaVoz, legendaCurta, mensagemDeAudio, mensagemDeContexto, mensagemDeDecisao, nivel, paraBase64, paraPcm16, pcmDeBytes, pedidoDaChamada, reamostrar, relogio, respostaDeFerramenta, urlDoGoogle, usaScheduling } from './voz.mjs';
 
 const BOM = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 
@@ -156,31 +156,6 @@ test('relógio e estado', () => {
   assert.equal(estadoDaVoz({ pensando: true, falando: true }), 'pensando');
   assert.equal(estadoDaVoz({ pensando: false, falando: true }), 'falando');
   assert.equal(estadoDaVoz({ pensando: false, falando: false }), 'ouvindo');
-});
-
-test('barras: espelhadas, de 0 a 1, com graves e agudos no lugar certo', () => {
-  const n = 96, freq = new Uint8Array(256), saida = new Float32Array(n);
-  freq.fill(0); freq[0] = 255; freq[1] = 255;
-  barrasDe(freq, n, saida);
-  assert.ok(saida[0] > 0.9, 'grave forte no topo do anel');
-  for (let i = 1; i < n; i++) assert.equal(saida[i], saida[n - i], `espelho ${i}`);
-  assert.ok(saida.every((v) => v >= 0 && v <= 1));
-  assert.ok(saida[n / 2] < 0.05, 'agudo quieto embaixo');
-  freq.fill(0); barrasDe(freq, n, saida);
-  assert.ok(saida.every((v) => v === 0), 'silêncio = zero');
-});
-
-test('suavizar sobe rápido, desce devagar e devolve a média', () => {
-  const atual = new Float32Array(4), alvo = Float32Array.from([1, 1, 1, 1]);
-  const m1 = suavizar(atual, alvo, 4);
-  assert.ok(Math.abs(atual[0] - 0.55) < 1e-6 && Math.abs(m1 - 0.55) < 1e-6);
-  suavizar(atual, new Float32Array(4), 4);
-  assert.ok(Math.abs(atual[0] - 0.55 * (1 - 0.14)) < 1e-6);
-});
-
-test('onda de pensar fica dentro de 0 a 1', () => {
-  const s = new Float32Array(96);
-  for (const t of [0, 1.3, 7, 100]) { ondaDePensar(s, 96, t); assert.ok(s.every((v) => v >= 0 && v <= 1)); }
 });
 
 test('transcritor: marcadores do Gemini como <no speech> e {pause} não viram fala', () => {

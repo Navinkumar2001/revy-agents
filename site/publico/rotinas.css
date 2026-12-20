@@ -145,13 +145,13 @@
 /* Marcas: cada execução de hoje. Disco cheio = já rodou (a cor é o resultado); anel com ponto = vai rodar (o símbolo do cron no mapa). */
 .ponto{--c:var(--muted);position:relative;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--c);color:var(--bg);box-shadow:0 0 0 4px var(--pista-fundo);transition:transform .2s var(--mola)}
 .ponto svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
-[data-estado=entregue]>.ponto,.marca-mini[data-estado=entregue]{--c:var(--entregue)}
-[data-estado=nada]>.ponto,.marca-mini[data-estado=nada]{--c:var(--nada)}
-[data-estado="sem entrega"]>.ponto,.marca-mini[data-estado="sem entrega"]{--c:var(--nada)}
-[data-estado=falha]>.ponto,.marca-mini[data-estado=falha]{--c:var(--falha)}
-[data-estado="sem registro"]>.ponto,.marca-mini[data-estado="sem registro"]{--c:var(--sem-registro)}
-[data-estado=previsto]>.ponto,.marca-mini[data-estado=previsto]{--c:var(--previsto)}
-[data-estado=desligada]>.ponto,.marca-mini[data-estado=desligada]{--c:var(--desligada)}
+[data-estado=entregue]>.ponto{--c:var(--entregue)}
+[data-estado=nada]>.ponto{--c:var(--nada)}
+[data-estado="sem entrega"]>.ponto{--c:var(--nada)}
+[data-estado=falha]>.ponto{--c:var(--falha)}
+[data-estado="sem registro"]>.ponto{--c:var(--sem-registro)}
+[data-estado=previsto]>.ponto{--c:var(--previsto)}
+[data-estado=desligada]>.ponto{--c:var(--desligada)}
 /* Ainda não rodou: anel. */
 [data-estado=previsto]>.ponto{background:var(--pista-fundo);border:2px solid var(--c);color:var(--c)}
 [data-estado=previsto]>.ponto svg{fill:currentColor;stroke:none}

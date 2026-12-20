@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, areaDoLote, areaDoTicket, loteAtual, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, mesmaArea, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte, falasDoDono, pedeDesfazer } from "./etapas.mjs";
+import { ABERTURA_DO_QA, tituloDaPr, ETAPAS_NO_AR, EMBUTIDAS, areaDoLote, areaDoTicket, loteAtual, loteDoTicket, mecanicoDoTicket, criteriosDoSpec, desdeDaChecagem, blocoDeMensagens, lerDiscordancias, linhaDoEstado, linhaDosTestes, pedidoDeContinuacao, lerQa, lerReview, reviewLegivel, rodadaAnterior, semDescartados, skillsDaEtapa, ultimoRetorno, voltaDoReview, SKILLS_DA_ETAPA, lerMarcador, lerTickets, pedidoDaEtapa, pronta, seguinte, falasDoDono, pedeDesfazer } from "./etapas.mjs";
 
 const todas = { grill: true, produto: true, design: true, dev: true, qa: true, review: true };
 const pasta = () => mkdtempSync(join(tmpdir(), "etapas-"));
@@ -620,16 +620,11 @@ test("Dev: o pedido lista os testes que a checagem vai rodar e diz que os de tel
   assert.equal(linhaDosTestes(null), null);
 });
 
-test("área do ticket: a marca (Área: x), sem acento nem caixa; mesmaArea só com as duas marcas iguais", () => {
+test("área do ticket: a marca (Área: x), sem acento nem caixa", () => {
   assert.equal(areaDoTicket("Lista de conversas (Área: Chat)"), "chat");
   assert.equal(areaDoTicket("Botão\nPassos: x (area: Configurações )"), "configuracoes");
   assert.equal(areaDoTicket("Sem marca"), null);
   assert.equal(areaDoTicket(undefined), null);
-  const spec = "## Tickets\n\n1. Lista (Área: chat)\n2. Envio (área: Chat)\n3. Conta (Área: conta)\n4. Sem marca\n5. Outro sem marca\n";
-  assert.equal(mesmaArea(spec, 0, 1), true);
-  assert.equal(mesmaArea(spec, 1, 2), false);
-  assert.equal(mesmaArea(spec, 3, 4), false, "sem marca é sessão nova");
-  assert.equal(mesmaArea(spec, 2, 9), false);
 });
 
 test("Produto pede a seção Entregas (2 a 3 no médio, 4 a 6 no grande), com título, critérios, área, lote e Mecânico", () => {

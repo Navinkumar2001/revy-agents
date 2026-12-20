@@ -54,8 +54,6 @@ test("avisar: o aparelho com o painel visível não recebe, os outros sim; apaga
   assert.equal(await push.avisar("gustavo", { titulo: "oi" }, { agora: agora + PRESENCA_MS + 1 }), 2);
   assert.deepEqual(enviados.map((e) => e[0]).sort(), ["https://push.exemplo.invalid/1", "https://push.exemplo.invalid/4"]);
   assert.deepEqual((await banco.consultar("select endpoint from push_inscricoes order by endpoint")).rows.map((r) => r.endpoint), ["https://push.exemplo.invalid/1", "https://push.exemplo.invalid/3", "https://push.exemplo.invalid/4"]);
-  assert.deepEqual(await push.remover("vanusa", "https://push.exemplo.invalid/1"), { removido: false });
-  assert.deepEqual(await push.remover("vanusa", "https://push.exemplo.invalid/3"), { removido: true });
 });
 
 test("aviso de proposta: título curto, corpo que diz o que é, toque abre a fila", () => {

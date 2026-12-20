@@ -9,6 +9,7 @@ import { PERFIL_REFLEXAO, lerPessoas } from "../pessoas/pessoa.mjs";
 import { PASTAS_INTERNAS } from "../comum/caminhos.mjs";
 import { podeVer } from "./projetos.mjs";
 import { RESPOSTA_COM_WHATSAPP } from "../conexoes/whatsapp-pessoal/rastro.mjs";
+import { semAcento as normalizar } from "../comum/util.mjs";
 
 export const MAX_RESULTADOS = 10;
 const CANDIDATOS = 100;
@@ -80,8 +81,6 @@ export async function atualizarIndice({ raiz, banco, cabeca = cabecaDoGit(raiz) 
   await banco.consultar("insert into busca_estado (chave, valor) values ('cabeca', $1) on conflict (chave) do update set valor = $1", [cabeca ?? ""]);
   return { pulado: false, indexados, removidos: sumidos.length };
 }
-
-const normalizar = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 // A primeira linha que tem alguma das palavras (por prefixo, já que o português flexiona); sem achar, a primeira.
 function trechoDe(texto, consulta) {

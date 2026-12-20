@@ -184,23 +184,18 @@ html{background:var(--bg)}
 .editor-page .editor-heading>span{font:600 12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
 .editor-page .editor-heading h1{margin:0;font-size:17px;font-weight:650;letter-spacing:-.025em}
 .editor-page .save-actions{gap:12px}
-.editor-page .primary-button,.editor-page .composer-bottom button[type=submit]{color:var(--on-accent)}
+.editor-page .primary-button{color:var(--on-accent)}
 .editor-page .editor-status,.editor-page .conflict-bar{border:1px solid;border-radius:8px;padding:9px 12px;font-size:12px;flex-shrink:0}
 .editor-page .editor-workspace,.editor-page .conversa-workspace{flex:1;width:auto;height:auto;min-height:0;max-width:none;margin:0;padding:0;gap:12px}
-.editor-page .document-pane,.editor-page .chat-pane,.editor-page .conversa-workspace>.chat-pane,.editor-page .trilha{background:color-mix(in srgb,var(--surface) 82%,transparent);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.editor-page .document-pane,.editor-page .trilha{background:color-mix(in srgb,var(--surface) 82%,transparent);backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .editor-page .trilha{overflow:auto}
 .editor-page .document-toolbar,.editor-page .document-footer{background:none}
 .editor-page .document-content pre,.editor-page .edit-content textarea{background:none}
-.editor-page .hist-head h2,.editor-page .chat-title h2,.editor-page .propostas-pop h2{font-size:17px;font-weight:650;letter-spacing:-.025em}
-.editor-page .chat-intro h3{font-size:17px;font-weight:650;letter-spacing:-.025em}
 .editor-page .view-switch{display:flex;background:none;padding:0;margin:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .editor-page .view-switch button{border:0;border-radius:0;min-height:36px;padding:8px 13px;font:600 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);transition:color .2s,background .25s}
 .editor-page .view-switch button+button{border-left:1px solid var(--line)}
 .editor-page .view-switch button:hover{color:var(--ink);background:none}
 .editor-page .view-switch button[aria-pressed=true]{background:var(--acao);color:var(--on-accent)}
-.editor-page .chat-composer{border-color:var(--line);background:var(--poco);border-radius:10px}
-.editor-page .chat-composer:focus-within{border-color:var(--claro)}
-.editor-page .propostas-pop{background:color-mix(in srgb,var(--surface) 96%,transparent);backdrop-filter:blur(14px);border-radius:14px}
 
 /* Na Conversa o sino flutua no canto, como nas outras páginas: a conversa vai até a borda e só o topo do chat guarda o canto. */
 .editor-page .cv-topo{padding-right:calc(12px + 44px + .7em)}

@@ -1,7 +1,7 @@
 // Token por execução do MCP da prospecção: vale só enquanto a execução está `rodando`, e só o hash fica no banco.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
+import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { configMcp, conferirToken, novoToken } from "./mcp.mjs";
 import { abrirExecucao, fecharExecucao, recuperarExecucoes } from "./rodadas.mjs";
 

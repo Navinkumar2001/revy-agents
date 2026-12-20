@@ -6,7 +6,7 @@ import { descreverHorario, HORARIO_PERSONALIZADO, eDeUmaVez, execucoesDoDia, ler
 import { ligarRotina, mudarHorarioDaRotina } from '../../ops/aprovacao/rotinas.mjs';
 import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { arquivoCronsLog, relativo } from '../../ops/comum/caminhos.mjs';
-import { erro } from '../../ops/comum/util.mjs';
+import { erro, ehObjeto as objeto } from '../../ops/comum/util.mjs';
 import { lerAgentes } from '../../ops/agente/agentes.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { descreverExecutor, descreverGatilho, ehDeEvento } from '../../ops/rotinas/evento.mjs';
@@ -30,7 +30,6 @@ const ERROS_CONHECIDOS = [
 const MOTIVOS_SEM_ENTREGA = ['resposta vazia', 'sem canal de entrega'];
 const URL_DO_GITHUB = 'https://github.com/';
 
-const objeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const nomeDe = (id) => id.split('-').map((p) => p[0].toUpperCase() + p.slice(1)).join(' ');
 
 export const rotinasLigado = (raiz) => moduloLigado('rotinas', raiz);

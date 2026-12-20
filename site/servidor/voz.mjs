@@ -6,12 +6,11 @@
 //
 // Uma conexão ao gateway por chamada: é nela que chegam os eventos `chat` da consulta, como no Control UI.
 import { randomUUID } from 'node:crypto';
-import { erro } from '../../ops/comum/util.mjs';
+import { erro, ehObjeto as registro } from '../../ops/comum/util.mjs';
 import { portaDoGateway } from '../../ops/comum/portas.mjs';
 
 export function chaveDaConversa(pessoa, conversa) { return `agent:${pessoa}:explicit:${conversa.toLowerCase()}`; }
 
-export const URL_GATEWAY = 'ws://127.0.0.1:18789';
 export const urlDoGateway = (env = process.env) => `ws://127.0.0.1:${portaDoGateway(env)}`;
 // Teto de uso: a chamada cai sozinha. O navegador avisa a pessoa; o servidor é a trava de verdade.
 export const MINUTOS_POR_CHAMADA = 10;
@@ -28,8 +27,6 @@ const TEMPO_PEDIDO_MS = 30_000;
 const MAX_FALA = 8000;
 const FERRAMENTAS = new Set(['openclaw_agent_consult', 'openclaw_agent_control']);
 const ENTRADA = /^[\w.:-]{1,80}$/;
-
-const registro = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // O endereço do Google que chega do gateway: só wss no host do Google, sem usuário/senha e sem query/hash. O token de
 // uso único é colocado pelo navegador; uma URL com chave (o caminho não-constrained do gateway) nunca vai para lá.

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { turnoGravavel, turnoAoVivo, casarTurnos, rotuloDoTurno } from './turnos.mjs';
+import { turnoGravavel, mensagemAoVivo, casarTurnos, rotuloDoTurno } from './turnos.mjs';
+import { juntar, novoPassos } from './passos.mjs';
 import { montarTrace } from './trace.mjs';
 
 const T = Date.parse('2026-12-18T17:00:00Z');
@@ -33,9 +34,8 @@ test('turnoGravavel: turno só com o modelo (sem ferramenta) também tem Trace; 
   assert.equal(montarTrace(turnoGravavel({ desde: T, fim: T + 10, eventos: [{ t: T, tipo: 'inicio' }, { t: T + 10, tipo: 'fim' }] })), null);
 });
 
-test('turnoAoVivo: o passo que ainda roda entra com o tempo até agora; a duração é até agora', () => {
-  const vivo = EVENTOS.slice(0, 4);
-  const m = turnoAoVivo(vivo, T + 6100);
+test('mensagemAoVivo: o passo que ainda roda entra com o tempo até agora; a duração é até agora', () => {
+  const m = mensagemAoVivo(juntar(novoPassos(), EVENTOS.slice(0, 4)), T + 6100);
   assert.equal(m.duracao, 6100);
   const p = m.passos.find((x) => x.rotulo === 'Rodando um comando');
   assert.equal(p.ms, 2000);
@@ -68,8 +68,6 @@ test('casarTurnos: a última fala dita durante a etapa leva o Trace dela', () =>
 });
 
 test('mensagemAoVivo: não mexe no estado do cartão ao vivo', async () => {
-  const { juntar, novoPassos } = await import('./passos.mjs');
-  const { mensagemAoVivo } = await import('./turnos.mjs');
   const estado = juntar(novoPassos(), EVENTOS.slice(0, 4));
   const antes = JSON.stringify(estado);
   assert.equal(mensagemAoVivo(estado, T + 6100).etapa, 'dev');

@@ -27,7 +27,6 @@ import { montarMundo } from "./mundo.mjs";
 export const PERFIL = "brain-usuario";
 export const PORTA = 18795;
 const TETO_POR_PERGUNTA_MS = 300_000;
-const DIA = 24 * 3600_000;
 
 export function conferirAmbiente(env) {
   if (!env.BRAIN_DB_URL_TESTE?.trim()) throw new Error("falta BRAIN_DB_URL_TESTE: o comando só roda contra o banco de teste");

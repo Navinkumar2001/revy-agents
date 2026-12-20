@@ -11,7 +11,7 @@
 //   node ops/operacao/consumo.mjs [--raiz <dir>] [--estado <pasta do OpenClaw>]    imprime o uso de hoje
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { bancoPreguicoso, urlDoBanco } from "../comum/banco.mjs";
 import { pastaDeEstado, PREAMBULO } from "../aprovacao/crons.mjs";

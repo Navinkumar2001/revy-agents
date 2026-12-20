@@ -1,6 +1,6 @@
 // Config da esteira (pedido -> PR) do agente Desenvolvedor: etapas, freios, modelos e as regras de repo, push, main e brain.
 import { spawnSync } from "node:child_process";
-import { erro } from "../comum/util.mjs";
+import { erro, ehObjeto as objeto } from "../comum/util.mjs";
 import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCodeOpencode, temClaudeCodeDeepseek } from "../agente/modelo.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { nivelDo } from "./nivel.mjs";
@@ -18,7 +18,6 @@ export const TICKETS_JUNTOS = 2;
 // "." e "..", que virariam caminho.
 const REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._][A-Za-z0-9._-]*$/;
 const MAX_DONO = 39, MAX_NOME = 100;
-const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const FREIOS_MAX = { voltas: 20, semProgresso: 20, mesmaFalha: 20, processos: 4, ticketsJuntos: 6 };
 
 // `v.repos` (a lista de repos que existiu até 11 dez) é ignorado em qualquer formato e some no próximo Salvar.

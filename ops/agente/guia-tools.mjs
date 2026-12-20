@@ -8,6 +8,7 @@ import { agenteDaEntrada, pessoaDaEntrada } from "./agentes.mjs";
 import { conexoesDaEntrada, lerConexoes } from "../conexoes/conexoes-da-entrada.mjs";
 import { lerIntegracoesAtivas } from "../conexoes/integracoes.mjs";
 import { doPainel, orientacao } from "./ajudantes.mjs";
+import { ehObjeto as objeto } from "../comum/util.mjs";
 
 export const MAX_FERRAMENTAS = 15;
 export const MAX_CARACTERES = 6000;
@@ -75,7 +76,6 @@ function linhaDe(id, nome, def) {
   const { obrig, aceitos } = aceitosDe(def);
   return `- \`${id}\`: ${texto}. Obrigatório: ${obrig.length ? obrig.join(", ") : "nada"}.${aceitos.length ? ` Aceita: ${aceitos.join(", ")}.` : ""}`;
 }
-const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 export function montarGuia({ entrada, tools, definicoes = {}, existentes = new Set() }) {
   const allow = Array.isArray(tools?.allow) ? tools.allow : [];

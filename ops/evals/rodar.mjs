@@ -18,13 +18,13 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { CASOS, ELIMINATORIOS } from "./casos.mjs";
 import { avaliar } from "./criterios.mjs";
 import { adicionar } from "../pessoas/pessoa.mjs";
 import { filaDe, pendentes } from "../empresa/brain.mjs";
 import { raizDoWorkspace, ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
+import { opcao } from "../comum/util.mjs";
 
 const RAIZ = raizDoWorkspace();
 const TETO_MS = 150_000;
@@ -35,11 +35,6 @@ function lerEnv(arquivo) {
   if (!existsSync(arquivo)) return {};
   const pares = readFileSync(arquivo, "utf8").split("\n").map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean);
   return Object.fromEntries(pares.map((m) => [m[1], m[2].trim()]));
-}
-
-function opcao(nome) {
-  const i = process.argv.indexOf(`--${nome}`);
-  return i > 0 ? process.argv[i + 1] : null;
 }
 
 const ambiente = { ...ambienteComRaizes(RAIZ), ...lerEnv(join(RAIZ, ".env")), ...lerEnv(join(RAIZ, ".env.evals")) };

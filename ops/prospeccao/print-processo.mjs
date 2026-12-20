@@ -4,7 +4,7 @@
 // 1080×1350 @1,5 com os dois renders servidos pelo mesmo servidor local. Fala por uma linha JSON no stdout; nunca imprime
 // texto de lead.
 import { createServer } from "node:http";
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";

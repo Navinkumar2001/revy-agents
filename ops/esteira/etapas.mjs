@@ -527,12 +527,6 @@ export function loteDoTicket(ticket) {
 export function mecanicoDoTicket(ticket) {
   return /\(\s*mecanic[oa]\s*\)/i.test(String(ticket ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
 }
-// Os tickets `a` e `b` (índices, a partir de 0) do spec são da mesma área: o Dev segue na mesma sessão de um para o outro.
-export function mesmaArea(textoSpec, a, b) {
-  const tickets = lerTickets(textoSpec);
-  const x = areaDoTicket(tickets[a]);
-  return x !== null && x === areaDoTicket(tickets[b]);
-}
 // O lote que o Dev faz numa volta, a partir do ticket `inicio` (índice, a partir de 0): os tickets seguidos com a mesma marca
 // `(Lote: N)`, no máximo `max`. Sem a marca, o ticket é um lote sozinho. `fim` não entra; é sempre pelo menos `inicio + 1`.
 export function loteAtual(tickets, inicio = 0, max = 1) {
@@ -652,7 +646,6 @@ function linhasDaSecao(txt, titulo) {
   return linhas.slice(ini + 1, fim < 0 ? undefined : fim).map((l) => l.trim()).filter(Boolean);
 }
 
-const SEPARADOR = /\s[—–-]+\s+/;
 // Os arquivos (não as pastas) de uma pasta; nenhum se ela não existe.
 const arquivosDe = (pasta) => { try { return readdirSync(pasta, { withFileTypes: true }).filter((d) => d.isFile()).map((d) => d.name); } catch { return []; } };
 // Os prints citados que estão em `existentes` (os nomes da pasta prints/): um com `*` vale por todos os que casam com ele; o

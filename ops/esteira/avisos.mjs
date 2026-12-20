@@ -2,7 +2,7 @@
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 
 const LIMITE_MOTIVO = 200;
-const uma = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
+export const uma = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
 
 // https://<dominio>/conversa?abrir=<conversa>, com o PAINEL_DOMINIO sem espaços e em minúsculas, como o painel lê. Sem domínio: null.
 export function linkDoCard(conversa, env = process.env) {

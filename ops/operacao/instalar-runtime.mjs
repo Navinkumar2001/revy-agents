@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join, posix, resolve, win32 } from "node:path";
 import { raizDoMotor } from "../comum/raizes.mjs";
-import { gravarAtomico } from "../comum/util.mjs";
+import { gravarAtomico, dormirParado } from "../comum/util.mjs";
 
 export function versaoFixa(motor = raizDoMotor()) {
   return JSON.parse(readFileSync(join(motor, "package.json"), "utf8")).brain.openclaw;
@@ -59,9 +59,6 @@ export function rodarNpm(args, { cwd, node = process.execPath, npm = acharNpm({ 
 }
 
 const apagar = (pasta) => rmSync(pasta, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
-
-// O instalar é síncrono: a espera também.
-const dormirParado = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
 // No Windows o antivírus examina os arquivos que o npm acabou de gravar, e uma janela aberta na pasta a segura: o rename
 // falha com EPERM, EBUSY ou EACCES por uns segundos. O npm insiste até 60 s; aqui, até TENTATIVAS vezes, ESPERA_MS entre elas.

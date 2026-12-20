@@ -1,9 +1,9 @@
 // Quem avisa que o commit de um card chegou à produção. Roda a cada tique da esteira e guarda tudo no banco
 // (o deploy reinicia o painel): cada linha sai uma vez por `entrou` e por conteúdo, o `no-ar` é um por `entrou`.
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
+import { uma } from "./avisos.mjs";
 import { esperandoDeploy, evento, eventos } from "./cards.mjs";
 
-const uma = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
 const LIMITE_MOTIVO = 200;
 
 const hora = (data) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(data);

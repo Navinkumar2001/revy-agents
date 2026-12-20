@@ -4,7 +4,6 @@ import { EventEmitter } from "node:events";
 import { existsSync, symlinkSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { PassThrough } from "node:stream";
 import * as qualidade from "./skills-qualidade.mjs";
 import {

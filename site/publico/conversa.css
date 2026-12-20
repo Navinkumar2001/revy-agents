@@ -71,14 +71,11 @@
 .editor-page .cv-modelo select{appearance:none;field-sizing:content;cursor:pointer;padding-right:calc(22*var(--u));background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - calc(11*var(--u))) 55%,calc(100% - calc(7*var(--u))) 55%;background-size:calc(4*var(--u)) calc(4*var(--u));background-repeat:no-repeat}
 .editor-page .cv-modelo select:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 .cv-custo{color:var(--text-muted);font:calc(11*var(--u)) var(--mono);margin-left:auto;align-self:center}
-.cv-aviso-modelo{margin:0 0 calc(6*var(--u)) calc(8*var(--u));color:var(--amber,var(--warn));font-size:calc(12*var(--u))}
 .editor-page .cv-modelo select[hidden]{display:none}
 /* Modelo, esforço e conta travados na conversa de um card: sem a seta, que diria que dá para trocar. */
 .editor-page #escolher-modelo:disabled,.editor-page #escolher-esforco:disabled,.editor-page #escolher-conta:disabled{cursor:default;background-image:none;padding-right:calc(10*var(--u));color:var(--muted);opacity:1}
 /* Ao vivo: o último print do navegador como quadro da tela, acima dos passos. */
-.cv-quadro{margin:0 0 calc(10*var(--u));display:grid;gap:calc(4*var(--u));max-width:min(calc(560*var(--u)),100%)}
 .cv-quadro-img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:calc(10*var(--u));cursor:zoom-in;background:var(--raised)}
-.cv-quadro figcaption{color:var(--muted);font-size:calc(12*var(--u))}
 .cv-prints{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(140*var(--u)),1fr));gap:calc(8*var(--u));padding:calc(8*var(--u)) 0}
 .cv-prints .cv-quadro-img{aspect-ratio:16/10;object-fit:cover;object-position:top}
 .editor-page .cv-proj-botao{display:inline-flex;align-items:center;gap:calc(6*var(--u));max-width:min(calc(320*var(--u)),100%);min-height:calc(26*var(--u));padding:2px calc(10*var(--u));border:1px solid var(--line);border-radius:calc(999*var(--u));background:transparent;color:var(--muted);font-size:calc(12*var(--u));font-weight:650}
@@ -368,10 +365,7 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-vivo{margin-bottom:calc(4*var(--u));max-width:calc(420*var(--u))}
 .cv-passos-lista{list-style:none;margin:0;padding:0;display:grid;gap:calc(3*var(--u));font-size:calc(13.5*var(--u));line-height:1.5;color:var(--text-muted)}
 .cv-passo{display:block;min-width:0}
-.cv-passo-marca{flex:none;width:calc(14*var(--u));text-align:center;color:var(--ok);font-weight:700}
-.cv-passo.erro .cv-passo-marca{color:var(--warn)}
 .cv-passo.rodando{color:var(--ink)}
-.cv-passo.rodando .cv-passo-marca::before{content:"";display:inline-block;width:calc(7*var(--u));height:calc(7*var(--u));border-radius:50%;background:var(--claro);animation:digitar 1.2s ease-in-out infinite}
 .cv-passo-tempo{flex:none;margin-left:auto;padding-left:calc(12*var(--u));font-size:calc(12*var(--u));color:var(--revy-cinza);font-variant-numeric:tabular-nums;white-space:nowrap}
 .cv-detalhe{margin:0 0 calc(8*var(--u));font-size:calc(13.5*var(--u));color:var(--text-muted)}
 .cv-detalhe>summary{cursor:pointer;max-width:100%;width:max-content;padding:2px 0;font-weight:600;color:var(--text-muted);list-style:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -678,20 +672,16 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 /* Passos: altura fixa, com rolagem própria, para os comandos não empurrarem a conversa. Terminado, cabe um pouco mais. */
 .cv-cartao-dentro{max-height:min(calc(420*var(--u)),50vh);overflow-y:auto;scrollbar-width:thin;overscroll-behavior:contain}
 .cv-cartao.ao-vivo .cv-cartao-dentro{max-height:min(calc(260*var(--u)),36vh)}
-/* Dobra por etapa da esteira e texto comprido recolhido. */
-.cv-etapa+.cv-etapa{margin-top:2px;border-top:1px solid var(--line)}
-.cv-etapa-dobra>summary,.cv-passo-longo>summary{display:flex;align-items:center;gap:calc(8*var(--u));cursor:pointer;list-style:none}
-.cv-etapa-dobra>summary{position:sticky;top:calc(-10*var(--u));z-index:1;background:var(--surface);min-height:calc(34*var(--u));color:var(--ink);font-size:calc(13.5*var(--u));font-weight:600}
-.cv-etapa-dobra>summary::-webkit-details-marker,.cv-passo-longo>summary::-webkit-details-marker{display:none}
-.cv-etapa-dobra>summary::before,.cv-passo-longo>summary::before{content:"›";flex:none;width:calc(14*var(--u));text-align:center;color:var(--text-muted);transition:transform .15s}
-.cv-etapa-dobra[open]>summary::before,.cv-passo-longo[open]>summary::before{transform:rotate(90deg)}
-.cv-etapa-dobra>summary:hover::before,.cv-passo-longo>summary:hover{color:var(--ink)}
-.cv-etapa-conta{margin-left:auto;color:var(--text-muted);font-size:calc(12*var(--u));font-weight:400;font-variant-numeric:tabular-nums}
-.cv-etapa-dobra>.cv-passos-lista{padding:2px 0 calc(8*var(--u))}
+/* Texto comprido recolhido. */
+.cv-passo-longo>summary{display:flex;align-items:center;gap:calc(8*var(--u));cursor:pointer;list-style:none}
+.cv-passo-longo>summary::-webkit-details-marker{display:none}
+.cv-passo-longo>summary::before{content:"›";flex:none;width:calc(14*var(--u));text-align:center;color:var(--text-muted);transition:transform .15s}
+.cv-passo-longo[open]>summary::before{transform:rotate(90deg)}
+.cv-passo-longo>summary:hover{color:var(--ink)}
 .cv-passo-longo>summary{color:var(--text-muted)}
 .cv-passo-longo>summary>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cv-passo-longo>div{margin:calc(6*var(--u)) 0 0 calc(22*var(--u));font-size:calc(13*var(--u))}
-.cv-etapa-dobra>summary:focus-visible,.cv-passo-longo>summary:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px;border-radius:calc(6*var(--u))}
+.cv-passo-longo>summary:focus-visible{outline:2px solid var(--gelo);outline-offset:-2px;border-radius:calc(6*var(--u))}
 .cv-marca-agente{background:transparent}
 /* Conversa de card: o agente vai para a linha do topo e os passos usam a largura das mensagens. */
 .com-card .cv-topo h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

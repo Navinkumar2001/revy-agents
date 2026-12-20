@@ -1,6 +1,6 @@
 // Regras da lista de agentes da barra lateral, sem DOM: a ordem (a mesma da Equipe), o sinal de cada agente e as
 // conversas do agente aberto por dia. Quem desenha é trilho.js (agentes) e conversa.js (conversas).
-import { horaCurta, organizar } from './equipe-lista.mjs';
+import { horaCurta, meiaNoite, organizar } from './equipe-lista.mjs';
 
 // `esperando`: { id: pedidos esperando o sim }; `trabalhando`: Set de ids com turno em curso. Espera ganha de trabalhando.
 export function agentesDaBarra({ agentes, aberto = null, esperando = {}, trabalhando = new Set() }) {
@@ -11,7 +11,6 @@ export function agentesDaBarra({ agentes, aberto = null, esperando = {}, trabalh
   });
 }
 
-const meiaNoite = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 const DIAS = ['Hoje', 'Ontem', 'Antes'];
 
 // Na ordem da lista (a do servidor, mais recente em cima). Hora: "09:47" em Hoje e Ontem, depois a da Equipe ("qui", "07/12").

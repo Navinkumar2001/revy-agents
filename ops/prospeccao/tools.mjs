@@ -9,7 +9,7 @@ import { donoDe as donoDaInstalacao, lerPessoas } from "../pessoas/pessoa.mjs";
 import { avisar as avisarDoLead, avisarNoTelegram } from "./avisos.mjs";
 import { barrarTexto } from "./barreira.mjs";
 import { verBusca } from "./busca.mjs";
-import { nomeSeguro } from "./chegada.mjs";
+import { caminhoDoPrint, nomeSeguro } from "./chegada.mjs";
 import { respondidaNoBanco } from "./despertador.mjs";
 import { mudarControle } from "./controle.mjs";
 import { ETAPAS_DO_FOLLOW_UP, ETAPAS_LIVRES, anotar as anotarNoLead, assumir as assumirLead, checarSegunda, colunaDoLead, devidoLembrete, devolver as devolverLead, enviosQueContamHoje, esperarDono, marcar as marcarLead, modeloDoFollowUp, motivoSemFollowUp, respostaDe as respostaDoLead, tetoDoDia } from "./etapas.mjs";
@@ -149,7 +149,6 @@ const comoErro = (e) => (e?.status ? e : typeof e?.code === "string" && /^[a-z][
 const MAX_IGNORAR = 20;
 const MAX_LOTE = 100;
 const ARTIGOS = ["da", "do", "das", "dos"];
-const caminhoDoPrint = (print) => (typeof print === "string" ? print : print?.caminho ?? null);
 // O nome da abertura: o do dono se passar pela validação; senão o do Maps limpo (também validado); senão null.
 function nomeParaEnvio(escolhido, lead, listas) {
   for (const tentar of [() => escolhido, () => nomeDeExibicao(lead.nome, { regiao: listas?.regiao ?? [] })]) {

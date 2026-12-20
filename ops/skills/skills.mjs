@@ -159,7 +159,7 @@ export function problemasDaSkill({ nome, conteudo, casos, contas }) {
 
 // ---- skills-checagem ----
 // Parecer de uma skill proposta, antes da fila. A parte estática (bloqueante)
-// fica em ops/skills-contrato.mjs; aqui o modelo só dá opinião para o dono.
+// fica acima, em skills-contrato; aqui o modelo só dá opinião para o dono.
 // Falha da revisão não bloqueia: vira "sem parecer" e o dono decide.
 const CHECKLIST = [
   "o gatilho e a fronteira da descrição batem com os exemplos e os casos?",

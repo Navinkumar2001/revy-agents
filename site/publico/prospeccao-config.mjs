@@ -6,11 +6,6 @@ import { enviar, pegar } from './agente-api.mjs';
 import { mostrarAviso } from './toast.mjs';
 
 const ESFORCOS = { low: 'baixo', medium: 'médio', high: 'alto', xhigh: 'muito alto', max: 'máximo' };
-export const NOMES_DOS_TEXTOS = {
-  roteiro: 'Roteiro da conversa', negociacao: 'Negociação de preço', rotina: 'Rotina do dia', 'pos-venda': 'Depois da venda',
-  abertura: 'Primeira mensagem', lembrete: 'Lembrete para quem não respondeu', 'follow-up': 'Retomada da conversa', 'follow-up-print': 'Retomada de quem viu o print',
-  apresentacao: 'Apresentação (2ª mensagem)', argumentos: 'Argumentos para convencer', passagem: 'Quando passar para você',
-};
 // O nome de cada campo na tela: o rótulo dele e o que a frase de erro do servidor passa a dizer no lugar da chave.
 const ROTULOS = {
   nome: 'Nome do nicho', canal: 'Por onde ele fala', link: 'Link de exemplo', buscas: 'O que procurar no Maps', cidades: 'Cidades',
@@ -25,8 +20,7 @@ const RESUMOS = {
   nichos: ['Nichos', ({ ativo, pausado, rascunho }) => (ativo + pausado + rascunho === 0 ? 'nenhum ainda'
     : [ativo ? conta(ativo, 'ativo', 'ativos') : 'nenhum ativo', pausado && conta(pausado, 'pausado', 'pausados'), rascunho && `${rascunho} esperando aprovação`].filter(Boolean).join(', '))],
 };
-export const resumoDaSecao = (secao, dados) => `${RESUMOS[secao][0]}: ${RESUMOS[secao][1](dados)}`;
-const semTitulo = (secao, dados) => { const t = RESUMOS[secao][1](dados); return t[0].toUpperCase() + t.slice(1); };
+export const semTitulo = (secao, dados) => { const t = RESUMOS[secao][1](dados); return t[0].toUpperCase() + t.slice(1); };
 
 // O bloco gravado com os campos da tela por cima; o que a tela não mandou vai como veio.
 const ENSAIOS = { ensaioAbertura: 'abertura', ensaioLembrete: 'lembrete', ensaioFollowUp: 'follow-up', ensaioSegunda: 'segunda', ensaioResposta: 'resposta' };

@@ -6,7 +6,7 @@
 // Roda em segundo plano e sobrevive ao navegador fechar; um por vez (um segundo "ligar" devolve o andamento do que está rodando).
 // As frases de erro são fixas: a saída do npm e do gateway nunca chega ao navegador, ao log nem ao registro de erros.
 import { execFile } from 'node:child_process';
-import { readFileSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { donoDoTelegram } from '../../ops/canal/telegram.mjs';
 import { formasDoNumero } from '../../ops/canal/whatsapp.mjs';
 import { arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
@@ -14,7 +14,7 @@ import { moduloLigado } from '../../ops/comum/cliente.mjs';
 import { ambienteComRaizes, scriptDoMotor } from '../../ops/comum/raizes.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
 import { gravarPessoas, lerPessoas } from '../../ops/pessoas/pessoa.mjs';
-import { naFila } from './agentes.mjs';
+import { lerTexto, naFila } from './agentes.mjs';
 import { TEXTOS } from './canal-whatsapp.mjs';
 
 const NUMERO_RUIM = 'Número inválido. Digite com DDD, por exemplo (51) 99999-0000.';
@@ -65,7 +65,6 @@ export const numeroDoDono = (raiz) => { try { return donoENumero(raiz).numero ??
 
 // ---- Arquivos: grava e desfaz ----
 
-const lerTexto = (arquivo) => { try { return readFileSync(arquivo, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 const caminhoCliente = (raiz) => `${raiz}/${ARQUIVO_CLIENTE}`;
 
 // modulos.<nome> = valor em config/cliente.json, sem mexer no resto. Devolve o valor de antes (undefined se não havia).

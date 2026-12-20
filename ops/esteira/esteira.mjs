@@ -17,7 +17,7 @@ import { esperarVaga } from "../claude-code/vagas.mjs";
 import { PASTA_SUPERPOWERS } from "../claude-code/superpowers.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
-import { erro } from "../comum/util.mjs";
+import { erro, ehObjeto as objeto } from "../comum/util.mjs";
 import { comMensagemPendente, criarCard as novoCard, desfazerResposta, evento, eventos, lerCard, listarCards, mudarComAntes, reposUsados } from "./cards.mjs";
 import { linkDoCard } from "./avisos.mjs";
 import { criarNoAr } from "./no-ar.mjs";
@@ -119,7 +119,6 @@ const LIMITE_COMENTARIO = 3000;
 const ALCANCE_MS = 60 * 60_000;
 const COMENTARIOS_VISTOS = ["comentario-dono", "comentario-terceiro"];
 const COMENTARIOS_DECIDIDOS = ["comentario-atendido", "comentario-ignorado"];
-const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 function numeroDoCard(numero) {
   const n = Number(numero);
   if (!Number.isInteger(n) || n <= 0) throw erro(400, "Card inválido.");

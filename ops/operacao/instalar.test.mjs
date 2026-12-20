@@ -7,7 +7,6 @@ import { delimiter, dirname, join } from "node:path";
 import { CONECTE_UM_MODELO, lerModelo, salvarModelo } from "../agente/modelo.mjs";
 import { definirVariavel, lerVariaveis } from "../comum/env-arquivo.mjs";
 import { arquivoDaInstalacao, lerInstalacao, raizDoMotor } from "../comum/raizes.mjs";
-import { donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 import { conferirSenha, definirSenha, lerSenhas } from "../pessoas/senha.mjs";
 import { donoDoPerfil, ehTemporarioDaConfig } from "./instalar-donos.mjs";
 import { COMO_TER_NOMES_PROPRIOS } from "./instalar-workspace.mjs";

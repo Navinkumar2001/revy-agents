@@ -2,10 +2,11 @@
 // por sessão. A página nova pinta isso antes da primeira tela (conversa-cedo.js), e a rede troca quando responde. Só vai o que
 // já estava na tela: títulos das conversas, nome e "faz" do agente. Nada de mensagem, csrf ou dado de outra pessoa.
 // A chave leva a marca da sessão (cookie painel_vista), como trilho-guardado.mjs: sessão nova apaga a das outras.
+import { marcaDaSessao as marca } from './pegar-rapido.mjs';
+
 export const PREFIXO = 'revy:conversa:';
 export const VERSAO = 1;
 export const MAX_AGENTES = 8;
-const marca = () => /(?:^|;\s*)painel_vista=([A-Za-z0-9_-]+)/.exec(globalThis.document?.cookie ?? '')?.[1] ?? null;
 
 // Junta `parte` ao guardado do agente `id` e corta os agentes mais antigos. Puro: recebe e devolve o objeto guardado.
 export function juntarGuardado(guardado, id, parte, agora = Date.now()) {

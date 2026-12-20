@@ -5,7 +5,7 @@ import { criarChegada, regraDoAviso } from "./chegada.mjs";
 import { enfileirar, marcarEnvio } from "./envios.mjs";
 import { liberar } from "./envio.mjs";
 import { listarAvisos } from "./avisos.mjs";
-import { inserirLead, lerLead, mudarLead } from "./leads.mjs";
+import { inserirLead, lerLead } from "./leads.mjs";
 import { salvarNicho } from "./nichos.mjs";
 import { PROSPECCAO_PADRAO } from "./config.mjs";
 

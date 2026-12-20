@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { erro, escapar, gravarAtomico, lerJson } from "./util.mjs";
+import { dormirParado, ehObjeto, erro, escapar, gravarAtomico, lerJson, opcao, semAcento } from "./util.mjs";
 
 const pasta = () => mkdtempSync(join(tmpdir(), "util-"));
 
@@ -36,4 +36,27 @@ test("escapar neutraliza os metacaracteres de regex", () => {
   const texto = "a.b*c(d)[e]";
   assert.ok(new RegExp(`^${escapar(texto)}$`).test(texto));
   assert.equal(new RegExp(escapar("a.c")).test("abc"), false);
+});
+
+test("ehObjeto: só objeto simples", () => {
+  assert.equal(ehObjeto({}), true);
+  assert.equal(ehObjeto({ a: 1 }), true);
+  for (const v of [null, undefined, [], "x", 1, true]) assert.equal(ehObjeto(v), false, String(v));
+});
+
+test("semAcento: minúsculas e sem acento", () => {
+  assert.equal(semAcento("Configurações À Vista"), "configuracoes a vista");
+  assert.equal(semAcento("já"), "ja");
+});
+
+test("dormirParado espera o tempo pedido", () => {
+  const t0 = Date.now();
+  dormirParado(30);
+  assert.ok(Date.now() - t0 >= 25);
+});
+
+test("opcao lê o valor depois de --nome; sem ele, null", () => {
+  assert.equal(opcao("caso", ["node", "x.mjs", "--caso", "a"]), "a");
+  assert.equal(opcao("caso", ["node", "x.mjs"]), null);
+  assert.equal(opcao("caso", ["node", "x.mjs", "--caso"]), undefined);
 });

@@ -1,6 +1,5 @@
 // Escolha do operador, sem credenciais. O launcher relê a cada geração da config.
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { gravarAtomico } from '../comum/util.mjs';
 import { arquivoModelo, relativo } from "../comum/caminhos.mjs";
 
