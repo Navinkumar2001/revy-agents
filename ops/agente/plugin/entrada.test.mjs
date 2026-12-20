@@ -93,3 +93,79 @@ test("4.2: no Telegram do dono, 'manda' com um review avisado responde que está
   assert.deepEqual(r, [null, { handled: true, reply: { text: "Enviando o review da #530. Te aviso quando sair." } }]);
   assert.equal(await estadoDe(rev), "aceito");
 });
+
+// O gancho que leva a mensagem do dono ao painel (ops/canal/telegram-painel.mjs): o painel é um servidor falso aqui, então o
+// subprocesso roda sem bloquear o teste.
+async function rodarComPainel(t, passos, responder) {
+  const { createServer } = await import("node:http");
+  const { spawn } = await import("node:child_process");
+  const recebidos = [];
+  const painel = createServer((req, res) => {
+    let corpo = "";
+    req.on("data", (c) => { corpo += c; });
+    req.on("end", () => {
+      recebidos.push({ url: req.url, auth: req.headers.authorization, corpo: JSON.parse(corpo || "{}") });
+      const [status, json] = responder(recebidos.at(-1));
+      res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(json));
+    });
+  });
+  await new Promise((r) => painel.listen(0, "127.0.0.1", r));
+  t.after(() => new Promise((r) => painel.close(r)));
+  const ws = mkdtempSync(join(tmpdir(), "plugin-painel-"));
+  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  for (const p of ["config", "estado", "estado-perfil"]) mkdirSync(join(ws, p), { recursive: true });
+  writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ dona: { dono: true, telegram: { id: 111 } }, bia: { telegram: { id: 222 } } }));
+  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: { desenvolvedor: true, prospeccao: true } }));
+  const base = { personagem: "financas", faz: "", instrucoes: "", contas: [] };
+  writeFileSync(join(ws, "config", "agentes.json"), JSON.stringify({ agentes: { oficina: { ...base, nome: "Oficina", esteira: {} }, vitrine: { ...base, nome: "Vitrine", prospeccao: {} }, caixa: { ...base, nome: "Caixa" } } }));
+  const token = "t".repeat(43);
+  writeFileSync(join(ws, "estado", "canal-interno.json"), JSON.stringify({ porta: painel.address().port, token }));
+  const script = `
+    const handlers = {};
+    const api = { on(n, f, o) { (handlers[n] ??= []).push([f, o ?? {}]); }, logger: { error() {}, warn() {} } };
+    const { default: plugin } = await import(${JSON.stringify(PLUGIN)});
+    plugin.register(api);
+    const saidas = [];
+    for (const [nome, ctx, ev] of ${JSON.stringify(passos)}) {
+      let r;
+      const lista = [...(handlers[nome] ?? [])].sort((a, b) => (b[1].priority ?? 0) - (a[1].priority ?? 0));
+      for (const [f] of lista) { const x = await f(ev ?? {}, ctx); if (x !== undefined) { r = x; break; } }
+      saidas.push(r ?? null);
+    }
+    const opcoes = (handlers.before_agent_reply ?? []).map(([, o]) => o).find((o) => o.priority === 100) ?? null;
+    console.log(JSON.stringify({ saidas, opcoes }));
+    process.exit(0);`;
+  const env = { ...process.env, BRAIN_MOTOR: raizDoMotor(), BRAIN_WORKSPACE: ws, OPENCLAW_STATE_DIR: join(ws, "estado-perfil") };
+  delete env.BRAIN_RAIZ;
+  const saida = await new Promise((resolve, reject) => {
+    const p = spawn(process.execPath, ["--input-type=module", "-e", script], { env });
+    let out = "", err = "";
+    p.stdout.on("data", (c) => { out += c; });
+    p.stderr.on("data", (c) => { err += c; });
+    const tempo = setTimeout(() => { p.kill(); reject(new Error("o subprocesso não terminou")); }, 30000);
+    p.on("close", (code) => { clearTimeout(tempo); if (code !== 0) reject(new Error(err)); else resolve(JSON.parse(out.trim().split("\n").pop())); });
+  });
+  return { ...saida, recebidos, token };
+}
+
+test("Telegram para o painel: só a mensagem do dono ao agente de esteira ou de Prospecção vai ao painel; o resto segue no gateway", async (t) => {
+  const tg = (agentId, extra = {}) => ({ agentId, channel: "telegram", sessionKey: `agent:${agentId}:telegram:direct:111`, ...extra });
+  const { saidas, opcoes, recebidos, token } = await rodarComPainel(t, [
+    ["before_agent_reply", tg("dona--oficina"), { cleanedBody: "arruma o login" }],
+    ["before_agent_reply", tg("dona--vitrine"), { cleanedBody: "busca padarias" }],
+    ["before_agent_reply", tg("dona--oficina"), { cleanedBody: "painel recusa" }],
+    ["before_agent_reply", tg("bia--oficina"), { cleanedBody: "oi" }],
+    ["before_agent_reply", tg("dona--caixa"), { cleanedBody: "oi" }],
+    ["before_agent_reply", { agentId: "dona--oficina", channel: "webchat" }, { cleanedBody: "oi" }],
+    ["before_agent_reply", tg("dona--oficina", { jobId: "j1" }), { cleanedBody: "rotina" }],
+    ["before_agent_reply", tg("dona--oficina"), { cleanedBody: "   " }],
+  ], ({ corpo }) => corpo.texto === "painel recusa" ? [503, { erro: "fora" }] : [200, corpo.entrada === "dona--oficina" ? { tratada: true, resposta: "Abri o card #4: arruma o login." } : { tratada: true }]);
+  assert.deepEqual(saidas, [
+    { handled: true, reply: { text: "Abri o card #4: arruma o login." } },
+    { handled: true },
+    null, null, null, null, null, null,
+  ]);
+  assert.deepEqual(recebidos.map((r) => r.corpo), [{ entrada: "dona--oficina", texto: "arruma o login" }, { entrada: "dona--vitrine", texto: "busca padarias" }, { entrada: "dona--oficina", texto: "painel recusa" }]);
+  assert.ok(recebidos.every((r) => r.url === "/api/canal/telegram" && r.auth === `Bearer ${token}`));
+  assert.deepEqual(opcoes, { priority: 100, eligibleTriggers: ["user"] });
+});

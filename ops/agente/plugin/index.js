@@ -245,6 +245,20 @@ export default {
     const daChave = (ctx) => String(ctx.sessionKey ?? "").match(/^agent:[^:]+:([^:]+):direct:(.+)$/);
     const canalDe = (ctx) => ctx.channel ?? ctx.messageProvider ?? ctx.requester?.channel ?? ctx.turnSourceChannel ?? daChave(ctx)?.[1] ?? ctx.channelId ?? null;
     const semPessoa = (ctx) => !!ctx.jobId || /^(cron|heartbeat)$/.test(String(ctx.trigger ?? ""));
+    // O dono escreve ao bot do Desenvolvedor ou da Prospecção: a mensagem vai ao painel antes do modelo, e o painel cria e toca o
+    // card (ou roda o turno da Prospecção) pelas mesmas funções da tela (ops/canal/telegram-painel.mjs). Colaborador, outro agente,
+    // outro canal ou o painel fora do ar: segue o gateway, como antes.
+    api.on("before_agent_reply", async (ev = {}, ctx = {}) => {
+      try {
+        if (canalDe(ctx) !== "telegram" || semPessoa(ctx)) return undefined;
+        const ponte = await modulo("canal/telegram-painel.mjs");
+        const entrada = entradaDoCtx(ctx);
+        if (!ponte.entradaDoPainel(WORKSPACE, entrada)) return undefined;
+        const r = await ponte.entregarAoPainel({ raiz: WORKSPACE, entrada, texto: ev.cleanedBody });
+        if (!r) return undefined;
+        return r.resposta ? { handled: true, reply: { text: r.resposta } } : { handled: true };
+      } catch (erro) { api.logger?.warn?.(`brain-tetos: a mensagem do Telegram não foi ao painel: ${erro?.message}`); return undefined; }
+    }, { priority: 100, eligibleTriggers: ["user"] });
     // Mensagem fora da conversa vai ao privado do dono pela Bot API ou, com telegramMultipessoa, ao privado de quem
     // conversava (ops/aprovacao/fora-da-conversa.mjs). O token vem do ambiente do gateway (TELEGRAM_BOT_TOKEN).
     const telegram = Promise.all([modulo("canal/telegram.mjs"), modulo("pessoas/pessoa.mjs")]);
