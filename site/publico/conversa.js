@@ -166,7 +166,7 @@ function controles() {
     const escrito = $('pedido').value.trim();
     // Card cancelado não responde mais: o campo fecha e diz o que fazer. Concluído ainda responde e aceita mais pedido. Com a pergunta do repo aberta, o que se escreve é a resposta.
     const fim = cardAtual?.card.estado === 'cancelado' ? 'Card cancelado. Abra uma Nova conversa.' : '';
-    $('pedido').placeholder = novo ? 'Novo pedido: o que você quer que eu faça?' : fim || (temPerguntaAberta(conversa) ? 'Escolha acima ou escreva sua resposta…' : cardAtual?.card.estado === 'feito' ? 'Pergunte ou peça mais alguma coisa…' : paraOAgente());
+    $('pedido').placeholder = novo ? (matchMedia('(max-width: 520px)').matches ? 'O que eu faço?' : 'Novo pedido: o que você quer que eu faça?') : fim || (temPerguntaAberta(conversa) ? 'Escolha acima ou escreva sua resposta…' : cardAtual?.card.estado === 'feito' ? 'Pergunte ou peça mais alguma coisa…' : paraOAgente());
     if (fim) { $('pedido').disabled = true; $('anexar').disabled = true; }
     // O repo não é pré-requisito: o pedido pode nomeá-lo, e sem ele o card pergunta.
     $('enviar').disabled = !podeEscrever || !escrito || subindo || falhou || Boolean(fim);
