@@ -62,7 +62,7 @@ export function rodaNoPainel(raiz, c) {
 // O modelo, o esforço e a conta com que o chat do agente roda, para a rotina rodar igual:
 // - Prospecção: os do bloco dela (o mesmo das rodadas); Claude (assinatura) usa a conta do bloco ou a padrão dela.
 // - Esteira: a conversa fora de card do chat (conversa.js, escolherNaEsteira) é o Claude Code no esforço alto, na conta padrão.
-function escolhaDoChat(raiz, agente) {
+export function escolhaDoChat(raiz, agente) {
   const a = lerAgentes(raiz)[agente];
   if (tipoNoChat(raiz, a) === "prospeccao") {
     const b = a.prospeccao ?? {};

@@ -6,6 +6,8 @@ import { ENDERECO_COMPOSIO } from '/composio-passo.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
 import { criarWhatsappPessoal } from '/whatsapp-pessoal.mjs';
 import { separarConexoes } from '/contas-lista.mjs';
+import { montarTelegram, pareado } from '/telegram-conexao.mjs';
+import { mostrarAviso } from '/toast.mjs';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,11 +34,10 @@ const st = {
   dsVia: 'opencode-go', dsTrocar: false, cpTrocar: false, apps: new Set(),
   novaConta: null, novaNome: '', loginUrl: '', entrando: null, renomeando: null,
   gh: 'nada', ghCodigo: '', ghAbriu: false,
-  zapLido: false, tg: null, tgFase: 'nada', tgBot: '', tgLink: '', tgAbriu: false,
+  zapLido: false, tgIndisponivel: false,
 };
 let atual = 0, vista = 'wiz';
-const tgPareado = () => Boolean(st.tg?.configurado && st.tg.conectado === true && st.tg.falta !== 'pessoa');
-const extra = () => ({ telegram: tgPareado() ? 'pareado' : '', whatsapp: zap?.situacao?.() ?? null, apps: st.apps.size });
+const extra = () => ({ telegram: pareado(tg?.estado()) ? 'pareado' : '', whatsapp: zap?.situacao?.() ?? null, apps: st.apps.size });
 const pronto = (k) => prontoDe(k, st.cfg ?? {}, extra());
 // Passo que não conta (o painel não usa o Claude, ou não há o `gh` aqui) não segura o Continuar.
 const feito = (k) => pronto(k) || (OBRIGATORIOS.includes(k) && !contaNoPlacar(k, st.cfg ?? {}));
@@ -109,26 +110,11 @@ const CORPO = {
       + lista(['Cole o código na página do GitHub.', 'Clique em <strong>Authorize</strong>.'])
       + (st.ghAbriu ? espera('Esperando você autorizar no GitHub… a Revy percebe sozinha.') : '') + erro();
   },
+  // O mesmo componente do Configurar de todo agente (telegram-conexao.mjs), sem a casca de painel (configuracoes.css).
   telegram() {
     const h = `<h2>Telegram${etiqueta}</h2><p class="cx-por">Fale com a Revy pelo Telegram, num bot só seu.</p>`;
-    if (!st.tg) return h + espera('Conferindo o Telegram…');
-    if (st.tg.indisponivel) return `${h}<p class="cx-indisponivel">O Telegram não está ligado neste painel.</p>`;
-    if (st.tg.falhou) return `${h}<p class="cx-indisponivel">Não consegui ler o Telegram agora.</p><div>${btn('tg-reler', 'Tentar de novo', 'acao')}</div>`;
-    const bot = st.tg.bot?.usuario || st.tgBot;
-    if (tgPareado()) return h + ok(`Pareado com você · @${esc(bot)}`);
-    // Bot ligado, falta a conta do dono: o link de pareamento que já existe.
-    if (st.tg.configurado && st.tgFase === 'nada') return h + ok(bot ? `Bot @${esc(bot)} ligado` : 'Bot ligado') + `<div>${btn('tg-parear', st.espera ? 'Preparando…' : 'Abrir meu bot', 'primary-button passo-ligar', st.espera ? ' disabled' : '')}</div><p class="cx-dica">Falta ligar a sua conta: no Telegram, toque em <b>Iniciar</b>.</p>${erro()}`;
-    if (st.tgFase === 'achado') return h + ok(`Bot @${esc(bot)} encontrado`)
-      + abrir(st.tgLink, 'Abrir meu bot', ' data-a="tg-abriu"')
-      + '<p class="cx-dica">No Telegram, toque em <b>Iniciar</b>. A Revy reconhece você sozinha.</p>'
-      + (st.tgAbriu ? espera('Esperando você tocar em Iniciar…') : '') + erro();
-    const sug = botSugerido({ agente: st.tg.sugestao?.nome || 'Revy', dono: st.dono, usuario: st.tg.sugestao?.usuario || '' });
-    const copia = (rot, v) => `<li><span>${rot}</span><code>${esc(v)}</code>${btn('copiar', 'Copiar', 'acao', ` data-v="${esc(v)}"`)}</li>`;
-    const fim = st.tgFase === 'conferindo' ? espera('Conferindo o token… a Revy reinicia por alguns segundos.')
-      : `<form class="passo-form" data-f="telegram">${campo('token-tg', 'Token que o BotFather mandou', '123456789:AA…', 'text')}${erro()}</form>`;
-    return h + abrir(LINKS.botfather, 'Abrir o BotFather')
-      + '<p class="cx-dica">Mande estas três mensagens para ele, uma de cada vez:</p>'
-      + `<ul class="cx-copias">${copia('1', '/newbot')}${copia('2 · nome', sug.nome)}${sug.usuario ? copia('3 · usuário', sug.usuario) : ''}</ul>` + fim;
+    if (st.tgIndisponivel) return `${h}<p class="cx-indisponivel">O Telegram não está ligado neste painel.</p>`;
+    return `${h}<div id="tg-lugar"></div>`;
   },
   whatsapp() {
     const h = `<h2>WhatsApp${etiqueta}</h2><p class="cx-por">Conecte o seu número para os agentes que você escolher lerem e responderem as suas conversas.</p>`;
@@ -170,7 +156,10 @@ function pintar({ focar = false, fundo = false } = {}) {
   passo.removeAttribute('aria-busy');
   // O que a pessoa já digitou sobrevive à repintura (um clique em outro botão não apaga a chave colada).
   const vals = {}; for (const i of passo.querySelectorAll('input[id]')) vals[i.id] = i.value;
+  // Os cartões vivos saem e voltam inteiros: o foco que estava dentro deles volta junto.
+  const focoVivo = [zap?.elemento, tg?.el].some((el) => el?.contains(document.activeElement)) ? document.activeElement : null;
   if (zap?.elemento.isConnected) zap.elemento.remove();
+  if (tg?.el.isConnected) tg.el.remove();
   let html;
   if (k === 'fim') html = `<h2>Pronto por agora</h2><p class="cx-por">${pl.prontos === pl.total ? 'Tudo o que a Revy precisa está ligado.' : `Faltam ${pl.total - pl.prontos} dos obrigatórios. Dá para voltar a qualquer passo.`}</p><ul class="cx-linhas">${linhasDoResumo()}</ul><div class="cx-pe">${btn('voltar', 'Voltar', 'acao fantasma')}${btn('concluir', 'Concluir', 'primary-button passo-ligar')}</div>`;
   else {
@@ -182,6 +171,8 @@ function pintar({ focar = false, fundo = false } = {}) {
   barras(passo);
   for (const img of passo.querySelectorAll('[data-chip] img')) img.addEventListener('error', () => { const chip = img.parentElement; chip.classList.add('sem-logo'); chip.textContent = chip.closest('.app').querySelector('strong').textContent.replace('Google ', '').charAt(0); }, { once: true });
   if ($('zap-lugar')) { $('zap-lugar').replaceWith(zap.elemento); zap.elemento.hidden = false; }
+  if ($('tg-lugar')) $('tg-lugar').replaceWith(tg.el);
+  if (focoVivo?.isConnected) focoVivo.focus({ preventScroll: true });
   if (focar) (passo.querySelector('input:not([type=search])') || passo.querySelector('h2'))?.focus?.();
 }
 
@@ -192,7 +183,6 @@ const ir = (i) => {
   pintar();
   const h = $('passo').querySelector('h2'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
   $('wiz').scrollIntoView({ block: 'nearest' });
-  if (k === 'telegram' && !st.tg) lerTelegram();
 };
 const recarregar = async () => { try { st.cfg = await ler('/api/configuracoes'); csrf = st.cfg.csrf ?? csrf; } catch { /* fica o que tinha */ } };
 const ocupado = async (fn) => { st.erro = ''; st.espera = true; pintar(); try { await fn(); } catch (e) { st.erro = e.message; } finally { st.espera = false; pintar(); } };
@@ -226,36 +216,13 @@ async function esperarGithub() {
 }
 
 // ---------- Telegram ----------
-async function lerTelegram() {
-  try { st.tg = await ler('/api/agentes/telegram?id=revy'); csrf = st.tg.csrf ?? csrf; }
-  catch (e) { st.tg = e.status === 409 || e.status === 404 ? { indisponivel: true } : { falhou: true }; }
-  pintar({ fundo: true });
-}
-async function parear() {
-  const r = await api('/api/agentes/telegram/parear', { id: 'revy' });
-  st.tgLink = r.link; st.tgBot = /t\.me\/([A-Za-z0-9_]+)/.exec(r.link ?? '')?.[1] ?? st.tgBot; st.tgFase = 'achado';
-  esperarPareamento();
-}
-async function esperarPareamento() {
-  for (;;) {
-    let r;
-    try { r = await api('/api/agentes/telegram/parear/esperar', { id: 'revy' }); } catch (e) { st.erro = e.message; pintar(); return; }
-    if (r.estado === 'pronto') { st.tgFase = 'nada'; st.tgAbriu = false; await lerTelegram(); return; }
-    if (r.estado === 'expirou') { st.tgFase = 'nada'; st.tgAbriu = false; st.erro = 'O link venceu. Abra o bot de novo.'; pintar(); return; }
-    if (PASSOS[atual][0] !== 'telegram' && !st.tgAbriu) return; // saiu do passo antes de abrir: para de esperar
-  }
-}
-async function conferirTelegram(v) {
-  const token = v.trim();
-  if (!/^\d{5,}:[\w-]{20,}$/.test(token)) { st.erro = 'Esse não parece o token. Ele tem números, dois-pontos e letras, tudo numa linha.'; pintar(); return; }
-  st.erro = ''; st.tgFase = 'conferindo'; pintar();
-  try {
-    const r = await api('/api/agentes/telegram/conectar', { id: 'revy', token });
-    st.tgBot = r.telegram?.usuario ?? ''; st.tg = { ...st.tg, configurado: true, conectado: true, falta: r.falta ?? null, bot: st.tgBot ? { usuario: st.tgBot } : null };
-    if (st.tg.falta === 'pessoa') await parear(); else st.tgFase = 'nada';
-  } catch (e) { st.tgFase = 'nada'; st.erro = e.message; }
-  pintar();
-}
+// Sem bot, o passo já abre no BotFather; o nome sugerido leva o primeiro nome do dono (botSugerido).
+const tg = montarTelegram({
+  id: 'revy', nomeAgente: 'Revy', aviso: mostrarAviso, abrirPassos: true,
+  esconder: () => { st.tgIndisponivel = true; pintar({ fundo: true }); },
+  aoMudar: () => pintar({ fundo: true }),
+  sugestao: (e) => botSugerido({ agente: e.sugestao?.nome || 'Revy', dono: st.dono, usuario: e.sugestao?.usuario || '' }),
+});
 
 // ---------- apps da Composio ----------
 async function lerApps() {
@@ -306,9 +273,6 @@ document.addEventListener('click', async (e) => {
     case 'app': { const app = SUGESTOES.find((s) => s.id === b.dataset.v); if (!app) return; if (!dialogo.open) dialogo.showModal(); ligar.ligar({ ...app, marca: `/marcas/composio/${app.id}.svg` }); return; }
     case 'gh': return ocupado(async () => { const r = await api('/api/configuracoes/github/entrar', {}); st.ghCodigo = r.codigo; st.gh = 'codigo'; esperarGithub(); });
     case 'gh-abriu': st.ghAbriu = true; setTimeout(pintar, 0); return; // o link abre a aba; a espera já corre desde o código
-    case 'tg-reler': st.tg = null; pintar(); return lerTelegram();
-    case 'tg-parear': return ocupado(parear);
-    case 'tg-abriu': st.tgAbriu = true; setTimeout(pintar, 0); return;
     case 'copiar': try { navigator.clipboard.writeText(b.dataset.v).catch(() => {}); } catch { /* sem área de transferência */ } b.textContent = 'Copiado'; setTimeout(() => { if (b.isConnected) b.textContent = 'Copiar'; }, 1500); return;
     default: return;
   }
@@ -319,7 +283,6 @@ document.addEventListener('submit', (e) => {
   const f = e.target.closest('[data-f]'); if (!f) return;
   e.preventDefault();
   const k = f.dataset.f, v = f.querySelector('input')?.value.trim() || '';
-  if (k === 'telegram') return conferirTelegram(v);
   if (!v) { st.erro = 'Cole a chave antes de conferir.'; return pintar(); }
   if (k === 'deepseek') return ocupado(async () => {
     const r = await api('/api/configuracoes/chave', { provedor: st.dsVia, chave: v });
@@ -330,8 +293,6 @@ document.addEventListener('submit', (e) => {
     st.cpTrocar = false; st.aviso = r.aviso ?? ''; await recarregar(); lerApps();
   });
 });
-// O token do Telegram confere sozinho ao colar.
-document.addEventListener('paste', (e) => { if (e.target.id === 'token-tg') setTimeout(() => conferirTelegram(e.target.value), 0); });
 
 // `#resumo` abre a lista; `#<passo>` abre o assistente naquele passo; sem nada, o primeiro obrigatório que falta.
 // `?passo=<passo>` (o aviso do sino e o do chat) vale como `#<passo>` e sai do endereço.
@@ -360,7 +321,7 @@ try {
 deHash();
 // O que demora (rede de fora) chega depois e repinta: os apps da Composio, o Telegram e o WhatsApp.
 if (st.cfg.composio.ligada) lerApps();
-lerTelegram();
+tg.carregar();
 zap.atualizar().catch(() => {}).finally(() => { st.zapLido = true; pintar({ fundo: true }); });
 // Login feito em outra aba (Claude, apps): ao voltar, lê de novo.
 document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && st.cfg) { await recarregar(); if (st.cfg.composio.ligada) lerApps(); else pintar({ fundo: true }); } });

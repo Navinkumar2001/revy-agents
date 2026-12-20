@@ -321,10 +321,12 @@ Duas esperas, as duas em `espera.mjs` e `casca.css`, monocromáticas:
   `.aguarde` com `role="status"`, e o formulário travado. No Novo agente o anel fica em volta do retrato (`.orbita`). Com
   movimento reduzido o anel para e o texto segue.
 
-### Canais da Revy (Configurar)
+### Onde falar com o agente (Configurar)
 
-Em `/agente?id=revy`, a primeira seção depois do título é "Onde falar com a Revy": dois painéis de vidro do mesmo tamanho lado a lado
-(empilhados abaixo de 760px), um por canal, montados por `canais-revy.mjs` e estilizados em `canais-revy.css`. Cada painel tem
+Em `/agente?id=<qualquer agente>`, a primeira seção depois do título é "Onde falar com <nome>", montada por `canais.mjs` e estilizada em
+`canais.css`. O painel do Telegram é um componente só (`telegram-conexao.mjs`), igual para todo agente; a Revy tem também o painel do
+segundo canal, e os dois ficam lado a lado do mesmo tamanho (empilhados abaixo de 760px). Os outros agentes têm só o Telegram, na largura
+toda. A casca de painel e as peças comuns (selo, espera, copiar, diálogo de desconectar) ficam em `canal-painel.mjs`. Cada painel tem
 o mesmo esqueleto: pastilha da marca, nome, selo de estado (ponto colorido + texto, nunca só cor) e um corpo que responde de relance
 "está ligado, em qual bot ou número, o que faço agora". Uma ação principal por estado (botão cheio); o resto é discreto (secundário
 ou texto, e "Desconectar" em texto vermelho com confirmação).
@@ -336,7 +338,12 @@ ou texto, e "Desconectar" em texto vermelho com confirmação).
 - **Responsivo**: a grade segue a janela (2 colunas a partir de 760px); o desenho de dentro do painel segue a largura do painel (container query).
 - **Painel escondido**: se o servidor diz que um canal não existe nesta instalação (409/404), o painel some e o outro ocupa a largura; sem os
   dois, a seção some. As âncoras `#telegram` e a do outro canal na URL rolam até o painel e põem o foco nele.
-- **Texto**: nada de "módulo", "plugin", "gateway" ou ".env" na tela; erro diz o que fazer, e 429 mostra a frase do servidor.
+- **Texto**: nada de "módulo", "plugin", "gateway" ou ".env" na tela; erro diz o que fazer, e 429 mostra a frase do servidor. O nome
+  do agente entra sem supor gênero ("Finanças ganha um bot próprio", nunca "um bot só dela").
+- **Telegram sem a conta do dono**: ao conectar o bot de qualquer agente, se o dono ainda não ligou a conta dele, o painel já abre o
+  "Agora diga quem é você" (link e QR do próprio bot, esperando o Começar).
+- **Configurações**: o passo Telegram do assistente usa o mesmo componente, sem vidro, sem marca e sem o nome do painel (o passo já tem o
+  título; o ponto do passo na lista já diz o estado). Sem bot, o passo já abre no BotFather, e o token colado inteiro conecta sozinho.
 
 ### Configurar da Prospecção
 

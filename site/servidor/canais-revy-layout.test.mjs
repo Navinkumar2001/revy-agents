@@ -1,4 +1,4 @@
-// Configurar da Revy: os painéis Telegram e WhatsApp. As rotas do contrato (telegram, canal-whatsapp) ficam falsas: o servidor
+// Configurar da Revy: a seção Onde falar com, painéis Telegram e WhatsApp. As rotas do contrato (telegram, canal-whatsapp) ficam falsas: o servidor
 // de verdade só serve a página e a sessão. Fotos de cada estado em AGENTE_FOTOS=<pasta>. Token, QR e códigos são falsos.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -112,7 +112,7 @@ const foto = async (p, nome, { pagina = false } = {}) => {
   await mkdir(FOTOS, { recursive: true });
   await p.waitForTimeout(200);
   if (pagina) await p.screenshot({ path: join(FOTOS, `${nome}.png`), fullPage: true });
-  else await p.locator('#canais-revy').screenshot({ path: join(FOTOS, `${nome}.png`) });
+  else await p.locator('#onde-falar').screenshot({ path: join(FOTOS, `${nome}.png`) });
 };
 const tgP = (p) => p.locator('#telegram'), zapP = (p) => p.locator('#whatsapp');
 const semRolagem = async (p, rotulo) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${rotulo}: rolagem horizontal`);
@@ -120,11 +120,11 @@ const semRolagem = async (p, rotulo) => assert.ok(await p.evaluate(() => documen
 test('a seção é a primeira depois do título e tem os dois painéis, sem jargão', { skip: !CHROME, timeout: 60000 }, async (t) => {
   const c = canais();
   const { p } = await subir(t, { rotas: c.rotas });
-  await p.locator('#canais-revy').waitFor();
-  assert.equal(await p.locator('#t-config + #canais-revy').count(), 1);
+  await p.locator('#onde-falar').waitFor();
+  assert.equal(await p.locator('#t-config + #onde-falar').count(), 1);
   assert.equal(await p.getByRole('heading', { name: 'Onde falar com Revy' }).count(), 1);
-  assert.equal(await p.locator('#canais-revy .canal').count(), 2);
-  assert.doesNotMatch(await p.locator('#canais-revy').textContent(), /módulo|plugin|gateway|\.env/i);
+  assert.equal(await p.locator('#onde-falar .canal').count(), 2);
+  assert.doesNotMatch(await p.locator('#onde-falar').textContent(), /módulo|plugin|gateway|\.env/i);
 });
 
 test('Telegram: caminho feliz inteiro (conectar, ligar a conta do dono por QR, conectado) sem token em URL nem na página', { skip: !CHROME, timeout: 90000 }, async (t) => {
@@ -348,12 +348,12 @@ test('409 do Telegram esconde o painel e o WhatsApp ocupa a largura; sem os dois
   const { p } = await subir(t, { rotas: c.rotas });
   await p.locator('#telegram').waitFor({ state: 'hidden' });
   await p.locator('#whatsapp h4').waitFor();
-  const caixa = await p.locator('#whatsapp').boundingBox(), sec = await p.locator('#canais-revy').boundingBox();
+  const caixa = await p.locator('#whatsapp').boundingBox(), sec = await p.locator('#onde-falar').boundingBox();
   assert.ok(caixa.width >= sec.width - 2, `largura ${caixa.width} de ${sec.width}`);
   await foto(p, 'telegram-escondido');
   const nada = canais({ tg409: true, wa404: true });
   const d = await subir(t, { rotas: nada.rotas });
-  await d.p.locator('#canais-revy').waitFor({ state: 'hidden' });
+  await d.p.locator('#onde-falar').waitFor({ state: 'hidden' });
 });
 
 test('o formulário de Configurar não perde o que foi digitado enquanto os canais mudam', { skip: !CHROME, timeout: 60000 }, async (t) => {

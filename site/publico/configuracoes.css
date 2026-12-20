@@ -55,11 +55,6 @@
 .cx-codigo{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--poco)}
 .cx-codigo strong{font:650 30px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.1em}
 .cx-codigo .acao{margin-left:auto;min-height:40px}
-.cx-copias{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.cx-copias li{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--poco)}
-.cx-copias span{font-size:13px;color:var(--muted);min-width:72px}
-.cx-copias code{flex:1;min-width:0;font:600 14px "JetBrains Mono",ui-monospace,monospace;overflow-wrap:anywhere}
-.cx-copias .acao{min-height:36px;font-size:13px;padding:6px 12px}
 .cx-anel{display:inline-block;width:14px;height:14px;border-radius:50%;border:2px solid var(--line-forte);border-top-color:var(--ink);animation:cx-gira .9s linear infinite}
 @keyframes cx-gira{to{transform:rotate(1turn)}}
 .cx-espera{display:flex;align-items:center;gap:10px;margin:0;font-size:14px;color:var(--muted)}
@@ -104,3 +99,7 @@
 .cx-passo .wpp{padding:0;border:0;background:none;box-shadow:none;backdrop-filter:none}
 #passo .app-chip img{width:100%;height:100%;object-fit:contain}
 .cx-passo .wpp-topo{display:none}
+/* O Telegram é o painel do Configurar de todo agente (telegram-conexao.mjs), aqui também sem vidro e sem cabeçalho próprio. */
+.cx-passo .canal{padding:0;border:0;border-radius:0;background:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.cx-passo .canal-cab{display:none}
+.cx-passo .canal:focus-visible{outline:0}

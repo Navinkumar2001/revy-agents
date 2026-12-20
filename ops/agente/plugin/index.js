@@ -245,6 +245,27 @@ export default {
     const daChave = (ctx) => String(ctx.sessionKey ?? "").match(/^agent:[^:]+:([^:]+):direct:(.+)$/);
     const canalDe = (ctx) => ctx.channel ?? ctx.messageProvider ?? ctx.requester?.channel ?? ctx.turnSourceChannel ?? daChave(ctx)?.[1] ?? ctx.channelId ?? null;
     const semPessoa = (ctx) => !!ctx.jobId || /^(cron|heartbeat)$/.test(String(ctx.trigger ?? ""));
+    // Propostas de card do Dev na conversa solta pelo Telegram, por conversa: { pedido, em }. Uma por processo, como as ofertas.
+    const propostasDeCard = (globalThis[Symbol.for("brain.proposta-de-card")] ??= new Map());
+    // O dono escreve ao bot do Desenvolvedor ou da Prospecção: a mensagem vai ao painel antes do modelo, e o painel cria e toca o
+    // card (ou roda o turno da Prospecção) pelas mesmas funções da tela (ops/canal/telegram-painel.mjs). Colaborador, outro agente,
+    // outro canal ou o painel fora do ar: segue o gateway, como antes.
+    api.on("before_agent_reply", async (ev = {}, ctx = {}) => {
+      try {
+        if (canalDe(ctx) !== "telegram" || semPessoa(ctx)) return undefined;
+        const ponte = await modulo("canal/telegram-painel.mjs");
+        const entrada = entradaDoCtx(ctx);
+        if (!ponte.entradaDoPainel(WORKSPACE, entrada)) return undefined;
+        // A proposta de card da resposta anterior do Dev vale para esta mensagem só (ops/canal/proposta-de-card.mjs).
+        const guardada = propostasDeCard.get(chave(ctx));
+        propostasDeCard.delete(chave(ctx));
+        const { propostaViva } = await modulo("canal/proposta-de-card.mjs");
+        const proposta = propostaViva(guardada) ? { pedido: guardada.pedido } : null;
+        const r = await ponte.entregarAoPainel({ raiz: WORKSPACE, entrada, texto: ev.cleanedBody, proposta });
+        if (!r) return undefined;
+        return r.resposta ? { handled: true, reply: { text: r.resposta } } : { handled: true };
+      } catch (erro) { api.logger?.warn?.(`brain-tetos: a mensagem do Telegram não foi ao painel: ${erro?.message}`); return undefined; }
+    }, { priority: 100, eligibleTriggers: ["user"] });
     // Mensagem fora da conversa vai ao privado do dono pela Bot API ou, com telegramMultipessoa, ao privado de quem
     // conversava (ops/aprovacao/fora-da-conversa.mjs). O token vem do ambiente do gateway (TELEGRAM_BOT_TOKEN).
     const telegram = Promise.all([modulo("canal/telegram.mjs"), modulo("pessoas/pessoa.mjs")]);
@@ -286,9 +307,23 @@ export default {
           if (texto.includes(r.resumo)) { skillsVistas.add(id); resumosEmTroca.delete(id); }
           else if (Date.now() - r.em > 5 * 60 * 1000) resumosEmTroca.delete(id);
         }
-        return texto ? { payload: { ...ev.payload, text: texto } } : undefined;
+        if (texto) return { payload: { ...ev.payload, text: texto } };
+        return await comPropostaDeCard(ev, ctx);
       } catch { return undefined; }
     });
+    // O bloco ```card da resposta do Dev ao dono no Telegram: sai do texto, vira a pergunta fixa e fica guardado até a próxima
+    // mensagem dele (ops/canal/proposta-de-card.mjs). O card só nasce com o "sim", no painel.
+    async function comPropostaDeCard(ev, ctx) {
+      const sessaoDaResposta = ev.sessionKey ?? ctx.sessionKey;
+      const doTelegram = /^agent:([^:]+):telegram:direct:/.exec(String(sessaoDaResposta ?? ""));
+      const fala = ev.payload?.text;
+      if (!doTelegram || typeof fala !== "string" || !fala.includes("```card")) return undefined;
+      const [ponte, pc] = await Promise.all([modulo("canal/telegram-painel.mjs"), modulo("canal/proposta-de-card.mjs")]);
+      if (ponte.entradaDoPainel(WORKSPACE, ctx.agentId ?? doTelegram[1])?.tipo !== "desenvolvedor") return undefined;
+      const { texto, pedido } = pc.lerPropostaDeCard(fala);
+      if (pedido) propostasDeCard.set(sessaoDaResposta, { pedido, em: Date.now() });
+      return { payload: { ...ev.payload, text: pedido ? pc.textoComProposta(texto, pedido) : texto } };
+    }
     api.on("before_tool_call", async (ev = {}, ctx = {}) => {
       let a;
       try { a = await aprovacao; } catch {
@@ -462,7 +497,12 @@ export default {
         try {
           const entrada = String(entradaDoCtx(ctx) ?? ""), id = entrada.includes("--") ? entrada.slice(entrada.indexOf("--") + 2) : "";
           const [{ lerAgentes }, { notaDoDesenvolvedor, notaDaProspeccao }] = await Promise.all([modulo("agente/agentes.mjs"), modulo("agente/nota-do-canal.mjs")]);
-          if (id) {
+          const ponte = await modulo("canal/telegram-painel.mjs");
+          if (id && ponte.entradaDoPainel(WORKSPACE, entrada)?.tipo === "desenvolvedor") {
+            // O dono com o Dev: conversa solta, e o pedido de trabalho vira proposta de card (ops/canal/proposta-de-card.mjs).
+            const { REGRA_DA_PROPOSTA } = await modulo("canal/proposta-de-card.mjs");
+            partes.push(REGRA_DA_PROPOSTA, await ponte.contextoDoPainel({ raiz: WORKSPACE, entrada }));
+          } else if (id) {
             const agente = lerAgentes(WORKSPACE)[id], dominio = process.env.PAINEL_DOMINIO;
             partes.push(notaDoDesenvolvedor({ agente, id, dominio }), notaDaProspeccao({ agente, id, dominio }));
           }
