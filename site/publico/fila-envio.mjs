@@ -16,7 +16,8 @@ export function anexosDoItem(lista) {
     .map(a => ({ salvo: a.salvo, formato: typeof a.formato === 'string' ? a.formato.slice(0, 5).toLowerCase() : '', bytes: Number.isFinite(a.bytes) && a.bytes > 0 ? a.bytes : 0 }));
 }
 // O item como ele é guardado: texto, skill, anexos (só a referência) e a aba dona.
-const itemGuardado = ({ texto = '', skill = null, anexos } = {}, aba) => ({ texto: String(texto ?? ''), skill: skill ?? null, anexos: anexosDoItem(anexos), aba });
+// `continuar`: o Continuar do aviso de interrompido (o servidor junta as do meio que o agente não leu).
+const itemGuardado = ({ texto = '', skill = null, anexos, continuar } = {}, aba) => ({ texto: String(texto ?? ''), skill: skill ?? null, anexos: anexosDoItem(anexos), aba, ...(continuar === true && { continuar: true }) });
 
 export function criarFilas({
   guardar = globalThis.localStorage,

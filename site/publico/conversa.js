@@ -1431,7 +1431,7 @@ const icone = (nome, classe) => { const s = document.createElement('span'); s.in
 // com a saída. Ao vivo, o último passo com saída fica aberto até o próximo começar.
 function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = new Set()) {
   const ul = elemento('ul', undefined, 'cv-passos-lista');
-  const ultimo = rodando ? passos.findLastIndex(p => !p.texto && !p.comentario) : -1;
+  const ultimo = rodando ? passos.findLastIndex(p => !p.texto && !p.comentario && !p.reinicio) : -1;
   passos.forEach((p, i) => {
     if (p.texto) {
       const li = elemento('li', undefined, 'cv-passo-texto'), corpo = elemento('div'); renderTexto(corpo, p.texto);
@@ -1441,6 +1441,12 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
       ul.append(li); return;
     }
     if (p.divisor) return;
+    // O painel reiniciou no meio do turno: uma emenda na lista, não um passo. O trabalho de antes fica em cima, o de agora embaixo.
+    if (p.reinicio) {
+      const li = elemento('li', undefined, 'cv-passo-reinicio');
+      li.append(icone('reinicio', 'cv-passo-icone'), elemento('span', p.reinicio === 'seguiu' ? 'O painel reiniciou. O agente seguiu trabalhando.' : 'O painel reiniciou. Retomei de onde parei.', 'cv-reinicio-texto'));
+      ul.append(li); return;
+    }
     if (p.comentario) { ul.append(elemento('li', `Comentário de ${p.comentario.autor} na PR`, 'cv-passo-divisor')); return; }
     const feito = p.ok !== undefined, falhou = p.ok === false;
     const li = elemento('li', undefined, `cv-passo${feito ? (falhou ? ' erro' : '') : ' rodando'}`);
@@ -1504,7 +1510,7 @@ function quadro(nome, rotulo) {
 // `t` = { passos, pensamento, prints, aprovacoes, fim, parado, duracao, desde, parcial, resposta, etapa, abertos, fechados };
 // o bloco guarda `t` para repintar quando uma aprovação muda. Vale para todo agente: o rosto e a cor vêm da ficha dele.
 function fraseDoCartao(estado, t) {
-  const feitos = (t.passos ?? []).filter(p => !p.texto && !p.divisor && !p.comentario);
+  const feitos = (t.passos ?? []).filter(p => !p.texto && !p.divisor && !p.comentario && !p.reinicio);
   if (estado === 'trabalhando') return fraseViva(t.passos, t).frase;
   if (estado === 'esperando' && t.pergunta) return 'Responda a pergunta abaixo';
   if (estado === 'esperando') return t.aprovacoes?.findLast(a => situacaoDaAprovacao(a, Date.now()).pendente)?.titulo ?? '';
@@ -1586,7 +1592,7 @@ function conteudoDoCartao(t, servidor = []) {
     const resumo = [icone('pensar', 'bt-icone'), elemento('span', 'Pensamento'), icone('chev', 'bt-chev')];
     dentro.append(dobraLembrada('pensamento', 'cv-detalhe bt-pensamento', resumo, elemento('div', t.pensamento, 'cv-pensamento'), false, t.abertos, t.fechados));
   }
-  const passos = (t.passos ?? []).map(p => (p.texto || p.divisor || p.comentario ? p : { ...passoDeGente(p), ...(t.fim && { ok: p.ok !== false }) }));
+  const passos = (t.passos ?? []).map(p => (p.texto || p.divisor || p.comentario || p.reinicio ? p : { ...passoDeGente(p), ...(t.fim && { ok: p.ok !== false }) }));
   const b = montarBloco(passos, { fim: Boolean(t.fim), resposta: t.resposta });
   if (b.simples) { const itens = b.grupos.flatMap(g => g.itens); if (itens.length) dentro.append(listaDePassos(itens, !t.fim, t.abertos, t.fechados)); }
   else for (const [i, g] of b.grupos.entries()) dentro.append(grupoDoBloco(g, i, t));
@@ -1640,7 +1646,7 @@ function blocoVivo(texto, { desde = null, classe = '' } = {}) {
 }
 // Sem ferramenta no turno (um "oi"), os passos do cartão são as chamadas ao modelo: toda resposta medida, de qualquer modelo,
 // motor ou agente, ganha a mesma linha com "Ver passos" e o Trace. Elas não vão para o banco: saem do trace aqui.
-const temTool = passos => (passos ?? []).some(p => p && !p.texto && !p.divisor && !p.comentario);
+const temTool = passos => (passos ?? []).some(p => p && !p.texto && !p.divisor && !p.comentario && !p.reinicio);
 const passosDoCartao = (passos, modelos) => (temTool(passos) ? passos : [...(passos ?? []), ...passosDoModelo(modelos)]);
 function anexarPassos(div, m) {
   const card = cartaoDoTurno({ passos: passosDoCartao(m.passos, chamadasDoTrace(traceValido(m.trace))), pensamento: m.pensamento, prints: m.prints, aprovacoes: m.aprovacoes, fim: true, parado: m.parado === true, duracao: m.duracao, etapa: m.etapa, resposta: m.texto });
@@ -3126,10 +3132,12 @@ async function enviar(evento, daFila) {
   atuais.push({ role: 'user', texto, skill: skill ?? undefined, anexos: anexos.length ? anexos : undefined }); inicio();
   if (!daFila) { $('pedido').value = ''; escolher(null); }
   if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
+  $('conversa').querySelectorAll('.cv-continuar').forEach(n => n.remove());
   const usuario = desenhar('user', texto, false, skill, anexos), pendente = digitando(), passos = acompanhar(pendente, id);
   emCurso.set(id, { abortar, pendente, passos, claudeCode: ehClaudeCode(modeloAtual) }); controles(); persistir();
   try {
-    const envio = () => pedir(rotaDaMensagem(modeloAtual), ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId, skill, projeto: projetoAtual && projetos[projetoAtual] ? projetoAtual : undefined, resumo }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
+    const doContinuar = daFila?.continuar === true ? { continuar: true } : {};
+    const envio = () => pedir(rotaDaMensagem(modeloAtual), { ...doContinuar, ...(ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId, skill, projeto: projetoAtual && projetos[projetoAtual] ? projetoAtual : undefined, resumo }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }) }, abortar.signal);
     let r;
     r = await envio();
     limparFechando();
@@ -3527,14 +3535,33 @@ const rotinaValida = (r) => (r && typeof r === 'object' && typeof r.nome === 'st
 // Desenha uma conversa do histórico na tela, trocando a que estava.
 const mensagensDe = (entrada) => entrada.mensagens
   .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
-  .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'assistant' && m.andamento === true && { andamento: true }), ...(m.role === 'assistant' && typeof m.sessao === 'string' && { sessao: m.sessao, ...(Number.isSafeInteger(m.trecho) && m.trecho > 0 && { trecho: m.trecho }) }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }) }));
+  .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'assistant' && m.andamento === true && { andamento: true }), ...(m.role === 'assistant' && m.interrompido === true && { interrompido: true, continuar: typeof m.continuar === 'string' && m.continuar.trim() ? m.continuar.slice(0, 8000) : 'Continue de onde parou.' }), ...(m.role === 'assistant' && typeof m.sessao === 'string' && { sessao: m.sessao, ...(Number.isSafeInteger(m.trecho) && m.trecho > 0 && { trecho: m.trecho }) }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }) }));
 function desenharSalva(m) {
   const d = desenhar(m.role, m.texto, false, m.skill, m.anexos, m.custo != null ? { valor: m.custo, modelo: m.modelo } : null);
   d.dataset.quando = Number.isFinite(m.quando) ? m.quando : 0; d.dataset.hora = d.dataset.quando;
   if (m.resumo) marcarResumo(d);
   if (m.rotina) marcarRotina(d, m.rotina);
-  if (m.role === 'assistant') { d._m = m; if (m.andamento) d.classList.add('andamento'); anexarPassos(d, m); anexarAprovacoes(d, m.aprovacoes); }
+  if (m.role === 'assistant') { d._m = m; if (m.andamento) d.classList.add('andamento'); if (m.interrompido) d.classList.add('interrompido'); anexarPassos(d, m); anexarAprovacoes(d, m.aprovacoes); }
   return d;
+}
+// O painel reiniciou no meio de uma resposta e não deu para retomar sozinho (site/servidor/retomar-chat.mjs): o aviso é a última
+// fala e ganha Continuar, que manda o pedido de continuar (com o que o dono escreveu no meio e ele não leu) como uma mensagem.
+// Só a última fala tem o botão: depois de qualquer mensagem nova ele some.
+function pintarContinuar() {
+  const raiz = $('conversa');
+  raiz.querySelectorAll('.cv-continuar').forEach(n => n.remove());
+  const ultima = [...raiz.querySelectorAll(':scope > .cv-msg:not(.digitando)')].at(-1);
+  if (!ultima?._m?.interrompido || emCurso.has(conversa) || somenteLeitura) return;
+  const pe = elemento('div', undefined, 'cv-continuar'), botao = elemento('button', 'Continuar', 'cv-continuar-botao');
+  botao.type = 'button';
+  botao.addEventListener('click', () => {
+    // A bolha diz só o pedido; as do meio que o agente não leu o servidor junta (`continuar: true`).
+    const item = { texto: ultima._m.continuar, skill: null, anexos: [], continuar: true };
+    pe.remove();
+    if (ocupada()) { filas.adiantar(conversa, item); pintarFila(); controles(); } else enviar(null, item);
+  });
+  pe.append(botao);
+  ultima.querySelector('.cv-corpo')?.append(pe);
 }
 function mostrar(entrada) {
   if (telaAtual) { telaAtual = null; pintarTela(); }
@@ -3542,6 +3569,7 @@ function mostrar(entrada) {
   atuais = mensagensDe(entrada);
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando').forEach(n => n.remove());
   const divs = atuais.map(desenharSalva);
+  pintarContinuar();
   completarTraces(entrada.id);
   agendarSkills();
   if (somenteLeitura) carregarAprovacoesDoZap(entrada.id, divs);

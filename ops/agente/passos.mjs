@@ -320,10 +320,16 @@ export function lerTurnoAtual(estado, sessao) {
   for (const linha of buf.subarray(0, fim).toString("utf8").split("\n")) {
     try { const e = JSON.parse(linha); if (e && typeof e === "object") eventos.push(e); } catch { /* linha torta ou cortada no começo */ }
   }
-  const i = eventos.findLastIndex((e) => e.tipo === "inicio");
-  const turno = i < 0 ? [] : eventos.slice(i);
-  if (!turno.length || turno.some((e) => e.tipo === "fim")) return { pos: inicio + fim + 1, eventos: [] };
-  return comParcial(estado, sessao, { pos: inicio + fim + 1, eventos: turno });
+  let i = eventos.findLastIndex((e) => e.tipo === "inicio");
+  if (i < 0 || eventos.slice(i).some((e) => e.tipo === "fim")) return { pos: inicio + fim + 1, eventos: [] };
+  // O painel reiniciou no meio do turno e o retomou (site/servidor/retomar-chat.mjs grava `retomada` logo antes do `inicio`
+  // do envio de novo): é o mesmo turno, e a página que abre agora vê os passos de antes também.
+  while (i > 0 && eventos[i - 1].tipo === "retomada") {
+    const anterior = eventos.slice(0, i - 1).findLastIndex((e) => e.tipo === "inicio");
+    if (anterior < 0) break;
+    i = anterior;
+  }
+  return comParcial(estado, sessao, { pos: inicio + fim + 1, eventos: eventos.slice(i) });
 }
 
 // Os turnos acabados da conversa (inicio..fim), do mais velho ao mais novo, para o Trace de resposta gravada sem passos

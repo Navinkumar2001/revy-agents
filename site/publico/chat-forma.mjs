@@ -52,7 +52,7 @@ export function manchete(texto) {
 
 // A linha do turno que acabou: "6 passos" e "1 falhou". Só os passos de ferramenta contam (texto, etapa e comentário não).
 export function resumoDosPassos(passos) {
-  const feitos = (Array.isArray(passos) ? passos : []).filter((p) => p && !p.texto && !p.divisor && !p.comentario);
+  const feitos = (Array.isArray(passos) ? passos : []).filter((p) => p && !p.texto && !p.divisor && !p.comentario && !p.reinicio);
   const n = feitos.length, falhas = feitos.filter((p) => p.ok === false).length;
   return { n, falhas, texto: n ? (n === 1 ? '1 passo' : `${n} passos`) : '', falhou: falhas ? (falhas === 1 ? '1 falhou' : `${falhas} falharam`) : '' };
 }
