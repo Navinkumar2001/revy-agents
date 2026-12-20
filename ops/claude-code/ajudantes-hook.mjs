@@ -2,6 +2,7 @@
 // Hook do Claude Code para `Agent` (módulo `subagentes`): até LIMITE ajudantes abertos por conversa, ajudante não abre
 // outro (o `claude` 2.1.332 dá `Agent` ao ajudante; sonda do card 4) e nada em segundo plano (a resposta espera todos).
 // Cada ajudante aberto é um arquivo `<pasta>/<session_id>/<tool_use_id>`: PreToolUse cria e conta, PostToolUse(Failure) apaga.
+// O processo que morre não roda o Post: o painel apaga a pasta da sessão quando o processo seguinte começa (ajudantes-pasta.mjs).
 // Criar antes de contar: dois PreToolUse ao mesmo tempo podem os dois negar, nunca os dois passar do limite.
 // Fail-closed no PreToolUse, como o trava-hook: negar é sair com 2 e o motivo no stderr.
 // `--limite N` troca o LIMITE do chat (a etapa do card passa o dela, permissoes.mjs); ilegível nega todo ajudante.

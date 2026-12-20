@@ -1474,6 +1474,48 @@ test('esteira: card travado sem discordância mostra Retomar e faz POST em /api/
 });
 
 
+// A pergunta de desfazer (o QA quer desfazer o que o dono pediu): o card espera travado por ela, e ela vem como as outras
+// perguntas do card, com as duas opções. Revisão final de 20 dez: antes, só o "Travou", sem os botões.
+const PERGUNTA_DESFAZER = { id: 'desfazer-1f2e', perguntas: [{ header: 'Desfazer?', question: 'O conferente quer desfazer o que você pediu, porque o plano antigo dizia outra coisa. O que eu faço?', multiSelect: false, options: [
+  { label: 'Manter o que fiz', description: 'Fica o que você pediu; atualizo o plano para contar com isso.' },
+  { label: 'Desfazer', description: 'Volto ao plano antigo e desfaço o trabalho.' },
+] }] };
+const CARD_DESFAZER = () => CARD({ discordancias: [], podeRetomar: true, perguntaAberta: PERGUNTA_DESFAZER, etapas: [{ etapa: 'grill', estado: 'feita' }, { etapa: 'produto', estado: 'feita' }, { etapa: 'aprovacao', estado: 'feita' }, { etapa: 'dev', estado: 'agora' }, { etapa: 'qa', estado: 'falta' }, { etapa: 'pr', estado: 'falta' }] },
+  { estado: 'travou', motivo: 'O conferente quer desfazer o que você pediu. Escolha na pergunta: manter ou desfazer.', esperandoVoce: true });
+
+test('esteira: card travado pela pergunta de desfazer mostra as duas opções; escolher uma faz POST em /api/esteira/responder', sem, async (t) => {
+  for (const [rotulo, n] of [['Manter o que fiz', 0], ['Desfazer', 1]]) {
+    const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD_DESFAZER() }) });
+    await r.p.locator('#esteira-ponta .es-opcao').first().waitFor();
+    assert.deepEqual(await r.p.locator('#esteira-ponta .es-opcao-rotulo').allInnerTexts(), ['Manter o que fiz', 'Desfazer']);
+    assert.match(await r.p.locator('#esteira-ponta .es-fala').innerText(), /O conferente quer desfazer o que você pediu/);
+    assert.equal(await r.p.locator('#pedido').getAttribute('placeholder'), 'Escolha acima ou escreva sua resposta…');
+    // A pergunta é a ação: sem a linha de "Travou" e sem o Retomar (que vale como Desfazer) na frente dela.
+    assert.equal(await r.p.locator('#esteira-ponta .es-aviso').count(), 0);
+    assert.equal(await r.p.getByRole('button', { name: 'Retomar' }).count(), 0);
+    assert.match(await r.p.locator('.ps-abre').getAttribute('aria-label'), /Esperando você$/, 'espera a resposta, não é erro');
+    assert.equal(await r.p.locator('#faixa-esteira .ps').evaluate((e) => e.classList.contains('ps-voce')), true);
+    await r.p.locator('#esteira-ponta .es-opcao').nth(n).click();
+    const post = await esperarPost(r, '/api/esteira/responder');
+    assert.deepEqual(post.corpo, { numero: 7, id: 'desfazer-1f2e', respostas: { [PERGUNTA_DESFAZER.perguntas[0].question]: rotulo } });
+    assert.deepEqual(r.erros, []);
+    await r.ctx.close();
+  }
+});
+
+test('fotos: a pergunta de desfazer no card travado, 1440 e 390, claro e escuro', { ...sem, timeout: 120_000 }, async (t) => {
+  if (!FOTOS) return t.skip('sem AGENTE_FOTOS');
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) for (const tema of ['light', 'dark']) {
+    const r = await abrir(t, DO_CARD, { largura, altura, preparar: stubEsteira({ card: CARD_DESFAZER() }) });
+    if (tema === 'dark') { await r.p.emulateMedia({ colorScheme: 'dark' }); await r.p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; }); }
+    await r.p.locator('#esteira-ponta .es-opcao').first().waitFor();
+    await r.p.locator('#conversa').evaluate((c) => { c.scrollTop = c.scrollHeight; });
+    await r.p.waitForTimeout(400);
+    await foto(r.p, `desfazer-${largura}-${tema === 'light' ? 'claro' : 'escuro'}.png`);
+    await r.ctx.close();
+  }
+});
+
 test('esteira: comentário de terceiro na PR aparece como texto, Ignorar faz POST em /api/esteira/comentario e o bloco passa a dizer Ignorado', sem, async (t) => {
   const comentarios = [{ id: 'rc-1', autor: 'fulano', texto: '<img src=x onerror=alert(1)> ajuste isto', url: 'https://github.com/gacherubini/app-a/pull/3#rc-1', local: 'a.mjs:9' }];
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira({ card: CARD({ comentarios }, { estado: 'pr-pronta', etapa: 'pr', pr: 'https://github.com/gacherubini/app-a/pull/3' }) }) });

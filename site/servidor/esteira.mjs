@@ -12,7 +12,7 @@ import { cardDaConversa, evento, eventos, lerCard, listarCards } from "../../ops
 import { TICKETS_JUNTOS, esforcosDoCard, podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../ops/esteira/config.mjs";
 import { CLAUDE_CODE } from "../../ops/agente/modelo.mjs";
 import { lerContas } from "../../ops/claude-code/contas.mjs";
-import { ESTADOS_COM_ESFORCO, PARADO_PELO_DONO, discordanciasAbertas } from "../../ops/esteira/esteira.mjs";
+import { ESTADOS_COM_ESFORCO, PARADO_PELO_DONO, discordanciasAbertas, perguntaDeDesfazer } from "../../ops/esteira/esteira.mjs";
 import { MAX_ANEXOS, NOME_GERADO } from "./anexos.mjs";
 import { localizarArquivo } from "./arquivos.mjs";
 import { MAX_DESIGN, lerQa, lerReview } from "../../ops/esteira/etapas.mjs";
@@ -46,7 +46,12 @@ function perguntasAbertas(lidos) {
 }
 
 // Com o card rodando sozinho (`fazendo`), só vale a pergunta da rodada atual: a de uma rodada que acabou não tem mais quem a ouça.
+// Travado, só a pergunta de desfazer (o QA quer desfazer o que o dono pediu): é por ela que o card espera.
 async function perguntaDo(banco, card) {
+  if (card.estado === "travou") {
+    const p = perguntaDeDesfazer(card, await eventos(banco, card.numero));
+    return p ? perguntasAbertas([p])[0] : null;
+  }
   if (card.estado !== "grill" && card.estado !== "fazendo") return null;
   const lidos = await eventos(banco, card.numero);
   return perguntasAbertas(card.estado === "grill" ? lidos : lidos.slice(lidos.findLastIndex((e) => e.tipo === "etapa") + 1)).at(-1) ?? null;

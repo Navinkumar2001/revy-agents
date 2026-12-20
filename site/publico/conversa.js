@@ -2340,7 +2340,9 @@ function desenharEsteira() {
     const caixa = elemento('section', undefined, 'es-caixa es-arquivo'); caixa.setAttribute('aria-label', `${arquivoAberto}.md`);
     renderTexto(caixa, arquivos[arquivoAberto]); ponta.append(caixa);
   }
-  if (card.estado === 'travou') ponta.append(card.parado
+  // Travado pela pergunta de desfazer: ela mesma diz o que houve e é a ação (o Retomar, que vale como Desfazer, sai da frente).
+  const travouPergunta = card.estado === 'travou' && temPerguntaAberta(conversa);
+  if (card.estado === 'travou' && !travouPergunta) ponta.append(card.parado
     ? elemento('p', 'Você parou o card. Escreva o que ele deve fazer, ou toque em Retomar para ele seguir de onde parou.', 'es-nota')
     : elemento('p', `Travou: ${card.motivo || 'sem motivo registrado'}`, 'es-aviso'));
   // QA e Review: os arquivos do card já lidos pelo servidor; o HTML vem escapado de esteira-conversa.mjs.
@@ -2394,7 +2396,7 @@ function desenharEsteira() {
     }
     ponta.append(caixa);
   }
-  if (card.estado === 'travou' && c.podeRetomar) {
+  if (card.estado === 'travou' && c.podeRetomar && !travouPergunta) {
     const f = html(retomarHtml());
     if (antes.numero === card.numero) restaurarCampos(antes, f);
     f.addEventListener('submit', e => { e.preventDefault(); const texto = f.querySelector('input').value.trim(); agirNoCard('/api/esteira/retomar', texto ? { texto } : {}); });
