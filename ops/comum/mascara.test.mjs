@@ -63,3 +63,15 @@ test(".env: só chave com cara de segredo (ou _URL) vira segredo; o resto fica v
 test("GIT_AUTHOR_NAME do processo não é segredo", () => {
   assert.deepEqual(segredosDoProcesso({ GIT_AUTHOR_NAME: "gacherubini12", GIT_COMMITTER_EMAIL: "gacherubini@x.com" }), []);
 });
+
+test("_URL que é só o endereço de um site não é segredo; com senha, caminho ou query, é", () => {
+  const amb = {
+    GITHUB_SERVER_URL: "https://github.com", PAINEL_URL: "http://127.0.0.1:8789/", BRAIN_DB_URL: "postgres://u:senhaSecreta1@h/db",
+    SLACK_WEBHOOK_URL: "https://hooks.slack.com/services/T1/B2/abc", ICAL_URL: "https://x.com/?token=abc123", COM_USUARIO_URL: "https://u:p@x.com",
+  };
+  assert.deepEqual(segredosDoProcesso(amb).sort(), ["https://hooks.slack.com/services/T1/B2/abc", "https://u:p@x.com", "https://x.com/?token=abc123", "postgres://u:senhaSecreta1@h/db"]);
+  assert.equal(mascarar("https://github.com/acme/app/pull/7", segredosDoProcesso(amb)), "https://github.com/acme/app/pull/7");
+  const dir = mkdtempSync(join(tmpdir(), "mascara-"));
+  writeFileSync(join(dir, ".env"), "GITHUB_SERVER_URL=https://github.com\nAPI_KEY=https://github.com\n");
+  assert.deepEqual(segredosDoEnv(join(dir, ".env")), ["https://github.com"]); // pelo nome API_KEY, não pela URL
+});

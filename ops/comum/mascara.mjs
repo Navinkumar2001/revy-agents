@@ -9,23 +9,32 @@ export const MASCARA = "•••";
 const MINIMO = 8;
 // Nome de variável com cara de segredo. AUTH não pega AUTHOR (GIT_AUTHOR_NAME é nome de gente, não segredo).
 const NOME_SECRETO = /KEY|TOKEN|SECRET|SEGREDO|PASS|SENHA|CHAVE|AUTH(?!OR)|COOKIE|CREDENTIAL/i;
-const nomeEhSegredo = (nome) => NOME_SECRETO.test(nome) || /_URL$/i.test(nome); // URL pode embutir usuário e senha
+// URL pode embutir usuário e senha, ou um token no caminho (webhook) ou na query. Só o endereço de um site, sem nada
+// disso (GITHUB_SERVER_URL=https://github.com, o painel em http://127.0.0.1:8789), não é segredo: mascarado, todo
+// link para o site virava "•••/caminho".
+const soEndereco = (v) => {
+  try {
+    const u = new URL(v);
+    return /^https?:$/.test(u.protocol) && !u.username && !u.password && /^\/?$/.test(u.pathname) && !u.search && !u.hash && !v.includes("@");
+  } catch { return false; }
+};
+const ehSegredo = (nome, valor) => NOME_SECRETO.test(nome) || (/_URL$/i.test(nome) && !soEndereco(valor));
 const cache = new Map(); // caminho -> { mtime, valores }
 
 function valoresDe(texto) {
   const valores = [];
   for (const linha of texto.split(/\r?\n/)) {
     const m = linha.match(/^\s*(?:export\s+)?([A-Za-z_][\w.-]*)\s*=\s*(.*)$/);
-    if (!m || !nomeEhSegredo(m[1]) || linha.trimStart().startsWith("#")) continue;
+    if (!m || linha.trimStart().startsWith("#")) continue;
     let v = m[2].trim();
     if (/^(".*"|'.*')$/.test(v)) v = v.slice(1, -1);
     else v = v.replace(/\s+#.*$/, "").trim(); // comentário no fim da linha, só em valor sem aspas
-    if (v.length >= MINIMO) valores.push(v);
+    if (v.length >= MINIMO && ehSegredo(m[1], v)) valores.push(v);
   }
   return [...new Set(valores)];
 }
 
-// Valores do .env com 8+ caracteres, só de chave com nome de segredo (ou _URL), sem aspas. Arquivo ausente: []. Relido quando o mtime muda.
+// Valores do .env com 8+ caracteres, só de chave com nome de segredo (ou _URL que não é só o endereço de um site), sem aspas. Arquivo ausente: []. Relido quando o mtime muda.
 export function segredosDoEnv(caminho) {
   try {
     const mtime = statSync(caminho).mtimeMs;
@@ -42,7 +51,7 @@ export function segredosDoEnv(caminho) {
 
 // Valores (8+ caracteres) das variáveis de ambiente do processo cujo nome parece segredo.
 export function segredosDoProcesso(ambiente = process.env) {
-  return [...new Set(Object.entries(ambiente).filter(([k, v]) => nomeEhSegredo(k) && typeof v === "string" && v.length >= MINIMO).map(([, v]) => v))];
+  return [...new Set(Object.entries(ambiente).filter(([k, v]) => typeof v === "string" && v.length >= MINIMO && ehSegredo(k, v)).map(([, v]) => v))];
 }
 
 const envDoWorkspace = () => join(raizDoWorkspace(), ".env");
