@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { atalhoDeEnvio, criarFilas, ehConversaOcupada, tentarDeNovo, MAX_TENTATIVAS_OCUPADA } from './fila-envio.mjs';
+import { anexosDoItem, atalhoDeEnvio, criarFilas, ehConversaOcupada, tentarDeNovo, MAX_TENTATIVAS_OCUPADA } from './fila-envio.mjs';
 
 // localStorage falso, em memória.
 const guardarFalso = () => { const m = new Map(); return { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; };
@@ -136,4 +136,31 @@ test('tentarDeNovo: só a conversa ocupada, e só até o máximo', () => {
   assert.equal(tentarDeNovo(ocupada, MAX_TENTATIVAS_OCUPADA - 1), true);
   assert.equal(tentarDeNovo(ocupada, MAX_TENTATIVAS_OCUPADA), false);
   assert.equal(tentarDeNovo(new Error('Texto inválido.'), 0), false);
+});
+
+// Agentes iguais (item 1): o item da fila leva os anexos que estavam no campo. O localStorage guarda só a referência do que já
+// subiu ao servidor (salvo, formato, bytes), nunca o conteúdo nem a prévia.
+test('anexos: o item guarda só salvo, formato e bytes, e eles voltam em proxima, devolver e adiantar', () => {
+  const guardar = guardarFalso();
+  const f = criarFilas({ guardar, aba: 'A', agora: relogio() });
+  const doCampo = { id: 'x', nome: 'print.png', salvo: 'recebido-2026-12-20-print.png', formato: 'png', bytes: 2048, estado: 'ok', previa: 'blob:http://x/1', base64: 'AAAA', xhr: {} };
+  f.por('c1', { texto: 'olha', anexos: [doCampo] });
+  const cru = guardar.getItem('vb:fila:c1');
+  assert.doesNotMatch(cru, /blob:|AAAA|"nome"|"previa"|"estado"/, "nem a prévia, nem o conteúdo, nem o nome original");
+  assert.deepEqual(JSON.parse(cru).itens[0].anexos, [{ salvo: 'recebido-2026-12-20-print.png', formato: 'png', bytes: 2048 }]);
+  const item = f.proxima('c1');
+  assert.deepEqual(item.anexos, [{ salvo: 'recebido-2026-12-20-print.png', formato: 'png', bytes: 2048 }]);
+  f.devolver('c1', item);
+  assert.deepEqual(f.itens('c1')[0].anexos, item.anexos);
+  f.retomar('c1'); f.tirar('c1', 0);
+  f.adiantar('c1', { texto: '', anexos: item.anexos });
+  assert.deepEqual(f.itens('c1')[0], { texto: '', skill: null, anexos: item.anexos, aba: 'A' });
+});
+
+test('anexos: sem anexo o item tem lista vazia; o que vier torto do localStorage fica de fora', () => {
+  const guardar = guardarFalso();
+  guardar.setItem('vb:fila:c1', JSON.stringify({ itens: [{ texto: 'antigo', skill: null, aba: 'A' }, { texto: 'mexido', aba: 'A', anexos: [{ salvo: '../../etc/passwd' }, { salvo: 7 }, null, { salvo: 'recebido-2026-12-20-a.pdf', formato: 'PDF', bytes: -3 }] }] }));
+  const f = criarFilas({ guardar, aba: 'A', agora: relogio() });
+  assert.deepEqual(f.itens('c1').map(i => i.anexos), [[], [{ salvo: 'recebido-2026-12-20-a.pdf', formato: 'pdf', bytes: 0 }]]);
+  assert.deepEqual(anexosDoItem(undefined), []);
 });

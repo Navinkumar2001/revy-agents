@@ -312,7 +312,12 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-fila-texto{white-space:pre-wrap;overflow-wrap:anywhere}
 .cv-fila-dica{font-size:calc(11.5*var(--u));line-height:1.4;color:var(--revy-cinza)}
 .cv-fila-acoes{display:none;gap:calc(6*var(--u));flex-wrap:wrap;justify-content:flex-end}
-.cv-fila-item.aberto .cv-fila-acoes{display:flex}
+.cv-fila-item.aberto .cv-fila-acoes,.cv-msg.user.aberto>.cv-fila-acoes{display:flex}
+/* Anexos que vão junto do item: formato e nome, numa linha discreta dentro da bolha. */
+.cv-fila-anexos{display:flex;flex-wrap:wrap;gap:calc(6*var(--u));margin:2px 0;padding:0;list-style:none;min-width:0}
+.cv-fila-anexo{display:inline-flex;align-items:center;gap:calc(6*var(--u));max-width:100%;min-width:0;padding:2px calc(8*var(--u)) 2px calc(4*var(--u));border-radius:calc(6*var(--u));background:var(--raised);color:var(--ink);font-size:calc(12.5*var(--u));line-height:1.5}
+.cv-fila-anexo-selo{padding:0 calc(4*var(--u));border-radius:calc(4*var(--u));background:var(--hover);color:var(--muted);font-size:calc(10.5*var(--u));font-weight:700;letter-spacing:.03em}
+.cv-fila-anexo-nome{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .editor-page .cv-fila-acoes button{min-height:calc(30*var(--u));padding:0 calc(12*var(--u));border-radius:calc(8*var(--u));font-size:calc(13*var(--u));font-weight:600;background:var(--raised);border:1px solid var(--line);color:var(--ink)}
 .editor-page .cv-fila-acoes button:hover{background:var(--hover)}
 .editor-page .cv-fila-acoes .cv-fila-agora{background:var(--acao);border-color:var(--acao);color:var(--on-accent)}
@@ -707,8 +712,11 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .es-nota{margin:0;text-align:center;color:var(--text-muted);font-size:calc(12.5*var(--u))}
 .cv-passo-divisor{margin:calc(6*var(--u)) 0 2px;padding-top:calc(6*var(--u));border-top:1px solid var(--line);font-size:calc(12*var(--u));font-weight:650;letter-spacing:.02em;color:var(--text-muted)}
 /* Mensagem para o card que o agente ainda não leu. */
-.cv-msg.user.na-fila,.cv-msg.user.ouvindo{display:grid;justify-items:end;gap:calc(4*var(--u))}
-.cv-msg.user.na-fila .cv-corpo{background:transparent;box-shadow:inset 0 0 0 1px var(--line-forte);color:var(--text-muted)}
+.cv-msg.user.na-fila,.cv-msg.user.ouvindo,.cv-msg.user.tirada{display:grid;justify-items:end;gap:calc(4*var(--u))}
+.cv-msg.user.na-fila .cv-corpo{background:transparent;box-shadow:none;outline:1px dashed var(--line-forte);outline-offset:-1px;color:var(--text-muted)}
+.cv-msg.user.na-fila>.cv-fila-acoes{margin-top:2px}
+/* Tirada da fila do card: fica riscada, e o aviso para ele desconsiderar vem logo abaixo. */
+.cv-msg.user.tirada .cv-corpo{background:transparent;box-shadow:none;outline:1px dashed var(--line);outline-offset:-1px;color:var(--text-muted);text-decoration:line-through;text-decoration-color:var(--line-forte)}
 .editor-page .cv-fila-card{padding:2px calc(4*var(--u));border:0;border-radius:calc(6*var(--u));background:transparent;color:var(--text-muted);font:500 calc(12*var(--u))/1.4 Manrope,system-ui,sans-serif;cursor:pointer}
 .editor-page .cv-fila-card:hover:not(:disabled){color:var(--ink)}
 .editor-page .cv-fila-card:disabled{cursor:default;opacity:1}

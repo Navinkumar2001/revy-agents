@@ -3442,3 +3442,153 @@ test('fotos: card parado, Cancelar card no menu e renomear, claro e escuro, 1440
     assert.deepEqual([...rodando.erros, ...parado.erros, ...r.erros], []);
   }
 });
+
+// ---- Agentes iguais, item 1: a fila igual em todo agente, com anexo no item e o clipe livre durante o turno ----
+// Agentes de id inventado: um comum e um com esteira. Nenhum nome de agente decide nada. Prints: FILA_FOTOS=<pasta>.
+const FILA_FOTOS = process.env.FILA_FOTOS;
+const fotoDaFila = async (p, nome) => {
+  if (!FILA_FOTOS) return;
+  mkdirSync(FILA_FOTOS, { recursive: true });
+  const largura = p.viewportSize().width;
+  await p.screenshot({ path: join(FILA_FOTOS, `${nome}-1440.png`) });
+  await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(150);
+  await p.screenshot({ path: join(FILA_FOTOS, `${nome}-390.png`) });
+  await p.setViewportSize({ width: largura, height: 900 }); await p.waitForTimeout(150);
+};
+// Uma imagem de verdade (um pedaço da própria tela), para a miniatura aparecer no print.
+const pngDaFila = async (p) => ({ name: 'tela.png', mimeType: 'image/png', buffer: await p.screenshot({ clip: { x: 0, y: 0, width: 320, height: 200 } }) });
+const COMUM_INVENTADO = { 'zq-ajudante-4': { personagem: 'financas', instrucoes: '', contas: [], nome: 'Ajudante', faz: 'Ajuda no que vier', criadoEm: '2026-12-06T00:00:00Z' } };
+const DEV_INVENTADO = { 'zq-obra-8': { personagem: 'trabalho', instrucoes: '', contas: [], nome: 'Obra', faz: 'Do pedido à PR', criadoEm: '2026-12-06T00:00:00Z', esteira: { etapas: { grill: true, produto: true, dev: true } } } };
+const CARD_INVENTADO = { id: ID(42), titulo: 'Trocar o botão', agente: 'zq-obra-8', mensagens: [{ role: 'user', texto: 'Trocar o botão' }] };
+
+test('fila igual (comum, agente inventado): clipe livre no turno, 2 itens com anexo, Editar devolve texto e anexo, Tirar tira, e o anexo vai quando o item roda', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrir(t, '/conversa?agente=zq-ajudante-4', { maisAgentes: COMUM_INVENTADO });
+  let soltar; r.travar(() => new Promise((ok) => { soltar = ok; }));
+  await r.p.locator('#pedido').fill('Monte o relatório do mês');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.digitando').waitFor();
+  // O clipe fica livre com o agente trabalhando.
+  assert.equal(await r.p.locator('#anexar').isDisabled(), false, 'clipe livre durante o turno');
+  await r.p.locator('#arquivo').setInputFiles(await pngDaFila(r.p));
+  await r.p.locator('#anexos .cv-anexo.ok').waitFor();
+  await fotoDaFila(r.p, 'clipe-ativo-no-turno');
+  await r.p.locator('#pedido').fill('Use esta tela como base');
+  await r.p.keyboard.press('Enter');
+  await r.p.locator('#fila-envio .cv-fila-item').first().waitFor();
+  assert.equal(await r.p.locator('#anexos').isHidden(), true, 'o anexo foi com o item');
+  await r.p.locator('#pedido').fill('E mande para a Ana');
+  await r.p.keyboard.press('Enter');
+  const itens = r.p.locator('#fila-envio .cv-fila-item');
+  await itens.nth(1).waitFor();
+  assert.equal(await itens.count(), 2);
+  assert.match(await itens.nth(0).innerText(), /Use esta tela como base[\s\S]*PNG[\s\S]*tela/);
+  // O localStorage guarda só a referência do arquivo no servidor.
+  const guardado = await r.p.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('vb:fila:')).map(([, v]) => JSON.parse(v))[0]);
+  assert.equal(guardado.itens.length, 2);
+  assert.deepEqual(Object.keys(guardado.itens[0].anexos[0]).sort(), ['bytes', 'formato', 'salvo']);
+  assert.match(guardado.itens[0].anexos[0].salvo, /^recebido-\d{4}-\d\d-\d\d-tela.*\.png$/);
+  assert.deepEqual(guardado.itens[1].anexos, []);
+  // Clicar abre as três ações, as mesmas da conversa de card.
+  await itens.nth(0).locator('.cv-fila-bolha').click();
+  assert.deepEqual(await itens.nth(0).locator('.cv-fila-acoes button').allTextContents(), ['Rodar agora', 'Editar', 'Tirar']);
+  await fotoDaFila(r.p, 'fila-2-itens-comum');
+  // Tirar o segundo; Editar o primeiro: texto e anexo voltam ao campo.
+  await itens.nth(1).locator('.cv-fila-bolha').click();
+  await itens.nth(1).locator('.cv-fila-tirar').click();
+  await r.p.waitForFunction(() => document.querySelectorAll('#fila-envio .cv-fila-item').length === 1);
+  await itens.nth(0).locator('.cv-fila-bolha').click();
+  await itens.nth(0).locator('.cv-fila-editar').click();
+  assert.equal(await r.p.locator('#pedido').inputValue(), 'Use esta tela como base');
+  await r.p.locator('#anexos .cv-anexo.ok').waitFor();
+  assert.equal(await r.p.locator('#fila-envio').isHidden(), true);
+  // De volta à fila, e o turno acaba: o item sai com o anexo.
+  await r.p.keyboard.press('Enter');
+  await itens.first().waitFor();
+  const antes = r.envios.length;
+  soltar();
+  for (let i = 0; i < 100 && r.envios.length <= antes; i++) await r.p.waitForTimeout(50);
+  const segundo = r.envios.at(-1);
+  assert.match(segundo.texto, /Use esta tela como base$/);
+  assert.equal(segundo.anexos?.length, 1);
+  assert.match(segundo.anexos[0], /recebido-\d{4}-\d\d-\d\d-tela.*\.png$/);
+  soltar();
+  await r.p.locator('#fila-envio').waitFor({ state: 'hidden' });
+  assert.deepEqual(r.erros, []);
+});
+
+test('fila igual (comum, agente inventado): só o anexo, sem texto, também entra na fila e vai quando o turno acaba', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrir(t, '/conversa?agente=zq-ajudante-4', { maisAgentes: COMUM_INVENTADO });
+  let soltar; r.travar(() => new Promise((ok) => { soltar = ok; }));
+  await r.p.locator('#pedido').fill('Leia o contrato');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.digitando').waitFor();
+  await r.p.locator('#arquivo').setInputFiles(await pngDaFila(r.p));
+  await r.p.locator('#anexos .cv-anexo.ok').waitFor();
+  assert.equal(await r.p.locator('#enviar').isVisible(), true, 'com anexo o botão de pôr na fila aparece');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('#fila-envio .cv-fila-item .cv-fila-anexo').waitFor();
+  const antes = r.envios.length;
+  soltar();
+  for (let i = 0; i < 100 && r.envios.length <= antes; i++) await r.p.waitForTimeout(50);
+  assert.equal(r.envios.at(-1).anexos?.length, 1);
+  soltar();
+  assert.deepEqual(r.erros, []);
+});
+
+test('fila igual (card de agente inventado com esteira): clipe livre, a foto vai com a mensagem; Rodar agora é o Esc, Tirar e Editar avisam o agente', { ...sem, timeout: 90_000 }, async (t) => {
+  const passo = (id, fase) => ({ tipo: 'passo', fase, id, rotulo: 'Rodando um comando', ...(fase === 'fim' && { ms: 5, ok: true }) });
+  const estado = { card: CARD({}, { conversa: ID(42), titulo: 'Trocar o botão' }), lote: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, passo('a', 'inicio')], pos: 1 };
+  const andamento = [{ conversa: ID(42), texto: 'prompt da etapa', agente: 'zq-obra-8', card: 7, etapa: 'dev', desde: T }];
+  const r = await abrir(t, `/conversa?agente=zq-obra-8&abrir=${ID(42)}`, { andamento, extras: [CARD_INVENTADO], maisAgentes: DEV_INVENTADO, preparar: async (p) => {
+    await stubEsteira(estado)(p);
+    await p.route('**/api/agente/passos**', (rota) => {
+      const desde = new URL(rota.request().url()).searchParams.get('desde');
+      const eventos = desde === 'turno' || Number(desde) < estado.pos ? estado.lote : [];
+      return rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ pos: estado.pos, eventos }) });
+    });
+  } });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  assert.equal(await r.p.locator('#anexar').isDisabled(), false, 'clipe livre com a etapa rodando');
+  await r.p.locator('#arquivo').setInputFiles(await pngDaFila(r.p));
+  await r.p.locator('#anexos .cv-anexo.ok').waitFor();
+  await r.p.locator('#pedido').fill('Use esta tela como base');
+  await r.p.keyboard.press('Enter');
+  const mensagens = () => r.posts.filter((x) => x.url === '/api/esteira/mensagem');
+  for (let i = 0; i < 50 && !mensagens().length; i++) await r.p.waitForTimeout(50);
+  assert.equal(mensagens()[0].corpo.texto, 'Use esta tela como base');
+  assert.match(mensagens()[0].corpo.anexos[0], /^recebido-\d{4}-\d\d-\d\d-tela.*\.png$/);
+  const naFila = r.p.locator('.cv-msg.user.na-fila');
+  await naFila.waitFor();
+  assert.match(await naFila.innerText(), /Na fila · Esc para ele parar e te ouvir/);
+  await naFila.locator('.cv-fila-card').click();
+  assert.deepEqual(await naFila.locator('.cv-fila-acoes button').allTextContents(), ['Rodar agora', 'Editar', 'Tirar'], 'as mesmas ações da fila do chat comum');
+  await fotoDaFila(r.p, 'fila-1-item-com-anexo-card');
+  // Tirar: vai o aviso para ele desconsiderar, a mensagem fica riscada e sai da fila.
+  await naFila.locator('.cv-fila-tirar').click();
+  for (let i = 0; i < 50 && mensagens().length < 2; i++) await r.p.waitForTimeout(50);
+  assert.match(mensagens()[1].corpo.texto, /^Tirei da fila a mensagem anterior: «Use esta tela como base»\. Desconsidere/);
+  assert.equal(mensagens()[1].corpo.anexos, undefined);
+  await r.p.locator('.cv-msg.user.tirada', { hasText: 'Use esta tela como base' }).waitFor();
+  await r.p.locator('.cv-msg.user', { hasText: 'Tirei da fila a mensagem anterior' }).waitFor();
+  // Editar: o mesmo aviso, e o texto volta ao campo.
+  await r.p.locator('#pedido').fill('Botão azul');
+  await r.p.keyboard.press('Enter');
+  const azul = r.p.locator('.cv-msg.user.na-fila', { hasText: 'Botão azul' });
+  await azul.waitFor();
+  await azul.locator('.cv-fila-card').click();
+  await azul.locator('.cv-fila-editar').click();
+  for (let i = 0; i < 50 && mensagens().length < 4; i++) await r.p.waitForTimeout(50);
+  assert.match(mensagens()[3].corpo.texto, /^Tirei da fila a mensagem anterior: «Botão azul»/);
+  await r.p.waitForFunction(() => document.querySelector('#pedido').value === 'Botão azul');
+  // Rodar agora: o mesmo Esc, ele para e te ouve; a mensagem não vai de novo.
+  await r.p.keyboard.press('Enter');
+  const deNovo = r.p.locator('.cv-msg.user.na-fila', { hasText: 'Botão azul' });
+  await deNovo.waitFor();
+  await deNovo.locator('.cv-fila-card').click();
+  await deNovo.locator('.cv-fila-agora').click();
+  assert.deepEqual((await esperarPost(r, '/api/esteira/na-frente')).corpo, { numero: 7 });
+  await r.p.locator('.cv-msg.user.ouvindo', { hasText: 'Botão azul' }).waitFor();
+  assert.equal(mensagens().length, 5, 'Rodar agora não manda a mensagem de novo');
+  assert.equal(r.posts.some((x) => ['/api/agente/mensagem', '/api/claude-code/mensagem'].includes(x.url)), false, 'nada vai pelas rotas comuns');
+  assert.deepEqual(r.erros, []);
+});

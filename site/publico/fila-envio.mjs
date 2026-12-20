@@ -6,6 +6,18 @@ const VIVA_MS = 180_000;
 
 const lerJson = (guardar, chave) => { try { const t = guardar.getItem(chave); return t ? JSON.parse(t) : null; } catch { return null; } };
 
+// Anexo que vai junto do item: só a referência do arquivo que já subiu ao servidor (o nome salvo lá, o formato e o tamanho),
+// nunca o conteúdo. O localStorage guarda isto e nada mais; o que vier torto (de outra versão, ou mexido à mão) fica de fora.
+const NOME_SALVO = /^[\w.-]{1,120}$/;
+export function anexosDoItem(lista) {
+  if (!Array.isArray(lista)) return [];
+  return lista
+    .filter(a => a && typeof a.salvo === 'string' && NOME_SALVO.test(a.salvo))
+    .map(a => ({ salvo: a.salvo, formato: typeof a.formato === 'string' ? a.formato.slice(0, 5).toLowerCase() : '', bytes: Number.isFinite(a.bytes) && a.bytes > 0 ? a.bytes : 0 }));
+}
+// O item como ele é guardado: texto, skill, anexos (só a referência) e a aba dona.
+const itemGuardado = ({ texto = '', skill = null, anexos } = {}, aba) => ({ texto: String(texto ?? ''), skill: skill ?? null, anexos: anexosDoItem(anexos), aba });
+
 export function criarFilas({
   guardar = globalThis.localStorage,
   chave = id => `vb:fila:${id}`,
@@ -19,7 +31,8 @@ export function criarFilas({
   const memoria = new Map();
   const abrir = id => {
     const guardado = lerJson(guardar, chave(id)) ?? memoria.get(id);
-    return { itens: Array.isArray(guardado?.itens) ? guardado.itens : [], parada: Boolean(guardado?.parada) };
+    const itens = Array.isArray(guardado?.itens) ? guardado.itens.filter(i => i && typeof i === 'object').map(i => ({ ...i, anexos: anexosDoItem(i.anexos) })) : [];
+    return { itens, parada: Boolean(guardado?.parada) };
   };
   const salvar = (id, fila) => {
     memoria.set(id, fila);
@@ -66,22 +79,22 @@ export function criarFilas({
     bater: () => bater(),
     // Página saindo (recarregar ou fechar): a próxima carga com este id pode reassumir a fila sem esperar.
     sair: () => bater(true),
-    por(id, { texto, skill = null }) {
+    por(id, item) {
       const fila = ler(id);
-      fila.itens.push({ texto, skill, aba });
+      fila.itens.push(itemGuardado(item, aba));
       salvar(id, fila);
     },
     // Volta para a frente e para a fila: o envio falhou e a pessoa decide se segue.
     devolver(id, item) {
       const fila = ler(id);
-      fila.itens.unshift({ texto: item.texto, skill: item.skill ?? null, aba });
+      fila.itens.unshift(itemGuardado(item, aba));
       fila.parada = true;
       salvar(id, fila);
     },
     // Entra na frente sem parar a fila: é o "Agora", que sai assim que a resposta parada chegar.
-    adiantar(id, { texto, skill = null }) {
+    adiantar(id, item) {
       const fila = ler(id);
-      fila.itens.unshift({ texto, skill, aba });
+      fila.itens.unshift(itemGuardado(item, aba));
       salvar(id, fila);
     },
     // Tira o primeiro item, se for desta aba e a fila não estiver parada.
@@ -92,7 +105,7 @@ export function criarFilas({
       salvar(id, fila);
       return item;
     },
-    itens: id => ler(id).itens.map(i => ({ ...i })),
+    itens: id => ler(id).itens.map(i => ({ ...i, anexos: i.anexos.map(a => ({ ...a })) })),
     tirar(id, i) {
       const fila = ler(id);
       const [item] = fila.itens.splice(i, 1);

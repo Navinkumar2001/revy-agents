@@ -13,6 +13,7 @@ import { lerBlocos } from './blocos.mjs';
 import { semFormatoDoPainel } from './formato-do-painel.mjs';
 import { inscreverPush } from './push.js';
 import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, jaLeu, tentarDeNovo } from './fila-envio.mjs';
+import { itemDaFila } from './fila-lista.mjs';
 import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
@@ -143,13 +144,16 @@ function controles() {
   if (agenteApagado) $('pedido').placeholder = MOTIVO_APAGADO;
   else if (!somenteLeitura) $('pedido').placeholder = ocupada() ? 'Escreva a próxima; ela entra na fila…' : paraOAgente();
   const subindo = pend.some(a => a.estado === 'enviando'), falhou = pend.some(a => a.estado === 'erro');
-  $('enviar').disabled = ocupada() ? !podeEscrever || !$('pedido').value.trim() : !livre || subindo || falhou || (!$('pedido').value.trim() && !pend.length) || Boolean(criando && !criacao());
+  // Com o turno em curso, o que está no campo (texto, anexo ou os dois) vai para a fila; o anexo que ainda sobe segura o envio.
+  const temTexto = Boolean($('pedido').value.trim()), temAlgo = temTexto || pend.length > 0;
+  $('enviar').disabled = ocupada() ? !podeEscrever || subindo || falhou || !temAlgo : !livre || subindo || falhou || !temAlgo || Boolean(criando && !criacao());
   // Com o turno em curso, Enter põe na fila (como no Claude); a fila aparece na conversa. No celular não há Enter: com
   // texto escrito, o botão de enviar volta ao lado do Parar e põe na fila (7 dez 2026).
-  $('enviar').hidden = ocupada() && !$('pedido').value.trim();
+  $('enviar').hidden = ocupada() && !temAlgo;
   const rotuloEnviar = ocupada() ? 'Pôr na fila (Enter)' : 'Enviar (Enter)';
   $('enviar').title = rotuloEnviar; $('enviar').setAttribute('aria-label', ocupada() ? 'Pôr mensagem na fila' : 'Enviar mensagem');
-  $('anexar').disabled = !livre || pend.length >= MAX_ANEXOS;
+  // O clipe fica livre durante o turno, em todo agente: o anexo espera no campo e vai junto do próximo envio (fila ou card).
+  $('anexar').disabled = !podeEscrever || pend.length >= MAX_ANEXOS;
   // Conversa de card ou "Novo pedido" (esteira do Desenvolvedor): o envio vai para a esteira, nunca para a fila.
   const novo = modoNovoPedido();
   pintarModeloDaEsteira();
@@ -2776,7 +2780,7 @@ function trocouConversa() {
 async function enviarAoCard(texto, agora = false, daFila = null) {
   const c = cardAtual, id = conversa; if (!c) return;
   $('chat-erro').hidden = true;
-  const anexos = daFila ? [] : pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes }));
+  const anexos = daFila ? anexosParaEnviar(daFila.anexos) : pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes }));
   // Com pergunta na tela, o que se escreve é a resposta dela.
   if (!daFila && temPerguntaAberta(id)) { $('pedido').value = ''; controles(); if (!(await responderPergunta(texto, { anexos })) && conversa === id && !$('pedido').value) $('pedido').value = texto; controles(); return; }
   let r;
@@ -2786,26 +2790,70 @@ async function enviarAoCard(texto, agora = false, daFila = null) {
   const quando = Date.now();
   atuais.push({ role: 'user', texto, quando, ...(anexos.length && { anexos }) }); inicio();
   const fala = desenhar('user', texto, false, null, anexos); fala.dataset.quando = quando; fala.dataset.hora = String(quando); controles();
-  if (emCurso.has(id)) { marcarNaFila(id, fala, r?.entregue === true); if (agora && r?.entregue === true) parouParaOuvir(id); }
+  if (emCurso.has(id)) { marcarNaFila(id, fala, r?.entregue === true, { texto, anexos }); if (agora && r?.entregue === true) parouParaOuvir(id); }
   atualizarCard(true);
 }
 // Mensagem mandada com a etapa rodando: fica tracejada, "Na fila", até o agente ler (entre um passo e outro). Esc ou o clique passa
 // na frente: o agente para o que faz e lê já. Não entregue (a etapa está fechando): fica para a próxima.
 const esperandoLeitura = new Map(); // conversa -> [{ el, fim }]
 const esperandoFala = new Set(); // conversas em que ele já leu a mensagem e a primeira fala dele é a resposta
-function marcarNaFila(id, el, entregue) {
+// O item usa o mesmo desenho da fila do chat comum (fila-lista.mjs): clicar abre Rodar agora, Editar e Tirar. Rodar agora é o Esc.
+const DICA_NA_FILA_CARD = 'Na fila · Esc para ele parar e te ouvir';
+function marcarNaFila(id, el, entregue, { texto = '', anexos = [] } = {}) {
   if (!el.isConnected) return;
-  const dica = elemento('button', entregue ? 'Na fila · Esc para ele parar e te ouvir' : 'Guardada para a próxima etapa', 'cv-fila-card'); dica.type = 'button'; dica.disabled = !entregue;
-  dica.addEventListener('click', () => passarNaFrente(id));
-  el.classList.add('na-fila'); el.append(dica);
-  if (entregue) esperandoLeitura.set(id, [...(esperandoLeitura.get(id) ?? []), { el, fim: false }]);
+  const x = { el, fim: false, texto, anexos };
+  el.classList.add('na-fila');
+  itemDaFila(el, {
+    dica: entregue ? DICA_NA_FILA_CARD : 'Guardada para a próxima etapa',
+    // Não entregue (a etapa fechava): vale para a próxima etapa, e já não há o que tirar desta.
+    acoes: entregue ? { agora: () => passarNaFrente(id), editar: () => tirarDoCard(id, x, true), tirar: () => tirarDoCard(id, x, false) } : {},
+  });
+  if (entregue) esperandoLeitura.set(id, [...(esperandoLeitura.get(id) ?? []), x]);
+}
+// A dica da mensagem que espera vira só um aviso: as ações saem (parou, ele parou para ouvir, ou foi tirada).
+function soAviso(x, texto) {
+  x.el.classList.remove('aberto'); x.el.querySelector('.cv-fila-acoes')?.remove();
+  const d = x.el.querySelector('.cv-fila-card'); if (d) { d.disabled = true; d.removeAttribute('aria-expanded'); d.textContent = texto; }
 }
 // O Esc valeu: a mensagem deixa de estar na fila e diz que ele parou, até a resposta dele chegar.
 function parouParaOuvir(id) {
   for (const x of esperandoLeitura.get(id) ?? []) {
+    if (x.tirada) continue;
     x.parou = true; x.el.classList.remove('na-fila'); x.el.classList.add('ouvindo');
-    const d = x.el.querySelector('.cv-fila-card'); if (d) { d.disabled = true; d.textContent = 'Ele parou para te ouvir…'; }
+    soAviso(x, 'Ele parou para te ouvir…');
   }
+}
+// Editar e Tirar no card. A mensagem já está com o agente (a esteira a entrega na hora, e ele lê no fim do passo): não dá para
+// desmandá-la. Vai então, pelo mesmo caminho, um aviso para ele desconsiderá-la, e os dois chegam juntos no fim do passo. A
+// mensagem fica riscada na conversa. Editar devolve texto e anexos ao campo; o que se mandar depois é uma mensagem nova.
+// Só com a etapa rodando e sem pergunta aberta: fora disso a esteira lê a mensagem como resposta, retomada ou mudança.
+const notaDeTirada = (texto) => `Tirei da fila a mensagem anterior${texto ? `: «${texto.length > 300 ? `${texto.slice(0, 300)}…` : texto}»` : ''}. Desconsidere o que ela pedia.`;
+async function tirarDoCard(id, x, editar) {
+  const c = cardAtual;
+  if (id !== conversa || !c || x.tirada || x.parou || !emCurso.has(id) || temPerguntaAberta(id) || !(esperandoLeitura.get(id) ?? []).includes(x)) return;
+  x.tirada = true; soAviso(x, 'Tirando…');
+  const nota = notaDeTirada(x.texto);
+  try { await pedir('/api/esteira/mensagem', { numero: c.card.numero, texto: nota }); }
+  catch (e) { x.tirada = false; x.el.querySelector('.cv-fila-card')?.remove(); marcarDeNovo(id, x); return erroDoChat(e.message); }
+  x.el.classList.remove('na-fila'); x.el.classList.add('tirada');
+  const d = x.el.querySelector('.cv-fila-card'); if (d) d.textContent = 'Tirada · ele vai desconsiderar';
+  if (conversa === id) {
+    const quando = Date.now();
+    atuais.push({ role: 'user', texto: nota, quando }); inicio();
+    const el = desenhar('user', nota, false, null, []); el.dataset.quando = quando; el.dataset.hora = String(quando);
+    if (editar) {
+      const campo = $('pedido');
+      if (x.texto) campo.value = campo.value.trim() ? `${campo.value.trimEnd()}\n${x.texto}` : x.texto;
+      devolverAnexosAoCampo((x.anexos ?? []).map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes })));
+      controles(); campo.focus();
+    }
+    rolar(true);
+  }
+}
+// O aviso não foi: a mensagem volta a esperar com as ações.
+function marcarDeNovo(id, x) {
+  x.el.querySelector('.cv-fila-acoes')?.remove();
+  itemDaFila(x.el, { dica: DICA_NA_FILA_CARD, acoes: { agora: () => passarNaFrente(id), editar: () => tirarDoCard(id, x, true), tirar: () => tirarDoCard(id, x, false) } });
 }
 // A resposta a quem interrompeu o servidor grava na hora em que ela sai; se a leitura chegar antes da gravação, tenta mais uma vez.
 async function trazerResposta(id) {
@@ -2818,20 +2866,21 @@ function tirarDaFila(id, leu = () => true) {
   const ficam = (esperandoLeitura.get(id) ?? []).filter(x => {
     if (!leu(x)) return true;
     respondeu ||= x.parou === true; if (!x.parou) esperandoFala.add(id);
-    x.el.classList.remove('ouvindo');
-    x.el.classList.remove('na-fila'); x.el.querySelector('.cv-fila-card')?.remove(); return false;
+    x.el.classList.remove('ouvindo', 'na-fila', 'aberto');
+    x.el.querySelector('.cv-fila-card')?.remove(); x.el.querySelector('.cv-fila-acoes')?.remove(); return false;
   });
   if (ficam.length) esperandoLeitura.set(id, ficam); else esperandoLeitura.delete(id);
   return respondeu;
 }
 async function passarNaFrente(id) {
-  if (id !== conversa || !cardAtual || !(esperandoLeitura.get(id) ?? []).some(x => !x.parou)) return;
-  const dicas = esperandoLeitura.get(id).map(x => x.el.querySelector('.cv-fila-card')).filter(Boolean);
+  if (id !== conversa || !cardAtual || !(esperandoLeitura.get(id) ?? []).some(x => !x.parou && !x.tirada)) return;
+  const esperando = esperandoLeitura.get(id).filter(x => !x.tirada), dicas = esperando.map(x => x.el.querySelector('.cv-fila-card')).filter(Boolean);
+  for (const x of esperando) x.el.classList.remove('aberto');
   for (const d of dicas) { d.disabled = true; d.textContent = 'Parando…'; }
   try {
     const r = await pedir('/api/esteira/na-frente', { numero: cardAtual.card.numero });
-    if (r.entregue) parouParaOuvir(id); else for (const d of dicas) d.textContent = 'Guardada para a próxima etapa';
-  } catch (e) { for (const d of dicas) { d.disabled = false; d.textContent = 'Na fila · Esc para ele parar e te ouvir'; } erroDoChat(e.message); }
+    if (r.entregue) parouParaOuvir(id); else for (const x of esperando) soAviso(x, 'Guardada para a próxima etapa');
+  } catch (e) { for (const d of dicas) { d.disabled = false; d.textContent = DICA_NA_FILA_CARD; } erroDoChat(e.message); }
 }
 // A conversa aberta pode ser de card mas o card ainda não chegou (carregando) ou o GET falhou: devolve o aviso, ou null.
 function cardIncerto() {
@@ -2895,8 +2944,8 @@ async function enviar(evento, daFila) {
   const incerto = cardIncerto();
   if (incerto) { if (daFila) devolverAFila(conversa, daFila); return erroDoChat(incerto); }
   const texto = daFila ? daFila.texto : $('pedido').value.trim();
-  if (!daFila && ocupada()) { if (texto && !$('enviar').disabled) porNaFila(conversa, { texto, skill: skillEscolhida }); return; }
-  if (ocupada() || !agente?.disponivel || (!texto && !pend.length) || (!daFila && $('enviar').disabled)) return;
+  if (!daFila && ocupada()) { if ((texto || pend.length) && !$('enviar').disabled) porNaFila(conversa, { texto, skill: skillEscolhida, anexos: refsDosPendentes() }); return; }
+  if (ocupada() || !agente?.disponivel || (!texto && !(daFila ? daFila.anexos?.length : pend.length)) || (!daFila && $('enviar').disabled)) return;
   const criar = !daFila && criando ? criacao() : undefined;
   if (!daFila && criando && !criar) { $('criar-nome').focus(); return; }
   // Sem login (ou sem binário) o servidor nem executa: a tela já diz o que fazer, sem perder o texto.
@@ -2908,7 +2957,8 @@ async function enviar(evento, daFila) {
   // A conta sai antes de o chip da skill sumir, e a conversa fica nela dali em diante (o Claude retoma a sessão dela).
   const contaDoEnvio = usaConta(modeloAtual) && contasLigadas() ? contaPara(skill).conta : undefined;
   if (contaDoEnvio) contaFixa = contaDoEnvio;
-  const anexos = daFila ? [] : pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes })), guardados = daFila ? [] : pend;
+  // Item da fila leva os anexos que estavam no campo quando ele entrou na fila (só a referência do que já subiu).
+  const anexos = daFila ? anexosParaEnviar(daFila.anexos) : pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes })), guardados = daFila ? [] : pend;
   if (!daFila) { pend = []; pintarAnexos(); }
   // Conversa que continua outra: o primeiro envio leva o resumo, que o agente desta sessão nova não viu.
   const resumo = atuais.some(m => m.role === 'user') ? undefined : atuais.find(m => m.resumo)?.texto;
@@ -2952,7 +3002,8 @@ async function enviar(evento, daFila) {
       atuais.pop(); (usuario.isConnected ? usuario : [...$('conversa').querySelectorAll('.cv-msg.user')].at(-1))?.remove();
       // Da fila: volta para a frente da fila (o campo pode ter outra mensagem sendo escrita), e a fila para.
       if (daFila) devolverAFila(id, daFila, motivo);
-      else { $('pedido').value = texto; escolher(skill); pend = guardados; pintarAnexos(); }
+      // O anexo posto no campo durante o turno fica: os que voltam entram antes dele.
+      else { $('pedido').value = texto; escolher(skill); pend = [...guardados, ...pend].slice(0, MAX_ANEXOS); pintarAnexos(); }
       inicio(); erroDoChat(motivo); tinha = atuais.length;
       // Conversa nova cuja primeira pergunta não foi: o texto voltou ao campo, e a lista não guarda um item vazio.
       if (!hist.itens.find(x => x.id === id)?.mensagens.length) { hist.itens = hist.itens.filter(x => x.id !== id); gravarHist(); }
@@ -3028,9 +3079,23 @@ async function pintarPropostas({ trocou = false } = {}) {
 }
 
 // ---- fila ----
+// Os anexos do campo, como o item da fila os guarda: só a referência do que já subiu ao servidor, nunca o conteúdo.
+const refsDosPendentes = () => pend.filter(a => a.estado === 'ok' && a.salvo).map(a => ({ salvo: a.salvo, formato: a.formato, bytes: a.bytes }));
+// A referência guardada vira o anexo que vai na mensagem ({ nome: o salvo no servidor, formato, bytes }).
+const anexosParaEnviar = (refs) => (refs ?? []).map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes }));
+// Para mostrar no item: o nome sem o prefixo do servidor.
+const anexosParaMostrar = (refs) => (refs ?? []).map(a => ({ nome: nomeAmigavel(a.salvo), formato: a.formato }));
+// Editar: os anexos do item voltam ao campo, já enviados (sem subir de novo).
+function devolverAnexosAoCampo(refs) {
+  const cabem = Math.max(0, MAX_ANEXOS - pend.length), lista = refs ?? [];
+  for (const a of lista.slice(0, cabem)) pend.push({ id: crypto.randomUUID(), nome: nomeAmigavel(a.salvo), salvo: a.salvo, bytes: a.bytes, formato: a.formato, estado: 'ok', pct: 100, previa: '' });
+  pintarAnexos();
+  if (lista.length > cabem) erroDoChat(`Máximo de ${MAX_ANEXOS} arquivos por mensagem.`);
+}
 function porNaFila(id, item) {
   filas.por(id, item);
-  $('pedido').value = ''; escolher(null); fecharSlash();
+  // Os anexos foram com o item: o campo fica vazio (os arquivos continuam no servidor).
+  $('pedido').value = ''; escolher(null); fecharSlash(); if (item.anexos?.length) limparAnexos();
   pintarFila(); controles(); rolar(true); // a bolha nova aparece no fim da conversa
 }
 function devolverAFila(id, item, motivo) {
@@ -3051,7 +3116,10 @@ function agoraJa() {
   }
   if (!ocupada() || emCurso.get(conversa)?.cancelado) return;
   const texto = $('pedido').value.trim();
-  if (texto && !$('enviar').disabled) { filas.adiantar(conversa, { texto, skill: skillEscolhida }); $('pedido').value = ''; escolher(null); fecharSlash(); pintarFila(); }
+  if ((texto || pend.length) && !$('enviar').disabled) {
+    const anexos = refsDosPendentes();
+    filas.adiantar(conversa, { texto, skill: skillEscolhida, anexos }); $('pedido').value = ''; escolher(null); fecharSlash(); if (anexos.length) limparAnexos(); pintarFila();
+  }
   $('cancelar').click();
 }
 // Manda a próxima da fila quando a conversa está aberta e livre.
@@ -3072,29 +3140,35 @@ function rodarAgora(i) {
   if (ocupada()) { if (!emCurso.get(conversa)?.cancelado) $('cancelar').click(); } else seguirFila(conversa);
 }
 // A fila aparece na conversa, como no Claude: cada item é uma bolha tracejada depois do turno em curso. Clique
-// (ou Esc, no primeiro) abre nela Rodar agora, Editar e Tirar. `filaAberta` é o índice aberto (-1: nenhum).
+// (ou Esc, no primeiro) abre nela Rodar agora, Editar e Tirar. `filaAberta` é o índice aberto (-1: nenhum). O desenho do item é
+// o mesmo da mensagem que espera na conversa de card (fila-lista.mjs).
 let filaAberta = -1;
+function editarDaFila(i) {
+  const tirado = filas.tirar(conversa, i); if (!tirado) return;
+  const campo = $('pedido');
+  if (tirado.texto) campo.value = campo.value.trim() ? `${campo.value.trimEnd()}\n${tirado.texto}` : tirado.texto;
+  if (tirado.skill && !skillEscolhida) escolher(tirado.skill);
+  devolverAnexosAoCampo(tirado.anexos);
+  filaAberta = -1; pintarFila(); controles(); campo.focus();
+}
 function pintarFila() {
   const lista = $('fila-envio'), fila = filas.itens(conversa);
   if (filaAberta >= fila.length) filaAberta = -1;
   const botao = (texto, classe, acao) => { const b = elemento('button', texto, classe); b.type = 'button'; b.addEventListener('click', e => { e.stopPropagation(); acao(); }); return b; };
   const itens = fila.map((item, i) => {
-    const li = elemento('li', undefined, `cv-fila-item${i === filaAberta ? ' aberto' : ''}`);
-    const bolha = elemento('button', undefined, 'cv-fila-bolha'); bolha.type = 'button'; bolha.setAttribute('aria-expanded', String(i === filaAberta));
-    bolha.append(elemento('span', (item.skill ? `/${item.skill} ` : '') + item.texto, 'cv-fila-texto'), elemento('small', ocupada() ? 'Na fila · Esc para rodar agora' : 'Na fila', 'cv-fila-dica'));
-    bolha.addEventListener('click', () => { filaAberta = filaAberta === i ? -1 : i; pintarFila(); });
-    const acoes = elemento('div', undefined, 'cv-fila-acoes');
-    acoes.append(
-      botao('Rodar agora', 'cv-fila-agora', () => rodarAgora(i)),
-      botao('Editar', 'cv-fila-editar', () => {
-        const tirado = filas.tirar(conversa, i); if (!tirado) return;
-        const campo = $('pedido'); campo.value = campo.value.trim() ? `${campo.value.trimEnd()}\n${tirado.texto}` : tirado.texto;
-        if (tirado.skill && !skillEscolhida) escolher(tirado.skill);
-        filaAberta = -1; pintarFila(); controles(); campo.focus();
-      }),
-      botao('Tirar', 'cv-fila-tirar', () => { filas.tirar(conversa, i); filaAberta = -1; pintarFila(); controles(); }),
-    );
-    li.append(bolha, acoes);
+    const li = elemento('li', undefined, 'cv-fila-item');
+    itemDaFila(li, {
+      texto: (item.skill ? `/${item.skill} ` : '') + item.texto,
+      anexos: anexosParaMostrar(item.anexos),
+      dica: ocupada() ? 'Na fila · Esc para rodar agora' : 'Na fila',
+      aberto: i === filaAberta,
+      aoAlternar: () => { filaAberta = filaAberta === i ? -1 : i; pintarFila(); },
+      acoes: {
+        agora: () => rodarAgora(i),
+        editar: () => editarDaFila(i),
+        tirar: () => { filas.tirar(conversa, i); filaAberta = -1; pintarFila(); controles(); },
+      },
+    });
     return li;
   });
   if (fila.length && filas.parada(conversa)) {
@@ -3476,7 +3550,7 @@ $('cancelar').addEventListener('click', () => {
     t.cancelado = true; controles();
     const id = conversa;
     pedir('/api/esteira/parar', { numero: t.card })
-      .then(() => { for (const x of esperandoLeitura.get(id) ?? []) { const d = x.el.querySelector('.cv-fila-card'); if (d) { d.disabled = true; d.textContent = 'Guardada: ele lê quando seguir'; } } })
+      .then(() => { for (const x of esperandoLeitura.get(id) ?? []) if (!x.tirada) soAviso(x, 'Guardada: ele lê quando seguir'); })
       .catch(e => { t.cancelado = false; if (conversa === id) { erroDoChat(e.message); controles(); } })
       .then(() => { if (conversa === id) atualizarCard(true); });
     return;
