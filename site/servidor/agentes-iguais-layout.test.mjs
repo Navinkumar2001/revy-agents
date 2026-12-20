@@ -1,0 +1,135 @@
+// Agentes iguais, decisões 3 e 6. "Aprende com você": a chave aparece e grava igual no Desenvolvedor e na Prospecção.
+// Seletor: todo agente escolhe o modelo do mesmo jeito. Um agente de id inventado de cada tipo (comum,
+// com esteira, de Prospecção) abre o mesmo seletor, com a mesma lista vinda do servidor (`seletores` em /api/agente): os
+// mesmos nomes, na mesma ordem, sem nome de motor. Só o valor por baixo (o motor) e o que vem marcado mudam com o tipo.
+// Servidor real, Claude Code falso. Fotos: SELETOR_FOTOS=<pasta> (1440 e 390, claro e escuro).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
+import { criarServidor } from './server.mjs';
+import { criarAgente } from './agente.mjs';
+import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { definirSenha } from '../../ops/pessoas/senha.mjs';
+
+const CHROME = encontrarChrome();
+const FOTOS = process.env.SELETOR_FOTOS;
+const sem = { skip: !CHROME, timeout: 90_000 };
+const NOMES = ['DeepSeek', 'Ember', 'Claude'];
+const COMUM = 'zq-comum-41', DEV = 'zq-dev-52', VENDE = 'zq-vende-63';
+// O Novo pedido do agente com esteira pede as opções à parte; aqui elas mandam só o Claude, para provar que a lista do seletor
+// vem do seletor do servidor (uma lista só), não desta rota.
+const OPCOES = { modelos: [{ ref: 'claude-code', nome: 'Claude', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high' }], contas: [], padrao: { modelo: 'claude-code', esforco: 'high' } };
+
+async function subir(t, { env = { OPENCODE_API_KEY: 'k' } } = {}) {
+  const raiz = await mkdtemp(join(tmpdir(), 'seletor-igual-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
+  await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ claudeSemTerminal: true, modulos: { desenvolvedor: true, prospeccao: true } }));
+  const base = { personagem: 'trabalho', instrucoes: '', contas: [], criadoEm: '2026-12-01T00:00:00Z' };
+  await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: {
+    [COMUM]: { ...base, nome: 'Zq Comum', faz: 'Organiza a semana' },
+    [DEV]: { ...base, nome: 'Zq Dev', faz: 'Do pedido à PR', esteira: { etapas: { grill: true, produto: true, dev: true } } },
+    [VENDE]: { ...base, personagem: 'prospeccao', nome: 'Zq Vende', faz: 'Acha lojas e puxa conversa', prospeccao: {} },
+  } }));
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+  definirSenha(raiz, 'ana', 'senha-da-ana-123');
+  const claudeCode = {
+    estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => [], enviar: async () => ({ mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null }),
+    escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => [], cancelar: () => true, falhas: () => [],
+  };
+  const conversas = { donaDe: async () => 'ana', daPessoa: async () => null, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date().toISOString() }), listar: async () => [], ocultar: async () => ({ ocultas: 0 }) };
+  const s = criarServidor({ raiz, senha: 'x', env, agente: criarAgente({ raiz, env }), claudeCode, conversas, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
+  return `http://127.0.0.1:${s.address().port}`;
+}
+
+let navegador;
+test.after(async () => { await navegador?.close(); });
+async function abrir(t, caminho, { tema = 'light', largura = 1440, altura = 900, env } = {}) {
+  const url = await subir(t, { ...(env && { env }) });
+  const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
+  const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
+  navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
+  const ctx = await navegador.newContext({ viewport: { width: largura, height: altura }, locale: 'pt-BR', reducedMotion: 'reduce', colorScheme: tema });
+  t.after(() => ctx.close());
+  await ctx.addInitScript((x) => { localStorage.setItem('revy-tema', x); }, tema);
+  await ctx.addCookies([{ name: nome, value: valor, url }]);
+  const p = await ctx.newPage();
+  const erros = [];
+  p.on('pageerror', (x) => erros.push(x.message));
+  await p.route('**/api/esteira/**', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify(new URL(rota.request().url()).pathname === '/api/esteira/opcoes' ? OPCOES : { cards: [] }) }));
+  const salvos = [];
+  await p.route('**/api/agentes/salvar', (r) => { salvos.push(r.request().postDataJSON()); r.fulfill({ json: { id: r.request().postDataJSON().id } }); });
+  await p.goto(url + caminho);
+  if (caminho.startsWith('/agente?')) { await p.waitForSelector('.agente-form [data-af=nome]'); return { p, erros, salvos }; }
+  await p.locator('#workspace:not(.carregando)').waitFor();
+  await p.locator('#escolher-modelo option').first().waitFor({ state: 'attached' });
+  await p.waitForTimeout(300);
+  return { p, erros, salvos };
+}
+const abrirSeletor = async (p) => { if ((await p.locator('#seletor').getAttribute('aria-expanded')) !== 'true') await p.locator('#seletor').click(); await p.locator('#menu-modelo').waitFor({ state: 'visible' }); };
+const semMotor = (t) => assert.doesNotMatch(t.join(' '), /claude code|openclaw|opencode|gateway|terminal/i);
+
+test('o mesmo seletor em agentes inventados de cada tipo: mesmos nomes e ordem, sem motor; o valor e o marcado vêm do tipo', sem, async (t) => {
+  const casos = [
+    [COMUM, ['opencode-go/deepseek-v4.1-flash', 'opencode-go/muse-ember-1.1-free', 'claude-code'], 'opencode-go/deepseek-v4.1-flash'],
+    [DEV, ['claude-code-deepseek', 'claude-code-ember', 'claude-code'], 'claude-code'],
+    [VENDE, ['claude-code-deepseek', 'claude-code-ember', 'claude-code'], 'claude-code-deepseek'],
+  ];
+  for (const [id, valores, marcado] of casos) {
+    const { p, erros } = await abrir(t, `/conversa?agente=${id}`);
+    assert.deepEqual(await p.locator('#escolher-modelo option').allInnerTexts(), NOMES, id);
+    assert.deepEqual(await p.locator('#escolher-modelo option').evaluateAll((os) => os.map((o) => o.value)), valores, `${id}: o motor por baixo continua o de antes`);
+    assert.equal(await p.locator('#escolher-modelo').inputValue(), marcado, id);
+    await abrirSeletor(p);
+    assert.deepEqual(await p.locator('#lista-modelos .cv-menu-texto b').allInnerTexts(), NOMES, `${id}: o menu mostra os mesmos nomes`);
+    // Os esforços do menu usam os mesmos nomes em todo agente.
+    const esforcos = await p.locator('#lista-esforcos [data-esforco]').allInnerTexts();
+    assert.ok(esforcos.length > 0 && esforcos.every((e) => /^(Sem raciocínio|Mínimo|Baixo|Médio|Alto|Muito alto|Máximo)$/.test(e)), `${id}: ${esforcos}`);
+    semMotor([await p.locator('#menu-modelo').innerText(), await p.locator('#seletor').getAttribute('aria-label'), await p.locator('#agente-motivo').innerText()]);
+    await p.keyboard.press('Escape');
+    assert.deepEqual(erros, [], id);
+  }
+});
+
+test('sem a chave do DeepSeek: todo tipo fica só com o Claude no seletor, e o marcado é ele', sem, async (t) => {
+  for (const id of [COMUM, DEV, VENDE]) {
+    const { p, erros } = await abrir(t, `/conversa?agente=${id}`, { env: {} });
+    assert.deepEqual(await p.locator('#escolher-modelo option').allInnerTexts(), ['Claude'], id);
+    assert.equal(await p.locator('#escolher-modelo').inputValue(), 'claude-code', id);
+    assert.deepEqual(erros, [], id);
+  }
+});
+
+test('fotos: o seletor aberto em cada tipo, 1440 e 390, claro e escuro', { ...sem, skip: !CHROME || !FOTOS }, async (t) => {
+  mkdirSync(FOTOS, { recursive: true });
+  for (const tema of ['light', 'dark']) for (const [largura, altura] of [[1440, 900], [390, 844]]) for (const [id, nome] of [[COMUM, 'comum'], [DEV, 'desenvolvedor'], [VENDE, 'prospeccao']]) {
+    const { p } = await abrir(t, `/conversa?agente=${id}`, { tema, largura, altura });
+    await abrirSeletor(p);
+    const caixa = await p.locator('#menu-modelo').boundingBox();
+    assert.ok(caixa.x >= 0 && caixa.x + caixa.width <= largura, `${nome} ${largura}: o menu cabe na tela`);
+    await p.screenshot({ path: join(FOTOS, `seletor-${nome}-${largura}-${tema === 'light' ? 'claro' : 'escuro'}.png`) });
+  }
+});
+
+test('"Aprende com você" no Desenvolvedor e na Prospecção de id inventado: a chave aparece desligada, liga e o Salvar manda aprende: true sem perder o bloco do tipo', sem, async (t) => {
+  for (const [id, bloco] of [[DEV, 'esteira'], [VENDE, 'prospeccao']]) for (const tema of ['light', 'dark']) {
+    const { p, erros, salvos } = await abrir(t, `/agente?id=${id}`, { tema });
+    const chave = p.locator('[data-aprende]');
+    assert.equal(await p.locator('[data-af="aprende-bloco"]').isVisible(), true, id);
+    assert.equal(await chave.getAttribute('aria-checked'), 'false', `${id}: quem já existe começa desligado; o dono decide`);
+    await chave.click();
+    assert.equal(await chave.getAttribute('aria-checked'), 'true');
+    if (FOTOS) { mkdirSync(FOTOS, { recursive: true }); await p.locator('.af-aprende').scrollIntoViewIfNeeded(); await p.waitForTimeout(400); await p.screenshot({ path: join(FOTOS, `aprende-${bloco}-1440-${tema === 'light' ? 'claro' : 'escuro'}.png`) }); }
+    await p.locator('#salvar').click();
+    await p.locator('.toast').getByText(/Salvo/).waitFor();
+    assert.equal(salvos.at(-1).dados.aprende, true, id);
+    assert.ok(salvos.at(-1).dados[bloco], `${id}: o bloco ${bloco} vai junto, como antes`);
+    assert.deepEqual(erros, [], id);
+  }
+});
