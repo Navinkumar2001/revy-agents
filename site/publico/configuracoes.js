@@ -219,7 +219,7 @@ async function esperarGithub() {
 // Sem bot, o passo já abre no BotFather; o nome sugerido leva o primeiro nome do dono (botSugerido).
 const tg = montarTelegram({
   id: 'revy', nomeAgente: 'Revy', aviso: mostrarAviso, abrirPassos: true,
-  esconder: () => { st.tgIndisponivel = true; },
+  esconder: () => { st.tgIndisponivel = true; pintar({ fundo: true }); },
   aoMudar: () => pintar({ fundo: true }),
   sugestao: (e) => botSugerido({ agente: e.sugestao?.nome || 'Revy', dono: st.dono, usuario: e.sugestao?.usuario || '' }),
 });

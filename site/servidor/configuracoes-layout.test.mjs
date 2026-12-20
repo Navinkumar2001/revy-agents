@@ -49,7 +49,7 @@ async function subir(t, { largura = 1440, altura = 900, tema = 'light', dono = t
   await ctx.route(/\/api\/configuracoes(\?|$)/, (r) => json(r, e.cfg));
   await ctx.route('**/api/perfil', (r) => json(r, { nome: 'Bruno Lima', papel: 'dono', csrf: 'csrf-falso' }));
   await ctx.route('**/api/estado', (r) => json(r, { conexoes: e.apps ?? [], composioLigada: e.cfg.composio.ligada }));
-  await ctx.route('**/api/agentes/telegram?id=revy', (r) => json(r, e.tg));
+  await ctx.route('**/api/agentes/telegram?id=revy', (r) => (e.tg409 ? json(r, { erro: 'O Telegram está desligado.' }, 409) : json(r, e.tg)));
   await ctx.route('**/api/whatsapp-pessoal', (r) => json(r, e.zap));
   await ctx.route('**/api/claude-contas/adicionar', (r) => { e.pedidos.push(['adicionar', corpoDe(r)]); return json(r, { url: 'https://claude.ai/oauth/authorize?code=true' }); });
   await ctx.route('**/api/claude-contas/codigo', (r) => { const c = corpoDe(r); e.pedidos.push(['codigo', c]); e.cfg.claude.contas = [...e.cfg.claude.contas.filter(x => x.nome !== c.nome), { nome: c.nome, estado: 'logado', uso: 0 }]; return json(r, { estado: { estado: 'logado' } }); });
@@ -185,6 +185,14 @@ test('Telegram: o mesmo painel do Configurar dos agentes, já no BotFather (nome
   assert.equal(await p.locator('#opc').innerText(), 'Opcionais: 1 de 2');
   assert.equal(await p.getByRole('button', { name: 'Continuar' }).isDisabled(), false);
   assert.deepEqual(p.erros, []);
+});
+
+test('Telegram desligado nesta instalação (409): o passo diz isso, sem painel', { skip: !CHROME, timeout: 60000 }, async t => {
+  const e = estadoInicial(); e.tg409 = true;
+  const p = await subir(t, { hash: '#telegram', estado: e });
+  await p.getByText('O Telegram não está ligado neste painel.').waitFor();
+  assert.equal(await p.locator('#passo #telegram').count(), 0);
+  assert.deepEqual(p.erros.filter((x) => !/409/.test(x)), []);
 });
 
 test('Telegram: colar o token inteiro conecta sozinho', { skip: !CHROME, timeout: 60000 }, async t => {

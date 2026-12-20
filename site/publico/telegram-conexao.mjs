@@ -16,10 +16,10 @@ const TOKEN = /^\d{5,15}:[A-Za-z0-9_-]{30,80}$/;
 export const pareado = (e) => Boolean(e?.configurado && e.conectado === true && e.falta !== 'pessoa');
 
 /**
- * `id` e `nomeAgente`: de quem é o bot. `aviso(texto, opcoes)`: o toast da página. `esconder()`: o servidor diz que o Telegram
- * não existe nesta instalação (409). `aoMudar(estado)`: depois de cada desenho. `abrirPassos`: sem bot, já abre o passo do
- * BotFather (o passo das Configurações é o próprio pedido). `sugestao(estado)`: nome e @ para o BotFather, se a página quiser
- * outros que os do servidor.
+ * `id` e `nomeAgente`: de quem é o bot. `aviso(texto, opcoes)`: o toast da página. `esconder()`: o painel não vale aqui (409, o
+ * Telegram não existe nesta instalação; 404, o agente sumiu; 403, quem olha não é o dono). `aoMudar(estado)`: depois de cada
+ * desenho. `abrirPassos`: sem bot, já abre o passo do BotFather (o passo das Configurações é o próprio pedido).
+ * `sugestao(estado)`: nome e @ para o BotFather, se a página quiser outros que os do servidor.
  */
 export function montarTelegram({ id, nomeAgente, aviso = () => {}, esconder = () => {}, aoMudar = () => {}, abrirPassos = false, sugestao = (e) => e.sugestao }) {
   const p = painel({ id: 'telegram', nome: 'Telegram', marca: marcaFonte('telegram') });
@@ -79,7 +79,7 @@ export function montarTelegram({ id, nomeAgente, aviso = () => {}, esconder = ()
   // `cedo`: a leitura que a página já disparou ao abrir (só na primeira vez).
   async function ler(cedo) {
     try { estado = await (cedo ?? pegar(rota)); csrf = estado.csrf ?? csrf; }
-    catch (e) { if (e.status === 409 || e.status === 404) { estado = { indisponivel: true }; esconder(); return false; } estado = { falhou: true }; }
+    catch (e) { if ([403, 404, 409].includes(e.status)) { estado = { indisponivel: true }; esconder(); return false; } estado = { falhou: true }; }
     if (abrirPassos && modo === null && !estado.falhou && !estado.configurado && !estado.bot) modo = 'novo';
     return true;
   }
