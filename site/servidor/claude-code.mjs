@@ -282,6 +282,18 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(extras.mcpConfig?.mcpServers.navegador), prospeccao: extras.prospeccao, aprende: extras.aprende, rotina: extras.rotina, conexoes: extras.conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes, node: process.execPath, script: HOOK, reposDir };
     return prospeccaoDoAgente ? configuracaoDoAgenteProspeccao({ ...sessao, ...prospeccaoDoAgente }) : configuracaoDaSessao({ ...sessao, escrita: true });
   }
+
+  // Os passos da conversa (o arquivo que a tela lê ao vivo, ops/agente/passos.mjs). `passo(e)` grava um evento e `aoEvento` é o
+  // que vai ao `rodar`; o `inicio` e o `fim` ficam com quem chama (no chat o `fim` vem depois do `fechar`). No chat todo evento
+  // vai aos passos. Na etapa (`etapa: true`, com `daEsteira`, o aoEvento do orquestrador), o texto ao vivo (`parcial`) vai só
+  // aos passos; o `turno` limpa o parcial na tela, porque a fala já entrou na conversa, e segue para a esteira com o resto.
+  function passosDoTurno(id, { etapa = false, daEsteira = null } = {}) {
+    const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
+    const aoEvento = etapa
+      ? (e) => { if (e.tipo === 'parcial') return passo(e); passo(e.tipo === 'turno' ? { tipo: 'parcial', texto: '' } : e); daEsteira?.(e); }
+      : passo;
+    return { passo, aoEvento };
+  }
   const apelidos = () => { try { return JSON.parse(readFileSync(join(raiz, 'config', 'claude-repos.json'), 'utf8')); } catch { return {}; } };
 
   // `modelo`: 'claude-code' (assinatura, pela conta) ou 'claude-code-deepseek' (OpenCode Go, sem conta nem login).
@@ -377,7 +389,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (!soltarVaga) throw erro(503, SEM_VAGA_DO_CLAUDE);
     ocupados.set(trava, entrada);
     falhas.limpar(pessoa, id);
-    const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
+    const { passo, aoEvento } = passosDoTurno(id);
     // Execução do agente de Prospecção (token do MCP): fecha logo que o claude acaba e, sem falta, no finally.
     let execProsp = null, notaDoCartao = null;
     const soltarExecucao = async (estado) => { if (execProsp) { const e = execProsp; execProsp = null; try { await fecharExecucao(prospeccaoDoPainel.banco, e.id, estado); } catch (err) { console.error(`Painel: não fechei a execução da prospecção: ${err?.message ?? err}`); } } };
@@ -483,7 +495,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       avisos.push(...notasDoContexto);
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r, recomecou = false;
-      const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), ...((ehProspeccao || pastasLidas.length) && { extraDirs: [...(ehProspeccao ? [pastaProspeccao] : []), ...pastasLidas] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, parciais: true, sinal: parar.signal, aoEvento: passo, ...(envConta && { env: envConta }),
+      const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), ...((ehProspeccao || pastasLidas.length) && { extraDirs: [...(ehProspeccao ? [pastaProspeccao] : []), ...pastasLidas] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, parciais: true, sinal: parar.signal, aoEvento, ...(envConta && { env: envConta }),
         ...(ouvirNoMeio && { entradaAberta: true, aoControle: lerNoMeio, aoLida: leu }),
         ...(typeof aoProcesso === 'function' && { aoProcesso }),
         // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
@@ -683,7 +695,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     } });
     const { mcpConfig, sistema } = extras;
     const settings = settingsDaEntrada({ p, soLeitura, pessoa: card.pessoa, agente, id, extras, ajudantes: { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude'), limite: LIMITE_DE_AJUDANTES_DO_CARD } });
-    const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
+    const { passo, aoEvento: aoEventoDoTurno } = passosDoTurno(id, { etapa: true, daEsteira: aoEvento });
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });
     // Modelo e esforço vêm do banco e vão ao argv: só o que a lista conhece passa. O Claude Code roda sem --model (como no
@@ -693,10 +705,9 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: deepseek ? card.modelo : CLAUDE_CODE.ref, modeloClaude, esforco, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
     etapas.set(id, registro);
     try {
-      // Texto ao vivo (`parciais`), como no chat: só vai aos passos da conversa do card, que a tela já lê. A esteira não o
-      // recebe (o `turno` dela segue com a fala inteira) e o turno fechado o limpa, porque a fala já entrou na conversa.
+      // Texto ao vivo (`parciais`), como no chat: só vai aos passos da conversa do card (passosDoTurno), nunca à esteira.
       const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, parciais: true, sinal,
-        aoEvento: (e) => { if (e.tipo === 'parcial') return passo(e); passo(e.tipo === 'turno' ? { tipo: 'parcial', texto: '' } : e); aoEvento?.(e); }, aoPergunta, aoControle, ...(envConta && { env: envConta }),
+        aoEvento: aoEventoDoTurno, aoPergunta, aoControle, ...(envConta && { env: envConta }),
         aoSessao: () => ciclo.iniciou(id) });
       ciclo.iniciou(id);
       guardarUso(r?.janelas);
