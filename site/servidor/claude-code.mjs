@@ -52,6 +52,7 @@ import { localizarArquivo } from './arquivos.mjs';
 import { TICKETS_JUNTOS_MAX, aliasAntigo, ehOBrain, repoValido } from '../../ops/esteira/config.mjs';
 import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 import { LIMITE as LIMITE_DE_AJUDANTES, orientacao } from '../../ops/agente/ajudantes.mjs';
+import { esquecerAjudantes, pastaDosAjudantes } from '../../ops/claude-code/ajudantes-pasta.mjs';
 import { semFormatoDoPainel } from '../publico/formato-do-painel.mjs';
 
 // `alvo` fica abaixo de `base` (não é a própria base nem sai dela por ..).
@@ -505,7 +506,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       } });
       const { mcpConfig, sistema, semNavegador } = extras;
       const settings = soLeituraEm(settingsDaEntrada({ p, soLeitura, pessoa, agente, id, extras,
-        ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude') } : null,
+        ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: pastaDosAjudantes(raiz) } : null,
         prospeccaoDoAgente: ehProspeccao ? { pastaDoAgente: pastaProspeccao, raiz, mcp: execProsp !== null } : null }), pastasLidas);
       // O agente de Prospecção não tem a nota de commit: escreve na pasta dele e o commit não é dele.
       const nota = ehProspeccao ? null : semShell ? NOTA_SEM_SHELL(p.branch) : NOTA(p.cwd, p.branch, livre, !repo);
@@ -516,6 +517,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       if (notaDoCartao) avisos.push(notaDoCartao);
       avisos.push(...notasDoContexto);
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
+      // O turno anterior desta conversa já fechou (Parar, painel reiniciado): os ajudantes dele que o hook ainda conta não existem.
+      esquecerAjudantes(raiz, id);
       let r, recomecou = false;
       const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), ...((ehProspeccao || pastasLidas.length) && { extraDirs: [...(ehProspeccao ? [pastaProspeccao] : []), ...pastasLidas] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, parciais: true, sinal: parar.signal, aoEvento, ...(envConta && { env: envConta }),
         ...(ouvirNoMeio && { entradaAberta: true, aoControle: lerNoMeio, aoLida: leu }),
@@ -714,7 +717,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       orientacao: null, rotina: false, conexoes: etapa !== 'qa', doAgente: null,
     } });
     const { mcpConfig, sistema } = extras;
-    const settings = settingsDaEntrada({ p, soLeitura, pessoa: card.pessoa, agente, id, extras, ajudantes: { script: HOOK_AJUDANTES, pasta: join(raiz, 'estado', 'ajudantes-claude'), limite: LIMITE_DE_AJUDANTES_DO_CARD } });
+    const settings = settingsDaEntrada({ p, soLeitura, pessoa: card.pessoa, agente, id, extras, ajudantes: { script: HOOK_AJUDANTES, pasta: pastaDosAjudantes(raiz), limite: LIMITE_DE_AJUDANTES_DO_CARD } });
     const { passo, aoEvento: aoEventoDoTurno } = passosDoTurno(id, { etapa: true, daEsteira: aoEvento });
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });
@@ -733,6 +736,9 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
         return f.tipo === 'chave' || f.tipo === 'login' ? f.frase : null;
       } catch { return null; }
     };
+    // Um processo da etapa por vez: o de antes nesta sessão (parado, no limite, ou o painel que reiniciou) já fechou, e os ajudantes
+    // que o hook ainda conta dele não existem.
+    esquecerAjudantes(raiz, sessao);
     try {
       // Texto ao vivo (`parciais`), como no chat: só vai aos passos da conversa do card (passosDoTurno), nunca à esteira.
       let r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, parciais: true, sinal,
