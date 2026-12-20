@@ -220,6 +220,17 @@ test("registrar com título: vale ao criar; depois a conversa só cresce e o tí
   assert.equal((await listar(banco, "gustavo")).find((x) => x.id === sem).titulo, "oi tudo bem");
 });
 
+test("renomear com `de`: só troca se o título ainda é aquele (a esteira não passa por cima do nome que o dono deu)", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = randomUUID();
+  await registrar(banco, "gustavo", { id, agente: "dev", mensagens: [{ role: "user", texto: "No repo acme/app: faça X" }] }, { titulo: "Faça X" });
+  assert.equal((await listar(banco, "gustavo", { agente: "dev" }))[0].titulo, "Faça X");
+  assert.deepEqual(await renomear(banco, "gustavo", id, "Tela X", { de: "Faça X" }), { id, titulo: "Tela X" });
+  await renomear(banco, "gustavo", id, "Meu nome");
+  await assert.rejects(renomear(banco, "gustavo", id, "Outro do Grill", { de: "Tela X" }), (e) => e.status === 404);
+  assert.equal((await listar(banco, "gustavo", { agente: "dev" }))[0].titulo, "Meu nome");
+});
+
 test("renomear: o título do dono fica, e o salvar do painel (que manda o começo da pergunta) não o troca", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const id = randomUUID();

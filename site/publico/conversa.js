@@ -866,7 +866,8 @@ function renderTexto(alvo, texto, { aberto = false } = {}) {
       if (item) {
         const tipo = item[1] ? 'ol' : 'ul';
         if (!lista || lista.localName !== tipo) { lista = elemento(tipo); alvo.append(lista); }
-        const li = elemento('li'); inline(li, item[2], aberto); lista.append(li);
+        // O número escrito vale: lista com linha em branco entre os itens (o spec do card) não recomeça em 1.
+        const li = elemento('li'); if (item[1]) li.value = Number(item[1]); inline(li, item[2], aberto); lista.append(li);
         continue;
       }
       lista = null;

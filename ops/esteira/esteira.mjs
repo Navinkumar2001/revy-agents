@@ -27,7 +27,7 @@ import { comandosDoCard, detectarComandos } from "./comandos.mjs";
 import { ESTEIRA_PADRAO, MSG_REPO_RECUSADO, TICKETS_JUNTOS, ehOBrain, escolhaDoCard, esforcoDaEtapa, esforcosDoCard, nomeDoEsforco, modeloDaEtapa, podeMandarNaMain, qaBarrado, repoRecebePush, repoValido, reposDoPedido } from "./config.mjs";
 import {
   COM_O_DONO, EM_SEGUNDO_PLANO, EMBUTIDAS, SKILLS_DA_ETAPA, areaDoLote, blocoDeMensagens, desdeDaChecagem, lerCriterios, linhaDoEstado, loteAtual, pedidoDeContinuacao, lerDiscordancias, lerMarcador, lerQa, lerReview, lerTickets, mecanicoDoTicket, notaDeQuemNaoMuda, pedidoDaEtapa,
-  falasDoDono, pedeDesfazer, pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, tituloDaPr, ultimoRetorno, voltaDoReview,
+  falasDoDono, pedeDesfazer, pronta, rodadaAnterior, seguinte, semDescartados, skillsDaEtapa, soResponde, reservaDoTitulo, tituloDaPr, tituloDoPedido, ultimoRetorno, voltaDoReview,
 } from "./etapas.mjs";
 import { assinaturaDaEtapa, avaliarVolta } from "./freios.mjs";
 import { ESTADOS_COM_TROCA, NIVEIS, abaixo, assuntoDe, nivelDo, podeTrocarNivel, sensiveis } from "./nivel.mjs";
@@ -102,6 +102,8 @@ const SEM_REPO = "Escolha o repo do card antes.";
 const SEM_VAGA = "Já há etapas demais rodando. Espere uma acabar.";
 const MUDOU = "O card mudou; recarregue.";
 const FECHANDO = "A etapa anterior deste card ainda está fechando. Tente de novo em instantes.";
+// A resposta que bate nestes 409 fica gravada e espera a vaga (guardarAteAVaga).
+const ESPERA_A_VAGA = [OUTRO_CARD, SEM_VAGA, FECHANDO];
 const CONFLITO_NA_MAIN = "A main mudou no mesmo lugar que este card e deu conflito. Vou arrumar e testar de novo. Quando ficar pronto, toque em Mandar na main outra vez.";
 const SEM_MAIN = "Este repo não aceita envio direto na main.";
 const NIVEL_FECHADO = "A mudança já está pronta. O nível não muda mais.";
@@ -456,6 +458,11 @@ export function criarEsteira({
     fases.set(numero, f);
     try { return await fn(); } finally { if (fases.get(numero) === f) fases.delete(numero); }
   }
+  // A conversa do card ganha o nome novo só se ainda tem o antigo (o dono pode ter renomeado). Nunca lança.
+  const renomearConversa = async (card, de) => {
+    try { await conversas.renomear?.(card.pessoa, card.conversa, card.titulo, { de }); }
+    catch (e) { if (e?.status !== 404) console.error(`esteira: conversa do card ${card.numero} não mudou de nome: ${e?.message ?? e}`); }
+  };
   const nomesDe = (anexos) => (anexos?.length ? { anexos: anexos.map((a) => ({ nome: basename(a) })) } : {});
   // true se a fala entrou: só ela vale como resposta ao dono.
   // `extra`: marcas da mensagem que a tela lê (`andamento`: fala do meio do trabalho, que o chat põe dentro do bloco de trabalho).
@@ -991,13 +998,15 @@ export function criarEsteira({
     // O que o Grill decidiu e, se a próxima é o Dev (rápida), a entrada na fila dele: uma escrita só. O painel que cai no meio
     // ou reabre o Grill, ou acha o card na fila; nunca um card decidido e parado. O nível que o dono escolheu vale sobre o do Grill.
     const m = etapa === "grill" ? lerMarcador(readFileSync(join(pasta, "decisoes.md"), "utf8")) : null;
-    const decidido = (c) => ({ ...(m && { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: c.nivel ?? m.nivel }) });
+    // O nome curto que o Grill deu vira o título do card (e da conversa, logo abaixo).
+    const decidido = (c) => ({ ...(m && { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: c.nivel ?? m.nivel }), ...(m?.titulo && { titulo: m.titulo }) });
     const depoisDe = (c) => seguinte({ ...c, ...decidido(c), etapa }, ligadasDe(c.agente));
     const gravado = await sobreONivel(dono, despacho, (c) => ({
       ...decidido(c), ...(depoisDe(c) === "dev" && { estado: "na-fila", etapa: "dev", motivo: null, retomar: false, despacho: randomUUID() }),
     }));
     if (!gravado) return null;
     const atual = gravado.depois, prox = depoisDe(atual);
+    if (atual.titulo !== gravado.antes.titulo) await renomearConversa(atual, gravado.antes.titulo);
     if (prox === "dev") await naConversa(atual, "assistant", comecoDaRapida(atual.titulo));
     await publicarNoBrain(atual);
     await anotar(numero, "concluida", { etapa });
@@ -1247,7 +1256,7 @@ export function criarEsteira({
       dominio: painel ? env?.PAINEL_DOMINIO : "",
       link: painel ? (linkDoCard(card.conversa, env) ?? "") : "",
     }), segredosPadrao());
-    const e = await ciclo.entregarCard({ conversa: card.conversa, titulo: mensagemDeCommit(tituloDaPr(ler("spec.md") ?? "", card.pedido ?? card.titulo)), corpo });
+    const e = await ciclo.entregarCard({ conversa: card.conversa, titulo: mensagemDeCommit(tituloDaPr(ler("spec.md") ?? "", reservaDoTitulo(card), card.repo)), corpo });
     if (!e?.pr) return travar(numero, e?.erro ?? "A PR não foi aberta.", despacho);
     const c = await mudar(banco, numero, { ...(card.pr ? {} : ZERADOS), estado: "pr-pronta", pr: e.pr, motivo: null }, { despacho });
     if (c) {
@@ -1651,18 +1660,20 @@ export function criarEsteira({
   }
 
   // Só com a vaga do dono livre (nunca preempta), e só se o card segue em grill, com o mesmo dono e sem pergunta aberta
-  // (com pergunta, quem reabre é a resposta).
+  // (com pergunta, quem reabre é a resposta). O card cuja resposta esperou a vaga reabre com ela, e entra também quando o
+  // card com o dono está parado numa pergunta: a mesma regra de quem responde na hora (conferirVaga).
   async function reabrirPresos() {
     const donoOcupado = () => [...vivas.values()].some((v) => v.comDono);
     for (const numero of [...presos]) {
-      if (donoOcupado()) return;
       if (vivas.has(numero) || fechando(numero)) continue;
       const card = await lerCard(banco, numero);
       if (!card || card.estado !== "grill" || !card.despacho || !COM_O_DONO.includes(card.etapa)
         || (await situacao(numero, card.despacho)).pergunta) { presos.delete(numero); continue; }
+      const espera = await respostasQueEsperam(numero);
       // Sem await daqui até a vaga do iniciar: a conferência vale.
-      if (donoOcupado() || vivas.has(numero) || fechando(numero)) continue;
-      try { await iniciar(card, card.etapa, { retomar: card.retomar, dono: card.despacho }); presos.delete(numero); }
+      if ((!espera && donoOcupado()) || vivas.has(numero) || fechando(numero)) continue;
+      const { texto = null } = espera ?? {};
+      try { await iniciar(card, card.etapa, texto ? { retomar: true, texto, dono: card.despacho } : { retomar: card.retomar, dono: card.despacho }); presos.delete(numero); }
       catch (e) {
         if (e?.status === 409) continue;
         presos.delete(numero);
@@ -1713,8 +1724,10 @@ export function criarEsteira({
       if (!dono) continue;
       await anotar(card.numero, "recuperado", { etapa: card.etapa, retomar, pergunta });
       if (pergunta) { feito.esperando.push(card.numero); continue; }
+      // A resposta que esperava a vaga quando o painel caiu vai no texto que reabre a etapa.
+      const texto = (await respostasQueEsperam(card.numero))?.texto ?? null;
       try {
-        if (await iniciar(dono, card.etapa, { retomar, dono: novo })) feito.reabertos.push(card.numero);
+        if (await iniciar(dono, card.etapa, texto ? { retomar: true, texto, dono: novo } : { retomar, dono: novo })) feito.reabertos.push(card.numero);
         else feito.parados.push(card.numero);
       } catch (e) {
         feito.parados.push(card.numero);
@@ -1819,9 +1832,10 @@ export function criarEsteira({
     let card;
     try {
       const escolhida = semConta ? { conta: null, aviso: null } : contaEfetiva({ registro: lerContas(raiz), escolhida: conta ?? undefined });
-      const titulo = pedido.trim().split(/\r?\n/)[0].trim().slice(0, 70);
+      // Sem o "No repo dono/nome:" do começo e cortado em palavra inteira; a conversa nasce com o mesmo nome.
+      const titulo = tituloDoPedido(pedido, slug);
       const conversa = randomUUID();
-      await conversas.registrar(pessoa, { id: conversa, agente, titulo, mensagens: [{ role: "user", texto: pedido, ...nomesDe(anexos) }] });
+      await conversas.registrar(pessoa, { id: conversa, agente, titulo, mensagens: [{ role: "user", texto: pedido, ...nomesDe(anexos) }] }, { titulo });
       card = await novoCard(banco, { agente, pessoa, repo: slug, projeto, conta: escolhida.conta, ...escolha, titulo, pedido, conversa });
       guardarAnexos(raiz, card.numero, anexos);
       if (escolhida.aviso) await anotar(card.numero, "aviso", { texto: escolhida.aviso });
@@ -1865,7 +1879,18 @@ export function criarEsteira({
     // A reserva fica na chave do card (como a do tique): o iniciar a recebe em `substituir`. Duas respostas juntas: a
     // segunda acha a reserva da primeira.
     if (vivas.has(numero)) throw erro(409, JA_RESPONDIDA);
-    conferirVaga(numero, true, freiosDe(card.agente));
+    try { conferirVaga(numero, true, freiosDe(card.agente)); }
+    catch (e) {
+      if (e?.status !== 409 || !ESPERA_A_VAGA.includes(e.message)) throw e;
+      // Sem vaga: o repo fica gravado e o Grill começa quando ela liberar (reabrirPresos). A resposta nunca é recusada.
+      if (!(await evento(banco, numero, "resposta", { id, respostas }))) throw erro(409, JA_RESPONDIDA);
+      let comRepo;
+      try { comRepo = await mudar(banco, numero, { repo: slug, projeto, despacho: randomUUID() }, { de: ["grill"] }); }
+      catch (e2) { await desfazerResposta(banco, numero, id).catch(() => {}); throw e2; }
+      if (!comRepo) { await desfazerResposta(banco, numero, id); throw erro(409, MUDOU); }
+      await avisosDoRepo(comRepo, outros);
+      return guardarAteAVaga(numero, id);
+    }
     const reserva = { numero, etapa: "grill", comDono: true, parar: new AbortController(), controle: null, despacho: null, encerrada: null, reserva: true };
     vivas.set(numero, reserva);
     try {
@@ -1917,6 +1942,7 @@ export function criarEsteira({
       await naConversa(card, "assistant", pergunta);
       await naConversa(card, "user", semRecomendada(resposta), i === entradas.length - 1 ? anexos : []);
     }
+    if (r?.guardada && card) await dizer(numero, `li-${id}`, await linhaDaEspera(numero));
     return r;
   }
 
@@ -1960,7 +1986,9 @@ export function criarEsteira({
     try { reaberto = await iniciar(card, card.etapa, { retomar: true, texto, dono: card.despacho ?? undefined }); }
     catch (e) {
       if (vivas.has(numero) && e?.status === 409 && e.message !== OUTRO_CARD) return entregar(numero, texto);
-      // Sem vaga: a resposta não ficou com ninguém, então sai do registro e pode ser mandada de novo.
+      // Sem vaga (outro card com o dono, vagas cheias, o processo anterior fechando): a resposta fica gravada e a etapa reabre
+      // com ela quando a vaga liberar (reabrirPresos). Responder uma pergunta aberta nunca é recusado.
+      if (e?.status === 409 && ESPERA_A_VAGA.includes(e.message)) return guardarAteAVaga(numero, id);
       await desfazerResposta(banco, numero, id);
       throw e;
     }
@@ -1968,6 +1996,33 @@ export function criarEsteira({
     // A etapa não reabriu (travou na conferência das skills): diz por quê, sem fingir que reabriu.
     const depois = await lerCard(banco, numero);
     return { entregue: true, reaberta: false, ...(depois?.estado === "travou" && { motivo: depois.motivo }) };
+  }
+
+  // A pergunta respondida sem vaga: o card entra quando ela liberar (reabrirPresos). Na do Grill, o texto da resposta vai no
+  // pedido que reabre a etapa; na do repo, o Grill começa do zero.
+  async function guardarAteAVaga(numero, id) {
+    await anotar(numero, "resposta-guardada", { id, vaga: true });
+    presos.add(numero);
+    return { entregue: false, guardada: true };
+  }
+
+  // As respostas que esperaram a vaga desde o último começo de etapa: null sem nenhuma; senão `{ texto }`, o que reabre a
+  // etapa (null quando só a do repo esperou).
+  async function respostasQueEsperam(numero) {
+    const lidos = await eventos(banco, numero);
+    const rodada = lidos.slice(lidos.findLastIndex((e) => e.tipo === "etapa") + 1);
+    const ids = new Set(rodada.filter((e) => e.tipo === "resposta-guardada" && e.dados?.vaga).map((e) => e.dados.id));
+    if (!ids.size) return null;
+    const respostas = rodada.filter((e) => e.tipo === "resposta" && ids.has(e.dados?.id) && !String(e.dados.id).startsWith(PREFIXO_DO_REPO))
+      .map((e) => `Respostas: ${JSON.stringify(e.dados.respostas)}`);
+    return { texto: respostas.length ? respostas.join("\n") : null };
+  }
+
+  // A linha que diz por que a resposta espera: o card que está com o dono agora, se há um.
+  async function linhaDaEspera(numero) {
+    const outro = [...vivas.values()].find((v) => v.comDono && v.numero !== numero && typeof v.numero === "number");
+    const titulo = outro ? (await lerCard(banco, outro.numero))?.titulo : null;
+    return titulo ? LI.atrasDe(titulo) : LI.jaComeco;
   }
 
   async function entregar(numero, texto) {

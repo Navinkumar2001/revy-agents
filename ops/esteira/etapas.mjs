@@ -73,8 +73,44 @@ const ARQUIVOS = (pasta) => ({ decisoes: join(pasta, "decisoes.md"), spec: join(
 
 // Um `npm ci` por cima de um atalho apaga as dependências do alvo (aconteceu com o motor em produção).
 const SEM_ATALHO = "Precisa das dependências? Instale nesta pasta (`npm ci`). Nunca ligue node_modules por atalho a outra pasta.";
-// Título da PR: a primeira linha do "## Summary" do spec; sem Summary, a primeira linha do pedido. Até 72 caracteres, cortado na última palavra inteira.
-export function tituloDaPr(spec, pedido) {
+// "No repo dono/nome: faça X" vira "Faça X": o repo já é campo do card, e o prefixo deixava todo título igual. Sem a palavra
+// "repo", só sai "No dono/nome:" ou "No <nome do repo do card>:"; "No geral: ..." fica como está.
+export function semPrefixoDoRepo(texto, repo = null) {
+  const t = String(texto ?? "").trim();
+  const m = /^(?:no|na|em|in)\s+(repo(?:sit[oó]rio)?\s+)?([\w.-]+(?:\/[\w.-]+)?)\s*[:,–—]\s*/i.exec(t);
+  if (!m) return t;
+  const nome = m[2].toLowerCase(), doCard = String(repo ?? "").toLowerCase();
+  if (!(m[1] || nome.includes("/") || (doCard && (nome === doCard || nome === doCard.split("/").pop())))) return t;
+  const resto = t.slice(m[0].length);
+  return resto ? resto[0].toUpperCase() + resto.slice(1) : t;
+}
+
+// Um título em uma linha, até `max` caracteres: cortado na última palavra inteira, com "…" quando corta.
+export function cortarTitulo(texto, max) {
+  const t = String(texto ?? "").replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  let r = t.slice(0, max - 1);
+  if (t[max - 1] !== " ") {
+    const espaco = r.lastIndexOf(" ");
+    if (espaco > max / 3) r = r.slice(0, espaco);
+  }
+  // Sem conector solto antes do "…" ("exemplo e…" vira "exemplo…").
+  while (SOLTA_NO_FIM.test(r) && r.replace(SOLTA_NO_FIM, "").length > max / 3) r = r.replace(SOLTA_NO_FIM, "");
+  return `${r.replace(/[\s,;:.–—-]+$/, "")}…`;
+}
+const SOLTA_NO_FIM = /[\s,;:]+(?:e|ou|de|do|da|dos|das|com|para|por|em|no|na|nos|nas|um|uma|o|a|os|as|que|the|an|of|in|to|for|and|or|with|on)$/i;
+
+// O título do card ao nascer: a primeira linha do pedido, sem o prefixo do repo, até 70 caracteres. O Grill troca por um
+// nome curto (lerMarcador).
+export const TITULO_DO_CARD = 70;
+export function tituloDoPedido(pedido, repo = null) {
+  const linha = (s) => String(s ?? "").trim().split(/\r?\n/)[0].trim();
+  return cortarTitulo(linha(semPrefixoDoRepo(pedido, repo)) || linha(pedido), TITULO_DO_CARD);
+}
+
+// Título da PR: a primeira linha do "## Summary" do spec; sem Summary, a reserva (o nome curto que o Grill deu ao card, ou a
+// primeira linha do pedido, sem o prefixo do repo). Até 72 caracteres, cortado na última palavra inteira, com "…".
+export function tituloDaPr(spec, pedido, repo = null) {
   const linhas = String(spec ?? "").replace(/\r\n/g, "\n").split("\n");
   const i = linhas.findIndex((l) => /^##\s+Summary\s*$/i.test(l.trim()));
   let linha = "";
@@ -84,11 +120,18 @@ export function tituloDaPr(spec, pedido) {
       if (l.trim()) { linha = l.trim(); break; }
     }
   }
-  if (!linha) linha = String(pedido ?? "").trim().split(/\r?\n/)[0].trim();
-  if (linha.length <= 72) return linha;
-  const corte = linha.slice(0, 73);
-  const espaco = corte.lastIndexOf(" ");
-  return (espaco > 0 ? corte.slice(0, espaco) : linha.slice(0, 72)).trim();
+  if (!linha) linha = semPrefixoDoRepo(pedido, repo).split(/\r?\n/)[0].trim();
+  return cortarTitulo(linha, 72);
+}
+
+// O que a PR usa sem Summary: o título do card quando o Grill deu um nome a ele; senão, o pedido (o título nascido dele
+// pode ter sido cortado em 70, e a PR aceita 72).
+export function reservaDoTitulo(card) {
+  const titulo = String(card?.titulo ?? "").replace(/\s+/g, " ").trim().replace(/…$/, "");
+  const pedido = String(card?.pedido ?? "").replace(/\s+/g, " ").trim();
+  if (!titulo) return pedido;
+  const doPedido = semPrefixoDoRepo(pedido, card?.repo).toLowerCase();
+  return doPedido.startsWith(titulo.toLowerCase()) || pedido.toLowerCase().startsWith(titulo.toLowerCase()) ? (card?.pedido ?? "") : card.titulo;
 }
 
 const SO_A_AREA = "Não rode a suíte inteira, só os testes da área. Não abra code-review nem faça commit: há etapas só para isso.";
@@ -143,7 +186,8 @@ export function NOTA_DA_ESTEIRA(pasta, etapa, card = {}, extras = {}) {
         "Opções: de 2 a 4, rótulo de até 6 palavras e descrição de uma frase com o que muda para ele. A que você recomenda vem primeiro, com (recomendado) no rótulo.",
       "Na normal e na cuidadosa, antes de começar, abra também a skill research-skills-matt e use-a. Se o card mexe em termos do domínio, abra também a domain-modeling.",
       `Ao fechar, grave as decisões em ${decisoes} e ponha no fim do arquivo este bloco, em uma linha:`,
-      '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa"} -->',
+      '<!-- esteira {"tipo":"feature|bug|refactor","tamanho":"pequeno|medio|grande","tela":true|false,"nivel":"rapida|normal|cuidadosa","titulo":"<nome curto>"} -->',
+      'Em "titulo", o nome do card em português simples, até 50 caracteres, sem o nome do repo (ex.: "Arquivo de configuração do bot"). O dono vê esse nome na lista, nos avisos e na PR.',
       `Se o card é de nível rapida, pequeno, refactor ou o Produto está desligado, grave também ${spec} curto, com "## Critérios de aceite" numerados e "Como verificar:" em cada um: a PR tira Summary e Acceptance criteria dele.`,
     ].join("\n");
   }
@@ -487,7 +531,9 @@ export function lerMarcador(textoDecisoes) {
   if (!m || typeof m !== "object" || Array.isArray(m)) return null;
   if (!TIPOS.includes(m.tipo) || !TAMANHOS.includes(m.tamanho) || typeof m.tela !== "boolean") return null;
   // Cards antigos trazem checagem e preparo no bloco: lidos e ignorados (os comandos vêm do comandosDoCard).
-  return { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: NIVEIS.includes(m.nivel) ? m.nivel : "normal" };
+  // O nome curto do card (opcional): uma linha, sem o prefixo do repo, até 60 caracteres.
+  const titulo = typeof m.titulo === "string" && !/[\u0000-\u001f\u007f]/.test(m.titulo) ? cortarTitulo(semPrefixoDoRepo(m.titulo), 60) : "";
+  return { tipo: m.tipo, tamanho: m.tamanho, tela: m.tela, nivel: NIVEIS.includes(m.nivel) ? m.nivel : "normal", ...(titulo && { titulo }) };
 }
 
 // Itens numerados de uma seção "## <titulo>", cada um com as linhas de continuação.
