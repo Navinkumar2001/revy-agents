@@ -71,7 +71,7 @@ test("binarioExiste pergunta uma vez por binário e guarda a resposta enquanto o
   assert.deepEqual(chamadas, ["cmd-cache-tem", "cmd-cache-falta"]);
 });
 
-test("node --test: a checagem roda só os testes ligados à mudança da branch; sem mudança, npm test", () => {
+test("node --test: a checagem roda só os testes ligados à mudança da branch; sem mudança, nada roda", () => {
   const p = pasta({
     "package.json": JSON.stringify({ scripts: { test: "node --test" } }),
     "a/espera.mjs": "1", "a/espera.test.mjs": "", "a/equipe.css": "1", "s/equipe-layout.test.mjs": "", "s/usa.test.mjs": 'import x from "../a/espera.mjs";',
@@ -80,7 +80,7 @@ test("node --test: a checagem roda só os testes ligados à mudança da branch; 
   const g = (...a) => { const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: p, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); };
   g("init", "-q", "-b", "main"); g("add", "-A"); g("commit", "-q", "-m", "a"); g("update-ref", "refs/remotes/origin/main", "HEAD"); g("checkout", "-q", "-b", "card");
   assert.deepEqual(testesDaMudanca(p), []);
-  assert.equal(detectarComandos(p, { tem: sim }).checagem, "npm test");
+  assert.deepEqual(detectarComandos(p, { tem: sim }), { nadaLigado: true, preparo: "", origem: "package.json" }, "nada mudou: nada roda, nunca a suíte inteira");
   writeFileSync(join(p, "a/espera.mjs"), "2"); writeFileSync(join(p, "a/equipe.css"), "2"); g("commit", "-q", "-am", "b");
   assert.deepEqual(testesDaMudanca(p), ["a/espera.test.mjs", "s/equipe-layout.test.mjs", "s/usa.test.mjs"]);
   assert.equal(detectarComandos(p, { tem: sim }).checagem, "node --test --test-concurrency=2 a/espera.test.mjs s/equipe-layout.test.mjs s/usa.test.mjs");
