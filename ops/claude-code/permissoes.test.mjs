@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TIMEOUT_DO_HOOK_S } from './aprovacao-espera.mjs';
-import { configuracaoDoAgenteProspeccao, configuracaoDaSessao, configuracaoDaRotina, prefixoDoHookDaRotina, configuracaoRestrita, INTERNAS, NAVEGADOR_NEGADO, regraNega, regraPermite } from './permissoes.mjs';
+import { configuracaoDoAgenteProspeccao, configuracaoDaSessao, configuracaoDaRotina, prefixoDoHookDaRotina, configuracaoRestrita, INTERNAS, NAVEGADOR_NEGADO, regraNega, regraPermite, soLeituraEm } from './permissoes.mjs';
 
 // Fixture do cliente do dono: o repo-travado é o repo só leitura (config/cliente.json, repos.soLeitura).
 const hook = { node: '/usr/bin/node', script: '/srv/brain/ops/claude-code/trava-hook.mjs', soLeitura: ['AcmeLabs/repo-travado'] };
@@ -287,4 +287,13 @@ test('rotina: as duas tools do MCP rotina entram no allow só com a opção', ()
   }
   const p = configuracaoDoAgenteProspeccao({ ...base, pastaDoAgente: '/srv/ws/privado/gustavo/agentes/p', raiz: '/srv/ws', rotina: true }).permissions.allow;
   for (const t of duas) assert.ok(p.includes(t), t);
+});
+
+test('soLeituraEm: Edit e Write negados nas pastas do contexto, o resto das settings igual; sem pastas nada muda', () => {
+  const base = configuracaoDaSessao({ escrita: true, node: 'node', script: 's.mjs', reposDir: '/r' });
+  assert.equal(soLeituraEm(base, []), base);
+  const s = soLeituraEm(base, ['/srv/brain/Projects/casa', 'C:\\brain\\Skills\\anotar']);
+  assert.deepEqual(s.permissions.allow, base.permissions.allow);
+  for (const r of ['Edit(//srv/brain/Projects/casa/**)', 'Write(//srv/brain/Projects/casa/**)', 'Edit(//c/brain/Skills/anotar/**)', 'Write(//c/brain/Skills/anotar/**)']) assert.ok(s.permissions.deny.includes(r), r);
+  assert.equal(base.permissions.deny.some((r) => r.includes('Projects')), false, 'não muda as settings de quem chamou');
 });

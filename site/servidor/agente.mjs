@@ -10,8 +10,8 @@ import { registrarErro } from '../../ops/comum/erros.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { acharBash } from '../../ops/operacao/servico.mjs';
 import { validarHorario } from '../../ops/aprovacao/crons.mjs';
-import { erro, validarTexto, listarSkill } from './skills.mjs';
-import { lerProjeto } from '../../ops/empresa/projetos.mjs';
+import { erro, validarTexto } from './skills.mjs';
+import { MAX_RESUMO, PEDIDO_DE_RESUMO, semCerca, conferirResumo, notaDaSkill, notaDoProjeto, notaDoResumo, projetoDaConversa, resumoDaResposta } from './contexto-da-conversa.mjs';
 import { notaDaTela } from './tela.mjs';
 import { MAX_ANEXOS, NOME_GERADO, notaDeAnexos } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
@@ -21,9 +21,6 @@ import { semFormatoDoPainel } from '../publico/formato-do-painel.mjs';
 import { ambienteComRaizes, scriptDoMotor } from "../../ops/comum/raizes.mjs";
 
 const LIMITE_TEXTO = 4000;
-// Nota do projeto: as fontes listadas cabem no trecho, com teto de itens e de tamanho.
-const MAX_FONTES_NOTA = 5;
-const LIMITE_TRECHO_FONTES = 500;
 // O agente também atende pelo Telegram: só o painel avisa que markdown rende.
 const NOTA_PARADO = '[Painel: o turno anterior foi parado pelo dono no meio.]';
 const NOTA_PAINEL = '[Painel: pode usar markdown — títulos curtos, listas e tabelas para números. Comece pelo resumo em uma linha.]';
@@ -46,16 +43,8 @@ export function pedidoDeMelhoria(texto) {
     `<instrucoes>\n${texto}\n</instrucoes>`,
   ].join('\n');
 }
-// "Resumir e continuar em conversa nova" (spec do agente da empresa, seção 1): o resumo é pedido na
-// mesma sessão, que já está em cache, e volta no primeiro envio da conversa nova como nota.
-export const MAX_RESUMO = 8000;
-const PEDIDO_DE_RESUMO = [
-  '[Painel: o dono vai continuar esta conversa numa conversa nova, que começa só com o seu resumo. Não use ferramentas, não leia nem grave arquivos e não proponha nada.]',
-  'Escreva o resumo desta conversa para você mesmo retomar o trabalho: o objetivo, o que já foi decidido ou feito, fatos e números que importam (com a fonte), arquivos e caminhos citados e o que ainda falta.',
-  'Até 400 palavras, português do Brasil, listas curtas em markdown. Responda só com o resumo.',
-].join('\n');
-// Alguns modelos embrulham a resposta em ``` mesmo quando pedimos que não: tira só a cerca de fora.
-const semCerca = t => t.trim().replace(/^```[a-z]*\n([\s\S]*?)\n```$/i, '$1').replace(/^<instrucoes>\n?([\s\S]*?)\n?<\/instrucoes>$/, '$1').trim();
+// O pedido de resumo, a nota e o teto vêm de contexto-da-conversa.mjs (os mesmos no Claude Code).
+export { MAX_RESUMO };
 
 // Mensagens do CLI do gateway quando ele está parado ou ainda subindo.
 const SUBINDO = /Gateway not reachable|Gateway is still starting|ECONNREFUSED|ETIMEDOUT/;
@@ -137,19 +126,6 @@ function motivoDaFalha(saida, erros) {
   return erros.trim().split('\n').pop() ?? '';
 }
 
-// Trecho com as fontes próprias do projeto (notion/drive/web) para a nota da conversa.
-// Corta por tamanho: entram as primeiras fontes que couberem no teto, no máximo MAX_FONTES_NOTA.
-function trechoFontes(fontes) {
-  const abre = ' Fontes do projeto: ', fecha = '. Consulte quando o pedido tocar nelas.';
-  const itens = [];
-  for (const f of fontes.slice(0, MAX_FONTES_NOTA)) {
-    const item = `${f.tipo}: ${f.url}`;
-    if ((abre + [...itens, item].join(', ') + fecha).length > LIMITE_TRECHO_FONTES) break;
-    itens.push(item);
-  }
-  return itens.length ? `${abre}${itens.join(', ')}${fecha}` : '';
-}
-
 export function criarAgente({ raiz, perguntar, env = process.env, segredos = segredosPadrao, gravarTempo = registrarTempo, estadoPassos = null }) {
   // consumo.mjs puxa o banco (pg): só se carrega na primeira medida, para o painel subir sem isso.
   let estadoPadrao;
@@ -202,31 +178,17 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     if (texto.trim()) try { validarTexto(texto); } catch (e) { throw erro(400, e.message); }
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
     if (navegador !== undefined && navegador !== null && !Object.hasOwn(NOTA_NAVEGADOR, navegador)) throw erro(400, 'Navegador inválido.');
-    if (resumo !== undefined && resumo !== null) {
-      if (typeof resumo !== 'string' || !resumo.trim() || resumo.length > MAX_RESUMO) throw erro(400, 'Resumo inválido.');
-      try { validarTexto(resumo, 4 * MAX_RESUMO); } catch (e) { throw erro(400, e.message); }
-    }
+    if (resumo !== undefined && resumo !== null) conferirResumo(resumo);
     let pedido = texto;
-    if (skill !== undefined && skill !== null) {
-      try { listarSkill(raiz, skill); } catch { throw erro(400, 'Skill inválida.'); }
-      pedido = chamada === true
-        ? `[Painel: o dono chamou a skill \`${skill}\`. Siga Skills/${skill}/SKILL.md.]\n\n${texto}`
-        : `[Painel: o dono está com a skill \`${skill}\` aberta, arquivo Skills/${skill}/SKILL.md.]\n\n${texto}`;
-    }
+    if (skill !== undefined && skill !== null) pedido = `${notaDaSkill(raiz, skill, { chamada })}\n\n${texto}`;
     if (tela !== undefined && tela !== null) {
       const nota = notaDaTela(raiz, tela);
       if (nota) pedido = `${nota}\n\n${pedido}`;
       else if (tela.de !== 'projeto') throw erro(400, 'Tela inválida.');
     }
     if (criar !== undefined && criar !== null) pedido = `${recadoDeCriacao(raiz, criar, projeto)}\n\n${texto}`;
-    if (resumo) pedido = `[Painel: esta conversa continua outra. Resumo: ${resumo.trim()}]\n\n${pedido}`;
-    if (projeto !== undefined && projeto !== null) {
-      const p = lerProjeto(raiz, projeto);
-      if (!p) throw erro(400, 'Projeto inválido.');
-      const skills = p.skills.length ? ` Skills do projeto: ${p.skills.map(s => `\`${s}\``).join(', ')}. Quando o pedido tocar nelas, abra Skills/<nome>/SKILL.md na pasta da Revy.` : '';
-      const fontes = trechoFontes(p.fontes);
-      pedido = `[Painel: esta conversa é do projeto "${p.nome}" (Projects/${p.slug}/). Antes de responder, leia Projects/${p.slug}/INSTRUCOES.md e use os arquivos em Projects/${p.slug}/arquivos/ quando o pedido tocar neles.${skills}${fontes} Fatos novos do projeto vão por brain__propor para Projects/${p.slug}/MEMORY.md.]\n\n${pedido}`;
-    }
+    if (resumo) pedido = `${notaDoResumo(resumo)}\n\n${pedido}`;
+    if (projeto !== undefined && projeto !== null) pedido = `${notaDoProjeto(projetoDaConversa(raiz, projeto, atual.dono))}\n\n${pedido}`;
     if (nomes.length) pedido = `${pedido.trim() ? pedido : '(sem texto)'}\n\n${notaDeAnexos(nomes)}`;
     if (paradas.delete(chave(atual.dono, conversa))) pedido = `${NOTA_PARADO}\n\n${pedido}`;
     pedido = `${NOTA_PAINEL}\n${navegador ? `${NOTA_NAVEGADOR[navegador]}\n` : ''}${pedido}`;
@@ -288,9 +250,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       registrarErro(raiz, { pessoa: atual.dono, origem: 'agente', tipo: 'painel', frase: 'gateway não respondeu ao resumo da conversa' });
       throw erro(502, 'O agente não conseguiu resumir. Tente de novo.');
     } finally { ocupados.delete(trava); }
-    const resumo = semCerca(resposta.texto).slice(0, MAX_RESUMO);
-    // O resumo volta ao agente no primeiro envio, pela mesma validação do texto: recusa aqui, não lá.
-    try { validarTexto(resumo, 4 * MAX_RESUMO); } catch { throw erro(502, 'O resumo veio com algo que parece senha ou chave. Resuma à mão ou continue nesta conversa.'); }
+    const resumo = resumoDaResposta(resposta.texto);
     return { resumo, custo: resposta.custo ?? null, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null };
   }
 
