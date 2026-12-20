@@ -711,8 +711,12 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .es-aviso{margin:0;padding:calc(10*var(--u)) calc(12*var(--u));border:1px solid color-mix(in srgb,var(--warn) 50%,transparent);border-radius:calc(10*var(--u));color:var(--warn);font-size:calc(13.5*var(--u))}
 .es-nota{margin:0;text-align:center;color:var(--text-muted);font-size:calc(12.5*var(--u))}
 .cv-passo-divisor{margin:calc(6*var(--u)) 0 2px;padding-top:calc(6*var(--u));border-top:1px solid var(--line);font-size:calc(12*var(--u));font-weight:650;letter-spacing:.02em;color:var(--text-muted)}
-/* Mensagem para o card que o agente ainda não leu. */
-.cv-msg.user.na-fila,.cv-msg.user.ouvindo,.cv-msg.user.tirada{display:grid;justify-items:end;gap:calc(4*var(--u))}
+/* Mensagem que o agente ainda não leu: a do card e a do meio do turno do Claude Code no chat comum. */
+.cv-msg.user.na-fila,.cv-msg.user.ouvindo,.cv-msg.user.tirada{display:grid;grid-template-columns:minmax(0,1fr);justify-items:end;gap:calc(4*var(--u))}
+/* Lida no meio do turno, ela sobe para antes do bloco: o tracejado sai e a bolha assenta no lugar novo, sem piscar. */
+.cv-msg.user.subiu .cv-corpo{animation:cv-subiu .22s ease-out}
+@keyframes cv-subiu{from{opacity:.4;transform:translateY(calc(6*var(--u)))}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.cv-msg.user.subiu .cv-corpo{animation:none}}
 .cv-msg.user.na-fila .cv-corpo{background:transparent;box-shadow:none;outline:1px dashed var(--line-forte);outline-offset:-1px;color:var(--text-muted)}
 .cv-msg.user.na-fila>.cv-fila-acoes{margin-top:2px}
 /* Tirada da fila do card: fica riscada, e o aviso para ele desconsiderar vem logo abaixo. */

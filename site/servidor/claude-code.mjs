@@ -35,7 +35,7 @@ import { notaDasDecisoes } from '../../ops/prospeccao/pendencias.mjs';
 import { pastaDoAgente } from '../../ops/pessoas/pessoa.mjs';
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
-import { resumoDoTurno } from '../../ops/claude-code/commit.mjs';
+import { resumoDoTurno, separarResumo } from '../../ops/claude-code/commit.mjs';
 import { rodar as rodarPadrao, SEM_CHAVE, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execucao.mjs';
 import { ambienteDoFilho, somarConfigGit } from '../../ops/claude-code/ambiente.mjs';
 import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
@@ -82,6 +82,9 @@ const DEPOIS_DO_COMMIT = (brain) => brain
 // roda de novo como conversa nova, com a nota da primeira mensagem, e o dono é avisado.
 const SEM_CONVERSA = /No conversation found with session ID/i;
 const NOTA_RECOMECO = '[Painel: a sessão anterior desta conversa não abriu no Claude Code; esta é uma conversa nova, sem o histórico dela. Se precisar de algo de antes, pergunte.]';
+// "Rodar agora" (ou Esc) sem texto novo: o passo em curso é cortado e o turno novo precisa de uma `user` para começar. As mensagens
+// do dono que ainda esperavam entram junto, antes desta.
+export const PAROU_PARA_OUVIR = '[Painel: o dono cortou o passo em curso para você ler já as mensagens dele acima. Responda a elas antes de usar qualquer ferramenta; depois siga o trabalho, se o pedido dele não mudar isso.]';
 const NOTA_PARADO ='[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]';
 // Caminho absoluto: a worktree da conversa não é a pasta privado/ do dono, e o Read do Claude Code abre imagem e PDF.
 // As skills do superpowers mandam criar worktree, fazer merge e abrir PR (using-git-worktrees e
@@ -201,8 +204,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // `modelo`: 'claude-code' (assinatura, pela conta) ou 'claude-code-deepseek' (OpenCode Go, sem conta nem login).
   // `skill` (com `chamada`), `projeto` e `resumo`: as mesmas notas e conferências do chat no gateway (contexto-da-conversa.mjs),
   // com caminho absoluto; as pastas delas entram como --add-dir só de leitura.
-  async function enviar({ texto, conversa, esforco, pessoa, conta = 'pessoal', anexos, modelo = CLAUDE_CODE.ref, agente = null, skill = null, chamada = false, projeto = null, resumo = null }) {
-    // Anexos: os mesmos do chat do agente (salvos por /api/arquivos/enviar). O Claude Code recebe o caminho absoluto e abre com Read.
+  // Anexos: os mesmos do chat do agente (salvos por /api/arquivos/enviar). O Claude Code recebe o caminho absoluto e abre com Read.
+  // Vale para o envio e para a mensagem do meio do turno: o mesmo formato, as mesmas recusas.
+  function conferirMensagem({ texto, anexos, pessoa }) {
     let arquivos = [];
     if (anexos !== undefined && anexos !== null) {
       if (!Array.isArray(anexos) || anexos.length > MAX_ANEXOS || anexos.some((n) => typeof n !== 'string' || !NOME_GERADO.test(n))) throw erro(400, 'Anexos inválidos.');
@@ -212,6 +216,15 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (arquivos.length && typeof texto === 'string' && !texto.trim()) texto = arquivos.length === 1 ? 'Veja o anexo.' : 'Veja os anexos.';
     if (typeof texto !== 'string' || !texto.trim() || semFormatoDoPainel(texto).length > LIMITE_TEXTO) throw erro(400, 'Texto inválido.'); // o limite é do que o dono escreveu
     try { validarTexto(texto); } catch (e) { throw erro(400, e.message); }
+    return { texto, arquivos };
+  }
+
+  // `ouvirNoMeio` (o chat do painel; a rotina no chat não): o processo roda com a entrada aberta e a mensagem que o dono escreve com o
+  // turno em curso entra na próxima pausa entre passos (mensagemNoMeio). A volta leva `noMeio` (as que o Claude leu, na ordem, para
+  // a conversa gravar entre a pergunta e a resposta) e `naoLidas` (as que ele não chegou a ler: o painel as manda como o próximo turno).
+  async function enviar({ texto, conversa, esforco, pessoa, conta = 'pessoal', anexos, modelo = CLAUDE_CODE.ref, agente = null, skill = null, chamada = false, projeto = null, resumo = null, ouvirNoMeio = false }) {
+    let arquivos;
+    ({ texto, arquivos } = conferirMensagem({ texto, anexos, pessoa }));
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
     if (esforco !== undefined && esforco !== null && !CLAUDE_CODE.esforcos.includes(esforco)) throw erro(400, 'Esforço indisponível para o Claude Code.');
     if (!ehClaudeCode(modelo)) throw erro(400, 'Modelo indisponível para o Claude Code.');
@@ -252,6 +265,25 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     // escolhe repo, PR e título. O pedido inteiro vai só ao Claude.
     const doDono = semFormatoDoPainel(texto);
     const entrada = { dono: pessoa, conversa: id, texto: doDono, desde: agora(), parar, fase: 'rodando', conta, esforco: esforco ?? null, modelo, agente: agente && agente !== REVY ? agente : null };
+    // Mensagens do meio do turno. `ouvindo`: do começo até o último `claude` deste turno sair. `controle`: o do processo vivo (null
+    // enquanto ele não abriu, ou entre o que não achou a sessão e o que recomeça). `espera`: chegaram sem processo aberto; entram
+    // quando ele abrir. `meio`: todas, na ordem, com `entregue` (está no stdin dele) e `lida` (ele leu: o eco voltou).
+    Object.assign(entrada, { ouvindo: ouvirNoMeio, controle: null, espera: [], meio: [] });
+    const lerNoMeio = (c) => {
+      entrada.controle = c;
+      for (const m of entrada.espera.splice(0)) m.entregue = c.enviar(m.pedido, m.id) === true;
+    };
+    const leu = (idm) => {
+      const m = entrada.meio.find((x) => x.id === idm);
+      if (!m || m.lida) return;
+      m.lida = true;
+      passo({ tipo: 'lida', id: idm });
+    };
+    const doMeio = (lidas) => entrada.meio.filter((m) => m.lida === lidas).map(({ id: idm, texto: t, anexos: a, quando }) => ({ id: idm, texto: t, ...(a.length && { anexos: a }), quando }));
+    const comMeio = (r) => {
+      const noMeio = doMeio(true), naoLidas = doMeio(false);
+      return { ...r, ...(noMeio.length && { noMeio }), ...(naoLidas.length && { naoLidas }) };
+    };
     // A vaga global do processo `claude` sai logo antes do ocupados.set: daqui ao try não há throw, e o finally a solta.
     const soltarVaga = vagas.tentar();
     if (!soltarVaga) throw erro(503, SEM_VAGA_DO_CLAUDE);
@@ -386,15 +418,20 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       let r, recomecou = false;
       const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), ...((ehProspeccao || pastasLidas.length) && { extraDirs: [...(ehProspeccao ? [pastaProspeccao] : []), ...pastasLidas] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, parciais: true, sinal: parar.signal, aoEvento: passo, ...(envConta && { env: envConta }),
+        ...(ouvirNoMeio && { entradaAberta: true, aoControle: lerNoMeio, aoLida: leu }),
         // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
         aoSessao: () => ciclo.iniciou(id) });
       try {
-        r = await rodarCom(p.primeira, pedidoAoClaude);
+        try { r = await rodarCom(p.primeira, pedidoAoClaude); } finally { entrada.controle = null; }
         if (!p.primeira && SEM_CONVERSA.test(r?.erro ?? '')) {
           recomecou = true;
-          r = await rodarCom(true, `${[NOTA_RECOMECO, ...(nota && !avisos.includes(nota) ? [nota] : []), ...avisos].join('\n')}\n\n${texto}`);
+          // O processo que não abriu não leu nada: o que ele tinha recebido vai de novo para o que recomeça.
+          for (const m of entrada.meio) if (!m.lida && m.entregue) { m.entregue = false; entrada.espera.push(m); }
+          try { r = await rodarCom(true, `${[NOTA_RECOMECO, ...(nota && !avisos.includes(nota) ? [nota] : []), ...avisos].join('\n')}\n\n${texto}`); } finally { entrada.controle = null; }
         }
+        entrada.ouvindo = false;
       } catch (e) {
+        entrada.ouvindo = false;
         await soltarExecucao('interrompida');
         // Parado pelo botão: não é erro. O que já estava mexido vira commit na branch da conversa e a resposta diz isso;
         // a pergunta e os passos ficam na conversa (antes sumiam, e o texto voltava ao campo).
@@ -405,7 +442,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
             ? `_Parado a pedido. O que já estava feito ficou salvo num commit na branch \`${g.branch}\`; a próxima mensagem continua dali e junta tudo._`
             : g.erro ? `_Parado a pedido. Não consegui salvar o que já estava feito (${g.erro}); os arquivos seguem na worktree ${p.cwd}._`
             : '_Parado a pedido._';
-          return { mensagem: nota, parado: true, custo: null, modelo, ...(conta && { conta }), ...(p.branch && { branch: p.branch }) };
+          return comMeio({ mensagem: nota, parado: true, custo: null, modelo, ...(conta && { conta }), ...(p.branch && { branch: p.branch }) });
         }
         console.error(`Painel: o Claude Code falhou: ${e?.message ?? e}`);
         if (e?.limite) {
@@ -431,7 +468,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // A última linha "Commit: ..." é o resumo para a mensagem do commit; não vai ao dono.
       const { resposta, resumo } = resumoDoTurno(r.textos?.length ? r.textos : [r.texto]);
       const f = await ciclo.fechar({ conversa: id, resumo });
-      let mensagem = resposta || '(sem texto)';
+      // Mensagem que chegou com o turno fechando abre outro turno no mesmo processo: cada um responde, e as falas vão juntas.
+      const falas = (r.falas ?? []).map((t) => separarResumo(t).resposta).filter((t) => t.trim());
+      let mensagem = (falas.length > 1 ? falas.join('\n\n') : resposta) || '(sem texto)';
       // Prospecção: proposta só se aprova no cartão; opção de "aprovar" na fala sai e uma linha aponta o cartão.
       if (ehProspeccao) mensagem = semAprovacaoNaFala(mensagem).texto;
       if (recomecou) mensagem = `_O Claude Code não achou a conversa anterior; comecei uma nova, sem o histórico dela._\n\n${mensagem}`;
@@ -451,11 +490,44 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       }
       // A resposta final também passa pela máscara: nem o banco, nem a resposta, nem o push levam segredo.
       mensagem = mascarar(mensagem, segredos());
-      return { mensagem, custo: null, modelo, uso: r.uso, ...(conta && { conta }), ...(p.branch && { branch: p.branch }) };
+      return comMeio({ mensagem, custo: null, modelo, uso: r.uso, ...(conta && { conta }), ...(p.branch && { branch: p.branch }) });
     } catch (e) {
       falhas.anotar(pessoa, id, e?.message ?? String(e));
       throw e;
-    } finally { passo({ tipo: 'fim' }); ocupados.delete(trava); soltarVaga(); await soltarExecucao('interrompida').catch(() => {}); }
+    } finally { entrada.ouvindo = false; passo({ tipo: 'fim' }); ocupados.delete(trava); soltarVaga(); await soltarExecucao('interrompida').catch(() => {}); }
+  }
+
+  // Mensagem do dono com o turno do Claude Code em curso nesta conversa: vai ao stdin do processo e entra na próxima pausa entre
+  // passos, sem parar o trabalho. `agora` ("Rodar agora", Esc): corta o passo em curso e a mensagem abre o turno seguinte. Sem
+  // turno que ouça (nenhum, fechando, resumo, rotina, processo morto), volta `{ entregue: false }` e o painel a manda como o
+  // próximo turno. Com o processo ainda abrindo, ela espera e entra quando ele abrir. Não pega a trava: é do turno em curso.
+  function mensagemNoMeio({ conversa, pessoa, texto, anexos, agora: jaNaHora = false }) {
+    if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
+    const id = conversa.toLowerCase();
+    if (etapas.has(id) || ciclo.estadoDe(id)?.card != null) throw erro(409, DO_CARD);
+    const conferida = conferirMensagem({ texto, anexos, pessoa });
+    const t = ocupados.get(`${pessoa}:${id}`);
+    if (!t?.ouvindo || t.fase !== 'rodando' || t.parar.signal.aborted) return { entregue: false };
+    const m = {
+      id: randomUUID(), texto: semFormatoDoPainel(conferida.texto), anexos: conferida.arquivos.map((a) => a.nome), quando: agora(), entregue: false, lida: false,
+      pedido: conferida.arquivos.length ? `${notaDeAnexosDoClaude(conferida.arquivos.map((a) => a.caminho))}\n\n${conferida.texto}` : conferida.texto,
+    };
+    if (!t.controle) { t.espera.push(m); t.meio.push(m); return { entregue: true, id: m.id }; }
+    // Sem await entre interromper e enviar: o turno cortado já tem a mensagem que abre o próximo.
+    if (jaNaHora) t.controle.interromper();
+    if (t.controle.enviar(m.pedido, m.id) !== true) return { entregue: false };
+    m.entregue = true;
+    t.meio.push(m);
+    return { entregue: true, id: m.id };
+  }
+
+  // "Rodar agora" (ou Esc) com mensagens já entregues e ainda não lidas: corta o passo em curso para o Claude lê-las já.
+  function naFrente({ conversa, pessoa }) {
+    if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
+    const t = ocupados.get(`${pessoa}:${conversa.toLowerCase()}`);
+    if (!t?.ouvindo || !t.controle || t.fase !== 'rodando' || !t.meio.some((m) => m.entregue && !m.lida)) return { entregue: false };
+    t.controle.interromper();
+    return { entregue: t.controle.enviar(PAROU_PARA_OUVIR) === true };
   }
 
   // "Resumir e continuar em conversa nova" numa conversa do Claude Code: o mesmo pedido do gateway (PEDIDO_DE_RESUMO), na sessão
@@ -679,5 +751,5 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     return promessa;
   }
 
-  return { ciclo, vagas, estado, enviar, resumir, rodarEtapa, rodarRotina, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, limpar: () => ciclo.limparParadas() };
+  return { ciclo, vagas, estado, enviar, mensagemNoMeio, naFrente, resumir, rodarEtapa, rodarRotina, cancelar, andamento, falhas: (pessoa) => falhas.de(pessoa), navegador, escolherNavegador, listarNavegadores, contas: listarContas, atualizarLimites, emUso, limpar: () => ciclo.limparParadas() };
 }

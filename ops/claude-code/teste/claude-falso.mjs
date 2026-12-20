@@ -7,6 +7,9 @@
 // `sonda: "nome"` monta o roteiro a partir do trecho gravado pela sonda real (teste/fluxo-entrada.jsonl, ou `arquivo`):
 // cada linha do stdout vira `escrever` e cada `sonda_stdin` vira `esperarStdin` do mesmo tipo. Assim o falso dá
 // os mesmos `result` que o claude de verdade deu (ex.: uma `user` no meio do turno não ganha result próprio).
+// `--replay-user-messages` (o chat com a entrada aberta): cada `user` lida volta no stdout com `isReplay`, como no claude de
+// verdade; no roteiro, quando o `esperarStdin: "user"` a consome. Sem roteiro e com `--input-format stream-json`, o falso lê a
+// primeira `user` (o `entrada` do registro é o texto dela), imprime as linhas e, se elas trazem um `result`, espera o stdin fechar.
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync, statSync } from "node:fs";
 import { dirname } from "node:path";
@@ -35,6 +38,10 @@ function roteiroDaSonda(nome, arquivo) {
   return passos;
 }
 const args = viaArquivo ? argv.slice(2) : argv;
+const eco = args.includes("--replay-user-messages");
+const emFluxo = args.includes("--input-format") && args[args.indexOf("--input-format") + 1] === "stream-json";
+const replay = (l) => { let o = null; try { o = JSON.parse(l); } catch { return; } process.stdout.write(JSON.stringify({ type: "user", message: o.message, session_id: "sess-falsa", isReplay: true }) + "\n"); };
+const textoDa = (l) => { try { const c = JSON.parse(l).message?.content; return typeof c === "string" ? c : JSON.stringify(c); } catch { return l; } };
 // O --mcp-config chega como caminho de arquivo (que o painel apaga no fim): o registro guarda o que havia nele.
 const iMcp = args.indexOf("--mcp-config"), mcpArg = iMcp >= 0 ? args[iMcp + 1] : null;
 let mcpLido = null; try { if (mcpArg && !mcpArg.startsWith("{")) mcpLido = { caminho: mcpArg, texto: readFileSync(mcpArg, "utf8"), modo: statSync(mcpArg).mode & 0o777 }; } catch { /* sem arquivo */ }
@@ -65,22 +72,36 @@ if (cfg.roteiro) {
       if (passo.escrever !== undefined) process.stdout.write(passo.escrever + "\n");
       else if (passo.neto) { const n = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", windowsHide: true }); writeFileSync(passo.neto, String(n.pid)); }
       else if (passo.dormir) await new Promise((r) => setTimeout(r, passo.dormir));
-      else if (passo.esperarStdin) { const l = await proxima(passo.esperarStdin); if (l === null) { gravar(); process.stderr.write(`stdin fechou esperando ${passo.esperarStdin}`); process.exit(3); } }
+      else if (passo.esperarStdin) { const l = await proxima(passo.esperarStdin); if (l === null) { gravar(); process.stderr.write(`stdin fechou esperando ${passo.esperarStdin}`); process.exit(3); } if (eco && passo.esperarStdin === "user") replay(l); }
     }
     while (!fechado) await new Promise((r) => { acordar = r; });
     gravar();
     process.exit(cfg.codigo ?? 0);
   })();
 } else {
-let entrada = "";
+let entrada = "", bruta = "", comecou = false;
 process.stdin.setEncoding("utf8");
-process.stdin.on("data", (p) => { entrada += p; });
-process.stdin.on("end", async () => {
+// Em stream-json o turno começa na primeira linha `user`, com o stdin ainda aberto; o texto dela é a `entrada` do registro.
+process.stdin.on("data", (p) => {
+  if (!emFluxo) { entrada += p; return; }
+  bruta += p;
+  const i = bruta.indexOf("\n");
+  if (comecou || i < 0) return;
+  comecou = true;
+  const l = bruta.slice(0, i);
+  entrada = textoDa(l);
+  if (eco) replay(l);
+  turno();
+});
+process.stdin.on("end", () => { if (!emFluxo) turno(); else if (!comecou) process.exit(cfg.codigo ?? 0); });
+async function turno() {
   if (cfg.registro) appendFileSync(cfg.registro, JSON.stringify({ args, entrada, mcpLido, cwd: process.cwd(), temOauth: Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN), temChaveApi: Boolean(process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY), temGh: Boolean(process.env.GH_TOKEN || process.env.GITHUB_TOKEN), ghToken: process.env.GH_TOKEN ?? null, gitConfig: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("GIT_CONFIG_"))), configDir: process.env.CLAUDE_CONFIG_DIR ?? null, temSegredo: Boolean(process.env.SEGREDO_TESTE), ghConfig: process.env.GH_CONFIG_DIR ?? null, base: process.env.ANTHROPIC_BASE_URL ?? null, chave: process.env.ANTHROPIC_API_KEY ?? null, janela: process.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS ?? null, ajudante: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("CLAUDE_CODE_SUBAGENT_"))), ...(cfg.ambiente && { ambiente: { ...process.env } }) }) + "\n");
   for (const [rel, texto] of Object.entries(cfg.escrever ?? {})) { mkdirSync(dirname(rel) === "." ? "." : dirname(rel), { recursive: true }); writeFileSync(rel, texto); }
   const linhas = cfg.linhas ?? readFileSync(cfg.arquivo ?? fileURLToPath(new URL("./fluxo-gravado.jsonl", import.meta.url)), "utf8").split("\n").filter(Boolean);
   for (const l of linhas) { process.stdout.write(l + "\n"); if (cfg.dormir) await new Promise((r) => setTimeout(r, cfg.dormir)); }
   if (cfg.stderr) process.stderr.write(cfg.stderr);
+  // Com `result` o claude de verdade espera o stdin fechar (quem chamou fecha depois do último); sem ele, caiu e sai já.
+  if (emFluxo && linhas.some((l) => { try { return JSON.parse(l).type === "result"; } catch { return false; } }) && !process.stdin.readableEnded) await new Promise((r) => process.stdin.once("end", r));
   process.exit(cfg.codigo ?? 0);
-});
+}
 }

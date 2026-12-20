@@ -1,0 +1,291 @@
+// Mensagem do dono com o turno do Claude Code em curso (chat comum, qualquer agente): entra na próxima pausa entre passos, sem
+// parar o trabalho; "Rodar agora"/Esc corta o passo. Os testes usam o claude-falso (nunca um Claude de verdade) e um agente de
+// id inventado: a regra vale para qualquer agente, inclusive os criados depois.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { criarClaudeCode, PAROU_PARA_OUVIR } from './claude-code.mjs';
+import { rodar as rodarReal } from '../../ops/claude-code/execucao.mjs';
+import { lerPassos } from '../../ops/agente/passos.mjs';
+import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
+import { usarFila } from '../../ops/empresa/brain.mjs';
+import { criarServidor } from './server.mjs';
+import { criarAgente } from './agente.mjs';
+
+const CONVERSA = '5b2e9a71-3c4d-4e8f-9a1b-2c3d4e5f6a7b';
+const AGENTE = 'zq-ouvinte-7';
+const FALSO = fileURLToPath(new URL('../../ops/claude-code/teste/claude-falso.mjs', import.meta.url));
+const logado = async () => ({ estado: 'logado', dica: '' });
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function raizComAgente(t) {
+  const raiz = mkdtempSync(join(tmpdir(), 'cc-meio-'));
+  t.after(() => rmSync(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  mkdirSync(join(raiz, 'config'), { recursive: true });
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+  writeFileSync(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: { [AGENTE]: { nome: 'Ouvinte', personagem: 'ideias', faz: 'Testa a fila.', instrucoes: '', modelo: 'claude-code', contas: [] } } }));
+  mkdirSync(join(raiz, 'privado', 'ana', 'agentes', AGENTE), { recursive: true });
+  writeFileSync(join(raiz, 'privado', 'ana', 'agentes', AGENTE, 'AGENTE.md'), '# Ouvinte\n');
+  return raiz;
+}
+function cicloFalso({ cwd, fechar } = {}) {
+  const estados = new Map();
+  return {
+    estadoDe: (c) => estados.get(c) ?? null,
+    preparar: async ({ conversa }) => { const antes = estados.get(conversa); estados.set(conversa, { nome: null, repoTravado: false, iniciada: antes?.iniciada ?? false }); return { cwd, branch: 'claude/5b2e9a71', ub: false, primeira: !(antes?.iniciada) }; },
+    iniciou: (c) => { estados.get(c).iniciada = true; },
+    parou: (c) => { estados.get(c).parado = true; },
+    consumirParado: () => false,
+    guardar: async () => ({ guardou: false }),
+    fechar: fechar ?? (async () => ({ mudou: false })),
+    limparParadas: async () => [],
+    navegador: () => 'nenhum',
+  };
+}
+// O Claude Code com o binário falso num roteiro: cada linha que ele escreve e cada `user`/controle que ele espera do stdin.
+function ccComRoteiro(t, roteiro, extra = {}) {
+  const raiz = raizComAgente(t), registro = join(raiz, 'registro.jsonl');
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz, ...extra.ciclo }), segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {},
+    rodar: (o) => rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ roteiro, registro }) } }) });
+  // Teste que falha no meio não deixa o falso esperando o stdin para sempre.
+  t.after(() => cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }));
+  const lerRegistro = () => JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').at(-1));
+  return { raiz, cc, lerRegistro };
+}
+const S = 'sess-falsa';
+const L = {
+  ferramenta: (id = 't1') => JSON.stringify({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: 'a.txt' } }] }, session_id: S }),
+  saida: (id = 't1') => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] }, session_id: S }),
+  fala: (texto, id = 'm-fala') => JSON.stringify({ type: 'assistant', message: { id, content: [{ type: 'text', text: texto }] }, session_id: S }),
+  fim: (texto, extra = {}) => JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: texto, session_id: S, num_turns: 1, queued_turn_count: 0, usage: { input_tokens: 1, output_tokens: 1 }, ...extra }),
+  cortado: () => JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: S, num_turns: 1, usage: { input_tokens: 1, output_tokens: 1 } }),
+};
+const users = (reg) => reg.linhas.map((l) => JSON.parse(l)).filter((o) => o.type === 'user').map((o) => o.message.content);
+// O turno abriu e o painel já tem o controle do processo (a primeira ferramenta está nos passos).
+async function noPasso(raiz) {
+  for (let i = 0; i < 200; i++) { if (lerPassos(raiz, CONVERSA, 0).eventos.some((e) => e.tipo === 'passo' && e.fase === 'inicio')) return; await esperar(20); }
+  throw new Error('o passo não começou');
+}
+async function rodando(cc) {
+  for (let i = 0; i < 200; i++) { if (cc.andamento('ana').length) return; await esperar(10); }
+  throw new Error('o turno não começou');
+}
+
+test('no meio: duas mensagens seguidas entram na próxima pausa, sem parar o turno, e voltam lidas na ordem', async (t) => {
+  const { raiz, cc, lerRegistro } = ccComRoteiro(t, [
+    { esperarStdin: 'user' }, { escrever: L.ferramenta() }, { esperarStdin: 'user' }, { esperarStdin: 'user' }, { escrever: L.saida() },
+    { escrever: L.fala('Li as duas.') }, { escrever: L.fim('Li as duas.', { num_turns: 2 }) },
+  ]);
+  const turno = cc.enviar({ texto: 'arruma o README', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  await noPasso(raiz);
+  const a = cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'e o CHANGELOG' });
+  const b = cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'sem emoji' });
+  assert.equal(a.entregue, true); assert.equal(b.entregue, true); assert.notEqual(a.id, b.id);
+  const r = await turno;
+  assert.equal(r.mensagem, 'Li as duas.');
+  assert.deepEqual(r.noMeio.map((m) => [m.id, m.texto]), [[a.id, 'e o CHANGELOG'], [b.id, 'sem emoji']]);
+  assert.equal(r.naoLidas, undefined);
+  const reg = lerRegistro();
+  assert.deepEqual(users(reg).slice(1), ['e o CHANGELOG', 'sem emoji'], 'as duas foram ao stdin, como `user`, na ordem');
+  assert.ok(!reg.linhas.some((l) => /interrupt/.test(l)), 'nada foi cortado');
+  for (const f of ['--input-format', '--replay-user-messages', '--restricted']) assert.ok(reg.args.includes(f), f);
+  assert.equal(reg.args[reg.args.indexOf('--permission-mode') + 1], 'dontAsk', 'as permissões do chat não mudam');
+  assert.deepEqual(lerPassos(raiz, CONVERSA, 0).eventos.filter((e) => e.tipo === 'lida').map((e) => e.id), [a.id, b.id], 'a tela sabe quando cada uma foi lida');
+  assert.deepEqual(cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'depois' }), { entregue: false }, 'sem turno, a tela manda como o próximo');
+});
+
+test('no meio com anexo: o mesmo formato do envio normal (a nota com o caminho antes do texto)', async (t) => {
+  const { raiz, cc, lerRegistro } = ccComRoteiro(t, [{ esperarStdin: 'user' }, { escrever: L.ferramenta() }, { esperarStdin: 'user' }, { escrever: L.saida() }, { escrever: L.fala('Vi.') }, { escrever: L.fim('Vi.') }]);
+  mkdirSync(join(raiz, 'privado', 'ana', 'arquivos'), { recursive: true });
+  writeFileSync(join(raiz, 'privado', 'ana', 'arquivos', 'recebido-2026-12-20-print.png'), 'png');
+  const turno = cc.enviar({ texto: 'olha', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  await noPasso(raiz);
+  assert.equal(cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: '', anexos: ['recebido-2026-12-20-print.png'] }).entregue, true);
+  await assert.rejects(async () => cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'x', anexos: ['../fora.png'] }), (e) => e.status === 400);
+  const r = await turno;
+  assert.deepEqual(r.noMeio.map((m) => [m.texto, m.anexos]), [['Veja o anexo.', ['recebido-2026-12-20-print.png']]]);
+  const pedido = users(lerRegistro())[1];
+  assert.match(pedido, /^\[Painel: o dono anexou um arquivo a esta mensagem\. Abra com Read antes de responder:\n- .*recebido-2026-12-20-print\.png\]\n\nVeja o anexo\.$/);
+});
+
+test('Esc com texto: corta o passo e a mensagem abre o turno seguinte; a resposta é a do turno novo', async (t) => {
+  const { raiz, cc, lerRegistro } = ccComRoteiro(t, [
+    { esperarStdin: 'user' }, { escrever: L.ferramenta() }, { esperarStdin: 'control_request/interrupt' }, { escrever: L.cortado() },
+    { esperarStdin: 'user' }, { escrever: L.fala('Parei e li.') }, { escrever: L.fim('Parei e li.') },
+  ]);
+  const turno = cc.enviar({ texto: 'roda os testes', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  await noPasso(raiz);
+  const m = cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'para, roda só o lint', agora: true });
+  assert.equal(m.entregue, true);
+  const r = await turno;
+  assert.equal(r.mensagem, 'Parei e li.');
+  assert.deepEqual(r.noMeio.map((x) => x.texto), ['para, roda só o lint']);
+  const tipos = lerRegistro().linhas.map((l) => JSON.parse(l)).map((o) => o.type === 'control_request' ? o.request.subtype : o.type);
+  assert.deepEqual(tipos, ['user', 'interrupt', 'user'], 'o interrupt vai antes da mensagem');
+});
+
+test('Rodar agora sem texto: corta o passo para ele ler as que esperam, com o recado do painel', async (t) => {
+  const { raiz, cc, lerRegistro } = ccComRoteiro(t, [
+    // O falso descarta o que não é o esperado: a mensagem do meio (que chega antes do interrupt) é lida antes dele aqui.
+    { esperarStdin: 'user' }, { escrever: L.ferramenta() }, { esperarStdin: 'user' }, { esperarStdin: 'control_request/interrupt' }, { escrever: L.cortado() },
+    { esperarStdin: 'user' }, { escrever: L.fala('Li.') }, { escrever: L.fim('Li.') },
+  ]);
+  const turno = cc.enviar({ texto: 'faz o deploy', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  await noPasso(raiz);
+  assert.deepEqual(cc.naFrente({ conversa: CONVERSA, pessoa: 'ana' }), { entregue: false }, 'nada esperando: não corta');
+  const m = cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'espera, é sexta' });
+  assert.deepEqual(cc.naFrente({ conversa: CONVERSA, pessoa: 'ana' }), { entregue: true });
+  const r = await turno;
+  assert.deepEqual(r.noMeio.map((x) => x.id), [m.id]);
+  assert.deepEqual(users(lerRegistro()).slice(1), ['espera, é sexta', PAROU_PARA_OUVIR]);
+});
+
+test('turno fechando quando a mensagem chega: ela abre outro turno no mesmo processo e as duas respostas ficam', async (t) => {
+  // Sonda de 20 dez 2026: a `user` que chega entre a última fala e o `result` não conta no queued_turn_count (0), e o claude a lê
+  // depois do stdin fechar, num turno próprio.
+  const { raiz, cc } = ccComRoteiro(t, [
+    { esperarStdin: 'user' }, { escrever: L.fala('Oi.', 'm-1') }, { esperarStdin: 'user' }, { escrever: L.fim('Oi.') },
+    { escrever: L.fala('Banana.', 'm-2') }, { escrever: L.fim('Banana.') },
+  ]);
+  const turno = cc.enviar({ texto: 'diz oi', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  await rodando(cc);
+  const m = cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'e banana' });
+  assert.equal(m.entregue, true);
+  const r = await turno;
+  assert.equal(r.mensagem, 'Oi.\n\nBanana.');
+  assert.deepEqual(r.noMeio.map((x) => x.id), [m.id]);
+  assert.ok(lerPassos(raiz, CONVERSA, 0).eventos.some((e) => e.tipo === 'lida' && e.id === m.id));
+});
+
+test('turno já fechado (o claude saiu, falta o commit): a mensagem não entra e a tela a manda como o próximo turno', async (t) => {
+  let soltar, fechando;
+  const noFechar = new Promise((r) => { fechando = r; });
+  const { cc } = ccComRoteiro(t, [{ esperarStdin: 'user' }, { escrever: L.fala('Feito.') }, { escrever: L.fim('Feito.') }],
+    { ciclo: { fechar: () => { fechando(); return new Promise((r) => { soltar = () => r({ mudou: false }); }); } } });
+  const turno = cc.enviar({ texto: 'faz', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  await noFechar;
+  assert.deepEqual(cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'mais uma' }), { entregue: false });
+  assert.deepEqual(cc.naFrente({ conversa: CONVERSA, pessoa: 'ana' }), { entregue: false });
+  soltar();
+  const r = await turno;
+  assert.equal(r.noMeio, undefined); assert.equal(r.naoLidas, undefined);
+});
+
+test('processo morto: a mensagem não entra; a que entrou e não foi lida volta em naoLidas no Parar', async (t) => {
+  const { raiz, cc } = ccComRoteiro(t, [{ esperarStdin: 'user' }, { escrever: L.ferramenta() }, { esperarStdin: 'control_request/nunca' }]);
+  const turno = cc.enviar({ texto: 'demora', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  await noPasso(raiz);
+  const m = cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'não lida' });
+  assert.equal(m.entregue, true);
+  assert.equal(cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }), true);
+  assert.deepEqual(cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'tarde' }), { entregue: false }, 'parando: não aceita mais');
+  const r = await turno;
+  assert.equal(r.parado, true);
+  assert.deepEqual(r.naoLidas.map((x) => [x.id, x.texto]), [[m.id, 'não lida']]);
+  assert.equal(r.noMeio, undefined);
+});
+
+test('processo que cai sem result: o turno falha e a próxima mensagem não fica presa', async (t) => {
+  const raiz = raizComAgente(t);
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz }), segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {},
+    rodar: (o) => rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ linhas: [L.ferramenta()], codigo: 1, stderr: 'caiu' }) } }) });
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true }), (e) => e.status === 502);
+  assert.deepEqual(cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'e agora?' }), { entregue: false });
+});
+
+test('processo ainda abrindo: a mensagem espera e entra quando ele abre; a sessão que não abriu passa o que recebeu para a nova', async (t) => {
+  const raiz = raizComAgente(t), recebidas = [];
+  let chamada = 0, chegou;
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz }), segredos: () => [],
+    rodar: async (o) => {
+      const n = ++chamada;
+      if (n === 1) {
+        await new Promise((r) => { chegou = r; });
+        o.aoControle({ enviar: (t, id) => { recebidas.push([n, t, id]); return true; }, interromper: () => {} });
+        return { texto: '', erro: 'No conversation found with session ID x', sessao: o.sessao };
+      }
+      o.aoControle({ enviar: (t, id) => { recebidas.push([n, t, id]); o.aoLida(id); return true; }, interromper: () => {} });
+      return { texto: 'Recomecei.', textos: ['Recomecei.'], erro: null, sessao: o.sessao, uso: null };
+    } });
+  const ciclo = cc.ciclo; ciclo.preparar({ conversa: CONVERSA }).then(() => ciclo.iniciou(CONVERSA));
+  await esperar(10);
+  const turno = cc.enviar({ texto: 'continua', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  await rodando(cc);
+  const m = cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'antes de abrir' });
+  assert.equal(m.entregue, true, 'aceita: entra quando o processo abrir');
+  chegou();
+  const r = await turno;
+  assert.deepEqual(recebidas, [[1, 'antes de abrir', m.id], [2, 'antes de abrir', m.id]]);
+  assert.deepEqual(r.noMeio.map((x) => x.id), [m.id]);
+});
+
+test('trava: a mensagem do meio não pega a vez do envio normal, e outra pessoa não fala na conversa', async (t) => {
+  const { raiz, cc, lerRegistro } = ccComRoteiro(t, [{ esperarStdin: 'user' }, { escrever: L.ferramenta() }, { esperarStdin: 'user' }, { escrever: L.saida() }, { escrever: L.fala('Ok.') }, { escrever: L.fim('Ok.') }]);
+  const turno = cc.enviar({ texto: 'faz', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  await noPasso(raiz);
+  await assert.rejects(cc.enviar({ texto: 'outra', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true }), (e) => e.status === 503, 'o envio normal segue esperando a vez');
+  assert.deepEqual(cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'bia', texto: 'oi' }), { entregue: false }, 'a conversa é da ana');
+  assert.equal(cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'oi' }).entregue, true);
+  await turno;
+  assert.equal(cc.andamento('ana').length, 0);
+  assert.ok(lerRegistro().args.includes('--input-format'));
+});
+
+test('rotina no chat (sem ouvirNoMeio): roda como antes, stdin fechado com o texto, e a mensagem do meio não entra', async (t) => {
+  const raiz = raizComAgente(t), registro = join(raiz, 'registro.jsonl');
+  let soltar;
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz }), segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {},
+    rodar: async (o) => { await new Promise((r) => { soltar = r; }); return rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ registro, linhas: [L.fala('Rotina.'), L.fim('Rotina.')] }) } }); } });
+  const turno = cc.enviar({ texto: 'rotina', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE });
+  await rodando(cc);
+  assert.deepEqual(cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'oi' }), { entregue: false });
+  soltar();
+  assert.equal((await turno).mensagem, 'Rotina.');
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim());
+  assert.ok(!reg.args.includes('--input-format') && !reg.args.includes('--replay-user-messages'));
+  assert.equal(reg.entrada.endsWith('rotina'), true);
+});
+
+// ---------- rotas ----------
+async function subir(t, claudeCode, gravados) {
+  const raiz = await mkdtemp(join(tmpdir(), 'cc-meio-rota-')); t.after(() => rm(raiz, { recursive: true, force: true }));
+  await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } })); await writeFile(join(raiz, 'MEMORY.md'), '# F\n'); usarFila(raiz, filaEmMemoria());
+  const { definirSenha } = await import('../../ops/pessoas/senha.mjs'); definirSenha(raiz, 'ana', 'senha-de-ana-123');
+  const conversas = new Proxy({ donaDe: async () => null, registrar: async (p, e) => { gravados.push(e); return { id: e.id }; } }, { get: (o, k) => o[k] ?? (async () => null) });
+  const s = criarServidor({ raiz, senha: 'x', env: {}, conversas, agente: criarAgente({ raiz, perguntar: async () => 'oi', env: {} }), claudeCode, sincronizar: () => ({ status: 'ok' }), pausaSync: 0 });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-de-ana-123' }) });
+  const auth = { cookie: entrada.headers.get('set-cookie').split(';')[0] };
+  const csrf = (await (await fetch(url + '/api/agente', { headers: auth })).json()).csrf;
+  return { post: (r, corpo, comCsrf = true) => fetch(url + r, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', ...(comCsrf && { 'x-painel-csrf': csrf }) }, body: JSON.stringify(corpo) }) };
+}
+const falsoCC = (extra = {}) => ({ estado: async () => ({ estado: 'logado', dica: '' }), cancelar: () => true, andamento: () => [], limpar: async () => [], navegador: () => 'nenhum', listarNavegadores: async () => [], ...extra });
+
+test('rota: no-meio e na-frente chegam ao Claude Code com a conversa, o texto, os anexos e o agora; sem CSRF, 403', async (t) => {
+  const pedidos = [];
+  const a = await subir(t, falsoCC({
+    mensagemNoMeio: (o) => { pedidos.push(['meio', o]); return { entregue: true, id: 'x1' }; },
+    naFrente: (o) => { pedidos.push(['frente', o]); return { entregue: false }; },
+  }), []);
+  assert.deepEqual(await (await a.post('/api/claude-code/no-meio', { conversa: CONVERSA, texto: 'oi', anexos: ['a1-b.png'], agora: true })).json(), { entregue: true, id: 'x1' });
+  assert.deepEqual(await (await a.post('/api/claude-code/na-frente', { conversa: CONVERSA })).json(), { entregue: false });
+  assert.deepEqual(pedidos, [['meio', { conversa: CONVERSA, pessoa: 'ana', texto: 'oi', anexos: ['a1-b.png'], agora: true }], ['frente', { conversa: CONVERSA, pessoa: 'ana' }]]);
+  assert.equal((await a.post('/api/claude-code/no-meio', { conversa: CONVERSA, texto: 'oi' }, false)).status, 403);
+});
+
+test('rota: a conversa grava a pergunta, as mensagens lidas no meio e a resposta, nessa ordem; o envio pede para ouvir', async (t) => {
+  const gravados = [], envios = [];
+  const a = await subir(t, falsoCC({ enviar: async (o) => { envios.push(o); return { mensagem: 'Feito, com o CHANGELOG.', modelo: 'claude-code', custo: null, uso: null, noMeio: [{ id: 'm1', texto: 'e o CHANGELOG', quando: 5, anexos: ['a1-b.png'] }], naoLidas: [{ id: 'm2', texto: 'tarde', quando: 6 }] }; } }), gravados);
+  const r = await (await a.post('/api/claude-code/mensagem', { texto: 'arruma o README', conversa: CONVERSA })).json();
+  assert.deepEqual(r.naoLidas.map((m) => m.id), ['m2'], 'a tela recebe as não lidas para mandar como o próximo turno');
+  assert.equal(envios[0].ouvirNoMeio, true);
+  assert.deepEqual(gravados[0].mensagens.map((m) => [m.role, m.texto]), [['user', 'arruma o README'], ['user', 'e o CHANGELOG'], ['assistant', 'Feito, com o CHANGELOG.']]);
+  assert.deepEqual(gravados[0].mensagens[1].anexos, [{ nome: 'a1-b.png' }]);
+});
