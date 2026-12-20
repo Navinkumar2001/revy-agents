@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { eventos, lerCard, mudar } from "../esteira/cards.mjs";
 import {
-  PREFIXO_DO_TITULO, abrirCard, agenteDaEsteira, dataDoRun, falhasDoTap, lentosDoTap, olharSuiteNoturna, pedidoDoCard, tituloDoCard, ultimaTerminada, vermelha,
+  PREFIXO_DO_TITULO, abrirCard, agenteDaEsteira, arquivosDaSuite, dataDoRun, ehDeTela, falhasDoTap, olharSuiteNoturna, pedidoDoCard, tituloDoCard, ultimaTerminada, vermelha,
 } from "./suite-noturna.mjs";
 
 const pasta = (t) => {
@@ -87,11 +87,27 @@ test("falhasDoTap: sem raiz o caminho fica inteiro; falha repetida sai uma vez",
   assert.equal(r.length, 4);
 });
 
-test("lentosDoTap: soma os testes de topo por arquivo, do mais lento ao mais rápido; o filho não conta duas vezes", () => {
-  const r = lentosDoTap(TAP, { raiz: "/home/runner/work/brain-motor/brain-motor" });
-  assert.deepEqual(r, [{ arquivo: "site/b.test.mjs", ms: 35 }, { arquivo: "ops/a.test.mjs", ms: 1 }]);
-  assert.deepEqual(lentosDoTap(TAP, { raiz: "/home/runner/work/brain-motor/brain-motor", quantos: 1 }).map((x) => x.arquivo), ["site/b.test.mjs"]);
-  assert.deepEqual(lentosDoTap(""), []);
+test("ehDeTela: quem importa o playwright ou procura o Chrome; citar o MCP do playwright num texto não conta", () => {
+  assert.equal(ehDeTela("import { chromium } from 'playwright';"), true);
+  assert.equal(ehDeTela('const { chromium } = await import("playwright");'), true);
+  assert.equal(ehDeTela("const CHROME = encontrarChrome();"), true);
+  assert.equal(ehDeTela('assert.equal(cfg.mcpServers.navegador.command, "@playwright/mcp");'), false);
+  assert.equal(ehDeTela("import { encontrarChrome } from '../arquivos/arquivos.mjs';"), false);
+});
+
+test("arquivosDaSuite: inteira tem todos os *.test.*js fora de node_modules e .git; sem-tela tira os de tela; modo errado lança", (t) => {
+  const raiz = pasta(t);
+  const pôr = (rel, texto = "") => { mkdirSync(join(raiz, rel, ".."), { recursive: true }); writeFileSync(join(raiz, rel), texto); };
+  pôr("ops/a.test.mjs", "import test from 'node:test';");
+  pôr("site/b-layout.test.mjs", "import { chromium } from 'playwright';");
+  pôr("ops/pdf.test.mjs", "const CHROME = encontrarChrome();");
+  pôr("ops/c.test.js");
+  pôr("ops/c.mjs");
+  pôr("node_modules/x/y.test.mjs");
+  pôr(".git/z.test.mjs");
+  assert.deepEqual(arquivosDaSuite(raiz, "inteira"), ["ops/a.test.mjs", "ops/c.test.js", "ops/pdf.test.mjs", "site/b-layout.test.mjs"]);
+  assert.deepEqual(arquivosDaSuite(raiz, "sem-tela"), ["ops/a.test.mjs", "ops/c.test.js"]);
+  assert.throws(() => arquivosDaSuite(raiz, "tela"), /modo inválido/);
 });
 
 test("ultimaTerminada: a mais nova terminada; a que ainda roda não conta", () => {

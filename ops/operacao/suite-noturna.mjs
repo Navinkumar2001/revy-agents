@@ -2,7 +2,7 @@
 // noite no GitHub Actions, nunca na VPS (.github/workflows/README.md). Este módulo é o lado da VPS:
 //
 //   - `falhasDoTap`: lê a saída TAP da suíte e devolve "arquivo › teste" de cada falha. O workflow a chama para montar o
-//     artifact pequeno (falhas.txt) que o card cita. `lentosDoTap`: os arquivos mais lentos, para o resumo do run.
+//     artifact pequeno (falhas.txt) que o card cita.
 //   - `olharSuiteNoturna`: o passo do timer lento. Com o gh do servidor, olha a última execução terminada na main; vermelha
 //     e ainda não tratada, abre UM card para o Desenvolvedor no repo do motor, pelo mesmo caminho do painel (conversa +
 //     card no banco), já na fila: o tique da esteira abre o Grill quando a vaga do dono estiver livre.
@@ -12,7 +12,8 @@
 // do motor): o PC e as instalações dos amigos nunca abrem esse card. Nada aqui lança no caminho comum: o gh que falha só
 // adia para a próxima rodada.
 //
-// À mão: node ops/operacao/suite-noturna.mjs falhas|lentos <saida.tap> [--raiz <pasta>]   (o que o workflow roda)
+// À mão (o que o workflow roda): node ops/operacao/suite-noturna.mjs falhas <saida.tap> [--raiz <pasta>]
+//                                 node ops/operacao/suite-noturna.mjs arquivos sem-tela|inteira [--raiz <pasta>]
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,7 +46,7 @@ const MAX_NO_PEDIDO = 30;
 const MAX_FALHAS = 200;
 
 // As entradas do TAP do `node --test`: cada `ok`/`not ok N - nome`, em qualquer nível, com o que o bloco YAML dela diz
-// (o arquivo do `location:`, o `failureType` e o `duration_ms`).
+// (o arquivo do `location:`, que só a falha traz, e o `failureType`).
 function entradasDoTap(saida) {
   const linhas = String(saida ?? "").split(/\r?\n/);
   const entradas = [];
@@ -53,7 +54,7 @@ function entradasDoTap(saida) {
     const m = /^(\s*)(not )?ok \d+ - (.+?)(?: # .*)?$/.exec(linhas[i]);
     if (!m) continue;
     const recuo = m[1].length;
-    let arquivo = null, tipo = null, ms = null;
+    let arquivo = null, tipo = null;
     for (let j = i + 1; j < linhas.length; j++) {
       const l = linhas[j];
       if (l.trim() && l.search(/\S/) <= recuo) break;
@@ -61,10 +62,8 @@ function entradasDoTap(saida) {
       if (loc && !arquivo) arquivo = loc[1].replace(/\\\\/g, "\\");
       const ft = /^\s*failureType: '(\w+)'\s*$/.exec(l);
       if (ft && !tipo) tipo = ft[1];
-      const d = /^\s*duration_ms: ([\d.]+)\s*$/.exec(l);
-      if (d && ms === null) ms = Number(d[1]);
     }
-    entradas.push({ recuo, falhou: Boolean(m[2]), nome: m[3].replace(/\\\\/g, "\\").replace(/\\#/g, "#").trim(), arquivo, tipo, ms });
+    entradas.push({ recuo, falhou: Boolean(m[2]), nome: m[3].replace(/\\\\/g, "\\").replace(/\\#/g, "#").trim(), arquivo, tipo });
   }
   return entradas;
 }
@@ -91,17 +90,34 @@ export function falhasDoTap(saida, { raiz = null } = {}) {
   return itens.slice(0, MAX_FALHAS);
 }
 
-// Os arquivos de teste que mais tempo levam: a soma dos testes de topo de cada um, do maior para o menor. É o que vigiar
-// para a suíte caber no teto do workflow (.github/workflows/README.md).
-export function lentosDoTap(saida, { raiz = null, quantos = 15 } = {}) {
-  const curto = curtoDe(raiz);
-  const soma = new Map();
-  for (const e of entradasDoTap(saida)) {
-    if (e.recuo !== 0 || !e.arquivo || !Number.isFinite(e.ms)) continue;
-    const a = curto(e.arquivo);
-    soma.set(a, (soma.get(a) ?? 0) + e.ms);
-  }
-  return [...soma].map(([arquivo, ms]) => ({ arquivo, ms: Math.round(ms) })).sort((a, b) => b.ms - a.ms).slice(0, quantos);
+// Os dois modos do workflow: "inteira" (domingo e à mão) e "sem-tela" (as outras noites). Teste de tela é o arquivo que
+// abre um navegador: importa o playwright ou procura o Chrome com encontrarChrome. O critério mora só aqui; o workflow pede
+// a lista com `arquivos <modo>`.
+export const MODOS = Object.freeze(["sem-tela", "inteira"]);
+export const ABRE_NAVEGADOR = /from\s*['"]playwright['"]|import\(\s*['"]playwright['"]\s*\)|encontrarChrome\(/;
+const TESTE = /\.test\.[cm]?js$/;
+const FORA = new Set(["node_modules", ".git"]);
+
+// Os arquivos de teste que o `node --test` acharia sozinho (*.test.mjs/js/cjs fora de node_modules), relativos à raiz.
+export function arquivosDeTeste(raiz) {
+  const achados = [];
+  const andar = (rel) => {
+    for (const d of readdirSync(join(raiz, rel), { withFileTypes: true })) {
+      const caminho = rel ? `${rel}/${d.name}` : d.name;
+      if (d.isDirectory()) { if (!FORA.has(d.name)) andar(caminho); }
+      else if (TESTE.test(d.name)) achados.push(caminho);
+    }
+  };
+  andar("");
+  return achados.sort();
+}
+
+export const ehDeTela = (texto) => ABRE_NAVEGADOR.test(String(texto ?? ""));
+
+export function arquivosDaSuite(raiz, modo) {
+  if (!MODOS.includes(modo)) throw new Error(`modo inválido: ${modo} (${MODOS.join(" ou ")})`);
+  const todos = arquivosDeTeste(raiz);
+  return modo === "inteira" ? todos : todos.filter((f) => !ehDeTela(readFileSync(join(raiz, f), "utf8")));
 }
 
 // A execução que conta: a mais nova já terminada (a que ainda roda espera a próxima rodada do timer).
@@ -246,11 +262,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const [comando, arquivo] = process.argv.slice(2);
   const i = process.argv.indexOf("--raiz");
   const raiz = i > 0 ? resolve(process.argv[i + 1]) : process.cwd();
-  if (!["falhas", "lentos"].includes(comando) || !arquivo) {
-    console.error("uso: suite-noturna.mjs falhas|lentos <saida.tap> [--raiz <pasta>]");
+  if (comando === "arquivos") {
+    for (const f of arquivosDaSuite(raiz, arquivo)) console.log(f);
+    process.exit(0);
+  }
+  if (comando !== "falhas" || !arquivo) {
+    console.error("uso: suite-noturna.mjs falhas <saida.tap> [--raiz <pasta>]  |  arquivos sem-tela|inteira [--raiz <pasta>]");
     process.exit(1);
   }
   const texto = existsSync(arquivo) ? readFileSync(arquivo, "utf8") : "";
-  if (comando === "falhas") for (const l of falhasDoTap(texto, { raiz })) console.log(l);
-  else for (const l of lentosDoTap(texto, { raiz })) console.log(`${(l.ms / 1000).toFixed(1)} s  ${l.arquivo}`);
+  for (const l of falhasDoTap(texto, { raiz })) console.log(l);
 }
