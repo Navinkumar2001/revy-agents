@@ -64,4 +64,7 @@ test("entregarAoPainel: POST no loopback com o token; tratada volta com a respos
   assert.equal(await entregarAoPainel({ raiz: r, entrada: "dona--oficina", texto: "x", buscar: responde(403, { erro: "Não permitido." }) }), null);
   assert.equal(await entregarAoPainel({ raiz: r, entrada: "dona--oficina", texto: "x", buscar: async () => { throw new TypeError("fetch failed"); } }), null);
   assert.equal(await entregarAoPainel({ raiz: r, entrada: "dona--oficina", texto: "   ", buscar: responde(200, { tratada: true }) }), null, "texto vazio nem sai");
+  abrirCanalInterno(r, 4321, token, "::1");
+  await entregarAoPainel({ raiz: r, entrada: "dona--oficina", texto: "x", buscar: responde(200, { tratada: true }) });
+  assert.equal(pedidos.at(-1).url, `http://[::1]:4321${ROTA_CANAL_TELEGRAM}`, "painel que escuta só no ::1");
 });

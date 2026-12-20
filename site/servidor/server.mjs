@@ -1700,7 +1700,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   servidor.esteira = esteira;
   servidor.telegramNoPainel = telegramNoPainel;
   // O gancho do gateway acha a porta e o token da ponte do Telegram aqui (estado/canal-interno.json, 0600).
-  servidor.on('listening', () => { try { abrirCanalInterno(raiz, servidor.address().port, tokenDoCanal); } catch (e) { console.error(`Painel: a ponte do Telegram não abriu: ${e?.message ?? e}`); } });
+  servidor.on('listening', () => { try { const { port, address } = servidor.address(); abrirCanalInterno(raiz, port, tokenDoCanal, address); } catch (e) { console.error(`Painel: a ponte do Telegram não abriu: ${e?.message ?? e}`); } });
   servidor.buscasDaProspeccao = buscasDaProspeccao;
   // O executor das rotinas por evento (iniciar) usa o mesmo banco e o mesmo registro de pedidos do painel.
   servidor.abrirBanco = typeof banco === 'function' ? banco : async () => banco;

@@ -44,10 +44,10 @@ export function entradaDoPainel(raiz, entrada) {
   }
 }
 
-/** O painel, ao abrir a porta: um token novo a cada subida. Devolve o token. */
-export function abrirCanalInterno(raiz, porta, token = randomBytes(32).toString("base64url")) {
+/** O painel, ao abrir a porta: um token novo a cada subida. `host`: o endereço em que ele escuta (::1 vale; o resto, 127.0.0.1). */
+export function abrirCanalInterno(raiz, porta, token = randomBytes(32).toString("base64url"), host = "127.0.0.1") {
   const arquivo = arquivoCanal(raiz);
-  gravarAtomico(arquivo, JSON.stringify({ porta, token }) + "\n");
+  gravarAtomico(arquivo, JSON.stringify({ porta, token, ...(host === "::1" && { host: "::1" }) }) + "\n");
   if (process.platform !== "win32") { try { chmodSync(arquivo, 0o600); } catch { /* o arquivo ficou; só o modo não */ } }
   return token;
 }
@@ -69,7 +69,7 @@ export async function entregarAoPainel({ raiz, entrada, texto, buscar = fetch, t
   const canal = lerCanalInterno(raiz);
   if (!canal || typeof texto !== "string" || !texto.trim()) return null;
   try {
-    const r = await buscar(`http://127.0.0.1:${canal.porta}${ROTA_CANAL_TELEGRAM}`, {
+    const r = await buscar(`http://${canal.host === "::1" ? "[::1]" : "127.0.0.1"}:${canal.porta}${ROTA_CANAL_TELEGRAM}`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${canal.token}` },
       body: JSON.stringify({ entrada, texto }),
