@@ -219,7 +219,9 @@ test("entrega 5 de ponta a ponta", { skip: semBanco, timeout: 300_000 }, async (
   const registro = registroNoBanco(abrirBanco);
   const enviados = [];
   const enviarTimer = async (pessoa, texto) => { enviados.push({ de: "timer", pessoa, texto }); };
-  const timer = (agora) => rodada({ raiz, agora, parte: "rapida", enviar: enviarTimer, perguntar: async () => "", ...BASE_TIMER, rotinasEvento: rotinasEventoDoTimer(raiz, { enviar: enviarTimer, github, abrirBanco }) });
+  // O relógio é o de verdade: fora do horário comercial (noite, fim de semana) a fonte não seria lida. O horário tem
+  // teste próprio em rodada.test.mjs.
+  const timer = (agora) => rodada({ raiz, agora, parte: "rapida", enviar: enviarTimer, perguntar: async () => "", ...BASE_TIMER, rotinasEvento: rotinasEventoDoTimer(raiz, { enviar: enviarTimer, github, abrirBanco, horario: () => true }) });
 
   const t0 = Date.now();
   st.busca = [PRB(5)];

@@ -86,9 +86,9 @@ export function validarAgente(dados) {
     const t = texto(campo, rotulo, false).replace(/\s+/g, " ");
     return t ? { [campo]: t } : {};
   };
-  // `aprende`: grava sozinho as preferências de quem fala com ele. O agente da esteira não tem essa chave.
+  // `aprende`: grava sozinho as preferências de quem fala com ele. Vale para todo tipo (Desenvolvedor e Prospecção também).
   if (dados.aprende !== undefined && typeof dados.aprende !== "boolean") throw erro(400, "A chave 'Aprende com você' deve ser ligada ou desligada.");
-  const aprende = dados.aprende === true && dados.esteira === undefined && dados.prospeccao === undefined ? { aprende: true } : {};
+  const aprende = dados.aprende === true ? { aprende: true } : {};
   return { nome, personagem: dados.personagem, faz, instrucoes, contas: [...new Set(contasDoAgente)], ...curto("papel", "O papel"), ...curto("grupo", "O grupo"), ...aprende, ...esteira, ...prospeccao };
 }
 
@@ -191,7 +191,6 @@ export function salvarAgente(raiz, id, dados) {
   // Quem não manda papel, grupo, `aprende` ou `cor` (a ficha nunca manda a cor) não os apaga; a Revy fica fora dos grupos.
   for (const campo of ["papel", "grupo", "aprende", "cor"]) if (dados?.[campo] === undefined && gravado[id]?.[campo] !== undefined) novo[campo] = gravado[id][campo];
   if (id === REVY) delete novo.grupo;
-  if (novo.esteira !== undefined) delete novo.aprende;
   const semContas = dados?.semContas !== undefined ? validarSemContas(dados.semContas) : semContasLidas(gravado[REVY]?.semContas);
   const maisContas = maisContasLidas(dados?.maisContas !== undefined ? dados.maisContas : gravado[REVY]?.maisContas);
   const agente = id === REVY ? { ...novo, contas: "todas", semContas, ...(maisContas.length ? { maisContas } : {}) } : { ...novo, ...(gravado[id].criadoEm !== undefined ? { criadoEm: gravado[id].criadoEm } : {}), ...(gravado[id].faltaSeApresentar === true ? { faltaSeApresentar: true, ...(gravado[id].apresentacaoIniciadaEm !== undefined ? { apresentacaoIniciadaEm: gravado[id].apresentacaoIniciadaEm } : {}) } : {}) };
@@ -219,7 +218,6 @@ export function definirAprende(raiz, id, ligado) {
   if (typeof ligado !== "boolean") throw erro(400, "A chave 'Aprende com você' deve ser ligada ou desligada.");
   const gravado = lerArquivo(raiz);
   if (!idValido(id) || !Object.hasOwn(gravado, id)) throw erro(404, "Esse agente não existe mais.");
-  if (gravado[id].esteira !== undefined) throw erro(400, "Este agente não anota preferências.");
   const { aprende, ...resto } = gravado[id];
   const agente = ligado ? { ...resto, aprende: true } : resto;
   const arquivo = gravar(raiz, { ...gravado, [id]: agente });

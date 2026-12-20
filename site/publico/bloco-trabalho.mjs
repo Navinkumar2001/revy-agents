@@ -7,6 +7,7 @@
 // selo dele. Sem nenhuma fala, o bloco é a lista simples de sempre.
 import { fraseDoPasso, passoNaLista } from './cartao.mjs';
 import { rotuloDaEtapa } from './esteira-conversa.mjs';
+import { resumirComando } from './resumo-comando.mjs';
 
 // Fala curta: uma linha só, até 160 letras (a mesma régua do balão curto do chat). Texto maior é o agente explicando: fica
 // como texto dentro do grupo.
@@ -64,11 +65,21 @@ export function montarBloco(passos, { fim = false, resposta = '' } = {}) {
 // A contagem no título do grupo: "6 passos"; o grupo atual ainda sem passo está "pensando"; o feito sem passo, nada.
 export const contaDoGrupo = (g) => (g.passos ? textoDosPassos(g.passos) : g.atual ? 'pensando' : '');
 
-// A frase viva do topo do bloco e o detalhe dela (o comando, o arquivo, a busca), em mono ao lado.
+// O passo como a pessoa lê: o comando de shell vira frase de gente ("Rodando testes · 3 arquivos", resumo-comando.mjs) e o
+// comando inteiro vai em `comando`, para o "ver comando" da linha. O Trace lê os passos crus e continua com o comando todo.
+export function passoDeGente(p) {
+  const q = passoNaLista(p);
+  if (!q || q.texto || q.divisor || q.comentario || fraseDoPasso(q.rotulo) !== 'Rodando um comando' || typeof q.detalhe !== 'string' || !q.detalhe.trim()) return q;
+  const r = resumirComando(q.detalhe);
+  // `gente`: o detalhe é frase ("3 arquivos", "Python"); no comando que não reconheci ele é o próprio comando, e fica em mono.
+  return { ...q, rotulo: r.frase, detalhe: r.detalhe, comando: q.detalhe, ...(r.frase !== 'Rodando um comando' && { gente: true }) };
+}
+
+// A frase viva do topo do bloco e o detalhe dela (o arquivo, a busca, o resumo do comando), ao lado.
 export function fraseViva(passos, { parcial = '' } = {}) {
   const lista = (Array.isArray(passos) ? passos : []).filter((p) => p && !p.comentario);
   const rodando = lista.findLast((p) => ehFerramenta(p) && p.ok === undefined);
-  if (rodando && !rodando.modelo) { const p = passoNaLista(rodando); return { frase: `${fraseDoPasso(p.rotulo)}…`, detalhe: typeof p.detalhe === 'string' ? p.detalhe : '' }; }
+  if (rodando && !rodando.modelo) { const p = passoDeGente(rodando); return { frase: `${p.comando ? p.rotulo : fraseDoPasso(p.rotulo)}…`, detalhe: typeof p.detalhe === 'string' ? p.detalhe : '', ...(p.gente && { gente: true }) }; }
   if (String(parcial ?? '').trim()) return { frase: 'Escrevendo a resposta…', detalhe: '' };
   const ultimo = lista.findLast((p) => !p.divisor);
   if (ultimo?.texto && ehFala(ultimo.texto)) return { frase: `${semPonto(ultimo.texto)}…`, detalhe: '' };
@@ -109,6 +120,7 @@ const POR_FRASE = {
 };
 export function iconeDoPasso(p) {
   if (p?.ok === false) return 'erro';
+  if (p?.comando) return 'term';
   return POR_FRASE[fraseDoPasso(p?.rotulo)] ?? 'ponto';
 }
 export const svgDoIcone = (nome, classe = '') => `<svg class="${classe}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICONES[nome] ?? ICONES.ponto}"/></svg>`;

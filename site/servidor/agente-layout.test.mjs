@@ -266,7 +266,9 @@ test('Configurar: a Prospecção mostra as quatro linhas e o Avançado fechado, 
   await p.locator('#salvar').click();
   await p.waitForSelector('.toast');
   const { dados } = posts.find(x => x.rota === 'salvar').corpo;
-  assert.deepEqual(Object.keys(dados).sort(), ['contas', 'faz', 'grupo', 'instrucoes', 'nome', 'papel', 'personagem', 'prospeccao']);
+  // `aprende`: desde 19 dez a chave vale para a Prospecção também; quem já existia continua desligado.
+  assert.deepEqual(Object.keys(dados).sort(), ['aprende', 'contas', 'faz', 'grupo', 'instrucoes', 'nome', 'papel', 'personagem', 'prospeccao']);
+  assert.equal(dados.aprende, false);
   assert.deepEqual(Object.keys(dados.prospeccao).sort(), Object.keys(PROSPECCAO_PADRAO).sort(), 'só o bloco: nichos, listas e textos têm rota própria');
 
   const dev = await subir(t, { caminho: '/agente?id=desenvolvedor', prospeccao: true });
@@ -306,7 +308,7 @@ test('Configurar: ocupa a largura toda em 1440 e 1920, cartões lado a lado, e e
       const config = r('#config'), quem = r('#quem-fala');
       const bloco = (h) => [...document.querySelectorAll('.bloco,.af-bloco')].find(x => x.querySelector('h2')?.textContent === h).getBoundingClientRect();
       const eleE = bloco('Quem ele é'), contas = bloco('Contas que ele pode usar');
-      return { vw: innerWidth, sw: document.documentElement.scrollWidth, cl: config.left, cr: config.right, quem: { l: quem.left, r: quem.right, t: quem.top },
+      return { vw: innerWidth, sw: document.documentElement.scrollWidth, sb: document.getElementById('sb').getBoundingClientRect().right, cl: config.left, cr: config.right, quem: { l: quem.left, r: quem.right, t: quem.top },
         eleE: { l: eleE.left, r: eleE.right, t: eleE.top }, contas: { l: contas.left, t: contas.top }, campo: document.querySelector('[data-af=faz]').getBoundingClientRect().width };
     });
     assert.ok(m.sw <= m.vw, `${largura}: rolagem horizontal`);
@@ -314,7 +316,8 @@ test('Configurar: ocupa a largura toda em 1440 e 1920, cartões lado a lado, e e
       assert.ok(m.vw - m.cr <= 48, `${largura}: sobra ${m.vw - m.cr}px à direita`);
       assert.ok(m.campo > 400);
       assert.ok(new Set([m.eleE.l, m.contas.l, m.quem.l].map(Math.round)).size > 1, `${largura}: cartões não ficam lado a lado`);
-      assert.ok(m.cr - m.cl > (largura === 1920 ? 1500 : 1100));
+      // A largura toda é a que sobra ao lado do menu (264 px desde 3a2b99b): começa logo depois dele.
+      assert.ok(m.cl - m.sb >= 0 && m.cl - m.sb <= 48, `${largura}: sobra ${m.cl - m.sb}px entre o menu e o Configurar`);
     } else {
       assert.equal(Math.round(m.quem.l), Math.round(m.eleE.l)); // uma coluna só
       assert.ok(m.quem.r <= m.vw);
@@ -721,7 +724,7 @@ test('Espera: Apagar mostra o anel e a etapa no diálogo até voltar à Equipe; 
 const FOTOS_APRENDE = process.env.AGENTE_FOTOS;
 const fotoAprende = async (p, nome) => { if (!FOTOS_APRENDE) return; const { mkdirSync } = await import('node:fs'); mkdirSync(FOTOS_APRENDE, { recursive: true }); await p.screenshot({ path: join(FOTOS_APRENDE, nome) }); };
 
-test('Configurar: a chave Aprende com você começa desligada, liga, salva e manda aprende: true; a esteira fica sem ela', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Configurar: a chave Aprende com você começa desligada, liga, salva e manda aprende: true; a esteira também tem a chave', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=financas', escuro: true });
   const chave = p.locator('[data-aprende]');
   await chave.waitFor();
@@ -738,12 +741,15 @@ test('Configurar: a chave Aprende com você começa desligada, liga, salva e man
   await p.locator('#salvar').click();
   await p.waitForFunction(() => document.querySelector('#salvar')?.disabled);
   assert.equal(posts.find(x => x.rota === 'salvar').corpo.dados.aprende, true);
+  // O Desenvolvedor (decisão de 19 dez 2026): a mesma chave, desligada porque ele já existia.
   const dev = await subir(t, { caminho: '/agente?id=desenvolvedor' });
-  await dev.p.locator('[data-af="aprende-bloco"]').waitFor({ state: 'attached' });
-  assert.equal(await dev.p.locator('[data-af="aprende-bloco"]').isHidden(), true);
+  const chaveDev = dev.p.locator('[data-aprende]');
+  await chaveDev.waitFor();
+  assert.equal(await dev.p.locator('[data-af="aprende-bloco"]').isVisible(), true);
+  assert.equal(await chaveDev.getAttribute('aria-checked'), 'false');
 });
 
-test('Novo agente: a chave já vem marcada, desmarcar vale, e a ideia do Desenvolvedor esconde a chave', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Novo agente: a chave já vem marcada, desmarcar vale, e a ideia do Desenvolvedor mantém a chave', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
   const chave = p.locator('[data-aprende]');
   await chave.waitFor();
@@ -753,7 +759,8 @@ test('Novo agente: a chave já vem marcada, desmarcar vale, e a ideia do Desenvo
   await chave.scrollIntoViewIfNeeded();
   await fotoAprende(p, 'aprende-novo-agente.png');
   await p.getByRole('button', { name: 'Desenvolver código' }).click();
-  assert.equal(await p.locator('[data-af="aprende-bloco"]').isHidden(), true);
+  assert.equal(await p.locator('[data-af="aprende-bloco"]').isVisible(), true);
+  assert.equal(await chave.getAttribute('aria-checked'), 'true');
   await p.getByRole('button', { name: 'Acompanhar as vendas' }).click();
   await chave.click();
   assert.equal(await chave.getAttribute('aria-checked'), 'false');

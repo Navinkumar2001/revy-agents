@@ -1,24 +1,27 @@
 // Rotina de horário vira conversa nova no histórico do agente dela no painel (a da Revy, sem agente, no da Revy): o pedido da rotina como primeira
 // mensagem (marcada `rotina`, nunca como se o dono tivesse escrito) e a resposta inteira do agente. O dono abre e continua.
 //
-// Dois caminhos, conforme o agente roda:
+// A rotina roda no mesmo motor do chat do agente (decisão do dono de 19 dez 2026), para a conversa continuar com o histórico:
 // - Agente do gateway (comum): o timer roda como sempre, com a sessão = id da conversa (a mesma regra do chat do painel,
 //   --session-id = conversa), e grava a conversa com a troca no fim. Continuar no painel retoma a mesma sessão.
-// - Agente de Prospecção (só Claude Code): o timer não chama o gateway (a entrada dele lá não tem tool nenhuma). Abre a
-//   conversa com o pedido e põe um item na fila das rotinas (rotina_itens, item `horario@<ms>`); o painel, que tem o
-//   Claude Code, roda o pedido nessa conversa (claudeCode.enviar, como uma mensagem do chat) e grava a resposta. A sessão
-//   do Claude Code é a da conversa, então ela continua de onde a rotina parou.
+// - Agente cujo chat só roda no Claude Code (o de esteira e o de Prospecção com o módulo ligado, a mesma regra do
+//   motorDoAgente do painel): o timer não chama o gateway. Abre a conversa com o pedido e põe um item na fila das rotinas
+//   (rotina_itens, item `horario@<ms>`); o painel, que tem o Claude Code, roda o pedido nessa conversa (claudeCode.enviar,
+//   como uma mensagem do chat) e grava a resposta. A sessão do Claude Code é a da conversa, então ela continua de onde a
+//   rotina parou. Antes, a do agente de esteira rodava no gateway e a continuação abria outra sessão, sem o histórico.
 // A Revy segue o caminho do gateway: sem `agente` na rotina, a conversa grava sem agente e abre na Revy.
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { REVY, lerAgentes, tipoDoAgente } from "../agente/agentes.mjs";
 import { CLAUDE_CODE } from "../agente/modelo.mjs";
-import { PREAMBULO, eDeUmaVez, entregarResposta, lerCrons, removerCron, rotinaLigada } from "../aprovacao/crons.mjs";
+import { contaEfetiva, lerContas } from "../claude-code/contas.mjs";
+import { PREAMBULO, eDeUmaVez, entregarResposta, lerCrons, notaDoProjeto, removerCron, rotinaLigada } from "../aprovacao/crons.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
 import { moduloLigado } from "../comum/cliente.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { registrarAviso } from "../operacao/avisos.mjs";
+import { lerProjeto } from "../empresa/projetos.mjs";
 import { CONTA_DA_PROSPECCAO } from "../prospeccao/config.mjs";
 
 const FUSO = "America/Sao_Paulo";
@@ -42,19 +45,41 @@ export const tituloDaRotina = (c, agora) => `Rotina: ${nomeDe(c)} — ${diaDe(ag
 /** A primeira mensagem da conversa: o pedido da rotina, marcado como dela (o painel a desenha como "Rotina", não como do dono). */
 export const falaDaRotina = (c, agora) => ({ role: "user", texto: String(c.pedido ?? ""), rotina: { id: String(c.id), nome: nomeDe(c), titulo: tituloDaRotina(c, agora) }, quando: agora });
 
-/** O agente da rotina roda no Claude Code do painel (Prospecção com o módulo ligado)? */
+// O tipo que decide o motor do chat, como o motorDoAgente do painel: a Prospecção com o módulo desligado é comum.
+function tipoNoChat(raiz, agente) {
+  const tipo = tipoDoAgente(agente);
+  return tipo === "prospeccao" && !moduloLigado("prospeccao", raiz) ? "comum" : tipo;
+}
+
+/** O chat do agente da rotina roda no Claude Code do painel (agente de esteira, ou de Prospecção com o módulo ligado)? */
 export function rodaNoPainel(raiz, c) {
   if (!c?.agente || c.agente === REVY) return false;
   let agentes;
   try { agentes = lerAgentes(raiz); } catch { return false; }
-  return Object.hasOwn(agentes, c.agente) && tipoDoAgente(agentes[c.agente]) === "prospeccao" && moduloLigado("prospeccao", raiz);
+  return Object.hasOwn(agentes, c.agente) && tipoNoChat(raiz, agentes[c.agente]) !== "comum";
 }
 
-// O modelo do agente de Prospecção é o do bloco dele (o mesmo das rodadas); Claude (assinatura) usa a conta do bloco ou a padrão.
-function escolhaDaProspeccao(raiz, agente) {
-  const b = lerAgentes(raiz)[agente]?.prospeccao ?? {};
-  const modelo = b.modelo ?? CLAUDE_CODE.ref;
-  return { modelo, esforco: b.esforco ?? null, conta: modelo === CLAUDE_CODE.ref ? (b.conta ?? CONTA_DA_PROSPECCAO) : null };
+// O modelo, o esforço e a conta com que o chat do agente roda, para a rotina rodar igual:
+// - Prospecção: os do bloco dela (o mesmo das rodadas); Claude (assinatura) usa a conta do bloco ou a padrão dela.
+// - Esteira: a conversa fora de card do chat (conversa.js, escolherNaEsteira) é o Claude Code no esforço alto, na conta padrão.
+function escolhaDoChat(raiz, agente) {
+  const a = lerAgentes(raiz)[agente];
+  if (tipoNoChat(raiz, a) === "prospeccao") {
+    const b = a.prospeccao ?? {};
+    const modelo = b.modelo ?? CLAUDE_CODE.ref;
+    return { modelo, esforco: b.esforco ?? null, conta: modelo === CLAUDE_CODE.ref ? (b.conta ?? CONTA_DA_PROSPECCAO) : null };
+  }
+  let conta = "pessoal";
+  try { conta = contaEfetiva({ registro: lerContas(raiz) }).conta; } catch { /* registro de contas ilegível: a pessoal, como o chat */ }
+  return { modelo: CLAUDE_CODE.ref, esforco: "high", conta };
+}
+
+// Rotina de projeto: a mesma nota que o timer põe no pedido do gateway (rodarDevidos). Projeto que sumiu: sem nota.
+function notaDaRotina(raiz, c) {
+  if (!c.projeto) return "";
+  let p = null;
+  try { p = lerProjeto(raiz, c.projeto); } catch { /* sem projeto */ }
+  return p ? `${notaDoProjeto(p)}\n` : "";
 }
 
 /**
@@ -64,10 +89,10 @@ function escolhaDaProspeccao(raiz, agente) {
 export function chatDasRotinas({ raiz, conversas, fila, novoId = randomUUID }) {
   return {
     rodaNoPainel: (c) => rodaNoPainel(raiz, c),
-    /** Prospecção: abre a conversa com o pedido e põe o item na fila do painel. Devolve o id da conversa. */
+    /** Agente que conversa no Claude Code: abre a conversa com o pedido e põe o item na fila do painel. Devolve o id da conversa. */
     async enfileirar(c, { agora }) {
       const conversa = novoId();
-      const { modelo, esforco, conta } = escolhaDaProspeccao(raiz, c.agente);
+      const { modelo, esforco, conta } = escolhaDoChat(raiz, c.agente);
       const r = await conversas.registrar(c.pessoa, { id: conversa, agente: c.agente, modelo, esforco, contaClaude: conta, mensagens: [falaDaRotina(c, agora)] }, { titulo: tituloDaRotina(c, agora) });
       if (!r) throw new Error("a conversa da rotina não foi criada");
       await fila.registrar(c.id, [{ id: `horario@${agora}`, conversa, agendada: agora }], { estado: "fila", agora });
@@ -81,7 +106,7 @@ export function chatDasRotinas({ raiz, conversas, fila, novoId = randomUUID }) {
   };
 }
 
-// As rotinas de horário que o painel roda: ligadas, sem gatilho, de agente de Prospecção.
+// As rotinas de horário que o painel roda: ligadas, sem gatilho, de agente que conversa no Claude Code.
 const doPainel = (raiz) => lerCrons(raiz).filter((c) => rotinaLigada(c) && !c.gatilho && rodaNoPainel(raiz, c));
 
 /**
@@ -110,10 +135,10 @@ export function criarRotinasNoChat({ raiz, fila, conversas, claudeCode, enviar, 
     const conversa = prox.dados?.conversa;
     if (typeof conversa !== "string" || !UUID.test(conversa)) return falhar(c, prox, null, "item sem conversa");
     if (prox.tentativas > MAX_TENTATIVAS) return falhar(c, prox, conversa, "parou no meio mais de uma vez");
-    const { modelo, esforco, conta } = escolhaDaProspeccao(raiz, c.agente);
+    const { modelo, esforco, conta } = escolhaDoChat(raiz, c.agente);
     let r;
     try {
-      r = await durante(() => claudeCode.enviar({ texto: PREAMBULO + c.pedido, conversa, esforco, pessoa: c.pessoa, conta: conta ?? undefined, modelo, agente: c.agente }));
+      r = await durante(() => claudeCode.enviar({ texto: PREAMBULO + notaDaRotina(raiz, c) + c.pedido, conversa, esforco, pessoa: c.pessoa, conta: conta ?? undefined, modelo, agente: c.agente }));
     } catch (e) {
       // Agente ocupado agora: tenta de novo daqui a pouco, sem gastar tentativa.
       const ocupadoAgora = e?.status === 409 || (e?.status === 503 && !/logad|login|chave/i.test(e?.message ?? ""));

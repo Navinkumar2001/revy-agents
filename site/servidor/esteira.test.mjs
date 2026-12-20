@@ -284,7 +284,9 @@ test('comandos: a rota saiu e dá 404 como qualquer rota desconhecida', async (t
 test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pasta nada é criado', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gacherubini/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'pr-pronta', etapa: 'pr', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
-  const avisos = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, card: 7, quando: `q${i + 1}`, tipo: 'aviso', dados: { texto: `a${i + 1}` } }));
+  // 12 avisos: o "já falham na main" duas vezes (fica a mais nova), um marcado interno e um antigo, sem marca, reconhecido pelo texto.
+  const textos = ['a1', 'a2', 'Os testes que falharam já falham na main; segui.', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'Falta a skill x na VPS; a etapa dev roda sem ela.', 'Os testes que falharam já falham na main; segui.', 'nova'];
+  const avisos = textos.map((texto, i) => ({ id: i + 1, card: 7, quando: `q${i + 1}`, tipo: 'aviso', dados: { texto, ...(texto === 'nova' && { interno: true }) } }));
   const eventosDoCard = [...avisos, { id: 8, card: 7, quando: 'q8', tipo: 'checagem', dados: { ok: true, semTestes: true, comando: null } }];
   const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoCard : [{ ...linha, projeto: 'app', modelo: 'claude-code-deepseek', esforco: 'max' }] }) };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
@@ -299,7 +301,12 @@ test('card: devolve etapas, arquivos, pergunta aberta e podeMandarNaMain; sem pa
   assert.deepEqual(r.arquivos, { decisoes: 'dec', spec: '# Spec', qa: '', review: '', design: false });
   assert.equal(r.card.numero, 7);
   assert.deepEqual([r.card.projeto, r.card.modelo, r.card.modeloNome, r.card.esforco], ['app', 'claude-code-deepseek', 'DeepSeek', 'max']);
-  assert.deepEqual(r.avisos, [{ texto: 'a7', em: 'q7' }, { texto: 'a6', em: 'q6' }, { texto: 'a5', em: 'q5' }, { texto: 'a4', em: 'q4' }, { texto: 'a3', em: 'q3' }]);
+  assert.deepEqual(r.avisos, [
+    { texto: 'nova', em: 'q12', interno: true },
+    { texto: 'Os testes que falharam já falham na main; segui.', em: 'q11', interno: true },
+    { texto: 'Falta a skill x na VPS; a etapa dev roda sem ela.', em: 'q10', interno: false },
+    ...['a9', 'a8', 'a7', 'a6', 'a5', 'a4', 'a2'].map((t) => ({ texto: t, em: `q${t.slice(1)}`, interno: false })),
+  ]);
   assert.equal(r.perguntaAberta, null);
   assert.equal(r.podeMandarNaMain, true);
   const est = Object.fromEntries(r.etapas.map((e) => [e.etapa, e.estado]));
@@ -458,7 +465,7 @@ test('card: o texto dos avisos passa pela máscara de segredos', async (t) => {
 test('card: andamento traz as últimas 60 linhas com o link, e a fase viva do servidor', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', projeto: null, conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', volta: 1, conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
-  const eventosDoCard = Array.from({ length: 62 }, (_, i) => ({ id: i + 1, card: 7, quando: `q${i + 1}`, tipo: 'andamento', dados: { chave: 'x', texto: `l${i + 1}`, ...(i === 61 && { link: 'https://github.com/a/b/pull/1' }) } }));
+  const eventosDoCard = Array.from({ length: 62 }, (_, i) => ({ id: i + 1, card: 7, quando: `q${i + 1}`, tipo: 'andamento', dados: { chave: i === 60 ? 'qa-devolveu' : i === 59 ? 'testes' : 'x', texto: `l${i + 1}`, ...(i === 61 && { link: 'https://github.com/a/b/pull/1' }) } }));
   const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoCard : [linha] }) };
   let fase = { nome: 'testes', texto: 'Rodando os testes', desde: 5 };
   const { url, entrar } = await subir(t, { raiz, banco, esteira: { fase: () => fase, comentariosPendentes: async () => [] } });
@@ -468,6 +475,8 @@ test('card: andamento traz as últimas 60 linhas com o link, e a fase viva do se
   assert.equal(r.andamento.length, 60);
   assert.deepEqual(r.andamento[0], { id: 3, texto: 'l3', quando: 'q3' });
   assert.deepEqual(r.andamento.at(-1), { id: 62, texto: 'l62', quando: 'q62', link: 'https://github.com/a/b/pull/1' });
+  // As linhas de etapa (testes, QA devolveu) vão marcadas: a conversa as põe dentro do bloco de trabalho.
+  assert.deepEqual(r.andamento.slice(-3).map((l) => l.etapa ?? false), [true, true, false]);
   assert.deepEqual(r.fase, fase);
   fase = null;
   assert.equal((await ler()).fase, null);

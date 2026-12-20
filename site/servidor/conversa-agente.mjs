@@ -15,3 +15,12 @@ export function motorDoAgente(raiz, dono, agenteId) {
 
 // A Revy é o agente nulo no banco: 'revy' e null são o mesmo.
 export const mesmoAgente = (gravado, pedido) => (gravado ?? REVY) === (pedido ?? REVY);
+
+// Push de resposta pronta, igual para todo agente e para os dois motores: o nome do agente da conversa ("Revy respondeu").
+// Sem agente é a Revy, com o nome do registro. Agente que sumiu ou registro ilegível: "O agente". O texto da resposta nunca vai
+// na notificação (tela bloqueada).
+export function avisoDeResposta(raiz, agenteId, conversa) {
+  let nome = null;
+  try { const a = lerAgentes(raiz)[agenteId ?? REVY]; nome = typeof a?.nome === 'string' && a.nome.trim() ? a.nome.trim() : null; } catch { /* registro ilegível */ }
+  return { titulo: 'Resposta pronta', corpo: `${nome ?? 'O agente'} respondeu. Toque para ler.`, url: `/conversa?abrir=${encodeURIComponent(conversa)}`, tag: `resposta-${conversa}` };
+}

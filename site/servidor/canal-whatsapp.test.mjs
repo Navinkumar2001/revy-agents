@@ -309,12 +309,12 @@ test('desligado (módulo desligado, ou ligado sem número): o estado diz "deslig
   }
 });
 
-test('o item "WhatsApp da Revy" saiu do menu, com o canal ligado ou não; a prospecção continua; a página antiga redireciona o dono', async (t) => {
+test('os itens "WhatsApp da Revy" e Prospecção saíram do menu, com o canal ligado ou não; a página antiga redireciona o dono', async (t) => {
   for (const cfg of [{ modulos: { whatsapp: true }, numero: true }, { modulos: {}, numero: false }]) {
     const { g } = await subirPainel(t, cfg);
     const html = await (await g.get('/')).text();
     assert.ok(!itensDoTrilho(html).includes('canal-whatsapp')); assert.ok(!html.includes('data-canal-whatsapp'));
-    assert.equal(itemDoMenu(html, 'whatsapp').nome, 'Prospecção');
+    assert.equal(itemDoMenu(html, 'whatsapp'), null, 'o número da prospecção se liga no Configurar do agente');
     const antiga = await g.get('/canal-whatsapp', { redirect: 'manual' });
     assert.equal(antiga.status, 302); assert.equal(antiga.headers.get('location'), '/agente?id=revy#whatsapp');
   }

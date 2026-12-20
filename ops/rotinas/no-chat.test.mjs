@@ -8,7 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { criarConversas } from "../empresa/conversas.mjs";
 import { lerAvisos } from "../operacao/avisos.mjs";
-import { PREAMBULO } from "../aprovacao/crons.mjs";
+import { PREAMBULO, rodarDevidos } from "../aprovacao/crons.mjs";
+import { CLAUDE_CODE } from "../agente/modelo.mjs";
+import { motorDoAgente } from "../../site/servidor/conversa-agente.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { filaEmMemoria, filaNoBanco } from "./fila.mjs";
@@ -16,6 +18,7 @@ import { chatDasRotinas, criarRotinasNoChat, falaDaRotina, rodaNoPainel, tituloD
 
 const T = Date.parse("2026-12-17T12:00:30Z"); // quinta, 9h em SP
 const ID = "22222222-2222-4222-8222-222222222222";
+const DEV = "zq-programa-913";
 const CRON = { id: "mxq7y5dt-99206a", pessoa: "gustavo", nome: "Prospecção da manhã", agente: "prospeccao", horario: "0 9 * * 1-5", pedido: "Enfileirar as aberturas do dia", enviaPara: [], aprovadoEm: "2026-12-16T14:21:59.792Z" };
 
 function raiz(t, { modulo = true, crons = [CRON], bloco = { modelo: "claude-code-deepseek", esforco: "max" } } = {}) {
@@ -28,6 +31,8 @@ function raiz(t, { modulo = true, crons = [CRON], bloco = { modelo: "claude-code
   writeFileSync(join(r, "config", "agentes.json"), JSON.stringify({ agentes: {
     prospeccao: { nome: "Prospecção", personagem: "prospeccao", faz: "", instrucoes: "", contas: [], prospeccao: bloco },
     financas: { nome: "Finanças", personagem: "financas", faz: "", instrucoes: "", contas: [] },
+    // Agente de esteira com id inventado: a regra não pode depender do nome "desenvolvedor".
+    [DEV]: { nome: "Programa", personagem: "trabalho", faz: "", instrucoes: "", contas: [], esteira: {} },
   } }));
   writeFileSync(join(r, "config", "crons.json"), JSON.stringify(crons));
   return r;
@@ -59,6 +64,46 @@ test("rodaNoPainel: só agente de Prospecção com o módulo ligado", (t) => {
   assert.equal(rodaNoPainel(r, { ...CRON, agente: "financas" }), false);
   assert.equal(rodaNoPainel(r, { ...CRON, agente: undefined }), false);
   assert.equal(rodaNoPainel(raiz(t, { modulo: false }), CRON), false);
+});
+
+test("rodaNoPainel: todo agente cujo chat roda no Claude Code (esteira, prospecção ligada), a mesma regra do chat", (t) => {
+  for (const modulo of [true, false]) {
+    const r = raiz(t, { modulo });
+    for (const agente of ["prospeccao", "financas", DEV]) {
+      assert.equal(rodaNoPainel(r, { ...CRON, agente }), motorDoAgente(r, "gustavo", agente).soClaudeCode === true, `${agente} com o módulo ${modulo}`);
+    }
+    assert.equal(rodaNoPainel(r, { ...CRON, agente: DEV }), true, "o agente de esteira sempre roda no Claude Code");
+    assert.equal(rodaNoPainel(r, { ...CRON, agente: "zq-sumiu-404" }), false, "agente que não existe não vai ao painel");
+    assert.equal(rodaNoPainel(r, { ...CRON, agente: "revy" }), false, "a Revy segue no gateway");
+  }
+});
+
+// O bug da rotina do Desenvolvedor (19 dez 2026): a rotina rodava no gateway e a continuação no painel ia ao Claude Code,
+// que abria outra sessão sem o histórico. A rotina tem de rodar no mesmo motor do chat do agente, na mesma conversa.
+test("rotina de agente de esteira: não passa pelo gateway; roda no Claude Code na conversa que o chat continua", async (t) => {
+  const crons = [{ ...CRON, id: "zq-rotina-1", nome: "Revisar PRs", agente: DEV, pedido: "Revise as PRs abertas" }];
+  const p = painel(t, { crons });
+  const perguntas = [];
+  await rodarDevidos({ raiz: p.r, cadastrada: () => true, agora: T - 60_000, perguntar: async () => "" });
+  const res = await rodarDevidos({ raiz: p.r, cadastrada: () => true, agora: T, chat: p.chat, enviar: async () => {}, perguntar: async (...a) => { perguntas.push(a); return "feito no gateway"; } });
+  assert.deepEqual(perguntas, [], "o gateway não roda a rotina de um agente que conversa no Claude Code");
+  assert.equal(res.rodados[0].conversa, ID);
+  const c = p.conversas.todas.get(ID);
+  assert.deepEqual([c.agente, c.modelo, c.esforco, c.contaClaude], [DEV, CLAUDE_CODE.ref, "high", "pessoal"], "a conversa abre no Claude Code, como o chat do agente");
+  assert.equal(await p.executor.tique(), "feito");
+  assert.deepEqual(p.pedidos, [{ texto: PREAMBULO + "Revise as PRs abertas", conversa: ID, esforco: "high", pessoa: "gustavo", conta: "pessoal", modelo: CLAUDE_CODE.ref, agente: DEV }],
+    "a sessão do Claude Code é a da conversa: a mensagem seguinte do dono (mesmo id) continua dela");
+  assert.deepEqual(c.mensagens.map((m) => m.role), ["user", "assistant"]);
+});
+
+test("painel: rotina de projeto leva a nota do projeto, como no gateway; projeto que sumiu roda sem ela", async (t) => {
+  const p = painel(t, { crons: [{ ...CRON, agente: DEV, projeto: "obra" }] });
+  mkdirSync(join(p.r, "Projects", "obra"), { recursive: true });
+  writeFileSync(join(p.r, "Projects", "obra", "projeto.json"), JSON.stringify({ nome: "Obra" }));
+  await p.chat.enfileirar({ ...CRON, agente: DEV, projeto: "obra" }, { agora: T });
+  assert.equal(await p.executor.tique(), "feito");
+  assert.match(p.pedidos[0].texto, /\[Rotina do projeto "Obra" \(Projects\/obra\/\)/);
+  assert.ok(p.pedidos[0].texto.startsWith(PREAMBULO) && p.pedidos[0].texto.endsWith(CRON.pedido));
 });
 
 test("timer: abre a conversa com o pedido, o modelo do bloco e o título, e põe o item na fila", async (t) => {

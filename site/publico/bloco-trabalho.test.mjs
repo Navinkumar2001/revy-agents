@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contaDoGrupo, ehFala, fraseViva, iconeDoPasso, linhaDeResultado, montarBloco, resultadoBom, textoDasFalhas } from './bloco-trabalho.mjs';
+import { contaDoGrupo, ehFala, fraseViva, iconeDoPasso, linhaDeResultado, montarBloco, passoDeGente, resultadoBom, textoDasFalhas } from './bloco-trabalho.mjs';
 
 const P = (rotulo, ok = true, extra = {}) => ({ rotulo, ok, ms: 1200, ...extra });
 const F = (texto) => ({ texto, ok: true });
@@ -60,8 +60,11 @@ test('a resposta gravada não se repete no fim dos passos', () => {
 });
 
 test('frase viva: passo rodando com o detalhe, escrevendo, fala atual, passo que falhou, pensando', () => {
-  assert.deepEqual(fraseViva([P('Lendo arquivos'), { rotulo: 'Rodando um comando', detalhe: 'npm test' }]), { frase: 'Rodando um comando…', detalhe: 'npm test' });
-  assert.deepEqual(fraseViva([{ rotulo: 'Rodando: git status' }]), { frase: 'Rodando um comando…', detalhe: 'git status' });
+  // O comando vira frase de gente; o cru fica para o Trace e o "ver comando".
+  assert.deepEqual(fraseViva([P('Lendo arquivos'), { rotulo: 'Rodando um comando', detalhe: 'npm test' }]), { frase: 'Rodando testes…', detalhe: '', gente: true });
+  assert.deepEqual(fraseViva([{ rotulo: 'Rodando um comando', detalhe: 'for f in a.test.mjs b.test.mjs; do node --test $f 2>&1 | tail -3; done' }]), { frase: 'Rodando testes…', detalhe: '2 arquivos', gente: true });
+  assert.deepEqual(fraseViva([{ rotulo: 'Rodando: git status' }]), { frase: 'Conferindo o que mudou…', detalhe: '', gente: true });
+  assert.deepEqual(fraseViva([{ rotulo: 'Rodando um comando', detalhe: 'openclaw status 2>&1 | head -60' }]), { frase: 'Rodando um comando…', detalhe: 'openclaw status' });
   assert.equal(fraseViva([P('Lendo arquivos')], { parcial: 'Pronto' }).frase, 'Escrevendo a resposta…');
   assert.equal(fraseViva([P('Lendo arquivos'), F('Revisando o código.')]).frase, 'Revisando o código…');
   assert.equal(fraseViva([P('Rodando um comando', false)]).frase, 'Um passo falhou; vendo o que fazer…');
@@ -84,4 +87,16 @@ test('fala, resultado bom e linha de resultado do servidor', () => {
   assert.equal(resultadoBom('A revisão achou 2 problemas.'), false);
   assert.equal(linhaDeResultado('Testes passaram.'), true);
   assert.equal(linhaDeResultado('Rodando os testes do que mudou.'), false);
+});
+
+test('passo de gente: o comando vira frase e o cru fica em `comando`; os outros passos não mudam', () => {
+  const p = passoDeGente({ id: 1, rotulo: 'Rodando um comando', detalhe: 'ls node_modules >/dev/null 2>&1 && echo has-nm || echo no-nm', ok: true, ms: 40 });
+  assert.deepEqual([p.rotulo, p.detalhe, p.comando, p.ms], ['Conferindo as dependências', '', 'ls node_modules >/dev/null 2>&1 && echo has-nm || echo no-nm', 40]);
+  assert.equal(iconeDoPasso(p), 'term');
+  const l = { id: 2, rotulo: 'Lendo arquivos', detalhe: 'a.mjs', ok: true };
+  assert.deepEqual(passoDeGente(l), l);
+  assert.equal(passoDeGente({ rotulo: 'Rodando um comando' }).comando, undefined); // sem o comando, nada a resumir
+  assert.equal(p.gente, true);
+  assert.equal(passoDeGente({ rotulo: 'Rodando um comando', detalhe: 'openclaw status 2>&1 | head -60' }).gente, undefined, 'o comando que não reconheço fica em mono');
+  assert.equal(passoDeGente({ texto: 'oi' }).texto, 'oi');
 });

@@ -252,7 +252,10 @@ test("papel, grupo e aprende: opcionais, com limite, uma linha só; vazio e fals
   const vazio = validarAgente({ ...ok, papel: " ", grupo: "", aprende: false });
   for (const campo of ["papel", "grupo", "aprende"]) assert.equal(campo in vazio, false);
   for (const ruim of [{ papel: "x".repeat(21) }, { papel: 3 }, { grupo: "x".repeat(31) }, { aprende: "sim" }]) assert.throws(() => validarAgente({ ...ok, ...ruim }), (e) => e.status === 400);
-  assert.equal("aprende" in validarAgente({ ...ok, aprende: true, esteira: {} }), false);
+  // Todo tipo leva a chave (decisão de 19 dez 2026); sem ela no pedido, fica de fora (desligado).
+  assert.equal(validarAgente({ ...ok, aprende: true, esteira: {} }).aprende, true);
+  assert.equal(validarAgente({ ...ok, aprende: true, prospeccao: {} }).aprende, true);
+  assert.equal("aprende" in validarAgente({ ...ok, esteira: {} }), false);
 });
 test("definirAprende mexe só na chave: o resto da ficha fica; esteira, id errado e valor errado são recusados", () => {
   const r = tmp(); const { id, agente: antes } = criarAgente(r, { ...ok, papel: "Coach", instrucoes: "Seja breve." });
@@ -262,6 +265,21 @@ test("definirAprende mexe só na chave: o resto da ficha fica; esteira, id errad
   assert.throws(() => definirAprende(r, id, "sim"), (e) => e.status === 400);
   assert.throws(() => definirAprende(r, "fantasma", true), (e) => e.status === 404);
   assert.throws(() => definirAprende(r, "../x", true), (e) => e.status === 404);
+});
+test("Aprende no Desenvolvedor e na Prospecção (id inventado): quem já existe fica desligado; a chave liga, salva e desliga", () => {
+  const r = tmp();
+  const { id: dev } = criarAgente(r, { ...ok, nome: "Zq Programa 913", esteira: {} });
+  const { id: leads } = criarAgente(r, { ...ok, nome: "Zq Leads 77", prospeccao: {} });
+  for (const id of [dev, leads]) {
+    assert.equal(lerAgentes(r)[id].aprende, undefined, "sem a chave no registro: desligado");
+    assert.equal(definirAprende(r, id, true).agente.aprende, true);
+    // Salvar a ficha sem `aprende` (tela antiga) não apaga; com false, desliga.
+    assert.equal(salvarAgente(r, id, { ...ok, faz: "outra coisa" }).agente.aprende, true);
+    assert.equal("aprende" in salvarAgente(r, id, { ...ok, aprende: false }).agente, false);
+    assert.equal(salvarAgente(r, id, { ...ok, aprende: true }).agente.aprende, true);
+  }
+  assert.ok(lerAgentes(r)[dev].esteira, "a esteira segue no registro");
+  assert.ok(lerAgentes(r)[leads].prospeccao, "a prospecção segue no registro");
 });
 test("definirCor grava a cor da conversa (#rrggbb, minúscula); null tira; vale para a Revy; salvar pela ficha não apaga", () => {
   const r = tmp(); const { id, agente: antes } = criarAgente(r, ok);

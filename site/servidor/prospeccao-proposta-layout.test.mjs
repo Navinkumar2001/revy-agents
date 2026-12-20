@@ -19,6 +19,8 @@ import { bancoDeTeste, semBanco } from "../../ops/testes/banco-teste.mjs";
 import { criarServidor } from "./server.mjs";
 
 const CHROME = encontrarChrome();
+// O chat é medido no tamanho do texto (padrão 17px, desenhado para 15px, desde 7afd0ba): as medidas de antes vezes U.
+const U = 17 / 15;
 const sem = { skip: semBanco || (!CHROME && "sem Chrome"), timeout: 60_000 };
 const PRINTS = process.env.PRINT_PROPOSTA;
 const CONVERSA = "5d0e8a3c-2b1f-4c6d-9e7a-0f1b2c3d4e5f";
@@ -189,7 +191,7 @@ test("texto hostil e longo: <b> fica como texto e o roteiro de 10 mil caracteres
   assert.equal(await card.locator("b, img").count(), 0);
   assert.equal(await card.locator(".cv-prop-nova").textContent(), longo);
   const altura = (await card.boundingBox()).height;
-  assert.ok(altura < 560, `cartão com ${altura}px`);
+  assert.ok(altura < 560 * U, `cartão com ${altura}px`);
   assert.equal(await p.evaluate(() => { const n = document.querySelector(".cv-prop-nova"); return n.scrollHeight > n.clientHeight; }), true);
 });
 
@@ -230,7 +232,7 @@ test("nicho com molde: 'Ver a prévia' mostra 'gerando' e depois o print de amos
   assert.ok(await foto.evaluate((i) => i.complete && i.naturalWidth > 0), "a imagem carregou");
   assert.equal(await estado.isVisible(), false);
   const caixa = await foto.boundingBox();
-  assert.ok(caixa.width <= 320 && caixa.height <= 420, `prévia com ${caixa.width}x${caixa.height}`);
+  assert.ok(caixa.width <= 320 * U && caixa.height <= 420 * U + 0.5, `prévia com ${caixa.width}x${caixa.height}`);
   const link = card.locator(".cv-prop-previa-link");
   assert.match(await link.getAttribute("href"), /^\/api\/prospeccao\/vendas\/previa\/amostra\?nicho=estetica&t=\d+$/);
   assert.equal(await link.getAttribute("target"), "_blank");

@@ -46,7 +46,7 @@ async function subir(t, { modulos }) {
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => [], falhas: () => [], cancelar: () => true };
   const conversas = { donaDe: async () => 'ana', registrar: async () => ({}), listar: async () => [], salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }) };
   const s = criarServidor({ raiz, senha: 'x', agora: () => T, env: {}, agente, claudeCode, conversas, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
-  await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise((ok) => s.close(ok)));
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => { s.closeAllConnections(); return new Promise((ok) => s.close(ok)); });
   return { url: `http://127.0.0.1:${s.address().port}`, envios };
 }
 let navegador;
