@@ -17,6 +17,7 @@ export function versaoDe(m) {
     : m.aviso ? (m.aviso.atualizado ?? m.aviso.criado)
     : m.mensagens ? `m${m.mensagens.length}-${resumoCurto(m.mensagens.map((x) => x.id).sort().join(','))}`
     : m.pendencia ? m.pendencia.criada
+    : m.card ? `${m.card.numero}-${m.card.atualizado ?? ''}` // card que espera o dono: volta quando o card muda
     : m.tipo === 'fila' ? m.criado
     : m.tipo === 'aviso' ? '1'
     : resumoCurto(JSON.stringify([m.titulo, m.fazer]));

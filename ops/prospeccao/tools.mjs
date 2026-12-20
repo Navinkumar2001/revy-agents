@@ -354,6 +354,8 @@ export function criarTools({
       await mudarLead(banco, id, (l) => { doAgente(l, contexto.agente); esperarDono(l, "interesse", agora(), motivo); });
       await marcarFez(contexto);
       // O aviso é cortesia: o lead já está marcado, então uma falha do sino ou do push não desfaz a passagem.
+      // O sino: o aviso `esperando` do lead, em "Precisa de você"; ele sai sozinho quando o dono atende o lead.
+      try { await avisarDoLead(banco, { agente: contexto.agente, lead: id, tipo: "esperando", agora: new Date(agora()) }); } catch { /* sem sino */ }
       let avisado = false;
       try { await avisar?.({ agente: contexto.agente, dono: contexto.dono ?? null, titulo: `Lead ${id} quer fechar`, texto: motivo.slice(0, 300) }); avisado = Boolean(avisar); } catch { /* sem aviso */ }
       return { ok: true, lead: id, coluna: "esperando-voce", avisado };

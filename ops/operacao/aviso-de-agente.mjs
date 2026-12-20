@@ -3,9 +3,12 @@
 // agente, inclusive os criados depois: nada aqui olha nome nem tipo.
 //
 // - Push: o nome e o rosto do agente, um título curto e o link para a conversa (ou para o card, que é uma conversa). Passa pelo
-//   "Me avisar" da pessoa para aquele agente (`tudo`, `precisa`, `nada`). Com a conversa aberta e visível em algum aparelho, não
-//   sai push: ela já está vendo. Fora isso sai em todos os aparelhos, também no que tem o painel aberto em outra tela.
-// - Sino: os eventos de estado (`noSino`), com o rosto do agente; vários da mesma conversa ainda não lidos viram um item só.
+//   "Me avisar" da pessoa para aquele agente (`tudo`, `precisa`, `nada`; sem escolha gravada, `precisa`). O aparelho que está
+//   com a conversa aberta e visível não recebe: ele já está vendo. Os outros aparelhos recebem, também o que tem o painel
+//   aberto em outra tela.
+// - Sino: os eventos de estado (`noSino`), com o rosto do agente, em "Para saber"; vários da mesma conversa ainda não lidos
+//   viram um item só. O que espera uma ação do dono (pergunta do card, plano, PR pronta, lead) nunca entra por aqui: o sino o
+//   lê do estado (cards esperando, avisos da Prospecção), em "Precisa de você", e o item sai sozinho quando a ação é feita.
 // - Telegram: quem chama passa o envio de sempre (`telegram`), que roda primeiro e do mesmo jeito; o resto nunca o segura.
 //
 // Sem barulho: vários avisos da mesma conversa em menos de `janelaMs` viram um push só, que sai no fim da janela com o último
@@ -16,9 +19,13 @@ import { registrarAviso } from "./avisos.mjs";
 import { criarPush } from "./push.mjs";
 
 export const NIVEIS = Object.freeze(["tudo", "precisa", "nada"]);
-export const NIVEL_PADRAO = "tudo";
+export const NIVEL_PADRAO = "precisa";
 // Os eventos que pedem o dono: saem no "Quando precisar de você". Os outros (resposta pronta, no ar, rotina que terminou) só no "Tudo".
 export const PEDEM_O_DONO = Object.freeze(["pergunta", "plano", "travou", "pr-pronta", "conferir", "deploy-falhou", "lead", "rotina-falhou"]);
+// O que o sino lê do estado (site/publico/notificacoes.js): não entra no estado/avisos.json, senão aparece duas vezes.
+export const SINO_PELO_ESTADO = Object.freeze(["pergunta", "plano", "pr-pronta", "lead"]);
+// O nome curto do evento: é o que fica no "Antes:" do sino quando vários avisos da mesma conversa viram um item.
+export const ROTULO_DO_EVENTO = Object.freeze({ pergunta: "Pergunta", plano: "Plano para aprovar", "pr-pronta": "PR pronta", travou: "Travou", conferir: "Conferir no ar", "no-ar": "No ar", "deploy-falhou": "Deploy falhou", resposta: "Respondeu", rotina: "Rotina", "rotina-falhou": "Rotina falhou", lead: "Lead" });
 export const JANELA_MS = 60_000;
 // A resposta pronta do chat: o push diz o agente no título e isto no corpo. O texto da resposta nunca vai (tela bloqueada).
 export const RESPONDEU = "Respondeu. Toque para ler.";
@@ -70,13 +77,15 @@ export const passaNoNivel = (nivel, evento) => nivel === "tudo" || (nivel === "p
  * `push`: o de ops/operacao/push.mjs (avisar, vendo). `preferencias`: { ler(pessoa, agente) }. `sino(dados)`: registrarAviso.
  * No `avisar`: `titulo` é a linha curta do push e do sino; `texto` (opcional) só no sino, recolhido; `link` (caminho do painel)
  * vale no lugar da conversa; `telegram()` é o envio de sempre de quem chama.
- * `avisar` nunca lança e devolve o que saiu: { telegram, sino, push } (push: 'saiu', 'junto', 'vendo', 'nivel', 'sem-pessoa').
+ * `avisar` nunca lança e devolve o que saiu: { telegram, sino, push } (push: 'saiu'; 'outros', quando um aparelho via a conversa
+ * e só os outros receberam; 'junto'; 'nivel'; 'sem-pessoa').
  */
 export function criarAvisoDeAgente({ raiz, push, preferencias, agora = () => Date.now(), janelaMs = JANELA_MS, relogio = { esperar: (fn, ms) => setTimeout(fn, ms), parar: (t) => clearTimeout(t) }, sino = (dados) => registrarAviso(raiz, dados), erro = (m) => console.error(m) }) {
   // `${pessoa}|${chave}` -> { ultimo, juntos: [aviso], timer }
   const janelas = new Map();
-  const mandar = async (pessoa, aviso) => {
-    try { await push.avisar(pessoa, aviso, { agora: agora(), presenca: false }); } catch (e) { erro(`aviso de agente: o push falhou: ${e?.message ?? e}`); }
+  // `conversa`: o aparelho que está com ela na tela fica de fora na hora do envio (também no resumo do fim da janela).
+  const mandar = async (pessoa, aviso, conversa) => {
+    try { await push.avisar(pessoa, aviso, { agora: agora(), presenca: false, excetoVendo: conversa }); } catch (e) { erro(`aviso de agente: o push falhou: ${e?.message ?? e}`); }
   };
   const fechar = (chave) => {
     const j = janelas.get(chave);
@@ -87,7 +96,7 @@ export function criarAvisoDeAgente({ raiz, push, preferencias, agora = () => Dat
     const aviso = mais ? { ...ultimo.aviso, corpo: curto(`${ultimo.aviso.corpo} E mais ${mais} ${mais === 1 ? "aviso" : "avisos"}.`, 180) } : ultimo.aviso;
     j.ultimo = agora();
     j.timer = relogio.esperar(() => fechar(chave), janelaMs); j.timer?.unref?.();
-    return mandar(ultimo.pessoa, aviso);
+    return mandar(ultimo.pessoa, aviso, ultimo.conversa);
   };
 
   async function avisar({ pessoa, agente = null, evento, titulo, texto = "", conversa = null, link = null, noSino = false, telegram = null }) {
@@ -102,19 +111,18 @@ export function criarAvisoDeAgente({ raiz, push, preferencias, agora = () => Dat
       const chave = conversa ?? `${quem.id}-${evento}`;
       let vendo = false;
       if (pessoa && conversa && typeof push.vendo === "function") { try { vendo = await push.vendo(pessoa, conversa, { agora: agora() }); } catch { vendo = false; } }
-      // 2. O sino: só os eventos de estado; a pergunta ou a resposta que a pessoa já está vendo não ficam lá.
-      if (noSino && !(vendo && (evento === "pergunta" || evento === "resposta"))) {
-        saida.sino = Boolean(sino({ tipo: "agente", agente: quem.id, titulo: curto(titulo, 120), texto, agora: agora(), link: url, chave: `agente-${chave}` }));
+      // 2. O sino: só os eventos de estado que o sino não lê de outro lugar; a resposta que a pessoa já está vendo não fica lá.
+      if (noSino && !SINO_PELO_ESTADO.includes(evento) && !(vendo && evento === "resposta")) {
+        saida.sino = Boolean(sino({ tipo: "agente", agente: quem.id, titulo: curto(titulo, 120), rotulo: ROTULO_DO_EVENTO[evento] ?? null, texto, agora: agora(), link: url, chave: `agente-${chave}` }));
       }
       // 3. O push.
       if (!pessoa) { saida.push = "sem-pessoa"; return saida; }
-      if (vendo) { saida.push = "vendo"; return saida; }
       const nivel = await preferencias.ler(pessoa, quem.id);
       if (!passaNoNivel(nivel, evento)) { saida.push = "nivel"; return saida; }
       const aviso = formatoDoAviso(quem, { titulo, url, chave });
       const id = `${pessoa}|${chave}`, j = janelas.get(id);
       if (j && agora() - j.ultimo < janelaMs) {
-        j.juntos.push({ pessoa, aviso });
+        j.juntos.push({ pessoa, aviso, conversa });
         if (!j.timer) { j.timer = relogio.esperar(() => fechar(id), Math.max(0, j.ultimo + janelaMs - agora())); j.timer?.unref?.(); }
         saida.push = "junto";
         return saida;
@@ -124,8 +132,8 @@ export function criarAvisoDeAgente({ raiz, push, preferencias, agora = () => Dat
       janelas.set(id, nova);
       // A janela fecha sozinha: sem nada junto, ela some; com algo, o resumo sai.
       nova.timer = relogio.esperar(() => fechar(id), janelaMs); nova.timer?.unref?.();
-      await mandar(pessoa, aviso);
-      saida.push = "saiu";
+      await mandar(pessoa, aviso, conversa);
+      saida.push = vendo ? "outros" : "saiu";
     } catch (e) {
       erro(`aviso de agente: ${e?.message ?? e}`);
     }

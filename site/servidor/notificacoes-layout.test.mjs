@@ -30,7 +30,7 @@ const TIPOS = { '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/java
 
 // `multipessoa` é um booleano ou uma função lida a cada pedido (o servidor real lê o predicado a cada pedido).
 // `sino`: Map chave -> versão (o registro do servidor); sem ele, /api/sino/* é 404 como servidor sem a rota.
-async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = false, aprovacoes = [], decididos = [], prospeccao = null, sino = null, postsDoSino = [], configuracoes = null, avisos = null, agentes = null } = {}) {
+async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = false, aprovacoes = [], decididos = [], prospeccao = null, sino = null, postsDoSino = [], configuracoes = null, avisos = null, agentes = null, cards = null } = {}) {
   const multi = () => typeof multipessoa === 'function' ? multipessoa() : multipessoa;
   const servidor = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://local'), caminho = url.pathname;
@@ -50,6 +50,8 @@ async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = fa
     if (caminho === '/api/fila') return json(res, { pendentes, ...(multi() ? { multipessoa: true } : {}) });
     if (caminho === '/api/avisos') return json(res, avisos ?? { avisos: [{ id: 'a1', tipo: 'rotina', titulo: 'Resumo das horas', texto: '42 horas', quando: Date.now() }], novos: 1 });
     if (agentes && caminho === '/api/agentes') return json(res, { agentes });
+    // Cards esperando o dono (GET /api/esteira/esperando): só quando o teste os passa; sem eles, 404 como sem esteira.
+    if (cards && caminho === '/api/esteira/esperando') return json(res, { itens: typeof cards === 'function' ? cards() : cards });
     if (caminho === '/api/aprovacoes/decidir') {
       let dados = ''; for await (const pedaco of req) dados += pedaco;
       const corpo = JSON.parse(dados); decididos.push(corpo); const i = aprovacoes.findIndex(x => x.id === corpo.id); if (i >= 0) aprovacoes.splice(i, 1);
@@ -185,25 +187,34 @@ test('aviso de rotina acende só o ponto, sem número; fica em Para saber; abrir
 
 // Aviso de agente (ops/operacao/aviso-de-agente.mjs): o rosto do personagem, o nome do agente, os avisos de antes da mesma conversa
 // numa linha e o botão para a conversa. Agente de id inventado. Prints: PRINTS_AVISOS=<pasta>.
-test('aviso de agente no sino: rosto e nome do agente, os de antes juntos e Abrir conversa', { skip: !CHROME, timeout: 60000 }, async t => {
-  const conversa = '00000000-0000-4000-8000-000000000042';
-  const p = await pagina(t, { agentes: [{ id: 'zq-inventado-77', nome: 'Faísca', personagem: 'ideias' }], avisos: { novos: 2, avisos: [
-    { id: 'b2', tipo: 'agente', agente: 'zq-inventado-77', titulo: 'PR pronta: Botão de exportar', texto: '', quando: Date.now(), link: `/conversa?abrir=${conversa}`, chave: `agente-${conversa}`, antes: ['Plano pronto para aprovar: Botão de exportar', 'Tem uma pergunta: Botão de exportar'] },
-    { id: 'b1', tipo: 'agente', agente: 'zq-prosp-5', titulo: 'Lead 12 quer fechar', texto: 'Pediu o PIX para fechar hoje.', quando: Date.now() - 60_000, link: '/prospeccao?agente=zq-prosp-5' },
+test('aviso de agente no sino: o que espera ação em Precisa de você (conta no número e sai quando o card anda), o resto em Para saber', { skip: !CHROME, timeout: 60000 }, async t => {
+  const conversa = '00000000-0000-4000-8000-000000000042', outra = '00000000-0000-4000-8000-000000000043';
+  const agentes = [{ id: 'zq-inventado-77', nome: 'Faísca', personagem: 'ideias', esteira: {} }];
+  const quando = new Date(Date.now() - 4 * 60_000).toISOString();
+  let cards = [
+    { numero: 42, titulo: 'Botão de exportar', tipo: 'pr-pronta', conversa, agente: 'zq-inventado-77', atualizado: quando },
+    { numero: 43, titulo: 'Filtro por data', tipo: 'pergunta', conversa: outra, agente: 'zq-inventado-77', atualizado: quando },
+    { numero: 44, titulo: 'Tela de login', tipo: 'travou', conversa: outra, agente: 'zq-inventado-77', atualizado: quando },
+  ];
+  const p = await pagina(t, { agentes, cards: () => cards, avisos: { novos: 1, avisos: [
+    { id: 'b2', tipo: 'agente', agente: 'zq-inventado-77', titulo: 'Está no ar: Relatório mensal', rotulo: 'No ar', texto: '', quando: Date.now(), link: `/conversa?abrir=${conversa}`, chave: `agente-${conversa}`, antes: ['Conferir no ar', 'Travou'] },
   ] } });
+  // O número do sino conta os dois cards que esperam ação; travou não conta (fica no Para saber, pelo aviso).
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '2');
   await p.click('#notif-botao');
+  const voce = p.locator('.voce .notif-item');
+  await voce.first().waitFor();
+  await p.waitForFunction(() => [...document.querySelectorAll('.notif-item .notif-rosto img')].every(i => i.complete));
+  assert.deepEqual(await voce.locator('.notif-titulo').allInnerTexts(), ['PR pronta: Botão de exportar.', 'Tem uma pergunta: Filtro por data.']);
+  assert.equal(await voce.first().locator('.notif-rosto img').getAttribute('src'), '/personagens/ideias-rosto.png');
+  assert.equal(await voce.first().locator('a.notif-pri').getAttribute('href'), `/conversa?abrir=${conversa}`);
+  assert.match(await voce.first().locator('.notif-meta').innerText(), /^Faísca · há \d+ min$/);
   const item = p.locator('.saber .notif-item').first();
-  await item.waitFor();
-  await p.waitForFunction(() => document.querySelector('.saber .notif-item .notif-rosto img')?.complete);
-  assert.equal(await item.locator('.notif-titulo').innerText(), 'PR pronta: Botão de exportar.');
-  assert.equal(await item.locator('.notif-fazer').innerText(), 'Antes: Plano pronto para aprovar: Botão de exportar. Tem uma pergunta: Botão de exportar.');
+  assert.equal(await item.locator('.notif-titulo').innerText(), 'Está no ar: Relatório mensal.');
+  assert.equal(await item.locator('.notif-fazer').innerText(), 'Antes: Travou · Conferir no ar.', 'o título do card uma vez só');
   assert.match(await item.locator('.notif-meta').innerText(), /^Faísca · \d\d:\d\d$/);
-  assert.equal(await item.locator('.notif-rosto img').getAttribute('src'), '/personagens/ideias-rosto.png');
-  assert.equal(await item.locator('a.notif-pri').getAttribute('href'), `/conversa?abrir=${conversa}`);
   assert.equal(await item.locator('a.notif-pri').innerText(), 'Abrir conversa');
-  const outro = p.locator('.saber .notif-item').nth(1);
-  assert.equal(await outro.locator('a.notif-pri').innerText(), 'Ver no Quadro');
-  assert.equal(await outro.evaluate(n => n.classList.contains('falhou')), false, 'aviso de agente não é alerta vermelho');
+  assert.equal(await item.evaluate(n => n.classList.contains('falhou')), false, 'aviso de agente não é alerta vermelho');
   if (process.env.PRINTS_AVISOS) {
     const { mkdirSync } = await import('node:fs'); mkdirSync(process.env.PRINTS_AVISOS, { recursive: true });
     for (const tema of ['light', 'dark']) for (const largura of [1440, 390]) {
@@ -214,6 +225,11 @@ test('aviso de agente no sino: rosto e nome do agente, os de antes juntos e Abri
       await p.screenshot({ path: join(process.env.PRINTS_AVISOS, `sino-${largura}-${tema === 'light' ? 'claro' : 'escuro'}.png`) });
     }
   }
+  // A pergunta foi respondida e a PR foi para a main: na próxima leitura os dois saem e o número some.
+  cards = cards.filter(c => c.tipo === 'travou');
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await p.waitForFunction(() => document.querySelectorAll('.voce .notif-item').length === 0, null, { timeout: 15000 });
+  assert.equal(await p.locator('#notif-n').innerText(), '');
 });
 
 const FOTOS = process.env.FOTOS_NOTIF;

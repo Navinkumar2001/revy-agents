@@ -3,7 +3,7 @@
 // mexe no outro), as instruções e a memória (subtelas), um resumo do resto do Configurar, o "Me avisar" (o push deste agente
 // para a pessoa, subtela) e o link para o Configurar. Repete parte do Configurar de propósito: é o atalho de dentro da conversa.
 import { pegar, enviar } from './agente-api.mjs';
-import { CORES, NIVEIS_DE_AVISO, cadernoDoAgente, corDoAgente, linhasDaGaveta, nomeDaCor, rotuloDoNivel, salvarInstrucoes } from './gaveta-dados.mjs';
+import { CORES, NIVEIS_DE_AVISO, NIVEL_PADRAO_DE_AVISO, cadernoDoAgente, corDoAgente, linhasDaGaveta, nomeDaCor, rotuloDoNivel, salvarInstrucoes } from './gaveta-dados.mjs';
 import { escapar } from './personagens.mjs';
 
 const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
@@ -166,9 +166,9 @@ export function ligarGaveta({ botao, raiz, seletor, agente, csrf, aoCor, rosto }
       if (i < 0) return;
       e.preventDefault(); const prox = itens[(i + passo + itens.length) % itens.length]; escolher(prox.dataset.nivel); prox.focus();
     });
-    marcar(aviso?.nivel ?? 'tudo');
+    marcar(aviso?.nivel ?? NIVEL_PADRAO_DE_AVISO);
     const aparelho = el('div', 'gv-aparelho');
-    const regras = el('p', 'gv-explica gv-regras', 'Com a conversa aberta na tela, o aviso dela não chega: você já está vendo. Vários avisos seguidos da mesma conversa viram um só.');
+    const regras = el('p', 'gv-explica gv-regras', 'O aparelho com a conversa aberta na tela não recebe o aviso dela: você já está vendo. Os outros recebem. Vários avisos seguidos da mesma conversa viram um só.');
     irPara('Me avisar', [titulo, grupo, msg, aparelho, regras]);
     pintarAparelho(aparelho);
   }

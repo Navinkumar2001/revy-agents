@@ -126,6 +126,24 @@ export function itemDoAvisoDeProspeccao(a, { agentes = {}, agora = Date.now() } 
     pri: linkSeguro(a.link) ? { rotulo, acao: 'link', href: linkSeguro(a.link) } : null, sec: null, dispensa: true,
     onde: ha(a.atualizado ?? a.criado, agora), vence: null, criado: Date.parse(a.criado ?? '') || 0 };
 }
+// Card que espera o dono (GET /api/esteira/esperando): pergunta aberta, plano para aprovar, PR pronta (com ou sem comentário).
+// Vem do estado do card, então sai sozinho quando a pergunta é respondida, o plano aprovado ou a PR vai para a main ou fecha.
+// Travou e conferir ficam em "Para saber", pelo aviso de agente. Vale para qualquer agente de esteira: o rosto vem do registro.
+const DO_CARD = {
+  pergunta: (c) => [`Tem uma pergunta: ${c.titulo}`, 'Responda na conversa do card.'],
+  aprovar: (c) => [`Plano pronto para aprovar: ${c.titulo}`, c.comTela === true ? 'Leia o plano, veja a tela e aprove na conversa.' : 'Leia o plano e aprove na conversa.'],
+  'pr-pronta': (c) => [`PR pronta: ${c.titulo}`, 'Revise e mande para a main na conversa do card.'],
+  comentario: (c) => [`Comentário na PR: ${c.titulo}`, 'Alguém comentou na PR. Veja na conversa do card.'],
+};
+export const CARD_NO_SINO = Object.freeze(Object.keys(DO_CARD));
+export function itemDoCardEsperando(c, { agentes = {}, agora = Date.now() } = {}) {
+  const rosto = agenteDe(c.agente, agentes), quem = { ...rosto, foto: `/personagens/${rosto.cor}-rosto.png` };
+  const [titulo, fazer] = DO_CARD[c.tipo](c), criado = Date.parse(c.atualizado ?? '') || 0, quando = ha(c.atualizado, agora);
+  const conversa = typeof c.conversa === 'string' && /^[0-9a-f-]{8,64}$/i.test(c.conversa) ? c.conversa : null;
+  return { chave: `card-${c.numero}-${c.tipo}`, tipo: 'card', quem, titulo: ponto(titulo), fazer, citacao: null, mais: null,
+    pri: { rotulo: 'Abrir conversa', acao: 'link', href: conversa ? `/conversa?abrir=${encodeURIComponent(conversa)}` : '/conversa' }, sec: null,
+    onde: quando ? `${quem.nome} · ${quando}` : quem.nome, vence: null, criado, card: { numero: c.numero, atualizado: c.atualizado ?? null } };
+}
 // Link do servidor: só caminho deste painel ("/prospeccao?…"), nunca outro site nem javascript:.
 export const linkSeguro = (l) => (typeof l === 'string' && /^\/(?!\/)/.test(l) && !/[\s\\]/.test(l) ? l : null);
 
@@ -191,7 +209,10 @@ export function itemDoAviso(a, { novo = false, agentes = {} } = {}) {
   if (a.tipo === 'agente') {
     const rosto = agenteDe(a.agente, agentes), quem = { ...rosto, foto: `/personagens/${rosto.cor}-rosto.png` }, antes = Array.isArray(a.antes) ? a.antes.filter((t) => typeof t === 'string' && t.trim()) : [];
     const texto = linhas.join('\n'), longo = texto.length > 180;
-    const fazer = [antes.length ? `Antes: ${antes.map((t) => ponto(t)).join(' ')}` : '', longo ? `${texto.slice(0, 160).trimEnd()}…` : texto].filter(Boolean).join('\n');
+    // O título do card já está no título do item: o "Antes:" diz só o tipo de cada evento, do mais velho ao mais novo.
+    // Aviso gravado antes do `rotulo` traz o título inteiro ("Travou: Botão"): fica a parte antes dos dois-pontos.
+    const tipos = antes.map((t) => t.split(': ')[0].trim()).reverse().filter((t, i, l) => t && t !== l[i - 1]);
+    const fazer = [tipos.length ? `Antes: ${tipos.join(' · ')}.` : '', longo ? `${texto.slice(0, 160).trimEnd()}…` : texto].filter(Boolean).join('\n');
     const link = linkSeguro(a.link);
     return { chave: `aviso-${a.id}`, tipo: 'aviso', quem, titulo: ponto(maiuscula(a.titulo)), fazer, citacao: null, mais: longo ? { rotulo: 'Ver tudo', texto } : null,
       pri: link ? { rotulo: /^\/prospeccao/.test(link) ? 'Ver no Quadro' : 'Abrir conversa', acao: 'link', href: link } : null, sec: null, onde: `${quem.nome} · ${hora}`, vence: null, novo, falhou: false };

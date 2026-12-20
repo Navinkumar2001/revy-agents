@@ -84,16 +84,21 @@ export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, co
       } catch { return false; }
     },
     // { titulo, corpo, url, tag, icone? }. Não manda para o aparelho com o painel visível (a página já avisa);
-    // os outros aparelhos da pessoa recebem. Devolve quantos saíram. `presenca: false` (aviso de agente, que já
-    // conferiu se a pessoa vê a conversa) manda também ao aparelho com o painel aberto em outra tela.
-    async avisar(pessoa, aviso, { agora = Date.now(), presenca = true } = {}) {
+    // os outros aparelhos da pessoa recebem. Devolve quantos saíram. `presenca: false` (aviso de agente) manda também ao
+    // aparelho com o painel aberto em outra tela; `excetoVendo` (id da conversa) deixa de fora só o aparelho que está com
+    // aquela conversa na tela agora.
+    async avisar(pessoa, aviso, { agora = Date.now(), presenca = true, excetoVendo = null } = {}) {
       // Guarda para o app de desktop, que busca em vez de receber push. Falha aqui não segura o push.
       try {
         await q("insert into push_avisos (pessoa, aviso, quando) values ($1, $2, $3)", [pessoa, JSON.stringify(aviso), agora]);
         await q("delete from push_avisos where pessoa = $1 and quando < $2", [pessoa, agora - GUARDA_AVISOS_MS]);
       } catch { /* banco sem a migração 036 */ }
-      const { rows: todas } = await q("select endpoint, chaves, visto from push_inscricoes where pessoa = $1", [pessoa]);
-      const rows = presenca ? todas.filter((r) => r.visto == null || agora - Number(r.visto) >= PRESENCA_MS) : todas;
+      let todas;
+      try { ({ rows: todas } = await q("select endpoint, chaves, visto, vendo from push_inscricoes where pessoa = $1", [pessoa])); }
+      catch { ({ rows: todas } = await q("select endpoint, chaves, visto from push_inscricoes where pessoa = $1", [pessoa])); } // sem a migração 038
+      const recente = (r) => r.visto != null && agora - Number(r.visto) < PRESENCA_MS;
+      const conversa = typeof excetoVendo === "string" && excetoVendo ? excetoVendo.toLowerCase() : null;
+      const rows = todas.filter((r) => !(presenca && recente(r)) && !(conversa && r.vendo === conversa && recente(r)));
       if (!rows.length) return 0;
       const { publicKey, privateKey } = vapid();
       let enviados = 0;

@@ -54,7 +54,7 @@ test('conversasPorDia: data ilegível vai para Antes sem hora; lista vazia não 
 test('esperandoPorAgente: pedidos vivos por agente (sem agente é a Revy) e os cards esperando contam no agente da esteira', () => {
   const agentes = [ag('revy', '', { revy: true }), ag('dev', '', { esteira: {} }), ag('zap')];
   const pendentes = [{ agente: 'zap', expira: 2000 }, { expira: 2000 }, { agente: 'zap', expira: 2000 }, { agente: 'zap', expira: 500 }];
-  const cards = [{ tipo: 'aprovar' }, { tipo: 'pergunta' }, { tipo: 'outra-coisa' }, null];
+  const cards = [{ tipo: 'aprovar' }, { tipo: 'pergunta' }, { tipo: 'outra-coisa' }, { tipo: 'pr-pronta' }, null]; // PR pronta sem comentário: só o sino mostra
   assert.deepEqual(esperandoPorAgente({ agentes, pendentes, cards, agora: 1000 }), { zap: 2, revy: 1, dev: 2 });
   assert.deepEqual(esperandoPorAgente({ agentes: [ag('revy')], pendentes: null, cards: [{ tipo: 'aprovar' }], agora: 1000 }), {});
 });

@@ -253,14 +253,16 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     };
   }
 
+  // A PR pronta sem comentário também vem (tipo `pr-pronta`): o sino a mostra até ela ir para a main ou fechar. A Equipe e a
+  // barra contam só os tipos que conhecem (barra-lista.mjs, equipe.js), então ela não muda a contagem delas.
   async function esperando() {
     const itens = [];
     for (const c of await listarCards(banco, { estados: ["grill", "fazendo", "spec-para-aprovar", "travou", "pr-pronta", "conferir"] })) {
       const tipo = c.estado === "spec-para-aprovar" ? "aprovar" : c.estado === "travou" ? "travou" : c.estado === "conferir" ? "conferir"
-        : c.estado === "pr-pronta" ? ((await pendentesDe(c.numero)).length ? "comentario" : null)
+        : c.estado === "pr-pronta" ? ((await pendentesDe(c.numero)).length ? "comentario" : "pr-pronta")
         : (await perguntaDo(banco, c)) ? "pergunta" : null;
       if (!tipo) continue;
-      const item = { numero: c.numero, titulo: c.titulo, tipo, conversa: c.conversa };
+      const item = { numero: c.numero, titulo: c.titulo, tipo, conversa: c.conversa, agente: c.agente, atualizado: c.atualizado ?? null };
       if (tipo === "aprovar") item.comTela = !c.limpoEm && designDoCard(raiz, c.numero) !== null;
       itens.push(item);
     }

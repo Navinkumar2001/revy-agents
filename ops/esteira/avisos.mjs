@@ -70,6 +70,7 @@ const TITULO_DO_EVENTO = {
 
 // Os avisos do card também no push e no sino. O Telegram sai antes e devolve o de sempre; o resto nunca muda o resultado nem
 // lança. `dizer` só vai além do Telegram com `{ evento }` (conferir, no-ar); sem ele é uma linha solta, só no Telegram.
+// O aviso de agente decide o sino: pergunta, plano e PR pronta o sino lê do card (GET /api/esteira/esperando), o resto vai ao Para saber.
 function alemDoTelegram(metodos, { avisarAgente, cardDe, segredos }) {
   const limpo = (t) => uma(mascarar(t, segredos()));
   const avisar = async (card, evento, titulo, { noSino = true } = {}) => {

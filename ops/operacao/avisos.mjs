@@ -25,18 +25,19 @@ function ler(raiz) {
 
 // `link` (opcional): caminho deste painel que o sino abre ("/conversa?abrir=…"); outro site ou caminho estranho fica de fora.
 // `agente` (opcional): de quem é o aviso; o sino mostra o rosto dele. `chave` (opcional): avisos com a mesma chave ainda não
-// lidos viram um só, o mais novo, com os títulos de antes em `antes` (vários passos do mesmo card não enchem o sino).
+// lidos viram um só, o mais novo, com o que veio antes em `antes` (vários passos do mesmo card não enchem o sino). `rotulo`
+// (opcional): o nome curto do evento ("Travou"); é ele que vai para o `antes` do próximo, sem repetir o título do card.
 const LINK_DO_PAINEL = /^\/(?!\/)[^\s\\]{0,300}$/;
-export function registrarAviso(raiz, { tipo, titulo, texto = "", agora = Date.now(), link = null, agente = null, chave = null }) {
+export function registrarAviso(raiz, { tipo, titulo, texto = "", agora = Date.now(), link = null, agente = null, chave = null, rotulo = null }) {
   try {
     if (!TIPOS.includes(tipo)) return null;
     const d = ler(raiz);
     const junta = typeof chave === "string" && chave ? chave.slice(0, 120) : null;
     const velho = junta ? d.avisos.find((a) => a.chave === junta && a.quando > d.lidoEm) : null;
-    const antes = velho ? [velho.titulo, ...(Array.isArray(velho.antes) ? velho.antes : [])].slice(0, MAX_ANTES) : [];
+    const antes = velho ? [velho.rotulo ?? velho.titulo, ...(Array.isArray(velho.antes) ? velho.antes : [])].slice(0, MAX_ANTES) : [];
     const aviso = { id: `${agora.toString(36)}-${Math.random().toString(36).slice(2, 6)}`, tipo, titulo: String(titulo).slice(0, 120), texto: String(texto).slice(0, MAX_TEXTO), quando: agora,
       ...(typeof link === "string" && LINK_DO_PAINEL.test(link) && { link }), ...(typeof agente === "string" && ID_AGENTE.test(agente) && { agente }),
-      ...(junta && { chave: junta }), ...(antes.length && { antes }) };
+      ...(junta && { chave: junta }), ...(antes.length && { antes }), ...(typeof rotulo === "string" && rotulo.trim() && { rotulo: rotulo.trim().slice(0, 40) }) };
     gravarAtomico(arquivo(raiz), JSON.stringify({ ...d, avisos: [...d.avisos.filter((a) => a !== velho), aviso].slice(-MAX_AVISOS) }));
     return aviso;
   } catch {

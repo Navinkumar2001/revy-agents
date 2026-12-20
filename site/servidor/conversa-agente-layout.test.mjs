@@ -2836,7 +2836,8 @@ const meAvisar = (gravados) => async (p) => {
       if (gravados.falhar) return x.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ erro: 'Não consegui guardar agora. Tente de novo em instantes.' }) });
       gravados[agente] = nivel; return x.fulfill({ contentType: 'application/json', body: JSON.stringify({ nivel }) });
     }
-    return x.fulfill({ contentType: 'application/json', body: JSON.stringify({ agente, nivel: gravados[agente] ?? 'tudo', niveis: ['tudo', 'precisa', 'nada'] }) });
+    // Como o servidor: sem escolha gravada vale "precisa". `semNivel`: resposta sem o campo (a gaveta cai no mesmo padrão).
+    return x.fulfill({ contentType: 'application/json', body: JSON.stringify({ agente, ...(!gravados.semNivel && { nivel: gravados[agente] ?? 'precisa' }), niveis: ['tudo', 'precisa', 'nada'] }) });
   });
 };
 for (const [agente, rotulo] of [['zq-inventado-77', 'agente comum de id inventado'], ['desenvolvedor-2', 'agente de cards']]) {
@@ -2848,19 +2849,21 @@ for (const [agente, rotulo] of [['zq-inventado-77', 'agente comum de id inventad
     await r.p.locator('#ajustes').click();
     const linha = r.p.locator('#gv-avisos #gv-me-avisar');
     await linha.waitFor();
-    assert.equal(await linha.locator('.gv-linha-valor').innerText(), 'Tudo');
+    // Sem escolha gravada: "Quando precisar de você", para todo agente.
+    assert.equal(await linha.locator('.gv-linha-valor').innerText(), 'Quando precisar de você');
     assert.equal(await r.p.locator('#gaveta .gv-nota').innerText(), 'Vale só para você, em todos os seus aparelhos.');
     await linha.click();
     assert.equal(await r.p.locator('#gv-sub-titulo').innerText(), 'Me avisar');
     const radios = r.p.locator('#gv-sub [role=radio]');
     assert.deepEqual(await radios.evaluateAll((l) => l.map((b) => [b.querySelector('.gv-nivel-rotulo').textContent, b.getAttribute('aria-checked')])),
-      [['Tudo', 'true'], ['Quando precisar de você', 'false'], ['Nada', 'false']]);
-    await r.p.locator('#gv-sub [data-nivel="precisa"]').click();
-    await r.p.locator('#gv-sub .gv-msg', { hasText: 'Guardado: Quando precisar de você.' }).waitFor();
-    assert.deepEqual(r.posts.filter((x) => x.url === '/api/avisos/me-avisar').map((x) => x.corpo), [{ agente, nivel: 'precisa' }]);
-    assert.equal(gravados[agente], 'precisa');
+      [['Tudo', 'false'], ['Quando precisar de você', 'true'], ['Nada', 'false']]);
+    await r.p.locator('#gv-sub [data-nivel="tudo"]').click();
+    await r.p.locator('#gv-sub .gv-msg', { hasText: 'Guardado: Tudo.' }).waitFor();
+    assert.deepEqual(r.posts.filter((x) => x.url === '/api/avisos/me-avisar').map((x) => x.corpo), [{ agente, nivel: 'tudo' }]);
+    assert.equal(gravados[agente], 'tudo');
     // Setas mudam a escolha, como as amostras de cor.
-    await r.p.locator('#gv-sub [data-nivel="precisa"]').focus();
+    await r.p.locator('#gv-sub [data-nivel="tudo"]').focus();
+    await r.p.keyboard.press('ArrowDown');
     await r.p.keyboard.press('ArrowDown');
     await r.p.locator('#gv-sub .gv-msg', { hasText: 'Guardado: Nada.' }).waitFor();
     assert.equal(await r.p.evaluate(() => document.activeElement.dataset.nivel), 'nada');
@@ -2879,6 +2882,14 @@ test('gaveta: "Me avisar" que não grava volta à escolha de antes e diz o que h
   await r.p.locator('#gv-me-avisar', { hasText: 'Quando precisar de você' }).click();
   await r.p.locator('#gv-sub [data-nivel="tudo"]').click();
   await r.p.locator('#gv-sub .gv-msg', { hasText: 'Não consegui guardar agora.' }).waitFor();
+  assert.equal(await r.p.locator('#gv-sub [aria-checked=true]').getAttribute('data-nivel'), 'precisa');
+  assert.deepEqual(r.erros, []);
+});
+
+test('gaveta: "Me avisar" sem nível na resposta mostra o padrão, Quando precisar de você', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=financas', { preparar: meAvisar({ semNivel: true }) });
+  await r.p.locator('#ajustes').click();
+  await r.p.locator('#gv-me-avisar', { hasText: 'Quando precisar de você' }).click();
   assert.equal(await r.p.locator('#gv-sub [aria-checked=true]').getAttribute('data-nivel'), 'precisa');
   assert.deepEqual(r.erros, []);
 });

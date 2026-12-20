@@ -15,7 +15,7 @@ import { bancoDeTeste, semBanco } from '../../ops/testes/banco-teste.mjs';
 
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-async function subir(t, { banco } = {}) {
+async function subir(t, { banco, nivel } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'push-resposta-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   const base = { personagem: 'financas', contas: [], faz: 'x', instrucoes: '' };
@@ -32,7 +32,7 @@ async function subir(t, { banco } = {}) {
   const claudeCode = { estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => [], escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => [], cancelar: () => true, falhas: () => [],
     enviar: async () => ({ mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null }) };
   const conversas = { donaDe: async () => 'ana', daPessoa: async () => null, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id }), listar: async () => [], ocultar: async () => ({}) };
-  const s = criarServidor({ raiz, senha: 'x', regenerarConfig: async () => {}, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, ...(banco && { banco }),
+  const s = criarServidor({ raiz, senha: 'x', regenerarConfig: async () => {}, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, ...(banco && { banco }), ...(nivel && { preferenciasDeAviso: { ler: async () => nivel, gravar: async () => ({ nivel }) } }),
     push: { avisar: async (pessoa, aviso) => { avisos.push([pessoa, aviso]); return {}; }, chavePublica: () => 'k' } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
   const url = `http://127.0.0.1:${s.address().port}`;
@@ -44,8 +44,8 @@ async function subir(t, { banco } = {}) {
   return { raiz, avisos, post, get };
 }
 
-test('push: o nome do agente da conversa, igual pelo gateway e pelo Claude Code', async (t) => {
-  const s = await subir(t);
+test('push: o nome do agente da conversa, igual pelo gateway e pelo Claude Code (com o Me avisar em Tudo)', async (t) => {
+  const s = await subir(t, { nivel: 'tudo' });
   const casos = [
     ['/api/agente/mensagem', { conversa: ID(1), texto: 'oi' }, ['Revy', 'revy', 'revy']],
     ['/api/agente/mensagem', { conversa: ID(2), texto: 'oi', agente: 'zq-comum-41' }, ['Notícias', 'financas', 'zq-comum-41']],
@@ -77,15 +77,19 @@ test('quemAvisa: Revy com o nome do registro; agente que sumiu ou registro quebr
 test('/api/avisos/me-avisar: lê e grava o nível da pessoa por agente; agente que não existe dá 404; nível estranho, 400', { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const s = await subir(t, { banco });
-  assert.deepEqual(await (await s.get('/api/avisos/me-avisar?agente=zq-comum-41')).json(), { agente: 'zq-comum-41', nivel: 'tudo', niveis: ['tudo', 'precisa', 'nada'] });
+  assert.deepEqual(await (await s.get('/api/avisos/me-avisar?agente=zq-comum-41')).json(), { agente: 'zq-comum-41', nivel: 'precisa', niveis: ['tudo', 'precisa', 'nada'] }, 'sem escolha: Quando precisar de você');
   assert.deepEqual(await (await s.post('/api/avisos/me-avisar', { agente: 'zq-programa-913', nivel: 'precisa' })).json(), { nivel: 'precisa' });
   assert.equal((await (await s.get('/api/avisos/me-avisar?agente=zq-programa-913')).json()).nivel, 'precisa');
   assert.equal((await (await s.get('/api/avisos/me-avisar')).json()).agente, 'revy', 'sem agente é a Revy');
   assert.equal((await s.post('/api/avisos/me-avisar', { agente: 'zq-sumiu-1', nivel: 'nada' })).status, 404);
   assert.equal((await s.get('/api/avisos/me-avisar?agente=../x')).status, 404);
   assert.equal((await s.post('/api/avisos/me-avisar', { agente: 'zq-comum-41', nivel: 'sempre' })).status, 400);
-  // "Nada" no agente: a resposta pronta dele não vira push; a de outro agente segue.
+  // A resposta pronta só vira push com "Tudo": no padrão (a Revy, sem escolha) e em "Nada" (zq-comum-41) ela não sai.
   await s.post('/api/avisos/me-avisar', { agente: 'zq-comum-41', nivel: 'nada' });
+  assert.equal((await s.post('/api/agente/mensagem', { conversa: ID(20), texto: 'oi' })).status, 200);
+  await new Promise((ok) => setTimeout(ok, 150));
+  assert.deepEqual(s.avisos, [], 'o padrão não manda o push da resposta');
+  await s.post('/api/avisos/me-avisar', { agente: 'revy', nivel: 'tudo' });
   assert.equal((await s.post('/api/agente/mensagem', { conversa: ID(21), texto: 'oi', agente: 'zq-comum-41' })).status, 200);
   assert.equal((await s.post('/api/agente/mensagem', { conversa: ID(22), texto: 'oi' })).status, 200);
   for (let k = 0; k < 100 && !s.avisos.length; k++) await new Promise((ok) => setTimeout(ok, 10));

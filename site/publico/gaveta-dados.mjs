@@ -47,4 +47,6 @@ export const NIVEIS_DE_AVISO = Object.freeze([
   { nivel: 'precisa', rotulo: 'Quando precisar de você', explica: 'Só o que espera você: pergunta, plano para aprovar, PR pronta, travou.' },
   { nivel: 'nada', rotulo: 'Nada', explica: 'Nenhum push deste agente. O sino e o Telegram continuam.' },
 ]);
-export const rotuloDoNivel = (nivel) => (NIVEIS_DE_AVISO.find((n) => n.nivel === nivel) ?? NIVEIS_DE_AVISO[0]).rotulo;
+// Sem escolha gravada vale "Quando precisar de você", para todo agente (o mesmo NIVEL_PADRAO do servidor, aviso-de-agente.mjs).
+export const NIVEL_PADRAO_DE_AVISO = 'precisa';
+export const rotuloDoNivel = (nivel) => (NIVEIS_DE_AVISO.find((n) => n.nivel === nivel) ?? NIVEIS_DE_AVISO.find((n) => n.nivel === NIVEL_PADRAO_DE_AVISO)).rotulo;

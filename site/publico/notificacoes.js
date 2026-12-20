@@ -11,7 +11,7 @@ import { mostrarAviso } from '/toast.mjs';
 import { lerJunto } from '/leitura-junta.mjs';
 import { abrirReview, ESCOLHAS_DO_REVIEW } from '/review-popup.mjs';
 import { OBRIGATORIOS, contaNoPlacar, placar, pronto as prontoDaConfig } from '/configuracoes-modelo.mjs';
-import { itemDaConfiguracao, itemDoPedido, itemDoAvisoDeProspeccao, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaColheita, itemDaProposta, ordenar, montarItem, com } from '/sino-itens.mjs';
+import { itemDaConfiguracao, itemDoPedido, itemDoAvisoDeProspeccao, itemDoCardEsperando, CARD_NO_SINO, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaColheita, itemDaProposta, ordenar, montarItem, com } from '/sino-itens.mjs';
 const botao = document.getElementById('notif-botao'), contador = document.getElementById('notif-n');
 const TIPO_PROPOSTA = { 'skill nova': 'Nova skill', 'edição': 'Edição de arquivo', rotina: 'Nova rotina', linha: 'Linha para a memória', anexo: 'Anexo' };
 function gruposDaColheita(g) {
@@ -37,11 +37,14 @@ const resumoDaColheita = (g) => {
 if (botao) {
   const el = (tag, texto, classe) => { const n = document.createElement(tag); if (texto !== undefined && texto !== null) n.textContent = texto; if (classe) n.className = classe; return n; };
   let csrf = '', conhecidas = null, fila = null, gaveta, fundo, avisos;
-  let aprovacoes = [], nFila = 0, agentes = {}, agentesLidos = false;
+  let aprovacoes = [], nFila = 0, agentes = {}, lendoAgentes = null, temEsteira = false;
   // Configuração pendente (só o dono): { prontos, total, faltam, sessao } quando falta algum obrigatório; null quando não.
   let configuracao = null, configOff = false;
   // Pendências e avisos da Prospecção: só existem com o módulo ligado e para o dono.
   let prospeccao = [], prospAvisos = [], prospeccaoOff = false; // 404 = módulo desligado: para de perguntar nesta sessão
+  // Cards que esperam o dono (pergunta, plano, PR pronta): saem sozinhos quando o card anda. Só com um agente de esteira na
+  // lista do dono (o módulo desligado tira a esteira dos agentes; quem não é o dono não lê /api/agentes), como a barra.
+  let cardsEsperando = [];
   // Resultado de rotina, lembrete e alerta (ops/operacao/avisos.mjs): `novos` chegaram depois da última abertura da gaveta.
   let feed = [], novosAvisos = 0, avisosVistos = null, avisosMostrar = 8, destaque = 0;
   let colheita = null; // { grupos, resumo } depois da primeira leitura com a gaveta aberta
@@ -68,6 +71,7 @@ if (botao) {
       ...(configuracao && !location.pathname.startsWith('/configuracoes') ? [itemDaConfiguracao(configuracao)] : []),
       ...vivos().map(a => itemDoPedido(a, c)),
       ...prospAvisos.map(a => itemDoAvisoDeProspeccao(a, c)),
+      ...cardsEsperando.filter(x => CARD_NO_SINO.includes(x?.tipo)).map(x => itemDoCardEsperando(x, c)),
       ...[...envios.values()].map(l => itemDosEnvios(l, c)),
       ...prospeccao.filter(x => x.tipo !== 'envio').map(p => itemDaPendenciaDeProspeccao(p, c)),
     ]).filter(m => !feitos.has(m.chave) && !oculto(m));
@@ -359,14 +363,18 @@ if (botao) {
     novosAvisos = 0; contar();
     try { await pegarCsrf(); await fetch('/api/avisos/lidos', { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: '{}' }); } catch {}
   }
-  // Nome e personagem de cada agente, para o rosto e o artigo. Só o dono lê /api/agentes; sem ele, o id vira nome.
-  async function lerAgentes() {
-    if (agentesLidos) return; agentesLidos = true;
-    try {
-      const r = await lerJunto('/api/agentes'); if (!r.ok) return;
-      for (const a of (await r.json()).agentes ?? []) if (a?.id) agentes[a.id] = { nome: a.nome, personagem: a.personagem };
-      assinaturaVoce = ''; pintarVoce(); assinaturaSaber = ''; pintarSaber();
-    } catch {}
+  // Nome e personagem de cada agente, para o rosto e o artigo, e se há esteira. Só o dono lê /api/agentes; sem ele, o id vira
+  // nome. Uma leitura só, na abertura da página, dividida com a barra (leitura-junta.mjs).
+  function lerAgentes() {
+    return lendoAgentes ??= (async () => {
+      try {
+        const r = await lerJunto('/api/agentes'); if (!r.ok) return;
+        const lista = (await r.json()).agentes ?? [];
+        for (const a of lista) if (a?.id) agentes[a.id] = { nome: a.nome, personagem: a.personagem };
+        temEsteira = lista.some(a => a && a.esteira !== undefined);
+        assinaturaVoce = ''; pintarVoce(); assinaturaSaber = ''; pintarSaber();
+      } catch {}
+    })();
   }
   async function lerColheita() {
     try {
@@ -421,7 +429,8 @@ if (botao) {
   async function ler(abertura) {
     try {
       lerAvisos();
-      const [r, , ra, rp, rv] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), lerDispensados(), (abertura === true ? lerJunto('/api/aprovacoes/pendentes') : fetch('/api/aprovacoes/pendentes', { cache: 'no-store' })).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/avisos', { cache: 'no-store' }).catch(() => null)]);
+      await lerAgentes();
+      const [r, , ra, rp, rv, rc] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), lerDispensados(), (abertura === true ? lerJunto('/api/aprovacoes/pendentes') : fetch('/api/aprovacoes/pendentes', { cache: 'no-store' })).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/avisos', { cache: 'no-store' }).catch(() => null), temEsteira ? fetch('/api/esteira/esperando', { cache: 'no-store' }).catch(() => null) : null]);
       // Depois dos dispensados: o aviso da configuração confere se já foi tirado do sino.
       if (abertura !== undefined) lerConfiguracao();
       if (!r.ok) return;
@@ -431,6 +440,7 @@ if (botao) {
       if (rp?.status === 404) prospeccaoOff = true;
       prospeccao = rp?.ok ? (await rp.json().catch(() => ({}))).pendencias ?? [] : [];
       prospAvisos = rv?.ok ? (await rv.json().catch(() => ({}))).avisos ?? [] : [];
+      cardsEsperando = rc?.ok ? (await rc.json().catch(() => ({}))).itens ?? [] : [];
       if (!fila) nFila = pendentes.filter(p => !oculto(modeloDaProposta(p, multipessoa === true))).length;
       const ids = new Set([...pendentes.map(p => p.id), ...aprovacoes.map(a => `aprov-${a.id}`)]);
       contar(); pintarVoce(); pintarSaber();
