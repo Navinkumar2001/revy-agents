@@ -6,9 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { prepararPasta } from "../claude-code/contas.mjs";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { criarCard as novoCard, evento, eventos, lerCard, listarCards, mudar, vencidosParaLimpar } from "./cards.mjs";
+import { cardDaConversa, criarCard as novoCard, evento, eventos, lerCard, listarCards, mudar, vencidosParaLimpar } from "./cards.mjs";
+import { cardLigado, marcarFoco } from "../canal/telegram-cards.mjs";
+import { criarRotasEsteira } from "../../site/servidor/esteira.mjs";
+import { criarTelegramNoPainel } from "../../site/servidor/telegram-painel.mjs";
 import { criarAvisos } from "./avisos.mjs";
-import { corpoDaPR, criarEsteira, DESFAZER, JA_RESPONDIDA, MANTER, NADA_LIGADO, OUTRO_CARD, pendentes, PERGUNTA_DESFAZER, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
+import { corpoDaPR, criarEsteira, DESFAZER, PARADO_PELO_DONO, JA_RESPONDIDA, MANTER, NADA_LIGADO, OUTRO_CARD, pendentes, PERGUNTA_DESFAZER, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
 import { criarVagas } from "../claude-code/vagas.mjs";
 import { lerComandos, limpar, pastaDeTrabalho } from "./pasta.mjs";
 import { definirBrain, qaBarrado } from "./config.mjs";
@@ -4535,4 +4538,107 @@ test("card de ponta a ponta com o rodarEtapa de verdade: texto ao vivo na tela, 
   const sessao = execs[0].args[execs[0].args.indexOf("--session-id") + 1];
   assert.equal(execs[1].args[execs[1].args.indexOf("--resume") + 1], sessao, "a segunda rodada retoma a sessão da primeira");
   assert.equal(lerPassos(passosDir, card.conversa, 0).eventos.at(-1).tipo, "fim", "nada de texto ao vivo sobrando depois da etapa");
+});
+
+// ---- Telegram do Desenvolvedor (site/servidor/telegram-painel.mjs): o card inteiro pelas mesmas rotas do painel ----
+// O bot do agente é falso: `tg` recebe o que sairia por ele, `principal` o que sairia pelo bot principal.
+function pelaConversaDoTelegram(t, banco, rodar) {
+  const tg = [], principal = [];
+  let m;
+  const portao = { abrir: null };
+  const aberto = new Promise((r) => { portao.abrir = r; });
+  m = montar(t, banco, {
+    cliente: { terminal: true, modulos: { desenvolvedor: true } },
+    avisos: criarAvisos({
+      enviarAoDono: async (x) => { principal.push(x); }, env: {}, segredos: () => [],
+      enviarPeloAgente: async (card, texto) => { tg.push(texto); marcarFoco(m.raiz, card.agente, card.numero); return true; },
+      cardDe: (conversa) => cardDaConversa(banco, conversa), ligado: (n) => cardLigado(m.raiz, n),
+    }),
+    rodar: rodar(aberto),
+  });
+  writeFileSync(join(m.raiz, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true, telegram: { id: 111 } } }));
+  projetoNoBrain(m, "x", "acme/app");
+  writeFileSync(join(m.raiz, "Projects", "x", "INSTRUCOES.md"), "# x\n\nRepo: acme/app\nChecagem: `npm test`\nPreparo: ``\n");
+  const rotas = criarRotasEsteira({ raiz: m.raiz, banco, esteira: m.esteira, claudeCode: { andamento: () => [] }, env: {} });
+  const telegram = criarTelegramNoPainel({ raiz: m.raiz, banco, rotasEsteira: rotas, enviarPeloAgente: async () => {}, env: {} });
+  const falar = async (texto) => (await telegram.receber({ entrada: "gustavo--dev", texto })).resposta;
+  return { m, tg, principal, falar, abrir: portao.abrir };
+}
+
+test("Telegram do Desenvolvedor: cria o card, responde a pergunta pelo número, aprova, manda mensagem no meio do Dev, para e retoma até a PR", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let ouvida, voltasDoDev = 0, chegou;
+  const noMeio = new Promise((r) => { chegou = r; });
+  const { m, tg, principal, falar, abrir } = pelaConversaDoTelegram(t, banco, (aberto) => ({
+    grill: async (o) => {
+      await aberto;
+      ouvida = await o.aoPergunta({ id: "q1", perguntas: [{ question: "Qual tela?", options: [{ label: "Login" }, { label: "Cadastro (Recommended)" }] }] });
+      PADRAO.grill(o);
+    },
+    dev: async (o) => {
+      voltasDoDev++;
+      if (voltasDoDev > 1) return fim("Terminei.");
+      o.aoControle({ enviar: (x) => { chegou(x); return true; }, interromper: () => {} });
+      await noMeio;
+      o.aoEvento(fimDePasso); o.aoEvento({ tipo: "texto", texto: "Azul, então." });
+      return nunca();
+    },
+  }));
+
+  // 1. Sem card andando, o pedido vira card, como o Novo pedido.
+  const criado = await falar("Botão de exportar em https://github.com/acme/app");
+  const [card] = await listarCards(banco, { agente: "dev" });
+  const n = card.numero;
+  assert.equal(criado, `Abri o card #${n}: Botão de exportar em https://github.com/acme/app. Te aviso aqui quando ele perguntar algo ou a PR ficar pronta.`);
+  abrir();
+  // 2. A pergunta do Grill chega pelo bot do agente, com as opções; o número responde.
+  await ate(() => tg.length === 1);
+  assert.match(tg[0], new RegExp(`^Card #${n}: Botão de exportar`));
+  assert.match(tg[0], /Qual tela\?\n1\. Login\n2\. Cadastro \(recomendada\)/);
+  assert.equal(await falar("2"), `Respondi no card #${n}.`);
+  await m.esteira.ocioso();
+  assert.equal(ouvida.answers["Qual tela?"], "Cadastro (Recommended)", "o agente recebe o rótulo dele, inteiro");
+  // 3. O plano espera aprovação: o aviso vai pelo bot e "aprovar" aprova.
+  assert.equal((await lerCard(banco, n)).estado, "spec-para-aprovar");
+  await ate(() => tg.some((x) => /pronto para você aprovar/.test(x)));
+  assert.equal(await falar("aprovar"), `Aprovado. O card #${n} segue para o Dev.`);
+  // 4. Mensagem durante a etapa: o aprovar já chama o tique (como no painel); entra no turno vivo do Dev, e a fala que responde volta pelo bot.
+  await ate(() => voltasDoDev === 1 && m.esteira.vivo(n));
+  assert.equal(await falar("usa azul"), `Mandei para o card #${n}. A resposta vem aqui.`);
+  assert.match(await noMeio, /^usa azul/);
+  await ate(() => tg.includes(`#${n}: Azul, então.`));
+  // 5. Parar: o card para e espera, sem cancelar nada e sem o aviso de "Travou".
+  assert.equal(await falar("parar"), `Parei o card #${n}. Escreva "retomar" para seguir, ou mande o que mudar.`);
+  const parado = await lerCard(banco, n);
+  assert.deepEqual([parado.estado, parado.motivo], ["travou", PARADO_PELO_DONO]);
+  // 6. Retomar: volta à fila e o Dev segue na mesma sessão até a PR, que é avisada pelo bot do agente.
+  assert.equal(await falar("retomar"), `Retomei o card #${n}.`);
+  assert.equal((await lerCard(banco, n)).estado, "na-fila");
+  await rodada(m); await rodada(m);
+  assert.equal((await lerCard(banco, n)).estado, "pr-pronta");
+  assert.equal(m.chamadas.filter((c) => c.etapa === "dev").at(-1).primeira, false, "o Dev retoma a sessão de antes");
+  await ate(() => tg.some((x) => x.startsWith("PR pronta:")));
+  assert.deepEqual(principal, [], "nada sai pelo bot principal quando o agente tem o dele");
+  assert.ok(!tg.some((x) => /^Travou/.test(x)), "o Parar do dono não avisa como travado");
+});
+
+test("Telegram do Desenvolvedor: a pergunta do repo vem na resposta e o número escolhe; 'novo pedido:' abre outro card com um andando", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m, falar, abrir } = pelaConversaDoTelegram(t, banco, (aberto) => ({ grill: async () => { await aberto; return nunca(); } }));
+  abrir();
+  const velho = await novoCard(banco, { agente: "dev", pessoa: "gustavo", repo: "acme/app", titulo: "antigo", pedido: "antigo", conversa: randomUUID() });
+  await m.esteira.cancelar(velho.numero);
+  const criado = await falar("Arruma o rodapé");
+  const card = (await listarCards(banco, { agente: "dev" })).find((c) => c.titulo === "Arruma o rodapé");
+  assert.match(criado, new RegExp(`^Abri o card #${card.numero}\\.\\n\\nCard #${card.numero}: Arruma o rodapé`));
+  assert.match(criado, /1\. acme\/app/);
+  assert.equal(await falar("1"), `Respondi no card #${card.numero}.`);
+  await ate(async () => (await lerCard(banco, card.numero)).repo === "acme/app");
+  // Com esse card andando, a mensagem iria para ele; "novo pedido:" abre outro.
+  const outro = await falar("novo pedido: Trocar o logo");
+  const novo = (await listarCards(banco, { agente: "dev" })).find((c) => c.titulo === "Trocar o logo");
+  assert.ok(novo && novo.numero !== card.numero);
+  assert.match(outro, new RegExp(`^Abri o card #${novo.numero}`));
+  for (const c of [card, novo]) await m.esteira.cancelar(c.numero).catch(() => {});
+  await m.esteira.ocioso();
 });

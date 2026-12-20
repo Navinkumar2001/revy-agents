@@ -101,7 +101,11 @@ import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDo
 import { entregaDoAmbiente, gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
 import { criarRotinasNoChat } from '../../ops/rotinas/no-chat.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, definirTimesheet, estadoPessoas, pessoaValida, salvarAgentesDaPessoa, salvarPessoa } from './pessoas.mjs';
-import { telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
+import { contaDaEntrada, telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
+import { LIMITE_CANAL, ROTA_CANAL_TELEGRAM, abrirCanalInterno } from '../../ops/canal/telegram-painel.mjs';
+import { cardLigado, desligarCard, marcarFoco } from '../../ops/canal/telegram-cards.mjs';
+import { cardDe, criarTelegramNoPainel } from './telegram-painel.mjs';
+import { listarPendencias } from '../../ops/prospeccao/pendencias.mjs';
 import { idDaConversa } from '../../ops/canal/historico.mjs';
 import { arquivoConexao, relativo } from "../../ops/comum/caminhos.mjs";
 import { reiniciar as reiniciarServicos } from '../../ops/operacao/servico.mjs';
@@ -305,10 +309,23 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // WhatsApp pessoal da tela Conexões (whatsapp-pessoal.mjs): o da própria pessoa, não o canal WhatsApp da Revy.
   const whatsappPessoal = criarWhatsappPessoal({ raiz, abrirBanco: typeof banco === 'function' ? banco : async () => banco, paraSvg: (t) => QRCode.toString(t, { type: 'svg', margin: 1 }), agora });
   const bancoEsteira = typeof banco === 'function' ? { consultar: async (...a) => (await banco()).consultar(...a) } : banco;
+  // O bot de um agente, no privado do dono (enviarPeloBotDoAgente: só ao id cadastrado, com o token do agente). false sem bot.
+  const peloBotDoAgente = async (pessoa, agente, texto) => {
+    const entrada = idDaEntrada(pessoa, agente);
+    if (agente === REVY || !contaDaEntrada(raiz, entrada)) return false;
+    await enviosDoMotor(raiz, { ambiente: env ?? process.env }).enviarPeloBot({ entrada, chat: lerPessoas(raiz)[pessoa]?.telegram?.id }, texto);
+    return true;
+  };
+  // Os avisos do card saem pelo bot do agente do card, se ele tem um (o dono responde ao card por lá); senão pelo principal.
+  const avisosDaEsteira = () => criarAvisos({
+    enviarAoDono: enviosDoMotor(raiz, { ambiente: env ?? process.env }).enviarAoDono, env: env ?? process.env,
+    enviarPeloAgente: async (card, texto) => { const foi = await peloBotDoAgente(card.pessoa, card.agente, texto); if (foi) marcarFoco(raiz, card.agente, card.numero, agora()); return foi; },
+    cardDe: cardDe(bancoEsteira), ligado: (numero) => cardLigado(raiz, numero),
+  });
   const esteira = moduloLigado('desenvolvedor', raiz)
     ? (esteiraInjetada ?? criarEsteira({
         raiz, banco: bancoEsteira, claudeCode, ciclo: claudeCode.ciclo, sincronizar, conversas, agora, durante, env: env ?? process.env, home: casaClaude, vagas: claudeCode.vagas ?? null,
-        avisos: criarAvisos({ enviarAoDono: enviosDoMotor(raiz, { ambiente: env ?? process.env }).enviarAoDono, env: env ?? process.env }),
+        avisos: avisosDaEsteira(),
         // O vigia das PRs prontas lê CI e comentários com o gh do servidor (ops/esteira/vigia.mjs).
         github: criarLeitorGitHub(),
         // Onde o commit de cada card está a caminho da produção: "Está no ar" sai quando o deploy dele termina.
@@ -333,6 +350,17 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   };
   const rotasProspeccao = buscasDaProspeccao ? criarRotasProspeccao({ raiz, banco: bancoProspeccao, buscas: buscasDaProspeccao, agora, avisar: avisarDaProspeccao, sincronizar, pausaSync, paraSvg: (qr) => QRCode.toString(qr, { type: 'svg' }), ...(conexaoInjetada && { conexao: conexaoInjetada }), ...(acordarInjetado && { acordar: acordarInjetado }), ...(printsInjetados && { prints: printsInjetados }) }) : null;
   const prospeccaoLigada = () => rotasProspeccao !== null && moduloLigado('prospeccao', raiz);
+  // O dono escreve ao bot do Desenvolvedor ou da Prospecção: o gancho do gateway entrega aqui (ops/canal/telegram-painel.mjs).
+  const tokenDoCanal = randomBytes(32).toString('base64url');
+  const telegramNoPainel = criarTelegramNoPainel({
+    raiz, banco: bancoEsteira, rotasEsteira, claudeCode, conversas, agora, durante, env: env ?? process.env,
+    enviarPeloAgente: async (agente, texto) => {
+      const dono = Object.entries(lerPessoas(raiz)).find(([, p]) => p?.dono === true)?.[0];
+      if (!dono || !(await peloBotDoAgente(dono, agente, texto))) throw new Error('bot do agente desligado');
+    },
+    proporDaFala: (pessoa, agente, fala) => proporRotinaDaFala(raiz, pessoa, agente, fala, agora()),
+    pendencias: async (agente, conversa) => (rotasProspeccao ? (await listarPendencias(bancoProspeccao)).filter((p) => p.agente === agente && p.conversa === conversa && ['texto', 'nicho', 'molde'].includes(p.tipo)).length : 0),
+  });
   const renovarCanal = () => {
     if (!conferirTelegram || canal.lendo || agora() - canal.quando < 60_000) return;
     canal.lendo = true;
@@ -520,6 +548,17 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         resposta.setHeader('Content-Type', 'application/json; charset=utf-8');
         resposta.setHeader('Cache-Control', 'no-store');
         return terminar(200, JSON.stringify({ painel: 'ok', modelo: provedoresConectados(env ?? process.env).length ? 'conectado' : 'conecte um modelo' }));
+      }
+      // A ponte do Telegram (gancho do gateway, na mesma máquina): sem cookie nem CSRF; vale o token do canal, só por loopback direto.
+      if (caminho === ROTA_CANAL_TELEGRAM) {
+        if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
+        const bearer = /^Bearer (\S{1,200})$/.exec(pedido.headers.authorization ?? '')?.[1] ?? '';
+        const certo = Buffer.from(tokenDoCanal), dado = Buffer.from(bearer);
+        if (!ehLoopbackDireto(pedido) || dado.length !== certo.length || !timingSafeEqual(dado, certo)) return json(403,{erro:'Não permitido.'});
+        let dadosCanal;
+        try { dadosCanal = JSON.parse(await corpo(pedido, LIMITE_CANAL)); } catch (e) { if (e.status) throw e; throw erro(400,'Envie JSON.'); }
+        if (typeof dadosCanal?.entrada !== 'string' || typeof dadosCanal?.texto !== 'string') throw erro(400,'Pedido inválido.');
+        return json(200,await telegramNoPainel.receber({ entrada: dadosCanal.entrada, texto: dadosCanal.texto }));
       }
       // As tools da prospecção (MCP do claude, na mesma máquina): sem cookie nem CSRF; vale o token da execução, só por loopback direto.
       const rotaTool = ROTA_TOOL.exec(caminho);
@@ -1178,7 +1217,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         }
         if (caminho.startsWith('/api/esteira/')) {
           if (!ehDono()) throw erro(403,'Só o dono.'); dono();
-          return json(200,await rotasEsteira.escrever(caminho,dados,{dono:dono()}));
+          const r = await rotasEsteira.escrever(caminho,dados,{dono:dono()});
+          // O dono escreveu ao card pelo painel: as respostas dele ficam no painel, não vão mais ao Telegram.
+          if (Number.isSafeInteger(dados?.numero)) { try { desligarCard(raiz, dados.numero); } catch { /* sem a marca, nada muda */ } }
+          return json(200,r);
         }
         if (caminho.startsWith('/api/prospeccao/')) {
           if (!ehDono()) throw erro(403,'Só o dono.');
@@ -1656,6 +1698,9 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   });
   servidor.on('close', () => clearInterval(varrerTelas));
   servidor.esteira = esteira;
+  servidor.telegramNoPainel = telegramNoPainel;
+  // O gancho do gateway acha a porta e o token da ponte do Telegram aqui (estado/canal-interno.json, 0600).
+  servidor.on('listening', () => { try { abrirCanalInterno(raiz, servidor.address().port, tokenDoCanal); } catch (e) { console.error(`Painel: a ponte do Telegram não abriu: ${e?.message ?? e}`); } });
   servidor.buscasDaProspeccao = buscasDaProspeccao;
   // O executor das rotinas por evento (iniciar) usa o mesmo banco e o mesmo registro de pedidos do painel.
   servidor.abrirBanco = typeof banco === 'function' ? banco : async () => banco;
