@@ -88,13 +88,13 @@ test("dizer: uma linha com o link do card; segredo mascarado; Telegram fora devo
 const COR = { question: "Qual cor?", options: [{ label: "Azul (Recommended)" }, { label: "Verde" }] };
 const CARD = { numero: 7, agente: "oficina", estado: "fazendo", titulo: "Tela de login", repo: "o/r", conversa: "c7" };
 function comBot({ bot = true, ligados = [], cards = { c7: CARD } } = {}) {
-  const principal = [], peloBot = [];
+  const principal = [], peloBot = [], focos = [];
   const a = criarAvisos({
     enviarAoDono: async (t) => { principal.push(t); }, env: { PAINEL_DOMINIO: "p.com" }, segredos: () => ["segredo-123"],
-    enviarPeloAgente: async (card, t) => { if (bot === "quebrado") throw new Error("caiu"); if (!bot) return false; peloBot.push([card.numero, t]); return true; },
+    enviarPeloAgente: async (card, t, { foco } = {}) => { if (bot === "quebrado") throw new Error("caiu"); if (!bot) return false; peloBot.push([card.numero, t]); focos.push([t.slice(0, 12), foco]); return true; },
     cardDe: async (conversa) => cards[conversa] ?? null, ligado: (n) => ligados.includes(n),
   });
-  return { a, principal, peloBot };
+  return { a, principal, peloBot, focos };
 }
 
 test("textoDaPergunta: o card, as opções numeradas com a recomendada marcada, e como responder", () => {
@@ -155,4 +155,16 @@ test("plano e resposta: só para card ligado ao Telegram e só pelo bot do agent
   const quebrado = criarAvisos({ enviarAoDono: async () => { throw new Error("x"); }, ligado: () => { throw new Error("y"); } });
   assert.deepEqual(await quebrado.plano(CARD), { enviado: false });
   assert.deepEqual(await quebrado.pergunta(CARD, [COR], { emFundo: true }), { erro: "x" });
+});
+
+test("foco: só o aviso de plano, pergunta, PR pronta ou travou pede o foco do Telegram; a fala do card e a linha solta não", async () => {
+  const { a, focos } = comBot({ ligados: [7] });
+  await a.plano({ ...CARD, estado: "spec-para-aprovar" });
+  await a.pergunta(CARD, [COR]);
+  await a.depois("fazendo", { ...CARD, estado: "pr-pronta" });
+  await a.depois("fazendo", { ...CARD, estado: "travou", motivo: "caiu" });
+  await a.resposta(CARD, "Azul, então.");
+  await a.dizer("Está no ar.", "c7");
+  assert.deepEqual(focos.map(([, f]) => f), [true, true, true, true, false, false]);
+  assert.deepEqual(focos.slice(2).map(([t]) => t), ["PR pronta: T", "Travou: Tela", "#7: Azul, en", "Está no ar. "]);
 });

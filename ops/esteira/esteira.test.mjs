@@ -4600,7 +4600,7 @@ function pelaConversaDoTelegram(t, banco, rodar) {
     cliente: { terminal: true, modulos: { desenvolvedor: true } },
     avisos: criarAvisos({
       enviarAoDono: async (x) => { principal.push(x); }, env: {}, segredos: () => [],
-      enviarPeloAgente: async (card, texto) => { tg.push(texto); marcarFoco(m.raiz, card.agente, card.numero); return true; },
+      enviarPeloAgente: async (card, texto, { foco = false } = {}) => { tg.push(texto); if (foco) marcarFoco(m.raiz, card.agente, card.numero); return true; },
       cardDe: (conversa) => cardDaConversa(banco, conversa), ligado: (n) => cardLigado(m.raiz, n),
     }),
     rodar: rodar(aberto),
