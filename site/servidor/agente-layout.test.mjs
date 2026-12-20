@@ -721,7 +721,7 @@ test('Espera: Apagar mostra o anel e a etapa no diálogo até voltar à Equipe; 
 const FOTOS_APRENDE = process.env.AGENTE_FOTOS;
 const fotoAprende = async (p, nome) => { if (!FOTOS_APRENDE) return; const { mkdirSync } = await import('node:fs'); mkdirSync(FOTOS_APRENDE, { recursive: true }); await p.screenshot({ path: join(FOTOS_APRENDE, nome) }); };
 
-test('Configurar: a chave Aprende com você começa desligada, liga, salva e manda aprende: true; a esteira fica sem ela', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Configurar: a chave Aprende com você começa desligada, liga, salva e manda aprende: true; a esteira também tem a chave', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agente?id=financas', escuro: true });
   const chave = p.locator('[data-aprende]');
   await chave.waitFor();
@@ -738,12 +738,15 @@ test('Configurar: a chave Aprende com você começa desligada, liga, salva e man
   await p.locator('#salvar').click();
   await p.waitForFunction(() => document.querySelector('#salvar')?.disabled);
   assert.equal(posts.find(x => x.rota === 'salvar').corpo.dados.aprende, true);
+  // O Desenvolvedor (decisão de 19 dez 2026): a mesma chave, desligada porque ele já existia.
   const dev = await subir(t, { caminho: '/agente?id=desenvolvedor' });
-  await dev.p.locator('[data-af="aprende-bloco"]').waitFor({ state: 'attached' });
-  assert.equal(await dev.p.locator('[data-af="aprende-bloco"]').isHidden(), true);
+  const chaveDev = dev.p.locator('[data-aprende]');
+  await chaveDev.waitFor();
+  assert.equal(await dev.p.locator('[data-af="aprende-bloco"]').isVisible(), true);
+  assert.equal(await chaveDev.getAttribute('aria-checked'), 'false');
 });
 
-test('Novo agente: a chave já vem marcada, desmarcar vale, e a ideia do Desenvolvedor esconde a chave', { skip: !CHROME, timeout: 60000 }, async t => {
+test('Novo agente: a chave já vem marcada, desmarcar vale, e a ideia do Desenvolvedor mantém a chave', { skip: !CHROME, timeout: 60000 }, async t => {
   const { p, posts } = await subir(t, { caminho: '/agentes/novo' });
   const chave = p.locator('[data-aprende]');
   await chave.waitFor();
@@ -753,7 +756,8 @@ test('Novo agente: a chave já vem marcada, desmarcar vale, e a ideia do Desenvo
   await chave.scrollIntoViewIfNeeded();
   await fotoAprende(p, 'aprende-novo-agente.png');
   await p.getByRole('button', { name: 'Desenvolver código' }).click();
-  assert.equal(await p.locator('[data-af="aprende-bloco"]').isHidden(), true);
+  assert.equal(await p.locator('[data-af="aprende-bloco"]').isVisible(), true);
+  assert.equal(await chave.getAttribute('aria-checked'), 'true');
   await p.getByRole('button', { name: 'Acompanhar as vendas' }).click();
   await chave.click();
   assert.equal(await chave.getAttribute('aria-checked'), 'false');

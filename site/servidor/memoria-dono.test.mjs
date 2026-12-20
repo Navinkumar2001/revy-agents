@@ -163,13 +163,16 @@ test('preferências: o caderno da Revy traz as gerais e vem primeiro; os outros,
   assert.ok(!JSON.stringify(d).includes('.md'));
 });
 
-test('agente da esteira não anota: não tem caderno', async (t) => {
+test('agente da esteira ou de prospecção também tem caderno, com a chave como está no registro', async (t) => {
   const c = await comPreferencias(t);
   const arquivo = join(c.raiz, 'config', 'agentes.json'), r = JSON.parse(await readFile(arquivo, 'utf8'));
   r.agentes.outro.esteira = {};
+  r.agentes['zq-inventado-7'] = { nome: 'Leads', personagem: 'vendas', faz: '', instrucoes: '', contas: [], prospeccao: {}, aprende: true };
   await writeFile(arquivo, JSON.stringify(r));
   const d = await (await c.get()).json();
-  assert.deepEqual(d.agentes.map((a) => a.id), ['revy', 'agenda', 'financas']);
+  assert.deepEqual(d.agentes.map((a) => a.id).sort(), ['agenda', 'financas', 'outro', 'revy', 'zq-inventado-7']);
+  assert.equal(d.agentes.find((a) => a.id === 'outro').aprende, false, 'quem já existia segue desligado');
+  assert.equal(d.agentes.find((a) => a.id === 'zq-inventado-7').aprende, true);
 });
 
 test('preferências: editar mantém o formato de fato, esquecer tira a linha, texto velho dá 409', async (t) => {

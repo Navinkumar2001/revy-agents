@@ -35,8 +35,9 @@ export function arquivoDaMemoria(pessoa, agente, vale) {
   return vale === "agente" && agente !== REVY ? `privado/${pessoa}/agentes/${agente}/MEMORY.md` : `privado/${pessoa}/MEMORY.md`;
 }
 
-// A chave "Aprende com você" vale quando está ligada e o agente não tem esteira (o Desenvolvedor fica de fora).
-export const aprendeLigado = (agente) => Boolean(agente) && typeof agente === "object" && agente.aprende === true && agente.esteira === undefined;
+// A chave "Aprende com você" vale quando está ligada, para todo tipo de agente (decisão do dono de 19 dez 2026: o
+// Desenvolvedor e a Prospecção também). Quem não tem a chave no registro fica desligado.
+export const aprendeLigado = (agente) => Boolean(agente) && typeof agente === "object" && agente.aprende === true;
 
 // Entrada do gateway -> { pessoa, agente } ou um motivo em português. A pessoa da entrada tem de ser a do servidor MCP.
 export function quemAprende(raiz, pessoaMcp, entrada) {

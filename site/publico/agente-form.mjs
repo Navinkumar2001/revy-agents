@@ -25,7 +25,7 @@ export function aplicarIdeia(estado, ideia, opcoes) {
   const contas = ideia.contas.map((t) => opcoes.contas.find((c) => c.toolkit === t || c.id === t)?.id).filter(Boolean);
   // A esteira vale a da ideia; sem ela, some (a ideia anterior não deixa resto). O modelo não é do agente: é da conversa.
   const { esteira, prospeccao, aprende, ...resto } = estado;
-  return { ...resto, ...(!ideia.esteira && !ideia.prospeccao && { aprende: aprende !== false }), nome: ideia.nome, faz: ideia.faz, instrucoes: ideia.instrucoes, personagem: ideia.personagem, contas: [...new Set(contas)],
+  return { ...resto, aprende: aprende !== false, nome: ideia.nome, faz: ideia.faz, instrucoes: ideia.instrucoes, personagem: ideia.personagem, contas: [...new Set(contas)],
     ...(ideia.esteira && { esteira: structuredClone(ideia.esteira) }), ...(ideia.prospeccao && { prospeccao: structuredClone(ideia.prospeccao) }) };
 }
 
@@ -64,7 +64,7 @@ export function mexido(estado, modelo) {
 // `esteira.repos` (a lista de repos de antes de 11 dez) não entra no formulário: o repo agora é de cada card.
 const semRepos = ({ repos: _, ...resto }) => resto;
 export function estadoInicial(inicial, opcoes) {
-  if (inicial) return { nome: inicial.nome, faz: inicial.faz, papel: inicial.papel ?? '', grupo: inicial.grupo ?? '', instrucoes: inicial.instrucoes ?? '', personagem: inicial.personagem, contas: [...(inicial.contas ?? [])], ...(inicial.esteira ? { esteira: semRepos(inicial.esteira) } : { ...(inicial.prospeccao ? { prospeccao: inicial.prospeccao } : { aprende: inicial.aprende === true }) }) };
+  if (inicial) return { nome: inicial.nome, faz: inicial.faz, papel: inicial.papel ?? '', grupo: inicial.grupo ?? '', instrucoes: inicial.instrucoes ?? '', personagem: inicial.personagem, contas: [...(inicial.contas ?? [])], aprende: inicial.aprende === true, ...(inicial.esteira ? { esteira: semRepos(inicial.esteira) } : inicial.prospeccao ? { prospeccao: inicial.prospeccao } : {}) };
   // Agente novo já nasce aprendendo; quem já existe começa desligado (ausente no registro).
   return { nome: '', faz: '', papel: '', grupo: '', instrucoes: '', personagem: 'ideias', contas: [], aprende: true };
 }
@@ -126,8 +126,7 @@ ${papelEGrupoHtml(opcoes, revy)}
     const chave = f && ['p', 'c', 'aprende'].find((k) => f.dataset[k] !== undefined);
     $('personagens').innerHTML = personagensHtml(opcoes, estado.personagem);
     $('contas').innerHTML = contasHtml(opcoes, estado.contas);
-    // O agente da esteira (Desenvolvedor) fica sem a chave.
-    $('aprende-bloco').hidden = estado.esteira !== undefined || estado.prospeccao !== undefined;
+    // A chave vale para todo tipo de agente, o Desenvolvedor e a Prospecção também.
     $('aprende-bloco').querySelector('[data-aprende]').setAttribute('aria-checked', String(estado.aprende === true));
     for (const c of campos) if ($(c).value !== estado[c]) $(c).value = estado[c];
     contador();

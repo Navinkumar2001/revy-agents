@@ -42,13 +42,14 @@ function fatosVivos(raiz, rel, prefixo) {
 }
 
 // Os cadernos: a Revy primeiro e depois os agentes da pessoa, com as anotações vivas (pode ser nenhuma). A Revy anota direto nas
-// preferências da pessoa, que valem para todos: são elas o caderno dela. O agente da esteira nunca anota e não tem caderno.
+// preferências da pessoa, que valem para todos: são elas o caderno dela. Todo tipo de agente tem caderno (o Desenvolvedor e a
+// Prospecção também, desde 19 dez 2026).
 // Quem está com "Aprende com você" desligado vem com `aprende: false`, e a tela o deixa fora da estante.
 function cadernosDe(raiz, pessoa) {
   if (typeof pessoa !== 'string' || !/^[a-z][a-z0-9-]*$/.test(pessoa)) return [];
   let registro, ids;
   try { registro = lerAgentes(raiz); ids = agentesDaPessoa(lerPessoas(raiz)[pessoa], registro); } catch { return []; /* registro ilegível */ }
-  return [REVY, ...ids].filter((id) => registro[id] && registro[id].esteira === undefined).map((id) => {
+  return [REVY, ...ids].filter((id) => registro[id]).map((id) => {
     const a = registro[id], revy = id === REVY;
     const itens = fatosVivos(raiz, arquivoDaMemoria(pessoa, id, 'agente'), revy ? 'g' : `a:${id}`).reverse().sort((x, y) => y.data.localeCompare(x.data));
     return { id, nome: a.nome, personagem: a.personagem, faz: a.faz || (revy ? FAZ_REVY : ''), aprende: aprendeLigado(a), itens };

@@ -44,10 +44,13 @@ test("chave desligada ou ausente recusa e não grava", () => {
   assert.throws(() => grava(sem, "chefe", "sem emoji", "geral"), /desligada/);
 });
 
-test("agente com esteira não aprende, mesmo com a chave no arquivo", () => {
+test("agente com esteira aprende com a chave ligada, como os outros; sem a chave, não", () => {
   const r = montar();
-  assert.throws(() => grava(r, "chefe--dev", "sem emoji"), /desligada/);
-  assert.equal(existsSync(join(r, "privado/chefe/agentes/dev")), false);
+  grava(r, "chefe--dev", "PR sempre em inglês");
+  assert.match(ler(r, "privado/chefe/agentes/dev/MEMORY.md"), /PR sempre em inglês/);
+  const sem = montar({ dev: false });
+  assert.throws(() => grava(sem, "chefe--dev", "sem emoji"), /desligada/);
+  assert.equal(existsSync(join(sem, "privado/chefe/agentes/dev")), false);
 });
 
 test("entrada de outra pessoa, do perfil da reflexão ou de agente inexistente é recusada", () => {
@@ -91,7 +94,7 @@ test("a config só libera o aprender a quem tem a chave ligada", () => {
   assert.equal(nega("chefe", "chefe"), false);
   assert.equal(nega("chefe--financas", "chefe"), false);
   assert.equal(nega("chefe--agenda", "chefe"), true);
-  assert.equal(nega("chefe--dev", "chefe"), true);
+  assert.equal(nega("chefe--dev", "chefe"), false, "a chave vale para o agente da esteira também");
   assert.equal(nega("ana--financas", "ana"), false);
   assert.equal(nega("ana--agenda", "ana"), true);
   assert.equal(nega("reflexao", "reflexao"), true);
@@ -248,7 +251,9 @@ test("prompt: chave desligada não traz instrução, mas a memória geral contin
   const desligado = contextoDePreferencias(r, "chefe--agenda");
   assert.doesNotMatch(desligado, /Aprende com você/);
   assert.match(desligado, /- sem emoji/);
-  assert.equal(contextoDePreferencias(r, "chefe--dev").includes("Aprende com você"), false);
+  // O agente da esteira segue a chave dele, como os outros.
+  assert.equal(contextoDePreferencias(r, "chefe--dev").includes("Aprende com você"), true);
+  assert.equal(contextoDePreferencias(montar({ dev: false }), "chefe--dev").includes("Aprende com você"), false);
   const so = montar({ revy: false });
   assert.equal(contextoDePreferencias(so, "chefe"), "");
 });
@@ -306,7 +311,8 @@ test("Claude Code: as duas memórias vão no prompt e a chave decide a instruç�
   assert.match(revy, /mcp__memoria__aprender/);
   assert.doesNotMatch(contextoParaClaudeCode(r, "chefe", "agenda"), /mcp__memoria__aprender/);
   assert.doesNotMatch(contextoParaClaudeCode(montar({ revy: false }), "chefe", "revy"), /mcp__memoria__aprender/);
-  assert.equal(quemAprende(r, "chefe", "chefe--dev").erro !== undefined, true);
+  assert.equal(quemAprende(r, "chefe", "chefe--dev").erro, undefined);
+  assert.equal(quemAprende(montar({ dev: false }), "chefe", "chefe--dev").erro !== undefined, true);
 });
 
 // ---- apagar e sincronizar ----
