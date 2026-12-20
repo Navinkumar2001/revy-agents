@@ -21,7 +21,7 @@
 .campo-m input,.campo-m textarea{border:1px solid var(--line);border-radius:10px;background:var(--poco);color:var(--ink);padding:11px 12px;font:15px/1.6 Manrope,system-ui,sans-serif}
 .campo-m textarea{resize:vertical;min-height:130px}
 .campo-m input:focus,.campo-m textarea:focus{outline:0;border-color:var(--line-forte)}
-.campo-par{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 16px;margin:12px 0}
+.campo-par{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:start;gap:12px 16px;margin:12px 0}
 .campo-par .campo-m{margin:0}
 .campo-m label{color:var(--muted)}
 .campo-m .opc{font-weight:500;opacity:.8}
@@ -111,3 +111,5 @@
 .mdl-bts .acao{min-height:44px}
 @media(max-width:560px){.mdl{max-height:calc(100dvh - 24px)}.mdl-in{padding:18px 16px 18px}.mdl-lista{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.mdl-abrir,.mdl-cartao{transition:none}.mdl-abrir:hover,.mdl-cartao:hover{transform:none}.mdl[open]{animation:none}}
+.agente-form .vazio{margin:0;padding:12px 0;color:var(--muted);font-size:14px;line-height:1.5}
+.agente-form .vazio a{color:var(--ink);font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-forte)}

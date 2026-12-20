@@ -51,12 +51,14 @@ export const ehCredencialDeModelo = (nome) => NOMES_DE_CREDENCIAL.some((v) => no
 export const CHAVES_MODELO = Object.fromEntries(Object.entries(CREDENCIAIS).map(([provedor, [variavel]]) => [provedor, variavel]));
 // Modelo padrão pelo que está conectado: um por provedor, nessa ordem.
 export const PREFERENCIA = ['opencode-go/deepseek-v4.1-flash', 'deepseek/deepseek-flash', 'anthropic/claude-sonnet-5-5'];
-export const CONECTE_UM_MODELO = 'Conecte um modelo: no seu terminal, rode node ops/agente/modelos.mjs chave opencode-go (DeepSeek) ou node ops/agente/modelos.mjs chave anthropic (Claude).';
-// No app de desktop (modo B) não há terminal: a chave entra pela tela de conectar contas do próprio app.
-export const CONECTE_PELO_APP = 'Conecte um modelo: clique no ícone da Revy perto do relógio e escolha "Conectar contas".';
+// O aviso vai a quem usa o painel: aponta o passo de Configurações (o botão Conectar do chat abre o passo), nunca o terminal.
+export const CONECTE_UM_MODELO = 'Conecte um modelo no passo DeepSeek ou no passo Claude de Configurações.';
+// No app de desktop (modo B) a chave entra pela tela de conectar contas do próprio app. O painel pode estar aberto no
+// celular: a frase não diz onde fica o ícone.
+export const CONECTE_PELO_APP = 'Conecte um modelo no app da Revy, no computador: abra o menu dela e escolha “Conectar contas”.';
 // Com o Claude Code logado o dono já tem um modelo (o Claude): o que falta é só a chave do gateway, para o que roda nele.
-export const FALTA_CHAVE_DO_GATEWAY = 'Falta a chave do DeepSeek (ou OpenCode) para isto. No seu terminal, rode node ops/agente/modelos.mjs chave opencode-go.';
-export const FALTA_CHAVE_PELO_APP = 'Falta a chave do DeepSeek (ou OpenCode) para isto. Conecte em: ícone da Revy perto do relógio → Conectar contas.';
+export const FALTA_CHAVE_DO_GATEWAY = 'Falta a chave do DeepSeek para isto. Conecte no passo DeepSeek de Configurações.';
+export const FALTA_CHAVE_PELO_APP = 'Falta a chave do DeepSeek para isto. Conecte no app da Revy, no computador: menu dela › “Conectar contas”.';
 // `claudeCode`: o Claude Code está logado (o turno que pediu o gateway não é o do Claude).
 export const conecteUmModelo = (env = process.env, { claudeCode = false } = {}) => {
   const desktop = env.BRAIN_SUPERVISOR === 'desktop';
@@ -128,6 +130,8 @@ export const opcoesDaConversa = (env = process.env, precos = {}, { claudeCode = 
 // Claude Code, o Desenvolvedor e a Prospecção, usa o Claude Code para os três) e qual vem marcado. A tela não vê motor nenhum.
 // Cada modelo vem com `disponivel` e, quando não roda, o `aviso` do que falta; a tela só deixa escolher o que roda.
 export const AVISO_SEM_CHAVE_DEEPSEEK = 'Falta a chave. Conecte no passo DeepSeek de Configurações.';
+// DeepSeek e Ember sem a chave: o mesmo aviso nos dois, que a tela mostra uma vez só, embaixo deles (seletor-modelo.mjs).
+export const AVISO_SEM_CHAVE_DOS_DOIS = 'DeepSeek e Ember usam a mesma chave. Conecte no passo DeepSeek de Configurações.';
 export const AVISO_SEM_CLAUDE = 'Falta entrar no Claude. Conecte no passo Claude de Configurações.';
 export const TIPOS_SO_CLAUDE_CODE = Object.freeze(['desenvolvedor', 'prospeccao']);
 const DO_CLAUDE_CODE = [CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, CLAUDE_CODE];
@@ -135,10 +139,15 @@ const DO_CLAUDE_CODE = [CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, CLAUDE_CODE];
 // esteira, ops/esteira/config.mjs); a Prospecção, no DeepSeek (o padrão do bloco dela, ops/prospeccao/config.mjs).
 const PADRAO_DO_TIPO = { desenvolvedor: CLAUDE_CODE.ref, prospeccao: CLAUDE_CODE_DEEPSEEK.ref };
 const itemDoSeletor = ({ ref, nome, esforcos, padrao, contexto, entrada = null }, aviso) => ({ ref, nome, esforcos: [...esforcos], padrao, contexto, entrada, disponivel: !aviso, aviso: aviso || null });
+// Os dois sem a chave: um aviso só, que diz que a chave é a mesma.
+const juntarAvisos = (modelos) => {
+  const semChave = modelos.filter((m) => m.aviso === AVISO_SEM_CHAVE_DEEPSEEK);
+  return semChave.length > 1 ? modelos.map((m) => (m.aviso === AVISO_SEM_CHAVE_DEEPSEEK ? { ...m, aviso: AVISO_SEM_CHAVE_DOS_DOIS } : m)) : modelos;
+};
 // `claudeCode`: o Claude Code existe neste painel (terminalLigado). `tipo`: o de tipoDoAgente ('comum' por padrão).
 export function seletorDoTipo(tipo = 'comum', { env = process.env, precos = {}, claudeCode = false } = {}) {
   if (TIPOS_SO_CLAUDE_CODE.includes(tipo)) {
-    const modelos = DO_CLAUDE_CODE.map((m) => itemDoSeletor({ ...m, nome: NOMES_DO_SELETOR[m === CLAUDE_CODE ? 'claude' : m === CLAUDE_CODE_EMBER ? 'ember' : 'deepseek'] }, ehClaudeCodeOpencode(m.ref) && !temClaudeCodeDeepseek(env) ? AVISO_SEM_CHAVE_DEEPSEEK : null));
+    const modelos = juntarAvisos(DO_CLAUDE_CODE.map((m) => itemDoSeletor({ ...m, nome: NOMES_DO_SELETOR[m === CLAUDE_CODE ? 'claude' : m === CLAUDE_CODE_EMBER ? 'ember' : 'deepseek'] }, ehClaudeCodeOpencode(m.ref) && !temClaudeCodeDeepseek(env) ? AVISO_SEM_CHAVE_DEEPSEEK : null)));
     const marcado = modelos.find((m) => m.ref === PADRAO_DO_TIPO[tipo] && m.disponivel) ?? modelos.find((m) => m.disponivel);
     return { modelos, padrao: marcado ? { modelo: marcado.ref, esforco: marcado.padrao } : null };
   }
@@ -147,11 +156,11 @@ export function seletorDoTipo(tipo = 'comum', { env = process.env, precos = {}, 
   const doNome = (nome) => rodam.find((m) => m.nome === nome);
   const faltando = (ref, nome, aviso) => itemDoSeletor({ ...MODELOS.find((m) => m.ref === ref), nome }, aviso);
   const ember = `opencode-go/${EMBER_ID}`;
-  const modelos = [
+  const modelos = juntarAvisos([
     doNome(NOMES_DO_SELETOR.deepseek) ? itemDoSeletor(doNome(NOMES_DO_SELETOR.deepseek)) : faltando(MODELOS[0].ref, NOMES_DO_SELETOR.deepseek, AVISO_SEM_CHAVE_DEEPSEEK),
     ...(FORA_DO_SELETOR.includes(ember) ? [] : [doNome(NOMES_DO_SELETOR.ember) ? itemDoSeletor(doNome(NOMES_DO_SELETOR.ember)) : faltando(ember, NOMES_DO_SELETOR.ember, AVISO_SEM_CHAVE_DEEPSEEK)]),
     doNome(NOMES_DO_SELETOR.claude) ? itemDoSeletor(doNome(NOMES_DO_SELETOR.claude)) : faltando('anthropic/claude-sonnet-5-5', NOMES_DO_SELETOR.claude, AVISO_SEM_CLAUDE),
-  ];
+  ]);
   // Sem chave do gateway, o primeiro que roda (o Claude), como a tela já fazia.
   const primeiro = modelos.find((m) => m.disponivel);
   return { modelos, padrao: padraoDaConversa(env) ?? (primeiro ? { modelo: primeiro.ref, esforco: primeiro.padrao } : null) };

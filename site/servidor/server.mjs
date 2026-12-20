@@ -340,7 +340,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.projeto && { projeto: t.projeto }), ...(t.resumo && { resumo: t.resumo }), ...(motor && { agente: motor.agente }),
         ouvirNoMeio: true, nota, meioAntes, aoMeio, aoProcesso });
     }
-    if (motor?.soClaudeCode) throw erro(409, 'Esse agente roda no Claude Code.');
+    if (motor?.soClaudeCode) throw erro(409, 'Este agente não roda nesse modelo. Escolha outro no seletor.');
     return agente.enviar({ texto, conversa: t.conversa, ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.anexos?.length && { anexos: t.anexos }), ...(t.projeto && { projeto: t.projeto }), ...(t.navegador && { navegador: t.navegador }),
       ...(t.tela && { tela: t.tela }), ...(t.criar && { criar: t.criar }), ...(t.resumo && { resumo: t.resumo }), escolha: t.escolha ?? {}, pessoa: t.sessao ?? undefined, ...(motor && { entrada: motor.entrada, agente: motor.agente }), nota, unidade });
   };

@@ -1085,7 +1085,8 @@ test('seletor único: "<modelo> · <esforço>" no campo; o menu tem os modelos e
   await escolherNoMenu(novo.p, 'esforco', 'max');
   assert.equal(await novo.p.locator('#escolher-esforco').inputValue(), 'max');
   assert.equal(await novo.p.locator('#menu-modelo').isVisible(), false, 'escolher o esforço fecha o menu');
-  assert.match(await novo.p.locator('#seletor').innerText(), /Máximo/);
+  // Em 390 o esforço fica só no menu (o campo vem primeiro); o rótulo do botão ainda diz qual é.
+  assert.match(await novo.p.locator('#seletor').getAttribute('aria-label'), /máximo/i);
   assert.deepEqual([...comum.erros, ...novo.erros], []);
 });
 

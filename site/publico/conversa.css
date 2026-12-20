@@ -124,10 +124,12 @@
 .cv-troca:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 .cv-troca p{margin:0 0 calc(10*var(--u));color:var(--ink);font-size:calc(13*var(--u));line-height:1.65;max-width:72ch}
 .cv-troca-acoes{display:flex;flex-wrap:wrap;gap:calc(8*var(--u))}
-.agente-motivo{margin:calc(4*var(--u)) auto 0;width:calc(100% - 2*var(--cv-margem));max-width:var(--cv-teto);padding:calc(12*var(--u)) calc(14*var(--u));background:var(--line-forte);border:1px solid var(--revy-cinza);border-radius:calc(10*var(--u));color:var(--text);font-size:calc(12*var(--u));line-height:1.7;overflow-wrap:anywhere}
-.agente-motivo-acao{display:inline-flex;align-items:center;min-height:calc(28*var(--u));margin-left:calc(6*var(--u));padding:0 calc(12*var(--u));border-radius:calc(8*var(--u));background:var(--text);color:var(--bg);font-weight:650;text-decoration:none;white-space:nowrap}
-.agente-motivo-acao:hover{opacity:.88}
-.agente-motivo-acao:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* Motivo do agente (modelo faltando, agente indisponível): o aviso de atenção do chat, o mesmo da fala interrompida. */
+.agente-motivo{margin:calc(4*var(--u)) auto 0;width:calc(100% - 2*var(--cv-margem));max-width:var(--cv-teto);box-sizing:border-box;padding:calc(12*var(--u)) calc(16*var(--u));background:color-mix(in srgb,var(--warn) 7%,var(--bg));border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);border-radius:calc(12*var(--u));color:var(--ink);font-size:calc(13.5*var(--u));line-height:1.65;overflow-wrap:anywhere}
+.agente-motivo-acao{display:inline-flex;align-items:center;min-height:calc(32*var(--u));margin-left:calc(8*var(--u));padding:0 calc(14*var(--u));border-radius:calc(8*var(--u));background:var(--acao);color:var(--on-accent);font-weight:650;text-decoration:none;white-space:nowrap;vertical-align:middle}
+.agente-motivo-acao:hover{background:var(--azul)}
+.agente-motivo-acao:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+@media (pointer:coarse){.agente-motivo-acao{min-height:calc(44*var(--u))}}
 
 /* mensagens */
 .cv-rolagem{flex:1;min-height:0;overflow-y:auto;padding:calc(12*var(--u)) max(var(--cv-margem),calc((100% - var(--cv-teto))/2)) calc(24*var(--u));scroll-behavior:auto;overscroll-behavior:contain;overflow-anchor:none /* quem decide se a conversa rola é o rolar(); o navegador não acompanha o fim sozinho */}
@@ -229,7 +231,7 @@
 .editor-page{--anel-campo:0 0 0 3px color-mix(in srgb,var(--claro) 14%,transparent)}
 .cv-composer:focus-within{border-color:var(--claro);box-shadow:0 calc(10*var(--u)) calc(30*var(--u)) rgba(0,0,0,.28),var(--anel-campo)}
 .cv-composer textarea{flex:1;min-width:0;display:block;resize:none;max-height:calc(208*var(--u));padding:calc(8*var(--u)) 0;border:0;background:transparent;color:var(--ink);caret-color:var(--claro);font:calc(15*var(--u))/1.6 Manrope,sans-serif;overflow-y:auto}
-.cv-composer textarea::placeholder{color:var(--text-muted)}
+.cv-composer textarea::placeholder{color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cv-composer textarea:focus,.cv-composer textarea:focus-visible{outline:0;box-shadow:none}
 .cv-composer textarea:disabled{opacity:.6}
 .cv-botoes{display:flex;align-items:center;gap:calc(4*var(--u));flex:none}
@@ -306,11 +308,13 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 /* fila: mensagens escritas enquanto a conversa responde. Ficam na conversa, depois do turno em curso, como no Claude. */
 .cv-fila{margin:calc(-12*var(--u)) 0 calc(28*var(--u));padding:0;list-style:none;display:grid;gap:calc(10*var(--u));justify-items:end}
 .cv-fila[hidden]{display:none}
-.cv-fila-item{max-width:85%;min-width:0;display:grid;gap:calc(6*var(--u));justify-items:end;animation:entra .22s var(--mola)}
-.editor-page .cv-fila-bolha{display:grid;gap:2px;max-width:100%;min-width:0;padding:calc(9*var(--u)) calc(16*var(--u));text-align:left;border:1px dashed var(--line-forte);border-radius:calc(20*var(--u)) calc(20*var(--u)) calc(6*var(--u)) calc(20*var(--u));background:transparent;color:var(--muted);font:inherit;font-size:calc(15*var(--u));line-height:1.6;cursor:pointer}
+.cv-fila-item{max-width:80%;min-width:0;display:grid;gap:calc(6*var(--u));justify-items:end;animation:entra .22s var(--mola)}
+/* Um desenho só para o item da fila, no chat comum e no card: a pílula da fala do dono, vazada e tracejada, com o texto, os
+   anexos e a dica dentro. Quando roda, a bolha só ganha o fundo: nada muda de lugar. */
+.editor-page .cv-fila-bolha{display:grid;gap:2px;max-width:100%;min-width:0;padding:calc(8*var(--u)) calc(16*var(--u));text-align:left;border:1px dashed var(--line-forte);border-radius:calc(20*var(--u));background:transparent;color:var(--text-muted);font:inherit;font-size:calc(15*var(--u));line-height:1.6;cursor:pointer}
 .editor-page .cv-fila-bolha:hover{border-color:var(--muted)}
 .cv-fila-texto{white-space:pre-wrap;overflow-wrap:anywhere}
-.cv-fila-dica{font-size:calc(11.5*var(--u));line-height:1.4;color:var(--revy-cinza)}
+.cv-fila-dica{font-size:calc(11.5*var(--u));line-height:1.4;color:var(--text-muted)}
 .cv-fila-acoes{display:none;gap:calc(6*var(--u));flex-wrap:wrap;justify-content:flex-end}
 .cv-fila-item.aberto .cv-fila-acoes,.cv-msg.user.aberto>.cv-fila-acoes{display:flex}
 /* Anexos que vão junto do item: formato e nome, numa linha discreta dentro da bolha. */
@@ -318,12 +322,14 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-fila-anexo{display:inline-flex;align-items:center;gap:calc(6*var(--u));max-width:100%;min-width:0;padding:2px calc(8*var(--u)) 2px calc(4*var(--u));border-radius:calc(6*var(--u));background:var(--raised);color:var(--ink);font-size:calc(12.5*var(--u));line-height:1.5}
 .cv-fila-anexo-selo{padding:0 calc(4*var(--u));border-radius:calc(4*var(--u));background:var(--hover);color:var(--muted);font-size:calc(10.5*var(--u));font-weight:700;letter-spacing:.03em}
 .cv-fila-anexo-nome{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.editor-page .cv-fila-acoes button{min-height:calc(30*var(--u));padding:0 calc(12*var(--u));border-radius:calc(8*var(--u));font-size:calc(13*var(--u));font-weight:600;background:var(--raised);border:1px solid var(--line);color:var(--ink)}
+.editor-page .cv-fila-acoes button{min-height:calc(32*var(--u));padding:0 calc(12*var(--u));border-radius:calc(8*var(--u));font-size:calc(13*var(--u));font-weight:600;background:var(--raised);border:1px solid var(--line);color:var(--ink)}
 .editor-page .cv-fila-acoes button:hover{background:var(--hover)}
 .editor-page .cv-fila-acoes .cv-fila-agora{background:var(--acao);border-color:var(--acao);color:var(--on-accent)}
 .editor-page .cv-fila-acoes .cv-fila-agora:hover{background:var(--azul)}
 .editor-page .cv-fila-parada .cv-fila-bolha{border-style:solid;cursor:default}
 @media (prefers-reduced-motion:reduce){.cv-fila-item{animation:none}}
+/* No toque, Rodar agora, Editar e Tirar têm o alvo de 44px. */
+@media (pointer:coarse){.editor-page .cv-fila-acoes button{min-height:calc(44*var(--u));padding:0 calc(16*var(--u))}}
 
 /* anexos: prévia no compositor, miniaturas na mensagem, lightbox */
 .cv-pane{position:relative}
@@ -717,12 +723,20 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-msg.user.subiu .cv-corpo{animation:cv-subiu .22s ease-out}
 @keyframes cv-subiu{from{opacity:.4;transform:translateY(calc(6*var(--u)))}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.cv-msg.user.subiu .cv-corpo{animation:none}}
-.cv-msg.user.na-fila .cv-corpo{background:transparent;box-shadow:none;outline:1px dashed var(--line-forte);outline-offset:-1px;color:var(--text-muted)}
+.cv-msg.user.na-fila .cv-corpo{background:transparent;box-shadow:none;outline:1px dashed var(--line-forte);outline-offset:-1px;color:var(--text-muted);cursor:pointer}
+.cv-msg.user.na-fila .cv-corpo:hover{outline-color:var(--muted)}
+/* Enquanto espera, os anexos vão na linha discreta dentro da bolha (como na fila comum) e as miniaturas saem; lida, voltam. */
+.cv-msg.user.na-fila:has(.cv-corpo>.cv-fila-anexos) .cv-anexos,.cv-msg.user:not(.na-fila) .cv-corpo>.cv-fila-anexos{display:none}
+.cv-msg.user:not(.na-fila):not(.ouvindo):not(.tirada) .cv-fila-so-anexo{display:none}
 .cv-msg.user.na-fila>.cv-fila-acoes{margin-top:2px}
 /* Tirada da fila do card: fica riscada, e o aviso para ele desconsiderar vem logo abaixo. */
 .cv-msg.user.tirada .cv-corpo{background:transparent;box-shadow:none;outline:1px dashed var(--line);outline-offset:-1px;color:var(--text-muted);text-decoration:line-through;text-decoration-color:var(--line-forte)}
-.editor-page .cv-fila-card{padding:2px calc(4*var(--u));border:0;border-radius:calc(6*var(--u));background:transparent;color:var(--text-muted);font:500 calc(12*var(--u))/1.4 Manrope,system-ui,sans-serif;cursor:pointer}
-.editor-page .cv-fila-card:hover:not(:disabled){color:var(--ink)}
+/* A dica do card numa linha só dela, no fim da bolha. O botão é inline-block: o risco da mensagem tirada não passa para ele. */
+.cv-fila-linha{display:block;font-size:calc(11.5*var(--u));line-height:1.4}
+/* Na bolha do card a linha de anexos não é lista de texto: sem o recuo e a margem das listas da fala. */
+.cv-corpo>.cv-fila-anexos{margin:2px 0;padding:0;white-space:normal}
+.editor-page .cv-fila-card{display:inline-block;vertical-align:top;min-height:0;margin:2px 0 0;padding:0;border:0;border-radius:calc(4*var(--u));background:transparent;color:var(--text-muted);font:inherit;font-size:calc(11.5*var(--u));line-height:1.4;text-align:left;white-space:normal;cursor:pointer}
+.cv-msg.user:not(.na-fila):not(.tirada) .cv-fila-card{color:inherit;opacity:.75}
 .editor-page .cv-fila-card:disabled{cursor:default;opacity:1}
 .cv-fila-card:focus-visible{outline:2px solid var(--gelo);outline-offset:1px}
 .editor-page .es-secundario.confirmando{border-color:var(--warn);color:var(--warn)}
@@ -820,6 +834,8 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-rolagem{padding-top:calc(16*var(--u))}
 .cv-msg{margin-bottom:calc(10*var(--u));line-height:1.6}
 .cv-msg.user .cv-corpo{max-width:80%;padding:calc(8*var(--u)) calc(16*var(--u));border-radius:calc(20*var(--u));background:var(--ink);color:var(--bg)}
+/* Com anexo, a coluna já limita a largura (85%): a bolha ocupa a coluna toda, como a do item da fila. */
+.cv-msg.user .cv-user-col .cv-corpo{max-width:100%}
 .cv-msg.user .cv-chip{background:color-mix(in srgb,var(--bg) 18%,transparent);color:inherit}
 .cv-msg.assistant{display:flex;flex-direction:column;align-items:flex-start;gap:calc(6*var(--u))}
 .cv-msg.assistant>.cv-marca{display:none}
@@ -915,6 +931,9 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 /* Modelo que não roda (sem chave, sem login): apagado, com o aviso do que falta em cor de estado, legível. */
 .cv-menu-modelo-item.sem-uso .cv-menu-ic,.cv-menu-modelo-item.sem-uso .cv-menu-texto b{opacity:.45}
 .cv-menu-texto .cv-menu-aviso{color:var(--warn);line-height:1.35;margin-top:1px}
+/* O aviso que vale para os modelos de cima (a mesma chave): alinhado ao texto deles, fora dos rádios. */
+.cv-menu-aviso-junto{margin:calc(-2*var(--u)) calc(10*var(--u)) calc(6*var(--u)) calc(38*var(--u));color:var(--warn);font-size:calc(12*var(--u));line-height:1.35}
+.cv-seletor.sem-uso .cv-seletor-esforco{color:var(--warn)}
 .cv-seletor.sem-modelo .cv-seletor-nome{color:var(--muted);font-weight:500}
 /* Modelo travado no card do Desenvolvedor: só texto, sem cara de botão. */
 .cv-menu-modelo-fixo{display:flex;align-items:center;gap:calc(10*var(--u));min-height:calc(40*var(--u));padding:calc(8*var(--u)) calc(10*var(--u));color:var(--ink);font-size:calc(14*var(--u));cursor:default}
@@ -922,8 +941,9 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-menu-texto b{font-weight:650}
 .cv-menu-texto span{font-size:calc(12*var(--u));color:var(--muted)}
 .cv-menu-certo{width:calc(16*var(--u));height:calc(16*var(--u));fill:none;stroke:currentColor;stroke-width:2.4}
-.cv-menu-esforcos{display:flex;flex-wrap:wrap;gap:calc(4*var(--u));padding:0 calc(4*var(--u)) calc(4*var(--u))}
-.editor-page .cv-menu-esforco{flex:1 0 auto;min-height:calc(34*var(--u));padding:0 calc(8*var(--u));border:1px solid var(--line);border-radius:calc(8*var(--u));background:transparent;color:var(--muted);font:600 calc(12.5*var(--u)) Manrope,system-ui,sans-serif;cursor:pointer}
+/* Esforço em grade de 3 colunas iguais: nenhuma pílula estica para encher a última linha. */
+.cv-menu-esforcos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:calc(4*var(--u));padding:0 calc(4*var(--u)) calc(4*var(--u))}
+.editor-page .cv-menu-esforco{min-width:0;min-height:calc(34*var(--u));padding:0 calc(6*var(--u));border:1px solid var(--line);border-radius:calc(8*var(--u));background:transparent;color:var(--muted);font:600 calc(12.5*var(--u)) Manrope,system-ui,sans-serif;cursor:pointer}
 .editor-page .cv-menu-esforco[aria-checked=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 .editor-page .cv-menu-esforco[aria-disabled=true]:not([aria-checked=true]){opacity:.45;cursor:default}
 .cv-menu-conta{display:flex;align-items:center;gap:calc(8*var(--u));margin:calc(6*var(--u)) calc(8*var(--u)) 0;font-size:calc(12*var(--u));color:var(--muted)}
@@ -939,10 +959,10 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-chip-projeto button{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0 2px;line-height:1}
 .cv-chip-projeto.arquivado{opacity:.7}
 @media(max-width:520px){
-  .cv-msg.user .cv-corpo{max-width:88%}
+  .cv-msg.user .cv-corpo,.cv-fila-item{max-width:88%}
   .editor-page .cv-seletor{padding:0 calc(6*var(--u));gap:calc(4*var(--u))}
-  .cv-seletor-ponto,.cv-seletor-esforco:not(:empty)+.cv-seletor-seta{display:none}
-  .cv-seletor-esforco{font-size:calc(12*var(--u))}
+  /* O esforço fica só no menu: no celular o nome do modelo e o campo dividem a linha, e o campo vem primeiro. */
+  .cv-seletor-ponto,.cv-seletor-esforco{display:none}
   .cv-menu-modelo{right:calc(-46*var(--u));width:calc(330*var(--u));max-width:calc(100vw - calc(20*var(--u)))}
   .cv-menu .cv-proj-menu{left:0;bottom:calc(100% + calc(6*var(--u)))}
   .cv-chip-projeto{max-width:30%}

@@ -13,7 +13,7 @@ import { criarServidor } from './server.mjs';
 import { criarAgente } from './agente.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
-import { AVISO_SEM_CHAVE_DEEPSEEK, CONECTE_PELO_APP } from '../../ops/agente/modelo.mjs';
+import { AVISO_SEM_CHAVE_DOS_DOIS, CONECTE_PELO_APP } from '../../ops/agente/modelo.mjs';
 
 const CHROME = encontrarChrome();
 const FOTOS = process.env.AVISO_FOTOS;
@@ -85,7 +85,9 @@ for (const tema of ['light', 'dark']) {
     await revy.p.locator('#seletor').click();
     const deepseek = revy.p.locator('#lista-modelos [data-modelo="opencode-go/deepseek-v4.1-flash"]');
     assert.equal(await deepseek.getAttribute('aria-disabled'), 'true');
-    assert.equal(await deepseek.locator('.cv-menu-aviso').innerText(), AVISO_SEM_CHAVE_DEEPSEEK);
+    // DeepSeek e Ember usam a mesma chave: um aviso só, embaixo dos dois, fora dos itens.
+    assert.equal(await deepseek.locator('.cv-menu-aviso').count(), 0);
+    assert.deepEqual(await revy.p.locator('#lista-modelos .cv-menu-aviso').allInnerTexts(), [AVISO_SEM_CHAVE_DOS_DOIS]);
     await deepseek.click({ force: true });
     assert.equal(await revy.p.locator('#escolher-modelo').inputValue(), 'claude-code', 'clicar no apagado não troca');
     await foto(revy.p, `revy-menu-sem-chave-${tema}-1440.png`);

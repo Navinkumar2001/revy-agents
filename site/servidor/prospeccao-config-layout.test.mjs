@@ -13,7 +13,7 @@ import { definirSenha } from "../../ops/pessoas/senha.mjs";
 import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho } from "../../ops/prospeccao/nichos.mjs";
 import { bancoDeTeste, semBanco } from "../../ops/testes/banco-teste.mjs";
 import { criarServidor } from "./server.mjs";
-import { AVISO_SEM_CHAVE_DEEPSEEK } from "../../ops/agente/modelo.mjs";
+import { AVISO_SEM_CHAVE_DOS_DOIS } from "../../ops/agente/modelo.mjs";
 
 const CHROME = encontrarChrome();
 // Fotos: PROSPECCAO_CONFIG_FOTOS=<pasta>.
@@ -239,7 +239,7 @@ test("Avançado: modelo, fila, lojas por cidade e lembrete no Salvar da página;
   assert.ok(await av.getByLabel("Lojas por cidade em cada busca").isVisible());
   // O mesmo menu do chat (decisão do dono, 20 dez): o DeepSeek salvo sem chave fica marcado, com o mesmo aviso do chat; o Ember,
   // sem chave, aparece apagado e não dá para escolher. Nenhum texto cita o motor nem o OpenCode.
-  assert.ok(await av.locator(".pc-campo .pc-dica", { hasText: AVISO_SEM_CHAVE_DEEPSEEK }).isVisible());
+  assert.ok(await av.locator(".pc-campo .pc-dica", { hasText: AVISO_SEM_CHAVE_DOS_DOIS }).isVisible());
   assert.equal(await av.getByLabel("Conta do Claude").isVisible(), false, "o DeepSeek não usa conta");
   const botao = av.locator(".seletor-modelo .cv-seletor");
   assert.match(await botao.innerText(), /DeepSeek/);
@@ -247,7 +247,10 @@ test("Avançado: modelo, fila, lojas por cidade e lembrete no Salvar da página;
   const menu = av.locator(".seletor-modelo .cv-menu");
   assert.deepEqual(await menu.locator(".cv-menu-texto b").allTextContents(), ["DeepSeek", "Ember", "Claude"]);
   assert.equal(await menu.locator('[data-modelo="claude-code-ember"]').getAttribute("aria-disabled"), "true");
-  assert.equal(await menu.locator('[data-modelo="claude-code-ember"] .cv-menu-aviso').innerText(), AVISO_SEM_CHAVE_DEEPSEEK);
+  // O marcado que não roda: o botão diz "Não conectado" e o menu não põe ✓ nele; o aviso da chave vem uma vez, embaixo dos dois.
+  assert.match(await botao.innerText(), /Não conectado/);
+  assert.equal(await menu.locator('[data-modelo="claude-code-deepseek"] .cv-menu-certo').count(), 0);
+  assert.deepEqual(await menu.locator(".cv-menu-aviso").allInnerTexts(), [AVISO_SEM_CHAVE_DOS_DOIS]);
   assert.deepEqual(await menu.locator("[data-esforco]").allTextContents(), ["Padrão (alto)", "Baixo", "Médio", "Alto", "Muito alto", "Máximo"]);
   assert.doesNotMatch(await av.innerText(), /opencode|claude code|openclaw/i);
   if (FOTOS) await av.screenshot({ path: join(FOTOS, "avancado-modelo-menu.png") });
