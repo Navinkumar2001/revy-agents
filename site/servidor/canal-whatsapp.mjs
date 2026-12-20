@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { registrarErro } from '../../ops/comum/erros.mjs';
 import { ambienteComRaizes, scriptDoMotor } from '../../ops/comum/raizes.mjs';
 import { erro } from './skills.mjs';
+import { ehObjeto as objeto } from '../../ops/comum/util.mjs';
 
 // Quem lê é o dono do escritório: sem termo técnico. O pedido de ajuda é sempre "Avise quem instalou a Revy."
 export const TEXTOS = {
@@ -33,7 +34,6 @@ const INICIOS = 5, JANELA_MS = 10 * 60000;
 // O agente descarta o fluxo de login depois de 3 minutos; o painel para um pouco antes.
 const VALIDADE_MS = 175_000;
 const ESPERA_MS = 25_000;
-const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const malformado = () => Object.assign(new Error('resposta inesperada'), { tipo: 'malformado' });
 
 // O agente entrega o QR como data URL de PNG. Qualquer outra coisa (outro tipo, URL, base64 que não é PNG) vira null.

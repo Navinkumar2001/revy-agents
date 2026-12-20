@@ -17,7 +17,7 @@
 //   node --env-file=.env ops/agente/provedor.mjs [--forcar] [--raiz <dir>]    mede e imprime
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { montarConfig } from "./config.mjs";
 import { lerModelo } from "./modelo.mjs";

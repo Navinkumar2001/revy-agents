@@ -14,6 +14,7 @@ import { fatosDe } from '../../ops/empresa/fatos.mjs';
 import { listarProjetos, podeVer } from '../../ops/empresa/projetos.mjs';
 import { contasDoRegistro, contasPermitidas, podeUsar } from '../../ops/conexoes/composio-donas.mjs';
 import { nomeDe } from './perfil.mjs';
+import { ehObjeto as objeto } from '../../ops/comum/util.mjs';
 
 export const LIMITE_CAMADA = 5000;
 export const LIMITE_TOTAL = 20000;
@@ -23,7 +24,6 @@ const CONTROLES = new RegExp('[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u2
 // Faltou conexão no app: a camada é pulada em silêncio (diferente de erro, que vira "indisponível").
 export class SemConexao extends Error {}
 
-const objeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const limpo = (s) => String(s ?? '').replace(CONTROLES, ' ').replace(/\s+/g, ' ').trim();
 const corta = (s, n) => { const t = limpo(s); return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t; };
 

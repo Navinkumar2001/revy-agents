@@ -3,6 +3,10 @@
 // disco nem relógio: `agora` vem de fora. Os números padrão (escada, tetos) moram na configuração.
 
 export const FUSO = "America/Sao_Paulo";
+
+// Data vinda do banco (Date ou texto) em ISO ou em ms; null e undefined viram null.
+export const iso = (d) => (d == null ? null : new Date(d).toISOString());
+export const ms = (d) => (d == null ? null : new Date(d).getTime());
 export const HORARIO_PADRAO = { inicio: 9, fim: 18, dias: [1, 2, 3, 4, 5] };
 
 const DIAS = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };

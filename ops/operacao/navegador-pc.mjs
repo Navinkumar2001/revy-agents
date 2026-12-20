@@ -5,8 +5,8 @@
 //
 // Uso: npm run navegador:pc   (lê PLAYWRIGHT_MCP_EXTENSION_TOKEN do .env do PC)
 import { spawn } from "node:child_process";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { portaDoPc } from "../claude-code/navegadores.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";

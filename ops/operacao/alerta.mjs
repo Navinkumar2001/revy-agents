@@ -19,7 +19,7 @@
 //   node --env-file=.env ops/operacao/alerta.mjs teste     manda um alerta de teste pelo canal ativo
 import { existsSync, readFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { connect as conectarTls } from "node:tls";
 import { pathToFileURL } from "node:url";
 import { pastaDeEstado } from "../aprovacao/crons.mjs";

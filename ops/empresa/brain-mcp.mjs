@@ -5,8 +5,6 @@
 //
 // Sem dependência: o protocolo que as tools usam cabe aqui.
 import { createInterface } from "node:readline";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { gerarArquivo } from "../arquivos/arquivos.mjs";
 import { designDoExemplo, guardarDesign } from "../arquivos/design.mjs";
 import { bancoPreguicoso } from "../comum/banco.mjs";

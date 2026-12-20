@@ -20,7 +20,7 @@
 //   node --env-file=.env ops/operacao/vigia.mjs resumo    manda o resumo do dia, com ou sem problema
 //   opções: --raiz <dir>  --url <http://127.0.0.1:porta>  --timer-max-min <n>
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { alertar } from "./alerta.mjs";
 import { configDoBackup, ultimoBackup } from "./backup.mjs";

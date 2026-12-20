@@ -1,6 +1,6 @@
 // Meu perfil: nome de exibição e foto de cada pessoa, em config/perfis/<pessoa>.json e config/perfis/<pessoa>.<ext>.
 // Sem arquivo, o nome sai do slug ("joao-pedro" -> "Joao Pedro") e o avatar mostra a inicial.
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MAGIC } from '../../ops/empresa/projetos.mjs';
 import { erro } from './skills.mjs';

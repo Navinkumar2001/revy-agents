@@ -169,12 +169,6 @@ function numerosDo({ linhas, modelos, resumo, duracao, custo, medido }) {
   ].filter(Boolean);
 }
 
-// A linha do cartão, como no Trace: "9 passos · 1 falhou · 36s".
-export function linhaDoTrace(t) {
-  const tools = t.linhas.filter((l) => l.tipo !== 'modelo'), falhas = tools.filter((l) => !l.ok).length;
-  return [`${tools.length} ${tools.length === 1 ? 'passo' : 'passos'}`, falhas && `${falhas} ${falhas === 1 ? 'falhou' : 'falharam'}`, tempoCurto(t.duracao)].filter(Boolean).join(' · ');
-}
-
 // Busca nos passos: sem acento e sem caixa, no rótulo e no detalhe. Termo vazio devolve todos.
 const plano = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 export function filtrar(linhas, termo) {

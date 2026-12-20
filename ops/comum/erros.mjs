@@ -9,7 +9,7 @@
 //   node ops/comum/erros.mjs listar [--mes AAAA-MM] [--pessoa <slug>] [--origem <origem>]
 //   node ops/comum/erros.mjs resumo [--mes AAAA-MM]      [--raiz <dir>]
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { acharSegredos } from "../empresa/git-sync.mjs";
 import { arquivoErros } from "./caminhos.mjs";

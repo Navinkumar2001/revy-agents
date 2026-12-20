@@ -25,22 +25,6 @@ export function ligar(d, ligado, modelo) {
   if (modelo !== undefined) d.modelo = modelo;
 }
 
-/**
- * Ligar só com o modelo pronto (`pronto(modelo)`: o bloco do agente tem modelo): senão nada muda e volta
- * `agente-desligado`, em vez de um "ligado" que nunca acorda ninguém. Desligar só mexe no interruptor;
- * o modelo que vier junto é ignorado. → { ok: true } | { ok: false, erro: "agente-desligado" }
- */
-export function ligarRespostas(d, { ligar: valor, modelo }, pronto) {
-  if (!valor) {
-    ligar(d, false);
-    return { ok: true };
-  }
-  const quem = modelo ?? d.modelo;
-  if (!quem || !pronto(quem)) return { ok: false, erro: "agente-desligado" };
-  ligar(d, true, quem);
-  return { ok: true };
-}
-
 /** Chegou mensagem de lead: (re)começa a contar o silêncio. */
 export function chegou(d, jid, agora) {
   const p = (d.pendentes[jid] ??= { ultima: 0, tentativas: 0 });

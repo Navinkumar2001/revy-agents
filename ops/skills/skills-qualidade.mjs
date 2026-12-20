@@ -16,7 +16,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { lint } from "./lint.mjs";
 import { adicionar, gravarPessoas, lerPessoas } from "../pessoas/pessoa.mjs";
 import { ERRO_FIXTURE, categoriaNaoFazer, fixtureValida, gravarCache, gravarResultado, lerCache } from "./skills.mjs";
@@ -24,6 +24,7 @@ import { CATALOGO_MODELOS, defaultsModelo } from "../agente/modelo.mjs";
 import { acharBash } from "../operacao/servico.mjs";
 import { arquivoPessoas } from "../comum/caminhos.mjs";
 import { raizDoWorkspace, raizDoMotor, ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
+import { opcao } from "../comum/util.mjs";
 
 const RAIZ = raizDoWorkspace();
 const MOTOR = raizDoMotor();
@@ -41,11 +42,6 @@ export const ARQUIVOS_DO_RUNNER = [
   "ops/skills/skills-qualidade.mjs", "ops/skills/skills.mjs",
   "ops/empresa/brain.mjs", "ops/empresa/brain-mcp.mjs", "ops/agente/passos.mjs", "ops/agente/contexto.mjs", "ops/agente/plugin/index.js",
 ];
-
-function opcao(nome) {
-  const i = process.argv.indexOf(`--${nome}`);
-  return i > 0 ? process.argv[i + 1] : null;
-}
 
 // O caminho tem de ficar dentro da cópia: um fixture não escapa do staging.
 function caminhoDentro(raiz, rel) {
@@ -639,15 +635,6 @@ function imprimirComportamental(r) {
   }
   console.log(`\nSkills: ${r.ok} ok, ${r.falharam} falharam, ${r.pularam} pularam`);
   console.log(`Casos: ${r.selecionados} selecionados, ${r.executados} executados, ${r.emCache} em cache, ${r.falharamCasos} falharam, ${r.pulados} pularam`);
-}
-
-function imprimirProposta(id, r) {
-  console.log(`=== proposta ${id}: ${r.estado} (${r.ok} de ${r.total}) ===`);
-  if (r.motivo) console.log(`  motivo: ${r.motivo}`);
-  for (const c of r.casos) {
-    const detalhe = c.estado === "falhou" ? `: ${c.erros.join("; ")}` : c.estado === "pulou" ? `: ${c.motivo}` : c.cache ? " (cache)" : "";
-    console.log(`  - ${c.nome}: ${c.estado}${detalhe}`);
-  }
 }
 
 if (import.meta.url === pathToFileURL(resolve(process.argv[1] ?? "")).href) {

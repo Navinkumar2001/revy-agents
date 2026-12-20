@@ -7,7 +7,7 @@
 //
 // Sai com código 1 quando há erro, para o cron saber sem ler o texto.
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { lerIntegracoesAtivas } from "../conexoes/integracoes.mjs";
 import { scriptsDoCabecalho, validarCasos } from "./scripts.mjs";
 import { problemasDaSkill } from "./skills.mjs";
@@ -16,7 +16,7 @@ import { moduloLigado } from "../comum/cliente.mjs";
 import { moduloDesligado, nomeDeSkillDoMotor, origemDaSkill, pastaSoComLog, SO_DO_WORKSPACE } from "./skills-do-motor.mjs";
 import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerFato } from "../empresa/fatos.mjs";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 const RAIZ = raizDoWorkspace();
 const IGNORAR = new Set([".git", "node_modules", ".superpowers", ".claude", "site", "privado", "fila"]);

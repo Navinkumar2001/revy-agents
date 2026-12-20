@@ -1,10 +1,10 @@
 // MCPs externos da empresa. O operador escolhe as tools de leitura; só os
 // perfis marcados como dono recebem essa lista. Credenciais ficam no ambiente.
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { ehLeituraComposio, ehEscritaComposio } from "../aprovacao/aprovacao.mjs";
 import { arquivoIntegracoes } from "../comum/caminhos.mjs";
 import { lerCatalogo } from "./composio-catalogo.mjs";
+import { ehObjeto as objeto } from "../comum/util.mjs";
 
 // As regras de leitura e escrita da Composio moram em ops/aprovacao/aprovacao.mjs, junto da regra do "sim".
 export { ehLeituraComposio, ehEscritaComposio };
@@ -16,7 +16,6 @@ const URL_OAUTH = /^https:\/\/[a-z0-9.-]+(:\d+)?\/[^\s?#]*$/i;
 const REFERENCIA = /^\$\{[A-Z][A-Z0-9_]*\}$/;
 const HEADER = /^(?:Bearer )?\$\{[A-Z][A-Z0-9_]*\}$/;
 const ID_CONTA = /^[A-Za-z0-9_-]{1,120}$/;
-const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 export function lerIntegracoes(raiz) {
   try {

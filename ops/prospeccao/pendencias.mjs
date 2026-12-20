@@ -7,7 +7,7 @@ import { lerControle } from "./controle.mjs";
 import { chegouNoBanco } from "./despertador.mjs";
 import { ENVIO_LIBERADO } from "./envio.mjs";
 import { esperarDono } from "./etapas.mjs";
-import { mudarLead } from "./leads.mjs";
+import { emTransacao, mudarLead } from "./leads.mjs";
 import { apagarRascunho } from "./nichos.mjs";
 import { novaVersao, validarTexto } from "./textos.mjs";
 
@@ -48,9 +48,6 @@ export async function substituirAbertas(banco, { agente, tipo, alvos }) {
   );
   return rows.map((r) => r.dados);
 }
-
-// Sem `transacao`, o banco já é uma transação aberta (`{ consultar: q }`): roda nela.
-const emTransacao = (banco, fazer) => (banco.transacao ? banco.transacao((q) => fazer({ consultar: q })) : fazer(banco));
 
 export async function criarPendencia(banco, { agente, tipo, dados, rodada = null }) {
   if (!TIPOS.includes(tipo)) throw erro(400, "O tipo da pendência é inválido.");

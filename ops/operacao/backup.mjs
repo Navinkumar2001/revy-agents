@@ -46,7 +46,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, parse, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { alertar } from "./alerta.mjs";
-import { configDaNuvem, enviarArquivo, podarNuvem, sufixoDo } from "./nuvem.mjs";
+import { configDaNuvem, enviarArquivo, falha, podarNuvem, sufixoDo } from "./nuvem.mjs";
 import { diaDe } from "../comum/erros.mjs";
 import { perfilNavegador } from "../conexoes/navegador-mcp.mjs";
 import { cifrar, decifrar, validarChave } from "./cifra.mjs";
@@ -132,7 +132,6 @@ export function despejarBanco({ container = containerDoBanco(lerCliente()), tmp 
 }
 
 // Causa em texto fixo: é ela que vai para o alerta. O resto do erro (caminho, saída do tar) não sai daqui.
-const falha = (causa) => Object.assign(new Error(causa), { causaFixa: true });
 const dentroDe = (pasta, caminho) => {
   const r = relative(pasta, caminho);
   return r === "" || (!r.startsWith("..") && !/^([A-Za-z]:|[\\/])/.test(r));

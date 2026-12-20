@@ -10,13 +10,11 @@
 // numeração da última colheita entregue (<git-dir>/brain-colheita-entregue.json), que o "1, 3"
 // do dono no Telegram usa para aprovar.
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { moduloLigado } from "../comum/cliente.mjs";
 import { pastaDeEstado, PREAMBULO } from "../aprovacao/crons.mjs";
 import { gravarAtomico, lerJson } from "../comum/util.mjs";
 import { adicionar, lerPessoas, PERFIL_REFLEXAO } from "../pessoas/pessoa.mjs";
-import { disparar as dispararSkillsSemanal } from "../skills/skills.mjs";
 import { CONVERSA_COM_WHATSAPP } from "../conexoes/whatsapp-pessoal/rastro.mjs";
 
 const FUSO = "America/Sao_Paulo";

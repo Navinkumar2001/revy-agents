@@ -6,9 +6,9 @@ import { agirFato, fatosDoArquivo, gravarFato } from '../../ops/empresa/memoria.
 import { pendentes } from '../../ops/empresa/brain.mjs';
 import { lerCliente } from '../../ops/comum/cliente.mjs';
 import { adicionarArquivo, base64, criarProjeto, definirImagem, extensao, importarDoClaude, lerProjeto, listarColheita, listarProjetos, MAX_IMAGEM, MAX_REFERENCIA, removerArquivo, removerImagem, removerProjeto, salvarProjeto, TIPOS_IMAGEM } from '../../ops/empresa/projetos.mjs';
-import { lerCrons, removerCron } from '../../ops/aprovacao/crons.mjs';
+import { lerCrons } from '../../ops/aprovacao/crons.mjs';
 import { erro } from './skills.mjs';
-import { arquivoPessoas, relativo } from "../../ops/comum/caminhos.mjs";
+import { arquivoPessoas } from "../../ops/comum/caminhos.mjs";
 
 export const LIMITE_ARQUIVO_PROJETO = Math.ceil(MAX_REFERENCIA * 4 / 3) + 1024;
 export const LIMITE_IMAGEM_PROJETO = Math.ceil(MAX_IMAGEM * 4 / 3) + 1024;
@@ -125,13 +125,6 @@ export function rotinasDe(raiz, slug) {
     .map(c => ({ id: c.id, horario: c.horario, pedido: c.pedido, nome: c.nome, enviaPara: c.enviaPara }));
 }
 
-// Só remove rotina que pertence a este projeto: id de cron solto ou de outro projeto é 404.
-function removerRotina(raiz, slug, id) {
-  if (typeof slug !== 'string' || typeof id !== 'string' || !lerCrons(raiz).some(c => c.id === id && c.projeto === slug)) throw erro(404, 'Rotina não encontrada neste projeto.');
-  removerCron(raiz, id);
-  return { id, mexidos: [relativo.crons] };
-}
-
 function novoFato(raiz, d, hoje) {
   if (!TIPOS.includes(d.tipo)) throw erro(400, 'tipo: use um dos tipos de fato.');
   if (typeof d.texto !== 'string' || !d.texto.trim() || /[\r\n]/.test(d.texto) || d.texto.length > 500) throw erro(400, 'texto: uma linha de até 500 caracteres.');
@@ -163,6 +156,5 @@ export function acaoProjeto(raiz, acao, d, hoje) {
   if (acao === 'imagem') return definirImagem(raiz, d.slug, base64(d.base64, MAX_IMAGEM));
   if (acao === 'remover-imagem') return removerImagem(raiz, d.slug);
   if (acao === 'remover-arquivo') return removerArquivo(raiz, d.slug, d.nome);
-  if (acao === 'remover-rotina') return removerRotina(raiz, d.slug, d.id);
   throw erro(404, 'Não encontrado.');
 }

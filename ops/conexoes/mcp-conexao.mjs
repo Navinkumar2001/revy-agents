@@ -7,8 +7,7 @@ import { lerIntegracoes, validarIntegracoes } from './integracoes.mjs';
 import { lerConexao, gravarConexao, renovar } from './mcp-login.mjs';
 import { comQueda } from './quedas.mjs';
 import { raizDoWorkspace } from "../comum/raizes.mjs";
-
-const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+import { ehObjeto as objeto } from "../comum/util.mjs";
 
 export function cabecalhoDaConexao({ raiz, nome, buscar = fetch, agora = Date.now }) {
   const dados = () => lerConexao(raiz, nome);

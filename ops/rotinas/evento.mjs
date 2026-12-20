@@ -1,7 +1,7 @@
 // Rotina de evento: o gatilho no lugar do horário. Aqui só a forma do gatilho e do executor; quem consulta
 // a fonte e roda os itens são os outros arquivos desta pasta.
 import { ehLeituraComposio } from "../aprovacao/aprovacao.mjs";
-import { ID_CONTA } from "../comum/util.mjs";
+import { ID_CONTA, ehObjeto as objeto } from "../comum/util.mjs";
 import { lerContas, NOME as NOME_CONTA } from "../claude-code/contas.mjs";
 import { repoValido } from "../esteira/config.mjs";
 import { ehDono } from "../conexoes/composio-donas.mjs";
@@ -9,7 +9,6 @@ import { nomeToolkit } from "../conexoes/composio.mjs";
 import { REVY } from "../agente/agentes.mjs";
 import { acharSegredos } from "../empresa/git-sync.mjs";
 
-const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const CAMINHO = /^[A-Za-z_][\w.]{0,80}$/;
 const TOOLKIT = /^[A-Z][A-Z0-9_]{1,40}$/;
 const ALVOS_GITHUB = ["prs", "issues"];

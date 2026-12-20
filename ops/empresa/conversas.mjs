@@ -1,12 +1,13 @@
 // Histórico das conversas no banco (spec do banco, seção 2): cada pessoa vê só as dela.
 // O painel manda a conversa inteira a cada mudança e a última gravação vence. Conversa do Telegram
 // entra pelo timer (canal 'telegram') e no painel é só leitura. "Apagar" só esconde.
+import { erro as falha } from "../comum/util.mjs";
+
 export const MAX_HIST = 20, MAX_MSGS = 100;
 const MAX_TEXTO = 200_000, MAX_DADOS = 64_000, MAX_TITULO = 80;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const CONTA = /^[a-z0-9][a-z0-9-]{0,30}$/; // o mesmo nome de ops/claude-code/contas.mjs
-const falha = (status, mensagem) => Object.assign(new Error(mensagem), { status });
 
 // Linhas do banco -> o formato que o painel guardava no navegador.
 function montar(conversas, mensagens) {

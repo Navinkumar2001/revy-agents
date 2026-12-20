@@ -259,7 +259,7 @@ export function motivoSemFollowUp(lead, agora) {
 /** O modelo do follow-up: quem viu o print recebe o texto do print; quem viu o link, o do link. */
 export const modeloDoFollowUp = (lead) => (lead.etapa === "viu-print" ? "follow-up-print" : "follow-up");
 
-// Follow-up: um só, para quem está em viu-exemplo e não escreveu depois do link, no dia útil seguinte.
+// Follow-up: um só, para quem está em viu-exemplo ou viu-print e não escreveu depois, no dia útil seguinte.
 function checarFollowUp(lead, agora) {
   const motivo = motivoSemFollowUp(lead, agora);
   if (motivo === "cedo") throw falha("cedo", "follow-up só no dia útil seguinte ao do link ou do print");

@@ -81,7 +81,6 @@ export function juntar(estado, eventos, titulos = {}) {
 }
 
 export const duracao = ms => ms == null ? '' : ms < 950 ? `${Math.max(1, Math.round(ms / 10) * 10)} ms` : `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
-export const rotuloAtual = estado => { const p = [...estado.passos].reverse().find(x => x.ok === undefined); return p ? `${p.rotulo}…` : null; };
 
 // Pedido de aprovação como o cartão usa: vindo do gateway ou do histórico local, nada fora do formato entra.
 const ESTADOS_APROVACAO = new Set(['pendente', 'aceito', 'recusado', 'expirado', 'usado']);

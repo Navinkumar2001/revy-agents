@@ -7,7 +7,7 @@
 // gravado na inscrição daquele aparelho: ele fica sem push por PRESENCA_MS (a página avisa sozinha) e
 // os outros aparelhos da pessoa recebem.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import webpush from "web-push";
 import { arquivoConexao } from "../comum/caminhos.mjs";
 import { filaMultipessoa } from "../empresa/fila-multipessoa.mjs";
@@ -60,10 +60,6 @@ export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, co
       const i = validarInscricao(inscricao);
       await q("insert into push_inscricoes (endpoint, pessoa, chaves) values ($1, $2, $3) on conflict (endpoint) do update set pessoa = excluded.pessoa, chaves = excluded.chaves", [i.endpoint, pessoa, JSON.stringify(i.keys)]);
       return { inscrito: true };
-    },
-    async remover(pessoa, endpoint) {
-      const { rowCount } = await q("delete from push_inscricoes where pessoa = $1 and endpoint = $2", [pessoa, String(endpoint ?? "")]);
-      return { removido: rowCount === 1 };
     },
     // O ping vem do painel visível naquele aparelho, com o endpoint da inscrição dele. Sem endpoint
     // (aparelho sem push) não há o que segurar.

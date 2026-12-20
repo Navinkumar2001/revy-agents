@@ -38,7 +38,7 @@ export function semCsrf(texto) {
   if (dados && typeof dados === 'object' && !Array.isArray(dados)) delete dados.csrf;
   return JSON.stringify(dados);
 }
-const marcaDaSessao = () => /(?:^|;\s*)painel_vista=([A-Za-z0-9_-]+)/.exec(globalThis.document?.cookie ?? '')?.[1] ?? null;
+export const marcaDaSessao = () => /(?:^|;\s*)painel_vista=([A-Za-z0-9_-]+)/.exec(globalThis.document?.cookie ?? '')?.[1] ?? null;
 
 // O cache de dados desta sessão (ou null: navegador sem Cache Storage, fora de https, ou sem marca de sessão).
 let abrindo = null;

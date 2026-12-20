@@ -3,7 +3,7 @@
 // --mcp exercita apenas initialize/tools/list do brain por stdio. A linha de comando também
 // pergunta ao banco se ele responde (select 1), sem ler dado nenhum.
 import { spawnSync } from "node:child_process";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { canalDoAlerta } from "./alerta.mjs";
 import { configDaNuvem } from "./nuvem.mjs";

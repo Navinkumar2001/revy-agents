@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PILULA, anoteiDoTurno, estadoDoCartao, fonteDoPasso, fontesDoResumo, fraseAoVivo, fraseDoPasso, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
+import { PILULA, anoteiDoTurno, estadoDoCartao, fonteDoPasso, fontesDoResumo, fraseDoPasso, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
 
 test('fraseDoPasso: nova, legado e desconhecida', () => {
   assert.equal(fraseDoPasso('Olhando o GitHub'), 'Olhando o GitHub');
@@ -37,13 +37,6 @@ test('fontesDoResumo: ordem de chegada, sem repetir, até três', () => {
   assert.equal(fontesDoResumo([p('Trabalhando'), p('Delegando uma parte')]), '2 passos');
   assert.equal(fontesDoResumo([p('Trabalhando')]), '1 passo');
   assert.equal(fontesDoResumo([p('Olhando o GitHub'), { texto: 'oi', ok: true }]), 'GitHub');
-});
-
-test('fraseAoVivo: passo rodando ou Pensando…', () => {
-  assert.equal(fraseAoVivo([{ rotulo: 'Olhando o GitHub', ok: undefined }]), 'Olhando o GitHub…');
-  assert.equal(fraseAoVivo([{ rotulo: 'Rodando: ls', ok: undefined }]), 'Rodando um comando…');
-  assert.equal(fraseAoVivo([{ rotulo: 'Olhando o GitHub', ok: true }]), 'Pensando…');
-  assert.equal(fraseAoVivo([]), 'Pensando…');
 });
 
 test('estadoDoCartao', () => {

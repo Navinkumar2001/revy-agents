@@ -3,15 +3,13 @@
 // loopback /api/prospeccao/rodada/<execução>/tool do painel, com o token da execução. O token vem do `env` do --mcp-config
 // (arquivo 0600 que o claude-code escreve), nunca do argv.
 import { createInterface } from "node:readline";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { conferirToken, novoToken } from "./rodadas.mjs";
 import { definicoesDoPerfil, servidorDoPerfil } from "./tools.mjs";
 
 export { conferirToken, novoToken };
-
-const AQUI = fileURLToPath(import.meta.url);
 
 /** O bloco `mcpServers` do agente: `prospeccao_agente` para o chat do dono, `rodada` para as rodadas. */
 export function configMcp({ execucao, token, porta, perfil, motor = raizDoMotor(), node = process.execPath }) {

@@ -2,17 +2,17 @@
 // O token vai só para o .env do workspace (TELEGRAM_BOT_TOKEN_<ID>); o registro guarda o @ e o id do bot. Nenhuma
 // resposta, erro ou log leva o token. Conectar e desconectar rodam na fila das telas de agentes; se o gateway recusa a
 // config nova, .env e registro voltam ao que eram.
-import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { REVY, botDoAgente, definirBot, idValido, lerAgentes, variavelDoBot } from '../../ops/agente/agentes.mjs';
 import { lerBot, sugestaoDeBot } from '../../ops/canal/telegram.mjs';
 import { definirVariavel, lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { arquivoAgentes, relativo } from '../../ops/comum/caminhos.mjs';
-import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
+import { erro } from '../../ops/comum/util.mjs';
 import { lerCliente, moduloLigado } from '../../ops/comum/cliente.mjs';
 import { donoDoTelegram } from '../../ops/canal/telegram.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
-import { naFila } from './agentes.mjs';
+import { devolver, lerTexto, naFila } from './agentes.mjs';
 
 const CACHE_MS = 5 * 60_000;
 const TOKEN_RUIM = 'Esse token não funcionou. Copie de novo a mensagem do BotFather.';
@@ -21,9 +21,6 @@ const OCULTO = 'O Telegram está desligado neste servidor.';
 const VARIAVEL_REVY = 'TELEGRAM_BOT_TOKEN';
 const MODULO_DESLIGADO = 'Os bots de agente no Telegram não estão ligados neste servidor.';
 const NAO_SUBIU = (feito) => `${feito}, mas o gateway não subiu de novo. Confira o painel de serviços.`;
-
-const lerTexto = (arquivo) => { try { return readFileSync(arquivo, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
-const devolver = (arquivo, texto) => texto === null ? rmSync(arquivo, { force: true }) : gravarAtomico(arquivo, texto);
 
 // O .env de antes, byte a byte, quando ninguém mexeu nele depois desta tela; senão só a linha da variável volta.
 function devolverEnv(raiz, variavel, { antes, depois, antigo }) {

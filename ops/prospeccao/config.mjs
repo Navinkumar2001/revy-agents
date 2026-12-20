@@ -1,6 +1,6 @@
 // Config do agente de Prospecção: modelo, busca, fila, ritmo, cobrança, prazos e o ensaio. Tudo tem padrão; o dono
 // só muda o que quer, e o bloco gravado é sempre completo (mescla por cima do padrão).
-import { erro, ID_CONTA } from "../comum/util.mjs";
+import { erro, ID_CONTA, ehObjeto as objeto } from "../comum/util.mjs";
 export { pastaDaProspeccao } from "../comum/cliente.mjs";
 import { CLAUDE_CODE, ehClaudeCode } from "../agente/modelo.mjs";
 
@@ -28,7 +28,6 @@ export const PROSPECCAO_PADRAO = congelar({
   respostasLigadas: true,
 });
 
-const objeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const inteiro = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
 
 // Mescla `v` por cima de `base`: chave fora de `base` é recusada; `quando(chave, valor)` valida cada folha.

@@ -27,3 +27,18 @@ export function dentroDeEstado(raiz, caminho) {
 
 // Escapa os metacaracteres de regex para montar um RegExp a partir de texto literal.
 export const escapar = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Objeto simples: nem null, nem lista.
+export const ehObjeto = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+// Minúsculas e sem acento, para comparar texto digitado.
+export const semAcento = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+
+// Espera sem soltar o processo: para código todo síncrono (instalar, serviços).
+export const dormirParado = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+
+// O valor depois de `--nome` na linha de comando; sem a opção, null.
+export function opcao(nome, argv = process.argv) {
+  const i = argv.indexOf(`--${nome}`);
+  return i > 0 ? argv[i + 1] : null;
+}

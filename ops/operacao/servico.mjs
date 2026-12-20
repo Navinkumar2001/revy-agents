@@ -43,7 +43,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { mkdirSync } from "node:fs";
-import { escapar, gravarAtomico } from "../comum/util.mjs";
+import { escapar, gravarAtomico, dormirParado } from "../comum/util.mjs";
 import { pastaDeEstado } from "../aprovacao/crons.mjs";
 import { ambienteLocal, comNaFrenteDoPath } from "../comum/ambiente-local.mjs";
 import { ambienteComRaizes, raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
@@ -832,9 +832,6 @@ export function registros({ raiz, plataforma = process.platform, executar = exec
 const linhaCmd = (comando, args) => [comando, ...args].join(" ");
 const pastaAgentes = (casa) => join(casa, "Library", "LaunchAgents");
 const pastaUnits = (casa) => join(casa, ".config", "systemd", "user");
-
-// Espera sem soltar o processo: o instalar é todo síncrono.
-const dormirParado = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
 // O bootout volta antes de o launchd largar o serviço, e até lá o bootstrap é recusado.
 const TENTATIVAS_BOOTSTRAP = 5;

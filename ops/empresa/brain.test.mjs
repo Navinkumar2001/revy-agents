@@ -14,7 +14,7 @@ import { URL_TESTE, bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { criarFila } from "./fila.mjs";
 import { salvarProjeto } from "./projetos.mjs";
 import { linkOuPular } from "../testes/teste-fs.mjs";
-import { arquivoCrons, arquivoPessoas, relativo, arquivoErros } from "../comum/caminhos.mjs";
+import { arquivoCrons, arquivoPessoas, relativo } from "../comum/caminhos.mjs";
 import { usarSkillsDoMotor } from "../skills/skills-do-motor.mjs";
 import { hashDa } from "../skills/skills-do-motor.test.mjs";
 

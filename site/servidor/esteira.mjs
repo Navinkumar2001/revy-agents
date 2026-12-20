@@ -1,7 +1,7 @@
 // Rotas do painel para a esteira do Desenvolvedor (/api/esteira/*). Só montam as respostas: quem decide é o criarEsteira
 // (ops/esteira/esteira.mjs). Cada função devolve o corpo JSON ou lança erro(status, mensagem); o server.mjs cuida de
 // dono, CSRF e origem, e do 404 com o módulo desligado.
-import { join, sep } from "node:path";
+import { join } from "node:path";
 import { existsSync, readFileSync, readdirSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { lerAgentes } from "../../ops/agente/agentes.mjs";
 import { lerCliente, moduloLigado } from "../../ops/comum/cliente.mjs";

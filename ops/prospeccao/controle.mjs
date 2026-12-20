@@ -1,8 +1,7 @@
 // O controle do envio de cada agente: ligado ou não, trava, pausa, despertador e rodízio de variações.
 // `mudarControle` lê com `for update` numa transação e grava o que a função devolver.
 import { erro } from "../comum/util.mjs";
-
-const iso = (d) => (d == null ? null : new Date(d).toISOString());
+import { iso } from "./regras.mjs";
 
 const lido = (r) => ({
   envioLigado: r.envio_ligado, envioLigadoEm: iso(r.envio_ligado_em), travaAte: iso(r.trava_ate),

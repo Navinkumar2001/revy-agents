@@ -14,7 +14,7 @@ import { listarPendencias } from "./pendencias.mjs";
 import { novaVersao } from "./textos.mjs";
 import { listarAvisos } from "./avisos.mjs";
 import { fecharExecucao, pedirRespostas, pegarRodada } from "./rodadas.mjs";
-import { chegouNoBanco, lerDespertador } from "./despertador.mjs";
+import { chegouNoBanco } from "./despertador.mjs";
 import { CAMPOS_DO_DONO, PERFIS, criarTools, definicoesDoPerfil, nomesDasTools, visaoDoDono } from "./tools.mjs";
 
 const comBanco = { skip: semBanco };

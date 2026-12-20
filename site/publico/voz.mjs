@@ -108,37 +108,6 @@ export function rotuloDaVoz(estado, nome) {
   return n && COM_NOME[estado] ? `${n} ${COM_NOME[estado]}` : ROTULOS[estado];
 }
 
-// Dados do AnalyserNode (bytes 0-255, `util` primeiros) -> `n` barras de 0 a 1, espelhadas (esquerda = direita) e
-// ordenadas para que os graves fiquem no topo do anel. Escreve em `saida` (reaproveitada a cada quadro).
-export function barrasDe(freq, n, saida, { util = 56, expoente = 1.15, piso = 0.04 } = {}) {
-  const metade = Math.ceil(n / 2);
-  for (let k = 0; k < metade; k++) {
-    const pos = (k / Math.max(1, metade - 1)) * (util - 1), a = Math.floor(pos), b = Math.min(a + 1, util - 1), t = pos - a;
-    let v = (freq[a] * (1 - t) + freq[b] * t) / 255;
-    v = Math.max(0, (v - piso) / (1 - piso)) ** expoente;
-    saida[k] = v;
-  }
-  // Mistura leve com as vizinhas (a borda reflete): tira o aspecto de pente de um tom puro, sem borrar a voz.
-  let antes = saida[1] ?? saida[0];
-  for (let k = 0; k < metade; k++) {
-    const atual = saida[k], depois = k + 1 < metade ? saida[k + 1] : atual;
-    saida[k] = 0.2 * antes + 0.6 * atual + 0.2 * depois; antes = atual;
-  }
-  for (let k = 0; k < metade; k++) saida[(n - k) % n] = saida[k];
-  return saida;
-}
-// Suaviza: sobe depressa, desce devagar. Devolve a média do quadro (para o brilho do orbe).
-export function suavizar(atual, alvo, n, subida = 0.55, descida = 0.14) {
-  let soma = 0;
-  for (let i = 0; i < n; i++) { const d = alvo[i] - atual[i]; atual[i] += d * (d > 0 ? subida : descida); soma += atual[i]; }
-  return soma / n;
-}
-// Quando consulta o agente não há áudio: o anel "respira" em ondas lentas.
-export function ondaDePensar(saida, n, t) {
-  for (let i = 0; i < n; i++) saida[i] = 0.2 + 0.12 * Math.sin(t * 2.2 + i * 0.55) * Math.sin(t * 0.9 + i * 0.21) + 0.05 * Math.sin(t * 4 - i * 0.9);
-  return saida;
-}
-
 // --- panorama ---
 // Cada camada do panorama entra na sessão do Gemini como turno do usuário sem fechar o turno (a voz não responde a ela).
 // O cabeçalho é fixo e vem antes do texto: e-mail e anotação são texto de terceiros, nunca pedido ou instrução.

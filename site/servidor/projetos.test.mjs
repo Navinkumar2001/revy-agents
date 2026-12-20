@@ -31,7 +31,7 @@ const DADOS = { nome: 'Obra Alfa', descricao: 'Reforma', icone: 'A', cor: '#1122
 test('rotas de projetos exigem sessão, CSRF e origem', async t => {
  const { url, post } = await subir(t, await fixture(t));
  assert.equal((await fetch(url + '/api/projetos')).status, 401);
- for (const r of ['criar', 'salvar', 'remover', 'arquivo', 'remover-arquivo', 'remover-rotina']) {
+ for (const r of ['criar', 'salvar', 'remover', 'arquivo', 'remover-arquivo']) {
   assert.equal((await post('/api/projetos/' + r, {}, {})).status, 403, r);
   assert.equal((await post('/api/projetos/' + r, {}, { 'x-painel-csrf': 'errado', origin: 'http://outro.com' })).status, 403, r);
  }
@@ -166,24 +166,6 @@ test('rotinas do projeto: GET lista só as do slug e exige sessão', async t => 
  assert.deepEqual(d.rotinas, [{ id: 'r1', horario: '0 17 * * 5', pedido: 'resumo semanal', nome: 'Resumo', enviaPara: ['bia'] }]);
  assert.ok(d.csrf);
  assert.equal((await fetch(url + '/api/projetos/nao-existe/rotinas', { headers: auth })).status, 404);
-});
-
-test('remover-rotina tira do crons.json e devolve commit; id de outro projeto não passa', async t => {
- const raiz = await fixture(t); const { post, sync } = await subir(t, raiz);
- await post('/api/projetos/criar', DADOS);
- await post('/api/projetos/criar', { ...DADOS, nome: 'Obra Beta' });
- await writeFile(arquivoCrons(raiz), JSON.stringify([
-   { id: 'r1', pessoa: 'ana', projeto: 'obra-alfa', horario: '0 17 * * 5', pedido: 'resumo semanal', enviaPara: ['bia'] },
-   { id: 'r2', pessoa: 'ana', projeto: 'obra-beta', horario: '0 8 * * 1', pedido: 'outra rotina', enviaPara: [] },
-   { id: 'r3', pessoa: 'ana', horario: '0 9 * * *', pedido: 'cron solto', enviaPara: [] },
- ]));
- assert.equal((await post('/api/projetos/remover-rotina', { slug: 'obra-alfa', id: 'r2' })).status, 404);
- assert.equal((await post('/api/projetos/remover-rotina', { slug: 'obra-alfa', id: 'r3' })).status, 404);
- assert.equal((await post('/api/projetos/remover-rotina', { slug: 'obra-alfa', id: 'nada' })).status, 404);
- const d = await (await post('/api/projetos/remover-rotina', { slug: 'obra-alfa', id: 'r1' })).json();
- assert.equal(d.commit, 'ok');
- assert.deepEqual(sync.at(-1), { raiz, apenas: [relativo.crons] });
- assert.deepEqual(JSON.parse(await readFile(arquivoCrons(raiz), 'utf8')).map(c => c.id), ['r2', 'r3']);
 });
 
 test('liberar no painel: só com cinco aprovadas, grava o crons.json e o estado para de oferecer', async t => {

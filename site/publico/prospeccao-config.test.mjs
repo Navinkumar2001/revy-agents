@@ -4,19 +4,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PROSPECCAO_PADRAO, validarProspeccao } from '../../ops/prospeccao/config.mjs';
 import { validarListas, validarNicho } from '../../ops/prospeccao/nichos.mjs';
-import { CHAVES_DE_TEXTO, validarTexto } from '../../ops/prospeccao/textos.mjs';
-import { NOMES_DOS_TEXTOS, campoDoErro, cidadesDoTexto, comBloco, comEnsaioTodo, ensaioResumido, resumoDaSecao, textoDasCidades } from './prospeccao-config.mjs';
+import { validarTexto } from '../../ops/prospeccao/textos.mjs';
+import { campoDoErro, cidadesDoTexto, comBloco, comEnsaioTodo, ensaioResumido, semTitulo, textoDasCidades } from './prospeccao-config.mjs';
 
-test('resumoDaSecao: uma linha por parte da tela, com o singular e o que falta', () => {
-  assert.equal(resumoDaSecao('envio', { ligado: false, liberado: true }), 'Envio: conversas novas pausadas');
-  assert.equal(resumoDaSecao('envio', { ligado: true, liberado: true }), 'Envio: abrindo conversas novas');
-  assert.equal(resumoDaSecao('envio', { ligado: false, liberado: false }), 'Envio: ainda não liberado nesta versão');
-  assert.equal(resumoDaSecao('precos', { escada: [997, 847, 767, 693], mensalidade: 69, entradaPct: 50 }), 'Preços: de R$ 997 até R$ 693, mensalidade R$ 69, entrada de 50%');
-  assert.equal(resumoDaSecao('precos', { escada: [500], mensalidade: 0, entradaPct: 100 }), 'Preços: R$ 500, mensalidade R$ 0, entrada de 100%');
-  assert.equal(resumoDaSecao('nichos', { ativo: 3, pausado: 0, rascunho: 0 }), 'Nichos: 3 ativos');
-  assert.equal(resumoDaSecao('nichos', { ativo: 1, pausado: 2, rascunho: 1 }), 'Nichos: 1 ativo, 2 pausados, 1 esperando aprovação');
-  assert.equal(resumoDaSecao('nichos', { ativo: 0, pausado: 2, rascunho: 0 }), 'Nichos: nenhum ativo, 2 pausados');
-  assert.equal(resumoDaSecao('nichos', { ativo: 0, pausado: 0, rascunho: 0 }), 'Nichos: nenhum ainda');
+test('semTitulo: uma linha por parte da tela, com o singular e o que falta', () => {
+  assert.equal(semTitulo('envio', { ligado: false, liberado: true }), 'Conversas novas pausadas');
+  assert.equal(semTitulo('envio', { ligado: true, liberado: true }), 'Abrindo conversas novas');
+  assert.equal(semTitulo('envio', { ligado: false, liberado: false }), 'Ainda não liberado nesta versão');
+  assert.equal(semTitulo('precos', { escada: [997, 847, 767, 693], mensalidade: 69, entradaPct: 50 }), 'De R$ 997 até R$ 693, mensalidade R$ 69, entrada de 50%');
+  assert.equal(semTitulo('precos', { escada: [500], mensalidade: 0, entradaPct: 100 }), 'R$ 500, mensalidade R$ 0, entrada de 100%');
+  assert.equal(semTitulo('nichos', { ativo: 3, pausado: 0, rascunho: 0 }), '3 ativos');
+  assert.equal(semTitulo('nichos', { ativo: 1, pausado: 2, rascunho: 1 }), '1 ativo, 2 pausados, 1 esperando aprovação');
+  assert.equal(semTitulo('nichos', { ativo: 0, pausado: 2, rascunho: 0 }), 'Nenhum ativo, 2 pausados');
+  assert.equal(semTitulo('nichos', { ativo: 0, pausado: 0, rascunho: 0 }), 'Nenhum ainda');
 });
 
 test('ensaioResumido e comEnsaioTodo: a chave "Aprovar cada mensagem" resume todos os tipos e muda todos', () => {
@@ -105,9 +105,4 @@ test('campoDoErro: a frase do servidor vai para o campo dela, com o nome que a t
   for (const f of ['O fim do horário deve ser depois do início.', 'O início do horário deve ser um inteiro de 0 a 24.']) assert.equal(campoDoErro(f).campo, 'horario');
   // O que não é destas seções fica para quem chamou (o erro da página ou o do formulário).
   for (const outra of ['O nome não pode ficar vazio.', 'Conta inválida: x.', 'O painel não respondeu.']) assert.deepEqual(campoDoErro(outra), { campo: null, frase: outra });
-});
-
-test('todo texto tem um nome legível', () => {
-  assert.deepEqual(Object.keys(NOMES_DOS_TEXTOS), [...CHAVES_DE_TEXTO]);
-  for (const [chave, nome] of Object.entries(NOMES_DOS_TEXTOS)) assert.ok(nome !== chave && /^[A-ZÀ-Ú]/.test(nome), chave);
 });

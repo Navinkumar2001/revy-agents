@@ -13,6 +13,7 @@ import { AlignmentType, BorderStyle, Document, Footer, Header, HeadingLevel, Hei
 import ExcelJS from "exceljs";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import PptxGenJS from "pptxgenjs";
+import { ehObjeto } from "../comum/util.mjs";
 
 export const FORMATOS = ["pdf", "html", "docx", "xlsx", "csv", "pptx"];
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -23,7 +24,6 @@ const LIMITES = { titulo: 120, subtitulo: 200, data: 40, autor: 120, rodape: 120
 const FORMATOS_CELULA = ["texto", "numero", "moeda", "porcentagem", "data"];
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const ehObjeto = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const semHash = (c) => c.replace("#", "");
 
 let gasto = 0;

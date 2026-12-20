@@ -1,7 +1,6 @@
 // Chromium do Claude Code na tela :99 da VPS, com CDP em loopback. O systemd o mantém de pé;
 // o Playwright MCP de cada conversa só conecta (--cdp-endpoint), então a página sobrevive entre mensagens.
 import { spawn } from "node:child_process";
-import { join } from "node:path";
 import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { lerCliente, pastaNavegadorClaudeCode } from "../comum/cliente.mjs";

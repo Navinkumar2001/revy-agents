@@ -77,7 +77,6 @@
 .cx-linhas .acao{min-height:40px}
 .cx-linhas .cx-subcontas{grid-column:2/4;display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted)}
 .cx-linhas .cx-subcontas b{color:var(--ink);font-weight:650}
-.cx-foco{outline:2px solid var(--gelo);outline-offset:2px}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 @media(max-width:1000px){.cx-wiz{grid-template-columns:minmax(0,1fr);gap:14px}

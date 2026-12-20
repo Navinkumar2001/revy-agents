@@ -16,7 +16,7 @@ import { PROSPECCAO_PADRAO, pastaDaProspeccao } from "./config.mjs";
 import { auditarHtml, avaliarLoja, buscarHtml as buscarHtmlPadrao, classificarSite, completarFila, lerCsvGosom, ordenarFila } from "./fila.mjs";
 import { inserirLead, jaVistos, listarLeads, mudarLead } from "./leads.mjs";
 import { lerListas, lerNicho } from "./nichos.mjs";
-import { normalizar } from "./regras.mjs";
+import { iso, normalizar } from "./regras.mjs";
 
 const GEO = /^(-?\d{1,2}(?:\.\d{1,8})?),(-?\d{1,3}(?:\.\d{1,8})?)$/;
 // `<projetoBanco>-busca-<id>`: o projeto separa as instalações que dividem um Docker (ids de cada banco se repetem).
@@ -99,7 +99,6 @@ export function executarPadrao(cmd, args, { tempo = TETO_POR_CIDADE, log, sinal 
   });
 }
 
-const iso = (d) => (d == null ? null : new Date(d).toISOString());
 const paraBusca = (r) => ({
   id: Number(r.id), agente: r.agente, nicho: r.nicho, cidades: r.cidades, estado: r.estado, contagens: r.contagens ?? null,
   erro: r.erro ?? null, rodada: r.rodada == null ? null : Number(r.rodada), criada: iso(r.criada), inicio: iso(r.inicio), fim: iso(r.fim),

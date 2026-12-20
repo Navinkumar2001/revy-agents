@@ -8,7 +8,7 @@ import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
 import { arquivoCronsLog } from "../comum/caminhos.mjs";
 import { diaDe, limparFrase, registrarErro } from "../comum/erros.mjs";
 import { raizDoMotor } from "../comum/raizes.mjs";
-import { gravarAtomico } from "../comum/util.mjs";
+import { gravarAtomico, ehObjeto as objetoSimples } from "../comum/util.mjs";
 
 const NOME = /^[a-z][a-z0-9-]{0,40}$/;
 const VARIAVEL = /^[A-Z][A-Z0-9_]*$/;
@@ -21,8 +21,6 @@ const MINUTOS_MAX = 24 * 60;
 const CHAVE_RESUMO = /^[a-z][a-zA-Z0-9]{0,30}$/;
 
 export const TEMPO_MAX_MS = 600000;
-
-const objetoSimples = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 
 // O `cada` em minutos, já validado contra CADA.
 function minutosDe(cada) {

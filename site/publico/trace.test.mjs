@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chamadasDoTrace, dinheiro, filtrar, linhaDoTrace, marcas, milhares, montarTrace, passosDoModelo, posicao, rotuloDaMemoria, tempoCurto, tokensDaChamada, traceParaGravar, traceValido } from './trace.mjs';
+import { chamadasDoTrace, dinheiro, filtrar, marcas, milhares, montarTrace, passosDoModelo, posicao, rotuloDaMemoria, tempoCurto, tokensDaChamada, traceParaGravar, traceValido } from './trace.mjs';
 import { estadoDoCartao, fontesDoResumo, passoNaLista } from './cartao.mjs';
 import { fimDaSaida, juntar, novoPassos, passoParaGravar } from './passos.mjs';
 import { turnoGravavel } from './turnos.mjs';
@@ -57,7 +57,6 @@ test('montarTrace: linhas na ordem do tempo, paralelos sobrepostos, mais lento e
   assert.equal(t.linhas[0].rotulo, 'Chamada ao modelo');
   assert.deepEqual(t.numeros.map(n => [n.rotulo, n.valor]), [['Duração', '36s'], ['Custo', 'US$ 0,25'], ['Tokens', '213 mil'], ['Entrada em cache', '158 mil'], ['Chamadas ao modelo', '3'], ['Chamadas de ferramenta', '6'], ['Erros', '1']]);
   assert.equal(t.numeros.at(-1).alerta, true);
-  assert.equal(linhaDoTrace(t), '6 passos · 1 falhou · 36s');
   const gm = t.linhas.find(l => l.rotulo === 'Olhando o Gmail');
   assert.equal(gm.tempo, '8,9s'); assert.deepEqual([gm.esq, gm.larg], [posicao(7400, 8900, 36_100).esq, posicao(7400, 8900, 36_100).larg]);
 });
