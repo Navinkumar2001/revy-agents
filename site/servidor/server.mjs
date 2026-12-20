@@ -37,7 +37,7 @@ import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
 import { lerPassos, lerTurnoAtual, lerTurnos, registrarPasso as gravarPasso } from '../../ops/agente/passos.mjs';
 import { fimDaSaida } from '../publico/passos.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
-import { criarRetomada, criarTurnosEmCurso, PASTA_DOS_TURNOS } from './retomar-chat.mjs';
+import { criarRetomada, criarTurnosEmCurso, matarClaudeOrfao, notaDoContinuar, PASTA_DOS_TURNOS } from './retomar-chat.mjs';
 import { turnoNoGateway } from '../../ops/agente/turno-no-gateway.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
 import { criarExecutorDeRotinas } from '../../ops/rotinas/executor-claude.mjs';
@@ -300,7 +300,7 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
 }
 
 export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
-  conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados, turnosDoChat = criarTurnosEmCurso({ pasta: PASTA_DOS_TURNOS(raiz) }), lerGateway = null, pararUnidade = pararScopeDoChat, esperasDaRetomada = {} }) {
+  conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados, turnosDoChat = criarTurnosEmCurso({ pasta: PASTA_DOS_TURNOS(raiz) }), lerGateway = null, pararUnidade = pararScopeDoChat, matarOrfao = (t) => matarClaudeOrfao({ pid: t.processo.pid, marca: t.conversa }), esperasDaRetomada = {} }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const logosFalhas = new Map(); // logo de app do catálogo que não veio: slug -> hora da tentativa
@@ -328,13 +328,13 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     push.avisar(t.dono, r.interrompido ? { ...aviso, titulo: 'Resposta interrompida', corpo: 'O painel reiniciou no meio da resposta. Toque para continuar.' } : aviso, { agora: agora() }).catch(() => {});
   };
   // O envio de novo, pelo mesmo motor e com o mesmo pedido da rota. Agente apagado: 404, e a conversa fica com Continuar.
-  const rodarRetomado = async (t, { nota, meioAntes, unidade, aoMeio }) => {
+  const rodarRetomado = async (t, { nota, meioAntes, unidade, aoMeio, aoProcesso }) => {
     const motor = t.agente ? motorDoAgente(raiz, t.dono, t.agente) : null;
     const texto = typeof t.texto === 'string' && t.texto.trim() ? comFormatoDoPainel(t.texto) : t.texto;
     if (t.motor === 'claude-code') {
       return claudeCode.enviar({ texto, conversa: t.conversa, esforco: t.esforco ?? undefined, pessoa: t.dono, conta: t.conta ?? undefined, anexos: t.anexos?.length ? t.anexos : undefined, modelo: t.modelo ?? undefined,
         ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.projeto && { projeto: t.projeto }), ...(t.resumo && { resumo: t.resumo }), ...(motor && { agente: motor.agente }),
-        ouvirNoMeio: true, nota, meioAntes, aoMeio });
+        ouvirNoMeio: true, nota, meioAntes, aoMeio, aoProcesso });
     }
     if (motor?.soClaudeCode) throw erro(409, 'Esse agente roda no Claude Code.');
     return agente.enviar({ texto, conversa: t.conversa, ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.anexos?.length && { anexos: t.anexos }), ...(t.projeto && { projeto: t.projeto }), ...(t.navegador && { navegador: t.navegador }),
@@ -346,7 +346,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     gravarPasso(estadoDosPassos(), t.conversa.toLowerCase(), { tipo: 'retomada', modo }, { agora: agora(), segredos: segredosPadrao() });
   };
   const retomada = criarRetomada({
-    turnos: turnosDoChat, agora, durante, rodar: rodarRetomado, gravar: gravarRetomado, marcar: marcarRetomada, pararUnidade,
+    turnos: turnosDoChat, agora, durante, rodar: rodarRetomado, gravar: gravarRetomado, marcar: marcarRetomada, pararUnidade, matarOrfao,
     lerGateway: lerGateway ?? ((t) => turnoNoGateway({ estado: estadoDosPassos(), entrada: t.entrada ?? t.dono, conversa: t.conversa.toLowerCase(), desde: t.desde })),
     ...esperasDaRetomada,
   });
@@ -1547,15 +1547,18 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{...r,escolha:{modelo:modeloCC,esforco:dados.esforco ?? null,...(comConta && {conta,...(avisoConta && {avisoConta})})}});
           }
           if (typeof dados.conversa === 'string' && retomada.ocupada(quem,dados.conversa)) throw erro(503,RETOMANDO);
+          // Continuar do aviso de interrompido: as do meio que o agente não leu vão numa nota antes do pedido; a bolha fica só com o pedido.
+          const notaContinuar = dados.continuar === true && typeof dados.conversa === 'string' ? notaDoContinuar(turnosDoChat.lerContinuar(quem,dados.conversa.toLowerCase())) : null;
           // O marcador de ocupado cobre a rota toda (envio, gravação e push): o deploy não reinicia o painel no meio.
           const desfazerApresentacao = await comecarApresentacao(dados,motor,quem);
           // O turno em curso fica em disco até a troca ir para o banco, com as mensagens do meio (retomar-chat.mjs).
-          const turno = desfazerApresentacao || typeof dados.conversa !== 'string' ? null : turnosDoChat.abrir({ motor:'claude-code', dono:quem, conversa:dados.conversa.toLowerCase(), agente:motor?.agente ?? null, texto:typeof dados.texto === 'string' ? dados.texto : '', ...(typeof dados.skill === 'string' && {skill:dados.skill,chamada:dados.chamada === true}), ...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.filter(a => typeof a === 'string')}), ...(typeof dados.projeto === 'string' && {projeto:dados.projeto}), ...(typeof dados.resumo === 'string' && {resumo:dados.resumo}), modelo:modeloCC, esforco:typeof dados.esforco === 'string' ? dados.esforco : null, ...(conta && {conta}), podePropor:true, desde:agora(), comecou:agora() });
+          const turno = desfazerApresentacao || typeof dados.conversa !== 'string' ? null : turnosDoChat.abrir({ motor:'claude-code', dono:quem, conversa:dados.conversa.toLowerCase(), agente:motor?.agente ?? null, texto:typeof dados.texto === 'string' ? dados.texto : '', ...(typeof dados.skill === 'string' && {skill:dados.skill,chamada:dados.chamada === true}), ...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.filter(a => typeof a === 'string')}), ...(typeof dados.projeto === 'string' && {projeto:dados.projeto}), ...(typeof dados.resumo === 'string' && {resumo:dados.resumo}), modelo:modeloCC, esforco:typeof dados.esforco === 'string' ? dados.esforco : null, ...(conta && {conta}), ...(notaContinuar && {nota:notaContinuar}), podePropor:true, desde:agora(), comecou:agora() });
           const r = await durante(async () => {
             const anexos = Array.isArray(dados.anexos) && dados.anexos.length ? dados.anexos : undefined;
             // Skill, projeto e resumo: as mesmas notas do chat no gateway (contexto-da-conversa.mjs).
             const contexto = {...(dados.skill !== undefined && dados.skill !== null && {skill:dados.skill,chamada:dados.chamada === true}),...(dados.projeto !== undefined && dados.projeto !== null && {projeto:dados.projeto}),...(dados.resumo !== undefined && dados.resumo !== null && {resumo:dados.resumo})};
-            const r = await claudeCode.enviar({texto:paraOAgente(dados.texto),conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...contexto,...(motor && {agente:motor.agente}),ouvirNoMeio:!desfazerApresentacao,...(turno && {aoMeio:(meio) => turno.atualizar({meio})})});
+            const r = await claudeCode.enviar({texto:paraOAgente(dados.texto),conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...contexto,...(motor && {agente:motor.agente}),ouvirNoMeio:!desfazerApresentacao,...(notaContinuar && {nota:notaContinuar}),...(turno && {aoMeio:(meio) => turno.atualizar({meio}),aoProcesso:(processo) => turno.atualizar({processo})})});
+            if (notaContinuar) turnosDoChat.apagarContinuar(dados.conversa.toLowerCase());
             const pergunta = {role:'user',texto:dados.texto,...(typeof dados.skill === 'string' && {skill:dados.skill}),...(anexos && {anexos:anexos.map(nome => ({nome}))})};
             // As mensagens que o Claude leu no meio do turno ficam entre a pergunta e a resposta, que já conta com elas.
             const doMeio = (r.noMeio ?? []).map(m => ({role:'user',texto:m.texto,quando:m.quando,...(m.anexos?.length && {anexos:m.anexos.map(nome => ({nome}))})}));
@@ -1587,16 +1590,19 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const refeita = typeof dados.texto === 'string' && dados.apresentacao !== true ? reformulou(quem, dados.texto, agora()) : null;
           if (refeita) sinalizar({pessoa:quem,tipo:'reformulada',conversa:conversaDoSinal,detalhe:refeita});
           if (typeof dados.conversa === 'string' && retomada.ocupada(quem,dados.conversa)) throw erro(503,RETOMANDO);
+          // Continuar do aviso de interrompido: as do meio que o agente não leu vão numa nota antes do pedido; a bolha fica só com o pedido.
+          const notaContinuar = dados.continuar === true && typeof dados.conversa === 'string' ? notaDoContinuar(turnosDoChat.lerContinuar(quem,dados.conversa.toLowerCase())) : null;
           // O marcador de ocupado cobre a rota toda (envio, gastos, gravação e push): o deploy não reinicia o painel no meio.
           const desfazerApresentacao = await comecarApresentacao(dados,motor,quem);
           // O turno em curso fica em disco até a troca ir para o banco: o painel que reiniciar no meio o retoma (retomar-chat.mjs).
           // A apresentação não: a marca dela volta sozinha em 10 min. `unidade`: o scope do CLI, que segue vivo sem o painel.
           const unidade = `brain-chat-${randomUUID()}`;
-          const turno = desfazerApresentacao || typeof dados.conversa !== 'string' ? null : turnosDoChat.abrir({ motor:'openclaw', dono:quem, sessao:sessaoAtual.pessoa ?? null, conversa:dados.conversa.toLowerCase(), agente:motor?.agente ?? null, entrada:motor?.entrada ?? null, texto:typeof dados.texto === 'string' ? dados.texto : '', ...(typeof dados.skill === 'string' && {skill:dados.skill,chamada:dados.chamada === true}), ...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.filter(a => typeof a === 'string')}), ...(typeof dados.projeto === 'string' && {projeto:dados.projeto}), ...(navegador && {navegador}), ...(dados.tela && typeof dados.tela === 'object' && {tela:dados.tela}), ...(dados.criar && typeof dados.criar === 'object' && {criar:dados.criar}), ...(typeof dados.resumo === 'string' && {resumo:dados.resumo}), escolha, unidade, podePropor:Boolean(motor || ehDono()), desde:agora(), comecou:agora() });
+          const turno = desfazerApresentacao || typeof dados.conversa !== 'string' ? null : turnosDoChat.abrir({ motor:'openclaw', dono:quem, sessao:sessaoAtual.pessoa ?? null, conversa:dados.conversa.toLowerCase(), agente:motor?.agente ?? null, entrada:motor?.entrada ?? null, texto:typeof dados.texto === 'string' ? dados.texto : '', ...(typeof dados.skill === 'string' && {skill:dados.skill,chamada:dados.chamada === true}), ...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.filter(a => typeof a === 'string')}), ...(typeof dados.projeto === 'string' && {projeto:dados.projeto}), ...(navegador && {navegador}), ...(dados.tela && typeof dados.tela === 'object' && {tela:dados.tela}), ...(dados.criar && typeof dados.criar === 'object' && {criar:dados.criar}), ...(typeof dados.resumo === 'string' && {resumo:dados.resumo}), escolha, unidade, ...(notaContinuar && {nota:notaContinuar}), podePropor:Boolean(motor || ehDono()), desde:agora(), comecou:agora() });
           const r = await durante(async () => {
           let r;
-          try { r = await agente.enviar({...dados,texto:paraOAgente(dados.texto),navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined,...(motor && {entrada:motor.entrada,agente:motor.agente}),unidade}); }
+          try { r = await agente.enviar({...dados,texto:paraOAgente(dados.texto),navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined,...(motor && {entrada:motor.entrada,agente:motor.agente}),unidade,nota:notaContinuar}); }
           catch (e) { if (e.status === 499) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal}); throw e; }
+          if (notaContinuar) turnosDoChat.apagarContinuar(dados.conversa.toLowerCase());
           if (r.parado) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal});
           try { await gastos.registrar({pessoa:quem,conversa:dados.conversa?.toLowerCase() ?? null,modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica só na resposta */ }
           // A troca vai para o histórico já aqui: o celular com a tela apagada não chega a salvar. O salvar do navegador, se vier, regrava com passos e prints.

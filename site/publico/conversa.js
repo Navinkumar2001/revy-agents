@@ -3116,7 +3116,8 @@ async function enviar(evento, daFila) {
   const usuario = desenhar('user', texto, false, skill, anexos), pendente = digitando(), passos = acompanhar(pendente, id);
   emCurso.set(id, { abortar, pendente, passos, claudeCode: ehClaudeCode(modeloAtual) }); controles(); persistir();
   try {
-    const envio = () => pedir(rotaDaMensagem(modeloAtual), ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId, skill, projeto: projetoAtual && projetos[projetoAtual] ? projetoAtual : undefined, resumo }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
+    const doContinuar = daFila?.continuar === true ? { continuar: true } : {};
+    const envio = () => pedir(rotaDaMensagem(modeloAtual), { ...doContinuar, ...(ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId, skill, projeto: projetoAtual && projetos[projetoAtual] ? projetoAtual : undefined, resumo }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }) }, abortar.signal);
     let r;
     r = await envio();
     limparFechando();
@@ -3534,7 +3535,8 @@ function pintarContinuar() {
   const pe = elemento('div', undefined, 'cv-continuar'), botao = elemento('button', 'Continuar', 'cv-continuar-botao');
   botao.type = 'button';
   botao.addEventListener('click', () => {
-    const item = { texto: ultima._m.continuar, skill: null, anexos: [] };
+    // A bolha diz só o pedido; as do meio que o agente não leu o servidor junta (`continuar: true`).
+    const item = { texto: ultima._m.continuar, skill: null, anexos: [], continuar: true };
     pe.remove();
     if (ocupada()) { filas.adiantar(conversa, item); pintarFila(); controles(); } else enviar(null, item);
   });

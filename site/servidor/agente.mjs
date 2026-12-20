@@ -102,33 +102,44 @@ function sondarScope(env) {
   try { const r = spawnSync('systemd-run', ['--user', '--scope', '--quiet', '--collect', '--', 'true'], { env, timeout: 10_000, stdio: 'ignore' }); return r.status === 0 && !r.error; } catch { return false; }
 }
 // `opcoes.unidade`: o nome do scope do turno (só o chat do painel; resumo e melhoria rodam direto).
-function perguntarAoGateway(raiz, bash = acharBash() ?? 'bash') {
+// O systemd-run que falha na hora (bus fora, unidade com o mesmo nome) sai antes de rodar o CLI: a saída fica vazia e o erro é
+// dele. Aí o turno roda direto, como antes do scope, em vez de falhar: o CLI nem começou, então não há turno em dobro.
+export function perguntarAoGateway(raiz, bash = acharBash() ?? 'bash', { gerar = spawn, comando = comandoDoCli } = {}) {
   return (pessoa, texto, conversa, sinal, escolha, entrada, { unidade = null } = {}) => new Promise((ok, falha) => {
     const modelo = escolha?.modelo ? ['--model', escolha.modelo, ...(escolha.esforco ? ['--thinking', escolha.esforco] : [])] : [];
     const env = ambienteComRaizes(raiz);
-    const cli = comandoDoCli({ bash, args: [GATEWAY(), 'agent', '--agent', entrada ?? pessoa, '--session-id', conversa, '--message', texto, ...modelo, '--json'], unidade, env });
-    const filho = spawn(cli.comando, cli.args, { cwd: raiz, env, timeout: TEMPO_DO_CLI, signal: sinal, stdio: ['ignore', 'pipe', 'pipe'] });
-    const partes = []; let tamanho = 0, erros = '';
-    // Só o fim do stderr: é onde o openclaw diz por que falhou.
-    filho.stderr.on('data', (parte) => { erros = (erros + parte).slice(-2000); });
-    filho.stdout.on('data', (parte) => {
-      tamanho += parte.length;
-      if (tamanho > 16 * 1024 * 1024) { filho.kill(); return falha(new Error('saída grande demais')); }
-      partes.push(parte);
-    });
-    filho.on('error', falha);
-    filho.on('close', (codigo) => {
-      if (codigo !== 0) return falha(new Error(motivoDaFalha(Buffer.concat(partes).toString('utf8'), erros) || `o gateway saiu com código ${codigo}`));
-      try {
-        const saida = Buffer.concat(partes).toString('utf8'), json = JSON.parse(saida.slice(saida.indexOf('{')));
-        const meta = json?.result?.meta?.agentMeta ?? {};
-        // Sem orçamento no gateway, a janela declarada do modelo escolhido é o denominador da barra.
-        const janelaPadrao = MODELOS.find((m) => m.ref === escolha?.modelo)?.contexto ?? null;
-        ok({ texto: textoDaResposta(json), custo: Number.isFinite(meta.costUsd) ? meta.costUsd : null, modelo: meta.provider && meta.model ? `${meta.provider}/${meta.model}` : null, uso: usoDoTurno(json, janelaPadrao) });
-      } catch (e) { falha(e); }
-    });
+    const args = [GATEWAY(), 'agent', '--agent', entrada ?? pessoa, '--session-id', conversa, '--message', texto, ...modelo, '--json'];
+    const rodarCli = (cli) => {
+      const filho = gerar(cli.comando, cli.args, { cwd: raiz, env, timeout: TEMPO_DO_CLI, signal: sinal, stdio: ['ignore', 'pipe', 'pipe'] });
+      const partes = []; let tamanho = 0, erros = '';
+      // Só o fim do stderr: é onde o openclaw diz por que falhou.
+      filho.stderr.on('data', (parte) => { erros = (erros + parte).slice(-2000); });
+      filho.stdout.on('data', (parte) => {
+        tamanho += parte.length;
+        if (tamanho > 16 * 1024 * 1024) { filho.kill(); return falha(new Error('saída grande demais')); }
+        partes.push(parte);
+      });
+      filho.on('error', falha);
+      filho.on('close', (codigo) => {
+        if (codigo !== 0 && cli.comando === 'systemd-run' && !tamanho && !sinal?.aborted && scopeNaoSubiu(erros)) {
+          console.error(`Painel: o systemd-run recusou o scope do turno (${erros.trim().split('\n')[0].slice(0, 200)}); o CLI roda direto.`);
+          return rodarCli({ comando: bash, args });
+        }
+        if (codigo !== 0) return falha(new Error(motivoDaFalha(Buffer.concat(partes).toString('utf8'), erros) || `o gateway saiu com código ${codigo}`));
+        try {
+          const saida = Buffer.concat(partes).toString('utf8'), json = JSON.parse(saida.slice(saida.indexOf('{')));
+          const meta = json?.result?.meta?.agentMeta ?? {};
+          // Sem orçamento no gateway, a janela declarada do modelo escolhido é o denominador da barra.
+          const janelaPadrao = MODELOS.find((m) => m.ref === escolha?.modelo)?.contexto ?? null;
+          ok({ texto: textoDaResposta(json), custo: Number.isFinite(meta.costUsd) ? meta.costUsd : null, modelo: meta.provider && meta.model ? `${meta.provider}/${meta.model}` : null, uso: usoDoTurno(json, janelaPadrao) });
+        } catch (e) { falha(e); }
+      });
+    };
+    rodarCli(comando({ bash, args, unidade, env }));
   });
 }
+// As falhas do próprio systemd-run antes de executar o comando (src/run/run.c): sem bus, scope recusado, nome em uso.
+export const scopeNaoSubiu = (erros) => /Failed to (start transient scope unit|create bus connection|connect to (user scope )?bus|allocate manager object|set up scope|create new scope)|Unit \S+ (already exists|was already loaded)/i.test(String(erros ?? ''));
 
 // Números do turno para a barra de contexto (spec do agente da empresa, seção 1). `promptTokens` é o
 // contexto da última chamada ao modelo; a janela é o orçamento que o OpenClaw usou, ou `contextTokens`

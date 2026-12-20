@@ -181,7 +181,7 @@ A conversa lê como troca de mensagens, não como log:
 
 Vale para todo agente no chat comum, nos dois motores. O turno em curso fica gravado em disco; o painel que sobe retoma sozinho.
 - **Retomou:** a página que estava aberta (ou a que abre depois) segue no mesmo bloco de trabalho, sem recomeçar a lista. Entre os passos de antes e os de depois entra uma linha só, em cinza e menor que um passo, com o ícone de voltar e a frase "O painel reiniciou. Retomei de onde parei." (ou "…O agente seguiu trabalhando.", quando o gateway terminou o turno sozinho). Na tela larga um traço tracejado completa a linha até a borda; abaixo de 600px o traço sai.
-- **Não deu:** a fala do agente vira o aviso de atenção do chat (borda e fundo `--warn`, o mesmo da troca de motor) com "O painel reiniciou no meio desta resposta e não consegui continuar sozinho." e, só na última mensagem e com nada rodando, o botão "Continuar" (cor de ação, 36px, 44px no toque). Continuar manda "Continue de onde parou." com as mensagens do meio que o agente não leu; o botão sai e o aviso fica no histórico.
+- **Não deu:** a fala do agente vira o aviso de atenção do chat (borda e fundo `--warn`, o mesmo da troca de motor) com "O painel reiniciou no meio desta resposta e não consegui continuar sozinho." e, só na última mensagem e com nada rodando, o botão "Continuar" (cor de ação, 36px, 44px no toque). Continuar manda "Continue de onde parou.", e a bolha do dono diz só isso; as mensagens do meio que o agente não leu o servidor junta numa nota que não aparece. O botão sai e o aviso fica no histórico.
 
 ### Gaveta de ajustes do chat
 

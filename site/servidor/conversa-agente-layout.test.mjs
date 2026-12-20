@@ -3810,7 +3810,7 @@ for (const [largura, altura] of [[1440, 900], [390, 844]]) {
     assert.deepEqual(r.erros, []);
   });
   test(`reinício (${largura}): sem como retomar, o aviso fica na conversa e Continuar manda o pedido de continuar`, sem, async (t) => {
-    const continuar = 'Continue de onde parou.\n\nMandei no meio e você não chegou a ler:\n- e separa o que é fixo';
+    const continuar = 'Continue de onde parou.';
     const r = await abrir(t, `/conversa?agente=zq-retoma-9&abrir=${ID(72)}`, { largura, altura, maisAgentes: RETOMA,
       extras: [{ id: ID(72), titulo: 'Gastos de novembro', agente: 'zq-retoma-9', mensagens: [
         { role: 'user', texto: PEDIDO_RETOMADO, quando: T }, { role: 'user', texto: 'e separa o que é fixo', quando: T + 20_000 },
@@ -3822,7 +3822,10 @@ for (const [largura, altura] of [[1440, 900], [390, 844]]) {
     await foto(r.p, `interrompido-${largura}.png`);
     await botao.click();
     await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length === 2);
-    assert.ok(r.envios.at(-1).texto.endsWith(`[Mensagem do dono]\n${continuar}`), 'vai como mensagem do dono, com as do meio');
+    assert.ok(r.envios.at(-1).texto.endsWith(`[Mensagem do dono]\n${continuar}`), 'vai como mensagem do dono');
+    const post = r.posts.filter((x) => x.url === '/api/agente/mensagem').at(-1);
+    assert.equal(post.corpo.continuar, true, 'o servidor junta as do meio não lidas');
+    assert.equal((await r.p.locator('#conversa .cv-msg.user').last().innerText()).trim(), continuar, 'a bolha diz só o pedido');
     assert.equal(r.envios.at(-1).conversa, ID(72));
     assert.equal(await r.p.locator('.cv-continuar-botao').count(), 0, 'o botão sai depois de usado');
     assert.equal(await r.p.locator('#conversa .cv-msg.assistant.interrompido').count(), 1, 'o aviso fica na conversa');

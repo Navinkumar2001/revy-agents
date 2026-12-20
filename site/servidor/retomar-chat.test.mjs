@@ -9,13 +9,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { AVISO_INTERROMPIDO, MOTIVO_DE_NOVO, MOTIVO_VELHO, NOTA_REINICIO, PARADO, PEDIDO_CONTINUAR, criarRetomada, criarTurnosEmCurso, notaDoReinicio, pedidoDeContinuar } from './retomar-chat.mjs';
+import { AVISO_INTERROMPIDO, MOTIVO_DE_NOVO, MOTIVO_VELHO, NOTA_REINICIO, PARADO, PEDIDO_CONTINUAR, criarRetomada, criarTurnosEmCurso, matarClaudeOrfao, notaDoContinuar, notaDoReinicio } from './retomar-chat.mjs';
+import { pararEscoposOrfaos } from '../../ops/claude-code/escopos.mjs';
+import { EventEmitter } from 'node:events';
 import { lerTurnoNoGateway } from '../../ops/agente/turno-no-gateway.mjs';
 import { lerPassos, lerTurnoAtual, registrarPasso } from '../../ops/agente/passos.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { criarServidor } from './server.mjs';
-import { comandoDoCli, criarAgente, reiniciarSondaDoScope } from './agente.mjs';
+import { comandoDoCli, criarAgente, perguntarAoGateway, reiniciarSondaDoScope, scopeNaoSubiu } from './agente.mjs';
 import { juntar, novoPassos } from '../publico/passos.mjs';
 import { criarClaudeCode } from './claude-code.mjs';
 
@@ -70,6 +72,114 @@ test('gateway: rodando, pronto com a última fala, perdido (cortado ou parado nu
   g.fechar();
 });
 
+// ---------- nunca dois rodando na mesma sessão ----------
+test('antes de rodar de novo: o claude órfão (desktop) é morto pelo pid gravado e o scope antigo do CLI é parado', async (t) => {
+  const cc = await retomadaCom(t, { motor: 'claude-code', processo: { pid: 4242 } });
+  await cc.r.retomar();
+  assert.deepEqual(cc.ordem, ['matar 4242', 'rodar']);
+  assert.equal(typeof cc.rodados[0][1].aoProcesso, 'function', 'o pid do claude novo também fica gravado');
+  const oc = await retomadaCom(t, { motor: 'openclaw', unidade: 'brain-chat-velho' }, { lerGateway: async () => ({ estado: 'perdido' }) });
+  await oc.r.retomar();
+  assert.deepEqual(oc.ordem, ['parar brain-chat-velho', 'rodar']);
+});
+
+test('claude órfão: só mata o pid que ainda é aquele claude (claude e a sessão na linha de comando); pid reaproveitado fica', async () => {
+  const mortos = [];
+  const com = (linha) => ({ linhaDe: async () => linha, matar: (pid) => { mortos.push(pid); }, esperar: async () => {}, tentativas: 2 });
+  assert.equal(await matarClaudeOrfao({ pid: 77, marca: CONVERSA, ...com(null) }), 'acabou');
+  assert.equal(await matarClaudeOrfao({ pid: 77, marca: CONVERSA, ...com('/usr/bin/python3 servidor.py') }), 'outro');
+  assert.equal(await matarClaudeOrfao({ pid: 77, marca: CONVERSA, ...com(`node /x/claude --resume 00000000-0000-4000-8000-000000000000`) }), 'outro', 'outro claude, de outra conversa');
+  assert.equal(await matarClaudeOrfao({ pid: process.pid, marca: CONVERSA, ...com(`claude --resume ${CONVERSA}`) }), 'sem-pid', 'nunca o próprio painel');
+  assert.deepEqual(mortos, []);
+  let vivo = true;
+  const r = await matarClaudeOrfao({ pid: 77, marca: CONVERSA, linhaDe: async () => (vivo ? `C:\\x\\claude.exe -p --resume ${CONVERSA.toUpperCase()}` : null), matar: (pid) => { mortos.push(pid); vivo = false; }, esperar: async () => {} });
+  assert.equal(r, 'matou');
+  assert.deepEqual(mortos, [77]);
+});
+
+test('claude órfão de verdade: um processo com "claude" e a sessão na linha morre; um sem a sessão segue vivo', { timeout: 60_000 }, async (t) => {
+  const segurar = 'setInterval(() => {}, 1000)';
+  const alvo = spawn(process.execPath, ['-e', segurar, 'claude', '--resume', CONVERSA], { stdio: 'ignore', detached: process.platform !== 'win32' });
+  const outro = spawn(process.execPath, ['-e', segurar, 'claude', '--resume', '00000000-0000-4000-8000-000000000000'], { stdio: 'ignore' });
+  t.after(() => { for (const f of [alvo, outro]) { try { f.kill('SIGKILL'); } catch { /* já foi */ } } });
+  await esperar(300);
+  const saiu = new Promise((r) => alvo.on('exit', r));
+  assert.equal(await matarClaudeOrfao({ pid: outro.pid, marca: CONVERSA }), 'outro');
+  assert.equal(await matarClaudeOrfao({ pid: alvo.pid, marca: CONVERSA }), 'matou');
+  await saiu;
+  assert.equal(outro.exitCode, null, 'o de outra conversa não foi tocado');
+});
+
+// ---------- o CLI do gateway no scope: o que pode dar errado na VPS ----------
+// Um filho falso para o spawn: escreve o que mandarem e fecha com o código dado.
+function filhoFalso({ saida = '', erros = '', codigo = 0 }) {
+  const f = new EventEmitter();
+  f.stdout = new EventEmitter(); f.stderr = new EventEmitter(); f.kill = () => {};
+  setImmediate(() => { if (erros) f.stderr.emit('data', Buffer.from(erros)); if (saida) f.stdout.emit('data', Buffer.from(saida)); f.emit('close', codigo); });
+  return f;
+}
+const RESPOSTA = JSON.stringify({ result: { payloads: [{ text: 'feito' }], meta: { agentMeta: { provider: 'opencode-go', model: 'deepseek-v4.1-flash' } } } });
+const naVps = (o) => comandoDoCli({ ...o, env: { ...o.env, XDG_RUNTIME_DIR: '/run/user/1000' }, plataforma: 'linux', temSystemdRun: true, sondar: () => true });
+
+test('CLI no scope: o mesmo cwd, o mesmo ambiente e os mesmos argumentos do CLI direto; só o systemd-run vem antes', async (t) => {
+  const raiz = pasta(t), chamadas = [];
+  reiniciarSondaDoScope(); t.after(reiniciarSondaDoScope);
+  const gerar = (comando, args, opcoes) => { chamadas.push({ comando, args, opcoes }); return filhoFalso({ saida: RESPOSTA }); };
+  const noScope = perguntarAoGateway(raiz, '/bin/bash', { gerar, comando: naVps });
+  const direto = perguntarAoGateway(raiz, '/bin/bash', { gerar });
+  assert.equal((await noScope('ana', 'oi', CONVERSA, undefined, {}, `ana--${AGENTE}`, { unidade: 'brain-chat-1' })).texto, 'feito');
+  assert.equal((await direto('ana', 'oi', CONVERSA, undefined, {}, `ana--${AGENTE}`)).texto, 'feito');
+  const [s, d] = chamadas;
+  assert.equal(s.comando, 'systemd-run');
+  assert.deepEqual(s.args.slice(s.args.indexOf('--') + 1), ['/bin/bash', ...d.args], 'o CLI recebe exatamente o que recebia');
+  assert.equal(d.comando, '/bin/bash');
+  assert.equal(s.opcoes.cwd, raiz); assert.equal(d.opcoes.cwd, raiz);
+  assert.deepEqual(s.opcoes.env, d.opcoes.env, 'o systemd-run --scope executa no lugar, com o ambiente que recebe (PATH e raízes iguais)');
+  assert.ok(s.opcoes.env.PATH ?? s.opcoes.env.Path, 'o PATH vai junto');
+  assert.ok(s.args.includes('--scope') && s.args.includes('--collect'), '--collect: o scope some quando o CLI sai, até se falhar');
+});
+
+test('CLI no scope: o systemd-run que falha na hora (nome em uso, sem bus) roda o turno direto, sem falhar e sem rodar duas vezes', async (t) => {
+  const raiz = pasta(t);
+  reiniciarSondaDoScope(); t.after(reiniciarSondaDoScope);
+  for (const recusa of ['Failed to start transient scope unit: Unit brain-chat-1.scope already exists.\n', 'Failed to connect to user scope bus via local transport: No such file or directory\n', 'Failed to create bus connection: No such file or directory\n']) {
+    const chamadas = [];
+    const gerar = (comando, args, opcoes) => { chamadas.push({ comando, args, opcoes }); return chamadas.length === 1 ? filhoFalso({ erros: recusa, codigo: 1 }) : filhoFalso({ saida: RESPOSTA }); };
+    const r = await perguntarAoGateway(raiz, '/bin/bash', { gerar, comando: naVps })('ana', 'oi', CONVERSA, undefined, {}, `ana--${AGENTE}`, { unidade: 'brain-chat-1' });
+    assert.equal(r.texto, 'feito', recusa);
+    assert.deepEqual(chamadas.map((c) => c.comando), ['systemd-run', '/bin/bash']);
+    assert.deepEqual(chamadas[1].args, chamadas[0].args.slice(chamadas[0].args.indexOf('--') + 1).slice(1));
+    assert.deepEqual(chamadas[1].opcoes.env, chamadas[0].opcoes.env);
+  }
+  // O CLI que rodou e falhou (o erro é dele, ou já escreveu) não roda de novo: seria o turno em dobro.
+  for (const [erros, saida] of [['Error: gateway closed (1006)\n', ''], ['Failed to start transient scope unit: x\n', '{"parcial":']]) {
+    const chamadas = [];
+    const gerar = (comando, args, opcoes) => { chamadas.push(comando); return filhoFalso({ erros, saida, codigo: 1 }); };
+    await assert.rejects(perguntarAoGateway(raiz, '/bin/bash', { gerar, comando: naVps })('ana', 'oi', CONVERSA, undefined, {}, `ana--${AGENTE}`, { unidade: 'brain-chat-1' }));
+    assert.deepEqual(chamadas, ['systemd-run']);
+  }
+  // Parar no meio: não roda direto depois.
+  const ab = new AbortController(); ab.abort();
+  const chamadas = [];
+  const gerar = (comando) => { chamadas.push(comando); return filhoFalso({ erros: 'Failed to create bus connection: x\n', codigo: 1 }); };
+  await assert.rejects(perguntarAoGateway(raiz, '/bin/bash', { gerar, comando: naVps })('ana', 'oi', CONVERSA, ab.signal, {}, `ana--${AGENTE}`, { unidade: 'brain-chat-1' }));
+  assert.deepEqual(chamadas, ['systemd-run']);
+  assert.equal(scopeNaoSubiu('Error: model not found'), false);
+});
+
+test('subida do painel: pararEscoposOrfaos para só os brain-claude-*; um brain-chat-* que a retomada vai ler fica', () => {
+  const chamadas = [];
+  const executar = (cmd, args) => {
+    chamadas.push(args);
+    if (args[1] === 'list-units') return { status: 0, stdout: 'brain-claude-1.scope loaded active running claude\nbrain-chat-2.scope loaded active running brain-chat\nbrain-chatx.scope loaded active running x\n' };
+    return { status: 0 };
+  };
+  const r = pararEscoposOrfaos({ plataforma: 'linux', temSystemdRun: true, executar, cgroup: () => '0::/user.slice/user-1000.slice/user@1000.service/app.slice/brain-painel.service\n' });
+  assert.equal(r.parados, 1);
+  assert.ok(chamadas[0].includes('brain-claude-*'), 'a lista já pede só os do claude');
+  assert.deepEqual(chamadas[1], ['--user', 'stop', 'brain-claude-1.scope']);
+});
+
 // ---------- o CLI do gateway fora do cgroup do painel ----------
 test('CLI do turno do chat: na VPS roda num scope próprio (sobrevive ao painel); sem unidade, fora do linux ou sem systemd, direto', () => {
   const args = ['gateway.sh', 'agent', '--message', 'segredo do dono'];
@@ -117,17 +227,18 @@ test('turnos em curso: o do painel vivo não é órfão, o de pid morto é; arqu
 async function retomadaCom(t, turno, extra = {}) {
   const dir = pasta(t), morto = await pidMorto();
   criarTurnosEmCurso({ pasta: dir, pid: morto }).abrir({ dono: 'ana', conversa: CONVERSA, agente: AGENTE, texto: 'resume o relatório', desde: Date.now() - 5000, comecou: Date.now() - 5000, ...turno });
-  const gravados = [], rodados = [], marcas = [], parados = [];
+  const gravados = [], rodados = [], marcas = [], parados = [], mortos = [], ordem = [];
   const r = criarRetomada({
     turnos: criarTurnosEmCurso({ pasta: dir }), esperar: () => esperar(5),
     lerGateway: extra.lerGateway ?? (async () => ({ estado: 'perdido' })),
-    rodar: async (tt, o) => { rodados.push([tt, o]); return extra.rodar ? extra.rodar(tt, o, rodados.length) : { mensagem: 'continuei', modelo: 'm' }; },
+    rodar: async (tt, o) => { ordem.push('rodar'); rodados.push([tt, o]); return extra.rodar ? extra.rodar(tt, o, rodados.length) : { mensagem: 'continuei', modelo: 'm' }; },
     gravar: async (tt, res) => { gravados.push([tt, res]); },
     marcar: (tt, modo, lidas) => marcas.push([modo, lidas]),
-    pararUnidade: async (u) => parados.push(u),
+    pararUnidade: async (u) => { ordem.push(`parar ${u}`); parados.push(u); },
+    matarOrfao: async (tt) => { ordem.push(`matar ${tt.processo.pid}`); mortos.push(tt.processo.pid); },
     log: () => {}, ...extra.opcoes,
   });
-  return { r, dir, gravados, rodados, marcas, parados };
+  return { r, dir, gravados, rodados, marcas, parados, mortos, ordem };
 }
 
 test('OpenClaw: o gateway seguiu e acabou sozinho; a resposta dele vai para a conversa, sem rodar de novo', async (t) => {
@@ -171,16 +282,20 @@ test('Claude Code: roda de novo com a nota; as do meio que ele não leu vão na 
   assert.deepEqual(gravados[0][1].noMeio.map((m) => m.id), ['m1', 'm2']);
 });
 
-test('não deu: agente apagado vira aviso com Continuar, que leva as do meio não lidas; nada se perde', async (t) => {
-  const meio = [{ id: 'm2', texto: 'e manda curto', lida: false }];
-  const { r, gravados } = await retomadaCom(t, { motor: 'claude-code', meio }, { rodar: () => { throw Object.assign(new Error('Esse agente não existe mais.'), { status: 404 }); } });
+test('não deu: agente apagado vira aviso com Continuar; as do meio não lidas ficam guardadas para o Continuar, fora da bolha', async (t) => {
+  const meio = [{ id: 'm1', texto: 'já lida', lida: true }, { id: 'm2', texto: 'e manda curto', lida: false }];
+  const { r, gravados, dir } = await retomadaCom(t, { motor: 'claude-code', meio }, { rodar: () => { throw Object.assign(new Error('Esse agente não existe mais.'), { status: 404 }); } });
   await r.retomar();
   const res = gravados[0][1];
   assert.equal(res.interrompido, true);
   assert.equal(res.mensagem, `${AVISO_INTERROMPIDO}\n\nEsse agente não existe mais.`);
-  assert.equal(res.continuar, pedidoDeContinuar(meio));
-  assert.match(res.continuar, new RegExp(`^${PEDIDO_CONTINUAR}[\\s\\S]*e manda curto$`));
+  assert.equal(res.continuar, PEDIDO_CONTINUAR, 'a bolha do dono diz só o pedido');
   assert.deepEqual(res.noMeio, meio);
+  const guardadas = criarTurnosEmCurso({ pasta: dir }).lerContinuar('ana', CONVERSA.toUpperCase());
+  assert.deepEqual(guardadas.map((m) => m.id), ['m2']);
+  assert.deepEqual(criarTurnosEmCurso({ pasta: dir }).lerContinuar('bia', CONVERSA), [], 'de outra pessoa não lê');
+  assert.match(notaDoContinuar(guardadas), /e manda curto/);
+  assert.equal(notaDoContinuar([{ id: 'm1', texto: 'já lida', lida: true }]), null);
 });
 
 test('não roda de novo o turno de um painel que caiu de novo retomando, nem o de muito tempo atrás', async (t) => {
@@ -363,4 +478,21 @@ test('reinício de verdade: sem como retomar (agente apagado), a conversa fica c
   assert.equal(aviso.continuar, PEDIDO_CONTINUAR);
   assert.ok(aviso.texto.startsWith(AVISO_INTERROMPIDO));
   assert.equal(avisos.at(-1).titulo, 'Resposta interrompida');
+});
+
+test('Continuar: a bolha do dono fica só com o pedido; as do meio que o agente não leu vão na nota e saem do guardado', async (t) => {
+  const { raiz, estado } = raizDoTeste(t);
+  const turnos = criarTurnosEmCurso({ pasta: join(raiz, 'estado', 'turnos-do-chat') });
+  turnos.guardarContinuar('ana', CONVERSA, [{ id: 'm2', texto: 'e separa o que é fixo', lida: false }]);
+  const perguntas = [];
+  const { registros, sessao } = await subirDeNovo(t, raiz, estado, { agente: criarAgente({ raiz, perguntar: async (...a) => { perguntas.push(a); return 'Separei.'; }, env: {} }) });
+  const r = await sessao.post('/api/agente/mensagem', { texto: PEDIDO_CONTINUAR, conversa: CONVERSA, agente: AGENTE, continuar: true, nota: 'nota inventada pelo navegador' });
+  assert.equal(r.status, 200);
+  const pedido = perguntas[0][1];
+  assert.ok(pedido.includes('e separa o que é fixo') && pedido.includes(PEDIDO_CONTINUAR));
+  assert.ok(!pedido.includes('nota inventada'), 'a nota é só do servidor');
+  assert.deepEqual(registros.at(-1)[1].mensagens.map((m) => [m.role, m.texto]), [['user', PEDIDO_CONTINUAR], ['assistant', 'Separei.']]);
+  assert.deepEqual(turnos.lerContinuar('ana', CONVERSA), [], 'usadas uma vez');
+  await sessao.post('/api/agente/mensagem', { texto: PEDIDO_CONTINUAR, conversa: CONVERSA, agente: AGENTE, continuar: true });
+  assert.ok(!perguntas[1][1].includes('e separa'), 'o segundo Continuar não repete');
 });
