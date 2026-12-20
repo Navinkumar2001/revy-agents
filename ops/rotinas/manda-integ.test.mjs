@@ -205,12 +205,16 @@ test("entrega 4 de ponta a ponta", { skip: semBanco, timeout: 300_000 }, async (
   assert.deepEqual(manda(raiz, envDoBanco, "manda"), [null]);
 
   // Pedidos 8, 9 e 10 gravados como o executor grava (pedidoDeReview + marca do aviso).
+  // Cada pedido num milissegundo próprio: dois no mesmo ms empatam no "mais antigo primeiro" do "Qual?" e o desempate
+  // é pelo id, que é aleatório (a seção 7 falhava às vezes no Linux).
+  let ultimoPedido = 0;
   const novoPedido = async (n, { comentarios = [{ caminho: "src/a.ts", linha: 1, texto: "Nit." }], corpo = "Ok." } = {}) => {
+    const quando = (ultimoPedido = Math.max(Date.now(), ultimoPedido + 1));
     prs.set(n, { estado: "OPEN", pend: 100 + n, corpo, comentarios });
     const p = pedidoDeReview({ cron: CRON, pessoa: "dono1", slug: "acme/app", numero: n, autor: "ana", url: `https://github.com/acme/app/pull/${n}`,
-      reviewId: 100 + n, cabeca: HEAD, assinatura: assinaturaDoPendente({ corpo, comentarios }), comentarios, texto: "aviso" }, Date.now());
+      reviewId: 100 + n, cabeca: HEAD, assinatura: assinaturaDoPendente({ corpo, comentarios }), comentarios, texto: "aviso" }, quando);
     await registro.gravar(p);
-    await marcarAvisadoAoDono(registro, p, Date.now());
+    await marcarAvisadoAoDono(registro, p, quando);
     return p;
   };
 
@@ -226,7 +230,10 @@ test("entrega 4 de ponta a ponta", { skip: semBanco, timeout: 300_000 }, async (
   const noSino = sino.aprovacoes.find((a) => a.id === p8.id);
   assert.equal(noSino?.tipo, "review", JSON.stringify(sino));
   assert.equal(noSino.caminho, "rotina");
-  assert.ok(!JSON.stringify(sino).includes("texto"), "o aviso inteiro não vai ao painel");
+  // Desde 88b389c o review vai inteiro ao sino do dono (corpo e comentários mascarados; o aviso, nos pedidos antigos).
+  // Continuam fora do painel: o id do rascunho, a cabeça da PR e a assinatura.
+  const noPainel = JSON.stringify(noSino);
+  assert.ok(!/reviewId|cabeca|assinatura/.test(noPainel) && !noPainel.includes(HEAD), noPainel);
   const { csrf } = await (await fetch(`${url}/api/agente`, { headers })).json();
   const dec = await fetch(`${url}/api/aprovacoes/decidir`, { method: "POST", headers: { ...headers, "content-type": "application/json", "x-painel-csrf": csrf }, body: JSON.stringify({ id: p8.id, decisao: "recusar" }) });
   assert.equal(dec.status, 200);

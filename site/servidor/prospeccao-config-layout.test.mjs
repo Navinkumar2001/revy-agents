@@ -60,7 +60,7 @@ async function abrir(t, { largura = 1440, altura = 900, tema = "light", dados = 
   await ctx.addCookies([{ name: nome, value: valor, url }]);
   await ctx.addInitScript((escolha) => { try { localStorage.setItem("revy-tema", escolha); } catch { /* sem armazenamento */ } }, tema);
   // `antes[acao]` segura o pedido, `depois[acao]` segura a resposta; as ações em `falhar` respondem 503; `trocar[acao]`
-  // muda a resposta de verdade (o envio liberado, que no código ainda é falso).
+  // muda a resposta de verdade (o envio liberado ou não: no código ele é liberado desde 449e29f).
   const estado = { falhar: new Set(falhar), erros: [], pedidos: [], antes: {}, depois: {}, trocar: {} };
   const nova = async () => {
     const p = await ctx.newPage();
@@ -93,6 +93,7 @@ const abrirAvancado = async (p) => { await p.getByRole("button", { name: /^Avan�
 const toast = (p, texto) => p.locator(".toast", { hasText: texto }).waitFor();
 const salvarPagina = async (p) => { await p.locator("#salvar").click(); await toast(p, "Salvo"); };
 const liberar = (estado) => { estado.trocar.controle = (c) => ({ ...c, liberado: true }); };
+const travar = (estado) => { estado.trocar.controle = (c) => ({ ...c, liberado: false }); };
 
 test("quatro linhas e o Avançado fechado; só os nichos do WhatsApp, com o selo do estado", sem, async (t) => {
   const { p } = await abrir(t);
@@ -140,6 +141,8 @@ test("Nichos: pausar e ativar na hora muda o selo; a falha diz e deixa tentar; r
 
 test("Envio sem liberação no código: a chave fica desligada e travada, com a frase", sem, async (t) => {
   const { p, estado } = await abrir(t);
+  travar(estado);
+  await p.reload(); await p.locator("#prospeccao:not([aria-busy])").waitFor();
   const envio = linha(p, "Envio"), chave = envio.getByRole("switch", { name: "Abrir conversas novas" });
   await envio.getByText("O envio ainda não foi liberado nesta versão.").waitFor();
   assert.deepEqual([await chave.isDisabled(), await chave.getAttribute("aria-checked")], [true, "false"]);

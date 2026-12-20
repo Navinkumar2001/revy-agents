@@ -12,6 +12,8 @@ import { lerErros } from '../../ops/comum/erros.mjs';
 import { criarServidor } from './server.mjs';
 import { CONECTE_UM_MODELO, CONECTE_PELO_APP, FALTA_CHAVE_PELO_APP } from '../../ops/agente/modelo.mjs';
 import { arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
+import { FORMATO_DA_FALA } from '../../ops/agente/formato-da-fala.mjs';
+import { MARCA_DO_PAINEL, MARCA_DO_DONO } from '../publico/formato-do-painel.mjs';
 
 const NOTA = '[Painel: pode usar markdown — títulos curtos, listas e tabelas para números. Comece pelo resumo em uma linha.]';
 const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
@@ -25,9 +27,13 @@ async function fixture(t, { pessoas = { ana: { dono: true }, bia: {} } } = {}) {
  usarFila(raiz, filaEmMemoria());
  return raiz;
 }
+// A Revy também recebe o formato do painel (opções e rotina) junto da mensagem, como todo agente: as notas abaixo são
+// conferidas sem ele, e o teste de cima confere que ele vai.
+const FORMATO = `${MARCA_DO_PAINEL}\n${FORMATO_DA_FALA}\n\n${MARCA_DO_DONO}\n`;
+const semFormato = (texto) => typeof texto === 'string' ? texto.replace(FORMATO, '') : texto;
 async function subir(t, raiz, opcoes = {}) {
  const chamadas = [], sync = [];
- const perguntar = opcoes.perguntar ?? (async (...a) => { chamadas.push(a); return 'Oi, dono.'; });
+ const perguntar = opcoes.perguntar ?? (async (...a) => { chamadas.push([a[0], semFormato(a[1]), ...a.slice(2)]); return 'Oi, dono.'; });
  const sincronizar = opcoes.sincronizar ?? ((a) => { sync.push(a); return { status: 'ok' }; });
  const s = criarServidor({ raiz, senha: 'x', agente: opcoes.agente ?? (await import('./agente.mjs')).criarAgente({ raiz, perguntar, env: opcoes.env ?? {} }), sincronizar, pausaSync: 0, env: { OPENCODE_API_KEY: 'chave-de-teste' } });
  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
@@ -62,6 +68,17 @@ test('mensagem chega ao agente com perfil do dono, conversa e prefixo de skill',
  assert.equal(chamadas[1][1], `${NOTA}\n[Painel: o dono está com a skill \`anotar\` aberta, arquivo Skills/anotar/SKILL.md.]\n\nMelhore`);
  await post('/api/agente/mensagem', { texto: 'Anote isto', conversa: CONVERSA, skill: 'anotar', chamada: true });
  assert.equal(chamadas[2][1], `${NOTA}\n[Painel: o dono chamou a skill \`anotar\`. Siga Skills/anotar/SKILL.md.]\n\nAnote isto`);
+});
+
+// Agentes iguais: a Revy recebe o formato do painel como os outros; o limite de 4000 é do que o dono escreveu, não da instrução.
+test('Revy: o pedido leva o formato do painel antes da mensagem; 4000 caracteres do dono passam, 4001 não', async t => {
+ const raiz = await fixture(t), brutas = [];
+ const { post } = await subir(t, raiz, { perguntar: async (...a) => { brutas.push(a[1]); return 'ok'; } });
+ assert.equal((await post('/api/agente/mensagem', { texto: 'Olá', conversa: CONVERSA })).status, 200);
+ assert.equal(brutas[0], `${NOTA}\n${FORMATO}Olá`);
+ assert.equal((await post('/api/agente/mensagem', { texto: 'a'.repeat(4000), conversa: CONVERSA })).status, 200);
+ assert.equal((await post('/api/agente/mensagem', { texto: 'a'.repeat(4001), conversa: CONVERSA })).status, 400);
+ assert.equal(brutas.length, 2);
 });
 
 test('/api/skills/lista traz nome e descrição de cada skill do índice', async t => {

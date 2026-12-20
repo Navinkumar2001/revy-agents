@@ -73,7 +73,8 @@ async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], 
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => andamento, falhas: () => [], cancelar: () => true,
     enviar: async (a) => { envios.push(a); if (segurar) await segurar(); return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null }; } };
   const ocultadas = []; // o que chegou ao servidor em /api/conversas/ocultar (o keepalive da saída o Playwright não vê)
-  const conversas = { ocultar: async (d, ids) => { ocultadas.push(ids); return { ocultas: ids.length }; }, donaDe: async () => 'ana', daPessoa: async (id) => { const g = [...BANCO, CONVERSA_DA_SKILL].find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
+  const renomeadas = []; // o que chegou ao servidor em /api/conversas/renomear
+  const conversas = { ocultar: async (d, ids) => { ocultadas.push(ids); return { ocultas: ids.length }; }, renomear: async (q, id, titulo) => { renomeadas.push({ id, titulo }); return { id, titulo: titulo.replace(/\s+/g, ' ').trim() }; }, donaDe: async () => 'ana', daPessoa: async (id) => { const g = [...BANCO, CONVERSA_DA_SKILL].find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
     listar: async (q, o = {}) => [...BANCO, ...(guardarSkill ? [CONVERSA_DA_SKILL] : []), ...extras].filter((c) => (c.agente ?? null) === (o.agente && o.agente !== 'revy' ? o.agente : null)).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
   const aprovacoes = registroEmMemoria();
   const pedido = (sessao) => ({ agente: 'ana--financas', chave: 'agent:ana--financas:main', sessao, toolName: 'composio__GMAIL_SEND_EMAIL', params: { recipient_email: 'joao@x.com', subject: 'Oi', body: 'oi' } });
@@ -82,7 +83,7 @@ async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], 
   const s = criarServidor({ raiz, ...(voz && { voz }), ...(banco && { banco }), senha: 'x', agora: () => T, env: { OPENCODE_API_KEY: 'k' }, agente, claudeCode, conversas, aprovacoes, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   t.after(() => new Promise((ok) => { s.closeAllConnections?.(); s.close(ok); }));
-  return { url: `http://127.0.0.1:${s.address().port}`, envios, claude, raiz, ocultadas, iniciosDaVoz, travar: (f) => { segurar = f; } };
+  return { url: `http://127.0.0.1:${s.address().port}`, envios, claude, raiz, ocultadas, renomeadas, iniciosDaVoz, travar: (f) => { segurar = f; } };
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
@@ -232,6 +233,8 @@ test('lixeira de um item, só no teclado: Enter leva o foco ao Desfazer; Enter d
   assert.deepEqual((await titulos(r.p)).sort(), ['Conversa antiga', 'Conversa da Revy']);
   assert.equal(await focado(r.p), 'hist-abrir Conversa antiga', 'o foco volta para a conversa que voltou');
   // Sem desfazer: o prazo corre com o foco no Desfazer, o POST sai e o foco vai para a conversa que ficou.
+  await r.p.keyboard.press('Tab'); // o lápis do Renomear vem antes da lixeira
+  assert.equal(await focado(r.p), 'hist-renomear Conversa antiga');
   await r.p.keyboard.press('Tab');
   assert.equal(await r.p.evaluate(lixeiraDa('Conversa antiga')), true);
   await r.p.keyboard.press('Enter');
@@ -823,7 +826,8 @@ test('esteira: na lista, a bolinha diz o estado do card: vermelha, amarela ou ci
     await p.route('**/api/esteira/cards**', (x) => x.fulfill({ json: { cards: [{ ...estado.card.card }, { ...estado.card.card, numero: 8, conversa: ID(8), estado: 'travou' }] } }));
   } });
   const item = r.p.locator('.hist-item.atual'), bola = item.locator('.hist-bola');
-  const cor = () => bola.evaluate((e) => getComputedStyle(e).backgroundColor), token = (n) => r.p.evaluate((v) => { const e = document.createElement('i'); e.style.color = `var(${v})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; }, n);
+  // Numa ida só ao navegador: a lista repinta sozinha, e a bola achada antes da leitura pode já ter saído do DOM (cor '').
+  const cor = () => r.p.evaluate(() => { const e = document.querySelector('.hist-item.atual .hist-bola'); return e && getComputedStyle(e).backgroundColor; }), token = (n) => r.p.evaluate((v) => { const e = document.createElement('i'); e.style.color = `var(${v})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; }, n);
   await item.locator('.hist-bola[data-bola=trabalhando]').waitFor();
   assert.equal(await cor(), await token('--error'));
   assert.equal(await bola.getAttribute('title'), 'Trabalhando');
@@ -883,28 +887,60 @@ test('esteira: mensagem com o card rodando vai para /api/esteira/mensagem, não 
   await r.p.locator('#conversa .cv-msg.user', { hasText: 'use o botão azul' }).waitFor();
 });
 
-test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo e o Parar cancela o card', sem, async (t) => {
+// Agentes iguais: o Parar do card é o mesmo de todo agente. Não cancela nada: o card fica "Parado", esperando você, e a próxima
+// mensagem (ou o Retomar) segue. Cancelar o card é a ação do menu do card (o pé da lista de passos), com confirmação.
+test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo; Parar para o card sem cancelar, e ele fica "Parado"', sem, async (t) => {
   const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando' }];
-  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos }) });
+  const estado = { card: CARD(), passos };
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: async (p) => {
+    await stubEsteira(estado)(p);
+    await p.route('**/api/esteira/parar', (rota) => {
+      estado.card = CARD({ podeRetomar: true, etapas: [{ etapa: 'grill', estado: 'feita' }, { etapa: 'dev', estado: 'agora' }, { etapa: 'pr', estado: 'falta' }] }, { estado: 'travou', motivo: 'Você parou o card.', parado: true, esperandoVoce: true });
+      return rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ card: estado.card.card }) });
+    });
+  } });
   await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
   await abrirBloco(r.p);
   assert.equal((await r.p.locator('.cv-msg.digitando .bt-etq').innerText()).trim(), 'Fazer ·');
   assert.match(await r.p.locator('.cv-cartao-dentro').innerText(), /Rodando um comando/);
   assert.equal(await r.p.locator('#cancelar').isVisible(), true);
-  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Cancelar card');
-  // O aviso abre acima do campo; clicar de novo, Voltar ou Esc só fecham. Quem cancela é o botão escrito.
-  const aviso = r.p.locator('#parar-conf');
-  await r.p.locator('#cancelar').click(); assert.match(await aviso.innerText(), /o card não volta/);
-  await r.p.locator('#cancelar').click(); assert.equal(await aviso.isVisible(), false);
-  await r.p.locator('#cancelar').click(); await r.p.keyboard.press('Escape'); assert.equal(await aviso.isVisible(), false);
-  await r.p.waitForTimeout(200);
-  assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
+  assert.equal(await r.p.locator('#cancelar').getAttribute('aria-label'), 'Parar', 'o mesmo Parar de todo agente');
+  assert.equal(await r.p.locator('#parar-conf').count(), 0, 'sem pedido de confirmação: parar não destrói nada');
+  await foto(r.p, 'esteira-parar-antes.png');
   await r.p.locator('#cancelar').click();
-  await foto(r.p, 'esteira-cancelar.png');
-  await r.p.locator('#parar-sim').click();
-  for (let i = 0; i < 50 && !r.posts.some((x) => x.url === '/api/esteira/cancelar'); i++) await r.p.waitForTimeout(50);
-  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/cancelar').corpo, { numero: 7 });
-  assert.equal(r.posts.some((x) => x.url === '/api/claude-code/cancelar'), false);
+  assert.deepEqual((await esperarPost(r, '/api/esteira/parar')).corpo, { numero: 7 });
+  // O card fica parado esperando você: a peça diz "Parado", a ponta diz o que fazer e oferece o Retomar. Nada foi cancelado.
+  await r.p.locator('#esteira-ponta .es-nota', { hasText: 'Você parou o card' }).waitFor();
+  assert.match(await r.p.locator('#faixa-esteira').innerText(), /Parado/);
+  assert.doesNotMatch(await r.p.locator('#faixa-esteira').innerText(), /Travou/);
+  assert.equal(await r.p.locator('#esteira-ponta').getByRole('button', { name: 'Retomar' }).isVisible(), true);
+  assert.equal(await r.p.locator('#pedido').isDisabled(), false, 'o campo segue aberto: a próxima mensagem continua o card');
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar' || x.url === '/api/claude-code/cancelar'), false);
+  await foto(r.p, 'esteira-parado.png');
+  assert.deepEqual(r.erros, []);
+});
+
+test('esteira: com a etapa rodando, Cancelar card no menu do card (pé da lista de passos) pede confirmação e cancela; o Parar não', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }] }) });
+  await r.p.locator('#cancelar').waitFor({ state: 'visible' });
+  await abrirPassos(r);
+  const cancelar = r.p.locator('#faixa-esteira').getByRole('button', { name: 'Cancelar card', exact: true });
+  await cancelar.click();
+  await r.p.getByRole('button', { name: 'Confirmar: cancelar o card?' }).waitFor();
+  await foto(r.p, 'esteira-cancelar-menu.png');
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
+  await r.p.getByRole('button', { name: 'Confirmar: cancelar o card?' }).click();
+  assert.deepEqual((await esperarPost(r, '/api/esteira/cancelar')).corpo, { numero: 7 });
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/parar'), false);
+});
+
+test('esteira: Esc com a etapa rodando e nada na fila é o Parar (como no chat de todo agente)', sem, async (t) => {
+  const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }] }) });
+  await r.p.locator('#cancelar').waitFor({ state: 'visible' });
+  await r.p.locator('#pedido').focus();
+  await r.p.keyboard.press('Escape');
+  assert.deepEqual((await esperarPost(r, '/api/esteira/parar')).corpo, { numero: 7 });
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/na-frente' || x.url === '/api/esteira/cancelar'), false);
 });
 
 test('esteira: mensagem com a etapa rodando fica "Na fila" até o agente ler; Esc faz ele parar, e a resposta entra na conversa', sem, async (t) => {
@@ -1203,7 +1239,7 @@ test('esteira: o que a pessoa já respondeu e marcou sobrevive à atualização 
   assert.equal(await r.p.locator('.es-opcao', { hasText: 'Lista' }).getAttribute('aria-pressed'), 'true');
 });
 
-test('esteira: confirmação do Parar e texto da mudança não passam de um card para outro', sem, async (t) => {
+test('esteira: o texto da mudança não passa de um card para outro, e voltar ao card rodando não para nada', sem, async (t) => {
   const cards = { [ID(7)]: CARD({}, { estado: 'spec-para-aprovar', etapa: 'aprovacao' }), [ID(8)]: CARD({}, { numero: 8, conversa: ID(8), estado: 'spec-para-aprovar', etapa: 'aprovacao' }) };
   const preparar = async (p) => {
     await p.route('**/api/esteira/**', (rota) => {
@@ -1213,8 +1249,6 @@ test('esteira: confirmação do Parar e texto da mudança não passam de um card
   };
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar });
   await r.p.locator('#cancelar').waitFor({ state: 'visible' });
-  await r.p.locator('#cancelar').click();
-  assert.equal(await r.p.locator('#parar-conf').isVisible(), true);
   await r.p.getByRole('button', { name: 'Pedir mudança' }).click();
   await r.p.locator('.es-mudanca textarea').fill('texto do card 7');
   await r.p.locator('.hist-abrir', { hasText: 'Outro card' }).click();
@@ -1222,13 +1256,103 @@ test('esteira: confirmação do Parar e texto da mudança não passam de um card
   assert.equal(await r.p.locator('#esteira-ponta .es-mudanca').count(), 0);
   await r.p.getByRole('button', { name: 'Pedir mudança' }).click();
   assert.equal(await r.p.locator('.es-mudanca textarea').inputValue(), '');
-  // A etapa do card 7 segue rodando na lista de andamento; voltando, o Parar não vem armado.
+  // A etapa do card 7 segue rodando na lista de andamento; voltando, o Parar está lá e nada foi parado nem cancelado.
   await r.p.locator('.hist-abrir', { hasText: 'Fazer a tela X' }).click();
   await r.p.locator('#cancelar').waitFor({ state: 'visible' });
-  assert.equal(await r.p.locator('#parar-conf').isVisible(), false);
-  await r.p.locator('#cancelar').click();
   await r.p.waitForTimeout(300);
-  assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar'), false);
+  assert.equal(r.posts.some((x) => x.url === '/api/esteira/cancelar' || x.url === '/api/esteira/parar'), false);
+});
+
+// ---- Renomear conversa (agentes iguais): no histórico da barra, em todo agente, com edição no lugar ----
+const lapis = (p, titulo) => p.locator('.hist-item', { hasText: titulo }).getByRole('button', { name: `Renomear a conversa ${titulo}` });
+test('renomear: o lápis abre o campo no lugar do título; Enter salva no servidor e o próximo salvar mantém o nome', sem, async (t) => {
+  const r = await abrir(t, `/conversa?agente=financas&abrir=${ID(3)}`);
+  await r.p.locator('.hist-item.atual', { hasText: 'Fechar o mês' }).waitFor();
+  await r.p.locator('.hist-item', { hasText: 'Fechar o mês' }).hover();
+  await lapis(r.p, 'Fechar o mês').click();
+  const campo = r.p.locator('.hist-renomear-campo');
+  await campo.waitFor();
+  assert.equal(await campo.inputValue(), 'Fechar o mês');
+  assert.equal(await campo.evaluate((c) => document.activeElement === c && c.selectionStart === 0 && c.selectionEnd === c.value.length), true, 'o texto vem selecionado');
+  await foto(r.p, 'renomear-campo.png');
+  await campo.fill('Fechamento de novembro');
+  await r.p.keyboard.press('Enter');
+  assert.deepEqual((await esperarPost(r, '/api/conversas/renomear')).corpo, { id: ID(3), titulo: 'Fechamento de novembro' });
+  await r.p.locator('.hist-titulo', { hasText: 'Fechamento de novembro' }).waitFor();
+  assert.equal(await r.p.locator('.hist-renomear-campo').count(), 0);
+  assert.equal(await r.p.evaluate(() => document.activeElement?.closest('.hist-item')?.querySelector('.hist-titulo')?.textContent), 'Fechamento de novembro', 'o foco volta para a conversa');
+  assert.deepEqual(r.renomeadas, [{ id: ID(3), titulo: 'Fechamento de novembro' }]);
+  // Mandar uma mensagem regrava a conversa: o título é o que o dono deu, não o começo da primeira pergunta.
+  await r.p.locator('#pedido').fill('e o mês que vem?');
+  await r.p.locator('#enviar').click();
+  for (let i = 0; i < 100 && !r.posts.some((x) => x.url === '/api/conversas/salvar' && x.corpo.id === ID(3)); i++) await r.p.waitForTimeout(50);
+  assert.equal(r.posts.filter((x) => x.url === '/api/conversas/salvar' && x.corpo.id === ID(3)).at(-1).corpo.titulo, 'Fechamento de novembro');
+  assert.deepEqual(r.erros, []);
+});
+
+test('renomear: Esc cancela sem ir ao servidor; vazio só fecha', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=financas');
+  await r.p.locator('.hist-item', { hasText: 'Trocou de motor' }).hover();
+  await lapis(r.p, 'Trocou de motor').click();
+  await r.p.locator('.hist-renomear-campo').fill('Outro nome');
+  await r.p.keyboard.press('Escape');
+  await r.p.locator('.hist-renomear-campo').waitFor({ state: 'detached' });
+  assert.equal(await r.p.locator('.hist-titulo', { hasText: 'Trocou de motor' }).count(), 1);
+  assert.equal(await r.p.locator('.hist-titulo', { hasText: 'Outro nome' }).count(), 0);
+  await r.p.locator('.hist-item', { hasText: 'Trocou de motor' }).hover();
+  await lapis(r.p, 'Trocou de motor').click();
+  await r.p.locator('.hist-renomear-campo').fill('   ');
+  await r.p.keyboard.press('Enter');
+  await r.p.locator('.hist-renomear-campo').waitFor({ state: 'detached' });
+  await r.p.waitForTimeout(300);
+  assert.equal(r.posts.some((x) => x.url === '/api/conversas/renomear'), false);
+  assert.equal(await r.p.locator('.hist-titulo', { hasText: 'Trocou de motor' }).count(), 1);
+  assert.deepEqual(r.erros, []);
+});
+
+test('renomear: agente de id inventado e a Revy também; a lista que se repinta no meio não perde o texto', sem, async (t) => {
+  const inventada = { id: ID(40), titulo: 'Conversa do inventado', agente: 'zq-inventado-7', mensagens: msg('inventado') };
+  const r = await abrir(t, '/conversa?agente=zq-inventado-7', { extras: [inventada], maisAgentes: { 'zq-inventado-7': { personagem: 'financas', instrucoes: '', contas: [], nome: 'Inventado', faz: 'Nada em especial', criadoEm: '2026-12-05T00:00:00Z' } } });
+  // Uma resposta chega no meio da edição (a lista se repinta quando o turno acaba): o campo, o texto e o foco ficam.
+  let soltar; r.travar(() => new Promise((ok) => { soltar = ok; }));
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.digitando').waitFor();
+  await r.p.locator('.hist-item', { hasText: 'Conversa do inventado' }).hover();
+  await lapis(r.p, 'Conversa do inventado').click();
+  await r.p.locator('.hist-renomear-campo').fill('Nome nov');
+  await r.p.locator('.hist-renomear-campo').evaluate((c) => { c.dataset.antes = '1'; });
+  soltar();
+  await r.p.locator('#conversa .cv-msg.assistant:not(.digitando)', { hasText: 'feito' }).waitFor();
+  await r.p.waitForFunction(() => !document.querySelector('.hist-renomear-campo[data-antes]'));
+  assert.equal(await r.p.locator('.hist-renomear-campo').count(), 1, 'a lista repintou com o campo no lugar');
+  await r.p.keyboard.type('o');
+  assert.equal(await r.p.locator('.hist-renomear-campo').inputValue(), 'Nome novo');
+  await r.p.keyboard.press('Enter');
+  assert.deepEqual((await esperarPost(r, '/api/conversas/renomear')).corpo, { id: ID(40), titulo: 'Nome novo' });
+  const revy = await abrir(t, '/conversa');
+  await revy.p.locator('.hist-item', { hasText: 'Conversa da Revy' }).hover();
+  await lapis(revy.p, 'Conversa da Revy').click();
+  await revy.p.locator('.hist-renomear-campo').fill('Da Revy, renomeada');
+  await revy.p.keyboard.press('Enter');
+  assert.deepEqual((await esperarPost(revy, '/api/conversas/renomear')).corpo, { id: ID(1), titulo: 'Da Revy, renomeada' });
+  assert.deepEqual([...r.erros, ...revy.erros], []);
+});
+
+test('renomear: a conversa de card não tem o lápis (o título é o do card), e o servidor recusa com 409', sem, async (t) => {
+  const banco = async () => ({ consultar: async (sql, v) => ({ rows: /from esteira_cards where conversa = \$1/.test(sql) && v?.[0] === ID(7) ? [LINHA_DO_CARD] : [] }) });
+  const r = await abrir(t, DO_CARD, { banco, preparar: stubEsteira({ card: CARD() }) });
+  await r.p.locator('#faixa-esteira').waitFor();
+  await r.p.locator('.hist-item', { hasText: 'Fazer a tela X' }).hover();
+  assert.equal(await lapis(r.p, 'Fazer a tela X').isVisible(), false);
+  assert.equal(await lapis(r.p, 'Outro card').isVisible(), true, 'a outra conversa do agente, que não é card, renomeia');
+  const status = await r.p.evaluate(async (id) => {
+    const csrf = (await (await fetch('/api/agentes')).json()).csrf;
+    const x = await fetch('/api/conversas/renomear', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: JSON.stringify({ id, titulo: 'outro' }) });
+    return [x.status, (await x.json()).erro];
+  }, ID(7));
+  assert.deepEqual(status, [409, 'A conversa de um card leva o título do card.']);
+  assert.deepEqual(r.renomeadas, []);
 });
 
 test('esteira: o cabeçalho ganha o link Quadro só no agente que tem esteira', sem, async (t) => {
@@ -3283,4 +3407,38 @@ test('bloco v2: recarregar no meio do Fazer volta igual: o bloco vivo, as linhas
   assert.deepEqual(a.duplas, []);
   assert.deepEqual(await soltos(r.p), [FALTA_SKILL]);
   assert.deepEqual(r.erros, []);
+});
+
+// Fotos da entrega (AGENTE_FOTOS=<pasta>): o card parado, o Cancelar card no menu do card e o renomear, claro e escuro, 1440 e 390.
+test('fotos: card parado, Cancelar card no menu e renomear, claro e escuro, 1440 e 390', { ...sem, skip: !CHROME || !FOTOS, timeout: 180_000 }, async (t) => {
+  const PARADO = CARD({ podeRetomar: true, etapas: [{ etapa: 'grill', estado: 'feita' }, { etapa: 'produto', estado: 'feita' }, { etapa: 'dev', estado: 'agora' }, { etapa: 'pr', estado: 'falta' }] }, { estado: 'travou', motivo: 'Você parou o card.', parado: true, esperandoVoce: true });
+  for (const tema of ['claro', 'escuro']) for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const escuro = async (p) => { if (tema === 'escuro') await p.addInitScript(() => localStorage.setItem('revy-tema', 'dark')); };
+    const sufixo = `${tema}-${largura}.png`;
+    // Rodando: o Parar é o de todo agente.
+    const rodando = await abrir(t, DO_CARD, { largura, altura, andamento: ETAPA_RODANDO, preparar: async (p) => { await escuro(p); await stubEsteira({ card: CARD(), passos: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando os testes' }] })(p); } });
+    await rodando.p.locator('#cancelar').waitFor({ state: 'visible' });
+    await rodando.p.locator('#cancelar').hover();
+    await foto(rodando.p, `parar-rodando-${sufixo}`);
+    await abrirPassos(rodando);
+    await rodando.p.locator('#faixa-esteira').getByRole('button', { name: 'Cancelar card', exact: true }).click();
+    await rodando.p.getByRole('button', { name: 'Confirmar: cancelar o card?' }).waitFor();
+    await foto(rodando.p, `cancelar-no-menu-${sufixo}`);
+    // Parado: espera você, com a nota e o Retomar.
+    const parado = await abrir(t, DO_CARD, { largura, altura, preparar: async (p) => { await escuro(p); await stubEsteira({ card: PARADO })(p); } });
+    await parado.p.locator('#esteira-ponta .es-nota', { hasText: 'Você parou o card' }).waitFor();
+    await foto(parado.p, `card-parado-${sufixo}`);
+    // Renomear na barra (no celular, a barra é a gaveta).
+    const r = await abrir(t, `/conversa?agente=financas&abrir=${ID(3)}`, { largura, altura, preparar: escuro });
+    if (largura < 760) { await r.p.locator('#sb-abrir').click(); await r.p.locator('.hist-item', { hasText: 'Fechar o mês' }).waitFor({ state: 'visible' }); }
+    else await r.p.locator('.hist-item', { hasText: 'Fechar o mês' }).hover();
+    await foto(r.p, `renomear-botao-${sufixo}`);
+    await lapis(r.p, 'Fechar o mês').click();
+    await r.p.locator('.hist-renomear-campo').fill('Fechamento de novembro');
+    await foto(r.p, `renomear-campo-${sufixo}`);
+    await r.p.keyboard.press('Enter');
+    await r.p.locator('.hist-titulo', { hasText: 'Fechamento de novembro' }).waitFor();
+    await foto(r.p, `renomear-salvo-${sufixo}`);
+    assert.deepEqual([...rodando.erros, ...parado.erros, ...r.erros], []);
+  }
 });

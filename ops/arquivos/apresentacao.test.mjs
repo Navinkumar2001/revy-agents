@@ -171,7 +171,7 @@ test("fotos: privado/ de outra pessoa e projeto que ela não vê respondem igual
   writeFileSync(join(r, "Projects", "sigilo", "projeto.json"), JSON.stringify({ colaboradores: ["beto"] }));
   cpSync(LOGO, join(r, "Projects", "sigilo", "planta.png"));
   const gera = (a, pessoa = "ana") => gerarHtml(r, { modelo: "apresentacao", titulo: "X", secoes: [{ foto: { arquivo: a } }] }, pessoa);
-  const igual = /^Error: secoes\[0\]\.foto: não achei essa imagem na pasta da empresa/;
+  const igual = /^Error: secoes\[0\]\.foto: não achei essa imagem na pasta do brain/;
   const msgs = [];
   for (const a of ["privado/beto/foto.png", "privado/ana/dela.png", "Projects/sigilo/planta.png", ".claude/x.png", "Projects/x/nao-existe.png"]) {
     await assert.rejects(gera(a), (e) => { msgs.push(String(e.message).replace(a, "<ARQ>")); return /não achei essa imagem/.test(e.message); });

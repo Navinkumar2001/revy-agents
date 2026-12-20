@@ -73,6 +73,7 @@ import { raizDoWorkspace, raizDoMotor, ambienteComRaizes, scriptDoMotor } from "
 import { pessoasComConta } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { limparDoTimer, manterServico } from "../conexoes/whatsapp-pessoal/manter.mjs";
 import { manterServico as manterProspeccao } from "../prospeccao/manter.mjs";
+import { olharSuiteNoturna } from "./suite-noturna.mjs";
 
 const INTERVALO_MINIMO_S = 30;
 // O gateway.sh é do motor; roda com cwd no workspace e as duas raízes no ambiente.
@@ -412,6 +413,16 @@ export function esteiraLimpezaDoTimer(raiz) {
   return async (agora) => limparEsteira(raiz, await abrirBanco(), new Date(agora), { sincronizar: () => ({ status: "limpo" }) });
 }
 
+// Só onde o deploy automático do motor roda (a VPS): o próprio olharSuiteNoturna confere e pula no resto.
+export function suiteNoturnaDoTimer(raiz, motor) {
+  const abrirBanco = bancoPreguicoso({ raiz });
+  return async () => {
+    const r = await olharSuiteNoturna({ raiz, motor, abrirBanco });
+    if (r.card) console.log(`suite-noturna: card ${r.card} aberto para o run ${r.run}`);
+    return r;
+  };
+}
+
 // Cada passo tem o próprio try/catch: um que lança vira alerta e não impede o seguinte.
 // `parte` divide a rodada em duas (decisão de 24 out 2026): "rapida", a cada minuto, só o que alguém
 // espera (rotina no horário, rotina retomada depois do "sim", aviso de proposta nova) e a cópia das
@@ -430,7 +441,7 @@ function reviewsDoTimer(raiz, enviar, acao) {
 // O gateway só sobe com o .env do workspace e o gateway.sh do motor. Sem os dois (pasta de teste), a rodada não mexe
 // nas sessões nem nas permissões do gateway.
 const temGateway = (motor, workspace) => existsSync(join(workspace, ".env")) && existsSync(join(motor, "ops", "agente", "gateway.sh"));
-export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, vencidos = urlDoBanco({ raiz }) ? (quando) => avisarVencidos({ registro: registroNoBanco(bancoPreguicoso({ raiz })), raiz, agora: quando }) : undefined, delegacoes = () => varrerTodos(raiz), permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }), esteiraLimpeza = urlDoBanco({ raiz }) ? esteiraLimpezaDoTimer(raiz) : undefined, whatsappPessoal = urlDoBanco({ raiz }) ? { manter: () => manterServico(raiz), limpar: limparDoTimer(bancoPreguicoso({ raiz })) } : undefined, prospeccao = urlDoBanco({ raiz }) ? { manter: () => manterProspeccao(raiz) } : undefined, chat = urlDoBanco({ raiz }) ? chatDoTimer(raiz) : undefined, rotinasEvento = urlDoBanco({ raiz }) ? rotinasEventoDoTimer(raiz, { enviar, perguntar, rotinas, cadastrada: (pessoa) => Boolean(lerPessoas(raiz)[pessoa]), chat }) : undefined, reviewsEnviar = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, enviarAceitos) : undefined, reviewsVigia = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, vigiarAbertos) : undefined }) {
+export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "tudo", perguntar = perguntarAoGateway(raiz), enviar = entregaDoAmbiente(raiz), orcamentoCronsMs, relogio, historico = copiarHistorico(raiz), sessoes = temGateway(motor, raiz) && urlDoBanco({ raiz }) ? cuidarDasSessoesPeloGateway(raiz) : undefined, busca = indexarBusca(raiz), limpeza = urlDoBanco({ raiz }) ? () => usoNoBanco(bancoPreguicoso({ raiz })).limparAntigos() : undefined, rotinas = urlDoBanco({ raiz }) ? rotinasDoTimer(raiz, { enviar }) : undefined, vencidos = urlDoBanco({ raiz }) ? (quando) => avisarVencidos({ registro: registroNoBanco(bancoPreguicoso({ raiz })), raiz, agora: quando }) : undefined, delegacoes = () => varrerTodos(raiz), permissoes = temGateway(motor, raiz) ? conferirPermissoes(raiz) : undefined, coletaFontes = coletaDeFontesDoTimer(raiz), tarefas = (agora) => rodarTarefas(raiz, { agora }), esteiraLimpeza = urlDoBanco({ raiz }) ? esteiraLimpezaDoTimer(raiz) : undefined, whatsappPessoal = urlDoBanco({ raiz }) ? { manter: () => manterServico(raiz), limpar: limparDoTimer(bancoPreguicoso({ raiz })) } : undefined, prospeccao = urlDoBanco({ raiz }) ? { manter: () => manterProspeccao(raiz) } : undefined, chat = urlDoBanco({ raiz }) ? chatDoTimer(raiz) : undefined, rotinasEvento = urlDoBanco({ raiz }) ? rotinasEventoDoTimer(raiz, { enviar, perguntar, rotinas, cadastrada: (pessoa) => Boolean(lerPessoas(raiz)[pessoa]), chat }) : undefined, reviewsEnviar = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, enviarAceitos) : undefined, reviewsVigia = urlDoBanco({ raiz }) ? reviewsDoTimer(raiz, enviar, vigiarAbertos) : undefined, suiteNoturna = urlDoBanco({ raiz }) ? suiteNoturnaDoTimer(raiz, motor) : undefined }) {
   const erros = [];
   const passo = async (nome, fn, valorSeFalhar) => {
     try {
@@ -464,6 +475,8 @@ export async function rodada({ raiz, motor = raiz, agora = Date.now(), parte = "
   if (lenta && esteiraLimpeza && moduloLigado("desenvolvedor", raiz)) await passo("esteira-limpeza", () => esteiraLimpeza(agora));
   const resultado = lenta ? await passo("sync", () => sync({ raiz, agora }), { status: "erro" }) : { status: "limpo", commits: [], retidos: [], alertas: [] };
   if (lenta) await passo("busca", busca);
+  // A suíte noturna do motor ficou vermelha no GitHub Actions: um card para o Desenvolvedor (ops/operacao/suite-noturna.mjs).
+  if (lenta && suiteNoturna && moduloLigado("desenvolvedor", raiz)) await passo("suite-noturna", () => suiteNoturna(agora));
   if (rapida && whatsappPessoal) await passo("whatsapp-pessoal", () => whatsappPessoal.manter());
   if (lenta && whatsappPessoal) await passo("whatsapp-pessoal-limpar", () => whatsappPessoal.limpar(agora));
   if (rapida && prospeccao) await passo("prospeccao", () => prospeccao.manter());

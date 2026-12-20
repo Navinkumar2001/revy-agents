@@ -12,7 +12,7 @@ import { cardDaConversa, evento, eventos, lerCard, listarCards } from "../../ops
 import { TICKETS_JUNTOS, esforcosDoCard, podeMandarNaMain, modelosDaEsteira, nomeDoModeloDoCard } from "../../ops/esteira/config.mjs";
 import { CLAUDE_CODE } from "../../ops/agente/modelo.mjs";
 import { lerContas } from "../../ops/claude-code/contas.mjs";
-import { ESTADOS_COM_ESFORCO, discordanciasAbertas } from "../../ops/esteira/esteira.mjs";
+import { ESTADOS_COM_ESFORCO, PARADO_PELO_DONO, discordanciasAbertas } from "../../ops/esteira/esteira.mjs";
 import { MAX_ANEXOS, NOME_GERADO } from "./anexos.mjs";
 import { localizarArquivo } from "./arquivos.mjs";
 import { MAX_DESIGN, lerQa, lerReview } from "../../ops/esteira/etapas.mjs";
@@ -21,7 +21,7 @@ import { entregasDoCard } from "../../ops/esteira/entregas.mjs";
 import { enxuto, nivelDo, podeTrocarNivel } from "../../ops/esteira/nivel.mjs";
 
 export const ROTAS_POST_ESTEIRA = Object.freeze([
-  "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/aprovar", "/api/esteira/mudar",
+  "/api/esteira/criar", "/api/esteira/responder", "/api/esteira/mensagem", "/api/esteira/na-frente", "/api/esteira/parar", "/api/esteira/aprovar", "/api/esteira/mudar",
   "/api/esteira/cancelar", "/api/esteira/main", "/api/esteira/decidir", "/api/esteira/retomar",
   "/api/esteira/comentario", "/api/esteira/nivel", "/api/esteira/conferido", "/api/esteira/publicar", "/api/esteira/esforco",
 ]);
@@ -176,6 +176,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       // O esforço muda no meio do card (o modelo não): os do modelo do card, enquanto ele não fechou.
       esforcos: esforcosDoCard(c.modelo), podeTrocarEsforco: ESTADOS_COM_ESFORCO.includes(c.estado), estado: c.estado, etapa: c.etapa, volta: c.volta, conta: c.conta,
       motivo: c.motivo, retomarEm: c.retomarEm ?? null, pr: c.pr, conversa: c.conversa, atualizado: c.atualizado,
+      // Parado pelo Parar do dono: a tela diz "Parado" e não "Travou" (o estado é o mesmo: a mensagem ou o Retomar seguem).
+      parado: c.estado === "travou" && c.motivo === PARADO_PELO_DONO,
       esperandoVoce: c.estado === "spec-para-aprovar" || c.estado === "travou" || c.estado === "conferir" || pergunta !== null || comentarios.length > 0,
     };
   };
@@ -346,6 +348,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
           return r;
         }
         case "/api/esteira/na-frente": return esteira.passarNaFrente(d.numero);
+        // Parar: o mesmo de todo agente. O card para e espera o dono; não cancela nada.
+        case "/api/esteira/parar": return { card: await esteira.parar(d.numero) };
         case "/api/esteira/aprovar": {
           const card = await esteira.aprovar(d.numero);
           // Não espera o relógio (até 1 min): o tique começa já, em segundo plano. Ele nunca rejeita.

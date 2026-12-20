@@ -56,7 +56,8 @@ export function ambienteDosServicos(base, { node, motor, workspace, mingit, runt
   const atual = chaves.map((k) => env[k]).find(Boolean) ?? "";
   for (const k of chaves) delete env[k];
   const bash = bashDoMinGit(mingit);
-  env.Path = [dirname(node), bin, gh, join(mingit, "cmd"), join(mingit, "usr", "bin"), atual].filter(Boolean).join(";");
+  // O Path é do Windows (";"): a pasta do node.exe pelo dirname do Windows, que também entende "/".
+  env.Path = [win32.dirname(node), bin, gh, join(mingit, "cmd"), join(mingit, "usr", "bin"), atual].filter(Boolean).join(";");
   return {
     ...env,
     ELECTRON_RUN_AS_NODE: "1",

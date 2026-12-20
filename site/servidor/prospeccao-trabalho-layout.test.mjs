@@ -21,11 +21,23 @@ const CHROME = process.env.BRAIN_PRINT_CHROMIUM || encontrarChrome();
 const sem = { skip: semBanco || (!CHROME && "sem Chrome"), timeout: 60_000 };
 const PRINTS = process.env.PRINT_TRABALHO;
 const MIN = 60_000;
-// Tudo dentro de hoje em SP, mesmo perto da meia-noite: as horas descem do agora até no máximo o começo do dia.
-const inicioDoDia = () => { const s = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date()); return Date.parse(`${s}T03:00:00Z`); };
-const ha = (min) => new Date(Math.max(inicioDoDia() + 1000, Date.now() - min * MIN));
+// Tudo dentro de hoje em SP e na ordem do roteiro, mesmo perto da meia-noite. Cortar no começo do dia juntava todos os
+// eventos no mesmo instante logo depois da meia-noite, e a ordem da lista virava sorteio: com pouco dia, os minutos encolhem
+// na mesma proporção. Nos 20 s antes da virada, ou nos 10 s depois, o semeio espera (no máximo 30 s): a tela tem de ver o
+// mesmo "hoje" que o semeio.
+const DIA = 86_400_000, ROTEIRO = 90 * MIN;
+const inicioDoDia = (agora) => { const s = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(agora)); return Date.parse(`${s}T03:00:00Z`); };
+let ha;
+async function relogioDeHoje() {
+  const agora = Date.now(), ini = inicioDoDia(agora);
+  const espera = agora - ini < 10_000 ? ini + 10_000 - agora : ini + DIA - agora < 20_000 ? ini + DIA + 10_000 - agora : 0;
+  if (espera) await new Promise((r) => setTimeout(r, espera));
+  const base = Date.now(), escala = Math.min(1, (base - inicioDoDia(base) - 1000) / ROTEIRO);
+  ha = (min) => new Date(base - min * MIN * escala);
+}
 
 async function semear(banco) {
+  await relogioDeHoje();
   const nomes = ["Clínica Bela Forma", "Studio Pele Viva", "Espaço Renova Estética"];
   const ids = [];
   for (const [i, nome] of nomes.entries()) ids.push(await inserirLead(banco, { agente: "vendas", canal: "whatsapp", nicho: "estetica", nome, telefone: `+55519999900${i + 10}` }));

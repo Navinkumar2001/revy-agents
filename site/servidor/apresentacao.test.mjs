@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
@@ -131,11 +131,31 @@ test('rotina por evento do agente mostra o nome dele, não o id', async (t) => {
   assert.equal(l.pendentes[0].executorTipo, 'agente');
 });
 
-test('bloco rotina malformado ou numa conversa da Revy não propõe nada', async (t) => {
+test('bloco rotina malformado não propõe nada, no agente nem na Revy', async (t) => {
   const s = await subir(t, { resposta: () => '```rotina\n{"horario":"não é cron","pedido":"x"}\n```' });
   await s.post('/api/agente/mensagem', { conversa: ID(9), agente: 'novo', texto: 'oi' });
   await s.post('/api/agente/mensagem', { conversa: ID(10), texto: 'oi' });
   assert.equal((await pendentes(s.raiz)).length, 0);
+});
+
+// Agentes iguais: a Revy também escreve o bloco. A rotina dela roda com shell, então o bloco segue o mesmo caminho do
+// propor_cron dela: proposta pendente, sem `agente`, que só o Criar do dono (a aprovação da fila) cria. Nada é criado direto.
+test('bloco rotina na conversa da Revy vira proposta pendente da Revy; só a aprovação da fila cria', async (t) => {
+  const s = await subir(t, { resposta: () => `Posso deixar isso rodando.\n\n${ROTINA}` });
+  assert.equal((await s.post('/api/agente/mensagem', { conversa: ID(10), texto: 'me mande as notícias' })).status, 200);
+  const fila = await pendentes(s.raiz);
+  assert.equal(fila.length, 1);
+  assert.equal(fila[0].tipo, 'cron'); assert.equal(fila[0].pessoa, 'ana'); assert.equal(fila[0].agente, undefined, 'a Revy é a rotina sem agente');
+  assert.equal(existsSync(join(s.raiz, 'config', 'crons.json')) && readFileSync(join(s.raiz, 'config', 'crons.json'), 'utf8').includes('Resumir as notícias'), false, 'nada criado sem o Criar');
+  const antes = await (await s.get('/api/agentes/rotinas?id=revy')).json();
+  assert.equal(antes.pendentes.length, 1); assert.deepEqual(antes.criadas, []);
+  assert.deepEqual((await (await s.get('/api/agentes/rotinas?id=novo')).json()).pendentes, [], 'a proposta da Revy não aparece no agente');
+  // A mesma proposta de novo não duplica (igual à do propor_cron que já espera).
+  await s.post('/api/agente/mensagem', { conversa: ID(10), texto: 'de novo' });
+  assert.equal((await pendentes(s.raiz)).length, 1);
+  assert.equal((await s.post('/api/fila/aprovar', { id: fila[0].id })).status, 200);
+  const depois = await (await s.get('/api/agentes/rotinas?id=revy')).json();
+  assert.deepEqual(depois.pendentes, []); assert.equal(depois.criadas.length, 1); assert.equal(depois.criadas[0].nome, 'Notícias de IA');
 });
 
 test('o formato dos blocos vai só na mensagem enviada ao agente pelo painel, não na gravada nem fora do painel', async (t) => {
@@ -143,8 +163,10 @@ test('o formato dos blocos vai só na mensagem enviada ao agente pelo painel, n�
   await s.post('/api/agente/mensagem', { conversa: ID(11), agente: 'antigo', texto: 'oi' });
   assert.match(s.envios[0].texto, /```opcoes/); assert.match(s.envios[0].texto, /oi$/);
   assert.equal(s.registros[0].mensagens[0].texto, 'oi');
+  // A Revy recebe o mesmo formato (agentes iguais); a gravada continua só o texto dela.
   await s.post('/api/agente/mensagem', { conversa: ID(12), texto: 'oi da Revy' });
-  assert.equal(s.envios[1].texto, 'oi da Revy');
+  assert.match(s.envios[1].texto, /```opcoes/); assert.match(s.envios[1].texto, /```rotina/); assert.equal(semFormatoDoPainel(s.envios[1].texto), 'oi da Revy');
+  assert.equal(s.registros[1].mensagens[0].texto, 'oi da Revy');
   const md = readFileSync(new URL('../../ops/pessoas/pessoa.mjs', import.meta.url), 'utf8');
   assert.ok(!md.includes('FORMATO_DA_FALA'));
 });

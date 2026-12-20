@@ -29,6 +29,15 @@
 .hist-item:is(:hover,:focus-within) .hist-apagar,.sb .hist-apagar:focus-visible{opacity:1}
 .hist-item:is(:hover,:focus-within):has(.hist-apagar:not([hidden])) :is(.hist-meta,.hist-bola){visibility:hidden}
 .sb .hist-apagar:hover{color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
+/* Renomear: o lápis ao lado da lixeira, com ela; o título abre espaço para os dois. A edição é no lugar do título. */
+.sb .hist-renomear{position:absolute;top:50%;right:2.05em;translate:0 -50%;display:grid;place-items:center;width:1.9em;height:1.9em;border-radius:.45em;color:var(--muted);opacity:0;transition:opacity .15s}
+.hist-renomear svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.hist-item:is(:hover,:focus-within) .hist-renomear,.sb .hist-renomear:focus-visible{opacity:1}
+.sb .hist-renomear:hover{color:var(--ink);background:var(--hover)}
+.hist-item:is(:hover,:focus-within):has(.hist-renomear:not([hidden])) .hist-abrir{padding-right:4.1em}
+.sb .hist-renomear-campo{flex:1;min-width:0;min-height:2.15em;margin:0;padding:.25em .4em;border:1px solid var(--line-forte);border-radius:.55em;background:var(--bg);color:var(--ink);font:inherit;font-weight:600}
+/* Um foco só, como os campos da conversa: a borda acende e o anel suave; sem o --ring global, que dobrava a borda. */
+.sb .hist-renomear-campo:is(:focus,:focus-visible){outline:0;border-color:var(--claro);box-shadow:0 0 0 3px color-mix(in srgb,var(--claro) 14%,transparent)}
 /* A bolinha diz quem está com a conversa: vermelha com onda, trabalhando; amarela, esperando você; cinza, na fila. */
 .hist-bola{--bola:var(--muted);position:relative;flex:none;width:.5em;height:.5em;margin:0 .5em 0 .1em;border-radius:50%;background:var(--bola)}
 .hist-bola[data-bola=trabalhando]{--bola:var(--error)}
@@ -275,6 +284,8 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
   .cv-msg{font-size:calc(16*var(--u))}
   .cv-acoes{opacity:1}
   .sb .hist-apagar{opacity:1}
+  .sb .hist-renomear{opacity:1}
+  .hist-item:has(.hist-renomear:not([hidden])) .hist-abrir{padding-right:4.1em}
   .hist-item:has(.hist-apagar:not([hidden])) :is(.hist-meta,.hist-bola){visibility:hidden}
   .cv-composer textarea{font-size:calc(16*var(--u))}
   .cv-rodape{padding:0 calc(10*var(--u)) calc(10*var(--u))}
@@ -705,13 +716,6 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .es-aviso{margin:0;padding:calc(10*var(--u)) calc(12*var(--u));border:1px solid color-mix(in srgb,var(--warn) 50%,transparent);border-radius:calc(10*var(--u));color:var(--warn);font-size:calc(13.5*var(--u))}
 .es-nota{margin:0;text-align:center;color:var(--text-muted);font-size:calc(12.5*var(--u))}
 .cv-passo-divisor{margin:calc(6*var(--u)) 0 2px;padding-top:calc(6*var(--u));border-top:1px solid var(--line);font-size:calc(12*var(--u));font-weight:650;letter-spacing:.02em;color:var(--text-muted)}
-.cv-parar-conf{display:flex;flex-wrap:wrap;align-items:center;gap:calc(12*var(--u)) calc(20*var(--u));margin:0 0 calc(10*var(--u));padding:calc(14*var(--u)) calc(16*var(--u));background:var(--raised);border:1px solid var(--line);border-radius:calc(16*var(--u));animation:entra .18s var(--mola)}
-.cv-parar-conf[hidden]{display:none}
-.cv-parar-conf p{flex:1 1 calc(260*var(--u));margin:0;font-size:calc(13.5*var(--u));line-height:1.5;color:var(--text-muted)}
-.cv-parar-conf strong{display:block;color:var(--ink);font-size:calc(14.5*var(--u));font-weight:650}
-.cv-parar-conf div{display:flex;gap:calc(8*var(--u));margin-left:auto}
-.editor-page .cv-parar-conf .primary-button{min-height:calc(40*var(--u));padding:calc(8*var(--u)) calc(14*var(--u));border-radius:calc(10*var(--u));font:600 calc(13.5*var(--u))/1.4 Manrope,system-ui,sans-serif}
-@media (prefers-reduced-motion:reduce){.cv-parar-conf{animation:none}}
 /* Mensagem para o card que o agente ainda não leu. */
 .cv-msg.user.na-fila,.cv-msg.user.ouvindo{display:grid;justify-items:end;gap:calc(4*var(--u))}
 .cv-msg.user.na-fila .cv-corpo{background:transparent;box-shadow:inset 0 0 0 1px var(--line-forte);color:var(--text-muted)}

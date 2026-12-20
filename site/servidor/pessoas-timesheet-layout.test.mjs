@@ -24,7 +24,7 @@ async function subir(t, env) {
   definirSenha(raiz, 'gustavo', 'senha-do-gustavo-123');
   const chamadas = [];
   const s = criarServidor({ raiz, senha: 'x', env, agora: () => AGORA, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, reiniciar: async (...a) => { chamadas.push(['reiniciar', a[0]]); }, regenerarConfig: async () => { chamadas.push(['gerarConfig']); } });
-  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
+  await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => { s.closeAllConnections(); return new Promise((r) => s.close(r)); });
   return { raiz, chamadas, url: `http://127.0.0.1:${s.address().port}` };
 }
 

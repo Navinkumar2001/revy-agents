@@ -10,14 +10,14 @@ const falha = (status, mensagem) => Object.assign(new Error(mensagem), { status 
 
 // Linhas do banco -> o formato que o painel guardava no navegador.
 function montar(conversas, mensagens) {
-  const por = new Map(conversas.map((c) => [c.id, { id: c.id, titulo: c.titulo, quando: c.atualizada.toISOString(), projeto: c.projeto ?? undefined, canal: c.canal, modelo: c.modelo ?? undefined, esforco: c.esforco ?? undefined, contaClaude: c.conta_claude ?? undefined, agente: c.agente ?? undefined, mensagens: [] }]));
+  const por = new Map(conversas.map((c) => [c.id, { id: c.id, titulo: c.titulo, quando: c.atualizada.toISOString(), projeto: c.projeto ?? undefined, canal: c.canal, modelo: c.modelo ?? undefined, esforco: c.esforco ?? undefined, contaClaude: c.conta_claude ?? undefined, agente: c.agente ?? undefined, ...(c.titulo_proprio && { tituloProprio: true }), mensagens: [] }]));
   for (const m of mensagens) por.get(m.conversa)?.mensagens.push({ ...m.dados, role: m.papel, texto: m.texto });
   return [...por.values()];
 }
 
 export async function listar(banco, pessoa, { limite = MAX_HIST, agente = null } = {}) {
   const { rows: conversas } = await banco.consultar(
-    "select id, titulo, projeto, canal, modelo, esforco, conta_claude, agente, atualizada from conversas where pessoa = $1 and not oculta and agente is not distinct from $3 order by atualizada desc limit $2",
+    "select id, titulo, titulo_proprio, projeto, canal, modelo, esforco, conta_claude, agente, atualizada from conversas where pessoa = $1 and not oculta and agente is not distinct from $3 order by atualizada desc limit $2",
     [pessoa, limite, agente === "revy" ? null : agente],
   );
   if (!conversas.length) return [];
@@ -81,7 +81,7 @@ export async function salvar(banco, pessoa, entrada) {
     // Conversa de outra pessoa ou do Telegram não muda: o update não casa e nada volta.
     const { rows } = await q(
       `insert into conversas (id, pessoa, titulo, projeto, modelo, esforco, conta_claude, agente) values ($1, $2, $3, $4, $5, $6, $7, $8)
-       on conflict (id) do update set titulo = excluded.titulo, projeto = excluded.projeto, modelo = excluded.modelo, esforco = excluded.esforco, conta_claude = coalesce(excluded.conta_claude, conversas.conta_claude), atualizada = now(), oculta = false
+       on conflict (id) do update set titulo = case when conversas.titulo_proprio then conversas.titulo else excluded.titulo end, projeto = excluded.projeto, modelo = excluded.modelo, esforco = excluded.esforco, conta_claude = coalesce(excluded.conta_claude, conversas.conta_claude), atualizada = now(), oculta = false
        where conversas.pessoa = excluded.pessoa and conversas.canal = 'painel'
        returning atualizada`,
       [c.id, pessoa, c.titulo, c.projeto, c.modelo, c.esforco, c.contaClaude, c.agente],
@@ -132,6 +132,18 @@ export async function daPessoa(banco, id, pessoa) {
   return rows[0] ? { ...rows[0], agente: rows[0].agente ?? null } : null;
 }
 
+// Renomear: o título que o dono escreveu, de uma conversa dele. Fica marcado como próprio: o salvar do painel (que manda o
+// começo da primeira pergunta) não o troca mais. 404 se a conversa não é dela.
+export async function renomear(banco, pessoa, id, titulo) {
+  if (typeof id !== "string" || !UUID.test(id)) throw falha(400, "Conversa inválida.");
+  if (typeof titulo !== "string") throw falha(400, "Título inválido.");
+  const limpo = titulo.replace(/\s+/g, " ").trim();
+  if (!limpo || limpo.length > MAX_TITULO || /[\u0000-\u001f\u007f]/.test(limpo)) throw falha(400, `Escreva um título de 1 a ${MAX_TITULO} caracteres.`);
+  const { rows } = await banco.consultar("update conversas set titulo = $3, titulo_proprio = true where id = $1 and pessoa = $2 returning titulo", [id.toLowerCase(), pessoa, limpo]);
+  if (!rows.length) throw falha(404, "Conversa não encontrada.");
+  return { id: id.toLowerCase(), titulo: rows[0].titulo };
+}
+
 export async function ocultar(banco, pessoa, ids) {
   if (!Array.isArray(ids) || ids.length > 200 || ids.some((i) => typeof i !== "string" || !UUID.test(i))) throw falha(400, "Conversas inválidas.");
   const { rowCount } = await banco.consultar("update conversas set oculta = true where pessoa = $1 and id = any($2::uuid[])", [pessoa, ids.map((i) => i.toLowerCase())]);
@@ -172,6 +184,7 @@ export function criarConversas(abrirBanco) {
     registrar: async (pessoa, entrada, opcoes) => registrar(await abrirBanco(), pessoa, entrada, opcoes),
     ultimasPorAgente: async (pessoa) => ultimasPorAgente(await abrirBanco(), pessoa),
     ocultar: async (pessoa, ids) => ocultar(await abrirBanco(), pessoa, ids),
+    renomear: async (pessoa, id, titulo) => renomear(await abrirBanco(), pessoa, id, titulo),
     daPessoa: async (id, pessoa) => daPessoa(await abrirBanco(), id, pessoa),
     donaDe: async (id) => donaDe(await abrirBanco(), id),
     janelaDoZap: async (pessoa, id) => janelaDoZap(await abrirBanco(), pessoa, id),

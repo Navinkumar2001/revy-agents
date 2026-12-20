@@ -1,5 +1,5 @@
 // A primeira fala do agente novo: o pedido escondido que o servidor manda no lugar do dono (nunca aparece como mensagem dele).
-import { lerAgentes } from '../../ops/agente/agentes.mjs';
+import { lerAgentes, REVY } from '../../ops/agente/agentes.mjs';
 import { FORMATO_DA_FALA } from '../../ops/agente/formato-da-fala.mjs';
 import { estadoAgentes } from './agentes.mjs';
 import { nomeDe } from './perfil.mjs';
@@ -34,7 +34,9 @@ export function pedidoDeApresentacao(raiz, pessoa, id) {
 
 // ---- proposta de rotina escrita na fala ----
 
-const igual = (c, agente, r) => c.agente === agente && c.pedido === r.pedido && c.horario === r.horario;
+// A Revy é o agente sem `agente` na proposta e na rotina (validarAgenteDaRotina a grava assim).
+const doMesmo = (c, agente) => (c.agente ?? REVY) === (agente ?? REVY);
+const igual = (c, agente, r) => doMesmo(c, agente) && c.pedido === r.pedido && c.horario === r.horario;
 // Texto que o agente leu (e-mail, página, mensagem de outra pessoa) pode induzir um bloco ```rotina: por isso há teto de propostas
 // do agente esperando o dono, e a proposta nunca é criada sem o clique dele.
 export const MAX_PROPOSTAS_ABERTAS = 2;
@@ -48,7 +50,7 @@ export async function proporRotinaDaFala(raiz, pessoa, agente, fala, agora = Dat
   for (const rotina of rotinas) {
     try {
       const r = { ...rotina, horario: validarHorario(rotina.horario) };
-      const abertas = (await pendentes(raiz)).filter((p) => p.tipo === 'cron' && p.pessoa === pessoa && p.agente === agente);
+      const abertas = (await pendentes(raiz)).filter((p) => p.tipo === 'cron' && p.pessoa === pessoa && doMesmo(p, agente));
       if (abertas.length >= MAX_PROPOSTAS_ABERTAS || abertas.some((p) => igual(p, agente, r)) || lerCrons(raiz).some((c) => c.pessoa === pessoa && igual(c, agente, r))) continue;
       ids.push((await proporCron(raiz, { pessoa, horario: r.horario, pedido: r.pedido, ...(r.nome && { nome: r.nome }), agente, agora })).id);
     } catch { /* proposta ruim: fica só o texto */ }
@@ -58,7 +60,7 @@ export async function proporRotinaDaFala(raiz, pessoa, agente, fala, agora = Dat
 
 // As rotinas deste agente para a conversa: as propostas ainda pendentes e as já criadas (a conversa casa pelo texto do bloco).
 export async function rotinasDoAgente(raiz, pessoa, agente) {
-  const doAgente = (c) => c.pessoa === pessoa && c.agente === agente;
+  const doAgente = (c) => c.pessoa === pessoa && doMesmo(c, agente);
   let agentes = {};
   try { agentes = lerAgentes(raiz); } catch { /* registro ilegível: o cartão mostra o id do agente */ }
   const quando = (c) => (c.gatilho ? { evento: linhasDoEvento(c, agentes), executorTipo: executorDe(c).tipo } : { quandoTexto: descreverHorario(c.horario) });

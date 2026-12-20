@@ -266,7 +266,9 @@ test('Configurar: a Prospecção mostra as quatro linhas e o Avançado fechado, 
   await p.locator('#salvar').click();
   await p.waitForSelector('.toast');
   const { dados } = posts.find(x => x.rota === 'salvar').corpo;
-  assert.deepEqual(Object.keys(dados).sort(), ['contas', 'faz', 'grupo', 'instrucoes', 'nome', 'papel', 'personagem', 'prospeccao']);
+  // `aprende`: desde 19 dez a chave vale para a Prospecção também; quem já existia continua desligado.
+  assert.deepEqual(Object.keys(dados).sort(), ['aprende', 'contas', 'faz', 'grupo', 'instrucoes', 'nome', 'papel', 'personagem', 'prospeccao']);
+  assert.equal(dados.aprende, false);
   assert.deepEqual(Object.keys(dados.prospeccao).sort(), Object.keys(PROSPECCAO_PADRAO).sort(), 'só o bloco: nichos, listas e textos têm rota própria');
 
   const dev = await subir(t, { caminho: '/agente?id=desenvolvedor', prospeccao: true });
@@ -306,7 +308,7 @@ test('Configurar: ocupa a largura toda em 1440 e 1920, cartões lado a lado, e e
       const config = r('#config'), quem = r('#quem-fala');
       const bloco = (h) => [...document.querySelectorAll('.bloco,.af-bloco')].find(x => x.querySelector('h2')?.textContent === h).getBoundingClientRect();
       const eleE = bloco('Quem ele é'), contas = bloco('Contas que ele pode usar');
-      return { vw: innerWidth, sw: document.documentElement.scrollWidth, cl: config.left, cr: config.right, quem: { l: quem.left, r: quem.right, t: quem.top },
+      return { vw: innerWidth, sw: document.documentElement.scrollWidth, sb: document.getElementById('sb').getBoundingClientRect().right, cl: config.left, cr: config.right, quem: { l: quem.left, r: quem.right, t: quem.top },
         eleE: { l: eleE.left, r: eleE.right, t: eleE.top }, contas: { l: contas.left, t: contas.top }, campo: document.querySelector('[data-af=faz]').getBoundingClientRect().width };
     });
     assert.ok(m.sw <= m.vw, `${largura}: rolagem horizontal`);
@@ -314,7 +316,8 @@ test('Configurar: ocupa a largura toda em 1440 e 1920, cartões lado a lado, e e
       assert.ok(m.vw - m.cr <= 48, `${largura}: sobra ${m.vw - m.cr}px à direita`);
       assert.ok(m.campo > 400);
       assert.ok(new Set([m.eleE.l, m.contas.l, m.quem.l].map(Math.round)).size > 1, `${largura}: cartões não ficam lado a lado`);
-      assert.ok(m.cr - m.cl > (largura === 1920 ? 1500 : 1100));
+      // A largura toda é a que sobra ao lado do menu (264 px desde 3a2b99b): começa logo depois dele.
+      assert.ok(m.cl - m.sb >= 0 && m.cl - m.sb <= 48, `${largura}: sobra ${m.cl - m.sb}px entre o menu e o Configurar`);
     } else {
       assert.equal(Math.round(m.quem.l), Math.round(m.eleE.l)); // uma coluna só
       assert.ok(m.quem.r <= m.vw);

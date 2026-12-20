@@ -207,7 +207,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       if (arquivos.some((a) => !a)) throw erro(400, 'Anexos inválidos.');
     }
     if (arquivos.length && typeof texto === 'string' && !texto.trim()) texto = arquivos.length === 1 ? 'Veja o anexo.' : 'Veja os anexos.';
-    if (typeof texto !== 'string' || !texto.trim() || texto.length > LIMITE_TEXTO) throw erro(400, 'Texto inválido.');
+    if (typeof texto !== 'string' || !texto.trim() || semFormatoDoPainel(texto).length > LIMITE_TEXTO) throw erro(400, 'Texto inválido.'); // o limite é do que o dono escreveu
     try { validarTexto(texto); } catch (e) { throw erro(400, e.message); }
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
     if (esforco !== undefined && esforco !== null && !CLAUDE_CODE.esforcos.includes(esforco)) throw erro(400, 'Esforço indisponível para o Claude Code.');

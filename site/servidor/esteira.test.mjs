@@ -878,6 +878,27 @@ test('toda rota POST que o switch atende está na lista; Conferido chega na este
   assert.deepEqual(chamadas.filter(([nome]) => nome === 'conferido'), [['conferido', 6]]);
 });
 
+// Agentes iguais: o Parar do card vai a /api/esteira/parar (só o dono, com CSRF), não ao cancelar. O card parado diz `parado`.
+test('Parar: a rota chega em esteira.parar com o número; sem CSRF, 403; o card parado pelo dono vem com parado: true', async (t) => {
+  const raiz = await fixture(t), chamadas = [];
+  const { url, entrar } = await subir(t, { raiz, banco: bancoVazio, esteira: esteiraFalsa(chamadas) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const csrf = (await (await fetch(url + '/api/agentes', { headers: dono })).json()).csrf;
+  assert.ok(ROTAS_POST_ESTEIRA.includes('/api/esteira/parar'));
+  assert.equal((await post(url, '/api/esteira/parar', dono, null, { numero: 7 })).status, 403);
+  assert.equal((await post(url, '/api/esteira/parar', dono, csrf, { numero: 7 })).status, 200);
+  assert.deepEqual(chamadas.filter(([n]) => n === 'parar' || n === 'cancelar'), [['parar', 7]]);
+  await comAgenteDev(raiz);
+  for (const [motivo, parado] of [['Você parou o card.', true], ['3 voltas sem mudar nada', false]]) {
+    const linha = { numero: 6, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'travou', etapa: 'dev', motivo, volta: 0, conversa: UUID, atualizado: '2026-12-18T22:17:54Z', sem_progresso: 0, falhas: {} };
+    const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? [] : [linha] }) };
+    const outro = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+    const r = await (await fetch(outro.url + `/api/esteira/card?conversa=${UUID}`, { headers: await outro.entrar('gustavo', 'senha-do-gustavo-1') })).json();
+    assert.equal(r.card.parado, parado, motivo);
+    assert.equal(r.card.esperandoVoce, true);
+  }
+});
+
 test('card esperando conferir: todas as etapas feitas, mesmo com a etapa em dev depois de responder uma mensagem', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);
   const linha = { numero: 6, agente: 'dev', pessoa: 'gustavo', repo: 'acme/app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'conferir', etapa: 'dev', volta: 3, conversa: UUID, atualizado: '2026-12-18T22:17:54Z', sem_progresso: 0, falhas: {} };
