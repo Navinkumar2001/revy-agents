@@ -266,7 +266,9 @@ test('Configurar: a Prospecção mostra as quatro linhas e o Avançado fechado, 
   await p.locator('#salvar').click();
   await p.waitForSelector('.toast');
   const { dados } = posts.find(x => x.rota === 'salvar').corpo;
-  assert.deepEqual(Object.keys(dados).sort(), ['contas', 'faz', 'grupo', 'instrucoes', 'nome', 'papel', 'personagem', 'prospeccao']);
+  // `aprende`: desde 19 dez a chave vale para a Prospecção também; quem já existia continua desligado.
+  assert.deepEqual(Object.keys(dados).sort(), ['aprende', 'contas', 'faz', 'grupo', 'instrucoes', 'nome', 'papel', 'personagem', 'prospeccao']);
+  assert.equal(dados.aprende, false);
   assert.deepEqual(Object.keys(dados.prospeccao).sort(), Object.keys(PROSPECCAO_PADRAO).sort(), 'só o bloco: nichos, listas e textos têm rota própria');
 
   const dev = await subir(t, { caminho: '/agente?id=desenvolvedor', prospeccao: true });
