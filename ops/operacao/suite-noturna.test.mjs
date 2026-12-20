@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
 import { eventos, lerCard, mudar } from "../esteira/cards.mjs";
 import {
-  PREFIXO_DO_TITULO, abrirCard, agenteDaEsteira, dataDoRun, falhasDoTap, olharSuiteNoturna, pedidoDoCard, tituloDoCard, ultimaTerminada, vermelha,
+  PREFIXO_DO_TITULO, abrirCard, agenteDaEsteira, dataDoRun, falhasDoTap, lentosDoTap, olharSuiteNoturna, pedidoDoCard, tituloDoCard, ultimaTerminada, vermelha,
 } from "./suite-noturna.mjs";
 
 const pasta = (t) => {
@@ -85,6 +85,13 @@ test("falhasDoTap: sem raiz o caminho fica inteiro; falha repetida sai uma vez",
   const r = falhasDoTap(dobrado);
   assert.equal(r[0], "/home/runner/work/brain-motor/brain-motor/ops/a.test.mjs › quebra aqui");
   assert.equal(r.length, 4);
+});
+
+test("lentosDoTap: soma os testes de topo por arquivo, do mais lento ao mais rápido; o filho não conta duas vezes", () => {
+  const r = lentosDoTap(TAP, { raiz: "/home/runner/work/brain-motor/brain-motor" });
+  assert.deepEqual(r, [{ arquivo: "site/b.test.mjs", ms: 35 }, { arquivo: "ops/a.test.mjs", ms: 1 }]);
+  assert.deepEqual(lentosDoTap(TAP, { raiz: "/home/runner/work/brain-motor/brain-motor", quantos: 1 }).map((x) => x.arquivo), ["site/b.test.mjs"]);
+  assert.deepEqual(lentosDoTap(""), []);
 });
 
 test("ultimaTerminada: a mais nova terminada; a que ainda roda não conta", () => {

@@ -2,7 +2,7 @@
 // noite no GitHub Actions, nunca na VPS (.github/workflows/README.md). Este módulo é o lado da VPS:
 //
 //   - `falhasDoTap`: lê a saída TAP da suíte e devolve "arquivo › teste" de cada falha. O workflow a chama para montar o
-//     artifact pequeno (falhas.txt) que o card cita.
+//     artifact pequeno (falhas.txt) que o card cita. `lentosDoTap`: os arquivos mais lentos, para o resumo do run.
 //   - `olharSuiteNoturna`: o passo do timer lento. Com o gh do servidor, olha a última execução terminada na main; vermelha
 //     e ainda não tratada, abre UM card para o Desenvolvedor no repo do motor, pelo mesmo caminho do painel (conversa +
 //     card no banco), já na fila: o tique da esteira abre o Grill quando a vaga do dono estiver livre.
@@ -12,7 +12,7 @@
 // do motor): o PC e as instalações dos amigos nunca abrem esse card. Nada aqui lança no caminho comum: o gh que falha só
 // adia para a próxima rodada.
 //
-// À mão: node ops/operacao/suite-noturna.mjs falhas <saida.tap> [--raiz <pasta>]   (o que o workflow roda)
+// À mão: node ops/operacao/suite-noturna.mjs falhas|lentos <saida.tap> [--raiz <pasta>]   (o que o workflow roda)
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,16 +44,16 @@ const FECHADOS = new Set(["feito", "cancelado", "conferir"]);
 const MAX_NO_PEDIDO = 30;
 const MAX_FALHAS = 200;
 
-// TAP do `node --test`: cada `not ok N - nome`, em qualquer nível, com o arquivo do `location:` do bloco YAML dele. Pai que só
-// falhou porque um filho falhou (failureType subtestsFailed) sai: o filho já diz. Caminho relativo a `raiz`, com barra normal.
-export function falhasDoTap(saida, { raiz = null } = {}) {
+// As entradas do TAP do `node --test`: cada `ok`/`not ok N - nome`, em qualquer nível, com o que o bloco YAML dela diz
+// (o arquivo do `location:`, o `failureType` e o `duration_ms`).
+function entradasDoTap(saida) {
   const linhas = String(saida ?? "").split(/\r?\n/);
-  const itens = [];
+  const entradas = [];
   for (let i = 0; i < linhas.length; i++) {
-    const m = /^(\s*)not ok \d+ - (.+?)(?: # .*)?$/.exec(linhas[i]);
+    const m = /^(\s*)(not )?ok \d+ - (.+?)(?: # .*)?$/.exec(linhas[i]);
     if (!m) continue;
     const recuo = m[1].length;
-    let arquivo = null, tipo = null;
+    let arquivo = null, tipo = null, ms = null;
     for (let j = i + 1; j < linhas.length; j++) {
       const l = linhas[j];
       if (l.trim() && l.search(/\S/) <= recuo) break;
@@ -61,21 +61,47 @@ export function falhasDoTap(saida, { raiz = null } = {}) {
       if (loc && !arquivo) arquivo = loc[1].replace(/\\\\/g, "\\");
       const ft = /^\s*failureType: '(\w+)'\s*$/.exec(l);
       if (ft && !tipo) tipo = ft[1];
+      const d = /^\s*duration_ms: ([\d.]+)\s*$/.exec(l);
+      if (d && ms === null) ms = Number(d[1]);
     }
-    if (tipo === "subtestsFailed") continue;
-    const nome = m[2].replace(/\\\\/g, "\\").replace(/\\#/g, "#").trim();
-    const curto = (f) => {
-      const rel = raiz ? relative(raiz, f) : "";
-      return (rel && !rel.startsWith("..") ? rel : f).replace(/\\/g, "/");
-    };
-    arquivo = arquivo ? curto(arquivo) : null;
-    // O arquivo inteiro que falhou (não carregou, saiu com erro): o nome é o próprio caminho, e vai uma vez só.
-    const n = nome.replace(/\\/g, "/");
-    const mesmo = arquivo && (n === arquivo || n.endsWith(`/${arquivo}`) || arquivo.endsWith(`/${n}`) || curto(nome) === arquivo);
-    const linha = !arquivo ? nome : mesmo ? arquivo : `${arquivo} › ${nome}`;
+    entradas.push({ recuo, falhou: Boolean(m[2]), nome: m[3].replace(/\\\\/g, "\\").replace(/\\#/g, "#").trim(), arquivo, tipo, ms });
+  }
+  return entradas;
+}
+
+// Caminho relativo a `raiz`, com barra normal; fora dela, inteiro.
+const curtoDe = (raiz) => (f) => {
+  const rel = raiz ? relative(raiz, f) : "";
+  return (rel && !rel.startsWith("..") ? rel : f).replace(/\\/g, "/");
+};
+
+// "arquivo › teste" de cada falha. Pai que só falhou porque um filho falhou (failureType subtestsFailed) sai: o filho já diz.
+// O arquivo inteiro que falhou (não carregou, saiu com erro) tem o próprio caminho como nome e vai uma vez só.
+export function falhasDoTap(saida, { raiz = null } = {}) {
+  const curto = curtoDe(raiz);
+  const itens = [];
+  for (const e of entradasDoTap(saida)) {
+    if (!e.falhou || e.tipo === "subtestsFailed") continue;
+    const arquivo = e.arquivo ? curto(e.arquivo) : null;
+    const n = e.nome.replace(/\\/g, "/");
+    const mesmo = arquivo && (n === arquivo || n.endsWith(`/${arquivo}`) || arquivo.endsWith(`/${n}`) || curto(e.nome) === arquivo);
+    const linha = !arquivo ? e.nome : mesmo ? arquivo : `${arquivo} › ${e.nome}`;
     if (!itens.includes(linha)) itens.push(linha);
   }
   return itens.slice(0, MAX_FALHAS);
+}
+
+// Os arquivos de teste que mais tempo levam: a soma dos testes de topo de cada um, do maior para o menor. É o que vigiar
+// para a suíte caber no teto do workflow (.github/workflows/README.md).
+export function lentosDoTap(saida, { raiz = null, quantos = 15 } = {}) {
+  const curto = curtoDe(raiz);
+  const soma = new Map();
+  for (const e of entradasDoTap(saida)) {
+    if (e.recuo !== 0 || !e.arquivo || !Number.isFinite(e.ms)) continue;
+    const a = curto(e.arquivo);
+    soma.set(a, (soma.get(a) ?? 0) + e.ms);
+  }
+  return [...soma].map(([arquivo, ms]) => ({ arquivo, ms: Math.round(ms) })).sort((a, b) => b.ms - a.ms).slice(0, quantos);
 }
 
 // A execução que conta: a mais nova já terminada (a que ainda roda espera a próxima rodada do timer).
@@ -220,10 +246,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const [comando, arquivo] = process.argv.slice(2);
   const i = process.argv.indexOf("--raiz");
   const raiz = i > 0 ? resolve(process.argv[i + 1]) : process.cwd();
-  if (comando !== "falhas" || !arquivo) {
-    console.error("uso: suite-noturna.mjs falhas <saida.tap> [--raiz <pasta>]");
+  if (!["falhas", "lentos"].includes(comando) || !arquivo) {
+    console.error("uso: suite-noturna.mjs falhas|lentos <saida.tap> [--raiz <pasta>]");
     process.exit(1);
   }
   const texto = existsSync(arquivo) ? readFileSync(arquivo, "utf8") : "";
-  for (const l of falhasDoTap(texto, { raiz })) console.log(l);
+  if (comando === "falhas") for (const l of falhasDoTap(texto, { raiz })) console.log(l);
+  else for (const l of lentosDoTap(texto, { raiz })) console.log(`${(l.ms / 1000).toFixed(1)} s  ${l.arquivo}`);
 }

@@ -118,15 +118,28 @@ jobs:
       - name: Chromium e git para os testes
         run: |
           echo "CHROME_PATH=$(node -p "require('playwright').chromium.executablePath()")" >> "$GITHUB_ENV"
+          # O Ubuntu 24.04 barra o namespace do sandbox do Chromium; o PDF (ops/arquivos) chama o Chrome sem --no-sandbox.
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
           git config --global user.name "suite-noturna"
           git config --global user.email "suite-noturna@users.noreply.github.com"
 
       - name: Suíte inteira
         run: |
           mkdir -p saida
-          timeout 25m node --test --test-concurrency=2 \
+          timeout 25m node --test --test-concurrency=4 \
             --test-reporter=dot --test-reporter-destination=stdout \
             --test-reporter=tap --test-reporter-destination=saida/saida.tap
+
+      - name: Arquivos mais lentos
+        if: always()
+        run: |
+          [ -f saida/saida.tap ] || exit 0
+          {
+            echo "### Arquivos de teste mais lentos (soma dos testes)"
+            echo '```'
+            node ops/operacao/suite-noturna.mjs lentos saida/saida.tap --raiz "${GITHUB_WORKSPACE}"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Testes que falharam
         if: failure()
