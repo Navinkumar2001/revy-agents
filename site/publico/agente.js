@@ -9,7 +9,7 @@ import { montarEsteira } from '/esteira-config.mjs';
 import { montarProspeccao } from '/prospeccao-config.mjs';
 import { mostrarAviso } from '/toast.mjs';
 import { acaoComEtapas, esperarTela } from '/espera.mjs';
-import { montarCanaisRevy } from '/canais-revy.mjs';
+import { montarCanais } from '/canais.mjs';
 
 const raiz = document.getElementById('config');
 const id = new URLSearchParams(location.search).get('id') ?? '';
@@ -25,8 +25,8 @@ const urlTelegram = `/api/agentes/telegram?id=${encodeURIComponent(id)}`;
 const leituras = {
   agente: cedo('agente', `/api/agentes?id=${encodeURIComponent(id)}`), opcoes: cedo('opcoes', '/api/agentes/opcoes'), rotinas: cedo('rotinas', '/api/rotinas'),
   pessoas: cedo('pessoas', '/api/pessoas'), agentes: cedo('agentes', '/api/agentes'),
-  // Os canais da Revy (canais-revy.mjs) leem sempre da rede: o estado deles muda enquanto se conecta.
-  telegram: id === 'revy' ? daRede(urlTelegram) : cedo('telegram', urlTelegram),
+  // Os canais (canais.mjs) leem sempre da rede: o estado deles muda enquanto se conecta.
+  telegram: daRede(urlTelegram),
   ...(id === 'revy' && { whatsapp: daRede('/api/canal-whatsapp'), andamento: daRede('/api/canal-whatsapp/andamento') }),
 };
 const csrf = csrfDaRede;
@@ -66,15 +66,15 @@ function pastilhaSumida(c) {
 // O que a tela mostra das rotinas: só o que a linha usa (o resto do estado muda com o relógio e não conta como novo).
 const rotinasDoAgente = (r) => (Array.isArray(r?.rotinas) ? r.rotinas.filter((x) => x.agente === id).map(({ id: i, nome, quando, horario, personalizado, ligada }) => ({ id: i, nome, quando, horario, personalizado, ligada })) : null);
 
-// Blocos que entram depois do formulário e sobrevivem a um redesenho dele: os canais da Revy (logo depois do título),
-// Quem fala com ele e o Telegram (antes da barra de Salvar, nesta ordem).
-const blocos = { canais: null, quem: null, telegram: null };
+// Blocos que entram depois do formulário e sobrevivem a um redesenho dele: os canais (logo depois do título) e Quem fala
+// com ele (antes da barra de Salvar).
+const blocos = { canais: null, quem: null };
 // Só move o que está fora do lugar: mover um bloco tira o foco de dentro dele (o #whatsapp da URL põe o foco no painel).
 const porNoLugar = () => {
   const titulo = document.getElementById('t-config');
   if (blocos.canais && titulo.nextElementSibling !== blocos.canais) titulo.after(blocos.canais);
   const barra = document.getElementById('barra-salvar');
-  const ordem = [blocos.quem, blocos.telegram].filter(Boolean);
+  const ordem = [blocos.quem].filter(Boolean);
   let antes = barra;
   for (const b of ordem.reverse()) { if (b.nextElementSibling !== antes || b.parentNode !== raiz) raiz.insertBefore(b, antes); antes = b; }
 };
@@ -192,9 +192,10 @@ dlg.addEventListener('cancel', (ev) => { if (document.getElementById('apagar-sim
 
 montarPrincipal(dados);
 
-// Só a Revy: os canais de conversa (canais-revy.mjs) entram logo depois do título; cada painel lê o seu estado sozinho.
-if (ehRevy) {
-  const canais = montarCanaisRevy({ nomeAgente: agente.nome, aviso: mostrarAviso });
+// Onde falar com ele (canais.mjs): logo depois do título, em todo agente; cada painel lê o seu estado sozinho. O Telegram é
+// o mesmo componente para todos; o outro canal (o número do chip) é só da Revy.
+{
+  const canais = montarCanais({ id, nomeAgente: agente.nome, aviso: mostrarAviso, comWhatsapp: ehRevy });
   blocos.canais = canais.sec; porNoLugar();
   canais.carregar({ telegram: leituras.telegram, whatsapp: leituras.whatsapp, andamento: leituras.andamento });
 }
@@ -251,125 +252,6 @@ async function montarQuemFala() {
 }
 await montarQuemFala();
 
-// ---- Telegram (bot próprio do agente) ----
-// Sem bot: um botão; o clique abre o passo guiado do BotFather e o campo do token. Com bot: o @, o link e o QR.
-// O token só sai do campo no POST: não volta na resposta, não vai em URL e o campo some ao conectar.
-// A Revy tem os painéis de canais (canais-revy.mjs); com o módulo desligado a API dá 409 e o bloco não aparece.
-const linkExterno = (href, texto, classe = '') => `<a${classe ? ` class="${classe}"` : ''} href="${escapar(href)}" target="_blank" rel="noopener noreferrer">${texto}</a>`;
-const copiar = (rotulo, valor) => `<div class="tg-copia"><span>${rotulo}</span><code>${escapar(valor)}</code><button type="button" class="acao" data-copiar="${escapar(valor)}" aria-label="Copiar ${rotulo === 'Nome:' ? 'o nome' : 'o @'}">Copiar</button></div>`;
-function campoToken() {
-  return `<label class="campo-m tg-token">Token que o BotFather mandou<input type="password" id="tg-token" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-<p class="tg-nota">Conectar reinicia os agentes por alguns segundos.</p>
-<div class="tg-acoes"><button type="button" class="acao pri" data-tg="conectar">Conectar</button><button type="button" class="acao fantasma" data-tg="voltar">Cancelar</button></div>`;
-}
-function telegramHtml(estado, modo) {
-  const { bot, sugestao } = estado;
-  if (modo === 'passos') {
-    return `<ol class="tg-passos">
-<li>${linkExterno('https://t.me/BotFather', 'Abra o BotFather')} no Telegram.</li>
-<li>Mande <code>/newbot</code>.</li>
-<li>Ele pede o nome e depois o @. Responda com:<div class="tg-copias">${copiar('Nome:', agente.nome)}${sugestao?.usuario ? copiar('@ do bot:', sugestao.usuario) : ''}</div></li>
-</ol>${campoToken()}`;
-  }
-  if (modo === 'trocar') {
-    return `<ol class="tg-passos">
-<li>${linkExterno('https://t.me/BotFather', 'Abra o BotFather')} e mande <code>/token</code>.</li>
-<li>Escolha <code>@${escapar(bot.usuario)}</code> e cole aqui o token novo.</li>
-</ol>${campoToken()}`;
-  }
-  if (!bot) {
-    return `<p class="tg-nota">${escapar(agente.nome)} ganha um bot só dele: quem fala com ele pelo Telegram conversa direto, sem passar pela Revy.</p>
-<div class="tg-acoes"><button type="button" class="acao pri" data-tg="passos">Conectar no Telegram</button></div>`;
-  }
-  const sair = '<button type="button" class="acao perigo" data-tg="sair">Desconectar</button>';
-  // false: o Telegram recusou o token. null: não deu para conferir agora (rede, 429, 5xx); nada a trocar.
-  if (estado.conectado === false) {
-    return `<p class="tg-estado ruim"><span class="tg-ponto" aria-hidden="true"></span>O Telegram recusou o token deste bot</p>
-<p class="tg-nota">O bot @${escapar(bot.usuario)} não responde com o token guardado. Pegue um novo no BotFather.</p>
-<div class="tg-acoes"><button type="button" class="acao pri" data-tg="trocar">Trocar token</button>${sair}</div>`;
-  }
-  const conferido = estado.conectado === true;
-  return `<div class="tg-bot">
-<img class="tg-qr" src="/api/agentes/telegram/qr?id=${encodeURIComponent(id)}&bot=${encodeURIComponent(bot.usuario)}" width="132" height="132" alt="QR para abrir @${escapar(bot.usuario)} no celular">
-<div class="tg-bot-txt"><p class="tg-estado ${conferido ? 'ok' : 'sem-conferir'}"><span class="tg-ponto" aria-hidden="true"></span><span>Conectado: @${escapar(bot.usuario)}${conferido ? '' : '<small> · não consegui conferir agora</small>'}</span></p>
-${linkExterno(bot.link, escapar(bot.link.replace(/^https:\/\//, '')), 'tg-link')}
-<p class="tg-nota">Aponte a câmera do celular para o QR e a conversa abre no Telegram.</p></div>
-</div>
-<div class="tg-acoes">${sair}</div>`;
-}
-let redesenharTelegram = () => {};
-async function montarTelegram() {
-  if (ehRevy) return;
-  let estado;
-  try { estado = await leituras.telegram; }
-  catch { return; } // 409 (módulo desligado) ou erro: o bloco não aparece
-  const bloco = document.createElement('div'); bloco.className = 'bloco vidro'; bloco.id = 'telegram';
-  bloco.innerHTML = '<h2>Telegram</h2><div class="tg-corpo"></div><p class="erro" id="erro-tg" role="alert" hidden></p>';
-  blocos.telegram = bloco; porNoLugar();
-  const corpo = bloco.querySelector('.tg-corpo'), alerta = bloco.querySelector('#erro-tg');
-  let modoAtual;
-  const desenhar = (modo) => { modoAtual = modo; corpo.innerHTML = telegramHtml(estado, modo); alerta.hidden = true; };
-  desenhar();
-  // Estado novo da rede: só redesenha a vista parada (nem no passo a passo, nem no meio de conectar ou desconectar).
-  redesenharTelegram = (novo) => {
-    if (modoAtual || corpo.querySelector('button:disabled') || document.getElementById('tg-sair').open) return false;
-    estado = novo; desenhar(); return true;
-  };
-  const sairDlg = document.getElementById('tg-sair'), sairSim = document.getElementById('tg-sair-sim'), sairErro = document.getElementById('tg-sair-erro');
-  document.getElementById('tg-sair-nao').addEventListener('click', () => sairDlg.close());
-
-  async function conectar(botao) {
-    const campo = corpo.querySelector('#tg-token');
-    if (!campo.value.trim()) { alerta.textContent = 'Cole o token que o BotFather mandou.'; alerta.hidden = false; campo.focus(); return; }
-    alerta.hidden = true; botao.disabled = true; campo.disabled = true; botao.textContent = 'Conectando…';
-    try {
-      const r = await enviar('/api/agentes/telegram/conectar', csrf, { id, token: campo.value.trim() });
-      campo.value = '';
-      estado = { ...estado, bot: { usuario: r.telegram.usuario, link: `https://t.me/${r.telegram.usuario}` }, conectado: true, sugestao: null };
-      desenhar();
-      if (r.aviso) aviso(r.aviso, { ms: 8000 }); else aviso('Conectado');
-    } catch (e) {
-      botao.disabled = false; campo.disabled = false; botao.textContent = 'Conectar';
-      alerta.textContent = e.message; alerta.hidden = false;
-    }
-  }
-  function pedirSaida() {
-    document.getElementById('tg-sair-titulo').textContent = `Desconectar @${estado.bot.usuario}?`;
-    sairErro.textContent = ''; sairSim.disabled = false; sairSim.textContent = 'Desconectar';
-    sairSim.onclick = async () => {
-      sairSim.disabled = true; sairSim.textContent = 'Desconectando…';
-      try {
-        const r = await enviar('/api/agentes/telegram/desconectar', csrf, { id });
-        // A sugestão de @ para um bot novo vem do estado; sem ele, o passo guiado mostra só o caminho.
-        estado = await pegar(`/api/agentes/telegram?id=${encodeURIComponent(id)}`).catch(() => ({ ...estado, bot: null, conectado: false, sugestao: null }));
-        sairDlg.close(); desenhar();
-        if (r.aviso) aviso(r.aviso, { ms: 8000 }); else aviso('Desconectado');
-      } catch (e) { sairErro.textContent = e.message; sairSim.disabled = false; sairSim.textContent = 'Desconectar'; }
-    };
-    sairDlg.showModal(); document.getElementById('tg-sair-nao').focus();
-  }
-
-  bloco.addEventListener('click', async (ev) => {
-    const cp = ev.target.closest('button[data-copiar]');
-    if (cp) {
-      try { await navigator.clipboard.writeText(cp.dataset.copiar); cp.textContent = 'Copiado'; setTimeout(() => { cp.textContent = 'Copiar'; }, 1600); }
-      catch { /* sem área de transferência: o valor está à vista para copiar à mão */ }
-      return;
-    }
-    const b = ev.target.closest('button[data-tg]'); if (!b) return;
-    const acao = b.dataset.tg;
-    if (acao === 'passos' || acao === 'trocar') { desenhar(acao); corpo.querySelector('#tg-token')?.focus({ preventScroll: true }); }
-    else if (acao === 'voltar') desenhar();
-    else if (acao === 'conectar') await conectar(b);
-    else if (acao === 'sair') pedirSaida();
-  });
-  // Enter no campo conecta.
-  bloco.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter' && ev.target.id === 'tg-token') { ev.preventDefault(); corpo.querySelector('[data-tg=conectar]')?.click(); }
-  });
-}
-await montarTelegram();
-
 // ---- O que a rede trouxe depois do guardado ----
 // Cada leitura nova redesenha só a parte dela. O formulário só se redesenha se a pessoa não mexeu em nada (Salvar apagado,
 // nenhum campo com o foco, nenhum diálogo aberto); senão fica o que está na tela, como antes de existir o guardado.
@@ -389,7 +271,6 @@ function aplicarNovas() {
     }
   }
   if ((novas.pessoas || novas.agentes) && redesenharQuem(novas.pessoas, novas.agentes)) { delete novas.pessoas; delete novas.agentes; }
-  if (novas.telegram && redesenharTelegram(novas.telegram)) delete novas.telegram;
 }
 aoChegar = aplicarNovas;
 aplicarNovas();
