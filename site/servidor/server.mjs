@@ -1127,7 +1127,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         rotas.push(...ROTAS_POST_WHATSAPP_PESSOAL);
         if (!rotas.includes(caminho) || (caminho.startsWith('/api/claude-code/') && !terminalLigado())) return json(404,{erro:'Página não encontrada.'});
         if (pedido.method !== 'POST') return json(405,{erro:'Método não permitido.'});
-        if (typeof pedido.headers['x-painel-csrf'] !== 'string' || !timingSafeEqual(digest(pedido.headers['x-painel-csrf']),digest(csrf))) return json(403,{erro:'Reabra a página para continuar.'});
+        if (typeof pedido.headers['x-painel-csrf'] !== 'string' || !timingSafeEqual(digest(pedido.headers['x-painel-csrf']),digest(csrf))) return json(403,{erro:'Reabra a página para continuar.',codigo:'csrf'});
         if (!permitida(pedido)) return json(403,{erro:'Origem não permitida.'});
         if (pedido.headers['content-type']?.split(';')[0] !== 'application/json') return json(400,{erro:'Envie JSON.'});
         // O áudio vem em base64 dentro do JSON: só essa rota aceita corpo grande.

@@ -196,3 +196,33 @@ test('anexos: sem anexo o item tem lista vazia; o que vier torto do localStorage
   assert.deepEqual(f.itens('c1').map(i => i.anexos), [[], [{ salvo: 'recebido-2026-12-20-a.pdf', formato: 'pdf', bytes: 0 }]]);
   assert.deepEqual(anexosDoItem(undefined), []);
 });
+
+// Teste real de 20 dez: Parar no meio do turno do OpenClaw fazia o item da fila rodar sozinho logo depois.
+test('parar do dono: a fila segura até retomar, e diz que foi o Parar; o erro diz que foi erro', () => {
+  const f = criarFilas({ guardar: guardarFalso(), aba: 'A', agora: relogio() });
+  f.parar('c1', 'parar');
+  assert.equal(f.motivoDaParada('c1'), null, 'fila vazia não guarda parada');
+  f.por('c1', { texto: 'depois' });
+  f.parar('c1', 'parar');
+  assert.equal(f.parada('c1'), true);
+  assert.equal(f.motivoDaParada('c1'), 'parar');
+  assert.equal(f.proxima('c1'), null, 'nada roda sozinho');
+  f.adiantar('c1', { texto: 'as do meio que ele não leu' });
+  assert.equal(f.proxima('c1'), null, 'o que volta ao fim do turno parado também espera');
+  f.retomar('c1');
+  assert.equal(f.motivoDaParada('c1'), null);
+  assert.equal(f.proxima('c1').texto, 'as do meio que ele não leu');
+  f.devolver('c1', { texto: 'falhou' });
+  assert.equal(f.motivoDaParada('c1'), 'erro');
+  f.parar('c1');
+  assert.equal(f.motivoDaParada('c1'), 'erro');
+});
+
+test('parar do dono: a parada sobrevive a recarregar (outra criação com o mesmo guardar)', () => {
+  const guardar = guardarFalso();
+  criarFilas({ guardar, aba: 'A', agora: relogio() }).por('c1', { texto: 'x' });
+  criarFilas({ guardar, aba: 'A', agora: relogio() }).parar('c1', 'parar');
+  const outra = criarFilas({ guardar, aba: 'A', agora: relogio() });
+  assert.equal(outra.motivoDaParada('c1'), 'parar');
+  assert.equal(outra.proxima('c1'), null);
+});

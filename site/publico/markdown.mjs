@@ -77,15 +77,17 @@ export function separarFontes(texto) {
 }
 // Texto de uma linha em pedaços: texto, negrito/itálico (com filhos), código e link (só http/https; o resto fica texto cru).
 // `aberto` (resposta ainda chegando): marca sem par vai até o fim e marca solta no fim some, para não piscar `**` na tela.
-const FECHADO = /`([^`]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*(\S(?:[\s\S]*?\S)?)\*\*(?!\*)|\*([^\s*](?:[^*]*[^\s*])?)\*/.source;
+// `_itálico_` só fora de palavra: nome_de_arquivo e snake_case ficam como estão.
+const FECHADO = /`([^`]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*(\S(?:[\s\S]*?\S)?)\*\*(?!\*)|\*([^\s*](?:[^*]*[^\s*])?)\*|(?<![\p{L}\p{N}_])_([^\s_](?:[^_\n]*[^\s_])?)_(?![\p{L}\p{N}_])/.source;
 const ABERTO = /`([^`]+)$|\*\*(\S[\s\S]*)$|\*([^\s*][^*]*)$/.source;
 export function pedacosInline(texto, { aberto = false } = {}) {
   const t = aberto ? String(texto).replace(/[*`]+$/, '') : String(texto), saida = [];
   const solto = s => { if (!s) return; const u = saida.at(-1); if (u?.tipo === 'texto') u.texto += s; else saida.push({ tipo: 'texto', texto: s }); };
   let pos = 0;
-  for (const m of t.matchAll(new RegExp(aberto ? `${FECHADO}|${ABERTO}` : FECHADO, 'g'))) {
+  for (const m of t.matchAll(new RegExp(aberto ? `${FECHADO}|${ABERTO}` : FECHADO, 'gu'))) {
     solto(t.slice(pos, m.index)); pos = m.index + m[0].length;
-    const [, cod, rotulo, endereco, neg, ita, codA, negA, itaA] = m;
+    const [, cod, rotulo, endereco, neg, itaAst, itaSub, codA, negA, itaA] = m;
+    const ita = itaAst ?? itaSub;
     if (cod ?? codA) saida.push({ tipo: 'codigo', texto: cod ?? codA });
     else if (rotulo) { if (/^https?:\/\//i.test(endereco)) saida.push({ tipo: 'link', texto: rotulo, endereco }); else solto(m[0]); }
     else saida.push({ tipo: (neg ?? negA) ? 'negrito' : 'italico', filhos: pedacosInline(neg ?? negA ?? ita ?? itaA, { aberto: Boolean(negA ?? itaA) }) });

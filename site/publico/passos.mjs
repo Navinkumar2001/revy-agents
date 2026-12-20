@@ -34,7 +34,7 @@ export function juntar(estado, eventos, titulos = {}) {
     // O painel reiniciou no meio do turno (site/servidor/retomar-chat.mjs): uma linha na lista, e o `inicio` do envio de novo
     // continua o mesmo turno, sem apagar o que já andou. `modo` 'seguiu': o gateway nem parou; 'retomou': rodou de novo.
     if (e.tipo === 'retomada') { estado.passos.push({ id: `reinicio-${estado.passos.length}`, reinicio: e.modo === 'seguiu' ? 'seguiu' : 'retomou', ok: true }); estado.retomando = e.modo !== 'seguiu'; estado.fim = false; continue; }
-    if (e.tipo === 'inicio' && estado.retomando) { estado.retomando = false; estado.fim = false; continue; }
+    if (e.tipo === 'inicio' && estado.retomando) { estado.retomando = false; estado.fim = false; estado.t0 ??= hora(e.t) ?? null; continue; }
     if (e.tipo === 'inicio') { estado.passos = []; estado.pensamento = ''; estado.fim = false; estado.aprovacoes = []; estado.prints = []; estado.envoltos = []; estado.perguntas = []; estado.t0 = hora(e.t) ?? null; estado.modelos = []; estado.resumo = null; }
     else if (e.tipo === 'modelo') juntarModelo(estado, e);
     else if (e.tipo === 'resumo') estado.resumo = numeros(e, ['ms', 'chamadas', 'ferramentas', 'erros', ...CAMPOS_USO]);

@@ -37,7 +37,8 @@ export function criarFilas({
   const abrir = id => {
     const guardado = lerJson(guardar, chave(id)) ?? memoria.get(id);
     const itens = Array.isArray(guardado?.itens) ? guardado.itens.filter(i => i && typeof i === 'object').map(i => ({ ...i, anexos: anexosDoItem(i.anexos) })) : [];
-    return { itens, parada: Boolean(guardado?.parada) };
+    // `parada`: false, true (um envio falhou) ou 'parar' (o dono apertou Parar: a fila espera ele tocar Rodar agora ou mandar outra).
+    return { itens, parada: guardado?.parada === 'parar' ? 'parar' : Boolean(guardado?.parada) };
   };
   const salvar = (id, fila) => {
     memoria.set(id, fila);
@@ -125,7 +126,12 @@ export function criarFilas({
     // A chave do localStorage da fila de uma conversa: a página ouve o `storage` dela para redesenhar quando outra aba mexe.
     chaveDe: id => chave(id),
     retomar(id) { const fila = ler(id); fila.parada = false; salvar(id, fila); },
-    parada: id => { const fila = ler(id); return fila.itens.length > 0 && fila.parada; },
+    // Segura a fila sem mexer nos itens. `motivo` 'parar': o Parar do dono; outro valor: um envio falhou. Fila vazia não guarda
+    // nada (não há o que segurar).
+    parar(id, motivo = true) { const fila = ler(id); fila.parada = motivo === 'parar' ? 'parar' : true; salvar(id, fila); },
+    parada: id => { const fila = ler(id); return fila.itens.length > 0 && Boolean(fila.parada); },
+    // Por que a fila parou: 'parar', 'erro' ou null (andando, ou vazia).
+    motivoDaParada: id => { const fila = ler(id); return fila.itens.length && fila.parada ? (fila.parada === 'parar' ? 'parar' : 'erro') : null; },
   };
 }
 

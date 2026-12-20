@@ -132,3 +132,11 @@ test('separarFontes: linha Fonte: dentro de cerca de código fica no corpo', () 
   assert.equal(corpo, '```\nFonte: MEMORY.md\n```');
   assert.equal(fontes.length, 1);
 });
+
+// Teste real de 20 dez: "_Parado a pedido._" aparecia com os sublinhados.
+test('pedacosInline: _itálico_ com sublinhado vira itálico; dentro de palavra (snake_case, nome_de_arquivo) fica como está', () => {
+  assert.deepEqual(pedacosInline('_Parado a pedido._'), [{ tipo: 'italico', filhos: [{ tipo: 'texto', texto: 'Parado a pedido.' }] }]);
+  assert.deepEqual(pedacosInline('veja arquivo_de_teste.md e snake_case'), [{ tipo: 'texto', texto: 'veja arquivo_de_teste.md e snake_case' }]);
+  assert.deepEqual(pedacosInline('um _dois_ três'), [{ tipo: 'texto', texto: 'um ' }, { tipo: 'italico', filhos: [{ tipo: 'texto', texto: 'dois' }] }, { tipo: 'texto', texto: ' três' }]);
+  assert.deepEqual(pedacosInline('ação_ruim_ e __init__'), [{ tipo: 'texto', texto: 'ação_ruim_ e __init__' }]);
+});

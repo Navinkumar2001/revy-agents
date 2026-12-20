@@ -13,12 +13,13 @@ import { AVISO_INTERROMPIDO, MOTIVO_DE_NOVO, MOTIVO_VELHO, NOTA_REINICIO, PARADO
 import { pararEscoposOrfaos } from '../../ops/claude-code/escopos.mjs';
 import { EventEmitter } from 'node:events';
 import { lerTurnoNoGateway } from '../../ops/agente/turno-no-gateway.mjs';
-import { lerPassos, lerTurnoAtual, registrarPasso } from '../../ops/agente/passos.mjs';
+import { lerPassos, lerTurnoAtual, lerTurnos, registrarPasso } from '../../ops/agente/passos.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { criarServidor } from './server.mjs';
 import { comandoDoCli, criarAgente, perguntarAoGateway, reiniciarSondaDoScope, scopeNaoSubiu } from './agente.mjs';
 import { juntar, novoPassos } from '../publico/passos.mjs';
+import { turnoGravavel } from '../publico/turnos.mjs';
 import { criarClaudeCode } from './claude-code.mjs';
 
 const CONVERSA = '3e1f5a9c-7b2d-4c8e-a1f3-9d8c7b6a5e4f';
@@ -407,6 +408,37 @@ test('passos: a página que abre depois da retomada vê o turno inteiro, de ante
   assert.deepEqual(lerTurnoAtual(estado, CONVERSA).eventos.map((e) => e.tipo), ['inicio', 'passo', 'fim', 'retomada', 'inicio', 'passo']);
   registrarPasso(estado, CONVERSA, { tipo: 'fim', ok: true }, { segredos: [] });
   assert.deepEqual(lerTurnoAtual(estado, CONVERSA).eventos, [], 'acabou: não há o que retomar');
+});
+
+// Teste real de 20 dez (VPS): o arquivo da conversa no OpenClaw começava na `retomada`, sem o `inicio` de antes do reinício. A
+// leitura do turno pulava a linha, e o turno gravado (lerTurnos, o Trace da resposta sem passos) também: o dono não via nunca.
+test('passos: a linha da retomada chega à página e ao turno gravado, também sem o início de antes', (t) => {
+  const estado = pasta(t);
+  registrarPasso(estado, CONVERSA, { tipo: 'retomada', modo: 'retomou' }, { agora: 1000, segredos: [] });
+  registrarPasso(estado, CONVERSA, { tipo: 'inicio' }, { agora: 1100, segredos: [] });
+  registrarPasso(estado, CONVERSA, { tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Lendo arquivos', ok: true, ms: 40 }, { agora: 1200, segredos: [] });
+  const vivo = lerTurnoAtual(estado, CONVERSA).eventos;
+  assert.deepEqual(vivo.map((e) => e.tipo), ['retomada', 'inicio', 'passo'], 'a página que abre no meio vê a linha');
+  const tela = juntar(novoPassos(), vivo);
+  assert.deepEqual(tela.passos.map((p) => p.rotulo ?? p.reinicio), ['retomou', 'Lendo arquivos']);
+  assert.equal(tela.t0, 1100, 'sem o início de antes, o relógio conta do início do envio de novo');
+  registrarPasso(estado, CONVERSA, { tipo: 'fim', ok: true }, { agora: 1300, segredos: [] });
+  const [turno] = lerTurnos(estado, CONVERSA);
+  assert.deepEqual(turno.eventos.map((e) => e.tipo), ['retomada', 'inicio', 'passo', 'fim']);
+  assert.deepEqual(turnoGravavel(turno).passos.map((p) => p.rotulo ?? p.reinicio), ['retomou', 'Lendo arquivos'], 'a resposta gravada sem passos ganha a linha no Trace');
+});
+
+test('passos: o turno gravado com início antes e depois do reinício é um só, com a linha no meio', (t) => {
+  const estado = pasta(t);
+  registrarPasso(estado, CONVERSA, { tipo: 'inicio' }, { agora: 1000, segredos: [] }); // a forma do Claude Code na VPS
+  registrarPasso(estado, CONVERSA, { tipo: 'retomada', modo: 'retomou' }, { agora: 2000, segredos: [] });
+  registrarPasso(estado, CONVERSA, { tipo: 'inicio' }, { agora: 2100, segredos: [] });
+  registrarPasso(estado, CONVERSA, { tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Lendo arquivos', ok: true, ms: 40 }, { agora: 2200, segredos: [] });
+  registrarPasso(estado, CONVERSA, { tipo: 'fim', ok: true }, { agora: 2300, segredos: [] });
+  const turnos = lerTurnos(estado, CONVERSA);
+  assert.equal(turnos.length, 1);
+  assert.equal(turnos[0].desde, 1000);
+  assert.deepEqual(turnoGravavel(turnos[0]).passos.map((p) => p.rotulo ?? p.reinicio), ['retomou', 'Lendo arquivos']);
 });
 
 // ---------- o reinício de verdade ----------
