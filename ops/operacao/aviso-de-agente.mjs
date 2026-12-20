@@ -11,8 +11,10 @@
 //   lê do estado (cards esperando, avisos da Prospecção), em "Precisa de você", e o item sai sozinho quando a ação é feita.
 // - Telegram: quem chama passa o envio de sempre (`telegram`), que roda primeiro e do mesmo jeito; o resto nunca o segura.
 //
-// Sem barulho: vários avisos da mesma conversa em menos de `janelaMs` viram um push só, que sai no fim da janela com o último
-// título e quantos vieram. A `tag` é a da conversa, então o aparelho troca a notificação velha em vez de empilhar.
+// Sem barulho: vários avisos da mesma conversa em menos de `janelaMs` viram um push só, que sai no fim da janela com o título
+// do mais importante deles (o que pede o dono antes do informativo; entre iguais, o mais recente) e quantos vieram. A `tag` é
+// a da conversa, então o aparelho troca a notificação velha em vez de empilhar; o informativo tem tag própria e nunca troca
+// um que pede o dono, e o que pede o dono com `assunto` (o lead) não troca o de outro assunto.
 import { lerAgentes, PERSONAGENS, REVY } from "../agente/agentes.mjs";
 import { bancoPreguicoso, urlDoBanco } from "../comum/banco.mjs";
 import { registrarAviso } from "./avisos.mjs";
@@ -33,6 +35,8 @@ export const RESPONDEU = "Respondeu. Toque para ler.";
 export const INTERROMPIDA = "O painel reiniciou no meio da resposta. Toque para continuar.";
 const MAX_TITULO = 140;
 
+// A falha do pedido feito por voz, depois de a chamada acabar: pede o dono (passa no "Quando precisar de você").
+export const VOZ_NAO_TERMINOU = "O pedido feito por voz não terminou. Toque para ver.";
 const curto = (t, max = MAX_TITULO) => { const s = String(t ?? "").replace(/\s+/g, " ").trim(); return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s; };
 const LINK_DO_PAINEL = /^\/(?!\/)[^\s\\]{0,300}$/;
 
@@ -48,8 +52,8 @@ export function quemAvisa(raiz, agente) {
 
 // O corpo do push: título é o nome do agente, o corpo o que houve, o ícone o rosto dele. O texto da conversa nunca vai
 // (tela bloqueada): só o título curto que quem chama montou.
-export function formatoDoAviso(quem, { titulo, url, chave }) {
-  return { titulo: quem.nome, corpo: curto(titulo), url, tag: `agente-${chave}`, icone: `/personagens/${quem.personagem}-rosto.png`, agente: quem.id };
+export function formatoDoAviso(quem, { titulo, url, chave, tag = `agente-${chave}` }) {
+  return { titulo: quem.nome, corpo: curto(titulo), url, tag, icone: `/personagens/${quem.personagem}-rosto.png`, agente: quem.id };
 }
 
 // O nível do "Me avisar" no banco (avisos_preferencias). Banco fora ou sem a migração: vale o padrão, e gravar falha com 503.
@@ -75,10 +79,25 @@ export function preferenciasNoBanco(abrirBanco) {
 // O nível deixa passar o evento?
 export const passaNoNivel = (nivel, evento) => nivel === "tudo" || (nivel === "precisa" && PEDEM_O_DONO.includes(evento));
 
+// A tag do push: a da conversa (ou do agente e evento) para o que pede o dono, com o `assunto` quando há (um lead não troca o
+// aviso de outro); o informativo tem a sua, para nunca trocar na tela bloqueada um aviso que pede o dono.
+const ASSUNTO = /^[\w-]{1,60}$/;
+export function tagDoAviso(chave, { pede, assunto = null }) {
+  if (!pede) return `agente-${chave}-info`;
+  return typeof assunto === "string" && ASSUNTO.test(assunto) ? `agente-${chave}-${assunto}` : `agente-${chave}`;
+}
+
+// O aviso do pedido feito por voz que ficou pronto (ou falhou) depois de a chamada acabar. A voz é da Revy. A resposta pronta
+// é `resposta` (só no "Tudo"); a falha é `interrompida`, que pede o dono e passa no padrão.
+export const avisoDaVoz = ({ pessoa, conversa, erro = null }) =>
+  ({ pessoa, agente: null, evento: erro ? "interrompida" : "resposta", titulo: erro ? VOZ_NAO_TERMINOU : RESPONDEU, conversa });
+
 /**
  * `push`: o de ops/operacao/push.mjs (avisar, vendo). `preferencias`: { ler(pessoa, agente) }. `sino(dados)`: registrarAviso.
- * No `avisar`: `titulo` é a linha curta do push e do sino; `texto` (opcional) só no sino, recolhido; `link` (caminho do painel)
- * vale no lugar da conversa; `telegram()` é o envio de sempre de quem chama.
+ * No `avisar`: `titulo` é a linha curta do push e do sino; `tituloDoPush` (opcional) troca só a do push (a tela bloqueada);
+ * `texto` (opcional) só no sino, recolhido; `link` (caminho do painel) vale no lugar da conversa; `telegram()` é o envio de
+ * sempre de quem chama. `pedeODono` (opcional; sem ele, vale o evento) e `assunto` (opcional, o lead) só ordenam a janela e
+ * escolhem a tag: quem passa no nível continua sendo o evento.
  * `avisar` nunca lança e devolve o que saiu: { telegram, sino, push } (push: 'saiu'; 'outros', quando um aparelho via a conversa
  * e só os outros receberam; 'junto'; 'nivel'; 'sem-pessoa').
  */
@@ -94,14 +113,16 @@ export function criarAvisoDeAgente({ raiz, push, preferencias, agora = () => Dat
     if (!j) return;
     j.timer = null;
     if (!j.juntos.length) { janelas.delete(chave); return; }
-    const juntos = j.juntos.splice(0), ultimo = juntos.at(-1), mais = juntos.length - 1;
-    const aviso = mais ? { ...ultimo.aviso, corpo: curto(`${ultimo.aviso.corpo} E mais ${mais} ${mais === 1 ? "aviso" : "avisos"}.`, 180) } : ultimo.aviso;
+    // O resumo mostra o mais importante: o que pede o dono antes do informativo; entre iguais, o mais recente.
+    const juntos = j.juntos.splice(0), mais = juntos.length - 1;
+    const escolhido = juntos.reduce((a, b) => (b.pede || !a.pede ? b : a));
+    const aviso = mais ? { ...escolhido.aviso, corpo: curto(`${escolhido.aviso.corpo} E mais ${mais} ${mais === 1 ? "aviso" : "avisos"}.`, 180) } : escolhido.aviso;
     j.ultimo = agora();
     j.timer = relogio.esperar(() => fechar(chave), janelaMs); j.timer?.unref?.();
-    return mandar(ultimo.pessoa, aviso, ultimo.conversa);
+    return mandar(escolhido.pessoa, aviso, escolhido.conversa);
   };
 
-  async function avisar({ pessoa, agente = null, evento, titulo, texto = "", conversa = null, link = null, noSino = false, telegram = null }) {
+  async function avisar({ pessoa, agente = null, evento, titulo, tituloDoPush = null, texto = "", conversa = null, link = null, noSino = false, telegram = null, pedeODono = null, assunto = null }) {
     const saida = { telegram: null, sino: false, push: null };
     // 1. O Telegram de sempre, primeiro e sem depender do resto.
     if (typeof telegram === "function") {
@@ -121,10 +142,11 @@ export function criarAvisoDeAgente({ raiz, push, preferencias, agora = () => Dat
       if (!pessoa) { saida.push = "sem-pessoa"; return saida; }
       const nivel = await preferencias.ler(pessoa, quem.id);
       if (!passaNoNivel(nivel, evento)) { saida.push = "nivel"; return saida; }
-      const aviso = formatoDoAviso(quem, { titulo, url, chave });
+      const pede = typeof pedeODono === "boolean" ? pedeODono : PEDEM_O_DONO.includes(evento);
+      const aviso = formatoDoAviso(quem, { titulo: tituloDoPush || titulo, url, chave, tag: tagDoAviso(chave, { pede, assunto }) });
       const id = `${pessoa}|${chave}`, j = janelas.get(id);
       if (j && agora() - j.ultimo < janelaMs) {
-        j.juntos.push({ pessoa, aviso, conversa });
+        j.juntos.push({ pessoa, aviso, conversa, pede });
         if (!j.timer) { j.timer = relogio.esperar(() => fechar(id), Math.max(0, j.ultimo + janelaMs - agora())); j.timer?.unref?.(); }
         saida.push = "junto";
         return saida;

@@ -1,6 +1,7 @@
 // Avisos da esteira: uma linha no Telegram quando um card ENTRA em pr-pronta ou em travou, a pergunta, o plano e a resposta; com
 // `avisarAgente`, o mesmo evento vai também ao push e ao sino (ops/operacao/aviso-de-agente.mjs).
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
+import { ROTULO_DO_EVENTO } from "../operacao/aviso-de-agente.mjs";
 
 const LIMITE_MOTIVO = 200;
 export const uma = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
@@ -46,8 +47,10 @@ export function textoDaPergunta(card, lista, { link = null } = {}) {
 
 /**
  * `depois(antes, depois)` recebe o estado de antes (texto) e o card de depois. Nunca lança: devolve { enviado } ou { erro }.
- * Com `enviarPeloAgente(card, texto)` (true se saiu pelo bot do agente do card), o aviso de um card vai pelo bot do agente, onde
- * o dono responde ao card (site/servidor/telegram-painel.mjs); sem bot, ou se ele falhar, vai pelo bot principal, como sempre.
+ * Com `enviarPeloAgente(card, texto, { foco })` (true se saiu pelo bot do agente do card), o aviso de um card vai pelo bot do
+ * agente, onde o dono responde ao card (site/servidor/telegram-painel.mjs); sem bot, ou se ele falhar, vai pelo bot principal,
+ * como sempre. `foco: true` só no aviso de plano, pergunta, PR pronta ou travou: é ele que põe o card em foco na conversa do
+ * Telegram. A fala do card e a linha solta saem com `foco: false` e não tiram o foco de outro card que espera o dono.
  * `cardDe(conversa)` acha o card de um `dizer`. `ligado(numero)`: a última mensagem do dono ao card veio do Telegram
  * (ops/canal/telegram-cards.mjs); só então a pergunta com o dono olhando e a fala que responde a ele vão ao Telegram.
  * `avisarAgente` (o `avisar` de ops/operacao/aviso-de-agente.mjs): depois do Telegram, que segue igual, o mesmo evento vai ao
@@ -68,6 +71,17 @@ const TITULO_DO_EVENTO = {
   conferir: (c) => `Conferir no ar: ${c.titulo}`,
 };
 
+// O título do push (tela bloqueada): o evento e o número do card. O título do card só entra se é curto e não é o começo do
+// pedido (o card rápido tem o pedido como título). O Telegram e o sino seguem com o título de sempre.
+export const TITULO_CURTO_NO_PUSH = 40;
+export function tituloDoPushDoCard(card, evento) {
+  const rotulo = ROTULO_DO_EVENTO[evento] ?? "Aviso";
+  const numero = Number.isSafeInteger(card?.numero) ? ` · card #${card.numero}` : " · card";
+  const titulo = uma(card?.titulo), pedido = uma(card?.pedido).toLowerCase();
+  const mostra = titulo.length > 0 && titulo.length <= TITULO_CURTO_NO_PUSH && pedido.length > 0 && !pedido.startsWith(titulo.toLowerCase());
+  return `${rotulo}${numero}${mostra ? `: ${titulo}` : ""}`;
+}
+
 // Os avisos do card também no push e no sino. O Telegram sai antes e devolve o de sempre; o resto nunca muda o resultado nem
 // lança. `dizer` só vai além do Telegram com `{ evento }` (conferir, no-ar); sem ele é uma linha solta, só no Telegram.
 // O aviso de agente decide o sino: pergunta, plano, PR pronta e travou o sino lê do card (GET /api/esteira/esperando), o resto vai ao Para saber.
@@ -76,7 +90,7 @@ function alemDoTelegram(metodos, { avisarAgente, cardDe, segredos }) {
   const avisar = async (card, evento, titulo, { noSino = true } = {}) => {
     try {
       if (!card?.conversa) return;
-      await avisarAgente({ pessoa: card.pessoa ?? null, agente: card.agente ?? null, evento, titulo: limpo(titulo ?? TITULO_DO_EVENTO[evento]({ titulo: uma(card.titulo) })), conversa: card.conversa, noSino });
+      await avisarAgente({ pessoa: card.pessoa ?? null, agente: card.agente ?? null, evento, titulo: limpo(titulo ?? TITULO_DO_EVENTO[evento]({ titulo: uma(card.titulo) })), tituloDoPush: limpo(tituloDoPushDoCard(card, evento)), conversa: card.conversa, noSino });
     } catch { /* cortesia: o Telegram já saiu */ }
   };
   return {
@@ -103,13 +117,13 @@ function alemDoTelegram(metodos, { avisarAgente, cardDe, segredos }) {
 }
 
 function soTelegram({ enviarAoDono, enviarPeloAgente, cardDe, ligado, env, segredos }) {
-  const peloAgente = async (card, texto) => {
+  const peloAgente = async (card, texto, foco = false) => {
     if (!card || !enviarPeloAgente) return false;
-    try { return (await enviarPeloAgente(card, texto)) === true; } catch { return false; }
+    try { return (await enviarPeloAgente(card, texto, { foco })) === true; } catch { return false; }
   };
   const ligadoAoTelegram = (card) => { try { return Boolean(card) && ligado(card.numero) === true; } catch { return false; } };
   // Pelo bot do agente do card, se ele tem; senão pelo principal.
-  const enviar = async (card, texto) => { if (!(await peloAgente(card, texto))) await enviarAoDono(texto); };
+  const enviar = async (card, texto, foco = false) => { if (!(await peloAgente(card, texto, foco))) await enviarAoDono(texto); };
   const comLink = (texto, conversa) => { const limpo = uma(mascarar(texto, segredos())); const link = linkDoCard(conversa, env); return link ? `${limpo} ${link}` : limpo; };
   const nunca = async (fn) => { try { return await fn(); } catch (e) { return { erro: String(e?.message ?? e) }; } };
   return {
@@ -125,7 +139,7 @@ function soTelegram({ enviarAoDono, enviarPeloAgente, cardDe, ligado, env, segre
       if (depois?.estado === estadoAntes) return { enviado: false };
       const texto = textoDoAviso(depois, { link: linkDoCard(depois?.conversa, env), segredos: segredos() });
       if (!texto) return { enviado: false };
-      await enviar(depois, texto);
+      await enviar(depois, texto, true);
       return { enviado: true };
     }),
     // A pergunta do card. Em segundo plano (`emFundo`) vai sempre; com o dono olhando, só se ele toca o card pelo Telegram.
@@ -133,7 +147,7 @@ function soTelegram({ enviarAoDono, enviarPeloAgente, cardDe, ligado, env, segre
     pergunta: (card, lista, { emFundo = false } = {}) => nunca(async () => {
       const noTelegram = ligadoAoTelegram(card);
       if (!emFundo && !noTelegram) return { enviado: false };
-      if (await peloAgente(card, mascarar(textoDaPergunta(card, lista, { link: linkDoCard(card?.conversa, env) }), segredos()))) return { enviado: true };
+      if (await peloAgente(card, mascarar(textoDaPergunta(card, lista, { link: linkDoCard(card?.conversa, env) }), segredos()), true)) return { enviado: true };
       if (!emFundo) return { enviado: false };
       const texto = (lista ?? []).map((p) => p?.question).filter(Boolean).join(" ");
       await enviarAoDono(comLink(`Pergunta: ${card?.titulo}: ${texto}`, card?.conversa));
@@ -144,7 +158,7 @@ function soTelegram({ enviarAoDono, enviarPeloAgente, cardDe, ligado, env, segre
       if (!ligadoAoTelegram(card)) return { enviado: false };
       const link = linkDoCard(card?.conversa, env);
       const texto = `Card #${card.numero}: o plano de "${uma(card.titulo)}" está pronto para você aprovar.${link ? ` ${link}` : ""}\n\nResponda "aprovar" para seguir, ou "#${card.numero}" e o que mudar.`;
-      return { enviado: await peloAgente(card, mascarar(texto, segredos())) };
+      return { enviado: await peloAgente(card, mascarar(texto, segredos()), true) };
     }),
     // A fala do agente que responde ao dono, quando ele escreveu ao card pelo Telegram. Só pelo bot do agente.
     resposta: (card, fala) => nunca(async () => {

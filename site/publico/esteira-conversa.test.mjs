@@ -38,7 +38,8 @@ test('situacaoDoCard: cada estado diz quem está com o card, em texto', () => {
   assert.deepEqual(s({ estado: 'feito' }), { situacao: 'pronto', rotulo: 'Pronto' });
   assert.deepEqual(s({ estado: 'cancelado' }), { situacao: null, rotulo: 'Cancelado' });
   assert.deepEqual(s({ estado: 'na-fila' }), { situacao: null, rotulo: 'Na fila' });
-  assert.equal(s({ estado: 'travou' }, { perguntaAberta: { id: 'p' } }).situacao, 'travou', 'travou vence');
+  assert.deepEqual(s({ estado: 'travou' }, { perguntaAberta: { id: 'desfazer-1' } }), { situacao: 'voce', rotulo: 'Esperando você' }, 'travado pela pergunta de desfazer: espera a resposta, não é erro');
+  assert.deepEqual(s({ estado: 'travou', parado: true }, { perguntaAberta: { id: 'desfazer-1' } }), { situacao: 'voce', rotulo: 'Parado' });
   assert.equal(s({ estado: 'cancelado', esperandoVoce: true }).situacao, null, 'cancelado não respira nem pede nada');
 });
 test('opcoesDaPergunta: a marca de recomendada sai do rótulo, mas o valor que volta é o do agente', () => {

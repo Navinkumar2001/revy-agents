@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -835,6 +835,31 @@ test('módulo subagentes: o chat ganha Agent, o hook e a orientação de modelo 
   assert.match(provedor.sistema, /mesmo modelo desta conversa, no esforço máximo/);
 });
 
+// Os ajudantes que um processo morto deixou contados (o PostToolUse não rodou): `n` arquivos na pasta de cada sessão.
+function ajudantesMortos(raiz, sessoes, n) {
+  const base = join(raiz, 'estado', 'ajudantes-claude');
+  for (const s of sessoes) { mkdirSync(join(base, s), { recursive: true }); for (let i = 1; i <= n; i++) writeFileSync(join(base, s, `morto${i}`), ''); }
+  return base;
+}
+// O PreToolUse de verdade (o comando das settings que o claude recebeu), abrindo um ajudante na sessão.
+function abrirAjudante(settings, sessao, id = 'novo') {
+  const cmd = settings.hooks.PreToolUse.find((h) => h.matcher === 'Agent|Task').hooks[0].command;
+  return spawnSync(cmd, { shell: true, input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: sessao, tool_name: 'Agent', tool_use_id: id, tool_input: { description: 'x', prompt: 'faça' } }), encoding: 'utf8' });
+}
+
+test('módulo subagentes: o turno do chat começa sem os ajudantes do turno que morreu (Parar, painel reiniciado); os de outra conversa ficam', async (t) => {
+  const raiz = pasta(t), outra = randomUUID();
+  mkdirSync(join(raiz, 'config'), { recursive: true });
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { subagentes: true } }));
+  const base = ajudantesMortos(raiz, [CONVERSA, outra], LIMITE);
+  let pre = null;
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ escrita: false }), rodar: async (o) => { pre = abrirAjudante(o.settings, CONVERSA); return ok(o); } });
+  await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' });
+  assert.equal(pre.status, 0, `o ajudante novo abre: ${pre.stderr}`);
+  assert.deepEqual(readdirSync(join(base, CONVERSA)), ['novo']);
+  assert.equal(readdirSync(join(base, outra)).length, LIMITE, 'a outra conversa não é tocada');
+});
+
 test('enviar com claude-code-ember: mesmo caminho do DeepSeek, com o id do Ember e a janela de 1M (sem variável de janela)', async (t) => {
   const raiz = contaRaiz(t), chamadas = [];
   const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: { OPENCODE_API_KEY: 'oc-x' }, estadoPassos: () => raiz, login: async () => ({ estado: 'expirou', dica: 'relogue' }), ciclo: cicloFalso(), rodar: async (o) => { chamadas.push(o); return ok(o); } });
@@ -1178,6 +1203,18 @@ for (const etapa of ['dev', 'qa', 'grill']) {
     assert.equal(rodarHook(pre, evento('PreToolUse', 'a-mais')).status, 0);
   });
 }
+
+test('rodarEtapa: o processo novo da etapa começa sem os ajudantes do que morreu (Parar, limite, painel reiniciado) na mesma sessão; as outras sessões ficam', async (t) => {
+  const raiz = pasta(t), outra = randomUUID();
+  const base = ajudantesMortos(raiz, [CONVERSA, outra], LIMITE_DE_AJUDANTES_DO_CARD);
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
+  let pre = null;
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { pre = abrirAjudante(o.settings, o.sessao); return ok(o); } });
+  await cc.rodarEtapa({ card: CARD, etapa: 'dev', texto: '/implement', sessao: CONVERSA, primeira: false, extraDirs: [], sinal: new AbortController().signal });
+  assert.equal(pre.status, 0, `o ajudante novo abre: ${pre.stderr}`);
+  assert.deepEqual(readdirSync(join(base, CONVERSA)), ['novo']);
+  assert.equal(readdirSync(join(base, outra)).length, LIMITE_DE_AJUDANTES_DO_CARD, 'a outra sessão não é tocada');
+});
 
 test('teto do card: nunca abaixo do chat e cobre o maior lote que o Dev pode fazer numa volta', () => {
   assert.equal(LIMITE_DE_AJUDANTES_DO_CARD, Math.max(LIMITE, TICKETS_JUNTOS_MAX));

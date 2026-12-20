@@ -55,6 +55,16 @@ export const MANTER = "Manter o que fiz";
 export const DESFAZER = "Desfazer";
 export const PERGUNTA_DESFAZER = "O conferente quer desfazer o que você pediu, porque o plano antigo dizia outra coisa. O que eu faço?";
 const MOTIVO_DESFAZER = "O conferente quer desfazer o que você pediu. Escolha na pergunta: manter ou desfazer.";
+// A pergunta de desfazer (no índice `i` dos eventos) já não vale quando o card seguiu depois dela: etapa nova ou Retomar.
+const seguiuDepois = (lidos, i) => lidos.slice(i + 1).some((e) => e.tipo === "etapa" || e.tipo === "retomado");
+// A pergunta de desfazer que ainda espera o dono: o card segue travado por ela, sem resposta e sem ter seguido. Senão null.
+// É a que a tela e o Telegram mostram como pergunta aberta do card travado (site/servidor/esteira.mjs).
+export function perguntaDeDesfazer(card, lidos) {
+  if (card?.estado !== "travou" || !Array.isArray(lidos)) return null;
+  const i = lidos.findLastIndex((e) => e.tipo === "pergunta" && String(e.dados?.id ?? "").startsWith(PREFIXO_DESFAZER));
+  if (i < 0 || seguiuDepois(lidos, i) || lidos.slice(i + 1).some((e) => e.tipo === "resposta" && e.dados?.id === lidos[i].dados.id)) return null;
+  return lidos[i];
+}
 const REPO_INVALIDO = "Escreva o repo como dono/nome.";
 const REPO_NAO_ACHEI = "Não achei esse repo. Escreva o nome dele, dono/nome ou o link do GitHub.";
 const REPO_REPETIDO = (slugs) => `Há mais de um repo com esse nome: ${slugs.join(", ")}. Escreva dono/nome.`;
@@ -588,8 +598,9 @@ export function criarEsteira({
     } catch (e) { await anotar(card.numero, "aviso", { texto: `Não publiquei os arquivos do card no brain: ${e.message}`, interno: true }); }
   }
 
-  async function travar(numero, motivo, despacho, extra = {}) {
-    const c = await mudar(banco, numero, { ...extra, estado: "travou", motivo }, { despacho });
+  // `calado`: sem o aviso de "Travou" (quem trava manda outro aviso no lugar, como a pergunta de desfazer).
+  async function travar(numero, motivo, despacho, extra = {}, { calado = false } = {}) {
+    const c = await mudar(banco, numero, { ...extra, estado: "travou", motivo }, { despacho, calado });
     if (c) await anotar(numero, "travou", { motivo });
     return c;
   }
@@ -636,6 +647,22 @@ export function criarEsteira({
     await naConversa(card, "assistant", LINHAS.semResposta(Math.round(prazoDaPergunta / 60_000), Object.values(respostas).map(semRecomendada)));
   }
 
+  // Com o card rodando sozinho, o dono não está olhando: a pergunta vai ao Telegram. Uma falha de envio vira evento, como nos outros avisos.
+  // Com `avisos.pergunta` (o do painel), ela vai também quando o dono toca o card pelo Telegram, com as opções, pelo bot do agente.
+  function avisarPergunta(card, lista, emFundo) {
+    const numero = card.numero;
+    if (avisos?.pergunta) {
+      acompanhar(Promise.resolve().then(() => avisos.pergunta(card, lista, { emFundo })).then(
+        (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
+        (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
+    } else if (emFundo && avisos?.dizer) {
+      const texto = lista.map((p) => p?.question).filter(Boolean).join(" ");
+      acompanhar(Promise.resolve().then(() => avisos.dizer(`Pergunta: ${card.titulo}: ${texto}`, card.conversa)).then(
+        (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
+        (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
+    }
+  }
+
   function aoPergunta(card, entrada, { id, perguntas: lista }) {
     if (entrada.encerrada || typeof id !== "string" || !id) return Promise.resolve(null);
     const numero = card.numero;
@@ -663,18 +690,7 @@ export function criarEsteira({
       }, prazoDaPergunta);
       abertas.set(id, { resolver, timer, entrada });
       acompanhar(anotar(numero, "pergunta", { id, perguntas: lista ?? [], ...(emFundo && { expiraEm: new Date(agora() + prazoDaPergunta).toISOString() }) }));
-      // Com o card rodando sozinho, o dono não está olhando: a pergunta vai ao Telegram. Uma falha de envio vira evento, como nos outros avisos.
-      // Com `avisos.pergunta` (o do painel), ela vai também quando o dono toca o card pelo Telegram, com as opções, pelo bot do agente.
-      if (avisos?.pergunta) {
-        acompanhar(Promise.resolve().then(() => avisos.pergunta(card, lista ?? [], { emFundo })).then(
-          (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
-          (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
-      } else if (emFundo && avisos?.dizer) {
-        const texto = (lista ?? []).map((p) => p?.question).filter(Boolean).join(" ");
-        acompanhar(Promise.resolve().then(() => avisos.dizer(`Pergunta: ${card.titulo}: ${texto}`, card.conversa)).then(
-          (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
-          (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
-      }
+      avisarPergunta(card, lista ?? [], emFundo);
       try { registrarPasso(card.conversa, { tipo: "pergunta", id, perguntas: lista ?? [] }); } catch { /* sem passo, a pergunta segue no evento */ }
     });
   }
@@ -1301,18 +1317,22 @@ export function criarEsteira({
   }
 
   // A rede do QA que quer desfazer: o card trava na etapa dev com a volta do QA gravada (o Retomar a leva ao Dev, como
-  // sempre) e uma pergunta ao dono. Não conta nos freios: quem decide é ele (decidirDesfazer).
+  // sempre) e uma pergunta ao dono. Não conta nos freios: quem decide é ele (decidirDesfazer). O aviso é a pergunta, com as
+  // opções (como a de uma etapa em segundo plano), e não a linha de "Travou".
   async function perguntarSeDesfaz(card, falhos, despacho) {
     const numero = card.numero;
-    const c = await travar(numero, MOTIVO_DESFAZER, despacho, { etapa: "dev", retomar: false });
+    // Sem quem mande a pergunta (avisos sem `pergunta` nem `dizer`), fica a linha de "Travou", como antes.
+    const c = await travar(numero, MOTIVO_DESFAZER, despacho, { etapa: "dev", retomar: false }, { calado: Boolean(avisos?.pergunta || avisos?.dizer) });
     if (!c) return null;
     await anotar(numero, "volta", { origem: "qa", itens: falhos });
-    await anotar(numero, "pergunta", { id: `${PREFIXO_DESFAZER}${randomUUID()}`, painel: true, perguntas: [{
+    const perguntas = [{
       header: "Desfazer?", question: PERGUNTA_DESFAZER, multiSelect: false, options: [
         { label: MANTER, description: "Fica o que você pediu; atualizo o plano para contar com isso." },
         { label: DESFAZER, description: "Volto ao plano antigo e desfaço o trabalho." },
       ],
-    }] });
+    }];
+    await anotar(numero, "pergunta", { id: `${PREFIXO_DESFAZER}${randomUUID()}`, painel: true, perguntas });
+    avisarPergunta(c, perguntas, true);
     return c;
   }
 
@@ -1325,7 +1345,7 @@ export function criarEsteira({
     const lidos = await eventos(banco, numero);
     const i = lidos.findLastIndex((e) => e.tipo === "pergunta" && e.dados?.id === id);
     if (i < 0) throw erro(400, "Essa pergunta não existe neste card.");
-    if (card.estado !== "travou" || lidos.slice(i + 1).some((e) => e.tipo === "etapa" || e.tipo === "retomado")) throw erro(409, "Essa pergunta já não vale: o card já seguiu.");
+    if (card.estado !== "travou" || seguiuDepois(lidos, i)) throw erro(409, "Essa pergunta já não vale: o card já seguiu.");
     if (!(await evento(banco, numero, "resposta", { id, respostas }))) throw erro(409, JA_RESPONDIDA);
     const escolha = semRecomendada(String(Object.values(respostas).find((v) => typeof v === "string" && v.trim()) ?? "")).trim();
     if (/^manter\b/i.test(escolha)) {
