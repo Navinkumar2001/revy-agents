@@ -96,7 +96,7 @@ import { botDaRevy, botDaTela, conectarTelegram, desconectarTelegram, estadoTele
 import { cancelarPareamento, esperarPareamento, iniciarPareamento, linkDoPareamento } from './pareamento-telegram.mjs';
 import { criarLigacaoWhatsapp, numeroDoDono } from './ligar-whatsapp.mjs';
 import { avisoDeResposta, motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
-import { definirCor, idDaEntrada, lerAgentes, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
+import { definirCor, idDaEntrada, lerAgentes, REVY, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './apresentacao.mjs';
 import { entregaDoAmbiente, gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
 import { criarRotinasNoChat } from '../../ops/rotinas/no-chat.mjs';
@@ -617,8 +617,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // A marca só sai quando a fala foi gravada (`concluir`); se falhar, `desfazer` reabre na hora.
           return Object.assign(() => devolverApresentacao(raiz,motor.agente),{concluir:() => { try { concluirApresentacao(raiz,motor.agente); } catch { /* a marca fica; vale de novo em 10 min */ } }});
         };
-        // Só as rotas do painel conhecem os blocos de opções e de rotina: a instrução vai junto da mensagem daquela vez.
-        const paraOAgente = (texto,motor) => motor && typeof texto === 'string' ? comFormatoDoPainel(texto) : texto;
+        // Só as rotas do painel conhecem os blocos de opções e de rotina: a instrução vai junto da mensagem daquela vez, a todo
+        // agente, a Revy também (agentes iguais). O bloco de rotina só propõe (proporRotinaDaFala): quem cria é o Criar do dono.
+        const paraOAgente = (texto) => typeof texto === 'string' && texto.trim() ? comFormatoDoPainel(texto) : texto; // vazio segue vazio: a validação do 400 vê o que o dono mandou
+        // A proposta de rotina escrita na fala: do agente da conversa, ou da Revy (sem `agente`) só para o dono, como o propor_cron dela.
+        const proporDaFala = async (quem,motor,fala) => { if (motor || ehDono()) await proporRotinaDaFala(raiz,quem,motor?.agente ?? REVY,fala,agora()); };
         const dono = () => { const e = estadoDoAgente(); if (!e.disponivel) throw erro(503, e.motivo); return e.dono; };
         // Quem está no painel (a pessoa da sessão; o login antigo cai no único dono) e se pode mexer nas contas da Composio: só dono.
         const eu = () => sessaoAtual.pessoa ?? estadoDoAgente().dono;
@@ -996,7 +999,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{pendentes:comHorario,multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/criar','/api/agentes/salvar','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/remover','/api/push/presenca','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappAtivo(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/remover-rotina','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/criar','/api/agentes/salvar','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
         // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
@@ -1225,6 +1228,13 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho === '/api/push/remover') return json(200,await push.remover(dono(),dados.endpoint));
         if (caminho === '/api/push/presenca') { await push.marcarPresenca(dono(),dados.endpoint,agora()); return json(200,{ok:true}); }
         if (caminho === '/api/conversas/ocultar') return json(200,await conversas.ocultar(dono(),dados.ids));
+        // Renomear, para a conversa de qualquer agente: só o dono. A conversa de card fica com o título do card (o do Quadro,
+        // da PR e dos avisos): renomear só a conversa deixaria dois nomes para a mesma coisa.
+        if (caminho === '/api/conversas/renomear') {
+          if (!ehDono()) throw erro(403,'Só o dono.');
+          if (esteiraLigada() && await rotasEsteira.ehDeCard(dados.id)) throw erro(409,'A conversa de um card leva o título do card.');
+          return json(200,await conversas.renomear(dono(),dados.id,dados.titulo));
+        }
         if (caminho === '/api/composio/atualizar') {
           if (!pessoasLigado()) return json(200,{contas:await atualizarContas(dados.toolkit)});
           if (!podeComposio()) throw erro(403,'Só o dono.');
@@ -1415,13 +1425,13 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const desfazerApresentacao = await comecarApresentacao(dados,motor,quem);
           const r = await durante(async () => {
             const anexos = Array.isArray(dados.anexos) && dados.anexos.length ? dados.anexos : undefined;
-            const r = await claudeCode.enviar({texto:paraOAgente(dados.texto,motor),conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...(motor && {agente:motor.agente})});
+            const r = await claudeCode.enviar({texto:paraOAgente(dados.texto),conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...(motor && {agente:motor.agente})});
             const pergunta = {role:'user',texto:dados.texto,...(anexos && {anexos:anexos.map(nome => ({nome}))})};
             const fala = {role:'assistant',texto:r.mensagem,modelo:r.modelo,...(r.uso && {uso:r.uso})};
             // A apresentação não grava a pergunta: o pedido escondido nunca é mensagem do dono.
             try { await conversas.registrar(quem,{id:dados.conversa,projeto:null,modelo:modeloCC,esforco:dados.esforco ?? null,...(motor && {agente:motor.agente}),...(comConta && {contaClaude:conta}),mensagens:desfazerApresentacao ? [fala] : [pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
             desfazerApresentacao?.concluir();
-            if (motor) await proporRotinaDaFala(raiz,quem,motor.agente,r.mensagem,agora());
+            await proporDaFala(quem,motor,r.mensagem);
             push.avisar(quem,avisoDeResposta(raiz,motor?.agente ?? null,dados.conversa),{agora:agora()}).catch(() => {});
             return r;
           }).catch(e => { desfazerApresentacao?.(); throw e; });
@@ -1448,7 +1458,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const desfazerApresentacao = await comecarApresentacao(dados,motor,quem);
           const r = await durante(async () => {
           let r;
-          try { r = await agente.enviar({...dados,texto:paraOAgente(dados.texto,motor),navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined,...(motor && {entrada:motor.entrada,agente:motor.agente})}); }
+          try { r = await agente.enviar({...dados,texto:paraOAgente(dados.texto),navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined,...(motor && {entrada:motor.entrada,agente:motor.agente})}); }
           catch (e) { if (e.status === 499) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal}); throw e; }
           if (r.parado) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal});
           try { await gastos.registrar({pessoa:quem,conversa:dados.conversa?.toLowerCase() ?? null,modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica só na resposta */ }
@@ -1457,7 +1467,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const fala = {role:'assistant',texto:r.mensagem,...(Number.isFinite(r.custo) && {custo:r.custo}),...(r.modelo && {modelo:r.modelo}),...(r.uso && {uso:r.uso})};
           try { await conversas.registrar(quem,{id:dados.conversa,projeto:dados.projeto ?? null,modelo:escolha.modelo ?? null,esforco:escolha.esforco ?? null,...(motor && {agente:motor.agente}),mensagens:desfazerApresentacao ? [fala] : [pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
           desfazerApresentacao?.concluir();
-          if (motor) await proporRotinaDaFala(raiz,quem,motor.agente,r.mensagem,agora());
+          await proporDaFala(quem,motor,r.mensagem);
           // Resposta pronta com a aba fechada ou o celular bloqueado: push. O texto não vai na notificação (tela bloqueada).
           if (typeof dados.conversa === 'string') push.avisar(quem,avisoDeResposta(raiz,motor?.agente ?? null,dados.conversa),{agora:agora()}).catch(() => {});
           return r;

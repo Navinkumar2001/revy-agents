@@ -43,6 +43,10 @@ export const PRAZO_DA_PERGUNTA = 30 * 60_000;
 export const PERGUNTA_EXPIROU = "A pergunta expirou sem resposta. Clique em Retomar para reabrir a etapa.";
 // Card sem repo: o painel pergunta (evento pergunta com id repo-<uuid>) e a resposta escolhe o repo antes do grill.
 export const PERGUNTA_DO_REPO = "Em qual repo é este pedido?";
+// O Parar do painel no card (o mesmo Parar de todo agente): o motivo marca o card parado pelo dono, que a tela mostra como
+// "Parado" e não como "Travou". O card espera a próxima mensagem ou o Retomar, na mesma sessão.
+export const PARADO_PELO_DONO = "Você parou o card.";
+const NADA_RODANDO = "Não há etapa rodando neste card.";
 const PREFIXO_DO_REPO = "repo-";
 const REPO_INVALIDO = "Escreva o repo como dono/nome.";
 const REPO_NAO_ACHEI = "Não achei esse repo. Escreva o nome dele, dono/nome ou o link do GitHub.";
@@ -2054,6 +2058,25 @@ export function criarEsteira({
     return (await iniciar(dono, etapa, { dono: despacho })) ?? (await lerCard(banco, card.numero));
   }
 
+  // Parar do painel: o mesmo Parar de todo agente. Corta a etapa viva e deixa o card esperando o dono, sem cancelar nada: a
+  // worktree, a sessão e os arquivos ficam. O despacho troca antes do corte, então o fim da rodada cortada não grava nada.
+  // Para quieto (sem o aviso de "Travou" no Telegram): foi o dono que parou. A próxima mensagem (ou o Retomar) reabre a etapa
+  // na mesma sessão, como depois de um reinício do painel.
+  async function parar(numero) {
+    const card = await lerCard(banco, numeroDoCard(numero));
+    if (!card) throw erro(404, "Card não encontrado.");
+    if (card.estado === "feito" || card.estado === "cancelado") throw erro(409, "Este card já terminou.");
+    const viva = vivas.get(card.numero);
+    if (!viva || viva.reserva || viva.encerrada) throw erro(409, NADA_RODANDO);
+    const { comecou } = await situacao(card.numero, card.despacho);
+    const c = await mudar(banco, card.numero, { estado: "travou", motivo: PARADO_PELO_DONO, despacho: randomUUID(), retomar: comecou || card.retomar === true },
+      { despacho: card.despacho ?? undefined, calado: true });
+    if (!c) throw erro(409, MUDOU);
+    if (vivas.get(card.numero) === viva) encerrar(viva, "parada");
+    await anotar(card.numero, "parado", { etapa: card.etapa });
+    return c;
+  }
+
   async function cancelar(numero) {
     const card = await lerCard(banco, numeroDoCard(numero));
     if (!card) throw erro(404, "Card não encontrado.");
@@ -2147,7 +2170,8 @@ export function criarEsteira({
     const despacho = randomUUID();
     const campos = comDono || pr
       ? { ...ZERADOS, despacho, ...(pr && { estado: "fazendo", motivo: null }) }
-      : { ...ZERADOS, despacho, estado: "na-fila", etapa, motivo: null, retomar: false, retomarEm: null };
+      // Parado pelo dono no meio da etapa: volta na mesma sessão (o `retomar` que o parar guardou). Travado, começa de novo.
+      : { ...ZERADOS, despacho, estado: "na-fila", etapa, motivo: null, retomar: card.motivo === PARADO_PELO_DONO && card.retomar === true, retomarEm: null };
     const c = await mudar(banco, numero, campos, { despacho: card.despacho ?? undefined, de: ["travou"] });
     if (!c) throw erro(409, MUDOU);
     // A volta do vigia que a checagem verde já dava por atendida (o Dev não mudou nada): vai de novo, para o Dev recebê-la.
@@ -2164,6 +2188,8 @@ export function criarEsteira({
       catch (e) { return (await travar(numero, `Não consegui abrir a PR: ${e?.message ?? e}`, despacho)) ?? (await lerCard(banco, numero)); }
     }
     if (!comDono) return c;
+    // Logo depois do Parar o processo cortado ainda fecha (alguns segundos): a mensagem espera por ele em vez de voltar com erro.
+    for (let i = 0; i < 150 && fechando(numero); i++) await new Promise((ok) => setTimeout(ok, 100));
     return (await iniciar(c, etapa, { retomar: true, dono: despacho })) ?? (await lerCard(banco, numero));
   }
 
@@ -2225,7 +2251,7 @@ export function criarEsteira({
   const perguntaAberta = (numero) => [...(perguntas.get(Number(numero))?.keys() ?? [])];
 
   return {
-    criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
+    criarCard, iniciar, concluir, responder, mensagem, passarNaFrente, parar, aprovar, pedirMudanca, cancelar, decidirAchado, retomar, tique, vigiarFechadas, vigiarPRs, recuperar,
     mandarNaMain, conferido, trocarNivel, trocarEsforco, atenderComentario, ignorarComentario, comentariosPendentes, ocioso, vivo, segundoPlanoVivo, fase, perguntaAberta,
   };
 }

@@ -38,7 +38,7 @@ function colunaDoCard(c) {
 function estadoDoCard(c, coluna) {
   if (coluna === 'feito') return { texto: ESTADO_FIM[c.estado] ?? 'Terminado', tom: '' };
   if (coluna === 'voce') {
-    if (c.estado === 'travou') return { texto: 'Travou', tom: 'erro' };
+    if (c.estado === 'travou') return c.parado === true ? { texto: 'Parado', tom: 'aviso' } : { texto: 'Travou', tom: 'erro' };
     if (c.estado === 'pr-pronta') return { texto: 'Pronto para revisar', tom: 'ok' };
     if (c.estado === 'conferir') return { texto: 'Conferir no ar', tom: 'aviso' };
     if (c.estado === 'spec-para-aprovar') return { texto: 'Plano para aprovar', tom: 'aviso' };

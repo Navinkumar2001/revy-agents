@@ -1,5 +1,7 @@
-// O que todo agente (não a Revy) sabe sobre o formato da fala no painel: perguntas com opções para clicar e proposta de
+// O que todo agente, a Revy também, sabe sobre o formato da fala no painel: perguntas com opções para clicar e proposta de
 // rotina. O painel lê os blocos (site/publico/blocos.mjs) e desenha cartões; fora do painel eles aparecem como texto.
+// A rotina do bloco nunca é criada direto: vira a mesma proposta pendente do propor_cron (proporCron), que só o Criar do
+// dono (a aprovação da fila, a mesma do sino) cria. Vale para a Revy, cuja rotina roda com shell.
 export const FORMATO_DA_FALA = `## Perguntas com opções e rotinas
 
 Para perguntar com opções para o dono clicar, termine a fala com um bloco assim (JSON válido, 2 a 6 opções curtas, uma pergunta por bloco; "varias": true deixa escolher mais de uma):

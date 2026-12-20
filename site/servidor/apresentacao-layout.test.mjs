@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -29,6 +29,8 @@ async function subir(t, { respostas }) {
   const base = { personagem: 'financas', contas: [], instrucoes: '' };
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: {
     noticias: { ...base, nome: 'Notícias', faz: 'Traz as notícias de IA', criadoEm: '2026-12-12T10:00:00.000Z', faltaSeApresentar: true },
+    // Um agente de id inventado, sem nada de especial: ganha o mesmo que todo agente, sem lista de nomes.
+    'zq-inventado-7': { ...base, nome: 'Inventado', faz: 'Nada em especial', criadoEm: '2026-12-02T10:00:00.000Z' },
     antigo: { ...base, nome: 'Antigo', faz: 'Já existia', criadoEm: '2026-12-01T10:00:00.000Z' },
   } }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
@@ -49,7 +51,7 @@ async function subir(t, { respostas }) {
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, caminho, { respostas, largura = 1440, altura = 900 }) {
+async function abrir(t, caminho, { respostas, largura = 1440, altura = 900, tema = 'claro' }) {
   const srv = await subir(t, { respostas });
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
@@ -58,6 +60,7 @@ async function abrir(t, caminho, { respostas, largura = 1440, altura = 900 }) {
   t.after(() => ctx.close());
   await ctx.addCookies([{ name: nome, value: valor, url: srv.url }]);
   const p = await ctx.newPage();
+  if (tema === 'escuro') await p.addInitScript(() => localStorage.setItem('revy-tema', 'dark'));
   const erros = [], posts = [];
   p.on('pageerror', (e) => erros.push(e.message));
   p.on('request', (r) => { if (r.method() === 'POST') posts.push({ url: new URL(r.url()).pathname, corpo: JSON.parse(r.postData() || '{}') }); });
@@ -183,4 +186,60 @@ test('celular: cartões cabem na largura de 390', sem, async (t) => {
   await r.p.locator('.cv-rotina button', { hasText: 'Criar' }).click();
   await r.p.locator('.cv-rotina-feita').waitFor();
   await foto(r.p, 'apresenta-criada-390.png');
+});
+
+// Agentes iguais: a Revy também recebe o bloco de pergunta com opções e o de rotina com o botão Criar. A rotina dela roda com
+// shell, então o bloco só propõe: a fila ganha a proposta da Revy (sem agente) e só o Criar (a aprovação do sino) cria.
+test('Revy: o bloco de opções vira cartão e o de rotina vira proposta com Criar, pela mesma aprovação do sino', sem, async (t) => {
+  const pergunta = `Posso deixar isso automático.\n\n${bloco('opcoes', { pergunta: 'Que horas?', opcoes: ['7h', '8h', '9h'] })}`;
+  const r = await abrir(t, '/conversa', { respostas: [pergunta, `Combinado.\n\n${ROTINA}`] });
+  await r.p.locator('#pedido').fill('quero as notícias de IA todo dia');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('#conversa .cv-perg').waitFor();
+  assert.match(r.envios[0].texto, /```opcoes/, 'a Revy recebe o formato dos blocos');
+  assert.equal(await r.p.locator('.cv-perg-q').innerText(), 'Que horas?');
+  assert.deepEqual(await r.p.locator('.cv-perg-txt').allTextContents(), ['7h', '8h', '9h']);
+  assert.ok(!(await r.p.locator('#conversa').innerText()).includes('```'));
+  await foto(r.p, 'revy-opcoes-1440.png');
+  await r.p.locator('.cv-perg-opcao', { hasText: '8h' }).click();
+  const card = r.p.locator('.cv-rotina');
+  await card.locator('button', { hasText: 'Criar' }).waitFor();
+  assert.match(await card.innerText(), /Sugestão do agente. Confira antes de criar./);
+  const fila = await pendentes(r.raiz);
+  assert.equal(fila.length, 1); assert.equal(fila[0].agente, undefined, 'proposta da Revy');
+  assert.equal(existsSync(arquivoCrons(r.raiz)) && readFileSync(arquivoCrons(r.raiz), 'utf8').includes('Resumir as notícias'), false, 'nada criado sem o Criar');
+  await foto(r.p, 'revy-rotina-1440.png');
+  await card.locator('button', { hasText: 'Criar' }).click();
+  await r.p.locator('.cv-rotina-feita').waitFor();
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/fila/aprovar').corpo, { id: fila[0].id });
+  const criadas = JSON.parse(readFileSync(arquivoCrons(r.raiz), 'utf8')).filter((c) => c.pedido === 'Resumir as notícias de IA do dia');
+  assert.equal(criadas.length, 1); assert.equal(criadas[0].agente, undefined, 'rotina da Revy');
+  assert.deepEqual(r.erros, []);
+});
+
+test('agente de id inventado: cartão de opções e de rotina como qualquer agente', sem, async (t) => {
+  const r = await abrir(t, '/conversa?agente=zq-inventado-7', { respostas: [`Escolha.\n\n${bloco('opcoes', { pergunta: 'Qual?', opcoes: ['A', 'B'] })}\n\n${ROTINA}`] });
+  await r.p.locator('#pedido').fill('oi');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('#conversa .cv-perg').waitFor();
+  await r.p.locator('.cv-rotina button', { hasText: 'Criar' }).waitFor();
+  assert.equal((await pendentes(r.raiz))[0].agente, 'zq-inventado-7');
+  assert.deepEqual(r.erros, []);
+});
+
+// Fotos da entrega (AGENTE_FOTOS=<pasta>): os cartões de opções e de rotina na conversa da Revy, claro e escuro, 1440 e 390.
+test('fotos: Revy com o cartão de opções e o de rotina, claro e escuro, 1440 e 390', { ...sem, skip: !CHROME || !FOTOS, timeout: 120_000 }, async (t) => {
+  for (const tema of ['claro', 'escuro']) for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const pergunta = `Posso deixar isso automático. Antes, um detalhe.\n\n${bloco('opcoes', { pergunta: 'Que horas você quer receber?', opcoes: ['7h', '8h', '9h'] })}`;
+    const r = await abrir(t, '/conversa', { largura, altura, tema, respostas: [pergunta, `Combinado: de segunda a sexta, às 8h.\n\n${ROTINA}`] });
+    await r.p.locator('#pedido').fill('quero as notícias de IA todo dia');
+    await r.p.locator('#enviar').click();
+    await r.p.locator('#conversa .cv-perg').waitFor();
+    await foto(r.p, `revy-opcoes-${tema}-${largura}.png`);
+    await r.p.locator('.cv-perg-opcao', { hasText: '8h' }).click();
+    await r.p.locator('.cv-rotina button', { hasText: 'Criar' }).waitFor();
+    await r.p.evaluate(() => { const c = document.getElementById('conversa'); c.scrollTo({ top: c.scrollHeight }); });
+    await foto(r.p, `revy-rotina-${tema}-${largura}.png`);
+    assert.deepEqual(r.erros, []);
+  }
 });

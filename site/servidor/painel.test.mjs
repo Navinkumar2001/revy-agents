@@ -624,12 +624,15 @@ test('passos ao vivo: a conversa fica de quem a usou primeiro; outra pessoa não
 
 // O banco de verdade fica nos testes de ops/empresa/conversas.mjs; aqui as rotas usam um falso em memória com a mesma validação.
 async function conversasFalsas() {
- const {validar}=await import('../../ops/empresa/conversas.mjs'); const linhas=new Map();
+ const {validar,renomear}=await import('../../ops/empresa/conversas.mjs'); const linhas=new Map();
+ // O renomear de verdade (validação e 404), sobre as linhas da memória.
+ const naMemoria={consultar:async(sql,[id,p,titulo])=>{const c=linhas.get(id); if(c?.pessoa!==p) return {rows:[]}; c.titulo=titulo; c.tituloProprio=true; return {rows:[{titulo}]};}};
  const nao=()=>Object.assign(new Error('Conversa não encontrada.'),{status:404});
  return {linhas,
   listar:async p=>[...linhas.values()].filter(c=>c.pessoa===p&&!c.oculta).map(c=>({id:c.id,titulo:c.titulo,projeto:c.projeto??undefined,canal:c.canal,mensagens:c.mensagens})),
   salvar:async(p,e)=>{const c=validar(e),antes=linhas.get(c.id); if(antes&&(antes.pessoa!==p||antes.canal!=='painel')) throw nao(); linhas.set(c.id,{id:c.id,pessoa:p,canal:'painel',titulo:c.titulo,projeto:c.projeto,oculta:false,mensagens:c.linhas.map(l=>({...l.dados,role:l.papel,texto:l.texto}))}); return {id:c.id};},
   registrar:async(p,e)=>{const c=validar(e),antes=linhas.get(c.id); if(antes&&(antes.pessoa!==p||antes.canal!=='painel')) return null; const m=c.linhas.map(l=>({...l.dados,role:l.papel,texto:l.texto})); if(antes){antes.oculta=false;antes.mensagens.push(...m);} else linhas.set(c.id,{id:c.id,pessoa:p,canal:'painel',titulo:c.linhas[0]?.texto??'',projeto:c.projeto,oculta:false,mensagens:m}); return {id:c.id};},
+  renomear:async(p,id,titulo)=>renomear(naMemoria,p,id,titulo),
   ocultar:async(p,ids)=>{let n=0; for(const id of ids) {const c=linhas.get(id); if(c?.pessoa===p){c.oculta=true;n++;}} return {ocultas:n};},
   donaDe:async id=>linhas.get(id)?.pessoa??null,
   janelaDoZap:async(p,id)=>{const c=linhas.get(id); if(c?.pessoa!==p||!['telegram','whatsapp'].includes(c.canal)) return null; const depois=[...linhas.values()].filter(x=>x.pessoa===p&&x.canal===c.canal&&x.criada>c.criada).map(x=>x.criada); return {criada:c.criada,proxima:depois.length?Math.min(...depois):null,canal:c.canal};}};
@@ -664,6 +667,28 @@ test('conversas: cada pessoa lista, grava e esconde só as dela; a dona no banco
  assert.equal((await post(bia,'/api/conversas/ocultar',{ids:[id]})).status,200); assert.equal(conversas.linhas.get(id).oculta,false);
  assert.deepEqual(await (await post(ana,'/api/conversas/ocultar',{ids:[id]})).json(),{ocultas:1});
  assert.deepEqual((await (await fetch(`${url}/api/conversas`,{headers:ana.headers})).json()).conversas,[]);
+});
+
+// Só dono entra no painel (senha.mjs); a outra dona não renomeia a conversa que não é dela.
+test('conversas: renomear com CSRF, só a conversa da pessoa; título vazio ou longo é recusado', async t => {
+ const {raiz,gravar}=await fixture(t); await gravar(relativo.pessoas,{ana:{dono:true},bia:{dono:true}}); await writeFile(join(raiz,'.env'),'x');
+ const {definirSenha}=await import('../../ops/pessoas/senha.mjs'); definirSenha(raiz,'ana','senha-da-ana-123'); definirSenha(raiz,'bia','senha-da-bia-123');
+ const conversas=await conversasFalsas();
+ const {url,entrar}=await subir(t,raiz,undefined,undefined,{conversas});
+ const sessao=async(u,s)=>{const headers={cookie:(await entrar(u,s)).headers.get('set-cookie').split(';')[0]}; const {csrf}=await (await fetch(`${url}/api/agente`,{headers})).json(); return {headers,csrf};};
+ const ana=await sessao('ana','senha-da-ana-123'), bia=await sessao('bia','senha-da-bia-123');
+ const post=(quem,corpo,extra={})=>fetch(url+'/api/conversas/renomear',{method:'POST',headers:{...quem.headers,'content-type':'application/json','x-painel-csrf':quem.csrf,...extra},body:JSON.stringify(corpo)});
+ const id='11111111-2222-3333-4444-555555555555', outra='99999999-2222-3333-4444-555555555555';
+ assert.equal((await fetch(`${url}/api/conversas/renomear`,{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,401);
+ await conversas.salvar('ana',{id,titulo:'oi',mensagens:[{role:'user',texto:'oi'}]});
+ assert.equal((await post(ana,{id,titulo:'Fechamento'},{'x-painel-csrf':'x'})).status,403);
+ assert.equal((await post(bia,{id,titulo:'Tomada'})).status,404);
+ for (const titulo of ['', '   ', 'x'.repeat(81), 3]) assert.equal((await post(ana,{id,titulo})).status,400,JSON.stringify(titulo));
+ assert.equal((await post(ana,{id:'x',titulo:'a'})).status,400);
+ assert.equal((await post(ana,{id:outra,titulo:'a'})).status,404);
+ const r=await post(ana,{id,titulo:'  Fechamento   de novembro '});
+ assert.equal(r.status,200); assert.deepEqual(await r.json(),{id,titulo:'Fechamento de novembro'});
+ assert.equal(conversas.linhas.get(id).titulo,'Fechamento de novembro');
 });
 
 test('conversas: o servidor grava a troca assim que o agente responde, sem depender do navegador', async t => {

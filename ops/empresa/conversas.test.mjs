@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { daPessoa, janelaDoZap, listar, MAX_MSGS, ocultar, previa, registrar, salvar, ultimasPorAgente, validar } from "./conversas.mjs";
+import { daPessoa, janelaDoZap, listar, MAX_MSGS, ocultar, previa, registrar, renomear, salvar, ultimasPorAgente, validar } from "./conversas.mjs";
 
 const msgs = [{ role: "user", texto: "oi", skill: "anotar" }, { role: "assistant", texto: "olá", passos: [{ rotulo: "Lendo", ms: 3, ok: true }] }];
 
@@ -218,4 +218,27 @@ test("registrar com título: vale ao criar; depois a conversa só cresce e o tí
   const sem = randomUUID();
   await registrar(banco, "gustavo", { id: sem, titulo: "ignorado", mensagens: [{ role: "user", texto: "oi tudo bem" }] });
   assert.equal((await listar(banco, "gustavo")).find((x) => x.id === sem).titulo, "oi tudo bem");
+});
+
+test("renomear: o título do dono fica, e o salvar do painel (que manda o começo da pergunta) não o troca", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = randomUUID();
+  await salvar(banco, "gustavo", { id, titulo: "oi", agente: "financas", mensagens: msgs });
+  assert.equal((await listar(banco, "gustavo", { agente: "financas" }))[0].tituloProprio, undefined);
+  assert.deepEqual(await renomear(banco, "gustavo", id.toUpperCase(), "  Fechamento \n de novembro "), { id, titulo: "Fechamento de novembro" });
+  await salvar(banco, "gustavo", { id, titulo: "oi", agente: "financas", mensagens: [...msgs, { role: "user", texto: "e agora?" }] });
+  const [c] = await listar(banco, "gustavo", { agente: "financas" });
+  assert.equal(c.titulo, "Fechamento de novembro"); assert.equal(c.tituloProprio, true); assert.equal(c.mensagens.length, 3);
+  await registrar(banco, "gustavo", { id, agente: "financas", mensagens: [{ role: "assistant", texto: "certo" }] });
+  assert.equal((await listar(banco, "gustavo", { agente: "financas" }))[0].titulo, "Fechamento de novembro");
+  // Outra pessoa, id ruim e título vazio ou longo: recusa, e nada muda.
+  await assert.rejects(renomear(banco, "vanusa", id, "tomada"), (e) => e.status === 404);
+  await assert.rejects(renomear(banco, "gustavo", "x", "a"), (e) => e.status === 400);
+  for (const titulo of ["", "  ", "x".repeat(81), "a\u0007b", null]) await assert.rejects(renomear(banco, "gustavo", id, titulo), (e) => e.status === 400, JSON.stringify(titulo));
+  assert.equal((await listar(banco, "gustavo", { agente: "financas" }))[0].titulo, "Fechamento de novembro");
+  // A conversa da Revy (agente null) também.
+  const daRevy = randomUUID();
+  await salvar(banco, "gustavo", { id: daRevy, titulo: "oi", mensagens: msgs });
+  await renomear(banco, "gustavo", daRevy, "Da Revy");
+  assert.equal((await listar(banco, "gustavo")).find((x) => x.id === daRevy).titulo, "Da Revy");
 });
