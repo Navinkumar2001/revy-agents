@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { ehOBrain } from "./config.mjs";
@@ -59,6 +59,54 @@ export function binarioExiste(nome, { rodar = spawnSync } = {}) {
   return tem;
 }
 
+// Teste em shell ou pytest, quando o repo não tem `test` no package.json nem no Makefile. Só entra arquivo do próprio repo:
+// nome seguro, pasta de testes conhecida, arquivo comum (link simbólico fica de fora, porque pode apontar para fora do repo).
+const EH_SH = /^(?:test[\w.-]*|[\w.-]*[_-]test)\.sh$/i;
+const arquivoComum = (caminho) => { try { return lstatSync(caminho).isFile(); } catch { return false; } };
+export function testesShell(pasta) {
+  const achados = [];
+  for (const dir of ["", "tests", "test"]) {
+    let nomes = [];
+    try { nomes = readdirSync(join(pasta, dir)).sort(); } catch { continue; }
+    for (const n of nomes) {
+      const rel = dir ? `${dir}/${n}` : n;
+      const ok = dir ? /\.sh$/i.test(n) : EH_SH.test(n);
+      if (ok && CAMINHO_SEGURO.test(rel) && !rel.startsWith("-") && arquivoComum(join(pasta, rel))) achados.push(rel);
+    }
+  }
+  return achados.slice(0, MAX_TESTES);
+}
+function temPytest(pasta) {
+  const le = (f) => { try { return readFileSync(join(pasta, f), "utf8"); } catch { return ""; } };
+  if (existsSync(join(pasta, "pytest.ini")) || /\[tool\.pytest/.test(le("pyproject.toml")) || /\[tool:pytest\]|\[pytest\]/.test(le("setup.cfg")) || /\[pytest\]/.test(le("tox.ini"))) return true;
+  for (const dir of ["", "tests", "test"]) {
+    try { if (readdirSync(join(pasta, dir)).some((n) => /^(?:test_.*|.*_test)\.py$/.test(n) || n === "conftest.py")) return true; } catch { /* sem a pasta */ }
+  }
+  return false;
+}
+
+// O comando de teste que o spec do card indica (linha "Testes: `...`", "Como testar: `...`"). O spec é texto que o Dev escreve a
+// partir do card, então só vale comando de uma lista curta, rodando arquivo do próprio repo: bash/sh num .sh que existe, pytest,
+// `make test` e `node --test` com arquivos. Nada com ;, &&, |, $, crase, redirecionamento, caminho absoluto ou "..".
+// Fora disso devolve null e a checagem cai na detecção do repo.
+const LINHA_DO_SPEC = /^\s*[-*]?\s*(?:testes?|como testar|rodar os testes|comando de teste|test command|how to test)\s*:\s*`([^`\n]+)`/im;
+const ARQ_SEGURO = (a) => CAMINHO_SEGURO.test(a) && !a.startsWith("-") && !a.startsWith("/") && !a.split("/").includes("..");
+export function comandoDoSpec(spec, pasta) {
+  const cmd = String(spec ?? "").match(LINHA_DO_SPEC)?.[1]?.trim().replace(/\s+/g, " ");
+  if (!cmd) return null;
+  const partes = cmd.split(" ");
+  const existe = (a) => ARQ_SEGURO(a) && arquivoComum(join(pasta, a));
+  if (cmd === "make test") return temMakeTest(pasta) ? { cmd, bin: "make" } : null;
+  if (/^(?:bash|sh)$/.test(partes[0]) && partes.length >= 2 && partes.length <= MAX_TESTES + 1 && partes.slice(1).every((a) => /\.sh$/i.test(a) && existe(a))) return { cmd, bin: partes[0] };
+  if (partes[0] === "node" && partes[1] === "--test" && partes.length >= 3 && partes.slice(2).every((a) => EH_TESTE.test(a) && existe(a))) return { cmd, bin: "node" };
+  const m = cmd.match(/^(pytest|python3?) ?(?:-m pytest)? ?(.*)$/);
+  if (m && (m[1] === "pytest" || /^python3? -m pytest/.test(cmd))) {
+    const args = m[2].split(" ").filter(Boolean);
+    if (args.every((a) => /^-[qvx]+$/.test(a) || (ARQ_SEGURO(a) && existsSync(join(pasta, a.split("::")[0]))))) return { cmd, bin: m[1] };
+  }
+  return null;
+}
+
 function lerPackage(pasta) {
   try {
     const j = JSON.parse(readFileSync(join(pasta, "package.json"), "utf8"));
@@ -82,7 +130,12 @@ export function testesJuntos(env = process.env) {
 
 // Só os testes ligados ao que mudou em relação à main (com `desde`, depois da última checagem verde). Comparou e nada liga a
 // teste: `nadaLigado`, e nada roda.
-export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesDaMudanca, desde = null, env = process.env } = {}) {
+export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesDaMudanca, desde = null, env = process.env, spec = "" } = {}) {
+  const doSpec = comandoDoSpec(spec, pasta);
+  if (doSpec) {
+    if (!tem(doSpec.bin)) return { erro: `O spec manda rodar ${doSpec.bin}, que a VPS não tem.` };
+    return { checagem: doSpec.cmd, preparo: "", origem: "spec" };
+  }
   const pkg = lerPackage(pasta);
   const teste = pkg?.scripts?.test;
   if (typeof teste === "string" && teste.trim() && !TESTE_PADRAO.test(teste)) {
@@ -106,14 +159,25 @@ export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesD
     if (!tem("make")) return { erro: "O repo usa make, que a VPS não tem." };
     return { checagem: "make test", preparo: "", origem: "Makefile" };
   }
+  const shells = testesShell(pasta);
+  if (shells.length) {
+    if (!tem("bash")) return { erro: "O repo tem testes em shell, e a VPS não tem bash." };
+    return { checagem: shells.map((f) => `bash ${f}`).join(" && "), preparo: "", origem: "shell" };
+  }
+  if (temPytest(pasta)) {
+    const py = ["python3", "python"].find((b) => tem(b));
+    if (!py) return { erro: "O repo usa pytest, e a VPS não tem python." };
+    return { checagem: `${py} -m pytest`, preparo: "", origem: "pytest" };
+  }
   return { semTestes: true };
 }
 
 // `desde`: o commit da última checagem verde, para a checagem de um ticket que não é o último (detectarComandos).
-export function comandosDoCard({ raiz, card, worktree, detectar = detectarComandos, brain, desde = null }) {
+export function comandosDoCard({ raiz, card, worktree, detectar = detectarComandos, brain, desde = null, spec = "" }) {
   if (ehOBrain(card?.repo, brain === undefined ? {} : { brain })) return null;
   const cmds = lerComandos(raiz, card?.projeto);
   if (cmds.checagem) return { checagem: cmds.checagem, preparo: cmds.preparo, origem: "projeto" };
   if (!worktree) return null;
-  return desde ? detectar(worktree, { desde }) : detectar(worktree);
+  const extra = { ...(desde && { desde }), ...(spec && LINHA_DO_SPEC.test(spec) && { spec }) };
+  return Object.keys(extra).length ? detectar(worktree, extra) : detectar(worktree);
 }
