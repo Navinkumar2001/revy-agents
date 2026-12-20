@@ -91,7 +91,7 @@ export function criarAvisos({ enviarAoDono, enviarPeloAgente = null, cardDe = nu
     plano: (card) => nunca(async () => {
       if (!ligadoAoTelegram(card)) return { enviado: false };
       const link = linkDoCard(card?.conversa, env);
-      const texto = `Card #${card.numero}: o plano de "${uma(card.titulo)}" está pronto para você aprovar.${link ? ` ${link}` : ""}\n\nResponda "aprovar" para seguir, ou escreva o que mudar.`;
+      const texto = `Card #${card.numero}: o plano de "${uma(card.titulo)}" está pronto para você aprovar.${link ? ` ${link}` : ""}\n\nResponda "aprovar" para seguir, ou "#${card.numero}" e o que mudar.`;
       return { enviado: await peloAgente(card, mascarar(texto, segredos())) };
     }),
     // A fala do agente que responde ao dono, quando ele escreveu ao card pelo Telegram. Só pelo bot do agente.

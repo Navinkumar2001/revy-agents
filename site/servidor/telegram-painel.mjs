@@ -1,15 +1,16 @@
 // O dono escreve ao bot do Desenvolvedor ou da Prospecção no Telegram; o gancho do gateway entrega a mensagem aqui pela
-// ponte de ops/canal/telegram-painel.mjs. O painel faz o mesmo que a tela faria, pelas mesmas funções:
+// ponte de ops/canal/telegram-painel.mjs. O painel faz o mesmo que a tela faria, pelas mesmas funções.
 //
-// Desenvolvedor: tudo passa por rotasEsteira.escrever, a mesma porta do "Novo pedido" e dos botões do card. Como a conversa
-// escolhe o card, sem comando:
-//   1. O card em foco: o da última notificação que saiu pelo bot do agente, ou o último que o dono criou ou tocou por aqui
-//      (ops/canal/telegram-cards.mjs), enquanto ele não terminou e por até 12 h. Sem foco, o único card andando do agente;
-//      com mais de um, a resposta lista os cards e pede o número. "#12 texto" escolhe o card 12 em qualquer caso.
-//   2. Com card: "parar" para a etapa; "retomar" retoma o card travado ou parado; "aprovar" (ou "pode seguir") aprova o plano
-//      que espera aprovação. A pergunta aberta do card recebe a mensagem como resposta (o número escolhe a opção). O resto é
-//      mensagem para o card, durante a etapa, como o campo da conversa do card.
-//   3. Sem card, ou começando com "novo pedido:", a mensagem vira um card novo, como o "Novo pedido".
+// Desenvolvedor: o que aponta um card vai direto a ele por rotasEsteira.escrever, a mesma porta do "Novo pedido" e dos botões
+// do card, sem modelo no meio:
+//   - "#12 texto" (ou "card 12: texto") fala com o card 12; "novo pedido: …" (ou /novo) abre um card.
+//   - Com um card em foco (o da última notificação que saiu pelo bot do agente, ou o último que o dono criou ou tocou por aqui,
+//     ops/canal/telegram-cards.mjs, enquanto não terminou e por até 12 h; sem foco, o único card andando do agente):
+//     "parar" para a etapa; "retomar" retoma o card travado; "aprovar" aprova o plano; a pergunta aberta recebe a mensagem como
+//     resposta (o número escolhe a opção); com uma etapa rodando, a mensagem entra nela, como o campo da conversa do card.
+//   - O "sim" à proposta de card que o Dev fez na conversa (ops/canal/proposta-de-card.mjs) abre o card com o pedido proposto.
+// O resto (nenhum card andando, mais de um sem nada que aponte um, card em foco parado) não é daqui: vai ao gateway, e o Dev
+// conversa normalmente; se for pedido de trabalho, ele propõe o card e só o "sim" do dono o abre.
 // A resposta curta volta na hora; as falas do card que respondem ao dono, as perguntas e os avisos chegam pelo bot do agente
 // (ops/esteira/avisos.mjs).
 //
@@ -24,12 +25,15 @@ import { cardDaConversa, lerCard, listarCards } from "../../ops/esteira/cards.mj
 import { linkDoCard, textoDaPergunta } from "../../ops/esteira/avisos.mjs";
 import { NOTA_DO_CARTAO } from "../../ops/prospeccao/fala.mjs";
 import { escolhaDoChat } from "../../ops/rotinas/no-chat.mjs";
+import { ehConfirmacao, pedidoValido } from "../../ops/canal/proposta-de-card.mjs";
 import { lerBlocos } from "../publico/blocos.mjs";
 
 const FOCO_MS = 12 * 3600_000;
 const FECHADOS = ["feito", "cancelado"];
 // Os estados em que o card anda ou espera o dono no meio do trabalho: o "card andando" quando não há foco.
 const ANDANDO = ["grill", "na-fila", "fazendo", "spec-para-aprovar", "travou"];
+// Os estados com uma etapa rodando: a mensagem solta ao card em foco entra nela.
+const RODANDO = ["grill", "fazendo"];
 const ESCOLHA = /^\s*(?:#|card\s+#?)(\d{1,9})\b\s*[:.\-–—]?\s*/i;
 const NOVO = /^\s*(?:\/novo(?:@\w+)?|novo\s+(?:pedido|card))\s*[:.\-–—]?\s*/i;
 const normal = (t) => String(t ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
@@ -37,6 +41,7 @@ const PARAR = new Set(["para", "parar", "pare", "stop", "pode parar", "para o ca
 const SEGUIR = new Set(["retoma", "retomar", "retome", "continua", "continuar", "continue", "segue", "seguir", "siga", "pode seguir", "pode continuar", "aprova", "aprovar", "aprovado", "aprovo", "pode aprovar"]);
 const RECOMENDADA = /\s*\((?:recommended|recomendad[oa])\)/gi;
 const semMarca = (t) => normal(String(t ?? "").replace(RECOMENDADA, ""));
+const ESTADOS = { grill: "entendendo o pedido", "na-fila": "na fila", fazendo: "em andamento", "spec-para-aprovar": "plano esperando aprovação", travou: "travado" };
 const FUSO = "America/Sao_Paulo";
 const diaDe = (ms) => new Date(ms).toLocaleDateString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit" });
 // Turno da Prospecção que passa disto ganha um "Trabalhando nisso" antes da resposta.
@@ -108,32 +113,37 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
     return `Abri o card #${card.numero}: ${card.titulo}. Te aviso aqui quando ele perguntar algo ou a PR ficar pronta.`;
   }
 
-  async function doDesenvolvedor({ pessoa, agente, texto }) {
+  async function doDesenvolvedor({ pessoa, agente, texto, proposta }) {
     if (!rotasEsteira) return { tratada: false };
     const novo = NOVO.exec(texto);
     try {
+      // O "sim" à proposta que o Dev acabou de fazer: o card nasce com o pedido proposto, pela mesma rota do Novo pedido.
+      const proposto = pedidoValido(proposta);
+      if (proposto && ehConfirmacao(texto)) return { tratada: true, resposta: await criar(pessoa, agente, proposto) };
       if (novo) return { tratada: true, resposta: await criar(pessoa, agente, texto.slice(novo[0].length)) };
       const escolha = ESCOLHA.exec(texto);
-      let achado;
+      let achado, escolhido = false;
       if (escolha) {
         const c = await cardPedido(pessoa, agente, Number(escolha[1]));
         if (!c) return { tratada: true, resposta: `Não achei o card #${escolha[1]} aberto com este agente.` };
         texto = texto.slice(escolha[0].length).trim();
         if (!texto) { tocou(agente, c.numero); return { tratada: true, resposta: `Certo, falando do card #${c.numero}: ${c.titulo}.` }; }
-        achado = { card: c, porFoco: true };
+        achado = { card: c, porFoco: true }; escolhido = true;
       } else achado = await cardEmFoco(pessoa, agente);
-      if (!achado) return { tratada: true, resposta: await criar(pessoa, agente, texto) };
-      if (achado.varios) {
-        const lista = achado.varios.slice(0, 8).map((c) => `#${c.numero} ${c.titulo}`).join("\n");
-        return { tratada: true, resposta: `Há ${achado.varios.length} cards andando:\n${lista}\n\nComece com o número (ex.: #${achado.varios[0].numero} …) para falar com um deles, ou com "novo pedido:" para abrir outro.` };
-      }
+      // Nenhum card, ou mais de um sem nada que aponte um: conversa com o Dev no gateway.
+      if (!achado || achado.varios) return { tratada: false };
       const { card, porFoco } = achado, n = card.numero, palavra = normal(texto);
+      const comando = PARAR.has(palavra) || (SEGUIR.has(palavra) && ["spec-para-aprovar", "travou"].includes(card.estado));
+      const pergunta = comando ? null : await perguntaAberta(card, pessoa);
+      const temPergunta = Boolean(pergunta?.id && pergunta.perguntas?.length);
+      // Card em foco parado (na fila, plano esperando, travado) e a mensagem não é comando nem resposta: é conversa.
+      if (!escolhido && !comando && !temPergunta && !RODANDO.includes(card.estado)) return { tratada: false };
       // A marca vem antes da ação: a fala que responde ao dono pode chegar antes de a rota voltar.
       tocou(agente, n);
       try {
         if (PARAR.has(palavra)) {
           await escrever("/api/esteira/parar", { numero: n }, pessoa);
-          return { tratada: true, resposta: `Parei o card #${n}. Escreva "retomar" para seguir, ou mande o que mudar.` };
+          return { tratada: true, resposta: `Parei o card #${n}. Escreva "retomar" para seguir, ou "#${n}" e o que mudar.` };
         }
         if (SEGUIR.has(palavra) && card.estado === "spec-para-aprovar") {
           await escrever("/api/esteira/aprovar", { numero: n }, pessoa);
@@ -143,8 +153,7 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
           await escrever("/api/esteira/retomar", { numero: n }, pessoa);
           return { tratada: true, resposta: `Retomei o card #${n}.` };
         }
-        const pergunta = await perguntaAberta(card, pessoa);
-        if (pergunta?.id && pergunta.perguntas?.length) {
+        if (temPergunta) {
           await escrever("/api/esteira/responder", { numero: n, id: pergunta.id, respostas: respostasDoTexto(pergunta.perguntas, texto) }, pessoa);
           return { tratada: true, resposta: `Respondi no card #${n}.` };
         }
@@ -225,15 +234,24 @@ export function criarTelegramNoPainel({ raiz, banco, rotasEsteira = null, claude
 
   return {
     /** { tratada, resposta? }. `tratada: false`: não é daqui, o gateway segue como antes. */
-    async receber({ entrada, texto }) {
+    async receber({ entrada, texto, proposta = null }) {
       if (typeof texto !== "string" || !texto.trim()) return { tratada: false };
       const quem = entradaDoPainel(raiz, entrada);
       if (!quem) return { tratada: false };
       const { pessoa, agente, tipo } = quem;
       if (!Object.hasOwn(lerAgentes(raiz), agente)) return { tratada: false };
-      if (tipo === "desenvolvedor") return doDesenvolvedor({ pessoa, agente, texto: texto.trim() });
+      if (tipo === "desenvolvedor") return doDesenvolvedor({ pessoa, agente, texto: texto.trim(), proposta });
       if (tipo === "prospeccao") return daProspeccao({ pessoa, agente, texto: texto.trim() });
       return { tratada: false };
+    },
+    /** A nota para o prompt do Dev na conversa solta: os cards andando com o dono. Vazia para outro agente ou sem card. */
+    async contexto({ entrada }) {
+      const quem = entradaDoPainel(raiz, entrada);
+      if (!quem || quem.tipo !== "desenvolvedor" || !rotasEsteira) return { nota: "" };
+      const andando = (await listarCards(banco, { agente: quem.agente, estados: ANDANDO })).filter((c) => c.pessoa === quem.pessoa);
+      if (!andando.length) return { nota: "Nenhum card andando agora com o dono." };
+      const linhas = andando.slice(0, 12).map((c) => `#${c.numero} ${c.titulo} (${ESTADOS[c.estado] ?? c.estado}${c.repo ? `, ${c.repo}` : ""})`);
+      return { nota: `Cards andando com o dono:\n${linhas.join("\n")}\nSe ele perguntar, liste-os; para falar com um, ele começa a mensagem com # e o número.` };
     },
     /** Espera os turnos em segundo plano (testes). */
     ocioso: async () => { while (emVoo.size) await Promise.allSettled([...emVoo]); },

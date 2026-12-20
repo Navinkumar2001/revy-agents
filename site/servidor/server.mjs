@@ -557,8 +557,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (!ehLoopbackDireto(pedido) || dado.length !== certo.length || !timingSafeEqual(dado, certo)) return json(403,{erro:'Não permitido.'});
         let dadosCanal;
         try { dadosCanal = JSON.parse(await corpo(pedido, LIMITE_CANAL)); } catch (e) { if (e.status) throw e; throw erro(400,'Envie JSON.'); }
-        if (typeof dadosCanal?.entrada !== 'string' || typeof dadosCanal?.texto !== 'string') throw erro(400,'Pedido inválido.');
-        return json(200,await telegramNoPainel.receber({ entrada: dadosCanal.entrada, texto: dadosCanal.texto }));
+        if (typeof dadosCanal?.entrada !== 'string') throw erro(400,'Pedido inválido.');
+        if (dadosCanal.contexto === true) return json(200,await telegramNoPainel.contexto({ entrada: dadosCanal.entrada }));
+        if (typeof dadosCanal.texto !== 'string') throw erro(400,'Pedido inválido.');
+        const proposta = typeof dadosCanal.proposta?.pedido === 'string' ? { pedido: dadosCanal.proposta.pedido } : null;
+        return json(200,await telegramNoPainel.receber({ entrada: dadosCanal.entrada, texto: dadosCanal.texto, proposta }));
       }
       // As tools da prospecção (MCP do claude, na mesma máquina): sem cookie nem CSRF; vale o token da execução, só por loopback direto.
       const rotaTool = ROTA_TOOL.exec(caminho);

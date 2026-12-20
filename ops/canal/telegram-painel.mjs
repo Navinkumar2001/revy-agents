@@ -61,25 +61,41 @@ export function lerCanalInterno(raiz) {
   }
 }
 
+const chamarPainel = async (canal, corpo, buscar, tempoMs) => {
+  const r = await buscar(`http://${canal.host === "::1" ? "[::1]" : "127.0.0.1"}:${canal.porta}${ROTA_CANAL_TELEGRAM}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${canal.token}` },
+    body: JSON.stringify(corpo),
+    signal: AbortSignal.timeout(tempoMs),
+  });
+  return r.ok ? r.json().catch(() => null) : null;
+};
+
 /**
- * O lado do plugin: entrega a mensagem ao painel. Devolve { tratada, resposta? } ou null (painel fora, token velho, erro):
- * com null o gateway segue como antes. Nunca lança.
+ * O lado do plugin: entrega a mensagem ao painel. Devolve { tratada, resposta? } ou null (painel fora, token velho, erro, ou a
+ * mensagem não é do painel): com null o gateway segue como antes. `proposta`: a proposta de card que o Dev fez na resposta
+ * anterior (ops/canal/proposta-de-card.mjs). Nunca lança.
  */
-export async function entregarAoPainel({ raiz, entrada, texto, buscar = fetch, tempoMs = 25_000 }) {
+export async function entregarAoPainel({ raiz, entrada, texto, proposta = null, buscar = fetch, tempoMs = 25_000 }) {
   const canal = lerCanalInterno(raiz);
   if (!canal || typeof texto !== "string" || !texto.trim()) return null;
   try {
-    const r = await buscar(`http://${canal.host === "::1" ? "[::1]" : "127.0.0.1"}:${canal.porta}${ROTA_CANAL_TELEGRAM}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${canal.token}` },
-      body: JSON.stringify({ entrada, texto }),
-      signal: AbortSignal.timeout(tempoMs),
-    });
-    if (!r.ok) return null;
-    const d = await r.json().catch(() => null);
+    const d = await chamarPainel(canal, { entrada, texto, ...(proposta && { proposta }) }, buscar, tempoMs);
     if (d?.tratada !== true) return null;
     return { tratada: true, ...(typeof d.resposta === "string" && d.resposta.trim() && { resposta: d.resposta }) };
   } catch {
     return null;
+  }
+}
+
+/** A nota do painel para o prompt do Dev na conversa solta (os cards andando). "" se o painel não responder. Nunca lança. */
+export async function contextoDoPainel({ raiz, entrada, buscar = fetch, tempoMs = 3000 }) {
+  const canal = lerCanalInterno(raiz);
+  if (!canal) return "";
+  try {
+    const d = await chamarPainel(canal, { entrada, contexto: true }, buscar, tempoMs);
+    return typeof d?.nota === "string" ? d.nota : "";
+  } catch {
+    return "";
   }
 }

@@ -146,7 +146,7 @@ test("plano e resposta: só para card ligado ao Telegram e só pelo bot do agent
   assert.deepEqual(await ligado.a.resposta(CARD, "  Usei a chave segredo-123.  "), { enviado: true });
   assert.deepEqual(await ligado.a.resposta(CARD, "   "), { enviado: false });
   assert.deepEqual(ligado.peloBot.map(([, t]) => t), [
-    'Card #7: o plano de "Tela de login" está pronto para você aprovar. https://p.com/conversa?abrir=c7\n\nResponda "aprovar" para seguir, ou escreva o que mudar.',
+    'Card #7: o plano de "Tela de login" está pronto para você aprovar. https://p.com/conversa?abrir=c7\n\nResponda "aprovar" para seguir, ou "#7" e o que mudar.',
     "#7: Usei a chave •••.",
   ]);
   const semBot = comBot({ bot: false, ligados: [7] });

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ROTA_CANAL_TELEGRAM, abrirCanalInterno, entradaDoPainel, entregarAoPainel, lerCanalInterno } from "./telegram-painel.mjs";
+import { ROTA_CANAL_TELEGRAM, abrirCanalInterno, contextoDoPainel, entradaDoPainel, entregarAoPainel, lerCanalInterno } from "./telegram-painel.mjs";
 
 function raiz(t, { modulos = { desenvolvedor: true, prospeccao: true } } = {}) {
   const r = mkdtempSync(join(tmpdir(), "tg-painel-"));
@@ -67,4 +67,18 @@ test("entregarAoPainel: POST no loopback com o token; tratada volta com a respos
   abrirCanalInterno(r, 4321, token, "::1");
   await entregarAoPainel({ raiz: r, entrada: "dona--oficina", texto: "x", buscar: responde(200, { tratada: true }) });
   assert.equal(pedidos.at(-1).url, `http://[::1]:4321${ROTA_CANAL_TELEGRAM}`, "painel que escuta só no ::1");
+});
+
+test("entregarAoPainel leva a proposta de card junto; contextoDoPainel devolve a nota ou vazio, sem lançar", async (t) => {
+  const r = raiz(t);
+  assert.equal(await contextoDoPainel({ raiz: r, entrada: "dona--oficina", buscar: async () => { throw new Error("não devia chamar"); } }), "");
+  abrirCanalInterno(r, 4321);
+  const corpos = [];
+  const buscar = async (url, o) => { corpos.push(JSON.parse(o.body)); return new Response(JSON.stringify({ tratada: true, nota: "#4 Login" }), { status: 200 }); };
+  await entregarAoPainel({ raiz: r, entrada: "dona--oficina", texto: "sim", proposta: { pedido: "Arrumar o login" }, buscar });
+  assert.deepEqual(corpos[0], { entrada: "dona--oficina", texto: "sim", proposta: { pedido: "Arrumar o login" } });
+  assert.equal(await contextoDoPainel({ raiz: r, entrada: "dona--oficina", buscar }), "#4 Login");
+  assert.deepEqual(corpos[1], { entrada: "dona--oficina", contexto: true });
+  assert.equal(await contextoDoPainel({ raiz: r, entrada: "dona--oficina", buscar: async () => { throw new Error("caiu"); } }), "");
+  assert.equal(await contextoDoPainel({ raiz: r, entrada: "dona--oficina", buscar: async () => new Response("x", { status: 500 }) }), "");
 });

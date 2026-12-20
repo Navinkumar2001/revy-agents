@@ -4561,15 +4561,16 @@ function pelaConversaDoTelegram(t, banco, rodar) {
   writeFileSync(join(m.raiz, "Projects", "x", "INSTRUCOES.md"), "# x\n\nRepo: acme/app\nChecagem: `npm test`\nPreparo: ``\n");
   const rotas = criarRotasEsteira({ raiz: m.raiz, banco, esteira: m.esteira, claudeCode: { andamento: () => [] }, env: {} });
   const telegram = criarTelegramNoPainel({ raiz: m.raiz, banco, rotasEsteira: rotas, enviarPeloAgente: async () => {}, env: {} });
-  const falar = async (texto) => (await telegram.receber({ entrada: "gustavo--dev", texto })).resposta;
-  return { m, tg, principal, falar, abrir: portao.abrir };
+  const receber = (texto, proposta = null) => telegram.receber({ entrada: "gustavo--dev", texto, proposta });
+  const falar = async (texto, proposta) => (await receber(texto, proposta)).resposta;
+  return { m, tg, principal, falar, receber, abrir: portao.abrir };
 }
 
-test("Telegram do Desenvolvedor: cria o card, responde a pergunta pelo número, aprova, manda mensagem no meio do Dev, para e retoma até a PR", { skip: semBanco }, async (t) => {
+test("Telegram do Desenvolvedor: conversa solta vai ao gateway; o 'sim' à proposta cria o card, que responde pelo número, aprova, recebe mensagem no meio do Dev, para e retoma até a PR", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   let ouvida, voltasDoDev = 0, chegou;
   const noMeio = new Promise((r) => { chegou = r; });
-  const { m, tg, principal, falar, abrir } = pelaConversaDoTelegram(t, banco, (aberto) => ({
+  const { m, tg, principal, falar, receber, abrir } = pelaConversaDoTelegram(t, banco, (aberto) => ({
     grill: async (o) => {
       await aberto;
       ouvida = await o.aoPergunta({ id: "q1", perguntas: [{ question: "Qual tela?", options: [{ label: "Login" }, { label: "Cadastro (Recommended)" }] }] });
@@ -4585,8 +4586,14 @@ test("Telegram do Desenvolvedor: cria o card, responde a pergunta pelo número, 
     },
   }));
 
-  // 1. Sem card andando, o pedido vira card, como o Novo pedido.
-  const criado = await falar("Botão de exportar em https://github.com/acme/app");
+  // 1. Sem card andando, a mensagem é conversa com o Dev no gateway: nenhum card nasce, nem com o "sim" sem proposta.
+  const PEDIDO_TG = "Botão de exportar em https://github.com/acme/app";
+  assert.deepEqual(await receber(PEDIDO_TG), { tratada: false });
+  assert.deepEqual(await receber("sim"), { tratada: false });
+  // O Dev propôs o card: outra resposta descarta a proposta; o "sim" a ela cria o card, como o Novo pedido.
+  assert.deepEqual(await receber("deixa eu pensar", { pedido: PEDIDO_TG }), { tratada: false });
+  assert.deepEqual(await listarCards(banco, { agente: "dev" }), []);
+  const criado = await falar("sim", { pedido: PEDIDO_TG });
   const [card] = await listarCards(banco, { agente: "dev" });
   const n = card.numero;
   assert.equal(criado, `Abri o card #${n}: Botão de exportar em https://github.com/acme/app. Te aviso aqui quando ele perguntar algo ou a PR ficar pronta.`);
@@ -4608,7 +4615,7 @@ test("Telegram do Desenvolvedor: cria o card, responde a pergunta pelo número, 
   assert.match(await noMeio, /^usa azul/);
   await ate(() => tg.includes(`#${n}: Azul, então.`));
   // 5. Parar: o card para e espera, sem cancelar nada e sem o aviso de "Travou".
-  assert.equal(await falar("parar"), `Parei o card #${n}. Escreva "retomar" para seguir, ou mande o que mudar.`);
+  assert.equal(await falar("parar"), `Parei o card #${n}. Escreva "retomar" para seguir, ou "#${n}" e o que mudar.`);
   const parado = await lerCard(banco, n);
   assert.deepEqual([parado.estado, parado.motivo], ["travou", PARADO_PELO_DONO]);
   // 6. Retomar: volta à fila e o Dev segue na mesma sessão até a PR, que é avisada pelo bot do agente.
@@ -4628,7 +4635,7 @@ test("Telegram do Desenvolvedor: a pergunta do repo vem na resposta e o número 
   abrir();
   const velho = await novoCard(banco, { agente: "dev", pessoa: "gustavo", repo: "acme/app", titulo: "antigo", pedido: "antigo", conversa: randomUUID() });
   await m.esteira.cancelar(velho.numero);
-  const criado = await falar("Arruma o rodapé");
+  const criado = await falar("novo pedido: Arruma o rodapé");
   const card = (await listarCards(banco, { agente: "dev" })).find((c) => c.titulo === "Arruma o rodapé");
   assert.match(criado, new RegExp(`^Abri o card #${card.numero}\\.\\n\\nCard #${card.numero}: Arruma o rodapé`));
   assert.match(criado, /1\. acme\/app/);

@@ -96,7 +96,7 @@ test("4.2: no Telegram do dono, 'manda' com um review avisado responde que está
 
 // O gancho que leva a mensagem do dono ao painel (ops/canal/telegram-painel.mjs): o painel é um servidor falso aqui, então o
 // subprocesso roda sem bloquear o teste.
-async function rodarComPainel(t, passos, responder) {
+async function rodarComPainel(t, passos, responder, preparo = "") {
   const { createServer } = await import("node:http");
   const { spawn } = await import("node:child_process");
   const recebidos = [];
@@ -123,6 +123,7 @@ async function rodarComPainel(t, passos, responder) {
   const script = `
     const handlers = {};
     const api = { on(n, f, o) { (handlers[n] ??= []).push([f, o ?? {}]); }, logger: { error() {}, warn() {} } };
+    ${preparo}
     const { default: plugin } = await import(${JSON.stringify(PLUGIN)});
     plugin.register(api);
     const saidas = [];
@@ -168,4 +169,56 @@ test("Telegram para o painel: só a mensagem do dono ao agente de esteira ou de 
   assert.deepEqual(recebidos.map((r) => r.corpo), [{ entrada: "dona--oficina", texto: "arruma o login" }, { entrada: "dona--vitrine", texto: "busca padarias" }, { entrada: "dona--oficina", texto: "painel recusa" }]);
   assert.ok(recebidos.every((r) => r.url === "/api/canal/telegram" && r.auth === `Bearer ${token}`));
   assert.deepEqual(opcoes, { priority: 100, eligibleTriggers: ["user"] });
+});
+
+test("Telegram do Dev: o bloco de card da resposta vira a pergunta fixa; o próximo 'sim' leva a proposta ao painel uma vez; a proposta vence em 30 min", async (t) => {
+  const sessao = (entrada, chat = 111) => `agent:${entrada}:telegram:direct:${chat}`;
+  const tg = (entrada, chat) => ({ agentId: entrada, channel: "telegram", sessionKey: sessao(entrada, chat) });
+  const resposta = (entrada, texto, chat) => ["reply_payload_sending", tg(entrada, chat), { kind: "final", sessionKey: sessao(entrada, chat), payload: { text: texto } }];
+  const fala = 'Dá para fazer.\n\n```card\n{"pedido": "Arrumar o login do acme/app"}\n```';
+  const { saidas, recebidos } = await rodarComPainel(t, [
+    resposta("dona--oficina", fala),
+    ["before_agent_reply", tg("dona--oficina"), { cleanedBody: "sim" }],
+    ["before_agent_reply", tg("dona--oficina"), { cleanedBody: "sim" }],
+    resposta("dona--oficina", fala),
+    ["before_agent_reply", tg("dona--oficina"), { cleanedBody: "não, espera" }],
+    ["before_agent_reply", tg("dona--oficina"), { cleanedBody: "sim" }],
+    ["before_agent_reply", tg("dona--oficina", 999), { cleanedBody: "sim" }],
+    resposta("bia--oficina", fala),
+    resposta("dona--caixa", fala),
+    resposta("dona--oficina", "Bom dia! Nada de card aqui."),
+  ], ({ corpo }) => [200, corpo.proposta && corpo.texto === "sim" ? { tratada: true, resposta: "Abri o card #9: Arrumar o login do acme/app." } : { tratada: false }],
+  `globalThis[Symbol.for("brain.proposta-de-card")] = new Map([[${JSON.stringify(sessao("dona--oficina", 999))}, { pedido: "velho", em: Date.now() - 31 * 60 * 1000 }]]);`);
+  const pergunta = 'Dá para fazer.\n\nPosso abrir um card com este pedido:\n"Arrumar o login do acme/app"\n\nResponda "sim" para abrir.';
+  assert.deepEqual(saidas[0], { payload: { text: pergunta } });
+  assert.deepEqual(saidas[1], { handled: true, reply: { text: "Abri o card #9: Arrumar o login do acme/app." } });
+  assert.equal(saidas[2], null, "a proposta valeu uma vez: o segundo sim é conversa");
+  assert.deepEqual(saidas[3], { payload: { text: pergunta } });
+  assert.equal(saidas[4], null);
+  assert.equal(saidas[5], null, "outra resposta descartou a proposta");
+  assert.equal(saidas[6], null, "proposta de 31 min atrás não vale");
+  assert.equal(saidas[7], null, "colaborador: a resposta sai como veio");
+  assert.equal(saidas[8], null, "agente sem esteira: a resposta sai como veio");
+  assert.equal(saidas[9], null);
+  assert.deepEqual(recebidos.map((r) => r.corpo), [
+    { entrada: "dona--oficina", texto: "sim", proposta: { pedido: "Arrumar o login do acme/app" } },
+    { entrada: "dona--oficina", texto: "sim" },
+    { entrada: "dona--oficina", texto: "não, espera", proposta: { pedido: "Arrumar o login do acme/app" } },
+    { entrada: "dona--oficina", texto: "sim" },
+    { entrada: "dona--oficina", texto: "sim" },
+  ]);
+});
+
+test("Telegram do Dev: o prompt do dono leva a regra da proposta e os cards do painel; o do colaborador, a nota de sempre", async (t) => {
+  const tg = (entrada) => ({ agentId: entrada, channel: "telegram", sessionKey: `agent:${entrada}:telegram:direct:111` });
+  const { saidas, recebidos } = await rodarComPainel(t, [
+    ["before_prompt_build", tg("dona--oficina")],
+    ["before_prompt_build", tg("bia--oficina")],
+  ], ({ corpo }) => [200, corpo.contexto ? { nota: "Cards andando com o dono:\n#4 Login (em andamento, acme/app)" } : { tratada: false }]);
+  assert.match(saidas[0].appendSystemContext, /```card\n\{"pedido": "\.\.\."\}\n```/);
+  assert.match(saidas[0].appendSystemContext, /#4 Login \(em andamento, acme\/app\)/);
+  assert.doesNotMatch(saidas[0].appendSystemContext, /não é feito por aqui no Telegram/);
+  assert.match(saidas[1].appendSystemContext, /não é feito por aqui no Telegram/);
+  assert.doesNotMatch(saidas[1].appendSystemContext, /```card/);
+  assert.deepEqual(recebidos.map((r) => r.corpo), [{ entrada: "dona--oficina", contexto: true }]);
 });

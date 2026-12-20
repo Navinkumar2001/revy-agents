@@ -23,8 +23,11 @@ Timer (rotinas) ──────► ops/operacao/timer.mjs ──► gateway  
 - **Telegram do Desenvolvedor e da Prospecção.** A mensagem do dono ao bot de um agente de esteira ou de Prospecção não chega ao
   modelo do gateway: o gancho `before_agent_reply` do plugin a entrega ao painel por `POST /api/canal/telegram` (loopback, token
   novo a cada subida em `estado/canal-interno.json`; `ops/canal/telegram-painel.mjs`). O painel (`site/servidor/telegram-painel.mjs`)
-  cria e toca o card pelas rotas da esteira (card em foco em `estado/telegram-cards.json`, `#N` escolhe) ou roda o turno da
-  Prospecção no Claude Code, na conversa do dia "Telegram". Os avisos do card saem pelo bot do agente do card quando ele tem um
+  toca o card pelas rotas da esteira quando a mensagem aponta um (`#N`, "novo pedido:", parar/retomar/aprovar e resposta à
+  pergunta do card em foco, mensagem ao card em foco com etapa rodando; foco em `estado/telegram-cards.json`) ou roda o turno da
+  Prospecção no Claude Code, na conversa do dia "Telegram". O resto é conversa com o Dev no gateway: para pedido de trabalho ele
+  escreve um bloco `card`, o plugin o troca pela pergunta fixa e guarda a proposta, e só o "sim" do dono na mensagem seguinte
+  abre o card (`ops/canal/proposta-de-card.mjs`, 30 min). Os avisos do card saem pelo bot do agente do card quando ele tem um
   (`ops/esteira/avisos.mjs`). Colaborador, outro agente ou o painel fora do ar: segue o gateway, como antes.
 - **Tools.** MCP `brain` por pessoa (`ops/empresa/brain-mcp.mjs`: ler, buscar, propor), Composio (`ops/conexoes/composio-mcp.mjs`),
   navegador (`ops/conexoes/navegador-mcp.mjs`) e os MCPs do workspace (`ops/agente/mcps-workspace.mjs`, declarados em `config/mcps.json`).
