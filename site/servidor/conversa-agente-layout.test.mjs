@@ -3319,16 +3319,20 @@ test('bloco v2: abrir um recolhível deixa o que foi clicado no lugar e abre par
   await r.p.waitForTimeout(300);
   for (const alvo of [linhasFeitas(r.p).nth(3).locator('.cv-cartao-topo'), linhasFeitas(r.p).nth(2).locator('.cv-cartao-topo'), blocoVivo(r.p).locator('.bt-grupo').first().locator(':scope > summary')]) {
     await alvo.scrollIntoViewIfNeeded();
-    const antes = await topoDe(alvo);
+    // O que vale é onde o recolhível estava NO CLIQUE. Medir antes do clique falhava às vezes: o fim da conversa (grudado) anda a
+    // cada passo novo e o clique do Playwright ainda rola o alvo até o meio quando ele não está estável; o topo lido antes ficava velho.
+    await alvo.evaluate((s) => s.addEventListener('click', () => { window.__topoNoClique = s.getBoundingClientRect().top; }, { once: true, capture: true }));
     await alvo.click({ position: { x: 60, y: 10 } });
+    const antes = await r.p.evaluate(() => window.__topoNoClique);
     await r.p.waitForTimeout(700); // passos novos chegam a cada 0,7 s
     const depois = await topoDe(alvo);
     assert.ok(Math.abs(depois - antes) <= 2, `o recolhível ${await alvo.innerText().then((x) => x.slice(0, 30))} ficou no lugar (${antes} → ${depois})`);
     const aberto = await alvo.evaluate((s) => { const d = s.closest('details'); const dentro = d.querySelector(':scope > :not(summary)'); return { open: d.open, abaixo: dentro ? dentro.getBoundingClientRect().top >= s.getBoundingClientRect().bottom - 1 : true }; });
     assert.deepEqual(aberto, { open: true, abaixo: true });
     // Fechar também não pula: o recolhível fica onde estava.
-    const antes2 = await topoDe(alvo);
+    await alvo.evaluate((s) => s.addEventListener('click', () => { window.__topoNoClique = s.getBoundingClientRect().top; }, { once: true, capture: true }));
     await alvo.click({ position: { x: 60, y: 10 } });
+    const antes2 = await r.p.evaluate(() => window.__topoNoClique);
     await r.p.waitForTimeout(400);
     assert.ok(Math.abs((await topoDe(alvo)) - antes2) <= 2, 'fechar não pula');
   }
