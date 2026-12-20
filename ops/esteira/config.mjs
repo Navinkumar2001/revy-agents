@@ -13,12 +13,14 @@ export const ESTEIRA_PADRAO = Object.freeze({
 // Quantos tickets do mesmo lote o Dev faz numa volta só (`freios.ticketsJuntos`, fora da tela e fora do padrão gravado: só
 // quem escreve à mão no agentes.json muda). Cada um é um subagente a mais na memória da VPS.
 export const TICKETS_JUNTOS = 2;
+// O máximo de `freios.ticketsJuntos`: o teto de ajudantes da etapa do card segue este número (claude-code.mjs).
+export const TICKETS_JUNTOS_MAX = 6;
 
 // dono/nome do GitHub. O nome não começa com "-" (viraria opção do git na pasta do clone); `repoValido` ainda barra
 // "." e "..", que virariam caminho.
 const REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._][A-Za-z0-9._-]*$/;
 const MAX_DONO = 39, MAX_NOME = 100;
-const FREIOS_MAX = { voltas: 20, semProgresso: 20, mesmaFalha: 20, processos: 4, ticketsJuntos: 6 };
+const FREIOS_MAX = { voltas: 20, semProgresso: 20, mesmaFalha: 20, processos: 4, ticketsJuntos: TICKETS_JUNTOS_MAX };
 
 // `v.repos` (a lista de repos que existiu até 11 dez) é ignorado em qualquer formato e some no próximo Salvar.
 export function validarEsteira(v) {

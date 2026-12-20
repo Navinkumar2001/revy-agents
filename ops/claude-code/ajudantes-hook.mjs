@@ -4,6 +4,7 @@
 // Cada ajudante aberto é um arquivo `<pasta>/<session_id>/<tool_use_id>`: PreToolUse cria e conta, PostToolUse(Failure) apaga.
 // Criar antes de contar: dois PreToolUse ao mesmo tempo podem os dois negar, nunca os dois passar do limite.
 // Fail-closed no PreToolUse, como o trava-hook: negar é sair com 2 e o motivo no stderr.
+// `--limite N` troca o LIMITE do chat (a etapa do card passa o dela, permissoes.mjs); ilegível nega todo ajudante.
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LIMITE } from "../agente/ajudantes.mjs";
@@ -17,6 +18,8 @@ process.on("uncaughtException", (e) => negar(`ajudantes: erro inesperado (${e?.m
 
 const i = process.argv.indexOf("--pasta");
 const base = i > 0 ? process.argv[i + 1] : null;
+const l = process.argv.indexOf("--limite");
+const limite = l < 0 ? LIMITE : /^\d{1,2}$/.test(process.argv[l + 1] ?? "") && Number(process.argv[l + 1]) >= 1 ? Number(process.argv[l + 1]) : null;
 
 let bruto = "";
 process.stdin.setEncoding("utf8");
@@ -29,6 +32,7 @@ process.stdin.on("end", () => {
   if (!base || !ID.test(String(e.session_id)) || !ID.test(String(e.tool_use_id))) return inicio ? negar("ajudantes: conversa ou chamada ilegível.") : undefined;
   const dir = join(base, e.session_id), meu = join(dir, e.tool_use_id);
   if (!inicio) return rmSync(meu, { force: true });
+  if (limite === null) return negar("ajudantes: limite ilegível.");
   if (e.agent_id) return negar("Ajudante não abre outro ajudante.");
   if (e.tool_input?.run_in_background === true) return negar("Abra o ajudante sem run_in_background: a resposta espera todos os ajudantes.");
   mkdirSync(dir, { recursive: true });
@@ -40,5 +44,5 @@ process.stdin.on("end", () => {
     try { idade = Date.now() - statSync(p).mtimeMs; } catch { continue; } // outro hook apagou agora
     if (idade > VELHO_MS) rmSync(p, { force: true }); else abertos++;
   }
-  if (abertos > LIMITE) { rmSync(meu, { force: true }); negar(`Já há ${LIMITE} ajudantes rodando nesta conversa. Espere um terminar.`); }
+  if (abertos > limite) { rmSync(meu, { force: true }); negar(`Já há ${limite} ajudantes rodando nesta conversa. Espere um terminar.`); }
 });

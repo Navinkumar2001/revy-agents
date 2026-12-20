@@ -56,6 +56,16 @@ test('ajudantes: Agent no allow e o hook dos ajudantes antes e depois, na escrit
   assert.ok(configuracaoDaSessao({ ...hook, ajudantes, reposDir: '/r' }).hooks.PreToolUse.some((h) => h.matcher === 'Bash'));
 });
 
+test('ajudantes com limite (etapa do card): o número vai ao hook em --limite, antes e depois; sem limite o comando é o do chat', () => {
+  const ajudantes = { script: '/srv/brain/ops/claude-code/ajudantes-hook.mjs', pasta: '/est/ajudantes', limite: 6 };
+  const cmd = '"/usr/bin/node" "/srv/brain/ops/claude-code/ajudantes-hook.mjs" "--pasta" "/est/ajudantes" "--limite" "6"';
+  const s = configuracaoDaSessao({ escrita: true, ...hook, ajudantes, reposDir: '/home/g/repos' });
+  assert.equal(s.hooks.PreToolUse.find((h) => h.matcher === 'Agent|Task').hooks[0].command, `${cmd} || exit 2`);
+  for (const ev of ['PostToolUse', 'PostToolUseFailure']) assert.equal(s.hooks[ev][0].hooks[0].command, cmd, ev);
+  const chat = configuracaoDaSessao({ escrita: true, ...hook, ajudantes: { ...ajudantes, limite: undefined }, reposDir: '/home/g/repos' });
+  assert.doesNotMatch(chat.hooks.PreToolUse.find((h) => h.matcher === 'Agent|Task').hooks[0].command, /--limite/);
+});
+
 test('o modelo do casamento entende prefixo, glob e comandos compostos', () => {
   assert.equal(regraNega(['Bash(git push:*)'], 'git push origin x'), true);
   assert.equal(regraNega(['Bash(git push:*)'], 'git pushx'), false);
