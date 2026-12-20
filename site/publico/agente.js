@@ -27,7 +27,8 @@ const leituras = {
   pessoas: cedo('pessoas', '/api/pessoas'), agentes: cedo('agentes', '/api/agentes'),
   // Os canais (canais.mjs) leem sempre da rede: o estado deles muda enquanto se conecta.
   telegram: daRede(urlTelegram),
-  ...(id === 'revy' && { whatsapp: daRede('/api/canal-whatsapp'), andamento: daRede('/api/canal-whatsapp/andamento') }),
+  // O número do agente: todo agente tem o painel; o de esteira ou prospecção responde 404 e o painel não aparece.
+  whatsapp: daRede(`/api/canal-whatsapp?agente=${encodeURIComponent(id)}`), andamento: daRede(`/api/canal-whatsapp/andamento?agente=${encodeURIComponent(id)}`),
 };
 const csrf = csrfDaRede;
 
@@ -193,9 +194,9 @@ dlg.addEventListener('cancel', (ev) => { if (document.getElementById('apagar-sim
 montarPrincipal(dados);
 
 // Onde falar com ele (canais.mjs): logo depois do título, em todo agente; cada painel lê o seu estado sozinho. O Telegram é
-// o mesmo componente para todos; o outro canal (o número do chip) é só da Revy.
+// o mesmo componente para todos; o outro canal (o número do chip) é de todo agente comum, um número por agente.
 {
-  const canais = montarCanais({ id, nomeAgente: agente.nome, aviso: mostrarAviso, comWhatsapp: ehRevy });
+  const canais = montarCanais({ id, nomeAgente: agente.nome, aviso: mostrarAviso, comWhatsapp: agente.tipo === 'comum' });
   blocos.canais = canais.sec; porNoLugar();
   canais.carregar({ telegram: leituras.telegram, whatsapp: leituras.whatsapp, andamento: leituras.andamento });
 }

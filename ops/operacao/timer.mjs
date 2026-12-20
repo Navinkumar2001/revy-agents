@@ -39,7 +39,7 @@ import { copiarHistorico as copiarConversas } from "../canal/historico.mjs";
 import { alvoDaConversa, alvoDaPessoa, enviarAPessoaNoTelegram, enviarPeloBotDoAgente, telegramMultipessoaLigado } from "../canal/telegram-pessoas.mjs";
 import { REVY, idDaEntrada, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { cuidarDasSessoes } from "../canal/sessoes.mjs";
-import { enviarWhatsapp, numeroParaEnvio, pessoasComWhatsapp, whatsappAtivo } from "../canal/whatsapp.mjs";
+import { contaDoZapDaEntrada, enviarWhatsapp, numeroParaEnvio, pessoasComWhatsapp, whatsappAtivo, whatsappLigado } from "../canal/whatsapp.mjs";
 import { atualizarIndice } from "../empresa/busca.mjs";
 import { acaoDoTitulo, registroNoBanco } from "../aprovacao/aprovacao.mjs";
 import { avisarVencidos } from "../aprovacao/retomar-pedido.mjs";
@@ -141,6 +141,12 @@ export function entregaDoAmbiente(raiz, { ambiente = process.env, buscar, enviar
 // Conversa com o bot de um agente (`entrada`): sai pelo mesmo bot, ao chat cadastrado da pessoa da entrada; sem a conta no gateway, lança.
 export function enviarAvisoDaSessao(raiz, { ambiente = process.env, buscar, enviarZap = enviarWhatsapp, estado = estadoDoOpenClaw() } = {}) {
   return async ({ canal, numero, pessoa, entrada, chat, para, texto }) => {
+    if (canal === "whatsapp" && entrada !== undefined) {
+      // Conversa com o número de um agente: pela conta dele; sem ela no gateway, lança (nunca pelo número da Revy).
+      const conta = pessoaDaEntrada(String(entrada)) === pessoa ? contaDoZapDaEntrada(raiz, String(entrada)) : null;
+      if (!conta) throw new Error("conversa do WhatsApp de um agente fora do gateway");
+      return enviarZap({ chat: numeroParaEnvio(estado, numero), conta }, texto, { raiz });
+    }
     if (canal === "whatsapp") return enviarZap({ chat: numeroParaEnvio(estado, numero) }, texto, { raiz });
     if (canal === "telegram" && entrada !== undefined) {
       if (pessoaDaEntrada(String(entrada)) !== pessoa) throw new Error("conversa do Telegram fora do cadastro");
@@ -182,7 +188,7 @@ export function cuidarDasSessoesPeloGateway(raiz, { ambiente = process.env, busc
 }
 
 // Canais cujas conversas vão para o histórico: o Telegram sempre, o WhatsApp só com o canal ligado. Lido a cada passada.
-export const canaisDoHistorico = (raiz) => (whatsappAtivo(raiz) ? ["telegram", "whatsapp"] : ["telegram"]);
+export const canaisDoHistorico = (raiz) => (whatsappLigado(raiz) ? ["telegram", "whatsapp"] : ["telegram"]);
 
 // Conversas do Telegram (e do WhatsApp, com o canal ligado) para o banco. Sem BRAIN_DB_URL o passo não roda (o diagnóstico aponta a falta);
 // com ela e o banco fora, lança e vira alerta.

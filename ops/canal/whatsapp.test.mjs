@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { anotarNumero, enviarWhatsapp, formasDoNumero, numeroParaEnvio, whatsappAtivo } from "./whatsapp.mjs";
+import { anotarNumero, CONTA_PADRAO, contaDoZap, contaDoZapDaEntrada, contasDeAgente, enviarWhatsapp, formasDoNumero, numeroParaEnvio, whatsappAtivo, whatsappDoAgente, whatsappLigado, zapNaFicha } from "./whatsapp.mjs";
 
 const temporarias = [];
 after(() => { for (const r of temporarias) rmSync(r, { recursive: true, force: true }); });
@@ -83,4 +83,64 @@ test("enviarWhatsapp sem saída falsa: message send pelo gateway.sh, sem regerar
   await enviarWhatsapp({ chat: "+5551900000002", conta: "default" }, "oi", { raiz: raiz({}), env: {}, executar: (_c, a, o, cb) => { args = a; opcoes = o; cb(null); } });
   assert.deepEqual(args.slice(1), ["message", "send", "--channel", "whatsapp", "--target", "+5551900000002", "--message", "oi", "--account", "default"]);
   assert.equal(opcoes.env.BRAIN_CONFIG_GERAR, "0");
+});
+
+// ---- Um número por agente: a conta agente-<id>, com um agente de id inventado ----
+const AG = "zq-teste";
+const ficha = (extra = {}) => ({ nome: "Zq Teste", personagem: "ideias", faz: "", instrucoes: "", contas: [], whatsapp: true, ...extra });
+function raizComAgentes({ modulos = {}, pessoas, agentes }) {
+  const r = raiz({ modulos, pessoas });
+  writeFileSync(join(r, "config", "agentes.json"), JSON.stringify({ agentes }));
+  return r;
+}
+
+test("contaDoZap: a Revy fica na conta padrão de sempre; outro agente ganha agente-<id>", () => {
+  assert.equal(contaDoZap("revy"), CONTA_PADRAO);
+  assert.equal(CONTA_PADRAO, "default");
+  assert.equal(contaDoZap(AG), `agente-${AG}`);
+});
+
+test("zapNaFicha: só whatsapp === true, e nunca em agente de esteira ou de prospecção", () => {
+  assert.equal(zapNaFicha(ficha()), true);
+  for (const f of [ficha({ whatsapp: false }), ficha({ whatsapp: "sim" }), ficha({ whatsapp: undefined }), ficha({ esteira: {} }), ficha({ prospeccao: {} }), null]) assert.equal(zapNaFicha(f), false, JSON.stringify(f));
+});
+
+test("contasDeAgente: o dono primeiro e quem usa o agente com número; sem dono ou sem número, nada", () => {
+  const pessoas = { ana: { numero: "+5511900000002", agentes: [AG] }, beto: { numero: "+5521900000003" }, dono: { dono: true, numero: "+5551900000001" } };
+  assert.deepEqual(contasDeAgente(pessoas, { revy: {}, [AG]: ficha(), outro: ficha({ whatsapp: false }), __donas: {} }), [{ agente: AG, conta: `agente-${AG}`, usam: ["dono", "ana"] }]);
+  assert.deepEqual(contasDeAgente({ ana: { numero: "+5511900000002", agentes: "todos" } }, { [AG]: ficha() }), []);
+  assert.deepEqual(contasDeAgente({ dono: { dono: true } }, { [AG]: ficha() }), []);
+  // a ficha da Revy com whatsapp escrito à mão não vira conta de agente
+  assert.deepEqual(contasDeAgente(pessoas, { revy: ficha() }), []);
+});
+
+test("whatsappDoAgente e whatsappLigado: a Revy pelo módulo, o agente pela ficha; um não liga o outro", () => {
+  const pessoas = { dono: { dono: true, numero: "+5551900000001" } };
+  const soAgente = raizComAgentes({ pessoas, agentes: { [AG]: ficha() } });
+  assert.equal(whatsappDoAgente(soAgente, AG), true);
+  assert.equal(whatsappDoAgente(soAgente, "revy"), false);
+  assert.equal(whatsappAtivo(soAgente), false);
+  assert.equal(whatsappLigado(soAgente), true);
+  const soRevy = raizComAgentes({ modulos: { whatsapp: true }, pessoas, agentes: { [AG]: ficha({ whatsapp: undefined }) } });
+  assert.equal(whatsappDoAgente(soRevy, "revy"), true);
+  assert.equal(whatsappDoAgente(soRevy, AG), false);
+  assert.equal(whatsappLigado(soRevy), true);
+  const nada = raizComAgentes({ pessoas, agentes: { [AG]: ficha({ esteira: {} }) } });
+  assert.equal(whatsappLigado(nada), false);
+  assert.equal(whatsappDoAgente(nada, AG), false);
+});
+
+test("contaDoZapDaEntrada: só pessoa--agente com a conta no gateway e que a pessoa usa; a Revy e o resto, null", () => {
+  const pessoas = { dono: { dono: true, numero: "+5551900000001" }, ana: { numero: "+5511900000002" } };
+  const r = raizComAgentes({ modulos: { whatsapp: true }, pessoas, agentes: { [AG]: ficha() } });
+  assert.equal(contaDoZapDaEntrada(r, `dono--${AG}`), `agente-${AG}`);
+  for (const e of ["dono", `ana--${AG}`, "dono--sumido", "", undefined, `dono--revy`]) assert.equal(contaDoZapDaEntrada(r, e), null, String(e));
+  writeFileSync(join(r, "config", "agentes.json"), "{quebrado");
+  assert.equal(contaDoZapDaEntrada(r, `dono--${AG}`), null);
+});
+
+test("enviarWhatsapp com a conta do agente: --account vai junto", async () => {
+  let args;
+  await enviarWhatsapp({ chat: "+5551900000002", conta: `agente-${AG}` }, "oi", { raiz: raiz({}), env: {}, executar: (_c, a, _o, cb) => { args = a; cb(null); } });
+  assert.deepEqual(args.slice(-2), ["--account", `agente-${AG}`]);
 });

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ESTEIRA_PADRAO } from "../esteira/config.mjs";
 import { PROSPECCAO_PADRAO } from "../prospeccao/config.mjs";
-import { agenteDaEntrada, apagarAgente, botDoAgente, contaDoBot, criarAgente, definirAprende, definirBot, definirCor, reivindicarApresentacao, devolverApresentacao, concluirApresentacao, variavelDoBot, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, tipoDoAgente, validarAgente } from "./agentes.mjs";
+import { agenteDaEntrada, apagarAgente, botDoAgente, contaDoBot, criarAgente, definirAprende, definirBot, definirNumeroDoAgente, definirCor, reivindicarApresentacao, devolverApresentacao, concluirApresentacao, variavelDoBot, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, salvarAgente, slugDoNome, tipoDoAgente, validarAgente } from "./agentes.mjs";
 
 const ok = { nome: "Carreira", personagem: "carreira", faz: "cuida da carreira", instrucoes: "seja direto", contas: [] };
 const tmp = () => mkdtempSync(join(tmpdir(), "agentes-"));
@@ -325,4 +325,21 @@ test("prospeccao: a conta do Claude escolhida precisa existir no registro (lerCo
   assert.throws(() => salvarAgente(r, id, { ...ok, prospeccao: { modelo: "claude-code", conta: "loja" } }) && salvarAgente(r, id, { ...ok, prospeccao: { modelo: "claude-code-deepseek", conta: "loja" } }) && salvarAgente(r, id, { ...ok, prospeccao: { modelo: "claude-code", conta: "loja" } }), (e) => e.status === 400);
   // No DeepSeek a conta que sobrou no campo não importa.
   assert.doesNotThrow(() => salvarAgente(r, id, { ...ok, prospeccao: { modelo: "claude-code-deepseek", conta: "fantasma" } }));
+});
+
+// Um número por agente: a chave `whatsapp` só muda por definirNumeroDoAgente; a ficha não a manda nem a apaga.
+test("definirNumeroDoAgente liga e tira só a chave; a Revy e quem não existe recusam; salvar não apaga nem a ficha liga", () => {
+  const r = tmp(); const { id } = criarAgente(r, { ...ok, nome: "Zq Teste" });
+  definirNumeroDoAgente(r, id, true);
+  assert.equal(lerAgentes(r)[id].whatsapp, true);
+  salvarAgente(r, id, { ...ok, nome: "Zq Teste", whatsapp: false });
+  assert.equal(lerAgentes(r)[id].whatsapp, true);
+  definirNumeroDoAgente(r, id, false);
+  assert.equal("whatsapp" in lerAgentes(r)[id], false);
+  salvarAgente(r, id, { ...ok, nome: "Zq Teste", whatsapp: true });
+  assert.equal("whatsapp" in lerAgentes(r)[id], false);
+  assert.equal("whatsapp" in criarAgente(r, { ...ok, nome: "Zq Outro", whatsapp: true }).agente, false);
+  assert.throws(() => definirNumeroDoAgente(r, "revy", true), (e) => e.status === 400);
+  assert.throws(() => definirNumeroDoAgente(r, "sumido", true), (e) => e.status === 404);
+  assert.throws(() => definirNumeroDoAgente(r, id, "sim"), (e) => e.status === 400);
 });

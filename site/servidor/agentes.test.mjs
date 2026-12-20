@@ -564,3 +564,16 @@ test('POST /api/agentes/cor: o dono grava a cor da conversa (sem mexer no gatewa
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
   assert.equal((await cor(colab, { id: 'vendas', cor: '#e25c9e' })).status, 403);
 });
+
+test('apagar agente com número de WhatsApp ligado: recusa (409) e nada muda; depois de desligar, apaga', async (t) => {
+  const raiz = await oficina(t);
+  await aplicarAgente({ raiz, acao: 'criar', dados: { ...novo, nome: 'Zq Teste' }, regenerar: regenera() });
+  const arq = JSON.parse(readFileSync(arquivoAgentes(raiz), 'utf8'));
+  arq.agentes['zq-teste'].whatsapp = true;
+  await writeFile(arquivoAgentes(raiz), JSON.stringify(arq));
+  const antes = readFileSync(arquivoAgentes(raiz), 'utf8'), regenerar = regenera();
+  await assert.rejects(aplicarAgente({ raiz, acao: 'apagar', id: 'zq-teste', regenerar }), (e) => e.status === 409 && /Desconecte o WhatsApp de Zq Teste/.test(e.message));
+  assert.equal(readFileSync(arquivoAgentes(raiz), 'utf8'), antes); assert.equal(regenerar.n, 0);
+  delete arq.agentes['zq-teste'].whatsapp; await writeFile(arquivoAgentes(raiz), JSON.stringify(arq));
+  assert.equal((await aplicarAgente({ raiz, acao: 'apagar', id: 'zq-teste', regenerar: regenera() })).id, 'zq-teste');
+});

@@ -227,3 +227,36 @@ test("bot do agente, vencido: avisarVencidos manda pelo bot do agente, uma vez",
   assert.deepEqual(await avisarVencidos({ registro, raiz, enviar, agora: agora + VALIDADE_MS + 1000 }), [r.id]);
   assert.deepEqual(enviados, [["bot", "ana--financas", "123", 'O pedido "mandar um e-mail para joao@x.com" venceu antes da aprovação. Peça de novo se ainda precisar.']]);
 });
+
+// ---- Um número por agente: a conversa com o número do agente continua pela conta dele ----
+const CHAVE_ZAP_AG = "agent:ana--zq-teste:whatsapp:direct:+5511900000002";
+function montarComNumero({ ligado = true } = {}) {
+  const raiz = mkdtempSync(join(tmpdir(), "retomar-zap-"));
+  mkdirSync(join(raiz, "config"), { recursive: true }); mkdirSync(join(raiz, "estado"), { recursive: true });
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
+  writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ dono: { dono: true, numero: "+5551900000001" }, ana: { agentes: ["zq-teste"], numero: "+5511900000002" } }));
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { "zq-teste": { nome: "Zq Teste", personagem: "ideias", faz: "", instrucoes: "", contas: [], ...(ligado ? { whatsapp: true } : {}) } } }));
+  return raiz;
+}
+const doNumero = (extra) => ({ id: "z1", agente: "ana--zq-teste", chave: CHAVE_ZAP_AG, sessao: "s-zap", canal: "whatsapp", titulo: "Você quer mandar um e-mail para joao@x.com?", estado: "aceito", aprovador: "dono", ...extra });
+
+test("número do agente, aprovado: roda a entrada do agente na conversa dele, pela conta dele; recusado: o aviso leva a conta", async () => {
+  const raiz = montarComNumero(), chamadas = [], zaps = [];
+  await retomarPedido({ raiz, aprovacao: doNumero(), decisao: "aceitar", estado: {}, rodar: async (argv) => { chamadas.push(argv); } });
+  const argv = chamadas[0], val = (o) => argv[argv.indexOf(o) + 1];
+  assert.equal(val("--agent"), "ana--zq-teste");
+  assert.equal(val("--reply-channel"), "whatsapp");
+  assert.equal(val("--reply-account"), "agente-zq-teste");
+  assert.equal(val("--reply-to"), "+5511900000002");
+  const enviar = { enviarAoDono: async () => { throw new Error("nunca"); }, enviarPeloZap: async (d, t) => zaps.push([d, t]) };
+  await retomarPedido({ raiz, aprovacao: doNumero(), decisao: "recusar", estado: {}, enviar });
+  assert.deepEqual(zaps, [[{ chat: "+5511900000002", conta: "agente-zq-teste" }, 'O dono não aprovou: mandar um e-mail para joao@x.com.']]);
+});
+
+test("número do agente fora do gateway: falha fechada, nada sai pelo número da Revy; número que não é o dela, nada", async () => {
+  const zaps = [], rodou = [];
+  const enviar = { enviarAoDono: async (t) => zaps.push(t), enviarPeloZap: async (d, t) => zaps.push(t) };
+  for (const decisao of ["aceitar", "recusar"]) await assert.rejects(retomarPedido({ raiz: montarComNumero({ ligado: false }), aprovacao: doNumero(), decisao, estado: {}, rodar: async (a) => rodou.push(a), enviar }), /número do agente, que não está no gateway/);
+  await retomarPedido({ raiz: montarComNumero(), aprovacao: doNumero({ chave: "agent:ana--zq-teste:whatsapp:direct:+5551900000001" }), decisao: "aceitar", estado: {}, rodar: async (a) => rodou.push(a), enviar });
+  assert.deepEqual([rodou, zaps], [[], []]);
+});

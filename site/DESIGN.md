@@ -324,9 +324,10 @@ Duas esperas, as duas em `espera.mjs` e `casca.css`, monocromáticas:
 ### Onde falar com o agente (Configurar)
 
 Em `/agente?id=<qualquer agente>`, a primeira seção depois do título é "Onde falar com <nome>", montada por `canais.mjs` e estilizada em
-`canais.css`. O painel do Telegram é um componente só (`telegram-conexao.mjs`), igual para todo agente; a Revy tem também o painel do
-segundo canal, e os dois ficam lado a lado do mesmo tamanho (empilhados abaixo de 760px). Os outros agentes têm só o Telegram, na largura
-toda. A casca de painel e as peças comuns (selo, espera, copiar, diálogo de desconectar) ficam em `canal-painel.mjs`. Cada painel tem
+`canais.css`. O painel do Telegram é um componente só (`telegram-conexao.mjs`), igual para todo agente; todo agente comum (a Revy incluída)
+tem também o painel do segundo canal, um número de chip por agente, e os dois ficam lado a lado do mesmo tamanho (empilhados abaixo de
+760px). Agente de esteira ou de prospecção tem só o Telegram, na largura toda. Chip que já atende outro agente é desconectado na hora, e o
+painel diz com quem ele está ("Conectar outro chip"). A casca de painel e as peças comuns (selo, espera, copiar, diálogo de desconectar) ficam em `canal-painel.mjs`. Cada painel tem
 o mesmo esqueleto: pastilha da marca, nome, selo de estado (ponto colorido + texto, nunca só cor) e um corpo que responde de relance
 "está ligado, em qual bot ou número, o que faço agora". Uma ação principal por estado (botão cheio); o resto é discreto (secundário
 ou texto, e "Desconectar" em texto vermelho com confirmação).

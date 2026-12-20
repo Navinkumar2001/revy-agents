@@ -228,6 +228,8 @@ const RECUSA = { criar: 'O gateway recusou o agente novo; nada foi salvo.', salv
 async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Date.now(), env = process.env, pessoa, etapa }) {
   if (acao !== 'criar' && !idValido(id)) throw erro(400, 'Agente inválido.');
   if (acao === 'apagar' && id === REVY) throw erro(400, 'A Revy não se apaga.');
+  // Com número ligado, o chip ficaria conectado a uma conta que some da config: desconecta pelo painel antes.
+  if (acao === 'apagar' && lerAgentes(raiz)[id]?.whatsapp === true) throw erro(409, `Desconecte o WhatsApp de ${lerAgentes(raiz)[id].nome ?? id} antes de apagar o agente.`);
   etapa('guardar');
   // A ficha da Revy só sabe das contas que mostrou: uma conta que ela não mostrou (sem dona, por exemplo) segue como estava.
   if (acao === 'salvar' && id === REVY && pessoa !== undefined && Array.isArray(dados?.contas)) {

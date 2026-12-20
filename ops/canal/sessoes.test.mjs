@@ -234,3 +234,17 @@ test("aviso que falha na conversa do bot do agente vira falha, sem outro envio",
   assert.deepEqual(r.falhas, [{ chave: k, causa: "aviso: bot do agente desligado" }]);
   assert.deepEqual(c.enviados, []);
 });
+
+test("conversa com o número de um agente: o aviso do WhatsApp leva a entrada, para sair pela conta dele; a da Revy segue sem entrada", async () => {
+  const c = cenario({ pessoas: ["gustavo"], canais: ["telegram", "whatsapp"] });
+  mkdirSync(join(c.base.estado, "agents", "gustavo--zq-teste", "agent"), { recursive: true });
+  writeFileSync(join(c.base.estado, "agents", "gustavo--zq-teste", "agent", "openclaw-agent.sqlite"), "");
+  const doAgente = "agent:gustavo--zq-teste:whatsapp:direct:+5551900000001", daRevy = "agent:gustavo:whatsapp:direct:+5551900000001";
+  const lerSessoes = (sqlite) => [sessao({ chave: sqlite.includes("zq-teste") ? doAgente : daRevy, lastInteractionAt: c.parada })];
+  const r = await cuidarDasSessoes({ ...c.base, lerSessoes });
+  assert.deepEqual(r.limpas.sort(), [daRevy, doAgente].sort());
+  assert.deepEqual(c.enviados.sort((a, b) => (a.entrada ? 1 : 0) - (b.entrada ? 1 : 0)), [
+    { canal: "whatsapp", numero: "+5551900000001", texto: AVISO },
+    { canal: "whatsapp", numero: "+5551900000001", pessoa: "gustavo", entrada: "gustavo--zq-teste", texto: AVISO },
+  ]);
+});

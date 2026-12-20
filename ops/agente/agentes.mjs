@@ -185,8 +185,10 @@ export function salvarAgente(raiz, id, dados) {
   // Idem para `prospeccao`: salvar sem o bloco não o apaga.
   if (dados?.prospeccao === undefined && gravado[id]?.prospeccao !== undefined) novo.prospeccao = prospeccaoLida(id, gravado[id].prospeccao);
   else conferirContaDaProspeccao(raiz, novo.prospeccao, gravado[id]?.prospeccao !== undefined ? prospeccaoLida(id, gravado[id].prospeccao) : null);
-  // O bot do Telegram é ligado por definirBot, não pelo formulário: salvar sem `telegram` não o apaga.
+  // O bot do Telegram é ligado por definirBot, não pelo formulário: salvar sem `telegram` não o apaga. O número do
+  // agente idem (definirNumeroDoAgente): a ficha nunca o manda nem o apaga.
   if (id !== REVY && gravado[id]?.telegram !== undefined) novo.telegram = gravado[id].telegram;
+  if (id !== REVY && gravado[id]?.whatsapp === true) novo.whatsapp = true; else delete novo.whatsapp;
   // Quem não manda papel, grupo, `aprende` ou `cor` (a ficha nunca manda a cor) não os apaga; a Revy fica fora dos grupos.
   for (const campo of ["papel", "grupo", "aprende", "cor"]) if (dados?.[campo] === undefined && gravado[id]?.[campo] !== undefined) novo[campo] = gravado[id][campo];
   if (id === REVY) delete novo.grupo;
@@ -282,6 +284,17 @@ export function definirBot(raiz, id, bot) {
     agente = { ...resto, telegram: valido };
   }
   return { arquivo: gravar(raiz, { ...gravado, [id]: agente }) };
+}
+
+// Liga (true) ou tira o número próprio do agente: a conta agente-<id> do gateway (ops/canal/whatsapp.mjs). A Revy usa o
+// canal de sempre (modulos do cliente) e não passa por aqui.
+export function definirNumeroDoAgente(raiz, id, ligado) {
+  if (id === REVY) throw erro(400, "A Revy usa o canal principal; não tem número de agente.");
+  if (typeof ligado !== "boolean") throw erro(400, "Ligado deve ser verdadeiro ou falso.");
+  const gravado = lerArquivo(raiz);
+  if (!idValido(id) || !Object.hasOwn(gravado, id) || !objeto(gravado[id])) throw erro(404, "Esse agente não existe mais.");
+  const { whatsapp: _antes, ...resto } = gravado[id];
+  return { arquivo: gravar(raiz, { ...gravado, [id]: ligado ? { ...resto, whatsapp: true } : resto }) };
 }
 
 export function apagarAgente(raiz, id) {

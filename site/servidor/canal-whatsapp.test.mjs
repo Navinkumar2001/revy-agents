@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lerErros } from '../../ops/comum/erros.mjs';
 import { criarServidor } from './server.mjs';
-import { criarCanalWhatsapp, lerSaida, TEXTOS } from './canal-whatsapp.mjs';
+import { criarCanalWhatsapp, lerSaida, numeroDoDiretorio, TEXTOS } from './canal-whatsapp.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { ambienteComRaizes } from '../../ops/comum/raizes.mjs';
@@ -35,7 +35,9 @@ async function subir(t, respostas = {}, { relogio = () => Date.now() } = {}) {
     const r = Object.hasOwn(respostas, metodo) ? respostas[metodo] : padrao[metodo];
     return typeof r === 'function' ? r(params, opcoes) : r;
   };
-  const canalWhatsapp = criarCanalWhatsapp({ raiz, chamar, agora: relogio });
+  // `directory self` falso: nenhum teste roda o gateway.sh de verdade.
+  const comando = async (args) => { chamadas.push({ metodo: 'comando', args }); const r = respostas.comando; return typeof r === 'function' ? r(args) : r ?? { codigo: 1, stdout: '' }; };
+  const canalWhatsapp = criarCanalWhatsapp({ raiz, chamar, agora: relogio, comando });
   const s = criarServidor({ raiz, senha: 'x', agora: relogio, env: {}, canalWhatsapp, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, regenerarConfig: async () => { chamadas.push({ metodo: 'regenerar' }); }, reiniciar: () => { chamadas.push({ metodo: 'reiniciar' }); return [{ nome: 'gateway', subiu: true }]; } }); await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const corpos = [];
@@ -405,4 +407,105 @@ test('ligar pela tela: número normalizado, andamento até pronto, commit dos do
   const depois = await (await g.get('/api/canal-whatsapp')).json();
   assert.equal(depois.estado, 'desconectado'); assert.equal(depois.numero, '+5551999990000');
   assert.ok(!JSON.stringify(comandos).includes('latest'));
+});
+
+// ---- Um número por agente: agente de id inventado, conta agente-<id> ----
+const AG = 'zq-teste', CONTA_AG = `agente-${AG}`;
+const fichaZap = (extra = {}) => ({ nome: 'Zq Teste', personagem: 'ideias', faz: '', instrucoes: '', contas: [], whatsapp: true, ...extra });
+// Estado com a Revy (padrão) e a conta do agente: o resumo é sempre o da padrão.
+const comAgente = (revy, agente) => ({ ...canal(revy), channelAccounts: { whatsapp: [{ accountId: 'default', ...revy }, { accountId: CONTA_AG, configured: true, ...agente }] } });
+async function subirComAgente(t, respostas = {}, { agentes = { [AG]: fichaZap() }, modulos = { whatsapp: true } } = {}) {
+  const r = await subir(t, respostas);
+  await writeFile(join(r.raiz, 'config', 'agentes.json'), JSON.stringify({ agentes }));
+  await writeFile(join(r.raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
+  const e = await r.entrar();
+  const enviar = async (caminho, corpo) => { const res = await fetch(r.url + caminho, { method: 'POST', headers: { cookie: e.cookie, 'content-type': 'application/json', 'x-painel-csrf': e.csrf }, body: JSON.stringify(corpo) }); return { res, dados: JSON.parse(await res.text()) }; };
+  return { ...r, ...e, enviar };
+}
+const diretorio = (numeros) => (args) => { const conta = args[args.indexOf('--account') + 1]; return numeros[conta] ? { codigo: 0, stdout: JSON.stringify({ kind: 'user', id: numeros[conta], raw: { e164: numeros[conta], jid: null } }) } : { codigo: 1, stdout: '' }; };
+
+test('agente: o estado vem da linha da conta dele, nunca do resumo da Revy; fora do gateway é "desligado" sem chamar ninguém', async (t) => {
+  const { ler, chamadas, raiz } = await subirComAgente(t, { 'channels.status': comAgente({ linked: true, connected: true, self: { e164: '+5551900000001', jid: null, lid: null } }, { connected: false }) });
+  assert.equal((await ler(`/api/canal-whatsapp?agente=${AG}`)).json().estado, 'desconectado');
+  assert.equal((await ler('/api/canal-whatsapp')).json().estado, 'conectado');
+  // ficha desligada: não consulta o gateway
+  await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: { [AG]: fichaZap({ whatsapp: undefined }) } }));
+  const antes = chamadas.length;
+  assert.equal((await ler(`/api/canal-whatsapp?agente=${AG}`)).json().estado, 'desligado');
+  assert.equal(chamadas.length, antes);
+});
+
+test('agente: conectado mostra o final do número que o painel anotou; sem a linha da conta, ainda não está pronto', async (t) => {
+  const { ler, raiz } = await subirComAgente(t, { 'channels.status': comAgente({ linked: true, connected: true }, { connected: true }) });
+  await writeFile(join(raiz, 'estado', 'numeros-dos-chips.json'), JSON.stringify({ [CONTA_AG]: '+5551977776543' }));
+  assert.equal((await ler(`/api/canal-whatsapp?agente=${AG}`)).json().texto, 'O agente está usando o número com final 6543.');
+  const canalSo = criarCanalWhatsapp({ raiz, chamar: async () => LIGADO, comando: async () => ({ codigo: 1, stdout: '' }) });
+  assert.equal((await canalSo.estado({ conta: CONTA_AG })).estado, 'indisponivel');
+});
+
+test('agente: QR, espera e logout vão com a conta dele; o QR de um agente não serve a outro', async (t) => {
+  const { ler, enviar, chamadas } = await subirComAgente(t, { 'web.login.wait': { connected: false, message: 'Still waiting for the QR scan.' } });
+  assert.deepEqual((await enviar('/api/canal-whatsapp/conectar', { agente: AG })).dados, { estado: 'qr', ...TEXTOS.qr, versao: 1 });
+  assert.equal((await ler(`/api/canal-whatsapp/qr?agente=${AG}&v=1`)).res.status, 200);
+  assert.equal((await ler('/api/canal-whatsapp/qr?v=1')).res.status, 404);
+  assert.equal((await enviar('/api/canal-whatsapp/esperar', {})).dados.estado, 'expirou');
+  await enviar('/api/canal-whatsapp/esperar', { agente: AG });
+  const login = chamadas.filter((c) => c.metodo.startsWith('web.login'));
+  assert.deepEqual(login[0].params, { channel: 'whatsapp', accountId: CONTA_AG, timeoutMs: 30000 });
+  assert.equal(login.at(-1).params.accountId, CONTA_AG);
+  const canalSo = criarCanalWhatsapp({ raiz: (await subir(t)).raiz, chamar: async (m, p) => { chamadas.push({ metodo: m, params: p }); return { cleared: true }; } });
+  assert.equal((await canalSo.desconectar({ conta: CONTA_AG })).estado, 'desconectado');
+  assert.deepEqual(chamadas.at(-1), { metodo: 'channels.logout', params: { channel: 'whatsapp', accountId: CONTA_AG } });
+});
+
+test('um número, um agente: o chip que já atende a Revy é desconectado do agente na hora, com o nome de quem tem', async (t) => {
+  const revy = { linked: true, connected: true, self: { e164: '+5551900000001', jid: null, lid: null } };
+  // o diretório devolve o número sem o nono dígito: as duas formas do celular contam como o mesmo número
+  const { enviar, chamadas, raiz } = await subirComAgente(t, { 'channels.status': comAgente(revy, { connected: true }), comando: diretorio({ [CONTA_AG]: '+555100000001' }) });
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true, numero: '+5551933330000' } }));
+  await enviar('/api/canal-whatsapp/conectar', { agente: AG });
+  const fim = (await enviar('/api/canal-whatsapp/esperar', { agente: AG })).dados;
+  assert.equal(fim.estado, 'repetido');
+  assert.match(fim.texto, /já atende Revy/);
+  assert.deepEqual(chamadas.filter((c) => c.metodo === 'channels.logout').map((c) => c.params), [{ channel: 'whatsapp', accountId: CONTA_AG }]);
+  // a Revy não foi tocada e o número da Revy ficou anotado
+  assert.ok(!chamadas.some((c) => c.metodo === 'channels.logout' && !c.params.accountId));
+  assert.deepEqual(JSON.parse(readFileSync(join(raiz, 'estado', 'numeros-dos-chips.json'), 'utf8')), { default: '+5551900000001' });
+});
+
+test('um número, um agente: entre dois agentes também; chip novo fica ligado e anotado', async (t) => {
+  const agentes = { [AG]: fichaZap(), 'zq-outro': fichaZap({ nome: 'Zq Outro' }) };
+  const repetido = await subirComAgente(t, { comando: diretorio({ [CONTA_AG]: '+5551911112222', 'agente-zq-outro': '+5551911112222' }) }, { agentes, modulos: {} });
+  await repetido.enviar('/api/canal-whatsapp/conectar', { agente: AG });
+  const r = (await repetido.enviar('/api/canal-whatsapp/esperar', { agente: AG })).dados;
+  assert.equal(r.estado, 'repetido'); assert.match(r.texto, /Zq Outro/);
+  const novo = await subirComAgente(t, { comando: diretorio({ [CONTA_AG]: '+5551911112222', 'agente-zq-outro': '+5551933334444' }) }, { agentes, modulos: {} });
+  await novo.enviar('/api/canal-whatsapp/conectar', { agente: AG });
+  assert.equal((await novo.enviar('/api/canal-whatsapp/esperar', { agente: AG })).dados.estado, 'conectou');
+  assert.ok(!novo.chamadas.some((c) => c.metodo === 'channels.logout'));
+  assert.deepEqual(JSON.parse(readFileSync(join(novo.raiz, 'estado', 'numeros-dos-chips.json'), 'utf8')), { 'agente-zq-outro': '+5551933334444', [CONTA_AG]: '+5551911112222' });
+});
+
+test('só a Revy no gateway: conectar não lê número nem chama o diretório, como antes', async (t) => {
+  const { chamadas, entrar } = await subir(t); const { post } = await entrar();
+  await post('/api/canal-whatsapp/conectar');
+  assert.equal((await post('/api/canal-whatsapp/esperar')).dados.estado, 'conectou');
+  assert.ok(!chamadas.some((c) => c.metodo === 'comando'));
+});
+
+test('agente de esteira, de prospecção ou que não existe: o canal dá 404 em toda rota e o gateway não é chamado', async (t) => {
+  const agentes = { dev: fichaZap({ esteira: {} }), pro: fichaZap({ prospeccao: {} }) };
+  const { ler, enviar, chamadas } = await subirComAgente(t, {}, { agentes });
+  const antes = chamadas.length;
+  for (const a of ['dev', 'pro', 'sumido', '../x']) {
+    for (const rota of ['', '/andamento', '/qr']) assert.equal((await ler(`/api/canal-whatsapp${rota}?agente=${encodeURIComponent(a)}`)).res.status, 404, `${a} ${rota}`);
+    for (const rota of ['ligar', 'conectar', 'esperar', 'desconectar']) assert.equal((await enviar(`/api/canal-whatsapp/${rota}`, { agente: a, numero: '(51) 99999-0000' })).res.status, 404, `${a} ${rota}`);
+  }
+  assert.equal(chamadas.length, antes);
+});
+
+test('numeroDoDiretorio: só o número do JSON do OpenClaw; saída torta ou falha, null', () => {
+  assert.equal(numeroDoDiretorio(0, 'aviso\n{"kind":"user","id":"+5551900000001","raw":{"e164":"+5551900000001"}}'), '+5551900000001');
+  assert.equal(numeroDoDiretorio(0, '{"id":"5551900000001"}'), '+5551900000001');
+  for (const [c, s] of [[1, '{"id":"+5551900000001"}'], [0, '{"status":"unavailable"}'], [0, 'nada'], [0, '{"id":"jid 123@lid"}']]) assert.equal(numeroDoDiretorio(c, s), null, s);
 });
