@@ -15,9 +15,13 @@ export function anexosDoItem(lista) {
     .filter(a => a && typeof a.salvo === 'string' && NOME_SALVO.test(a.salvo))
     .map(a => ({ salvo: a.salvo, formato: typeof a.formato === 'string' ? a.formato.slice(0, 5).toLowerCase() : '', bytes: Number.isFinite(a.bytes) && a.bytes > 0 ? a.bytes : 0 }));
 }
-// O item como ele é guardado: texto, skill, anexos (só a referência) e a aba dona.
+// O item como ele é guardado: id, texto, skill, anexos (só a referência) e a aba dona.
+// `id`: estável enquanto o item existe (tirar, editar e rodar agora o acham por ele, não pela posição, que outra aba pode
+// mudar). Item que volta à fila (devolver, adiantar) guarda o id que já tinha.
 // `continuar`: o Continuar do aviso de interrompido (o servidor junta as do meio que o agente não leu).
-const itemGuardado = ({ texto = '', skill = null, anexos, continuar } = {}, aba) => ({ texto: String(texto ?? ''), skill: skill ?? null, anexos: anexosDoItem(anexos), aba, ...(continuar === true && { continuar: true }) });
+const ID_DO_ITEM = /^[\w-]{1,64}$/;
+const novoId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+const itemGuardado = ({ id, texto = '', skill = null, anexos, continuar } = {}, aba) => ({ id: typeof id === 'string' && ID_DO_ITEM.test(id) ? id : novoId(), texto: String(texto ?? ''), skill: skill ?? null, anexos: anexosDoItem(anexos), aba, ...(continuar === true && { continuar: true }) });
 
 export function criarFilas({
   guardar = globalThis.localStorage,
@@ -50,7 +54,6 @@ export function criarFilas({
   // compartilha. "Duplicar aba" copia o sessionStorage: se a batida do id é recente, de outra carga e a aba não disse
   // que saiu (pagehide), há duas abas vivas com o mesmo id, e esta ganha um id novo.
   const nonce = globalThis.crypto?.randomUUID?.() ?? String(Math.random());
-  const novoId = () => globalThis.crypto?.randomUUID?.() ?? String(Math.random());
   const aba = abaFixa ?? (() => {
     let id = null;
     try { id = sessao.getItem('vb:fila-aba-id'); } catch { /* sem sessionStorage */ }
@@ -59,12 +62,14 @@ export function criarFilas({
     try { sessao.setItem('vb:fila-aba-id', id); } catch { /* ok */ }
     return id;
   })();
-  // Lê a fila já com os itens de abas mortas adotados por esta.
+  // Lê a fila já com os itens de abas mortas adotados por esta. Item sem id (de antes dos ids) ganha um e a fila é regravada,
+  // para o id ser o mesmo na próxima leitura e nas outras abas.
   const ler = id => {
     const fila = abrir(id);
     let mudou = false;
     const vivas = new Map();
     for (const item of fila.itens) {
+      if (typeof item.id !== 'string' || !ID_DO_ITEM.test(item.id)) { item.id = novoId(); mudou = true; }
       if (item.aba === aba) continue;
       if (!vivas.has(item.aba)) vivas.set(item.aba, item.aba ? viva(item.aba) : false);
       if (!vivas.get(item.aba)) { item.aba = aba; mudou = true; }
@@ -107,13 +112,18 @@ export function criarFilas({
       return item;
     },
     itens: id => ler(id).itens.map(i => ({ ...i, anexos: i.anexos.map(a => ({ ...a })) })),
-    tirar(id, i) {
+    // Tira o item pelo id dele. Já não existe (outra aba o mandou, tirou ou editou): não faz nada e devolve null.
+    tirar(id, idDoItem) {
       const fila = ler(id);
+      const i = fila.itens.findIndex(x => x.id === idDoItem);
+      if (i < 0) return null;
       const [item] = fila.itens.splice(i, 1);
       if (!fila.itens.length) fila.parada = false;
       salvar(id, fila);
-      return item ?? null;
+      return item;
     },
+    // A chave do localStorage da fila de uma conversa: a página ouve o `storage` dela para redesenhar quando outra aba mexe.
+    chaveDe: id => chave(id),
     retomar(id) { const fila = ler(id); fila.parada = false; salvar(id, fila); },
     parada: id => { const fila = ler(id); return fila.itens.length > 0 && fila.parada; },
   };

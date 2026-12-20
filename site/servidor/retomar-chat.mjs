@@ -121,17 +121,28 @@ export function criarRetomada({
   }
 
   const comMeio = (t, r) => ({ ...r, noMeio: r.noMeio ?? (t.meio ?? []) });
+  // O guardado do Continuar é sempre o desta interrupção: sem não lidas, o de uma interrupção antiga sai (senão o próximo
+  // Continuar levaria mensagens velhas).
   const interrompido = async (t, motivo) => {
     const naoLidas = naoLidasDe(t.meio);
     if (naoLidas.length) turnos.guardarContinuar(t.dono, t.conversa, naoLidas);
+    else turnos.apagarContinuar?.(t.conversa);
     return gravar(t, comMeio(t, { mensagem: motivo ? `${AVISO_INTERROMPIDO}\n\n${motivo}` : AVISO_INTERROMPIDO, interrompido: true, continuar: PEDIDO_CONTINUAR }));
   };
-  const parado = (t) => gravar(t, comMeio(t, { mensagem: PARADO, parado: true }));
+  // Turno que terminou (respondido ou parado) não deixa guardado de Continuar: o aviso dele já não é a última fala.
+  const parado = (t) => { turnos.apagarContinuar?.(t.conversa); return gravar(t, comMeio(t, { mensagem: PARADO, parado: true })); };
   const marcarSeguro = async (t, modo, lidas = []) => { try { await marcar(t, modo, lidas); } catch { /* sem a linha, a tela só não diz */ } };
 
   async function retomarUm(k, p) {
     const t = p.turno;
     const h = turnos.abrir({ ...t, retomadas: (t.retomadas ?? 0) + 1 }, t.id);
+    // O turno com as do meio de agora: as que chegaram durante a retomada (aoMeio) entram, com o lida que o envio de novo deu.
+    // As de antes do reinício ficam como estavam: a nota as levou a um envio que falhou, e quem não as tinha lido segue sem ler.
+    const atual = () => {
+      const antes = new Set((t.meio ?? []).map((m) => m.id));
+      const novas = (h.dados().meio ?? []).filter((m) => m && !antes.has(m.id));
+      return novas.length ? { ...t, meio: [...(t.meio ?? []), ...novas] } : t;
+    };
     try {
       await durante(async () => {
         try {
@@ -146,7 +157,7 @@ export function criarRetomada({
             // Ainda rodando (passou do teto, ou Parar): o CLI parado aborta o turno no gateway antes de qualquer coisa nova.
             if (g.estado === "rodando" && t.unidade) await pararUnidade(t.unidade);
             if (p.cancelado) return await parado(t);
-            if (g.estado === "pronto") return await gravar(t, comMeio(t, { mensagem: g.texto, modelo: g.modelo ?? t.escolha?.modelo ?? null, recuperada: true }));
+            if (g.estado === "pronto") { turnos.apagarContinuar?.(t.conversa); return await gravar(t, comMeio(t, { mensagem: g.texto, modelo: g.modelo ?? t.escolha?.modelo ?? null, recuperada: true })); }
           }
           if (p.cancelado) return await parado(t);
           // Nunca dois rodando na mesma sessão: o que sobrou do painel morto sai antes. OpenClaw: o scope do CLI (o CLI parado
@@ -165,16 +176,23 @@ export function criarRetomada({
               r = await rodar({ ...t, ...(unidade && { unidade }) }, { nota, meioAntes, unidade, aoMeio: (meio) => h.atualizar({ meio }), aoProcesso: (processo) => h.atualizar({ processo }) });
               break;
             } catch (e) {
-              // 503: o gateway ainda subindo, a conversa ocupada ou sem vaga para o claude. Espera e tenta de novo.
-              if (e?.status === 503 && i < tentativas && !p.cancelado) { await esperar(esperaTentativaMs); continue; }
+              // 503 passageiro: o gateway ainda subindo, a conversa ocupada ou sem vaga para o claude. Espera e tenta de novo; o Parar
+              // apertado na espera vale. O 503 `fixo` (sem chave, sem login, login expirado, chave recusada) não passa sozinho.
+              if (e?.status === 503 && e.fixo !== true && i < tentativas && !p.cancelado) {
+                await esperar(esperaTentativaMs);
+                if (p.cancelado) return await parado(atual());
+                continue;
+              }
               throw e;
             }
           }
+          turnos.apagarContinuar?.(t.conversa);
           return await gravar(t, comMeio(t, r));
         } catch (e) {
-          if (p.cancelado || e?.status === 499 || e?.cancelado) return await parado(t);
+          if (p.cancelado || e?.status === 499 || e?.cancelado) return await parado(atual());
           log(`Painel: não retomei o turno da conversa ${t.conversa}: ${e?.message ?? e}`);
-          return await interrompido(t, e?.status && e.status < 500 ? e.message : null);
+          // O motivo vai ao aviso quando é frase para o dono: todo 4xx, e o 5xx com frase de produto (`paraODono`).
+          return await interrompido(atual(), e?.status && (e.status < 500 || e.paraODono === true) ? e.message : null);
         }
       });
     } catch (e) {

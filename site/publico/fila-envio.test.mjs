@@ -94,14 +94,44 @@ test('batida da aba mantém os itens dela', () => {
   assert.equal(b.proxima('c1'), null);
 });
 
-test('tirar remove por posição e limpa a parada quando esvazia', () => {
+test('tirar remove pelo id do item e limpa a parada quando esvazia', () => {
   const f = criarFilas({ guardar: guardarFalso(), aba: 'A', agora: relogio() });
   f.por('c1', { texto: 'a' }); f.por('c1', { texto: 'b' });
   f.devolver('c1', { texto: 'z' });
-  assert.equal(f.tirar('c1', 1).texto, 'a');
-  f.tirar('c1', 0); f.tirar('c1', 0);
+  const [z, a, b] = f.itens('c1');
+  assert.equal(f.tirar('c1', a.id).texto, 'a');
+  assert.equal(f.tirar('c1', a.id), null, 'o mesmo id de novo não tira outro');
+  f.tirar('c1', z.id); f.tirar('c1', b.id);
   assert.equal(f.itens('c1').length, 0);
   assert.equal(f.parada('c1'), false);
+});
+
+test('duas abas: o id do item é o mesmo nas duas; o que a outra já mandou ou tirou não tira nada aqui', () => {
+  const guardar = guardarFalso(), t = relogio();
+  const a = criarFilas({ guardar, aba: 'A', agora: t });
+  const b = criarFilas({ guardar, aba: 'B', agora: t });
+  a.por('c1', { texto: 'um' }); a.por('c1', { texto: 'dois' }); a.por('c1', { texto: 'três' });
+  // A aba B desenhou a fila; a A manda o primeiro (a posição de todos muda).
+  const naTelaDeB = b.itens('c1');
+  assert.deepEqual(naTelaDeB.map((i) => i.id), a.itens('c1').map((i) => i.id));
+  assert.equal(a.proxima('c1').texto, 'um');
+  // Tirar em B o "dois" que ela via na posição 1: sai o "dois", não o "três".
+  assert.equal(b.tirar('c1', naTelaDeB[1].id).texto, 'dois');
+  assert.deepEqual(a.itens('c1').map((i) => i.texto), ['três']);
+  // Editar (tirar) em B o "um", que a A já mandou: nada acontece.
+  assert.equal(b.tirar('c1', naTelaDeB[0].id), null);
+  assert.deepEqual(a.itens('c1').map((i) => i.texto), ['três']);
+  assert.equal(a.chaveDe('c1'), 'vb:fila:c1');
+});
+
+test('item de antes dos ids ganha um na leitura, e ele fica o mesmo nas leituras seguintes', () => {
+  const guardar = guardarFalso();
+  guardar.setItem('vb:fila:c1', JSON.stringify({ itens: [{ texto: 'antigo', skill: null, aba: 'A' }] }));
+  const f = criarFilas({ guardar, aba: 'A', agora: relogio() });
+  const id = f.itens('c1')[0].id;
+  assert.match(id, /^[\w-]{1,64}$/);
+  assert.equal(f.itens('c1')[0].id, id);
+  assert.equal(JSON.parse(guardar.getItem('vb:fila:c1')).itens[0].id, id);
 });
 
 test('guardar quebrado não derruba a fila', () => {
@@ -152,9 +182,11 @@ test('anexos: o item guarda só salvo, formato e bytes, e eles voltam em proxima
   assert.deepEqual(item.anexos, [{ salvo: 'recebido-2026-12-20-print.png', formato: 'png', bytes: 2048 }]);
   f.devolver('c1', item);
   assert.deepEqual(f.itens('c1')[0].anexos, item.anexos);
-  f.retomar('c1'); f.tirar('c1', 0);
+  f.retomar('c1'); f.tirar('c1', f.itens('c1')[0].id);
   f.adiantar('c1', { texto: '', anexos: item.anexos });
-  assert.deepEqual(f.itens('c1')[0], { texto: '', skill: null, anexos: item.anexos, aba: 'A' });
+  const { id, ...semId } = f.itens('c1')[0];
+  assert.deepEqual(semId, { texto: '', skill: null, anexos: item.anexos, aba: 'A' });
+  assert.equal(typeof id, 'string');
 });
 
 test('anexos: sem anexo o item tem lista vazia; o que vier torto do localStorage fica de fora', () => {

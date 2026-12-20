@@ -318,6 +318,72 @@ test('gateway ainda subindo (503): espera e tenta de novo', async (t) => {
   assert.equal(gravados[0][1].mensagem, 'agora foi');
 });
 
+test('Parar na espera entre tentativas (503): não roda de novo e a conversa fica com o parado', async (t) => {
+  let r;
+  const ctx = await retomadaCom(t, { motor: 'claude-code' }, {
+    rodar: () => { throw Object.assign(new Error('Esta conversa ainda está respondendo. Aguarde ou abra outra.'), { status: 503 }); },
+    opcoes: { esperar: async () => { r.cancelar('ana', CONVERSA); } },
+  });
+  r = ctx.r;
+  await r.retomar();
+  assert.equal(ctx.rodados.length, 1);
+  assert.equal(ctx.gravados.length, 1);
+  assert.equal(ctx.gravados[0][1].mensagem, PARADO);
+});
+
+test('503 que não passa sozinho (sem chave, sem login, chave recusada): não repete e o aviso leva o motivo', async (t) => {
+  const { doProduto } = await import('./claude-code.mjs');
+  const { SEM_CHAVE_DO_DEEPSEEK } = await import('../../ops/agente/modelo.mjs');
+  for (const frase of [SEM_CHAVE_DO_DEEPSEEK, 'O Claude não está logado na VPS. Rode /login na VPS.']) {
+    const { r, gravados, rodados } = await retomadaCom(t, { motor: 'claude-code' }, { rodar: () => { throw doProduto(503, frase); } });
+    await r.retomar();
+    assert.equal(rodados.length, 1, 'uma tentativa só');
+    assert.equal(gravados[0][1].mensagem, `${AVISO_INTERROMPIDO}\n\n${frase}`);
+  }
+  // 5xx com frase de produto (falhaDoClaude): o motivo vai; 5xx sem ela (erro cru), não.
+  const a = await retomadaCom(t, { motor: 'claude-code' }, { rodar: () => { throw doProduto(502, 'O Claude terminou com erro: deu ruim'); } });
+  await a.r.retomar();
+  assert.equal(a.gravados[0][1].mensagem, `${AVISO_INTERROMPIDO}\n\nO Claude terminou com erro: deu ruim`);
+  const b = await retomadaCom(t, { motor: 'claude-code' }, { rodar: () => { throw Object.assign(new Error('ECONNRESET 10.0.0.1'), { status: 500 }); } });
+  await b.r.retomar();
+  assert.equal(b.gravados[0][1].mensagem, AVISO_INTERROMPIDO);
+});
+
+test('retomada que falha depois de ler mensagens novas: elas entram na conversa; as de antes que ele não leu seguem para o Continuar', async (t) => {
+  const meio = [{ id: 'm1', texto: 'antes, não lida', anexos: [], quando: 10, lida: false }];
+  const { r, gravados, dir } = await retomadaCom(t, { motor: 'claude-code', meio }, {
+    rodar: (tt, o) => {
+      o.aoMeio([...o.meioAntes, { id: 'n1', texto: 'mandei durante a retomada', anexos: [], quando: 30, lida: true }, { id: 'n2', texto: 'e esta não leu', anexos: [], quando: 40, lida: false }]);
+      throw Object.assign(new Error('O limite da conta acabou.'), { status: 429 });
+    },
+  });
+  await r.retomar();
+  const res = gravados[0][1];
+  assert.equal(res.interrompido, true);
+  assert.deepEqual(res.noMeio.map((m) => m.id), ['m1', 'n1', 'n2']);
+  assert.deepEqual(criarTurnosEmCurso({ pasta: dir }).lerContinuar('ana', CONVERSA).map((m) => m.id), ['m1', 'n2']);
+});
+
+test('Continuar: toda interrupção nova troca o guardado; sem não lidas, ou com o turno terminado, ele sai', async (t) => {
+  const velho = (dir) => criarTurnosEmCurso({ pasta: dir }).guardarContinuar('ana', CONVERSA, [{ id: 'v1', texto: 'velha', lida: false }]);
+  const lerGuardado = (dir) => criarTurnosEmCurso({ pasta: dir }).lerContinuar('ana', CONVERSA).map((m) => m.id);
+  // Interrompido sem não lidas: o guardado velho sai.
+  const a = await retomadaCom(t, { motor: 'claude-code', meio: [] }, { rodar: () => { throw Object.assign(new Error('Esse agente não existe mais.'), { status: 404 }); } });
+  velho(a.dir);
+  await a.r.retomar();
+  assert.deepEqual(lerGuardado(a.dir), []);
+  // Interrompido com não lidas: troca o velho pelas desta vez.
+  const b = await retomadaCom(t, { motor: 'claude-code', meio: [{ id: 'n1', texto: 'nova', lida: false }] }, { rodar: () => { throw Object.assign(new Error('Esse agente não existe mais.'), { status: 404 }); } });
+  velho(b.dir);
+  await b.r.retomar();
+  assert.deepEqual(lerGuardado(b.dir), ['n1']);
+  // Retomou e respondeu: o turno terminou, o guardado sai.
+  const c = await retomadaCom(t, { motor: 'claude-code', meio: [] });
+  velho(c.dir);
+  await c.r.retomar();
+  assert.deepEqual(lerGuardado(c.dir), []);
+});
+
 test('Parar com o gateway ainda rodando: o scope do CLI é parado (o CLI aborta o turno) e a conversa fica com o parado', async (t) => {
   const { r, gravados, rodados, parados } = await retomadaCom(t, { motor: 'openclaw', unidade: 'brain-chat-u1' }, { lerGateway: async () => ({ estado: 'rodando' }) });
   const indo = r.retomar();

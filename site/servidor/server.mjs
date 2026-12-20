@@ -311,6 +311,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // turno em curso (turnosDoChat.abrir) e o apaga quando a troca já está no banco; o que sobrou é retomado na subida
   // (servidor.retomarChat, chamado por iniciar()). Aqui fica o que a rota faz depois da resposta: banco, gasto, rotina e push.
   const estadoDosPassos = () => estadoOpenClaw ?? estadoDoOpenClaw();
+  // As do meio que o agente não chegou a ler (`naoLidas` do claude-code.mjs): ficam na conversa depois da resposta, como perguntas
+  // pendentes (`naoLida`), para não sumirem se a página recarregar antes da resposta HTTP. A página viva as põe de volta na fila
+  // dela e o próximo salvar regrava a conversa sem elas; a que abre depois as mostra com o botão Mandar (conversa.js).
+  const pendentesDoMeio = (r) => (Array.isArray(r?.naoLidas) ? r.naoLidas : []).filter(m => typeof m?.texto === 'string' && m.texto.trim()).map(m => ({ role: 'user', texto: m.texto, naoLida: true, ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.anexos?.length && { anexos: m.anexos.map(nome => ({ nome })) }) }));
   const gravarRetomado = async (t, r) => {
     const anexos = Array.isArray(t.anexos) && t.anexos.length ? t.anexos.map(nome => ({ nome })) : null;
     const pergunta = { role: 'user', texto: t.texto ?? '', ...(typeof t.skill === 'string' && { skill: t.skill }), ...(anexos && { anexos }) };
@@ -320,7 +324,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     const fala = { role: 'assistant', texto, ...(modelo && { modelo }), ...(Number.isFinite(r.custo) && { custo: r.custo }), ...(r.uso && { uso: r.uso }), ...(r.interrompido && { interrompido: true, continuar: r.continuar }), retomada: true };
     const comConta = t.motor === 'claude-code' && typeof t.conta === 'string' && contasClaudeLigado();
     try {
-      await conversas.registrar(t.dono, { id: t.conversa, projeto: typeof t.projeto === 'string' ? t.projeto : null, modelo: t.motor === 'claude-code' ? (t.modelo ?? null) : (t.escolha?.modelo ?? null), esforco: (t.motor === 'claude-code' ? t.esforco : t.escolha?.esforco) ?? null, ...(t.agente && { agente: t.agente }), ...(comConta && { contaClaude: t.conta }), mensagens: [pergunta, ...doMeio, fala] });
+      await conversas.registrar(t.dono, { id: t.conversa, projeto: typeof t.projeto === 'string' ? t.projeto : null, modelo: t.motor === 'claude-code' ? (t.modelo ?? null) : (t.escolha?.modelo ?? null), esforco: (t.motor === 'claude-code' ? t.esforco : t.escolha?.esforco) ?? null, ...(t.agente && { agente: t.agente }), ...(comConta && { contaClaude: t.conta }), mensagens: [pergunta, ...doMeio, fala, ...pendentesDoMeio(r)] });
     } catch (e) { if (!e?.status) console.error(`Painel: a conversa retomada não foi gravada: ${e?.message ?? e}`); }
     if (t.motor === 'openclaw' && Number.isFinite(r.custo)) { try { await gastos.registrar({ pessoa: t.dono, conversa: t.conversa, modelo, custo: r.custo }); } catch { /* sem banco */ } }
     if (!r.interrompido && !r.parado && t.podePropor) { try { await proporRotinaDaFala(raiz, t.dono, t.agente ?? REVY, texto, agora()); } catch { /* a fala já foi */ } }
@@ -1578,13 +1582,14 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             // Skill, projeto e resumo: as mesmas notas do chat no gateway (contexto-da-conversa.mjs).
             const contexto = {...(dados.skill !== undefined && dados.skill !== null && {skill:dados.skill,chamada:dados.chamada === true}),...(dados.projeto !== undefined && dados.projeto !== null && {projeto:dados.projeto}),...(dados.resumo !== undefined && dados.resumo !== null && {resumo:dados.resumo})};
             const r = await claudeCode.enviar({texto:paraOAgente(dados.texto),conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...contexto,...(motor && {agente:motor.agente}),ouvirNoMeio:!desfazerApresentacao,...(notaContinuar && {nota:notaContinuar}),...(turno && {aoMeio:(meio) => turno.atualizar({meio}),aoProcesso:(processo) => turno.atualizar({processo})})});
-            if (notaContinuar) turnosDoChat.apagarContinuar(dados.conversa.toLowerCase());
+            // Turno que terminou (respondido ou parado): o guardado de um Continuar antigo sai, usado ou não (o aviso dele já não é a última fala).
+            if (typeof dados.conversa === 'string') turnosDoChat.apagarContinuar(dados.conversa.toLowerCase());
             const pergunta = {role:'user',texto:dados.texto,...(typeof dados.skill === 'string' && {skill:dados.skill}),...(anexos && {anexos:anexos.map(nome => ({nome}))})};
             // As mensagens que o Claude leu no meio do turno ficam entre a pergunta e a resposta, que já conta com elas.
             const doMeio = (r.noMeio ?? []).map(m => ({role:'user',texto:m.texto,quando:m.quando,...(m.anexos?.length && {anexos:m.anexos.map(nome => ({nome}))})}));
             const fala = {role:'assistant',texto:r.mensagem,modelo:r.modelo,...(r.uso && {uso:r.uso})};
             // A apresentação não grava a pergunta: o pedido escondido nunca é mensagem do dono.
-            try { await conversas.registrar(quem,{id:dados.conversa,projeto:typeof dados.projeto === 'string' ? dados.projeto : null,modelo:modeloCC,esforco:dados.esforco ?? null,...(motor && {agente:motor.agente}),...(comConta && {contaClaude:conta}),mensagens:desfazerApresentacao ? [fala] : [pergunta,...doMeio,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
+            try { await conversas.registrar(quem,{id:dados.conversa,projeto:typeof dados.projeto === 'string' ? dados.projeto : null,modelo:modeloCC,esforco:dados.esforco ?? null,...(motor && {agente:motor.agente}),...(comConta && {contaClaude:conta}),mensagens:desfazerApresentacao ? [fala] : [pergunta,...doMeio,fala,...pendentesDoMeio(r)]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
             desfazerApresentacao?.concluir();
             await proporDaFala(quem,motor,r.mensagem);
             avisoDeAgente.avisar({pessoa:quem,agente:motor?.agente ?? null,evento:'resposta',titulo:RESPONDEU,conversa:dados.conversa}).catch(() => {});
@@ -1622,7 +1627,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           let r;
           try { r = await agente.enviar({...dados,texto:paraOAgente(dados.texto),navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined,...(motor && {entrada:motor.entrada,agente:motor.agente}),unidade,nota:notaContinuar}); }
           catch (e) { if (e.status === 499) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal}); throw e; }
-          if (notaContinuar) turnosDoChat.apagarContinuar(dados.conversa.toLowerCase());
+          // Turno que terminou (respondido ou parado): o guardado de um Continuar antigo sai, usado ou não.
+          if (typeof dados.conversa === 'string') turnosDoChat.apagarContinuar(dados.conversa.toLowerCase());
           if (r.parado) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal});
           try { await gastos.registrar({pessoa:quem,conversa:dados.conversa?.toLowerCase() ?? null,modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica só na resposta */ }
           // A troca vai para o histórico já aqui: o celular com a tela apagada não chega a salvar. O salvar do navegador, se vier, regrava com passos e prints.

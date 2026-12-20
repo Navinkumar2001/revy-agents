@@ -63,6 +63,9 @@ setInterval(() => { filas.bater(); seguirFila(conversa); }, 20_000);
 // Aba escondida tem timer contido: bate ao voltar e ao sair (o 'saiu' deixa o id ser reassumido após recarregar).
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { filas.bater(); seguirFila(conversa); } else filas.bater(); });
 addEventListener('pagehide', () => filas.sair());
+// Outra aba mexeu na fila desta conversa (pôs, mandou, tirou, editou): o desenho acompanha, para nenhuma ação valer sobre um item
+// que já não está ali. `key` null: o localStorage inteiro foi limpo.
+addEventListener('storage', (e) => { if (conversa && (e.key === null || e.key === filas.chaveDe(conversa))) { pintarFila(); controles(); } });
 // Skill chamada com `/`: skills do projeto, a escolhida (chip) e o item destacado no popover.
 let skills = [], skillEscolhida = null, achadas = [], destaque = 0;
 // slug -> título, para o passo "Usando a skill …" dizer o nome que o dono vê (o slug fica na dica)
@@ -2799,6 +2802,9 @@ function acrescentar(novas) {
     }
   } finally { if (trocandoEco) { trocandoEco = false; pintarEsteira(); } completarTraces(); }
   inicio(); controles(); pintarContexto();
+  // A fala que chegou pela leitura (a página recarregou no meio do turno) pode ser o aviso com Continuar ou vir seguida das
+  // mensagens que o agente não leu (Mandar).
+  pintarContinuar();
 }
 // Trocou de conversa (abrir, retomar, nova): zera o card e vê se a nova é de card.
 function trocouConversa() {
@@ -3317,41 +3323,43 @@ function seguirFila(id) {
 }
 // "Rodar agora" de um item da fila: ele vai para a frente e o turno em curso para guardando o trabalho; quando a
 // resposta parada chega, `concluir` chama `seguirFila` e ele sai. Sem turno em curso (fila parada), sai já.
-function rodarAgora(i) {
-  const item = filas.tirar(conversa, i); if (!item) return;
-  filas.adiantar(conversa, item); filaAberta = -1;
+function rodarAgora(idItem) {
+  const item = filas.tirar(conversa, idItem); if (!item) { filaAberta = null; pintarFila(); return; }
+  filas.adiantar(conversa, item); filaAberta = null;
   if (filas.parada(conversa)) { filas.retomar(conversa); $('chat-erro').hidden = true; }
   pintarFila(); controles();
   if (ocupada()) { if (!emCurso.get(conversa)?.cancelado) $('cancelar').click(); } else seguirFila(conversa);
 }
 // A fila aparece na conversa, como no Claude: cada item é uma bolha tracejada depois do turno em curso. Clique
-// (ou Esc, no primeiro) abre nela Rodar agora, Editar e Tirar. `filaAberta` é o índice aberto (-1: nenhum). O desenho do item é
-// o mesmo da mensagem que espera na conversa de card (fila-lista.mjs).
-let filaAberta = -1;
-function editarDaFila(i) {
-  const tirado = filas.tirar(conversa, i); if (!tirado) return;
+// (ou Esc, no primeiro) abre nela Rodar agora, Editar e Tirar. `filaAberta` é o id do item aberto (null: nenhum). As ações acham
+// o item pelo id, nunca pela posição: outra aba pode ter mandado, tirado ou editado um item desde o desenho; o que já não existe
+// não faz nada. O desenho do item é o mesmo da mensagem que espera na conversa de card (fila-lista.mjs).
+let filaAberta = null;
+function editarDaFila(idItem) {
+  const tirado = filas.tirar(conversa, idItem); if (!tirado) { filaAberta = null; pintarFila(); return; }
   const campo = $('pedido');
   if (tirado.texto) campo.value = campo.value.trim() ? `${campo.value.trimEnd()}\n${tirado.texto}` : tirado.texto;
   if (tirado.skill && !skillEscolhida) escolher(tirado.skill);
   devolverAnexosAoCampo(tirado.anexos);
-  filaAberta = -1; pintarFila(); controles(); campo.focus();
+  filaAberta = null; pintarFila(); controles(); campo.focus();
 }
 function pintarFila() {
   const lista = $('fila-envio'), fila = filas.itens(conversa);
-  if (filaAberta >= fila.length) filaAberta = -1;
+  if (filaAberta !== null && !fila.some(item => item.id === filaAberta)) filaAberta = null;
   const botao = (texto, classe, acao) => { const b = elemento('button', texto, classe); b.type = 'button'; b.addEventListener('click', e => { e.stopPropagation(); acao(); }); return b; };
-  const itens = fila.map((item, i) => {
+  const itens = fila.map((item) => {
     const li = elemento('li', undefined, 'cv-fila-item');
+    li.dataset.id = item.id;
     itemDaFila(li, {
       texto: (item.skill ? `/${item.skill} ` : '') + item.texto,
       anexos: anexosParaMostrar(item.anexos),
       dica: ocupada() ? 'Na fila · Esc para rodar agora' : 'Na fila',
-      aberto: i === filaAberta,
-      aoAlternar: () => { filaAberta = filaAberta === i ? -1 : i; pintarFila(); },
+      aberto: item.id === filaAberta,
+      aoAlternar: () => { filaAberta = filaAberta === item.id ? null : item.id; pintarFila(); },
       acoes: {
-        agora: () => rodarAgora(i),
-        editar: () => editarDaFila(i),
-        tirar: () => { filas.tirar(conversa, i); filaAberta = -1; pintarFila(); controles(); },
+        agora: () => rodarAgora(item.id),
+        editar: () => editarDaFila(item.id),
+        tirar: () => { filas.tirar(conversa, item.id); filaAberta = null; pintarFila(); controles(); },
       },
     });
     return li;
@@ -3370,7 +3378,7 @@ function pintarFila() {
 }
 // Esc com fila: abre (ou fecha) o primeiro item e leva o foco ao "Rodar agora".
 function mostrarFila(abrir) {
-  filaAberta = abrir ? 0 : -1; pintarFila();
+  filaAberta = abrir ? (filas.itens(conversa)[0]?.id ?? null) : null; pintarFila();
   if (abrir) $('fila-envio').querySelector('.cv-fila-item.aberto .cv-fila-agora')?.focus();
 }
 // A ponta do card (pergunta, avisos, ações) e a fila ficam sempre depois da última mensagem. O que entra depois da ponta vai
@@ -3537,12 +3545,13 @@ const rotinaValida = (r) => (r && typeof r === 'object' && typeof r.nome === 'st
 // Desenha uma conversa do histórico na tela, trocando a que estava.
 const mensagensDe = (entrada) => entrada.mensagens
   .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
-  .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'assistant' && m.andamento === true && { andamento: true }), ...(m.role === 'assistant' && m.interrompido === true && { interrompido: true, continuar: typeof m.continuar === 'string' && m.continuar.trim() ? m.continuar.slice(0, 8000) : 'Continue de onde parou.' }), ...(m.role === 'assistant' && typeof m.sessao === 'string' && { sessao: m.sessao, ...(Number.isSafeInteger(m.trecho) && m.trecho > 0 && { trecho: m.trecho }) }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }) }));
+  .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'assistant' && m.andamento === true && { andamento: true }), ...(m.role === 'assistant' && m.interrompido === true && { interrompido: true, continuar: typeof m.continuar === 'string' && m.continuar.trim() ? m.continuar.slice(0, 8000) : 'Continue de onde parou.' }), ...(m.role === 'assistant' && typeof m.sessao === 'string' && { sessao: m.sessao, ...(Number.isSafeInteger(m.trecho) && m.trecho > 0 && { trecho: m.trecho }) }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }), ...(m.role === 'user' && m.naoLida === true && { naoLida: true }) }));
 function desenharSalva(m) {
   const d = desenhar(m.role, m.texto, false, m.skill, m.anexos, m.custo != null ? { valor: m.custo, modelo: m.modelo } : null);
   d.dataset.quando = Number.isFinite(m.quando) ? m.quando : 0; d.dataset.hora = d.dataset.quando;
   if (m.resumo) marcarResumo(d);
   if (m.rotina) marcarRotina(d, m.rotina);
+  if (m.naoLida) { d._m = m; d.classList.add('nao-lida'); }
   if (m.role === 'assistant') { d._m = m; if (m.andamento) d.classList.add('andamento'); if (m.interrompido) d.classList.add('interrompido'); anexarPassos(d, m); anexarAprovacoes(d, m.aprovacoes); }
   return d;
 }
@@ -3552,7 +3561,8 @@ function desenharSalva(m) {
 function pintarContinuar() {
   const raiz = $('conversa');
   raiz.querySelectorAll('.cv-continuar').forEach(n => n.remove());
-  const ultima = [...raiz.querySelectorAll(':scope > .cv-msg:not(.digitando)')].at(-1);
+  const falas = [...raiz.querySelectorAll(':scope > .cv-msg:not(.digitando)')], ultima = falas.at(-1);
+  if (ultima?._m?.naoLida && !somenteLeitura) return pintarMandar(falas);
   if (!ultima?._m?.interrompido || emCurso.has(conversa) || somenteLeitura) return;
   const pe = elemento('div', undefined, 'cv-continuar'), botao = elemento('button', 'Continuar', 'cv-continuar-botao');
   botao.type = 'button';
@@ -3564,6 +3574,29 @@ function pintarContinuar() {
   });
   pe.append(botao);
   ultima.querySelector('.cv-corpo')?.append(pe);
+}
+// Mensagens do meio do turno que o agente não chegou a ler, gravadas pelo servidor depois da resposta (`naoLida`): a página que
+// esperava a resposta recarregou e não pôde pô-las na fila. Ficam no fim da conversa com Mandar, que as tira da conversa e as
+// põe na fila (saem uma por vez, como qualquer item). A página viva nunca as vê: ela as põe na fila e o salvar as tira do banco.
+function pintarMandar(falas) {
+  const doFim = [];
+  for (let i = falas.length - 1; i >= 0 && falas[i]._m?.naoLida; i--) doFim.unshift(falas[i]);
+  const ultima = doFim.at(-1);
+  const pe = elemento('div', undefined, 'cv-continuar cv-mandar');
+  pe.append(elemento('p', doFim.length === 1 ? 'Esta mensagem não chegou ao agente.' : 'Estas mensagens não chegaram ao agente.', 'cv-nao-lida-dica'));
+  const botao = elemento('button', 'Mandar', 'cv-continuar-botao');
+  botao.type = 'button';
+  botao.addEventListener('click', () => {
+    const id = conversa, saem = new Set(doFim.map(d => d._m));
+    pe.remove();
+    for (const d of doFim) d.remove();
+    atuais = atuais.filter(m => !saem.has(m));
+    for (const m of saem) filas.por(id, { texto: m.texto, skill: null, anexos: (m.anexos ?? []).map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes })) });
+    persistir();
+    pintarFila(); controles(); seguirFila(id);
+  });
+  pe.append(botao);
+  ultima.after(pe);
 }
 function mostrar(entrada) {
   if (telaAtual) { telaAtual = null; pintarTela(); }
@@ -3791,7 +3824,7 @@ document.addEventListener('keydown', e => {
   if (e.defaultPrevented || !ocupada() || e.target.closest?.('dialog, select, #troca-modelo')) return;
   if (!$('lista-projetos').hidden || document.documentElement.classList.contains('sb-gaveta')) return;
   const selecionado = Boolean(window.getSelection()?.toString()) || (e.target.selectionStart != null && e.target.selectionStart !== e.target.selectionEnd);
-  const acao = atalhoDeEnvio(e, { selecionado, ocupada: true, temFila: filas.itens(conversa).length > 0, mostrando: filaAberta >= 0 });
+  const acao = atalhoDeEnvio(e, { selecionado, ocupada: true, temFila: filas.itens(conversa).length > 0, mostrando: filaAberta !== null });
   if (acao === 'agora') { e.preventDefault(); agoraJa(); }
   else if (acao === 'mostrar' || acao === 'esconder') { e.preventDefault(); mostrarFila(acao === 'mostrar'); }
 });
