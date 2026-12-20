@@ -12,6 +12,7 @@ import { exemplosDaPessoa } from './exemplos.mjs';
 import { contextoDaTela } from './tela.mjs';
 import { criarTelegram } from './telegram.mjs';
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { executorDe } from '../../ops/rotinas/evento.mjs';
 import { filaDe, pendentes, aprovar, recusar, mensagemDaProposta, linhasDoEvento, ler as lerDaEmpresa } from '../../ops/empresa/brain.mjs';
 import { detalheDaRotina, liberarAcao, liberarArriscada } from '../../ops/aprovacao/rotinas.mjs';
@@ -35,7 +36,9 @@ import { criarCanalWhatsapp, TEXTOS as TEXTOS_ZAP } from './canal-whatsapp.mjs';
 import { estadoDoOpenClaw } from '../../ops/operacao/consumo.mjs';
 import { lerPassos, lerTurnoAtual, lerTurnos, registrarPasso as gravarPasso } from '../../ops/agente/passos.mjs';
 import { fimDaSaida } from '../publico/passos.mjs';
-import { segredosPadrao } from '../../ops/comum/mascara.mjs';
+import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
+import { criarRetomada, criarTurnosEmCurso, PASTA_DOS_TURNOS } from './retomar-chat.mjs';
+import { turnoNoGateway } from '../../ops/agente/turno-no-gateway.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
 import { criarExecutorDeRotinas } from '../../ops/rotinas/executor-claude.mjs';
 import { filaNoBanco } from '../../ops/rotinas/fila.mjs';
@@ -297,13 +300,56 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
 }
 
 export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
-  conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados }) {
+  conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados, turnosDoChat = criarTurnosEmCurso({ pasta: PASTA_DOS_TURNOS(raiz) }), lerGateway = null, pararUnidade = pararScopeDoChat, esperasDaRetomada = {} }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const logosFalhas = new Map(); // logo de app do catálogo que não veio: slug -> hora da tentativa
   const canal = { estado: undefined, quando: -Infinity, lendo: false };
   // Conversa em andamento segura o deploy automático (ops/operacao/ocupado.mjs); sem `ocupacao` (testes) não marca nada.
   const durante = (fn) => (ocupacao ? ocupacao.durante(fn) : fn());
+  // Retomar depois de reiniciar (retomar-chat.mjs): os turnos que o painel anterior deixou no meio. A rota de cada motor grava o
+  // turno em curso (turnosDoChat.abrir) e o apaga quando a troca já está no banco; o que sobrou é retomado na subida
+  // (servidor.retomarChat, chamado por iniciar()). Aqui fica o que a rota faz depois da resposta: banco, gasto, rotina e push.
+  const estadoDosPassos = () => estadoOpenClaw ?? estadoDoOpenClaw();
+  const gravarRetomado = async (t, r) => {
+    const anexos = Array.isArray(t.anexos) && t.anexos.length ? t.anexos.map(nome => ({ nome })) : null;
+    const pergunta = { role: 'user', texto: t.texto ?? '', ...(typeof t.skill === 'string' && { skill: t.skill }), ...(anexos && { anexos }) };
+    const doMeio = (r.noMeio ?? []).filter(m => typeof m?.texto === 'string').map(m => ({ role: 'user', texto: m.texto, ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.anexos?.length && { anexos: m.anexos.map(nome => ({ nome })) }) }));
+    const texto = mascarar(String(r.mensagem ?? ''), segredosPadrao()) || '(sem texto)';
+    const modelo = r.modelo ?? t.modelo ?? t.escolha?.modelo ?? null;
+    const fala = { role: 'assistant', texto, ...(modelo && { modelo }), ...(Number.isFinite(r.custo) && { custo: r.custo }), ...(r.uso && { uso: r.uso }), ...(r.interrompido && { interrompido: true, continuar: r.continuar }), retomada: true };
+    const comConta = t.motor === 'claude-code' && typeof t.conta === 'string' && contasClaudeLigado();
+    try {
+      await conversas.registrar(t.dono, { id: t.conversa, projeto: typeof t.projeto === 'string' ? t.projeto : null, modelo: t.motor === 'claude-code' ? (t.modelo ?? null) : (t.escolha?.modelo ?? null), esforco: (t.motor === 'claude-code' ? t.esforco : t.escolha?.esforco) ?? null, ...(t.agente && { agente: t.agente }), ...(comConta && { contaClaude: t.conta }), mensagens: [pergunta, ...doMeio, fala] });
+    } catch (e) { if (!e?.status) console.error(`Painel: a conversa retomada não foi gravada: ${e?.message ?? e}`); }
+    if (t.motor === 'openclaw' && Number.isFinite(r.custo)) { try { await gastos.registrar({ pessoa: t.dono, conversa: t.conversa, modelo, custo: r.custo }); } catch { /* sem banco */ } }
+    if (!r.interrompido && !r.parado && t.podePropor) { try { await proporRotinaDaFala(raiz, t.dono, t.agente ?? REVY, texto, agora()); } catch { /* a fala já foi */ } }
+    const aviso = avisoDeResposta(raiz, t.agente ?? null, t.conversa);
+    push.avisar(t.dono, r.interrompido ? { ...aviso, titulo: 'Resposta interrompida', corpo: 'O painel reiniciou no meio da resposta. Toque para continuar.' } : aviso, { agora: agora() }).catch(() => {});
+  };
+  // O envio de novo, pelo mesmo motor e com o mesmo pedido da rota. Agente apagado: 404, e a conversa fica com Continuar.
+  const rodarRetomado = async (t, { nota, meioAntes, unidade, aoMeio }) => {
+    const motor = t.agente ? motorDoAgente(raiz, t.dono, t.agente) : null;
+    const texto = typeof t.texto === 'string' && t.texto.trim() ? comFormatoDoPainel(t.texto) : t.texto;
+    if (t.motor === 'claude-code') {
+      return claudeCode.enviar({ texto, conversa: t.conversa, esforco: t.esforco ?? undefined, pessoa: t.dono, conta: t.conta ?? undefined, anexos: t.anexos?.length ? t.anexos : undefined, modelo: t.modelo ?? undefined,
+        ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.projeto && { projeto: t.projeto }), ...(t.resumo && { resumo: t.resumo }), ...(motor && { agente: motor.agente }),
+        ouvirNoMeio: true, nota, meioAntes, aoMeio });
+    }
+    if (motor?.soClaudeCode) throw erro(409, 'Esse agente roda no Claude Code.');
+    return agente.enviar({ texto, conversa: t.conversa, ...(typeof t.skill === 'string' && { skill: t.skill, chamada: t.chamada === true }), ...(t.anexos?.length && { anexos: t.anexos }), ...(t.projeto && { projeto: t.projeto }), ...(t.navegador && { navegador: t.navegador }),
+      ...(t.tela && { tela: t.tela }), ...(t.criar && { criar: t.criar }), ...(t.resumo && { resumo: t.resumo }), escolha: t.escolha ?? {}, pessoa: t.sessao ?? undefined, ...(motor && { entrada: motor.entrada, agente: motor.agente }), nota, unidade });
+  };
+  // A linha "o painel reiniciou" nos passos ao vivo; as do meio que entram pela nota contam como lidas (a tela as sobe).
+  const marcarRetomada = (t, modo, lidas = []) => {
+    for (const id of lidas) gravarPasso(estadoDosPassos(), t.conversa.toLowerCase(), { tipo: 'lida', id }, { agora: agora(), segredos: segredosPadrao() });
+    gravarPasso(estadoDosPassos(), t.conversa.toLowerCase(), { tipo: 'retomada', modo }, { agora: agora(), segredos: segredosPadrao() });
+  };
+  const retomada = criarRetomada({
+    turnos: turnosDoChat, agora, durante, rodar: rodarRetomado, gravar: gravarRetomado, marcar: marcarRetomada, pararUnidade,
+    lerGateway: lerGateway ?? ((t) => turnoNoGateway({ estado: estadoDosPassos(), entrada: t.entrada ?? t.dono, conversa: t.conversa.toLowerCase(), desde: t.desde })),
+    ...esperasDaRetomada,
+  });
   // Esteira do Desenvolvedor (entrega 1): só existe com o módulo ligado na subida. Desligado, nada muda no painel.
   // Em produção `banco` é a função preguiçosa (ops/comum/banco.mjs); a esteira e as rotas dela esperam o objeto com `consultar`.
   // WhatsApp pessoal da tela Conexões (whatsapp-pessoal.mjs): o da própria pessoa, não o canal WhatsApp da Revy.
@@ -947,7 +993,13 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{conversas:await conversas.listar(quem,{agente})});
           }
           // Turnos que o agente ainda está respondendo: quem volta à página redesenha a pergunta e a bolha.
-          if (caminho === '/api/agente/andamento') { resposta.setHeader('Cache-Control','no-store'); return json(200,{andamento:[...agente.andamento(sessaoAtual.pessoa ?? undefined),...(ehDono() ? claudeCode.andamento(dono()).map(a => ({...a,claudeCode:true})) : [])],falhas:[...(agente.falhas?.(sessaoAtual.pessoa ?? undefined) ?? []),...(ehDono() ? claudeCode.falhas?.(dono()) ?? [] : [])]}); }
+          if (caminho === '/api/agente/andamento') {
+            resposta.setHeader('Cache-Control','no-store');
+            const vivos = [...agente.andamento(sessaoAtual.pessoa ?? undefined),...(ehDono() ? claudeCode.andamento(dono()).map(a => ({...a,claudeCode:true})) : [])];
+            // Turno que o painel anterior deixou no meio e esta subida está retomando: segue em andamento para a página que voltou.
+            let retomando = [];
+            try { const ja = new Set(vivos.map(a => a.conversa)); retomando = retomada.andamento(dono()).filter(a => !ja.has(a.conversa)); } catch { /* sem dono: nada a retomar */ }
+            return json(200,{andamento:[...vivos,...retomando],falhas:[...(agente.falhas?.(sessaoAtual.pessoa ?? undefined) ?? []),...(ehDono() ? claudeCode.falhas?.(dono()) ?? [] : [])]}); }
           if (caminho === '/api/claude-code/estado') {
             if (!terminalLigado()) return json(404,{erro:'Página não encontrada.'});
             if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
@@ -1377,13 +1429,14 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // Botão de parar: o único jeito de cortar um turno. Fechar a aba ou ir para outra tela não para o agente.
         if (caminho === '/api/agente/cancelar') {
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
-          return json(200,{cancelado:agente.cancelar({conversa:dados.conversa,pessoa:sessaoAtual.pessoa ?? undefined})});
+          // Turno que esta subida ainda retoma (esperando o gateway ou o envio de novo): o Parar vale para ele também.
+          return json(200,{cancelado:agente.cancelar({conversa:dados.conversa,pessoa:sessaoAtual.pessoa ?? undefined}) || (typeof dados.conversa === 'string' && retomada.cancelar(dono(),dados.conversa))});
         }
         if (caminho === '/api/claude-code/cancelar') {
           if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
           if (typeof dados.conversa !== 'string' || !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           const c = claudeCode.cancelar({conversa:dados.conversa,pessoa:dono()});
-          return json(200,c?.fechando ? {cancelado:false,fechando:true} : {cancelado:c});
+          return json(200,c?.fechando ? {cancelado:false,fechando:true} : {cancelado:c || retomada.cancelar(dono(),dados.conversa)});
         }
         // Mensagem com o turno do Claude Code em curso: entra na próxima pausa entre passos (`agora`: corta o passo). Sem turno que
         // ouça, `entregue: false` e a tela a manda como o próximo turno. Na-frente: corta o passo para ele ler as que esperam.
@@ -1493,13 +1546,16 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             resposta.setHeader('Cache-Control','no-store');
             return json(200,{...r,escolha:{modelo:modeloCC,esforco:dados.esforco ?? null,...(comConta && {conta,...(avisoConta && {avisoConta})})}});
           }
+          if (typeof dados.conversa === 'string' && retomada.ocupada(quem,dados.conversa)) throw erro(503,RETOMANDO);
           // O marcador de ocupado cobre a rota toda (envio, gravação e push): o deploy não reinicia o painel no meio.
           const desfazerApresentacao = await comecarApresentacao(dados,motor,quem);
+          // O turno em curso fica em disco até a troca ir para o banco, com as mensagens do meio (retomar-chat.mjs).
+          const turno = desfazerApresentacao || typeof dados.conversa !== 'string' ? null : turnosDoChat.abrir({ motor:'claude-code', dono:quem, conversa:dados.conversa.toLowerCase(), agente:motor?.agente ?? null, texto:typeof dados.texto === 'string' ? dados.texto : '', ...(typeof dados.skill === 'string' && {skill:dados.skill,chamada:dados.chamada === true}), ...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.filter(a => typeof a === 'string')}), ...(typeof dados.projeto === 'string' && {projeto:dados.projeto}), ...(typeof dados.resumo === 'string' && {resumo:dados.resumo}), modelo:modeloCC, esforco:typeof dados.esforco === 'string' ? dados.esforco : null, ...(conta && {conta}), podePropor:true, desde:agora(), comecou:agora() });
           const r = await durante(async () => {
             const anexos = Array.isArray(dados.anexos) && dados.anexos.length ? dados.anexos : undefined;
             // Skill, projeto e resumo: as mesmas notas do chat no gateway (contexto-da-conversa.mjs).
             const contexto = {...(dados.skill !== undefined && dados.skill !== null && {skill:dados.skill,chamada:dados.chamada === true}),...(dados.projeto !== undefined && dados.projeto !== null && {projeto:dados.projeto}),...(dados.resumo !== undefined && dados.resumo !== null && {resumo:dados.resumo})};
-            const r = await claudeCode.enviar({texto:paraOAgente(dados.texto),conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...contexto,...(motor && {agente:motor.agente}),ouvirNoMeio:!desfazerApresentacao});
+            const r = await claudeCode.enviar({texto:paraOAgente(dados.texto),conversa:dados.conversa,esforco:dados.esforco,pessoa:quem,conta,anexos,modelo:modeloCC,...contexto,...(motor && {agente:motor.agente}),ouvirNoMeio:!desfazerApresentacao,...(turno && {aoMeio:(meio) => turno.atualizar({meio})})});
             const pergunta = {role:'user',texto:dados.texto,...(typeof dados.skill === 'string' && {skill:dados.skill}),...(anexos && {anexos:anexos.map(nome => ({nome}))})};
             // As mensagens que o Claude leu no meio do turno ficam entre a pergunta e a resposta, que já conta com elas.
             const doMeio = (r.noMeio ?? []).map(m => ({role:'user',texto:m.texto,quando:m.quando,...(m.anexos?.length && {anexos:m.anexos.map(nome => ({nome}))})}));
@@ -1510,7 +1566,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             await proporDaFala(quem,motor,r.mensagem);
             push.avisar(quem,avisoDeResposta(raiz,motor?.agente ?? null,dados.conversa),{agora:agora()}).catch(() => {});
             return r;
-          }).catch(e => { desfazerApresentacao?.(); throw e; });
+          }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => turno?.fechar());
           resposta.setHeader('Cache-Control','no-store');
           return json(200,{...r,escolha:{modelo:modeloCC,esforco:dados.esforco ?? null,...(comConta && {conta,...(avisoConta && {avisoConta})})}});
         }
@@ -1530,11 +1586,16 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const conversaDoSinal = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : null;
           const refeita = typeof dados.texto === 'string' && dados.apresentacao !== true ? reformulou(quem, dados.texto, agora()) : null;
           if (refeita) sinalizar({pessoa:quem,tipo:'reformulada',conversa:conversaDoSinal,detalhe:refeita});
+          if (typeof dados.conversa === 'string' && retomada.ocupada(quem,dados.conversa)) throw erro(503,RETOMANDO);
           // O marcador de ocupado cobre a rota toda (envio, gastos, gravação e push): o deploy não reinicia o painel no meio.
           const desfazerApresentacao = await comecarApresentacao(dados,motor,quem);
+          // O turno em curso fica em disco até a troca ir para o banco: o painel que reiniciar no meio o retoma (retomar-chat.mjs).
+          // A apresentação não: a marca dela volta sozinha em 10 min. `unidade`: o scope do CLI, que segue vivo sem o painel.
+          const unidade = `brain-chat-${randomUUID()}`;
+          const turno = desfazerApresentacao || typeof dados.conversa !== 'string' ? null : turnosDoChat.abrir({ motor:'openclaw', dono:quem, sessao:sessaoAtual.pessoa ?? null, conversa:dados.conversa.toLowerCase(), agente:motor?.agente ?? null, entrada:motor?.entrada ?? null, texto:typeof dados.texto === 'string' ? dados.texto : '', ...(typeof dados.skill === 'string' && {skill:dados.skill,chamada:dados.chamada === true}), ...(Array.isArray(dados.anexos) && dados.anexos.length && {anexos:dados.anexos.filter(a => typeof a === 'string')}), ...(typeof dados.projeto === 'string' && {projeto:dados.projeto}), ...(navegador && {navegador}), ...(dados.tela && typeof dados.tela === 'object' && {tela:dados.tela}), ...(dados.criar && typeof dados.criar === 'object' && {criar:dados.criar}), ...(typeof dados.resumo === 'string' && {resumo:dados.resumo}), escolha, unidade, podePropor:Boolean(motor || ehDono()), desde:agora(), comecou:agora() });
           const r = await durante(async () => {
           let r;
-          try { r = await agente.enviar({...dados,texto:paraOAgente(dados.texto),navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined,...(motor && {entrada:motor.entrada,agente:motor.agente})}); }
+          try { r = await agente.enviar({...dados,texto:paraOAgente(dados.texto),navegador,escolha,pessoa:sessaoAtual.pessoa ?? undefined,...(motor && {entrada:motor.entrada,agente:motor.agente}),unidade}); }
           catch (e) { if (e.status === 499) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal}); throw e; }
           if (r.parado) sinalizar({pessoa:quem,tipo:'cortado',conversa:conversaDoSinal});
           try { await gastos.registrar({pessoa:quem,conversa:dados.conversa?.toLowerCase() ?? null,modelo:r.modelo ?? escolha.modelo,custo:r.custo ?? 0}); } catch { /* sem banco: o custo fica só na resposta */ }
@@ -1547,7 +1608,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Resposta pronta com a aba fechada ou o celular bloqueado: push. O texto não vai na notificação (tela bloqueada).
           if (typeof dados.conversa === 'string') push.avisar(quem,avisoDeResposta(raiz,motor?.agente ?? null,dados.conversa),{agora:agora()}).catch(() => {});
           return r;
-          }).catch(e => { desfazerApresentacao?.(); throw e; });
+          }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => turno?.fechar());
           return json(200,{...r,escolha,...(aviso && {aviso})});
         }
         // WhatsApp pessoal: só o dono, sempre o da própria sessão (whatsapp-pessoal.mjs).
@@ -1720,7 +1781,17 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // Voz: fecha as chamadas abertas (e a conexão com o gateway) quando o painel para. O SIGTERM do deploy chama isto direto.
   servidor.on('close', () => { voz.encerrarTodas().catch(() => {}); });
   servidor.encerrarVoz = () => voz.encerrarTodas().catch(() => {});
+  // Na subida (iniciar), depois de parar os scopes órfãos do claude: retoma os turnos do chat que o painel anterior deixou no meio.
+  servidor.retomarChat = () => retomada.retomar();
   return servidor;
+}
+
+const RETOMANDO = 'Esta conversa ainda está respondendo: o painel reiniciou e está retomando a resposta. Aguarde.';
+// O Parar de um turno retomado que ainda corre no gateway: parar o scope do CLI (agente.mjs) manda SIGTERM ao CLI, que aborta o
+// turno no gateway. Só o nome que o painel dá (brain-chat-<uuid>), só no linux.
+function pararScopeDoChat(unidade) {
+  if (process.platform !== 'linux' || !/^brain-chat-[0-9a-f-]{36}$/.test(String(unidade))) return Promise.resolve();
+  return new Promise((ok) => execFile('systemctl', ['--user', 'stop', `${unidade}.scope`], { timeout: 10_000 }, () => ok()));
 }
 
 // Onde o painel escuta. Padrão loopback; PAINEL_HOST=0.0.0.0 (ou o IP da rede de casa) abre para a rede local.
@@ -1759,6 +1830,9 @@ function iniciar() {
       claudeCode,
       banco,
     });
+    // Turnos do chat comum que o reinício cortou (retomar-chat.mjs): depois do pararEscoposOrfaos, nenhum claude antigo mexe na
+    // worktree enquanto a conversa roda de novo.
+    servidor.retomarChat().catch((e) => console.error(`Painel: o chat não retomou: ${e?.message ?? e}`));
     // Worktrees de conversa do Claude Code paradas há 7 dias saem (a branch fica).
     claudeCode.limpar().catch(() => {});
     setInterval(() => claudeCode.limpar().catch(() => {}), 6 * 3600_000).unref();

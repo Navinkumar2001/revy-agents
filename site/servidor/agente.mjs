@@ -1,6 +1,6 @@
 import { lerPassos } from '../../ops/agente/passos.mjs';
 import { registrarTempo, tempoDoTurno } from '../../ops/operacao/tempos.mjs';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -83,10 +83,31 @@ function recadoDeCriacao(raiz, criar, projeto) {
 const TEMPO_DO_CLI = 660_000;
 // O gateway.sh é do motor; roda com cwd no workspace e as duas raízes no ambiente.
 const GATEWAY = () => scriptDoMotor('ops/agente/gateway.sh', { barra: true });
+// Turno do chat (com `unidade`) na VPS: o CLI roda num scope do systemd do usuário, fora do cgroup do painel. Reiniciar o
+// painel mata o cgroup inteiro com SIGTERM, e o CLI que recebe SIGTERM aborta o turno no gateway (chat.abort, OpenClaw
+// 2026.9.6). No scope ele segue esperando, o gateway acaba o turno e o painel novo copia a resposta da sessão
+// (retomar-chat.mjs). O Parar continua igual: o sinal vai ao próprio CLI (o systemd-run --scope vira o comando, mesmo pid),
+// que aborta. `--description` fixo: a linha de comando leva a mensagem, e a descrição iria para o journal.
+// Fora do linux, sem systemd-run ou sem XDG_RUNTIME_DIR roda direto, como antes; o systemd-run recusado na sonda também.
+const TEM_SYSTEMD_RUN = existsSync('/usr/bin/systemd-run') || existsSync('/bin/systemd-run');
+let sondaDoScope = null;
+export function reiniciarSondaDoScope() { sondaDoScope = null; }
+export function comandoDoCli({ bash, args, unidade, env, plataforma = process.platform, temSystemdRun = TEM_SYSTEMD_RUN, sondar = sondarScope }) {
+  if (!unidade || plataforma !== 'linux' || !temSystemdRun || !env.XDG_RUNTIME_DIR) return { comando: bash, args };
+  sondaDoScope ??= sondar(env);
+  if (!sondaDoScope) return { comando: bash, args };
+  return { comando: 'systemd-run', args: ['--user', '--scope', '--quiet', '--collect', `--unit=${unidade}`, '--description=brain-chat', '--', bash, ...args] };
+}
+function sondarScope(env) {
+  try { const r = spawnSync('systemd-run', ['--user', '--scope', '--quiet', '--collect', '--', 'true'], { env, timeout: 10_000, stdio: 'ignore' }); return r.status === 0 && !r.error; } catch { return false; }
+}
+// `opcoes.unidade`: o nome do scope do turno (só o chat do painel; resumo e melhoria rodam direto).
 function perguntarAoGateway(raiz, bash = acharBash() ?? 'bash') {
-  return (pessoa, texto, conversa, sinal, escolha, entrada) => new Promise((ok, falha) => {
+  return (pessoa, texto, conversa, sinal, escolha, entrada, { unidade = null } = {}) => new Promise((ok, falha) => {
     const modelo = escolha?.modelo ? ['--model', escolha.modelo, ...(escolha.esforco ? ['--thinking', escolha.esforco] : [])] : [];
-    const filho = spawn(bash, [GATEWAY(), 'agent', '--agent', entrada ?? pessoa, '--session-id', conversa, '--message', texto, ...modelo, '--json'], { cwd: raiz, env: ambienteComRaizes(raiz), timeout: TEMPO_DO_CLI, signal: sinal, stdio: ['ignore', 'pipe', 'pipe'] });
+    const env = ambienteComRaizes(raiz);
+    const cli = comandoDoCli({ bash, args: [GATEWAY(), 'agent', '--agent', entrada ?? pessoa, '--session-id', conversa, '--message', texto, ...modelo, '--json'], unidade, env });
+    const filho = spawn(cli.comando, cli.args, { cwd: raiz, env, timeout: TEMPO_DO_CLI, signal: sinal, stdio: ['ignore', 'pipe', 'pipe'] });
     const partes = []; let tamanho = 0, erros = '';
     // Só o fim do stderr: é onde o openclaw diz por que falhou.
     filho.stderr.on('data', (parte) => { erros = (erros + parte).slice(-2000); });
@@ -166,7 +187,9 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
 
   // `sinal` vem do servidor: aborta quando o navegador desiste do pedido.
   // `escolha` ({ modelo, esforco }) já vem conferida pelo servidor (teto do Claude, chave do provedor).
-  async function enviar({ texto, conversa, skill, chamada, criar, anexos, projeto, navegador, escolha, sinal, pessoa, resumo, tela, entrada, agente = null } = {}) {
+  // `nota` e `unidade`: a retomada depois de o painel reiniciar (retomar-chat.mjs). A nota vai antes do pedido, e o andamento
+  // segue mostrando só o que o dono escreveu; a unidade é o scope do CLI (perguntarAoGateway).
+  async function enviar({ texto, conversa, skill, chamada, criar, anexos, projeto, navegador, escolha, sinal, pessoa, resumo, tela, entrada, agente = null, nota: notaDeFora = null, unidade = null } = {}) {
     const atual = estado(pessoa);
     exigir(atual);
     let nomes = [];
@@ -190,6 +213,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     if (resumo) pedido = `${notaDoResumo(resumo)}\n\n${pedido}`;
     if (projeto !== undefined && projeto !== null) pedido = `${notaDoProjeto(projetoDaConversa(raiz, projeto, atual.dono))}\n\n${pedido}`;
     if (nomes.length) pedido = `${pedido.trim() ? pedido : '(sem texto)'}\n\n${notaDeAnexos(nomes)}`;
+    if (typeof notaDeFora === 'string' && notaDeFora) pedido = `${notaDeFora}\n\n${pedido}`;
     if (paradas.delete(chave(atual.dono, conversa))) pedido = `${NOTA_PARADO}\n\n${pedido}`;
     pedido = `${NOTA_PAINEL}\n${navegador ? `${NOTA_NAVEGADOR[navegador]}\n` : ''}${pedido}`;
     const trava = chave(atual.dono, conversa);
@@ -205,7 +229,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       const saiu = Date.now();
       let posPassos = null;
       try { posPassos = lerPassos(await estadoDosPassos(), conversa, -1).pos; } catch { /* sem medida de tempo */ }
-      const bruta = await perguntar(atual.dono, pedido, conversa, sinal, escolha, entrada);
+      const bruta = await perguntar(atual.dono, pedido, conversa, sinal, escolha, entrada, { unidade: typeof unidade === 'string' ? unidade : null });
       // Só números: nenhuma falha daqui muda a resposta (ops/operacao/tempos.mjs).
       try { if (posPassos !== null) gravarTempo(raiz, tempoDoTurno({ saiu, voltou: Date.now(), eventos: lerPassos(await estadoDosPassos(), conversa, posPassos).eventos })); } catch { /* idem */ }
       // O falso dos testes devolve só o texto.

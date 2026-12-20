@@ -222,7 +222,10 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // `ouvirNoMeio` (o chat do painel; a rotina no chat não): o processo roda com a entrada aberta e a mensagem que o dono escreve com o
   // turno em curso entra na próxima pausa entre passos (mensagemNoMeio). A volta leva `noMeio` (as que o Claude leu, na ordem, para
   // a conversa gravar entre a pergunta e a resposta) e `naoLidas` (as que ele não chegou a ler: o painel as manda como o próximo turno).
-  async function enviar({ texto, conversa, esforco, pessoa, conta = 'pessoal', anexos, modelo = CLAUDE_CODE.ref, agente = null, skill = null, chamada = false, projeto = null, resumo = null, ouvirNoMeio = false }) {
+  // Retomada depois de o painel reiniciar (retomar-chat.mjs): `nota` vai antes do pedido (o andamento segue com o texto do dono);
+  // `meioAntes` são as do meio do turno cortado, que entram na conversa antes da resposta, como lidas; `aoMeio(lista)` recebe as
+  // do meio a cada mudança (chegou, foi lida), para o painel guardar o turno em curso em disco.
+  async function enviar({ texto, conversa, esforco, pessoa, conta = 'pessoal', anexos, modelo = CLAUDE_CODE.ref, agente = null, skill = null, chamada = false, projeto = null, resumo = null, ouvirNoMeio = false, nota: notaDeFora = null, meioAntes = [], aoMeio = null }) {
     let arquivos;
     ({ texto, arquivos } = conferirMensagem({ texto, anexos, pessoa }));
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
@@ -269,6 +272,12 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     // enquanto ele não abriu, ou entre o que não achou a sessão e o que recomeça). `espera`: chegaram sem processo aberto; entram
     // quando ele abrir. `meio`: todas, na ordem, com `entregue` (está no stdin dele) e `lida` (ele leu: o eco voltou).
     Object.assign(entrada, { ouvindo: ouvirNoMeio, controle: null, espera: [], meio: [] });
+    for (const m of Array.isArray(meioAntes) ? meioAntes : []) {
+      if (typeof m?.id === 'string' && typeof m.texto === 'string') entrada.meio.push({ id: m.id, texto: m.texto, anexos: Array.isArray(m.anexos) ? m.anexos.filter((a) => typeof a === 'string') : [], quando: Number.isFinite(m.quando) ? m.quando : agora(), entregue: true, lida: true });
+    }
+    entrada.mudouMeio = typeof aoMeio === 'function'
+      ? () => { try { aoMeio(entrada.meio.map(({ id: idm, texto: t, anexos: a, quando, lida }) => ({ id: idm, texto: t, anexos: a, quando, lida }))); } catch { /* guardar em disco nunca derruba o turno */ } }
+      : () => {};
     const lerNoMeio = (c) => {
       entrada.controle = c;
       for (const m of entrada.espera.splice(0)) m.entregue = c.enviar(m.pedido, m.id) === true;
@@ -278,6 +287,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       if (!m || m.lida) return;
       m.lida = true;
       passo({ tipo: 'lida', id: idm });
+      entrada.mudouMeio();
     };
     const doMeio = (lidas) => entrada.meio.filter((m) => m.lida === lidas).map(({ id: idm, texto: t, anexos: a, quando }) => ({ id: idm, texto: t, ...(a.length && { anexos: a }), quando }));
     const comMeio = (r) => {
@@ -412,6 +422,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const nota = ehProspeccao ? null : semShell ? NOTA_SEM_SHELL(p.branch) : NOTA(p.cwd, p.branch, livre, !repo);
       const avisos = [...((p.nota ?? p.primeira) && nota ? [nota] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
       if (ciclo.consumirParado(id)) avisos.unshift(NOTA_PARADO);
+      if (typeof notaDeFora === 'string' && notaDeFora) avisos.unshift(notaDeFora);
       if (arquivos.length) avisos.push(notaDeAnexosDoClaude(arquivos.map((a) => a.caminho)));
       if (notaDoCartao) avisos.push(notaDoCartao);
       avisos.push(...notasDoContexto);
@@ -512,12 +523,13 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       id: randomUUID(), texto: semFormatoDoPainel(conferida.texto), anexos: conferida.arquivos.map((a) => a.nome), quando: agora(), entregue: false, lida: false,
       pedido: conferida.arquivos.length ? `${notaDeAnexosDoClaude(conferida.arquivos.map((a) => a.caminho))}\n\n${conferida.texto}` : conferida.texto,
     };
-    if (!t.controle) { t.espera.push(m); t.meio.push(m); return { entregue: true, id: m.id }; }
+    if (!t.controle) { t.espera.push(m); t.meio.push(m); t.mudouMeio?.(); return { entregue: true, id: m.id }; }
     // Sem await entre interromper e enviar: o turno cortado já tem a mensagem que abre o próximo.
     if (jaNaHora) t.controle.interromper();
     if (t.controle.enviar(m.pedido, m.id) !== true) return { entregue: false };
     m.entregue = true;
     t.meio.push(m);
+    t.mudouMeio?.();
     return { entregue: true, id: m.id };
   }
 

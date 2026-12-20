@@ -72,7 +72,7 @@ export function posicao(ini, ms, total) {
 }
 
 // ---- montar ----
-const daTool = (p) => p && !p.texto && !p.divisor && !p.comentario && typeof p.rotulo === 'string';
+const daTool = (p) => p && !p.texto && !p.divisor && !p.comentario && !p.reinicio && typeof p.rotulo === 'string';
 const ESPERA = /^Esperando\b/;
 const tipoDe = (p) => (ESPERA.test(p.rotulo) ? 'espera' : 'ferramenta');
 

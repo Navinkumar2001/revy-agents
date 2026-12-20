@@ -1,0 +1,66 @@
+// O que o gateway fez com um turno do chat do painel que o reinício do painel cortou (site/servidor/retomar-chat.mjs).
+// O gateway grava cada sessão em <estado>/agents/<entrada>/agent/openclaw-agent.sqlite (OpenClaw 2026.9.6): a conversa do
+// painel é a sessão `agent:<entrada>:explicit:<conversa>`, e a linha dela em session_windows diz se a última rodada ainda
+// corre (`running`), acabou bem (`done`) ou não (`failed`, `killed`, `timeout`), e quando começou (started_at, ms).
+// A resposta é a última fala do modelo em transcript_events depois do começo do turno; fala que chamou tool, abortada ou
+// com erro não é resposta. Só leitura: o gateway segue dono do arquivo.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { textoDe } from "../canal/historico.mjs";
+
+const ENTRADA = /^[a-z0-9][a-z0-9-]{0,80}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NOME_DE_MODELO = /^[a-z0-9._-]{1,60}$/i;
+// O relógio é o mesmo (painel e gateway na mesma máquina); a folga cobre só o arredondamento.
+const FOLGA_MS = 2000;
+const NAO_E_RESPOSTA = new Set(["toolUse", "aborted", "error"]);
+
+// `desde`: quando o painel mandou o turno (ms). Devolve { estado } com:
+//   'rodando'      o gateway ainda trabalha nele;
+//   'pronto'       acabou bem: { texto, modelo };
+//   'perdido'      começou e não terminou bem (cortado, erro, sem fala final);
+//   'nao-comecou'  a sessão não tem rodada depois de `desde` (o CLI morreu antes de entregar);
+//   'sem-registro' o perfil não tem o banco do gateway (fora do OpenClaw, ou nunca conversou).
+export function lerTurnoNoGateway({ estado, entrada, conversa, desde, abrir, descomprimir }) {
+  if (!ENTRADA.test(String(entrada ?? "")) || !UUID.test(String(conversa ?? "")) || !Number.isFinite(desde)) return { estado: "sem-registro" };
+  const arquivo = join(estado, "agents", entrada, "agent", "openclaw-agent.sqlite");
+  if (!existsSync(arquivo)) return { estado: "sem-registro" };
+  const db = abrir(arquivo);
+  try {
+    const janela = db.prepare(
+      "select session_id, status, started_at from session_windows where session_key = ? order by coalesce(started_at, created_at) desc, updated_at desc limit 1",
+    ).get(`agent:${entrada}:explicit:${String(conversa).toLowerCase()}`);
+    if (!janela || !(Number(janela.started_at) >= desde - FOLGA_MS)) return { estado: "nao-comecou" };
+    if (janela.status === "running") return { estado: "rodando" };
+    if (janela.status !== "done") return { estado: "perdido", status: janela.status ?? null };
+    const linhas = db.prepare(
+      "select event_json, event_zstd from transcript_events where session_id = ? and created_at >= ? order by seq desc limit 200",
+    ).all(janela.session_id, desde - FOLGA_MS);
+    for (const l of linhas) {
+      let ev;
+      try { ev = JSON.parse(l.event_json ?? descomprimir(l.event_zstd).toString("utf8")); } catch { continue; }
+      const m = ev?.message;
+      if (m?.role !== "assistant") continue;
+      // A última fala do modelo decide: se ela não fecha o turno, a resposta final não existe.
+      const texto = textoDe(m);
+      if (NAO_E_RESPOSTA.has(m.stopReason) || !texto) return { estado: "perdido", status: m.stopReason ?? null };
+      const modelo = NOME_DE_MODELO.test(m.provider ?? "") && NOME_DE_MODELO.test(m.model ?? "") ? `${m.provider}/${m.model}` : null;
+      return { estado: "pronto", texto, modelo };
+    }
+    return { estado: "perdido", status: "sem-fala" };
+  } finally {
+    db.close();
+  }
+}
+
+// O mesmo, com o node:sqlite e o zstd do Node. Falha de leitura (arquivo trancado, versão nova do esquema) vira 'sem-registro':
+// quem chama roda o turno de novo em vez de esperar por um gateway que não consegue ler.
+export async function turnoNoGateway({ estado, entrada, conversa, desde }) {
+  try {
+    const sqlite = await import("node:sqlite");
+    const zlib = await import("node:zlib");
+    return lerTurnoNoGateway({ estado, entrada, conversa, desde, abrir: (a) => new sqlite.DatabaseSync(a, { readOnly: true }), descomprimir: zlib.zstdDecompressSync });
+  } catch {
+    return { estado: "sem-registro" };
+  }
+}

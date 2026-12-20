@@ -3780,3 +3780,53 @@ test('meio do turno: o que ele não leu, ou o que chegou com o turno fechando, r
   assert.equal(await r.p.locator('.cv-msg.na-fila').count(), 0);
   assert.deepEqual(r.erros, []);
 });
+
+// ---- reinício do painel no meio de um turno do chat (retomar-chat.mjs), num agente de id inventado ----
+const RETOMA = { 'zq-retoma-9': { personagem: 'financas', instrucoes: '', contas: [], nome: 'Relatórios', faz: 'Lê e resume relatórios', criadoEm: '2026-12-05T00:00:00Z' } };
+const PEDIDO_RETOMADO = 'Lê o relatório de novembro e resume os gastos por área';
+const PASSOS_RETOMADOS = [
+  { tipo: 'inicio', t: T }, { tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Lendo arquivos', detalhe: 'relatorio-novembro.pdf', ms: 2400, ok: true },
+  { tipo: 'fim', ok: false }, { tipo: 'retomada', modo: 'retomou' },
+  { tipo: 'inicio', t: T + 60_000 }, { tipo: 'passo', fase: 'fim', id: 'b', rotulo: 'Lendo arquivos', detalhe: 'relatorio-novembro.pdf', ms: 1800, ok: true },
+  { tipo: 'passo', fase: 'inicio', id: 'c', rotulo: 'Somando os gastos', detalhe: 'planilha de áreas' },
+];
+const rotaRetomada = (p) => p.route('**/api/agente/passos**', (rota) => {
+  const desde = new URL(rota.request().url()).searchParams.get('desde');
+  return rota.fulfill({ contentType: 'application/json', body: JSON.stringify(desde === '-1' ? { pos: PASSOS_RETOMADOS.length, eventos: [] } : { pos: PASSOS_RETOMADOS.length, eventos: desde === 'turno' || desde === '0' ? PASSOS_RETOMADOS : [] }) });
+});
+for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+  test(`reinício (${largura}): o turno que o painel retomou segue no mesmo bloco, com uma linha do reinício entre os passos`, sem, async (t) => {
+    const r = await abrir(t, `/conversa?agente=zq-retoma-9&abrir=${ID(71)}`, { largura, altura, maisAgentes: RETOMA, preparar: rotaRetomada,
+      extras: [{ id: ID(71), titulo: 'Gastos de novembro', agente: 'zq-retoma-9', mensagens: msg('o relatório de outubro') }],
+      andamento: [{ conversa: ID(71), texto: PEDIDO_RETOMADO, agente: 'zq-retoma-9', desde: T, retomando: true }] });
+    await abrirBloco(r.p);
+    const linha = r.p.locator('.cv-msg.digitando .cv-passo-reinicio');
+    await linha.waitFor();
+    assert.equal((await linha.innerText()).trim(), 'O painel reiniciou. Retomei de onde parei.');
+    const itens = await r.p.locator('.cv-msg.digitando .cv-cartao-dentro li').evaluateAll((ns) => ns.map((n) => (n.classList.contains('cv-passo-reinicio') ? 'reinício' : n.innerText.split('\n')[0].trim())));
+    assert.equal(itens.indexOf('reinício') > 0 && itens.indexOf('reinício') < itens.length - 1, true, `a linha fica entre os passos de antes e os de depois: ${itens}`);
+    assert.equal(await r.p.locator('.cv-msg.user', { hasText: PEDIDO_RETOMADO }).count(), 1, 'o pedido aparece uma vez');
+    await foto(r.p, `reinicio-${largura}.png`);
+    assert.deepEqual(r.erros, []);
+  });
+  test(`reinício (${largura}): sem como retomar, o aviso fica na conversa e Continuar manda o pedido de continuar`, sem, async (t) => {
+    const continuar = 'Continue de onde parou.\n\nMandei no meio e você não chegou a ler:\n- e separa o que é fixo';
+    const r = await abrir(t, `/conversa?agente=zq-retoma-9&abrir=${ID(72)}`, { largura, altura, maisAgentes: RETOMA,
+      extras: [{ id: ID(72), titulo: 'Gastos de novembro', agente: 'zq-retoma-9', mensagens: [
+        { role: 'user', texto: PEDIDO_RETOMADO, quando: T }, { role: 'user', texto: 'e separa o que é fixo', quando: T + 20_000 },
+        { role: 'assistant', texto: 'O painel reiniciou no meio desta resposta e não consegui continuar sozinho.', quando: T + 90_000, interrompido: true, continuar },
+      ] }] });
+    const botao = r.p.locator('#conversa .cv-msg.assistant.interrompido .cv-continuar-botao');
+    await botao.waitFor();
+    assert.equal((await botao.innerText()).trim(), 'Continuar');
+    await foto(r.p, `interrompido-${largura}.png`);
+    await botao.click();
+    await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length === 2);
+    assert.ok(r.envios.at(-1).texto.endsWith(`[Mensagem do dono]\n${continuar}`), 'vai como mensagem do dono, com as do meio');
+    assert.equal(r.envios.at(-1).conversa, ID(72));
+    assert.equal(await r.p.locator('.cv-continuar-botao').count(), 0, 'o botão sai depois de usado');
+    assert.equal(await r.p.locator('#conversa .cv-msg.assistant.interrompido').count(), 1, 'o aviso fica na conversa');
+    await foto(r.p, `interrompido-continuado-${largura}.png`);
+    assert.deepEqual(r.erros, []);
+  });
+}

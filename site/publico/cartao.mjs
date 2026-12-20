@@ -75,7 +75,7 @@ export function anoteiDoTurno(m) {
 }
 
 // Passo de texto (o modelo escrevendo entre passos) e divisor de etapa da esteira nunca contam.
-const daTool = passos => (Array.isArray(passos) ? passos : []).filter(p => p && !p.texto && !p.divisor && !p.comentario);
+const daTool = passos => (Array.isArray(passos) ? passos : []).filter(p => p && !p.texto && !p.divisor && !p.comentario && !p.reinicio);
 
 export function fontesDoResumo(passos) {
   const feitos = daTool(passos);

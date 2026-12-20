@@ -5,7 +5,7 @@ import { juntar, novoPassos, passoParaGravar } from './passos.mjs';
 import { traceParaGravar } from './trace.mjs';
 import { rotuloDaEtapa } from './esteira-conversa.mjs';
 
-const ehTool = (p) => p && !p.texto && !p.divisor && !p.comentario && typeof p.rotulo === 'string';
+const ehTool = (p) => p && !p.texto && !p.divisor && !p.comentario && !p.reinicio && typeof p.rotulo === 'string';
 // Só para a tela: o passo que falhou leva o fim da saída, que é o que explica a falha no Trace.
 function doEstado(estado, duracao, extra = {}) {
   const passos = estado.passos.filter((p) => p.texto || ehTool(p)).map((p) => (p.texto ? { texto: p.texto, ok: true } : passoParaGravar(p, estado.t0, { erro: true })));

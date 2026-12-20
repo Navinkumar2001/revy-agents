@@ -14,7 +14,7 @@ import { resumirComando } from './resumo-comando.mjs';
 export const MAX_FALA = 160;
 export const ehFala = (t) => typeof t === 'string' && t.trim().length > 0 && t.trim().length <= MAX_FALA && !t.trim().includes('\n');
 const semPonto = (t) => t.trim().replace(/[.…:;,!]+$/, '');
-const ehFerramenta = (p) => Boolean(p) && !p.texto && !p.divisor && !p.comentario;
+const ehFerramenta = (p) => Boolean(p) && !p.texto && !p.divisor && !p.comentario && !p.reinicio;
 // Resultado que não deu certo ("Um teste falhou. Voltei para arrumar.") não leva o selo verde.
 const RUIM = /\b(falhou|falharam|erro|erros|problemas?|não consegui|travou|recusou)\b/i;
 export const resultadoBom = (t) => !RUIM.test(String(t ?? ''));
@@ -49,7 +49,7 @@ export function montarBloco(passos, { fim = false, resposta = '' } = {}) {
     if (p.texto && ehFala(p.texto)) {
       // Fecha o grupo a fala que vem depois de passos e antes de outra fala (ou no fim do turno). Ao vivo, a última fala é o
       // que ele começou agora: título.
-      const prox = lista.slice(i + 1).find((x) => !x.comentario);
+      const prox = lista.slice(i + 1).find((x) => !x.comentario && !x.reinicio);
       const fecha = g.passos > 0 && !g.resultado && (prox ? Boolean(prox.divisor || (prox.texto && ehFala(prox.texto))) : fim);
       if (fecha) { g.resultado = semPonto(p.texto); g.resultadoBom = resultadoBom(p.texto); return; }
       fechar(); g = novo(semPonto(p.texto), 'fala'); return;
@@ -69,7 +69,7 @@ export const contaDoGrupo = (g) => (g.passos ? textoDosPassos(g.passos) : g.atua
 // comando inteiro vai em `comando`, para o "ver comando" da linha. O Trace lê os passos crus e continua com o comando todo.
 export function passoDeGente(p) {
   const q = passoNaLista(p);
-  if (!q || q.texto || q.divisor || q.comentario || fraseDoPasso(q.rotulo) !== 'Rodando um comando' || typeof q.detalhe !== 'string' || !q.detalhe.trim()) return q;
+  if (!q || q.texto || q.divisor || q.comentario || q.reinicio || fraseDoPasso(q.rotulo) !== 'Rodando um comando' || typeof q.detalhe !== 'string' || !q.detalhe.trim()) return q;
   const r = resumirComando(q.detalhe);
   // `gente`: o detalhe é frase ("3 arquivos", "Python"); no comando que não reconheci ele é o próprio comando, e fica em mono.
   return { ...q, rotulo: r.frase, detalhe: r.detalhe, comando: q.detalhe, ...(r.frase !== 'Rodando um comando' && { gente: true }) };
@@ -77,7 +77,7 @@ export function passoDeGente(p) {
 
 // A frase viva do topo do bloco e o detalhe dela (o arquivo, a busca, o resumo do comando), ao lado.
 export function fraseViva(passos, { parcial = '' } = {}) {
-  const lista = (Array.isArray(passos) ? passos : []).filter((p) => p && !p.comentario);
+  const lista = (Array.isArray(passos) ? passos : []).filter((p) => p && !p.comentario && !p.reinicio);
   const rodando = lista.findLast((p) => ehFerramenta(p) && p.ok === undefined);
   if (rodando && !rodando.modelo) { const p = passoDeGente(rodando); return { frase: `${p.comando ? p.rotulo : fraseDoPasso(p.rotulo)}…`, detalhe: typeof p.detalhe === 'string' ? p.detalhe : '', ...(p.gente && { gente: true }) }; }
   if (String(parcial ?? '').trim()) return { frase: 'Escrevendo a resposta…', detalhe: '' };
@@ -108,6 +108,8 @@ export const ICONES = Object.freeze({
   ponto: 'M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z',
   aviso: 'M12 3l10 18H2zM12 10v5M12 18h.01',
   chev: 'M9 6l6 6-6 6',
+  // O painel reiniciou no meio do turno (retomar-chat.mjs): a volta, não um passo.
+  reinicio: 'M20 12a8 8 0 1 1-2.4-5.7M20 4v4.5h-4.5',
 });
 const POR_FRASE = {
   'Lendo arquivos': 'arq', 'Gerando o arquivo': 'arq', 'Editando arquivos': 'edit', 'Procurando nos arquivos': 'busca',
