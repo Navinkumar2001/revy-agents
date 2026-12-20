@@ -324,9 +324,11 @@ export function lerTurnoAtual(estado, sessao) {
   if (i < 0 || eventos.slice(i).some((e) => e.tipo === "fim")) return { pos: inicio + fim + 1, eventos: [] };
   // O painel reiniciou no meio do turno e o retomou (site/servidor/retomar-chat.mjs grava `retomada` logo antes do `inicio`
   // do envio de novo): é o mesmo turno, e a página que abre agora vê os passos de antes também.
+  // Sem `inicio` antes (o turno de antes do reinício não chegou a gravar o dele, ou saiu na limpeza), a linha da retomada
+  // ainda entra: é ela que diz ao dono que o painel reiniciou.
   while (i > 0 && eventos[i - 1].tipo === "retomada") {
     const anterior = eventos.slice(0, i - 1).findLastIndex((e) => e.tipo === "inicio");
-    if (anterior < 0) break;
+    if (anterior < 0) { i -= 1; while (i > 0 && eventos[i - 1].tipo === "retomada") i -= 1; break; }
     i = anterior;
   }
   return comParcial(estado, sessao, { pos: inicio + fim + 1, eventos: eventos.slice(i) });
@@ -346,7 +348,10 @@ export function lerTurnos(estado, sessao, { limite = 40 } = {}) {
   for (const linha of buf.toString("utf8").split("\n")) {
     let e; try { e = JSON.parse(linha); } catch { continue; }
     if (!e || typeof e !== "object") continue;
-    if (e.tipo === "inicio") atual = { desde: e.t, eventos: [e] };
+    // O `inicio` logo depois de uma `retomada` é o mesmo turno, rodado de novo depois do reinício: segue nele, com a linha.
+    if (e.tipo === "inicio" && atual?.eventos.at(-1)?.tipo === "retomada") atual.eventos.push(e);
+    else if (e.tipo === "inicio") atual = { desde: e.t, eventos: [e] };
+    else if (e.tipo === "retomada" && !atual) atual = { desde: e.t, eventos: [e] };
     else if (atual) { atual.eventos.push(e); if (e.tipo === "fim") { turnos.push({ desde: atual.desde, fim: e.t, eventos: atual.eventos }); atual = null; } }
   }
   return turnos.slice(-limite);

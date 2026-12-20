@@ -316,19 +316,21 @@ test('gravar o histórico falha: avisa no toast, como a exclusão que não salvo
   assert.equal(await r.p.locator('#mensagem-status').evaluate((n) => n.hidden || !n.textContent.includes('Histórico')), true);
 });
 
-test('agente fora do ar: a mensagem que não foi volta ao campo e não deixa um item vazio no histórico', sem, async (t) => {
+test('agente fora do ar: a mensagem que não foi fica na conversa, sem resposta, com o motivo e Tentar de novo', sem, async (t) => {
   const r = await abrir(t, '/conversa', { preparar: (p) => p.route('**/api/agente/mensagem', (x) => x.fulfill({ status: 503, json: { erro: 'O agente está fora do ar.' } })) });
   await r.p.locator('.hist-titulo').first().waitFor();
-  const antes = await titulos(r.p);
   await r.p.locator('#sb-nova').click();
   await r.p.locator('#pedido').fill('oi');
   await r.p.locator('#pedido').press('Enter');
-  await r.p.locator('#chat-erro:not([hidden])').waitFor();
-  assert.equal(await r.p.locator('#chat-erro').textContent(), 'O agente está fora do ar.');
-  assert.equal(await r.p.locator('#pedido').inputValue(), 'oi', 'o texto volta ao campo');
-  assert.deepEqual(await titulos(r.p), antes, 'nenhum item "oi" vazio na lista');
-  await r.p.reload(); await r.p.locator('#workspace:not(.carregando)').waitFor(); await r.p.locator('.hist-titulo').first().waitFor();
-  assert.deepEqual(await titulos(r.p), antes, 'nem depois de recarregar');
+  const pe = r.p.locator('#conversa .cv-mandar');
+  await pe.waitFor();
+  assert.equal(await r.p.locator('#conversa .cv-msg.user.nao-lida').innerText(), 'oi', 'a mensagem fica na conversa');
+  assert.match(await pe.innerText(), /Sem resposta: O agente está fora do ar\./);
+  assert.equal((await pe.locator('.cv-continuar-botao').innerText()).trim(), 'Tentar de novo');
+  assert.equal(await r.p.locator('#pedido').inputValue(), '', 'o campo fica livre para a próxima');
+  assert.equal(await r.p.locator('#chat-erro').isHidden(), true, 'o motivo está no pé da mensagem, não repetido embaixo');
+  const salva = r.posts.filter((x) => x.url === '/api/conversas/salvar').at(-1);
+  assert.deepEqual(salva.corpo.mensagens, [{ role: 'user', texto: 'oi', naoLida: true, motivo: 'O agente está fora do ar.' }], 'vai ao banco marcada');
   assert.deepEqual(r.erros, []);
 });
 
@@ -3837,7 +3839,8 @@ test('meio do turno (Claude Code, agente inventado): a mensagem vai ao turno, fi
   const naFila = r.p.locator('.cv-msg.user.na-fila.no-meio');
   await naFila.waitFor();
   assert.deepEqual((await esperarPost(r, '/api/claude-code/no-meio')).corpo, { conversa: r.meio[0].conversa, texto: 'E o CHANGELOG também' });
-  assert.match(await naFila.innerText(), /Na fila · Esc para rodar agora/);
+  assert.match(await naFila.innerText(), /Lida no próximo passo/, 'ele lê no próximo passo: não é a fila do Esc');
+  assert.doesNotMatch(await naFila.innerText(), /Esc para rodar agora/);
   assert.equal(await r.p.locator('#fila-envio').isHidden(), true, 'não espera na fila local');
   assert.deepEqual(await ordem(r.p), ['eu: Arrume o README', 'bloco', 'eu: E o CHANGELOG também'], 'esperando, fica depois do bloco');
   await naFila.locator('.cv-fila-card').click();
@@ -4034,5 +4037,172 @@ test('não lidas na conversa: ficam no fim, tracejadas, com Mandar; Mandar as ma
   const salvas = r.posts.filter((x) => x.url === '/api/conversas/salvar');
   assert.ok(salvas.length > 0);
   assert.equal(salvas.at(-1).corpo.mensagens.some((m) => m.naoLida), false, 'a conversa gravada não fica com a pendente');
+  assert.deepEqual(r.erros, []);
+});
+
+// ---------- teste real do chat (20 dez): Parar, turno que falha, csrf depois do reinício, linha da retomada, dica da fila ----------
+const PRINTS_TESTE_REAL = process.env.CHAT_TESTE_REAL_FOTOS;
+const fotoReal = async (p, nome) => { if (!PRINTS_TESTE_REAL) return; mkdirSync(PRINTS_TESTE_REAL, { recursive: true }); await p.screenshot({ path: join(PRINTS_TESTE_REAL, nome) }); };
+const esperarEnvios = async (r, n) => { for (let i = 0; i < 100 && r.envios.length < n; i++) await r.p.waitForTimeout(50); return r.envios.length; };
+
+test('Parar com item na fila (OpenClaw): a fila não roda sozinha; mensagem nova a solta; a dica do Esc só no primeiro', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrir(t, '/conversa?agente=zq-ajudante-4', { maisAgentes: COMUM_INVENTADO });
+  let soltar; r.travar(() => new Promise((ok) => { soltar = ok; }));
+  await r.p.locator('#pedido').fill('Monte o relatório do mês');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.digitando').waitFor();
+  for (const texto of ['Depois mande para a Ana', 'E arquive']) { await r.p.locator('#pedido').fill(texto); await r.p.keyboard.press('Enter'); }
+  const itens = r.p.locator('#fila-envio .cv-fila-item');
+  await itens.nth(1).waitFor();
+  assert.match(await itens.nth(0).innerText(), /Esc para rodar agora/, 'o primeiro leva a dica');
+  assert.doesNotMatch(await itens.nth(1).innerText(), /Esc para rodar agora/, 'o segundo, não');
+  assert.match(await itens.nth(1).innerText(), /Na fila/);
+  await r.p.locator('#cancelar').click();
+  await r.p.locator('.cv-msg.assistant').last().waitFor();
+  soltar(); // o servidor larga o turno parado
+  await r.p.waitForTimeout(1500);
+  assert.equal(r.envios.length, 1, 'depois do Parar nada da fila foi');
+  await r.p.locator('#fila-envio .cv-fila-parada', { hasText: 'Você parou. A fila espera.' }).waitFor();
+  assert.equal(await r.p.locator('#fila-envio .cv-fila-item:not(.cv-fila-parada)').count(), 2);
+  // "_Parado a pedido._" sai em itálico, sem os sublinhados.
+  const parado = r.p.locator('.cv-msg.assistant').last();
+  assert.doesNotMatch(await parado.innerText(), /_Parado/);
+  assert.equal(await parado.locator('em', { hasText: 'Parado a pedido.' }).count(), 1);
+  // Mensagem nova: vai, e a fila anda depois dela.
+  r.travar(null);
+  await r.p.locator('#pedido').fill('Na verdade, só o resumo');
+  await r.p.keyboard.press('Enter');
+  assert.equal(await esperarEnvios(r, 4), 4);
+  assert.deepEqual(r.envios.slice(1).map((e) => e.texto.split('\n').at(-1)), ['Na verdade, só o resumo', 'Depois mande para a Ana', 'E arquive']);
+  assert.deepEqual(r.erros, []);
+});
+
+test('Parar com item na fila: Rodar agora no item manda ele e o resto da fila segue', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrir(t, '/conversa?agente=zq-ajudante-4', { maisAgentes: COMUM_INVENTADO });
+  let soltar; r.travar(() => new Promise((ok) => { soltar = ok; }));
+  await r.p.locator('#pedido').fill('Monte o relatório do mês');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.digitando').waitFor();
+  await r.p.locator('#pedido').fill('Depois mande para a Ana'); await r.p.keyboard.press('Enter');
+  await r.p.locator('#fila-envio .cv-fila-item').first().waitFor();
+  await r.p.locator('#cancelar').click();
+  await r.p.locator('#fila-envio .cv-fila-parada').waitFor();
+  soltar(); r.travar(null);
+  await r.p.waitForTimeout(600);
+  assert.equal(r.envios.length, 1);
+  const item = r.p.locator('#fila-envio .cv-fila-item:not(.cv-fila-parada)').first();
+  await item.locator('.cv-fila-bolha').click();
+  await item.locator('.cv-fila-agora').click();
+  assert.equal(await esperarEnvios(r, 2), 2);
+  assert.match(r.envios[1].texto, /Depois mande para a Ana$/);
+  await r.p.locator('#fila-envio').waitFor({ state: 'hidden' });
+  assert.deepEqual(r.erros, []);
+});
+
+test('turno que falha: a mensagem e os itens da fila ficam na conversa, sem resposta, com o motivo; Tentar de novo manda todos', { ...sem, timeout: 120_000 }, async (t) => {
+  let falhar = true, n = 0;
+  const r = await abrir(t, '/conversa?agente=zq-ajudante-4', { maisAgentes: COMUM_INVENTADO, preparar: (p) => p.route('**/api/agente/mensagem', (x) => {
+    n += 1;
+    return n > 1 && falhar ? x.fulfill({ status: 410, json: { erro: 'Esse modelo saiu do ar. Escolha outro no seletor.' } }) : x.continue();
+  }) });
+  let soltar; r.travar(() => new Promise((ok) => { soltar = ok; }));
+  await r.p.locator('#pedido').fill('Monte o relatório do mês');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.digitando').waitFor();
+  for (const texto of ['Separe o que é fixo', 'E mande para a Ana']) { await r.p.locator('#pedido').fill(texto); await r.p.keyboard.press('Enter'); }
+  await r.p.locator('#fila-envio .cv-fila-item').nth(1).waitFor();
+  r.travar(null); soltar();
+  // O primeiro da fila falha: fica na conversa, e a fila para com o segundo.
+  const semResposta = r.p.locator('#conversa .cv-msg.user.nao-lida');
+  await semResposta.first().waitFor();
+  assert.equal(await semResposta.innerText(), 'Separe o que é fixo');
+  await r.p.locator('#fila-envio .cv-fila-parada', { hasText: 'A fila parou depois de um erro.' }).waitFor();
+  assert.match(await r.p.locator('#conversa .cv-mandar').innerText(), /Sem resposta: Esse modelo saiu do ar\. Escolha outro no seletor\./);
+  // Retomar: o segundo falha também, e nada se perde (antes, um dos dois sumia).
+  await r.p.locator('#fila-envio .cv-fila-parada button', { hasText: 'Retomar' }).click();
+  await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.user.nao-lida').length === 2);
+  assert.deepEqual(await semResposta.allInnerTexts(), ['Separe o que é fixo', 'E mande para a Ana']);
+  assert.equal(await r.p.locator('#fila-envio').isHidden(), true);
+  const pe = r.p.locator('#conversa .cv-mandar');
+  assert.match(await pe.innerText(), /Sem resposta para estas: Esse modelo saiu do ar/);
+  const salva = r.posts.filter((x) => x.url === '/api/conversas/salvar').at(-1);
+  assert.deepEqual(salva.corpo.mensagens.filter((m) => m.naoLida).map((m) => [m.texto, m.motivo]), [['Separe o que é fixo', 'Esse modelo saiu do ar. Escolha outro no seletor.'], ['E mande para a Ana', 'Esse modelo saiu do ar. Escolha outro no seletor.']], 'as duas vão ao banco marcadas');
+  await fotoReal(r.p, 'sem-resposta-1440.png');
+  await r.p.setViewportSize({ width: 390, height: 844 });
+  await pe.scrollIntoViewIfNeeded();
+  await fotoReal(r.p, 'sem-resposta-390.png');
+  assert.ok(await r.p.evaluate(() => document.documentElement.scrollWidth <= 390), 'sem rolagem lateral em 390');
+  await r.p.setViewportSize({ width: 1440, height: 900 });
+  // Tentar de novo: as duas vão, na ordem, e saem da marca.
+  falhar = false;
+  await pe.locator('.cv-continuar-botao', { hasText: 'Tentar de novo' }).click();
+  assert.equal(await esperarEnvios(r, 3), 3);
+  assert.deepEqual(r.envios.slice(1).map((e) => e.texto.split('\n').at(-1)), ['Separe o que é fixo', 'E mande para a Ana']);
+  await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length === 3);
+  assert.equal(await semResposta.count(), 0);
+  await fotoReal(r.p, 'sem-resposta-depois-1440.png');
+  assert.deepEqual(r.erros, []);
+});
+
+test('turno que falha, aberto de novo: a pergunta gravada sem resposta volta com o motivo e Tentar de novo', sem, async (t) => {
+  const conversa = { id: ID(83), titulo: 'Relatório', agente: 'zq-ajudante-4', mensagens: [
+    { role: 'user', texto: 'Monte o relatório', quando: T }, { role: 'assistant', texto: 'Montei.', quando: T + 1000 },
+    { role: 'user', texto: 'Separe o que é fixo', quando: T + 2000, naoLida: true, motivo: 'Esse modelo saiu do ar.' },
+  ] };
+  const r = await abrir(t, `/conversa?agente=zq-ajudante-4&abrir=${ID(83)}`, { maisAgentes: COMUM_INVENTADO, extras: [conversa] });
+  const pe = r.p.locator('#conversa .cv-mandar');
+  await pe.waitFor();
+  assert.match(await pe.innerText(), /Sem resposta: Esse modelo saiu do ar\./);
+  assert.equal((await pe.locator('.cv-continuar-botao').innerText()).trim(), 'Tentar de novo');
+  await fotoReal(r.p, 'sem-resposta-reaberta-1440.png');
+  assert.deepEqual(r.erros, []);
+});
+
+test('painel reiniciou (csrf novo): a mensagem não some; a página pega o csrf novo e manda de novo, sem pedir para recarregar', sem, async (t) => {
+  let primeira = true;
+  const r = await abrir(t, '/conversa?agente=zq-ajudante-4', { maisAgentes: COMUM_INVENTADO, preparar: (p) => p.route('**/api/agente/mensagem', (x) => {
+    if (!primeira) return x.continue();
+    primeira = false;
+    return x.fulfill({ status: 403, json: { erro: 'Reabra a página para continuar.', codigo: 'csrf' } });
+  }) });
+  await r.p.locator('#pedido').fill('Monte o relatório do mês');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.assistant', { hasText: 'feito' }).waitFor();
+  assert.equal(r.envios.length, 1);
+  assert.match(r.envios[0].texto, /Monte o relatório do mês$/);
+  assert.equal(await r.p.locator('#chat-erro').isHidden(), true, 'nada de "Reabra a página"');
+  assert.equal(await r.p.locator('#conversa .cv-msg.user.nao-lida').count(), 0);
+  // O servidor marca o 403 do csrf, para a página saber que é ele.
+  const cookie = (await r.ctx.cookies())[0];
+  const resp = await fetch(r.url + '/api/agente/mensagem', { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': 'velho', cookie: `${cookie.name}=${cookie.value}` }, body: '{}' });
+  assert.equal(resp.status, 403);
+  assert.deepEqual(await resp.json(), { erro: 'Reabra a página para continuar.', codigo: 'csrf' });
+  assert.deepEqual(r.erros, []);
+});
+
+test('painel reiniciou no meio do turno: a linha "Retomei de onde parei" aparece ao vivo, fica no bloco depois e vai ao banco', { ...sem, timeout: 90_000 }, async (t) => {
+  const lote = [{ tipo: 'inicio', t: T }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo arquivos', detalhe: 'README.md' }];
+  const rota = (x) => {
+    const desde = new URL(x.request().url()).searchParams.get('desde');
+    const de = desde === 'turno' ? 0 : desde === '-1' ? lote.length : Number(desde);
+    return x.fulfill({ contentType: 'application/json', body: JSON.stringify({ pos: lote.length, eventos: lote.slice(de) }) });
+  };
+  const r = await abrir(t, '/conversa?agente=zq-ajudante-4', { maisAgentes: COMUM_INVENTADO, preparar: (p) => p.route('**/api/agente/passos**', rota) });
+  let soltar; r.travar(() => new Promise((ok) => { soltar = ok; }));
+  await r.p.locator('#pedido').fill('Arrume o README');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  lote.push({ tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Lendo arquivos', ms: 30, ok: true }, { tipo: 'retomada', modo: 'retomou' }, { tipo: 'inicio', t: T + 5000 }, { tipo: 'passo', fase: 'fim', id: 'b', rotulo: 'Editando arquivos', ms: 40, ok: true });
+  const linha = r.p.locator('.cv-passo-reinicio', { hasText: 'O painel reiniciou. Retomei de onde parei.' });
+  await linha.waitFor();
+  lote.push({ tipo: 'fim' });
+  soltar();
+  await r.p.locator('.cv-msg.assistant', { hasText: 'feito' }).waitFor();
+  const det = r.p.locator('.cv-msg.assistant .cv-cartao-passos').last();
+  if (!(await det.evaluate((d) => d.open))) await det.locator('summary').click();
+  await linha.waitFor();
+  const salva = r.posts.filter((x) => x.url === '/api/conversas/salvar').at(-1);
+  const passos = salva.corpo.mensagens.at(-1).passos;
+  assert.deepEqual(passos.map((p) => p.rotulo ?? p.reinicio), ['Lendo arquivos', 'retomou', 'Editando arquivos'], 'a linha vai ao banco no lugar dela');
   assert.deepEqual(r.erros, []);
 });

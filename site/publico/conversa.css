@@ -1224,3 +1224,7 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-msg.user.nao-lida .cv-corpo{outline:1.5px dashed color-mix(in srgb,var(--warn) 70%,transparent);outline-offset:2px}
 .cv-continuar.cv-mandar{display:flex;flex-direction:column;align-items:flex-end;margin:0 0 calc(12*var(--u))}
 .cv-nao-lida-dica{margin:0 0 calc(8*var(--u));font-size:calc(12.5*var(--u));color:var(--text-muted)}
+/* Pergunta de um turno que falhou: a mesma marca tracejada, e o pé diz que ficou sem resposta e por quê, com um ponto --warn
+   (a cor nunca vai sozinha: a frase diz). O motivo é do servidor; frase longa quebra em até 60ch, alinhada à direita. */
+.cv-nao-lida-dica.sem-resposta{max-width:60ch;text-align:right;line-height:1.45}
+.cv-nao-lida-dica.sem-resposta::before{content:'';display:inline-block;width:calc(7*var(--u));height:calc(7*var(--u));margin-right:calc(7*var(--u));border-radius:50%;background:var(--warn);vertical-align:.08em}
