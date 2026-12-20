@@ -27,7 +27,7 @@ import { fecharBarra, mostrarConversas } from '/trilho.js';
 import { lerJunto } from './leitura-junta.mjs';
 import { guardarConversaCedo, htmlParaGuardar, lerConversaCedo } from './conversa-guardada.mjs';
 import { letraDaFonte, manchete, resumoDosPassos, separadorDeHora, tabelaEmCsv, tabelaEmMarkdown } from './chat-forma.mjs';
-import { ligarSeletor } from './seletor-modelo.mjs';
+import { ligarSeletor, NOMES_DO_ESFORCO } from './seletor-modelo.mjs';
 import { ligarMenuMais } from './menu-mais.mjs';
 import { ligarGaveta } from './gaveta-ajustes.mjs';
 import { corDoAgente } from './gaveta-dados.mjs';
@@ -102,7 +102,7 @@ let telaAtual = null, exemplosGerais = null;
 // 22 out 2026 até o painel ir para lá; pelo túnel o servidor troca 'meu' por 'escritorio' e o painel mostra os prints.
 const navegador = 'meu';
 // Modelo e esforço da conversa (/api/agente traz a lista com chave e o padrão: DeepSeek no esforço máximo).
-let modelos = [], padraoModelo = { modelo: null, esforco: null }, modeloAtual = null, esforcoAtual = null;
+let modelos = [], padraoModelo = { modelo: null, esforco: null }, modeloAtual = null, esforcoAtual = null, seletorDoServidor = false;
 // Conversa presa a um agente (só o dono): `agenteId` vai em todo envio e no salvar; `agenteFixo` é o registro dele (null com o
 // agente apagado, que abre em leitura). Sem agente vale a Revy: nada disso entra no pedido.
 let agenteId = null, agenteFixo = null, agenteApagado = false;
@@ -116,7 +116,7 @@ const daConversa = () => agenteId ? { agente: agenteId } : {};
 const enderecoLimpo = () => location.pathname + (agenteId ? `?agente=${encodeURIComponent(agenteId)}` : '');
 let contaFixa = null, contaAtual = null, avisoConta = null; // conta do Claude da conversa (ver recalcularConta)
 const nomeCurtoModelo = ref => (modelos.find(m => m.ref === ref)?.nome ?? String(ref ?? '').split('/').pop()).replace(/^Claude /, '');
-const ESFORCOS = { off: 'sem raciocínio', minimal: 'mínimo', low: 'baixo', medium: 'médio', high: 'alto', xhigh: 'muito alto', max: 'máximo' };
+const ESFORCOS = NOMES_DO_ESFORCO; // os mesmos nomes em todo lugar que escolhe o esforço (seletor-modelo.mjs)
 const movimento = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
 function elemento(tag, texto, classe) {
   const n = document.createElement(tag);
@@ -166,7 +166,7 @@ function controles() {
     const escrito = $('pedido').value.trim();
     // Card cancelado não responde mais: o campo fecha e diz o que fazer. Concluído ainda responde e aceita mais pedido. Com a pergunta do repo aberta, o que se escreve é a resposta.
     const fim = cardAtual?.card.estado === 'cancelado' ? 'Card cancelado. Abra uma Nova conversa.' : '';
-    $('pedido').placeholder = novo ? 'Novo pedido: o que você quer que eu faça?' : fim || (temPerguntaAberta(conversa) ? 'Escolha acima ou escreva sua resposta…' : cardAtual?.card.estado === 'feito' ? 'Pergunte ou peça mais alguma coisa…' : paraOAgente());
+    $('pedido').placeholder = novo ? (matchMedia('(max-width: 520px)').matches ? 'O que eu faço?' : 'Novo pedido: o que você quer que eu faça?') : fim || (temPerguntaAberta(conversa) ? 'Escolha acima ou escreva sua resposta…' : cardAtual?.card.estado === 'feito' ? 'Pergunte ou peça mais alguma coisa…' : paraOAgente());
     if (fim) { $('pedido').disabled = true; $('anexar').disabled = true; }
     // O repo não é pré-requisito: o pedido pode nomeá-lo, e sem ele o card pergunta.
     $('enviar').disabled = !podeEscrever || !escrito || subindo || falhou || Boolean(fim);
@@ -586,7 +586,7 @@ async function atualizarEstadoClaudeCode() {
 }
 // Modelo guardado na conversa, se ainda for oferecido; senão o padrão.
 // Conversa gravada no antigo "Claude Code (DeepSeek)": num agente sem esteira ele reabre como DeepSeek, que agora roda no gateway.
-const modeloGravado = ref => ref === CLAUDE_CODE_DEEPSEEK && !comEsteira() && agenteFixo?.tipo !== 'prospeccao' ? padraoModelo.modelo : ref;
+const modeloGravado = ref => ref === CLAUDE_CODE_DEEPSEEK && !comEsteira() && !modelos.some(m => m.ref === ref) ? padraoModelo.modelo : ref;
 function usarModelo(modelo, esforco) {
   // Agente com esteira: o do card, o do Novo pedido ou o Claude Code (escolherNaEsteira). Os outros agentes seguem a regra da
   // Revy: o da conversa, ou o padrão.
@@ -1927,12 +1927,11 @@ async function abrir() {
     ligarVoz(dados);
     exemplosGerais = dados.exemplos; pintarExemplos(dados.exemplos);
     estadoClaudeCode = dados.claudeCode ?? null; modelos = Array.isArray(dados.modelos) ? dados.modelos : []; padraoModelo = dados.padrao ?? padraoModelo;
-    // Agente de Prospecção só roda no Claude Code (servidor: motorDoAgente): o seletor oferece DeepSeek, Ember e Claude dele, DeepSeek por padrão.
-    if (agenteFixo?.tipo === 'prospeccao') {
-      // O seletor comum não traz DeepSeek nem Ember do Claude Code (lá eles rodam no gateway): o servidor os manda à parte.
-      const doClaudeCode = [dados.deepseekDoClaudeCode, dados.emberDoClaudeCode].filter(Boolean).concat(modelos.filter(m => ehClaudeCode(m.ref)));
-      if (doClaudeCode.length) { modelos = doClaudeCode; padraoModelo = { ...padraoModelo, modelo: (doClaudeCode.find(m => m.ref === CLAUDE_CODE_DEEPSEEK) ?? doClaudeCode[0]).ref, esforco: null }; }
-    }
+    // Um seletor só para todo agente (servidor: seletorDoTipo): a lista, o que vem marcado e o aviso do topo do tipo deste
+    // agente. Só entra no seletor o que roda; quem decide o motor de cada nome é o servidor.
+    const doTipo = dados.seletores?.[agenteFixo?.tipo ?? 'comum'] ?? dados.seletores?.comum;
+    seletorDoServidor = Boolean(doTipo);
+    if (doTipo) { modelos = doTipo.modelos.filter(m => m.disponivel !== false); padraoModelo = doTipo.padrao ?? padraoModelo; }
     usarModelo(null, null); pintarAgente();
     // Agente de Prospecção: o Trabalho (o que ele fez hoje) no topo do chat, relido sozinho enquanto a aba está aberta.
     if (agenteFixo?.tipo === 'prospeccao' && !agenteApagado) montarTrabalho($('faixa-trabalho'), { agente: agenteId });
@@ -1942,9 +1941,8 @@ async function abrir() {
     // Sem botão, a tela diz por quê: senão parece que o áudio não foi feito.
     audioMotivo = audioLigado ? '' : !dados.audio ? 'Áudio desligado: a transcrição ainda não foi configurada. Avise quem instalou a Revy.' : 'Áudio indisponível: este navegador não libera o microfone nesta página.';
     $('nome-agente').textContent = !agente.disponivel ? 'Agente indisponível' : agente.donoNome ? `Agente de ${agente.donoNome}` : 'Agente';
-    // Aviso de modelo: o servidor manda dois, o de agente comum e o de quem só roda no Claude Code (Desenvolvedor, Prospecção).
-    const soClaudeCode = ['desenvolvedor', 'prospeccao'].includes(agenteFixo?.tipo);
-    const msg = agente.disponivel ? (soClaudeCode ? agente.avisoSoClaudeCode ?? agente.aviso : agente.aviso) : (agente.motivo || 'O agente não está disponível.');
+    // Aviso de modelo: o do seletor deste agente; sem ele (agente de teste), o aviso que o agente deu.
+    const msg = agente.disponivel ? (doTipo && 'aviso' in doTipo ? doTipo.aviso : agente.aviso) : (agente.motivo || 'O agente não está disponível.');
     $('agente-motivo').hidden = !msg;
     $('agente-motivo').textContent = msg ?? '';
     // Aviso de modelo faltando (só o dono recebe avisoPasso): o botão abre o assistente no passo que resolve.
@@ -2174,7 +2172,8 @@ async function pedirOpcoesDaEsteira() {
   if (opcoesDaEsteira?.semAcesso) { const e = $('chat-erro'); e.textContent = opcoesDaEsteira.semAcesso; e.hidden = false; }
   pintarModeloDaEsteira();
 }
-const modelosDaEsteira = () => (Array.isArray(opcoesDaEsteira?.modelos) ? opcoesDaEsteira.modelos : modelos)
+// Com o seletor do servidor, a lista do Novo pedido é a mesma do seletor deste agente (seletorDoTipo); servidor antigo, a da esteira.
+const modelosDaEsteira = () => (!seletorDoServidor && Array.isArray(opcoesDaEsteira?.modelos) ? opcoesDaEsteira.modelos : modelos)
   .filter(m => ehClaudeCode(m?.ref) && Array.isArray(m.esforcos));
 function escolherNaEsteira() {
   const doCard = cardAtual?.card;

@@ -89,7 +89,7 @@ import { criarTela } from './tela-vps.mjs';
 import { criarProspeccao } from '../../ops/conexoes/prospeccao.mjs';
 import QRCode from 'qrcode';
 import { criarWhatsappPessoal, ROTAS_POST_WHATSAPP_PESSOAL } from './whatsapp-pessoal.mjs';
-import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, avisoDeModelo, conecteUmModelo, conectado as provedorConectado, provedoresConectados, padraoDaConversa, ehClaude, ehClaudeCode, ehClaudeCodeOpencode, escolhaDaConversa, opcoesDaConversa, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
+import { CLAUDE_CODE, avisoDeModelo, conecteUmModelo, conectado as provedorConectado, provedoresConectados, padraoDaConversa, ehClaude, ehClaudeCode, ehClaudeCodeOpencode, escolhaDaConversa, opcoesDaConversa, seletoresDosTipos, TIPOS_SO_CLAUDE_CODE, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
 import { estadoAgentes, comUltimas, opcoesDoAgente, baixarMarcasDosModelos, aplicarAgente, etapaDoPedido, proporRotinaDoModelo } from './agentes.mjs';
 import { botDaRevy, botDaTela, conectarTelegram, desconectarTelegram, estadoTelegram } from './agentes-telegram.mjs';
@@ -419,6 +419,14 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     if (!agente.confereModelo) return {}; // agente de teste (sem .env a conferir): vale o aviso que ele deu
     const claude = cc?.estado === 'logado', ambiente = env ?? process.env;
     return { aviso: avisoDeModelo(ambiente, { claudeCode: claude }), avisoSoClaudeCode: avisoDeModelo(ambiente, { claudeCode: claude, soClaudeCode: true }) };
+  };
+  // O seletor de modelo de cada tipo de agente (ops/agente/modelo.mjs, seletorDoTipo), com o aviso do topo que vale para ele: a
+  // tela escolhe pelo `tipo` do agente da conversa, sem saber qual motor roda por baixo.
+  // Só o dono escolhe modelo (o colaborador fica no padrão do gateway): para ele a lista vem vazia, com o aviso.
+  const seletoresDoTopo = (cc, dono) => {
+    const avisos = avisosDoTopo(cc), seletores = seletoresDosTipos({ env: env ?? process.env, precos: PRECOS, claudeCode: terminalLigado() });
+    return Object.fromEntries(Object.entries(seletores).map(([tipo, s]) => [tipo, { ...(dono ? s : { modelos: [], padrao: null }),
+      ...('aviso' in avisos && { aviso: TIPOS_SO_CLAUDE_CODE.includes(tipo) ? avisos.avisoSoClaudeCode : avisos.aviso }) }]));
   };
   // O passo do assistente (/configuracoes?passo=) que tira o aviso de modelo: o aviso só sai com o Claude fora, então onde o
   // painel usa o Claude o primeiro passo é entrar nele; sem o Claude no Chat, só a chave do DeepSeek resolve.
@@ -988,7 +996,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/push/avisos') { const quem = dono(); resposta.setHeader('Cache-Control','no-store'); return json(200,await push.avisosDesde(quem,new URL(pedido.url,'http://localhost').searchParams.get('desde'),{agora:agora()})); }
           // `modelos`: o que o seletor da conversa oferece (só com chave do provedor), e o padrão.
           // `donoNome`: a tela diz "Agente de Ana", não o id do perfil.
-          if (caminho === '/api/agente') { const cc = ehDono() && terminalLigado() ? await claudeCode.estado({rapido:true}) : null; return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:(e=>(a=>({...a,...(ehDono() && (a.aviso || a.avisoSoClaudeCode) && {avisoPasso:passoDoAviso(cc)})}))({...e,...(e.dono && {donoNome:nomeOuId(e.dono)}),...avisosDoTopo(cc)}))(estadoDoAgente()),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),guardarSkill:moduloLigado('guardarSkill',raiz),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:terminalLigado()}) : [],claudeCode:cc,deepseekDoClaudeCode:ehDono() && terminalLigado() && temClaudeCodeDeepseek(env ?? process.env) ? {...CLAUDE_CODE_DEEPSEEK,entrada:null} : null,emberDoClaudeCode:ehDono() && terminalLigado() && temClaudeCodeDeepseek(env ?? process.env) ? {...CLAUDE_CODE_EMBER,entrada:null} : null,padrao:padraoDaConversa(env ?? process.env),...(vozLigada() && ehDono() && {voz:{...voz.estado(),...voz.limites()}}),csrf}); }
+          if (caminho === '/api/agente') { const cc = ehDono() && terminalLigado() ? await claudeCode.estado({rapido:true}) : null; return json(200,{tela:(q=>contextoDaTela(raiz,{de:q.get('de'),skill:q.get('skill'),pessoa:q.get('pessoa'),projeto:q.get('projeto')}))(new URL(pedido.url,'http://localhost').searchParams),agente:(e=>(a=>({...a,...(ehDono() && (a.aviso || a.avisoSoClaudeCode) && {avisoPasso:passoDoAviso(cc)})}))({...e,...(e.dono && {donoNome:nomeOuId(e.dono)}),...avisosDoTopo(cc)}))(estadoDoAgente()),exemplos:exemplosDaPessoa(raiz,{dono:Boolean(estadoDoAgente().dono),semente:Math.floor(Number(agora())/864e5)+(sessaoAtual.pessoa ?? '').length}),audio:audio.ligado(),guardarSkill:moduloLigado('guardarSkill',raiz),modelos:ehDono() ? opcoesDaConversa(env ?? process.env,PRECOS,{claudeCode:terminalLigado()}) : [],seletores:seletoresDoTopo(cc,ehDono()),claudeCode:cc,padrao:padraoDaConversa(env ?? process.env),...(vozLigada() && ehDono() && {voz:{...voz.estado(),...voz.limites()}}),csrf}); }
           // A colheita da semana (ops/empresa/colheita.mjs), a mesma lista que vai ao dono pelo Telegram.
           if (caminho === '/api/fila/colheita') {
             dono();
