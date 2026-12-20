@@ -134,6 +134,8 @@ function ajustar() {
   campo.style.height = `${Math.min(campo.scrollHeight, 208)}px`;
 }
 // "Mensagem para Desenvolvedor"; no celular, só "Mensagem" (o nome não cabe ao lado do seletor).
+// No celular o campo divide a linha com o seletor de modelo: o texto longo ficaria cortado no meio.
+const textoOcupado = noTurno => (matchMedia('(max-width: 520px)').matches ? (noTurno ? 'Ele lê no próximo passo' : 'Entra na fila') : noTurno ? 'Escreva; ele lê entre um passo e outro…' : 'Escreva a próxima; ela entra na fila…');
 const paraOAgente = () => (matchMedia('(max-width: 520px)').matches ? 'Mensagem' : `Mensagem para ${agenteFixo?.nome ?? 'Revy'}`);
 function controles() {
   const podeEscrever = Boolean(agente?.disponivel && !somenteLeitura && !agenteApagado);
@@ -145,7 +147,7 @@ function controles() {
   // Claude Code trabalhando: o que se escreve vai a ele, que lê na próxima pausa entre passos.
   const noTurno = ouveNoMeio(conversa) && !skillEscolhida && !cardAtual;
   if (agenteApagado) $('pedido').placeholder = MOTIVO_APAGADO;
-  else if (!somenteLeitura) $('pedido').placeholder = ocupada() ? (noTurno ? 'Escreva; ele lê entre um passo e outro…' : 'Escreva a próxima; ela entra na fila…') : paraOAgente();
+  else if (!somenteLeitura) $('pedido').placeholder = ocupada() ? textoOcupado(noTurno) : paraOAgente();
   const subindo = pend.some(a => a.estado === 'enviando'), falhou = pend.some(a => a.estado === 'erro');
   // Com o turno em curso, o que está no campo (texto, anexo ou os dois) vai para a fila; o anexo que ainda sobe segura o envio.
   const temTexto = Boolean($('pedido').value.trim()), temAlgo = temTexto || pend.length > 0;
