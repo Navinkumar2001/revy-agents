@@ -66,7 +66,6 @@ import { memoriaProjetosLigada, coletaFontesLigada } from '../../ops/empresa/mem
 import { FONTES as FONTES_COLETA, coletaDisponivel, contaDaColeta, gravarChave, lerChaves } from '../../ops/conexoes/fontes-coleta.mjs';
 import { MAX_AUDIO_BYTES, audioLigado, transcrever } from './transcricao.mjs';
 import { bancoPreguicoso } from '../../ops/comum/banco.mjs';
-import { registrarAviso } from '../../ops/operacao/avisos.mjs';
 import { avisarNoTelegram } from '../../ops/prospeccao/aviso-telegram.mjs';
 import { recuperarExecucoes } from '../../ops/prospeccao/rodadas.mjs';
 import { criarExecutor as criarExecutorDeRespostas } from '../../ops/prospeccao/executor.mjs';
@@ -98,8 +97,9 @@ import { estadoAgentes, comUltimas, opcoesDoAgente, baixarMarcasDosModelos, apli
 import { botDaRevy, botDaTela, conectarTelegram, desconectarTelegram, estadoTelegram } from './agentes-telegram.mjs';
 import { cancelarPareamento, esperarPareamento, iniciarPareamento, linkDoPareamento } from './pareamento-telegram.mjs';
 import { agenteDoZap, criarLigacaoWhatsapp, numeroDoDono } from './ligar-whatsapp.mjs';
-import { avisoDeResposta, motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
-import { definirCor, idDaEntrada, lerAgentes, REVY, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
+import { motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
+import { criarAvisoDeAgente, preferenciasNoBanco, NIVEIS as NIVEIS_DE_AVISO, RESPONDEU, INTERROMPIDA } from '../../ops/operacao/aviso-de-agente.mjs';
+import { definirCor, idDaEntrada, idValido, lerAgentes, REVY, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './apresentacao.mjs';
 import { entregaDoAmbiente, gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
 import { criarRotinasNoChat } from '../../ops/rotinas/no-chat.mjs';
@@ -300,7 +300,7 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
 }
 
 export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
-  conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados, turnosDoChat = criarTurnosEmCurso({ pasta: PASTA_DOS_TURNOS(raiz) }), lerGateway = null, pararUnidade = pararScopeDoChat, matarOrfao = (t) => matarClaudeOrfao({ pid: t.processo.pid, marca: t.conversa }), esperasDaRetomada = {} }) {
+  conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, preferenciasDeAviso: preferenciasInjetadas = null, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados, turnosDoChat = criarTurnosEmCurso({ pasta: PASTA_DOS_TURNOS(raiz) }), lerGateway = null, pararUnidade = pararScopeDoChat, matarOrfao = (t) => matarClaudeOrfao({ pid: t.processo.pid, marca: t.conversa }), esperasDaRetomada = {} }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
   const logosFalhas = new Map(); // logo de app do catálogo que não veio: slug -> hora da tentativa
@@ -324,8 +324,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     } catch (e) { if (!e?.status) console.error(`Painel: a conversa retomada não foi gravada: ${e?.message ?? e}`); }
     if (t.motor === 'openclaw' && Number.isFinite(r.custo)) { try { await gastos.registrar({ pessoa: t.dono, conversa: t.conversa, modelo, custo: r.custo }); } catch { /* sem banco */ } }
     if (!r.interrompido && !r.parado && t.podePropor) { try { await proporRotinaDaFala(raiz, t.dono, t.agente ?? REVY, texto, agora()); } catch { /* a fala já foi */ } }
-    const aviso = avisoDeResposta(raiz, t.agente ?? null, t.conversa);
-    push.avisar(t.dono, r.interrompido ? { ...aviso, titulo: 'Resposta interrompida', corpo: 'O painel reiniciou no meio da resposta. Toque para continuar.' } : aviso, { agora: agora() }).catch(() => {});
+    // O aviso de agente de sempre: "Respondeu" só no Tudo do Me avisar; a resposta cortada pelo reinício pede o dono. Nunca lança.
+    await avisoDeAgente.avisar({ pessoa: t.dono, agente: t.agente ?? null, evento: r.interrompido ? 'interrompida' : 'resposta', titulo: r.interrompido ? INTERROMPIDA : RESPONDEU, conversa: t.conversa });
   };
   // O envio de novo, pelo mesmo motor e com o mesmo pedido da rota. Agente apagado: 404, e a conversa fica com Continuar.
   const rodarRetomado = async (t, { nota, meioAntes, unidade, aoMeio, aoProcesso }) => {
@@ -363,10 +363,17 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     return true;
   };
   // Os avisos do card saem pelo bot do agente do card, se ele tem um (o dono responde ao card por lá); senão pelo principal.
+  // Avisos de agente (ops/operacao/aviso-de-agente.mjs): o mesmo push, sino e Telegram para todo agente, com o nome e o rosto dele
+  // e o "Me avisar" de cada pessoa (a gaveta de ajustes, /api/avisos/me-avisar).
+  // O "Me avisar" de cada pessoa por agente; os testes sem banco injetam um nível fixo.
+  const preferenciasDeAviso = preferenciasInjetadas ?? preferenciasNoBanco(typeof banco === 'function' ? banco : async () => banco);
+  const avisoDeAgente = criarAvisoDeAgente({ raiz, push, preferencias: preferenciasDeAviso, agora });
   const avisosDaEsteira = () => criarAvisos({
     enviarAoDono: enviosDoMotor(raiz, { ambiente: env ?? process.env }).enviarAoDono, env: env ?? process.env,
     enviarPeloAgente: async (card, texto) => { const foi = await peloBotDoAgente(card.pessoa, card.agente, texto); if (foi) marcarFoco(raiz, card.agente, card.numero, agora()); return foi; },
     cardDe: cardDe(bancoEsteira), ligado: (numero) => cardLigado(raiz, numero),
+    // Os eventos do card vão também ao push e ao sino, como os de qualquer agente.
+    avisarAgente: avisoDeAgente.avisar,
   });
   const esteira = moduloLigado('desenvolvedor', raiz)
     ? (esteiraInjetada ?? criarEsteira({
@@ -386,13 +393,13 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // de containers mora nele); quem recupera as buscas interrompidas é a subida do painel, em iniciar().
   const bancoProspeccao = bancoDaProspeccao(banco);
   const buscasDaProspeccao = moduloLigado('prospeccao', raiz) ? (buscasInjetadas ?? criarBuscas({ banco: bancoProspeccao, raiz, home: casaClaude, agora })) : null;
-  // A passagem ao dono (tool passar_ao_dono) avisa no sino (estado/avisos.json, o feed que a gaveta já lê) e no push do dono.
+  // A passagem ao dono (tool passar_ao_dono): push e Telegram, pelo aviso de agente. O sino é o aviso `esperando` do lead
+  // (prospeccao_avisos, em "Precisa de você"), que a tool abre; o push diz o agente e "Lead N quer fechar", sem o motivo.
   const avisarDaProspeccao = async ({ agente, dono, titulo, texto }) => {
-    registrarAviso(raiz, { tipo: 'alerta', titulo, texto, agora: agora() });
-    if (dono) await push.avisar(dono, { titulo, corpo: texto, url: `/prospeccao?agente=${encodeURIComponent(agente)}`, tag: `prospeccao-${agente}` }, { agora: agora() }).catch(() => {});
-    // Telegram: pelo bot do agente, se ele tem um (a função já não faz nada sem bot e nunca lança).
-    // Link absoluto quando há domínio (o Telegram só torna clicável com https://); sem domínio, o relativo.
-    if (dono) await avisarNoTelegram({ raiz, agente, dono, link: `${dominio ? `https://${dominio}` : ''}/prospeccao?agente=${encodeURIComponent(agente)}` });
+    await avisoDeAgente.avisar({ pessoa: dono ?? null, agente, evento: 'lead', titulo, texto, link: `/prospeccao?agente=${encodeURIComponent(agente)}`,
+      // Telegram: pelo bot do agente, se ele tem um (a função já não faz nada sem bot e nunca lança).
+      // Link absoluto quando há domínio (o Telegram só torna clicável com https://); sem domínio, o relativo.
+      telegram: dono ? () => avisarNoTelegram({ raiz, agente, dono, link: `${dominio ? `https://${dominio}` : ''}/prospeccao?agente=${encodeURIComponent(agente)}` }) : null });
   };
   const rotasProspeccao = buscasDaProspeccao ? criarRotasProspeccao({ raiz, banco: bancoProspeccao, buscas: buscasDaProspeccao, agora, avisar: avisarDaProspeccao, sincronizar, pausaSync, paraSvg: (qr) => QRCode.toString(qr, { type: 'svg' }), ...(conexaoInjetada && { conexao: conexaoInjetada }), ...(acordarInjetado && { acordar: acordarInjetado }), ...(printsInjetados && { prints: printsInjetados }) }) : null;
   const prospeccaoLigada = () => rotasProspeccao !== null && moduloLigado('prospeccao', raiz);
@@ -513,10 +520,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // Voz: a resposta que ficou pronta depois de a chamada acabar vai para a conversa e avisa por push (como /api/agente/mensagem).
   voz.aoEntregar(async ({ pessoa, conversa, texto, erro }) => {
     await conversas.registrar(pessoa, { id: conversa, projeto: null, modelo: null, esforco: null, mensagens: [{ role: 'assistant', texto }] });
-    // Falha depois de a voz desligar: o aviso diz o que houve, não que há resposta pronta.
-    push.avisar(pessoa, erro
-      ? { titulo: 'A voz não terminou', corpo: 'O pedido feito por voz não terminou. Toque para ver.', url: `/conversa?abrir=${encodeURIComponent(conversa)}`, tag: `resposta-${conversa}` }
-      : { titulo: 'Resposta pronta', corpo: 'O agente respondeu. Toque para ler.', url: `/conversa?abrir=${encodeURIComponent(conversa)}`, tag: `resposta-${conversa}` }, { agora: agora() }).catch(() => {});
+    // Falha depois de a voz desligar: o aviso diz o que houve, não que há resposta pronta. A voz é da Revy.
+    avisoDeAgente.avisar({ pessoa, agente: null, evento: 'resposta', titulo: erro ? 'O pedido feito por voz não terminou. Toque para ver.' : RESPONDEU, conversa }).catch(() => {});
   });
   // token -> { pessoa, validade }; pessoa null é o login antigo. Fica em disco (sessoes.mjs) e sobrevive ao reinício.
   const sessoes = criarSessoes(arquivoConexao(raiz, 'sessoes-painel'), agora);
@@ -1044,6 +1049,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // O que o dono tirou do sino (só esconde; decidir continua onde o item mora). Vale em todo aparelho.
           if (caminho === '/api/sino/dispensados') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); let dispensados; try { dispensados = await sino.listar(eu()); } catch { throw erro(503,'O registro do sino não está disponível agora.'); } return json(200,{dispensados}); }
           if (caminho === '/api/push') { dono(); return json(200,{chave:push.chavePublica()}); }
+          if (caminho === '/api/avisos/me-avisar') {
+            const id = new URL(pedido.url,'http://localhost').searchParams.get('agente') || 'revy';
+            if (!idValido(id) || !Object.hasOwn(lerAgentes(raiz), id)) throw erro(404,'Esse agente não existe mais.');
+            resposta.setHeader('Cache-Control','no-store');
+            return json(200,{agente:id,nivel:await preferenciasDeAviso.ler(dono(),id),niveis:NIVEIS_DE_AVISO});
+          }
           // O app de desktop (Electron não recebe Web Push) busca aqui os avisos que saíram depois do último que mostrou.
           if (caminho === '/api/push/avisos') { const quem = dono(); resposta.setHeader('Cache-Control','no-store'); return json(200,await push.avisosDesde(quem,new URL(pedido.url,'http://localhost').searchParams.get('desde'),{agora:agora()})); }
           // `modelos`: o que o seletor da conversa oferece (só com chave do provedor), e o padrão.
@@ -1104,7 +1115,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{pendentes:comHorario,multipessoa:true});
           }
         }
-        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappLigado(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/criar','/api/agentes/salvar','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
+        const rotas = ['/api/conversas/salvar','/api/conversas/ocultar','/api/conversas/renomear','/api/avisos/lidos','/api/sino/dispensar','/api/sino/desfazer','/api/push/inscrever','/api/push/presenca','/api/avisos/me-avisar','/api/skills/salvar',...(contasClaudeLigado() ? ['/api/skills/conta'] : []),'/api/agente/mensagem','/api/agente/cancelar','/api/claude-code/mensagem','/api/claude-code/no-meio','/api/claude-code/na-frente','/api/claude-code/resumir','/api/claude-code/cancelar','/api/claude-code/navegador',...(terminalLigado() ? ['/api/limites/atualizar','/api/limites/menu'] : []),...(contasClaudeLigado() ? ['/api/claude-contas/limites','/api/claude-contas/adicionar','/api/claude-contas/codigo','/api/claude-contas/renomear','/api/claude-contas/remover'] : []),'/api/agente/resumir','/api/agente/audio','/api/aprovacoes/decidir','/api/arquivos/enviar','/api/fila/aprovar','/api/fila/recusar','/api/canal-whatsapp/ligar','/api/canal-whatsapp/desconectar',...(whatsappLigado(raiz) ? ['/api/canal-whatsapp/conectar','/api/canal-whatsapp/esperar'] : []),'/api/composio/atualizar','/api/composio/ligar','/api/configuracoes/chave','/api/configuracoes/github/entrar','/api/configuracoes/github/esperar',...(pessoasLigado() ? ['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'] : []),'/api/fontes/buscar','/api/fontes/entrar','/api/fontes/token','/api/fontes/navegador','/api/fontes/ferramentas','/api/fontes/confirmar','/api/fontes/descartar','/api/fontes/remover',...(coletaFontesLigada(raiz) ? ['/api/fontes/coletar'] : []),'/api/projetos/criar','/api/projetos/importar','/api/projetos/salvar','/api/projetos/remover','/api/projetos/arquivo','/api/projetos/remover-arquivo','/api/projetos/imagem','/api/projetos/remover-imagem',...(memoriaProjetosLigada(raiz) ? ['/api/projetos/fato','/api/projetos/fato-acao'] : []),'/api/projetos/melhorar','/api/rotinas/liberar','/api/rotinas/remover',...(rotinasLigado(raiz) ? ['/api/rotinas/ligar','/api/rotinas/horario'] : []),'/api/skills/remover','/api/skills/revogar-script','/api/pessoas/salvar','/api/pessoas/adicionar','/api/pessoas/agentes','/api/agentes/criar','/api/agentes/salvar','/api/agentes/aprende','/api/agentes/cor','/api/agentes/apagar','/api/agentes/telegram/conectar','/api/agentes/telegram/desconectar','/api/agentes/telegram/parear','/api/agentes/telegram/parear/esperar','/api/pessoas/timesheet',...(telegramMultipessoaLigado(raiz) ? ['/api/pessoas/telegram'] : []),'/api/consumo/liberar','/api/perfil/salvar','/api/perfil/foto','/api/perfil/remover-foto','/api/perfil/senha','/api/perfil/memoria/ensinar','/api/perfil/memoria/editar','/api/perfil/memoria/esquecer',...(esteiraLigada() ? ROTAS_POST_ESTEIRA : []),...(prospeccaoLigada() && ehRotaPostProspeccao(caminho) ? [caminho] : [])];
         // Voz: as cinco rotas só existem com o módulo ligado; desligado, caem no 404 de rota desconhecida.
         if (vozLigada()) rotas.push(...ROTAS_VOZ);
         if (vozLigada()) rotas.push(ROTA_VOZ_PERFIL);
@@ -1334,7 +1345,13 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           return json(200,{ok:true});
         }
         if (caminho === '/api/push/inscrever') return json(200,await push.inscrever(dono(),dados));
-        if (caminho === '/api/push/presenca') { await push.marcarPresenca(dono(),dados.endpoint,agora()); return json(200,{ok:true}); }
+        if (caminho === '/api/push/presenca') { await push.marcarPresenca(dono(),dados.endpoint,agora(),{vendo:typeof dados.vendo === 'string' ? dados.vendo : null,fora:dados.fora === true}); return json(200,{ok:true}); }
+        // "Me avisar" de um agente, da gaveta de ajustes: só da própria pessoa, em todos os aparelhos dela.
+        if (caminho === '/api/avisos/me-avisar') {
+          const id = dados.agente === undefined || dados.agente === null ? 'revy' : dados.agente;
+          if (!idValido(id) || !Object.hasOwn(lerAgentes(raiz), id)) throw erro(404,'Esse agente não existe mais.');
+          return json(200,await preferenciasDeAviso.gravar(dono(),id,dados.nivel));
+        }
         if (caminho === '/api/conversas/ocultar') return json(200,await conversas.ocultar(dono(),dados.ids));
         // Renomear, para a conversa de qualquer agente: só o dono. A conversa de card fica com o título do card (o do Quadro,
         // da PR e dos avisos): renomear só a conversa deixaria dois nomes para a mesma coisa.
@@ -1570,7 +1587,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             try { await conversas.registrar(quem,{id:dados.conversa,projeto:typeof dados.projeto === 'string' ? dados.projeto : null,modelo:modeloCC,esforco:dados.esforco ?? null,...(motor && {agente:motor.agente}),...(comConta && {contaClaude:conta}),mensagens:desfazerApresentacao ? [fala] : [pergunta,...doMeio,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
             desfazerApresentacao?.concluir();
             await proporDaFala(quem,motor,r.mensagem);
-            push.avisar(quem,avisoDeResposta(raiz,motor?.agente ?? null,dados.conversa),{agora:agora()}).catch(() => {});
+            avisoDeAgente.avisar({pessoa:quem,agente:motor?.agente ?? null,evento:'resposta',titulo:RESPONDEU,conversa:dados.conversa}).catch(() => {});
             return r;
           }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => turno?.fechar());
           resposta.setHeader('Cache-Control','no-store');
@@ -1615,7 +1632,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           desfazerApresentacao?.concluir();
           await proporDaFala(quem,motor,r.mensagem);
           // Resposta pronta com a aba fechada ou o celular bloqueado: push. O texto não vai na notificação (tela bloqueada).
-          if (typeof dados.conversa === 'string') push.avisar(quem,avisoDeResposta(raiz,motor?.agente ?? null,dados.conversa),{agora:agora()}).catch(() => {});
+          if (typeof dados.conversa === 'string') avisoDeAgente.avisar({pessoa:quem,agente:motor?.agente ?? null,evento:'resposta',titulo:RESPONDEU,conversa:dados.conversa}).catch(() => {});
           return r;
           }).catch(e => { desfazerApresentacao?.(); throw e; }).finally(() => turno?.fechar());
           return json(200,{...r,escolha,...(aviso && {aviso})});
@@ -1788,6 +1805,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   // O gancho do gateway acha a porta e o token da ponte do Telegram aqui (estado/canal-interno.json, 0600).
   servidor.on('listening', () => { try { const { port, address } = servidor.address(); abrirCanalInterno(raiz, port, tokenDoCanal, address); } catch (e) { console.error(`Painel: a ponte do Telegram não abriu: ${e?.message ?? e}`); } });
   servidor.buscasDaProspeccao = buscasDaProspeccao;
+  // O aviso de agente deste processo: as rotinas no chat avisam pela mesma janela de agrupar que o chat e o card.
+  servidor.avisarAgente = avisoDeAgente.avisar;
   // O executor das rotinas por evento (iniciar) usa o mesmo banco e o mesmo registro de pedidos do painel.
   servidor.abrirBanco = typeof banco === 'function' ? banco : async () => banco;
   servidor.aprovacoes = aprovacoes;
@@ -1878,7 +1897,7 @@ function iniciar() {
     {
       const rotinasNoChat = criarRotinasNoChat({
         raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), conversas: criarConversas(banco), claudeCode,
-        enviar: entregaDoAmbiente(raizDoPainel, { ambiente: process.env }), durante: (fn) => (ocupacao ? ocupacao.durante(fn) : fn()),
+        enviar: entregaDoAmbiente(raizDoPainel, { ambiente: process.env }), durante: (fn) => (ocupacao ? ocupacao.durante(fn) : fn()), avisar: servidor.avisarAgente,
       });
       let relogioNoChat = null, noChatFechado = false;
       servidor.on('close', () => { noChatFechado = true; clearInterval(relogioNoChat); });

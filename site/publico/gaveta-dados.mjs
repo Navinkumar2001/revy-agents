@@ -40,3 +40,13 @@ export function linhasDaGaveta(a, { rotinas = null } = {}) {
 
 // O caderno do agente na memória do dono (/api/perfil/memoria). `agenteId` null é a Revy. Agente de cards não tem caderno.
 export const cadernoDoAgente = (memoria, agenteId) => (Array.isArray(memoria?.agentes) ? memoria.agentes.find((c) => c.id === (agenteId ?? 'revy')) ?? null : null);
+
+// "Me avisar" (o push deste agente para quem está no painel; ops/operacao/aviso-de-agente.mjs). A ordem é a da tela.
+export const NIVEIS_DE_AVISO = Object.freeze([
+  { nivel: 'tudo', rotulo: 'Tudo', explica: 'Cada resposta pronta e cada novidade, como PR pronta ou no ar.' },
+  { nivel: 'precisa', rotulo: 'Quando precisar de você', explica: 'Só o que espera você: pergunta, plano para aprovar, PR pronta, travou.' },
+  { nivel: 'nada', rotulo: 'Nada', explica: 'Nenhum push deste agente. O sino e o Telegram continuam.' },
+]);
+// Sem escolha gravada vale "Quando precisar de você", para todo agente (o mesmo NIVEL_PADRAO do servidor, aviso-de-agente.mjs).
+export const NIVEL_PADRAO_DE_AVISO = 'precisa';
+export const rotuloDoNivel = (nivel) => (NIVEIS_DE_AVISO.find((n) => n.nivel === nivel) ?? NIVEIS_DE_AVISO.find((n) => n.nivel === NIVEL_PADRAO_DE_AVISO)).rotulo;

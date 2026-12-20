@@ -1,4 +1,5 @@
-// Avisos da esteira no Telegram: uma linha para quem manda quando um card ENTRA em pr-pronta ou em travou.
+// Avisos da esteira: uma linha no Telegram quando um card ENTRA em pr-pronta ou em travou, a pergunta, o plano e a resposta; com
+// `avisarAgente`, o mesmo evento vai também ao push e ao sino (ops/operacao/aviso-de-agente.mjs).
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 
 const LIMITE_MOTIVO = 200;
@@ -49,8 +50,59 @@ export function textoDaPergunta(card, lista, { link = null } = {}) {
  * o dono responde ao card (site/servidor/telegram-painel.mjs); sem bot, ou se ele falhar, vai pelo bot principal, como sempre.
  * `cardDe(conversa)` acha o card de um `dizer`. `ligado(numero)`: a última mensagem do dono ao card veio do Telegram
  * (ops/canal/telegram-cards.mjs); só então a pergunta com o dono olhando e a fala que responde a ele vão ao Telegram.
+ * `avisarAgente` (o `avisar` de ops/operacao/aviso-de-agente.mjs): depois do Telegram, que segue igual, o mesmo evento vai ao
+ * push e ao sino do dono do card, como o de qualquer agente (veja `alemDoTelegram`).
  */
-export function criarAvisos({ enviarAoDono, enviarPeloAgente = null, cardDe = null, ligado = () => false, env = process.env, segredos = segredosPadrao } = {}) {
+export function criarAvisos({ enviarAoDono, enviarPeloAgente = null, cardDe = null, ligado = () => false, env = process.env, segredos = segredosPadrao, avisarAgente = null } = {}) {
+  const metodos = soTelegram({ enviarAoDono, enviarPeloAgente, cardDe, ligado, env, segredos });
+  return avisarAgente ? alemDoTelegram(metodos, { avisarAgente, cardDe, segredos }) : metodos;
+}
+
+// O título curto de cada evento do card no push e no sino (o Telegram tem os dele, acima). Sem o texto da conversa.
+const TITULO_DO_EVENTO = {
+  "pr-pronta": (c) => `PR pronta: ${c.titulo}`,
+  travou: (c) => `Travou: ${c.titulo}`,
+  plano: (c) => `Plano pronto para aprovar: ${c.titulo}`,
+  pergunta: (c) => `Tem uma pergunta: ${c.titulo}`,
+  resposta: (c) => `Respondeu no card: ${c.titulo}`,
+  conferir: (c) => `Conferir no ar: ${c.titulo}`,
+};
+
+// Os avisos do card também no push e no sino. O Telegram sai antes e devolve o de sempre; o resto nunca muda o resultado nem
+// lança. `dizer` só vai além do Telegram com `{ evento }` (conferir, no-ar); sem ele é uma linha solta, só no Telegram.
+// O aviso de agente decide o sino: pergunta, plano e PR pronta o sino lê do card (GET /api/esteira/esperando), o resto vai ao Para saber.
+function alemDoTelegram(metodos, { avisarAgente, cardDe, segredos }) {
+  const limpo = (t) => uma(mascarar(t, segredos()));
+  const avisar = async (card, evento, titulo, { noSino = true } = {}) => {
+    try {
+      if (!card?.conversa) return;
+      await avisarAgente({ pessoa: card.pessoa ?? null, agente: card.agente ?? null, evento, titulo: limpo(titulo ?? TITULO_DO_EVENTO[evento]({ titulo: uma(card.titulo) })), conversa: card.conversa, noSino });
+    } catch { /* cortesia: o Telegram já saiu */ }
+  };
+  return {
+    ...metodos,
+    dizer: async (texto, conversa, { evento = null } = {}) => {
+      const r = await metodos.dizer(texto, conversa);
+      if (evento && cardDe) { let card = null; try { card = await cardDe(conversa); } catch { card = null; } await avisar(card ? { ...card, conversa: card.conversa ?? conversa } : null, evento, evento === "conferir" ? null : texto); }
+      return r;
+    },
+    depois: async (antes, depois) => {
+      const r = await metodos.depois(antes, depois);
+      const estadoAntes = typeof antes === "string" ? antes : antes?.estado;
+      if (depois?.estado !== estadoAntes && TITULO_DO_EVENTO[depois?.estado] && (depois.estado === "pr-pronta" || depois.estado === "travou")) await avisar(depois, depois.estado);
+      return r;
+    },
+    pergunta: async (card, lista, opcoes = {}) => { const r = await metodos.pergunta(card, lista, opcoes); await avisar(card, "pergunta"); return r; },
+    plano: async (card) => { const r = await metodos.plano(card); await avisar(card, "plano"); return r; },
+    resposta: async (card, fala) => {
+      const r = await metodos.resposta(card, fala);
+      if (typeof fala === "string" && fala.trim()) await avisar(card, "resposta", null, { noSino: false });
+      return r;
+    },
+  };
+}
+
+function soTelegram({ enviarAoDono, enviarPeloAgente, cardDe, ligado, env, segredos }) {
   const peloAgente = async (card, texto) => {
     if (!card || !enviarPeloAgente) return false;
     try { return (await enviarPeloAgente(card, texto)) === true; } catch { return false; }

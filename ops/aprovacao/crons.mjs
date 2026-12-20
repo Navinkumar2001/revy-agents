@@ -16,6 +16,7 @@ import { registrarErro } from "../comum/erros.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
 import { arquivoCrons, arquivoCronsLog, arquivoPessoas } from "../comum/caminhos.mjs";
 import { registrarAviso } from "../operacao/avisos.mjs";
+import { avisoDoAmbiente } from "../operacao/aviso-de-agente.mjs";
 import { linkDoCard } from "../esteira/avisos.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 
@@ -302,7 +303,8 @@ function eDono(raiz, pessoa) {
 // o resto vai para `enviaPara` (ou para quem pediu) e, entregue, também para o sino do dono. Só este código escolhe o destino.
 // `conversa` (opcional): a conversa que a rotina abriu no painel. O sino ganha o botão para ela e a mensagem, o link
 // (só com o PAINEL_DOMINIO, que é o endereço de fora).
-export async function entregarResposta({ raiz, c, texto, enviar, registrar, falhas, anotar, agora, conversa = null, env = process.env }) {
+// `avisar` (ops/operacao/aviso-de-agente.mjs): a resposta que saiu vira também push de quem pediu, com o nome do agente da rotina.
+export async function entregarResposta({ raiz, c, texto, enviar, registrar, falhas, anotar, agora, conversa = null, env = process.env, avisar = avisoDoAmbiente(raiz, { env }) }) {
   const link = conversa ? `/conversa?abrir=${encodeURIComponent(conversa)}` : null;
   const deFora = conversa ? linkDoCard(conversa, env) : null;
   const destinos = c.enviaPara?.length ? c.enviaPara : [c.pessoa];
@@ -331,6 +333,10 @@ export async function entregarResposta({ raiz, c, texto, enviar, registrar, falh
   // O sino do painel guarda o resultado (e o lembrete) além do canal que entregou. O sino é do dono:
   // rotina de outra pessoa não entra, senão o resultado dela aparece para ele.
   if (entregas.length && eDono(raiz, c.pessoa)) registrarAviso(raiz, { tipo: eLembrete(c.pedido) ? "lembrete" : "rotina", titulo: c.nome || c.pedido, texto, agora, link });
+  // O push, como o de qualquer agente: o "Me avisar" de quem pediu decide (resultado de rotina só no "Tudo"). O texto não vai.
+  if (avisar && texto.trim() && !eNada(texto)) {
+    try { await avisar({ pessoa: c.pessoa, agente: c.agente ?? null, evento: "rotina", titulo: `${eLembrete(c.pedido) ? "Lembrete" : "A rotina terminou"}: ${c.nome || c.pedido}`, conversa, link }); } catch { /* cortesia */ }
+  }
   return { entregas };
 }
 

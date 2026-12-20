@@ -841,7 +841,8 @@ test('cards, card e esperando: comentário pendente de terceiro conta como esper
   const { cards } = await (await fetch(url + '/api/esteira/cards', { headers: dono })).json();
   assert.deepEqual(cards.map((x) => [x.numero, x.esperandoVoce]), [[1, true], [2, false]]);
   const { itens } = await (await fetch(url + '/api/esteira/esperando', { headers: dono })).json();
-  assert.deepEqual(itens.map((i) => [i.numero, i.titulo, i.tipo, i.conversa]), [[1, 'T1', 'comentario', linhas[0].conversa]]);
+  // A PR pronta sem comentário vem também (o sino a mostra); a Equipe e a barra só contam os tipos que conhecem.
+  assert.deepEqual(itens.map((i) => [i.numero, i.titulo, i.tipo, i.conversa, i.agente]), [[1, 'T1', 'comentario', linhas[0].conversa, 'dev'], [2, 'T2', 'pr-pronta', linhas[1].conversa, 'dev']]);
   const um = await (await fetch(url + `/api/esteira/card?conversa=${linhas[0].conversa}`, { headers: dono })).json();
   assert.deepEqual(um.comentarios, [c]);
 });

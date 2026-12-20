@@ -406,7 +406,8 @@ test('reinício de verdade, OpenClaw: o painel morre no meio, o gateway acaba so
   const g = bancoDoGateway(estado, turno.entrada);
   g.janela('running', turno.desde + 100);
   const perguntas = [];
-  const { s, registros, avisos, sessao } = await subirDeNovo(t, raiz, estado, { agente: criarAgente({ raiz, perguntar: async (...a) => { perguntas.push(a); return 'não devia rodar'; }, env: {} }) });
+  const { s, registros, avisos, sessao } = await subirDeNovo(t, raiz, estado, { agente: criarAgente({ raiz, perguntar: async (...a) => { perguntas.push(a); return 'não devia rodar'; }, env: {} }),
+    preferenciasDeAviso: { ler: async () => 'tudo' } }); // o push da resposta pronta só sai no "Tudo" do Me avisar
   const andamento = (await sessao.get('/api/agente/andamento')).andamento;
   assert.deepEqual(andamento.map((a) => [a.conversa, a.texto, a.agente, a.retomando]), [[CONVERSA, 'resume o relatório', AGENTE, true]], 'a página que voltou segue acompanhando');
   assert.equal((await sessao.post('/api/agente/mensagem', { texto: 'outra', conversa: CONVERSA, agente: AGENTE })).status, 503, 'não abre outro turno na mesma sessão');
@@ -421,7 +422,8 @@ test('reinício de verdade, OpenClaw: o painel morre no meio, o gateway acaba so
   assert.equal(quem, 'ana');
   assert.equal(gravada.agente, AGENTE);
   assert.deepEqual(gravada.mensagens.map((m) => [m.role, m.texto]), [['user', 'resume o relatório'], ['assistant', 'O relatório diz X.']]);
-  assert.equal(avisos.at(-1).titulo, 'Resposta pronta');
+  assert.equal(avisos.at(-1).corpo, 'Respondeu. Toque para ler.');
+  assert.equal(avisos.at(-1).agente, AGENTE);
   assert.deepEqual(lerPassos(estado, CONVERSA, 0).eventos.filter((e) => e.tipo === 'retomada').map((e) => e.modo), ['seguiu']);
   assert.deepEqual((await sessao.get('/api/agente/andamento')).andamento, []);
   assert.deepEqual(readdirSync(join(raiz, 'estado', 'turnos-do-chat')), []);
@@ -477,7 +479,8 @@ test('reinício de verdade: sem como retomar (agente apagado), a conversa fica c
   assert.equal(aviso.interrompido, true);
   assert.equal(aviso.continuar, PEDIDO_CONTINUAR);
   assert.ok(aviso.texto.startsWith(AVISO_INTERROMPIDO));
-  assert.equal(avisos.at(-1).titulo, 'Resposta interrompida');
+  // A resposta cortada pede o dono: sai também no padrão (Quando precisar de você). O agente apagado vira "O agente".
+  assert.deepEqual([avisos.at(-1).titulo, avisos.at(-1).corpo], ['O agente', 'O painel reiniciou no meio da resposta. Toque para continuar.']);
 });
 
 test('Continuar: a bolha do dono fica só com o pedido; as do meio que o agente não leu vão na nota e saem do guardado', async (t) => {

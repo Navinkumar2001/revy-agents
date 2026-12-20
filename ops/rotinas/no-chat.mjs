@@ -21,6 +21,7 @@ import { arquivoCronsLog } from "../comum/caminhos.mjs";
 import { moduloLigado } from "../comum/cliente.mjs";
 import { registrarErro } from "../comum/erros.mjs";
 import { registrarAviso } from "../operacao/avisos.mjs";
+import { avisoDoAmbiente } from "../operacao/aviso-de-agente.mjs";
 import { lerProjeto } from "../empresa/projetos.mjs";
 import { CONTA_DA_PROSPECCAO } from "../prospeccao/config.mjs";
 
@@ -114,7 +115,7 @@ const doPainel = (raiz) => lerCrons(raiz).filter((c) => rotinaLigada(c) && !c.ga
  * `claudeCode.enviar` é o mesmo do chat; `enviar(destino, texto)` entrega como a rotina de sempre (entregaDoAmbiente).
  * `durante(fn)` segura o deploy enquanto roda.
  */
-export function criarRotinasNoChat({ raiz, fila, conversas, claudeCode, enviar, agora = Date.now, durante = (fn) => fn(), env = process.env }) {
+export function criarRotinasNoChat({ raiz, fila, conversas, claudeCode, enviar, agora = Date.now, durante = (fn) => fn(), env = process.env, avisar = avisoDoAmbiente(raiz, { env }) }) {
   let ocupado = false;
   const log = (linha) => {
     try { mkdirSync(dirname(arquivoCronsLog(raiz)), { recursive: true }); appendFileSync(arquivoCronsLog(raiz), JSON.stringify({ quando: new Date(agora()).toISOString(), ...linha }) + "\n"); } catch { /* sem log, segue */ }
@@ -128,6 +129,8 @@ export function criarRotinasNoChat({ raiz, fila, conversas, claudeCode, enviar, 
     anotar(c, motivo);
     if (conversa) await naConversa(c, conversa, `_A rotina não terminou: ${motivo}. Escreva aqui para pedir de novo._`);
     registrarAviso(raiz, { tipo: "alerta", titulo: nomeDe(c), texto: `A rotina "${nomeDe(c)}" não terminou: ${motivo}.`, agora: agora(), ...(conversa && { link: `/conversa?abrir=${conversa}` }) });
+    // O push, como o de qualquer agente (aviso-de-agente.mjs): a rotina que falhou pede o dono.
+    if (avisar) { try { await avisar({ pessoa: c.pessoa, agente: c.agente ?? null, evento: "rotina-falhou", titulo: `A rotina não terminou: ${nomeDe(c)}`, conversa }); } catch { /* cortesia */ } }
     return "falhou";
   }
 
@@ -152,7 +155,7 @@ export function criarRotinasNoChat({ raiz, fila, conversas, claudeCode, enviar, 
     await naConversa(c, conversa, texto || "(sem texto)");
     await fila.concluir(c.id, prox.item, { estado: "feito", agora: agora() });
     const falhas = [];
-    const { entregas } = await entregarResposta({ raiz, c, texto, enviar, registrar: (linha) => log({ ...linha, conversa }), falhas, anotar, agora: agora(), conversa, env });
+    const { entregas } = await entregarResposta({ raiz, c, texto, enviar, registrar: (linha) => log({ ...linha, conversa }), falhas, anotar, agora: agora(), conversa, env, avisar });
     if (entregas.length && eDeUmaVez(c)) { try { removerCron(raiz, c.id); } catch { /* o lembrete fica na lista; o dono apaga */ } }
     return "feito";
   }

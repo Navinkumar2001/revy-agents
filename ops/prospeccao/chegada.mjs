@@ -4,7 +4,7 @@
 // e da parte de conferir de antigo:servidor.mjs. O texto dela só passa pelo `conferir`; nada dele sai daqui.
 import { lerAgentes } from "../agente/agentes.mjs";
 import { donoDe as donoDaInstalacao, lerPessoas } from "../pessoas/pessoa.mjs";
-import { avisar, avisarNoTelegram, textoDoAviso } from "./avisos.mjs";
+import { avisar, avisarDoAgente, textoDoAviso } from "./avisos.mjs";
 import { chegouNoBanco, respondidaNoBanco } from "./despertador.mjs";
 import { conferir } from "./etapas.mjs";
 import { cancelarDoLead, enfileirar } from "./envios.mjs";
@@ -36,7 +36,7 @@ export const caminhoDoPrint = (print) => (typeof print === "string" ? print : pr
 
 export function criarChegada({
   banco, raiz, agora = Date.now, fase = "2a", base = "", acordar = () => {}, acordarRespostas = () => {}, ocupados = new Set(), reconferir = new Set(),
-  telegram = (aviso) => avisarNoTelegram({ raiz, ...aviso }),
+  telegram = (aviso) => avisarDoAgente({ raiz, ...aviso }),
   donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
   configDe = (agente) => lerAgentes(raiz)[agente]?.prospeccao ?? {},
 }) {

@@ -12,8 +12,9 @@ export function criarNoAr({ banco, deploy, avisos, anotar = (numero, tipo, dados
   // `entrou` que já não precisa de olhar (no ar, ou de outro repo e já dito): evita reler o banco a cada tique.
   const encerrados = new Set();
 
-  async function telegram(texto, conversa) {
-    try { await avisos?.dizer(texto, conversa); } catch (e) { console.error(`no-ar: aviso no Telegram falhou: ${e?.message ?? e}`); }
+  // `evento` (no-ar, deploy-falhou): com ele o aviso vai também ao push e ao sino (avisos.mjs, alemDoTelegram).
+  async function telegram(texto, conversa, evento) {
+    try { await avisos?.dizer(texto, conversa, { evento }); } catch (e) { console.error(`no-ar: aviso no Telegram falhou: ${e?.message ?? e}`); }
   }
 
   async function olharUma(card, entrou, motorRepo) {
@@ -46,13 +47,13 @@ export function criarNoAr({ banco, deploy, avisos, anotar = (numero, tipo, dados
     else if (sit.fase === "subindo") await dizer("subindo", "Subindo agora.");
     else if (sit.fase === "falhou") {
       const m = motivo(sit.motivo);
-      if (await dizer(`falhou:${m}`, `Não subiu: ${m}. O que estava no ar continua.`)) await telegram(`Não subiu: ${uma(card.titulo)}: ${m}`, card.conversa);
+      if (await dizer(`falhou:${m}`, `Não subiu: ${m}. O que estava no ar continua.`)) await telegram(`Não subiu: ${uma(card.titulo)}: ${m}`, card.conversa, "deploy-falhou");
     } else if (sit.fase === "caido") {
       const quem = sit.servicos.map(uma).join(", ");
-      if (await dizer(`caido:${quem}`, `Subiu, mas o ${quem} não voltou.`)) await telegram(`${uma(card.titulo)}: subiu, mas o ${quem} não voltou.`, card.conversa);
+      if (await dizer(`caido:${quem}`, `Subiu, mas o ${quem} não voltou.`)) await telegram(`${uma(card.titulo)}: subiu, mas o ${quem} não voltou.`, card.conversa, "deploy-falhou");
     } else if (sit.fase === "no-ar") {
       const quando = sit.quando instanceof Date ? sit.quando.toISOString() : new Date(agora()).toISOString();
-      if (await dizer("no-ar", "Está no ar.")) await telegram(`Está no ar: ${uma(card.titulo)}`, card.conversa);
+      if (await dizer("no-ar", "Está no ar.")) await telegram(`Está no ar: ${uma(card.titulo)}`, card.conversa, "no-ar");
       await anotar(card.numero, "no-ar", { commit: entrou.commit, quando, entrou: entrou.id });
       encerrados.add(entrou.id);
     }

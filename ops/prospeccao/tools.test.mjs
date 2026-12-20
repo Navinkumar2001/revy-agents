@@ -219,6 +219,23 @@ test("passar_ao_dono: marca o lead como esperando o dono (interesse), avisa e n�
   assert.equal((await lerLead(banco, id2)).aguardandoDono.tipo, "interesse");
 });
 
+test("passar_ao_dono: o lead entra em Precisa de você no sino e sai sozinho quando o dono o atende", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const id = await lead(banco, { etapa: "negociando" });
+  const passar = () => tools(banco, { avisar: async () => {} }).executar(dono, "passar_ao_dono", { id, motivo: "quer fechar" });
+  await passar();
+  const abertos = await listarAvisos(banco, { agente: "vendas" });
+  assert.deepEqual(abertos.map((a) => [a.lead, a.tipo]), [[id, "esperando"]]);
+  // O dono atendeu: o lead saiu de "Esperando você" e o aviso fecha na próxima leitura do sino.
+  await banco.consultar("update prospeccao_leads set aguardando_dono = null where id = $1", [id]);
+  assert.deepEqual(await listarAvisos(banco, { agente: "vendas" }), []);
+  // Passa de novo: aviso novo, não o velho renovado.
+  await passar();
+  const novos = await listarAvisos(banco, { agente: "vendas" });
+  assert.equal(novos.length, 1);
+  assert.notEqual(novos[0].id, abertos[0].id);
+});
+
 test("passar_ao_dono: lead de outro agente, id que não existe e motivo vazio são recusados sem mudar nada", comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const idAlheio = await inserirLead(banco, { agente: "outras", canal: "whatsapp", nicho: "marmoraria", nome: "Loja Alheia", cidade: "Canoas" });

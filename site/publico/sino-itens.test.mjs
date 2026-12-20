@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { artigoDe, com, sujeito, agenteDe, itemDoPedido, itemDoAvisoDeProspeccao, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaProposta, itemDaConfiguracao, ordenar, linkSeguro, venceEm } from './sino-itens.mjs';
+import { artigoDe, com, sujeito, agenteDe, itemDoPedido, itemDoAvisoDeProspeccao, itemDoCardEsperando, CARD_NO_SINO, itemDosEnvios, itemDaPendenciaDeProspeccao, itemDoAviso, itemDaProposta, itemDaConfiguracao, ordenar, linkSeguro, venceEm } from './sino-itens.mjs';
 import { versaoDe, dispensado } from './sino-dispensa.mjs';
 
 const agora = Date.UTC(2026, 11, 16, 15);
@@ -158,4 +158,37 @@ test('configuração pendente: placar no título, o que falta na linha de baixo 
   assert.equal(versaoDe(m), 'abc123');
   assert.equal(dispensado(m, new Map([['configuracao', 'abc123']])), true);
   assert.equal(dispensado(itemDaConfiguracao({ prontos: 1, total: 4, faltam: ['deepseek'], sessao: 'outra' }), new Map([['configuracao', 'abc123']])), false);
+});
+
+test('itemDoAviso de agente: rosto e nome do agente (id inventado), os de antes só com o tipo, link para a conversa ou o Quadro', () => {
+  const agentes = { 'zq-inventado-77': { nome: 'Faísca', personagem: 'ideias' } };
+  const m = itemDoAviso({ id: 'x', tipo: 'agente', agente: 'zq-inventado-77', titulo: 'Está no ar: Botão', texto: '', quando: Date.parse('2026-12-20T15:04:00Z'), link: '/conversa?abrir=abc', antes: ['Conferir no ar', 'Travou'] }, { agentes });
+  assert.equal(m.titulo, 'Está no ar: Botão.');
+  assert.equal(m.fazer, 'Antes: Travou · Conferir no ar.', 'o título do card uma vez só; do mais velho ao mais novo');
+  // Aviso gravado antes do rótulo (título inteiro no antes): fica só o tipo; repetido em seguida aparece uma vez.
+  assert.equal(itemDoAviso({ id: 'w', tipo: 'agente', titulo: 'Está no ar: Botão', quando: 0, antes: ['Conferir no ar: Botão', 'Travou: Botão', 'Travou: Botão'] }).fazer, 'Antes: Travou · Conferir no ar.');
+  assert.deepEqual([m.quem.nome, m.quem.cor, m.quem.foto], ['Faísca', 'ideias', '/personagens/ideias-rosto.png']);
+  assert.deepEqual(m.pri, { rotulo: 'Abrir conversa', acao: 'link', href: '/conversa?abrir=abc' });
+  assert.equal(m.falhou, false);
+  const lead = itemDoAviso({ id: 'y', tipo: 'agente', agente: 'zq-sumiu', titulo: 'Lead 3 quer fechar', quando: 0, link: '/prospeccao?agente=zq-sumiu' }, { agentes });
+  assert.equal(lead.pri.rotulo, 'Ver no Quadro');
+  assert.equal(lead.quem.cor, 'revy', 'agente que sumiu: o rosto padrão');
+  assert.equal(itemDoAviso({ id: 'z', tipo: 'agente', titulo: 'x', quando: 0, link: 'https://fora.exemplo/' }).pri, null, 'link de fora não vira botão');
+});
+
+test('itemDoCardEsperando: pergunta, plano, PR pronta e comentário vão ao Precisa de você com o rosto do agente (id inventado)', () => {
+  const agentes = { 'zq-oficina-12': { nome: 'Oficina', personagem: 'trabalho' } };
+  const agora = Date.parse('2026-12-20T15:10:00Z'), conversa = '00000000-0000-4000-8000-000000000012';
+  const card = (tipo, extra = {}) => itemDoCardEsperando({ numero: 12, titulo: 'Botão de exportar', tipo, conversa, agente: 'zq-oficina-12', atualizado: '2026-12-20T15:05:00Z', ...extra }, { agentes, agora });
+  assert.deepEqual(['pergunta', 'aprovar', 'pr-pronta', 'comentario'].map((t) => card(t).titulo),
+    ['Tem uma pergunta: Botão de exportar.', 'Plano pronto para aprovar: Botão de exportar.', 'PR pronta: Botão de exportar.', 'Comentário na PR: Botão de exportar.']);
+  const m = card('pergunta');
+  assert.deepEqual([m.chave, m.tipo, m.quem.nome, m.quem.foto, m.onde], ['card-12-pergunta', 'card', 'Oficina', '/personagens/trabalho-rosto.png', 'Oficina · há 5 min']);
+  assert.deepEqual(m.pri, { rotulo: 'Abrir conversa', acao: 'link', href: `/conversa?abrir=${conversa}` });
+  assert.equal(card('aprovar', { comTela: true }).fazer, 'Leia o plano, veja a tela e aprove na conversa.');
+  assert.equal(card('pr-pronta', { conversa: 'javascript:x' }).pri.href, '/conversa', 'conversa estranha não vira link');
+  // Tirado do sino com o ×, volta quando o card muda (pergunta nova, outra rodada).
+  assert.notEqual(versaoDe(card('pergunta')), versaoDe(card('pergunta', { atualizado: '2026-12-20T15:09:00Z' })));
+  // Travou e conferir ficam no Para saber: não são tipos do sino.
+  assert.deepEqual(CARD_NO_SINO, ['pergunta', 'aprovar', 'pr-pronta', 'comentario']);
 });

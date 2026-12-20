@@ -38,6 +38,8 @@ const $ = id => document.getElementById(id);
 const seletor = ligarSeletor({ caixa: $('modelo-escolha'), botao: $('seletor'), menu: $('menu-modelo'), selModelo: $('escolher-modelo'), selEsforco: $('escolher-esforco'), listaModelos: $('lista-modelos'), listaEsforcos: $('lista-esforcos'), blocoEsforco: $('bloco-esforco'), nota: $('nota-modelo') });
 const menuMais = ligarMenuMais({ caixa: document.querySelector('.cv-mais'), botao: $('mais'), menu: $('menu-mais'), fechaCom: [() => fecharMenuProjetos()] });
 let conversa = null, csrf, agente, estadoClaudeCode = null;
+// A conversa na tela, para a presença do push (push.js): com ela aberta e visível, o aviso dela não vira push em aparelho nenhum.
+const marcarVendo = () => { document.documentElement.dataset.vendo = conversa ?? ''; document.dispatchEvent(new Event('painel-vendo')); };
 // A ficha da Revy na lista de agentes (só a cor dela importa aqui); a de outro agente é o agenteFixo.
 let fichaDaRevy = null;
 const gaveta = ligarGaveta({ botao: $('ajustes'), raiz: $('gaveta'), seletor, csrf: () => csrf, rosto: (a) => avatarHtml(a, 56),
@@ -1981,7 +1983,7 @@ async function abrir() {
     const anterior = hist.ativa ? hist.itens.find(e => e.id === hist.ativa) : null;
     if (anterior) mostrar(anterior);
     else {
-      conversa = hist.ativa || crypto.randomUUID();
+      conversa = hist.ativa || crypto.randomUUID(); marcarVendo();
       atuais = [];
       // Conversa ainda sem mensagem: as escolhas feitas antes do F5 só existem aqui na aba.
       const guardadas = lerEscolhas(conversa);
@@ -3518,7 +3520,7 @@ async function terminarRemoto(id, t, falha) {
 }
 function nova() {
   persistir();
-  conversa = crypto.randomUUID(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
+  conversa = crypto.randomUUID(); marcarVendo(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto(); pintarFila();
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando').forEach(n => n.remove()); limparAnexos();
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharBarra();
@@ -3565,7 +3567,7 @@ function pintarContinuar() {
 }
 function mostrar(entrada) {
   if (telaAtual) { telaAtual = null; pintarTela(); }
-  conversa = entrada.id; contaFixa = typeof entrada.contaClaude === 'string' ? entrada.contaClaude : null; projetoAtual = entrada.projeto ?? null; somenteLeitura = canalDeZap(entrada.canal); canalAtual = somenteLeitura ? entrada.canal : null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); navegadoresDisp = []; navegadorAtual = 'nenhum';
+  conversa = entrada.id; marcarVendo(); contaFixa = typeof entrada.contaClaude === 'string' ? entrada.contaClaude : null; projetoAtual = entrada.projeto ?? null; somenteLeitura = canalDeZap(entrada.canal); canalAtual = somenteLeitura ? entrada.canal : null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); navegadoresDisp = []; navegadorAtual = 'nenhum';
   atuais = mensagensDe(entrada);
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando').forEach(n => n.remove());
   const divs = atuais.map(desenharSalva);

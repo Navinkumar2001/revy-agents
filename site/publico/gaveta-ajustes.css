@@ -73,6 +73,26 @@
 .gv-memoria-texto{flex:1;min-width:0;line-height:1.5;overflow-wrap:anywhere}
 .editor-page .gv-apagar{flex:none;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--red);font-weight:600;cursor:pointer}
 .editor-page .gv-apagar:hover:not(:disabled){background:color-mix(in srgb,var(--red) 10%,transparent)}
+/* Notificações: a nota do grupo e a subtela "Me avisar" (três níveis em rádio, o selecionado com o traço e o ✓) */
+.gv-nota{margin:4px 0 0;color:var(--muted);font-size:12.5px;line-height:1.45}
+.gv-niveis{display:flex;flex-direction:column;gap:6px}
+.editor-page .gv-nivel{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;box-sizing:border-box}
+.editor-page .gv-nivel:hover{background:var(--hover)}
+.editor-page .gv-nivel[aria-checked=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.gv-nivel-texto{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.gv-nivel-rotulo{font-weight:650}
+.gv-nivel-explica{color:var(--muted);font-size:13px;line-height:1.45}
+.gv-nivel-marca{flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--line)}
+.gv-nivel-marca svg{width:13px;height:13px;fill:none;stroke:var(--bg);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;opacity:0}
+.gv-nivel[aria-checked=true] .gv-nivel-marca{background:var(--ink);border-color:var(--ink)}
+.gv-nivel[aria-checked=true] .gv-nivel-marca svg{opacity:1}
+.gv-aparelho{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:18px 0 0;padding:12px 14px;border-radius:12px;background:var(--hover)}
+.gv-aparelho:empty{display:none}
+.gv-aparelho-texto{flex:1 1 180px;margin:0;font-size:13px;line-height:1.45}
+.gv-aparelho-ok{color:var(--muted)}
+.editor-page .gv-ativar{min-height:40px;padding:0 14px;border:0;border-radius:10px;background:var(--ink);color:var(--bg);font-weight:650;cursor:pointer}
+.editor-page .gv-ativar:disabled{opacity:.6;cursor:default}
+.gv-regras{margin-top:16px}
 @media(max-width:700px){
   .gv{left:0;width:auto;border-left:0;box-shadow:none;animation-name:gv-sobe}
   .gv-so-celular{display:grid!important}

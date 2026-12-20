@@ -128,6 +128,8 @@
 .notif-rosto.cor-agenda{--c:#A05208}.notif-rosto.cor-vendas{--c:#2F7034}.notif-rosto.cor-atendimento{--c:#1F4FA8}.notif-rosto.cor-carreira{--c:#2A3F86}
 .notif-rosto.cor-prospeccao{--c:#7C2C8C}.notif-rosto.cor-ideias{--c:#7D5A00}.notif-rosto.cor-rotina{--c:#1F4FA8}.notif-rosto.cor-pessoa{--c:#8A8A8A}
 :root:not([data-theme=light]) .notif-rosto.cor-revy{background:#3A3A3A}
+/* Aviso de agente: o rosto do personagem dentro do mesmo círculo, com a cor dele por trás. */
+.notif-rosto.com-foto{overflow:hidden}.notif-rosto.com-foto img{width:100%;height:100%;object-fit:cover;display:block}
 .notif-titulo{margin:0;padding-right:28px;font-size:13.5px;font-weight:650;line-height:1.4;overflow-wrap:anywhere}
 .notif-fazer{margin:0;color:var(--muted);font-size:12.5px;white-space:pre-line;overflow-wrap:anywhere}
 .notif-citacao{margin:6px 0 0;padding:6px 10px;border-left:2px solid var(--line-forte);border-radius:0 6px 6px 0;background:color-mix(in srgb,var(--surface) 70%,transparent);font-size:12.5px;white-space:pre-line;overflow-wrap:anywhere;
@@ -174,7 +176,10 @@ a.notif-link.notif-link:hover{color:var(--ink)}
 .saber .notif-rosto{grid-row:1/span 2}
 .saber .notif-titulo{padding-right:48px;font-weight:600}
 .saber .notif-pe{margin-top:2px}
-.saber .notif-pe:not(:has(button)){position:absolute;top:12px;right:12px;margin:0}
+.saber .notif-pe:not(:has(button,a)){position:absolute;top:12px;right:12px;margin:0}
+/* Para saber é leitura: o link para a conversa ou o Quadro fica contornado, mais quieto que o botão cheio de Precisa de você. */
+.saber a.notif-pri.notif-pri{min-height:36px;padding:0 14px;border:1px solid var(--line);background:transparent;color:var(--ink)}
+.saber a.notif-pri.notif-pri:hover{background:var(--raised)}
 .saber .notif-sec{padding-left:0}
 .saber .novo .notif-titulo::before{content:"";display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:var(--ink);vertical-align:2px}
 .saber .falhou .notif-titulo::before{background:var(--error)}
