@@ -15,6 +15,7 @@ import { criarServidor } from './server.mjs';
 import { criarAgente } from './agente.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
+import { AVISO_SEM_CHAVE_DEEPSEEK } from '../../ops/agente/modelo.mjs';
 
 const CHROME = encontrarChrome();
 const FOTOS = process.env.SELETOR_FOTOS;
@@ -25,7 +26,7 @@ const COMUM = 'zq-comum-41', DEV = 'zq-dev-52', VENDE = 'zq-vende-63';
 // vem do seletor do servidor (uma lista só), não desta rota.
 const OPCOES = { modelos: [{ ref: 'claude-code', nome: 'Claude', esforcos: ['low', 'medium', 'high', 'xhigh', 'max'], padrao: 'high' }], contas: [], padrao: { modelo: 'claude-code', esforco: 'high' } };
 
-async function subir(t, { env = { OPENCODE_API_KEY: 'k' } } = {}) {
+async function subir(t, { env = { OPENCODE_API_KEY: 'k' }, login = 'logado' } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'seletor-igual-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ claudeSemTerminal: true, modulos: { desenvolvedor: true, prospeccao: true } }));
@@ -38,7 +39,7 @@ async function subir(t, { env = { OPENCODE_API_KEY: 'k' } } = {}) {
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
   const claudeCode = {
-    estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => [], enviar: async () => ({ mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null }),
+    estado: async () => ({ estado: login, dica: '' }), contas: async () => [], enviar: async () => ({ mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null }),
     escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => [], cancelar: () => true, falhas: () => [],
   };
   const conversas = { donaDe: async () => 'ana', daPessoa: async () => null, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date().toISOString() }), listar: async () => [], ocultar: async () => ({ ocultas: 0 }) };
@@ -50,8 +51,8 @@ async function subir(t, { env = { OPENCODE_API_KEY: 'k' } } = {}) {
 
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, caminho, { tema = 'light', largura = 1440, altura = 900, env } = {}) {
-  const url = await subir(t, { ...(env && { env }) });
+async function abrir(t, caminho, { tema = 'light', largura = 1440, altura = 900, env, login } = {}) {
+  const url = await subir(t, { ...(env && { env }), ...(login && { login }) });
   const e = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
@@ -97,11 +98,28 @@ test('o mesmo seletor em agentes inventados de cada tipo: mesmos nomes e ordem, 
   }
 });
 
-test('sem a chave do DeepSeek: todo tipo fica só com o Claude no seletor, e o marcado é ele', sem, async (t) => {
+test('sem a chave do DeepSeek: em todo tipo DeepSeek e Ember aparecem apagados com o mesmo aviso, e o marcado é o Claude', sem, async (t) => {
   for (const id of [COMUM, DEV, VENDE]) {
     const { p, erros } = await abrir(t, `/conversa?agente=${id}`, { env: {} });
-    assert.deepEqual(await p.locator('#escolher-modelo option').allInnerTexts(), ['Claude'], id);
+    assert.deepEqual(await p.locator('#escolher-modelo option').evaluateAll((os) => os.map((o) => [o.text, o.disabled])), [['DeepSeek', true], ['Ember', true], ['Claude', false]], id);
     assert.equal(await p.locator('#escolher-modelo').inputValue(), 'claude-code', id);
+    await abrirSeletor(p);
+    assert.deepEqual(await p.locator('#lista-modelos .cv-menu-aviso').allInnerTexts(), [AVISO_SEM_CHAVE_DEEPSEEK, AVISO_SEM_CHAVE_DEEPSEEK], id);
+    assert.equal(await p.locator('#lista-modelos [aria-disabled=true]').count(), 2, id);
+    await p.keyboard.press('Escape');
+    assert.deepEqual(erros, [], id);
+  }
+});
+
+test('Claude sem login: aparece apagado com o aviso do login em todo tipo; o que roda segue marcado', sem, async (t) => {
+  for (const id of [COMUM, DEV, VENDE]) {
+    const { p, erros } = await abrir(t, `/conversa?agente=${id}`, { login: 'expirou' });
+    const claude = p.locator('#lista-modelos [data-modelo="claude-code"]');
+    await abrirSeletor(p);
+    assert.equal(await claude.getAttribute('aria-disabled'), 'true', id);
+    assert.match(await claude.locator('.cv-menu-aviso').innerText(), /login do Claude expirou/, id);
+    assert.notEqual(await p.locator('#escolher-modelo').inputValue(), 'claude-code', `${id}: abre num que roda`);
+    await p.keyboard.press('Escape');
     assert.deepEqual(erros, [], id);
   }
 });
@@ -131,5 +149,16 @@ test('"Aprende com você" no Desenvolvedor e na Prospecção de id inventado: a 
     assert.equal(salvos.at(-1).dados.aprende, true, id);
     assert.ok(salvos.at(-1).dados[bloco], `${id}: o bloco ${bloco} vai junto, como antes`);
     assert.deepEqual(erros, [], id);
+  }
+});
+
+test('fotos: modelo apagado com aviso (sem chave e sem login), 1440 e 390, claro e escuro', { ...sem, skip: !CHROME || !FOTOS }, async (t) => {
+  mkdirSync(FOTOS, { recursive: true });
+  for (const tema of ['light', 'dark']) for (const [largura, altura] of [[1440, 900], [390, 844]]) for (const [id, nome, extra] of [[COMUM, 'sem-chave-comum', { env: {} }], [DEV, 'sem-login-desenvolvedor', { login: 'expirou' }]]) {
+    const { p } = await abrir(t, `/conversa?agente=${id}`, { tema, largura, altura, ...extra });
+    await abrirSeletor(p);
+    const caixa = await p.locator('#menu-modelo').boundingBox();
+    assert.ok(caixa.x >= 0 && caixa.x + caixa.width <= largura, `${nome} ${largura}: o menu cabe na tela`);
+    await p.screenshot({ path: join(FOTOS, `apagado-${nome}-${largura}-${tema === 'light' ? 'claro' : 'escuro'}.png`) });
   }
 });

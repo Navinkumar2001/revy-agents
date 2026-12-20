@@ -950,7 +950,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho === '/api/agente/andamento') { resposta.setHeader('Cache-Control','no-store'); return json(200,{andamento:[...agente.andamento(sessaoAtual.pessoa ?? undefined),...(ehDono() ? claudeCode.andamento(dono()).map(a => ({...a,claudeCode:true})) : [])],falhas:[...(agente.falhas?.(sessaoAtual.pessoa ?? undefined) ?? []),...(ehDono() ? claudeCode.falhas?.(dono()) ?? [] : [])]}); }
           if (caminho === '/api/claude-code/estado') {
             if (!terminalLigado()) return json(404,{erro:'Página não encontrada.'});
-            if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
+            if (!ehDono()) throw erro(403,'Só o dono usa o Claude.');
             resposta.setHeader('Cache-Control','no-store');
             // ?conversa=<id>: junta o navegador da conversa (o Chat pinta o seletor).
             const conversa = new URL(pedido.url,'http://localhost').searchParams.get('conversa');
@@ -1380,7 +1380,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           return json(200,{cancelado:agente.cancelar({conversa:dados.conversa,pessoa:sessaoAtual.pessoa ?? undefined})});
         }
         if (caminho === '/api/claude-code/cancelar') {
-          if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
+          if (!ehDono()) throw erro(403,'Só o dono usa o Claude.');
           if (typeof dados.conversa !== 'string' || !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           const c = claudeCode.cancelar({conversa:dados.conversa,pessoa:dono()});
           return json(200,c?.fechando ? {cancelado:false,fechando:true} : {cancelado:c});
@@ -1388,7 +1388,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // Mensagem com o turno do Claude Code em curso: entra na próxima pausa entre passos (`agora`: corta o passo). Sem turno que
         // ouça, `entregue: false` e a tela a manda como o próximo turno. Na-frente: corta o passo para ele ler as que esperam.
         if (caminho === '/api/claude-code/no-meio' || caminho === '/api/claude-code/na-frente') {
-          if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
+          if (!ehDono()) throw erro(403,'Só o dono usa o Claude.');
           if (typeof dados.conversa !== 'string' || !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           if (esteiraLigada() && await rotasEsteira.ehDeCard(dados.conversa)) throw erro(409,DO_CARD);
           resposta.setHeader('Cache-Control','no-store');
@@ -1397,7 +1397,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           return json(200,claudeCode.mensagemNoMeio({conversa:dados.conversa,pessoa:dono(),texto:dados.texto,anexos,agora:dados.agora === true}));
         }
         if (caminho === '/api/claude-code/navegador') {
-          if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
+          if (!ehDono()) throw erro(403,'Só o dono usa o Claude.');
           if (typeof dados.conversa !== 'string' || !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           resposta.setHeader('Cache-Control','no-store');
           return json(200,await claudeCode.escolherNavegador({conversa:dados.conversa,id:dados.navegador}));
@@ -1421,7 +1421,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           return json(200,await limitesProvedores.ler({claudeLigado:true}));
         }
         if (caminho === '/api/claude-contas/limites') {
-          if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
+          if (!ehDono()) throw erro(403,'Só o dono usa o Claude.');
           if (typeof dados.conta !== 'string' || !lerContas(raiz).contas.some(c => c.nome === dados.conta)) throw erro(400,'Conta do Claude desconhecida.');
           resposta.setHeader('Cache-Control','no-store');
           return json(200,{janelas:await claudeCode.atualizarLimites(dados.conta)});
@@ -1429,7 +1429,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // Contas do Meu perfil. Adicionar serve também para "Entrar de novo": registra se for nova e abre o login, que
         // devolve o link; o código colado vai para o mesmo processo. Adicionar, renomear e remover viram commit do dono.
         if (/^\/api\/claude-contas\/(adicionar|codigo|renomear|remover)$/.test(caminho)) {
-          if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
+          if (!ehDono()) throw erro(403,'Só o dono usa o Claude.');
           resposta.setHeader('Cache-Control','no-store');
           const acao = caminho.slice(19), texto = v => (typeof v === 'string' ? v.trim() : '');
           const existe = nome => lerContas(raiz).contas.some(c => c.nome === nome);
@@ -1469,7 +1469,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           return json(200,{contas:await claudeCode.contas(),commit});
         }
         if (caminho === '/api/claude-code/mensagem' || caminho === '/api/claude-code/resumir') {
-          if (!ehDono()) throw erro(403,'Só o dono usa o Claude Code.');
+          if (!ehDono()) throw erro(403,'Só o dono usa o Claude.');
           if (typeof dados.conversa === 'string' && !(await daPessoa(dados.conversa.toLowerCase(), dono()))) return json(404,{erro:'Conversa não encontrada.'});
           // Conversa de card: só a esteira fala nela (o claude-code.mjs também recusa pela marca do ciclo).
           if (esteiraLigada() && await rotasEsteira.ehDeCard(dados.conversa)) throw erro(409,DO_CARD);
@@ -1478,7 +1478,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const motor = await motorDaConversa(dados,quem);
           // Claude Code com DeepSeek (OpenCode Go): só com a chave no ambiente; não usa conta, então não grava nem devolve conta.
           const modeloCC = dados.modelo === undefined || dados.modelo === null ? CLAUDE_CODE.ref : dados.modelo;
-          if (!ehClaudeCode(modeloCC) || (ehClaudeCodeOpencode(modeloCC) && !temClaudeCodeDeepseek(env ?? process.env))) throw erro(400,'Modelo indisponível para o Claude Code.');
+          if (!ehClaudeCode(modeloCC) || (ehClaudeCodeOpencode(modeloCC) && !temClaudeCodeDeepseek(env ?? process.env))) throw erro(400,'Modelo indisponível para o Claude.');
           const comConta = contasClaudeLigado() && modeloCC === CLAUDE_CODE.ref;
           // Desligado, a conta é sempre a pessoal (o ~/.claude de hoje), venha o que vier do navegador. Ligado, a mesma regra
           // do navegador: a escolhida e, sem ela (aba aberta antes de ligar), a padrão do registro; conta que sumiu cai com aviso.
@@ -1525,7 +1525,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           const quem = dono();
           // Com `agente`: a entrada vem do registro do agente; o modelo e o esforço são os da conversa, como na Revy.
           const motor = await motorDaConversa(dados,quem);
-          if (motor?.soClaudeCode) throw erro(409,'Esse agente roda no Claude Code.');
+          if (motor?.soClaudeCode) throw erro(409,'Esse modelo não roda neste agente. Escolha outro no seletor.');
           const { escolha, aviso } = await escolhaComTeto(escolhaPermitida(dados), quem);
           const conversaDoSinal = typeof dados.conversa === 'string' ? dados.conversa.toLowerCase() : null;
           const refeita = typeof dados.texto === 'string' && dados.apresentacao !== true ? reformulou(quem, dados.texto, agora()) : null;

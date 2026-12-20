@@ -117,6 +117,7 @@ body.casa:has(.config){overflow:visible}
 .pc-tela .pc-campo{margin:0;align-content:start}
 .pc-campo>label{font-size:13px;font-weight:600;color:var(--muted)}
 .pc-campo input:not([type=checkbox]),.pc-campo select,.pc-campo textarea{width:100%;min-width:0;min-height:44px;box-sizing:border-box}
+.pc-so-erro{display:contents}
 .pc-campo select{border:1px solid var(--line);border-radius:8px;background:var(--poco);color:var(--ink);padding:9px 12px;font:15px/1.5 Manrope,system-ui,sans-serif;text-overflow:ellipsis}
 .pc-ritmo .pc-campo input,.pc-ritmo .pc-campo select,.pc-horas{font-weight:650}
 .pc-campo textarea{min-height:96px;max-height:320px;field-sizing:content;overflow-wrap:anywhere}

@@ -169,6 +169,6 @@ test('agente com esteira não roda no gateway: 409 e nada é enviado', async (t)
   const ana = await entrar('ana', 'senha-da-ana-123');
   const r = await ana.post('/api/agente/mensagem', { texto: 'oi', conversa: randomUUID(), agente: 'dev' });
   assert.equal(r.status, 409);
-  assert.equal((await r.json()).erro, 'Esse agente roda no Claude Code.');
+  assert.equal((await r.json()).erro, 'Esse modelo não roda neste agente. Escolha outro no seletor.');
   assert.deepEqual(enviados, []);
 });

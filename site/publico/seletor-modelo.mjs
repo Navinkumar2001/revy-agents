@@ -62,9 +62,11 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
     for (const e of espelhos) e.raiz.hidden = !visivel || !selModelo.options.length;
     caixa.hidden = !visivel || !selModelo.options.length;
     if (caixa.hidden) { fechar(); return; }
-    const m = selModelo.selectedOptions[0] ?? selModelo.options[0], e = selEsforco.selectedOptions[0];
+    // Nenhum que roda (todos apagados): o botão diz isso em vez de mostrar um modelo que não dá para usar.
+    const m = selModelo.selectedOptions[0] ?? { value: '', text: 'Sem modelo' }, e = selEsforco.selectedOptions[0];
     const ic = botao.querySelector('.cv-seletor-ic'); ic.innerHTML = iconeDoModelo(m.value, m.text);
     botao.querySelector('.cv-seletor-nome').textContent = m.text;
+    botao.classList.toggle('sem-modelo', !m.value);
     const temEsforco = Boolean(e) && !selEsforco.parentElement.hidden; // o rótulo do select é o que conversa.js esconde
     botao.querySelector('.cv-seletor-esforco').textContent = temEsforco ? maiuscula(e.text) : '';
     botao.querySelector('.cv-seletor-ponto').hidden = !temEsforco;
@@ -85,7 +87,10 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
       const ic = document.createElement('span'); ic.className = 'cv-menu-ic'; ic.setAttribute('aria-hidden', 'true'); ic.innerHTML = iconeDoModelo(o.value, o.text);
       const texto = document.createElement('span'); texto.className = 'cv-menu-texto';
       const nome = document.createElement('b'); nome.textContent = o.text; texto.append(nome);
-      const d = descricao(o.value); if (d) { const s = document.createElement('span'); s.textContent = d; texto.append(s); }
+      // O que não roda leva o aviso do que falta no lugar da descrição (o mesmo texto em todo agente, vindo do servidor).
+      const aviso = o.dataset.aviso;
+      if (aviso) { const s = document.createElement('span'); s.className = 'cv-menu-aviso'; s.textContent = aviso; texto.append(s); }
+      else { const d = descricao(o.value); if (d) { const s = document.createElement('span'); s.textContent = d; texto.append(s); } }
       return [ic, texto];
     };
     // Modelo travado: só o do card, como texto (sem cara de botão nem de rádio).
@@ -98,8 +103,9 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
     } else alvo.listaModelos.replaceChildren(...[...selModelo.options].map((o) => {
       const [ic, texto] = linhaDoModelo(o);
       const marcado = o.value === selModelo.value, certo = document.createElement('span'); certo.innerHTML = marcado ? CERTO : '';
-      const b = radio([ic, texto, certo], marcado, fixo || selModelo.disabled, () => mudar(selModelo, o.value), 'cv-menu-item cv-menu-modelo-item');
+      const b = radio([ic, texto, certo], marcado, fixo || selModelo.disabled || o.disabled, () => mudar(selModelo, o.value), 'cv-menu-item cv-menu-modelo-item');
       b.dataset.modelo = o.value;
+      if (o.dataset.aviso) b.classList.add('sem-uso');
       return b;
     }));
     const esforcos = [...selEsforco.options];
@@ -116,4 +122,34 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
   // O select pode mudar por fora (a troca com aviso volta atrás, a esteira escolhe): os espelhos acompanham.
   for (const sel of [selModelo, selEsforco]) sel.addEventListener('change', () => { if (espelhos.length) queueMicrotask(() => pintar()); });
   return { pintar, fechar, aberto, espelhar };
+}
+
+// O mesmo seletor num formulário (o modelo das rodadas no Configurar da Prospecção): os dois <select> do campo continuam sendo
+// o estado e o valor que o Salvar lê; aqui se monta o botão e o menu do chat em volta deles (estilo em seletor-modelo.css).
+// `id`: prefixo único na página. Devolve { caixa, botao, pintar }; quem chama põe a `caixa` no lugar do campo.
+export function seletorNoFormulario({ id, selModelo, selEsforco, nota = '' }) {
+  const no = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto !== undefined) e.textContent = texto; return e; };
+  const caixa = no('div', 'seletor-modelo'), botao = no('button', 'cv-seletor'), menu = no('div', 'cv-menu cv-menu-modelo');
+  botao.type = 'button'; botao.setAttribute('aria-haspopup', 'dialog'); botao.setAttribute('aria-expanded', 'false'); botao.setAttribute('aria-controls', `${id}-menu`);
+  const ic = no('span', 'cv-seletor-ic'), nome = no('span', 'cv-seletor-nome'), ponto = no('span', 'cv-seletor-ponto', '·'), esforco = no('span', 'cv-seletor-esforco');
+  ic.setAttribute('aria-hidden', 'true'); ponto.setAttribute('aria-hidden', 'true');
+  const seta = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); seta.setAttribute('class', 'cv-seletor-seta'); seta.setAttribute('viewBox', '0 0 24 24'); seta.setAttribute('aria-hidden', 'true');
+  const traco = document.createElementNS('http://www.w3.org/2000/svg', 'path'); traco.setAttribute('d', 'm6 9 6 6 6-6'); seta.append(traco);
+  botao.append(ic, nome, ponto, esforco, seta);
+  menu.id = `${id}-menu`; menu.hidden = true; menu.setAttribute('role', 'dialog'); menu.setAttribute('aria-label', 'Modelo e esforço');
+  const tModelos = no('p', 'cv-menu-titulo', 'Modelo'), listaModelos = no('div', 'cv-menu-modelos');
+  tModelos.id = `${id}-t-modelos`; listaModelos.setAttribute('role', 'radiogroup'); listaModelos.setAttribute('aria-labelledby', tModelos.id);
+  const blocoEsforco = no('div', 'cv-menu-bloco-esforco'), tEsforco = no('p', 'cv-menu-titulo', 'Esforço'), listaEsforcos = no('div', 'cv-menu-esforcos');
+  tEsforco.id = `${id}-t-esforco`; listaEsforcos.setAttribute('role', 'radiogroup'); listaEsforcos.setAttribute('aria-labelledby', tEsforco.id);
+  blocoEsforco.append(tEsforco, listaEsforcos);
+  const notaEl = no('p', 'cv-menu-nota');
+  menu.append(tModelos, listaModelos, blocoEsforco, notaEl);
+  caixa.append(botao, menu);
+  const s = ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaModelos, listaEsforcos, blocoEsforco, nota: notaEl });
+  const pintar = () => s.pintar({ notaTexto: nota });
+  // O select muda por fora (o Desfazer, o servidor): o botão acompanha.
+  for (const sel of [selModelo, selEsforco]) sel.addEventListener('change', () => queueMicrotask(pintar));
+  // Escolher o modelo fecha o menu, como no chat.
+  selModelo.addEventListener('change', () => s.fechar(true));
+  return { caixa, botao, pintar, fechar: s.fechar };
 }

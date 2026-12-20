@@ -13,6 +13,7 @@ import { definirSenha } from "../../ops/pessoas/senha.mjs";
 import { lerListas, lerNicho, listarNichos, salvarListas, salvarNicho } from "../../ops/prospeccao/nichos.mjs";
 import { bancoDeTeste, semBanco } from "../../ops/testes/banco-teste.mjs";
 import { criarServidor } from "./server.mjs";
+import { AVISO_SEM_CHAVE_DEEPSEEK } from "../../ops/agente/modelo.mjs";
 
 const CHROME = encontrarChrome();
 // Fotos: PROSPECCAO_CONFIG_FOTOS=<pasta>.
@@ -236,11 +237,25 @@ test("Avançado: modelo, fila, lojas por cidade e lembrete no Salvar da página;
   const av = await abrirAvancado(p);
   assert.equal(await p.getByRole("button", { name: /^Avançado/ }).getAttribute("aria-expanded"), "true");
   assert.ok(await av.getByLabel("Lojas por cidade em cada busca").isVisible());
-  assert.ok(await av.getByText("falta a chave do OpenCode").isVisible());
+  // O mesmo menu do chat (decisão do dono, 20 dez): o DeepSeek salvo sem chave fica marcado, com o mesmo aviso do chat; o Ember,
+  // sem chave, aparece apagado e não dá para escolher. Nenhum texto cita o motor nem o OpenCode.
+  assert.ok(await av.locator(".pc-campo .pc-dica", { hasText: AVISO_SEM_CHAVE_DEEPSEEK }).isVisible());
   assert.equal(await av.getByLabel("Conta do Claude").isVisible(), false, "o DeepSeek não usa conta");
-  assert.deepEqual(await av.getByLabel("Modelo").locator("option").allTextContents(), ["DeepSeek", "Ember", "Claude"]);
+  const botao = av.locator(".seletor-modelo .cv-seletor");
+  assert.match(await botao.innerText(), /DeepSeek/);
+  await botao.click();
+  const menu = av.locator(".seletor-modelo .cv-menu");
+  assert.deepEqual(await menu.locator(".cv-menu-texto b").allTextContents(), ["DeepSeek", "Ember", "Claude"]);
+  assert.equal(await menu.locator('[data-modelo="claude-code-ember"]').getAttribute("aria-disabled"), "true");
+  assert.equal(await menu.locator('[data-modelo="claude-code-ember"] .cv-menu-aviso').innerText(), AVISO_SEM_CHAVE_DEEPSEEK);
+  assert.deepEqual(await menu.locator("[data-esforco]").allTextContents(), ["Padrão (alto)", "Baixo", "Médio", "Alto", "Muito alto", "Máximo"]);
+  assert.doesNotMatch(await av.innerText(), /opencode|claude code|openclaw/i);
+  if (FOTOS) await av.screenshot({ path: join(FOTOS, "avancado-modelo-menu.png") });
+  await menu.locator('[data-modelo="claude-code-ember"]').click({ force: true });
+  assert.match(await botao.innerText(), /DeepSeek/, "o apagado não é escolhido");
   assert.equal(await av.getByLabel("Cidades", { exact: true }).inputValue(), "Canoas, -29.9, -51.1\nPorto Alegre, -29.9, -51.1\nViamão, -29.9, -51.1");
-  await av.getByLabel("Modelo").selectOption({ label: "Claude" });
+  await menu.locator('[data-modelo="claude-code"]').click();
+  assert.match(await botao.innerText(), /Claude/);
   // Só as contas que existem no registro; sem a pessoal1 não há "a padrão", e a primeira já vem marcada.
   assert.deepEqual(await av.getByLabel("Conta do Claude").locator("option").allTextContents(), ["pessoal", "loja"]);
   assert.equal(await av.getByLabel("Conta do Claude").inputValue(), "pessoal");
@@ -335,5 +350,21 @@ test("390, 768 e 1440 px: nada rola para o lado nem sai do cartão, com o Avanç
       return { rola: document.documentElement.scrollWidth - innerWidth, fora, baixos };
     });
     assert.deepEqual(medida, { rola: 0, fora: [], baixos: [] }, `${largura}px`);
+  }
+});
+
+test("fotos: o menu de modelo do Avançado, 1440 e 390, claro e escuro", { ...sem, skip: sem.skip || !FOTOS }, async (t) => {
+  mkdirSync(FOTOS, { recursive: true });
+  for (const tema of ["light", "dark"]) for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    const { p } = await abrir(t, { largura, altura, tema });
+    const av = await abrirAvancado(p);
+    await av.locator(".seletor-modelo .cv-seletor").click();
+    const menu = av.locator(".seletor-modelo .cv-menu");
+    await menu.waitFor({ state: "visible" });
+    const caixa = await menu.boundingBox();
+    assert.ok(caixa.x >= 0 && caixa.x + caixa.width <= largura, `${largura}: o menu cabe na tela`);
+    await menu.scrollIntoViewIfNeeded();
+    await p.mouse.move(1, 1);
+    await p.screenshot({ path: join(FOTOS, `prospeccao-modelo-${largura}-${tema === "light" ? "claro" : "escuro"}.png`) });
   }
 });
