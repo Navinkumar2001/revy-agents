@@ -68,11 +68,14 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
     botao.querySelector('.cv-seletor-nome').textContent = m.text;
     botao.classList.toggle('sem-modelo', !m.value);
     const temEsforco = Boolean(e) && !selEsforco.parentElement.hidden; // o rótulo do select é o que conversa.js esconde
-    botao.querySelector('.cv-seletor-esforco').textContent = temEsforco ? maiuscula(e.text) : '';
-    botao.querySelector('.cv-seletor-ponto').hidden = !temEsforco;
+    // Marcado mas sem rodar (o modelo salvo no Configurar da Prospecção, sem a chave): o botão diz isso no lugar do esforço.
+    const semUso = Boolean(m.dataset?.aviso);
+    botao.classList.toggle('sem-uso', semUso);
+    botao.querySelector('.cv-seletor-esforco').textContent = semUso ? 'Não conectado' : temEsforco ? maiuscula(e.text) : '';
+    botao.querySelector('.cv-seletor-ponto').hidden = !semUso && !temEsforco;
     const tudoFixo = fixo && (esforcoFixo || !temEsforco);
     botao.classList.toggle('fixo', tudoFixo);
-    const rotulo = `Modelo e esforço: ${m.text}${temEsforco ? `, ${e.text}` : ''}${tudoFixo ? '. Fixo neste card' : fixo ? '. Modelo fixo neste card' : ''}`;
+    const rotulo = `Modelo e esforço: ${m.text}${semUso ? ', não conectado' : temEsforco ? `, ${e.text}` : ''}${tudoFixo ? '. Fixo neste card' : fixo ? '. Modelo fixo neste card' : ''}`;
     botao.setAttribute('aria-label', rotulo); botao.title = tudoFixo ? 'Fixo neste card' : fixo ? 'Trocar o esforço' : 'Trocar o modelo e o esforço';
     desenharOpcoes({ listaModelos, listaEsforcos, blocoEsforco }, fixo, esforcoFixo, temEsforco, () => fechar(true));
     for (const e of espelhos) desenharOpcoes(e, fixo, esforcoFixo, temEsforco, () => {});
@@ -83,13 +86,16 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
   function desenharOpcoes(alvo, fixo, esforcoFixo, temEsforco, depoisDoEsforco) {
     // Redesenhar troca os botões: quem estava com o foco num grupo volta para o marcado do mesmo grupo.
     const foco = alvo.listaModelos.contains(document.activeElement) ? alvo.listaModelos : alvo.listaEsforcos.contains(document.activeElement) ? alvo.listaEsforcos : null;
-    const linhaDoModelo = (o) => {
+    // O aviso igual em modelos seguidos (DeepSeek e Ember usam a mesma chave) aparece uma vez só, embaixo do último deles.
+    const opcoes = [...selModelo.options];
+    const avisoJunto = (o, i) => Boolean(o.dataset.aviso) && (opcoes[i - 1]?.dataset.aviso === o.dataset.aviso || opcoes[i + 1]?.dataset.aviso === o.dataset.aviso);
+    const linhaDoModelo = (o, semAviso = false) => {
       const ic = document.createElement('span'); ic.className = 'cv-menu-ic'; ic.setAttribute('aria-hidden', 'true'); ic.innerHTML = iconeDoModelo(o.value, o.text);
       const texto = document.createElement('span'); texto.className = 'cv-menu-texto';
       const nome = document.createElement('b'); nome.textContent = o.text; texto.append(nome);
       // O que não roda leva o aviso do que falta no lugar da descrição (o mesmo texto em todo agente, vindo do servidor).
       const aviso = o.dataset.aviso;
-      if (aviso) { const s = document.createElement('span'); s.className = 'cv-menu-aviso'; s.textContent = aviso; texto.append(s); }
+      if (aviso) { if (!semAviso) { const s = document.createElement('span'); s.className = 'cv-menu-aviso'; s.textContent = aviso; texto.append(s); } }
       else { const d = descricao(o.value); if (d) { const s = document.createElement('span'); s.textContent = d; texto.append(s); } }
       return [ic, texto];
     };
@@ -100,13 +106,17 @@ export function ligarSeletor({ caixa, botao, menu, selModelo, selEsforco, listaM
       const linha = document.createElement('div'); linha.className = 'cv-menu-modelo-fixo'; linha.dataset.modeloFixo = o?.value ?? '';
       if (o) linha.append(...linhaDoModelo(o));
       alvo.listaModelos.replaceChildren(linha);
-    } else alvo.listaModelos.replaceChildren(...[...selModelo.options].map((o) => {
-      const [ic, texto] = linhaDoModelo(o);
-      const marcado = o.value === selModelo.value, certo = document.createElement('span'); certo.innerHTML = marcado ? CERTO : '';
+    } else alvo.listaModelos.replaceChildren(...opcoes.flatMap((o, i) => {
+      const junto = avisoJunto(o, i);
+      const [ic, texto] = linhaDoModelo(o, junto);
+      // O ✓ é do que vai rodar: o marcado que não roda fica sem ele (o botão já diz "Não conectado").
+      const marcado = o.value === selModelo.value, certo = document.createElement('span'); certo.innerHTML = marcado && !o.dataset.aviso ? CERTO : '';
       const b = radio([ic, texto, certo], marcado, fixo || selModelo.disabled || o.disabled, () => mudar(selModelo, o.value), 'cv-menu-item cv-menu-modelo-item');
       b.dataset.modelo = o.value;
       if (o.dataset.aviso) b.classList.add('sem-uso');
-      return b;
+      if (!junto || opcoes[i + 1]?.dataset.aviso === o.dataset.aviso) return [b];
+      const nota = document.createElement('p'); nota.className = 'cv-menu-aviso cv-menu-aviso-junto'; nota.textContent = o.dataset.aviso;
+      return [b, nota];
     }));
     const esforcos = [...selEsforco.options];
     alvo.blocoEsforco.hidden = !temEsforco || !esforcos.length;

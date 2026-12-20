@@ -206,7 +206,7 @@ test("aviso do topo: só quando nenhum modelo do seletor roda; com o Claude Code
 
 // ---- um seletor só para todo agente (agentes iguais, decisão 6) ----
 test('seletorDoTipo: todo tipo traz DeepSeek, Ember e Claude, nessa ordem, sem nome de motor; o que não roda vem avisado', async () => {
-  const { seletorDoTipo, AVISO_SEM_CHAVE_DEEPSEEK, AVISO_SEM_CLAUDE } = await import('./modelo.mjs');
+  const { seletorDoTipo, AVISO_SEM_CHAVE_DEEPSEEK, AVISO_SEM_CHAVE_DOS_DOIS, AVISO_SEM_CLAUDE } = await import('./modelo.mjs');
   for (const env of [{}, { OPENCODE_API_KEY: 'x' }, { DEEPSEEK_API_KEY: 'x' }, { ANTHROPIC_API_KEY: 'y' }]) for (const claudeCode of [true, false]) for (const tipo of ['comum', 'desenvolvedor', 'prospeccao']) {
     const { modelos } = seletorDoTipo(tipo, { env, claudeCode });
     assert.deepEqual(modelos.map((m) => m.nome), ['DeepSeek', 'Ember', 'Claude'], `${tipo} ${JSON.stringify(env)}`);
@@ -216,8 +216,11 @@ test('seletorDoTipo: todo tipo traz DeepSeek, Ember e Claude, nessa ordem, sem n
       assert.ok(m.esforcos.includes(m.padrao), 'o esforço padrão é um dos que ele aceita');
     }
   }
-  // Sem chave nenhuma: DeepSeek e Ember avisam a mesma coisa, em todo tipo; o Claude do comum sem Claude Code nem chave também avisa.
-  for (const tipo of ['comum', 'desenvolvedor', 'prospeccao']) assert.deepEqual(seletorDoTipo(tipo, { env: {}, claudeCode: true }).modelos.slice(0, 2).map((m) => m.aviso), [AVISO_SEM_CHAVE_DEEPSEEK, AVISO_SEM_CHAVE_DEEPSEEK]);
+  // Sem chave nenhuma: DeepSeek e Ember levam o mesmo aviso, que diz que a chave é uma só (a tela o mostra uma vez), em todo
+  // tipo; o Claude do comum sem Claude Code nem chave também avisa. Só o Ember sem chave: o aviso curto, só nele.
+  for (const tipo of ['comum', 'desenvolvedor', 'prospeccao']) assert.deepEqual(seletorDoTipo(tipo, { env: {}, claudeCode: true }).modelos.slice(0, 2).map((m) => m.aviso), [AVISO_SEM_CHAVE_DOS_DOIS, AVISO_SEM_CHAVE_DOS_DOIS]);
+  assert.deepEqual(seletorDoTipo('comum', { env: { DEEPSEEK_API_KEY: 'x' }, claudeCode: true }).modelos.slice(0, 2).map((m) => m.aviso), [null, AVISO_SEM_CHAVE_DEEPSEEK]);
+  assert.match(AVISO_SEM_CHAVE_DOS_DOIS, /^DeepSeek e Ember usam a mesma chave\./);
   assert.equal(seletorDoTipo('comum', { env: {}, claudeCode: false }).modelos[2].aviso, AVISO_SEM_CLAUDE);
 });
 

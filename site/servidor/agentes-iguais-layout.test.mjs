@@ -15,7 +15,7 @@ import { criarServidor } from './server.mjs';
 import { criarAgente } from './agente.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
-import { AVISO_SEM_CHAVE_DEEPSEEK } from '../../ops/agente/modelo.mjs';
+import { AVISO_SEM_CHAVE_DOS_DOIS } from '../../ops/agente/modelo.mjs';
 
 const CHROME = encontrarChrome();
 const FOTOS = process.env.SELETOR_FOTOS;
@@ -104,7 +104,7 @@ test('sem a chave do DeepSeek: em todo tipo DeepSeek e Ember aparecem apagados c
     assert.deepEqual(await p.locator('#escolher-modelo option').evaluateAll((os) => os.map((o) => [o.text, o.disabled])), [['DeepSeek', true], ['Ember', true], ['Claude', false]], id);
     assert.equal(await p.locator('#escolher-modelo').inputValue(), 'claude-code', id);
     await abrirSeletor(p);
-    assert.deepEqual(await p.locator('#lista-modelos .cv-menu-aviso').allInnerTexts(), [AVISO_SEM_CHAVE_DEEPSEEK, AVISO_SEM_CHAVE_DEEPSEEK], id);
+    assert.deepEqual(await p.locator('#lista-modelos .cv-menu-aviso').allInnerTexts(), [AVISO_SEM_CHAVE_DOS_DOIS], id);
     assert.equal(await p.locator('#lista-modelos [aria-disabled=true]').count(), 2, id);
     await p.keyboard.press('Escape');
     assert.deepEqual(erros, [], id);

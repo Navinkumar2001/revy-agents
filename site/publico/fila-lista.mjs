@@ -15,6 +15,11 @@ export const ACOES_DA_FILA = Object.freeze([
   ['tirar', 'Tirar', 'cv-fila-tirar'],
 ]);
 
+// A dica do item que pode passar na frente. No teclado é o Esc; no toque (ou na tela estreita, onde quase sempre é toque) não
+// há Esc, e o que vale é tocar no item, que abre o Rodar agora.
+export const TOQUE = '(hover: none), (max-width: 520px)';
+export const dicaRodarAgora = (janela = globalThis) => (janela.matchMedia?.(TOQUE).matches ? 'Na fila · toque para rodar agora' : 'Na fila · Esc para rodar agora');
+
 // Os anexos do item numa linha discreta: formato e nome de cada um. `anexos`: [{ nome, formato }].
 export function linhaDeAnexos(doc, anexos) {
   const ul = criar(doc, 'ul', null, 'cv-fila-anexos');
@@ -30,8 +35,10 @@ export function linhaDeAnexos(doc, anexos) {
 
 // Monta o item dentro de `alvo` (o <li> da fila comum ou a bolha da mensagem do card) e devolve { gatilho, acoes }.
 // - `texto`: o item ainda não está na conversa e a bolha tracejada é dele (chat comum). Sem `texto`, o alvo já mostra a
-//   mensagem (card) e o gatilho é só a linha da dica, com a classe `cv-fila-card`.
-// - `anexos`: [{ nome, formato }] que vão junto quando o item rodar.
+//   mensagem (card): a dica entra no fim da bolha dela (`.cv-corpo`), com a classe `cv-fila-card`, e tocar na bolha vale
+//   como tocar na dica. Nos dois o desenho é um só: texto, anexos e dica dentro da mesma bolha tracejada.
+// - `anexos`: [{ nome, formato }] que vão junto quando o item rodar. No card, a linha deles só aparece enquanto a mensagem
+//   espera (conversa.css); lida, a mensagem volta a mostrar as miniaturas de sempre.
 // - `acoes`: { agora, editar, tirar }, funções. A que falta não aparece; sem nenhuma, a dica fica parada.
 // - `aberto` e `aoAlternar`: quem chama decide se as ações aparecem.
 export function itemDaFila(alvo, { texto, anexos = [], dica, aberto = false, acoes = {}, aoAlternar } = {}) {
@@ -44,7 +51,16 @@ export function itemDaFila(alvo, { texto, anexos = [], dica, aberto = false, aco
     if (anexos.length) gatilho.append(linhaDeAnexos(doc, anexos));
     gatilho.append(criar(doc, 'small', dica, 'cv-fila-dica'));
   } else {
-    gatilho = criar(doc, 'button', dica, 'cv-fila-card');
+    gatilho = criar(doc, 'button', dica, 'cv-fila-card cv-fila-dica');
+    const bolha = bolhaDaMensagem(alvo);
+    // Quem chama pode desenhar o item de novo (o aviso não foi): a linha de anexos e a da dica de antes saem.
+    bolha.querySelectorAll(':scope > .cv-fila-anexos, :scope > .cv-fila-linha').forEach((n) => n.remove());
+    if (anexos.length) bolha.append(linhaDeAnexos(doc, anexos));
+    // A dica numa linha própria; quem tira a dica (`.cv-fila-card`) deixa a linha vazia, que não ocupa altura.
+    const linha = criar(doc, 'span', null, 'cv-fila-linha');
+    linha.append(gatilho);
+    bolha.append(linha);
+    bolha.addEventListener('click', (e) => { if (gatilho.isConnected && !gatilho.disabled && !e.target.closest('a,button')) gatilho.click(); });
   }
   gatilho.type = 'button';
   gatilho.disabled = !temAcoes;
@@ -65,7 +81,17 @@ export function itemDaFila(alvo, { texto, anexos = [], dica, aberto = false, aco
     gatilho.setAttribute('aria-expanded', String(abrir));
     aoAlternar?.(abrir);
   });
-  alvo.append(gatilho);
+  if (texto != null) alvo.append(gatilho);
   if (temAcoes) alvo.append(caixa);
   return { gatilho, acoes: caixa };
+}
+
+// A bolha da mensagem do card. Mensagem só de anexo não tem bolha (conversa.js montarFala): ganha uma, que só aparece
+// enquanto a mensagem espera (`cv-fila-so-anexo`, conversa.css).
+function bolhaDaMensagem(alvo) {
+  const corpo = alvo.querySelector('.cv-corpo');
+  if (corpo) return corpo;
+  const nova = criar(alvo.ownerDocument, 'div', null, 'cv-corpo cv-fila-so-anexo');
+  (alvo.querySelector('.cv-user-col') ?? alvo).append(nova);
+  return nova;
 }

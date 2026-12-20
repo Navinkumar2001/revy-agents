@@ -13,7 +13,7 @@ import { lerBlocos } from './blocos.mjs';
 import { semFormatoDoPainel } from './formato-do-painel.mjs';
 import { inscreverPush } from './push.js';
 import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, jaLeu, tentarDeNovo } from './fila-envio.mjs';
-import { itemDaFila } from './fila-lista.mjs';
+import { itemDaFila, dicaRodarAgora } from './fila-lista.mjs';
 import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, corpoDoResumoClaudeCode, ehClaudeCode, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotaDoResumo, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
@@ -134,12 +134,14 @@ function avisar(texto) { $('mensagem-status').textContent = texto; $('mensagem-s
 function expirou(texto) { location.href = '/entrar'; avisar(texto); }
 function ajustar() {
   const campo = $('pedido');
+  // Vazio, o campo fica com a altura de uma linha: medido com o placeholder, ele cresceria pelo texto de exemplo.
+  if (!campo.value) { campo.style.height = ''; return; }
   campo.style.height = 'auto';
   campo.style.height = `${Math.min(campo.scrollHeight, 208)}px`;
 }
 // "Mensagem para Desenvolvedor"; no celular, só "Mensagem" (o nome não cabe ao lado do seletor).
 // No celular o campo divide a linha com o seletor de modelo: o texto longo ficaria cortado no meio.
-const textoOcupado = noTurno => (matchMedia('(max-width: 520px)').matches ? (noTurno ? 'Ele lê no próximo passo' : 'Entra na fila') : noTurno ? 'Escreva; ele lê entre um passo e outro…' : 'Escreva a próxima; ela entra na fila…');
+const textoOcupado = noTurno => (matchMedia('(max-width: 520px)').matches ? (noTurno ? 'Lê entre passos' : 'Entra na fila') : noTurno ? 'Escreva; ele lê entre um passo e outro…' : 'Escreva a próxima; ela entra na fila…');
 const paraOAgente = () => (matchMedia('(max-width: 520px)').matches ? 'Mensagem' : `Mensagem para ${agenteFixo?.nome ?? 'Revy'}`);
 function controles() {
   const podeEscrever = Boolean(agente?.disponivel && !somenteLeitura && !agenteApagado);
@@ -1112,7 +1114,9 @@ function travarPerguntas() {
     while (prox && !prox.classList.contains('cv-msg')) prox = prox.nextElementSibling;
     if (!prox) continue;
     card.classList.add('respondida');
-    const resposta = prox.classList.contains('user') ? prox.querySelector('.cv-corpo')?.textContent ?? '' : '';
+    // A dica e os anexos da fila moram na bolha enquanto ela espera (fila-lista.mjs): não contam como resposta.
+    const corpo = prox.classList.contains('user') ? prox.querySelector('.cv-corpo') : null;
+    const resposta = corpo ? [...corpo.childNodes].filter(n => !n.matches?.('.cv-fila-linha, .cv-fila-anexos')).map(n => n.textContent).join('') : '';
     const limpa = resposta.replace(/^\/\S+/, '');
     const marcadas = card._varias ? limpa.split(/,\s*/).map(x => x.trim().toLowerCase()) : null;
     const i = card._varias ? -1 : opcaoEscolhida(card._opcoes, limpa);
@@ -2829,14 +2833,16 @@ async function enviarAoCard(texto, agora = false, daFila = null) {
 // na frente: o agente para o que faz e lê já. Não entregue (a etapa está fechando): fica para a próxima.
 const esperandoLeitura = new Map(); // conversa -> [{ el, fim }]
 const esperandoFala = new Set(); // conversas em que ele já leu a mensagem e a primeira fala dele é a resposta
-// O item usa o mesmo desenho da fila do chat comum (fila-lista.mjs): clicar abre Rodar agora, Editar e Tirar. Rodar agora é o Esc.
-const DICA_NA_FILA_CARD = 'Na fila · Esc para rodar agora';
+// O item usa o mesmo desenho da fila do chat comum (fila-lista.mjs): clicar abre Rodar agora, Editar e Tirar. Rodar agora é o Esc
+// (no toque, tocar no item). Os anexos vão na mesma linha discreta da fila comum, dentro da bolha.
+const DICA_NA_FILA_CARD = dicaRodarAgora();
+const anexosDoItem = x => (x.anexos ?? []).map(a => ({ nome: nomeAmigavel(a.nome), formato: a.formato }));
 function marcarNaFila(id, el, entregue, { texto = '', anexos = [] } = {}) {
   if (!el.isConnected) return;
   const x = { el, fim: false, texto, anexos };
   el.classList.add('na-fila');
   itemDaFila(el, {
-    dica: entregue ? DICA_NA_FILA_CARD : 'Guardada para a próxima etapa',
+    dica: entregue ? DICA_NA_FILA_CARD : 'Guardada para a próxima etapa', anexos: anexosDoItem(x),
     // Não entregue (a etapa fechava): vale para a próxima etapa, e já não há o que tirar desta.
     acoes: entregue ? { agora: () => passarNaFrente(id), editar: () => tirarDoCard(id, x, true), tirar: () => tirarDoCard(id, x, false) } : {},
   });
@@ -2885,7 +2891,7 @@ async function tirarDoCard(id, x, editar) {
 // O aviso não foi: a mensagem volta a esperar com as ações.
 function marcarDeNovo(id, x) {
   x.el.querySelector('.cv-fila-acoes')?.remove();
-  itemDaFila(x.el, { dica: DICA_NA_FILA_CARD, acoes: { agora: () => passarNaFrente(id), editar: () => tirarDoCard(id, x, true), tirar: () => tirarDoCard(id, x, false) } });
+  itemDaFila(x.el, { dica: DICA_NA_FILA_CARD, anexos: anexosDoItem(x), acoes: { agora: () => passarNaFrente(id), editar: () => tirarDoCard(id, x, true), tirar: () => tirarDoCard(id, x, false) } });
 }
 // ---- mensagem no meio do turno (Claude Code no chat comum, qualquer agente) ----
 // Com o turno do Claude Code em curso, o Enter manda a mensagem ao processo (/api/claude-code/no-meio): ela entra na próxima pausa
@@ -2904,14 +2910,14 @@ function desenharNoMeio(id, x) {
   if (conversa !== id || x.el) return;
   const el = desenhar('user', x.texto, false, null, x.anexos); el.dataset.quando = x.quando; el.dataset.hora = String(x.quando);
   el.classList.add('na-fila', 'no-meio');
-  itemDaFila(el, x.aviso ? { dica: 'Na fila' } : { dica: DICA_NA_FILA_CARD, acoes: acoesNoMeio(id, x) });
+  itemDaFila(el, x.aviso ? { dica: 'Na fila', anexos: anexosDoItem(x) } : { dica: DICA_NA_FILA_CARD, anexos: anexosDoItem(x), acoes: acoesNoMeio(id, x) });
   x.el = el;
 }
 function marcarNoMeioDeNovo(id, x) {
   if (!x.el || x.lida) return;
   x.el.querySelector('.cv-fila-card')?.remove(); x.el.querySelector('.cv-fila-acoes')?.remove();
   x.el.classList.remove('ouvindo'); x.el.classList.add('na-fila');
-  itemDaFila(x.el, { dica: DICA_NA_FILA_CARD, acoes: acoesNoMeio(id, x) });
+  itemDaFila(x.el, { dica: DICA_NA_FILA_CARD, anexos: anexosDoItem(x), acoes: acoesNoMeio(id, x) });
 }
 // O que está no campo vai ao turno em curso. `agora`: corta o passo (Esc com texto escrito).
 function enviarCampoNoMeio(agora = false) {
@@ -3345,7 +3351,7 @@ function pintarFila() {
     itemDaFila(li, {
       texto: (item.skill ? `/${item.skill} ` : '') + item.texto,
       anexos: anexosParaMostrar(item.anexos),
-      dica: ocupada() ? 'Na fila · Esc para rodar agora' : 'Na fila',
+      dica: ocupada() ? DICA_NA_FILA_CARD : 'Na fila',
       aberto: i === filaAberta,
       aoAlternar: () => { filaAberta = filaAberta === i ? -1 : i; pintarFila(); },
       acoes: {

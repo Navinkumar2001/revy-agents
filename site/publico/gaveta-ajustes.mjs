@@ -120,7 +120,7 @@ export function ligarGaveta({ botao, raiz, seletor, agente, csrf, aoCor, rosto }
     for (const l of linhasDaGaveta(a, { rotinas })) {
       if (l.chave === 'permissoes') {
         const li = el('li', 'gv-linha gv-fixa'), t = el('span', 'gv-linha-texto');
-        t.append(el('span', 'gv-linha-rotulo', l.rotulo), el('span', 'gv-linha-valor', l.valor), el('span', 'gv-linha-nota', 'Edita arquivos, roda comandos e publica as mudanças. E-mail, mensagens e GitHub continuam pedindo a sua aprovação.'));
+        t.append(el('span', 'gv-linha-rotulo', l.rotulo), el('span', 'gv-linha-valor', l.valor), el('span', 'gv-linha-nota', 'Edita arquivos, roda comandos e publica as mudanças. E‑mail, mensagens e GitHub continuam pedindo a sua aprovação.'));
         li.append(t); ul.append(li);
       } else ul.append(linha(l.rotulo, l.valor));
     }
