@@ -1,0 +1,148 @@
+# A suíte inteira do motor (`node --test`), uma vez por noite, no GitHub Actions. Nunca na VPS: lá ela já derrubou a
+# máquina por falta de memória (7 dez 2026).
+#
+# Custo, como rodar à mão e o card automático quando fica vermelha: .github/workflows/README.md.
+#
+# - `decidir` (segundos): na rodada agendada, se a main não mudou desde a última execução verde, para aqui e a suíte nem
+#   começa. À mão e na PR que mexe neste arquivo, roda sempre.
+# - `suite`: Postgres (pgvector, como na VPS) para BRAIN_DB_URL_TESTE, o Chromium do Playwright para os testes de tela,
+#   e a suíte. O que falhou vira o artifact suite-falhas-1 (falhas.txt, 7 dias), que o timer lento da VPS lê para abrir
+#   o card do Desenvolvedor (ops/operacao/suite-noturna.mjs).
+#
+# Sem segredo: só o token automático do próprio run, para o `decidir` ler as execuções anteriores.
+name: suite-noturna
+
+on:
+  schedule:
+    - cron: "0 6 * * *" # 03:00 em Brasília
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/suite-noturna.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: suite-noturna
+  cancel-in-progress: false
+
+jobs:
+  decidir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: read
+    outputs:
+      rodar: ${{ steps.d.outputs.rodar }}
+    steps:
+      - id: d
+        name: A main mudou desde a última verde?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" != "schedule" ]; then echo "rodar=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          verde=$(gh run list --workflow suite-noturna.yml --branch main --status success --limit 1 --json headSha -q '.[0].headSha // ""')
+          if [ "${verde}" = "${GITHUB_SHA}" ]; then
+            echo "::notice::a main (${GITHUB_SHA::7}) já passou verde; a suíte não roda hoje"
+            echo "rodar=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "rodar=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  suite:
+    needs: decidir
+    if: needs.decidir.outputs.rodar == 'true'
+    runs-on: ubuntu-latest
+    # O teto do custo: a suíte em si para em 25 min (timeout abaixo) e vira vermelha; 30 cobre a montagem.
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: teste
+          POSTGRES_PASSWORD: teste
+          POSTGRES_DB: brain_teste
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U teste -d brain_teste"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      BRAIN_DB_URL_TESTE: postgres://teste:teste@localhost:5432/brain_teste
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - id: node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - id: nm
+        name: Cache das dependências
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            desktop/node_modules
+          key: nm-${{ runner.os }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('package-lock.json', 'desktop/package-lock.json') }}
+
+      - name: Dependências (só sem cache)
+        if: steps.nm.outputs.cache-hit != 'true'
+        run: |
+          npm ci --no-audit --no-fund
+          # Do desktop, só as de produção (js-yaml, electron-updater): o Electron não é baixado.
+          npm ci --prefix desktop --omit=dev --ignore-scripts --no-audit --no-fund
+
+      - id: pw
+        name: Versão do Playwright
+        run: echo "versao=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - id: chromium
+        name: Cache do Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ steps.pw.outputs.versao }}
+
+      - name: Chromium do Playwright (só sem cache)
+        if: steps.chromium.outputs.cache-hit != 'true'
+        run: npx playwright install --no-shell chromium
+
+      - name: Chromium e git para os testes
+        run: |
+          echo "CHROME_PATH=$(node -p "require('playwright').chromium.executablePath()")" >> "$GITHUB_ENV"
+          git config --global user.name "suite-noturna"
+          git config --global user.email "suite-noturna@users.noreply.github.com"
+
+      - name: Suíte inteira
+        run: |
+          mkdir -p saida
+          timeout 25m node --test --test-concurrency=2 \
+            --test-reporter=dot --test-reporter-destination=stdout \
+            --test-reporter=tap --test-reporter-destination=saida/saida.tap
+
+      - name: Testes que falharam
+        if: failure()
+        run: |
+          mkdir -p saida
+          node ops/operacao/suite-noturna.mjs falhas saida/saida.tap --raiz "${GITHUB_WORKSPACE}" > saida/falhas.txt
+          {
+            echo "### Testes que falharam ($(wc -l < saida/falhas.txt))"
+            head -100 saida/falhas.txt | sed 's/^/- /'
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Artifact das falhas
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-falhas-1
+          path: saida/falhas.txt
+          retention-days: 7
+          if-no-files-found: ignore
