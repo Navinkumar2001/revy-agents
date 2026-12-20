@@ -114,7 +114,7 @@ const NIVEL_SENSIVEL = (assunto) => `Este card mexe em ${assunto}. Ele precisa d
 const NIVEL_SEM_LISTA = "Não consegui ver tudo o que este card mudou. Ele precisa pelo menos da conferência normal.";
 const MAX_SENSIVEIS = 20;
 // Repo sem testes detectáveis (comandosDoCard): o card segue como verde, com este aviso no card e a nota na PR.
-export const SEM_TESTES = "O repo não tem testes (nem script test no package.json, nem alvo test no Makefile): a checagem não rodou nada.";
+export const SEM_TESTES = "O repo não tem testes (nem script test no package.json, nem alvo test no Makefile, nem test_*.sh, nem pytest): a checagem não rodou nada.";
 // Ticket que não é o último e a volta não mexeu em nada que um teste cubra: a checagem segue verde sem rodar nada.
 export const NADA_LIGADO = "Nenhum teste cobre o que esta volta mudou: a checagem não rodou nada. O último ticket roda os testes do card inteiro.";
 const LIMITE_PEDIDO = 20_000;
@@ -1054,7 +1054,7 @@ export function criarEsteira({
     const worktree = ciclo.estadoDe?.(card.conversa)?.worktree;
     if (!worktree || ehOBrain(card.repo)) return null;
     let cmds;
-    try { cmds = comandosDoCard({ raiz, card, worktree, detectar, desde: desdeDoCard(card, lidos) }); } catch { return null; }
+    try { cmds = comandosDoCard({ raiz, card, worktree, detectar, desde: desdeDoCard(card, lidos), spec: specDo(card.numero) }); } catch { return null; }
     if (cmds?.nadaLigado) return [];
     if (!/^node --test\b/.test(cmds?.checagem ?? "")) return null;
     return cmds.checagem.split(/\s+/).filter((p) => /\.test\.[cm]?js$/.test(p));
@@ -1064,7 +1064,7 @@ export function criarEsteira({
     const cwd = ciclo.estadoDe?.(card.conversa)?.worktree;
     if (!cwd) throw new Error("Não achei a worktree deste card.");
     if (ehOBrain(card.repo)) { await aoRodar(); return { comando: "brain gate", ...(await checagem.checagemDoBrain({ cwd, raiz })) }; }
-    const cmds = comandosDoCard({ raiz, card, worktree: cwd, detectar, desde });
+    const cmds = comandosDoCard({ raiz, card, worktree: cwd, detectar, desde, spec: specDo(card.numero) });
     if (cmds.erro) return { travar: cmds.erro };
     if (cmds.semTestes) return { ok: true, semTestes: true, comando: null, saida: SEM_TESTES, assinatura: "" };
     if (cmds.nadaLigado) return { ok: true, nadaLigado: true, comando: null, saida: NADA_LIGADO, assinatura: "" };
