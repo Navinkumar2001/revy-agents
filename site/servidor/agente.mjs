@@ -191,9 +191,10 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
   }
   // `aviso` aqui é o do gateway: todo turno que passa por este módulo roda nele (o Claude Code tem rota própria).
   // Sem dono ou sem modelo conectado o pedido para aqui; `andamento` e `cancelar` não barram por falta de modelo: sem modelo não há turno a parar nem lista a mostrar.
+  // `fixo` e `paraODono`: nada disso passa sozinho, e a frase é para o dono (a retomada do chat não repete e mostra o motivo).
   function exigir(atual) {
-    if (!atual.disponivel) throw erro(503, atual.motivo);
-    if (atual.aviso) throw erro(503, atual.aviso);
+    if (!atual.disponivel) throw Object.assign(erro(503, atual.motivo), { fixo: true, paraODono: true });
+    if (atual.aviso) throw Object.assign(erro(503, atual.aviso), { fixo: true, paraODono: true });
   }
 
   // `sinal` vem do servidor: aborta quando o navegador desiste do pedido.

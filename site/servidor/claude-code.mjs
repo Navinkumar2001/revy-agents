@@ -76,6 +76,10 @@ const OCUPADA = 'Esta conversa ainda está respondendo. Aguarde ou abra outra.';
 // empurraria na branch padrão sem PR nem confirmação.
 export const DO_CARD = 'Essa conversa é de um card da esteira; fale pelo card.';
 const CHAVE_RECUSADA = 'O OpenCode recusou a chave (OPENCODE_API_KEY). Confira a assinatura do OpenCode Go e a chave no .env da VPS.';
+// Erro com frase de produto (falhaDoClaude, a falta da chave, o login): `paraODono` diz que a frase pode ir ao aviso mesmo
+// sendo 5xx; o 503 dela (`fixo`) não passa sozinho (sem chave, sem login, login expirado, chave recusada). A retomada do chat
+// (retomar-chat.mjs) não repete esses e mostra o motivo; os 503 sem `fixo` (conversa ocupada, sem vaga) seguem passageiros.
+export const doProduto = (status, frase) => Object.assign(erro(status, frase), { paraODono: true, ...(status === 503 && { fixo: true }) });
 // `livre`: conversa da Revy (repo só leitura incluso), sem sandbox, com shell livre na VPS (permissoes.mjs, ambiente.mjs).
 // `brain`: a conversa é do próprio brain (sem repo citado). A nota vai na primeira mensagem e de novo quando o modo muda
 // (conversa antiga que rodava só leitura ganha a nota uma vez).
@@ -166,6 +170,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   const bin = binario ?? BINARIO(env);
   ciclo ??= criarCiclo({ raiz, reposDir, agora });
   const ocupados = new Map();
+  // Cada turno solta só a trava que ele mesmo pegou (a entrada é o token): o finally de um não apaga a de outro.
+  const soltarTrava = (trava, dono) => { if (ocupados.get(trava) === dono) ocupados.delete(trava); };
   // Etapas da esteira rodando agora, por conversa do card (só para o andamento e o emUso).
   const etapas = new Map();
   // Rotinas por evento rodando agora (só para o emUso da conta: não são conversa e não entram no andamento).
@@ -360,7 +366,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     const pastasLidas = pastasDoContexto(raiz, { skill, projeto: doProjeto });
     // DeepSeek: a chave do OpenCode no lugar do login; sem conta, sem limite de assinatura e com pasta própria (contas.mjs).
     const motor = motorDoTurno({ modelo, conta });
-    if (motor.semChave) throw erro(503, SEM_CHAVE_DO_DEEPSEEK);
+    if (motor.semChave) throw doProduto(503, SEM_CHAVE_DO_DEEPSEEK);
     const { deepseek, guardarUso, fraseDaConta } = motor;
     conta = motor.conta;
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
@@ -369,10 +375,14 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     // Conversa de card (marcada pelo rodarEtapa no estado do ciclo), com ou sem etapa rodando: nunca pela rota comum.
     if (etapas.has(id) || ciclo.estadoDe(id)?.card != null) throw erro(409, DO_CARD);
     const login = deepseek ? { estado: 'logado', dica: '' } : await estado({ forcar: true, conta });
-    if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude não está logado na VPS. ${login.dica}`);
+    if (login.estado !== 'logado') throw doProduto(503, login.estado === 'ausente' ? login.dica : `O Claude não está logado na VPS. ${login.dica}`);
     // A conferência do login leva segundos: a conta pode ter sido removida nesse meio tempo, e prepararConta recriaria a
     // pasta. Daqui até o ocupados.set não há await, então remover depois disso já cai no 409 do emUso.
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
+    // Outro envio na mesma conversa pode ter passado pela primeira conferência e pegado a trava durante o login (como no resumir):
+    // sem conferir de novo, os dois subiam um `claude --resume` na mesma sessão.
+    if (ocupados.has(trava)) throw erro(503, OCUPADA);
+    if (etapas.has(id) || ciclo.estadoDe(id)?.card != null) throw erro(409, DO_CARD);
     const { envConta, provedor } = motor.preparar();
 
     const parar = new AbortController();
@@ -519,7 +529,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       // O turno anterior desta conversa já fechou (Parar, painel reiniciado): os ajudantes dele que o hook ainda conta não existem.
       esquecerAjudantes(raiz, id);
-      let r, recomecou = false;
+      let r, recomecou = false, semResposta = [];
       const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), ...((ehProspeccao || pastasLidas.length) && { extraDirs: [...(ehProspeccao ? [pastaProspeccao] : []), ...pastasLidas] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, parciais: true, sinal: parar.signal, aoEvento, ...(envConta && { env: envConta }),
         ...(ouvirNoMeio && { entradaAberta: true, aoControle: lerNoMeio, aoLida: leu }),
         ...(typeof aoProcesso === 'function' && { aoProcesso }),
@@ -534,6 +544,10 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           try { r = await rodarCom(true, `${[NOTA_RECOMECO, ...(nota && !avisos.includes(nota) ? [nota] : []), ...avisos].join('\n')}\n\n${texto}`); } finally { entrada.controle = null; }
         }
         entrada.ouvindo = false;
+        // O processo morreu no turno que uma mensagem do meio abriu, antes do `result` dela (execucao.mjs semResposta): ela não
+        // foi respondida e volta como não lida (naoLidas), nunca como lida numa resposta que não fala dela.
+        semResposta = entrada.meio.filter((m) => m.lida && (r?.semResposta ?? []).includes(m.id));
+        if (semResposta.length) { for (const m of semResposta) m.lida = false; entrada.mudouMeio(); }
       } catch (e) {
         entrada.ouvindo = false;
         await soltarExecucao('interrompida');
@@ -553,7 +567,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           guardarUso(e.janelas);
           throw erro(429, fraseDaConta(e.limite));
         }
-        throw erro(502, (await falhaDoClaude(e, { lancou: true, deepseek, conta, dica: () => login.dica })).frase);
+        throw doProduto(502, (await falhaDoClaude(e, { lancou: true, deepseek, conta, dica: () => login.dica })).frase);
       }
       entrada.fase = 'fechando';
       await soltarExecucao(r.erro ? 'interrompida' : 'pronta');
@@ -564,7 +578,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           throw erro(429, fraseDaConta(r.limite));
         }
         const f = await falhaDoClaude(r, { lancou: false, deepseek, conta });
-        throw erro(f.tipo === 'outro' ? 502 : 503, f.frase);
+        throw doProduto(f.tipo === 'outro' ? 502 : 503, f.frase);
       }
       guardarUso(r.janelas);
       // A última linha "Commit: ..." é o resumo para a mensagem do commit; não vai ao dono.
@@ -572,10 +586,12 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const f = await ciclo.fechar({ conversa: id, resumo });
       // Mensagem que chegou com o turno fechando abre outro turno no mesmo processo: cada um responde, e as falas vão juntas.
       const falas = (r.falas ?? []).map((t) => separarResumo(t).resposta).filter((t) => t.trim());
-      let mensagem = (falas.length > 1 ? falas.join('\n\n') : resposta) || '(sem texto)';
+      // Turno cortado sem `result` (semResposta): a fala dele ficou pela metade e não entra; valem as dos turnos que fecharam.
+      let mensagem = (falas.length > 1 || (semResposta.length && falas.length) ? falas.join('\n\n') : resposta) || '(sem texto)';
       // Prospecção: proposta só se aprova no cartão; opção de "aprovar" na fala sai e uma linha aponta o cartão.
       if (ehProspeccao) mensagem = semAprovacaoNaFala(mensagem).texto;
       if (recomecou) mensagem = `_O Claude não achou a conversa anterior; comecei uma nova, sem o histórico dela._\n\n${mensagem}`;
+      if (semResposta.length) mensagem += `\n\n_O Claude parou antes de responder ${semResposta.length === 1 ? 'à sua última mensagem; ela não entrou' : `às suas ${semResposta.length} últimas mensagens; elas não entraram`} nesta resposta._`;
       if (semNavegador) mensagem += `
 
 _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._`;
@@ -596,7 +612,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     } catch (e) {
       falhas.anotar(pessoa, id, e?.message ?? String(e));
       throw e;
-    } finally { entrada.ouvindo = false; passo({ tipo: 'fim' }); ocupados.delete(trava); soltarVaga(); await soltarExecucao('interrompida').catch(() => {}); }
+    } finally { entrada.ouvindo = false; passo({ tipo: 'fim' }); soltarTrava(trava, entrada); soltarVaga(); await soltarExecucao('interrompida').catch(() => {}); }
   }
 
   // Mensagem do dono com o turno do Claude Code em curso nesta conversa: vai ao stdin do processo e entra na próxima pausa entre
@@ -657,7 +673,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     if (!soltarVaga) throw erro(503, SEM_VAGA_DO_CLAUDE);
     const parar = new AbortController();
     if (sinal) { if (sinal.aborted) parar.abort(); else sinal.addEventListener('abort', () => parar.abort(), { once: true }); }
-    ocupados.set(trava, { dono: pessoa, conversa: id, texto: '', resumo: true, desde: agora(), parar, fase: 'rodando', conta, esforco: null, modelo, agente: null });
+    const doResumo = { dono: pessoa, conversa: id, texto: '', resumo: true, desde: agora(), parar, fase: 'rodando', conta, esforco: null, modelo, agente: null };
+    ocupados.set(trava, doResumo);
     let r;
     try {
       r = await rodar({ bin, binArgs, cwd: salvo.cwd, texto: PEDIDO_DE_RESUMO, sessao: id, primeira: false, settings: configuracaoRestrita([]), ferramentas: '', livre: false, leitura: true, mcpConfig: null, sistema: null, provedor, sinal: parar.signal, ...(envConta && { env: envConta }) });
@@ -666,7 +683,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       if (e?.limite) throw erro(429, fraseDaConta(e.limite));
       console.error(`Painel: o resumo do Claude Code falhou: ${e?.message ?? e}`);
       throw erro(502, 'O agente não conseguiu resumir. Tente de novo.');
-    } finally { ocupados.delete(trava); soltarVaga(); }
+    } finally { soltarTrava(trava, doResumo); soltarVaga(); }
     if (r?.erro) {
       if (r.limite) throw erro(429, fraseDaConta(r.limite));
       if (SEM_CONVERSA.test(r.erro)) throw erro(409, 'O Claude não achou a sessão desta conversa. Resuma à mão ou continue nela.');

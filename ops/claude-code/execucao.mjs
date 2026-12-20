@@ -264,6 +264,10 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     // Com eco: as `user` mandadas e ainda não lidas, na ordem ({ id, texto }; o pedido vai sem id). O eco é casado pelo texto, e
     // não só pela ordem: um eco que não é de nenhuma delas (o histórico de um --resume, por exemplo) não marca a errada.
     const aLer = [{ id: null, texto }];
+    // Com eco: as do dono lidas depois do último `result` de turno (o do interrupt não conta: a mandada junto abre o turno
+    // seguinte), que estão num turno ainda sem `result`. O processo que morre antes dele não respondeu a elas: voltam em
+    // `semResposta`, para o painel as tratar como não lidas.
+    let lidasSemResult = [];
     // Esteira: só o silêncio (sem teto de relógio). Demais usos: teto de relógio como sempre, sem silêncio.
     const armar = () => {
       if (!esteira || cortado) return;
@@ -297,11 +301,15 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
       } else if (comEco && o?.type === "user" && o.isReplay === true) {
         const c = o.message?.content, i = aLer.findIndex((m) => m.texto === c);
         const id = i >= 0 ? aLer.splice(i, 1)[0].id : null;
-        if (id !== null) { try { aoLida(id); } catch { /* quem chamou não derruba o turno */ } }
+        if (id !== null) {
+          lidasSemResult.push(id);
+          try { aoLida(id); } catch { /* quem chamou não derruba o turno */ }
+        }
       } else if (o?.type === "result") {
         const fila = typeof o.queued_turn_count === "number" ? o.queued_turn_count : null;
         const doInterrupt = interrompendo && INTERRUPT_GERA_RESULT;
         interrompendo = false; contouDepois = false;
+        if (!doInterrupt) lidasSemResult = [];
         pendentes--;
         // Result comum com o campo: o claude diz o que falta. Result do interrupt: a mensagem mandada junto talvez ainda
         // não tenha sido lida, então o campo só pode segurar o stdin aberto, nunca fechar antes da contagem.
@@ -330,6 +338,9 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
         const doTranscript = contextoDoTranscript({ configDir: comando.env.CLAUDE_CONFIG_DIR || join(comando.env.HOME || homedir(), ".claude"), cwd, sessao: r.sessao ?? sessao });
         if (doTranscript?.contexto) r.uso = { ...r.uso, ...doTranscript };
       }
+      // Turno aberto por mensagem do dono depois de um `result` e cortado antes do dele (o processo morreu): o `result` que o
+      // fluxo guarda é o anterior, e a resposta seria a de antes, calada sobre a mensagem. Ela volta como sem resposta.
+      if (comEco && lidasSemResult.length) r.semResposta = [...lidasSemResult];
       ok(r);
     };
     filho.on("close", (codigo) => fim(() => {

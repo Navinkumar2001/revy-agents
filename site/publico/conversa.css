@@ -1199,3 +1199,8 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .editor-page .cv-continuar-botao:hover{background:var(--azul);border-color:var(--azul)}
 .editor-page .cv-continuar-botao:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
 @media (pointer:coarse){.editor-page .cv-continuar-botao{min-height:calc(44*var(--u))}}
+/* Mensagem do meio do turno que o agente não leu (a página recarregou antes da resposta): fica no fim, tracejada, e Mandar
+   vem logo abaixo, do lado das falas do dono. */
+.cv-msg.user.nao-lida .cv-corpo{outline:1.5px dashed color-mix(in srgb,var(--warn) 70%,transparent);outline-offset:2px}
+.cv-continuar.cv-mandar{display:flex;flex-direction:column;align-items:flex-end;margin:0 0 calc(12*var(--u))}
+.cv-nao-lida-dica{margin:0 0 calc(8*var(--u));font-size:calc(12.5*var(--u));color:var(--text-muted)}
