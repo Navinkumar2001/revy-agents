@@ -1463,7 +1463,7 @@
       "--plugin-dir",
       "<motor>/vendor/superpowers",
       "--model",
-      "muse-ember-1.1-free",
+      "muse-ember-1.1",
       "--append-system-prompt",
       "<sistema>",
       "--permission-mode",
@@ -1485,7 +1485,7 @@
       "ANTHROPIC_BASE_URL": "https://opencode.ai/zen/go",
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
       "CLAUDE_CODE_SUBAGENT_EFFORT": "max",
-      "CLAUDE_CODE_SUBAGENT_MODEL": "muse-ember-1.1-free",
+      "CLAUDE_CODE_SUBAGENT_MODEL": "muse-ember-1.1",
       "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
       "CLAUDE_CONFIG_DIR": "<raiz>/casa/.claude-opencode",
       "GH_CONFIG_DIR": "<gh-vazio>",
@@ -1536,7 +1536,7 @@
       "provedor": {
         "baseUrl": "https://opencode.ai/zen/go",
         "chave": "<segredo:OPENCODE_API_KEY>",
-        "modelo": "muse-ember-1.1-free"
+        "modelo": "muse-ember-1.1"
       },
       "sessao": "3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
       "settings": {
@@ -4933,7 +4933,7 @@
       "--plugin-dir",
       "<motor>/vendor/superpowers",
       "--model",
-      "muse-ember-1.1-free",
+      "muse-ember-1.1",
       "--append-system-prompt",
       "<sistema>",
       "--permission-prompts",
@@ -4959,7 +4959,7 @@
       "ANTHROPIC_BASE_URL": "https://opencode.ai/zen/go",
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
       "CLAUDE_CODE_SUBAGENT_EFFORT": "max",
-      "CLAUDE_CODE_SUBAGENT_MODEL": "muse-ember-1.1-free",
+      "CLAUDE_CODE_SUBAGENT_MODEL": "muse-ember-1.1",
       "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
       "CLAUDE_CONFIG_DIR": "<raiz>/casa/.claude-opencode",
       "COMPOSIO_MCP_TOKEN_TESTE": "<segredo:COMPOSIO_MCP_TOKEN_TESTE>",
@@ -4998,7 +4998,7 @@
       "provedor": {
         "baseUrl": "https://opencode.ai/zen/go",
         "chave": "<segredo:OPENCODE_API_KEY>",
-        "modelo": "muse-ember-1.1-free"
+        "modelo": "muse-ember-1.1"
       },
       "sessao": "6f5e4d3c-2b1a-4c9d-8e7f-a1b2c3d4e5f6",
       "settings": {

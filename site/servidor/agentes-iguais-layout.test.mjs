@@ -78,7 +78,7 @@ const semMotor = (t) => assert.doesNotMatch(t.join(' '), /claude code|openclaw|o
 
 test('o mesmo seletor em agentes inventados de cada tipo: mesmos nomes e ordem, sem motor; o valor e o marcado vêm do tipo', sem, async (t) => {
   const casos = [
-    [COMUM, ['opencode-go/deepseek-v4.1-flash', 'opencode-go/muse-ember-1.1-free', 'claude-code'], 'opencode-go/deepseek-v4.1-flash'],
+    [COMUM, ['opencode-go/deepseek-v4.1-flash', 'opencode-go/muse-ember-1.1', 'claude-code'], 'opencode-go/deepseek-v4.1-flash'],
     [DEV, ['claude-code-deepseek', 'claude-code-ember', 'claude-code'], 'claude-code'],
     [VENDE, ['claude-code-deepseek', 'claude-code-ember', 'claude-code'], 'claude-code-deepseek'],
   ];

@@ -81,7 +81,7 @@ for (const tema of ['light', 'dark']) {
     assert.equal(await revy.p.locator('#agente-motivo').isVisible(), false);
     assert.equal(await revy.p.locator('#escolher-modelo').inputValue(), 'claude-code');
     // Decisão do dono (20 dez): o que não roda fica no menu, apagado, com o aviso do que falta, e não pode ser escolhido.
-    assert.deepEqual(await revy.p.locator('#escolher-modelo option').evaluateAll((os) => os.map((o) => [o.value, o.disabled])), [['opencode-go/deepseek-v4.1-flash', true], ['opencode-go/muse-ember-1.1-free', true], ['claude-code', false]]);
+    assert.deepEqual(await revy.p.locator('#escolher-modelo option').evaluateAll((os) => os.map((o) => [o.value, o.disabled])), [['opencode-go/deepseek-v4.1-flash', true], ['opencode-go/muse-ember-1.1', true], ['claude-code', false]]);
     await revy.p.locator('#seletor').click();
     const deepseek = revy.p.locator('#lista-modelos [data-modelo="opencode-go/deepseek-v4.1-flash"]');
     assert.equal(await deepseek.getAttribute('aria-disabled'), 'true');

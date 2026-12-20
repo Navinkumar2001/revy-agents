@@ -257,7 +257,7 @@ test("ajudante no OpenClaw: abrir é 'Delegando uma parte' com o modelo na frent
   assert.equal(ini.rotulo, "Delegando uma parte");
   assert.equal(ini.detalhe, "DeepSeek: Pasta A");
   // Sem label, a primeira linha da tarefa; o modelo pedido na chamada vence o da sessão; sem modelo, só a tarefa.
-  assert.equal(eventoDeTool("inicio", { toolName: "sessions_spawn", params: { task: "Leia a pasta A\ne resuma", model: "opencode-go/muse-ember-1.1-free" } }, { modelo: "deepseek-v4.1-flash" }).detalhe, "Ember: Leia a pasta A");
+  assert.equal(eventoDeTool("inicio", { toolName: "sessions_spawn", params: { task: "Leia a pasta A\ne resuma", model: "opencode-go/muse-ember-1.1" } }, { modelo: "deepseek-v4.1-flash" }).detalhe, "Ember: Leia a pasta A");
   assert.equal(eventoDeTool("inicio", { toolName: "sessions_spawn", params: spawn }).detalhe, "Pasta A");
   // Pelo envelope do toolSearch, o mesmo passo.
   assert.equal(eventoDeTool("inicio", { toolName: "tool_call", params: { id: "sessions_spawn", args: spawn } }, { modelo: "deepseek-v4.1-flash" }).detalhe, "DeepSeek: Pasta A");

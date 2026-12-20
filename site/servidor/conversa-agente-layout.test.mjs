@@ -435,7 +435,7 @@ test('troca de motor no seletor de uma conversa de agente: a linha avisa uma vez
   const r = await abrir(t, `/conversa?abrir=${ID(3)}`);
   await r.p.locator('#cabeca-agente').waitFor();
   // A linha só aparece quando o motor muda por baixo: DeepSeek -> Ember (os dois no gateway) não avisa; -> Claude avisa; de volta, avisa de novo.
-  await escolherNoMenu(r.p, 'modelo', 'opencode-go/muse-ember-1.1-free');
+  await escolherNoMenu(r.p, 'modelo', 'opencode-go/muse-ember-1.1');
   assert.equal(await r.p.locator('.cv-aviso-motor').count(), 0);
   await escolherNoMenu(r.p, 'modelo', 'claude-code');
   assert.match(await r.p.locator('.cv-aviso-motor').innerText(), /^Daqui em diante, Finanças responde com Claude\.$/);
@@ -1798,14 +1798,14 @@ test('modelos: no agente comum DeepSeek e Ember vão pelo gateway (cada um com o
   await r.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
   const enviar = async (texto, n) => { await r.p.locator('#pedido').fill(texto); await r.p.locator('#enviar').click(); await r.p.waitForFunction((k) => document.querySelectorAll('#conversa .cv-msg.assistant').length >= k, n); };
   await enviar('um', 1);
-  await escolherNoMenu(r.p, 'modelo', 'opencode-go/muse-ember-1.1-free');
+  await escolherNoMenu(r.p, 'modelo', 'opencode-go/muse-ember-1.1');
   assert.deepEqual(await r.p.locator('#escolher-esforco option').allInnerTexts(), ['máximo']);
   await enviar('dois', 2);
   await escolherNoMenu(r.p, 'modelo', 'claude-code');
   await enviar('tres', 3);
   assert.deepEqual(r.posts.filter((x) => /\/mensagem$/.test(x.url)).map((x) => [x.url, x.corpo.modelo]),
-    [['/api/agente/mensagem', 'opencode-go/deepseek-v4.1-flash'], ['/api/agente/mensagem', 'opencode-go/muse-ember-1.1-free'], ['/api/claude-code/mensagem', undefined]]);
-  assert.equal(r.envios[1].escolha.modelo, 'opencode-go/muse-ember-1.1-free');
+    [['/api/agente/mensagem', 'opencode-go/deepseek-v4.1-flash'], ['/api/agente/mensagem', 'opencode-go/muse-ember-1.1'], ['/api/claude-code/mensagem', undefined]]);
+  assert.equal(r.envios[1].escolha.modelo, 'opencode-go/muse-ember-1.1');
   assert.equal(r.claude[0].modelo ?? 'claude-code', 'claude-code');
   assert.deepEqual(r.erros, []);
 });
