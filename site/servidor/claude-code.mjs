@@ -202,6 +202,26 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // Claude Code (DeepSeek): a chave do OpenCode, e o provedor que o `rodar` usa no lugar da conta.
   const chaveDoOpencode = () => env[PROVEDORES_CLAUDE_CODE[CLAUDE_CODE_DEEPSEEK.ref].chave]?.trim() || null;
   const provedorDoOpencode = (chave, ref) => ({ ...PROVEDORES_CLAUDE_CODE[ref], chave });
+  // Conta e provedor de um turno (chat, resumo e etapa do card). Não lança nem mexe em disco: sem a chave do OpenCode volta
+  // `{ semChave: true }` e quem chama decide o erro (o 503 do chat, o Error da etapa). DeepSeek e Ember rodam sem conta
+  // (`conta: null`), sem login nem limite da assinatura. `preparar()` cria a pasta da conta (ou a do OpenCode) e devolve o
+  // ambiente e o provedor do `rodar`: o chat só a chama depois de conferir o login e a conta de novo.
+  function motorDoTurno({ modelo, conta }) {
+    const deepseek = ehClaudeCodeOpencode(modelo);
+    const chave = deepseek ? chaveDoOpencode() : null;
+    if (deepseek && !chave) return { semChave: true };
+    const daConta = deepseek ? null : conta;
+    return {
+      deepseek, conta: daConta,
+      preparar: () => {
+        if (daConta) prepararConta(daConta);
+        return { envConta: deepseek ? { CLAUDE_CONFIG_DIR: prepararPastaDoOpencode(home) } : ambienteDaConta(daConta), provedor: deepseek ? provedorDoOpencode(chave, modelo) : null };
+      },
+      // O uso das janelas só fica guardado com as contas ligadas: desligado, nada de arquivo novo.
+      guardarUso: (janelas) => { if (janelas && ligado() && daConta) limites.gravar(raiz, daConta, janelas, agora()); },
+      fraseDaConta: (limite) => fraseDoLimite(ligado() && daConta ? { ...limite, conta: daConta } : limite),
+    };
+  }
   const apelidos = () => { try { return JSON.parse(readFileSync(join(raiz, 'config', 'claude-repos.json'), 'utf8')); } catch { return {}; } };
 
   // `modelo`: 'claude-code' (assinatura, pela conta) ou 'claude-code-deepseek' (OpenCode Go, sem conta nem login).
@@ -244,10 +264,10 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     ];
     const pastasLidas = pastasDoContexto(raiz, { skill, projeto: doProjeto });
     // DeepSeek: a chave do OpenCode no lugar do login; sem conta, sem limite de assinatura e com pasta própria (contas.mjs).
-    const deepseek = ehClaudeCodeOpencode(modelo);
-    const chaveOpencode = deepseek ? chaveDoOpencode() : null;
-    if (deepseek && !chaveOpencode) throw erro(503, SEM_CHAVE_DO_DEEPSEEK);
-    if (deepseek) conta = null;
+    const motor = motorDoTurno({ modelo, conta });
+    if (motor.semChave) throw erro(503, SEM_CHAVE_DO_DEEPSEEK);
+    const { deepseek, guardarUso, fraseDaConta } = motor;
+    conta = motor.conta;
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
     const id = conversa.toLowerCase(), trava = `${pessoa}:${id}`;
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
@@ -258,12 +278,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     // A conferência do login leva segundos: a conta pode ter sido removida nesse meio tempo, e prepararConta recriaria a
     // pasta. Daqui até o ocupados.set não há await, então remover depois disso já cai no 409 do emUso.
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
-    if (!deepseek) prepararConta(conta);
-    const envConta = deepseek ? { CLAUDE_CONFIG_DIR: prepararPastaDoOpencode(home) } : ambienteDaConta(conta);
-    const provedor = deepseek ? provedorDoOpencode(chaveOpencode, modelo) : null;
-    const fraseDaConta = (limite) => fraseDoLimite(ligado() && conta ? { ...limite, conta } : limite);
-    // O uso das janelas só fica guardado com as contas ligadas: desligado, nada de arquivo novo.
-    const guardarUso = (janelas) => { if (janelas && ligado() && conta) limites.gravar(raiz, conta, janelas, agora()); };
+    const { envConta, provedor } = motor.preparar();
 
     const parar = new AbortController();
     // fase: 'rodando' (o Claude trabalha; parar corta) ou 'fechando' (portão e junção; parar não tem o que cortar).
@@ -552,10 +567,10 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   async function resumir({ conversa, pessoa, conta = 'pessoal', modelo = CLAUDE_CODE.ref, sinal } = {}) {
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
     if (!ehClaudeCode(modelo)) throw erro(400, 'Modelo indisponível para o Claude.');
-    const deepseek = ehClaudeCodeOpencode(modelo);
-    const chaveOpencode = deepseek ? chaveDoOpencode() : null;
-    if (deepseek && !chaveOpencode) throw erro(503, SEM_CHAVE_DO_DEEPSEEK);
-    if (deepseek) conta = null;
+    const motor = motorDoTurno({ modelo, conta });
+    if (motor.semChave) throw erro(503, SEM_CHAVE_DO_DEEPSEEK);
+    const { deepseek, fraseDaConta } = motor;
+    conta = motor.conta;
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
     const id = conversa.toLowerCase(), trava = `${pessoa}:${id}`;
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
@@ -565,9 +580,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const login = deepseek ? { estado: 'logado', dica: '' } : await estado({ forcar: true, conta });
     if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude não está logado na VPS. ${login.dica}`);
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
-    if (!deepseek) prepararConta(conta);
-    const envConta = deepseek ? { CLAUDE_CONFIG_DIR: prepararPastaDoOpencode(home) } : ambienteDaConta(conta);
-    const provedor = deepseek ? provedorDoOpencode(chaveOpencode, modelo) : null;
+    const { envConta, provedor } = motor.preparar();
     const soltarVaga = vagas.tentar();
     if (!soltarVaga) throw erro(503, SEM_VAGA_DO_CLAUDE);
     const parar = new AbortController();
@@ -578,12 +591,12 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       r = await rodar({ bin, binArgs, cwd: salvo.cwd, texto: PEDIDO_DE_RESUMO, sessao: id, primeira: false, settings: configuracaoRestrita([]), ferramentas: '', livre: false, leitura: true, mcpConfig: null, sistema: null, provedor, sinal: parar.signal, ...(envConta && { env: envConta }) });
     } catch (e) {
       if (e?.cancelado || parar.signal.aborted) throw erro(499, 'Pedido cancelado.');
-      if (e?.limite) throw erro(429, fraseDoLimite(ligado() && conta ? { ...e.limite, conta } : e.limite));
+      if (e?.limite) throw erro(429, fraseDaConta(e.limite));
       console.error(`Painel: o resumo do Claude Code falhou: ${e?.message ?? e}`);
       throw erro(502, 'O agente não conseguiu resumir. Tente de novo.');
     } finally { ocupados.delete(trava); soltarVaga(); }
     if (r?.erro) {
-      if (r.limite) throw erro(429, fraseDoLimite(ligado() && conta ? { ...r.limite, conta } : r.limite));
+      if (r.limite) throw erro(429, fraseDaConta(r.limite));
       if (SEM_CONVERSA.test(r.erro)) throw erro(409, 'O Claude não achou a sessão desta conversa. Resuma à mão ou continue nela.');
       throw erro(502, 'O agente não conseguiu resumir. Tente de novo.');
     }
@@ -603,14 +616,10 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     if (!repoValido(card.repo)) throw new Error('O card não tem um repo válido: escolha o repo antes de rodar a etapa.');
     // Card no DeepSeek: a chave do OpenCode e a pasta dele, como no `enviar`, sem conta nem limite da assinatura. Sem a
     // chave a etapa falha (o card trava com a frase) antes de tocar em qualquer coisa: nunca cai na conta do Claude.
-    const deepseek = ehClaudeCodeOpencode(card.modelo);
-    const chave = deepseek ? chaveDoOpencode() : null;
-    if (deepseek && !chave) throw new Error(SEM_CHAVE_DO_DEEPSEEK);
-    const conta = deepseek ? null : card.conta ?? 'pessoal';
-    if (conta) prepararConta(conta);
-    const envConta = deepseek ? { CLAUDE_CONFIG_DIR: prepararPastaDoOpencode(home) } : ambienteDaConta(conta);
-    const provedor = deepseek ? provedorDoOpencode(chave, card.modelo) : null;
-    const guardarUso = (janelas) => { if (janelas && ligado() && conta) limites.gravar(raiz, conta, janelas, agora()); };
+    const motor = motorDoTurno({ modelo: card.modelo, conta: card.conta ?? 'pessoal' });
+    if (motor.semChave) throw new Error(SEM_CHAVE_DO_DEEPSEEK);
+    const { deepseek, conta, guardarUso } = motor;
+    const { envConta, provedor } = motor.preparar();
     // O card do brain segue o fluxo de brain do ciclo (repo null), sem clonar o brain em reposDir; o slug vai à parte, para
     // o push do card conferir o remoto do brain contra ele. Os outros: pasta por dono (pastaDoRepo) e clone conferido.
     let repo = null;
