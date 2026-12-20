@@ -493,10 +493,17 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
         if (vivo) mcpConfig = configMcp(escolhido, { env, home });
       }
     }
-    const sistema = agente && agente !== REVY ? instrucoesDoAgente(raiz, card.pessoa, agente) : null;
+    let sistema = agente && agente !== REVY ? instrucoesDoAgente(raiz, card.pessoa, agente) : null;
+    // "Aprende com você" (decisão do dono de 19 dez 2026): com a chave ligada no agente, as anotações da pessoa e a tool
+    // `aprender` vão a toda etapa, como no chat. Desligada (o padrão de quem já existia), a etapa fica como era.
+    const aprende = !quemAprende(raiz, card.pessoa, idDaEntrada(card.pessoa, agente || REVY)).erro;
+    if (aprende) {
+      sistema = [sistema, contextoParaClaudeCode(raiz, card.pessoa, agente || REVY)].filter(Boolean).join('\n\n');
+      mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpMemoria({ raiz, pessoa: card.pessoa, agente: agente || REVY }) } };
+    }
     // O QA não recebe conta nenhuma (só o navegador do teste): as conexões entram nas outras etapas.
     if (etapa !== 'qa' && Object.keys(m.servidores).length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
-    const settings = configuracaoDaSessao({ repoTravado: p.ub, soLeitura, escrita: true, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao: false, conexoes: etapa !== 'qa' ? Object.keys(m.servidores) : [], aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(card.pessoa, agente || REVY), '--sessao', id] }, node: process.execPath, script: HOOK, reposDir });
+    const settings = configuracaoDaSessao({ repoTravado: p.ub, soLeitura, escrita: true, navegador: Boolean(mcpConfig?.mcpServers.navegador), prospeccao: false, aprende, conexoes: etapa !== 'qa' ? Object.keys(m.servidores) : [], aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(card.pessoa, agente || REVY), '--sessao', id] }, node: process.execPath, script: HOOK, reposDir });
     const passo = (e) => registrarPasso(estadoPassos(), id, e, { agora: agora(), segredos: segredos() });
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });
@@ -507,7 +514,10 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: deepseek ? card.modelo : CLAUDE_CODE.ref, modeloClaude, esforco, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
     etapas.set(id, registro);
     try {
-      const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, sinal, aoEvento: (e) => { if (e.tipo !== 'turno') passo(e); aoEvento?.(e); }, aoPergunta, aoControle, ...(envConta && { env: envConta }),
+      // Texto ao vivo (`parciais`), como no chat: só vai aos passos da conversa do card, que a tela já lê. A esteira não o
+      // recebe (o `turno` dela segue com a fala inteira) e o turno fechado o limpa, porque a fala já entrou na conversa.
+      const r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, parciais: true, sinal,
+        aoEvento: (e) => { if (e.tipo === 'parcial') return passo(e); passo(e.tipo === 'turno' ? { tipo: 'parcial', texto: '' } : e); aoEvento?.(e); }, aoPergunta, aoControle, ...(envConta && { env: envConta }),
         aoSessao: () => ciclo.iniciou(id) });
       ciclo.iniciou(id);
       guardarUso(r?.janelas);

@@ -95,7 +95,7 @@ import { estadoAgentes, comUltimas, opcoesDoAgente, baixarMarcasDosModelos, apli
 import { botDaRevy, botDaTela, conectarTelegram, desconectarTelegram, estadoTelegram } from './agentes-telegram.mjs';
 import { cancelarPareamento, esperarPareamento, iniciarPareamento, linkDoPareamento } from './pareamento-telegram.mjs';
 import { criarLigacaoWhatsapp, numeroDoDono } from './ligar-whatsapp.mjs';
-import { motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
+import { avisoDeResposta, motorDoAgente, mesmoAgente } from './conversa-agente.mjs';
 import { definirCor, idDaEntrada, lerAgentes, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './apresentacao.mjs';
 import { entregaDoAmbiente, gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
@@ -1422,7 +1422,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             try { await conversas.registrar(quem,{id:dados.conversa,projeto:null,modelo:modeloCC,esforco:dados.esforco ?? null,...(motor && {agente:motor.agente}),...(comConta && {contaClaude:conta}),mensagens:desfazerApresentacao ? [fala] : [pergunta,fala]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
             desfazerApresentacao?.concluir();
             if (motor) await proporRotinaDaFala(raiz,quem,motor.agente,r.mensagem,agora());
-            push.avisar(quem,{titulo:'Resposta pronta',corpo:'O Claude Code respondeu. Toque para ler.',url:`/conversa?abrir=${encodeURIComponent(dados.conversa)}`,tag:`resposta-${dados.conversa}`},{agora:agora()}).catch(() => {});
+            push.avisar(quem,avisoDeResposta(raiz,motor?.agente ?? null,dados.conversa),{agora:agora()}).catch(() => {});
             return r;
           }).catch(e => { desfazerApresentacao?.(); throw e; });
           resposta.setHeader('Cache-Control','no-store');
@@ -1459,7 +1459,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           desfazerApresentacao?.concluir();
           if (motor) await proporRotinaDaFala(raiz,quem,motor.agente,r.mensagem,agora());
           // Resposta pronta com a aba fechada ou o celular bloqueado: push. O texto não vai na notificação (tela bloqueada).
-          if (typeof dados.conversa === 'string') push.avisar(quem,{titulo:'Resposta pronta',corpo:'O agente respondeu. Toque para ler.',url:`/conversa?abrir=${encodeURIComponent(dados.conversa)}`,tag:`resposta-${dados.conversa}`},{agora:agora()}).catch(() => {});
+          if (typeof dados.conversa === 'string') push.avisar(quem,avisoDeResposta(raiz,motor?.agente ?? null,dados.conversa),{agora:agora()}).catch(() => {});
           return r;
           }).catch(e => { desfazerApresentacao?.(); throw e; });
           return json(200,{...r,escolha,...(aviso && {aviso})});
@@ -1696,9 +1696,10 @@ function iniciar() {
       recuperarExecucoes(bancoDaProspeccao(banco)).catch((e) => console.error(`Painel: as execuções da prospecção não se recuperaram: ${e?.message ?? e}`)).then(() => executorDeRespostas.iniciar());
     }
     servidor.buscasDaProspeccao?.recuperar().catch((e) => console.error(`Painel: as buscas da prospecção não se recuperaram: ${e?.message ?? e}`));
-    // Rotina de horário do agente de Prospecção: o timer abre a conversa e põe o item na fila; aqui ela roda no Claude Code,
-    // nessa conversa, como uma mensagem do chat (ops/rotinas/no-chat.mjs). Um item por vez, a cada 30 s.
-    if (moduloLigado('prospeccao', raizDoPainel)) {
+    // Rotina de horário de agente que conversa no Claude Code (o de esteira e o de Prospecção): o timer abre a conversa e
+    // põe o item na fila; aqui ela roda no Claude Code, nessa conversa, como uma mensagem do chat (ops/rotinas/no-chat.mjs).
+    // Um item por vez, a cada 30 s. Sem rotina desses agentes, o tique não consulta o banco.
+    {
       const rotinasNoChat = criarRotinasNoChat({
         raiz: raizDoPainel, fila: filaNoBanco(servidor.abrirBanco), conversas: criarConversas(banco), claudeCode,
         enviar: entregaDoAmbiente(raizDoPainel, { ambiente: process.env }), durante: (fn) => (ocupacao ? ocupacao.durante(fn) : fn()),

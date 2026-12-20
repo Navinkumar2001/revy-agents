@@ -993,7 +993,7 @@ test('rodarEtapa: o claude-falso roda sem --restricted, com stdin em stream-json
   assert.equal(r.texto, 'grill fechado');
   const reg = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').pop());
   assert.ok(!reg.args.includes('--restricted'), 'a esteira roda sem --restricted');
-  assert.ok(!reg.args.includes('--include-partial-messages'), 'a esteira não pede a resposta em pedaços');
+  assert.ok(reg.args.includes('--include-partial-messages'), 'a etapa pede a resposta em pedaços, como o chat');
   assert.equal(reg.args[reg.args.indexOf('--input-format') + 1], 'stream-json');
   assert.ok(reg.args.some((a, i) => a === '--add-dir' && reg.args[i + 1] === trabalho), 'a pasta do card vai em --add-dir');
   assert.equal(reg.args[reg.args.indexOf('--session-id') + 1], CONVERSA);
@@ -1308,6 +1308,89 @@ for (const [etapa, comHook] of [['dev', true], ['qa', false]]) {
     assert.match(h.hooks[0].command, new RegExp(`"--entrada" "ana--financas" "--sessao" "${CONVERSA}"`));
   });
 }
+
+// ---------- agentes iguais: a etapa do card tem o texto ao vivo e a memória da pessoa, como o chat ----------
+// Agente de esteira com id inventado: nada aqui pode depender do nome "dev" ou "desenvolvedor".
+const INVENTADO = 'zq-programa-913';
+function raizDoCard(t, { aprende = false } = {}) {
+  const raiz = pasta(t);
+  mkdirSync(join(raiz, 'config'), { recursive: true });
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify(CLIENTE_DO_DONO));
+  writeFileSync(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
+  writeFileSync(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: { [INVENTADO]: { nome: 'Programa', personagem: 'trabalho', faz: '', instrucoes: 'Seja direto.', contas: [], esteira: { etapas: {} }, ...(aprende && { aprende: true }) } } }));
+  mkdirSync(join(raiz, 'privado', 'ana', 'agentes', INVENTADO), { recursive: true });
+  writeFileSync(join(raiz, 'privado', 'ana', 'agentes', INVENTADO, 'AGENTE.md'), '# Programa\n\nSeja direto.\n');
+  // As anotações que já existem: a geral da pessoa e a do agente.
+  writeFileSync(join(raiz, 'privado', 'ana', 'MEMORY.md'), '# Memória\n\n- 2026-12-18: prefere resposta curta\n');
+  writeFileSync(join(raiz, 'privado', 'ana', 'agentes', INVENTADO, 'MEMORY.md'), '# Memória\n\n- 2026-12-18: PR sempre em inglês\n');
+  return raiz;
+}
+const CARD_INVENTADO = { ...CARD, pessoa: 'ana', agente: INVENTADO };
+
+test('rodarEtapa: o texto ao vivo vai aos passos da conversa do card, nunca à esteira, e some quando o turno fecha', async (t) => {
+  const raiz = raizDoCard(t), daEsteira = [];
+  let durante = null;
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, reposDir: join(raiz, 'repos'), clonar: async () => {},
+    rodar: async (o) => {
+      assert.equal(o.parciais, true, 'a etapa pede a resposta em pedaços, como o chat');
+      o.aoEvento({ tipo: 'parcial', texto: 'Vou trocar' });
+      const vivo = lerPassos(raiz, CONVERSA, 0).eventos;
+      durante = { ultimo: vivo.at(-1) };
+      o.aoEvento({ tipo: 'turno', texto: 'Vou trocar o botão.' });
+      durante.depoisDoTurno = lerPassos(raiz, CONVERSA, 0).eventos.filter((e) => e.tipo === 'parcial').at(-1);
+      return ok(o);
+    } });
+  await cc.rodarEtapa({ card: CARD_INVENTADO, etapa: 'dev', texto: '/implement', sessao: CONVERSA, primeira: true, extraDirs: [], aoEvento: (e) => daEsteira.push(e), sinal: new AbortController().signal });
+  assert.deepEqual([durante.ultimo.tipo, durante.ultimo.texto], ['parcial', 'Vou trocar'], 'a tela do card lê o texto enquanto ele é escrito');
+  assert.equal(durante.depoisDoTurno?.texto, '', 'o turno fechado limpa o texto ao vivo (a fala já foi para a conversa)');
+  assert.deepEqual(daEsteira.map((e) => e.tipo), ['turno'], 'a esteira recebe o turno como antes e nenhum parcial');
+  assert.equal(daEsteira[0].texto, 'Vou trocar o botão.');
+  assert.equal(lerPassos(raiz, CONVERSA, 0).eventos.at(-1).tipo, 'fim');
+});
+
+test('rodarEtapa com o claude-falso: --include-partial-messages vai, os pedaços viram parcial e o resultado da etapa é o de sempre', async (t) => {
+  const raiz = raizDoCard(t), registro = join(raiz, 'registro.jsonl'), daEsteira = [];
+  const delta = (texto) => JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: texto } }, session_id: CONVERSA });
+  const fala = JSON.stringify({ type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'Pronto, troquei.' }] }, session_id: CONVERSA });
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, binario: process.execPath, binArgs: [FALSO], env: {}, reposDir: join(raiz, 'repos'), clonar: async () => {},
+    rodar: (o) => rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ registro, roteiro: [{ esperarStdin: 'user' }, { escrever: delta('Pronto,') }, { escrever: delta(' troquei.') }, { escrever: fala }, { escrever: JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Pronto, troquei.', session_id: CONVERSA }) }] }) } }) });
+  const r = await cc.rodarEtapa({ card: CARD_INVENTADO, etapa: 'dev', texto: '/implement', sessao: CONVERSA, primeira: true, extraDirs: [], aoEvento: (e) => daEsteira.push(e), aoPergunta: async () => null, aoControle: () => {}, sinal: new AbortController().signal });
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').pop());
+  assert.ok(reg.args.includes('--include-partial-messages'));
+  assert.equal(reg.args[reg.args.indexOf('--input-format') + 1], 'stream-json', 'a entrada da esteira continua em stream-json');
+  assert.equal(r.texto, 'Pronto, troquei.');
+  assert.deepEqual(r.textos, ['Pronto, troquei.'], 'os pedaços não entram no relatório da etapa');
+  assert.ok(!daEsteira.some((e) => e.tipo === 'parcial'));
+  assert.deepEqual(daEsteira.filter((e) => e.tipo === 'turno').map((e) => e.texto), ['Pronto, troquei.'], 'o turno que a esteira lê é o mesmo');
+});
+
+test('rodarEtapa: com "Aprende" ligado, as anotações da pessoa e a tool aprender entram em toda etapa, como no chat', async (t) => {
+  const raiz = raizDoCard(t, { aprende: true }), chamadas = [];
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, reposDir: join(raiz, 'repos'), clonar: async () => {}, rodar: async (o) => { chamadas.push(o); return ok(o); } });
+  for (const etapa of ['grill', 'dev', 'qa']) await cc.rodarEtapa({ card: CARD_INVENTADO, etapa, texto: '/x', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  for (const o of chamadas) {
+    assert.match(o.sistema, /^# Programa/, 'as instruções do agente continuam primeiro');
+    assert.match(o.sistema, /- prefere resposta curta/);
+    assert.match(o.sistema, /seu jeito de trabalhar[\s\S]*- PR sempre em inglês/);
+    assert.match(o.sistema, /mcp__memoria__aprender/);
+    assert.equal(o.mcpConfig.mcpServers.memoria.env.BRAIN_MCP_AGENTE, INVENTADO);
+    assert.ok(o.settings.permissions.allow.includes('mcp__memoria__aprender'));
+  }
+});
+
+test('rodarEtapa: com "Aprende" desligado (o padrão de quem já existe), a etapa fica como antes', async (t) => {
+  const raiz = raizDoCard(t), chamadas = [];
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: () => ({ escrita: true }) };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, reposDir: join(raiz, 'repos'), clonar: async () => {}, rodar: async (o) => { chamadas.push(o); return ok(o); } });
+  await cc.rodarEtapa({ card: CARD_INVENTADO, etapa: 'dev', texto: '/x', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  assert.match(chamadas[0].sistema, /Seja direto/);
+  assert.doesNotMatch(chamadas[0].sistema, /Anotações|aprender/);
+  assert.equal(chamadas[0].mcpConfig?.mcpServers?.memoria, undefined);
+  assert.ok(!chamadas[0].settings.permissions.allow.includes('mcp__memoria__aprender'));
+});
 
 // ---------- rotina por evento (Task 2.5) ----------
 const TOKEN_ROTINA = 'gho_' + 'Zz9x'.repeat(9);

@@ -12,6 +12,10 @@ import { corpoDaPR, criarEsteira, JA_RESPONDIDA, NADA_LIGADO, OUTRO_CARD, penden
 import { criarVagas } from "../claude-code/vagas.mjs";
 import { lerComandos, limpar, pastaDeTrabalho } from "./pasta.mjs";
 import { definirBrain, qaBarrado } from "./config.mjs";
+import { fileURLToPath } from "node:url";
+import { criarClaudeCode } from "../../site/servidor/claude-code.mjs";
+import { rodar as rodarReal } from "../claude-code/execucao.mjs";
+import { lerPassos } from "../agente/passos.mjs";
 
 // O brain é o repo do workspace (remote origin); nos testes é fixo.
 definirBrain("gacherubini/gustavo-brain");
@@ -4373,4 +4377,63 @@ test("trocarEsforco: igual não repete a linha; inválido 400; de outra pessoa o
   // DeepSeek no Claude Code: os esforços dele.
   const ds = await cardEm(m, banco, { modelo: "claude-code-deepseek", esforco: "high" });
   assert.equal((await m.esteira.trocarEsforco({ numero: ds.numero, esforco: "xhigh", pessoa: "gustavo" })).esforco, "xhigh");
+});
+
+// ---------- agentes iguais (19 dez 2026): o card de ponta a ponta com o rodarEtapa de verdade ----------
+// O texto ao vivo (parciais) e a memória entraram no rodarEtapa. Aqui a etapa roda pelo claude-code.mjs e pelo execucao.mjs de
+// verdade, com o claude-falso escrevendo o stream (pedaços de texto, fala, pergunta, resultado): o card pergunta, recebe a
+// resposta, entrega, e na mensagem seguinte retoma a mesma sessão, como antes. A tela vê o texto ao vivo; a conversa e a
+// esteira, não.
+const FALSO_CLAUDE = fileURLToPath(new URL("../claude-code/teste/claude-falso.mjs", import.meta.url));
+test("card de ponta a ponta com o rodarEtapa de verdade: texto ao vivo na tela, pergunta, entrega e retomada como antes", { skip: semBanco, timeout: 60_000 }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const registro = join(pasta(t, "est-reg-"), "registro.jsonl"), passosDir = pasta(t, "est-passos-"), wt = pasta(t, "est-wt-");
+  const linha = (o) => ({ escrever: JSON.stringify(o) });
+  const delta = (texto) => linha({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: texto } } });
+  const fala = (id, texto) => linha({ type: "assistant", message: { id, content: [{ type: "text", text: texto }] } });
+  const fim = (texto) => linha({ type: "result", subtype: "success", is_error: false, result: texto, session_id: "s" });
+  const roteiros = [
+    [{ esperarStdin: "user" }, delta("Vou ler o spec."), { dormir: 400 }, fala("m1", "Vou ler o spec."),
+      linha({ type: "assistant", message: { id: "m2", content: [{ type: "tool_use", id: "t1", name: "AskUserQuestion", input: {} }] } }),
+      linha({ type: "control_request", request_id: "q1", request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", input: { questions: [{ question: "CSV ou Excel?", options: [{ label: "CSV" }, { label: "Excel" }] }] } } }),
+      { esperarStdin: "control_response" },
+      linha({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "CSV" }] } }),
+      delta("Pronto"), fala("m3", "Pronto: exporta em CSV.\nCommit: Add CSV export"), fim("Pronto: exporta em CSV.\nCommit: Add CSV export")],
+    [{ esperarStdin: "user" }, delta("Troquei"), fala("m4", "Troquei o botão para azul.\nCommit: Make the button blue"), fim("Troquei o botão para azul.\nCommit: Make the button blue")],
+  ];
+  const estados = new Map();
+  const cicloDoClaude = {
+    estadoDe: (c) => estados.get(c) ?? null,
+    preparar: async ({ conversa, card }) => { const e = estados.get(conversa) ?? { iniciada: false }; e.card = card; estados.set(conversa, e); return { cwd: wt, branch: "card/1", ub: false, primeira: !e.iniciada }; },
+    iniciou: (c) => { estados.get(c).iniciada = true; },
+    navegador: () => "nenhum",
+  };
+  let cc = null;
+  const m = montar(t, banco, { claudeCode: { rodarEtapa: (o) => cc.rodarEtapa(o) } });
+  cc = criarClaudeCode({ raiz: m.raiz, estadoPassos: () => passosDir, login: async () => ({ estado: "logado", dica: "" }), ciclo: cicloDoClaude, binario: process.execPath, binArgs: [FALSO_CLAUDE], env: {}, reposDir: join(m.raiz, "repos"), clonar: async () => {}, segredos: () => [],
+    rodar: (o) => rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ registro, roteiro: roteiros.shift() }) } }) });
+  const card = await cardEm(m, banco);
+  const falas = () => m.regs.flatMap(([, c]) => c.mensagens).filter((x) => x.role === "assistant").map((x) => x.texto);
+  await m.esteira.tique();
+  // A tela do card lê o texto enquanto ele é escrito (o arquivo de passos da conversa do card).
+  await ate(() => lerPassos(passosDir, card.conversa, 0).eventos.some((e) => e.tipo === "parcial" && e.texto === "Vou ler o spec."));
+  await ate(() => m.esteira.perguntaAberta(card.numero).length === 1);
+  assert.deepEqual(falas(), ["Vou ler o spec."], "a fala entre passos entra uma vez; o texto ao vivo não vira mensagem");
+  await m.esteira.responder({ numero: card.numero, id: "q1", respostas: { "CSV ou Excel?": "CSV" } });
+  await m.esteira.ocioso();
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.deepEqual(falas().filter((f) => f !== "CSV ou Excel?"), ["Vou ler o spec.", "Pronto: exporta em CSV."], "o relatório do Dev é o de sempre, sem os pedaços");
+  assert.equal(m.commits.length, 1); assert.equal(m.entregas.length, 1);
+  assert.match(m.commits[0].mensagem ?? JSON.stringify(m.commits[0]), /Add CSV export/);
+  // A mensagem do dono com a PR pronta retoma a mesma sessão (--resume) e entrega de novo.
+  await m.esteira.mensagem({ numero: card.numero, texto: "troca o botão para azul" });
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.equal(falas().at(-1), "Troquei o botão para azul.");
+  const execs = readFileSync(registro, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((r) => Array.isArray(r.args) && r.args.includes("-p"));
+  assert.equal(execs.length, 2);
+  for (const r of execs) assert.ok(r.args.includes("--include-partial-messages"), "as duas rodadas pedem o texto ao vivo");
+  const sessao = execs[0].args[execs[0].args.indexOf("--session-id") + 1];
+  assert.equal(execs[1].args[execs[1].args.indexOf("--resume") + 1], sessao, "a segunda rodada retoma a sessão da primeira");
+  assert.equal(lerPassos(passosDir, card.conversa, 0).eventos.at(-1).tipo, "fim", "nada de texto ao vivo sobrando depois da etapa");
 });
