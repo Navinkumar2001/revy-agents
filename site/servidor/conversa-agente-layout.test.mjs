@@ -3728,7 +3728,8 @@ test('meio do turno: Esc sem texto corta o passo para ele ler; Esc com texto cor
   await r.p.locator('.cv-msg.user.na-fila.no-meio').waitFor();
   await r.p.locator('#pedido').focus();
   await r.p.keyboard.press('Escape');
-  assert.deepEqual((await esperarPost(r, '/api/claude-code/na-frente')).corpo, { conversa: r.frente[0].conversa });
+  // A conversa vem do POST do Enter (já gravado): r.frente só é preenchido depois que a rota responde.
+  assert.deepEqual((await esperarPost(r, '/api/claude-code/na-frente')).corpo, { conversa: r.meio[0].conversa });
   const ouvindo = r.p.locator('.cv-msg.user.ouvindo', { hasText: 'Use a versão 2' });
   await ouvindo.waitFor();
   assert.match(await ouvindo.innerText(), /Ele parou para te ouvir…/);
