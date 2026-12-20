@@ -56,7 +56,9 @@ jobs:
     needs: decidir
     if: needs.decidir.outputs.rodar == 'true'
     runs-on: ubuntu-latest
-    # O teto do custo: a suíte em si para em 25 min (timeout abaixo) e vira vermelha; 30 cobre a montagem.
+    # O teto do custo: a suíte em si para em 27 min (o `timeout` do passo) e vira vermelha; 30 cobre a montagem (~1 min).
+    # Com o `decidir`, a pior noite cobra 31 min (.github/workflows/README.md). Concorrência 2: são 2 vCPUs, e com 4 a
+    # suíte ficou mais lenta e estourou o teto (validação de 20 dez 2026).
     timeout-minutes: 30
     services:
       postgres:
@@ -84,9 +86,10 @@ jobs:
         with:
           node-version: "24"
 
+      # Os caches são salvos logo depois de montados, não no fim do job: com a suíte vermelha, o fim nunca salvaria.
       - id: nm
         name: Cache das dependências
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             node_modules
@@ -100,13 +103,21 @@ jobs:
           # Do desktop, só as de produção (js-yaml, electron-updater): o Electron não é baixado.
           npm ci --prefix desktop --omit=dev --ignore-scripts --no-audit --no-fund
 
+      - if: steps.nm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            node_modules
+            desktop/node_modules
+          key: ${{ steps.nm.outputs.cache-primary-key }}
+
       - id: pw
         name: Versão do Playwright
         run: echo "versao=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - id: chromium
         name: Cache do Chromium
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ms-playwright
           key: chromium-${{ runner.os }}-${{ steps.pw.outputs.versao }}
@@ -114,6 +125,12 @@ jobs:
       - name: Chromium do Playwright (só sem cache)
         if: steps.chromium.outputs.cache-hit != 'true'
         run: npx playwright install --no-shell chromium
+
+      - if: steps.chromium.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.chromium.outputs.cache-primary-key }}
 
       - name: Chromium e git para os testes
         run: |
@@ -126,7 +143,8 @@ jobs:
       - name: Suíte inteira
         run: |
           mkdir -p saida
-          timeout 25m node --test --test-concurrency=4 \
+          # Teste travado falha em 3 min em vez de comer a noite.
+          timeout 27m node --test --test-concurrency=2 --test-timeout=180000 \
             --test-reporter=dot --test-reporter-destination=stdout \
             --test-reporter=tap --test-reporter-destination=saida/saida.tap
 
@@ -134,10 +152,11 @@ jobs:
         if: always()
         run: |
           [ -f saida/saida.tap ] || exit 0
+          node ops/operacao/suite-noturna.mjs lentos saida/saida.tap --raiz "${GITHUB_WORKSPACE}" | tee saida/lentos.txt
           {
             echo "### Arquivos de teste mais lentos (soma dos testes)"
             echo '```'
-            node ops/operacao/suite-noturna.mjs lentos saida/saida.tap --raiz "${GITHUB_WORKSPACE}"
+            cat saida/lentos.txt
             echo '```'
           } >> "${GITHUB_STEP_SUMMARY}"
 
