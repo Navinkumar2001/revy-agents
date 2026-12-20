@@ -2145,6 +2145,96 @@ test("card 10, rede do servidor: Desfazer leva ao Dev a volta do QA, como antes 
   assert.doesNotMatch(m.chamadas[2].texto, /Não desfaça nada/);
 });
 
+// Revisão final de 20 dez: a pergunta de desfazer travava o card, mas a rota do painel só dava pergunta aberta em grill e
+// fazendo. A tela mostrava só "Travou", sem os botões, e o Telegram não achava a pergunta: tudo seguia pelo Desfazer.
+const COM_O_PAINEL = { terminal: true, modulos: { desenvolvedor: true } };
+async function c10NaPergunta(t, banco, extra = {}) {
+  let qas = 0;
+  const m = montar(t, banco, { etapas: TUDO, cliente: COM_O_PAINEL, rodar: { qa: (o) => escrever(o, "qa.md", ++qas === 1 ? QA_C10_BARRA : QA_C10_SUPERADO) }, ...extra });
+  const card = await cardDoC10(m, banco);
+  await rodada(m);
+  const rotas = criarRotasEsteira({ raiz: m.raiz, banco, esteira: m.esteira, claudeCode: { andamento: () => [] }, env: {} });
+  const ler = () => rotas.ler("/api/esteira/card", new URLSearchParams({ conversa: card.conversa }), { dono: "gustavo" });
+  const escreverNa = (caminho, d) => rotas.escrever(caminho, { numero: card.numero, ...d }, { dono: "gustavo" });
+  return { m, card, rotas, ler, escreverNa };
+}
+
+test("card 10 pela rota do painel: a pergunta de desfazer é a pergunta aberta do card travado, com as duas opções; Manter pela rota reabre o Dev sem desfazer", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m, card, rotas, ler, escreverNa } = await c10NaPergunta(t, banco);
+  const lido = await ler();
+  assert.equal(lido.card.estado, "travou");
+  assert.equal(lido.card.esperandoVoce, true);
+  assert.match(lido.perguntaAberta?.id ?? "", /^desfazer-/);
+  assert.equal(lido.perguntaAberta.perguntas[0].question, PERGUNTA_DESFAZER);
+  assert.deepEqual(lido.perguntaAberta.perguntas[0].options.map((o) => o.label), [MANTER, DESFAZER]);
+  assert.equal(lido.perguntaAberta.perguntas[0].multiSelect, false);
+  // O sino segue contando o card como travado (é o que ele espera), uma vez só.
+  assert.deepEqual((await rotas.ler("/api/esteira/esperando", new URLSearchParams(), { dono: "gustavo" })).itens.map((i) => [i.numero, i.tipo]), [[card.numero, "travou"]]);
+  const r = await escreverNa("/api/esteira/responder", { id: lido.perguntaAberta.id, respostas: { [PERGUNTA_DESFAZER]: MANTER } });
+  assert.deepEqual(r, { entregue: true, reaberta: true });
+  assert.equal((await ler()).perguntaAberta, null, "respondida, a pergunta sai da tela");
+  await assert.rejects(escreverNa("/api/esteira/responder", { id: lido.perguntaAberta.id, respostas: { [PERGUNTA_DESFAZER]: DESFAZER } }), (e) => e.status === 409);
+  await m.esteira.ocioso();
+  await rodada(m);
+  assert.deepEqual(etapasDe(m), ["dev", "qa", "dev", "qa", "review"]);
+  assert.match(m.chamadas[2].texto, /e o dono escolheu "Manter o que fiz"\.\] Não desfaça nada\./);
+  assert.match(m.chamadas[2].texto, /Sobre "O conferente quer desfazer[^"]*": Manter o que fiz/);
+  const fim = await ler();
+  assert.equal(fim.card.estado, "pr-pronta");
+  assert.equal(fim.perguntaAberta, null);
+});
+
+test("card 10 pela rota do painel: Desfazer pela rota leva a volta do QA ao Dev; o Retomar sem responder também, e a pergunta sai da tela", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const a = await c10NaPergunta(t, banco);
+  const { id } = (await a.ler()).perguntaAberta;
+  assert.deepEqual(await a.escreverNa("/api/esteira/responder", { id, respostas: { [PERGUNTA_DESFAZER]: DESFAZER } }), { entregue: true, reaberta: true });
+  assert.equal((await a.ler()).perguntaAberta, null);
+  await a.m.esteira.ocioso();
+  await rodada(a.m);
+  assert.deepEqual(etapasDe(a.m).slice(0, 3), ["dev", "qa", "dev"]);
+  assert.match(a.m.chamadas[2].texto, /Sobre "O conferente quer desfazer[^"]*": Desfazer[\s\S]*O QA reprovou estes critérios[^\n]*:\n- C2 \[fail\] Request must not change repo files/);
+  assert.doesNotMatch(a.m.chamadas[2].texto, /Não desfaça nada/);
+
+  const b = await c10NaPergunta(t, banco);
+  assert.ok((await b.ler()).perguntaAberta, "antes do Retomar, a pergunta está aberta");
+  await b.escreverNa("/api/esteira/retomar", {});
+  assert.equal((await b.ler()).perguntaAberta, null, "o Retomar decidiu: a pergunta já não vale");
+  await b.m.esteira.ocioso();
+  await rodada(b.m);
+  assert.match(b.m.chamadas[2].texto, /O QA reprovou estes critérios[^\n]*:\n- C2 \[fail\]/);
+  assert.doesNotMatch(b.m.chamadas[2].texto, /Não desfaça nada/);
+});
+
+test("card 10 pelo Telegram: a pergunta de desfazer chega com as duas opções (e não a linha de Travou); \"manter\" responde a ela e o Dev não desfaz", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const tg = [], principal = [], focos = [];
+  let m = null;
+  // O bot do agente marca o card em foco (telegram-cards.mjs); a raiz só existe depois do montar, então o foco espera por ela.
+  const avisos = criarAvisos({
+    enviarAoDono: async (x) => { principal.push(x); }, env: {}, segredos: () => [],
+    enviarPeloAgente: async (card, texto) => { tg.push(texto); focos.push(card); return true; },
+    cardDe: (conversa) => cardDaConversa(banco, conversa), ligado: (n) => (m ? cardLigado(m.raiz, n) : false),
+  });
+  const x = await c10NaPergunta(t, banco, { avisos });
+  m = x.m;
+  writeFileSync(join(m.raiz, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true, telegram: { id: 111 } } }));
+  await m.esteira.ocioso();
+  for (const c of focos) marcarFoco(m.raiz, c.agente, c.numero);
+  assert.equal(tg.length, 1, tg.join(" | "));
+  assert.match(tg[0], new RegExp(`^Card #${x.card.numero}: Botão de exportar`));
+  assert.match(tg[0], /O conferente quer desfazer o que você pediu[^\n]*\n1\. Manter o que fiz\n2\. Desfazer\n\nResponda com o número ou escreva\./);
+  assert.deepEqual(principal, [], "nada pelo bot principal");
+  assert.ok(![...tg, ...principal].some((l) => /^Travou:/.test(l)), "a pergunta é o aviso, sem a linha de Travou");
+  const telegram = criarTelegramNoPainel({ raiz: m.raiz, banco, rotasEsteira: x.rotas, enviarPeloAgente: async () => {}, env: {} });
+  const r = await telegram.receber({ entrada: "gustavo--dev", texto: "manter", proposta: null });
+  assert.equal(r.resposta, `Respondi no card #${x.card.numero}.`);
+  await m.esteira.ocioso();
+  await rodada(m);
+  assert.match(m.chamadas[2].texto, /e o dono escolheu "Manter o que fiz"\.\] Não desfaça nada\./);
+});
+
 // Revisão final, FI1: a checagem vermelha no meio da fase de QA e Review não apaga o que o QA devolveu.
 test("QA com C2 fail e a volta do Dev deixa a checagem vermelha: o Dev seguinte recebe o C2 e a saída da checagem", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
