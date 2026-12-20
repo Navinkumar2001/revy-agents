@@ -1,4 +1,4 @@
-// Liga a conta do dono no Telegram ao bot da Revy sem ele digitar id nenhum. A tela mostra um link/QR do bot com um código
+// Liga a conta do dono no Telegram ao bot da Revy (ou ao bot de qualquer outro agente) sem ele digitar id nenhum. A tela mostra um link/QR do bot com um código
 // (https://t.me/<bot>?start=<código>); o dono abre, toca em Iniciar, e o servidor lê a mensagem "/start <código>" pelo
 // getUpdates do bot e grava o id de quem mandou em config/pessoas.json (telegram.id, preservando grupo e tópicos).
 //
@@ -7,7 +7,8 @@
 // ficam só na memória e no .env: nada vai para log, erro nem resposta além do link que a tela pediu.
 //
 // getUpdates e o gateway não podem ler o mesmo bot ao mesmo tempo (o Telegram devolve 409). Sem telegram.id do dono o gateway não
-// sobe o canal da Revy (ops/agente/config.mjs), então o bot está livre; com a conta já ligada o pareamento é recusado.
+// sobe o canal da Revy nem a conta do bot de agente nenhum (ops/agente/config.mjs), então o bot está livre; com a conta já ligada
+// o pareamento é recusado. O bot de um agente sai de TELEGRAM_BOT_TOKEN_<ID> (variavelDoBot), o da Revy de TELEGRAM_BOT_TOKEN.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { donoDoTelegram, lerAtualizacoes, lerBot } from '../../ops/canal/telegram.mjs';
@@ -17,6 +18,7 @@ import { lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { erro, gravarAtomico } from '../../ops/comum/util.mjs';
 import { gravarPessoas, lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { naFila } from './agentes.mjs';
+import { REVY, botDoAgente, idValido, lerAgentes, variavelDoBot } from '../../ops/agente/agentes.mjs';
 
 export const VALIDADE_MS = 5 * 60_000;
 const ESPERA_MS = 25_000;
@@ -24,17 +26,30 @@ const SEM_TELEGRAM = 'Não consegui falar com o Telegram agora. Tente de novo em
 const OCUPADO = 'Outra sessão do painel está ligando a conta agora. Espere um pouco ou use a mesma sessão.';
 const NAO_SUBIU = 'Conta ligada, mas o gateway não subiu de novo. Confira o painel de serviços.';
 
-// Um pareamento vivo por raiz: { sessao, codigo, esperado (hash de "/start <código>"), bot, venceEm, offset, andando }.
+// Um pareamento vivo por raiz: { agente, sessao, codigo, esperado (hash de "/start <código>"), bot, venceEm, offset, andando }.
 const vivos = new Map();
 const hash = (texto) => createHash('sha256').update(texto).digest();
 const igual = (a, b) => timingSafeEqual(a, b);
 const vivo = (raiz, agora) => { const p = vivos.get(raiz); if (p && agora >= p.venceEm) { vivos.delete(raiz); return undefined; } return p; };
 
-export const cancelarPareamento = (raiz) => { vivos.delete(raiz); };
+// Sem `agente`, cancela o que houver; com ele, só o pareamento que corre pelo bot desse agente.
+export const cancelarPareamento = (raiz, agente) => { if (agente === undefined || vivos.get(raiz)?.agente === agente) vivos.delete(raiz); };
 
-function precondicoes(raiz) {
+// O token do bot por onde o pareamento corre: o da Revy, ou o do agente (que precisa existir e ter o bot no registro).
+function tokenDoBot(raiz, agente) {
+  if (agente === REVY) return lerVariaveis(raiz).TELEGRAM_BOT_TOKEN?.trim() || '';
+  return lerVariaveis(raiz)[variavelDoBot(agente)]?.trim() || '';
+}
+
+function precondicoes(raiz, agente) {
   if (lerCliente(raiz).ocultar.includes('telegram')) throw erro(409, 'O Telegram está desligado neste servidor.');
-  const token = lerVariaveis(raiz).TELEGRAM_BOT_TOKEN?.trim();
+  if (agente !== REVY) {
+    if (!idValido(agente)) throw erro(400, 'Agente inválido.');
+    const registro = lerAgentes(raiz);
+    if (!Object.hasOwn(registro, agente)) throw erro(404, 'Esse agente não existe mais.');
+    if (!botDoAgente(registro[agente]) || !tokenDoBot(raiz, agente)) throw erro(400, `Conecte o bot de ${registro[agente].nome} antes de ligar a sua conta.`);
+  }
+  const token = tokenDoBot(raiz, agente);
   if (!token) throw erro(400, 'Conecte o bot da Revy antes de ligar a sua conta.');
   const dono = donoDoTelegram(lerPessoas(raiz));
   if (!dono) throw erro(409, 'Não há dono cadastrado neste servidor.');
@@ -42,8 +57,8 @@ function precondicoes(raiz) {
   return { token, dono: dono[0] };
 }
 
-export async function iniciarPareamento({ raiz, sessao, buscar, agora = () => Date.now() }) {
-  const { token } = precondicoes(raiz);
+export async function iniciarPareamento({ raiz, sessao, buscar, agora = () => Date.now(), agente = REVY }) {
+  const { token } = precondicoes(raiz, agente);
   const atual = vivo(raiz, agora());
   if (atual && atual.sessao !== sessao) throw erro(409, OCUPADO);
   const lido = await lerBot(token, { buscar });
@@ -53,7 +68,7 @@ export async function iniciarPareamento({ raiz, sessao, buscar, agora = () => Da
   const outra = vivo(raiz, agora());
   if (outra && outra.sessao !== sessao) throw erro(409, OCUPADO);
   const codigo = randomBytes(32).toString('base64url');
-  vivos.set(raiz, { sessao, codigo, esperado: hash(`/start ${codigo}`), bot: lido.usuario, venceEm: agora() + VALIDADE_MS, offset: undefined, andando: null });
+  vivos.set(raiz, { agente, sessao, codigo, esperado: hash(`/start ${codigo}`), bot: lido.usuario, venceEm: agora() + VALIDADE_MS, offset: undefined, andando: null });
   return { link: `https://t.me/${lido.usuario}?start=${codigo}`, validadeMs: VALIDADE_MS };
 }
 
@@ -73,15 +88,15 @@ function remetente(atualizacao, esperado) {
 
 // Uma espera de ~25 s. O navegador chama de novo enquanto a resposta for "esperando". Duas chamadas ao mesmo tempo dividem a mesma.
 export function esperarPareamento(args) {
-  const { raiz, sessao, agora = () => Date.now() } = args;
+  const { raiz, sessao, agora = () => Date.now(), agente = REVY } = args;
   const p = vivo(raiz, agora());
-  if (!p || p.sessao !== sessao) return Promise.resolve({ estado: 'expirou' });
+  if (!p || p.sessao !== sessao || p.agente !== agente) return Promise.resolve({ estado: 'expirou' });
   if (!p.andando) p.andando = esperar(args, p).finally(() => { p.andando = null; });
   return p.andando;
 }
 
 async function esperar({ raiz, sessao, buscar, agora = () => Date.now(), sinal, esperaMs = ESPERA_MS, regenerar, reiniciar, env, aoMudar }, p) {
-  const token = lerVariaveis(raiz).TELEGRAM_BOT_TOKEN?.trim();
+  const token = tokenDoBot(raiz, p.agente);
   if (!token) { vivos.delete(raiz); return { estado: 'expirou' }; }
   const fim = Date.now() + esperaMs;
   let achou = null;

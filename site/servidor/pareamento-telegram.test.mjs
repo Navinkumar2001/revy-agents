@@ -167,3 +167,42 @@ test('cancelar (o bot mudou ou saiu) derruba o pareamento', async (t) => {
   assert.equal(linkDoPareamento({ raiz, sessao: 's1' }), null);
   assert.deepEqual(await esperar(raiz, 's1', telegram()), { estado: 'expirou' });
 });
+
+// Bot de um agente qualquer (id inventado): o pareamento corre pelo token dele, TELEGRAM_BOT_TOKEN_<ID>, e grava a mesma conta do dono.
+const AGENTE_TOKEN = '123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+async function comAgente(t, { bot = true } = {}) {
+  const raiz = await fixture(t, { env: `TELEGRAM_BOT_TOKEN=${REVY}\n${bot ? `TELEGRAM_BOT_TOKEN_ZETA_9=${AGENTE_TOKEN}\n` : ''}` });
+  await writeFile(join(raiz, 'config', 'agentes.json'), JSON.stringify({ agentes: { 'zeta-9': { nome: 'Zeta', personagem: 'financas', faz: 'x', instrucoes: '', contas: [], ...(bot && { telegram: { usuario: 'zeta_k3f9_bot', id: 123456789 } }) } } }));
+  return raiz;
+}
+function telegramDoAgente() {
+  const f = telegram();
+  return Object.assign(async (url) => (/bot123456789:[^/]+\/getMe$/.test(url)
+    ? { ok: true, status: 200, json: async () => ({ ok: true, result: { id: 123456789, is_bot: true, username: 'zeta_k3f9_bot' } }) }
+    : f(url)), { base: f });
+}
+
+test('parear pelo bot de um agente: link do bot dele, getUpdates com o token dele, a conta do dono gravada', async (t) => {
+  const raiz = await comAgente(t); const buscar = telegramDoAgente(); const urls = [];
+  const espia = async (url) => { urls.push(url); return buscar(url); };
+  const r = await iniciarPareamento({ raiz, sessao: 's', buscar: espia, agente: 'zeta-9' });
+  assert.match(r.link, /^https:\/\/t\.me\/zeta_k3f9_bot\?start=/);
+  buscar.base.fila.push(msg(1, `/start ${codigoDe(r.link)}`));
+  // a espera de outro agente não pega este pareamento
+  assert.deepEqual(await esperar(raiz, 's', espia), { estado: 'expirou' });
+  const fim = await esperar(raiz, 's', espia, { agente: 'zeta-9' });
+  assert.equal(fim.estado, 'pronto');
+  assert.ok(urls.filter((u) => u.includes('getUpdates')).every((u) => u.includes('/bot123456789:')), 'getUpdates só pelo bot do agente');
+  assert.equal(lerPessoas(raiz).dono.telegram.id, DONO_ID);
+});
+
+test('parear pelo bot de um agente: sem bot 400 com o nome; agente que não existe 404; o cancelar de um agente não mexe no de outro', async (t) => {
+  await assert.rejects(iniciarPareamento({ raiz: await comAgente(t, { bot: false }), sessao: 's', buscar: telegram(), agente: 'zeta-9' }), (e) => e.status === 400 && /Zeta/.test(e.message));
+  await assert.rejects(iniciarPareamento({ raiz: await comAgente(t), sessao: 's', buscar: telegram(), agente: 'nao-tem' }), (e) => e.status === 404);
+  const raiz = await comAgente(t);
+  await iniciarPareamento({ raiz, sessao: 's', buscar: telegramDoAgente(), agente: 'zeta-9' });
+  cancelarPareamento(raiz, 'revy');
+  assert.ok(linkDoPareamento({ raiz, sessao: 's' }), 'cancelar o da Revy não derruba o do agente');
+  cancelarPareamento(raiz, 'zeta-9');
+  assert.equal(linkDoPareamento({ raiz, sessao: 's' }), null);
+});

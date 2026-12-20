@@ -1234,15 +1234,16 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // A Revy só mexe no .env (fora do git): sem arquivo para commitar, nada de git-sync (lista vazia pegaria tudo).
           return json(200,{ ...r, ...(mexidos.length && { commit: await gravarNoGit(mexidos) }) });
         }
-        // Pareamento da conta do dono com o bot da Revy: o código é da sessão que pediu (uma espera longa, a tela chama de novo).
+        // Pareamento da conta do dono pelo bot de um agente (a Revy ou outro qualquer): o código é da sessão que pediu (uma espera
+        // longa, a tela chama de novo).
         if (caminho === '/api/agentes/telegram/parear' || caminho === '/api/agentes/telegram/parear/esperar') {
           if (!ehDono()) throw erro(403,'Só o dono.'); dono();
           resposta.setHeader('Cache-Control','no-store');
-          if (dados.id !== 'revy') throw erro(400,'O pareamento é da Revy.');
-          if (caminho.endsWith('/parear')) return json(200,await iniciarPareamento({raiz,sessao:token,buscar:buscarTelegram,agora}));
+          if (typeof dados.id !== 'string' || !dados.id) throw erro(400,'Agente inválido.');
+          if (caminho.endsWith('/parear')) return json(200,await iniciarPareamento({raiz,sessao:token,buscar:buscarTelegram,agora,agente:dados.id}));
           const parar = new AbortController();
           resposta.once('close',() => parar.abort());
-          const { mexidos, ...r } = await esperarPareamento({ raiz, sessao: token, buscar: buscarTelegram, agora, sinal: parar.signal, esperaMs: esperaPareamentoMs, regenerar: regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz), reiniciar: () => reiniciar(['gateway'],{raiz}), env: env ?? process.env, aoMudar: aoMudarTelegram });
+          const { mexidos, ...r } = await esperarPareamento({ raiz, sessao: token, agente: dados.id, buscar: buscarTelegram, agora, sinal: parar.signal, esperaMs: esperaPareamentoMs, regenerar: regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz), reiniciar: () => reiniciar(['gateway'],{raiz}), env: env ?? process.env, aoMudar: aoMudarTelegram });
           return json(200,{ ...r, ...(mexidos?.length && { commit: await gravarNoGit(mexidos) }) });
         }
         // Cor da conversa (gaveta de ajustes do chat): só a tela usa, então grava e commita sem passar pelo gateway.

@@ -13,6 +13,7 @@ import { lerCliente, moduloLigado } from '../../ops/comum/cliente.mjs';
 import { donoDoTelegram } from '../../ops/canal/telegram.mjs';
 import { lerPessoas } from '../../ops/pessoas/pessoa.mjs';
 import { devolver, lerTexto, naFila } from './agentes.mjs';
+import { cancelarPareamento } from './pareamento-telegram.mjs';
 
 const CACHE_MS = 5 * 60_000;
 const TOKEN_RUIM = 'Esse token não funcionou. Copie de novo a mensagem do BotFather.';
@@ -166,9 +167,12 @@ export function conectarTelegram({ raiz, id, token, regenerar, reiniciar, buscar
       await regenerar().catch(() => {});
       throw erro(500, 'O gateway recusou; nada foi salvo.');
     }
+    // O pareamento que corria pelo bot de antes valia para ele: o código morre com a troca.
+    cancelarPareamento(raiz, id);
     // Conta nova ou token novo só valem com o gateway reiniciado (o reload a quente só pega bindings).
     const aviso = await reiniciarComAviso(reiniciar, 'Conectado');
-    return { telegram: { usuario: lido.usuario }, mexidos: [relativo.agentes], ...(aviso && { aviso }) };
+    const falta = faltaDaConta(raiz);
+    return { telegram: { usuario: lido.usuario }, ...(falta && { falta }), mexidos: [relativo.agentes], ...(aviso && { aviso }) };
   });
 }
 
@@ -183,7 +187,7 @@ export function desconectarTelegram({ raiz, id, regenerar, reiniciar, env = proc
     const arquivoReg = arquivoAgentes(raiz), regAntes = lerTexto(arquivoReg);
     try { definirBot(raiz, id, null); }
     catch (e) { devolver(arquivoReg, regAntes); throw e; }
-    guardados.delete(chave(raiz, id));
+    guardados.delete(chave(raiz, id)); cancelarPareamento(raiz, id);
     try { await regenerar(); }
     catch {
       devolver(arquivoReg, regAntes);
@@ -227,7 +231,10 @@ export async function estadoTelegram({ raiz, id, buscar, agora = Date.now() }) {
       }
     }
   }
-  return { bot, conectado, sugestao: bot ? null : sugestaoDeBot({ id, nome: agente.nome }) };
+  // O mesmo formato da Revy: sem a conta do dono ligada, o gateway não sobe a conta do bot do agente (ops/agente/config.mjs),
+  // então o bot existe mas não responde; a tela pede o pareamento, que pode ser feito pelo próprio bot do agente.
+  const conta = contaDoDono(raiz);
+  return { configurado: Boolean(salvo), bot, conectado, falta: salvo && !conta.tem ? 'pessoa' : null, grupo: conta.grupo, sugestao: bot ? null : sugestaoDeBot({ id, nome: agente.nome }) };
 }
 
 // O bot da Revy pelo token do .env: o @ e o link vêm do getMe (a Revy não tem bot no registro). Sem conferir (rede), bot null.

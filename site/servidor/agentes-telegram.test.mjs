@@ -465,7 +465,8 @@ test('rotas da Revy: colaborador 403, sem CSRF 403; o dono lê o estado, conecta
   const qr = await get('/api/agentes/telegram/qr?id=revy');
   assert.equal(qr.status, 200); assert.equal(qr.headers.get('content-type'), 'image/svg+xml');
   // parear: link com código, QR só da sessão que pediu, esperando, depois a mensagem do dono
-  assert.equal((await post(dono, '/api/agentes/telegram/parear', { id: 'outro' })).status, 400);
+  // Agente que não existe: 404 (o pareamento vale pelo bot de qualquer agente, mas o agente precisa existir).
+  assert.equal((await post(dono, '/api/agentes/telegram/parear', { id: 'outro' })).status, 404);
   const p = await post(dono, '/api/agentes/telegram/parear', { id: 'revy' }), pd = await p.json();
   assert.equal(p.status, 200); assert.equal(pd.validadeMs, 300000); assert.match(pd.link, /^https:\/\/t\.me\/financas_k3f9_bot\?start=[A-Za-z0-9_-]{43}$/);
   const qrp = await get('/api/agentes/telegram/parear/qr');
@@ -501,4 +502,45 @@ test('rotas da Revy: telegram oculto dá 409 no estado, no QR, em conectar e em 
   for (const rota of ['/api/agentes/telegram?id=revy', '/api/agentes/telegram/qr?id=revy']) assert.equal((await fetch(url + rota, { headers: { cookie: dono.cookie } })).status, 409, rota);
   assert.equal((await post(dono, '/api/agentes/telegram/conectar', { id: 'revy', token: TOKEN })).status, 409);
   assert.equal((await post(dono, '/api/agentes/telegram/parear', { id: 'revy' })).status, 409);
+});
+
+// ---- Todo agente igual à Revy: o mesmo formato de estado e o pareamento pelo bot do próprio agente ----
+
+test('estadoTelegram de agente: o mesmo formato da Revy; com bot e sem a conta do dono, falta "pessoa"', async (t) => {
+  const raiz = await fixture(t);
+  const sem = await estadoTelegram({ raiz, id: 'financas', buscar: telegramFalso(), agora: 0 });
+  assert.deepEqual({ ...sem, sugestao: null }, { configurado: false, bot: null, conectado: false, falta: null, grupo: false, sugestao: null });
+  await conectar(raiz).r;
+  const com = await estadoTelegram({ raiz, id: 'financas', buscar: telegramFalso(), agora: 0 });
+  assert.deepEqual(com, { configurado: true, bot: { usuario: 'financas_k3f9_bot', link: 'https://t.me/financas_k3f9_bot' }, conectado: true, falta: null, grupo: false, sugestao: null });
+  const pessoas = JSON.parse(await readFile(arquivoPessoas(raiz), 'utf8'));
+  pessoas.dono = { dono: true };
+  await writeFile(arquivoPessoas(raiz), JSON.stringify(pessoas));
+  assert.equal((await estadoTelegram({ raiz, id: 'financas', buscar: telegramFalso(), agora: 0 })).falta, 'pessoa');
+});
+
+test('rotas de agente: sem a conta do dono, conectar diz falta "pessoa" e o pareamento corre pelo bot do agente', async (t) => {
+  const raiz = await fixture(t);
+  const pessoas = JSON.parse(await readFile(arquivoPessoas(raiz), 'utf8'));
+  pessoas.dono = { dono: true };
+  await writeFile(arquivoPessoas(raiz), JSON.stringify(pessoas));
+  await writeFile(join(raiz, '.env'), ENV_SEM);
+  const { url, entrar, post, rebaixar, buscar } = await subir(t, raiz);
+  const dono = await entrar('dono', 'senha-do-dono-123'); await rebaixar();
+  const get = (rota) => fetch(url + rota, { headers: { cookie: dono.cookie } });
+  // sem bot ainda: o pareamento do agente pede o bot dele
+  const semBot = await post(dono, '/api/agentes/telegram/parear', { id: 'financas' });
+  assert.equal(semBot.status, 400); assert.match((await semBot.json()).erro, /Conecte o bot de Finanças/);
+  const c = await (await post(dono, '/api/agentes/telegram/conectar', { id: 'financas', token: TOKEN })).json();
+  assert.equal(c.falta, 'pessoa');
+  assert.equal((await (await get('/api/agentes/telegram?id=financas')).json()).falta, 'pessoa');
+  const p = await (await post(dono, '/api/agentes/telegram/parear', { id: 'financas' })).json();
+  assert.match(p.link, /^https:\/\/t\.me\/financas_k3f9_bot\?start=[A-Za-z0-9_-]{43}$/);
+  // a espera de outro agente não lê este pareamento
+  assert.deepEqual(await (await post(dono, '/api/agentes/telegram/parear/esperar', { id: 'agenda' })).json(), { estado: 'expirou' });
+  buscar.fila.push({ update_id: 7, message: { text: '/start ' + new URL(p.link).searchParams.get('start'), chat: { id: 1000000009, type: 'private' }, from: { id: 1000000009, is_bot: false } } });
+  const pronto = await (await post(dono, '/api/agentes/telegram/parear/esperar', { id: 'financas' })).json();
+  assert.equal(pronto.estado, 'pronto');
+  assert.equal(JSON.parse(await readFile(arquivoPessoas(raiz), 'utf8')).dono.telegram.id, 1000000009);
+  assert.equal((await (await get('/api/agentes/telegram?id=financas')).json()).falta, null);
 });
