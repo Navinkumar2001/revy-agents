@@ -80,8 +80,8 @@ export function testesJuntos(env = process.env) {
   return n >= 1 && n <= MAX_TESTES_JUNTOS ? n : TESTES_JUNTOS;
 }
 
-// `desde` (checagem de um ticket que não é o último): só os testes ligados ao que mudou depois da última checagem verde. Comparou
-// e nada liga a teste: `nadaLigado`, e nada roda (nunca a suíte inteira).
+// Só os testes ligados ao que mudou em relação à main (com `desde`, depois da última checagem verde). Comparou e nada liga a
+// teste: `nadaLigado`, e nada roda.
 export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesDaMudanca, desde = null, env = process.env } = {}) {
   const pkg = lerPackage(pasta);
   const teste = pkg?.scripts?.test;
@@ -97,7 +97,9 @@ export function detectarComandos(pasta, { tem = binarioExiste, ligados = testesD
     const soNode = SO_NODE_TEST.test(teste.trim());
     const area = soNode ? ligados(pasta, desde ? { desde } : {}) : null;
     if (area?.length) return { checagem: `node --test --test-concurrency=${testesJuntos(env)} ${area.join(" ")}`, preparo, origem: "package.json" };
-    if (desde && Array.isArray(area)) return { nadaLigado: true, preparo, origem: "package.json" };
+    // A suíte inteira de `node --test` nunca roda na VPS: passa do teto de tempo e já derrubou a máquina por memória.
+    // Só sem git para comparar (pasta que não é repo) ela é o que resta.
+    if (Array.isArray(area)) return { nadaLigado: true, preparo, origem: "package.json" };
     return { checagem: `${gerenciador} test`, preparo, origem: "package.json" };
   }
   if (temMakeTest(pasta)) {

@@ -94,7 +94,6 @@ const MAX_SENSIVEIS = 20;
 export const SEM_TESTES = "O repo não tem testes (nem script test no package.json, nem alvo test no Makefile): a checagem não rodou nada.";
 // Ticket que não é o último e a volta não mexeu em nada que um teste cubra: a checagem segue verde sem rodar nada.
 export const NADA_LIGADO = "Nenhum teste cobre o que esta volta mudou: a checagem não rodou nada. O último ticket roda os testes do card inteiro.";
-const REFACTOR_SEM_TESTES = "Refactor sem testes: não há como conferir a base antes.";
 const LIMITE_PEDIDO = 20_000;
 const LIMITE_MENSAGEM = 4000;
 // O gh da VPS roda o CI de novo (`gh run rerun --failed`, escopo workflow): conferido na VPS em 11 dez, portão da entrega 4.
@@ -1295,28 +1294,11 @@ export function criarEsteira({
     return { comecou, pergunta, dev };
   }
 
-  // O card que o tique pegou: a checagem da base (refactor, antes da 1ª volta do Dev) e a etapa. A reserva segura a vaga
-  // até aqui, e o finally sempre a solta.
-  async function partir(card, etapa, reserva, dono, refactor) {
+  // O card que o tique pegou: abre a etapa. A reserva segura a vaga até aqui, e o finally sempre a solta.
+  // Não há checagem prévia no refactor: rodaria a suíte inteira na VPS. A falha que já existe na main é vista depois, na
+  // checagem do Dev, rodando só o arquivo que falhou em origin/main (rodarNaBaseDoCard).
+  async function partir(card, etapa, reserva, dono) {
     try {
-      let base = false;
-      try { base = refactor && !(await situacao(card.numero, dono)).dev; }
-      catch (e) {
-        // Banco fora no meio: o card volta à fila (se ainda é deste despacho) e o próximo tique tenta de novo.
-        console.error(`esteira: não li os eventos do card ${card.numero}: ${e?.message ?? e}`);
-        await mudar(banco, card.numero, { estado: "na-fila" }, { despacho: dono }).catch(() => {});
-        return;
-      }
-      if (base) {
-        const r = await naFase(card.numero, "testes", () => checar(card, reserva.parar.signal));
-        if (r.travar) { await travar(card.numero, r.travar, dono); return; }
-        if (!(await aindaDono(card.numero, dono))) return;
-        if (r.semTestes) await avisarSoNoCard(card.numero, REFACTOR_SEM_TESTES);
-        else {
-          await anotar(card.numero, "checagem-base", { ok: r.ok, saida: r.saida, comando: r.comando });
-          if (!r.ok) { await travar(card.numero, `A checagem já falha antes do refactor: ${r.saida}`, dono); return; }
-        }
-      }
       if (reserva.encerrada) return;
       // O card virou rápida com o QA ainda na fila: ele não roda.
       if (etapa === "qa" && nivelDo(card) === "rapida" && !card.retomar) { await seguir(card, "dev", dono, reserva); return; }
@@ -1416,7 +1398,7 @@ export function criarEsteira({
       } finally { if (!tomado || reserva.encerrada) soltar(reserva); }
       if (!tomado || reserva.encerrada) continue;
       reserva.despacho = dono;
-      acompanhar(partir(tomado, etapa, reserva, dono, !comDono && etapa === "dev" && tomado.tipo === "refactor" && tomado.volta === 0));
+      acompanhar(partir(tomado, etapa, reserva, dono));
       if (!comDono) return;
     }
   }

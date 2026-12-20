@@ -1713,59 +1713,15 @@ test("recuperar com o Gustavo: sem pergunta reabre com a mesma sessão; com perg
   assert.equal(m.chamadas.length, 2, "com a vaga livre, o card com pergunta aberta segue esperando a resposta");
 });
 
-test("refactor: checagem vermelha na base trava sem chamar o Dev; verde, o Dev roda", { skip: semBanco }, async (t) => {
+test("refactor: o Dev abre sem checagem prévia (a suíte inteira não roda antes); a checagem é só a da volta", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const m = montar(t, banco, { checar: [vermelha("3 testes falham")] });
-  const vermelho = await cardEm(m, banco, { tipo: "refactor" });
-  await rodada(m);
-  const c = await lerCard(banco, vermelho.numero);
-  assert.equal(c.estado, "travou");
-  assert.equal(c.motivo, "A checagem já falha antes do refactor: 3 testes falham");
-  assert.equal(m.chamadas.length, 0);
-  const verde = await cardEm(m, banco, { tipo: "refactor" });
-  await rodada(m);
-  assert.equal(m.chamadas.length, 1);
-  assert.equal(m.checagens.length, 3, "a da base do vermelho, a da base do verde e a da volta");
-  assert.equal((await lerCard(banco, verde.numero)).estado, "pr-pronta");
-});
-
-test("refactor em repo sem testes: avisa que não há como conferir a base e o Dev roda; ferramenta faltando trava antes do Dev", { skip: semBanco }, async (t) => {
-  const banco = await bancoDeTeste(t, { migrado: true });
-  const m = montar(t, banco, { detectar: () => ({ semTestes: true }) });
+  const m = montar(t, banco);
   const card = await cardEm(m, banco, { tipo: "refactor" });
-  semLinhaDeChecagem(m);
   await rodada(m);
   assert.deepEqual(m.chamadas.map((c) => c.etapa), ["dev"]);
-  const avisos = (await tipos(banco, card.numero, "aviso")).map((e) => e.dados.texto);
-  assert.ok(avisos.includes("Refactor sem testes: não há como conferir a base antes."));
+  assert.equal(m.checagens.length, 1, "só a checagem da volta do Dev");
   assert.deepEqual(await tipos(banco, card.numero, "checagem-base"), []);
-  assert.equal(m.checagens.length, 0);
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
-
-  const sem = montar(t, banco, { detectar: () => ({ erro: "O repo usa make, que a VPS não tem." }) });
-  const preso = await cardEm(sem, banco, { tipo: "refactor" });
-  semLinhaDeChecagem(sem);
-  await rodada(sem);
-  const c = await lerCard(banco, preso.numero);
-  assert.equal(c.estado, "travou");
-  assert.equal(c.motivo, "O repo usa make, que a VPS não tem.");
-  assert.equal(sem.chamadas.length, 0);
-});
-
-test("refactor em repo sem testes: a checagem da base que se repete (o Dev não abriu) não repete o aviso", { skip: semBanco }, async (t) => {
-  const banco = await bancoDeTeste(t, { migrado: true });
-  const m = montar(t, banco, { skills: SKILLS.filter((s) => s !== "implement"), detectar: () => ({ semTestes: true }) });
-  const card = await cardEm(m, banco, { tipo: "refactor" });
-  semLinhaDeChecagem(m);
-  await rodada(m);
-  assert.equal((await lerCard(banco, card.numero)).estado, "travou");
-  assert.equal(m.chamadas.length, 0);
-  skill(join(m.home, ".claude", "skills"), "implement");
-  await mudar(banco, card.numero, { estado: "na-fila", motivo: null });
-  await rodada(m);
-  assert.deepEqual(m.chamadas.map((c) => c.etapa), ["dev"]);
-  const avisos = (await tipos(banco, card.numero, "aviso")).filter((e) => e.dados.texto === "Refactor sem testes: não há como conferir a base antes.");
-  assert.equal(avisos.length, 1);
 });
 
 test("tique olha o deploy dos cards que entraram na main; sem o leitor, nada muda", { skip: semBanco }, async (t) => {
@@ -1937,42 +1893,6 @@ test("limite sem voltaEm: retomarEm vira a janela cheia do limites.json ou daqui
   const outro = await cardEm(comJanela, banco);
   await rodada(comJanela);
   assert.equal((await lerCard(banco, outro.numero)).retomarEm.getTime(), renova);
-});
-
-test("banco falha ao ler os eventos do card tomado: a vaga é solta, o card volta à fila e o tique seguinte o despacha", { skip: semBanco }, async (t) => {
-  const banco = await bancoDeTeste(t, { migrado: true });
-  let falhar = true;
-  const instavel = Object.create(banco, { consultar: { value: async (sql, valores) => {
-    if (falhar && /from esteira_eventos where card/.test(sql)) { falhar = false; throw new Error("conexão caiu"); }
-    return banco.consultar(sql, valores);
-  } } });
-  const m = montar(t, instavel);
-  const card = await cardEm(m, banco, { tipo: "refactor" });
-  await rodada(m);
-  assert.equal(falhar, false, "a falha aconteceu");
-  assert.equal((await lerCard(banco, card.numero)).estado, "na-fila");
-  assert.equal(m.esteira.vivo(card.numero), false);
-  assert.equal(m.chamadas.length, 0);
-  await rodada(m);
-  assert.equal(m.chamadas.length, 1);
-  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
-});
-
-test("cancelar durante a checagem da base do refactor aborta a checagem", { skip: semBanco }, async (t) => {
-  const banco = await bancoDeTeste(t, { migrado: true });
-  let sinal;
-  const m = montar(t, banco, { checagem: {
-    rodarChecagem: (o) => new Promise((ok) => { sinal = o.sinal; o.sinal.addEventListener("abort", () => ok({ ok: false, saida: "checagem interrompida", assinatura: "x" }), { once: true }); }),
-    checagemDoBrain: async () => ({ ok: true, saida: "", assinatura: "" }),
-  } });
-  const card = await cardEm(m, banco, { tipo: "refactor" });
-  await m.esteira.tique();
-  await ate(() => sinal);
-  await m.esteira.cancelar(card.numero);
-  await m.esteira.ocioso();
-  assert.equal(sinal.aborted, true);
-  assert.equal((await lerCard(banco, card.numero)).estado, "cancelado");
-  assert.equal(m.chamadas.length, 0);
 });
 
 test("mandarNaMain: se o card saiu de pr-pronta no meio, não grava o evento main", { skip: semBanco }, async (t) => {
