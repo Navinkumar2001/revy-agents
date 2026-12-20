@@ -442,14 +442,14 @@ test("gerarUnits escreve os arquivos; o túnel só entra com TUNNEL_TOKEN no .en
   const raiz = mkdtempSync(join(tmpdir(), "brain-units-"));
   const nomes = (feitos) => feitos.map((f) => f.nome);
   const sem = gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: join(raiz, "sem-clone") });
-  assert.deepEqual(nomes(sem), ["gateway", "painel", "xvfb", "novnc", "navegador", "timer", "timer-lento", "vigia", "resumo", "backup", "deploy"]);
+  assert.deepEqual(nomes(sem), ["gateway", "painel", "xvfb", "novnc", "navegador", "timer", "timer-lento", "vigia", "resumo", "backup", "deploy", "whatsapp-pessoal", "prospeccao"]);
   writeFileSync(join(raiz, ".env"), "TUNNEL_TOKEN=\nOUTRA=1\n");
   assert.ok(!nomes(gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: join(raiz, "sem-clone") })).includes("tunel"));
   writeFileSync(join(raiz, ".env"), "TUNNEL_TOKEN=segredo\n");
   const com = gerarUnits({ workspace: raiz, motor: "/m", node: "/n/node", lacerda: join(raiz, "sem-clone") });
   assert.deepEqual(nomes(com).slice(0, 3), ["gateway", "painel", "tunel"]);
   assert.deepEqual(readdirSync(join(raiz, "estado", "systemd")).sort(), [
-    ...["gateway", "painel", "tunel", "xvfb", "novnc", "navegador"].map((n) => `brain-${n}.service`),
+    ...["gateway", "painel", "tunel", "xvfb", "novnc", "navegador", "whatsapp-pessoal", "prospeccao"].map((n) => `brain-${n}.service`),
     ...["timer", "timer-lento", "vigia", "resumo", "backup", "deploy"].flatMap((n) => [`brain-${n}.service`, `brain-${n}.timer`]),
   ].sort());
   const timer = com.find((f) => f.nome === "timer");

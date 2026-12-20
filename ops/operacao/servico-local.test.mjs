@@ -77,8 +77,9 @@ test("rodar, local: exporta BRAIN_PERFIL do cliente.json e põe a pasta do node 
   const opcoes = { raiz: ws, motor, node: NODE, bash, executar };
   rodar("gateway", { ...opcoes, ambiente: { Path: "C:\\Windows\\System32" } });
   assert.equal(env.BRAIN_PERFIL, "revy");
-  // O node do serviço antes do Git Bash: o gateway.sh e o openclaw acham o mesmo node pelo PATH.
-  assert.deepEqual(env.Path.split(delimiter), [dirname(NODE), dirname(bash), resolve(dirname(bash), "..", "usr", "bin"), "C:\\Windows\\System32"]);
+  // O node do serviço antes do Git Bash: o gateway.sh e o openclaw acham o mesmo node pelo PATH. Compara a linha
+  // inteira: fora do Windows o delimitador é ":", que também está no "C:" dos caminhos de exemplo.
+  assert.equal(env.Path, [dirname(NODE), dirname(bash), resolve(dirname(bash), "..", "usr", "bin"), "C:\\Windows\\System32"].join(delimiter));
   // O perfil é o do cliente.json: um shell com o BRAIN_PERFIL de outro brain não o troca.
   rodar("gateway", { ...opcoes, ambiente: { BRAIN_PERFIL: "outro", Path: "x" } });
   assert.equal(env.BRAIN_PERFIL, "revy");
