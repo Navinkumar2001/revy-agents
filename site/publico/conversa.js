@@ -14,7 +14,7 @@ import { semFormatoDoPainel } from './formato-do-painel.mjs';
 import { inscreverPush } from './push.js';
 import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, jaLeu, tentarDeNovo } from './fila-envio.mjs';
 import { itemDaFila } from './fila-lista.mjs';
-import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
+import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, corpoDoResumoClaudeCode, ehClaudeCode, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotaDoResumo, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
@@ -109,7 +109,6 @@ let paginaPronta = false; // a abertura (abrir) acabou: agente, lista e conversa
 // No Novo pedido a escolha vai na criação do card; na conversa do card ele mostra o que o card gravou, travado; nas outras
 // conversas do agente fica escondido, no Claude Code. Os outros agentes escolhem o modelo na conversa, como a Revy.
 const comEsteira = () => Boolean(agenteFixo?.esteira);
-const soClaudeCode = () => Boolean(agenteFixo && comEsteira() && ehClaudeCode(modeloAtual));
 const daConversa = () => agenteId ? { agente: agenteId } : {};
 // O endereço limpo mantém o agente: recarregar a página não pode largar a conversa dele.
 const enderecoLimpo = () => location.pathname + (agenteId ? `?agente=${encodeURIComponent(agenteId)}` : '');
@@ -611,7 +610,7 @@ function fecharTroca(confirmar = false) {
 function pintarContexto() {
   const b = barraDeContexto(atuais), caixa = $('contexto');
   caixa.hidden = !b;
-  $('resumir').hidden = !b?.resumir || somenteLeitura || soClaudeCode() || agenteApagado;
+  $('resumir').hidden = !b?.resumir || somenteLeitura || Boolean(cardAtual) || agenteApagado;
   if (!b) return;
   caixa.dataset.nivel = b.nivel ?? '';
   caixa.title = b.texto;
@@ -2798,7 +2797,7 @@ async function enviarAoCard(texto, agora = false, daFila = null) {
 const esperandoLeitura = new Map(); // conversa -> [{ el, fim }]
 const esperandoFala = new Set(); // conversas em que ele já leu a mensagem e a primeira fala dele é a resposta
 // O item usa o mesmo desenho da fila do chat comum (fila-lista.mjs): clicar abre Rodar agora, Editar e Tirar. Rodar agora é o Esc.
-const DICA_NA_FILA_CARD = 'Na fila · Esc para ele parar e te ouvir';
+const DICA_NA_FILA_CARD = 'Na fila · Esc para rodar agora';
 function marcarNaFila(id, el, entregue, { texto = '', anexos = [] } = {}) {
   if (!el.isConnected) return;
   const x = { el, fim: false, texto, anexos };
@@ -2968,7 +2967,7 @@ async function enviar(evento, daFila) {
   const usuario = desenhar('user', texto, false, skill, anexos), pendente = digitando(), passos = acompanhar(pendente, id);
   emCurso.set(id, { abortar, pendente, passos, claudeCode: ehClaudeCode(modeloAtual) }); controles(); persistir();
   try {
-    const envio = () => pedir(rotaDaMensagem(modeloAtual), ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
+    const envio = () => pedir(rotaDaMensagem(modeloAtual), ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId, skill, projeto: projetoAtual && projetos[projetoAtual] ? projetoAtual : undefined, resumo }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal);
     let r;
     r = await envio();
     limparFechando();
@@ -3393,7 +3392,11 @@ async function resumirEContinuar() {
   const id = conversa, abortar = new AbortController(), anterior = { projeto: projetoAtual, modelo: modeloAtual, esforco: esforcoAtual };
   emCurso.set(id, { abortar, resumindo: true }); controles(); renderHist(); $('chat-erro').hidden = true;
   let r;
-  try { r = await pedir('/api/agente/resumir', { conversa: id, ...daConversa(), ...(modeloAtual && !ehClaudeCode(modeloAtual) && { modelo: modeloAtual, esforco: esforcoAtual }) }, abortar.signal); }
+  // No Claude Code o resumo sai da sessão dele, na conta da conversa; a conversa nova abre no mesmo modelo e começa outra sessão.
+  const corpo = ehClaudeCode(modeloAtual)
+    ? corpoDoResumoClaudeCode({ conversa: id, conta: usaConta(modeloAtual) && contasLigadas() ? contaPara(null).conta : undefined, modelo: modeloAtual, agente: agenteId })
+    : { conversa: id, ...daConversa(), ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) };
+  try { r = await pedir(rotaDoResumo(modeloAtual), corpo, abortar.signal); }
   catch (e) { if (conversa === id) erroDoChat(e.name === 'AbortError' ? 'Pedido cancelado.' : e.message); return; }
   finally { emCurso.delete(id); controles(); renderHist(); }
   // O custo do resumo fica nele; o uso não, porque é o da sessão antiga.

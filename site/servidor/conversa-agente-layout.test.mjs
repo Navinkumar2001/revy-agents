@@ -958,7 +958,7 @@ test('esteira: mensagem com a etapa rodando fica "Na fila" até o agente ler; Es
   const mandar = async (texto) => { await r.p.locator('#pedido').fill(texto); await r.p.keyboard.press('Enter'); await r.p.locator('.cv-msg.user', { hasText: texto }).waitFor(); };
   await mandar('da uma paradinha');
   const fila = r.p.locator('.cv-msg.user.na-fila');
-  assert.match(await fila.innerText(), /Na fila · Esc para ele parar e te ouvir/);
+  assert.match(await fila.innerText(), /Na fila · Esc para rodar agora/);
   await foto(r.p, 'esteira-na-fila.png');
   // O passo termina e começa outro: o agente leu.
   estado.lote = [passo('a', 'fim'), passo('b', 'inicio')]; estado.pos = 2;
@@ -1760,6 +1760,50 @@ test('modelos: no agente comum DeepSeek e Ember vão pelo gateway (cada um com o
     [['/api/agente/mensagem', 'opencode-go/deepseek-v4.1-flash'], ['/api/agente/mensagem', 'opencode-go/muse-ember-1.1-free'], ['/api/claude-code/mensagem', undefined]]);
   assert.equal(r.envios[1].escolha.modelo, 'opencode-go/muse-ember-1.1-free');
   assert.equal(r.claude[0].modelo ?? 'claude-code', 'claude-code');
+  assert.deepEqual(r.erros, []);
+});
+
+test('Claude Code num agente inventado: skill e projeto vão no envio; Resumir aparece, vai pela rota dele e a conversa nova segue no Claude com o resumo', sem, async (t) => {
+  const json = (rota, corpo) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify(corpo) });
+  const preparar = async (p) => {
+    await p.route('**/api/skills/lista', (rota) => json(rota, { skills: [{ nome: 'anotar', titulo: 'Anotar', descricao: 'Anota o que pedir.' }] }));
+    await p.route('**/api/projetos', (rota) => json(rota, { projetos: [{ slug: 'casa-lima', nome: 'Casa Lima', icone: 'C', cor: '#112233' }] }));
+    // Contexto quase cheio: a barra pede o resumo.
+    await p.route('**/api/claude-code/mensagem', (rota) => json(rota, { mensagem: 'feito', custo: null, modelo: 'claude-code', uso: { contexto: 190000, janela: 200000, cache: 0.5 }, escolha: { modelo: 'claude-code', esforco: 'high' } }));
+    await p.route('**/api/claude-code/resumir', (rota) => json(rota, { resumo: '- objetivo: orçar a obra', custo: null, modelo: 'claude-code', escolha: { modelo: 'claude-code', esforco: 'high' } }));
+  };
+  const r = await abrir(t, '/conversa?agente=zq-inventado', { preparar, maisAgentes: { 'zq-inventado': { personagem: 'ideias', instrucoes: '', contas: [], nome: 'Zq', faz: 'Testa', criadoEm: '2026-12-05T00:00:00Z' } } });
+  await r.p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
+  await escolherNoMenu(r.p, 'modelo', 'claude-code');
+  // Projeto pelo "+", skill pelo "/": nenhum dos dois some ou trava no Claude Code.
+  await r.p.locator('#mais').click();
+  assert.equal(await r.p.locator('#escolher-projeto').isDisabled(), false);
+  await r.p.locator('#escolher-projeto').click();
+  await r.p.locator('#lista-projetos li', { hasText: 'Casa Lima' }).click();
+  await r.p.locator('#pedido').fill('/an');
+  await r.p.locator('#slash li', { hasText: '/anotar' }).dispatchEvent('mousedown');
+  assert.equal(await r.p.locator('#chip-skill').isVisible(), true);
+  await r.p.locator('#pedido').fill('quanto falta?');
+  await r.p.locator('#enviar').click();
+  await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length >= 1);
+  const envio = r.posts.find((x) => x.url === '/api/claude-code/mensagem').corpo;
+  assert.deepEqual([envio.agente, envio.skill, envio.chamada, envio.projeto], ['zq-inventado', 'anotar', true, 'casa-lima']);
+  // Resumir: visível e ativo no Claude Code; o pedido vai à rota dele e a conversa nova abre no Claude, com o resumo.
+  await r.p.locator('#resumir').waitFor({ state: 'visible' });
+  assert.equal(await r.p.locator('#resumir').isDisabled(), false);
+  await r.p.locator('#resumir').click();
+  await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('objetivo: orçar a obra'));
+  const resumir = r.posts.find((x) => x.url === '/api/claude-code/resumir').corpo;
+  assert.equal(resumir.agente, 'zq-inventado'); assert.equal(resumir.conversa, envio.conversa); assert.equal('modelo' in resumir, false);
+  assert.equal(r.posts.some((x) => x.url === '/api/agente/resumir'), false);
+  assert.equal(await r.p.locator('#escolher-modelo').inputValue(), 'claude-code');
+  await r.p.locator('#pedido').fill('segue');
+  await r.p.locator('#enviar').click();
+  await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length >= 2);
+  const segundo = r.posts.filter((x) => x.url === '/api/claude-code/mensagem')[1].corpo;
+  assert.notEqual(segundo.conversa, envio.conversa, 'conversa nova, sessão nova');
+  assert.equal(segundo.resumo, '- objetivo: orçar a obra');
+  assert.equal(segundo.projeto, 'casa-lima');
   assert.deepEqual(r.erros, []);
 });
 
@@ -3559,7 +3603,7 @@ test('fila igual (card de agente inventado com esteira): clipe livre, a foto vai
   assert.match(mensagens()[0].corpo.anexos[0], /^recebido-\d{4}-\d\d-\d\d-tela.*\.png$/);
   const naFila = r.p.locator('.cv-msg.user.na-fila');
   await naFila.waitFor();
-  assert.match(await naFila.innerText(), /Na fila · Esc para ele parar e te ouvir/);
+  assert.match(await naFila.innerText(), /Na fila · Esc para rodar agora/);
   await naFila.locator('.cv-fila-card').click();
   assert.deepEqual(await naFila.locator('.cv-fila-acoes button').allTextContents(), ['Rodar agora', 'Editar', 'Tirar'], 'as mesmas ações da fila do chat comum');
   await fotoDaFila(r.p, 'fila-1-item-com-anexo-card');
