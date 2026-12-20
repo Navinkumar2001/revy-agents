@@ -226,8 +226,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     let arquivos;
     ({ texto, arquivos } = conferirMensagem({ texto, anexos, pessoa }));
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
-    if (esforco !== undefined && esforco !== null && !CLAUDE_CODE.esforcos.includes(esforco)) throw erro(400, 'Esforço indisponível para o Claude Code.');
-    if (!ehClaudeCode(modelo)) throw erro(400, 'Modelo indisponível para o Claude Code.');
+    if (esforco !== undefined && esforco !== null && !CLAUDE_CODE.esforcos.includes(esforco)) throw erro(400, 'Esforço indisponível para o Claude.');
+    if (!ehClaudeCode(modelo)) throw erro(400, 'Modelo indisponível para o Claude.');
     // Projeto fechado para a pessoa, skill ou projeto que não existem e resumo torto: recusa antes de rodar, como no gateway.
     if (resumo !== null && resumo !== undefined) conferirResumo(resumo);
     const doProjeto = projeto !== null && projeto !== undefined ? projetoDaConversa(raiz, projeto, pessoa) : null;
@@ -248,7 +248,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     // Conversa de card (marcada pelo rodarEtapa no estado do ciclo), com ou sem etapa rodando: nunca pela rota comum.
     if (etapas.has(id) || ciclo.estadoDe(id)?.card != null) throw erro(409, DO_CARD);
     const login = deepseek ? { estado: 'logado', dica: '' } : await estado({ forcar: true, conta });
-    if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude Code não está logado na VPS. ${login.dica}`);
+    if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude não está logado na VPS. ${login.dica}`);
     // A conferência do login leva segundos: a conta pode ter sido removida nesse meio tempo, e prepararConta recriaria a
     // pasta. Daqui até o ocupados.set não há await, então remover depois disso já cai no 409 do emUso.
     if (!deepseek && !contas(raiz).contas.some((c) => c.nome === conta)) throw erro(400, 'Conta do Claude desconhecida.');
@@ -449,8 +449,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           guardarUso(e.janelas);
           throw erro(429, fraseDaConta(e.limite));
         }
-        if (deepseek) throw erro(502, /api key|auth|401|403/i.test(e?.message ?? '') ? CHAVE_RECUSADA : 'O Claude Code (DeepSeek) não conseguiu responder. Tente novamente.');
-        throw erro(502, /login|auth|credential/i.test(e?.message ?? '') ? `O Claude Code pediu login. ${login.dica}` : 'O Claude Code não conseguiu responder. Tente novamente.');
+        if (deepseek) throw erro(502, /api key|auth|401|403/i.test(e?.message ?? '') ? CHAVE_RECUSADA : 'O DeepSeek não conseguiu responder. Tente novamente.');
+        throw erro(502, /login|auth|credential/i.test(e?.message ?? '') ? `O Claude pediu login. ${login.dica}` : 'O Claude não conseguiu responder. Tente novamente.');
       }
       entrada.fase = 'fechando';
       await soltarExecucao(r.erro ? 'interrompida' : 'pronta');
@@ -461,8 +461,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           throw erro(429, fraseDaConta(r.limite));
         }
         if (deepseek && /api key|auth|401|403/i.test(r.erro)) throw erro(503, CHAVE_RECUSADA);
-        if (/login|api key|auth/i.test(r.erro)) { const e2 = await estado({ forcar: true, conta }); throw erro(503, ligado() && conta !== 'pessoal' ? `O login da conta ${conta} expirou. ${e2.dica}` : 'O Claude Code não está logado na VPS. Rode /login na VPS.'); }
-        throw erro(502, `O Claude Code terminou com erro: ${r.erro}`);
+        if (/login|api key|auth/i.test(r.erro)) { const e2 = await estado({ forcar: true, conta }); throw erro(503, ligado() && conta !== 'pessoal' ? `O login da conta ${conta} expirou. ${e2.dica}` : 'O Claude não está logado na VPS. Rode /login na VPS.'); }
+        throw erro(502, `O Claude terminou com erro: ${r.erro}`);
       }
       guardarUso(r.janelas);
       // A última linha "Commit: ..." é o resumo para a mensagem do commit; não vai ao dono.
@@ -473,7 +473,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       let mensagem = (falas.length > 1 ? falas.join('\n\n') : resposta) || '(sem texto)';
       // Prospecção: proposta só se aprova no cartão; opção de "aprovar" na fala sai e uma linha aponta o cartão.
       if (ehProspeccao) mensagem = semAprovacaoNaFala(mensagem).texto;
-      if (recomecou) mensagem = `_O Claude Code não achou a conversa anterior; comecei uma nova, sem o histórico dela._\n\n${mensagem}`;
+      if (recomecou) mensagem = `_O Claude não achou a conversa anterior; comecei uma nova, sem o histórico dela._\n\n${mensagem}`;
       if (semNavegador) mensagem += `
 
 _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._`;
@@ -535,7 +535,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   // volta para o painel abrir a conversa nova, que tem outro id e por isso começa outra sessão; nada é gravado aqui.
   async function resumir({ conversa, pessoa, conta = 'pessoal', modelo = CLAUDE_CODE.ref, sinal } = {}) {
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
-    if (!ehClaudeCode(modelo)) throw erro(400, 'Modelo indisponível para o Claude Code.');
+    if (!ehClaudeCode(modelo)) throw erro(400, 'Modelo indisponível para o Claude.');
     const deepseek = ehClaudeCodeOpencode(modelo);
     const chaveOpencode = deepseek ? chaveDoOpencode() : null;
     if (deepseek && !chaveOpencode) throw erro(503, SEM_CHAVE_DO_DEEPSEEK);
@@ -545,9 +545,9 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
     const salvo = ciclo.estadoDe(id);
     if (etapas.has(id) || salvo?.card != null) throw erro(409, DO_CARD);
-    if (!salvo?.iniciada || typeof salvo.cwd !== 'string' || !existsSync(salvo.cwd)) throw erro(409, 'Esta conversa ainda não tem o que resumir no Claude Code.');
+    if (!salvo?.iniciada || typeof salvo.cwd !== 'string' || !existsSync(salvo.cwd)) throw erro(409, 'Esta conversa ainda não tem o que resumir.');
     const login = deepseek ? { estado: 'logado', dica: '' } : await estado({ forcar: true, conta });
-    if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude Code não está logado na VPS. ${login.dica}`);
+    if (login.estado !== 'logado') throw erro(503, login.estado === 'ausente' ? login.dica : `O Claude não está logado na VPS. ${login.dica}`);
     if (ocupados.has(trava)) throw erro(503, OCUPADA);
     if (!deepseek) prepararConta(conta);
     const envConta = deepseek ? { CLAUDE_CONFIG_DIR: prepararPastaDoOpencode(home) } : ambienteDaConta(conta);
@@ -568,7 +568,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     } finally { ocupados.delete(trava); soltarVaga(); }
     if (r?.erro) {
       if (r.limite) throw erro(429, fraseDoLimite(ligado() && conta ? { ...r.limite, conta } : r.limite));
-      if (SEM_CONVERSA.test(r.erro)) throw erro(409, 'O Claude Code não achou a sessão desta conversa. Resuma à mão ou continue nela.');
+      if (SEM_CONVERSA.test(r.erro)) throw erro(409, 'O Claude não achou a sessão desta conversa. Resuma à mão ou continue nela.');
       throw erro(502, 'O agente não conseguiu resumir. Tente de novo.');
     }
     const texto = typeof r?.texto === 'string' && r.texto.trim() ? r.texto : (r?.textos ?? []).filter((t) => typeof t === 'string').join('\n\n');

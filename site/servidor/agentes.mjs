@@ -136,8 +136,8 @@ function opcoesDaProspeccao(raiz, env) {
   const contas = lerContas(raiz).contas.map((c) => c.nome);
   return {
     padrao: PROSPECCAO_PADRAO, contas, contaPadrao: contas.includes(CONTA_DA_PROSPECCAO) ? CONTA_DA_PROSPECCAO : null,
-    // A mesma lista do seletor do chat deste agente (seletorDoTipo): os mesmos nomes, na mesma ordem.
-    modelos: seletorDoTipo('prospeccao', { env }).modelos.map(({ ref, nome, esforcos, padrao, disponivel }) => ({ ref, nome, esforcos, padrao, temChave: disponivel })),
+    // A mesma lista do seletor do chat deste agente (seletorDoTipo): os mesmos nomes, na mesma ordem, e o mesmo aviso.
+    modelos: seletorDoTipo('prospeccao', { env }).modelos.map(({ ref, nome, esforcos, padrao, disponivel, aviso }) => ({ ref, nome, esforcos, padrao, temChave: disponivel, aviso })),
   };
 }
 
