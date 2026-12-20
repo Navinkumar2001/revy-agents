@@ -59,7 +59,7 @@ export function criarChegada({
     const dono = donoDe(agente);
     if (!dono) return;
     const nomeExibicao = nomeSeguro(lead, await lerListas(banco, agente));
-    await telegram({ agente, dono, texto: textoDoAviso("respondeu", { nomeExibicao }), link: `${base}/prospeccao?agente=${encodeURIComponent(agente)}&lead=${lead.id}` });
+    await telegram({ agente, dono, tipo: "respondeu", texto: textoDoAviso("respondeu", { nomeExibicao }), link: `${base}/prospeccao?agente=${encodeURIComponent(agente)}&lead=${lead.id}` });
   }
 
   // Quem respondeu ao passo 1 recebe o passo 2 (a apresentação com a prévia) na hora, sem esperar o lembrete.

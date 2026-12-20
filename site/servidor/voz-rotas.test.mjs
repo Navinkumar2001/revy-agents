@@ -10,6 +10,7 @@ import { criarServidor } from './server.mjs';
 import { criarVoz, MINUTOS_POR_CHAMADA, AINDA_PREPARANDO } from './voz.mjs';
 import { iniciarPanorama, SemConexao } from './voz-panorama.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { VOZ_NAO_TERMINOU } from '../../ops/operacao/aviso-de-agente.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 import { conferir, registroEmMemoria } from '../../ops/aprovacao/aprovacao.mjs';
 
@@ -198,7 +199,7 @@ test('rotas de voz: consulta ao agente pela ponte e erro de chamada que já acab
   assert.equal((await ana.post('/api/agente/voz/rota-que-nao-existe', {})).status, 404);
 });
 
-test('rotas de voz: desligar com o agente preparando grava a resposta na conversa e avisa por push uma vez', async (t) => {
+test('rotas de voz: desligar com o agente preparando grava a resposta na conversa; o push da resposta pronta fica para o Tudo', async (t) => {
   const gw = gatewayFalso({ 'talk.client.create': SESSAO, 'talk.client.toolCall': () => ({ runId: 'r-fundo', agentId: 'ana', agentSessionKey: 'k' }) });
   const conversa = randomUUID();
   const registros = [], avisos = [];
@@ -212,13 +213,11 @@ test('rotas de voz: desligar com o agente preparando grava a resposta na convers
   gw.emitir(chat('r-fundo', 'final', { text: 'Resumo pronto.' }));
   await new Promise((ok) => setTimeout(ok, 50));
   assert.deepEqual(registros.map(([p, e]) => [p, e.id, e.mensagens[0].role, e.mensagens[0].texto]), [['ana', conversa, 'assistant', 'Resumo pronto.']]);
-  assert.equal(avisos.length, 1);
-  assert.equal(avisos[0][0], 'ana');
-  assert.equal(avisos[0][1].titulo, 'Resposta pronta');
-  assert.ok(avisos[0][1].url.includes(conversa));
+  // Sem escolha gravada vale "Quando precisar de você": a resposta pronta não vira push.
+  assert.equal(avisos.length, 0);
 });
 
-test('rotas de voz: consulta que falha depois da voz avisa "A voz não terminou"', async (t) => {
+test('rotas de voz: consulta que falha depois da voz avisa por push no padrão, com o nome da Revy', async (t) => {
   const gw = gatewayFalso({ 'talk.client.create': SESSAO, 'talk.client.toolCall': () => ({ runId: 'r-erro', agentId: 'ana', agentSessionKey: 'k' }) });
   const conversa = randomUUID();
   const registros = [], avisos = [];
@@ -232,8 +231,10 @@ test('rotas de voz: consulta que falha depois da voz avisa "A voz não terminou"
   gw.emitir(chat('r-erro', 'error', undefined, 'falhou'));
   await new Promise((ok) => setTimeout(ok, 50));
   assert.equal(registros.length, 1);
-  assert.equal(avisos.length, 1);
-  assert.equal(avisos[0][1].titulo, 'A voz não terminou');
+  assert.equal(avisos.length, 1, 'a falha pede o dono: passa no "Quando precisar de você"');
+  assert.equal(avisos[0][0], 'ana');
+  assert.deepEqual([avisos[0][1].titulo, avisos[0][1].corpo], ['Revy', VOZ_NAO_TERMINOU]);
+  assert.ok(avisos[0][1].url.includes(conversa));
 });
 
 test('rotas de voz: exigem sessão e CSRF', async (t) => {
