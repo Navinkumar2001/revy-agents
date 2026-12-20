@@ -48,18 +48,27 @@ export async function ativarPush({ csrf, pedirPermissao = false }) {
 export async function inscreverPush(opcoes) { return (await ativarPush(opcoes)).ok; }
 
 // O painel visível avisa que está na tela: este aparelho fica sem push (a página avisa sozinha), os outros recebem.
-// Só pinga visível e só com inscrição: aba escondida ou aparelho sem push não seguram nada.
+// Só pinga visível e só com inscrição: aba escondida ou aparelho sem push não seguram nada. Junto vai a conversa na tela
+// (`data-vendo` do <html>, que a conversa.js marca): com ela aberta, o aviso dela não vira push em aparelho nenhum. Ao sair
+// da tela, um último ping com `fora` solta a presença na hora, em vez de segurar o push pelos 90 s seguintes.
+const conversaNaTela = () => document.documentElement.dataset.vendo || null;
 export function manterPresenca({ csrf, intervaloMs = 30_000 }) {
-  const ping = async () => {
-    if (document.hidden || !pushPossivel()) return;
+  let marcado = false;
+  const ping = async ({ sair = false } = {}) => {
+    const fora = sair || document.hidden;
+    if ((fora && !marcado) || !pushPossivel()) return;
     try {
       const registro = await navigator.serviceWorker.getRegistration('/sw.js');
       const endpoint = (await registro?.pushManager.getSubscription())?.endpoint;
       if (!endpoint) return;
-      await fetch('/api/push/presenca', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await csrf() }, body: JSON.stringify({ endpoint }) });
+      marcado = !fora;
+      await fetch('/api/push/presenca', { method: 'POST', keepalive: fora, headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await csrf() }, body: JSON.stringify(fora ? { endpoint, fora: true } : { endpoint, vendo: conversaNaTela() }) });
     } catch { /* sem rede: o push volta a valer */ }
   };
   ping();
-  document.addEventListener('visibilitychange', ping);
-  return setInterval(ping, intervaloMs);
+  document.addEventListener('visibilitychange', () => ping());
+  // A conversa na tela trocou (conversa.js): a presença diz a nova na hora.
+  document.addEventListener('painel-vendo', () => ping());
+  addEventListener('pagehide', () => ping({ sair: true }));
+  return setInterval(() => ping(), intervaloMs);
 }

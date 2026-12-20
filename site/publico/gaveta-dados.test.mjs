@@ -44,3 +44,10 @@ test('cadernoDoAgente: o caderno do agente na memória do dono; a Revy é "revy"
   assert.equal(cadernoDoAgente(m, 'dev'), null);
   assert.equal(cadernoDoAgente(null, 'dev'), null);
 });
+
+test('Me avisar: três níveis na ordem da tela, com o rótulo de cada um; nível desconhecido mostra Tudo', async () => {
+  const { NIVEIS_DE_AVISO, rotuloDoNivel } = await import('./gaveta-dados.mjs');
+  assert.deepEqual(NIVEIS_DE_AVISO.map((n) => n.nivel), ['tudo', 'precisa', 'nada']);
+  assert.equal(rotuloDoNivel('precisa'), 'Quando precisar de você');
+  assert.equal(rotuloDoNivel('outro'), 'Tudo');
+});

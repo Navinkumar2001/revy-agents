@@ -1,7 +1,7 @@
 // Avisos do sino: um aberto por lead e tipo. O Telegram reaproveita ./aviso-telegram.mjs.
 import { erro } from "../comum/util.mjs";
 
-export { avisarNoTelegram } from "./aviso-telegram.mjs";
+export { avisarDoAgente, avisarNoTelegram } from "./aviso-telegram.mjs";
 
 export const TIPOS_DE_AVISO = ["respondeu", "esperando", "desistiu", "sem-print", "sem-link", "desconectado", "nao-enviado", "respostas-paradas", "respostas-sem-modelo", "molde-ruim"];
 

@@ -20,7 +20,7 @@ import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { erro } from "../comum/util.mjs";
 import { criarSessao } from "../conexoes/whatsapp-pessoal/sessao.mjs";
 import { donoDe as donoDaInstalacao, lerPessoas } from "../pessoas/pessoa.mjs";
-import { avisar, avisarNoTelegram, textoDoAviso } from "./avisos.mjs";
+import { avisar, avisarDoAgente, textoDoAviso } from "./avisos.mjs";
 import { criarChegada, nomeSeguro } from "./chegada.mjs";
 import { pastaDaProspeccao } from "./config.mjs";
 import { criarDespacho } from "./despacho.mjs";
@@ -40,7 +40,7 @@ const CAIDAS = new Set(["deslogada", "recusada", "substituida"]);
 export function criarServico({
   raiz, casa = homedir(), pasta = pastaDoServico(raiz, { casa }), abrirBanco, abrirSocket, agora = Date.now, ociosoMs = OCIOSO_MS,
   tiqueMs = TIQUE_MS, minutoMs = MINUTO_MS, silencioMs, esperaAckMs, liberado, agendar, gerarPrint, base = "", dizer = () => {}, aoEncerrar = () => {},
-  telegram = (aviso) => avisarNoTelegram({ raiz, ...aviso }),
+  telegram = (aviso) => avisarDoAgente({ raiz, ...aviso }),
   donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
 }) {
   const token = randomBytes(32).toString("hex"), sessoes = new Map(), guardas = new Map(), ocupados = new Set(), reconferir = new Set(), esperandoBanco = new Set();

@@ -189,7 +189,7 @@ if (botao) {
   // fica 6 s na linha embaixo do cabeçalho.
   async function limparTudo() {
     const chaves = [...gaveta.querySelectorAll('.notif-scroll li.notif-item[data-chave]:not(.resolvido)')].map(li => li.dataset.chave);
-    const modelos = [...chaves.map(c => listados.get(c)).filter(Boolean), ...avisosVisiveis().map(a => itemDoAviso(a))];
+    const modelos = [...chaves.map(c => listados.get(c)).filter(Boolean), ...avisosVisiveis().map(a => itemDoAviso(a, { agentes }))];
     const decididos = feitos.size; feitos.clear();
     if (!modelos.length) { if (decididos) repintar(); return; }
     limpar.disabled = true;
@@ -308,7 +308,7 @@ if (botao) {
     let dia = null, ul = null;
     visiveis.slice(0, avisosMostrar).forEach((a, i) => {
       if (diaDe(a.quando) !== dia) { dia = diaDe(a.quando); filhos.push(el('p', rotuloDia(a.quando), 'notif-dia')); ul = el('ul', undefined, 'notif-itens'); filhos.push(ul); }
-      const m = itemDoAviso(a, { novo: i < destaque }); listados.set(m.chave, m);
+      const m = itemDoAviso(a, { novo: i < destaque, agentes }); listados.set(m.chave, m);
       ul.append(montarItem(m, { dispensar }));
     });
     if (visiveis.length > avisosMostrar) {
@@ -365,7 +365,7 @@ if (botao) {
     try {
       const r = await lerJunto('/api/agentes'); if (!r.ok) return;
       for (const a of (await r.json()).agentes ?? []) if (a?.id) agentes[a.id] = { nome: a.nome, personagem: a.personagem };
-      assinaturaVoce = ''; pintarVoce();
+      assinaturaVoce = ''; pintarVoce(); assinaturaSaber = ''; pintarSaber();
     } catch {}
   }
   async function lerColheita() {

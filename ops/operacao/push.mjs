@@ -19,6 +19,7 @@ const GUARDA_AVISOS_MS = 7 * 24 * 3600_000;
 const RECENTE_MS = 3600_000;
 const MAX_AVISOS = 10;
 const MAX_ENDPOINT = 1000;
+const CONVERSA = /^[0-9a-f-]{8,64}$/i;
 
 export function chavesVapid(raiz) {
   const arquivo = arquivoConexao(raiz, "vapid");
@@ -62,21 +63,37 @@ export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, co
       return { inscrito: true };
     },
     // O ping vem do painel visível naquele aparelho, com o endpoint da inscrição dele. Sem endpoint
-    // (aparelho sem push) não há o que segurar.
-    async marcarPresenca(pessoa, endpoint, agora = Date.now()) {
+    // (aparelho sem push) não há o que segurar. `vendo`: a conversa na tela (id), ou null. `fora`: a página saiu da
+    // tela; a presença acaba na hora, em vez de segurar o push pelos 90 s seguintes.
+    async marcarPresenca(pessoa, endpoint, agora = Date.now(), { vendo = null, fora = false } = {}) {
       if (typeof endpoint !== "string" || !endpoint) return;
-      await q("update push_inscricoes set visto = $3 where pessoa = $1 and endpoint = $2", [pessoa, endpoint, agora]);
+      const conversa = typeof vendo === "string" && CONVERSA.test(vendo) ? vendo.toLowerCase() : null;
+      try {
+        await q("update push_inscricoes set visto = $3, vendo = $4 where pessoa = $1 and endpoint = $2", [pessoa, endpoint, fora ? null : agora, fora ? null : conversa]);
+      } catch {
+        // Banco sem a migração 038: só a presença do aparelho, como antes.
+        await q("update push_inscricoes set visto = $3 where pessoa = $1 and endpoint = $2", [pessoa, endpoint, fora ? null : agora]);
+      }
     },
-    // { titulo, corpo, url, tag }. Não manda para o aparelho com o painel visível (a página já avisa);
-    // os outros aparelhos da pessoa recebem. Devolve quantos saíram.
-    async avisar(pessoa, aviso, { agora = Date.now() } = {}) {
+    // A pessoa está com a conversa aberta e visível em algum aparelho agora?
+    async vendo(pessoa, conversa, { agora = Date.now() } = {}) {
+      if (typeof conversa !== "string" || !conversa) return false;
+      try {
+        const { rows } = await q("select 1 from push_inscricoes where pessoa = $1 and vendo = $2 and visto is not null and visto > $3 limit 1", [pessoa, conversa.toLowerCase(), agora - PRESENCA_MS]);
+        return rows.length > 0;
+      } catch { return false; }
+    },
+    // { titulo, corpo, url, tag, icone? }. Não manda para o aparelho com o painel visível (a página já avisa);
+    // os outros aparelhos da pessoa recebem. Devolve quantos saíram. `presenca: false` (aviso de agente, que já
+    // conferiu se a pessoa vê a conversa) manda também ao aparelho com o painel aberto em outra tela.
+    async avisar(pessoa, aviso, { agora = Date.now(), presenca = true } = {}) {
       // Guarda para o app de desktop, que busca em vez de receber push. Falha aqui não segura o push.
       try {
         await q("insert into push_avisos (pessoa, aviso, quando) values ($1, $2, $3)", [pessoa, JSON.stringify(aviso), agora]);
         await q("delete from push_avisos where pessoa = $1 and quando < $2", [pessoa, agora - GUARDA_AVISOS_MS]);
       } catch { /* banco sem a migração 036 */ }
       const { rows: todas } = await q("select endpoint, chaves, visto from push_inscricoes where pessoa = $1", [pessoa]);
-      const rows = todas.filter((r) => r.visto == null || agora - Number(r.visto) >= PRESENCA_MS);
+      const rows = presenca ? todas.filter((r) => r.visto == null || agora - Number(r.visto) >= PRESENCA_MS) : todas;
       if (!rows.length) return 0;
       const { publicKey, privateKey } = vapid();
       let enviados = 0;
@@ -100,7 +117,7 @@ export function criarPush({ raiz, abrirBanco, env = process.env, enviar = (i, co
       const { rows } = await q("select id, aviso from push_avisos where pessoa = $1 and id > $2 and quando >= $3 order by id limit $4", [pessoa, ponto, agora - RECENTE_MS, MAX_AVISOS]);
       return {
         ultimo: String(ultimo),
-        avisos: rows.map((r) => ({ id: String(r.id), titulo: r.aviso.titulo, corpo: r.aviso.corpo, url: r.aviso.url, tag: r.aviso.tag })),
+        avisos: rows.map((r) => ({ id: String(r.id), titulo: r.aviso.titulo, corpo: r.aviso.corpo, url: r.aviso.url, tag: r.aviso.tag, ...(typeof r.aviso.icone === "string" && { icone: r.aviso.icone }) })),
       };
     },
   };

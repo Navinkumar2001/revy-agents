@@ -6,7 +6,7 @@ import { lerAgentes, slugDoNome } from "../agente/agentes.mjs";
 import { erro } from "../comum/util.mjs";
 import { PROSPECCAO_PADRAO } from "./config.mjs";
 import { donoDe as donoDaInstalacao, lerPessoas } from "../pessoas/pessoa.mjs";
-import { avisar as avisarDoLead, avisarNoTelegram } from "./avisos.mjs";
+import { avisar as avisarDoLead, avisarDoAgente } from "./avisos.mjs";
 import { barrarTexto } from "./barreira.mjs";
 import { verBusca } from "./busca.mjs";
 import { caminhoDoPrint, nomeSeguro } from "./chegada.mjs";
@@ -161,7 +161,7 @@ function nomeParaEnvio(escolhido, lead, listas) {
 export function criarTools({
   banco, buscas, raiz, agora = () => Date.now(), avisar = null, acordar = null, base = dominioDoAmbiente(),
   pastaAgente = (agente) => pastaDoAgente(raiz, agente), env = process.env, fetch = globalThis.fetch, regravarFoto,
-  telegram = (aviso) => avisarNoTelegram({ raiz, ...aviso }), donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
+  telegram = (aviso) => avisarDoAgente({ raiz, ...aviso }), donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
 }) {
   // Depois de enfileirar, o serviço despacha já. Serviço parado ou lento: em silêncio, o relógio dele pega depois.
   const acordarServico = acordar ?? (async (agente) => { try { await chamarServico(pastaDoServico(raiz), "/acordar", { agente }, { prazoMs: 3000 }); } catch { /* sem serviço */ } });

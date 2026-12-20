@@ -159,3 +159,17 @@ test('configuração pendente: placar no título, o que falta na linha de baixo 
   assert.equal(dispensado(m, new Map([['configuracao', 'abc123']])), true);
   assert.equal(dispensado(itemDaConfiguracao({ prontos: 1, total: 4, faltam: ['deepseek'], sessao: 'outra' }), new Map([['configuracao', 'abc123']])), false);
 });
+
+test('itemDoAviso de agente: rosto e nome do agente (id inventado), os de antes numa linha, link para a conversa ou o Quadro', () => {
+  const agentes = { 'zq-inventado-77': { nome: 'Faísca', personagem: 'ideias' } };
+  const m = itemDoAviso({ id: 'x', tipo: 'agente', agente: 'zq-inventado-77', titulo: 'PR pronta: Botão', texto: '', quando: Date.parse('2026-12-20T15:04:00Z'), link: '/conversa?abrir=abc', antes: ['Tem uma pergunta: Botão'] }, { agentes });
+  assert.equal(m.titulo, 'PR pronta: Botão.');
+  assert.equal(m.fazer, 'Antes: Tem uma pergunta: Botão.');
+  assert.deepEqual([m.quem.nome, m.quem.cor, m.quem.foto], ['Faísca', 'ideias', '/personagens/ideias-rosto.png']);
+  assert.deepEqual(m.pri, { rotulo: 'Abrir conversa', acao: 'link', href: '/conversa?abrir=abc' });
+  assert.equal(m.falhou, false);
+  const lead = itemDoAviso({ id: 'y', tipo: 'agente', agente: 'zq-sumiu', titulo: 'Lead 3 quer fechar', quando: 0, link: '/prospeccao?agente=zq-sumiu' }, { agentes });
+  assert.equal(lead.pri.rotulo, 'Ver no Quadro');
+  assert.equal(lead.quem.cor, 'revy', 'agente que sumiu: o rosto padrão');
+  assert.equal(itemDoAviso({ id: 'z', tipo: 'agente', titulo: 'x', quando: 0, link: 'https://fora.exemplo/' }).pri, null, 'link de fora não vira botão');
+});

@@ -2825,6 +2825,81 @@ test('gaveta em 390: cobre a tela, com voltar e fechar; a Revy tem memória com 
   assert.deepEqual(r.erros, []);
 });
 
+// ---- "Me avisar" (notificações iguais para todo agente): a linha na gaveta e a subtela com os três níveis ----
+const PRINTS_AVISOS = process.env.PRINTS_AVISOS;
+const printAvisos = async (p, nome) => { if (!PRINTS_AVISOS) return; mkdirSync(PRINTS_AVISOS, { recursive: true }); await p.screenshot({ path: join(PRINTS_AVISOS, nome) }); };
+const meAvisar = (gravados) => async (p) => {
+  await p.route('**/api/avisos/me-avisar**', async (x) => {
+    const agente = new URL(x.request().url()).searchParams.get('agente') ?? JSON.parse(x.request().postData() || '{}').agente;
+    if (x.request().method() === 'POST') {
+      const { nivel } = JSON.parse(x.request().postData());
+      if (gravados.falhar) return x.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ erro: 'Não consegui guardar agora. Tente de novo em instantes.' }) });
+      gravados[agente] = nivel; return x.fulfill({ contentType: 'application/json', body: JSON.stringify({ nivel }) });
+    }
+    return x.fulfill({ contentType: 'application/json', body: JSON.stringify({ agente, nivel: gravados[agente] ?? 'tudo', niveis: ['tudo', 'precisa', 'nada'] }) });
+  });
+};
+for (const [agente, rotulo] of [['zq-inventado-77', 'agente comum de id inventado'], ['desenvolvedor-2', 'agente de cards']]) {
+  test(`gaveta: "Me avisar" com três níveis, o escolhido grava por agente e a linha mostra (${rotulo})`, sem, async (t) => {
+    const gravados = {};
+    const r = await abrir(t, `/conversa?agente=${agente}`, { maisAgentes: { 'zq-inventado-77': { personagem: 'ideias', instrucoes: '', contas: [], nome: 'Faísca', faz: 'Junta ideias soltas' } },
+      preparar: async (p) => { await meAvisar(gravados)(p); if (agente === 'desenvolvedor-2') await stubEsteira({ card: CARD() })(p); } });
+    await r.p.locator('#cabeca-agente').waitFor();
+    await r.p.locator('#ajustes').click();
+    const linha = r.p.locator('#gv-avisos #gv-me-avisar');
+    await linha.waitFor();
+    assert.equal(await linha.locator('.gv-linha-valor').innerText(), 'Tudo');
+    assert.equal(await r.p.locator('#gaveta .gv-nota').innerText(), 'Vale só para você, em todos os seus aparelhos.');
+    await linha.click();
+    assert.equal(await r.p.locator('#gv-sub-titulo').innerText(), 'Me avisar');
+    const radios = r.p.locator('#gv-sub [role=radio]');
+    assert.deepEqual(await radios.evaluateAll((l) => l.map((b) => [b.querySelector('.gv-nivel-rotulo').textContent, b.getAttribute('aria-checked')])),
+      [['Tudo', 'true'], ['Quando precisar de você', 'false'], ['Nada', 'false']]);
+    await r.p.locator('#gv-sub [data-nivel="precisa"]').click();
+    await r.p.locator('#gv-sub .gv-msg', { hasText: 'Guardado: Quando precisar de você.' }).waitFor();
+    assert.deepEqual(r.posts.filter((x) => x.url === '/api/avisos/me-avisar').map((x) => x.corpo), [{ agente, nivel: 'precisa' }]);
+    assert.equal(gravados[agente], 'precisa');
+    // Setas mudam a escolha, como as amostras de cor.
+    await r.p.locator('#gv-sub [data-nivel="precisa"]').focus();
+    await r.p.keyboard.press('ArrowDown');
+    await r.p.locator('#gv-sub .gv-msg', { hasText: 'Guardado: Nada.' }).waitFor();
+    assert.equal(await r.p.evaluate(() => document.activeElement.dataset.nivel), 'nada');
+    // Esc volta à lista com o foco na linha, que já diz o nível novo.
+    await r.p.keyboard.press('Escape');
+    assert.equal(await r.p.evaluate(() => document.activeElement.id), 'gv-me-avisar');
+    assert.equal(await linha.locator('.gv-linha-valor').innerText(), 'Nada');
+    assert.deepEqual(r.erros, []);
+  });
+}
+
+test('gaveta: "Me avisar" que não grava volta à escolha de antes e diz o que houve', sem, async (t) => {
+  const gravados = { financas: 'precisa', falhar: true };
+  const r = await abrir(t, '/conversa?agente=financas', { preparar: meAvisar(gravados) });
+  await r.p.locator('#ajustes').click();
+  await r.p.locator('#gv-me-avisar', { hasText: 'Quando precisar de você' }).click();
+  await r.p.locator('#gv-sub [data-nivel="tudo"]').click();
+  await r.p.locator('#gv-sub .gv-msg', { hasText: 'Não consegui guardar agora.' }).waitFor();
+  assert.equal(await r.p.locator('#gv-sub [aria-checked=true]').getAttribute('data-nivel'), 'precisa');
+  assert.deepEqual(r.erros, []);
+});
+
+test('gaveta: prints do "Me avisar" (1440 e 390, claro e escuro)', { ...sem, skip: !CHROME || !PRINTS_AVISOS }, async (t) => {
+  for (const [largura, altura] of [[1440, 900], [390, 844]]) {
+    for (const tema of ['light', 'dark']) {
+      const r = await abrir(t, '/conversa?agente=zq-inventado-77', { largura, altura, maisAgentes: { 'zq-inventado-77': { personagem: 'ideias', instrucoes: 'Anote tudo em tópicos.', contas: [], nome: 'Faísca', faz: 'Junta ideias soltas' } },
+        preparar: async (p) => { await meAvisar({ 'zq-inventado-77': 'precisa' })(p); await p.addInitScript((t) => { try { localStorage.setItem('revy-tema', t); } catch {} }, tema); await p.emulateMedia({ colorScheme: tema }); } });
+      await r.p.locator('#ajustes').click();
+      await r.p.locator('#gv-me-avisar').waitFor();
+      await r.p.locator('#gv-principal .gv-corpo').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+      await printAvisos(r.p, `gaveta-${largura}-${tema === 'light' ? 'claro' : 'escuro'}.png`);
+      await r.p.locator('#gv-me-avisar').click();
+      await r.p.locator('#gv-sub [aria-checked=true]').waitFor();
+      await r.p.waitForTimeout(300);
+      await printAvisos(r.p, `me-avisar-${largura}-${tema === 'light' ? 'claro' : 'escuro'}.png`);
+    }
+  }
+});
+
 // ---- Publicar agora: o botão na linha "Sobe às" enquanto o deploy segura os 10 minutos ----
 const SOBE_ANDAMENTO = () => [LINHA('m', 'Entrou na main.', AGORA - 120_000), LINHA('s', 'Sobe às 14:10.', AGORA - 110_000)];
 const ESPERA = { sha: 'd'.repeat(40), sobeAs: new Date(AGORA + 8 * 60_000).toISOString() };

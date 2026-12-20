@@ -423,7 +423,7 @@ export function criarEsteira({
     }
     // Entrou em conferir: o dono é avisado com o que falta (o aviso do merge no ar sai pelo no-ar, como no feito).
     if (avisos?.dizer && !calado && r.antes !== r.depois.estado && r.depois.estado === "conferir") {
-      acompanhar(Promise.resolve().then(() => avisos.dizer(`Conferir no ar: ${r.depois.titulo} (${r.depois.repo}): ${r.depois.motivo}`, r.depois.conversa)).then(
+      acompanhar(Promise.resolve().then(() => avisos.dizer(`Conferir no ar: ${r.depois.titulo} (${r.depois.repo}): ${r.depois.motivo}`, r.depois.conversa, { evento: "conferir" })).then(
         (a) => (a?.erro ? anotar(numero, "aviso-falhou", { erro: a.erro }) : undefined),
         (e) => anotar(numero, "aviso-falhou", { erro: String(e?.message ?? e) })));
     }

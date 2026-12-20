@@ -3,7 +3,7 @@
 // (executor.mjs). Portado de antigo:servidor.mjs `vigiarUmaVez`, com o silêncio de 15 s.
 //
 // O estado vive em `controle.despertador`; o jid é a chave dos pendentes. Nada de texto de lead sai daqui: o lote leva ids e ts.
-import { avisar, avisarNoTelegram, textoDoAviso } from "./avisos.mjs";
+import { avisar, avisarDoAgente, textoDoAviso } from "./avisos.mjs";
 import { nomeSeguro } from "./chegada.mjs";
 import { ehClaudeCodeOpencode } from "../agente/modelo.mjs";
 import { abandonou, comecou, lerDespertador, ligar, mudarDespertador, prontas, respondida, SILENCIO_MS, terminou } from "./despertador.mjs";
@@ -20,7 +20,7 @@ const foraDoLote = (lead, agente) => !lead || lead.agente !== agente || lead.ass
 export function criarRespostas({
   banco, raiz, agora = Date.now, silencioMs = SILENCIO_MS, base = "", dizer = () => {},
   configDe, donoDe = () => null,
-  telegram = (aviso) => avisarNoTelegram({ raiz, ...aviso }),
+  telegram = (aviso) => avisarDoAgente({ raiz, ...aviso }),
 }) {
   const emCurso = new Set(), timers = new Map();
   let parado = false;

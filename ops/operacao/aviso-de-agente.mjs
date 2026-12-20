@@ -1,0 +1,148 @@
+// Aviso de agente: o ponto único que decide para onde vai o que um agente tem a dizer ao dono fora da conversa (resposta
+// pronta, pergunta do card, PR pronta, travou, conferir, no ar, lead esperando, rotina que terminou). Vale igual para todo
+// agente, inclusive os criados depois: nada aqui olha nome nem tipo.
+//
+// - Push: o nome e o rosto do agente, um título curto e o link para a conversa (ou para o card, que é uma conversa). Passa pelo
+//   "Me avisar" da pessoa para aquele agente (`tudo`, `precisa`, `nada`). Com a conversa aberta e visível em algum aparelho, não
+//   sai push: ela já está vendo. Fora isso sai em todos os aparelhos, também no que tem o painel aberto em outra tela.
+// - Sino: os eventos de estado (`noSino`), com o rosto do agente; vários da mesma conversa ainda não lidos viram um item só.
+// - Telegram: quem chama passa o envio de sempre (`telegram`), que roda primeiro e do mesmo jeito; o resto nunca o segura.
+//
+// Sem barulho: vários avisos da mesma conversa em menos de `janelaMs` viram um push só, que sai no fim da janela com o último
+// título e quantos vieram. A `tag` é a da conversa, então o aparelho troca a notificação velha em vez de empilhar.
+import { lerAgentes, PERSONAGENS, REVY } from "../agente/agentes.mjs";
+import { bancoPreguicoso, urlDoBanco } from "../comum/banco.mjs";
+import { registrarAviso } from "./avisos.mjs";
+import { criarPush } from "./push.mjs";
+
+export const NIVEIS = Object.freeze(["tudo", "precisa", "nada"]);
+export const NIVEL_PADRAO = "tudo";
+// Os eventos que pedem o dono: saem no "Quando precisar de você". Os outros (resposta pronta, no ar, rotina que terminou) só no "Tudo".
+export const PEDEM_O_DONO = Object.freeze(["pergunta", "plano", "travou", "pr-pronta", "conferir", "deploy-falhou", "lead", "rotina-falhou"]);
+export const JANELA_MS = 60_000;
+// A resposta pronta do chat: o push diz o agente no título e isto no corpo. O texto da resposta nunca vai (tela bloqueada).
+export const RESPONDEU = "Respondeu. Toque para ler.";
+const MAX_TITULO = 140;
+
+const curto = (t, max = MAX_TITULO) => { const s = String(t ?? "").replace(/\s+/g, " ").trim(); return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s; };
+const LINK_DO_PAINEL = /^\/(?!\/)[^\s\\]{0,300}$/;
+
+// O agente do aviso: nome e personagem do registro. Sem agente é a Revy; agente que sumiu ou registro ilegível: "O agente".
+export function quemAvisa(raiz, agente) {
+  const id = agente ?? REVY;
+  let a = null;
+  try { a = lerAgentes(raiz)[id] ?? null; } catch { /* registro ilegível */ }
+  const nome = typeof a?.nome === "string" && a.nome.trim() ? a.nome.trim() : "O agente";
+  const personagem = PERSONAGENS.includes(a?.personagem) ? a.personagem : REVY;
+  return { id, nome, personagem };
+}
+
+// O corpo do push: título é o nome do agente, o corpo o que houve, o ícone o rosto dele. O texto da conversa nunca vai
+// (tela bloqueada): só o título curto que quem chama montou.
+export function formatoDoAviso(quem, { titulo, url, chave }) {
+  return { titulo: quem.nome, corpo: curto(titulo), url, tag: `agente-${chave}`, icone: `/personagens/${quem.personagem}-rosto.png`, agente: quem.id };
+}
+
+// O nível do "Me avisar" no banco (avisos_preferencias). Banco fora ou sem a migração: vale o padrão, e gravar falha com 503.
+export function preferenciasNoBanco(abrirBanco) {
+  const q = async (sql, v) => (await abrirBanco()).consultar(sql, v);
+  return {
+    async ler(pessoa, agente) {
+      try {
+        const { rows } = await q("select nivel from avisos_preferencias where pessoa = $1 and agente = $2", [pessoa, agente ?? REVY]);
+        return NIVEIS.includes(rows[0]?.nivel) ? rows[0].nivel : NIVEL_PADRAO;
+      } catch { return NIVEL_PADRAO; }
+    },
+    async gravar(pessoa, agente, nivel) {
+      if (!NIVEIS.includes(nivel)) throw Object.assign(new Error("Escolha tudo, precisa ou nada."), { status: 400 });
+      try {
+        await q("insert into avisos_preferencias (pessoa, agente, nivel) values ($1, $2, $3) on conflict (pessoa, agente) do update set nivel = excluded.nivel", [pessoa, agente ?? REVY, nivel]);
+      } catch { throw Object.assign(new Error("Não consegui guardar agora. Tente de novo em instantes."), { status: 503 }); }
+      return { nivel };
+    },
+  };
+}
+
+// O nível deixa passar o evento?
+export const passaNoNivel = (nivel, evento) => nivel === "tudo" || (nivel === "precisa" && PEDEM_O_DONO.includes(evento));
+
+/**
+ * `push`: o de ops/operacao/push.mjs (avisar, vendo). `preferencias`: { ler(pessoa, agente) }. `sino(dados)`: registrarAviso.
+ * No `avisar`: `titulo` é a linha curta do push e do sino; `texto` (opcional) só no sino, recolhido; `link` (caminho do painel)
+ * vale no lugar da conversa; `telegram()` é o envio de sempre de quem chama.
+ * `avisar` nunca lança e devolve o que saiu: { telegram, sino, push } (push: 'saiu', 'junto', 'vendo', 'nivel', 'sem-pessoa').
+ */
+export function criarAvisoDeAgente({ raiz, push, preferencias, agora = () => Date.now(), janelaMs = JANELA_MS, relogio = { esperar: (fn, ms) => setTimeout(fn, ms), parar: (t) => clearTimeout(t) }, sino = (dados) => registrarAviso(raiz, dados), erro = (m) => console.error(m) }) {
+  // `${pessoa}|${chave}` -> { ultimo, juntos: [aviso], timer }
+  const janelas = new Map();
+  const mandar = async (pessoa, aviso) => {
+    try { await push.avisar(pessoa, aviso, { agora: agora(), presenca: false }); } catch (e) { erro(`aviso de agente: o push falhou: ${e?.message ?? e}`); }
+  };
+  const fechar = (chave) => {
+    const j = janelas.get(chave);
+    if (!j) return;
+    j.timer = null;
+    if (!j.juntos.length) { janelas.delete(chave); return; }
+    const juntos = j.juntos.splice(0), ultimo = juntos.at(-1), mais = juntos.length - 1;
+    const aviso = mais ? { ...ultimo.aviso, corpo: curto(`${ultimo.aviso.corpo} E mais ${mais} ${mais === 1 ? "aviso" : "avisos"}.`, 180) } : ultimo.aviso;
+    j.ultimo = agora();
+    j.timer = relogio.esperar(() => fechar(chave), janelaMs); j.timer?.unref?.();
+    return mandar(ultimo.pessoa, aviso);
+  };
+
+  async function avisar({ pessoa, agente = null, evento, titulo, texto = "", conversa = null, link = null, noSino = false, telegram = null }) {
+    const saida = { telegram: null, sino: false, push: null };
+    // 1. O Telegram de sempre, primeiro e sem depender do resto.
+    if (typeof telegram === "function") {
+      try { saida.telegram = await telegram(); } catch (e) { saida.telegram = { erro: String(e?.message ?? e) }; }
+    }
+    try {
+      const quem = quemAvisa(raiz, agente);
+      const url = typeof link === "string" && LINK_DO_PAINEL.test(link) ? link : conversa ? `/conversa?abrir=${encodeURIComponent(conversa)}` : "/conversa";
+      const chave = conversa ?? `${quem.id}-${evento}`;
+      let vendo = false;
+      if (pessoa && conversa && typeof push.vendo === "function") { try { vendo = await push.vendo(pessoa, conversa, { agora: agora() }); } catch { vendo = false; } }
+      // 2. O sino: só os eventos de estado; a pergunta ou a resposta que a pessoa já está vendo não ficam lá.
+      if (noSino && !(vendo && (evento === "pergunta" || evento === "resposta"))) {
+        saida.sino = Boolean(sino({ tipo: "agente", agente: quem.id, titulo: curto(titulo, 120), texto, agora: agora(), link: url, chave: `agente-${chave}` }));
+      }
+      // 3. O push.
+      if (!pessoa) { saida.push = "sem-pessoa"; return saida; }
+      if (vendo) { saida.push = "vendo"; return saida; }
+      const nivel = await preferencias.ler(pessoa, quem.id);
+      if (!passaNoNivel(nivel, evento)) { saida.push = "nivel"; return saida; }
+      const aviso = formatoDoAviso(quem, { titulo, url, chave });
+      const id = `${pessoa}|${chave}`, j = janelas.get(id);
+      if (j && agora() - j.ultimo < janelaMs) {
+        j.juntos.push({ pessoa, aviso });
+        if (!j.timer) { j.timer = relogio.esperar(() => fechar(id), Math.max(0, j.ultimo + janelaMs - agora())); j.timer?.unref?.(); }
+        saida.push = "junto";
+        return saida;
+      }
+      if (j?.timer) relogio.parar(j.timer);
+      const nova = { ultimo: agora(), juntos: [], timer: null };
+      janelas.set(id, nova);
+      // A janela fecha sozinha: sem nada junto, ela some; com algo, o resumo sai.
+      nova.timer = relogio.esperar(() => fechar(id), janelaMs); nova.timer?.unref?.();
+      await mandar(pessoa, aviso);
+      saida.push = "saiu";
+    } catch (e) {
+      erro(`aviso de agente: ${e?.message ?? e}`);
+    }
+    return saida;
+  }
+
+  return { avisar, janelas };
+}
+
+// O aviso de agente dos processos fora do painel (o timer das rotinas, o serviço da Prospecção): um por raiz e processo, para a
+// janela de agrupar valer entre uma chamada e outra. Sem banco (testes, instalação sem Postgres): null, e quem chama segue sem push.
+const doAmbiente = new Map();
+export function avisoDoAmbiente(raiz, { env = process.env } = {}) {
+  if (!raiz || !urlDoBanco({ raiz, env })) return null;
+  if (!doAmbiente.has(raiz)) {
+    const abrirBanco = bancoPreguicoso({ raiz, env });
+    doAmbiente.set(raiz, criarAvisoDeAgente({ raiz, push: criarPush({ raiz, abrirBanco, env }), preferencias: preferenciasNoBanco(abrirBanco) }).avisar);
+  }
+  return doAmbiente.get(raiz);
+}

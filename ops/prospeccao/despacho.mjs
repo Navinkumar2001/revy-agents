@@ -10,7 +10,7 @@ import { isAbsolute, join } from "node:path";
 import { lerAgentes } from "../agente/agentes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { donoDe as donoDaInstalacao, lerPessoas } from "../pessoas/pessoa.mjs";
-import { avisar, avisarNoTelegram } from "./avisos.mjs";
+import { avisar, avisarDoAgente } from "./avisos.mjs";
 import { barrarTexto } from "./barreira.mjs";
 import { nomeSeguro } from "./chegada.mjs";
 import { pastaDaProspeccao } from "./config.mjs";
@@ -57,7 +57,7 @@ function modeloPadrao(chave) {
 export function criarDespacho({
   banco, raiz, sessaoDe, guardaDe = () => null, ocupados = new Set(), reconferir = new Set(), conferirDe = async () => {}, agora = Date.now, sortear = Math.random,
   liberado = ENVIO_LIBERADO, esperaAckMs = 20_000, despertar = () => {}, base = "",
-  telegram = (aviso) => avisarNoTelegram({ raiz, ...aviso }), donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
+  telegram = (aviso) => avisarDoAgente({ raiz, ...aviso }), donoDe = () => donoDaInstalacao(lerPessoas(raiz)),
   configDe = (agente) => lerAgentes(raiz)[agente]?.prospeccao,
   pastaDePrints = (agente) => join(pastaDaProspeccao(lerCliente(raiz), homedir(), agente), "prints"),
   agendar = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return () => clearTimeout(t); },

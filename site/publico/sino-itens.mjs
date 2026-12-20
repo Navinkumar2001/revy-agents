@@ -183,9 +183,19 @@ export const ordenar = (itens) => [...itens].sort((a, b) => classeDe(a) - classe
 // Linha de comando, caminho de arquivo e .env não são para quem lê o aviso: saem do texto.
 const TECNICO = /(\.mjs\b|\.env\b|--env-file|^\s*(node|npm|sudo|ssh|cd)\s)/i;
 const mesmoTexto = (a, b) => String(a).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') === String(b).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-export function itemDoAviso(a, { novo = false } = {}) {
+// Aviso de agente (tipo `agente`, ops/operacao/aviso-de-agente.mjs): o rosto e o nome dele; os avisos de antes da mesma conversa
+// (`antes`) ficam numa linha só, e o botão abre a conversa ou o card.
+export function itemDoAviso(a, { novo = false, agentes = {} } = {}) {
   const hora = new Date(a.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   let titulo, linhas = String(a.texto ?? '').split('\n').filter((l) => l.trim() && !TECNICO.test(l));
+  if (a.tipo === 'agente') {
+    const rosto = agenteDe(a.agente, agentes), quem = { ...rosto, foto: `/personagens/${rosto.cor}-rosto.png` }, antes = Array.isArray(a.antes) ? a.antes.filter((t) => typeof t === 'string' && t.trim()) : [];
+    const texto = linhas.join('\n'), longo = texto.length > 180;
+    const fazer = [antes.length ? `Antes: ${antes.map((t) => ponto(t)).join(' ')}` : '', longo ? `${texto.slice(0, 160).trimEnd()}…` : texto].filter(Boolean).join('\n');
+    const link = linkSeguro(a.link);
+    return { chave: `aviso-${a.id}`, tipo: 'aviso', quem, titulo: ponto(maiuscula(a.titulo)), fazer, citacao: null, mais: longo ? { rotulo: 'Ver tudo', texto } : null,
+      pri: link ? { rotulo: /^\/prospeccao/.test(link) ? 'Ver no Quadro' : 'Abrir conversa', acao: 'link', href: link } : null, sec: null, onde: `${quem.nome} · ${hora}`, vence: null, novo, falhou: false };
+  }
   if (a.tipo === 'rotina') titulo = `A rotina ${a.titulo} terminou.`;
   else if (a.tipo === 'lembrete') titulo = linhas.length === 1 && linhas[0].length <= 140 && /^lembrete/i.test(linhas[0]) ? ponto(linhas.shift()) : `Lembrete: ${ponto(minuscula(a.titulo))}`;
   else titulo = ponto(maiuscula(a.titulo));
@@ -228,7 +238,9 @@ export function itemDaProposta(p, { tipo, resumo, multi = false, agentes = {}, a
 export function montarItem(m, acoes = {}) {
   const el = (tag, texto, classe) => { const n = document.createElement(tag); if (texto !== undefined && texto !== null) n.textContent = texto; if (classe) n.className = classe; return n; };
   const li = el('li', undefined, `notif-item${m.novo ? ' novo' : ''}${m.falhou ? ' falhou' : ''}`); li.dataset.chave = m.chave;
-  const rosto = el('span', m.quem.ini, `notif-rosto cor-${m.quem.cor}`); rosto.setAttribute('aria-hidden', 'true');
+  const rosto = el('span', m.quem.foto ? undefined : m.quem.ini, `notif-rosto cor-${m.quem.cor}${m.quem.foto ? ' com-foto' : ''}`); rosto.setAttribute('aria-hidden', 'true');
+  // O rosto do personagem (aviso de agente); a cor e a inicial ficam por baixo se a imagem não vier.
+  if (m.quem.foto) { const img = el('img'); img.src = m.quem.foto; img.alt = ''; img.width = 32; img.height = 32; img.addEventListener('error', () => { img.remove(); rosto.textContent = m.quem.ini; rosto.classList.remove('com-foto'); }); rosto.append(img); }
   li.append(rosto, el('p', m.titulo, 'notif-titulo'));
   if (m.fazer) li.append(el('p', m.fazer, 'notif-fazer'));
   if (m.citacao) li.append(el('p', m.citacao, 'notif-citacao'));

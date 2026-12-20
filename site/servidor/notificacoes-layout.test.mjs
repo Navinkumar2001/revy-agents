@@ -30,7 +30,7 @@ const TIPOS = { '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/java
 
 // `multipessoa` é um booleano ou uma função lida a cada pedido (o servidor real lê o predicado a cada pedido).
 // `sino`: Map chave -> versão (o registro do servidor); sem ele, /api/sino/* é 404 como servidor sem a rota.
-async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = false, aprovacoes = [], decididos = [], prospeccao = null, sino = null, postsDoSino = [], configuracoes = null } = {}) {
+async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = false, aprovacoes = [], decididos = [], prospeccao = null, sino = null, postsDoSino = [], configuracoes = null, avisos = null, agentes = null } = {}) {
   const multi = () => typeof multipessoa === 'function' ? multipessoa() : multipessoa;
   const servidor = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://local'), caminho = url.pathname;
@@ -48,7 +48,8 @@ async function pagina(t, { pendentes = [], contexto = 'editor', multipessoa = fa
       return json(res, { ok: true });
     }
     if (caminho === '/api/fila') return json(res, { pendentes, ...(multi() ? { multipessoa: true } : {}) });
-    if (caminho === '/api/avisos') return json(res, { avisos: [{ id: 'a1', tipo: 'rotina', titulo: 'Resumo das horas', texto: '42 horas', quando: Date.now() }], novos: 1 });
+    if (caminho === '/api/avisos') return json(res, avisos ?? { avisos: [{ id: 'a1', tipo: 'rotina', titulo: 'Resumo das horas', texto: '42 horas', quando: Date.now() }], novos: 1 });
+    if (agentes && caminho === '/api/agentes') return json(res, { agentes });
     if (caminho === '/api/aprovacoes/decidir') {
       let dados = ''; for await (const pedaco of req) dados += pedaco;
       const corpo = JSON.parse(dados); decididos.push(corpo); const i = aprovacoes.findIndex(x => x.id === corpo.id); if (i >= 0) aprovacoes.splice(i, 1);
@@ -180,6 +181,39 @@ test('aviso de rotina acende só o ponto, sem número; fica em Para saber; abrir
   assert.equal(await p.locator('.saber .notif-item.novo').count(), 1, 'o aviso novo leva o ponto aceso');
   assert.equal(await p.locator('.voce .notif-item').count(), 0, 'aviso não entra em Precisa de você');
   await p.waitForFunction(() => document.querySelector('#notif-n')?.hidden === true);
+});
+
+// Aviso de agente (ops/operacao/aviso-de-agente.mjs): o rosto do personagem, o nome do agente, os avisos de antes da mesma conversa
+// numa linha e o botão para a conversa. Agente de id inventado. Prints: PRINTS_AVISOS=<pasta>.
+test('aviso de agente no sino: rosto e nome do agente, os de antes juntos e Abrir conversa', { skip: !CHROME, timeout: 60000 }, async t => {
+  const conversa = '00000000-0000-4000-8000-000000000042';
+  const p = await pagina(t, { agentes: [{ id: 'zq-inventado-77', nome: 'Faísca', personagem: 'ideias' }], avisos: { novos: 2, avisos: [
+    { id: 'b2', tipo: 'agente', agente: 'zq-inventado-77', titulo: 'PR pronta: Botão de exportar', texto: '', quando: Date.now(), link: `/conversa?abrir=${conversa}`, chave: `agente-${conversa}`, antes: ['Plano pronto para aprovar: Botão de exportar', 'Tem uma pergunta: Botão de exportar'] },
+    { id: 'b1', tipo: 'agente', agente: 'zq-prosp-5', titulo: 'Lead 12 quer fechar', texto: 'Pediu o PIX para fechar hoje.', quando: Date.now() - 60_000, link: '/prospeccao?agente=zq-prosp-5' },
+  ] } });
+  await p.click('#notif-botao');
+  const item = p.locator('.saber .notif-item').first();
+  await item.waitFor();
+  await p.waitForFunction(() => document.querySelector('.saber .notif-item .notif-rosto img')?.complete);
+  assert.equal(await item.locator('.notif-titulo').innerText(), 'PR pronta: Botão de exportar.');
+  assert.equal(await item.locator('.notif-fazer').innerText(), 'Antes: Plano pronto para aprovar: Botão de exportar. Tem uma pergunta: Botão de exportar.');
+  assert.match(await item.locator('.notif-meta').innerText(), /^Faísca · \d\d:\d\d$/);
+  assert.equal(await item.locator('.notif-rosto img').getAttribute('src'), '/personagens/ideias-rosto.png');
+  assert.equal(await item.locator('a.notif-pri').getAttribute('href'), `/conversa?abrir=${conversa}`);
+  assert.equal(await item.locator('a.notif-pri').innerText(), 'Abrir conversa');
+  const outro = p.locator('.saber .notif-item').nth(1);
+  assert.equal(await outro.locator('a.notif-pri').innerText(), 'Ver no Quadro');
+  assert.equal(await outro.evaluate(n => n.classList.contains('falhou')), false, 'aviso de agente não é alerta vermelho');
+  if (process.env.PRINTS_AVISOS) {
+    const { mkdirSync } = await import('node:fs'); mkdirSync(process.env.PRINTS_AVISOS, { recursive: true });
+    for (const tema of ['light', 'dark']) for (const largura of [1440, 390]) {
+      await p.emulateMedia({ colorScheme: tema, reducedMotion: 'reduce' });
+      await p.evaluate(x => { if (x === 'light') document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme; }, tema);
+      await p.setViewportSize({ width: largura, height: largura > 500 ? 900 : 844 });
+      await p.waitForTimeout(200);
+      await p.screenshot({ path: join(process.env.PRINTS_AVISOS, `sino-${largura}-${tema === 'light' ? 'claro' : 'escuro'}.png`) });
+    }
+  }
 });
 
 const FOTOS = process.env.FOTOS_NOTIF;

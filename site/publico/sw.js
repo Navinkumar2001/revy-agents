@@ -24,7 +24,8 @@ self.addEventListener('push', evento => {
   const opcoes = {
     body: typeof aviso.corpo === 'string' ? aviso.corpo : '',
     tag: typeof aviso.tag === 'string' ? aviso.tag : undefined,
-    icon: '/icone-192.png',
+    // Aviso de agente (ops/operacao/aviso-de-agente.mjs): o rosto do agente; o resto, o ícone do painel.
+    icon: typeof aviso.icone === 'string' && /^\/personagens\/[a-z]+-rosto\.png$/.test(aviso.icone) ? aviso.icone : '/icone-192.png',
     badge: '/icone-192.png',
     data: { url: typeof aviso.url === 'string' && aviso.url.startsWith('/') ? aviso.url : '/conversa' },
   };

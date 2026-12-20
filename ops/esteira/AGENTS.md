@@ -27,7 +27,9 @@ as perguntas e decide o merge. Ligada por `modulos.desenvolvedor` em `config/cli
 - `voz.mjs`: os textos que o servidor diz na conversa (`LINHAS`, `LI`) e as fases dele (`FASES`). Viram eventos `andamento` (`dizer`).
 - `situacao.mjs`: o bloco "Situação agora" de todo pedido de etapa (onde roda, PR, estado do deploy). Dev aberto por mensagem do dono, sem conflito,
   recebe o pedido curto (`pedidoDoDono`, em `etapas.mjs`), sem `/implement`.
-- `avisos.mjs`: uma linha no Telegram quando o card entra em `pr-pronta` ou `travou`.
+- `avisos.mjs`: uma linha no Telegram quando o card entra em `pr-pronta` ou `travou`, a pergunta, o plano e a resposta. Com `avisarAgente`
+  (o painel passa o de `ops/operacao/aviso-de-agente.mjs`), o mesmo evento vai também ao push e ao sino do dono, depois do Telegram e sem mudar
+  o que ele devolve. `dizer` só vai além do Telegram com `{ evento }` (`conferir`, `no-ar`, `deploy-falhou`).
 - Rotas do painel: `site/servidor/esteira.mjs` (`/api/esteira/*`), só montam respostas; quem decide é `criarEsteira`.
 
 ## Invariantes

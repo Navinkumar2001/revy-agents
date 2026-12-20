@@ -4,6 +4,7 @@ import { botDoAgente, lerAgentes, variavelDoBot } from "../agente/agentes.mjs";
 import { lerVariaveis } from "../comum/env-arquivo.mjs";
 import { enviarTelegram } from "../canal/telegram.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
+import { avisoDoAmbiente } from "../operacao/aviso-de-agente.mjs";
 
 /** @returns {Promise<boolean>} se mandou. Nunca lança. */
 export async function avisarNoTelegram({ raiz, agente, dono, link, texto = null }, { enviar = enviarTelegram, variaveis = () => lerVariaveis(raiz) } = {}) {
@@ -18,4 +19,21 @@ export async function avisarNoTelegram({ raiz, agente, dono, link, texto = null 
   } catch {
     return false;
   }
+}
+
+// Só o caminho do painel ("/prospeccao?agente=…"): o link do Telegram vem absoluto quando há domínio.
+const caminhoDoLink = (link) => { try { const u = new URL(String(link ?? ""), "http://painel.invalid"); return `${u.pathname}${u.search}`; } catch { return null; } };
+
+/**
+ * O aviso da Prospecção a quem manda, igual ao de qualquer agente (ops/operacao/aviso-de-agente.mjs): o Telegram de sempre,
+ * pelo bot do agente, e o push com o nome do agente e o link do Quadro. O sino da Prospecção já é a tabela prospeccao_avisos.
+ * Sem banco (testes): só o Telegram. @returns {Promise<boolean>} se o Telegram mandou, como avisarNoTelegram. Nunca lança.
+ */
+export async function avisarDoAgente(aviso, { avisar = avisoDoAmbiente(aviso?.raiz), ...deps } = {}) {
+  const telegram = () => avisarNoTelegram(aviso, deps);
+  if (!avisar) return telegram();
+  try {
+    const s = await avisar({ pessoa: aviso.dono ?? null, agente: aviso.agente, evento: "lead", titulo: aviso.texto ?? "Um lead quer fechar.", link: caminhoDoLink(aviso.link), telegram });
+    return s.telegram === true;
+  } catch { return false; }
 }
