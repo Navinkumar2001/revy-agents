@@ -159,7 +159,7 @@ export function linhasDeAndamento(andamento, fase = null) {
   const linhas = (Array.isArray(andamento) ? andamento : []).filter((e) => e && typeof e.texto === 'string' && e.texto.trim() && Number.isFinite(Date.parse(e.quando)))
     .slice(-60).map((e, i) => {
       const ms = Date.parse(e.quando), texto = e.texto.trim();
-      return { id: String(e.id ?? `${i}:${ms}`), texto, ms, hora: horaBrt(ms), link: linkDoAndamento(e.link), noAr: /^Está no ar\b/.test(texto) };
+      return { id: String(e.id ?? `${i}:${ms}`), texto, ms, hora: horaBrt(ms), link: linkDoAndamento(e.link), noAr: /^Está no ar\b/.test(texto), etapa: e.etapa === true };
     });
   if (viva) {
     const i = linhas.findLastIndex((l) => l.texto.startsWith(viva.texto) && l.ms >= viva.desde - 30_000);

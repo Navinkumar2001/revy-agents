@@ -560,9 +560,9 @@ export function criarEsteira({
   async function publicarNoBrain(card) {
     try {
       const r = await publicar(raiz, card, { sincronizar });
-      if (r.commit === "pendente") await anotar(card.numero, "aviso", { texto: "O brain estava ocupado; os arquivos do card entram no próximo commit." });
-      for (const p of r.pulados ?? []) await anotar(card.numero, "aviso", { texto: `Não publiquei o ${p.arquivo} no brain: ${p.motivo}.` });
-    } catch (e) { await anotar(card.numero, "aviso", { texto: `Não publiquei os arquivos do card no brain: ${e.message}` }); }
+      if (r.commit === "pendente") await anotar(card.numero, "aviso", { texto: "O brain estava ocupado; os arquivos do card entram no próximo commit.", interno: true });
+      for (const p of r.pulados ?? []) await anotar(card.numero, "aviso", { texto: `Não publiquei o ${p.arquivo} no brain: ${p.motivo}.`, interno: true });
+    } catch (e) { await anotar(card.numero, "aviso", { texto: `Não publiquei os arquivos do card no brain: ${e.message}`, interno: true }); }
   }
 
   async function travar(numero, motivo, despacho, extra = {}) {
@@ -594,7 +594,7 @@ export function criarEsteira({
     try {
       const r = await ciclo.salvarWip({ conversa: card.conversa, titulo: card.titulo });
       if (r?.mudou) await anotar(card.numero, "wip", { etapa: "dev", commit: r.commit ?? null });
-      else if (r?.erro) await anotar(card.numero, "aviso", { texto: `Não consegui guardar o trabalho do Dev como WIP: ${mascarar(r.erro, segredos())}` });
+      else if (r?.erro) await anotar(card.numero, "aviso", { texto: `Não consegui guardar o trabalho do Dev como WIP: ${mascarar(r.erro, segredos())}`, interno: true });
     } catch { /* o limite segue: o que ficou na worktree continua lá */ }
   }
 
@@ -699,7 +699,7 @@ export function criarEsteira({
           // A sessão sumiu: a etapa recomeça do zero com sessão nova, uma vez, e só se esta rodada ainda é a dona do card.
           const nova = randomUUID();
           if (!(await mudar(banco, card.numero, { sessao: nova }, { despacho: entrada.despacho }))) { fecharPerguntas(entrada); soltar(entrada); return; }
-          await anotar(card.numero, "aviso", { texto: `A sessão da etapa ${etapa} não abriu no Claude Code; a etapa recomeçou do zero, sem o histórico.` });
+          await anotar(card.numero, "aviso", { texto: `A sessão da etapa ${etapa} não abriu no Claude Code; a etapa recomeçou do zero, sem o histórico.`, interno: true });
           if (entrada.encerrada) { soltar(entrada); return; }
           // O que o processo que não abriu tinha recebido vai de novo para este: o do pedido já está no `recomeco`.
           await entrada.gravando;
@@ -1082,9 +1082,9 @@ export function criarEsteira({
     // O HEAD que passou na checagem: o QA e o Review não podem mudá-lo.
     const cabeca = r.ok ? ((await ciclo.cabecaDoCard?.({ conversa: card.conversa })) ?? null) : null;
     await anotar(numero, "checagem", { ok: r.ok, saida: r.saida, assinatura: r.assinatura, comando: r.comando, volta: card.volta, mudou, ...(cabeca && { cabeca }), ...(r.semTestes && { semTestes: true }), ...(r.nadaLigado && { nadaLigado: true }), ...(daBase && { base: { falhas: daBase.falhas } }) });
-    if (daBase) await avisarSoNoCard(numero, "Os testes que falharam já falham na main; segui.");
-    if (r.semTestes) await avisarSoNoCard(numero, SEM_TESTES);
-    if (r.nadaLigado) await avisarSoNoCard(numero, NADA_LIGADO);
+    if (daBase) await avisarSoNoCard(numero, "Os testes que falharam já falham na main; segui.", { interno: true });
+    if (r.semTestes) await avisarSoNoCard(numero, SEM_TESTES, { interno: true });
+    if (r.nadaLigado) await avisarSoNoCard(numero, NADA_LIGADO, { interno: true });
     if (!r.ok) await anotar(numero, "volta", { origem: "checagem", itens: [r.saida] });
     // Verde sem diff só conta como volta sem progresso quando o Dev respondia ao QA ou ao Review: a vermelha já conta pela
     // checagem, e a decisão do dono pode não pedir mudança nenhuma (contarProgresso false).
@@ -1224,14 +1224,14 @@ export function criarEsteira({
     const d = await ciclo.descartarMudancas({ conversa: card.conversa, rotulo, manter: foto });
     // Sem o stash ou sem apagar o que ele criou, o worktree fica com o que não passou na checagem: não segue.
     if (d?.erro) return travar(numero, `Não consegui limpar o que o ${nome} deixou no worktree: ${d.erro}`, despacho);
-    if (d?.descartou) await anotar(numero, "aviso", { texto: `O ${nome} mexeu no código; guardei num stash e segui com o código que passou na checagem.`, rotulo });
+    if (d?.descartou) await anotar(numero, "aviso", { texto: `O ${nome} mexeu no código; guardei num stash e segui com o código que passou na checagem.`, rotulo, interno: true });
     if (d?.apagados?.length) {
       const lista = d.apagados.slice(0, 20), mais = d.apagados.length - lista.length;
       await anotar(numero, "apagados", { etapa, arquivos: lista, mais, texto: `Apaguei do worktree os arquivos novos que o ${nome} criou: ${lista.join(", ")}${mais ? ` e mais ${mais}` : ""}.` });
     }
     if (d?.novos?.length) {
       const mais = d.maisNovos ? ` e mais ${d.maisNovos}` : "";
-      await anotar(numero, "aviso", { texto: `Já havia arquivos novos no worktree antes do ${nome}; ficaram e entram no próximo commit do Dev: ${d.novos.join(", ")}${mais}.`, arquivos: d.novos, mais: d.maisNovos ?? 0 });
+      await anotar(numero, "aviso", { texto: `Já havia arquivos novos no worktree antes do ${nome}; ficaram e entram no próximo commit do Dev: ${d.novos.join(", ")}${mais}.`, arquivos: d.novos, mais: d.maisNovos ?? 0, interno: true });
     }
     const verde = lidos.filter((e) => e.tipo === "checagem" && e.dados?.ok === true).at(-1)?.dados?.cabeca;
     const agoraEm = await ciclo.cabecaDoCard?.({ conversa: card.conversa });
@@ -1496,8 +1496,9 @@ export function criarEsteira({
     if (ultimo !== texto) await anotar(numero, "aviso", { texto });
   }
   // O aviso que vale uma vez na vida do card (repo sem testes): não entra se o card já tem um aviso com o mesmo texto.
-  async function avisarSoNoCard(numero, texto) {
-    if (!(await eventos(banco, numero)).some((e) => e.tipo === "aviso" && e.dados?.texto === texto)) await anotar(numero, "aviso", { texto });
+  // `extra.interno`: o aviso do que a esteira resolveu sozinha (voz.mjs, avisoInterno).
+  async function avisarSoNoCard(numero, texto, extra = {}) {
+    if (!(await eventos(banco, numero)).some((e) => e.tipo === "aviso" && e.dados?.texto === texto)) await anotar(numero, "aviso", { texto, ...extra });
   }
 
   async function vigiarPR(card, ms) {

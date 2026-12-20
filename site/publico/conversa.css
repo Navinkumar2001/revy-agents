@@ -1027,20 +1027,22 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 @keyframes bt-pisca{50%{opacity:.35}}
 /* a frase do momento: etapa em cinza, a frase com o brilho correndo, o chevron e o detalhe em mono */
 .bt-cabeca{display:flex;align-items:center;gap:calc(8*var(--u));min-width:0}
+/* O rótulo ("Fazer · Rodando testes…") tem prioridade: o detalhe encolhe primeiro (flex-shrink bem maior) e some em tela
+   estreita; o rótulo só corta com reticências quando o detalhe já não ocupa nada. */
 .bt-frase{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650;letter-spacing:-.01em}
 .cv-cartao.bt .cv-cartao-frase{flex:none;overflow:visible;color:inherit}
 .bt-etq{color:var(--muted);font-weight:500}
 .bt-brilho{background:linear-gradient(100deg,var(--ink) 40%,color-mix(in srgb,var(--ink) 30%,var(--bg)) 50%,var(--ink) 60%) 0 0/250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent!important;animation:bt-luz 2.6s linear infinite}
 .bt-chev{flex:none;width:calc(15*var(--u));height:calc(15*var(--u));color:var(--muted);transition:transform .2s var(--mola)}
 .bt>.cv-cartao-passos[open]>summary .bt-cabeca>.bt-chev,.bt-grupo[open]>summary>.bt-chev,.bt-pensamento[open]>summary>.bt-chev,.cv-passo-saida[open]>summary>.bt-chev{transform:rotate(90deg)}
-.bt-det{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 calc(12.5*var(--u)) var(--mono);color:var(--muted)}
+.bt-det{flex:0 1000 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 calc(12.5*var(--u)) var(--mono);color:var(--muted)}
 .bt-meta{display:flex;align-items:center;gap:calc(6*var(--u));font-size:calc(13*var(--u));color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .cv-cartao.bt .cv-cartao-tempo{font-size:inherit;color:inherit}
 /* o estado fica para o leitor de tela; só o "Esperando você" aparece, em âmbar, porque pede a pessoa */
 .cv-cartao.bt .cv-pilula{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .cv-cartao.bt[data-estado=esperando] .cv-pilula{position:static;width:auto;height:auto;overflow:visible;clip-path:none;flex:none;padding:1px calc(9*var(--u));border-radius:99px;background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn);font-size:calc(12.5*var(--u));font-weight:650}
 .cv-cartao.bt[data-estado=esperando] .bt-av{opacity:.9}
-.cv-cartao.bt .cv-cartao-falhou,.bt-falhou{flex:none;padding:1px calc(8*var(--u));border-radius:99px;background:color-mix(in srgb,var(--error) 15%,transparent);color:var(--error);font-size:calc(12.5*var(--u));font-weight:650;line-height:1.5}
+.cv-cartao.bt .cv-cartao-falhou,.cv-cartao.bt .bt-selo-srv,.bt-falhou{flex:none;padding:1px calc(8*var(--u));border-radius:99px;background:color-mix(in srgb,var(--error) 15%,transparent);color:var(--error);font-size:calc(12.5*var(--u));font-weight:650;line-height:1.5}
 /* o trilho aberto: uma linha à esquerda, sob o rosto; o texto alinha com a frase */
 .cv-cartao.bt .cv-cartao-dentro{display:block;margin:calc(6*var(--u)) 0 calc(4*var(--u)) calc(14*var(--u));padding:calc(2*var(--u)) 0 calc(2*var(--u)) calc(26*var(--u));border:0;border-left:2px solid var(--line);border-radius:0}
 .cv-cartao.bt .cv-passos-lista{max-width:none;gap:0;font-size:calc(14.5*var(--u))}
@@ -1048,7 +1050,20 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-passo-icone{flex:none;width:calc(16*var(--u));height:calc(16*var(--u))}
 .cv-cartao.bt .cv-passo-nome{flex:none;white-space:nowrap}
 .cv-cartao.bt .cv-passo-detalhe{flex:0 1 auto;min-width:0;margin:0;font:400 calc(12.5*var(--u)) var(--mono);color:var(--muted)}
-.cv-cartao.bt .cv-passo-tempo{margin-left:auto;padding-left:calc(10*var(--u));font-size:calc(12.5*var(--u));color:var(--muted)}
+.cv-cartao.bt .cv-passo-detalhe.gente{font-family:inherit;font-size:calc(13.5*var(--u));font-weight:450}
+.bt-det.gente{font-family:inherit;font-size:calc(13*var(--u))}
+/* o fim da linha, alinhado à direita: "falhou", "ver comando" e o tempo, sempre por último */
+.cv-cartao.bt .cv-passo-tempo{order:10;flex:none;margin-left:auto;padding-left:calc(10*var(--u));font-size:calc(12.5*var(--u));color:var(--muted);font-variant-numeric:tabular-nums}
+.cv-cartao.bt .cv-passo-linha>.bt-falhou{order:8;margin-left:auto}
+.cv-cartao.bt .cv-passo-ver{order:9;flex:none;margin-left:auto;font-size:calc(12.5*var(--u));color:var(--muted);white-space:nowrap}
+.cv-cartao.bt .cv-passo-linha>:is(.bt-falhou,.cv-passo-ver)~.cv-passo-tempo,.cv-cartao.bt .cv-passo-linha>.bt-falhou~.cv-passo-ver{margin-left:0}
+@media (hover:hover){
+  .cv-cartao.bt .cv-passo-ver{opacity:0;transition:opacity .15s}
+  .cv-cartao.bt .cv-passo-saida>summary:is(:hover,:focus-visible) .cv-passo-ver,.cv-cartao.bt .cv-passo-saida[open]>summary .cv-passo-ver{opacity:1}
+}
+.cv-cartao.bt .cv-passo-saida[open]>summary .cv-passo-ver{color:var(--ink)}
+.cv-cartao.bt .cv-passo-saida>pre.cv-passo-cmd{max-height:calc(160*var(--u));overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:400 calc(12.5*var(--u))/1.55 var(--mono);color:var(--muted)}
+.cv-cartao.bt .cv-passo-saida>pre.cv-passo-cmd+pre{margin-top:calc(-2*var(--u))}
 .cv-cartao.bt .cv-passo.rodando .cv-passo-linha{color:var(--ink)}
 .cv-cartao.bt .cv-passo.rodando .cv-passo-icone{animation:bt-pisca 1.4s ease-in-out infinite}
 .cv-cartao.bt .cv-passo.erro .cv-passo-icone{color:var(--error)}
@@ -1075,6 +1090,7 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .bt-selo svg{width:calc(14*var(--u));height:calc(14*var(--u))}
 .bt-grupo>.cv-passos-lista{padding:0 0 calc(6*var(--u)) calc(23*var(--u))}
 .bt-pensamento>summary{color:var(--muted);font-weight:600}
+.bt-pensamento>summary::before{content:none} /* o › de .cv-detalhe somava com o chevron do bloco: dois na mesma linha */
 .bt-icone{flex:none;width:calc(16*var(--u));height:calc(16*var(--u))}
 .cv-cartao.bt .bt-pensamento>.cv-pensamento{margin:0 0 calc(8*var(--u)) calc(7*var(--u));padding:0 0 0 calc(14*var(--u));border-left:2px solid var(--line);max-width:75ch;font-size:calc(14.5*var(--u));line-height:1.7;color:var(--muted);white-space:pre-wrap}
 /* acabado: uma linha "Fazer · 10 passos · 1 falhou · 3 min ›" e o Trace ao lado */
@@ -1083,7 +1099,8 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-cartao.bt:not(.ao-vivo) .bt-av{order:0;margin-right:calc(4*var(--u))}
 .cv-cartao.bt:not(.ao-vivo) .bt-frase{order:1;font-weight:550;color:var(--muted)}
 .cv-cartao.bt:not(.ao-vivo) .cv-pilula{order:1}
-.cv-cartao.bt:not(.ao-vivo) .cv-cartao-falhou{order:2}
+.cv-cartao.bt:not(.ao-vivo) .cv-cartao-falhou,.cv-cartao.bt:not(.ao-vivo) .bt-selo-srv{order:2}
+.cv-cartao.bt.ao-vivo .bt-selo-srv,.bt-selo-srv[hidden]{display:none}
 .cv-cartao.bt:not(.ao-vivo) .cv-cartao-tempo{order:3}
 .cv-cartao.bt:not(.ao-vivo) .cv-cartao-tempo:not(:empty)::before{content:"· "}
 .cv-cartao.bt:not(.ao-vivo) .bt-cabeca>.bt-chev{order:4}
@@ -1115,11 +1132,29 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .es-avisos .es-avisos-lista li{display:flex;align-items:flex-start;gap:calc(12*var(--u));padding:0;color:var(--warn)}
 .es-avisos .es-avisos-lista li::before{display:none}
 .es-avisos .es-avisos-lista li svg{flex:none;width:calc(16*var(--u));height:calc(16*var(--u));margin:calc(3*var(--u)) calc(7*var(--u)) 0}
+/* o que a esteira disse neste turno (bloco-servidor.mjs): linhas discretas no pé do bloco, sem amarelo gritando; a cor fica
+   só no sinal (verde no que passou, âmbar no que achou problema) */
+.cv-cartao.bt .bt-servidor{margin-top:calc(2*var(--u));padding:calc(4*var(--u)) 0 calc(2*var(--u));border-top:1px dashed var(--line)}
+.cv-cartao.bt .cv-passo.srv .cv-passo-linha{align-items:flex-start;padding:calc(6*var(--u)) 0}
+.cv-cartao.bt .cv-passo.srv .cv-passo-icone{margin-top:calc(2*var(--u))}
+.cv-cartao.bt .cv-passo.srv .cv-passo-nome{flex:0 1 auto;min-width:0;white-space:normal;line-height:1.45}
+.cv-cartao.bt .cv-passo.srv.ruim .cv-passo-icone{color:var(--warn)}
+.cv-cartao.bt .cv-passo.srv.certo .cv-passo-icone{color:var(--ok)}
+.cv-cartao.bt .cv-passo-link{flex:none;margin-left:auto;padding-left:calc(10*var(--u));font-size:calc(13*var(--u));color:var(--muted);text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
+.cv-cartao.bt .cv-passo-link:hover{color:var(--ink)}
+.cv-cartao.bt .cv-passo.srv .cv-passo-saida>.bt-criterios{margin:2px 0 calc(8*var(--u)) calc(26*var(--u))}
+.bt-criterios{display:grid;gap:calc(8*var(--u));margin:0;padding:0;list-style:none;font-size:calc(13.5*var(--u));line-height:1.5;color:var(--muted)}
+.bt-criterios li{display:flex;gap:calc(8*var(--u));align-items:flex-start;overflow-wrap:anywhere}
+.bt-criterios strong{display:block;font-weight:600;color:var(--ink)}
+.bt-criterios .bt-criterio-marca{flex:none;width:calc(15*var(--u));height:calc(15*var(--u));margin-top:calc(3*var(--u));color:var(--ok)}
+.bt-criterios li.falhou .bt-criterio-marca{color:var(--error)}
+/* foco: um anel só, o do painel, e só pelo teclado (o clique de mouse não foca o recolhível; vigiarRecolhiveis) */
+.editor-page #conversa :is(summary,.es-andamento-mais,.es-ver-todos):focus-visible{outline:2px solid var(--gelo);outline-offset:2px;box-shadow:none}
 @media (max-width:520px){
   .cv-cartao.bt.ao-vivo .cv-cartao-topo{align-items:start;padding:calc(4*var(--u)) 0}
   .cv-cartao.bt.ao-vivo .bt-cabeca{display:grid;grid-template-columns:minmax(0,auto) auto;justify-content:start;column-gap:calc(6*var(--u));align-items:center;padding-top:calc(4*var(--u))}
   .cv-cartao.bt.ao-vivo .bt-frase{white-space:normal;line-height:1.3;font-size:calc(15*var(--u))}
-  .cv-cartao.bt.ao-vivo .bt-det{grid-column:1/-1;margin-top:2px}
+  .cv-cartao.bt.ao-vivo .bt-det{display:none}
   .cv-cartao.bt.ao-vivo .bt-meta{padding-top:calc(4*var(--u))}
   .cv-cartao.bt .cv-passo .bt-falhou{display:none}
   .bt-grupo>summary{flex-wrap:wrap;align-items:flex-start;row-gap:0;padding:calc(4*var(--u)) 0}
@@ -1127,6 +1162,9 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
   .bt-grupo-nome{flex:1 1 0;min-width:0;white-space:normal;line-height:1.35}
   .cv-cartao.bt .cv-passo-linha{flex-wrap:wrap;row-gap:0}
   .cv-cartao.bt .cv-passo-detalhe{order:5;flex:1 0 100%;padding:0 0 calc(6*var(--u)) calc(26*var(--u));margin-top:calc(-6*var(--u))}
+  /* o tempo fica na primeira linha, à direita do nome; sozinho numa linha embaixo do detalhe, parecia do passo seguinte */
+  .cv-cartao.bt .cv-passo-linha>.cv-passo-ver{display:none} /* a linha inteira abre o comando; o rótulo invisível empurrava o tempo */
+  .cv-cartao.bt .cv-passo-tempo,.cv-cartao.bt .cv-passo-linha>:is(.bt-falhou,.cv-passo-ver)~.cv-passo-tempo{order:4;margin-left:auto}
 }
 @media (prefers-reduced-motion:reduce){
   .bt-av.vivo .ag-av,.bt-av.vivo::before,.bt-pontos i,.cv-cartao.bt .cv-passo.rodando .cv-passo-icone,.bt-grupo-vivo{animation:none}

@@ -8,6 +8,7 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { GRAVADOR, analisarQuadros } from './gravador-de-quadros.mjs';
 import { encontrarChrome } from '../../ops/arquivos/arquivos.mjs';
 import { criarServidor } from './server.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
@@ -495,7 +496,8 @@ test('bloco: um agente de id inventado ganha o mesmo bloco, com o rosto dele, e 
   const bloco = r.p.locator('.cv-msg.digitando .cv-cartao.bt.ao-vivo');
   await bloco.locator('.bt-grupo').nth(1).waitFor({ timeout: 8000 });
   assert.equal(await bloco.locator('.bt-av.vivo .ag-av img').getAttribute('src'), '/personagens/trabalho-rosto.png');
-  assert.equal(await bloco.locator('.cv-cartao-frase').innerText(), 'Rodando um comando…');
+  // O comando vira frase de gente (resumo-comando.mjs): "npm run lint" é conferir o estilo; o cru fica no "ver comando".
+  assert.equal(await bloco.locator('.cv-cartao-frase').innerText(), 'Conferindo o estilo do código…');
   const grupos = bloco.locator('.bt-grupo');
   assert.deepEqual(await grupos.locator(':scope > summary').allInnerTexts().then((l) => l.map((x) => x.replace(/\s+/g, ' ').trim())), ['Entendendo o código · 2 passos', 'Testando · 2 passos 1 falhou']);
   assert.deepEqual(await grupos.evaluateAll((l) => l.map((d) => d.open)), [false, true], 'só o grupo atual vem aberto');
@@ -503,7 +505,8 @@ test('bloco: um agente de id inventado ganha o mesmo bloco, com o rosto dele, e 
   const erro = bloco.locator('.cv-passo.erro');
   assert.equal(await erro.locator('.bt-falhou').innerText(), 'falhou');
   await erro.locator('.cv-passo-saida > summary').click();
-  assert.match(await erro.locator('.cv-passo-saida pre').innerText(), /never used/);
+  assert.match(await erro.locator('.cv-passo-saida pre:not(.cv-passo-cmd)').innerText(), /never used/);
+  assert.equal(await erro.locator('.cv-passo-saida pre.cv-passo-cmd').innerText(), '$ npm run lint');
   // Abrir o grupo feito e fechar o atual: a escolha fica nas leituras seguintes.
   await grupos.nth(0).locator(':scope > summary').click();
   await grupos.nth(1).locator(':scope > summary').click();
@@ -517,5 +520,35 @@ test('bloco: um agente de id inventado ganha o mesmo bloco, com o rosto dele, e 
   const feito = r.p.locator('.cv-msg.assistant .cv-cartao.bt').last();
   assert.equal(await feito.locator('.cv-cartao-frase').innerText(), '4 passos');
   assert.equal(await feito.locator('.cv-cartao-falhou').innerText(), '1 falhou');
+  assert.deepEqual(r.erros, []);
+});
+
+// Caça de pisca (19 dez, noite): um turno inteiro, quadro a quadro, na Revy e num agente de id inventado. Os passos chegam, o
+// agente fala no meio, um passo falha, a resposta entra e o bloco recolhe: nada some e volta, nada aparece duas vezes, quem
+// está no fim continua no fim e nada cru (JSON, markdown, id) aparece.
+for (const [quem, caminho, agenteDaConversa] of [['Revy', '/conversa', null], ['agente de id inventado', '/conversa?agente=oficina-q7', 'oficina-q7']]) for (const [largura, tamanho] of [['1440', {}], ['390', { largura: 390, altura: 844, escuro: true }]]) test(`bloco ${quem} ${largura}: o turno inteiro, do primeiro passo à resposta, sem pisca, sem pulo e sem repetir`, sem, async (t) => {
+  const preso = turnoPreso([
+    { tipo: 'inicio' }, { tipo: 'texto', texto: 'Olhando o que mudou.' }, ...PASSO('a', 'Lendo arquivos', 'site/publico/equipe.js'), ...PASSO('b', 'Rodando um comando', 'git diff --stat origin/main...HEAD | tail -30'),
+    { tipo: 'texto', texto: 'Rodando os testes.' }, ...PASSO('c', 'Rodando um comando', 'node --test site/publico/a.test.mjs site/publico/b.test.mjs 2>&1 | tail -20', false, '✖ a.test.mjs › soma\n# fail 1'), ...PASSO('d', 'Rodando um comando', 'npm test', null),
+  ], '**Pronto.** Um teste falhava por causa da soma; arrumei e os dois arquivos passam.');
+  const r = await subir(t, { ...tamanho, caminho, agenteDaConversa, turno: preso.turno });
+  await r.p.addInitScript(GRAVADOR); await r.p.reload(); await r.p.locator('#workspace:not(.carregando)').waitFor();
+  await r.p.locator('#pedido').fill('confere os testes');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.digitando .cv-cartao.bt.ao-vivo .bt-grupo').nth(1).waitFor({ timeout: 8000 });
+  await r.p.waitForTimeout(2200);
+  preso.soltar();
+  await r.p.waitForFunction(() => !document.querySelector('.cv-msg.digitando'), null, { timeout: 15_000 });
+  await r.p.waitForTimeout(1500);
+  const a = analisarQuadros(await r.p.evaluate(() => window.__quadros));
+  assert.deepEqual(a.piscas, [], 'nada some e volta');
+  assert.deepEqual(a.duplas, [], 'nada aparece duas vezes');
+  assert.deepEqual(a.foraDoFim, [], 'quem está no fim continua no fim');
+  assert.equal(a.cru, 0, 'sem JSON, markdown ou id cru');
+  const feito = r.p.locator('.cv-msg.assistant:not(.digitando) .cv-cartao.bt');
+  assert.equal(await feito.count(), 1);
+  assert.equal(await feito.locator('.cv-cartao-frase').innerText(), '4 passos');
+  assert.equal(await r.p.locator('.cv-msg.assistant:not(.digitando) .cv-corpo strong').innerText(), 'Pronto.');
+  assert.equal(await semRolagem(r.p), true);
   assert.deepEqual(r.erros, []);
 });
