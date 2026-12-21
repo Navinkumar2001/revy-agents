@@ -13,7 +13,7 @@ import { criarServidor } from './server.mjs';
 import { arquivoPessoas, pastaEsteira } from '../../ops/comum/caminhos.mjs';
 import { GRAVADOR, analisarQuadros } from './gravador-de-quadros.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
-import { registroEmMemoria, conferir } from '../../ops/aprovacao/aprovacao.mjs';
+import { registroEmMemoria, conferir, eventoDaAprovacao, publica } from '../../ops/aprovacao/aprovacao.mjs';
 import { comFormatoDoPainel } from './apresentacao.mjs';
 
 // O seletor único do campo (seletor-modelo.mjs): os <select> viraram estado escondido; escolher é abrir o menu e tocar.
@@ -1737,7 +1737,7 @@ test('plano do card: lista numerada com linha em branco entre os itens segue 1, 
 });
 
 // Claude Code: o hook segura o turno até o "sim". O pedido chega pelos passos e o cartão com os botões entra ao vivo,
-// sem esperar o fim da resposta; no OpenClaw (sem caminho) o turno acaba no pedido e o cartão vem com a resposta.
+// sem esperar o fim da resposta. O do OpenClaw (sem caminho) também entra ao vivo e, no fim, passa para baixo da resposta.
 test('aprovação do Claude Code: o cartão aparece ao vivo no turno e Aceitar decide sem mandar mensagem nova', sem, async (t) => {
   const pedido = (id, extra = {}) => ({ tipo: 'aprovacao', id, titulo: 'Você quer mandar um e-mail para ana@exemplo.com?', onde: 'Gmail', detalhes: [['Assunto', 'Teste']], criado: Date.now(), expira: Date.now() + 30 * 60_000, estado: 'pendente', ...extra });
   const passos = [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Mandando o e-mail' }, pedido('a1b2c3d4e5f60718', { caminho: 'claude-code' }), pedido('b1b2c3d4e5f60718')];
@@ -1747,10 +1747,10 @@ test('aprovação do Claude Code: o cartão aparece ao vivo no turno e Aceitar d
     await p.route('**/api/aprovacoes/decidir', (rota) => { const c = rota.request().postDataJSON(); decididas.push(c); rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ aprovacao: { ...pedido(c.id, { caminho: 'claude-code' }), estado: 'aceito', decidido: Date.now() } }) }); });
   };
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar });
-  const card = r.p.locator('.cv-msg.digitando .cv-aprov');
+  const card = r.p.locator('.cv-msg.digitando .cv-aprov[data-id="a1b2c3d4e5f60718"]');
   await card.waitFor();
-  assert.equal(await card.count(), 1, 'só o pedido do Claude Code entra ao vivo');
-  assert.equal(await card.getAttribute('data-id'), 'a1b2c3d4e5f60718');
+  await r.p.locator('.cv-msg.digitando .cv-aprov[data-id="b1b2c3d4e5f60718"]').waitFor();
+  assert.equal(await r.p.locator('.cv-msg.digitando .cv-aprov').count(), 2, 'os dois motores entram ao vivo');
   assert.match(await card.locator('.cv-aprov-acao').innerText(), /mandar um e-mail para ana@exemplo\.com/);
   assert.equal(await card.locator('.cv-aprov-selo').textContent(), 'Precisa da sua aprovação');
   await card.locator('.cv-aprov-sim').click();
@@ -4204,5 +4204,115 @@ test('painel reiniciou no meio do turno: a linha "Retomei de onde parei" aparece
   const salva = r.posts.filter((x) => x.url === '/api/conversas/salvar').at(-1);
   const passos = salva.corpo.mensagens.at(-1).passos;
   assert.deepEqual(passos.map((p) => p.rotulo ?? p.reinicio), ['Lendo arquivos', 'retomou', 'Editando arquivos'], 'a linha vai ao banco no lugar dela');
+  assert.deepEqual(r.erros, []);
+});
+
+// ---- aprovação no chat (20 dez): o pedido do WhatsApp do OpenClaw ficava só no sino ----
+// O pedido como o registro grava (nome e número inventados). O evento do turno sai de eventoDaAprovacao, o mesmo do plugin; a
+// lista do servidor, de publica(): é o que /api/aprovacoes devolve.
+const ZAP_ID = 'c0ffee00c0ffee01';
+const pedidoDoZap = (extra = {}) => ({ id: ZAP_ID, agente: 'ana', sessao: ID(1), chave: `agent:ana:explicit:${ID(1)}`, tool: 'whatsapp_ana__acao_enviar_mensagem', titulo: 'Você quer mandar esta mensagem no WhatsApp?', onde: 'Seu WhatsApp',
+  detalhes: [['Para', 'Fulano Teste, +55 11 90000-0000'], ['Mensagem', 'que horas vamos?']], criado: Date.now(), expira: Date.now() + 30 * 60_000, estado: 'pendente', ...extra });
+// /api/aprovacoes?conversa= devolve `lista()`; /decidir responde aceito e anota o pedido.
+const rotasDeAprovacao = (lista, decididas) => async (p) => {
+  await p.route('**/api/aprovacoes?conversa=**', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ aprovacoes: lista().map(publica) }) }));
+  await p.route('**/api/aprovacoes/decidir', (rota) => { const c = rota.request().postDataJSON(); decididas.push(c); rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ aprovacao: publica(pedidoDoZap({ id: c.id, estado: c.decisao === 'aceitar' ? 'aceito' : 'recusado', decidido: Date.now() })) }) }); });
+};
+const mensagensAoAgente = (r) => r.posts.filter((x) => ['/api/agente/mensagem', '/api/claude-code/mensagem'].includes(x.url)).map((x) => x.corpo.texto);
+const esperarQue = async (r, f) => { for (let i = 0; i < 80 && !f(); i++) await r.p.waitForTimeout(50); };
+
+for (const [quem, caminho, extras] of [['Revy', '/conversa', {}], ['agente inventado', '/conversa?agente=zq-ajudante-4', { maisAgentes: COMUM_INVENTADO }]]) {
+  test(`aprovação do OpenClaw (${quem}): o pedido do WhatsApp entra ao vivo, fica abaixo da resposta, vai ao banco e Aceitar manda o "Aprovado"`, { ...sem, timeout: 90_000 }, async (t) => {
+    const lote = [{ tipo: 'inicio', t: Date.now() }, { tipo: 'passo', fase: 'inicio', id: 'z', tool: 'whatsapp_ana__acao_enviar_mensagem', rotulo: 'Mandando a mensagem no WhatsApp' }];
+    const rota = (x) => {
+      const desde = new URL(x.request().url()).searchParams.get('desde');
+      const de = desde === 'turno' ? 0 : desde === '-1' ? lote.length : Number(desde);
+      return x.fulfill({ contentType: 'application/json', body: JSON.stringify({ pos: lote.length, eventos: lote.slice(de) }) });
+    };
+    const decididas = [];
+    const r = await abrir(t, caminho, { ...extras, preparar: async (p) => { await p.route('**/api/agente/passos**', rota); await p.route('**/api/aprovacoes/decidir', (x) => { decididas.push(x.request().postDataJSON()); x.fulfill({ contentType: 'application/json', body: JSON.stringify({ aprovacao: publica(pedidoDoZap({ estado: 'aceito', decidido: Date.now() })) }) }); }); } });
+    let soltar; r.travar(() => new Promise((ok) => { soltar = ok; }));
+    await r.p.locator('#pedido').fill('manda uma mensagem pro Fulano no whatsapp perguntando que horas vamos');
+    await r.p.locator('#enviar').click();
+    await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+    // O pedido chega como o plugin grava: o evento de eventoDaAprovacao, ida e volta por JSON (o arquivo de passos).
+    lote.push(JSON.parse(JSON.stringify(eventoDaAprovacao(pedidoDoZap()))), { tipo: 'passo', fase: 'fim', id: 'z', tool: 'whatsapp_ana__acao_enviar_mensagem', rotulo: 'Mandando a mensagem no WhatsApp', ms: 90, ok: false });
+    const vivo = r.p.locator(`.cv-msg.digitando .cv-aprov[data-id="${ZAP_ID}"]`);
+    await vivo.waitFor();
+    assert.equal(await vivo.locator('.cv-aprov-sim').isVisible(), true);
+    assert.match(await vivo.innerText(), /Fulano Teste[\s\S]*que horas vamos\?/);
+    lote.push({ tipo: 'fim', ok: true });
+    soltar();
+    await r.p.locator('.cv-msg.assistant', { hasText: 'feito' }).waitFor();
+    const card = r.p.locator(`#conversa .cv-aprov[data-id="${ZAP_ID}"]`);
+    await card.waitFor();
+    assert.equal(await card.count(), 1, 'um cartão só');
+    assert.equal(await card.evaluate((c) => !c.closest('.digitando') && c.previousElementSibling?.matches('.cv-msg.assistant')), true, 'abaixo da resposta');
+    assert.equal(await card.locator('.cv-aprov-selo').textContent(), 'Precisa da sua aprovação');
+    // Recarregar desenha da conversa gravada: o pedido vai junto da resposta.
+    const salva = r.posts.filter((x) => x.url === '/api/conversas/salvar').at(-1);
+    assert.deepEqual(salva.corpo.mensagens.at(-1).aprovacoes?.map((a) => [a.id, a.estado]), [[ZAP_ID, 'pendente']]);
+    await card.locator('.cv-aprov-sim').click();
+    await esperarQue(r, () => mensagensAoAgente(r).length >= 2);
+    assert.deepEqual(decididas, [{ id: ZAP_ID, decisao: 'aceitar' }]);
+    assert.equal(mensagensAoAgente(r).at(-1), 'Aprovado: Você quer mandar esta mensagem no WhatsApp?. Pode fazer.');
+    assert.deepEqual(r.erros, []);
+  });
+}
+
+// O caso de produção: a fala gravada não traz o pedido (o passo se perdeu) e ele segue pendente no servidor.
+test('pedido pendente que a fala não traz: abrir a conversa desenha o cartão; o Aceitar do sino e da Equipe decide por ele', sem, async (t) => {
+  const decididas = [];
+  const r = await abrir(t, `/conversa?abrir=${ID(1)}&aprov=${ZAP_ID}&decisao=aceitar`, { preparar: rotasDeAprovacao(() => [pedidoDoZap()], decididas) });
+  const card = r.p.locator(`#conversa .cv-aprov[data-id="${ZAP_ID}"]`);
+  await card.waitFor();
+  await esperarQue(r, () => mensagensAoAgente(r).length >= 1);
+  assert.deepEqual(decididas, [{ id: ZAP_ID, decisao: 'aceitar' }]);
+  assert.deepEqual(mensagensAoAgente(r), ['Aprovado: Você quer mandar esta mensagem no WhatsApp?. Pode fazer.']);
+  assert.equal(new URL(r.p.url()).search, '', 'o endereço fica limpo: F5 não decide de novo');
+  assert.deepEqual(r.erros, []);
+});
+
+test('Aceitar de fora que não dá: pedido vencido, já respondido ou sumido diz o porquê no chat, sem decidir', sem, async (t) => {
+  for (const [lista, frase] of [
+    [[pedidoDoZap({ estado: 'expirado' })], 'Esse pedido expirou.'],
+    [[pedidoDoZap({ expira: Date.now() - 1000 })], 'Esse pedido expirou.'],
+    [[pedidoDoZap({ estado: 'aceito', decidido: Date.now() })], 'Esse pedido já foi aceito.'],
+    [[], 'Não achei o pedido nesta conversa.'],
+  ]) {
+    const decididas = [];
+    const r = await abrir(t, `/conversa?abrir=${ID(1)}&aprov=${ZAP_ID}&decisao=aceitar`, { preparar: rotasDeAprovacao(() => lista, decididas) });
+    await r.p.waitForFunction((f) => document.querySelector('#chat-erro:not([hidden])')?.textContent === f, frase);
+    assert.deepEqual(decididas, [], frase);
+    assert.deepEqual(mensagensAoAgente(r), [], frase);
+    await r.ctx.close();
+  }
+});
+
+test('"sim" digitado: com um pedido pendente aprova pelo cartão; com dois pede o cartão; "ok" e "aceitei" vão ao agente', { ...sem, timeout: 90_000 }, async (t) => {
+  let lista = [pedidoDoZap()];
+  const decididas = [];
+  const r = await abrir(t, `/conversa?abrir=${ID(1)}`, { preparar: rotasDeAprovacao(() => lista, decididas) });
+  await r.p.locator(`#conversa .cv-aprov[data-id="${ZAP_ID}"]`).waitFor();
+  // "ok" e "aceitei" não estão na lista do Telegram: seguem como mensagem e nada é decidido.
+  for (const texto of ['ok', 'aceitei']) {
+    await r.p.locator('#pedido').fill(texto); await r.p.locator('#enviar').click();
+    await esperarQue(r, () => mensagensAoAgente(r).includes(texto));
+    await r.p.locator('.cv-msg.assistant', { hasText: 'feito' }).nth(mensagensAoAgente(r).length - 1).waitFor();
+  }
+  assert.deepEqual(decididas, []);
+  // Dois pendentes: nenhum é aprovado e o "sim" fica no campo.
+  lista = [pedidoDoZap(), pedidoDoZap({ id: 'c0ffee00c0ffee02', criado: Date.now() + 1 })];
+  await r.p.locator('#pedido').fill('Sim'); await r.p.keyboard.press('Enter');
+  await r.p.waitForFunction(() => /2 pedidos esperam o seu sim/.test(document.querySelector('#chat-erro:not([hidden])')?.textContent ?? ''));
+  assert.deepEqual(decididas, []);
+  assert.equal(await r.p.locator('#pedido').inputValue(), 'Sim');
+  assert.deepEqual(mensagensAoAgente(r), ['ok', 'aceitei']);
+  // Um pendente: "sim" aprova pelo cartão, e o agente recebe o "Aprovado" no lugar do "sim".
+  lista = [pedidoDoZap()];
+  await r.p.locator('#pedido').fill('sim'); await r.p.keyboard.press('Enter');
+  await esperarQue(r, () => mensagensAoAgente(r).length >= 3);
+  assert.deepEqual(decididas, [{ id: ZAP_ID, decisao: 'aceitar' }]);
+  assert.deepEqual(mensagensAoAgente(r), ['ok', 'aceitei', 'Aprovado: Você quer mandar esta mensagem no WhatsApp?. Pode fazer.']);
   assert.deepEqual(r.erros, []);
 });

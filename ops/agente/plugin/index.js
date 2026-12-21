@@ -399,7 +399,7 @@ export default {
         const aprovador = r.aprovador;
         if (r.passa) { if (simRodar && r.id) a.scripts.contarScript(WORKSPACE, ev.params.skill, ev.params.acao); return undefined; }
         // O cartão do painel vem junto dos passos do turno; a cada novo bloqueio ele aparece de novo.
-        try { const p = await passos; gravar(p, ctx, { tipo: "aprovacao", ...a.publica(r.aprovacao) }); } catch { /* sem passos: o pedido segue no registro */ }
+        try { const p = await passos; gravar(p, ctx, a.eventoDaAprovacao(r.aprovacao)); } catch { /* sem passos: o pedido segue no registro */ }
         if (aprovador) {
           if (r.nova) {
             avisarPorPush(a, aprovador, r.aprovacao);

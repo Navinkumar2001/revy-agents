@@ -60,7 +60,11 @@ if (botao) {
   let caixaVoce, listaVoce, vazio, cabVoce, caixaSaber, filaCaixa, assinaturaVoce = '', assinaturaSaber = '';
   // Um pedido só, mesmo com o push e a presença pedindo juntos; e o mesmo /api/agente da Conversa (leitura-junta.mjs).
   let csrfLendo = null;
-  const pegarCsrf = async () => csrf || (csrf = await (csrfLendo ??= lerJunto('/api/agente').then(r => r.json()).then(d => d.csrf).finally(() => { csrfLendo = null; })));
+  // `{ renovar: true }`: o painel reiniciou e recusou o csrf guardado (decidir-aprovacao.mjs); lê o novo direto da rede.
+  const pegarCsrf = async (o) => {
+    if (o?.renovar) { const d = await (await fetch('/api/agente', { cache: 'no-store' })).json(); if (typeof d.csrf === 'string') csrf = d.csrf; return csrf; }
+    return csrf || (csrf = await (csrfLendo ??= lerJunto('/api/agente').then(r => r.json()).then(d => d.csrf).finally(() => { csrfLendo = null; })));
+  };
   const vivos = () => aprovacoes.filter(a => a.expira > Date.now());
   const ctx = () => ({ agentes, agora: Date.now() });
 

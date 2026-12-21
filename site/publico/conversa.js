@@ -33,6 +33,7 @@ import { ligarMenuMais } from './menu-mais.mjs';
 import { ligarGaveta } from './gaveta-ajustes.mjs';
 import { corDoAgente } from './gaveta-dados.mjs';
 import { casarTurnos, mensagemAoVivo, rotuloDoTurno, turnoGravavel } from './turnos.mjs';
+import { alvoDoSim, ehSim } from './sim-do-chat.mjs';
 import { paraDesenhar } from './texto-ao-vivo.mjs';
 
 const $ = id => document.getElementById(id);
@@ -1364,42 +1365,90 @@ function pintarAprovacao(card, a) {
 function anexarAprovacoes(div, aprovacoes) {
   if (!aprovacoes?.length) return;
   let antes = div;
-  for (const a of aprovacoes) { const card = cartaoDeAprovacao(a); antes.after(card); antes = card; }
+  for (const a of aprovacoes) {
+    // O mesmo pedido em mais de uma fala (o agente tentou de novo) ou já na tela (ao vivo, lido do servidor): um cartão só, o da fala mais nova.
+    $('conversa').querySelector(`.cv-aprov[data-id="${a.id}"]`)?.remove();
+    // Decidido no cartão ao vivo antes de a resposta chegar: a fala guarda a decisão, não o pendente do passo.
+    const vivo = aprovVivo.find(x => x.id === a.id);
+    if (vivo && vivo.estado !== 'pendente') Object.assign(a, { estado: vivo.estado, decidido: vivo.decidido });
+    const card = cartaoDeAprovacao(a); antes.after(card); antes = card;
+  }
   vigiarAprovacoes();
 }
-// Onde está o pedido no histórico desta conversa: a mensagem do agente que o trouxe.
+// Onde está o pedido no histórico desta conversa: a mensagem do agente que o trouxe (a mais nova, que é a do cartão).
 function aprovacaoEm(id) {
-  for (const m of atuais) { const a = m.aprovacoes?.find(x => x.id === id); if (a) return a; }
+  for (let k = atuais.length - 1; k >= 0; k--) { const a = atuais[k].aprovacoes?.find(x => x.id === id); if (a) return a; }
   return aprovZap.find(x => x.id === id) ?? aprovVivo.find(x => x.id === id) ?? null;
 }
-// Cartões do zap: cada um entra logo depois da fala do agente que vem após o pedido (regra em ancoraDaAprovacao); sem horário nas mensagens, no fim.
-async function carregarAprovacoesDoZap(id, divs) {
+const copiasDaAprovacao = id => [...atuais.flatMap(m => m.aprovacoes?.filter(x => x.id === id) ?? []), ...aprovZap.filter(x => x.id === id), ...aprovVivo.filter(x => x.id === id)];
+// Pedidos da conversa lidos do servidor (GET /api/aprovacoes?conversa=). No zap todos os cartões vêm daqui. No painel o cartão
+// vem com a resposta do turno; daqui entra só o pendente que nenhuma fala traz (o passo do pedido se perdeu, como até 20 dez).
+// Cada um entra logo depois da fala do agente que vem após o pedido (regra em ancoraDaAprovacao); sem horário, no fim.
+// Devolve a lista lida (null sem resposta do servidor): o Aceitar de fora e o "sim" digitado decidem a partir dela.
+let aprovacoesLidas = null;
+function lerAprovacoesDaConversa(id, divs = null) {
+  const promessa = carregarAprovacoes(id, divs);
+  aprovacoesLidas = { id, promessa };
+  return promessa;
+}
+async function carregarAprovacoes(id, divs) {
   let r;
-  try { r = await pedir(`/api/aprovacoes?conversa=${id}`); } catch { return; }
-  if (id !== conversa) return;
-  aprovZap = r.aprovacoes.map(aprovacaoValida).filter(Boolean).sort((x, y) => (x.criado ?? 0) - (y.criado ?? 0));
-  const ultimo = new Map();
-  for (const a of aprovZap) {
-    const i = ancoraDaAprovacao(atuais, a.criado);
-    const card = cartaoDeAprovacao(a), sem = !atuais.some(m => Number.isFinite(m.quando));
-    if (sem || !Number.isFinite(a.criado)) $('conversa').append(card);
-    else if (i < 0) divs[0] ? divs[0].before(card) : $('conversa').append(card);
+  try { r = await pedir(`/api/aprovacoes?conversa=${id}`); } catch { return null; }
+  if (id !== conversa) return null;
+  const lidas = r.aprovacoes.map(aprovacaoValida).filter(Boolean).sort((x, y) => (x.criado ?? 0) - (y.criado ?? 0));
+  const novas = lidas.filter(a => !aprovacaoEm(a.id) && !$('conversa').querySelector(`.cv-aprov[data-id="${a.id}"]`) && (somenteLeitura || situacaoDaAprovacao(a, Date.now()).pendente));
+  aprovZap.push(...novas);
+  const ultimo = new Map(), sem = !atuais.some(m => Number.isFinite(m.quando)), ponta = $('esteira-ponta');
+  const noFim = card => $('conversa').insertBefore(card, ponta?.parentNode === $('conversa') ? ponta : null);
+  for (const a of novas) {
+    const i = ancoraDaAprovacao(atuais, a.criado), card = cartaoDeAprovacao(a);
+    if (sem || !Number.isFinite(a.criado) || (i >= 0 && !divs?.[i]?.isConnected)) noFim(card);
+    else if (i < 0) divs?.[0]?.isConnected ? divs[0].before(card) : noFim(card);
     else (ultimo.get(i) ?? divs[i]).after(card);
     if (i >= 0) ultimo.set(i, card);
   }
-  if (aprovZap.length) vigiarAprovacoes();
+  if (novas.length) vigiarAprovacoes();
+  return lidas;
 }
 function atualizarAprovacao(nova) {
-  const a = aprovacaoEm(nova.id), valida = aprovacaoValida(nova);
-  if (!a || !valida) return;
-  Object.assign(a, valida);
-  if (!aprovZap.includes(a) && !aprovVivo.includes(a)) persistir();
-  const card = $('conversa').querySelector(`.cv-aprov[data-id="${a.id}"]`);
-  if (card) pintarAprovacao(card, a);
+  const valida = aprovacaoValida(nova), copias = valida ? copiasDaAprovacao(valida.id) : [];
+  if (!copias.length) return;
+  for (const a of copias) Object.assign(a, valida);
+  if (copias.some(a => !aprovZap.includes(a) && !aprovVivo.includes(a))) persistir();
+  const card = $('conversa').querySelector(`.cv-aprov[data-id="${valida.id}"]`);
+  if (card) pintarAprovacao(card, copias[0]);
+}
+// Aceitar/Recusar do sino ou da Equipe (?abrir=&aprov=&decisao=): decide pelo cartão da conversa. Sem o cartão na tela, lê os
+// pedidos dela, desenha o que falta e decide. Se nem assim, diz o porquê: o clique nunca se perde calado.
+const MOTIVO_DO_PEDIDO = { aceito: 'Esse pedido já foi aceito.', usado: 'Esse pedido já foi aceito.', recusado: 'Esse pedido já foi recusado.' };
+async function decidirDeFora(abrirId, id, decisao) {
+  if (conversa !== abrirId) return erroDoChat('Não achei a conversa desse pedido.');
+  const pendente = () => $('conversa').querySelector(`.cv-aprov.pendente[data-id="${CSS.escape(id)}"]`);
+  let lidas = null;
+  if (!pendente()) lidas = await (aprovacoesLidas?.id === conversa ? aprovacoesLidas.promessa : lerAprovacoesDaConversa(conversa));
+  if (conversa !== abrirId) return;
+  if (pendente()) return decidirAprovacao(id, decisao);
+  const a = aprovacaoEm(id) ?? lidas?.find(x => x.id === id);
+  if (a) return erroDoChat(MOTIVO_DO_PEDIDO[a.estado] ?? 'Esse pedido expirou.');
+  erroDoChat(lidas ? 'Não achei o pedido nesta conversa.' : 'Não consegui ler o pedido agora. Tente de novo.');
+}
+// "sim" digitado (sim-do-chat.mjs, a lista do Telegram) com um pedido esperando nesta conversa: aprova pelo cartão, como o
+// Aceitar. Com mais de um, não aprova nenhum e pede o cartão. Sem pedido, devolve false e o "sim" vai ao agente.
+async function aprovarPeloSim() {
+  const id = conversa, lidas = await lerAprovacoesDaConversa(id);
+  if (conversa !== id) return true;
+  // Sem resposta do servidor, valem os cartões pendentes da tela.
+  const pendentes = lidas ? lidas.filter(a => situacaoDaAprovacao(a, Date.now()).pendente) : [...$('conversa').querySelectorAll('.cv-aprov.pendente')].map(c => ({ id: c.dataset.id }));
+  const alvo = alvoDoSim(pendentes);
+  if (alvo.tipo === 'nenhum') return false;
+  if (alvo.tipo === 'varios') { erroDoChat(alvo.aviso); return true; }
+  $('pedido').value = ''; controles();
+  await decidirAprovacao(alvo.id, 'aceitar');
+  return true;
 }
 async function decidirAprovacao(id, decisao) {
   const a = aprovacaoEm(id), card = $('conversa').querySelector(`.cv-aprov[data-id="${id}"]`);
-  if (!a || !card) return;
+  if (!a || !card) { erroDoChat('Não achei o pedido nesta conversa.'); return; }
   for (const b of card.querySelectorAll('button')) b.disabled = true;
   try {
     const r = await pedir('/api/aprovacoes/decidir', { id, decisao });
@@ -1409,7 +1458,8 @@ async function decidirAprovacao(id, decisao) {
     // A mensagem visível é o que faz o agente retomar: ele refaz a chamada ou pergunta o que mudar.
     $('pedido').value = decisao === 'aceitar' ? `Aprovado: ${a.titulo}. Pode fazer.` : `Recusei: ${a.titulo}.`;
     controles();
-    if (!ocupada()) $('chat-form').requestSubmit();
+    // Turno ainda no ar (Aceitar no cartão ao vivo): o envio entra na fila e vai quando ele acabar, em vez de ficar parado no campo.
+    $('chat-form').requestSubmit();
   } catch (e) {
     erroDoChat(e.message);
     // 409 traz o estado real (expirou, já respondido): o cartão passa a mostrá-lo.
@@ -1858,10 +1908,11 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
       vivo.replaceChildren(card); pendente.classList.add('com-cartao');
       if (!parado) relogioCartao = setInterval(() => pintarTempo(card), 1000); // a última puxada depois do parar() não liga relógio
     }
-    // Claude Code: o hook segura o turno até o "sim", então o pedido não espera o fim da resposta para ter os botões.
-    // No OpenClaw o turno acaba no pedido e o cartão entra com a resposta (anexarAprovacoes).
+    // O pedido entra com os botões assim que chega, nos dois motores: o Claude Code segura o turno até o "sim"; no OpenClaw o
+    // turno acaba logo depois do pedido e o cartão passa para baixo da resposta (anexarAprovacoes). Já na tela (outra fala, ou
+    // lido do servidor), não repete.
     for (const a of estado.aprovacoes) {
-      if (a.caminho !== 'claude-code' || vivo.querySelector(`.cv-aprov[data-id="${a.id}"]`)) continue;
+      if (vivo.querySelector(`.cv-aprov[data-id="${a.id}"]`) || $('conversa').querySelector(`.cv-aprov[data-id="${a.id}"]`)) continue;
       const meu = aprovVivo.find(x => x.id === a.id) ?? (aprovVivo.push({ ...a }), aprovVivo.at(-1));
       vivo.append(cartaoDeAprovacao(meu)); vigiarAprovacoes();
     }
@@ -2062,11 +2113,12 @@ async function abrir() {
     const slug = new URLSearchParams(location.search).get('projeto'), abrirId = new URLSearchParams(location.search).get('abrir');
     // Vindo do sino (?abrir=<conversa>): abre a conversa do pedido de aprovação, se ela estiver no histórico.
     if (abrirId) {
-      // O sino também manda ?aprov=<id>&decisao=aceitar|recusar: depois de abrir a conversa, decide pelo cartão (uma vez só).
+      // O sino e a Equipe também mandam ?aprov=<id>&decisao=aceitar|recusar: depois de abrir a conversa, decide pelo cartão
+      // (uma vez só; decidirDeFora desenha o cartão que faltar ou diz por que não deu).
       const q = new URLSearchParams(location.search), aprov = q.get('aprov'), decisao = q.get('decisao');
       history.replaceState(null, '', enderecoLimpo());
       if (abrirId !== conversa && hist.itens.some(e => e.id === abrirId)) retomar(abrirId); inicio();
-      if (aprov && (decisao === 'aceitar' || decisao === 'recusar') && $('conversa').querySelector(`.cv-aprov.pendente[data-id="${CSS.escape(aprov)}"]`)) decidirAprovacao(aprov, decisao);
+      if (aprov && (decisao === 'aceitar' || decisao === 'recusar')) decidirDeFora(abrirId, aprov, decisao);
     }
     else if (tipo) { nova(); abrirCriacao(tipo); } else if (deTela && dados.tela) {
       // Veio de uma tela: conversa nova com o contexto dela e os pedidos de exemplo daquela tela.
@@ -3184,6 +3236,8 @@ async function enviar(evento, daFila) {
   const incerto = cardIncerto();
   if (incerto) { if (daFila) devolverAFila(conversa, daFila); return erroDoChat(incerto); }
   const texto = daFila ? daFila.texto : $('pedido').value.trim();
+  // "sim" digitado com um pedido esperando nesta conversa aprova pelo cartão (aprovarPeloSim); sem pedido, segue como mensagem.
+  if (!daFila && !somenteLeitura && !skillEscolhida && !pend.length && ehSim(texto) && await aprovarPeloSim()) return;
   // Turno do Claude Code em curso: a mensagem vai a ele e entra na próxima pausa entre passos. Com skill escolhida, a fila de
   // sempre (a skill abre um turno próprio).
   if (!daFila && ocupada()) { if ((texto || pend.length) && !$('enviar').disabled) { if (ouveNoMeio(conversa) && !skillEscolhida) enviarCampoNoMeio(); else porNaFila(conversa, { texto, skill: skillEscolhida, anexos: refsDosPendentes() }); } return; }
@@ -3703,7 +3757,7 @@ function mostrar(entrada) {
   pintarContinuar();
   completarTraces(entrada.id);
   agendarSkills();
-  if (somenteLeitura) carregarAprovacoesDoZap(entrada.id, divs);
+  lerAprovacoesDaConversa(entrada.id, divs);
   // Ainda respondendo: a bolha com os passos ao vivo volta para baixo da pergunta, já antes da ponta (o observador moveria de
   // novo). Pôr de volta zera a rolagem da caixa de passos aberta: ao vivo, ela volta para o fim, como ao abrir.
   const vivo = emCurso.get(entrada.id)?.pendente;
