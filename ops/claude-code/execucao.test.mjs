@@ -908,7 +908,7 @@ test('argumentos dos modos de hoje não mudam: conversa completa, leitura retoma
   assert.deepEqual(leitura, ['-p', '--output-format', 'stream-json', '--verbose', '--restricted', '--strict-mcp-config', '--tools', 'Read,Glob,Grep,Skill,ToolSearch',
     '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--settings', '{"autoCompactWindow":400000}', '--resume', SESSAO]);
   const esteira = argumentos({ sessao: SESSAO, primeira: true, settings: {}, esteira: true, extraDirs: ['/x'], pluginDirs: ['/p'], modelo: 'sonnet', sistema: 's', esforco: 'max', mcpConfig: { m: 1 } });
-  assert.deepEqual(esteira, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--mcp-config', '{"m":1}',
+  assert.deepEqual(esteira, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--replay-user-messages', '--strict-mcp-config', '--mcp-config', '{"m":1}',
     '--tools', 'Bash,Read,Edit,Write,Glob,Grep,Skill,ToolSearch,AskUserQuestion,Agent', '--plugin-dir', '/p', '--model', 'sonnet', '--append-system-prompt', 's',
     '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio', '--permission-mode', 'manual', '--settings', '{"autoCompactWindow":400000}', '--session-id', SESSAO, '--effort', 'max', '--add-dir', '/x']);
 });
@@ -1126,8 +1126,8 @@ test('argumentos com entradaAberta: stream-json na entrada e o eco das lidas, se
   assert.deepEqual(aberta.filter((a) => !['--input-format', 'stream-json', '--replay-user-messages'].includes(a)), chat.filter((a) => a !== 'stream-json'), 'só as duas flags a mais');
   assert.equal(aberta[aberta.indexOf('--input-format') + 1], 'stream-json');
   assert.ok(aberta.includes('--restricted') && aberta.includes('--replay-user-messages'));
-  assert.ok(!argumentos({ ...base, esteira: true }).includes('--replay-user-messages'), 'a esteira não pede eco');
-  assert.ok(!argumentos({ ...base, esteira: true, entradaAberta: true }).includes('--replay-user-messages'));
+  assert.ok(argumentos({ ...base, esteira: true }).includes('--replay-user-messages'), 'a esteira também pede o eco das lidas');
+  assert.ok(argumentos({ ...base, esteira: true, entradaAberta: true }).includes('--replay-user-messages'));
 });
 
 const linha = (o) => JSON.stringify(o);
