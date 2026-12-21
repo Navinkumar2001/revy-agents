@@ -175,7 +175,8 @@ test("Telegram e WhatsApp: sim e não com variações; o resto não decide", asy
 
 test("o sim do canal é a lista da proposta de card e do chat: palavra solta de conversa não aprova", () => {
   for (const s of SIM) assert.equal(respostaDeTexto(s), "aceitar", s);
-  for (const s of ["ok", "Ok!", "beleza", "isso", "blz", "aprovo", "aprovado", "confirmo", "manda", "pode mandar", "pode fazer", "👍"]) assert.equal(respostaDeTexto(s), null, s);
+  for (const s of ["ok", "Ok!", "beleza", "isso", "blz", "manda", "pode mandar", "👍"]) assert.equal(respostaDeTexto(s), null, s);
+  for (const s of ["aprovo", "Aprovado!", "confirmo", "pode fazer"]) assert.equal(respostaDeTexto(s), "aceitar", s);
 });
 
 test("textos: o motivo diz o id e manda refazer igual; a pergunta traz o resumo", async () => {
