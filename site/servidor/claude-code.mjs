@@ -242,12 +242,13 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // - `doAgente`: async () => ({ prefixo, servidores }), o que é só do agente de Prospecção no chat, chamado no ponto de sempre;
   // - `memoriaSoComAprende`: a etapa só leva as anotações com o Aprende ligado; o chat as leva sempre;
   // - `orientacao`: 'assinatura', 'provedor' ou null (a orientação dos ajudantes do chat);
-  // - `rotina` e `conexoes`: se a entrada pode ganhar o MCP rotina e as conexões dela.
+  // - `rotina` e `conexoes`: se a entrada pode ganhar o MCP rotina e as conexões dela;
+  // - `composioPorBusca`: a Composio no modo busca (duas tools no lugar de uma por ação dos apps; ops/conexoes/composio-busca.mjs).
   // Ordem das chaves do MCP (o teste de paridade confere): conexões, prospecção do dono, navegador, o do agente de
   // Prospecção, memória, rotina. Em nome repetido ganham os fixos: o navegador ganha da prospecção e todos ganham das conexões.
   // Sistema: instruções do agente (com o prompt da Prospecção antes), memória, orientação.
   async function extrasDaEntrada({ pessoa, agente, id, perfil }) {
-    const m = mcpDaEntrada({ raiz, pessoa, agente: agente || REVY, env });
+    const m = mcpDaEntrada({ raiz, pessoa, agente: agente || REVY, env, busca: perfil.composioPorBusca === true });
     let mcpConfig = null, semNavegador = null;
     if (perfil.navegador === 'conversa') {
       const escolhido = ciclo.navegador(id);
@@ -505,9 +506,10 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // vai sempre, com ou sem navegador (o disparo sai com Claude como modelo padrão). Agente que não é a Revy: as instruções
       // dele (AGENTE.md) e só as contas que o dono deu a ele. Módulo `rotinas`: só conversa de agente que não é a Revy ganha o
       // propor_cron (a Revy cria rotina pelo gateway; rotina da Revy roda com shell e a do dono agendada vai salva sem "sim").
+      // A Composio vai no modo busca: dois nomes no lugar de um por ação dos apps (eram 426 na Revy, 20 dez 2026).
       const extras = await extrasDaEntrada({ pessoa, agente, id, perfil: {
         navegador: 'conversa', prospeccaoDoDono: !ehAgente && ehDono(raiz, pessoa), memoriaSoComAprende: false,
-        orientacao: ajudantes ? (provedor ? 'provedor' : 'assinatura') : null, rotina: true, conexoes: true,
+        orientacao: ajudantes ? (provedor ? 'provedor' : 'assinatura') : null, rotina: true, conexoes: true, composioPorBusca: true,
         doAgente: ehProspeccao ? async () => {
           mkdirSync(pastaProspeccao, { recursive: true });
           const prefixo = promptDoAgente({ nome: lerAgentes(raiz)[agente].nome });
@@ -734,7 +736,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     // Navegador: o próprio da etapa (qa e dev), ou o da conversa (sem aviso quando está fora do ar); o qa nunca usa o compartilhado.
     // "Aprende com você" (decisão do dono de 19 dez 2026): com a chave ligada no agente, as anotações da pessoa e a tool
     // `aprender` vão a toda etapa, como no chat. Desligada (o padrão de quem já existia), a etapa fica como era.
-    // O QA não recebe conta nenhuma (só o navegador do teste): as conexões entram nas outras etapas.
+    // O QA não recebe conta nenhuma (só o navegador do teste): as conexões entram nas outras etapas. A Composio da etapa segue
+    // com uma tool por ação, como sempre (sem `composioPorBusca`): o card do Desenvolvedor não muda.
     const extras = await extrasDaEntrada({ pessoa: card.pessoa, agente, id, perfil: {
       navegador: proprio ?? (etapa !== 'qa' ? 'conversa' : 'nenhum'), prospeccaoDoDono: false, memoriaSoComAprende: true,
       orientacao: null, rotina: false, conexoes: etapa !== 'qa', doAgente: null,

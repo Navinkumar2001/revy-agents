@@ -70,6 +70,7 @@
               "BRAIN_PESSOA": "ana",
               "BRAIN_AGENTE": "revy",
               "BRAIN_FALANTE": "ana",
+              "BRAIN_COMPOSIO_BUSCA": "1",
               "COMPOSIO_MCP_URL_TESTE": "<segredo:COMPOSIO_MCP_URL_TESTE>",
               "COMPOSIO_MCP_TOKEN_TESTE": "<segredo:COMPOSIO_MCP_TOKEN_TESTE>"
             }
@@ -195,6 +196,7 @@
               "BRAIN_PESSOA": "ana",
               "BRAIN_AGENTE": "revy",
               "BRAIN_FALANTE": "ana",
+              "BRAIN_COMPOSIO_BUSCA": "1",
               "COMPOSIO_MCP_URL_TESTE": "<segredo:COMPOSIO_MCP_URL_TESTE>",
               "COMPOSIO_MCP_TOKEN_TESTE": "<segredo:COMPOSIO_MCP_TOKEN_TESTE>"
             }
@@ -328,6 +330,7 @@
               "BRAIN_PESSOA": "ana",
               "BRAIN_AGENTE": "revy",
               "BRAIN_FALANTE": "ana",
+              "BRAIN_COMPOSIO_BUSCA": "1",
               "COMPOSIO_MCP_URL_TESTE": "<segredo:COMPOSIO_MCP_URL_TESTE>",
               "COMPOSIO_MCP_TOKEN_TESTE": "<segredo:COMPOSIO_MCP_TOKEN_TESTE>"
             }
@@ -459,6 +462,7 @@
               "BRAIN_PESSOA": "ana",
               "BRAIN_AGENTE": "revy",
               "BRAIN_FALANTE": "ana",
+              "BRAIN_COMPOSIO_BUSCA": "1",
               "COMPOSIO_MCP_URL_TESTE": "<segredo:COMPOSIO_MCP_URL_TESTE>",
               "COMPOSIO_MCP_TOKEN_TESTE": "<segredo:COMPOSIO_MCP_TOKEN_TESTE>"
             }
@@ -606,6 +610,7 @@
               "BRAIN_PESSOA": "ana",
               "BRAIN_AGENTE": "revy",
               "BRAIN_FALANTE": "ana",
+              "BRAIN_COMPOSIO_BUSCA": "1",
               "COMPOSIO_MCP_URL_TESTE": "<segredo:COMPOSIO_MCP_URL_TESTE>",
               "COMPOSIO_MCP_TOKEN_TESTE": "<segredo:COMPOSIO_MCP_TOKEN_TESTE>"
             }
@@ -736,6 +741,7 @@
               "BRAIN_PESSOA": "ana",
               "BRAIN_AGENTE": "revy",
               "BRAIN_FALANTE": "ana",
+              "BRAIN_COMPOSIO_BUSCA": "1",
               "COMPOSIO_MCP_URL_TESTE": "<segredo:COMPOSIO_MCP_URL_TESTE>",
               "COMPOSIO_MCP_TOKEN_TESTE": "<segredo:COMPOSIO_MCP_TOKEN_TESTE>"
             }
@@ -859,6 +865,7 @@
               "BRAIN_PESSOA": "ana",
               "BRAIN_AGENTE": "zk-comum-41",
               "BRAIN_FALANTE": "ana",
+              "BRAIN_COMPOSIO_BUSCA": "1",
               "COMPOSIO_MCP_URL_TESTE": "<segredo:COMPOSIO_MCP_URL_TESTE>",
               "COMPOSIO_MCP_TOKEN_TESTE": "<segredo:COMPOSIO_MCP_TOKEN_TESTE>"
             }
@@ -970,6 +977,7 @@
               "BRAIN_PESSOA": "ana",
               "BRAIN_AGENTE": "zk-comum-41",
               "BRAIN_FALANTE": "ana",
+              "BRAIN_COMPOSIO_BUSCA": "1",
               "COMPOSIO_MCP_URL_TESTE": "<segredo:COMPOSIO_MCP_URL_TESTE>",
               "COMPOSIO_MCP_TOKEN_TESTE": "<segredo:COMPOSIO_MCP_TOKEN_TESTE>"
             }
@@ -1104,6 +1112,7 @@
               "BRAIN_PESSOA": "ana",
               "BRAIN_AGENTE": "zk-comum-41",
               "BRAIN_FALANTE": "ana",
+              "BRAIN_COMPOSIO_BUSCA": "1",
               "COMPOSIO_MCP_URL_TESTE": "<segredo:COMPOSIO_MCP_URL_TESTE>",
               "COMPOSIO_MCP_TOKEN_TESTE": "<segredo:COMPOSIO_MCP_TOKEN_TESTE>"
             }
@@ -1222,6 +1231,7 @@
               "BRAIN_PESSOA": "ana",
               "BRAIN_AGENTE": "zk-comum-41",
               "BRAIN_FALANTE": "ana",
+              "BRAIN_COMPOSIO_BUSCA": "1",
               "COMPOSIO_MCP_URL_TESTE": "<segredo:COMPOSIO_MCP_URL_TESTE>",
               "COMPOSIO_MCP_TOKEN_TESTE": "<segredo:COMPOSIO_MCP_TOKEN_TESTE>"
             }
@@ -1393,6 +1403,7 @@
               "BRAIN_PESSOA": "ana",
               "BRAIN_AGENTE": "zk-comum-41",
               "BRAIN_FALANTE": "ana",
+              "BRAIN_COMPOSIO_BUSCA": "1",
               "COMPOSIO_MCP_URL_TESTE": "<segredo:COMPOSIO_MCP_URL_TESTE>",
               "COMPOSIO_MCP_TOKEN_TESTE": "<segredo:COMPOSIO_MCP_TOKEN_TESTE>"
             }
@@ -1522,6 +1533,7 @@
               "BRAIN_PESSOA": "ana",
               "BRAIN_AGENTE": "zk-comum-41",
               "BRAIN_FALANTE": "ana",
+              "BRAIN_COMPOSIO_BUSCA": "1",
               "COMPOSIO_MCP_URL_TESTE": "<segredo:COMPOSIO_MCP_URL_TESTE>",
               "COMPOSIO_MCP_TOKEN_TESTE": "<segredo:COMPOSIO_MCP_TOKEN_TESTE>"
             }

@@ -1,4 +1,5 @@
 // O Connect MCP tem executor e shell remotos. Aqui o agente só vê as tools escolhidas do app: leituras e escritas.
+// No modo busca (BRAIN_COMPOSIO_BUSCA=1, o chat do Claude Code) elas ficam atrás de duas tools: composio-busca.mjs.
 import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -11,6 +12,7 @@ import { VAZIO, conexoesDaEntrada, lerConexoes } from './conexoes-da-entrada.mjs
 import { moduloLigado } from '../comum/cliente.mjs';
 import { gravarAtomico } from '../comum/util.mjs';
 import { comQueda } from './quedas.mjs';
+import { BUSCAR, USAR, appsDaLista, buscarFerramentas, ferramentasDaBusca, instrucoesDaBusca } from './composio-busca.mjs';
 
 const objeto = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 function resultado(r) {
@@ -212,6 +214,43 @@ export function contasDoDono({ raiz, pessoa, agente = REVY, falante, apps, chama
   };
 }
 
+// O protocolo do adaptador (uma mensagem JSON-RPC por vez; null para notificação). `busca` (BRAIN_COMPOSIO_BUSCA=1, o chat do
+// Claude Code): no lugar das tools dos apps, buscar_ferramenta e usar_ferramenta (composio-busca.mjs), e a instrução do
+// servidor com os apps da entrada. A lista e a execução são as mesmas: `listar()` e `executar()` de criarLeituras.
+const FALHA_DE_USO = 'Não foi possível concluir esta leitura. Confira a conexão da conta na Composio.';
+export function criarServidor({ leituras, busca = false, toolkitDe = toolkitPeloNome }) {
+  const texto = valor => ({ content: [{ type: 'text', text: JSON.stringify(valor) }] });
+  async function chamar(name, args) {
+    if (!busca) return leituras.executar(name, args);
+    const a = objeto(args) ? args : {};
+    if (name === BUSCAR) return texto(buscarFerramentas(await leituras.listar(), a, toolkitDe));
+    if (name !== USAR) throw new ErroDeUso(`Use ${BUSCAR} para achar a ferramenta e ${USAR} para rodá-la.`);
+    const { ferramenta, argumentos = {} } = a;
+    if (typeof ferramenta !== 'string' || !objeto(argumentos)) throw new ErroDeUso(`Passe "ferramenta" (o nome que ${BUSCAR} devolveu) e "argumentos" (um objeto).`);
+    // Só o que a lista desta entrada mostra: a mesma que a busca vê (contas conferidas). A execução confere de novo.
+    if (!(await leituras.listar()).some(t => t.name === ferramenta)) throw new ErroDeUso(`Ferramenta "${ferramenta.slice(0, 80)}" não está nas conexões desta conversa. Procure com ${BUSCAR}.`);
+    return leituras.executar(ferramenta, argumentos);
+  }
+  return async function responder(msg) {
+    if (msg?.id === undefined) return null;
+    let result, error;
+    try {
+      if (msg.method === 'initialize') {
+        let instrucoes = null;
+        if (busca) { try { instrucoes = instrucoesDaBusca(appsDaLista(await leituras.listar(), toolkitDe)); } catch { /* sem a lista: o tools/list avisa */ } }
+        result = { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'composio-leitura', version: '1' }, ...(instrucoes ? { instructions: instrucoes } : {}) };
+      } else if (msg.method === 'tools/list') {
+        const lista = await leituras.listar();
+        result = { tools: busca ? ferramentasDaBusca(appsDaLista(lista, toolkitDe)) : lista };
+      } else if (msg.method === 'tools/call') {
+        try { result = await chamar(msg.params?.name, msg.params?.arguments ?? {}); }
+        catch (e) { result = { isError: true, content: [{ type: 'text', text: e instanceof ErroDeUso ? e.message : FALHA_DE_USO }] }; }
+      } else error = { code: -32601, message: 'Método não disponível' };
+    } catch { error = { code: -32603, message: 'Não foi possível consultar as leituras da Composio' }; }
+    return { jsonrpc: '2.0', id: msg.id, ...(error ? { error } : { result }) };
+  };
+}
+
 async function iniciar() {
   const raiz = raizDoWorkspace();
   const i = lerIntegracoesAtivas(raiz).composio;
@@ -229,20 +268,12 @@ async function iniciar() {
   // Colaborador (BRAIN_SO_LEITURA): só as tools de leitura, mesmo que a lista do dono tenha escrita.
   const soLeitura = process.env.BRAIN_SO_LEITURA === '1';
   const leituras = criarLeituras({ tools: ferramentasDoAdaptador(i.tools, soLeitura), cache: cacheEmDisco(join(raiz, 'estado', 'cache', 'composio-definicoes.json')), contas, toolkitDe: t => appDe[t] ?? toolkitPeloNome(t), chamar });
+  const responder = criarServidor({ leituras, busca: process.env.BRAIN_COMPOSIO_BUSCA === '1', toolkitDe: t => appDe[t] ?? toolkitPeloNome(t) });
   for await (const linha of createInterface({ input: process.stdin })) {
     let msg;
     try { msg = JSON.parse(linha); } catch { continue; }
-    if (msg.id === undefined) continue;
-    let result, error;
-    try {
-      if (msg.method === 'initialize') result = { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'composio-leitura', version: '1' } };
-      else if (msg.method === 'tools/list') result = { tools: await leituras.listar() };
-      else if (msg.method === 'tools/call') {
-        try { result = await leituras.executar(msg.params?.name, msg.params?.arguments ?? {}); }
-        catch (e) { result = { isError: true, content: [{ type: 'text', text: e instanceof ErroDeUso ? e.message : 'Não foi possível concluir esta leitura. Confira a conexão da conta na Composio.' }] }; }
-      } else error = { code: -32601, message: 'Método não disponível' };
-    } catch { error = { code: -32603, message: 'Não foi possível consultar as leituras da Composio' }; }
-    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, ...(error ? { error } : { result }) }) + '\n');
+    const resposta = await responder(msg);
+    if (resposta) process.stdout.write(JSON.stringify(resposta) + '\n');
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) iniciar().catch(() => { console.error('Composio de leitura indisponível'); process.exitCode = 1; });

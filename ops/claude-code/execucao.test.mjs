@@ -123,6 +123,11 @@ test('detalhe por tool: web, busca, delegação, mcp e caminho fora do cwd; saí
   assert.equal(uso('o2', 'Xyz', {}).detalhe, 'Xyz');
   assert.equal(uso('o3', 'mcp__pluggy__extrato', { conta: 'itau' }).detalhe, 'mcp__pluggy__extrato · itau');
   assert.equal(uso('o4', 'Bash', { command: 'ls' }).detalhe, 'ls');
+  // Modo busca da Composio: o passo mostra a tool de verdade e o argumento dela; a busca é "Procurando a ferramenta".
+  assert.equal(uso('cb', 'mcp__composio__buscar_ferramenta', { consulta: 'send email' }).rotulo, 'Procurando a ferramenta');
+  const usado = uso('cu', 'mcp__composio__usar_ferramenta', { ferramenta: 'GMAIL_SEND_EMAIL', argumentos: { to: 'a@b.c' } });
+  assert.deepEqual([usado.rotulo, usado.tool, usado.detalhe], ['Mandando o e-mail', 'mcp__composio__GMAIL_SEND_EMAIL', 'a@b.c']);
+  assert.equal(uso('cu2', 'mcp__composio__usar_ferramenta', { ferramenta: 'x y', argumentos: {} }).tool, 'mcp__composio__usar_ferramenta');
   const fim = f.linha(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: [{ type: 'text', text: 'um' }, { type: 'image' }, { type: 'text', text: 'dois' }] }] } }))[0];
   assert.equal(fim.saida, 'um\ndois');
 });
