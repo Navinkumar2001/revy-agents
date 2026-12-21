@@ -120,6 +120,32 @@ export default {
     // `agora`: a hora que o evento já usou (o `desde` do fim do passo); sem ela, o `t` do arquivo lê o relógio de novo.
     const gravar = (p, ctx, e, agora) => p.m.registrarPasso(ESTADO(), sessao(ctx), e, agora === undefined ? {} : { agora });
     const medidores = new Map(); // sessão -> medidor do turno (ops/agente/passos.mjs, criarMedidor)
+    // Texto ao vivo: os eventos `assistant` do gateway trazem o runId, não a sessão; os ganchos trazem os dois (sessaoDoRun).
+    // `ditos`: o texto entre passos já gravado no turno, para o do before_tool_call e o do llm_output não saírem duas vezes.
+    let parciais = null;
+    const sessaoDoRun = new Map(), ditos = new Map();
+    const chaveDoDito = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
+    const gravarDito = (p, ctx, texto) => {
+      const sess = sessao(ctx), k = chaveDoDito(texto);
+      if (!k || ditos.get(sess)?.has(k)) return;
+      if (!ditos.has(sess)) ditos.set(sess, new Set());
+      ditos.get(sess).add(k);
+      gravar(p, ctx, { tipo: "texto", texto });
+    };
+    passos.then((p) => { parciais = p.m.criarParciais?.({ gravar: (sess, e) => p.m.registrarPasso(ESTADO(), sess, e) }) ?? null; }, () => {});
+    const ouvirEventos = api.runtime?.events?.onAgentEvent;
+    if (typeof ouvirEventos === "function") {
+      try {
+        ouvirEventos((ev) => {
+          try {
+            if (ev?.stream !== "assistant" || !parciais) return;
+            const sess = sessaoDoRun.get(ev.runId) ?? (typeof ev.sessionId === "string" && ev.sessionId ? ev.sessionId : null);
+            if (sess) parciais.escreveu(sess, ev.data?.text);
+          } catch { /* o texto ao vivo nunca derruba o turno */ }
+        });
+      } catch (erro) { api.logger?.warn?.(`brain-tetos: sem texto ao vivo no painel: ${erro?.message}`); }
+    }
+    const esquecerRuns = (sess) => { for (const [run, s] of sessaoDoRun) if (s === sess) sessaoDoRun.delete(run); };
     // Fim do turno: fecha a chamada que ficou aberta, grava o resumo e o `fim`. No OpenClaw 2026.9.6 o agent_end vem ANTES
     // do llm_output da mesma tentativa (attempt.ts dispara o agent_end; o llm_output sai depois, na finalização), e os dois
     // sem espera. Por isso o agent_end só marca o fim: quem fecha é o llm_output que ainda vem, ou, se ele não vier
@@ -132,13 +158,17 @@ export default {
       medidores.delete(sess);
       if (medidor.aberta()) { const e = medidor.modeloFim(p.m.ultimaResposta(medidor.acabou.mensagens)); if (e) gravar(p, ctx, e); }
       gravar(p, ctx, medidor.resumo());
+      parciais?.encerrar(sess);
       gravar(p, ctx, { tipo: "fim", ok: medidor.acabou.ok });
-      ultimoRun.delete(sess);
+      ultimoRun.delete(sess); ditos.delete(sess); esquecerRuns(sess);
     };
     api.on("llm_input", observa((p, ev, ctx) => {
       if (medidores.get(sessao(ctx))?.acabou) fecharTurno(p, ctx, sessao(ctx)); // o turno anterior não pode ficar sem fim
+      if (ctx.runId) sessaoDoRun.set(ctx.runId, sessao(ctx));
+      parciais?.abrir(sessao(ctx)); // cada volta do modelo escreve do zero
       if (ctx.runId && ctx.runId === ultimoRun.get(sessao(ctx))) return; // uma volta do modelo por tool; o turno começa uma vez
       ultimoRun.set(sessao(ctx), ctx.runId);
+      ditos.delete(sessao(ctx));
       gravar(p, ctx, { tipo: "inicio", run: ctx.runId ?? null });
       medidores.set(sessao(ctx), p.m.criarMedidor());
     }));
@@ -151,13 +181,23 @@ export default {
       const texto = p.m.pensamentoDe(ev.lastAssistant);
       if (texto) gravar(p, ctx, { tipo: "pensamento", texto });
       // Texto antes de uma tool é "texto entre passos"; a resposta final (sem tool) o runner entrega.
-      if (p.m.chamouTool(ev.lastAssistant)) { const falado = p.m.textoDe(ev.lastAssistant); if (falado) gravar(p, ctx, { tipo: "texto", texto: falado }); }
+      if (p.m.chamouTool(ev.lastAssistant)) { const falado = p.m.textoDe(ev.lastAssistant); if (falado) gravarDito(p, ctx, falado); }
       if (m?.acabou) fecharTurno(p, ctx, sessao(ctx));
     }));
     // O ctx do before_tool_call não traz o modelo; o do before_agent_reply traz (sonda do card 4). Vai no passo do ajudante.
     const modeloDaSessao = new Map();
     api.on("before_agent_reply", observa((p, ev, ctx) => { if (ctx.modelId) modeloDaSessao.set(sessao(ctx), ctx.modelId); }));
-    api.on("before_tool_call", async (ev, ctx) => { try { const p = await passos; gravar(p, ctx ?? {}, p.m.eventoDeTool("inicio", ev ?? {}, await opcoesDoPasso(ev, ctx, modeloDaSessao.get(sessao(ctx ?? {}))))); } catch { /* sem passos */ } return undefined; });
+    // O texto que o modelo escreveu antes da tool vira "texto entre passos" antes do passo (o parcial dele sai da tela).
+    api.on("before_tool_call", async (ev, ctx) => {
+      try {
+        const p = await passos, c = ctx ?? {};
+        if (c.runId) sessaoDoRun.set(c.runId, sessao(c));
+        const falado = parciais?.fechar(sessao(c));
+        if (falado) gravarDito(p, c, falado);
+        gravar(p, c, p.m.eventoDeTool("inicio", ev ?? {}, await opcoesDoPasso(ev, ctx, modeloDaSessao.get(sessao(c)))));
+      } catch { /* sem passos */ }
+      return undefined;
+    });
     // Nome do print/PDF do navegador sem pasta: devolve params que o OpenClaw junta aos da chamada.
     api.on("before_tool_call", async (ev) => { try { return (await passos).m.arquivoDoNavegador(ev ?? {}); } catch { return undefined; } });
     // perguntar_ao_agente: a chave da sessão real entra nos params (a tool só entrega a agente da própria pessoa).
@@ -616,7 +656,8 @@ export default {
     });
     api.on("agent_end", observa((p, ev, ctx) => {
       const sess = sessao(ctx), medidor = medidores.get(sess);
-      if (!medidor) { gravar(p, ctx, { tipo: "fim", ok: ev.success !== false }); ultimoRun.delete(sess); return; }
+      parciais?.encerrar(sess); // o texto que ainda chegar deste turno não sai depois do `fim`
+      if (!medidor) { gravar(p, ctx, { tipo: "fim", ok: ev.success !== false }); ultimoRun.delete(sess); ditos.delete(sess); esquecerRuns(sess); return; }
       medidor.acabou = { ok: ev.success !== false, mensagens: ev.messages };
       // Chamada já fechada (llm_output antes do agent_end): fecha agora. Aberta: espera o llm_output que ainda vem.
       if (!medidor.aberta()) return fecharTurno(p, ctx, sess);

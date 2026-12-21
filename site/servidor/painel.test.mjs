@@ -423,7 +423,7 @@ test('passos do agente: só o dono logado lê, por conversa, desde o byte pedido
  const {url,sessao}=await subir(t,raiz,'uma-senha',undefined,{estadoOpenClaw:estado}); const headers=await sessao();
  assert.equal((await fetch(`${url}/api/agente/passos?conversa=${conversa}`)).status,401);
  assert.equal((await fetch(`${url}/api/agente/passos?conversa=../x`,{headers})).status,400);
- const marca=await (await fetch(`${url}/api/agente/passos?conversa=${conversa}&desde=-1`,{headers})).json(); assert.deepEqual(marca,{pos:0,eventos:[]});
+ const marca=await (await fetch(`${url}/api/agente/passos?conversa=${conversa}&desde=-1`,{headers})).json(); assert.deepEqual({pos:marca.pos,eventos:marca.eventos},{pos:0,eventos:[]}); assert.ok(Number.isFinite(marca.agora),'a hora do servidor vem junto');
  registrarPasso(estado,conversa,{tipo:'passo',fase:'inicio',id:'a',tool:'read',rotulo:'Lendo documentos'});
  const r=await (await fetch(`${url}/api/agente/passos?conversa=${conversa}&desde=0`,{headers})).json(); assert.equal(r.eventos[0].rotulo,'Lendo documentos');
  assert.deepEqual((await (await fetch(`${url}/api/agente/passos?conversa=${conversa}&desde=${r.pos}`,{headers})).json()).eventos,[]);

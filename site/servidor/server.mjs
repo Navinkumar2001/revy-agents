@@ -941,8 +941,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             if (!(await daPessoa(conversa.toLowerCase(), quem))) return json(404,{erro:'Conversa não encontrada.'});
             resposta.setHeader('Cache-Control','no-store');
             // `desde=turno`: o turno em andamento desde o começo (a conversa reaberta depois de um F5 redesenha o que já houve).
-            if (q.get('desde') === 'turno') return json(200,lerTurnoAtual(estadoOpenClaw ?? estadoDoOpenClaw(),conversa));
-            return json(200,lerPassos(estadoOpenClaw ?? estadoDoOpenClaw(),conversa,Number(q.get('desde') ?? -1)));
+            // `agora`: a hora do servidor, a mesma dos `t` dos eventos. A primeira leitura sai junto com o envio: com ela a tela sabe
+            // quanto o turno esperou até o `inicio` (o CLI do gateway subindo, o repo preparado) e o Trace mostra essa espera.
+            if (q.get('desde') === 'turno') return json(200,{...lerTurnoAtual(estadoOpenClaw ?? estadoDoOpenClaw(),conversa),agora:agora()});
+            return json(200,{...lerPassos(estadoOpenClaw ?? estadoDoOpenClaw(),conversa,Number(q.get('desde') ?? -1)),agora:agora()});
           }
           // Os turnos acabados da conversa, para o Trace de resposta gravada sem passos (rotina, etapa da esteira, Prospecção).
           // Sem o pensamento nem a saída das ferramentas, salvo a do passo que falhou, cortada no fim (fimDaSaida): é ela que

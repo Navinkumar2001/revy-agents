@@ -244,3 +244,23 @@ test('sem o fim da chamada, o resumo (1 chamada, sem ferramenta) vira a chamada 
   assert.deepEqual(chamadasDoTrace({ resumo: { ms: 9, chamadas: 1 } }, 1), []);
   assert.deepEqual(chamadasDoTrace(null), []);
 });
+
+// Chat ao vivo (20 dez): o turno mandado da tela mede a espera do envio até o `inicio` do motor (o CLI do gateway subindo).
+test('espera antes do motor: abre a linha do tempo, empurra o resto e a duração é a do cartão; curta ou ausente, nada muda', () => {
+  const estado = { t0: 10_000, espera: 6_500, modelos: [{ id: 'modelo-1', desde: 10_200, ms: 3_000 }], resumo: { ms: 3_400, chamadas: 1, ferramentas: 1, erros: 0 } };
+  const gravado = traceParaGravar(estado);
+  assert.equal(gravado.espera, 6_500);
+  assert.deepEqual(traceValido(gravado), gravado, 'a espera volta do banco');
+  const m = { duracao: 10_300, trace: gravado, passos: [{ rotulo: 'Lendo arquivos', ms: 400, ok: true, ini: 1_000 }] };
+  const t = montarTrace(m);
+  const [primeira] = t.linhas;
+  assert.deepEqual([primeira.id, primeira.rotulo, primeira.tipo, primeira.ini, primeira.ms], ['espera', 'Preparando o agente', 'espera', 0, 6_500]);
+  assert.equal(t.linhas.find((l) => l.rotulo === 'Lendo arquivos').ini, 7_500, 'a ferramenta anda para depois da espera');
+  assert.equal(t.linhas.find((l) => l.tipo === 'modelo').ini, 6_700);
+  assert.equal(t.duracao, 10_300, 'a duração é a do cartão (do envio à resposta)');
+  assert.equal(t.numeros.find((n) => n.chave === 'ferramentas').valor, '1', 'a espera não conta como ferramenta');
+  assert.equal(traceParaGravar({ ...estado, espera: 400 }).espera, undefined, 'abaixo de 1 s é só o caminho do pedido');
+  const semEspera = montarTrace({ ...m, trace: traceParaGravar({ ...estado, espera: undefined }) });
+  assert.equal(semEspera.linhas.some((l) => l.id === 'espera'), false);
+  assert.equal(semEspera.duracao, 3_400, 'sem espera medida, vale a duração do motor, como antes');
+});
