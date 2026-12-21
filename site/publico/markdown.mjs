@@ -63,7 +63,7 @@ export function partesDaFonte(linha) {
   });
   return partes;
 }
-// As linhas "Fonte: ..." saem do corpo (fora de cerca de código) e vêm em partes: o chat as mostra como "N fontes", recolhidas.
+// As linhas "Fonte: ..." (e o "Fonte:" que vem depois de uma frase, no fim da linha) saem do corpo (fora de cerca de código) e vêm em partes: o chat as mostra como "N fontes", recolhidas.
 export function separarFontes(texto) {
   const corpo = [], fontes = []; let cerca = null;
   for (const linha of String(texto).split('\n')) {
@@ -71,7 +71,10 @@ export function separarFontes(texto) {
     if (cerca) { if (c && c[1][0] === cerca[0] && c[1].length >= cerca.length) cerca = null; corpo.push(linha); continue; }
     if (c) { cerca = c[1]; corpo.push(linha); continue; }
     const f = partesDaFonte(linha);
-    if (f) fontes.push(f); else corpo.push(linha);
+    if (f) { fontes.push(f); continue; }
+    // "Fonte:" no meio do parágrafo, depois do fim de uma frase (o modelo nem sempre pula a linha): sai do mesmo jeito.
+    const m = linha.match(/^(.*?[.!?)][*_"”']*)\s+(Fonte:\s*\S.*)$/);
+    if (m && (m[1].match(/`/g) ?? []).length % 2 === 0) { corpo.push(m[1]); fontes.push(partesDaFonte(m[2])); } else corpo.push(linha);
   }
   return { corpo: fontes.length ? corpo.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() : String(texto), fontes };
 }

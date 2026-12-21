@@ -122,6 +122,14 @@ test('separarFontes: tira as linhas Fonte: do corpo e devolve cada uma em partes
   ]);
 });
 
+test('separarFontes: Fonte: depois de uma frase, na mesma linha, também sai do corpo', () => {
+  const { corpo, fontes } = separarFontes('**Mandei "oi" pro Zé.** Fonte: zap_x, aberta pelo `listar`.\n\nQuer que eu guarde?');
+  assert.equal(corpo, '**Mandei "oi" pro Zé.**\n\nQuer que eu guarde?');
+  assert.deepEqual(fontes, [[{ texto: 'Fonte: ' }, { texto: 'zap_x, aberta pelo `listar`.' }]]);
+  // Dentro de código inline, ou sem fim de frase antes, fica no texto.
+  assert.equal(separarFontes('Rode `echo ok. Fonte: x` agora.').fontes.length, 0);
+});
+
 test('separarFontes: sem fonte, corpo igual e lista vazia', () => {
   assert.deepEqual(separarFontes('Só texto.\n\nVeja a Fonte: MEMORY.md'), { corpo: 'Só texto.\n\nVeja a Fonte: MEMORY.md', fontes: [] });
 });
