@@ -93,7 +93,7 @@ import QRCode from 'qrcode';
 import { criarWhatsappPessoal, ROTAS_POST_WHATSAPP_PESSOAL } from './whatsapp-pessoal.mjs';
 import { CLAUDE_CODE, avisoDeModelo, conecteUmModelo, conectado as provedorConectado, provedoresConectados, padraoDaConversa, ehClaude, ehClaudeCode, ehClaudeCodeOpencode, escolhaDaConversa, opcoesDaConversa, seletoresDosTipos, TIPOS_SO_CLAUDE_CODE, temClaudeCodeDeepseek } from '../../ops/agente/modelo.mjs';
 import { PRECOS, lerTetos, liberarMais, tetoDe, validarTetos } from '../../ops/operacao/consumo.mjs';
-import { estadoAgentes, comUltimas, opcoesDoAgente, baixarMarcasDosModelos, aplicarAgente, etapaDoPedido, proporRotinaDoModelo } from './agentes.mjs';
+import { estadoAgentes, comUltimas, opcoesDoAgente, baixarMarcasDosModelos, aplicarAgente, etapaDoPedido, proporRotinaDoModelo, naFila } from './agentes.mjs';
 import { botDaRevy, botDaTela, conectarTelegram, desconectarTelegram, estadoTelegram } from './agentes-telegram.mjs';
 import { cancelarPareamento, esperarPareamento, iniciarPareamento, linkDoPareamento } from './pareamento-telegram.mjs';
 import { agenteDoZap, criarLigacaoWhatsapp, numeroDoDono } from './ligar-whatsapp.mjs';
@@ -1177,6 +1177,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           }
           if (acao === 'encerrar') return json(200,await voz.encerrar({pessoa:quem,chamada:dados.chamada}));
         }
+        // O token do navegador só vale com a config gerada de novo e o gateway de pé outra vez: faz os dois agora, como a
+        // Composio. Falhou o reinício: `reiniciar: true`, e a tela diz que vale quando o agente reiniciar.
+        const religarNavegador = () => naFila(raiz, async () => {
+          try { await (regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz))(); await reiniciar(['gateway'],{raiz}); return { reiniciar: false }; }
+          catch { return { reiniciar: true }; }
+        });
         if (caminho.startsWith('/api/fontes/')) {
           if (!podeComposio()) throw erro(403,'Só o dono.');
           const quem = dono();
@@ -1197,10 +1203,11 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             // Desligado, remover é por app. Um pedido por conta não vira remoção do app inteiro.
             if (dados.conta !== undefined) throw erro(400,'Remover uma conta só vale com o módulo de pessoas ligado.');
             const r = await fontes.remover(dados, contasComposio.vistas(), quem);
+            if (r.tipo === 'navegador') return json(200, { ...r, ...(await religarNavegador()) });
             if (dados.tipo === 'composio') contasComposio.estado.lista = salvarContas(raiz, contasComposio.estado.lista.filter(c => c.toolkit !== r.id));
             return json(200, r);
           }
-          if (acao === 'navegador') return json(200, await fontes.guardarNavegador(dados, quem));
+          if (acao === 'navegador') { const r = await fontes.guardarNavegador(dados, quem); return json(200, { ...r, ...(await religarNavegador()) }); }
           // Coleta de fatos (peça 5): só com coletaFontesLigada; a conta lida é a escolhida em coleta-fontes.json, e só se é de dona empresa.
           if (acao === 'coletar') {
             if (typeof dados.id !== 'string' || !Object.hasOwn(FONTES_COLETA, dados.id)) throw erro(400,'Fonte desconhecida.');
