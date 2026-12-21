@@ -72,7 +72,7 @@ test("pedidoDaEtapa dev rápida: sem /implement nem skills; menor mudança, só 
   const dev = (card, extra = {}) => pedidoDaEtapa({ card: { pedido: "troca o texto", nivel: "rapida", ...card }, etapa: "dev", pasta: "/p", mensagens: [], ...extra });
   const t = dev({ tela: false });
   assert.doesNotMatch(t, /\/implement|\btdd\b|ponytail|390px|design\.html/);
-  for (const x of ["menor mudança", join("/p", "spec.md"), "escreva um teste", "Não rode a suíte inteira, só os testes da área", "Não faça commit nem push", "npm ci", "Nunca ligue node_modules por atalho", "`Commit: <resumo em inglês do que mudou, no imperativo, até 60 caracteres, sem as palavras Claude, agent, painel ou panel>`", "troca o texto"]) assert.ok(t.includes(x), x);
+  for (const x of ["menor mudança", join("/p", "spec.md"), "escreva um teste", "Não rode a suíte inteira, só os testes da área", "Não faça commit nem push", "npm ci", "Nunca ligue node_modules por atalho", "`Commit: <resumo em inglês do que mudou, no imperativo, até 60 caracteres, sem as palavras Claude, painel ou panel>`", "troca o texto"]) assert.ok(t.includes(x), x);
   const tela = dev({ tela: true });
   for (const x of ["390px", "browser_take_screenshot", join("/p", "prints"), "rapida-<curto>.png", "Se não der, diga em uma frase"]) assert.ok(tela.includes(x), x);
   assert.ok(dev({}, { falha: "boom" }).endsWith("boom"), "a volta da checagem segue no fim");
