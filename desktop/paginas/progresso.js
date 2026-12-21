@@ -13,15 +13,15 @@
 (function (raiz) {
   "use strict";
 
-  // Pesos pelo tempo da primeira instalação numa conexão de casa (~50 Mbit/s), medidos com o npm do app:
-  // OpenClaw ~285 MB em ~330 pacotes (52 s numa conexão rápida, ~80 s em casa), Claude Code ~160 MB num pacote só
-  // (~30 s em casa), banco novo e migrações ~10 s, painel ~10 s, pasta ~3 s.
+  // Pesos pelo tempo da primeira instalação numa conexão de casa (~50 Mbit/s): o OpenClaw vem no instalador e só é extraído
+  // (~8 s; sem o pacote, o npm de reserva leva ~80 s e a barra segue o progresso real dele), o Claude Code baixa ~160 MB
+  // (~30 s), banco novo e migrações ~10 s, painel ~10 s, pasta ~3 s.
   const PASSOS = [
     { id: "workspace", peso: 0.02, tau: 2 },
-    { id: "openclaw", peso: 0.6, tau: 45 },
-    { id: "claude", peso: 0.23, tau: 20 },
-    { id: "banco", peso: 0.07, tau: 5 },
-    { id: "servicos", peso: 0.08, tau: 3 },
+    { id: "openclaw", peso: 0.2, tau: 8 },
+    { id: "claude", peso: 0.6, tau: 30 },
+    { id: "banco", peso: 0.08, tau: 5 },
+    { id: "servicos", peso: 0.1, tau: 3 },
   ];
   const TETO_PADRAO = 0.92;
   const TETO_MAXIMO = 0.99;
