@@ -19,6 +19,12 @@
 // usually temporary". O 410 do provedor é o modelo que saiu do ar (20 dez 2026, 2026.9.6): passa a valer como o 404
 // (model_not_found), que não repete. 429 e 5xx seguem repetindo.
 //
+// tool_search em lote: o DeepSeek manda `limit` no pedido inteiro ({ queries: [...], limit: 20 }) e o OpenClaw recusa ("set
+// limit on each batch query"); corrigido, o modelo põe 20 em cada consulta e a soma passa de 50 ("may request at most 50").
+// Cada recusa custa uma ida ao modelo (~1 s) e aparece como passo que falhou (21 dez 2026, 2026.9.6). Dois remendos: o
+// `limit` do lote vale para cada consulta que não tem o seu, e a soma acima de 50 é dividida entre as consultas em vez de
+// recusada (no máximo 16 consultas: cada uma fica com pelo menos 3).
+//
 //   node ops/agente/openclaw-remendo.mjs <pasta do binário openclaw>
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -59,6 +65,20 @@ export const REMENDOS = Object.freeze([
     original: 'if (status === 410) {\n\t\tif (messageReason === "session_expired" || messageReason === "billing" || messageReason === "auth_permanent" || messageReason === "auth") return messageClassification;\n\t\treturn toReasonClassification("timeout");',
     remendado: 'if (status === 410) {\n\t\tif (messageReason === "session_expired" || messageReason === "billing" || messageReason === "auth_permanent" || messageReason === "auth") return messageClassification;\n\t\treturn toReasonClassification("model_not_found");',
     aviso: "trecho do 410 não encontrado no OpenClaw: modelo que saiu do ar volta a ser repetido até 8 vezes",
+  },
+  {
+    nome: "limit do lote do tool_search",
+    pacote: "openclaw",
+    original: '\tif (singleQuery === void 0 && (params.limit != null || params.options !== void 0)) throw new ToolInputError("set limit on each batch query, not on the batch request.");\n\tconst searches = batchEntries.map((value, index) => readBatchToolSearchEntry(value, index, config));',
+    remendado: '\tconst brainLimiteDoLote = singleQuery === void 0 ? params.limit ?? (params.options !== null && typeof params.options === "object" ? params.options.limit : void 0) : void 0;\n\tconst searches = batchEntries.map((value, index) => readBatchToolSearchEntry(brainLimiteDoLote != null && value !== null && typeof value === "object" && !Array.isArray(value) && value.limit == null ? { ...value, limit: brainLimiteDoLote } : value, index, config));',
+    aviso: "trecho do lote do tool_search não encontrado no OpenClaw: o DeepSeek volta a errar o `limit` da busca de ferramentas e repetir",
+  },
+  {
+    nome: "soma do lote do tool_search",
+    pacote: "openclaw",
+    original: "\tif (requestedResults > 50) throw new ToolInputError(`batch queries resolve to ${requestedResults} results, but may request at most 50 in total. An omitted limit counts as ${config.searchDefaultLimit}; set smaller per-query limits and retry.`);",
+    remendado: "\tif (requestedResults > 50) { const brainPorConsulta = Math.max(1, Math.floor(50 / searches.length)); for (const search of searches) search.limit = Math.min(search.limit, brainPorConsulta); }",
+    aviso: "trecho da soma do lote do tool_search não encontrado no OpenClaw: lote que pede mais de 50 resultados volta a ser recusado",
   },
 ]);
 

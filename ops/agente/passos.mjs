@@ -236,15 +236,46 @@ function esperaDe(result) {
   return `${r.completed.filter((c) => c?.status === "done").length} de ${total} ${total === 1 ? "parte voltou" : "partes voltaram"}`;
 }
 
+// tool_call leva a tool de verdade em params.id ("mcp:composio:composio__GMAIL_SEND_EMAIL"): é ela que vale.
+const toolDeDentro = (toolName, params) => (toolName === "tool_call" ? String(params?.id ?? "").split(":").pop() : "");
+
+// Chamadas que o gancho de aprovação do plugin barrou esperando o "sim": não são falha. O fim delas (e o do tool_call que as
+// envolve) leva `sim` com o id do pedido, e o painel mostra "esperando seu sim" no lugar de "falhou". A chave é o run e o
+// nome da tool, a mesma do porteiro do plugin; o envelope acha a de dentro pelo nome dela. Uma chamada nova da mesma tool
+// no mesmo run (`comecou`) apaga a marca antiga, e a marca vale só `validade` ms.
+export function criarEsperas({ agora = Date.now, validade = 60_000 } = {}) {
+  const marcas = new Map();
+  const chave = (run, tool) => (run && tool ? `${run}:${tool}` : null);
+  return {
+    comecou(run, toolName) { if (toolName !== "tool_call") marcas.delete(chave(run, String(toolName ?? ""))); },
+    barrou(run, toolName, id) {
+      const k = chave(run, String(toolName ?? ""));
+      if (!k || typeof id !== "string" || !id) return;
+      const t = agora();
+      for (const [x, m] of marcas) if (t - m.em > validade) marcas.delete(x);
+      marcas.set(k, { id, em: t });
+    },
+    // O id do pedido se esta chamada (que acabou com erro) foi barrada esperando o sim; senão null.
+    doFim(run, { toolName, params } = {}) {
+      const k = chave(run, toolDeDentro(toolName, params) || String(toolName ?? ""));
+      const m = k ? marcas.get(k) : null;
+      if (!m || agora() - m.em > validade) return null;
+      if (toolName === "tool_call") marcas.delete(k); // o envelope fecha depois da de dentro
+      return m.id;
+    },
+  };
+}
+
 // `alvoDe(pedido)`: quem a delegação resolve ({ ok, nome } ou { ok: false, texto }); sem ele, o nome cru que o modelo escreveu.
 // `agora`: a hora do fim (after_tool_call); com ela o fim leva `desde`, a hora em que o passo começou.
-export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, params, result }, { modelo, alvoDe, agora } = {}) {
+// `sim`: o id do pedido de aprovação, quando o gancho barrou a chamada esperando o "sim" (criarEsperas). Só vai no fim com erro.
+export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, params, result }, { modelo, alvoDe, agora, sim } = {}) {
   const skill = skillLida(toolName, params);
-  // tool_call leva a tool de verdade em params.id ("mcp:composio:composio__GMAIL_SEND_EMAIL"): o rótulo é o dela.
-  const dentro = toolName === "tool_call" ? String(params?.id ?? "").split(":").pop() : "";
+  const dentro = toolDeDentro(toolName, params);
   const nome = dentro || String(toolName ?? "");
+  const esperando = fase === "fim" && error && typeof sim === "string" && sim ? { sim } : {};
   // WhatsApp pessoal: o passo aparece, mas nem o pedido nem a conversa lida vão para o arquivo de passos.
-  if (DO_WHATSAPP.test(nome)) return { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo: rotuloDaTool(nome), ...(fase === "inicio" ? {} : { ...duracaoDoPasso(durationMs, agora), ok: !error }) };
+  if (DO_WHATSAPP.test(nome)) return { tipo: "passo", fase, id: String(toolCallId ?? ""), tool: nomeCurto(toolName), rotulo: rotuloDaTool(nome), ...(fase === "inicio" ? {} : { ...duracaoDoPasso(durationMs, agora), ok: !error, ...esperando }) };
   // No envelope, o detalhe é a tool de dentro + o primeiro texto dos argumentos dela.
   const espera = fase === "fim" && nome === "agents_wait" && !error ? esperaDe(result) : null;
   const detalhe = espera ?? (dentro ? detalheDe(dentro, params?.args ?? params?.arguments ?? {}, modelo) : detalheDe(toolName, params, modelo));
@@ -263,7 +294,7 @@ export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, pa
   if (fase === "inicio") return base;
   const saida = saidaDe(result);
   const anotei = !error ? anoteiDaSaida(nome, saida) : null;
-  return { ...base, ...duracaoDoPasso(durationMs, agora), ok: !error, ...(saida ? { saida } : {}), ...(anotei ? { anotei } : {}) };
+  return { ...base, ...duracaoDoPasso(durationMs, agora), ok: !error, ...esperando, ...(saida ? { saida } : {}), ...(anotei ? { anotei } : {}) };
 }
 
 // `ms` do passo e, com a hora do fim (`agora`), `desde`: a hora em que ele começou (epoch ms). Sem duração, só ms null.

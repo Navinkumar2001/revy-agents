@@ -2,6 +2,7 @@
 // Aqui só o cálculo (sem `document`); trace-janela.mjs desenha. Os dados vêm dos eventos do motor (ops/agente/passos.mjs e
 // ops/claude-code/fluxo.mjs) juntados em passos.mjs: cada passo com `ini` (ms depois do começo do turno) e `ms`, as chamadas
 // ao modelo e o resumo. Número que o motor não mediu não aparece: nada aqui inventa tempo, token ou custo.
+import { decisaoDoPasso } from './passos.mjs';
 
 const MAX_MODELOS = 100;
 const CAMPOS_USO = ['entrada', 'saida', 'cacheLido', 'cacheEscrito'];
@@ -80,7 +81,8 @@ const daTool = (p) => p && !p.texto && !p.divisor && !p.comentario && !p.reinici
 const ESPERA = /^Esperando\b/;
 const tipoDe = (p) => (ESPERA.test(p.rotulo) ? 'espera' : 'ferramenta');
 
-// `m`: a mensagem como o chat guarda ({ passos, trace, duracao, custo }). Devolve null quando não há o que desenhar (nenhuma
+// `m`: a mensagem como o chat guarda ({ passos, trace, duracao, custo, aprovacoes }). O passo que o pedido de aprovação
+// segurou (passos.mjs, decisaoDoPasso) vira uma espera com o que aconteceu ("esperando seu sim", "recusado") no detalhe, não erro. Devolve null quando não há o que desenhar (nenhuma
 // ferramenta com tempo). `medido`: os inícios vieram do motor; sem eles os passos ficam em sequência, na ordem em que
 // rodaram, e a janela diz isso. `comModelo`: o motor mediu as chamadas ao modelo.
 export function montarTrace(m) {
@@ -97,7 +99,8 @@ export function montarTrace(m) {
     const ini = medido ? antes + naoNeg(p.ini) : fim;
     const ms = naoNeg(p.ms);
     fim = medido ? Math.max(fim, ini + ms) : ini + ms;
-    linhas.push({ id: `p${i}`, tipo: tipoDe(p), rotulo: p.rotulo, detalhe: typeof p.detalhe === 'string' ? p.detalhe : '', ini, ms, ok: p.ok !== false, ...(typeof p.saida === 'string' && p.saida.trim() && { saida: p.saida }) });
+    const decisao = decisaoDoPasso(p, m?.aprovacoes), detalhe = typeof p.detalhe === 'string' ? p.detalhe : '';
+    linhas.push({ id: `p${i}`, tipo: decisao ? 'espera' : tipoDe(p), rotulo: p.rotulo, detalhe: decisao ? [decisao.texto, detalhe].filter(Boolean).join(' · ') : detalhe, ini, ms, ok: p.ok !== false || Boolean(decisao), ...(decisao && { sim: decisao.estado }), ...(typeof p.saida === 'string' && p.saida.trim() && { saida: p.saida }) });
   }
   const modelos = medido ? chamadasDoTrace(trace, tools.length) : [];
   for (const [i, x] of modelos.entries()) {

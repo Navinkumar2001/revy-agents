@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, MAX_TEXTO, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
+import { abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, comDecisao, decisaoDoPasso, duracao, falhou, juntar, MAX_TEXTO, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
 
 test('juntar: início e fim por id', () => {
   const e = novoPassos();
@@ -249,4 +249,91 @@ test('juntar: o raciocínio ao vivo do parcial entra depois dos já fechados e o
   assert.equal(e.pensamentoVivo, '');
   juntar(e, [{ tipo: 'inicio' }, { tipo: 'parcial', texto: '', pensamento: 'Turno novo' }]);
   assert.equal(e.pensamento, 'Turno novo', 'o turno seguinte começa do zero');
+});
+
+// ---- o passo que espera o "sim" não é falha (21 dez 2026) ----
+// O 1º turno do gateway como o arquivo de passos gravou (nomes e ids inventados): a busca de ferramenta errou duas vezes e
+// acertou, e o envio foi barrado esperando o sim, com o tool_call em volta.
+const PEDIDO = '0123456789abcdef';
+const pedido = (extra = {}) => ({ tipo: 'aprovacao', id: PEDIDO, titulo: 'Você quer mandar esta mensagem?', onde: 'WhatsApp', detalhes: [], criado: 1000, expira: 1000 + 30 * 60_000, estado: 'pendente', ...extra });
+const busca = (id, ok, saida) => [{ tipo: 'passo', fase: 'inicio', id, tool: 'tool_search', rotulo: 'Procurando a ferramenta' }, { tipo: 'passo', fase: 'fim', id, tool: 'tool_search', rotulo: 'Procurando a ferramenta', ok, ms: 20, ...(saida && { saida }) }];
+const ENVIO = 'whatsapp_pessoa-x__acao_enviar_mensagem';
+function turnoDoGateway({ comSim = true, comPasso = true } = {}) {
+  return [
+    { tipo: 'inicio', t: 1000 },
+    ...busca('b1', true), ...busca('b2', false, '{"error":"set limit on each batch query"}'), ...busca('b3', false, '{"error":"at most 50"}'), ...busca('b4', true),
+    { tipo: 'passo', fase: 'inicio', id: 'env1', tool: 'tool_call', rotulo: 'Mandando a mensagem no WhatsApp' },
+    { tipo: 'passo', fase: 'inicio', id: 'dentro1', tool: ENVIO, rotulo: 'Mandando a mensagem no WhatsApp' },
+    pedido(comPasso ? { passo: 'dentro1' } : {}),
+    { tipo: 'passo', fase: 'fim', id: 'dentro1', tool: ENVIO, rotulo: 'Mandando a mensagem no WhatsApp', ok: false, ms: 92, saida: '', ...(comSim && { sim: PEDIDO }) },
+    { tipo: 'passo', fase: 'fim', id: 'env1', tool: 'tool_call', rotulo: 'Mandando a mensagem no WhatsApp', ok: false, ms: 124, saida: '', ...(comSim && { sim: PEDIDO }) },
+    { tipo: 'fim', ok: true },
+  ];
+}
+const tools = (passos) => passos.filter(p => !p.texto);
+
+test('gateway: o envio barrado esperando o sim liga ao pedido e não conta como falha; o envelope não aparece', () => {
+  const e = juntar(novoPassos(), turnoDoGateway());
+  const lista = tools(e.passos);
+  assert.deepEqual(lista.map(p => [p.rotulo, p.ok]), [['Procurando a ferramenta', true], ['Mandando a mensagem no WhatsApp', false]], 'as quatro buscas viram uma, boa; o tool_call sai');
+  const envio = lista[1];
+  assert.deepEqual([envio.sim, envio.barrado], [PEDIDO, true]);
+  const decididos = comDecisao(e.passos, e.aprovacoes, 2000);
+  assert.deepEqual(decididos.find(p => p.sim)?.decisao, { estado: 'esperando', texto: 'esperando seu sim' });
+  assert.equal(decididos.filter(falhou).length, 0, 'nada falhou de verdade');
+  assert.equal(e.passos.find(p => p.rotulo === 'Procurando a ferramenta').saida, undefined, 'o erro da busca corrigida não fica na saída');
+});
+
+test('gateway antigo (sem `passo` no pedido nem `sim` no fim): o pedido liga à chamada aberta', () => {
+  const e = juntar(novoPassos(), turnoDoGateway({ comSim: false, comPasso: false }));
+  const envio = tools(e.passos).find(p => p.rotulo.startsWith('Mandando'));
+  assert.equal(envio.sim, PEDIDO);
+  assert.equal(decisaoDoPasso(envio, e.aprovacoes, 2000).estado, 'esperando');
+});
+
+test('decisaoDoPasso: o que o passo segurado mostra em cada estado do pedido, nos dois motores', () => {
+  const a = (estado, extra = {}) => [aprovacaoValida(pedido({ estado, ...extra }))];
+  const gateway = { rotulo: 'x', ok: false, sim: PEDIDO, barrado: true }, claudeCode = { rotulo: 'x', ok: false, sim: PEDIDO };
+  const estado = (p, lista, agora = 2000) => decisaoDoPasso(p, lista, agora)?.estado ?? null;
+  assert.equal(estado(gateway, a('pendente')), 'esperando');
+  assert.equal(estado(gateway, a('pendente'), 1000 + 31 * 60_000), 'expirado', 'pendente vencido');
+  assert.equal(estado(gateway, a('recusado')), 'recusado');
+  assert.equal(estado(gateway, a('expirado')), 'expirado');
+  assert.equal(estado(gateway, a('aceito')), 'aceito', 'no gateway a ação roda no turno seguinte');
+  assert.equal(estado(gateway, a('usado')), 'aceito');
+  assert.equal(estado(gateway, []), 'pediu', 'sem o pedido na mensagem');
+  // Claude Code: o hook segura a chamada rodando; recusado volta erro, mas não é falha. Aceito e deu erro, é falha.
+  assert.equal(estado({ ...claudeCode, ok: undefined }, a('pendente')), 'esperando');
+  assert.equal(estado(claudeCode, a('recusado')), 'recusado');
+  assert.equal(estado(claudeCode, a('aceito')), null);
+  assert.equal(estado({ ...claudeCode, ok: true }, a('aceito')), null, 'deu certo: passo comum');
+  assert.equal(estado({ rotulo: 'x', ok: false }, a('pendente')), null, 'sem pedido: passo comum');
+  assert.equal(falhou(comDecisao([claudeCode], a('aceito'))[0]), true);
+  assert.equal(falhou(comDecisao([claudeCode], a('recusado'))[0]), false);
+});
+
+test('Claude Code: o pedido com o id da chamada liga mesmo se chegar antes do início dela; recusado não é falha', () => {
+  const e = juntar(novoPassos(), [
+    { tipo: 'inicio', t: 1000 },
+    pedido({ passo: 'toolu_x1' }),
+    { tipo: 'passo', fase: 'inicio', id: 'toolu_x1', rotulo: 'Mandando o e-mail' },
+  ]);
+  assert.equal(e.passos[0].sim, PEDIDO);
+  assert.equal(decisaoDoPasso(e.passos[0], e.aprovacoes, 2000).estado, 'esperando', 'rodando, esperando o sim');
+  juntar(e, [{ tipo: 'passo', fase: 'fim', id: 'toolu_x1', rotulo: 'Mandando o e-mail', ok: false, ms: 5000, saida: 'recusado' }]);
+  assert.equal(e.passos[0].barrado, undefined);
+  assert.equal(decisaoDoPasso(e.passos[0], [{ ...e.aprovacoes[0], estado: 'recusado' }], 2000).estado, 'recusado');
+});
+
+test('busca de ferramenta: a que falhou e não foi corrigida segue falha; outra ferramenta que falha não se junta', () => {
+  const e = juntar(novoPassos(), [{ tipo: 'inicio' }, ...busca('b1', false, 'erro'), { tipo: 'passo', fase: 'inicio', id: 'r1', rotulo: 'Lendo arquivos' }, { tipo: 'passo', fase: 'fim', id: 'r1', rotulo: 'Lendo arquivos', ok: false, ms: 5 }, { tipo: 'passo', fase: 'inicio', id: 'r2', rotulo: 'Lendo arquivos' }, { tipo: 'passo', fase: 'fim', id: 'r2', rotulo: 'Lendo arquivos', ok: true, ms: 5 }]);
+  assert.deepEqual(e.passos.map(p => [p.rotulo, p.ok]), [['Procurando a ferramenta', false], ['Lendo arquivos', false], ['Lendo arquivos', true]]);
+  const f = juntar(novoPassos(), [{ tipo: 'inicio' }, ...busca('b1', false, 'erro'), ...busca('b2', false, 'erro 2')]);
+  assert.deepEqual(f.passos.map(p => [p.rotulo, p.ok, p.ms]), [['Procurando a ferramenta', false, 40]], 'duas erradas seguidas: uma linha, ainda falha');
+});
+
+test('passoParaGravar: o passo segurado guarda o id do pedido e se foi barrado; id torto não entra', () => {
+  assert.deepEqual(passoParaGravar({ rotulo: 'x', ms: 90, ok: false, sim: PEDIDO, barrado: true }), { rotulo: 'x', ms: 90, ok: false, sim: PEDIDO, barrado: true });
+  assert.deepEqual(passoParaGravar({ rotulo: 'x', ms: 90, ok: false, sim: PEDIDO }), { rotulo: 'x', ms: 90, ok: false, sim: PEDIDO });
+  assert.deepEqual(passoParaGravar({ rotulo: 'x', ms: 90, ok: false, sim: '../x', barrado: true }), { rotulo: 'x', ms: 90, ok: false });
 });

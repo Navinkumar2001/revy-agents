@@ -1098,8 +1098,13 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 /* o fim da linha, alinhado à direita: "falhou", "ver comando" e o tempo, sempre por último */
 .cv-cartao.bt .cv-passo-tempo{order:10;flex:none;margin-left:auto;padding-left:calc(10*var(--u));font-size:calc(12.5*var(--u));color:var(--muted);font-variant-numeric:tabular-nums}
 .cv-cartao.bt .cv-passo-linha>.bt-falhou{order:8;margin-left:auto}
+/* o passo que o pedido de aprovação segurou: "esperando seu sim" em âmbar; aceito, recusado e expirou em cinza (não é falha) */
+.cv-cartao.bt .bt-sim{order:8;flex:none;margin-left:auto;padding:1px calc(8*var(--u));border-radius:99px;background:color-mix(in srgb,var(--muted) 14%,transparent);color:var(--muted);font-size:calc(12.5*var(--u));font-weight:650;line-height:1.5;white-space:nowrap}
+.cv-cartao.bt .bt-sim.esperando,.cv-cartao.bt .bt-sim.pediu{background:color-mix(in srgb,var(--amber) 16%,transparent);color:var(--ink)}
+.cv-cartao.bt .cv-passo.sim .cv-passo-icone{color:var(--muted)}
+.cv-cartao.bt .cv-passo.sim.esperando .cv-passo-icone{color:var(--amber)}
 .cv-cartao.bt .cv-passo-ver{order:9;flex:none;margin-left:auto;font-size:calc(12.5*var(--u));color:var(--muted);white-space:nowrap}
-.cv-cartao.bt .cv-passo-linha>:is(.bt-falhou,.cv-passo-ver)~.cv-passo-tempo,.cv-cartao.bt .cv-passo-linha>.bt-falhou~.cv-passo-ver{margin-left:0}
+.cv-cartao.bt .cv-passo-linha>:is(.bt-falhou,.bt-sim,.cv-passo-ver)~.cv-passo-tempo,.cv-cartao.bt .cv-passo-linha>:is(.bt-falhou,.bt-sim)~.cv-passo-ver{margin-left:0}
 @media (hover:hover){
   .cv-cartao.bt .cv-passo-ver{opacity:0;transition:opacity .15s}
   .cv-cartao.bt .cv-passo-saida>summary:is(:hover,:focus-visible) .cv-passo-ver,.cv-cartao.bt .cv-passo-saida[open]>summary .cv-passo-ver{opacity:1}
@@ -1207,7 +1212,7 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
   .cv-cartao.bt .cv-passo-detalhe{order:5;flex:1 0 100%;padding:0 0 calc(6*var(--u)) calc(26*var(--u));margin-top:calc(-6*var(--u))}
   /* o tempo fica na primeira linha, à direita do nome; sozinho numa linha embaixo do detalhe, parecia do passo seguinte */
   .cv-cartao.bt .cv-passo-linha>.cv-passo-ver{display:none} /* a linha inteira abre o comando; o rótulo invisível empurrava o tempo */
-  .cv-cartao.bt .cv-passo-tempo,.cv-cartao.bt .cv-passo-linha>:is(.bt-falhou,.cv-passo-ver)~.cv-passo-tempo{order:4;margin-left:auto}
+  .cv-cartao.bt .cv-passo-tempo,.cv-cartao.bt .cv-passo-linha>:is(.bt-falhou,.bt-sim,.cv-passo-ver)~.cv-passo-tempo{order:4;margin-left:auto}
 }
 @media (prefers-reduced-motion:reduce){
   .bt-av.vivo .ag-av,.bt-av.vivo::before,.bt-pontos i,.cv-cartao.bt .cv-passo.rodando .cv-passo-icone,.bt-grupo-vivo{animation:none}

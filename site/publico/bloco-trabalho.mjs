@@ -8,6 +8,7 @@
 import { fraseDoPasso, passoNaLista } from './cartao.mjs';
 import { rotuloDaEtapa } from './esteira-conversa.mjs';
 import { resumirComando } from './resumo-comando.mjs';
+import { falhou } from './passos.mjs';
 
 // Fala curta: uma linha só, até 160 letras (a mesma régua do balão curto do chat). Texto maior é o agente explicando: fica
 // como texto dentro do grupo.
@@ -23,7 +24,8 @@ const contar = (n, um, varios) => (n === 1 ? `1 ${um}` : `${n} ${varios}`);
 export const textoDosPassos = (n) => contar(n, 'passo', 'passos');
 export const textoDasFalhas = (n) => (n ? contar(n, 'falhou', 'falharam') : '');
 
-// `passos`: a lista do turno (passos.mjs), na ordem. `fim`: o turno acabou. `resposta`: o texto da resposta gravada; o último
+// `passos`: a lista do turno (passos.mjs), na ordem, com a `decisao` de cada um (passos.mjs, comDecisao): o passo que espera
+// o "sim" do dono (ou que ele recusou) não conta como falha. `fim`: o turno acabou. `resposta`: o texto da resposta gravada; o último
 // texto dos passos que é ela mesma sai, para não aparecer duas vezes (no selo e no balão).
 // Devolve { etapa, simples, grupos }: `etapa` é o nome da etapa da esteira (o primeiro divisor), `simples` diz que não há
 // fala nenhuma (a lista vai sem grupos) e cada grupo tem { titulo, tipo, itens, passos, falhas, resultado, resultadoBom, atual }.
@@ -55,7 +57,7 @@ export function montarBloco(passos, { fim = false, resposta = '' } = {}) {
       fechar(); g = novo(semPonto(p.texto), 'fala'); return;
     }
     g.itens.push(p);
-    if (ehFerramenta(p)) { g.passos++; if (p.ok === false) g.falhas++; }
+    if (ehFerramenta(p)) { g.passos++; if (falhou(p)) g.falhas++; }
   });
   fechar();
   const simples = !grupos.some((x) => x.titulo);
@@ -79,11 +81,13 @@ export function passoDeGente(p) {
 export function fraseViva(passos, { parcial = '' } = {}) {
   const lista = (Array.isArray(passos) ? passos : []).filter((p) => p && !p.comentario && !p.reinicio);
   const rodando = lista.findLast((p) => ehFerramenta(p) && p.ok === undefined);
+  if (rodando?.decisao) return { frase: 'Esperando seu sim…', detalhe: '' };
   if (rodando && !rodando.modelo) { const p = passoDeGente(rodando); return { frase: `${p.comando ? p.rotulo : fraseDoPasso(p.rotulo)}…`, detalhe: typeof p.detalhe === 'string' ? p.detalhe : '', ...(p.gente && { gente: true }) }; }
   if (String(parcial ?? '').trim()) return { frase: 'Escrevendo a resposta…', detalhe: '' };
   const ultimo = lista.findLast((p) => !p.divisor);
   if (ultimo?.texto && ehFala(ultimo.texto)) return { frase: `${semPonto(ultimo.texto)}…`, detalhe: '' };
-  if (ultimo && ehFerramenta(ultimo) && ultimo.ok === false) return { frase: 'Um passo falhou; vendo o que fazer…', detalhe: '' };
+  if (ultimo && ehFerramenta(ultimo) && ultimo.decisao?.estado === 'esperando') return { frase: 'Esperando seu sim…', detalhe: '' };
+  if (ultimo && ehFerramenta(ultimo) && falhou(ultimo)) return { frase: 'Um passo falhou; vendo o que fazer…', detalhe: '' };
   return { frase: 'Pensando…', detalhe: '' };
 }
 
@@ -108,6 +112,9 @@ export const ICONES = Object.freeze({
   ponto: 'M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z',
   aviso: 'M12 3l10 18H2zM12 10v5M12 18h.01',
   chev: 'M9 6l6 6-6 6',
+  // O passo que um pedido de aprovação segurou (passos.mjs, decisaoDoPasso): o relógio enquanto espera, o traço se não foi feito.
+  relogio: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7.5V12l3 2',
+  barrado: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM8 12h8',
   // O painel reiniciou no meio do turno (retomar-chat.mjs): a volta, não um passo.
   reinicio: 'M20 12a8 8 0 1 1-2.4-5.7M20 4v4.5h-4.5',
 });
@@ -120,7 +127,9 @@ const POR_FRASE = {
   'Montando o plano': 'plano', 'Organizando as tarefas': 'plano', 'Olhando a prospecção': 'plano',
   'Chamada ao modelo': 'pensar', 'Buscando lojas no Maps': 'pin', 'Escrevendo um rascunho': 'rasc',
 };
+const ICONE_DA_DECISAO = { esperando: 'relogio', pediu: 'relogio', aceito: 'check', recusado: 'barrado', expirado: 'barrado' };
 export function iconeDoPasso(p) {
+  if (p?.decisao) return ICONE_DA_DECISAO[p.decisao.estado] ?? 'relogio';
   if (p?.ok === false) return 'erro';
   if (p?.comando) return 'term';
   return POR_FRASE[fraseDoPasso(p?.rotulo)] ?? 'ponto';

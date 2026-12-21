@@ -119,3 +119,11 @@ test('fraseDoPasso: as frases novas das ferramentas do Desenvolvedor aparecem co
   for (const f of ['Seguindo um procedimento', 'Lendo a saída de um comando', 'Acompanhando um comando', 'Parando um comando', 'Montando o plano', 'Perguntando a você']) assert.equal(fraseDoPasso(f), f);
   assert.equal(fonteDoPasso('Lendo a saída de um comando'), 'comandos');
 });
+
+test('fraseDoPasso: os passos do WhatsApp pessoal têm frase própria e a fonte WhatsApp', () => {
+  for (const r of ['Olhando o seu WhatsApp', 'Mandando a mensagem no WhatsApp']) {
+    assert.equal(fraseDoPasso(r), r);
+    assert.equal(fonteDoPasso(r), 'WhatsApp');
+    assert.deepEqual(passoNaLista({ rotulo: r, ok: true }), { rotulo: r, ok: true });
+  }
+});

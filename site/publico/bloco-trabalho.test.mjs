@@ -100,3 +100,19 @@ test('passo de gente: o comando vira frase e o cru fica em `comando`; os outros 
   assert.equal(passoDeGente({ rotulo: 'Rodando um comando', detalhe: 'openclaw status 2>&1 | head -60' }).gente, undefined, 'o comando que não reconheço fica em mono');
   assert.equal(passoDeGente({ texto: 'oi' }).texto, 'oi');
 });
+
+// O passo que o pedido de aprovação segurou (passos.mjs, comDecisao) não entra em "N falharam" nem leva o ícone de erro.
+test('montarBloco, fraseViva e ícone: o passo esperando o sim não é falha', () => {
+  const esperando = { rotulo: 'Mandando a mensagem no WhatsApp', ok: false, sim: '0123456789abcdef', barrado: true, decisao: { estado: 'esperando', texto: 'esperando seu sim' } };
+  const passos = [{ texto: 'Procurando a ferramenta.' }, { rotulo: 'Procurando a ferramenta', ok: false }, { rotulo: 'Procurando a ferramenta', ok: true }, { texto: 'Mandando.' }, esperando];
+  const b = montarBloco(passos, { fim: true });
+  assert.deepEqual(b.grupos.map((g) => [g.titulo, g.passos, g.falhas]), [['Procurando a ferramenta', 2, 1], ['Mandando', 1, 0]]);
+  assert.equal(fraseViva(passos).frase, 'Esperando seu sim…');
+  assert.equal(fraseViva([{ ...esperando, ok: undefined }]).frase, 'Esperando seu sim…', 'Claude Code: a chamada espera rodando');
+  assert.equal(fraseViva([{ ...esperando, decisao: { estado: 'recusado', texto: 'recusado' } }]).frase, 'Pensando…');
+  assert.equal(fraseViva([{ rotulo: 'x', ok: false }]).frase, 'Um passo falhou; vendo o que fazer…');
+  assert.equal(iconeDoPasso(esperando), 'relogio');
+  assert.equal(iconeDoPasso({ ...esperando, decisao: { estado: 'aceito', texto: 'aceito' } }), 'check');
+  assert.equal(iconeDoPasso({ ...esperando, decisao: { estado: 'recusado', texto: 'recusado' } }), 'barrado');
+  assert.equal(iconeDoPasso({ rotulo: 'x', ok: false }), 'erro');
+});

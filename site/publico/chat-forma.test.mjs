@@ -87,3 +87,8 @@ test('familiaDoModelo: o ícone vem da família, não do motor', async () => {
   assert.equal(maiuscula('muito alto'), 'Muito alto');
   assert.equal(maiuscula(''), '');
 });
+
+test('resumoDosPassos: o passo esperando o sim (com `decisao`) não entra em "falharam"', () => {
+  const r = resumoDosPassos([{ rotulo: 'a', ok: false }, { rotulo: 'b', ok: false, decisao: { estado: 'esperando', texto: 'esperando seu sim' } }, { rotulo: 'c', ok: true }]);
+  assert.deepEqual([r.n, r.falhas, r.falhou], [3, 1, '1 falhou']);
+});

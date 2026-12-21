@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_ARQUIVO, MAX_TEXTO, arquivoDoNavegador, criarMedidor, criarParciais, eventoDeTool, ultimaResposta, usoDe, anoteiDaSaida, lerPassos, lerTurnoAtual, lerTurnos, pensamentoDe, registrarPasso, rotuloDaTool, textoCruVisivel, textoDe } from "./passos.mjs";
+import { MAX_ARQUIVO, MAX_TEXTO, arquivoDoNavegador, criarEsperas, criarMedidor, criarParciais, eventoDeTool, ultimaResposta, usoDe, anoteiDaSaida, lerPassos, lerTurnoAtual, lerTurnos, pensamentoDe, registrarPasso, rotuloDaTool, textoCruVisivel, textoDe } from "./passos.mjs";
 
 test("rótulos: tools conhecidas em português comum, desconhecida vira Trabalhando", () => {
   assert.equal(rotuloDaTool("brain__listar"), "Lendo as anotações");
@@ -388,4 +388,42 @@ test("registrarPasso: o raciocínio ao vivo do parcial passa pela máscara de se
     const parcial = lerPassos(dir, "s1", 0).eventos.find((e) => e.tipo === "parcial");
     assert.ok(parcial && !parcial.pensamento.includes("sk-zqteste1234567890abcdef"), JSON.stringify(parcial));
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// O turno de 21 dez 2026 no gateway: o envio barrado esperando o "sim" (e o tool_call que o envolve) voltava ok:false e o painel
+// contava "falharam". Agora o fim dos dois leva `sim` com o id do pedido. Nomes e ids inventados.
+test("criarEsperas: a chamada barrada esperando o sim e o envelope dela levam o id do pedido; a próxima chamada, não", () => {
+  let agora = 1000;
+  const esperas = criarEsperas({ agora: () => agora, validade: 60_000 });
+  const pedido = "0123456789abcdef", envio = "whatsapp_pessoa-x__acao_enviar_mensagem";
+  const envelope = { toolName: "tool_call", params: { id: `mcp:whatsapp:${envio}` } };
+  esperas.comecou("run-1", "tool_call");
+  esperas.comecou("run-1", envio);
+  esperas.barrou("run-1", envio, pedido);
+  assert.equal(esperas.doFim("run-1", { toolName: envio }), pedido);
+  assert.equal(esperas.doFim("run-1", envelope), pedido, "o envelope acha a de dentro pelo nome");
+  assert.equal(esperas.doFim("run-1", envelope), null, "o envelope fecha a marca");
+  assert.equal(esperas.doFim("run-2", { toolName: envio }), null, "outro run não herda");
+  esperas.barrou("run-1", envio, pedido);
+  esperas.comecou("run-1", envio);
+  assert.equal(esperas.doFim("run-1", { toolName: envio }), null, "uma chamada nova da mesma tool apaga a marca");
+  esperas.barrou("run-1", "outra_tool", pedido);
+  agora += 60_001;
+  assert.equal(esperas.doFim("run-1", { toolName: "outra_tool" }), null, "a marca vence");
+  esperas.barrou(undefined, envio, pedido);
+  assert.equal(esperas.doFim(undefined, { toolName: envio }), null, "sem run, nada se marca");
+});
+
+test("eventoDeTool: `sim` só vai no fim com erro, também no WhatsApp e no envelope; o resto do evento fica igual", () => {
+  const pedido = "0123456789abcdef", envio = "whatsapp_pessoa-x__acao_enviar_mensagem";
+  const barrado = eventoDeTool("fim", { toolName: envio, toolCallId: "c1", durationMs: 90, error: "barrado" }, { sim: pedido });
+  assert.deepEqual([barrado.ok, barrado.sim, barrado.detalhe, barrado.saida], [false, pedido, undefined, undefined], "WhatsApp: nem pedido nem saída no arquivo");
+  const env = eventoDeTool("fim", { toolName: "tool_call", toolCallId: "c0", durationMs: 120, error: "barrado", params: { id: `mcp:whatsapp:${envio}` } }, { sim: pedido });
+  assert.equal(env.sim, pedido);
+  const comum = eventoDeTool("fim", { toolName: "conta_x__criar_item", toolCallId: "c2", durationMs: 30, error: "barrado", params: { nome: "a" }, result: "" }, { sim: pedido });
+  assert.equal(comum.sim, pedido);
+  assert.equal(eventoDeTool("fim", { toolName: "conta_x__criar_item", toolCallId: "c3", durationMs: 30 }, { sim: pedido }).sim, undefined, "sem erro, sem sim");
+  assert.equal(eventoDeTool("inicio", { toolName: envio, toolCallId: "c4" }, { sim: pedido }).sim, undefined, "o início não leva");
+  const semSim = eventoDeTool("fim", { toolName: "conta_x__criar_item", toolCallId: "c5", durationMs: 30, error: "quebrou" });
+  assert.equal("sim" in semSim, false, "erro de verdade fica como era");
 });

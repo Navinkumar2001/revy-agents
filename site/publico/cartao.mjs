@@ -1,6 +1,6 @@
 // Cartão de status de cada resposta do agente: estado, frase do momento e resumo, a partir dos passos do turno
 // (passos.mjs). Sem `document` aqui: conversa.js desenha. Spec: docs/superpowers/specs/2026-12-02-chat-legivel-design.md.
-import { situacaoDaAprovacao } from './passos.mjs';
+import { decisaoDoPasso, situacaoDaAprovacao } from './passos.mjs';
 
 export const PILULA = { trabalhando: 'Trabalhando', esperando: 'Esperando você', pronto: 'Pronto', erro: 'Deu erro', parado: 'Parado' };
 
@@ -11,6 +11,8 @@ const FONTES = {
   'Olhando o GitHub': 'GitHub', 'Mexendo no GitHub': 'GitHub',
   'Olhando o Linear': 'Linear',
   'Olhando o LinkedIn': 'LinkedIn',
+  // WhatsApp pessoal (ops/conexoes/whatsapp-pessoal/rastro.mjs): sem estar aqui, a linha virava "Trabalhando" com o rótulo em mono.
+  'Olhando o seu WhatsApp': 'WhatsApp', 'Mandando a mensagem no WhatsApp': 'WhatsApp',
   'Olhando o Drive': 'Drive',
   'Lendo as anotações': 'anotações', 'Anotando': 'anotações', 'Anotando uma preferência': 'anotações',
   'Olhando os lembretes': 'lembretes',
@@ -93,7 +95,9 @@ export function estadoDoCartao({ passos, fim, parado, aprovacoes, pergunta, agor
   if (!fim && pergunta) return 'esperando';
   if (!fim) return 'trabalhando';
   if (parado) return 'parado';
-  return feitos.at(-1).ok === false ? 'erro' : 'pronto';
+  // O último passo segurado pelo pedido de aprovação (esperando, aceito, recusado) não é erro.
+  const ultimo = feitos.at(-1);
+  return ultimo.ok === false && !(ultimo.decisao ?? decisaoDoPasso(ultimo, aprovacoes, agora)) ? 'erro' : 'pronto';
 }
 
 export function tempoDoTurno(ms) {

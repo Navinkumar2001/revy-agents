@@ -129,6 +129,9 @@ export default {
     // `agora`: a hora que o evento já usou (o `desde` do fim do passo); sem ela, o `t` do arquivo lê o relógio de novo.
     const gravar = (p, ctx, e, agora) => p.m.registrarPasso(ESTADO(), sessao(ctx), e, agora === undefined ? {} : { agora });
     const medidores = new Map(); // sessão -> medidor do turno (ops/agente/passos.mjs, criarMedidor)
+    // Chamadas barradas esperando o "sim" (ops/agente/passos.mjs, criarEsperas): o fim delas não é falha.
+    let esperas = null;
+    const esperasDe = (p) => (esperas ??= p.m.criarEsperas());
     // Texto ao vivo: os eventos `assistant` do gateway trazem o runId, não a sessão; os ganchos trazem os dois (sessaoDoRun).
     // `ditos`: o texto entre passos já gravado no turno, para o do before_tool_call e o do llm_output não saírem duas vezes.
     let parciais = null;
@@ -227,6 +230,7 @@ export default {
         if (cru) { cru.texto = ""; cru.pensou = false; }
         const falado = parciais?.fechar(sessao(c));
         if (falado) gravarDito(p, c, falado);
+        esperasDe(p).comecou(c.runId, ev?.toolName);
         gravar(p, c, p.m.eventoDeTool("inicio", ev ?? {}, await opcoesDoPasso(ev, ctx, modeloDaSessao.get(sessao(c)))));
       } catch { /* sem passos */ }
       return undefined;
@@ -265,9 +269,10 @@ export default {
       try {
         const p = await passos, c = ctx ?? {};
         const opcoes = await opcoesDoPasso(ev, c, modeloDaSessao.get(sessao(c))), agora = Date.now();
-        const fim = p.m.eventoDeTool("fim", ev ?? {}, { ...opcoes, agora });
+        const sim = ev?.error ? esperasDe(p).doFim(c.runId, ev) : null;
+        const fim = p.m.eventoDeTool("fim", ev ?? {}, { ...opcoes, agora, ...(sim && { sim }) });
         gravar(p, c, fim, agora);
-        medidores.get(sessao(c))?.tool(fim.ok);
+        medidores.get(sessao(c))?.tool(fim.ok || Boolean(fim.sim)); // esperando o sim não é erro
         const print = p.m.eventoDePrint(ev ?? {});
         if (print) gravar(p, c, print);
       } catch { /* sem passos */ }
@@ -432,7 +437,8 @@ export default {
         const aprovador = r.aprovador;
         if (r.passa) { if (simRodar && r.id) a.scripts.contarScript(WORKSPACE, ev.params.skill, ev.params.acao); return undefined; }
         // O cartão do painel vem junto dos passos do turno; a cada novo bloqueio ele aparece de novo.
-        try { const p = await passos; gravar(p, ctx, a.eventoDaAprovacao(r.aprovacao)); } catch { /* sem passos: o pedido segue no registro */ }
+        // `passo`: a chamada que o pedido segura, para o painel mostrar "esperando seu sim" nela e não "falhou".
+        try { const p = await passos; gravar(p, ctx, { ...a.eventoDaAprovacao(r.aprovacao), passo: String(ev.toolCallId ?? "") }); esperasDe(p).barrou(ctx.runId, ev.toolName, r.aprovacao.id); } catch { /* sem passos: o pedido segue no registro */ }
         if (aprovador) {
           if (r.nova) {
             avisarPorPush(a, aprovador, r.aprovacao);
