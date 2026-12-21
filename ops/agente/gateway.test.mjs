@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { raizDoMotor } from "../comum/raizes.mjs";
@@ -184,4 +184,53 @@ test("local com BRAIN_RUNTIME: usa o OpenClaw dessa pasta, mesmo com o motor sem
   const r = rodarGateway(t, { cliente: { local: true, perfil: "teste-x" }, args: ["config", "validate"], motor, ambienteExtra: { BRAIN_RUNTIME: fora.replaceAll("\\", "/") } });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /OPENCLAW-FALSO --profile teste-x config validate/);
+});
+
+// O validador do painel (ops/agente/validador-config.mjs) sobe pelo gateway.sh com o ambiente do `config validate`: o
+// OpenClaw do runtime (o do app de desktop, por BRAIN_RUNTIME), e a config que o --so-config escreveu no perfil. O pacote
+// falso só tem o que o validador usa.
+function runtimeComOpenclawFalso(t) {
+  const runtime = pastaTemp(t, "runtime-");
+  const bin = join(runtime, "node_modules", ".bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "openclaw"), '#!/usr/bin/env bash\necho "OPENCLAW-FALSO $*"\n');
+  chmodSync(join(bin, "openclaw"), 0o755);
+  const dist = join(runtime, "node_modules", "openclaw", "dist");
+  mkdirSync(join(dist, "config"), { recursive: true });
+  writeFileSync(join(dist, "..", "package.json"), JSON.stringify({ name: "openclaw", version: "1.0.0" }));
+  writeFileSync(join(dist, "config", "config.js"), `import { readFileSync } from "node:fs";
+export async function readConfigFileSnapshotWithPluginMetadata() {
+  const path = process.env.OPENCLAW_CONFIG_PATH, raw = readFileSync(path, "utf8");
+  const valid = !JSON.parse(raw).invalido && process.env.OPENCLAW_PROFILE === "teste-x";
+  return { snapshot: { path, exists: true, valid, raw, issues: valid ? [] : [{ path: "invalido", message: "Unrecognized key" }] }, strictIssues: [] };
+}
+`);
+  writeFileSync(join(dist, "dotenv-Aaaa.mjs"), "export function loadCliDotEnv() {}\n");
+  writeFileSync(join(dist, "config-cli-validation-Bbbb.mjs"), "export async function finishConfigValidationForCli(read) { return read.snapshot; }\n");
+  return runtime;
+}
+
+test("--validador: valida a config que o --so-config escreveu no perfil, pelo OpenClaw do runtime, sem gerar de novo", { skip: PULAR }, (t) => {
+  const runtime = runtimeComOpenclawFalso(t), motor = raizDoMotor();
+  const casa = pastaTemp(t, "casa-");
+  const ws = montarWorkspace(t, { cliente: { local: true, perfil: "teste-x" } });
+  const ambiente = { ...ambienteLimpo({ casa, caminhos: [dirname(process.execPath)] }), BRAIN_WORKSPACE: ws, BRAIN_RUNTIME: runtime.replaceAll("\\", "/") };
+  const script = join(motor, "ops", "agente", "gateway.sh").replaceAll("\\", "/");
+  const rodar = (args, input) => spawnSync(BASH, [script, ...args], { env: ambiente, cwd: motor, encoding: "utf8", timeout: 60_000, input });
+  const gerou = rodar(["--so-config"]);
+  assert.equal(gerou.status, 0, gerou.stderr);
+  const config = join(casa, ".openclaw-teste-x", "openclaw.json");
+  const resposta = (r) => JSON.parse(r.stdout.split("\n").find((l) => l.startsWith("@@validador ")).slice("@@validador ".length));
+  const ok = rodar(["--validador"], '{"id":1}\n');
+  assert.equal(ok.status, 0, ok.stderr);
+  const r = resposta(ok);
+  assert.equal(r.ok, true, r.erro);
+  assert.equal(resolve(r.caminho), resolve(config));
+  assert.equal(resolve(r.arquivoEnv), resolve(ws, ".env"));
+  writeFileSync(config, '{"invalido":true}');
+  const recusa = resposta(rodar(["--validador"], '{"id":2}\n'));
+  assert.equal(recusa.ok, false);
+  assert.match(recusa.erro, /invalido: Unrecognized key/);
+  // O validador não gera a config: a inválida continua lá.
+  assert.equal(readFileSync(config, "utf8"), '{"invalido":true}');
 });

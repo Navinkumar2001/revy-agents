@@ -323,11 +323,28 @@ export function gerarConfigPeloGateway(raiz) {
 }
 
 // Mesma coisa sem travar o processo: o painel atende outros pedidos enquanto o gateway valida (até 120 s).
-export function gerarConfigPeloGatewayAssincrono(raiz) {
-  return () => new Promise((resolve, reject) => {
-    const { args, opcoes } = validarConfigDoGateway(raiz);
-    execFile("bash", args, opcoes, (erro, stdout, stderr) => erro ? reject(falhaDaConfig(stderr || stdout || erro.message)) : resolve());
-  });
+// Com `validador` (ops/operacao/validador.mjs), o painel gera a config como o `config validate` gera (`gateway.sh
+// --so-config`: o mesmo arquivo, trocado no mesmo momento) e valida pelo validador aberto, sem subir o CLI: uns 8 s viram
+// menos de 2 (VPS, 21 dez 2026). Config e .env iguais aos da última validação aceita: não valida de novo. Validador
+// indisponível, ou a config mudou entre validar e conferir: valida pelo CLI, como antes. `rodar` roda o gateway.sh (testes).
+const rodarGateway = (raiz) => (args) => new Promise((resolve, reject) => {
+  const { opcoes } = validarConfigDoGateway(raiz);
+  execFile("bash", [GATEWAY(), ...args], opcoes, (erro, stdout, stderr) => erro ? reject(falhaDaConfig(stderr || stdout || erro.message)) : resolve());
+});
+export function gerarConfigPeloGatewayAssincrono(raiz, { validador = null, rodar = rodarGateway(raiz) } = {}) {
+  const pelaCli = () => rodar(["config", "validate"]);
+  if (!validador) return pelaCli;
+  return async () => {
+    await rodar(["--so-config"]);
+    if (validador.jaValidada()) return;
+    try { await validador.validar(); }
+    catch (e) {
+      if (e.recusada) throw falhaDaConfig(e.message);
+      console.warn(`Painel: validando a config pelo CLI (${e.message})`);
+      return pelaCli();
+    }
+    if (!validador.jaValidada()) return pelaCli();
+  };
 }
 
 // O token vem do arquivo .env (o processo guarda o .env da largada); a URL cai no ambiente se o arquivo não a tem.

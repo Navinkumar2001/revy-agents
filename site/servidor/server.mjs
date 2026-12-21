@@ -102,6 +102,7 @@ import { criarAvisoDeAgente, preferenciasNoBanco, NIVEIS as NIVEIS_DE_AVISO, RES
 import { definirCor, idDaEntrada, idValido, lerAgentes, REVY, reivindicarApresentacao, devolverApresentacao, concluirApresentacao } from '../../ops/agente/agentes.mjs';
 import { pedidoDeApresentacao, comFormatoDoPainel, proporRotinaDaFala, rotinasDoAgente } from './apresentacao.mjs';
 import { entregaDoAmbiente, gerarConfigPeloGatewayAssincrono } from '../../ops/operacao/timer.mjs';
+import { criarValidador } from '../../ops/operacao/validador.mjs';
 import { criarRotinasNoChat } from '../../ops/rotinas/no-chat.mjs';
 import { adicionarPessoa, definirTelegramPelaTela, definirTimesheet, estadoPessoas, pessoaValida, salvarAgentesDaPessoa, salvarPessoa } from './pessoas.mjs';
 import { contaDaEntrada, telegramMultipessoaLigado } from '../../ops/canal/telegram-pessoas.mjs';
@@ -301,7 +302,7 @@ export function enderecoDeRetorno({ host, dominio, doTunel }) {
   return null;
 }
 
-export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
+export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () => Date.now(), env, prospeccao = criarProspeccao({ env: env ?? process.env }), canalWhatsapp = criarCanalWhatsapp({ raiz, agora }), agente = criarAgente({ raiz, env }), sincronizar = sincronizarEmFilho, reiniciar = reiniciarServicos, regenerarConfig = null, validador = null, comandoGateway = undefined, esperaPareamentoMs = undefined, buscarMcp = fetch, buscarProvedor = fetch, loginGithub = criarLoginGithub({ env: env ?? process.env }), pausaSync = 1000, periodoVarredura = 60000, buscar, buscarTelegram, telegram = criarTelegram({ raiz, ambiente: env ?? process.env, buscar: buscarTelegram, agora }), audio = { ligado: () => audioLigado(env ?? process.env), transcrever: (dados) => transcrever(dados, { ambiente: env ?? process.env }) }, conferirTelegram = false, conferirWhatsapp = false, retomar = (r, decisao) => retomarNoCanal(raiz, r, decisao), retomarColaborador = (r, decisao) => retomarPedido({ raiz, aprovacao: r, decisao }), estadoOpenClaw, buscarContas, buscarMarcas, buscarFontes, buscarApps = fetch, banco = bancoPreguicoso({ raiz, env: env ?? process.env }), fila = filaNoBanco(typeof banco === 'function' ? banco : async () => banco), conversas = criarConversas(banco), aprovacoes = registroNoBanco(banco), push = criarPush({ raiz, abrirBanco: banco, env: env ?? process.env }), gastos = criarGastos(banco), claudeCode = criarClaudeCode({ raiz, env: env ?? process.env, estadoPassos: () => estadoOpenClaw ?? estadoDoOpenClaw() }), limitesProvedores = criarLimitesProvedores({ raiz, env: env ?? process.env }), sinais = sinaisNoBanco(banco), uso = usoNoBanco(banco), sino = dispensadosNoBanco(typeof banco === 'function' ? banco : async () => banco), ocupacao = null, fontes = criarFontes({ raiz, env: env ?? process.env, buscar: buscarFontes, buscarMarcas: buscarFontes, pausa: buscarFontes ? async () => {} : undefined }),
   conectarVoz, voz = criarVoz({ env: env ?? process.env, agora, conectar: conectarVoz, ajustes: () => lerVozDoCliente(raiz), panorama: ({ pessoa, camadas }) => iniciarPanorama({ fontes: fontesDaPessoa({ raiz, pessoa, dono: true, env: env ?? process.env }).filter((f) => f.id === 'pessoa' || camadas?.[f.id] !== false) }) }), casaClaude = homedir(), deploy = criarLeitorDoDeploy({ motor: raizDoMotor() }), loginClaude = criarLoginClaude({ home: casaClaude, env: env ?? process.env }), esteira: esteiraInjetada, preferenciasDeAviso: preferenciasInjetadas = null, buscasDaProspeccao: buscasInjetadas, conexaoDaProspeccao: conexaoInjetada, acordarDaProspeccao: acordarInjetado, printsDaProspeccao: printsInjetados, turnosDoChat = criarTurnosEmCurso({ pasta: PASTA_DOS_TURNOS(raiz) }), lerGateway = null, pararUnidade = pararScopeDoChat, abortarNoGateway = (t) => abortarTurnoNoGateway({ raiz, entrada: t.entrada ?? t.dono, conversa: t.conversa.toLowerCase(), env: env ?? process.env }), matarOrfao = (t) => matarClaudeOrfao({ pid: t.processo.pid, marca: t.conversa }), esperasDaRetomada = {} }) {
   // Estado do Telegram para o bloco Saúde. Perguntar ao bot custa uma ida à rede, então fica
   // guardado por um minuto e é renovado em segundo plano: a leitura do painel nunca espera por ele.
@@ -309,6 +310,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   const canal = { estado: undefined, quando: -Infinity, lendo: false };
   // Conversa em andamento segura o deploy automático (ops/operacao/ocupado.mjs); sem `ocupacao` (testes) não marca nada.
   const durante = (fn) => (ocupacao ? ocupacao.durante(fn) : fn());
+  // Config nova do gateway, gerada e validada antes de valer (ops/operacao/timer.mjs); com `validador`, sem subir o CLI a cada vez.
+  const regenerar = regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz, { validador });
   // Retomar depois de reiniciar (retomar-chat.mjs): os turnos que o painel anterior deixou no meio. A rota de cada motor grava o
   // turno em curso (turnosDoChat.abrir) e o apaga quando a troca já está no banco; o que sobrou é retomado na subida
   // (servidor.retomarChat, chamado por iniciar()). Aqui fica o que a rota faz depois da resposta: banco, gasto, rotina e push.
@@ -435,7 +438,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
     canalWhatsapp.estado().then(r => { zap.estado = r?.estado; }, () => { zap.estado = undefined; }).finally(() => { zap.quando = agora(); zap.lendo = false; });
   };
   // Ligar e desligar o canal pela tela (Configurar da Revy): em segundo plano, um por vez, com desfazer em cada falha.
-  const ligacaoWhatsapp = criarLigacaoWhatsapp({ raiz, canal: canalWhatsapp, regenerar: () => (regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz))(), reiniciar: () => reiniciar(['gateway'],{raiz}), agora, comando: comandoGateway });
+  const ligacaoWhatsapp = criarLigacaoWhatsapp({ raiz, canal: canalWhatsapp, regenerar: () => regenerar(), reiniciar: () => reiniciar(['gateway'],{raiz}), agora, comando: comandoGateway });
   // O bot da Revy mudou (conectado, trocado ou tirado): o getMe guardado, o estado da Saúde e o pareamento em curso valiam para o bot de antes.
   const aoMudarTelegram = () => { telegram.esquecer?.(); canal.estado = undefined; canal.quando = -Infinity; cancelarPareamento(raiz); };
   // Contas conectadas na Composio: só mudam quando a pessoa pede pelo botão; nunca se consulta por conta própria.
@@ -831,12 +834,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             return json(200,{...corpo,csrf});
           }
           // Tela Equipe: os agentes do dono e as contas de cada um. Só o dono.
-          if (caminho === '/api/agentes/opcoes') { if (!ehDono()) throw erro(403,'Só o dono.'); baixarMarcasDosModelos({raiz,env:env ?? process.env,buscar:buscarMarcas}).catch(() => {}); resposta.setHeader('Cache-Control','no-store'); return json(200,{...await opcoesAgente(),csrf}); }
+          if (caminho === '/api/agentes/opcoes') { if (!ehDono()) throw erro(403,'Só o dono.'); validador?.aquecer(); baixarMarcasDosModelos({raiz,env:env ?? process.env,buscar:buscarMarcas}).catch(() => {}); resposta.setHeader('Cache-Control','no-store'); return json(200,{...await opcoesAgente(),csrf}); }
           // As rotinas deste agente para a conversa dele: propostas pendentes e já criadas (só o dono).
           if (caminho === '/api/agentes/rotinas') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,await rotinasDoAgente(raiz,eu(),new URL(pedido.url,'http://localhost').searchParams.get('id') ?? '')); }
           // A etapa em curso de um criar, salvar ou apagar (o `pedido` que o navegador mandou no POST). Só o dono.
           if (caminho === '/api/agentes/andamento') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); return json(200,{etapa:etapaDoPedido(new URL(pedido.url,'http://localhost').searchParams.get('pedido'))}); }
-          if (caminho === '/api/agentes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); const idUm=new URL(pedido.url,'http://localhost').searchParams.get('id'); const estado=estadoAgentes(raiz,eu(),idUm); if(idUm===null) estado.agentes=await comUltimas(estado.agentes,()=>conversas.ultimasPorAgente?.(eu())); return json(200,{...estado,csrf}); }
+          if (caminho === '/api/agentes') { if (!ehDono()) throw erro(403,'Só o dono.'); resposta.setHeader('Cache-Control','no-store'); const idUm=new URL(pedido.url,'http://localhost').searchParams.get('id'); if (idUm !== null) validador?.aquecer(); const estado=estadoAgentes(raiz,eu(),idUm); if(idUm===null) estado.agentes=await comUltimas(estado.agentes,()=>conversas.ultimasPorAgente?.(eu())); return json(200,{...estado,csrf}); }
           // Bot do Telegram do agente: o estado (sem o token) e o QR de https://t.me/<usuario>. Só o dono.
           // O da Revy (id=revy) é o bot principal: o estado traz também o que falta para ela responder.
           if (caminho === '/api/agentes/telegram' || caminho === '/api/agentes/telegram/qr' || caminho === '/api/agentes/telegram/parear/qr') {
@@ -887,6 +890,8 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // O que o agente sabe do dono (USER.md, MEMORY.md): só o dono lê.
           if (caminho === '/api/perfil/memoria') {
             if (!ehDono()) throw erro(403,'Só o dono vê o que guardo sobre ele.');
+            // A Memória e a gaveta da conversa salvam o "Aprende com você" e as instruções do agente.
+            validador?.aquecer();
             resposta.setHeader('Cache-Control','no-store');
             return json(200,listarMemoria(raiz,sessaoAtual.pessoa ?? estadoDoAgente().dono));
           }
@@ -1200,7 +1205,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // O token do navegador só vale com a config gerada de novo e o gateway de pé outra vez: faz os dois agora, como a
         // Composio. Falhou o reinício: `reiniciar: true`, e a tela diz que vale quando o agente reiniciar.
         const religarNavegador = () => naFila(raiz, async () => {
-          try { await (regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz))(); await reiniciar(['gateway'],{raiz}); return { reiniciar: false }; }
+          try { await regenerar(); await reiniciar(['gateway'],{raiz}); return { reiniciar: false }; }
           catch { return { reiniciar: true }; }
         });
         if (caminho.startsWith('/api/fontes/')) {
@@ -1315,16 +1320,16 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         }
         if (caminho === '/api/pessoas/adicionar') { dono(); const r = adicionarPessoa(raiz,dados,agora()); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
         // Id do Telegram de uma pessoa (peça 4): só com telegramMultipessoa, lido a cada pedido; só o dono; o id não volta para a tela.
-        if (caminho === '/api/pessoas/telegram') { dono(); if (!ehDono()) throw erro(403,'Só o dono.'); const r = await definirTelegramPelaTela(raiz,dados,{regenerar:regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz),agora:agora()}); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
+        if (caminho === '/api/pessoas/telegram') { dono(); if (!ehDono()) throw erro(403,'Só o dono.'); const r = await definirTelegramPelaTela(raiz,dados,{regenerar,agora:agora()}); return json(200,{...r,commit:await gravarNoGit(r.mexidos)}); }
         if (caminho === '/api/pessoas/timesheet') {
           dono();
-          const r = await definirTimesheet({raiz,pessoa:dados.pessoa,usuario:dados.usuario,id:dados.id,tokenId:dados.tokenId,token:dados.token,timesheetAcoes:dados.timesheetAcoes,regenerar:regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz),env:env ?? process.env,reiniciar:() => reiniciar(['gateway'],{raiz})});
+          const r = await definirTimesheet({raiz,pessoa:dados.pessoa,usuario:dados.usuario,id:dados.id,tokenId:dados.tokenId,token:dados.token,timesheetAcoes:dados.timesheetAcoes,regenerar,env:env ?? process.env,reiniciar:() => reiniciar(['gateway'],{raiz})});
           return json(200,{pessoa:r.pessoa,...(r.aviso && {aviso:r.aviso}),commit:await gravarNoGit([relativo.pessoas])});
         }
         if (caminho === '/api/pessoas/salvar') { dono(); const r = salvarPessoa(raiz,dados,agora()); return json(200,{...r,commit:await gravarNoGit([relativo.pessoas])}); }
         if (caminho === '/api/pessoas/agentes') {
           if (!ehDono()) throw erro(403,'Só o dono.'); dono();
-          const { mexidos, ...r } = await salvarAgentesDaPessoa({ raiz, pessoa: dados.pessoa, agentes: dados.agentes, regenerar: regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz), agora: agora() });
+          const { mexidos, ...r } = await salvarAgentesDaPessoa({ raiz, pessoa: dados.pessoa, agentes: dados.agentes, regenerar, agora: agora() });
           return json(200,{ ...r, commit: await gravarNoGit(mexidos) });
         }
         if (caminho.startsWith('/api/esteira/')) {
@@ -1341,7 +1346,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // Bot do Telegram do agente: o token vai só para o .env e não volta na resposta; o commit leva só config/agentes.json.
         if (caminho === '/api/agentes/telegram/conectar' || caminho === '/api/agentes/telegram/desconectar') {
           if (!ehDono()) throw erro(403,'Só o dono.'); dono();
-          const gateway = { raiz, id: dados.id, regenerar: regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz), reiniciar: () => reiniciar(['gateway'],{raiz}), env: env ?? process.env, aoMudar: aoMudarTelegram };
+          const gateway = { raiz, id: dados.id, regenerar, reiniciar: () => reiniciar(['gateway'],{raiz}), env: env ?? process.env, aoMudar: aoMudarTelegram };
           const { mexidos, ...r } = caminho.endsWith('/conectar') ? await conectarTelegram({ ...gateway, token: dados.token, buscar: buscarTelegram }) : await desconectarTelegram(gateway);
           // A Revy só mexe no .env (fora do git): sem arquivo para commitar, nada de git-sync (lista vazia pegaria tudo).
           return json(200,{ ...r, ...(mexidos.length && { commit: await gravarNoGit(mexidos) }) });
@@ -1355,7 +1360,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           if (caminho.endsWith('/parear')) return json(200,await iniciarPareamento({raiz,sessao:token,buscar:buscarTelegram,agora,agente:dados.id}));
           const parar = new AbortController();
           resposta.once('close',() => parar.abort());
-          const { mexidos, ...r } = await esperarPareamento({ raiz, sessao: token, agente: dados.id, buscar: buscarTelegram, agora, sinal: parar.signal, esperaMs: esperaPareamentoMs, regenerar: regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz), reiniciar: () => reiniciar(['gateway'],{raiz}), env: env ?? process.env, aoMudar: aoMudarTelegram });
+          const { mexidos, ...r } = await esperarPareamento({ raiz, sessao: token, agente: dados.id, buscar: buscarTelegram, agora, sinal: parar.signal, esperaMs: esperaPareamentoMs, regenerar, reiniciar: () => reiniciar(['gateway'],{raiz}), env: env ?? process.env, aoMudar: aoMudarTelegram });
           return json(200,{ ...r, ...(mexidos?.length && { commit: await gravarNoGit(mexidos) }) });
         }
         // Cor da conversa (gaveta de ajustes do chat): só a tela usa, então grava e commita sem passar pelo gateway.
@@ -1366,7 +1371,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         }
         if (caminho === '/api/agentes/criar' || caminho === '/api/agentes/salvar' || caminho === '/api/agentes/aprende' || caminho === '/api/agentes/apagar') {
           dono(); if (!ehDono()) throw erro(403,'Só o dono.');
-          const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar: regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz), reiniciar: () => reiniciar(['gateway'],{raiz}), agora: agora(), env: env ?? process.env, pessoa: eu(), pedido: dados.pedido, gravar: gravarNoGit });
+          const { mexidos, ...r } = await aplicarAgente({ raiz, acao: caminho.slice(13), id: dados.id, dados: dados.dados, regenerar, reiniciar: () => reiniciar(['gateway'],{raiz}), agora: agora(), env: env ?? process.env, pessoa: eu(), pedido: dados.pedido, gravar: gravarNoGit });
           const proposta = caminho === '/api/agentes/criar' && dados.modelo ? await proporRotinaDoModelo({ raiz, pessoa: eu(), agente: r.id, modelo: dados.modelo, agora: agora() }) : null;
           return json(200,proposta ? { ...r, proposta } : r);
         }
@@ -1402,7 +1407,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         }
         if (caminho === '/api/composio/ligar') {
           if (!podeComposio()) throw erro(403,'Só o dono.');
-          const { mexidos, erroAoReiniciar } = await ligarComposio({raiz,env:env ?? process.env,url:dados.url,chave:dados.chave,buscar:buscarMcp,regenerar:regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz),reiniciar:() => reiniciar(['gateway'],{raiz})});
+          const { mexidos, erroAoReiniciar } = await ligarComposio({raiz,env:env ?? process.env,url:dados.url,chave:dados.chave,buscar:buscarMcp,regenerar,reiniciar:() => reiniciar(['gateway'],{raiz})});
           return json(200,{ok:true,...(erroAoReiniciar && {aviso:'Ligado, mas o assistente não reiniciou sozinho. Tente de novo em instantes.'}),commit:await gravarNoGit(mexidos)});
         }
         // GitHub do Desenvolvedor pelo código de aparelho (github-login.mjs): só o dono e só sem login; o token fica no gh.
@@ -1417,7 +1422,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         // A chave do DeepSeek (direto ou OpenCode Go) pelo passo de Configurações. Só o dono; a chave não volta na resposta.
         if (caminho === '/api/configuracoes/chave') {
           if (!ehDono()) throw erro(403,'Só o dono.');
-          const { mexidos, aviso, erroAoReiniciar } = await ligarChaveDeModelo({raiz,env:env ?? process.env,provedor:dados.provedor,chave:dados.chave,buscar:buscarProvedor,regenerar:regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz),reiniciar:() => reiniciar(['gateway'],{raiz})});
+          const { mexidos, aviso, erroAoReiniciar } = await ligarChaveDeModelo({raiz,env:env ?? process.env,provedor:dados.provedor,chave:dados.chave,buscar:buscarProvedor,regenerar,reiniciar:() => reiniciar(['gateway'],{raiz})});
           return json(200,{ok:true,...(aviso && {aviso}),...(erroAoReiniciar && {aviso:'Chave ligada, mas o assistente não reiniciou sozinho. Tente de novo em instantes.'}),commit:await gravarNoGit(mexidos)});
         }
         if (['/api/composio/adicionar','/api/composio/renomear','/api/composio/dona'].includes(caminho)) {
@@ -1686,7 +1691,7 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
         if (caminho.startsWith('/api/whatsapp-pessoal/')) {
           if (!ehDono()) throw erro(403,'Só o dono.');
           resposta.setHeader('Cache-Control','no-store');
-          const quem = eu(), regenerar = regenerarConfig ?? gerarConfigPeloGatewayAssincrono(raiz), acao = caminho.slice(22);
+          const quem = eu(), acao = caminho.slice(22);
           const { mexidos = [], ...r } = acao === 'conectar' ? await whatsappPessoal.conectar(quem) : acao === 'agentes' ? await whatsappPessoal.escolherAgentes(quem,dados.agentes,regenerar)
             : acao === 'desconectar' ? await whatsappPessoal.desconectar(quem,regenerar) : await whatsappPessoal.apagarMensagens(quem);
           return json(200,mexidos.length ? {...r,commit:await gravarNoGit(mexidos)} : r);
@@ -1896,6 +1901,7 @@ function iniciar() {
     const claudeCode = criarClaudeCode({ raiz: raizDoPainel, env: process.env, estadoPassos: () => estadoDoOpenClaw(), vagas: criarVagas({ maximo: maximoDeProcessos(process.env) }), prospeccao: { banco: bancoDaProspeccao(banco), porta } });
     let ocupacao = null;
     try { ocupacao = criarOcupacao(arquivoDoMarcador(pastaDeEstado(raizDoPainel))); } catch { /* fora do git: sem deploy automático para segurar */ }
+    const validador = criarValidador({ raiz: raizDoPainel });
     const servidor = criarServidor({
       raiz: raizDoPainel,
       ocupacao,
@@ -1906,7 +1912,10 @@ function iniciar() {
       estadoOpenClaw: estadoDoOpenClaw(),
       claudeCode,
       banco,
+      // Salvar agente valida a config do gateway num validador aberto (ops/operacao/validador.mjs), não pelo CLI a cada vez.
+      validador,
     });
+    servidor.on('close', () => validador.parar());
     // Turnos do chat comum que o reinício cortou (retomar-chat.mjs): depois do pararEscoposOrfaos, nenhum claude antigo mexe na
     // worktree enquanto a conversa roda de novo.
     servidor.retomarChat().catch((e) => console.error(`Painel: o chat não retomou: ${e?.message ?? e}`));
