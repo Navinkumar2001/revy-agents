@@ -29,6 +29,8 @@
 .sb .hist-apagar{position:absolute;top:50%;right:.15em;translate:0 -50%;display:grid;place-items:center;width:1.9em;height:1.9em;border-radius:.45em;color:var(--muted);opacity:0;transition:opacity .15s}
 .hist-apagar svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .hist-item:is(:hover,:focus-within) .hist-apagar,.sb .hist-apagar:focus-visible{opacity:1}
+/* Escondidos (conversa em curso, card): o display:grid acima passava por cima do [hidden], e a lixeira aparecia por cima da hora. */
+.sb :is(.hist-apagar,.hist-renomear)[hidden]{display:none}
 .hist-item:is(:hover,:focus-within):has(.hist-apagar:not([hidden])) :is(.hist-meta,.hist-bola){visibility:hidden}
 .sb .hist-apagar:hover{color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
 /* Renomear: o lápis ao lado da lixeira, com ela; o título abre espaço para os dois. A edição é no lugar do título. */
