@@ -73,8 +73,10 @@ async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], 
     mensagemNoMeio: (o) => { meio.push(o); return aoMeio(o); }, naFrente: (o) => { frente.push(o); return aoFrente(o); },
     escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => andamentoClaude(), cancelar: () => true, falhas: () => [],
   };
+  // O gateway também ouve no meio (agente.mjs, mensagemNoMeio): as do meio dele vão para a mesma lista, com `gateway`.
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => andamento, falhas: () => [], cancelar: () => true,
-    enviar: async (a) => { envios.push(a); if (segurar) await segurar(); return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null }; } };
+    mensagemNoMeio: (o) => { meio.push({ ...o, gateway: true }); return aoMeio(o); },
+    enviar: async (a) => { envios.push(a); const extra = segurar ? await segurar(a) : null; return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null, ...(extra && typeof extra === 'object' && extra) }; } };
   const ocultadas = []; // o que chegou ao servidor em /api/conversas/ocultar (o keepalive da saída o Playwright não vê)
   const renomeadas = []; // o que chegou ao servidor em /api/conversas/renomear
   const conversas = { ocultar: async (d, ids) => { ocultadas.push(ids); return { ocultas: ids.length }; }, renomear: async (q, id, titulo) => { renomeadas.push({ id, titulo }); return { id, titulo: titulo.replace(/\s+/g, ' ').trim() }; }, donaDe: async () => 'ana', daPessoa: async (id) => { const g = [...BANCO, CONVERSA_DA_SKILL, ...extras].find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
@@ -4573,5 +4575,36 @@ test('seleção: arrastar o mouse sobre a bolha do dono e sobre a fala da Revy s
     const selecionado = await arrastarSobre(alvo, texto);
     assert.ok(selecionado.includes(texto.slice(1, -1)), `a seleção tem o texto da fala: "${selecionado}"`);
   }
+  assert.deepEqual(r.erros, []);
+});
+
+test('meio do turno (gateway, agente inventado): a mensagem vai a /api/agente/no-meio, sem Rodar agora, e fica embaixo do que ele já fez', { ...sem, timeout: 90_000 }, async (t) => {
+  const passos = passosDoMeio();
+  const r = await abrir(t, '/conversa?agente=zq-ouvinte-5', { maisAgentes: OUVINTE, preparar: (p) => p.route('**/api/agente/passos**', passos.rota) });
+  let soltar; r.travar(() => new Promise((ok) => { soltar = ok; }));
+  r.responderMeio(() => ({ entregue: true, id: 'g1' }));
+  await r.p.locator('#pedido').fill('Leia os sete arquivos');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  assert.equal(await r.p.locator('#pedido').getAttribute('placeholder'), 'Escreva; ele lê entre um passo e outro…');
+  await r.p.locator('#pedido').fill('oq ta fazendo? quantos já leu?');
+  await r.p.keyboard.press('Enter');
+  const naFila = r.p.locator('.cv-msg.user.na-fila.no-meio');
+  await naFila.waitFor();
+  assert.deepEqual((await esperarPost(r, '/api/agente/no-meio')).corpo, { conversa: r.meio[0].conversa, texto: 'oq ta fazendo? quantos já leu?' });
+  assert.equal(r.meio[0].gateway, true);
+  assert.equal(r.posts.some((x) => x.url.startsWith('/api/claude-code/')), false, 'nada vai ao Claude Code');
+  await naFila.locator('.cv-fila-card').click();
+  assert.deepEqual(await naFila.locator('.cv-fila-acoes button').allTextContents(), ['Editar', 'Tirar'], 'o gateway não corta o passo: sem Rodar agora');
+  await naFila.locator('.cv-fila-card').click();
+  passos.lida('g1');
+  await r.p.locator('.cv-msg.user.na-fila').waitFor({ state: 'detached' });
+  assert.deepEqual(await ordem(r.p), ['eu: Leia os sete arquivos', 'ele: ', 'eu: oq ta fazendo? quantos já leu?', 'bloco']);
+  passos.respondeu('Li 2 de 7; sigo no RULES.md.', 'g1');
+  await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando)', { hasText: 'Li 2 de 7' }).waitFor();
+  soltar({ mensagem: 'Li os sete.', noMeio: [{ id: 'g1', texto: 'oq ta fazendo? quantos já leu?', quando: T }] });
+  await r.p.locator('.cv-msg.assistant', { hasText: 'Li os sete.' }).waitFor();
+  assert.deepEqual(await ordem(r.p), ['eu: Leia os sete arquivos', 'ele: ', 'eu: oq ta fazendo? quantos já leu?', 'ele: Li 2 de 7; sigo no RULES.md.', 'ele: Li os sete.']);
+  assert.equal(r.envios.length, 1, 'não abriu outro turno');
   assert.deepEqual(r.erros, []);
 });

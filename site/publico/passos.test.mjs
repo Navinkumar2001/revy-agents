@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, comDecisao, decisaoDoPasso, duracao, falhou, juntar, MAX_TEXTO, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
+import { PULOU_PARA_O_MEIO, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, comDecisao, decisaoDoPasso, duracao, falhou, juntar, MAX_TEXTO, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
 
 test('juntar: início e fim por id', () => {
   const e = novoPassos();
@@ -349,4 +349,24 @@ test('juntar: a mensagem do meio lida vira corte, com os passos até ali e o tex
   assert.equal(e.parcial, 'Banana');
   juntar(e, [{ tipo: 'inicio', t: 2 }]);
   assert.deepEqual(e.cortes, [], 'turno novo começa sem cortes');
+});
+
+test('juntar: a ferramenta que o gateway pulou para pôr a mensagem do meio no turno some, e o corte depois dela volta uma posição', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo arquivos', detalhe: 'SOUL.md' }, { tipo: 'passo', fase: 'fim', id: 'a', ok: true, saida: '# SOUL' },
+    { tipo: 'passo', fase: 'inicio', id: 'b', rotulo: 'Lendo arquivos', detalhe: 'RULES.md' }, { tipo: 'lida', id: 'm1' }]);
+  assert.deepEqual(e.cortes.map(c => [c.id, c.n]), [['m1', 2]]);
+  juntar(e, [{ tipo: 'passo', fase: 'fim', id: 'b', ok: true, saida: PULOU_PARA_O_MEIO }, { tipo: 'passo', fase: 'fim', id: 'b', ok: true, saida: PULOU_PARA_O_MEIO },
+    { tipo: 'texto', texto: 'Li 1 de 7.' }, { tipo: 'passo', fase: 'inicio', id: 'c', rotulo: 'Lendo arquivos', detalhe: 'RULES.md' }]);
+  assert.deepEqual(e.passos.map(p => p.id), ['a', 'texto-1', 'c']);
+  assert.deepEqual(e.cortes.map(c => [c.id, c.n]), [['m1', 1]], 'o corte fica logo depois do SOUL.md');
+});
+
+test('juntar: `mais` (o turno curto que responde à do meio) segue o mesmo bloco: o inicio dele não apaga passos nem cortes', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'x' }, { tipo: 'lida', id: 'm1' }, { tipo: 'passo', fase: 'fim', id: 'a', ok: true }, { tipo: 'fim' }]);
+  juntar(e, [{ tipo: 'mais' }, { tipo: 'inicio' }, { tipo: 'texto', texto: 'Li três.' }]);
+  assert.deepEqual(e.passos.map(p => p.id), ['a', 'texto-1']);
+  assert.deepEqual(e.cortes.map(c => c.id), ['m1']);
+  assert.equal(e.fim, false);
 });

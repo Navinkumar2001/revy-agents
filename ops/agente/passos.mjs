@@ -424,6 +424,12 @@ export function lerTurnoAtual(estado, sessao) {
   // do envio de novo): é o mesmo turno, e a página que abre agora vê os passos de antes também.
   // Sem `inicio` antes (o turno de antes do reinício não chegou a gravar o dele, ou saiu na limpeza), a linha da retomada
   // ainda entra: é ela que diz ao dono que o painel reiniciou.
+  // `mais` (site/servidor/agente.mjs): o turno curto que responde à mensagem do meio segue o turno de antes, no mesmo bloco.
+  while (i > 0 && eventos[i - 1].tipo === "mais") {
+    const anterior = eventos.slice(0, i - 1).findLastIndex((e) => e.tipo === "inicio");
+    if (anterior < 0) break;
+    i = anterior;
+  }
   while (i > 0 && eventos[i - 1].tipo === "retomada") {
     const anterior = eventos.slice(0, i - 1).findLastIndex((e) => e.tipo === "inicio");
     if (anterior < 0) { i -= 1; while (i > 0 && eventos[i - 1].tipo === "retomada") i -= 1; break; }

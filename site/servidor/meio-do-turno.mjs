@@ -13,6 +13,12 @@
 import { randomUUID } from 'node:crypto';
 import { respostasDoMeio, semRespostaNoMeio } from '../publico/partes-do-turno.mjs';
 
+// Vai junto de toda mensagem que o dono manda com o turno em curso (mensagemNoMeio, no Claude Code e no gateway): o trabalho
+// não para, mas ele precisa de resposta logo, em texto, antes do próximo passo. Sem isso o Claude lia a mensagem e seguia calado até o fim do turno.
+export const OUVIU_NO_MEIO = '[Painel: o dono mandou a mensagem acima enquanto você trabalhava. A sua próxima saída é a resposta a ela, em texto, curta e direta, antes de qualquer ferramenta: se é uma pergunta, a resposta; se é um pedido, em uma ou duas frases o que entendeu e o que vai fazer. Só depois siga o trabalho, já ajustado ao que ele disse. Se ele pediu para parar, pare e espere.]';
+// A saída que o gateway (OpenClaw 2026.9.6, agent-core STEERING_TOOL_SKIP_MESSAGE) dá à ferramenta que ele não roda porque uma
+// mensagem nova entrou no turno: o modelo a vê e chama de novo depois de responder. Não é um passo do agente.
+export { PULOU_PARA_O_MEIO } from '../publico/passos.mjs';
 export const MAX_PENSAMENTO_RESPOSTA = 700;
 export const CUTUCADA = (textos) => `[Painel: você leu a mensagem do dono e não respondeu: ${textos.map((t) => `"${t}"`).join('; ')}. O que você pensa não aparece para ele. Responda a ele agora, em texto, antes da próxima ferramenta.]`;
 export const RESPONDA_O_MEIO = (textos) => `[Painel: o dono te perguntou no meio do trabalho e você não respondeu: ${textos.map((t) => `"${t}"`).join('; ')}. Responda agora, curto e direto.]`;

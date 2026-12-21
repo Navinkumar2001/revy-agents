@@ -262,3 +262,81 @@ test('socket: chave presa à sessão da voz vai sem sessionId e entra nela; pres
     assert.equal(g.pedidos[0].params.sessionId, CONVERSA, nome);
   }
 });
+
+// --- O turno do chat que ouve o dono no meio (rodarPeloChat): chat.send, agent.wait e as mensagens conduzidas para dentro ---
+// Gateway falso com eventos: `emitir(f)` manda um evento aos ouvintes; describe devolve a sessão de `sessao()` (custo somado).
+function gatewayDoChat(responder, { sessao = () => null } = {}) {
+  const pedidos = [], ouvintes = new Set();
+  let fechado = 0;
+  const conectar = async () => ({
+    pedir: (method, params, opcoes = {}) => {
+      pedidos.push({ method, params, opcoes });
+      if (method === 'sessions.describe') return Promise.resolve({ session: sessao() });
+      return responder(method, params, opcoes);
+    },
+    ouvir: (f) => { ouvintes.add(f); return () => ouvintes.delete(f); },
+    fechar: () => { fechado++; },
+    get aberto() { return true; },
+  });
+  return { conectar, pedidos, emitir: (f) => { for (const o of [...ouvintes]) o(f); }, ouvintes, fechados: () => fechado };
+}
+
+test('socket (chat): o turno vai por chat.send com teto de 2 h, o modelo antes pelo sessions.patch, e o fim pelo agent.wait', async () => {
+  let custo = 0.01;
+  const g = gatewayDoChat(async (method, params) => {
+    if (method === 'chat.send') return { runId: params.idempotencyKey, status: 'started' };
+    if (method === 'agent.wait') { custo = 0.0142; return { status: 'ok', terminalReceipt: { effective: { provider: 'opencode-go', model: 'deepseek-v4.1-flash' } }, terminalReply: { disposition: 'reply', text: 'Feito.' } }; }
+    return {};
+  }, { sessao: () => ({ key: 'k', sessionId: 's-1', estimatedCostUsd: custo, totalTokens: 1000, totalTokensFresh: true, contextTokens: 400000 }) });
+  const abertos = [], fechados = [];
+  const r = await perguntar(g, { tempoDoTurno: 9_000, tetoDoGateway: 7_200_000 })('ana', 'oi', CONVERSA, undefined, { modelo: 'opencode-go/deepseek-v4.1-flash', esforco: 'max' }, ENTRADA,
+    { meio: { abrir: (c) => abertos.push(c), fechar: () => fechados.push(1) } });
+  assert.equal(r.texto, 'Feito.');
+  assert.equal(r.modelo, 'opencode-go/deepseek-v4.1-flash');
+  assert.ok(Math.abs(r.custo - 0.0042) < 1e-9, 'o custo é o que a sessão somou neste turno');
+  const metodos = g.pedidos.map((p) => p.method);
+  assert.deepEqual(metodos, ['sessions.describe', 'sessions.patch', 'chat.send', 'agent.wait', 'sessions.describe']);
+  assert.deepEqual(g.pedidos[1].params, { key: `agent:${ENTRADA}:explicit:${CONVERSA}`, model: 'opencode-go/deepseek-v4.1-flash' });
+  const envio = g.pedidos[2].params;
+  assert.deepEqual({ ...envio, idempotencyKey: 'x' }, { sessionKey: `agent:${ENTRADA}:explicit:${CONVERSA}`, agentId: ENTRADA, message: 'oi', deliver: false, idempotencyKey: 'x', thinking: 'max', suppressCommandInterpretation: true, timeoutMs: 7_200_000 });
+  assert.equal('sessionId' in envio, false, 'o chat.send vai pela chave: a sessão que o patch criou ou a que já existia');
+  assert.equal(g.pedidos[3].params.runId, envio.idempotencyKey);
+  assert.ok(g.pedidos[3].params.timeoutMs > 7_200_000, 'o agent.wait espera além do teto do gateway');
+  assert.deepEqual(abertos, [], 'sem evento do turno, nada abre');
+  assert.equal(fechados.length, 1, 'o fim avisa quem ouve, com a conexão ainda aberta');
+  assert.equal(g.fechados(), 1);
+});
+
+test('socket (chat): turno que não acabou bem vira falha com a primeira linha do gateway; sem modelo, sem sessions.patch', async () => {
+  const g = gatewayDoChat(async (method, params) => (method === 'chat.send' ? { runId: params.idempotencyKey, status: 'started' } : method === 'agent.wait' ? { status: 'timeout', error: 'Request timed out after 7200 s\nincrease agents.defaults.timeoutSeconds' } : {}));
+  await assert.rejects(perguntar(g)('ana', 'oi', CONVERSA, undefined, {}, ENTRADA, { meio: {} }), /^Error: Request timed out after 7200 s$/);
+  assert.equal(g.pedidos.some((p) => p.method === 'sessions.patch'), false);
+});
+
+test('socket (chat): o turno rodando abre o controle; a do meio vai por chat.send steer na mesma chave, e retirar é o chat.abort dela', async () => {
+  let acabar;
+  const fim = new Promise((r) => { acabar = r; });
+  const g = gatewayDoChat(async (method, params) => {
+    if (method === 'chat.send') return { runId: params.idempotencyKey, status: 'started' };
+    if (method === 'agent.wait') return fim;
+    if (method === 'chat.abort') return { aborted: true };
+    return {};
+  });
+  let controle = null;
+  const turno = perguntar(g)('ana', 'oi', CONVERSA, undefined, {}, ENTRADA, { meio: { abrir: (c) => { controle = c; } } });
+  while (!g.pedidos.some((p) => p.method === 'agent.wait')) await esperar(1);
+  const run = g.pedidos.find((p) => p.method === 'chat.send').params.idempotencyKey;
+  g.emitir({ event: 'agent', payload: { runId: run, stream: 'run_status', data: { phase: 'preparing_context' } } });
+  g.emitir({ event: 'agent', payload: { runId: 'outro', stream: 'lifecycle', data: { phase: 'start' } } });
+  assert.equal(controle, null, 'preparando, ou turno de outra conversa: ainda não');
+  g.emitir({ event: 'agent', payload: { runId: run, stream: 'lifecycle', data: { phase: 'start' } } });
+  assert.ok(controle);
+  assert.equal(await controle.enviar('e aí?', 'm-1'), true);
+  assert.deepEqual(g.pedidos.at(-1), { method: 'chat.send', params: { sessionKey: `agent:${ENTRADA}:explicit:${CONVERSA}`, agentId: ENTRADA, message: 'e aí?', deliver: false, idempotencyKey: 'm-1', queueMode: 'steer', suppressCommandInterpretation: true }, opcoes: { timeoutMs: 30_000 } });
+  assert.equal(await controle.retirar('m-1'), true);
+  assert.deepEqual(g.pedidos.at(-1).params, { sessionKey: `agent:${ENTRADA}:explicit:${CONVERSA}`, runId: 'm-1' });
+  acabar({ status: 'ok', terminalReply: { text: 'Pronto.' } });
+  assert.equal((await turno).texto, 'Pronto.');
+  assert.equal(await controle.enviar('tarde demais', 'm-2'), false, 'acabado o turno, nada mais vai a ele');
+  assert.equal(g.ouvintes.size, 0, 'o ouvinte sai com o turno');
+});
