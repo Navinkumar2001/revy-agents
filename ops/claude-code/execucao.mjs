@@ -54,10 +54,11 @@ export const COMPACTAR_EM = JANELA_DE_COMPACTACAO;
 // `entradaAberta` (o chat do painel): a entrada em stream-json, como na esteira, para a mensagem escrita no meio do turno entrar
 // na próxima pausa; o resto (--restricted, dontAsk, tools) segue o do chat. `--replay-user-messages`: cada `user` que o claude lê
 // volta no stdout (isReplay). Sonda de 20 dez 2026 (PC, 2.1.353): a do meio do turno volta só quando ele a lê, depois do
-// tool_result do passo em curso, e não na hora em que chegou ao stdin.
+// tool_result do passo em curso, e não na hora em que chegou ao stdin. A esteira também pede o eco: a etapa do card corta o
+// bloco e responde à mensagem do meio pela mesma leitura do chat (site/servidor/meio-do-turno.mjs).
 export function argumentos({ sessao, primeira, settings, esforco, extraDirs = [], leitura = false, mcpConfig = null, pluginDirs = [], modelo = null, sistema = null, esteira = false, entradaAberta = false, ajudantes = false, ferramentas = null, parciais = false }) {
   return [
-    "-p", ...(esteira || entradaAberta ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--verbose", ...(entradaAberta && !esteira ? ["--replay-user-messages"] : []), ...(parciais ? ["--include-partial-messages"] : []),
+    "-p", ...(esteira || entradaAberta ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--verbose", ...(esteira || entradaAberta ? ["--replay-user-messages"] : []), ...(parciais ? ["--include-partial-messages"] : []),
     ...(esteira ? [] : ["--restricted"]), "--strict-mcp-config", ...(mcpConfig ? ["--mcp-config", typeof mcpConfig === "string" ? mcpConfig : JSON.stringify(mcpConfig)] : []),
     "--tools", ferramentas ?? (esteira ? TOOLS_ESTEIRA : `${leitura ? TOOLS_LEITURA : TOOLS}${ajudantes ? ",Agent" : ""}`),
     ...pluginDirs.flatMap((d) => ["--plugin-dir", d]),
@@ -212,8 +213,8 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     if (restrito && (esteira || entradaAberta)) return falha(new Error("o modo restrito não roda como esteira"));
-    // Stdin em stream-json, com o controle: a esteira e o chat com entrada aberta. Só o chat pede o eco das mensagens lidas.
-    const emFluxo = esteira || entradaAberta, comEco = entradaAberta && !esteira;
+    // Stdin em stream-json, com o controle e o eco das mensagens lidas: a esteira e o chat com entrada aberta.
+    const emFluxo = esteira || entradaAberta, comEco = emFluxo;
     // TMPDIR/TEMP do ambiente restrito apontam para <pasta>/tmp: a pasta precisa existir antes do claude subir.
     if (restrito) { try { mkdirSync(join(cwd, "tmp"), { recursive: true }); } catch (e) { return falha(e); } }
     // Ambiente por allowlist (ambiente.mjs): nada do .env nem GH_TOKEN. `env` são só os extras explícitos de quem chamou.

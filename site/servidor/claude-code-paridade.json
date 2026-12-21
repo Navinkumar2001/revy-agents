@@ -777,7 +777,8 @@
     "ordemDoMcp": [
       "composio",
       "prospeccao",
-      "navegador"
+      "navegador",
+      "equipe"
     ],
     "ambiente": {
       "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
@@ -842,6 +843,19 @@
               "BRAIN_NAVEGADOR_PERFIL": "<tmp>/cc-paridade-dados/navegador-perfil",
               "PLAYWRIGHT_BROWSERS_PATH": "<raiz>/dados/navegadores"
             }
+          },
+          "equipe": {
+            "command": "<node>",
+            "args": [
+              "<motor>/ops/empresa/brain-mcp.mjs"
+            ],
+            "env": {
+              "BRAIN_PESSOA": "ana",
+              "BRAIN_RAIZ": "<raiz>",
+              "BRAIN_MCP_SO": "equipe",
+              "BRAIN_MCP_AGENTE": "revy",
+              "BRAIN_MCP_CHAVE": "agent:ana:explicit:3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+            }
           }
         }
       },
@@ -863,6 +877,7 @@
             "Bash",
             "mcp__navegador__*",
             "mcp__prospeccao__*",
+            "mcp__equipe__perguntar_ao_agente",
             "mcp__composio__*"
           ],
           "deny": [
@@ -2521,6 +2536,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -2565,6 +2581,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -2646,6 +2663,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -2688,6 +2706,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -2769,6 +2788,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -2811,6 +2831,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -2892,6 +2913,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -2934,6 +2956,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -3015,6 +3038,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -3059,6 +3083,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -3140,6 +3165,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -3184,6 +3210,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -3265,6 +3292,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -3307,6 +3335,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -3388,6 +3417,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--mcp-config",
@@ -3436,6 +3466,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -3533,6 +3564,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--mcp-config",
@@ -3579,6 +3611,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -3676,6 +3709,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--mcp-config",
@@ -3724,6 +3758,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -3821,6 +3856,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--mcp-config",
@@ -3867,6 +3903,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -3972,6 +4009,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--mcp-config",
@@ -4020,6 +4058,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -4125,6 +4164,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--mcp-config",
@@ -4172,6 +4212,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -4298,6 +4339,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--mcp-config",
@@ -4344,6 +4386,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -4453,6 +4496,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--mcp-config",
@@ -4499,6 +4543,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -4608,6 +4653,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -4652,6 +4698,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -4733,6 +4780,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--mcp-config",
@@ -4782,6 +4830,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -4904,6 +4953,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -4954,6 +5004,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -5043,6 +5094,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -5093,6 +5145,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -5182,6 +5235,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -5232,6 +5286,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -5321,6 +5376,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -5370,6 +5426,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -5458,6 +5515,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -5500,6 +5558,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -5584,6 +5643,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -5628,6 +5688,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -5709,6 +5770,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -5751,6 +5813,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -5832,6 +5895,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -5874,6 +5938,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
@@ -5955,6 +6020,7 @@
       "--output-format",
       "stream-json",
       "--verbose",
+      "--replay-user-messages",
       "--include-partial-messages",
       "--strict-mcp-config",
       "--tools",
@@ -5997,6 +6063,7 @@
     "opcoes": {
       "aoControle": "<função>",
       "aoEvento": "<função>",
+      "aoLida": "<função>",
       "aoPergunta": "<função>",
       "aoSessao": "<função>",
       "cwd": "<raiz>/wt/3a1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",

@@ -484,3 +484,58 @@ test('rota: com partes, a conversa grava na ordem do tempo (bloco de antes, a me
   assert.equal((await a.post('/api/claude-code/mensagem', { texto: 'roda os testes', conversa: CONVERSA })).status, 200);
   assert.deepEqual(gravados[0].mensagens.map((m) => [m.role, m.texto]), [['user', 'roda os testes'], ['assistant', ''], ['user', 'oq ta fazendo?'], ['assistant', 'Rodando os testes.'], ['assistant', 'Pronto.']]);
 });
+
+// A etapa do card (rodarEtapa): a mensagem que a esteira manda no meio (enviar com o id e o texto do dono) segue a mesma regra do
+// chat (meio-do-turno.mjs): o eco grava o passo `lida`, o pensamento curto vira a resposta que vai à esteira antes da ferramenta,
+// e a calada ganha o lembrete e, no fim, o turno curto, que volta à esteira marcado `respostaAoMeio`.
+const CLIENTE = { repos: { donos: ['gacherubini'], soLeitura: [] }, esteira: { donosMain: ['gacherubini'], orgsBarradas: [], qaBarrado: [] } };
+function etapaComRoteiro(t, roteiros) {
+  const raiz = raizComAgente(t), registro = join(raiz, 'registro.jsonl'), chamadas = [];
+  writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify(CLIENTE));
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {}, reposDir: join(raiz, 'repos'), clonar: async () => {},
+    rodar: (o) => { chamadas.push(o); const r = roteiros[chamadas.length - 1]; return rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify(Array.isArray(r) ? { roteiro: r, registro } : r) } }); } });
+  const card = { numero: 7, conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, repo: 'gacherubini/x', conta: 'pessoal', titulo: 'Ler os arquivos' };
+  const daEsteira = [];
+  let controle = null;
+  const etapa = cc.rodarEtapa({ card, etapa: 'dev', texto: 'leia os 3', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal, aoPergunta: async () => null,
+    aoControle: (c) => { controle = c; }, aoEvento: (e) => daEsteira.push(e) });
+  const mandar = (texto, id) => controle.enviar(`${texto}\n\n[recado da esteira]`, id, texto);
+  return { raiz, registro, chamadas, etapa, daEsteira, mandar };
+}
+
+test('card no meio respondida no pensamento: o eco grava a lida e o pensamento curto vai à esteira como texto, antes da ferramenta', async (t) => {
+  const { raiz, registro, chamadas, etapa, daEsteira, mandar } = etapaComRoteiro(t, [[{ esperarStdin: 'user' }, { escrever: L.ferramenta('t1') }, { esperarStdin: 'user' }, { escrever: L.saida('t1') },
+    { escrever: L.pensouEFoi('Já li 1 de 3 (IDENTITY); sigo com o SOUL.', 't2') }, { escrever: L.saida('t2') },
+    { escrever: L.pensouEFoi(`${'raciocínio longo '.repeat(60)}`, 't3') }, { escrever: L.saida('t3') },
+    { escrever: L.fala('Resumo.', 'm-fim') }, { escrever: L.fim('Resumo.') }]]);
+  await noPasso(raiz);
+  assert.equal(mandar('quantos?', 'msg-1'), true);
+  await etapa;
+  assert.equal(chamadas.length, 1, 'sem turno curto no fim');
+  assert.deepEqual(users(JSON.parse(readFileSync(registro, 'utf8').trim().split('\n')[0])).slice(1), ['quantos?\n\n[recado da esteira]'], 'sem lembrete');
+  const ev = lerPassos(raiz, CONVERSA, 0).eventos.filter((e) => e.tipo === 'texto' || (e.tipo === 'passo' && e.fase === 'inicio') || e.tipo === 'lida').map((e) => (e.tipo === 'texto' ? `texto:${e.texto.slice(0, 12)}` : e.tipo === 'lida' ? `lida:${e.id}` : e.tipo));
+  assert.deepEqual(ev, ['passo', 'lida:msg-1', 'texto:Já li 1 de 3', 'passo', 'passo'], 'a tela corta na lida e vê a resposta antes da ferramenta');
+  const naEsteira = daEsteira.filter((e) => e.tipo === 'texto' || (e.tipo === 'passo' && e.fase === 'inicio')).map((e) => (e.tipo === 'texto' ? e.texto.slice(0, 12) : 'passo'));
+  assert.deepEqual(naEsteira, ['passo', 'Já li 1 de 3', 'passo', 'passo'], 'a esteira recebe a resposta logo depois da leitura');
+});
+
+test('card no meio calada mesmo com o lembrete: o turno curto do fim, só leitura e na mesma sessão, responde à esteira com os ids', async (t) => {
+  const { raiz, registro, chamadas, etapa, daEsteira, mandar } = etapaComRoteiro(t, [
+    [{ esperarStdin: 'user' }, { escrever: L.ferramenta('t1') }, { esperarStdin: 'user' }, { escrever: L.saida('t1') },
+      { escrever: L.ferramenta('t2') }, { esperarStdin: 'user' }, { escrever: L.saida('t2') }, { escrever: L.ferramenta('t3') }, { escrever: L.saida('t3') },
+      { escrever: L.fala('Resumo.', 'm-fim') }, { escrever: L.fim('Resumo.') }],
+    { linhas: [L.fala('Li 1 de 3.', 'm-r'), L.fim('Li 1 de 3.')] },
+  ]);
+  await noPasso(raiz);
+  mandar('quantos?', 'msg-1');
+  const r = await etapa;
+  assert.equal(r.texto, 'Resumo.', 'a etapa volta com o resultado dela');
+  assert.deepEqual(users(JSON.parse(readFileSync(registro, 'utf8').trim().split('\n')[0])).slice(1), ['quantos?\n\n[recado da esteira]', CUTUCADA(['quantos?'])], 'um lembrete só, com o texto do dono');
+  assert.equal(chamadas.length, 2);
+  const curto = chamadas[1];
+  assert.equal(curto.texto, RESPONDA_O_MEIO(['quantos?']));
+  assert.equal(curto.primeira, false); assert.equal(curto.sessao, CONVERSA);
+  assert.equal(curto.ferramentas, 'Read,Glob,Grep,Skill,ToolSearch', 'o turno curto só lê');
+  assert.deepEqual(daEsteira.filter((e) => e.respostaAoMeio), [{ tipo: 'texto', texto: 'Li 1 de 3.', respostaAoMeio: true, ids: ['msg-1'] }]);
+});

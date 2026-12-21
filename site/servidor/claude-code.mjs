@@ -38,7 +38,8 @@ import { agentesDaPessoa, lerPessoas, pastaDoAgente } from '../../ops/pessoas/pe
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno, separarResumo } from '../../ops/claude-code/commit.mjs';
-import { partesDoTurno, respostasDoMeio, semRespostaNoMeio } from '../publico/partes-do-turno.mjs';
+import { partesDoTurno } from '../publico/partes-do-turno.mjs';
+import { criarMeioDoTurno, CUTUCADA, RESPONDA_O_MEIO } from './meio-do-turno.mjs';
 import { ondeEstaASessao, rodar as rodarPadrao, SEM_CHAVE, TOOLS_LEITURA, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execucao.mjs';
 import { ambienteDoFilho, somarConfigGit } from '../../ops/claude-code/ambiente.mjs';
 import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
@@ -105,16 +106,9 @@ export const PAROU_PARA_OUVIR = '[Painel: o dono cortou o passo em curso para vo
 // Vai junto de toda mensagem que o dono manda com o turno em curso (mensagemNoMeio): o trabalho não para, mas ele precisa de
 // resposta logo, em texto, antes do próximo passo. Sem isso o Claude lia a mensagem e seguia calado até o fim do turno.
 export const OUVIU_NO_MEIO = '[Painel: o dono mandou a mensagem acima enquanto você trabalhava. A sua próxima saída é a resposta a ela, em texto, curta e direta, antes de qualquer ferramenta: se é uma pergunta, a resposta; se é um pedido, em uma ou duas frases o que entendeu e o que vai fazer. Só depois siga o trabalho, já ajustado ao que ele disse. Se ele pediu para parar, pare e espere.]';
-// Ele leu a mensagem do meio e seguiu para a próxima ferramenta sem responder (semRespostaNoMeio): mesmo com a instrução acima,
-// em 21 dez o Opus leu "oq ta fazendo? quantos já leu?", pensou e fechou o turno sem uma palavra sobre ela. Acabado o turno, o
-// painel roda mais um na mesma sessão só com isto, e a resposta entra logo depois da final.
-// Ele leu a mensagem do meio e foi para a próxima ferramenta sem escrever nada (semRespostaNoMeio, ao vivo): este lembrete vai na
-// hora pelo stdin e ele o lê na pausa seguinte, um passo depois, em vez de o dono esperar o fim do turno. Uma vez por mensagem;
-// não é mensagem do dono e não aparece como fala dele. Em 21 dez, num brain de verdade, o Opus "respondia" no bloco de
-// pensamento (que o dono não vê) e seguia; o turno curto do fim (RESPONDA_O_MEIO) fica como último recurso.
-const MAX_PENSAMENTO_RESPOSTA = 700;
-export const CUTUCADA = (textos) => `[Painel: você leu a mensagem do dono e não respondeu: ${textos.map((t) => `"${t}"`).join('; ')}. O que você pensa não aparece para ele. Responda a ele agora, em texto, antes da próxima ferramenta.]`;
-export const RESPONDA_O_MEIO = (textos) => `[Painel: o dono te perguntou no meio do trabalho e você não respondeu: ${textos.map((t) => `"${t}"`).join('; ')}. Responda agora, curto e direto.]`;
+// Ele leu a mensagem do meio e seguiu calado: o pensamento curto vira a resposta, senão vai o lembrete (CUTUCADA) e, no fim, o turno
+// curto (RESPONDA_O_MEIO). A regra é a mesma do chat e da etapa do card: meio-do-turno.mjs.
+export { CUTUCADA, RESPONDA_O_MEIO };
 const NOTA_PARADO ='[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]';
 // Caminho absoluto: a worktree da conversa não é a pasta privado/ do dono, e o Read do Claude Code abre imagem e PDF.
 // As skills do superpowers mandam criar worktree, fazer merge e abrir PR (using-git-worktrees e
@@ -448,56 +442,16 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       entrada.controle = c;
       for (const m of entrada.espera.splice(0)) m.entregue = c.enviar(m.pedido, m.id) === true;
     };
-    // O turno em linha (partes-do-turno.mjs): as ferramentas, os textos entre elas e onde cada mensagem do meio foi lida, com o
-    // que ele tinha acabado de escrever (`escrito`, o último parcial). É o que a conversa gravada usa para ficar na ordem do
-    // tempo: o bloco de antes, a mensagem, a resposta a ela e o resto. A tela corta igual, com os passos (passos.mjs, juntar).
-    const linha = [];
-    let escrito = '';
-    // Lembretes já mandados (CUTUCADA): id do lembrete -> ids das mensagens; `cutucadas`, as mensagens que já tiveram o seu.
-    const lembretes = new Map(), cutucadas = new Set();
-    const cutucar = () => {
-      if (!entrada.controle || !entrada.ouvindo || entrada.fase !== 'rodando' || parar.signal.aborted) return;
-      const lidas = new Map(entrada.meio.filter((m) => m.lida).map((m) => [m.id, m]));
-      const caladas = semRespostaNoMeio(cortesValidos()).filter((x) => !cutucadas.has(x) && lidas.get(x)?.texto?.trim());
-      if (!caladas.length) return;
-      const idl = randomUUID();
-      if (entrada.controle.enviar(CUTUCADA(caladas.map((x) => lidas.get(x).texto.trim())), idl) !== true) return;
-      for (const x of caladas) cutucadas.add(x);
-      lembretes.set(idl, caladas);
-    };
-    // O pensamento desde o último texto, ferramenta ou lida. Lida a mensagem do meio, o Opus costuma escrever a resposta ao dono
-    // no bloco de pensamento e ir à próxima ferramenta (21 dez: 9 de 9 vezes num brain de verdade, mesmo com o recado e com o
-    // lembrete). O dono não vê pensamento: esse, curto, vira a resposta (um `texto` antes da ferramenta, como se ele tivesse
-    // escrito). Longo, é raciocínio, e vai o lembrete.
-    let pensou = '';
-    const naLinha = (e) => {
-      if (e?.tipo === 'parcial') { if (typeof e.texto === 'string') escrito = e.texto; return null; }
-      if (e?.tipo === 'pensamento') { if (typeof e.texto === 'string') pensou = e.texto.trim(); return null; }
-      let antes = null;
-      if (e?.tipo === 'texto' && typeof e.texto === 'string' && e.texto.trim()) linha.push({ tipo: 'texto', texto: e.texto });
-      else if (e?.tipo === 'passo' && e.fase === 'inicio') {
-        if (pensou && pensou.length <= MAX_PENSAMENTO_RESPOSTA && respostasDoMeio(cortesValidos()).esperando.length) {
-          antes = { tipo: 'texto', texto: pensou, doPensamento: true };
-          linha.push({ tipo: 'texto', texto: pensou });
-        }
-        linha.push({ tipo: 'passo' }); cutucar();
-      }
-      if (e?.tipo === 'texto' || (e?.tipo === 'passo' && e.fase === 'inicio')) { escrito = ''; pensou = ''; }
-      return antes;
-    };
+    // O turno em linha (meio-do-turno.mjs): onde cada mensagem do meio foi lida, o pensamento que vira resposta e o lembrete. É o
+    // que a conversa gravada usa para ficar na ordem do tempo; a tela corta igual, com os passos (passos.mjs, juntar).
+    const meio = criarMeioDoTurno({ mensagens: () => entrada.meio, controle: () => (entrada.ouvindo ? entrada.controle : null), pode: () => entrada.fase === 'rodando' && !parar.signal.aborted });
     const leu = (idm) => {
-      // O eco do lembrete: dali em diante a mensagem espera resposta de novo.
-      if (lembretes.has(idm)) { linha.push({ tipo: 'cutucada', ids: lembretes.get(idm) }); lembretes.delete(idm); pensou = ''; return; }
-      const m = entrada.meio.find((x) => x.id === idm);
-      if (!m || m.lida) return;
-      m.lida = true;
-      linha.push({ tipo: 'lida', id: idm, parcial: escrito }); escrito = ''; pensou = '';
+      if (!meio.leu(idm)) return;
       passo({ tipo: 'lida', id: idm });
       entrada.mudouMeio();
     };
     const doMeio = (lidas) => entrada.meio.filter((m) => m.lida === lidas).map(({ id: idm, texto: t, anexos: a, quando }) => ({ id: idm, texto: t, ...(a.length && { anexos: a }), quando }));
-    // As lidas que contam (a que voltou como não lida, semResposta, não corta nada).
-    const cortesValidos = () => { const lidas = new Set(entrada.meio.filter((m) => m.lida).map((m) => m.id)); return linha.filter((i) => i.tipo !== 'lida' || lidas.has(i.id)); };
+    const cortesValidos = meio.cortesValidos;
     // `partes`: a troca na ordem do tempo, [{ fala } | { meio: id }], só quando alguma lida cortou o turno (server.mjs grava assim).
     const comMeio = (r) => {
       const noMeio = doMeio(true), naoLidas = doMeio(false);
@@ -511,7 +465,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     ocupados.set(trava, entrada);
     falhas.limpar(pessoa, id);
     const { passo, aoEvento: gravarEvento } = passosDoTurno(id);
-    const aoEvento = (e) => { const antes = naLinha(e); if (antes) gravarEvento(antes); gravarEvento(e); };
+    const aoEvento = (e) => { const antes = meio.evento(e); if (antes) gravarEvento(antes); gravarEvento(e); };
     // Execução do agente de Prospecção (token do MCP): fecha logo que o claude acaba e, sem falta, no finally.
     let execProsp = null, notaDoCartao = null;
     const soltarExecucao = async (estado) => { if (execProsp) { const e = execProsp; execProsp = null; try { await fecharExecucao(prospeccaoDoPainel.banco, e.id, estado); } catch (err) { console.error(`Painel: não fechei a execução da prospecção: ${err?.message ?? err}`); } } };
@@ -636,8 +590,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       let respostaAoMeio = null;
       const responderOMeio = async () => {
         if (!r || r.erro || parar.signal.aborted) return null;
-        const lidas = new Map(entrada.meio.filter((m) => m.lida).map((m) => [m.id, m]));
-        const caladas = [...new Set(semRespostaNoMeio(cortesValidos()))].map((x) => lidas.get(x)).filter((m) => m?.texto?.trim());
+        const caladas = meio.caladas();
         if (!caladas.length) return null;
         try {
           const so = (e) => { if (e?.tipo === 'pensamento' || e?.tipo === 'passo') gravarEvento(e); };
@@ -865,6 +818,26 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const { mcpConfig, sistema } = extras;
     const settings = settingsDaEntrada({ p, soLeitura, pessoa: card.pessoa, agente, id, extras, ajudantes: { script: HOOK_AJUDANTES, pasta: pastaDosAjudantes(raiz), limite: LIMITE_DE_AJUDANTES_DO_CARD } });
     const { passo, aoEvento: aoEventoDoTurno } = passosDoTurno(id, { etapa: true, daEsteira: aoEvento });
+    // A mensagem que o dono escreve no card com a etapa rodando (esteira.mjs, mandar: `enviar(texto, id, doDono)`) segue a regra do
+    // chat (meio-do-turno.mjs): o eco da leitura grava o passo `lida` (a tela fecha ali o bloco do que ele fez e põe a mensagem
+    // embaixo), o pensamento curto antes da próxima ferramenta vira a resposta (um `texto`, que a esteira grava como a fala que
+    // responde), a calada ganha o lembrete e, no fim, o turno curto (respostaAoMeio).
+    const doMeio = [];
+    let controleVivo = null;
+    const meio = criarMeioDoTurno({ mensagens: () => doMeio, controle: () => controleVivo, pode: () => !sinal?.aborted });
+    const aoControleDaEtapa = (c) => {
+      controleVivo = c;
+      aoControle?.({
+        enviar: (t, idm = null, doDono = null) => {
+          const ok = c.enviar(t, idm);
+          if (ok === true && typeof idm === 'string' && !doMeio.some((m) => m.id === idm)) doMeio.push({ id: idm, texto: String(doDono ?? t), lida: false });
+          return ok;
+        },
+        interromper: () => c.interromper(),
+      });
+    };
+    const aoLida = (idm) => { if (meio.leu(idm)) passo({ tipo: 'lida', id: idm }); };
+    const aoEventoComMeio = (e) => { const antes = meio.evento(e); if (antes) aoEventoDoTurno(antes); aoEventoDoTurno(e); };
     passo({ tipo: 'inicio' });
     passo({ tipo: 'etapa', etapa });
     // Modelo e esforço vêm do banco e vão ao argv: só o que a lista conhece passa. O Claude Code roda sem --model (como no
@@ -894,10 +867,27 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       let r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS, ...pluginDirs.filter((d) => dentroDe(pastaEsteira(raiz), d))], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, parciais: true, sinal,
         // A resposta a card parado só lê: não edita, não roda comando, não chama ajudante.
         ...(etapa === 'resposta' && { ferramentas: TOOLS_LEITURA }),
-        aoEvento: aoEventoDoTurno, aoPergunta, aoControle, ...(envConta && { env: envConta }),
+        aoEvento: aoEventoComMeio, aoPergunta, aoControle: aoControleDaEtapa, aoLida, ...(envConta && { env: envConta }),
         aoSessao: () => ciclo.iniciou(id) });
       ciclo.iniciou(id);
       guardarUso(r?.janelas);
+      controleVivo = null;
+      // Mensagem lida e ainda sem resposta no fim do processo (nem texto, nem pensamento curto, nem depois do lembrete): mais um
+      // turno na mesma sessão, só de leitura, para responder a ela. A resposta vai à esteira como `texto` com `respostaAoMeio` e
+      // os ids, e entra na conversa do card logo depois da fala final. Falhar aqui não derruba a etapa.
+      const caladas = !r?.erro && !sinal?.aborted ? meio.caladas() : [];
+      if (caladas.length) {
+        try {
+          const so = (e) => { if (e?.tipo === 'pensamento' || e?.tipo === 'passo') passo(e); };
+          const r2 = await rodar({ bin, binArgs, cwd: p.cwd, texto: RESPONDA_O_MEIO(caladas.map((m) => m.texto.trim())), sessao, primeira: false, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, sinal, ferramentas: TOOLS_LEITURA, aoEvento: so, ...(envConta && { env: envConta }) });
+          guardarUso(r2?.janelas);
+          const resposta = r2?.erro ? '' : resumoDoTurno(r2?.textos?.length ? r2.textos : [r2?.texto ?? '']).resposta.trim();
+          if (resposta) aoEvento?.({ tipo: 'texto', texto: resposta, respostaAoMeio: true, ids: caladas.map((m) => m.id) });
+          else if (r2?.erro) console.error(`Painel: o turno que respondia à mensagem do meio do card falhou: ${String(r2.erro).slice(0, 200)}`);
+        } catch (e) {
+          if (!e?.cancelado) console.error(`Painel: o turno que respondia à mensagem do meio do card falhou: ${e?.message ?? e}`);
+        }
+      }
       // `fraseDoPainel`: a esteira usa o `erro` como motivo do card, sem o "O Claude terminou com erro:" na frente.
       const frase = r?.erro ? await fraseDaFalha(r, false) : null;
       if (frase) r = { ...r, erro: frase, fraseDoPainel: true };

@@ -9,7 +9,9 @@
 // Volta as partes, na ordem: { tipo: 'fala', de, ate, texto } (os itens [de, ate) e o texto visível) e { tipo: 'meio', id }.
 // Regras: cada lida fecha o bloco em curso (sem nada nele, não vira parte); o primeiro texto depois de uma lida é a resposta a
 // ela e fecha o bloco dela, para ficar à vista e não dentro do "Ver passos"; o resto, até o fim, é a última parte, com `final`.
-export function partesDoTurno(itens, final = '') {
+// `soLidas` (a etapa do card): só a leitura corta. A resposta não vira parte: a esteira já a grava na conversa na hora em que ele a
+// escreve (esteira.mjs, falar), e ela entra na tela por ali, logo depois da mensagem.
+export function partesDoTurno(itens, final = '', { soLidas = false } = {}) {
   const lista = Array.isArray(itens) ? itens : [], partes = [];
   let de = 0, respondendo = false;
   const fechar = (ate, texto) => { if (ate > de || String(texto ?? '').trim()) partes.push({ tipo: 'fala', de, ate, texto: String(texto ?? '') }); };
@@ -18,7 +20,7 @@ export function partesDoTurno(itens, final = '') {
       fechar(i, it.parcial);
       partes.push({ tipo: 'meio', id: it.id });
       de = i + 1; respondendo = true;
-    } else if (respondendo && it?.tipo === 'texto' && String(it.texto ?? '').trim()) {
+    } else if (respondendo && !soLidas && it?.tipo === 'texto' && String(it.texto ?? '').trim()) {
       fechar(i + 1, it.texto);
       de = i + 1; respondendo = false;
     }

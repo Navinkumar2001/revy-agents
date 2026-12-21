@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { turnoGravavel, mensagemAoVivo, casarTurnos, rotuloDoTurno } from './turnos.mjs';
+import { turnoGravavel, turnoCortado, mensagemAoVivo, casarTurnos, rotuloDoTurno } from './turnos.mjs';
 import { juntar, novoPassos } from './passos.mjs';
 import { montarTrace } from './trace.mjs';
 
@@ -72,4 +72,32 @@ test('mensagemAoVivo: não mexe no estado do cartão ao vivo', async () => {
   const antes = JSON.stringify(estado);
   assert.equal(mensagemAoVivo(estado, T + 6100).etapa, 'dev');
   assert.equal(JSON.stringify(estado), antes);
+});
+
+// O card que leu a mensagem do dono no meio da etapa (o passo `lida` do rodarEtapa): o que ele fez antes fica numa parte, o resto
+// com a fala que o turno ganhou.
+test('turnoCortado: corta o turno onde ele leu cada mensagem; sem leitura, null', () => {
+  const ler = (n, desde, rotulo) => [
+    { t: desde, tipo: 'passo', fase: 'inicio', id: `p${n}`, rotulo },
+    { t: desde + 1000, tipo: 'passo', fase: 'fim', id: `p${n}`, rotulo, ms: 1000, desde, ok: true },
+  ];
+  const eventos = [
+    { t: T, tipo: 'inicio' }, { t: T + 5, tipo: 'etapa', etapa: 'dev' },
+    ...ler(1, T + 100, 'Lendo a.md'), ...ler(2, T + 2000, 'Lendo b.md'),
+    { t: T + 3100, tipo: 'lida', id: 'm1' },
+    { t: T + 3200, tipo: 'texto', texto: 'Li 2 de 7.' },
+    ...ler(3, T + 4000, 'Lendo c.md'),
+    { t: T + 6000, tipo: 'fim' },
+  ];
+  assert.equal(turnoCortado({ desde: T, fim: T + 6000, eventos: EVENTOS }), null);
+  const c = turnoCortado({ desde: T, fim: T + 6000, eventos });
+  assert.equal(c.partes.length, 1);
+  assert.equal(c.partes[0].id, 'm1');
+  assert.deepEqual(c.partes[0].passos.map((p) => p.rotulo), ['Lendo a.md', 'Lendo b.md']);
+  assert.equal(c.partes[0].etapa, 'dev');
+  assert.equal(c.partes[0].desde, T + 100);
+  assert.equal(c.partes[0].duracao, 2900);
+  assert.deepEqual(c.resto.passos.map((p) => p.rotulo ?? p.texto), ['Li 2 de 7.', 'Lendo c.md']);
+  assert.equal(c.resto.etapa, 'dev');
+  assert.equal(c.resto.duracao, 6000);
 });
