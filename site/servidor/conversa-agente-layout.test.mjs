@@ -926,6 +926,41 @@ test('esteira: com a etapa rodando, a conversa mostra os passos ao vivo; Parar p
   assert.deepEqual(r.erros, []);
 });
 
+// O Parar não some com o trabalho: o servidor grava a fala "_Parado a pedido._" (parado: true) antes de cortar a etapa, e o turno
+// que acabou vira o bloco dela, com os passos que já tinham aparecido e marcado como parado.
+test('esteira: depois do Parar, o bloco do Fazer fica na conversa com os passos, marcado como parado', sem, async (t) => {
+  const desde = Date.now() - 30_000;
+  const lote = [{ tipo: 'inicio', t: desde }, { tipo: 'etapa', etapa: 'dev' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Rodando um comando', detalhe: 'npm test' }];
+  const estado = { card: CARD(), passos: lote };
+  const msgs = [falaT('user', 'Fazer a tela X', desde - 60_000)], turnos = [], andamento = [...ETAPA_RODANDO];
+  const r = await abrir(t, DO_CARD, { andamento, preparar: async (p) => {
+    await comMensagens(estado, msgs)(p);
+    await comTurnos(turnos)(p);
+    await p.route('**/api/esteira/parar', (rota) => {
+      const agora = Date.now();
+      msgs.push({ ...falaT('assistant', '_Parado a pedido._', agora), parado: true });
+      turnos.push({ desde, fim: agora + 50, eventos: [...lote, { tipo: 'fim', ok: false, t: agora + 50 }] });
+      andamento.splice(0);
+      estado.card = CARD({ podeRetomar: true }, { estado: 'travou', motivo: 'Você parou o card.', parado: true, esperandoVoce: true });
+      return rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ card: estado.card.card }) });
+    });
+  } });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  await r.p.locator('#cancelar').click();
+  await esperarPost(r, '/api/esteira/parar');
+  const bloco = r.p.locator('#conversa > .cv-msg.assistant:not(.digitando) .cv-cartao');
+  await bloco.waitFor();
+  await r.p.locator('.cv-msg.digitando').waitFor({ state: 'detached' });
+  assert.match(await bloco.innerText(), /Fazer · 1 passo/);
+  assert.equal(await bloco.getAttribute('data-estado'), 'parado');
+  assert.match(await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando)').last().innerText(), /Parado a pedido\./);
+  if (!(await bloco.locator('.cv-cartao-passos').evaluate((e) => e.open))) await bloco.locator('.cv-cartao-topo').click();
+  assert.match(await bloco.locator('.cv-cartao-dentro').innerText(), /Rodando testes/, 'o passo que já tinha aparecido continua');
+  await r.p.locator('#esteira-ponta .es-nota', { hasText: 'Você parou o card' }).waitFor();
+  await foto(r.p, 'esteira-parado-com-bloco.png');
+  assert.deepEqual(r.erros, []);
+});
+
 test('esteira: com a etapa rodando, Cancelar card no menu do card (pé da lista de passos) pede confirmação e cancela; o Parar não', sem, async (t) => {
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: stubEsteira({ card: CARD(), passos: [{ tipo: 'inicio' }, { tipo: 'etapa', etapa: 'dev' }] }) });
   await r.p.locator('#cancelar').waitFor({ state: 'visible' });
