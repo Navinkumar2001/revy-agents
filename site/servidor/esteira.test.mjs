@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { criarServidor } from './server.mjs';
 import { arquivoAgentes, arquivoPessoas } from '../../ops/comum/caminhos.mjs';
 import { readFileSync, existsSync, statSync, utimesSync } from 'node:fs';
-import { tiqueSeLigado, ROTAS_POST_ESTEIRA } from './esteira.mjs';
+import { tiqueSeLigado, ROTAS_POST_ESTEIRA, respondendoAoDono } from './esteira.mjs';
 import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
 import { criarConversas } from '../../ops/empresa/conversas.mjs';
@@ -300,6 +300,43 @@ async function comAgenteDev(raiz) {
   const bloco = { etapas: { grill: true, produto: true, design: false, dev: true, qa: false, review: false, seguranca: false }, freios: { voltas: 5, semProgresso: 2, mesmaFalha: 3, processos: 2 } };
   await writeFile(arquivoAgentes(raiz), JSON.stringify({ agentes: { dev: { nome: 'Dev', personagem: 'dev', faz: '', instrucoes: '', modelo: 'claude', contas: [], esteira: bloco, criadoEm: '2026-12-01T00:00:00.000Z' } } }));
 }
+
+test('respondendoAoDono: só a volta do dono com mensagens, vinda de um card pronto, sem código mudado depois', () => {
+  const card = { estado: 'fazendo', etapa: 'dev' };
+  const dono = (de, ids = ['m1']) => ({ tipo: 'volta', dados: { origem: 'dono', de, itens: ['x'], ids } });
+  assert.equal(respondendoAoDono(card, [dono('pr-pronta')]), true);
+  assert.equal(respondendoAoDono({ ...card, estado: 'na-fila' }, [dono('conferir')]), true);
+  assert.equal(respondendoAoDono(card, [dono('feito'), { tipo: 'andamento', dados: {} }]), true);
+  assert.equal(respondendoAoDono(card, [dono('pr-pronta'), { tipo: 'mudou', dados: {} }]), false, 'mudou código: refaz');
+  assert.equal(respondendoAoDono(card, [dono('pr-pronta'), { tipo: 'volta', dados: { origem: 'checagem' } }]), false);
+  assert.equal(respondendoAoDono(card, [dono('pr-pronta', [])]), false, 'conflito do Mandar na main: trabalho, sem mensagem');
+  assert.equal(respondendoAoDono(card, [dono('travou')]), false);
+  assert.equal(respondendoAoDono({ ...card, etapa: 'qa' }, [dono('pr-pronta')]), false);
+  assert.equal(respondendoAoDono({ ...card, estado: 'pr-pronta' }, [dono('pr-pronta')]), false);
+  assert.equal(respondendoAoDono(card, []), false);
+});
+
+test('card: com a PR pronta e só respondendo ao dono, as etapas seguem feitas e o card leva respondendo', async (t) => {
+  const raiz = await fixture(t); await comAgenteDev(raiz);
+  const linha = { numero: 7, agente: 'dev', pessoa: 'gustavo', repo: 'gacherubini/app', projeto: 'app', conta: 'pessoal', titulo: 'T', pedido: 'x', estado: 'fazendo', etapa: 'dev', volta: 2, pr: 'https://github.com/gacherubini/app/pull/3', conversa: UUID, atualizado: '2026-12-10T00:00:00Z', sem_progresso: 0 };
+  let eventosDoCard = [{ id: 1, card: 7, quando: 'q1', tipo: 'pr', dados: {} }, { id: 2, card: 7, quando: 'q2', tipo: 'volta', dados: { origem: 'dono', de: 'pr-pronta', itens: ['por que?'], ids: ['m1'] } }];
+  const banco = { consultar: async (sql) => ({ rows: /from esteira_eventos/.test(sql) ? eventosDoCard : [linha] }) };
+  const { url, entrar } = await subir(t, { raiz, banco, esteira: esteiraFalsa([]) });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1');
+  const ler = async () => (await fetch(url + `/api/esteira/card?conversa=${UUID}`, { headers: dono })).json();
+  const pasta = join(pastaEsteira(raiz), '7'); await mkdir(pasta, { recursive: true });
+  await writeFile(join(pasta, 'spec.md'), '# Spec\n\n## Entregas\n\n1. Rota nova (Critérios: 1) (Área: rotas) (Lote: 1)\n2. Botão (Critérios: 2) (Área: tela) (Lote: 2)\n');
+  let r = await ler();
+  assert.equal(r.card.respondendo, true);
+  assert.equal(r.card.estado, 'fazendo', 'o estado segue o de verdade: o Parar continua valendo');
+  assert.ok(r.etapas.filter((e) => e.estado !== 'pulada').every((e) => e.estado === 'feita'), JSON.stringify(r.etapas));
+  assert.ok(r.entregas.itens.every((e) => e.estado !== 'fazendo'), 'só respondendo, nenhuma entrega em andamento');
+  eventosDoCard = [...eventosDoCard, { id: 3, card: 7, quando: 'q3', tipo: 'mudou', dados: {} }];
+  r = await ler();
+  assert.equal(r.card.respondendo, false);
+  assert.equal(r.etapas.find((e) => e.etapa === 'dev').estado, 'agora', 'mudou código: o topo mostra o Fazer');
+  assert.equal(r.entregas.itens[0].estado, 'fazendo');
+});
 
 test('comandos: a rota saiu e dá 404 como qualquer rota desconhecida', async (t) => {
   const raiz = await fixture(t); await comAgenteDev(raiz);

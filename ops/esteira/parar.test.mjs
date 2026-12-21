@@ -85,10 +85,19 @@ test("Parar no Dev: corta a etapa, o card fica parado esperando você (não canc
   const m = montar(t, banco);
   const card = await cardNoDev(m, banco);
   await m.esteira.tique(); await ate(() => m.processos.length === 1);
+  let abortadoAoGravar = null;
+  const registrar = m.regs.push.bind(m.regs);
+  m.regs.push = (x) => { if (x[1].mensagens?.[0]?.parado) abortadoAoGravar = m.processos[0].abortado; return registrar(x); };
   const parado = await m.esteira.parar(card.numero);
   assert.equal(parado.estado, "travou");
   assert.equal(parado.motivo, PARADO_PELO_DONO);
   assert.equal(parado.retomar, true, "a etapa já tinha começado: volta na mesma sessão");
+  // O trabalho até o Parar fica na conversa: uma fala marcada como parada, onde a tela põe o bloco da etapa com os passos.
+  const falaDoParar = m.regs.map(([, c]) => c).filter((c) => c.id === card.conversa).flatMap((c) => c.mensagens).filter((x) => x.parado === true);
+  assert.equal(falaDoParar.length, 1);
+  assert.equal(falaDoParar[0].role, "assistant");
+  assert.equal(falaDoParar[0].texto, "_Parado a pedido._");
+  assert.equal(abortadoAoGravar, false, "a fala entra antes do corte: a tela relê a conversa quando a etapa acaba");
   await m.esteira.ocioso();
   assert.equal(m.processos[0].abortado, true);
   const depois = await lerCard(banco, card.numero);

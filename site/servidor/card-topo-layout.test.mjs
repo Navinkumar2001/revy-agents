@@ -243,3 +243,20 @@ test('trilho: o clique não deixa contorno na fileira, nem com uma tecla depois,
     assert.deepEqual(erros, []);
   }
 });
+
+// Card com a PR pronta que o dono só chamou para conversar: o servidor manda `respondendo` e as etapas todas feitas. O topo
+// fica na etapa real (todas feitas, "Respondendo" no fim) e não volta para "Etapa 5 de 8 · Fazer".
+test('respondendo: com a PR pronta e só respondendo ao dono, o topo não volta para o Fazer', soDepois, async (t) => {
+  const dados = card8(5);
+  dados.card = { ...dados.card, etapa: 'dev', respondendo: true };
+  dados.etapas = dados.etapas.map((e) => ({ ...e, estado: 'feita' }));
+  for (const largura of [1440, 390]) {
+    const { p, erros } = await abrir(t, dados, { largura, altura: largura === 390 ? 844 : 900 });
+    assert.equal(await p.locator('#faixa-esteira .ps-trilho [aria-current="step"]').count(), 0, 'nenhuma etapa em andamento');
+    assert.equal((await p.locator('#faixa-esteira .ps-fim').innerText()).trim(), 'Respondendo');
+    assert.equal(await p.locator('#faixa-sub').innerText(), '5 de 5 entregas feitas');
+    assert.doesNotMatch(await p.locator('#faixa-esteira').innerText(), /Etapa \d+ de \d+/);
+    await foto(p, `card-topo-respondendo-${largura}.png`);
+    assert.deepEqual(erros, []);
+  }
+});

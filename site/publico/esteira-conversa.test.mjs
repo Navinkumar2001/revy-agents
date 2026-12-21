@@ -42,6 +42,14 @@ test('situacaoDoCard: cada estado diz quem está com o card, em texto', () => {
   assert.deepEqual(s({ estado: 'travou', parado: true }, { perguntaAberta: { id: 'desfazer-1' } }), { situacao: 'voce', rotulo: 'Parado' });
   assert.equal(s({ estado: 'cancelado', esperandoVoce: true }).situacao, null, 'cancelado não respira nem pede nada');
 });
+test('situacaoDoCard e linhaDoTopo: o card pronto que só responde ao dono não volta para "Etapa 3 de 6 · Fazer"', () => {
+  assert.deepEqual(situacaoDoCard({ card: { estado: 'fazendo', respondendo: true } }), { situacao: 'trabalhando', rotulo: 'Respondendo' });
+  assert.deepEqual(situacaoDoCard({ card: { estado: 'na-fila', respondendo: true } }), { situacao: null, rotulo: 'Na fila' });
+  assert.deepEqual(situacaoDoCard({ card: { estado: 'fazendo', respondendo: true }, perguntaAberta: { id: 'p1' } }), { situacao: 'voce', rotulo: 'Esperando você' }, 'pergunta dele vem antes');
+  // O servidor manda todas feitas enquanto ele responde: sem passo atual, a linha do topo não tem "Etapa".
+  const feitas = passosDoCard(['grill', 'produto', 'aprovacao', 'dev', 'review', 'pr'].map((etapa) => ({ etapa, estado: 'feita' })));
+  assert.equal(linhaDoTopo(feitas, null), '');
+});
 test('opcoesDaPergunta: a marca de recomendada sai do rótulo, mas o valor que volta é o do agente', () => {
   assert.deepEqual(opcoesDaPergunta({ options: [{ label: 'Nova rota (Recommended)', description: 'Cria /x' }, { label: 'Reusar' }, { label: ' ' }, null] }), [
     { valor: 'Nova rota (Recommended)', rotulo: 'Nova rota', descricao: 'Cria /x', recomendada: true },

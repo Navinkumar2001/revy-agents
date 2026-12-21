@@ -153,7 +153,7 @@ export function comoFazerOLote(de, ate) {
       "Quando todos acabarem, rode você mesmo, uma vez, os testes da checagem, um arquivo por vez.",
   ].join("\n");
 }
-const LINHA_DO_COMMIT ="A última linha da sua resposta é `Commit: <resumo em inglês do que mudou, no imperativo, até 60 caracteres, sem as palavras Claude, agent, painel ou panel>`.";
+const LINHA_DO_COMMIT ="A última linha da sua resposta é `Commit: <resumo em inglês do que mudou, no imperativo, até 60 caracteres, sem as palavras Claude, painel ou panel>`.";
 const CONTE_O_QUE_FAZ = "Enquanto trabalha, fale com o dono em português simples, sem termos técnicos nem nome de arquivo: uma frase ao começar, dizendo o que vai fazer, e uma a cada parte que terminar. Nada de narrar comando.";
 // O dono muda o escopo depois do plano (card 10: "só o plano" no Grill, "faz a limpeza" depois): o spec antigo não pode
 // vencer a fala nova, senão o QA barra pelo critério velho e o Dev desfaz o que o dono pediu.
