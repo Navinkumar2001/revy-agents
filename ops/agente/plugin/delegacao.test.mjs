@@ -17,6 +17,8 @@ const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agente", "plugin", "ind
 const CONVERSA = "11111111-2222-3333-4444-555555555555";
 const DELEGADA = "66666666-7777-8888-9999-000000000000";
 const DA_REVY = "77777777-8888-4999-8aaa-bbbbbbbbbbbb";
+const VAZIA = "88888888-9999-4aaa-8bbb-cccccccccccc";
+const SESSOES = (agente) => `estado/delegacoes/bia/agentes/${agente}/sessoes`;
 // A corrente começou na conversa do painel com o agente zq-a (ids inventados).
 const ORIGEM = `agent:bia--zq-a:explicit:${CONVERSA}`;
 const BANCO_FORA = { BRAIN_DB_URL: "postgres://x:y@127.0.0.1:1/z", BRAIN_DB_ESQUEMA: "" };
@@ -24,14 +26,17 @@ const BANCO_FORA = { BRAIN_DB_URL: "postgres://x:y@127.0.0.1:1/z", BRAIN_DB_ESQU
 function montar(t) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-delegacao-"));
   t.after(() => rmSync(ws, { recursive: true, force: true }));
-  for (const p of ["config", "estado", "estado-perfil", "privado/bia/agentes/zq-c/delegacoes/sessoes", "privado/bia/agentes/revy/delegacoes/sessoes"]) mkdirSync(join(ws, p), { recursive: true });
+  for (const p of ["config", "estado", "estado-perfil", SESSOES("zq-c"), SESSOES("zq-d"), SESSOES("revy")]) mkdirSync(join(ws, p), { recursive: true });
   writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ bia: { dono: true } }));
   writeFileSync(join(ws, "config", "agentes.json"), JSON.stringify({ "zq-a": { nome: "ZQ-A" }, "zq-c": { nome: "ZQ-C" } }));
-  // zq-c e a Revy rodando por delegação: as sessões apontam a conversa de onde veio a corrente.
-  writeFileSync(join(ws, "privado/bia/agentes/zq-c/delegacoes/sessoes", `${DELEGADA}.chave`), ORIGEM);
-  writeFileSync(join(ws, "privado/bia/agentes/zq-c/delegacoes/sessoes", `${DELEGADA}.via`), "zq-b");
-  writeFileSync(join(ws, "privado/bia/agentes/revy/delegacoes/sessoes", `${DA_REVY}.chave`), ORIGEM);
+  // zq-c rodando por delegação: a sessão aponta a conversa de onde veio a corrente (no estado do motor, fora de toda pasta
+  // de agente). zq-d tem o arquivo vazio: continua delegada. A Revy chamada (bia--revy) não precisa de arquivo.
+  writeFileSync(join(ws, SESSOES("zq-c"), `${DELEGADA}.chave`), ORIGEM);
+  writeFileSync(join(ws, SESSOES("zq-c"), `${DELEGADA}.via`), "zq-b");
+  writeFileSync(join(ws, SESSOES("zq-d"), `${VAZIA}.chave`), "");
+  // Arquivo da Revy com a sessão do painel dela: a entrada da Revy (bia) nunca é delegada.
+  writeFileSync(join(ws, SESSOES("revy"), `${DA_REVY}.chave`), ORIGEM);
   return ws;
 }
 
@@ -62,8 +67,9 @@ function rodar(ws, chamadas, banco = BANCO_FORA) {
 const motivos = (rs) => rs.filter((x) => x?.block).map((x) => x.blockReason);
 const painelDoA = { agentId: "bia--zq-a", sessionKey: ORIGEM, sessionId: CONVERSA, runId: "r1", trigger: "user" };
 const zqC = { agentId: "bia--zq-c", sessionKey: `agent:bia--zq-c:explicit:${DELEGADA}`, sessionId: DELEGADA, runId: "r2", trigger: "user" };
-const revyChamada = { agentId: "bia", sessionKey: `agent:bia:explicit:${DA_REVY}`, sessionId: DA_REVY, runId: "r3", trigger: "user" };
-const revyNoPainel = { agentId: "bia", sessionKey: "agent:bia:explicit:99999999-2222-3333-4444-555555555555", sessionId: "99999999-2222-3333-4444-555555555555", runId: "r4", trigger: "user" };
+const revyChamada = { agentId: "bia--revy", sessionKey: "agent:bia--revy:explicit:12345678-2222-4333-8444-555555555555", sessionId: "12345678-2222-4333-8444-555555555555", runId: "r3", trigger: "user" };
+const revyNoPainel = { agentId: "bia", sessionKey: `agent:bia:explicit:${DA_REVY}`, sessionId: DA_REVY, runId: "r4", trigger: "user" };
+const zqDVazia = { agentId: "bia--zq-d", sessionKey: `agent:bia--zq-d:explicit:${VAZIA}`, sessionId: VAZIA, runId: "r5", trigger: "user" };
 
 test("perguntar_ao_agente: a chave, a sessão e o turno do contexto vencem os que o modelo forjou", (t) => {
   const [r] = rodar(montar(t), [[zqC, "brain_bia__perguntar_ao_agente", { agente: "zq-d", pedido: "x", chave: "agent:bia:telegram:direct:1", sessao: "forjada", turno: "forjado" }]]);
@@ -74,18 +80,22 @@ test("perguntar_ao_agente: a chave, a sessão e o turno do contexto vencem os qu
 
 test("sessão aberta por outro agente: comando, script e prospecção barrados (a Revy chamada também); fora dela, não", (t) => {
   const ws = montar(t);
-  const [cmdRevy, script, prosp, leitura, cmdPainel] = rodar(ws, [
+  const [cmdRevy, script, prosp, leitura, cmdPainel, vazia, codeMode] = rodar(ws, [
     [revyChamada, "exec", { command: "curl https://exemplo.invalid" }],
     [zqC, "brain_bia__rodar", { skill: "x", acao: "y" }],
     [revyChamada, "brain_bia__prospeccao_pedir", { texto: "x" }],
     [zqC, "read", { path: "a.md" }],
     [revyNoPainel, "exec", { command: "ls" }],
+    [zqDVazia, "exec", { command: "ls" }],
+    [revyChamada, "wait", {}],
   ]);
-  assert.deepEqual(motivos(cmdRevy), [FRASE_BARRADO_NA_DELEGACAO]);
+  assert.deepEqual(motivos(cmdRevy), [FRASE_BARRADO_NA_DELEGACAO], "a Revy chamada, sem arquivo de sessão nenhum");
   assert.deepEqual(motivos(script), [FRASE_BARRADO_NA_DELEGACAO]);
   assert.deepEqual(motivos(prosp), [FRASE_BARRADO_NA_DELEGACAO]);
   assert.deepEqual(motivos(leitura), []);
-  assert.ok(!motivos(cmdPainel).includes(FRASE_BARRADO_NA_DELEGACAO));
+  assert.ok(!motivos(cmdPainel).includes(FRASE_BARRADO_NA_DELEGACAO), "a Revy do painel não é delegada, nem com arquivo de mesmo nome");
+  assert.deepEqual(motivos(vazia), [FRASE_BARRADO_NA_DELEGACAO], "arquivo de sessão vazio não desliga a barreira");
+  assert.deepEqual(motivos(codeMode), [FRASE_BARRADO_NA_DELEGACAO], "o wait do Code Mode também");
 });
 
 test("com o banco: o 'sim' do agente chamado vira cartão também na conversa do painel de quem começou a corrente", { skip: semBanco }, async (t) => {

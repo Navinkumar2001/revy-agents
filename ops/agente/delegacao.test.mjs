@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { EventEmitter } from "node:events";
 import { enviosDoMotor } from "../aprovacao/envios-do-motor.mjs";
-import { entregarNoCanal, varrerTodos, alvoDaDelegacao, ambienteDoProcesso, barradoNaDelegacao, chaveDaSessao, delegar, destinoDaChave, FRASE_BARRADO_NA_DELEGACAO, FRASE_JA_TERMINOU, FRASE_SEM_CONVERSA, FRASE_TETO, linhaDaTrilha, mensagemDoPedido, paramsComChave, pastaDasDelegacoes, rodarDelegacao, sessaoDaDelegacao, trilhaDoPedido, viaDaSessao } from "./delegacao.mjs";
+import { entregarNoCanal, varrerTodos, alvoDaDelegacao, ambienteDoProcesso, barradoNaDelegacao, chaveDaSessao, delegar, destinoDaChave, FRASE_BARRADO_NA_DELEGACAO, FRASE_JA_TERMINOU, FRASE_OCUPADO, FRASE_PEDIDO_TORTO, FRASE_SEM_CONVERSA, FRASE_TETO, linhaDaTrilha, mensagemDoPedido, paramsComChave, pastaDasDelegacoes, rodarDelegacao, sessaoDaDelegacao, sessaoDelegada, TETO_DE_PROCESSOS, trilhaDoPedido, viaDaSessao } from "./delegacao.mjs";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { pathToFileURL } from "node:url";
 
 function montar() {
   const raiz = mkdtempSync(join(tmpdir(), "deleg-"));
@@ -29,7 +32,8 @@ test("alvoDaDelegacao: id ou nome, sem caixa nem acento", () => {
   for (const p of ["Finanças", "financas", "  FINANCAS "]) assert.deepEqual(alvoDaDelegacao(raiz, "ana", p), { ok: true, id: "financas", nome: "Finanças", entrada: "ana--financas" });
   assert.deepEqual(alvoDaDelegacao(raiz, "ana", "Trabalho"), { ok: false, texto: "Você ainda não tem acesso ao Trabalho. Peça ao gustavo." });
   // A Revy da pessoa também é chamável (todos chamam todos); só não pergunta a si mesma.
-  assert.deepEqual(alvoDaDelegacao(raiz, "ana", "revy"), { ok: true, id: "revy", nome: "Revy", entrada: "ana" });
+  // Chamada, ela roda na entrada ana--revy (perfil de agente), nunca na dela.
+  assert.deepEqual(alvoDaDelegacao(raiz, "ana", "revy"), { ok: true, id: "revy", nome: "Revy", entrada: "ana--revy" });
   assert.equal(alvoDaDelegacao(raiz, "ana", "Revy", { quem: "revy" }).ok, false);
   assert.match(alvoDaDelegacao(raiz, "ana", "Finanças", { quem: "financas" }).texto, /não dá para perguntar a si mesmo/);
   assert.match(alvoDaDelegacao(raiz, "ana", "Inexistente").texto, /acesso ao Inexistente\./);
@@ -402,14 +406,18 @@ test("I7: varrerTodos deixa em paz o pedido recente e o que ainda tem processo (
   rmSync(raiz, { recursive: true });
 });
 
-test("m3: delegar cria privado/<pessoa>/agentes/.gitignore com * e não sobrescreve o que já existe", async () => {
+test("m3: o estado da delegação fica em estado/delegacoes, fora de toda pasta que um agente escreve", async () => {
   const raiz = montar();
-  const arq = join(raiz, "privado", "ana", "agentes", ".gitignore");
   await delegar({ ...entrada, raiz }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5 });
-  assert.equal(readFileSync(arq, "utf8"), "*\n");
-  writeFileSync(arq, "*\n!x\n");
-  await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:8" }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5 });
-  assert.equal(readFileSync(arq, "utf8"), "*\n!x\n");
+  assert.ok(pastaDasDelegacoes(raiz, "ana", "financas").startsWith(join(raiz, "estado", "delegacoes", "ana")));
+  assert.equal(readdirSync(pastaDasDelegacoes(raiz, "ana", "financas")).filter((n) => n.endsWith(".pedido.json")).length, 1);
+  assert.equal(readdirSync(join(pastaDasDelegacoes(raiz, "ana", "financas"), "sessoes")).length, 2);
+  // Nada em privado/: nem pedido, nem sessão, nem corrente.
+  const emPrivado = (d) => { try { return readdirSync(d, { recursive: true }).map(String); } catch { return []; } };
+  assert.deepEqual(emPrivado(join(raiz, "privado")).filter((n) => /delegacoes|correntes|\.chave$|\.via$|pedido\.json$/.test(n)), []);
+  // Nome torto nunca vira caminho.
+  assert.throws(() => pastaDasDelegacoes(raiz, "../x", "financas"), /pessoa inválida/);
+  assert.throws(() => pastaDasDelegacoes(raiz, "ana", "../../x"), /agente inválido/);
   rmSync(raiz, { recursive: true });
 });
 
@@ -450,12 +458,14 @@ test("agentes conversam: um agente pergunta a outro e à Revy; a corrente vai no
   // B, rodando por delegação, pergunta à Revy da bia: a sessão da Revy aponta a mesma origem.
   assert.match(await pergunta(raiz, "zq-b", "revy"), /^Revy /);
   const [r] = pedidosDe(raiz, "revy");
-  assert.equal(r.entrada, "bia");
+  assert.equal(r.entrada, "bia--revy");
   assert.equal(r.chave, ORIGEM);
   assert.equal(r.pai, b.id);
   assert.deepEqual(r.corrente.esperando, ["zq-a", "zq-b"]);
   assert.equal(r.via, "zq-b");
-  assert.equal(chaveDaSessao(raiz, "bia", r.sessao), ORIGEM);
+  assert.equal(chaveDaSessao(raiz, "bia--revy", r.sessao), ORIGEM);
+  // A entrada da Revy do painel nunca é sessão delegada.
+  assert.equal(chaveDaSessao(raiz, "bia", r.sessao), null);
   // O agente chamado lê quem pede, não só o pedido.
   assert.equal(mensagemDoPedido(r), "[Quem pede: ZQ-B, outro agente da equipe.]\n\nde zq-b para revy");
   rmSync(raiz, { recursive: true });
@@ -506,7 +516,7 @@ test("teto: perguntas ao mesmo tempo (chamadas em paralelo do mesmo agente) nunc
   await pergunta(raiz, "zq-b", "zq-c"); // 2
   const r = await Promise.all(["zq-d", "zq-e", "zq-f", "revy"].map((alvo) => pergunta(raiz, "zq-c", alvo)));
   assert.equal(r.filter((x) => x === FRASE_TETO).length, 2, JSON.stringify(r));
-  assert.equal(readdirSync(join(raiz, "privado", "bia", "agentes", ".correntes")).length, 1);
+  assert.equal(readdirSync(join(raiz, "estado", "delegacoes", "bia", "correntes")).length, 1);
   rmSync(raiz, { recursive: true });
 });
 
@@ -646,5 +656,113 @@ test("M-c: a delegação repetida deixa uma linha no log do pedido em andamento"
   const [f] = pedidoDe(raiz);
   await delegar({ ...entrada, raiz, pedido: "outra   coisa" }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5 });
   assert.match(readFileSync(f.replace(".pedido.json", ".log"), "utf8"), /nova delegação recusada: o pedido anterior ainda está em andamento \(outra coisa\)/);
+  rmSync(raiz, { recursive: true });
+});
+
+// ---- Segurança: estado fora do workspace, pedido conferido campo a campo, trava e teto de processos ----
+
+test("pedido forjado: id de corrente com ../, quem espera vazio, ancestral ou via tortos recusam o pedido inteiro, sem criar pasta", async () => {
+  const forjas = [
+    (c) => { c.corrente.id = "../../.."; },
+    (c) => { c.corrente.esperando = []; },
+    (c) => { c.corrente.ancestrais = ["../x"]; },
+    (c) => { c.via = "../../x"; },
+    (c) => { c.corrente.esperando = ["zq-a", "zq-b"]; }, // o próprio chamado esperando: furaria o laço
+    (c) => { c.agente = "zq-c"; },
+  ];
+  for (const forjar of forjas) {
+    const raiz = montarEquipe();
+    await pergunta(raiz, "zq-a", "zq-b");
+    const [arq] = pedidoDaBia(raiz, "zq-b");
+    const c = ler(arq);
+    forjar(c);
+    writeFileSync(arq, JSON.stringify(c));
+    let n = 0;
+    const contar = { ...OP, iniciar: () => { n++; return filhoFalso(); } };
+    assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-c", pedido: "x", ...doChamado("zq-b") }, contar), FRASE_PEDIDO_TORTO, forjar.toString());
+    assert.equal(n, 0);
+    assert.equal(pedidoDaBia(raiz, "zq-c").length, 0);
+    assert.ok(!existsSync(join(raiz, "estado", "delegacoes", "bia", "x")) && !existsSync(join(raiz, "x")));
+    rmSync(raiz, { recursive: true });
+  }
+});
+
+test("sessão delegada: chave vazia ou de outra pessoa recusa; a do lugar antigo (privado/) é ignorada; a Revy chamada só dentro de uma corrente", async () => {
+  const raiz = montarEquipe();
+  const s = randomUUID(), pasta = join(pastaDasDelegacoes(raiz, "bia", "zq-b"), "sessoes");
+  mkdirSync(pasta, { recursive: true });
+  for (const conteudo of ["", "agent:dono1:telegram:direct:555"]) {
+    writeFileSync(join(pasta, `${s}.chave`), conteudo);
+    assert.equal(chaveDaSessao(raiz, "bia--zq-b", s), null);
+    assert.equal(sessaoDelegada(raiz, "bia--zq-b", s), true, "existir o arquivo basta para a barreira");
+    assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-c", pedido: "x", chave: `agent:bia--zq-b:explicit:${s}`, sessao: s }, OP), FRASE_PEDIDO_TORTO);
+  }
+  // Lugar antigo, dentro da pasta do agente: não vale mais nada.
+  const velha = randomUUID(), antiga = join(raiz, "privado", "bia", "agentes", "zq-c", "delegacoes", "sessoes");
+  mkdirSync(antiga, { recursive: true });
+  writeFileSync(join(antiga, `${velha}.chave`), ORIGEM);
+  assert.equal(chaveDaSessao(raiz, "bia--zq-c", velha), null);
+  assert.equal(sessaoDelegada(raiz, "bia--zq-c", velha), false);
+  // A Revy chamada sem pedido por trás: não começa corrente.
+  const r = randomUUID();
+  assert.equal(sessaoDelegada(raiz, "bia--revy", r), true);
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-c", pedido: "x", chave: `agent:bia--revy:explicit:${r}`, sessao: r }, OP), FRASE_JA_TERMINOU);
+  rmSync(raiz, { recursive: true });
+});
+
+test("corrente: a sessão do contexto e o id da chave são os dois tentados; um diferente do outro não começa corrente nova", async () => {
+  const raiz = montarEquipe();
+  await pergunta(raiz, "zq-a", "zq-b");
+  const { chave } = doChamado("zq-b");
+  assert.match(await delegar({ raiz, pessoa: "bia", agente: "zq-a", pedido: "volta", chave, sessao: randomUUID() }, OP), /^ZQ-A está esperando a resposta/);
+  assert.match(await delegar({ raiz, pessoa: "bia", agente: "zq-c", pedido: "segue", chave, sessao: randomUUID() }, OP), /^ZQ-C /);
+  const [c] = pedidosDe(raiz, "zq-c");
+  assert.deepEqual(c.corrente.esperando, ["zq-a", "zq-b"]);
+  rmSync(raiz, { recursive: true });
+});
+
+test(`teto de processos: no máximo ${TETO_DE_PROCESSOS} delegações vivas por pessoa, contando quem espera`, async () => {
+  const raiz = montarEquipe();
+  const O2 = `agent:bia--zq-f:explicit:${randomUUID()}`;
+  const de = (origem, quem, para) => delegar({ raiz, pessoa: "bia", agente: para, pedido: `${quem}>${para}`, ...(origem.startsWith(`agent:bia--${quem}:`) ? { chave: origem, turno: "t" } : doChamado(quem, origem)) }, OP);
+  // Duas correntes A→B→C→D e F→B→C→E: seis processos, só D e E ocupam vaga no limite de 3.
+  for (const [o, q, p] of [[ORIGEM, "zq-a", "zq-b"], [ORIGEM, "zq-b", "zq-c"], [ORIGEM, "zq-c", "zq-d"], [O2, "zq-f", "zq-b"], [O2, "zq-b", "zq-c"], [O2, "zq-c", "zq-e"]]) {
+    assert.doesNotMatch(await de(o, q, p), /Já tem|Já foram/, `${q}>${p}`);
+  }
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-a", pedido: "mais", chave: `agent:bia:explicit:${randomUUID()}` }, OP), `Já tem ${TETO_DE_PROCESSOS} conversas entre agentes rodando agora. Espere uma terminar.`);
+  rmSync(raiz, { recursive: true });
+});
+
+test("trava: com outra pergunta gravando, espera e desiste com a frase; trava velha (processo morto) é retomada", async () => {
+  const raiz = montarEquipe();
+  mkdirSync(join(raiz, "estado", "delegacoes", "bia"), { recursive: true });
+  const trava = join(raiz, "estado", "delegacoes", "bia", ".trava");
+  writeFileSync(trava, "");
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-b", pedido: "x", chave: ORIGEM, turno: "t" }, { ...OP, travaMs: 60 }), FRASE_OCUPADO);
+  assert.equal(pedidoDaBia(raiz, "zq-b").length, 0);
+  antigo(trava, 1);
+  assert.match(await delegar({ raiz, pessoa: "bia", agente: "zq-b", pedido: "x", chave: ORIGEM, turno: "t" }, { ...OP, travaMs: 60 }), /^ZQ-B /);
+  assert.ok(!existsSync(trava), "solta depois de gravar");
+  rmSync(raiz, { recursive: true });
+});
+
+test("limite de 3 entre processos: cinco perguntas ao mesmo tempo, de processos diferentes, gravam só três", async () => {
+  const raiz = montarEquipe();
+  const url = pathToFileURL(join(dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, "$1")), "delegacao.mjs")).href;
+  const largada = Date.now() + 1500;
+  const rodarUm = (i) => new Promise((resolve, reject) => {
+    const script = `const { delegar } = await import(${JSON.stringify(url)});
+      while (Date.now() < ${largada}) {}
+      const r = await delegar({ raiz: ${JSON.stringify(raiz)}, pessoa: "bia", agente: "zq-b", pedido: "x", chave: "agent:bia:explicit:${randomUUID()}", turno: "t" }, { iniciar: () => ({ on() {}, unref() {} }), esperarMs: 10, intervaloMs: 5, entregar: async () => {} });
+      console.log(JSON.stringify(r));`;
+    const filho = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: ["ignore", "pipe", "pipe"] });
+    let out = "", err = "";
+    filho.stdout.on("data", (d) => { out += d; });
+    filho.stderr.on("data", (d) => { err += d; });
+    filho.on("close", (c) => (c === 0 ? resolve(JSON.parse(out.trim().split("\n").pop())) : reject(new Error(err))));
+  });
+  const r = await Promise.all([0, 1, 2, 3, 4].map(rodarUm));
+  assert.equal(pedidoDaBia(raiz, "zq-b").length, 3, JSON.stringify(r));
+  assert.equal(r.filter((x) => /^Já tem 3 pedidos/.test(x)).length, 2, JSON.stringify(r));
   rmSync(raiz, { recursive: true });
 });

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeTeste, semBanco } from "../testes/banco-teste.mjs";
-import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, publicaComReview, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono, marcarAvisadoAoDono, todasDoAgente, SIM_DO_HOOK_MS, ESPERA_DO_HOOK_MS, pedidoDeReview, nomeDoPedidoAberto, decidirPeloTexto, fonteDeAprovacoes } from "./aprovacao.mjs";
+import { avisoDoNaoFiz, lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS, USO_MS, VALIDADE_MS, conferir, daConversaDoZap, daSessao, decidir, hashDaChamada, aprovadorDe, avaliarChamada, motivoDoBloqueio, pendentesDaConversa, pendentesDoAgente, pendentesDaPessoa, vencidosSemAviso, notaDosPedidosDelegados, perguntaDoTelegram, perguntaDoWhatsApp, precisaDeSim, ACAO_TIMESHEET, ehEscritaComposio, acaoDoTitulo, caminhoDaDecisao, textoDaRetomada, publica, publicaComReview, respostaDeTexto, notaDosPedidosDeRotina, confirmadosSemDono, marcarAvisadoAoDono, todasDoAgente, SIM_DO_HOOK_MS, ESPERA_DO_HOOK_MS, pedidoDeReview, nomeDoPedidoAberto, decidirPeloTexto, fonteDeAprovacoes } from "./aprovacao.mjs";
 import { criarEscolhas, VALIDADE_ESCOLHA_MS } from "./escolha-do-sim.mjs";
 import { ESCOLHA_MS, REVIEW_EM_PAUTA_MS } from "../rotinas/constantes.mjs";
 import { tratarMensagem } from "./sim-no-canal.mjs";
@@ -1495,13 +1495,30 @@ test("corrente: o pedido do agente chamado por outro grava a conversa de quem co
   assert.equal((await avaliarChamada(e, { entrada: "gustavo--zq-c", pessoas: donos, agentes: {}, chamada: chamadaC, ...fiacaoCorrente(ORIGEM_A) }, 4000)).passa, true);
 });
 
-test("corrente: a Revy chamada por um agente pede o sim na conversa dele (painel), não na dela", async () => {
+test("corrente: a Revy chamada por um agente (entrada pessoa--revy) pede o sim na conversa dele (painel), não na dela", async () => {
   const e = estado(), painel = "agent:gustavo--zq-a:explicit:0f0f0f0f-1111-4222-8333-444455556666";
-  const r = await avaliarChamada(e, { entrada: "gustavo", pessoas: donos, agentes: {}, chamada: { ...chamadaC, chave: `agent:gustavo:explicit:${SESSAO_C}` }, ...fiacaoCorrente(painel, "revy", "gustavo") }, 1000);
+  const r = await avaliarChamada(e, { entrada: "gustavo--revy", pessoas: donos, agentes: {}, chamada: { ...chamadaC, chave: `agent:gustavo--revy:explicit:${SESSAO_C}` }, ...fiacaoCorrente(painel, "revy", "gustavo--revy") }, 1000);
+  assert.equal(r.aprovacao.agente, "gustavo--revy");
   assert.equal(r.aprovacao.conversa, painel);
   assert.equal(r.aprovacao.via, undefined); // o primeiro elo é a própria Revy
   assert.equal(r.aprovacao.canal, null);
   assert.equal(caminhoDaDecisao(r.aprovacao), "delegado");
+  // No painel e no sino ela aparece como a Revy.
+  assert.equal(publica(r.aprovacao).agente, "revy");
+  // Conversa do painel não tem para onde mandar o "Não fiz".
+  assert.equal(avisoDoNaoFiz(r.aprovacao, { chave: chamadaC.chave, canal: null, destino: null }), null);
+});
+
+test("Não fiz de 30 min: o pedido do agente chamado avisa na conversa de quem começou a corrente, pelo bot dela; o resto, na própria", async () => {
+  const e = estado();
+  const r = await avaliarChamada(e, { entrada: "gustavo--zq-c", pessoas: donos, agentes: {}, chamada: chamadaC, ...fiacaoCorrente(ORIGEM_A) }, 1000);
+  // A sessão do zq-c não tem canal; a origem é a conversa com o bot do zq-a, e a chave devolvida diz por qual bot sai.
+  assert.deepEqual(avisoDoNaoFiz(r.aprovacao, { chave: chamadaC.chave, canal: null, destino: null }), { chave: ORIGEM_A, canal: "telegram", destino: { chat: "555" } });
+  // Sem corrente, vale a conversa da chamada, com o chat tirado da chave.
+  const direto = { chave: "agent:gustavo:telegram:direct:555", canal: "telegram", destino: { chat: "x", conta: "default" } };
+  assert.deepEqual(avisoDoNaoFiz({ id: "p" }, direto), { chave: direto.chave, canal: "telegram", destino: { chat: "555", conta: "default" } });
+  assert.deepEqual(avisoDoNaoFiz({ id: "p" }, { chave: "agent:gustavo:whatsapp:direct:+5511", canal: "whatsapp", destino: { chat: "+5511" } }), { chave: "agent:gustavo:whatsapp:direct:+5511", canal: "whatsapp", destino: { chat: "+5511" } });
+  assert.equal(avisoDoNaoFiz({ id: "p" }, { chave: "agent:gustavo:explicit:x", canal: null, destino: null }), null);
 });
 
 test("corrente: origem de outra pessoa não vira conversa do pedido; colaborador segue pedindo ao dono, na conversa dele", async () => {

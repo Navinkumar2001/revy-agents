@@ -21,12 +21,12 @@ const BANCO_FORA = { BRAIN_DB_URL: "postgres://x:y@127.0.0.1:1/z", BRAIN_DB_ESQU
 function montar(t, modulos = { subagentes: true }) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-ajudantes-"));
   t.after(() => rmSync(ws, { recursive: true, force: true }));
-  for (const p of ["config", "estado", "estado-perfil", "privado/bia/agentes/pesquisa/delegacoes/sessoes"]) mkdirSync(join(ws, p), { recursive: true });
+  for (const p of ["config", "estado", "estado-perfil", "estado/delegacoes/bia/agentes/pesquisa/sessoes"]) mkdirSync(join(ws, p), { recursive: true });
   writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos }));
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ bia: { dono: true } }));
   writeFileSync(join(ws, "config", "agentes.json"), JSON.stringify({ pesquisa: { nome: "Pesquisa" } }));
   // Delegação da Revy para bia--pesquisa: a sessão do agente aponta a conversa de onde veio (ops/agente/delegacao.mjs).
-  writeFileSync(join(ws, "privado/bia/agentes/pesquisa/delegacoes/sessoes", `${DELEGADA}.chave`), "agent:bia:telegram:direct:1");
+  writeFileSync(join(ws, "estado/delegacoes/bia/agentes/pesquisa/sessoes", `${DELEGADA}.chave`), "agent:bia:telegram:direct:1");
   return ws;
 }
 

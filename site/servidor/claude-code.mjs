@@ -245,7 +245,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // - `memoriaSoComAprende`: a etapa só leva as anotações com o Aprende ligado; o chat as leva sempre;
   // - `orientacao`: 'assinatura', 'provedor' ou null (a orientação dos ajudantes do chat);
   // - `rotina` e `conexoes`: se a entrada pode ganhar o MCP rotina e as conexões dela;
-  // - `equipe`: se a entrada pode perguntar a outro agente (MCP equipe, só no chat; vai quando a pessoa tem agente);
+  // - `equipe`: se a entrada pode perguntar a outro agente (MCP equipe, só no chat; vai quando a pessoa tem agente). O agente de
+  //   Prospecção não pergunta: no gateway ele não tem tool nenhuma (ops/agente/config.mjs), e os dois motores dão o mesmo;
   // - `composioPorBusca`: a Composio no modo busca (duas tools no lugar de uma por ação dos apps; ops/conexoes/composio-busca.mjs).
   // Ordem das chaves do MCP (o teste de paridade confere): conexões, prospecção do dono, navegador, o do agente de
   // Prospecção, memória, rotina, equipe. Em nome repetido ganham os fixos: o navegador ganha da prospecção e todos ganham das conexões.
@@ -524,7 +525,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // A Composio vai no modo busca: dois nomes no lugar de um por ação dos apps (eram 426 na Revy, 20 dez 2026).
       const extras = await extrasDaEntrada({ pessoa, agente, id, perfil: {
         navegador: 'conversa', prospeccaoDoDono: !ehAgente && ehDono(raiz, pessoa), memoriaSoComAprende: false,
-        orientacao: ajudantes ? (provedor ? 'provedor' : 'assinatura') : null, rotina: true, equipe: true, conexoes: true, composioPorBusca: true,
+        orientacao: ajudantes ? (provedor ? 'provedor' : 'assinatura') : null, rotina: true, equipe: !ehProspeccao, conexoes: true, composioPorBusca: true,
         doAgente: ehProspeccao ? async () => {
           mkdirSync(pastaProspeccao, { recursive: true });
           const prefixo = promptDoAgente({ nome: lerAgentes(raiz)[agente].nome });

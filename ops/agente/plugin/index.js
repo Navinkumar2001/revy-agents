@@ -79,7 +79,7 @@ export default {
         const o = await oferta, dl = await delegacao;
         if (!o || !dl) return null;
         if (!o.conversaComPessoa(ctx)) return null;
-        const delegada = !!dl.chaveDaSessao(WORKSPACE, String(ctx.agentId ?? ""), sessao(ctx));
+        const delegada = dl.sessaoDelegada(WORKSPACE, String(ctx.agentId ?? ""), sessao(ctx));
         let rotina;
         try { rotina = !!(await (await aprovacao).vinculos.daSessao(sessao(ctx))); } catch { rotina = emDuvida === "ligar"; }
         const canal = o.conversaComPessoa(ctx, { delegada, rotina });
@@ -462,19 +462,21 @@ export default {
         if (r.nova) avisarPorPush(a, a.pessoaDe(ctx), r.aprovacao);
         // Pedido novo ou ainda aberto: a mensagem do agente vira a pergunta nos dois casos.
         if (destino?.chat) try { (await troca).guardar(chave(ctx), destino.chat, canal === "whatsapp" ? a.perguntaDoWhatsApp(r.aprovacao) : a.perguntaDoTelegram(r.aprovacao)); } catch { /* sem troca: sai o texto do agente */ }
-        if (r.nova && destino?.chat) {
+        // "Não fiz" vai à conversa onde a pessoa responde: na sessão aberta por outro agente, a da origem da corrente
+        // (r.aprovacao.conversa, com canal e destino dela), pelo bot daquela conversa.
+        const aviso30 = a.avisoDoNaoFiz(r.aprovacao, { chave: ctx.sessionKey, canal, destino });
+        if (r.nova && aviso30) {
           const id = r.aprovacao.id;
           setTimeout(async () => {
             try { if ((await a.lerAprovacao(a.registro, id))?.estado !== "pendente") return; } catch { return; }
             const aviso = `Não fiz: ${r.aprovacao.titulo}. Não houve resposta em 30 min.`;
-            const antigo = () => (canal === "whatsapp" ? enviarPeloZap(destino, aviso) : enviarAoDono(aviso));
+            const antigo = () => (aviso30.canal === "whatsapp" ? enviarPeloZap(aviso30.destino, aviso) : enviarAoDono(aviso));
             // Conversa com o bot de um agente: o aviso sai pelo mesmo bot (fora-da-conversa.mjs) e nunca cai no privado do dono.
-            const doBotDoAgente = /^agent:[^:]+--[^:]+:telegram:direct:/.test(String(ctx.sessionKey ?? ""));
+            const doBotDoAgente = /^agent:[^:]+--[^:]+:telegram:direct:/.test(aviso30.chave);
             let envio;
             try {
-              const quando = canal === "telegram" ? { ...destino, chat: daChave(ctx)?.[2] ?? destino.chat } : destino;
               const f = await fora;
-              envio = f.enviarForaDaConversa(WORKSPACE, { canal, pessoa: a.pessoaDe(ctx), destino: quando, entrada: f.entradaDoBotDaChave(ctx.sessionKey) }, aviso, { enviarAoDono, enviarPeloZap });
+              envio = f.enviarForaDaConversa(WORKSPACE, { canal: aviso30.canal, pessoa: a.pessoaDe(ctx), destino: aviso30.destino, entrada: f.entradaDoBotDaChave(aviso30.chave) }, aviso, { enviarAoDono, enviarPeloZap });
             } catch { envio = doBotDoAgente ? Promise.reject(new Error("fora-da-conversa.mjs não carregou")) : antigo(); }
             envio.catch((e) => api.logger?.warn?.(`brain-tetos: "Não fiz" não saiu: ${e?.message}`));
           }, a.VALIDADE_MS + 1000).unref?.();
@@ -520,7 +522,7 @@ export default {
         const a = await aprovacao, dl = await delegacao;
         if (!dl) throw new Error("ops/agente/delegacao.mjs não carregou");
         const base = { ligado: (await cliente).moduloLigado("subagentes", WORKSPACE), tool: ev.toolName, params: ev.params };
-        const s = { chave: ctx.sessionKey, jobId: ctx.jobId, gatilho: ctx.trigger, delegada: !!dl.chaveDaSessao(WORKSPACE, String(ctx.agentId ?? ""), sessao(ctx)) };
+        const s = { chave: ctx.sessionKey, jobId: ctx.jobId, gatilho: ctx.trigger, delegada: dl.sessaoDelegada(WORKSPACE, String(ctx.agentId ?? ""), sessao(ctx)) };
         const antes = a.ajudantes.decidir({ ...base, sessao: s });
         if (!antes.ok) return barrar(antes.motivo);
         // O banco só é consultado quando o resto já deixou.
@@ -532,14 +534,14 @@ export default {
       }
     });
     // Sessão aberta por outro agente (perguntar_ao_agente): comando na máquina, script e prospecção, que têm efeito fora sem
-    // passar pelo "sim", ficam barrados. Um agente não usa outro (a Revy, com shell) para fazer o que ele mesmo não pode.
-    // O padrão fica aqui também: sem a regra carregada, barra.
+    // passar pelo "sim", ficam barrados. Segunda camada: a config já nega isso às entradas de agente, a Revy chamada
+    // (pessoa--revy) inclusive. O padrão fica aqui também: sem a regra carregada, barra.
     api.on("before_tool_call", async (ev = {}, ctx = {}) => {
-      if (!/^(exec|process|code_execution|bash)$|^brain_[a-z0-9-]+__(rodar|prospeccao_.+)$/i.test(String(ev.toolName ?? ""))) return undefined;
+      if (!/^(exec|process|code_execution|bash|wait|tool_search_code)$|^brain_[a-z0-9-]+__(rodar|prospeccao_.+)$/i.test(String(ev.toolName ?? ""))) return undefined;
       try {
         const dl = await delegacao;
         if (!dl) throw new Error("ops/agente/delegacao.mjs não carregou");
-        if (!dl.chaveDaSessao(WORKSPACE, String(ctx.agentId ?? ""), sessao(ctx))) return undefined;
+        if (!dl.sessaoDelegada(WORKSPACE, String(ctx.agentId ?? ""), sessao(ctx))) return undefined;
         const motivo = dl.barradoNaDelegacao(ev.toolName);
         if (!motivo) return undefined;
         marcarBarrado(ctx, ev);

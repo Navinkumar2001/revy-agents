@@ -1,11 +1,14 @@
-// Delegação: um agente da pessoa (a Revy ou outro) pergunta a outro agente dela. O chamado roda na entrada própria
-// (pessoa ou pessoa--agente), com as permissões dele, num processo à parte; se a resposta passa de 45 s, ela chega depois
-// pelo canal da conversa onde a pessoa está.
+// Delegação: um agente da pessoa (a Revy ou outro) pergunta a outro agente dela. O chamado roda na entrada de agente
+// (pessoa--agente; a Revy chamada roda em pessoa--revy, com o perfil de agente e não o dela), com as permissões dele, num
+// processo à parte; se a resposta passa de 45 s, ela chega depois pelo canal da conversa onde a pessoa está.
 //
 // Corrente: o pedido da pessoa pode passar de agente em agente (A pergunta a B, B pergunta a C). Cada pedido guarda no
 // arquivo a origem (a chave da conversa com a pessoa), quem está esperando e o id da corrente; o teto conta as conversas
 // da corrente inteira num diretório à parte. Nada disso vem do modelo: a chave e a sessão de quem chama vêm do plugin
 // (paramsComChave) ou do ambiente do MCP no Claude Code, e o resto sai dos arquivos.
+//
+// Tudo fica em estado/delegacoes/<pessoa>/ do workspace: fora do git e de toda pasta que um agente escreve (o workspace de
+// cada entrada é privado/<pessoa>[/agentes/<agente>]). O que se lê de lá ainda é conferido campo a campo.
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -15,18 +18,27 @@ import { enviosDoMotor } from "../aprovacao/envios-do-motor.mjs";
 import { destinoEhDaPessoa, entradaDoBotDaChave, enviarForaDaConversa } from "../aprovacao/fora-da-conversa.mjs";
 import { estadoDoOpenClaw } from "../operacao/consumo.mjs";
 import { ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
-import { agenteDaEntrada, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, REVY } from "./agentes.mjs";
+import { agenteDaEntrada, entradaDaRevyChamada, ehRevyChamada, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, REVY } from "./agentes.mjs";
 import { agentesDaPessoa, donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 
 const DEZ_MIN = 600_000;
 const UM_DIA = 86_400_000;
 const ONZE_MIN = 660_000;
 const LIMITE_EM_ANDAMENTO = 3;
+// Processos de delegação vivos por pessoa, contando quem espera outro agente: cada um é um turno no gateway, e a VPS já
+// ficou sem memória com processo demais.
+export const TETO_DE_PROCESSOS = 6;
 // Conversas entre agentes por pedido da pessoa, somando a corrente inteira (não é por agente).
 export const TETO_DA_CORRENTE = 4;
 export const FRASE_TETO = `Já foram ${TETO_DA_CORRENTE} conversas entre agentes neste pedido, o máximo. Não pergunte a mais ninguém: responda com o que você já tem.`;
 export const FRASE_SEM_CONVERSA = "Não consegui identificar esta conversa, então não passei o pedido.";
 export const FRASE_JA_TERMINOU = "O pedido que você está atendendo já terminou, então não passei adiante. Responda com o que você já tem.";
+export const FRASE_PEDIDO_TORTO = "Não consegui conferir o pedido que você está atendendo, então não passei adiante. Responda com o que você já tem.";
+export const FRASE_OCUPADO = "Muitos pedidos à equipe ao mesmo tempo. Tente de novo em instantes.";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ID_DA_CORRENTE = /^[0-9a-f]{32}$/;
+const SLUG_PESSOA = /^[a-z](?:[a-z0-9]|-(?=[a-z0-9]))*$/;
+const agenteValido = (a) => a === REVY || idValido(a);
 const semAcento = (t) => String(t ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 const lerJson = (arquivo) => JSON.parse(readFileSync(arquivo, "utf8"));
 // Grava num .tmp e renomeia: quem lê nunca vê o arquivo pela metade.
@@ -39,7 +51,20 @@ const PATH_PADRAO = "/usr/local/bin:/usr/bin:/bin";
 const FRASE_FALHA = (nome) => `${nome} não conseguiu responder agora. Tente de novo em alguns minutos.`;
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function pastaDasDelegacoes(raiz, pessoa, agente) { return join(raiz, "privado", pessoa, "agentes", agente, "delegacoes"); }
+// estado/delegacoes/<pessoa>/: agentes/<agente>/ (pedidos e sessoes/), correntes/<id>/ (o teto) e .trava.
+function pastaDaPessoa(raiz, pessoa) {
+  if (!SLUG_PESSOA.test(String(pessoa ?? ""))) throw new Error(`delegação: pessoa inválida (${String(pessoa).slice(0, 40)})`);
+  return join(raiz, "estado", "delegacoes", pessoa);
+}
+const pastaDosAgentes = (raiz, pessoa) => join(pastaDaPessoa(raiz, pessoa), "agentes");
+export function pastaDasDelegacoes(raiz, pessoa, agente) {
+  if (!agenteValido(agente)) throw new Error(`delegação: agente inválido (${String(agente).slice(0, 40)})`);
+  return join(pastaDosAgentes(raiz, pessoa), agente);
+}
+// As pastas de agente que existem para a pessoa (nome torto fica de fora).
+function agentesComPasta(raiz, pessoa) {
+  try { return readdirSync(pastaDosAgentes(raiz, pessoa)).filter(agenteValido); } catch { return []; }
+}
 
 // O pedido é o id ou o nome do agente, sem diferença de caixa nem de acento. Vale a Revy da pessoa e os agentes a que ela
 // tem acesso (agentesDaPessoa: colaborador só alcança os dele). `quem` (id do agente que pergunta) não pergunta a si mesmo.
@@ -51,7 +76,8 @@ export function alvoDaDelegacao(raiz, pessoa, pedido, { quem } = {}) {
   const acha = (ids) => ids.find((id) => semAcento(id) === procurado || semAcento(agentes[id]?.nome) === procurado);
   const id = procurado ? acha(permitidos) : undefined;
   if (id && id === quem) return { ok: false, texto: `Você é ${agentes[id].nome}: não dá para perguntar a si mesmo. Responda você.` };
-  if (id) return { ok: true, id, nome: agentes[id].nome, entrada: idDaEntrada(pessoa, id) };
+  // A Revy chamada não roda na entrada dela (shell, arquivo fora da área, navegador): roda em pessoa--revy, perfil de agente.
+  if (id) return { ok: true, id, nome: agentes[id].nome, entrada: id === REVY ? entradaDaRevyChamada(pessoa) : idDaEntrada(pessoa, id) };
   const existente = procurado ? acha(Object.keys(agentes).filter((i) => i !== REVY)) : undefined;
   const nome = existente ? agentes[existente].nome : String(pedido ?? "").trim();
   const dono = donoDe(pessoas);
@@ -85,9 +111,10 @@ export function paramsComChave({ toolName, params }, ctx) {
 }
 
 // Numa sessão aberta por delegação, o que tem efeito fora sem passar pelo "sim" (comando na máquina, script de skill,
-// prospecção) fica barrado pelo plugin: o chamado roda com as permissões dele, mas quem pergunta não ganha por ele o que
-// não tem. As entradas de agente já negam isso na config; a Revy, que tem, é quem pode ser chamada.
-const SEM_SIM_NA_DELEGACAO = /^(exec|process|code_execution|bash)$|^brain_[a-z0-9-]+__(rodar|prospeccao_.+)$/i;
+// prospecção) fica barrado pelo plugin. É a segunda camada: a config já nega isso a toda entrada de agente, a Revy chamada
+// (pessoa--revy) inclusive. `exec` e `wait` são também os nomes do Code Mode no OpenClaw 2026.9.6 (CODE_MODE_EXEC_TOOL_NAME,
+// CODE_MODE_WAIT_TOOL_NAME); tool_search_code é a busca dele.
+const SEM_SIM_NA_DELEGACAO = /^(exec|process|code_execution|bash|wait|tool_search_code)$|^brain_[a-z0-9-]+__(rodar|prospeccao_.+)$/i;
 export const FRASE_BARRADO_NA_DELEGACAO = "Este pedido veio de outro agente: aqui não rodo comando na máquina, script nem prospecção. Diga o que faria; a pessoa pede direto se quiser.";
 export const barradoNaDelegacao = (toolName) => (SEM_SIM_NA_DELEGACAO.test(String(toolName ?? "")) ? FRASE_BARRADO_NA_DELEGACAO : null);
 
@@ -99,30 +126,48 @@ export function destinoDaChave(chave) {
   return null;
 }
 
-// A pasta das delegações de uma entrada (`ana` é a Revy, `ana--financas` um agente), ou null se a entrada é torta.
+// A pasta das delegações de uma entrada que pode ser chamada (`ana--financas`, `ana--revy`), ou null. A entrada da Revy
+// (`ana`) nunca é aberta por delegação: lá não há sessão delegada.
 function pastaDaEntrada(raiz, entrada) {
-  const pessoa = pessoaDaEntrada(String(entrada ?? "")), agente = agenteDaEntrada(String(entrada ?? ""));
-  if (!/^[a-z][a-z0-9-]*$/.test(pessoa) || (agente !== REVY && !idValido(agente))) return null;
+  const e = String(entrada ?? "");
+  if (!e.includes("--")) return null;
+  const pessoa = pessoaDaEntrada(e), agente = agenteDaEntrada(e);
+  if (!SLUG_PESSOA.test(pessoa) || !agenteValido(agente)) return null;
   return pastaDasDelegacoes(raiz, pessoa, agente);
 }
-const lerDaSessao = (raiz, entrada, sessao, ext) => {
+const arquivoDaSessao = (raiz, entrada, sessao, ext) => {
   const pasta = pastaDaEntrada(raiz, entrada);
-  if (!pasta || !/^[0-9a-f-]+$/.test(sessao ?? "")) return null;
-  try { return readFileSync(join(pasta, "sessoes", `${sessao}.${ext}`), "utf8") || null; } catch { return null; }
+  return pasta && UUID.test(sessao ?? "") ? join(pasta, "sessoes", `${sessao}.${ext}`) : null;
+};
+const lerDaSessao = (raiz, entrada, sessao, ext) => {
+  const arq = arquivoDaSessao(raiz, entrada, sessao, ext);
+  if (!arq) return null;
+  try { return readFileSync(arq, "utf8") || null; } catch { return null; }
 };
 // A chave da conversa com a pessoa (a origem da corrente) de uma sessão aberta por delegação; null em qualquer outra sessão.
-export function chaveDaSessao(raiz, entrada, sessao) { return lerDaSessao(raiz, entrada, sessao, "chave"); }
+// Só vale chave de conversa da mesma pessoa.
+export function chaveDaSessao(raiz, entrada, sessao) {
+  const c = lerDaSessao(raiz, entrada, sessao, "chave");
+  return c && quemChama(pessoaDaEntrada(String(entrada)), c) ? c : null;
+}
 // O agente a quem a origem perguntou primeiro (o primeiro elo da corrente que chegou a esta sessão): é a ele que a conversa
-// da pessoa pede de novo depois do "sim". Null fora de delegação.
-export function viaDaSessao(raiz, entrada, sessao) { return lerDaSessao(raiz, entrada, sessao, "via"); }
+// da pessoa pede de novo depois do "sim". Null fora de delegação ou com nome torto.
+export function viaDaSessao(raiz, entrada, sessao) {
+  const v = lerDaSessao(raiz, entrada, sessao, "via");
+  return v && agenteValido(v) ? v : null;
+}
+// A sessão veio de outro agente? A Revy chamada (pessoa--revy) sempre; nos outros, existir o arquivo da sessão basta, mesmo
+// vazio ou torto: a barreira nunca desliga por conteúdo.
+export function sessaoDelegada(raiz, entrada, sessao) {
+  if (ehRevyChamada(String(entrada ?? ""))) return true;
+  const arq = arquivoDaSessao(raiz, entrada, sessao, "chave");
+  return Boolean(arq) && existsSync(arq);
+}
 
 // Em andamento: pedido com menos de 10 min e sem resposta.
 function emAndamento(raiz, pessoa) {
-  const base = join(raiz, "privado", pessoa, "agentes");
   const lista = [];
-  let agentes = [];
-  try { agentes = readdirSync(base); } catch { return lista; }
-  for (const agente of agentes) {
+  for (const agente of agentesComPasta(raiz, pessoa)) {
     const pasta = pastaDasDelegacoes(raiz, pessoa, agente);
     let nomes = [];
     try { nomes = readdirSync(pasta); } catch { continue; }
@@ -195,10 +240,8 @@ export async function entregarUmaVez(p, base, resposta, entregar) {
 
 // Pedido parado: mais de 11 min, sem resposta, e a tool desistiu (atrasado) ou morreu (sem .vez). O processo à parte morreu.
 function varrerParados(raiz, pessoa, entregar) {
-  const base = join(raiz, "privado", pessoa, "agentes");
-  let agentes = [], varridos = 0;
-  try { agentes = readdirSync(base); } catch { return varridos; }
-  for (const agente of agentes) {
+  let varridos = 0;
+  for (const agente of agentesComPasta(raiz, pessoa)) {
     const pasta = pastaDasDelegacoes(raiz, pessoa, agente);
     let nomes = [];
     try { nomes = readdirSync(pasta); } catch { continue; }
@@ -224,7 +267,7 @@ function varrerParados(raiz, pessoa, entregar) {
 // perdido na próxima delegação da mesma pessoa. Devolve quantos pedidos parados foram dados como falhos.
 export function varrerTodos(raiz, { entregar = entregarNoCanal(raiz) } = {}) {
   let pessoas = [];
-  try { pessoas = readdirSync(join(raiz, "privado")); } catch { return 0; }
+  try { pessoas = readdirSync(join(raiz, "estado", "delegacoes")).filter((p) => SLUG_PESSOA.test(p)); } catch { return 0; }
   return pessoas.reduce((total, pessoa) => total + varrerParados(raiz, pessoa, entregar), 0);
 }
 
@@ -235,7 +278,7 @@ function registrarLog(base, err) {
 // ---- corrente ----
 // A corrente de um pedido da pessoa: `id` (o mesmo para todos os elos), `esperando` (os agentes que esperam a resposta, na
 // ordem) e `ancestrais` (os pedidos de que este depende). Guardada em cada pedido; o teto mora em CORRENTES.
-const pastaDasCorrentes = (raiz, pessoa) => join(raiz, "privado", pessoa, "agentes", ".correntes");
+const pastaDasCorrentes = (raiz, pessoa) => join(pastaDaPessoa(raiz, pessoa), "correntes");
 const idDaCorrente = (texto) => createHash("sha256").update(texto).digest("hex").slice(0, 32);
 
 // O pedido que a sessão de quem pergunta está atendendo agora (sem resposta, com menos de 10 min). Só ele diz a corrente.
@@ -254,22 +297,49 @@ function pedidoDaSessao(raiz, pessoa, agente, sessao) {
   return null;
 }
 
-// De onde vem quem pergunta. Sessão aberta por delegação (o arquivo sessoes/<sessao>.chave existe): herda a corrente do pedido
-// que ela atende, e sem esse pedido não passa adiante. Qualquer outra sessão é a conversa com a pessoa: começa uma corrente,
-// com id pela conversa e pelo turno (o mesmo pedido da pessoa soma no mesmo teto; sem turno, cada pergunta é uma corrente).
+// A corrente gravada no pedido que a sessão atende, conferida campo a campo; null se qualquer coisa está torta (o pedido
+// inteiro é recusado, nada é aproveitado pela metade).
+function correnteDoPai(pai, agente) {
+  const c = pai?.corrente;
+  if (!UUID.test(pai?.id ?? "") || pai.agente !== agente || !c || typeof c !== "object") return null;
+  if (!ID_DA_CORRENTE.test(c.id ?? "")) return null;
+  if (!Array.isArray(c.esperando) || !c.esperando.length || !c.esperando.every(agenteValido) || c.esperando.includes(agente)) return null;
+  if (!Array.isArray(c.ancestrais) || !c.ancestrais.every((x) => UUID.test(x ?? ""))) return null;
+  // A forma que delegar grava: quem pediu é o último que espera, e há um ancestral a menos que quem espera (o último é o pai).
+  if (c.esperando.at(-1) !== pai.quem || c.ancestrais.length !== c.esperando.length - 1 || (pai.pai ?? null) !== (c.ancestrais.at(-1) ?? null)) return null;
+  const via = pai.via ?? pai.agente;
+  if (!agenteValido(via)) return null;
+  return { id: c.id, esperando: c.esperando, ancestrais: c.ancestrais, via };
+}
+
+// De onde vem quem pergunta. Sessão aberta por delegação (o arquivo sessoes/<sessao>.chave existe para a sessão do contexto
+// ou para o id da chave explícita, os dois tentados): herda a corrente do pedido que ela atende, e sem esse pedido não passa
+// adiante. A Revy chamada (pessoa--revy) só existe dentro de uma corrente. Qualquer outra sessão é a conversa com a pessoa:
+// começa uma corrente, com id pela conversa e pelo turno (o mesmo pedido da pessoa soma no mesmo teto; sem turno, cada
+// pergunta é uma corrente).
 function correnteDe(raiz, pessoa, quem, { chave, sessao, turno }) {
-  const daSessao = typeof sessao === "string" && sessao ? sessao : /:explicit:([0-9a-f-]+)$/i.exec(chave)?.[1];
-  const origem = daSessao ? chaveDaSessao(raiz, quem.entrada, daSessao) : null;
-  if (!origem) return { origem: chave, id: idDaCorrente(`${chave}\n${turno || randomUUID()}`), esperando: [quem.agente], ancestrais: [], pai: null, via: null };
-  const pai = pedidoDaSessao(raiz, pessoa, quem.agente, daSessao);
-  if (!pai) return { recusa: FRASE_JA_TERMINOU };
-  const c = pai.corrente && typeof pai.corrente === "object" ? pai.corrente : {};
-  const lista = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
-  return { origem, id: typeof c.id === "string" && c.id ? c.id : idDaCorrente(pai.id), esperando: [...lista(c.esperando), quem.agente], ancestrais: [...lista(c.ancestrais), pai.id], pai: pai.id, via: pai.via ?? pai.agente };
+  const ids = [...new Set([sessao, /:explicit:([0-9a-f-]+)$/i.exec(chave)?.[1]].filter((s) => typeof s === "string" && s))];
+  for (const s of ids) {
+    const origem = chaveDaSessao(raiz, quem.entrada, s);
+    if (!origem) {
+      // O arquivo da sessão existe mas a chave é vazia ou de outra pessoa: é delegação torta, não conversa com a pessoa.
+      const arq = arquivoDaSessao(raiz, quem.entrada, s, "chave");
+      if (arq && existsSync(arq)) return { recusa: FRASE_PEDIDO_TORTO };
+      continue;
+    }
+    const pai = pedidoDaSessao(raiz, pessoa, quem.agente, s);
+    if (!pai) return { recusa: FRASE_JA_TERMINOU };
+    const c = correnteDoPai(pai, quem.agente);
+    if (!c || pai.chave !== origem) return { recusa: FRASE_PEDIDO_TORTO };
+    return { origem, id: c.id, esperando: [...c.esperando, quem.agente], ancestrais: [...c.ancestrais, pai.id], pai: pai.id, via: c.via };
+  }
+  if (ehRevyChamada(quem.entrada)) return { recusa: FRASE_JA_TERMINOU };
+  return { origem: chave, id: idDaCorrente(`${chave}\n${turno || randomUUID()}`), esperando: [quem.agente], ancestrais: [], pai: null, via: null };
 }
 
 // Uma vaga no teto da corrente: o arquivo <n> criado com `wx` é da pergunta que o criou; duas ao mesmo tempo nunca pegam o mesmo.
 function tomarVagaDaCorrente(raiz, pessoa, id) {
+  if (!ID_DA_CORRENTE.test(String(id))) throw new Error("delegação: id de corrente inválido");
   const pasta = join(pastaDasCorrentes(raiz, pessoa), id);
   mkdirSync(pasta, { recursive: true });
   for (let n = 1; n <= TETO_DA_CORRENTE; n++) {
@@ -290,11 +360,8 @@ function limparCorrentes(raiz, pessoa) {
 // Quem o agente chamado chamou pelo caminho, para a tela: "Finanças perguntou ao Jurídico". Pedidos desta pessoa que têm
 // `id` entre os ancestrais, na ordem em que nasceram.
 export function trilhaDoPedido(raiz, pessoa, id) {
-  const base = join(raiz, "privado", pessoa, "agentes");
   const achados = [];
-  let agentes = [];
-  try { agentes = readdirSync(base); } catch { return []; }
-  for (const agente of agentes) {
+  for (const agente of agentesComPasta(raiz, pessoa)) {
     let nomes = [];
     try { nomes = readdirSync(pastaDasDelegacoes(raiz, pessoa, agente)); } catch { continue; }
     for (const n of nomes.filter((x) => x.endsWith(".pedido.json"))) {
@@ -318,7 +385,23 @@ function destinoDaEntrega(chave) {
   return entrada ? { ...d, entrada } : d;
 }
 
-export async function delegar({ raiz, pessoa, agente, pedido, chave, sessao, turno }, { iniciar = spawn, esperarMs = 45_000, intervaloMs = 500, entregar = entregarNoCanal(raiz) } = {}) {
+// Trava da pessoa: conferir os limites e gravar o pedido é uma coisa só. Quem cria .trava com `wx` passa; o outro espera.
+// Cada pergunta roda num processo do MCP (um por conversa), então a trava é no disco. Trava com mais de 30 s é de um
+// processo que morreu no meio.
+const TRAVA_VELHA = 30_000;
+async function comTrava(raiz, pessoa, fazer, { esperarMs = 5_000 } = {}) {
+  const arq = join(pastaDaPessoa(raiz, pessoa), ".trava");
+  const fim = Date.now() + esperarMs;
+  while (true) {
+    try { closeSync(openSync(arq, "wx")); break; } catch (err) { if (err.code !== "EEXIST") throw err; }
+    try { if (Date.now() - statSync(arq).mtimeMs > TRAVA_VELHA) { unlinkSync(arq); continue; } } catch { continue; }
+    if (Date.now() >= fim) return { ocupado: true };
+    await dormir(25);
+  }
+  try { return fazer(); } finally { try { unlinkSync(arq); } catch { /* já solta */ } }
+}
+
+export async function delegar({ raiz, pessoa, agente, pedido, chave, sessao, turno }, { iniciar = spawn, esperarMs = 45_000, intervaloMs = 500, entregar = entregarNoCanal(raiz), travaMs = 5_000 } = {}) {
   if (typeof agente !== "string" || !agente.trim() || typeof pedido !== "string" || !pedido.trim()) return "Diga o agente e o pedido.";
   // A chave vem do plugin ou do ambiente: sem ela, ou de outra pessoa, não se sabe quem pergunta nem de onde, e nada é gravado.
   const quem = quemChama(pessoa, chave);
@@ -332,24 +415,11 @@ export async function delegar({ raiz, pessoa, agente, pedido, chave, sessao, tur
   const origem = corrente.origem;
   const pasta = pastaDasDelegacoes(raiz, pessoa, alvo.id);
   mkdirSync(join(pasta, "sessoes"), { recursive: true });
-  // As delegações não vão para o git do workspace (a pasta agentes/ da pessoa, como em sincronizarAgentes).
-  const ignorar = join(raiz, "privado", pessoa, "agentes", ".gitignore");
-  if (!existsSync(ignorar)) writeFileSync(ignorar, "*\n");
   limparVelhos(pasta);
   limparCorrentes(raiz, pessoa);
   varrerParados(raiz, pessoa, entregar);
   // Só promete avisar onde a entrega tardia vai ser aceita: o destino tem de ser o cadastrado da pessoa (a mesma conferência de entregarNoCanal).
   const entregavel = (c) => { const d = destinoDaEntrega(c); return Boolean(d) && destinoEhDaPessoa(raiz, pessoa, d); };
-  const andamento = emAndamento(raiz, pessoa);
-  const repetido = andamento.find((p) => p.chave === origem && p.agente === alvo.id);
-  if (repetido) {
-    registrarLog(repetido.base, `nova delegação recusada: o pedido anterior ainda está em andamento (${String(pedido).replace(/\s+/g, " ").slice(0, 80)})`);
-    return `${alvo.nome} ainda está cuidando do pedido anterior. ${entregavel(origem) ? "Te aviso quando terminar." : "Pergunte de novo em alguns minutos."}`;
-  }
-  // Quem está esperando outro agente não ocupa vaga: senão uma corrente de 4 travaria o limite sozinha.
-  const esperando = new Set(andamento.map((p) => p.pai).filter(Boolean));
-  if (andamento.filter((p) => !esperando.has(p.id)).length >= LIMITE_EM_ANDAMENTO) return `Já tem ${LIMITE_EM_ANDAMENTO} pedidos com a equipe em andamento. Espere um terminar.`;
-  if (!tomarVagaDaCorrente(raiz, pessoa, corrente.id)) return FRASE_TETO;
 
   const id = randomUUID();
   const sessaoDoAlvo = sessaoDaDelegacao(origem, alvo.id);
@@ -357,13 +427,31 @@ export async function delegar({ raiz, pessoa, agente, pedido, chave, sessao, tur
   const base = join(pasta, id);
   const nomes = lerAgentes(raiz);
   const via = corrente.via ?? alvo.id;
-  gravarAtomico(arquivo, JSON.stringify({
-    pessoa, agente: alvo.id, nome: alvo.nome, entrada: alvo.entrada, sessao: sessaoDoAlvo, chave: origem, pedido, criado: new Date().toISOString(),
-    quem: quem.agente, nomeDeQuem: nomes[quem.agente]?.nome ?? quem.agente, pai: corrente.pai, via,
-    corrente: { id: corrente.id, esperando: corrente.esperando, ancestrais: corrente.ancestrais },
-  }, null, 2));
-  gravarAtomico(join(pasta, "sessoes", `${sessaoDoAlvo}.chave`), origem);
-  gravarAtomico(join(pasta, "sessoes", `${sessaoDoAlvo}.via`), via);
+  const recusa = await comTrava(raiz, pessoa, () => {
+    const andamento = emAndamento(raiz, pessoa);
+    const repetido = andamento.find((p) => p.chave === origem && p.agente === alvo.id);
+    if (repetido) {
+      registrarLog(repetido.base, `nova delegação recusada: o pedido anterior ainda está em andamento (${String(pedido).replace(/\s+/g, " ").slice(0, 80)})`);
+      return `${alvo.nome} ainda está cuidando do pedido anterior. ${entregavel(origem) ? "Te aviso quando terminar." : "Pergunte de novo em alguns minutos."}`;
+    }
+    // Quem está esperando outro agente não ocupa vaga: senão uma corrente de 4 travaria o limite sozinha. Mas todo processo
+    // vivo conta no teto de processos.
+    if (andamento.length >= TETO_DE_PROCESSOS) return `Já tem ${TETO_DE_PROCESSOS} conversas entre agentes rodando agora. Espere uma terminar.`;
+    const esperando = new Set(andamento.map((p) => p.pai).filter(Boolean));
+    if (andamento.filter((p) => !esperando.has(p.id)).length >= LIMITE_EM_ANDAMENTO) return `Já tem ${LIMITE_EM_ANDAMENTO} pedidos com a equipe em andamento. Espere um terminar.`;
+    if (!tomarVagaDaCorrente(raiz, pessoa, corrente.id)) return FRASE_TETO;
+    // O pedido é gravado dentro da trava: a próxima pergunta já o conta.
+    gravarAtomico(arquivo, JSON.stringify({
+      pessoa, agente: alvo.id, nome: alvo.nome, entrada: alvo.entrada, sessao: sessaoDoAlvo, chave: origem, pedido, criado: new Date().toISOString(),
+      quem: quem.agente, nomeDeQuem: nomes[quem.agente]?.nome ?? quem.agente, pai: corrente.pai, via,
+      corrente: { id: corrente.id, esperando: corrente.esperando, ancestrais: corrente.ancestrais },
+    }, null, 2));
+    gravarAtomico(join(pasta, "sessoes", `${sessaoDoAlvo}.chave`), origem);
+    gravarAtomico(join(pasta, "sessoes", `${sessaoDoAlvo}.via`), via);
+    return null;
+  }, { esperarMs: travaMs });
+  if (recusa?.ocupado) return FRASE_OCUPADO;
+  if (recusa) return recusa;
   const log = openSync(`${base}.log`, "a");
   try {
     const filho = iniciar(process.execPath, [PROCESSO(), arquivo], { detached: true, stdio: ["ignore", "ignore", log], cwd: raiz, env: ambienteDoProcesso(raiz) });

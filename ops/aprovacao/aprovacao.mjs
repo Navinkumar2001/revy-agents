@@ -417,6 +417,20 @@ export function aprovadorDe(pessoas, entrada) {
 // A chave é de uma conversa desta pessoa (da Revy, agent:<pessoa>:..., ou de um agente dela, agent:<pessoa>--<agente>:...)?
 export const chaveDaPessoa = (chave, pessoa) => typeof chave === "string" && pessoaDaEntrada(/^agent:([^:]+):[^:]/.exec(chave)?.[1] ?? "") === pessoa && Boolean(pessoa);
 
+// Para onde vai o "Não fiz" de 30 min: a conversa onde a pessoa responde. Pedido de sessão aberta por outro agente
+// (`conversa`) vai à origem da corrente, com o canal e o destino que avaliarChamada gravou dela, e sai pelo bot daquela
+// conversa (o plugin usa a `chave` devolvida); os outros, à conversa da chamada. No Telegram o chat sai da própria chave.
+// Null sem destino (painel).
+export function avisoDoNaoFiz(pedido, { chave, canal, destino } = {}) {
+  const daOrigem = typeof pedido?.conversa === "string" && pedido.conversa !== "";
+  const k = String((daOrigem ? pedido.conversa : chave) ?? "");
+  const c = daOrigem ? pedido.canal : canal;
+  const d = daOrigem ? pedido.destino : destino;
+  if (!d?.chat || !c) return null; // só os canais de conversa têm destino (destinoDaChave, o do plugin)
+  const doChat = c === "telegram" ? /^agent:[^:]+:telegram:direct:(.+)$/.exec(k)?.[1] : null;
+  return { chave: k, canal: c, destino: doChat ? { ...d, chat: doChat } : d };
+}
+
 export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerAgentes, raiz, chaveDaSessao, viaDaSessao, destinoDaChave, chamada }, agora = Date.now()) {
   // Sem entrada não há de quem é o pedido: lança antes de gravar, e o plugin bloqueia com "Não consegui registrar…".
   if (typeof entrada !== "string" || !entrada) throw new Error("avaliarChamada: chamada sem entrada do agente");

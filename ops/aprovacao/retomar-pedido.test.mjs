@@ -19,10 +19,10 @@ function montar() {
   writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { telegramMultipessoa: true } }));
   writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true, telegram: { id: 555 } }, ana: { agentes: ["financas"], telegram: { id: 123 }, numero: "+5511999999999" } }));
   writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { financas: { nome: "Finanças", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas" } } }));
-  const pasta = join(raiz, "privado", "ana", "agentes", "financas", "delegacoes", "sessoes");
+  const pasta = join(raiz, "estado", "delegacoes", "ana", "agentes", "financas", "sessoes");
   mkdirSync(pasta, { recursive: true });
   writeFileSync(join(pasta, `${SESSAO}.chave`), CHAVE_ANA);
-  const dele = join(raiz, "privado", "gustavo", "agentes", "financas", "delegacoes", "sessoes");
+  const dele = join(raiz, "estado", "delegacoes", "gustavo", "agentes", "financas", "sessoes");
   mkdirSync(dele, { recursive: true });
   writeFileSync(join(dele, `${SESSAO}.chave`), CHAVE_GUSTAVO);
   return raiz;
@@ -234,7 +234,8 @@ test("corrente: aprovado o pedido do agente chamado, quem começou a corrente pe
 
 test("corrente: a Revy chamada por um agente pede o sim na conversa dele, e depois dele o agente pede de novo à Revy", async () => {
   const raiz = montarCorrente(), chamadas = [];
-  const r = { id: "c2", agente: "dono", chave: "agent:dono:explicit:s-r", sessao: "s-r", conversa: ORIGEM_BOT, canal: "telegram", titulo: "Você quer mandar um e-mail para joao@x.com?", estado: "aceito" };
+  // A Revy chamada roda na entrada dono--revy (perfil de agente): é dela o pedido.
+  const r = { id: "c2", agente: "dono--revy", chave: "agent:dono--revy:explicit:s-r", sessao: "s-r", conversa: ORIGEM_BOT, canal: "telegram", titulo: "Você quer mandar um e-mail para joao@x.com?", estado: "aceito" };
   await retomarPedido({ raiz, aprovacao: r, decisao: "aceitar", rodar: async (argv) => { chamadas.push(argv); } });
   assert.equal(chamadas[0][chamadas[0].indexOf("--agent") + 1], "dono--zq-a");
   assert.match(chamadas[0][chamadas[0].indexOf("--message") + 1], /Peça de novo a Revy com perguntar_ao_agente/);

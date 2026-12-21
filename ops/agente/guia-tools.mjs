@@ -5,7 +5,7 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { permissoesDoPerfil, servidoresDoOpenclaw } from "./contexto.mjs";
 import { nomeDaToolNoOpenclaw, nomesDeServidorNoOpenclaw } from "./nomes-openclaw.mjs";
-import { agenteDaEntrada, pessoaDaEntrada } from "./agentes.mjs";
+import { agenteDaEntrada, idDaEntrada, pessoaDaEntrada } from "./agentes.mjs";
 import { conexoesDaEntrada, lerConexoes } from "../conexoes/conexoes-da-entrada.mjs";
 import { lerIntegracoesAtivas } from "../conexoes/integracoes.mjs";
 import { doPainel, orientacao } from "./ajudantes.mjs";
@@ -129,7 +129,7 @@ export function toolsDaEntrada(raiz, entrada, seguros = null) {
     const apps = new Set(r.composio.map((id) => c.donas[id].toolkit.toLowerCase()));
     const composio = Object.values(externas).find((i) => i.modo === "leitura");
     const ids = Object.entries(composio?.toolkits ?? {}).filter(([app]) => r.composioAoVivo || apps.has(app.toLowerCase()))
-      .flatMap(([, ts]) => ts.map((t) => idNoOpenclaw(seguros, `composio_${entrada}`, t)));
+      .flatMap(([, ts]) => ts.map((t) => idNoOpenclaw(seguros, `composio_${idDaEntrada(pessoaDaEntrada(entrada), agenteDaEntrada(entrada))}`, t)));
     for (const nome of r.diretas) ids.push(...externas[nome].tools.map((t) => idNoOpenclaw(seguros, nome, t)));
     return new Set(ids);
   } catch { return new Set(); }
