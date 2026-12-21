@@ -80,6 +80,8 @@ if (cfg.roteiro) {
     }
     while (!fechado) await new Promise((r) => { acordar = r; });
     gravar();
+    // `segurar: ms`: o stdin fechou e o processo não sai, como o claude esperando uma tarefa em segundo plano.
+    if (cfg.segurar) await new Promise((r) => setTimeout(r, cfg.segurar));
     process.exit(cfg.codigo ?? 0);
   })();
 } else {

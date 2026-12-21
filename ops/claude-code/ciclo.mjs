@@ -99,7 +99,9 @@ export function argumentosDoPushNaPadrao({ local, padrao, destino = "origin" }) 
 const fim = (s, n = 1500) => String(s ?? "").trim().slice(-n);
 
 // Portão do brain: o mesmo que `npm run lint`, `npm run skills:teste` e `npm test`, chamado direto pelo node (npm.cmd não roda sem shell
-// no Windows). A worktree não tem node_modules: liga ao da raiz quando o package-lock.json é o mesmo, senão `npm ci` nela.
+// no Windows). Quem roda é o servidor, quando a conversa junta a worktree do workspace na main do brain; nenhum agente o roda à
+// mão, nem em repo de código: no chat e na esteira vale só o teste da área (FIM_DO_TURNO em ops/agente/formato-da-fala.mjs).
+// A worktree não tem node_modules: liga ao da raiz quando o package-lock.json é o mesmo, senão `npm ci` nela.
 // Os dois testes que abrem o Chrome ficam para o `npm test` manual.
 const SEM_PORTAO = ["site/servidor/notificacoes-layout.test.mjs", "site/servidor/arquivos.test.mjs"];
 // O que o deploy (ops/operacao/deploy.mjs) aplica e reinicia; o resto o brain lê do disco.

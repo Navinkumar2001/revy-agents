@@ -3,11 +3,15 @@
 // tipos vêm na entrega 2a.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { erro } from "../comum/util.mjs";
+import { TEMPO_MAX_DO_TURNO_MS } from "../claude-code/tempo-do-turno.mjs";
 
 const TIPOS = ["pedido", "respostas", "construtor"];
 const FINS = ["pronta", "interrompida", "falhou"];
-// O `claude` do chat morre aos 30 min (tempoMax de execucao.mjs `rodar`); o token não vale além disso, com 1 min de folga.
+// O token não vale além da vida do `claude` que o leva, com 1 min de folga. Rodada (respostas): o executor corta aos 25 min.
+// Chat do dono (`pedido`): o teto do turno do chat (tempo-do-turno.mjs, o tempoMax de `rodar`).
 export const VALIDADE_DO_TOKEN_MS = 31 * 60_000;
+export const VALIDADE_DO_CHAT_MS = TEMPO_MAX_DO_TURNO_MS + 60_000;
+const VALIDADE_SQL = "(case when tipo = 'pedido' then $3 else $2 end)::bigint * interval '1 millisecond'";
 
 export const novoToken = () => randomBytes(32).toString("base64url");
 const hashDe = (token) => createHash("sha256").update(token).digest("hex");
@@ -18,8 +22,8 @@ export async function abrirExecucao(banco, { agente, conversa = null, tipo = "pe
   const token = novoToken();
   // Execução do agente que passou do teto de idade e continua `rodando` (o fechamento falhou): fecha antes, senão o 409 não sai nunca.
   await banco.consultar(
-    "update prospeccao_rodadas set estado = 'interrompida', fim = now(), token_hash = null where agente = $1 and estado = 'rodando' and inicio <= now() - ($2::bigint * interval '1 millisecond')",
-    [agente, VALIDADE_DO_TOKEN_MS]);
+    `update prospeccao_rodadas set estado = 'interrompida', fim = now(), token_hash = null where agente = $1 and estado = 'rodando' and inicio <= now() - ${VALIDADE_SQL}`,
+    [agente, VALIDADE_DO_TOKEN_MS, VALIDADE_DO_CHAT_MS]);
   try {
     const { rows } = await banco.consultar(
       "insert into prospeccao_rodadas (agente, pessoa, tipo, estado, conversa, token_hash, inicio) values ($1, $2, $3, 'rodando', $4, $5, now()) returning id",
@@ -51,7 +55,7 @@ export async function recuperarExecucoes(banco) {
 export async function conferirToken(banco, id, token) {
   if (typeof token !== "string" || token === "" || token.length > 200 || !/^\d{1,15}$/.test(String(id))) return null;
   const { rows: [r] } = await banco.consultar(
-    "select id, agente, tipo, pessoa, token_hash from prospeccao_rodadas where id = $1 and estado = 'rodando' and token_hash is not null and inicio > now() - ($2::bigint * interval '1 millisecond')", [Number(id), VALIDADE_DO_TOKEN_MS]);
+    `select id, agente, tipo, pessoa, token_hash from prospeccao_rodadas where id = $1 and estado = 'rodando' and token_hash is not null and inicio > now() - ${VALIDADE_SQL}`, [Number(id), VALIDADE_DO_TOKEN_MS, VALIDADE_DO_CHAT_MS]);
   if (!r) return null;
   const certo = Buffer.from(r.token_hash, "hex"), dado = Buffer.from(hashDe(token), "hex");
   if (certo.length !== dado.length || !timingSafeEqual(certo, dado)) return null;
