@@ -101,6 +101,8 @@ const PAROU_PARA_OUVIR = "[Painel: o dono te interrompeu para ser ouvido. Largue
 const MAX_CONTEXTOS = 200;
 // Vezes que o card parado reabre por uma mesma mensagem. Passou disso (o Dev acaba sem falar nada), a esteira avisa e desiste.
 const MAX_REABERTURAS = 2;
+// Última linha que o agente da resposta escreve quando o dono pediu para o card parado seguir.
+const RETOMAR_NA_RESPOSTA = "[[RETOMAR]]";
 const PARADOS = ["pr-pronta", "conferir", "feito", "travou", "spec-para-aprovar"];
 const JA_TEM_REPO = "Este card já tem repo.";
 const SEM_REPO = "Escolha o repo do card antes.";
@@ -388,6 +390,8 @@ export function criarEsteira({
   // Avisa quando o commit de um card entrou em produção; sem o leitor do deploy não há o que olhar.
   const noAr = deploy ? criarNoAr({ banco, deploy, avisos, agora }) : null;
   const vivas = new Map();
+  // Respostas a card parado em andamento (numero:idDaMensagem): a mesma mensagem não abre dois turnos.
+  const respondendoParado = new Set();
   // Contexto (tokens) da última chamada de cada sessão do claude, enquanto o processo do painel vive: a volta que retoma a
   // sessão já começa sabendo. Sem número (DeepSeek manda zerado), a sessão não entra.
   const contextos = new Map();
@@ -1483,9 +1487,56 @@ export function criarEsteira({
 
   // Card parado que espera o dono (travado, plano para aprovar): diz uma vez que leu e o que falta dele.
   async function dizerOQueFalta(card, lidos) {
+    // Travado: o dono recebe uma resposta de verdade (um agente que vê o card), nunca "toque em Retomar" sem resposta.
+    if (card.estado === "travou") return responderParado(card, lidos);
     const chave = `li-parado-${pendentes(lidos).at(-1)?.id}`;
     if (lidos.some((e) => e.tipo === "andamento" && e.dados?.chave === chave)) return;
     await dizer(card.numero, chave, card.estado === "spec-para-aprovar" ? LI.plano : discordanciasAbertas(lidos).length ? LI.decidir : LI.travou);
+  }
+
+  // Card que não tem processo rodando (travado): um turno só de resposta, com o card à vista (estado, motivo, eventos, pasta). Ele
+  // não mexe em arquivo nem no repo. Se o dono pediu para seguir, a última linha do agente é RETOMAR_NA_RESPOSTA e o card retoma;
+  // pergunta nunca retoma sozinha. Sem agente (falhou, limite, vazio), a resposta é a fixa: o motivo e o que dá para fazer.
+  async function responderParado(card, lidos) {
+    const abertas = pendentes(lidos);
+    if (!abertas.length) return;
+    const chave = `${card.numero}:${abertas.at(-1).id}`;
+    if (respondendoParado.has(chave) || vivas.has(card.numero) || fechando(card.numero)) return;
+    respondendoParado.add(chave);
+    const ids = abertas.map((x) => x.id);
+    try {
+      const pasta = pastaDeTrabalho(raiz, card.numero);
+      const recentes = lidos.filter((e) => e.tipo !== "mensagem" && e.tipo !== "gasto").slice(-15)
+        .map((e) => `- ${e.tipo}: ${mascarar(JSON.stringify(e.dados ?? {}), segredos()).slice(0, 300)}`).join("\n");
+      const pedido = [
+        `[Painel: o card "${card.titulo}" está travado e ninguém o executa agora. O dono escreveu no chat dele e precisa de uma resposta de verdade.]`,
+        `Estado: ${card.estado}. Etapa: ${card.etapa ?? "?"}. Motivo: ${card.motivo ?? "(sem motivo gravado)"}.`,
+        `Eventos recentes do card:\n${recentes}`,
+        `A pasta do card (${pasta}) tem spec.md, decisoes.md e os relatórios; leia só o que precisar para responder.`,
+        `O que o dono escreveu:\n${abertas.map((x) => `> ${x.texto}`).join("\n")}`,
+        "Responda em português, direto ao que ele escreveu, em texto simples e curto. Se ele perguntou o que aconteceu, explique o motivo sem jargão e diga o que dá para fazer. NÃO altere arquivos, NÃO faça commit, NÃO rode nada que mude o repo: este turno só responde.",
+        `Só se ele pediu claramente para continuar, tentar de novo ou retomar, termine a resposta com uma última linha contendo exatamente ${RETOMAR_NA_RESPOSTA}. Pergunta ou dúvida não retoma o card.`,
+      ].join("\n\n");
+      let fala = "", retomarAgora = false;
+      try {
+        const r = await claudeCode.rodarEtapa({
+          card: { ...card, esforco: esforcoDaEtapa(card, "dev"), modelo: modeloDaEtapa(card, "dev") }, etapa: "resposta", texto: pedido, sessao: randomUUID(), primeira: true,
+          extraDirs: [pasta], sinal: new AbortController().signal, aoPergunta: () => {}, aoControle: () => {}, aoEvento: () => {},
+        });
+        let texto = String(r?.erro ? "" : (r?.texto ?? "")).trim();
+        if (texto.endsWith(RETOMAR_NA_RESPOSTA)) { retomarAgora = true; texto = texto.slice(0, -RETOMAR_NA_RESPOSTA.length).trim(); }
+        fala = mascarar(texto, segredos());
+      } catch (e) { console.error(`esteira: resposta do card parado ${card.numero} falhou: ${e?.message ?? e}`); }
+      if (!fala) fala = LI.travouComMotivo(card.motivo);
+      if (await naConversa(card, "assistant", fala)) {
+        await anotar(card.numero, "respondida", { ids });
+        responderNoTelegram(card, fala);
+      }
+      if (retomarAgora) {
+        try { await retomar({ numero: card.numero }); }
+        catch (e) { await naConversa(card, "assistant", `Não consegui retomar agora: ${e?.message ?? e}`); }
+      }
+    } finally { respondendoParado.delete(chave); }
   }
 
   // A cada volta do despachante: o card que parou com mensagem sem resposta (ela chegou com a última fase acabando, o processo caiu
@@ -2137,7 +2188,14 @@ export function criarEsteira({
     const completo = copias.length ? `${texto}\n\nAnexos (abra com Read):\n${copias.map((c) => `- ${c}`).join("\n")}` : texto;
     // Travado ou esperando aprovação também não há ninguém lendo: a mensagem vale pelo Retomar e pelo pedido de mudança. Com tela,
     // ela vai ao Design, que mexe no spec só se ela muda o que será feito; o Produto de novo só pelo botão Mudar o plano.
-    if (card.estado === "travou") { await retomar({ numero, texto: completo, fala: texto, anexos }); return { entregue: false, reaberta: true }; }
+    // A mensagem não retoma: um agente que vê o card responde, e só retoma se ela pedir para seguir.
+    if (card.estado === "travou") {
+      const m = { id: randomUUID(), texto: completo };
+      await naConversa(card, "user", texto, anexos);
+      await evento(banco, numero, "mensagem", { id: m.id, texto: m.texto, entregue: false });
+      acompanhar(eventos(banco, numero).then((lidos) => responderParado(card, lidos)).catch((e) => console.error(`esteira: card ${numero} sem resposta: ${e?.message ?? e}`)));
+      return { entregue: false, respondendo: true };
+    }
     if (card.estado === "spec-para-aprovar") {
       const etapa = existsSync(join(pastaDeTrabalho(raiz, numero), "design.html")) ? "design" : "produto";
       await pedirMudanca(numero, completo, { etapa, fala: texto, anexos });
