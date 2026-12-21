@@ -45,7 +45,25 @@
       if (r.type === 'opaqueredirect' || [401, 403].includes(r.status)) return esquecer(caches);
     }).catch(() => {}));
     // Com guardado, abre ele: o novo vale na próxima visita. Sem rede, fica o guardado.
-    return guardada ?? rede;
+    if (!guardada || await scriptsGuardados(guardada.clone(), pedido.url, caches)) return guardada ?? rede;
+    // Guardada de antes de deploys que já tiraram algum script dela do guardado: o servidor mandaria o de agora no endereço
+    // velho, e a página juntaria módulos de duas versões (21 dez 2026: dois trilho.js, e a Conversa perdeu a lista e a
+    // mensagem). Vale a rede; o guardado só sem ela.
+    return rede.catch(() => guardada);
+  }
+
+  // Todo <script src> com `?v=` da página está no guardado de arquivos? (CSS e imagem velhos não juntam dois módulos.)
+  async function scriptsGuardados(pagina, base, caches) {
+    let html;
+    try { html = await pagina.text(); } catch { return false; }
+    const arquivos = await caches.open(ARQUIVOS);
+    for (const [, endereco] of html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)) {
+      let url;
+      try { url = new URL(endereco, base); } catch { continue; }
+      if (!VERSIONADO.test(url.searchParams.get('v') ?? '')) continue;
+      if (!(await arquivos.match(url.href))) return false;
+    }
+    return true;
   }
 
   async function arquivo(pedido, { caches, fetch }) {
