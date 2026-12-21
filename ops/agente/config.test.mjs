@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PRAZO_MCP_MS, agentesComBot, agentesParaConfig, montarConfig, pessoasComTokenDoTimesheet, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO, negarServidoresSemUso, nomesDeServidorNoOpenclaw } from "./config.mjs";
+import { itemNoOpenclaw, nomeDaToolNoOpenclaw } from "./nomes-openclaw.mjs";
 import { formasDoNumero } from "../canal/whatsapp.mjs";
 import { lerAgentes } from "./agentes.mjs";
 import { conexoesDaEntrada } from "../conexoes/conexoes-da-entrada.mjs";
@@ -713,7 +714,9 @@ test("instalação do Gustavo: nenhuma conta some na troca", () => {
     const r = conexoesDaEntrada({ pessoas, agentes: registro, donas, diretas: ["linear"], migrado: true, p: "gustavo", a });
     for (const id of antes) assert.ok(r.composio.includes(id), `${entrada} perdeu ${id}`);
     assert.ok(c.mcp.servers[`composio_${entrada}`], entrada);
-    assert.ok(c.agents.entries[entrada].tools.allow.includes(`composio_${entrada}__*`), entrada);
+    // O allow usa o nome que o OpenClaw dá ao servidor: "composio_<p>--desenvolvedor" passa de 30 e é cortado.
+    const seguro = nomesDeServidorNoOpenclaw(Object.keys(c.mcp.servers)).get(`composio_${entrada}`);
+    assert.ok(c.agents.entries[entrada].tools.allow.includes(`${seguro}__*`), entrada);
   }
   assert.ok(c.agents.entries.gustavo.tools.allow.includes("linear__*"));
   assert.deepEqual(servidoresComposio(c), ["composio_gustavo", "composio_gustavo--desenvolvedor"]);
@@ -729,7 +732,7 @@ test("instalação do Gustavo: com GitHub na Composio com escrita, o desenvolved
   const agentes = { revy: REVY_DO_ARQUIVO, desenvolvedor, __donas: donas, __migrado: true };
   const c = montarConfig({ gustavo: { dono: true } }, comEscritaGit, undefined, {}, 1, false, {}, [], { pessoas: true }, false, true, agentes);
   const e = c.agents.entries["gustavo--desenvolvedor"];
-  assert.ok(e.tools.allow.includes("composio_gustavo--desenvolvedor__*"));
+  assert.ok(e.tools.allow.includes("composio_gustavo--desenvolvedo__*"), "o allow usa o nome cortado em 30, o que o OpenClaw dá ao servidor");
   const r = conexoesDaEntrada({ pessoas: { gustavo: { dono: true } }, agentes: { revy: REVY_DO_ARQUIVO, desenvolvedor }, donas, diretas: [], migrado: true, comEscrita: new Set(["github"]), p: "gustavo", a: "desenvolvedor" });
   assert.ok(r.composio.includes("github_azul-lago"));
 });
@@ -1589,4 +1592,44 @@ test("cada entrada só sobe os servidores de MCP que o allow dela alcança, sem 
   assert.ok(sobe("zqdono").includes("brain_zqdono") && sobe("zqdono").includes("composio_zqdono"));
   assert.ok(sobe("zqdono--zq-escriba-longo").includes("composio_zqdono--zq-escriba-longo"));
   assert.deepEqual(sobe("reflexao"), ["brain_reflexao"]);
+});
+
+// O casamento do OpenClaw (tool-policy-match, 2026.9.6): nome e padrões em minúsculas, "*" vale qualquer coisa, o deny
+// ganha e allow vazio libera tudo.
+const casaNoOpenclaw = (padroes, nome) => padroes.some((p) => new RegExp(`^${String(p).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("\\*", ".*")}$`).test(nome.toLowerCase()));
+const veNoOpenclaw = ({ allow, deny }, nome) => !casaNoOpenclaw(deny, nome) && (allow.length === 0 || casaNoOpenclaw(allow, nome));
+
+test("item do allow/deny passa ao nome do OpenClaw: servidor cortado em 30, tool cortada para caber em 64", () => {
+  const seguros = nomesDeServidorNoOpenclaw(["brain_zq", "composio_zqpessoalonga", "composio_zqpessoalonga--zq-escriba-longo", "composio_zqpessoalonga--zq-escriba-longo-b"]);
+  const longo = seguros.get("composio_zqpessoalonga--zq-escriba-longo"), outro = seguros.get("composio_zqpessoalonga--zq-escriba-longo-b");
+  assert.equal(longo, "composio_zqpessoalonga--zq-esc");
+  assert.equal(outro, "composio_zqpessoalonga--zq-e-2");
+  assert.equal(itemNoOpenclaw("composio_zqpessoalonga--zq-escriba-longo__*", seguros), `${longo}__*`);
+  assert.equal(itemNoOpenclaw("composio_zqpessoalonga--zq-escriba-longo-b__*", seguros), `${outro}__*`);
+  assert.equal(itemNoOpenclaw("composio_zqpessoalonga--zq-escriba-longo__acao_*", seguros), `${longo}__acao_*`);
+  // Tool explícita: o nome inteiro cabe em 64, como o OpenClaw corta (buildSafeToolName).
+  assert.equal(itemNoOpenclaw("composio_zqpessoalonga--zq-escriba-longo__GOOGLECALENDAR_EVENTS_LIST_ALL_CALENDARS", seguros), `${longo}__GOOGLECALENDAR_EVENTS_LIST_ALL_C`);
+  assert.equal(nomeDaToolNoOpenclaw(longo, "GOOGLECALENDAR_EVENTS_LIST_ALL_CALENDARS").length, 64);
+  // Nome curto, servidor que não está na config e tool sem servidor ficam como estão.
+  for (const t of ["composio_zqpessoalonga__*", "brain_zq__ler", "linear__*", "exec", "web_search"]) assert.equal(itemNoOpenclaw(t, seguros), t);
+});
+
+test("agente de nome longo vê a Composio dele no OpenClaw; nenhuma outra entrada a vê", () => {
+  const AG = "zq-escriba-longo";
+  const pessoas = { zqpessoalonga: { dono: true }, zqcolegacomprida: { agentes: [AG] } };
+  const agentes = { revy: REVY_DO_ARQUIVO, [AG]: { ...financas, nome: "Escriba" }, __donas: donasAg, __migrado: true };
+  const c = montar({ pessoas, integracoes: integracoesAgentes, modulos: { pessoas: true }, agentes });
+  const servidores = Object.keys(c.mcp.servers), seguros = nomesDeServidorNoOpenclaw(servidores);
+  const composio = servidores.filter((s) => s.startsWith("composio_"));
+  assert.ok(composio.includes(`composio_zqpessoalonga--${AG}`) && composio.includes(`composio_zqcolegacomprida--${AG}`));
+  for (const [entrada, { tools }] of Object.entries(c.agents.entries)) {
+    // O allow nunca usa o nome declarado de servidor que o OpenClaw corta: esse não casa com tool nenhuma.
+    for (const s of servidores.filter((n) => seguros.get(n) !== n)) assert.ok(!tools.allow.some((t) => t.toLowerCase().startsWith(`${s.toLowerCase()}__`)), `${entrada} usa ${s}`);
+    // A tool como o OpenClaw a nomeia: só a entrada dona do servidor a vê.
+    for (const s of composio) assert.equal(veNoOpenclaw(tools, nomeDaToolNoOpenclaw(seguros.get(s), "GMAIL_FETCH_EMAILS")), s === `composio_${entrada}`, `${entrada} e ${s}`);
+  }
+  // E o servidor que a entrada não usa nem sobe na sessão dela (filterMcpServers: deny "<nome seguro>__*").
+  const dev = c.agents.entries[`zqpessoalonga--${AG}`].tools;
+  assert.ok(dev.deny.includes(`${seguros.get(`composio_zqcolegacomprida--${AG}`)}__*`));
+  assert.ok(!dev.deny.includes(`${seguros.get(`composio_zqpessoalonga--${AG}`)}__*`));
 });

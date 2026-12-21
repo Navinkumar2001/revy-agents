@@ -34,6 +34,7 @@ import { lerDonas } from "../conexoes/composio-donas.mjs";
 import { conexoesDaEntrada, diretasVivas, toolkitsComEscrita } from "../conexoes/conexoes-da-entrada.mjs";
 import { TOOLS_DE_AJUDANTE, configOpenClaw } from "./ajudantes.mjs";
 import { donoDoWhatsapp, pessoasComConta } from "../conexoes/whatsapp-pessoal/comum.mjs";
+import { itemNoOpenclaw, nomesDeServidorNoOpenclaw } from "./nomes-openclaw.mjs";
 
 // Voz no painel: o modelo e a voz do Google e as regras que a voz segue. Genéricas, sem nome de cliente.
 // Sem prazo próprio o OpenClaw desiste da lista de ferramentas de um servidor MCP em 1,5 s e o agente fica sem ela.
@@ -128,21 +129,20 @@ function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende, ajudante,
   return { workspace: `\${BRAIN_WORKSPACE}/privado/${p}/agentes/${a}`, tools: { allow, deny, fs: { workspaceOnly: true }, codeMode: false } };
 }
 
-// Nome que o OpenClaw dá ao servidor de MCP nas tools (agent-bundle-mcp-names): troca o que não é [A-Za-z0-9_-] por
-// "-", põe "mcp-" se não começa com letra, corta em 30 e desempata na ordem da declaração com -2, -3...
-// "composio_<p>--desenvolvedor" passa de 30 e vira outro nome; o deny tem de usar este.
-export function nomesDeServidorNoOpenclaw(nomes) {
-  const usados = new Set(), saida = new Map();
-  for (const nome of nomes) {
-    let base = String(nome).trim().replace(/[^A-Za-z0-9_-]/g, "-") || "mcp";
-    if (!/^[A-Za-z]/.test(base)) base = `mcp-${base}`;
-    base = base.slice(0, 30);
-    let candidato = base;
-    for (let n = 2; usados.has(candidato.toLowerCase()); n++) candidato = `${base.slice(0, Math.max(1, 30 - `-${n}`.length))}-${n}`;
-    usados.add(candidato.toLowerCase());
-    saida.set(nome, candidato);
+// Nome que o OpenClaw dá ao servidor de MCP e às tools dele: ops/agente/nomes-openclaw.mjs.
+export { nomesDeServidorNoOpenclaw };
+
+// O allow/deny de cada entrada nasce com o nome declarado do servidor; o OpenClaw casa contra o nome dele, que corta em 30
+// ("composio_<p>--desenvolvedor" vira "composio_<p>--desenvolvedo"). Sem esta troca o allow do servidor de nome longo não
+// pegava tool nenhuma e o deny não o tirava da sessão. Nome curto fica igual.
+export function usarNomesDoOpenclaw(entries, nomesDosServidores) {
+  const seguros = nomesDeServidorNoOpenclaw(nomesDosServidores);
+  for (const entrada of Object.values(entries)) {
+    const tools = entrada?.tools;
+    if (!tools) continue;
+    for (const lista of ["allow", "deny"]) if (Array.isArray(tools[lista])) tools[lista] = tools[lista].map((t) => itemNoOpenclaw(t, seguros));
   }
-  return saida;
+  return entries;
 }
 
 // O OpenClaw sobe, por sessão, todo servidor de `mcp.servers` que o deny da entrada não nega inteiro (`<nome>__*`): o allow
@@ -388,6 +388,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       },
     };
   }
+  usarNomesDoOpenclaw(entries, Object.keys(servers));
   negarServidoresSemUso(entries, Object.keys(servers));
 
   // Quem fala é decidido aqui, antes do modelo: id do Telegram -> perfil. Pessoa com `telegram: null`

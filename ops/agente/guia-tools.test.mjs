@@ -8,6 +8,7 @@ import { agentesParaConfig, montarConfig } from "./config.mjs";
 import { lerPessoas } from "../pessoas/pessoa.mjs";
 import { lerIntegracoes } from "../conexoes/integracoes.mjs";
 import { orientacao } from "./ajudantes.mjs";
+import { nomesDeServidorNoOpenclaw } from "./nomes-openclaw.mjs";
 
 const defs = { GMAIL_FETCH_EMAILS: { input_schema: { properties: { query: {}, max_results: {} } } } };
 
@@ -126,4 +127,27 @@ test("ajudantes: com o módulo, a orientação entra só na conversa pelo painel
 test("ajudantes: sem o módulo, nem a conversa do painel recebe a orientação", () => {
   const { raiz, estado } = workspaceDoGustavo();
   assert.ok(!guiaDoPerfil({ estado, raiz, entrada: "gustavo", chave: "agent:gustavo:explicit:7f3c" }).includes(orientacao("openclaw")));
+});
+
+// Agente de nome longo: "composio_<pessoa>--<agente>" passa de 30 e o OpenClaw o corta. O guia dá o id que o modelo vê.
+test("agente de nome longo: o guia usa o nome que o OpenClaw dá ao servidor e à tool", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "guia-longo-"));
+  const estado = join(raiz, "estado-openclaw");
+  mkdirSync(join(raiz, "config"), { recursive: true });
+  mkdirSync(estado, { recursive: true });
+  const toolkits = { gmail: ["GMAIL_FETCH_EMAILS"], googlecalendar: ["GOOGLECALENDAR_EVENTS_LIST_ALL_CALENDARS"] };
+  writeFileSync(join(raiz, "config", "integracoes.json"), JSON.stringify({ composio: { url: "${COMPOSIO_MCP_URL}", headers: { Authorization: "Bearer ${COMPOSIO_MCP_TOKEN}" }, modo: "leitura", toolkits } }));
+  writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ zqpessoalonga: { dono: true } }));
+  const ids = ["gmail_zq-um", "googlecalendar_zq-dois"];
+  writeFileSync(join(raiz, "config", "composio-contas.json"), JSON.stringify({ migrado: true, contas: Object.fromEntries(ids.map((id) => [id, { toolkit: id.split("_")[0], dona: "empresa", apelido: id }])) }));
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { "zq-escriba-longo": { nome: "Escriba", personagem: "financas", faz: "", instrucoes: "", contas: ids } } }));
+  const config = montarConfig(lerPessoas(raiz), lerIntegracoes(raiz), undefined, {}, 1, false, {}, [], { pessoas: true }, false, true, agentesParaConfig(raiz));
+  writeFileSync(join(estado, "openclaw.json"), JSON.stringify(config));
+  const seguro = nomesDeServidorNoOpenclaw(Object.keys(config.mcp.servers)).get("composio_zqpessoalonga--zq-escriba-longo");
+  assert.equal(seguro, "composio_zqpessoalonga--zq-esc");
+  const g = guiaDoPerfil({ estado, raiz, entrada: "zqpessoalonga--zq-escriba-longo" });
+  assert.ok(g.includes(`\`${seguro}__GMAIL_FETCH_EMAILS\``), g);
+  assert.ok(g.includes(`\`${seguro}__GOOGLECALENDAR_EVENTS_LIST_ALL_C\``), "a tool cortada para o nome inteiro caber em 64");
+  assert.ok(g.includes("`brain_zqpessoalonga__buscar`"));
+  assert.doesNotMatch(g, /zq-escriba-longo__/);
 });
