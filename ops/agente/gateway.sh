@@ -4,6 +4,7 @@
 #
 #   ops/agente/gateway.sh                 sobe o gateway (fica em primeiro plano)
 #   ops/agente/gateway.sh models list     qualquer comando do openclaw, no perfil do brain
+#   ops/agente/gateway.sh --so-config     só gera a config do perfil e sai (o turno do chat do painel)
 #
 # A config do perfil é gerada de config/pessoas.json por ops/agente/config.mjs a cada subida.
 # BRAIN_CONFIG aponta um arquivo de config pronto, que é copiado como está em vez de gerar
@@ -114,6 +115,10 @@ else
   # o mesmo conteúdo fazia o gateway tentar recarregar a config (13 vezes em 2 min, 11 nov 2026).
   if cmp -s "$NOVA" "$ESTADO/openclaw.json"; then rm -f "$NOVA"; else mv "$NOVA" "$ESTADO/openclaw.json"; fi
 fi
+
+# Só a config: o painel, antes de cada turno do chat, que ele manda direto ao gateway pelo WebSocket. Gera e sai, sem
+# subir o CLI do OpenClaw (uns 4 s e 200 MB por turno, medido na VPS em 20 dez 2026).
+if [ "${1:-}" = "--so-config" ]; then exit 0; fi
 
 if [ $# -eq 0 ]; then
   # Só na subida do gateway, para não sujar o stderr de cada comando.

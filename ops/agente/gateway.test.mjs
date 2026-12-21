@@ -96,6 +96,19 @@ test("perfil do cliente.json chega ao openclaw; sem modelo conectado, avisa e se
   assert.equal(existsSync(join(r.casa, ".openclaw-teste-x", "openclaw.json")), true);
 });
 
+test("--so-config: gera a config do perfil e sai sem chamar o openclaw (o turno do chat do painel vai pelo WebSocket)", { skip: PULAR }, (t) => {
+  const r = rodarGateway(t, { cliente: { perfil: "teste-x" }, args: ["--so-config"], openclawFalso: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /OPENCLAW-FALSO/);
+  assert.equal(existsSync(join(r.casa, ".openclaw-teste-x", "openclaw.json")), true);
+});
+
+test("--so-config sem a chave do modelo escolhido: para com a variável que falta, como o turno pelo CLI", { skip: PULAR }, (t) => {
+  const r = rodarGateway(t, { cliente: { perfil: "teste-x" }, modelo: { primary: "anthropic/claude-sonnet-5-5", fallbacks: [] }, env: "OPENCODE_API_KEY=x", args: ["--so-config"], openclawFalso: true });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /falta ANTHROPIC_API_KEY para o modelo escolhido/);
+});
+
 test("modelo escolhido sem a chave dele: para com a variável que falta", { skip: PULAR }, (t) => {
   const r = rodarGateway(t, { cliente: { perfil: "teste-x" }, modelo: { primary: "anthropic/claude-sonnet-5-5", fallbacks: [] }, env: "OPENCODE_API_KEY=x", args: ["config", "validate"], openclawFalso: true });
   assert.notEqual(r.status, 0);
