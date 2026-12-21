@@ -1089,6 +1089,21 @@ test('rodarEtapa com claude-code-deepseek: provedor do OpenCode, pasta própria,
   assert.deepEqual({ modelo, modeloClaude, esforco, conta }, { modelo: 'claude-code-deepseek', modeloClaude: null, esforco: 'max', conta: undefined });
 });
 
+test('rodarEtapa com claude-code-deepseek: o plugin das skills do motor chega ao argv do claude, com a pasta do OpenCode', async (t) => {
+  const raiz = pasta(t), registro = join(raiz, 'registro.jsonl'), doCard = join(raiz, 'estado', 'esteira', '7', 'skills-do-motor');
+  mkdirSync(doCard, { recursive: true });
+  mkdirSync(join(raiz, 'config'), { recursive: true }); writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify(CLIENTE_DO_DONO));
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
+  const envs = [];
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: { OPENCODE_API_KEY: 'oc-x' }, estadoPassos: () => raiz, login: logado, ciclo, binario: process.execPath, binArgs: [FALSO], reposDir: join(raiz, 'repos'), clonar: async () => {},
+    rodar: (o) => { envs.push(o.env); return rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ registro, roteiro: [{ esperarStdin: 'user' }, { escrever: RESULTADO_ETAPA }] }) } }); } });
+  await cc.rodarEtapa({ card: { ...CARD, modelo: 'claude-code-deepseek' }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], pluginDirs: [doCard], aoPergunta: async () => null, aoControle: () => {}, sinal: new AbortController().signal });
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').pop());
+  const plugins = reg.args.flatMap((a, i) => (a === '--plugin-dir' ? [reg.args[i + 1]] : []));
+  assert.deepEqual(plugins, [PASTA_SUPERPOWERS, doCard]);
+  assert.ok(envs[0].CLAUDE_CONFIG_DIR.replace(/\\/g, '/').endsWith('/casa/.claude-opencode'));
+});
+
 test('rodarEtapa com claude-code-deepseek sem OPENCODE_API_KEY: falha com a frase da chave, sem preparar nem rodar na conta', async (t) => {
   const raiz = pasta(t), chamadas = [];
   const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };

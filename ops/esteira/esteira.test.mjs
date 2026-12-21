@@ -787,6 +787,19 @@ test("instalação nova, sem skill na conta: a etapa roda com as skills do motor
   assert.deepEqual(await tipos(banco, card.numero, "aviso"), [], "nada falta");
   await m.esteira.cancelar(card.numero);
   await m.esteira.ocioso();
+  // DeepSeek (Claude Code com o OpenCode) numa instalação nova: nada na pasta do OpenCode nem na conta; as três vêm do motor,
+  // pelo mesmo --plugin-dir, e a etapa não trava nem avisa.
+  const ds = montar(t, banco, { skills: [], skillsDoMotor: PASTA_SKILLS_DO_MOTOR, rodar: { grill: nunca }, env: { OPENCODE_API_KEY: "oc" } });
+  const doDs = await ds.esteira.criarCard({ ...PEDIDO, modelo: "claude-code-deepseek" });
+  await ate(() => ds.chamadas.length === 1);
+  assert.equal(ds.chamadas[0].card.modelo, "claude-code-deepseek");
+  const pluginDs = join(ds.raiz, "estado", "esteira", String(doDs.numero), "skills-do-motor");
+  assert.deepEqual(ds.chamadas[0].pluginDirs, [pluginDs]);
+  assert.deepEqual(readdirSync(join(pluginDs, "skills")).sort(), ["domain-modeling", "grilling", "research-skills-matt"]);
+  assert.deepEqual(await tipos(banco, doDs.numero, "aviso"), []);
+  assert.equal((await lerCard(banco, doDs.numero)).estado, "grill");
+  await ds.esteira.cancelar(doDs.numero);
+  await ds.esteira.ocioso();
   // Com tudo na conta (a VPS do dono), a etapa roda como antes: sem plugin do motor.
   const dono = montar(t, banco, { skillsDoMotor: PASTA_SKILLS_DO_MOTOR, rodar: { grill: nunca } });
   const doDono = await dono.esteira.criarCard(PEDIDO);
