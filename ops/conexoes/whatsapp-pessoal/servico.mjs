@@ -4,6 +4,8 @@
 // novo a cada subida (servico.json, 0600, na pasta do serviço). Quem chama é o painel e o MCP (comum.mjs, chamarServico).
 //
 // A resposta e a saída do processo nunca levam texto, nome ou número de conversa: só a rota e um motivo fixo.
+// Transcrever um áudio baixa só aquele, na hora em que o agente pede, em memória, e manda ao Groq (transcricao.mjs). O
+// endereço e a chave da mídia, a chave do Groq e o que foi falado nunca vão para o log nem para a frase de erro.
 //
 // Uso: node ops/conexoes/whatsapp-pessoal/servico.mjs   (o systemd, o launchd ou a tarefa do Windows rodam isto)
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -23,8 +25,12 @@ import { apagarSessao, chamarServico, criarPastaPrivada, gravarPrivado, gravarSi
 import { autorizarEnvio, marcarEnviada } from "./envio.mjs";
 import { guardaDe } from "./guarda.mjs";
 import { criarSessao } from "./sessao.mjs";
+import { chaveDoGroq, comPrazo, SEM_CHAVE, transcreverAudio } from "./transcricao.mjs";
 
 const OCIOSO_MS = 30_000, MAX_CORPO = 64 * 1024, PRAZO_DO_ENVIO_MS = 30_000;
+// Download 15 s + transcrição 35 s ficam abaixo dos 55 s que o MCP espera (o gateway corta a ferramenta em 60 s).
+const PRAZO_DO_DOWNLOAD_MS = 15_000, MAX_SEGUNDOS = 300, MAX_BYTES = 5 * 1024 * 1024;
+const GRANDE = "Esse áudio é grande demais para transcrever (até 5 minutos e 5 MB). Peça à pessoa para ouvir no celular.";
 const VIVAS = new Set(["conectando", "qr", "ligada", "esperando"]);
 const AVISOS = {
   deslogada: "WhatsApp pessoal: o aparelho foi desconectado no celular. Reconecte em Conexões.",
@@ -33,7 +39,9 @@ const AVISOS = {
 };
 const SEM_CONFIRMACAO = "O WhatsApp não confirmou o envio. Não mande de novo antes de a pessoa conferir no celular se a mensagem saiu.";
 
-export function criarServico({ raiz, pasta, abrirBanco, abrirSocket, agora = Date.now, ociosoMs = OCIOSO_MS, prazoMs = PRAZO_DO_ENVIO_MS, agendar, dizer = () => {}, aoEncerrar = () => {} }) {
+// `baixar(midia, { signal })` devolve os pedaços do áudio (async iterable); `buscar` é o fetch do Groq.
+export function criarServico({ raiz, pasta, abrirBanco, abrirSocket, baixar, buscar = fetch, ambiente = process.env, agora = Date.now, ociosoMs = OCIOSO_MS, prazoMs = PRAZO_DO_ENVIO_MS,
+  prazoBaixarMs = PRAZO_DO_DOWNLOAD_MS, prazoGroqMs, agendar, dizer = () => {}, aoEncerrar = () => {} }) {
   const token = randomBytes(32).toString("hex"), sessoes = new Map(), esperandoBanco = new Set();
   let servidor = null, paradoDesde = null, relogio = null;
 
@@ -67,6 +75,21 @@ export function criarServico({ raiz, pasta, abrirBanco, abrirSocket, agora = Dat
     }
     return sessoes.get(pessoa);
   }
+
+  // O áudio inteiro em memória, contando os bytes: passou do teto, para no meio. Erro de dentro (que pode citar o endereço
+  // da mídia) vira frase fixa.
+  const baixarAudio = (midia) => comPrazo(prazoBaixarMs, erro(504, "O download do áudio demorou demais. Tente de novo daqui a pouco."), async (signal) => {
+    const partes = [], teto = erro(413, GRANDE);
+    let total = 0;
+    try {
+      for await (const p of await baixar(midia, { signal })) {
+        total += p.length;
+        if (total > MAX_BYTES) throw teto;
+        partes.push(p);
+      }
+    } catch (e) { throw e === teto ? e : erro(502, "Não consegui baixar esse áudio. Ele pode ter expirado; peça à pessoa para ouvir no celular."); }
+    return Buffer.concat(partes);
+  });
 
   const publico = (pessoa) => {
     const s = sessoes.get(pessoa)?.estado();
@@ -107,6 +130,23 @@ export function criarServico({ raiz, pasta, abrirBanco, abrirSocket, agora = Dat
       } catch { throw erro(504, SEM_CONFIRMACAO); } finally { clearTimeout(relogioDoEnvio); }
       await marcarEnviada(banco, pedido.aprovacao).catch(() => {});
       return { enviada: true };
+    },
+    // Só baixa a mídia: nada de lido, recibo ou presença no celular.
+    "/transcrever": async ({ pessoa, conversa, id }) => {
+      exigirModulo(); exigirDono(pessoa);
+      if (sessoes.get(pessoa)?.estado().estado !== "ligada") throw erro(503, "O WhatsApp está sem conexão agora. Tente de novo daqui a pouco.");
+      if (typeof conversa !== "string" || typeof id !== "string" || !id || id.length > 200) throw erro(400, "Pedido inválido.");
+      const guarda = guardaDe(await abrirBanco(), pessoa, { agora });
+      const m = await guarda.lerAudio(conversa, id);
+      if (!m) throw erro(404, "Não achei essa mensagem nesta conversa. Confira o id em ler_conversa.");
+      if (m.tipo !== "áudio") throw erro(400, "Essa mensagem não é um áudio.");
+      if (m.texto) return { texto: m.texto, cache: true };
+      if (!m.midia) throw erro(410, "Esse áudio chegou antes de a transcrição existir e não dá para baixá-lo por aqui. Peça à pessoa para ouvir no celular.");
+      if (!(m.midia.segundos <= MAX_SEGUNDOS) || !(m.midia.bytes <= MAX_BYTES)) throw erro(413, GRANDE);
+      if (!chaveDoGroq(ambiente)) throw erro(503, SEM_CHAVE);
+      const texto = await transcreverAudio(await baixarAudio(m.midia), m.midia.mimetype, { ambiente, buscar, prazoMs: prazoGroqMs });
+      await guarda.gravarTranscricao(conversa, id, texto);
+      return { texto, cache: false };
     },
   };
 
@@ -187,8 +227,8 @@ async function principal() {
     const vivo = await chamarServico(pasta, "/estado", { pessoa: "" }, { prazoMs: 3000 }).then(() => true, (e) => e.status === 403);
     if (vivo) { dizer("já está de pé"); return; }
   }
-  const { abrirSocketDeVerdade } = await import("./baileys.mjs");
-  const servico = criarServico({ raiz, pasta, abrirBanco: bancoPreguicoso({ raiz }), abrirSocket: abrirSocketDeVerdade, dizer, aoEncerrar: () => process.exit(0) });
+  const { abrirSocketDeVerdade, baixarAudioDeVerdade } = await import("./baileys.mjs");
+  const servico = criarServico({ raiz, pasta, abrirBanco: bancoPreguicoso({ raiz }), abrirSocket: abrirSocketDeVerdade, baixar: baixarAudioDeVerdade, dizer, aoEncerrar: () => process.exit(0) });
   process.on("unhandledRejection", () => dizer("falha: interna"));
   process.on("uncaughtException", () => { dizer("parou: erro interno"); process.exit(1); });
   for (const sinal of ["SIGTERM", "SIGINT"]) process.on(sinal, () => { servico.encerrar(); });

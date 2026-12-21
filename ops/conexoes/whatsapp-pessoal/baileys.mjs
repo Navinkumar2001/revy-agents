@@ -25,3 +25,10 @@ export async function abrirSocketDeVerdade(pasta) {
   s.ev.on("creds.update", () => { saveCreds().catch(() => {}); });
   return s;
 }
+
+// Os pedaços de um áudio guardado (a chave em `midia`, de mensagens.mjs), baixados e decifrados em fluxo. Não passa pelo
+// socket: nada é marcado como lido. O `signal` corta o download no prazo.
+export async function baixarAudioDeVerdade(midia, { signal }) {
+  const { downloadContentFromMessage } = await import("baileys");
+  return downloadContentFromMessage({ mediaKey: Buffer.from(midia.mediaKey, "base64"), directPath: midia.directPath, url: midia.url }, "audio", { options: { signal } });
+}
