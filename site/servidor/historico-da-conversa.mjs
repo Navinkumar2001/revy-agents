@@ -42,7 +42,7 @@ export function notaDoHistorico(mensagens, { atual = '', segredos = [], maxTroca
   let total = 0;
   for (let i = lista.length - 1; i >= 0; i--) {
     const m = lista[i];
-    const linha = `${m.papel === 'user' ? 'Dono' : 'Você'}: ${cortar(m.texto, maxPorMensagem)}`;
+    const linha = `${m.papel === 'user' ? 'Pessoa' : 'Você'}: ${cortar(m.texto, maxPorMensagem)}`;
     if (linhas.length && total + linha.length > maxTotal) break;
     linhas.unshift(linha.length > maxTotal ? cortar(linha, maxTotal) : linha);
     total += linha.length;

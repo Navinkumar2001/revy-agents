@@ -44,7 +44,7 @@ test('nota do histórico: só papel e texto, Dono e Você, da mais antiga para a
   assert.equal(n.mensagens, 4);
   assert.match(n.nota, /^\[Painel: a sessão anterior desta conversa não estava disponível/);
   const corpo = n.nota.split('<historico>\n')[1].split('\n</historico>')[0].split('\n');
-  assert.deepEqual(corpo, ['Dono: Me inscreve nas vagas de front-end da lista', 'Você: O navegador não respondeu. Tento de novo quando ele voltar?', 'Dono: Tentar de novo quando o navegador voltar', 'Você: Voltou. Inscrevi em 3.']);
+  assert.deepEqual(corpo, ['Pessoa: Me inscreve nas vagas de front-end da lista', 'Você: O navegador não respondeu. Tento de novo quando ele voltar?', 'Pessoa: Tentar de novo quando o navegador voltar', 'Você: Voltou. Inscrevi em 3.']);
   assert.doesNotMatch(n.nota, /x\.png|Lendo/);
 });
 
@@ -66,13 +66,13 @@ test('corte: as últimas 20 trocas, cada mensagem até o teto e o todo até o te
   const muitas = Array.from({ length: 60 }, (_, i) => ({ papel: i % 2 ? 'assistant' : 'user', texto: `m${i}` }));
   const n = notaDoHistorico(muitas);
   assert.equal(n.mensagens, MAX_TROCAS * 2);
-  assert.match(n.nota, /Dono: m20\n/);
+  assert.match(n.nota, /Pessoa: m20\n/);
   assert.doesNotMatch(n.nota, /: m19\n/);
   assert.match(n.nota, /Você: m59\n<\/historico>$/);
   // Uma mensagem enorme é cortada no teto, com a marca do corte.
   const grande = notaDoHistorico([{ papel: 'user', texto: 'x'.repeat(MAX_POR_MENSAGEM * 3) }]);
-  const linha = grande.nota.split('\n').find((l) => l.startsWith('Dono: '));
-  assert.ok(linha.length <= 'Dono: '.length + MAX_POR_MENSAGEM, `linha com ${linha.length}`);
+  const linha = grande.nota.split('\n').find((l) => l.startsWith('Pessoa: '));
+  assert.ok(linha.length <= 'Pessoa: '.length + MAX_POR_MENSAGEM, `linha com ${linha.length}`);
   assert.ok(linha.endsWith('[…]'));
   // O todo: com mensagens grandes, as mais antigas saem e a nota diz quantas.
   const pesadas = Array.from({ length: 40 }, (_, i) => ({ papel: i % 2 ? 'assistant' : 'user', texto: `${i}:${'y'.repeat(MAX_POR_MENSAGEM)}` }));
@@ -127,7 +127,7 @@ test('Claude: --resume que não acha a sessão recomeça com as últimas mensage
   assert.deepEqual(pedidos.map((p) => [p.pessoa, p.conversa]), [['ana', CONVERSA]], 'o histórico pedido é o desta conversa e desta pessoa');
   const pedido = chamadas[1].texto;
   assert.match(pedido, /^\[Painel: a sessão anterior desta conversa não estava disponível/);
-  assert.match(pedido, /Dono: Tentar de novo quando o navegador voltar/);
+  assert.match(pedido, /Pessoa: Tentar de novo quando o navegador voltar/);
   assert.doesNotMatch(pedido, /sem o histórico dela/);
   assert.match(pedido, /<\/historico>\n[\s\S]*e aí, conseguiu\?$/);
   assert.equal((pedido.match(/e aí, conseguiu\?/g) ?? []).length, 1, 'a mensagem nova vai uma vez, como pedido');
@@ -158,7 +158,7 @@ test('Claude: sessão nova numa conversa que já tem mensagens (trocou de motor)
   banco = HIST;
   const troca = await cc.enviar({ texto: 'continua', conversa: OUTRA, pessoa: 'ana' });
   assert.equal(chamadas[1].primeira, true);
-  assert.match(chamadas[1].texto, /^\[Painel: a sessão anterior[\s\S]*Dono: Me inscreve[\s\S]*<\/historico>/);
+  assert.match(chamadas[1].texto, /^\[Painel: a sessão anterior[\s\S]*Pessoa: Me inscreve[\s\S]*<\/historico>/);
   assert.ok(troca.mensagem.startsWith(AVISO_RETOMOU));
 });
 
@@ -214,7 +214,7 @@ test('modo local: transcript sumido entre os turnos (o caso relatado) recomeça 
   const r = await cc.enviar({ texto: 'Tentar de novo quando o navegador voltar', conversa: CONVERSA, pessoa: 'ana', ouvirNoMeio: true });
   const turnos = readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(turnos.map((x) => (x.args.includes('--resume') ? 'resume' : 'nova')), ['nova', 'resume', 'nova']);
-  assert.match(turnos[2].entrada, /Dono: Me inscreve nas vagas de front-end da lista\nVocê: O navegador não respondeu/);
+  assert.match(turnos[2].entrada, /Pessoa: Me inscreve nas vagas de front-end da lista\nVocê: O navegador não respondeu/);
   assert.match(turnos[2].entrada, /Tentar de novo quando o navegador voltar$/);
   assert.ok(r.mensagem.startsWith(AVISO_RETOMOU));
   // O próximo turno volta a achar a sessão que o recomeço gravou.
@@ -269,7 +269,7 @@ test('OpenClaw: o agente lê o histórico desta conversa da pessoa e avisa de le
   const ag = criarAgente({ raiz, perguntar, historico, gravarTempo: () => {}, estadoPassos: async () => ({}) });
   const r = await ag.enviar({ texto: 'continua', conversa: CONVERSA.toUpperCase(), pessoa: 'ana' });
   assert.deepEqual(pedidos, [['ana', CONVERSA]]);
-  assert.match(recebidos[0], /<historico>\nDono: Me inscreve/);
+  assert.match(recebidos[0], /<historico>\nPessoa: Me inscreve/);
   assert.ok(r.mensagem.startsWith(`${AVISO_RETOMOU}\n\nFeito.`));
   // Sem histórico (conversa nova): a resposta vem como sempre.
   const sem = criarAgente({ raiz, perguntar, historico: async () => [], gravarTempo: () => {}, estadoPassos: async () => ({}) });
