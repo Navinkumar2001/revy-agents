@@ -84,6 +84,7 @@ function ligarAtualizacao() {
     atualizador: MAC ? atualizadorDoMac() : atualizador.autoUpdater,
     env: MAC ? {} : process.env,
     log: registrar,
+    aoMudar: () => montarMenu(),
     aoPronto: (versao) => {
       montarMenu();
       avisarAtualizacao();
@@ -97,6 +98,15 @@ function ligarAtualizacao() {
     },
   });
   atualizacao.ligar();
+}
+// "Procurar atualização" da bandeja: confere na hora e diz o que achou (achando, baixa e avisa como sempre).
+async function procurarAtualizacao() {
+  const achou = await atualizacao.conferir();
+  const corpo = { ultima: `A Revy já está na versão mais nova (${app.getVersion()}).`, erro: "Não consegui procurar atualização agora. Confira a internet e tente de novo.", nova: atualizacao.pronta ? null : `Achei a versão ${atualizacao.baixando}. Baixando; aviso quando estiver pronta.` }[achou];
+  if (!corpo || !Notification.isSupported()) return;
+  const n = new Notification({ title: "Revy", body: corpo, icon: icone() });
+  n.on("click", () => mostrar());
+  n.show();
 }
 function atualizadorDoMac() {
   return criarAtualizadorMac({
@@ -504,7 +514,11 @@ function montarMenu() {
     { type: "separator" },
     ...(atualizacao?.pronta
       ? [{ label: atualizacao.acao === "baixar" ? `Baixar a versão ${atualizacao.pronta}…` : `Reiniciar para atualizar (${atualizacao.pronta})`, click: () => reiniciarParaAtualizar() }]
-      : []),
+      : atualizacao
+        ? [atualizacao.baixando ? { label: `Baixando a versão ${atualizacao.baixando}…`, enabled: false }
+          : atualizacao.conferindo ? { label: "Procurando atualização…", enabled: false }
+          : { label: "Procurar atualização", click: () => procurarAtualizacao() }]
+        : []),
     { label: "Sair", click: () => { saindo = true; app.quit(); } },
   ]));
 }
