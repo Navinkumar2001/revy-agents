@@ -11,6 +11,7 @@
 //   node ops/comum/banco.mjs saude      sai com 0 se o banco responde
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import pg from "pg";
@@ -22,11 +23,25 @@ const SEM_URL = "Banco não configurado: falta BRAIN_DB_URL no .env.";
 // Trava de migração entre processos (painel, timer e MCP sobem juntos).
 const TRAVA = 4_207_190;
 
+// Trava de teste: sob o runner do Node (NODE_TEST_CONTEXT) nenhum processo pode herdar o banco de verdade.
+// Em 21/12/2026 um `npm test` rodou na VPS com BRAIN_DB_URL do painel no ambiente e gravou conversas falsas em produção.
+// O primeiro processo da corrida (o que ainda não tem a marca) apaga a BRAIN_DB_URL herdada, a menos que seja a do banco de teste,
+// e deixa a marca no ambiente: os filhos herdam a marca, então a URL que o teste põe de propósito no env deles vale.
+// Testes que querem banco usam BRAIN_DB_URL_TESTE; URL passada em `env` explícito continua valendo.
+export const naCorridaDeTestes = (env = process.env) => Boolean(env.NODE_TEST_CONTEXT);
+if (naCorridaDeTestes() && !process.env.BRAIN_TESTE_ISOLADO) {
+  process.env.BRAIN_TESTE_ISOLADO = "1";
+  if (process.env.BRAIN_DB_URL?.trim() !== process.env.BRAIN_DB_URL_TESTE?.trim()) delete process.env.BRAIN_DB_URL;
+}
+// O .env da raiz também não vale nos testes, a não ser numa raiz temporária que o próprio teste criou.
+const raizTemporaria = (raiz) => { const r = resolve(raiz).toLowerCase(), t = resolve(tmpdir()).toLowerCase(); return r === t || r.startsWith(t + (r.includes("\\") ? "\\" : "/")); };
+
 // Sem `raiz`, só o ambiente: este arquivo não importa ops/comum/raizes.mjs porque o gateway o roda de uma cópia.
 export function urlDoBanco({ raiz, env = process.env } = {}) {
   const doAmbiente = String(env.BRAIN_DB_URL ?? "").trim();
   if (doAmbiente) return doAmbiente;
   if (!raiz) return null;
+  if (naCorridaDeTestes() && !raizTemporaria(raiz)) return null;
   const arquivo = join(raiz, ".env");
   if (!existsSync(arquivo)) return null;
   const linha = readFileSync(arquivo, "utf8").split(/\r?\n/).find((l) => l.startsWith("BRAIN_DB_URL="));

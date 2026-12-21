@@ -1,4 +1,5 @@
 import test from "node:test";
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -83,4 +84,29 @@ test("parar: stop por padrão, down -v só ao apagar o volume, com o projeto do 
   assert.deepEqual(apagar.args, [...comProjeto, "down", "-v"]);
   assert.deepEqual(comandoDeSubir({ workspace: "/w", projeto: "p", fixarProjeto: true }).args, [...comProjeto, "up", "-d"]);
   assert.deepEqual(apagar.env, { BRAIN_DB_PROJETO: "p" });
+});
+
+// 21/12/2026: um `npm test` com a BRAIN_DB_URL de produção no ambiente gravou conversas falsas no banco de verdade.
+test("sob o runner de testes, a BRAIN_DB_URL herdada de produção não é usada nem o .env de uma raiz real", async (t) => {
+  const BANCO = pathToFileURL(new URL("./banco.mjs", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")).href;
+  const real = mkdtempSync(join(process.cwd(), ".raiz-real-")); t.after(() => rmSync(real, { recursive: true, force: true }));
+  writeFileSync(join(real, ".env"), "BRAIN_DB_URL=postgres://prod:x@127.0.0.1:1/producao\n");
+  const temp = mkdtempSync(join(tmpdir(), "banco-")); t.after(() => rmSync(temp, { recursive: true, force: true }));
+  writeFileSync(join(temp, ".env"), "BRAIN_DB_URL=postgres://tmp:x@127.0.0.1:1/tmp\n");
+  const ler = (env, raiz) => JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e",
+    `import { urlDoBanco } from ${JSON.stringify(BANCO)}; console.log(JSON.stringify(urlDoBanco({ raiz: ${JSON.stringify(raiz)} })))`],
+  { env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot ?? "", ...env }, encoding: "utf8" }));
+  const PROD = "postgres://prod:x@127.0.0.1:1/producao";
+  // Primeiro processo da corrida (sem a marca): a URL herdada some.
+  assert.equal(ler({ NODE_TEST_CONTEXT: "child-v8", BRAIN_DB_URL: PROD }, join(temp, "nao-existe")), null);
+  assert.equal(ler({ NODE_TEST_CONTEXT: "child-v8", BRAIN_DB_URL: PROD }, real), null);
+  // A do banco de teste passa.
+  assert.equal(ler({ NODE_TEST_CONTEXT: "child-v8", BRAIN_DB_URL: PROD, BRAIN_DB_URL_TESTE: PROD }, real), PROD);
+  // Filho de um teste (já com a marca): a URL que o teste pôs de propósito vale.
+  assert.equal(ler({ NODE_TEST_CONTEXT: "child-v8", BRAIN_TESTE_ISOLADO: "1", BRAIN_DB_URL: "postgres://x:y@127.0.0.1:1/z" }, real), "postgres://x:y@127.0.0.1:1/z");
+  // .env: raiz temporária vale, raiz real não.
+  assert.equal(ler({ NODE_TEST_CONTEXT: "child-v8" }, temp), "postgres://tmp:x@127.0.0.1:1/tmp");
+  // Fora do runner (produção) nada muda.
+  assert.equal(ler({ BRAIN_DB_URL: PROD }, real), PROD);
+  assert.equal(ler({}, real), "postgres://prod:x@127.0.0.1:1/producao");
 });
