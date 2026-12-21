@@ -38,6 +38,7 @@ import { lerPassos, lerTurnoAtual, lerTurnos, registrarPasso as gravarPasso } fr
 import { fimDaSaida } from '../publico/passos.mjs';
 import { mascarar, segredosPadrao } from '../../ops/comum/mascara.mjs';
 import { criarRetomada, criarTurnosEmCurso, matarClaudeOrfao, notaDoContinuar, PASTA_DOS_TURNOS } from './retomar-chat.mjs';
+import { trocaDoTurno } from './troca-do-turno.mjs';
 import { turnoNoGateway } from '../../ops/agente/turno-no-gateway.mjs';
 import { criarEsteira } from '../../ops/esteira/esteira.mjs';
 import { criarExecutorDeRotinas } from '../../ops/rotinas/executor-claude.mjs';
@@ -323,13 +324,12 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
   const gravarRetomado = async (t, r) => {
     const anexos = Array.isArray(t.anexos) && t.anexos.length ? t.anexos.map(nome => ({ nome })) : null;
     const pergunta = { role: 'user', texto: t.texto ?? '', ...(typeof t.skill === 'string' && { skill: t.skill }), ...(anexos && { anexos }) };
-    const doMeio = (r.noMeio ?? []).filter(m => typeof m?.texto === 'string').map(m => ({ role: 'user', texto: m.texto, ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.anexos?.length && { anexos: m.anexos.map(nome => ({ nome })) }) }));
     const texto = mascarar(String(r.mensagem ?? ''), segredosPadrao()) || '(sem texto)';
     const modelo = r.modelo ?? t.modelo ?? t.escolha?.modelo ?? null;
     const fala = { role: 'assistant', texto, ...(modelo && { modelo }), ...(Number.isFinite(r.custo) && { custo: r.custo }), ...(r.uso && { uso: r.uso }), ...(r.interrompido && { interrompido: true, continuar: r.continuar }), retomada: true };
     const comConta = t.motor === 'claude-code' && typeof t.conta === 'string' && contasClaudeLigado();
     try {
-      await conversas.registrar(t.dono, { id: t.conversa, projeto: typeof t.projeto === 'string' ? t.projeto : null, modelo: t.motor === 'claude-code' ? (t.modelo ?? null) : (t.escolha?.modelo ?? null), esforco: (t.motor === 'claude-code' ? t.esforco : t.escolha?.esforco) ?? null, ...(t.agente && { agente: t.agente }), ...(comConta && { contaClaude: t.conta }), mensagens: [pergunta, ...doMeio, fala, ...pendentesDoMeio(r)] });
+      await conversas.registrar(t.dono, { id: t.conversa, projeto: typeof t.projeto === 'string' ? t.projeto : null, modelo: t.motor === 'claude-code' ? (t.modelo ?? null) : (t.escolha?.modelo ?? null), esforco: (t.motor === 'claude-code' ? t.esforco : t.escolha?.esforco) ?? null, ...(t.agente && { agente: t.agente }), ...(comConta && { contaClaude: t.conta }), mensagens: [...trocaDoTurno(pergunta, r, fala), ...pendentesDoMeio(r)] });
     } catch (e) { if (!e?.status) console.error(`Painel: a conversa retomada não foi gravada: ${e?.message ?? e}`); }
     if (t.motor === 'openclaw' && Number.isFinite(r.custo)) { try { await gastos.registrar({ pessoa: t.dono, conversa: t.conversa, modelo, custo: r.custo }); } catch { /* sem banco */ } }
     if (!r.interrompido && !r.parado && t.podePropor) { try { await proporRotinaDaFala(raiz, t.dono, t.agente ?? REVY, texto, agora()); } catch { /* a fala já foi */ } }
@@ -1629,11 +1629,10 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             // Turno que terminou (respondido ou parado): o guardado de um Continuar antigo sai, usado ou não (o aviso dele já não é a última fala).
             if (typeof dados.conversa === 'string') turnosDoChat.apagarContinuar(dados.conversa.toLowerCase());
             const pergunta = {role:'user',texto:dados.texto,...(typeof dados.skill === 'string' && {skill:dados.skill}),...(anexos && {anexos:anexos.map(nome => ({nome}))})};
-            // As mensagens que o Claude leu no meio do turno ficam entre a pergunta e a resposta, que já conta com elas.
-            const doMeio = (r.noMeio ?? []).map(m => ({role:'user',texto:m.texto,quando:m.quando,...(m.anexos?.length && {anexos:m.anexos.map(nome => ({nome}))})}));
+            // As mensagens que o Claude leu no meio do turno ficam onde ele as leu, entre os blocos da resposta (troca-do-turno.mjs).
             const fala = {role:'assistant',texto:r.mensagem,modelo:r.modelo,...(r.uso && {uso:r.uso})};
             // A apresentação não grava a pergunta: o pedido escondido nunca é mensagem do dono.
-            try { await conversas.registrar(quem,{id:dados.conversa,projeto:typeof dados.projeto === 'string' ? dados.projeto : null,modelo:modeloCC,esforco:dados.esforco ?? null,...(motor && {agente:motor.agente}),...(comConta && {contaClaude:conta}),mensagens:desfazerApresentacao ? [fala] : [pergunta,...doMeio,fala,...pendentesDoMeio(r)]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
+            try { await conversas.registrar(quem,{id:dados.conversa,projeto:typeof dados.projeto === 'string' ? dados.projeto : null,modelo:modeloCC,esforco:dados.esforco ?? null,...(motor && {agente:motor.agente}),...(comConta && {contaClaude:conta}),mensagens:desfazerApresentacao ? [fala] : [...trocaDoTurno(pergunta,r,fala),...pendentesDoMeio(r)]}); } catch (e) { if (!e?.status) console.error(`Painel: a conversa não foi gravada pelo servidor: ${e?.message ?? e}`); }
             desfazerApresentacao?.concluir();
             await proporDaFala(quem,motor,r.mensagem);
             avisoDeAgente.avisar({pessoa:quem,agente:motor?.agente ?? null,evento:'resposta',titulo:RESPONDEU,conversa:dados.conversa}).catch(() => {});

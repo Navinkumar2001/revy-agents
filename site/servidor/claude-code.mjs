@@ -38,6 +38,7 @@ import { agentesDaPessoa, lerPessoas, pastaDoAgente } from '../../ops/pessoas/pe
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno, separarResumo } from '../../ops/claude-code/commit.mjs';
+import { partesDoTurno } from '../publico/partes-do-turno.mjs';
 import { ondeEstaASessao, rodar as rodarPadrao, SEM_CHAVE, TOOLS_LEITURA, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execucao.mjs';
 import { ambienteDoFilho, somarConfigGit } from '../../ops/claude-code/ambiente.mjs';
 import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
@@ -101,6 +102,9 @@ const NOTA_RECOMECO = '[Painel: a sessão anterior desta conversa não abriu no 
 // "Rodar agora" (ou Esc) sem texto novo: o passo em curso é cortado e o turno novo precisa de uma `user` para começar. As mensagens
 // do dono que ainda esperavam entram junto, antes desta.
 export const PAROU_PARA_OUVIR = '[Painel: o dono cortou o passo em curso para você ler já as mensagens dele acima. Responda a elas antes de usar qualquer ferramenta; depois siga o trabalho, se o pedido dele não mudar isso.]';
+// Vai junto de toda mensagem que o dono manda com o turno em curso (mensagemNoMeio): o trabalho não para, mas ele precisa de
+// resposta logo, em texto, antes do próximo passo. Sem isso o Claude lia a mensagem e seguia calado até o fim do turno.
+export const OUVIU_NO_MEIO = '[Painel: o dono mandou a mensagem acima enquanto você trabalhava. Antes do próximo passo, responda a ela em texto, curto e direto: se é uma pergunta, a resposta; se é um pedido, em uma ou duas frases o que entendeu e o que vai fazer. Depois siga o trabalho, já ajustado ao que ele disse. Se ele pediu para parar, pare e espere.]';
 const NOTA_PARADO ='[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]';
 // Caminho absoluto: a worktree da conversa não é a pasta privado/ do dono, e o Read do Claude Code abre imagem e PDF.
 // As skills do superpowers mandam criar worktree, fazer merge e abrir PR (using-git-worktrees e
@@ -434,24 +438,42 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       entrada.controle = c;
       for (const m of entrada.espera.splice(0)) m.entregue = c.enviar(m.pedido, m.id) === true;
     };
+    // O turno em linha (partes-do-turno.mjs): as ferramentas, os textos entre elas e onde cada mensagem do meio foi lida, com o
+    // que ele tinha acabado de escrever (`escrito`, o último parcial). É o que a conversa gravada usa para ficar na ordem do
+    // tempo: o bloco de antes, a mensagem, a resposta a ela e o resto. A tela corta igual, com os passos (passos.mjs, juntar).
+    const linha = [];
+    let escrito = '';
+    const naLinha = (e) => {
+      if (e?.tipo === 'parcial') { if (typeof e.texto === 'string') escrito = e.texto; return; }
+      if (e?.tipo === 'texto' && typeof e.texto === 'string' && e.texto.trim()) linha.push({ tipo: 'texto', texto: e.texto });
+      else if (e?.tipo === 'passo' && e.fase === 'inicio') linha.push({ tipo: 'passo' });
+      if (e?.tipo === 'texto' || (e?.tipo === 'passo' && e.fase === 'inicio')) escrito = '';
+    };
     const leu = (idm) => {
       const m = entrada.meio.find((x) => x.id === idm);
       if (!m || m.lida) return;
       m.lida = true;
+      linha.push({ tipo: 'lida', id: idm, parcial: escrito }); escrito = '';
       passo({ tipo: 'lida', id: idm });
       entrada.mudouMeio();
     };
     const doMeio = (lidas) => entrada.meio.filter((m) => m.lida === lidas).map(({ id: idm, texto: t, anexos: a, quando }) => ({ id: idm, texto: t, ...(a.length && { anexos: a }), quando }));
+    // As lidas que contam (a que voltou como não lida, semResposta, não corta nada).
+    const cortesValidos = () => { const lidas = new Set(entrada.meio.filter((m) => m.lida).map((m) => m.id)); return linha.filter((i) => i.tipo !== 'lida' || lidas.has(i.id)); };
+    // `partes`: a troca na ordem do tempo, [{ fala } | { meio: id }], só quando alguma lida cortou o turno (server.mjs grava assim).
     const comMeio = (r) => {
       const noMeio = doMeio(true), naoLidas = doMeio(false);
-      return { ...r, ...(noMeio.length && { noMeio }), ...(naoLidas.length && { naoLidas }) };
+      const partes = noMeio.length ? partesDoTurno(cortesValidos(), r.mensagem ?? '').map((x) => (x.tipo === 'meio' ? { meio: x.id } : { fala: mascarar(separarResumo(x.texto).resposta, segredos()) })) : [];
+      if (partes.length) partes[partes.findLastIndex((x) => 'fala' in x)].fala = r.mensagem ?? '';
+      return { ...r, ...(noMeio.length && { noMeio }), ...(naoLidas.length && { naoLidas }), ...(partes.length > 1 && { partes }) };
     };
     // A vaga global do processo `claude` sai logo antes do ocupados.set: daqui ao try não há throw, e o finally a solta.
     const soltarVaga = vagas.tentar();
     if (!soltarVaga) throw erro(503, SEM_VAGA_DO_CLAUDE);
     ocupados.set(trava, entrada);
     falhas.limpar(pessoa, id);
-    const { passo, aoEvento } = passosDoTurno(id);
+    const { passo, aoEvento: gravarEvento } = passosDoTurno(id);
+    const aoEvento = (e) => { naLinha(e); gravarEvento(e); };
     // Execução do agente de Prospecção (token do MCP): fecha logo que o claude acaba e, sem falta, no finally.
     let execProsp = null, notaDoCartao = null;
     const soltarExecucao = async (estado) => { if (execProsp) { const e = execProsp; execProsp = null; try { await fecharExecucao(prospeccaoDoPainel.banco, e.id, estado); } catch (err) { console.error(`Painel: não fechei a execução da prospecção: ${err?.message ?? err}`); } } };
@@ -626,7 +648,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const { resposta, resumo } = resumoDoTurno(r.textos?.length ? r.textos : [r.texto]);
       const f = await ciclo.fechar({ conversa: id, resumo });
       // Mensagem que chegou com o turno fechando abre outro turno no mesmo processo: cada um responde, e as falas vão juntas.
-      const falas = (r.falas ?? []).map((t) => separarResumo(t).resposta).filter((t) => t.trim());
+      // A fala de um turno que fechava quando a mensagem do meio chegou já fica no bloco de antes dela (partes-do-turno.mjs): não repete.
+      const ditas = new Set(cortesValidos().filter((i) => i.tipo === 'lida' && i.parcial.trim()).map((i) => separarResumo(i.parcial).resposta.trim()));
+      const falas = (r.falas ?? []).map((t) => separarResumo(t).resposta).filter((t) => t.trim() && !ditas.has(t.trim()));
       // Turno cortado sem `result` (semResposta): a fala dele ficou pela metade e não entra; valem as dos turnos que fecharam.
       let mensagem = (falas.length > 1 || (semResposta.length && falas.length) ? falas.join('\n\n') : resposta) || '(sem texto)';
       // Prospecção: proposta só se aprova no cartão; opção de "aprovar" na fala sai e uma linha aponta o cartão.
@@ -670,7 +694,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     if (!t?.ouvindo || t.fase !== 'rodando' || t.parar.signal.aborted) return { entregue: false };
     const m = {
       id: randomUUID(), texto: semFormatoDoPainel(conferida.texto), anexos: conferida.arquivos.map((a) => a.nome), quando: agora(), entregue: false, lida: false,
-      pedido: conferida.arquivos.length ? `${notaDeAnexosDoClaude(conferida.arquivos.map((a) => a.caminho))}\n\n${conferida.texto}` : conferida.texto,
+      pedido: `${conferida.arquivos.length ? `${notaDeAnexosDoClaude(conferida.arquivos.map((a) => a.caminho))}\n\n` : ''}${conferida.texto}\n\n${OUVIU_NO_MEIO}`,
     };
     if (!t.controle) { t.espera.push(m); t.meio.push(m); t.mudouMeio?.(); return { entregue: true, id: m.id }; }
     // Sem await entre interromper e enviar: o turno cortado já tem a mensagem que abre o próximo.
@@ -881,7 +905,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   }
   // Com modelo, esforço e conta: a página recarregada no meio do turno reabre a conversa como estava.
   // As etapas da esteira entram com o card e a etapa: a conversa do card adota o turno como qualquer outro.
-  const andamento = (pessoa) => [...ocupados.values(), ...etapas.values()].filter((t) => t.dono === pessoa && !t.resumo).map(({ conversa, texto, desde, esforco, conta, modelo, modeloClaude, agente, card, etapa }) => ({ conversa, texto, desde, modelo, ...(card !== undefined && { modeloClaude: modeloClaude ?? null }), ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(card !== undefined && { card, etapa }) }));
+  // `meio`: as mensagens do meio do turno, para a página que abre com ele rodando (F5) pô-las no lugar em que ele as leu.
+  const andamento = (pessoa) => [...ocupados.values(), ...etapas.values()].filter((t) => t.dono === pessoa && !t.resumo).map(({ conversa, texto, desde, esforco, conta, modelo, modeloClaude, agente, card, etapa, meio }) => ({ conversa, texto, desde, modelo, ...(card !== undefined && { modeloClaude: modeloClaude ?? null }), ...(agente && { agente }), ...(esforco && { esforco }), ...(conta && { conta }), ...(card !== undefined && { card, etapa }), ...(Array.isArray(meio) && meio.length && { meio: meio.map(({ id: idm, texto: t, anexos: a, quando, lida }) => ({ id: idm, texto: t, anexos: a, quando, lida })) }) }));
 
 
   const navegador = (conversa) => (typeof conversa === 'string' && UUID.test(conversa) ? ciclo.navegador(conversa.toLowerCase()) : 'nenhum');
