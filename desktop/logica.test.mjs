@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, calarAviso, conversaDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, calarAviso, conversaDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal } from "./logica.mjs";
 
 test("endereço digitado vira a origem do painel, só https fora do computador", () => {
   assert.equal(normalizarEndereco("painel.exemplo.com.br"), "https://painel.exemplo.com.br");
@@ -125,4 +125,10 @@ test("primeira tela: no Windows, a escolha do modo; no Mac, só o servidor, e o 
   assert.deepEqual(primeiraTela({ modo: null }, "darwin"), { tela: "primeira" });
   assert.deepEqual(primeiraTela({ modo: "local", endereco: "http://127.0.0.1:8787" }, "darwin"), { tela: "primeira", limpar: true });
   assert.deepEqual(primeiraTela({ modo: "remoto", endereco: "https://painel.exemplo.com" }, "darwin"), { painel: "https://painel.exemplo.com" });
+});
+
+test("depois de ligar o modo local o app abre as Configurações do painel; o passo só entra se for um nome simples", () => {
+  assert.equal(enderecoDasConfiguracoes("http://127.0.0.1:8787"), "http://127.0.0.1:8787/configuracoes");
+  assert.equal(enderecoDasConfiguracoes("http://127.0.0.1:8787", "github"), "http://127.0.0.1:8787/configuracoes#github");
+  assert.equal(enderecoDasConfiguracoes("http://127.0.0.1:8787", "x#y"), "http://127.0.0.1:8787/configuracoes");
 });

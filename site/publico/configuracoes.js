@@ -8,6 +8,7 @@ import { criarWhatsappPessoal } from '/whatsapp-pessoal.mjs';
 import { separarConexoes } from '/contas-lista.mjs';
 import { montarTelegram, pareado } from '/telegram-conexao.mjs';
 import { mostrarAviso } from '/toast.mjs';
+import { esperarLoginDoClaude } from '/claude-login-espera.mjs';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -51,6 +52,10 @@ const espera = (txt) => `<p class="cx-espera"><span class="cx-anel" aria-hidden=
 const erro = () => (st.erro ? `<p class="cx-erro" role="alert">${esc(st.erro)}</p>` : '');
 const btn = (a, txt, cls = 'acao', extraAttr = '') => `<button type="button" class="${cls}" data-a="${a}"${extraAttr}>${txt}</button>`;
 const etiqueta = '<span class="cx-etiqueta">Opcional · pode fazer depois</span>';
+// Dentro do app de desktop (modo local): o preparo do Desenvolvedor que só o app faz (baixar o GitHub CLI e o navegador
+// dos testes) abre a tela dele. No navegador comum não há a ponte e nada disso aparece.
+const noApp = () => Boolean(st.cfg?.desktop && window.revyApp?.prepararDesenvolvedor);
+const devNoApp = () => (noApp() ? `<p class="cx-dica">O navegador que o Desenvolvedor usa para testar as telas se baixa no app.</p><div>${btn('dev-app', 'Preparar o Desenvolvedor', 'acao')}</div>` : '');
 const avisoOk = () => (st.aviso ? `<p class="cx-aviso-ok" role="status">${esc(st.aviso)}</p>` : '');
 
 const CORPO = {
@@ -69,12 +74,12 @@ const CORPO = {
       const uso = logada
         ? `<span class="cx-uso">${gasto === null ? '<span>Uso ainda não lido</span>' : `<span>${gasto}% usado nas 5 horas</span><span class="cx-barra" aria-hidden="true"><i data-p="${gasto}"></i></span>`}</span>`
         : '<span class="cx-uso"><span>Login expirou</span></span>';
-      const login = st.entrando === conta.nome ? `<div class="cx-sub cx-conta-login">${abrir(st.loginUrl, 'Abrir o login do Claude')}${lista([`Entre na conta "${esc(conta.nome)}" na página que abriu.`, 'Copie o código que o Claude mostrar e cole aqui.'])}${campo('codigo-conta', 'Código do Claude', 'Cole o código', 'text')}<div class="wpp-acoes">${btn('codigo-ok', 'Confirmar', 'primary-button passo-ligar', ` data-v="${esc(conta.nome)}"`)}${btn('entrar-x', 'Cancelar', 'acao fantasma')}</div>${erro()}</div>` : '';
+      const login = st.entrando === conta.nome ? `<div class="cx-sub cx-conta-login">${abrir(st.loginUrl, 'Abrir o login do Claude')}${lista([`Entre na conta "${esc(conta.nome)}" na página que abriu e autorize.`, 'Se entrou direto, é só esperar: esta tela segue sozinha.'])}${espera('Esperando o login do Claude…')}${campo('codigo-conta', 'Se o navegador mostrar um código, cole aqui', 'Cole o código', 'text')}<div class="wpp-acoes">${btn('codigo-ok', 'Confirmar', 'primary-button passo-ligar', ` data-v="${esc(conta.nome)}"`)}${btn('entrar-x', 'Cancelar', 'acao fantasma')}</div>${erro()}</div>` : '';
       return `<li class="cx-conta-li"><span class="ponto ${logada ? 'ok' : 'falta'}"></span>${nome}${uso}${login}</li>`;
     }).join('');
     let nova = `<div>${btn('nova', '+ Adicionar outra conta do Claude', 'acao cx-mais')}</div>`;
     if (st.novaConta === 'nome') nova = `<div class="cx-sub">${campo('nome-nova', 'Nome da conta nova', 'trabalho', 'text', st.novaNome)}<p class="cx-dica">Minúsculas, números e hífen.</p><div class="wpp-acoes">${btn('nova-login', 'Abrir o login do Claude', 'primary-button passo-ligar', st.espera ? ' disabled' : '')}${btn('nova-x', 'Cancelar', 'acao fantasma')}</div>${erro()}</div>`;
-    if (st.novaConta === 'codigo') nova = `<div class="cx-sub"><p class="cx-ok"><span class="ponto nada"></span>Conta "${esc(st.novaNome)}"</p>${abrir(st.loginUrl, 'Abrir o login do Claude de novo')}${lista(['Entre na outra conta do Claude na página que abriu.', 'Copie o código que o Claude mostrar e cole aqui.'])}${campo('codigo-nova', 'Código do Claude', 'Cole o código', 'text')}<div class="wpp-acoes">${btn('nova-ok', 'Confirmar', 'primary-button passo-ligar', st.espera ? ' disabled' : '')}${btn('nova-x', 'Cancelar', 'acao fantasma')}</div>${erro()}</div>`;
+    if (st.novaConta === 'codigo') nova = `<div class="cx-sub"><p class="cx-ok"><span class="ponto nada"></span>Conta "${esc(st.novaNome)}"</p>${abrir(st.loginUrl, 'Abrir o login do Claude de novo')}${lista(['Entre na outra conta do Claude na página que abriu e autorize.', 'Se entrou direto, é só esperar: esta tela segue sozinha.'])}${espera('Esperando o login do Claude…')}${campo('codigo-nova', 'Se o navegador mostrar um código, cole aqui', 'Cole o código', 'text')}<div class="wpp-acoes">${btn('nova-ok', 'Confirmar', 'primary-button passo-ligar', st.espera ? ' disabled' : '')}${btn('nova-x', 'Cancelar', 'acao fantasma')}</div>${erro()}</div>`;
     return `${h}<p class="cx-por">Move o Desenvolvedor e o chat com o Claude.</p><ul class="cx-contas">${contas}</ul>`
       + `<p class="cx-dica">Dá para ter mais de uma conta. Quando o limite de uma acaba, a outra segue, e em cada card ou conversa você escolhe qual usar.</p>${nova}`;
   },
@@ -101,9 +106,12 @@ const CORPO = {
   },
   github() {
     const g = st.cfg.github;
-    if (g.logado) return `<h2>GitHub</h2><p class="cx-por">Onde o Desenvolvedor entrega o código.</p>${ok(g.conta ? `Conectado · ${esc(g.conta)}` : 'Conectado')}`;
-    if (!g.gh) return `<h2>GitHub</h2><p class="cx-por">Onde o Desenvolvedor entrega o código.</p><p class="cx-indisponivel">${st.cfg.desktop ? 'Falta o GitHub CLI neste computador. Abra o app da Revy e use <b>Preparar o Desenvolvedor</b>.' : 'Na sua VPS o GitHub é configurado pelo terminal: rode <code>gh auth login</code>.'} Enquanto isso, este passo não conta.</p>`;
-    if (st.gh === 'nada') return `<h2>GitHub</h2><p class="cx-por">Onde o Desenvolvedor entrega o código. Você entra com a sua conta, sem senha nem token.</p><div>${btn('gh', st.espera ? 'Pedindo o código…' : 'Entrar no GitHub', 'primary-button passo-ligar', st.espera ? ' disabled' : '')}</div>${erro()}<p class="cx-dica">Não tem conta? Crie grátis em <a href="${LINKS.githubCadastro}" target="_blank" rel="noopener noreferrer">github.com/signup</a>.</p>`;
+    if (g.logado) return `<h2>GitHub</h2><p class="cx-por">Onde o Desenvolvedor entrega o código.</p>${ok(g.conta ? `Conectado · ${esc(g.conta)}` : 'Conectado')}${devNoApp()}`;
+    if (!g.gh) {
+      if (noApp()) return `<h2>GitHub</h2><p class="cx-por">Onde o Desenvolvedor entrega o código.</p><p class="cx-indisponivel">Falta o GitHub CLI neste computador. O app baixa e entra com você, junto com o navegador dos testes.</p><div>${btn('dev-app', 'Preparar o Desenvolvedor', 'primary-button passo-ligar')}</div>`;
+      return `<h2>GitHub</h2><p class="cx-por">Onde o Desenvolvedor entrega o código.</p><p class="cx-indisponivel">${st.cfg.desktop ? 'Falta o GitHub CLI neste computador. Abra o app da Revy e use <b>Preparar o Desenvolvedor</b>.' : 'Na sua VPS o GitHub é configurado pelo terminal: rode <code>gh auth login</code>.'} Enquanto isso, este passo não conta.</p>`;
+    }
+    if (st.gh === 'nada') return `<h2>GitHub</h2><p class="cx-por">Onde o Desenvolvedor entrega o código. Você entra com a sua conta, sem senha nem token.</p><div>${btn('gh', st.espera ? 'Pedindo o código…' : 'Entrar no GitHub', 'primary-button passo-ligar', st.espera ? ' disabled' : '')}</div>${erro()}<p class="cx-dica">Não tem conta? Crie grátis em <a href="${LINKS.githubCadastro}" target="_blank" rel="noopener noreferrer">github.com/signup</a>.</p>${devNoApp()}`;
     return '<h2>GitHub</h2><p class="cx-por">Copie o código, abra o GitHub e cole lá.</p>'
       + `<div class="cx-codigo"><strong>${esc(st.ghCodigo)}</strong>${btn('copiar', 'Copiar', 'acao', ` data-v="${esc(st.ghCodigo)}"`)}</div>`
       + abrir(LINKS.github, 'Abrir github.com/login/device', ' data-a="gh-abriu"')
@@ -196,12 +204,31 @@ async function comecarLogin(nome, aba) {
   try { r = await api('/api/claude-contas/adicionar', { nome }); } catch (e) { aba?.close(); throw e; }
   st.loginUrl = r.url;
   if (aba && r.url) aba.location.href = r.url;
+  // Sem a aba vazia (o app de desktop não abre about:blank), o link vai direto: o app manda https ao navegador.
+  else if (r.url) window.open(r.url, '_blank', 'noopener');
   if (!st.cfg.claude.contas.some((c) => c.nome === nome)) st.cfg.claude.contas.push({ nome, estado: 'expirou', uso: null });
 }
 async function confirmarCodigo(nome, codigo) {
   if (!codigo) throw new Error('Cole o código que o Claude mostrou.');
   await api('/api/claude-contas/codigo', { nome, codigo });
   await recarregar();
+}
+
+// O login que termina sozinho (no PC da pessoa o navegador alcança o CLI e não há código): a tela espera e segue.
+// Cada login aberto ganha uma vez; cancelar, confirmar o código ou abrir outro login para a espera anterior.
+let vezDoLogin = 0;
+function esperarSozinho(nome) {
+  const vez = ++vezDoLogin;
+  const vivo = () => vez === vezDoLogin && (st.entrando === nome || (st.novaConta === 'codigo' && st.novaNome === nome));
+  esperarLoginDoClaude({ pedir: api, nome, vivo }).then(async (estado) => {
+    if (!estado || !vivo()) return;
+    vezDoLogin++;
+    if (estado.estado !== 'logado') { st.erro = 'O login do Claude não terminou. Clique em Entrar de novo.'; return pintar({ fundo: true }); }
+    st.entrando = null; if (st.novaNome === nome) st.novaConta = null; st.erro = '';
+    await recarregar();
+    pintar();
+    mostrarAviso('Claude conectado.');
+  });
 }
 
 // ---------- GitHub ----------
@@ -251,18 +278,18 @@ document.addEventListener('click', async (e) => {
     case 'seguir': case 'pular': return ir(atual + 1);
     case 'voltar': return ir(atual - 1);
     case 'concluir': vista = 'resumo'; history.replaceState(null, '', '#resumo'); break;
-    case 'entrar': { const nome = b.dataset.v, aba = abaVazia(); st.entrando = nome; st.novaConta = null; return ocupado(() => comecarLogin(nome, aba)).then(() => $('codigo-conta')?.focus()); }
-    case 'entrar-x': st.entrando = null; st.erro = ''; break;
+    case 'entrar': { const nome = b.dataset.v, aba = abaVazia(); st.entrando = nome; st.novaConta = null; vezDoLogin++; return ocupado(async () => { await comecarLogin(nome, aba); esperarSozinho(nome); }).then(() => $('codigo-conta')?.focus()); }
+    case 'entrar-x': st.entrando = null; st.erro = ''; vezDoLogin++; break;
     case 'codigo-ok': { const nome = b.dataset.v, codigo = $('codigo-conta')?.value.trim(); return ocupado(async () => { await confirmarCodigo(nome, codigo); st.entrando = null; }); }
     case 'renomear': st.renomeando = b.dataset.v; pintar(); $(`nome-${st.cfg.claude.contas.findIndex((c) => c.nome === b.dataset.v)}`)?.select(); return;
     case 'nome-ok': { const de = b.dataset.v, para = nomeDaConta($(`nome-${b.dataset.i}`)?.value); return ocupado(async () => { if (para && para !== de) { await api('/api/claude-contas/renomear', { de, para }); await recarregar(); } st.renomeando = null; }); }
     case 'nova': st.novaConta = 'nome'; st.entrando = null; st.erro = ''; pintar(); $('nome-nova')?.focus(); return;
-    case 'nova-x': st.novaConta = null; st.erro = ''; break;
+    case 'nova-x': st.novaConta = null; st.erro = ''; vezDoLogin++; break;
     case 'nova-login': {
       const nome = nomeDaConta($('nome-nova')?.value) || 'trabalho';
       if (st.cfg.claude.contas.some((c) => c.nome === nome && c.estado === 'logado')) { st.erro = `Já existe uma conta "${nome}". Escolha outro nome.`; break; }
       st.novaNome = nome; const aba = abaVazia();
-      return ocupado(async () => { await comecarLogin(nome, aba); st.novaConta = 'codigo'; }).then(() => $('codigo-nova')?.focus());
+      return ocupado(async () => { await comecarLogin(nome, aba); st.novaConta = 'codigo'; esperarSozinho(nome); }).then(() => $('codigo-nova')?.focus());
     }
     case 'nova-ok': { const codigo = $('codigo-nova')?.value.trim(); return ocupado(async () => { await confirmarCodigo(st.novaNome, codigo); st.novaConta = null; }); }
     case 'via': st.dsVia = b.dataset.v; st.erro = ''; break;
@@ -272,6 +299,7 @@ document.addEventListener('click', async (e) => {
     case 'cp-manter': st.cpTrocar = false; st.erro = ''; break;
     case 'app': { const app = SUGESTOES.find((s) => s.id === b.dataset.v); if (!app) return; if (!dialogo.open) dialogo.showModal(); ligar.ligar({ ...app, marca: `/marcas/composio/${app.id}.svg` }); return; }
     case 'gh': return ocupado(async () => { const r = await api('/api/configuracoes/github/entrar', {}); st.ghCodigo = r.codigo; st.gh = 'codigo'; esperarGithub(); });
+    case 'dev-app': window.revyApp?.prepararDesenvolvedor?.(); return;
     case 'gh-abriu': st.ghAbriu = true; setTimeout(pintar, 0); return; // o link abre a aba; a espera já corre desde o código
     case 'copiar': try { navigator.clipboard.writeText(b.dataset.v).catch(() => {}); } catch { /* sem área de transferência */ } b.textContent = 'Copiado'; setTimeout(() => { if (b.isConnected) b.textContent = 'Copiar'; }, 1500); return;
     default: return;

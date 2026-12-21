@@ -45,6 +45,8 @@
 .cx-conta-li .cx-uso{grid-column:2/4;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
 .cx-conta-li .cx-uso .cx-barra{max-width:180px;min-width:80px}
 .cx-conta-li .ponto{--c:var(--ok)}
+/* O login aberto ocupa a linha inteira da conta, embaixo do nome e do estado. */
+.cx-conta-li .cx-conta-login{grid-column:1/-1;margin-top:8px}
 .cx-conta-li input{min-height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--surface);color:var(--ink);font:500 15px Manrope,system-ui,sans-serif;width:min(200px,100%)}
 .cx-conta-li .acao{min-height:36px;font-size:13px;padding:6px 10px}
 .cx .cx-dica{margin:0;font-size:13px;line-height:1.55;color:var(--muted)}
