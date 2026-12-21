@@ -15,6 +15,9 @@ function loginFalso() {
   const feitos = [];
   return {
     feitos,
+    // O que a próxima espera devolve: null (o tempo venceu) ou { ok } (o CLI saiu sozinho).
+    fim: null,
+    async esperarFim(nome, tempo) { feitos.push(['esperar', nome, tempo]); if (this.fim instanceof Error) throw this.fim; return this.fim; },
     comecar: async (nome) => { feitos.push(['comecar', nome]); return { url: `https://claude.ai/oauth/${nome}` }; },
     codigo: async (nome, codigo) => { feitos.push(['codigo', nome, codigo]); return { ok: codigo === 'certo-123456' }; },
     encerrar: (nome) => feitos.push(['encerrar', nome]),
@@ -46,7 +49,7 @@ async function subir(t, { modulos = { contasClaude: true }, logadas, envios, gra
   const auth = { cookie: entrada.headers.get('set-cookie').split(';')[0] };
   const perfil = async () => (await fetch(url + '/api/perfil', { headers: auth })).json();
   const { csrf } = await perfil();
-  const post = async (rota, corpo) => { const r = await fetch(url + rota, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify(corpo) }); return { status: r.status, corpo: await r.json().catch(() => ({})) }; };
+  const post = async (rota, corpo, { semCsrf = false } = {}) => { const r = await fetch(url + rota, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', ...(!semCsrf && { 'x-painel-csrf': csrf }) }, body: JSON.stringify(corpo) }); return { status: r.status, corpo: await r.json().catch(() => ({})) }; };
   const rebaixar = () => writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: {}, bia: { dono: true } }));
   const get = async (rota) => (await fetch(url + rota, { headers: auth })).json();
   return { raiz, casa, login, commits, post, get, perfil, rebaixar };
@@ -55,7 +58,7 @@ const registro = (raiz) => JSON.parse(readFileSync(join(raiz, 'config', 'contas-
 
 test('módulo desligado: rotas 404 e o perfil não traz as contas', async (t) => {
   const s = await subir(t, { modulos: {} });
-  for (const r of ['adicionar', 'codigo', 'renomear', 'remover']) assert.equal((await s.post(`/api/claude-contas/${r}`, { nome: 'trabalho' })).status, 404, r);
+  for (const r of ['adicionar', 'codigo', 'esperar', 'renomear', 'remover']) assert.equal((await s.post(`/api/claude-contas/${r}`, { nome: 'trabalho' })).status, 404, r);
   assert.equal((await s.perfil()).contasClaude, undefined);
   assert.equal(s.login.feitos.length, 0);
 });
@@ -232,4 +235,43 @@ test('a conta padrão do projeto só muda pelo dono com o módulo ligado; o regi
   assert.equal((await s.post('/api/projetos/salvar', { slug, contaClaude: 'pessoal' })).status, 200);
   assert.equal(ler().contaClaude, 'trabalho', 'quem não é dono não troca');
   assert.equal((await s.get('/api/projetos')).contasClaude, undefined);
+});
+
+test('esperar: login que terminou sozinho devolve o estado logado sem código; tempo vencido devolve fim falso', async (t) => {
+  const s = await subir(t, { logadas: new Set(['trabalho']) });
+  await s.post('/api/claude-contas/adicionar', { nome: 'trabalho' });
+  const vencido = await s.post('/api/claude-contas/esperar', { nome: 'trabalho' });
+  assert.equal(vencido.status, 200);
+  assert.deepEqual(vencido.corpo, { fim: false });
+  s.login.fim = { ok: true };
+  const feito = await s.post('/api/claude-contas/esperar', { nome: 'trabalho' });
+  assert.equal(feito.status, 200);
+  assert.equal(feito.corpo.fim, true);
+  assert.equal(feito.corpo.estado.estado, 'logado');
+  // Cada chamada segura o pedido no máximo ~55 s; nenhum código passou.
+  const esperas = s.login.feitos.filter((f) => f[0] === 'esperar');
+  assert.equal(esperas.length, 2);
+  for (const [, nome, tempo] of esperas) { assert.equal(nome, 'trabalho'); assert.ok(tempo > 0 && tempo <= 55_000, String(tempo)); }
+  assert.equal(s.login.feitos.some((f) => f[0] === 'codigo'), false);
+});
+
+test('esperar: fim com erro devolve o estado de verdade; conta desconhecida é 400; login fechado passa o 409', async (t) => {
+  const s = await subir(t, { logadas: new Set() });
+  await s.post('/api/claude-contas/adicionar', { nome: 'trabalho' });
+  s.login.fim = { ok: false };
+  const r = await s.post('/api/claude-contas/esperar', { nome: 'trabalho' });
+  assert.equal(r.status, 200);
+  assert.equal(r.corpo.fim, true);
+  assert.equal(r.corpo.estado.estado, 'expirou');
+  assert.equal((await s.post('/api/claude-contas/esperar', { nome: 'outra' })).status, 400);
+  s.login.fim = Object.assign(new Error('O login dessa conta não está aberto. Clique em Entrar de novo.'), { status: 409 });
+  assert.equal((await s.post('/api/claude-contas/esperar', { nome: 'trabalho' })).status, 409);
+});
+
+test('esperar: só o dono e só com o CSRF', async (t) => {
+  const s = await subir(t);
+  assert.equal((await s.post('/api/claude-contas/esperar', { nome: 'pessoal' }, { semCsrf: true })).status, 403);
+  await s.rebaixar();
+  assert.equal((await s.post('/api/claude-contas/esperar', { nome: 'pessoal' })).status, 403);
+  assert.equal(s.login.feitos.some((f) => f[0] === 'esperar'), false);
 });
