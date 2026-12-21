@@ -43,14 +43,20 @@ export function itensDosPassos(passos, cortes = []) {
 
 // As mensagens do meio que ele leu e deixou sem resposta: depois da lida, a primeira coisa que ele fez foi outra ferramenta, sem
 // escrever nada antes. Quem ele leu e logo respondeu em texto, ou leu e fechou o turno (a resposta final já é a resposta a ela),
-// está respondida. O servidor (claude-code.mjs) roda um turno curto na mesma sessão para cada turno com alguma destas.
+// está respondida. `{ tipo: 'cutucada', ids }`: ele leu o lembrete do painel (claude-code.mjs, CUTUCADA); a calada volta a
+// esperar e vale de novo a regra, a partir dali. O servidor usa isto ao vivo (manda o lembrete na hora em que ela fica calada)
+// e no fim (roda um turno curto para a que ainda ficou calada).
 export function semRespostaNoMeio(itens) {
-  const lista = Array.isArray(itens) ? itens : [], caladas = [];
-  let esperando = [];
+  return respostasDoMeio(itens).caladas;
+}
+// As duas listas: `esperando` (lidas que ainda não tiveram nem texto nem ferramenta depois) e `caladas`.
+export function respostasDoMeio(itens) {
+  const lista = Array.isArray(itens) ? itens : [], esperando = new Set(), caladas = new Set();
   for (const it of lista) {
-    if (it?.tipo === 'lida') { if (typeof it.id === 'string') esperando.push(it.id); }
-    else if (it?.tipo === 'texto' && String(it.texto ?? '').trim()) esperando = [];
-    else if (it?.tipo === 'passo') { caladas.push(...esperando); esperando = []; }
+    if (it?.tipo === 'lida') { if (typeof it.id === 'string') esperando.add(it.id); }
+    else if (it?.tipo === 'cutucada') { for (const id of it.ids ?? []) if (caladas.delete(id)) esperando.add(id); }
+    else if (it?.tipo === 'texto' && String(it.texto ?? '').trim()) esperando.clear();
+    else if (it?.tipo === 'passo') { for (const id of esperando) caladas.add(id); esperando.clear(); }
   }
-  return caladas;
+  return { esperando: [...esperando], caladas: [...caladas] };
 }

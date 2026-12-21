@@ -38,7 +38,7 @@ import { agentesDaPessoa, lerPessoas, pastaDoAgente } from '../../ops/pessoas/pe
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno, separarResumo } from '../../ops/claude-code/commit.mjs';
-import { partesDoTurno, semRespostaNoMeio } from '../publico/partes-do-turno.mjs';
+import { partesDoTurno, respostasDoMeio, semRespostaNoMeio } from '../publico/partes-do-turno.mjs';
 import { ondeEstaASessao, rodar as rodarPadrao, SEM_CHAVE, TOOLS_LEITURA, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execucao.mjs';
 import { ambienteDoFilho, somarConfigGit } from '../../ops/claude-code/ambiente.mjs';
 import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
@@ -108,6 +108,12 @@ export const OUVIU_NO_MEIO = '[Painel: o dono mandou a mensagem acima enquanto v
 // Ele leu a mensagem do meio e seguiu para a próxima ferramenta sem responder (semRespostaNoMeio): mesmo com a instrução acima,
 // em 21 dez o Opus leu "oq ta fazendo? quantos já leu?", pensou e fechou o turno sem uma palavra sobre ela. Acabado o turno, o
 // painel roda mais um na mesma sessão só com isto, e a resposta entra logo depois da final.
+// Ele leu a mensagem do meio e foi para a próxima ferramenta sem escrever nada (semRespostaNoMeio, ao vivo): este lembrete vai na
+// hora pelo stdin e ele o lê na pausa seguinte, um passo depois, em vez de o dono esperar o fim do turno. Uma vez por mensagem;
+// não é mensagem do dono e não aparece como fala dele. Em 21 dez, num brain de verdade, o Opus "respondia" no bloco de
+// pensamento (que o dono não vê) e seguia; o turno curto do fim (RESPONDA_O_MEIO) fica como último recurso.
+const MAX_PENSAMENTO_RESPOSTA = 700;
+export const CUTUCADA = (textos) => `[Painel: você leu a mensagem do dono e não respondeu: ${textos.map((t) => `"${t}"`).join('; ')}. O que você pensa não aparece para ele. Responda a ele agora, em texto, antes da próxima ferramenta.]`;
 export const RESPONDA_O_MEIO = (textos) => `[Painel: o dono te perguntou no meio do trabalho e você não respondeu: ${textos.map((t) => `"${t}"`).join('; ')}. Responda agora, curto e direto.]`;
 const NOTA_PARADO ='[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]';
 // Caminho absoluto: a worktree da conversa não é a pasta privado/ do dono, e o Read do Claude Code abre imagem e PDF.
@@ -447,17 +453,45 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     // tempo: o bloco de antes, a mensagem, a resposta a ela e o resto. A tela corta igual, com os passos (passos.mjs, juntar).
     const linha = [];
     let escrito = '';
+    // Lembretes já mandados (CUTUCADA): id do lembrete -> ids das mensagens; `cutucadas`, as mensagens que já tiveram o seu.
+    const lembretes = new Map(), cutucadas = new Set();
+    const cutucar = () => {
+      if (!entrada.controle || !entrada.ouvindo || entrada.fase !== 'rodando' || parar.signal.aborted) return;
+      const lidas = new Map(entrada.meio.filter((m) => m.lida).map((m) => [m.id, m]));
+      const caladas = semRespostaNoMeio(cortesValidos()).filter((x) => !cutucadas.has(x) && lidas.get(x)?.texto?.trim());
+      if (!caladas.length) return;
+      const idl = randomUUID();
+      if (entrada.controle.enviar(CUTUCADA(caladas.map((x) => lidas.get(x).texto.trim())), idl) !== true) return;
+      for (const x of caladas) cutucadas.add(x);
+      lembretes.set(idl, caladas);
+    };
+    // O pensamento desde o último texto, ferramenta ou lida. Lida a mensagem do meio, o Opus costuma escrever a resposta ao dono
+    // no bloco de pensamento e ir à próxima ferramenta (21 dez: 9 de 9 vezes num brain de verdade, mesmo com o recado e com o
+    // lembrete). O dono não vê pensamento: esse, curto, vira a resposta (um `texto` antes da ferramenta, como se ele tivesse
+    // escrito). Longo, é raciocínio, e vai o lembrete.
+    let pensou = '';
     const naLinha = (e) => {
-      if (e?.tipo === 'parcial') { if (typeof e.texto === 'string') escrito = e.texto; return; }
+      if (e?.tipo === 'parcial') { if (typeof e.texto === 'string') escrito = e.texto; return null; }
+      if (e?.tipo === 'pensamento') { if (typeof e.texto === 'string') pensou = e.texto.trim(); return null; }
+      let antes = null;
       if (e?.tipo === 'texto' && typeof e.texto === 'string' && e.texto.trim()) linha.push({ tipo: 'texto', texto: e.texto });
-      else if (e?.tipo === 'passo' && e.fase === 'inicio') linha.push({ tipo: 'passo' });
-      if (e?.tipo === 'texto' || (e?.tipo === 'passo' && e.fase === 'inicio')) escrito = '';
+      else if (e?.tipo === 'passo' && e.fase === 'inicio') {
+        if (pensou && pensou.length <= MAX_PENSAMENTO_RESPOSTA && respostasDoMeio(cortesValidos()).esperando.length) {
+          antes = { tipo: 'texto', texto: pensou, doPensamento: true };
+          linha.push({ tipo: 'texto', texto: pensou });
+        }
+        linha.push({ tipo: 'passo' }); cutucar();
+      }
+      if (e?.tipo === 'texto' || (e?.tipo === 'passo' && e.fase === 'inicio')) { escrito = ''; pensou = ''; }
+      return antes;
     };
     const leu = (idm) => {
+      // O eco do lembrete: dali em diante a mensagem espera resposta de novo.
+      if (lembretes.has(idm)) { linha.push({ tipo: 'cutucada', ids: lembretes.get(idm) }); lembretes.delete(idm); pensou = ''; return; }
       const m = entrada.meio.find((x) => x.id === idm);
       if (!m || m.lida) return;
       m.lida = true;
-      linha.push({ tipo: 'lida', id: idm, parcial: escrito }); escrito = '';
+      linha.push({ tipo: 'lida', id: idm, parcial: escrito }); escrito = ''; pensou = '';
       passo({ tipo: 'lida', id: idm });
       entrada.mudouMeio();
     };
@@ -477,7 +511,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     ocupados.set(trava, entrada);
     falhas.limpar(pessoa, id);
     const { passo, aoEvento: gravarEvento } = passosDoTurno(id);
-    const aoEvento = (e) => { naLinha(e); gravarEvento(e); };
+    const aoEvento = (e) => { const antes = naLinha(e); if (antes) gravarEvento(antes); gravarEvento(e); };
     // Execução do agente de Prospecção (token do MCP): fecha logo que o claude acaba e, sem falta, no finally.
     let execProsp = null, notaDoCartao = null;
     const soltarExecucao = async (estado) => { if (execProsp) { const e = execProsp; execProsp = null; try { await fecharExecucao(prospeccaoDoPainel.banco, e.id, estado); } catch (err) { console.error(`Painel: não fechei a execução da prospecção: ${err?.message ?? err}`); } } };
