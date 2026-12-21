@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, calarAviso, conversaDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, calarAviso, conversaDoAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logica.mjs";
 
 test("endereço digitado vira a origem do painel, só https fora do computador", () => {
   assert.equal(normalizarEndereco("painel.exemplo.com.br"), "https://painel.exemplo.com.br");
@@ -131,4 +131,34 @@ test("depois de ligar o modo local o app abre as Configurações do painel; o pa
   assert.equal(enderecoDasConfiguracoes("http://127.0.0.1:8787"), "http://127.0.0.1:8787/configuracoes");
   assert.equal(enderecoDasConfiguracoes("http://127.0.0.1:8787", "github"), "http://127.0.0.1:8787/configuracoes#github");
   assert.equal(enderecoDasConfiguracoes("http://127.0.0.1:8787", "x#y"), "http://127.0.0.1:8787/configuracoes");
+});
+
+test("menu do botão direito: só o que vale onde o clique caiu", () => {
+  const tudo = { canCut: true, canCopy: true, canPaste: true, canSelectAll: true };
+  // Texto selecionado numa bolha do chat (não editável): Copiar e Selecionar tudo; nada de Recortar nem Colar.
+  assert.deepEqual(itensDoMenuDeContexto({ editFlags: tudo, isEditable: false, selectionText: "oi" }).map((i) => i.papel), ["copy", "selectAll"]);
+  // Campo de texto com seleção: os quatro.
+  assert.deepEqual(itensDoMenuDeContexto({ editFlags: tudo, isEditable: true, selectionText: "oi" }).map((i) => i.papel), ["cut", "copy", "paste", "selectAll"]);
+  // Campo de texto sem seleção: Colar e Selecionar tudo.
+  assert.deepEqual(itensDoMenuDeContexto({ editFlags: tudo, isEditable: true, selectionText: "" }).map((i) => i.papel), ["paste", "selectAll"]);
+  // O Chromium diz que não dá: o item não entra.
+  assert.deepEqual(itensDoMenuDeContexto({ editFlags: { canSelectAll: true }, isEditable: false, selectionText: "oi" }).map((i) => i.papel), ["selectAll"]);
+  assert.deepEqual(itensDoMenuDeContexto({}), []);
+});
+
+test("menu do botão direito: Copiar link sobre link http(s) ou mailto, nunca javascript:", () => {
+  const itens = itensDoMenuDeContexto({ editFlags: { canSelectAll: true }, linkURL: "https://exemplo.com/a" });
+  assert.deepEqual(itens[0], { rotulo: "Copiar link", copiar: "https://exemplo.com/a" });
+  assert.deepEqual(itens[1], { separador: true });
+  assert.equal(itens[2].papel, "selectAll");
+  assert.equal(itensDoMenuDeContexto({ linkURL: "mailto:a@b.com" })[0].copiar, "a@b.com");
+  assert.deepEqual(itensDoMenuDeContexto({ linkURL: "javascript:alert(1)" }), []);
+  assert.deepEqual(itensDoMenuDeContexto({ linkURL: "file:///C:/x" }), []);
+});
+
+test("menu da aplicação: o Editar sempre está lá (atalhos de copiar e colar), e o do app só no Mac", () => {
+  assert.ok(menuDaAplicacao(false).some((m) => m.role === "editMenu"));
+  assert.ok(menuDaAplicacao(true).some((m) => m.role === "editMenu"));
+  assert.equal(menuDaAplicacao(true)[0].role, "appMenu");
+  assert.ok(!menuDaAplicacao(false).some((m) => m.role === "appMenu"));
 });

@@ -123,3 +123,27 @@ export function primeiraTela({ modo, endereco } = {}, plataforma) {
   if (endereco) return { painel: endereco };
   return { tela: modo === "remoto" || !temModoLocal(plataforma) ? "primeira" : "modo" };
 }
+
+// Menu do botão direito: o Electron não traz um. Entram só os itens que valem onde o clique caiu (os `editFlags` do
+// Chromium): Recortar e Colar só em campo editável, Copiar só com texto selecionado. Sobre um link http(s) ou mailto,
+// "Copiar link" vem primeiro. `papel` é o role de edição do Electron; `copiar` é o texto que vai para a área de transferência.
+export function itensDoMenuDeContexto({ editFlags = {}, isEditable = false, selectionText = "", linkURL = "" } = {}) {
+  const itens = [];
+  const link = typeof linkURL === "string" && /^(https?:|mailto:)/i.test(linkURL) ? linkURL : null;
+  if (link) itens.push({ rotulo: "Copiar link", copiar: link.replace(/^mailto:/i, "") });
+  const selecao = typeof selectionText === "string" && selectionText.length > 0;
+  const edicao = [];
+  if (isEditable && editFlags.canCut && selecao) edicao.push({ rotulo: "Recortar", papel: "cut" });
+  if (editFlags.canCopy && selecao) edicao.push({ rotulo: "Copiar", papel: "copy" });
+  if (isEditable && editFlags.canPaste) edicao.push({ rotulo: "Colar", papel: "paste" });
+  if (editFlags.canSelectAll) edicao.push({ rotulo: "Selecionar tudo", papel: "selectAll" });
+  if (itens.length && edicao.length) itens.push({ separador: true });
+  return [...itens, ...edicao];
+}
+
+// O menu da aplicação, escondido na barra (autoHideMenuBar): é ele que dá Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+A e Ctrl+Z à janela
+// (no Mac, sem o menu Editar os atalhos não chegam à página). Os mesmos menus do padrão do Electron, montados aqui para não
+// depender de ele criar o padrão.
+export function menuDaAplicacao(mac) {
+  return [...(mac ? [{ role: "appMenu" }] : []), { role: "fileMenu" }, { role: "editMenu" }, { role: "viewMenu" }, { role: "windowMenu" }];
+}
