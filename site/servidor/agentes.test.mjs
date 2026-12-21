@@ -104,6 +104,23 @@ test('GET /api/agentes: devolve ultima por agente (só quando/texto/minha) e abr
   assert.ok((await r.json()).agentes.every((x) => x.ultima === null));
 });
 
+test('a ficha do agente e a memória abrindo aquecem o validador da config; a lista e quem não é dono, não', async (t) => {
+  const raiz = await fixture(t);
+  let aquecidas = 0;
+  const s = criarServidor({ raiz, senha: 'x', sincronizar: () => ({ status: 'ok' }), pausaSync: 0, validador: { aquecer: () => { aquecidas++; } } });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => { s.closeAllConnections(); s.close(r); }));
+  const url = `http://127.0.0.1:${s.address().port}`;
+  const entrar = async (usuario, senha) => ({ cookie: (await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }) })).headers.get('set-cookie').split(';')[0] });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-1'), colab = await entrar('ana', 'senha-da-ana-123');
+  await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
+  await fetch(url + '/api/agentes', { headers: dono });
+  assert.equal(aquecidas, 0);
+  await fetch(url + '/api/agentes/opcoes', { headers: colab });
+  assert.equal(aquecidas, 0);
+  for (const rota of ['/api/agentes?id=vendas', '/api/agentes/opcoes', '/api/perfil/memoria']) assert.equal((await fetch(url + rota, { headers: dono })).status, 200, rota);
+  assert.equal(aquecidas, 3);
+});
+
 test('opcoesDoAgente: contas do dono e personagens, mais os modelos prontos', async (t) => {
   const raiz = await fixture(t);
   const o = opcoesDoAgente({ raiz, env: {}, pessoa: 'gustavo' });

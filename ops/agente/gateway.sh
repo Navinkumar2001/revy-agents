@@ -87,6 +87,16 @@ fi
 # Área privada de cada perfil, fora do repo (usada pela config do spike).
 export BRAIN_PRIVADO="$ESTADO/privado"
 
+# O validador do painel (ops/agente/validador-config.mjs): o ambiente do `config validate`, num node que fica aberto e
+# valida a config em uso a cada pedido, sem subir o CLI de novo. Não gera a config: quem pede roda --so-config antes.
+# O caminho da config é o que este script escreve, com ou sem perfil.
+if [ "${1:-}" = "--validador" ]; then
+  [ -n "$PERFIL" ] && export OPENCLAW_PROFILE="$PERFIL"
+  export OPENCLAW_STATE_DIR="$ESTADO" OPENCLAW_CONFIG_PATH="$ESTADO/openclaw.json"
+  OPENCLAW_BIN="$(command -v openclaw)" || { echo "não achei o openclaw" >&2; exit 1; }
+  exec node "$MOTOR/ops/agente/validador-config.mjs" "$(paraNode "$OPENCLAW_BIN")" "$(paraNode "$WS/.env")"
+fi
+
 # A config do perfil é sempre a do repo: mudança na config se faz em ops/agente/config.mjs
 # ou em config/pessoas.json. Gera num arquivo temporário e só então move, para uma
 # falha do node não deixar config pela metade.
