@@ -38,7 +38,7 @@ import { agentesDaPessoa, lerPessoas, pastaDoAgente } from '../../ops/pessoas/pe
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno, separarResumo } from '../../ops/claude-code/commit.mjs';
-import { ondeEstaASessao, rodar as rodarPadrao, SEM_CHAVE, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execucao.mjs';
+import { ondeEstaASessao, rodar as rodarPadrao, SEM_CHAVE, TOOLS_LEITURA, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execucao.mjs';
 import { ambienteDoFilho, somarConfigGit } from '../../ops/claude-code/ambiente.mjs';
 import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
 import { TOKEN_GH } from '../../ops/rotinas/github.mjs';
@@ -808,6 +808,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     try {
       // Texto ao vivo (`parciais`), como no chat: só vai aos passos da conversa do card (passosDoTurno), nunca à esteira.
       let r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS, ...pluginDirs.filter((d) => dentroDe(pastaEsteira(raiz), d))], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, parciais: true, sinal,
+        // A resposta a card parado só lê: não edita, não roda comando, não chama ajudante.
+        ...(etapa === 'resposta' && { ferramentas: TOOLS_LEITURA }),
         aoEvento: aoEventoDoTurno, aoPergunta, aoControle, ...(envConta && { env: envConta }),
         aoSessao: () => ciclo.iniciou(id) });
       ciclo.iniciou(id);

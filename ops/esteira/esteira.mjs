@@ -1533,7 +1533,8 @@ export function criarEsteira({
         responderNoTelegram(card, fala);
       }
       if (retomarAgora) {
-        try { await retomar({ numero: card.numero }); }
+        // O que ele escreveu vai junto (já está no chat): "pode continuar, mas troque X" leva o X para a etapa.
+        try { await retomar({ numero: card.numero, texto: abertas.map((x) => x.texto).join("\n\n"), mostrar: false }); }
         catch (e) { await naConversa(card, "assistant", `Não consegui retomar agora: ${e?.message ?? e}`); }
       }
     } finally { respondendoParado.delete(chave); }
@@ -2413,7 +2414,7 @@ export function criarEsteira({
 
   // [Retomar] de um card travado: os freios zeram. Etapa em segundo plano volta à fila (o tique a começa); com o dono, abre
   // na hora. Com discordância aberta, o dono decide os achados antes.
-  async function retomar({ numero, texto = "", fala = null, anexos = [] }) {
+  async function retomar({ numero, texto = "", fala = null, anexos = [], mostrar = true }) {
     numero = numeroDoCard(numero);
     if (texto == null) texto = "";
     if (typeof texto !== "string" || (fala ?? texto).length > LIMITE_MENSAGEM) throw erro(400, "Texto inválido.");
@@ -2436,7 +2437,7 @@ export function criarEsteira({
     if (doVigia && !ultimoRetorno(lidos)) await anotar(numero, "volta", doVigia.dados);
     if (texto.trim()) {
       await receber(numero, { id: randomUUID(), texto: texto.trim() });
-      await naConversa(c, "user", (fala ?? texto).trim(), anexos);
+      if (mostrar) await naConversa(c, "user", (fala ?? texto).trim(), anexos);
     }
     await anotar(numero, "retomado", { etapa, ...(pr && { pr: true }) });
     if (pr) {
