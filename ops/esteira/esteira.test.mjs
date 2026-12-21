@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { prepararPasta } from "../claude-code/contas.mjs";
@@ -11,7 +11,8 @@ import { cardLigado, marcarFoco } from "../canal/telegram-cards.mjs";
 import { criarRotasEsteira } from "../../site/servidor/esteira.mjs";
 import { criarTelegramNoPainel } from "../../site/servidor/telegram-painel.mjs";
 import { criarAvisos } from "./avisos.mjs";
-import { corpoDaPR, criarEsteira, DESFAZER, PARADO_PELO_DONO, JA_RESPONDIDA, MANTER, NADA_LIGADO, OUTRO_CARD, pendentes, PERGUNTA_DESFAZER, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
+import { corpoDaPR, criarEsteira, DESFAZER, faltaASkill, PARADO_PELO_DONO, JA_RESPONDIDA, MANTER, NADA_LIGADO, OUTRO_CARD, pendentes, PERGUNTA_DESFAZER, PERGUNTA_DO_REPO, PERGUNTA_EXPIROU, PRAZO_DA_PERGUNTA, recomendadas, SEM_TESTES, skillExiste, skillsQueFaltam } from "./esteira.mjs";
+import { PASTA_SKILLS_DO_MOTOR } from "./skills-do-motor.mjs";
 import { criarVagas } from "../claude-code/vagas.mjs";
 import { LI } from "./voz.mjs";
 import { lerComandos, limpar, pastaDeTrabalho } from "./pasta.mjs";
@@ -125,6 +126,8 @@ function montar(t, banco, { skills = SKILLS, esteira = {}, etapas = { qa: false,
     conversas: { registrar: async (p, c) => { regs.push([p, c]); return { id: c.id }; } },
     registrarPasso: (c, ev) => passos.push([c, ev]),
     temporizador: { definir: (fn, ms) => { const x = { fn, ms, vivo: true }; timers.push(x); return x; }, limpar: (x) => { if (x) x.vivo = false; } },
+    // Sem as skills do motor por padrão: os testes de skill faltando valem como na VPS antiga. `skillsDoMotor` liga.
+    skillsDoMotor: join(home, "sem-motor"),
     ...extra,
   });
   return { raiz, home, esteira: e, chamadas, regs, syncs, passos, timers, alcances, checagens, commits, wips, entregas, descartes, git };
@@ -740,7 +743,7 @@ test("skills: a de abertura faltando trava o card; outra faltando vira aviso; pl
   await sem.esteira.ocioso();
   const c = await lerCard(banco, travado.numero);
   assert.equal(c.estado, "travou");
-  assert.match(c.motivo, /^Falta a skill grilling na VPS\./);
+  assert.equal(c.motivo, faltaASkill("grilling"));
   assert.equal(sem.chamadas.length, 0);
 
   const aviso = montar(t, banco, { skills: SKILLS.filter((s) => s !== "domain-modeling"), rodar: { grill: nunca } });
@@ -770,6 +773,27 @@ test("skills: a de abertura faltando trava o card; outra faltando vira aviso; pl
   await ate(() => conta.chamadas.length === 1);
   await conta.esteira.cancelar(naConta.numero);
   await conta.esteira.ocioso();
+});
+
+test("instalação nova, sem skill na conta: a etapa roda com as skills do motor num plugin da pasta do card", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { skills: ["domain-modeling"], skillsDoMotor: PASTA_SKILLS_DO_MOTOR, rodar: { grill: nunca } });
+  const card = await m.esteira.criarCard(PEDIDO);
+  await ate(() => m.chamadas.length === 1);
+  const plugin = join(m.raiz, "estado", "esteira", String(card.numero), "skills-do-motor");
+  assert.deepEqual(m.chamadas[0].pluginDirs, [plugin]);
+  // domain-modeling está na conta: só as outras duas vêm do motor.
+  assert.deepEqual(readdirSync(join(plugin, "skills")).sort(), ["grilling", "research-skills-matt"]);
+  assert.deepEqual(await tipos(banco, card.numero, "aviso"), [], "nada falta");
+  await m.esteira.cancelar(card.numero);
+  await m.esteira.ocioso();
+  // Com tudo na conta (a VPS do dono), a etapa roda como antes: sem plugin do motor.
+  const dono = montar(t, banco, { skillsDoMotor: PASTA_SKILLS_DO_MOTOR, rodar: { grill: nunca } });
+  const doDono = await dono.esteira.criarCard(PEDIDO);
+  await ate(() => dono.chamadas.length === 1);
+  assert.equal(dono.chamadas[0].pluginDirs, undefined);
+  await dono.esteira.cancelar(doDono.numero);
+  await dono.esteira.ocioso();
 });
 
 test("skills embutidas (run, security-review) nunca são procuradas", () => {
@@ -834,7 +858,7 @@ test("Claude Code (DeepSeek): as skills são conferidas na pasta do OpenCode, a 
   assert.equal(rodou, 0, "o DeepSeek não pode rodar sem a skill na pasta dele");
   const lido = await lerCard(banco, travado.numero);
   assert.equal(lido.estado, "travou");
-  assert.match(lido.motivo, /^Falta a skill grilling na VPS/);
+  assert.equal(lido.motivo, faltaASkill("grilling"));
   const naConta = await so.esteira.criarCard({ ...PEDIDO, modelo: "claude-code" });
   await ate(() => so.chamadas.length === 1);
   await so.esteira.cancelar(naConta.numero);
@@ -1065,7 +1089,7 @@ test("Design sem a skill frontend-design trava na etapa design; o Retomar reabre
   const c = await lerCard(banco, card.numero);
   assert.equal(c.estado, "travou");
   assert.equal(c.etapa, "design");
-  assert.match(c.motivo, /^Falta a skill frontend-design na VPS\./);
+  assert.equal(c.motivo, faltaASkill("frontend-design"));
   skill(join(m.home, ".claude", "skills"), "frontend-design");
   await m.esteira.retomar({ numero: card.numero });
   await m.esteira.ocioso();

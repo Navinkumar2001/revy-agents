@@ -1049,6 +1049,18 @@ test('rodarEtapa: o modelo do card vai ao rodar e ao andamento; Claude Code, car
   assert.deepEqual(registros.map((r) => r.modelo), Array(7).fill('claude-code'));
 });
 
+test('rodarEtapa: o plugin das skills do motor vai depois do superpowers; fora de estado/esteira não entra', async (t) => {
+  const raiz = pasta(t), recebidos = [];
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { recebidos.push(o.pluginDirs); return ok(o); } });
+  const doCard = join(raiz, 'estado', 'esteira', '7', 'skills-do-motor');
+  const etapa = (pluginDirs) => cc.rodarEtapa({ card: CARD, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], ...(pluginDirs && { pluginDirs }), sinal: new AbortController().signal });
+  await etapa(undefined);
+  await etapa([doCard]);
+  await etapa([join(raiz, 'fora'), doCard]);
+  assert.deepEqual(recebidos, [[PASTA_SUPERPOWERS], [PASTA_SUPERPOWERS, doCard], [PASTA_SUPERPOWERS, doCard]]);
+});
+
 test('rodarEtapa: o esforço do card vai ao rodar e ao andamento; card antigo sem esforço roda sem --effort', async (t) => {
   const raiz = pasta(t), recebidos = [], registros = [];
   const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };

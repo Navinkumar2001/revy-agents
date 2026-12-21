@@ -15,6 +15,7 @@ import { mensagemDeCommit, resumoDoTurno } from "../claude-code/commit.mjs";
 import { lerLimites, limiteDaConta } from "../claude-code/limites.mjs";
 import { esperarVaga } from "../claude-code/vagas.mjs";
 import { PASTA_SUPERPOWERS } from "../claude-code/superpowers.mjs";
+import { PASTA_SKILLS_DO_MOTOR, montarPluginDoMotor, temNoMotor } from "./skills-do-motor.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { mascarar, segredosPadrao } from "../comum/mascara.mjs";
 import { erro, ehObjeto as objeto } from "../comum/util.mjs";
@@ -46,6 +47,8 @@ export const PERGUNTA_DO_REPO = "Em qual repo é este pedido?";
 // O Parar do painel no card (o mesmo Parar de todo agente): o motivo marca o card parado pelo dono, que a tela mostra como
 // "Parado" e não como "Travou". O card espera a próxima mensagem ou o Retomar, na mesma sessão.
 export const PARADO_PELO_DONO = "Você parou o card.";
+// A trava sem a skill de abertura fala com quem usa o painel: nada de VPS nem de comando.
+export const faltaASkill = (nome) => `Falta a skill ${nome} para esta etapa. Atualize o app ou fale com quem o instalou.`;
 // A fala que o Parar grava na conversa do card: o mesmo texto do Parar do chat (cartao.mjs o reconhece como parado).
 const PARADO_NA_CONVERSA = "_Parado a pedido._";
 const NADA_RODANDO = "Não há etapa rodando neste card.";
@@ -192,20 +195,25 @@ function achaNoPlugin(base, nome, fundo = 8) {
 }
 
 // Os lugares que o `claude` sem --restricted lê: as skills da pasta da conta (a extra liga a `skills` na da pessoal,
-// contas.mjs), o superpowers do --plugin-dir e os plugins instalados na conta.
+// contas.mjs), o superpowers do --plugin-dir e os plugins instalados na conta. Por último, as que vêm com o motor
+// (vendor/esteira): a instalação nova não tem kit nem plugin. `motor: null` procura só nos lugares da pessoa.
 // `pasta`: a pasta do Claude da etapa, quando não é a de uma conta (a do OpenCode, no card DeepSeek).
-export function skillExiste(nome, { conta = "pessoal", home = homedir(), superpowers = PASTA_SUPERPOWERS, pasta = null } = {}) {
+export function skillExiste(nome, { conta = "pessoal", home = homedir(), superpowers = PASTA_SUPERPOWERS, pasta = null, motor = PASTA_SKILLS_DO_MOTOR } = {}) {
   if (!pasta) try { pasta = pastaDaConta(conta, home); } catch { pasta = pastaDaConta("pessoal", home); }
   if (existsSync(join(pasta, "skills", nome, "SKILL.md"))) return true;
   if (existsSync(join(superpowers, "skills", nome, "SKILL.md"))) return true;
-  return pluginsInstalados(pasta).some((p) => achaNoPlugin(p, nome));
+  if (pluginsInstalados(pasta).some((p) => achaNoPlugin(p, nome))) return true;
+  return temNoMotor(nome, motor);
 }
 
-// As skills da etapa que não estão no disco. As EMBUTIDAS (vêm no binário) nunca são procuradas. `skills`: as que o nível do
-// card usa, se não são todas.
-export function skillsQueFaltam(etapa, { conta, home, pasta, skills = SKILLS_DA_ETAPA[etapa] ?? [], existe = skillExiste } = {}) {
-  return skills.filter((n) => !EMBUTIDAS.includes(n) && !existe(n, { conta, home, pasta }));
+// As skills da etapa: `faltam` (em lugar nenhum) e `doMotor` (a pessoa não tem, o motor tem; vão à etapa num plugin só com
+// elas). As EMBUTIDAS (vêm no binário) nunca são procuradas. `skills`: as que o nível do card usa, se não são todas.
+export function procurarSkills(etapa, { conta, home, pasta, motor = PASTA_SKILLS_DO_MOTOR, skills = SKILLS_DA_ETAPA[etapa] ?? [], existe = skillExiste } = {}) {
+  const semNaPessoa = skills.filter((n) => !EMBUTIDAS.includes(n) && !existe(n, { conta, home, pasta, motor: null }));
+  const doMotor = semNaPessoa.filter((n) => temNoMotor(n, motor));
+  return { faltam: semNaPessoa.filter((n) => !doMotor.includes(n)), doMotor };
 }
+export const skillsQueFaltam = (etapa, opcoes) => procurarSkills(etapa, opcoes).faltam;
 
 const turno = (r) => resumoDoTurno(r?.textos?.length ? r.textos : [r?.texto]);
 const textoDoResultado = (r) => turno(r).resposta;
@@ -371,7 +379,7 @@ export function criarEsteira({
   raiz, banco, claudeCode, ciclo, sincronizar, conversas, agora = () => Date.now(), registrarPasso = () => {},
   durante = (fn) => fn(), limites = { ler: lerLimites }, checagem = { rodarChecagem, checagemDoBrain }, base = { rodarNaBase }, env = process.env, home = homedir(),
   segredos = segredosPadrao, prazoDaPergunta = PRAZO_DA_PERGUNTA, avisos = null, github = null, rodarCiDeNovo = RODAR_CI_DE_NOVO, deploy = null,
-  detectar = detectarComandos, vagas = null,
+  detectar = detectarComandos, vagas = null, skillsDoMotor = PASTA_SKILLS_DO_MOTOR,
   temporizador = { definir: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, limpar: (t) => clearTimeout(t) },
 }) {
   // numero -> rodada viva { numero, etapa, comDono, parar, controle, despacho, encerrada }. Uma reserva da criação
@@ -739,6 +747,7 @@ export function criarEsteira({
     try {
       const r = await durante(() => claudeCode.rodarEtapa({
         card: { ...card, esforco: esforcoDaEtapa(card, etapa, { mecanico: entrada.mecanico === true }), modelo: modeloDaEtapa(card, etapa) }, etapa, texto, sessao, primeira, extraDirs: [pasta], sinal: entrada.parar.signal, ...(navegador && { navegador }),
+        ...(entrada.pluginDoMotor && { pluginDirs: [entrada.pluginDoMotor] }),
         aoPergunta: (p) => aoPergunta(card, entrada, p),
         aoControle: (c) => {
           entrada.controle = c;
@@ -836,12 +845,15 @@ export function criarEsteira({
     // Skills antes da vaga (leitura síncrona do disco): faltando a de abertura, o card trava sem encerrar outro card.
     // As skills são procuradas na pasta com que a etapa vai rodar: a da conta ou, no DeepSeek, a do OpenCode, preparada
     // como o rodarEtapa a prepara (o link de skills da pessoal nasce aí).
+    // As que só o motor tem vão à etapa num plugin montado na pasta do card (umProcesso).
     const { abertura, skills } = skillsDaEtapa(etapa, card);
-    const faltam = skillsQueFaltam(etapa, { skills, home, ...(noDeepseek(card) ? { pasta: prepararPastaDoOpencode(home) } : { conta: card.conta ?? "pessoal" }) });
+    const { faltam, doMotor } = procurarSkills(etapa, { skills, home, motor: skillsDoMotor, ...(noDeepseek(card) ? { pasta: prepararPastaDoOpencode(home) } : { conta: card.conta ?? "pessoal" }) });
     if (abertura && faltam.includes(abertura)) {
       if (atual) soltar(atual);
+      // A frase do card é para quem usa; a dica técnica fica no log.
+      console.warn(`Esteira: card ${numero} travou sem a skill ${abertura} (etapa ${etapa}): não está na pasta da conta, no superpowers, nos plugins nem em vendor/esteira do motor. Com o kit de skills: sync.py link --set esteira.`);
       // Com a etapa que ia começar: o Retomar reabre ela, não a anterior.
-      await travar(numero, `Falta a skill ${abertura} na VPS. Rode o sync.py link --set esteira do kit de skills.`, dono, { etapa });
+      await travar(numero, faltaASkill(abertura), dono, { etapa });
       return null;
     }
     // Repo em esteira.qaBarrado (decisão 1 de 10 dez): todo caminho para o QA passa aqui, e o card trava antes da vaga e do
@@ -860,7 +872,13 @@ export function criarEsteira({
       // antes. A etapa que abre usa o novo; a que já roda segue com o dela.
       const lido = await lerCard(banco, numero);
       if (lido?.esforco && lido.esforco !== card.esforco) card = { ...card, esforco: lido.esforco };
-      for (const n of faltam) await anotar(numero, "aviso", { texto: `Falta a skill ${n} na VPS; a etapa ${etapa} roda sem ela.` });
+      for (const n of faltam) await anotar(numero, "aviso", { texto: `Falta a skill ${n}; a etapa ${etapa} roda sem ela.` });
+      try { entrada.pluginDoMotor = montarPluginDoMotor(doMotor, join(pastaDeTrabalho(raiz, numero), "skills-do-motor"), skillsDoMotor); }
+      catch (e) {
+        soltar(entrada);
+        await travar(numero, `Não consegui preparar as skills desta etapa: ${e.message}`, dono, { etapa });
+        return null;
+      }
       // As mensagens do dono sem resposta (as antigas, sem id, só desde o começo da etapa anterior); no Dev, o que voltou
       // (checagem, QA, Review ou decisão do dono). A mensagem que já vai dentro da volta não entra de novo na lista.
       const lidos = await eventos(banco, numero);

@@ -45,7 +45,7 @@ test("avisos: internos pela marca ou pelo texto antigo; o resto pede o dono", ()
   ];
   for (const texto of internos) assert.equal(avisoInterno({ texto }), true, texto);
   const doDono = [
-    "Falta a skill frontend-design na VPS; a etapa design roda sem ela.",
+    "Falta a skill frontend-design; a etapa design roda sem ela.",
     "O gh da VPS não tem permissão para rodar o CI de novo; a falha voltou direto ao Dev.",
     "O gh da VPS não alcança gacherubini/app: o vigia não lê esta PR.",
     "O repo gacherubini/app casa com mais de um projeto (app, site); usei app.",
