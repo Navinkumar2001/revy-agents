@@ -417,7 +417,25 @@ export function criarEsteira({
   const freiosDe = (agente) => esteiraDe(agente)?.freios ?? ESTEIRA_PADRAO.freios;
   const ligadasDe = (agente) => esteiraDe(agente)?.etapas ?? ESTEIRA_PADRAO.etapas;
   const temPergunta = (entrada) => [...(perguntas.get(entrada.numero)?.values() ?? [])].some((p) => p.entrada === entrada);
-  const soltar = (entrada) => { if (vivas.get(entrada.numero) === entrada) vivas.delete(entrada.numero); };
+  const soltar = (entrada) => { if (vivas.get(entrada.numero) === entrada) { vivas.delete(entrada.numero); vagaLiberou(); } };
+  // A vaga acabou de liberar: a rodada saiu (terminou, foi parada, cedeu a vez), o processo fechou ou a etapa com o dono parou
+  // numa pergunta. Os presos (a resposta que esperou a vaga, o card que o recuperar não reabriu) tentam entrar na hora, sem
+  // esperar o próximo tique. Quem entra segue a regra do reabrirPresos: uma etapa por vez com o dono.
+  let reabrindo = null, reabrirDeNovo = false;
+  function reabrirAgora() {
+    if (reabrindo) { reabrirDeNovo = true; return reabrindo; }
+    reabrindo = acompanhar((async () => {
+      await null; // nunca no meio de quem soltou a vaga: depois que ele termina o que é síncrono
+      try {
+        // A vaga que liberou durante a volta ganha mais uma (no máximo 3): uma etapa que falha ao abrir também solta a vaga, e
+        // sem o teto ela chamaria outra volta para sempre.
+        for (let i = 0; i < 3 && (i === 0 || reabrirDeNovo) && presos.size; i++) { reabrirDeNovo = false; await reabrirPresos(); }
+      } catch (e) { console.error(`esteira: não reabri os cards que esperavam a vaga: ${e?.message ?? e}`); }
+      finally { reabrindo = null; }
+    })());
+    return reabrindo;
+  }
+  function vagaLiberou() { if (presos.size) reabrirAgora(); }
   // Toda troca de estado do card passa por aqui: o aviso do Telegram sai quando o card ENTRA em pr-pronta ou travou (o estado de
   // antes vem do próprio UPDATE). O card já mudou; o envio não é esperado nem repetido, e a falha vira o evento aviso-falhou.
   const mudar = async (bancoDe, numero, campos, opcoes) => {
@@ -698,6 +716,8 @@ export function criarEsteira({
           (e) => { if (e?.message !== JA_RESPONDIDA) { console.error(`esteira: não segui com a recomendada no card ${numero}: ${e?.message ?? e}`); expirar(); } }));
       }, prazoDaPergunta);
       abertas.set(id, { resolver, timer, entrada });
+      // Parada na pergunta, a etapa com o dono cede a vaga (conferirVaga): a resposta que esperava por ela entra agora.
+      if (entrada.comDono) vagaLiberou();
       acompanhar(anotar(numero, "pergunta", { id, perguntas: lista ?? [], ...(emFundo && { expiraEm: new Date(agora() + prazoDaPergunta).toISOString() }) }));
       avisarPergunta(card, lista ?? [], emFundo);
       try { registrarPasso(card.conversa, { tipo: "pergunta", id, perguntas: lista ?? [] }); } catch { /* sem passo, a pergunta segue no evento */ }
@@ -737,7 +757,7 @@ export function criarEsteira({
       entrada.controle = null;
       const n = (rodando.get(card.numero) ?? 1) - 1;
       if (n > 0) rodando.set(card.numero, n); else rodando.delete(card.numero);
-      soltarVaga?.();
+      if (soltarVaga) { soltarVaga(); vagaLiberou(); }
     }
   }
 
@@ -1691,7 +1711,7 @@ export function criarEsteira({
     tiqueVivo = acompanhar((async () => {
       try {
         await vigiarFechadas(t);
-        await reabrirPresos();
+        await reabrirAgora();
         await noAr?.olhar();
         await despachar(t);
         // Por último: o card que o vigia devolve à fila espera o próximo tique.

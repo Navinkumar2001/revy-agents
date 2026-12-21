@@ -421,12 +421,12 @@ test("responder a pergunta do repo com outro card trabalhando com o dono: o repo
   await m.esteira.tique();
   assert.equal(m.esteira.vivo(b.numero), false);
   await assert.rejects(responder(), (e) => e.status === 409);
+  // O outro para numa pergunta: a vaga cede na hora, sem esperar o tique.
   perguntar();
-  await ate(() => m.esteira.perguntaAberta(a.numero).length === 1);
-  await m.esteira.tique();
   await ate(() => m.chamadas.length === 2);
   assert.equal(m.chamadas[1].card.numero, b.numero);
   assert.ok(m.chamadas[0].sinal.aborted, "a primeira cedeu a vaga");
+  assert.equal((await tipos(banco, a.numero, "pergunta")).length, 1, "a pergunta do outro fica gravada para a resposta reabrir");
   await m.esteira.cancelar(b.numero);
   await m.esteira.ocioso();
 });
@@ -1146,14 +1146,13 @@ test("resposta com outro card trabalhando com o dono: fica gravada, nunca é rec
   await m.esteira.tique();
   assert.equal(m.esteira.vivo(b.numero), true);
   assert.equal(m.esteira.vivo(a.numero), false);
-  soltarB();
-  await ate(async () => (await lerCard(banco, b.numero)).etapa === "produto" || !m.esteira.vivo(b.numero));
-  await m.esteira.ocioso();
+  // O B termina: a vaga libera e o A reabre com a resposta na hora, sem esperar o tique.
   const antes = m.chamadas.length;
-  await m.esteira.tique();
+  soltarB();
+  await ate(() => m.chamadas.slice(antes).some((c) => c.card.numero === a.numero));
   await m.esteira.ocioso();
   const reaberta = m.chamadas.slice(antes).find((c) => c.card.numero === a.numero);
-  assert.ok(reaberta, "o tique reabriu o A");
+  assert.ok(reaberta, "o A reabriu quando a vaga liberou");
   assert.match(reaberta.texto, /Respostas: \{"x":"1"\}/);
   assert.equal(reaberta.primeira, false);
   // Reaberta uma vez só: o próximo tique não manda a resposta de novo.
@@ -1769,6 +1768,29 @@ test("recuperar liga retomar; o tique retoma com --resume da mesma sessão; depo
   assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
 });
 
+test("resposta guardada: o Parar do card que ocupa a vaga a libera, e a etapa que esperava reabre na hora, sem o tique", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { grill: async (o) => {
+    if (o.card.titulo === "Primeiro" && o.primeira) { await o.aoPergunta({ id: "qa", perguntas: [] }); await nunca(); }
+    if (o.card.titulo === "Segundo") await nunca();
+    PADRAO.grill(o);
+  } } });
+  const a = await m.esteira.criarCard({ ...PEDIDO, pedido: "Primeiro" });
+  await ate(() => m.esteira.perguntaAberta(a.numero).length === 1);
+  const b = await m.esteira.criarCard({ ...PEDIDO, pedido: "Segundo" });
+  await ate(() => m.chamadas.length === 2);
+  assert.deepEqual(await m.esteira.responder({ numero: a.numero, id: "qa", respostas: { x: "1" } }), { entregue: false, guardada: true });
+  assert.equal(m.esteira.vivo(a.numero), false);
+  await m.esteira.parar(b.numero);
+  await ate(() => m.chamadas.length === 3);
+  assert.equal(m.chamadas[2].card.numero, a.numero);
+  assert.match(m.chamadas[2].texto, /Respostas: \{"x":"1"\}/);
+  assert.equal(m.chamadas[2].primeira, false);
+  assert.equal((await lerCard(banco, b.numero)).estado, "travou", "o B fica parado esperando o dono");
+  await m.esteira.ocioso();
+  assert.equal(m.chamadas.filter((c) => c.card.numero === a.numero && /Respostas:/.test(c.texto)).length, 1, "reaberta uma vez só");
+});
+
 test("recuperar com o Gustavo: sem pergunta reabre com a mesma sessão; com pergunta espera a resposta; com a vaga ocupada fica como está", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { rodar: { grill: nunca } });
@@ -1793,12 +1815,10 @@ test("recuperar com o Gustavo: sem pergunta reabre com a mesma sessão; com perg
   assert.deepEqual(r2.parados, [ocupada.card.numero]);
   assert.equal(m.chamadas.length, 1);
   assert.equal((await lerCard(banco, ocupada.card.numero)).estado, "grill");
-  // Com a vaga ocupada, o tique não reabre; liberada, reabre o preso com --resume da mesma sessão.
+  // Com a vaga ocupada, o tique não reabre; liberada, o preso reabre na hora (sem esperar o tique) com --resume da mesma sessão.
   await m.esteira.tique();
   assert.equal(m.chamadas.length, 1);
   await m.esteira.cancelar(semPergunta.card.numero);
-  await m.esteira.ocioso();
-  await m.esteira.tique();
   await ate(() => m.chamadas.length === 2);
   assert.equal(m.chamadas[1].card.numero, ocupada.card.numero);
   assert.equal(m.chamadas[1].primeira, false);
