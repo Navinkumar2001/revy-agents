@@ -289,11 +289,14 @@ function modoLocal() {
 const avisarProgresso = (p) => { if (janela && !janela.isDestroyed()) janela.webContents.send("revy:progresso", p); };
 
 // Sobe tudo e abre o painel. Na primeira vez entra sozinho com a senha recém-criada e mostra a tela de conectar.
-async function ligarLocal() {
+// `continuar`: a tela "preparando" já está aberta (a primeira abertura acabou de criar a pasta) e a barra segue de onde
+// estava, sem recarregar a página.
+async function ligarLocal({ continuar = false } = {}) {
   const { workspace } = lerConfig();
-  abrirPagina("preparando");
+  if (!continuar) abrirPagina("preparando");
   try {
     const { origem } = await modoLocal().ligar({ workspace }, avisarProgresso);
+    await new Promise((r) => setTimeout(r, 600)); // os 100% ficam na tela um instante antes do painel
     gravarConfig({ endereco: origem });
     if (senhaDaPrimeiraVez) {
       await entrarSozinho(origem, lerConfig().dono, senhaDaPrimeiraVez).catch((e) => registrar(`login automático: ${e.message}`));
@@ -378,7 +381,7 @@ ipcMain.handle("revy:comecar-local", async (_e, dados) => {
     gravarConfig({ modo: "local", workspace, dono, endereco: null, conectarVisto: false });
     montarMenu();
     senhaDaPrimeiraVez = dados.senha;
-    ligarLocal();
+    ligarLocal({ continuar: true });
   } catch (e) {
     registrar(`primeira abertura: ${e.message}`);
     avisarProgresso({ erro: e.message, voltar: true });

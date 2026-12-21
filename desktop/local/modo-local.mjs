@@ -235,18 +235,20 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
     for (const [nome, valor] of Object.entries(mudancas)) definirVariavel(ws, nome, valor);
     if (Object.keys(mudancas).length) log(`portas trocadas: ${Object.keys(mudancas).join(", ")}`);
 
-    aoProgresso({ passo: "banco", texto: "Ligando o banco" });
+    aoProgresso({ passo: "banco", texto: "Abrindo seus dados", fracao: 0, teto: 0.4 });
     banco = bancoEmbutido({ dados: join(pastas.banco, "pg"), porta: portas.banco, senha: env.BRAIN_DB_SENHA, log });
     await banco.criarSeFalta();
+    aoProgresso({ passo: "banco", texto: "Abrindo seus dados", fracao: 0.4, teto: 0.6 });
     await banco.subir();
     await tarefa("migrar", { url: lerVariaveis(ws).BRAIN_DB_URL }, aoProgresso);
+    aoProgresso({ passo: "banco", texto: "Arrumando seus dados", fracao: 1, teto: 1 });
     seguir();
     // A porta do painel: um painel órfão do app (de um supervisor que ficou solto) a seguraria, e o novo cairia com
     // "não foi possível abrir a porta local".
     await liberarPorta(portas.painel, { livre: (p) => portaLivre(p), ...daVarredura() });
     seguir();
 
-    aoProgresso({ passo: "servicos", texto: "Ligando a Revy" });
+    aoProgresso({ passo: "servicos", texto: "Abrindo o painel" });
     const envDosFilhos = ambiente();
     supervisor = criarSupervisor({
       iniciar: (nome) => {
@@ -265,6 +267,7 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
     seguir();
     if (!pronto) throw new Error(`o painel não respondeu em 90 s; veja ${join(ws, ".git", "brain-servico-painel.log")}`);
     log(`painel de pé em ${origem}`);
+    aoProgresso({ passo: "pronto", texto: "Pronto" }); // a barra só chega a 100% aqui, com o painel respondendo
     return { portas, origem };
   }
 
@@ -302,6 +305,7 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
     async ligar({ workspace: ws }, aoProgresso = () => {}) {
       const minha = ++geracao;
       const ativo = () => minha === geracao;
+      aoProgresso({ passo: "workspace", texto: "Conferindo a pasta da Revy" });
       // Um ligar por vez: o de trás para no próximo passo e limpa o que subiu antes de este começar.
       const vez = fila.then(async () => {
         try {
