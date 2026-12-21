@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { registroEmMemoria, decidir } from '../aprovacao/aprovacao.mjs';
-import { esperarAprovacao, ESPERA_MS, TIMEOUT_DO_HOOK_S, nomeDoPedido } from './aprovacao-espera.mjs';
+import { chamadaDeVerdade, esperarAprovacao, ESPERA_MS, TIMEOUT_DO_HOOK_S, nomeDoPedido } from './aprovacao-espera.mjs';
+import { hashDaChamada } from '../aprovacao/aprovacao.mjs';
 
 const HOOK = fileURLToPath(new URL('./aprovacao-hook.mjs', import.meta.url));
 const PESSOAS = { gustavo: { dono: true } };
@@ -149,4 +150,43 @@ test('sem sim, tool que não é MCP não pede nada (por isso o hook da rotina se
   const { reg, esperar } = montar();
   assert.deepEqual(await esperar({ tool: 'github__comando', params: { comando: 'gh pr close 530' }, cron: 'rev-1' }), { passa: true });
   assert.equal(reg.linhas.size, 0);
+});
+
+// Modo busca da Composio: usar_ferramenta pede o "sim" da tool de verdade, com o mesmo nome e hash da chamada direta.
+test('chamadaDeVerdade: usar_ferramenta vira a tool de verdade; buscar passa; nome torto ou argumentos tortos negam', () => {
+  const C = ['composio', 'linear'];
+  assert.deepEqual(chamadaDeVerdade('mcp__composio__usar_ferramenta', { ferramenta: 'GMAIL_SEND_EMAIL', argumentos: { to: 'a@b.c' } }, C), { tool: 'mcp__composio__GMAIL_SEND_EMAIL', params: { to: 'a@b.c' } });
+  assert.deepEqual(chamadaDeVerdade('mcp__composio__usar_ferramenta', { ferramenta: 'GMAIL_FETCH_EMAILS' }, C), { tool: 'mcp__composio__GMAIL_FETCH_EMAILS', params: {} });
+  assert.deepEqual(chamadaDeVerdade('mcp__composio__buscar_ferramenta', { consulta: 'x' }, C), { livre: true });
+  for (const params of [{ ferramenta: 'COMPOSIO_MULTI_EXECUTE_TOOL', argumentos: {} }, { ferramenta: 'GMAIL_SEND_EMAIL; rm', argumentos: {} }, { ferramenta: 'GOOGLESHEETS_EXECUTE_SQL', argumentos: {} }, { argumentos: {} }, { ferramenta: 'GMAIL_SEND_EMAIL', argumentos: [] }, { ferramenta: 'GMAIL_SEND_EMAIL', argumentos: 'x' }, null]) {
+    assert.equal(chamadaDeVerdade('mcp__composio__usar_ferramenta', params, C), null, JSON.stringify(params));
+  }
+  // Outro servidor com o mesmo nome de tool, ou sem a lista de conexões: volta como veio.
+  assert.deepEqual(chamadaDeVerdade('mcp__linear__usar_ferramenta', { a: 1 }, C), { tool: 'mcp__linear__usar_ferramenta', params: { a: 1 } });
+  assert.deepEqual(chamadaDeVerdade('mcp__composio__GMAIL_SEND_EMAIL', { to: 'x' }, C), { tool: 'mcp__composio__GMAIL_SEND_EMAIL', params: { to: 'x' } });
+});
+
+test('modo busca: leitura e busca passam sem pedido; escrita pede o sim com o nome e o hash da tool direta', async () => {
+  const { reg, esperar, relogio } = montar();
+  const conexoes = ['composio'];
+  assert.deepEqual(await esperar({ conexoes, tool: 'mcp__composio__buscar_ferramenta', params: { consulta: 'send email' } }), { passa: true });
+  assert.deepEqual(await esperar({ conexoes, tool: 'mcp__composio__usar_ferramenta', params: { ferramenta: 'GMAIL_FETCH_EMAILS', argumentos: { query: 'x' } } }), { passa: true });
+  assert.equal(reg.linhas.size, 0);
+  const vistos = [];
+  const r = await esperar({ conexoes, tool: 'mcp__composio__usar_ferramenta', params: { ferramenta: 'GMAIL_SEND_EMAIL', argumentos: { to: 'a@b.com' } },
+    aoPedido: async (a) => { vistos.push(a); await decidir(reg, { id: a.id, pessoa: 'gustavo', decisao: 'aceitar' }, relogio()); } });
+  assert.deepEqual(r, { passa: true });
+  const [linha] = [...reg.linhas.values()];
+  assert.equal(linha.tool, 'composio_gustavo__GMAIL_SEND_EMAIL');
+  assert.equal(linha.hash, hashDaChamada('composio_gustavo__GMAIL_SEND_EMAIL', { to: 'a@b.com' }));
+  assert.match(vistos[0].titulo, /e-mail/i);
+  const torta = await esperar({ conexoes, tool: 'mcp__composio__usar_ferramenta', params: { ferramenta: 'COMPOSIO_REMOTE_BASH_TOOL', argumentos: {} } });
+  assert.equal(torta.passa, false); assert.match(torta.motivo, /ilegível/);
+});
+
+test('hook de verdade: usar_ferramenta com escrita nega com o banco fora; busca passa', () => {
+  const rodar = (tool, tool_input) => spawnSync(process.execPath, [HOOK, '--raiz', '/nao/existe', '--estado', '/nao/existe', '--entrada', 'gustavo', '--sessao', 's', '--conexoes', 'composio'], { input: JSON.stringify({ tool_name: tool, tool_input }), encoding: 'utf8' });
+  assert.equal(rodar('mcp__composio__buscar_ferramenta', { consulta: 'x' }).status, 0);
+  assert.equal(rodar('mcp__composio__usar_ferramenta', { ferramenta: 'GMAIL_SEND_EMAIL', argumentos: { to: 'a@b.c' } }).status, 2);
+  assert.equal(rodar('mcp__composio__usar_ferramenta', { ferramenta: 'COMPOSIO_REMOTE_BASH_TOOL', argumentos: {} }).status, 2);
 });

@@ -7,6 +7,7 @@ import { anoteiDaSaida, MAX_TEXTO, rotuloDaTool, usoDe } from "../agente/passos.
 import { nomeDoModelo } from "../agente/ajudantes.mjs";
 import { DO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { janelaAteCompactar } from "../agente/modelo.mjs";
+import { BUSCAR, USAR } from "../conexoes/composio-busca.mjs";
 
 const ROTULOS = [
   [/^(Read|NotebookRead|ReadMcpResourceTool)$/, "Lendo arquivos"],
@@ -21,6 +22,7 @@ const ROTULOS = [
   [/^(Edit|Write|MultiEdit|NotebookEdit)$/, "Editando arquivos"],
   [/^(Glob|Grep|LS)$/, "Procurando nos arquivos"],
   [/^ToolSearch$/, "Procurando a ferramenta"],
+  [new RegExp(`^mcp__composio__${BUSCAR}$`), "Procurando a ferramenta"],
   [/^Bash/, "Rodando um comando"],
   [/^(WebFetch)$/, "Lendo uma página"],
   [/^(WebSearch)$/, "Pesquisando na web"],
@@ -31,6 +33,14 @@ const ROTULOS = [
 export const rotuloDoClaude = (nome) => {
   const n = String(nome ?? "");
   return ROTULOS.find(([re]) => re.test(n))?.[1] ?? (n.startsWith("mcp__") ? rotuloDaTool(n.slice(5)) : "Trabalhando");
+};
+// Modo busca da Composio (ops/conexoes/composio-busca.mjs): o passo de `usar_ferramenta` mostra a tool de verdade e os
+// argumentos dela, como se a tool tivesse sido chamada direto.
+export const passoDeVerdade = (nome, input) => {
+  const f = input?.ferramenta;
+  return nome === `mcp__composio__${USAR}` && typeof f === "string" && /^[A-Za-z][A-Za-z0-9_]*$/.test(f)
+    ? { nome: `mcp__composio__${f}`, input: input.argumentos }
+    : { nome, input };
 };
 const MAX_PENSAMENTO = 8000;
 export const INTERVALO_PARCIAL = 150; // ms entre dois `parcial`; o painel lê a cada 250 ms (conversa.js, LEITURA_AO_VIVO_MS)
@@ -194,13 +204,14 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
         else if (b?.type === "tool_use" && typeof b.id === "string") {
           // Texto do mesmo turno antes de uma tool não é a resposta final: sai como "texto entre passos".
           for (const t of pendentes.splice(0)) saida.push({ tipo: "texto", texto: t });
-          const rotulo = rotuloDoClaude(b.name);
+          const real = passoDeVerdade(b.name, b.input);
+          const rotulo = rotuloDoClaude(real.nome);
           // Sem frase própria, o nome da tool vai na frente do detalhe (como no agente, ops/agente/passos.mjs).
-          const tool = String(b.name ?? "").replace(/[^\w.:-]/g, "").slice(0, 60);
+          const tool = String(real.nome ?? "").replace(/[^\w.:-]/g, "").slice(0, 60);
           // WhatsApp pessoal: nem o pedido nem a conversa lida entram nos passos.
-          const arg = DO_WHATSAPP.test(String(b.name ?? "")) ? "" : detalheDe(b.name, b.input, cwd, modeloDoAjudante);
+          const arg = DO_WHATSAPP.test(String(real.nome ?? "")) ? "" : detalheDe(real.nome, real.input, cwd, modeloDoAjudante);
           const detalhe = rotulo === "Trabalhando" ? [tool, arg].filter(Boolean).join(" · ") : arg;
-          abertos.set(b.id, { rotulo, desde: agora(), nome: String(b.name ?? "") });
+          abertos.set(b.id, { rotulo, desde: agora(), nome: String(real.nome ?? "") });
           saida.push({ tipo: "passo", fase: "inicio", id: b.id, tool, rotulo, detalhe });
         }
       }

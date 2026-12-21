@@ -94,3 +94,14 @@ test('configuracaoDaSessao: cada conexão vira mcp__<nome>__* no allow, nos dois
   }
   assert.ok(!configuracaoDaSessao({ ...base, conexoes: [], escrita: true }).permissions.allow.some((r) => r.startsWith('mcp__composio')));
 });
+
+test('busca: a Composio ganha BRAIN_COMPOSIO_BUSCA; sem ela, nada muda; login direto não leva a marca', (t) => {
+  const raiz = raizCom(t);
+  const com = mcpDaEntrada({ raiz, pessoa: 'gustavo', env: ENV, busca: true });
+  const sem = mcpDaEntrada({ raiz, pessoa: 'gustavo', env: ENV });
+  assert.equal(com.servidores.composio.env.BRAIN_COMPOSIO_BUSCA, '1');
+  assert.equal(sem.servidores.composio.env.BRAIN_COMPOSIO_BUSCA, undefined);
+  const { BRAIN_COMPOSIO_BUSCA: _, ...resto } = com.servidores.composio.env;
+  assert.deepEqual(resto, sem.servidores.composio.env);
+  assert.deepEqual(com.servidores.linear, sem.servidores.linear);
+});

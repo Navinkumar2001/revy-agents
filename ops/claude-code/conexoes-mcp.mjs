@@ -3,6 +3,7 @@
 // integração e as do adaptador vão com o VALOR, não como ${VAR}. Leitura que falha (registro ausente ou ilegível): nenhuma
 // conexão. Os nomes dos servidores de conta (`composio` e cada login direto) são os de `servidores`; `permissoes.mjs`
 // os recebe em `conexoes` e a Task 1.5 liga o hook de aprovação em `mcp__<nome>__*` para todos eles.
+// `busca` (o chat): a Composio vai no modo busca (composio-busca.mjs), com duas tools no lugar de uma por ação dos apps.
 import { join } from "node:path";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { REVY } from "../agente/agentes.mjs";
@@ -16,7 +17,7 @@ import { donoDoWhatsapp, pessoasComConta } from "../conexoes/whatsapp-pessoal/co
 const RESERVADOS = new Set(["composio", "navegador", "prospeccao", "memoria", "whatsapp"]);
 const NADA = () => ({ servidores: {}, navegador: false });
 
-export function mcpDaEntrada({ raiz, pessoa, agente = REVY, env = process.env, motor = raizDoMotor(), node = process.execPath }) {
+export function mcpDaEntrada({ raiz, pessoa, agente = REVY, env = process.env, motor = raizDoMotor(), node = process.execPath, busca = false }) {
   try {
     const c = lerConexoes(raiz);
     const r = conexoesDaEntrada({ ...c, p: pessoa, a: agente });
@@ -26,7 +27,7 @@ export function mcpDaEntrada({ raiz, pessoa, agente = REVY, env = process.env, m
     if (integracao && (r.composio.length || r.composioAoVivo)) {
       const variaveis = Object.fromEntries(Object.keys(variaveisDe(integracao)).filter((k) => env[k] !== undefined).map((k) => [k, env[k]]));
       const dono = c.pessoas[pessoa]?.dono === true ? pessoa : donoDe(c.pessoas);
-      if (dono) servidores.composio = { command: node, args: [join(motor, "ops", "conexoes", "composio-mcp.mjs")], env: { BRAIN_RAIZ: raiz, BRAIN_PESSOA: dono, BRAIN_AGENTE: agente, BRAIN_FALANTE: pessoa, ...variaveis } };
+      if (dono) servidores.composio = { command: node, args: [join(motor, "ops", "conexoes", "composio-mcp.mjs")], env: { BRAIN_RAIZ: raiz, BRAIN_PESSOA: dono, BRAIN_AGENTE: agente, BRAIN_FALANTE: pessoa, ...(busca ? { BRAIN_COMPOSIO_BUSCA: "1" } : {}), ...variaveis } };
     }
     for (const nome of r.diretas) {
       if (RESERVADOS.has(nome) || !/^[a-z0-9_-]+$/i.test(nome)) continue;

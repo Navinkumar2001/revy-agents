@@ -1,7 +1,8 @@
 // O "sim" no Claude Code: a mesma regra do OpenClaw (precisaDeSim, avaliarChamada, conferir), esperando a resposta no próprio hook.
 // `sim` (cartão pronto, para tool que não é MCP, como o comando da rotina) e `cron` (pedido de rotina) entram na chamada:
 // sem eles `conferir` não acha o que pedir e deixaria passar. Sem resposta no prazo, nega. O pedido fica gravado (30 min): se aprovarem depois, refazer a mesma chamada passa uma vez.
-import { ESPERA_DO_HOOK_MS, avaliarChamada, conferir, lerAprovacao, publica } from "../aprovacao/aprovacao.mjs";
+import { ESPERA_DO_HOOK_MS, avaliarChamada, conferir, ehEscritaComposio, ehLeituraComposio, lerAprovacao, publica } from "../aprovacao/aprovacao.mjs";
+import { BUSCAR, USAR } from "../conexoes/composio-busca.mjs";
 
 export const ESPERA_MS = ESPERA_DO_HOOK_MS; // o mesmo prazo que a pergunta do comando da rotina mostra
 // Mais que a espera: o Claude Code não pode matar o hook antes de ele negar sozinho.
@@ -25,7 +26,27 @@ export function nomeDoPedido(tool, entrada, conexoes) {
   return srv === "composio" ? `composio_${entrada}__${resto}` : `${srv}__${resto}`;
 }
 
+// Modo busca da Composio (ops/conexoes/composio-busca.mjs): `usar_ferramenta` leva a tool de verdade em `ferramenta` e os
+// parâmetros dela em `argumentos`; o pedido e o "sim" são os dela, com o mesmo nome e o mesmo hash que a tool direta teria.
+// `buscar_ferramenta` só lê a lista local do adaptador: passa (`livre`). Nome que não é slug de app da Composio, ou
+// argumentos que não são objeto: null, e o hook nega. Qualquer outra tool volta como veio.
+export function chamadaDeVerdade(tool, params, conexoes) {
+  const t = String(tool ?? "");
+  if (servidorDaTool(t, conexoes) !== "composio") return { tool: t, params };
+  const resto = t.slice("mcp__composio__".length);
+  if (resto === BUSCAR) return { livre: true };
+  if (resto !== USAR) return { tool: t, params };
+  const ferramenta = params?.ferramenta, argumentos = params?.argumentos ?? {};
+  if (typeof ferramenta !== "string" || !(ehLeituraComposio(ferramenta) || ehEscritaComposio(ferramenta))) return null;
+  if (argumentos === null || typeof argumentos !== "object" || Array.isArray(argumentos)) return null;
+  return { tool: `mcp__composio__${ferramenta}`, params: argumentos };
+}
+
 export async function esperarAprovacao({ registro, entrada, sessao, tool, params, pessoas, lerAgentes, raiz, conexoes, sim = null, cron = null, aoPedido = () => {}, agora = Date.now, dormir = (ms) => new Promise((r) => setTimeout(r, ms)), prazoMs = ESPERA_MS, intervaloMs = 2000 }) {
+  const real = chamadaDeVerdade(tool, params, conexoes);
+  if (!real) return { passa: false, motivo: "aprovação: ferramenta da Composio ilegível. Não fiz." };
+  if (real.livre) return { passa: true };
+  ({ tool, params } = real);
   const toolName = nomeDoPedido(tool, entrada, conexoes);
   const chamada = { chave: `claude-code:${sessao}`, sessao, toolName, params, canal: "claude-code", ...(sim ? { sim } : {}), ...(cron ? { cron } : {}) };
   const r = await avaliarChamada(registro, { entrada, pessoas, lerAgentes, raiz, chamada }, agora());

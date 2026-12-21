@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ferramentasDoAdaptador, criarLeituras, cacheEmDisco, contasDoDono, ErroDeUso } from './composio-mcp.mjs';
+import { ferramentasDoAdaptador, criarLeituras, cacheEmDisco, contasDoDono, criarServidor, ErroDeUso } from './composio-mcp.mjs';
 
 test('o adaptador nunca deixa o agente escolher um executor nem tool fora da lista', async () => {
   const chamadas = [];
@@ -311,4 +311,64 @@ test('BRAIN_FALANTE: agente não liberado, Revy, pessoa de fora ou registro ileg
 test('contasDoDono passa o falante à regra', async () => {
   const r = raizDoisPortoes({ chefe: { dono: true }, ana: { agentes: ['financas'], contas: ['gmail_equipe2'] } });
   assert.deepEqual(await ids(doFalante(r, 'ana')), ['gmail_equipe2']);
+});
+
+// Modo busca (BRAIN_COMPOSIO_BUSCA=1, o chat do Claude Code): duas tools no lugar das dos apps, a mesma lista e a mesma execução.
+const rpc = (responder) => { let id = 0; return (method, params) => responder({ jsonrpc: '2.0', id: ++id, method, params }); };
+
+test('modo busca: instrução com os apps da entrada, duas tools e app sem conta fora', async () => {
+  // O Drive não tem conta liberada: some da lista, da instrução e do enum.
+  const { leituras } = sandbox(['GMAIL_FETCH_EMAILS', 'GMAIL_SEND_EMAIL', 'GOOGLEDRIVE_FIND_FILE', 'GITHUB_LIST_ISSUES'], { contas: app => (app === 'gmail' ? contasGmail : app === 'googledrive' ? [] : null) });
+  const pedir = rpc(criarServidor({ leituras, busca: true }));
+  const ini = await pedir('initialize', {});
+  assert.match(ini.result.instructions, /github, gmail\./);
+  const { result: { tools } } = await pedir('tools/list', {});
+  assert.deepEqual(tools.map(t => t.name), ['buscar_ferramenta', 'usar_ferramenta']);
+  assert.deepEqual(tools[0].inputSchema.properties.app.enum, ['github', 'gmail']);
+  assert.equal(await criarServidor({ leituras, busca: true })({ method: 'notifications/initialized' }), null);
+});
+
+test('modo busca: buscar devolve o esquema com a conta; usar roda pela execução de sempre', async () => {
+  const { leituras, chamadas } = sandbox(['GMAIL_FETCH_EMAILS', 'GMAIL_SEND_EMAIL', 'GOOGLEDRIVE_FIND_FILE']);
+  const pedir = rpc(criarServidor({ leituras, busca: true }));
+  const achou = JSON.parse((await pedir('tools/call', { name: 'buscar_ferramenta', arguments: { consulta: 'send email' } })).result.content[0].text);
+  assert.equal(achou.achadas[0].ferramenta, 'GMAIL_SEND_EMAIL');
+  assert.deepEqual(achou.achadas[0].parametros.properties.conta.enum, ['pessoal1', 'pessoal2']);
+  await pedir('tools/call', { name: 'usar_ferramenta', arguments: { ferramenta: 'GMAIL_SEND_EMAIL', argumentos: { to: 'a@b.c', conta: 'pessoal2' } } });
+  assert.deepEqual(chamadas.at(-1), { name: 'COMPOSIO_MULTI_EXECUTE_TOOL', args: { tools: [{ tool_slug: 'GMAIL_SEND_EMAIL', arguments: { to: 'a@b.c' }, account: 'ca_bbb' }], sync_response_to_workbench: false } });
+  // A regra das contas segue: escrita com duas contas sem escolha volta o erro de uso.
+  const semConta = await pedir('tools/call', { name: 'usar_ferramenta', arguments: { ferramenta: 'GMAIL_SEND_EMAIL', argumentos: { to: 'a@b.c' } } });
+  assert.equal(semConta.result.isError, true); assert.match(semConta.result.content[0].text, /de qual sai/);
+});
+
+test('modo busca: nada fora da lista da entrada, nem executor, nem a tool direta', async () => {
+  const { leituras, chamadas } = sandbox(['GMAIL_FETCH_EMAILS', 'GOOGLEDRIVE_FIND_FILE'], { contas: app => (app === 'googledrive' ? [] : null) });
+  const pedir = rpc(criarServidor({ leituras, busca: true }));
+  const antes = chamadas.length;
+  for (const [name, args, erro] of [
+    ['usar_ferramenta', { ferramenta: 'COMPOSIO_MULTI_EXECUTE_TOOL', argumentos: {} }, /não está nas conexões/],
+    ['usar_ferramenta', { ferramenta: 'GOOGLEDRIVE_FIND_FILE', argumentos: {} }, /não está nas conexões/], // app sem conta liberada
+    ['usar_ferramenta', { ferramenta: 'GMAIL_SEND_EMAIL', argumentos: {} }, /não está nas conexões/],
+    ['usar_ferramenta', { ferramenta: 'GMAIL_FETCH_EMAILS', argumentos: [] }, /argumentos/],
+    ['usar_ferramenta', null, /ferramenta/],
+    ['GMAIL_FETCH_EMAILS', {}, /buscar_ferramenta/],
+  ]) {
+    const r = await pedir('tools/call', { name, arguments: args });
+    assert.equal(r.result.isError, true, name); assert.match(r.result.content[0].text, erro);
+  }
+  assert.equal(chamadas.filter(c => c.name === 'COMPOSIO_MULTI_EXECUTE_TOOL').length, 0);
+  assert.ok(chamadas.length - antes <= 1); // no máximo a busca das definições
+});
+
+test('sem o modo busca o protocolo segue o de antes: uma tool por ação, sem instrução', async () => {
+  const { leituras, chamadas } = sandbox(['GMAIL_FETCH_EMAILS', 'GMAIL_SEND_EMAIL']);
+  const pedir = rpc(criarServidor({ leituras }));
+  const ini = await pedir('initialize', {});
+  assert.equal(ini.result.instructions, undefined);
+  assert.deepEqual((await pedir('tools/list', {})).result.tools.map(t => t.name), ['GMAIL_FETCH_EMAILS', 'GMAIL_SEND_EMAIL']);
+  await pedir('tools/call', { name: 'GMAIL_FETCH_EMAILS', arguments: { conta: 'pessoal1' } });
+  assert.equal(chamadas.at(-1).args.tools[0].account, 'ca_aaa');
+  const fora = await pedir('tools/call', { name: 'buscar_ferramenta', arguments: { consulta: 'x' } });
+  assert.equal(fora.result.isError, true);
+  assert.deepEqual((await pedir('outro', {})).error.code, -32601);
 });
