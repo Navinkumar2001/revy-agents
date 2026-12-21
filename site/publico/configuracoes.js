@@ -1,7 +1,7 @@
 // Configurações: um assistente, um passo por vez (Claude, DeepSeek, Composio, GitHub e, opcionais, Telegram e WhatsApp),
 // e o Resumo em lista depois. Cada passo usa a rota que já existe para aquilo; o que está ligado vem de
 // GET /api/configuracoes. Abre pelo menu da pessoa; `#<passo>` abre direto num passo e `#resumo` na lista.
-import { LINKS, PASSOS, OBRIGATORIOS, OPCIONAIS, SUGESTOES, pronto as prontoDe, placar, contaNoPlacar, estadoTxt, usadoDe, botSugerido } from '/configuracoes-modelo.mjs';
+import { LINKS, PASSOS, OBRIGATORIOS, OPCIONAIS, SUGESTOES, pronto as prontoDe, placar, contaNoPlacar, estadoTxt, usadoDe, botSugerido, partesDoGithub } from '/configuracoes-modelo.mjs';
 import { ENDERECO_COMPOSIO } from '/composio-passo.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
 import { criarWhatsappPessoal } from '/whatsapp-pessoal.mjs';
@@ -104,19 +104,35 @@ const CORPO = {
       + `<form class="passo-form" data-f="composio">${campo('chave-composio', 'Chave da Composio', 'ck_…')}<button class="primary-button passo-ligar" type="submit"${st.espera ? ' disabled' : ''}>${st.espera ? 'Conferindo…' : 'Conferir e ligar'}</button>${erro()}</form>`
       + (st.cfg.composio.ligada ? `<div>${btn('cp-manter', 'Manter a chave atual', 'acao fantasma')}</div>` : '');
   },
+  // Dois acessos à mesma conta, cada um numa linha com o seu estado e o seu botão (configuracoes-modelo.mjs, partesDoGithub):
+  // o `gh` do Desenvolvedor pelo código de aparelho e a conta GitHub da Composio, pelo mesmo diálogo de Conexões.
   github() {
-    const g = st.cfg.github;
-    if (g.logado) return `<h2>GitHub</h2><p class="cx-por">Onde o Desenvolvedor entrega o código.</p>${ok(g.conta ? `Conectado · ${esc(g.conta)}` : 'Conectado')}${devNoApp()}`;
-    if (!g.gh) {
-      if (noApp()) return `<h2>GitHub</h2><p class="cx-por">Onde o Desenvolvedor entrega o código.</p><p class="cx-indisponivel">Falta o GitHub CLI neste computador. O app baixa e entra com você, junto com o navegador dos testes.</p><div>${btn('dev-app', 'Preparar o Desenvolvedor', 'primary-button passo-ligar')}</div>`;
-      return `<h2>GitHub</h2><p class="cx-por">Onde o Desenvolvedor entrega o código.</p><p class="cx-indisponivel">${st.cfg.desktop ? 'Falta o GitHub CLI neste computador. Abra o app da Revy e use <b>Preparar o Desenvolvedor</b>.' : 'Na sua VPS o GitHub é configurado pelo terminal: rode <code>gh auth login</code>.'} Enquanto isso, este passo não conta.</p>`;
+    const g = st.cfg.github, { dev, agentes } = partesDoGithub(st.cfg);
+    const linha = (cor, nome, estado, acao = '', abaixo = '', id = '') => `<li class="cx-conta-li cx-gh"${id ? ` id="${id}"` : ''}><span class="ponto ${cor}"></span><b>${nome}</b>${acao || '<span></span>'}<span class="cx-uso"><span>${estado}</span></span>${abaixo}</li>`;
+    let devLinha;
+    if (dev === 'pronto') devLinha = linha('ok', 'Desenvolvedor (código)', g.conta ? `Conectado · ${esc(g.conta)}` : 'Conectado', '', '', 'gh-dev');
+    else if (dev === 'fora') {
+      const txt = noApp() ? 'Falta o GitHub CLI neste computador. O app baixa e entra com você, junto com o navegador dos testes.'
+        : st.cfg.desktop ? 'Falta o GitHub CLI neste computador. Abra o app da Revy e use <b>Preparar o Desenvolvedor</b>.'
+          : 'Na sua VPS este acesso é pelo terminal: rode <code>gh auth login</code>. Enquanto isso, ele não conta.';
+      devLinha = linha('nada', 'Desenvolvedor (código)', txt, noApp() ? btn('dev-app', 'Preparar o Desenvolvedor', 'acao pri') : '', '', 'gh-dev');
+    } else if (st.gh === 'nada') devLinha = linha('falta', 'Desenvolvedor (código)', 'Falta entrar. Sobe o código e abre o PR.', btn('gh', st.espera ? 'Pedindo o código…' : 'Entrar no GitHub', 'acao pri', st.espera ? ' disabled' : ''), '', 'gh-dev');
+    else {
+      const codigo = `<div class="cx-sub cx-conta-login"><div class="cx-codigo"><strong>${esc(st.ghCodigo)}</strong>${btn('copiar', 'Copiar', 'acao', ` data-v="${esc(st.ghCodigo)}"`)}</div>`
+        + abrir(LINKS.github, 'Abrir github.com/login/device', ' data-a="gh-abriu"')
+        + lista(['Cole o código na página do GitHub.', 'Clique em <strong>Authorize</strong>.'])
+        + (st.ghAbriu ? espera('Esperando você autorizar no GitHub… a Revy percebe sozinha.') : '') + '</div>';
+      devLinha = linha('falta', 'Desenvolvedor (código)', 'Copie o código, abra o GitHub e cole lá.', '', codigo, 'gh-dev');
     }
-    if (st.gh === 'nada') return `<h2>GitHub</h2><p class="cx-por">Onde o Desenvolvedor entrega o código. Você entra com a sua conta, sem senha nem token.</p><div>${btn('gh', st.espera ? 'Pedindo o código…' : 'Entrar no GitHub', 'primary-button passo-ligar', st.espera ? ' disabled' : '')}</div>${erro()}<p class="cx-dica">Não tem conta? Crie grátis em <a href="${LINKS.githubCadastro}" target="_blank" rel="noopener noreferrer">github.com/signup</a>.</p>${devNoApp()}`;
-    return '<h2>GitHub</h2><p class="cx-por">Copie o código, abra o GitHub e cole lá.</p>'
-      + `<div class="cx-codigo"><strong>${esc(st.ghCodigo)}</strong>${btn('copiar', 'Copiar', 'acao', ` data-v="${esc(st.ghCodigo)}"`)}</div>`
-      + abrir(LINKS.github, 'Abrir github.com/login/device', ' data-a="gh-abriu"')
-      + lista(['Cole o código na página do GitHub.', 'Clique em <strong>Authorize</strong>.'])
-      + (st.ghAbriu ? espera('Esperando você autorizar no GitHub… a Revy percebe sozinha.') : '') + erro();
+    const contaAg = g.agentes?.conta ? esc(g.agentes.conta) : '';
+    const agLinha = agentes === 'pronto' ? linha('ok', 'Agentes (ler e comentar)', contaAg ? `Conectado · ${contaAg}` : 'Conectado', '', '', 'gh-agentes')
+      : agentes === 'falta' ? linha('falta', 'Agentes (ler e comentar)', 'Falta conectar. Lê issues e PRs e comenta, pela Composio.', btn('gh-agentes', 'Conectar', 'acao pri', ' aria-label="Conectar o GitHub dos agentes"'), '', 'gh-agentes')
+        : linha('nada', 'Agentes (ler e comentar)', 'Os agentes entram no GitHub pela Composio. Ligue a Composio antes.', btn('ir:composio', 'Ligar a Composio', 'acao'), '', 'gh-agentes');
+    const dica = dev === 'pronto' && agentes === 'pronto' ? ''
+      : '<p class="cx-dica">São duas autorizações no GitHub porque cada acesso pode coisas diferentes. Entre com a mesma conta nas duas.</p>';
+    const semConta = dev === 'falta' && st.gh === 'nada' ? `<p class="cx-dica">Não tem conta? Crie grátis em <a href="${LINKS.githubCadastro}" target="_blank" rel="noopener noreferrer">github.com/signup</a>.</p>` : '';
+    return `<h2>GitHub</h2><p class="cx-por">A mesma conta do GitHub com dois acessos: o Desenvolvedor mexe no código, os outros agentes só leem e comentam.</p>`
+      + `<ul class="cx-contas" aria-label="Acessos ao GitHub">${devLinha}${agLinha}</ul>${erro()}${dica}${semConta}${dev === 'fora' ? '' : devNoApp()}`;
   },
   // O mesmo componente do Configurar de todo agente (telegram-conexao.mjs), sem a casca de painel (configuracoes.css).
   telegram() {
@@ -141,7 +157,7 @@ function linhasDoResumo({ comId = false } = {}) {
     return `<li${comId ? ` id="l-${k}"` : ''}><span class="ponto ${cor}"></span><span><strong>${nome}</strong><small>${esc(estadoTxt(k, st.cfg, extra()))} · ${desc}</small></span>${btn('ir:' + k, p ? 'Mudar' : 'Configurar', p ? 'acao' : 'acao pri')}${sub}</li>`;
   };
   return linha('claude', 'Claude', 'Desenvolvedor e chat com o Claude') + linha('deepseek', 'DeepSeek', 'Revy, Telegram e rotinas')
-    + linha('composio', 'Composio', 'a porta para os seus apps') + linha('github', 'GitHub', 'onde o Desenvolvedor entrega o código')
+    + linha('composio', 'Composio', 'a porta para os seus apps') + linha('github', 'GitHub', 'código do Desenvolvedor e leitura dos agentes')
     + '<li class="cx-div">Opcionais</li>' + linha('telegram', 'Telegram', 'falar com a Revy pelo celular') + linha('whatsapp', 'WhatsApp', 'agentes lendo suas conversas');
 }
 
@@ -261,7 +277,8 @@ async function lerApps() {
   pintar({ fundo: true });
 }
 const dialogo = $('ligar');
-const ligar = criarLigarApp({ api, aoLigar: () => lerApps(), embutido: true, aoFechar: () => dialogo.close() });
+// Ligou um app (a conta GitHub dos agentes também): relê as configurações, que dizem se o GitHub ficou completo.
+const ligar = criarLigarApp({ api, aoLigar: async () => { await recarregar(); await lerApps(); }, embutido: true, aoFechar: () => dialogo.close() });
 dialogo.append(ligar);
 $('fechar-ligar').addEventListener('click', () => dialogo.close());
 dialogo.addEventListener('click', (e) => { if (e.target === dialogo) dialogo.close(); });
@@ -299,6 +316,7 @@ document.addEventListener('click', async (e) => {
     case 'cp-manter': st.cpTrocar = false; st.erro = ''; break;
     case 'app': { const app = SUGESTOES.find((s) => s.id === b.dataset.v); if (!app) return; if (!dialogo.open) dialogo.showModal(); ligar.ligar({ ...app, marca: `/marcas/composio/${app.id}.svg` }); return; }
     case 'gh': return ocupado(async () => { const r = await api('/api/configuracoes/github/entrar', {}); st.ghCodigo = r.codigo; st.gh = 'codigo'; esperarGithub(); });
+    case 'gh-agentes': if (!dialogo.open) dialogo.showModal(); ligar.ligar({ id: 'github', nome: 'GitHub', marca: '/marcas/composio/github.svg' }); return;
     case 'dev-app': window.revyApp?.prepararDesenvolvedor?.(); return;
     case 'gh-abriu': st.ghAbriu = true; setTimeout(pintar, 0); return; // o link abre a aba; a espera já corre desde o código
     case 'copiar': try { navigator.clipboard.writeText(b.dataset.v).catch(() => {}); } catch { /* sem área de transferência */ } b.textContent = 'Copiado'; setTimeout(() => { if (b.isConnected) b.textContent = 'Copiar'; }, 1500); return;

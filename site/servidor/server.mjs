@@ -1031,6 +1031,26 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
           // Quanto resta das assinaturas (Claude e OpenCode Go), para o cartão de limite do trilho. ?atualizar=1 relê o OpenCode.
           // Configurações (o assistente e o aviso do sino): o que falta dos quatro obrigatórios. Só o dono; nada de segredo,
           // só se está ligado. `sessao` muda a cada login: o aviso dispensado no sino volta no próximo login se ainda faltar algo.
+          // O GitHub são dois acessos à mesma conta: o `gh` do Desenvolvedor e a conta GitHub da Composio dos agentes
+          // (configuracoes-modelo.mjs, partesDoGithub). Os dois saem juntos aqui e em /api/configuracoes/github (o app GitHub
+          // de Conexões), para a pessoa ver o mesmo estado nos dois lugares. Nada de token: só se está ligado e o nome da conta.
+          const composioLigada = () => {
+            const ambiente = env ?? process.env;
+            let integracoes = {};
+            try { integracoes = lerIntegracoes(raiz); } catch { /* ilegível: a Composio conta como desligada */ }
+            return Boolean(ambiente.COMPOSIO_MCP_URL && ambiente.COMPOSIO_MCP_TOKEN && integracoes.composio && integracoes.composio.ativa !== false);
+          };
+          const githubJunto = async () => {
+            const dev = await loginGithub.estado().catch(() => ({gh:false,logado:false,conta:null}));
+            let c = null;
+            try { c = contasComposio.vistas(eu()).find(x => x.toolkit === 'github') ?? null; } catch { /* registro ilegível: conta como não ligado */ }
+            return {...dev,agentes:{ligado:Boolean(c),conta:c?.conta || null}};
+          };
+          if (caminho === '/api/configuracoes/github') {
+            if (!ehDono()) throw erro(403,'Só o dono.');
+            resposta.setHeader('Cache-Control','no-store');
+            return json(200,{github:await githubJunto(),composio:{ligada:composioLigada()}});
+          }
           if (caminho === '/api/configuracoes') {
             if (!ehDono()) throw erro(403,'Só o dono.');
             resposta.setHeader('Cache-Control','no-store');
@@ -1038,15 +1058,13 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             const [cc, contas, github] = await Promise.all([
               claudeLigado ? claudeCode.estado({rapido:true}).catch(() => null) : null,
               claudeLigado && contasClaudeLigado() ? claudeCode.contas().catch(() => null) : null,
-              loginGithub.estado().catch(() => ({gh:false,logado:false,conta:null})),
+              githubJunto(),
             ]);
-            let integracoes = {};
-            try { integracoes = lerIntegracoes(raiz); } catch { /* ilegível: a Composio conta como desligada */ }
             const logado = cc?.estado === 'logado' || Boolean(contas?.some(c => c.estado === 'logado'));
             return json(200,{
               claude:{disponivel:claudeLigado,logado,dica:logado ? null : cc?.dica ?? null,contas:contas ? contas.map(c => ({nome:c.nome,estado:c.estado,uso:Number.isFinite(c.limites?.janelas?.cincoHoras?.uso) ? c.limites.janelas.cincoHoras.uso : null})) : null},
               deepseek:{via:provedorConectado('opencode-go',ambiente) ? 'opencode-go' : provedorConectado('deepseek',ambiente) ? 'deepseek' : null},
-              composio:{ligada:Boolean(ambiente.COMPOSIO_MCP_URL && ambiente.COMPOSIO_MCP_TOKEN && integracoes.composio && integracoes.composio.ativa !== false)},
+              composio:{ligada:composioLigada()},
               github,
               desktop:ambiente.BRAIN_SUPERVISOR === 'desktop',
               sessao:sha(`painel-config\0${token}`).slice(0,16),

@@ -134,9 +134,11 @@
 .app-ja{flex:none;display:inline-flex;align-items:center;gap:7px;padding-right:4px;font-size:13px;font-weight:650;color:var(--muted)}
 .app-ja::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ok)}
 /* O WhatsApp conectado abre o diálogo dele: o "Conectado" é botão, com a mesma cara e um fundo ao passar. */
-button.app-ja{height:36px;padding:0 14px 0 12px;border:1px solid transparent;border-radius:999px;background:none;font-family:Manrope,system-ui,sans-serif;cursor:pointer}
-button.app-ja:hover{border-color:var(--line-forte);color:var(--ink)}
-.app-conectar:focus-visible,button.app-ja:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+button.app-ja,a.app-ja{height:36px;padding:0 14px 0 12px;border:1px solid transparent;border-radius:999px;background:none;font-family:Manrope,system-ui,sans-serif;cursor:pointer}
+button.app-ja:hover,a.app-ja:hover{border-color:var(--line-forte);color:var(--ink)}
+.app-conectar:focus-visible,button.app-ja:focus-visible,a.app-ja:focus-visible{outline:2px solid var(--gelo);outline-offset:2px}
+/* O GitHub são dois acessos (Desenvolvedor e agentes) e se conecta no passo GitHub de Configurações: o app leva até lá. */
+a.app-ja,a.app-conectar{text-decoration:none}
 
 .catalogo-vazio{display:grid;justify-items:start;gap:14px;padding:8px 0}
 .catalogo-vazio p{font-size:15px;color:var(--muted)}

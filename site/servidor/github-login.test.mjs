@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarLoginGithub, codigoDoGh, ambienteDoGh } from './github-login.mjs';
 import { criarServidor } from './server.mjs';
-import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
+import { arquivoPessoas, arquivoIntegracoes } from '../../ops/comum/caminhos.mjs';
+import { salvarContas } from '../../ops/conexoes/composio.mjs';
 import { definirSenha } from '../../ops/pessoas/senha.mjs';
 
 // gh de mentira: `status` responde ao `gh auth status`; o login é um processo com stdout que o teste escreve.
@@ -92,12 +93,13 @@ test('sem código a tempo: o processo morre e o pedido falha; código vencido vi
   assert.equal(r.estado, 'expirou'); assert.equal(g2.processos[0].p.morto, true);
 });
 
-async function subir(t, loginGithub) {
+async function subir(t, loginGithub, { env = {}, antes = async () => {} } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'gh-rota-')); t.after(() => rm(raiz, { recursive: true, force: true }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: { dono: true } }));
   definirSenha(raiz, 'gustavo', 'senha-do-gustavo-123'); definirSenha(raiz, 'ana', 'senha-da-ana-123');
-  const s = criarServidor({ raiz, senha: 'x', env: { OPENCODE_API_KEY: 'chave-secreta-do-teste' }, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, loginGithub });
+  await antes(raiz);
+  const s = criarServidor({ raiz, senha: 'x', env: { OPENCODE_API_KEY: 'chave-secreta-do-teste', ...env }, sincronizar: () => ({ status: 'ok' }), pausaSync: 0, loginGithub });
   await new Promise((r) => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrar = async (usuario, senha) => {
@@ -121,7 +123,7 @@ test('rotas: estado das configurações e login do GitHub só para o dono, com C
   assert.ok(!texto.includes('chave-secreta-do-teste'));
   assert.deepEqual(cfg.deepseek, { via: 'opencode-go' });
   assert.deepEqual(cfg.composio, { ligada: false });
-  assert.deepEqual(cfg.github, { gh: true, logado: false, conta: null });
+  assert.deepEqual(cfg.github, { gh: true, logado: false, conta: null, agentes: { ligado: false, conta: null } });
   assert.equal(typeof cfg.claude.disponivel, 'boolean'); assert.equal(typeof cfg.claude.logado, 'boolean');
   assert.match(cfg.sessao, /^[0-9a-f]{16}$/);
   assert.equal((await dono.post('/api/configuracoes/github/entrar', {})).status, 403, 'sem CSRF');
@@ -137,6 +139,39 @@ test('rotas: estado das configurações e login do GitHub só para o dono, com C
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ gustavo: { dono: true }, ana: {} }));
   assert.equal((await fetch(url + '/api/configuracoes', { headers: { cookie: ana.cookie } })).status, 403);
   assert.equal((await ana.post('/api/configuracoes/github/entrar')).status, 403);
+  assert.equal((await fetch(url + '/api/configuracoes/github', { headers: { cookie: ana.cookie } })).status, 403);
   assert.equal((await fetch(url + '/configuracoes', { headers: { cookie: ana.cookie } })).status, 403);
   assert.deepEqual(pedidos, ['entrar', 'esperar']);
+});
+
+// O GitHub são dois acessos à mesma conta: o `gh` do Desenvolvedor e a conta GitHub da Composio dos agentes. As duas rotas
+// (o assistente e o app GitHub de Conexões) dizem o mesmo, sem token nenhum.
+test('rotas: o GitHub junta o gh e a conta GitHub da Composio, igual nas duas leituras e sem segredo', async (t) => {
+  const falso = { estado: async () => ({ gh: true, logado: true, conta: 'dev-da-casa' }), entrar: async () => ({}), esperar: async () => ({}) };
+  const env = { COMPOSIO_MCP_URL: 'https://connect.composio.dev/mcp', COMPOSIO_MCP_TOKEN: 'ck_segredo_do_teste' };
+  const antes = async (raiz) => {
+    await writeFile(arquivoIntegracoes(raiz), JSON.stringify({ composio: { ativa: true, url: '${COMPOSIO_MCP_URL}', headers: { 'x-consumer-api-key': '${COMPOSIO_MCP_TOKEN}' }, modo: 'leitura' } }));
+    salvarContas(raiz, [{ toolkit: 'gmail', conta: 'casa@exemplo.com' }, { toolkit: 'github', conta: '@dev-da-casa' }]);
+  };
+  const { url, entrar } = await subir(t, falso, { env, antes });
+  assert.equal((await fetch(url + '/api/configuracoes/github')).status, 401);
+  const dono = await entrar('gustavo', 'senha-do-gustavo-123');
+  const r = await fetch(url + '/api/configuracoes/github', { headers: { cookie: dono.cookie } });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  const texto = await r.text();
+  assert.ok(!texto.includes('ck_segredo_do_teste') && !texto.includes('chave-secreta-do-teste'));
+  const junto = { gh: true, logado: true, conta: 'dev-da-casa', agentes: { ligado: true, conta: '@dev-da-casa' } };
+  assert.deepEqual(JSON.parse(texto), { github: junto, composio: { ligada: true } });
+  const cfg = await (await fetch(url + '/api/configuracoes', { headers: { cookie: dono.cookie } })).json();
+  assert.deepEqual(cfg.github, junto); assert.deepEqual(cfg.composio, { ligada: true });
+  assert.equal((await dono.post('/api/configuracoes/github')).status, 404, 'só leitura: não há POST nesta rota');
+});
+
+test('rotas: sem a conta GitHub na Composio, os agentes aparecem como não ligados', async (t) => {
+  const falso = { estado: async () => ({ gh: false, logado: false, conta: null }), entrar: async () => ({}), esperar: async () => ({}) };
+  const { url, entrar } = await subir(t, falso, { antes: async (raiz) => { salvarContas(raiz, [{ toolkit: 'gmail', conta: 'casa@exemplo.com' }]); } });
+  const dono = await entrar('gustavo', 'senha-do-gustavo-123');
+  const j = await (await fetch(url + '/api/configuracoes/github', { headers: { cookie: dono.cookie } })).json();
+  assert.deepEqual(j, { github: { gh: false, logado: false, conta: null, agentes: { ligado: false, conta: null } }, composio: { ligada: false } });
 });

@@ -10,6 +10,7 @@ import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
 import { filtrarApps, normalizar, vistaDoCatalogo, categoriasDoCatalogo, POPULARES } from '/catalogo-apps.mjs';
 import { ensinarNomes } from '/nomes-contas.mjs';
 import { criarWhatsappPessoal } from '/whatsapp-pessoal.mjs';
+import { pronto as prontoDaConfig, partesDoGithub } from '/configuracoes-modelo.mjs';
 
 async function api(rota, corpo) {
   const token = await csrfDaRede();
@@ -51,6 +52,27 @@ dialogo.addEventListener('click', (e) => { if (e.target === dialogo) dialogo.clo
 const abrirLigar = (passo) => { if (!dialogo.open) dialogo.showModal(); passo(); };
 document.getElementById('personalizado').addEventListener('click', () => abrirLigar(() => ligar.manual()));
 
+// O GitHub são dois acessos à mesma conta (o do Desenvolvedor e o dos agentes, pela Composio), conectados juntos no passo
+// GitHub de Configurações. Aqui o app mostra o mesmo estado e leva até lá. Sem a leitura (`null`), fica como os outros apps.
+const GH = 'github', PASSO_GH = '/configuracoes#github';
+let github = null;
+async function lerGithub() {
+  try {
+    const r = await daRede('/api/configuracoes/github');
+    if (r.ok) github = await r.json();
+    else if (r.status === 403 || r.status === 404) github = null;
+  } catch { /* rede fora: fica a última leitura */ }
+}
+function acaoDoGithub(a) {
+  const pronto = prontoDaConfig(GH, github), { dev, agentes } = partesDoGithub(github);
+  const parte = !pronto && (dev === 'pronto' || agentes === 'pronto');
+  const link = elemento('a', undefined, pronto ? 'app-ja' : 'app-conectar'); link.href = PASSO_GH;
+  if (pronto) { link.textContent = 'Conectado'; link.setAttribute('aria-label', `${a.nome} conectado: ver o Desenvolvedor e os agentes`); }
+  else { link.innerHTML = MAIS; link.append(elemento('span', parte ? 'Completar' : 'Conectar')); link.setAttribute('aria-label', `${parte ? 'Completar' : 'Conectar'} ${a.nome}: Desenvolvedor e agentes`); }
+  // A linha do app é estreita: o que falta, curto (o passo de Configurações explica cada acesso).
+  return { link, desc: parte ? (dev === 'pronto' ? 'Falta: agentes' : 'Falta: Desenvolvedor') : null };
+}
+
 const ligados = () => new Set([...itens.map((f) => f.toolkit), ...soApps.map((f) => f.toolkit ?? f.id)]);
 // Onde há WhatsApp pessoal, o "WhatsApp" do catálogo é ele: o número da própria pessoa, não a API da Composio.
 const ZAP = 'whatsapp', DESC_ZAP = 'Seu número: os agentes que você escolher leem e respondem as suas conversas.';
@@ -68,11 +90,13 @@ function chipDoApp(a) {
 function linhaApp(app, ja) {
   const zap = app.id === ZAP && whatsapp.situacao() !== null;
   const a = zap ? { ...app, nome: 'WhatsApp', descricao: DESC_ZAP } : app;
-  const li = elemento('li', undefined, zap ? 'app app-zap' : 'app'), txt = elemento('div', undefined, 'app-txt'), desc = elemento('span', a.descricao, 'app-desc');
-  if (a.descricao) desc.title = a.descricao;
+  const gh = app.id === GH && github ? acaoDoGithub(app) : null;
+  const li = elemento('li', undefined, zap ? 'app app-zap' : 'app'), txt = elemento('div', undefined, 'app-txt'), desc = elemento('span', gh?.desc ?? a.descricao, 'app-desc');
+  if (gh?.desc ?? a.descricao) desc.title = gh?.desc ?? a.descricao;
   txt.append(elemento('strong', a.nome), desc);
   li.append(chipDoApp(a), txt);
-  if (zap && whatsapp.situacao() === 'ligada') {
+  if (gh) li.append(gh.link);
+  else if (zap && whatsapp.situacao() === 'ligada') {
     const b = elemento('button', 'Conectado', 'app-ja'); b.type = 'button';
     b.setAttribute('aria-label', 'WhatsApp conectado: escolher agentes ou desconectar');
     b.addEventListener('click', abrirZap);
@@ -119,7 +143,7 @@ function desenharPilulas() {
 let vistaDesenhada = '';
 function desenharCatalogo() {
   if (!catalogo || composioLigada !== true) return; // sem Composio (ou antes de saber) a tela é só o primeiro passo: nada de pedir as logos
-  const ja = ligados(), vista = JSON.stringify([catalogo.length, termo, escolhida, [...ja].sort(), whatsapp.situacao()]);
+  const ja = ligados(), vista = JSON.stringify([catalogo.length, termo, escolhida, [...ja].sort(), whatsapp.situacao(), github && partesDoGithub(github)]);
   if (vista === vistaDesenhada) return;
   vistaDesenhada = vista;
   caixa.removeAttribute('aria-busy'); // o esqueleto sai com a lista e o que já está conectado, juntos
@@ -200,16 +224,17 @@ function aplicar({ todas, leitura: l, composio }, { soSeMudou } = {}) {
   ({ itens, soApps } = separarConexoes(todas));
   redesenhar();
 }
-async function atualizar(opcoes) { aplicar(await conexoes(), opcoes); }
+async function atualizar(opcoes) { const [c] = await Promise.all([conexoes(), lerGithub()]); aplicar(c, opcoes); }
 
 const ja = {};
 lerCatalogo(); // corre junto com as contas: a primeira leitura da lista da Composio pode levar uns segundos
 await esperarTela(async () => {
   // O WhatsApp pessoal lê o estado na rede (QR e conexão não podem vir do guardado), junto com as outras leituras.
   const zap = whatsapp.atualizar().then(redesenhar);
+  const gh = lerGithub().then(redesenhar);
   const c = await conexoes((u) => pegarRapido(u, async (r) => { ja.conexoes = true; aplicar(await lerConexoes(r), { soSeMudou: true }); }));
   if (!ja.conexoes) aplicar(c);
-  await zap;
+  await Promise.all([zap, gh]);
 });
 // OAuth feito em outra aba: ao voltar para esta, lê de novo.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizar({ soSeMudou: true }); });

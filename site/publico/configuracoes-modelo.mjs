@@ -27,11 +27,35 @@ export const SUGESTOES = Object.freeze([
   { id: 'notion', nome: 'Notion', descricao: 'Páginas e bases do Notion' },
 ]);
 
-// O passo conta no placar? O Claude só onde o painel usa o Claude; o GitHub só onde há o `gh` para entrar.
+// O passo conta no placar? O Claude só onde o painel usa o Claude. O GitHub conta sempre: sem o `gh` aqui, o acesso do
+// Desenvolvedor sai da conta, mas o dos agentes (pela Composio) continua valendo.
 export function contaNoPlacar(k, cfg = {}) {
   if (k === 'claude') return cfg.claude?.disponivel !== false;
-  if (k === 'github') return cfg.github?.gh !== false;
   return OBRIGATORIOS.includes(k);
+}
+
+// O GitHub são dois acessos à mesma conta: o `gh` do Desenvolvedor (push e PR) e a conta GitHub da Composio, que os
+// agentes usam para ler e comentar. A Composio não aceita o token do `gh` (a conta dela nasce do OAuth dela), então cada um
+// tem o seu login, os dois no mesmo passo. `cfg.github`: { gh, logado, conta, agentes: { ligado, conta } }.
+//   dev: 'pronto' | 'falta' | 'fora' (sem o `gh` aqui: não conta)
+//   agentes: 'pronto' | 'falta' | 'sem-composio' (a Composio ainda não está ligada)
+export function partesDoGithub(cfg = {}) {
+  const g = cfg.github ?? {};
+  const dev = g.gh === false ? 'fora' : g.logado === true ? 'pronto' : 'falta';
+  const agentes = cfg.composio?.ligada !== true ? 'sem-composio' : g.agentes?.ligado === true ? 'pronto' : 'falta';
+  return { dev, agentes };
+}
+const githubPronto = (cfg) => { const p = partesDoGithub(cfg); return p.dev !== 'falta' && p.agentes === 'pronto'; };
+// Quem é a conta: o login do `gh` ou, sem ele, o @ da conta da Composio.
+export const contaDoGithub = (cfg = {}) => cfg.github?.conta || String(cfg.github?.agentes?.conta ?? '').replace(/^@/, '') || '';
+
+// A linha de estado do GitHub, igual no Resumo, no passo e no app GitHub de Conexões.
+export function estadoDoGithub(cfg = {}) {
+  const { dev, agentes } = partesDoGithub(cfg), conta = contaDoGithub(cfg);
+  if (githubPronto(cfg)) return conta ? `Conectado · ${conta}` : 'Conectado';
+  if (dev === 'pronto') return 'Falta o acesso dos agentes';
+  if (agentes === 'pronto') return 'Falta o acesso do Desenvolvedor';
+  return 'Não conectado';
 }
 
 // Pronto? `extra`: { telegram: 'pareado' | …, whatsapp: 'ligada' | … } dos opcionais.
@@ -39,7 +63,7 @@ export function pronto(k, cfg = {}, extra = {}) {
   if (k === 'claude') return cfg.claude?.logado === true;
   if (k === 'deepseek') return Boolean(cfg.deepseek?.via);
   if (k === 'composio') return cfg.composio?.ligada === true;
-  if (k === 'github') return cfg.github?.logado === true;
+  if (k === 'github') return githubPronto(cfg);
   if (k === 'telegram') return extra.telegram === 'pareado';
   if (k === 'whatsapp') return extra.whatsapp === 'ligada';
   return false;
@@ -71,10 +95,7 @@ export function estadoTxt(k, cfg = {}, extra = {}) {
     const n = extra.apps ?? 0;
     return n ? `Ligada · ${n} ${n > 1 ? 'apps' : 'app'}` : 'Ligada';
   }
-  if (k === 'github') {
-    if (!contaNoPlacar('github', cfg)) return 'Pelo terminal';
-    return pronto('github', cfg) ? (cfg.github?.conta ? `Conectado · ${cfg.github.conta}` : 'Conectado') : 'Não conectado';
-  }
+  if (k === 'github') return estadoDoGithub(cfg);
   if (k === 'telegram') return extra.telegram === 'pareado' ? 'Pareado' : 'Não configurado';
   if (k === 'whatsapp') return extra.whatsapp === 'ligada' ? 'Conectado' : 'Não conectado';
   return '';
