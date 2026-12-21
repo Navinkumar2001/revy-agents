@@ -89,7 +89,7 @@ for (const largura of [1440, 390]) {
     await r.p.locator('#cc-conta:not([hidden])').waitFor({ state: 'attached' });
     await abrirSeletor(r.p);
     assert.equal(await sel.inputValue(), 'pessoal');
-    assert.deepEqual(await sel.locator('option').allTextContents(), ['pessoal · 5 horas: 34% · semana: 65%', 'trabalho']);
+    assert.deepEqual(await sel.locator('option').allTextContents(), ['pessoal · 5 horas: 34% usado · semana: 65% usado', 'trabalho']);
     assert.ok(await semRolagem(r.p));
     await foto(r.p, `conversa-conta-${largura}.png`);
     await r.p.keyboard.press('Escape');
@@ -120,4 +120,26 @@ test('a conta da skill vale no envio mesmo com o chip sumindo, e a conversa fica
   await r.p.waitForFunction(() => document.querySelector('#conversa').textContent.includes('feito'));
   assert.equal(r.envios[0].conta, 'trabalho');
   assert.equal(await r.p.locator('#escolher-conta').inputValue(), 'trabalho');
+});
+
+test('o seletor lembra o último modelo do agente em outro aparelho; modelo que saiu cai no padrão', sem, async (t) => {
+  const r = await abrir(t); // escolhe o Claude Code à mão: o servidor guarda por pessoa e agente
+  await r.p.waitForFunction(async () => (await (await fetch('/api/perfil')).json()).escolhas?.revy?.modelo === 'claude-code');
+  const cookies = await r.p.context().cookies();
+  const outro = async () => { // "outro aparelho": contexto novo, sem o localStorage do primeiro
+    const ctx = await navegador.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR', reducedMotion: 'reduce' });
+    t.after(() => ctx.close()); await ctx.addCookies(cookies);
+    const p = await ctx.newPage(); await p.goto(r.url + '/conversa');
+    await p.locator('#escolher-modelo option[value="claude-code"]').waitFor({ state: 'attached' });
+    return p;
+  };
+  const p2 = await outro();
+  assert.equal(await p2.locator('#escolher-modelo').inputValue(), 'claude-code');
+  await foto(p2, 'conversa-lembrada-1440.png');
+  // O modelo lembrado saiu do ar: vale o padrão do agente, não um valor vazio.
+  await p2.evaluate(async () => { const { csrf } = await (await fetch('/api/agente')).json(); await fetch('/api/perfil/preferencias', { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ escolha: { agente: 'revy', modelo: 'modelo-que-saiu', esforco: null } }) }); });
+  const p3 = await outro();
+  assert.notEqual(await p3.locator('#escolher-modelo').inputValue(), 'modelo-que-saiu');
+  assert.notEqual(await p3.locator('#escolher-modelo').inputValue(), '');
+  assert.deepEqual(r.erros, []);
 });

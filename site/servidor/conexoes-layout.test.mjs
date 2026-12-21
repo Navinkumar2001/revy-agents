@@ -267,9 +267,9 @@ test('troca de página: avatar e limites já vêm na primeira tela, antes da red
   await p.route('**/api/perfil', async (r) => { await new Promise((ok) => setTimeout(ok, 4000)); await r.continue(); });
   await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
   const cedo = await p.evaluate(() => ({ limites: !document.getElementById('limites').hidden && document.querySelectorAll('#limites .lim-botao').length, avatar: document.querySelector('.eu-av').textContent.trim(), rotulo: document.querySelector('#limites .lim-rotulo')?.textContent }));
-  assert.deepEqual(cedo, { limites: 1, avatar: 'A', rotulo: '76%' });
+  assert.deepEqual(cedo, { limites: 1, avatar: 'A', rotulo: '24%' });
   assert.deepEqual(p.erros.filter((e) => !e.includes('/marcas/composio/')), []);
-  assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('#limites .lim-tira i')).getPropertyValue('--resta').trim()), '76%');
+  assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('#limites .lim-tira i')).getPropertyValue('--usado').trim()), '24%');
 });
 
 test('o texto das seções da barra tem a mesma cor na Equipe e nas Conexões', async (t) => {
@@ -289,3 +289,29 @@ test('barra lateral: "Agentes" tem o mesmo tamanho em Conexões, Equipe, Mapa e 
   }
   assert.equal(new Set(Object.values(tamanhos)).size, 1, JSON.stringify(tamanhos));
 });
+
+for (const largura of [1440, 390]) {
+  test(`limites a ${largura} px: tudo em "% usado" e o provedor só aparece com os detalhes técnicos`, { skip: !CHROME, timeout: 90000 }, async (t) => {
+    const p = await subir(t, { largura });
+    const base = new URL(p.url()).origin, agora = Date.now();
+    const janelas = [{ id: 'sessao', uso: 0.24, renovaEm: agora + 3600e3 }, { id: 'semana', uso: 0.45, renovaEm: agora + 86400e3 }];
+    const limites = { provedores: [{ id: 'opencode', nome: 'OpenCode Go', contas: [{ conta: null, janelas, lidoEm: agora }] }], agora };
+    await p.route('**/api/limites', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(limites) }));
+    const abrirCartao = async () => { await p.reload(); if (largura < 760) await p.locator('#sb-abrir').click(); await p.waitForSelector('#limites .lim-botao'); await p.locator('#limites .lim-botao').click(); await p.locator('#lim-cartao').waitFor(); };
+    await abrirCartao();
+    const botao = () => p.locator('#limites .lim-botao');
+    assert.equal(await p.locator('#limites .lim-rotulo').textContent(), '45%');
+    assert.match(await botao().getAttribute('aria-label'), /^Outros modelos: 45% usado \(semana\)/);
+    const cartao = await p.locator('#lim-cartao').innerText();
+    assert.match(cartao, /Outros modelos/); assert.doesNotMatch(cartao, /OpenCode|livre/);
+    assert.match(cartao, /24% usado/); assert.match(cartao, /45% usado/);
+    await p.waitForTimeout(900); await foto(p, `limites-simples-${largura}`);
+    // Ligado em Meu perfil (por pessoa, no servidor), o nome do provedor volta.
+    await p.evaluate(async () => { const { csrf } = await (await fetch('/api/agente')).json(); await fetch('/api/perfil/preferencias', { method: 'POST', headers: { 'content-type': 'application/json', 'x-painel-csrf': csrf }, body: JSON.stringify({ tecnico: true }) }); });
+    await abrirCartao();
+    assert.match(await p.locator('#lim-cartao').innerText(), /OpenCode Go/);
+    assert.match(await botao().getAttribute('aria-label'), /^OpenCode Go: 45% usado/);
+    await p.waitForTimeout(900); await foto(p, `limites-tecnico-${largura}`);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  });
+}

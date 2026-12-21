@@ -33,12 +33,12 @@ test('estado segue a régua do Consumo: âmbar com 20% ou menos, rosa quando aca
   assert.equal(estadoDoRestante(null), 'sem');
 });
 
-test('linhaDaJanela monta nome, porcentagem livre e renovação', () => {
+test('linhaDaJanela monta nome, porcentagem usada e renovação', () => {
   assert.deepEqual(linhaDaJanela({ id: 'sessao', uso: 0.03, renovaEm: agora + 4 * h + 51 * min }, agora),
-    { nome: 'Sessão de 5h', pct: 97, estado: 'ok', renova: 'Renova em 4h 51m', rotulo: 'Sessão de 5h: 97% livre. Renova em 4h 51m.' });
+    { nome: 'Sessão de 5h', pct: 97, usado: 3, estado: 'ok', renova: 'Renova em 4h 51m', rotulo: 'Sessão de 5h: 3% usado. Renova em 4h 51m.' });
   assert.equal(linhaDaJanela({ id: 'semana', uso: 0.17, renovaEm: agora + 5 * d + 14 * h }, agora).renova, 'Renova em 5d 14h');
   assert.equal(linhaDaJanela({ id: 'mes', uso: 0, renovaEm: null }, agora).renova, '');
-  assert.equal(linhaDaJanela({ id: 'mes', uso: 0, renovaEm: null }, agora).rotulo, 'Mês: 100% livre.');
+  assert.equal(linhaDaJanela({ id: 'mes', uso: 0, renovaEm: null }, agora).rotulo, 'Mês: 0% usado.');
 });
 
 test('janela vencida não vira 100%: fica sem número e pede leitura', () => {

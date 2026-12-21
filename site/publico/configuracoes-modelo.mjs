@@ -53,6 +53,8 @@ export function placar(cfg = {}) {
 }
 
 // "63% livre nas 5 horas" a partir do uso (0 a 1). Sem leitura: null.
+// "37% usado nas 5 horas": o mesmo formato da barra lateral e do seletor.
+export const usadoDe = (uso) => (Number.isFinite(uso) ? Math.max(0, Math.min(100, Math.round(uso * 100))) : null);
 export const livreDe = (uso) => (Number.isFinite(uso) ? Math.max(0, Math.min(100, Math.round((1 - uso) * 100))) : null);
 
 // A linha de estado de cada passo no Resumo.

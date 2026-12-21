@@ -9,7 +9,7 @@
 .sb .lim-botao:hover,.sb .lim-botao[aria-expanded=true]{background:var(--hover);border-color:var(--line-forte)}
 .lim-botao .lim-logo{width:1.2em;height:1.2em;display:block}
 .lim-tira{grid-column:1/-1;display:block;width:100%;height:.25em;border-radius:3px;background:var(--line);overflow:hidden}
-.lim-tira i{display:block;height:100%;width:var(--resta,0%);border-radius:inherit;background:var(--c,var(--ok));transition:width .5s var(--mola)}
+.lim-tira i{display:block;height:100%;width:var(--usado,0%);border-radius:inherit;background:var(--c,var(--ok));transition:width .5s var(--mola)}
 .lim-botao[data-estado=cheio] .lim-tira{background:color-mix(in srgb,var(--error) 35%,var(--line))}
 .lim-botao[data-estado=cheio] .lim-rotulo{color:var(--error)}
 .lim-botao[data-estado=atencao] .lim-rotulo{color:var(--warn)}
@@ -46,7 +46,7 @@
 .lim-pct{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .lim-pct b{font-size:15px;font-weight:750;letter-spacing:-.02em;color:var(--ink)}
 .lim-barra{height:5px;border-radius:5px;background:var(--raised);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--line) 60%,transparent);overflow:hidden}
-.lim-barra i{display:block;height:100%;width:var(--resta,0%);border-radius:inherit;background:var(--c,var(--ok));transform-origin:left;animation:lim-enche .5s var(--mola)}
+.lim-barra i{display:block;height:100%;width:var(--usado,0%);border-radius:inherit;background:var(--c,var(--ok));transform-origin:left;animation:lim-enche .5s var(--mola)}
 @keyframes lim-enche{from{transform:scaleX(0)}}
 .lim-janela[data-estado=cheio] .lim-barra{background:color-mix(in srgb,var(--error) 22%,var(--raised))}
 .lim-janela[data-estado=cheio] .lim-pct b{color:var(--error)}
@@ -81,7 +81,5 @@
 @media(max-width:760px){
   .lim-cartao{z-index:33;left:12px;width:min(300px,calc(100vw - 24px));max-height:calc(100dvh - 130px)}
 }
-@media(prefers-reduced-motion:reduce){.lim-tira i,.lim-barra i,.lim-cartao,.lim-atualizar svg,.lim-lendo,.lim-botao[data-estado=cheio] .lim-tira{background:color-mix(in srgb,var(--error) 35%,var(--line))}
-.lim-botao[data-estado=cheio] .lim-rotulo{color:var(--error)}
-.lim-botao[data-estado=atencao] .lim-rotulo{color:var(--warn)}
+@media(prefers-reduced-motion:reduce){.lim-tira i,.lim-barra i,.lim-cartao,.lim-atualizar svg,.lim-lendo{transition:none;animation:none}
 .lim-botao[aria-busy=true] .lim-rotulo{transition:none;animation:none}}

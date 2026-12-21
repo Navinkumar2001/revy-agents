@@ -2421,7 +2421,7 @@ test('nível: a recusa do servidor aparece onde os outros erros da conversa apar
 });
 
 test('gasto: card pronto ou concluído com dado ganha a linha apagada; sem dado, em andamento ou travado, nada', sem, async (t) => {
-  const LINHA = 'Levou 24 min de trabalho e 3,1 milhões de tokens.';
+  const LINHA = 'Levou 24 min de trabalho.'; // sem os detalhes técnicos não há token na tela (o modo técnico: esteira-conversa.test.mjs)
   for (const [card, extra, esperado] of [
     [CARD_PRONTO, { etapas: ETAPAS_PRONTO, gasto: GASTO }, LINHA],
     [{ estado: 'feito', etapa: 'pr' }, { etapas: ETAPAS_PRONTO, gasto: GASTO }, LINHA],

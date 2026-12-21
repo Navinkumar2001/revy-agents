@@ -1,7 +1,7 @@
 // Configurações: um assistente, um passo por vez (Claude, DeepSeek, Composio, GitHub e, opcionais, Telegram e WhatsApp),
 // e o Resumo em lista depois. Cada passo usa a rota que já existe para aquilo; o que está ligado vem de
 // GET /api/configuracoes. Abre pelo menu da pessoa; `#<passo>` abre direto num passo e `#resumo` na lista.
-import { LINKS, PASSOS, OBRIGATORIOS, OPCIONAIS, SUGESTOES, pronto as prontoDe, placar, contaNoPlacar, estadoTxt, livreDe, botSugerido } from '/configuracoes-modelo.mjs';
+import { LINKS, PASSOS, OBRIGATORIOS, OPCIONAIS, SUGESTOES, pronto as prontoDe, placar, contaNoPlacar, estadoTxt, usadoDe, botSugerido } from '/configuracoes-modelo.mjs';
 import { ENDERECO_COMPOSIO } from '/composio-passo.mjs';
 import { criarLigarApp } from '/ligar-app.mjs';
 import { criarWhatsappPessoal } from '/whatsapp-pessoal.mjs';
@@ -62,12 +62,12 @@ const CORPO = {
       return `${h}<p class="cx-por">Move o Desenvolvedor e o chat com o Claude. Usa a sua assinatura Pro ou Max.</p><p class="cx-indisponivel">${esc(c.dica || 'Entre no Claude Code pelo terminal: rode claude e depois /login.')}</p>`;
     }
     const contas = c.contas.map((conta, i) => {
-      const logada = conta.estado === 'logado', livre = livreDe(conta.uso);
+      const logada = conta.estado === 'logado', gasto = usadoDe(conta.uso);
       const nome = st.renomeando === conta.nome
         ? `<span><input id="nome-${i}" value="${esc(conta.nome)}" maxlength="31" aria-label="Nome da conta"></span>${btn('nome-ok', 'Salvar', 'acao', ` data-v="${esc(conta.nome)}" data-i="${i}"`)}`
         : `<b>${esc(conta.nome)}</b>${logada ? (conta.nome === 'pessoal' ? '<span></span>' : btn('renomear', 'Renomear', 'acao fantasma', ` data-v="${esc(conta.nome)}"`)) : btn('entrar', 'Entrar', 'acao', ` data-v="${esc(conta.nome)}"`)}`;
       const uso = logada
-        ? `<span class="cx-uso">${livre === null ? '<span>Uso ainda não lido</span>' : `<span>${livre}% livre nas 5 horas</span><span class="cx-barra" aria-hidden="true"><i data-p="${livre}"></i></span>`}</span>`
+        ? `<span class="cx-uso">${gasto === null ? '<span>Uso ainda não lido</span>' : `<span>${gasto}% usado nas 5 horas</span><span class="cx-barra" aria-hidden="true"><i data-p="${gasto}"></i></span>`}</span>`
         : '<span class="cx-uso"><span>Login expirou</span></span>';
       const login = st.entrando === conta.nome ? `<div class="cx-sub cx-conta-login">${abrir(st.loginUrl, 'Abrir o login do Claude')}${lista([`Entre na conta "${esc(conta.nome)}" na página que abriu.`, 'Copie o código que o Claude mostrar e cole aqui.'])}${campo('codigo-conta', 'Código do Claude', 'Cole o código', 'text')}<div class="wpp-acoes">${btn('codigo-ok', 'Confirmar', 'primary-button passo-ligar', ` data-v="${esc(conta.nome)}"`)}${btn('entrar-x', 'Cancelar', 'acao fantasma')}</div>${erro()}</div>` : '';
       return `<li class="cx-conta-li"><span class="ponto ${logada ? 'ok' : 'falta'}"></span>${nome}${uso}${login}</li>`;
@@ -129,7 +129,7 @@ function linhasDoResumo({ comId = false } = {}) {
     const conta = !OBRIGATORIOS.includes(k) || contaNoPlacar(k, st.cfg), p = pronto(k);
     const cor = p ? 'ok' : OBRIGATORIOS.includes(k) && conta ? 'falta' : 'nada';
     const contas = k === 'claude' ? (st.cfg.claude.contas ?? []).filter((c) => c.estado === 'logado') : [];
-    const sub = contas.length ? `<span class="cx-subcontas">${contas.map((c) => `<span><b>${esc(c.nome)}</b>${livreDe(c.uso) === null ? '' : ` · ${livreDe(c.uso)}% livre`}</span>`).join('')}</span>` : '';
+    const sub = contas.length ? `<span class="cx-subcontas">${contas.map((c) => `<span><b>${esc(c.nome)}</b>${usadoDe(c.uso) === null ? '' : ` · ${usadoDe(c.uso)}% usado`}</span>`).join('')}</span>` : '';
     return `<li${comId ? ` id="l-${k}"` : ''}><span class="ponto ${cor}"></span><span><strong>${nome}</strong><small>${esc(estadoTxt(k, st.cfg, extra()))} · ${desc}</small></span>${btn('ir:' + k, p ? 'Mudar' : 'Configurar', p ? 'acao' : 'acao pri')}${sub}</li>`;
   };
   return linha('claude', 'Claude', 'Desenvolvedor e chat com o Claude') + linha('deepseek', 'DeepSeek', 'Revy, Telegram e rotinas')
