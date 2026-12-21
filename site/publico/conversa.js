@@ -308,11 +308,15 @@ function gravarHist() {
     else localStorage.removeItem(atual);
   } catch { /* sem armazenamento: o ponteiro fica só na memória */ }
 }
+let naFila = 0;
 function enfileirar(url, dados) {
   // A falha vai no toast, o mesmo canal da exclusão que não salvou (avisarNaoSalvo).
-  gravando = gravando.then(() => pedir(url, dados)).then(limparErroDoHist, e => mostrarAviso(`Histórico não salvo: ${e.message}`, { ms: 6000 }));
+  naFila++;
+  gravando = gravando.then(() => pedir(url, dados)).then(limparErroDoHist, e => mostrarAviso(`Histórico não salvo: ${e.message}`, { ms: 6000 })).finally(() => { naFila--; });
   return gravando;
 }
+// Versão nova do painel no ar (atualizar.mjs): a página só recarrega sozinha sem turno rodando aqui nem gravação na fila.
+window.painelOcupado = () => emCurso.size > 0 || naFila > 0;
 function tituloDe(msgs) {
   const primeira = msgs.find(m => m.role === 'user');
   // Conversa aberta por uma rotina: o nome dela fica como título, também quando o dono continua a conversa.
