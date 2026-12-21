@@ -1,18 +1,30 @@
 // Navegadores que o Claude Code do painel pode usar (seletor do chat). Módulo puro: quem chama injeta env, plataforma e sonda.
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { raizDoMotor } from "../comum/raizes.mjs";
+import { raizDoMotor, raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { portaDoGateway } from "../comum/portas.mjs";
+import { perfilNavegador } from "../conexoes/navegador-mcp.mjs";
+import { noApp } from "../conexoes/navegador-local.mjs";
 
 export const NAVEGADORES = Object.freeze([
   Object.freeze({ id: "nenhum", nome: "nenhum" }),
   Object.freeze({ id: "vps-playwright", nome: "VPS · Playwright" }),
   Object.freeze({ id: "pc-playwright", nome: "PC · Playwright" }),
+  Object.freeze({ id: "local-playwright", nome: "do app" }),
 ]);
 
-// Padrão de toda conversa do Claude Code (pedido do dono, 7 dez 2026): o seletor sumiu do Chat.
-export const NAVEGADOR_PADRAO = "vps-playwright";
+// Onde o motor roda decide a lista e o padrão de toda conversa (o seletor sumiu do Chat em 7 dez 2026). Na VPS, o Chromium
+// do serviço navegador e o do PC pelo túnel. No app de desktop (navegador-local.mjs) não há serviço da VPS nem túnel: o
+// Chromium do app, que abre na tela da pessoa.
+const DA_VPS = ["nenhum", "vps-playwright", "pc-playwright"];
+const DO_APP = ["nenhum", "local-playwright"];
+export const navegadoresDoLugar = (env = process.env) => NAVEGADORES.filter((n) => (noApp(env) ? DO_APP : DA_VPS).includes(n.id));
+export const navegadorPadrao = (env = process.env) => (noApp(env) ? "local-playwright" : "vps-playwright");
+// A escolha guardada na conversa, se vale onde o motor roda; senão (nada guardado, ou a escolha de outro lugar) o padrão.
+export const navegadorDaConversa = (guardado, env = process.env) => (navegadoresDoLugar(env).some((n) => n.id === guardado) ? guardado : navegadorPadrao(env));
+// Abre sob demanda, na primeira ação de navegador (o porteiro de navegador-local.mjs): não há serviço para sondar antes.
+export const SOB_DEMANDA = "local-playwright";
 
 const PORTA_PADRAO = 8931;
 const PORTA_PAINEL_PADRAO = 8787;
@@ -42,7 +54,8 @@ export function origensBloqueadas(env = process.env) {
 }
 
 // Config de MCP (vai em --mcp-config) para o navegador escolhido; `nenhum` não leva MCP.
-export function configMcp(id, { motor = raizDoMotor(), env = process.env, home = homedir(), node = process.execPath } = {}) {
+// `raiz` (workspace) só serve ao do app: o perfil padrão sai do cliente.json, e nunca fica dentro do repositório.
+export function configMcp(id, { motor = raizDoMotor(), env = process.env, home = homedir(), node = process.execPath, raiz = raizDoWorkspace() } = {}) {
   if (id === "nenhum") return null;
   if (id === "vps-playwright") {
     const bloqueadas = origensBloqueadas(env);
@@ -57,6 +70,17 @@ export function configMcp(id, { motor = raizDoMotor(), env = process.env, home =
     } } };
   }
   if (id === "pc-playwright") return { mcpServers: { navegador: { type: "http", url: `http://127.0.0.1:${portaDoPc(env)}/mcp` } } };
+  if (id === "local-playwright") {
+    // O `claude` passa ao MCP só o ambiente da allowlist (ambiente.mjs): o perfil e a pasta do Chromium vão aqui.
+    const navegadores = env.PLAYWRIGHT_BROWSERS_PATH?.trim();
+    return { mcpServers: { navegador: {
+      command: node,
+      args: [join(motor, "ops", "conexoes", "navegador-local.mjs"),
+        "--output-dir", join(home, ".cache", "brain", "navegador-claude-code"),
+        "--blocked-origins", origensBloqueadas(env)],
+      env: { BRAIN_NAVEGADOR_PERFIL: perfilNavegador(raiz, env, home), ...(navegadores && { PLAYWRIGHT_BROWSERS_PATH: navegadores }) },
+    } } };
+  }
   throw new Error(`navegador desconhecido: ${id}`);
 }
 
@@ -88,11 +112,12 @@ export async function sondarHttp(porta, { caminho = "/mcp", soSucesso = false } 
 }
 
 export async function disponiveis({ env = process.env, sondar = sondarHttp } = {}) {
+  if (noApp(env)) return navegadoresDoLugar(env).map(({ id, nome }) => ({ id, nome, ok: true }));
   const [vpsOk, pcOk] = await Promise.all([
     sondar(portaCdpVps(env), { caminho: "/json/version", soSucesso: true }),
     sondar(portaDoPc(env)),
   ]);
-  return NAVEGADORES.map(({ id, nome }) => {
+  return navegadoresDoLugar(env).map(({ id, nome }) => {
     if (id === "vps-playwright" && !vpsOk) return { id, nome, ok: false, motivo: `Navegador da VPS desligado: ligue o serviço ${lerCliente().prefixoUnits}navegador.` };
     if (id === "pc-playwright" && !pcOk) return { id, nome, ok: false, motivo: "PC desconectado: rode o navegador-pc no Windows." };
     return { id, nome, ok: true };

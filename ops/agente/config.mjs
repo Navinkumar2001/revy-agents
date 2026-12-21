@@ -23,6 +23,7 @@ import { PERFIL_REFLEXAO, variavelDoToken } from "../pessoas/pessoa-base.mjs";
 import { lerIntegracoesComCatalogo, validarIntegracoes } from "../conexoes/integracoes.mjs";
 import { lerModelo, MODELO_PADRAO, defaultsModelo, CATALOGO_MODELOS } from "./modelo.mjs";
 import { navegadoresConfigurados } from "../conexoes/navegador-mcp.mjs";
+import { origensBloqueadas } from "../claude-code/navegadores.mjs";
 import { skillsDoOpenClaw } from "../claude-code/superpowers.mjs";
 import { toolsLiberadas } from "../aprovacao/permissoes.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
@@ -190,8 +191,9 @@ function validar(pessoas) {
   }
 }
 
-// navegador: { dono: 'painel' | 'env' | 'perfil' } dos donos com navegador (ops/conexoes/navegador-mcp.mjs): token da
-// extensão, ou 'perfil' (Chromium próprio da VPS). perfilNavegador: BRAIN_NAVEGADOR_PERFIL existe, e só então vai por referência.
+// navegador: { dono: 'painel' | 'env' | 'perfil' | 'local' } dos donos com navegador (ops/conexoes/navegador-mcp.mjs): token
+// da extensão, 'perfil' (Chromium próprio da VPS) ou 'local' (o Chromium do app de desktop, navegador-local.mjs).
+// perfilNavegador: BRAIN_NAVEGADOR_PERFIL existe, e só então vai por referência.
 // agora: o dia que decide se uma exceção de config/pessoas.json ainda vale.
 // mcps: MCPs que o workspace declara em config/mcps.json, já validados (ops/agente/mcps-workspace.mjs): { nome: { arquivo, env, quem } }.
 // prospeccao: nomes das variáveis PROSPECCAO_* presentes no ambiente; só o brain do dono recebe, e só com PROSPECCAO_TOKEN.
@@ -227,12 +229,14 @@ export function agentesComBot(agentes, env = process.env, avisar = console.warn)
 // comBot: saída de agentesComBot. Com modulos.telegramAgentes e um dono com Telegram, cada agente da lista vira uma conta
 // do Telegram (agente-<id>) para o dono e quem usa o agente, com bindings para a entrada pessoa--agente. Sem nenhuma
 // conta de agente, a config é a de antes.
+// opcoes.bloqueadas: as origens que o navegador do app não abre (origensBloqueadas do ambiente do gateway, com as portas
+// que o app escolheu); opcoes.comNavegadores: PLAYWRIGHT_BROWSERS_PATH existe, e só então vai por referência.
 export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, navegador = {}, agora = Date.now(), perfilNavegador = false, mcps = {}, prospeccao = [], modulos = {}, vozComChave = false, terminal = true, agentes = {}, comToken = [], comBot = [], opcoes = {}) {
   validar(pessoas);
   // Modo local (R2): o instalador local não traz plugin de fora. Sem parallel e sem groq (busca só com a Brave, sem áudio).
   // revyComBot: a Revy tem token do Telegram (TELEGRAM_BOT_TOKEN no .env). Sem ele nada da conta padrão entra: nem o
   // botToken, nem os bindings dela, porque ${VAR} faltando invalida a config inteira. Os bots dos agentes seguem.
-  const { local = false, revyComBot = true } = opcoes;
+  const { local = false, revyComBot = true, bloqueadas = origensBloqueadas({}), comNavegadores = false } = opcoes;
   const brave = !!process.env.BRAVE_API_KEY?.trim();
   const comBusca = !local || brave;
   const comGroq = !local;
@@ -300,14 +304,18 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   // Só entra com token: sem ele a extensão pede aprovação a cada conexão, e um ${VAR} vazio
   // deixaria a config inválida. O adaptador lê o token que o dono colou no painel e sobe o
   // pacote das dependências do repo (sem npx na subida). Token só no .env entra por referência.
+  // No app de desktop ('local'), o Chromium do app: o adaptador recebe as origens bloqueadas (painel, gateway) e as pastas
+  // do perfil e do Chromium, que ficam na pasta de dados do app.
   const navegar = !!dono && Object.hasOwn(navegador, dono);
+  const doApp = navegar && navegador[dono] === "local";
   if (navegar) servers.playwright = {
     command: "node",
-    args: ["${BRAIN_MOTOR}/ops/conexoes/navegador-mcp.mjs"],
+    args: ["${BRAIN_MOTOR}/ops/conexoes/navegador-mcp.mjs", ...(doApp ? ["--blocked-origins", bloqueadas] : [])],
     env: {
       BRAIN_PESSOA: dono, BRAIN_RAIZ: "${BRAIN_WORKSPACE}",
       ...(navegador[dono] === "env" ? { PLAYWRIGHT_MCP_EXTENSION_TOKEN: "${PLAYWRIGHT_MCP_EXTENSION_TOKEN}" } : {}),
       ...(navegador[dono] === "perfil" ? { BRAIN_NAVEGADOR: "${BRAIN_NAVEGADOR}", ...(perfilNavegador ? { BRAIN_NAVEGADOR_PERFIL: "${BRAIN_NAVEGADOR_PERFIL}" } : {}) } : {}),
+      ...(doApp ? { BRAIN_NAVEGADOR: "local", ...(perfilNavegador ? { BRAIN_NAVEGADOR_PERFIL: "${BRAIN_NAVEGADOR_PERFIL}" } : {}), ...(comNavegadores ? { PLAYWRIGHT_BROWSERS_PATH: "${PLAYWRIGHT_BROWSERS_PATH}" } : {}) } : {}),
     },
   };
 
@@ -654,7 +662,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const pessoas = lerPessoas(raiz);
     const agentes = agentesParaConfig(raiz, (err, onde) => console.error(`config sem ${onde === "agentes" ? "agentes" : "contas dos agentes"}: ${err.message}`));
-    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local, revyComBot: !!process.env.TELEGRAM_BOT_TOKEN?.trim(), comWhatsapp: pessoasComConta(raiz) }), null, 2));
+    console.log(JSON.stringify(montarConfig(pessoas, lerIntegracoesComCatalogo(raiz), lerModelo(raiz), navegadoresConfigurados(raiz, pessoas), Date.now(), !!process.env.BRAIN_NAVEGADOR_PERFIL?.trim(), lerMcpsDoWorkspace(raiz), ["PROSPECCAO_TOKEN", "PROSPECCAO_PORTA"].filter((v) => process.env[v]?.trim()), lerCliente(raiz).modulos, !!process.env.GEMINI_API_KEY?.trim(), lerCliente(raiz).terminal, agentes, pessoasComTokenDoTimesheet(pessoas), agentesComBot(agentes, process.env, (m) => console.error(m)), { porta: portaDoGateway(process.env), local: lerCliente(raiz).local, revyComBot: !!process.env.TELEGRAM_BOT_TOKEN?.trim(), comWhatsapp: pessoasComConta(raiz), bloqueadas: origensBloqueadas(process.env), comNavegadores: !!process.env.PLAYWRIGHT_BROWSERS_PATH?.trim() }), null, 2));
   } catch (err) {
     console.error(err.message);
     process.exit(1);

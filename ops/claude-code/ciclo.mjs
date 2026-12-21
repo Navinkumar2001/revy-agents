@@ -16,7 +16,7 @@ import { TRAVAS_GIT, ambienteGit } from "./git-seguro.mjs";
 import { ambienteDeAutor, identidadeDe } from "../comum/identidade.mjs";
 import { mensagemDeCommit } from "./commit.mjs";
 import { conferirPR as conferirPRPadrao } from "./pr-existente.mjs";
-import { NAVEGADORES, NAVEGADOR_PADRAO } from "./navegadores.mjs";
+import { navegadorDaConversa, navegadoresDoLugar } from "./navegadores.mjs";
 import { citaSoLeitura, listaSoLeitura, nomeDaPasta, pastaSoLeitura, slugSoLeitura, urlSoLeitura } from "./so-leitura.mjs";
 import { executar as executarPadrao } from "./proc.mjs";
 import { ambienteDoFilho } from "./ambiente.mjs";
@@ -151,7 +151,7 @@ ${fim(r.stdout || r.stderr)}` };
 
 // `urlRepoTravado` e `conferirPR` são trocados nos testes (push num repositório local; PR fechada entre mensagens): com
 // `urlRepoTravado`, todo repo só leitura empurra para ela; sem, para https://github.com/<slug>.git.
-export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = () => Date.now(), portao = portaoPadrao, tentativasTrava = 5, pausaTrava = 1000, verificarDestino, urlRepoTravado = null, conferirPR: conferir = conferirPRPadrao }) {
+export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = () => Date.now(), portao = portaoPadrao, tentativasTrava = 5, pausaTrava = 1000, verificarDestino, urlRepoTravado = null, conferirPR: conferir = conferirPRPadrao, env = process.env }) {
   // Lido a cada uso: o cliente.json pode mudar sem reiniciar o painel.
   const reposDoCliente = () => lerCliente(raiz).repos ?? { soLeitura: [], donos: [] };
   const soLeitura = () => listaSoLeitura(reposDoCliente().soLeitura);
@@ -808,11 +808,12 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     return removidas;
   }
 
-  // Navegador do Chat: gravado à parte e preservado pelo `gravar` (relê do disco).
-  const navegador = (conversa) => (UUID_CONVERSA.test(String(conversa)) ? ler(conversa)?.navegador ?? NAVEGADOR_PADRAO : "nenhum");
+  // Navegador do Chat: gravado à parte e preservado pelo `gravar` (relê do disco). Sem escolha, ou com a de outro lugar
+  // (VPS ou app de desktop: `env`), vale o padrão de onde o motor roda.
+  const navegador = (conversa) => (UUID_CONVERSA.test(String(conversa)) ? navegadorDaConversa(ler(conversa)?.navegador, env) : "nenhum");
   function escolherNavegador({ conversa, id }) {
     if (!UUID_CONVERSA.test(String(conversa))) throw new Error("conversa inválida");
-    if (!NAVEGADORES.some((n) => n.id === id)) throw new Error(`navegador desconhecido: ${id}`);
+    if (!navegadoresDoLugar(env).some((n) => n.id === id)) throw new Error(`navegador desconhecido: ${id}`);
     const e = ler(conversa) ?? { conversa: String(conversa).toLowerCase(), sessao: String(conversa).toLowerCase(), iniciada: false, criada: agora() };
     e.navegador = id;
     gravar(e, { liberacao: true });

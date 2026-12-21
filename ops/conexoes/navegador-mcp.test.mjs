@@ -132,3 +132,43 @@ test("modo perfil: sobe o Chromium do brain com --user-data-dir na tela :99, sem
   assert.ok(args.includes(`--output-dir ${rascunho} `));
   assert.equal(existsSync(perfil), false, "o teste não cria o perfil");
 });
+
+test("app de desktop: o primeiro dono sem extensão usa o Chromium do app ('local'); extensão colada vale mais; colaborador nunca", (t) => {
+  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true }));
+  const app = { BRAIN_SUPERVISOR: "desktop" };
+  const pessoas = { ana: {}, lia: { dono: true }, rui: { dono: true } };
+  assert.deepEqual(navegadoresConfigurados(r, pessoas, app), { lia: "local" });
+  assert.deepEqual(navegadoresConfigurados(r, { ana: {} }, app), {});
+  // O modo perfil é da VPS (tela :99): no app ele não vale.
+  assert.deepEqual(navegadoresConfigurados(r, pessoas, { ...app, BRAIN_NAVEGADOR: "perfil" }), { lia: "local" });
+  assert.deepEqual(navegadoresConfigurados(r, pessoas, { ...app, PLAYWRIGHT_MCP_EXTENSION_TOKEN: "do-env-123" }), { lia: "env" });
+  gravarTokenNavegador(r, "lia", "tok-abc12345");
+  assert.deepEqual(navegadoresConfigurados(r, pessoas, app), { lia: "painel" });
+  gravarTokenNavegador(r, "ana", "tok-abc12345");
+  assert.equal(navegadoresConfigurados(r, pessoas, app).ana, undefined);
+  // Fora do app nada muda: sem token, sem navegador.
+  apagarTokenNavegador(r, "lia");
+  assert.deepEqual(navegadoresConfigurados(r, pessoas, {}), {});
+});
+
+test("modo local (BRAIN_NAVEGADOR=local): liga no porteiro por CDP, com as origens bloqueadas da config, sem extensão nem token", async (t) => {
+  const { writeFileSync, realpathSync } = await import("node:fs");
+  const { iniciarNavegador } = await import("./navegador-mcp.mjs");
+  const r = raiz(); t.after(() => rmSync(r, { recursive: true, force: true }));
+  const cli = join(r, "cli-falso.mjs");
+  writeFileSync(cli, "process.stdout.write([process.env.DISPLAY ?? '-', process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN ?? '-'].join(' ') + '|' + process.argv.slice(2).join(' '));");
+  gravarTokenNavegador(r, "lia", "tok-abc12345");
+  const env = { BRAIN_NAVEGADOR: "local", PLAYWRIGHT_MCP_EXTENSION_TOKEN: "do-env-123" };
+  const bloqueadas = "http://127.0.0.1:8787;http://localhost:8787";
+  const saida = await new Promise((ok, falha) => {
+    const filho = iniciarNavegador({ raiz: r, pessoa: "lia", env, cli, stdio: ["ignore", "pipe", "inherit"], temporaria: join(r, "tmp"), cdp: "http://127.0.0.1:40123", extras: ["--blocked-origins", bloqueadas] });
+    let s = ""; filho.stdout.on("data", (d) => { s += d; }); filho.on("error", falha); filho.on("close", () => ok(s));
+  });
+  const [ambiente, args] = saida.split("|");
+  assert.equal(ambiente, "- -");
+  const rascunho = realpathSync(join(r, "tmp/brain-navegador/lia"));
+  assert.match(args, /^--cdp-endpoint http:\/\/127\.0\.0\.1:40123 --cdp-timeout \d+ /);
+  assert.ok(args.endsWith(`--output-dir ${rascunho} --output-max-size 20971520 --file-paths absolute --blocked-origins ${bloqueadas}`));
+  assert.ok(!args.includes("--extension") && !args.includes("--user-data-dir"));
+  assert.throws(() => iniciarNavegador({ raiz: r, pessoa: "lia", env, cli }), /porteiro/);
+});

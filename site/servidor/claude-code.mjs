@@ -21,7 +21,7 @@ import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao, configuracaoRestrita, soLeituraEm } from '../../ops/claude-code/permissoes.mjs';
 import { fraseDaFalhaDefinitiva, nomeDoModelo } from './falha-do-modelo.mjs';
 import { PEDIDO_DE_RESUMO, conferirResumo, notaDaSkill, notaDoProjeto, notaDoResumo, pastasDoContexto, projetoDaConversa, resumoDaResposta } from './contexto-da-conversa.mjs';
-import { NAVEGADORES, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
+import { NAVEGADORES, SOB_DEMANDA, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao, navegadoresDoLugar } from '../../ops/claude-code/navegadores.mjs';
 import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
 import { configMcpMemoria } from '../../ops/claude-code/memoria-mcp.mjs';
 import { configMcpRotina } from '../../ops/claude-code/rotina-mcp.mjs';
@@ -171,7 +171,7 @@ const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto'];
 
 export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null }) {
   const bin = binario ?? BINARIO(env);
-  ciclo ??= criarCiclo({ raiz, reposDir, agora });
+  ciclo ??= criarCiclo({ raiz, reposDir, agora, env });
   const ocupados = new Map();
   // Cada turno solta só a trava que ele mesmo pegou (a entrada é o token): o finally de um não apaga a de outro.
   const soltarTrava = (trava, dono) => { if (ocupados.get(trava) === dono) ocupados.delete(trava); };
@@ -255,10 +255,11 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const escolhido = ciclo.navegador(id);
       if (escolhido !== 'nenhum' && m.navegador) {
         const nome = NAVEGADORES.find((n) => n.id === escolhido)?.nome ?? escolhido;
-        let vivo = false;
-        try { vivo = (await disponiveis({ env })).find((n) => n.id === escolhido)?.ok === true; } catch { /* sonda falhou: tratado como fora do ar */ }
-        if (vivo) mcpConfig = configMcp(escolhido, { env, home });
-        else semNavegador = nome;
+        // O do app abre sob demanda: sem sonda. O perfil fora do lugar (configMcp lança) conta como fora do ar.
+        let vivo = escolhido === SOB_DEMANDA;
+        if (!vivo) try { vivo = (await disponiveis({ env })).find((n) => n.id === escolhido)?.ok === true; } catch { /* sonda falhou: tratado como fora do ar */ }
+        if (vivo) try { mcpConfig = configMcp(escolhido, { env, home, raiz }); } catch (e) { vivo = false; console.error(`Painel: navegador ${escolhido}: ${e?.message ?? e}`); }
+        if (!vivo) semNavegador = nome;
       }
     } else if (perfil.navegador?.saida && perfil.navegador?.perfil) {
       for (const pasta of [perfil.navegador.saida, perfil.navegador.perfil]) mkdirSync(pasta, { recursive: true });
@@ -860,7 +861,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   const navegador = (conversa) => (typeof conversa === 'string' && UUID.test(conversa) ? ciclo.navegador(conversa.toLowerCase()) : 'nenhum');
   function escolherNavegador({ conversa, id }) {
     if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
-    if (!NAVEGADORES.some((n) => n.id === id)) throw erro(400, 'Navegador desconhecido.');
+    if (!navegadoresDoLugar(env).some((n) => n.id === id)) throw erro(400, 'Navegador desconhecido.');
     return ciclo.escolherNavegador({ conversa: conversa.toLowerCase(), id });
   }
 

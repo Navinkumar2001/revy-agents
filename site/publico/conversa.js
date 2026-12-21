@@ -549,7 +549,7 @@ function pintarEstadoClaudeCode() {
 // Navegador do Claude Code nesta conversa. Opção fora do ar some da lista, menos a escolha atual (fica desabilitada, com o motivo).
 let navegadorAtual = 'nenhum', navegadoresDisp = [];
 function pintarNavegador() {
-  // Seletor escondido desde 7 dez 2026: toda conversa do Claude Code usa a VPS · Playwright (NAVEGADOR_PADRAO no servidor).
+  // Seletor escondido desde 7 dez 2026: toda conversa do Claude Code usa o padrão do servidor (navegadorPadrao: VPS ou app).
   const caixa = $('cc-navegador'), sel = $('escolher-navegador'), visivel = false;
   caixa.hidden = !visivel;
   if (!visivel) return;
