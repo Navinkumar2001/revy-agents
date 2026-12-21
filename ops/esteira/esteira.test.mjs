@@ -960,7 +960,7 @@ test("mensagem: com a etapa viva entra no turno (agora interrompe antes); com o 
   } } });
   const card = await m.esteira.criarCard(PEDIDO);
   await ate(() => m.chamadas.length === 1);
-  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "use CSV" }), { entregue: true });
+  assert.equal((await m.esteira.mensagem({ numero: card.numero, texto: "use CSV" })).entregue, true);
   await m.esteira.mensagem({ numero: card.numero, texto: "pare e veja isso", agora: true });
   assert.deepEqual(feitos.map(([x]) => x), ["enviar", "interromper", "enviar"]);
   assert.match(feitos[0][1], /^use CSV\n\n\[Painel: o dono escreveu enquanto você trabalha/);
@@ -3883,7 +3883,7 @@ test("mensagem no meio da etapa: a primeira fala depois do passo em curso entra 
   await m.esteira.tique();
   await ate(() => m.chamadas.length === 1);
   const dele = () => m.regs.flatMap(([, c]) => c.mensagens).filter((x) => x.role === "assistant").map((x) => x.texto);
-  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "já terminou?" }), { entregue: true });
+  assert.equal((await m.esteira.mensagem({ numero: card.numero, texto: "já terminou?" })).entregue, true);
   for (const e of [{ tipo: "texto", texto: "Vou ler o arquivo." }, { tipo: "passo", fase: "fim", id: "a" }, { tipo: "texto", texto: "Falta só o botão." }, { tipo: "texto", texto: "Sigo." }]) m.chamadas[0].aoEvento(e);
   await ate(() => dele().length > 1);
   assert.deepEqual(dele(), ["Vou ler o arquivo.", "Falta só o botão."], "a que abre a etapa e a resposta; o resto fica em Ver passos");
@@ -4042,8 +4042,8 @@ test("mensagem com o agente trabalhando: vira evento, e a primeira fala depois d
   const { m, dev } = comDevAberto(t, banco);
   const card = await cardEm(m, banco);
   await m.esteira.tique(); await ate(() => dev.length === 1);
-  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "já terminou?" }), { entregue: true });
-  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "e o botão?" }), { entregue: true });
+  assert.equal((await m.esteira.mensagem({ numero: card.numero, texto: "já terminou?" })).entregue, true);
+  assert.equal((await m.esteira.mensagem({ numero: card.numero, texto: "e o botão?" })).entregue, true);
   const [um, dois] = await gravadas(banco, card.numero);
   assert.ok(um.id && dois.id && um.id !== dois.id); assert.equal(um.entregue, true); assert.equal(um.texto, "já terminou?");
   for (const e of [fimDePasso, { tipo: "texto", texto: "Falta só o botão." }]) dev[0].o.aoEvento(e);
@@ -4861,7 +4861,7 @@ test("card de ponta a ponta com o rodarEtapa de verdade: texto ao vivo na tela, 
     assert.equal(valor(args, "--permission-prompt-tool"), "stdio", "as perguntas da etapa vêm pelo stdio");
     assert.equal(valor(args, "--permission-mode"), "manual");
     assert.equal(valor(args, "--input-format"), "stream-json", "stdin aberto para a mensagem no meio da etapa");
-    assert.ok(!args.includes("--replay-user-messages"), "a etapa não pede o eco das lidas (isso é do chat)");
+    assert.ok(args.includes("--replay-user-messages"), "a etapa pede o eco das lidas, como o chat");
     assert.ok(valor(args, "--tools").split(",").includes("AskUserQuestion"), "a etapa pergunta ao dono");
     assert.ok(args.some((a, i) => a === "--add-dir" && args[i + 1] === pastaDoCard), "a pasta do card vai em --add-dir");
   }
@@ -5001,4 +5001,68 @@ test("Telegram do Desenvolvedor: a pergunta do repo vem na resposta e o número 
   assert.match(outro, new RegExp(`^Abri o card #${novo.numero}`));
   for (const c of [card, novo]) await m.esteira.cancelar(c.numero).catch(() => {});
   await m.esteira.ocioso();
+});
+
+// A mensagem do meio vai à etapa com o id e o texto do dono (o rodarEtapa grava a lida e cobra a resposta: meio-do-turno.mjs),
+// a fala do dono na conversa leva o mesmo id (a tela a põe onde ele a leu) e a resposta do turno curto do fim entra como resposta.
+test("mensagem no meio: vai à etapa com o id e o texto do dono; a resposta do turno curto do fim responde a ela", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const dev = [];
+  const m = montar(t, banco, { rodar: { dev: async (o) => { const x = { o, recebeu: [] }; x.acabou = new Promise((r) => { x.fechar = r; }); o.aoControle({ enviar: (...a) => { x.recebeu.push(a); return true; }, interromper: () => {} }); dev.push(x); return x.acabou; } } });
+  const card = await cardEm(m, banco);
+  await m.esteira.tique(); await ate(() => dev.length === 1);
+  const r = await m.esteira.mensagem({ numero: card.numero, texto: "quantos já leu?" });
+  assert.equal(r.entregue, true); assert.match(r.id, /^[0-9a-f-]{36}$/);
+  const [texto, id, doDono] = dev[0].recebeu[0];
+  assert.match(texto, /^quantos já leu\?\n\n\[Painel: o dono escreveu enquanto você trabalha/);
+  assert.equal(id, r.id); assert.equal(doDono, "quantos já leu?");
+  const doDonoNaConversa = m.regs.flatMap(([, c]) => c.mensagens).find((x) => x.role === "user" && x.texto === "quantos já leu?");
+  assert.equal(doDonoNaConversa.meio, r.id, "a fala do dono leva o id do passo `lida`");
+  dev[0].o.aoEvento({ tipo: "turno", texto: "Resumo." });
+  dev[0].o.aoEvento({ tipo: "texto", texto: "Li 2 de 7.", respostaAoMeio: true, ids: [r.id] });
+  await ate(() => falasDe(m).includes("Li 2 de 7."));
+  assert.deepEqual(falasDe(m).slice(-2), ["Resumo.", "Li 2 de 7."], "a resposta ao meio entra depois da final");
+  assert.ok((await respondidas(banco, card.numero)).includes(r.id));
+  dev[0].fechar(fim("Resumo.")); await m.esteira.cancelar(card.numero); await m.esteira.ocioso();
+});
+
+// Entre uma etapa e outra (card andando, nenhum processo): em vez do "Li. Já te respondo." que só se cumpria na próxima etapa, um
+// agente que vê o card responde já. A mensagem segue pendente para a próxima etapa, e a resposta não é o andamento.
+test("mensagem entre etapas: um agente que vê o card responde já, só lendo; a mensagem segue para a próxima etapa", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { resposta: () => fim("Está no Dev; a próxima etapa faz o CSV.") } });
+  const card = await cardEm(m, banco, { estado: "fazendo" });
+  assert.deepEqual(await m.esteira.mensagem({ numero: card.numero, texto: "e o CSV?" }), { entregue: false, respondendo: true });
+  await ate(() => falasDe(m).includes("Está no Dev; a próxima etapa faz o CSV."));
+  await m.esteira.ocioso();
+  const resposta = m.chamadas.find((c) => c.etapa === "resposta");
+  assert.match(resposta.texto, /O que o dono escreveu:\n> e o CSV\?/);
+  assert.match(resposta.texto, /NÃO altere arquivos/);
+  assert.deepEqual(await linhas(banco, card.numero), [], "sem o 'Li.' que prometia a resposta");
+  assert.deepEqual((await pendentes(await eventos(banco, card.numero))).map((x) => x.texto), ["e o CSV?"], "segue para a próxima etapa");
+});
+
+test("mensagem no meio de uma fase do servidor: a linha diz o que ele faz, nada roda na worktree, e quem responde é o caminho de depois", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let soltar;
+  const m = montar(t, banco, { rodar: { resposta: () => fim("não devia rodar") }, ciclo: { commitarCard: () => new Promise((r) => { soltar = () => r({ mudou: true }); }) } });
+  const card = await cardEm(m, banco);
+  m.esteira.tique();
+  await ate(() => typeof soltar === "function");
+  await m.esteira.mensagem({ numero: card.numero, texto: "e aí?" });
+  assert.deepEqual(await linhas(banco, card.numero), ["Li. Estou guardando o que mudou e já te respondo."]);
+  soltar();
+  await m.esteira.ocioso();
+  assert.equal((await lerCard(banco, card.numero)).estado, "pr-pronta");
+  assert.ok(!m.chamadas.some((c) => c.etapa === "resposta"), "com o card parado, quem responde é o caminho dele (a PR pronta reabre o Dev)");
+});
+
+test("mensagem entre etapas: o agente que responderia não disse nada, e a linha de antes vai: ele nunca fica sem nada", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { rodar: { resposta: () => semFalar() } });
+  const card = await cardEm(m, banco, { estado: "fazendo" });
+  assert.equal((await m.esteira.mensagem({ numero: card.numero, texto: "e o CSV?" })).respondendo, true);
+  await m.esteira.ocioso();
+  assert.equal((await linhas(banco, card.numero)).length, 1);
+  assert.match((await linhas(banco, card.numero))[0], /^Li\./);
 });

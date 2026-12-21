@@ -392,6 +392,8 @@ export function criarEsteira({
   const vivas = new Map();
   // Respostas a card parado em andamento (numero:idDaMensagem): a mesma mensagem não abre dois turnos.
   const respondendoParado = new Set();
+  // Cards com uma resposta entre etapas em curso (responderEntreEtapas): uma por vez.
+  const respondendoAgora = new Set();
   // Contexto (tokens) da última chamada de cada sessão do claude, enquanto o processo do painel vive: a volta que retoma a
   // sessão já começa sabendo. Sem número (DeepSeek manda zerado), a sessão não entra.
   const contextos = new Map();
@@ -517,7 +519,8 @@ export function criarEsteira({
     const nota = notaDeQuemNaoMuda(entrada.etapa);
     if (jaNaHora) entrada.controle.interromper();
     const estado = estadoDa(entrada);
-    if (entrada.controle.enviar(`${m.texto}\n\n${jaNaHora ? PAROU_PARA_OUVIR : ESCREVEU_NO_MEIO}${nota}${estado ? `\n${estado}` : ""}`) !== true) return false;
+    // O id e o texto do dono vão junto: o rodarEtapa grava onde ele a leu e cobra a resposta dela (site/servidor/meio-do-turno.mjs).
+    if (entrada.controle.enviar(`${m.texto}\n\n${jaNaHora ? PAROU_PARA_OUVIR : ESCREVEU_NO_MEIO}${nota}${estado ? `\n${estado}` : ""}`, m.id, m.texto) !== true) return false;
     if (jaNaHora) entrada.interrompida = true;
     entrada.dadas.add(m.id); entrada.enviadas.push(m); entrada.aLer.push(m.id);
     return true;
@@ -574,6 +577,12 @@ export function criarEsteira({
       entrada.ouvindo = false;
       falar(card, entrada, fala, entrada.lidas.splice(0));
     };
+    // A resposta do turno curto que o rodarEtapa rodou para a mensagem lida e deixada sem resposta: vai sempre, como resposta a ela.
+    if (e.tipo === "texto" && e.respostaAoMeio === true) {
+      const fala = turno({ texto: e.texto }).resposta;
+      if (fala && !entrada.ditas.has(fala)) falar(card, entrada, fala, (Array.isArray(e.ids) ? e.ids : []).filter((x) => typeof x === "string"));
+      return;
+    }
     if (e.tipo === "turno") {
       // A última fala do último turno é o `concluir` que grava; se ainda há mensagem por ler, vem outro turno e esta sairia perdida.
       if (e.texto) dizerSe(e.texto, (fala) => entrada.aLer.length > 0 && !entrada.ditas.has(fala));
@@ -1518,15 +1527,9 @@ export function criarEsteira({
         `Só se ele pediu claramente para continuar, tentar de novo ou retomar, termine a resposta com uma última linha contendo exatamente ${RETOMAR_NA_RESPOSTA}. Pergunta ou dúvida não retoma o card.`,
       ].join("\n\n");
       let fala = "", retomarAgora = false;
-      try {
-        const r = await claudeCode.rodarEtapa({
-          card: { ...card, esforco: esforcoDaEtapa(card, "dev"), modelo: modeloDaEtapa(card, "dev") }, etapa: "resposta", texto: pedido, sessao: randomUUID(), primeira: true,
-          extraDirs: [pasta], sinal: new AbortController().signal, aoPergunta: () => {}, aoControle: () => {}, aoEvento: () => {},
-        });
-        let texto = String(r?.erro ? "" : (r?.texto ?? "")).trim();
-        if (texto.endsWith(RETOMAR_NA_RESPOSTA)) { retomarAgora = true; texto = texto.slice(0, -RETOMAR_NA_RESPOSTA.length).trim(); }
-        fala = mascarar(texto, segredos());
-      } catch (e) { console.error(`esteira: resposta do card parado ${card.numero} falhou: ${e?.message ?? e}`); }
+      let texto = await turnoDeResposta(card, pedido, pasta);
+      if (texto.endsWith(RETOMAR_NA_RESPOSTA)) { retomarAgora = true; texto = texto.slice(0, -RETOMAR_NA_RESPOSTA.length).trim(); }
+      fala = mascarar(texto, segredos());
       if (!fala) fala = LI.travouComMotivo(card.motivo);
       if (await naConversa(card, "assistant", fala)) {
         await anotar(card.numero, "respondida", { ids });
@@ -1538,6 +1541,55 @@ export function criarEsteira({
         catch (e) { await naConversa(card, "assistant", `Não consegui retomar agora: ${e?.message ?? e}`); }
       }
     } finally { respondendoParado.delete(chave); }
+  }
+
+  // Um turno só de resposta, só leitura, numa sessão nova, com o card à vista no pedido. "" quando falha ou não diz nada.
+  async function turnoDeResposta(card, pedido, pasta) {
+    try {
+      const r = await claudeCode.rodarEtapa({
+        card: { ...card, esforco: esforcoDaEtapa(card, "dev"), modelo: modeloDaEtapa(card, "dev") }, etapa: "resposta", texto: pedido, sessao: randomUUID(), primeira: true,
+        extraDirs: [pasta], sinal: new AbortController().signal, aoPergunta: () => {}, aoControle: () => {}, aoEvento: () => {},
+      });
+      return String(r?.erro ? "" : (r?.texto ?? "")).trim();
+    } catch (e) { console.error(`esteira: resposta do card ${card.numero} falhou: ${e?.message ?? e}`); return ""; }
+  }
+
+  // Mensagem com o card andando e nenhum processo para lê-la: o "Li. Já te respondo." só se cumpria na próxima etapa. Agora um
+  // agente que vê o card responde já, só lendo. A mensagem segue pendente e vai também no pedido da próxima etapa (um pedido de
+  // mudança não se perde). Enquanto ele roda, o despachante não abre a etapa deste card (atender). Com processo vivo ou abrindo,
+  // com o servidor fechando a etapa (commit, testes, PR, main: a linha diz o que ele faz e a etapa seguinte responde, como antes),
+  // com o card no limite, sem vaga ou com outra resposta em curso neste card, false: fica a linha de antes. Se o turno não rodar
+  // ou não disser nada, a `linha` (oQueEspera) vai no fim: ele nunca fica sem nada.
+  function responderEntreEtapas(card, m, linha) {
+    const numero = card.numero;
+    if (respondendoAgora.has(numero) || vivas.has(numero) || fechando(numero) || fase(numero)) return false;
+    if (card.retomarEm && new Date(card.retomarEm).getTime() > agora()) return false;
+    if (vagas && vagas.livres() < 1) return false;
+    respondendoAgora.add(numero);
+    acompanhar((async () => {
+      let soltarVaga = null, faltou = true;
+      try {
+        const atual = await lerCard(banco, numero);
+        if (!atual || !["fazendo", "grill"].includes(atual.estado)) { faltou = false; return; }
+        if (!pendentes(await eventos(banco, numero)).some((x) => x.id === m.id)) { faltou = false; return; }
+        soltarVaga = vagas ? vagas.tentar() : () => {};
+        if (!soltarVaga) return;
+        const pasta = pastaDeTrabalho(raiz, numero);
+        const pedido = [
+          `[Painel: o card "${atual.titulo}" está em andamento e nenhum agente o lê agora. O dono escreveu no chat dele e precisa de uma resposta já.]`,
+          `Estado: ${atual.estado}. Etapa: ${atual.etapa ?? "?"}.`,
+          `A pasta do card (${pasta}) tem spec.md, decisoes.md e os relatórios; leia só o que precisar para responder.`,
+          `O que o dono escreveu:\n> ${m.texto}`,
+          "Responda em português, direto ao que ele escreveu, em texto simples e curto. Se é uma pergunta, responda. Se é um pedido, diga que ele vai junto para a próxima etapa do card, que o faz. NÃO altere arquivos, NÃO faça commit, NÃO rode nada que mude o repo: este turno só responde.",
+        ].join("\n\n");
+        const fala = mascarar(await turnoDeResposta(atual, pedido, pasta), segredos());
+        if (fala && (await naConversa(atual, "assistant", fala))) { faltou = false; responderNoTelegram(atual, fala); }
+      } finally {
+        respondendoAgora.delete(numero); soltarVaga?.();
+        if (faltou) await dizer(numero, `li-${m.id}`, linha).catch(() => {});
+      }
+    })().catch((e) => console.error(`esteira: card ${numero} sem resposta: ${e?.message ?? e}`)));
+    return true;
   }
 
   // A cada volta do despachante: o card que parou com mensagem sem resposta (ela chegou com a última fase acabando, o processo caiu
@@ -1590,7 +1642,7 @@ export function criarEsteira({
       if (vivos.some((v) => !v.comDono)) return;
       const fechandoFora = [...rodando.keys()].filter((n) => !vivas.has(n)).length;
       if (vivos.length + fechandoFora >= freiosDe(card.agente).processos) continue;
-      if (vivas.has(card.numero) || fechando(card.numero)) continue;
+      if (vivas.has(card.numero) || fechando(card.numero) || respondendoAgora.has(card.numero)) continue;
       // Etapa com o dono só entra com a vaga dele livre: o tique nunca tira o dono de outro card.
       if (comDono && vivos.some((v) => v.comDono)) continue;
       const reserva = { numero: card.numero, etapa, comDono, parar: new AbortController(), controle: null, despacho: null, encerrada: null, reserva: true };
@@ -2146,7 +2198,14 @@ export function criarEsteira({
         return { entregue: false, reaberta: true };
       }
       if (card.estado === "travou" || card.estado === "spec-para-aprovar") await dizerOQueFalta(card, lidos);
-      else await dizer(numero, `li-${m.id}`, await oQueEspera(card));
+      else {
+        const linha = await oQueEspera(card);
+        // A pergunta aberta (Grill) se responde no cartão dela: ali a linha já diz o que fazer. Na fila a linha já é a resposta (já
+        // vou começar, começo depois de X, volto às H): a etapa abre e responde ela mesma, sem um processo a mais disputando a vaga
+        // de quem está na frente. Fora disso, sem fase do servidor, a resposta vem já, sem a linha.
+        if (linha !== LI.pergunta && card.estado !== "na-fila" && responderEntreEtapas(card, m, linha)) return { entregue: false, respondendo: true };
+        await dizer(numero, `li-${m.id}`, linha);
+      }
       return { entregue: false };
     }
     return { entregue: false };
@@ -2205,11 +2264,12 @@ export function criarEsteira({
     const m = { id: randomUUID(), texto: completo };
     // A pergunta aberta segura o agente: ele só lê a mensagem depois da resposta dela.
     const viva = vivas.get(numero), presa = jaNaHora !== true && viva && !viva.reserva && temPergunta(viva);
-    // A fala do dono entra antes da entrega: a resposta nunca aparece acima da pergunta.
-    await naConversa(card, "user", texto, anexos);
+    // A fala do dono entra antes da entrega: a resposta nunca aparece acima da pergunta. `meio`: o id que o passo `lida` da etapa
+    // leva, para a tela pôr a mensagem onde ele a leu (embaixo do que ele fez até ali), ao vivo e depois de recarregar.
+    await naConversa(card, "user", texto, anexos, { meio: m.id });
     if (!(await receber(numero, m, jaNaHora === true))) return encaminhar(numero, m);
     if (presa) await dizer(numero, `li-${m.id}`, LI.pergunta);
-    return { entregue: true };
+    return { entregue: true, id: m.id };
   }
 
   // A mensagem que já entrou na etapa é lida no próximo passo do agente. Passar na frente interrompe o turno para ele ler agora; o
