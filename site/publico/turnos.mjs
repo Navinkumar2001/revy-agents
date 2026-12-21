@@ -23,6 +23,29 @@ export function turnoGravavel({ desde, fim, eventos }) {
   return doEstado(estado, estado.resumo?.ms ?? fim - desde, { desde, fim, ...(etapa && { etapa }) });
 }
 
+// Turno acabado cortado pelas mensagens que o dono mandou no meio dele (o passo `lida`, como o card grava: esteira.mjs e
+// claude-code.mjs, rodarEtapa). `partes`: o que ele fez antes de ler cada mensagem, { id, passos, desde, duracao, etapa }, na
+// ordem; `resto`: o turno depois da última leitura, no formato do turnoGravavel. null sem leitura nenhuma. A tela põe cada parte
+// logo acima da mensagem que a fechou e o resto na fala que o turno ganhou (conversa.js, completarTraces).
+export function turnoCortado({ desde, fim, eventos }) {
+  const estado = juntar(novoPassos(), eventos);
+  const cortes = (estado.cortes ?? []).filter((c) => typeof c.id === 'string' && Number.isInteger(c.n));
+  if (!cortes.length) return null;
+  const etapa = etapaDe(eventos), comEtapa = etapa ? { etapa } : {};
+  const partes = [];
+  let de = 0;
+  for (const c of cortes) {
+    const trecho = estado.passos.slice(de, c.n), feitos = trecho.filter((p) => Number.isFinite(p.desde));
+    const ini = feitos.length ? Math.min(...feitos.map((p) => p.desde)) : undefined;
+    const ate = feitos.length ? Math.max(...feitos.map((p) => p.desde + (Number.isFinite(p.ms) ? p.ms : 0))) : undefined;
+    const { passos } = doEstado({ ...estado, passos: trecho, modelos: [], resumo: null, aprovacoes: [] }, undefined);
+    partes.push({ id: c.id, passos, ...(ini !== undefined && { desde: ini, duracao: Math.max(0, ate - ini) }), ...comEtapa });
+    de = c.n;
+  }
+  const resto = doEstado({ ...estado, passos: estado.passos.slice(de) }, estado.resumo?.ms ?? fim - desde, { desde, fim, ...comEtapa });
+  return { partes, resto };
+}
+
 // Turno que ainda roda: o passo aberto entra com o tempo até `agora`, e a duração vai até agora. `estado` é o do cartão ao
 // vivo (passos.mjs, juntar) e não é mexido: os tempos vão em cópias.
 export function mensagemAoVivo(estado, agora = Date.now()) {

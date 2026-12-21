@@ -72,3 +72,12 @@ test('semRespostaNoMeio: depois do lembrete (cutucada) vale de novo a regra; res
   // Lembrete de uma que não estava calada não muda nada.
   assert.deepEqual(semRespostaNoMeio([P, { tipo: 'lida', id: 'm1' }, T('ok'), { tipo: 'cutucada', ids: ['m1'] }, P]), []);
 });
+
+test('partesDoTurno soLidas (card): só a leitura corta; a resposta fica no bloco que segue', () => {
+  const itens = [{ tipo: 'passo' }, { tipo: 'passo' }, { tipo: 'lida', id: 'm1', parcial: '' }, { tipo: 'texto', texto: 'Li 2.' }, { tipo: 'passo' }];
+  assert.deepEqual(partesDoTurno(itens, 'Fim.', { soLidas: true }), [
+    { tipo: 'fala', de: 0, ate: 2, texto: '' },
+    { tipo: 'meio', id: 'm1' },
+    { tipo: 'fala', de: 3, ate: 5, texto: 'Fim.' },
+  ]);
+});

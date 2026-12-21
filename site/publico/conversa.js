@@ -32,7 +32,7 @@ import { ligarSeletor, NOMES_DO_ESFORCO } from './seletor-modelo.mjs';
 import { ligarMenuMais } from './menu-mais.mjs';
 import { ligarGaveta } from './gaveta-ajustes.mjs';
 import { corDoAgente } from './gaveta-dados.mjs';
-import { casarTurnos, mensagemAoVivo, rotuloDoTurno, turnoGravavel } from './turnos.mjs';
+import { casarTurnos, mensagemAoVivo, rotuloDoTurno, turnoCortado, turnoGravavel } from './turnos.mjs';
 import { alvoDoSim, ehSim } from './sim-do-chat.mjs';
 import { paraDesenhar } from './texto-ao-vivo.mjs';
 import { itensDosPassos, partesDoTurno } from './partes-do-turno.mjs';
@@ -1824,12 +1824,28 @@ async function completarTraces(id = conversa) {
   const y = ancora?.getBoundingClientRect().top;
   for (const [i, j] of pares) {
     const d = faltam[i];
-    if (d.isConnected && !d.querySelector('.cv-cartao')) { const tg = turnoGravavel(livres[j]); anexarPassos(d, { ...d._m, ...tg, aprovacoes: d._m.aprovacoes?.length ? d._m.aprovacoes : aprovacoesFrescas(tg.aprovacoes) }); d._turno = chaveDoTurno(livres[j]); }
+    if (d.isConnected && !d.querySelector('.cv-cartao')) { const tg = cortarNoMeio(d, livres[j]); anexarPassos(d, { ...d._m, ...tg, aprovacoes: d._m.aprovacoes?.length ? d._m.aprovacoes : aprovacoesFrescas(tg.aprovacoes) }); d._turno = chaveDoTurno(livres[j]); }
   }
   esconderFalasDoBloco();
   if (ancora?.isConnected) c.scrollTop += ancora.getBoundingClientRect().top - y;
 }
 const chaveDoTurno = (t) => `${t?.desde}:${t?.fim}`;
+// O turno gravado que leu mensagens do dono no meio (a etapa do card: turnos.mjs, turnoCortado): o que ele fez antes de ler cada
+// uma vira um bloco logo acima dela, e a fala `d` fica só com o resto. A mensagem que não está na tela antes de `d` não corta:
+// os passos dela seguem para o bloco seguinte. Devolve o turno para a fala `d`.
+function cortarNoMeio(d, turno) {
+  const tg = turnoGravavel(turno), cortado = turnoCortado(turno);
+  if (!cortado) return tg;
+  let sobra = [];
+  for (const p of cortado.partes) {
+    const u = falaDoMeio(p.id), passos = [...sobra, ...p.passos];
+    sobra = passos;
+    if (!u || !(u.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING) || !passos.some(x => !x.texto)) continue;
+    sobra = [];
+    u.before(falaDaParte({ role: 'assistant', texto: '', passos, ...(p.etapa && { etapa: p.etapa }), ...(Number.isFinite(p.desde) && { desde: p.desde }), ...(Number.isFinite(p.duracao) && { duracao: p.duracao }) }));
+  }
+  return { ...tg, passos: [...sobra, ...cortado.resto.passos] };
+}
 // As falas curtas que o agente disse no meio do trabalho já estão no bloco, como títulos dos grupos: a mensagem solta sai da
 // conversa. Só a marcada pelo servidor (`andamento`, esteira.mjs): uma resposta ao dono igual a um texto do turno ("Anotei,
 // sigo daqui.") é resposta, e fica.
@@ -1946,14 +1962,16 @@ function trocaCortada(estado, final, doMeio, textos = null) {
 }
 // Pergunta ao painel, a cada LEITURA_AO_VIVO_MS, o que o motor anotou deste turno. Falha de rede não derruba o turno.
 // `retomar`: turno que já estava rodando quando a página abriu (F5, outra aba): lê desde o começo dele, não do fim.
-function acompanhar(pendente, id, { retomar = false } = {}) {
+// `card`: a etapa do card (adotarEtapa). Só a leitura corta o bloco: a resposta à mensagem a esteira grava na conversa, e ela entra
+// pela releitura, logo depois da mensagem (partes-do-turno.mjs, soLidas).
+function acompanhar(pendente, id, { retomar = false, card: doCard = false } = {}) {
   const estado = novoPassos(), vivo = pendente.querySelector('.cv-vivo'), parcial = pendente.querySelector('.cv-parcial'), abertos = new Set(), fechados = new Set();
   let pos = 0, parado = false, ocupado = false, card = null, relogioCartao = null, escrito = '';
   // Partes do turno já postas na conversa (cortadas por mensagens do meio): `postas[k]` é a fala do bloco k fechado; `inicioDaParte`,
   // a hora (desta página) em que o bloco vivo começou, para o tempo dele.
   const postas = [];
   let feitas = 0, inicioDaParte = null;
-  const cortado = () => { const itens = itensDosPassos(estado.passos, estado.cortes); return { itens, partes: partesDoTurno(itens, '') }; };
+  const cortado = () => { const itens = itensDosPassos(estado.passos, estado.cortes); return { itens, partes: partesDoTurno(itens, '', { soLidas: doCard }) }; };
   // Cada parte que fechou (todas menos a última, a viva) entra na conversa antes do bloco vivo. A mensagem do meio vai para logo
   // depois do bloco que ela fechou quando a leitura dela passa (virarFala).
   const postarPartes = () => {
@@ -1965,7 +1983,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
       const d = falaDaParte(mensagemDaParte(p, itens, estado.t0));
       if (partes[feitas + 1]?.tipo === 'meio') d.dataset.corte = partes[feitas + 1].id;
       postas[feitas] = d; inicioDaParte = Date.now();
-      if (pendente.isConnected) pendente.before(d);
+      if (pendente.isConnected) porParte(d, partes[feitas + 1], pendente);
     }
   };
   // A hora do servidor quando o envio saiu (a primeira leitura vai junto com ele): a espera até o `inicio` vai para o Trace.
@@ -2042,7 +2060,8 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
       if (!estado.cortes?.length) return false;
       const { partes } = cortado();
       partes.slice(0, -1).forEach((p, k) => {
-        const el = p.tipo === 'fala' ? postas[k] : itensNoMeio(id).find(x => x.id === p.id && x.lida)?.el;
+        if (p.tipo === 'fala') { if (postas[k]) porParte(postas[k], partes[k + 1], vivo); return; }
+        const el = itensNoMeio(id).find(x => x.id === p.id && x.lida)?.el;
         if (el) vivo.before(el);
       });
       return true;
@@ -3047,7 +3066,12 @@ async function enviarAoCard(texto, agora = false, daFila = null) {
   const quando = Date.now();
   atuais.push({ role: 'user', texto, quando, ...(anexos.length && { anexos }) }); inicio();
   const fala = desenhar('user', texto, false, null, anexos); fala.dataset.quando = quando; fala.dataset.hora = String(quando); controles();
-  if (emCurso.has(id)) { marcarNaFila(id, fala, r?.entregue === true, { texto, anexos }); if (agora && r?.entregue === true) parouParaOuvir(id); }
+  // O id da mensagem (o mesmo do passo `lida` da etapa): lida, ela fica embaixo do que ele fez até ali, não do bloco inteiro.
+  if (typeof r?.id === 'string') fala.dataset.meio = r.id;
+  if (emCurso.has(id)) {
+    marcarNaFila(id, fala, r?.entregue === true, { texto, anexos }); if (agora && r?.entregue === true) parouParaOuvir(id);
+    if (typeof r?.id === 'string' && lidasAntes.delete(r.id)) leuNoCard(id, r.id, fala); // ele leu antes de a resposta do envio chegar
+  }
   atualizarCard(true);
 }
 // Mensagem mandada com a etapa rodando: fica tracejada, "Na fila", até o agente ler (entre um passo e outro). Esc ou o clique passa
@@ -3198,9 +3222,25 @@ function leuNoMeio(id, eventos) {
   for (const e of eventos) {
     if (e.tipo !== 'lida') continue;
     const x = itensNoMeio(id).find(y => y.id === e.id);
-    if (!x) lidasAntes.add(e.id);
-    else if (!x.lida) { x.lida = true; virarFala(id, x); }
+    if (x) { if (!x.lida) { x.lida = true; virarFala(id, x); } continue; }
+    // A do card (enviarAoCard, ou gravada e redesenhada): deixa a fila e fica logo depois do bloco que a leitura fechou.
+    const el = conversa === id ? falaDoMeio(e.id) : null;
+    if (el) leuNoCard(id, e.id, el); else lidasAntes.add(e.id);
   }
+}
+// A parte fechada `d` entra na conversa. A mensagem que a fechou (`seguinte`) já está antes do bloco vivo (a do card, gravada e
+// redesenhada, com a resposta dela logo embaixo): a parte vai logo acima dela. Senão, antes do bloco vivo, e a mensagem desce para
+// baixo dela quando a leitura passa (virarFala).
+function porParte(d, seguinte, vivo) {
+  const fechou = seguinte?.tipo === 'meio' ? falaDoMeio(seguinte.id) : null;
+  if (fechou && fechou.parentNode === vivo.parentNode && fechou.compareDocumentPosition(vivo) & Node.DOCUMENT_POSITION_FOLLOWING) fechou.before(d);
+  else vivo.before(d);
+}
+// A fala do dono que o card leu no meio da etapa: a `meio` é o id que o passo `lida` leva (esteira.mjs, mensagem).
+const falaDoMeio = (idm) => [...$('conversa').querySelectorAll(':scope > .cv-msg.user[data-meio]')].find(d => d.dataset.meio === idm) ?? null;
+function leuNoCard(id, idm, el) {
+  if (tirarDaFila(id, x => x.el === el)) trazerResposta(id);
+  virarFala(id, { id: idm, el });
 }
 function virarFala(id, x) {
   const el = x.el; if (!el?.isConnected) return;
@@ -3310,7 +3350,7 @@ async function criarPedido(pedido) {
 function adotarEtapa(t) {
   const id = t.conversa, pendente = digitando(false);
   cartoes.add(id);
-  emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id, { retomar: true }), remoto: true, claudeCode: true, card: t.card });
+  emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id, { retomar: true, card: true }), remoto: true, claudeCode: true, card: t.card });
   if (id === conversa) {
     const ponta = $('esteira-ponta'), espera = ponta.querySelector('.es-espera'); if (espera) { espera.remove(); pendente.classList.add('sem-entrada'); } if (!ponta.childElementCount) ponta.hidden = true;
     $('conversa').append(pendente); rolar(); controles();
@@ -3323,7 +3363,14 @@ async function terminarEtapa(id, t) {
   // O cartão só sai quando o que vem depois dele já está na tela. O turno que acabou de terminar é lido agora: com a leitura
   // de menos de 20 s guardada, a fala nova ficava sem o bloco dela e ele entrava depois, empurrando a conversa.
   turnosLidos.delete(id);
-  if (conversa === id) { await recarregarMensagens(); await atualizarCard(true); }
+  if (conversa === id) {
+    await recarregarMensagens();
+    // Cortado por mensagens do meio: as partes postas ao vivo saem e a conversa se redesenha a partir do turno gravado (o mesmo
+    // corte, em completarTraces), como depois de recarregar.
+    const entrada = t.passos.estado.cortes?.length ? hist.itens.find(e => e.id === id) : null;
+    if (entrada && conversa === id) { t.pendente.remove(); assinaturaCard = ''; mostrar(entrada); inicio(); controles(); rolar(true); }
+    await atualizarCard(true);
+  }
   t.pendente.remove();
   controles();
 }
@@ -3861,13 +3908,14 @@ const rotinaValida = (r) => (r && typeof r === 'object' && typeof r.nome === 'st
 // Desenha uma conversa do histórico na tela, trocando a que estava.
 const mensagensDe = (entrada) => entrada.mensagens
   .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
-  .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'assistant' && m.andamento === true && { andamento: true }), ...(m.role === 'assistant' && m.interrompido === true && { interrompido: true, continuar: typeof m.continuar === 'string' && m.continuar.trim() ? m.continuar.slice(0, 8000) : 'Continue de onde parou.' }), ...(m.role === 'assistant' && typeof m.sessao === 'string' && { sessao: m.sessao, ...(Number.isSafeInteger(m.trecho) && m.trecho > 0 && { trecho: m.trecho }) }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }), ...(m.role === 'user' && m.naoLida === true && { naoLida: true, ...(typeof m.motivo === 'string' && m.motivo.trim() && { motivo: m.motivo.trim().slice(0, 300) }) }) }));
+  .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'assistant' && m.andamento === true && { andamento: true }), ...(m.role === 'assistant' && m.interrompido === true && { interrompido: true, continuar: typeof m.continuar === 'string' && m.continuar.trim() ? m.continuar.slice(0, 8000) : 'Continue de onde parou.' }), ...(m.role === 'assistant' && typeof m.sessao === 'string' && { sessao: m.sessao, ...(Number.isSafeInteger(m.trecho) && m.trecho > 0 && { trecho: m.trecho }) }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }), ...(m.role === 'user' && typeof m.meio === 'string' && /^[\w-]{1,64}$/.test(m.meio) && { meio: m.meio }), ...(m.role === 'user' && m.naoLida === true && { naoLida: true, ...(typeof m.motivo === 'string' && m.motivo.trim() && { motivo: m.motivo.trim().slice(0, 300) }) }) }));
 function desenharSalva(m) {
   const d = desenhar(m.role, m.texto, false, m.skill, m.anexos, m.custo != null ? { valor: m.custo, modelo: m.modelo } : null);
   d.dataset.quando = Number.isFinite(m.quando) ? m.quando : 0; d.dataset.hora = d.dataset.quando;
   if (m.resumo) marcarResumo(d);
   if (m.rotina) marcarRotina(d, m.rotina);
   if (m.naoLida) { d._m = m; d.classList.add('nao-lida'); }
+  if (m.meio) d.dataset.meio = m.meio; // a mensagem que o card leu no meio da etapa: a parte de antes vai acima dela (completarTraces)
   if (m.role === 'assistant') { d._m = m; marcarSoBloco(d, m); if (m.andamento) d.classList.add('andamento'); if (m.interrompido) d.classList.add('interrompido'); anexarPassos(d, m); anexarAprovacoes(d, m.aprovacoes); }
   return d;
 }
