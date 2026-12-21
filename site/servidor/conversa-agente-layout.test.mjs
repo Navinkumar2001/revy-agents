@@ -1243,7 +1243,13 @@ test('esteira: cancelar o card tira o item do sino na hora, sem esperar a releit
   };
   const r = await abrir(t, DO_CARD, { preparar: juntos(stubEsteira({ card: CARD() }), esperando) });
   // Este servidor não tem a fila de propostas (/api/fila dá 503): o card entra no sino mesmo assim.
-  const noSino = async () => { await r.p.click('#notif-botao'); const titulos = await r.p.locator('#notif-voce .notif-titulo').allTextContents(); await r.p.keyboard.press('Escape'); return titulos; };
+  // A gaveta monta na primeira abertura (assíncrono): o Esc só fecha depois que ela abriu, e o teste espera fechar antes de seguir.
+  const noSino = async () => {
+    await r.p.click('#notif-botao'); await r.p.locator('.notif.aberta').waitFor();
+    const titulos = await r.p.locator('#notif-voce .notif-titulo').allTextContents();
+    await r.p.keyboard.press('Escape'); await r.p.locator('.notif-fundo.aberta').waitFor({ state: 'detached' });
+    return titulos;
+  };
   await r.p.waitForFunction(() => /^\d+$/.test(document.querySelector('#notif-n')?.textContent ?? ''));
   await r.p.locator('#notif-botao').waitFor();
   assert.ok((await noSino()).some((x) => x.includes('Tela travada')), 'o card travado está no sino');
