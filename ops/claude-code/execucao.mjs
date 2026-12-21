@@ -175,6 +175,19 @@ export function contextoDoTranscript({ configDir, cwd, sessao }) {
   } catch { return null; }
 }
 
+// Onde está o transcript de uma sessão, para o log de quando o --resume não a acha: o caminho esperado (pasta do cwd) e, se não
+// estiver lá, outra pasta de projects/ que tenha `<sessão>.jsonl`. Só diagnóstico: nenhuma decisão do turno depende disto.
+export function ondeEstaASessao({ configDir, cwd, sessao }) {
+  const projetos = join(configDir, "projects"), arquivo = `${sessao}.jsonl`;
+  const esperado = join(projetos, String(cwd).replace(/[^a-zA-Z0-9]/g, "-"), arquivo);
+  try {
+    if (existsSync(esperado)) return `o transcript existe em ${esperado}`;
+    if (!existsSync(projetos)) return `não há ${projetos}`;
+    const achado = readdirSync(projetos).map((d) => join(projetos, d, arquivo)).find((c) => existsSync(c));
+    return achado ? `o transcript está em ${achado}, não em ${esperado}` : `nenhum ${arquivo} em ${projetos} (esperado em ${esperado})`;
+  } catch (e) { return `não consegui procurar o transcript (${e?.message ?? e})`; }
+}
+
 const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true });
 
 // `binArgs` vai antes dos argumentos (os testes usam `node claude-falso.mjs`). O prompt vai pelo stdin: as flags

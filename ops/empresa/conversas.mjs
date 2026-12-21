@@ -172,6 +172,18 @@ export async function janelaDoZap(banco, pessoa, id) {
   return rows[0] ? { criada: Number(rows[0].criada), proxima: rows[0].proxima === null ? null : Number(rows[0].proxima), canal: rows[0].canal } : null;
 }
 
+// As últimas mensagens de uma conversa, só se ela é da pessoa: papel e texto, da mais antiga para a mais nova. Anexos, passos,
+// prints e o resto de `dados` não saem. É o que o motor manda ao modelo quando a sessão dele sumiu (historico-da-conversa.mjs).
+export async function historico(banco, pessoa, id, { limite = 40 } = {}) {
+  if (typeof id !== "string" || !UUID.test(id) || typeof pessoa !== "string" || !pessoa) return [];
+  const { rows } = await banco.consultar(
+    `select m.papel, m.texto from mensagens m join conversas c on c.id = m.conversa
+     where c.id = $1 and c.pessoa = $2 order by m.ordem desc limit $3`,
+    [id.toLowerCase(), pessoa, Math.max(1, Math.min(200, Number(limite) || 40))],
+  );
+  return rows.reverse().map((r) => ({ papel: r.papel, texto: r.texto }));
+}
+
 // O que o painel usa, preso a um banco aberto sob demanda (bancoPreguicoso): o banco só é tocado quando há pedido.
 // Conta do Claude renomeada (ou removida, `para` null): as conversas que estavam nela seguem o nome novo.
 export async function trocarContaClaude(banco, de, para) {
@@ -188,6 +200,7 @@ export function criarConversas(abrirBanco) {
     ocultar: async (pessoa, ids) => ocultar(await abrirBanco(), pessoa, ids),
     renomear: async (pessoa, id, titulo, opcoes) => renomear(await abrirBanco(), pessoa, id, titulo, opcoes),
     daPessoa: async (id, pessoa) => daPessoa(await abrirBanco(), id, pessoa),
+    historico: async (pessoa, id, opcoes) => historico(await abrirBanco(), pessoa, id, opcoes),
     donaDe: async (id) => donaDe(await abrirBanco(), id),
     janelaDoZap: async (pessoa, id) => janelaDoZap(await abrirBanco(), pessoa, id),
     trocarContaClaude: async (de, para) => trocarContaClaude(await abrirBanco(), de, para),

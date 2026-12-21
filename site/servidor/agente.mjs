@@ -19,6 +19,7 @@ import { localizarArquivo } from './arquivos.mjs';
 import { criarFalhas } from './falhas.mjs';
 import { MAX_NOME_ROTINA, MAX_NOME_SKILL, SLUG_SKILL } from '../publico/criar.mjs';
 import { semFormatoDoPainel } from '../publico/formato-do-painel.mjs';
+import { AVISO_RETOMOU, lerNotaDoHistorico } from './historico-da-conversa.mjs';
 import { ambienteComRaizes, scriptDoMotor } from "../../ops/comum/raizes.mjs";
 import { lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { abrirGateway, urlDoGateway } from './voz.mjs';
@@ -195,15 +196,20 @@ const cancelado = () => Object.assign(new Error('cancelado'), { name: 'AbortErro
 // faria o gateway religar a chave a outra sessão: a consulta da voz que estiver rodando falha ("session rebound") e o contexto
 // dela fica numa sessão solta. Por isso o turno pergunta a quem a chave está presa; presa a outra sessão, ele vai só com a
 // chave e entra na mesma sessão da voz. Sem resposta (gateway antigo, erro), segue com o id, como antes.
-export async function sessaoDaChave(gw, sessionKey, agentId) {
+// `estadoDaChave` diz também quando a chave sabidamente não tem sessão: o gateway respondeu com `session: null`. Erro ou resposta
+// sem o campo é "não sei" (null), e aí nada muda no turno.
+export async function estadoDaChave(gw, sessionKey, agentId) {
   try {
     const r = await gw.pedir('sessions.describe', { key: sessionKey, agentId }, { timeoutMs: 5000 });
     const id = r?.session?.sessionId;
-    return typeof id === 'string' && id ? id : null;
+    if (typeof id === 'string' && id) return { id };
+    return r && typeof r === 'object' && Object.hasOwn(r, 'session') && r.session === null ? { sem: true } : null;
   } catch { return null; }
 }
+export async function sessaoDaChave(gw, sessionKey, agentId) { return (await estadoDaChave(gw, sessionKey, agentId))?.id ?? null; }
 
-// Mesma assinatura de perguntarAoGateway; `unidade` não serve aqui (não há processo para pôr no scope).
+// Mesma assinatura de perguntarAoGateway; `unidade` não serve aqui (não há processo para pôr no scope). `semSessao` (o chat): chamado
+// quando o gateway diz que a conversa não tem sessão; o texto que ele devolver (o histórico salvo no painel) vai antes do pedido.
 export function perguntarPeloSocket(raiz, { conectar = abrirGateway, prepararConfig = prepararConfigDoGateway(raiz), env = process.env, ler = lerVariaveis, tempoDoTurno = TEMPO_DO_CLI, esperar = (ms) => new Promise((ok) => setTimeout(ok, ms)), agora = Date.now } = {}) {
   // Conecta, esperando o gateway que está subindo. Parar no meio da espera sai na hora.
   const conectarNaSubida = async (alvo, sinal) => {
@@ -222,7 +228,7 @@ export function perguntarPeloSocket(raiz, { conectar = abrirGateway, prepararCon
       }
     }
   };
-  return async (pessoa, texto, conversa, sinal, escolha, entrada) => {
+  return async (pessoa, texto, conversa, sinal, escolha, entrada, { semSessao = null } = {}) => {
     if (sinal?.aborted) throw cancelado();
     const agentId = String(entrada ?? pessoa).trim().toLowerCase();
     const sessionKey = chaveDoTurno(agentId, conversa);
@@ -246,9 +252,15 @@ export function perguntarPeloSocket(raiz, { conectar = abrirGateway, prepararCon
       const relogio = setTimeout(() => { estourou = true; parar.abort(); }, tempoDoTurno);
       relogio.unref?.();
       try {
-        const presa = await sessaoDaChave(gw, sessionKey, agentId);
+        const chave = await estadoDaChave(gw, sessionKey, agentId);
+        const presa = chave?.id ?? null;
         const daVoz = !!presa && presa.toLowerCase() !== String(conversa).trim().toLowerCase();
-        const params = { message: texto, agentId, ...(!daVoz && { sessionId: conversa }), sessionKey, deliver: false, idempotencyKey: runId, ...(escolha?.modelo && { model: escolha.modelo, ...(escolha.esforco && { thinking: escolha.esforco }) }) };
+        // Sessão que não existe numa conversa que já tem mensagens (trocou de motor, a sessão do gateway sumiu): o histórico entra.
+        let mensagem = texto;
+        if (chave?.sem && typeof semSessao === 'function') {
+          try { const nota = await semSessao(); if (nota) mensagem = `${nota}\n\n${texto}`; } catch { /* sem histórico, o turno segue */ }
+        }
+        const params = { message: mensagem, agentId, ...(!daVoz && { sessionId: conversa }), sessionKey, deliver: false, idempotencyKey: runId, ...(escolha?.modelo && { model: escolha.modelo, ...(escolha.esforco && { thinking: escolha.esforco }) }) };
         const r = await gw.pedir('agent', params, { final: true, timeoutMs: tempoDoTurno + 60_000, sinal: parar.signal, aoAceitar: (p) => { aceito = p; } });
         // O CLI sai com 1 quando o status não é ok (markAgentRunExitCode); a falha leva a frase do gateway.
         const status = r?.status;
@@ -312,7 +324,9 @@ function motivoDaFalha(saida, erros) {
   return erros.trim().split('\n').pop() ?? '';
 }
 
-export function criarAgente({ raiz, perguntar, env = process.env, segredos = segredosPadrao, gravarTempo = registrarTempo, estadoPassos = null }) {
+// `historico(pessoa, conversa, { limite })`: as últimas mensagens da conversa no banco do painel (conversas.historico), para o turno
+// em que o gateway não tem sessão para ela (historico-da-conversa.mjs). Sem ele, a sessão nova começa sem histórico, como antes.
+export function criarAgente({ raiz, perguntar, env = process.env, segredos = segredosPadrao, gravarTempo = registrarTempo, estadoPassos = null, historico = null }) {
   // consumo.mjs puxa o banco (pg): só se carrega na primeira medida, para o painel subir sem isso.
   let estadoPadrao;
   const estadoDosPassos = async () => estadoPassos ? estadoPassos() : (estadoPadrao ??= (await import('../../ops/operacao/consumo.mjs')).estadoDoOpenClaw());
@@ -395,7 +409,14 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       const saiu = Date.now();
       let posPassos = null;
       try { posPassos = lerPassos(await estadoDosPassos(), conversa, -1).pos; } catch { /* sem medida de tempo */ }
-      const bruta = await perguntar(atual.dono, pedido, conversa, sinal, escolha, entrada, { unidade: typeof unidade === 'string' ? unidade : null });
+      // O gateway sem sessão para a conversa: as últimas mensagens dela, do banco, vão antes do pedido (perguntarPeloSocket).
+      let retomou = false;
+      const semSessao = historico ? async () => {
+        const h = await lerNotaDoHistorico(historico, { pessoa: atual.dono, conversa: conversa.toLowerCase(), atual: semFormatoDoPainel(texto), segredos: segredos() });
+        retomou = Boolean(h);
+        return h?.nota ?? null;
+      } : null;
+      const bruta = await perguntar(atual.dono, pedido, conversa, sinal, escolha, entrada, { unidade: typeof unidade === 'string' ? unidade : null, ...(semSessao && { semSessao }) });
       // Só números: nenhuma falha daqui muda a resposta (ops/operacao/tempos.mjs).
       try { if (posPassos !== null) gravarTempo(raiz, tempoDoTurno({ saiu, voltou: Date.now(), eventos: lerPassos(await estadoDosPassos(), conversa, posPassos).eventos })); } catch { /* idem */ }
       // O falso dos testes devolve só o texto.
@@ -403,7 +424,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       if (typeof resposta?.texto !== 'string' || !resposta.texto.trim()) throw new Error('resposta vazia');
       // O pedido ao modelo falhou e o OpenClaw pôs o aviso dele no lugar da fala: é erro, não resposta.
       if (ehFalhaDoGateway(resposta.texto)) throw new Error(resposta.texto.trim().split('\n')[0]);
-      return { mensagem: mascarar(resposta.texto, segredos()), custo: resposta.custo, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null };
+      return { mensagem: `${retomou ? `${AVISO_RETOMOU}\n\n` : ''}${mascarar(resposta.texto, segredos())}`, custo: resposta.custo, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null };
     } catch (e) {
       if (sinal?.aborted) {
         // Só o botão (cancelar) vira resposta parada; a conexão que caiu segue como 499.
