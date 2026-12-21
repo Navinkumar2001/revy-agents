@@ -19,7 +19,8 @@ const BLOCO = /```card[ \t]*\n([\s\S]*?)\n?```/g;
 const INVISIVEIS = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
 const normal = (t) => String(t ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
 // "sim" e as variações que dizem sim. Palavra solta de conversa ("ok", "isso", "beleza") não abre card.
-const SIM = new Set(["sim", "s", "pode", "pode sim", "sim pode", "yes"]);
+// O chat do painel aprova pedido com a mesma lista (site/publico/sim-do-chat.mjs; o teste de lá confere que são iguais).
+export const SIM = new Set(["sim", "s", "pode", "pode sim", "sim pode", "yes"]);
 // As que dizem abrir o card: valem mesmo com outra coisa esperando o dono (site/servidor/telegram-painel.mjs).
 const ABRIR = new Set(["pode abrir", "abre", "abrir", "abre sim", "abre o card", "abra", "abra o card", "pode criar", "cria o card", "criar o card",
   "pode abrir o card", "pode criar o card", "sim abre", "sim abre o card", "sim pode abrir", "sim pode abrir o card", "sim pode criar"]);

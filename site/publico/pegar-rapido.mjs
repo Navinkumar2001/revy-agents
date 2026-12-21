@@ -65,9 +65,10 @@ export async function esquecerTudo() {
 let csrfAtual = null;
 const pendentes = new Set();
 // O csrf para um POST: o da última resposta de rede desta página. Espera as leituras em andamento; sem nenhuma com
-// csrf, lê /api/agente.
-export async function csrfDaRede() {
-  while (!csrfAtual && pendentes.size) await Promise.allSettled([...pendentes]);
+// csrf, lê /api/agente. `{ renovar: true }`: o servidor recusou o csrf (o painel reiniciou); lê /api/agente de novo.
+export async function csrfDaRede(o) {
+  if (o?.renovar) csrfAtual = null;
+  else while (!csrfAtual && pendentes.size) await Promise.allSettled([...pendentes]);
   if (!csrfAtual) {
     const d = await (await fetch('/api/agente', { cache: 'no-store' })).json();
     if (typeof d.csrf === 'string') csrfAtual = d.csrf;
