@@ -38,7 +38,7 @@ import { agentesDaPessoa, lerPessoas, pastaDoAgente } from '../../ops/pessoas/pe
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno, separarResumo } from '../../ops/claude-code/commit.mjs';
-import { partesDoTurno } from '../publico/partes-do-turno.mjs';
+import { partesDoTurno, semRespostaNoMeio } from '../publico/partes-do-turno.mjs';
 import { ondeEstaASessao, rodar as rodarPadrao, SEM_CHAVE, TOOLS_LEITURA, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execucao.mjs';
 import { ambienteDoFilho, somarConfigGit } from '../../ops/claude-code/ambiente.mjs';
 import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
@@ -104,7 +104,11 @@ const NOTA_RECOMECO = '[Painel: a sessão anterior desta conversa não abriu no 
 export const PAROU_PARA_OUVIR = '[Painel: o dono cortou o passo em curso para você ler já as mensagens dele acima. Responda a elas antes de usar qualquer ferramenta; depois siga o trabalho, se o pedido dele não mudar isso.]';
 // Vai junto de toda mensagem que o dono manda com o turno em curso (mensagemNoMeio): o trabalho não para, mas ele precisa de
 // resposta logo, em texto, antes do próximo passo. Sem isso o Claude lia a mensagem e seguia calado até o fim do turno.
-export const OUVIU_NO_MEIO = '[Painel: o dono mandou a mensagem acima enquanto você trabalhava. Antes do próximo passo, responda a ela em texto, curto e direto: se é uma pergunta, a resposta; se é um pedido, em uma ou duas frases o que entendeu e o que vai fazer. Depois siga o trabalho, já ajustado ao que ele disse. Se ele pediu para parar, pare e espere.]';
+export const OUVIU_NO_MEIO = '[Painel: o dono mandou a mensagem acima enquanto você trabalhava. A sua próxima saída é a resposta a ela, em texto, curta e direta, antes de qualquer ferramenta: se é uma pergunta, a resposta; se é um pedido, em uma ou duas frases o que entendeu e o que vai fazer. Só depois siga o trabalho, já ajustado ao que ele disse. Se ele pediu para parar, pare e espere.]';
+// Ele leu a mensagem do meio e seguiu para a próxima ferramenta sem responder (semRespostaNoMeio): mesmo com a instrução acima,
+// em 21 dez o Opus leu "oq ta fazendo? quantos já leu?", pensou e fechou o turno sem uma palavra sobre ela. Acabado o turno, o
+// painel roda mais um na mesma sessão só com isto, e a resposta entra logo depois da final.
+export const RESPONDA_O_MEIO = (textos) => `[Painel: o dono te perguntou no meio do trabalho e você não respondeu: ${textos.map((t) => `"${t}"`).join('; ')}. Responda agora, curto e direto.]`;
 const NOTA_PARADO ='[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]';
 // Caminho absoluto: a worktree da conversa não é a pasta privado/ do dono, e o Read do Claude Code abre imagem e PDF.
 // As skills do superpowers mandam criar worktree, fazer merge e abrir PR (using-git-worktrees e
@@ -586,11 +590,32 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // O turno anterior desta conversa já fechou (Parar, painel reiniciado): os ajudantes dele que o hook ainda conta não existem.
       esquecerAjudantes(raiz, id);
       let r, recomecou = false, retomou = Boolean(doBanco), semResposta = [];
-      const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), ...((ehProspeccao || pastasLidas.length) && { extraDirs: [...(ehProspeccao ? [pastaProspeccao] : []), ...pastasLidas] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, parciais: true, sinal: parar.signal, aoEvento, ...(envConta && { env: envConta }),
+      const rodarCom = (primeira, pedido, troca = {}) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), ...((ehProspeccao || pastasLidas.length) && { extraDirs: [...(ehProspeccao ? [pastaProspeccao] : []), ...pastasLidas] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, parciais: true, sinal: parar.signal, aoEvento, ...(envConta && { env: envConta }),
         ...(ouvirNoMeio && { entradaAberta: true, aoControle: lerNoMeio, aoLida: leu }),
         ...(typeof aoProcesso === 'function' && { aoProcesso }),
         // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
-        aoSessao: () => ciclo.iniciou(id) });
+        aoSessao: () => ciclo.iniciou(id), ...troca });
+      // Mensagem do meio lida e sem resposta (semRespostaNoMeio): mais um turno na mesma sessão, só para responder a ela. Os passos
+      // dele entram no bloco ao vivo; o texto não (o parcial tomaria o lugar da resposta final na tela): ele volta em
+      // `respostaAoMeio` e entra na conversa logo depois da final (troca-do-turno.mjs, conversa.js concluir). Falhar aqui não
+      // derruba a resposta do turno.
+      let respostaAoMeio = null;
+      const responderOMeio = async () => {
+        if (!r || r.erro || parar.signal.aborted) return null;
+        const lidas = new Map(entrada.meio.filter((m) => m.lida).map((m) => [m.id, m]));
+        const caladas = [...new Set(semRespostaNoMeio(cortesValidos()))].map((x) => lidas.get(x)).filter((m) => m?.texto?.trim());
+        if (!caladas.length) return null;
+        try {
+          const so = (e) => { if (e?.tipo === 'pensamento' || e?.tipo === 'passo') gravarEvento(e); };
+          const r2 = await rodarCom(false, RESPONDA_O_MEIO(caladas.map((m) => m.texto.trim())), { aoEvento: so, entradaAberta: false, aoControle: undefined, aoLida: undefined });
+          if (r2?.erro) { console.error(`Painel: o turno que respondia à mensagem do meio falhou: ${String(r2.erro).slice(0, 200)}`); return null; }
+          const texto = resumoDoTurno(r2.textos?.length ? r2.textos : [r2.texto]).resposta.trim();
+          return texto ? { texto: mascarar(texto, segredos()), ids: caladas.map((m) => m.id) } : null;
+        } catch (e) {
+          if (!e?.cancelado) console.error(`Painel: o turno que respondia à mensagem do meio falhou: ${e?.message ?? e}`);
+          return null;
+        }
+      };
       try {
         try { r = await rodarCom(p.primeira, pedidoAoClaude); } finally { entrada.controle = null; }
         if (!p.primeira && SEM_CONVERSA.test(r?.erro ?? '')) {
@@ -611,6 +636,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         // foi respondida e volta como não lida (naoLidas), nunca como lida numa resposta que não fala dela.
         semResposta = entrada.meio.filter((m) => m.lida && (r?.semResposta ?? []).includes(m.id));
         if (semResposta.length) { for (const m of semResposta) m.lida = false; entrada.mudouMeio(); }
+        respostaAoMeio = await responderOMeio();
       } catch (e) {
         entrada.ouvindo = false;
         await soltarExecucao('interrompida');
@@ -674,7 +700,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       }
       // A resposta final também passa pela máscara: nem o banco, nem a resposta, nem o push levam segredo.
       mensagem = mascarar(mensagem, segredos());
-      return comMeio({ mensagem, custo: null, modelo, uso: r.uso, ...(conta && { conta }), ...(p.branch && { branch: p.branch }) });
+      return comMeio({ mensagem, custo: null, modelo, uso: r.uso, ...(conta && { conta }), ...(p.branch && { branch: p.branch }), ...(respostaAoMeio && { respostaAoMeio }) });
     } catch (e) {
       falhas.anotar(pessoa, id, e?.message ?? String(e));
       throw e;

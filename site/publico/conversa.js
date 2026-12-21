@@ -3424,6 +3424,7 @@ function marcarSemResposta(id, pergunta, motivo, div = null) {
   // Só a marca mudou (o texto é o mesmo): sem `forcar` o arquivar acharia que nada mudou e o banco ficaria sem a pergunta.
   salvarEntrada(e, { forcar: true }); gravarHist(); renderHist();
 }
+const respostaAoMeioDe = r => (typeof r?.respostaAoMeio?.texto === 'string' && r.respostaAoMeio.texto.trim() ? { role: 'assistant', texto: r.respostaAoMeio.texto, respostaAoMeio: true, ...(r.modelo && { modelo: r.modelo }) } : null);
 // Resposta (ou o "parado" do botão Parar) entra na conversa com os passos que andaram.
 async function concluir(id, r, { passos, pendente, guardados }) {
   for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa);
@@ -3440,6 +3441,10 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   const pedindo = extra.aprovacoes?.findLast(a => a.estado === 'pendente');
   // Cortado por mensagens do meio: a troca vai na ordem do tempo (trocaCortada), com os textos que o servidor gravou.
   const troca = cortado ? trocaCortada(e, mensagem, doMeio, Array.isArray(r.partes) ? r.partes.filter(p => typeof p?.fala === 'string').map(p => p.fala) : null) : [...doMeio.map(({ id: _id, ...m }) => m), mensagem];
+  // Ele leu uma mensagem do meio e seguiu calado: o servidor rodou um turno curto só para responder (respostaAoMeio), que entra
+  // logo depois da final, como a conversa gravada (troca-do-turno.mjs).
+  const aoMeio = respostaAoMeioDe(r);
+  if (aoMeio) troca.push(aoMeio);
   if (conversa !== id) { emCurso.delete(id); for (const m of troca) anexarFora(id, m); if (pedindo) chamarAtencao(pedindo); return; }
   if (cortado) {
     fecharCriacao();
@@ -3457,6 +3462,7 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   fecharCriacao();
   const fala = desenhar('assistant', r.mensagem, false, null, [], custo.custo != null ? { valor: custo.custo, modelo: custo.modelo } : null);
   anexarPassos(fala, { ...extra, ...custo, texto: r.mensagem });
+  if (aoMeio) desenhar('assistant', aoMeio.texto);
   // Teto do Claude batido (ou banco fora): o servidor respondeu com o padrão; o seletor acompanha e avisa.
   if (r.aviso) { usarModelo(r.escolha?.modelo, r.escolha?.esforco); erroDoChat(r.aviso); }
   atuais.push(...troca);
@@ -3772,14 +3778,18 @@ async function terminarRemoto(id, t, falha) {
   if (respondeu) {
     // Os passos vistos ao vivo vão junto da fala, como no envio normal.
     const extra = passosValidos({ passos: e.passos.map(paraGravar), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - ((e.cortes?.length && t.passos.inicioDaParte?.()) || Number(t.pendente.dataset.desde)) });
-    let mensagens = [...salva.mensagens.slice(0, -1), { ...salva.mensagens.at(-1), ...extra }];
+    // A resposta do turno curto à mensagem do meio (respostaAoMeio) fica no fim, sem os passos: eles são da resposta final.
+    const nSobra = salva.mensagens.length - 1 - salva.mensagens.findLastIndex(m => !m.respostaAoMeio);
+    const gravadas = salva.mensagens.slice(0, salva.mensagens.length - nSobra), sobra = salva.mensagens.slice(gravadas.length);
+    let mensagens = [...gravadas.slice(0, -1), { ...gravadas.at(-1), ...extra }];
     // Turno cortado por mensagens do meio: o servidor já gravou as partes na ordem; cada fala delas ganha os passos do bloco dela.
-    const k0 = (local?.mensagens.length ?? 1) - 1, cauda = salva.mensagens.slice(k0 + 1);
+    const k0 = (local?.mensagens.length ?? 1) - 1, cauda = gravadas.slice(k0 + 1);
     if (e.cortes?.length && cauda.filter(m => m.role === 'assistant').length > 1) {
-      const minhas = trocaCortada(e, { ...salva.mensagens.at(-1), ...extra }, []).filter(m => m.role === 'assistant');
+      const minhas = trocaCortada(e, { ...gravadas.at(-1), ...extra }, []).filter(m => m.role === 'assistant');
       const delas = cauda.filter(m => m.role === 'assistant');
-      if (minhas.length === delas.length) { let k = 0; mensagens = [...salva.mensagens.slice(0, k0 + 1), ...cauda.map(m => (m.role === 'assistant' ? { ...m, ...minhas[k++], texto: m.texto } : m))]; }
+      if (minhas.length === delas.length) { let k = 0; mensagens = [...gravadas.slice(0, k0 + 1), ...cauda.map(m => (m.role === 'assistant' ? { ...m, ...minhas[k++], texto: m.texto } : m))]; }
     }
+    mensagens.push(...sobra);
     const entrada = { ...salva, mensagens };
     hist.itens = hist.itens.some(x => x.id === id) ? hist.itens.map(x => x.id === id ? entrada : x) : [entrada, ...hist.itens];
     if (Object.keys(extra).length) enfileirar('/api/conversas/salvar', { id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, ...daConversa(), mensagens });

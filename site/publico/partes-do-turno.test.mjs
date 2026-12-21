@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { partesDoTurno, itensDosPassos } from './partes-do-turno.mjs';
+import { partesDoTurno, itensDosPassos, semRespostaNoMeio } from './partes-do-turno.mjs';
 
 const P = { tipo: 'passo' }, T = (texto) => ({ tipo: 'texto', texto }), L = (id, parcial = '') => ({ tipo: 'lida', id, parcial });
 
@@ -47,4 +47,18 @@ test('itensDosPassos: os cortes entram na posição em que a lista estava quando
   assert.deepEqual(itens.map((i) => i.tipo), ['passo', 'lida', 'texto', 'passo', 'lida']);
   assert.equal(itens[0].passo, passos[0]);
   assert.equal(itens[4].parcial, 'x');
+});
+
+test('semRespostaNoMeio: leu e foi para a próxima ferramenta sem escrever nada é a que ficou sem resposta', () => {
+  const P = { tipo: 'passo' }, T = (texto) => ({ tipo: 'texto', texto });
+  // O caso da produção (21 dez): 6 leituras com uma linha cada, a lida, e a 7ª leitura direto, sem texto.
+  const producao = [T('a'), P, T('b'), P, T('c'), P, T('d'), P, T('e'), P, T('f'), P, { tipo: 'lida', id: 'm1', parcial: '' }, P];
+  assert.deepEqual(semRespostaNoMeio(producao), ['m1']);
+  // Respondeu em texto antes da próxima ferramenta.
+  assert.deepEqual(semRespostaNoMeio([P, { tipo: 'lida', id: 'm1' }, T('li 6 de 7'), P]), []);
+  // Leu e fechou o turno: a resposta final é a resposta a ela.
+  assert.deepEqual(semRespostaNoMeio([P, P, { tipo: 'lida', id: 'm1' }]), []);
+  // Texto em branco não conta; duas lidas seguidas sem resposta saem as duas.
+  assert.deepEqual(semRespostaNoMeio([P, { tipo: 'lida', id: 'm1' }, T('  '), { tipo: 'lida', id: 'm2' }, P, { tipo: 'lida', id: 'm3' }, T('ok')]), ['m1', 'm2']);
+  assert.deepEqual(semRespostaNoMeio(null), []);
 });
