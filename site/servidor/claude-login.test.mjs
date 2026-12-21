@@ -91,3 +91,80 @@ test('dois cliques seguidos: o primeiro login morre e não derruba o segundo', a
   assert.equal(l.aberto('trabalho'), true);
   assert.equal(chamadas[1].morto, undefined);
 });
+
+// No PC da pessoa o navegador alcança o localhost do CLI: o login termina sem código e o CLI sai sozinho.
+function processoQueSaiSozinho(saida) {
+  const chamadas = [];
+  const iniciar = () => {
+    const p = new EventEmitter(); p.stdout = new EventEmitter(); p.stderr = new EventEmitter();
+    p.recebido = '';
+    p.stdin = { write: (t) => { p.recebido += t; }, on() {} };
+    p.kill = () => { p.morto = true; };
+    p.sair = () => p.emit('close', saida);
+    chamadas.push(p);
+    setImmediate(() => p.stdout.emit('data', `visit:\n${LINK}\nPaste code here if prompted > `));
+    return p;
+  };
+  return { iniciar, chamadas };
+}
+
+test('login que termina sozinho com 0: esperarFim devolve ok sem código nenhum', async () => {
+  const f = processoQueSaiSozinho(0);
+  const l = criarLoginClaude({ bin: 'claude', home: '/casa', env: {}, iniciar: f.iniciar });
+  await l.comecar('pessoal');
+  const fim = l.esperarFim('pessoal', 5000);
+  f.chamadas[0].sair();
+  assert.deepEqual(await fim, { ok: true });
+  assert.equal(f.chamadas[0].recebido, '');
+  assert.equal(f.chamadas[0].morto, undefined);
+  assert.equal(l.aberto('pessoal'), false);
+});
+
+test('login que termina sozinho com erro: esperarFim devolve ok falso', async () => {
+  const f = processoQueSaiSozinho(1);
+  const l = criarLoginClaude({ bin: 'claude', home: '/casa', env: {}, iniciar: f.iniciar });
+  await l.comecar('pessoal');
+  const fim = l.esperarFim('pessoal', 5000);
+  f.chamadas[0].sair();
+  assert.deepEqual(await fim, { ok: false });
+  // O código colado depois de um fim com erro não vai a um CLI que já saiu.
+  await assert.rejects(l.codigo('pessoal', 'abc123#def456'), { status: 409 });
+  assert.equal(f.chamadas[0].recebido, '');
+});
+
+test('código colado depois que o CLI saiu sozinho devolve o mesmo sucesso, sem escrever no stdin', async () => {
+  const f = processoQueSaiSozinho(0);
+  const l = criarLoginClaude({ bin: 'claude', home: '/casa', env: {}, iniciar: f.iniciar });
+  await l.comecar('pessoal');
+  const fim = l.esperarFim('pessoal', 5000);
+  f.chamadas[0].sair();
+  await fim;
+  assert.deepEqual(await l.codigo('pessoal', 'abc123#def456'), { ok: true });
+  // A espera que chega depois do fim também vê o resultado.
+  assert.deepEqual(await l.esperarFim('pessoal', 5000), { ok: true });
+  assert.equal(f.chamadas[0].recebido, '');
+});
+
+test('esperarFim com o tempo vencido devolve null e o login segue aberto para o código', async () => {
+  const f = processoFalso();
+  const l = criarLoginClaude({ bin: 'claude', home: '/casa', env: {}, iniciar: f.iniciar });
+  await l.comecar('trabalho');
+  assert.equal(await l.esperarFim('trabalho', 20), null);
+  assert.equal(l.aberto('trabalho'), true);
+  assert.equal(f.chamadas[0].p.morto, undefined);
+  // A espera e o código ao mesmo tempo (a VPS): os dois veem o fim.
+  const espera = l.esperarFim('trabalho', 5000);
+  assert.deepEqual(await l.codigo('trabalho', 'abc123#def456'), { ok: true });
+  assert.deepEqual(await espera, { ok: true });
+});
+
+test('esperarFim sem login aberto, ou com o login trocado no meio, é 409', async () => {
+  const f = processoQueSaiSozinho(0);
+  const l = criarLoginClaude({ bin: 'claude', home: '/casa', env: {}, iniciar: f.iniciar });
+  await assert.rejects(l.esperarFim('pessoal', 20), { status: 409 });
+  await l.comecar('pessoal');
+  const antiga = assert.rejects(l.esperarFim('pessoal', 5000), { status: 409 });
+  await l.comecar('pessoal');
+  await antiga;
+  assert.equal(f.chamadas[0].morto, true);
+});

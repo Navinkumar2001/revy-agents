@@ -6,7 +6,6 @@
 // nele até sair.
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bancoEmbutido } from "./banco.mjs";
@@ -327,28 +326,6 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
       await pararTudo();
     },
 
-    // Grava a chave de um modelo (a da própria pessoa) e reinicia o gateway e o painel, que leem o .env na subida.
-    async conectarChave(provedor, chave) {
-      const { conectarChave } = await doMotor(motor, "ops/agente/modelos.mjs");
-      return conectarChave(provedor, {
-        raiz: workspace,
-        ler: async () => chave,
-        reiniciar: reiniciarServicos,
-        log: () => {},
-      });
-    },
-
-    // A Composio da própria pessoa: confere com a Composio, grava no .env dela e reinicia o gateway e o painel.
-    async ligarComposio(url, chave) {
-      const { ligarComposio } = await doMotor(motor, "site/servidor/composio-ligar.mjs");
-      const env = {};
-      return ligarComposio({
-        raiz: workspace, env, url, chave,
-        regenerar: async () => {}, // o gateway.sh gera a config de novo ao subir
-        reiniciar: () => reiniciarServicos(["gateway", "painel"]),
-      });
-    },
-
     // Preparar o Desenvolvedor (desenvolvedor.mjs): o que já está aqui e o que falta.
     estadoDoDesenvolvedor() {
       if (!node) prepararNode();
@@ -377,12 +354,6 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
       if (!node) prepararNode();
       mkdirSync(pastas.navegadores, { recursive: true });
       return baixarNavegador({ node, motor, pasta: pastas.navegadores, env: ambiente(), aoLinha });
-    },
-
-    // Login do Claude da própria pessoa (a conta pessoal, ~/.claude), pelo mesmo fluxo da tela do painel.
-    async loginClaude() {
-      const { criarLoginClaude } = await doMotor(motor, "site/servidor/claude-login.mjs");
-      return criarLoginClaude({ bin: claudeExe, home: casa ?? homedir(), env: ambiente() });
     },
   };
 }

@@ -35,7 +35,8 @@ async function subir(t, { modulos = { contasClaude: true } } = {}) {
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos }));
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true } }));
   definirSenha(raiz, 'ana', 'senha-da-ana-123');
-  const logadas = new Set(['pessoal']), limites = { pessoal: LIMITES };
+  // `sozinhas`: contas cujo login termina sem código (o navegador alcançou o CLI, como no PC da pessoa).
+  const logadas = new Set(['pessoal']), limites = { pessoal: LIMITES }, sozinhas = new Set();
   const { lerContas } = await import('../../ops/claude-code/contas.mjs');
   const claudeCode = {
     estado: async ({ conta = 'pessoal' } = {}) => ({ estado: logadas.has(conta) ? 'logado' : 'expirou', dica: '' }),
@@ -45,12 +46,13 @@ async function subir(t, { modulos = { contasClaude: true } } = {}) {
   const loginClaude = {
     comecar: async (nome) => ({ url: `https://claude.ai/oauth/authorize?conta=${nome}` }),
     codigo: async (nome, codigo) => { if (codigo === 'codigo-certo-1') logadas.add(nome); return { ok: codigo === 'codigo-certo-1' }; },
+    esperarFim: async (nome) => { await new Promise((ok) => setTimeout(ok, 150)); if (!sozinhas.has(nome)) return null; logadas.add(nome); return { ok: true }; },
     encerrar: () => {},
   };
   const conversas = { donaDe: async () => null, registrar: async () => ({}), listar: async () => [] };
   const s = criarServidor({ raiz, senha: 'x', agora: () => AGORA, env: {}, claudeCode, loginClaude, casaClaude: join(raiz, 'casa'), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, uso: { listar: async () => [] }, conversas, push: { avisar: async () => ({}), chavePublica: () => 'k' } });
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); t.after(() => { s.closeAllConnections(); return new Promise((ok) => s.close(ok)); });
-  return { raiz, url: `http://127.0.0.1:${s.address().port}` };
+  return { raiz, sozinhas, url: `http://127.0.0.1:${s.address().port}` };
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
@@ -114,6 +116,24 @@ for (const largura of [1440, 390]) {
     assert.deepEqual(lerContas(raiz).contas.map((c) => c.nome), ['pessoal']);
   });
 }
+
+test('conta nova cujo login termina sozinho (no PC): a linha fica logada sem código nenhum', sem, async (t) => {
+  const { p, sozinhas } = await abrir(t);
+  await p.locator('#cc-adicionar').waitFor();
+  await p.locator('#cc-adicionar').click();
+  await p.locator('#cc-nova-nome').fill('trabalho');
+  await p.getByRole('button', { name: 'Criar e entrar' }).click();
+  const trabalho = p.locator('[data-conta="trabalho"]');
+  await trabalho.locator('a').waitFor();
+  assert.match(await trabalho.textContent(), /Se entrar direto, é só esperar/);
+  assert.match(await trabalho.textContent(), /Se o navegador mostrar um código, cole aqui/);
+  await foto(p, 'perfil-contas-esperando-1440.png');
+  sozinhas.add('trabalho');
+  await p.waitForFunction(() => /● logada/.test(document.querySelector('[data-conta="trabalho"]').textContent));
+  await p.locator('.toast', { hasText: 'Conta trabalho logada.' }).waitFor();
+  assert.equal(await p.locator('#cc-codigo-trabalho').count(), 0, 'o campo do código some');
+  await foto(p, 'perfil-contas-logada-sozinha-1440.png');
+});
 
 test('nome fora da regra mostra o erro e não cria a conta', sem, async (t) => {
   const { p } = await abrir(t);

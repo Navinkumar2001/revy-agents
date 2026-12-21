@@ -7,10 +7,10 @@ import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipc
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizarEndereco, enderecoInicial, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal } from "./logica.mjs";
 import { conferirPrimeiraAbertura, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/logica-local.mjs";
 import { criarModoLocal, limparSobrasDoLocal } from "./local/modo-local.mjs";
-import { cookiesDoLogin, provedorDeChave } from "./local/sessao.mjs";
+import { cookiesDoLogin } from "./local/sessao.mjs";
 import { criarAtualizacao, fonteDaAtualizacao } from "./atualizacao.mjs";
 import { criarAtualizadorMac, ioDoMac, PAGINA_DO_RELEASE } from "./atualizacao-mac.mjs";
 import atualizador from "electron-updater";
@@ -288,7 +288,8 @@ function modoLocal() {
 
 const avisarProgresso = (p) => { if (janela && !janela.isDestroyed()) janela.webContents.send("revy:progresso", p); };
 
-// Sobe tudo e abre o painel. Na primeira vez entra sozinho com a senha recém-criada e mostra a tela de conectar.
+// Sobe tudo e abre o painel. Na primeira vez entra sozinho com a senha recém-criada e abre as Configurações do painel
+// (o mesmo assistente da VPS: modelo, Claude, Composio, GitHub), que o app não repete em tela própria.
 // `continuar`: a tela "preparando" já está aberta (a primeira abertura acabou de criar a pasta) e a barra segue de onde
 // estava, sem recarregar a página.
 async function ligarLocal({ continuar = false } = {}) {
@@ -302,7 +303,7 @@ async function ligarLocal({ continuar = false } = {}) {
       await entrarSozinho(origem, lerConfig().dono, senhaDaPrimeiraVez).catch((e) => registrar(`login automático: ${e.message}`));
       senhaDaPrimeiraVez = null;
     }
-    if (!lerConfig().conectarVisto) abrirPagina("conectar");
+    if (!lerConfig().conectarVisto) { gravarConfig({ conectarVisto: true }); janela.loadURL(enderecoDasConfiguracoes(origem)); }
     else janela.loadURL(enderecoInicial(origem));
   } catch (e) {
     registrar(`não ligou: ${e.stack ?? e.message}`);
@@ -388,36 +389,13 @@ ipcMain.handle("revy:comecar-local", async (_e, dados) => {
   }
   return { ok: true };
 });
-ipcMain.handle("revy:conectar-chave", async (_e, { provedor, chave }) => {
-  try {
-    const { modelo } = await modoLocal().conectarChave(provedorDeChave(provedor), String(chave ?? "").trim());
-    return { ok: true, modelo: modelo.primary };
-  } catch (e) { return { ok: false, erro: e.message }; }
-});
-let loginDoClaude = null;
-ipcMain.handle("revy:claude-comecar", async () => {
-  try {
-    loginDoClaude ??= await modoLocal().loginClaude();
-    const { url } = await loginDoClaude.comecar("pessoal");
-    shell.openExternal(url);
-    return { ok: true };
-  } catch (e) { return { ok: false, erro: e.message }; }
-});
-ipcMain.handle("revy:claude-codigo", async (_e, codigo) => {
-  try {
-    const r = await loginDoClaude.codigo("pessoal", String(codigo ?? "").trim());
-    return r.ok ? { ok: true } : { ok: false, erro: "O Claude não aceitou o código. Comece de novo." };
-  } catch (e) { return { ok: false, erro: e.message }; }
-});
-ipcMain.handle("revy:ligar-composio", async (_e, { url, chave }) => {
-  try {
-    const r = await modoLocal().ligarComposio(String(url ?? "").trim(), String(chave ?? "").trim());
-    return { ok: true, aviso: r.erroAoReiniciar ? "Ligou, mas a Revy ainda está reiniciando." : null };
-  } catch (e) { return { ok: false, erro: e.message }; }
-});
+// "Abrir a Revy" da tela do Desenvolvedor: volta ao passo do GitHub quando ela veio das Configurações.
+let voltarAoPasso = null;
 ipcMain.handle("revy:abrir-painel", () => {
   gravarConfig({ conectarVisto: true });
-  janela.loadURL(enderecoInicial(lerConfig().endereco));
+  const origem = lerConfig().endereco;
+  janela.loadURL(voltarAoPasso ? enderecoDasConfiguracoes(origem, voltarAoPasso) : enderecoInicial(origem));
+  voltarAoPasso = null;
 });
 ipcMain.handle("revy:dev-estado", () => modoLocal().estadoDoDesenvolvedor());
 ipcMain.handle("revy:abrir-desenvolvedor", () => abrirPagina("desenvolvedor"));
@@ -440,6 +418,14 @@ const daAtualizacao = (e) => podeFalarDaAtualizacao({
   remetente: e.sender, janela: janela?.webContents, principal: e.senderFrame === e.sender.mainFrame, url: e.senderFrame?.url, origem: lerConfig().endereco,
 });
 ipcMain.handle("revy:atualizacao-estado", (e) => (daAtualizacao(e) && atualizacao?.pronta ? { versao: atualizacao.pronta, acao: atualizacao.acao } : null));
+// O botão "Preparar o Desenvolvedor" das Configurações do painel, dentro do app: o GitHub CLI e o navegador dos testes
+// só o app baixa. Mesma conferência da pílula (a janela principal, com o painel na origem que o app abriu), só no modo local.
+ipcMain.handle("revy:painel-desenvolvedor", (e) => {
+  if (!daAtualizacao(e) || lerConfig().modo !== "local") return false;
+  voltarAoPasso = "github";
+  abrirPagina("desenvolvedor");
+  return true;
+});
 ipcMain.handle("revy:atualizacao-reiniciar", (e) => {
   if (!daAtualizacao(e) || !atualizacao?.pronta) return false;
   return reiniciarParaAtualizar();
@@ -497,11 +483,11 @@ function montarMenu() {
     { label: "Recarregar", click: () => { mostrar(); janela.webContents.reloadIgnoringCache(); } },
     ...(lerConfig().modo === "local" && temModoLocal(process.platform)
       ? [
-          { label: "Conectar contas…", click: () => { mostrar(); abrirPagina("conectar"); } },
+          { label: "Configurações…", click: () => { mostrar(); if (lerConfig().endereco) janela.loadURL(enderecoDasConfiguracoes(lerConfig().endereco)); } },
           { label: "Abrir no navegador", click: () => abrirNoNavegador() },
           { label: "Abrir a pasta da Revy", click: () => shell.openPath(lerConfig().workspace) },
           { label: "Acesso completo…", type: "checkbox", checked: modoLocal().acessoCompleto(lerConfig().workspace), click: () => trocarAcesso() },
-          { label: "Preparar o Desenvolvedor…", click: () => { mostrar(); abrirPagina("desenvolvedor"); } },
+          { label: "Preparar o Desenvolvedor…", click: () => { mostrar(); voltarAoPasso = null; abrirPagina("desenvolvedor"); } },
           { label: "Trocar de modo…", click: () => sairDoLocal() },
         ]
       : [{ label: "Trocar o servidor…", click: () => { gravarConfig({ endereco: null, modo: null }); mostrar(); abrirPainelOuPrimeiraTela(); } }]),

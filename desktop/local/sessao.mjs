@@ -15,10 +15,3 @@ export function cookiesDoLogin(cabecalhos, origem, { agora = Date.now() } = {}) 
     return cookie;
   }).filter((c) => c.name);
 }
-
-// A chave que a pessoa cola na primeira abertura é dela: OpenCode Go (DeepSeek) ou a da DeepSeek direto.
-const PELA_TELA = ["opencode-go", "deepseek"];
-export function provedorDeChave(provedor) {
-  if (!PELA_TELA.includes(provedor)) throw new Error("Escolha OpenCode Go ou DeepSeek.");
-  return provedor;
-}

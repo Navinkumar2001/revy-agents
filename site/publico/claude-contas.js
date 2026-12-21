@@ -1,7 +1,9 @@
 // A seção "Contas do Claude" do Meu perfil (só o dono, só com o módulo contasClaude ligado): cada conta com o login,
 // o uso de 5 h e 7 dias, e os botões Entrar de novo, Renomear e Remover. Adicionar abre o login da conta nova:
-// o painel mostra o link, o dono entra na conta certa no navegador e cola o código que o Claude mostrar.
+// o painel mostra o link e o dono entra na conta certa no navegador. No PC dele o login termina sozinho e a linha
+// segue; na VPS ele cola o código que o Claude mostrar.
 import { textoDoLimite } from './claude-code.mjs';
+import { esperarLoginDoClaude } from './claude-login-espera.mjs';
 
 const el = (tag, classe, texto) => { const e = document.createElement(tag); if (classe) e.className = classe; if (texto != null) e.textContent = texto; return e; };
 const botao = (texto, classe) => { const b = el('button', classe, texto); b.type = 'button'; return b; };
@@ -33,23 +35,36 @@ export function montarContas({ dados, pedir, antes, avisar = () => {} }) {
   const dizer = (texto, erro) => { msg.textContent = texto; msg.classList.toggle('erro', !!erro); };
   const acao = async (fn) => { dizer(''); try { await fn(); } catch (e) { dizer(e.message, true); } };
 
-  // Depois do link: entrar no navegador e colar o código aqui. Fica dentro da linha da conta.
+  // Depois do link: entrar no navegador. Se o login terminar sozinho (no PC do dono), a linha segue sem código; se o
+  // Claude mostrar um código (na VPS), ele cola aqui. Fica dentro da linha da conta.
+  let vezDoLogin = 0;
   function painelDoLogin(li, nome, url) {
     li.querySelector('.cc-login')?.remove();
+    const vez = ++vezDoLogin;
     const caixa = el('form', 'cc-login');
     const link = el('a', null, 'Abra o login do Claude'); link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-    const passo1 = el('p', 'estado'); passo1.append('1. ', link, ` e entre na conta que vai ser a "${nome}".`);
-    const rotulo = el('label', null, '2. Cole o código que o Claude mostrar'); rotulo.htmlFor = `cc-codigo-${nome}`;
+    const passo1 = el('p', 'estado'); passo1.append('1. ', link, ` e entre na conta que vai ser a "${nome}". Se entrar direto, é só esperar: esta linha segue sozinha.`);
+    const rotulo = el('label', null, '2. Se o navegador mostrar um código, cole aqui'); rotulo.htmlFor = `cc-codigo-${nome}`;
     const campo = el('input'); campo.id = `cc-codigo-${nome}`; campo.autocomplete = 'off'; campo.spellcheck = false; campo.required = true;
     const ok = el('button', 'primary-button', 'Confirmar'); ok.type = 'submit';
     caixa.append(passo1, rotulo, campo, ok);
+    const logou = (estado) => {
+      vezDoLogin++;
+      contas = contas.map((c) => (c.nome === nome ? { ...c, estado } : c));
+      pintar(); avisar(`Conta ${nome} logada.`);
+    };
     caixa.addEventListener('submit', (e) => { e.preventDefault(); ok.disabled = true; acao(async () => {
       const r = await pedir('/api/claude-contas/codigo', { nome, codigo: campo.value });
-      contas = contas.map((c) => (c.nome === nome ? { ...c, estado: r.estado?.estado } : c));
-      pintar(); avisar(`Conta ${nome} logada.`);
+      logou(r.estado?.estado);
     }).finally(() => { ok.disabled = false; }); });
     li.append(caixa);
     link.focus();
+    // A caixa saiu da tela (outra conta, Renomear, repintura) ou outro login começou: a espera para.
+    esperarLoginDoClaude({ pedir, nome, vivo: () => vez === vezDoLogin && caixa.isConnected }).then((estado) => {
+      if (!estado || vez !== vezDoLogin || !caixa.isConnected) return;
+      if (estado.estado === 'logado') logou('logado');
+      else { vezDoLogin++; dizer('O login do Claude não terminou. Clique em Entrar de novo.', true); }
+    });
   }
 
   const entrar = (li, nome) => acao(async () => {

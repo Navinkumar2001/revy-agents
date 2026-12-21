@@ -14,10 +14,6 @@ if (location.protocol === "file:") {
     escolherPasta: () => ipcRenderer.invoke("revy:escolher-pasta"),
     comecarLocal: (dados) => ipcRenderer.invoke("revy:comecar-local", dados),
     aoProgresso: (fn) => ipcRenderer.on("revy:progresso", (_e, p) => fn(p)),
-    conectarChave: (provedor, chave) => ipcRenderer.invoke("revy:conectar-chave", { provedor, chave }),
-    claudeComecar: () => ipcRenderer.invoke("revy:claude-comecar"),
-    claudeCodigo: (codigo) => ipcRenderer.invoke("revy:claude-codigo", codigo),
-    ligarComposio: (url, chave) => ipcRenderer.invoke("revy:ligar-composio", { url, chave }),
     abrirPainel: () => ipcRenderer.invoke("revy:abrir-painel"),
     abrirLink: (url) => ipcRenderer.invoke("revy:abrir-link", url),
     // Preparar o Desenvolvedor
@@ -49,6 +45,8 @@ if (location.protocol !== "file:") {
       aoPronto: (fn) => { if (typeof fn !== "function") return; ouvintes.push(fn); if (pronta) fn(pronta, acao); },
       reiniciar: () => ipcRenderer.invoke("revy:atualizacao-reiniciar"),
     },
+    // As Configurações do painel no modo local: abre a tela do app que baixa o GitHub CLI e o navegador dos testes.
+    prepararDesenvolvedor: () => ipcRenderer.invoke("revy:painel-desenvolvedor"),
   });
   const avisar = () => ipcRenderer.send("revy:tema", document.documentElement.dataset.theme === "light" ? "light" : "dark");
   addEventListener("DOMContentLoaded", () => {

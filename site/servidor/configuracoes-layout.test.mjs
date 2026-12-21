@@ -26,7 +26,8 @@ function estadoInicial() {
   };
 }
 
-async function subir(t, { largura = 1440, altura = 900, tema = 'light', dono = true, estado = estadoInicial(), hash = '' } = {}) {
+// `app`: a página dentro do app de desktop (a ponte revyApp do preload, falsa, conta os cliques em p.estado via window.__dev).
+async function subir(t, { largura = 1440, altura = 900, tema = 'light', dono = true, estado = estadoInicial(), hash = '', app = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'config-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: { dono: true, nome: 'Bruno Lima' } }));
@@ -43,6 +44,7 @@ async function subir(t, { largura = 1440, altura = 900, tema = 'light', dono = t
   await ctx.addCookies([{ name: nome, value: valor, url }]);
   if (tema === 'light') await ctx.addInitScript(() => { try { localStorage.setItem('revy-tema', 'light'); } catch {} });
   else await ctx.addInitScript(() => { try { localStorage.setItem('revy-tema', 'dark'); } catch {} });
+  if (app) await ctx.addInitScript(() => { window.__dev = 0; window.revyApp = { prepararDesenvolvedor: async () => { window.__dev++; return true; } }; });
   const json = (route, corpo, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(corpo) });
   const corpoDe = (route) => { try { return JSON.parse(route.request().postData() || '{}'); } catch { return {}; } };
   const e = estado;
@@ -52,6 +54,14 @@ async function subir(t, { largura = 1440, altura = 900, tema = 'light', dono = t
   await ctx.route('**/api/agentes/telegram?id=revy', (r) => (e.tg409 ? json(r, { erro: 'O Telegram está desligado.' }, 409) : json(r, e.tg)));
   await ctx.route('**/api/whatsapp-pessoal', (r) => json(r, e.zap));
   await ctx.route('**/api/claude-contas/adicionar', (r) => { e.pedidos.push(['adicionar', corpoDe(r)]); return json(r, { url: 'https://claude.ai/oauth/authorize?code=true' }); });
+  // O login que termina sozinho (no PC): com e.claudeSozinho a espera devolve o fim e a conta logada; sem, vence o tempo.
+  await ctx.route('**/api/claude-contas/esperar', async (r) => {
+    const c = corpoDe(r); (e.esperas ??= []).push(c.nome);
+    await new Promise(ok => setTimeout(ok, 300));
+    if (!e.claudeSozinho) return json(r, { fim: false });
+    e.cfg.claude.contas = [...e.cfg.claude.contas.filter(x => x.nome !== c.nome), { nome: c.nome, estado: 'logado', uso: 0 }]; e.cfg.claude.logado = true;
+    return json(r, { fim: true, estado: { estado: 'logado' } });
+  });
   await ctx.route('**/api/claude-contas/codigo', (r) => { const c = corpoDe(r); e.pedidos.push(['codigo', c]); e.cfg.claude.contas = [...e.cfg.claude.contas.filter(x => x.nome !== c.nome), { nome: c.nome, estado: 'logado', uso: 0 }]; return json(r, { estado: { estado: 'logado' } }); });
   await ctx.route('**/api/configuracoes/chave', (r) => { const c = corpoDe(r); e.pedidos.push(['chave', c]); if (c.chave === 'ruim-12345678') return json(r, { erro: 'O DeepSeek recusou a chave. Copie de novo e cole aqui.' }, 400); e.cfg.deepseek.via = c.provedor; return json(r, { ok: true, commit: 'ok' }); });
   await ctx.route('**/api/composio/ligar', (r) => { const c = corpoDe(r); e.pedidos.push(['composio', c]); e.cfg.composio.ligada = true; return json(r, { ok: true }); });
@@ -101,6 +111,44 @@ test('Claude: a conta com o uso, e uma segunda conta pelo login e pelo código',
   await p.locator('.cx-conta-li', { hasText: 'trabalho' }).waitFor();
   assert.deepEqual(p.estado.pedidos.at(-1), ['codigo', { nome: 'trabalho', codigo: 'codigo-do-claude' }]);
   assert.equal(await p.locator('.cx-conta-li').count(), 2);
+  assert.deepEqual(p.erros, []);
+});
+
+test('Claude no PC: o login termina sozinho, sem código; a tela segue e diz que conectou', { skip: !CHROME, timeout: 60000 }, async t => {
+  const e = estadoInicial(); e.cfg.claude.contas = [{ nome: 'pessoal', estado: 'expirou', uso: null }]; e.cfg.claude.logado = false;
+  const p = await subir(t, { hash: '#claude', estado: e });
+  await p.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await p.locator('#codigo-conta').waitFor();
+  // O código é a reserva: o texto não promete um código e a tela mostra que está esperando.
+  assert.match(await p.locator('.cx-conta-login').innerText(), /Se entrou direto, é só esperar[\s\S]*Esperando o login do Claude[\s\S]*Se o navegador mostrar um código, cole aqui/);
+  await foto(p, 'claude-esperando');
+  assert.ok(p.estado.esperas?.includes('pessoal'), 'a tela pediu a espera');
+  p.estado.claudeSozinho = true;
+  await p.getByText('Claude conectado.').waitFor();
+  assert.equal(await p.locator('#codigo-conta').count(), 0, 'o campo do código some');
+  assert.match(await p.locator('.cx-conta-li').first().innerText(), /pessoal/);
+  assert.equal(await p.locator('.cx-conta-li .ponto.ok').count(), 1);
+  assert.equal(p.estado.pedidos.some(([q]) => q === 'codigo'), false, 'nenhum código foi enviado');
+  assert.equal(await placar(p), '1 de 4 prontos');
+  await foto(p, 'claude-conectado');
+  assert.deepEqual(p.erros, []);
+});
+
+test('Claude na VPS: com a espera vencendo, o código colado continua funcionando', { skip: !CHROME, timeout: 60000 }, async t => {
+  const e = estadoInicial(); e.cfg.claude.contas = [{ nome: 'pessoal', estado: 'expirou', uso: null }]; e.cfg.claude.logado = false;
+  const p = await subir(t, { hash: '#claude', estado: e });
+  await p.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await p.locator('#codigo-conta').waitFor();
+  await new Promise(ok => setTimeout(ok, 800));
+  assert.ok((p.estado.esperas?.length ?? 0) >= 2, 'a espera repete enquanto o login está aberto');
+  await p.locator('#codigo-conta').fill('codigo-do-claude');
+  await p.getByRole('button', { name: 'Confirmar' }).click();
+  await p.locator('.cx-conta-li .ponto.ok').waitFor();
+  assert.deepEqual(p.estado.pedidos.at(-1), ['codigo', { nome: 'pessoal', codigo: 'codigo-do-claude' }]);
+  // Confirmado o código, a espera para.
+  const depois = p.estado.esperas.length;
+  await new Promise(ok => setTimeout(ok, 900));
+  assert.ok(p.estado.esperas.length <= depois + 1, 'a espera parou');
   assert.deepEqual(p.erros, []);
 });
 
@@ -163,6 +211,24 @@ test('GitHub sem o gh aqui: diz que é pelo terminal e não conta no placar', { 
   await p.getByText(/configurado pelo terminal/).waitFor();
   assert.equal(await placar(p), '1 de 3 prontos');
   assert.equal(await p.getByRole('button', { name: 'Continuar' }).isDisabled(), false);
+});
+
+test('GitHub dentro do app de desktop: sem o gh, o botão abre o Preparar o Desenvolvedor; com ele, o navegador dos testes', { skip: !CHROME, timeout: 60000 }, async t => {
+  const e = estadoInicial(); e.cfg.github = { gh: false, logado: false, conta: null }; e.cfg.desktop = true;
+  const p = await subir(t, { hash: '#github', estado: e, app: true });
+  await p.getByText(/Falta o GitHub CLI neste computador. O app baixa/).waitFor();
+  await foto(p, 'github-app-sem-gh');
+  await p.getByRole('button', { name: 'Preparar o Desenvolvedor' }).click();
+  assert.equal(await p.evaluate(() => window.__dev), 1);
+  const e2 = estadoInicial(); e2.cfg.desktop = true;
+  const p2 = await subir(t, { hash: '#github', estado: e2, app: true });
+  await p2.getByText(/navegador que o Desenvolvedor usa para testar as telas/).waitFor();
+  await foto(p2, 'github-app');
+  // No navegador comum (sem a ponte do app) nada disso aparece, mesmo com desktop no estado.
+  const p3 = await subir(t, { hash: '#github', estado: estadoInicial() });
+  await p3.getByRole('button', { name: 'Entrar no GitHub' }).waitFor();
+  assert.equal(await p3.getByRole('button', { name: 'Preparar o Desenvolvedor' }).count(), 0);
+  assert.deepEqual([...p.erros, ...p2.erros, ...p3.erros], []);
 });
 
 test('Telegram: o mesmo painel do Configurar dos agentes, já no BotFather (nome e @ com o dono), o token, o pareamento e o bot pareado', { skip: !CHROME, timeout: 60000 }, async t => {
