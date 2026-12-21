@@ -36,6 +36,37 @@ export function nomeDe(raiz, id) {
   return typeof nome === 'string' && nome.trim() ? nome.trim() : nomePadrao(id);
 }
 
+// Preferências da pessoa, no mesmo arquivo do perfil: `tecnico` (mostrar detalhes técnicos; padrão desligado) e
+// `escolhas` (o último modelo e esforço usados com cada agente, valem em todo aparelho dela).
+const ID_AGENTE = /^[a-z][a-z0-9-]{0,63}$/;
+const REF = /^[\w./:@+-]{1,120}$/;
+export function preferenciasDe(raiz, id) {
+  const d = lerPerfilJson(raiz, conferir(id)), escolhas = {};
+  if (d.escolhas && typeof d.escolhas === 'object' && !Array.isArray(d.escolhas)) {
+    for (const [agente, e] of Object.entries(d.escolhas)) {
+      if (ID_AGENTE.test(agente) && typeof e?.modelo === 'string' && REF.test(e.modelo)) escolhas[agente] = { modelo: e.modelo, ...(typeof e.esforco === 'string' && REF.test(e.esforco) && { esforco: e.esforco }) };
+    }
+  }
+  return { tecnico: d.tecnico === true, escolhas };
+}
+
+export function salvarPreferencias(raiz, id, dados) {
+  conferir(id);
+  const atual = lerPerfilJson(raiz, id), novo = { ...atual };
+  if (dados?.tecnico !== undefined) {
+    if (typeof dados.tecnico !== 'boolean') throw erro(400, 'Detalhes técnicos: ligado ou desligado.');
+    novo.tecnico = dados.tecnico;
+  }
+  if (dados?.escolha !== undefined) {
+    const { agente, modelo, esforco } = dados.escolha ?? {};
+    if (!ID_AGENTE.test(String(agente)) || typeof modelo !== 'string' || !REF.test(modelo) || (esforco != null && (typeof esforco !== 'string' || !REF.test(esforco)))) throw erro(400, 'Escolha de modelo inválida.');
+    novo.escolhas = { ...(atual.escolhas && typeof atual.escolhas === 'object' ? atual.escolhas : {}), [agente]: { modelo, ...(esforco && { esforco }) } };
+  }
+  mkdirSync(pasta(raiz), { recursive: true });
+  writeFileSync(join(pasta(raiz), id + '.json'), JSON.stringify(novo, null, 2) + '\n');
+  return preferenciasDe(raiz, id);
+}
+
 export const lerPerfil = (raiz, id) => ({ id: conferir(id), nome: nomeDe(raiz, id), foto: Boolean(fotoDe(raiz, id)) });
 
 export function salvarNome(raiz, id, nome) {

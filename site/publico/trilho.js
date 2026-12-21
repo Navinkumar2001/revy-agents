@@ -7,6 +7,7 @@ import { pegarRapido, registrarServiceWorker } from '/pegar-rapido.mjs';
 import { guardarTrilho } from '/trilho-guardado.mjs';
 import { lerJunto } from '/leitura-junta.mjs';
 import { ligarPilula } from '/pilula-atualizacao.mjs';
+import { definirTecnico } from '/preferencias.mjs';
 const botao = document.getElementById('eu-botao'), menu = document.getElementById('eu-menu');
 const PAPEL = { dono: 'Dono', colaborador: 'Colaborador' };
 const COR_ESTADO = { ok: 'var(--green)', atencao: 'var(--amber)', problema: 'var(--red)', 'sem-informacao': 'var(--muted)' }; // o mesmo do app.js
@@ -64,7 +65,7 @@ if (botao && menu) {
   // Esc fecha o menu de onde estiver o foco (no botão, depois de abrir com o mouse, ou dentro do menu) e o devolve ao botão.
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { e.preventDefault(); abrir(false, true); } });
   // Do guardado, o avatar (e a foto, que depende do id) sai na hora; o perfil novo repinta se mudou.
-  const pintar = r => (r.ok ? r.json() : null).then(p => { if (p) pintarAvatar(p); }).catch(() => {});
+  const pintar = r => (r.ok ? r.json() : null).then(p => { if (p) { pintarAvatar(p); if (typeof p.tecnico === 'boolean') definirTecnico(p.tecnico); } }).catch(() => {});
   pegarRapido('/api/perfil', pintar).then(pintar).catch(() => {});
 }
 

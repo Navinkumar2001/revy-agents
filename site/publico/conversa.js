@@ -1,3 +1,4 @@
+import { tecnicoLigado, definirTecnico, escolhaLembrada, ehNomeCru, fontesVisiveis, semCaminhoDoServidor } from './preferencias.mjs';
 import { lerTabela, extrairMedia, nomeNoPainel, pedacosInline, separarFontes } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
 import { PILULA, anoteiDoTurno, estadoDoCartao, fontesDoResumo, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
@@ -108,7 +109,7 @@ let telaAtual = null, exemplosGerais = null;
 // 22 out 2026 até o painel ir para lá; pelo túnel o servidor troca 'meu' por 'escritorio' e o painel mostra os prints.
 const navegador = 'meu';
 // Modelo e esforço da conversa (/api/agente traz a lista com chave e o padrão: DeepSeek no esforço máximo).
-let modelos = [], padraoModelo = { modelo: null, esforco: null }, modeloAtual = null, esforcoAtual = null, seletorDoServidor = false;
+let preferencias = { tecnico: false, escolhas: {} }, modelos = [], padraoModelo = { modelo: null, esforco: null }, modeloAtual = null, esforcoAtual = null, seletorDoServidor = false;
 // O menu mostra também o que não roda, apagado e com o aviso do que falta (decisão do dono, 20 dez 2026); `modelos` são os que rodam.
 let modelosNoMenu = [];
 // Conversa presa a um agente (só o dono): `agenteId` vai em todo envio e no salvar; `agenteFixo` é o registro dele (null com o
@@ -611,12 +612,23 @@ function avisoDoModelo(m) {
 // Modelo guardado na conversa, se ainda for oferecido; senão o padrão.
 // Conversa gravada no antigo "Claude Code (DeepSeek)": num agente sem esteira ele reabre como DeepSeek, que agora roda no gateway.
 const modeloGravado = ref => ref === CLAUDE_CODE_DEEPSEEK && !comEsteira() && !modelos.some(m => m.ref === ref) ? padraoModelo.modelo : ref;
-function usarModelo(modelo, esforco) {
+// Conversa nova: abre com o último modelo e esforço que a pessoa usou com este agente (guardado no servidor, vale em todo
+// aparelho dela). Modelo que não roda mais (sem login, saiu do ar) cai no padrão do agente.
+const chaveDaEscolha = () => agenteId || 'revy';
+function lembrarEscolha() {
+  if (!modeloAtual || !agente) return;
+  const chave = chaveDaEscolha(), antes = preferencias.escolhas?.[chave];
+  if (antes?.modelo === modeloAtual && (antes.esforco ?? null) === (esforcoAtual ?? null)) return;
+  preferencias.escolhas = { ...preferencias.escolhas, [chave]: { modelo: modeloAtual, ...(esforcoAtual && { esforco: esforcoAtual }) } };
+  pedir('/api/perfil/preferencias', { escolha: { agente: chave, modelo: modeloAtual, esforco: esforcoAtual ?? null } }).catch(() => {});
+}
+function usarModelo(modelo, esforco, { nova = false } = {}) {
   // Agente com esteira: o do card, o do Novo pedido ou o Claude Code (escolherNaEsteira). Os outros agentes seguem a regra da
   // Revy: o da conversa, ou o padrão.
   if (comEsteira()) { escolherNaEsteira(); pintarModelo(); return; }
   // A conversa volta no modelo dela se ele ainda roda; senão (e numa conversa nova) o padrão ou o primeiro que dá para escolher.
   const livres = modelos.filter(x => !avisoDoModelo(x));
+  if (nova && !modelo) { const l = escolhaLembrada(preferencias.escolhas, chaveDaEscolha(), livres); if (l) { modelo = l.modelo; esforco = l.esforco; } }
   const m = modelos.find(x => x.ref === modeloGravado(modelo)) ?? livres.find(x => x.ref === padraoModelo.modelo) ?? livres[0] ?? null;
   modeloAtual = m?.ref ?? null;
   esforcoAtual = m?.esforcos.includes(esforco) ? esforco : m?.ref === padraoModelo.modelo && m.esforcos.includes(padraoModelo.esforco) ? padraoModelo.esforco : m?.padrao ?? null;
@@ -626,15 +638,15 @@ function usarModelo(modelo, esforco) {
 let trocaPendente = null;
 function pedirTroca(ref) {
   const novo = modelos.find(m => m.ref === ref);
-  const texto = novo && ref !== modeloAtual ? avisoDeTroca(atuais, novo) : null;
-  if (!texto) { const antes = modeloAtual; usarModelo(ref, null); avisarTrocaDeMotor(antes); persistir({ escolha: true }); return; }
+  const texto = novo && ref !== modeloAtual && tecnicoLigado() ? avisoDeTroca(atuais, novo) : null;
+  if (!texto) { const antes = modeloAtual; usarModelo(ref, null); avisarTrocaDeMotor(antes); persistir({ escolha: true }); lembrarEscolha(); return; }
   trocaPendente = ref; pintarModelo(); seletor.fechar();
   $('troca-texto').textContent = texto; $('troca-sim').textContent = `Trocar para ${novo.nome}`;
   $('troca-modelo').hidden = false; $('troca-modelo').focus();
 }
 function fecharTroca(confirmar = false) {
   const ref = trocaPendente; trocaPendente = null; $('troca-modelo').hidden = true;
-  if (confirmar && ref) { const antes = modeloAtual; usarModelo(ref, null); avisarTrocaDeMotor(antes); persistir({ escolha: true }); }
+  if (confirmar && ref) { const antes = modeloAtual; usarModelo(ref, null); avisarTrocaDeMotor(antes); persistir({ escolha: true }); lembrarEscolha(); }
   if (ref) $('seletor').focus();
 }
 // Contexto acima da caixa de texto: último turno, cache e custo da conversa (site/publico/contexto.mjs).
@@ -845,7 +857,7 @@ function linhaDeFontes(fontes) {
 }
 // `aberto`: resposta ainda chegando (marca sem par não aparece solta).
 function renderTexto(alvo, texto, { aberto = false } = {}) {
-  const { corpo, fontes } = separarFontes(texto);
+  const { corpo, fontes: todas } = separarFontes(texto), fontes = fontesVisiveis(todas, tecnicoLigado());
   const blocos = corpo.split(/```[^\n]*\n?/);
   blocos.forEach((bloco, k) => {
     if (k % 2) { const pre = elemento('pre'); pre.append(elemento('code', bloco.replace(/\n$/, ''))); alvo.append(pre); return; }
@@ -1470,9 +1482,9 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
     const nome = elemento('span', feito ? p.rotulo : `${p.rotulo}…`, `cv-passo-nome${feito ? '' : ' bt-brilho'}`); if (p.skill) nome.title = p.skill; // o slug só na dica
     linha.append(icone(iconeDoPasso(p), 'cv-passo-icone'), nome);
     // O detalhe do comando é o resumo de gente ("3 arquivos"), sem a fonte mono; o comando cru fica no "ver comando".
-    const detalhe = p.detalhe && !p.rotulo.includes(p.detalhe) ? elemento('span', p.detalhe, `cv-passo-detalhe${p.gente ? ' gente' : ''}`) : null;
+    const tec = tecnicoLigado(), detalhe = p.detalhe && !p.rotulo.includes(p.detalhe) && (tec || !ehNomeCru(p.detalhe)) ? elemento('span', tec ? p.detalhe : semCaminhoDoServidor(p.detalhe), `cv-passo-detalhe${p.gente ? ' gente' : ''}`) : null;
     if (detalhe) {
-      detalhe.title = p.detalhe; // a linha corta com reticências; o texto inteiro fica no title
+      detalhe.title = tec ? p.detalhe : semCaminhoDoServidor(p.detalhe); // a linha corta com reticências; o texto inteiro fica no title
       const ajudante = modeloDoPasso(p);
       if (ajudante) detalhe.replaceChildren(elemento('span', `${ajudante.modelo}:`, 'cv-modelo'), ` ${ajudante.tarefa}`);
       linha.append(detalhe);
@@ -1491,8 +1503,8 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
       if (falhou) { sum.append(icone('chev', 'bt-chev'), 'Ver erro'); li.append(linha); }
       else { sum.append(linha); if (p.comando) sum.setAttribute('aria-label', `${p.rotulo}${p.detalhe ? `, ${p.detalhe}` : ''}: ver comando`); }
       d.append(sum);
-      if (p.comando) d.append(elemento('pre', `$ ${p.comando}`, 'cv-passo-cmd'));
-      if (p.saida) d.append(elemento('pre', p.saida));
+      if (p.comando) d.append(elemento('pre', `$ ${tec ? p.comando : semCaminhoDoServidor(p.comando)}`, 'cv-passo-cmd'));
+      if (p.saida) d.append(elemento('pre', tec ? p.saida : semCaminhoDoServidor(p.saida)));
       li.append(d);
     } else li.append(linha);
     ul.append(li);
@@ -2009,7 +2021,8 @@ async function abrir() {
     seletorDoServidor = Boolean(doTipo);
     modelosNoMenu = doTipo ? doTipo.modelos : modelos;
     if (doTipo) { modelos = doTipo.modelos.filter(m => m.disponivel !== false); padraoModelo = doTipo.padrao ?? padraoModelo; }
-    usarModelo(null, null); pintarAgente();
+    preferencias = dados.preferencias ?? preferencias; definirTecnico(preferencias.tecnico === true);
+    usarModelo(null, null, { nova: true }); pintarAgente();
     // Agente de Prospecção: o Trabalho (o que ele fez hoje) no topo do chat, relido sozinho enquanto a aba está aberta.
     if (agenteFixo?.tipo === 'prospeccao' && !agenteApagado) montarTrabalho($('faixa-trabalho'), { agente: agenteId });
     // Microfone só existe em página segura (https ou localhost) e em navegador com MediaRecorder.
@@ -2257,9 +2270,10 @@ function escolherNaEsteira() {
   if (doCard) { modeloAtual = ehClaudeCode(doCard.modelo) ? doCard.modelo : CLAUDE_CODE; esforcoAtual = doCard.esforco ?? null; return; }
   if (!modoNovoPedido()) { modeloAtual = CLAUDE_CODE; esforcoAtual = 'high'; return; }
   const lista = modelosDaEsteira(), livres = lista.filter(x => !avisoDoModelo(x));
-  const m = livres.find(x => x.ref === escolhaDoPedido.modelo) ?? livres.find(x => x.ref === CLAUDE_CODE) ?? livres[0] ?? lista.find(x => x.ref === CLAUDE_CODE) ?? lista[0];
+  const lemb = escolhaDoPedido.modelo ? null : escolhaLembrada(preferencias.escolhas, chaveDaEscolha(), livres), pedido = lemb ? { modelo: lemb.modelo, esforco: lemb.esforco } : escolhaDoPedido;
+  const m = livres.find(x => x.ref === pedido.modelo) ?? livres.find(x => x.ref === CLAUDE_CODE) ?? livres[0] ?? lista.find(x => x.ref === CLAUDE_CODE) ?? lista[0];
   modeloAtual = m?.ref ?? CLAUDE_CODE;
-  esforcoAtual = m?.esforcos.includes(escolhaDoPedido.esforco) ? escolhaDoPedido.esforco : m?.padrao ?? 'high';
+  esforcoAtual = m?.esforcos.includes(pedido.esforco) ? pedido.esforco : m?.padrao ?? 'high';
 }
 // O que o seletor mostra no modo esteira: null esconde. O card só leva o que gravou (o nome vem do servidor).
 function seletorDaEsteira() {
@@ -2486,7 +2500,7 @@ function desenharEsteira() {
     bloco.append(fala); ponta.append(bloco);
     campoDeMudanca(corpo, comTela, antes);
   }
-  const gasto = card.estado === 'pr-pronta' || card.estado === 'feito' ? linhaDeGasto(c.gasto) : null;
+  const gasto = card.estado === 'pr-pronta' || card.estado === 'feito' ? linhaDeGasto(c.gasto, { tecnico: tecnicoLigado() }) : null;
   if (gasto) ponta.append(elemento('p', gasto, 'es-gasto'));
   const barreira = card.estado === 'feito' ? linhaDeBarreira(c.barrou) : '';
   if (barreira) ponta.append(elemento('p', barreira, 'es-gasto'));
@@ -3605,7 +3619,7 @@ async function terminarRemoto(id, t, falha) {
 }
 function nova() {
   persistir();
-  conversa = crypto.randomUUID(); marcarVendo(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
+  conversa = crypto.randomUUID(); marcarVendo(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null, { nova: true }); navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto(); pintarFila();
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando').forEach(n => n.remove()); limparAnexos();
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharBarra();
@@ -3933,7 +3947,7 @@ $('anexar').addEventListener('click', () => menuMais.fechar());
 $('escolher-conta').addEventListener('change', e => { contaFixa = e.target.value; pintarEstadoClaudeCode(); persistir({ escolha: true }); });
 // No Novo pedido a troca não tem contexto a perder: vale na hora, sem o aviso nem a conversa guardada.
 $('escolher-modelo').addEventListener('change', e => {
-  if (comEsteira()) { escolhaDoPedido = { modelo: e.target.value, esforco: null }; pintarModeloDaEsteira(); return; }
+  if (comEsteira()) { escolhaDoPedido = { modelo: e.target.value, esforco: null }; pintarModeloDaEsteira(); if (!cardAtual?.card) lembrarEscolha(); return; }
   pedirTroca(e.target.value); if (ehClaudeCode(e.target.value)) { atualizarEstadoClaudeCode(); atualizarEscrita(); }
 });
 $('troca-sim').addEventListener('click', () => fecharTroca(true));
@@ -3942,8 +3956,8 @@ $('troca-nao').addEventListener('click', () => fecharTroca(false));
 $('troca-modelo').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); fecharTroca(false); } });
 $('escolher-esforco').addEventListener('change', e => {
   if (comEsteira() && cardAtual?.card) { trocarEsforcoDoCard(e.target.value); return; }
-  if (comEsteira()) { escolhaDoPedido = { ...escolhaDoPedido, esforco: e.target.value }; pintarModeloDaEsteira(); return; }
-  esforcoAtual = e.target.value; persistir({ escolha: true });
+  if (comEsteira()) { escolhaDoPedido = { ...escolhaDoPedido, esforco: e.target.value }; pintarModeloDaEsteira(); lembrarEscolha(); return; }
+  esforcoAtual = e.target.value; persistir({ escolha: true }); lembrarEscolha();
 });
 $('hist-mais').addEventListener('click', () => {
   histTudo = !histTudo;

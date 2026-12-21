@@ -87,7 +87,7 @@ test('sem hash abre no primeiro obrigatório que falta; placar e opcionais conta
 test('Claude: a conta com o uso, e uma segunda conta pelo login e pelo código', { skip: !CHROME, timeout: 60000 }, async t => {
   const p = await subir(t, { hash: '#claude' });
   await p.locator('.cx-conta-li').first().waitFor();
-  assert.match(await p.locator('.cx-conta-li').first().innerText(), /pessoal[\s\S]*63% livre nas 5 horas/);
+  assert.match(await p.locator('.cx-conta-li').first().innerText(), /pessoal[\s\S]*37% usado nas 5 horas/);
   assert.equal(await p.locator('.cx-conta-li .cx-barra i').first().evaluate(i => getComputedStyle(i).width !== '0px'), true, 'a barra tem largura');
   await foto(p, 'claude');
   await p.getByRole('button', { name: '+ Adicionar outra conta do Claude' }).click();
@@ -221,7 +221,7 @@ test('Resumo: Concluir leva à lista com Mudar e Configurar; #resumo abre direto
   assert.equal(await p.locator('#wiz').isVisible(), false);
   assert.equal(await p.locator('#l-claude .acao').innerText(), 'Mudar');
   assert.equal(await p.locator('#l-deepseek .acao').innerText(), 'Configurar');
-  assert.match(await p.locator('#l-claude').innerText(), /pessoal · 63% livre/);
+  assert.match(await p.locator('#l-claude').innerText(), /pessoal · 37% usado/);
   await foto(p, 'resumo');
   await p.locator('#l-deepseek .acao').click();
   assert.match(await titulo(p), /^DeepSeek/);

@@ -195,20 +195,26 @@ export function opcoesDeNivelHtml(atual, { enviando = false } = {}) {
   return `<div class="es-nivel-opcoes" role="radiogroup" aria-label="Nível da tarefa">${itens}</div>`;
 }
 const finito = (x) => Number.isFinite(x) && x >= 0;
-const tokensEmPalavras = (n) => {
+// "820 mil tokens", "1,3 mi tokens": compacto, para a linha técnica do card.
+const tokensCompactos = (n) => {
   if (n < 1000) return `${n} ${n === 1 ? 'token' : 'tokens'}`;
   if (n < 999_500) return `${Math.round(n / 1000)} mil tokens`;
-  const m = Math.round(n / 100_000) / 10;
-  return m === 1 ? '1 milhão de tokens' : `${String(m).replace('.', ',')} milhões de tokens`;
+  return `${String(Math.round(n / 100_000) / 10).replace('.', ',')} mi tokens`;
 };
-// "Levou 24 min de trabalho e 3,1 milhões de tokens." A soma dos quatro campos; sem dado, nada.
-export function linhaDeGasto(g) {
+// "Levou 24 min de trabalho." Com os detalhes técnicos ligados (preferência da pessoa): "Levou 24 min de trabalho · 1,3 mi
+// tokens · 85% cache." A soma dos quatro campos; sem dado, nada. Sem o modo técnico não há token na tela.
+export function linhaDeGasto(g, { tecnico = false } = {}) {
   if (!g || typeof g !== 'object') return null;
   const campos = [g.entrada, g.cacheLido, g.cacheEscrito, g.saida];
   const tokens = campos.every(finito) ? Math.round(campos.reduce((a, b) => a + b, 0)) : null;
   const ms = finito(g.ms) ? g.ms : null;
   if (!ms && !tokens) return null;
-  return `Levou ${ms ? `${tempoEmPalavras(ms)} de trabalho` : 'pouco tempo'}${tokens ? `${ms ? ' e ' : ': '}${tokensEmPalavras(tokens)}` : ''}.`;
+  const partes = [ms ? `Levou ${tempoEmPalavras(ms)} de trabalho` : 'Levou pouco tempo'];
+  if (tecnico && tokens) {
+    partes.push(tokensCompactos(tokens));
+    if (g.cacheLido > 0) partes.push(`${Math.round(g.cacheLido / tokens * 100)}% cache`);
+  } else if (!ms) return null;
+  return `${partes.join(' · ')}.`;
 }
 
 // ---- O topo do card: a linha embaixo do trilho e o painel "Entregas do plano" (a API manda `entregas`; card antigo, null) ----
