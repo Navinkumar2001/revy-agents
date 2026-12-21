@@ -3,11 +3,11 @@
 // B: tudo neste computador. O app cria o workspace, sobe o Postgres embutido e os serviços do motor como filhos e
 //    abre o painel local. Fechar a janela esconde; Sair desliga os serviços e, por último, o banco (local/modo-local.mjs).
 //    Só no Windows: no Mac o app abre direto a escolha do servidor (logica.mjs, temModoLocal).
-import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor, nativeTheme, dialog } from "electron";
+import { app, BrowserWindow, Tray, Menu, shell, globalShortcut, nativeImage, ipcMain, Notification, session, powerMonitor, nativeTheme, dialog, clipboard } from "electron";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal } from "./logica.mjs";
+import { normalizarEndereco, enderecoInicial, enderecoDasConfiguracoes, ficaNaJanela, destinoDeJanelaNova, agenteSemElectron, enderecoDoAviso, calarAviso, proximoPonto, enderecoNoNavegador, naOrigemDoPainel, podeFalarDaAtualizacao, primeiraTela, temModoLocal, itensDoMenuDeContexto, menuDaAplicacao } from "./logica.mjs";
 import { conferirPrimeiraAbertura, pastaPadrao, trocarDeModo, voltaAoLocal } from "./local/logica-local.mjs";
 import { criarModoLocal, limparSobrasDoLocal } from "./local/modo-local.mjs";
 import { cookiesDoLogin } from "./local/sessao.mjs";
@@ -56,6 +56,17 @@ if (!app.requestSingleInstanceLock()) {
 
 app.userAgentFallback = agenteSemElectron(app.userAgentFallback);
 
+// Botão direito em qualquer página do app (a janela principal, as que ela abre e as telas locais): Copiar, Colar, Recortar,
+// Selecionar tudo e Copiar link, só os que valem ali (logica.mjs, itensDoMenuDeContexto).
+app.on("web-contents-created", (_e, conteudo) => {
+  conteudo.on("context-menu", (_ev, params) => {
+    const itens = itensDoMenuDeContexto(params);
+    if (!itens.length) return;
+    const modelo = itens.map((i) => i.separador ? { type: "separator" } : i.copiar ? { label: i.rotulo, click: () => clipboard.writeText(i.copiar) } : { label: i.rotulo, role: i.papel });
+    Menu.buildFromTemplate(modelo).popup({ window: BrowserWindow.fromWebContents(conteudo) ?? undefined });
+  });
+});
+
 function icone(tamanho) {
   const img = nativeImage.createFromPath(join(aqui, "icone.png"));
   return tamanho ? img.resize({ width: tamanho, height: tamanho }) : img;
@@ -63,6 +74,7 @@ function icone(tamanho) {
 
 function iniciar() {
   if (process.platform === "win32") app.setAppUserModelId("com.revy.desktop");
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuDaAplicacao(MAC)));
   criarJanela();
   criarBandeja();
   if (!globalShortcut.register(ATALHO, alternar)) console.warn(`atalho ${ATALHO} já está em uso`);

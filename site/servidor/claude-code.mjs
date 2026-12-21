@@ -37,7 +37,7 @@ import { pastaDoAgente } from '../../ops/pessoas/pessoa.mjs';
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno, separarResumo } from '../../ops/claude-code/commit.mjs';
-import { rodar as rodarPadrao, SEM_CHAVE, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execucao.mjs';
+import { ondeEstaASessao, rodar as rodarPadrao, SEM_CHAVE, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execucao.mjs';
 import { ambienteDoFilho, somarConfigGit } from '../../ops/claude-code/ambiente.mjs';
 import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
 import { TOKEN_GH } from '../../ops/rotinas/github.mjs';
@@ -55,6 +55,7 @@ import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
 import { LIMITE as LIMITE_DE_AJUDANTES, orientacao } from '../../ops/agente/ajudantes.mjs';
 import { esquecerAjudantes, pastaDosAjudantes } from '../../ops/claude-code/ajudantes-pasta.mjs';
 import { semFormatoDoPainel } from '../publico/formato-do-painel.mjs';
+import { AVISO_RETOMOU, lerNotaDoHistorico } from './historico-da-conversa.mjs';
 
 // `alvo` fica abaixo de `base` (não é a própria base nem sai dela por ..).
 const dentroDe = (base, alvo) => { const r = relative(resolve(base), resolve(alvo)); return r !== '' && r !== '..' && !r.startsWith(`..${sep}`) && !isAbsolute(r); };
@@ -169,7 +170,9 @@ function conferirCabecaDaRotina(d, raiz, proibidas) {
 // Só o que é seguro levar de um erro do rodar: a mensagem passa pela máscara e a pilha nasce aqui (a antiga leva a mensagem crua).
 const CAMPOS_DO_ERRO = ['cancelado', 'limite', 'janelas', 'gasto'];
 
-export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null }) {
+// `historico(pessoa, conversa, { limite })`: as últimas mensagens da conversa no banco do painel (conversas.historico), para a
+// sessão que recomeça sem a de antes (historico-da-conversa.mjs). Sem ele, o recomeço segue sem histórico, como antes.
+export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora = () => Date.now(), login = estadoDoClaude, rodar = rodarPadrao, ciclo, clonar = garantirClone, atualizar = atualizarSoLeitura, conferir = conferirPR, reposDir = pastaDeRepos(env), binario, binArgs = [], home = homedir(), disponiveis = disponiveisPadrao, segredos = segredosPadrao, contas = lerContas, limites = { gravar: gravarLimites, ler: lerLimites }, executarLimites = executarSimples, vagas = criarVagas({ maximo: Infinity }), prospeccao: prospeccaoDoPainel = null, historico = null }) {
   const bin = binario ?? BINARIO(env);
   ciclo ??= criarCiclo({ raiz, reposDir, agora, env });
   const ocupados = new Map();
@@ -187,6 +190,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // Antes de rodar numa conta: a pasta e o link `projects` para o histórico da pessoal. A pasta pode faltar mesmo com a
   // conta no registro (VPS nova, backup restaurado, login por SSH); sem o link o --resume não acharia a conversa.
   const prepararConta = (conta) => { if (ligado() && conta !== 'pessoal') prepararPasta(conta, home); };
+  // A pasta de config do `claude` de um turno (onde ficam os transcripts): a da conta, a do ambiente do painel ou a ~/.claude.
+  const pastaDeConfig = (envConta) => envConta?.CLAUDE_CONFIG_DIR || env.CLAUDE_CONFIG_DIR || join(home, '.claude');
   // A dica de login de uma conta que não é a pessoal: rodar /login na VPS relogaria o ~/.claude, a conta errada.
   const comDica = (conta, valor) => (ligado() && conta !== 'pessoal' && valor?.estado === 'expirou'
     ? { ...valor, dica: `Entre de novo na conta ${conta} em Meu perfil › Contas do Claude.` } : valor);
@@ -544,10 +549,14 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       if (arquivos.length) avisos.push(notaDeAnexosDoClaude(arquivos.map((a) => a.caminho)));
       if (notaDoCartao) avisos.push(notaDoCartao);
       avisos.push(...notasDoContexto);
+      // Sessão nova numa conversa que já tem mensagens no banco (trocou de motor no seletor): as últimas vão antes de tudo, só
+      // o texto e só desta conversa da pessoa (historico-da-conversa.mjs). Conversa nova não tem o que contar e segue igual.
+      const doBanco = p.primeira ? await lerNotaDoHistorico(historico, { pessoa, conversa: id, atual: doDono, segredos: segredos() }) : null;
+      if (doBanco) avisos.unshift(doBanco.nota);
       const pedidoAoClaude = avisos.length ? `${avisos.join('\n')}\n\n${texto}` : texto;
       // O turno anterior desta conversa já fechou (Parar, painel reiniciado): os ajudantes dele que o hook ainda conta não existem.
       esquecerAjudantes(raiz, id);
-      let r, recomecou = false, semResposta = [];
+      let r, recomecou = false, retomou = Boolean(doBanco), semResposta = [];
       const rodarCom = (primeira, pedido) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), ...((ehProspeccao || pastasLidas.length) && { extraDirs: [...(ehProspeccao ? [pastaProspeccao] : []), ...pastasLidas] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, parciais: true, sinal: parar.signal, aoEvento, ...(envConta && { env: envConta }),
         ...(ouvirNoMeio && { entradaAberta: true, aoControle: lerNoMeio, aoLida: leu }),
         ...(typeof aoProcesso === 'function' && { aoProcesso }),
@@ -557,9 +566,16 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
         try { r = await rodarCom(p.primeira, pedidoAoClaude); } finally { entrada.controle = null; }
         if (!p.primeira && SEM_CONVERSA.test(r?.erro ?? '')) {
           recomecou = true;
+          console.error(`Painel: o Claude Code não achou a sessão da conversa ${id} no --resume; ${ondeEstaASessao({ configDir: pastaDeConfig(envConta), cwd: p.cwd, sessao: id })}.`);
           // O processo que não abriu não leu nada: o que ele tinha recebido vai de novo para o que recomeça.
           for (const m of entrada.meio) if (!m.lida && m.entregue) { m.entregue = false; entrada.espera.push(m); }
-          try { r = await rodarCom(true, `${[NOTA_RECOMECO, ...(nota && !avisos.includes(nota) ? [nota] : []), ...avisos].join('\n')}\n\n${texto}`); } finally { entrada.controle = null; }
+          // A sessão nova começa com as últimas mensagens da conversa, lidas do banco; sem elas (banco fora, conversa sem
+          // mensagens gravadas), com a nota de antes.
+          const h = await lerNotaDoHistorico(historico, { pessoa, conversa: id, atual: doDono, segredos: segredos() });
+          retomou = Boolean(h);
+          try { r = await rodarCom(true, `${[h?.nota ?? NOTA_RECOMECO, ...(nota && !avisos.includes(nota) ? [nota] : []), ...avisos].join('\n')}\n\n${texto}`); } finally { entrada.controle = null; }
+          // Se o claude não gravou a sessão nem agora, o próximo --resume falha de novo: o log diz onde ela devia estar.
+          if (!r?.erro) console.error(`Painel: depois do recomeço da conversa ${id}, ${ondeEstaASessao({ configDir: pastaDeConfig(envConta), cwd: p.cwd, sessao: id })}.`);
         }
         entrada.ouvindo = false;
         // O processo morreu no turno que uma mensagem do meio abriu, antes do `result` dela (execucao.mjs semResposta): ela não
@@ -608,7 +624,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       let mensagem = (falas.length > 1 || (semResposta.length && falas.length) ? falas.join('\n\n') : resposta) || '(sem texto)';
       // Prospecção: proposta só se aprova no cartão; opção de "aprovar" na fala sai e uma linha aponta o cartão.
       if (ehProspeccao) mensagem = semAprovacaoNaFala(mensagem).texto;
-      if (recomecou) mensagem = `_O Claude não achou a conversa anterior; comecei uma nova, sem o histórico dela._\n\n${mensagem}`;
+      if (retomou) mensagem = `${AVISO_RETOMOU}\n\n${mensagem}`;
+      else if (recomecou) mensagem = `_O Claude não achou a conversa anterior; comecei uma nova, sem o histórico dela._\n\n${mensagem}`;
       if (semResposta.length) mensagem += `\n\n_O Claude parou antes de responder ${semResposta.length === 1 ? 'à sua última mensagem; ela não entrou' : `às suas ${semResposta.length} últimas mensagens; elas não entraram`} nesta resposta._`;
       if (semNavegador) mensagem += `
 

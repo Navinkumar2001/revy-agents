@@ -1893,7 +1893,10 @@ function iniciar() {
     // O banco é um só para o painel e para o chat do agente de Prospecção (que abre a execução do token do MCP); a porta é a real,
     // a que o MCP usa no loopback.
     const banco = bancoPreguicoso({ raiz: raizDoPainel, env: process.env });
-    const claudeCode = criarClaudeCode({ raiz: raizDoPainel, env: process.env, estadoPassos: () => estadoDoOpenClaw(), vagas: criarVagas({ maximo: maximoDeProcessos(process.env) }), prospeccao: { banco: bancoDaProspeccao(banco), porta } });
+    // O histórico das conversas no banco: a sessão que o motor perdeu recomeça com as últimas mensagens (historico-da-conversa.mjs).
+    const conversasDoBanco = criarConversas(banco);
+    const historico = (pessoa, id, opcoes) => conversasDoBanco.historico(pessoa, id, opcoes);
+    const claudeCode = criarClaudeCode({ raiz: raizDoPainel, env: process.env, estadoPassos: () => estadoDoOpenClaw(), vagas: criarVagas({ maximo: maximoDeProcessos(process.env) }), prospeccao: { banco: bancoDaProspeccao(banco), porta }, historico });
     let ocupacao = null;
     try { ocupacao = criarOcupacao(arquivoDoMarcador(pastaDeEstado(raizDoPainel))); } catch { /* fora do git: sem deploy automático para segurar */ }
     const servidor = criarServidor({
@@ -1905,6 +1908,8 @@ function iniciar() {
       // De onde sai o uso por pessoa do bloco "consumo": a pasta de estado do OpenClaw deste perfil.
       estadoOpenClaw: estadoDoOpenClaw(),
       claudeCode,
+      agente: criarAgente({ raiz: raizDoPainel, historico }),
+      conversas: conversasDoBanco,
       banco,
     });
     // Turnos do chat comum que o reinício cortou (retomar-chat.mjs): depois do pararEscoposOrfaos, nenhum claude antigo mexe na
