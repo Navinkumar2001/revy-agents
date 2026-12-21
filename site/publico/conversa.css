@@ -229,6 +229,8 @@
 .cv-rolar-txt{display:none}
 .cv-rolar-fim.novo{width:auto;padding:0 calc(16*var(--u)) 0 calc(14*var(--u))}
 .cv-rolar-fim.novo .cv-rolar-txt{display:inline}
+/* A pílula segue a borda do campo de escrever: com ele em foco, a mesma borda clara e o mesmo anel. */
+.cv-rodape:has(.cv-composer:focus-within) .cv-rolar-fim{border-color:var(--claro);box-shadow:0 calc(6*var(--u)) calc(18*var(--u)) rgba(0,0,0,.35),var(--anel-campo)}
 .cv-rodape .chat-error{margin:0 0 calc(10*var(--u));padding:calc(10*var(--u)) calc(14*var(--u));background:color-mix(in srgb,var(--error) 12%,var(--bg));border:1px solid color-mix(in srgb,var(--error) 45%,var(--bg));border-radius:calc(10*var(--u));color:var(--error);font-size:calc(12*var(--u));line-height:1.7}
 .cv-composer{display:flex;flex-wrap:wrap;align-items:flex-end;gap:calc(6*var(--u));padding:calc(8*var(--u)) calc(8*var(--u)) calc(8*var(--u)) calc(18*var(--u));background:var(--raised);border:1px solid var(--line);border-radius:calc(26*var(--u));box-shadow:0 calc(10*var(--u)) calc(30*var(--u)) rgba(0,0,0,.28);transition:border-color .18s}
 /* Campos de texto da conversa (compositor e pedido de mudança): um foco só, a borda acende na cor clara com um anel suave
