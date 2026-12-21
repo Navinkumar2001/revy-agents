@@ -1297,6 +1297,16 @@ export function criarEsteira({
       link: painel ? (linkDoCard(card.conversa, env) ?? "") : "",
     }), segredosPadrao());
     const e = await ciclo.entregarCard({ conversa: card.conversa, titulo: mensagemDeCommit(tituloDaPr(ler("spec.md") ?? "", reservaDoTitulo(card), card.repo)), corpo });
+    // Entrega na pasta do card (site de exemplo, relatório): nada mudou no repo, então não há PR nem merge a esperar.
+    if (e?.semMudanca) {
+      const motivo = "entrega na pasta do card, sem mudança no repo";
+      const c = await mudar(banco, numero, { ...ZERADOS, estado: "feito", motivo }, { despacho });
+      if (c) {
+        await anotar(numero, "feito", { motivo });
+        await dizer(numero, "sem-pr", LINHAS.semPR(pasta));
+      }
+      return c;
+    }
     if (!e?.pr) return travar(numero, e?.erro ?? "A PR não foi aberta.", despacho);
     const c = await mudar(banco, numero, { ...(card.pr ? {} : ZERADOS), estado: "pr-pronta", pr: e.pr, motivo: null }, { despacho });
     if (c) {

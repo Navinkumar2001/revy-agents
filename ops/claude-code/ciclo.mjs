@@ -577,6 +577,10 @@ export function criarCiclo({ raiz, reposDir, executar = executarPadrao, agora = 
     if (!e?.worktree) return { erro: "Não achei a worktree deste card." };
     try {
       await commitar(e, titulo);
+      // Entrega fora do repo (pasta do card): sem commit além da base não há PR a abrir (o GitHub a recusa). Sem ler a
+      // base (ref sumida), segue para a PR como antes: o erro do gh é melhor que um "sem mudança" que não se conferiu.
+      const n = await gitWt(e, ["rev-list", "--count", `${e.base}..HEAD`]);
+      if (n.status === 0 && n.stdout.trim() === "0") return { semMudanca: true };
       const r = await abrirOuAtualizarPR(e.worktree, e, titulo, { titulo: String(titulo), corpo: String(corpo ?? "") });
       if (!r.pr) return { erro: r.erro ?? "A PR não foi aberta." };
       if (r.pr !== e.prAberta) { e.prAberta = r.pr; gravar(e); }

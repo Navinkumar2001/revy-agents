@@ -839,6 +839,17 @@ test('entregarCard: gh pr create falha → { erro } com o motivo do gh, nunca { 
   assert.equal(r.pr, undefined); assert.match(r.erro, /GraphQL: nope/);
 });
 
+// Card cuja entrega fica fora do repo (a pasta do card): a branch não tem commit além da base, e o GitHub recusaria a PR.
+test('entregarCard: branch sem commit além da base → { semMudanca }, sem push nem gh', async (t) => {
+  const { origem, cl, gh } = entrega(t);
+  const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
+  const r = await cl.entregarCard({ conversa: CONVERSA, titulo: 'Add m', corpo: 'x' });
+  assert.deepEqual(r, { semMudanca: true });
+  assert.equal(gh.length, 0);
+  assert.equal(git(origem, 'branch', '--list', p.branch), '', 'a branch não foi empurrada');
+  assert.equal(cl.estadoDe(CONVERSA).prAberta, undefined);
+});
+
 test('entregarCard: push rejeitado → { erro } "andou no GitHub" e o gh não é chamado', async (t) => {
   const { origem, cl, gh, outro, clonar } = entrega(t);
   const p = await cl.preparar({ conversa: CONVERSA, repo: { nome: 'crm', slug: 'gacherubini/crm' }, titulo: 'card' });
