@@ -13,6 +13,22 @@ test("texto, legenda e mídia sem legenda", () => {
   assert.deepEqual(conteudoDe({ audioMessage: { ptt: true } }), { tipo: "áudio", texto: null });
 });
 
+test("áudio leva a chave para baixar depois, em formato serializável; outro tipo não leva", () => {
+  const chave = Uint8Array.from([1, 2, 3]), sha = Buffer.from("sha"), enc = "ZW5j";
+  const audio = { url: "https://mmg.whatsapp.net/x.enc", directPath: "/v/t62/x.enc", mediaKey: chave, fileSha256: sha, fileEncSha256: enc,
+    seconds: 12, fileLength: { low: 34567, high: 0, unsigned: true, toNumber: () => 34567 }, mimetype: "audio/ogg; codecs=opus" };
+  const midia = { url: "https://mmg.whatsapp.net/x.enc", directPath: "/v/t62/x.enc", mediaKey: "AQID", fileSha256: "c2hh", fileEncSha256: "ZW5j", segundos: 12, bytes: 34567, mimetype: "audio/ogg; codecs=opus" };
+  assert.deepEqual(conteudoDe({ audioMessage: { ...audio, ptt: true } }), { tipo: "áudio", texto: null, midia });
+  assert.deepEqual(conteudoDe({ audioMessage: audio }), { tipo: "áudio", texto: null, midia });
+  assert.deepEqual(JSON.parse(JSON.stringify(mensagemDe(info({ message: { audioMessage: { ...audio, ptt: true } } })).midia)), midia);
+  assert.deepEqual(conteudoDe({ audioMessage: { ...audio, fileLength: 34567 } }).midia.bytes, 34567);
+  for (const m of [{ imageMessage: { ...audio, caption: "foto" } }, { videoMessage: audio }, { documentMessage: audio }, { conversation: "oi" }]) {
+    assert.equal(conteudoDe(m).midia, undefined, Object.keys(m)[0]);
+  }
+  assert.equal(conteudoDe({ audioMessage: { ...audio, contextInfo: { expiration: 86400 } } }), null);
+  assert.equal(conteudoDe({ viewOnceMessageV2: { message: { audioMessage: audio } } }), null);
+});
+
 test("temporária, visualização única, reação e protocolo não viram mensagem", () => {
   for (const m of [
     { ephemeralMessage: { message: { conversation: "some" } } },

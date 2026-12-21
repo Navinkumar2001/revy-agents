@@ -43,7 +43,16 @@ const TIPOS = [["imageMessage", "imagem"], ["videoMessage", "vídeo"], ["ptvMess
   ["contactMessage", "contato"], ["contactsArrayMessage", "contato"], ["locationMessage", "localização"], ["liveLocationMessage", "localização"], ["eventMessage", "evento"], ["albumMessage", null]];
 const ENQUETES = ["pollCreationMessage", "pollCreationMessageV2", "pollCreationMessageV3", "pollCreationMessageV5", "pollCreationMessageV6"];
 
-// { tipo, texto } ou null. `texto` de mídia é a legenda; o arquivo nunca é baixado.
+const numero = (v) => { const n = Number(v?.toNumber?.() ?? v?.low ?? v); return v != null && Number.isFinite(n) ? n : null; };
+const base64 = (v) => (v == null ? null : typeof v === "string" ? v : Buffer.from(v).toString("base64"));
+// A chave para baixar o áudio depois, só quando ele traz uma: o arquivo em si nunca é baixado aqui.
+function midiaDe(a) {
+  if (!a.mediaKey || !(a.url || a.directPath)) return undefined;
+  return { url: a.url ?? null, directPath: a.directPath ?? null, mediaKey: base64(a.mediaKey), fileSha256: base64(a.fileSha256), fileEncSha256: base64(a.fileEncSha256),
+    segundos: numero(a.seconds), bytes: numero(a.fileLength), mimetype: a.mimetype ?? null };
+}
+
+// { tipo, texto } ou null; áudio leva também `midia` (a chave, nunca o arquivo). `texto` de mídia é a legenda.
 export function conteudoDe(message) {
   let m = message;
   for (let i = 0; i < 5; i++) {
@@ -56,6 +65,7 @@ export function conteudoDe(message) {
   for (const v of Object.values(m)) if (v && typeof v === "object" && (Number(v.contextInfo?.expiration) > 0 || v.viewOnce === true)) return null;
   if (typeof m.conversation === "string" && m.conversation) return comTexto(m.conversation);
   if (m.extendedTextMessage?.text) return comTexto(m.extendedTextMessage.text);
+  if (m.audioMessage) { const midia = midiaDe(m.audioMessage); return { tipo: "áudio", texto: limparTexto(m.audioMessage.caption), ...(midia && { midia }) }; }
   for (const [chave, tipo] of TIPOS) if (m[chave]) return tipo && { tipo, texto: limparTexto(m[chave].caption) };
   for (const chave of ENQUETES) if (m[chave]) return { tipo: "enquete", texto: limparTexto(m[chave].name) };
   // Mensagem de empresa e resposta de botão: o que aparece escrito na tela.

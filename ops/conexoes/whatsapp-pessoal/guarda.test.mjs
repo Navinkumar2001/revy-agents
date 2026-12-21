@@ -122,6 +122,58 @@ test("não respondidas: só conversa de duas pessoas em que a última é da outr
   assert.deepEqual((await g.listar({ naoRespondidas: true })).map((c) => c.id), [ANA]);
 });
 
+const MIDIA = { url: "https://mmg.whatsapp.net/x.enc", directPath: "/v/t62/x.enc", mediaKey: "AQID", fileSha256: "c2hh", fileEncSha256: "ZW5j", segundos: 12, bytes: 34567, mimetype: "audio/ogg; codecs=opus" };
+const audio = (conversa, extra = {}) => msg(conversa, null, { tipo: "áudio", midia: MIDIA, ...extra });
+const midiaNoBanco = async (banco, id) => (await banco.consultar("select midia from whatsapp_pessoal_mensagens where id = $1", [id])).rows[0]?.midia;
+
+test("a chave do áudio fica no banco, só lerAudio devolve, e as leituras de sempre não", { skip: semBanco }, async (t) => {
+  const { banco, g } = await com(t);
+  await g.guardarContatos(C1, [{ par: { id: ANA, lid: null }, nome: "Ana" }]);
+  await g.guardarMensagens(C1, [audio(ANA, { id: "AU", apelido: "aninha" }), msg(ANA, "sem chave", { id: "TX" })]);
+  assert.deepEqual(await midiaNoBanco(banco, "AU"), MIDIA);
+  assert.equal(await midiaNoBanco(banco, "TX"), null);
+  const lida = await g.lerAudio(ANA, "AU");
+  assert.deepEqual(lida, { id: "AU", conversa: ANA, deMim: false, autor: "Ana", quando: lida.quando, tipo: "áudio", texto: null, midia: MIDIA });
+  assert.equal(typeof lida.quando, "number");
+  assert.equal(await g.lerAudio(ANA, "nao-existe"), null);
+  assert.equal(await g.lerAudio(BIA, "AU"), null);
+  const itens = [...await g.ler(ANA), ...await g.buscar("chave"), ...await g.listar(), (await g.achar(ANA)).conversa];
+  for (const item of itens) assert.ok(!JSON.stringify(item).includes("mediaKey") && !("midia" in item) && !("midia" in (item.ultima ?? {})), JSON.stringify(item));
+});
+
+test("a chave some com a mensagem: apagada, editada, 90 dias; e vai junto do lid para o número", { skip: semBanco }, async (t) => {
+  const { banco, g } = await com(t);
+  const par = { id: ANA, lid: null };
+  await g.guardarMensagens(C1, [audio(ANA, { id: "AP" }), audio(ANA, { id: "ED" }), audio(ANA, { id: "VE", quando: AGORA - 89 * DIA })]);
+  assert.equal(await g.mudarMensagem(C1, { conversa: par, id: "AP", deMim: false, autor: null, acao: "apagar" }), 1);
+  assert.equal((await banco.consultar("select 1 from whatsapp_pessoal_mensagens where id = 'AP'")).rowCount, 0);
+  assert.equal(await g.mudarMensagem(C1, { conversa: par, id: "ED", deMim: false, autor: null, acao: "editar", texto: "agora é texto" }), 1);
+  assert.equal(await midiaNoBanco(banco, "ED"), null);
+  assert.equal(await limparVelhas(banco, AGORA + 2 * DIA), 1);
+  assert.equal((await banco.consultar("select 1 from whatsapp_pessoal_mensagens where id = 'VE'")).rowCount, 0);
+  await g.guardarMensagens(C1, [audio(LID, { id: "PL" })]);
+  await g.guardarMensagens(C1, [msg(ANA, "com número", { conversa: { id: ANA, lid: LID }, autor: { id: ANA, lid: LID } })]);
+  assert.deepEqual((await banco.consultar("select conversa, midia from whatsapp_pessoal_mensagens where id = 'PL'")).rows, [{ conversa: ANA, midia: MIDIA }]);
+});
+
+test("a transcrição só preenche áudio sem texto, uma vez, e só pela dona com a conta ligada", { skip: semBanco }, async (t) => {
+  const { banco, g } = await com(t);
+  const { g: outra } = await com(t, "bruno", C2, banco);
+  await g.guardarMensagens(C1, [audio(ANA, { id: "AU" }), audio(ANA, { id: "LG", texto: "legenda" }), msg(ANA, "só texto", { id: "TX" })]);
+  assert.equal(await outra.gravarTranscricao(ANA, "AU", "invasão"), false);
+  assert.equal(await outra.lerAudio(ANA, "AU"), null);
+  await g.ligar(C2);
+  assert.equal(await g.gravarTranscricao(ANA, "AU", "outra conta"), false);
+  assert.equal(await g.lerAudio(ANA, "AU"), null);
+  await g.ligar(C1);
+  assert.equal(await g.gravarTranscricao(ANA, "AU", "oi, tudo bem?"), true);
+  assert.equal(await g.gravarTranscricao(ANA, "AU", "de novo"), false);
+  assert.equal(await g.gravarTranscricao(ANA, "LG", "por cima da legenda"), false);
+  assert.equal(await g.gravarTranscricao(ANA, "TX", "por cima do texto"), false);
+  assert.deepEqual((await g.ler(ANA)).map((m) => [m.id, m.tipo, m.texto]), [["AU", "áudio", "oi, tudo bem?"], ["LG", "áudio", "legenda"], ["TX", "texto", "só texto"]]);
+  assert.deepEqual(await midiaNoBanco(banco, "AU"), MIDIA);
+});
+
 test("nome de quem não tem nome", () => {
   assert.equal(nomeDe({ id: ANA }), "+55 11 98888-1234");
   assert.equal(nomeDe({ id: LID }), "Contato sem número");

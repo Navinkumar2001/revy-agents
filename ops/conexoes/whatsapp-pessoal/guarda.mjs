@@ -38,8 +38,8 @@ export function guardaDe(banco, pessoa, { agora = Date.now } = {}) {
       await t(`insert into whatsapp_pessoal_conversas as c (pessoa, conta, id, nome, temporaria)
         select pessoa, conta, $3, nome, temporaria from whatsapp_pessoal_conversas where pessoa = $1 and conta = $2 and id = $4
         on conflict (pessoa, conta, id) do update set temporaria = greatest(c.temporaria, excluded.temporaria)`, [pessoa, num, id, lid]);
-      await t(`insert into whatsapp_pessoal_mensagens (pessoa, conta, conversa, id, de_mim, autor, apelido, quando, tipo, texto)
-        select pessoa, conta, $3, id, de_mim, autor, apelido, quando, tipo, texto from whatsapp_pessoal_mensagens where pessoa = $1 and conta = $2 and conversa = $4
+      await t(`insert into whatsapp_pessoal_mensagens (pessoa, conta, conversa, id, de_mim, autor, apelido, quando, tipo, texto, midia)
+        select pessoa, conta, $3, id, de_mim, autor, apelido, quando, tipo, texto, midia from whatsapp_pessoal_mensagens where pessoa = $1 and conta = $2 and conversa = $4
         on conflict do nothing`, [pessoa, num, id, lid]);
       await t("update whatsapp_pessoal_mensagens set autor = $3 where pessoa = $1 and conta = $2 and autor = $4", [pessoa, num, id, lid]);
       await t("delete from whatsapp_pessoal_mensagens where pessoa = $1 and conta = $2 and conversa = $3", [pessoa, num, lid]);
@@ -90,7 +90,7 @@ export function guardaDe(banco, pessoa, { agora = Date.now } = {}) {
       const conversa = await idDoPar(num, m.conversa), autor = m.grupo ? await idDoPar(num, m.autor) : m.deMim ? null : conversa;
       conversas.add(conversa);
       if (autor && m.apelido) apelidos.set(autor, m.apelido);
-      prontas.push({ conversa, id: m.id, de_mim: m.deMim, autor, apelido: m.apelido, quando: new Date(Math.min(m.quando, teto)).toISOString(), tipo: m.tipo, texto: m.texto });
+      prontas.push({ conversa, id: m.id, de_mim: m.deMim, autor, apelido: m.apelido, quando: new Date(Math.min(m.quando, teto)).toISOString(), tipo: m.tipo, texto: m.texto, midia: m.midia ?? null });
     }
     if (!prontas.length) return 0;
     const ids = [...conversas];
@@ -100,9 +100,9 @@ export function guardaDe(banco, pessoa, { agora = Date.now } = {}) {
     const vivas = prontas.filter((m) => !somem.has(m.conversa));
     for (let i = 0; i < vivas.length; i += LOTE) {
       // Id repetido não regrava: quem reusa o id de uma mensagem não troca o texto dela.
-      entraram += (await q(`insert into whatsapp_pessoal_mensagens (pessoa, conta, conversa, id, de_mim, autor, apelido, quando, tipo, texto)
-        select $1, $2, x.conversa, x.id, x.de_mim, x.autor, x.apelido, x.quando, x.tipo, x.texto
-        from jsonb_to_recordset($3::jsonb) as x(conversa text, id text, de_mim boolean, autor text, apelido text, quando timestamptz, tipo text, texto text)
+      entraram += (await q(`insert into whatsapp_pessoal_mensagens (pessoa, conta, conversa, id, de_mim, autor, apelido, quando, tipo, texto, midia)
+        select $1, $2, x.conversa, x.id, x.de_mim, x.autor, x.apelido, x.quando, x.tipo, x.texto, x.midia
+        from jsonb_to_recordset($3::jsonb) as x(conversa text, id text, de_mim boolean, autor text, apelido text, quando timestamptz, tipo text, texto text, midia jsonb)
         on conflict do nothing`, [pessoa, num, JSON.stringify(vivas.slice(i, i + LOTE))])).rowCount;
     }
     await guardarContatos(num, [...apelidos].map(([id, apelido]) => ({ par: { id, lid: null }, apelido })));
@@ -118,7 +118,8 @@ export function guardaDe(banco, pessoa, { agora = Date.now } = {}) {
       if (ehGrupo(conversa)) return (await q("delete from whatsapp_pessoal_mensagens where pessoa = $1 and conta = $2 and conversa = $3 and id = $4", alvo)).rowCount;
       return (await q("delete from whatsapp_pessoal_mensagens where pessoa = $1 and conta = $2 and conversa = $3 and id = $4 and de_mim = $5", [...alvo, m.deMim])).rowCount;
     }
-    return (await q("update whatsapp_pessoal_mensagens set texto = $5 where pessoa = $1 and conta = $2 and conversa = $3 and id = $4 and de_mim = $6 and ($6 or $7::text is null or autor = $7)",
+    // Editada vira outra mensagem: a chave do áudio de antes não vale mais.
+    return (await q("update whatsapp_pessoal_mensagens set texto = $5, midia = null where pessoa = $1 and conta = $2 and conversa = $3 and id = $4 and de_mim = $6 and ($6 or $7::text is null or autor = $7)",
       [...alvo, m.texto, m.deMim, ehGrupo(conversa) ? autor ?? "" : null])).rowCount;
   }
   // Apagadas "para mim" no celular: some daqui também.
@@ -198,7 +199,20 @@ export function guardaDe(banco, pessoa, { agora = Date.now } = {}) {
     return rows.map((r) => ({ ...daMensagem(r), conversaNome: nomeDe({ id: r.conversa, nome: r.conversa_nome, apelido: r.conversa_apelido }) }));
   }
 
-  return { pessoa, conta, ligar, desligar, apagarTudo, quantas, guardarContatos, guardarConversa, guardarMensagens, mudarMensagem, apagarMensagens, juntar, listar, achar, ler, buscar };
+  // Uma mensagem pelo id, com a chave do áudio (`midia`), para o serviço transcrever. Não filtra o tipo: quem chama diz
+  // "não é áudio". Só aqui a chave sai do banco.
+  async function lerAudio(conversa, id) {
+    const { rows } = await q(`${COLUNAS_M}, m.midia ${DE_MENSAGEM} where m.pessoa = $1 and m.quando > $2 and m.conversa = $3 and m.id = $4`, [pessoa, corte(), conversa, id]);
+    return rows[0] ? { ...daMensagem(rows[0]), midia: rows[0].midia } : null;
+  }
+  // Só áudio ainda sem texto: legenda, edição e transcrição anterior nunca são trocadas. true quando gravou.
+  async function gravarTranscricao(conversa, id, texto) {
+    return (await q(`update whatsapp_pessoal_mensagens m set texto = $5 from whatsapp_pessoal_contas k
+      where k.pessoa = m.pessoa and k.conta = m.conta and m.pessoa = $1 and m.quando > $2 and m.conversa = $3 and m.id = $4 and m.tipo = 'áudio' and m.texto is null`,
+    [pessoa, corte(), conversa, id, texto])).rowCount === 1;
+  }
+
+  return { pessoa, conta, ligar, desligar, apagarTudo, quantas, guardarContatos, guardarConversa, guardarMensagens, mudarMensagem, apagarMensagens, juntar, listar, achar, ler, buscar, lerAudio, gravarTranscricao };
 }
 
 // A limpeza do timer, para todo mundo e mesmo com o serviço parado: o que passou de 90 dias, a conversa que ficou vazia
