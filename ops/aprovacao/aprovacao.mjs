@@ -394,6 +394,9 @@ export function publicaComReview(r) {
   };
 }
 export const publica = (r) => ({ id: r.id, tipo: r.tipo ?? null, agente: agenteDaEntrada(r.agente ?? ""), sessao: r.sessao, chave: chaveExplicita(r.chave), titulo: r.titulo, onde: r.onde, detalhes: r.detalhes, criado: r.criado, expira: r.expira, estado: r.estado, decidido: r.decidido ?? null, rotina: Boolean(r.cron), caminho: caminhoDaDecisao(r), aprovador: r.aprovador ?? null, pessoa: pessoaDaEntrada(r.agente ?? "") });
+// O pedido como passo do turno (ops/agente/passos.mjs, lido pelo chat em site/publico/passos.mjs): o cartão só nasce de
+// evento com `tipo: "aprovacao"`. O `tipo` de publica() é o do pedido (review, liberar ou null) e vem por último.
+export const eventoDaAprovacao = (r) => ({ ...publica(r), tipo: "aprovacao" });
 
 // Quem aprova o que `entrada` pede: o dono, para todo mundo que não é dono (colaborador cadastrado ou pessoa que nem
 // está no registro: falha fechada). Sem nenhum dono no registro (instalação de uma pessoa só), ninguém: o fluxo de sempre.
