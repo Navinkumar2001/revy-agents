@@ -70,6 +70,7 @@ export const LI = Object.freeze({
   jaComeco: "Li. Já vou começar.",
   jaRespondo: "Li. Já te respondo.",
   pergunta: "Li. Responda a pergunta acima e já te respondo.",
+  travouComMotivo: (motivo) => `Não consegui analisar agora, mas o card parou por isto: ${motivo ?? "sem motivo gravado"}. Escreva "pode continuar" ou toque em Retomar para tentar de novo.`,
   travou: "Li. Eu parei aqui: toque em Retomar e eu te respondo.",
   decidir: "Li. Decida os pontos da revisão e eu te respondo.",
   plano: "Li. Aprove o plano ou peça uma mudança e eu te respondo.",

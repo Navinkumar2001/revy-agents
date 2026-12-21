@@ -978,8 +978,9 @@ test("mensagem: com a etapa viva entra no turno (agora interrompe antes); com o 
   await m.esteira.ocioso();
   assert.deepEqual(await m.esteira.passarNaFrente(card.numero), { entregue: false }, "sem etapa viva, nada a interromper");
   const parado = await cardEm(m, banco, { estado: "travou" });
-  assert.deepEqual(await m.esteira.mensagem({ numero: parado.numero, texto: "guardada" }), { entregue: false, reaberta: true });
-  assert.equal((await lerCard(banco, parado.numero)).estado, "na-fila", "card travado: a mensagem vale pelo Retomar");
+  assert.deepEqual(await m.esteira.mensagem({ numero: parado.numero, texto: "guardada" }), { entregue: false, respondendo: true });
+  await m.esteira.ocioso();
+  assert.equal((await lerCard(banco, parado.numero)).estado, "travou", "card travado: a mensagem é respondida e não retoma");
   assert.deepEqual((await tipos(banco, parado.numero, "mensagem")).map((e) => e.dados.texto), ["guardada"]);
 });
 
@@ -4221,22 +4222,73 @@ test("painel reinicia depois da resposta e antes de o pedido acabar: o Dev volta
   await m.esteira.cancelar(card.numero).catch(() => {}); await m.esteira.ocioso();
 });
 
-test("processo que morre antes de falar: a linha diz que parou, uma vez, e o Retomar leva a mensagem", { skip: semBanco }, async (t) => {
+test("processo que morre antes de falar: o card parado responde a mensagem, sem Retomar, e o Retomar depois segue", { skip: semBanco }, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
-  const { m, dev } = comDevAberto(t, banco);
+  const { m, dev } = comDevAberto(t, banco, { rodar: { resposta: () => ({ texto: "Parei porque o processo caiu.", textos: [], erro: null }) } });
   const card = await cardEm(m, banco);
   await m.esteira.tique(); await ate(() => dev.length === 1);
   await m.esteira.mensagem({ numero: card.numero, texto: "e aí?" });
   dev[0].fechar({ texto: "", textos: [], erro: "caiu" });
-  await m.esteira.ocioso(); await rodada(m); await rodada(m);
+  await m.esteira.ocioso(); await rodada(m); await rodada(m); await m.esteira.ocioso();
   assert.equal((await lerCard(banco, card.numero)).estado, "travou");
-  assert.deepEqual(await linhas(banco, card.numero), ["Li. Eu parei aqui: toque em Retomar e eu te respondo."]);
-  assert.deepEqual(await respondidas(banco, card.numero), []);
+  assert.ok(falasDe(m).includes("Parei porque o processo caiu."));
+  assert.equal((await respondidas(banco, card.numero)).length, 1);
+  assert.equal((await tipos(banco, card.numero, "retomado")).length, 0);
   await m.esteira.retomar({ numero: card.numero });
   await m.esteira.tique(); await ate(() => dev.length === 2);
-  assert.match(dev[1].o.texto, /- e aí\?/);
   dev[1].fechar(fim("Voltei.")); await m.esteira.ocioso();
+});
+
+async function travado(t, rodar) {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { m, dev } = comDevAberto(t, banco, { rodar: { resposta: rodar } });
+  const card = await cardEm(m, banco, { estado: "travou", etapa: "dev", motivo: "A branch foi empurrada, mas a PR falhou: No commits between" });
+  return { banco, m, dev, card };
+}
+
+test("card travado: a pergunta recebe resposta de um agente que vê o card, e não retoma", { skip: semBanco }, async (t) => {
+  const { banco, m, dev, card } = await travado(t, (o) => {
+    assert.equal(o.etapa, "resposta"); assert.match(o.texto, /No commits between/); assert.match(o.texto, /que erro eh esse/);
+    return { texto: "A PR não abriu porque a branch não tem commits novos.", textos: [], erro: null };
+  });
+  const r = await m.esteira.mensagem({ numero: card.numero, texto: "que erro eh esse" });
+  assert.equal(r.reaberta, undefined);
+  await m.esteira.ocioso();
+  assert.deepEqual(falasDe(m), ["A PR não abriu porque a branch não tem commits novos."]);
+  assert.equal((await lerCard(banco, card.numero)).estado, "travou");
+  assert.equal((await tipos(banco, card.numero, "retomado")).length, 0);
+  assert.equal(dev.length, 0);
   assert.equal((await respondidas(banco, card.numero)).length, 1);
+  assert.deepEqual(await linhas(banco, card.numero), []);
+});
+
+test("card travado: duas perguntas seguidas, duas respostas, nenhum Retomar", { skip: semBanco }, async (t) => {
+  const { banco, m, card } = await travado(t, () => ({ texto: "Resposta.", textos: [], erro: null }));
+  await m.esteira.mensagem({ numero: card.numero, texto: "que erro eh esse" });
+  await m.esteira.mensagem({ numero: card.numero, texto: "que erro eh esse" });
+  await m.esteira.ocioso();
+  assert.equal(falasDe(m).length >= 1, true);
+  assert.equal((await pendentes(await eventos(banco, card.numero))).length, 0);
+  assert.equal((await tipos(banco, card.numero, "retomado")).length, 0);
+});
+
+test("card travado: o agente que ouve 'pode continuar' retoma o card", { skip: semBanco }, async (t) => {
+  const { banco, m, dev, card } = await travado(t, () => ({ texto: "Certo, tento de novo.\n[[RETOMAR]]", textos: [], erro: null }));
+  await m.esteira.mensagem({ numero: card.numero, texto: "pode continuar" });
+  await m.esteira.ocioso();
+  assert.deepEqual(falasDe(m).filter((x) => /tento de novo/.test(x)), ["Certo, tento de novo."]);
+  assert.equal((await tipos(banco, card.numero, "retomado")).length, 1);
+  await m.esteira.tique(); await ate(() => dev.length === 1);
+  dev[0].fechar(fim("Voltei.")); await m.esteira.ocioso();
+});
+
+test("card travado: o agente falhou, a resposta fixa traz o motivo e a mensagem fica respondida", { skip: semBanco }, async (t) => {
+  const { banco, m, card } = await travado(t, () => { throw new Error("limite"); });
+  await m.esteira.mensagem({ numero: card.numero, texto: "que erro eh esse" });
+  await m.esteira.ocioso();
+  assert.match(falasDe(m)[0], /No commits between/);
+  assert.equal((await respondidas(banco, card.numero)).length, 1);
+  assert.equal((await tipos(banco, card.numero, "retomado")).length, 0);
 });
 
 test("mensagem pendente com o plano esperando aprovação: diz o que falta, e o Dev responde depois do sim", { skip: semBanco }, async (t) => {
