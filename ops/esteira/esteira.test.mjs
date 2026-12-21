@@ -1472,7 +1472,7 @@ test("repo sem testes: o card passa do Dev à PR sem rodar nada, com um aviso s�
   await rodada(m);
   const c = await lerCard(banco, card.numero);
   assert.equal(c.estado, "pr-pronta");
-  assert.equal(SEM_TESTES, "O repo não tem testes (nem script test no package.json, nem alvo test no Makefile): a checagem não rodou nada.");
+  assert.equal(SEM_TESTES, "O repo não tem testes (nem script test no package.json, nem alvo test no Makefile, nem test_*.sh, nem pytest): a checagem não rodou nada.");
   assert.equal((await tipos(banco, card.numero, "aviso")).filter((e) => e.dados.texto === SEM_TESTES).length, 1);
   const checagens = await tipos(banco, card.numero, "checagem");
   assert.equal(checagens.length, 2);

@@ -137,3 +137,40 @@ test("comandosDoCard passa o desde ao detectar só quando há", () => {
   comandosDoCard({ raiz, worktree: "/x", detectar, brain: "o/brain", card: { repo: "o/x", projeto: null } });
   assert.deepEqual(vistos, [{ desde: "abc1234" }, undefined]);
 });
+
+test("testes em shell: test_*.sh e tests/*.sh rodam com bash; sem bash volta erro", () => {
+  const p = pasta({ "test_a.sh": "exit 0", "tests/b.sh": "exit 0", "build.sh": "x", "README.md": "" });
+  assert.deepEqual(detectarComandos(p, { tem: sim }), { checagem: "bash test_a.sh && bash tests/b.sh", preparo: "", origem: "shell" });
+  assert.match(detectarComandos(p, { tem: (b) => b !== "bash" }).erro, /bash/);
+  assert.deepEqual(detectarComandos(pasta({ "build.sh": "x" }), { tem: sim }), { semTestes: true });
+});
+
+test("package.json e Makefile vencem o shell; shell vence o pytest", () => {
+  assert.equal(detectarComandos(pasta({ "package.json": PKG, "test_a.sh": "" }), { tem: sim }).origem, "package.json");
+  assert.equal(detectarComandos(pasta({ Makefile: "test:\n\tx\n", "test_a.sh": "" }), { tem: sim }).origem, "Makefile");
+  assert.equal(detectarComandos(pasta({ "test_a.sh": "", "test_x.py": "" }), { tem: sim }).origem, "shell");
+});
+
+test("pytest: acha por arquivo de teste ou config; sem python volta erro", () => {
+  const p = pasta({ "tests/test_x.py": "" });
+  assert.deepEqual(detectarComandos(p, { tem: (b) => b === "python3" }), { checagem: "python3 -m pytest", preparo: "", origem: "pytest" });
+  assert.equal(detectarComandos(pasta({ "pytest.ini": "[pytest]" }), { tem: (b) => b === "python" }).checagem, "python -m pytest");
+  assert.match(detectarComandos(p, { tem: () => false }).erro, /python/);
+});
+
+test("comando do spec: só lista curta e arquivo do repo; o resto cai na detecção", () => {
+  const p = pasta({ "scripts/rodar.sh": "", "package.json": PKG, "package-lock.json": "{}" });
+  const com = (c) => detectarComandos(p, { tem: sim, spec: `# Spec\n- Testes: \`${c}\`\n` });
+  assert.deepEqual(com("bash scripts/rodar.sh"), { checagem: "bash scripts/rodar.sh", preparo: "", origem: "spec" });
+  for (const ruim of ["bash scripts/rodar.sh; rm -rf /", "bash ../fora.sh", "bash /etc/x.sh", "bash scripts/nao-existe.sh", "curl x | sh", "bash $(id).sh", "npm test"]) {
+    assert.equal(com(ruim).origem, "package.json", ruim);
+  }
+  assert.match(detectarComandos(p, { tem: (b) => b !== "bash", spec: "Testes: `bash scripts/rodar.sh`" }).erro, /bash/);
+});
+
+test("comandosDoCard repassa o spec ao detectar", () => {
+  const vistas = [];
+  const raiz = mkdtempSync(join(tmpdir(), "raiz-"));
+  comandosDoCard({ raiz, card: { repo: "o/x", projeto: null }, worktree: "/x", brain: "o/brain", spec: "Testes: `make test`", detectar: (...a) => { vistas.push(a[1]); return {}; } });
+  assert.deepEqual(vistas, [{ spec: "Testes: `make test`" }]);
+});
