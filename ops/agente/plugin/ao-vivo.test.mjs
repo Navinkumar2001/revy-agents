@@ -132,3 +132,22 @@ test("gateway: modelo que pensa (DeepSeek, Ember) mostra o raciocínio ao vivo e
   assert.deepEqual(parciais(lidas.outro), parciais(lidas.segunda), "pedaço de outro run não entra");
   assert.deepEqual(parciais(lidas.semPensar), [], "sem raciocínio na chamada, o texto cru não aparece");
 });
+
+test("voz: sessão da chave da conversa com outro id (talk.client.create) grava passos e parcial na conversa; Telegram e id igual ficam como estavam", (t) => {
+  const conversa = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const voz = { sessionId: "9f8e7d6c-5b4a-4f3e-8d2c-1b0a9f8e7d6c", sessionKey: `agent:ana--zq-voz-9:explicit:${conversa}`, agentId: "ana--zq-voz-9", runId: "rv" };
+  const zap = { sessionId: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b", sessionKey: "agent:ana--zq-voz-9:telegram:direct:1000000001", agentId: "ana--zq-voz-9", runId: "rz" };
+  const final = { lastAssistant: { content: [{ type: "text", text: "Feito." }] }, usage: { input: 1, output: 1 } };
+  const lidas = rodar(t, [
+    ["llm_input", voz], ["evento", { runId: "rv", stream: "assistant", data: { text: "Falando", delta: "" } }], ["ler", "vozVivo", conversa],
+    ["llm_output", voz, final], ["agent_end", voz, { success: true, messages: [] }], ["dormir", 100],
+    ["llm_input", zap], ["llm_output", zap, final], ["agent_end", zap, { success: true, messages: [] }], ["dormir", 100],
+    ["llm_input", CTX], ["llm_output", CTX, final], ["agent_end", CTX, { success: true, messages: [] }], ["dormir", 100],
+    ["ler", "conversa", conversa], ["ler", "sessaoDaVoz", voz.sessionId], ["ler", "zap", zap.sessionId],
+  ]);
+  assert.deepEqual(parciais(lidas.vozVivo), [["Falando", null]], "o texto ao vivo da voz chega na conversa");
+  assert.deepEqual(lidas.conversa.map((e) => e.tipo), ["inicio", "modelo", "modelo", "resumo", "fim"]);
+  assert.deepEqual(lidas.sessaoDaVoz, [], "nada no id solto da sessão da voz");
+  assert.deepEqual(lidas.zap.map((e) => e.tipo), ["inicio", "modelo", "modelo", "resumo", "fim"], "Telegram segue pelo id da sessão");
+  assert.deepEqual(lidas.fim.map((e) => e.tipo), ["inicio", "modelo", "modelo", "resumo", "fim"], "chave com o próprio id segue igual");
+});

@@ -190,6 +190,18 @@ export function prepararConfigDoGateway(raiz, bash = acharBash() ?? 'bash', gera
 
 const cancelado = () => Object.assign(new Error('cancelado'), { name: 'AbortError' });
 
+// A voz (talk.client.create) prende a chave da conversa a uma sessão com id próprio. Turno digitado com sessionId=<conversa>
+// faria o gateway religar a chave a outra sessão: a consulta da voz que estiver rodando falha ("session rebound") e o contexto
+// dela fica numa sessão solta. Por isso o turno pergunta a quem a chave está presa; presa a outra sessão, ele vai só com a
+// chave e entra na mesma sessão da voz. Sem resposta (gateway antigo, erro), segue com o id, como antes.
+export async function sessaoDaChave(gw, sessionKey, agentId) {
+  try {
+    const r = await gw.pedir('sessions.describe', { key: sessionKey, agentId }, { timeoutMs: 5000 });
+    const id = r?.session?.sessionId;
+    return typeof id === 'string' && id ? id : null;
+  } catch { return null; }
+}
+
 // Mesma assinatura de perguntarAoGateway; `unidade` não serve aqui (não há processo para pôr no scope).
 export function perguntarPeloSocket(raiz, { conectar = abrirGateway, prepararConfig = prepararConfigDoGateway(raiz), env = process.env, ler = lerVariaveis, tempoDoTurno = TEMPO_DO_CLI, esperar = (ms) => new Promise((ok) => setTimeout(ok, ms)), agora = Date.now } = {}) {
   // Conecta, esperando o gateway que está subindo. Parar no meio da espera sai na hora.
@@ -233,7 +245,9 @@ export function perguntarPeloSocket(raiz, { conectar = abrirGateway, prepararCon
       const relogio = setTimeout(() => { estourou = true; parar.abort(); }, tempoDoTurno);
       relogio.unref?.();
       try {
-        const params = { message: texto, agentId, sessionId: conversa, sessionKey, deliver: false, idempotencyKey: runId, ...(escolha?.modelo && { model: escolha.modelo, ...(escolha.esforco && { thinking: escolha.esforco }) }) };
+        const presa = await sessaoDaChave(gw, sessionKey, agentId);
+        const daVoz = !!presa && presa.toLowerCase() !== String(conversa).trim().toLowerCase();
+        const params = { message: texto, agentId, ...(!daVoz && { sessionId: conversa }), sessionKey, deliver: false, idempotencyKey: runId, ...(escolha?.modelo && { model: escolha.modelo, ...(escolha.esforco && { thinking: escolha.esforco }) }) };
         const r = await gw.pedir('agent', params, { final: true, timeoutMs: tempoDoTurno + 60_000, sinal: parar.signal, aoAceitar: (p) => { aceito = p; } });
         // O CLI sai com 1 quando o status não é ok (markAgentRunExitCode); a falha leva a frase do gateway.
         const status = r?.status;

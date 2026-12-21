@@ -117,7 +117,14 @@ export default {
       return { modelo, ...(d && pessoa && { alvoDe: (pedido) => d.alvoDaDelegacao(WORKSPACE, pessoa, pedido) }) };
     };
     const observa = (fn) => async (evento, ctx) => { try { const p = await passos; fn(p, evento ?? {}, ctx ?? {}); } catch { /* sem passos */ } return undefined; };
-    const sessao = (ctx) => ctx.sessionId ?? ctx.sessionKey;
+    // A sessão do turno, para passos, texto ao vivo, aprovações e o resto deste plugin: o id da sessão do gateway. Na chave do
+    // painel (`agent:<entrada>:explicit:<conversa>`) vale a conversa quando a sessão tem outro id: a voz (talk.client.create)
+    // cria a sessão da chave com id próprio, e o que ela faz tem de cair na conversa. O CLI (--session-id), a delegação, a
+    // rotina e o turno digitado usam o próprio id na chave, então nada muda para eles; Telegram e WhatsApp não têm essa chave.
+    const sessao = (ctx) => {
+      const id = ctx.sessionId, conversa = /^agent:[^:]+:explicit:([^:]+)$/i.exec(String(ctx.sessionKey ?? ""))?.[1];
+      return conversa && (!id || String(id).toLowerCase() !== conversa.toLowerCase()) ? conversa : (id ?? ctx.sessionKey);
+    };
     const chave = (ctx) => ctx.sessionKey ?? sessao(ctx);
     // `agora`: a hora que o evento já usou (o `desde` do fim do passo); sem ela, o `t` do arquivo lê o relógio de novo.
     const gravar = (p, ctx, e, agora) => p.m.registrarPasso(ESTADO(), sessao(ctx), e, agora === undefined ? {} : { agora });

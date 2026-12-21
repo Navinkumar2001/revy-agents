@@ -16,19 +16,24 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 // O JSON final do `agent` (o mesmo que o CLI imprime com --json).
 const FINAL = { runId: 'r', status: 'ok', summary: 'completed', result: { payloads: [{ text: 'Feito.' }], meta: { agentMeta: { costUsd: 0.0012, provider: 'opencode-go', model: 'deepseek-v4.1-flash', promptTokens: 1000, lastCallUsage: { cacheRead: 250 }, contextTokens: 200000 } } } };
 
-// Gateway falso: grava cada pedido; `responder(method, params, opcoes)` decide a resposta (promessa).
-function gatewayFalso(responder) {
-  const pedidos = [], conexoes = [];
+// Gateway falso: grava cada pedido; `responder(method, params, opcoes)` decide a resposta (promessa). A consulta da chave
+// (sessions.describe, sessaoDaChave) vai para `consultas`, com a resposta de `presa` (o id da sessão a que a chave está presa).
+function gatewayFalso(responder, { presa = null } = {}) {
+  const pedidos = [], conexoes = [], consultas = [];
   let fechado = 0;
   const conectar = async (o) => {
     conexoes.push(o);
     return {
-      pedir: (method, params, opcoes = {}) => { pedidos.push({ method, params, opcoes }); return responder(method, params, opcoes); },
+      pedir: (method, params, opcoes = {}) => {
+        if (method === 'sessions.describe') { consultas.push(params); return presa instanceof Error ? Promise.reject(presa) : Promise.resolve({ session: presa ? { key: params.key, sessionId: presa } : null }); }
+        pedidos.push({ method, params, opcoes });
+        return responder(method, params, opcoes);
+      },
       fechar: () => { fechado++; },
       get aberto() { return true; },
     };
   };
-  return { conectar, pedidos, conexoes, fechados: () => fechado };
+  return { conectar, pedidos, conexoes, consultas, fechados: () => fechado };
 }
 const semEnv = () => ({});
 const perguntar = (g, extra = {}) => perguntarPeloSocket('/raiz', { conectar: g.conectar, prepararConfig: async () => {}, env: { OPENCLAW_GATEWAY_TOKEN: 'tk' }, ler: semEnv, esperar: async () => {}, ...extra });
@@ -242,4 +247,18 @@ test('abrirGateway: os escopos pedidos vão no connect; o pedido final ignora o 
   s.responder({ type: 'res', id: s.enviados[3].id, ok: false, error: { code: 'UNAVAILABLE', message: 'gateway draining' }, payload: { runId: 'r3' } });
   await assert.rejects(ruim, (e) => e.message === 'gateway draining' && e.payload.runId === 'r3');
   gw.fechar();
+});
+
+test('socket: chave presa à sessão da voz vai sem sessionId e entra nela; presa à própria conversa ou sem resposta, vai com o id', async () => {
+  const chave = `agent:${ENTRADA}:explicit:${CONVERSA}`;
+  const daVoz = gatewayFalso(async () => FINAL, { presa: '0d9c8b7a-6f5e-4d3c-9b2a-1f0e9d8c7b6a' });
+  await perguntar(daVoz)('ana', 'oi', CONVERSA, undefined, {}, ENTRADA);
+  assert.deepEqual(daVoz.consultas, [{ key: chave, agentId: ENTRADA }]);
+  assert.equal('sessionId' in daVoz.pedidos[0].params, false, 'sem sessionId o gateway não religa a chave');
+  assert.equal(daVoz.pedidos[0].params.sessionKey, chave);
+  for (const [nome, presa] of [['a própria', CONVERSA.toUpperCase()], ['nenhuma (conversa nova)', null], ['gateway sem a consulta', new Error('unknown method')]]) {
+    const g = gatewayFalso(async () => FINAL, { presa });
+    await perguntar(g)('ana', 'oi', CONVERSA, undefined, {}, ENTRADA);
+    assert.equal(g.pedidos[0].params.sessionId, CONVERSA, nome);
+  }
 });
