@@ -15,8 +15,9 @@ import { criarParciais } from "../passos.mjs";
 const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agente", "plugin", "index.js")).href;
 const PASSOS = pathToFileURL(join(raizDoMotor(), "ops", "agente", "passos.mjs")).href;
 
-// `roteiro`: [gancho, ctx, evento] ou ["evento", { runId, stream, data }] (o que o gateway publica) ou ["ler", rótulo]
-// (guarda o que o painel leria naquela hora: lerPassos desde 0, com o parcial no fim). ["dormir", ms] espera.
+// `roteiro`: [gancho, ctx, evento] ou ["evento", { runId, stream, data }] (o que o gateway publica) ou ["ler", rótulo, sessão?]
+// (guarda o que o painel leria naquela hora: lerPassos desde 0, com o parcial no fim; sem sessão, "sessao-viva").
+// ["cru", runId, pedaço]: o pedaço cru que o stream remendado do modelo entrega (TEXTO_CRU). ["dormir", ms] espera.
 function rodar(t, roteiro) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-ao-vivo-"));
   t.after(() => rmSync(ws, { recursive: true, force: true }));
@@ -32,7 +33,8 @@ function rodar(t, roteiro) {
     await new Promise((r) => setTimeout(r, 3000));
     for (const [nome, a, b] of ${JSON.stringify(roteiro)}) {
       if (nome === "evento") for (const f of ouvintes) f({ seq: 1, ts: Date.now(), ...a });
-      else if (nome === "ler") lidas[a] = lerPassos(process.env.OPENCLAW_STATE_DIR, "sessao-viva", 0).eventos;
+      else if (nome === "ler") lidas[a] = lerPassos(process.env.OPENCLAW_STATE_DIR, b ?? "sessao-viva", 0).eventos;
+      else if (nome === "cru") for (const f of globalThis[Symbol.for("brain.texto-cru")] ?? []) f(a, b);
       else if (nome === "dormir") await new Promise((r) => setTimeout(r, a));
       else for (const f of handlers[nome] ?? []) await f(b ?? {}, a);
       await new Promise((r) => setTimeout(r, 20));
@@ -101,4 +103,32 @@ test("criarParciais: grava no máximo um parcial por intervalo, sempre o acumula
   p.abrir("s"); p.escreveu("s", "novo turno");
   assert.deepEqual(gravados.at(-1), ["s", "novo turno"]);
   p.escreveu("s", "   "); assert.equal(gravados.length, 3, "só espaço não vira parcial");
+});
+
+const pensou = (texto, runId = "r1") => ["evento", { runId, stream: "thinking", data: { text: texto, delta: "" } }];
+const parciais = (eventos) => eventos.filter((e) => e.tipo === "parcial").map((e) => [e.texto, e.pensamento ?? null]);
+
+test("gateway: modelo que pensa (DeepSeek, Ember) mostra o raciocínio ao vivo e o texto cru que o stream remendado entrega", (t) => {
+  const tool = { toolName: "read", toolCallId: "c1", params: { path: "NOTA.md" }, durationMs: 40 };
+  const lidas = rodar(t, [
+    ["llm_input", CTX],
+    pensou("Vou ver"), ["ler", "pensando"],
+    ["dormir", 200], ["cru", "r1", "Vou "], ["ler", "cru1"],
+    ["dormir", 200], ["cru", "r1", "ler o <thi"], ["ler", "tagPelaMetade"],
+    ["dormir", 200], ["cru", "r1", "arquivo."], ["ler", "antesDaTool"],
+    ["before_tool_call", CTX, tool], ["after_tool_call", CTX, tool],
+    // A volta seguinte (o llm_input não vem de novo na 2026.9.6) começa o texto do zero.
+    ["dormir", 200], pensou("Agora respondo"), ["dormir", 200], ["cru", "r1", "Pronto."], ["ler", "segunda"],
+    ["cru", "r-outro", "de outro run"], ["ler", "outro"],
+    ["agent_end", CTX, { success: true, messages: [] }], ["dormir", 1700],
+    // Turno de modelo que não pensa: o texto ao vivo vem pelo `assistant`, limpo; o cru não vira parcial.
+    ["llm_input", { ...CTX, runId: "r2" }], ["cru", "r2", "sem pensar"], ["ler", "semPensar"],
+  ]);
+  assert.deepEqual(parciais(lidas.pensando), [["", "Vou ver"]], "o raciocínio aparece antes do texto");
+  assert.deepEqual(parciais(lidas.cru1), [["Vou ", null]], "o texto cru já aparece aos poucos (o raciocínio já mostrado fica no painel)");
+  assert.deepEqual(parciais(lidas.tagPelaMetade), [["Vou ler o ", null]], "tag do modelo pela metade não aparece");
+  assert.deepEqual(parciais(lidas.antesDaTool), [["Vou ler o ", null]], "texto depois de tag crua fica fora");
+  assert.deepEqual(parciais(lidas.segunda), [["Pronto.", null]], "a volta nova escreve do zero");
+  assert.deepEqual(parciais(lidas.outro), parciais(lidas.segunda), "pedaço de outro run não entra");
+  assert.deepEqual(parciais(lidas.semPensar), [], "sem raciocínio na chamada, o texto cru não aparece");
 });

@@ -24,6 +24,8 @@ const MOTOR = resolve(process.env.BRAIN_MOTOR || fileURLToPath(new URL("../../..
 const WORKSPACE = resolve(process.env.BRAIN_WORKSPACE || MOTOR);
 
 const ESTADO = () => pastaDoEstado(process.env, homedir());
+// O mesmo nome do remendo (ops/agente/openclaw-remendo.mjs): um Set global de funções (runId, pedaço de texto cru).
+const TEXTO_CRU = "brain.texto-cru";
 
 export default {
   id: "brain-tetos",
@@ -133,19 +135,40 @@ export default {
       gravar(p, ctx, { tipo: "texto", texto });
     };
     passos.then((p) => { parciais = p.m.criarParciais?.({ gravar: (sess, e) => p.m.registrarPasso(ESTADO(), sess, e) }) ?? null; }, () => {});
+    // `thinking` (o raciocínio, acumulado em `data.text`) chega aos poucos em todo modelo que pensa. `assistant` só chega aos
+    // poucos em modelo que não pensa: no openai-completions (DeepSeek, Ember) o OpenClaw 2026.9.6 segura o texto que vem depois
+    // do raciocínio até o fim da mensagem. Esse texto chega pelos remendos de ops/agente/openclaw-remendo.mjs: o stream do
+    // modelo chama as funções de TEXTO_CRU com o runId e cada pedaço cru, que só vale na chamada em que o modelo pensou (nas
+    // outras o `assistant` já chega aos poucos, limpo). `crus`: runId -> { texto, pensou } da chamada ao modelo em curso.
+    const crus = new Map();
+    const sessaoDoEvento = (ev) => sessaoDoRun.get(ev.runId) ?? (typeof ev.sessionId === "string" && ev.sessionId ? sessao(ev) : null);
     const ouvirEventos = api.runtime?.events?.onAgentEvent;
     if (typeof ouvirEventos === "function") {
       try {
         ouvirEventos((ev) => {
           try {
-            if (ev?.stream !== "assistant" || !parciais) return;
-            const sess = sessaoDoRun.get(ev.runId) ?? (typeof ev.sessionId === "string" && ev.sessionId ? ev.sessionId : null);
-            if (sess) parciais.escreveu(sess, ev.data?.text);
+            if (!parciais || (ev?.stream !== "assistant" && ev?.stream !== "thinking")) return;
+            const sess = sessaoDoEvento(ev);
+            if (!sess) return;
+            if (ev.stream === "assistant") return parciais.escreveu(sess, ev.data?.text);
+            const cru = crus.get(ev.runId);
+            if (cru) cru.pensou = true;
+            parciais.pensou(sess, ev.data?.text);
           } catch { /* o texto ao vivo nunca derruba o turno */ }
         });
       } catch (erro) { api.logger?.warn?.(`brain-tetos: sem texto ao vivo no painel: ${erro?.message}`); }
     }
-    const esquecerRuns = (sess) => { for (const [run, s] of sessaoDoRun) if (s === sess) sessaoDoRun.delete(run); };
+    let textoCruVisivel = (t) => t;
+    passos.then((p) => { if (p.m.textoCruVisivel) textoCruVisivel = p.m.textoCruVisivel; }, () => {});
+    (globalThis[Symbol.for(TEXTO_CRU)] ??= new Set()).add((runId, pedaco) => {
+      try {
+        const cru = crus.get(runId), sess = sessaoDoRun.get(runId);
+        if (!cru || !sess || !parciais || typeof pedaco !== "string") return;
+        cru.texto += pedaco;
+        if (cru.pensou) parciais.escreveu(sess, textoCruVisivel(cru.texto));
+      } catch { /* idem */ }
+    });
+    const esquecerRuns = (sess) => { for (const [run, s] of sessaoDoRun) if (s === sess) { sessaoDoRun.delete(run); crus.delete(run); } };
     // Fim do turno: fecha a chamada que ficou aberta, grava o resumo e o `fim`. No OpenClaw 2026.9.6 o agent_end vem ANTES
     // do llm_output da mesma tentativa (attempt.ts dispara o agent_end; o llm_output sai depois, na finalização), e os dois
     // sem espera. Por isso o agent_end só marca o fim: quem fecha é o llm_output que ainda vem, ou, se ele não vier
@@ -164,7 +187,7 @@ export default {
     };
     api.on("llm_input", observa((p, ev, ctx) => {
       if (medidores.get(sessao(ctx))?.acabou) fecharTurno(p, ctx, sessao(ctx)); // o turno anterior não pode ficar sem fim
-      if (ctx.runId) sessaoDoRun.set(ctx.runId, sessao(ctx));
+      if (ctx.runId) { sessaoDoRun.set(ctx.runId, sessao(ctx)); crus.set(ctx.runId, { texto: "", pensou: false }); }
       parciais?.abrir(sessao(ctx)); // cada volta do modelo escreve do zero
       if (ctx.runId && ctx.runId === ultimoRun.get(sessao(ctx))) return; // uma volta do modelo por tool; o turno começa uma vez
       ultimoRun.set(sessao(ctx), ctx.runId);
@@ -192,6 +215,9 @@ export default {
       try {
         const p = await passos, c = ctx ?? {};
         if (c.runId) sessaoDoRun.set(c.runId, sessao(c));
+        // A chamada ao modelo acabou na tool: o texto cru da próxima começa do zero (o llm_input não vem a cada chamada).
+        const cru = crus.get(c.runId);
+        if (cru) { cru.texto = ""; cru.pensou = false; }
         const falado = parciais?.fechar(sessao(c));
         if (falado) gravarDito(p, c, falado);
         gravar(p, c, p.m.eventoDeTool("inicio", ev ?? {}, await opcoesDoPasso(ev, ctx, modeloDaSessao.get(sessao(c)))));

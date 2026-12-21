@@ -103,7 +103,8 @@ export function entradasDoGateway(motor, { ler = lerTexto, workspace = motor } =
     // sem config.mjs: só o plugin
   }
   const mcps = [...new Set([...config.matchAll(MCP_DO_GATEWAY)].map((m) => m[1]))].sort();
-  return ["ops/agente/gateway.sh", "ops/agente/plugin/index.js", "ops/agente/plugin/estado.js", "ops/agente/plugin/openclaw.plugin.json", "ops/agente/plugin/package.json", ...mcps,
+  // openclaw-remendo.mjs: o gateway.sh o roda na subida (os remendos do dist do OpenClaw só valem depois de reiniciar).
+  return ["ops/agente/gateway.sh", "ops/agente/openclaw-remendo.mjs", "ops/agente/plugin/index.js", "ops/agente/plugin/estado.js", "ops/agente/plugin/openclaw.plugin.json", "ops/agente/plugin/package.json", ...mcps,
     "config/mcps.json", ...mcpsDoWorkspace(workspace, ler)];
 }
 
