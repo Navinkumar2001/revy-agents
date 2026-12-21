@@ -68,3 +68,26 @@ test("acao vem do atualizador (o do Mac diz baixar quando não pode trocar o app
   const a = Object.assign(falso(), { acao: "baixar" });
   assert.equal(criarAtualizacao({ atualizador: a, env: {} }).acao, "baixar");
 });
+
+test("procurar na hora: diz se achou, se já está na última ou se deu erro, e avisa as mudanças", async () => {
+  let mudou = 0;
+  const ultima = criarAtualizacao({ atualizador: falso((a) => a.emit("update-not-available", {})), relogio: relogio(), aoMudar: () => mudou++ });
+  assert.equal(await ultima.conferir(), "ultima");
+  assert.ok(mudou >= 2);
+  assert.equal(ultima.conferindo, false);
+
+  const nova = criarAtualizacao({ atualizador: falso((a) => a.emit("update-available", { version: "9.9.9" })), relogio: relogio() });
+  assert.equal(await nova.conferir(), "nova");
+  assert.equal(nova.baixando, "9.9.9");
+  assert.equal(await nova.conferir(), "ocupada", "baixando: não confere de novo");
+
+  const erro = criarAtualizacao({ atualizador: Object.assign(falso(), { async checkForUpdates() { throw new Error("sem rede"); } }), relogio: relogio() });
+  assert.equal(await erro.conferir(), "erro");
+
+  const a = falso((x) => x.emit("update-available", { version: "2.0.0" }));
+  const baixada = criarAtualizacao({ atualizador: a, relogio: relogio() });
+  await baixada.conferir();
+  a.emit("update-downloaded", { version: "2.0.0" });
+  assert.equal(baixada.baixando, null);
+  assert.equal(await baixada.conferir(), "nova");
+});
