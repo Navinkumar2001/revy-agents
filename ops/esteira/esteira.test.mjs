@@ -1492,6 +1492,36 @@ test("entregarCard com erro: o card trava com o motivo e não vira pr-pronta", {
   assert.equal(c.pr, null);
 });
 
+// Card cuja entrega fica na pasta do card (site de exemplo, relatório): a branch não tem commit e não há PR a abrir.
+test("entregarCard sem mudança no repo: o card vai a feito sem PR e diz onde está a entrega", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const m = montar(t, banco, { ciclo: { entregarCard: async () => ({ semMudanca: true }) } });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  const c = await lerCard(banco, card.numero);
+  assert.equal(c.estado, "feito");
+  assert.equal(c.pr, null);
+  assert.ok(c.fim);
+  assert.match(c.motivo, /pasta do card/);
+  const lidos = await eventos(banco, card.numero);
+  assert.ok(lidos.some((e) => e.tipo === "andamento" && /pasta do card/.test(e.dados?.texto ?? "")), "a conversa diz onde está a entrega");
+  assert.ok(!lidos.some((e) => e.tipo === "pr"));
+});
+
+test("retomar um card que travou na PR e não tem mudança no repo: vai a feito", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let resposta = { erro: "pull request create failed: GraphQL: No commits between main and x" };
+  const m = montar(t, banco, { etapas: TUDO, ciclo: { entregarCard: async () => resposta } });
+  const card = await cardEm(m, banco);
+  await rodada(m);
+  assert.equal((await lerCard(banco, card.numero)).estado, "travou");
+  resposta = { semMudanca: true };
+  const r = await m.esteira.retomar({ numero: card.numero });
+  assert.equal(r.estado, "feito");
+  assert.equal(r.pr, null);
+  assert.deepEqual(etapasDe(m), ["dev", "qa", "review"], "não refaz as etapas");
+});
+
 // O projeto sem a linha Checagem: os comandos do card vêm do repo (o `detectar` faz o papel do detectarComandos).
 const semLinhaDeChecagem = (m, projeto = "x") => writeFileSync(join(m.raiz, "Projects", projeto, "INSTRUCOES.md"), `# ${projeto}\n\nRepo: gacherubini/${projeto}\n`);
 
