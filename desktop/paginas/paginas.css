@@ -35,14 +35,52 @@ button.secundario { background: transparent; color: var(--texto); border: 1px so
 button.link { background: none; border: 0; padding: 0; color: var(--fraco); font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
 button:disabled { opacity: .55; cursor: default; }
 .acoes { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-top: 6px; }
-ol.passos { list-style: none; padding: 0; margin: 0 0 20px; display: grid; gap: 10px; }
-ol.passos li { display: grid; grid-template-columns: 18px 1fr; gap: 10px; align-items: baseline; color: var(--fraco); }
-ol.passos li::before { content: ""; width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; border: 1px solid #5a5a5a; }
-ol.passos li.agora { color: var(--texto); }
-ol.passos li.agora::before { background: var(--texto); border-color: var(--texto); animation: pulso 1.4s ease-in-out infinite; }
-ol.passos li.feito::before { background: #5a5a5a; border-color: #5a5a5a; }
+/* ---- preparando: a barra e os passos (preparando.html, conta em progresso.js) ----
+   A cabeça da barra é o ponto da marca: o agente chegando. A linha atrás dele acende do cinza ao branco. */
+.so-leitor { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.medidor { margin: 28px 0 0; }
+.medidor-topo { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.porcento { font-size: 46px; line-height: 1; font-weight: 300; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.porcento .sinal { font-size: 19px; margin-left: 3px; color: var(--fraco); letter-spacing: 0; }
+.resta { font-size: 13px; color: var(--fraco); font-variant-numeric: tabular-nums; text-align: right; }
+.trilho { --v: 0; position: relative; height: 2px; border-radius: 1px; background: #262626; }
+.trilho .enche { position: absolute; inset: 0; border-radius: inherit; transform-origin: left center; transform: scaleX(var(--v)); background: linear-gradient(90deg, rgba(242, 242, 242, .22), var(--texto)); }
+.trilho .cabeca { position: absolute; inset: 0; transform: translateX(calc(var(--v) * 100%)); pointer-events: none; }
+.trilho .cabeca span { position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--texto); box-shadow: 0 0 0 5px rgba(242, 242, 242, .07), 0 0 18px 2px rgba(242, 242, 242, .22); animation: respira 2.6s ease-in-out infinite; }
+@keyframes respira { 50% { box-shadow: 0 0 0 7px rgba(242, 242, 242, .12), 0 0 24px 4px rgba(242, 242, 242, .3); } }
+main[data-estado="erro"] .trilho .enche { background: linear-gradient(90deg, rgba(255, 138, 122, .15), rgba(255, 138, 122, .6)); }
+main[data-estado="erro"] .trilho .cabeca span { background: var(--erro); box-shadow: none; animation: none; }
+main[data-estado="erro"] .porcento { color: var(--fraco); }
+main[data-estado="pronto"] .trilho .cabeca span { animation: none; }
+
+ol.etapas { list-style: none; padding: 0; margin: 30px 0 8px; }
+ol.etapas li { position: relative; display: grid; grid-template-columns: 22px 1fr; column-gap: 12px; padding-bottom: 14px; color: #6b6b6b; transition: color .3s; }
+ol.etapas li:last-child { padding-bottom: 0; }
+ol.etapas li:not(:last-child)::after { content: ""; position: absolute; left: 10.5px; top: 20px; bottom: -2px; width: 1px; background: #262626; transition: background .4s; }
+ol.etapas li.feito::after { background: #555; }
+ol.etapas .nome { grid-column: 2; }
+ol.etapas .detalhe { grid-column: 2; font-size: 13px; color: var(--fraco); }
+ol.etapas .detalhe:empty { display: none; }
+ol.etapas li.agora, ol.etapas li.erro { color: var(--texto); }
+ol.etapas li.agora .nome, ol.etapas li.erro .nome { font-weight: 600; }
+ol.etapas li.feito { color: var(--fraco); }
+.marca { grid-row: 1; grid-column: 1; height: 22px; display: grid; place-items: center; }
+.marca::before, .marca::after { content: ""; grid-area: 1 / 1; border-radius: 50%; box-sizing: border-box; }
+li.falta .marca::before { width: 7px; height: 7px; border: 1px solid #4a4a4a; }
+li.agora .marca::before, li.erro .marca::before { width: 16px; height: 16px; border: 1.5px solid var(--texto); }
+li.agora .marca::after, li.erro .marca::after { width: 6px; height: 6px; background: var(--texto); animation: pulso 1.8s ease-in-out infinite; }
+li.erro .marca::before { border-color: var(--erro); }
+li.erro .marca::after { background: var(--erro); animation: none; }
+li.feito .marca::before { width: 16px; height: 16px; background: var(--texto); }
+li.feito .marca::after { width: 4px; height: 8px; border-radius: 0; border: solid var(--fundo); border-width: 0 1.6px 1.6px 0; transform: translateY(-1px) rotate(45deg); animation: marcou .32s cubic-bezier(.2, .9, .3, 1.3) both; }
 @keyframes pulso { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { ol.passos li.agora::before { animation: none; } }
+@keyframes marcou { from { opacity: 0; transform: translateY(-1px) rotate(45deg) scale(.4); } }
+body.preparo { overflow-y: auto; }
+@media (max-height: 600px) { body.preparo { place-items: start center; } body.preparo main { padding: 24px 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .trilho .cabeca span, li.agora .marca::after, li.feito .marca::after { animation: none; }
+  ol.etapas li, ol.etapas li::after { transition: none; }
+}
 section.bloco { border-top: 1px solid var(--borda); padding-top: 22px; margin-top: 22px; }
 section.bloco h2 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
 ol.guia { margin: 0 0 16px; padding-left: 20px; color: var(--fraco); }

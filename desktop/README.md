@@ -71,6 +71,11 @@ npm run mac         # dist/Revy-<versão>-{arm64,x64}-mac.{dmg,zip} e latest-mac
   o app já traz. Outra linguagem (Python, Go…) é instalação da pessoa; a tela diz isso.
 - WhatsApp pessoal: o `servico.mjs subir` no app deixa um arquivo em `estado/servicos-pedidos/`; o app confere a cada 2 s e
   sobe o serviço, que só volta se cair com erro. Só roda com o app aberto (o computador desligado desconecta).
+- Tela "preparando" (primeira instalação e toda abertura): barra de 0 a 100% que só anda para frente e só chega a 100% com o
+  painel respondendo (`{ passo: "pronto" }` do `modo-local.mjs`). A conta fica em `paginas/progresso.js` (pesos por passo,
+  teto, o que "já está aqui" não gasta barra), com teste em `progresso.test.mjs`. Os avisos trazem `fracao` e `teto` quando
+  há medida: o log silly do npm para o OpenClaw (`local/progresso-npm.mjs`) e o tamanho do binário do Claude Code no disco
+  contra o `unpackedSize` do registro.
 - Fora por enquanto: backup, Mac (o modo B) e assinatura.
 - Testar sem mexer na Revy instalada nem no seu `~`: `REVY_DADOS=<pasta> REVY_CASA=<pasta> npm start`.
 
