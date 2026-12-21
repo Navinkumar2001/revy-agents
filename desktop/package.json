@@ -1,7 +1,7 @@
 {
   "name": "revy-desktop",
   "productName": "Revy",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "description": "Revy no computador: uma janela para o seu painel, ou tudo neste computador.",
   "private": true,
   "type": "module",
