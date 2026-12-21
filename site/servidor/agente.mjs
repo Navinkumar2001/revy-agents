@@ -20,6 +20,8 @@ import { criarFalhas } from './falhas.mjs';
 import { MAX_NOME_ROTINA, MAX_NOME_SKILL, SLUG_SKILL } from '../publico/criar.mjs';
 import { semFormatoDoPainel } from '../publico/formato-do-painel.mjs';
 import { ambienteComRaizes, scriptDoMotor } from "../../ops/comum/raizes.mjs";
+import { lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
+import { abrirGateway, urlDoGateway } from './voz.mjs';
 
 const LIMITE_TEXTO = 4000;
 // O agente também atende pelo Telegram: só o painel avisa que markdown rende.
@@ -48,7 +50,7 @@ export function pedidoDeMelhoria(texto) {
 export { MAX_RESUMO };
 
 // Mensagens do CLI do gateway quando ele está parado ou ainda subindo.
-const SUBINDO = /Gateway not reachable|Gateway is still starting|ECONNREFUSED|ETIMEDOUT/;
+const SUBINDO = /Gateway not reachable|Gateway is still starting|gateway starting|ECONNREFUSED|ETIMEDOUT/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Controle e aspas ficam fora do nome: ele vai entre aspas no recado ao agente.
@@ -80,7 +82,7 @@ function recadoDeCriacao(raiz, criar, projeto) {
 // `escolha` ({ modelo, esforco }) vira --model e --thinking, que valem só para esta chamada (medido em 19 out:
 // o Haiku e o DeepSeek aceitaram --thinking max). Devolve o texto, o custo (agentMeta.costUsd) e o modelo que respondeu.
 // O bash é o do Git: o do PATH, no Windows, costuma ser o WSL, e lá o ops/agente/gateway.sh não roda.
-// O CLI leva ~40 s para subir (timer.mjs): o teto do turno (timeoutSeconds, 600 s) mais folga, para quem corta ser o gateway.
+// O teto do turno (timeoutSeconds, 600 s) mais folga, para quem corta ser o gateway. Vale também para o turno pelo socket.
 const TEMPO_DO_CLI = 660_000;
 // O gateway.sh é do motor; roda com cwd no workspace e as duas raízes no ambiente.
 const GATEWAY = () => scriptDoMotor('ops/agente/gateway.sh', { barra: true });
@@ -128,17 +130,168 @@ export function perguntarAoGateway(raiz, bash = acharBash() ?? 'bash', { gerar =
         }
         if (codigo !== 0) return falha(new Error(motivoDaFalha(Buffer.concat(partes).toString('utf8'), erros) || `o gateway saiu com código ${codigo}`));
         try {
-          const saida = Buffer.concat(partes).toString('utf8'), json = JSON.parse(saida.slice(saida.indexOf('{')));
-          const meta = json?.result?.meta?.agentMeta ?? {};
-          // Sem orçamento no gateway, a janela declarada do modelo escolhido é o denominador da barra.
-          const janelaPadrao = MODELOS.find((m) => m.ref === escolha?.modelo)?.contexto ?? null;
-          ok({ texto: textoDaResposta(json), custo: Number.isFinite(meta.costUsd) ? meta.costUsd : null, modelo: meta.provider && meta.model ? `${meta.provider}/${meta.model}` : null, uso: usoDoTurno(json, janelaPadrao) });
+          const saida = Buffer.concat(partes).toString('utf8');
+          ok(respostaDoGateway(JSON.parse(saida.slice(saida.indexOf('{'))), escolha));
         } catch (e) { falha(e); }
       });
     };
     rodarCli(comando({ bash, args, unidade, env }));
   });
 }
+// O que o painel guarda da resposta do `agent` (a mesma no --json do CLI e no WebSocket): texto, custo (agentMeta.costUsd),
+// modelo que respondeu e os números da barra de contexto.
+export function respostaDoGateway(json, escolha) {
+  const meta = json?.result?.meta?.agentMeta ?? {};
+  // Sem orçamento no gateway, a janela declarada do modelo escolhido é o denominador da barra.
+  const janelaPadrao = MODELOS.find((m) => m.ref === escolha?.modelo)?.contexto ?? null;
+  return { texto: textoDaResposta(json), custo: Number.isFinite(meta.costUsd) ? meta.costUsd : null, modelo: meta.provider && meta.model ? `${meta.provider}/${meta.model}` : null, uso: usoDoTurno(json, janelaPadrao) };
+}
+
+// --- O turno pelo WebSocket do gateway (o padrão) ---
+// O CLI `openclaw agent` levava ~5 s para subir a cada mensagem (medido na VPS em 20 dez 2026: 4,4 s de CLI e 0,75 s de
+// config, ~200 MB enquanto o turno durasse). O painel manda o mesmo pedido `agent` que o CLI manda, direto ao gateway que
+// já está de pé, com a mesma identidade que o CLI usa ao trocar o modelo (gateway-client, backend, token compartilhado,
+// operator.admin). Antes, a config do perfil é gerada como em todo comando do gateway.sh (`--so-config`, ~0,75 s), em
+// paralelo com a conexão: mudança de agente, conexão ou chave segue chegando ao gateway pelo turno, como antes.
+// Reiniciar o painel só derruba o socket: o gateway não aborta o turno de quem caiu (só o chat.abort aborta), segue até o fim
+// e o painel novo copia a resposta da sessão (retomar-chat.mjs), como fazia o scope do CLI. Parar manda o chat.abort.
+// BRAIN_CHAT_PELO_CLI=1 no ambiente do painel volta ao CLI (perguntarAoGateway), sem deploy.
+export const ESCOPOS_DO_TURNO = Object.freeze(['operator.read', 'operator.write', 'operator.admin']);
+const ESPERAS_DO_ABORT = [50, 150, 300, 600];
+// Gateway reiniciando (deploy): primeiro a porta fecha (conexão recusada), depois o gateway recusa o `connect` com UNAVAILABLE
+// "gateway starting; retry shortly" (retryable) até acabar de subir. O CLI esperava; o socket espera igual, com espera
+// crescente, até PRAZO_DA_SUBIDA_MS. Recusa com código que não é essa (token, protocolo) sai na hora.
+export const ESPERAS_DA_SUBIDA = Object.freeze([500, 1000, 2000, 3000, 5000, 8000, 10_000]);
+export const PRAZO_DA_SUBIDA_MS = 60_000;
+const subindo = (e) => !e?.codigo || (e.codigo === 'UNAVAILABLE' && e.tentarDeNovo === true);
+
+// A chave da sessão que o CLI monta para --agent e --session-id (buildExplicitSessionIdSessionKey do OpenClaw 2026.9.6).
+export function chaveDoTurno(entrada, conversa) {
+  return `agent:${String(entrada).trim().toLowerCase()}:explicit:${String(conversa).trim()}`;
+}
+
+// Porta e token como o gateway.sh os vê: o ambiente do painel vale mais que o .env (lido a cada turno: o painel guarda o da largada).
+export function enderecoDoGateway(raiz, env = process.env, ler = lerVariaveis) {
+  let arquivo = {};
+  try { arquivo = ler(raiz); } catch { /* sem .env: só o ambiente */ }
+  const valor = (nome) => (String(env[nome] ?? '').trim() || String(arquivo[nome] ?? '').trim());
+  return { url: urlDoGateway({ BRAIN_GATEWAY_PORTA: valor('BRAIN_GATEWAY_PORTA') }), token: valor('OPENCLAW_GATEWAY_TOKEN') };
+}
+
+// `gateway.sh --so-config`: a config do perfil, sem o CLI. A falha (chave do modelo que falta, Node velho) chega como a do CLI.
+export function prepararConfigDoGateway(raiz, bash = acharBash() ?? 'bash', gerar = spawn) {
+  return () => new Promise((ok, falha) => {
+    const filho = gerar(bash, [GATEWAY(), '--so-config'], { cwd: raiz, env: ambienteComRaizes(raiz), timeout: 120_000, stdio: ['ignore', 'ignore', 'pipe'] });
+    let erros = '';
+    filho.stderr?.on('data', (parte) => { erros = (erros + parte).slice(-2000); });
+    filho.on('error', falha);
+    filho.on('close', (codigo) => (codigo === 0 ? ok() : falha(new Error(erros.trim().split('\n').pop() || `a config do gateway saiu com código ${codigo}`))));
+  });
+}
+
+const cancelado = () => Object.assign(new Error('cancelado'), { name: 'AbortError' });
+
+// A voz (talk.client.create) prende a chave da conversa a uma sessão com id próprio. Turno digitado com sessionId=<conversa>
+// faria o gateway religar a chave a outra sessão: a consulta da voz que estiver rodando falha ("session rebound") e o contexto
+// dela fica numa sessão solta. Por isso o turno pergunta a quem a chave está presa; presa a outra sessão, ele vai só com a
+// chave e entra na mesma sessão da voz. Sem resposta (gateway antigo, erro), segue com o id, como antes.
+export async function sessaoDaChave(gw, sessionKey, agentId) {
+  try {
+    const r = await gw.pedir('sessions.describe', { key: sessionKey, agentId }, { timeoutMs: 5000 });
+    const id = r?.session?.sessionId;
+    return typeof id === 'string' && id ? id : null;
+  } catch { return null; }
+}
+
+// Mesma assinatura de perguntarAoGateway; `unidade` não serve aqui (não há processo para pôr no scope).
+export function perguntarPeloSocket(raiz, { conectar = abrirGateway, prepararConfig = prepararConfigDoGateway(raiz), env = process.env, ler = lerVariaveis, tempoDoTurno = TEMPO_DO_CLI, esperar = (ms) => new Promise((ok) => setTimeout(ok, ms)), agora = Date.now } = {}) {
+  // Conecta, esperando o gateway que está subindo. Parar no meio da espera sai na hora.
+  const conectarNaSubida = async (alvo, sinal) => {
+    const ate = agora() + PRAZO_DA_SUBIDA_MS;
+    for (let i = 0; ; i++) {
+      try { return await conectar(alvo); } catch (e) {
+        if (!subindo(e)) throw e;
+        const espera = ESPERAS_DA_SUBIDA[Math.min(i, ESPERAS_DA_SUBIDA.length - 1)];
+        if (agora() + espera > ate) throw e;
+        if (sinal?.aborted) throw cancelado();
+        let sair;
+        const parou = new Promise((ok) => { sair = ok; sinal?.addEventListener('abort', ok, { once: true }); });
+        await Promise.race([esperar(espera), parou]);
+        sinal?.removeEventListener('abort', sair);
+        if (sinal?.aborted) throw cancelado();
+      }
+    }
+  };
+  return async (pessoa, texto, conversa, sinal, escolha, entrada) => {
+    if (sinal?.aborted) throw cancelado();
+    const agentId = String(entrada ?? pessoa).trim().toLowerCase();
+    const sessionKey = chaveDoTurno(agentId, conversa);
+    const { url, token } = enderecoDoGateway(raiz, env, ler);
+    const [config, conexao] = await Promise.allSettled([prepararConfig(), conectarNaSubida({ url, token, scopes: ESCOPOS_DO_TURNO }, sinal)]);
+    const gw = conexao.status === 'fulfilled' ? conexao.value : null;
+    try {
+      if (config.status === 'rejected') throw config.reason;
+      if (sinal?.aborted || conexao.reason?.name === 'AbortError') throw cancelado();
+      // Recusa do próprio gateway (token, protocolo) vem com código e sai como veio. O gateway parado ou subindo depois de toda
+      // a espera vira "Gateway is still starting" (SUBINDO): o dono lê "O agente está iniciando", não uma falha.
+      if (!gw) throw subindo(conexao.reason) ? new Error(`Gateway is still starting: ${conexao.reason?.message ?? conexao.reason}`) : conexao.reason;
+      if (sinal?.aborted) throw cancelado();
+      const runId = randomUUID();
+      let aceito = null;
+      const parar = new AbortController();
+      const aoCancelar = () => parar.abort();
+      sinal?.addEventListener('abort', aoCancelar, { once: true });
+      // O teto do turno, como o timeout do CLI: quem passa dele é abortado no gateway, como o CLI que levava SIGTERM.
+      let estourou = false;
+      const relogio = setTimeout(() => { estourou = true; parar.abort(); }, tempoDoTurno);
+      relogio.unref?.();
+      try {
+        const presa = await sessaoDaChave(gw, sessionKey, agentId);
+        const daVoz = !!presa && presa.toLowerCase() !== String(conversa).trim().toLowerCase();
+        const params = { message: texto, agentId, ...(!daVoz && { sessionId: conversa }), sessionKey, deliver: false, idempotencyKey: runId, ...(escolha?.modelo && { model: escolha.modelo, ...(escolha.esforco && { thinking: escolha.esforco }) }) };
+        const r = await gw.pedir('agent', params, { final: true, timeoutMs: tempoDoTurno + 60_000, sinal: parar.signal, aoAceitar: (p) => { aceito = p; } });
+        // O CLI sai com 1 quando o status não é ok (markAgentRunExitCode); a falha leva a frase do gateway.
+        const status = r?.status;
+        if (status !== undefined && status !== null && status !== '' && status !== 'ok' && status !== 'completed') {
+          throw new Error(String(r?.error?.message ?? r?.summary ?? `o agente terminou com ${status}`).split('\n')[0]);
+        }
+        return respostaDoGateway(r, escolha);
+      } catch (e) {
+        if (e?.name !== 'AbortError' || !parar.signal.aborted) throw e;
+        // Parar (ou o teto): o turno aceito é abortado no gateway, com as mesmas tentativas do CLI.
+        const pedido = { sessionKey: aceito?.sessionKey ?? sessionKey, runId: aceito?.runId ?? runId, ...(aceito?.agentId && { agentId: aceito.agentId }) };
+        for (const [i, espera] of [...ESPERAS_DO_ABORT, 0].entries()) {
+          try {
+            const a = await gw.pedir('chat.abort', pedido, { timeoutMs: 2000 });
+            if (a?.aborted === true && (a.runIds === undefined || (Array.isArray(a.runIds) && a.runIds.includes(pedido.runId)))) break;
+          } catch { /* conexão caiu ou turno já acabado */ }
+          if (i === ESPERAS_DO_ABORT.length || !gw.aberto) break;
+          await esperar(espera);
+        }
+        if (estourou && !sinal?.aborted) throw new Error('o gateway não respondeu ao turno a tempo');
+        throw cancelado();
+      } finally {
+        clearTimeout(relogio);
+        sinal?.removeEventListener('abort', aoCancelar);
+      }
+    } finally {
+      gw?.fechar();
+    }
+  };
+}
+
+// O turno de uma conversa que ainda roda no gateway sem ninguém esperando (a retomada passou do teto): chat.abort pela chave.
+// Melhor esforço: sem gateway, não há o que abortar.
+export async function abortarTurnoNoGateway({ raiz, entrada, conversa, conectar = abrirGateway, env = process.env, ler = lerVariaveis }) {
+  let gw;
+  try {
+    const { url, token } = enderecoDoGateway(raiz, env, ler);
+    gw = await conectar({ url, token, scopes: ESCOPOS_DO_TURNO });
+    const r = await gw.pedir('chat.abort', { sessionKey: chaveDoTurno(entrada, conversa) }, { timeoutMs: 5000 });
+    return r?.aborted === true;
+  } catch { return false; } finally { gw?.fechar(); }
+}
+
 // As falhas do próprio systemd-run antes de executar o comando (src/run/run.c): sem bus, scope recusado, nome em uso.
 export const scopeNaoSubiu = (erros) => /Failed to (start transient scope unit|create bus connection|connect to (user scope )?bus|allocate manager object|set up scope|create new scope)|Unit \S+ (already exists|was already loaded)/i.test(String(erros ?? ''));
 
@@ -164,7 +317,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
   let estadoPadrao;
   const estadoDosPassos = async () => estadoPassos ? estadoPassos() : (estadoPadrao ??= (await import('../../ops/operacao/consumo.mjs')).estadoDoOpenClaw());
   const conferirEnv = !perguntar;
-  perguntar ||= perguntarAoGateway(raiz);
+  perguntar ||= env.BRAIN_CHAT_PELO_CLI === '1' ? perguntarAoGateway(raiz) : perguntarPeloSocket(raiz, { env });
   // Uma resposta por vez em cada conversa (é uma sessão do gateway): a pessoa pode ter várias andando juntas,
   // e uma pessoa não espera a outra. A chave guarda o turno em andamento: a pergunta, para o painel redesenhar quem
   // voltou à página no meio, e o AbortController, que só o botão de parar aciona (fechar a aba não para o agente).

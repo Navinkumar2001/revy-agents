@@ -1931,10 +1931,10 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
     if (ocupado) return; ocupado = true;
     try {
       const r = await pedir(`/api/agente/passos?conversa=${id}&desde=${pos}`);
-      // O último parcial vem em toda leitura enquanto existe: repetido não é novidade. No turno mandado daqui, parcial antes do
+      // O último parcial vem em toda leitura enquanto existe: repetido (o texto e o raciocínio ao vivo) não é novidade. No turno mandado daqui, parcial antes do
       // `inicio` é de outro turno (sobra no arquivo) e não entra.
       let comecou = retomar || estado.t0 != null;
-      pos = r.pos; const novos = r.eventos.filter(e => { if (e.tipo === 'inicio' || e.tipo === 'retomada') comecou = true; return e.tipo !== 'parcial' || (comecou && e.texto !== estado.parcial); });
+      pos = r.pos; const novos = r.eventos.filter(e => { if (e.tipo === 'inicio' || e.tipo === 'retomada') comecou = true; return e.tipo !== 'parcial' || (comecou && ((e.texto ?? '') !== estado.parcial || (e.pensamento ?? '') !== (estado.pensamentoVivo ?? ''))); });
       if (novos.length) { marcarRelogio(estado, novos); juntar(estado, novos, titulosDasSkills()); medirEspera(); desenharVivo(); leuNoMeio(id, novos); if (tirarDaFila(id, x => jaLeu(x, novos))) trazerResposta(id); else if (esperandoFala.has(id) && novos.some(e => e.tipo === 'texto')) trazerResposta(id); }
     } catch { /* o próximo ciclo tenta de novo */ } finally { ocupado = false; }
   };

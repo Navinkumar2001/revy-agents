@@ -128,6 +128,44 @@ function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende, ajudante,
   return { workspace: `\${BRAIN_WORKSPACE}/privado/${p}/agentes/${a}`, tools: { allow, deny, fs: { workspaceOnly: true }, codeMode: false } };
 }
 
+// Nome que o OpenClaw dá ao servidor de MCP nas tools (agent-bundle-mcp-names): troca o que não é [A-Za-z0-9_-] por
+// "-", põe "mcp-" se não começa com letra, corta em 30 e desempata na ordem da declaração com -2, -3...
+// "composio_<p>--desenvolvedor" passa de 30 e vira outro nome; o deny tem de usar este.
+export function nomesDeServidorNoOpenclaw(nomes) {
+  const usados = new Set(), saida = new Map();
+  for (const nome of nomes) {
+    let base = String(nome).trim().replace(/[^A-Za-z0-9_-]/g, "-") || "mcp";
+    if (!/^[A-Za-z]/.test(base)) base = `mcp-${base}`;
+    base = base.slice(0, 30);
+    let candidato = base;
+    for (let n = 2; usados.has(candidato.toLowerCase()); n++) candidato = `${base.slice(0, Math.max(1, 30 - `-${n}`.length))}-${n}`;
+    usados.add(candidato.toLowerCase());
+    saida.set(nome, candidato);
+  }
+  return saida;
+}
+
+// O OpenClaw sobe, por sessão, todo servidor de `mcp.servers` que o deny da entrada não nega inteiro (`<nome>__*`): o allow
+// esconde as tools, mas o processo sobe e lista mesmo assim (filterMcpServers olha só o deny). Aqui cada entrada ganha o
+// deny inteiro de todo servidor que nenhum item do allow alcança, então a sessão dela não sobe o que não pode usar.
+// Não muda o que o agente vê: essas tools já estavam fora do allow. Allow vazio quer dizer "tudo", e fica como está.
+export function negarServidoresSemUso(entries, nomesDosServidores) {
+  const seguros = nomesDeServidorNoOpenclaw(nomesDosServidores);
+  for (const entrada of Object.values(entries)) {
+    const tools = entrada?.tools;
+    if (!Array.isArray(tools?.allow) || tools.allow.length === 0) continue;
+    const allow = tools.allow.map((t) => String(t).toLowerCase());
+    if (allow.some((t) => t === "*" || t === "bundle-mcp" || t === "group:plugins")) continue;
+    for (const nome of nomesDosServidores) {
+      const prefixos = [nome, seguros.get(nome)].map((n) => `${n.toLowerCase()}__`);
+      if (allow.some((t) => prefixos.some((pre) => t.startsWith(pre)))) continue;
+      const negar = `${seguros.get(nome)}__*`;
+      if (!tools.deny.includes(negar)) tools.deny.push(negar);
+    }
+  }
+  return entries;
+}
+
 function validar(pessoas) {
   const numeros = new Map();
   const ids = new Map();
@@ -350,6 +388,7 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
       },
     };
   }
+  negarServidoresSemUso(entries, Object.keys(servers));
 
   // Quem fala é decidido aqui, antes do modelo: id do Telegram -> perfil. Pessoa com `telegram: null`
   // (bot ainda não criado) não ganha binding.

@@ -66,13 +66,24 @@ function somaDoGasto(lista) {
   return Object.fromEntries(CAMPOS_DO_GASTO.map((c) => [c, validos.reduce((s, d) => s + (numero(d[c]) ? d[c] : 0), 0)]));
 }
 
-// `gastos`: os dados dos eventos gasto; cada etapa leva o `ms` somado dos processos dela, quando há.
-function etapasDoCard(card, esteira, gastos = []) {
+// O card com a PR pronta (ou já concluído) que voltou ao Dev só para responder a mensagem do dono: a última volta é dele, com as
+// mensagens (`ids`), e nenhum código mudou desde ela. O topo continua na etapa real; se a volta mudar código, o "mudou" é gravado,
+// a checagem vem e o card mostra o Fazer de novo. O conflito do Mandar na main volta sem `ids`: é trabalho, não resposta.
+const DE_PRONTO = ["pr-pronta", "conferir", "feito"];
+export function respondendoAoDono(card, todos = []) {
+  if (card?.etapa !== "dev" || (card.estado !== "na-fila" && card.estado !== "fazendo")) return false;
+  const i = todos.findLastIndex((e) => e?.tipo === "volta");
+  const v = todos[i]?.dados;
+  return v?.origem === "dono" && DE_PRONTO.includes(v.de) && Array.isArray(v.ids) && v.ids.length > 0 && !todos.slice(i + 1).some((e) => e?.tipo === "mudou");
+}
+
+// `gastos`: os dados dos eventos gasto; cada etapa leva o `ms` somado dos processos dela, quando há. `respondendo`: respondendoAoDono.
+function etapasDoCard(card, esteira, gastos = [], respondendo = false) {
   const ligadas = esteira?.etapas ?? {};
   const curto = enxuto(card), rapida = nivelDo(card) === "rapida";
   const atual = ORDEM.indexOf(card.etapa);
   // Conferir: já está na main e no ar, só falta o dono olhar. Uma pergunta respondida no meio deixa a etapa em dev, mas nada falta.
-  const terminou = card.estado === "feito" || card.estado === "pr-pronta" || card.estado === "conferir";
+  const terminou = respondendo || card.estado === "feito" || card.estado === "pr-pronta" || card.estado === "conferir";
   return ORDEM.map((etapa, i) => {
     let estado;
     if (!SEMPRE.has(etapa) && ligadas[etapa] !== true) estado = "pulada";
@@ -219,9 +230,11 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
     const fechos = (etapa) => todos.filter((e) => e.tipo === etapa || (e.tipo === "volta" && e.dados?.origem === etapa));
     const saiuEm = (etapa) => fechos(etapa).at(-1)?.quando ?? null;
     const spec = pasta ? lerArquivo(pasta, "spec.md") : "";
+    const respondendo = respondendoAoDono(c, todos);
     return {
-      card: await resumo(c),
-      etapas: etapasDoCard(c, bloco, gastos),
+      // `respondendo`: o card pronto está só respondendo ao dono; a tela diz "Respondendo" no fim do trilho, não "Fazer".
+      card: { ...(await resumo(c)), respondendo },
+      etapas: etapasDoCard(c, bloco, gastos, respondendo),
       // design: só se há tela; o HTML vai pela rota de design, nunca no JSON. designVersao (só com tela): o mtime do
       // design.html em ms, que muda quando o Design reescreve; a tela do pacote troca o iframe por ele.
       arquivos: { decisoes: pasta ? lerArquivo(pasta, "decisoes.md") : "", spec, qa, review, ...comTela(pasta && designDoCard(raiz, c.numero)) },
@@ -229,7 +242,8 @@ export function criarRotasEsteira({ raiz, banco, esteira, claudeCode, deploy = n
       // Os prints de cada critério são os que existem (um nome com * vale pelos que casam com ele).
       criterios: qa ? lerQa(qa, { prints }).criterios : [],
       // As entregas do plano ("## Entregas" do spec) com o estado de cada uma: { total, feitas, itens }; null no card sem a seção.
-      entregas: entregasDoCard({ spec, eventos: todos, card: c, juntos: bloco?.freios?.ticketsJuntos ?? TICKETS_JUNTOS }),
+      // Só respondendo ao dono, nenhuma entrega está "fazendo": a lista fica como estava com a PR pronta.
+      entregas: entregasDoCard({ spec, eventos: todos, card: respondendo ? { ...c, estado: "pr-pronta" } : c, juntos: bloco?.freios?.ticketsJuntos ?? TICKETS_JUNTOS }),
       achados: review ? lerReview(review).achados : [],
       prints,
       // Se o QA e o Review já barraram o card alguma vez (evento barrou); null quando a etapa nunca fechou.

@@ -7,7 +7,7 @@
 // servidor grava em cada linha ou do `desde` do fim), `modelos` as chamadas ao modelo e `resumo` o que o motor somou no fim.
 import { rotuloDaEtapa } from './esteira-conversa.mjs';
 
-export const novoPassos = () => ({ passos: [], pensamento: '', parcial: '', fim: false, aprovacoes: [], prints: [], envoltos: [], t0: null, modelos: [], resumo: null });
+export const novoPassos = () => ({ passos: [], pensamento: '', pensamentoVivo: '', parcial: '', fim: false, aprovacoes: [], prints: [], envoltos: [], t0: null, modelos: [], resumo: null });
 const hora = v => (Number.isFinite(v) && v > 0 ? v : undefined);
 const naoNeg = v => (Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
 const CAMPOS_USO = ['entrada', 'saida', 'cacheLido', 'cacheEscrito'];
@@ -29,18 +29,27 @@ export const MAX_TEXTO = 8000;
 // `titulos`: slug da skill -> título para o dono (/api/skills/lista). O slug fica no passo (`skill`), para a dica.
 export function juntar(estado, eventos, titulos = {}) {
   for (const e of eventos ?? []) {
-    if (e.tipo === 'parcial') { if (typeof e.texto === 'string') estado.parcial = e.texto.slice(0, MAX_TEXTO); continue; }
+    if (e.tipo === 'parcial') {
+      if (typeof e.texto === 'string') estado.parcial = e.texto.slice(0, MAX_TEXTO);
+      // O raciocínio ainda chegando (gateway): fica no lugar do pensamento, depois dos já fechados, até o `pensamento` do fim.
+      if (typeof e.pensamento === 'string') { estado.pensamentoVivo = e.pensamento.slice(0, MAX_TEXTO); estado.pensamentoFeito ??= estado.pensamento; estado.pensamento = estado.pensamentoFeito ? `${estado.pensamentoFeito}\n\n${estado.pensamentoVivo}` : estado.pensamentoVivo; }
+      continue;
+    }
     if (e.tipo === 'inicio' || e.tipo === 'texto' || e.tipo === 'fim' || (e.tipo === 'passo' && e.fase === 'inicio')) estado.parcial = '';
     // O painel reiniciou no meio do turno (site/servidor/retomar-chat.mjs): uma linha na lista, e o `inicio` do envio de novo
     // continua o mesmo turno, sem apagar o que já andou. `modo` 'seguiu': o gateway nem parou; 'retomou': rodou de novo.
     if (e.tipo === 'retomada') { estado.passos.push({ id: `reinicio-${estado.passos.length}`, reinicio: e.modo === 'seguiu' ? 'seguiu' : 'retomou', ok: true }); estado.retomando = e.modo !== 'seguiu'; estado.fim = false; continue; }
     if (e.tipo === 'inicio' && estado.retomando) { estado.retomando = false; estado.fim = false; estado.t0 ??= hora(e.t) ?? null; continue; }
-    if (e.tipo === 'inicio') { estado.passos = []; estado.pensamento = ''; estado.fim = false; estado.aprovacoes = []; estado.prints = []; estado.envoltos = []; estado.perguntas = []; estado.t0 = hora(e.t) ?? null; estado.modelos = []; estado.resumo = null; }
+    if (e.tipo === 'inicio') { estado.passos = []; estado.pensamento = ''; estado.pensamentoVivo = ''; estado.pensamentoFeito = undefined; estado.fim = false; estado.aprovacoes = []; estado.prints = []; estado.envoltos = []; estado.perguntas = []; estado.t0 = hora(e.t) ?? null; estado.modelos = []; estado.resumo = null; }
     else if (e.tipo === 'modelo') juntarModelo(estado, e);
     else if (e.tipo === 'resumo') estado.resumo = numeros(e, ['ms', 'chamadas', 'ferramentas', 'erros', ...CAMPOS_USO]);
     else if (e.tipo === 'print') { if (typeof e.nome === 'string' && PRINT.test(e.nome) && !estado.prints.includes(e.nome)) estado.prints = [...estado.prints, e.nome].slice(-MAX_PRINTS); }
     else if (e.tipo === 'aprovacao') { const a = aprovacaoValida(e); if (a) estado.aprovacoes = [...estado.aprovacoes.filter(x => x.id !== a.id), a]; }
-    else if (e.tipo === 'pensamento' && typeof e.texto === 'string') estado.pensamento = estado.pensamento ? `${estado.pensamento}\n\n${e.texto}` : e.texto;
+    else if (e.tipo === 'pensamento' && typeof e.texto === 'string') {
+      const antes = estado.pensamentoFeito ?? estado.pensamento; // o vivo sai: o texto inteiro entra no lugar dele
+      estado.pensamentoFeito = undefined; estado.pensamentoVivo = '';
+      estado.pensamento = antes ? `${antes}\n\n${e.texto}` : e.texto;
+    }
     else if (e.tipo === 'texto' && typeof e.texto === 'string' && e.texto.trim()) {
       estado.passos.push({ id: `texto-${estado.passos.length}`, texto: e.texto.slice(0, MAX_TEXTO), ok: true });
       // O texto entre passos é o que a última chamada ao modelo escreveu: vira o detalhe dela no Trace.

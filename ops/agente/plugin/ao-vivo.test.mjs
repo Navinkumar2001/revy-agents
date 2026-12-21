@@ -15,8 +15,9 @@ import { criarParciais } from "../passos.mjs";
 const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agente", "plugin", "index.js")).href;
 const PASSOS = pathToFileURL(join(raizDoMotor(), "ops", "agente", "passos.mjs")).href;
 
-// `roteiro`: [gancho, ctx, evento] ou ["evento", { runId, stream, data }] (o que o gateway publica) ou ["ler", rótulo]
-// (guarda o que o painel leria naquela hora: lerPassos desde 0, com o parcial no fim). ["dormir", ms] espera.
+// `roteiro`: [gancho, ctx, evento] ou ["evento", { runId, stream, data }] (o que o gateway publica) ou ["ler", rótulo, sessão?]
+// (guarda o que o painel leria naquela hora: lerPassos desde 0, com o parcial no fim; sem sessão, "sessao-viva").
+// ["cru", runId, pedaço]: o pedaço cru que o stream remendado do modelo entrega (TEXTO_CRU). ["dormir", ms] espera.
 function rodar(t, roteiro) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-ao-vivo-"));
   t.after(() => rmSync(ws, { recursive: true, force: true }));
@@ -32,7 +33,8 @@ function rodar(t, roteiro) {
     await new Promise((r) => setTimeout(r, 3000));
     for (const [nome, a, b] of ${JSON.stringify(roteiro)}) {
       if (nome === "evento") for (const f of ouvintes) f({ seq: 1, ts: Date.now(), ...a });
-      else if (nome === "ler") lidas[a] = lerPassos(process.env.OPENCLAW_STATE_DIR, "sessao-viva", 0).eventos;
+      else if (nome === "ler") lidas[a] = lerPassos(process.env.OPENCLAW_STATE_DIR, b ?? "sessao-viva", 0).eventos;
+      else if (nome === "cru") for (const f of globalThis[Symbol.for("brain.texto-cru")] ?? []) f(a, b);
       else if (nome === "dormir") await new Promise((r) => setTimeout(r, a));
       else for (const f of handlers[nome] ?? []) await f(b ?? {}, a);
       await new Promise((r) => setTimeout(r, 20));
@@ -101,4 +103,51 @@ test("criarParciais: grava no máximo um parcial por intervalo, sempre o acumula
   p.abrir("s"); p.escreveu("s", "novo turno");
   assert.deepEqual(gravados.at(-1), ["s", "novo turno"]);
   p.escreveu("s", "   "); assert.equal(gravados.length, 3, "só espaço não vira parcial");
+});
+
+const pensou = (texto, runId = "r1") => ["evento", { runId, stream: "thinking", data: { text: texto, delta: "" } }];
+const parciais = (eventos) => eventos.filter((e) => e.tipo === "parcial").map((e) => [e.texto, e.pensamento ?? null]);
+
+test("gateway: modelo que pensa (DeepSeek, Ember) mostra o raciocínio ao vivo e o texto cru que o stream remendado entrega", (t) => {
+  const tool = { toolName: "read", toolCallId: "c1", params: { path: "NOTA.md" }, durationMs: 40 };
+  const lidas = rodar(t, [
+    ["llm_input", CTX],
+    pensou("Vou ver"), ["ler", "pensando"],
+    ["dormir", 200], ["cru", "r1", "Vou "], ["ler", "cru1"],
+    ["dormir", 200], ["cru", "r1", "ler o <thi"], ["ler", "tagPelaMetade"],
+    ["dormir", 200], ["cru", "r1", "arquivo."], ["ler", "antesDaTool"],
+    ["before_tool_call", CTX, tool], ["after_tool_call", CTX, tool],
+    // A volta seguinte (o llm_input não vem de novo na 2026.9.6) começa o texto do zero.
+    ["dormir", 200], pensou("Agora respondo"), ["dormir", 200], ["cru", "r1", "Pronto."], ["ler", "segunda"],
+    ["cru", "r-outro", "de outro run"], ["ler", "outro"],
+    ["agent_end", CTX, { success: true, messages: [] }], ["dormir", 1700],
+    // Turno de modelo que não pensa: o texto ao vivo vem pelo `assistant`, limpo; o cru não vira parcial.
+    ["llm_input", { ...CTX, runId: "r2" }], ["cru", "r2", "sem pensar"], ["ler", "semPensar"],
+  ]);
+  assert.deepEqual(parciais(lidas.pensando), [["", "Vou ver"]], "o raciocínio aparece antes do texto");
+  assert.deepEqual(parciais(lidas.cru1), [["Vou ", null]], "o texto cru já aparece aos poucos (o raciocínio já mostrado fica no painel)");
+  assert.deepEqual(parciais(lidas.tagPelaMetade), [["Vou ler o ", null]], "tag do modelo pela metade não aparece");
+  assert.deepEqual(parciais(lidas.antesDaTool), [["Vou ler o ", null]], "texto depois de tag crua fica fora");
+  assert.deepEqual(parciais(lidas.segunda), [["Pronto.", null]], "a volta nova escreve do zero");
+  assert.deepEqual(parciais(lidas.outro), parciais(lidas.segunda), "pedaço de outro run não entra");
+  assert.deepEqual(parciais(lidas.semPensar), [], "sem raciocínio na chamada, o texto cru não aparece");
+});
+
+test("voz: sessão da chave da conversa com outro id (talk.client.create) grava passos e parcial na conversa; Telegram e id igual ficam como estavam", (t) => {
+  const conversa = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const voz = { sessionId: "9f8e7d6c-5b4a-4f3e-8d2c-1b0a9f8e7d6c", sessionKey: `agent:ana--zq-voz-9:explicit:${conversa}`, agentId: "ana--zq-voz-9", runId: "rv" };
+  const zap = { sessionId: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b", sessionKey: "agent:ana--zq-voz-9:telegram:direct:1000000001", agentId: "ana--zq-voz-9", runId: "rz" };
+  const final = { lastAssistant: { content: [{ type: "text", text: "Feito." }] }, usage: { input: 1, output: 1 } };
+  const lidas = rodar(t, [
+    ["llm_input", voz], ["evento", { runId: "rv", stream: "assistant", data: { text: "Falando", delta: "" } }], ["ler", "vozVivo", conversa],
+    ["llm_output", voz, final], ["agent_end", voz, { success: true, messages: [] }], ["dormir", 100],
+    ["llm_input", zap], ["llm_output", zap, final], ["agent_end", zap, { success: true, messages: [] }], ["dormir", 100],
+    ["llm_input", CTX], ["llm_output", CTX, final], ["agent_end", CTX, { success: true, messages: [] }], ["dormir", 100],
+    ["ler", "conversa", conversa], ["ler", "sessaoDaVoz", voz.sessionId], ["ler", "zap", zap.sessionId],
+  ]);
+  assert.deepEqual(parciais(lidas.vozVivo), [["Falando", null]], "o texto ao vivo da voz chega na conversa");
+  assert.deepEqual(lidas.conversa.map((e) => e.tipo), ["inicio", "modelo", "modelo", "resumo", "fim"]);
+  assert.deepEqual(lidas.sessaoDaVoz, [], "nada no id solto da sessão da voz");
+  assert.deepEqual(lidas.zap.map((e) => e.tipo), ["inicio", "modelo", "modelo", "resumo", "fim"], "Telegram segue pelo id da sessão");
+  assert.deepEqual(lidas.fim.map((e) => e.tipo), ["inicio", "modelo", "modelo", "resumo", "fim"], "chave com o próprio id segue igual");
 });

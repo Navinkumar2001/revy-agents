@@ -301,6 +301,7 @@ test("unit do painel mudada com o painel ocupado: não copia, não reinicia, nã
 
 test("entradasDoGateway acha os MCPs pelo caminho do motor", () => {
   assert.ok(entradasDoGateway(raizDoMotor()).includes("ops/empresa/brain-mcp.mjs"));
+  assert.ok(entradasDoGateway(raizDoMotor()).includes("ops/agente/openclaw-remendo.mjs"), "mudar o remendo reinicia o gateway, que o reaplica");
 });
 
 test("entradasDoGateway inclui config/mcps.json e os MCPs que ele declara", () => {

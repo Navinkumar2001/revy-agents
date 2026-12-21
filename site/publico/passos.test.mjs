@@ -233,3 +233,20 @@ test('juntar: `parcial` corta em MAX_TEXTO e ignora o que não é texto; novoPas
   juntar(e, [{ tipo: 'parcial', texto: 42 }, { tipo: 'parcial' }]);
   assert.equal(e.parcial.length, MAX_TEXTO);
 });
+
+test('juntar: o raciocínio ao vivo do parcial entra depois dos já fechados e o `pensamento` do fim fica no lugar dele', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'inicio' }, { tipo: 'pensamento', texto: 'Primeira volta.' }]);
+  juntar(e, [{ tipo: 'parcial', texto: '', pensamento: 'Agora' }]);
+  assert.equal(e.pensamento, 'Primeira volta.\n\nAgora');
+  juntar(e, [{ tipo: 'parcial', texto: '', pensamento: 'Agora vejo o arquivo' }]);
+  assert.equal(e.pensamento, 'Primeira volta.\n\nAgora vejo o arquivo', 'o vivo é o acumulado: troca, não soma');
+  juntar(e, [{ tipo: 'parcial', texto: 'Li.' }]);
+  assert.equal(e.parcial, 'Li.');
+  assert.equal(e.pensamento, 'Primeira volta.\n\nAgora vejo o arquivo', 'parcial só de texto não mexe no raciocínio');
+  juntar(e, [{ tipo: 'pensamento', texto: 'Agora vejo o arquivo e respondo.' }]);
+  assert.equal(e.pensamento, 'Primeira volta.\n\nAgora vejo o arquivo e respondo.');
+  assert.equal(e.pensamentoVivo, '');
+  juntar(e, [{ tipo: 'inicio' }, { tipo: 'parcial', texto: '', pensamento: 'Turno novo' }]);
+  assert.equal(e.pensamento, 'Turno novo', 'o turno seguinte começa do zero');
+});

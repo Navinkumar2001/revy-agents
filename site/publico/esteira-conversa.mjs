@@ -63,6 +63,9 @@ export function situacaoDoCard({ card, perguntaAberta } = {}) {
   if (estado === 'travou') return card?.parado === true ? { situacao: 'voce', rotulo: 'Parado' } : perguntaAberta?.id ? { situacao: 'voce', rotulo: 'Esperando você' } : { situacao: 'travou', rotulo: 'Travou' };
   if (card?.esperandoVoce === true || Boolean(perguntaAberta?.id) || ['spec-para-aprovar', 'pr-pronta'].includes(estado)) return { situacao: 'voce', rotulo: 'Esperando você' };
   if (estado === 'na-fila') return { situacao: null, rotulo: 'Na fila' };
+  // O card com a PR pronta voltou só para responder ao dono (`respondendo`, do servidor): as etapas seguem todas feitas e o fim do
+  // trilho diz o que ele faz, não "Fazer".
+  if (card?.respondendo === true) return { situacao: 'trabalhando', rotulo: 'Respondendo' };
   return { situacao: 'trabalhando', rotulo: 'Trabalhando' };
 }
 

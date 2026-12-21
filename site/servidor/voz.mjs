@@ -123,8 +123,10 @@ export function textoDaMensagem(m) {
 
 // Cliente do protocolo do gateway (v4): o gateway manda `connect.challenge`, o cliente responde com `connect`
 // (backend local com o token compartilhado, sem dispositivo) e dali em diante é pedido/resposta e eventos.
-// `Socket` é injetável: os testes usam um falso.
-export function abrirGateway({ url = urlDoGateway(), token, Socket = globalThis.WebSocket, tempoDeConexao = 20_000 } = {}) {
+// `Socket` é injetável: os testes usam um falso. `scopes`: o turno do chat pede também operator.admin, como o CLI faz ao
+// trocar o modelo (o gateway só deixa um backend local com o token passar --model).
+export const ESCOPOS_PADRAO = Object.freeze(['operator.read', 'operator.write']);
+export function abrirGateway({ url = urlDoGateway(), token, Socket = globalThis.WebSocket, tempoDeConexao = 20_000, scopes = ESCOPOS_PADRAO } = {}) {
   return new Promise((pronto, falhou) => {
     if (!Socket) return falhou(new Error('sem WebSocket neste Node'));
     if (!token) return falhou(new Error('falta OPENCLAW_GATEWAY_TOKEN'));
@@ -142,13 +144,15 @@ export function abrirGateway({ url = urlDoGateway(), token, Socket = globalThis.
     };
     const limite = setTimeout(() => { falhou(new Error('o gateway não respondeu à conexão')); encerrar(new Error('conexão cortada')); }, tempoDeConexao);
     limite.unref?.();
-    const pedir = (method, params, { timeoutMs = TEMPO_PEDIDO_MS, sinal } = {}) => new Promise((ok, no) => {
+    // `final`: o pedido que o gateway aceita antes de acabar (o `agent`). A primeira resposta, com status "accepted", vai para
+    // `aoAceitar` (traz o runId); a promessa espera a resposta final, com o mesmo id.
+    const pedir = (method, params, { timeoutMs = TEMPO_PEDIDO_MS, sinal, final = false, aoAceitar } = {}) => new Promise((ok, no) => {
       if (fechado) return no(new Error('conexão com o gateway fechada'));
       if (sinal?.aborted) return no(Object.assign(new Error('cancelado'), { name: 'AbortError' }));
       const id = String(++n);
       const relogio = setTimeout(() => { pendentes.delete(id); no(new Error(`o gateway não respondeu a ${method}`)); }, timeoutMs);
       relogio.unref?.();
-      pendentes.set(id, { ok, no, relogio });
+      pendentes.set(id, { ok, no, relogio, final, aoAceitar });
       sinal?.addEventListener('abort', () => { if (pendentes.delete(id)) { clearTimeout(relogio); no(Object.assign(new Error('cancelado'), { name: 'AbortError' })); } }, { once: true });
       try { ws.send(JSON.stringify({ type: 'req', id, method, params })); } catch (e) { pendentes.delete(id); clearTimeout(relogio); no(e); }
     });
@@ -164,15 +168,16 @@ export function abrirGateway({ url = urlDoGateway(), token, Socket = globalThis.
       try { f = JSON.parse(typeof m.data === 'string' ? m.data : String(m.data)); } catch { return; }
       if (!registro(f)) return;
       if (f.type === 'event' && f.event === 'connect.challenge') {
-        pedir('connect', { minProtocol: 4, maxProtocol: 4, client: { id: 'gateway-client', version: '1.0.0', platform: 'node', mode: 'backend' }, role: 'operator', scopes: ['operator.read', 'operator.write'], caps: [], auth: { token } })
+        pedir('connect', { minProtocol: 4, maxProtocol: 4, client: { id: 'gateway-client', version: '1.0.0', platform: 'node', mode: 'backend' }, role: 'operator', scopes: [...scopes], caps: [], auth: { token } })
           .then(() => { aberto = true; clearTimeout(limite); pronto(gateway); }, (e) => { falhou(e); encerrar(e); });
         return;
       }
       if (f.type === 'res') {
         const p = pendentes.get(f.id);
         if (!p) return;
+        if (f.ok && p.final && registro(f.payload) && f.payload.status === 'accepted') { try { p.aoAceitar?.(f.payload); } catch { /* ouvinte não derruba */ } return; }
         pendentes.delete(f.id); clearTimeout(p.relogio);
-        if (f.ok) p.ok(f.payload); else p.no(Object.assign(new Error(f.error?.message ?? 'erro do gateway'), { codigo: f.error?.code, detalhes: f.error?.details, tentarDeNovo: f.error?.retryable === true }));
+        if (f.ok) p.ok(f.payload); else p.no(Object.assign(new Error(f.error?.message ?? 'erro do gateway'), { codigo: f.error?.code, detalhes: f.error?.details, tentarDeNovo: f.error?.retryable === true, payload: f.payload }));
         return;
       }
       if (f.type === 'event') for (const o of [...ouvintes]) { try { o(f); } catch { /* ouvinte não derruba */ } }
