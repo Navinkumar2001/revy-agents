@@ -716,7 +716,9 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
   // nem o 503: a vez do card é do orquestrador (ops/esteira/esteira.mjs), que também segura o deploy com `durante`.
   // `navegador: { saida, perfil }` (no qa e no dev, quando a esteira pede): Chromium próprio da etapa (configMcpDoQa), sem a conta
   // `navegador` nem o Chromium compartilhado; o perfil some no fim, os prints ficam. A etapa qa nunca usa o compartilhado.
-  async function rodarEtapa({ card, etapa, texto, sessao, primeira, extraDirs = [], aoPergunta, aoControle, aoEvento = null, sinal, navegador = null }) {
+  // `pluginDirs`: o plugin com as skills que só o motor tem (ops/esteira/skills-do-motor.mjs), além do superpowers; só vale
+  // dentro de estado/esteira/.
+  async function rodarEtapa({ card, etapa, texto, sessao, primeira, extraDirs = [], pluginDirs = [], aoPergunta, aoControle, aoEvento = null, sinal, navegador = null }) {
     const id = String(card.conversa).toLowerCase();
     // Card sem repo espera a resposta do dono (a etapa nem começa); slug torto nunca chega ao gh nem ao git.
     if (!repoValido(card.repo)) throw new Error('O card não tem um repo válido: escolha o repo antes de rodar a etapa.');
@@ -780,7 +782,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     esquecerAjudantes(raiz, sessao);
     try {
       // Texto ao vivo (`parciais`), como no chat: só vai aos passos da conversa do card (passosDoTurno), nunca à esteira.
-      let r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, parciais: true, sinal,
+      let r = await rodar({ bin, binArgs, cwd: p.cwd, texto, sessao, primeira, settings, esteira: true, livre: true, leitura: false, mcpConfig, sistema, pluginDirs: [PASTA_SUPERPOWERS, ...pluginDirs.filter((d) => dentroDe(pastaEsteira(raiz), d))], extraDirs, modelo: modeloClaude, provedor, esforco: esforco ?? undefined, parciais: true, sinal,
         aoEvento: aoEventoDoTurno, aoPergunta, aoControle, ...(envConta && { env: envConta }),
         aoSessao: () => ciclo.iniciou(id) });
       ciclo.iniciou(id);

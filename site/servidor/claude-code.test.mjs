@@ -1049,6 +1049,18 @@ test('rodarEtapa: o modelo do card vai ao rodar e ao andamento; Claude Code, car
   assert.deepEqual(registros.map((r) => r.modelo), Array(7).fill('claude-code'));
 });
 
+test('rodarEtapa: o plugin das skills do motor vai depois do superpowers; fora de estado/esteira não entra', async (t) => {
+  const raiz = pasta(t), recebidos = [];
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo, clonar: async () => {}, rodar: async (o) => { recebidos.push(o.pluginDirs); return ok(o); } });
+  const doCard = join(raiz, 'estado', 'esteira', '7', 'skills-do-motor');
+  const etapa = (pluginDirs) => cc.rodarEtapa({ card: CARD, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], ...(pluginDirs && { pluginDirs }), sinal: new AbortController().signal });
+  await etapa(undefined);
+  await etapa([doCard]);
+  await etapa([join(raiz, 'fora'), doCard]);
+  assert.deepEqual(recebidos, [[PASTA_SUPERPOWERS], [PASTA_SUPERPOWERS, doCard], [PASTA_SUPERPOWERS, doCard]]);
+});
+
 test('rodarEtapa: o esforço do card vai ao rodar e ao andamento; card antigo sem esforço roda sem --effort', async (t) => {
   const raiz = pasta(t), recebidos = [], registros = [];
   const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
@@ -1075,6 +1087,21 @@ test('rodarEtapa com claude-code-deepseek: provedor do OpenCode, pasta própria,
   assert.deepEqual(gravados, [], 'o uso não vai para a conta de ninguém');
   const { modelo, modeloClaude, esforco, conta } = durante[0];
   assert.deepEqual({ modelo, modeloClaude, esforco, conta }, { modelo: 'claude-code-deepseek', modeloClaude: null, esforco: 'max', conta: undefined });
+});
+
+test('rodarEtapa com claude-code-deepseek: o plugin das skills do motor chega ao argv do claude, com a pasta do OpenCode', async (t) => {
+  const raiz = pasta(t), registro = join(raiz, 'registro.jsonl'), doCard = join(raiz, 'estado', 'esteira', '7', 'skills-do-motor');
+  mkdirSync(doCard, { recursive: true });
+  mkdirSync(join(raiz, 'config'), { recursive: true }); writeFileSync(join(raiz, 'config', 'cliente.json'), JSON.stringify(CLIENTE_DO_DONO));
+  const ciclo = { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) };
+  const envs = [];
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: { OPENCODE_API_KEY: 'oc-x' }, estadoPassos: () => raiz, login: logado, ciclo, binario: process.execPath, binArgs: [FALSO], reposDir: join(raiz, 'repos'), clonar: async () => {},
+    rodar: (o) => { envs.push(o.env); return rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ registro, roteiro: [{ esperarStdin: 'user' }, { escrever: RESULTADO_ETAPA }] }) } }); } });
+  await cc.rodarEtapa({ card: { ...CARD, modelo: 'claude-code-deepseek' }, etapa: 'grill', texto: '/grilling', sessao: CONVERSA, primeira: true, extraDirs: [], pluginDirs: [doCard], aoPergunta: async () => null, aoControle: () => {}, sinal: new AbortController().signal });
+  const reg = JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').pop());
+  const plugins = reg.args.flatMap((a, i) => (a === '--plugin-dir' ? [reg.args[i + 1]] : []));
+  assert.deepEqual(plugins, [PASTA_SUPERPOWERS, doCard]);
+  assert.ok(envs[0].CLAUDE_CONFIG_DIR.replace(/\\/g, '/').endsWith('/casa/.claude-opencode'));
 });
 
 test('rodarEtapa com claude-code-deepseek sem OPENCODE_API_KEY: falha com a frase da chave, sem preparar nem rodar na conta', async (t) => {
