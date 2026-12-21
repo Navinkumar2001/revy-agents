@@ -62,3 +62,13 @@ test('semRespostaNoMeio: leu e foi para a próxima ferramenta sem escrever nada 
   assert.deepEqual(semRespostaNoMeio([P, { tipo: 'lida', id: 'm1' }, T('  '), { tipo: 'lida', id: 'm2' }, P, { tipo: 'lida', id: 'm3' }, T('ok')]), ['m1', 'm2']);
   assert.deepEqual(semRespostaNoMeio(null), []);
 });
+
+test('semRespostaNoMeio: depois do lembrete (cutucada) vale de novo a regra; respondeu, sai da lista; calou de novo, volta', () => {
+  const P = { tipo: 'passo' }, T = (texto) => ({ tipo: 'texto', texto });
+  const base = [P, { tipo: 'lida', id: 'm1' }, P, { tipo: 'cutucada', ids: ['m1'] }];
+  assert.deepEqual(semRespostaNoMeio([...base, T('Li 3 de 7.'), P]), []);
+  assert.deepEqual(semRespostaNoMeio([...base, P]), ['m1']);
+  assert.deepEqual(semRespostaNoMeio(base), [], 'leu o lembrete e fechou o turno: a final responde');
+  // Lembrete de uma que não estava calada não muda nada.
+  assert.deepEqual(semRespostaNoMeio([P, { tipo: 'lida', id: 'm1' }, T('ok'), { tipo: 'cutucada', ids: ['m1'] }, P]), []);
+});

@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { criarClaudeCode, OUVIU_NO_MEIO, PAROU_PARA_OUVIR, RESPONDA_O_MEIO } from './claude-code.mjs';
+import { criarClaudeCode, CUTUCADA, OUVIU_NO_MEIO, PAROU_PARA_OUVIR, RESPONDA_O_MEIO } from './claude-code.mjs';
 import { rodar as rodarReal } from '../../ops/claude-code/execucao.mjs';
 import { lerPassos } from '../../ops/agente/passos.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
@@ -59,6 +59,7 @@ function ccComRoteiro(t, roteiro, extra = {}) {
 }
 const S = 'sess-falsa';
 const L = {
+  pensouEFoi: (pensou, id) => JSON.stringify({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'thinking', thinking: pensou }, { type: 'tool_use', id, name: 'Read', input: { file_path: 'a.txt' } }] }, session_id: S }),
   ferramenta: (id = 't1') => JSON.stringify({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: 'a.txt' } }] }, session_id: S }),
   saida: (id = 't1') => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] }, session_id: S }),
   fala: (texto, id = 'm-fala') => JSON.stringify({ type: 'assistant', message: { id, content: [{ type: 'text', text: texto }] }, session_id: S }),
@@ -155,6 +156,71 @@ test('no meio sem resposta (produção, 21 dez): leu, seguiu para a próxima fer
   assert.ok(segundo.args.includes('--resume'), 'na mesma sessão');
   assert.ok(segundo.entrada.includes(RESPONDA_O_MEIO(['quantos já leu?'])), 'o pedido cita a mensagem');
   assert.ok(!lerPassos(raiz, CONVERSA, 0).eventos.some((e) => e.tipo === 'parcial' && /Li 6 de 7/.test(e.texto ?? '')), 'o texto do turno curto não passa pela tela ao vivo');
+});
+
+test('no meio calada: na hora em que ele vai à próxima ferramenta sem responder, o lembrete vai pelo stdin; ele responde um passo depois e o turno curto do fim não roda', async (t) => {
+  const raiz = raizComAgente(t), registro = join(raiz, 'registro.jsonl');
+  // Leu a mensagem com o resultado da 2ª leitura e foi à 3ª calado; o painel manda o lembrete; com o resultado da 3ª ele o lê e
+  // responde antes da 4ª.
+  const roteiro = [{ esperarStdin: 'user' }, { escrever: L.ferramenta('t1') }, { escrever: L.saida('t1') }, { escrever: L.fala('Arquivo 1.', 'm-1') },
+    { escrever: L.ferramenta('t2') }, { esperarStdin: 'user' }, { escrever: L.saida('t2') },
+    { escrever: L.ferramenta('t3') }, { esperarStdin: 'user' }, { escrever: L.saida('t3') },
+    { escrever: L.fala('Li 2 de 4; estou no 3º.', 'm-r') }, { escrever: L.ferramenta('t4') }, { escrever: L.saida('t4') },
+    { escrever: L.fala('Resumo dos 4.', 'm-fim') }, { escrever: L.fim('Resumo dos 4.') }];
+  let n = 0;
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz }), segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {},
+    rodar: (o) => { n++; return rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ roteiro, registro }) } }); } });
+  t.after(() => cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }));
+  const turno = cc.enviar({ texto: 'leia os 4', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  for (let i = 0; i < 300 && lerPassos(raiz, CONVERSA, 0).eventos.filter((e) => e.tipo === 'passo' && e.fase === 'inicio').length < 2; i++) await esperar(10);
+  const m = cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'quantos já leu?' });
+  const r = await turno;
+  assert.equal(n, 1, 'sem turno curto no fim');
+  assert.equal(r.respostaAoMeio, undefined);
+  assert.deepEqual(users(JSON.parse(readFileSync(registro, 'utf8').trim().split('\n')[0])).slice(1), [doMeio('quantos já leu?'), CUTUCADA(['quantos já leu?'])], 'um lembrete só, depois da mensagem');
+  assert.deepEqual(r.noMeio.map((x) => x.id), [m.id], 'o lembrete não é mensagem do dono');
+  assert.deepEqual(r.partes, [{ fala: '' }, { meio: m.id }, { fala: 'Li 2 de 4; estou no 3º.' }, { fala: 'Resumo dos 4.' }], 'a resposta fica logo depois da mensagem');
+  assert.ok(!lerPassos(raiz, CONVERSA, 0).eventos.some((e) => e.tipo === 'lida' && e.id !== m.id), 'a tela não vê o lembrete como lida');
+});
+
+test('no meio respondida no pensamento (o Opus num brain de verdade): o pensamento curto vira a resposta, antes da ferramenta, sem lembrete', async (t) => {
+  const raiz = raizComAgente(t), registro = join(raiz, 'registro.jsonl');
+  const roteiro = [{ esperarStdin: 'user' }, { escrever: L.ferramenta('t1') }, { esperarStdin: 'user' }, { escrever: L.saida('t1') },
+    { escrever: L.pensouEFoi('Já li 1 de 3 (IDENTITY); sigo com o SOUL.', 't2') }, { escrever: L.saida('t2') },
+    { escrever: L.pensouEFoi(`${'raciocínio longo '.repeat(60)}`, 't3') }, { escrever: L.saida('t3') },
+    { escrever: L.fala('Resumo.', 'm-fim') }, { escrever: L.fim('Resumo.') }];
+  let n = 0;
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz }), segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {},
+    rodar: (o) => { n++; return rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ roteiro, registro }) } }); } });
+  t.after(() => cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }));
+  const turno = cc.enviar({ texto: 'leia os 3', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  await noPasso(raiz);
+  const m = cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'quantos?' });
+  const r = await turno;
+  assert.equal(n, 1); assert.equal(r.respostaAoMeio, undefined);
+  assert.deepEqual(users(JSON.parse(readFileSync(registro, 'utf8').trim().split('\n')[0])).slice(1), [doMeio('quantos?')], 'sem lembrete');
+  assert.deepEqual(r.partes, [{ fala: '' }, { meio: m.id }, { fala: 'Já li 1 de 3 (IDENTITY); sigo com o SOUL.' }, { fala: 'Resumo.' }]);
+  const ev = lerPassos(raiz, CONVERSA, 0).eventos.filter((e) => e.tipo === 'texto' || (e.tipo === 'passo' && e.fase === 'inicio') || e.tipo === 'lida').map((e) => e.tipo === 'texto' ? `texto:${e.texto.slice(0, 12)}` : e.tipo);
+  assert.deepEqual(ev, ['passo', 'lida', 'texto:Já li 1 de 3', 'passo', 'passo'], 'a tela recebe a resposta antes da ferramenta; o pensamento longo não vira fala');
+});
+
+test('no meio calada mesmo com o lembrete: o turno curto do fim responde', async (t) => {
+  const raiz = raizComAgente(t), registro = join(raiz, 'registro.jsonl');
+  const roteiro = [{ esperarStdin: 'user' }, { escrever: L.ferramenta('t1') }, { esperarStdin: 'user' }, { escrever: L.saida('t1') },
+    { escrever: L.ferramenta('t2') }, { esperarStdin: 'user' }, { escrever: L.saida('t2') }, { escrever: L.ferramenta('t3') }, { escrever: L.saida('t3') },
+    { escrever: L.fala('Resumo.', 'm-fim') }, { escrever: L.fim('Resumo.') }];
+  const curto = [L.fala('Li 1 de 3.', 'm-r'), L.fim('Li 1 de 3.')];
+  let n = 0;
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz }), segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {},
+    rodar: (o) => { n++; return rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify(n === 1 ? { roteiro, registro } : { linhas: curto }) } }); } });
+  t.after(() => cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }));
+  const turno = cc.enviar({ texto: 'leia os 3', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  await noPasso(raiz);
+  const m = cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'quantos?' });
+  const r = await turno;
+  assert.deepEqual(users(JSON.parse(readFileSync(registro, 'utf8').trim().split('\n')[0])).slice(1), [doMeio('quantos?'), CUTUCADA(['quantos?'])], 'um lembrete só, mesmo calada de novo');
+  assert.equal(n, 2);
+  assert.deepEqual(r.respostaAoMeio, { texto: 'Li 1 de 3.', ids: [m.id] });
 });
 
 test('no meio respondida: texto logo depois da lida, ou a lida fechando o turno, não roda o turno curto', async (t) => {
