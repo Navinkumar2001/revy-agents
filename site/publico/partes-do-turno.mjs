@@ -40,3 +40,17 @@ export function itensDosPassos(passos, cortes = []) {
   cortarAte(Infinity);
   return itens;
 }
+
+// As mensagens do meio que ele leu e deixou sem resposta: depois da lida, a primeira coisa que ele fez foi outra ferramenta, sem
+// escrever nada antes. Quem ele leu e logo respondeu em texto, ou leu e fechou o turno (a resposta final já é a resposta a ela),
+// está respondida. O servidor (claude-code.mjs) roda um turno curto na mesma sessão para cada turno com alguma destas.
+export function semRespostaNoMeio(itens) {
+  const lista = Array.isArray(itens) ? itens : [], caladas = [];
+  let esperando = [];
+  for (const it of lista) {
+    if (it?.tipo === 'lida') { if (typeof it.id === 'string') esperando.push(it.id); }
+    else if (it?.tipo === 'texto' && String(it.texto ?? '').trim()) esperando = [];
+    else if (it?.tipo === 'passo') { caladas.push(...esperando); esperando = []; }
+  }
+  return caladas;
+}

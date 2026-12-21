@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { criarClaudeCode, OUVIU_NO_MEIO, PAROU_PARA_OUVIR } from './claude-code.mjs';
+import { criarClaudeCode, OUVIU_NO_MEIO, PAROU_PARA_OUVIR, RESPONDA_O_MEIO } from './claude-code.mjs';
 import { rodar as rodarReal } from '../../ops/claude-code/execucao.mjs';
 import { lerPassos } from '../../ops/agente/passos.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
@@ -128,6 +128,51 @@ test('no meio: o que ele escreveu antes de ler (turno fechando) fica no bloco de
   const r = await turno;
   assert.equal(r.mensagem, 'Banana.');
   assert.deepEqual(r.partes, [{ fala: 'Oi.' }, { meio: m.id }, { fala: 'Banana.' }]);
+});
+
+test('no meio sem resposta (produção, 21 dez): leu, seguiu para a próxima ferramenta calado; um turno curto na mesma sessão responde', async (t) => {
+  const raiz = raizComAgente(t), registro = join(raiz, 'registro.jsonl');
+  // 1º processo: cinco leituras com uma linha cada; a mensagem é lida na 6ª e ele vai direto à 7ª, sem texto (o arquivo de passos de produção).
+  const principal = [{ esperarStdin: 'user' }];
+  for (let i = 1; i <= 5; i++) principal.push({ escrever: L.ferramenta(`t${i}`) }, { escrever: L.saida(`t${i}`) }, { escrever: L.fala(`Arquivo ${i}.`, `m-${i}`) });
+  principal.push({ escrever: L.ferramenta('t6') }, { esperarStdin: 'user' }, { escrever: L.saida('t6') });
+  principal.push({ escrever: L.ferramenta('t7') }, { escrever: L.saida('t7') }, { escrever: L.fala('Resumo dos 7.', 'm-fim') }, { escrever: L.fim('Resumo dos 7.') });
+  // 2º processo (--resume, stdin com o pedido): a resposta curta.
+  const curto = [L.fala('Li 6 de 7; falta o SKILLS.md.', 'm-r'), L.fim('Li 6 de 7; falta o SKILLS.md.')];
+  let n = 0;
+  const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz }), segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {},
+    rodar: (o) => { n++; return rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify(n === 1 ? { roteiro: principal, registro } : { linhas: curto, registro }) } }); } });
+  t.after(() => cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }));
+  const turno = cc.enviar({ texto: 'leia os 7', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  for (let i = 0; i < 300 && lerPassos(raiz, CONVERSA, 0).eventos.filter((e) => e.tipo === 'passo' && e.fase === 'inicio').length < 6; i++) await esperar(10);
+  const m = cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'quantos já leu?' });
+  const r = await turno;
+  assert.equal(n, 2, 'rodou o turno curto');
+  assert.equal(r.mensagem, 'Resumo dos 7.');
+  assert.deepEqual(r.respostaAoMeio, { texto: 'Li 6 de 7; falta o SKILLS.md.', ids: [m.id] });
+  assert.equal(r.partes.at(-1).fala, 'Resumo dos 7.');
+  const [, segundo] = readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.ok(segundo.args.includes('--resume'), 'na mesma sessão');
+  assert.ok(segundo.entrada.includes(RESPONDA_O_MEIO(['quantos já leu?'])), 'o pedido cita a mensagem');
+  assert.ok(!lerPassos(raiz, CONVERSA, 0).eventos.some((e) => e.tipo === 'parcial' && /Li 6 de 7/.test(e.texto ?? '')), 'o texto do turno curto não passa pela tela ao vivo');
+});
+
+test('no meio respondida: texto logo depois da lida, ou a lida fechando o turno, não roda o turno curto', async (t) => {
+  for (const depois of [
+    [{ escrever: L.fala('Li 1.', 'm-r') }, { escrever: L.ferramenta('t2') }, { escrever: L.saida('t2') }, { escrever: L.fala('Fim.', 'm-f') }, { escrever: L.fim('Fim.') }],
+    [{ escrever: L.fala('Fim, li 1.', 'm-f') }, { escrever: L.fim('Fim, li 1.') }],
+  ]) {
+    let n = 0;
+    const raiz = raizComAgente(t);
+    const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz }), segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {},
+      rodar: (o) => { n++; return rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ roteiro: [{ esperarStdin: 'user' }, { escrever: L.ferramenta('t1') }, { esperarStdin: 'user' }, { escrever: L.saida('t1') }, ...depois] }) } }); } });
+    t.after(() => cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }));
+    const turno = cc.enviar({ texto: 'leia', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+    await noPasso(raiz);
+    cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'quantos?' });
+    const r = await turno;
+    assert.equal(n, 1); assert.equal(r.respostaAoMeio, undefined);
+  }
 });
 
 test('no meio com anexo: o mesmo formato do envio normal (a nota com o caminho antes do texto)', async (t) => {
