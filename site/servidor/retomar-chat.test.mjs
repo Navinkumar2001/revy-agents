@@ -228,7 +228,7 @@ test('turnos em curso: o do painel vivo não é órfão, o de pid morto é; arqu
 async function retomadaCom(t, turno, extra = {}) {
   const dir = pasta(t), morto = await pidMorto();
   criarTurnosEmCurso({ pasta: dir, pid: morto }).abrir({ dono: 'ana', conversa: CONVERSA, agente: AGENTE, texto: 'resume o relatório', desde: Date.now() - 5000, comecou: Date.now() - 5000, ...turno });
-  const gravados = [], rodados = [], marcas = [], parados = [], mortos = [], ordem = [];
+  const gravados = [], rodados = [], marcas = [], parados = [], mortos = [], ordem = [], abortados = [];
   const r = criarRetomada({
     turnos: criarTurnosEmCurso({ pasta: dir }), esperar: () => esperar(5),
     lerGateway: extra.lerGateway ?? (async () => ({ estado: 'perdido' })),
@@ -236,10 +236,11 @@ async function retomadaCom(t, turno, extra = {}) {
     gravar: async (tt, res) => { gravados.push([tt, res]); },
     marcar: (tt, modo, lidas) => marcas.push([modo, lidas]),
     pararUnidade: async (u) => { ordem.push(`parar ${u}`); parados.push(u); },
+    abortarNoGateway: async (tt) => { ordem.push('abortar'); abortados.push(tt.conversa); },
     matarOrfao: async (tt) => { ordem.push(`matar ${tt.processo.pid}`); mortos.push(tt.processo.pid); },
     log: () => {}, ...extra.opcoes,
   });
-  return { r, dir, gravados, rodados, marcas, parados, mortos, ordem };
+  return { r, dir, gravados, rodados, marcas, parados, mortos, ordem, abortados };
 }
 
 test('OpenClaw: o gateway seguiu e acabou sozinho; a resposta dele vai para a conversa, sem rodar de novo', async (t) => {
@@ -394,6 +395,32 @@ test('Parar com o gateway ainda rodando: o scope do CLI é parado (o CLI aborta 
   assert.deepEqual(parados, ['brain-chat-u1']);
   assert.equal(rodados.length, 0);
   assert.equal(gravados[0][1].mensagem, PARADO);
+});
+
+test('Parar com o gateway ainda rodando um turno do WebSocket (sem scope): o chat.abort da sessão aborta e a conversa fica com o parado', async (t) => {
+  const { r, gravados, rodados, parados, abortados } = await retomadaCom(t, { motor: 'openclaw', entrada: `ana--${AGENTE}` }, { lerGateway: async () => ({ estado: 'rodando' }) });
+  const indo = r.retomar();
+  await esperar(20);
+  assert.equal(r.cancelar('ana', CONVERSA), true);
+  await indo;
+  assert.deepEqual(parados, []);
+  assert.deepEqual(abortados, [CONVERSA]);
+  assert.equal(rodados.length, 0);
+  assert.equal(gravados[0][1].mensagem, PARADO);
+});
+
+test('turno do WebSocket que passou do teto da espera: aborta no gateway antes de rodar de novo, uma vez', async (t) => {
+  const { r, rodados, ordem, abortados } = await retomadaCom(t, { motor: 'openclaw', entrada: `ana--${AGENTE}`, desde: Date.now() - 20 * 60_000 }, { lerGateway: async () => ({ estado: 'rodando' }) });
+  await r.retomar();
+  assert.deepEqual(abortados, [CONVERSA]);
+  assert.equal(rodados.length, 1);
+  assert.deepEqual(ordem, ['abortar', 'rodar']);
+});
+
+test('abortar no gateway que falha não impede a retomada', async (t) => {
+  const { r, rodados } = await retomadaCom(t, { motor: 'openclaw', desde: Date.now() - 20 * 60_000 }, { lerGateway: async () => ({ estado: 'rodando' }), opcoes: { abortarNoGateway: async () => { throw new Error('gateway fora'); } } });
+  await r.retomar();
+  assert.equal(rodados.length, 1);
 });
 
 // ---------- passos: o turno retomado é um só ----------

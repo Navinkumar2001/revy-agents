@@ -5,10 +5,11 @@
 // do começo da rota até a troca ir para o banco: quem, conversa, agente, motor, o pedido e o que mais o envio precisa para
 // rodar de novo, o pid do painel e a hora. O painel que morre deixa o arquivo; na subida, o de pid morto é órfão. Para cada um:
 //
-//   OpenClaw: o turno roda no gateway. O CLI que o painel chama fica num scope próprio (agente.mjs) e não morre com o painel,
-//     então o gateway segue: a retomada espera ele acabar e copia a resposta da sessão (ops/agente/turno-no-gateway.mjs).
-//     Gateway que cortou o turno (reiniciou junto, ou o CLI morreu e abortou) ou que nem o recebeu: roda de novo na mesma
-//     sessão, com a nota de reinício.
+//   OpenClaw: o turno roda no gateway. O painel manda o turno pelo WebSocket (agente.mjs): o painel que morre só derruba o
+//     socket, e o gateway não aborta turno de quem caiu. Com BRAIN_CHAT_PELO_CLI=1, o CLI fica num scope próprio e também
+//     não morre com o painel. Nos dois, o gateway segue: a retomada espera ele acabar e copia a resposta da sessão
+//     (ops/agente/turno-no-gateway.mjs). Gateway que cortou o turno (reiniciou junto, ou o CLI morreu e abortou) ou que nem
+//     o recebeu: roda de novo na mesma sessão, com a nota de reinício.
 //   Claude Code: o processo morre (a subida para os scopes órfãos, pararEscoposOrfaos). No desktop, sem systemd, ele pode
 //     seguir vivo: a retomada o mata pelo pid gravado (só se ainda for aquele claude) antes de rodar de novo na mesma sessão
 //     (--resume) com a nota. As mensagens do meio do turno vão para a conversa; as que ele não chegou a ler entram na nota.
@@ -105,9 +106,10 @@ export function criarTurnosEmCurso({ pasta, pid = process.pid, vivo = processoVi
 // `rodar(turno, { nota, meioAntes, unidade, aoMeio })`: o envio de novo, pelo mesmo caminho da rota (agente.enviar ou
 // claudeCode.enviar). `gravar(turno, r)`: a troca no banco, o push e a proposta de rotina, como a rota faz. `lerGateway(turno)`:
 // turnoNoGateway. `marcar(turno, modo, lidas)`: a linha "o painel reiniciou" nos passos ao vivo. `pararUnidade`: corta o CLI do
-// gateway que ficou rodando (o CLI parado aborta o turno no gateway).
+// gateway que ficou rodando (o CLI parado aborta o turno no gateway). `abortarNoGateway(turno)`: o chat.abort da sessão, para o
+// turno que veio pelo WebSocket e não tem processo a parar.
 export function criarRetomada({
-  turnos, agora = Date.now, lerGateway, rodar, gravar, marcar = () => {}, pararUnidade = async () => {}, matarOrfao = async () => {}, durante = (fn) => fn(),
+  turnos, agora = Date.now, lerGateway, rodar, gravar, marcar = () => {}, pararUnidade = async () => {}, abortarNoGateway = async () => {}, matarOrfao = async () => {}, durante = (fn) => fn(),
   esperar = (ms) => new Promise((ok) => setTimeout(ok, ms)), log = (m) => console.error(m),
   tetoMs = 60 * 60_000, esperaGatewayMs = 12 * 60_000, intervaloMs = 3000, tentativas = 12, esperaTentativaMs = 15_000, maxRetomadas = 2,
 }) {
@@ -154,8 +156,12 @@ export function criarRetomada({
               await marcarSeguro(t, "seguiu");
               while (g.estado === "rodando" && !p.cancelado && agora() - t.desde < esperaGatewayMs) { await esperar(intervaloMs); g = await lerGateway(t); }
             }
-            // Ainda rodando (passou do teto, ou Parar): o CLI parado aborta o turno no gateway antes de qualquer coisa nova.
-            if (g.estado === "rodando" && t.unidade) await pararUnidade(t.unidade);
+            // Ainda rodando (passou do teto, ou Parar): o turno é abortado no gateway antes de qualquer coisa nova. O do CLI, parando
+            // o scope; o do WebSocket (e o do CLI que não parou), pelo chat.abort da sessão.
+            if (g.estado === "rodando") {
+              if (t.unidade) await pararUnidade(t.unidade);
+              try { await abortarNoGateway(t); } catch { /* melhor esforço */ }
+            }
             if (p.cancelado) return await parado(t);
             if (g.estado === "pronto") { turnos.apagarContinuar?.(t.conversa); return await gravar(t, comMeio(t, { mensagem: g.texto, modelo: g.modelo ?? t.escolha?.modelo ?? null, recuperada: true })); }
           }
