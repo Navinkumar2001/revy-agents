@@ -1,4 +1,4 @@
-import { lerPassos } from '../../ops/agente/passos.mjs';
+import { lerPassos, registrarPasso } from '../../ops/agente/passos.mjs';
 import { ehFalhaDoGateway, fraseDaFalhaDefinitiva } from './falha-do-modelo.mjs';
 import { registrarTempo, tempoDoTurno } from '../../ops/operacao/tempos.mjs';
 import { spawn, spawnSync } from 'node:child_process';
@@ -23,6 +23,11 @@ import { AVISO_RETOMOU, lerNotaDoHistorico } from './historico-da-conversa.mjs';
 import { ambienteComRaizes, scriptDoMotor } from "../../ops/comum/raizes.mjs";
 import { lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { abrirGateway, urlDoGateway } from './voz.mjs';
+import { TEMPO_MAX_DO_TURNO_MS } from '../../ops/claude-code/tempo-do-turno.mjs';
+import { partesDoTurno, semRespostaNoMeio } from '../publico/partes-do-turno.mjs';
+import { CUTUCADA, OUVIU_NO_MEIO, PULOU_PARA_O_MEIO, RESPONDA_O_MEIO } from './meio-do-turno.mjs';
+// Sob demanda: o leitor da transcrição puxa o histórico do canal, que puxa o pg, e o painel sobe sem o banco.
+const meioNoGateway = async (opcoes) => (await import('../../ops/agente/turno-no-gateway.mjs')).meioNoGateway(opcoes);
 
 const LIMITE_TEXTO = 4000;
 // O agente também atende pelo Telegram: só o painel avisa que markdown rende.
@@ -83,8 +88,11 @@ function recadoDeCriacao(raiz, criar, projeto) {
 // `escolha` ({ modelo, esforco }) vira --model e --thinking, que valem só para esta chamada (medido em 19 out:
 // o Haiku e o DeepSeek aceitaram --thinking max). Devolve o texto, o custo (agentMeta.costUsd) e o modelo que respondeu.
 // O bash é o do Git: o do PATH, no Windows, costuma ser o WSL, e lá o ops/agente/gateway.sh não roda.
-// O teto do turno (timeoutSeconds, 600 s) mais folga, para quem corta ser o gateway. Vale também para o turno pelo socket.
-const TEMPO_DO_CLI = 660_000;
+// O teto do turno do chat do painel: 2 horas, o mesmo do Claude Code (ops/claude-code/tempo-do-turno.mjs; pedido do dono em
+// 21 dez 2026). Vai em cada turno (`--timeout` no CLI, `timeoutMs` no chat.send), por cima do timeoutSeconds da config (600 s),
+// que segue valendo para Telegram, WhatsApp e rotinas. O processo e o relógio do painel esperam um minuto a mais, para quem
+// corta ser o gateway.
+const TEMPO_DO_CLI = TEMPO_MAX_DO_TURNO_MS + 60_000;
 // O gateway.sh é do motor; roda com cwd no workspace e as duas raízes no ambiente.
 const GATEWAY = () => scriptDoMotor('ops/agente/gateway.sh', { barra: true });
 // Turno do chat (com `unidade`) na VPS: o CLI roda num scope do systemd do usuário, fora do cgroup do painel. Reiniciar o
@@ -112,7 +120,7 @@ export function perguntarAoGateway(raiz, bash = acharBash() ?? 'bash', { gerar =
   return (pessoa, texto, conversa, sinal, escolha, entrada, { unidade = null } = {}) => new Promise((ok, falha) => {
     const modelo = escolha?.modelo ? ['--model', escolha.modelo, ...(escolha.esforco ? ['--thinking', escolha.esforco] : [])] : [];
     const env = ambienteComRaizes(raiz);
-    const args = [GATEWAY(), 'agent', '--agent', entrada ?? pessoa, '--session-id', conversa, '--message', texto, ...modelo, '--json'];
+    const args = [GATEWAY(), 'agent', '--agent', entrada ?? pessoa, '--session-id', conversa, '--message', texto, ...modelo, '--timeout', String(TEMPO_MAX_DO_TURNO_MS / 1000), '--json'];
     const rodarCli = (cli) => {
       const filho = gerar(cli.comando, cli.args, { cwd: raiz, env, timeout: TEMPO_DO_CLI, signal: sinal, stdio: ['ignore', 'pipe', 'pipe'] });
       const partes = []; let tamanho = 0, erros = '';
@@ -202,15 +210,70 @@ export async function estadoDaChave(gw, sessionKey, agentId) {
   try {
     const r = await gw.pedir('sessions.describe', { key: sessionKey, agentId }, { timeoutMs: 5000 });
     const id = r?.session?.sessionId;
-    if (typeof id === 'string' && id) return { id };
+    if (typeof id === 'string' && id) return { id, ...(Number.isFinite(r.session.estimatedCostUsd) && { custo: r.session.estimatedCostUsd }) };
     return r && typeof r === 'object' && Object.hasOwn(r, 'session') && r.session === null ? { sem: true } : null;
   } catch { return null; }
 }
 export async function sessaoDaChave(gw, sessionKey, agentId) { return (await estadoDaChave(gw, sessionKey, agentId))?.id ?? null; }
 
+// --- O turno do chat que ouve o dono no meio (chat.send) ---
+// O `agent` não deixa conduzir o turno: o OpenClaw 2026.9.6 só põe uma mensagem nova dentro do turno em curso (queue mode
+// `steer`, docs/concepts/queue-steering.md) quando o turno nasceu de um chat.send; contra um turno do `agent`, o chat.send
+// esperava ele acabar e rodava como outro turno (medido em 21 dez 2026 num gateway de teste). Por isso o turno do chat do painel
+// vai por chat.send, e cada mensagem do meio também, na mesma chave: o gateway a entrega na próxima fronteira entre ferramentas
+// (a ferramenta que ainda não começou volta "Skipped to process an incoming message." e o modelo a vê antes da próxima chamada).
+// O chat.send não leva o modelo: ele vai antes para a sessão (sessions.patch), que o guarda. O fim vem do agent.wait (status e
+// a última fala do modelo, terminalReply.text, a mesma do `agent`); modelo, contexto e custo, do sessions.describe depois.
+// `meio.fechar()`: o turno acabou (bem, com erro ou parado), ainda com a conexão aberta. `meio.abrir(controle)`: o turno começou a rodar (o primeiro evento dele); antes disso a mensagem nova não seria conduzida, e
+// sim posta na fila do gateway. `controle.enviar(texto, id)` manda uma do meio (id = idempotencyKey; a transcrição a grava como
+// "<id>:user"); `controle.retirar(id)` tira da fila do gateway a que ele não chegou a pôr no turno (chat.abort com o runId dela).
+export const MAX_ESPERA_DO_CHAT_SEND_MS = 60_000;
+async function rodarPeloChat({ gw, sessionKey, agentId, mensagem, escolha, runId, sinal, meio, custoAntes, teto, aoAceito }) {
+  if (escolha?.modelo) await gw.pedir('sessions.patch', { key: sessionKey, model: escolha.modelo }, { timeoutMs: 10_000, sinal });
+  let aberto = false, acabou = false;
+  const controle = {
+    enviar: async (texto, id) => {
+      if (acabou) return false;
+      const r = await gw.pedir('chat.send', { sessionKey, agentId, message: texto, deliver: false, idempotencyKey: id, queueMode: 'steer', suppressCommandInterpretation: true }, { timeoutMs: 30_000 });
+      return Boolean(r && typeof r === 'object');
+    },
+    retirar: async (id) => {
+      try { const a = await gw.pedir('chat.abort', { sessionKey, runId: id }, { timeoutMs: 5000 }); return a?.aborted === true; } catch { return false; }
+    },
+  };
+  const abrir = () => { if (aberto || acabou) return; aberto = true; try { meio.abrir?.(controle); } catch { /* quem ouve não derruba o turno */ } };
+  // O `run_status` (preparando a área e o contexto) chega antes de o turno rodar; o `start` do lifecycle, ou qualquer saída do
+  // modelo, já é o turno rodando.
+  let alvo = runId;
+  const rodando = (p) => p?.runId === alvo && p.stream !== 'run_status' && (p.stream !== 'lifecycle' || p.data?.phase === 'start');
+  const desligar = gw.ouvir?.((f) => { if (f?.event === 'agent' && rodando(f.payload)) abrir(); }) ?? (() => {});
+  try {
+    const a = await gw.pedir('chat.send', { sessionKey, agentId, message: mensagem, deliver: false, idempotencyKey: runId, ...(escolha?.esforco && { thinking: escolha.esforco }), suppressCommandInterpretation: true, timeoutMs: teto }, { timeoutMs: MAX_ESPERA_DO_CHAT_SEND_MS, sinal });
+    const run = typeof a?.runId === 'string' && a.runId ? a.runId : runId;
+    alvo = run;
+    aoAceito({ runId: run, sessionKey });
+    const w = await gw.pedir('agent.wait', { runId: run, timeoutMs: teto + 30_000 }, { timeoutMs: teto + 60_000, sinal });
+    acabou = true;
+    if (w?.status !== 'ok') throw new Error(String(w?.error ?? `o agente terminou com ${w?.status ?? 'erro'}`).split('\n')[0]);
+    let s = null;
+    try { s = (await gw.pedir('sessions.describe', { key: sessionKey, agentId }, { timeoutMs: 5000 }))?.session ?? null; } catch { /* sem números, a resposta vale */ }
+    const efetivo = w.terminalReceipt?.effective ?? {};
+    const custo = Number.isFinite(s?.estimatedCostUsd) ? Math.max(0, s.estimatedCostUsd - (Number.isFinite(custoAntes) ? custoAntes : 0)) : null;
+    const agentMeta = { provider: efetivo.provider ?? s?.modelProvider, model: efetivo.model ?? s?.model, ...(custo !== null && { costUsd: custo }),
+      ...(s?.totalTokensFresh === true && Number.isFinite(s.totalTokens) && { promptTokens: s.totalTokens }), ...(Number.isFinite(s?.contextTokens) && { contextTokens: s.contextTokens }), ...(s?.contextBudgetStatus && { contextBudgetStatus: s.contextBudgetStatus }) };
+    return respostaDoGateway({ result: { payloads: [{ text: String(w.terminalReply?.text ?? '') }], meta: { agentMeta } } }, escolha);
+  } finally {
+    acabou = true;
+    desligar();
+    // Ainda com a conexão aberta: a última olhada e a retirada das que ficaram na fila do gateway (vigiarMeio.fechar).
+    try { await meio.fechar?.(); } catch { /* quem ouve não derruba o turno */ }
+  }
+}
+
 // Mesma assinatura de perguntarAoGateway; `unidade` não serve aqui (não há processo para pôr no scope). `semSessao` (o chat): chamado
 // quando o gateway diz que a conversa não tem sessão; o texto que ele devolver (o histórico salvo no painel) vai antes do pedido.
-export function perguntarPeloSocket(raiz, { conectar = abrirGateway, prepararConfig = prepararConfigDoGateway(raiz), env = process.env, ler = lerVariaveis, tempoDoTurno = TEMPO_DO_CLI, esperar = (ms) => new Promise((ok) => setTimeout(ok, ms)), agora = Date.now } = {}) {
+// `meio` (o chat do painel, ver rodarPeloChat): o turno vai por chat.send e ouve o dono no meio.
+export function perguntarPeloSocket(raiz, { conectar = abrirGateway, prepararConfig = prepararConfigDoGateway(raiz), env = process.env, ler = lerVariaveis, tempoDoTurno = TEMPO_DO_CLI, tetoDoGateway = TEMPO_MAX_DO_TURNO_MS, esperar = (ms) => new Promise((ok) => setTimeout(ok, ms)), agora = Date.now } = {}) {
   // Conecta, esperando o gateway que está subindo. Parar no meio da espera sai na hora.
   const conectarNaSubida = async (alvo, sinal) => {
     const ate = agora() + PRAZO_DA_SUBIDA_MS;
@@ -228,7 +291,7 @@ export function perguntarPeloSocket(raiz, { conectar = abrirGateway, prepararCon
       }
     }
   };
-  return async (pessoa, texto, conversa, sinal, escolha, entrada, { semSessao = null } = {}) => {
+  const perguntar = async (pessoa, texto, conversa, sinal, escolha, entrada, { semSessao = null, meio = null } = {}) => {
     if (sinal?.aborted) throw cancelado();
     const agentId = String(entrada ?? pessoa).trim().toLowerCase();
     const sessionKey = chaveDoTurno(agentId, conversa);
@@ -260,6 +323,7 @@ export function perguntarPeloSocket(raiz, { conectar = abrirGateway, prepararCon
         if (chave?.sem && typeof semSessao === 'function') {
           try { const nota = await semSessao(); if (nota) mensagem = `${nota}\n\n${texto}`; } catch { /* sem histórico, o turno segue */ }
         }
+        if (meio) return await rodarPeloChat({ gw, sessionKey, agentId, mensagem, escolha, runId, sinal: parar.signal, meio, custoAntes: chave?.custo ?? null, teto: tetoDoGateway, aoAceito: (a) => { aceito = a; } });
         const params = { message: mensagem, agentId, ...(!daVoz && { sessionId: conversa }), sessionKey, deliver: false, idempotencyKey: runId, ...(escolha?.modelo && { model: escolha.modelo, ...(escolha.esforco && { thinking: escolha.esforco }) }) };
         const r = await gw.pedir('agent', params, { final: true, timeoutMs: tempoDoTurno + 60_000, sinal: parar.signal, aoAceitar: (p) => { aceito = p; } });
         // O CLI sai com 1 quando o status não é ok (markAgentRunExitCode); a falha leva a frase do gateway.
@@ -290,6 +354,9 @@ export function perguntarPeloSocket(raiz, { conectar = abrirGateway, prepararCon
       gw?.fechar();
     }
   };
+  // O chat do painel ouve o dono no meio por aqui (criarAgente confere antes de prometer ao navegador).
+  perguntar.ouveNoMeio = true;
+  return perguntar;
 }
 
 // O turno de uma conversa que ainda roda no gateway sem ninguém esperando (a retomada passou do teto): chat.abort pela chave.
@@ -326,7 +393,7 @@ function motivoDaFalha(saida, erros) {
 
 // `historico(pessoa, conversa, { limite })`: as últimas mensagens da conversa no banco do painel (conversas.historico), para o turno
 // em que o gateway não tem sessão para ela (historico-da-conversa.mjs). Sem ele, a sessão nova começa sem histórico, como antes.
-export function criarAgente({ raiz, perguntar, env = process.env, segredos = segredosPadrao, gravarTempo = registrarTempo, estadoPassos = null, historico = null }) {
+export function criarAgente({ raiz, perguntar, env = process.env, segredos = segredosPadrao, gravarTempo = registrarTempo, estadoPassos = null, historico = null, lerMeio = meioNoGateway, intervaloDoMeio = 300 }) {
   // consumo.mjs puxa o banco (pg): só se carrega na primeira medida, para o painel subir sem isso.
   let estadoPadrao;
   const estadoDosPassos = async () => estadoPassos ? estadoPassos() : (estadoPadrao ??= (await import('../../ops/operacao/consumo.mjs')).estadoDoOpenClaw());
@@ -365,11 +432,107 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     if (atual.aviso) throw Object.assign(erro(503, atual.aviso), { fixo: true, paraODono: true });
   }
 
+  // --- Mensagens do meio do turno (o chat do painel, qualquer agente, pelo gateway) ---
+  // O dono escreve com o turno em curso: a mensagem vai na hora ao gateway (perguntarPeloSocket, rodarPeloChat), que a põe no
+  // turno na próxima fronteira entre ferramentas. A leitura dela (o equivalente ao eco do Claude Code) é a linha que o gateway
+  // grava na transcrição da sessão (meioNoGateway): aí o painel grava o passo `lida`, e a tela e a conversa gravada cortam o
+  // turno ali (partes-do-turno.mjs), como no Claude Code. Calado depois da leitura (foi à próxima ferramenta sem escrever): um
+  // lembrete (CUTUCADA), pelo mesmo caminho, uma vez por mensagem; ainda calado no fim, um turno curto (RESPONDA_O_MEIO), cuja
+  // resposta entra logo depois da final. O pensamento curto que vira resposta é do plugin (ops/agente/plugin, before_tool_call).
+  // Os itens de partesDoTurno a partir do arquivo de passos do turno (o mesmo que a tela lê): ferramenta, texto entre passos,
+  // leitura e lembrete lido, até o `fim` do turno.
+  // A ferramenta que o gateway pulou para pôr a mensagem no turno (PULOU_PARA_O_MEIO) não conta: ela nem rodou, e contá-la faria
+  // uma mensagem lida parecer calada.
+  const itensDoTurno = (eventos, lidas) => {
+    const itens = [], lista = eventos ?? [];
+    const puladas = new Set(lista.filter((e) => e?.tipo === 'passo' && e.fase === 'fim' && e.saida === PULOU_PARA_O_MEIO).map((e) => e.id));
+    for (const e of lista) {
+      if (e?.tipo === 'fim') break;
+      if (e?.tipo === 'passo' && e.fase === 'inicio' && !puladas.has(e.id)) itens.push({ tipo: 'passo' });
+      else if (e?.tipo === 'texto' && typeof e.texto === 'string' && e.texto.trim()) itens.push({ tipo: 'texto', texto: e.texto });
+      else if (e?.tipo === 'lida' && lidas.has(e.id)) itens.push({ tipo: 'lida', id: e.id, parcial: '' });
+      else if (e?.tipo === 'cutucada' && Array.isArray(e.ids)) itens.push({ tipo: 'cutucada', ids: e.ids });
+    }
+    return itens;
+  };
+  function vigiarMeio({ t, estado, conversa, agenteId, desde, pos }) {
+    const lembretes = new Map(), cutucadas = new Set();
+    let ocupado = null, parado = false;
+    const gravar = (e) => registrarPasso(estado, conversa, e, { segredos: segredos() });
+    const lidas = () => new Map(t.meio.filter((m) => m.lida).map((m) => [m.id, m]));
+    const itens = () => (Number.isInteger(pos) ? itensDoTurno(lerPassos(estado, conversa, pos).eventos, lidas()) : []);
+    const entregar = async (m) => {
+      try { m.entregue = (await t.controle.enviar(m.pedido, m.id)) === true; } catch { m.entregue = false; }
+      t.mudouMeio();
+    };
+    // `noFim`: o turno já acabou. A que aparece agora sem a marca de conduzida (steerTargetRunId) chegou ao gateway depois do
+    // fim do turno e virou um turno à parte, cuja resposta o painel não recebe: ele é parado e ela volta como não lida, para ir
+    // como o próximo turno. Com o turno rodando, toda que aparece foi posta nele.
+    const olhar = async ({ lembrar = true, noFim = false } = {}) => {
+      const pendentes = [...t.meio.filter((m) => m.entregue && !m.lida).map((m) => m.id), ...lembretes.keys()];
+      if (pendentes.length) {
+        const achadas = await lerMeio({ estado, entrada: agenteId, conversa, desde, ids: pendentes });
+        for (const [id, achada] of achadas) {
+          if (lembretes.has(id)) { gravar({ tipo: 'cutucada', ids: lembretes.get(id) }); lembretes.delete(id); continue; }
+          const m = t.meio.find((x) => x.id === id);
+          if (!m || m.lida || !m.entregue) continue;
+          if (noFim && !achada?.conduzida) { m.entregue = false; await t.controle?.retirar(id); continue; }
+          m.lida = true;
+          gravar({ tipo: 'lida', id });
+          t.mudouMeio();
+        }
+      }
+      if (!lembrar || !t.controle || !t.ouvindo || !t.meio.some((m) => m.lida)) return;
+      const doMeio = lidas();
+      const caladas = semRespostaNoMeio(itens()).filter((x) => !cutucadas.has(x) && doMeio.get(x)?.texto?.trim());
+      if (!caladas.length) return;
+      const idl = randomUUID();
+      for (const x of caladas) cutucadas.add(x);
+      let foi = false;
+      try { foi = (await t.controle.enviar(CUTUCADA(caladas.map((x) => doMeio.get(x).texto.trim())), idl)) === true; } catch { /* sem lembrete; o turno curto do fim cobre */ }
+      if (foi) lembretes.set(idl, caladas);
+    };
+    const rodada = () => {
+      if (ocupado || parado) return;
+      ocupado = olhar().catch(() => {}).finally(() => { ocupado = null; });
+    };
+    const relogio = setInterval(rodada, intervaloDoMeio);
+    relogio.unref?.();
+    let fechando = null;
+    const fecharUmaVez = async () => {
+      parado = true; clearInterval(relogio);
+      await ocupado;
+      try { await olhar({ lembrar: false, noFim: true }); } catch { /* fica como estava */ }
+      const soltas = t.meio.filter((m) => m.entregue && !m.lida);
+      if (soltas.length && t.controle) {
+        for (const m of soltas) await t.controle.retirar(m.id);
+        try { await olhar({ lembrar: false, noFim: true }); } catch { /* idem */ }
+      }
+      for (const m of t.meio) if (!m.lida) m.entregue = false;
+      t.espera.length = 0;
+    };
+    return {
+      abrir(controle) {
+        t.controle = controle;
+        for (const m of t.espera.splice(0)) entregar(m);
+      },
+      // O turno acabou: a última olhada, e a que o gateway não chegou a pôr no turno sai da fila dele (senão rodaria sozinha
+      // depois) e volta ao painel como não lida, para ir como o próximo turno.
+      fechar() { return (fechando ??= fecharUmaVez()); },
+      itens,
+      caladas: () => { const doMeio = lidas(); return [...new Set(semRespostaNoMeio(itens()))].map((x) => doMeio.get(x)).filter((m) => m?.texto?.trim()); },
+    };
+  }
+
   // `sinal` vem do servidor: aborta quando o navegador desiste do pedido.
   // `escolha` ({ modelo, esforco }) já vem conferida pelo servidor (teto do Claude, chave do provedor).
   // `nota` e `unidade`: a retomada depois de o painel reiniciar (retomar-chat.mjs). A nota vai antes do pedido, e o andamento
   // segue mostrando só o que o dono escreveu; a unidade é o scope do CLI (perguntarAoGateway).
-  async function enviar({ texto, conversa, skill, chamada, criar, anexos, projeto, navegador, escolha, sinal, pessoa, resumo, tela, entrada, agente = null, nota: notaDeFora = null, unidade = null } = {}) {
+  // `ouvirNoMeio` (o chat do painel): o dono pode escrever com o turno em curso (mensagemNoMeio). A volta leva `noMeio` (as que ele
+  // leu), `naoLidas` (as que não leu: o painel as manda como o próximo turno), `partes` (a troca na ordem do tempo, quando alguma
+  // leitura cortou o turno) e `respostaAoMeio`, como no Claude Code (troca-do-turno.mjs). `meioAntes`: as do meio de antes de o
+  // painel reiniciar, lidas pela nota; `aoMeio(lista)`: a cada mudança, para o painel guardar o turno em disco.
+  async function enviar({ texto, conversa, skill, chamada, criar, anexos, projeto, navegador, escolha, sinal, pessoa, resumo, tela, entrada, agente = null, nota: notaDeFora = null, unidade = null, ouvirNoMeio = false, meioAntes = [], aoMeio = null } = {}) {
     const atual = estado(pessoa);
     exigir(atual);
     let nomes = [];
@@ -401,14 +564,39 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     const parar = new AbortController();
     if (sinal) sinal.addEventListener('abort', () => parar.abort(), { once: true });
     // Modelo, esforço e projeto vão junto para o andamento: a página recarregada no meio do turno reabre como estava.
-    ocupados.set(trava, { dono: atual.dono, conversa: conversa.toLowerCase(), texto: semFormatoDoPainel(texto), skill: typeof skill === 'string' ? skill : null, anexos: nomes, desde: Date.now(), parar, pedidoParar: false, agente: typeof agente === 'string' && agente !== 'revy' ? agente : null,
-      modelo: typeof escolha?.modelo === 'string' ? escolha.modelo : null, esforco: typeof escolha?.esforco === 'string' ? escolha.esforco : null, projeto: typeof projeto === 'string' ? projeto : null });
+    const t = { dono: atual.dono, conversa: conversa.toLowerCase(), texto: semFormatoDoPainel(texto), skill: typeof skill === 'string' ? skill : null, anexos: nomes, desde: Date.now(), parar, pedidoParar: false, agente: typeof agente === 'string' && agente !== 'revy' ? agente : null,
+      modelo: typeof escolha?.modelo === 'string' ? escolha.modelo : null, esforco: typeof escolha?.esforco === 'string' ? escolha.esforco : null, projeto: typeof projeto === 'string' ? projeto : null,
+      // As do meio: `ouvindo` até o turno no gateway acabar; `controle`, o do turno rodando (null antes de ele começar: as que
+      // chegam ficam em `espera`); `meio`, todas, na ordem, com `entregue` (está no gateway) e `lida` (está no turno).
+      ouvindo: ouvirNoMeio === true && perguntar.ouveNoMeio === true, controle: null, espera: [], meio: [] };
+    for (const m of Array.isArray(meioAntes) ? meioAntes : []) {
+      if (typeof m?.id === 'string' && typeof m.texto === 'string') t.meio.push({ id: m.id, texto: m.texto, anexos: Array.isArray(m.anexos) ? m.anexos.filter((a) => typeof a === 'string') : [], quando: Number.isFinite(m.quando) ? m.quando : Date.now(), entregue: true, lida: true, antes: true });
+    }
+    t.mudouMeio = typeof aoMeio === 'function'
+      ? () => { try { aoMeio(t.meio.map(({ id: idm, texto: tx, anexos: a, quando, lida }) => ({ id: idm, texto: tx, anexos: a, quando, lida }))); } catch { /* guardar em disco nunca derruba o turno */ } }
+      : () => {};
+    ocupados.set(trava, t);
     falhas.limpar(atual.dono, conversa);
     sinal = parar.signal;
+    let vigia = null;
+    // A troca na ordem do tempo, como claude-code.mjs comMeio: as do meio lidas, as não lidas e as partes.
+    const comMeio = (r) => {
+      if (!t.ouvindo && !t.meio.length && !vigia) return r;
+      const doMeio = (lida) => t.meio.filter((m) => m.lida === lida).map(({ id: idm, texto: tx, anexos: a, quando }) => ({ id: idm, texto: tx, ...(a.length && { anexos: a }), quando }));
+      const noMeio = doMeio(true), naoLidas = doMeio(false);
+      const itens = vigia?.itens() ?? [];
+      const partes = noMeio.length && itens.some((i) => i.tipo === 'lida') ? partesDoTurno(itens, r.mensagem ?? '').map((x) => (x.tipo === 'meio' ? { meio: x.id } : { fala: mascarar(x.texto, segredos()) })) : [];
+      if (partes.length) partes[partes.findLastIndex((x) => 'fala' in x)].fala = r.mensagem ?? '';
+      return { ...r, ...(noMeio.length && { noMeio }), ...(naoLidas.length && { naoLidas }), ...(partes.length > 1 && { partes }) };
+    };
     try {
       const saiu = Date.now();
       let posPassos = null;
       try { posPassos = lerPassos(await estadoDosPassos(), conversa, -1).pos; } catch { /* sem medida de tempo */ }
+      const agenteId = String(entrada ?? atual.dono).trim().toLowerCase();
+      if (t.ouvindo) {
+        try { vigia = vigiarMeio({ t, estado: await estadoDosPassos(), conversa: conversa.toLowerCase(), agenteId, desde: saiu, pos: posPassos }); } catch { t.ouvindo = false; }
+      }
       // O gateway sem sessão para a conversa: as últimas mensagens dela, do banco, vão antes do pedido (perguntarPeloSocket).
       let retomou = false;
       const semSessao = historico ? async () => {
@@ -416,7 +604,9 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
         retomou = Boolean(h);
         return h?.nota ?? null;
       } : null;
-      const bruta = await perguntar(atual.dono, pedido, conversa, sinal, escolha, entrada, { unidade: typeof unidade === 'string' ? unidade : null, ...(semSessao && { semSessao }) });
+      let bruta;
+      try { bruta = await perguntar(atual.dono, pedido, conversa, sinal, escolha, entrada, { unidade: typeof unidade === 'string' ? unidade : null, ...(semSessao && { semSessao }), ...(vigia && { meio: { abrir: (c) => vigia.abrir(c), fechar: () => vigia.fechar() } }) }); }
+      finally { t.ouvindo = false; await vigia?.fechar(); }
       // Só números: nenhuma falha daqui muda a resposta (ops/operacao/tempos.mjs).
       try { if (posPassos !== null) gravarTempo(raiz, tempoDoTurno({ saiu, voltou: Date.now(), eventos: lerPassos(await estadoDosPassos(), conversa, posPassos).eventos })); } catch { /* idem */ }
       // O falso dos testes devolve só o texto.
@@ -424,13 +614,26 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       if (typeof resposta?.texto !== 'string' || !resposta.texto.trim()) throw new Error('resposta vazia');
       // O pedido ao modelo falhou e o OpenClaw pôs o aviso dele no lugar da fala: é erro, não resposta.
       if (ehFalhaDoGateway(resposta.texto)) throw new Error(resposta.texto.trim().split('\n')[0]);
-      return { mensagem: `${retomou ? `${AVISO_RETOMOU}\n\n` : ''}${mascarar(resposta.texto, segredos())}`, custo: resposta.custo, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null };
+      const mensagem = `${retomou ? `${AVISO_RETOMOU}\n\n` : ''}${mascarar(resposta.texto, segredos())}`;
+      // Ele leu uma do meio e não disse nada a ela até o fim: mais um turno, curto, só para isso. Falhar aqui não derruba a resposta.
+      // O `mais` nos passos diz à tela que o `inicio` desse turno continua o mesmo bloco (site/publico/passos.mjs).
+      let respostaAoMeio = null;
+      const caladas = vigia?.caladas() ?? [];
+      if (caladas.length && !sinal.aborted) {
+        try {
+          registrarPasso(await estadoDosPassos(), conversa.toLowerCase(), { tipo: 'mais' }, { segredos: segredos() });
+          const r2 = await perguntar(atual.dono, RESPONDA_O_MEIO(caladas.map((m) => m.texto.trim())), conversa, sinal, escolha, entrada, {});
+          const t2 = typeof r2 === 'string' ? r2 : r2?.texto;
+          if (typeof t2 === 'string' && t2.trim() && !ehFalhaDoGateway(t2)) respostaAoMeio = { texto: mascarar(t2.trim(), segredos()), ids: caladas.map((m) => m.id) };
+        } catch (e) { if (!sinal.aborted) console.error(`Painel: o turno que respondia à mensagem do meio falhou: ${e?.message ?? e}`); }
+      }
+      return comMeio({ mensagem, custo: resposta.custo, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null, ...(respostaAoMeio && { respostaAoMeio }) });
     } catch (e) {
       if (sinal?.aborted) {
         // Só o botão (cancelar) vira resposta parada; a conexão que caiu segue como 499.
         if (ocupados.get(trava)?.pedidoParar) {
           paradas.add(trava);
-          return { mensagem: '_Parado a pedido._', parado: true, custo: null, modelo: escolha?.modelo ?? null };
+          return comMeio({ mensagem: '_Parado a pedido._', parado: true, custo: null, modelo: escolha?.modelo ?? null });
         }
         throw erro(499, 'Pedido cancelado.');
       }
@@ -499,7 +702,33 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     const atual = estado(pessoa);
     if (!atual.disponivel) return [];
     return [...ocupados.values()].filter(t => t.dono === atual.dono && !t.resumo)
-      .map(({ conversa, texto, skill, anexos, desde, modelo, esforco, projeto, agente }) => ({ conversa, texto, ...(agente && { agente }), ...(skill && { skill }), ...(anexos.length && { anexos }), desde, ...(modelo && { modelo }), ...(esforco && { esforco }), ...(projeto && { projeto }) }));
+      .map(({ conversa, texto, skill, anexos, desde, modelo, esforco, projeto, agente, ouvindo, meio }) => ({ conversa, texto, ...(agente && { agente }), ...(skill && { skill }), ...(anexos.length && { anexos }), desde, ...(modelo && { modelo }), ...(esforco && { esforco }), ...(projeto && { projeto }),
+        ...(ouvindo && { ouve: true }), ...(Array.isArray(meio) && meio.length && { meio: meio.map(({ id: idm, texto: tx, anexos: a, quando, lida }) => ({ id: idm, texto: tx, anexos: a, quando, lida })) }) }));
+  }
+
+  // Mensagem com o turno em curso (o chat do painel): vai ao gateway, que a põe no turno na próxima fronteira entre ferramentas
+  // (vigiarMeio). Sem turno que ouça (acabando, parado, CLI), `entregue: false` e a tela a manda como o próximo turno.
+  async function mensagemNoMeio({ conversa, pessoa, texto, anexos } = {}) {
+    const atual = estado(pessoa);
+    exigir(atual);
+    if (typeof conversa !== 'string' || !UUID.test(conversa)) throw erro(400, 'Conversa inválida.');
+    let nomes = [];
+    if (anexos !== undefined && anexos !== null) {
+      if (!Array.isArray(anexos) || anexos.length > MAX_ANEXOS || anexos.some(n => typeof n !== 'string' || !NOME_GERADO.test(n) || !localizarArquivo(raiz, atual.dono, n))) throw erro(400, 'Anexos inválidos.');
+      nomes = [...new Set(anexos)];
+    }
+    if (typeof texto !== 'string' || (!texto.trim() && !nomes.length) || semFormatoDoPainel(texto).length > LIMITE_TEXTO) throw erro(400, 'Texto inválido.');
+    if (texto.trim()) try { validarTexto(texto); } catch (e) { throw erro(400, e.message); }
+    const t = ocupados.get(chave(atual.dono, conversa));
+    if (!t?.ouvindo || t.parar?.signal.aborted) return { entregue: false };
+    const pedido = `${texto.trim() ? texto : '(sem texto)'}${nomes.length ? `\n\n${notaDeAnexos(nomes)}` : ''}\n\n${OUVIU_NO_MEIO}`;
+    const m = { id: randomUUID(), texto: semFormatoDoPainel(texto), anexos: nomes, quando: Date.now(), entregue: false, lida: false, pedido };
+    t.meio.push(m);
+    if (!t.controle) { t.espera.push(m); t.mudouMeio(); return { entregue: true, id: m.id }; }
+    try { m.entregue = (await t.controle.enviar(pedido, m.id)) === true; } catch { m.entregue = false; }
+    if (!m.entregue) { t.meio.splice(t.meio.indexOf(m), 1); return { entregue: false }; }
+    t.mudouMeio();
+    return { entregue: true, id: m.id };
   }
 
   // O botão de parar. Sem turno em andamento não há o que fazer: devolve false.
@@ -517,5 +746,5 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
   // Falhas recentes desta pessoa, para a página que perdeu o pedido mostrar o motivo (site/servidor/falhas.mjs).
   const falhasDe = (pessoa) => { const atual = estado(pessoa); return atual.disponivel ? falhas.de(atual.dono) : []; };
   // `confereModelo`: o painel calcula o aviso do topo (avisoDeModelo) só quando este agente confere as chaves do .env.
-  return { estado, enviar, resumir, melhorar, andamento, falhas: falhasDe, cancelar, confereModelo: conferirEnv };
+  return { estado, enviar, mensagemNoMeio, resumir, melhorar, andamento, falhas: falhasDe, cancelar, confereModelo: conferirEnv };
 }

@@ -24,6 +24,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { gravarAtomico, lerJson } from "../../ops/comum/util.mjs";
+import { TEMPO_MAX_DO_TURNO_MS } from "../../ops/claude-code/tempo-do-turno.mjs";
 
 export const PASTA_DOS_TURNOS = (raiz) => join(raiz, "estado", "turnos-do-chat");
 export const NOTA_REINICIO = "[Painel: o painel reiniciou no meio do seu turno anterior e a resposta não chegou ao dono. Continue de onde parou, sem refazer o que já está feito; se já tinha terminado, dê de novo só a resposta final. A mensagem do dono é a de baixo.]";
@@ -111,7 +112,9 @@ export function criarTurnosEmCurso({ pasta, pid = process.pid, vivo = processoVi
 export function criarRetomada({
   turnos, agora = Date.now, lerGateway, rodar, gravar, marcar = () => {}, pararUnidade = async () => {}, abortarNoGateway = async () => {}, matarOrfao = async () => {}, durante = (fn) => fn(),
   esperar = (ms) => new Promise((ok) => setTimeout(ok, ms)), log = (m) => console.error(m),
-  tetoMs = 60 * 60_000, esperaGatewayMs = 12 * 60_000, intervaloMs = 3000, tentativas = 12, esperaTentativaMs = 15_000, maxRetomadas = 2,
+  // O teto do turno do chat é de 2 horas nos dois motores (TEMPO_MAX_DO_TURNO_MS): o turno mais velho que isso já acabou ou foi
+  // cortado, e o que ainda roda no gateway é esperado até ele (mais a folga do agent.wait) antes de ser abortado.
+  tetoMs = TEMPO_MAX_DO_TURNO_MS, esperaGatewayMs = TEMPO_MAX_DO_TURNO_MS + 2 * 60_000, intervaloMs = 3000, tentativas = 12, esperaTentativaMs = 15_000, maxRetomadas = 2,
 }) {
   const pendentes = new Map();
   const chave = (dono, conversa) => `${dono}:${String(conversa).toLowerCase()}`;

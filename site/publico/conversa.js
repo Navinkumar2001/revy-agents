@@ -3149,10 +3149,15 @@ function marcarDeNovo(id, x) {
 // `noMeio` (conversa -> itens) mora junto do emCurso, no topo. Cada item: { id, el, texto, anexos, quando, lida, parou, tirada, aviso }.
 function itensNoMeio(id) { return noMeio.get(id) ?? []; }
 function esperandoNoMeio(id) { return itensNoMeio(id).filter(x => !x.lida && !x.tirada && !x.aviso); }
-function ouveNoMeio(id) { const t = emCurso.get(id); return Boolean(t?.claudeCode && t.card === undefined && !t.cancelado && !t.resumindo); }
+// O gateway (os outros modelos, `ouve`) também ouve: a mensagem vai ao turno em curso e ele a lê na próxima fronteira entre
+// ferramentas (site/servidor/agente.mjs, mensagemNoMeio). Lá não há como cortar o passo: sem Rodar agora, e o Esc com texto
+// só manda a mensagem.
+function ouveNoMeio(id) { const t = emCurso.get(id); return Boolean((t?.claudeCode || t?.ouve) && t.card === undefined && !t.cancelado && !t.resumindo); }
+const rotaNoMeio = (id) => (emCurso.get(id)?.claudeCode ? '/api/claude-code/no-meio' : '/api/agente/no-meio');
+const cortaNoMeio = (id) => emCurso.get(id)?.claudeCode === true;
 // A que o Claude lê entre um passo e outro não espera a vez numa fila: ele a lê no próximo passo.
 const DICA_NO_MEIO = 'Lida no próximo passo';
-const acoesNoMeio = (id, x) => ({ agora: () => naFrenteNoMeio(id), editar: () => tirarNoMeio(id, x, true), tirar: () => tirarNoMeio(id, x, false) });
+const acoesNoMeio = (id, x) => ({ ...(cortaNoMeio(id) && { agora: () => naFrenteNoMeio(id) }), editar: () => tirarNoMeio(id, x, true), tirar: () => tirarNoMeio(id, x, false) });
 // Só na conversa aberta; a que chegou com outra aberta é desenhada quando ela volta (mostrar).
 function desenharNoMeio(id, x) {
   if (conversa !== id || x.el) return;
@@ -3183,7 +3188,8 @@ async function enviarNoMeio(id, { texto, anexos = [], agora = false }) {
   const turno = emCurso.get(id);
   const refs = anexos.map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes }));
   let r;
-  try { r = await pedir('/api/claude-code/no-meio', { conversa: id, texto, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(agora && { agora: true }) }); }
+  if (!cortaNoMeio(id)) agora = false;
+  try { r = await pedir(rotaNoMeio(id), { conversa: id, texto, ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(agora && { agora: true }) }); }
   catch (e) {
     // Texto recusado volta ao campo; rede ou servidor fora: vai para a fila, que tenta de novo como o próximo turno.
     if (e.status === 400 && conversa === id) {
@@ -3256,7 +3262,7 @@ function ouvindoNoMeio(id) {
 }
 async function naFrenteNoMeio(id) {
   const esperando = esperandoNoMeio(id).filter(x => !x.parou);
-  if (id !== conversa || !esperando.length) return;
+  if (id !== conversa || !esperando.length || !cortaNoMeio(id)) return;
   for (const x of esperando) if (x.el) soAviso(x, 'Parando…');
   let r = null;
   try { r = await pedir('/api/claude-code/na-frente', { conversa: id }); } catch (e) { erroDoChat(e.message); }
@@ -3267,7 +3273,7 @@ async function tirarNoMeio(id, x, editar) {
   x.tirada = true; soAviso(x, 'Tirando…');
   const nota = notaDeTirada(x.texto);
   let r = null;
-  try { r = await pedir('/api/claude-code/no-meio', { conversa: id, texto: nota }); } catch (e) { erroDoChat(e.message); }
+  try { r = await pedir(rotaNoMeio(id), { conversa: id, texto: nota }); } catch (e) { erroDoChat(e.message); }
   if (!r?.entregue) { x.tirada = false; return marcarNoMeioDeNovo(id, x); }
   if (x.el) { x.el.classList.remove('na-fila'); x.el.classList.add('tirada'); const d = x.el.querySelector('.cv-fila-card'); if (d) d.textContent = 'Tirada · ele vai desconsiderar'; }
   const aviso = { id: r.id, texto: nota, anexos: [], quando: Date.now(), lida: false, aviso: true };
@@ -3425,7 +3431,7 @@ async function enviar(evento, daFila) {
     if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
     $('conversa').querySelectorAll('.cv-continuar').forEach(n => n.remove());
     usuario = desenhar('user', texto, false, skill, anexos); pendente = digitando(); passos = acompanhar(pendente, id);
-    turno = { abortar, pendente, passos, claudeCode: ehClaudeCode(modeloAtual) };
+    turno = { abortar, pendente, passos, claudeCode: ehClaudeCode(modeloAtual), ouve: !ehClaudeCode(modeloAtual) };
     emCurso.set(id, turno); controles(); persistir();
   } catch (e) {
     // A tela quebrou antes de a mensagem sair: nada foi ao servidor. Ela volta para o campo (ou para a fila), com o motivo
@@ -3643,8 +3649,8 @@ function agoraJa() {
   // Claude Code: o que está escrito corta o passo e abre o turno seguinte; sem nada escrito, as que esperam passam na frente.
   // Sem nenhuma das duas, é o Parar de sempre.
   if (ouveNoMeio(conversa) && !skillEscolhida) {
-    if ((texto || pend.length) && !$('enviar').disabled) return enviarCampoNoMeio(true);
-    if (!texto && !pend.length && esperandoNoMeio(conversa).some(x => !x.parou)) return naFrenteNoMeio(conversa);
+    if ((texto || pend.length) && !$('enviar').disabled) return enviarCampoNoMeio(cortaNoMeio(conversa));
+    if (!texto && !pend.length && cortaNoMeio(conversa) && esperandoNoMeio(conversa).some(x => !x.parou)) return naFrenteNoMeio(conversa);
   }
   if ((texto || pend.length) && !$('enviar').disabled) {
     const anexos = refsDosPendentes();
@@ -3823,7 +3829,7 @@ async function adotarAndamento(lido = null) {
     // as põe onde ele as leu. São de outra página (ou desta antes do F5): as que ele não ler ficam com o servidor, não voltam à fila.
     if (Array.isArray(t.meio) && !itensNoMeio(id).length) noMeio.set(id, t.meio.filter(m => typeof m?.id === 'string' && typeof m.texto === 'string').map(m => ({ id: m.id, texto: m.texto, anexos: anexosValidos((m.anexos ?? []).map(nome => ({ nome }))) ?? [], quando: Number.isFinite(m.quando) ? m.quando : Date.now(), lida: false, adotada: true })));
     const pendente = digitando(false);
-    emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id, { retomar: true }), remoto: true, claudeCode: t.claudeCode === true });
+    emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id, { retomar: true }), remoto: true, claudeCode: t.claudeCode === true, ouve: t.ouve === true });
     if (conversa === id) for (const x of itensNoMeio(id)) desenharNoMeio(id, x);
   }
   vigiarRemotos();

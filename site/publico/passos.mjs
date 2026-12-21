@@ -40,8 +40,21 @@ function ligarAoPasso(estado, id, passo) {
 // `parcial`: o texto que o Claude Code ainda está escrevendo (sempre o acumulado: troca, não soma). Sai quando vira texto
 // definitivo (`texto`), passo, fim ou turno novo; a resposta final entra no lugar dele.
 // `titulos`: slug da skill -> título para o dono (/api/skills/lista). O slug fica no passo (`skill`), para a dica.
+// A saída que o gateway dá à ferramenta que ele pulou para pôr no turno a mensagem que o dono mandou no meio (OpenClaw 2026.9.6,
+// STEERING_TOOL_SKIP_MESSAGE). Ela não rodou e o agente a chama de novo logo depois: some da lista, e os cortes de depois dela
+// voltam uma posição.
+export const PULOU_PARA_O_MEIO = 'Skipped to process an incoming message.';
 export function juntar(estado, eventos, titulos = {}) {
   for (const e of eventos ?? []) {
+    if (e.tipo === 'passo' && e.fase === 'fim' && e.saida === PULOU_PARA_O_MEIO) {
+      const i = estado.passos.findIndex(x => x.id === e.id && !x.juntos?.length);
+      if (i >= 0) { estado.passos.splice(i, 1); for (const c of estado.cortes ?? []) if (c.n > i) c.n -= 1; }
+      (estado.envoltos ??= []).push(e.id);
+      continue;
+    }
+    // Mais um turno do gateway no mesmo bloco (site/servidor/agente.mjs, a resposta à mensagem do meio que ficou sem resposta):
+    // o `inicio` dele segue o que já está na tela, sem linha nova.
+    if (e.tipo === 'mais') { estado.retomando = true; continue; }
     if (e.tipo === 'parcial') {
       // O parcial que já foi para o bloco de antes de uma mensagem lida (`cortes`) volta repetido em cada leitura: não reaparece.
       if (typeof e.texto === 'string' && e.texto !== estado.parcialCortado) estado.parcial = e.texto.slice(0, MAX_TEXTO);

@@ -21,6 +21,7 @@ import { comandoDoCli, criarAgente, perguntarAoGateway, reiniciarSondaDoScope, s
 import { juntar, novoPassos } from '../publico/passos.mjs';
 import { turnoGravavel } from '../publico/turnos.mjs';
 import { criarClaudeCode } from './claude-code.mjs';
+import { TEMPO_MAX_DO_TURNO_MS } from '../../ops/claude-code/tempo-do-turno.mjs';
 
 const CONVERSA = '3e1f5a9c-7b2d-4c8e-a1f3-9d8c7b6a5e4f';
 const AGENTE = 'zx-retoma-42';
@@ -409,8 +410,9 @@ test('Parar com o gateway ainda rodando um turno do WebSocket (sem scope): o cha
   assert.equal(gravados[0][1].mensagem, PARADO);
 });
 
+// A espera vai até o teto do turno do chat (2 h, TEMPO_MAX_DO_TURNO_MS) e mais a folga: o turno longo não é cortado pelo deploy.
 test('turno do WebSocket que passou do teto da espera: aborta no gateway antes de rodar de novo, uma vez', async (t) => {
-  const { r, rodados, ordem, abortados } = await retomadaCom(t, { motor: 'openclaw', entrada: `ana--${AGENTE}`, desde: Date.now() - 20 * 60_000 }, { lerGateway: async () => ({ estado: 'rodando' }) });
+  const { r, rodados, ordem, abortados } = await retomadaCom(t, { motor: 'openclaw', entrada: `ana--${AGENTE}`, desde: Date.now() - (TEMPO_MAX_DO_TURNO_MS + 3 * 60_000) }, { lerGateway: async () => ({ estado: 'rodando' }) });
   await r.retomar();
   assert.deepEqual(abortados, [CONVERSA]);
   assert.equal(rodados.length, 1);
@@ -418,7 +420,7 @@ test('turno do WebSocket que passou do teto da espera: aborta no gateway antes d
 });
 
 test('abortar no gateway que falha não impede a retomada', async (t) => {
-  const { r, rodados } = await retomadaCom(t, { motor: 'openclaw', desde: Date.now() - 20 * 60_000 }, { lerGateway: async () => ({ estado: 'rodando' }), opcoes: { abortarNoGateway: async () => { throw new Error('gateway fora'); } } });
+  const { r, rodados } = await retomadaCom(t, { motor: 'openclaw', desde: Date.now() - (TEMPO_MAX_DO_TURNO_MS + 3 * 60_000) }, { lerGateway: async () => ({ estado: 'rodando' }), opcoes: { abortarNoGateway: async () => { throw new Error('gateway fora'); } } });
   await r.retomar();
   assert.equal(rodados.length, 1);
 });
@@ -623,4 +625,33 @@ test('Continuar: a bolha do dono fica só com o pedido; as do meio que o agente 
   assert.deepEqual(turnos.lerContinuar('ana', CONVERSA), [], 'usadas uma vez');
   await sessao.post('/api/agente/mensagem', { texto: PEDIDO_CONTINUAR, conversa: CONVERSA, agente: AGENTE, continuar: true });
   assert.ok(!perguntas[1][1].includes('e separa'), 'o segundo Continuar não repete');
+});
+
+// ---------- as mensagens do meio do turno do gateway, na transcrição ----------
+test('gateway: lerMeioNoGateway acha as do meio pelo idempotencyKey "<id>:user" e diz se foram conduzidas para o turno', async (t) => {
+  const { lerMeioNoGateway } = await import('../../ops/agente/turno-no-gateway.mjs');
+  const estado = pasta(t), entrada = `ana--${AGENTE}`, desde = 1_000_000;
+  const lerMeio = (ids) => lerMeioNoGateway({ estado, entrada, conversa: CONVERSA, desde, ids, abrir: (a) => new DatabaseSync(a, { readOnly: true }), descomprimir: () => Buffer.alloc(0) });
+  assert.equal(lerMeio(['m1']).size, 0, 'sem banco');
+  const g = bancoDoGateway(estado, entrada);
+  g.janela('running', desde + 1000);
+  g.evento(1, desde + 1000, { role: 'user', content: 'lê os sete', idempotencyKey: 'principal:user' });
+  g.evento(2, desde + 2000, { role: 'assistant', content: [{ type: 'text', text: 'Vou ler.' }] });
+  assert.equal(lerMeio(['m1']).size, 0, 'ainda não entrou');
+  g.evento(3, desde + 3000, { role: 'user', content: 'quantos?', idempotencyKey: 'm1:user', __openclaw: { steerTargetRunId: 'principal' } });
+  g.evento(4, desde + 4000, { role: 'user', content: 'e depois?', idempotencyKey: 'm2:user' });
+  assert.deepEqual([...lerMeio(['m1', 'm2', 'm3'])], [['m1', { conduzida: true }], ['m2', { conduzida: false }]]);
+  assert.deepEqual([...lerMeio(['m2'])], [['m2', { conduzida: false }]], 'só as pedidas');
+  assert.equal(lerMeioNoGateway({ estado, entrada: '../fora', conversa: CONVERSA, desde, ids: ['m1'], abrir: () => { throw new Error('não abre'); } }).size, 0);
+  g.fechar();
+});
+
+test('turno do WebSocket com 20 min, ainda rodando no gateway: a retomada espera (o teto agora é de 2 h), sem abortar nem rodar de novo', async (t) => {
+  let leituras = 0;
+  const { r, rodados, abortados, gravados } = await retomadaCom(t, { motor: 'openclaw', entrada: `ana--${AGENTE}`, desde: Date.now() - 20 * 60_000 },
+    { lerGateway: async () => (++leituras < 4 ? { estado: 'rodando' } : { estado: 'pronto', texto: 'Acabei depois de 20 min.', modelo: 'opencode-go/deepseek-v4.1-flash' }) });
+  await r.retomar();
+  assert.deepEqual(abortados, []);
+  assert.equal(rodados.length, 0);
+  assert.equal(gravados[0][1].mensagem, 'Acabei depois de 20 min.');
 });

@@ -441,3 +441,15 @@ test("perguntar_ao_agente: quando o chamado perguntou a outros, o caminho vai no
   assert.equal(rotuloDaTool("equipe__perguntar_ao_agente"), "Perguntando a um agente");
   assert.equal(eventoDeTool("inicio", { toolName: "mcp__equipe__perguntar_ao_agente", toolCallId: "d5", params }).rotulo, "Perguntei ao zq-b");
 });
+
+test("lerTurnoAtual: o turno curto depois de `mais` (resposta à mensagem do meio) volta junto do turno de antes", (t) => {
+  const estado = mkdtempSync(join(tmpdir(), "passos-mais-")); t.after(() => rmSync(estado, { recursive: true, force: true }));
+  registrarPasso(estado, "s1", { tipo: "inicio" }, { agora: 1 });
+  registrarPasso(estado, "s1", { tipo: "lida", id: "m1" }, { agora: 2 });
+  registrarPasso(estado, "s1", { tipo: "fim" }, { agora: 3 });
+  registrarPasso(estado, "s1", { tipo: "mais" }, { agora: 4 });
+  registrarPasso(estado, "s1", { tipo: "inicio" }, { agora: 5 });
+  assert.deepEqual(lerTurnoAtual(estado, "s1").eventos.map((e) => e.tipo), ["inicio", "lida", "fim", "mais", "inicio"]);
+  registrarPasso(estado, "s1", { tipo: "fim" }, { agora: 6 });
+  assert.deepEqual(lerTurnoAtual(estado, "s1").eventos, [], "acabado, nada a retomar");
+});

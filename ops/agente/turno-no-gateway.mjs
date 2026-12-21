@@ -53,6 +53,45 @@ export function lerTurnoNoGateway({ estado, entrada, conversa, desde, abrir, des
   }
 }
 
+// As mensagens do meio que o gateway já pôs na conversa do turno (agente.mjs, o chat.send com queueMode steer). O OpenClaw
+// 2026.9.6 grava cada mensagem do dono em transcript_events com `idempotencyKey` "<id do chat.send>:user"; a conduzida para
+// dentro do turno em curso leva `__openclaw.steerTargetRunId`. Devolve um Map id -> { conduzida }, só com os `ids` pedidos e só
+// depois de `desde`. Só leitura, como lerTurnoNoGateway.
+export function lerMeioNoGateway({ estado, entrada, conversa, desde, ids, abrir, descomprimir }) {
+  const achadas = new Map();
+  const procurados = new Set((Array.isArray(ids) ? ids : []).filter((id) => typeof id === "string" && id));
+  if (!procurados.size || !ENTRADA.test(String(entrada ?? "")) || !UUID.test(String(conversa ?? "")) || !Number.isFinite(desde)) return achadas;
+  const arquivo = join(estado, "agents", entrada, "agent", "openclaw-agent.sqlite");
+  if (!existsSync(arquivo)) return achadas;
+  const db = abrir(arquivo);
+  try {
+    const janela = db.prepare("select session_id from session_windows where session_key = ? order by coalesce(started_at, created_at) desc, updated_at desc limit 1")
+      .get(`agent:${entrada}:explicit:${String(conversa).toLowerCase()}`);
+    if (!janela) return achadas;
+    const linhas = db.prepare("select event_json, event_zstd from transcript_events where session_id = ? and created_at >= ? order by seq").all(janela.session_id, desde - FOLGA_MS);
+    for (const l of linhas) {
+      let ev;
+      try { ev = JSON.parse(l.event_json ?? descomprimir(l.event_zstd).toString("utf8")); } catch { continue; }
+      const m = ev?.message;
+      if (m?.role !== "user" || typeof m.idempotencyKey !== "string") continue;
+      const id = m.idempotencyKey.replace(/:user$/, "");
+      if (procurados.has(id) && !achadas.has(id)) achadas.set(id, { conduzida: typeof m.__openclaw?.steerTargetRunId === "string" });
+    }
+    return achadas;
+  } finally {
+    db.close();
+  }
+}
+export async function meioNoGateway(opcoes) {
+  try {
+    const sqlite = await import("node:sqlite");
+    const zlib = await import("node:zlib");
+    return lerMeioNoGateway({ ...opcoes, abrir: (a) => new sqlite.DatabaseSync(a, { readOnly: true }), descomprimir: zlib.zstdDecompressSync });
+  } catch {
+    return new Map();
+  }
+}
+
 // O mesmo, com o node:sqlite e o zstd do Node. Falha de leitura (arquivo trancado, versão nova do esquema) vira 'sem-registro':
 // quem chama roda o turno de novo em vez de esperar por um gateway que não consegue ler.
 export async function turnoNoGateway({ estado, entrada, conversa, desde }) {

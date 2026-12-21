@@ -39,7 +39,7 @@ import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno, separarResumo } from '../../ops/claude-code/commit.mjs';
 import { partesDoTurno } from '../publico/partes-do-turno.mjs';
-import { criarMeioDoTurno, CUTUCADA, RESPONDA_O_MEIO } from './meio-do-turno.mjs';
+import { criarMeioDoTurno, CUTUCADA, OUVIU_NO_MEIO, RESPONDA_O_MEIO } from './meio-do-turno.mjs';
 import { ondeEstaASessao, rodar as rodarPadrao, SEM_CHAVE, TOOLS_LEITURA, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execucao.mjs';
 import { ambienteDoFilho, somarConfigGit } from '../../ops/claude-code/ambiente.mjs';
 import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
@@ -103,12 +103,10 @@ const NOTA_RECOMECO = '[Painel: a sessão anterior desta conversa não abriu no 
 // "Rodar agora" (ou Esc) sem texto novo: o passo em curso é cortado e o turno novo precisa de uma `user` para começar. As mensagens
 // do dono que ainda esperavam entram junto, antes desta.
 export const PAROU_PARA_OUVIR = '[Painel: o dono cortou o passo em curso para você ler já as mensagens dele acima. Responda a elas antes de usar qualquer ferramenta; depois siga o trabalho, se o pedido dele não mudar isso.]';
-// Vai junto de toda mensagem que o dono manda com o turno em curso (mensagemNoMeio): o trabalho não para, mas ele precisa de
-// resposta logo, em texto, antes do próximo passo. Sem isso o Claude lia a mensagem e seguia calado até o fim do turno.
-export const OUVIU_NO_MEIO = '[Painel: o dono mandou a mensagem acima enquanto você trabalhava. A sua próxima saída é a resposta a ela, em texto, curta e direta, antes de qualquer ferramenta: se é uma pergunta, a resposta; se é um pedido, em uma ou duas frases o que entendeu e o que vai fazer. Só depois siga o trabalho, já ajustado ao que ele disse. Se ele pediu para parar, pare e espere.]';
 // Ele leu a mensagem do meio e seguiu calado: o pensamento curto vira a resposta, senão vai o lembrete (CUTUCADA) e, no fim, o turno
 // curto (RESPONDA_O_MEIO). A regra é a mesma do chat e da etapa do card: meio-do-turno.mjs.
-export { CUTUCADA, RESPONDA_O_MEIO };
+// O recado que vai junto de cada mensagem do meio (OUVIU_NO_MEIO) também mora lá: o gateway (agente.mjs) manda o mesmo.
+export { CUTUCADA, OUVIU_NO_MEIO, RESPONDA_O_MEIO };
 const NOTA_PARADO ='[Painel: o turno anterior foi parado pelo dono no meio. O que estava mexido está no commit "Save work in progress" da branch da conversa.]';
 // Caminho absoluto: a worktree da conversa não é a pasta privado/ do dono, e o Read do Claude Code abre imagem e PDF.
 // As skills do superpowers mandam criar worktree, fazer merge e abrir PR (using-git-worktrees e
