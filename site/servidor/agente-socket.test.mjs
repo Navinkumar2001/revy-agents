@@ -16,19 +16,24 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 // O JSON final do `agent` (o mesmo que o CLI imprime com --json).
 const FINAL = { runId: 'r', status: 'ok', summary: 'completed', result: { payloads: [{ text: 'Feito.' }], meta: { agentMeta: { costUsd: 0.0012, provider: 'opencode-go', model: 'deepseek-v4.1-flash', promptTokens: 1000, lastCallUsage: { cacheRead: 250 }, contextTokens: 200000 } } } };
 
-// Gateway falso: grava cada pedido; `responder(method, params, opcoes)` decide a resposta (promessa).
-function gatewayFalso(responder) {
-  const pedidos = [], conexoes = [];
+// Gateway falso: grava cada pedido; `responder(method, params, opcoes)` decide a resposta (promessa). A consulta da chave
+// (sessions.describe, sessaoDaChave) vai para `consultas`, com a resposta de `presa` (o id da sessão a que a chave está presa).
+function gatewayFalso(responder, { presa = null } = {}) {
+  const pedidos = [], conexoes = [], consultas = [];
   let fechado = 0;
   const conectar = async (o) => {
     conexoes.push(o);
     return {
-      pedir: (method, params, opcoes = {}) => { pedidos.push({ method, params, opcoes }); return responder(method, params, opcoes); },
+      pedir: (method, params, opcoes = {}) => {
+        if (method === 'sessions.describe') { consultas.push(params); return presa instanceof Error ? Promise.reject(presa) : Promise.resolve({ session: presa ? { key: params.key, sessionId: presa } : null }); }
+        pedidos.push({ method, params, opcoes });
+        return responder(method, params, opcoes);
+      },
       fechar: () => { fechado++; },
       get aberto() { return true; },
     };
   };
-  return { conectar, pedidos, conexoes, fechados: () => fechado };
+  return { conectar, pedidos, conexoes, consultas, fechados: () => fechado };
 }
 const semEnv = () => ({});
 const perguntar = (g, extra = {}) => perguntarPeloSocket('/raiz', { conectar: g.conectar, prepararConfig: async () => {}, env: { OPENCLAW_GATEWAY_TOKEN: 'tk' }, ler: semEnv, esperar: async () => {}, ...extra });
@@ -120,11 +125,56 @@ test('socket: a config do gateway é gerada antes do pedido; a falha dela chega 
   assert.equal(g2.fechados(), 1, 'a conexão que abriu em paralelo fecha');
 });
 
-test('socket: gateway parado ou subindo vira "Gateway not reachable" (o painel diz que o agente está iniciando); recusa do gateway passa como veio', async () => {
-  const parado = perguntarPeloSocket('/raiz', { conectar: async () => { throw new Error('não consegui falar com o gateway'); }, prepararConfig: async () => {}, env: { OPENCLAW_GATEWAY_TOKEN: 'tk' }, ler: semEnv });
-  await assert.rejects(parado('ana', 'oi', CONVERSA, undefined, {}, ENTRADA), /^Error: Gateway not reachable/);
-  const recusa = perguntarPeloSocket('/raiz', { conectar: async () => { throw Object.assign(new Error('unauthorized'), { codigo: 'UNAUTHORIZED' }); }, prepararConfig: async () => {}, env: { OPENCLAW_GATEWAY_TOKEN: 'tk' }, ler: semEnv });
+// Relógio falso: `esperar` anda o relógio, nada dorme de verdade.
+function relogio() {
+  let t = 0;
+  const esperas = [];
+  return { agora: () => t, esperar: async (ms) => { esperas.push(ms); t += ms; }, esperas };
+}
+const subindo = () => Object.assign(new Error('gateway starting; retry shortly'), { codigo: 'UNAVAILABLE', tentarDeNovo: true });
+
+test('socket: gateway reiniciando (porta fechada, depois "gateway starting") espera com espera crescente e o turno segue', async () => {
+  const r = relogio(), g = gatewayFalso(async (method) => (method === 'agent' ? FINAL : null));
+  let tentativas = 0;
+  const conectar = async (o) => {
+    tentativas++;
+    if (tentativas <= 2) throw new Error('não consegui falar com o gateway'); // a porta ainda fechada
+    if (tentativas <= 4) throw subindo(); // de pé, mas subindo
+    return g.conectar(o);
+  };
+  const resposta = await perguntar(g, { conectar, ...r })('ana', 'oi', CONVERSA, undefined, {}, ENTRADA);
+  assert.equal(resposta.texto, 'Feito.');
+  assert.equal(tentativas, 5);
+  assert.deepEqual(r.esperas, [500, 1000, 2000, 3000], 'a espera cresce');
+  assert.equal(g.pedidos[0].method, 'agent');
+});
+
+test('socket: gateway que não sobe em 60 s vira "Gateway is still starting" (o painel diz que o agente está iniciando); recusa do gateway sai na hora, como veio', async () => {
+  const r = relogio();
+  let tentativas = 0;
+  const parado = perguntarPeloSocket('/raiz', { conectar: async () => { tentativas++; throw subindo(); }, prepararConfig: async () => {}, env: { OPENCLAW_GATEWAY_TOKEN: 'tk' }, ler: semEnv, ...r });
+  await assert.rejects(parado('ana', 'oi', CONVERSA, undefined, {}, ENTRADA), /^Error: Gateway is still starting: gateway starting; retry shortly$/);
+  assert.ok(r.agora() <= 60_000 && r.agora() >= 45_000, `esperou ${r.agora()} ms`);
+  assert.ok(tentativas >= 8);
+  const fora = perguntarPeloSocket('/raiz', { conectar: async () => { throw new Error('não consegui falar com o gateway'); }, prepararConfig: async () => {}, env: { OPENCLAW_GATEWAY_TOKEN: 'tk' }, ler: semEnv, ...relogio() });
+  await assert.rejects(fora('ana', 'oi', CONVERSA, undefined, {}, ENTRADA), /^Error: Gateway is still starting: não consegui falar com o gateway$/);
+  const r2 = relogio();
+  const recusa = perguntarPeloSocket('/raiz', { conectar: async () => { throw Object.assign(new Error('unauthorized'), { codigo: 'UNAUTHORIZED' }); }, prepararConfig: async () => {}, env: { OPENCLAW_GATEWAY_TOKEN: 'tk' }, ler: semEnv, ...r2 });
   await assert.rejects(recusa('ana', 'oi', CONVERSA, undefined, {}, ENTRADA), /^Error: unauthorized$/);
+  assert.deepEqual(r2.esperas, [], 'token errado não espera');
+});
+
+test('socket: Parar durante a espera da subida sai na hora, sem mandar o turno', async () => {
+  const ab = new AbortController(), g = gatewayFalso(async () => FINAL);
+  let tentativas = 0;
+  const conectar = async () => { tentativas++; throw subindo(); };
+  // A espera de verdade só acaba com o Parar.
+  const p = perguntar(g, { conectar, esperar: () => new Promise(() => {}), agora: () => 0 })('ana', 'oi', CONVERSA, ab.signal, {}, ENTRADA);
+  await esperar(20);
+  ab.abort();
+  await assert.rejects(p, (e) => e.name === 'AbortError');
+  assert.equal(tentativas, 1);
+  assert.equal(g.pedidos.length, 0);
 });
 
 test('socket: porta e token como o gateway.sh vê; o ambiente vence o .env, vazio não vence', () => {
@@ -197,4 +247,18 @@ test('abrirGateway: os escopos pedidos vão no connect; o pedido final ignora o 
   s.responder({ type: 'res', id: s.enviados[3].id, ok: false, error: { code: 'UNAVAILABLE', message: 'gateway draining' }, payload: { runId: 'r3' } });
   await assert.rejects(ruim, (e) => e.message === 'gateway draining' && e.payload.runId === 'r3');
   gw.fechar();
+});
+
+test('socket: chave presa à sessão da voz vai sem sessionId e entra nela; presa à própria conversa ou sem resposta, vai com o id', async () => {
+  const chave = `agent:${ENTRADA}:explicit:${CONVERSA}`;
+  const daVoz = gatewayFalso(async () => FINAL, { presa: '0d9c8b7a-6f5e-4d3c-9b2a-1f0e9d8c7b6a' });
+  await perguntar(daVoz)('ana', 'oi', CONVERSA, undefined, {}, ENTRADA);
+  assert.deepEqual(daVoz.consultas, [{ key: chave, agentId: ENTRADA }]);
+  assert.equal('sessionId' in daVoz.pedidos[0].params, false, 'sem sessionId o gateway não religa a chave');
+  assert.equal(daVoz.pedidos[0].params.sessionKey, chave);
+  for (const [nome, presa] of [['a própria', CONVERSA.toUpperCase()], ['nenhuma (conversa nova)', null], ['gateway sem a consulta', new Error('unknown method')]]) {
+    const g = gatewayFalso(async () => FINAL, { presa });
+    await perguntar(g)('ana', 'oi', CONVERSA, undefined, {}, ENTRADA);
+    assert.equal(g.pedidos[0].params.sessionId, CONVERSA, nome);
+  }
 });

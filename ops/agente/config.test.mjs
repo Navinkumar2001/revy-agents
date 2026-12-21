@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { PRAZO_MCP_MS, agentesComBot, agentesParaConfig, montarConfig, pessoasComTokenDoTimesheet, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO } from "./config.mjs";
+import { PRAZO_MCP_MS, agentesComBot, agentesParaConfig, montarConfig, pessoasComTokenDoTimesheet, INSTRUCOES_VOZ, MODELO_VOZ, VOZ_PADRAO, negarServidoresSemUso, nomesDeServidorNoOpenclaw } from "./config.mjs";
 import { formasDoNumero } from "../canal/whatsapp.mjs";
 import { lerAgentes } from "./agentes.mjs";
 import { conexoesDaEntrada } from "../conexoes/conexoes-da-entrada.mjs";
@@ -1548,4 +1548,45 @@ test("dois agentes de número: uma conta cada, cada uma com a própria allowlist
   assert.deepEqual(c.channels.whatsapp.accounts[`agente-${AGENTE_ZAP}`].allowFrom, ["+5551900000001", "+555100000001"]);
   assert.deepEqual(c.channels.whatsapp.accounts["agente-zq-outro"].allowFrom, ["+5551900000001", "+555100000001", "+5511900000002", "+551100000002"]);
   assert.ok(!c.bindings.some((b) => b.agentId === `ana--${AGENTE_ZAP}`));
+});
+
+test("nome do servidor no OpenClaw: corta em 30, troca o que não pode e desempata na ordem", () => {
+  const n = nomesDeServidorNoOpenclaw(["composio_zqdono--zq-escriba-longo", "composio_zqdono--zq-escriba-longo-b", "9x", "a.b", "curto"]);
+  assert.equal(n.get("composio_zqdono--zq-escriba-longo"), "composio_zqdono--zq-escriba-lo");
+  assert.equal(n.get("composio_zqdono--zq-escriba-longo-b"), "composio_zqdono--zq-escriba--2");
+  assert.equal(n.get("9x"), "mcp-9x");
+  assert.equal(n.get("a.b"), "a-b");
+  assert.equal(n.get("curto"), "curto");
+});
+
+test("servidor que nenhum item do allow alcança vira deny inteiro, pelo nome do OpenClaw; allow vazio e quem alcança ficam", () => {
+  const entries = {
+    um: { tools: { allow: ["read", "brain_zq__*", "conta_zq__ler"], deny: ["exec"] } },
+    longo: { tools: { allow: ["read", "composio_zqdono--zq-escriba-longo__*"], deny: [] } },
+    vazio: { tools: { allow: [], deny: ["brain_zq__*"] } },
+  };
+  negarServidoresSemUso(entries, ["brain_zq", "conta_zq", "outro_zq", "composio_zqdono--zq-escriba-longo"]);
+  assert.deepEqual(entries.um.tools.deny, ["exec", "outro_zq__*", "composio_zqdono--zq-escriba-lo__*"]);
+  assert.deepEqual(entries.longo.tools.deny, ["brain_zq__*", "conta_zq__*", "outro_zq__*"]);
+  assert.deepEqual(entries.vazio.tools.deny, ["brain_zq__*"]);
+  negarServidoresSemUso(entries, ["brain_zq", "conta_zq", "outro_zq", "composio_zqdono--zq-escriba-longo"]);
+  assert.deepEqual(entries.um.tools.deny, ["exec", "outro_zq__*", "composio_zqdono--zq-escriba-lo__*"], "rodar de novo não repete");
+});
+
+test("cada entrada só sobe os servidores de MCP que o allow dela alcança, sem mudar o que ela vê", () => {
+  const agentes = { revy: { contas: "todas" }, "zq-escriba-longo": { contas: ["gmail_a"] }, __donas: { gmail_a: { toolkit: "gmail", dona: "empresa" } }, __migrado: true };
+  const c = montar({ pessoas: { zqdono: { dono: true } }, agentes });
+  const servidores = Object.keys(c.mcp.servers), seguros = nomesDeServidorNoOpenclaw(servidores);
+  assert.ok(servidores.includes("composio_zqdono--zq-escriba-longo") && servidores.includes("brain_reflexao"));
+  // Mesma regra do OpenClaw (filterMcpServers): o servidor fica fora quando o deny tem "<nome seguro>__*".
+  const sobe = (e) => servidores.filter((s) => !c.agents.entries[e].tools.deny.includes(`${seguros.get(s)}__*`));
+  for (const [e, { tools }] of Object.entries(c.agents.entries)) {
+    if (!tools.allow.length) continue;
+    for (const s of sobe(e)) assert.ok(tools.allow.some((t) => t.startsWith(`${s}__`) || t.startsWith(`${seguros.get(s)}__`)), `${e} sobe ${s} sem poder usar`);
+  }
+  assert.ok(!sobe("zqdono").includes("brain_reflexao"));
+  assert.ok(!sobe("zqdono").includes("composio_zqdono--zq-escriba-longo"));
+  assert.ok(sobe("zqdono").includes("brain_zqdono") && sobe("zqdono").includes("composio_zqdono"));
+  assert.ok(sobe("zqdono--zq-escriba-longo").includes("composio_zqdono--zq-escriba-longo"));
+  assert.deepEqual(sobe("reflexao"), ["brain_reflexao"]);
 });

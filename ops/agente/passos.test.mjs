@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_ARQUIVO, MAX_TEXTO, arquivoDoNavegador, criarMedidor, eventoDeTool, ultimaResposta, usoDe, anoteiDaSaida, lerPassos, lerTurnoAtual, lerTurnos, pensamentoDe, registrarPasso, rotuloDaTool, textoDe } from "./passos.mjs";
+import { MAX_ARQUIVO, MAX_TEXTO, arquivoDoNavegador, criarMedidor, criarParciais, eventoDeTool, ultimaResposta, usoDe, anoteiDaSaida, lerPassos, lerTurnoAtual, lerTurnos, pensamentoDe, registrarPasso, rotuloDaTool, textoCruVisivel, textoDe } from "./passos.mjs";
 
 test("rótulos: tools conhecidas em português comum, desconhecida vira Trabalhando", () => {
   assert.equal(rotuloDaTool("brain__listar"), "Lendo as anotações");
@@ -355,4 +355,37 @@ test("lerTurnos: os turnos acabados da conversa, cada um com os eventos do inici
   assert.deepEqual(r.map((x) => [x.desde, x.fim, x.eventos.map((e) => e.tipo)]), [[10, 20, ["inicio", "etapa", "passo", "fim"]], [30, 40, ["inicio", "fim"]]]);
   assert.equal(lerTurnos(estado, "s1", { limite: 1 }).length, 1, "só os últimos");
   assert.equal(lerTurnos(estado, "s1", { limite: 1 })[0].desde, 30);
+});
+
+test("parciais: o raciocínio ao vivo sai em `pensamento` só até a resposta começar; o mesmo acumulado não repete", () => {
+  let agora = 0;
+  const gravados = [];
+  const p = criarParciais({ gravar: (s, e) => gravados.push(e), agora: () => agora, intervalo: 100 });
+  p.pensou("s", "Vou"); agora = 50; p.pensou("s", "Vou ver"); agora = 150; p.pensou("s", "Vou ver o arquivo"); p.pensou("s", "   ");
+  assert.deepEqual(gravados, [{ tipo: "parcial", texto: "", pensamento: "Vou" }, { tipo: "parcial", texto: "", pensamento: "Vou ver o arquivo" }]);
+  agora = 300; p.escreveu("s", "Li."); agora = 400; p.escreveu("s", "Li."); agora = 500; p.pensou("s", "mais raciocínio");
+  assert.deepEqual(gravados.slice(2), [{ tipo: "parcial", texto: "Li." }], "o mesmo texto e o raciocínio depois da resposta não regravam");
+  p.encerrar("s"); agora = 900; p.pensou("s", "tarde");
+  assert.equal(gravados.length, 3);
+});
+
+test("texto cru ao vivo: corta na tag de raciocínio ou de tool do modelo e no '<' que ainda pode virar uma", () => {
+  assert.equal(textoCruVisivel("Olá, tudo bem?"), "Olá, tudo bem?");
+  assert.equal(textoCruVisivel("Olá <thi"), "Olá ");
+  assert.equal(textoCruVisivel("Pronto.<think>segredo</think>"), "Pronto.");
+  assert.equal(textoCruVisivel("Vou chamar <｜DSML｜function_calls>"), "Vou chamar ");
+  assert.equal(textoCruVisivel("a <|tool"), "a ");
+  assert.equal(textoCruVisivel("x <div>y</div>"), "x <div>y</div>", "html comum fica");
+  assert.equal(textoCruVisivel("2 < 3 e isso é verdade desde sempre, sem tag nenhuma"), "2 < 3 e isso é verdade desde sempre, sem tag nenhuma", "'<' antigo sem tag fica");
+  assert.equal(textoCruVisivel(undefined), "");
+});
+
+test("registrarPasso: o raciocínio ao vivo do parcial passa pela máscara de segredos", () => {
+  const dir = mkdtempSync(join(tmpdir(), "passos-pensamento-"));
+  try {
+    registrarPasso(dir, "s1", { tipo: "inicio" });
+    registrarPasso(dir, "s1", { tipo: "parcial", texto: "", pensamento: "a chave é sk-zqteste1234567890abcdef" }, { segredos: ["sk-zqteste1234567890abcdef"] });
+    const parcial = lerPassos(dir, "s1", 0).eventos.find((e) => e.tipo === "parcial");
+    assert.ok(parcial && !parcial.pensamento.includes("sk-zqteste1234567890abcdef"), JSON.stringify(parcial));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
