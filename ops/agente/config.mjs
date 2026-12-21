@@ -115,9 +115,12 @@ const regrasDeAjudante = (ligado) => (ligado ? { allow: TOOLS_DE_AJUDANTE, deny:
 
 // Entrada do agente: workspace próprio, sem shell, só com as conexões que regrasDeConexao deu a ela (`conexao`).
 // `workspace`: a pasta da entrada; a Revy chamada (pessoa--revy) usa a da Revy, privado/<pessoa>.
-function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende, ajudante, tipo, eDono, workspace = `\${BRAIN_WORKSPACE}/privado/${p}/agentes/${a}` }) {
-  const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`, ...conexao.allow, ...ajudante.allow];
-  const deny = ["exec", "process", "code_execution", "browser", ...conexao.deny, ...ajudante.deny];
+// `soLeitura`: lê a pasta e não grava nada nela (write, edit e apply_patch negados). É o caso da Revy chamada: a pasta dela é a
+// mesma da Revy do dono, que roda git e comando ali (um .git/config gravado viraria comando), e guarda as regras e as skills
+// dela e o AGENTE.md dos outros. Arquivo que precisar gerar sai pelo brain (gerar_arquivo, propor_*), com caminho do motor.
+function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende, ajudante, tipo, eDono, workspace = `\${BRAIN_WORKSPACE}/privado/${p}/agentes/${a}`, soLeitura = false }) {
+  const allow = ["read", ...(soLeitura ? [] : ["write", "edit"]), "web_search", "web_fetch", `brain_${p}__*`, ...conexao.allow, ...ajudante.allow];
+  const deny = ["exec", "process", "code_execution", "browser", ...(soLeitura ? ["write", "edit", "apply_patch"] : []), ...conexao.deny, ...ajudante.deny];
   deny.push(...nomes.filter((n) => n !== p).map((n) => `brain_${n}__*`));
   // O brain MCP é o da dona: o agente lê, anota e propõe. Propor rotina pode (só o do dono, ver `eDono`): o gancho do plugin põe o agente da conversa em `entrada`
   // (rotinas/dono-da-rotina.mjs) e a rotina roda nele, não na Revy (que tem shell). Pergunta a outro agente da pessoa
@@ -369,12 +372,12 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
     entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende: aprendeLigado(registroAgentes[a]), ajudante, tipo: tipoDoAgente(registroAgentes[a]), eDono: pessoas[p].dono === true });
   }
 
-  // A Revy chamada por outro agente (perguntar_ao_agente): entrada pessoa--revy, com a pasta da Revy e o perfil de agente.
+  // A Revy chamada por outro agente (perguntar_ao_agente): entrada pessoa--revy, com a pasta da Revy só para ler e o perfil de agente.
   // Só existe para quem tem agente, o único que pode chamá-la. Sem binding: nenhum canal cai aqui, só a delegação.
   for (const p of [...new Set(agentesDasPessoas.map((x) => x.p))]) {
     const eDono = pessoas[p].dono === true;
     const conexao = regrasDeConexao({ p, a: REVY, r: conexoes[p], eDono, timesheetAcoes: false, ...comuns, chamada: true });
-    entries[entradaDaRevyChamada(p)] = entradaDeAgente({ p, a: REVY, conexao, nomes, doWorkspace, aprende: aprendeLigado(registroAgentes[REVY]), ajudante, eDono, workspace: `\${BRAIN_WORKSPACE}/privado/${p}` });
+    entries[entradaDaRevyChamada(p)] = entradaDeAgente({ p, a: REVY, conexao, nomes, doWorkspace, aprende: aprendeLigado(registroAgentes[REVY]), ajudante, eDono, workspace: `\${BRAIN_WORKSPACE}/privado/${p}`, soLeitura: true });
   }
 
   // A reflexão noturna e a promoção mensal rodam num perfil só delas (ops/empresa/aprendizado.mjs): lê a

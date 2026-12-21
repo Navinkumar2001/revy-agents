@@ -20,6 +20,7 @@ import { estadoDoOpenClaw } from "../operacao/consumo.mjs";
 import { ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
 import { agenteDaEntrada, entradaDaRevyChamada, ehRevyChamada, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, REVY } from "./agentes.mjs";
 import { agentesDaPessoa, donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
+import { ehAjudante } from "./ajudantes.mjs";
 
 const DEZ_MIN = 600_000;
 const UM_DIA = 86_400_000;
@@ -37,6 +38,9 @@ export const FRASE_PEDIDO_TORTO = "Não consegui conferir o pedido que você est
 export const FRASE_OCUPADO = "Muitos pedidos à equipe ao mesmo tempo. Tente de novo em instantes.";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ID_DA_CORRENTE = /^[0-9a-f]{32}$/;
+// A forma do id que sessaoDaDelegacao dá (versão 5); o painel usa randomUUID (versão 4).
+const UUID_DA_DELEGACAO = /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const FRASE_AJUDANTE = "Ajudante não pergunta a outro agente. Devolva a quem te chamou o que precisa ser perguntado.";
 const SLUG_PESSOA = /^[a-z](?:[a-z0-9]|-(?=[a-z0-9]))*$/;
 const agenteValido = (a) => a === REVY || idValido(a);
 const semAcento = (t) => String(t ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
@@ -333,7 +337,9 @@ function correnteDe(raiz, pessoa, quem, { chave, sessao, turno }) {
     if (!c || pai.chave !== origem) return { recusa: FRASE_PEDIDO_TORTO };
     return { origem, id: c.id, esperando: [...c.esperando, quem.agente], ancestrais: [...c.ancestrais, pai.id], pai: pai.id, via: c.via };
   }
-  if (ehRevyChamada(quem.entrada)) return { recusa: FRASE_JA_TERMINOU };
+  // A Revy chamada só existe dentro de uma corrente; e uma sessão com id de delegação (UUID v5, sessaoDaDelegacao) sem o
+  // arquivo dela é delegação que já foi limpa, nunca conversa com a pessoa.
+  if (ehRevyChamada(quem.entrada) || ids.some((s) => UUID_DA_DELEGACAO.test(s))) return { recusa: FRASE_JA_TERMINOU };
   return { origem: chave, id: idDaCorrente(`${chave}\n${turno || randomUUID()}`), esperando: [quem.agente], ancestrais: [], pai: null, via: null };
 }
 
@@ -389,21 +395,41 @@ function destinoDaEntrega(chave) {
 // Cada pergunta roda num processo do MCP (um por conversa), então a trava é no disco. Trava com mais de 30 s é de um
 // processo que morreu no meio.
 const TRAVA_VELHA = 30_000;
-async function comTrava(raiz, pessoa, fazer, { esperarMs = 5_000 } = {}) {
+// Retomar a trava de um processo morto: renomeia para um nome só deste processo antes de apagar. Se, entre o stat e o
+// rename, outro processo já tinha trocado a trava por uma nova (outro ino ou mtime), ela volta para o lugar.
+const marcaDe = (st) => `${st.ino}:${st.mtimeMs}:${st.size}`;
+function retomarTravaVelha(arq) {
+  let antes;
+  try { antes = statSync(arq); } catch { return; }
+  if (Date.now() - antes.mtimeMs <= TRAVA_VELHA) return;
+  const tirada = `${arq}.velha.${process.pid}.${randomUUID()}`;
+  try { renameSync(arq, tirada); } catch { return; }
+  try {
+    if (marcaDe(statSync(tirada)) !== marcaDe(antes)) { try { linkSync(tirada, arq); } catch { /* já há outra: vale ela */ } }
+  } finally { try { unlinkSync(tirada); } catch { /* já sumiu */ } }
+}
+
+export async function comTrava(raiz, pessoa, fazer, { esperarMs = 5_000 } = {}) {
   const arq = join(pastaDaPessoa(raiz, pessoa), ".trava");
   const fim = Date.now() + esperarMs;
   while (true) {
     try { closeSync(openSync(arq, "wx")); break; } catch (err) { if (err.code !== "EEXIST") throw err; }
-    try { if (Date.now() - statSync(arq).mtimeMs > TRAVA_VELHA) { unlinkSync(arq); continue; } } catch { continue; }
+    retomarTravaVelha(arq);
+    if (!existsSync(arq)) continue;
     if (Date.now() >= fim) return { ocupado: true };
     await dormir(25);
   }
-  try { return fazer(); } finally { try { unlinkSync(arq); } catch { /* já solta */ } }
+  let minha = null;
+  try { minha = marcaDe(statSync(arq)); } catch { /* sumiu: não há o que soltar */ }
+  // Solta só a própria: se alguém a deu por velha e pôs outra, a outra fica.
+  try { return fazer(); } finally { try { if (minha && marcaDe(statSync(arq)) === minha) unlinkSync(arq); } catch { /* já solta */ } }
 }
 
 export async function delegar({ raiz, pessoa, agente, pedido, chave, sessao, turno }, { iniciar = spawn, esperarMs = 45_000, intervaloMs = 500, entregar = entregarNoCanal(raiz), travaMs = 5_000 } = {}) {
   if (typeof agente !== "string" || !agente.trim() || typeof pedido !== "string" || !pedido.trim()) return "Diga o agente e o pedido.";
   // A chave vem do plugin ou do ambiente: sem ela, ou de outra pessoa, não se sabe quem pergunta nem de onde, e nada é gravado.
+  // Ajudante (subagente) não pergunta a outro agente: abriria uma corrente nova e furaria o teto de quem o abriu.
+  if (ehAjudante(chave)) return FRASE_AJUDANTE;
   const quem = quemChama(pessoa, chave);
   if (!quem) return FRASE_SEM_CONVERSA;
   const alvo = alvoDaDelegacao(raiz, pessoa, agente, { quem: quem.agente });

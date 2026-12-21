@@ -555,7 +555,7 @@ function descricaoDaEquipe() {
   return "Pergunta a outro agente da equipe e devolve a resposta dele. Use quando o assunto é de outro agente ou quando você precisa de algo que só ele tem (uma conta, uma pasta, um dado). "
     + "Não pergunte a você mesmo nem a quem te passou o pedido; quando a ferramenta disser que chegou ao limite, responda com o que já tem. "
     + "Perguntar não pede o \"sim\"; o que o outro agente fizer com efeito fora (mensagem, e-mail, GitHub) espera o \"sim\" da pessoa, como sempre. "
-    + "Quem é chamado (a Revy também) trabalha como agente: arquivos da pasta dele, web, o brain e as conexões dele; comando na máquina, navegador e prospecção não vão por aqui. "
+    + "Quem é chamado trabalha como agente: a pasta dele, web, o brain e as conexões dele (a Revy chamada só lê a pasta dela; arquivo novo sai por gerar_arquivo); comando na máquina, navegador e prospecção não vão por aqui. "
     + "Se a pessoa pediu a resposta dele, repasse o texto devolvido sem mudar."
     + (lista ? ` Agentes: ${lista}.` : "");
 }

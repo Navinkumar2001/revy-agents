@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { EventEmitter } from "node:events";
 import { enviosDoMotor } from "../aprovacao/envios-do-motor.mjs";
-import { entregarNoCanal, varrerTodos, alvoDaDelegacao, ambienteDoProcesso, barradoNaDelegacao, chaveDaSessao, delegar, destinoDaChave, FRASE_BARRADO_NA_DELEGACAO, FRASE_JA_TERMINOU, FRASE_OCUPADO, FRASE_PEDIDO_TORTO, FRASE_SEM_CONVERSA, FRASE_TETO, linhaDaTrilha, mensagemDoPedido, paramsComChave, pastaDasDelegacoes, rodarDelegacao, sessaoDaDelegacao, sessaoDelegada, TETO_DE_PROCESSOS, trilhaDoPedido, viaDaSessao } from "./delegacao.mjs";
+import { comTrava, FRASE_AJUDANTE, entregarNoCanal, varrerTodos, alvoDaDelegacao, ambienteDoProcesso, barradoNaDelegacao, chaveDaSessao, delegar, destinoDaChave, FRASE_BARRADO_NA_DELEGACAO, FRASE_JA_TERMINOU, FRASE_OCUPADO, FRASE_PEDIDO_TORTO, FRASE_SEM_CONVERSA, FRASE_TETO, linhaDaTrilha, mensagemDoPedido, paramsComChave, pastaDasDelegacoes, rodarDelegacao, sessaoDaDelegacao, sessaoDelegada, TETO_DE_PROCESSOS, trilhaDoPedido, viaDaSessao } from "./delegacao.mjs";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
@@ -764,5 +764,34 @@ test("limite de 3 entre processos: cinco perguntas ao mesmo tempo, de processos 
   const r = await Promise.all([0, 1, 2, 3, 4].map(rodarUm));
   assert.equal(pedidoDaBia(raiz, "zq-b").length, 3, JSON.stringify(r));
   assert.equal(r.filter((x) => /^Já tem 3 pedidos/.test(x)).length, 2, JSON.stringify(r));
+  rmSync(raiz, { recursive: true });
+});
+
+test("trava velha: retomada por rename (sem sobra .velha.*); quem solta só apaga a própria", async () => {
+  const raiz = montarEquipe();
+  const pasta = join(raiz, "estado", "delegacoes", "bia");
+  mkdirSync(pasta, { recursive: true });
+  const trava = join(pasta, ".trava");
+  writeFileSync(trava, "");
+  antigo(trava, 1);
+  assert.equal(await comTrava(raiz, "bia", () => "dentro", { esperarMs: 60 }), "dentro");
+  assert.deepEqual(readdirSync(pasta).filter((n) => n.startsWith(".trava")), []);
+  // Outro processo deu a minha por velha e pôs a dele: ao sair, a dele fica.
+  await comTrava(raiz, "bia", () => { rmSync(trava); writeFileSync(trava, "outro"); });
+  assert.equal(readFileSync(trava, "utf8"), "outro");
+  rmSync(raiz, { recursive: true });
+});
+
+test("ajudante não pergunta a outro agente; sessão com id de delegação sem o arquivo dela não começa corrente", async () => {
+  const raiz = montarEquipe();
+  let n = 0;
+  const contar = { ...OP, iniciar: () => { n++; return filhoFalso(); } };
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-b", pedido: "x", chave: "agent:bia--zq-a:subagent:0f0f0f0f-aaaa-4bbb-8ccc-dddddddddddd" }, contar), FRASE_AJUDANTE);
+  const v5 = sessaoDaDelegacao("agent:bia--zq-a:explicit:0f0f0f0f-1111-4222-8333-999999999999", "zq-c");
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-b", pedido: "x", chave: `agent:bia--zq-c:explicit:${v5}`, sessao: v5 }, contar), FRASE_JA_TERMINOU);
+  // Só pelo id da chave também.
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-b", pedido: "x", chave: `agent:bia--zq-c:explicit:${v5}`, sessao: randomUUID() }, contar), FRASE_JA_TERMINOU);
+  assert.equal(n, 0);
+  assert.equal(pedidoDaBia(raiz, "zq-b").length, 0);
   rmSync(raiz, { recursive: true });
 });

@@ -14,9 +14,11 @@ A ligação com o **gateway OpenClaw**: quem gera a config dele, quais agentes e
 - `delegacao.mjs`: `perguntar_ao_agente`. Qualquer agente da pessoa (a Revy inclusive) pergunta a outro a que ela tem acesso
   (`agentesDaPessoa` + a Revy; nunca a si mesmo), em processo à parte; resposta acima de 45 s volta pelo canal da conversa
   de origem (pelo bot do agente, se a conversa era com ele). Perguntar não pede "sim"; a ação com efeito do chamado pede, como sempre.
-  - **Quem é chamado roda com perfil de agente.** A Revy chamada vai para `pessoa--revy` (`config.mjs`): a pasta dela com
-    `workspaceOnly`, web, `brain_<p>__*` sem `rodar`/`prospeccao_*`/`propor_cron`, a Composio dela (escrita com "sim"); sem
-    `exec`/`process`/Code Mode, `playwright__*`, MCP do workspace, timesheet nem as outras leituras pessoais. Sem binding.
+  - **Quem é chamado roda com perfil de agente.** A Revy chamada vai para `pessoa--revy` (`config.mjs`): a pasta dela só
+    para ler (`write`/`edit`/`apply_patch` negados: é a pasta e o cwd do shell da Revy do dono, com `.git`, regras e skills;
+    arquivo novo sai por `gerar_arquivo`), web, `brain_<p>__*` sem `rodar`/`prospeccao_*`/`propor_cron`, a Composio dela
+    (escrita com "sim"); sem `exec`/`process`/Code Mode, `playwright__*`, MCP do workspace, timesheet nem as outras leituras
+    pessoais. Sem binding.
   - **Estado fora do workspace**: tudo em `estado/delegacoes/<pessoa>/` — `agentes/<agente>/` (pedidos, `sessoes/`),
     `correntes/<id>/<n>` e `.trava`. Nenhuma entrada escreve lá. O lugar antigo (`privado/.../delegacoes`) é ignorado.
   - **Corrente**: cada `*.pedido.json` guarda `chave` (a origem: a conversa com a pessoa), `quem`, `pai`, `via` (o primeiro
@@ -25,8 +27,10 @@ A ligação com o **gateway OpenClaw**: quem gera a config dele, quais agentes e
     Quem já espera na corrente não é chamado (A→B→A recusa). Teto de `TETO_DA_CORRENTE` (4) conversas por pedido da
     pessoa, somando a corrente inteira, em vagas criadas com `wx`. A corrente de uma sessão delegada sai do pedido que ela
     atende (tentando a sessão do contexto e o id da chave); sem pedido em andamento, não passa adiante. A Revy chamada só
-    existe dentro de uma corrente.
-  - **Limites, sob a `.trava` da pessoa** (criada com `wx`; conferir e gravar o pedido é uma coisa só, entre processos):
+    existe dentro de uma corrente, e id de sessão de delegação (UUID v5) sem o arquivo dela recusa. Ajudante (chave
+    `:subagent:`) não pergunta.
+  - **Limites, sob a `.trava` da pessoa** (criada com `wx`; conferir e gravar o pedido é uma coisa só, entre processos; trava
+    velha é retomada por rename e conferência do ino/mtime, e cada um solta só a própria):
     3 em andamento sem contar quem espera outro agente; `TETO_DE_PROCESSOS` (6) delegações vivas contando todas.
   - Chave, sessão e turno vêm do gancho do plugin (`paramsComChave`, sempre por cima do modelo; sem o gancho a tool é barrada)
     ou, no Claude Code, do ambiente do MCP `equipe` (`ops/claude-code/equipe-mcp.mjs`). Sem chave válida da pessoa, recusa.

@@ -1643,7 +1643,7 @@ test("agente de nome longo vê a Composio dele no OpenClaw; nenhuma outra entrad
 
 // ---- A Revy chamada por outro agente (perguntar_ao_agente): entrada pessoa--revy com o perfil de agente ----
 
-test("revy chamada: entrada à parte com a pasta da Revy, arquivo só na área dela, sem shell, Code Mode, navegador nem MCP do workspace", () => {
+test("revy chamada: entrada à parte que só lê a pasta da Revy, sem gravar, sem shell, Code Mode, navegador nem MCP do workspace", () => {
   const c = montarConfig({ zqdona: { dono: true } }, integracoesAgentes, undefined, { zqdona: "env" }, 1, false, { crm: { arquivo: "mcps/crm.mjs", env: [], quem: "todos" } }, [], modulosPessoas, false, true, { revy: REVY_DO_ARQUIVO, financas, __donas: donasAg });
   const revy = c.agents.entries.zqdona, chamada = c.agents.entries["zqdona--revy"];
   // A Revy do painel segue como era: é ela que a pessoa usa.
@@ -1654,9 +1654,13 @@ test("revy chamada: entrada à parte com a pasta da Revy, arquivo só na área d
   assert.equal(chamada.tools.exec, undefined);
   assert.equal(chamada.skills, undefined);
   for (const t of ["exec", "process", "code_execution", "browser", "playwright__*", "crm__*", "brain_zqdona__rodar", "brain_zqdona__prospeccao_*", "brain_zqdona__propor_cron"]) assert.ok(chamada.tools.deny.includes(t), `nega ${t}`);
-  // Só o que um agente tem: arquivo, web, o brain e a Composio da Revy (as ações de escrita dela pedem o "sim").
-  for (const t of chamada.tools.allow) assert.match(t, /^(read|write|edit|web_search|web_fetch|brain_zqdona__\*|composio_zqdona__\*)$/, t);
-  assert.ok(["read", "write", "edit", "web_search", "web_fetch", "brain_zqdona__*"].every((t) => chamada.tools.allow.includes(t)));
+  // A pasta é a da Revy do dono (o git e o comando dela rodam ali): lê, mas não grava nada.
+  for (const t of ["write", "edit", "apply_patch"]) assert.ok(chamada.tools.deny.includes(t) && !chamada.tools.allow.includes(t), `nega ${t}`);
+  // Só o que sobra a um agente: ler, web, o brain (gerar_arquivo grava pelo motor) e a Composio da Revy (escrita com o "sim").
+  for (const t of chamada.tools.allow) assert.match(t, /^(read|web_search|web_fetch|brain_zqdona__\*|composio_zqdona__\*)$/, t);
+  assert.ok(["read", "web_search", "web_fetch", "brain_zqdona__*"].every((t) => chamada.tools.allow.includes(t)));
+  // Os outros agentes seguem gravando na pasta deles.
+  assert.ok(c.agents.entries["zqdona--financas"].tools.allow.includes("write") && !c.agents.entries["zqdona--financas"].tools.deny.includes("write"));
   // Ninguém fala com ela por canal: não há binding para a entrada.
   assert.ok(!c.bindings.some((b) => b.agentId === "zqdona--revy"));
 });
