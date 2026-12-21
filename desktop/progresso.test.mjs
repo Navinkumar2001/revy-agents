@@ -22,10 +22,10 @@ function sorteio(semente) {
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
 }
 
-test("pesos: somam 1, o download do motor da conversa é o maior, e os passos são os que a página lista", () => {
+test("pesos: somam 1, o download do motor das tarefas é o maior (o da conversa vem no instalador), e os passos são os que a página lista", () => {
   quase(PASSOS.reduce((s, p) => s + p.peso, 0), 1);
   const maior = [...PASSOS].sort((a, b) => b.peso - a.peso)[0];
-  assert.equal(maior.id, "openclaw");
+  assert.equal(maior.id, "claude");
   const html = readFileSync(join(aqui, "paginas", "preparando.html"), "utf8");
   assert.deepEqual([...html.matchAll(/data-passo="([^"]+)"/g)].map((m) => m[1]), daqui(PASSOS.map((p) => p.id)));
 });

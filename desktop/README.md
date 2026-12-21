@@ -14,7 +14,7 @@ Nos dois, o app cuida da janela, do ícone perto do relógio, do atalho `Ctrl+Al
 cd desktop
 npm install
 npm test            # regras de endereço e navegação, e o modo B (banco e passos de verdade no Windows)
-npm run recursos    # recursos/: motor, MinGit, Postgres e npm que vão dentro do instalador (o modo B no `npm start` também usa)
+npm run recursos    # recursos/: motor, MinGit, Postgres, npm e o OpenClaw que vão dentro do instalador (o modo B no `npm start` também usa)
 npm start           # roda sem instalar
 npm run windows     # recursos + dist/Revy-<versão>-instalador.exe
 npm run mac         # dist/Revy-<versão>-{arm64,x64}-mac.{dmg,zip} e latest-mac.yml (rodar num Mac; o recursos não faz nada lá)
@@ -45,10 +45,18 @@ npm run mac         # dist/Revy-<versão>-{arm64,x64}-mac.{dmg,zip} e latest-mac
   `Documentos\Revy`). Depois, conectar as contas **da própria pessoa**: chave do OpenCode Go ou da DeepSeek, ou o login do
   Claude dela; e a Composio dela (endereço do MCP e chave). Nenhuma chave vem embutida no app.
 - O workspace é um repositório git local, sem remoto. Os passos são os do instalador por terminal (`ops/operacao/instalar-workspace.mjs`).
-- Dentro do app (`resources/`): o motor com o `node_modules` de produção, o MinGit (git e bash), os binários do Postgres e o npm.
-  Na pasta de dados do app (`%APPDATA%\Revy`): `openclaw/` (OpenClaw na versão de `package.json → brain.openclaw` do motor),
-  `claude-code/` (versão em `revy.claudeCode` deste package.json), `banco/` (Postgres e o log dele) e `logs/revy.log`.
-  Os dois primeiros são baixados na primeira abertura.
+- Dentro do app (`resources/`): o motor com o `node_modules` de produção, o MinGit (git e bash), os binários do Postgres, o npm
+  e `openclaw/`: o OpenClaw da versão de `package.json → brain.openclaw` do motor já instalado, num arquivo só
+  (`openclaw-<versão>.tgz`, sem os `.map`) e a ficha dele (`openclaw-<versão>.json`, com a versão e quantas entradas tem).
+  Na pasta de dados do app (`%APPDATA%\Revy`): `openclaw/` (o runtime que roda), `claude-code/` (versão em
+  `revy.claudeCode` deste package.json), `banco/` (Postgres e o log dele) e `logs/revy.log`.
+- Primeira abertura (`local/tarefa.mjs baixar`): se `openclaw/` na pasta de dados não é a versão fixa inteira, o app extrai o
+  tgz do instalador com o `tar.exe` do Windows (uns 8 s, contra 1 a 3 min do npm, que baixa ~330 pacotes e grava cada um;
+  o instalador fica uns 135 MB maior).
+  Extrai numa pasta ao lado e troca no fim, como o npm (`instalarDoPacote` em `ops/operacao/instalar-runtime.mjs`). O npm
+  fica de reserva: tgz que falta, de outra versão ou estragado cai nele, e o `logs/revy.log` diz qual foi e por quê.
+  Atualizar o app sem mudar `brain.openclaw` não mexe em `openclaw/`; com versão nova, o instalador novo já traz o tgz dela.
+  O Claude Code continua baixado pelo npm na primeira abertura.
 - Node: o próprio app (`ELECTRON_RUN_AS_NODE`). Um link físico `node.exe` ao lado do `Revy.exe` deixa os scripts que chamam
   `node` pelo PATH (gateway.sh, hooks) acharem ele. `bin/` na pasta de dados tem `npm`/`npx` (e `.cmd`) que rodam o npm de
   dentro do app: o gateway do OpenClaw instala plugins com `npm.cmd` na primeira subida.
@@ -74,7 +82,8 @@ npm run mac         # dist/Revy-<versão>-{arm64,x64}-mac.{dmg,zip} e latest-mac
 - Tela "preparando" (primeira instalação e toda abertura): barra de 0 a 100% que só anda para frente e só chega a 100% com o
   painel respondendo (`{ passo: "pronto" }` do `modo-local.mjs`). A conta fica em `paginas/progresso.js` (pesos por passo,
   teto, o que "já está aqui" não gasta barra), com teste em `progresso.test.mjs`. Os avisos trazem `fracao` e `teto` quando
-  há medida: o log silly do npm para o OpenClaw (`local/progresso-npm.mjs`) e o tamanho do binário do Claude Code no disco
+  há medida: as entradas que o tar já extraiu (ou o log silly do npm, na reserva) para o OpenClaw
+  (`local/openclaw-pronto.mjs`, `local/progresso-npm.mjs`) e o tamanho do binário do Claude Code no disco
   contra o `unpackedSize` do registro.
 - Fora por enquanto: backup, Mac (o modo B) e assinatura.
 - Testar sem mexer na Revy instalada nem no seu `~`: `REVY_DADOS=<pasta> REVY_CASA=<pasta> npm start`.

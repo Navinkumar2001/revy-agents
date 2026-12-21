@@ -1,7 +1,7 @@
 // OpenClaw numa versão fixa, instalado dentro do motor (runtime/, fora do git). A versão vem de package.json → brain.openclaw.
 // Todo processo passa por `executar`; o npm roda como `node npm-cli.js`, sem shell.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join, posix, resolve, win32 } from "node:path";
 import { raizDoMotor } from "../comum/raizes.mjs";
 import { gravarAtomico, dormirParado } from "../comum/util.mjs";
@@ -16,8 +16,12 @@ export function pastaDoRuntime(motor = raizDoMotor(), { env = process.env } = {}
 }
 
 export function versaoDoRuntime(motor = raizDoMotor()) {
+  return versaoNaPasta(pastaDoRuntime(motor));
+}
+
+function versaoNaPasta(pasta) {
   try {
-    const { version } = JSON.parse(readFileSync(join(pastaDoRuntime(motor), "node_modules", "openclaw", "package.json"), "utf8"));
+    const { version } = JSON.parse(readFileSync(join(pasta, "node_modules", "openclaw", "package.json"), "utf8"));
     return typeof version === "string" ? version : null;
   } catch {
     return null;
@@ -138,4 +142,34 @@ export function instalarRuntime({ motor = raizDoMotor(), node, npm, executar, fo
     trocar(motor, { renomear, dormir });
     return "instalado";
   });
+}
+
+// O app de desktop do Windows traz o OpenClaw da versão fixa já instalado num arquivo só (`arquivo`, o node_modules
+// empacotado pelo desktop/recursos.mjs): extrair leva segundos, e o npm, minutos. Vai para a mesma pasta ao lado e faz a
+// mesma troca do npm. `extrair(arquivo, destino)` devolve promessa de { status, stderr }. Arquivo que não dá o OpenClaw
+// da versão fixa inteiro lança sem tocar no runtime que havia: quem chama cai no npm.
+export async function instalarDoPacote({ motor = raizDoMotor(), arquivo, extrair, renomear = renameSync, dormir = dormirParado } = {}) {
+  const fixa = versaoFixa(motor);
+  arrumarTroca(motor, { renomear, dormir });
+  if (runtimeEmDia(motor)) return "em-dia";
+  const novo = `${pastaDoRuntime(motor)}.novo`;
+  mkdirSync(novo, { recursive: true });
+  let r;
+  try {
+    r = await extrair(arquivo, novo);
+  } catch (e) {
+    r = { status: 1, stderr: String(e?.message ?? e) };
+  }
+  const veio = versaoNaPasta(novo);
+  const falta = r.status !== 0
+    ? (String(r.stderr ?? "").split(/\r?\n/).filter((l) => l.trim()).pop() ?? `saiu com ${r.status}`)
+    : veio !== fixa ? `veio a versão ${veio ?? "nenhuma"}`
+      : !existsSync(join(novo, "node_modules", ".bin", "openclaw")) ? "falta node_modules/.bin/openclaw" : null;
+  if (falta) {
+    apagar(novo);
+    throw new Error(`o pacote não deu o OpenClaw ${fixa}: ${falta}`);
+  }
+  gravarAtomico(join(novo, ".completo"), `${fixa}\n`);
+  trocar(motor, { renomear, dormir });
+  return "instalado";
 }

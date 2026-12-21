@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, renameSync, writeFileSync, readFile
 import { tmpdir } from "node:os";
 import { join, posix, sep, win32 } from "node:path";
 import { raizDoMotor } from "../comum/raizes.mjs";
-import { versaoFixa, pastaDoRuntime, runtimeEmDia, versaoDoRuntime, acharNpm, rodarNpm, instalarRuntime } from "./instalar-runtime.mjs";
+import { versaoFixa, pastaDoRuntime, runtimeEmDia, versaoDoRuntime, acharNpm, rodarNpm, instalarRuntime, instalarDoPacote } from "./instalar-runtime.mjs";
 
 function motorTemporario(fixa = "2026.9.6", instalada = null) {
   const motor = mkdtempSync(join(tmpdir(), "runtime-"));
@@ -216,4 +216,43 @@ test("executar que devolve promessa (o app lê o log do npm): rodarNpm e instala
   assert.equal(existsSync(join(motor, "runtime.novo")), false);
   assert.equal(await instalarRuntime({ ...opcoes, executar: lento(0) }), "instalado");
   assert.equal(runtimeEmDia(motor), true);
+});
+
+// Extrator falso: deixa em `destino` o openclaw da versão dada (com o .bin, ou não) e devolve o status.
+const extrairQue = ({ versao = "2026.9.6", bin = true, status = 0, stderr = "" } = {}, visto = []) => async (arquivo, destino) => {
+  visto.push([arquivo, destino]);
+  mkdirSync(join(destino, "node_modules", "openclaw"), { recursive: true });
+  writeFileSync(join(destino, "node_modules", "openclaw", "package.json"), JSON.stringify({ version: versao }));
+  if (bin) {
+    mkdirSync(join(destino, "node_modules", ".bin"), { recursive: true });
+    writeFileSync(join(destino, "node_modules", ".bin", "openclaw"), "#!/bin/sh\n");
+  }
+  return { status, stderr };
+};
+
+test("instalarDoPacote: extrai o pacote numa pasta ao lado, marca completo e troca; em dia, não extrai", async () => {
+  const visto = [];
+  const motor = motorTemporario("2026.9.6", "2026.1.1");
+  assert.equal(await instalarDoPacote({ motor, arquivo: "/r/openclaw-2026.9.6.tgz", extrair: extrairQue({}, visto) }), "instalado");
+  assert.deepEqual(visto, [["/r/openclaw-2026.9.6.tgz", join(motor, "runtime.novo")]]);
+  assert.equal(runtimeEmDia(motor), true);
+  for (const p of ["runtime.novo", "runtime.velho"]) assert.equal(existsSync(join(motor, p)), false);
+  assert.equal(await instalarDoPacote({ motor, arquivo: "/r/x.tgz", extrair: extrairQue({}, visto) }), "em-dia");
+  assert.equal(visto.length, 1);
+});
+
+test("instalarDoPacote: pacote que falha, de outra versão ou sem o .bin lança e não toca no runtime que havia", async () => {
+  const casos = [
+    [extrairQue({ status: 1, stderr: "tar.exe: Error opening archive\n" }), /tar\.exe: Error opening archive/],
+    [extrairQue({ versao: "2026.1.2" }), /veio a versão 2026\.1\.2/],
+    [extrairQue({ bin: false }), /falta node_modules\/\.bin\/openclaw/],
+    [async () => { throw new Error("spawn tar.exe ENOENT"); }, /ENOENT/],
+  ];
+  for (const [extrair, erro] of casos) {
+    const motor = motorTemporario("2026.9.6", "2026.1.1");
+    await assert.rejects(instalarDoPacote({ motor, arquivo: "/r/p.tgz", extrair }), erro);
+    assert.equal(versaoDoRuntime(motor), "2026.1.1");
+    assert.equal(readFileSync(join(motor, "runtime", ".completo"), "utf8"), "2026.1.1\n");
+    assert.equal(existsSync(join(motor, "runtime.novo")), false);
+  }
 });

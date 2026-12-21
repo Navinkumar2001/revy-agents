@@ -222,7 +222,8 @@ export function criarModoLocal({ dados, exe = process.execPath, recursos = recur
     workspace = ws;
     mkdirSync(pastas.logs, { recursive: true });
     await varrer(daVarredura()); // o que sobrou de uma queda do app
-    await tarefa("baixar", { runtime: pastas.runtime, claude: pastas.claude, claudeCode, node, npm }, aoProgresso);
+    const baixado = await tarefa("baixar", { runtime: pastas.runtime, claude: pastas.claude, claudeCode, node, npm, openclawPronto: recursos.openclaw }, aoProgresso);
+    if (baixado.openclaw !== "em-dia") log(`OpenClaw: ${baixado.openclaw === "instalador" ? "o do instalador" : `pelo npm (${baixado.semInstalador})`}`);
     seguir();
 
     const { lerVariaveis, definirVariavel } = await doMotor(motor, "ops/comum/env-arquivo.mjs");
