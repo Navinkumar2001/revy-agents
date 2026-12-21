@@ -4504,3 +4504,38 @@ test('pedido de sim recusado: o passo diz "recusado", sem "falhou"; um erro de v
   await foto(r.p, 'turno-com-aprovacao-recusado.png');
   assert.deepEqual(r.erros, []);
 });
+
+// O texto das falas seleciona com o mouse, como em qualquer página: arrastar sobre a bolha do dono e sobre a da Revy deixa o
+// texto na seleção (antes do menu do botão direito do app, o problema relatado era a bolha "arrastando" em vez de selecionar).
+test('seleção: arrastar o mouse sobre a bolha do dono e sobre a fala da Revy seleciona o texto', sem, async (t) => {
+  const PERGUNTA = 'Pode me mandar a lista de vagas abertas desta semana';
+  const RESPOSTA = 'Separei as vagas abertas desta semana e deixei os links prontos';
+  const extras = [{ id: ID(40), titulo: 'Seleção', agente: undefined, mensagens: [{ role: 'user', texto: PERGUNTA }, { role: 'assistant', texto: RESPOSTA }] }];
+  const r = await abrir(t, '/conversa', { extras });
+  await r.p.locator('.hist-titulo', { hasText: 'Seleção' }).click();
+  const doDono = r.p.locator('.cv-msg.user .cv-corpo', { hasText: PERGUNTA });
+  const daRevy = r.p.locator('.cv-msg.assistant .cv-corpo', { hasText: RESPOSTA });
+  await doDono.waitFor(); await daRevy.waitFor();
+  const arrastarSobre = async (alvo, texto) => {
+    // Do começo ao fim do texto: as pontas vêm de um Range sobre o nó de texto, não da caixa da bolha (que tem respiro).
+    const { x0, x1, y } = await alvo.evaluate((el, t) => {
+      const andar = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let no; while ((no = andar.nextNode()) && !no.textContent.includes(t)) { /* procura o nó com o texto */ }
+      const rg = document.createRange(); const i = no.textContent.indexOf(t); rg.setStart(no, i); rg.setEnd(no, i + t.length);
+      const linhas = rg.getClientRects(), a = linhas[0], b = linhas[linhas.length - 1];
+      return { x0: a.left + 1, x1: b.right - 1, y: (a.top + a.bottom) / 2, y1: (b.top + b.bottom) / 2 };
+    }, texto);
+    await r.p.evaluate(() => window.getSelection().removeAllRanges());
+    await r.p.mouse.move(x0, y); await r.p.mouse.down();
+    await r.p.mouse.move((x0 + x1) / 2, y, { steps: 5 }); await r.p.mouse.move(x1, y, { steps: 5 });
+    await r.p.mouse.up();
+    return r.p.evaluate(() => window.getSelection().toString().replace(/\s+/g, ' ').trim());
+  };
+  for (const [alvo, texto] of [[doDono, PERGUNTA], [daRevy, RESPOSTA]]) {
+    assert.notEqual(await alvo.evaluate((el) => getComputedStyle(el).userSelect), 'none');
+    assert.equal(await alvo.evaluate((el) => el.closest('[draggable="true"]') === null), true, 'nada em volta da fala é arrastável');
+    const selecionado = await arrastarSobre(alvo, texto);
+    assert.ok(selecionado.includes(texto.slice(1, -1)), `a seleção tem o texto da fala: "${selecionado}"`);
+  }
+  assert.deepEqual(r.erros, []);
+});
