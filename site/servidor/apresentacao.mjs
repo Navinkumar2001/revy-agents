@@ -1,6 +1,6 @@
 // A primeira fala do agente novo: o pedido escondido que o servidor manda no lugar do dono (nunca aparece como mensagem dele).
 import { lerAgentes, REVY } from '../../ops/agente/agentes.mjs';
-import { FORMATO_DA_FALA } from '../../ops/agente/formato-da-fala.mjs';
+import { FIM_DO_TURNO, FORMATO_DA_FALA } from '../../ops/agente/formato-da-fala.mjs';
 import { estadoAgentes } from './agentes.mjs';
 import { nomeDe } from './perfil.mjs';
 import { executorDe } from '../../ops/rotinas/evento.mjs';
@@ -12,7 +12,7 @@ import { MARCA_DO_DONO, MARCA_DO_PAINEL, semFormatoDoPainel } from '../publico/f
 // O formato dos blocos só o painel entende (Telegram e WhatsApp mostrariam o JSON cru): vai só nas rotas do painel, junto da
 // mensagem daquela vez, em conversa de agente. O que o painel grava como mensagem do dono continua sendo só o texto dele.
 // semFormatoDoPainel desfaz: o que vira fala do dono (andamento, título, bolha) passa por ela.
-export const comFormatoDoPainel = (texto) => `${MARCA_DO_PAINEL}\n${FORMATO_DA_FALA}\n\n${MARCA_DO_DONO}\n${texto}`;
+export const comFormatoDoPainel = (texto) => `${MARCA_DO_PAINEL}\n${FORMATO_DA_FALA}\n\n${FIM_DO_TURNO}\n\n${MARCA_DO_DONO}\n${texto}`;
 export { semFormatoDoPainel };
 
 export function pedidoDeApresentacao(raiz, pessoa, id) {

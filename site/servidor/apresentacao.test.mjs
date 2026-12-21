@@ -47,6 +47,15 @@ async function subir(t, { resposta = () => 'Oi, Ana! Quero acertar o formato.', 
   return { raiz, envios, claude, registros, post, get, marcas, existentes };
 }
 
+test('a instrução do painel vai a todo agente com o fim do turno: só os testes da área e nada em segundo plano depois da resposta', () => {
+  const pedido = comFormatoDoPainel('corrige o card');
+  const instrucao = pedido.slice(0, pedido.indexOf('[Mensagem do dono]'));
+  assert.match(instrucao, /nunca a suíte inteira \(`npm test`/);
+  assert.match(instrucao, /Nada roda depois da sua resposta/);
+  assert.match(instrucao, /quando terminar, eu faço/);
+  assert.ok(pedido.endsWith('[Mensagem do dono]\ncorrige o card'));
+});
+
 test('semFormatoDoPainel desfaz comFormatoDoPainel; texto sem a instrução volta como veio', () => {
   for (const t of ['oi', '', 'duas\nlinhas\n\ncom parágrafo', 'cito [Mensagem do dono]\nno meio', '[Instrução do painel, não é do dono] escrito à mão'])
     assert.equal(semFormatoDoPainel(comFormatoDoPainel(t)), t, JSON.stringify(t));

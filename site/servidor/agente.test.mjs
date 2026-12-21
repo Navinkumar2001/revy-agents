@@ -12,7 +12,7 @@ import { lerErros } from '../../ops/comum/erros.mjs';
 import { criarServidor } from './server.mjs';
 import { CONECTE_UM_MODELO, CONECTE_PELO_APP, FALTA_CHAVE_PELO_APP } from '../../ops/agente/modelo.mjs';
 import { arquivoPessoas, relativo } from '../../ops/comum/caminhos.mjs';
-import { FORMATO_DA_FALA } from '../../ops/agente/formato-da-fala.mjs';
+import { FIM_DO_TURNO, FORMATO_DA_FALA } from '../../ops/agente/formato-da-fala.mjs';
 import { MARCA_DO_PAINEL, MARCA_DO_DONO } from '../publico/formato-do-painel.mjs';
 
 const NOTA = '[Painel: pode usar markdown — títulos curtos, listas e tabelas para números. Comece pelo resumo em uma linha.]';
@@ -29,7 +29,7 @@ async function fixture(t, { pessoas = { ana: { dono: true }, bia: {} } } = {}) {
 }
 // A Revy também recebe o formato do painel (opções e rotina) junto da mensagem, como todo agente: as notas abaixo são
 // conferidas sem ele, e o teste de cima confere que ele vai.
-const FORMATO = `${MARCA_DO_PAINEL}\n${FORMATO_DA_FALA}\n\n${MARCA_DO_DONO}\n`;
+const FORMATO = `${MARCA_DO_PAINEL}\n${FORMATO_DA_FALA}\n\n${FIM_DO_TURNO}\n\n${MARCA_DO_DONO}\n`;
 const semFormato = (texto) => typeof texto === 'string' ? texto.replace(FORMATO, '') : texto;
 async function subir(t, raiz, opcoes = {}) {
  const chamadas = [], sync = [];
