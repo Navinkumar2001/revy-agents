@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, readdirSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TEMPO_MAX_DO_TURNO_MS } from './tempo-do-turno.mjs';
 
 const HOOK = fileURLToPath(new URL('./ajudantes-hook.mjs', import.meta.url));
 const SESSAO = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
@@ -51,10 +52,13 @@ test('ajudante em segundo plano é negado: a resposta espera todos dentro do tur
   assert.match(r.motivo, /run_in_background/);
 });
 
-test('vaga presa por um claude que morreu some depois de 30 min', (t) => {
+test('vaga presa por um claude que morreu some depois do teto do turno; antes dele segue contando', (t) => {
   const dir = pasta(t);
   for (const id of ['a1', 'a2', 'a3', 'a4']) chamar(dir, inicio(id));
-  const velho = new Date(Date.now() - 31 * 60_000);
+  const recente = new Date(Date.now() - 31 * 60_000);
+  for (const f of readdirSync(join(dir, SESSAO))) utimesSync(join(dir, SESSAO, f), recente, recente);
+  assert.equal(chamar(dir, inicio('a5')).negou, true, 'turno de 31 min ainda está vivo');
+  const velho = new Date(Date.now() - TEMPO_MAX_DO_TURNO_MS - 60_000);
   for (const f of readdirSync(join(dir, SESSAO))) utimesSync(join(dir, SESSAO, f), velho, velho);
   assert.equal(chamar(dir, inicio('a5')).negou, false);
 });

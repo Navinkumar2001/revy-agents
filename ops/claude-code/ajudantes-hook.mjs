@@ -9,9 +9,10 @@
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LIMITE } from "../agente/ajudantes.mjs";
+import { TEMPO_MAX_DO_TURNO_MS } from "./tempo-do-turno.mjs";
 
-// Nenhum turno do chat passa de 30 min (tempoMax em execucao.mjs): arquivo mais velho é de um claude que morreu.
-const VELHO_MS = 30 * 60_000;
+// Nenhum turno do chat passa do teto (tempoMax em execucao.mjs): arquivo mais velho é de um claude que morreu.
+const VELHO_MS = TEMPO_MAX_DO_TURNO_MS;
 const ID = /^[\w-]{1,200}$/;
 
 const negar = (motivo) => { process.stderr.write(`${motivo}\n`); process.exit(2); };

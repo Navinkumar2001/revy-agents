@@ -11,6 +11,7 @@ import { lideraGrupo, matarArvore } from "../comum/arvore.mjs";
 import { COMPACTACAO, ambienteDoFilho, ambienteLivre, ambienteRestrito } from "./ambiente.mjs";
 import { JANELA_DE_COMPACTACAO } from "../agente/modelo.mjs";
 import { ambienteDoAjudante } from "../agente/ajudantes.mjs";
+import { TEMPO_MAX_DO_TURNO_MS } from "./tempo-do-turno.mjs";
 
 // Chaves de API no ambiente fariam o Claude Code cobrar da API em vez de usar a assinatura.
 export const SEM_CHAVE = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN_API_KEY"];
@@ -204,7 +205,7 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 // `entradaAberta` (o chat do painel): o mesmo stdin aberto e o mesmo `aoControle({ enviar, interromper })` da esteira, com o
 // relógio, as permissões e o fechamento do chat. `enviar(texto, id)`: quando o claude lê aquela mensagem, `aoLida(id)`.
 // Pergunta de permissão (`can_use_tool`) não vem no dontAsk do chat; se vier, é negada: só a esteira responde a elas.
-export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, parciais = false, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, entradaAberta = false, aoLida = () => {}, aoPergunta = null, aoControle = () => {}, aoProcesso = () => {}, silencioMax = 30 * 60_000, tempoMax = 30 * 60_000, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
+export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, parciais = false, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, entradaAberta = false, aoLida = () => {}, aoPergunta = null, aoControle = () => {}, aoProcesso = () => {}, silencioMax = 30 * 60_000, tempoMax = TEMPO_MAX_DO_TURNO_MS, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
     if (restrito && (esteira || entradaAberta)) return falha(new Error("o modo restrito não roda como esteira"));

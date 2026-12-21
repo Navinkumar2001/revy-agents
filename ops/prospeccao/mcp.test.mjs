@@ -61,7 +61,16 @@ test("execução órfã: recuperarExecucoes fecha o que ficou rodando, apaga o h
 test("o token não vale além do tempo máximo do chat, mesmo com a execução ainda rodando", comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const { id, token } = await abrirExecucao(banco, { agente: "vendas" });
-  await banco.consultar("update prospeccao_rodadas set inicio = now() - interval '2 hours' where id = $1", [id]);
+  await banco.consultar("update prospeccao_rodadas set inicio = now() - interval '40 minutes' where id = $1", [id]);
+  assert.ok(await conferirToken(banco, id, token), "turno do chat de 40 min: o token ainda vale (teto de 2 h)");
+  await banco.consultar("update prospeccao_rodadas set inicio = now() - interval '3 hours' where id = $1", [id]);
+  assert.equal(await conferirToken(banco, id, token), null);
+});
+
+test("o token da rodada de respostas segue valendo só 31 min (o executor corta aos 25)", comBanco, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  const { id, token } = await abrirExecucao(banco, { agente: "vendas", tipo: "respostas" });
+  await banco.consultar("update prospeccao_rodadas set inicio = now() - interval '40 minutes' where id = $1", [id]);
   assert.equal(await conferirToken(banco, id, token), null);
 });
 
@@ -77,7 +86,7 @@ test("fecharExecucao com estado inválido fecha como interrompida em vez de lan�
 test("abrirExecucao fecha a rodando velha do mesmo agente (fechamento que falhou) e não dá 409 para sempre", comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const velha = await abrirExecucao(banco, { agente: "vendas" });
-  await banco.consultar("update prospeccao_rodadas set inicio = now() - interval '2 hours' where id = $1", [velha.id]);
+  await banco.consultar("update prospeccao_rodadas set inicio = now() - interval '3 hours' where id = $1", [velha.id]);
   const nova = await abrirExecucao(banco, { agente: "vendas" });
   const { rows: [r] } = await banco.consultar("select estado, token_hash from prospeccao_rodadas where id = $1", [velha.id]);
   assert.deepEqual([r.estado, r.token_hash], ["interrompida", null]);
