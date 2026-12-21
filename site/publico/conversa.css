@@ -729,9 +729,6 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 /* Mensagem que o agente ainda não leu: a do card e a do meio do turno do Claude Code no chat comum. */
 .cv-msg.user.na-fila,.cv-msg.user.ouvindo,.cv-msg.user.tirada{display:grid;grid-template-columns:minmax(0,1fr);justify-items:end;gap:calc(4*var(--u))}
 /* Lida no meio do turno, ela sobe para antes do bloco: o tracejado sai e a bolha assenta no lugar novo, sem piscar. */
-.cv-msg.user.subiu .cv-corpo{animation:cv-subiu .22s ease-out}
-@keyframes cv-subiu{from{opacity:.4;transform:translateY(calc(6*var(--u)))}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.cv-msg.user.subiu .cv-corpo{animation:none}}
 .cv-msg.user.na-fila .cv-corpo{background:transparent;box-shadow:none;outline:1px dashed var(--line-forte);outline-offset:-1px;color:var(--text-muted);cursor:pointer}
 .cv-msg.user.na-fila .cv-corpo:hover{outline-color:var(--muted)}
 /* Enquanto espera, os anexos vão na linha discreta dentro da bolha (como na fila comum) e as miniaturas saem; lida, voltam. */
@@ -1250,3 +1247,5 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
    (a cor nunca vai sozinha: a frase diz). O motivo é do servidor; frase longa quebra em até 60ch, alinhada à direita. */
 .cv-nao-lida-dica.sem-resposta{max-width:60ch;text-align:right;line-height:1.45}
 .cv-nao-lida-dica.sem-resposta::before{content:'';display:inline-block;width:calc(7*var(--u));height:calc(7*var(--u));margin-right:calc(7*var(--u));border-radius:50%;background:var(--warn);vertical-align:.08em}
+/* O bloco que uma mensagem do meio fechou (partes-do-turno.mjs) sem nada escrito: só a linha do bloco, sem balão vazio. */
+.cv-msg.assistant.so-bloco>:is(.cv-corpo,.cv-acoes){display:none}

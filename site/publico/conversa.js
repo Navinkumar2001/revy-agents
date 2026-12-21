@@ -35,6 +35,7 @@ import { corDoAgente } from './gaveta-dados.mjs';
 import { casarTurnos, mensagemAoVivo, rotuloDoTurno, turnoGravavel } from './turnos.mjs';
 import { alvoDoSim, ehSim } from './sim-do-chat.mjs';
 import { paraDesenhar } from './texto-ao-vivo.mjs';
+import { itensDosPassos, partesDoTurno } from './partes-do-turno.mjs';
 
 const $ = id => document.getElementById(id);
 // O seletor único de modelo e esforço e o "+" do campo (seletor-modelo.mjs, menu-mais.mjs; spec de 19 dez 2026).
@@ -1884,11 +1885,71 @@ function desenharParcial(alvo, parcial) {
   const cursor = elemento('span', undefined, 'cv-cursor'); cursor.setAttribute('aria-hidden', 'true');
   (fim && /^(P|LI|H[1-6])$/.test(fim.tagName) ? fim : alvo).append(cursor);
 }
+// ---- o turno cortado pelas mensagens do meio (partes-do-turno.mjs) ----
+// Mensagem do dono lida no meio do turno fica onde ele a leu: o bloco do que ele fez até ali fecha em cima dela, e a resposta a
+// ela e o resto do trabalho vêm em blocos novos, embaixo. A mesma regra corta a conversa gravada (servidor e salvar daqui), então
+// o que aparece ao vivo é o que volta ao recarregar.
+const paraGravar = ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio, sim, barrado }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio, sim, barrado });
+const passosDaParte = (itens, p) => itens.slice(p.de, p.ate).map(i => i.passo).filter(Boolean);
+// O tempo de um bloco fechado, pelos passos dele (o relógio do servidor): do começo do primeiro ao fim do último.
+function tempoDosPassos(passos) {
+  const feitos = passos.filter(p => Number.isFinite(p.desde));
+  if (!feitos.length) return undefined;
+  const ini = Math.min(...feitos.map(p => p.desde)), fim = Math.max(...feitos.map(p => p.desde + (Number.isFinite(p.ms) ? p.ms : 0)));
+  return Math.max(0, fim - ini);
+}
+// A fala de um bloco fechado por uma mensagem do meio (ou pela resposta a ela), como a conversa a grava.
+function mensagemDaParte(p, itens, t0, texto = p.texto) {
+  const passos = passosDaParte(itens, p);
+  return { role: 'assistant', texto, ...passosValidos({ passos: passos.map(paraGravar), t0, duracao: tempoDosPassos(passos) }) };
+}
+// Fala sem texto (o bloco que a mensagem fechou no meio do trabalho) mostra só o bloco: nada de balão vazio.
+function marcarSoBloco(d, m) { d.classList.toggle('so-bloco', m.role === 'assistant' && !String(m.texto ?? '').trim()); }
+function falaDaParte(m) {
+  const d = montarFala('assistant', m.texto);
+  d._m = m; d.dataset.hora = String(Date.now()); marcarSoBloco(d, m); anexarPassos(d, m); separarDepois();
+  return d;
+}
+// O turno cortado como entra na conversa: as partes na ordem, cada bloco com os passos dele, a última com `final` (a resposta
+// com o resto do que o turno guarda: Trace, pensamento, aprovações, prints). `doMeio`: as lidas (com id); a que as partes não
+// citam vai antes de tudo, como era. `textos`: os do servidor, quando batem com as partes (a conversa gravada usa os dele).
+function trocaCortada(estado, final, doMeio, textos = null) {
+  const itens = itensDosPassos(estado.passos, estado.cortes), partes = partesDoTurno(itens, final.texto);
+  const falas = partes.filter(p => p.tipo === 'fala'), deles = Array.isArray(textos) && textos.length === falas.length ? textos : null;
+  const porId = new Map(doMeio.map(m => [m.id, m])), usadas = new Set(), lista = [];
+  partes.forEach(p => {
+    if (p.tipo === 'meio') { const m = porId.get(p.id); if (m && !usadas.has(m.id)) { usadas.add(m.id); lista.push(m); } return; }
+    const k = falas.indexOf(p);
+    if (k < falas.length - 1) return lista.push(mensagemDaParte(p, itens, estado.t0, deles ? deles[k] : p.texto));
+    const { passos: _doTurno, ...resto } = final, daParte = passosValidos({ passos: passosDaParte(itens, p).map(paraGravar), t0: estado.t0 }).passos;
+    lista.push({ ...resto, ...(daParte && { passos: daParte }) });
+  });
+  return [...doMeio.filter(m => !usadas.has(m.id)), ...lista].map(({ id: _id, ...m }) => m);
+}
 // Pergunta ao painel, a cada LEITURA_AO_VIVO_MS, o que o motor anotou deste turno. Falha de rede não derruba o turno.
 // `retomar`: turno que já estava rodando quando a página abriu (F5, outra aba): lê desde o começo dele, não do fim.
 function acompanhar(pendente, id, { retomar = false } = {}) {
   const estado = novoPassos(), vivo = pendente.querySelector('.cv-vivo'), parcial = pendente.querySelector('.cv-parcial'), abertos = new Set(), fechados = new Set();
   let pos = 0, parado = false, ocupado = false, card = null, relogioCartao = null, escrito = '';
+  // Partes do turno já postas na conversa (cortadas por mensagens do meio): `postas[k]` é a fala do bloco k fechado; `inicioDaParte`,
+  // a hora (desta página) em que o bloco vivo começou, para o tempo dele.
+  const postas = [];
+  let feitas = 0, inicioDaParte = null;
+  const cortado = () => { const itens = itensDosPassos(estado.passos, estado.cortes); return { itens, partes: partesDoTurno(itens, '') }; };
+  // Cada parte que fechou (todas menos a última, a viva) entra na conversa antes do bloco vivo. A mensagem do meio vai para logo
+  // depois do bloco que ela fechou quando a leitura dela passa (virarFala).
+  const postarPartes = () => {
+    if (!estado.cortes?.length) return;
+    const { itens, partes } = cortado();
+    for (; feitas < partes.length - 1; feitas++) {
+      const p = partes[feitas];
+      if (p.tipo !== 'fala') continue;
+      const d = falaDaParte(mensagemDaParte(p, itens, estado.t0));
+      if (partes[feitas + 1]?.tipo === 'meio') d.dataset.corte = partes[feitas + 1].id;
+      postas[feitas] = d; inicioDaParte = Date.now();
+      if (pendente.isConnected) pendente.before(d);
+    }
+  };
   // A hora do servidor quando o envio saiu (a primeira leitura vai junto com ele): a espera até o `inicio` vai para o Trace.
   // Só vale se cabe no tempo que a página contou desde o envio: um relógio do servidor diferente do dos passos não vira espera.
   let servidorNoEnvio = null;
@@ -1899,7 +1960,9 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
   };
   // Ao vivo: um bloco de trabalho só, desde o começo ("Pensando…", com o rosto respirando).
   // Cada evento repinta o topo; o tempo corre num relógio de 1 s que só troca o texto do tempo.
-  const dados = () => ({ passos: passosDoCartao(estado.passos, estado.modelos?.length ? estado.modelos : chamadasDoTrace({ resumo: estado.resumo })), pensamento: estado.pensamento, prints: estado.prints, aprovacoes: aprovacoesFrescas(estado.aprovacoes), fim: false, pergunta: esperaResposta(id), desde: desdeDoTurno(), inicio: Number.isFinite(estado.t0) ? estado.t0 : undefined, parcial: estado.parcial, abertos, fechados });
+  // Com cortes, o bloco vivo mostra só os passos da parte em curso; as chamadas ao modelo são do turno inteiro e não entram.
+  const passosVivos = () => { if (!estado.cortes?.length) return passosDoCartao(estado.passos, estado.modelos?.length ? estado.modelos : chamadasDoTrace({ resumo: estado.resumo })); const { itens, partes } = cortado(); return passosDaParte(itens, partes.at(-1)); };
+  const dados = () => ({ passos: passosVivos(), pensamento: estado.pensamento, prints: estado.prints, aprovacoes: aprovacoesFrescas(estado.aprovacoes), fim: false, pergunta: esperaResposta(id), desde: desdeDoTurno(), inicio: Number.isFinite(estado.t0) ? estado.t0 : undefined, parcial: estado.parcial, abertos, fechados });
   // O turno adotado (F5, outra aba, etapa do card) conta do começo dele no servidor, não de quando a página abriu. O turno
   // mandado daqui conta do envio, sempre: o `inicio` chega depois (o gateway ou o Claude subindo) e o relógio não volta a zero.
   const desdeDoTurno = () => (retomar && Number.isFinite(estado.t0) && estado.relogio ? Date.now() - (agoraDoServidor(estado) - estado.t0) : Number(pendente.dataset.desde));
@@ -1907,6 +1970,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
     // Claude Code escrevendo: o texto cresce com o mesmo desenho da resposta, que entra no lugar dele no fim (concluir).
     // O servidor repete o último parcial a cada leitura: só redesenha quando ele muda.
     if (escrito !== estado.parcial) { escrito = estado.parcial; desenharParcial(parcial, escrito); }
+    postarPartes();
     if (card) atualizarCartao(card, dados());
     else {
       card = cartaoDoTurno(dados());
@@ -1945,7 +2009,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
   };
   const pronto = pedir(`/api/agente/passos?conversa=${id}&desde=${retomar ? 'turno' : -1}`).then(r => {
     pos = r.pos; if (Number.isFinite(r.agora)) servidorNoEnvio = r.agora;
-    if (retomar && r.eventos?.length) { marcarRelogio(estado, r.eventos); juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); }
+    if (retomar && r.eventos?.length) { marcarRelogio(estado, r.eventos); juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); leuNoMeio(id, r.eventos); }
   }, () => { pos = 0; });
   const timer = setInterval(() => { if (!parado) pronto.then(puxar); }, LEITURA_AO_VIVO_MS);
   return {
@@ -1953,6 +2017,18 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
     // O começo do turno, o mesmo do relógio do cartão: a duração gravada no fim bate com o que a pessoa viu contar.
     desde: desdeDoTurno,
     repintar() { if (card) atualizarCartao(card, dados()); },
+    // O começo da parte viva (sem cortes, o do turno): a duração gravada da última fala é a dela.
+    inicioDaParte: () => inicioDaParte,
+    // A conversa redesenhada (mostrar) põe de volta, antes de `vivo`, as partes fechadas e as mensagens lidas, na ordem.
+    repor(vivo) {
+      if (!estado.cortes?.length) return false;
+      const { partes } = cortado();
+      partes.slice(0, -1).forEach((p, k) => {
+        const el = p.tipo === 'fala' ? postas[k] : itensNoMeio(id).find(x => x.id === p.id && x.lida)?.el;
+        if (el) vivo.before(el);
+      });
+      return true;
+    },
     // `esperarFim`: a resposta chegou, mas no gateway o fim da chamada ao modelo, o resumo e o `fim` saem de hooks que o
     // OpenClaw não espera (llm_output, agent_end): a última leitura vinha antes deles e o "oi" ficava sem cartão nem Trace.
     // Com o turno começado e sem `fim`, lê de novo por até ESPERA_DO_FIM_MS.
@@ -3022,9 +3098,10 @@ function marcarDeNovo(id, x) {
 }
 // ---- mensagem no meio do turno (Claude Code no chat comum, qualquer agente) ----
 // Com o turno do Claude Code em curso, o Enter manda a mensagem ao processo (/api/claude-code/no-meio): ela entra na próxima pausa
-// entre passos sem parar o trabalho, como no Claude Code. Até ele ler, fica tracejada depois do bloco do turno, com o mesmo item da
-// fila do card (fila-lista.mjs). Lida (o passo `lida` do servidor), vira fala normal e sobe para antes do bloco, onde a conversa
-// gravada a põe (pergunta, as do meio, resposta): no fim do turno nada mais se mexe. Rodar agora e Esc cortam o passo
+// entre passos sem parar o trabalho, como no Claude Code, com o recado de respondê-la já (OUVIU_NO_MEIO, claude-code.mjs). Até ele
+// ler, fica tracejada depois do bloco do turno, com o mesmo item da fila do card (fila-lista.mjs). Lida (o passo `lida` do
+// servidor), vira fala normal onde foi lida: o bloco do que ele fez até ali fecha em cima dela e o trabalho segue num bloco novo,
+// embaixo (partes-do-turno.mjs; a conversa gravada fica na mesma ordem). Rodar agora e Esc cortam o passo
 // (/api/claude-code/na-frente). Editar e Tirar mandam um aviso para desconsiderar, como no card. A que ele não leu volta para a
 // fila e roda como o próximo turno; o servidor que já não ouve (o turno fechava) também a devolve para a fila.
 // `noMeio` (conversa -> itens) mora junto do emCurso, no topo. Cada item: { id, el, texto, anexos, quando, lida, parou, tirada, aviso }.
@@ -3098,7 +3175,7 @@ async function enviarNoMeio(id, { texto, anexos = [], agora = false }) {
   if (lidasAntes.delete(x.id)) { x.lida = true; virarFala(id, x); }
   controles(); rolar(true);
 }
-// O passo `lida`: ele leu. A mensagem deixa de estar na fila e sobe para antes do bloco do turno.
+// O passo `lida`: ele leu. A mensagem deixa de estar na fila e fica logo depois do bloco que a leitura fechou (acompanhar).
 function leuNoMeio(id, eventos) {
   for (const e of eventos) {
     if (e.tipo !== 'lida') continue;
@@ -3110,8 +3187,11 @@ function leuNoMeio(id, eventos) {
 function virarFala(id, x) {
   const el = x.el; if (!el?.isConnected) return;
   el.classList.remove('na-fila', 'ouvindo', 'aberto'); el.querySelector('.cv-fila-acoes')?.remove(); el.querySelector('.cv-fila-card')?.remove();
+  // Logo depois do bloco que ela fechou; sem bloco (ele a leu antes de qualquer passo da parte), antes do bloco vivo.
+  const bloco = [...el.parentNode.querySelectorAll(':scope > .cv-msg[data-corte]')].find(d => d.dataset.corte === x.id);
   const vivo = emCurso.get(id)?.pendente;
-  if (vivo?.isConnected && vivo.parentNode === el.parentNode && el.compareDocumentPosition(vivo) & Node.DOCUMENT_POSITION_PRECEDING) { vivo.before(el); el.classList.add('subiu'); }
+  if (bloco) bloco.after(el);
+  else if (vivo?.isConnected && vivo.parentNode === el.parentNode && el.compareDocumentPosition(vivo) & Node.DOCUMENT_POSITION_PRECEDING) vivo.before(el);
 }
 function ouvindoNoMeio(id) {
   for (const x of esperandoNoMeio(id)) { x.parou = true; if (x.el) { x.el.classList.remove('na-fila'); x.el.classList.add('ouvindo'); soAviso(x, 'Ele parou para te ouvir…'); } }
@@ -3150,11 +3230,11 @@ async function tirarNoMeio(id, x, editar) {
 function fecharNoMeio(id, { lidas = null, falhou = false } = {}) {
   const itens = itensNoMeio(id); noMeio.delete(id);
   const foi = x => !falhou && (lidas ? lidas.has(x.id) : x.lida);
-  const voltam = itens.filter(x => !foi(x) && !x.tirada && !x.aviso).map(x => ({ texto: x.texto, skill: null, anexos: x.anexos.map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes })) }));
+  const voltam = itens.filter(x => !foi(x) && !x.tirada && !x.aviso && !x.adotada).map(x => ({ texto: x.texto, skill: null, anexos: x.anexos.map(a => ({ salvo: a.nome, formato: a.formato, bytes: a.bytes })) }));
   for (const x of itens) { if (!foi(x)) x.el?.remove(); else if (!x.lida) { x.lida = true; virarFala(id, x); } }
   for (const item of voltam.reverse()) { if (falhou) filas.devolver(id, item); else filas.adiantar(id, item); }
   if (voltam.length && conversa === id) pintarFila();
-  return itens.filter(foi).map(x => ({ role: 'user', texto: x.texto, quando: x.quando, ...(x.anexos.length && { anexos: x.anexos }) }));
+  return itens.filter(foi).map(x => ({ id: x.id, role: 'user', texto: x.texto, quando: x.quando, ...(x.anexos.length && { anexos: x.anexos }) }));
 }
 const lidasDoServidor = r => (Array.isArray(r?.noMeio) || Array.isArray(r?.naoLidas) ? new Set((r.noMeio ?? []).map(m => m.id)) : null);
 // A resposta a quem interrompeu o servidor grava na hora em que ela sai; se a leitura chegar antes da gravação, tenta mais uma vez.
@@ -3348,22 +3428,38 @@ function marcarSemResposta(id, pergunta, motivo, div = null) {
 async function concluir(id, r, { passos, pendente, guardados }) {
   for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa);
   const e = await passos.parar({ esperarFim: r.parado !== true });
-  // As lidas no meio sobem para antes do bloco (se ainda não subiram) e entram na conversa antes da resposta; as outras voltam à fila.
+  // As lidas no meio entram na conversa onde ele as leu (as partes do turno); as outras voltam à fila.
   const lidas = lidasDoServidor(r);
   if (lidas) lidasDoFim.set(id, lidas);
   const doMeio = fecharNoMeio(id, { lidas });
-  const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio, sim, barrado }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio, sim, barrado })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - (passos.desde?.() ?? Number(pendente.dataset.desde)), parado: r.parado === true });
+  const cortado = e.cortes?.length > 0;
+  const extra = passosValidos({ passos: e.passos.map(paraGravar), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - ((cortado && passos.inicioDaParte?.()) || (passos.desde?.() ?? Number(pendente.dataset.desde))), parado: r.parado === true });
   pendente.remove();
   const custo = Number.isFinite(r.custo) ? { custo: r.custo, modelo: r.modelo ?? undefined } : {};
   const mensagem = { role: 'assistant', texto: r.mensagem, ...extra, ...custo, ...usoValido(r) };
   const pedindo = extra.aprovacoes?.findLast(a => a.estado === 'pendente');
-  if (conversa !== id) { emCurso.delete(id); for (const m of doMeio) anexarFora(id, m); anexarFora(id, mensagem); if (pedindo) chamarAtencao(pedindo); return; }
+  // Cortado por mensagens do meio: a troca vai na ordem do tempo (trocaCortada), com os textos que o servidor gravou.
+  const troca = cortado ? trocaCortada(e, mensagem, doMeio, Array.isArray(r.partes) ? r.partes.filter(p => typeof p?.fala === 'string').map(p => p.fala) : null) : [...doMeio.map(({ id: _id, ...m }) => m), mensagem];
+  if (conversa !== id) { emCurso.delete(id); for (const m of troca) anexarFora(id, m); if (pedindo) chamarAtencao(pedindo); return; }
+  if (cortado) {
+    fecharCriacao();
+    // A tela é redesenhada pela conversa gravada: o que fica é o que volta ao recarregar.
+    if (r.aviso) { usarModelo(r.escolha?.modelo, r.escolha?.esforco); erroDoChat(r.aviso); }
+    atuais.push(...troca);
+    if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
+    emCurso.delete(id); persistir();
+    const entrada = hist.itens.find(h => h.id === id);
+    if (entrada) mostrar(entrada);
+    rolar(true); agendarSkills(); pintarPropostas();
+    if (pedindo) chamarAtencao(pedindo);
+    return;
+  }
   fecharCriacao();
   const fala = desenhar('assistant', r.mensagem, false, null, [], custo.custo != null ? { valor: custo.custo, modelo: custo.modelo } : null);
   anexarPassos(fala, { ...extra, ...custo, texto: r.mensagem });
   // Teto do Claude batido (ou banco fora): o servidor respondeu com o padrão; o seletor acompanha e avisa.
   if (r.aviso) { usarModelo(r.escolha?.modelo, r.escolha?.esforco); erroDoChat(r.aviso); }
-  atuais.push(...doMeio, mensagem);
+  atuais.push(...troca);
   if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
   emCurso.delete(id); persistir(); pintarContexto();
   anexarAprovacoes(fala, extra.aprovacoes); rolar(); agendarSkills(); pintarPropostas();
@@ -3635,8 +3731,12 @@ async function adotarAndamento(lido = null) {
     if (!entrada) { entrada = { id, titulo: tituloDe([pergunta]), quando: new Date().toISOString(), mensagens: [], ...escolhas }; hist.itens = [entrada, ...hist.itens]; }
     else Object.assign(entrada, escolhas);
     if (entrada.mensagens.at(-1)?.role !== 'user') entrada.mensagens = [...entrada.mensagens, pergunta];
+    // As mensagens do meio deste turno: entram tracejadas e a leitura de cada uma (o passo `lida`, relido desde o começo do turno)
+    // as põe onde ele as leu. São de outra página (ou desta antes do F5): as que ele não ler ficam com o servidor, não voltam à fila.
+    if (Array.isArray(t.meio) && !itensNoMeio(id).length) noMeio.set(id, t.meio.filter(m => typeof m?.id === 'string' && typeof m.texto === 'string').map(m => ({ id: m.id, texto: m.texto, anexos: anexosValidos((m.anexos ?? []).map(nome => ({ nome }))) ?? [], quando: Number.isFinite(m.quando) ? m.quando : Date.now(), lida: false, adotada: true })));
     const pendente = digitando(false);
     emCurso.set(id, { abortar: null, pendente, passos: acompanhar(pendente, id, { retomar: true }), remoto: true, claudeCode: t.claudeCode === true });
+    if (conversa === id) for (const x of itensNoMeio(id)) desenharNoMeio(id, x);
   }
   vigiarRemotos();
 }
@@ -3671,8 +3771,15 @@ async function terminarRemoto(id, t, falha) {
   if (restoDoMeio.length) { noMeio.set(id, restoDoMeio); fecharNoMeio(id, { falhou: !respondeu }); }
   if (respondeu) {
     // Os passos vistos ao vivo vão junto da fala, como no envio normal.
-    const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio, sim, barrado }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio, sim, barrado })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(t.pendente.dataset.desde) });
-    const mensagens = [...salva.mensagens.slice(0, -1), { ...salva.mensagens.at(-1), ...extra }];
+    const extra = passosValidos({ passos: e.passos.map(paraGravar), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - ((e.cortes?.length && t.passos.inicioDaParte?.()) || Number(t.pendente.dataset.desde)) });
+    let mensagens = [...salva.mensagens.slice(0, -1), { ...salva.mensagens.at(-1), ...extra }];
+    // Turno cortado por mensagens do meio: o servidor já gravou as partes na ordem; cada fala delas ganha os passos do bloco dela.
+    const k0 = (local?.mensagens.length ?? 1) - 1, cauda = salva.mensagens.slice(k0 + 1);
+    if (e.cortes?.length && cauda.filter(m => m.role === 'assistant').length > 1) {
+      const minhas = trocaCortada(e, { ...salva.mensagens.at(-1), ...extra }, []).filter(m => m.role === 'assistant');
+      const delas = cauda.filter(m => m.role === 'assistant');
+      if (minhas.length === delas.length) { let k = 0; mensagens = [...salva.mensagens.slice(0, k0 + 1), ...cauda.map(m => (m.role === 'assistant' ? { ...m, ...minhas[k++], texto: m.texto } : m))]; }
+    }
     const entrada = { ...salva, mensagens };
     hist.itens = hist.itens.some(x => x.id === id) ? hist.itens.map(x => x.id === id ? entrada : x) : [entrada, ...hist.itens];
     if (Object.keys(extra).length) enfileirar('/api/conversas/salvar', { id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, ...daConversa(), mensagens });
@@ -3716,7 +3823,7 @@ function desenharSalva(m) {
   if (m.resumo) marcarResumo(d);
   if (m.rotina) marcarRotina(d, m.rotina);
   if (m.naoLida) { d._m = m; d.classList.add('nao-lida'); }
-  if (m.role === 'assistant') { d._m = m; if (m.andamento) d.classList.add('andamento'); if (m.interrompido) d.classList.add('interrompido'); anexarPassos(d, m); anexarAprovacoes(d, m.aprovacoes); }
+  if (m.role === 'assistant') { d._m = m; marcarSoBloco(d, m); if (m.andamento) d.classList.add('andamento'); if (m.interrompido) d.classList.add('interrompido'); anexarPassos(d, m); anexarAprovacoes(d, m.aprovacoes); }
   return d;
 }
 // O painel reiniciou no meio de uma resposta e não deu para retomar sozinho (site/servidor/retomar-chat.mjs): o aviso é a última
@@ -3781,11 +3888,12 @@ function mostrar(entrada) {
   // novo). Pôr de volta zera a rolagem da caixa de passos aberta: ao vivo, ela volta para o fim, como ao abrir.
   const vivo = emCurso.get(entrada.id)?.pendente;
   if (vivo) { $('conversa').insertBefore(vivo, $('esteira-ponta')); for (const d of vivo.querySelectorAll('.cv-cartao-dentro')) d.scrollTop = d.scrollHeight; }
-  // As do meio do turno em curso voltam com ele: as lidas antes do bloco, as que esperam depois.
+  // As do meio do turno em curso voltam com ele: as lidas e os blocos que elas fecharam antes do bloco vivo, na ordem em que
+  // aconteceram (acompanhar, repor); as que esperam, depois dele.
+  const repostas = vivo ? emCurso.get(entrada.id)?.passos?.repor?.(vivo) : false;
   for (const x of itensNoMeio(entrada.id)) {
     if (!x.el) { if (!x.lida) desenharNoMeio(entrada.id, x); continue; }
-    x.el.classList.remove('subiu');
-    if (x.lida && vivo) vivo.before(x.el); else $('conversa').insertBefore(x.el, $('esteira-ponta'));
+    if (x.lida && vivo) { if (!repostas || !x.el.isConnected) vivo.before(x.el); } else $('conversa').insertBefore(x.el, $('esteira-ponta'));
   }
   fecharTroca();
   if (modelos.length || comEsteira()) usarModelo(entrada.modelo, entrada.esforco);

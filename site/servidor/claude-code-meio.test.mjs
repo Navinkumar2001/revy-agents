@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { criarClaudeCode, PAROU_PARA_OUVIR } from './claude-code.mjs';
+import { criarClaudeCode, OUVIU_NO_MEIO, PAROU_PARA_OUVIR } from './claude-code.mjs';
 import { rodar as rodarReal } from '../../ops/claude-code/execucao.mjs';
 import { lerPassos } from '../../ops/agente/passos.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
@@ -62,10 +62,14 @@ const L = {
   ferramenta: (id = 't1') => JSON.stringify({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: 'a.txt' } }] }, session_id: S }),
   saida: (id = 't1') => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] }, session_id: S }),
   fala: (texto, id = 'm-fala') => JSON.stringify({ type: 'assistant', message: { id, content: [{ type: 'text', text: texto }] }, session_id: S }),
+  // O texto chegando aos pedaços (--include-partial-messages): o painel o vê como `parcial` antes do bloco inteiro.
+  delta: (texto) => JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: texto } }, session_id: S }),
   fim: (texto, extra = {}) => JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: texto, session_id: S, num_turns: 1, queued_turn_count: 0, usage: { input_tokens: 1, output_tokens: 1 }, ...extra }),
   cortado: () => JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: S, num_turns: 1, usage: { input_tokens: 1, output_tokens: 1 } }),
 };
 const users = (reg) => reg.linhas.map((l) => JSON.parse(l)).filter((o) => o.type === 'user').map((o) => o.message.content);
+// A mensagem do meio como vai ao Claude: o texto do dono e o recado de responder já, sem parar o trabalho.
+const doMeio = (texto) => `${texto}\n\n${OUVIU_NO_MEIO}`;
 // O turno abriu e o painel já tem o controle do processo (a primeira ferramenta está nos passos).
 async function noPasso(raiz) {
   for (let i = 0; i < 200; i++) { if (lerPassos(raiz, CONVERSA, 0).eventos.some((e) => e.tipo === 'passo' && e.fase === 'inicio')) return; await esperar(20); }
@@ -91,12 +95,39 @@ test('no meio: duas mensagens seguidas entram na próxima pausa, sem parar o tur
   assert.deepEqual(r.noMeio.map((m) => [m.id, m.texto]), [[a.id, 'e o CHANGELOG'], [b.id, 'sem emoji']]);
   assert.equal(r.naoLidas, undefined);
   const reg = lerRegistro();
-  assert.deepEqual(users(reg).slice(1), ['e o CHANGELOG', 'sem emoji'], 'as duas foram ao stdin, como `user`, na ordem');
+  assert.deepEqual(users(reg).slice(1), [doMeio('e o CHANGELOG'), doMeio('sem emoji')], 'as duas foram ao stdin, como `user`, na ordem, com o recado de responder');
   assert.ok(!reg.linhas.some((l) => /interrupt/.test(l)), 'nada foi cortado');
   for (const f of ['--input-format', '--replay-user-messages', '--restricted']) assert.ok(reg.args.includes(f), f);
   assert.equal(reg.args[reg.args.indexOf('--permission-mode') + 1], 'dontAsk', 'as permissões do chat não mudam');
   assert.deepEqual(lerPassos(raiz, CONVERSA, 0).eventos.filter((e) => e.tipo === 'lida').map((e) => e.id), [a.id, b.id], 'a tela sabe quando cada uma foi lida');
   assert.deepEqual(cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'depois' }), { entregue: false }, 'sem turno, a tela manda como o próximo');
+});
+
+test('no meio: a resposta à mensagem e o trabalho que segue ficam depois dela (partes), sem parar o turno', async (t) => {
+  const { raiz, cc } = ccComRoteiro(t, [
+    { esperarStdin: 'user' }, { escrever: L.ferramenta('t1') }, { esperarStdin: 'user' }, { escrever: L.saida('t1') },
+    { escrever: L.fala('Estou no README, falta o CHANGELOG.', 'm-2') }, { escrever: L.ferramenta('t2') }, { escrever: L.saida('t2') },
+    { escrever: L.fala('Pronto.', 'm-3') }, { escrever: L.fim('Pronto.') },
+  ]);
+  const turno = cc.enviar({ texto: 'arruma o README', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  await noPasso(raiz);
+  const m = cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'oq ta fazendo?' });
+  const r = await turno;
+  assert.equal(r.mensagem, 'Pronto.');
+  assert.deepEqual(r.partes, [{ fala: '' }, { meio: m.id }, { fala: 'Estou no README, falta o CHANGELOG.' }, { fala: 'Pronto.' }]);
+});
+
+test('no meio: o que ele escreveu antes de ler (turno fechando) fica no bloco de antes, e a resposta final não o repete', async (t) => {
+  const { raiz, cc } = ccComRoteiro(t, [
+    { esperarStdin: 'user' }, { escrever: L.delta('Oi.') }, { escrever: L.fala('Oi.', 'm-1') }, { esperarStdin: 'user' }, { escrever: L.fim('Oi.') },
+    { escrever: L.fala('Banana.', 'm-2') }, { escrever: L.fim('Banana.') },
+  ]);
+  const turno = cc.enviar({ texto: 'diz oi', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  for (let i = 0; i < 200 && !lerPassos(raiz, CONVERSA, 0).eventos.some((e) => e.tipo === 'parcial'); i++) await esperar(10);
+  const m = cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'e banana' });
+  const r = await turno;
+  assert.equal(r.mensagem, 'Banana.');
+  assert.deepEqual(r.partes, [{ fala: 'Oi.' }, { meio: m.id }, { fala: 'Banana.' }]);
 });
 
 test('no meio com anexo: o mesmo formato do envio normal (a nota com o caminho antes do texto)', async (t) => {
@@ -110,7 +141,7 @@ test('no meio com anexo: o mesmo formato do envio normal (a nota com o caminho a
   const r = await turno;
   assert.deepEqual(r.noMeio.map((m) => [m.texto, m.anexos]), [['Veja o anexo.', ['recebido-2026-12-20-print.png']]]);
   const pedido = users(lerRegistro())[1];
-  assert.match(pedido, /^\[Painel: o dono anexou um arquivo a esta mensagem\. Abra com Read antes de responder:\n- .*recebido-2026-12-20-print\.png\]\n\nVeja o anexo\.$/);
+  assert.match(pedido, /^\[Painel: o dono anexou um arquivo a esta mensagem\. Abra com Read antes de responder:\n- .*recebido-2026-12-20-print\.png\]\n\nVeja o anexo\.\n\n\[Painel: o dono mandou a mensagem acima enquanto você trabalhava\./);
 });
 
 test('Esc com texto: corta o passo e a mensagem abre o turno seguinte; a resposta é a do turno novo', async (t) => {
@@ -142,7 +173,7 @@ test('Rodar agora sem texto: corta o passo para ele ler as que esperam, com o re
   assert.deepEqual(cc.naFrente({ conversa: CONVERSA, pessoa: 'ana' }), { entregue: true });
   const r = await turno;
   assert.deepEqual(r.noMeio.map((x) => x.id), [m.id]);
-  assert.deepEqual(users(lerRegistro()).slice(1), ['espera, é sexta', PAROU_PARA_OUVIR]);
+  assert.deepEqual(users(lerRegistro()).slice(1), [doMeio('espera, é sexta'), PAROU_PARA_OUVIR]);
 });
 
 test('turno fechando quando a mensagem chega: ela abre outro turno no mesmo processo e as duas respostas ficam', async (t) => {
@@ -237,7 +268,7 @@ test('processo ainda abrindo: a mensagem espera e entra quando ele abre; a sess�
   assert.equal(m.entregue, true, 'aceita: entra quando o processo abrir');
   chegou();
   const r = await turno;
-  assert.deepEqual(recebidas, [[1, 'antes de abrir', m.id], [2, 'antes de abrir', m.id]]);
+  assert.deepEqual(recebidas, [[1, doMeio('antes de abrir'), m.id], [2, doMeio('antes de abrir'), m.id]]);
   assert.deepEqual(r.noMeio.map((x) => x.id), [m.id]);
 });
 
@@ -334,4 +365,11 @@ test('rota: turno que termina na conversa apaga o guardado de um Continuar antig
   assert.equal(turnos.lerContinuar('ana', CONVERSA).length, 1);
   assert.equal((await a.post('/api/claude-code/mensagem', { texto: 'outra coisa', conversa: CONVERSA })).status, 200);
   assert.deepEqual(turnos.lerContinuar('ana', CONVERSA), []);
+});
+
+test('rota: com partes, a conversa grava na ordem do tempo (bloco de antes, a mensagem, a resposta a ela, a final)', async (t) => {
+  const gravados = [];
+  const a = await subir(t, falsoCC({ enviar: async () => ({ mensagem: 'Pronto.', modelo: 'claude-code', custo: null, uso: null, noMeio: [{ id: 'm1', texto: 'oq ta fazendo?', quando: 5 }], partes: [{ fala: '' }, { meio: 'm1' }, { fala: 'Rodando os testes.' }, { fala: 'Pronto.' }] }) }), gravados);
+  assert.equal((await a.post('/api/claude-code/mensagem', { texto: 'roda os testes', conversa: CONVERSA })).status, 200);
+  assert.deepEqual(gravados[0].mensagens.map((m) => [m.role, m.texto]), [['user', 'roda os testes'], ['assistant', ''], ['user', 'oq ta fazendo?'], ['assistant', 'Rodando os testes.'], ['assistant', 'Pronto.']]);
 });

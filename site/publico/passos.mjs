@@ -7,7 +7,7 @@
 // servidor grava em cada linha ou do `desde` do fim), `modelos` as chamadas ao modelo e `resumo` o que o motor somou no fim.
 import { rotuloDaEtapa } from './esteira-conversa.mjs';
 
-export const novoPassos = () => ({ passos: [], pensamento: '', pensamentoVivo: '', parcial: '', fim: false, aprovacoes: [], prints: [], envoltos: [], t0: null, modelos: [], resumo: null });
+export const novoPassos = () => ({ passos: [], pensamento: '', pensamentoVivo: '', parcial: '', fim: false, aprovacoes: [], prints: [], envoltos: [], t0: null, modelos: [], resumo: null, cortes: [] });
 const hora = v => (Number.isFinite(v) && v > 0 ? v : undefined);
 const naoNeg = v => (Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
 const CAMPOS_USO = ['entrada', 'saida', 'cacheLido', 'cacheEscrito'];
@@ -43,9 +43,19 @@ function ligarAoPasso(estado, id, passo) {
 export function juntar(estado, eventos, titulos = {}) {
   for (const e of eventos ?? []) {
     if (e.tipo === 'parcial') {
-      if (typeof e.texto === 'string') estado.parcial = e.texto.slice(0, MAX_TEXTO);
+      // O parcial que já foi para o bloco de antes de uma mensagem lida (`cortes`) volta repetido em cada leitura: não reaparece.
+      if (typeof e.texto === 'string' && e.texto !== estado.parcialCortado) estado.parcial = e.texto.slice(0, MAX_TEXTO);
       // O raciocínio ainda chegando (gateway): fica no lugar do pensamento, depois dos já fechados, até o `pensamento` do fim.
       if (typeof e.pensamento === 'string') { estado.pensamentoVivo = e.pensamento.slice(0, MAX_TEXTO); estado.pensamentoFeito ??= estado.pensamento; estado.pensamento = estado.pensamentoFeito ? `${estado.pensamentoFeito}\n\n${estado.pensamentoVivo}` : estado.pensamentoVivo; }
+      continue;
+    }
+    // O dono mandou uma mensagem no meio do turno e o Claude Code a leu (site/servidor/claude-code.mjs): o corte guarda quantos
+    // passos havia e o texto que ele tinha acabado de escrever. A tela corta o bloco ali (partes-do-turno.mjs).
+    if (e.tipo === 'lida') {
+      if (typeof e.id === 'string' && !(estado.cortes ??= []).some(c => c.id === e.id)) {
+        estado.cortes.push({ id: e.id, n: estado.passos.length, parcial: estado.parcial });
+        if (estado.parcial) { estado.parcialCortado = estado.parcial; estado.parcial = ''; }
+      }
       continue;
     }
     if (e.tipo === 'inicio' || e.tipo === 'texto' || e.tipo === 'fim' || (e.tipo === 'passo' && e.fase === 'inicio')) estado.parcial = '';
@@ -53,7 +63,7 @@ export function juntar(estado, eventos, titulos = {}) {
     // continua o mesmo turno, sem apagar o que já andou. `modo` 'seguiu': o gateway nem parou; 'retomou': rodou de novo.
     if (e.tipo === 'retomada') { estado.passos.push({ id: `reinicio-${estado.passos.length}`, reinicio: e.modo === 'seguiu' ? 'seguiu' : 'retomou', ok: true }); estado.retomando = e.modo !== 'seguiu'; estado.fim = false; continue; }
     if (e.tipo === 'inicio' && estado.retomando) { estado.retomando = false; estado.fim = false; estado.t0 ??= hora(e.t) ?? null; continue; }
-    if (e.tipo === 'inicio') { estado.passos = []; estado.pensamento = ''; estado.pensamentoVivo = ''; estado.pensamentoFeito = undefined; estado.fim = false; estado.aprovacoes = []; estado.prints = []; estado.envoltos = []; estado.perguntas = []; estado.simDe = {}; estado.t0 = hora(e.t) ?? null; estado.modelos = []; estado.resumo = null; }
+    if (e.tipo === 'inicio') { estado.cortes = []; estado.parcialCortado = undefined; estado.passos = []; estado.pensamento = ''; estado.pensamentoVivo = ''; estado.pensamentoFeito = undefined; estado.fim = false; estado.aprovacoes = []; estado.prints = []; estado.envoltos = []; estado.perguntas = []; estado.simDe = {}; estado.t0 = hora(e.t) ?? null; estado.modelos = []; estado.resumo = null; }
     else if (e.tipo === 'modelo') juntarModelo(estado, e);
     else if (e.tipo === 'resumo') estado.resumo = numeros(e, ['ms', 'chamadas', 'ferramentas', 'erros', ...CAMPOS_USO]);
     else if (e.tipo === 'print') { if (typeof e.nome === 'string' && PRINT.test(e.nome) && !estado.prints.includes(e.nome)) estado.prints = [...estado.prints, e.nome].slice(-MAX_PRINTS); }
