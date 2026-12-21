@@ -1211,6 +1211,36 @@ test('entradaAberta: o eco casa pelo texto; eco que não é de nenhuma mandada n
   assert.deepEqual(lidas, ['id-2', 'id-1']);
 });
 
+// --- turno respondido com o processo ainda vivo (21 dez: a suíte em segundo plano segurou o claude até o tempoMax) ---
+const chat = (dir, extra) => ({ bin: process.execPath, binArgs: [FALSO], cwd: dir, texto: 'pedido', sessao: 's', primeira: true, settings: {}, temSystemdRun: false, entradaAberta: true, ...extra });
+const respondeu = [{ esperarStdin: 'user' }, { escrever: linha({ type: 'assistant', message: { id: 'a', content: [{ type: 'text', text: 'Pronto.' }] } }) },
+  { escrever: linha({ type: 'result', subtype: 'success', is_error: false, result: 'Pronto.', session_id: 's', queued_turn_count: 0 }) }];
+
+test('entradaAberta: o processo que não sai depois do último result para na folga e a resposta vai inteira', async (t) => {
+  const dir = pasta(t), ini = Date.now();
+  let morto = null;
+  const r = await rodar(chat(dir, { esperaDoFechamento: 200, tempoMax: 4000, matar: (o) => { morto = o.filho; matarArvoreDoClaude(o); }, env: falso({ roteiro: respondeu, segurar: 20_000 }) }));
+  assert.equal(r.texto, 'Pronto.');
+  assert.ok(Date.now() - ini < 5000, 'não espera o processo sair sozinho');
+  assert.ok(morto, 'a árvore foi parada');
+});
+
+test('entradaAberta: tempoMax depois do último result entrega a resposta; no meio do turno falha como antes', async (t) => {
+  const dir = pasta(t);
+  const r = await rodar(chat(dir, { tempoMax: 300, esperaDoFechamento: 10_000, env: falso({ roteiro: respondeu, segurar: 20_000 }) }));
+  assert.equal(r.texto, 'Pronto.');
+  const meio = [{ esperarStdin: 'user' }, { escrever: linha({ type: 'assistant', message: { id: 'a', content: [{ type: 'tool_use', id: 't', name: 'Bash', input: {} }] } }) }, { dormir: 20_000 }];
+  await assert.rejects(rodar(chat(dir, { tempoMax: 300, esperaDoFechamento: 2000, env: falso({ roteiro: meio }) })), /passou do tempo máximo/);
+});
+
+test('rodar esteira: processo vivo depois do último result para na folga, chama parar uma vez e a etapa volta', async (t) => {
+  const dir = pasta(t);
+  let vezes = 0;
+  const r = await rodar(base({ cwd: dir, esteira: true, esperaDoFechamento: 200, silencioMax: 4000, parar: () => { vezes++; }, env: falso({ roteiro: [{ esperarStdin: 'user' }, { escrever: RES('feito') }], segurar: 20_000 }) }));
+  assert.equal(r.texto, 'feito');
+  assert.equal(vezes, 1);
+});
+
 test('perguntar_ao_agente (MCP equipe): o passo diz a quem, o detalhe é o pedido e o caminho do chamado entra no fim', () => {
   const f = criarFluxo({ agora: () => 1000 });
   const ini = f.linha(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'e1', name: 'mcp__equipe__perguntar_ao_agente', input: { agente: ' ZQ-B ', pedido: 'quanto falta?' } }] } })).filter((e) => e.tipo === 'passo');

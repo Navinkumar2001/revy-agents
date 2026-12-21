@@ -205,6 +205,9 @@ const cancelado = () => Object.assign(new Error("cancelado"), { cancelado: true 
 // `entradaAberta` (o chat do painel): o mesmo stdin aberto e o mesmo `aoControle({ enviar, interromper })` da esteira, com o
 // relógio, as permissões e o fechamento do chat. `enviar(texto, id)`: quando o claude lê aquela mensagem, `aoLida(id)`.
 // Pergunta de permissão (`can_use_tool`) não vem no dontAsk do chat; se vier, é negada: só a esteira responde a elas.
+// Turno respondido (esteira ou entrada aberta: chegou o último `result` e o stdin fechou) com o processo ainda vivo: o claude
+// espera uma tarefa em segundo plano que ninguém vai ler. Depois de `esperaDoFechamento` a árvore para e a resposta vai; o
+// `tempoMax` ou o silêncio que pegam esse processo também entregam. Corte no meio do turno segue falhando.
 export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, settings, esforco, extraDirs, leitura = false, livre = false, mcpConfig = null, pluginDirs = [], provedor = null, modelo = null, sistema = null, ajudantes = false, ferramentas = null, parciais = false, sinal, aoEvento = () => {}, aoSessao = () => {}, env = {}, esteira = false, entradaAberta = false, aoLida = () => {}, aoPergunta = null, aoControle = () => {}, aoProcesso = () => {}, silencioMax = 30 * 60_000, tempoMax = TEMPO_MAX_DO_TURNO_MS, matar = matarArvoreDoClaude, parar = pararArvoreDoClaude, esperaDoFechamento = 10_000, teto = process.env.CLAUDE_MEMORIA_MAX ?? "2500M", temSystemdRun = TEM_SYSTEMD_RUN, restrito = false, tools = [] }) {
   return new Promise((ok, falha) => {
     if (sinal?.aborted) return falha(cancelado());
@@ -260,18 +263,19 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     // do painel já para todos (pararEscoposOrfaos).
     if (comando.comando !== "systemd-run" && filho?.pid) { try { aoProcesso({ pid: filho.pid }); } catch { /* só não fica registrado */ } }
     const fluxo = criarFluxo({ cwd, turnos: esteira, modeloDoAjudante: provedor?.modelo ?? null, trace: true, parciais });
-    let cortado = null, entradaFechada = false, resto = "", erros = "", terminou = false, abortado = false;
-    const fim = (f) => { if (terminou) return; terminou = true; limparMcp(); clearTimeout(relogio); clearTimeout(total); sinal?.removeEventListener("abort", aoAbortar); f(); };
+    let cortado = null, entradaFechada = false, resto = "", erros = "", terminou = false, abortado = false, respondido = false, folga = null;
+    const fim = (f) => { if (terminou) return; terminou = true; limparMcp(); clearTimeout(relogio); clearTimeout(total); clearTimeout(folga); sinal?.removeEventListener("abort", aoAbortar); f(); };
     // Só rejeita quando o filho já morreu: a próxima mensagem não começa com o anterior ainda mexendo na worktree.
     const matarTudo = () => matar({ filho, unidade, escopo: comando.comando === "systemd-run", env: comando.env });
     const aoAbortar = () => { abortado = true; matarTudo(); };
     // Estourou o relógio: mata a árvore e só rejeita depois do `close` (a próxima mensagem não começa com o filho
-    // ainda mexendo na worktree); se o `close` nunca vier, rejeita depois de `esperaDoFechamento`.
+    // ainda mexendo na worktree); se o `close` nunca vier, rejeita depois de `esperaDoFechamento`. Turno já respondido
+    // não rejeita: entrega o resultado (decidir).
     const cortar = (msg) => {
       if (terminou || cortado) return;
       cortado = msg;
       matarTudo();
-      setTimeout(() => fim(() => falha(new Error(msg))), esperaDoFechamento).unref();
+      setTimeout(() => fim(() => { if (!respondido) return falha(new Error(msg)); try { decidir(null); } catch (e) { falha(e); } }), esperaDoFechamento).unref();
     };
     // `pendentes`: quantos `result` ainda vêm. `interrompendo`: mandou `interrupt` e o result dele ainda não chegou.
     let relogio = null, perguntasAbertas = 0, pendentes = emFluxo ? 1 : 0, interrompendo = false, contouDepois = false;
@@ -328,7 +332,10 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
         // Result comum com o campo: o claude diz o que falta. Result do interrupt: a mensagem mandada junto talvez ainda
         // não tenha sido lida, então o campo só pode segurar o stdin aberto, nunca fechar antes da contagem.
         if (fila !== null) pendentes = doInterrupt ? Math.max(pendentes, fila) : fila;
-        if (pendentes <= 0 && !entradaFechada) { entradaFechada = true; filho.stdin.end(); }
+        if (pendentes <= 0 && !entradaFechada) {
+          entradaFechada = true; respondido = true; filho.stdin.end();
+          folga = setTimeout(() => cortar("o Claude Code respondeu e não saiu"), esperaDoFechamento);
+        }
       }
     };
     const emitir = (l) => { controle(l); const eventos = fluxo.linha(l); if (!avisouSessao && fluxo.sessao()) { avisouSessao = true; try { aoSessao(fluxo.sessao()); } catch { /* idem */ } } for (const e of eventos) { try { aoEvento(e); } catch { /* o painel não derruba o turno */ } } };
@@ -340,7 +347,7 @@ export function rodar({ bin, binArgs = [], cwd, texto, sessao, primeira, setting
     const comGasto = (e) => { const g = fluxo.resultado().gasto; return g ? Object.assign(e, { gasto: g }) : e; };
     const decidir = (codigo) => {
       if (abortado) return falha(comGasto(cancelado()));
-      if (cortado) return falha(comGasto(new Error(cortado)));
+      if (cortado && !respondido) return falha(comGasto(new Error(cortado)));
       emitir(resto);
       const r = fluxo.resultado();
       // Sem `result`, mas com o limite da assinatura recusado no fluxo: o erro leva o limite para o painel dizer quando volta.
