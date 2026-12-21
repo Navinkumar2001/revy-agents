@@ -194,7 +194,7 @@ function criarNavegador() {
   const f=elemento('form',undefined,'fonte-form'),l=elemento('label','Código da extensão'),i=elemento('input'),b=elemento('button','Salvar código','acao pri'),msg=elemento('small');
   i.type='password';i.autocomplete='off';i.spellcheck=false;b.type='submit';msg.setAttribute('role','status');l.append(i);f.append(l,b);
   f.onsubmit=async e=>{e.preventDefault();b.disabled=true;msg.textContent='';
-    try{await api('/api/fontes/navegador',{token:i.value});i.value='';mostrarAviso('Código salvo. O agente passa a usar o navegador quando reiniciar.',{ms:5000});troca.open=false;await atualizar();}
+    try{const r=await api('/api/fontes/navegador',{token:i.value});i.value='';mostrarAviso(r.reiniciar?'Código salvo. O agente passa a usar o navegador quando reiniciar.':'Código salvo. O agente já reiniciou e usa o navegador.',{ms:5000});troca.open=false;await atualizar();}
     catch(x){msg.textContent=x.message||'Não foi possível salvar o código.';}
     b.disabled=false;};
   // Com token, os passos e o campo ficam recolhidos em "Trocar token"; sem token, abertos.
@@ -252,7 +252,7 @@ function removerConexao(item,detalhe=false) {
   gatilho.onclick=abrir;nao.onclick=()=>fechar();
   area.addEventListener('keydown',e=>{if(e.key==='Escape'&&!ok.disabled){e.stopPropagation();fechar();}});
   ok.onclick=async()=>{ok.disabled=nao.disabled=true;ok.textContent='Desconectando…';msg.textContent='';
-    try{const r=await api('/api/fontes/remover',{id:item.remocao?.id??item.id.replaceAll('-','_'),tipo:item.remocao?.tipo});fecharConfirmacao=null;await atualizar();mostrarAviso(r.reiniciar?'Código apagado. Vale quando o agente reiniciar.':r.tipo||r.revogado?'Removida.':'Removida. Para cortar o acesso de vez, remova também nas configurações do app.',{ms:5000});}
+    try{const r=await api('/api/fontes/remover',{id:item.remocao?.id??item.id.replaceAll('-','_'),tipo:item.remocao?.tipo});fecharConfirmacao=null;await atualizar();mostrarAviso(r.tipo==='navegador'?(r.reiniciar?'Código apagado. Vale quando o agente reiniciar.':'Código apagado. O agente já reiniciou sem o navegador.'):r.tipo||r.revogado?'Removida.':'Removida. Para cortar o acesso de vez, remova também nas configurações do app.',{ms:5000});}
     catch(e){msg.textContent=e.message||'Não foi possível remover.';ok.disabled=nao.disabled=false;ok.textContent=ehComposio?'Desconectar':'Remover';}};
   return {gatilho,area};
 }

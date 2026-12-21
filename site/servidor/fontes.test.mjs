@@ -280,7 +280,8 @@ test('fontes/navegador: fonte fixa do dono, token colado fica fora do git por pe
   const raiz = await mkdtemp(join(tmpdir(), 'nav-')); t.after(() => rm(raiz, { recursive: true, force: true })); await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true });
   await writeFile(arquivoPessoas(raiz), JSON.stringify({ ana: {}, gustavo: { dono: true } })); await writeFile(arquivoIntegracoes(raiz), '{}'); await writeFile(join(raiz, '.env'), '');
   const { criarServidor } = await import('./server.mjs');
-  const s = criarServidor({ raiz, senha: 'segredo', agora: () => agora, buscar: saude, buscarFontes: rede, env: {} });
+  const religou = []; let falhar = false;
+  const s = criarServidor({ raiz, senha: 'segredo', agora: () => agora, buscar: saude, buscarFontes: rede, env: {}, regenerarConfig: async () => { religou.push('config'); }, reiniciar: async (nomes) => { religou.push(nomes.join()); if (falhar) throw new Error('x'); } });
   await new Promise(r => s.listen(0, '127.0.0.1', r)); t.after(() => new Promise(r => s.close(r)));
   const url = `http://127.0.0.1:${s.address().port}`;
   const post = (rota, corpo, cab) => fetch(url + rota, { method: 'POST', headers: { ...cab, 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
@@ -294,19 +295,25 @@ test('fontes/navegador: fonte fixa do dono, token colado fica fora do git por pe
   assert.deepEqual([sem.nome, sem.estado, sem.navegador, !!sem.removivel], ['Navegador', 'sem token', true, false]);
   assert.equal((await post('/api/fontes/navegador', { token: 'tok-abc12345' }, h)).status, 403);
   for (const ruim of ['', 'curto', 'com espaço aqui', 7]) assert.equal((await post('/api/fontes/navegador', { token: ruim }, ok)).status, 400, String(ruim));
-  assert.deepEqual(await (await post('/api/fontes/navegador', { token: ' tok-abc12345 ' }, ok)).json(), { id: 'navegador', reiniciar: true });
+  assert.deepEqual(religou, []);
+  // Salvar gera a config e reinicia o gateway na hora: o agente já usa o navegador.
+  assert.deepEqual(await (await post('/api/fontes/navegador', { token: ' tok-abc12345 ' }, ok)).json(), { id: 'navegador', reiniciar: false });
+  assert.deepEqual(religou, ['config', 'gateway']);
   assert.deepEqual(JSON.parse(await readFile(arquivoConexao(raiz, 'navegador'), 'utf8')), { tokens: { gustavo: 'tok-abc12345' } });
   if (process.platform !== 'win32') assert.equal((await stat(arquivoConexao(raiz, 'navegador'))).mode & 0o777, 0o600);
   const com = await fonte();
   assert.deepEqual([com.estado, com.removivel, com.remocao], ['configurado', true, { tipo: 'navegador', id: 'navegador' }]);
   const estado = await (await fetch(url + '/api/estado', { headers: h })).text();
   assert.ok(!estado.includes('tok-abc12345'));
-  await post('/api/fontes/navegador', { token: 'tok-trocado-99' }, ok);
+  // Reinício que falha: o token fica salvo e a tela diz que vale quando o agente reiniciar.
+  falhar = true;
+  assert.deepEqual(await (await post('/api/fontes/navegador', { token: 'tok-trocado-99' }, ok)).json(), { id: 'navegador', reiniciar: true });
+  falhar = false;
   assert.deepEqual(JSON.parse(await readFile(arquivoConexao(raiz, 'navegador'), 'utf8')), { tokens: { gustavo: 'tok-trocado-99' } });
   // O nome é reservado: fonte OAuth não pode ocupar o arquivo do navegador.
   assert.equal((await post('/api/fontes/descartar', { id: 'navegador' }, ok)).status, 400);
   assert.equal((await post('/api/fontes/remover', { id: 'navegador' }, ok)).status, 400);
-  assert.deepEqual(await (await post('/api/fontes/remover', { id: 'navegador', tipo: 'navegador' }, ok)).json(), { id: 'navegador', tipo: 'navegador', reiniciar: true });
+  assert.deepEqual(await (await post('/api/fontes/remover', { id: 'navegador', tipo: 'navegador' }, ok)).json(), { id: 'navegador', tipo: 'navegador', reiniciar: false });
   await assert.rejects(stat(arquivoConexao(raiz, 'navegador')));
   assert.equal((await fonte()).estado, 'sem token');
   assert.equal((await post('/api/fontes/remover', { id: 'navegador', tipo: 'navegador' }, ok)).status, 404);
