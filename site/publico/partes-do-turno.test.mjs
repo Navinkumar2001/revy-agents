@@ -81,3 +81,9 @@ test('partesDoTurno soLidas (card): só a leitura corta; a resposta fica no bloc
     { tipo: 'fala', de: 3, ate: 5, texto: 'Fim.' },
   ]);
 });
+
+test('a resposta à mensagem que ficou como a final (a continuação disse só "(nada a fazer)") não conta como passo do bloco', () => {
+  assert.deepEqual(partesDoTurno([P, L('m1'), T('Beleza, parei.')], 'Beleza, parei.'), [
+    { tipo: 'fala', de: 0, ate: 1, texto: '' }, { tipo: 'meio', id: 'm1' }, { tipo: 'fala', de: 2, ate: 2, texto: 'Beleza, parei.' },
+  ]);
+});

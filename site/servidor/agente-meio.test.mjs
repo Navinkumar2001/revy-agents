@@ -8,7 +8,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { criarAgente } from './agente.mjs';
-import { CUTUCADA, PULOU_PARA_O_MEIO, RESPONDA_O_MEIO } from './meio-do-turno.mjs';
+import { CONTINUE_O_TRABALHO, CUTUCADA, NADA_A_FAZER, OUVIU_NO_MEIO_GATEWAY, PULOU_PARA_O_MEIO, RESPONDA_O_MEIO } from './meio-do-turno.mjs';
 import { lerPassos, registrarPasso } from '../../ops/agente/passos.mjs';
 import { trocaDoTurno } from './troca-do-turno.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
@@ -36,7 +36,7 @@ async function montar(t, { ouve = true } = {}) {
     try {
       passo({ tipo: 'inicio' });
       meio.abrir(controle);
-      return await roteiro.rodar({ passo, controle, enviadas, consumidas });
+      return await roteiro.rodar({ passo, controle, enviadas, consumidas, texto, vez: turnos.filter((x) => x.meio).length });
     } finally { roteiro.antesDoFechar?.(); await meio.fechar(); }
   };
   if (ouve) perguntar.ouveNoMeio = true;
@@ -65,7 +65,8 @@ test('meio (gateway): a mensagem vai ao turno, a leitura grava `lida`, e a troca
   await ate(() => m.ag.andamento()[0]?.ouve === true);
   const r1 = await m.ag.mensagemNoMeio({ conversa: CONVERSA, texto: 'oq ta fazendo? quantos já leu?' });
   assert.equal(r1.entregue, true);
-  assert.match(m.enviadas[0].texto, /^oq ta fazendo\? quantos já leu\?\n\n\[Painel: o dono mandou a mensagem acima/);
+  assert.equal(m.enviadas[0].texto, `oq ta fazendo? quantos já leu?\n\n${OUVIU_NO_MEIO_GATEWAY}`);
+  assert.match(OUVIU_NO_MEIO_GATEWAY, /Na mesma saída, logo depois desse texto, já chame a próxima ferramenta/);
   const r = await turno;
   assert.equal(r.mensagem, 'Li os sete.');
   assert.deepEqual(r.noMeio.map((x) => [x.id, x.texto]), [[idDoMeio, 'oq ta fazendo? quantos já leu?']]);
@@ -202,4 +203,70 @@ test('rota: /api/agente/no-meio chega ao turno do gateway; o envio pede para ouv
   assert.equal(envios[0].ouvirNoMeio, true);
   assert.equal(typeof envios[0].aoMeio, 'function', 'o turno em disco guarda as do meio (retomada)');
   assert.deepEqual(gravados.at(-1).mensagens.map((m) => [m.role, m.texto, Boolean(m.naoLida)]), [['user', 'lê os sete', false], ['assistant', '', false], ['user', 'quantos?', false], ['assistant', 'Li 2.', false], ['assistant', 'Li os sete.', false], ['user', 'e depois?', true]]);
+});
+
+// Produção, 21 dez 2026: o DeepSeek respondeu à mensagem do meio só em texto, e a saída só de texto fechou o turno do gateway
+// sem ler nenhum dos 7 arquivos. A continuação roda mais uma rodada, no mesmo bloco, para seguir o trabalho.
+test('meio (gateway): respondeu à do meio e a rodada acabou ali: mais uma rodada segue o trabalho, e a troca fica na ordem', async (t) => {
+  const m = await montar(t);
+  m.usar({ rodar: async ({ passo, enviadas, consumidas, texto, vez }) => {
+    if (vez === 1) {
+      await ate(() => enviadas.length === 1);
+      ferramenta(passo, 'pulada', PULOU_PARA_O_MEIO);
+      consumidas.set(enviadas[0].id, { conduzida: true });
+      await ate(() => eventos(m.estado).some((e) => e.tipo === 'lida'));
+      passo({ tipo: 'fim' });
+      return 'Nada ainda: vou ler os sete agora.'; // só texto: o turno do gateway fecha aqui
+    }
+    assert.equal(texto, CONTINUE_O_TRABALHO);
+    for (const x of ['IDENTITY', 'SOUL', 'RULES']) ferramenta(passo, x);
+    passo({ tipo: 'fim' });
+    return 'Li os sete. Resumo: ...';
+  } });
+  const turno = m.ag.enviar({ texto: 'lê os sete', conversa: CONVERSA, ouvirNoMeio: true });
+  await ate(() => m.ag.andamento()[0]?.ouve === true);
+  const { id } = await m.ag.mensagemNoMeio({ conversa: CONVERSA, texto: 'oq ta fazendo?' });
+  const r = await turno;
+  assert.deepEqual(m.turnos.map((x) => [x.texto === CONTINUE_O_TRABALHO ? 'CONTINUE' : 'pedido', x.meio]), [['pedido', true], ['CONTINUE', true]]);
+  assert.equal(r.mensagem, 'Li os sete. Resumo: ...');
+  assert.deepEqual(r.partes, [{ meio: id }, { fala: 'Nada ainda: vou ler os sete agora.' }, { fala: 'Li os sete. Resumo: ...' }]);
+  const tipos = eventos(m.estado).map((e) => e.tipo);
+  assert.deepEqual(tipos.slice(tipos.indexOf('lida')), ['lida', 'fim', 'texto', 'mais', 'inicio', 'passo', 'passo', 'passo', 'passo', 'passo', 'passo', 'fim']);
+  const troca = trocaDoTurno({ role: 'user', texto: 'lê os sete' }, r, { role: 'assistant', texto: r.mensagem });
+  assert.deepEqual(troca.map((x) => [x.role, x.texto]), [['user', 'lê os sete'], ['user', 'oq ta fazendo?'], ['assistant', 'Nada ainda: vou ler os sete agora.'], ['assistant', 'Li os sete. Resumo: ...']]);
+});
+
+test('meio (gateway): a continuação que diz só "(nada a fazer)" some, e a resposta à mensagem fica como a final', async (t) => {
+  const m = await montar(t);
+  m.usar({ rodar: async ({ passo, enviadas, consumidas, vez }) => {
+    if (vez > 1) return `${NADA_A_FAZER}.`;
+    ferramenta(passo, 'a');
+    await ate(() => enviadas.length === 1);
+    consumidas.set(enviadas[0].id, { conduzida: true });
+    await ate(() => eventos(m.estado).some((e) => e.tipo === 'lida'));
+    return 'Já terminei: li os sete.';
+  } });
+  const turno = m.ag.enviar({ texto: 'lê os sete', conversa: CONVERSA, ouvirNoMeio: true });
+  await ate(() => m.ag.andamento()[0]?.ouve === true);
+  const { id } = await m.ag.mensagemNoMeio({ conversa: CONVERSA, texto: 'acabou?' });
+  const r = await turno;
+  assert.equal(m.turnos.length, 2, 'uma continuação, não mais');
+  assert.equal(r.mensagem, 'Já terminei: li os sete.');
+  assert.deepEqual(r.partes, [{ fala: '' }, { meio: id }, { fala: 'Já terminei: li os sete.' }]);
+});
+
+test('meio (gateway): leu, respondeu e chamou ferramenta na mesma saída (seguiu sozinho): nenhuma continuação', async (t) => {
+  const m = await montar(t);
+  m.usar({ rodar: async ({ passo, enviadas, consumidas }) => {
+    await ate(() => enviadas.length === 1);
+    consumidas.set(enviadas[0].id, { conduzida: true });
+    await ate(() => eventos(m.estado).some((e) => e.tipo === 'lida'));
+    passo({ tipo: 'texto', texto: 'Li 0 de 7; começo agora.' }); ferramenta(passo, 'IDENTITY');
+    return 'Li os sete.';
+  } });
+  const turno = m.ag.enviar({ texto: 'lê os sete', conversa: CONVERSA, ouvirNoMeio: true });
+  await ate(() => m.ag.andamento()[0]?.ouve === true);
+  await m.ag.mensagemNoMeio({ conversa: CONVERSA, texto: 'quantos?' });
+  await turno;
+  assert.equal(m.turnos.length, 1);
 });

@@ -39,7 +39,7 @@ import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno, separarResumo } from '../../ops/claude-code/commit.mjs';
 import { partesDoTurno } from '../publico/partes-do-turno.mjs';
-import { criarMeioDoTurno, CUTUCADA, OUVIU_NO_MEIO, RESPONDA_O_MEIO } from './meio-do-turno.mjs';
+import { criarMeioDoTurno, CONTINUE_O_TRABALHO, CUTUCADA, MAX_CONTINUACOES, OUVIU_NO_MEIO, paraContinuar, RESPONDA_O_MEIO, soNadaAFazer } from './meio-do-turno.mjs';
 import { ondeEstaASessao, rodar as rodarPadrao, SEM_CHAVE, TOOLS_LEITURA, TOOLS_ROTINA, toolsDoChat } from '../../ops/claude-code/execucao.mjs';
 import { ambienteDoFilho, somarConfigGit } from '../../ops/claude-code/ambiente.mjs';
 import { TEMPO_MAX_CLAUDE_MS } from '../../ops/rotinas/constantes.mjs';
@@ -615,6 +615,23 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           try { r = await rodarCom(true, `${[h?.nota ?? NOTA_RECOMECO, ...(nota && !avisos.includes(nota) ? [nota] : []), ...avisos].join('\n')}\n\n${texto}`); } finally { entrada.controle = null; }
           // Se o claude não gravou a sessão nem agora, o próximo --resume falha de novo: o log diz onde ela devia estar.
           if (!r?.erro) console.error(`Painel: depois do recomeço da conversa ${id}, ${ondeEstaASessao({ configDir: pastaDeConfig(envConta), cwd: p.cwd, sessao: id })}.`);
+        }
+        // Ele respondeu à mensagem do meio e o turno acabou ali (nenhuma ferramenta depois da leitura): mais um turno na mesma
+        // sessão, ainda ouvindo, para seguir o trabalho (CONTINUE_O_TRABALHO, meio-do-turno.mjs). A resposta dele à mensagem
+        // vira texto entre passos, à vista logo depois dela; o turno novo é a continuação do mesmo bloco. Só NADA_A_FAZER, ou
+        // falha: vale a resposta de antes.
+        const continuadas = new Set();
+        for (let k = 0; k < MAX_CONTINUACOES && r && !r.erro && !parar.signal.aborted; k++) {
+          const ids = paraContinuar(cortesValidos(), continuadas);
+          if (!ids.length) break;
+          for (const x of ids) continuadas.add(x);
+          const dita = separarResumo(r.falas?.at(-1) ?? resumoDoTurno(r.textos?.length ? r.textos : [r.texto]).resposta).resposta.trim();
+          if (dita) aoEvento({ tipo: 'texto', texto: dita });
+          const anterior = r;
+          try { r = await rodarCom(false, CONTINUE_O_TRABALHO); } finally { entrada.controle = null; }
+          const seguiu = r?.erro ? '' : resumoDoTurno(r.textos?.length ? r.textos : [r.texto]).resposta;
+          if (r?.erro) console.error(`Painel: a continuação depois da mensagem do meio falhou: ${String(r.erro).slice(0, 200)}`);
+          if (r?.erro || soNadaAFazer(seguiu)) { r = anterior; break; }
         }
         entrada.ouvindo = false;
         // O processo morreu no turno que uma mensagem do meio abriu, antes do `result` dela (execucao.mjs semResposta): ela não

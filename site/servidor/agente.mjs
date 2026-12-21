@@ -25,7 +25,7 @@ import { lerVariaveis } from '../../ops/comum/env-arquivo.mjs';
 import { abrirGateway, urlDoGateway } from './voz.mjs';
 import { TEMPO_MAX_DO_TURNO_MS } from '../../ops/claude-code/tempo-do-turno.mjs';
 import { partesDoTurno, semRespostaNoMeio } from '../publico/partes-do-turno.mjs';
-import { CUTUCADA, OUVIU_NO_MEIO, PULOU_PARA_O_MEIO, RESPONDA_O_MEIO } from './meio-do-turno.mjs';
+import { CONTINUE_O_TRABALHO, CUTUCADA, MAX_CONTINUACOES, OUVIU_NO_MEIO_GATEWAY, paraContinuar, PULOU_PARA_O_MEIO, RESPONDA_O_MEIO, soNadaAFazer } from './meio-do-turno.mjs';
 // Sob demanda: o leitor da transcrição puxa o histórico do canal, que puxa o pg, e o painel sobe sem o banco.
 const meioNoGateway = async (opcoes) => (await import('../../ops/agente/turno-no-gateway.mjs')).meioNoGateway(opcoes);
 
@@ -440,14 +440,13 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
   // lembrete (CUTUCADA), pelo mesmo caminho, uma vez por mensagem; ainda calado no fim, um turno curto (RESPONDA_O_MEIO), cuja
   // resposta entra logo depois da final. O pensamento curto que vira resposta é do plugin (ops/agente/plugin, before_tool_call).
   // Os itens de partesDoTurno a partir do arquivo de passos do turno (o mesmo que a tela lê): ferramenta, texto entre passos,
-  // leitura e lembrete lido, até o `fim` do turno.
+  // leitura e lembrete lido. O `fim` de cada rodada no gateway não corta: a continuação (CONTINUE_O_TRABALHO) é o mesmo turno.
   // A ferramenta que o gateway pulou para pôr a mensagem no turno (PULOU_PARA_O_MEIO) não conta: ela nem rodou, e contá-la faria
   // uma mensagem lida parecer calada.
   const itensDoTurno = (eventos, lidas) => {
     const itens = [], lista = eventos ?? [];
     const puladas = new Set(lista.filter((e) => e?.tipo === 'passo' && e.fase === 'fim' && e.saida === PULOU_PARA_O_MEIO).map((e) => e.id));
     for (const e of lista) {
-      if (e?.tipo === 'fim') break;
       if (e?.tipo === 'passo' && e.fase === 'inicio' && !puladas.has(e.id)) itens.push({ tipo: 'passo' });
       else if (e?.tipo === 'texto' && typeof e.texto === 'string' && e.texto.trim()) itens.push({ tipo: 'texto', texto: e.texto });
       else if (e?.tipo === 'lida' && lidas.has(e.id)) itens.push({ tipo: 'lida', id: e.id, parcial: '' });
@@ -496,9 +495,9 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       if (ocupado || parado) return;
       ocupado = olhar().catch(() => {}).finally(() => { ocupado = null; });
     };
-    const relogio = setInterval(rodada, intervaloDoMeio);
-    relogio.unref?.();
-    let fechando = null;
+    let relogio = null, fechando = null;
+    const ligar = () => { parado = false; fechando = null; relogio = setInterval(rodada, intervaloDoMeio); relogio.unref?.(); };
+    ligar();
     const fecharUmaVez = async () => {
       parado = true; clearInterval(relogio);
       await ocupado;
@@ -519,6 +518,8 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       // O turno acabou: a última olhada, e a que o gateway não chegou a pôr no turno sai da fila dele (senão rodaria sozinha
       // depois) e volta ao painel como não lida, para ir como o próximo turno.
       fechar() { return (fechando ??= fecharUmaVez()); },
+      // Mais uma rodada no gateway (a continuação): volta a ouvir, com o controle da rodada nova quando ela começar.
+      reabrir() { if (!parado) return; t.controle = null; t.ouvindo = true; ligar(); },
       itens,
       caladas: () => { const doMeio = lidas(); return [...new Set(semRespostaNoMeio(itens()))].map((x) => doMeio.get(x)).filter((m) => m?.texto?.trim()); },
     };
@@ -578,13 +579,13 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     ocupados.set(trava, t);
     falhas.limpar(atual.dono, conversa);
     sinal = parar.signal;
-    let vigia = null;
+    let vigia = null, itensFixos = null;
     // A troca na ordem do tempo, como claude-code.mjs comMeio: as do meio lidas, as não lidas e as partes.
     const comMeio = (r) => {
       if (!t.ouvindo && !t.meio.length && !vigia) return r;
       const doMeio = (lida) => t.meio.filter((m) => m.lida === lida).map(({ id: idm, texto: tx, anexos: a, quando }) => ({ id: idm, texto: tx, ...(a.length && { anexos: a }), quando }));
       const noMeio = doMeio(true), naoLidas = doMeio(false);
-      const itens = vigia?.itens() ?? [];
+      const itens = itensFixos ?? vigia?.itens() ?? [];
       const partes = noMeio.length && itens.some((i) => i.tipo === 'lida') ? partesDoTurno(itens, r.mensagem ?? '').map((x) => (x.tipo === 'meio' ? { meio: x.id } : { fala: mascarar(x.texto, segredos()) })) : [];
       if (partes.length) partes[partes.findLastIndex((x) => 'fala' in x)].fala = r.mensagem ?? '';
       return { ...r, ...(noMeio.length && { noMeio }), ...(naoLidas.length && { naoLidas }), ...(partes.length > 1 && { partes }) };
@@ -604,16 +605,44 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
         retomou = Boolean(h);
         return h?.nota ?? null;
       } : null;
-      let bruta;
-      try { bruta = await perguntar(atual.dono, pedido, conversa, sinal, escolha, entrada, { unidade: typeof unidade === 'string' ? unidade : null, ...(semSessao && { semSessao }), ...(vigia && { meio: { abrir: (c) => vigia.abrir(c), fechar: () => vigia.fechar() } }) }); }
-      finally { t.ouvindo = false; await vigia?.fechar(); }
+      // Uma rodada no gateway, ouvindo o dono no meio (o turno e cada continuação).
+      const rodada = async (msg, extra = {}) => {
+        try { return await perguntar(atual.dono, msg, conversa, sinal, escolha, entrada, { ...extra, ...(vigia && { meio: { abrir: (c) => vigia.abrir(c), fechar: () => vigia.fechar() } }) }); }
+        finally { t.ouvindo = false; await vigia?.fechar(); }
+      };
+      const comoResposta = (b) => (typeof b === 'string' ? { texto: b, custo: null, modelo: null } : b);
+      const bruta = await rodada(pedido, { unidade: typeof unidade === 'string' ? unidade : null, ...(semSessao && { semSessao }) });
       // Só números: nenhuma falha daqui muda a resposta (ops/operacao/tempos.mjs).
       try { if (posPassos !== null) gravarTempo(raiz, tempoDoTurno({ saiu, voltou: Date.now(), eventos: lerPassos(await estadoDosPassos(), conversa, posPassos).eventos })); } catch { /* idem */ }
       // O falso dos testes devolve só o texto.
-      const resposta = typeof bruta === 'string' ? { texto: bruta, custo: null, modelo: null } : bruta;
+      let resposta = comoResposta(bruta);
       if (typeof resposta?.texto !== 'string' || !resposta.texto.trim()) throw new Error('resposta vazia');
       // O pedido ao modelo falhou e o OpenClaw pôs o aviso dele no lugar da fala: é erro, não resposta.
       if (ehFalhaDoGateway(resposta.texto)) throw new Error(resposta.texto.trim().split('\n')[0]);
+      // Ele respondeu à mensagem do meio e a rodada acabou ali (nenhuma ferramenta depois da leitura): uma saída só de texto fecha
+      // o turno do OpenClaw, e o trabalho pedido parava no meio (produção, 21 dez 2026). Mais uma rodada na mesma sessão, ouvindo,
+      // para seguir o trabalho (CONTINUE_O_TRABALHO, meio-do-turno.mjs). A resposta à mensagem fica nos passos como texto entre
+      // passos (à vista logo depois dela) e o `mais` diz à tela que a rodada nova é o mesmo bloco. Só NADA_A_FAZER, ou falha:
+      // vale a resposta de antes. O custo é a soma das rodadas.
+      const continuadas = new Set();
+      let custoTotal = resposta.custo;
+      for (let k = 0; vigia && k < MAX_CONTINUACOES && !sinal.aborted; k++) {
+        const ids = paraContinuar(vigia.itens(), continuadas);
+        if (!ids.length) break;
+        for (const x of ids) continuadas.add(x);
+        const estado = await estadoDosPassos();
+        registrarPasso(estado, conversa.toLowerCase(), { tipo: 'texto', texto: resposta.texto.trim() }, { segredos: segredos() });
+        registrarPasso(estado, conversa.toLowerCase(), { tipo: 'mais' }, { segredos: segredos() });
+        vigia.reabrir();
+        let seguinte = null;
+        try { seguinte = comoResposta(await rodada(CONTINUE_O_TRABALHO)); }
+        catch (e) { if (sinal.aborted) throw e; console.error(`Painel: a continuação depois da mensagem do meio falhou: ${e?.message ?? e}`); break; }
+        if (typeof seguinte?.texto !== 'string' || !seguinte.texto.trim() || ehFalhaDoGateway(seguinte.texto)) break;
+        if (Number.isFinite(seguinte.custo)) custoTotal = (Number.isFinite(custoTotal) ? custoTotal : 0) + seguinte.custo;
+        if (soNadaAFazer(seguinte.texto)) break;
+        resposta = seguinte;
+      }
+      if (vigia) itensFixos = vigia.itens();
       const mensagem = `${retomou ? `${AVISO_RETOMOU}\n\n` : ''}${mascarar(resposta.texto, segredos())}`;
       // Ele leu uma do meio e não disse nada a ela até o fim: mais um turno, curto, só para isso. Falhar aqui não derruba a resposta.
       // O `mais` nos passos diz à tela que o `inicio` desse turno continua o mesmo bloco (site/publico/passos.mjs).
@@ -627,7 +656,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
           if (typeof t2 === 'string' && t2.trim() && !ehFalhaDoGateway(t2)) respostaAoMeio = { texto: mascarar(t2.trim(), segredos()), ids: caladas.map((m) => m.id) };
         } catch (e) { if (!sinal.aborted) console.error(`Painel: o turno que respondia à mensagem do meio falhou: ${e?.message ?? e}`); }
       }
-      return comMeio({ mensagem, custo: resposta.custo, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null, ...(respostaAoMeio && { respostaAoMeio }) });
+      return comMeio({ mensagem, custo: custoTotal, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null, ...(respostaAoMeio && { respostaAoMeio }) });
     } catch (e) {
       if (sinal?.aborted) {
         // Só o botão (cancelar) vira resposta parada; a conexão que caiu segue como 499.
@@ -721,7 +750,7 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
     if (texto.trim()) try { validarTexto(texto); } catch (e) { throw erro(400, e.message); }
     const t = ocupados.get(chave(atual.dono, conversa));
     if (!t?.ouvindo || t.parar?.signal.aborted) return { entregue: false };
-    const pedido = `${texto.trim() ? texto : '(sem texto)'}${nomes.length ? `\n\n${notaDeAnexos(nomes)}` : ''}\n\n${OUVIU_NO_MEIO}`;
+    const pedido = `${texto.trim() ? texto : '(sem texto)'}${nomes.length ? `\n\n${notaDeAnexos(nomes)}` : ''}\n\n${OUVIU_NO_MEIO_GATEWAY}`;
     const m = { id: randomUUID(), texto: semFormatoDoPainel(texto), anexos: nomes, quando: Date.now(), entregue: false, lida: false, pedido };
     t.meio.push(m);
     if (!t.controle) { t.espera.push(m); t.mudouMeio(); return { entregue: true, id: m.id }; }

@@ -25,9 +25,13 @@ export function partesDoTurno(itens, final = '', { soLidas = false } = {}) {
       de = i + 1; respondendo = false;
     }
   });
-  // A resposta à mensagem foi a última coisa que ele disse: ela é a resposta final, sem um bloco vazio depois.
+  // A resposta à mensagem foi a última coisa que ele disse: ela é a resposta final, sem um bloco vazio depois. O texto dela sai
+  // dos passos do bloco (a continuação que disse só "(nada a fazer)", site/servidor/meio-do-turno.mjs): já é a fala.
   const ultima = partes.at(-1);
-  if (de === lista.length && ultima?.tipo === 'fala' && ultima.ate === de && !respondendo) ultima.texto = String(final ?? '');
+  if (de === lista.length && ultima?.tipo === 'fala' && ultima.ate === de && !respondendo) {
+    ultima.texto = String(final ?? '');
+    if (lista[ultima.ate - 1]?.tipo === 'texto' && ultima.ate - 1 >= ultima.de) ultima.ate -= 1;
+  }
   else partes.push({ tipo: 'fala', de, ate: lista.length, texto: String(final ?? '') });
   return partes;
 }
