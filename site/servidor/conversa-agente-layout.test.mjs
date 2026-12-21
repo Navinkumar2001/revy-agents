@@ -48,7 +48,7 @@ const BANCO = [
 ];
 
 // `contas`: liga as contas do Claude (pessoal, a padrão, e trabalho), como na VPS.
-async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], desenvolvedor = true, banco, design, contas = false, extras = [], maisAgentes = {} } = {}) {
+async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], andamentoClaude = () => [], desenvolvedor = true, banco, design, contas = false, extras = [], maisAgentes = {} } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'conversa-agente-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { ...(comVoz && { voz: true }), ...(desenvolvedor && { desenvolvedor: true }), ...(contas && { contasClaude: true }), ...(guardarSkill && { guardarSkill: true }) } }));
@@ -71,7 +71,7 @@ async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], 
     estado: async () => ({ estado: 'logado', dica: '' }), contas: async () => (contas ? [{ nome: 'pessoal', estado: 'logado', dica: '', limites: null }, { nome: 'trabalho', estado: 'logado', dica: '', limites: null }] : []),
     enviar: async (a) => { claude.push(a); if (segurarClaude) return { mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null, ...(await segurarClaude(a)) }; return { mensagem: 'feito', custo: null, modelo: 'claude-code', uso: null, conta: a.conta }; },
     mensagemNoMeio: (o) => { meio.push(o); return aoMeio(o); }, naFrente: (o) => { frente.push(o); return aoFrente(o); },
-    escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => [], cancelar: () => true, falhas: () => [],
+    escrita: () => false, navegador: () => 'nenhum', listarNavegadores: async () => [], andamento: () => andamentoClaude(), cancelar: () => true, falhas: () => [],
   };
   const agente = { estado: () => ({ dono: 'ana', disponivel: true }), andamento: () => andamento, falhas: () => [], cancelar: () => true,
     enviar: async (a) => { envios.push(a); if (segurar) await segurar(); return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null }; } };
@@ -91,8 +91,8 @@ async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], 
 }
 let navegador;
 test.after(async () => { await navegador?.close(); });
-async function abrir(t, caminho, { guardarSkill = false, largura = 1440, altura = 900, comVoz = false, andamento, preparar, desenvolvedor, banco, design, contas, movimento = false, extras, maisAgentes } = {}) {
-  const srv = await subir(t, { guardarSkill, comVoz, andamento, desenvolvedor, banco, design, contas, extras, maisAgentes });
+async function abrir(t, caminho, { guardarSkill = false, largura = 1440, altura = 900, comVoz = false, andamento, andamentoClaude, preparar, desenvolvedor, banco, design, contas, movimento = false, extras, maisAgentes } = {}) {
+  const srv = await subir(t, { guardarSkill, comVoz, andamento, andamentoClaude, desenvolvedor, banco, design, contas, extras, maisAgentes });
   const e = await fetch(srv.url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
   const [nome, valor] = e.headers.get('set-cookie').split(';')[0].split('=');
   navegador ??= await chromium.launch({ executablePath: CHROME, headless: true });
@@ -3919,7 +3919,8 @@ test('fila igual (card de agente inventado com esteira): clipe livre, a foto vai
 
 // ---- Agentes iguais: a mensagem do meio do turno no Claude Code, como no Claude Code de verdade ----
 // Agente de id inventado. O que se escreve com o turno em curso vai ao processo e fica tracejado até ele ler (o passo `lida`); lido,
-// vira fala e sobe para antes do bloco. Esc sem texto corta o passo; Esc com texto corta e manda. Prints: MEIO_FOTOS=<pasta>.
+// vira fala ali: o bloco do que ele fez até ler fecha em cima dela, e a resposta a ela e o resto do trabalho vêm embaixo, em blocos
+// novos (partes-do-turno.mjs). Esc sem texto corta o passo; Esc com texto corta e manda. Prints: MEIO_FOTOS=<pasta>.
 const MEIO_FOTOS = process.env.MEIO_FOTOS;
 const fotoDoMeio = async (p, nome) => {
   if (!MEIO_FOTOS) return;
@@ -3939,6 +3940,8 @@ function passosDoMeio() {
   return {
     lote,
     lida: (id) => lote.push({ tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Rodando um comando', ms: 900, ok: true }, { tipo: 'lida', id }, { tipo: 'passo', fase: 'inicio', id: `b-${id}`, rotulo: 'Lendo arquivos', detalhe: 'CHANGELOG.md' }),
+    // A resposta à mensagem (o texto que ele escreve antes da próxima ferramenta) e a ferramenta seguinte.
+    respondeu: (texto, id) => lote.push({ tipo: 'passo', fase: 'fim', id: `b-${id}`, rotulo: 'Lendo arquivos', ms: 400, ok: true }, { tipo: 'texto', texto }, { tipo: 'passo', fase: 'inicio', id: `c-${id}`, rotulo: 'Editando arquivos', detalhe: 'CHANGELOG.md' }),
     rota: (rota) => {
       const desde = new URL(rota.request().url()).searchParams.get('desde');
       const de = desde === 'turno' || desde === '-1' ? (desde === '-1' ? lote.length : 0) : Number(desde);
@@ -3959,7 +3962,7 @@ async function abrirOuvinte(t) {
 // A ordem do que está na conversa: o papel, o texto e se é o bloco do turno.
 const ordem = (p) => p.locator('#conversa > .cv-msg').evaluateAll((ns) => ns.map((n) => (n.classList.contains('digitando') ? 'bloco' : `${n.classList.contains('user') ? 'eu' : 'ele'}: ${n.querySelector('.cv-texto, .cv-corpo')?.innerText.split('\n')[0].trim()}`)));
 
-test('meio do turno (Claude Code, agente inventado): a mensagem vai ao turno, fica tracejada até ele ler e então sobe como fala', { ...sem, timeout: 90_000 }, async (t) => {
+test('meio do turno (Claude Code, agente inventado): a mensagem vai ao turno, fica tracejada até ele ler e então fica embaixo do que ele já fez, com a resposta e o resto depois', { ...sem, timeout: 90_000 }, async (t) => {
   const r = await abrirOuvinte(t);
   r.responderMeio((o) => ({ entregue: true, id: `m${r.meio.length}` }));
   assert.equal(await r.p.locator('#pedido').getAttribute('placeholder'), 'Escreva; ele lê entre um passo e outro…');
@@ -3976,20 +3979,53 @@ test('meio do turno (Claude Code, agente inventado): a mensagem vai ao turno, fi
   assert.deepEqual(await naFila.locator('.cv-fila-acoes button').allTextContents(), ['Rodar agora', 'Editar', 'Tirar'], 'o mesmo item da fila');
   await naFila.locator('.cv-fila-card').click();
   await fotoDoMeio(r.p, 'meio-1-esperando');
-  // Ele leu: a dica sai, a bolha fica cheia e sobe para antes do bloco, que segue trabalhando.
+  // Ele leu: a dica sai e a mensagem fica embaixo do bloco do que ele fez até ali (fechado, "1 passo"); o trabalho segue num
+  // bloco novo, embaixo dela. Nada sobe para cima do bloco.
   r.passos.lida('m1');
   await r.p.locator('.cv-msg.user.na-fila').waitFor({ state: 'detached' });
-  assert.deepEqual(await ordem(r.p), ['eu: Arrume o README', 'eu: E o CHANGELOG também', 'bloco']);
+  assert.deepEqual(await ordem(r.p), ['eu: Arrume o README', 'ele: ', 'eu: E o CHANGELOG também', 'bloco']);
   assert.equal(await r.p.locator('.cv-msg.user .cv-fila-card').count(), 0);
+  const antes = r.p.locator('#conversa > .cv-msg.assistant.so-bloco');
+  assert.match(await antes.locator('.cv-cartao').innerText(), /1 passo/, 'o bloco de antes fica com o passo que já tinha');
+  assert.equal(await antes.locator('.cv-corpo').isHidden(), true, 'sem balão vazio');
+  assert.equal(await r.p.locator('.cv-msg.digitando .cv-cartao').count(), 1, 'o bloco vivo segue embaixo dela');
   await fotoDoMeio(r.p, 'meio-2-lida');
-  // O turno acaba: a resposta entra depois dela, e nada se mexe.
+  // A resposta a ela: texto à vista, fora do "Ver passos", antes do próximo bloco.
+  r.passos.respondeu('Estou no README; o CHANGELOG entra já.', 'm1');
+  await r.p.locator('#conversa > .cv-msg.assistant:not(.digitando)', { hasText: 'Estou no README' }).waitFor();
+  assert.deepEqual(await ordem(r.p), ['eu: Arrume o README', 'ele: ', 'eu: E o CHANGELOG também', 'ele: Estou no README; o CHANGELOG entra já.', 'bloco']);
+  await fotoDoMeio(r.p, 'meio-3-respondeu');
+  // O turno acaba: a resposta final entra embaixo, e a ordem fica a mesma que a conversa gravada.
   r.soltar({ mensagem: 'Arrumei os dois.', noMeio: [{ id: 'm1', texto: 'E o CHANGELOG também', quando: T }] });
   await r.p.locator('.cv-msg.assistant', { hasText: 'Arrumei os dois.' }).waitFor();
-  assert.deepEqual(await ordem(r.p), ['eu: Arrume o README', 'eu: E o CHANGELOG também', 'ele: Arrumei os dois.']);
+  assert.deepEqual(await ordem(r.p), ['eu: Arrume o README', 'ele: ', 'eu: E o CHANGELOG também', 'ele: Estou no README; o CHANGELOG entra já.', 'ele: Arrumei os dois.']);
   const salvo = r.posts.filter((x) => x.url === '/api/conversas/salvar').at(-1);
-  assert.deepEqual(salvo.corpo.mensagens.map((m) => m.texto), ['Arrume o README', 'E o CHANGELOG também', 'Arrumei os dois.'], 'gravada na ordem');
+  assert.deepEqual(salvo.corpo.mensagens.map((m) => m.texto), ['Arrume o README', '', 'E o CHANGELOG também', 'Estou no README; o CHANGELOG entra já.', 'Arrumei os dois.'], 'gravada na ordem do tempo');
+  assert.deepEqual(salvo.corpo.mensagens.map((m) => (m.passos ?? []).filter((x) => x.rotulo).map((x) => x.rotulo)), [[], ['Rodando um comando'], [], ['Lendo arquivos'], ['Editando arquivos']], 'cada bloco com os passos dele');
+  await fotoDoMeio(r.p, 'meio-4-fim');
   assert.equal(r.claude.length, 1, 'não abriu outro turno');
   assert.deepEqual(r.erros, []);
+});
+
+test('meio do turno: a página que abre com o turno rodando (F5) põe a mensagem lida embaixo do bloco de antes, e o fim não quebra', { ...sem, timeout: 90_000 }, async (t) => {
+  const passos = passosDoMeio();
+  passos.lida('m1');
+  let vivo = true;
+  const conv = ID(77), gravada = { id: conv, titulo: 'Arrume o README', agente: 'zq-ouvinte-5', modelo: 'claude-code', mensagens: [] };
+  const r = await abrir(t, `/conversa?agente=zq-ouvinte-5&abrir=${conv}`, { maisAgentes: OUVINTE, extras: [gravada],
+    andamentoClaude: () => (vivo ? [{ conversa: conv, texto: 'Arrume o README', desde: T, modelo: 'claude-code', agente: 'zq-ouvinte-5', meio: [{ id: 'm1', texto: 'E o CHANGELOG também', anexos: [], quando: T, lida: true }, { id: 'm2', texto: 'Ainda não lida', anexos: [], quando: T, lida: false }] }] : []),
+    preparar: (p) => p.route('**/api/agente/passos**', passos.rota) });
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  await r.p.locator('.cv-msg.user', { hasText: 'E o CHANGELOG também' }).and(r.p.locator(':not(.na-fila)')).waitFor();
+  assert.deepEqual(await ordem(r.p), ['eu: Arrume o README', 'ele: ', 'eu: E o CHANGELOG também', 'bloco', 'eu: Ainda não lida'], 'a lida no lugar em que ele a leu; a que espera, depois do bloco vivo');
+  // O servidor gravou a troca na ordem do tempo (troca-do-turno.mjs) e largou o turno.
+  gravada.mensagens = [{ role: 'user', texto: 'Arrume o README' }, { role: 'assistant', texto: '' }, { role: 'user', texto: 'E o CHANGELOG também', quando: T }, { role: 'assistant', texto: 'Arrumei os dois.' }];
+  vivo = false;
+  await r.p.locator('.cv-msg.assistant', { hasText: 'Arrumei os dois.' }).waitFor({ timeout: 20_000 });
+  assert.deepEqual((await ordem(r.p)).slice(0, 4), ['eu: Arrume o README', 'ele: ', 'eu: E o CHANGELOG também', 'ele: Arrumei os dois.']);
+  assert.equal(await r.p.locator('#conversa > .cv-msg.assistant.so-bloco .cv-cartao').count(), 1, 'o bloco de antes ganhou os passos dele');
+  assert.equal(await r.p.locator('#fila-envio .cv-fila-item').count(), 0, 'a que ele não leu é do servidor: não volta à fila desta página');
+  assert.deepEqual(r.erros, [], 'o fim do turno adotado não quebra');
 });
 
 test('meio do turno: Esc sem texto corta o passo para ele ler; Esc com texto corta e manda; Tirar avisa para desconsiderar', { ...sem, timeout: 90_000 }, async (t) => {

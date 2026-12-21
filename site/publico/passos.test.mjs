@@ -337,3 +337,16 @@ test('passoParaGravar: o passo segurado guarda o id do pedido e se foi barrado; 
   assert.deepEqual(passoParaGravar({ rotulo: 'x', ms: 90, ok: false, sim: PEDIDO }), { rotulo: 'x', ms: 90, ok: false, sim: PEDIDO });
   assert.deepEqual(passoParaGravar({ rotulo: 'x', ms: 90, ok: false, sim: '../x', barrado: true }), { rotulo: 'x', ms: 90, ok: false });
 });
+
+test('juntar: a mensagem do meio lida vira corte, com os passos até ali e o texto que ele tinha escrito; o parcial repetido não volta', () => {
+  const e = juntar(novoPassos(), [
+    { tipo: 'inicio', t: 1 }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo' }, { tipo: 'passo', fase: 'fim', id: 'a', rotulo: 'Lendo', ms: 5 },
+    { tipo: 'parcial', texto: 'Oi.' }, { tipo: 'lida', id: 'm1' }, { tipo: 'lida', id: 'm1' }, { tipo: 'parcial', texto: 'Oi.' },
+  ]);
+  assert.deepEqual(e.cortes, [{ id: 'm1', n: 1, parcial: 'Oi.' }]);
+  assert.equal(e.parcial, '', 'o que ele escreveu foi para o bloco de antes');
+  juntar(e, [{ tipo: 'parcial', texto: 'Banana' }]);
+  assert.equal(e.parcial, 'Banana');
+  juntar(e, [{ tipo: 'inicio', t: 2 }]);
+  assert.deepEqual(e.cortes, [], 'turno novo começa sem cortes');
+});
