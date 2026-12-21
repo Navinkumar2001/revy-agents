@@ -120,11 +120,56 @@ test('socket: a config do gateway é gerada antes do pedido; a falha dela chega 
   assert.equal(g2.fechados(), 1, 'a conexão que abriu em paralelo fecha');
 });
 
-test('socket: gateway parado ou subindo vira "Gateway not reachable" (o painel diz que o agente está iniciando); recusa do gateway passa como veio', async () => {
-  const parado = perguntarPeloSocket('/raiz', { conectar: async () => { throw new Error('não consegui falar com o gateway'); }, prepararConfig: async () => {}, env: { OPENCLAW_GATEWAY_TOKEN: 'tk' }, ler: semEnv });
-  await assert.rejects(parado('ana', 'oi', CONVERSA, undefined, {}, ENTRADA), /^Error: Gateway not reachable/);
-  const recusa = perguntarPeloSocket('/raiz', { conectar: async () => { throw Object.assign(new Error('unauthorized'), { codigo: 'UNAUTHORIZED' }); }, prepararConfig: async () => {}, env: { OPENCLAW_GATEWAY_TOKEN: 'tk' }, ler: semEnv });
+// Relógio falso: `esperar` anda o relógio, nada dorme de verdade.
+function relogio() {
+  let t = 0;
+  const esperas = [];
+  return { agora: () => t, esperar: async (ms) => { esperas.push(ms); t += ms; }, esperas };
+}
+const subindo = () => Object.assign(new Error('gateway starting; retry shortly'), { codigo: 'UNAVAILABLE', tentarDeNovo: true });
+
+test('socket: gateway reiniciando (porta fechada, depois "gateway starting") espera com espera crescente e o turno segue', async () => {
+  const r = relogio(), g = gatewayFalso(async (method) => (method === 'agent' ? FINAL : null));
+  let tentativas = 0;
+  const conectar = async (o) => {
+    tentativas++;
+    if (tentativas <= 2) throw new Error('não consegui falar com o gateway'); // a porta ainda fechada
+    if (tentativas <= 4) throw subindo(); // de pé, mas subindo
+    return g.conectar(o);
+  };
+  const resposta = await perguntar(g, { conectar, ...r })('ana', 'oi', CONVERSA, undefined, {}, ENTRADA);
+  assert.equal(resposta.texto, 'Feito.');
+  assert.equal(tentativas, 5);
+  assert.deepEqual(r.esperas, [500, 1000, 2000, 3000], 'a espera cresce');
+  assert.equal(g.pedidos[0].method, 'agent');
+});
+
+test('socket: gateway que não sobe em 60 s vira "Gateway is still starting" (o painel diz que o agente está iniciando); recusa do gateway sai na hora, como veio', async () => {
+  const r = relogio();
+  let tentativas = 0;
+  const parado = perguntarPeloSocket('/raiz', { conectar: async () => { tentativas++; throw subindo(); }, prepararConfig: async () => {}, env: { OPENCLAW_GATEWAY_TOKEN: 'tk' }, ler: semEnv, ...r });
+  await assert.rejects(parado('ana', 'oi', CONVERSA, undefined, {}, ENTRADA), /^Error: Gateway is still starting: gateway starting; retry shortly$/);
+  assert.ok(r.agora() <= 60_000 && r.agora() >= 45_000, `esperou ${r.agora()} ms`);
+  assert.ok(tentativas >= 8);
+  const fora = perguntarPeloSocket('/raiz', { conectar: async () => { throw new Error('não consegui falar com o gateway'); }, prepararConfig: async () => {}, env: { OPENCLAW_GATEWAY_TOKEN: 'tk' }, ler: semEnv, ...relogio() });
+  await assert.rejects(fora('ana', 'oi', CONVERSA, undefined, {}, ENTRADA), /^Error: Gateway is still starting: não consegui falar com o gateway$/);
+  const r2 = relogio();
+  const recusa = perguntarPeloSocket('/raiz', { conectar: async () => { throw Object.assign(new Error('unauthorized'), { codigo: 'UNAUTHORIZED' }); }, prepararConfig: async () => {}, env: { OPENCLAW_GATEWAY_TOKEN: 'tk' }, ler: semEnv, ...r2 });
   await assert.rejects(recusa('ana', 'oi', CONVERSA, undefined, {}, ENTRADA), /^Error: unauthorized$/);
+  assert.deepEqual(r2.esperas, [], 'token errado não espera');
+});
+
+test('socket: Parar durante a espera da subida sai na hora, sem mandar o turno', async () => {
+  const ab = new AbortController(), g = gatewayFalso(async () => FINAL);
+  let tentativas = 0;
+  const conectar = async () => { tentativas++; throw subindo(); };
+  // A espera de verdade só acaba com o Parar.
+  const p = perguntar(g, { conectar, esperar: () => new Promise(() => {}), agora: () => 0 })('ana', 'oi', CONVERSA, ab.signal, {}, ENTRADA);
+  await esperar(20);
+  ab.abort();
+  await assert.rejects(p, (e) => e.name === 'AbortError');
+  assert.equal(tentativas, 1);
+  assert.equal(g.pedidos.length, 0);
 });
 
 test('socket: porta e token como o gateway.sh vê; o ambiente vence o .env, vazio não vence', () => {

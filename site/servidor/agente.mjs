@@ -49,7 +49,7 @@ export function pedidoDeMelhoria(texto) {
 export { MAX_RESUMO };
 
 // Mensagens do CLI do gateway quando ele está parado ou ainda subindo.
-const SUBINDO = /Gateway not reachable|Gateway is still starting|ECONNREFUSED|ETIMEDOUT/;
+const SUBINDO = /Gateway not reachable|Gateway is still starting|gateway starting|ECONNREFUSED|ETIMEDOUT/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Controle e aspas ficam fora do nome: ele vai entre aspas no recado ao agente.
@@ -157,6 +157,12 @@ export function respostaDoGateway(json, escolha) {
 // BRAIN_CHAT_PELO_CLI=1 no ambiente do painel volta ao CLI (perguntarAoGateway), sem deploy.
 export const ESCOPOS_DO_TURNO = Object.freeze(['operator.read', 'operator.write', 'operator.admin']);
 const ESPERAS_DO_ABORT = [50, 150, 300, 600];
+// Gateway reiniciando (deploy): primeiro a porta fecha (conexão recusada), depois o gateway recusa o `connect` com UNAVAILABLE
+// "gateway starting; retry shortly" (retryable) até acabar de subir. O CLI esperava; o socket espera igual, com espera
+// crescente, até PRAZO_DA_SUBIDA_MS. Recusa com código que não é essa (token, protocolo) sai na hora.
+export const ESPERAS_DA_SUBIDA = Object.freeze([500, 1000, 2000, 3000, 5000, 8000, 10_000]);
+export const PRAZO_DA_SUBIDA_MS = 60_000;
+const subindo = (e) => !e?.codigo || (e.codigo === 'UNAVAILABLE' && e.tentarDeNovo === true);
 
 // A chave da sessão que o CLI monta para --agent e --session-id (buildExplicitSessionIdSessionKey do OpenClaw 2026.9.6).
 export function chaveDoTurno(entrada, conversa) {
@@ -185,18 +191,37 @@ export function prepararConfigDoGateway(raiz, bash = acharBash() ?? 'bash', gera
 const cancelado = () => Object.assign(new Error('cancelado'), { name: 'AbortError' });
 
 // Mesma assinatura de perguntarAoGateway; `unidade` não serve aqui (não há processo para pôr no scope).
-export function perguntarPeloSocket(raiz, { conectar = abrirGateway, prepararConfig = prepararConfigDoGateway(raiz), env = process.env, ler = lerVariaveis, tempoDoTurno = TEMPO_DO_CLI, esperar = (ms) => new Promise((ok) => setTimeout(ok, ms)) } = {}) {
+export function perguntarPeloSocket(raiz, { conectar = abrirGateway, prepararConfig = prepararConfigDoGateway(raiz), env = process.env, ler = lerVariaveis, tempoDoTurno = TEMPO_DO_CLI, esperar = (ms) => new Promise((ok) => setTimeout(ok, ms)), agora = Date.now } = {}) {
+  // Conecta, esperando o gateway que está subindo. Parar no meio da espera sai na hora.
+  const conectarNaSubida = async (alvo, sinal) => {
+    const ate = agora() + PRAZO_DA_SUBIDA_MS;
+    for (let i = 0; ; i++) {
+      try { return await conectar(alvo); } catch (e) {
+        if (!subindo(e)) throw e;
+        const espera = ESPERAS_DA_SUBIDA[Math.min(i, ESPERAS_DA_SUBIDA.length - 1)];
+        if (agora() + espera > ate) throw e;
+        if (sinal?.aborted) throw cancelado();
+        let sair;
+        const parou = new Promise((ok) => { sair = ok; sinal?.addEventListener('abort', ok, { once: true }); });
+        await Promise.race([esperar(espera), parou]);
+        sinal?.removeEventListener('abort', sair);
+        if (sinal?.aborted) throw cancelado();
+      }
+    }
+  };
   return async (pessoa, texto, conversa, sinal, escolha, entrada) => {
     if (sinal?.aborted) throw cancelado();
     const agentId = String(entrada ?? pessoa).trim().toLowerCase();
     const sessionKey = chaveDoTurno(agentId, conversa);
     const { url, token } = enderecoDoGateway(raiz, env, ler);
-    const [config, conexao] = await Promise.allSettled([prepararConfig(), conectar({ url, token, scopes: ESCOPOS_DO_TURNO })]);
+    const [config, conexao] = await Promise.allSettled([prepararConfig(), conectarNaSubida({ url, token, scopes: ESCOPOS_DO_TURNO }, sinal)]);
     const gw = conexao.status === 'fulfilled' ? conexao.value : null;
     try {
       if (config.status === 'rejected') throw config.reason;
-      // Recusa do próprio gateway (token, protocolo) vem com código; o resto é gateway parado ou subindo (SUBINDO, 503).
-      if (!gw) throw conexao.reason?.codigo ? conexao.reason : new Error(`Gateway not reachable: ${conexao.reason?.message ?? conexao.reason}`);
+      if (sinal?.aborted || conexao.reason?.name === 'AbortError') throw cancelado();
+      // Recusa do próprio gateway (token, protocolo) vem com código e sai como veio. O gateway parado ou subindo depois de toda
+      // a espera vira "Gateway is still starting" (SUBINDO): o dono lê "O agente está iniciando", não uma falha.
+      if (!gw) throw subindo(conexao.reason) ? new Error(`Gateway is still starting: ${conexao.reason?.message ?? conexao.reason}`) : conexao.reason;
       if (sinal?.aborted) throw cancelado();
       const runId = randomUUID();
       let aceito = null;
