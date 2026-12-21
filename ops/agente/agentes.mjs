@@ -39,6 +39,10 @@ export function idValido(id) { return typeof id === "string" && ID_AGENTE.test(i
 export function idDaEntrada(pessoa, agente) { return agente === REVY ? pessoa : `${pessoa}--${agente}`; }
 export function pessoaDaEntrada(entrada) { const i = entrada.indexOf("--"); return i < 0 ? entrada : entrada.slice(0, i); }
 export function agenteDaEntrada(entrada) { const i = entrada.indexOf("--"); return i < 0 ? REVY : entrada.slice(i + 2); }
+// A Revy chamada por outro agente (perguntar_ao_agente, ops/agente/delegacao.mjs) roda numa entrada à parte, pessoa--revy,
+// com o perfil de agente (ops/agente/config.mjs): sem shell, sem navegador, arquivo só na área dela.
+export function entradaDaRevyChamada(pessoa) { return `${pessoa}--${REVY}`; }
+export function ehRevyChamada(entrada) { return typeof entrada === "string" && entrada.endsWith(`--${REVY}`) && agenteDaEntrada(entrada) === REVY; }
 
 // As entradas do gateway de cada pessoa: a Revy (o slug da pessoa) e os agentes (pessoa--agente) que já têm pasta em
 // estado/agents. Olhar a pasta, e não o registro de agentes, cobre também a conversa de um agente apagado.

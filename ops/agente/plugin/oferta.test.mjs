@@ -82,10 +82,10 @@ const PROPOR = "brain_gustavo__propor_skill";
 function rodarTools(t, chamadas, { ligado = true, banco = BANCO_FORA, motor = raizDoMotor() } = {}) {
   const ws = mkdtempSync(join(tmpdir(), "plugin-oferta-tool-"));
   t.after(() => rmSync(ws, { recursive: true, force: true }));
-  for (const p of ["config", "estado-perfil", "privado/gustavo/agentes/pesquisa/delegacoes/sessoes"]) mkdirSync(join(ws, p), { recursive: true });
+  for (const p of ["config", "estado-perfil", "estado/delegacoes/gustavo/agentes/pesquisa/sessoes"]) mkdirSync(join(ws, p), { recursive: true });
   writeFileSync(join(ws, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true } }));
   writeFileSync(join(ws, "config", "agentes.json"), JSON.stringify({ pesquisa: { nome: "Pesquisa" } }));
-  writeFileSync(join(ws, "privado/gustavo/agentes/pesquisa/delegacoes/sessoes", `${DELEGADA}.chave`), "agent:gustavo:telegram:direct:1");
+  writeFileSync(join(ws, "estado/delegacoes/gustavo/agentes/pesquisa/sessoes", `${DELEGADA}.chave`), "agent:gustavo:telegram:direct:1");
   if (ligado) writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: { guardarSkill: true } }));
   const script = `
     const handlers = {};

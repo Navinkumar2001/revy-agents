@@ -19,10 +19,10 @@ function montar() {
   writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { telegramMultipessoa: true } }));
   writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ gustavo: { dono: true, telegram: { id: 555 } }, ana: { agentes: ["financas"], telegram: { id: 123 }, numero: "+5511999999999" } }));
   writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { financas: { nome: "Finanças", personagem: "revy", faz: "x", instrucoes: "", modelo: "openclaw", contas: "todas" } } }));
-  const pasta = join(raiz, "privado", "ana", "agentes", "financas", "delegacoes", "sessoes");
+  const pasta = join(raiz, "estado", "delegacoes", "ana", "agentes", "financas", "sessoes");
   mkdirSync(pasta, { recursive: true });
   writeFileSync(join(pasta, `${SESSAO}.chave`), CHAVE_ANA);
-  const dele = join(raiz, "privado", "gustavo", "agentes", "financas", "delegacoes", "sessoes");
+  const dele = join(raiz, "estado", "delegacoes", "gustavo", "agentes", "financas", "sessoes");
   mkdirSync(dele, { recursive: true });
   writeFileSync(join(dele, `${SESSAO}.chave`), CHAVE_GUSTAVO);
   return raiz;
@@ -186,9 +186,60 @@ test("bot do agente: chave de outra pessoa, de outro agente ou com chat que não
   const chaves = ["agent:bia--financas:telegram:direct:777", "agent:bia--financas:telegram:direct:123", "agent:ana--vendas:telegram:direct:123", "agent:ana--financas:telegram:direct:555", "agent:ana--financas:telegram:direct:777", "agent:ana--financas:whatsapp:direct:+5511999999999"];
   for (const chave of chaves) for (const decisao of ["aceitar", "recusar"]) {
     await retomarPedido({ raiz, aprovacao: doBot({ chave }), decisao, estado: {}, rodar: async (a) => { rodou.push([chave, a]); }, enviar });
+    // Como origem gravada pela delegação, a conversa com o bot de outro agente da mesma pessoa vale (o teste abaixo); aqui o
+    // vendas nem tem bot, e isso lança sem enviar nada (o teste "bot do agente desligado").
+    if (chave.startsWith("agent:ana--vendas:")) continue;
     await retomarPedido({ raiz, aprovacao: doBot({ chave: "x", conversa: chave }), decisao, estado: {}, rodar: async (a) => { rodou.push([chave, a]); }, enviar });
   }
   assert.deepEqual([rodou, enviados], [[], []]);
+});
+
+// Agentes conversam: a corrente começou na conversa com o bot de um agente (zq-a) e o pedido é de outro (zq-c, chamado pelo zq-b).
+function montarCorrente() {
+  const raiz = mkdtempSync(join(tmpdir(), "retomar-corrente-"));
+  mkdirSync(join(raiz, "config"), { recursive: true });
+  mkdirSync(join(raiz, "estado"), { recursive: true });
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { telegramAgentes: true } }));
+  writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ dono: { dono: true, telegram: { id: 555 } } }));
+  const ag = (nome, extra = {}) => ({ nome, personagem: "ideias", faz: "x", instrucoes: "", contas: [], ...extra });
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { "zq-a": ag("ZQ-A", { telegram: { usuario: "zqa_bot", id: 7000000009 } }), "zq-b": ag("ZQ-B"), "zq-c": ag("ZQ-C") } }));
+  writeFileSync(join(raiz, ".env"), "TELEGRAM_BOT_TOKEN_ZQ_A=123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n");
+  return raiz;
+}
+const ORIGEM_BOT = "agent:dono--zq-a:telegram:direct:555";
+
+test("corrente: aprovado o pedido do agente chamado, quem começou a corrente pede de novo ao primeiro elo, pelo bot dele", async () => {
+  const raiz = montarCorrente(), chamadas = [];
+  const r = { id: "c1", agente: "dono--zq-c", chave: "agent:dono--zq-c:explicit:s-c", sessao: "s-c", conversa: ORIGEM_BOT, via: "zq-b", canal: "telegram", titulo: "Você quer mandar um e-mail para joao@x.com?", estado: "aceito" };
+  await retomarPedido({ raiz, aprovacao: r, decisao: "aceitar", rodar: async (argv) => { chamadas.push(argv); } });
+  assert.equal(chamadas.length, 1);
+  const argv = chamadas[0], val = (o) => argv[argv.indexOf(o) + 1];
+  assert.equal(val("--agent"), "dono--zq-a");
+  assert.equal(val("--session-key"), ORIGEM_BOT);
+  assert.equal(val("--reply-account"), "agente-zq-a");
+  assert.equal(val("--reply-to"), "555");
+  assert.equal(val("--message"), 'Você aprovou "mandar um e-mail para joao@x.com". Peça de novo a ZQ-B com perguntar_ao_agente para fazer agora, e mande à pessoa: "Aprovado. ZQ-B vai fazer agora."');
+  // Recusado: o aviso sai pelo bot do zq-a, nunca pelo da Revy.
+  const enviados = [];
+  const enviar = { enviarAoDono: async (t) => enviados.push(["dono", t]), enviarPeloZap: async () => {}, enviarAPessoa: async (a, t) => enviados.push(["pessoa", t]), enviarPeloBot: async (a, t) => enviados.push(["bot", a.entrada, t]) };
+  await retomarPedido({ raiz, aprovacao: r, decisao: "recusar", rodar: async () => { throw new Error("não roda"); }, enviar });
+  assert.deepEqual(enviados, [["bot", "dono--zq-a", "Você não aprovou: mandar um e-mail para joao@x.com."]]);
+  // Sem `via` (pedido do próprio primeiro elo), pede de novo a ele.
+  chamadas.length = 0;
+  await retomarPedido({ raiz, aprovacao: { ...r, agente: "dono--zq-b", via: undefined }, decisao: "aceitar", rodar: async (argv) => { chamadas.push(argv); } });
+  assert.match(chamadas[0][chamadas[0].indexOf("--message") + 1], /Peça de novo a ZQ-B com perguntar_ao_agente/);
+  // O próprio agente do pedido na conversa (pedido da Revy chamada pelo zq-a numa conversa da Revy) continua sozinho.
+  rmSync(raiz, { recursive: true });
+});
+
+test("corrente: a Revy chamada por um agente pede o sim na conversa dele, e depois dele o agente pede de novo à Revy", async () => {
+  const raiz = montarCorrente(), chamadas = [];
+  // A Revy chamada roda na entrada dono--revy (perfil de agente): é dela o pedido.
+  const r = { id: "c2", agente: "dono--revy", chave: "agent:dono--revy:explicit:s-r", sessao: "s-r", conversa: ORIGEM_BOT, canal: "telegram", titulo: "Você quer mandar um e-mail para joao@x.com?", estado: "aceito" };
+  await retomarPedido({ raiz, aprovacao: r, decisao: "aceitar", rodar: async (argv) => { chamadas.push(argv); } });
+  assert.equal(chamadas[0][chamadas[0].indexOf("--agent") + 1], "dono--zq-a");
+  assert.match(chamadas[0][chamadas[0].indexOf("--message") + 1], /Peça de novo a Revy com perguntar_ao_agente/);
+  rmSync(raiz, { recursive: true });
 });
 
 test("bot do agente desligado: a conversa dele falha fechada, com erro, e nada sai pelo bot da Revy", async () => {

@@ -30,6 +30,8 @@ import { filaEmMemoria } from '../../ops/empresa/fila.mjs';
 import { usarFila } from '../../ops/empresa/brain.mjs';
 import { bancoDeTeste, semBanco } from '../../ops/testes/banco-teste.mjs';
 import { abrirExecucao, conferirToken } from '../../ops/prospeccao/rodadas.mjs';
+import { agentesParaConfig, montarConfig } from '../../ops/agente/config.mjs';
+import { lerPessoas as lerPessoasDoRegistro } from '../../ops/pessoas/pessoa.mjs';
 
 const CONVERSA = '7d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f';
 // Fixture do cliente do dono (config/cliente.json): a conta dele, o repo-travado só leitura e a esteira dele.
@@ -977,7 +979,10 @@ test('agente: sem prospecção, sem navegador que não é dele e nunca em modo l
   const env = { COMPOSIO_MCP_URL_TESTE: 'u', COMPOSIO_MCP_TOKEN_TESTE: 't' };
   const cc = criarClaudeCode({ raiz, env, estadoPassos: () => raiz, login: logado, disponiveis: sondaDe(false, true), rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso({ navegador: 'vps-playwright' }) });
   await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'financas' });
-  assert.deepEqual(Object.keys(chamadas[0].mcpConfig.mcpServers), ['composio']);
+  // `equipe`: o agente pergunta a outro agente (perguntar_ao_agente); quem pergunta vai no ambiente do MCP, não no argumento.
+  assert.deepEqual(Object.keys(chamadas[0].mcpConfig.mcpServers), ['composio', 'equipe']);
+  assert.deepEqual(chamadas[0].mcpConfig.mcpServers.equipe.env, { BRAIN_PESSOA: 'ana', BRAIN_RAIZ: raiz, BRAIN_MCP_SO: 'equipe', BRAIN_MCP_AGENTE: 'financas', BRAIN_MCP_CHAVE: `agent:ana--financas:explicit:${CONVERSA.toLowerCase()}` });
+  assert.ok(chamadas[0].settings.permissions.allow.includes('mcp__equipe__perguntar_ao_agente'));
   assert.equal(chamadas[0].livre, false);
   assert.ok(!chamadas[0].settings.permissions.allow.includes('mcp__prospeccao__*'));
   assert.ok(!chamadas[0].settings.permissions.allow.includes('mcp__navegador__*'));
@@ -986,7 +991,7 @@ test('agente: sem prospecção, sem navegador que não é dele e nunca em modo l
   reg.agentes.financas.contas = ['gmail_a', 'navegador'];
   writeFileSync(join(raiz, 'config', 'agentes.json'), JSON.stringify(reg));
   await cc.enviar({ texto: 'oi', conversa: '8d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana', agente: 'financas' });
-  assert.deepEqual(Object.keys(chamadas[1].mcpConfig.mcpServers).sort(), ['composio', 'navegador']);
+  assert.deepEqual(Object.keys(chamadas[1].mcpConfig.mcpServers).sort(), ['composio', 'equipe', 'navegador']);
   assert.equal(chamadas[1].livre, false);
   // A Revy: livre e com a prospecção do dono.
   await cc.enviar({ texto: 'oi', conversa: '9d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana' });
@@ -1771,6 +1776,21 @@ test('enviar com agente de prospecção: execução aberta do mesmo agente dá 4
     assert.equal(o.mcpConfig?.mcpServers?.prospeccao_agente, undefined);
     assert.ok(!o.ferramentas.split(',').includes('Bash'));
     assert.ok(o.settings.permissions.deny.includes('Bash'));
+  }
+});
+
+test('equipe: os dois motores dão o mesmo; o agente de Prospecção não pergunta a ninguém, o comum pergunta', async (t) => {
+  const raiz = raizDeProspeccao(t, { ligado: false }), chamadas = [];
+  const cc = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar: async (o) => { chamadas.push(o); return ok(o); } });
+  const gateway = montarConfig(lerPessoasDoRegistro(raiz), {}, undefined, {}, 1, false, {}, [], {}, false, true, agentesParaConfig(raiz)).agents.entries;
+  // No gateway a pergunta é a tool brain_ana__perguntar_ao_agente: o agente comum a tem pelo brain_ana__*, a Prospecção não tem tool nenhuma.
+  const perguntaNoGateway = (e) => gateway[e].tools.allow.includes('brain_ana__*') && !gateway[e].tools.deny.some((d) => d === 'brain_ana__*' || d === 'brain_ana__perguntar_ao_agente');
+  for (const [agente, pode] of [['vendas', false], ['financas', true]]) {
+    await cc.enviar({ texto: 'oi', conversa: randomUUID(), pessoa: 'ana', agente });
+    const o = chamadas.at(-1);
+    const noClaudeCode = Boolean(o.mcpConfig?.mcpServers?.equipe) && o.settings.permissions.allow.includes('mcp__equipe__perguntar_ao_agente');
+    assert.equal(noClaudeCode, pode, `${agente} no Claude Code`);
+    assert.equal(perguntaNoGateway(`ana--${agente}`), pode, `${agente} no gateway`);
   }
 });
 

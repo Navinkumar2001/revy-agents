@@ -25,6 +25,7 @@ import { NAVEGADORES, SOB_DEMANDA, configMcp, configMcpDoQa, disponiveis as disp
 import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
 import { configMcpMemoria } from '../../ops/claude-code/memoria-mcp.mjs';
 import { configMcpRotina } from '../../ops/claude-code/rotina-mcp.mjs';
+import { configMcpEquipe } from '../../ops/claude-code/equipe-mcp.mjs';
 import { contextoParaClaudeCode, quemAprende } from '../../ops/empresa/preferencias.mjs';
 import { mcpDaEntrada } from '../../ops/claude-code/conexoes-mcp.mjs';
 import { idDaEntrada, lerAgentes, REVY, tipoDoAgente } from '../../ops/agente/agentes.mjs';
@@ -33,7 +34,7 @@ import { configMcp as configMcpDoAgenteDeProspeccao } from '../../ops/prospeccao
 import { promptDoAgente } from '../../ops/prospeccao/prompt.mjs';
 import { semAprovacaoNaFala } from '../../ops/prospeccao/fala.mjs';
 import { notaDasDecisoes } from '../../ops/prospeccao/pendencias.mjs';
-import { pastaDoAgente } from '../../ops/pessoas/pessoa.mjs';
+import { agentesDaPessoa, lerPessoas, pastaDoAgente } from '../../ops/pessoas/pessoa.mjs';
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno, separarResumo } from '../../ops/claude-code/commit.mjs';
@@ -249,9 +250,11 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // - `memoriaSoComAprende`: a etapa só leva as anotações com o Aprende ligado; o chat as leva sempre;
   // - `orientacao`: 'assinatura', 'provedor' ou null (a orientação dos ajudantes do chat);
   // - `rotina` e `conexoes`: se a entrada pode ganhar o MCP rotina e as conexões dela;
+  // - `equipe`: se a entrada pode perguntar a outro agente (MCP equipe, só no chat; vai quando a pessoa tem agente). O agente de
+  //   Prospecção não pergunta: no gateway ele não tem tool nenhuma (ops/agente/config.mjs), e os dois motores dão o mesmo;
   // - `composioPorBusca`: a Composio no modo busca (duas tools no lugar de uma por ação dos apps; ops/conexoes/composio-busca.mjs).
   // Ordem das chaves do MCP (o teste de paridade confere): conexões, prospecção do dono, navegador, o do agente de
-  // Prospecção, memória, rotina. Em nome repetido ganham os fixos: o navegador ganha da prospecção e todos ganham das conexões.
+  // Prospecção, memória, rotina, equipe. Em nome repetido ganham os fixos: o navegador ganha da prospecção e todos ganham das conexões.
   // Sistema: instruções do agente (com o prompt da Prospecção antes), memória, orientação.
   async function extrasDaEntrada({ pessoa, agente, id, perfil }) {
     const m = mcpDaEntrada({ raiz, pessoa, agente: agente || REVY, env, busca: perfil.composioPorBusca === true });
@@ -288,10 +291,14 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     if (aprende) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpMemoria({ raiz, pessoa, agente: agente || REVY }) } };
     const rotina = perfil.rotina === true && moduloLigado('rotinas', raiz) && Boolean(agente) && agente !== REVY;
     if (rotina) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpRotina({ raiz, pessoa, agente }) } };
+    // Perguntar a outro agente: a Revy e os agentes que a pessoa usa (agentesDaPessoa). Sem nenhum agente, a Revy fica sem.
+    let equipe = false;
+    if (perfil.equipe === true) { try { equipe = agentesDaPessoa(lerPessoas(raiz)[pessoa], lerAgentes(raiz)).length > 0; } catch { equipe = false; } }
+    if (equipe) mcpConfig = { mcpServers: { ...mcpConfig?.mcpServers, ...configMcpEquipe({ raiz, pessoa, agente: agente || REVY, conversa: id }) } };
     // As conexões ficam por baixo: os servidores fixos (navegador, prospecção, memória, rotina) ganham em nome repetido.
     const conexoes = perfil.conexoes ? Object.keys(m.servidores) : [];
     if (conexoes.length) mcpConfig = { mcpServers: { ...m.servidores, ...mcpConfig?.mcpServers } };
-    return { mcpConfig, sistema, aprende, prospeccao, rotina, conexoes, semNavegador };
+    return { mcpConfig, sistema, aprende, prospeccao, rotina, equipe, conexoes, semNavegador };
   }
 
   // As settings de uma entrada (chat ou etapa do card), a partir do que extrasDaEntrada montou: as permissões das conexões,
@@ -299,7 +306,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // ajudantes (`ajudantes`: `{ script, pasta, limite? }` ou null). Toda entrada escreve; o agente de Prospecção do chat tem a
   // configuração dele (`prospeccaoDoAgente`: `{ pastaDoAgente, raiz, mcp }`), sem terminal.
   function settingsDaEntrada({ p, soLeitura, pessoa, agente, id, extras, ajudantes, prospeccaoDoAgente = null }) {
-    const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(extras.mcpConfig?.mcpServers.navegador), prospeccao: extras.prospeccao, aprende: extras.aprende, rotina: extras.rotina, conexoes: extras.conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes, node: process.execPath, script: HOOK, reposDir };
+    const sessao = { repoTravado: p.ub, soLeitura, navegador: Boolean(extras.mcpConfig?.mcpServers.navegador), prospeccao: extras.prospeccao, aprende: extras.aprende, rotina: extras.rotina, equipe: extras.equipe, conexoes: extras.conexoes, aprovacao: { script: HOOK_APROVACAO, args: ['--raiz', raiz, '--estado', estadoPassos(), '--entrada', idDaEntrada(pessoa, agente || REVY), '--sessao', id] }, ajudantes, node: process.execPath, script: HOOK, reposDir };
     return prospeccaoDoAgente ? configuracaoDoAgenteProspeccao({ ...sessao, ...prospeccaoDoAgente }) : configuracaoDaSessao({ ...sessao, escrita: true });
   }
 
@@ -524,7 +531,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // A Composio vai no modo busca: dois nomes no lugar de um por ação dos apps (eram 426 na Revy, 20 dez 2026).
       const extras = await extrasDaEntrada({ pessoa, agente, id, perfil: {
         navegador: 'conversa', prospeccaoDoDono: !ehAgente && ehDono(raiz, pessoa), memoriaSoComAprende: false,
-        orientacao: ajudantes ? (provedor ? 'provedor' : 'assinatura') : null, rotina: true, conexoes: true, composioPorBusca: true,
+        orientacao: ajudantes ? (provedor ? 'provedor' : 'assinatura') : null, rotina: true, equipe: !ehProspeccao, conexoes: true, composioPorBusca: true,
         doAgente: ehProspeccao ? async () => {
           mkdirSync(pastaProspeccao, { recursive: true });
           const prefixo = promptDoAgente({ nome: lerAgentes(raiz)[agente].nome });

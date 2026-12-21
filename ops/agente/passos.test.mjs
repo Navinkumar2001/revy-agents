@@ -427,3 +427,17 @@ test("eventoDeTool: `sim` só vai no fim com erro, também no WhatsApp e no enve
   const semSim = eventoDeTool("fim", { toolName: "conta_x__criar_item", toolCallId: "c5", durationMs: 30, error: "quebrou" });
   assert.equal("sim" in semSim, false, "erro de verdade fica como era");
 });
+
+test("perguntar_ao_agente: quando o chamado perguntou a outros, o caminho vai no detalhe depois do pedido (gateway e Claude Code)", () => {
+  const params = { agente: "zq-b", pedido: "quanto falta?" };
+  const resposta = "ZQ-B: 3 dias\n\n(Pelo caminho: ZQ-B perguntou ao ZQ-C; ZQ-C perguntou ao Revy.)";
+  const fim = eventoDeTool("fim", { toolName: "brain_bia__perguntar_ao_agente", toolCallId: "d3", params, result: { content: [{ type: "text", text: resposta }] } }, { alvoDe: () => ({ ok: true, id: "zq-b", nome: "ZQ-B" }) });
+  assert.equal(fim.rotulo, "Perguntei ao ZQ-B");
+  assert.equal(fim.detalhe, "quanto falta? · ZQ-B perguntou ao ZQ-C; ZQ-C perguntou ao Revy");
+  assert.equal(fim.saida, resposta);
+  // Sem caminho, o detalhe segue só o pedido.
+  assert.equal(eventoDeTool("fim", { toolName: "brain_bia__perguntar_ao_agente", toolCallId: "d4", params, result: "ZQ-B: 3 dias" }).detalhe, "quanto falta?");
+  // A tool do Claude Code (MCP equipe) também é perguntar_ao_agente.
+  assert.equal(rotuloDaTool("equipe__perguntar_ao_agente"), "Perguntando a um agente");
+  assert.equal(eventoDeTool("inicio", { toolName: "mcp__equipe__perguntar_ao_agente", toolCallId: "d5", params }).rotulo, "Perguntei ao zq-b");
+});

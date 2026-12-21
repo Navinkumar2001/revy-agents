@@ -717,6 +717,9 @@ test("login direto: um servidor só; `<nome>__*` na entrada que tem a conta, den
   }
 });
 
+// O adaptador da Composio de uma entrada: a Revy chamada (pessoa--revy) usa o da Revy.
+const adaptadorDaEntrada = (entrada) => `composio_${entrada.replace(/--revy$/, "")}`;
+
 test("colaboradora nunca vê adaptador de outra entrada", () => {
   const pessoas = { gustavo: { dono: true }, joao: { dono: true }, ana: { agentes: ["financas", "vendas"] }, bia: { agentes: ["financas"] } };
   const agentes = { revy: REVY_DO_ARQUIVO, financas, vendas: { ...financas, contas: ["ca_notion"] }, __donas: donasAg, __migrado: true };
@@ -724,9 +727,10 @@ test("colaboradora nunca vê adaptador de outra entrada", () => {
   const todos = servidoresComposio(c);
   assert.ok(todos.includes("composio_ana--financas") && todos.includes("composio_ana--vendas") && todos.includes("composio_bia--financas"));
   for (const [entrada, e] of Object.entries(c.agents.entries)) {
+    const dela = adaptadorDaEntrada(entrada);
     const composio = e.tools.allow.filter((t) => t.startsWith("composio"));
-    assert.deepEqual(composio, todos.includes(`composio_${entrada}`) ? [`composio_${entrada}__*`] : [], entrada);
-    for (const s of todos.filter((n) => n !== `composio_${entrada}`)) assert.ok(e.tools.deny.includes(`${s}__*`), `${entrada} nega ${s}`);
+    assert.deepEqual(composio, todos.includes(dela) ? [`${dela}__*`] : [], entrada);
+    for (const s of todos.filter((n) => n !== dela)) assert.ok(e.tools.deny.includes(`${s}__*`), `${entrada} nega ${s}`);
   }
   assert.ok(!todos.includes("composio_ana") && !todos.includes("composio_bia"), "a Revy da colaboradora não ganha adaptador");
 });
@@ -923,7 +927,7 @@ test("agentes: o agente de um colaborador nega o adaptador do agente de outro", 
 
 test("agentes: `todos` vale para agentes futuros", () => {
   const c = comColab({ ...registroColab, extra: { ...financas, nome: "Extra" } }, { gustavo: { dono: true }, ana: { agentes: "todos" } });
-  assert.deepEqual(Object.keys(c.agents.entries).filter((k) => k.startsWith("ana--")).sort(), ["ana--extra", "ana--financas", "ana--trabalho"]);
+  assert.deepEqual(Object.keys(c.agents.entries).filter((k) => k.startsWith("ana--")).sort(), ["ana--extra", "ana--financas", "ana--revy", "ana--trabalho"]);
 });
 
 test("agentes: pessoa removida do registro não tem entrada nem servidor", () => {
@@ -1129,12 +1133,15 @@ test("nome de pessoa com -- não entra na config", () => {
   assert.throws(() => montarConfig({ "ana--x": ana }), /nome inválido/);
 });
 
-test("agentes: o agente nega as tools do brain que rodam script, delegam ou acionam a prospecção, mas pode propor rotina; a Revy não nega nada disso", () => {
+test("agentes: o agente nega as tools do brain que rodam script ou acionam a prospecção, mas pode propor rotina e perguntar a outro agente; a Revy não nega nada disso", () => {
   const c = comAgentes({ revy: REVY_DO_ARQUIVO, financas, __donas: donasAg });
-  const negadas = ["brain_gustavo__prospeccao_*", "brain_gustavo__rodar", "brain_gustavo__perguntar_ao_agente"];
+  const negadas = ["brain_gustavo__prospeccao_*", "brain_gustavo__rodar"];
   const d = c.agents.entries["gustavo--financas"].tools.deny;
   for (const t of negadas) assert.ok(d.includes(t), `agente nega ${t}`);
   assert.ok(!d.includes("brain_gustavo__propor_cron"), "agente pode propor rotina (roda nele)");
+  // Todos chamam todos: o agente pergunta a outro (e à Revy) pela mesma tool; o plugin barra comando, script e prospecção na sessão chamada.
+  assert.ok(!d.includes("brain_gustavo__perguntar_ao_agente"), "agente pode perguntar a outro agente");
+  assert.ok(!c.agents.entries.gustavo.tools.deny.includes("brain_gustavo__perguntar_ao_agente"));
   assert.ok(c.agents.entries["gustavo--financas"].tools.allow.includes("brain_gustavo__*"));
   for (const t of negadas) assert.ok(!c.agents.entries.gustavo.tools.deny.includes(t), `a Revy não nega ${t}`);
 });
@@ -1392,7 +1399,7 @@ const AJUDANTE = ["sessions_spawn", "agents_wait"];
 
 test("ajudantes: sem modulos.subagentes, nenhum perfil tem as tools de ajudante e todos as negam", () => {
   const c = comAjudantes({});
-  assert.deepEqual(Object.keys(c.agents.entries).sort(), ["ana", "ana--financas", "gustavo", "gustavo--financas", "reflexao"]);
+  assert.deepEqual(Object.keys(c.agents.entries).sort(), ["ana", "ana--financas", "ana--revy", "gustavo", "gustavo--financas", "gustavo--revy", "reflexao"]);
   for (const [e, { tools }] of Object.entries(c.agents.entries)) {
     for (const t of AJUDANTE) assert.ok(!tools.allow.includes(t) && tools.deny.includes(t), `${e} nega ${t}`);
     assert.ok(tools.deny.includes("sessions_yield"), `${e} nega sessions_yield`);
@@ -1663,10 +1670,43 @@ test("agente de nome longo vê a Composio dele no OpenClaw; nenhuma outra entrad
     // O allow nunca usa o nome declarado de servidor que o OpenClaw corta: esse não casa com tool nenhuma.
     for (const s of servidores.filter((n) => seguros.get(n) !== n)) assert.ok(!tools.allow.some((t) => t.toLowerCase().startsWith(`${s.toLowerCase()}__`)), `${entrada} usa ${s}`);
     // A tool como o OpenClaw a nomeia: só a entrada dona do servidor a vê.
-    for (const s of composio) assert.equal(veNoOpenclaw(tools, nomeDaToolNoOpenclaw(seguros.get(s), "GMAIL_FETCH_EMAILS")), s === `composio_${entrada}`, `${entrada} e ${s}`);
+    for (const s of composio) assert.equal(veNoOpenclaw(tools, nomeDaToolNoOpenclaw(seguros.get(s), "GMAIL_FETCH_EMAILS")), s === adaptadorDaEntrada(entrada), `${entrada} e ${s}`);
   }
   // E o servidor que a entrada não usa nem sobe na sessão dela (filterMcpServers: deny "<nome seguro>__*").
   const dev = c.agents.entries[`zqpessoalonga--${AG}`].tools;
   assert.ok(dev.deny.includes(`${seguros.get(`composio_zqcolegacomprida--${AG}`)}__*`));
   assert.ok(!dev.deny.includes(`${seguros.get(`composio_zqpessoalonga--${AG}`)}__*`));
+});
+
+// ---- A Revy chamada por outro agente (perguntar_ao_agente): entrada pessoa--revy com o perfil de agente ----
+
+test("revy chamada: entrada à parte que só lê a pasta da Revy, sem gravar, sem shell, Code Mode, navegador nem MCP do workspace", () => {
+  const c = montarConfig({ zqdona: { dono: true } }, integracoesAgentes, undefined, { zqdona: "env" }, 1, false, { crm: { arquivo: "mcps/crm.mjs", env: [], quem: "todos" } }, [], modulosPessoas, false, true, { revy: REVY_DO_ARQUIVO, financas, __donas: donasAg });
+  const revy = c.agents.entries.zqdona, chamada = c.agents.entries["zqdona--revy"];
+  // A Revy do painel segue como era: é ela que a pessoa usa.
+  assert.ok(revy.tools.allow.includes("exec") && revy.tools.fs.workspaceOnly === false && revy.tools.allow.includes("playwright__*") && revy.tools.allow.includes("crm__*"));
+  assert.equal(chamada.workspace, "${BRAIN_WORKSPACE}/privado/zqdona");
+  assert.deepEqual(chamada.tools.fs, { workspaceOnly: true });
+  assert.equal(chamada.tools.codeMode, false);
+  assert.equal(chamada.tools.exec, undefined);
+  assert.equal(chamada.skills, undefined);
+  for (const t of ["exec", "process", "code_execution", "browser", "playwright__*", "crm__*", "brain_zqdona__rodar", "brain_zqdona__prospeccao_*", "brain_zqdona__propor_cron"]) assert.ok(chamada.tools.deny.includes(t), `nega ${t}`);
+  // A pasta é a da Revy do dono (o git e o comando dela rodam ali): lê, mas não grava nada.
+  for (const t of ["write", "edit", "apply_patch"]) assert.ok(chamada.tools.deny.includes(t) && !chamada.tools.allow.includes(t), `nega ${t}`);
+  // Só o que sobra a um agente: ler, web, o brain (gerar_arquivo grava pelo motor) e a Composio da Revy (escrita com o "sim").
+  for (const t of chamada.tools.allow) assert.match(t, /^(read|web_search|web_fetch|brain_zqdona__\*|composio_zqdona__\*)$/, t);
+  assert.ok(["read", "web_search", "web_fetch", "brain_zqdona__*"].every((t) => chamada.tools.allow.includes(t)));
+  // Os outros agentes seguem gravando na pasta deles.
+  assert.ok(c.agents.entries["zqdona--financas"].tools.allow.includes("write") && !c.agents.entries["zqdona--financas"].tools.deny.includes("write"));
+  // Ninguém fala com ela por canal: não há binding para a entrada.
+  assert.ok(!c.bindings.some((b) => b.agentId === "zqdona--revy"));
+});
+
+test("revy chamada: sem leitura pessoal (timesheet) mesmo quando a Revy tem; só existe para quem tem agente", () => {
+  const c = comTs({ zqdona: { dono: true, timesheet: { ...TS, usuario: "z@x.com" }, agentes: "todos" }, zqsem: {} });
+  assert.ok(c.agents.entries.zqdona.tools.allow.includes("timesheet_zqdona__*"), "a Revy do painel tem");
+  const t = c.agents.entries["zqdona--revy"].tools;
+  assert.ok(!t.allow.some((x) => x.startsWith("timesheet_") || x.startsWith("whatsapp_")));
+  assert.ok(t.deny.includes("timesheet_zqdona__*"));
+  assert.equal(c.agents.entries["zqsem--revy"], undefined, "sem agente ninguém a chama");
 });

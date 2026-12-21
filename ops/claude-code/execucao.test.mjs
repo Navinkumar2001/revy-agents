@@ -1210,3 +1210,12 @@ test('entradaAberta: o eco casa pelo texto; eco que não é de nenhuma mandada n
   await p;
   assert.deepEqual(lidas, ['id-2', 'id-1']);
 });
+
+test('perguntar_ao_agente (MCP equipe): o passo diz a quem, o detalhe é o pedido e o caminho do chamado entra no fim', () => {
+  const f = criarFluxo({ agora: () => 1000 });
+  const ini = f.linha(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'e1', name: 'mcp__equipe__perguntar_ao_agente', input: { agente: ' ZQ-B ', pedido: 'quanto falta?' } }] } })).filter((e) => e.tipo === 'passo');
+  assert.deepEqual(ini.map((e) => [e.rotulo, e.detalhe]), [['Perguntei ao ZQ-B', 'quanto falta?']]);
+  const resposta = 'ZQ-B: 3 dias\n\n(Pelo caminho: ZQ-B perguntou ao ZQ-C.)';
+  const fim = f.linha(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'e1', content: [{ type: 'text', text: resposta }] }] } })).filter((e) => e.tipo === 'passo');
+  assert.deepEqual(fim.map((e) => [e.rotulo, e.detalhe, e.saida]), [['Perguntei ao ZQ-B', 'quanto falta? · ZQ-B perguntou ao ZQ-C', resposta]]);
+});

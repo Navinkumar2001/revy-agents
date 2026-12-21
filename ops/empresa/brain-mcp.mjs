@@ -4,6 +4,7 @@
 // é esta conexão, e nenhum argumento de tool muda isso.
 //
 // Sem dependência: o protocolo que as tools usam cabe aqui.
+import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { gerarArquivo } from "../arquivos/arquivos.mjs";
 import { designDoExemplo, guardarDesign } from "../arquivos/design.mjs";
@@ -17,7 +18,7 @@ import { cronsDe, ehDono, filaDe, gravarDireto, ler, listar, propor, proporArqui
 import { contarDoDia, registrarErro } from "../comum/erros.mjs";
 import { registrarSinal } from "./sinais.mjs";
 import { agentesDaPessoa, lerPessoas, paraPerfil } from "../pessoas/pessoa.mjs";
-import { idDaEntrada, lerAgentes } from "../agente/agentes.mjs";
+import { idDaEntrada, lerAgentes, REVY } from "../agente/agentes.mjs";
 import { aprender, anotarRecusaDeSkill } from "./preferencias.mjs";
 import { TIPOS } from "./fatos.mjs";
 import { memoriaProjetosLigada } from "./memoria-projetos.mjs";
@@ -273,9 +274,14 @@ const TOOLS = [
   },
   {
     name: "perguntar_ao_agente",
-    description: "Passa um pedido a um agente da sua equipe (veja EQUIPE.md) e devolve a resposta dele. Repasse o texto devolvido sem mudar.",
+    // Lida a cada tools/list: a lista de agentes é a da pessoa agora.
+    get description() { return descricaoDaEquipe(); },
     inputSchema: { type: "object", properties: { agente: texto("nome ou id do agente, por exemplo Finanças"), pedido: texto("o que o agente deve fazer, com o contexto necessário") }, required: ["agente", "pedido"] },
-    rodar: (a) => delegar({ raiz: RAIZ, pessoa: PESSOA, agente: a.agente, pedido: a.pedido, chave: a.chave }),
+    // Quem pergunta e de onde: no gateway, chave, sessão e turno vêm do gancho do plugin (paramsComChave), que troca o que o
+    // modelo mandar; no Claude Code (BRAIN_MCP_SO=equipe), do ambiente que o painel montou, e os argumentos não contam.
+    rodar: (a) => (SO_EQUIPE
+      ? delegar({ raiz: RAIZ, pessoa: PESSOA, agente: a.agente, pedido: a.pedido, chave: process.env.BRAIN_MCP_CHAVE, sessao: null, turno: TURNO_DO_PROCESSO })
+      : delegar({ raiz: RAIZ, pessoa: PESSOA, agente: a.agente, pedido: a.pedido, chave: a.chave, sessao: a.sessao, turno: a.turno })),
   },
   {
     name: "aprender",
@@ -530,13 +536,29 @@ const TOOLS = [
   },
 ];
 
-// BRAIN_MCP_SO: o Claude Code do painel enxerga só as tools da prospecção (prospeccao), só o `aprender` (aprender) ou só as rotinas (rotina: propor_cron e crons). Outro valor, ignora.
+// BRAIN_MCP_SO: o Claude Code do painel enxerga só as tools da prospecção (prospeccao), só o `aprender` (aprender), só as rotinas (rotina: propor_cron e crons) ou só o perguntar_ao_agente (equipe). Outro valor, ignora.
 const SO = process.env.BRAIN_MCP_SO;
-const SO_PROSPECCAO = SO === "prospeccao", SO_APRENDER = SO === "aprender", SO_ROTINA = SO === "rotina";
+const SO_PROSPECCAO = SO === "prospeccao", SO_APRENDER = SO === "aprender", SO_ROTINA = SO === "rotina", SO_EQUIPE = SO === "equipe";
+// No Claude Code o processo do MCP dura um turno do chat: o id dele junta as perguntas do mesmo pedido da pessoa no mesmo teto.
+const TURNO_DO_PROCESSO = randomUUID();
 // perguntar_ao_agente só aparece para quem tem agente a quem passar o pedido (a reflexão, quem não tem equipe e o registro ilegível ficam sem ela).
 // Lido a cada tools/list: um agente liberado depois vale sem reiniciar o servidor.
 const temEquipe = () => { try { return agentesDaPessoa(lerPessoas(RAIZ)[PESSOA], lerAgentes(RAIZ)).length > 0; } catch { return false; } };
-const visivel = (t) => (t.name !== "recusou_skill" || moduloLigado("guardarSkill", RAIZ)) && (!["prospeccao_pausar", "prospeccao_retomar"].includes(t.name) || moduloLigado("prospeccao", RAIZ)) && (!SO_PROSPECCAO || t.name.startsWith("prospeccao_")) && (!SO_APRENDER || t.name === "aprender") && (!SO_ROTINA || ["propor_cron", "crons"].includes(t.name)) && (t.name !== "perguntar_ao_agente" || temEquipe());
+const visivel = (t) => (t.name !== "recusou_skill" || moduloLigado("guardarSkill", RAIZ)) && (!["prospeccao_pausar", "prospeccao_retomar"].includes(t.name) || moduloLigado("prospeccao", RAIZ)) && (!SO_PROSPECCAO || t.name.startsWith("prospeccao_")) && (!SO_APRENDER || t.name === "aprender") && (!SO_ROTINA || ["propor_cron", "crons"].includes(t.name)) && (!SO_EQUIPE || t.name === "perguntar_ao_agente") && (t.name !== "perguntar_ao_agente" || temEquipe());
+// O texto do perguntar_ao_agente: quando chamar e a quem (a Revy e os agentes que a pessoa usa, com o que cada um faz).
+function descricaoDaEquipe() {
+  let lista = "";
+  try {
+    const agentes = lerAgentes(RAIZ), ids = [REVY, ...agentesDaPessoa(lerPessoas(RAIZ)[PESSOA], agentes)];
+    lista = ids.map((id) => `${agentes[id].nome} ("${id}")${agentes[id].faz ? `: ${String(agentes[id].faz).replace(/\s+/g, " ").slice(0, 120)}` : ""}`).join("; ");
+  } catch { /* sem a lista: vale o resto do texto */ }
+  return "Pergunta a outro agente da equipe e devolve a resposta dele. Use quando o assunto é de outro agente ou quando você precisa de algo que só ele tem (uma conta, uma pasta, um dado). "
+    + "Não pergunte a você mesmo nem a quem te passou o pedido; quando a ferramenta disser que chegou ao limite, responda com o que já tem. "
+    + "Perguntar não pede o \"sim\"; o que o outro agente fizer com efeito fora (mensagem, e-mail, GitHub) espera o \"sim\" da pessoa, como sempre. "
+    + "Quem é chamado trabalha como agente: a pasta dele, web, o brain e as conexões dele (a Revy chamada só lê a pasta dela; arquivo novo sai por gerar_arquivo); comando na máquina, navegador e prospecção não vão por aqui. "
+    + "Se a pessoa pediu a resposta dele, repasse o texto devolvido sem mudar."
+    + (lista ? ` Agentes: ${lista}.` : "");
+}
 
 function enviar(msg) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");

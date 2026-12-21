@@ -30,7 +30,7 @@ import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { lerCliente } from "../comum/cliente.mjs";
 import { CONTA_PADRAO, contasDeAgente as contasZapDeAgente, formasDoNumero, pessoasComWhatsapp } from "../canal/whatsapp.mjs";
 import { aprendeLigado } from "../empresa/preferencias.mjs";
-import { REVY, botDoAgente, contaDoBot, idDaEntrada, lerAgentes, tipoDoAgente, variavelDoBot } from "./agentes.mjs";
+import { REVY, botDoAgente, contaDoBot, entradaDaRevyChamada, idDaEntrada, lerAgentes, tipoDoAgente, variavelDoBot } from "./agentes.mjs";
 import { lerDonas } from "../conexoes/composio-donas.mjs";
 import { conexoesDaEntrada, diretasVivas, toolkitsComEscrita } from "../conexoes/conexoes-da-entrada.mjs";
 import { TOOLS_DE_AJUDANTE, configOpenClaw } from "./ajudantes.mjs";
@@ -91,20 +91,22 @@ const regrasDoWhatsapp = (p, tem, servidores) => ({
 // para quem tem a conta. Integração sem login (tools de leitura explícitas): só a Revy do dono, tool por tool. Quem não é dono
 // nunca tem navegador; na Revy dele vale a exceção vigente da ficha (`liberadas`, toolsLiberadas).
 // `timesheetAcoes` (ficha da pessoa) abre as ações do timesheet, também com o cartão.
-function regrasDeConexao({ p, a, r, eDono, liberadas = [], externas, composio, navegar, servidoresTs, servidoresWa, timesheetAcoes }) {
+// `chamada`: a Revy chamada por outro agente (pessoa--revy) fica como um agente: sem navegador, sem as integrações sem login
+// da Revy do dono e sem leitura pessoal (timesheet, mensagens da conta pessoal). A Composio e o login direto dela seguem, com o cartão.
+function regrasDeConexao({ p, a, r, eDono, liberadas = [], externas, composio, navegar, servidoresTs, servidoresWa, timesheetAcoes, chamada = false }) {
   const allow = [], deny = [];
-  (r.navegador && navegar && eDono ? allow : deny).push("playwright__*");
+  (r.navegador && navegar && eDono && !chamada ? allow : deny).push("playwright__*");
   for (const s of composio) (s === `composio_${idDaEntrada(p, a)}` ? allow : deny).push(`${s}__*`);
   for (const [nome, i] of Object.entries(externas)) {
     if (i.modo === "leitura") continue;
     const doServidor = liberadas.filter((t) => t.toLowerCase().startsWith(`${nome}__`));
     if (i.login && r.diretas.includes(nome)) allow.push(`${nome}__*`);
-    else if (!i.login && a === REVY && eDono) allow.push(...i.tools.map((t) => `${nome}__${t}`));
+    else if (!i.login && a === REVY && eDono && !chamada) allow.push(...i.tools.map((t) => `${nome}__${t}`));
     else if (doServidor.length) allow.push(...doServidor);
     else deny.push(`${nome}__*`);
   }
-  const ts = regrasDoTimesheet(p, r.timesheet && servidoresTs.includes(p), eDono || timesheetAcoes, servidoresTs);
-  const wa = regrasDoWhatsapp(p, r.whatsapp === true && eDono, servidoresWa);
+  const ts = regrasDoTimesheet(p, !chamada && r.timesheet && servidoresTs.includes(p), eDono || timesheetAcoes, servidoresTs);
+  const wa = regrasDoWhatsapp(p, !chamada && r.whatsapp === true && eDono, servidoresWa);
   return { allow: [...allow, ...ts.allow, ...wa.allow], deny: [...deny, ...ts.deny, ...wa.deny] };
 }
 
@@ -113,21 +115,28 @@ function regrasDeConexao({ p, a, r, eDono, liberadas = [], externas, composio, n
 const regrasDeAjudante = (ligado) => (ligado ? { allow: TOOLS_DE_AJUDANTE, deny: ["sessions_yield"] } : { allow: [], deny: [...TOOLS_DE_AJUDANTE, "sessions_yield"] });
 
 // Entrada do agente: workspace próprio, sem shell, só com as conexões que regrasDeConexao deu a ela (`conexao`).
-function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende, ajudante, tipo, eDono }) {
-  const allow = ["read", "write", "edit", "web_search", "web_fetch", `brain_${p}__*`, ...conexao.allow, ...ajudante.allow];
-  const deny = ["exec", "process", "code_execution", "browser", ...conexao.deny, ...ajudante.deny];
+// `workspace`: a pasta da entrada; a Revy chamada (pessoa--revy) usa a da Revy, privado/<pessoa>.
+// `soLeitura`: lê a pasta e não grava nada nela (write, edit e apply_patch negados). É o caso da Revy chamada: a pasta dela é a
+// mesma da Revy do dono, que roda git e comando ali (um .git/config gravado viraria comando), e guarda as regras e as skills
+// dela e o AGENTE.md dos outros. Arquivo que precisar gerar sai pelo brain (gerar_arquivo, propor_*), com caminho do motor.
+function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende, ajudante, tipo, eDono, workspace = `\${BRAIN_WORKSPACE}/privado/${p}/agentes/${a}`, soLeitura = false }) {
+  const allow = ["read", ...(soLeitura ? [] : ["write", "edit"]), "web_search", "web_fetch", `brain_${p}__*`, ...conexao.allow, ...ajudante.allow];
+  const deny = ["exec", "process", "code_execution", "browser", ...(soLeitura ? ["write", "edit", "apply_patch"] : []), ...conexao.deny, ...ajudante.deny];
   deny.push(...nomes.filter((n) => n !== p).map((n) => `brain_${n}__*`));
   // O brain MCP é o da dona: o agente lê, anota e propõe. Propor rotina pode (só o do dono, ver `eDono`): o gancho do plugin põe o agente da conversa em `entrada`
-  // (rotinas/dono-da-rotina.mjs) e a rotina roda nele, não na Revy (que tem shell). Não delega a outro agente, não aciona a
-  // prospecção nem roda script, que têm efeito fora sem "sim".
-  deny.push(`brain_${p}__prospeccao_*`, `brain_${p}__rodar`, `brain_${p}__perguntar_ao_agente`);
+  // (rotinas/dono-da-rotina.mjs) e a rotina roda nele, não na Revy (que tem shell). Pergunta a outro agente da pessoa
+  // (perguntar_ao_agente, ops/agente/delegacao.mjs): o chamado roda com as permissões de agente (a Revy chamada também, em
+  // pessoa--revy), e na sessão aberta por delegação o plugin ainda barra comando, script e prospecção. Não aciona a prospecção
+  // nem roda script, que têm efeito fora sem "sim".
+  deny.push(`brain_${p}__prospeccao_*`, `brain_${p}__rodar`);
   deny.push(...doWorkspace.map(([nome]) => `${nome}__*`));
   if (!aprende) deny.push(`brain_${p}__aprender`);
   // A rotina que o agente propõe roda nele só quando quem propõe é o dono; a de colaborador não tem como rodar.
-  if (!eDono) deny.push(`brain_${p}__propor_cron`);
+  // Na Revy chamada também não: a rotina proposta ali rodaria na entrada da Revy (dono-da-rotina.mjs), que tem shell.
+  if (!eDono || a === REVY) deny.push(`brain_${p}__propor_cron`);
   // Agente de prospecção não trabalha pelo OpenClaw: a entrada do Telegram só manda falar pelo painel (nota-do-canal.mjs), sem nenhuma tool.
-  if (tipo === "prospeccao") return { workspace: `\${BRAIN_WORKSPACE}/privado/${p}/agentes/${a}`, tools: { allow: [], deny: [...allow, ...deny], fs: { workspaceOnly: true }, codeMode: false } };
-  return { workspace: `\${BRAIN_WORKSPACE}/privado/${p}/agentes/${a}`, tools: { allow, deny, fs: { workspaceOnly: true }, codeMode: false } };
+  if (tipo === "prospeccao") return { workspace, tools: { allow: [], deny: [...allow, ...deny], fs: { workspaceOnly: true }, codeMode: false } };
+  return { workspace, tools: { allow, deny, fs: { workspaceOnly: true }, codeMode: false } };
 }
 
 // Nome que o OpenClaw dá ao servidor de MCP e às tools dele: ops/agente/nomes-openclaw.mjs.
@@ -369,6 +378,14 @@ export function montarConfig(pessoas, integracoes = {}, modelo = MODELO_PADRAO, 
   for (const { p, a } of agentesDasPessoas) {
     const conexao = regrasDeConexao({ p, a, r: conexoes[idDaEntrada(p, a)], eDono: pessoas[p].dono === true, timesheetAcoes: pessoas[p].timesheetAcoes === true, ...comuns });
     entries[idDaEntrada(p, a)] = entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende: aprendeLigado(registroAgentes[a]), ajudante, tipo: tipoDoAgente(registroAgentes[a]), eDono: pessoas[p].dono === true });
+  }
+
+  // A Revy chamada por outro agente (perguntar_ao_agente): entrada pessoa--revy, com a pasta da Revy só para ler e o perfil de agente.
+  // Só existe para quem tem agente, o único que pode chamá-la. Sem binding: nenhum canal cai aqui, só a delegação.
+  for (const p of [...new Set(agentesDasPessoas.map((x) => x.p))]) {
+    const eDono = pessoas[p].dono === true;
+    const conexao = regrasDeConexao({ p, a: REVY, r: conexoes[p], eDono, timesheetAcoes: false, ...comuns, chamada: true });
+    entries[entradaDaRevyChamada(p)] = entradaDeAgente({ p, a: REVY, conexao, nomes, doWorkspace, aprende: aprendeLigado(registroAgentes[REVY]), ajudante, eDono, workspace: `\${BRAIN_WORKSPACE}/privado/${p}`, soLeitura: true });
   }
 
   // A reflexão noturna e a promoção mensal rodam num perfil só delas (ops/empresa/aprendizado.mjs): lê a
