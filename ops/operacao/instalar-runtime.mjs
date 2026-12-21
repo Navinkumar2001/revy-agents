@@ -52,11 +52,15 @@ export function acharNpm({ node = process.execPath, plataforma = process.platfor
   return existe(caminho) ? caminho : null;
 }
 
+// `executar` pode devolver uma promessa (o app de desktop lê o log do npm enquanto ele roda, para a barra de progresso):
+// aí rodarNpm também devolve uma promessa.
 export function rodarNpm(args, { cwd, node = process.execPath, npm = acharNpm({ node }), executar = spawnSync } = {}) {
   if (!npm) throw new Error("npm não encontrado ao lado do Node");
   const r = executar(node, [npm, ...args], { cwd, encoding: "utf8", shell: false });
-  return { status: r.status, stderr: String(r.stderr ?? "") };
+  return depois(r, (r) => ({ status: r.status, stderr: String(r.stderr ?? "") }));
 }
+
+const depois = (valor, fn) => (typeof valor?.then === "function" ? valor.then(fn) : fn(valor));
 
 const apagar = (pasta) => rmSync(pasta, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 
@@ -116,19 +120,22 @@ function trocar(motor, opcoes) {
 
 // Com `forcar`, roda o npm mesmo em dia. O npm instala numa pasta ao lado, do zero (ele aceita um pacote cortado no meio
 // se o package.json está lá), e ela só toma o lugar do runtime depois que ele termina: um npm que falha, uma ou várias
-// vezes, não tira o runtime que funcionava. `renomear` e `dormir` são para os testes.
+// vezes, não tira o runtime que funcionava. `renomear` e `dormir` são para os testes. Com `executar` que devolve promessa,
+// devolve promessa.
 export function instalarRuntime({ motor = raizDoMotor(), node, npm, executar, forcar = false, renomear = renameSync, dormir = dormirParado } = {}) {
   const fixa = versaoFixa(motor);
   arrumarTroca(motor, { renomear, dormir });
   if (!forcar && runtimeEmDia(motor)) return "em-dia";
   const novo = `${pastaDoRuntime(motor)}.novo`;
   const r = rodarNpm(["install", "--prefix", novo, "--no-fund", "--no-audit", "--save-exact", `openclaw@${fixa}`], { cwd: motor, node, npm, executar });
-  if (r.status !== 0) {
-    apagar(novo);
-    const ultima = r.stderr.split(/\r?\n/).filter((l) => l.trim()).pop() ?? "sem detalhe";
-    throw new Error(`npm não instalou o OpenClaw ${fixa}: ${ultima}`);
-  }
-  gravarAtomico(join(novo, ".completo"), `${fixa}\n`);
-  trocar(motor, { renomear, dormir });
-  return "instalado";
+  return depois(r, (r) => {
+    if (r.status !== 0) {
+      apagar(novo);
+      const ultima = r.stderr.split(/\r?\n/).filter((l) => l.trim()).pop() ?? "sem detalhe";
+      throw new Error(`npm não instalou o OpenClaw ${fixa}: ${ultima}`);
+    }
+    gravarAtomico(join(novo, ".completo"), `${fixa}\n`);
+    trocar(motor, { renomear, dormir });
+    return "instalado";
+  });
 }

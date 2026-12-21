@@ -203,3 +203,17 @@ test("erro de troca que não é de arquivo preso não se repete (R7)", () => {
   assert.equal(esperas.length, 0);
   assert.equal(versaoDoRuntime(motor), "2026.1.1");
 });
+
+test("executar que devolve promessa (o app lê o log do npm): rodarNpm e instalarRuntime devolvem promessa, com o mesmo fim", async () => {
+  const lento = (status) => (node, args) => Promise.resolve(npmQue(status)(node, args));
+  const r = rodarNpm(["ls"], { cwd: "/x", node: "/n/node", npm: "/n/npm-cli.js", executar: lento(0) });
+  assert.equal(typeof r.then, "function");
+  assert.deepEqual(await r, { status: 0, stderr: "cortado" });
+  const motor = motorTemporario("2026.9.6", "2026.1.1");
+  const opcoes = { motor, node: "/n/node", npm: "/n/npm-cli.js" };
+  await assert.rejects(instalarRuntime({ ...opcoes, executar: lento(1) }), /npm não instalou o OpenClaw 2026\.9\.6: cortado/);
+  assert.equal(versaoDoRuntime(motor), "2026.1.1");
+  assert.equal(existsSync(join(motor, "runtime.novo")), false);
+  assert.equal(await instalarRuntime({ ...opcoes, executar: lento(0) }), "instalado");
+  assert.equal(runtimeEmDia(motor), true);
+});
