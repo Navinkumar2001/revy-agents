@@ -650,6 +650,18 @@ test('configuração pendente: o sino conta o item, mostra o placar e Continuar 
   await Promise.all([p.waitForURL('**/configuracoes?passo=deepseek', { waitUntil: 'commit' }), item.locator('a.notif-pri').click()]);
 });
 
+test('GitHub pela metade (só o Desenvolvedor): o sino ainda diz que falta o GitHub e leva ao passo dele', { skip: !CHROME, timeout: 60000 }, async t => {
+  const configuracoes = config({ deepseek: { via: 'opencode-go' }, composio: { ligada: true }, github: { gh: true, logado: true, conta: 'ana', agentes: { ligado: false, conta: null } } });
+  const p = await pagina(t, { contexto: 'painel', sino: new Map(), configuracoes });
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '1');
+  await p.click('#notif-botao');
+  const item = p.locator('.voce .notif-item[data-chave="configuracao"]');
+  await item.waitFor();
+  assert.equal(await item.locator('.notif-titulo').innerText(), 'Termine a configuração · 3 de 4 prontos');
+  assert.match(await item.locator('.notif-fazer').innerText(), /GitHub/);
+  await Promise.all([p.waitForURL('**/configuracoes?passo=github', { waitUntil: 'commit' }), item.locator('a.notif-pri').click()]);
+});
+
 test('configuração dispensada: some do sino até o próximo login, e só volta se ainda faltar algo', { skip: !CHROME, timeout: 60000 }, async t => {
   let cfg = config();
   const sino = new Map();
@@ -670,15 +682,15 @@ test('configuração dispensada: some do sino até o próximo login, e só volta
   await p.reload(); await p.click('#notif-botao');
   await item.waitFor();
   // Outro login com tudo pronto: nada.
-  cfg = config({ sessao: 's3', deepseek: { via: 'opencode-go' }, composio: { ligada: true }, github: { gh: true, logado: true, conta: 'ana' } });
+  cfg = config({ sessao: 's3', deepseek: { via: 'opencode-go' }, composio: { ligada: true }, github: { gh: true, logado: true, conta: 'ana', agentes: { ligado: true, conta: '@ana' } } });
   await p.reload(); await p.click('#notif-botao'); await p.locator('.notif-vazio').waitFor();
   await p.waitForTimeout(300);
   assert.equal(await item.count(), 0);
 });
 
 test('configuração completa ou quem não é o dono: o sino não mostra o item', { skip: !CHROME, timeout: 60000 }, async t => {
-  // GitHub sem o gh (fora do desktop) não conta no placar: os outros três prontos bastam.
-  for (const configuracoes of [config({ deepseek: { via: 'deepseek' }, composio: { ligada: true }, github: { gh: false, logado: false, conta: null } }), 403]) {
+  // GitHub sem o gh (fora do desktop): o acesso do Desenvolvedor não conta, o dos agentes (pela Composio) basta.
+  for (const configuracoes of [config({ deepseek: { via: 'deepseek' }, composio: { ligada: true }, github: { gh: false, logado: false, conta: null, agentes: { ligado: true, conta: '@ana' } } }), 403]) {
     const p = await pagina(t, { contexto: 'painel', sino: new Map(), configuracoes });
     await p.waitForTimeout(500);
     // O aviso de rotina do stub acende só o ponto; número, nenhum.

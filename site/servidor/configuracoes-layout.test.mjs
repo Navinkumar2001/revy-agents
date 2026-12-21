@@ -19,7 +19,7 @@ test.after(async () => { await navegador?.close(); });
 // O estado que as rotas falsas devolvem; cada teste mexe nele conforme o passo avança.
 function estadoInicial() {
   return {
-    cfg: { claude: { disponivel: true, logado: true, dica: null, contas: [{ nome: 'pessoal', estado: 'logado', uso: 0.37 }] }, deepseek: { via: null }, composio: { ligada: false }, github: { gh: true, logado: false, conta: null }, desktop: false, sessao: 'abc123', csrf: 'csrf-falso' },
+    cfg: { claude: { disponivel: true, logado: true, dica: null, contas: [{ nome: 'pessoal', estado: 'logado', uso: 0.37 }] }, deepseek: { via: null }, composio: { ligada: false }, github: { gh: true, logado: false, conta: null, agentes: { ligado: false, conta: null } }, desktop: false, sessao: 'abc123', csrf: 'csrf-falso' },
     tg: { revy: true, configurado: false, bot: null, conectado: false, falta: null, sugestao: { nome: 'Revy', usuario: 'revy_ab12_bot' }, csrf: 'csrf-falso' },
     zap: { disponivel: true, situacao: 'desconectada', agentes: [], mensagens: 0 },
     pedidos: [],
@@ -66,7 +66,10 @@ async function subir(t, { largura = 1440, altura = 900, tema = 'light', dono = t
   await ctx.route('**/api/configuracoes/chave', (r) => { const c = corpoDe(r); e.pedidos.push(['chave', c]); if (c.chave === 'ruim-12345678') return json(r, { erro: 'O DeepSeek recusou a chave. Copie de novo e cole aqui.' }, 400); e.cfg.deepseek.via = c.provedor; return json(r, { ok: true, commit: 'ok' }); });
   await ctx.route('**/api/composio/ligar', (r) => { const c = corpoDe(r); e.pedidos.push(['composio', c]); e.cfg.composio.ligada = true; return json(r, { ok: true }); });
   await ctx.route('**/api/configuracoes/github/entrar', (r) => { e.pedidos.push(['github', corpoDe(r)]); return json(r, { codigo: 'WDJB-MJHT', url: 'https://github.com/login/device' }); });
-  await ctx.route('**/api/configuracoes/github/esperar', async (r) => { await new Promise(ok => setTimeout(ok, 300)); if (!e.githubPronto) return json(r, { estado: 'esperando' }); e.cfg.github = { gh: true, logado: true, conta: 'bruno-dev' }; return json(r, { estado: 'pronto', conta: 'bruno-dev' }); });
+  await ctx.route('**/api/configuracoes/github/esperar', async (r) => { await new Promise(ok => setTimeout(ok, 300)); if (!e.githubPronto) return json(r, { estado: 'esperando' }); e.cfg.github = { ...e.cfg.github, logado: true, conta: 'bruno-dev' }; return json(r, { estado: 'pronto', conta: 'bruno-dev' }); });
+  // A conta GitHub dos agentes, pelo mesmo diálogo de Conexões: o login abre numa aba; ao voltar, a lista é relida.
+  await ctx.route('**/api/fontes/entrar', (r) => { e.pedidos.push(['fontes', corpoDe(r)]); return json(r, { url: 'https://composio.example/login' }); });
+  await ctx.route('**/api/composio/atualizar', (r) => { const c = corpoDe(r); e.pedidos.push(['atualizar', c]); if (c.toolkit === 'github') e.cfg.github.agentes = { ligado: true, conta: '@bruno-dev' }; return json(r, { contas: [] }); });
   await ctx.route('**/api/agentes/telegram/conectar', (r) => { const c = corpoDe(r); e.pedidos.push(['telegram', c]); e.tg = { ...e.tg, configurado: true, conectado: true, falta: 'pessoa', bot: { usuario: 'revy_bruno_ab12_bot' }, sugestao: null }; return json(r, { telegram: { usuario: 'revy_bruno_ab12_bot' }, falta: 'pessoa' }); });
   await ctx.route('**/api/agentes/telegram/parear', (r) => json(r, { link: 'https://t.me/revy_bruno_ab12_bot?start=c0d1g0', validadeMs: 600000 }));
   await ctx.route('**/api/agentes/telegram/parear/esperar', async (r) => { await new Promise(ok => setTimeout(ok, 300)); if (!e.tgPronto) return json(r, { estado: 'esperando' }); e.tg = { ...e.tg, falta: null }; return json(r, { estado: 'pronto' }); });
@@ -200,21 +203,79 @@ test('GitHub: o código de aparelho, o link para o GitHub e a espera até autori
   await p.getByText(/Esperando você autorizar/).waitFor();
   await foto(p, 'github');
   p.estado.githubPronto = true;
-  await p.getByText('Conectado · bruno-dev').waitFor();
-  assert.equal(await placar(p), '2 de 4 prontos');
+  await p.locator('#gh-dev').getByText('Conectado · bruno-dev').waitFor();
+  // Só o Desenvolvedor: o GitHub ainda não está pronto, e a linha dos agentes diz o que falta.
+  assert.equal(await placar(p), '1 de 4 prontos');
+  assert.match(await p.locator('#gh-agentes').innerText(), /Ligue a Composio antes/);
+  assert.equal(await p.getByRole('button', { name: 'Continuar' }).isDisabled(), true);
   assert.deepEqual(p.erros, []);
 });
 
-test('GitHub sem o gh aqui: diz que é pelo terminal e não conta no placar', { skip: !CHROME, timeout: 60000 }, async t => {
-  const e = estadoInicial(); e.cfg.github = { gh: false, logado: false, conta: null };
+test('GitHub: um passo, dois acessos; pronto só com o Desenvolvedor e os agentes, e o Resumo diz qual falta', { skip: !CHROME, timeout: 60000 }, async t => {
+  const e = estadoInicial(); e.cfg.composio.ligada = true; e.cfg.github = { gh: true, logado: true, conta: 'bruno-dev', agentes: { ligado: false, conta: null } };
   const p = await subir(t, { hash: '#github', estado: e });
-  await p.getByText(/configurado pelo terminal/).waitFor();
-  assert.equal(await placar(p), '1 de 3 prontos');
+  await p.locator('#gh-agentes').waitFor();
+  assert.deepEqual(await p.locator('.cx-gh b').allInnerTexts(), ['Desenvolvedor (código)', 'Agentes (ler e comentar)']);
+  assert.match(await p.locator('#gh-dev').innerText(), /Conectado · bruno-dev/);
+  assert.match(await p.locator('#gh-agentes').innerText(), /Falta conectar/);
+  assert.equal(await p.locator('#gh-dev .ponto').getAttribute('class'), 'ponto ok');
+  assert.equal(await p.locator('#gh-agentes .ponto').getAttribute('class'), 'ponto falta');
+  assert.equal(await placar(p), '2 de 4 prontos');
+  assert.equal(await p.getByRole('button', { name: 'Continuar' }).isDisabled(), true);
+  await foto(p, 'github-falta-agentes');
+  // O Resumo diz qual acesso falta.
+  await p.evaluate(() => { location.hash = '#resumo'; });
+  await p.locator('#l-github').waitFor();
+  assert.match(await p.locator('#l-github').innerText(), /Falta o acesso dos agentes/);
+  assert.equal(await p.locator('#l-github .acao').innerText(), 'Configurar');
+  await p.locator('#l-github .acao').click();
+  // Conectar os agentes abre o mesmo diálogo de Conexões, no GitHub da Composio.
+  await p.getByRole('button', { name: 'Conectar o GitHub dos agentes' }).click();
+  assert.equal(await p.locator('#ligar').evaluate(d => d.open), true);
+  await p.getByText('Entre no GitHub na aba que abriu').waitFor();
+  assert.deepEqual(p.estado.pedidos.find(([k]) => k === 'fontes'), ['fontes', { id: 'github', catalogo: true }]);
+  await p.evaluate(() => dispatchEvent(new Event('focus')));
+  await p.locator('#gh-agentes').getByText('Conectado · @bruno-dev').waitFor();
+  assert.deepEqual(p.estado.pedidos.find(([k]) => k === 'atualizar'), ['atualizar', { toolkit: 'github' }]);
+  assert.equal(await placar(p), '3 de 4 prontos');
+  assert.equal(await p.getByRole('button', { name: 'Continuar' }).isDisabled(), false);
+  assert.equal(await p.locator('.cx-passos [aria-current=step] .ponto').getAttribute('class'), 'ponto ok');
+  await p.locator('#fechar-ligar').click();
+  await foto(p, 'github-pronto');
+  await p.evaluate(() => { location.hash = '#resumo'; });
+  await p.locator('#l-github').waitFor();
+  assert.match(await p.locator('#l-github').innerText(), /Conectado · bruno-dev/);
+  assert.equal(await p.locator('#l-github .acao').innerText(), 'Mudar');
+  assert.deepEqual(p.erros, []);
+});
+
+test('GitHub: só os agentes conectados (pela Composio), falta o Desenvolvedor', { skip: !CHROME, timeout: 60000 }, async t => {
+  const e = estadoInicial(); e.cfg.composio.ligada = true; e.cfg.github.agentes = { ligado: true, conta: '@bruno-dev' };
+  const p = await subir(t, { hash: '#github', estado: e });
+  await p.locator('#gh-agentes').getByText('Conectado · @bruno-dev').waitFor();
+  assert.match(await p.locator('#gh-dev').innerText(), /Falta entrar/);
+  await p.locator('#gh-dev').getByRole('button', { name: 'Entrar no GitHub' }).waitFor();
+  assert.equal(await placar(p), '2 de 4 prontos');
+  await p.evaluate(() => { location.hash = '#resumo'; });
+  assert.match(await p.locator('#l-github').innerText(), /Falta o acesso do Desenvolvedor/);
+  assert.deepEqual(p.erros, []);
+});
+
+test('GitHub sem o gh aqui: o Desenvolvedor é pelo terminal e não conta; os agentes bastam', { skip: !CHROME, timeout: 60000 }, async t => {
+  const e = estadoInicial(); e.cfg.github = { gh: false, logado: false, conta: null, agentes: { ligado: false, conta: null } };
+  const p = await subir(t, { hash: '#github', estado: e });
+  await p.locator('#gh-dev').getByText(/pelo terminal/).waitFor();
+  assert.equal(await placar(p), '1 de 4 prontos');
+  assert.equal(await p.getByRole('button', { name: 'Continuar' }).isDisabled(), true);
+  e.cfg.composio.ligada = true; e.cfg.github.agentes = { ligado: true, conta: '@bruno-dev' };
+  await p.reload();
+  await p.locator('#gh-agentes').getByText('Conectado · @bruno-dev').waitFor();
+  assert.equal(await placar(p), '3 de 4 prontos');
   assert.equal(await p.getByRole('button', { name: 'Continuar' }).isDisabled(), false);
 });
 
 test('GitHub dentro do app de desktop: sem o gh, o botão abre o Preparar o Desenvolvedor; com ele, o navegador dos testes', { skip: !CHROME, timeout: 60000 }, async t => {
-  const e = estadoInicial(); e.cfg.github = { gh: false, logado: false, conta: null }; e.cfg.desktop = true;
+  const e = estadoInicial(); e.cfg.github = { gh: false, logado: false, conta: null, agentes: { ligado: false, conta: null } }; e.cfg.desktop = true;
   const p = await subir(t, { hash: '#github', estado: e, app: true });
   await p.getByText(/Falta o GitHub CLI neste computador. O app baixa/).waitFor();
   await foto(p, 'github-app-sem-gh');
@@ -301,7 +362,7 @@ test('?passo= abre direto no passo (o link do sino e do chat)', { skip: !CHROME,
 });
 
 test('tudo pronto: abre no Resumo', { skip: !CHROME, timeout: 60000 }, async t => {
-  const e = estadoInicial(); e.cfg.deepseek.via = 'opencode-go'; e.cfg.composio.ligada = true; e.cfg.github = { gh: true, logado: true, conta: 'bruno-dev' };
+  const e = estadoInicial(); e.cfg.deepseek.via = 'opencode-go'; e.cfg.composio.ligada = true; e.cfg.github = { gh: true, logado: true, conta: 'bruno-dev', agentes: { ligado: true, conta: '@bruno-dev' } };
   const p = await subir(t, { estado: e });
   await p.locator('#linhas li').first().waitFor();
   assert.equal(await placar(p), '4 de 4 prontos');

@@ -16,7 +16,9 @@ let navegador;
 test.after(async () => { await navegador?.close(); });
 const resp = o => ({ ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }), text: async () => JSON.stringify(o) });
 
-async function subir(t, { dono = true, largura = 1280, altura = 900, linear = false, env = {}, contasFin = ['gmail_a'] } = {}) {
+// `gh`: o que o `gh` do Desenvolvedor diria (falso: o teste nunca pergunta ao gh desta máquina). `githubAgentes`: a Composio
+// tem uma conta GitHub ligada (o acesso dos agentes).
+async function subir(t, { dono = true, largura = 1280, altura = 900, linear = false, env = {}, contasFin = ['gmail_a'], gh = { gh: true, logado: false, conta: null }, githubAgentes = false } = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'conexoes-')); t.after(() => rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   await mkdir(join(raiz, 'config'), { recursive: true }); await mkdir(join(raiz, 'estado'), { recursive: true }); await writeFile(join(raiz, '.env'), '');
   await writeFile(join(raiz, 'config', 'cliente.json'), JSON.stringify({ modulos: { pessoas: true } }));
@@ -29,10 +31,10 @@ async function subir(t, { dono = true, largura = 1280, altura = 900, linear = fa
     const m = JSON.parse(o.body);
     if (m.method !== 'tools/call') return resp({ jsonrpc: '2.0', id: m.id, result: {} });
     const r = m.params.arguments.toolkits[0].action === 'list'
-      ? { data: { results: { gmail: { status: 'active', accounts: [{ id: 'gmail_a', alias: 'pessoal', status: 'active', user_info: { email: 'a@x.com' } }, { id: 'gmail_b', alias: 'trabalho', status: 'active', user_info: { email: 'b@x.com' } }, { id: 'gmail_c', alias: '', status: 'active', user_info: { email: 'a@x.com' } }, { id: 'gmail_d', alias: '', status: 'active', user_info: { email: 'b@x.com' } }] } } } } : { data: {} };
+      ? { data: { results: { gmail: { status: 'active', accounts: [{ id: 'gmail_a', alias: 'pessoal', status: 'active', user_info: { email: 'a@x.com' } }, { id: 'gmail_b', alias: 'trabalho', status: 'active', user_info: { email: 'b@x.com' } }, { id: 'gmail_c', alias: '', status: 'active', user_info: { email: 'a@x.com' } }, { id: 'gmail_d', alias: '', status: 'active', user_info: { email: 'b@x.com' } }] }, ...(githubAgentes && { github: { status: 'active', accounts: [{ id: 'github_a', alias: '', status: 'active', user_info: { login: 'bruno-dev' } }] } }) } } } : { data: {} };
     return resp({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: JSON.stringify(r) }] } });
   };
-  const s = criarServidor({ raiz, senha: 'x', agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), buscarApps: async () => { throw new Error('sem rede no teste'); }, env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't', ...env } });
+  const s = criarServidor({ raiz, senha: 'x', agora: () => Date.now(), sincronizar: () => ({ status: 'ok' }), pausaSync: 0, loginGithub: { estado: async () => gh, entrar: async () => ({}), esperar: async () => ({}) }, buscarContas: rede, buscarFontes: rede, buscarMarcas: async () => ({ ok: false, headers: new Headers() }), buscarApps: async () => { throw new Error('sem rede no teste'); }, env: { COMPOSIO_MCP_URL: 'http://fake', COMPOSIO_MCP_TOKEN: 't', ...env } });
   await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${s.address().port}`;
   const entrada = await fetch(url + '/entrar', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario: 'ana', senha: 'senha-da-ana-123' }) });
@@ -315,3 +317,63 @@ for (const largura of [1440, 390]) {
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   });
 }
+
+// O GitHub são dois acessos à mesma conta (o do Desenvolvedor e o dos agentes, pela Composio). Aqui o app mostra o mesmo
+// estado do passo GitHub de Configurações e leva até lá, em vez de abrir um segundo login.
+// As logos dos apps não existem no teste (sem rede): o 404 delas não conta como erro da tela.
+const errosDaTela = (...ps) => ps.flatMap(p => p.erros).filter(e => !/\/marcas\/composio\//.test(e));
+const appGithub = async (p) => {
+  await p.locator('.catalogo .app').first().waitFor();
+  await p.locator('#filtro').fill('github');
+  const app = p.locator('.catalogo .app', { has: p.locator('strong', { hasText: /^GitHub$/ }) });
+  await app.waitFor();
+  return app;
+};
+
+test('GitHub: nada conectado, o app leva ao passo GitHub de Configurações (não abre outro login)', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 1440 });
+  const app = await appGithub(p);
+  const link = app.getByRole('link', { name: 'Conectar GitHub: Desenvolvedor e agentes' });
+  assert.equal(await link.getAttribute('href'), '/configuracoes#github');
+  assert.equal(await app.getByRole('button').count(), 0, 'sem o botão que abre o login da Composio');
+  await foto(p, 'conexoes-github-nada');
+  assert.deepEqual(errosDaTela(p), []);
+});
+
+test('GitHub: só o Desenvolvedor, o app diz que faltam os agentes e pede para completar', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 1440, gh: { gh: true, logado: true, conta: 'bruno-dev' } });
+  const app = await appGithub(p);
+  assert.equal(await app.locator('.app-desc').textContent(), 'Falta: agentes');
+  assert.equal(await app.locator('.app-desc').evaluate(e => e.scrollWidth <= e.clientWidth), true, 'cabe sem reticências');
+  assert.equal(await app.getByRole('link', { name: 'Completar GitHub: Desenvolvedor e agentes' }).getAttribute('href'), '/configuracoes#github');
+  await foto(p, 'conexoes-github-meio');
+  assert.deepEqual(errosDaTela(p), []);
+});
+
+test('GitHub: só os agentes pela Composio, falta o Desenvolvedor; os dois, "Conectado" com o mesmo link', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 1440, githubAgentes: true });
+  const app = await appGithub(p);
+  assert.equal(await app.locator('.app-desc').textContent(), 'Falta: Desenvolvedor');
+  assert.equal(await app.locator('.app-conectar').innerText(), 'Completar');
+  const p2 = await subir(t, { largura: 1440, githubAgentes: true, gh: { gh: true, logado: true, conta: 'bruno-dev' } });
+  const app2 = await appGithub(p2);
+  const ja = app2.getByRole('link', { name: 'GitHub conectado: ver o Desenvolvedor e os agentes' });
+  assert.equal(await ja.textContent(), 'Conectado');
+  assert.equal(await ja.getAttribute('href'), '/configuracoes#github');
+  assert.equal(await app2.locator('.app-ja').evaluate(e => getComputedStyle(e).textDecorationLine), 'none');
+  await foto(p2, 'conexoes-github-pronto');
+  // O mesmo estado na leitura do assistente: os dois lugares dizem a mesma coisa. (Com contas por pessoa, a lista da
+  // Composio guarda só o e-mail; o GitHub não tem, e o nome que aparece é o do `gh`.)
+  const cfg = await p2.evaluate(() => fetch('/api/configuracoes', { cache: 'no-store' }).then(r => r.json()));
+  assert.deepEqual(cfg.github, { gh: true, logado: true, conta: 'bruno-dev', agentes: { ligado: true, conta: null } });
+  assert.deepEqual(errosDaTela(p, p2), []);
+});
+
+test('GitHub sem o gh aqui (VPS): os agentes bastam para o app aparecer conectado', { skip: !CHROME, timeout: 60000 }, async t => {
+  const p = await subir(t, { largura: 390, altura: 844, githubAgentes: true, gh: { gh: false, logado: false, conta: null } });
+  const app = await appGithub(p);
+  assert.equal(await app.locator('.app-ja').textContent(), 'Conectado');
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'sem rolagem de lado');
+  await foto(p, 'conexoes-github-390');
+  assert.deepEqual(errosDaTela(p), []);
+});
