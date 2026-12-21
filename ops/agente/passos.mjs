@@ -126,6 +126,36 @@ export function registrarPasso(estado, sessao, evento, { agora = Date.now(), seg
   } catch { /* sem passos, o painel só mostra "digitando" */ }
 }
 
+// O texto que o modelo ainda está escrevendo no gateway (OpenClaw). O plugin ouve api.runtime.events.onAgentEvent: os eventos
+// `assistant` trazem em `data.text` o acumulado da mensagem atual. Vira `parcial`, como no Claude Code (ops/claude-code/fluxo.mjs),
+// no máximo um a cada `intervalo` ms e sem relógio: só grava quando chega texto, então nada sai depois do `fim`.
+// `fechar(sessao)` (antes de uma tool): o que já foi escrito vira "texto entre passos" e quem chama grava o `texto`.
+// `encerrar(sessao)` (fim do turno): o que ainda chegar dessa sessão fica de fora até `abrir` (o turno seguinte).
+export const INTERVALO_PARCIAL = 150;
+export function criarParciais({ gravar, agora = Date.now, intervalo = INTERVALO_PARCIAL } = {}) {
+  const abertos = new Map(); // sessão -> { texto, em }
+  const encerradas = new Set();
+  return {
+    abrir(sessao) { encerradas.delete(sessao); abertos.delete(sessao); },
+    escreveu(sessao, texto) {
+      if (!sessao || typeof texto !== "string" || encerradas.has(sessao)) return;
+      const a = abertos.get(sessao) ?? { texto: "", em: -Infinity };
+      a.texto = texto.slice(0, MAX_TEXTO);
+      abertos.set(sessao, a);
+      const t = agora();
+      if (!a.texto.trim() || t - a.em < intervalo) return;
+      a.em = t;
+      gravar(sessao, { tipo: "parcial", texto: a.texto });
+    },
+    fechar(sessao) {
+      const a = abertos.get(sessao);
+      abertos.delete(sessao);
+      return a?.texto.trim() ? a.texto.trim() : "";
+    },
+    encerrar(sessao) { abertos.delete(sessao); encerradas.add(sessao); },
+  };
+}
+
 // Só o nome da skill, nunca o caminho nem o conteúdo lido. Serve para o painel
 // mostrar "Usando a skill <nome>" e para o runner provar o roteamento.
 function skillLida(toolName, params) {

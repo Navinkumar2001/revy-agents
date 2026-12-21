@@ -1,0 +1,104 @@
+// Texto ao vivo pelo gateway (DeepSeek, Ember e qualquer modelo no OpenClaw): o plugin ouve api.runtime.events.onAgentEvent e
+// os eventos `assistant` (o acumulado da mensagem em `data.text`) viram `parcial` nos passos antes do fim. O texto escrito antes
+// de uma tool vira "texto entre passos" uma vez só, e nada sai depois do `fim`. Mesmo molde de trace.test.mjs: um subprocesso
+// registra o plugin com uma api de mentira, que também guarda quem ouve os eventos do gateway.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { raizDoMotor } from "../../comum/raizes.mjs";
+import { criarParciais } from "../passos.mjs";
+
+const PLUGIN = pathToFileURL(join(raizDoMotor(), "ops", "agente", "plugin", "index.js")).href;
+const PASSOS = pathToFileURL(join(raizDoMotor(), "ops", "agente", "passos.mjs")).href;
+
+// `roteiro`: [gancho, ctx, evento] ou ["evento", { runId, stream, data }] (o que o gateway publica) ou ["ler", rótulo]
+// (guarda o que o painel leria naquela hora: lerPassos desde 0, com o parcial no fim). ["dormir", ms] espera.
+function rodar(t, roteiro) {
+  const ws = mkdtempSync(join(tmpdir(), "plugin-ao-vivo-"));
+  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  for (const p of ["config", "estado", "estado-perfil"]) mkdirSync(join(ws, p), { recursive: true });
+  writeFileSync(join(ws, "config", "cliente.json"), JSON.stringify({ modulos: {} }));
+  writeFileSync(join(ws, "config", "pessoas.json"), "{}");
+  const script = `
+    const handlers = {}, ouvintes = [], lidas = {};
+    const api = { on(n, f) { (handlers[n] ??= []).push(f); }, logger: { error() {}, warn() {} }, runtime: { events: { onAgentEvent(f) { ouvintes.push(f); return () => {}; } } } };
+    const { default: plugin } = await import(${JSON.stringify(PLUGIN)});
+    const { lerPassos } = await import(${JSON.stringify(PASSOS)});
+    plugin.register(api);
+    await new Promise((r) => setTimeout(r, 3000));
+    for (const [nome, a, b] of ${JSON.stringify(roteiro)}) {
+      if (nome === "evento") for (const f of ouvintes) f({ seq: 1, ts: Date.now(), ...a });
+      else if (nome === "ler") lidas[a] = lerPassos(process.env.OPENCLAW_STATE_DIR, "sessao-viva", 0).eventos;
+      else if (nome === "dormir") await new Promise((r) => setTimeout(r, a));
+      else for (const f of handlers[nome] ?? []) await f(b ?? {}, a);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    lidas.fim = lerPassos(process.env.OPENCLAW_STATE_DIR, "sessao-viva", 0).eventos;
+    process.stdout.write(JSON.stringify(lidas));
+    process.exit(0);`;
+  const env = { ...process.env, BRAIN_MOTOR: raizDoMotor(), BRAIN_WORKSPACE: ws, OPENCLAW_STATE_DIR: join(ws, "estado-perfil") };
+  delete env.BRAIN_RAIZ;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env, encoding: "utf8", timeout: 30000 });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+const CTX = { sessionId: "sessao-viva", sessionKey: "agent:zq-novo-3:explicit:sessao-viva", agentId: "ana--zq-novo-3", runId: "r1" };
+const escreveu = (texto, runId = "r1") => ["evento", { runId, stream: "assistant", data: { text: texto, delta: "" } }];
+const forma = (eventos) => eventos.filter((e) => e.tipo !== "pensamento").map((e) => [e.tipo, e.fase ?? null]);
+
+test("gateway: o texto cresce em `parcial` antes do fim; o de antes da tool vira texto entre passos uma vez; a resposta não sobra depois do fim", (t) => {
+  const tool = { toolName: "read", toolCallId: "c1", params: { path: "USER.md" }, durationMs: 40 };
+  const comTool = { lastAssistant: { content: [{ type: "text", text: "Vou ler o USER.md." }, { type: "toolCall" }] } };
+  const final = { lastAssistant: { content: [{ type: "text", text: "Pronto: li o USER.md e está tudo certo." }] }, usage: { input: 10, output: 5 } };
+  const lidas = rodar(t, [
+    ["llm_input", CTX],
+    escreveu("Vou"), ["ler", "primeiro"],
+    ["dormir", 200], escreveu("Vou ler o USER.md."), ["ler", "antesDaTool"],
+    ["before_tool_call", CTX, tool], ["ler", "naTool"],
+    ["after_tool_call", CTX, tool],
+    // A 2026.9.6 dá o llm_output da volta com tool depois da tool: o mesmo texto não entra de novo.
+    ["llm_output", CTX, comTool],
+    ["llm_input", CTX],
+    escreveu("Pronto:"), ["dormir", 200], escreveu("Pronto: li o USER.md"), ["ler", "final"],
+    ["agent_end", CTX, { success: true, messages: [] }],
+    // Evento atrasado depois do fim do turno: não pode virar parcial que a próxima pergunta veria.
+    escreveu("Pronto: li o USER.md e está tudo certo."),
+    ["llm_output", CTX, final],
+    escreveu("sobra depois do fim"),
+  ]);
+  const parcial = (eventos) => eventos.filter((e) => e.tipo === "parcial").map((e) => e.texto);
+  assert.deepEqual(parcial(lidas.primeiro), ["Vou"], "o primeiro pedaço já aparece, antes de qualquer passo");
+  assert.deepEqual(parcial(lidas.antesDaTool), ["Vou ler o USER.md."], "o painel lê o acumulado, não os pedaços");
+  assert.deepEqual(parcial(lidas.naTool), [], "o passo começou: o parcial sai");
+  assert.deepEqual(forma(lidas.naTool).slice(-2), [["texto", null], ["passo", "inicio"]], "o texto de antes da tool vem antes do passo");
+  assert.deepEqual(parcial(lidas.final), ["Pronto: li o USER.md"]);
+  assert.deepEqual(forma(lidas.fim), [["inicio", null], ["modelo", "inicio"], ["texto", null], ["passo", "inicio"], ["passo", "fim"], ["modelo", "fim"], ["modelo", "inicio"], ["modelo", "fim"], ["resumo", null], ["fim", null]]);
+  assert.equal(lidas.fim.filter((e) => e.tipo === "texto").length, 1, "texto entre passos uma vez só");
+  assert.equal(lidas.fim.find((e) => e.tipo === "texto").texto, "Vou ler o USER.md.");
+  assert.deepEqual(parcial(lidas.fim), [], "depois do fim não sobra parcial");
+});
+
+test("gateway: evento de outra sessão (o run que este plugin não conhece) não vira parcial aqui", (t) => {
+  const lidas = rodar(t, [["llm_input", CTX], escreveu("de outro run", "r-outro"), ["ler", "depois"]]);
+  assert.deepEqual(lidas.depois.filter((e) => e.tipo === "parcial"), []);
+});
+
+test("criarParciais: grava no máximo um parcial por intervalo, sempre o acumulado, e nada depois de encerrar até abrir de novo", () => {
+  let agora = 0;
+  const gravados = [];
+  const p = criarParciais({ gravar: (s, e) => gravados.push([s, e.texto]), agora: () => agora, intervalo: 150 });
+  p.escreveu("s", "A"); agora = 50; p.escreveu("s", "AB"); agora = 160; p.escreveu("s", "ABC");
+  assert.deepEqual(gravados, [["s", "A"], ["s", "ABC"]]);
+  assert.equal(p.fechar("s"), "ABC");
+  assert.equal(p.fechar("s"), "", "fechado uma vez, o texto não volta");
+  p.encerrar("s"); agora = 1000; p.escreveu("s", "tarde");
+  assert.equal(gravados.length, 2);
+  p.abrir("s"); p.escreveu("s", "novo turno");
+  assert.deepEqual(gravados.at(-1), ["s", "novo turno"]);
+  p.escreveu("s", "   "); assert.equal(gravados.length, 3, "só espaço não vira parcial");
+});

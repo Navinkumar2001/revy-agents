@@ -5,6 +5,7 @@ import { mostrarAviso } from '/toast.mjs';
 import { esperarTela } from '/espera.mjs';
 import { inscreverPush, pushPossivel } from '/push.js';
 import { pegarRapido, csrfDaRede } from '/pegar-rapido.mjs';
+import { definirTecnico } from '/preferencias.mjs';
 const $ = id => document.getElementById(id);
 let perfil = null;
 
@@ -149,6 +150,16 @@ $('senha-form').addEventListener('submit', async e => {
   } catch (err) { msg('senha-msg', err.message, true); }
 });
 
+// ---- detalhes técnicos: por pessoa, padrão desligado ----
+function pintarTecnico(ligado) { $('tec-troca').setAttribute('aria-checked', String(ligado)); definirTecnico(ligado); }
+$('tec-troca').addEventListener('click', async () => {
+  const botao = $('tec-troca'), quer = botao.getAttribute('aria-checked') !== 'true';
+  botao.disabled = true; msg('tec-msg', '');
+  try { const r = await pedir('/api/perfil/preferencias', { tecnico: quer }); perfil.tecnico = r.tecnico; pintarTecnico(r.tecnico); }
+  catch (e) { msg('tec-msg', e.message, true); }
+  finally { botao.disabled = false; }
+});
+
 // O perfil abre do guardado (pegar-rapido.mjs). O nome e a foto novos da rede repintam o cartão, menos com o nome em
 // edição. As seções Voz e Contas do Claude mostram estado vivo (limites, conexão): montam com o perfil da rede.
 const lerPerfil = async (r) => {
@@ -165,10 +176,10 @@ function montarSecoes(p) {
 }
 await esperarTela(async () => { try {
   const r = await pegarRapido('/api/perfil', async (novo) => {
-    try { const p = await lerPerfil(novo); const editando = document.activeElement === $('p-nome'); perfil = editando ? { ...p, nome: perfil.nome } : p; if (!editando) pintar(); } catch { /* fica o que está na tela */ }
+    try { const p = await lerPerfil(novo); const editando = document.activeElement === $('p-nome'); perfil = editando ? { ...p, nome: perfil.nome } : p; if (!editando) pintar(); pintarTecnico(perfil.tecnico === true); } catch { /* fica o que está na tela */ }
   });
   perfil = await lerPerfil(r);
-  pintar(); estadoPush(); carregarUso(true);
+  pintar(); pintarTecnico(perfil.tecnico === true); estadoPush(); carregarUso(true);
   if (!r.guardada) montarSecoes(perfil);
   else r.rede.then(n => (n?.ok ? lerPerfil(n).then(montarSecoes) : null)).catch(() => {});
 } catch (e) { $('erro').textContent = e.message || 'Não foi possível abrir o perfil.'; $('erro').hidden = false; } });

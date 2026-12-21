@@ -1,12 +1,13 @@
 // Cartão de limite: um item por assinatura de modelo (Claude, OpenCode Go) no pé da barra lateral, acima da pessoa:
-// a marca, a porcentagem livre da janela mais apertada e uma barrinha na cor do
+// a marca, a porcentagem usada da janela mais apertada e uma barrinha na cor do
 // estado. Passar o mouse, focar ou tocar abre o cartão de vidro ao lado, com uma linha por janela (sessão de 5h,
 // semana, mês). Dados de /api/limites (só o dono); sem dado, o item some.
 // Várias contas do Claude: o cartão lista todas, a padrão em cima marcada "em uso"; o item do trilho mostra a conta
 // que o dono escolheu em "Mostrar no menu" (gravada no servidor), ou a padrão.
 // Leitura velha do Claude (mais de 30 min, ou janela que renovou depois dela) é relida sozinha ao abrir o cartão, conta
 // por conta, por /api/limites/atualizar; o Atualizar relê todas. OpenCode: o Atualizar pede ?atualizar=1.
-import { linhaDaJanela, maisApertada, lidoHa, precisaLer } from '/limites-formato.mjs';
+import { linhaDaJanela, maisApertada, lidoHa, precisaLer, nomeDoProvedor } from '/limites-formato.mjs';
+import { tecnicoLigado } from '/preferencias.mjs';
 import { csrfDaRede } from '/pegar-rapido.mjs';
 import { guardarTrilho } from '/trilho-guardado.mjs';
 
@@ -29,6 +30,7 @@ function desenho(id, { trilho = false } = {}) {
 }
 function pastilha(id) { const chip = el('span', 'lim-marca' + (MARCAS[id].clara ? ' clara' : '')); chip.append(desenho(id)); return chip; }
 // A conta que o item do trilho mostra: a escolhida para o menu, senão a primeira (a padrão).
+const nomeDe = (p) => nomeDoProvedor(p, tecnicoLigado());
 const contaDoMenu = (p) => p.contas.find((c) => c.conta && c.conta === p.menu) ?? p.contas[0];
 
 let dados = null, aberto = null, fecharEm = 0, abrirEm = 0;
@@ -46,11 +48,10 @@ function linhaDe(j, agora, compacta) {
   if (compacta && l.renova) nome.append(el('small', null, l.pct == null ? 'renovou, falta ler' : l.renova.replace('Renova em', 'renova em')));
   const pct = el('span', 'lim-pct');
   if (l.pct == null) pct.textContent = compacta ? '–' : 'sem leitura';
-  else if (compacta) pct.append(el('b', null, `${l.pct}%`));
-  else pct.append(el('b', null, `${l.pct}%`), document.createTextNode(' livre'));
+  else pct.append(el('b', null, `${l.usado}%`), document.createTextNode(' usado'));
   topo.append(nome, pct);
   const barra = el('div', 'lim-barra'), cheio = el('i');
-  cheio.style.setProperty('--resta', `${l.pct ?? 0}%`); cheio.style.setProperty('--c', COR[l.estado]);
+  cheio.style.setProperty('--usado', `${l.usado ?? 0}%`); cheio.style.setProperty('--c', COR[l.estado]);
   barra.append(cheio);
   const partes = [topo, barra];
   if (!compacta && l.renova) partes.push(el('span', 'lim-renova', l.renova));
@@ -62,18 +63,18 @@ function linhaDe(j, agora, compacta) {
 function pintarCartao(p) {
   const agora = Date.now(), lendo = leitura[p.id], varias = p.contas.length > 1, doMenu = contaDoMenu(p);
   const cab = el('div', 'lim-cab'), quem = el('div', 'lim-quem');
-  quem.append(el('b', null, p.nome));
+  quem.append(el('b', null, nomeDe(p)));
   if (!varias && p.contas[0]?.conta) quem.append(el('small', null, `Conta ${p.contas[0].conta}`));
   else if (varias) quem.append(el('small', null, `${p.contas.length} contas`));
   const atualizar = el('button', 'lim-atualizar'); atualizar.type = 'button';
-  atualizar.setAttribute('aria-label', `Atualizar os limites de ${p.nome}`); atualizar.title = 'Atualizar';
+  atualizar.setAttribute('aria-label', `Atualizar os limites de ${nomeDe(p)}`); atualizar.title = 'Atualizar';
   // aria-disabled, não disabled: o botão desabilitado perde o foco e o teclado se perde no meio da leitura.
   if (lendo) { atualizar.setAttribute('aria-disabled', 'true'); atualizar.classList.add('girando'); }
   const ic = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }); ic.append(svg('path', { d: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7' }));
   atualizar.append(ic);
   atualizar.addEventListener('click', () => { if (!leitura[p.id]) atualizarProvedor(p.id, { todas: true }); });
   cab.append(pastilha(p.id), quem, atualizar);
-  cartao.setAttribute('aria-label', `Limites de ${p.nome}`);
+  cartao.setAttribute('aria-label', `Limites de ${nomeDe(p)}`);
   cartao.setAttribute('aria-busy', String(Boolean(lendo)));
   cartao.classList.toggle('compacta', varias);
   const corpo = [cab];
@@ -145,13 +146,13 @@ function pintarIcones() {
     const b = el('button', 'lim-botao'); b.type = 'button'; b.dataset.provedor = p.id;
     b.setAttribute('aria-expanded', String(aberto === p.id)); b.setAttribute('aria-controls', 'lim-cartao');
     const deQuem = p.contas.length > 1 && conta?.conta ? `, conta ${conta.conta}` : '';
-    b.setAttribute('aria-label', l ? `${p.nome}${deQuem}: ${l.pct}% livre (${l.nome.toLowerCase()})${ESTADO[l.estado] ?? ''}. Ver limites` : `${p.nome}${deQuem}: sem leitura recente. Ver limites`);
+    b.setAttribute('aria-label', l ? `${nomeDe(p)}${deQuem}: ${l.usado}% usado (${l.nome.toLowerCase()})${ESTADO[l.estado] ?? ''}. Ver limites` : `${nomeDe(p)}${deQuem}: sem leitura recente. Ver limites`);
     b.dataset.estado = l?.estado ?? 'sem';
     if (leitura[p.id]) b.setAttribute('aria-busy', 'true');
     const tira = el('i', 'lim-tira'), cheio = el('i');
-    cheio.style.setProperty('--resta', `${l?.pct ?? 0}%`); cheio.style.setProperty('--c', COR[l?.estado ?? 'sem']);
+    cheio.style.setProperty('--usado', `${l?.usado ?? 0}%`); cheio.style.setProperty('--c', COR[l?.estado ?? 'sem']);
     tira.append(cheio);
-    b.append(desenho(p.id, { trilho: true }), el('span', 'lim-rotulo', l ? `${l.pct}%` : '–'), tira);
+    b.append(desenho(p.id, { trilho: true }), el('span', 'lim-rotulo', l ? `${l.usado}%` : '–'), tira);
     // Mouse: abre ao parar em cima e fecha ao sair do item e do cartão. Toque e teclado: o clique alterna.
     b.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'mouse') return; clearTimeout(fecharEm); abrirEm = setTimeout(() => abrir(p.id), aberto ? 0 : 90); });
     b.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') fecharDepois(); });
@@ -168,6 +169,9 @@ function pintarIcones() {
   guardarTrilho({ limites: botoes.length ? copia.innerHTML : '', limitesN: botoes.length });
   if (aberto && lista.some((p) => p.id === aberto)) abrir(aberto, { foco, repintar: true }); else if (aberto) fechar();
 }
+
+// O modo técnico mudou depois do cartão pintar (o perfil chega da rede): o nome do provedor se refaz.
+document.addEventListener('vb-tecnico', () => { if (dados) pintarIcones(); });
 
 function aceitar(r) { if (r && Array.isArray(r.provedores)) { dados = r; return true; } return false; }
 async function carregar() {

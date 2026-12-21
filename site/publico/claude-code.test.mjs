@@ -68,7 +68,7 @@ test('corpoDoClaudeCode leva a conta só quando vem; rotuloDaConta mostra o uso 
   const { corpoDoClaudeCode, rotuloDaConta } = await import('./claude-code.mjs');
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', esforco: 'high', conta: 'trabalho' }), { texto: 'oi', conversa: 'c', esforco: 'high', conta: 'trabalho' });
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c' }), { texto: 'oi', conversa: 'c' });
-  assert.equal(rotuloDaConta({ nome: 'trabalho', limites: { janelas: { cincoHoras: { uso: 0.34, renovaEm: 1 }, seteDias: { uso: 0.651, renovaEm: 2 } } } }), 'trabalho · 5 horas: 34% · semana: 65%');
+  assert.equal(rotuloDaConta({ nome: 'trabalho', limites: { janelas: { cincoHoras: { uso: 0.34, renovaEm: 1 }, seteDias: { uso: 0.651, renovaEm: 2 } } } }), 'trabalho · 5 horas: 34% usado · semana: 65% usado');
   assert.equal(rotuloDaConta({ nome: 'casa', limites: null }), 'casa');
 });
 

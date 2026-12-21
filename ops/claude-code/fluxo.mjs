@@ -33,7 +33,7 @@ export const rotuloDoClaude = (nome) => {
   return ROTULOS.find(([re]) => re.test(n))?.[1] ?? (n.startsWith("mcp__") ? rotuloDaTool(n.slice(5)) : "Trabalhando");
 };
 const MAX_PENSAMENTO = 8000;
-export const INTERVALO_PARCIAL = 150; // ms entre dois `parcial`; o painel lê a cada ~700 ms
+export const INTERVALO_PARCIAL = 150; // ms entre dois `parcial`; o painel lê a cada 250 ms (conversa.js, LEITURA_AO_VIVO_MS)
 const MAX_SAIDA = 64 * 1024; // só limita memória; o corte de verdade é do registrarPasso
 const MAX_DETALHE = 4096;
 const texto = (v) => (typeof v === "string" ? v : "");

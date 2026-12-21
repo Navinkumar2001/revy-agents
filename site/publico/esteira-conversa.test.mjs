@@ -265,16 +265,19 @@ test('opcoesDeNivelHtml: três opções com a frase de cada uma, a atual marcada
   assert.equal((opcoesDeNivelHtml('normal', { enviando: true }).match(/ disabled/g) ?? []).length, 3);
 });
 
-test('linhaDeGasto: soma dos quatro campos, em português', () => {
+test('linhaDeGasto: modo simples não mostra token; modo técnico mostra compacto com o cache', () => {
+  const T = { tecnico: true };
   const g = (soma, ms = 24 * 60_000) => ({ ms, entrada: soma, cacheLido: 0, cacheEscrito: 0, saida: 0 });
-  assert.equal(linhaDeGasto({ ms: 24 * 60_000, entrada: 100_000, cacheLido: 2_500_000, cacheEscrito: 400_000, saida: 100_000 }), 'Levou 24 min de trabalho e 3,1 milhões de tokens.');
-  assert.equal(linhaDeGasto(g(820_400)), 'Levou 24 min de trabalho e 820 mil tokens.');
-  assert.equal(linhaDeGasto(g(999_800)), 'Levou 24 min de trabalho e 1 milhão de tokens.');
-  assert.equal(linhaDeGasto(g(1_000_000)), 'Levou 24 min de trabalho e 1 milhão de tokens.');
-  assert.equal(linhaDeGasto(g(950)), 'Levou 24 min de trabalho e 950 tokens.');
-  assert.equal(linhaDeGasto(g(2_000_000, 80 * 60_000)), 'Levou 1 h 20 min de trabalho e 2 milhões de tokens.');
-  assert.equal(linhaDeGasto(g(2_000_000, 20_000)), 'Levou menos de 1 min de trabalho e 2 milhões de tokens.');
-  assert.equal(linhaDeGasto(g(0)), 'Levou 24 min de trabalho.');
+  const grande = { ms: 24 * 60_000, entrada: 100_000, cacheLido: 2_500_000, cacheEscrito: 400_000, saida: 100_000 };
+  assert.equal(linhaDeGasto(grande), 'Levou 24 min de trabalho.');
+  assert.equal(linhaDeGasto(grande, T), 'Levou 24 min de trabalho · 3,1 mi tokens · 81% cache.');
+  assert.equal(linhaDeGasto({ ms: 60_000, entrada: 100_000, cacheLido: 1_100_000, cacheEscrito: 0, saida: 100_000 }, T), 'Levou 1 min de trabalho · 1,3 mi tokens · 85% cache.');
+  assert.equal(linhaDeGasto(g(820_400), T), 'Levou 24 min de trabalho · 820 mil tokens.');
+  assert.equal(linhaDeGasto(g(999_800), T), 'Levou 24 min de trabalho · 1 mi tokens.');
+  assert.equal(linhaDeGasto(g(950), T), 'Levou 24 min de trabalho · 950 tokens.');
+  assert.equal(linhaDeGasto(g(2_000_000, 80 * 60_000), T), 'Levou 1 h 20 min de trabalho · 2 mi tokens.');
+  assert.equal(linhaDeGasto(g(0), T), 'Levou 24 min de trabalho.');
+  assert.doesNotMatch(linhaDeGasto(g(2_000_000)), /token|mi\b|cache/);
 });
 
 test('linhaDeGasto: sem dado, ou com dado estranho, nada', () => {

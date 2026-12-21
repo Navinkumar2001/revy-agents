@@ -124,3 +124,23 @@ test('nome fora da regra mostra o erro e não cria a conta', sem, async (t) => {
   await p.waitForFunction(() => document.querySelector('#cc-msg').classList.contains('erro'));
   assert.equal(await p.locator('[data-conta]').count(), 1);
 });
+
+for (const largura of [1440, 390]) {
+  test(`Meu perfil a ${largura} px: "Mostrar detalhes técnicos" nasce desligado, liga por pessoa e continua depois de recarregar`, sem, async (t) => {
+    const { p } = await abrir(t, { largura, modulos: {} });
+    const chave = p.locator('#tec-troca');
+    await chave.waitFor();
+    assert.equal(await chave.getAttribute('aria-checked'), 'false');
+    assert.match(await chave.innerText(), /Mostrar detalhes técnicos/);
+    assert.ok(await semRolagem(p));
+    await chave.click();
+    await p.waitForFunction(() => document.getElementById('tec-troca').getAttribute('aria-checked') === 'true');
+    assert.equal(await p.evaluate(() => document.documentElement.dataset.tecnico), '1');
+    assert.ok(await semRolagem(p));
+    await foto(p, `perfil-tecnico-${largura}.png`);
+    await p.reload(); await p.locator('#tec-troca').waitFor();
+    await p.waitForFunction(() => document.getElementById('tec-troca').getAttribute('aria-checked') === 'true');
+    const perfil = await p.evaluate(async () => (await fetch('/api/perfil')).json());
+    assert.equal(perfil.tecnico, true);
+  });
+}

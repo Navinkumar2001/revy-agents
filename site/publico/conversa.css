@@ -849,6 +849,14 @@ img.cv-previa{height:auto;max-height:calc(360*var(--u));object-fit:contain;backg
 .cv-msg.assistant>.cv-corpo pre{background:var(--bg)}
 .cv-msg.assistant .cv-acoes{margin-top:0}
 .cv-msg.digitando .cv-parcial:not(:empty){padding:calc(13*var(--u)) calc(16*var(--u));border-radius:calc(18*var(--u));background:var(--cv-balao);color:var(--ink)}
+/* O texto que ainda chega fica no mesmo balão da resposta (fala curta no balão menor, como a final), para a final entrar no
+   lugar dele sem pular. O cursor é um traço fino na cor apagada que só respira; com movimento reduzido fica parado. */
+.cv-msg.digitando .cv-parcial{width:fit-content;max-width:100%}
+.cv-msg.digitando .cv-parcial.curta:not(:empty){padding:calc(8*var(--u)) calc(14*var(--u));border-radius:calc(16*var(--u));font-size:.94em}
+.cv-msg.digitando .cv-parcial>:last-child{margin-bottom:0}
+.cv-cursor{display:inline-block;width:2px;height:1.05em;margin-left:2px;vertical-align:-.16em;border-radius:1px;background:var(--claro);opacity:.55;animation:cv-cursor 1.1s ease-in-out infinite}
+@keyframes cv-cursor{50%{opacity:.12}}
+@media (prefers-reduced-motion:reduce){.cv-cursor{animation:none}}
 .cv-msg.digitando .typing-dots{padding:calc(10*var(--u)) calc(14*var(--u));border-radius:calc(16*var(--u));background:var(--cv-balao)}
 /* separador de hora */
 .cv-quando{overflow-anchor:none;margin:calc(14*var(--u)) 0 calc(8*var(--u));text-align:center;font-size:calc(12*var(--u));color:var(--muted);font-variant-numeric:tabular-nums}
