@@ -14,7 +14,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import pg from "pg";
+import { createRequire } from "node:module";
 
 const PASTA = dirname(fileURLToPath(import.meta.url));
 export const MIGRACOES = join(PASTA, "banco", "migracoes");
@@ -49,6 +49,8 @@ export function urlDoBanco({ raiz, env = process.env } = {}) {
   return valor || null;
 }
 
+// O pg só carrega quando há banco para abrir: quem importa este módulo só para o aviso, o painel ou a rotina sobe sem ele.
+const pg = { get Pool() { return createRequire(import.meta.url)("pg").Pool; } };
 const foraDoAr = (causa) => Object.assign(new Error(FORA_DO_AR, causa ? { cause: causa } : undefined), { status: 503 });
 // Falha de conexão (recusada, sem rota, tempo, autenticação) é "fora do ar"; erro de SQL segue como é.
 const deConexao = (e) => ["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "EHOSTUNREACH", "57P01", "57P03", "28P01", "3D000"].includes(e?.code)

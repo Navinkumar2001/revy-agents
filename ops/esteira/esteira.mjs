@@ -2249,6 +2249,12 @@ export function criarEsteira({
     // Travado ou esperando aprovação também não há ninguém lendo: a mensagem vale pelo Retomar e pelo pedido de mudança. Com tela,
     // ela vai ao Design, que mexe no spec só se ela muda o que será feito; o Produto de novo só pelo botão Mudar o plano.
     // A mensagem não retoma: um agente que vê o card responde, e só retoma se ela pedir para seguir.
+    // Exceção: o card que o PRÓPRIO dono parou (Parar) tem a etapa pela metade e a sessão guardada. A mensagem dele é a próxima fala
+    // da mesma conversa: reabre a etapa na mesma sessão e o agente a lê e responde. Se não der para reabrir (achado aberto), cai na resposta.
+    if (card.estado === "travou" && card.motivo === PARADO_PELO_DONO) {
+      try { await retomar({ numero, texto: completo, fala: texto, anexos }); return { entregue: false, reaberta: true }; }
+      catch (e) { if (!e?.status) throw e; }
+    }
     if (card.estado === "travou") {
       const m = { id: randomUUID(), texto: completo };
       await naConversa(card, "user", texto, anexos);
