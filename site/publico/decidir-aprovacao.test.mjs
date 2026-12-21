@@ -17,3 +17,28 @@ test('linhasDoPedido: o cartão do WhatsApp leva o destinatário e a mensagem in
   assert.deepEqual(linhasDoPedido({ detalhes: [['x', 1], 'y'] }), []);
   assert.deepEqual(linhasDoPedido({}), []);
 });
+
+// Deploy no meio: o csrf guardado na página morreu. O POST pega o novo e manda de novo uma vez; o segundo 403 volta como erro.
+test('decidirPedido: 403 de csrf renova o csrf e manda de novo, uma vez só', async (t) => {
+  const { decidirPedido } = await import('./decidir-aprovacao.mjs');
+  const original = globalThis.fetch; t.after(() => { globalThis.fetch = original; });
+  const vistos = [], pedidosDeCsrf = [];
+  const resposta = (status, corpo) => new Response(JSON.stringify(corpo), { status, headers: { 'content-type': 'application/json' } });
+  let valido = 'novo';
+  globalThis.fetch = async (url, o) => { vistos.push({ url, csrf: o.headers['X-Painel-CSRF'], corpo: JSON.parse(o.body) }); return o.headers['X-Painel-CSRF'] === valido ? resposta(200, { aprovacao: { estado: 'aceito' } }) : resposta(403, { erro: 'Reabra a página para continuar.', codigo: 'csrf' }); };
+  const pegarCsrf = async (o) => { pedidosDeCsrf.push(o?.renovar === true); return o?.renovar ? 'novo' : 'velho'; };
+  const a = { id: '0123456789abcdef', caminho: 'telegram' };
+  assert.deepEqual(await decidirPedido(a, 'aceitar', pegarCsrf), { ok: true, erro: undefined });
+  assert.deepEqual(vistos.map((v) => v.csrf), ['velho', 'novo']);
+  assert.deepEqual(pedidosDeCsrf, [false, true]);
+  assert.deepEqual(vistos[1].corpo, { id: '0123456789abcdef', decisao: 'aceitar' });
+  // csrf novo também recusado: não fica em laço
+  vistos.length = 0; valido = 'outro';
+  assert.deepEqual(await decidirPedido(a, 'recusar', pegarCsrf), { ok: false, erro: 'Reabra a página para continuar.' });
+  assert.equal(vistos.length, 2);
+  // outro 403 (não é csrf) não repete
+  vistos.length = 0;
+  globalThis.fetch = async (url, o) => { vistos.push(o); return resposta(403, { erro: 'Só o dono.' }); };
+  assert.deepEqual(await decidirPedido(a, 'aceitar', pegarCsrf), { ok: false, erro: 'Só o dono.' });
+  assert.equal(vistos.length, 1);
+});

@@ -1,4 +1,5 @@
 // Claude Code no seletor do Chat: rota por modelo e a bolinha de estado (logado / login expirou / binário ausente).
+import { textoUsado } from './limites-formato.mjs';
 export const CLAUDE_CODE = 'claude-code';
 // O mesmo Claude Code com o DeepSeek do OpenCode Go: sem conta nem login (a chave fica na VPS), então sem bolinha e sem seletor de conta.
 export const CLAUDE_CODE_DEEPSEEK = 'claude-code-deepseek';
@@ -59,9 +60,8 @@ export function contaDaConversa({ contas, padrao, escolhida, skill, projeto } = 
   return { conta, aviso: perdida ? `A conta ${perdida} não existe mais; usando ${conta}.` : null };
 }
 
-// A opção do seletor: "trabalho · 5 horas: 34% · semana: 65%"; janela sem leitura fica de fora.
+// A opção do seletor, no mesmo formato da barra lateral: "trabalho · 5 horas: 34% usado · semana: 65% usado"; janela sem leitura fica de fora.
 export function rotuloDaConta(conta) {
   const j = conta?.limites?.janelas ?? {};
-  const pct = (janela, rotulo) => (Number.isFinite(janela?.uso) ? `${rotulo}: ${Math.round(janela.uso * 100)}%` : null);
-  return [conta?.nome ?? '', pct(j.cincoHoras, '5 horas'), pct(j.seteDias, 'semana')].filter(Boolean).join(' · ');
+  return [conta?.nome ?? '', textoUsado('5 horas', j.cincoHoras?.uso), textoUsado('semana', j.seteDias?.uso)].filter(Boolean).join(' · ');
 }

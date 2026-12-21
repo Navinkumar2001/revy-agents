@@ -1,3 +1,4 @@
+import { tecnicoLigado, definirTecnico, escolhaLembrada, ehNomeCru, fontesVisiveis, semCaminhoDoServidor } from './preferencias.mjs';
 import { lerTabela, extrairMedia, nomeNoPainel, pedacosInline, separarFontes } from './markdown.mjs';
 import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
 import { PILULA, anoteiDoTurno, estadoDoCartao, fontesDoResumo, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
@@ -32,6 +33,8 @@ import { ligarMenuMais } from './menu-mais.mjs';
 import { ligarGaveta } from './gaveta-ajustes.mjs';
 import { corDoAgente } from './gaveta-dados.mjs';
 import { casarTurnos, mensagemAoVivo, rotuloDoTurno, turnoGravavel } from './turnos.mjs';
+import { alvoDoSim, ehSim } from './sim-do-chat.mjs';
+import { paraDesenhar } from './texto-ao-vivo.mjs';
 
 const $ = id => document.getElementById(id);
 // O seletor único de modelo e esforço e o "+" do campo (seletor-modelo.mjs, menu-mais.mjs; spec de 19 dez 2026).
@@ -107,7 +110,7 @@ let telaAtual = null, exemplosGerais = null;
 // 22 out 2026 até o painel ir para lá; pelo túnel o servidor troca 'meu' por 'escritorio' e o painel mostra os prints.
 const navegador = 'meu';
 // Modelo e esforço da conversa (/api/agente traz a lista com chave e o padrão: DeepSeek no esforço máximo).
-let modelos = [], padraoModelo = { modelo: null, esforco: null }, modeloAtual = null, esforcoAtual = null, seletorDoServidor = false;
+let preferencias = { tecnico: false, escolhas: {} }, modelos = [], padraoModelo = { modelo: null, esforco: null }, modeloAtual = null, esforcoAtual = null, seletorDoServidor = false;
 // O menu mostra também o que não roda, apagado e com o aviso do que falta (decisão do dono, 20 dez 2026); `modelos` são os que rodam.
 let modelosNoMenu = [];
 // Conversa presa a um agente (só o dono): `agenteId` vai em todo envio e no salvar; `agenteFixo` é o registro dele (null com o
@@ -610,12 +613,23 @@ function avisoDoModelo(m) {
 // Modelo guardado na conversa, se ainda for oferecido; senão o padrão.
 // Conversa gravada no antigo "Claude Code (DeepSeek)": num agente sem esteira ele reabre como DeepSeek, que agora roda no gateway.
 const modeloGravado = ref => ref === CLAUDE_CODE_DEEPSEEK && !comEsteira() && !modelos.some(m => m.ref === ref) ? padraoModelo.modelo : ref;
-function usarModelo(modelo, esforco) {
+// Conversa nova: abre com o último modelo e esforço que a pessoa usou com este agente (guardado no servidor, vale em todo
+// aparelho dela). Modelo que não roda mais (sem login, saiu do ar) cai no padrão do agente.
+const chaveDaEscolha = () => agenteId || 'revy';
+function lembrarEscolha() {
+  if (!modeloAtual || !agente) return;
+  const chave = chaveDaEscolha(), antes = preferencias.escolhas?.[chave];
+  if (antes?.modelo === modeloAtual && (antes.esforco ?? null) === (esforcoAtual ?? null)) return;
+  preferencias.escolhas = { ...preferencias.escolhas, [chave]: { modelo: modeloAtual, ...(esforcoAtual && { esforco: esforcoAtual }) } };
+  pedir('/api/perfil/preferencias', { escolha: { agente: chave, modelo: modeloAtual, esforco: esforcoAtual ?? null } }).catch(() => {});
+}
+function usarModelo(modelo, esforco, { nova = false } = {}) {
   // Agente com esteira: o do card, o do Novo pedido ou o Claude Code (escolherNaEsteira). Os outros agentes seguem a regra da
   // Revy: o da conversa, ou o padrão.
   if (comEsteira()) { escolherNaEsteira(); pintarModelo(); return; }
   // A conversa volta no modelo dela se ele ainda roda; senão (e numa conversa nova) o padrão ou o primeiro que dá para escolher.
   const livres = modelos.filter(x => !avisoDoModelo(x));
+  if (nova && !modelo) { const l = escolhaLembrada(preferencias.escolhas, chaveDaEscolha(), livres); if (l) { modelo = l.modelo; esforco = l.esforco; } }
   const m = modelos.find(x => x.ref === modeloGravado(modelo)) ?? livres.find(x => x.ref === padraoModelo.modelo) ?? livres[0] ?? null;
   modeloAtual = m?.ref ?? null;
   esforcoAtual = m?.esforcos.includes(esforco) ? esforco : m?.ref === padraoModelo.modelo && m.esforcos.includes(padraoModelo.esforco) ? padraoModelo.esforco : m?.padrao ?? null;
@@ -625,15 +639,15 @@ function usarModelo(modelo, esforco) {
 let trocaPendente = null;
 function pedirTroca(ref) {
   const novo = modelos.find(m => m.ref === ref);
-  const texto = novo && ref !== modeloAtual ? avisoDeTroca(atuais, novo) : null;
-  if (!texto) { const antes = modeloAtual; usarModelo(ref, null); avisarTrocaDeMotor(antes); persistir({ escolha: true }); return; }
+  const texto = novo && ref !== modeloAtual && tecnicoLigado() ? avisoDeTroca(atuais, novo) : null;
+  if (!texto) { const antes = modeloAtual; usarModelo(ref, null); avisarTrocaDeMotor(antes); persistir({ escolha: true }); lembrarEscolha(); return; }
   trocaPendente = ref; pintarModelo(); seletor.fechar();
   $('troca-texto').textContent = texto; $('troca-sim').textContent = `Trocar para ${novo.nome}`;
   $('troca-modelo').hidden = false; $('troca-modelo').focus();
 }
 function fecharTroca(confirmar = false) {
   const ref = trocaPendente; trocaPendente = null; $('troca-modelo').hidden = true;
-  if (confirmar && ref) { const antes = modeloAtual; usarModelo(ref, null); avisarTrocaDeMotor(antes); persistir({ escolha: true }); }
+  if (confirmar && ref) { const antes = modeloAtual; usarModelo(ref, null); avisarTrocaDeMotor(antes); persistir({ escolha: true }); lembrarEscolha(); }
   if (ref) $('seletor').focus();
 }
 // Contexto acima da caixa de texto: último turno, cache e custo da conversa (site/publico/contexto.mjs).
@@ -844,7 +858,7 @@ function linhaDeFontes(fontes) {
 }
 // `aberto`: resposta ainda chegando (marca sem par não aparece solta).
 function renderTexto(alvo, texto, { aberto = false } = {}) {
-  const { corpo, fontes } = separarFontes(texto);
+  const { corpo, fontes: todas } = separarFontes(texto), fontes = fontesVisiveis(todas, tecnicoLigado());
   const blocos = corpo.split(/```[^\n]*\n?/);
   blocos.forEach((bloco, k) => {
     if (k % 2) { const pre = elemento('pre'); pre.append(elemento('code', bloco.replace(/\n$/, ''))); alvo.append(pre); return; }
@@ -1351,42 +1365,90 @@ function pintarAprovacao(card, a) {
 function anexarAprovacoes(div, aprovacoes) {
   if (!aprovacoes?.length) return;
   let antes = div;
-  for (const a of aprovacoes) { const card = cartaoDeAprovacao(a); antes.after(card); antes = card; }
+  for (const a of aprovacoes) {
+    // O mesmo pedido em mais de uma fala (o agente tentou de novo) ou já na tela (ao vivo, lido do servidor): um cartão só, o da fala mais nova.
+    $('conversa').querySelector(`.cv-aprov[data-id="${a.id}"]`)?.remove();
+    // Decidido no cartão ao vivo antes de a resposta chegar: a fala guarda a decisão, não o pendente do passo.
+    const vivo = aprovVivo.find(x => x.id === a.id);
+    if (vivo && vivo.estado !== 'pendente') Object.assign(a, { estado: vivo.estado, decidido: vivo.decidido });
+    const card = cartaoDeAprovacao(a); antes.after(card); antes = card;
+  }
   vigiarAprovacoes();
 }
-// Onde está o pedido no histórico desta conversa: a mensagem do agente que o trouxe.
+// Onde está o pedido no histórico desta conversa: a mensagem do agente que o trouxe (a mais nova, que é a do cartão).
 function aprovacaoEm(id) {
-  for (const m of atuais) { const a = m.aprovacoes?.find(x => x.id === id); if (a) return a; }
+  for (let k = atuais.length - 1; k >= 0; k--) { const a = atuais[k].aprovacoes?.find(x => x.id === id); if (a) return a; }
   return aprovZap.find(x => x.id === id) ?? aprovVivo.find(x => x.id === id) ?? null;
 }
-// Cartões do zap: cada um entra logo depois da fala do agente que vem após o pedido (regra em ancoraDaAprovacao); sem horário nas mensagens, no fim.
-async function carregarAprovacoesDoZap(id, divs) {
+const copiasDaAprovacao = id => [...atuais.flatMap(m => m.aprovacoes?.filter(x => x.id === id) ?? []), ...aprovZap.filter(x => x.id === id), ...aprovVivo.filter(x => x.id === id)];
+// Pedidos da conversa lidos do servidor (GET /api/aprovacoes?conversa=). No zap todos os cartões vêm daqui. No painel o cartão
+// vem com a resposta do turno; daqui entra só o pendente que nenhuma fala traz (o passo do pedido se perdeu, como até 20 dez).
+// Cada um entra logo depois da fala do agente que vem após o pedido (regra em ancoraDaAprovacao); sem horário, no fim.
+// Devolve a lista lida (null sem resposta do servidor): o Aceitar de fora e o "sim" digitado decidem a partir dela.
+let aprovacoesLidas = null;
+function lerAprovacoesDaConversa(id, divs = null) {
+  const promessa = carregarAprovacoes(id, divs);
+  aprovacoesLidas = { id, promessa };
+  return promessa;
+}
+async function carregarAprovacoes(id, divs) {
   let r;
-  try { r = await pedir(`/api/aprovacoes?conversa=${id}`); } catch { return; }
-  if (id !== conversa) return;
-  aprovZap = r.aprovacoes.map(aprovacaoValida).filter(Boolean).sort((x, y) => (x.criado ?? 0) - (y.criado ?? 0));
-  const ultimo = new Map();
-  for (const a of aprovZap) {
-    const i = ancoraDaAprovacao(atuais, a.criado);
-    const card = cartaoDeAprovacao(a), sem = !atuais.some(m => Number.isFinite(m.quando));
-    if (sem || !Number.isFinite(a.criado)) $('conversa').append(card);
-    else if (i < 0) divs[0] ? divs[0].before(card) : $('conversa').append(card);
+  try { r = await pedir(`/api/aprovacoes?conversa=${id}`); } catch { return null; }
+  if (id !== conversa) return null;
+  const lidas = r.aprovacoes.map(aprovacaoValida).filter(Boolean).sort((x, y) => (x.criado ?? 0) - (y.criado ?? 0));
+  const novas = lidas.filter(a => !aprovacaoEm(a.id) && !$('conversa').querySelector(`.cv-aprov[data-id="${a.id}"]`) && (somenteLeitura || situacaoDaAprovacao(a, Date.now()).pendente));
+  aprovZap.push(...novas);
+  const ultimo = new Map(), sem = !atuais.some(m => Number.isFinite(m.quando)), ponta = $('esteira-ponta');
+  const noFim = card => $('conversa').insertBefore(card, ponta?.parentNode === $('conversa') ? ponta : null);
+  for (const a of novas) {
+    const i = ancoraDaAprovacao(atuais, a.criado), card = cartaoDeAprovacao(a);
+    if (sem || !Number.isFinite(a.criado) || (i >= 0 && !divs?.[i]?.isConnected)) noFim(card);
+    else if (i < 0) divs?.[0]?.isConnected ? divs[0].before(card) : noFim(card);
     else (ultimo.get(i) ?? divs[i]).after(card);
     if (i >= 0) ultimo.set(i, card);
   }
-  if (aprovZap.length) vigiarAprovacoes();
+  if (novas.length) vigiarAprovacoes();
+  return lidas;
 }
 function atualizarAprovacao(nova) {
-  const a = aprovacaoEm(nova.id), valida = aprovacaoValida(nova);
-  if (!a || !valida) return;
-  Object.assign(a, valida);
-  if (!aprovZap.includes(a) && !aprovVivo.includes(a)) persistir();
-  const card = $('conversa').querySelector(`.cv-aprov[data-id="${a.id}"]`);
-  if (card) pintarAprovacao(card, a);
+  const valida = aprovacaoValida(nova), copias = valida ? copiasDaAprovacao(valida.id) : [];
+  if (!copias.length) return;
+  for (const a of copias) Object.assign(a, valida);
+  if (copias.some(a => !aprovZap.includes(a) && !aprovVivo.includes(a))) persistir();
+  const card = $('conversa').querySelector(`.cv-aprov[data-id="${valida.id}"]`);
+  if (card) pintarAprovacao(card, copias[0]);
+}
+// Aceitar/Recusar do sino ou da Equipe (?abrir=&aprov=&decisao=): decide pelo cartão da conversa. Sem o cartão na tela, lê os
+// pedidos dela, desenha o que falta e decide. Se nem assim, diz o porquê: o clique nunca se perde calado.
+const MOTIVO_DO_PEDIDO = { aceito: 'Esse pedido já foi aceito.', usado: 'Esse pedido já foi aceito.', recusado: 'Esse pedido já foi recusado.' };
+async function decidirDeFora(abrirId, id, decisao) {
+  if (conversa !== abrirId) return erroDoChat('Não achei a conversa desse pedido.');
+  const pendente = () => $('conversa').querySelector(`.cv-aprov.pendente[data-id="${CSS.escape(id)}"]`);
+  let lidas = null;
+  if (!pendente()) lidas = await (aprovacoesLidas?.id === conversa ? aprovacoesLidas.promessa : lerAprovacoesDaConversa(conversa));
+  if (conversa !== abrirId) return;
+  if (pendente()) return decidirAprovacao(id, decisao);
+  const a = aprovacaoEm(id) ?? lidas?.find(x => x.id === id);
+  if (a) return erroDoChat(MOTIVO_DO_PEDIDO[a.estado] ?? 'Esse pedido expirou.');
+  erroDoChat(lidas ? 'Não achei o pedido nesta conversa.' : 'Não consegui ler o pedido agora. Tente de novo.');
+}
+// "sim" digitado (sim-do-chat.mjs, a lista do Telegram) com um pedido esperando nesta conversa: aprova pelo cartão, como o
+// Aceitar. Com mais de um, não aprova nenhum e pede o cartão. Sem pedido, devolve false e o "sim" vai ao agente.
+async function aprovarPeloSim() {
+  const id = conversa, lidas = await lerAprovacoesDaConversa(id);
+  if (conversa !== id) return true;
+  // Sem resposta do servidor, valem os cartões pendentes da tela.
+  const pendentes = lidas ? lidas.filter(a => situacaoDaAprovacao(a, Date.now()).pendente) : [...$('conversa').querySelectorAll('.cv-aprov.pendente')].map(c => ({ id: c.dataset.id }));
+  const alvo = alvoDoSim(pendentes);
+  if (alvo.tipo === 'nenhum') return false;
+  if (alvo.tipo === 'varios') { erroDoChat(alvo.aviso); return true; }
+  $('pedido').value = ''; controles();
+  await decidirAprovacao(alvo.id, 'aceitar');
+  return true;
 }
 async function decidirAprovacao(id, decisao) {
   const a = aprovacaoEm(id), card = $('conversa').querySelector(`.cv-aprov[data-id="${id}"]`);
-  if (!a || !card) return;
+  if (!a || !card) { erroDoChat('Não achei o pedido nesta conversa.'); return; }
   for (const b of card.querySelectorAll('button')) b.disabled = true;
   try {
     const r = await pedir('/api/aprovacoes/decidir', { id, decisao });
@@ -1396,7 +1458,8 @@ async function decidirAprovacao(id, decisao) {
     // A mensagem visível é o que faz o agente retomar: ele refaz a chamada ou pergunta o que mudar.
     $('pedido').value = decisao === 'aceitar' ? `Aprovado: ${a.titulo}. Pode fazer.` : `Recusei: ${a.titulo}.`;
     controles();
-    if (!ocupada()) $('chat-form').requestSubmit();
+    // Turno ainda no ar (Aceitar no cartão ao vivo): o envio entra na fila e vai quando ele acabar, em vez de ficar parado no campo.
+    $('chat-form').requestSubmit();
   } catch (e) {
     erroDoChat(e.message);
     // 409 traz o estado real (expirou, já respondido): o cartão passa a mostrá-lo.
@@ -1469,9 +1532,9 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
     const nome = elemento('span', feito ? p.rotulo : `${p.rotulo}…`, `cv-passo-nome${feito ? '' : ' bt-brilho'}`); if (p.skill) nome.title = p.skill; // o slug só na dica
     linha.append(icone(iconeDoPasso(p), 'cv-passo-icone'), nome);
     // O detalhe do comando é o resumo de gente ("3 arquivos"), sem a fonte mono; o comando cru fica no "ver comando".
-    const detalhe = p.detalhe && !p.rotulo.includes(p.detalhe) ? elemento('span', p.detalhe, `cv-passo-detalhe${p.gente ? ' gente' : ''}`) : null;
+    const tec = tecnicoLigado(), detalhe = p.detalhe && !p.rotulo.includes(p.detalhe) && (tec || !ehNomeCru(p.detalhe)) ? elemento('span', tec ? p.detalhe : semCaminhoDoServidor(p.detalhe), `cv-passo-detalhe${p.gente ? ' gente' : ''}`) : null;
     if (detalhe) {
-      detalhe.title = p.detalhe; // a linha corta com reticências; o texto inteiro fica no title
+      detalhe.title = tec ? p.detalhe : semCaminhoDoServidor(p.detalhe); // a linha corta com reticências; o texto inteiro fica no title
       const ajudante = modeloDoPasso(p);
       if (ajudante) detalhe.replaceChildren(elemento('span', `${ajudante.modelo}:`, 'cv-modelo'), ` ${ajudante.tarefa}`);
       linha.append(detalhe);
@@ -1490,8 +1553,8 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
       if (falhou) { sum.append(icone('chev', 'bt-chev'), 'Ver erro'); li.append(linha); }
       else { sum.append(linha); if (p.comando) sum.setAttribute('aria-label', `${p.rotulo}${p.detalhe ? `, ${p.detalhe}` : ''}: ver comando`); }
       d.append(sum);
-      if (p.comando) d.append(elemento('pre', `$ ${p.comando}`, 'cv-passo-cmd'));
-      if (p.saida) d.append(elemento('pre', p.saida));
+      if (p.comando) d.append(elemento('pre', `$ ${tec ? p.comando : semCaminhoDoServidor(p.comando)}`, 'cv-passo-cmd'));
+      if (p.saida) d.append(elemento('pre', tec ? p.saida : semCaminhoDoServidor(p.saida)));
       li.append(d);
     } else li.append(linha);
     ul.append(li);
@@ -1801,30 +1864,55 @@ function pilulaDaMemoria(fatos) {
   return d;
 }
 const ESPERA_DO_FIM_MS = 2000;
-// Pergunta ao painel, a cada 0,7 s, o que o plugin do gateway anotou deste turno. Falha de rede não derruba o turno.
+// A cada quanto a tela pergunta pelo turno: o motor grava o texto ao vivo a cada 150 ms (ops/agente/passos.mjs), e a 0,7 s o
+// texto pulava aos blocos. Pedido curto (lê o arquivo desde o último byte), um de cada vez.
+const LEITURA_AO_VIVO_MS = 250;
+// O cursor discreto no fim do texto que ainda chega: o texto já diz "escrevendo"; o cursor só marca onde ele vai crescer.
+function desenharParcial(alvo, parcial) {
+  alvo.replaceChildren();
+  if (!String(parcial ?? '').trim()) { alvo.classList.remove('curta'); return; }
+  const { texto, curta } = paraDesenhar(parcial);
+  alvo.classList.toggle('curta', curta);
+  renderTexto(alvo, texto, { aberto: true });
+  let fim = alvo.lastElementChild;
+  while (fim?.lastElementChild && /^(P|LI|UL|OL|BLOCKQUOTE)$/.test(fim.tagName) && /^(P|LI|UL|OL)$/.test(fim.lastElementChild.tagName)) fim = fim.lastElementChild;
+  const cursor = elemento('span', undefined, 'cv-cursor'); cursor.setAttribute('aria-hidden', 'true');
+  (fim && /^(P|LI|H[1-6])$/.test(fim.tagName) ? fim : alvo).append(cursor);
+}
+// Pergunta ao painel, a cada LEITURA_AO_VIVO_MS, o que o motor anotou deste turno. Falha de rede não derruba o turno.
 // `retomar`: turno que já estava rodando quando a página abriu (F5, outra aba): lê desde o começo dele, não do fim.
 function acompanhar(pendente, id, { retomar = false } = {}) {
   const estado = novoPassos(), vivo = pendente.querySelector('.cv-vivo'), parcial = pendente.querySelector('.cv-parcial'), abertos = new Set(), fechados = new Set();
   let pos = 0, parado = false, ocupado = false, card = null, relogioCartao = null, escrito = '';
+  // A hora do servidor quando o envio saiu (a primeira leitura vai junto com ele): a espera até o `inicio` vai para o Trace.
+  // Só vale se cabe no tempo que a página contou desde o envio: um relógio do servidor diferente do dos passos não vira espera.
+  let servidorNoEnvio = null;
+  const medirEspera = () => {
+    if (retomar || estado.espera != null || !Number.isFinite(estado.t0) || !Number.isFinite(servidorNoEnvio)) return;
+    const espera = estado.t0 - servidorNoEnvio, decorrido = Date.now() - Number(pendente.dataset.desde);
+    estado.espera = espera >= 0 && espera <= decorrido + 500 ? Math.min(espera, decorrido) : 0;
+  };
   // Ao vivo: um bloco de trabalho só, desde o começo ("Pensando…", com o rosto respirando).
   // Cada evento repinta o topo; o tempo corre num relógio de 1 s que só troca o texto do tempo.
   const dados = () => ({ passos: passosDoCartao(estado.passos, estado.modelos?.length ? estado.modelos : chamadasDoTrace({ resumo: estado.resumo })), pensamento: estado.pensamento, prints: estado.prints, aprovacoes: estado.aprovacoes, fim: false, pergunta: esperaResposta(id), desde: desdeDoTurno(), inicio: Number.isFinite(estado.t0) ? estado.t0 : undefined, parcial: estado.parcial, abertos, fechados });
-  // O turno adotado (F5, outra aba, etapa do card) conta do começo dele no servidor, não de quando a página abriu.
-  const desdeDoTurno = () => (Number.isFinite(estado.t0) && estado.relogio ? Date.now() - (agoraDoServidor(estado) - estado.t0) : Number(pendente.dataset.desde));
+  // O turno adotado (F5, outra aba, etapa do card) conta do começo dele no servidor, não de quando a página abriu. O turno
+  // mandado daqui conta do envio, sempre: o `inicio` chega depois (o gateway ou o Claude subindo) e o relógio não volta a zero.
+  const desdeDoTurno = () => (retomar && Number.isFinite(estado.t0) && estado.relogio ? Date.now() - (agoraDoServidor(estado) - estado.t0) : Number(pendente.dataset.desde));
   const desenharVivo = () => {
     // Claude Code escrevendo: o texto cresce com o mesmo desenho da resposta, que entra no lugar dele no fim (concluir).
     // O servidor repete o último parcial a cada leitura: só redesenha quando ele muda.
-    if (escrito !== estado.parcial) { escrito = estado.parcial; parcial.replaceChildren(); renderTexto(parcial, escrito, { aberto: true }); }
+    if (escrito !== estado.parcial) { escrito = estado.parcial; desenharParcial(parcial, escrito); }
     if (card) atualizarCartao(card, dados());
     else {
       card = cartaoDoTurno(dados());
       vivo.replaceChildren(card); pendente.classList.add('com-cartao');
       if (!parado) relogioCartao = setInterval(() => pintarTempo(card), 1000); // a última puxada depois do parar() não liga relógio
     }
-    // Claude Code: o hook segura o turno até o "sim", então o pedido não espera o fim da resposta para ter os botões.
-    // No OpenClaw o turno acaba no pedido e o cartão entra com a resposta (anexarAprovacoes).
+    // O pedido entra com os botões assim que chega, nos dois motores: o Claude Code segura o turno até o "sim"; no OpenClaw o
+    // turno acaba logo depois do pedido e o cartão passa para baixo da resposta (anexarAprovacoes). Já na tela (outra fala, ou
+    // lido do servidor), não repete.
     for (const a of estado.aprovacoes) {
-      if (a.caminho !== 'claude-code' || vivo.querySelector(`.cv-aprov[data-id="${a.id}"]`)) continue;
+      if (vivo.querySelector(`.cv-aprov[data-id="${a.id}"]`) || $('conversa').querySelector(`.cv-aprov[data-id="${a.id}"]`)) continue;
       const meu = aprovVivo.find(x => x.id === a.id) ?? (aprovVivo.push({ ...a }), aprovVivo.at(-1));
       vivo.append(cartaoDeAprovacao(meu)); vigiarAprovacoes();
     }
@@ -1843,18 +1931,22 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
     if (ocupado) return; ocupado = true;
     try {
       const r = await pedir(`/api/agente/passos?conversa=${id}&desde=${pos}`);
-      // O último parcial vem em toda leitura enquanto existe: repetido não é novidade.
-      pos = r.pos; const novos = r.eventos.filter(e => e.tipo !== 'parcial' || e.texto !== estado.parcial);
-      if (novos.length) { marcarRelogio(estado, novos); juntar(estado, novos, titulosDasSkills()); desenharVivo(); leuNoMeio(id, novos); if (tirarDaFila(id, x => jaLeu(x, novos))) trazerResposta(id); else if (esperandoFala.has(id) && novos.some(e => e.tipo === 'texto')) trazerResposta(id); }
+      // O último parcial vem em toda leitura enquanto existe: repetido não é novidade. No turno mandado daqui, parcial antes do
+      // `inicio` é de outro turno (sobra no arquivo) e não entra.
+      let comecou = retomar || estado.t0 != null;
+      pos = r.pos; const novos = r.eventos.filter(e => { if (e.tipo === 'inicio' || e.tipo === 'retomada') comecou = true; return e.tipo !== 'parcial' || (comecou && e.texto !== estado.parcial); });
+      if (novos.length) { marcarRelogio(estado, novos); juntar(estado, novos, titulosDasSkills()); medirEspera(); desenharVivo(); leuNoMeio(id, novos); if (tirarDaFila(id, x => jaLeu(x, novos))) trazerResposta(id); else if (esperandoFala.has(id) && novos.some(e => e.tipo === 'texto')) trazerResposta(id); }
     } catch { /* o próximo ciclo tenta de novo */ } finally { ocupado = false; }
   };
   const pronto = pedir(`/api/agente/passos?conversa=${id}&desde=${retomar ? 'turno' : -1}`).then(r => {
-    pos = r.pos;
+    pos = r.pos; if (Number.isFinite(r.agora)) servidorNoEnvio = r.agora;
     if (retomar && r.eventos?.length) { marcarRelogio(estado, r.eventos); juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); }
   }, () => { pos = 0; });
-  const timer = setInterval(() => { if (!parado) pronto.then(puxar); }, 700);
+  const timer = setInterval(() => { if (!parado) pronto.then(puxar); }, LEITURA_AO_VIVO_MS);
   return {
     estado,
+    // O começo do turno, o mesmo do relógio do cartão: a duração gravada no fim bate com o que a pessoa viu contar.
+    desde: desdeDoTurno,
     repintar() { if (card) atualizarCartao(card, dados()); },
     // `esperarFim`: a resposta chegou, mas no gateway o fim da chamada ao modelo, o resumo e o `fim` saem de hooks que o
     // OpenClaw não espera (llm_output, agent_end): a última leitura vinha antes deles e o "oi" ficava sem cartão nem Trace.
@@ -1980,7 +2072,8 @@ async function abrir() {
     seletorDoServidor = Boolean(doTipo);
     modelosNoMenu = doTipo ? doTipo.modelos : modelos;
     if (doTipo) { modelos = doTipo.modelos.filter(m => m.disponivel !== false); padraoModelo = doTipo.padrao ?? padraoModelo; }
-    usarModelo(null, null); pintarAgente();
+    preferencias = dados.preferencias ?? preferencias; definirTecnico(preferencias.tecnico === true);
+    usarModelo(null, null, { nova: true }); pintarAgente();
     // Agente de Prospecção: o Trabalho (o que ele fez hoje) no topo do chat, relido sozinho enquanto a aba está aberta.
     if (agenteFixo?.tipo === 'prospeccao' && !agenteApagado) montarTrabalho($('faixa-trabalho'), { agente: agenteId });
     // Microfone só existe em página segura (https ou localhost) e em navegador com MediaRecorder.
@@ -2020,11 +2113,12 @@ async function abrir() {
     const slug = new URLSearchParams(location.search).get('projeto'), abrirId = new URLSearchParams(location.search).get('abrir');
     // Vindo do sino (?abrir=<conversa>): abre a conversa do pedido de aprovação, se ela estiver no histórico.
     if (abrirId) {
-      // O sino também manda ?aprov=<id>&decisao=aceitar|recusar: depois de abrir a conversa, decide pelo cartão (uma vez só).
+      // O sino e a Equipe também mandam ?aprov=<id>&decisao=aceitar|recusar: depois de abrir a conversa, decide pelo cartão
+      // (uma vez só; decidirDeFora desenha o cartão que faltar ou diz por que não deu).
       const q = new URLSearchParams(location.search), aprov = q.get('aprov'), decisao = q.get('decisao');
       history.replaceState(null, '', enderecoLimpo());
       if (abrirId !== conversa && hist.itens.some(e => e.id === abrirId)) retomar(abrirId); inicio();
-      if (aprov && (decisao === 'aceitar' || decisao === 'recusar') && $('conversa').querySelector(`.cv-aprov.pendente[data-id="${CSS.escape(aprov)}"]`)) decidirAprovacao(aprov, decisao);
+      if (aprov && (decisao === 'aceitar' || decisao === 'recusar')) decidirDeFora(abrirId, aprov, decisao);
     }
     else if (tipo) { nova(); abrirCriacao(tipo); } else if (deTela && dados.tela) {
       // Veio de uma tela: conversa nova com o contexto dela e os pedidos de exemplo daquela tela.
@@ -2228,9 +2322,10 @@ function escolherNaEsteira() {
   if (doCard) { modeloAtual = ehClaudeCode(doCard.modelo) ? doCard.modelo : CLAUDE_CODE; esforcoAtual = doCard.esforco ?? null; return; }
   if (!modoNovoPedido()) { modeloAtual = CLAUDE_CODE; esforcoAtual = 'high'; return; }
   const lista = modelosDaEsteira(), livres = lista.filter(x => !avisoDoModelo(x));
-  const m = livres.find(x => x.ref === escolhaDoPedido.modelo) ?? livres.find(x => x.ref === CLAUDE_CODE) ?? livres[0] ?? lista.find(x => x.ref === CLAUDE_CODE) ?? lista[0];
+  const lemb = escolhaDoPedido.modelo ? null : escolhaLembrada(preferencias.escolhas, chaveDaEscolha(), livres), pedido = lemb ? { modelo: lemb.modelo, esforco: lemb.esforco } : escolhaDoPedido;
+  const m = livres.find(x => x.ref === pedido.modelo) ?? livres.find(x => x.ref === CLAUDE_CODE) ?? livres[0] ?? lista.find(x => x.ref === CLAUDE_CODE) ?? lista[0];
   modeloAtual = m?.ref ?? CLAUDE_CODE;
-  esforcoAtual = m?.esforcos.includes(escolhaDoPedido.esforco) ? escolhaDoPedido.esforco : m?.padrao ?? 'high';
+  esforcoAtual = m?.esforcos.includes(pedido.esforco) ? pedido.esforco : m?.padrao ?? 'high';
 }
 // O que o seletor mostra no modo esteira: null esconde. O card só leva o que gravou (o nome vem do servidor).
 function seletorDaEsteira() {
@@ -2457,7 +2552,7 @@ function desenharEsteira() {
     bloco.append(fala); ponta.append(bloco);
     campoDeMudanca(corpo, comTela, antes);
   }
-  const gasto = card.estado === 'pr-pronta' || card.estado === 'feito' ? linhaDeGasto(c.gasto) : null;
+  const gasto = card.estado === 'pr-pronta' || card.estado === 'feito' ? linhaDeGasto(c.gasto, { tecnico: tecnicoLigado() }) : null;
   if (gasto) ponta.append(elemento('p', gasto, 'es-gasto'));
   const barreira = card.estado === 'feito' ? linhaDeBarreira(c.barrou) : '';
   if (barreira) ponta.append(elemento('p', barreira, 'es-gasto'));
@@ -3141,6 +3236,8 @@ async function enviar(evento, daFila) {
   const incerto = cardIncerto();
   if (incerto) { if (daFila) devolverAFila(conversa, daFila); return erroDoChat(incerto); }
   const texto = daFila ? daFila.texto : $('pedido').value.trim();
+  // "sim" digitado com um pedido esperando nesta conversa aprova pelo cartão (aprovarPeloSim); sem pedido, segue como mensagem.
+  if (!daFila && !somenteLeitura && !skillEscolhida && !pend.length && ehSim(texto) && await aprovarPeloSim()) return;
   // Turno do Claude Code em curso: a mensagem vai a ele e entra na próxima pausa entre passos. Com skill escolhida, a fila de
   // sempre (a skill abre um turno próprio).
   if (!daFila && ocupada()) { if ((texto || pend.length) && !$('enviar').disabled) { if (ouveNoMeio(conversa) && !skillEscolhida) enviarCampoNoMeio(); else porNaFila(conversa, { texto, skill: skillEscolhida, anexos: refsDosPendentes() }); } return; }
@@ -3243,7 +3340,7 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   const lidas = lidasDoServidor(r);
   if (lidas) lidasDoFim.set(id, lidas);
   const doMeio = fecharNoMeio(id, { lidas });
-  const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(pendente.dataset.desde), parado: r.parado === true });
+  const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - (passos.desde?.() ?? Number(pendente.dataset.desde)), parado: r.parado === true });
   pendente.remove();
   const custo = Number.isFinite(r.custo) ? { custo: r.custo, modelo: r.modelo ?? undefined } : {};
   const mensagem = { role: 'assistant', texto: r.mensagem, ...extra, ...custo, ...usoValido(r) };
@@ -3576,7 +3673,7 @@ async function terminarRemoto(id, t, falha) {
 }
 function nova() {
   persistir();
-  conversa = crypto.randomUUID(); marcarVendo(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null); navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
+  conversa = crypto.randomUUID(); marcarVendo(); contaFixa = null; projetoAtual = null; if (telaAtual) { telaAtual = null; pintarTela(); } somenteLeitura = false; canalAtual = null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); usarModelo(null, null, { nova: true }); navegadoresDisp = []; navegadorAtual = 'nenhum'; atualizarEscrita();
   atuais = []; fecharTroca(); pintarContexto(); pintarFila();
   $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando').forEach(n => n.remove()); limparAnexos();
   fecharCriacao(); inicio(); $('chat-erro').hidden = true; $('pedido').value = ''; grudado = true; $('rolar-fim').hidden = true; fecharBarra();
@@ -3660,7 +3757,7 @@ function mostrar(entrada) {
   pintarContinuar();
   completarTraces(entrada.id);
   agendarSkills();
-  if (somenteLeitura) carregarAprovacoesDoZap(entrada.id, divs);
+  lerAprovacoesDaConversa(entrada.id, divs);
   // Ainda respondendo: a bolha com os passos ao vivo volta para baixo da pergunta, já antes da ponta (o observador moveria de
   // novo). Pôr de volta zera a rolagem da caixa de passos aberta: ao vivo, ela volta para o fim, como ao abrir.
   const vivo = emCurso.get(entrada.id)?.pendente;
@@ -3904,7 +4001,7 @@ $('anexar').addEventListener('click', () => menuMais.fechar());
 $('escolher-conta').addEventListener('change', e => { contaFixa = e.target.value; pintarEstadoClaudeCode(); persistir({ escolha: true }); });
 // No Novo pedido a troca não tem contexto a perder: vale na hora, sem o aviso nem a conversa guardada.
 $('escolher-modelo').addEventListener('change', e => {
-  if (comEsteira()) { escolhaDoPedido = { modelo: e.target.value, esforco: null }; pintarModeloDaEsteira(); return; }
+  if (comEsteira()) { escolhaDoPedido = { modelo: e.target.value, esforco: null }; pintarModeloDaEsteira(); if (!cardAtual?.card) lembrarEscolha(); return; }
   pedirTroca(e.target.value); if (ehClaudeCode(e.target.value)) { atualizarEstadoClaudeCode(); atualizarEscrita(); }
 });
 $('troca-sim').addEventListener('click', () => fecharTroca(true));
@@ -3913,8 +4010,8 @@ $('troca-nao').addEventListener('click', () => fecharTroca(false));
 $('troca-modelo').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); fecharTroca(false); } });
 $('escolher-esforco').addEventListener('change', e => {
   if (comEsteira() && cardAtual?.card) { trocarEsforcoDoCard(e.target.value); return; }
-  if (comEsteira()) { escolhaDoPedido = { ...escolhaDoPedido, esforco: e.target.value }; pintarModeloDaEsteira(); return; }
-  esforcoAtual = e.target.value; persistir({ escolha: true });
+  if (comEsteira()) { escolhaDoPedido = { ...escolhaDoPedido, esforco: e.target.value }; pintarModeloDaEsteira(); lembrarEscolha(); return; }
+  esforcoAtual = e.target.value; persistir({ escolha: true }); lembrarEscolha();
 });
 $('hist-mais').addEventListener('click', () => {
   histTudo = !histTudo;

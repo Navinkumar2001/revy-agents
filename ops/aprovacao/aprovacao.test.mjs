@@ -113,6 +113,22 @@ test("publica leva o tipo", () => {
   assert.equal(publica(base).tipo, null);
 });
 
+// O cartão do chat só nasce do evento "aprovacao" nos passos do turno. Com `{ tipo: "aprovacao", ...publica(r) }` o tipo do
+// pedido (null) apagava o do evento e o pedido do WhatsApp vindo do OpenClaw nunca aparecia no chat (20 dez).
+test("eventoDaAprovacao: o pedido gravado nos passos vira cartão no chat, com qualquer tipo de pedido", async () => {
+  const { eventoDaAprovacao } = await import("./aprovacao.mjs");
+  const { juntar, novoPassos } = await import("../../site/publico/passos.mjs");
+  const base = { id: "0123456789abcdef", agente: "dono1", sessao: "s1", tool: "whatsapp_dono1__acao_enviar_mensagem", titulo: "Você quer mandar esta mensagem no WhatsApp?", onde: "Seu WhatsApp", detalhes: [["Para", "Fulano, +55 11 90000-0000"], ["Mensagem", "que horas?"]], criado: 1, expira: Date.now() + 60_000, estado: "pendente" };
+  for (const tipo of [undefined, null, "review", "liberar"]) {
+    const ev = eventoDaAprovacao({ ...base, ...(tipo !== undefined && { tipo }) });
+    assert.equal(ev.tipo, "aprovacao", String(tipo));
+    const e = novoPassos(); juntar(e, [{ tipo: "inicio" }, JSON.parse(JSON.stringify(ev))]);
+    assert.deepEqual(e.aprovacoes.map((a) => a.id), ["0123456789abcdef"], String(tipo));
+  }
+  // o resto é o de publica
+  assert.deepEqual({ ...eventoDaAprovacao(base), tipo: null }, publica(base));
+});
+
 test("publicaComReview: o pedido de review leva corpo, comentários, url e texto; nunca id do rascunho, cabeça nem assinatura", () => {
   const r = pedidoDeReview({
     cron: { id: "r1" }, pessoa: "dono1", slug: "acme/app", numero: 7, autor: "ana", url: "https://github.com/acme/app/pull/7",

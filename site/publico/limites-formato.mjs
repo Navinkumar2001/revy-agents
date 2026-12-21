@@ -19,6 +19,13 @@ export function restante(uso) {
   return Math.max(0, Math.min(100, Math.round((1 - uso) * 100)));
 }
 
+// Porcentagem já gasta, inteira entre 0 e 100: é o que toda tela mostra ("semana: 45% usado").
+export function usado(uso) {
+  if (!Number.isFinite(uso)) return null;
+  return Math.max(0, Math.min(100, Math.round(uso * 100)));
+}
+export const textoUsado = (rotulo, uso) => (Number.isFinite(uso) ? `${rotulo}: ${usado(uso)}% usado` : null);
+
 // A mesma régua do medidor de Consumo: verde; âmbar com 20% ou menos sobrando; rosa quando acabou.
 export function estadoDoRestante(pct) {
   if (pct == null) return 'sem';
@@ -30,15 +37,19 @@ export function estadoDoRestante(pct) {
 // Janela vencida (a renovação passou depois da última leitura) ou sem medida não ganha número: pede leitura nova.
 export function linhaDaJanela(janela, agora = Date.now()) {
   const nome = NOME_DA_JANELA[janela?.id] ?? 'Janela';
-  const pct = janela?.vencida ? null : restante(janela?.uso);
+  const pct = janela?.vencida ? null : restante(janela?.uso), gasto = pct == null ? null : usado(janela?.uso);
   if (pct == null) {
     const renova = janela?.vencida ? 'Renovou depois da última leitura' : 'Sem leitura';
     return { nome, pct: null, estado: 'sem', renova, rotulo: `${nome}: ${renova}.` };
   }
   const falta = tempoAte(janela?.renovaEm, agora);
   const renova = janela?.renovaEm == null ? '' : falta === 'menos de 1m' ? 'Renova em menos de 1m' : `Renova em ${falta}`;
-  return { nome, pct, estado: estadoDoRestante(pct), renova, rotulo: `${nome}: ${pct}% livre.${renova ? ` ${renova}.` : ''}` };
+  return { nome, pct, usado: gasto, estado: estadoDoRestante(pct), renova, rotulo: `${nome}: ${gasto}% usado.${renova ? ` ${renova}.` : ''}` };
 }
+
+// O nome que a tela mostra do provedor: o Claude é o que a pessoa conhece; o plano de outros modelos ("OpenCode Go")
+// só aparece com os detalhes técnicos ligados.
+export const nomeDoProvedor = (p, tecnico) => (p?.id === 'claude' || tecnico ? p?.nome : 'Outros modelos');
 
 // Leitura velha: mais de 30 min, nenhuma leitura, ou alguma janela que renovou depois dela. O cartão relê sozinho ao abrir.
 export const VELHA_MS = 30 * 60_000;

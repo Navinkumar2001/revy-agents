@@ -37,7 +37,8 @@ process.stdin.on("end", async () => {
     const r = await esperarAprovacao({
       registro: registroNoBanco(bancoPreguicoso({ raiz })), entrada, sessao, tool, params: e.tool_input ?? {},
       pessoas: lerPessoas(raiz), lerAgentes: () => lerAgentes(raiz), raiz, conexoes,
-      aoPedido: (pedido) => registrarPasso(estado, sessao, { tipo: "aprovacao", ...pedido }),
+      // `pedido` é publica(): o `tipo` dele (do pedido) vem antes, para o do evento valer (aprovacao.mjs eventoDaAprovacao).
+      aoPedido: (pedido) => registrarPasso(estado, sessao, { ...pedido, tipo: "aprovacao" }),
     });
     if (!r.passa) return negar(r.motivo);
     process.exit(0);

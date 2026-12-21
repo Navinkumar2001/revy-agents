@@ -19,9 +19,13 @@ export function urlDaDecisao(a, decisao) {
 // Pedido de colaborador (aprovador) sempre vai por POST: o dono não abre a conversa dele.
 // Painel: navega e devolve { navegou: true }. Outros caminhos: POST e devolve { ok, erro }.
 // `evento`: só para review aceito (APPROVE ou REQUEST_CHANGES); sem ele o envio é comentário.
+// O painel reiniciou (deploy) e o csrf mudou: o 403 `codigo: 'csrf'` pega o novo (`pegarCsrf({ renovar: true })`) e
+// manda de novo, uma vez, como o `pedir` da conversa.
 export async function decidirPedido(a, decisao, pegarCsrf, evento) {
   if (a.caminho === 'painel' && !a.aprovador) { location.href = urlDaDecisao(a, decisao); return { navegou: true }; }
-  const r = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': await pegarCsrf() }, body: JSON.stringify({ id: a.id, decisao, ...(evento && a.tipo === 'review' && decisao === 'aceitar' ? { evento } : {}) }) });
-  const d = await r.json().catch(() => ({}));
+  const corpo = JSON.stringify({ id: a.id, decisao, ...(evento && a.tipo === 'review' && decisao === 'aceitar' ? { evento } : {}) });
+  const mandar = async (csrf) => { const r = await fetch('/api/aprovacoes/decidir', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Painel-CSRF': csrf }, body: corpo }); return { r, d: await r.json().catch(() => ({})) }; };
+  let { r, d } = await mandar(await pegarCsrf());
+  if (r.status === 403 && d.codigo === 'csrf') ({ r, d } = await mandar(await pegarCsrf({ renovar: true })));
   return { ok: r.ok, erro: d.erro };
 }
