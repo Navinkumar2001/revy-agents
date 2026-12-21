@@ -3,13 +3,15 @@
 //   motor/     o motor deste repo (arquivos do git, sem testes, desktop/, docs/ e landing/) com o node_modules de produção
 //   mingit/    o Git para Windows mínimo, com uma cópia do sh.exe (bash 5) chamada bash.exe
 //   postgres/  os binários do embedded-postgres, sem as DLLs do pgAdmin
-//   npm/       o npm que baixa o OpenClaw e o Claude Code na primeira abertura (o Electron não traz npm)
+//   npm/       o npm que baixa o Claude Code na primeira abertura (o Electron não traz npm), e o OpenClaw se o de openclaw/ falhar
+//   openclaw/  o OpenClaw da versão fixa do motor já instalado, num tgz só, e a ficha dele (desktop/local/openclaw-pronto.mjs)
 // Rodar de novo refaz o motor e o resto só se falta. Uso: npm run recursos (só no Windows; no Mac não faz nada)
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { nomeDaFicha, nomeDoPacote, tarDoWindows } from "./local/openclaw-pronto.mjs";
 
 const DESKTOP = dirname(fileURLToPath(import.meta.url));
 const REPO = join(DESKTOP, "..");
@@ -76,6 +78,42 @@ function npm() {
   cpSync(join(DESKTOP, "node_modules", "npm"), pasta, { recursive: true });
 }
 
+// O OpenClaw como o app instalaria na primeira abertura (o mesmo npm, a mesma linha), num tgz. Os módulos nativos dele vêm
+// prontos para win32-x64 (N-API), então o Node que roda este script serve. Os .map (uns 6 mil arquivos que nada lê para
+// rodar) ficam de fora: menos arquivo para gravar. Extrair o tgz na primeira abertura leva segundos; o npm, minutos.
+function openclaw() {
+  const pasta = join(SAIDA, "openclaw");
+  const versao = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")).brain.openclaw;
+  const [pacote, ficha] = [join(pasta, nomeDoPacote(versao)), join(pasta, nomeDaFicha(versao))];
+  if (existsSync(pacote) && existsSync(ficha)) return passo(`openclaw ${versao} já está`);
+  passo(`instalando o OpenClaw ${versao}`);
+  rmSync(pasta, { recursive: true, force: true }); // a versão de antes não vai junto
+  const montando = join(SAIDA, "openclaw-montando");
+  rmSync(montando, { recursive: true, force: true });
+  mkdirSync(montando, { recursive: true });
+  const r = spawnSync(process.execPath, [join(DESKTOP, "node_modules", "npm", "bin", "npm-cli.js"), "install", "--prefix", montando, "--no-fund", "--no-audit", "--save-exact", `openclaw@${versao}`], {
+    cwd: montando, stdio: "inherit",
+  });
+  if (r.status !== 0) throw new Error(`npm não instalou o OpenClaw ${versao}`);
+  let mapas = 0;
+  const tirarMapas = (d) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) tirarMapas(p);
+      else if (e.name.endsWith(".map")) { rmSync(p); mapas++; }
+    }
+  };
+  tirarMapas(montando);
+  passo(`openclaw: ${mapas} .map fora; empacotando`);
+  mkdirSync(pasta, { recursive: true });
+  const tar = tarDoWindows();
+  execFileSync(tar, ["-czf", pacote, "-C", montando, "."], { stdio: ["ignore", "ignore", "ignore"] });
+  const entradas = execFileSync(tar, ["-tzf", pacote], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split(/\r?\n/).filter(Boolean).length;
+  writeFileSync(ficha, `${JSON.stringify({ versao, entradas })}\n`);
+  rmSync(montando, { recursive: true, force: true });
+  passo(`openclaw: ${entradas} entradas`);
+}
+
 // O modo local só existe no Windows (MinGit e Postgres windows-x64). No Mac o app é só a janela do servidor: nada a montar.
 if (process.platform !== "win32") {
   passo("fora do Windows não há modo local: nada a preparar");
@@ -85,5 +123,6 @@ mkdirSync(SAIDA, { recursive: true });
 await mingit();
 postgres();
 npm();
+openclaw();
 if (!process.argv.includes("--sem-motor")) motor();
 passo(`pronto (versão do app ${JSON.parse(readFileSync(join(DESKTOP, "package.json"), "utf8")).version})`);

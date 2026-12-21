@@ -2,7 +2,8 @@
 // Usa as mesmas funções do instalador por terminal (ops/operacao/instalar-*.mjs): nada de lógica de workspace duplicada.
 //
 //   <node> tarefa.mjs workspace   cria ou completa o workspace (modelo, git, dono, .env, primeiro commit, senha)
-//   <node> tarefa.mjs baixar      OpenClaw na versão fixa do motor e Claude Code na versão fixa do app, na pasta de dados
+//   <node> tarefa.mjs baixar      OpenClaw na versão fixa do motor (do instalador, ou pelo npm) e Claude Code na versão fixa
+//                                 do app, na pasta de dados
 //   <node> tarefa.mjs migrar      cria a base `brain` se falta e roda as migrações
 //   <node> tarefa.mjs parar       mata serviços deste workspace (para o app subir de novo)
 //
@@ -13,6 +14,7 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { extrairComTar, pacoteDaVersao } from "./openclaw-pronto.mjs";
 import { fracaoDoArquivo, leitorDoNpm, npmQueConta } from "./progresso-npm.mjs";
 
 const dizer = (objeto) => process.stdout.write(`${JSON.stringify(objeto)}\n`);
@@ -84,11 +86,34 @@ async function tamanhoNoRegistro(pacote, versao) {
   } catch { return null; }
 }
 
-async function baixar({ motor, runtime, claude, claudeCode, node, npm }) {
+// O OpenClaw que veio no instalador (resources/openclaw/), se é da versão fixa: segundos em vez de minutos. Devolve null
+// se ficou pronto, ou por que não (aí vai o npm, que é a reserva).
+async function doInstalador(R, motor, fixa, pasta) {
+  const pacote = pacoteDaVersao(pasta, fixa);
+  if (!pacote) return "o instalador não trouxe esta versão";
+  const texto = "Só na primeira vez";
+  const avisar = avisosDe("openclaw", texto);
+  avisar({ fracao: 0, teto: 0.1 });
+  const aoAndar = (f) => avisar({ fracao: Math.round(f * 1000) / 1000, teto: Math.min(0.99, Math.round((f + 0.1) * 1000) / 1000) });
+  try {
+    await R.instalarDoPacote({ motor, arquivo: pacote.arquivo, extrair: extrairComTar({ entradas: pacote.entradas, aoAndar }) });
+  } catch (e) {
+    avisar.fim();
+    return String(e?.message ?? e);
+  }
+  avisar.fim();
+  progresso("openclaw", texto, { fracao: 1, teto: 1 });
+  return null;
+}
+
+async function baixar({ motor, runtime, claude, claudeCode, node, npm, openclawPronto }) {
   const R = await doMotor(motor, "ops/operacao/instalar-runtime.mjs");
   const fixa = R.versaoFixa(motor);
+  let openclaw = "em-dia", semInstalador = null;
   if (R.runtimeEmDia(motor)) progresso("openclaw", "Já está aqui", { fracao: 1, teto: 1 });
+  else if (!(semInstalador = await doInstalador(R, motor, fixa, openclawPronto))) openclaw = "instalador";
   else {
+    openclaw = "npm";
     const texto = "Na primeira vez leva uns minutos";
     progresso("openclaw", texto, { fracao: 0, teto: 0.12 });
     const avisar = avisosDe("openclaw", texto);
@@ -133,7 +158,7 @@ async function baixar({ motor, runtime, claude, claudeCode, node, npm }) {
     if (r.status !== 0 || !existsSync(exe)) throw new Error(`o Claude Code não foi baixado: ${r.stderr.split(/\r?\n/).filter((l) => l.trim()).pop() ?? "sem detalhe"}`);
     progresso("claude", texto, { fracao: 1, teto: 1 });
   }
-  dizer({ ok: true, runtime, claude: exe });
+  dizer({ ok: true, runtime, claude: exe, openclaw, ...(semInstalador ? { semInstalador } : {}) });
 }
 
 async function migrar({ motor, url }) {

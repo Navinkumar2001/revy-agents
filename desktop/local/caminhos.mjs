@@ -1,4 +1,5 @@
-// Onde estão as peças que vão dentro do app (motor, Postgres, MinGit, npm) e as que ele baixa na pasta de dados.
+// Onde estão as peças que vão dentro do app (motor, Postgres, MinGit, npm, o OpenClaw empacotado) e as que ele põe na
+// pasta de dados.
 // Empacotado, tudo fica em resources/ (fora do asar: são programas e scripts que outro processo roda). No
 // desenvolvimento, vêm do repo: o motor é a pasta acima de desktop/, e o MinGit sai do `npm run recursos`.
 import { existsSync } from "node:fs";
@@ -14,6 +15,7 @@ export function recursos({ resourcesPath = process.resourcesPath, existe = exist
       postgres: join(resourcesPath, "postgres", "bin"),
       mingit: join(resourcesPath, "mingit"),
       npm: join(resourcesPath, "npm", "bin", "npm-cli.js"),
+      openclaw: join(resourcesPath, "openclaw"),
     };
   }
   return {
@@ -21,6 +23,7 @@ export function recursos({ resourcesPath = process.resourcesPath, existe = exist
     postgres: join(DESKTOP, "node_modules", "@embedded-postgres", "windows-x64", "native", "bin"),
     mingit: join(DESKTOP, "recursos", "mingit"),
     npm: join(DESKTOP, "node_modules", "npm", "bin", "npm-cli.js"),
+    openclaw: join(DESKTOP, "recursos", "openclaw"),
   };
 }
 
