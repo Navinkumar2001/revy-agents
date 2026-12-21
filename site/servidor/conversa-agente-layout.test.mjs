@@ -3476,10 +3476,16 @@ test('bloco v2: um agente novo, de id inventado, ganha o mesmo bloco (nada por n
 });
 
 // O topo do que foi tocado, medido na tela, depois de o conteúdo entrar e de a conversa reagir.
-// Medir num passo só (achar e medir juntos): o bloco ao vivo remonta o que tem dentro a cada leitura com evento novo (atualizarCartao),
-// e o stub devolve os eventos em toda leitura de 250 ms. O locator.evaluate acha o nó e mede depois, em duas idas: quando a
+// Só vale a medida de um nó ligado. O bloco ao vivo remonta o que tem dentro a cada leitura com evento novo (atualizarCartao), e o
+// stub devolve os eventos em toda leitura de 250 ms. O Playwright acha o nó e mede em duas idas (evaluate e evaluateAll): quando a
 // remontagem caía no meio, media o nó já solto (topo 0) e o teste falhava com "fechar não pula", com o recolhível novo no lugar.
-const topoDe = (l) => l.evaluateAll((els) => els[0]?.getBoundingClientRect().top ?? NaN);
+// Nó solto: acha de novo (o locator resolve outra vez) e mede o que está na tela.
+// `medir` devolve null com o nó solto.
+const doLigado = async (medir) => {
+  for (let i = 0; i < 20; i++) { const r = await medir(); if (r !== null) return r; }
+  throw new Error('o nó não parou ligado em 20 tentativas');
+};
+const topoDe = (l) => doLigado(() => l.evaluate((e) => (e.isConnected ? e.getBoundingClientRect().top : null)));
 // O topo do recolhível no clique, lido do alvo do próprio clique (o nó que existia naquela hora).
 const marcarTopoNoClique = (p) => p.evaluate(() => document.addEventListener('click', (e) => { window.__topoNoClique = e.target.closest('summary')?.getBoundingClientRect().top; }, { once: true, capture: true }));
 test('bloco v2: abrir um recolhível deixa o que foi clicado no lugar e abre para baixo, também com a conversa no fim', { ...sem, timeout: 90_000 }, async (t) => {
@@ -3497,7 +3503,7 @@ test('bloco v2: abrir um recolhível deixa o que foi clicado no lugar e abre par
     await r.p.waitForTimeout(700); // passos novos chegam a cada 0,7 s
     const depois = await topoDe(alvo);
     assert.ok(Math.abs(depois - antes) <= 2, `o recolhível ${await alvo.innerText().then((x) => x.slice(0, 30))} ficou no lugar (${antes} → ${depois})`);
-    const aberto = await alvo.evaluateAll(([s]) => { const d = s.closest('details'); const dentro = d.querySelector(':scope > :not(summary)'); return { open: d.open, abaixo: dentro ? dentro.getBoundingClientRect().top >= s.getBoundingClientRect().bottom - 1 : true }; });
+    const aberto = await doLigado(() => alvo.evaluate((s) => { if (!s.isConnected) return null; const d = s.closest('details'); const dentro = d.querySelector(':scope > :not(summary)'); return { open: d.open, abaixo: dentro ? dentro.getBoundingClientRect().top >= s.getBoundingClientRect().bottom - 1 : true }; }));
     assert.deepEqual(aberto, { open: true, abaixo: true });
     // Fechar também não pula: o recolhível fica onde estava.
     await marcarTopoNoClique(r.p);
