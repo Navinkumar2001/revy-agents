@@ -1,4 +1,5 @@
 import { lerPassos } from '../../ops/agente/passos.mjs';
+import { ehFalhaDoGateway, fraseDaFalhaDefinitiva } from './falha-do-modelo.mjs';
 import { registrarTempo, tempoDoTurno } from '../../ops/operacao/tempos.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -400,6 +401,8 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       // O falso dos testes devolve só o texto.
       const resposta = typeof bruta === 'string' ? { texto: bruta, custo: null, modelo: null } : bruta;
       if (typeof resposta?.texto !== 'string' || !resposta.texto.trim()) throw new Error('resposta vazia');
+      // O pedido ao modelo falhou e o OpenClaw pôs o aviso dele no lugar da fala: é erro, não resposta.
+      if (ehFalhaDoGateway(resposta.texto)) throw new Error(resposta.texto.trim().split('\n')[0]);
       return { mensagem: mascarar(resposta.texto, segredos()), custo: resposta.custo, modelo: resposta.modelo ?? escolha?.modelo ?? null, uso: resposta.uso ?? null };
     } catch (e) {
       if (sinal?.aborted) {
@@ -412,8 +415,10 @@ export function criarAgente({ raiz, perguntar, env = process.env, segredos = seg
       }
       console.error(`Painel: o agente falhou: ${e?.message ?? e}`);
       registrarErro(raiz, { pessoa: atual.dono, origem: 'agente', tipo: 'painel', frase: 'gateway não respondeu ao painel' });
-      // Depois de um reinício o gateway leva uns 3 min para aceitar conversa: não é defeito, é espera.
-      const falha = SUBINDO.test(e?.message ?? '') ? erro(503, 'O agente está iniciando. Tente de novo em um minuto.') : erro(502, 'O agente não conseguiu responder. Tente novamente.');
+      // Depois de um reinício o gateway leva uns 3 min para aceitar conversa: não é defeito, é espera. O 4xx definitivo do
+      // provedor (o modelo saiu do ar) diz o nome do modelo escolhido e manda trocar.
+      const definitiva = fraseDaFalhaDefinitiva(e?.message, escolha?.modelo, env);
+      const falha = SUBINDO.test(e?.message ?? '') ? erro(503, 'O agente está iniciando. Tente de novo em um minuto.') : erro(502, definitiva ?? 'O agente não conseguiu responder. Tente novamente.');
       falhas.anotar(atual.dono, conversa, falha.message);
       throw falha;
     } finally { ocupados.delete(trava); }

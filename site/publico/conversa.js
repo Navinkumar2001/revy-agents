@@ -2826,7 +2826,7 @@ async function agirNoCard(rota, extra = {}) {
   for (const b of ponta.querySelectorAll('button')) b.disabled = true;
   let ok = false, sinal = null;
   if (RECOMECA.has(rota)) { for (const x of filhos) x.hidden = true; sinal = falaDeEspera({ tipo: 'trabalhando', texto: 'Começando…' }); ponta.append(sinal); ponta.hidden = false; rolar(true); }
-  try { await pedir(rota, { numero: c.card.numero, ...extra }); $('chat-erro').hidden = true; ok = true; }
+  try { await pedir(rota, { numero: c.card.numero, ...extra }); $('chat-erro').hidden = true; ok = true; avisarSino(); }
   catch (e) {
     erroDoChat(e.message);
     if (sinal) { sinal.remove(); for (const x of filhos) x.hidden = false; for (const b of ponta.querySelectorAll('button')) b.disabled = false; }
@@ -2868,10 +2868,15 @@ async function tiqueDoCard() {
   if (document.hidden || !cardAtual) return;
   await atualizarCard();
 }
-// A bolinha de cada card na lista. O card aberto muda na hora (definirCard); os outros, na releitura de 10 s.
+// O sino (notificacoes.js) relê sozinho só a cada 45 s e ao voltar à aba: o card que esta página viu mudar (cancelado, respondido,
+// retomado, aqui ou em outro lugar) pede a releitura na hora, para o item não ficar no sino até recarregar.
+const avisarSino = () => document.dispatchEvent(new Event('painel-sino'));
+// A bolinha de cada card na lista. O card aberto muda na hora (definirCard); os outros, na releitura de 10 s. A primeira leitura de
+// um card só marca; a mudança depois dela avisa o sino.
 const bolinhas = new Map(); // conversa -> trabalhando | voce | fila | null
 function marcarBolinha(id, card) {
   const b = bolinhaDoCard(card); if (bolinhas.has(id) && bolinhas.get(id) === b) return false;
+  if (bolinhas.has(id)) avisarSino();
   bolinhas.set(id, b); return true;
 }
 // `junto`: a da abertura, que pode já estar no ar (abrir); a do relógio vai sempre à rede.
@@ -3240,7 +3245,9 @@ async function enviar(evento, daFila) {
   if (!daFila && !somenteLeitura && !skillEscolhida && !pend.length && ehSim(texto) && await aprovarPeloSim()) return;
   // Turno do Claude Code em curso: a mensagem vai a ele e entra na próxima pausa entre passos. Com skill escolhida, a fila de
   // sempre (a skill abre um turno próprio).
-  if (!daFila && ocupada()) { if ((texto || pend.length) && !$('enviar').disabled) { if (ouveNoMeio(conversa) && !skillEscolhida) enviarCampoNoMeio(); else porNaFila(conversa, { texto, skill: skillEscolhida, anexos: refsDosPendentes() }); } return; }
+  // O item que veio do Editar volta à fila no lugar dele (não vai ao turno em curso como mensagem do meio).
+  const edicao = !daFila && edicaoDaFila?.conversa === conversa ? edicaoDaFila : null;
+  if (!daFila && ocupada()) { if ((texto || pend.length) && !$('enviar').disabled) { if (ouveNoMeio(conversa) && !skillEscolhida && !edicao) enviarCampoNoMeio(); else porNaFila(conversa, { texto, skill: skillEscolhida, anexos: refsDosPendentes() }, edicao); } return; }
   if (ocupada() || !agente?.disponivel || (!texto && !(daFila ? daFila.anexos?.length : pend.length)) || (!daFila && $('enviar').disabled)) return;
   const criar = !daFila && criando ? criacao() : undefined;
   if (!daFila && criando && !criar) { $('criar-nome').focus(); return; }
@@ -3249,7 +3256,7 @@ async function enviar(evento, daFila) {
   // A resposta volta para esta conversa mesmo que a pessoa abra outra no meio.
   const id = conversa, abortar = new AbortController();
   $('chat-erro').hidden = true; falhas.delete(id);
-  if (!daFila) soltarFila(id);
+  if (!daFila) { soltarFila(id); edicaoDaFila = null; }
   const skill = daFila ? (daFila.skill ?? null) : skillEscolhida;
   // A conta sai antes de o chip da skill sumir, e a conversa fica nela dali em diante (o Claude retoma a sessão dela).
   const contaDoEnvio = usaConta(modeloAtual) && contasLigadas() ? contaPara(skill).conta : undefined;
@@ -3418,9 +3425,10 @@ function soltarFila(id) {
   const t = emCurso.get(id); if (t) t.segurarFila = false;
   if (filas.motivoDaParada(id) === 'parar') filas.retomar(id);
 }
-function porNaFila(id, item) {
+function porNaFila(id, item, edicao = null) {
   soltarFila(id);
-  filas.por(id, item);
+  filas.por(id, item, { antesDe: edicao?.antesDe ?? [] });
+  if (edicao) edicaoDaFila = null;
   // Os anexos foram com o item: o campo fica vazio (os arquivos continuam no servidor).
   $('pedido').value = ''; escolher(null); fecharSlash(); if (item.anexos?.length) limparAnexos();
   pintarFila(); controles(); rolar(true); // a bolha nova aparece no fim da conversa
@@ -3451,6 +3459,7 @@ function agoraJa() {
   }
   if ((texto || pend.length) && !$('enviar').disabled) {
     const anexos = refsDosPendentes();
+    edicaoDaFila = null; // o Rodar agora manda o campo para a frente: o lugar antigo do item editado não vale mais
     filas.adiantar(conversa, { texto, skill: skillEscolhida, anexos }); $('pedido').value = ''; escolher(null); fecharSlash(); if (anexos.length) limparAnexos(); pintarFila();
     return pararTurno({ seguir: true });
   }
@@ -3479,8 +3488,13 @@ function rodarAgora(idItem) {
 // o item pelo id, nunca pela posição: outra aba pode ter mandado, tirado ou editado um item desde o desenho; o que já não existe
 // não faz nada. O desenho do item é o mesmo da mensagem que espera na conversa de card (fila-lista.mjs).
 let filaAberta = null;
+// Item da fila que foi para o campo pelo Editar: { conversa, antesDe } (os ids dos que vinham depois dele). O próximo envio do
+// campo nesta conversa o devolve a esse lugar, não ao fim. Vale uma vez: qualquer envio do campo o consome.
+let edicaoDaFila = null;
 function editarDaFila(idItem) {
+  const fila = filas.itens(conversa), pos = fila.findIndex(item => item.id === idItem);
   const tirado = filas.tirar(conversa, idItem); if (!tirado) { filaAberta = null; pintarFila(); return; }
+  edicaoDaFila = { conversa, antesDe: fila.slice(pos + 1).map(item => item.id) };
   const campo = $('pedido');
   if (tirado.texto) campo.value = campo.value.trim() ? `${campo.value.trimEnd()}\n${tirado.texto}` : tirado.texto;
   if (tirado.skill && !skillEscolhida) escolher(tirado.skill);

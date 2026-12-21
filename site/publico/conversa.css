@@ -2,7 +2,9 @@
 /* Tamanho do texto: --fs vem do tema.js (A− / A+, 15 a 22px, padrão 17). Tudo do chat é medido em --u, o px de antes
    (desenhado para 15px) vezes a escala, para texto, campo, botões, passos e coluna crescerem juntos. */
 :root{--u:calc(var(--fs,17px)/15)}
-.editor-page .conversa-workspace{position:relative;display:flex;gap:0;overflow:hidden;border:0;border-radius:0;background:var(--bg)}
+/* `clip`, não `hidden`: o hidden ainda rola por código (um scrollIntoView, o foco), e o painel inteiro subia escondido, com o
+   campo de mensagem parando no meio da tela. Quem rola é só a conversa (.cv-rolagem). */
+.editor-page .conversa-workspace{position:relative;display:flex;gap:0;overflow:hidden;overflow:clip;border:0;border-radius:0;background:var(--bg)}
 .cv-icone{display:inline-grid;place-items:center;width:calc(36*var(--u));min-height:calc(36*var(--u));height:calc(36*var(--u));padding:0;border:0;border-radius:calc(10*var(--u));background:transparent;color:var(--muted);transition:background .18s,color .18s}
 .editor-page .cv-icone:hover:not(:disabled){background:var(--hover);color:var(--ink);border:0}
 
@@ -132,7 +134,10 @@
 @media (pointer:coarse){.agente-motivo-acao{min-height:calc(44*var(--u))}}
 
 /* mensagens */
-.cv-rolagem{flex:1;min-height:0;overflow-y:auto;padding:calc(12*var(--u)) max(var(--cv-margem),calc((100% - var(--cv-teto))/2)) calc(24*var(--u));scroll-behavior:auto;overscroll-behavior:contain;overflow-anchor:none /* quem decide se a conversa rola é o rolar(); o navegador não acompanha o fim sozinho */}
+/* `position:relative`: o que é absoluto dentro da conversa (os rótulos .visually-hidden dos cartões) fica preso a ela e rola com
+   ela. Sem isso, o bloco de contenção era o .cv-pane: o rótulo ficava fora da rolagem, na altura dele na conversa, e o painel
+   ganhava milhares de px de sobra escondida (8.856 px numa conversa longa). */
+.cv-rolagem{position:relative;flex:1;min-height:0;overflow-y:auto;padding:calc(12*var(--u)) max(var(--cv-margem),calc((100% - var(--cv-teto))/2)) calc(24*var(--u));scroll-behavior:auto;overscroll-behavior:contain;overflow-anchor:none /* quem decide se a conversa rola é o rolar(); o navegador não acompanha o fim sozinho */}
 .cv-msg{margin-bottom:calc(28*var(--u));font-size:calc(15*var(--u));line-height:1.75;overflow-wrap:anywhere;animation:entra .28s var(--mola)}
 @keyframes entra{from{opacity:0;transform:translateY(calc(6*var(--u)))}to{opacity:1;transform:none}}
 .cv-msg.user{display:flex;justify-content:flex-end}

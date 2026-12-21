@@ -19,6 +19,7 @@ import { listaSoLeitura, nomeDaPasta, remotoSoLeitura, slugSoLeitura } from '../
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
 import { configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao, configuracaoRestrita, soLeituraEm } from '../../ops/claude-code/permissoes.mjs';
+import { fraseDaFalhaDefinitiva, nomeDoModelo } from './falha-do-modelo.mjs';
 import { PEDIDO_DE_RESUMO, conferirResumo, notaDaSkill, notaDoProjeto, notaDoResumo, pastasDoContexto, projetoDaConversa, resumoDaResposta } from './contexto-da-conversa.mjs';
 import { NAVEGADORES, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao } from '../../ops/claude-code/navegadores.mjs';
 import { configMcpProspeccao } from '../../ops/claude-code/prospeccao-mcp.mjs';
@@ -302,11 +303,17 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
   // falhou no resultado confere o estado da conta de novo, para a dica certa; `dica()` é a do login quando o rodar lançou.
   // O login que venceu: a conta com nome leva a dica dela; no app, a dica do app; no resto, a frase do seletor.
   const fraseDoLogin = (conta, dica) => (ligado() && conta !== 'pessoal' ? `O login da conta ${conta} expirou. ${dica}` : dica === DICA_LOGIN_APP ? `O login do Claude expirou. ${dica}` : LOGIN_EXPIROU);
-  async function falhaDoClaude(falha, { lancou, deepseek, conta, dica }) {
+  // `modelo`: o ref do turno; a frase diz o nome dele como o seletor mostra (o Ember que falhou não vira "o Claude"). O 4xx
+  // definitivo do provedor (o modelo saiu do ar, o pedido não passa) é `tipo: 'modelo'`: repetir não resolve, a frase manda trocar.
+  async function falhaDoClaude(falha, { lancou, deepseek, conta, dica, modelo }) {
+    const nome = nomeDoModelo(modelo, env);
     if (lancou) {
       const texto = falha?.message ?? '';
-      if (deepseek) return /api key|auth|401|403/i.test(texto) ? { tipo: 'chave', frase: CHAVE_RECUSADA } : { tipo: 'outro', frase: 'O DeepSeek não conseguiu responder. Tente novamente.' };
-      return /login|auth|credential/i.test(texto) ? { tipo: 'login', frase: fraseDoLogin(conta, await dica()) } : { tipo: 'outro', frase: 'O Claude não conseguiu responder. Tente novamente.' };
+      if (deepseek && /api key|auth|401|403/i.test(texto)) return { tipo: 'chave', frase: CHAVE_RECUSADA };
+      if (!deepseek && /login|auth|credential/i.test(texto)) return { tipo: 'login', frase: fraseDoLogin(conta, await dica()) };
+      const definitiva = fraseDaFalhaDefinitiva(texto, modelo, env);
+      if (definitiva) return { tipo: 'modelo', frase: definitiva };
+      return { tipo: 'outro', frase: `O ${nome} não conseguiu responder. Tente novamente.` };
     }
     const texto = falha?.erro ?? '';
     if (deepseek && /api key|auth|401|403/i.test(texto)) return { tipo: 'chave', frase: CHAVE_RECUSADA };
@@ -315,8 +322,10 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       return { tipo: 'login', frase: fraseDoLogin(conta, e2.dica) };
     }
     // O texto cru do CLI fica no log do painel; na tela, só o que fazer.
-    console.error(`Painel: o Claude Code terminou com erro: ${texto}`);
-    return { tipo: 'outro', frase: 'O Claude não conseguiu terminar. Tente de novo.' };
+    console.error(`Painel: o Claude Code terminou com erro (${nome}): ${texto}`);
+    const definitiva = fraseDaFalhaDefinitiva(texto, modelo, env);
+    if (definitiva) return { tipo: 'modelo', frase: definitiva };
+    return { tipo: 'outro', frase: `O ${nome} não conseguiu terminar. Tente de novo.` };
   }
 
   // Os passos da conversa (o arquivo que a tela lê ao vivo, ops/agente/passos.mjs). `passo(e)` grava um evento e `aoEvento` é o
@@ -575,7 +584,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           guardarUso(e.janelas);
           throw erro(429, fraseDaConta(e.limite));
         }
-        throw doProduto(502, (await falhaDoClaude(e, { lancou: true, deepseek, conta, dica: () => login.dica })).frase);
+        throw doProduto(502, (await falhaDoClaude(e, { lancou: true, deepseek, conta, modelo, dica: () => login.dica })).frase);
       }
       entrada.fase = 'fechando';
       await soltarExecucao(r.erro ? 'interrompida' : 'pronta');
@@ -585,8 +594,8 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           guardarUso(r.janelas);
           throw erro(429, fraseDaConta(r.limite));
         }
-        const f = await falhaDoClaude(r, { lancou: false, deepseek, conta });
-        throw doProduto(f.tipo === 'outro' ? 502 : 503, f.frase);
+        const f = await falhaDoClaude(r, { lancou: false, deepseek, conta, modelo });
+        throw doProduto(f.tipo === 'outro' || f.tipo === 'modelo' ? 502 : 503, f.frase);
       }
       guardarUso(r.janelas);
       // A última linha "Commit: ..." é o resumo para a mensagem do commit; não vai ao dono.
@@ -753,13 +762,17 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     const esforco = CLAUDE_CODE.esforcos.includes(card.esforco) ? card.esforco : null;
     const registro = { dono: card.pessoa, conversa: id, texto, desde: agora(), conta, modelo: deepseek ? card.modelo : CLAUDE_CODE.ref, modeloClaude, esforco, agente: agente && agente !== REVY ? agente : null, card: card.numero, etapa };
     etapas.set(id, registro);
-    // Login expirado ou chave recusada: o motivo do card leva a mesma frase do chat, no lugar do texto cru do CLI. O resto
-    // (silêncio, tempo, limite, cancelamento, sessão sumida e qualquer outro erro) segue como era. Falhar ao ler não troca nada.
+    // Login expirado, chave recusada ou modelo fora do ar (4xx definitivo): o motivo do card leva a mesma frase do chat, no lugar
+    // do texto cru do CLI. O resto (silêncio, tempo, limite, cancelamento, sessão sumida e qualquer outro erro) segue como era,
+    // no nome do modelo do card. Falhar ao ler não troca nada.
     const fraseDaFalha = async (falha, lancou) => {
       if (falha?.cancelado || falha?.limite || SEM_CONVERSA_NA_ESTEIRA.test((lancou ? falha?.message : falha?.erro) ?? '')) return null;
       try {
-        const f = await falhaDoClaude(falha, { lancou, deepseek, conta, dica: async () => (await estado({ forcar: true, conta })).dica });
-        return f.tipo === 'chave' || f.tipo === 'login' ? f.frase : null;
+        const f = await falhaDoClaude(falha, { lancou, deepseek, conta, modelo: card.modelo, dica: async () => (await estado({ forcar: true, conta })).dica });
+        if (f.tipo !== 'outro') return f.frase;
+        // O resto segue com o texto do CLI, mas no nome do modelo do card: a esteira só põe "O Claude terminou com erro:" na
+        // frente do que vem sem `fraseDoPainel`, e o card no DeepSeek ou no Ember não é o Claude.
+        return lancou || !deepseek ? null : `O ${nomeDoModelo(card.modelo, env)} terminou com erro: ${falha?.erro ?? ''}`;
       } catch { return null; }
     };
     // Um processo da etapa por vez: o de antes nesta sessão (parado, no limite, ou o painel que reiniciou) já fechou, e os ajudantes

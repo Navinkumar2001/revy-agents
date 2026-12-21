@@ -86,9 +86,13 @@ export function criarFilas({
     bater: () => bater(),
     // Página saindo (recarregar ou fechar): a próxima carga com este id pode reassumir a fila sem esperar.
     sair: () => bater(true),
-    por(id, item) {
+    // `antesDe`: ids dos itens que vinham depois deste (o Editar devolve o item ao lugar dele). Entra antes do primeiro que
+    // ainda está na fila; nenhum está mais (já rodaram ou saíram), vai para o fim, que é o lugar dele entre os que sobraram.
+    por(id, item, { antesDe = [] } = {}) {
       const fila = ler(id);
-      fila.itens.push(itemGuardado(item, aba));
+      const ids = new Set(antesDe);
+      const i = ids.size ? fila.itens.findIndex(x => ids.has(x.id)) : -1;
+      if (i < 0) fila.itens.push(itemGuardado(item, aba)); else fila.itens.splice(i, 0, itemGuardado(item, aba));
       salvar(id, fila);
     },
     // Volta para a frente e para a fila: o envio falhou e a pessoa decide se segue.

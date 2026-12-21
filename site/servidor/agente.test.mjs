@@ -152,6 +152,21 @@ test('gateway falho: 502 sem vazar texto nem erro, e registra erro fixo', async 
  const log = JSON.stringify(lerErros(raiz, {})); assert.ok(log.length > 2); assert.ok(!log.includes('SEGREDO_GATEWAY') && !log.includes('MINHA_FRASE'));
 });
 
+test('modelo fora do ar (4xx definitivo do provedor): 502 com o nome do modelo escolhido, também quando o OpenClaw põe o aviso no lugar da fala', async t => {
+ const raiz = await fixture(t);
+ const ember = { modelo: 'opencode-go/muse-ember-1.1', esforco: 'max' };
+ const aviso = '⚠️ opencode-go/muse-ember-1.1 request failed (model not found, HTTP 410).';
+ for (const perguntar of [async () => { throw new Error(aviso); }, async () => ({ texto: aviso, custo: null, modelo: null }), async () => { throw new Error('410 Model muse-ember-1.1 has been deprecated. Use muse-ember-1.2 instead.'); }]) {
+  const { post } = await subir(t, raiz, { perguntar });
+  const r = await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, ...ember });
+  assert.equal(r.status, 502); assert.equal((await r.json()).erro, 'O Ember saiu do ar. Escolha outro no seletor.');
+ }
+ // 429 e 5xx não mudam: o motor repete, e o que sobra é a frase de sempre, sem nome de modelo nem "Claude".
+ const { post } = await subir(t, raiz, { perguntar: async () => { throw new Error('⚠️ opencode-go/muse-ember-1.1 request failed (rate limited, HTTP 429). This is usually temporary — try again shortly.'); } });
+ const r = await post('/api/agente/mensagem', { texto: 'oi', conversa: CONVERSA, ...ember });
+ assert.equal(r.status, 502); assert.equal((await r.json()).erro, 'O agente não conseguiu responder. Tente novamente.');
+});
+
 test('gateway subindo ou parado: 503 dizendo que o agente está iniciando', async t => {
  const raiz = await fixture(t);
  for (const msg of ['Gateway not reachable at ws://127.0.0.1:18789 (ECONNREFUSED).', 'Gateway not reachable at ws://127.0.0.1:18789 (ETIMEDOUT).', 'Gateway is still starting (phase: waiting for Gateway health and identity).']) {

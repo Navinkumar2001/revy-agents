@@ -1270,6 +1270,34 @@ test('esteira: Cancelar pede confirmação no botão e só o segundo clique faz 
   assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/cancelar').corpo, { numero: 7 });
 });
 
+test('esteira: cancelar o card tira o item do sino na hora, sem esperar a releitura de 45 s nem voltar à aba', sem, async (t) => {
+  let cancelado = false;
+  const esperando = async (p) => {
+    await p.route('**/api/esteira/esperando', (rota) => rota.fulfill({ json: { itens: cancelado ? [] : [{ numero: 7, titulo: 'Tela travada', tipo: 'travou', conversa: ID(7), agente: 'desenvolvedor-2', atualizado: new Date().toISOString() }] } }));
+    await p.route('**/api/esteira/cancelar', (rota) => { cancelado = true; return rota.fulfill({ json: { ok: true } }); });
+  };
+  const r = await abrir(t, DO_CARD, { preparar: juntos(stubEsteira({ card: CARD() }), esperando) });
+  // Este servidor não tem a fila de propostas (/api/fila dá 503): o card entra no sino mesmo assim.
+  // A gaveta monta na primeira abertura (assíncrono): o Esc só fecha depois que ela abriu, e o teste espera fechar antes de seguir.
+  const noSino = async () => {
+    await r.p.click('#notif-botao'); await r.p.locator('.notif.aberta').waitFor();
+    const titulos = await r.p.locator('#notif-voce .notif-titulo').allTextContents();
+    await r.p.keyboard.press('Escape'); await r.p.locator('.notif-fundo.aberta').waitFor({ state: 'detached' });
+    return titulos;
+  };
+  await r.p.waitForFunction(() => /^\d+$/.test(document.querySelector('#notif-n')?.textContent ?? ''));
+  await r.p.locator('#notif-botao').waitFor();
+  assert.ok((await noSino()).some((x) => x.includes('Tela travada')), 'o card travado está no sino');
+  const antes = Number(await r.p.locator('#notif-n').textContent());
+  await abrirPassos(r);
+  await r.p.locator('#faixa-esteira').getByRole('button', { name: 'Cancelar card', exact: true }).click();
+  await r.p.getByRole('button', { name: 'Confirmar: cancelar o card?' }).click();
+  // Sem foco novo nem aba escondida: só o aviso da página.
+  await r.p.waitForFunction((n) => (document.querySelector('#notif-n')?.textContent || '0') === String(n - 1), antes, { timeout: 3000 });
+  assert.equal((await noSino()).some((x) => x.includes('Tela travada')), false, 'o card cancelado saiu do sino');
+  assert.deepEqual(r.erros, []);
+});
+
 test('esteira: o que a pessoa já respondeu e marcou sobrevive à atualização do card', sem, async (t) => {
   const estado = { card: CARD({ perguntaAberta: PERGUNTA }, { estado: 'grill', etapa: 'grill' }) };
   const r = await abrir(t, DO_CARD, { preparar: stubEsteira(estado) });
@@ -3489,7 +3517,18 @@ test('bloco v2: um agente novo, de id inventado, ganha o mesmo bloco (nada por n
 });
 
 // O topo do que foi tocado, medido na tela, depois de o conteúdo entrar e de a conversa reagir.
-const topoDe = (l) => l.evaluate((e) => e.getBoundingClientRect().top);
+// Só vale a medida de um nó ligado. O bloco ao vivo remonta o que tem dentro a cada leitura com evento novo (atualizarCartao), e o
+// stub devolve os eventos em toda leitura de 250 ms. O Playwright acha o nó e mede em duas idas (evaluate e evaluateAll): quando a
+// remontagem caía no meio, media o nó já solto (topo 0) e o teste falhava com "fechar não pula", com o recolhível novo no lugar.
+// Nó solto: acha de novo (o locator resolve outra vez) e mede o que está na tela.
+// `medir` devolve null com o nó solto.
+const doLigado = async (medir) => {
+  for (let i = 0; i < 20; i++) { const r = await medir(); if (r !== null) return r; }
+  throw new Error('o nó não parou ligado em 20 tentativas');
+};
+const topoDe = (l) => doLigado(() => l.evaluate((e) => (e.isConnected ? e.getBoundingClientRect().top : null)));
+// O topo do recolhível no clique, lido do alvo do próprio clique (o nó que existia naquela hora).
+const marcarTopoNoClique = (p) => p.evaluate(() => document.addEventListener('click', (e) => { window.__topoNoClique = e.target.closest('summary')?.getBoundingClientRect().top; }, { once: true, capture: true }));
 test('bloco v2: abrir um recolhível deixa o que foi clicado no lugar e abre para baixo, também com a conversa no fim', { ...sem, timeout: 90_000 }, async (t) => {
   const r = await abrirDoPrint(t, { altura: 800 });
   await esperarDoPrint(r.p);
@@ -3499,22 +3538,46 @@ test('bloco v2: abrir um recolhível deixa o que foi clicado no lugar e abre par
     await alvo.scrollIntoViewIfNeeded();
     // O que vale é onde o recolhível estava NO CLIQUE. Medir antes do clique falhava às vezes: o fim da conversa (grudado) anda a
     // cada passo novo e o clique do Playwright ainda rola o alvo até o meio quando ele não está estável; o topo lido antes ficava velho.
-    await alvo.evaluate((s) => s.addEventListener('click', () => { window.__topoNoClique = s.getBoundingClientRect().top; }, { once: true, capture: true }));
+    await marcarTopoNoClique(r.p);
     await alvo.click({ position: { x: 60, y: 10 } });
     const antes = await r.p.evaluate(() => window.__topoNoClique);
     await r.p.waitForTimeout(700); // passos novos chegam a cada 0,7 s
     const depois = await topoDe(alvo);
     assert.ok(Math.abs(depois - antes) <= 2, `o recolhível ${await alvo.innerText().then((x) => x.slice(0, 30))} ficou no lugar (${antes} → ${depois})`);
-    const aberto = await alvo.evaluate((s) => { const d = s.closest('details'); const dentro = d.querySelector(':scope > :not(summary)'); return { open: d.open, abaixo: dentro ? dentro.getBoundingClientRect().top >= s.getBoundingClientRect().bottom - 1 : true }; });
+    const aberto = await doLigado(() => alvo.evaluate((s) => { if (!s.isConnected) return null; const d = s.closest('details'); const dentro = d.querySelector(':scope > :not(summary)'); return { open: d.open, abaixo: dentro ? dentro.getBoundingClientRect().top >= s.getBoundingClientRect().bottom - 1 : true }; }));
     assert.deepEqual(aberto, { open: true, abaixo: true });
     // Fechar também não pula: o recolhível fica onde estava.
-    await alvo.evaluate((s) => s.addEventListener('click', () => { window.__topoNoClique = s.getBoundingClientRect().top; }, { once: true, capture: true }));
+    await marcarTopoNoClique(r.p);
     await alvo.click({ position: { x: 60, y: 10 } });
     const antes2 = await r.p.evaluate(() => window.__topoNoClique);
     await r.p.waitForTimeout(400);
     assert.ok(Math.abs((await topoDe(alvo)) - antes2) <= 2, 'fechar não pula');
   }
   assert.deepEqual(r.erros, []);
+});
+
+// O painel da conversa não rola escondido: o que é absoluto dentro da conversa (os rótulos .visually-hidden dos cartões) fica
+// preso à rolagem dela, e o <main> corta em vez de rolar. Antes, o <main> com overflow:hidden ganhava milhares de px de sobra
+// (8.856 numa conversa longa) e um scrollIntoView o rolava: o campo de mensagem parava no meio da tela.
+test('conversa longa: o painel não rola escondido e o campo fica embaixo, mesmo com scrollIntoView, em 1440 e 390', { ...sem, timeout: 90_000 }, async (t) => {
+  for (const [largura, altura] of [[1440, 800], [390, 844]]) {
+    const r = await abrirDoPrint(t, { largura, altura });
+    await esperarDoPrint(r.p);
+    const medir = () => r.p.evaluate(() => {
+      const w = document.querySelector('#workspace'), campo = document.querySelector('.cv-composer').getBoundingClientRect();
+      return { sobra: w.scrollHeight - w.clientHeight, rolado: w.scrollTop, campoNoFim: innerHeight - campo.bottom < 40 && campo.bottom <= innerHeight };
+    });
+    assert.deepEqual(await medir(), { sobra: 0, rolado: 0, campoNoFim: true }, `${largura}: sem sobra escondida`);
+    // O pior caso: rolar até o último rótulo escondido, ao topo da conversa e mandar o <main> rolar por código.
+    await r.p.evaluate(() => {
+      [...document.querySelectorAll('#conversa .visually-hidden')].at(-1)?.scrollIntoView({ block: 'start' });
+      document.querySelector('#conversa .cv-cartao-topo')?.scrollIntoView({ block: 'end' });
+      document.querySelector('#workspace').scrollTop = 5000;
+    });
+    assert.deepEqual(await medir(), { sobra: 0, rolado: 0, campoNoFim: true }, `${largura}: o campo não sai do lugar`);
+    await foto(r.p, `campo-no-fim-${largura}.png`);
+    assert.deepEqual(r.erros, []);
+  }
 });
 
 test('bloco v2: clique de mouse num recolhível não deixa anel; pelo Tab, um anel só', { ...sem, timeout: 60_000 }, async (t) => {
@@ -3743,6 +3806,37 @@ test('fila igual (comum, agente inventado): clipe livre no turno, 2 itens com an
   assert.match(segundo.anexos[0], /recebido-\d{4}-\d\d-\d\d-tela.*\.png$/);
   soltar();
   await r.p.locator('#fila-envio').waitFor({ state: 'hidden' });
+  assert.deepEqual(r.erros, []);
+});
+
+test('fila (comum, agente inventado): Editar o item do meio e mandar de novo o devolve ao mesmo lugar, não ao fim', { ...sem, timeout: 90_000 }, async (t) => {
+  const r = await abrir(t, '/conversa?agente=zq-ajudante-4', { maisAgentes: COMUM_INVENTADO });
+  const soltas = []; r.travar(() => new Promise((ok) => { soltas.push(ok); }));
+  await r.p.locator('#pedido').fill('Turno que segura');
+  await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.digitando').waitFor();
+  const itens = r.p.locator('#fila-envio .cv-fila-item');
+  for (const texto of ['Primeiro', 'Segundo', 'Terceiro']) { await r.p.locator('#pedido').fill(texto); await r.p.keyboard.press('Enter'); }
+  await itens.nth(2).waitFor();
+  const textos = () => itens.locator('.cv-fila-texto').allInnerTexts();
+  assert.deepEqual(await textos(), ['Primeiro', 'Segundo', 'Terceiro']);
+  await itens.nth(1).locator('.cv-fila-bolha').click();
+  await itens.nth(1).locator('.cv-fila-editar').click();
+  assert.equal(await r.p.locator('#pedido').inputValue(), 'Segundo');
+  await r.p.waitForFunction(() => document.querySelectorAll('#fila-envio .cv-fila-item').length === 2);
+  await r.p.locator('#pedido').fill('Segundo, corrigido');
+  await r.p.keyboard.press('Enter');
+  await itens.nth(2).waitFor();
+  assert.deepEqual(await textos(), ['Primeiro', 'Segundo, corrigido', 'Terceiro']);
+  await foto(r.p, 'fila-editar-mantem-lugar.png');
+  // A ordem vale também no envio: o turno acaba e os três saem nessa ordem.
+  const antes = r.envios.length;
+  for (let n = 1; n <= 4; n++) {
+    soltas.shift()?.();
+    for (let i = 0; i < 100 && r.envios.length < antes + n && n < 4; i++) await r.p.waitForTimeout(50);
+  }
+  await r.p.locator('#fila-envio').waitFor({ state: 'hidden' });
+  assert.deepEqual(r.envios.slice(antes).map((e) => e.texto.split('\n').at(-1)), ['Primeiro', 'Segundo, corrigido', 'Terceiro']);
   assert.deepEqual(r.erros, []);
 });
 

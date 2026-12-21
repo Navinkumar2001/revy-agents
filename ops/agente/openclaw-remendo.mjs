@@ -15,8 +15,12 @@
 // que o plugin do brain põe em globalThis[Symbol.for("brain.texto-cru")] (ops/agente/plugin/index.js). Faltando um dos
 // três, nada muda.
 //
+// 410 definitivo: o OpenClaw lê o HTTP 410 como "timeout" e repete o mesmo modelo até 8 vezes (~75 s) dizendo "This is
+// usually temporary". O 410 do provedor é o modelo que saiu do ar (20 dez 2026, 2026.9.6): passa a valer como o 404
+// (model_not_found), que não repete. 429 e 5xx seguem repetindo.
+//
 //   node ops/agente/openclaw-remendo.mjs <pasta do binário openclaw>
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,11 +53,20 @@ export const REMENDOS = Object.freeze([
     remendado: 'const routedDeltas = ((() => { try { if (options?.brainRunId) for (const f of globalThis[Symbol.for("brain.texto-cru")] ?? []) f(options.brainRunId, contentDelta.text); } catch {} })(), hasReasoningThinking) ? reasoningTagTextPartitioner.push(contentDelta.text)',
     aviso: "trecho do stream do completions não encontrado no @openclaw/ai: no DeepSeek e no Ember o painel mostra o raciocínio ao vivo e a resposta só no fim",
   },
+  {
+    nome: "410 definitivo",
+    pacote: "openclaw",
+    original: 'if (status === 410) {\n\t\tif (messageReason === "session_expired" || messageReason === "billing" || messageReason === "auth_permanent" || messageReason === "auth") return messageClassification;\n\t\treturn toReasonClassification("timeout");',
+    remendado: 'if (status === 410) {\n\t\tif (messageReason === "session_expired" || messageReason === "billing" || messageReason === "auth_permanent" || messageReason === "auth") return messageClassification;\n\t\treturn toReasonClassification("model_not_found");',
+    aviso: "trecho do 410 não encontrado no OpenClaw: modelo que saiu do ar volta a ser repetido até 8 vezes",
+  },
 ]);
 
 // npm com --prefix põe o binário ao lado de node_modules; o runtime do perfil, em node_modules/.bin.
 export function pastaDist(pastaBin) {
-  for (const p of [join(pastaBin, "node_modules/openclaw/dist"), join(pastaBin, "../openclaw/dist")]) {
+  const candidatos = [join(pastaBin, "node_modules/openclaw/dist"), join(pastaBin, "../openclaw/dist")];
+  try { candidatos.push(join(dirname(realpathSync(join(pastaBin, "openclaw"))), "dist")); } catch { /* sem o binário aqui */ }
+  for (const p of candidatos) {
     if (existsSync(p)) return p;
   }
   return null;

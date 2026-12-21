@@ -2,9 +2,11 @@
 // - "Atualização pronta · Reiniciar": o app de desktop baixou a versão nova (window.revyApp, do preload.cjs do app).
 //   No Mac, quando o app não pode se trocar sozinho (rodando do dmg, sem permissão na pasta), "Nova versão · Baixar":
 //   o app abre a página do release.
-// - "Nova versão · Recarregar": o servidor subiu outra versão do painel e esta página ficou velha. A página sai
-//   com a versão dela (data-versao, posta pelo servidor) e compara com /api/versao-painel ao abrir, ao voltar à aba e a
-//   cada poucos minutos. Com o campo do chat preenchido ela espera: recarregar perderia o que a pessoa escreve.
+// - "Nova versão · Recarregar": o servidor subiu outra versão do painel depois que esta página abriu. A página pergunta
+//   /api/versao-painel ao abrir, ao voltar à aba e a cada poucos minutos; a primeira resposta é a versão de partida, e só
+//   uma diferente dela acende a pílula. A data-versao do HTML (posta pelo servidor) não serve de partida: o service worker
+//   abre a página guardada antes da nova (sw-cache.js), e a guardada traz a versão de antes do último deploy, o que
+//   acendia a pílula logo ao abrir. Com o campo do chat preenchido ela espera: recarregar perderia o que a pessoa escreve.
 // O app vem antes: reiniciar o app já traz o painel novo.
 export const CONFERIR_A_CADA_MS = 3 * 60_000;
 const ESPERA_DIGITANDO_MS = 2000;
@@ -26,7 +28,9 @@ export function ligarPilula(win = globalThis.window) {
   const doc = win?.document, caixa = doc?.getElementById('sb-atualizar');
   if (!caixa) return;
   const texto = caixa.querySelector('.sb-atualizar-texto'), botao = caixa.querySelector('.sb-atualizar-botao'), rotulo = botao.querySelector('span');
-  const estado = { app: null, appAcao: 'reiniciar', base: caixa.dataset.versao || '', atual: '' };
+  // `base` fica vazia até a primeira resposta do servidor; `data-versao` só diz que o servidor conhece a pílula.
+  const estado = { app: null, appAcao: 'reiniciar', base: '', atual: '' };
+  const conhece = Boolean(caixa.dataset.versao);
   let espera = null;
   const digitando = () => Boolean(doc.getElementById('pedido')?.value.trim());
 
@@ -62,13 +66,13 @@ export function ligarPilula(win = globalThis.window) {
 
   let conferindo = false;
   async function conferir() {
-    if (doc.hidden || conferindo || !estado.base) return;
+    if (doc.hidden || conferindo || !conhece) return;
     conferindo = true;
     try {
       const r = await win.fetch('/api/versao-painel', { cache: 'no-store' });
       if (!r.ok || !String(r.headers.get('content-type')).includes('json')) return; // sem sessão ou servidor fora: tenta depois
       const { versao } = await r.json();
-      if (typeof versao === 'string' && versao) { estado.atual = versao; pintar(); }
+      if (typeof versao === 'string' && versao) { estado.base ||= versao; estado.atual = versao; pintar(); }
     } catch { /* rede fora: tenta depois */ } finally { conferindo = false; }
   }
   doc.addEventListener('input', (e) => { if (e.target?.id === 'pedido') pintar(); });
