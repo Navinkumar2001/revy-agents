@@ -16,6 +16,27 @@ test('por três itens: proxima devolve na ordem', () => {
   assert.equal(f.proxima('c1'), null);
 });
 
+test('por com antesDe: o item editado volta ao lugar dele; sem os de depois, vai para o fim', () => {
+  const f = criarFilas({ guardar: guardarFalso(), aba: 'A', agora: relogio() });
+  for (const texto of ['a', 'b', 'c', 'd']) f.por('c1', { texto });
+  const [a, b, c, d] = f.itens('c1');
+  // Editar o b: sai da fila e volta antes do c.
+  f.tirar('c1', b.id);
+  f.por('c1', { texto: 'b editado' }, { antesDe: [c.id, d.id] });
+  assert.deepEqual(f.itens('c1').map(i => i.texto), ['a', 'b editado', 'c', 'd']);
+  // O c já rodou enquanto se editava: entra antes do d, o primeiro dos de depois que sobrou.
+  const [, b2] = f.itens('c1');
+  f.tirar('c1', b2.id); f.tirar('c1', c.id);
+  f.por('c1', { texto: 'b de novo' }, { antesDe: [c.id, d.id] });
+  assert.deepEqual(f.itens('c1').map(i => i.texto), ['a', 'b de novo', 'd']);
+  // Nenhum dos de depois sobrou (ou era o último): fim.
+  f.tirar('c1', d.id);
+  f.por('c1', { texto: 'e' }, { antesDe: [d.id] });
+  f.por('c1', { texto: 'f' }, { antesDe: [] });
+  assert.deepEqual(f.itens('c1').map(i => i.texto), ['a', 'b de novo', 'e', 'f']);
+  assert.equal(f.itens('c1')[0].id, a.id);
+});
+
 test('devolver põe na frente e proxima devolve null até retomar', () => {
   const f = criarFilas({ guardar: guardarFalso(), aba: 'A', agora: relogio() });
   f.por('c1', { texto: 'b' });

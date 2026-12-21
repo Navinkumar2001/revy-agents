@@ -1910,6 +1910,28 @@ test('rodarEtapa no DeepSeek: chave recusada (no resultado ou lançada) vira a f
   await assert.rejects(etapaQueFalha(t, { env, lancar: true, falha: new Error('401 Unauthorized') })({ modelo: 'claude-code-deepseek' }), (x) => x.message === CHAVE_DO_OPENCODE);
 });
 
+test('rodarEtapa no Ember: modelo fora do ar (410) vira a frase com o nome dele; outro erro sai no nome do Ember, nunca "O Claude"', async (t) => {
+  const env = { OPENCODE_API_KEY: 'oc-x' };
+  const fora = await etapaQueFalha(t, { env, falha: { erro: 'API Error: 410 {"error":{"message":"Model muse-ember-1.1-free has been deprecated."}}', sessao: CONVERSA } })({ modelo: 'claude-code-ember' });
+  assert.deepEqual([fora.erro, fora.fraseDoPainel], ['O Ember saiu do ar. Escolha outro no seletor.', true]);
+  await assert.rejects(etapaQueFalha(t, { env, lancar: true, falha: new Error('API Error: 404 model not found') })({ modelo: 'claude-code-ember' }), (x) => x.message === 'O Ember saiu do ar. Escolha outro no seletor.');
+  const outro = await etapaQueFalha(t, { env, falha: { erro: 'Tool crashed', sessao: CONVERSA } })({ modelo: 'claude-code-ember' });
+  assert.deepEqual([outro.erro, outro.fraseDoPainel], ['O Ember terminou com erro: Tool crashed', true]);
+  // 429 e 5xx não são definitivos: o texto vai como era, no nome do modelo do card.
+  const lotado = await etapaQueFalha(t, { env, falha: { erro: 'API Error: 529 overloaded', sessao: CONVERSA } })({ modelo: 'claude-code-deepseek' });
+  assert.deepEqual([lotado.erro, lotado.fraseDoPainel], ['O DeepSeek terminou com erro: API Error: 529 overloaded', true]);
+});
+
+test('chat no Ember: 410 diz que o Ember saiu do ar; o erro comum diz o Ember, não o Claude', async (t) => {
+  const raiz = contaRaiz(t), env = { OPENCODE_API_KEY: 'oc-x' };
+  t.mock.method(console, 'error', () => {});
+  const com = (rodar) => criarClaudeCode({ raiz, home: join(raiz, 'casa'), env, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar });
+  const enviar = (cc) => cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', modelo: 'claude-code-ember', esforco: 'max' });
+  await assert.rejects(enviar(com(async () => ({ erro: 'API Error: 410 Model muse-ember-1.1-free has been deprecated', sessao: CONVERSA }))), (e) => e.status === 502 && e.message === 'O Ember saiu do ar. Escolha outro no seletor.');
+  await assert.rejects(enviar(com(async () => ({ erro: 'Tool crashed: ENOSPC', sessao: CONVERSA }))), (e) => e.status === 502 && e.message === 'O Ember não conseguiu terminar. Tente de novo.');
+  await assert.rejects(enviar(com(async () => { throw new Error('o claude saiu com código 1'); })), (e) => e.status === 502 && e.message === 'O Ember não conseguiu responder. Tente novamente.');
+});
+
 test('rodarEtapa: silêncio, outro erro, limite, cancelamento e sessão sumida seguem com o texto de sempre', async (t) => {
   const env = { OPENCODE_API_KEY: 'oc-x' };
   for (const msg of ['o Claude Code ficou 30 min sem responder', 'o claude saiu com código 1']) {

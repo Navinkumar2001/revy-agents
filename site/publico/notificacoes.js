@@ -434,19 +434,25 @@ if (botao) {
     try {
       lerAvisos();
       await lerAgentes();
-      const [r, , ra, rp, rv, rc] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }), lerDispensados(), (abertura === true ? lerJunto('/api/aprovacoes/pendentes') : fetch('/api/aprovacoes/pendentes', { cache: 'no-store' })).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/avisos', { cache: 'no-store' }).catch(() => null), temEsteira ? fetch('/api/esteira/esperando', { cache: 'no-store' }).catch(() => null) : null]);
+      const [r, , ra, rp, rv, rc] = await Promise.all([fetch('/api/fila', { cache: 'no-store' }).catch(() => null), lerDispensados(), (abertura === true ? lerJunto('/api/aprovacoes/pendentes') : fetch('/api/aprovacoes/pendentes', { cache: 'no-store' })).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/pendencias', { cache: 'no-store' }).catch(() => null), prospeccaoOff ? null : fetch('/api/prospeccao/avisos', { cache: 'no-store' }).catch(() => null), temEsteira ? fetch('/api/esteira/esperando', { cache: 'no-store' }).catch(() => null) : null]);
       // Depois dos dispensados: o aviso da configuração confere se já foi tirado do sino.
       if (abertura !== undefined) lerConfiguracao();
-      if (!r.ok) return;
-      const { pendentes, multipessoa } = await r.json();
+      // Cada fonte vale por si: a fila de propostas que não abriu (banco fora, painel reiniciando) não segura os cards, os pedidos
+      // e a Prospecção. Antes ela parava a leitura toda, e o card que já tinha andado ficava no sino.
+      // 403: não é o dono, e o sino dele segue como sempre foi (só os avisos).
+      if (r?.status === 403) return;
+      const daFila = r?.ok ? await r.json().catch(() => null) : null;
       if (ra?.ok) aprovacoes = (await ra.json()).aprovacoes ?? [];
       // 404 (módulo desligado) e 403 (não é o dono) deixam a Prospecção fora do sino.
       if (rp?.status === 404) prospeccaoOff = true;
       prospeccao = rp?.ok ? (await rp.json().catch(() => ({}))).pendencias ?? [] : [];
       prospAvisos = rv?.ok ? (await rv.json().catch(() => ({}))).avisos ?? [] : [];
       cardsEsperando = rc?.ok ? (await rc.json().catch(() => ({}))).itens ?? [] : [];
-      if (!fila) nFila = pendentes.filter(p => !oculto(modeloDaProposta(p, multipessoa === true))).length;
-      const ids = new Set([...pendentes.map(p => p.id), ...aprovacoes.map(a => `aprov-${a.id}`)]);
+      const pendentes = Array.isArray(daFila?.pendentes) ? daFila.pendentes : [], multipessoa = daFila?.multipessoa;
+      if (daFila && !fila) nFila = pendentes.filter(p => !oculto(modeloDaProposta(p, multipessoa === true))).length;
+      // Sem a fila desta vez, as propostas já conhecidas continuam conhecidas: na volta dela, nada vira "nova" à toa.
+      const propostasConhecidas = daFila ? pendentes.map(p => p.id) : [...(conhecidas ?? [])].filter(id => !String(id).startsWith('aprov-'));
+      const ids = new Set([...propostasConhecidas, ...aprovacoes.map(a => `aprov-${a.id}`)]);
       contar(); pintarVoce(); pintarSaber();
       if (conhecidas && !gaveta?.classList.contains('aberta')) {
         const novas = pendentes.filter(p => !conhecidas.has(p.id)), novosPedidos = aprovacoes.filter(a => !conhecidas.has(`aprov-${a.id}`));
@@ -562,6 +568,9 @@ if (botao) {
   const ligar = () => { clearInterval(timer); timer = setInterval(ler, 45000); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearInterval(timer); else { ler(); ligar(); } });
   window.addEventListener('focus', ler);
+  // A página que viu um card mudar (conversa.js) pede a releitura na hora; vários pedidos juntos viram uma leitura só.
+  let pedidoDoCard;
+  document.addEventListener('painel-sino', () => { clearTimeout(pedidoDoCard); pedidoDoCard = setTimeout(() => ler(), 250); });
   ler(true); ligar();
   // Toque no push de proposta (`?fila` ou `?fila=<id>`): abre a gaveta (e o pop-up dela, com id) e tira o parâmetro do endereço.
   const pedido = new URLSearchParams(location.search);

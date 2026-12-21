@@ -74,7 +74,7 @@ test('app com atualização pronta: "Atualização pronta · Reiniciar", que cha
   await p.waitForFunction(() => window.reiniciou === 1);
 });
 
-test('versão do servidor mudou: "Nova versão · Recarregar", ao abrir e ao voltar à aba; Recarregar recarrega', { skip: !CHROME, timeout: 60000 }, async t => {
+test('versão do servidor mudou depois de abrir: "Nova versão · Recarregar" ao voltar à aba; Recarregar recarrega', { skip: !CHROME, timeout: 60000 }, async t => {
   let versao;
   const { p, url } = await subir(t, { antes: async (p) => { versao = await versaoFalsa(p); } });
   await p.goto(url + '/');
@@ -89,6 +89,29 @@ test('versão do servidor mudou: "Nova versão · Recarregar", ao abrir e ao vol
   await p.evaluate(() => { window.marca = 1; });
   await Promise.all([p.waitForEvent('load'), pilula.locator('button').click()]);
   assert.equal(await p.evaluate(() => window.marca), undefined, 'a página recarregou');
+});
+
+test('página guardada pelo service worker, com a versão de antes do deploy: abre sem pílula; só a mudança depois de abrir a acende', { skip: !CHROME, timeout: 60000 }, async t => {
+  let versao;
+  const { p, url } = await subir(t, { antes: async (p) => {
+    versao = await versaoFalsa(p);
+    // O HTML guardado (sw-cache.js abre ele antes do novo) saiu com a versão velha; o servidor já está na nova.
+    await p.route((u) => new URL(u).pathname === '/', async (r) => {
+      const resposta = await r.fetch(), html = (await resposta.text()).replace(/data-versao="[0-9a-f]{12}"/, 'data-versao="aaaaaaaaaaaa"');
+      await r.fulfill({ response: resposta, body: html });
+    });
+  } });
+  await Promise.all([p.waitForResponse('**/api/versao-painel'), p.goto(url + '/')]);
+  assert.equal(await p.locator('#sb-atualizar').getAttribute('data-versao'), 'aaaaaaaaaaaa');
+  await p.waitForTimeout(300);
+  const pilula = p.locator('#sb-atualizar');
+  assert.equal(await pilula.isVisible(), false, 'abrir não acende a pílula');
+  await Promise.all([p.waitForResponse('**/api/versao-painel'), voltarAAba(p)]);
+  await p.waitForTimeout(200);
+  assert.equal(await pilula.isVisible(), false, 'a mesma versão ao voltar à aba também não');
+  versao.atual = 'ffffffffffff';
+  await voltarAAba(p);
+  await pilula.waitFor({ state: 'visible' });
 });
 
 test('com o campo do chat preenchido a pílula do painel espera; vazio, aparece', { skip: !CHROME, timeout: 60000 }, async t => {

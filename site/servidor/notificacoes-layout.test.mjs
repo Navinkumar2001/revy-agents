@@ -233,6 +233,23 @@ test('aviso de agente no sino: o que espera ação em Precisa de você (conta no
   assert.equal(await p.locator('#notif-n').innerText(), '');
 });
 
+test('card que a página viu mudar (painel-sino): o sino relê na hora, sem foco nem os 45 s; e a fila de propostas fora não segura os cards', { skip: !CHROME, timeout: 60000 }, async t => {
+  const conversa = '00000000-0000-4000-8000-000000000052';
+  const agentes = [{ id: 'zq-inventado-52', nome: 'Brasa', personagem: 'ideias', esteira: {} }];
+  let cards = [{ numero: 52, titulo: 'Tela de busca', tipo: 'travou', conversa, agente: 'zq-inventado-52', atualizado: new Date().toISOString() }];
+  const p = await pagina(t, { agentes, cards: () => cards });
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '1');
+  // O card foi cancelado; a conversa dele avisa o sino.
+  cards = [];
+  await p.evaluate(() => document.dispatchEvent(new Event('painel-sino')));
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '', null, { timeout: 3000 });
+  // A fila de propostas sai do ar (painel reiniciando): o card novo entra mesmo assim.
+  await p.route('**/api/fila', (r) => r.fulfill({ status: 503, json: { erro: 'fora' } }));
+  cards = [{ numero: 53, titulo: 'Filtro', tipo: 'pergunta', conversa, agente: 'zq-inventado-52', atualizado: new Date().toISOString() }];
+  await p.evaluate(() => document.dispatchEvent(new Event('painel-sino')));
+  await p.waitForFunction(() => document.querySelector('#notif-n')?.textContent === '1', null, { timeout: 3000 });
+});
+
 const FOTOS = process.env.FOTOS_NOTIF;
 const fatoColeta = (id, texto, tags) => ({ id, pessoa: 'coleta', caminho: 'Projects/assuntos-dos-donos/MEMORY.md', linha: '- 2026-11-01 [' + tags + ']: ' + texto + ' (via coleta)', criadaEm: '2026-11-01T23:45:00Z', estado: 'pendente' });
 
