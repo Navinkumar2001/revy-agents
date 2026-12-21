@@ -41,10 +41,11 @@ test("o comando de cada serviço é o mesmo da tarefa agendada: servico.mjs roda
 test("ambiente dos serviços: o app vira o node, o bash e o git são os do MinGit, OpenClaw e Claude Code da pasta de dados", () => {
   const e = ambienteDosServicos({ Path: "C:\\Windows", ELECTRON_NO_ATTACH_CONSOLE: "1", BRAIN_RAIZ: "C:\\outro", BRAIN_PERFIL: "outro" }, {
     node: "C:\\Revy\\node.exe", motor: "C:\\M", workspace: "C:\\W", mingit: "C:\\G", runtime: "C:\\D\\openclaw", claude: "C:\\D\\claude-code\\claude.exe", bin: "C:\\D\\bin",
-    gh: "C:\\D\\gh\\bin", ghConfig: "C:\\D\\gh-config", navegadores: "C:\\D\\navegadores",
+    gh: "C:\\D\\gh\\bin", ghConfig: "C:\\D\\gh-config", navegadores: "C:\\D\\navegadores", perfilNavegador: "C:\\D\\navegador-perfil",
   });
   assert.equal(e.GH_CONFIG_DIR, "C:\\D\\gh-config");
   assert.equal(e.PLAYWRIGHT_BROWSERS_PATH, "C:\\D\\navegadores");
+  assert.equal(e.BRAIN_NAVEGADOR_PERFIL, "C:\\D\\navegador-perfil");
   assert.equal(e.ELECTRON_RUN_AS_NODE, "1");
   assert.equal(e.BRAIN_SUPERVISOR, "desktop");
   assert.equal(e.BRAIN_MOTOR, "C:\\M");

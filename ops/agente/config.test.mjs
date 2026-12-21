@@ -170,6 +170,43 @@ test("navegador em modo perfil: sem token na config, só BRAIN_NAVEGADOR (e o pe
   assert.ok(!JSON.stringify(montarConfig(dono, {}, undefined, { gustavo: "painel" }, Date.now(), true)).includes("BRAIN_NAVEGADOR"));
 });
 
+test("navegador do app de desktop ('local'): o adaptador com as origens bloqueadas, sem token, perfil e Chromium por referência", () => {
+  const dono = { lia: { dono: true } };
+  const bloqueadas = "http://127.0.0.1:8790;http://localhost:8790;http://127.0.0.1:18802;http://localhost:18802";
+  const sem = montarConfig({ ana, ...dono }, {}, undefined, { lia: "local" }, Date.now(), false, {}, [], {}, false, true, {}, [], [], { bloqueadas });
+  assert.deepEqual(sem.mcp.servers.playwright, {
+    command: "node",
+    args: ["${BRAIN_MOTOR}/ops/conexoes/navegador-mcp.mjs", "--blocked-origins", bloqueadas],
+    env: { BRAIN_PESSOA: "lia", BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_NAVEGADOR: "local" },
+    requestTimeoutMs: PRAZO_MCP_MS,
+  });
+  assert.ok(!JSON.stringify(sem).includes("PLAYWRIGHT_MCP_EXTENSION_TOKEN"));
+  // A regra de quem navega não muda: o dono tem, o colaborador segue negado.
+  assert.ok(sem.agents.entries.lia.tools.allow.includes("playwright__*"));
+  assert.ok(sem.agents.entries.ana.tools.deny.includes("playwright__*"));
+  const com = montarConfig(dono, {}, undefined, { lia: "local" }, Date.now(), true, {}, [], {}, false, true, {}, [], [], { bloqueadas, comNavegadores: true });
+  assert.deepEqual(com.mcp.servers.playwright.env, { BRAIN_PESSOA: "lia", BRAIN_RAIZ: "${BRAIN_WORKSPACE}", BRAIN_NAVEGADOR: "local", BRAIN_NAVEGADOR_PERFIL: "${BRAIN_NAVEGADOR_PERFIL}", PLAYWRIGHT_BROWSERS_PATH: "${PLAYWRIGHT_BROWSERS_PATH}" });
+  // Sem opcoes.bloqueadas, valem as portas padrão do painel e do gateway: o adaptador local nunca sobe sem lista.
+  const padrao = montarConfig(dono, {}, undefined, { lia: "local" }).mcp.servers.playwright.args;
+  assert.ok(padrao[2].split(";").includes("http://127.0.0.1:8787"));
+});
+
+test("a CLI no app de desktop (BRAIN_SUPERVISOR=desktop) liga o navegador do app sem token, com as portas do ambiente bloqueadas", () => {
+  const r = mkdtempSync(join(tmpdir(), "config-"));
+  mkdirSync(join(r, "config"), { recursive: true });
+  writeFileSync(arquivoPessoas(r), JSON.stringify({ lia: { dono: true }, ana: {} }));
+  const env = { ...process.env, BRAIN_SUPERVISOR: "desktop", PAINEL_PORT: "8790", BRAIN_GATEWAY_PORTA: "18802", PLAYWRIGHT_BROWSERS_PATH: join(tmpdir(), "navegadores") };
+  for (const k of ["PLAYWRIGHT_MCP_EXTENSION_TOKEN", "BRAIN_NAVEGADOR", "BRAIN_NAVEGADOR_PERFIL"]) delete env[k];
+  const saida = JSON.parse(execFileSync("node", [join(import.meta.dirname, "config.mjs"), "--raiz", r], { encoding: "utf8", env }));
+  const pw = saida.mcp.servers.playwright;
+  assert.equal(pw.env.BRAIN_NAVEGADOR, "local");
+  assert.equal(pw.env.PLAYWRIGHT_BROWSERS_PATH, "${PLAYWRIGHT_BROWSERS_PATH}");
+  const lista = pw.args[pw.args.indexOf("--blocked-origins") + 1].split(";");
+  for (const o of ["http://127.0.0.1:8790", "http://localhost:8790", "http://[::1]:8790", "http://127.0.0.1:18802", "http://localhost:18802"]) assert.ok(lista.includes(o), o);
+  assert.ok(saida.agents.entries.lia.tools.allow.includes("playwright__*"));
+  assert.ok(saida.agents.entries.ana.tools.deny.includes("playwright__*"));
+});
+
 test("a CLI liga o navegador quando o dono tem token no painel, e não o põe na config", () => {
   const r = mkdtempSync(join(tmpdir(), "config-"));
   mkdirSync(pastaConexoes(r), { recursive: true }); mkdirSync(join(r, "config"), { recursive: true });

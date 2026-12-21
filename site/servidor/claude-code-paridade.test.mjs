@@ -93,8 +93,8 @@ function cicloFalso(raiz, { navegador = 'nenhum', iniciada = false } = {}) {
   };
 }
 
-function criar(raiz, { ciclo, rodar }) {
-  return criarClaudeCode({ raiz, env: { ...SEGREDOS }, home: join(raiz, 'casa'), estadoPassos: () => join(raiz, 'passos'), login: async () => ({ estado: 'logado', dica: '' }), ciclo, rodar, reposDir: join(raiz, 'repos'), clonar: async () => {}, atualizar: async () => ({ ok: true }), segredos: () => Object.values(SEGREDOS), disponiveis: sondaDosNavegadores });
+function criar(raiz, { ciclo, rodar, env = {} }) {
+  return criarClaudeCode({ raiz, env: { ...SEGREDOS, ...env }, home: join(raiz, 'casa'), estadoPassos: () => join(raiz, 'passos'), login: async () => ({ estado: 'logado', dica: '' }), ciclo, rodar, reposDir: join(raiz, 'repos'), clonar: async () => {}, atualizar: async () => ({ ok: true }), segredos: () => Object.values(SEGREDOS), disponiveis: sondaDosNavegadores });
 }
 
 // ---------- o que o rodar recebe, sem nada que mude por máquina ----------
@@ -179,7 +179,8 @@ function normalizador(raiz) {
 
 // ---------- os casos ----------
 // chat: as mesmas opções que a rota do painel passa ao enviar (ouvirNoMeio, aoMeio, aoProcesso).
-const chat = (nome, { pedido = {}, raiz: r = {}, ciclo: c = {} } = {}) => ({ nome, tipo: 'chat', pedido, raiz: r, ciclo: c });
+// `env(raiz)`: o que o ambiente do painel tem a mais nesse caso (o app de desktop põe BRAIN_SUPERVISOR e as pastas de dados).
+const chat = (nome, { pedido = {}, raiz: r = {}, ciclo: c = {}, env = () => ({}) } = {}) => ({ nome, tipo: 'chat', pedido, raiz: r, ciclo: c, env });
 // etapa: o card como a esteira o entrega ao rodarEtapa (modelo e esforço já pela etapa, a pasta do card em extraDirs).
 const etapa = (nome, e, { card = {}, raiz: r = {}, ciclo: c = {}, navegador = false, primeira = true } = {}) => ({ nome, tipo: 'etapa', etapa: e, card, raiz: r, ciclo: c, navegador, primeira });
 
@@ -189,6 +190,8 @@ const CASOS = [
   chat('chat: Revy na conta trabalho (contas ligadas)', { pedido: { conta: 'trabalho' }, raiz: { contasClaude: true } }),
   chat('chat: Revy com navegador da conversa', { ciclo: { navegador: 'vps-playwright' } }),
   chat('chat: Revy com navegador da conversa fora do ar', { ciclo: { navegador: 'pc-playwright' } }),
+  chat('chat: Revy no app de desktop com o navegador do app', { ciclo: { navegador: 'local-playwright' }, raiz: { cliente: { terminal: false, claudeSemTerminal: true } },
+    env: (r) => ({ BRAIN_SUPERVISOR: 'desktop', PAINEL_PORT: '8790', PLAYWRIGHT_BROWSERS_PATH: join(r, 'dados', 'navegadores'), BRAIN_NAVEGADOR_PERFIL: join(tmpdir(), 'cc-paridade-dados', 'navegador-perfil') }) }),
   chat('chat: Revy retomando a sessão', { ciclo: { iniciada: true } }),
   chat('chat: agente comum', { pedido: { agente: COMUM } }),
   chat('chat: agente comum com Aprende', { pedido: { agente: COMUM }, raiz: { aprende: [COMUM] } }),
@@ -227,7 +230,7 @@ async function rodarCaso(t, caso) {
   const raiz = montarRaiz(t, caso.raiz);
   const recebidas = [];
   const rodar = async (o) => { recebidas.push(o); return { texto: 'feito', textos: ['feito'], erro: null, sessao: o.sessao, uso: null }; };
-  const cc = criar(raiz, { ciclo: cicloFalso(raiz, caso.ciclo), rodar });
+  const cc = criar(raiz, { ciclo: cicloFalso(raiz, caso.ciclo), rodar, env: caso.env?.(raiz) });
   if (caso.tipo === 'chat') {
     await cc.enviar({ texto: 'Pedido do dono', conversa: CONVERSA, pessoa: PESSOA, ouvirNoMeio: true, aoMeio: () => {}, aoProcesso: () => {}, ...caso.pedido });
   } else {

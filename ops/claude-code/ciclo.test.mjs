@@ -377,6 +377,20 @@ test('escolherNavegador: grava e sobrevive ao preparar; sem escolha vale a VPS; 
   assert.equal(cl.navegador('../x'), 'nenhum');
 });
 
+test('escolherNavegador no app de desktop: sem escolha vale o do app; o da VPS guardado antes vira o do app e não se escolhe mais', async (t) => {
+  const c = tudo(t), vps = ciclo(c, { env: {} }), app = ciclo(c, { env: { BRAIN_SUPERVISOR: 'desktop' } });
+  assert.equal(app.navegador(CONVERSA), 'local-playwright');
+  vps.escolherNavegador({ conversa: CONVERSA, id: 'vps-playwright' });
+  assert.equal(app.navegador(CONVERSA), 'local-playwright');
+  assert.throws(() => app.escolherNavegador({ conversa: CONVERSA, id: 'vps-playwright' }), /navegador/);
+  assert.throws(() => vps.escolherNavegador({ conversa: CONVERSA, id: 'local-playwright' }), /navegador/);
+  assert.deepEqual(app.escolherNavegador({ conversa: CONVERSA, id: 'nenhum' }), { id: 'nenhum' });
+  assert.equal(app.navegador(CONVERSA), 'nenhum');
+  assert.deepEqual(app.escolherNavegador({ conversa: CONVERSA, id: 'local-playwright' }), { id: 'local-playwright' });
+  assert.equal(app.navegador(CONVERSA), 'local-playwright');
+  assert.equal(vps.navegador(CONVERSA), 'vps-playwright');
+});
+
 test('com navegador: o resultado do fechar lista as capturas deixadas de fora; nome com * não vira glob', async (t) => {
   const c = tudo(t), cl = ciclo(c, { portao: verde });
   cl.escolherNavegador({ conversa: CONVERSA, id: 'vps-playwright' });

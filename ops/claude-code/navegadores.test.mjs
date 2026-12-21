@@ -5,12 +5,63 @@ import { lerCliente } from '../comum/cliente.mjs';
 import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
-import { NAVEGADORES, configMcp, configMcpDoQa, disponiveis, origensBloqueadas, portaCdpVps, portaDoPc, sondarHttp } from './navegadores.mjs';
+import { NAVEGADORES, SOB_DEMANDA, configMcp, configMcpDoQa, disponiveis, navegadorDaConversa, navegadorPadrao, navegadoresDoLugar, origensBloqueadas, portaCdpVps, portaDoPc, sondarHttp } from './navegadores.mjs';
 
-test('NAVEGADORES: os três ids com os nomes do seletor', () => {
+const APP = { BRAIN_SUPERVISOR: 'desktop' };
+
+test('NAVEGADORES: os quatro ids com os nomes do seletor', () => {
   assert.deepEqual(NAVEGADORES.map(n => [n.id, n.nome]), [
-    ['nenhum', 'nenhum'], ['vps-playwright', 'VPS · Playwright'], ['pc-playwright', 'PC · Playwright'],
+    ['nenhum', 'nenhum'], ['vps-playwright', 'VPS · Playwright'], ['pc-playwright', 'PC · Playwright'], ['local-playwright', 'do app'],
   ]);
+});
+
+test('padrão por lugar: na VPS o Chromium do serviço; no app de desktop (BRAIN_SUPERVISOR=desktop) o Chromium do app', () => {
+  assert.equal(navegadorPadrao({}), 'vps-playwright');
+  assert.equal(navegadorPadrao({ BRAIN_SUPERVISOR: 'systemd' }), 'vps-playwright');
+  assert.equal(navegadorPadrao(APP), 'local-playwright');
+  assert.deepEqual(navegadoresDoLugar({}).map(n => n.id), ['nenhum', 'vps-playwright', 'pc-playwright']);
+  assert.deepEqual(navegadoresDoLugar(APP).map(n => n.id), ['nenhum', 'local-playwright']);
+  assert.equal(SOB_DEMANDA, 'local-playwright');
+});
+
+test('navegadorDaConversa: a escolha guardada vale só onde existe; sem escolha, ou a de outro lugar, vale o padrão', () => {
+  assert.equal(navegadorDaConversa(undefined, {}), 'vps-playwright');
+  assert.equal(navegadorDaConversa(undefined, APP), 'local-playwright');
+  assert.equal(navegadorDaConversa('nenhum', APP), 'nenhum');
+  assert.equal(navegadorDaConversa('nenhum', {}), 'nenhum');
+  // A conversa de antes da correção guardou o da VPS: no app ele nunca responde, então vira o do app.
+  assert.equal(navegadorDaConversa('vps-playwright', APP), 'local-playwright');
+  assert.equal(navegadorDaConversa('pc-playwright', APP), 'local-playwright');
+  assert.equal(navegadorDaConversa('local-playwright', {}), 'vps-playwright');
+  assert.equal(navegadorDaConversa('pc-playwright', {}), 'pc-playwright');
+});
+
+test('configMcp do app: o adaptador local com o perfil fora do repo, a pasta do Chromium e as origens bloqueadas do painel e do gateway', () => {
+  const raiz = join(tmpdir(), 'ws-app'), perfil = join(tmpdir(), 'dados', 'navegador-perfil'), navegadores = join(tmpdir(), 'dados', 'navegadores');
+  const env = { ...APP, PAINEL_PORT: '8790', BRAIN_GATEWAY_PORTA: '18802', BRAIN_NAVEGADOR_PERFIL: perfil, PLAYWRIGHT_BROWSERS_PATH: navegadores };
+  const { mcpServers } = configMcp('local-playwright', { motor: '/m', env, home: '/h', node: '/n', raiz });
+  assert.deepEqual(Object.keys(mcpServers), ['navegador']);
+  const { command, args, env: doMcp } = mcpServers.navegador;
+  assert.equal(command, '/n');
+  assert.equal(args[0], join('/m', 'ops', 'conexoes', 'navegador-local.mjs'));
+  assert.equal(args[args.indexOf('--output-dir') + 1], join('/h', '.cache', 'brain', 'navegador-claude-code'));
+  const bloqueadas = args[args.indexOf('--blocked-origins') + 1];
+  assert.equal(bloqueadas, origensBloqueadas(env));
+  for (const o of ['http://127.0.0.1:8790', 'http://localhost:8790', 'http://[::1]:8790', 'http://127.0.0.1:18802', 'http://localhost:18802']) assert.ok(bloqueadas.split(';').includes(o), o);
+  // Nunca o CDP fixo da VPS: o porteiro do adaptador acha o Chromium do perfil.
+  assert.ok(!args.includes('--cdp-endpoint'));
+  assert.ok(!args.some((a) => String(a).includes('9222')));
+  assert.deepEqual(doMcp, { BRAIN_NAVEGADOR_PERFIL: perfil, PLAYWRIGHT_BROWSERS_PATH: navegadores });
+  // Perfil relativo ou dentro do repositório é recusado: guarda os logins.
+  assert.throws(() => configMcp('local-playwright', { motor: '/m', env: { ...env, BRAIN_NAVEGADOR_PERFIL: 'perfil' }, home: '/h', raiz }), /absoluto/);
+  assert.throws(() => configMcp('local-playwright', { motor: '/m', env: { ...env, BRAIN_NAVEGADOR_PERFIL: join(raiz, 'perfil') }, home: '/h', raiz }), /repositório/);
+});
+
+test('disponiveis no app: só nenhum e o do app, sempre no ar e sem sonda (abre sob demanda)', async () => {
+  let sondou = false;
+  const lista = await disponiveis({ env: APP, sondar: async () => { sondou = true; return false; } });
+  assert.deepEqual(lista, [{ id: 'nenhum', nome: 'nenhum', ok: true }, { id: 'local-playwright', nome: 'do app', ok: true }]);
+  assert.equal(sondou, false);
 });
 
 test('configMcp: nenhum é null; vps conecta no CDP do Chromium externo; pc aponta para a porta do túnel; id estranho lança', () => {

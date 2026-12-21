@@ -296,7 +296,7 @@ function projetarNavegador({ raiz, registro, ambiente, estadoOpenClaw }) {
     ...(origem && { conta: true }),
     ...(origem && { ativo: navegadorNoGateway(estadoOpenClaw, salvo) }),
     ...(salvo && { salvoEm: new Date(salvo).toISOString() }),
-    nota: origem === 'env' ? 'Seu Chrome · posto na instalação' : 'Seu Chrome',
+    nota: origem === 'local' ? 'Navegador do app, abre neste computador' : origem === 'env' ? 'Seu Chrome · posto na instalação' : 'Seu Chrome',
     ...(origem === 'painel' && { removivel: true, remocao: { tipo: 'navegador', id: 'navegador' } }),
   }];
 }
