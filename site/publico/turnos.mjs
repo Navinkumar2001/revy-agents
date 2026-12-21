@@ -10,7 +10,9 @@ const ehTool = (p) => p && !p.texto && !p.divisor && !p.comentario && !p.reinici
 function doEstado(estado, duracao, extra = {}) {
   const passos = estado.passos.filter((p) => p.texto || p.reinicio || ehTool(p)).map((p) => (p.texto ? { texto: p.texto, ok: true } : p.reinicio ? { reinicio: p.reinicio, ok: true } : passoParaGravar(p, estado.t0, { erro: true })));
   const trace = traceParaGravar(estado);
-  return { passos, ...(trace && { trace }), ...(Number.isFinite(duracao) && duracao >= 0 && { duracao: Math.round(duracao) }), ...extra };
+  // Os pedidos de aprovação do turno: com eles o passo que esperava o "sim" não conta como erro (passos.mjs, decisaoDoPasso).
+  const aprovacoes = Array.isArray(estado.aprovacoes) ? estado.aprovacoes : [];
+  return { passos, ...(trace && { trace }), ...(aprovacoes.length && { aprovacoes }), ...(Number.isFinite(duracao) && duracao >= 0 && { duracao: Math.round(duracao) }), ...extra };
 }
 const etapaDe = (eventos) => eventos.find((e) => e?.tipo === 'etapa' && typeof e.etapa === 'string')?.etapa;
 

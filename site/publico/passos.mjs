@@ -24,6 +24,19 @@ export const PRINT = /^prints\/print-[\w-]+\.(png|jpeg)$/;
 export const MAX_PRINTS = 20;
 export const MAX_TEXTO = 8000;
 
+// O pedido de aprovação segura uma chamada: o evento `aprovacao` traz em `passo` o id dela (o plugin do gateway e o hook do
+// Claude Code). Sem `passo` (evento antigo), vale a chamada aberta mais nova. A chamada que ainda não chegou fica guardada
+// em `simDe` até o começo dela. O passo leva `sim` (o id do pedido); o que a tela mostra sai de decisaoDoPasso.
+const ID_DO_PEDIDO = /^[a-f0-9]{16}$/;
+export const BUSCA_DE_FERRAMENTA = 'Procurando a ferramenta';
+const daTool = x => x && !x.texto && !x.divisor && !x.comentario && !x.reinicio;
+function ligarAoPasso(estado, id, passo) {
+  const temId = typeof passo === 'string' && passo;
+  const p = temId ? estado.passos.find(x => x.id === passo || x.juntos?.includes(passo)) : estado.passos.findLast(x => daTool(x) && !x.envelope && x.ok === undefined);
+  if (p) p.sim = id;
+  else if (temId) (estado.simDe ??= {})[passo] = id;
+}
+
 // `parcial`: o texto que o Claude Code ainda está escrevendo (sempre o acumulado: troca, não soma). Sai quando vira texto
 // definitivo (`texto`), passo, fim ou turno novo; a resposta final entra no lugar dele.
 // `titulos`: slug da skill -> título para o dono (/api/skills/lista). O slug fica no passo (`skill`), para a dica.
@@ -40,11 +53,11 @@ export function juntar(estado, eventos, titulos = {}) {
     // continua o mesmo turno, sem apagar o que já andou. `modo` 'seguiu': o gateway nem parou; 'retomou': rodou de novo.
     if (e.tipo === 'retomada') { estado.passos.push({ id: `reinicio-${estado.passos.length}`, reinicio: e.modo === 'seguiu' ? 'seguiu' : 'retomou', ok: true }); estado.retomando = e.modo !== 'seguiu'; estado.fim = false; continue; }
     if (e.tipo === 'inicio' && estado.retomando) { estado.retomando = false; estado.fim = false; estado.t0 ??= hora(e.t) ?? null; continue; }
-    if (e.tipo === 'inicio') { estado.passos = []; estado.pensamento = ''; estado.pensamentoVivo = ''; estado.pensamentoFeito = undefined; estado.fim = false; estado.aprovacoes = []; estado.prints = []; estado.envoltos = []; estado.perguntas = []; estado.t0 = hora(e.t) ?? null; estado.modelos = []; estado.resumo = null; }
+    if (e.tipo === 'inicio') { estado.passos = []; estado.pensamento = ''; estado.pensamentoVivo = ''; estado.pensamentoFeito = undefined; estado.fim = false; estado.aprovacoes = []; estado.prints = []; estado.envoltos = []; estado.perguntas = []; estado.simDe = {}; estado.t0 = hora(e.t) ?? null; estado.modelos = []; estado.resumo = null; }
     else if (e.tipo === 'modelo') juntarModelo(estado, e);
     else if (e.tipo === 'resumo') estado.resumo = numeros(e, ['ms', 'chamadas', 'ferramentas', 'erros', ...CAMPOS_USO]);
     else if (e.tipo === 'print') { if (typeof e.nome === 'string' && PRINT.test(e.nome) && !estado.prints.includes(e.nome)) estado.prints = [...estado.prints, e.nome].slice(-MAX_PRINTS); }
-    else if (e.tipo === 'aprovacao') { const a = aprovacaoValida(e); if (a) estado.aprovacoes = [...estado.aprovacoes.filter(x => x.id !== a.id), a]; }
+    else if (e.tipo === 'aprovacao') { const a = aprovacaoValida(e); if (a) { estado.aprovacoes = [...estado.aprovacoes.filter(x => x.id !== a.id), a]; ligarAoPasso(estado, a.id, e.passo); } }
     else if (e.tipo === 'pensamento' && typeof e.texto === 'string') {
       const antes = estado.pensamentoFeito ?? estado.pensamento; // o vivo sai: o texto inteiro entra no lugar dele
       estado.pensamentoFeito = undefined; estado.pensamentoVivo = '';
@@ -75,9 +88,13 @@ export function juntar(estado, eventos, titulos = {}) {
         if (aberto) { estado.passos = estado.passos.filter(x => x !== aberto); estado.envoltos.push(aberto.id); }
         // Mesmo rótulo e mesmo detalhe logo em seguida (procurar e descrever a tool) é um passo só. O rótulo não
         // leva mais o argumento: dois comandos diferentes têm o mesmo rótulo e só o detalhe os separa.
+        // A busca de ferramenta que falhou (o modelo errou o pedido) e a seguinte também são um passo só: se a outra der certo,
+        // ele acertou sozinho e o passo fica bom; o erro dela não aparece ao dono.
         const ultimo = estado.passos.at(-1);
-        if (!envelope && ultimo?.ok === true && !ultimo.texto && ultimo.rotulo === rotulo && (ultimo.detalhe ?? '') === (typeof e.detalhe === 'string' ? e.detalhe : '')) { ultimo.juntos = [...(ultimo.juntos ?? []), e.id]; ultimo.antes = ultimo.ms ?? 0; ultimo.ok = undefined; }
-        else estado.passos.push({ id: e.id, rotulo, ...skill, ms: null, ok: undefined, ...(hora(e.t) && { desde: e.t }), ...(typeof e.detalhe === 'string' && e.detalhe && { detalhe: e.detalhe }), ...(envelope ? { envelope } : {}) });
+        const igual = ultimo?.ok === true && (ultimo.detalhe ?? '') === (typeof e.detalhe === 'string' ? e.detalhe : '');
+        const deNovo = ultimo?.ok === false && rotulo === BUSCA_DE_FERRAMENTA && !ultimo.sim;
+        if (!envelope && (igual || deNovo) && !ultimo.texto && ultimo.rotulo === rotulo) { ultimo.juntos = [...(ultimo.juntos ?? []), e.id]; ultimo.antes = ultimo.ms ?? 0; ultimo.ok = undefined; if (deNovo) delete ultimo.saida; }
+        else estado.passos.push({ id: e.id, rotulo, ...skill, ms: null, ok: undefined, ...(hora(e.t) && { desde: e.t }), ...(typeof e.detalhe === 'string' && e.detalhe && { detalhe: e.detalhe }), ...(envelope ? { envelope } : {}), ...(estado.simDe?.[e.id] && { sim: estado.simDe[e.id] }) });
       } else if (e.fase === 'fim') {
         if (p && typeof e.saida === 'string' && e.saida) p.saida = e.saida;
         // O fim pode saber mais que o início (a espera dos ajudantes diz quantas partes voltaram).
@@ -85,8 +102,10 @@ export function juntar(estado, eventos, titulos = {}) {
         if (p && e.ok !== false && typeof e.anotei === 'string' && e.anotei) p.anotei = e.anotei.slice(0, 300);
         // O `desde` do fim é o começo medido pelo servidor; vale mais que a hora em que o início foi gravado.
         const desde = hora(e.desde) ?? (hora(e.t) && Number.isFinite(e.ms) ? e.t - e.ms : undefined);
-        if (p) { p.ms = e.ms == null ? null : (p.antes ?? 0) + e.ms; p.ok = p.ok !== false && e.ok !== false; if (desde !== undefined && !p.juntos) p.desde = desde; }
-        else estado.passos.push({ id: e.id, rotulo, ...skill, ms: e.ms ?? null, ok: e.ok !== false, ...(desde !== undefined && { desde }), ...(typeof e.detalhe === 'string' && e.detalhe && { detalhe: e.detalhe }), ...(typeof e.saida === 'string' && e.saida && { saida: e.saida }), ...(e.ok !== false && typeof e.anotei === 'string' && e.anotei && { anotei: e.anotei.slice(0, 300) }) });
+        // `sim` no fim: o gancho de aprovação barrou a chamada esperando o "sim" do dono (ops/agente/passos.mjs, criarEsperas).
+        const barrado = e.ok === false && ID_DO_PEDIDO.test(e.sim ?? '') ? { sim: e.sim, barrado: true } : {};
+        if (p) { p.ms = e.ms == null ? null : (p.antes ?? 0) + e.ms; p.ok = p.ok !== false && e.ok !== false; if (desde !== undefined && !p.juntos) p.desde = desde; Object.assign(p, barrado); }
+        else estado.passos.push({ id: e.id, rotulo, ...skill, ms: e.ms ?? null, ok: e.ok !== false, ...barrado, ...(estado.simDe?.[e.id] && !barrado.sim && { sim: estado.simDe[e.id] }), ...(desde !== undefined && { desde }), ...(typeof e.detalhe === 'string' && e.detalhe && { detalhe: e.detalhe }), ...(typeof e.saida === 'string' && e.saida && { saida: e.saida }), ...(e.ok !== false && typeof e.anotei === 'string' && e.anotei && { anotei: e.anotei.slice(0, 300) }) });
       }
     }
   }
@@ -126,6 +145,31 @@ export function situacaoDaAprovacao(a, agora) {
   return { pendente: false, texto: 'Expirou, não foi feito' };
 }
 
+// O passo que um pedido de aprovação segurou não é falha: { estado, texto } do que a tela mostra nele, ou null (passo comum).
+// - pedido aberto: "esperando seu sim" (no gateway a chamada volta barrada na hora; no Claude Code ela espera rodando);
+// - recusado ou vencido: "recusado" / "expirou" (a ação não foi feita porque o dono não quis, não por erro);
+// - aceito: no gateway a chamada barrada (`barrado`) fica "aceito" e a ação roda no turno seguinte; no Claude Code a chamada
+//   roda depois do sim, e o resultado dela é o de um passo comum (erro dela é erro).
+// `aprovacoes`: as da mensagem (o estado atualizado pelo cartão); sem o pedido nelas, a chamada barrada fica "pediu seu sim".
+export const TEXTO_DA_DECISAO = Object.freeze({ esperando: 'esperando seu sim', aceito: 'aceito', recusado: 'recusado', expirado: 'expirou', pediu: 'pediu seu sim' });
+export function decisaoDoPasso(p, aprovacoes, agora = Date.now()) {
+  if (!p || typeof p.sim !== 'string' || !p.sim || p.ok === true) return null;
+  const a = (Array.isArray(aprovacoes) ? aprovacoes : []).find(x => x?.id === p.sim);
+  const estado = !a ? (p.barrado || p.ok === undefined ? 'pediu' : null)
+    : situacaoDaAprovacao(a, agora).pendente ? 'esperando'
+    : a.estado === 'recusado' ? 'recusado'
+    : a.estado === 'aceito' || a.estado === 'usado' ? (p.barrado ? 'aceito' : null)
+    : 'expirado';
+  return estado ? { estado, texto: TEXTO_DA_DECISAO[estado] } : null;
+}
+// Os passos com a `decisao` de cada um (a tela e o Trace leem dela). O passo sem decisão sai como veio.
+export const comDecisao = (passos, aprovacoes, agora = Date.now()) => (Array.isArray(passos) ? passos : []).map(p => {
+  const d = decisaoDoPasso(p, aprovacoes, agora);
+  return d ? { ...p, decisao: d } : p;
+});
+// Falhou de verdade: deu erro e não foi o pedido de aprovação que segurou (comDecisao).
+export const falhou = p => p?.ok === false && !p.decisao;
+
 // Passo como vai para o banco. A saída fica só na tela, salvo a resposta de outro agente (passo "Perguntei ao ..."), cortada em 4000.
 export const MAX_RESPOSTA_DELEGACAO = 4000;
 const iniDe = (p, t0) => Number.isFinite(t0) && Number.isFinite(p.desde) ? { ini: Math.max(0, Math.round(p.desde - t0)) } : Number.isFinite(p.ini) && p.ini >= 0 ? { ini: Math.round(p.ini) } : {};
@@ -144,7 +188,7 @@ export function fimDaSaida(texto, { linhas = 40, bytes = 4096 } = {}) {
 }
 // `t0` (hora do começo do turno): com ele, o passo guarda `ini`, quantos ms depois do começo ele começou (para o Trace).
 // `erro`: o passo que falhou leva o fim da saída (fimDaSaida). Só para a tela (Trace de turno lido do motor), nunca o banco.
-export const passoParaGravar = (p, t0, { erro = false } = {}) => ({ rotulo: p.rotulo.slice(0, 80), ms: Number.isFinite(p.ms) ? p.ms : null, ok: p.ok !== false, ...iniDe(p, t0), ...(typeof p.detalhe === 'string' && p.detalhe && { detalhe: p.detalhe.slice(0, 300) }), ...(typeof p.anotei === 'string' && p.anotei && { anotei: p.anotei.slice(0, 300) }), ...(p.rotulo.startsWith('Perguntei ao ') && typeof p.saida === 'string' && p.saida ? { saida: p.saida.slice(0, MAX_RESPOSTA_DELEGACAO) }
+export const passoParaGravar = (p, t0, { erro = false } = {}) => ({ rotulo: p.rotulo.slice(0, 80), ms: Number.isFinite(p.ms) ? p.ms : null, ok: p.ok !== false, ...iniDe(p, t0), ...(typeof p.detalhe === 'string' && p.detalhe && { detalhe: p.detalhe.slice(0, 300) }), ...(typeof p.anotei === 'string' && p.anotei && { anotei: p.anotei.slice(0, 300) }), ...(ID_DO_PEDIDO.test(p.sim ?? '') && { sim: p.sim, ...(p.barrado === true && { barrado: true }) }), ...(p.rotulo.startsWith('Perguntei ao ') && typeof p.saida === 'string' && p.saida ? { saida: p.saida.slice(0, MAX_RESPOSTA_DELEGACAO) }
   : erro && p.ok === false && typeof p.saida === 'string' && p.saida.trim() ? { saida: fimDaSaida(p.saida) } : {}) });
 
 // Saída aberta ao vivo: só o que a pessoa abriu. Nada abre sozinho (o chat fica legível de relance).

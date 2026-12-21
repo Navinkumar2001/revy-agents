@@ -77,7 +77,7 @@ async function subir(t, { guardarSkill = false, comVoz = false, andamento = [], 
     enviar: async (a) => { envios.push(a); if (segurar) await segurar(); return { mensagem: 'feito', custo: null, modelo: a.escolha?.modelo, uso: null }; } };
   const ocultadas = []; // o que chegou ao servidor em /api/conversas/ocultar (o keepalive da saída o Playwright não vê)
   const renomeadas = []; // o que chegou ao servidor em /api/conversas/renomear
-  const conversas = { ocultar: async (d, ids) => { ocultadas.push(ids); return { ocultas: ids.length }; }, renomear: async (q, id, titulo) => { renomeadas.push({ id, titulo }); return { id, titulo: titulo.replace(/\s+/g, ' ').trim() }; }, donaDe: async () => 'ana', daPessoa: async (id) => { const g = [...BANCO, CONVERSA_DA_SKILL].find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
+  const conversas = { ocultar: async (d, ids) => { ocultadas.push(ids); return { ocultas: ids.length }; }, renomear: async (q, id, titulo) => { renomeadas.push({ id, titulo }); return { id, titulo: titulo.replace(/\s+/g, ' ').trim() }; }, donaDe: async () => 'ana', daPessoa: async (id) => { const g = [...BANCO, CONVERSA_DA_SKILL, ...extras].find((x) => x.id === id); return g ? { id: g.id, agente: g.agente ?? null } : null; }, registrar: async () => ({}), salvar: async (q, c) => ({ id: c.id, quando: new Date(T).toISOString() }),
     listar: async (q, o = {}) => [...BANCO, ...(guardarSkill ? [CONVERSA_DA_SKILL] : []), ...extras].filter((c) => (c.agente ?? null) === (o.agente && o.agente !== 'revy' ? o.agente : null)).map((c) => ({ ...c, quando: new Date(T).toISOString() })) };
   const aprovacoes = registroEmMemoria();
   const pedido = (sessao) => ({ agente: 'ana--financas', chave: 'agent:ana--financas:main', sessao, toolName: 'composio__GMAIL_SEND_EMAIL', params: { recipient_email: 'joao@x.com', subject: 'Oi', body: 'oi' } });
@@ -4443,5 +4443,64 @@ test('"sim" digitado: com um pedido pendente aprova pelo cartão; com dois pede 
   await esperarQue(r, () => mensagensAoAgente(r).length >= 3);
   assert.deepEqual(decididas, [{ id: ZAP_ID, decisao: 'aceitar' }]);
   assert.deepEqual(mensagensAoAgente(r), ['ok', 'aceitei', 'Aprovado: Você quer mandar esta mensagem no WhatsApp?. Pode fazer.']);
+  assert.deepEqual(r.erros, []);
+});
+
+// ---- 21 dez: o passo que espera o "sim" não é falha. O turno do gateway em que a busca de ferramenta errou e acertou (um
+// passo bom) e o envio foi barrado esperando o sim: a linha do turno não diz "falharam", e o passo mostra "esperando seu sim".
+// Recusado, o passo diz "recusado"; um erro de verdade no mesmo turno segue "1 falhou". Agente e ids inventados. ----
+const PEDIDO_SIM = 'abcdef0123456789';
+const PEDIDO_DO_TURNO = (estado) => ({ id: PEDIDO_SIM, titulo: 'Você quer mandar esta mensagem no WhatsApp?', onde: 'WhatsApp', detalhes: [['Para', 'Contato de teste']], criado: AGORA - 60_000, expira: AGORA + 29 * MIN, estado, decidido: estado === 'pendente' ? null : AGORA - 30_000 });
+const CONVERSA_DO_SIM = (estado, { erro = false } = {}) => ({ id: ID(70), titulo: 'Mandar o recado', agente: 'financas', mensagens: [
+  { role: 'user', texto: 'Manda um oi no WhatsApp do contato de teste', quando: AGORA - 70_000 },
+  { role: 'assistant', texto: 'Preparei a mensagem. Aceite no cartão para eu mandar.', quando: AGORA - 55_000, duracao: 15_200,
+    passos: [
+      { rotulo: 'Procurando a ferramenta', ms: 290, ok: true, ini: 3200 },
+      ...(erro ? [{ rotulo: 'Lendo arquivos', detalhe: 'notas.md', ms: 40, ok: false, ini: 9000 }] : []),
+      { rotulo: 'Olhando o seu WhatsApp', ms: 137, ok: true, ini: 12_200 },
+      { rotulo: 'Mandando a mensagem no WhatsApp', ms: 92, ok: false, ini: 14_000, sim: PEDIDO_SIM, barrado: true },
+    ],
+    aprovacoes: [PEDIDO_DO_TURNO(estado)] },
+] });
+async function abrirTurnoDoSim(t, estado, opcoes = {}) {
+  const r = await abrir(t, `/conversa?abrir=${ID(70)}`, { extras: [CONVERSA_DO_SIM(estado, opcoes)], largura: opcoes.largura ?? 1440, altura: opcoes.altura ?? 900 });
+  const card = r.p.locator('#conversa > .cv-msg.assistant .cv-cartao.bt').first();
+  await card.waitFor({ timeout: 8000 });
+  return { ...r, card };
+}
+
+test('pedido de sim no turno: a linha do turno não diz "falharam" e o passo mostra "esperando seu sim"', sem, async (t) => {
+  const r = await abrirTurnoDoSim(t, 'pendente');
+  assert.equal(await r.card.locator('.cv-cartao-falhou').isVisible(), false, 'nada falhou');
+  await r.card.locator('.cv-cartao-frase').click();
+  const envio = r.card.locator('.cv-passo', { hasText: 'Mandando a mensagem no WhatsApp' });
+  await envio.waitFor();
+  assert.equal(await envio.locator('.bt-sim').innerText(), 'esperando seu sim');
+  assert.equal(await envio.locator('.bt-falhou').count(), 0);
+  assert.equal(await envio.evaluate((li) => li.classList.contains('erro')), false);
+  assert.equal(await r.card.locator('.cv-passo.erro').count(), 0);
+  assert.equal(await r.card.locator('.cv-passo', { hasText: 'Procurando a ferramenta' }).count(), 1);
+  assert.equal(await r.p.locator(`.cv-aprov[data-id="${PEDIDO_SIM}"]`).count(), 1, 'o cartão do pedido segue embaixo');
+  await foto(r.p, 'turno-com-aprovacao-esperando.png');
+  // O Trace do turno: o envio é uma espera, e "Erros" fica em 0.
+  await r.card.locator('.cv-cartao-trace').click();
+  const janela = r.p.locator('dialog.tr[open]');
+  await janela.waitFor();
+  assert.equal((await janela.locator('.tr-num', { hasText: 'Erros' }).locator('dd').innerText()).trim(), '0');
+  assert.equal(await janela.locator('.tr-linha.falhou').count(), 0);
+  await foto(r.p, 'turno-com-aprovacao-trace.png');
+  assert.deepEqual(r.erros, []);
+});
+
+test('pedido de sim recusado: o passo diz "recusado", sem "falhou"; um erro de verdade no mesmo turno segue "1 falhou"', sem, async (t) => {
+  const r = await abrirTurnoDoSim(t, 'recusado', { erro: true });
+  assert.equal(await r.card.locator('.cv-cartao-falhou').innerText(), '1 falhou');
+  await r.card.locator('.cv-cartao-frase').click();
+  const envio = r.card.locator('.cv-passo', { hasText: 'Mandando a mensagem no WhatsApp' });
+  await envio.waitFor();
+  assert.equal(await envio.locator('.bt-sim').innerText(), 'recusado');
+  assert.equal(await r.card.locator('.cv-passo.erro').count(), 1, 'só o erro de verdade');
+  assert.equal(await r.card.locator('.cv-passo.erro', { hasText: 'Lendo arquivos' }).count(), 1);
+  await foto(r.p, 'turno-com-aprovacao-recusado.png');
   assert.deepEqual(r.erros, []);
 });

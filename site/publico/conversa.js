@@ -1,6 +1,6 @@
 import { tecnicoLigado, definirTecnico, escolhaLembrada, ehNomeCru, fontesVisiveis, semCaminhoDoServidor } from './preferencias.mjs';
 import { lerTabela, extrairMedia, nomeNoPainel, pedacosInline, separarFontes } from './markdown.mjs';
-import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, duracao, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
+import { MAX_PRINTS, PRINT, abertoAoVivo, ancoraDaAprovacao, aprovacaoValida, comDecisao, duracao, falhou as passoFalhou, juntar, novoPassos, passoParaGravar, situacaoDaAprovacao } from './passos.mjs';
 import { PILULA, anoteiDoTurno, estadoDoCartao, fontesDoResumo, modeloDoPasso, paradoDe, passoNaLista, tempoDoTurno } from './cartao.mjs';
 import { chamadasDoTrace, montarTrace, passosDoModelo, rotuloDaMemoria, traceParaGravar, traceValido } from './trace.mjs';
 import { abrirTrace } from './trace-janela.mjs';
@@ -1380,6 +1380,8 @@ function aprovacaoEm(id) {
   for (let k = atuais.length - 1; k >= 0; k--) { const a = atuais[k].aprovacoes?.find(x => x.id === id); if (a) return a; }
   return aprovZap.find(x => x.id === id) ?? aprovVivo.find(x => x.id === id) ?? null;
 }
+// Os pedidos do turno com o estado que a tela já sabe (decidido no cartão, lido do servidor): os eventos do motor só dizem pendente.
+const aprovacoesFrescas = lista => (Array.isArray(lista) ? lista : []).map(a => aprovacaoEm(a.id) ?? a);
 const copiasDaAprovacao = id => [...atuais.flatMap(m => m.aprovacoes?.filter(x => x.id === id) ?? []), ...aprovZap.filter(x => x.id === id), ...aprovVivo.filter(x => x.id === id)];
 // Pedidos da conversa lidos do servidor (GET /api/aprovacoes?conversa=). No zap todos os cartões vêm daqui. No painel o cartão
 // vem com a resposta do turno; daqui entra só o pendente que nenhuma fala traz (o passo do pedido se perdeu, como até 20 dez).
@@ -1526,8 +1528,9 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
       ul.append(li); return;
     }
     if (p.comentario) { ul.append(elemento('li', `Comentário de ${p.comentario.autor} na PR`, 'cv-passo-divisor')); return; }
-    const feito = p.ok !== undefined, falhou = p.ok === false;
-    const li = elemento('li', undefined, `cv-passo${feito ? (falhou ? ' erro' : '') : ' rodando'}`);
+    // O passo que o pedido de aprovação segurou (`decisao`, passos.mjs) não é erro nem fica "rodando": leva a pílula do sim.
+    const feito = p.ok !== undefined || Boolean(p.decisao), falhou = passoFalhou(p);
+    const li = elemento('li', undefined, `cv-passo${feito ? (falhou ? ' erro' : p.decisao ? ` sim ${p.decisao.estado}` : '') : ' rodando'}`);
     const linha = elemento('span', undefined, 'cv-passo-linha');
     const nome = elemento('span', feito ? p.rotulo : `${p.rotulo}…`, `cv-passo-nome${feito ? '' : ' bt-brilho'}`); if (p.skill) nome.title = p.skill; // o slug só na dica
     linha.append(icone(iconeDoPasso(p), 'cv-passo-icone'), nome);
@@ -1541,6 +1544,7 @@ function listaDePassos(passos, rodando = false, abertos = new Set(), fechados = 
     }
     // A pílula "falhou" e o tempo vão no fim da linha, alinhados à direita (o tempo é sempre o último).
     if (falhou) linha.append(elemento('span', 'falhou', 'bt-falhou'));
+    else if (p.decisao) linha.append(elemento('span', p.decisao.texto, `bt-sim ${p.decisao.estado}`));
     if (p.comando && !falhou) linha.append(elemento('span', 'ver comando', 'cv-passo-ver'));
     if (feito && p.ms != null && p.ms >= 1000) linha.append(elemento('span', duracao(p.ms), 'cv-passo-tempo')); // abaixo de 1 s é ruído
     if (p.saida || p.comando) {
@@ -1592,7 +1596,7 @@ function fraseDoCartao(estado, t) {
   if (estado === 'trabalhando') return fraseViva(t.passos, t).frase;
   if (estado === 'esperando' && t.pergunta) return 'Responda a pergunta abaixo';
   if (estado === 'esperando') return t.aprovacoes?.findLast(a => situacaoDaAprovacao(a, Date.now()).pendente)?.titulo ?? '';
-  if (estado === 'erro') { const n = feitos.length, m = feitos.filter(p => p.ok === false).length; return `${n === 1 ? '1 passo' : `${n} passos`}, ${m} com erro`; }
+  if (estado === 'erro') { const n = feitos.length, m = comDecisao(feitos, t.aprovacoes).filter(passoFalhou).length; return `${n === 1 ? '1 passo' : `${n} passos`}, ${m} com erro`; }
   return fontesDoResumo(t.passos);
 }
 // O turno ao vivo tem bloco desde o começo ("Pensando…"), antes do primeiro passo; acabado, só com passo.
@@ -1612,10 +1616,11 @@ function pintarCartao(card) {
   card.querySelector('.bt-av').classList.toggle('vivo', estado === 'trabalhando');
   // Turno que acabou vira uma linha só: "Fazer · 6 passos · 1 falhou · 4 min ›". O resumo das fontes fica na dica.
   // Esperando um "sim" segue chamando a atenção.
-  const linha = Boolean(t.fim) && estado !== 'esperando' && estado !== 'trabalhando', r = resumoDosPassos(t.passos);
+  const passos = comDecisao(t.passos, t.aprovacoes); // o passo esperando o sim não é falha ("2 falharam" contava ele)
+  const linha = Boolean(t.fim) && estado !== 'esperando' && estado !== 'trabalhando', r = resumoDosPassos(passos);
   card.classList.toggle('linha', linha && r.n > 0);
-  const vivo = estado === 'trabalhando' ? fraseViva(t.passos, t) : null;
-  const etapa = vivo ? (t.etapa ? rotuloDoTurno(t) : montarBloco(t.passos).etapa) : null;
+  const vivo = estado === 'trabalhando' ? fraseViva(passos, t) : null;
+  const etapa = vivo ? (t.etapa ? rotuloDoTurno(t) : montarBloco(passos).etapa) : null;
   const frase = linha && r.n ? (t.etapa ? `${rotuloDoTurno(t)} · ${r.texto}` : r.texto) : vivo ? vivo.frase : fraseDoCartao(estado, t), alvo = card.querySelector('.cv-cartao-frase');
   if (alvo.textContent !== frase) { alvo.textContent = frase; alvo.title = linha ? fraseDoCartao(estado, t) || frase : frase; }
   alvo.classList.toggle('bt-brilho', Boolean(vivo));
@@ -1670,7 +1675,7 @@ function conteudoDoCartao(t, servidor = []) {
     const resumo = [icone('pensar', 'bt-icone'), elemento('span', 'Pensamento'), icone('chev', 'bt-chev')];
     dentro.append(dobraLembrada('pensamento', 'cv-detalhe bt-pensamento', resumo, elemento('div', t.pensamento, 'cv-pensamento'), false, t.abertos, t.fechados));
   }
-  const passos = (t.passos ?? []).map(p => (p.texto || p.divisor || p.comentario || p.reinicio ? p : { ...passoDeGente(p), ...(t.fim && { ok: p.ok !== false }) }));
+  const passos = comDecisao(t.passos, t.aprovacoes).map(p => (p.texto || p.divisor || p.comentario || p.reinicio ? p : { ...passoDeGente(p), ...(t.fim && { ok: p.ok !== false }) }));
   const b = montarBloco(passos, { fim: Boolean(t.fim), resposta: t.resposta });
   if (b.simples) { const itens = b.grupos.flatMap(g => g.itens); if (itens.length) dentro.append(listaDePassos(itens, !t.fim, t.abertos, t.fechados)); }
   else for (const [i, g] of b.grupos.entries()) dentro.append(grupoDoBloco(g, i, t));
@@ -1761,7 +1766,7 @@ function botaoDoTraceAoVivo(card, estado) {
   b.innerHTML = `${ICONE_TRACE}<span>Trace</span>`; b.setAttribute('aria-label', 'Abrir o Trace deste turno, ao vivo');
   b.addEventListener('click', e => {
     e.preventDefault(); e.stopPropagation();
-    const m = () => mensagemAoVivo(estado, agoraDoServidor(estado)), d = abrirTrace(montarTrace(m()), { agente: agenteFixo?.nome ?? 'Revy', volta: b, titulo: m().etapa ? `Trace · ${rotuloDoTurno(m())} · ao vivo` : 'Trace · ao vivo' });
+    const m = () => { const x = mensagemAoVivo(estado, agoraDoServidor(estado)); return { ...x, aprovacoes: aprovacoesFrescas(x.aprovacoes) }; }, d = abrirTrace(montarTrace(m()), { agente: agenteFixo?.nome ?? 'Revy', volta: b, titulo: m().etapa ? `Trace · ${rotuloDoTurno(m())} · ao vivo` : 'Trace · ao vivo' });
     const relogio = setInterval(() => { if (!d.isConnected) clearInterval(relogio); else d.atualizar(montarTrace(m())); }, 1000);
   });
   card.querySelector('.cv-cartao-tempo').after(b);
@@ -1800,7 +1805,7 @@ async function completarTraces(id = conversa) {
   const y = ancora?.getBoundingClientRect().top;
   for (const [i, j] of pares) {
     const d = faltam[i];
-    if (d.isConnected && !d.querySelector('.cv-cartao')) { anexarPassos(d, { ...d._m, ...turnoGravavel(livres[j]) }); d._turno = chaveDoTurno(livres[j]); }
+    if (d.isConnected && !d.querySelector('.cv-cartao')) { const tg = turnoGravavel(livres[j]); anexarPassos(d, { ...d._m, ...tg, aprovacoes: d._m.aprovacoes?.length ? d._m.aprovacoes : aprovacoesFrescas(tg.aprovacoes) }); d._turno = chaveDoTurno(livres[j]); }
   }
   esconderFalasDoBloco();
   if (ancora?.isConnected) c.scrollTop += ancora.getBoundingClientRect().top - y;
@@ -1894,7 +1899,7 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
   };
   // Ao vivo: um bloco de trabalho só, desde o começo ("Pensando…", com o rosto respirando).
   // Cada evento repinta o topo; o tempo corre num relógio de 1 s que só troca o texto do tempo.
-  const dados = () => ({ passos: passosDoCartao(estado.passos, estado.modelos?.length ? estado.modelos : chamadasDoTrace({ resumo: estado.resumo })), pensamento: estado.pensamento, prints: estado.prints, aprovacoes: estado.aprovacoes, fim: false, pergunta: esperaResposta(id), desde: desdeDoTurno(), inicio: Number.isFinite(estado.t0) ? estado.t0 : undefined, parcial: estado.parcial, abertos, fechados });
+  const dados = () => ({ passos: passosDoCartao(estado.passos, estado.modelos?.length ? estado.modelos : chamadasDoTrace({ resumo: estado.resumo })), pensamento: estado.pensamento, prints: estado.prints, aprovacoes: aprovacoesFrescas(estado.aprovacoes), fim: false, pergunta: esperaResposta(id), desde: desdeDoTurno(), inicio: Number.isFinite(estado.t0) ? estado.t0 : undefined, parcial: estado.parcial, abertos, fechados });
   // O turno adotado (F5, outra aba, etapa do card) conta do começo dele no servidor, não de quando a página abriu. O turno
   // mandado daqui conta do envio, sempre: o `inicio` chega depois (o gateway ou o Claude subindo) e o relógio não volta a zero.
   const desdeDoTurno = () => (retomar && Number.isFinite(estado.t0) && estado.relogio ? Date.now() - (agoraDoServidor(estado) - estado.t0) : Number(pendente.dataset.desde));
@@ -3347,7 +3352,7 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   const lidas = lidasDoServidor(r);
   if (lidas) lidasDoFim.set(id, lidas);
   const doMeio = fecharNoMeio(id, { lidas });
-  const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - (passos.desde?.() ?? Number(pendente.dataset.desde)), parado: r.parado === true });
+  const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio, sim, barrado }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio, sim, barrado })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - (passos.desde?.() ?? Number(pendente.dataset.desde)), parado: r.parado === true });
   pendente.remove();
   const custo = Number.isFinite(r.custo) ? { custo: r.custo, modelo: r.modelo ?? undefined } : {};
   const mensagem = { role: 'assistant', texto: r.mensagem, ...extra, ...custo, ...usoValido(r) };
@@ -3666,7 +3671,7 @@ async function terminarRemoto(id, t, falha) {
   if (restoDoMeio.length) { noMeio.set(id, restoDoMeio); fecharNoMeio(id, { falhou: !respondeu }); }
   if (respondeu) {
     // Os passos vistos ao vivo vão junto da fala, como no envio normal.
-    const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(t.pendente.dataset.desde) });
+    const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio, sim, barrado }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio, sim, barrado })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(t.pendente.dataset.desde) });
     const mensagens = [...salva.mensagens.slice(0, -1), { ...salva.mensagens.at(-1), ...extra }];
     const entrada = { ...salva, mensagens };
     hist.itens = hist.itens.some(x => x.id === id) ? hist.itens.map(x => x.id === id ? entrada : x) : [entrada, ...hist.itens];

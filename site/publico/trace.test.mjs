@@ -264,3 +264,41 @@ test('espera antes do motor: abre a linha do tempo, empurra o resto e a duraçã
   assert.equal(semEspera.linhas.some((l) => l.id === 'espera'), false);
   assert.equal(semEspera.duracao, 3_400, 'sem espera medida, vale a duração do motor, como antes');
 });
+
+// O passo segurado pelo pedido de aprovação, no Trace: uma espera com o que aconteceu no detalhe, sem contar como erro.
+test('montarTrace: o passo esperando o sim é espera, não erro; recusado também; sem o pedido na mensagem, "pediu seu sim"', () => {
+  const pedido = { id: '0123456789abcdef', titulo: 't', onde: '', detalhes: [], criado: Date.now(), expira: Date.now() + 60_000, estado: 'pendente' };
+  const m = (estado) => ({ passos: [{ rotulo: 'Procurando a ferramenta', ms: 40, ok: true, ini: 0 }, { rotulo: 'Mandando a mensagem no WhatsApp', ms: 92, ok: false, ini: 100, sim: pedido.id, barrado: true }], aprovacoes: estado ? [{ ...pedido, estado }] : undefined, trace: { resumo: { ms: 1000 } } });
+  for (const [estado, texto] of [['pendente', 'esperando seu sim'], ['recusado', 'recusado'], ['aceito', 'aceito'], [null, 'pediu seu sim']]) {
+    const t = montarTrace(m(estado));
+    const envio = t.linhas.find((l) => l.rotulo.startsWith('Mandando'));
+    assert.deepEqual([envio.tipo, envio.ok, envio.detalhe], ['espera', true, texto], String(estado));
+    assert.equal(t.numeros.find((n) => n.chave === 'erros').valor, '0', String(estado));
+  }
+  const falha = montarTrace({ passos: [{ rotulo: 'Lendo arquivos', ms: 10, ok: false, ini: 0 }] });
+  assert.equal(falha.numeros.find((n) => n.chave === 'erros').valor, '1', 'erro de verdade segue erro');
+});
+
+test('estadoDoCartao: turno que acabou no passo esperando o sim não é "erro"; o erro de verdade é', () => {
+  const pedido = { id: '0123456789abcdef', titulo: 't', expira: 10_000, estado: 'aceito' };
+  const barrado = { rotulo: 'Mandando a mensagem', ok: false, sim: pedido.id, barrado: true };
+  assert.equal(estadoDoCartao({ passos: [barrado], fim: true, aprovacoes: [pedido], agora: 5000 }), 'pronto');
+  assert.equal(estadoDoCartao({ passos: [barrado], fim: true, aprovacoes: [{ ...pedido, estado: 'recusado' }], agora: 5000 }), 'pronto');
+  assert.equal(estadoDoCartao({ passos: [{ rotulo: 'Lendo arquivos', ok: false }], fim: true, aprovacoes: [], agora: 5000 }), 'erro');
+});
+
+test('turnoGravavel: o turno lido do motor leva os pedidos, e o Trace dele não conta o envio barrado como erro', () => {
+  const id = '0123456789abcdef';
+  const eventos = [
+    { tipo: 'inicio', t: 1000 },
+    { tipo: 'passo', fase: 'inicio', id: 'd1', rotulo: 'Mandando a mensagem no WhatsApp', t: 1100 },
+    { tipo: 'aprovacao', id, titulo: 't', expira: Date.now() + 60_000, estado: 'pendente', passo: 'd1' },
+    { tipo: 'passo', fase: 'fim', id: 'd1', rotulo: 'Mandando a mensagem no WhatsApp', ok: false, ms: 90, t: 1190, sim: id },
+    { tipo: 'resumo', ms: 500, erros: 0, ferramentas: 1 },
+    { tipo: 'fim', t: 1500 },
+  ];
+  const m = turnoGravavel({ desde: 1000, fim: 1500, eventos });
+  assert.equal(m.aprovacoes?.[0]?.id, id);
+  assert.deepEqual([m.passos[0].sim, m.passos[0].barrado], [id, true]);
+  assert.equal(montarTrace(m).numeros.find((n) => n.chave === 'erros').valor, '0');
+});

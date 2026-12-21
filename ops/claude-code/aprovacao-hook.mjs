@@ -38,7 +38,8 @@ process.stdin.on("end", async () => {
       registro: registroNoBanco(bancoPreguicoso({ raiz })), entrada, sessao, tool, params: e.tool_input ?? {},
       pessoas: lerPessoas(raiz), lerAgentes: () => lerAgentes(raiz), raiz, conexoes,
       // `pedido` é publica(): o `tipo` dele (do pedido) vem antes, para o do evento valer (aprovacao.mjs eventoDaAprovacao).
-      aoPedido: (pedido) => registrarPasso(estado, sessao, { ...pedido, tipo: "aprovacao" }),
+      // `passo`: a chamada que o pedido segura, para o painel mostrar "esperando seu sim" nela (e "recusado" se for o caso).
+      aoPedido: (pedido) => registrarPasso(estado, sessao, { ...pedido, tipo: "aprovacao", ...(typeof e.tool_use_id === "string" && e.tool_use_id && { passo: e.tool_use_id.slice(0, 120) }) }),
     });
     if (!r.passa) return negar(r.motivo);
     process.exit(0);

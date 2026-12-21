@@ -50,10 +50,11 @@ export function manchete(texto) {
   return `${texto.slice(0, inicio)}**${frase}**${texto.slice(inicio + frase.length)}`;
 }
 
-// A linha do turno que acabou: "6 passos" e "1 falhou". Só os passos de ferramenta contam (texto, etapa e comentário não).
+// A linha do turno que acabou: "6 passos" e "1 falhou". Só os passos de ferramenta contam (texto, etapa e comentário não), e o
+// passo que o pedido de aprovação segurou (`decisao`, passos.mjs comDecisao) não é falha.
 export function resumoDosPassos(passos) {
   const feitos = (Array.isArray(passos) ? passos : []).filter((p) => p && !p.texto && !p.divisor && !p.comentario && !p.reinicio);
-  const n = feitos.length, falhas = feitos.filter((p) => p.ok === false).length;
+  const n = feitos.length, falhas = feitos.filter((p) => p.ok === false && !p.decisao).length;
   return { n, falhas, texto: n ? (n === 1 ? '1 passo' : `${n} passos`) : '', falhou: falhas ? (falhas === 1 ? '1 falhou' : `${falhas} falharam`) : '' };
 }
 
