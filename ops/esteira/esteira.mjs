@@ -46,6 +46,8 @@ export const PERGUNTA_DO_REPO = "Em qual repo é este pedido?";
 // O Parar do painel no card (o mesmo Parar de todo agente): o motivo marca o card parado pelo dono, que a tela mostra como
 // "Parado" e não como "Travou". O card espera a próxima mensagem ou o Retomar, na mesma sessão.
 export const PARADO_PELO_DONO = "Você parou o card.";
+// A fala que o Parar grava na conversa do card: o mesmo texto do Parar do chat (cartao.mjs o reconhece como parado).
+const PARADO_NA_CONVERSA = "_Parado a pedido._";
 const NADA_RODANDO = "Não há etapa rodando neste card.";
 const PREFIXO_DO_REPO = "repo-";
 // O QA quer desfazer o que o dono pediu depois do plano: a esteira pergunta a ele (evento pergunta com id desfazer-<uuid>)
@@ -2217,6 +2219,10 @@ export function criarEsteira({
     const c = await mudar(banco, card.numero, { estado: "travou", motivo: PARADO_PELO_DONO, despacho: randomUUID(), retomar: comecou || card.retomar === true },
       { despacho: card.despacho ?? undefined, calado: true });
     if (!c) throw erro(409, MUDOU);
+    // O trabalho feito até aqui fica na conversa: a tela põe o bloco da etapa (os passos que o motor já gravou) nesta fala, marcado
+    // como parado, como no Parar do chat. Sem ela o bloco ao vivo sumia com os passos. Grava antes do corte: quando a tela vê a
+    // etapa acabar e relê a conversa, a fala já está lá.
+    await naConversa(c, "assistant", PARADO_NA_CONVERSA, [], { parado: true });
     if (vivas.get(card.numero) === viva) encerrar(viva, "parada");
     await anotar(card.numero, "parado", { etapa: card.etapa });
     return c;
