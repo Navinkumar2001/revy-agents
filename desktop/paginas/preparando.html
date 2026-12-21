@@ -6,22 +6,36 @@
 <title>Revy</title>
 <link rel="stylesheet" href="paginas.css">
 </head>
-<body>
-<main>
+<body class="preparo">
+<main id="tela">
   <img src="../icone.png" alt="" width="56" height="56">
   <h1 id="titulo">Ligando a Revy</h1>
   <p id="sub">Na primeira vez ela baixa o que precisa (uns minutos). Depois abre em segundos.</p>
-  <ol class="passos" id="passos" aria-live="polite">
-    <li data-passo="workspace">Pasta da Revy</li>
-    <li data-passo="openclaw">Motor da conversa</li>
-    <li data-passo="claude">Claude Code</li>
-    <li data-passo="banco">Banco</li>
-    <li data-passo="servicos">Painel</li>
+
+  <div class="medidor">
+    <div class="medidor-topo">
+      <span class="porcento" id="porcento" aria-hidden="true"><span id="numero">0</span><span class="sinal">%</span></span>
+      <span class="resta" id="resta"></span>
+    </div>
+    <div class="trilho" id="barra" role="progressbar" aria-label="Preparando a Revy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="enche"></div>
+      <div class="cabeca"><span></span></div>
+    </div>
+  </div>
+
+  <ol class="etapas" id="etapas">
+    <li data-passo="workspace" class="agora"><span class="marca" aria-hidden="true"></span><span class="nome">Preparando sua pasta</span><span class="detalhe"></span></li>
+    <li data-passo="openclaw" class="falta"><span class="marca" aria-hidden="true"></span><span class="nome">Baixando o motor da conversa</span><span class="detalhe"></span></li>
+    <li data-passo="claude" class="falta"><span class="marca" aria-hidden="true"></span><span class="nome">Baixando o motor das tarefas</span><span class="detalhe"></span></li>
+    <li data-passo="banco" class="falta"><span class="marca" aria-hidden="true"></span><span class="nome">Preparando seus dados</span><span class="detalhe"></span></li>
+    <li data-passo="servicos" class="falta"><span class="marca" aria-hidden="true"></span><span class="nome">Ligando a Revy</span><span class="detalhe"></span></li>
   </ol>
-  <p class="fraco" id="detalhe"></p>
+
+  <p class="so-leitor" id="anuncio" role="status"></p>
   <p id="erro" role="alert"></p>
   <form id="form" hidden><div class="acoes"><button id="voltar" class="link" type="button" hidden>Voltar</button><button type="submit">Tentar de novo</button></div></form>
 </main>
+<script src="progresso.js"></script>
 <script src="preparando.js"></script>
 </body>
 </html>
