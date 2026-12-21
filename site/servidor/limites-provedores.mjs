@@ -92,11 +92,11 @@ export function criarLimitesProvedores({ raiz, env = process.env, buscar = fetch
     const padrao = typeof registro?.padrao === 'string' ? registro.padrao : 'pessoal';
     // A conta padrão primeiro: é ela que o anel do trilho mostra.
     const ordem = [...new Set([padrao, ...nomes])].filter((n) => nomes.includes(n));
-    // Conta registrada sem leitura entra vazia (o cartão lê ao abrir); sem nenhuma conta com dado, o Claude some.
+    // Conta registrada sem leitura entra vazia e o cartão lê ao abrir: numa instalação nova o Claude aparece antes do 1º turno.
     const contas = ordem.map((conta) => ({ conta, janelas: janelasDoClaude(guardados[conta], agora()) ?? [], lidoEm: Number.isFinite(guardados[conta]?.lidoEm) ? guardados[conta].lidoEm : null }));
     let menu = null; try { menu = lerMenu(raiz); } catch { /* sem escolha */ }
     if (!contas.some((c) => c.conta === menu)) menu = contas[0]?.conta ?? null;
-    return contas.some((c) => c.janelas.length) ? { id: 'claude', nome: 'Claude', contas, padrao: nomes.includes(padrao) ? padrao : null, menu, atualizavel: true } : null;
+    return contas.length ? { id: 'claude', nome: 'Claude', contas, padrao: nomes.includes(padrao) ? padrao : null, menu, atualizavel: true } : null;
   }
 
   // `claudeLigado`: o Claude Code está ligado nesta instalação (sem ele, o uso guardado é velho e não vale mostrar).

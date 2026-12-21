@@ -52,7 +52,7 @@ test('ler: OpenCode com chave só no cabeçalho, cache de 3 min e atualizar depo
   assert.equal(pedidos[0].url, URL_USO_OPENCODE);
   assert.equal(pedidos[0].op.headers.authorization, 'Bearer sk-teste');
   assert.ok(pedidos[0].op.signal);
-  assert.deepEqual(r.provedores.map((p) => p.id), ['opencode']);
+  assert.deepEqual(r.provedores.map((p) => p.id), ['claude', 'opencode']);
   assert.equal(JSON.stringify(r).includes('sk-teste'), false);
   t += 10_000; await lim.ler({ atualizar: true }); assert.equal(pedidos.length, 1);
   t += 25_000; await lim.ler({ atualizar: true }); assert.equal(pedidos.length, 2);
@@ -88,9 +88,13 @@ test('ler: Claude com a conta padrão primeiro, só contas registradas (sem leit
   assert.deepEqual((await lim.ler({ claudeLigado: false })).provedores, []);
 });
 
-test('ler: Claude some quando nenhuma conta tem leitura', async () => {
+test('ler: conta sem leitura ainda aparece vazia (o cartão lê ao abrir); sem conta nenhuma, o Claude some', async () => {
   const lim = criarLimitesProvedores({ raiz: 'x', env: {}, agora: () => agora, lerLimites: () => ({}), lerContas: () => ({ padrao: 'pessoal', contas: [{ nome: 'pessoal' }] }) });
-  assert.deepEqual((await lim.ler()).provedores, []);
+  const [p] = (await lim.ler()).provedores;
+  assert.equal(p.id, 'claude');
+  assert.deepEqual(p.contas, [{ conta: 'pessoal', janelas: [], lidoEm: null }]);
+  const sem = criarLimitesProvedores({ raiz: 'x', env: {}, agora: () => agora, lerLimites: () => ({}), lerContas: () => ({ padrao: 'pessoal', contas: [] }) });
+  assert.deepEqual((await sem.ler()).provedores, []);
 });
 
 test('conta do menu: a escolhida, ou a padrão quando não há escolha ou a escolhida foi removida', async () => {
