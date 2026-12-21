@@ -3,7 +3,7 @@
 // O painel mostra o argumento (`detalhe`) e a saída de cada tool; a máscara de segredos e o corte
 // ficam em registrarPasso (ops/agente/passos.mjs, ops/comum/mascara.mjs), não aqui.
 // O rótulo é a frase do cartão do chat (site/publico/cartao.mjs), sem argumento: esse vai no `detalhe`.
-import { anoteiDaSaida, MAX_TEXTO, rotuloDaTool, usoDe } from "../agente/passos.mjs";
+import { anoteiDaSaida, MAX_TEXTO, rotuloDaTool, trilhaDaSaida, usoDe } from "../agente/passos.mjs";
 import { nomeDoModelo } from "../agente/ajudantes.mjs";
 import { DO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { janelaAteCompactar } from "../agente/modelo.mjs";
@@ -42,6 +42,10 @@ export const passoDeVerdade = (nome, input) => {
     ? { nome: `mcp__composio__${f}`, input: input.argumentos }
     : { nome, input };
 };
+// perguntar_ao_agente (MCP equipe, ops/claude-code/equipe-mcp.mjs): o passo diz a quem, como no gateway ("Perguntei ao Finanças"),
+// e o detalhe é o pedido. O nome vem do que o modelo escreveu: só a tela usa, cortado.
+const EH_PERGUNTAR = /^mcp__equipe__perguntar_ao_agente$/;
+const aQuem = (input) => texto(input?.agente).replace(/\s+/g, " ").trim().slice(0, 40);
 const MAX_PENSAMENTO = 8000;
 export const INTERVALO_PARCIAL = 150; // ms entre dois `parcial`; o painel lê a cada 250 ms (conversa.js, LEITURA_AO_VIVO_MS)
 const MAX_SAIDA = 64 * 1024; // só limita memória; o corte de verdade é do registrarPasso
@@ -205,13 +209,13 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
           // Texto do mesmo turno antes de uma tool não é a resposta final: sai como "texto entre passos".
           for (const t of pendentes.splice(0)) saida.push({ tipo: "texto", texto: t });
           const real = passoDeVerdade(b.name, b.input);
-          const rotulo = rotuloDoClaude(real.nome);
+          const rotulo = EH_PERGUNTAR.test(String(real.nome ?? "")) && aQuem(real.input) ? `Perguntei ao ${aQuem(real.input)}` : rotuloDoClaude(real.nome);
           // Sem frase própria, o nome da tool vai na frente do detalhe (como no agente, ops/agente/passos.mjs).
           const tool = String(real.nome ?? "").replace(/[^\w.:-]/g, "").slice(0, 60);
           // WhatsApp pessoal: nem o pedido nem a conversa lida entram nos passos.
-          const arg = DO_WHATSAPP.test(String(real.nome ?? "")) ? "" : detalheDe(real.nome, real.input, cwd, modeloDoAjudante);
+          const arg = DO_WHATSAPP.test(String(real.nome ?? "")) ? "" : EH_PERGUNTAR.test(String(real.nome ?? "")) ? texto(real.input?.pedido).slice(0, MAX_DETALHE) : detalheDe(real.nome, real.input, cwd, modeloDoAjudante);
           const detalhe = rotulo === "Trabalhando" ? [tool, arg].filter(Boolean).join(" · ") : arg;
-          abertos.set(b.id, { rotulo, desde: agora(), nome: String(real.nome ?? "") });
+          abertos.set(b.id, { rotulo, desde: agora(), nome: String(real.nome ?? ""), detalhe });
           saida.push({ tipo: "passo", fase: "inicio", id: b.id, tool, rotulo, detalhe });
         }
       }
@@ -233,7 +237,9 @@ export function criarFluxo({ agora = Date.now, cwd = "", turnos = false, modeloD
         const anotei = b.is_error !== true ? anoteiDaSaida(a.nome, conteudo) : null;
         const fim = agora();
         if (!e.parent_tool_use_id) { ferramentas++; if (b.is_error === true) erros++; marco = fim; }
-        saida.push({ tipo: "passo", fase: "fim", id: b.tool_use_id, tool: "", rotulo: a.rotulo, desde: a.desde, ms: Math.max(0, fim - a.desde), ok: b.is_error !== true, saida: conteudo, ...(anotei ? { anotei } : {}) });
+        // O agente chamado perguntou a outros: o caminho vai no detalhe, depois do pedido (como em ops/agente/passos.mjs).
+        const trilha = EH_PERGUNTAR.test(a.nome) && b.is_error !== true ? trilhaDaSaida(conteudo) : "";
+        saida.push({ tipo: "passo", fase: "fim", id: b.tool_use_id, tool: "", rotulo: a.rotulo, ...(trilha ? { detalhe: [a.detalhe, trilha].filter(Boolean).join(" · ") } : {}), desde: a.desde, ms: Math.max(0, fim - a.desde), ok: b.is_error !== true, saida: conteudo, ...(anotei ? { anotei } : {}) });
       }
     } else if (e.type === "rate_limit_event") {
       const i = e.rate_limit_info;

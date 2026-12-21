@@ -2,7 +2,7 @@
 // da pessoa continua. Aprovado, a Revy dela roda de novo no canal e o agente refaz a mesma chamada (que agora casa por
 // entrada e hash, ops/aprovacao/aprovacao.mjs). Recusado ou vencido, a pessoa recebe o aviso fora da conversa.
 import { chaveDaSessao, destinoDaChave, argvDeEntrega, rodarNoGateway } from "../agente/delegacao.mjs";
-import { agenteDaEntrada, lerAgentes, pessoaDaEntrada, REVY } from "../agente/agentes.mjs";
+import { agenteDaEntrada, lerAgentes, pessoaDaEntrada } from "../agente/agentes.mjs";
 import { contaDaEntrada } from "../canal/telegram-pessoas.mjs";
 import { contaDoZapDaEntrada, numeroParaEnvio } from "../canal/whatsapp.mjs";
 import { estadoDoOpenClaw } from "../operacao/consumo.mjs";
@@ -12,30 +12,36 @@ import { destinoEhDaPessoa, enviarForaDaConversa } from "./fora-da-conversa.mjs"
 
 export { enviosDoMotor };
 
-// A conversa da pessoa: a que o pedido do agente guardou (`conversa`), a chave do próprio pedido (Revy dela no canal ou bot do
-// agente) ou a da sessão delegada. Só a conversa da própria pessoa, com o destino do cadastro dela: chave de outra pessoa ou
-// número que não é o dela não é retomado nem recebe aviso. A conversa com o bot do agente (agent:<pessoa>--<agente>:telegram:
-// direct:<id>) só vale na entrada do próprio pedido; ela leva `entrada` e `conta` para sair pelo mesmo bot. Se a conta do bot
-// saiu do gateway, lança: nada sai, e nunca pelo bot da Revy.
+// A conversa da pessoa: a que o pedido do agente guardou (`conversa`, a de quem começou a corrente), a chave do próprio pedido
+// (Revy dela no canal ou bot do agente) ou a da sessão delegada. Só a conversa da própria pessoa, com o destino do cadastro
+// dela: chave de outra pessoa ou número que não é o dela não é retomado nem recebe aviso. A conversa com o bot de um agente
+// (agent:<pessoa>--<agente>:telegram:direct:<id>), seja o do pedido ou o que começou a corrente, leva `entrada` e `conta` para
+// sair pelo mesmo bot. Se a conta do bot saiu do gateway, lança: nada sai, e nunca pelo bot da Revy.
 function conversaDe(raiz, r) {
-  const entrada = r.agente ?? "", pessoa = pessoaDaEntrada(entrada);
-  const chave = r.conversa ?? (destinoDaChave(r.chave) ? r.chave : chaveDaSessao(raiz, r.agente, r.sessao));
+  const pessoa = pessoaDaEntrada(r.agente ?? "");
+  const propria = !r.conversa && Boolean(destinoDaChave(r.chave));
+  const chave = r.conversa ?? (propria ? r.chave : chaveDaSessao(raiz, r.agente, r.sessao));
   const alvo = destinoDaChave(chave);
   if (!alvo) return null;
-  if (entrada.includes("--") && chave === `agent:${entrada}:telegram:direct:${alvo.destino}`) {
-    const conta = contaDaEntrada(raiz, entrada);
-    if (!conta) throw new Error(`a conversa de ${entrada} é com o bot do agente, que não está no gateway: nada foi enviado`);
-    if (!destinoEhDaPessoa(raiz, pessoa, { ...alvo, entrada })) return null;
-    return { chave, ...alvo, entrada, conta };
+  // A entrada dona da conversa (a Revy, `pessoa`, ou um agente, `pessoa--agente`): sempre da mesma pessoa do pedido. A conversa
+  // com o bot de outro agente só vale quando é a origem gravada pela delegação; a chave da própria chamada é da entrada do pedido.
+  const dona = /^agent:([^:]+):/.exec(String(chave))?.[1] ?? "";
+  if (!pessoa || pessoaDaEntrada(dona) !== pessoa) return null;
+  if (propria && dona.includes("--") && dona !== r.agente) return null;
+  if (dona.includes("--") && chave === `agent:${dona}:telegram:direct:${alvo.destino}`) {
+    const conta = contaDaEntrada(raiz, dona);
+    if (!conta) throw new Error(`a conversa de ${dona} é com o bot do agente, que não está no gateway: nada foi enviado`);
+    if (!destinoEhDaPessoa(raiz, pessoa, { ...alvo, entrada: dona })) return null;
+    return { chave, ...alvo, entrada: dona, conta };
   }
   // A conversa com o número de um agente: a mesma regra, pela conta dele no gateway; sem ela nada sai, nunca pelo número da Revy.
-  if (entrada.includes("--") && alvo.canal === "whatsapp" && chave === `agent:${entrada}:whatsapp:direct:${alvo.destino}`) {
+  if (dona.includes("--") && alvo.canal === "whatsapp" && chave === `agent:${dona}:whatsapp:direct:${alvo.destino}`) {
     if (!destinoEhDaPessoa(raiz, pessoa, alvo)) return null;
-    const conta = contaDoZapDaEntrada(raiz, entrada);
-    if (!conta) throw new Error(`a conversa de ${entrada} é com o número do agente, que não está no gateway: nada foi enviado`);
-    return { chave, ...alvo, entrada, conta };
+    const conta = contaDoZapDaEntrada(raiz, dona);
+    if (!conta) throw new Error(`a conversa de ${dona} é com o número do agente, que não está no gateway: nada foi enviado`);
+    return { chave, ...alvo, entrada: dona, conta };
   }
-  if (!String(chave).startsWith(`agent:${pessoa}:`) || !destinoEhDaPessoa(raiz, pessoa, alvo)) return null;
+  if (dona !== pessoa || !destinoEhDaPessoa(raiz, pessoa, alvo)) return null;
   return { chave, ...alvo };
 }
 
@@ -50,10 +56,12 @@ export async function retomarPedido({ raiz, aprovacao: r, decisao, rodar = rodar
   // Sem `aprovador`, quem decidiu foi o próprio dono, sobre o pedido de um agente dele.
   const quem = r.aprovador ? `O ${r.aprovador}` : "Você", acao = acaoDoTitulo(r.titulo);
   if (decisao !== "aceitar") return avisarNoCanal(raiz, r, conversa, `${quem} não aprovou: ${acao}.`, enviar, estado);
-  const pessoa = pessoaDaEntrada(r.agente), agente = agenteDaEntrada(r.agente);
+  const pessoa = pessoaDaEntrada(r.agente);
   let aviso = `${quem} aprovou "${acao}". Pode fazer agora.`;
-  // Na conversa com o bot do agente, é o próprio agente que continua; nas outras, a Revy pede de novo a ele.
-  if (agente !== REVY && !conversa.entrada) {
+  // Quem está na conversa é o próprio agente do pedido: ele continua. Senão (a Revy ou o agente que começou a corrente), quem
+  // está nela pede de novo ao agente a quem perguntou primeiro (`via`), que volta a pedir ao do pedido se for preciso.
+  if ((conversa.entrada ?? pessoa) !== r.agente) {
+    const agente = typeof r.via === "string" && r.via ? r.via : agenteDaEntrada(r.agente);
     const nome = lerAgentes(raiz)[agente]?.nome ?? agente;
     aviso = `${quem} aprovou "${acao}". Peça de novo a ${nome} com perguntar_ao_agente para fazer agora, e mande à pessoa: "${r.aprovador ? `O ${r.aprovador} aprovou` : "Aprovado"}. ${nome} vai fazer agora."`;
   }

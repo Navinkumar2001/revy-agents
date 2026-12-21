@@ -10,7 +10,20 @@ A ligação com o **gateway OpenClaw**: quem gera a config dele, quais agentes e
 - `gateway.sh`: sobe o gateway ou repassa um comando do `openclaw` no perfil do brain (`BRAIN_PERFIL`, `BRAIN_CONFIG`).
   `bash ops/agente/gateway.sh config validate` valida a config gerada. Pré-requisito: plugin `@openclaw/parallel-plugin`.
 - `agentes.mjs`: registro `config/agentes.json`. A Revy sempre existe; entrada no gateway é `pessoa` (a Revy) ou `pessoa--agente`.
-- `delegacao.mjs`: a Revy da pessoa passa um pedido a um agente dela, em processo à parte; resposta acima de 45 s volta pelo canal.
+- `delegacao.mjs`: `perguntar_ao_agente`. Qualquer agente da pessoa (a Revy inclusive) pergunta a outro a que ela tem acesso
+  (`agentesDaPessoa` + a Revy; nunca a si mesmo), em processo à parte; resposta acima de 45 s volta pelo canal da conversa
+  de origem (pelo bot do agente, se a conversa era com ele). Perguntar não pede "sim"; a ação com efeito do chamado pede, como sempre.
+  - **Corrente**: cada `*.pedido.json` guarda `chave` (a origem: a conversa com a pessoa), `quem`, `pai`, `via` (o primeiro
+    elo) e `corrente: { id, esperando, ancestrais }`. Quem já espera na corrente não é chamado (A→B→A recusa). Teto de
+    `TETO_DA_CORRENTE` (4) conversas por pedido da pessoa, somando a corrente inteira: vagas em
+    `privado/<pessoa>/agentes/.correntes/<id>/<n>`, criadas com `wx`. A corrente de uma sessão delegada sai do pedido que ela
+    atende; sem pedido em andamento, não passa adiante. Quem espera outro agente não ocupa vaga no limite de 3.
+  - Chave, sessão e turno vêm do gancho do plugin (`paramsComChave`, sempre por cima do modelo; sem o gancho a tool é barrada)
+    ou, no Claude Code, do ambiente do MCP `equipe` (`ops/claude-code/equipe-mcp.mjs`). Sem chave válida da pessoa, recusa.
+  - `sessoes/<sessao>.chave` e `.via`: a aprovação do chamado cai na conversa de origem (`ops/aprovacao/aprovacao.mjs`,
+    `conversa` e `via`); o plugin espelha o cartão na conversa do painel de origem.
+  - Na sessão aberta por delegação, o plugin barra `exec`/`process`/`code_execution`, `rodar` e `prospeccao_*`
+    (`barradoNaDelegacao`): um agente não usa a Revy para fazer o que ele mesmo não pode.
 - `agentes.mjs` também guarda o bot do agente (`definirBot`: só `{usuario,id}`; o token vai ao `.env` como `TELEGRAM_BOT_TOKEN_<AGENTE>`). Com o módulo `telegramAgentes`, `config.mjs` cria `accounts["agente-<id>"]` (allowlist) e bindings; `defaultAccount` segue `"default"` (a Revy). Sem bot, a config não muda.
 - `nota-do-canal.mjs`: no Telegram, pedido de código ao Desenvolvedor é apontado ao painel.
 - `plugin/`: plugin `brain-tetos`, roda dentro do gateway (teto de tools por turno, gasto por pessoa por dia, guarda de aprovação).

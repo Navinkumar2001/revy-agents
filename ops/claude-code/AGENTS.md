@@ -9,6 +9,8 @@ Roda o `claude` oficial para o painel (Claude Code no chat), para a esteira e pa
 - `permissoes.mjs`, `trava.mjs`, `trava-hook.mjs`, `git-seguro.mjs`: o que o `claude` pode fazer e as travas de push e de repos protegidos.
 - `ajudantes-hook.mjs`: com o módulo `subagentes`, o chat ganha `Agent`; o hook nega o 5º ajudante aberto na conversa,
   `Agent` dentro de ajudante e `run_in_background`. Regra e modelo do ajudante em `ops/agente/ajudantes.mjs`.
+- `memoria-mcp.mjs`, `rotina-mcp.mjs`, `equipe-mcp.mjs`: o brain-mcp com uma fatia só (`BRAIN_MCP_SO`), no `--mcp-config` do chat.
+  `equipe` dá o `perguntar_ao_agente` (só no chat, nunca na etapa do card); a chave da conversa vai em `BRAIN_MCP_CHAVE`.
 - `login.mjs`, `contas.mjs`: login e conta por assinatura. `repos.mjs`, `escopos.mjs`: repos citados e escopo de escrita.
 - `rotina-gh.mjs`, `rotina-decisao.mjs`, `rotina-hook.mjs`: o Bash do `claude` da rotina por evento. `rotina-gh` classifica o comando
   (passa, pede o "sim" do dono ou nega), `rotina-decisao` monta o cartão e abre o pedido (`github__comando`), `rotina-hook` é a

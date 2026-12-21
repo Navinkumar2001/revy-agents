@@ -117,9 +117,10 @@ function entradaDeAgente({ p, a, conexao, nomes, doWorkspace, aprende, ajudante,
   const deny = ["exec", "process", "code_execution", "browser", ...conexao.deny, ...ajudante.deny];
   deny.push(...nomes.filter((n) => n !== p).map((n) => `brain_${n}__*`));
   // O brain MCP é o da dona: o agente lê, anota e propõe. Propor rotina pode (só o do dono, ver `eDono`): o gancho do plugin põe o agente da conversa em `entrada`
-  // (rotinas/dono-da-rotina.mjs) e a rotina roda nele, não na Revy (que tem shell). Não delega a outro agente, não aciona a
-  // prospecção nem roda script, que têm efeito fora sem "sim".
-  deny.push(`brain_${p}__prospeccao_*`, `brain_${p}__rodar`, `brain_${p}__perguntar_ao_agente`);
+  // (rotinas/dono-da-rotina.mjs) e a rotina roda nele, não na Revy (que tem shell). Pergunta a outro agente da pessoa
+  // (perguntar_ao_agente, ops/agente/delegacao.mjs): o chamado roda com as permissões dele, e na sessão aberta por delegação o
+  // plugin barra comando, script e prospecção. Não aciona a prospecção nem roda script, que têm efeito fora sem "sim".
+  deny.push(`brain_${p}__prospeccao_*`, `brain_${p}__rodar`);
   deny.push(...doWorkspace.map(([nome]) => `${nome}__*`));
   if (!aprende) deny.push(`brain_${p}__aprender`);
   // A rotina que o agente propõe roda nele só quando quem propõe é o dono; a de colaborador não tem como rodar.

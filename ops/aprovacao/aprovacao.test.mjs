@@ -1461,3 +1461,61 @@ test("fraseDaTool: o nome da tool vira frase, sem slug nem sublinhado", async ()
   assert.equal(fraseDaTool("github__gravar_arquivo"), "gravar arquivo no github");
   assert.equal(fraseDaTool("timesheet__acao_iniciar_relogio"), "iniciar o relógio no timesheet");
 });
+
+// ---- Agentes conversam entre si: o "sim" do agente chamado cai na conversa de quem começou a corrente ----
+// Ids inventados. A corrente começou na conversa do Telegram com o bot do zq-a; o zq-b perguntou ao zq-c, que quer mandar um e-mail.
+const ORIGEM_A = "agent:gustavo--zq-a:telegram:direct:555";
+const SESSAO_C = "1a2b3c4d-1111-4222-8333-444455556666";
+const fiacaoCorrente = (origem, via = "zq-b", entradaDaSessao = "gustavo--zq-c") => ({
+  raiz: "/r",
+  chaveDaSessao: (raiz, entrada, sessao) => (entrada === entradaDaSessao && sessao === SESSAO_C ? origem : null),
+  viaDaSessao: (raiz, entrada, sessao) => (entrada === entradaDaSessao && sessao === SESSAO_C ? via : null),
+  destinoDaChave: (k) => { const m = /:telegram:direct:(\d+)$/.exec(k ?? ""); return m ? { canal: "telegram", destino: m[1] } : null; },
+});
+const chamadaC = { chave: `agent:gustavo--zq-c:explicit:${SESSAO_C}`, sessao: SESSAO_C, ...envio };
+
+test("corrente: o pedido do agente chamado por outro grava a conversa de quem começou, o canal dela e o primeiro elo", async () => {
+  const e = estado();
+  const r = await avaliarChamada(e, { entrada: "gustavo--zq-c", pessoas: donos, agentes: {}, chamada: chamadaC, ...fiacaoCorrente(ORIGEM_A) }, 1000);
+  assert.equal(r.passa, false);
+  assert.equal(r.aprovacao.agente, "gustavo--zq-c");
+  assert.equal(r.aprovacao.conversa, ORIGEM_A);
+  assert.equal(r.aprovacao.canal, "telegram");
+  assert.deepEqual(r.aprovacao.destino, { chat: "555" });
+  assert.equal(r.aprovacao.via, "zq-b");
+  assert.equal(caminhoDaDecisao(r.aprovacao), "delegado");
+  // O "sim" escrito na conversa com o bot do zq-a decide este pedido; na conversa da Revy, não.
+  assert.equal((await alvoDoSim(e, "gustavo--zq-a", ORIGEM_A, 2000)).id, r.aprovacao.id);
+  assert.equal(await alvoDoSim(e, "gustavo", "agent:gustavo:telegram:direct:555", 2000), null);
+  // A nota que o zq-a recebe manda pedir de novo ao zq-b (quem ele chamou), não ao zq-c.
+  const nota = await notaDosPedidosDelegados(e, "gustavo--zq-a", ORIGEM_A, 2000, { "zq-b": { nome: "ZQ-B" }, "zq-c": { nome: "ZQ-C" } });
+  assert.ok(nota.includes('- ZQ-C: Você quer mandar um e-mail para joao@x.com? (o ZQ-C foi chamado pelo ZQ-B). Se a pessoa aprovou ("sim"), chame perguntar_ao_agente de novo com agente "zq-b" e o mesmo pedido.'), nota);
+  // Aceito, a mesma chamada do zq-c na mesma sessão passa (o "sim" vale do mesmo jeito).
+  assert.equal((await decidir(e, { id: r.aprovacao.id, agente: "gustavo--zq-a", decisao: "aceitar" }, 3000)).aprovacao.estado, "aceito");
+  assert.equal((await avaliarChamada(e, { entrada: "gustavo--zq-c", pessoas: donos, agentes: {}, chamada: chamadaC, ...fiacaoCorrente(ORIGEM_A) }, 4000)).passa, true);
+});
+
+test("corrente: a Revy chamada por um agente pede o sim na conversa dele (painel), não na dela", async () => {
+  const e = estado(), painel = "agent:gustavo--zq-a:explicit:0f0f0f0f-1111-4222-8333-444455556666";
+  const r = await avaliarChamada(e, { entrada: "gustavo", pessoas: donos, agentes: {}, chamada: { ...chamadaC, chave: `agent:gustavo:explicit:${SESSAO_C}` }, ...fiacaoCorrente(painel, "revy", "gustavo") }, 1000);
+  assert.equal(r.aprovacao.conversa, painel);
+  assert.equal(r.aprovacao.via, undefined); // o primeiro elo é a própria Revy
+  assert.equal(r.aprovacao.canal, null);
+  assert.equal(caminhoDaDecisao(r.aprovacao), "delegado");
+});
+
+test("corrente: origem de outra pessoa não vira conversa do pedido; colaborador segue pedindo ao dono, na conversa dele", async () => {
+  const e = estado();
+  for (const origem of ["agent:ana--zq-a:telegram:direct:123", "agent:ana:telegram:direct:123", "agent:gustavo-x:telegram:direct:1", "lixo"]) {
+    const r = await avaliarChamada(e, { entrada: "gustavo--zq-c", pessoas: donos, agentes: {}, chamada: { ...chamadaC, params: { ...envio.params, subject: origem } }, ...fiacaoCorrente(origem) }, 1000);
+    assert.equal(r.aprovacao.conversa, undefined, origem);
+    assert.equal(r.aprovacao.via, undefined, origem);
+  }
+  const dela = await avaliarChamada(e, { entrada: "ana--zq-c", pessoas: donos, agentes: {}, chamada: { ...chamadaC, chave: `agent:ana--zq-c:explicit:${SESSAO_C}` }, ...fiacaoCorrente("agent:ana--zq-a:telegram:direct:123", "zq-b", "ana--zq-c") }, 1000);
+  assert.equal(dela.aprovador, "gustavo");
+  assert.equal(dela.aprovacao.conversa, "agent:ana--zq-a:telegram:direct:123");
+  // O "sim" dela, na conversa do zq-a, não decide: só o dono, pelo painel.
+  assert.ok((await decidir(e, { id: dela.aprovacao.id, agente: "ana--zq-a", decisao: "aceitar" }, 1500)).erro);
+  assert.equal(await alvoDoSim(e, "ana--zq-a", "agent:ana--zq-a:telegram:direct:123", 1500), null);
+  assert.equal((await decidir(e, { id: dela.aprovacao.id, pessoa: "gustavo", decisao: "aceitar" }, 1500)).aprovacao.estado, "aceito");
+});

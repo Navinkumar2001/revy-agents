@@ -31,6 +31,7 @@ const ROTULOS = [
   [ENVIO_WHATSAPP, ROTULO_ENVIAR],
   [DO_WHATSAPP, ROTULO_LER],
   [BRAIN("perguntar_ao_agente"), "Perguntando a um agente"],
+  [/^(?:mcp__)?equipe__perguntar_ao_agente$/i, "Perguntando a um agente"],
   [/prospeccao_agente__buscar$/i, "Buscando lojas no Maps"],
   [/prospeccao_agente__rascunho_/i, "Escrevendo um rascunho"],
   [/prospeccao_agente__pesquisar_nicho$/i, "Pesquisando o nicho"],
@@ -73,8 +74,13 @@ export function anoteiDaSaida(nome, saida) {
   return m ? m[1].slice(0, 300) : null;
 }
 
-// perguntar_ao_agente: o rótulo da conversa diz a quem a Revy perguntou; o pedido vai no detalhe e a resposta na saída.
-const EH_DELEGACAO = BRAIN("perguntar_ao_agente");
+// perguntar_ao_agente: o rótulo da conversa diz a quem o agente perguntou; o pedido vai no detalhe e a resposta na saída.
+// No gateway é brain_<pessoa>__perguntar_ao_agente; no Claude Code, mcp__equipe__perguntar_ao_agente.
+const EH_DELEGACAO = new RegExp(`${BRAIN("perguntar_ao_agente").source}|^(?:mcp__)?equipe__perguntar_ao_agente$`, "i");
+// Quem o agente chamado chamou pelo caminho: a última linha da resposta (delegacao.mjs, linhaDaTrilha), "(Pelo caminho: ...)".
+export function trilhaDaSaida(saida) {
+  return /\n\n\(Pelo caminho: (.+)\.\)\s*$/.exec(String(saida ?? ""))?.[1] ?? "";
+}
 const nomeCurto = (nome) => String(nome ?? "").replace(/[^\w.:-]/g, "").slice(0, 60) || "tool";
 
 export function rotuloDaTool(nome) {
@@ -294,7 +300,10 @@ export function eventoDeTool(fase, { toolName, toolCallId, durationMs, error, pa
   if (fase === "inicio") return base;
   const saida = saidaDe(result);
   const anotei = !error ? anoteiDaSaida(nome, saida) : null;
-  return { ...base, ...duracaoDoPasso(durationMs, agora), ok: !error, ...esperando, ...(saida ? { saida } : {}), ...(anotei ? { anotei } : {}) };
+  // O agente chamado perguntou a outros: o caminho vai no detalhe, depois do pedido ("pedido · Finanças perguntou ao Jurídico").
+  const trilha = EH_DELEGACAO.test(nome) && !recusada ? trilhaDaSaida(saida) : "";
+  const comTrilha = trilha ? { detalhe: [base.detalhe, trilha].filter(Boolean).join(" · ") } : {};
+  return { ...base, ...comTrilha, ...duracaoDoPasso(durationMs, agora), ok: !error, ...esperando, ...(saida ? { saida } : {}), ...(anotei ? { anotei } : {}) };
 }
 
 // `ms` do passo e, com a hora do fim (`agora`), `desde`: a hora em que ele começou (epoch ms). Sem duração, só ms null.

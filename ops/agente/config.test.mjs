@@ -1092,12 +1092,15 @@ test("nome de pessoa com -- não entra na config", () => {
   assert.throws(() => montarConfig({ "ana--x": ana }), /nome inválido/);
 });
 
-test("agentes: o agente nega as tools do brain que rodam script, delegam ou acionam a prospecção, mas pode propor rotina; a Revy não nega nada disso", () => {
+test("agentes: o agente nega as tools do brain que rodam script ou acionam a prospecção, mas pode propor rotina e perguntar a outro agente; a Revy não nega nada disso", () => {
   const c = comAgentes({ revy: REVY_DO_ARQUIVO, financas, __donas: donasAg });
-  const negadas = ["brain_gustavo__prospeccao_*", "brain_gustavo__rodar", "brain_gustavo__perguntar_ao_agente"];
+  const negadas = ["brain_gustavo__prospeccao_*", "brain_gustavo__rodar"];
   const d = c.agents.entries["gustavo--financas"].tools.deny;
   for (const t of negadas) assert.ok(d.includes(t), `agente nega ${t}`);
   assert.ok(!d.includes("brain_gustavo__propor_cron"), "agente pode propor rotina (roda nele)");
+  // Todos chamam todos: o agente pergunta a outro (e à Revy) pela mesma tool; o plugin barra comando, script e prospecção na sessão chamada.
+  assert.ok(!d.includes("brain_gustavo__perguntar_ao_agente"), "agente pode perguntar a outro agente");
+  assert.ok(!c.agents.entries.gustavo.tools.deny.includes("brain_gustavo__perguntar_ao_agente"));
   assert.ok(c.agents.entries["gustavo--financas"].tools.allow.includes("brain_gustavo__*"));
   for (const t of negadas) assert.ok(!c.agents.entries.gustavo.tools.deny.includes(t), `a Revy não nega ${t}`);
 });

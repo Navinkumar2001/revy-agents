@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { EventEmitter } from "node:events";
 import { enviosDoMotor } from "../aprovacao/envios-do-motor.mjs";
-import { entregarNoCanal, varrerTodos, alvoDaDelegacao, ambienteDoProcesso, chaveDaSessao, delegar, destinoDaChave, paramsComChave, pastaDasDelegacoes, rodarDelegacao, sessaoDaDelegacao } from "./delegacao.mjs";
+import { entregarNoCanal, varrerTodos, alvoDaDelegacao, ambienteDoProcesso, barradoNaDelegacao, chaveDaSessao, delegar, destinoDaChave, FRASE_BARRADO_NA_DELEGACAO, FRASE_JA_TERMINOU, FRASE_SEM_CONVERSA, FRASE_TETO, linhaDaTrilha, mensagemDoPedido, paramsComChave, pastaDasDelegacoes, rodarDelegacao, sessaoDaDelegacao, trilhaDoPedido, viaDaSessao } from "./delegacao.mjs";
 
 function montar() {
   const raiz = mkdtempSync(join(tmpdir(), "deleg-"));
@@ -28,7 +28,10 @@ test("alvoDaDelegacao: id ou nome, sem caixa nem acento", () => {
   const raiz = montar();
   for (const p of ["Finanças", "financas", "  FINANCAS "]) assert.deepEqual(alvoDaDelegacao(raiz, "ana", p), { ok: true, id: "financas", nome: "Finanças", entrada: "ana--financas" });
   assert.deepEqual(alvoDaDelegacao(raiz, "ana", "Trabalho"), { ok: false, texto: "Você ainda não tem acesso ao Trabalho. Peça ao gustavo." });
-  assert.equal(alvoDaDelegacao(raiz, "ana", "revy").ok, false);
+  // A Revy da pessoa também é chamável (todos chamam todos); só não pergunta a si mesma.
+  assert.deepEqual(alvoDaDelegacao(raiz, "ana", "revy"), { ok: true, id: "revy", nome: "Revy", entrada: "ana" });
+  assert.equal(alvoDaDelegacao(raiz, "ana", "Revy", { quem: "revy" }).ok, false);
+  assert.match(alvoDaDelegacao(raiz, "ana", "Finanças", { quem: "financas" }).texto, /não dá para perguntar a si mesmo/);
   assert.match(alvoDaDelegacao(raiz, "ana", "Inexistente").texto, /acesso ao Inexistente\./);
   rmSync(raiz, { recursive: true });
 });
@@ -40,10 +43,11 @@ test("sessaoDaDelegacao é determinística", () => {
   assert.match(a, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 });
 
-test("paramsComChave põe a chave do contexto", () => {
-  const r = paramsComChave({ toolName: "brain_ana__perguntar_ao_agente", params: { agente: "x", chave: "falsa" } }, { sessionKey: CHAVE });
-  assert.deepEqual(r, { params: { agente: "x", chave: CHAVE } });
-  assert.deepEqual(paramsComChave({ toolName: "brain_ana__perguntar_ao_agente", params: { chave: "falsa" } }, {}), { params: {} });
+test("paramsComChave põe a chave, a sessão e o turno do contexto, por cima do que o modelo mandar", () => {
+  const r = paramsComChave({ toolName: "brain_ana__perguntar_ao_agente", params: { agente: "x", chave: "falsa", sessao: "s-falsa", turno: "t-falso" } }, { sessionKey: CHAVE, sessionId: "s1", runId: "r1" });
+  assert.deepEqual(r, { params: { agente: "x", chave: CHAVE, sessao: "s1", turno: "r1" } });
+  // Sem contexto, os três vão null: params devolvidos juntam aos da chamada, e omitir deixaria o do modelo.
+  assert.deepEqual(paramsComChave({ toolName: "brain_ana__perguntar_ao_agente", params: { chave: "falsa", sessao: "x", turno: "y" } }, {}), { params: { chave: null, sessao: null, turno: null } });
   assert.equal(paramsComChave({ toolName: "brain_ana__ler", params: {} }, { sessionKey: CHAVE }), undefined);
 });
 
@@ -97,8 +101,8 @@ test("delegar: mesmo pedido em andamento", async () => {
 test("delegar: limite de 3 em andamento, e pedido velho não conta", async () => {
   const raiz = montar();
   const op = { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5 };
-  for (const [c, a] of [["c1", "financas"], ["c2", "financas"], ["c3", "financas"]]) await delegar({ ...entrada, raiz, chave: c, agente: a }, op);
-  assert.equal(await delegar({ ...entrada, raiz, chave: "c4" }, op), "Já tem 3 pedidos com a equipe em andamento. Espere um terminar.");
+  for (const [c, a] of [["agent:ana:explicit:c1", "financas"], ["agent:ana:explicit:c2", "financas"], ["agent:ana:explicit:c3", "financas"]]) await delegar({ ...entrada, raiz, chave: c, agente: a }, op);
+  assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:explicit:c4" }, op), "Já tem 3 pedidos com a equipe em andamento. Espere um terminar.");
   antigo(pedidoDe(raiz)[0], 11);
   assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:123" }, op), "Finanças está cuidando disso, te aviso aqui.");
   rmSync(raiz, { recursive: true });
@@ -225,15 +229,16 @@ test("sessões ficam em sessoes/<sessao>.chave", async () => {
   rmSync(raiz, { recursive: true });
 });
 
-test("chave de outra pessoa ou de fora é ignorada", async () => {
+test("chave de outra pessoa, de fora ou ausente recusa sem gravar nada", async () => {
   const raiz = montar();
   const vistos = [];
   const iniciar = (c, a) => { vistos.push(ler(a[1])); return filhoFalso(); };
   const op = { iniciar, esperarMs: 10, intervaloMs: 5 };
-  await delegar({ ...entrada, raiz, chave: "agent:gustavo:telegram:direct:1" }, op);
-  await delegar({ ...entrada, raiz, chave: "qualquer" }, op);
+  for (const chave of ["agent:gustavo:telegram:direct:1", "agent:gustavo--financas:explicit:abc", "agent:ana-x:explicit:abc", "qualquer", undefined, null, 42])
+    assert.equal(await delegar({ ...entrada, raiz, chave }, op), "Não consegui identificar esta conversa, então não passei o pedido.", String(chave));
+  assert.equal(existsSync(join(raiz, "privado")), false);
   await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:5" }, op);
-  assert.deepEqual(vistos.map((v) => v.chave), [null, null, "agent:ana:telegram:direct:5"]);
+  assert.deepEqual(vistos.map((v) => v.chave), ["agent:ana:telegram:direct:5"]);
   rmSync(raiz, { recursive: true });
 });
 
@@ -345,7 +350,7 @@ test("I4: a entrega recusada de um pedido parado fica no log do pedido", async (
 
 test("I6: conversa do painel ou sem chave não promete 'te aviso aqui' quando o prazo passa", async () => {
   const esperado = "Finanças ainda está trabalhando nisso. Pergunte de novo em alguns minutos.";
-  for (const chave of ["agent:ana:explicit:abc123", undefined, "c-qualquer"]) {
+  for (const chave of ["agent:ana:explicit:abc123"]) {
     const raiz = montar();
     assert.equal(await delegar({ ...entrada, raiz, chave }, { iniciar: filhoFalso, esperarMs: 20, intervaloMs: 5 }), esperado, String(chave));
     rmSync(raiz, { recursive: true });
@@ -408,15 +413,193 @@ test("m3: delegar cria privado/<pessoa>/agentes/.gitignore com * e não sobrescr
   rmSync(raiz, { recursive: true });
 });
 
-test("m4: chave de uma entrada de agente recusa a delegação antes de gravar qualquer coisa", async () => {
-  const raiz = montar();
+// ---- Agentes conversam entre si (todos chamam todos, corrente sem laço, teto de 4) ----
+// Ids inventados: nada aqui depende do nome de um agente de verdade.
+const EQ = ["zq-a", "zq-b", "zq-c", "zq-d", "zq-e", "zq-f"];
+function montarEquipe() {
+  const raiz = mkdtempSync(join(tmpdir(), "deleg-eq-"));
+  mkdirSync(join(raiz, "config"), { recursive: true });
+  writeFileSync(join(raiz, "config", "cliente.json"), JSON.stringify({ modulos: { telegramMultipessoa: true } }));
+  // dono1 é o dono; bia é colaboradora com os agentes da lista, e zq-x é só do dono.
+  writeFileSync(join(raiz, "config", "pessoas.json"), JSON.stringify({ dono1: { dono: true, telegram: { id: 555 } }, bia: { agentes: EQ, telegram: { id: 321 } } }));
+  const ag = (nome) => ({ nome, personagem: "ideias", faz: "x", instrucoes: "", contas: [] });
+  writeFileSync(join(raiz, "config", "agentes.json"), JSON.stringify({ agentes: { ...Object.fromEntries(EQ.map((id) => [id, ag(id.toUpperCase())])), "zq-x": ag("ZQ-X") } }));
+  return raiz;
+}
+const OP = { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5, entregar: async () => {} };
+const ORIGEM = "agent:bia--zq-a:explicit:0f0f0f0f-1111-4222-8333-444455556666";
+// A chave e a sessão que o plugin daria a um agente rodando por delegação a partir de ORIGEM.
+const doChamado = (agente, origem = ORIGEM) => { const s = sessaoDaDelegacao(origem, agente); return { chave: `agent:bia--${agente}:explicit:${s}`, sessao: s }; };
+const pergunta = (raiz, de, para, extra = {}) => delegar({ raiz, pessoa: "bia", agente: para, pedido: `de ${de} para ${para}`, ...(de === "zq-a" ? { chave: ORIGEM, turno: "t1" } : doChamado(de)), ...extra }, OP);
+// Os arquivos de pedido da bia para um agente (o pedidoDe de cima é da ana).
+const pedidoDaBia = (raiz, agente) => { const p = pastaDasDelegacoes(raiz, "bia", agente); return existsSync(p) ? readdirSync(p).filter((n) => n.endsWith(".pedido.json")).map((n) => join(p, n)) : []; };
+const pedidosDe = (raiz, agente) => pedidoDaBia(raiz, agente).map((f) => ({ ...ler(f), id: f.split(/[\\/]/).pop().replace(".pedido.json", "") }));
+
+test("agentes conversam: um agente pergunta a outro e à Revy; a corrente vai no arquivo do pedido", async () => {
+  const raiz = montarEquipe();
+  assert.equal(await pergunta(raiz, "zq-a", "zq-b"), "ZQ-B ainda está trabalhando nisso. Pergunte de novo em alguns minutos.");
+  const [b] = pedidosDe(raiz, "zq-b");
+  assert.equal(b.chave, ORIGEM);
+  assert.equal(b.quem, "zq-a");
+  assert.equal(b.nomeDeQuem, "ZQ-A");
+  assert.equal(b.pai, null);
+  assert.equal(b.via, "zq-b");
+  assert.deepEqual(b.corrente.esperando, ["zq-a"]);
+  assert.equal(chaveDaSessao(raiz, "bia--zq-b", b.sessao), ORIGEM);
+  assert.equal(viaDaSessao(raiz, "bia--zq-b", b.sessao), "zq-b");
+  // B, rodando por delegação, pergunta à Revy da bia: a sessão da Revy aponta a mesma origem.
+  assert.match(await pergunta(raiz, "zq-b", "revy"), /^Revy /);
+  const [r] = pedidosDe(raiz, "revy");
+  assert.equal(r.entrada, "bia");
+  assert.equal(r.chave, ORIGEM);
+  assert.equal(r.pai, b.id);
+  assert.deepEqual(r.corrente.esperando, ["zq-a", "zq-b"]);
+  assert.equal(r.via, "zq-b");
+  assert.equal(chaveDaSessao(raiz, "bia", r.sessao), ORIGEM);
+  // O agente chamado lê quem pede, não só o pedido.
+  assert.equal(mensagemDoPedido(r), "[Quem pede: ZQ-B, outro agente da equipe.]\n\nde zq-b para revy");
+  rmSync(raiz, { recursive: true });
+});
+
+test("corrente: A→B→A é recusado (e A→B→C→A); A→B→C→D pode; ninguém pergunta a si mesmo", async () => {
+  const raiz = montarEquipe();
+  await pergunta(raiz, "zq-a", "zq-b");
   let n = 0;
-  for (const chave of ["agent:ana--financas:main", "agent:ana--trabalho:explicit:x"])
-    assert.equal(await delegar({ ...entrada, raiz, chave }, { iniciar: () => { n++; return filhoFalso(); }, esperarMs: 10, intervaloMs: 5 }), "Agente não passa pedido a outro agente.");
+  const contar = { ...OP, iniciar: () => { n++; return filhoFalso(); } };
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-a", pedido: "volta", ...doChamado("zq-b") }, contar), "ZQ-A está esperando a resposta deste mesmo pedido, então não dá para perguntar a ele de volta. Responda com o que você já tem.");
+  assert.match(await pergunta(raiz, "zq-b", "zq-c"), /^ZQ-C /);
+  assert.match(await delegar({ raiz, pessoa: "bia", agente: "ZQ-B", pedido: "volta", ...doChamado("zq-c") }, contar), /^ZQ-B está esperando a resposta/);
+  assert.match(await delegar({ raiz, pessoa: "bia", agente: "zq-a", pedido: "volta", ...doChamado("zq-c") }, contar), /^ZQ-A está esperando a resposta/);
+  assert.match(await delegar({ raiz, pessoa: "bia", agente: "zq-c", pedido: "eu", ...doChamado("zq-c") }, contar), /não dá para perguntar a si mesmo/);
   assert.equal(n, 0);
-  assert.equal(existsSync(join(raiz, "privado")), false);
-  // a Revy da pessoa segue delegando
-  assert.equal(await delegar({ ...entrada, raiz, chave: "agent:ana:telegram:direct:123" }, { iniciar: filhoFalso, esperarMs: 10, intervaloMs: 5 }), "Finanças está cuidando disso, te aviso aqui.");
+  assert.match(await pergunta(raiz, "zq-c", "zq-d"), /^ZQ-D /);
+  const [d] = pedidosDe(raiz, "zq-d");
+  assert.deepEqual(d.corrente.esperando, ["zq-a", "zq-b", "zq-c"]);
+  assert.equal(d.corrente.ancestrais.length, 2);
+  assert.equal(d.via, "zq-b");
+  // Todos os elos têm a mesma corrente.
+  assert.equal(new Set(["zq-b", "zq-c", "zq-d"].map((a) => pedidosDe(raiz, a)[0].corrente.id)).size, 1);
+  rmSync(raiz, { recursive: true });
+});
+
+test("teto: 4 conversas entre agentes por pedido da pessoa, somando a corrente inteira; o 5º volta a frase clara", async () => {
+  const raiz = montarEquipe();
+  assert.match(await pergunta(raiz, "zq-a", "zq-b"), /^ZQ-B /); // 1
+  assert.match(await pergunta(raiz, "zq-a", "zq-c"), /^ZQ-C /); // 2: a mesma conversa, o mesmo turno
+  assert.match(await pergunta(raiz, "zq-b", "zq-d"), /^ZQ-D /); // 3: dentro da corrente
+  assert.match(await pergunta(raiz, "zq-c", "zq-e"), /^ZQ-E /); // 4
+  let n = 0;
+  const contar = { ...OP, iniciar: () => { n++; return filhoFalso(); } };
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-f", pedido: "5", ...doChamado("zq-d") }, contar), FRASE_TETO);
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-f", pedido: "5", chave: ORIGEM, turno: "t1" }, contar), FRASE_TETO);
+  assert.equal(FRASE_TETO, "Já foram 4 conversas entre agentes neste pedido, o máximo. Não pergunte a mais ninguém: responda com o que você já tem.");
+  assert.equal(n, 0);
+  assert.equal(pedidoDaBia(raiz, "zq-f").length, 0);
+  // Outro pedido da pessoa (outro turno) começa outra corrente.
+  assert.match(await delegar({ raiz, pessoa: "bia", agente: "zq-f", pedido: "novo", chave: ORIGEM, turno: "t2" }, OP), /^ZQ-F /);
+  rmSync(raiz, { recursive: true });
+});
+
+test("teto: perguntas ao mesmo tempo (chamadas em paralelo do mesmo agente) nunca passam de 4", async () => {
+  const raiz = montarEquipe();
+  await pergunta(raiz, "zq-a", "zq-b"); // 1
+  await pergunta(raiz, "zq-b", "zq-c"); // 2
+  const r = await Promise.all(["zq-d", "zq-e", "zq-f", "revy"].map((alvo) => pergunta(raiz, "zq-c", alvo)));
+  assert.equal(r.filter((x) => x === FRASE_TETO).length, 2, JSON.stringify(r));
+  assert.equal(readdirSync(join(raiz, "privado", "bia", "agentes", ".correntes")).length, 1);
+  rmSync(raiz, { recursive: true });
+});
+
+test("vaga: quem está esperando outro agente não ocupa vaga no limite de 3", async () => {
+  const raiz = montarEquipe();
+  // A→B→C→D: três pedidos em andamento, dois esperando (B e C). Só D ocupa vaga.
+  await pergunta(raiz, "zq-a", "zq-b");
+  await pergunta(raiz, "zq-b", "zq-c");
+  assert.match(await pergunta(raiz, "zq-c", "zq-d"), /^ZQ-D /);
+  // Mais duas conversas da pessoa cabem (D + 2 = 3)...
+  assert.match(await delegar({ raiz, pessoa: "bia", agente: "zq-e", pedido: "x", chave: "agent:bia:explicit:c-2" }, OP), /^ZQ-E /);
+  assert.match(await delegar({ raiz, pessoa: "bia", agente: "zq-f", pedido: "x", chave: "agent:bia:explicit:c-3" }, OP), /^ZQ-F /);
+  // ...a terceira não.
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-b", pedido: "x", chave: "agent:bia:explicit:c-4" }, OP), "Já tem 3 pedidos com a equipe em andamento. Espere um terminar.");
+  // D respondeu: C volta a ocupar vaga (está rodando, não espera mais ninguém), e o total segue 3.
+  const [fd] = pedidoDaBia(raiz, "zq-d");
+  writeFileSync(fd.replace(".pedido.json", ".resposta.json"), JSON.stringify({ ok: true, texto: "feito" }));
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-b", pedido: "x", chave: "agent:bia:explicit:c-4" }, OP), "Já tem 3 pedidos com a equipe em andamento. Espere um terminar.");
+  rmSync(raiz, { recursive: true });
+});
+
+test("colaborador: nem direto nem pela corrente alcança agente do dono que não é dele", async () => {
+  const raiz = montarEquipe();
+  let n = 0;
+  const contar = { ...OP, iniciar: () => { n++; return filhoFalso(); } };
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "ZQ-X", pedido: "x", chave: ORIGEM }, contar), "Você ainda não tem acesso ao ZQ-X. Peça ao dono1.");
+  await pergunta(raiz, "zq-a", "zq-b");
+  n = 0;
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-x", pedido: "x", ...doChamado("zq-b") }, contar), "Você ainda não tem acesso ao ZQ-X. Peça ao dono1.");
+  // A chave de uma conversa do dono não vale na pessoa bia (o MCP é dela: BRAIN_PESSOA), nem a de agente do dono.
+  for (const chave of ["agent:dono1:telegram:direct:555", "agent:dono1--zq-x:explicit:abc"])
+    assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-c", pedido: "x", chave }, contar), FRASE_SEM_CONVERSA);
+  assert.equal(n, 0);
+  rmSync(raiz, { recursive: true });
+});
+
+test("chave forjada: a corrente sai dos arquivos, nunca do modelo", async () => {
+  const raiz = montarEquipe();
+  let n = 0;
+  const contar = { ...OP, iniciar: () => { n++; return filhoFalso(); } };
+  // Sessão de um agente que parece delegada, mas sem pedido em andamento: não passa adiante (sem isso, uma sessão velha
+  // reabriria a corrente do zero e o teto não valeria).
+  await pergunta(raiz, "zq-a", "zq-b");
+  const [fb] = pedidoDaBia(raiz, "zq-b");
+  writeFileSync(fb.replace(".pedido.json", ".resposta.json"), JSON.stringify({ ok: true, texto: "fim" }));
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-c", pedido: "x", ...doChamado("zq-b") }, contar), FRASE_JA_TERMINOU);
+  // Campos de corrente mandados junto não contam: delegar não os lê.
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-c", pedido: "x", ...doChamado("zq-b"), corrente: { id: "x", esperando: [] }, esperando: [], conversas: 0 }, contar), FRASE_JA_TERMINOU);
+  // Sessão inventada (sem arquivo de delegação) é tratada como conversa com a pessoa, com a chave dada: o pedido grava essa
+  // chave como origem e nada mais (o plugin é quem garante que a chave é a do contexto).
+  assert.equal(n, 0);
+  assert.equal(paramsComChave({ toolName: "brain_bia__perguntar_ao_agente", params: { agente: "zq-c", pedido: "x", chave: ORIGEM, sessao: doChamado("zq-b").sessao, turno: "t1" } }, { sessionKey: "agent:bia--zq-d:telegram:direct:321", sessionId: "s-real", runId: "r-real" }).params.chave, "agent:bia--zq-d:telegram:direct:321");
+  rmSync(raiz, { recursive: true });
+});
+
+test("trilha: a resposta de quem perguntou a outros diz o caminho, e a linha some quando não houve", async () => {
+  const raiz = montarEquipe();
+  await pergunta(raiz, "zq-a", "zq-b");
+  await pergunta(raiz, "zq-b", "zq-c");
+  await pergunta(raiz, "zq-c", "revy");
+  const [b] = pedidoDaBia(raiz, "zq-b"), idB = b.split(/[\\/]/).pop().replace(".pedido.json", "");
+  assert.deepEqual(trilhaDoPedido(raiz, "bia", idB), ["ZQ-B perguntou ao ZQ-C", "ZQ-C perguntou ao Revy"]);
+  assert.equal(linhaDaTrilha(trilhaDoPedido(raiz, "bia", idB)), "\n\n(Pelo caminho: ZQ-B perguntou ao ZQ-C; ZQ-C perguntou ao Revy.)");
+  assert.equal(linhaDaTrilha([]), "");
+  // Na resposta dentro do prazo, a linha vem no fim.
+  const raiz2 = montarEquipe();
+  const iniciar = (c, a) => {
+    const arq = a[1], p = ler(arq);
+    if (p.agente === "zq-b") setTimeout(async () => {
+      await delegar({ raiz: raiz2, pessoa: "bia", agente: "zq-c", pedido: "sub", ...doChamado("zq-b") }, OP);
+      writeFileSync(arq.replace(".pedido.json", ".resposta.json"), JSON.stringify({ ok: true, texto: "42" }));
+    }, 5);
+    return filhoFalso();
+  };
+  assert.equal(await delegar({ raiz: raiz2, pessoa: "bia", agente: "zq-b", pedido: "quanto?", chave: ORIGEM, turno: "t1" }, { ...OP, iniciar, esperarMs: 2000 }), "ZQ-B: 42\n\n(Pelo caminho: ZQ-B perguntou ao ZQ-C.)");
+  rmSync(raiz, { recursive: true }); rmSync(raiz2, { recursive: true });
+});
+
+test("barradoNaDelegacao: comando, script e prospecção ficam barrados na sessão aberta por outro agente; o resto não", () => {
+  for (const t of ["exec", "process", "code_execution", "bash", "brain_bia__rodar", "brain_bia__prospeccao_pedir"]) assert.equal(barradoNaDelegacao(t), FRASE_BARRADO_NA_DELEGACAO, t);
+  for (const t of ["read", "web_fetch", "brain_bia__ler", "brain_bia__perguntar_ao_agente", "composio_bia__GMAIL_SEND_EMAIL", undefined]) assert.equal(barradoNaDelegacao(t), null, String(t));
+});
+
+test("entrega tardia na conversa com o bot de um agente sai pelo bot dele; número de agente no WhatsApp não promete", async () => {
+  const raiz = montarEquipe();
+  // Sem o bot do zq-a no gateway, a conversa com ele não promete aviso.
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-b", pedido: "x", chave: "agent:bia--zq-a:telegram:direct:321" }, OP), "ZQ-B ainda está trabalhando nisso. Pergunte de novo em alguns minutos.");
+  assert.equal(await delegar({ raiz, pessoa: "bia", agente: "zq-c", pedido: "x", chave: "agent:bia--zq-a:whatsapp:direct:+5511999999999" }, OP), "ZQ-C ainda está trabalhando nisso. Pergunte de novo em alguns minutos.");
+  // O destino da entrega leva a entrada do bot: entregarNoCanal recusa sem a conta dele, nunca cai no bot da Revy.
+  const enviados = [];
+  const entregar = entregarNoCanal(raiz, { enviar: { enviarAoDono: async (t) => enviados.push(["dono", t]), enviarPeloZap: async () => enviados.push(["zap"]) } });
+  await assert.rejects(entregar({ pessoa: "bia", canal: "telegram", destino: "321", entrada: "bia--zq-a", texto: "ZQ-B: ok" }), /não é o cadastrado/);
+  assert.deepEqual(enviados, []);
   rmSync(raiz, { recursive: true });
 });
 

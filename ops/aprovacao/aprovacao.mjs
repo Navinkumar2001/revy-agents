@@ -357,7 +357,8 @@ const CHAVE_TELEGRAM = /^agent:[a-z0-9_-]+:telegram:direct:\d+$/;
 const CHAVE_WHATSAPP = /^agent:[a-z0-9_-]+:whatsapp:direct:\+\d{10,15}$/;
 export function caminhoDaDecisao(r) {
   if (r.cron || r.tipo === "liberar") return "rotina";
-  // Pedido de um agente da pessoa (perguntar_ao_agente): a conversa é a da Revy, que o painel não abre pela sessão da delegação.
+  // Pedido de um agente chamado por outro (perguntar_ao_agente): a conversa é a de quem começou a corrente (a Revy ou outro
+  // agente), que o painel não abre pela sessão da delegação.
   if (r.conversa) return "delegado";
   // Hook do Claude Code (ops/claude-code/aprovacao-espera.mjs): o hook espera no processo e o painel decide.
   if (r.canal === "claude-code") return "claude-code";
@@ -413,24 +414,30 @@ export function aprovadorDe(pessoas, entrada) {
 
 // A chamada com efeito de uma entrada (Revy `ana` ou agente `ana--financas`), pronta para o plugin: o pedido fica gravado
 // na ENTRADA, e o que o dono lê, o que o agente lê e o aviso saem do mesmo lugar. `agentes` é lerAgentes(raiz).
-export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerAgentes, raiz, chaveDaSessao, destinoDaChave, chamada }, agora = Date.now()) {
+// A chave é de uma conversa desta pessoa (da Revy, agent:<pessoa>:..., ou de um agente dela, agent:<pessoa>--<agente>:...)?
+export const chaveDaPessoa = (chave, pessoa) => typeof chave === "string" && pessoaDaEntrada(/^agent:([^:]+):[^:]/.exec(chave)?.[1] ?? "") === pessoa && Boolean(pessoa);
+
+export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerAgentes, raiz, chaveDaSessao, viaDaSessao, destinoDaChave, chamada }, agora = Date.now()) {
   // Sem entrada não há de quem é o pedido: lança antes de gravar, e o plugin bloqueia com "Não consegui registrar…".
   if (typeof entrada !== "string" || !entrada) throw new Error("avaliarChamada: chamada sem entrada do agente");
   const aprovador = aprovadorDe(pessoas, entrada);
   const pessoa = pessoaDaEntrada(entrada);
-  let conversa = null, canal = chamada?.canal ?? null, destino = chamada?.destino ?? null;
-  // Agente delegado (`--` na entrada): a chave da conversa da Revy da pessoa, gravada na delegação, diz onde o "sim" é respondido.
-  if (entrada.includes("--") && typeof chaveDaSessao === "function") {
+  let conversa = null, via = null, canal = chamada?.canal ?? null, destino = chamada?.destino ?? null;
+  // Sessão aberta por delegação (de qualquer entrada, a Revy inclusive): a chave da conversa de quem começou a corrente,
+  // gravada na delegação, diz onde o "sim" é respondido; `via`, a quem aquela conversa pergunta de novo depois dele.
+  if (typeof chaveDaSessao === "function") {
     let chave = null;
     try { chave = chaveDaSessao(raiz, entrada, chamada?.sessao); } catch { /* sem a conversa: o pedido segue como painel */ }
-    if (typeof chave === "string" && chave.startsWith(`agent:${pessoa}:`)) {
+    if (chaveDaPessoa(chave, pessoa)) {
       conversa = chave;
+      try { via = viaDaSessao?.(raiz, entrada, chamada?.sessao) ?? null; } catch { /* sem via: vale o próprio agente */ }
       let alvo = null;
       try { alvo = destinoDaChave?.(chave) ?? null; } catch { /* sem destino */ }
       if (alvo) { canal = alvo.canal; destino = { chat: alvo.destino }; }
     }
   }
-  const r = await conferir(registro, { ...chamada, agente: entrada, aprovador, canal, destino, ...(conversa ? { conversa } : {}) }, agora);
+  const outroVia = typeof via === "string" && /^[a-z][a-z0-9-]*$/.test(via) && via !== agenteDaEntrada(entrada) ? via : null;
+  const r = await conferir(registro, { ...chamada, agente: entrada, aprovador, canal, destino, ...(conversa ? { conversa } : {}), ...(conversa && outroVia ? { via: outroVia } : {}) }, agora);
   if (r.passa || r.recusa || !aprovador) return { ...r, aprovador };
   // O registro de agentes só é lido aqui, quando o aviso ao dono precisa do nome; arquivo quebrado não barra a chamada.
   let todos = agentes;
@@ -445,7 +452,7 @@ export async function avaliarChamada(registro, { entrada, pessoas, agentes, lerA
 // `cron` marca o pedido de uma rotina (ops/aprovacao/rotinas.mjs): o "sim" vale de qualquer conversa do Telegram da pessoa.
 // `sim` (opcional) é o cartão já montado por quem sabe mais que o nome da tool: o script de nível 3
 // (ops/skills/scripts-execucao.mjs, simDoScript) pede "sim" por ação, não por nome.
-async function conferirUma(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null, aprovador = null, conversa = null }, agora) {
+async function conferirUma(registro, { agente, chave, sessao, toolName, params, canal = null, destino = null, cron = null, sim: simDado = null, aprovador = null, conversa = null, via = null }, agora) {
   const sim = simDado ?? precisaDeSim(toolName, params);
   if (!sim) return { passa: true };
   const hash = hashDaChamada(toolName, params);
@@ -458,7 +465,7 @@ async function conferirUma(registro, { agente, chave, sessao, toolName, params, 
   }
   const pendente = daConversa.find((r) => r.estado === "pendente" && mesmoEnvio(r));
   if (pendente) return { passa: false, nova: false, aprovacao: pendente };
-  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...(conversa ? { conversa } : {}), ...(aprovador ? { aprovador } : {}), ...sim, criado: agora, expira: agora + VALIDADE_MS, estado: "pendente", decidido: null });
+  const r = await registro.gravar({ id: randomBytes(8).toString("hex"), agente, chave, sessao: sessao ?? null, canal, destino, hash, tool: String(toolName), ...(cron ? { cron } : {}), ...(conversa ? { conversa } : {}), ...(conversa && via ? { via } : {}), ...(aprovador ? { aprovador } : {}), ...sim, criado: agora, expira: agora + VALIDADE_MS, estado: "pendente", decidido: null });
   return { passa: false, nova: true, aprovacao: r };
 }
 
@@ -773,8 +780,10 @@ export async function notaDosPedidosDeRotina(registro, agente, agora = Date.now(
   return ["Pedidos de rotina ainda sem resposta, que a pessoa recebeu fora desta conversa (a pergunta foi enviada pelo sistema):", ...linhas, fim].join("\n");
 }
 
-// O pedido de um agente da pessoa chega a ela direto pelo canal, fora da sessão da Revy. Esta nota diz à Revy, na conversa onde nasceu,
-// o que fazer quando a pessoa responde "sim": pedir de novo ao agente. Só pedido desta conversa, pendente ou aceito e ainda não usado.
+// O pedido de um agente chamado por outro chega à pessoa direto pelo canal, fora da sessão de quem começou a corrente (a Revy
+// ou outro agente). Esta nota diz a quem está na conversa onde ele nasceu o que fazer quando a pessoa responde "sim": pedir de
+// novo ao agente a quem perguntou primeiro (`via`; sem ele, o próprio agente do pedido). Só pedido desta conversa, pendente ou
+// aceito e ainda não usado.
 export async function notaDosPedidosDelegados(registro, entrada, chave, agora = Date.now(), agentes = {}) {
   if (!chave || typeof entrada !== "string") return "";
   const pessoa = pessoaDaEntrada(entrada);
@@ -782,8 +791,9 @@ export async function notaDosPedidosDelegados(registro, entrada, chave, agora = 
     && (r.estado === "pendente" || (r.estado === "aceito" && agora - r.decidido <= USO_MS)));
   if (!abertos.length) return "";
   const linhas = abertos.slice(-3).map((r) => {
-    const id = agenteDaEntrada(r.agente), nome = agentes[id]?.nome ?? id;
-    return `- ${nome}: ${r.titulo}${r.estado === "aceito" ? " (já aprovado)" : ""}. Se a pessoa aprovou ("sim"), chame perguntar_ao_agente de novo com agente "${id}" e o mesmo pedido.`;
+    const id = agenteDaEntrada(r.agente), nome = agentes[id]?.nome ?? id, via = typeof r.via === "string" && r.via ? r.via : id;
+    const pelo = via !== id ? ` (o ${nome} foi chamado pelo ${agentes[via]?.nome ?? via})` : "";
+    return `- ${nome}: ${r.titulo}${r.estado === "aceito" ? " (já aprovado)" : ""}${pelo}. Se a pessoa aprovou ("sim"), chame perguntar_ao_agente de novo com agente "${via}" e o mesmo pedido.`;
   });
   return ["Pedidos de agentes seus que esperam o \"sim\" desta pessoa (ela recebeu a pergunta direto no canal, fora desta conversa):", ...linhas].join("\n");
 }

@@ -977,7 +977,10 @@ test('agente: sem prospecção, sem navegador que não é dele e nunca em modo l
   const env = { COMPOSIO_MCP_URL_TESTE: 'u', COMPOSIO_MCP_TOKEN_TESTE: 't' };
   const cc = criarClaudeCode({ raiz, env, estadoPassos: () => raiz, login: logado, disponiveis: sondaDe(false, true), rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso({ navegador: 'vps-playwright' }) });
   await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', agente: 'financas' });
-  assert.deepEqual(Object.keys(chamadas[0].mcpConfig.mcpServers), ['composio']);
+  // `equipe`: o agente pergunta a outro agente (perguntar_ao_agente); quem pergunta vai no ambiente do MCP, não no argumento.
+  assert.deepEqual(Object.keys(chamadas[0].mcpConfig.mcpServers), ['composio', 'equipe']);
+  assert.deepEqual(chamadas[0].mcpConfig.mcpServers.equipe.env, { BRAIN_PESSOA: 'ana', BRAIN_RAIZ: raiz, BRAIN_MCP_SO: 'equipe', BRAIN_MCP_AGENTE: 'financas', BRAIN_MCP_CHAVE: `agent:ana--financas:explicit:${CONVERSA.toLowerCase()}` });
+  assert.ok(chamadas[0].settings.permissions.allow.includes('mcp__equipe__perguntar_ao_agente'));
   assert.equal(chamadas[0].livre, false);
   assert.ok(!chamadas[0].settings.permissions.allow.includes('mcp__prospeccao__*'));
   assert.ok(!chamadas[0].settings.permissions.allow.includes('mcp__navegador__*'));
@@ -986,7 +989,7 @@ test('agente: sem prospecção, sem navegador que não é dele e nunca em modo l
   reg.agentes.financas.contas = ['gmail_a', 'navegador'];
   writeFileSync(join(raiz, 'config', 'agentes.json'), JSON.stringify(reg));
   await cc.enviar({ texto: 'oi', conversa: '8d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana', agente: 'financas' });
-  assert.deepEqual(Object.keys(chamadas[1].mcpConfig.mcpServers).sort(), ['composio', 'navegador']);
+  assert.deepEqual(Object.keys(chamadas[1].mcpConfig.mcpServers).sort(), ['composio', 'equipe', 'navegador']);
   assert.equal(chamadas[1].livre, false);
   // A Revy: livre e com a prospecção do dono.
   await cc.enviar({ texto: 'oi', conversa: '9d4c1f0e-8a52-4b7e-9d3a-1c2b3a4d5e6f', pessoa: 'ana' });

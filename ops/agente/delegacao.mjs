@@ -1,21 +1,32 @@
-// Delegação: a Revy da pessoa passa um pedido a um agente dela. O agente roda na entrada própria (pessoa--agente),
-// num processo à parte; se a resposta passa de 45 s, ela chega depois pelo canal da conversa.
+// Delegação: um agente da pessoa (a Revy ou outro) pergunta a outro agente dela. O chamado roda na entrada própria
+// (pessoa ou pessoa--agente), com as permissões dele, num processo à parte; se a resposta passa de 45 s, ela chega depois
+// pelo canal da conversa onde a pessoa está.
+//
+// Corrente: o pedido da pessoa pode passar de agente em agente (A pergunta a B, B pergunta a C). Cada pedido guarda no
+// arquivo a origem (a chave da conversa com a pessoa), quem está esperando e o id da corrente; o teto conta as conversas
+// da corrente inteira num diretório à parte. Nada disso vem do modelo: a chave e a sessão de quem chama vêm do plugin
+// (paramsComChave) ou do ambiente do MCP no Claude Code, e o resto sai dos arquivos.
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { numeroParaEnvio } from "../canal/whatsapp.mjs";
 import { enviosDoMotor } from "../aprovacao/envios-do-motor.mjs";
-import { destinoEhDaPessoa, enviarForaDaConversa } from "../aprovacao/fora-da-conversa.mjs";
+import { destinoEhDaPessoa, entradaDoBotDaChave, enviarForaDaConversa } from "../aprovacao/fora-da-conversa.mjs";
 import { estadoDoOpenClaw } from "../operacao/consumo.mjs";
 import { ambienteComRaizes, scriptDoMotor } from "../comum/raizes.mjs";
-import { idDaEntrada, lerAgentes } from "./agentes.mjs";
+import { agenteDaEntrada, idDaEntrada, idValido, lerAgentes, pessoaDaEntrada, REVY } from "./agentes.mjs";
 import { agentesDaPessoa, donoDe, lerPessoas } from "../pessoas/pessoa.mjs";
 
 const DEZ_MIN = 600_000;
 const UM_DIA = 86_400_000;
 const ONZE_MIN = 660_000;
 const LIMITE_EM_ANDAMENTO = 3;
+// Conversas entre agentes por pedido da pessoa, somando a corrente inteira (não é por agente).
+export const TETO_DA_CORRENTE = 4;
+export const FRASE_TETO = `Já foram ${TETO_DA_CORRENTE} conversas entre agentes neste pedido, o máximo. Não pergunte a mais ninguém: responda com o que você já tem.`;
+export const FRASE_SEM_CONVERSA = "Não consegui identificar esta conversa, então não passei o pedido.";
+export const FRASE_JA_TERMINOU = "O pedido que você está atendendo já terminou, então não passei adiante. Responda com o que você já tem.";
 const semAcento = (t) => String(t ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 const lerJson = (arquivo) => JSON.parse(readFileSync(arquivo, "utf8"));
 // Grava num .tmp e renomeia: quem lê nunca vê o arquivo pela metade.
@@ -30,19 +41,30 @@ const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function pastaDasDelegacoes(raiz, pessoa, agente) { return join(raiz, "privado", pessoa, "agentes", agente, "delegacoes"); }
 
-// O pedido é o id ou o nome do agente, sem diferença de caixa nem de acento. A Revy não conta.
-export function alvoDaDelegacao(raiz, pessoa, pedido) {
+// O pedido é o id ou o nome do agente, sem diferença de caixa nem de acento. Vale a Revy da pessoa e os agentes a que ela
+// tem acesso (agentesDaPessoa: colaborador só alcança os dele). `quem` (id do agente que pergunta) não pergunta a si mesmo.
+export function alvoDaDelegacao(raiz, pessoa, pedido, { quem } = {}) {
   const pessoas = lerPessoas(raiz);
   const agentes = lerAgentes(raiz);
   const procurado = semAcento(pedido);
-  const permitidos = agentesDaPessoa(pessoas[pessoa], agentes);
-  const acha = (ids) => ids.find((id) => semAcento(id) === procurado || semAcento(agentes[id].nome) === procurado);
+  const permitidos = [REVY, ...agentesDaPessoa(pessoas[pessoa], agentes)];
+  const acha = (ids) => ids.find((id) => semAcento(id) === procurado || semAcento(agentes[id]?.nome) === procurado);
   const id = procurado ? acha(permitidos) : undefined;
+  if (id && id === quem) return { ok: false, texto: `Você é ${agentes[id].nome}: não dá para perguntar a si mesmo. Responda você.` };
   if (id) return { ok: true, id, nome: agentes[id].nome, entrada: idDaEntrada(pessoa, id) };
-  const existente = procurado ? acha(Object.keys(agentes).filter((i) => i !== "revy")) : undefined;
+  const existente = procurado ? acha(Object.keys(agentes).filter((i) => i !== REVY)) : undefined;
   const nome = existente ? agentes[existente].nome : String(pedido ?? "").trim();
   const dono = donoDe(pessoas);
   return { ok: false, texto: `Você ainda não tem acesso ao ${nome}. Peça ao ${dono ?? "dono"}.` };
+}
+
+// Quem pergunta, pela chave da conversa (agent:<entrada>:...): só entrada da própria pessoa, a Revy ou um agente com id válido.
+export function quemChama(pessoa, chave) {
+  const entrada = /^agent:([^:]+):[^:]/.exec(typeof chave === "string" ? chave : "")?.[1];
+  if (!entrada || pessoaDaEntrada(entrada) !== pessoa) return null;
+  const agente = agenteDaEntrada(entrada);
+  if (agente !== REVY && !idValido(agente)) return null;
+  return { entrada, agente };
 }
 
 // UUID determinístico: a mesma conversa com o mesmo agente cai na mesma sessão, e o agente guarda o contexto.
@@ -52,12 +74,22 @@ export function sessaoDaDelegacao(chave, agente) {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${variante}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-// Hook before_tool_call do plugin: a chave da conversa vem do contexto, nunca do modelo.
+// Hook before_tool_call do plugin: a chave da conversa, a sessão e o turno vêm do contexto, nunca do modelo. Os três vão
+// sempre (null quando o contexto não tem): params devolvidos juntam aos da chamada, e um campo omitido deixaria o do modelo.
+export const EH_PERGUNTAR = /^brain_[a-z0-9-]+__perguntar_ao_agente$/;
+const doContexto = (v) => (typeof v === "string" && v ? v : null);
 export function paramsComChave({ toolName, params }, ctx) {
-  if (!/^brain_[a-z0-9-]+__perguntar_ao_agente$/.test(toolName ?? "")) return undefined;
-  const { chave: _modelo, ...resto } = params ?? {};
-  return { params: ctx?.sessionKey ? { ...resto, chave: ctx.sessionKey } : resto };
+  if (!EH_PERGUNTAR.test(toolName ?? "")) return undefined;
+  const { chave: _c, sessao: _s, turno: _t, ...resto } = params ?? {};
+  return { params: { ...resto, chave: doContexto(ctx?.sessionKey), sessao: doContexto(ctx?.sessionId), turno: doContexto(ctx?.runId) } };
 }
+
+// Numa sessão aberta por delegação, o que tem efeito fora sem passar pelo "sim" (comando na máquina, script de skill,
+// prospecção) fica barrado pelo plugin: o chamado roda com as permissões dele, mas quem pergunta não ganha por ele o que
+// não tem. As entradas de agente já negam isso na config; a Revy, que tem, é quem pode ser chamada.
+const SEM_SIM_NA_DELEGACAO = /^(exec|process|code_execution|bash)$|^brain_[a-z0-9-]+__(rodar|prospeccao_.+)$/i;
+export const FRASE_BARRADO_NA_DELEGACAO = "Este pedido veio de outro agente: aqui não rodo comando na máquina, script nem prospecção. Diga o que faria; a pessoa pede direto se quiser.";
+export const barradoNaDelegacao = (toolName) => (SEM_SIM_NA_DELEGACAO.test(String(toolName ?? "")) ? FRASE_BARRADO_NA_DELEGACAO : null);
 
 export function destinoDaChave(chave) {
   const chat = /:telegram:direct:(\d+)$/.exec(chave ?? "")?.[1];
@@ -67,11 +99,22 @@ export function destinoDaChave(chave) {
   return null;
 }
 
-export function chaveDaSessao(raiz, entrada, sessao) {
-  const i = entrada.indexOf("--");
-  if (i < 0 || !/^[0-9a-f-]+$/.test(sessao ?? "")) return null;
-  try { return readFileSync(join(pastaDasDelegacoes(raiz, entrada.slice(0, i), entrada.slice(i + 2)), "sessoes", `${sessao}.chave`), "utf8") || null; } catch { return null; }
+// A pasta das delegações de uma entrada (`ana` é a Revy, `ana--financas` um agente), ou null se a entrada é torta.
+function pastaDaEntrada(raiz, entrada) {
+  const pessoa = pessoaDaEntrada(String(entrada ?? "")), agente = agenteDaEntrada(String(entrada ?? ""));
+  if (!/^[a-z][a-z0-9-]*$/.test(pessoa) || (agente !== REVY && !idValido(agente))) return null;
+  return pastaDasDelegacoes(raiz, pessoa, agente);
 }
+const lerDaSessao = (raiz, entrada, sessao, ext) => {
+  const pasta = pastaDaEntrada(raiz, entrada);
+  if (!pasta || !/^[0-9a-f-]+$/.test(sessao ?? "")) return null;
+  try { return readFileSync(join(pasta, "sessoes", `${sessao}.${ext}`), "utf8") || null; } catch { return null; }
+};
+// A chave da conversa com a pessoa (a origem da corrente) de uma sessão aberta por delegação; null em qualquer outra sessão.
+export function chaveDaSessao(raiz, entrada, sessao) { return lerDaSessao(raiz, entrada, sessao, "chave"); }
+// O agente a quem a origem perguntou primeiro (o primeiro elo da corrente que chegou a esta sessão): é a ele que a conversa
+// da pessoa pede de novo depois do "sim". Null fora de delegação.
+export function viaDaSessao(raiz, entrada, sessao) { return lerDaSessao(raiz, entrada, sessao, "via"); }
 
 // Em andamento: pedido com menos de 10 min e sem resposta.
 function emAndamento(raiz, pessoa) {
@@ -87,7 +130,7 @@ function emAndamento(raiz, pessoa) {
       const arq = join(pasta, n);
       try {
         if (Date.now() - statSync(arq).mtimeMs >= DEZ_MIN || existsSync(arq.replace(/\.pedido\.json$/, ".resposta.json"))) continue;
-        lista.push({ ...lerJson(arq), base: arq.replace(/\.pedido\.json$/, "") });
+        lista.push({ ...lerJson(arq), id: n.replace(/\.pedido\.json$/, ""), base: arq.replace(/\.pedido\.json$/, "") });
       } catch { /* arquivo sumiu ou quebrado: não conta */ }
     }
   }
@@ -142,7 +185,7 @@ const PROCESSO = () => scriptDoMotor("ops/agente/delegacao-processo.mjs");
 // Entrega uma vez só: quem criar <id>.entregue com `wx` entrega; o outro não faz nada. Conversa sem destino não entrega.
 export async function entregarUmaVez(p, base, resposta, entregar) {
   try { closeSync(openSync(`${base}.entregue`, "wx")); } catch (err) { if (err.code === "EEXIST") return; throw err; }
-  const destino = destinoDaChave(p.chave);
+  const destino = destinoDaEntrega(p.chave);
   if (!destino) return; // conversa do painel: a resposta fica na sessão do agente
   const nome = p.nome ?? p.agente;
   const mensagem = resposta.ok ? `${nome}: ${resposta.texto}` : FRASE_FALHA(nome);
@@ -189,37 +232,138 @@ function registrarLog(base, err) {
   try { appendFileSync(`${base}.log`, `${new Date().toISOString()} ${err?.message ?? err}\n`); } catch { /* sem log */ }
 }
 
-export async function delegar({ raiz, pessoa, agente, pedido, chave }, { iniciar = spawn, esperarMs = 45_000, intervaloMs = 500, entregar = entregarNoCanal(raiz) } = {}) {
+// ---- corrente ----
+// A corrente de um pedido da pessoa: `id` (o mesmo para todos os elos), `esperando` (os agentes que esperam a resposta, na
+// ordem) e `ancestrais` (os pedidos de que este depende). Guardada em cada pedido; o teto mora em CORRENTES.
+const pastaDasCorrentes = (raiz, pessoa) => join(raiz, "privado", pessoa, "agentes", ".correntes");
+const idDaCorrente = (texto) => createHash("sha256").update(texto).digest("hex").slice(0, 32);
+
+// O pedido que a sessão de quem pergunta está atendendo agora (sem resposta, com menos de 10 min). Só ele diz a corrente.
+function pedidoDaSessao(raiz, pessoa, agente, sessao) {
+  const pasta = pastaDasDelegacoes(raiz, pessoa, agente);
+  let nomes = [];
+  try { nomes = readdirSync(pasta); } catch { return null; }
+  for (const n of nomes.filter((x) => x.endsWith(".pedido.json"))) {
+    const arq = join(pasta, n);
+    try {
+      if (Date.now() - statSync(arq).mtimeMs >= DEZ_MIN || existsSync(arq.replace(/\.pedido\.json$/, ".resposta.json"))) continue;
+      const p = lerJson(arq);
+      if (p.sessao === sessao) return { ...p, id: n.replace(/\.pedido\.json$/, "") };
+    } catch { /* sumiu ou quebrado: não é o pedido */ }
+  }
+  return null;
+}
+
+// De onde vem quem pergunta. Sessão aberta por delegação (o arquivo sessoes/<sessao>.chave existe): herda a corrente do pedido
+// que ela atende, e sem esse pedido não passa adiante. Qualquer outra sessão é a conversa com a pessoa: começa uma corrente,
+// com id pela conversa e pelo turno (o mesmo pedido da pessoa soma no mesmo teto; sem turno, cada pergunta é uma corrente).
+function correnteDe(raiz, pessoa, quem, { chave, sessao, turno }) {
+  const daSessao = typeof sessao === "string" && sessao ? sessao : /:explicit:([0-9a-f-]+)$/i.exec(chave)?.[1];
+  const origem = daSessao ? chaveDaSessao(raiz, quem.entrada, daSessao) : null;
+  if (!origem) return { origem: chave, id: idDaCorrente(`${chave}\n${turno || randomUUID()}`), esperando: [quem.agente], ancestrais: [], pai: null, via: null };
+  const pai = pedidoDaSessao(raiz, pessoa, quem.agente, daSessao);
+  if (!pai) return { recusa: FRASE_JA_TERMINOU };
+  const c = pai.corrente && typeof pai.corrente === "object" ? pai.corrente : {};
+  const lista = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+  return { origem, id: typeof c.id === "string" && c.id ? c.id : idDaCorrente(pai.id), esperando: [...lista(c.esperando), quem.agente], ancestrais: [...lista(c.ancestrais), pai.id], pai: pai.id, via: pai.via ?? pai.agente };
+}
+
+// Uma vaga no teto da corrente: o arquivo <n> criado com `wx` é da pergunta que o criou; duas ao mesmo tempo nunca pegam o mesmo.
+function tomarVagaDaCorrente(raiz, pessoa, id) {
+  const pasta = join(pastaDasCorrentes(raiz, pessoa), id);
+  mkdirSync(pasta, { recursive: true });
+  for (let n = 1; n <= TETO_DA_CORRENTE; n++) {
+    try { closeSync(openSync(join(pasta, String(n)), "wx")); return n; } catch (err) { if (err.code !== "EEXIST") throw err; }
+  }
+  return 0;
+}
+
+function limparCorrentes(raiz, pessoa) {
+  const base = pastaDasCorrentes(raiz, pessoa);
+  let nomes = [];
+  try { nomes = readdirSync(base); } catch { return; }
+  for (const n of nomes) {
+    try { if (Date.now() - statSync(join(base, n)).mtimeMs > UM_DIA) rmSync(join(base, n), { recursive: true, force: true }); } catch { /* já apagado */ }
+  }
+}
+
+// Quem o agente chamado chamou pelo caminho, para a tela: "Finanças perguntou ao Jurídico". Pedidos desta pessoa que têm
+// `id` entre os ancestrais, na ordem em que nasceram.
+export function trilhaDoPedido(raiz, pessoa, id) {
+  const base = join(raiz, "privado", pessoa, "agentes");
+  const achados = [];
+  let agentes = [];
+  try { agentes = readdirSync(base); } catch { return []; }
+  for (const agente of agentes) {
+    let nomes = [];
+    try { nomes = readdirSync(pastaDasDelegacoes(raiz, pessoa, agente)); } catch { continue; }
+    for (const n of nomes.filter((x) => x.endsWith(".pedido.json"))) {
+      try {
+        const p = lerJson(join(pastaDasDelegacoes(raiz, pessoa, agente), n));
+        if (Array.isArray(p.corrente?.ancestrais) && p.corrente.ancestrais.includes(id)) achados.push(p);
+      } catch { /* quebrado: fica de fora */ }
+    }
+  }
+  return achados.sort((a, b) => String(a.criado).localeCompare(String(b.criado))).map((p) => `${p.nomeDeQuem ?? p.quem} perguntou ao ${p.nome ?? p.agente}`);
+}
+export const linhaDaTrilha = (trilha) => (trilha.length ? `\n\n(Pelo caminho: ${trilha.join("; ")}.)` : "");
+
+// Destino da entrega tardia: o chat ou número da conversa da origem e, na conversa com o bot de um agente, a entrada dele
+// (a mensagem sai pelo mesmo bot). Conversa com o número de um agente (fora do Telegram) não recebe entrega tardia.
+function destinoDaEntrega(chave) {
+  const d = destinoDaChave(chave);
+  if (!d) return null;
+  const entrada = entradaDoBotDaChave(chave);
+  if (d.canal !== "telegram" && /^agent:[^:]+--/.test(String(chave))) return null;
+  return entrada ? { ...d, entrada } : d;
+}
+
+export async function delegar({ raiz, pessoa, agente, pedido, chave, sessao, turno }, { iniciar = spawn, esperarMs = 45_000, intervaloMs = 500, entregar = entregarNoCanal(raiz) } = {}) {
   if (typeof agente !== "string" || !agente.trim() || typeof pedido !== "string" || !pedido.trim()) return "Diga o agente e o pedido.";
-  // Agente não passa pedido a outro agente: a chave de uma entrada de agente (agent:pessoa--agente:...) recusa antes de gravar qualquer coisa.
-  if (typeof chave === "string" && /^agent:[^:]+--/.test(chave)) return "Agente não passa pedido a outro agente.";
-  const alvo = alvoDaDelegacao(raiz, pessoa, agente);
+  // A chave vem do plugin ou do ambiente: sem ela, ou de outra pessoa, não se sabe quem pergunta nem de onde, e nada é gravado.
+  const quem = quemChama(pessoa, chave);
+  if (!quem) return FRASE_SEM_CONVERSA;
+  const alvo = alvoDaDelegacao(raiz, pessoa, agente, { quem: quem.agente });
   if (!alvo.ok) return alvo.texto;
-  // Até o plugin travar a chave (hook before_tool_call), ela vem do modelo: só vale a da Revy desta pessoa.
-  if (typeof chave !== "string" || !chave.startsWith(`agent:${pessoa}:`)) chave = undefined;
+  const corrente = correnteDe(raiz, pessoa, quem, { chave, sessao, turno });
+  if (corrente.recusa) return corrente.recusa;
+  // Quem já espera nesta corrente não é chamado de novo: A→B→A faria um laço.
+  if (corrente.esperando.includes(alvo.id)) return `${alvo.nome} está esperando a resposta deste mesmo pedido, então não dá para perguntar a ele de volta. Responda com o que você já tem.`;
+  const origem = corrente.origem;
   const pasta = pastaDasDelegacoes(raiz, pessoa, alvo.id);
   mkdirSync(join(pasta, "sessoes"), { recursive: true });
   // As delegações não vão para o git do workspace (a pasta agentes/ da pessoa, como em sincronizarAgentes).
   const ignorar = join(raiz, "privado", pessoa, "agentes", ".gitignore");
   if (!existsSync(ignorar)) writeFileSync(ignorar, "*\n");
   limparVelhos(pasta);
+  limparCorrentes(raiz, pessoa);
   varrerParados(raiz, pessoa, entregar);
   // Só promete avisar onde a entrega tardia vai ser aceita: o destino tem de ser o cadastrado da pessoa (a mesma conferência de entregarNoCanal).
-  const entregavel = (c) => { const d = destinoDaChave(c); return Boolean(d) && destinoEhDaPessoa(raiz, pessoa, d); };
+  const entregavel = (c) => { const d = destinoDaEntrega(c); return Boolean(d) && destinoEhDaPessoa(raiz, pessoa, d); };
   const andamento = emAndamento(raiz, pessoa);
-  const repetido = chave ? andamento.find((p) => p.chave === chave && p.agente === alvo.id) : undefined;
+  const repetido = andamento.find((p) => p.chave === origem && p.agente === alvo.id);
   if (repetido) {
     registrarLog(repetido.base, `nova delegação recusada: o pedido anterior ainda está em andamento (${String(pedido).replace(/\s+/g, " ").slice(0, 80)})`);
-    return `${alvo.nome} ainda está cuidando do pedido anterior. ${entregavel(chave) ? "Te aviso quando terminar." : "Pergunte de novo em alguns minutos."}`;
+    return `${alvo.nome} ainda está cuidando do pedido anterior. ${entregavel(origem) ? "Te aviso quando terminar." : "Pergunte de novo em alguns minutos."}`;
   }
-  if (andamento.length >= LIMITE_EM_ANDAMENTO) return `Já tem ${LIMITE_EM_ANDAMENTO} pedidos com a equipe em andamento. Espere um terminar.`;
+  // Quem está esperando outro agente não ocupa vaga: senão uma corrente de 4 travaria o limite sozinha.
+  const esperando = new Set(andamento.map((p) => p.pai).filter(Boolean));
+  if (andamento.filter((p) => !esperando.has(p.id)).length >= LIMITE_EM_ANDAMENTO) return `Já tem ${LIMITE_EM_ANDAMENTO} pedidos com a equipe em andamento. Espere um terminar.`;
+  if (!tomarVagaDaCorrente(raiz, pessoa, corrente.id)) return FRASE_TETO;
 
   const id = randomUUID();
-  const sessao = sessaoDaDelegacao(chave ?? id, alvo.id);
+  const sessaoDoAlvo = sessaoDaDelegacao(origem, alvo.id);
   const arquivo = join(pasta, `${id}.pedido.json`);
   const base = join(pasta, id);
-  gravarAtomico(arquivo, JSON.stringify({ pessoa, agente: alvo.id, nome: alvo.nome, entrada: alvo.entrada, sessao, chave: chave ?? null, pedido, criado: new Date().toISOString() }, null, 2));
-  if (chave) gravarAtomico(join(pasta, "sessoes", `${sessao}.chave`), chave);
+  const nomes = lerAgentes(raiz);
+  const via = corrente.via ?? alvo.id;
+  gravarAtomico(arquivo, JSON.stringify({
+    pessoa, agente: alvo.id, nome: alvo.nome, entrada: alvo.entrada, sessao: sessaoDoAlvo, chave: origem, pedido, criado: new Date().toISOString(),
+    quem: quem.agente, nomeDeQuem: nomes[quem.agente]?.nome ?? quem.agente, pai: corrente.pai, via,
+    corrente: { id: corrente.id, esperando: corrente.esperando, ancestrais: corrente.ancestrais },
+  }, null, 2));
+  gravarAtomico(join(pasta, "sessoes", `${sessaoDoAlvo}.chave`), origem);
+  gravarAtomico(join(pasta, "sessoes", `${sessaoDoAlvo}.via`), via);
   const log = openSync(`${base}.log`, "a");
   try {
     const filho = iniciar(process.execPath, [PROCESSO(), arquivo], { detached: true, stdio: ["ignore", "ignore", log], cwd: raiz, env: ambienteDoProcesso(raiz) });
@@ -230,20 +374,20 @@ export async function delegar({ raiz, pessoa, agente, pedido, chave }, { iniciar
     filho?.unref?.();
   } finally { closeSync(log); }
 
-  const turno = (r) => (r.ok ? `${alvo.nome}: ${r.texto}` : FRASE_FALHA(alvo.nome));
-  // Só promete avisar onde há para onde entregar: conversa do painel ou sem chave não tem destino, e a resposta ficaria na sessão do agente.
-  const avisaAqui = entregavel(chave);
+  const turnoDaResposta = (r) => (r.ok ? `${alvo.nome}: ${r.texto}${linhaDaTrilha(trilhaDoPedido(raiz, pessoa, id))}` : FRASE_FALHA(alvo.nome));
+  // Só promete avisar onde há para onde entregar: conversa do painel não tem destino, e a resposta ficaria na sessão do agente.
+  const avisaAqui = entregavel(origem);
   const atrasado = avisaAqui ? `${alvo.nome} está cuidando disso, te aviso aqui.` : `${alvo.nome} ainda está trabalhando nisso. Pergunte de novo em alguns minutos.`;
   const fim = Date.now() + esperarMs;
   while (true) {
     const r = lerResposta(base);
-    if (r) return tomarAVez(`${base}.vez`, "turno") === "turno" ? turno(r) : atrasado;
+    if (r) return tomarAVez(`${base}.vez`, "turno") === "turno" ? turnoDaResposta(r) : atrasado;
     if (Date.now() >= fim) break;
     await dormir(Math.min(intervaloMs, Math.max(1, fim - Date.now())));
   }
   const vez = tomarAVez(`${base}.vez`, "atrasado");
   const r = vez === "turno" ? lerResposta(base) : null;
-  return r ? turno(r) : atrasado;
+  return r ? turnoDaResposta(r) : atrasado;
 }
 
 function jsonDaSaida(saida) {
@@ -255,10 +399,15 @@ function jsonDaSaida(saida) {
   return JSON.parse(saida.slice(saida.indexOf("{")));
 }
 
+// O que o agente chamado lê: quem pergunta (outro agente, não a pessoa) e o pedido. Pedido antigo, sem `nomeDeQuem`, vai cru.
+export function mensagemDoPedido(p) {
+  return typeof p?.nomeDeQuem === "string" && p.nomeDeQuem ? `[Quem pede: ${p.nomeDeQuem}, outro agente da equipe.]\n\n${p.pedido}` : p.pedido;
+}
+
 // Roda o agente na entrada dele, pelo gateway. Custa dinheiro: o teste injeta um falso.
 export function executarNoGateway(raiz, { iniciar = spawn } = {}) {
   return (p, { log = () => {} } = {}) => new Promise((resolve) => {
-    const args = [scriptDoMotor("ops/agente/gateway.sh", { barra: true }), "agent", "--agent", p.entrada, "--session-id", p.sessao, "--message", p.pedido, "--json"];
+    const args = [scriptDoMotor("ops/agente/gateway.sh", { barra: true }), "agent", "--agent", p.entrada, "--session-id", p.sessao, "--message", mensagemDoPedido(p), "--json"];
     let saida = "";
     const filho = iniciar("bash", args, { cwd: raiz, env: ambienteDoProcesso(raiz), timeout: DEZ_MIN, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] });
     filho.stdout?.on("data", (d) => { saida += d; });
@@ -294,11 +443,12 @@ export function rodarNoGateway(raiz, { iniciar = spawn } = {}) {
 // Entrega tardia: o texto final sai direto pelo canal (enviarForaDaConversa), sem turno de modelo, e só para o destino
 // cadastrado da própria pessoa. A chave da conversa vem de um arquivo: sem esta conferência, uma chave forjada levaria a
 // resposta do agente a outro chat ou número.
+// Conversa com o bot de um agente (`entrada`): sai pelo mesmo bot, nunca pelo da Revy.
 export function entregarNoCanal(raiz, { enviar = enviosDoMotor(raiz), estado } = {}) {
-  return async ({ pessoa, canal, destino, texto }) => {
-    if (!destinoEhDaPessoa(raiz, pessoa, { canal, destino })) throw new Error(`entrega tardia recusada: o destino não é o cadastrado de ${pessoa}`);
+  return async ({ pessoa, canal, destino, entrada, texto }) => {
+    if (!destinoEhDaPessoa(raiz, pessoa, { canal, destino, entrada })) throw new Error(`entrega tardia recusada: o destino não é o cadastrado de ${pessoa}`);
     const chat = canal === "whatsapp" ? numeroParaEnvio(estado ?? estadoDoOpenClaw(), destino) : destino;
-    await enviarForaDaConversa(raiz, { canal, pessoa, destino: { chat } }, texto, enviar);
+    await enviarForaDaConversa(raiz, { canal, pessoa, destino: { chat }, ...(entrada ? { entrada } : {}) }, texto, enviar);
   };
 }
 
