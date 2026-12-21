@@ -5,6 +5,7 @@ import { lerAprovacao, alvoDoSim, registroEmMemoria, registroNoBanco, GUARDA_MS,
 import { criarEscolhas, VALIDADE_ESCOLHA_MS } from "./escolha-do-sim.mjs";
 import { ESCOLHA_MS, REVIEW_EM_PAUTA_MS } from "../rotinas/constantes.mjs";
 import { tratarMensagem } from "./sim-no-canal.mjs";
+import { SIM } from "../canal/proposta-de-card.mjs";
 
 const estado = () => registroEmMemoria();
 const nav = (acao) => `playwright__browser_${acao}`;
@@ -166,10 +167,16 @@ test("o painel recebe só o necessário: sem hash nem destino do Telegram", asyn
   assert.equal(publica(voz).chave, "agent:ana:explicit:abc");
 });
 
-test("Telegram: sim e não com variações; o resto não decide", async () => {
-  for (const s of ["sim", "Sim!", " SIM ", "s", "pode", "Pode sim.", "ok", "👍"]) assert.equal(respostaDeTexto(s), "aceitar", s);
+test("Telegram e WhatsApp: sim e não com variações; o resto não decide", async () => {
+  for (const s of ["sim", "Sim!", " SIM ", "s", "pode", "Pode sim.", "sim pode", "yes"]) assert.equal(respostaDeTexto(s), "aceitar", s);
   for (const s of ["não", "Nao", "n", "NÃO!", "cancela", "👎"]) assert.equal(respostaDeTexto(s), "recusar", s);
   for (const s of ["sim, mas manda para o Pedro", "talvez", "", undefined, "simples"]) assert.equal(respostaDeTexto(s), null, String(s));
+});
+
+test("o sim do canal é a lista da proposta de card e do chat: palavra solta de conversa não aprova", () => {
+  for (const s of SIM) assert.equal(respostaDeTexto(s), "aceitar", s);
+  for (const s of ["ok", "Ok!", "beleza", "isso", "blz", "manda", "pode mandar", "👍"]) assert.equal(respostaDeTexto(s), null, s);
+  for (const s of ["aprovo", "Aprovado!", "confirmo", "pode fazer"]) assert.equal(respostaDeTexto(s), "aceitar", s);
 });
 
 test("textos: o motivo diz o id e manda refazer igual; a pergunta traz o resumo", async () => {
@@ -957,7 +964,7 @@ test("4.2 (I2, P7): fora dos 30 min do aviso, 'sim'/'não' vão ao modelo e 'man
   const outro = reviewAberto(531, T - 3_600_000, T - 3_600_000);
   await e.gravar(outro);
   assert.match(texto(await falar(e, { texto: "envia", escolhas: esc }, T)), /^Enviar o review da PR #531\?/);
-  assert.equal(await falar(e, { texto: "ok", escolhas: esc }, T + 1), undefined);
+  assert.equal(await falar(e, { texto: "ok", escolhas: esc }, T + 1), "colheita");
   assert.equal(await falar(e, { texto: "1", escolhas: esc }, T + 2), "colheita");
   assert.equal((await e.ler(outro.id)).estado, "pendente");
 });
@@ -1031,12 +1038,20 @@ test("4.2: review e um pedido comum da conversa: pergunta qual, nomeando os dois
   const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
   await e.gravar(reviewAberto(530, T - 2000));
   await emailAberto(e, T - 1000);
-  assert.equal(texto(await falar(e, { texto: "manda", escolhas: esc }, T)), "Tem 2 pedidos esperando:\n1. o review da #530\n2. mandar um e-mail para joao@x.com\nQual? Responda 1 ou 2.");
+  assert.equal(texto(await falar(e, { texto: "sim", escolhas: esc }, T)), "Tem 2 pedidos esperando:\n1. o review da #530\n2. mandar um e-mail para joao@x.com\nQual? Responda 1 ou 2.");
   assert.ok((await estados(e)).every((x) => x === "pendente"));
   assert.equal(esc.ver("dm")?.decisao, "aceitar");
   assert.equal(texto(await falar(e, { texto: "não", escolhas: esc }, T + 1)), "Certo, não fiz nada.");
   assert.ok((await estados(e)).every((x) => x === "pendente"));
   assert.equal(esc.ver("dm"), null);
+});
+
+test("4.2: 'manda' é só do review: com um pedido comum também esperando, nada é decidido e o dono vai ao painel", async () => {
+  const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
+  await e.gravar(reviewAberto(530, T - 2000));
+  await emailAberto(e, T - 1000);
+  assert.match(texto(await falar(e, { texto: "manda", escolhas: esc }, T)), /^Tem 2 pedidos esperando e não sei a qual você respondeu:\n/);
+  assert.ok((await estados(e)).every((x) => x === "pendente"));
 });
 
 test("4.2: escolher o pedido comum pelo número decide e deixa a nota para o modelo", async () => {
@@ -1109,7 +1124,7 @@ test("4.2: colaborador não decide o review do dono", async () => {
   assert.equal((await e.ler(rev.id)).estado, "pendente");
 });
 
-test("4.2: sem review aberto, 'sim' e 'ok' seguem o alvoDoSim de hoje; 'envia' não decide nada", async () => {
+test("4.2: sem review aberto, 'sim' e 'pode' seguem o alvoDoSim de hoje; 'envia' e 'ok' não decidem nada", async () => {
   const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
   const primeiro = (await emailAberto(e, T - 1000)).aprovacao;
   assert.equal(await falar(e, { texto: "sim", escolhas: esc }, T), undefined);
@@ -1117,7 +1132,9 @@ test("4.2: sem review aberto, 'sim' e 'ok' seguem o alvoDoSim de hoje; 'envia' n
   const outro = (await emailAberto(e, T - 500, { recipient_email: "bia@x.com" })).aprovacao;
   assert.equal(await falar(e, { texto: "envia", escolhas: esc }, T), undefined);
   assert.equal((await e.ler(outro.id)).estado, "pendente");
-  assert.equal(await falar(e, { texto: "ok", escolhas: esc }, T), undefined);
+  assert.equal(await falar(e, { texto: "ok", escolhas: esc }, T), "colheita");
+  assert.equal((await e.ler(outro.id)).estado, "pendente");
+  assert.equal(await falar(e, { texto: "pode", escolhas: esc }, T), undefined);
   assert.equal((await e.ler(outro.id)).estado, "aceito");
 });
 
@@ -1125,10 +1142,13 @@ test("4.2: sem a fonte de review (módulo desligado ou fora do Telegram): o revi
   const e = registroEmMemoria(), esc = criarEscolhas({ agora: () => T });
   const rev = reviewAberto(530, T - 2000);
   await e.gravar(rev);
-  assert.equal(await falar(e, { texto: "manda", escolhas: esc, review: false }, T), undefined);
+  // Sem a fonte do review, "manda" e "envia" são conversa comum: só a lista do sim (SIM) decide o pedido de ação.
+  assert.equal(await falar(e, { texto: "manda", escolhas: esc, review: false }, T), "colheita");
   assert.equal(await falar(e, { texto: "envia", escolhas: esc, review: false }, T), "colheita");
   const email = (await emailAberto(e, T - 1000)).aprovacao;
-  assert.equal(await falar(e, { texto: "manda", escolhas: esc, review: false }, T), undefined);
+  assert.equal(await falar(e, { texto: "manda", escolhas: esc, review: false }, T), "colheita");
+  assert.equal((await e.ler(email.id)).estado, "pendente");
+  assert.equal(await falar(e, { texto: "sim", escolhas: esc, review: false }, T), undefined);
   assert.equal((await e.ler(email.id)).estado, "aceito");
   assert.equal((await e.ler(rev.id)).estado, "pendente");
 });
@@ -1148,7 +1168,7 @@ test("4.2: escolha guardada de pedido já decidido não repete efeito nem nota",
   const rev = reviewAberto(530, T - 2000);
   await e.gravar(rev);
   const email = (await emailAberto(e, T - 1000)).aprovacao;
-  assert.match(texto(await falar(e, { texto: "manda", escolhas: esc }, T)), /Qual\?/);
+  assert.match(texto(await falar(e, { texto: "sim", escolhas: esc }, T)), /Qual\?/);
   assert.equal((await decidir(e, { id: email.id, agente: "dono1", decisao: "recusar" }, T)).aprovacao.estado, "recusado");
   let avisos = 0;
   assert.equal(await falar(e, { texto: "2", escolhas: esc, aoDecidir: async () => { avisos++; } }, T + 1), undefined);

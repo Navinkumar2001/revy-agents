@@ -45,15 +45,26 @@ export function contextoExtra(pasta, { maxPorArquivo = MAX_POR_ARQUIVO, agora = 
 // allow/deny do perfil, lidos de <estado>/openclaw.json (agents.entries[entrada].tools), com cache por data de
 // modificação: o plugin pergunta a cada turno. Sem arquivo ou entrada: listas vazias, o turno segue.
 const lidos = new Map();
+function configDoOpenclaw(estado) {
+  const arquivo = join(estado, "openclaw.json");
+  const m = statSync(arquivo).mtimeMs;
+  let c = lidos.get(arquivo);
+  if (c?.m !== m) { c = { m, v: JSON.parse(readFileSync(arquivo, "utf8")) }; lidos.set(arquivo, c); }
+  return c.v;
+}
 export function permissoesDoPerfil(estado, entrada) {
   try {
-    const arquivo = join(estado, "openclaw.json");
-    const m = statSync(arquivo).mtimeMs;
-    let c = lidos.get(arquivo);
-    if (c?.m !== m) { c = { m, v: JSON.parse(readFileSync(arquivo, "utf8")) }; lidos.set(arquivo, c); }
-    const t = c.v?.agents?.entries?.[entrada]?.tools;
+    const t = configDoOpenclaw(estado)?.agents?.entries?.[entrada]?.tools;
     return { allow: Array.isArray(t?.allow) ? t.allow : [], deny: Array.isArray(t?.deny) ? t.deny : [] };
   } catch { return { allow: [], deny: [] }; }
+}
+
+// Os servidores de MCP da config, na ordem declarada: é dela que sai o nome que o OpenClaw dá a cada um (nomes-openclaw.mjs).
+export function servidoresDoOpenclaw(estado) {
+  try {
+    const s = configDoOpenclaw(estado)?.mcp?.servers;
+    return s && typeof s === "object" && !Array.isArray(s) ? Object.keys(s) : [];
+  } catch { return []; }
 }
 
 // Integração que caiu (ops/conexoes/quedas.mjs) e que este perfil usa: uma frase no fim do prompt.

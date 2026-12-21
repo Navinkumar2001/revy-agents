@@ -3,7 +3,8 @@
 // O plugin brain-tetos acrescenta o texto depois do TOOLS.md. Nada aqui pode derrubar um turno: sem config, sem guia.
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { permissoesDoPerfil } from "./contexto.mjs";
+import { permissoesDoPerfil, servidoresDoOpenclaw } from "./contexto.mjs";
+import { nomeDaToolNoOpenclaw, nomesDeServidorNoOpenclaw } from "./nomes-openclaw.mjs";
 import { agenteDaEntrada, pessoaDaEntrada } from "./agentes.mjs";
 import { conexoesDaEntrada, lerConexoes } from "../conexoes/conexoes-da-entrada.mjs";
 import { lerIntegracoesAtivas } from "../conexoes/integracoes.mjs";
@@ -43,19 +44,22 @@ const DESCRICAO = {
 };
 
 const casa = (padrao, nome) => padrao === nome || (padrao.endsWith("*") && nome.startsWith(padrao.slice(0, -1)));
+// O id que o modelo vê: o servidor com o nome que o OpenClaw lhe dá (`seguros`, de nomesDeServidorNoOpenclaw; corta em 30)
+// e a tool cortada para caber em 64. Sem `seguros`, o nome declarado.
+const idNoOpenclaw = (seguros, servidor, tool) => nomeDaToolNoOpenclaw(seguros?.get(servidor) ?? servidor, tool);
 const pessoaDe = (entrada) => { const i = String(entrada).indexOf("--"); return i < 0 ? String(entrada) : String(entrada).slice(0, i); };
 
 // Candidatos que o allow libera: o id completo é o do próprio allow (explícito) ou o prefixo do servidor + nome (curinga).
 // O curinga só vale para a tool que existe para a entrada (`existentes`, de toolsDaEntrada): sem isso o guia mandava
-// chamar direto tool de app que a pessoa não tem.
+// chamar direto tool de app que a pessoa não tem. O allow já vem com o nome do OpenClaw (config.mjs, usarNomesDoOpenclaw).
 function idsPermitidos(allow, deny, existentes, { prefixo, nome }) {
   const ids = new Set();
   for (const a of allow) {
     const m = a.match(prefixo);
     if (!m) continue;
-    const doCuringa = `${a.slice(0, -1)}${nome}`;
-    if (a.endsWith("__*")) { if (existentes.has(doCuringa)) ids.add(doCuringa); }
-    else if (a.endsWith(`__${nome}`)) ids.add(a);
+    const id = nomeDaToolNoOpenclaw(m[0].slice(0, -2), nome);
+    if (a.endsWith("__*")) { if (existentes.has(id)) ids.add(id); }
+    else if (a === id) ids.add(a);
   }
   return [...ids].filter((id) => !deny.some((d) => casa(d, id)));
 }
@@ -77,7 +81,7 @@ function linhaDe(id, nome, def) {
   return `- \`${id}\`: ${texto}. Obrigatório: ${obrig.length ? obrig.join(", ") : "nada"}.${aceitos.length ? ` Aceita: ${aceitos.join(", ")}.` : ""}`;
 }
 
-export function montarGuia({ entrada, tools, definicoes = {}, existentes = new Set() }) {
+export function montarGuia({ entrada, tools, definicoes = {}, existentes = new Set(), seguros = null }) {
   const allow = Array.isArray(tools?.allow) ? tools.allow : [];
   const deny = Array.isArray(tools?.deny) ? tools.deny : [];
   const p = pessoaDe(entrada);
@@ -89,7 +93,8 @@ export function montarGuia({ entrada, tools, definicoes = {}, existentes = new S
       for (const id of tipo.ids(nome)) { linhas.push(linhaDe(id, nome, definicoes?.[nome])); n++; break; }
     }
   };
-  pegar(PREFERIDAS.brain, { ids: (n) => (allow.some((a) => casa(a, `brain_${p}__${n}`)) && !deny.some((d) => casa(d, `brain_${p}__${n}`)) ? [`brain_${p}__${n}`] : []) });
+  const doBrain = (n) => idNoOpenclaw(seguros, `brain_${p}`, n);
+  pegar(PREFERIDAS.brain, { ids: (n) => (allow.some((a) => casa(a, doBrain(n))) && !deny.some((d) => casa(d, doBrain(n))) ? [doBrain(n)] : []) });
   pegar(PREFERIDAS.composio, { max: MAX_COMPOSIO, ids: (n) => idsPermitidos(allow, deny, existentes, { prefixo: /^composio[a-z0-9_-]*__/i, nome: n }).slice(0, 1) });
   pegar(PREFERIDAS.openclaw, { ids: (n) => (allow.includes(n) && !deny.some((d) => casa(d, n)) ? [n] : []) });
   pegar(PREFERIDAS.linear, { ids: (n) => idsPermitidos(allow, deny, existentes, { prefixo: /^linear[a-z0-9_-]*__/i, nome: n }).slice(0, 1) });
@@ -115,7 +120,8 @@ function lerCached(arquivo) {
 
 // Ids das tools que existem para a entrada, pela regra única: na Composio, as dos apps das contas dela (ao vivo, todas as
 // da integração); no login direto que ela tem, as `tools` do integracoes.json. Sem raiz ou com arquivo ilegível, nenhuma.
-export function toolsDaEntrada(raiz, entrada) {
+// Com `seguros` (nomesDeServidorNoOpenclaw), o id é o que o OpenClaw dá: servidor cortado em 30, nome inteiro em 64.
+export function toolsDaEntrada(raiz, entrada, seguros = null) {
   try {
     const c = lerConexoes(raiz);
     const r = conexoesDaEntrada({ ...c, p: pessoaDaEntrada(entrada), a: agenteDaEntrada(entrada) });
@@ -123,8 +129,8 @@ export function toolsDaEntrada(raiz, entrada) {
     const apps = new Set(r.composio.map((id) => c.donas[id].toolkit.toLowerCase()));
     const composio = Object.values(externas).find((i) => i.modo === "leitura");
     const ids = Object.entries(composio?.toolkits ?? {}).filter(([app]) => r.composioAoVivo || apps.has(app.toLowerCase()))
-      .flatMap(([, ts]) => ts.map((t) => `composio_${entrada}__${t}`));
-    for (const nome of r.diretas) ids.push(...externas[nome].tools.map((t) => `${nome}__${t}`));
+      .flatMap(([, ts]) => ts.map((t) => idNoOpenclaw(seguros, `composio_${entrada}`, t)));
+    for (const nome of r.diretas) ids.push(...externas[nome].tools.map((t) => idNoOpenclaw(seguros, nome, t)));
     return new Set(ids);
   } catch { return new Set(); }
 }
@@ -136,7 +142,8 @@ export function guiaDoPerfil({ estado, raiz, entrada, chave }) {
     if (!estado || !entrada) return "";
     const tools = permissoesDoPerfil(estado, entrada);
     const definicoes = (raiz && lerCached(join(raiz, "estado", "cache", "composio-definicoes.json"))?.definicoes) || {};
-    const guia = montarGuia({ entrada, tools, definicoes, existentes: raiz ? toolsDaEntrada(raiz, entrada) : new Set() });
+    const seguros = nomesDeServidorNoOpenclaw(servidoresDoOpenclaw(estado));
+    const guia = montarGuia({ entrada, tools, definicoes, existentes: raiz ? toolsDaEntrada(raiz, entrada, seguros) : new Set(), seguros });
     return [guia, tools.allow.includes("sessions_spawn") && doPainel({ chave }) ? orientacao("openclaw") : ""].filter(Boolean).join("\n\n");
   } catch { return ""; }
 }

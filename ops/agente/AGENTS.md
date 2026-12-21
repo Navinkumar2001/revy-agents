@@ -26,6 +26,7 @@ A ligação com o **gateway OpenClaw**: quem gera a config dele, quais agentes e
   `orientacao` o texto do prompt, `ambienteDoAjudante` o modelo do ajudante no Claude Code com provedor. Puro, sem I/O.
 - `modelo.mjs`, `provedor.mjs`, `passos.mjs`, `contexto.mjs`: modelos e esforço, provedor, passos mostrados no painel, contexto do turno.
 - `guia-tools.mjs`: o guia "Ferramentas à mão" (nomes completos das ferramentas comuns do perfil, no prompt de cada turno, depois do TOOLS.md). `contexto.mjs` também traz `avisoDeQueda` e `permissoesDoPerfil`.
+- `nomes-openclaw.mjs`: o nome que o OpenClaw dá a servidor de MCP (corta em 30) e a tool (nome inteiro em 64). O allow/deny (`config.mjs`, `usarNomesDoOpenclaw`) e o guia usam este nome, não o declarado.
 - `portao-delegacao.md`: medição da entrega 7 (histórico).
 
 ## Invariantes

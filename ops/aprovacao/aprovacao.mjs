@@ -19,6 +19,7 @@ import { ENVIO_WHATSAPP } from "../conexoes/whatsapp-pessoal/comum.mjs";
 import { cartaoDoEnvio } from "../conexoes/whatsapp-pessoal/envio.mjs";
 import { MAX_TEXTO_COMENTARIO, REVIEW_EM_PAUTA_MS, VALIDADE_REVIEW_MS, eventoDoReview } from "../rotinas/constantes.mjs";
 import { lerEscolha, limpo, responderNoCanal, escolhas as escolhasDoSim } from "./escolha-do-sim.mjs";
+import { SIM } from "../canal/proposta-de-card.mjs";
 
 export const VALIDADE_MS = 30 * 60 * 1000;
 // Depois do "sim", o agente tem este prazo para refazer a chamada.
@@ -587,7 +588,7 @@ export function nomeDoPedidoAberto(r) {
 
 // Fonte dos pedidos de ação para o "qual?" do "sim" (escolha-do-sim.mjs). Dá no máximo um pedido, o mesmo que `alvoDoSim`
 // daria hoje; `executar` decide pelo id (a decisão reconfere dono, estado e validade) e avisa `aoDecidir` com o resultado.
-// `texto` (a mensagem): só as palavras de respostaDeTexto decidem pedido de ação ("envia", que só o review aceita, não).
+// `texto` (a mensagem): só as palavras de respostaDeTexto decidem pedido de ação ("manda" e "envia", que só o review aceita, não).
 export function fonteDeAprovacoes({ registro, entrada, chave, escolhas: esc, texto = null, aoDecidir = async () => {}, agora = Date.now() }) {
   return {
     origem: "aprovacao",
@@ -624,7 +625,7 @@ export function fonteDeAprovacoes({ registro, entrada, chave, escolhas: esc, tex
 // pede mudança = REQUEST_CHANGES. Mesmas regras para as três (janela, "qual?", painel, bot de agente).
 const PALAVRAS_DO_REVIEW = [
   [/^(manda|pode mandar|envia)$/, "COMMENT"],
-  [/^(aprova|pode aprovar)$/, "APPROVE"], // "aprovo" NÃO: é um "sim" genérico (respostaDeTexto) e não pode aprovar a PR de um colega
+  [/^(aprova|pode aprovar)$/, "APPROVE"], // "aprovo" NÃO: soa como um "sim" genérico e não pode aprovar a PR de um colega
   [/^(pede mudancas?|pedir mudancas)$/, "REQUEST_CHANGES"],
 ];
 const eventoDaPalavra = (t) => PALAVRAS_DO_REVIEW.find(([re]) => re.test(t))?.[1] ?? null;
@@ -787,11 +788,14 @@ export async function notaDosPedidosDelegados(registro, entrada, chave, agora = 
   return ["Pedidos de agentes seus que esperam o \"sim\" desta pessoa (ela recebeu a pergunta direto no canal, fora desta conversa):", ...linhas].join("\n");
 }
 
-// Resposta do Telegram: "sim" e "não" e as variações curtas; o resto não decide.
+// Resposta do Telegram e do WhatsApp: "sim" e "não" e as variações curtas; o resto não decide. O sim é a lista da proposta de
+// card e do chat do painel (proposta-de-card.mjs, SIM) mais os verbos de aprovação sem dúvida; palavra solta de conversa
+// ("ok", "beleza", "isso", "manda", 👍) não aprova.
+const APROVO = new Set(["aprovo", "aprovado", "confirmo", "pode fazer"]);
 const normalizar = (texto) => String(texto ?? "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[.!\s]+$/g, "");
 export function respostaDeTexto(texto) {
   const t = normalizar(texto);
-  if (/^(sim|s|pode|pode sim|ok|aprovo|aprovado|confirmo|manda|pode mandar|pode fazer|👍)$/.test(t)) return "aceitar";
+  if (SIM.has(t) || APROVO.has(t)) return "aceitar";
   if (/^(nao|n|nao pode|recuso|recusado|cancela|cancelar|nao faca|👎)$/.test(t)) return "recusar";
   return null;
 }
