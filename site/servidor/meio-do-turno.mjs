@@ -19,6 +19,27 @@ export const OUVIU_NO_MEIO = '[Painel: o dono mandou a mensagem acima enquanto v
 // A saída que o gateway (OpenClaw 2026.9.6, agent-core STEERING_TOOL_SKIP_MESSAGE) dá à ferramenta que ele não roda porque uma
 // mensagem nova entrou no turno: o modelo a vê e chama de novo depois de responder. Não é um passo do agente.
 export { PULOU_PARA_O_MEIO } from '../publico/passos.mjs';
+// O mesmo recado no gateway (agente.mjs), mais forte: o DeepSeek respondia só em texto e uma saída só de texto fecha o turno
+// do OpenClaw (produção, 21 dez 2026: "Nada ainda: ... Vou conferir a raiz e ler um por um" e nenhum dos 7 arquivos lido). A
+// resposta e a próxima ferramenta vão na mesma saída; a continuação (CONTINUE_O_TRABALHO) segue como a garantia.
+export const OUVIU_NO_MEIO_GATEWAY = '[Painel: o dono mandou a mensagem acima enquanto você trabalhava. Responda a ela agora, em texto, curto e direto: se é uma pergunta, a resposta; se é um pedido, em uma ou duas frases o que entendeu e o que vai fazer. Na mesma saída, logo depois desse texto, já chame a próxima ferramenta do trabalho, ajustado ao que ele disse: responder não encerra o trabalho. Só não chame ferramenta se ele pediu para parar ou se o trabalho já terminou.]';
+
+// Ele respondeu à mensagem do meio e o turno acabou ali, sem nenhuma ferramenta depois da leitura: a resposta foi a última saída
+// e o trabalho que o dono tinha pedido parou no meio. Quem roda o turno (claude-code.mjs e agente.mjs) roda mais um, na mesma
+// sessão e no mesmo bloco da tela, com este pedido; uma vez por mensagem lida (paraContinuar). A resposta que é só NADA_A_FAZER
+// não aparece: fica a resposta à mensagem como a final.
+export const NADA_A_FAZER = '(nada a fazer)';
+export const CONTINUE_O_TRABALHO = `[Painel: você respondeu ao dono. Agora siga o trabalho que ele tinha pedido antes, do ponto em que parou, já ajustado ao que ele disse. Se esse trabalho já tinha terminado, ou se ele pediu para parar, responda só: ${NADA_A_FAZER}.]`;
+export const MAX_CONTINUACOES = 3;
+export const soNadaAFazer = (texto) => String(texto ?? '').trim().toLowerCase().replace(/[.!*_`\s]+$/u, '').replace(/^[*_`\s]+/u, '') === NADA_A_FAZER;
+// As mensagens lidas depois da última ferramenta do turno (itens de partes-do-turno.mjs), sem as que já tiveram a sua
+// continuação: vazio quando ele chamou ferramenta depois de ler (seguiu sozinho) ou quando nada foi lido.
+export function paraContinuar(itens, feitas = new Set()) {
+  const lista = Array.isArray(itens) ? itens : [];
+  const ultimoPasso = lista.findLastIndex((i) => i?.tipo === 'passo');
+  return lista.slice(ultimoPasso + 1).filter((i) => i?.tipo === 'lida' && typeof i.id === 'string' && !feitas.has(i.id)).map((i) => i.id);
+}
+
 export const MAX_PENSAMENTO_RESPOSTA = 700;
 export const CUTUCADA = (textos) => `[Painel: você leu a mensagem do dono e não respondeu: ${textos.map((t) => `"${t}"`).join('; ')}. O que você pensa não aparece para ele. Responda a ele agora, em texto, antes da próxima ferramenta.]`;
 export const RESPONDA_O_MEIO = (textos) => `[Painel: o dono te perguntou no meio do trabalho e você não respondeu: ${textos.map((t) => `"${t}"`).join('; ')}. Responda agora, curto e direto.]`;

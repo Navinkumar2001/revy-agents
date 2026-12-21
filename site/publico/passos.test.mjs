@@ -370,3 +370,13 @@ test('juntar: `mais` (o turno curto que responde à do meio) segue o mesmo bloco
   assert.deepEqual(e.cortes.map(c => c.id), ['m1']);
   assert.equal(e.fim, false);
 });
+
+test('juntar: a continuação que só diz "(nada a fazer)" não aparece nem enquanto chega', () => {
+  const e = novoPassos();
+  juntar(e, [{ tipo: 'inicio' }, { tipo: 'parcial', texto: '(nada' }]);
+  assert.equal(e.parcial, '');
+  juntar(e, [{ tipo: 'parcial', texto: '**(nada a fazer).**' }]);
+  assert.equal(e.parcial, '');
+  juntar(e, [{ tipo: 'parcial', texto: 'Li os sete.' }]);
+  assert.equal(e.parcial, 'Li os sete.');
+});

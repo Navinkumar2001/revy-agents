@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarClaudeCode, CUTUCADA, OUVIU_NO_MEIO, PAROU_PARA_OUVIR, RESPONDA_O_MEIO } from './claude-code.mjs';
+import { CONTINUE_O_TRABALHO } from './meio-do-turno.mjs';
 import { rodar as rodarReal } from '../../ops/claude-code/execucao.mjs';
 import { lerPassos } from '../../ops/agente/passos.mjs';
 import { arquivoPessoas } from '../../ops/comum/caminhos.mjs';
@@ -48,16 +49,22 @@ function cicloFalso({ cwd, fechar } = {}) {
   };
 }
 // O Claude Code com o binário falso num roteiro: cada linha que ele escreve e cada `user`/controle que ele espera do stdin.
+// O turno que acaba logo depois de ler a mensagem do meio (só a resposta, nenhuma ferramenta depois) ganha a continuação
+// (CONTINUE_O_TRABALHO, outro processo na mesma sessão): sem `extra.depois`, ela responde só NADA_A_FAZER.
 function ccComRoteiro(t, roteiro, extra = {}) {
   const raiz = raizComAgente(t), registro = join(raiz, 'registro.jsonl');
+  let n = 0;
   const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz, ...extra.ciclo }), segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {},
-    rodar: (o) => rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ roteiro, registro }) } }) });
+    rodar: (o) => { n++; return rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ roteiro: n === 1 ? roteiro : (extra.depois?.[n - 2] ?? NADA), registro }) } }); } });
   // Teste que falha no meio não deixa o falso esperando o stdin para sempre.
   t.after(() => cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }));
-  const lerRegistro = () => JSON.parse(readFileSync(registro, 'utf8').trim().split('\n').at(-1));
-  return { raiz, cc, lerRegistro };
+  // O registro do primeiro processo: o turno. Os seguintes são as continuações (CONTINUE_O_TRABALHO).
+  const lerRegistro = () => JSON.parse(readFileSync(registro, 'utf8').trim().split('\n')[0]);
+  const registros = () => readFileSync(registro, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  return { raiz, cc, lerRegistro, registros, processos: () => n };
 }
 const S = 'sess-falsa';
+const NADA = [{ esperarStdin: 'user' }, { escrever: JSON.stringify({ type: 'assistant', message: { id: 'm-nada', content: [{ type: 'text', text: '(nada a fazer).' }] }, session_id: S }) }, { escrever: JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: '(nada a fazer).', session_id: S, num_turns: 1, queued_turn_count: 0, usage: { input_tokens: 1, output_tokens: 1 } }) }];
 const L = {
   pensouEFoi: (pensou, id) => JSON.stringify({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'thinking', thinking: pensou }, { type: 'tool_use', id, name: 'Read', input: { file_path: 'a.txt' } }] }, session_id: S }),
   ferramenta: (id = 't1') => JSON.stringify({ type: 'assistant', message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: 'a.txt' } }] }, session_id: S }),
@@ -224,20 +231,22 @@ test('no meio calada mesmo com o lembrete: o turno curto do fim responde', async
 });
 
 test('no meio respondida: texto logo depois da lida, ou a lida fechando o turno, não roda o turno curto', async (t) => {
-  for (const depois of [
-    [{ escrever: L.fala('Li 1.', 'm-r') }, { escrever: L.ferramenta('t2') }, { escrever: L.saida('t2') }, { escrever: L.fala('Fim.', 'm-f') }, { escrever: L.fim('Fim.') }],
-    [{ escrever: L.fala('Fim, li 1.', 'm-f') }, { escrever: L.fim('Fim, li 1.') }],
+  for (const [depois, processos] of [
+    [[{ escrever: L.fala('Li 1.', 'm-r') }, { escrever: L.ferramenta('t2') }, { escrever: L.saida('t2') }, { escrever: L.fala('Fim.', 'm-f') }, { escrever: L.fim('Fim.') }], 1],
+    // A lida fechando o turno: a continuação pergunta se falta trabalho, e "(nada a fazer)" some.
+    [[{ escrever: L.fala('Fim, li 1.', 'm-f') }, { escrever: L.fim('Fim, li 1.') }], 2],
   ]) {
     let n = 0;
     const raiz = raizComAgente(t);
     const cc = criarClaudeCode({ raiz, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz }), segredos: () => [], binario: process.execPath, binArgs: [FALSO], env: {},
-      rodar: (o) => { n++; return rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ roteiro: [{ esperarStdin: 'user' }, { escrever: L.ferramenta('t1') }, { esperarStdin: 'user' }, { escrever: L.saida('t1') }, ...depois] }) } }); } });
+      rodar: (o) => { n++; return rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ roteiro: n === 1 ? [{ esperarStdin: 'user' }, { escrever: L.ferramenta('t1') }, { esperarStdin: 'user' }, { escrever: L.saida('t1') }, ...depois] : NADA }) } }); } });
     t.after(() => cc.cancelar({ conversa: CONVERSA, pessoa: 'ana' }));
     const turno = cc.enviar({ texto: 'leia', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
     await noPasso(raiz);
     cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'quantos?' });
     const r = await turno;
-    assert.equal(n, 1); assert.equal(r.respostaAoMeio, undefined);
+    assert.equal(n, processos); assert.equal(r.respostaAoMeio, undefined);
+    assert.equal(r.mensagem, processos === 1 ? 'Fim.' : 'Fim, li 1.', 'o "(nada a fazer)" da continuação não aparece');
   }
 });
 
@@ -538,4 +547,28 @@ test('card no meio calada mesmo com o lembrete: o turno curto do fim, só leitur
   assert.equal(curto.primeira, false); assert.equal(curto.sessao, CONVERSA);
   assert.equal(curto.ferramentas, 'Read,Glob,Grep,Skill,ToolSearch', 'o turno curto só lê');
   assert.deepEqual(daEsteira.filter((e) => e.respostaAoMeio), [{ tipo: 'texto', texto: 'Li 1 de 3.', respostaAoMeio: true, ids: ['msg-1'] }]);
+});
+
+// Produção, 21 dez 2026 (no gateway, e igual no Claude Code): respondeu à mensagem do meio só em texto e o turno acabou ali,
+// com o trabalho pela metade. A continuação roda na mesma sessão, ainda ouvindo, e o trabalho segue no mesmo bloco.
+test('no meio respondida e o turno acabou ali: a continuação (CONTINUE_O_TRABALHO) segue o trabalho na mesma sessão', async (t) => {
+  const { raiz, cc, registros, processos } = ccComRoteiro(t, [
+    { esperarStdin: 'user' }, { escrever: L.ferramenta('t1') }, { esperarStdin: 'user' }, { escrever: L.saida('t1') },
+    { escrever: L.fala('Li 1 de 7; sigo nos outros.', 'm-r') }, { escrever: L.fim('Li 1 de 7; sigo nos outros.') },
+  ], { depois: [[
+    { esperarStdin: 'user' }, { escrever: L.ferramenta('t2') }, { escrever: L.saida('t2') }, { escrever: L.fala('Li os 7.', 'm-f') }, { escrever: L.fim('Li os 7.') },
+  ]] });
+  const turno = cc.enviar({ texto: 'leia os 7', conversa: CONVERSA, pessoa: 'ana', agente: AGENTE, ouvirNoMeio: true });
+  await noPasso(raiz);
+  const m = cc.mensagemNoMeio({ conversa: CONVERSA, pessoa: 'ana', texto: 'quantos?' });
+  const r = await turno;
+  assert.equal(processos(), 2);
+  const [, segundo] = registros();
+  assert.ok(segundo.args.includes('--resume'), 'na mesma sessão');
+  assert.ok(segundo.entrada.includes(CONTINUE_O_TRABALHO));
+  assert.equal(r.mensagem, 'Li os 7.');
+  assert.deepEqual(r.partes, [{ fala: '' }, { meio: m.id }, { fala: 'Li 1 de 7; sigo nos outros.' }, { fala: 'Li os 7.' }]);
+  const ev = lerPassos(raiz, CONVERSA, 0).eventos.filter((e) => ['lida', 'texto', 'passo'].includes(e.tipo) && e.fase !== 'fim').map((e) => e.tipo);
+  assert.deepEqual(ev, ['passo', 'lida', 'texto', 'passo'], 'a resposta fica à vista logo depois da mensagem, e o trabalho segue embaixo');
+  assert.equal(r.respostaAoMeio, undefined);
 });

@@ -44,6 +44,8 @@ function ligarAoPasso(estado, id, passo) {
 // STEERING_TOOL_SKIP_MESSAGE). Ela não rodou e o agente a chama de novo logo depois: some da lista, e os cortes de depois dela
 // voltam uma posição.
 export const PULOU_PARA_O_MEIO = 'Skipped to process an incoming message.';
+const NADA_A_FAZER = /^[\s*_`]*\(?nada a fazer\)?[.!\s*_`]*$/i;
+const comecoDoNada = (t) => { const x = String(t ?? '').trim().toLowerCase(); return x.length >= 2 && '(nada a fazer)'.startsWith(x); };
 export function juntar(estado, eventos, titulos = {}) {
   for (const e of eventos ?? []) {
     if (e.tipo === 'passo' && e.fase === 'fim' && e.saida === PULOU_PARA_O_MEIO) {
@@ -55,6 +57,9 @@ export function juntar(estado, eventos, titulos = {}) {
     // Mais um turno do gateway no mesmo bloco (site/servidor/agente.mjs, a resposta à mensagem do meio que ficou sem resposta):
     // o `inicio` dele segue o que já está na tela, sem linha nova.
     if (e.tipo === 'mais') { estado.retomando = true; continue; }
+    // A continuação depois da mensagem do meio que só diz "(nada a fazer)" (site/servidor/meio-do-turno.mjs) não aparece nem
+    // enquanto chega: a resposta à mensagem fica como a final.
+    if (e.tipo === 'parcial' && (NADA_A_FAZER.test(e.texto ?? '') || comecoDoNada(e.texto))) continue;
     if (e.tipo === 'parcial') {
       // O parcial que já foi para o bloco de antes de uma mensagem lida (`cortes`) volta repetido em cada leitura: não reaparece.
       if (typeof e.texto === 'string' && e.texto !== estado.parcialCortado) estado.parcial = e.texto.slice(0, MAX_TEXTO);
