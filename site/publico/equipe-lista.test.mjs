@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { horaCurta, organizar, resumo } from './equipe-lista.mjs';
+import { horaCurta, organizar, resumo, textoCorrido } from './equipe-lista.mjs';
 
 const agora = new Date(2026, 11, 13, 21, 0); // domingo, 13 dez 2026, hora local
 
@@ -46,4 +46,12 @@ test('resumo: a última mensagem (com "Você:" se foi a pessoa) ou o que o agent
   assert.equal(resumo({ faz: 'Cuida', ultima: { ...u, minha: true } }, agora).texto, 'Você: Fechado');
   assert.deepEqual(resumo({ faz: 'Cuida', ultima: null }, agora), { texto: 'Cuida', hora: '', quando: '' });
   assert.equal(resumo({ ultima: undefined }, agora).texto, '');
+});
+
+test("textoCorrido: a prévia sai sem as marcas do markdown", () => {
+  assert.equal(textoCorrido("_O Claude não achou a conversa anterior._\n\nOi"), "O Claude não achou a conversa anterior. Oi");
+  assert.equal(textoCorrido("**Mandei** o `arquivo.md` e [o link](https://x.y/z)."), "Mandei o arquivo.md e o link.");
+  assert.equal(textoCorrido("## Título\n- um\n- dois\n1. três\n> citação"), "Título um dois três citação");
+  assert.equal(textoCorrido("nome_de_arquivo e snake_case ficam"), "nome_de_arquivo e snake_case ficam");
+  assert.equal(textoCorrido("2 * 3 = 6"), "2 * 3 = 6");
 });

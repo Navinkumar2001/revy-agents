@@ -33,10 +33,22 @@ export function organizar(agentes) {
   return { revy, soltos, grupos: [...grupos.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' })) };
 }
 
+// A prévia é uma linha de texto: sem as marcas do markdown da resposta (_itálico_, **negrito**, `código`, títulos,
+// listas, citação e [rótulo](link)), e com as quebras viradas espaço.
+export function textoCorrido(texto) {
+  return String(texto ?? "")
+    .replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, "$1")
+    .replace(/^[ \t]*(#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|\d+[.)][ \t]+)/gm, "")
+    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
+    .replace(/(?<![\p{L}\p{N}_*])([*_])(?=\S)([^*_\n]*?\S)\1(?![\p{L}\p{N}_*])/gu, "$2")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 // A linha de baixo: a última mensagem (com "Você:" quando foi a pessoa) ou, sem conversa, o que o agente faz.
 // `hora` vem vazia quando não há mensagem.
 export function resumo(a, agora = new Date()) {
   const u = a.ultima;
-  if (u && typeof u.texto === 'string' && u.texto) return { texto: (u.minha ? 'Você: ' : '') + u.texto, hora: horaCurta(u.quando, agora), quando: u.quando };
+  if (u && typeof u.texto === 'string' && textoCorrido(u.texto)) return { texto: (u.minha ? 'Você: ' : '') + textoCorrido(u.texto), hora: horaCurta(u.quando, agora), quando: u.quando };
   return { texto: a.faz || '', hora: '', quando: '' };
 }
