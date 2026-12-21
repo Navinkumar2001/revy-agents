@@ -33,6 +33,7 @@ import { ligarMenuMais } from './menu-mais.mjs';
 import { ligarGaveta } from './gaveta-ajustes.mjs';
 import { corDoAgente } from './gaveta-dados.mjs';
 import { casarTurnos, mensagemAoVivo, rotuloDoTurno, turnoGravavel } from './turnos.mjs';
+import { paraDesenhar } from './texto-ao-vivo.mjs';
 
 const $ = id => document.getElementById(id);
 // O seletor único de modelo e esforço e o "+" do campo (seletor-modelo.mjs, menu-mais.mjs; spec de 19 dez 2026).
@@ -1813,20 +1814,44 @@ function pilulaDaMemoria(fatos) {
   return d;
 }
 const ESPERA_DO_FIM_MS = 2000;
-// Pergunta ao painel, a cada 0,7 s, o que o plugin do gateway anotou deste turno. Falha de rede não derruba o turno.
+// A cada quanto a tela pergunta pelo turno: o motor grava o texto ao vivo a cada 150 ms (ops/agente/passos.mjs), e a 0,7 s o
+// texto pulava aos blocos. Pedido curto (lê o arquivo desde o último byte), um de cada vez.
+const LEITURA_AO_VIVO_MS = 250;
+// O cursor discreto no fim do texto que ainda chega: o texto já diz "escrevendo"; o cursor só marca onde ele vai crescer.
+function desenharParcial(alvo, parcial) {
+  alvo.replaceChildren();
+  if (!String(parcial ?? '').trim()) { alvo.classList.remove('curta'); return; }
+  const { texto, curta } = paraDesenhar(parcial);
+  alvo.classList.toggle('curta', curta);
+  renderTexto(alvo, texto, { aberto: true });
+  let fim = alvo.lastElementChild;
+  while (fim?.lastElementChild && /^(P|LI|UL|OL|BLOCKQUOTE)$/.test(fim.tagName) && /^(P|LI|UL|OL)$/.test(fim.lastElementChild.tagName)) fim = fim.lastElementChild;
+  const cursor = elemento('span', undefined, 'cv-cursor'); cursor.setAttribute('aria-hidden', 'true');
+  (fim && /^(P|LI|H[1-6])$/.test(fim.tagName) ? fim : alvo).append(cursor);
+}
+// Pergunta ao painel, a cada LEITURA_AO_VIVO_MS, o que o motor anotou deste turno. Falha de rede não derruba o turno.
 // `retomar`: turno que já estava rodando quando a página abriu (F5, outra aba): lê desde o começo dele, não do fim.
 function acompanhar(pendente, id, { retomar = false } = {}) {
   const estado = novoPassos(), vivo = pendente.querySelector('.cv-vivo'), parcial = pendente.querySelector('.cv-parcial'), abertos = new Set(), fechados = new Set();
   let pos = 0, parado = false, ocupado = false, card = null, relogioCartao = null, escrito = '';
+  // A hora do servidor quando o envio saiu (a primeira leitura vai junto com ele): a espera até o `inicio` vai para o Trace.
+  // Só vale se cabe no tempo que a página contou desde o envio: um relógio do servidor diferente do dos passos não vira espera.
+  let servidorNoEnvio = null;
+  const medirEspera = () => {
+    if (retomar || estado.espera != null || !Number.isFinite(estado.t0) || !Number.isFinite(servidorNoEnvio)) return;
+    const espera = estado.t0 - servidorNoEnvio, decorrido = Date.now() - Number(pendente.dataset.desde);
+    estado.espera = espera >= 0 && espera <= decorrido + 500 ? Math.min(espera, decorrido) : 0;
+  };
   // Ao vivo: um bloco de trabalho só, desde o começo ("Pensando…", com o rosto respirando).
   // Cada evento repinta o topo; o tempo corre num relógio de 1 s que só troca o texto do tempo.
   const dados = () => ({ passos: passosDoCartao(estado.passos, estado.modelos?.length ? estado.modelos : chamadasDoTrace({ resumo: estado.resumo })), pensamento: estado.pensamento, prints: estado.prints, aprovacoes: estado.aprovacoes, fim: false, pergunta: esperaResposta(id), desde: desdeDoTurno(), inicio: Number.isFinite(estado.t0) ? estado.t0 : undefined, parcial: estado.parcial, abertos, fechados });
-  // O turno adotado (F5, outra aba, etapa do card) conta do começo dele no servidor, não de quando a página abriu.
-  const desdeDoTurno = () => (Number.isFinite(estado.t0) && estado.relogio ? Date.now() - (agoraDoServidor(estado) - estado.t0) : Number(pendente.dataset.desde));
+  // O turno adotado (F5, outra aba, etapa do card) conta do começo dele no servidor, não de quando a página abriu. O turno
+  // mandado daqui conta do envio, sempre: o `inicio` chega depois (o gateway ou o Claude subindo) e o relógio não volta a zero.
+  const desdeDoTurno = () => (retomar && Number.isFinite(estado.t0) && estado.relogio ? Date.now() - (agoraDoServidor(estado) - estado.t0) : Number(pendente.dataset.desde));
   const desenharVivo = () => {
     // Claude Code escrevendo: o texto cresce com o mesmo desenho da resposta, que entra no lugar dele no fim (concluir).
     // O servidor repete o último parcial a cada leitura: só redesenha quando ele muda.
-    if (escrito !== estado.parcial) { escrito = estado.parcial; parcial.replaceChildren(); renderTexto(parcial, escrito, { aberto: true }); }
+    if (escrito !== estado.parcial) { escrito = estado.parcial; desenharParcial(parcial, escrito); }
     if (card) atualizarCartao(card, dados());
     else {
       card = cartaoDoTurno(dados());
@@ -1855,18 +1880,22 @@ function acompanhar(pendente, id, { retomar = false } = {}) {
     if (ocupado) return; ocupado = true;
     try {
       const r = await pedir(`/api/agente/passos?conversa=${id}&desde=${pos}`);
-      // O último parcial vem em toda leitura enquanto existe: repetido não é novidade.
-      pos = r.pos; const novos = r.eventos.filter(e => e.tipo !== 'parcial' || e.texto !== estado.parcial);
-      if (novos.length) { marcarRelogio(estado, novos); juntar(estado, novos, titulosDasSkills()); desenharVivo(); leuNoMeio(id, novos); if (tirarDaFila(id, x => jaLeu(x, novos))) trazerResposta(id); else if (esperandoFala.has(id) && novos.some(e => e.tipo === 'texto')) trazerResposta(id); }
+      // O último parcial vem em toda leitura enquanto existe: repetido não é novidade. No turno mandado daqui, parcial antes do
+      // `inicio` é de outro turno (sobra no arquivo) e não entra.
+      let comecou = retomar || estado.t0 != null;
+      pos = r.pos; const novos = r.eventos.filter(e => { if (e.tipo === 'inicio' || e.tipo === 'retomada') comecou = true; return e.tipo !== 'parcial' || (comecou && e.texto !== estado.parcial); });
+      if (novos.length) { marcarRelogio(estado, novos); juntar(estado, novos, titulosDasSkills()); medirEspera(); desenharVivo(); leuNoMeio(id, novos); if (tirarDaFila(id, x => jaLeu(x, novos))) trazerResposta(id); else if (esperandoFala.has(id) && novos.some(e => e.tipo === 'texto')) trazerResposta(id); }
     } catch { /* o próximo ciclo tenta de novo */ } finally { ocupado = false; }
   };
   const pronto = pedir(`/api/agente/passos?conversa=${id}&desde=${retomar ? 'turno' : -1}`).then(r => {
-    pos = r.pos;
+    pos = r.pos; if (Number.isFinite(r.agora)) servidorNoEnvio = r.agora;
     if (retomar && r.eventos?.length) { marcarRelogio(estado, r.eventos); juntar(estado, r.eventos, titulosDasSkills()); desenharVivo(); }
   }, () => { pos = 0; });
-  const timer = setInterval(() => { if (!parado) pronto.then(puxar); }, 700);
+  const timer = setInterval(() => { if (!parado) pronto.then(puxar); }, LEITURA_AO_VIVO_MS);
   return {
     estado,
+    // O começo do turno, o mesmo do relógio do cartão: a duração gravada no fim bate com o que a pessoa viu contar.
+    desde: desdeDoTurno,
     repintar() { if (card) atualizarCartao(card, dados()); },
     // `esperarFim`: a resposta chegou, mas no gateway o fim da chamada ao modelo, o resumo e o `fim` saem de hooks que o
     // OpenClaw não espera (llm_output, agent_end): a última leitura vinha antes deles e o "oi" ficava sem cartão nem Trace.
@@ -3257,7 +3286,7 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   const lidas = lidasDoServidor(r);
   if (lidas) lidasDoFim.set(id, lidas);
   const doMeio = fecharNoMeio(id, { lidas });
-  const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - Number(pendente.dataset.desde), parado: r.parado === true });
+  const extra = passosValidos({ passos: e.passos.map(({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio }) => ({ rotulo, ms, ok, detalhe, texto, anotei, saida, desde, reinicio })), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - (passos.desde?.() ?? Number(pendente.dataset.desde)), parado: r.parado === true });
   pendente.remove();
   const custo = Number.isFinite(r.custo) ? { custo: r.custo, modelo: r.modelo ?? undefined } : {};
   const mensagem = { role: 'assistant', texto: r.mensagem, ...extra, ...custo, ...usoValido(r) };

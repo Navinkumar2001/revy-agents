@@ -32,6 +32,10 @@ export const dinheiro = (v) => `US$ ${v.toFixed(2).replace('.', ',')}`;
 
 // ---- gravar e ler ----
 // Do estado ao vivo (passos.mjs) ao que vai no banco com a mensagem: as chamadas com `ini` relativo ao começo e o resumo.
+// `espera`: do envio até o `inicio` do motor (o CLI do gateway ou o Claude subindo, o repo preparado), medida pela tela no
+// turno mandado dela (conversa.js, acompanhar). Abaixo de ESPERA_MINIMA não entra: é só o caminho do pedido.
+export const ESPERA_MINIMA = 1000;
+const espera = (v) => { const ms = naoNeg(v); return ms !== undefined && ms >= ESPERA_MINIMA ? { espera: ms } : {}; };
 export function traceParaGravar(estado) {
   const t0 = estado?.t0;
   const modelos = (Array.isArray(estado?.modelos) ? estado.modelos : [])
@@ -40,7 +44,7 @@ export function traceParaGravar(estado) {
     .map((m) => ({ ini: Math.max(0, Math.round(m.desde - t0)), ms: Math.round(m.ms), ...so(m, CAMPOS_USO), ...(typeof m.texto === 'string' && m.texto && { texto: m.texto.slice(0, 160) }) }));
   const resumo = estado?.resumo && typeof estado.resumo === 'object' ? so(estado.resumo, ['ms', 'chamadas', 'ferramentas', 'erros', ...CAMPOS_USO]) : null;
   if (!modelos.length && !(resumo && Object.keys(resumo).length)) return null;
-  return { ...(modelos.length && { modelos }), ...(resumo && Object.keys(resumo).length && { resumo }) };
+  return { ...(modelos.length && { modelos }), ...(resumo && Object.keys(resumo).length && { resumo }), ...espera(estado?.espera) };
 }
 // O que veio do banco (ou de outra aba): só a forma conhecida passa.
 export function traceValido(t) {
@@ -49,7 +53,7 @@ export function traceValido(t) {
     .map((m) => ({ ini: naoNeg(m.ini), ms: naoNeg(m.ms), ...so(m, CAMPOS_USO), ...(typeof m.texto === 'string' && m.texto && { texto: m.texto.slice(0, 160) }) }));
   const resumo = t.resumo && typeof t.resumo === 'object' ? so(t.resumo, ['ms', 'chamadas', 'ferramentas', 'erros', ...CAMPOS_USO]) : {};
   if (!modelos.length && !Object.keys(resumo).length) return null;
-  return { ...(modelos.length && { modelos }), ...(Object.keys(resumo).length && { resumo }) };
+  return { ...(modelos.length && { modelos }), ...(Object.keys(resumo).length && { resumo }), ...espera(t.espera) };
 }
 
 // ---- escala ----
@@ -85,23 +89,26 @@ export function montarTrace(m) {
   // Turno sem ferramenta (só o modelo respondeu) também abre, desde que a chamada tenha sido medida.
   if (!tools.length && !chamadasDoTrace(trace).length) return null;
   const medido = tools.every((p) => naoNeg(p.ini) !== undefined);
-  let fim = 0;
-  const linhas = [];
+  // A espera até o motor começar abre a linha do tempo, e o resto anda para depois dela: a duração é a do relógio do cartão.
+  const antes = medido ? trace.espera ?? 0 : 0;
+  let fim = antes;
+  const linhas = antes ? [{ id: 'espera', tipo: 'espera', rotulo: ROTULO_ESPERA, detalhe: DETALHE_ESPERA, ini: 0, ms: antes, ok: true }] : [];
   for (const [i, p] of tools.entries()) {
-    const ini = medido ? naoNeg(p.ini) : fim;
+    const ini = medido ? antes + naoNeg(p.ini) : fim;
     const ms = naoNeg(p.ms);
     fim = medido ? Math.max(fim, ini + ms) : ini + ms;
     linhas.push({ id: `p${i}`, tipo: tipoDe(p), rotulo: p.rotulo, detalhe: typeof p.detalhe === 'string' ? p.detalhe : '', ini, ms, ok: p.ok !== false, ...(typeof p.saida === 'string' && p.saida.trim() && { saida: p.saida }) });
   }
   const modelos = medido ? chamadasDoTrace(trace, tools.length) : [];
   for (const [i, x] of modelos.entries()) {
-    linhas.push({ id: `m${i}`, tipo: 'modelo', rotulo: x.texto || ROTULO_MODELO, detalhe: detalheDaChamada(x), ini: x.ini, ms: x.ms, ok: true });
-    fim = Math.max(fim, x.ini + x.ms);
+    linhas.push({ id: `m${i}`, tipo: 'modelo', rotulo: x.texto || ROTULO_MODELO, detalhe: detalheDaChamada(x), ini: antes + x.ini, ms: x.ms, ok: true });
+    fim = Math.max(fim, antes + x.ini + x.ms);
   }
   // Ordem do tempo; empate fica na ordem em que chegaram (o modelo antes da tool que ele pediu).
   linhas.sort((a, b) => a.ini - b.ini || (a.tipo === 'modelo' ? -1 : 0) - (b.tipo === 'modelo' ? -1 : 0));
   const resumo = trace.resumo ?? {};
-  const duracaoDoTurno = medido ? resumo.ms ?? naoNeg(m.duracao) : undefined;
+  // Com a espera medida, a duração é a do turno inteiro como a pessoa viu (a mesma do cartão); sem ela, a que o motor mediu.
+  const duracaoDoTurno = !medido ? undefined : antes ? Math.max(naoNeg(m.duracao) ?? 0, antes + (resumo.ms ?? 0)) || undefined : resumo.ms ?? naoNeg(m.duracao);
   const total = Math.max(fim, duracaoDoTurno ?? 0) || 1;
   // O mais lento: só com dois ou mais passos, e com tempo de verdade.
   if (linhas.length > 1) {
@@ -122,6 +129,9 @@ export function tokensDaChamada(x) {
 // qualquer outra resposta, de qualquer modelo e agente. Aceita as chamadas gravadas (trace.modelos) e as do turno ao vivo
 // (passos.mjs: `desde`, e `ms` só quando acabou). Não vão para o banco: saem do trace na hora de desenhar.
 export const ROTULO_MODELO = 'Chamada ao modelo';
+// A primeira linha do turno mandado pela tela, quando a espera foi medida (traceParaGravar).
+export const ROTULO_ESPERA = 'Preparando o agente';
+const DETALHE_ESPERA = 'do envio até o agente começar';
 export function passosDoModelo(modelos) {
   return (Array.isArray(modelos) ? modelos : []).filter((x) => x && (naoNeg(x.ms) !== undefined || naoNeg(x.desde) !== undefined)).map((x) => {
     const ms = naoNeg(x.ms), detalhe = detalheDaChamada(x);
@@ -157,7 +167,7 @@ function numerosDo({ linhas, modelos, resumo, duracao, custo, medido }) {
   const tokens = entrada !== undefined || saida !== undefined ? (entrada ?? 0) + (saida ?? 0) : undefined;
   const dica = `${milhares(entrada ?? 0)} de entrada${cache ? ` (${milhares(cache)} do cache)` : ''}${saida !== undefined ? ` e ${milhares(saida)} de saída.` : '. A saída não foi medida.'}`;
   const chamadas = resumo.chamadas ?? (modelos.length || undefined);
-  const tools = linhas.filter((l) => l.tipo !== 'modelo');
+  const tools = linhas.filter((l) => l.tipo !== 'modelo' && l.id !== 'espera');
   return [
     { chave: 'duracao', rotulo: medido ? 'Duração' : 'Soma dos passos', valor: tempoCurto(duracao) },
     Number.isFinite(custo) && custo > 0 && { chave: 'custo', rotulo: 'Custo', valor: dinheiro(custo) },

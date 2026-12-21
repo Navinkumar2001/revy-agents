@@ -27,7 +27,8 @@ export function mensagemAoVivo(estado, agora = Date.now()) {
   const ate = (x) => (Number.isFinite(x.ms) || !Number.isFinite(x.desde) ? x : { ...x, ms: Math.max(0, agora - x.desde) });
   const copia = { ...estado, passos: estado.passos.map((p) => (ehTool(p) && p.ok === undefined ? ate(p) : p)), modelos: (estado.modelos ?? []).map(ate) };
   const etapa = [...estado.passos].reverse().find((p) => p.divisor)?.etapa;
-  return doEstado(copia, Number.isFinite(estado.t0) ? agora - estado.t0 : undefined, { aoVivo: true, ...(etapa && { etapa }) });
+  // Com a espera medida (o turno mandado desta tela), a duração conta do envio, como o relógio do cartão.
+  return doEstado(copia, Number.isFinite(estado.t0) ? agora - estado.t0 + (traceParaGravar(estado)?.espera ?? 0) : undefined, { aoVivo: true, ...(etapa && { etapa }) });
 }
 
 // Que turno vai com que resposta (Map índice da mensagem → índice do turno). Vale a resposta sem passos dita durante o turno
