@@ -825,7 +825,7 @@ test('esteira: Aprovar mostra o cartão trabalhando no clique, e erro devolve a 
   await foto(r.p, 'comecando.png');
 });
 
-test('esteira: na lista, a bolinha diz o estado do card: vermelha, amarela ou cinza, com o nome na dica', sem, async (t) => {
+test('esteira: na lista, a bolinha diz o estado do card: verde, amarela ou cinza, com o nome na dica', sem, async (t) => {
   const estado = { card: CARD() };
   const r = await abrir(t, DO_CARD, { andamento: ETAPA_RODANDO, preparar: async (p) => {
     await stubEsteira(estado)(p);
@@ -835,7 +835,7 @@ test('esteira: na lista, a bolinha diz o estado do card: vermelha, amarela ou ci
   // Numa ida só ao navegador: a lista repinta sozinha, e a bola achada antes da leitura pode já ter saído do DOM (cor '').
   const cor = () => r.p.evaluate(() => { const e = document.querySelector('.hist-item.atual .hist-bola'); return e && getComputedStyle(e).backgroundColor; }), token = (n) => r.p.evaluate((v) => { const e = document.createElement('i'); e.style.color = `var(${v})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; }, n);
   await item.locator('.hist-bola[data-bola=trabalhando]').waitFor();
-  assert.equal(await cor(), await token('--error'));
+  assert.equal(await cor(), await token('--ok'));
   assert.equal(await bola.getAttribute('title'), 'Trabalhando');
   assert.doesNotMatch(await item.innerText(), /trabalhando/i);
   assert.match(await item.locator('.hist-abrir').getAttribute('aria-label'), /Trabalhando/);
