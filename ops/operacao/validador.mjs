@@ -66,7 +66,7 @@ export function criarValidador({ raiz, ociosoMs = OCIOSO_MS, prazoMs = PRAZO_MS,
     const f = abrirSeFechado(), id = ++seq, esperando = esperandoDe.get(f);
     return new Promise((resolve, reject) => {
       const prazo = setTimeout(() => { esperando.delete(id); reject(indisponivel("passou do prazo")); if (filho === f) fechar(); }, prazoMs);
-      prazo.unref();
+      // O prazo fica com ref: enquanto há pedido esperando, o processo não sai (o validador e os pipes não seguram o painel).
       esperando.set(id, { resolve, reject, prazo });
       f.stdin.write(JSON.stringify({ id }) + "\n");
     });

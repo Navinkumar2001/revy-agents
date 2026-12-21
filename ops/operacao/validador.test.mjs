@@ -162,3 +162,19 @@ test("regenerar com o --so-config falhando: falha sem validar", async () => {
   await assert.rejects(fn(), /falta OPENCODE_API_KEY/);
   assert.deepEqual(chamadas, ["--so-config"]);
 });
+
+test("um pedido esperando segura o processo: o validador e os pipes não seguram, mas a resposta chega", async (t) => {
+  const dir = pastaTemp(t, "validador-ref-");
+  const script = join(dir, "falso.mjs"), caminho = join(dir, "openclaw.json"), arquivoEnv = join(dir, ".env"), so = join(dir, "so.mjs");
+  writeFileSync(script, FALSO); writeFileSync(caminho, "{}"); writeFileSync(arquivoEnv, "");
+  // Sem nada mais no laço de eventos: sem o prazo com ref, o node sairia antes da resposta (código 13).
+  writeFileSync(so, `import { spawn } from "node:child_process";
+import { criarValidador } from ${JSON.stringify(new URL("./validador.mjs", import.meta.url).href)};
+const v = criarValidador({ abrir: () => spawn(process.execPath, [${JSON.stringify(script)}, "ok", ${JSON.stringify(caminho)}, ${JSON.stringify(arquivoEnv)}]) });
+console.log((await v.validar()).ok ? "VALIDOU" : "RECUSOU");
+v.parar();
+`);
+  const r = await new Promise((resolve) => { const f = spawn(process.execPath, [so]); let saida = ""; f.stdout.on("data", (d) => { saida += d; }); f.on("exit", (codigo) => resolve({ codigo, saida })); });
+  assert.equal(r.codigo, 0);
+  assert.match(r.saida, /VALIDOU/);
+});
