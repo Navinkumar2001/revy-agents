@@ -152,3 +152,23 @@ test('activate apaga os caches de outra versão e deixa os desta', async () => {
   await pc.ativar(caches);
   assert.deepEqual((await caches.keys()).sort(), [`${pc.VERSAO}-arquivos`, `${pc.DADOS}y`, 'outro-site'].sort());
 });
+
+// 21 dez 2026: a Conversa guardada de antes de alguns deploys citava um conversa.js que já tinha saído do guardado; o
+// servidor mandava o de agora, que importa o trilho.js de agora, e a página rodava dois trilho.js (a lista sumia da barra).
+test('página guardada cujo script com ?v= já saiu do guardado: abre a da rede; sem rede, a guardada', async () => {
+  const caches = cachesFalsos();
+  const html = (v) => `<script src="/tema.js?v=aaaaaaaaaaaa"></script><script type="module" src="/conversa.js?v=${v}"></script><link rel="stylesheet" href="/x.css?v=cccccccccccc">`;
+  await (await caches.open(pc.PAGINAS_CACHE)).put(ORIGEM + '/conversa?agente=revy', resposta(html('111111111111')));
+  const arquivos = await caches.open(pc.ARQUIVOS);
+  await arquivos.put(ORIGEM + '/tema.js?v=aaaaaaaaaaaa', new Response('t'));
+  await arquivos.put(ORIGEM + '/conversa.js?v=111111111111', new Response('c'));
+  const p = pedido('/conversa?agente=revy', { mode: 'navigate' });
+  const rede = async () => resposta(html('222222222222'));
+  assert.match(await (await responder(p, caches, rede)).text(), /conversa\.js\?v=111111111111/, 'com os scripts guardados (o CSS não conta), abre a guardada');
+  // Um deploy tirou o conversa.js daquela versão do guardado (ficam três por arquivo).
+  await (await caches.open(pc.PAGINAS_CACHE)).put(ORIGEM + '/conversa?agente=revy', resposta(html('111111111111')));
+  await arquivos.delete(ORIGEM + '/conversa.js?v=111111111111');
+  assert.match(await (await responder(p, caches, rede)).text(), /conversa\.js\?v=222222222222/, 'abre a da rede');
+  await (await caches.open(pc.PAGINAS_CACHE)).put(ORIGEM + '/conversa?agente=revy', resposta(html('111111111111')));
+  assert.match(await (await responder(p, caches, async () => { throw new TypeError('sem rede'); })).text(), /conversa\.js\?v=111111111111/, 'sem rede, a guardada');
+});

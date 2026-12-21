@@ -168,8 +168,14 @@ function pintarAgentes() {
     if (cara !== caraDosAgentes) {
       caraDosAgentes = cara;
       const foco = aberta?.caixa.contains(document.activeElement) ? document.activeElement : null;
+      // A lista de conversas que já está embaixo de um agente não sai com a lista velha. Sem `aberta` ela é de outro
+      // trilho.js: a página guardada de antes de um deploy cita um `?v=` e o conversa.js importa outro, e o navegador
+      // roda os dois. Este, sem saber do agente aberto, levava a caixa junto e a Conversa perdia a lista (21 dez 2026).
+      const solta = aberta ? null : listaAgentes.querySelector(':scope > .sb-ag > .sb-convs-caixa');
+      const dele = solta?.parentElement.dataset.id;
       listaAgentes.replaceChildren(...itens.map(agenteNaBarra));
       if (lidos.agentes) guardarTrilho({ agentes: listaAgentes.innerHTML });
+      if (solta) [...listaAgentes.children].find((x) => x.dataset.id === dele)?.append(solta);
       encaixarConversas();
       foco?.focus({ preventScroll: true });
       return;

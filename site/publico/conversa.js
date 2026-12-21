@@ -38,6 +38,9 @@ import { paraDesenhar } from './texto-ao-vivo.mjs';
 import { itensDosPassos, partesDoTurno } from './partes-do-turno.mjs';
 
 const $ = id => document.getElementById(id);
+// A caixa da lista de conversas mora na barra lateral, e quem a muda de lugar é o trilho.js. Guardada aqui, a Conversa a
+// acha mesmo quando ela sai da página por um instante (getElementById daria null e quebraria abertura e envio).
+const caixaHist = $('cv-hist'), listaHist = $('historico'), maisHist = $('hist-mais'), contaHist = $('hist-conta');
 // O seletor único de modelo e esforço e o "+" do campo (seletor-modelo.mjs, menu-mais.mjs; spec de 19 dez 2026).
 const seletor = ligarSeletor({ caixa: $('modelo-escolha'), botao: $('seletor'), menu: $('menu-modelo'), selModelo: $('escolher-modelo'), selEsforco: $('escolher-esforco'), listaModelos: $('lista-modelos'), listaEsforcos: $('lista-esforcos'), blocoEsforco: $('bloco-esforco'), nota: $('nota-modelo') });
 const menuMais = ligarMenuMais({ caixa: document.querySelector('.cv-mais'), botao: $('mais'), menu: $('menu-mais'), fechaCom: [() => fecharMenuProjetos()] });
@@ -118,6 +121,9 @@ let modelosNoMenu = [];
 // agente apagado, que abre em leitura). Sem agente vale a Revy: nada disso entra no pedido.
 let agenteId = null, agenteFixo = null, agenteApagado = false;
 let paginaPronta = false; // a abertura (abrir) acabou: agente, lista e conversa já são os desta página
+// A abertura quebrou no meio: a conversa que o estado aponta pode não ser a da tela. Enviar nela levaria a mensagem para
+// outra conversa (ou para lugar nenhum); o envio fica parado, com o texto no campo, até recarregar.
+let aberturaFalhou = false;
 // Agente com esteira (o Desenvolvedor): o seletor é o da conversa, só com os modelos que rodam a esteira (o `claude` CLI).
 // No Novo pedido a escolha vai na criação do card; na conversa do card ele mostra o que o card gravou, travado; nas outras
 // conversas do agente fica escondido, no Claude Code. Os outros agentes escolhem o modelo na conversa, como a Revy.
@@ -391,17 +397,25 @@ let histTudo = (() => { try { return localStorage.getItem(CHAVE_TUDO) === '1'; }
 // Renomear: { id, valor } da conversa com o nome em edição. A lista se repinta sozinha (andamento, respostas): o campo e o
 // texto voltam no lugar, com o foco, e o blur dessa troca não conta como "sair do campo".
 let renomeando = null, repintandoHist = false;
+// A lista da barra é só a vista: quebrar ao pintá-la não pode parar quem a chamou. O envio a pinta antes de mandar, e uma
+// falha aqui deixava a mensagem fora do campo, sem ir ao servidor (21 dez 2026). A conversa segue; a barra avisa.
 function renderHist() {
-  const lista = $('historico');
+  try { pintarHist(); } catch (e) {
+    repintandoHist = false; console.error(e);
+    avisar('A lista de conversas não se atualizou. Recarregue a página para vê-la.');
+  }
+}
+function pintarHist() {
+  const lista = listaHist;
   const comFoco = document.activeElement?.classList?.contains('hist-renomear-campo');
   repintandoHist = true;
   lista.replaceChildren();
   repintandoHist = false;
-  $('hist-conta').textContent = hist.itens.length ? String(hist.itens.length) : '';
+  contaHist.textContent = hist.itens.length ? String(hist.itens.length) : '';
   const grupos = conversasPorDia(hist.itens);
   const ordem = grupos.flatMap(g => g.itens.map(x => x.conversa.id));
   const fica = new Set(histTudo ? ordem : ordem.filter((id, i) => i < VISIVEIS || id === conversa || emCurso.has(id)));
-  const escondidas = ordem.length - fica.size, mais = $('hist-mais');
+  const escondidas = ordem.length - fica.size, mais = maisHist;
   mais.hidden = ordem.length <= VISIVEIS;
   mais.textContent = histTudo ? 'Ver menos' : `Ver mais (${escondidas})`;
   mais.setAttribute('aria-expanded', String(histTudo));
@@ -449,7 +463,7 @@ function renderHist() {
   if (!hist.itens.length) lista.append(elemento('li', 'Nenhuma conversa ainda. Escreva no chat para começar.', 'sb-nada'));
   // A barra (trilho.js) pode mudar a lista de lugar: o blur dessa mudança também não conta.
   repintandoHist = true;
-  mostrarConversas({ agente: agenteId ?? 'revy', caixa: $('cv-hist'), trabalhando: emCurso.size > 0 });
+  mostrarConversas({ agente: agenteId ?? 'revy', caixa: caixaHist, trabalhando: emCurso.size > 0 });
   repintandoHist = false;
   if (renomeando && comFoco) { const c = lista.querySelector('.hist-renomear-campo'); if (c) { c.focus({ preventScroll: true }); c.setSelectionRange(c.value.length, c.value.length); } }
   guardarCedo();
@@ -462,9 +476,9 @@ function guardarCedo() {
   guardarAgendado = true;
   setTimeout(() => {
     guardarAgendado = false;
-    const av = $('chat-inicio').querySelector('#inicio-av'), mais = $('hist-mais'); // o rosto só existe na conversa de um agente
+    const av = $('chat-inicio').querySelector('#inicio-av'), mais = maisHist; // o rosto só existe na conversa de um agente
     guardarConversaCedo(agenteId ?? 'revy', {
-      dono: agente.dono || 'geral', hist: htmlParaGuardar($('historico')), mais: mais.hidden ? '' : mais.textContent,
+      dono: agente.dono || 'geral', hist: htmlParaGuardar(listaHist), mais: mais.hidden ? '' : mais.textContent,
       cabeca: agenteId ? htmlParaGuardar($('cabeca-agente')) : '', inicioAv: agenteId && av ? htmlParaGuardar(av) : '',
       inicioNome: agenteId ? $('chat-inicio').querySelector('h2').textContent : '', nome: $('nome-agente').textContent,
       sugestoes: agenteId || telaAtual ? '' : htmlParaGuardar(document.querySelector('.cv-sugestoes')), // os de uma tela de origem não valem para a próxima
@@ -2218,9 +2232,9 @@ async function abrir() {
     trocouConversa();
     paginaPronta = true; lerBolinhas(true); guardarCedo();
     apresentar();
-  } catch (e) { avisar(e.message); }
+  } catch (e) { aberturaFalhou = true; avisar(e.message); }
   controles();
-  for (const e of $('historico').querySelectorAll('.hist-esqueleto')) e.remove(); // se a abertura falhou antes do renderHist
+  for (const e of listaHist.querySelectorAll('.hist-esqueleto')) e.remove(); // se a abertura falhou antes do renderHist
   $('workspace').classList.remove('carregando');
 }
 // ---- esteira do Desenvolvedor: a conversa de um card (rotas em site/servidor/esteira.mjs) ----
@@ -3316,6 +3330,7 @@ async function enviar(evento, daFila) {
   evento?.preventDefault();
   // Com a tela de voz aberta a conversa é dela: nada de turno de texto por baixo.
   if (voz?.ocupada?.()) return;
+  if (aberturaFalhou && !daFila) return erroDoChat('A conversa não abriu direito, então a mensagem não foi enviada. Ela ficou no campo: recarregue a página e mande de novo.');
   if (!daFila && (cardAtual || modoNovoPedido())) {
     const escrito = $('pedido').value.trim();
     if (!escrito || $('enviar').disabled) return;
@@ -3352,13 +3367,29 @@ async function enviar(evento, daFila) {
   // Conversa que continua outra: o primeiro envio leva o resumo, que o agente desta sessão nova não viu.
   const resumo = atuais.some(m => m.role === 'user') ? undefined : atuais.find(m => m.resumo)?.texto;
   const pergunta = { role: 'user', texto, skill: skill ?? undefined, anexos: anexos.length ? anexos : undefined };
-  atuais.push(pergunta); inicio();
-  if (!daFila) { $('pedido').value = ''; escolher(null); }
-  if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
-  $('conversa').querySelectorAll('.cv-continuar').forEach(n => n.remove());
-  const usuario = desenhar('user', texto, false, skill, anexos), pendente = digitando(), passos = acompanhar(pendente, id);
-  const turno = { abortar, pendente, passos, claudeCode: ehClaudeCode(modeloAtual) };
-  emCurso.set(id, turno); controles(); persistir();
+  let usuario, pendente, passos, turno;
+  try {
+    atuais.push(pergunta); inicio();
+    if (!daFila) { $('pedido').value = ''; escolher(null); }
+    if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
+    $('conversa').querySelectorAll('.cv-continuar').forEach(n => n.remove());
+    usuario = desenhar('user', texto, false, skill, anexos); pendente = digitando(); passos = acompanhar(pendente, id);
+    turno = { abortar, pendente, passos, claudeCode: ehClaudeCode(modeloAtual) };
+    emCurso.set(id, turno); controles(); persistir();
+  } catch (e) {
+    // A tela quebrou antes de a mensagem sair: nada foi ao servidor. Ela volta para o campo (ou para a fila), com o motivo
+    // à vista, em vez de sumir (21 dez 2026: o envio apagava o campo e parava aqui).
+    console.error(e);
+    emCurso.delete(id); passos?.parar?.(); pendente?.remove(); usuario?.remove();
+    const k = atuais.lastIndexOf(pergunta); if (k >= 0) atuais.splice(k, 1);
+    try {
+      if (daFila) devolverAFila(id, daFila);
+      else { $('pedido').value = texto; pend = guardados; pintarAnexos(); if (skill) escolher(skill); }
+      controles();
+    } catch { /* o texto já voltou ao campo; o aviso abaixo é o que importa */ }
+    erroDoChat('A mensagem não foi enviada: a tela falhou ao mostrá-la. Ela ficou no campo; tente de novo ou recarregue a página.');
+    return;
+  }
   try {
     const doContinuar = daFila?.continuar === true ? { continuar: true } : {};
     const envio = () => pedir(rotaDaMensagem(modeloAtual), { ...doContinuar, ...(ehClaudeCode(modeloAtual) ? corpoDoClaudeCode({ texto, conversa: id, esforco: esforcoAtual, conta: contaDoEnvio, anexos: anexos.map(a => a.nome), modelo: modeloAtual, agente: agenteId, skill, projeto: projetoAtual && projetos[projetoAtual] ? projetoAtual : undefined, resumo }) : { texto, conversa: id, ...daConversa(), ...(anexos.length && { anexos: anexos.map(a => a.nome) }), ...(criar && { criar }), ...(projetoAtual && projetos[projetoAtual] && { projeto: projetoAtual }), ...(skill && { skill, chamada: true }), ...(telaAtual && { tela: { de: telaAtual.de, ...(telaAtual.skill && { skill: telaAtual.skill }), ...(telaAtual.pessoa && { pessoa: telaAtual.pessoa }) } }), ...(resumo && { resumo }), navegador, ...(modeloAtual && { modelo: modeloAtual, esforco: esforcoAtual }) }) }, abortar.signal);
@@ -3968,7 +3999,7 @@ function apagarComDesfazer(texto, ids, antes, pos = 0) {
   mostrarAviso(texto, { ms: 6000, focar: true,
     acao: { texto: 'Desfazer', fazer: () => { soltar(); devolver(antes, ids); } },
     aoSumir: (motivo) => { if (motivo === 'saida') ocultarJa(); else enfileirar('/api/conversas/ocultar', { ids }).finally(soltar); },
-    voltarFoco: () => { const itens = $('historico').querySelectorAll('.hist-item .hist-abrir'); return itens[Math.min(pos, itens.length - 1)] ?? $('pedido'); } });
+    voltarFoco: () => { const itens = listaHist.querySelectorAll('.hist-item .hist-abrir'); return itens[Math.min(pos, itens.length - 1)] ?? $('pedido'); } });
 }
 // A gravação da saída falhou: as conversas seguem no banco. Com a aba escondida, ninguém veria o aviso; ele espera a
 // aba voltar. Na volta, as conversas voltam à lista e o aviso diz que não deu.
@@ -3988,12 +4019,12 @@ function devolver(antes, ids) {
   const voltam = new Set(ids), agora = new Map(hist.itens.map(e => [e.id, e]));
   hist.itens = [...hist.itens.filter(e => !antes.some(a => a.id === e.id)), ...antes.filter(e => voltam.has(e.id) || agora.has(e.id)).map(e => agora.get(e.id) ?? e)];
   renderHist();
-  if (document.activeElement === document.body) $('historico').querySelector(`li[data-id="${ids[0]}"] .hist-abrir`)?.focus();
+  if (document.activeElement === document.body) listaHist.querySelector(`li[data-id="${ids[0]}"] .hist-abrir`)?.focus();
 }
 // Lixeira de cada item. Se for a aberta, a tela vai para uma conversa nova antes.
 function apagarConversa(id) {
   if (emCurso.has(id)) return;
-  const antes = hist.itens.slice(), pos = Math.max(0, [...$('historico').querySelectorAll('.hist-item')].findIndex(li => li.dataset.id === id));
+  const antes = hist.itens.slice(), pos = Math.max(0, [...listaHist.querySelectorAll('.hist-item')].findIndex(li => li.dataset.id === id));
   falhas.delete(id); prontas.delete(id);
   if (id === conversa) nova();
   hist.itens = hist.itens.filter(e => e.id !== id);
@@ -4007,7 +4038,7 @@ function comecarRenomear(id) {
   if (!e || emCurso.has(id)) return;
   renomeando = { id, valor: e.titulo };
   renderHist();
-  const c = $('historico').querySelector('.hist-renomear-campo');
+  const c = listaHist.querySelector('.hist-renomear-campo');
   c?.focus({ preventScroll: true }); c?.select();
 }
 function campoDeRenomear(e) {
@@ -4032,7 +4063,7 @@ async function terminarRenomear(salvar, focar = true) {
   const muda = Boolean(salvar && e && titulo && titulo !== e.titulo);
   if (muda) { e.titulo = titulo; e.tituloProprio = true; }
   renderHist();
-  if (focar) $('historico').querySelector(`li[data-id="${id}"] .hist-abrir`)?.focus({ preventScroll: true });
+  if (focar) listaHist.querySelector(`li[data-id="${id}"] .hist-abrir`)?.focus({ preventScroll: true });
   if (!muda) return;
   try { const r = await pedir('/api/conversas/renomear', { id, titulo }); if (typeof r?.titulo === 'string' && r.titulo !== e.titulo) { e.titulo = r.titulo; renderHist(); } }
   catch (err) { Object.assign(e, antes); if (!antes.tituloProprio) delete e.tituloProprio; renderHist(); mostrarAviso(`Não renomeei a conversa: ${err.message}`, { ms: 6000 }); }
@@ -4116,7 +4147,7 @@ document.addEventListener('keydown', e => {
 // barra segue sozinha para /conversa?nova=1.
 document.addEventListener('revy-nova', e => { if (paginaPronta) { e.preventDefault(); nova(); } });
 // A lista já entra na barra, embaixo do agente do endereço, com o esqueleto; ?abrir= só diz o agente depois de ler a conversa.
-if (!new URLSearchParams(location.search).has('abrir')) mostrarConversas({ agente: new URLSearchParams(location.search).get('agente') || 'revy', caixa: $('cv-hist'), trabalhando: false });
+if (!new URLSearchParams(location.search).has('abrir')) mostrarConversas({ agente: new URLSearchParams(location.search).get('agente') || 'revy', caixa: caixaHist, trabalhando: false });
 $('escolher-projeto').addEventListener('click', () => ($('lista-projetos').hidden ? abrirMenuProjetos() : fecharMenuProjetos()));
 document.addEventListener('click', e => { if (!e.target.closest('.cv-proj-escolha')) fecharMenuProjetos(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lista-projetos').hidden) { e.stopPropagation(); fecharMenuProjetos(); $('escolher-projeto').focus(); } }, true);
@@ -4140,7 +4171,7 @@ $('escolher-esforco').addEventListener('change', e => {
   if (comEsteira()) { escolhaDoPedido = { ...escolhaDoPedido, esforco: e.target.value }; pintarModeloDaEsteira(); lembrarEscolha(); return; }
   esforcoAtual = e.target.value; persistir({ escolha: true }); lembrarEscolha();
 });
-$('hist-mais').addEventListener('click', () => {
+maisHist.addEventListener('click', () => {
   histTudo = !histTudo;
   try { localStorage.setItem(CHAVE_TUDO, histTudo ? '1' : '0'); } catch { /* modo privado: vale só nesta página */ }
   renderHist();
