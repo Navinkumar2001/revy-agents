@@ -918,11 +918,6 @@ export function criarServidor({ raiz, senha, telaVps = criarTela(), agora = () =
             resposta.setHeader('Cache-Control','no-store');
             return json(200,listarMemoria(raiz,sessaoAtual.pessoa ?? estadoDoAgente().dono));
           }
-          if (caminho === '/api/perfil/uso') {
-            const eu = sessaoAtual.pessoa ?? estadoDoAgente().dono;
-            resposta.setHeader('Cache-Control','no-store');
-            return json(200,{mes:await gastos.porModelo(eu,{agora:agora()})});
-          }
           if (caminho === '/api/perfil/foto') {
             const f = fotoDe(raiz,new URL(pedido.url,'http://localhost').searchParams.get('pessoa') ?? '');
             if (!f) return json(404,{erro:'Sem foto.'});

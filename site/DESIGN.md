@@ -132,6 +132,12 @@ A barra lateral é um arquivo só (`trilho.html`), encaixado pelo servidor em to
 
 Controles escuros, borda fina e foco gelo externo (2px). Ação principal na cor de ação com texto branco. Seletores (vistas do mapa, Markdown / Alterações / Editar) são segmentos em monoespaçada maiúscula, com o ativo na cor de ação. Texto e `aria-pressed` ou `aria-current` acompanham a seleção.
 
+### Perfil e linha de ajuste (22 dez 2026)
+
+Meu perfil responde a duas perguntas: quem sou eu e o que posso mudar. À esquerda (232px, parada na rolagem) a foto, o nome editável com o lápis e o papel; à direita os grupos Preferências e Segurança, com título de 17px. Não mostra gasto: uso e custo ficam no Mapa.
+
+Todo ajuste é a mesma linha (`.bloco > .linha`): ícone de traço de 22px, nome (15px) com uma frase embaixo (13px) que diz o estado ou para que serve, e um só controle na ponta (lista, botão ou interruptor), com 44px de alvo. Linha fina entre ajustes, espaço entre grupos. O formulário que um botão abre fica embaixo da própria linha, alinhado ao texto dela, e só ele tem a ação principal cheia; o erro de um campo aparece logo embaixo do campo. A linha com controle largo leva `.larga`: até 560px o controle desce para baixo do texto. Até 1060px a pessoa vai para cima dos grupos. A lista de escolha usa `.escolha` (180px), para duas seguidas alinharem.
+
 ### Map and Node Card
 
 Canvas 2D em `mapa.mjs`. Quatro vistas dos mesmos nós reais: Órbitas (um anel por tipo, crons perto da pessoa dona), Constelações (pessoas com seus crons, skills em cacho, fontes em volta do agente), Roda (todos num círculo, ligações curvas pelo meio) e Esfera (projeção que gira devagar). As ligações são só as que o estado sustenta: pessoa e fonte ao agente, cron à pessoa, pessoa à fonte configurada, skill ao agente; não há vínculo registrado entre skill e pessoa.
