@@ -30,7 +30,7 @@ export async function abrirExecucao(banco, { agente, conversa = null, tipo = "pe
       [agente, pessoa, tipo, conversa, hashDe(token)]);
     return { id: Number(rows[0].id), token };
   } catch (e) {
-    if (e.code === "23505") throw erro(409, "Espere a resposta anterior.");
+    if (e.code === "23505") throw erro(409, "Este agente está ocupado com outra conversa. Espere ele terminar e mande de novo.");
     throw e;
   }
 }

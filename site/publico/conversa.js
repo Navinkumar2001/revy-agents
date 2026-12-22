@@ -40,7 +40,7 @@ import { corDoAgente } from './gaveta-dados.mjs';
 import { casarTurnos, mensagemAoVivo, rotuloDoTurno, turnoCortado, turnoGravavel } from './turnos.mjs';
 import { alvoDoSim, ehSim } from './sim-do-chat.mjs';
 import { paraDesenhar } from './texto-ao-vivo.mjs';
-import { itensDosPassos, partesDoTurno } from './partes-do-turno.mjs';
+import { itensDosPassos, partesDoTurno, semRespostaAoParar } from './partes-do-turno.mjs';
 import { CIDADE } from './fuso.mjs';
 
 const $ = id => document.getElementById(id);
@@ -699,10 +699,14 @@ function usarModelo(modelo, esforco, { nova = false } = {}) {
 }
 // Troca de modelo com contexto em cache: o aviso aparece na tela e o seletor só muda no "Trocar".
 let trocaPendente = null;
-// Só a versão mudou (Opus para Haiku): o esforço fica. Outro modelo abre no esforço padrão dele.
+// Só a versão mudou (Opus para Haiku): o esforço fica. Outro modelo abre no esforço padrão dele, ou na versão e no esforço que
+// a pessoa usava nele nesta conversa antes de sair (Haiku, DeepSeek, Claude: volta ao Haiku).
+const usadoNaConversa = new Map();
 function aplicarTroca(ref) {
-  const antes = modeloAtual;
-  usarModelo(ref, acharModelo(modelos, antes) === acharModelo(modelos, ref) ? esforcoAtual : null);
+  const antes = modeloAtual, de = acharModelo(modelos, antes), para = acharModelo(modelos, ref);
+  if (de) usadoNaConversa.set(`${conversa}|${de.ref}`, { modelo: antes, esforco: esforcoAtual });
+  const volta = de !== para && para?.ref === ref ? usadoNaConversa.get(`${conversa}|${ref}`) : null;
+  usarModelo(volta?.modelo ?? ref, de === para ? esforcoAtual : volta?.esforco ?? null);
   avisarTrocaDeMotor(antes); persistir({ escolha: true }); lembrarEscolha();
 }
 function pedirTroca(ref) {
@@ -3606,6 +3610,8 @@ function fecharNoMeio(id, { lidas = null, falhou = false } = {}) {
   for (const x of itens) { if (!foi(x)) x.el?.remove(); else if (!x.lida) { x.lida = true; virarFala(id, x); } }
   for (const item of voltam.reverse()) { if (falhou) filas.devolver(id, item); else filas.adiantar(id, item); }
   tirarDaConversa(id, voltam.map(x => x.texto));
+  // Mandou no meio e parou: a mensagem é o que ele quer agora, então roda em seguida; a fila só espera quando não há nenhuma.
+  if (voltam.length && !falhou) soltarFila(id);
   if (voltam.length && conversa === id) pintarFila();
   return itens.filter(foi).map(x => ({ id: x.id, role: 'user', texto: x.texto, quando: x.quando, ...(x.anexos.length && { anexos: x.anexos }) }));
 }
@@ -3932,8 +3938,13 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   const e = await passos.parar({ esperarFim: r.parado !== true });
   if (r.parado === true) r = { ...r, mensagem: comOQueDisse(passos.texto?.(), r.mensagem) };
   // As lidas no meio entram na conversa onde ele as leu (as partes do turno); as outras voltam à fila.
-  const lidas = lidasDoServidor(r);
-  if (lidas) lidasDoFim.set(id, lidas);
+  let lidas = lidasDoServidor(r);
+  if (!lidas && r.parado === true) {
+    // O Parar do OpenClaw corta aqui, sem a resposta do servidor: a mesma regra dele (semRespostaAoParar).
+    const voltam = semRespostaAoParar(itensDosPassos(e.passos, e.cortes), !/^_Parado a pedido/.test(r.mensagem ?? ''));
+    if (voltam.size) lidas = new Set(itensNoMeio(id).filter(x => x.lida && !voltam.has(x.id)).map(x => x.id));
+  }
+  if (lidas) { lidasDoFim.set(id, lidas); if (r.parado === true && e.cortes?.length) e.cortes = e.cortes.filter(c => lidas.has(c.id)); }
   const doMeio = comAsDeOutraAba(fecharNoMeio(id, { lidas }), r.noMeio);
   const cortado = e.cortes?.length > 0;
   const extra = passosValidos({ passos: e.passos.map(paraGravar), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - ((cortado && passos.inicioDaParte?.()) || (passos.desde?.() ?? Number(pendente.dataset.desde))), parado: r.parado === true });
@@ -4278,8 +4289,15 @@ async function terminarRemoto(id, t, falha) {
   const local = hist.itens.find(x => x.id === id), pergunta = local?.mensagens.at(-1)?.role === 'user' ? local.mensagens.at(-1) : null;
   let salva = null;
   try { await gravando; salva = (await lerHist()).itens.find(x => x.id === id) ?? null; } catch { /* sem banco: trata como sem resposta */ }
+  // As que o servidor gravou como pendentes depois da resposta (`naoLida`) e esta página tem: voltam à fila, não ficam na conversa.
+  const pendentes = new Set();
+  while (salva?.mensagens.at(-1)?.naoLida) {
+    const m = salva.mensagens.at(-1), x = restoDoMeio.findLast(y => !pendentes.has(y.id) && y.texto === m.texto);
+    if (!x) break;
+    pendentes.add(x.id); salva = { ...salva, mensagens: salva.mensagens.slice(0, -1) };
+  }
   const respondeu = salva && salva.mensagens.at(-1)?.role === 'assistant' && salva.mensagens.length > (local?.mensagens.length ?? 1) - 1;
-  if (restoDoMeio.length) { noMeio.set(id, restoDoMeio); fecharNoMeio(id, { falhou: !respondeu }); }
+  if (restoDoMeio.length) { noMeio.set(id, restoDoMeio); fecharNoMeio(id, { falhou: !respondeu, ...(pendentes.size && { lidas: new Set(restoDoMeio.filter(x => x.lida && !pendentes.has(x.id)).map(x => x.id)) }) }); if (respondeu && pendentes.size) t.segurarFila = false; }
   if (respondeu) {
     // Os passos vistos ao vivo vão junto da fala, como no envio normal.
     const extra = passosValidos({ passos: e.passos.map(paraGravar), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - ((e.cortes?.length && t.passos.inicioDaParte?.()) || Number(t.pendente.dataset.desde)) });

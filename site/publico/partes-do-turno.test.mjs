@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { partesDoTurno, itensDosPassos, semRespostaNoMeio } from './partes-do-turno.mjs';
+import { partesDoTurno, itensDosPassos, semRespostaAoParar, semRespostaNoMeio } from './partes-do-turno.mjs';
 
 const P = { tipo: 'passo' }, T = (texto) => ({ tipo: 'texto', texto }), L = (id, parcial = '') => ({ tipo: 'lida', id, parcial });
 
@@ -86,4 +86,12 @@ test('a resposta à mensagem que ficou como a final (a continuação disse só "
   assert.deepEqual(partesDoTurno([P, L('m1'), T('Beleza, parei.')], 'Beleza, parei.'), [
     { tipo: 'fala', de: 0, ate: 1, texto: '' }, { tipo: 'meio', id: 'm1' }, { tipo: 'fala', de: 2, ate: 2, texto: 'Beleza, parei.' },
   ]);
+});
+
+test('semRespostaAoParar: a lida sem texto depois volta; a que ele já respondia, não', () => {
+  const L = { tipo: 'lida', id: 'm1' };
+  assert.deepEqual([...semRespostaAoParar([P, L])], ['m1']);
+  assert.deepEqual([...semRespostaAoParar([P, L, P])], ['m1']);
+  assert.deepEqual([...semRespostaAoParar([P, L, T('Vi.'), P])], []);
+  assert.deepEqual([...semRespostaAoParar([P, L], true)], []);
 });

@@ -29,7 +29,7 @@ test("o token vale só enquanto a execução roda, e o banco guarda só o hash",
 test("um pedido por vez por agente: o segundo dá 409; outro agente e o fim do primeiro liberam", comBanco, async (t) => {
   const banco = await bancoDeTeste(t, { migrado: true });
   const a = await abrirExecucao(banco, { agente: "vendas" });
-  await assert.rejects(abrirExecucao(banco, { agente: "vendas" }), (e) => e.status === 409 && e.message === "Espere a resposta anterior.");
+  await assert.rejects(abrirExecucao(banco, { agente: "vendas" }), (e) => e.status === 409 && e.message === "Este agente está ocupado com outra conversa. Espere ele terminar e mande de novo.");
   await abrirExecucao(banco, { agente: "outras" });
   await fecharExecucao(banco, a.id);
   await abrirExecucao(banco, { agente: "vendas" });

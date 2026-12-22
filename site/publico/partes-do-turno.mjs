@@ -55,6 +55,12 @@ export function itensDosPassos(passos, cortes = []) {
 export function semRespostaNoMeio(itens) {
   return respostasDoMeio(itens).caladas;
 }
+// O dono parou o turno: as lidas que ele não chegou a responder. Voltam para baixo do "Parado a pedido" e rodam em seguida.
+// `escrevendo`: havia texto saindo na hora da parada, e ele já é a resposta das que só esperavam.
+export function semRespostaAoParar(itens, escrevendo = false) {
+  const { esperando, caladas } = respostasDoMeio(itens);
+  return new Set(escrevendo ? [] : [...esperando, ...caladas]);
+}
 // As duas listas: `esperando` (lidas que ainda não tiveram nem texto nem ferramenta depois) e `caladas`.
 export function respostasDoMeio(itens) {
   const lista = Array.isArray(itens) ? itens : [], esperando = new Set(), caladas = new Set();

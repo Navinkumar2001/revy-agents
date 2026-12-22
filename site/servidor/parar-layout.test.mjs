@@ -211,6 +211,63 @@ test('gateway (agente inventado): Esc com a mensagem esperando para o turno e el
   assert.deepEqual(r.erros, []);
 });
 
+// 22 dez 2026, no celular dele: a mensagem do meio já lida ficou acima do "Parado a pedido" e não rodou. Vai para baixo e roda.
+for (const lida of [true, false]) test(`gateway (agente inventado): Parar com a mensagem do meio ${lida ? 'lida e sem resposta' : 'ainda não lida'}: ela desce para baixo do Parado e roda`, { ...sem, timeout: 90_000 }, async (t) => {
+  const lote = [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo', detalhe: 'a.md' }];
+  const r = await abrir(t, '/conversa?agente=zq-ouvinte-7', { preparar: (p) => p.route('**/api/agente/passos**', (rota) => {
+    const desde = new URL(rota.request().url()).searchParams.get('desde');
+    const de = desde === 'turno' ? 0 : desde === '-1' ? lote.length : Number(desde);
+    return rota.fulfill({ contentType: 'application/json', body: JSON.stringify({ pos: lote.length, eventos: lote.slice(de) }) });
+  }) });
+  r.travar(() => (r.envios.length > 1 ? null : new Promise(() => {})));
+  await r.p.locator('#pedido').fill('comi isso'); await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  await r.p.locator('#pedido').fill('era o tradicional'); await r.p.keyboard.press('Enter');
+  await r.p.locator('.cv-msg.user.na-fila.no-meio').waitFor();
+  if (lida) { lote.push({ tipo: 'lida', id: 'g1' }); await r.p.locator('.cv-msg.user:not(.na-fila)', { hasText: 'era o tradicional' }).waitFor(); }
+  await r.p.locator('#cancelar').click();
+  for (let i = 0; i < 100 && r.envios.length < 2; i++) await r.p.waitForTimeout(50);
+  assert.equal(r.envios.length, 2, 'rodou em seguida, sem outro toque'); assert.match(r.envios[1].texto, /era o tradicional$/);
+  await r.p.locator('#conversa .cv-msg.assistant', { hasText: 'feito' }).waitFor();
+  const falas = (await r.p.locator('#conversa > .cv-msg').allInnerTexts()).map((x) => ['comi isso', 'era o tradicional', 'Parado a pedido', 'feito'].find((y) => x.includes(y)) ?? x);
+  assert.deepEqual(falas, ['comi isso', 'Parado a pedido', 'era o tradicional', 'feito']);
+  await foto(r.p, `parar-meio-${lida ? 'lida' : 'nao-lida'}.png`);
+  assert.deepEqual(r.erros, []);
+});
+
+// A mesma coisa com a conexão perdida no meio (celular com a tela apagada): a página fecha o turno pela conversa gravada.
+test('gateway (agente inventado): a página perdeu a conexão e o turno foi parado: a do meio sem resposta ainda desce e roda', { ...sem, timeout: 90_000 }, async (t) => {
+  const lote = [{ tipo: 'inicio' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo', detalhe: 'a.md' }];
+  let conversa = null, vivo = true, cair, envios = 0;
+  const r = await abrir(t, '/conversa?agente=zq-ouvinte-7', { preparar: async (p) => {
+    await p.route('**/api/agente/passos**', (rota) => {
+      const desde = new URL(rota.request().url()).searchParams.get('desde');
+      const de = desde === 'turno' ? 0 : desde === '-1' ? lote.length : Number(desde);
+      return rota.fulfill({ json: { pos: lote.length, eventos: lote.slice(de) } });
+    });
+    await p.route('**/api/agente/mensagem', async (x) => {
+      if (++envios > 1) return x.continue();
+      conversa = JSON.parse(x.request().postData()).conversa; await new Promise((ok) => { cair = ok; }); return x.abort('connectionreset');
+    });
+    await p.route('**/api/agente/no-meio', (x) => x.fulfill({ json: { entregue: true, id: 'g1' } }));
+    await p.route('**/api/agente/andamento', (x) => x.fulfill({ json: { falhas: [], andamento: conversa && vivo ? [{ conversa, texto: 'comi isso', agente: 'zq-ouvinte-7', desde: T, ouve: true }] : [] } }));
+  } });
+  await r.p.locator('#pedido').fill('comi isso'); await r.p.locator('#enviar').click();
+  await r.p.locator('.cv-msg.digitando .cv-cartao').waitFor();
+  await r.p.locator('#pedido').fill('era o tradicional'); await r.p.keyboard.press('Enter');
+  await r.p.locator('.cv-msg.user.na-fila.no-meio').waitFor();
+  lote.push({ tipo: 'lida', id: 'g1' }); await r.p.locator('.cv-msg.user:not(.na-fila)', { hasText: 'era o tradicional' }).waitFor();
+  BANCO.push({ id: conversa, titulo: 'comi isso', agente: 'zq-ouvinte-7', mensagens: [{ role: 'user', texto: 'comi isso' }, { role: 'assistant', texto: '_Parado a pedido._', parado: true }, { role: 'user', texto: 'era o tradicional', naoLida: true }] });
+  t.after(() => BANCO.splice(BANCO.findIndex((x) => x.id === conversa), 1));
+  cair(); await r.p.waitForTimeout(300); vivo = false;
+  for (let i = 0; i < 160 && !r.envios.length; i++) await r.p.waitForTimeout(50);
+  assert.equal(r.envios.length, 1, 'a do meio rodou'); assert.match(r.envios[0].texto, /era o tradicional$/);
+  await r.p.locator('#conversa .cv-msg.assistant', { hasText: 'feito' }).waitFor();
+  const falas = (await r.p.locator('#conversa > .cv-msg').allInnerTexts()).map((x) => ['comi isso', 'era o tradicional', 'Parado a pedido', 'feito'].find((y) => x.includes(y)) ?? x);
+  assert.deepEqual(falas, ['comi isso', 'Parado a pedido', 'era o tradicional', 'feito']);
+  assert.deepEqual(r.erros, []);
+});
+
 // 22 dez 2026: o dono mandou "ok" numa tela, a outra não mostrava o turno rodando, e o segundo "ok" ficou como "Sem resposta:
 // Esta conversa ainda está respondendo". O recado não falhou: a tela passa a mostrar o turno em curso e a mensagem entra nele.
 for (const [motor, claudeCode] of [['gateway', false], ['Claude Code', true]]) {

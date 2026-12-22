@@ -148,6 +148,36 @@ test('meio (gateway): a que o gateway não pôs no turno sai da fila dele e volt
   assert.equal(r.partes, undefined);
 });
 
+// 22 dez 2026: o dono mandou uma mensagem no meio e parou 0,3 s depois de o gateway a ler. Ela ficou acima do "Parado a pedido", sem resposta.
+for (const [nome, depois, volta] of [
+  ['sem dizer nada', () => {}, true],
+  ['já em outra ferramenta', (passo) => ferramenta(passo, 'b'), true],
+  ['escrevendo a resposta', (passo) => passo({ tipo: 'parcial', texto: 'Foram 612 kcal até' }), false],
+  ['depois de responder', (passo) => { passo({ tipo: 'texto', texto: 'Anotei.' }); ferramenta(passo, 'b'); }, false],
+]) test(`meio (gateway): leu e o dono parou ${nome}: ${volta ? 'volta como não lida, para rodar em seguida' : 'fica como lida'}`, async (t) => {
+  const m = await montar(t);
+  let pronto = false, soltar;
+  const parou = new Promise((_, falha) => { soltar = () => falha(new Error('cancelado')); });
+  m.usar({ rodar: async ({ passo, enviadas, consumidas }) => {
+    ferramenta(passo, 'a');
+    await ate(() => enviadas.length === 1);
+    consumidas.set(enviadas[0].id, { conduzida: true });
+    await ate(() => eventos(m.estado).some((e) => e.tipo === 'lida'));
+    depois(passo); pronto = true;
+    return parou;
+  } });
+  const turno = m.ag.enviar({ texto: 'comi isso', conversa: CONVERSA, ouvirNoMeio: true });
+  await ate(() => m.ag.andamento()[0]?.ouve === true);
+  const { id } = await m.ag.mensagemNoMeio({ conversa: CONVERSA, texto: 'era o tradicional' });
+  await ate(() => pronto);
+  assert.equal(m.ag.cancelar({ conversa: CONVERSA }), true); soltar();
+  const r = await turno;
+  assert.equal(r.parado, true);
+  assert.deepEqual((r.naoLidas ?? []).map((x) => x.id), volta ? [id] : []);
+  assert.deepEqual((r.noMeio ?? []).map((x) => x.id), volta ? [] : [id]);
+  assert.equal((r.partes ?? []).some((x) => x.meio === id), !volta);
+});
+
 test('meio (gateway): virou turno à parte depois do fim (sem a marca de conduzida): é parado e volta como não lida', async (t) => {
   const m = await montar(t);
   m.usar({

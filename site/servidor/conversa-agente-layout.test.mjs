@@ -476,6 +476,14 @@ test('versão do Claude no meio da conversa: recarregar mantém a dela, o envio 
   await r.p.locator('#pedido').fill('segue'); await r.p.locator('#enviar').click();
   await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length >= 2);
   assert.equal(r.claude[0].modelo, 'claude-code:haiku');
+  // Foi a outro modelo e voltou ao Claude: a versão e o esforço que a conversa usava voltam, em vez do Opus de fábrica.
+  await r.p.evaluate(async () => (await import('/preferencias.mjs')).definirTecnico(false));
+  const outro = await r.p.locator('#escolher-modelo option:not([disabled])').evaluateAll((os) => os.map((o) => o.value).find((v) => !v.startsWith('claude')));
+  await escolherNoMenu(r.p, 'modelo', outro);
+  assert.doesNotMatch(await nome(), /Claude/);
+  await escolherNoMenu(r.p, 'modelo', 'claude-code');
+  assert.equal(await nome(), 'Claude Haiku');
+  assert.equal(await r.p.locator('#escolher-esforco').inputValue(), 'max');
   assert.deepEqual(r.erros, []);
 });
 
