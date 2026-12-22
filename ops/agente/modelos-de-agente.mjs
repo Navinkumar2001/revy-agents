@@ -1,7 +1,8 @@
 // Modelos prontos de agente para o "Novo agente": cada arquivo de modelos-de-agente/ preenche o formulário e, se tiver
 // `rotina`, propõe uma rotina ao criar. `contas` aqui são TIPOS de conta (gmail, googlecalendar), não ids: o formulário
 // marca as contas da pessoa que são desse tipo. `algumaDas` (opcional) são tipos em que basta ter um.
-import { readdirSync, readFileSync } from "node:fs";
+// O texto em outro idioma fica em <idioma>/<id>.json: { nome, faz, instrucoes, pedido? }; sem ele, sai o português.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { validarAgente } from "./agentes.mjs";
 import { validarHorario } from "../aprovacao/crons.mjs";
@@ -18,8 +19,13 @@ export function cronDoModelo(quando) {
 
 const TIPO = /^[a-z0-9_-]{1,40}$/;
 
-function lerUm(arquivo, pasta) {
-  const bruto = JSON.parse(readFileSync(join(pasta, arquivo), "utf8"));
+function lerUm(arquivo, pasta, idioma) {
+  const bruto = JSON.parse(readFileSync(join(pasta, arquivo), "utf8")), traduzido = join(pasta, idioma, arquivo);
+  if (idioma !== "pt" && existsSync(traduzido)) {
+    const { nome, faz, instrucoes, pedido } = JSON.parse(readFileSync(traduzido, "utf8"));
+    Object.assign(bruto, { nome, faz, instrucoes });
+    if (bruto.rotina) bruto.rotina.pedido = pedido;
+  }
   const { id, rotina, algumaDas, ...dados } = bruto;
   if (typeof id !== "string" || !TIPO.test(id) || `${id}.json` !== arquivo) throw new Error("id do modelo deve ser o nome do arquivo");
   const v = validarAgente(dados);
@@ -35,14 +41,14 @@ function lerUm(arquivo, pasta) {
   return { id, nome: v.nome, faz: v.faz, personagem: v.personagem, instrucoes: v.instrucoes, contas: v.contas, ...(algumaDas && { algumaDas: [...algumaDas] }), aprende: v.aprende === true, ...(rotina && { rotina: { quando: rotina.quando.trim(), pedido: rotina.pedido.trim() } }) };
 }
 
-export function lerModelos(pasta = PASTA) {
+export function lerModelos(pasta = PASTA, idioma = "pt") {
   let arquivos = [];
   try { arquivos = readdirSync(pasta).filter((n) => n.endsWith(".json")).sort(); } catch { return []; }
   const modelos = [];
   for (const a of arquivos) {
-    try { modelos.push(lerUm(a, pasta)); } catch (e) { console.warn(`modelo de agente ${a} ignorado: ${e.message}`); }
+    try { modelos.push(lerUm(a, pasta, idioma)); } catch (e) { console.warn(`modelo de agente ${a} ignorado: ${e.message}`); }
   }
   return modelos;
 }
 
-export const modeloPorId = (id, pasta = PASTA) => lerModelos(pasta).find((m) => m.id === id) ?? null;
+export const modeloPorId = (id, pasta = PASTA, idioma = "pt") => lerModelos(pasta, idioma).find((m) => m.id === id) ?? null;

@@ -145,6 +145,13 @@ export function configuracaoDoAgenteProspeccao({ pastaDoAgente, raiz, mcp = fals
   return { ...base, permissions: { allow, deny } };
 }
 
+// O AGENTE.md vira o sistema do próximo turno: o agente grava na pasta dele, menos nesse arquivo (o deny ganha do allow).
+// Só vale para Edit e Write; quem tem Bash ainda alcança o arquivo, e a sincronização o regrava do registro.
+export function semReescreverOAgente(settings, pasta) {
+  const regras = ["Edit", "Write"].map((t) => `${t}(${dentroDe(pasta)}/AGENTE.md)`);
+  return { ...settings, permissions: { ...settings.permissions, deny: [...new Set([...(settings.permissions?.deny ?? []), ...regras])] } };
+}
+
 // Pastas que o chat só lê (o --add-dir da skill e do projeto escolhidos: site/servidor/contexto-da-conversa.mjs). Edit e Write
 // nelas vão para o `deny`, que ganha do `allow` da sessão liberada. Sem pastas, as settings voltam como vieram.
 export function soLeituraEm(settings, pastas = []) {

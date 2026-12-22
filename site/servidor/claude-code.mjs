@@ -18,7 +18,7 @@ import { acharRepo, atualizarSoLeitura, ehBaseDeRotina, garantirClone, listarLoc
 import { listaSoLeitura, nomeDaPasta, remotoSoLeitura, slugSoLeitura } from '../../ops/claude-code/so-leitura.mjs';
 import { acharPR, conferirPR } from '../../ops/claude-code/pr-existente.mjs';
 import { remotoDe } from '../../ops/claude-code/trava.mjs';
-import { configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao, configuracaoRestrita, soLeituraEm } from '../../ops/claude-code/permissoes.mjs';
+import { configuracaoDaRotina, configuracaoDaSessao, configuracaoDoAgenteProspeccao, configuracaoRestrita, semReescreverOAgente, soLeituraEm } from '../../ops/claude-code/permissoes.mjs';
 import { fraseDaFalhaDefinitiva, nomeDoModelo } from './falha-do-modelo.mjs';
 import { PEDIDO_DE_RESUMO, conferirResumo, notaDaSkill, notaDoProjeto, notaDoResumo, pastasDoContexto, projetoDaConversa, resumoDaResposta } from './contexto-da-conversa.mjs';
 import { NAVEGADORES, SOB_DEMANDA, configMcp, configMcpDoQa, disponiveis as disponiveisPadrao, navegadoresDoLugar } from '../../ops/claude-code/navegadores.mjs';
@@ -35,7 +35,7 @@ import { configMcp as configMcpDoAgenteDeProspeccao } from '../../ops/prospeccao
 import { promptDoAgente } from '../../ops/prospeccao/prompt.mjs';
 import { semAprovacaoNaFala } from '../../ops/prospeccao/fala.mjs';
 import { notaDasDecisoes } from '../../ops/prospeccao/pendencias.mjs';
-import { agentesDaPessoa, lerPessoas, pastaDoAgente } from '../../ops/pessoas/pessoa.mjs';
+import { agentesDaPessoa, lerPessoas, pastaDaEntrada, pastaDoAgente } from '../../ops/pessoas/pessoa.mjs';
 import { ehDono } from '../../ops/empresa/brain.mjs';
 import { criarCiclo } from '../../ops/claude-code/ciclo.mjs';
 import { resumoDoTurno, separarResumo } from '../../ops/claude-code/commit.mjs';
@@ -52,7 +52,7 @@ import { criarFalhas } from './falhas.mjs';
 import { executar } from '../../ops/claude-code/proc.mjs';
 import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, PROVEDORES_CLAUDE_CODE, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCode, ehClaudeCodeOpencode } from '../../ops/agente/modelo.mjs';
 import { erro, validarTexto } from './skills.mjs';
-import { MAX_ANEXOS, NOME_GERADO } from './anexos.mjs';
+import { MAX_ANEXOS, NOME_GERADO, levarFotosAoAgente } from './anexos.mjs';
 import { localizarArquivo } from './arquivos.mjs';
 import { TICKETS_JUNTOS_MAX, aliasAntigo, ehOBrain, repoValido } from '../../ops/esteira/config.mjs';
 import { pastaEsteira } from '../../ops/comum/caminhos.mjs';
@@ -115,14 +115,22 @@ const NOTA_PARADO ='[Painel: o turno anterior foi parado pelo dono no meio. O qu
 const NOTA_SUPERPOWERS = " As skills do superpowers valem, menos os passos de criar worktree, juntar branch ou abrir PR: isso é do painel.";
 export const notaDeAnexosDoClaude = (caminhos) => `[Painel: o dono anexou ${caminhos.length === 1 ? 'um arquivo' : `${caminhos.length} arquivos`} a esta mensagem. Abra com Read antes de responder:\n${caminhos.map((c) => `- ${c}`).join('\n')}]`;
 const LUGAR_DO_SHELL = (container) => container
-  ? `shell livre dentro do container da Revy como o usuário ${userInfo().username}, sem sandbox: logs em .git/brain-servico-*.log do workspace, .env, qualquer pasta pelo Bash (Read/Edit/Write só na worktree e na home). Não há systemd: reinicie um serviço com node ${join(raizDoMotor(), 'ops/operacao/servico.mjs')} reiniciar <nome>. O que se instala fora da home some quando o container é recriado.`
-  : `shell livre na VPS como o usuário ${userInfo().username}, sem sandbox: systemctl --user, logs, .env, qualquer pasta pelo Bash (Read/Edit/Write só na worktree e na home).`;
+  ? `shell livre dentro do container da Revy como o usuário ${userInfo().username}, sem sandbox: logs em .git/brain-servico-*.log do workspace, .env, qualquer pasta pelo Bash (Read/Edit/Write só na worktree, na sua pasta e na home). Não há systemd: reinicie um serviço com node ${join(raizDoMotor(), 'ops/operacao/servico.mjs')} reiniciar <nome>. O que se instala fora da home some quando o container é recriado.`
+  : `shell livre na VPS como o usuário ${userInfo().username}, sem sandbox: systemctl --user, logs, .env, qualquer pasta pelo Bash (Read/Edit/Write só na worktree, na sua pasta e na home).`;
 const NOTA = (cwd, branch, livre, brain, container) => livre
     ? `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""} e tem ${LUGAR_DO_SHELL(container)} O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.${DEPOIS_DO_COMMIT(brain)}${NOTA_SUPERPOWERS}]`
     : `[Painel: conversa do Claude Code. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""}. Não commite: o servidor commita ao fim da mensagem. Se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres> (vira a mensagem do commit e o dono não a vê). Não rode git push nem gh pr: o servidor commita e envia para a main do repo (ou abre um PR rascunho se não der). O que não estiver nas permissões é negado: diga o que precisaria.${NOTA_SUPERPOWERS}]`;
 
-// Sem shell (app de desktop sem Acesso completo): escreve só na worktree, sem Bash; o servidor commita como no modo comum.
-const NOTA_SEM_SHELL = (branch) => `[Painel: conversa do Claude Code SEM TERMINAL. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""} e só tem Read, Edit, Write, Glob e Grep nela, mais as conexões; não há Bash nem comandos. Se a tarefa precisar rodar algo neste computador, diga que isso pede o Acesso completo (menu da Revy perto do relógio). O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.${NOTA_SUPERPOWERS}]`;
+// Sem shell (app de desktop sem Acesso completo): escreve só na worktree e na pasta dele, sem Bash; o servidor commita como no modo comum.
+const NOTA_SEM_SHELL = (branch) => `[Painel: conversa do Claude Code SEM TERMINAL. Você trabalha numa worktree própria${branch ? ` (branch ${branch})` : ""} e só tem Read, Edit, Write, Glob e Grep nela e na sua pasta, mais as conexões; não há Bash nem comandos. Se a tarefa precisar rodar algo neste computador, diga que isso pede o Acesso completo (menu da Revy perto do relógio). O servidor commita ao fim da mensagem; se mudou arquivo, a última linha da resposta é Commit: <resumo em inglês, imperativo, até 72 caracteres>.${NOTA_SUPERPOWERS}]`;
+
+// A pasta da entrada é a mesma no OpenClaw (o workspace dela), no Claude Code e nas rotinas: sem isto o agente guardava na
+// worktree, o commit levava para a raiz do brain e o outro motor não achava. Vai no sistema de todo turno, para qualquer agente.
+export const notaDaPasta = (pasta) => `## Sua pasta
+
+${pasta}
+
+É a mesma em qualquer modelo e nas suas rotinas. O que você guarda para as próximas vezes (diário, perfil, listas, medidas, anotações) fica nela, sempre pelo caminho absoluto; caminho relativo a "sua pasta" nas suas instruções quer dizer esta. Antes de dizer que não tem um registro, procure nela. Nunca guarde isso na worktree da conversa: a worktree é só para mudar arquivos do repositório que o dono pediu. O que muda nesta pasta não entra no commit da conversa, então não gera a linha Commit.`;
 
 // O AGENTE.md que a sincronização grava em privado/<dono>/agentes/<id>/; se ainda não existe, o mesmo texto do registro.
 function instrucoesDoAgente(raiz, pessoa, id) {
@@ -384,6 +392,13 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
     return { texto, arquivos };
   }
 
+  // O anexo é salvo na pasta da pessoa, e o --restricted prende o Read às pastas de trabalho: vai para a pasta da entrada.
+  function anexosDaEntrada(pessoa, agente, arquivos) {
+    const id = agente || REVY;
+    levarFotosAoAgente(raiz, pessoa, idDaEntrada(pessoa, id), arquivos.map((a) => a.nome), { tudo: true });
+    return id === REVY ? arquivos.map((a) => a.caminho) : arquivos.map((a) => join(pastaDaEntrada(raiz, pessoa, id), 'arquivos', a.nome));
+  }
+
   // `ouvirNoMeio` (o chat do painel; a rotina no chat não): o processo roda com a entrada aberta e a mensagem que o dono escreve com o
   // turno em curso entra na próxima pausa entre passos (mensagemNoMeio). A volta leva `noMeio` (as que o Claude leu, na ordem, para
   // a conversa gravar entre a pergunta e a resposta) e `naoLidas` (as que ele não chegou a ler: o painel as manda como o próximo turno).
@@ -538,7 +553,9 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       const livre = !ehAgente && !semShell;
       // Agente de Prospecção: perfil sem terminal (settings e tools próprias); o MCP dele só com o módulo ligado e o banco à mão.
       const ehProspeccao = ehAgente && tipoDoAgente(lerAgentes(raiz)[agente]) === 'prospeccao';
-      const pastaProspeccao = ehProspeccao ? pastaDoAgente(raiz, pessoa, agente) : null;
+      const pastaPropria = pastaDaEntrada(raiz, pessoa, agente || REVY);
+      mkdirSync(pastaPropria, { recursive: true });
+      const pastaProspeccao = ehProspeccao ? pastaPropria : null;
       // Módulo `subagentes`: o chat abre ajudantes (Agent), com a escolha de modelo da assinatura ou o mesmo do provedor.
       const ajudantes = moduloLigado('subagentes', raiz);
       // Navegador escolhido na conversa: fora do ar, a mensagem roda sem ele, e o Claude e o dono são avisados. As conexões
@@ -562,16 +579,18 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
           return { prefixo, servidores: configMcpDoAgenteDeProspeccao({ execucao: execProsp.id, token: execProsp.token, porta: prospeccaoDoPainel.porta, perfil: 'dono' }) };
         } : null,
       } });
-      const { mcpConfig, sistema, semNavegador } = extras;
-      const settings = soLeituraEm(settingsDaEntrada({ p, soLeitura, pessoa, agente, id, extras,
+      const { mcpConfig, semNavegador } = extras;
+      const sistema = [extras.sistema, notaDaPasta(pastaPropria)].filter(Boolean).join('\n\n');
+      const settingsDoTurno = soLeituraEm(settingsDaEntrada({ p, soLeitura, pessoa, agente, id, extras,
         ajudantes: ajudantes ? { script: HOOK_AJUDANTES, pasta: pastaDosAjudantes(raiz) } : null,
         prospeccaoDoAgente: ehProspeccao ? { pastaDoAgente: pastaProspeccao, raiz, mcp: execProsp !== null } : null }), pastasLidas);
+      const settings = ehAgente ? semReescreverOAgente(settingsDoTurno, pastaPropria) : settingsDoTurno;
       // O agente de Prospecção não tem a nota de commit: escreve na pasta dele e o commit não é dele.
       const nota = ehProspeccao ? null : semShell ? NOTA_SEM_SHELL(p.branch) : NOTA(p.cwd, p.branch, livre, !repo, env.BRAIN_SUPERVISOR === 'docker');
       const avisos = [...((p.nota ?? p.primeira) && nota ? [nota] : []), ...(p.aviso ? [`[Painel: ${p.aviso}]`] : []), ...(semNavegador ? [`[Painel: o navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador.]`] : [])];
       if (ciclo.consumirParado(id)) avisos.unshift(NOTA_PARADO);
       if (typeof notaDeFora === 'string' && notaDeFora) avisos.unshift(notaDeFora);
-      if (arquivos.length) avisos.push(notaDeAnexosDoClaude(arquivos.map((a) => a.caminho)));
+      if (arquivos.length) avisos.push(notaDeAnexosDoClaude(anexosDaEntrada(pessoa, agente, arquivos)));
       if (notaDoCartao) avisos.push(notaDoCartao);
       avisos.push(...notasDoContexto);
       // Sessão nova numa conversa que já tem mensagens no banco (trocou de motor no seletor): as últimas vão antes de tudo, só
@@ -582,7 +601,7 @@ export function criarClaudeCode({ raiz, env = process.env, estadoPassos, agora =
       // O turno anterior desta conversa já fechou (Parar, painel reiniciado): os ajudantes dele que o hook ainda conta não existem.
       esquecerAjudantes(raiz, id);
       let r, recomecou = false, retomou = Boolean(doBanco), semResposta = [];
-      const rodarCom = (primeira, pedido, troca = {}) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), ...((ehProspeccao || pastasLidas.length) && { extraDirs: [...(ehProspeccao ? [pastaProspeccao] : []), ...pastasLidas] }), pluginDirs: [PASTA_SUPERPOWERS], provedor, parciais: true, sinal: parar.signal, aoEvento, ...(envConta && { env: envConta }),
+      const rodarCom = (primeira, pedido, troca = {}) => rodar({ bin, binArgs, cwd: p.cwd, texto: pedido, sessao: id, primeira, settings, livre, esforco: esforco ?? undefined, leitura: false, mcpConfig, sistema, ajudantes, ...(!ehProspeccao && semShell && { ferramentas: toolsDoChat({ semShell, leitura: false, ajudantes }) }), ...(ehProspeccao && { ferramentas: `${TOOLS_DA_PROSPECCAO}${ajudantes ? ',Agent' : ''}` }), extraDirs: [pastaPropria, ...pastasLidas], pluginDirs: [PASTA_SUPERPOWERS], provedor, parciais: true, sinal: parar.signal, aoEvento, ...(envConta && { env: envConta }),
         ...(ouvirNoMeio && { entradaAberta: true, aoControle: lerNoMeio, aoLida: leu }),
         ...(typeof aoProcesso === 'function' && { aoProcesso }),
         // A sessão existe desde o primeiro evento com session_id: cancelar ou cair depois disso não pode repetir --session-id.
@@ -737,7 +756,7 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
     if (!t?.ouvindo || t.fase !== 'rodando' || t.parar.signal.aborted) return { entregue: false };
     const m = {
       id: randomUUID(), texto: semFormatoDoPainel(conferida.texto), anexos: conferida.arquivos.map((a) => a.nome), quando: agora(), entregue: false, lida: false,
-      pedido: `${conferida.arquivos.length ? `${notaDeAnexosDoClaude(conferida.arquivos.map((a) => a.caminho))}\n\n` : ''}${conferida.texto}\n\n${OUVIU_NO_MEIO}`,
+      pedido: `${conferida.arquivos.length ? `${notaDeAnexosDoClaude(anexosDaEntrada(pessoa, t.agente, conferida.arquivos))}\n\n` : ''}${conferida.texto}\n\n${OUVIU_NO_MEIO}`,
     };
     if (!t.controle) { t.espera.push(m); t.meio.push(m); t.mudouMeio?.(); return { entregue: true, id: m.id }; }
     // Sem await entre interromper e enviar: o turno cortado já tem a mensagem que abre o próximo.

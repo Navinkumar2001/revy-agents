@@ -1,6 +1,9 @@
 // Anexos do chat do painel: salvos chatos em privado/<dono>/arquivos/ com prefixo `recebido-`, servidos pela rota de arquivos.
-import { mkdirSync, openSync, writeSync, closeSync, readdirSync, statSync } from 'node:fs';
+import { copyFileSync, mkdirSync, openSync, renameSync, rmSync, writeSync, closeSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { REVY, agenteDaEntrada, idDaEntrada, idValido } from '../../ops/agente/agentes.mjs';
+import { pastaDoAgente } from '../../ops/pessoas/pessoa.mjs';
+import { localizarArquivo } from './arquivos.mjs';
 import { erro } from './skills.mjs';
 
 export const MAX_ANEXOS = 10, MAX_ANEXO = 20 * 1024 * 1024;
@@ -62,7 +65,29 @@ function enviadoNoDia(pasta, data) {
   return total;
 }
 
-// Aviso ao agente: caminhos relativos ao workspace dele (privado/<dono>/).
+// O agente criado (pessoa--agente) só lê a própria pasta (workspaceOnly, ops/agente/config.mjs), e o anexo fica na da pessoa:
+// a foto da mensagem é copiada para arquivos/ dele, no caminho que a nota diz. Só imagem: o resto ele abre por
+// brain__ler_documento, que lê a pasta da pessoa. A Revy, chamada ou não, já trabalha na pasta da pessoa. `tudo`: o Claude Code,
+// que abre também o PDF com Read e só nas pastas de trabalho dele.
+export function levarFotosAoAgente(raiz, pessoa, entrada, nomes, { tudo = false } = {}) {
+  const fotos = tudo ? nomes : nomes.filter(ehImagem);
+  if (typeof entrada !== 'string' || !fotos.length) return;
+  const agente = agenteDaEntrada(entrada);
+  // `pessoa` é a do turno: a entrada de outra, ou torta, não cria pasta nenhuma.
+  if (!idValido(agente) || (agente !== REVY && entrada !== idDaEntrada(pessoa, agente))) throw erro(400, 'Agente inválido.');
+  if (agente === REVY) return;
+  const achados = fotos.map((nome) => localizarArquivo(raiz, pessoa, nome));
+  if (achados.some((a) => !a)) throw erro(400, 'Anexos inválidos.');
+  const pasta = join(pastaDoAgente(raiz, pessoa, agente), 'arquivos');
+  mkdirSync(pasta, { recursive: true });
+  for (const { caminho, nome } of achados) {
+    // Copia ao lado e troca: cópia cortada nunca passa por boa, e a de antes (mensagem repetida) dá lugar à atual.
+    const parcial = join(pasta, `.${nome}.parcial`);
+    try { copyFileSync(caminho, parcial); renameSync(parcial, join(pasta, nome)); } catch (e) { rmSync(parcial, { force: true }); throw e; }
+  }
+}
+
+// Aviso ao agente: caminhos relativos ao workspace dele (privado/<dono>/ na Revy, privado/<dono>/agentes/<agente>/ no agente criado).
 export function notaDeAnexos(nomes) {
   const linhas = nomes.map(n => `- arquivos/${n}${ehImagem(n) ? ' (imagem)' : ''}`).join('\n');
   return `[Painel: o dono anexou ${nomes.length === 1 ? 'um arquivo' : `${nomes.length} arquivos`}, já salvos na sua pasta. Imagem: abra com a ferramenta de leitura. PDF, Word, planilha, slides, csv ou texto: abra com brain__ler_documento, passando o caminho como está:\n${linhas}]`;

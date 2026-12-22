@@ -18,6 +18,7 @@ import { navegadoresConfigurados } from '../../ops/conexoes/navegador-mcp.mjs';
 import { baixarMarcas, CATALOGO, temMarca } from '../../ops/conexoes/composio.mjs';
 import { nomeDe } from './perfil.mjs';
 import { lerModelos, modeloPorId, cronDoModelo } from '../../ops/agente/modelos-de-agente.mjs';
+import { idiomaDaPessoa } from '../../ops/agente/idioma.mjs';
 import { lerContas } from '../../ops/claude-code/contas.mjs';
 import { seletorDoTipo } from '../../ops/agente/modelo.mjs';
 import { CONTA_DA_PROSPECCAO, PROSPECCAO_PADRAO } from '../../ops/prospeccao/config.mjs';
@@ -113,7 +114,7 @@ export function opcoesDoAgente({ raiz, env, pessoa }) {
   if (pessoa in navegadoresConfigurados(raiz, lerPessoas(raiz), env)) contas.push(especial('navegador'));
   if (env.TS_MCP_URL?.trim()) contas.push({ ...especial('timesheet'), apelido: 'login de quem fala' });
   if (donoDoWhatsapp(lerPessoas(raiz), pessoa) && pessoasComConta(raiz).includes(pessoa)) contas.push(doWhatsapp(raiz, pessoa));
-  const modelos = lerModelos();
+  const modelos = lerModelos(undefined, idiomaDaPessoa(raiz, pessoa));
   return {
     contas, personagens: [...PERSONAGENS],
     // Modelos prontos do "Novo agente"; `contas` deles são tipos (gmail), que o formulário casa com as contas da pessoa.
@@ -291,7 +292,7 @@ async function aplicar({ raiz, acao, id, dados, regenerar, reiniciar, agora = Da
 // Criou a partir de um modelo com rotina: deixa a proposta na fila (a mesma da conversa), ligada ao agente novo. Nada é criado
 // sem o "sim" do dono. Modelo desconhecido ou sem rotina: nada. Falha ao propor não desfaz o agente.
 export async function proporRotinaDoModelo({ raiz, pessoa, agente, modelo, agora = Date.now() }) {
-  const m = typeof modelo === 'string' ? modeloPorId(modelo) : null;
+  const m = typeof modelo === 'string' ? modeloPorId(modelo, undefined, idiomaDaPessoa(raiz, pessoa)) : null;
   if (!m?.rotina) return null;
   try { return (await proporCron(raiz, { pessoa, horario: cronDoModelo(m.rotina.quando), pedido: m.rotina.pedido, nome: m.rotina.pedido, agente, agora })).id; } catch (e) { console.warn(`modelo ${m.id}: não consegui propor a rotina de ${agente}: ${e.message}`); return null; }
 }
