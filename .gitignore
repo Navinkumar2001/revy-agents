@@ -29,6 +29,7 @@ sessions/
 /.*-tmp*.mjs
 # estado local de ferramentas
 .claude/worktrees/
+.local/
 .claude/settings.local.json
 .playwright-mcp/
 .superpowers/

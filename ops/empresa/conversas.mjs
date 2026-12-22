@@ -65,7 +65,7 @@ export function validar(entrada) {
   if (typeof titulo !== "string") throw falha(400, "Título inválido.");
   if (projeto !== null && projeto !== undefined && (typeof projeto !== "string" || !SLUG.test(projeto))) throw falha(400, "Projeto inválido.");
   // Modelo e esforço só como rótulo da conversa; quem confere a escolha de verdade é o envio.
-  for (const v of [modelo, esforco]) if (v !== null && (typeof v !== "string" || !/^[a-z0-9./-]{1,80}$/i.test(v))) throw falha(400, "Modelo inválido.");
+  for (const v of [modelo, esforco]) if (v !== null && (typeof v !== "string" || !/^[a-z0-9.:/-]{1,80}$/i.test(v))) throw falha(400, "Modelo inválido.");
   if (contaClaude !== null && (typeof contaClaude !== "string" || !CONTA.test(contaClaude))) throw falha(400, "Conta do Claude inválida.");
   if (agente !== null && (typeof agente !== "string" || !SLUG.test(agente))) throw falha(400, "Agente inválido.");
   if (!Array.isArray(mensagens) || mensagens.length > MAX_MSGS) throw falha(400, "Mensagens inválidas.");

@@ -22,7 +22,7 @@ const escolherNoMenu = async (p, tipo, valor) => {
   await abrirSeletor(p); await p.locator(`#menu-modelo [data-${tipo}="${valor}"]`).click();
   if ((await p.locator('#seletor').getAttribute('aria-expanded')) === 'true') await p.keyboard.press('Escape');
 };
-const escolherConta = async (p, valor) => { await abrirSeletor(p); await p.locator('#escolher-conta').selectOption(valor); await p.keyboard.press('Escape'); };
+const escolherConta = async (p, valor) => { await abrirSeletor(p); await p.locator(`#lista-contas [data-conta="${valor}"]`).click(); await p.keyboard.press('Escape'); };
 const CHROME = encontrarChrome();
 const FOTOS = process.env.AGENTE_FOTOS;
 const sem = { skip: !CHROME, timeout: 60_000 };
@@ -448,6 +448,37 @@ test('troca de motor no seletor de uma conversa de agente: a linha avisa uma vez
   assert.deepEqual(r.erros, []);
 });
 
+test('versão do Claude no meio da conversa: recarregar mantém a dela, o envio vai nela, e o aviso de custo só para quem liga os detalhes técnicos', sem, async (t) => {
+  const uso = { contexto: 120000, janela: 200000, cache: 0.5 };
+  const extras = [{ id: ID(20), titulo: 'Em Sonnet', agente: 'financas', modelo: 'claude-code:sonnet', esforco: 'max', mensagens: [{ role: 'user', texto: 'oi' }, { role: 'assistant', texto: 'olá', uso }] }];
+  const r = await abrir(t, `/conversa?abrir=${ID(20)}`, { extras });
+  const nome = () => r.p.locator('.cv-seletor-nome').textContent(), marcada = () => r.p.locator('#lista-versoes [aria-checked=true]').textContent();
+  await r.p.waitForFunction(() => document.querySelector('.cv-seletor-nome').textContent === 'Claude Sonnet');
+  await r.p.reload();
+  await r.p.waitForFunction(() => document.querySelector('.cv-seletor-nome').textContent === 'Claude Sonnet');
+  // Sem os detalhes técnicos: troca na hora, sem pergunta e sem a linha de troca de motor.
+  await escolherNoMenu(r.p, 'versao', 'claude-code:opus');
+  assert.equal(await nome(), 'Claude Opus');
+  assert.equal(await r.p.locator('#troca-modelo').isVisible(), false);
+  assert.equal(await r.p.locator('.cv-aviso-motor').count(), 0);
+  // Com eles: desistir devolve a versão de antes; confirmar troca. O esforço fica.
+  await r.p.evaluate(async () => (await import('/preferencias.mjs')).definirTecnico(true));
+  await escolherNoMenu(r.p, 'versao', 'claude-code:haiku');
+  await r.p.locator('#troca-modelo').waitFor({ state: 'visible' });
+  assert.match(await r.p.locator('#troca-texto').textContent(), /^Trocar para Claude Haiku recomeça o cache/);
+  await r.p.locator('#troca-nao').click();
+  assert.equal(await nome(), 'Claude Opus'); assert.equal(await marcada(), 'Opus');
+  await escolherNoMenu(r.p, 'versao', 'claude-code:haiku');
+  assert.equal(await r.p.locator('#troca-sim').textContent(), 'Trocar para Claude Haiku');
+  await r.p.locator('#troca-sim').click();
+  assert.equal(await nome(), 'Claude Haiku');
+  assert.equal(await r.p.locator('#escolher-esforco').inputValue(), 'max');
+  await r.p.locator('#pedido').fill('segue'); await r.p.locator('#enviar').click();
+  await r.p.waitForFunction(() => document.querySelectorAll('#conversa .cv-msg.assistant').length >= 2);
+  assert.equal(r.claude[0].modelo, 'claude-code:haiku');
+  assert.deepEqual(r.erros, []);
+});
+
 test('voz: conversa de agente recebe 409, a da Revy segue; e o andamento traz o agente', sem, async (t) => {
   const r = await abrir(t, '/conversa', { comVoz: true });
   const res = await r.p.evaluate(async ([a, b]) => {
@@ -515,7 +546,13 @@ const stubEsteira = (estado) => async (p) => {
     if (new URL(r.url()).pathname === '/api/esteira/opcoes') return rota.fulfill({ contentType: 'application/json', body: JSON.stringify(OPCOES) });
     return rota.fulfill({ contentType: 'application/json', body: JSON.stringify(r.method() === 'GET' ? estado.card : { ok: true, entregue: true, card: estado.card.card }) });
   });
-  if (estado.passos) await p.route('**/api/agente/passos**', (rota) => rota.fulfill({ contentType: 'application/json', body: JSON.stringify(new URL(rota.request().url()).searchParams.get('desde') === '-1' ? { pos: 0, eventos: [] } : { pos: 1, eventos: estado.passos }) }));
+  // Como no servidor: só o que veio depois de `desde`. Repetir tudo a cada leitura (250 ms) refazia o bloco sem parar, e o teste
+  // pegava nós que já tinham saído. Quem quer conferir que o redesenho não estraga nada liga `p.repetirPassos`.
+  if (estado.passos) await p.route('**/api/agente/passos**', (rota) => {
+    const desde = new URL(rota.request().url()).searchParams.get('desde'), todos = estado.passos;
+    if (desde === '-1') return rota.fulfill({ json: { pos: 0, eventos: [] } });
+    return rota.fulfill({ json: { pos: todos.length, eventos: desde === 'turno' || p.repetirPassos ? todos : todos.slice(Number(desde)) } });
+  });
 };
 const DO_CARD = `/conversa?agente=desenvolvedor-2&abrir=${ID(7)}`;
 // A lista de passos (com Cancelar card, "Em <lugar>" e os links dos arquivos) só aparece ao tocar no trilho.
@@ -646,7 +683,9 @@ test('esteira: duas etapas no mesmo turno viram grupos, a última vem aberta; os
   await abrirBloco(r.p);
   const dobras = r.p.locator('.bt-grupo');
   await dobras.nth(1).waitFor();
-  assert.deepEqual(await dobras.locator(':scope > summary').allInnerTexts().then((l) => l.map((x) => x.replace(/\s+/g, ' ').trim())), ['Entender · 2 passos', 'Fazer · 2 passos']);
+  // Só com os nós ligados: o bloco vivo se redesenha, e o innerText de um nó que já saiu vem sem os espaços do layout.
+  const titulos = await doLigado(() => dobras.locator(':scope > summary').evaluateAll((l) => (l.every((x) => x.isConnected) ? l.map((x) => x.innerText.replace(/\s+/g, ' ').trim()) : null)));
+  assert.deepEqual(titulos, ['Entender · 2 passos', 'Fazer · 2 passos']);
   assert.equal((await r.p.locator('.cv-msg.digitando .bt-etq').innerText()).trim(), 'Fazer ·', 'o topo diz a etapa que roda');
   assert.deepEqual(await dobras.evaluateAll((l) => l.map((d) => d.open)), [false, true]);
   assert.match(await r.p.locator('.cv-msg.digitando .cv-parcial').innerText(), /^Relatório\s[\s\S]*Agora o resto\./);
@@ -1079,7 +1118,7 @@ test('esteira: Novo pedido usa o seletor da conversa (DeepSeek, Ember e Claude, 
   assert.equal(await r.p.locator('#enviar').isDisabled(), false);
   await r.p.locator('#enviar').click();
   await r.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
-  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/criar').corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela X', conta: 'trabalho', modelo: 'claude-code', esforco: 'max' });
+  assert.deepEqual(r.posts.find((x) => x.url === '/api/esteira/criar').corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela X', conta: 'trabalho', modelo: 'claude-code:opus', esforco: 'max' });
   assert.equal(r.posts.some((x) => x.url === '/api/agente/mensagem' || x.url === '/api/claude-code/mensagem'), false);
   assert.equal(r.gets.filter((g) => g === '/api/esteira/opcoes').length, 1);
   assert.deepEqual(r.erros, []);
@@ -1091,7 +1130,7 @@ test('esteira: Novo pedido sem mexer vai no Claude Code alto; no DeepSeek vai se
   await r.p.locator('#pedido').fill('Fazer a tela X');
   await r.p.locator('#enviar').click();
   const criar = await esperarPost(r, '/api/esteira/criar');
-  assert.deepEqual(criar.corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela X', conta: 'pessoal', modelo: 'claude-code', esforco: 'high' });
+  assert.deepEqual(criar.corpo, { agente: 'desenvolvedor-2', pedido: 'Fazer a tela X', conta: 'pessoal', modelo: 'claude-code:opus', esforco: 'high' });
   const ds = await abrir(t, '/conversa?agente=desenvolvedor-2', { contas: true, preparar: stubEsteira({ card: CARD() }) });
   await ds.p.locator('#escolher-modelo option[value="claude-code-deepseek"]').waitFor({ state: 'attached' });
   await escolherNoMenu(ds.p, 'modelo', 'claude-code-deepseek');
@@ -1160,6 +1199,12 @@ test('esteira: na conversa do card, modelo, esforço e conta ficam travados com 
   assert.equal(await r.p.locator('#faixa-esteira .ps-onde').getAttribute('title'), 'gustavocardoso/app-a · projeto app-a');
   assert.match(await r.p.locator('#faixa-esteira .ps-onde').evaluate((e) => getComputedStyle(e).fontFamily), /Manrope/);
   assert.equal(r.gets.some((g) => g === '/api/esteira/opcoes'), false, 'o card traz o que precisa');
+  // No menu do card, só a conta dele, sem botão.
+  await abrirSeletor(r.p);
+  assert.deepEqual(await r.p.locator('#lista-contas .cv-conta-nome').allInnerTexts(), ['trabalho']);
+  assert.equal(await r.p.locator('#lista-contas [role=radio], #lista-contas button').count(), 0);
+  assert.equal(await r.p.locator('#nota-modelo').innerText(), 'Fixo neste card.');
+  assert.equal(await r.p.locator('#lista-versoes').isVisible(), false);
   // DeepSeek: travado, e sem a pílula da conta.
   const ds = await abrir(t, DO_CARD, { contas: true, preparar: stubEsteira({ card: CARD({}, { projeto: null, modelo: 'claude-code-deepseek', modeloNome: 'DeepSeek', esforco: 'low', conta: null }) }) });
   await ds.p.locator('#faixa-esteira').waitFor({ state: 'visible' });
@@ -2902,9 +2947,19 @@ test('gaveta: modelo e esforço são os mesmos do campo, nos dois sentidos', sem
   assert.match(await r.p.locator('#seletor').getAttribute('aria-label'), /^Modelo e esforço: Claude/);
   await r.p.locator('#gv-esforcos [data-esforco="max"]').click();
   assert.equal(await r.p.locator('#escolher-esforco').inputValue(), 'max');
+  // As versões: as mesmas do menu, e mexer num lado muda o outro.
+  assert.deepEqual(await r.p.locator('#gv-versoes [role=radio]').allInnerTexts(), ['Opus', 'Sonnet', 'Haiku', 'Fable']);
+  await r.p.locator('#gv-versoes [data-versao="claude-code:fable"]').click();
+  assert.equal(await r.p.locator('.cv-seletor-nome').textContent(), 'Claude Fable');
+  await foto(r.p, 'gaveta-versoes-1440.png');
+  await r.p.keyboard.press('Escape');
+  await escolherNoMenu(r.p, 'versao', 'claude-code:sonnet');
+  await r.p.locator('#ajustes').click();
+  assert.equal(await r.p.locator('#gv-versoes [aria-checked=true]').innerText(), 'Sonnet');
   await r.p.keyboard.press('Escape');
   await escolherNoMenu(r.p, 'modelo', 'opencode-go/deepseek-v4.1-flash');
   await r.p.locator('#ajustes').click();
+  assert.equal(await r.p.locator('#gv-versoes').isVisible(), false);
   assert.equal(await r.p.locator('#gv-modelos [aria-checked=true]').getAttribute('data-modelo'), 'opencode-go/deepseek-v4.1-flash');
   assert.deepEqual(r.erros, []);
 });
@@ -3347,10 +3402,13 @@ test('bloco no card: a etapa que roda é o bloco vivo com grupos; as feitas são
   const erro = grupos.nth(1).locator('.cv-passo.erro');
   await erro.locator('.cv-passo-saida > summary', { hasText: 'Ver erro' }).click();
   assert.match(await erro.locator('pre:not(.cv-passo-cmd)').innerText(), /fail 2/);
-  await r.p.waitForTimeout(1600); // as leituras seguintes não desfazem a escolha
+  r.p.repetirPassos = true; await r.p.waitForTimeout(1600); r.p.repetirPassos = false; // o bloco refeito não desfaz a escolha
   assert.deepEqual(await bloco.locator('.bt-grupo').evaluateAll((l) => l.map((d) => d.open)), [false, true, true]);
   assert.equal(await bloco.locator('.cv-passo-saida.erro').evaluate((d) => d.open), true);
   await grupos.nth(2).locator(':scope > summary').click();
+  // A escolha é gravada no toggle, um instante depois do clique; dali em diante as leituras não a desfazem.
+  await r.p.waitForFunction(() => !document.querySelectorAll('.cv-msg.digitando .cv-cartao.bt.ao-vivo .bt-grupo')[2].open, null, { timeout: 3000 });
+  await r.p.waitForTimeout(800);
   assert.equal(await bloco.locator('.bt-grupo').nth(2).evaluate((d) => d.open), false);
   assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(r.erros, []);
@@ -3513,8 +3571,9 @@ async function conferirDoPrint(r) {
   await util.locator('.cv-passo-saida > summary').click();
   assert.equal(await util.locator('pre.cv-passo-cmd').innerText(), `$ ${UTIL}`);
   // O tempo do passo fica na ponta direita da linha.
-  const [linha, tempo] = await Promise.all([util.locator('.cv-passo-linha').boundingBox(), util.locator('.cv-passo-tempo').boundingBox()]);
-  assert.ok(Math.abs(linha.x + linha.width - (tempo.x + tempo.width)) <= 2, 'tempo alinhado à direita');
+  // Medidos juntos, dentro da página: o bloco vivo se redesenha e, entre duas medidas, o elemento já pode ter saído.
+  const folga = await vivo.evaluate((bloco) => { const li = bloco.querySelectorAll('.bt-grupo.atual .cv-passo')[1], [linha, tempo] = ['.cv-passo-linha', '.cv-passo-tempo'].map((c) => li.querySelector(c).getBoundingClientRect()); return tempo.width ? Math.abs(linha.right - tempo.right) : null; });
+  assert.ok(folga !== null && folga <= 2, `tempo alinhado à direita (${folga})`);
   assert.equal(await r.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(r.erros, []);
 }
@@ -3545,16 +3604,16 @@ const marcarTopoNoClique = (p) => p.evaluate(() => document.addEventListener('cl
 test('bloco v2: abrir um recolhível deixa o que foi clicado no lugar e abre para baixo, também com a conversa no fim', { ...sem, timeout: 90_000 }, async (t) => {
   const r = await abrirDoPrint(t, { altura: 800 });
   await esperarDoPrint(r.p);
+  r.p.repetirPassos = true; // o bloco se refaz sem parar, como com passos chegando
   await r.p.locator('#conversa').evaluate((e) => { e.scrollTop = e.scrollHeight; });
   await r.p.waitForTimeout(300);
   for (const alvo of [linhasFeitas(r.p).nth(3).locator('.cv-cartao-topo'), linhasFeitas(r.p).nth(2).locator('.cv-cartao-topo'), blocoVivo(r.p).locator('.bt-grupo').first().locator(':scope > summary')]) {
-    await alvo.scrollIntoViewIfNeeded();
     // O que vale é onde o recolhível estava NO CLIQUE. Medir antes do clique falhava às vezes: o fim da conversa (grudado) anda a
     // cada passo novo e o clique do Playwright ainda rola o alvo até o meio quando ele não está estável; o topo lido antes ficava velho.
     await marcarTopoNoClique(r.p);
     await alvo.click({ position: { x: 60, y: 10 } });
     const antes = await r.p.evaluate(() => window.__topoNoClique);
-    await r.p.waitForTimeout(700); // passos novos chegam a cada 0,7 s
+    await r.p.waitForTimeout(700); // o bloco vivo é refeito várias vezes aqui
     const depois = await topoDe(alvo);
     assert.ok(Math.abs(depois - antes) <= 2, `o recolhível ${await alvo.innerText().then((x) => x.slice(0, 30))} ficou no lugar (${antes} → ${depois})`);
     const aberto = await doLigado(() => alvo.evaluate((s) => { if (!s.isConnected) return null; const d = s.closest('details'); const dentro = d.querySelector(':scope > :not(summary)'); return { open: d.open, abaixo: dentro ? dentro.getBoundingClientRect().top >= s.getBoundingClientRect().bottom - 1 : true }; }));

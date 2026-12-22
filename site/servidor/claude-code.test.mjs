@@ -2081,6 +2081,92 @@ test('erros do Claude na tela: login vencido manda ao Meu perfil, erro cru vira 
   await assert.rejects(expirado.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana' }), (e) => e.status === 503 && e.message === 'O login do Claude expirou. Entre de novo em Meu perfil, Contas do Claude.');
 });
 
+// ---------- versão do Claude escolhida na conversa ----------
+const VERSOES = ['opus', 'sonnet', 'haiku', 'fable'];
+// O `--model` com que o claude-falso subiu em cada rodada: o que o programa de verdade receberia.
+function comFalso(t, raiz, extra = {}) {
+  const registro = join(pasta(t), 'reg.jsonl');
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: {}, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso({ cwd: raiz }), binario: process.execPath, binArgs: [FALSO],
+    rodar: (o) => rodarReal({ ...o, temSystemdRun: false, env: { ...o.env, FALSO_CLAUDE: JSON.stringify({ registro }) } }), ...extra });
+  const pedidos = () => readFileSync(registro, 'utf8').trim().split('\n').map((l) => { const { args } = JSON.parse(l); const i = args.indexOf('--model'); return i < 0 ? null : args[i + 1]; });
+  return { cc, pedidos };
+}
+
+test('versão do Claude: a mensagem roda nela na Revy, na Prospecção e num agente comum; sem escolha, no Opus de sempre', async (t) => {
+  const raiz = raizComAgentes(t), arquivo = join(raiz, 'config', 'agentes.json'), lido = JSON.parse(readFileSync(arquivo, 'utf8'));
+  lido.agentes.vendas = { nome: 'Vendas', personagem: 'prospeccao', faz: 'Prospecta.', instrucoes: '', contas: [], prospeccao: {} };
+  writeFileSync(arquivo, JSON.stringify(lido));
+  const { cc, pedidos } = comFalso(t, raiz);
+  for (const agente of [null, 'vendas', 'financas']) {
+    for (const v of VERSOES) assert.equal((await cc.enviar({ texto: 'oi', conversa: randomUUID(), pessoa: 'ana', agente, modelo: `claude-code:${v}` })).modelo, `claude-code:${v}`);
+    await cc.enviar({ texto: 'oi', conversa: randomUUID(), pessoa: 'ana', agente, modelo: 'claude-code' });
+  }
+  assert.deepEqual(pedidos(), [...VERSOES, 'opus', ...VERSOES, 'opus', ...VERSOES, 'opus']);
+  await assert.rejects(cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', modelo: 'claude-code:gpt-5' }), (e) => e.status === 400);
+  assert.equal(pedidos().length, 15, 'a versão inventada não rodou nada');
+});
+
+test('versão do Claude: usa a conta escolhida, confere o login dela e grava o uso nela', async (t) => {
+  const raiz = contaRaiz(t), chamadas = [], logins = [];
+  const cc = criarClaudeCode({ raiz, home: join(raiz, 'casa'), env: {}, estadoPassos: () => raiz, login: async (o) => { logins.push(o.env?.CLAUDE_CONFIG_DIR); return logado(); }, ciclo: cicloFalso(), rodar: async (o) => { chamadas.push(o); return { ...(await ok(o)), janelas: JANELAS }; } });
+  const r = await cc.enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', conta: 'trabalho', modelo: 'claude-code:sonnet' });
+  assert.equal(r.conta, 'trabalho');
+  assert.match(logins[0], /trabalho$/);
+  assert.match(chamadas[0].env.CLAUDE_CONFIG_DIR, /trabalho$/);
+  assert.equal(chamadas[0].provedor, null);
+  assert.deepEqual(lerLimites(raiz).trabalho.janelas, JANELAS);
+});
+
+test('versão do Claude: o resumo roda na versão da conversa', async (t) => {
+  const raiz = raizComContexto(t), cwd = pasta(t);
+  const { cc, pedidos } = comFalso(t, raiz, { ciclo: { estadoDe: () => ({ iniciada: true, cwd }), limparParadas: async () => [], navegador: () => 'nenhum' } });
+  assert.equal((await cc.resumir({ conversa: CONVERSA, pessoa: 'ana', modelo: 'claude-code:haiku' })).modelo, 'claude-code:haiku');
+  await cc.resumir({ conversa: CONVERSA, pessoa: 'ana' });
+  assert.deepEqual(pedidos(), ['haiku', 'opus']);
+});
+
+test('versão do Claude: o turno em curso e a etapa do card dizem a versão à página', async (t) => {
+  const raiz = pasta(t), vistos = [], recebidos = [];
+  let cc;
+  cc = criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, ciclo: { ...cicloFalso({ cwd: raiz }), liberar: (o) => ({ escrita: o.ligar }) }, clonar: async () => {}, rodar: async (o) => { recebidos.push(o.modelo); vistos.push(cc.andamento('gustavo')[0]); return ok(o); } });
+  await cc.enviar({ texto: 'oi', conversa: randomUUID(), pessoa: 'gustavo', modelo: 'claude-code:fable' });
+  await cc.rodarEtapa({ card: { ...CARD, modelo: 'claude-code:haiku' }, etapa: 'dev', texto: '/x', sessao: CONVERSA, primeira: true, extraDirs: [], sinal: new AbortController().signal });
+  assert.deepEqual(recebidos, ['fable', 'haiku']);
+  assert.deepEqual(vistos.map((v) => v.modelo), ['claude-code:fable', 'claude-code:haiku']);
+  assert.equal(vistos[1].modeloClaude, 'haiku');
+});
+
+test('versão recusada pelo Claude: o chat e o card dizem qual foi e mandam escolher outra, sem falar de login', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const raiz = pasta(t), semPlano = 'Claude Fable is not available with the Claude Pro plan. If you have updated your subscription plan recently, run /logout and /login for the plan to take effect.';
+  const cc = (rodar) => criarClaudeCode({ raiz, env: {}, estadoPassos: () => raiz, login: logado, ciclo: cicloFalso(), rodar });
+  const enviar = (rodar) => cc(rodar).enviar({ texto: 'oi', conversa: CONVERSA, pessoa: 'ana', modelo: 'claude-code:fable' });
+  const acesso = /^O Claude Fable recusou o acesso\..*escolha outro no seletor\.$/;
+  await assert.rejects(enviar(async () => ({ erro: semPlano, sessao: CONVERSA })), (e) => e.status === 502 && acesso.test(e.message));
+  await assert.rejects(enviar(async () => { throw new Error(semPlano); }), (e) => e.status === 502 && acesso.test(e.message));
+  await assert.rejects(enviar(async () => ({ erro: 'API Error: 404 model not found', sessao: CONVERSA })), (e) => e.message === 'O Claude Fable saiu do ar. Escolha outro no seletor.');
+  const r = await etapaQueFalha(t, { falha: { erro: semPlano, sessao: CONVERSA } })({ modelo: 'claude-code:fable' });
+  assert.match(r.erro, acesso);
+  assert.equal(r.fraseDoPainel, true);
+});
+
+test('rota: a versão chega ao envio e ao resumo com a conta, e versão inventada é 400 sem rodar', async (t) => {
+  const recebidos = [];
+  const guarda = async (x) => { recebidos.push(x); return { mensagem: 'ok', resumo: 'r', custo: null, modelo: x.modelo, uso: null }; };
+  const a = await subir(t, { ana: { dono: true } }, falsoCC({ enviar: guarda, resumir: guarda, contas: async () => [] }));
+  writeFileSync(join(a.raiz, 'config', 'cliente.json'), JSON.stringify({ terminal: true, modulos: { contasClaude: true } }));
+  writeFileSync(join(a.raiz, 'config', 'contas-claude.json'), JSON.stringify({ padrao: 'pessoal', contas: [{ nome: 'pessoal' }, { nome: 'trabalho' }] }));
+  for (const rota of ['mensagem', 'resumir']) {
+    const r = await a.post(`/api/claude-code/${rota}`, { texto: 'oi', conversa: CONVERSA, conta: 'trabalho', modelo: 'claude-code:haiku', esforco: 'low' });
+    assert.equal(r.status, 200);
+    assert.deepEqual((await r.json()).escolha, { modelo: 'claude-code:haiku', esforco: 'low', conta: 'trabalho' });
+    assert.equal(recebidos.at(-1).modelo, 'claude-code:haiku');
+    assert.equal(recebidos.at(-1).conta, 'trabalho');
+    assert.equal((await a.post(`/api/claude-code/${rota}`, { texto: 'oi', conversa: CONVERSA, modelo: 'claude-code:gpt-5' })).status, 400);
+  }
+  assert.equal(recebidos.length, 2);
+});
+
 test('no container a nota diz onde o shell está e como reiniciar um serviço: lá não há VPS nem systemd', async (t) => {
   const raiz = pasta(t), chamadas = [];
   const cc = criarClaudeCode({ raiz, env: { ...process.env, BRAIN_SUPERVISOR: 'docker' }, estadoPassos: () => raiz, login: logado, rodar: async (o) => { chamadas.push(o); return ok(o); }, ciclo: cicloFalso() });

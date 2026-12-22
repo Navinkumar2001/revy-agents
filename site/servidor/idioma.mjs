@@ -52,7 +52,7 @@ export function traduzirHtml(idioma, html) {
 // Uma resposta da API. `erro` e `aviso` do topo são sempre do servidor. No resto, só a frase inteira que o servidor escreve
 // (idioma-en.mjs): o dado da pessoa passa como está. Em conversa e card só os campos de ROTULOS: a tela lê o resto do texto
 // deles para achar o passo.
-const SEM_DENTRO = /^\/api\/(esteira|conversas?|agente)(\/|$)/;
+const SEM_DENTRO = /^\/api\/(esteira|conversas?|agente|claude-code\/(?:mensagem|no-meio|resumir))(\/|$)/;
 const ROTULOS = new Set(['aviso', 'dica', 'faz', 'indisponivel']);
 export function traduzirResposta(idioma, caminho, valor) {
   const frases = SO_DO_SERVIDOR[idioma];

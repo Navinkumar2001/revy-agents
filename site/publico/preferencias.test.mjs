@@ -13,6 +13,9 @@ test('escolhaLembrada: o último modelo e esforço do agente, se o modelo ainda 
   assert.equal(escolhaLembrada(e, 'agente-z', lista), null, 'agente sem escolha lembrada');
   assert.deepEqual(escolhaLembrada({ k: { modelo: 'modelo-b', esforco: 'high' } }, 'k', lista), { modelo: 'modelo-b', esforco: null }, 'esforço que o modelo não oferece não vale');
   assert.equal(escolhaLembrada(undefined, 'k', lista), null);
+  const claude = [{ ref: 'claude-code', esforcos: ['high'], versoes: [{ ref: 'claude-code:haiku' }] }];
+  assert.deepEqual(escolhaLembrada({ k: { modelo: 'claude-code:haiku', esforco: 'high' } }, 'k', claude), { modelo: 'claude-code:haiku', esforco: 'high' }, 'a versão do Claude é lembrada');
+  assert.equal(escolhaLembrada({ k: { modelo: 'claude-code:saiu' } }, 'k', claude), null);
 });
 
 test('sem detalhes técnicos: nome cru de ferramenta e caminho do servidor somem da fonte', () => {

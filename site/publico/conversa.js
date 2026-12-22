@@ -16,7 +16,7 @@ import { semFormatoDoPainel } from './formato-do-painel.mjs';
 import { inscreverPush } from './push.js';
 import { atalhoDeEnvio, criarFilas, ehConversaOcupada, ESPERA_OCUPADA_MS, jaLeu, ondeLeu, tentarDeNovo } from './fila-envio.mjs';
 import { itemDaFila, dicaRodarAgora } from './fila-lista.mjs';
-import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotuloDaConta, usaConta } from './claude-code.mjs';
+import { acharModelo, bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, ehClaudeCode, nomeDoLogin, podeEnviar, rotaDaMensagem, rotaDeCancelar, usaConta, usoDaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
@@ -33,6 +33,7 @@ import { guardarConversaCedo, htmlParaGuardar, lerConversaCedo } from './convers
 import { letraDaFonte, manchete, resumoDosPassos, separadorDeHora, tabelaEmCsv, tabelaEmMarkdown } from './chat-forma.mjs';
 import { ligarSeletor, NOMES_DO_ESFORCO } from './seletor-modelo.mjs';
 import { ligarMenuMais } from './menu-mais.mjs';
+import { lidoHa } from './limites-formato.mjs';
 import { anelHtml } from './espera.mjs';
 import { ligarGaveta } from './gaveta-ajustes.mjs';
 import { corDoAgente } from './gaveta-dados.mjs';
@@ -47,7 +48,7 @@ const $ = id => document.getElementById(id);
 // acha mesmo quando ela sai da página por um instante (getElementById daria null e quebraria abertura e envio).
 const caixaHist = $('cv-hist'), listaHist = $('historico'), maisHist = $('hist-mais'), contaHist = $('hist-conta');
 // O seletor único de modelo e esforço e o "+" do campo (seletor-modelo.mjs, menu-mais.mjs; spec de 19 dez 2026).
-const seletor = ligarSeletor({ caixa: $('modelo-escolha'), botao: $('seletor'), menu: $('menu-modelo'), selModelo: $('escolher-modelo'), selEsforco: $('escolher-esforco'), listaModelos: $('lista-modelos'), listaEsforcos: $('lista-esforcos'), blocoEsforco: $('bloco-esforco'), nota: $('nota-modelo') });
+const seletor = ligarSeletor({ caixa: $('modelo-escolha'), botao: $('seletor'), menu: $('menu-modelo'), selModelo: $('escolher-modelo'), selVersao: $('escolher-versao'), selEsforco: $('escolher-esforco'), selConta: $('escolher-conta'), listaModelos: $('lista-modelos'), listaVersoes: $('lista-versoes'), blocoVersoes: $('bloco-versoes'), listaEsforcos: $('lista-esforcos'), blocoEsforco: $('bloco-esforco'), listaContas: $('lista-contas'), blocoConta: $('cc-conta'), idadeConta: $('idade-contas'), nota: $('nota-modelo'), aoAbrir: () => relerUso() });
 const menuMais = ligarMenuMais({ caixa: document.querySelector('.cv-mais'), botao: $('mais'), menu: $('menu-mais'), fechaCom: [() => fecharMenuProjetos()] });
 let conversa = null, csrf, agente, estadoClaudeCode = null;
 // A conversa na tela, para a presença do push (push.js): com ela aberta e visível, o aviso dela não vira push em aparelho nenhum.
@@ -141,7 +142,12 @@ const daConversa = () => agenteId ? { agente: agenteId } : {};
 // O endereço limpo mantém o agente: recarregar a página não pode largar a conversa dele.
 const enderecoLimpo = () => location.pathname + (agenteId ? `?agente=${encodeURIComponent(agenteId)}` : '');
 let contaFixa = null, contaAtual = null, avisoConta = null; // conta do Claude da conversa (ver recalcularConta)
-const nomeCurtoModelo = ref => (modelos.find(m => m.ref === ref)?.nome ?? String(ref ?? '').split('/').pop()).replace(/^Claude /, '');
+// "DeepSeek", "Claude", "Claude Haiku": o nome do modelo como o botão do campo o mostra.
+function nomeDoModelo(ref) {
+  const m = acharModelo(modelos, ref), versao = m?.versoes?.find(v => v.ref === ref);
+  return m ? `${m.nome}${versao ? ` ${versao.nome}` : ''}` : String(ref ?? '').split('/').pop();
+}
+const nomeCurtoModelo = ref => nomeDoModelo(ref).replace(/^Claude /, '');
 const ESFORCOS = NOMES_DO_ESFORCO; // os mesmos nomes em todo lugar que escolhe o esforço (seletor-modelo.mjs)
 const movimento = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
 function elemento(tag, texto, classe) {
@@ -507,15 +513,19 @@ const esteiraNaUltimaVisita = () => {
   return Boolean(id && !q.has('abrir') && lerConversaCedo(id)?.esteira === true);
 };
 function pintarModelo() {
-  const sm = $('escolher-modelo'), se = $('escolher-esforco'), est = comEsteira() ? seletorDaEsteira() : undefined;
-  const lista = est ? est.lista : modelosNoMenu, valor = est ? est.valor : modeloAtual;
+  const sm = $('escolher-modelo'), sv = $('escolher-versao'), se = $('escolher-esforco'), est = comEsteira() ? seletorDaEsteira() : undefined;
+  const lista = est ? est.lista : modelosNoMenu, valor = est ? est.valor : modeloAtual, marcado = acharModelo(lista, valor);
   // O que não roda fica no menu, apagado, com o aviso; não dá para escolher. O da conversa continua marcado mesmo assim.
   sm.replaceChildren(...lista.map(m => {
-    const o = new Option(m.nome, m.ref, false, m.ref === valor), aviso = est?.fixo ? null : avisoDoModelo(m);
-    if (aviso) { o.dataset.aviso = aviso; o.disabled = m.ref !== valor; }
+    const o = new Option(m.nome, m.ref, false, m === marcado), aviso = est?.fixo ? null : avisoDoModelo(m);
+    if (aviso) { o.dataset.aviso = aviso; o.disabled = m !== marcado; }
     return o;
   }));
-  const esforcos = est ? est.esforcos : modelos.find(x => x.ref === modeloAtual)?.esforcos ?? [];
+  // As versões só do Claude marcado; sem escolha, a de fábrica. O card aberto traz a versão no nome, travada: nada a escolher.
+  const versoes = marcado?.versoes ?? [], versao = versoes.some(v => v.ref === valor) ? valor : marcado?.versaoPadrao;
+  sv.replaceChildren(...versoes.map(v => new Option(v.nome, v.ref, false, v.ref === versao)));
+  sv.value = versao ?? '';
+  const esforcos = est ? est.esforcos : acharModelo(modelos, modeloAtual)?.esforcos ?? [];
   se.replaceChildren(...esforcos.map(e => new Option(ESFORCOS[e] ?? e, e, false, e === esforcoAtual)));
   sm.parentElement.hidden = est === null || !lista.length;
   se.parentElement.hidden = sm.parentElement.hidden || Boolean(est) && !esforcos.length;
@@ -525,8 +535,7 @@ function pintarModelo() {
   sm.title = fixo ? tx('Fixo neste card') : est ? tx('Modelo do novo pedido') : tx('Modelo desta conversa');
   se.title = esforcoFixo ? tx('Fixo neste card') : livre ? tx('Esforço do card: vale a partir da próxima etapa') : tx('Esforço de raciocínio');
   pintarEstadoClaudeCode();
-  seletor.pintar({ visivel: !sm.parentElement.hidden, fixo, esforcoFixo, notaTexto: livre ? tx('Modelo fixo neste card. O esforço vale a partir da próxima etapa.') : fixo ? tx('Fixo neste card.') : est ? tx('Vale para o novo pedido.') : tx('Vale para as próximas mensagens desta conversa.'),
-    descreve: ref => (usaConta(ref) ? tx`Assinatura do Claude${contaAtual && contasLigadas() ? tx` · conta ${contaAtual}` : ''}` : '') });
+  seletor.pintar({ visivel: !sm.parentElement.hidden, fixo, esforcoFixo, notaTexto: livre ? tx('Modelo fixo neste card. O esforço vale a partir da próxima etapa.') : fixo ? tx('Fixo neste card.') : '' });
 }
 // Conta do Claude da conversa (contas ligadas: o estado traz `contas` e `padrao`). `contaFixa` é a escolha à mão ou a
 // conta que a conversa já usou (salva no banco); sem ela, a skill do chip e o projeto levam o seletor para a padrão deles.
@@ -549,16 +558,36 @@ function recalcularConta() {
 // O login que vale é o da conta escolhida; sem as contas, o estado único de sempre.
 function estadoDaConta() { return (contasLigadas() && estadoClaudeCode.contas.find(c => c.nome === contaAtual)) || estadoClaudeCode; }
 function pintarConta() {
-  const caixa = $('cc-conta'), aviso = $('cc-conta-aviso'), visivel = usaConta(modeloAtual) && contasLigadas();
-  caixa.hidden = !visivel; aviso.hidden = !visivel || !avisoConta;
-  if (!visivel) return;
-  const sel = $('escolher-conta'), fixa = Boolean(cardAtual);
-  // A conta do card que saiu do registro ainda aparece pelo nome: o seletor travado mostra a que o card usa.
-  const sumida = contaAtual && !estadoClaudeCode.contas.some(c => c.nome === contaAtual) ? [new Option(contaAtual, contaAtual)] : [];
-  sel.replaceChildren(...estadoClaudeCode.contas.map(c => new Option(rotuloDaConta(c), c.nome, false, c.nome === contaAtual)), ...sumida);
-  sel.value = contaAtual; sel.disabled = fixa;
+  const aviso = $('cc-conta-aviso'), usa = usaConta(modeloAtual), visivel = usa && contasLigadas();
+  aviso.hidden = !visivel || !avisoConta;
+  if (!visivel) { seletor.pintarContas(usa && estadoClaudeCode?.contasLigadas ? 'carregando' : null); return; }
+  const sel = $('escolher-conta'), fixa = Boolean(cardAtual), contas = estadoClaudeCode.contas;
+  // No card, só a conta dele (a que saiu do registro ainda aparece pelo nome); fora dele, todas.
+  const doCard = contaAtual ?? 'pessoal', mostradas = fixa ? [contas.find(c => c.nome === doCard) ?? { nome: doCard }] : contas;
+  sel.replaceChildren(...mostradas.map(c => new Option(nomeDoLogin(c.nome), c.nome)));
+  sel.value = fixa ? doCard : contaAtual; sel.disabled = fixa;
   sel.title = fixa ? tx('Fixo neste card') : tx('Conta do Claude desta conversa');
+  const lidas = mostradas.map(c => c.limites?.lidoEm).filter(Number.isFinite); // com várias, vale a leitura mais antiga
+  seletor.pintarContas({ itens: mostradas.map(c => usoDaConta(c)), escolhida: sel.value, fixa,
+    idade: lendoUso ? tx('Lendo o uso…') : lidas.length ? tx`Uso ${lidoHa(Math.min(...lidas)).toLowerCase()}` : '' });
   aviso.textContent = avisoConta ?? '';
+}
+// O uso das contas tem um dono só na página: o cartão de limites da barra (limites-cartao.mjs), que consulta o guardado a cada
+// minuto e avisa aqui (`limites`). O menu que abre com leitura velha pede a ele que releia (`limites-reler`).
+let lendoUso = false;
+document.addEventListener('limites', ({ detail }) => {
+  lendoUso = detail.lendo;
+  if (!contasLigadas()) return;
+  for (const c of estadoClaudeCode.contas) {
+    const lida = detail.contas.find(x => x.conta === c.nome), janela = id => lida.janelas.find(j => j.id === id);
+    if (lida?.lidoEm > (c.limites?.lidoEm ?? 0)) c.limites = { lidoEm: lida.lidoEm, janelas: { cincoHoras: janela('sessao'), seteDias: janela('semana') } };
+  }
+  pintarConta();
+});
+function relerUso() {
+  if (!seletor.aberto() || !usaConta(modeloAtual) || !contasLigadas()) return;
+  const contas = estadoClaudeCode.contas.filter(c => c.estado === 'logado' && (!cardAtual || c.nome === contaAtual)).map(c => c.nome);
+  document.dispatchEvent(new CustomEvent('limites-reler', { detail: { contas } }));
 }
 // Bolinha do Claude Code (logado / login expirou / binário ausente): só aparece com ele escolhido.
 // O /api/agente da abertura traz o estado rápido, sem a lista de contas: conversa reaberta no Claude Code (ou página
@@ -630,6 +659,7 @@ $('escolher-navegador').addEventListener('focus', async () => {
 async function atualizarEstadoClaudeCode() {
   try { estadoClaudeCode = await pedir('/api/claude-code/estado'); } catch { estadoClaudeCode = null; }
   pintarModelo(); // o login pode ter mudado: o Claude acende ou apaga no menu (pintarModelo repinta o estado também)
+  relerUso();
   atualizarEscrita();
 }
 // Por que o modelo não roda agora, ou null. Sem chave: o aviso do servidor. O Claude da assinatura sem nenhuma conta logada: o
@@ -661,24 +691,31 @@ function usarModelo(modelo, esforco, { nova = false } = {}) {
   // A conversa volta no modelo dela se ele ainda roda; senão (e numa conversa nova) o padrão ou o primeiro que dá para escolher.
   const livres = modelos.filter(x => !avisoDoModelo(x));
   if (nova && !modelo) { const l = escolhaLembrada(preferencias.escolhas, chaveDaEscolha(), livres); if (l) { modelo = l.modelo; esforco = l.esforco; } }
-  const m = modelos.find(x => x.ref === modeloGravado(modelo)) ?? livres.find(x => x.ref === padraoModelo.modelo) ?? livres[0] ?? null;
-  modeloAtual = m?.ref ?? null;
+  const ref = modeloGravado(modelo), pedido = acharModelo(modelos, ref);
+  const m = pedido ?? livres.find(x => x.ref === padraoModelo.modelo) ?? livres[0] ?? null;
+  modeloAtual = pedido ? ref : m?.ref ?? null;
   esforcoAtual = m?.esforcos.includes(esforco) ? esforco : m?.ref === padraoModelo.modelo && m.esforcos.includes(padraoModelo.esforco) ? padraoModelo.esforco : m?.padrao ?? null;
   pintarModelo();
 }
 // Troca de modelo com contexto em cache: o aviso aparece na tela e o seletor só muda no "Trocar".
 let trocaPendente = null;
+// Só a versão mudou (Opus para Haiku): o esforço fica. Outro modelo abre no esforço padrão dele.
+function aplicarTroca(ref) {
+  const antes = modeloAtual;
+  usarModelo(ref, acharModelo(modelos, antes) === acharModelo(modelos, ref) ? esforcoAtual : null);
+  avisarTrocaDeMotor(antes); persistir({ escolha: true }); lembrarEscolha();
+}
 function pedirTroca(ref) {
-  const novo = modelos.find(m => m.ref === ref);
-  const texto = novo && ref !== modeloAtual && tecnicoLigado() ? avisoDeTroca(atuais, novo) : null;
-  if (!texto) { const antes = modeloAtual; usarModelo(ref, null); avisarTrocaDeMotor(antes); persistir({ escolha: true }); lembrarEscolha(); return; }
+  const m = acharModelo(modelos, ref), nome = nomeDoModelo(ref);
+  const texto = m && ref !== modeloAtual && tecnicoLigado() ? avisoDeTroca(atuais, { ...m, nome }) : null;
+  if (!texto) { aplicarTroca(ref); return; }
   trocaPendente = ref; pintarModelo(); seletor.fechar();
-  $('troca-texto').textContent = texto; $('troca-sim').textContent = tx`Trocar para ${novo.nome}`;
+  $('troca-texto').textContent = texto; $('troca-sim').textContent = tx`Trocar para ${nome}`;
   $('troca-modelo').hidden = false; $('troca-modelo').focus();
 }
 function fecharTroca(confirmar = false) {
   const ref = trocaPendente; trocaPendente = null; $('troca-modelo').hidden = true;
-  if (confirmar && ref) { const antes = modeloAtual; usarModelo(ref, null); avisarTrocaDeMotor(antes); persistir({ escolha: true }); lembrarEscolha(); }
+  if (confirmar && ref) aplicarTroca(ref);
   if (ref) $('seletor').focus();
 }
 // Contexto acima da caixa de texto: último turno, cache e custo da conversa (site/publico/contexto.mjs).
@@ -1772,9 +1809,12 @@ function atualizarCartao(card, t) {
   // A lista ao vivo rola dentro do bloco (altura fixa no CSS) e acompanha o fim, a não ser que a pessoa tenha subido nela.
   const antes = det.querySelector('.cv-cartao-dentro'), topo = antes?.scrollTop ?? 0;
   const noFim = !antes || antes.scrollHeight - antes.scrollTop - antes.clientHeight < 40;
+  // O que a pessoa acabou de abrir aqui dentro é redesenhado junto: a âncora passa para o nó novo, e a lista não corre para o fim.
+  const tocado = antes && ancoraDoToque ? [...antes.querySelectorAll(RECOLHIVEL)].indexOf(ancoraDoToque.el) : -1;
   antes?.remove();
   const novo = conteudoDoCartao(card); det.append(novo);
-  novo.scrollTop = noFim ? novo.scrollHeight : topo;
+  novo.scrollTop = noFim && tocado < 0 ? novo.scrollHeight : topo;
+  if (tocado >= 0) ancoraDoToque.el = novo.querySelectorAll(RECOLHIVEL)[tocado] ?? ancoraDoToque.el;
 }
 // A fase do servidor e a espera do card (antes de a etapa ter passos) usam o mesmo topo vivo, sem nada para abrir.
 function blocoVivo(texto, { desde = null, classe = '' } = {}) {
@@ -2250,7 +2290,7 @@ function pintarAgente() {
 }
 // A conversa de um agente trocou de motor no seletor (gateway <-> Claude Code): são sessões diferentes, então o histórico do
 // outro motor não segue. A linha só avisa; ela não vai para o banco.
-const linhaDeMotor = () => elemento('p', tx`Daqui em diante, ${agenteFixo.nome} responde com ${modelos.find(m => m.ref === modeloAtual)?.nome ?? String(modeloAtual).split('/').pop()}.`, 'cv-aviso-motor');
+const linhaDeMotor = () => elemento('p', tx`Daqui em diante, ${agenteFixo.nome} responde com ${nomeDoModelo(modeloAtual)}.`, 'cv-aviso-motor');
 function avisarTrocaDeMotor(antes) {
   if (!agenteFixo || !antes || !modeloAtual || ehClaudeCode(antes) === ehClaudeCode(modeloAtual) || !atuais.some(m => m.role === 'user')) return;
   $('conversa').append(linhaDeMotor());
@@ -2538,8 +2578,9 @@ function escolherNaEsteira() {
   if (!modoNovoPedido()) { modeloAtual = CLAUDE_CODE; esforcoAtual = 'high'; return; }
   const lista = modelosDaEsteira(), livres = lista.filter(x => !avisoDoModelo(x));
   const lemb = escolhaDoPedido.modelo ? null : escolhaLembrada(preferencias.escolhas, chaveDaEscolha(), livres), pedido = lemb ? { modelo: lemb.modelo, esforco: lemb.esforco } : escolhaDoPedido;
-  const m = livres.find(x => x.ref === pedido.modelo) ?? livres.find(x => x.ref === CLAUDE_CODE) ?? livres[0] ?? lista.find(x => x.ref === CLAUDE_CODE) ?? lista[0];
-  modeloAtual = m?.ref ?? CLAUDE_CODE;
+  const escolhido = acharModelo(livres, pedido.modelo);
+  const m = escolhido ?? livres.find(x => x.ref === CLAUDE_CODE) ?? livres[0] ?? lista.find(x => x.ref === CLAUDE_CODE) ?? lista[0];
+  modeloAtual = escolhido ? pedido.modelo : m?.ref ?? CLAUDE_CODE;
   esforcoAtual = m?.esforcos.includes(pedido.esforco) ? pedido.esforco : m?.padrao ?? 'high';
 }
 // O que o seletor mostra no modo esteira: null esconde. O card só leva o que gravou (o nome vem do servidor).
@@ -2553,7 +2594,7 @@ function seletorDaEsteira() {
   }
   if (!modoNovoPedido()) return null;
   const lista = modelosDaEsteira(true);
-  return { lista, valor: modeloAtual, esforcos: lista.find(m => m.ref === modeloAtual)?.esforcos ?? [], fixo: false };
+  return { lista, valor: modeloAtual, esforcos: acharModelo(lista, modeloAtual)?.esforcos ?? [], fixo: false };
 }
 // Roda a cada controles() (a cada tecla): só repinta quando o card, o modo ou a escolha mudam.
 function pintarModeloDaEsteira() {
@@ -3618,7 +3659,8 @@ function cardIncerto() {
 let criandoCard = false;
 async function criarPedido(pedido) {
   if (criandoCard) return;
-  const modelo = modeloAtual, esforco = esforcoAtual, anexos = pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes })), guardados = pend;
+  // O card grava a versão que o menu mostra marcada, mesmo a de fábrica: ele fica nela até o fim.
+  const modelo = $('escolher-versao').value || modeloAtual, esforco = esforcoAtual, anexos = pend.map(a => ({ nome: a.salvo, formato: a.formato, bytes: a.bytes })), guardados = pend;
   $('chat-erro').hidden = true; $('enviar').disabled = true; criandoCard = true;
   $('pedido').value = ''; pend = []; pintarAnexos(); $('chat-inicio').hidden = true;
   const fala = desenhar('user', pedido, false, null, anexos), pensando = blocoPensando(digitando(false));
@@ -4498,7 +4540,7 @@ function marcarRotina(div, r) {
   div.classList.add('cv-da-rotina');
   div.querySelector('.cv-corpo')?.prepend(elemento('span', tx`Rotina · ${r.nome}`, 'cv-resumo-rotulo cv-rotina-rotulo'));
 }
-const custoValido = m => ({ ...(Number.isFinite(m.custo) && { custo: m.custo }), ...(typeof m.modelo === 'string' && /^[a-z0-9./-]{1,80}$/i.test(m.modelo) && { modelo: m.modelo }) });
+const custoValido = m => ({ ...(Number.isFinite(m.custo) && { custo: m.custo }), ...(typeof m.modelo === 'string' && /^[a-z0-9.:/-]{1,80}$/i.test(m.modelo) && { modelo: m.modelo }) });
 function retomar(id) {
   if (id === conversa) return;
   const entrada = hist.itens.find(e => e.id === id);
@@ -4697,9 +4739,13 @@ $('usar-skill').addEventListener('click', () => { menuMais.fechar(); if (!$('ped
 $('anexar').addEventListener('click', () => menuMais.fechar());
 // Escolher a conta à mão fixa a conta na conversa: skill e projeto não mudam mais o seletor.
 $('escolher-conta').addEventListener('change', e => { contaFixa = e.target.value; pintarModelo(); persistir({ escolha: true }); });
+$('escolher-versao').addEventListener('change', e => {
+  if (!comEsteira()) { pedirTroca(e.target.value); return; }
+  escolhaDoPedido = { modelo: e.target.value, esforco: esforcoAtual }; pintarModeloDaEsteira(); lembrarEscolha();
+});
 // No Novo pedido a troca não tem contexto a perder: vale na hora, sem o aviso nem a conversa guardada.
 $('escolher-modelo').addEventListener('change', e => {
-  if (comEsteira()) { escolhaDoPedido = { modelo: e.target.value, esforco: null }; pintarModeloDaEsteira(); if (!cardAtual?.card) lembrarEscolha(); return; }
+  if (comEsteira()) { escolhaDoPedido = { modelo: e.target.value, esforco: null }; pintarModeloDaEsteira(); if (!cardAtual?.card) lembrarEscolha(); relerUso(); return; }
   pedirTroca(e.target.value); if (ehClaudeCode(e.target.value)) { atualizarEstadoClaudeCode(); atualizarEscrita(); }
 });
 $('troca-sim').addEventListener('click', () => fecharTroca(true));

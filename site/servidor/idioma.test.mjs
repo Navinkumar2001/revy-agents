@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import en from '../publico/idiomas/en.mjs';
 import enDoAgente from '../publico/idiomas/en-agente.mjs';
+import EN_SERVIDOR from './idioma-en.mjs';
 import { criarTxDado, traduzirCom, trocarTextosDoHtml } from '../publico/idioma.mjs';
 import { FASES, LI, LINHAS, comecoDaRapida } from '../../ops/esteira/voz.mjs';
 import { cookieDoIdioma, idiomaDoPedido, traduzirFrase, traduzirHtml, traduzirResposta } from './idioma.mjs';
@@ -94,4 +95,10 @@ test('o que o servidor grava na conversa tem inglês: todo nome de passo, fase e
   assert.deepEqual(falta, []);
   assert.equal(traduzDado('O teste achou 3 problemas. Voltei para arrumar.'), 'Testing found 3 problems. I went back to fix them.');
   assert.equal(traduzDado('Sobe às 14:10.'), 'Goes live at 14:10.');
+});
+
+test('a fala do agente volta como foi escrita, nos dois motores, mesmo igual a uma frase do painel', () => {
+  // O salvar da conversa acha a mensagem no banco pelo texto: traduzida no caminho, ela entraria repetida.
+  const frase = Object.keys(EN_SERVIDOR).find((f) => !f.includes('{'));
+  for (const rota of ['/api/agente/mensagem', '/api/claude-code/mensagem']) assert.equal(traduzirResposta('en', rota, { mensagem: frase }).mensagem, frase, rota);
 });

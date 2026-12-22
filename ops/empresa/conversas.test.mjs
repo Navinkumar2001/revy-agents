@@ -15,6 +15,11 @@ test("validar recusa o que o painel não desenha", () => {
   assert.equal(validar({ id: id.toUpperCase(), titulo: "  a \n b ", mensagens: [] }).titulo, "a b");
 });
 
+test("validar: a versão do Claude escolhida na conversa fica gravada", () => {
+  assert.equal(validar({ id: randomUUID(), modelo: "claude-code:haiku", mensagens: [] }).modelo, "claude-code:haiku");
+  assert.throws(() => validar({ id: randomUUID(), modelo: "claude code", mensagens: [] }), /Modelo inválido/);
+});
+
 test("validar: a conta do Claude segue a regra do nome da conta", () => {
   const id = randomUUID();
   assert.equal(validar({ id, contaClaude: "trabalho", mensagens: [] }).contaClaude, "trabalho");

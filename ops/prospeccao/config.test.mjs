@@ -32,6 +32,7 @@ test("recusa chave desconhecida, escada que sobe e intervalo invertido", () => {
 test("faixas e tipos", () => {
   recusa("texto", /objeto/);
   recusa({ modelo: "anthropic/claude-opus-5-5" }, /modelo/);
+  recusa({ modelo: "claude-code:opus" }, /modelo/);
   recusa({ esforco: "enorme" }, /esforço/);
   recusa({ conta: "a b" }, /conta/);
   recusa({ busca: { profundidade: 0 } }, /profundidade/);

@@ -111,19 +111,25 @@
             <input id="arquivo" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,.pdf,.docx,.xlsx,.pptx,.csv">
             <div class="cv-modelo-escolha" id="modelo-escolha" hidden>
               <button id="seletor" class="cv-seletor" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="menu-modelo"><span class="cv-seletor-ic" aria-hidden="true"></span><span class="cv-seletor-nome"></span><span class="cv-seletor-ponto" aria-hidden="true">·</span><span class="cv-seletor-esforco"></span><svg class="cv-seletor-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-              <div id="menu-modelo" class="cv-menu cv-menu-modelo" role="dialog" aria-label="Modelo e esforço" hidden>
+              <div id="menu-modelo" class="cv-menu cv-menu-modelo" role="dialog" aria-label="Modelo, esforço e conta" hidden>
                 <p class="cv-menu-titulo" id="titulo-modelos">Modelo</p>
                 <div id="lista-modelos" class="cv-menu-modelos" role="radiogroup" aria-labelledby="titulo-modelos"></div>
+                <div id="bloco-versoes" class="cv-dobra" hidden><div><div id="lista-versoes" class="cv-menu-versoes" role="radiogroup" aria-label="Versão do Claude"></div></div></div>
                 <div id="bloco-esforco">
                   <p class="cv-menu-titulo" id="titulo-esforco">Esforço</p>
                   <div id="lista-esforcos" class="cv-menu-esforcos" role="radiogroup" aria-labelledby="titulo-esforco"></div>
                 </div>
-                <label class="cv-menu-conta" id="cc-conta" hidden><span>Conta</span><select id="escolher-conta" aria-label="Conta do Claude" title="Conta do Claude desta conversa"></select></label>
+                <div id="cc-conta" class="cv-dobra" hidden><div><div class="cv-menu-conta">
+                  <p class="cv-menu-titulo"><span id="titulo-contas">Conta</span> <span id="idade-contas" class="cv-menu-idade"></span></p>
+                  <div id="lista-contas" class="cv-menu-contas" role="radiogroup" aria-labelledby="titulo-contas"></div>
+                </div></div></div>
                 <p id="cc-estado" class="cv-cc-estado" role="status" hidden><i aria-hidden="true"></i><span></span></p>
                 <p class="cv-menu-nota" id="nota-modelo"></p>
                 <div class="cv-modelo-estado" hidden>
                   <label class="cv-modelo"><span class="visually-hidden">Modelo</span><select id="escolher-modelo" tabindex="-1"></select></label>
+                  <label class="cv-modelo"><span class="visually-hidden">Versão do Claude</span><select id="escolher-versao" tabindex="-1"></select></label>
                   <label class="cv-modelo"><span class="visually-hidden">Esforço</span><select id="escolher-esforco" tabindex="-1"></select></label>
+                  <label class="cv-modelo"><span class="visually-hidden">Conta do Claude</span><select id="escolher-conta" tabindex="-1"></select></label>
                 </div>
               </div>
             </div>
@@ -152,6 +158,7 @@
           <section id="gv-modelo" class="gv-grupo" aria-labelledby="gv-modelo-t">
             <h3 id="gv-modelo-t">Modelo</h3>
             <div id="gv-modelos" class="gv-modelos" role="radiogroup" aria-labelledby="gv-modelo-t"></div>
+            <div id="gv-bloco-versoes" class="cv-dobra" hidden><div><div id="gv-versoes" class="cv-menu-versoes" role="radiogroup" aria-label="Versão do Claude"></div></div></div>
             <div id="gv-bloco-esforco">
               <h3 id="gv-esforco-t">Esforço</h3>
               <div id="gv-esforcos" class="cv-menu-esforcos" role="radiogroup" aria-labelledby="gv-esforco-t"></div>

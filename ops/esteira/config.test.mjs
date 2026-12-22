@@ -240,3 +240,16 @@ test("modeloDaEtapa: grill, QA e review rodam no Sonnet; o dev e quem escolheu o
   assert.equal(modeloDaEtapa({ modelo: "claude-code" }, "dev"), "claude-code");
   assert.equal(modeloDaEtapa({ modelo: "claude-code-deepseek" }, "dev"), "claude-code-deepseek");
 });
+
+test("versão do Claude no card: gravada na criação; vale em tudo menos perguntas, testes e revisão, que seguem no Sonnet", () => {
+  for (const [versao, nome] of [["opus", "Claude Opus"], ["sonnet", "Claude Sonnet"], ["haiku", "Claude Haiku"], ["fable", "Claude Fable"]]) {
+    const modelo = `claude-code:${versao}`;
+    assert.deepEqual(escolhaDoCard({ modelo }, {}), { modelo, esforco: "high" });
+    assert.deepEqual(escolhaDoCard({ modelo, esforco: "max" }, {}), { modelo, esforco: "max" });
+    for (const etapa of ["grill", "qa", "review"]) assert.equal(modeloDaEtapa({ modelo }, etapa), "sonnet", `${etapa} ${versao}`);
+    for (const etapa of ["produto", "design", "dev", "seguranca"]) assert.equal(modeloDaEtapa({ modelo }, etapa), modelo, `${etapa} ${versao}`);
+    assert.equal(nomeDoModeloDoCard(modelo), nome);
+    assert.equal(esforcoDaEtapa({ modelo, esforco: "max" }, "qa"), "medium");
+  }
+  assert.throws(() => escolhaDoCard({ modelo: "claude-code:gpt-5" }, {}), status400("Modelo inválido."));
+});
