@@ -833,3 +833,11 @@ test("QA e Review recebem as falas do dono depois do plano: o critério contradi
   const comMsg = pedidoDaEtapa({ card: { pedido: "x" }, etapa: "qa", pasta: "/p", mensagens: ["faz a limpeza"], falasDoDono: ["[2026-12-20 02:06 UTC] faz a limpeza"] });
   assert.doesNotMatch(comMsg, /O dono falou isto depois/);
 });
+
+test("dev, qa e review avisam que nada roda depois da etapa e como conferir o que demora", () => {
+  for (const nivel of ["normal", "rapida", "cuidadosa"]) for (const etapa of ["dev", "qa", "review"]) {
+    const pedido = pedidoDaEtapa({ card: { pedido: "x", tela: true, nivel }, etapa, pasta: "/p", comandos: {}, mensagens: [] });
+    assert.match(pedido, /Nada roda depois que você encerra/, `${etapa} ${nivel}`);
+    assert.match(pedido, /relógio falso/, `${etapa} ${nivel}`);
+  }
+});
