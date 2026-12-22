@@ -116,6 +116,9 @@ const MAX_CONTEXTOS = 200;
 const MAX_REABERTURAS = 2;
 // O despachante na hora espera isto antes de olhar a fila: o que mudou junto (o card na fila, a vaga solta) entra numa volta só.
 const ESPERA_DA_FILA = 50;
+// Conta do Claude com o login vencido: de quanto em quanto tempo o tique vê se ele voltou, e o teto da espera quando o login parece
+// bom e as etapas seguem falhando por ele.
+const ESPERA_DO_LOGIN = 5 * 60_000, TETO_DO_LOGIN = 2 * 3_600_000;
 // Card em `fazendo` ou `grill` que nada neste processo toca é dado por perdido no segundo tique em que aparece assim, e não antes
 // deste prazo: as rotas também chamam o tique, e dois seguidos cairiam no meio de uma troca de etapa.
 const PRAZO_DO_PERDIDO = 30_000;
@@ -846,10 +849,12 @@ export function criarEsteira({
         aoProcesso: guardarPid(card.numero, entrada.despacho),
       }));
       gasto = r?.gasto ?? null;
+      verLogin(card, r);
       guardarContexto(sessao, r?.uso?.contexto);
       return r;
     } catch (e) {
       gasto = e?.gasto ?? null;
+      verLogin(card, e);
       throw e;
     } finally {
       if (gasto) await anotar(card.numero, "gasto", { etapa, ms: Math.max(0, Math.round(agora() - desde)), ...gasto });
@@ -1228,6 +1233,25 @@ export function criarEsteira({
       const b = await base.rodarNaBase({ repoDir: r.cwd, ref: `origin/${ciclo.estadoDe?.(card.conversa)?.padrao ?? "main"}`, comando: r.comando, preparo: r.preparo, sinal, buscar: true, rodar: checagem.rodarChecagem, arquivos });
       return falhaSoDaBase(r, b) ? { falhas: testesQueFalharam(b.linhasDeFalha ?? b.saida) } : null;
     } catch { return null; }
+  }
+  // Conta cujo login venceu -> { ate, espera }: o primeiro card trava com o aviso e os outros dela esperam na fila, em vez de travarem um a
+  // um. Solta com uma etapa que passa nesta conta ou com o Retomar do dono.
+  const semLogin = new Map();
+  const contaDe = (card) => card.conta ?? "pessoal";
+  function verLogin(card, r) {
+    const conta = contaDe(card);
+    if (r?.semLogin) { const antes = semLogin.get(conta), espera = antes ? Math.min(antes.espera * 2, TETO_DO_LOGIN) : ESPERA_DO_LOGIN; semLogin.set(conta, { ate: agora() + espera, espera }); }
+    else if (r && !(r instanceof Error) && !r.erro && !noDeepseek(card)) semLogin.delete(conta);
+  }
+  // Vencida a espera, pergunta ao Claude Code: com o login de volta, um card só tenta (os outros esperam ele passar).
+  async function esperaOLogin(card, ms) {
+    const v = noDeepseek(card) ? null : semLogin.get(contaDe(card));
+    if (!v) return false;
+    if (ms < v.ate) return true;
+    const login = await (async () => claudeCode.estado?.({ forcar: true, conta: contaDe(card) }))().catch(() => null);
+    const fora = login?.estado === "expirou" || login?.estado === "ausente";
+    v.ate = ms + (fora ? ESPERA_DO_LOGIN : v.espera);
+    return fora;
   }
   // O pid do `claude` ou da checagem que o card tem em curso, para a subida seguinte achar o que o painel morto deixou (matarOrfaoDoCard).
   // Num scope do systemd não há pid: a subida para os scopes. Sem gravar, o card segue.
@@ -1831,6 +1855,11 @@ export function criarEsteira({
         const voltaEm = new Date(renova);
         const c = await mudar(banco, card.numero, { retomarEm: voltaEm, motivo: `limite da conta ${conta}` }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
         if (c) await anotar(card.numero, "limite", { voltaEm: voltaEm.toISOString(), conta });
+        continue;
+      }
+      if (await esperaOLogin(card, ms)) {
+        const motivo = `login da conta ${conta} expirado`;
+        if (card.motivo !== motivo) await mudar(banco, card.numero, { motivo }, { despacho: card.despacho ?? undefined, de: ["na-fila"] });
         continue;
       }
       // Daqui até a reserva não há await: a conferência das vagas e a ocupação são uma coisa só.
@@ -2845,6 +2874,7 @@ export function criarEsteira({
     const etapa = card.etapa && card.etapa !== "aprovacao" ? card.etapa : "grill";
     const comDono = !EM_SEGUNDO_PLANO.includes(etapa);
     if (comDono) conferirVaga(numero, true, freiosDe(card.agente));
+    semLogin.delete(contaDe(card)); // ele acabou de entrar de novo, ou a etapa falha e a espera recomeça
     const pr = !comDono && (await soFaltaAPR(card, lidos));
     const despacho = randomUUID();
     const campos = comDono || pr

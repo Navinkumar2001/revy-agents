@@ -37,7 +37,7 @@ async function ate(cond, ms = 5000) {
 
 // `rodar(o, n)`: o papel do claude, em qualquer etapa. `relogio.ms`: a hora da esteira, que o teste adianta. `onde`: a raiz e a home de
 // outra montagem (o painel que subiu de novo no mesmo workspace).
-function montar(t, banco, { rodar = async () => DEV, ciclo = {}, etapas = { qa: false, review: false }, onde = null, ...extra } = {}) {
+function montar(t, banco, { rodar = async () => DEV, ciclo = {}, etapas = { qa: false, review: false }, onde = null, login = null, ...extra } = {}) {
   const raiz = onde?.raiz ?? pasta(t, "rob-raiz-"), home = onde?.home ?? pasta(t, "rob-home-");
   if (!onde) {
     mkdirSync(join(raiz, "config"), { recursive: true });
@@ -53,7 +53,7 @@ function montar(t, banco, { rodar = async () => DEV, ciclo = {}, etapas = { qa: 
     return Promise.race([Promise.resolve().then(() => rodar(o, chamadas.length)), abortou]);
   };
   const esteira = criarEsteira({
-    raiz, banco, home, claudeCode: { rodarEtapa }, agora: () => relogio.ms,
+    raiz, banco, home, claudeCode: { rodarEtapa, ...(login && { estado: login }) }, agora: () => relogio.ms,
     ciclo: {
       alcancaRepo: async () => ({ ok: true, permissao: "ADMIN", arquivado: false, privado: true, dono: "gustavocardoso", slug: "gustavocardoso/x" }),
       estadoDe: () => ({ worktree: "/wt", padrao: "main" }), commitarCard: async () => ({ mudou: true }), salvarWip: async () => ({ mudou: false }), entregarCard: async () => ({ pr: PR }),
@@ -380,4 +380,40 @@ test("card novo sem o gh instalado: a recusa diz como instalar", { skip: semBanc
   const banco = await bancoDeTeste(t, { migrado: true });
   const m = montar(t, banco, { ciclo: { alcancaRepo: async () => ({ erro: "x", dica: "Instale o GitHub CLI." }) } });
   await assert.rejects(m.esteira.criarCard({ pessoa: "gustavo", agente: "dev", repo: "gustavocardoso/x", pedido: "Exportar" }), (e) => e.status === 400 && e.message === "Instale o GitHub CLI.");
+});
+
+test("login do Claude vencido: o primeiro card trava com o aviso e os outros da conta esperam na fila; com o login de volta, andam", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let logado = false; const consultas = [];
+  const m = montar(t, banco, {
+    login: async (o) => { consultas.push(o.conta); return { estado: logado ? "logado" : "expirou" }; },
+    rodar: async (o) => (logado || o.card.modelo ? DEV : { erro: "O login do Claude expirou.", fraseDoPainel: true, semLogin: true }),
+  });
+  const cards = [];
+  for (let i = 0; i < 3; i++) cards.push(await cardEm(m, banco));
+  const deepseek = await cardEm(m, banco, { modelo: "claude-code-deepseek" });
+  for (let i = 0; i < 4; i++) { await m.esteira.tique(); await m.esteira.ocioso(); }
+  const estados = async () => Promise.all([...cards, deepseek].map(async (c) => (await lerCard(banco, c.numero)).estado));
+  assert.deepEqual(await estados(), ["travou", "na-fila", "na-fila", "pr-pronta"], "o DeepSeek não usa a conta");
+  assert.equal((await lerCard(banco, cards[1].numero)).motivo, "login da conta pessoal expirado");
+  for (let i = 0; i < 8; i++) await minuto(m);
+  assert.deepEqual(await estados(), ["travou", "na-fila", "na-fila", "pr-pronta"]);
+  assert.ok(consultas.length >= 1 && consultas.length <= 4, `perguntou ${consultas.length} vezes pelo login`);
+  logado = true;
+  for (let i = 0; i < 8; i++) { await minuto(m); await m.esteira.ocioso(); }
+  assert.deepEqual(await estados(), ["travou", "pr-pronta", "pr-pronta", "pr-pronta"]);
+  assert.equal((await lerCard(banco, cards[1].numero)).motivo, null);
+});
+
+test("login vencido e o dono toca em Retomar no card que travou: a fila da conta anda na hora", { skip: semBanco }, async (t) => {
+  const banco = await bancoDeTeste(t, { migrado: true });
+  let logado = false;
+  const m = montar(t, banco, { login: async () => ({ estado: "expirou" }), rodar: async () => { if (logado) return DEV; throw Object.assign(new Error("O login do Claude expirou."), { semLogin: true }); } });
+  const [a, b] = [await cardEm(m, banco), await cardEm(m, banco)];
+  for (let i = 0; i < 2; i++) { await m.esteira.tique(); await m.esteira.ocioso(); }
+  assert.deepEqual([(await lerCard(banco, a.numero)).estado, (await lerCard(banco, b.numero)).estado], ["travou", "na-fila"]);
+  logado = true;
+  await m.esteira.retomar({ numero: a.numero });
+  for (let i = 0; i < 3; i++) { await m.esteira.tique(); await m.esteira.ocioso(); }
+  assert.deepEqual([(await lerCard(banco, a.numero)).estado, (await lerCard(banco, b.numero)).estado], ["pr-pronta", "pr-pronta"]);
 });

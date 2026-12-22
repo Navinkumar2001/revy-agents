@@ -315,6 +315,7 @@ export default {
   "a PR #{0} não é sua": "PR #{0} isn't yours",
   "a PR #{0} vem de um fork": "PR #{0} comes from a fork",
   "limite da conta {0}": "limit reached on account {0}",
+  "login da conta {0} expirado": "sign-in expired on account {0}",
   "Falta conferir no ar: {0}.": "Still to check once live: {0}.",
   "PR fechada no GitHub": "PR closed on GitHub",
   "conferido no ar": "checked once live",

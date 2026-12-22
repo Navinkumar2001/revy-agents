@@ -902,6 +902,8 @@ _O navegador ${semNavegador} não respondeu; esta mensagem rodou sem navegador._
       if (falha?.cancelado || falha?.limite || SEM_CONVERSA_NA_ESTEIRA.test((lancou ? falha?.message : falha?.erro) ?? '')) return null;
       try {
         const f = await falhaDoClaude(falha, { lancou, deepseek, conta, modelo: card.modelo, dica: async () => (await estado({ forcar: true, conta })).dica });
+        // `semLogin`: a esteira segura os outros cards desta conta. O DeepSeek não usa conta.
+        if (f.tipo === 'login' && !deepseek) falha.semLogin = true;
         if (f.tipo !== 'outro') return f.frase;
         // O resto segue com o texto do CLI, mas no nome do modelo do card: a esteira só põe "O Claude terminou com erro:" na
         // frente do que vem sem `fraseDoPainel`, e o card no DeepSeek ou no Ember não é o Claude.
