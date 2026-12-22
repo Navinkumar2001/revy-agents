@@ -1,4 +1,4 @@
-# A Revy num container. Guia: docs/docker.md; desenho: docs/superpowers/specs/2026-12-22-docker-compose-design.md
+# A Revy num container. Guia: docs/docker.md
 # O binário da imagem oficial traz uma permissão de arquivo (abrir porta baixa) que um container sem privilégio se recusa a
 # executar, e de que o Docker não precisa. Copiar a tira.
 FROM caddy:2.11.9-alpine AS caddy
