@@ -1,15 +1,25 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 // Id de conta Composio (config/composio-contas.json, config/agentes.json): uma definição só.
 export const ID_CONTA = /^[A-Za-z0-9_-]{1,120}$/;
 
+// Um temporário por processo: painel, timer e gateway gravam os mesmos arquivos. O pid não basta, em contêineres ele se repete.
+const MARCA = randomBytes(6).toString("hex");
+export const temporarioDe = (arquivo) => `${arquivo}.${MARCA}.tmp`;
+
 // Grava num temporário ao lado e renomeia: quem lê nunca vê meio arquivo.
 export function gravarAtomico(arquivo, conteudo) {
-  const temporario = arquivo + ".tmp";
+  const temporario = temporarioDe(arquivo);
   mkdirSync(dirname(arquivo), { recursive: true });
-  writeFileSync(temporario, conteudo);
-  renameSync(temporario, arquivo);
+  try {
+    writeFileSync(temporario, conteudo);
+    renameSync(temporario, arquivo);
+  } catch (e) {
+    try { rmSync(temporario, { force: true }); } catch { /* vale o primeiro erro */ }
+    throw e;
+  }
 }
 
 // JSON do disco; arquivo ausente ou ilegível devolve `padrao` (null se omitido).

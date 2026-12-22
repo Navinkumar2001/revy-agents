@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -261,7 +261,7 @@ test("rodarDevidos: estado truncado conta como primeira rodada", async () => {
   const res = await rodarDevidos({ raiz: r, agora: T1, cadastrada: SIM, perguntar: async () => { throw new Error("não devia"); } });
   assert.deepEqual(res, { rodados: [], falhas: [], adiados: 0 });
   assert.equal(JSON.parse(readFileSync(estado, "utf8")).ultimaRodada, T1);
-  assert.equal(existsSync(estado + ".tmp"), false);
+  assert.equal(readdirSync(dirname(estado)).some((n) => n.endsWith(".tmp")), false);
 });
 
 test("rodarDevidos: rodadas sem crons mantêm o estado; cron aprovado depois roda e o de minuto anterior à aprovação não dispara", async () => {
@@ -415,7 +415,7 @@ test("removerCron não deixa temporário para trás", () => {
   const r = repo();
   gravar(r, [cron({ id: "a" })]);
   removerCron(r, "a");
-  assert.equal(existsSync((arquivoCrons(r) + ".tmp")), false);
+  assert.equal(readdirSync(dirname(arquivoCrons(r))).some((n) => n.endsWith(".tmp")), false);
 });
 
 test("rodarDevidos: cada falha vira linha no registro de erros; nada a enviar e sem canal não", async () => {
