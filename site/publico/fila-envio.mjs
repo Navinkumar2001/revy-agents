@@ -163,10 +163,15 @@ export const tentarDeNovo = (e, tentativas) => ehConversaOcupada(e) && tentativa
 // `espera.parou` (Esc): ele já parou; a espera é pela resposta, a primeira fala dele.
 export function jaLeu(espera, eventos) {
   if (espera.parou) return (eventos ?? []).some((e) => e.tipo === 'texto' || e.tipo === 'pergunta' || e.tipo === 'etapa');
-  for (const e of eventos ?? []) {
+  return ondeLeu(espera, eventos) >= 0;
+}
+// Onde ele leu: o índice do evento que mostra a leitura (o que ele fez depois de ler), ou -1. A leitura vai logo antes dele: o
+// que veio antes fica no bloco de cima da mensagem, o resto no de baixo (card 21: a ordem certa desde o primeiro quadro).
+export function ondeLeu(espera, eventos) {
+  for (const [i, e] of (eventos ?? []).entries()) {
     if (e.tipo === 'passo' && e.fase === 'fim') espera.fim = true;
-    else if (e.tipo === 'inicio' || e.tipo === 'etapa' || e.tipo === 'pergunta') return true;
-    else if (espera.fim && ['passo', 'texto', 'pensamento'].includes(e.tipo)) return true;
+    else if (e.tipo === 'inicio' || e.tipo === 'etapa' || e.tipo === 'pergunta') return i;
+    else if (espera.fim && ['passo', 'texto', 'pensamento'].includes(e.tipo)) return i;
   }
-  return false;
+  return -1;
 }

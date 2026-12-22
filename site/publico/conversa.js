@@ -13,12 +13,13 @@ import { lerPergunta, opcaoEscolhida } from './pergunta.mjs';
 import { lerBlocos } from './blocos.mjs';
 import { semFormatoDoPainel } from './formato-do-painel.mjs';
 import { inscreverPush } from './push.js';
-import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, jaLeu, tentarDeNovo } from './fila-envio.mjs';
+import { atalhoDeEnvio, criarFilas, ESPERA_OCUPADA_MS, jaLeu, ondeLeu, tentarDeNovo } from './fila-envio.mjs';
 import { itemDaFila, dicaRodarAgora } from './fila-lista.mjs';
 import { bolinha, CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, contaDaConversa, corpoDoClaudeCode, corpoDoResumoClaudeCode, ehClaudeCode, podeEnviar, rotaDaMensagem, rotaDeCancelar, rotaDoResumo, rotuloDaConta, usaConta } from './claude-code.mjs';
 import { avisoDeTroca, barraDeContexto, usd, usoValido } from './contexto.mjs';
 import { avatarHtml, ajustarAvatares, escapar } from './personagens.mjs';
 import { mostrarAviso } from './toast.mjs';
+import { chavesDasFalas, reconciliar, textoVisto } from './conversa-lugar.mjs';
 import { BOLINHA, bolinhaDoCard, linhaDeBarreira, comentarioHtml, esperaDoCard, faseViva, linhaDeGasto, linhasDeAndamento, nivelDoCard, passosDoCard, situacaoDoCard, nivelHtml, opcoesDeNivelHtml, ondeDoCard, linhaDoTopo, entregasHtml, opcoesDaPergunta, respostasEmOrdem, semMarca, qaHtml, achadosHtml, discordanciaHtml, retomarHtml, designHtml } from './esteira-conversa.mjs';
 import { montarPassos } from './passos-trilho.mjs';
 import { cartaoDaProposta, semAprovacaoNoChat, separarPropostas, textoDoAjuste } from './prospeccao-proposta.mjs';
@@ -1077,6 +1078,8 @@ function desenhar(role, texto, pendente = false, skill = null, anexos = [], cust
 // A fala pronta, fora da tela: desenhar() a põe na conversa; o eco da pergunta respondida (ecoDaPergunta) também a usa.
 function montarFala(role, texto, pendente = false, skill = null, anexos = [], custo = null) {
   const div = elemento('div', undefined, `cv-msg ${role}${pendente ? ' pending' : ''}`);
+  // A chave da fala (conversa-lugar.mjs): a releitura acha a mesma fala na tela pelo papel e pelo texto que se vê.
+  div._base = baseDaFala(role, texto); div._texto = String(texto ?? '');
   const corpo = elemento('div', undefined, 'cv-corpo');
   if (role === 'user') {
     // Fala do dono é só o que ele escreveu: a instrução que o painel manda junto ao agente nunca aparece aqui.
@@ -1114,6 +1117,7 @@ function montarFala(role, texto, pendente = false, skill = null, anexos = [], cu
   }
   return div;
 }
+const baseDaFala = (role, texto) => `${role}:${textoVisto(role === 'user' ? semMarca(semFormatoDoPainel(String(texto ?? ''))) : texto)}`;
 // Resposta dada pelo cartão: vai pelo envio normal. O controles() reavalia o botão de enviar, que segue o campo.
 function responder(texto) {
   if (ocupada() || !texto.trim()) return;
@@ -1639,7 +1643,7 @@ function pintarCartao(card) {
   card.querySelector('.bt-av').classList.toggle('vivo', estado === 'trabalhando');
   // Turno que acabou vira uma linha só: "Fazer · 6 passos · 1 falhou · 4 min ›". O resumo das fontes fica na dica.
   // Esperando um "sim" segue chamando a atenção.
-  const passos = comDecisao(t.passos, t.aprovacoes); // o passo esperando o sim não é falha ("2 falharam" contava ele)
+  const passos = comDecisao(semRepetir(t), t.aprovacoes); // o passo esperando o sim não é falha ("2 falharam" contava ele)
   const linha = Boolean(t.fim) && estado !== 'esperando' && estado !== 'trabalhando', r = resumoDosPassos(passos);
   card.classList.toggle('linha', linha && r.n > 0);
   const vivo = estado === 'trabalhando' ? fraseViva(passos, t) : null;
@@ -1659,6 +1663,19 @@ function pintarCartao(card) {
 function pintarTempo(card) {
   const t = card._t, vivo = !t.fim && Number.isFinite(t.desde);
   card.querySelector('.cv-cartao-tempo').textContent = tempoDoTurno(vivo ? Date.now() - t.desde : t.duracao);
+}
+// Um texto aparece uma vez só na conversa: o que o agente disse e já é uma fala à vista (o balão gravado, ou o texto ao vivo do
+// turno, `t.mostrado`) não vira também o título de um grupo do bloco nem o topo do bloco ao vivo.
+function falasAVista() {
+  const ditas = new Set();
+  for (const d of $('conversa').querySelectorAll(':scope > .cv-msg.assistant:not(.digitando):not([hidden])')) if (d._m?.texto) ditas.add(textoVisto(d._m.texto));
+  return ditas;
+}
+function semRepetir(t) {
+  const ditas = falasAVista(), mostrado = textoVisto(t.mostrado);
+  if (mostrado) ditas.add(mostrado);
+  const resposta = textoVisto(t.resposta);
+  return (t.passos ?? []).filter(p => !p.texto || textoVisto(p.texto) === resposta || !ditas.has(textoVisto(p.texto)));
 }
 function repintarCartoes() { for (const c of $('conversa').querySelectorAll('.cv-cartao')) if (c._t) pintarCartao(c); }
 // O que a esteira disse no tempo deste turno (bloco-servidor.mjs): linhas discretas no pé do bloco, depois do último grupo.
@@ -1698,7 +1715,7 @@ function conteudoDoCartao(t, servidor = []) {
     const resumo = [icone('pensar', 'bt-icone'), elemento('span', 'Pensamento'), icone('chev', 'bt-chev')];
     dentro.append(dobraLembrada('pensamento', 'cv-detalhe bt-pensamento', resumo, elemento('div', t.pensamento, 'cv-pensamento'), false, t.abertos, t.fechados));
   }
-  const passos = comDecisao(t.passos, t.aprovacoes).map(p => (p.texto || p.divisor || p.comentario || p.reinicio ? p : { ...passoDeGente(p), ...(t.fim && { ok: p.ok !== false }) }));
+  const passos = comDecisao(semRepetir(t), t.aprovacoes).map(p => (p.texto || p.divisor || p.comentario || p.reinicio ? p : { ...passoDeGente(p), ...(t.fim && { ok: p.ok !== false }) }));
   const b = montarBloco(passos, { fim: Boolean(t.fim), resposta: t.resposta });
   if (b.simples) { const itens = b.grupos.flatMap(g => g.itens); if (itens.length) dentro.append(listaDePassos(itens, !t.fim, t.abertos, t.fechados)); }
   else for (const [i, g] of b.grupos.entries()) dentro.append(grupoDoBloco(g, i, t));
@@ -1846,6 +1863,9 @@ function cortarNoMeio(d, turno) {
     sobra = passos;
     if (!u || !(u.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING) || !passos.some(x => !x.texto)) continue;
     sobra = [];
+    // O bloco que a leitura fechou já está na tela (posto ao vivo): não entra de novo.
+    let antes = u.previousElementSibling; while (antes?.classList.contains('cv-quando')) antes = antes.previousElementSibling;
+    if (antes?.dataset.corte === p.id) continue;
     u.before(falaDaParte({ role: 'assistant', texto: '', passos, ...(p.etapa && { etapa: p.etapa }), ...(Number.isFinite(p.desde) && { desde: p.desde }), ...(Number.isFinite(p.duracao) && { duracao: p.duracao }) }));
   }
   return { ...tg, passos: [...sobra, ...cortado.resto.passos] };
@@ -1913,12 +1933,13 @@ const ESPERA_DO_FIM_MS = 2000;
 // texto pulava aos blocos. Pedido curto (lê o arquivo desde o último byte), um de cada vez.
 const LEITURA_AO_VIVO_MS = 250;
 // O cursor discreto no fim do texto que ainda chega: o texto já diz "escrevendo"; o cursor só marca onde ele vai crescer.
-function desenharParcial(alvo, parcial) {
+function desenharParcial(alvo, parcial, { escrevendo = true } = {}) {
   alvo.replaceChildren();
   if (!String(parcial ?? '').trim()) { alvo.classList.remove('curta'); return; }
   const { texto, curta } = paraDesenhar(parcial);
   alvo.classList.toggle('curta', curta);
   renderTexto(alvo, texto, { aberto: true });
+  if (!escrevendo) return; // o texto já fechou: sem o cursor de quem ainda escreve
   let fim = alvo.lastElementChild;
   while (fim?.lastElementChild && /^(P|LI|UL|OL|BLOCKQUOTE)$/.test(fim.tagName) && /^(P|LI|UL|OL)$/.test(fim.lastElementChild.tagName)) fim = fim.lastElementChild;
   const cursor = elemento('span', undefined, 'cv-cursor'); cursor.setAttribute('aria-hidden', 'true');
@@ -1946,7 +1967,7 @@ function mensagemDaParte(p, itens, t0, texto = p.texto) {
 function marcarSoBloco(d, m) { d.classList.toggle('so-bloco', m.role === 'assistant' && !String(m.texto ?? '').trim()); }
 function falaDaParte(m) {
   const d = montarFala('assistant', m.texto);
-  d._m = m; d.dataset.hora = String(Date.now()); marcarSoBloco(d, m); anexarPassos(d, m); separarDepois();
+  d._m = m; d._parte = true; d.dataset.hora = String(Date.now()); marcarSoBloco(d, m); anexarPassos(d, m); separarDepois();
   return d;
 }
 // O turno cortado como entra na conversa: as partes na ordem, cada bloco com os passos dele, a última com `final` (a resposta
@@ -2004,14 +2025,23 @@ function acompanhar(pendente, id, { retomar = false, card: doCard = false } = {}
   // Cada evento repinta o topo; o tempo corre num relógio de 1 s que só troca o texto do tempo.
   // Com cortes, o bloco vivo mostra só os passos da parte em curso; as chamadas ao modelo são do turno inteiro e não entram.
   const passosVivos = () => { if (!estado.cortes?.length) return passosDoCartao(estado.passos, estado.modelos?.length ? estado.modelos : chamadasDoTrace({ resumo: estado.resumo })); const { itens, partes } = cortado(); return passosDaParte(itens, partes.at(-1)); };
-  const dados = () => ({ passos: passosVivos(), pensamento: estado.pensamento, prints: estado.prints, aprovacoes: aprovacoesFrescas(estado.aprovacoes), fim: false, pergunta: esperaResposta(id), desde: desdeDoTurno(), inicio: Number.isFinite(estado.t0) ? estado.t0 : undefined, parcial: estado.parcial, abertos, fechados });
+  const dados = () => ({ passos: passosVivos(), pensamento: estado.pensamento, prints: estado.prints, aprovacoes: aprovacoesFrescas(estado.aprovacoes), fim: false, pergunta: esperaResposta(id), desde: desdeDoTurno(), inicio: Number.isFinite(estado.t0) ? estado.t0 : undefined, parcial: estado.parcial, mostrado: aoVivo(), abertos, fechados });
+  // O texto ao vivo do balão: o que ele ainda escreve e, quando o texto fecha, o último texto longo da parte em curso, até a fala
+  // gravada dele entrar na conversa (no mesmo lugar, no fim do turno). Ele nunca some entre um e outro. O curto vira o título
+  // do grupo no bloco; o que já é uma fala à vista não repete.
+  const aoVivo = () => {
+    if (estado.parcial) return estado.parcial;
+    const ultimo = passosVivos().findLast(p => p.texto && !p.divisor && !p.comentario && !p.reinicio);
+    return ultimo && !ehFala(ultimo.texto) && !falasAVista().has(textoVisto(ultimo.texto)) ? ultimo.texto : '';
+  };
   // O turno adotado (F5, outra aba, etapa do card) conta do começo dele no servidor, não de quando a página abriu. O turno
   // mandado daqui conta do envio, sempre: o `inicio` chega depois (o gateway ou o Claude subindo) e o relógio não volta a zero.
   const desdeDoTurno = () => (retomar && Number.isFinite(estado.t0) && estado.relogio ? Date.now() - (agoraDoServidor(estado) - estado.t0) : Number(pendente.dataset.desde));
   const desenharVivo = () => {
     // Claude Code escrevendo: o texto cresce com o mesmo desenho da resposta, que entra no lugar dele no fim (concluir).
     // O servidor repete o último parcial a cada leitura: só redesenha quando ele muda.
-    if (escrito !== estado.parcial) { escrito = estado.parcial; desenharParcial(parcial, escrito); }
+    const texto = aoVivo();
+    if (escrito !== texto) { escrito = texto; desenharParcial(parcial, escrito, { escrevendo: Boolean(estado.parcial) }); }
     postarPartes();
     if (card) atualizarCartao(card, dados());
     else {
@@ -2046,6 +2076,7 @@ function acompanhar(pendente, id, { retomar = false, card: doCard = false } = {}
       // `inicio` é de outro turno (sobra no arquivo) e não entra.
       let comecou = retomar || estado.t0 != null;
       pos = r.pos; const novos = r.eventos.filter(e => { if (e.tipo === 'inicio' || e.tipo === 'retomada') comecou = true; return e.tipo !== 'parcial' || (comecou && ((e.texto ?? '') !== estado.parcial || (e.pensamento ?? '') !== (estado.pensamentoVivo ?? ''))); });
+      if (doCard) lidaPelosPassos(id, novos);
       if (novos.length) { marcarRelogio(estado, novos); juntar(estado, novos, titulosDasSkills()); medirEspera(); desenharVivo(); leuNoMeio(id, novos); if (tirarDaFila(id, x => jaLeu(x, novos))) trazerResposta(id); else if (esperandoFala.has(id) && novos.some(e => e.tipo === 'texto')) trazerResposta(id); }
     } catch { /* o próximo ciclo tenta de novo */ } finally { ocupado = false; }
   };
@@ -2058,17 +2089,19 @@ function acompanhar(pendente, id, { retomar = false, card: doCard = false } = {}
     estado,
     // O começo do turno, o mesmo do relógio do cartão: a duração gravada no fim bate com o que a pessoa viu contar.
     desde: desdeDoTurno,
-    repintar() { if (card) atualizarCartao(card, dados()); },
+    repintar() { const texto = aoVivo(); if (escrito !== texto) { escrito = texto; desenharParcial(parcial, escrito, { escrevendo: Boolean(estado.parcial) }); } if (card) atualizarCartao(card, dados()); },
     // O começo da parte viva (sem cortes, o do turno): a duração gravada da última fala é a dela.
     inicioDaParte: () => inicioDaParte,
+    // Ele leu `idm` agora (o Esc valeu, ou os passos mostram a leitura sem o passo `lida`): o bloco vivo fecha aqui, como no `lida`.
+    ler(idm) { if (parado || estado.cortes?.some(c => c.id === idm)) return; juntar(estado, [{ tipo: 'lida', id: idm }]); desenharVivo(); },
     // A conversa redesenhada (mostrar) põe de volta, antes de `vivo`, as partes fechadas e as mensagens lidas, na ordem.
     repor(vivo) {
       if (!estado.cortes?.length) return false;
       const { partes } = cortado();
       partes.slice(0, -1).forEach((p, k) => {
-        if (p.tipo === 'fala') { if (postas[k]) porParte(postas[k], partes[k + 1], vivo); return; }
+        if (p.tipo === 'fala') { if (postas[k] && !postas[k].isConnected) porParte(postas[k], partes[k + 1], vivo); return; }
         const el = itensNoMeio(id).find(x => x.id === p.id && x.lida)?.el;
-        if (el) vivo.before(el);
+        if (el && !el.isConnected) vivo.before(el);
       });
       return true;
     },
@@ -2518,22 +2551,48 @@ function acomodarCabeca(noCard) {
 // O relatório do QA e o do Review ficam na conversa na hora em que saíram: entram antes da primeira fala mais nova. Sem nada
 // mais novo, ficam logo antes da ponta (e da bolha ao vivo). Sem hora (card antigo), entram antes da primeira mensagem do dono
 // depois da última fala do agente. Sempre filhos da conversa, nunca da ponta, que guarda só o que pede uma ação.
-function porNaHora(bloco, quando) {
+function porNaHora(novo, quando, chave) {
   const c = $('conversa'), ponta = $('esteira-ponta'), vivo = emCurso.get(conversa)?.pendente;
-  const falas = [...c.querySelectorAll(':scope > .cv-msg')], hora = quando ? Date.parse(quando) : NaN;
+  // O mesmo relatório da pintura anterior (a mesma chave) é o mesmo elemento, atualizado no lugar.
+  const hora = quando ? Date.parse(quando) : NaN;
+  novo.classList.add('es-relatorio');
+  if (Number.isFinite(hora)) novo.dataset.quando = String(hora);
+  const velho = relatoriosVelhos.get(chave); relatoriosVelhos.delete(chave);
+  const bloco = velho ? noLugar(velho, novo) : novo; bloco._lugar = chave;
+  const falas = [...c.querySelectorAll(':scope > .cv-msg')];
   let antes;
   // Os blocos já postos (QA, Review, linhas de andamento) também têm hora: o que chega entra na ordem certa entre eles.
-  if (Number.isFinite(hora)) antes = [...c.querySelectorAll(':scope > .cv-msg, :scope > .es-relatorio[data-quando]')].find(m => Number(m.dataset.quando ?? -1) > hora);
+  if (Number.isFinite(hora)) antes = [...c.querySelectorAll(':scope > .cv-msg, :scope > .es-relatorio[data-quando]')].find(m => m !== bloco && Number(m.dataset.quando ?? -1) > hora);
   else {
     const ultima = falas.findLastIndex(m => m.classList.contains('assistant') && !m.classList.contains('pending') && !m.classList.contains('digitando'));
     antes = falas.slice(ultima + 1).find(m => m.classList.contains('user'));
   }
-  bloco.classList.add('es-relatorio');
-  if (Number.isFinite(hora)) bloco.dataset.quando = String(hora);
   // A bolha ao vivo não tem hora. Sem fala mais nova, o bloco fica antes dela, a não ser que uma fala já esteja depois dela
   // (a mensagem mandada com a etapa rodando entra embaixo da bolha).
   const vivoNoFim = vivo?.isConnected && !falas.some(m => m.dataset.quando !== undefined && (vivo.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING));
-  c.insertBefore(bloco, antes ?? (vivoNoFim ? vivo : ponta));
+  return porNoLugar(bloco, chave, antes ?? (vivoNoFim ? vivo : ponta));
+}
+// Os relatórios da pintura anterior, pela chave: o que a repintura não puser de novo sai no fim dela (desenharEsteira).
+let relatoriosVelhos = new Map();
+// Põe `el` antes de `ref`, a não ser que ele já esteja ali: entre os dois só pode haver o que não conta para a ordem (a hora entre
+// falas, outro relatório sem hora). Mover tira o elemento da tela e o põe de novo, então só o que está fora do lugar se move.
+const ORDEM_DA_CONVERSA = ':scope > .cv-msg, :scope > .es-relatorio[data-quando], :scope > .es-eco, #esteira-ponta';
+function porNoLugar(novo, chave, ref) {
+  const c = $('conversa'), velho = relatoriosVelhos.get(chave); relatoriosVelhos.delete(chave);
+  const el = velho && velho !== novo ? noLugar(velho, novo) : novo; el._lugar = chave;
+  let n = el.parentNode === c ? el.nextElementSibling : null;
+  while (n && n !== ref && !n.matches(ORDEM_DA_CONVERSA)) n = n.nextElementSibling;
+  if (el.parentNode !== c || n !== ref) c.insertBefore(el, ref);
+  return el;
+}
+// O elemento da tela recebe o desenho novo sem sair dela: igual, nada muda; diferente, os atributos e o conteúdo passam a ser os
+// do novo. Os ouvintes do próprio elemento velho continuam (os dos filhos vêm com o conteúdo novo).
+function noLugar(velho, novo) {
+  if (velho === novo || velho.isEqualNode(novo)) return velho;
+  for (const a of [...velho.attributes]) if (!novo.hasAttribute(a.name)) velho.removeAttribute(a.name);
+  for (const a of novo.attributes) if (velho.getAttribute(a.name) !== a.value) velho.setAttribute(a.name, a.value);
+  velho.replaceChildren(...novo.childNodes);
+  return velho;
 }
 // Repintar o card não mexe no que a pessoa está lendo: a primeira fala à vista fica na mesma altura. No fim da conversa não há o
 // que guardar: quem está lá continua lá.
@@ -2560,8 +2619,11 @@ function desenharEsteira() {
   if (numeroPintado !== (c?.card.numero ?? null)) { for (const x of timersDeConfirmacao) clearTimeout(x); timersDeConfirmacao.clear(); pedindoMudanca = false; planoEscolhido = null; antes.valores = []; nivelAberto = nivelEnviando = passosAbertos = false; cancelarNo = linksNo = null; }
   numeroPintado = c?.card.numero ?? null;
   faixa.hidden = !c;
-  for (const x of [...ponta.children, ...$('conversa').querySelectorAll(':scope > .es-relatorio, :scope > .es-eco')]) x.remove(); ponta.hidden = true;
-  if (!c) { pintarFaixa(); controles(); return; }
+  // O que a repintura põe: as peças da ponta (na ordem) e os relatórios na conversa (cada um na hora dele, porNaHora). Nada é
+  // apagado antes: o que continua fica o mesmo elemento (card 21: a repintura de 3 s piscava a ponta, os relatórios e os ecos).
+  const naPonta = [], poe = (chave, el) => naPonta.push([chave, el]);
+  relatoriosVelhos = new Map([...$('conversa').querySelectorAll(':scope > .es-relatorio, :scope > .es-eco')].map(x => [x._lugar ?? x, x]));
+  if (!c) { for (const x of [...ponta.children, ...relatoriosVelhos.values()]) x.remove(); relatoriosVelhos = new Map(); ponta.hidden = true; pintarFaixa(); controles(); return; }
   const { card, arquivos, perguntaAberta } = c;
   pintarFaixa();
   // O que a esteira disse sobre o trabalho (linhas de etapa, avisos que ela resolveu sozinha, QA e Review) vai para dentro dos
@@ -2574,15 +2636,15 @@ function desenharEsteira() {
     caixa.setAttribute('aria-label', 'Avisos do card');
     // Sem quadro: uma linha amarela cada, logo abaixo do bloco de trabalho (ou do resumo da etapa).
     for (const a of avisos) { const li = elemento('li'); li.append(icone('aviso', ''), elemento('span', a.texto)); lista.append(li); }
-    caixa.append(elemento('h3', 'Avisos', 'visually-hidden'), lista); ponta.append(caixa);
+    caixa.append(elemento('h3', 'Avisos', 'visually-hidden'), lista); poe('avisos', caixa);
   }
   if (arquivoAberto && arquivos?.[arquivoAberto]) {
     const caixa = elemento('section', undefined, 'es-caixa es-arquivo'); caixa.setAttribute('aria-label', `${arquivoAberto}.md`);
-    renderTexto(caixa, arquivos[arquivoAberto]); ponta.append(caixa);
+    renderTexto(caixa, arquivos[arquivoAberto]); poe(`arquivo:${arquivoAberto}`, caixa);
   }
   // Travado pela pergunta de desfazer: ela mesma diz o que houve e é a ação (o Retomar, que vale como Desfazer, sai da frente).
   const travouPergunta = card.estado === 'travou' && temPerguntaAberta(conversa);
-  if (card.estado === 'travou' && !travouPergunta) ponta.append(card.parado
+  if (card.estado === 'travou' && !travouPergunta) poe('travou', card.parado
     ? elemento('p', 'Você parou o card. Escreva o que ele deve fazer, ou toque em Retomar para ele seguir de onde parou.', 'es-nota')
     : elemento('p', `Travou: ${card.motivo || 'sem motivo registrado'}`, 'es-aviso'));
   // QA e Review: os arquivos do card já lidos pelo servidor; o HTML vem escapado de esteira-conversa.mjs.
@@ -2601,7 +2663,7 @@ function desenharEsteira() {
   // de trabalho na conversa, o resultado vai para dentro dele (porNosBlocos) e não há cartão solto.
   for (const [etapa, bloco] of [['qa', doQa], ['review', doReview]]) {
     const hora = c.relatorios?.[etapa], rodando = c.etapas?.some(e => e.etapa === etapa && e.estado === 'agora');
-    if (bloco && !(rodando && !hora) && (solto(etapa) || !hora)) porNaHora(bloco, hora);
+    if (bloco && !(rodando && !hora) && (solto(etapa) || !hora)) porNaHora(bloco, hora, etapa);
   }
   pintarAndamento(c, (l) => !linhaDeEtapa(l) || solto('linha', l.texto));
   // Comentários de terceiros na PR: o texto entra escapado (esteira-conversa.mjs). Decidido, o bloco fica com "Atendido" ou "Ignorado"
@@ -2619,7 +2681,7 @@ function desenharEsteira() {
       });
       caixa.append(b);
     }
-    ponta.append(caixa);
+    poe('comentarios', caixa);
   }
   if (card.estado === 'travou' && Array.isArray(c.discordancias) && c.discordancias.length) {
     const caixa = elemento('section', undefined, 'es-caixa'); caixa.setAttribute('aria-label', 'Achados em discordância');
@@ -2634,16 +2696,16 @@ function desenharEsteira() {
       });
       caixa.append(f);
     }
-    ponta.append(caixa);
+    poe('discordancias', caixa);
   }
   if (card.estado === 'travou' && c.podeRetomar && !travouPergunta) {
     const f = html(retomarHtml());
     if (antes.numero === card.numero) restaurarCampos(antes, f);
     f.addEventListener('submit', e => { e.preventDefault(); const texto = f.querySelector('input').value.trim(); agirNoCard('/api/esteira/retomar', texto ? { texto } : {}); });
-    ponta.append(f);
+    poe('retomar', f);
   }
-  if (card.estado === 'cancelado') ponta.append(elemento('p', 'Card cancelado.', 'es-nota'));
-  if (card.estado === 'feito') ponta.append(elemento('p', 'Card concluído.', 'es-nota'));
+  if (card.estado === 'cancelado') poe('cancelado', elemento('p', 'Card cancelado.', 'es-nota'));
+  if (card.estado === 'feito') poe('feito', elemento('p', 'Card concluído.', 'es-nota'));
   // Com a etapa na tela (emCurso), o cartão dela já mostra o trabalho.
   // Sem etapa do agente na tela, a fase do servidor (testes, PR, main) também é trabalho: o cartão dela ocupa o lugar do "Começando…".
   const espera = emCurso.has(conversa) ? null : esperaDoCard(card), fase = emCurso.has(conversa) || espera?.tipo === 'volta' ? null : faseViva(c.fase);
@@ -2652,13 +2714,13 @@ function desenharEsteira() {
   const pensando = pensandoDoCard.get(conversa)?.el;
   if (pensando && (!pensando.isConnected || fase || espera?.tipo === 'volta' || temPerguntaAberta(conversa))) tirarPensandoDoCard(conversa);
   const comPensando = pensandoDoCard.has(conversa);
-  if (fase) ponta.append(falaDaFase(fase)); else if (espera && !(comPensando && espera.tipo === 'trabalhando')) ponta.append(falaDeEspera(espera));
+  if (fase) poe('fase', falaDaFase(fase)); else if (espera && !(comPensando && espera.tipo === 'trabalhando')) poe(`espera:${espera.tipo}`, falaDeEspera(espera));
   // A pergunta já respondida fica onde as falas dela vão entrar (antes dos passos ao vivo, que seguem trabalhando), até elas
   // chegarem à conversa.
   const eco = respondida?.numero === card.numero ? respondida : null, aberta = temPerguntaAberta(conversa) && perguntaAberta.id !== eco?.aberta.id ? perguntaAberta : null;
   const falasAntes = falasNaPonta; falasNaPonta = new Set();
-  if (eco) { const vivo = emCurso.get(conversa)?.pendente; $('conversa').insertBefore(ecoDaPergunta(card, eco, falasAntes), vivo?.isConnected ? vivo : ponta); }
-  if (aberta) ponta.append(pintarPergunta(card, aberta, respostasDaPergunta(aberta), falasAntes));
+  if (eco) { const vivo = emCurso.get(conversa)?.pendente; porNoLugar(ecoDaPergunta(card, eco, falasAntes), 'eco', vivo?.isConnected ? vivo : ponta); }
+  if (aberta) poe(`pergunta:${aberta.id}`, pintarPergunta(card, aberta, respostasDaPergunta(aberta), falasAntes));
   if (card.estado === 'spec-para-aprovar') {
     // Uma fala do agente, sem caixa: a tela vai por link (abre em outra aba) e o plano fica num <details>, aberto só quando não há tela.
     const comTela = arquivos?.design === true;
@@ -2678,17 +2740,22 @@ function desenharEsteira() {
     const acoes = elemento('div', undefined, 'es-acoes es-aprovar');
     acoes.append(comTela ? pedido('Mudar a tela', 'design') : pedido('Pedir mudança', 'produto'), botaoDeAcao('Aprovar', 'primary-button', () => agirNoCard('/api/esteira/aprovar')));
     corpo.append(acoes);
-    bloco.append(fala); ponta.append(bloco);
+    bloco.append(fala); poe('aprovacao', bloco);
     campoDeMudanca(corpo, comTela, antes);
   }
   const gasto = card.estado === 'pr-pronta' || card.estado === 'feito' ? linhaDeGasto(c.gasto, { tecnico: tecnicoLigado() }) : null;
-  if (gasto) ponta.append(elemento('p', gasto, 'es-gasto'));
+  if (gasto) poe('gasto', elemento('p', gasto, 'es-gasto'));
   const barreira = card.estado === 'feito' ? linhaDeBarreira(c.barrou) : '';
-  if (barreira) ponta.append(elemento('p', barreira, 'es-gasto'));
+  if (barreira) poe('barreira', elemento('p', barreira, 'es-gasto'));
   const botoes = elemento('div', undefined, 'es-acoes');
   if (card.estado === 'pr-pronta' && c.podeMandarNaMain) botoes.append(botaoConfirmado('Mandar na main', 'Confirmar: mandar na main?', 'es-secundario', () => agirNoCard('/api/esteira/main')));
   if (card.estado === 'conferir') botoes.append(botaoDeAcao('Conferido', 'primary-button', () => agirNoCard('/api/esteira/conferido')));
-  if (botoes.childElementCount) ponta.append(botoes);
+  if (botoes.childElementCount) poe('botoes', botoes);
+  // A ponta e os relatórios que já estavam ficam os mesmos elementos: o igual não muda, o diferente muda no lugar, o que sumiu sai.
+  const postos = reconciliar(ponta, naPonta, { chave: ([k]) => k, criar: ([, el]) => el, atualizar: (velho, [, el]) => noLugar(velho, el) });
+  for (const x of [...ponta.children]) if (!postos.includes(x)) x.remove();
+  for (const x of relatoriosVelhos.values()) x.remove();
+  relatoriosVelhos = new Map();
   ponta.hidden = ponta.childElementCount === 0;
   // A entrada só anima o que é novo: o card se atualiza a cada passo, e repintar a mesma coisa não pode parecer mudança.
   const cara = JSON.stringify([card.numero, card.estado, (eco ?? aberta) && (eco?.aberta ?? aberta).id, aberta ? respostasDaPergunta(aberta).textos.length : 0, fase ? 'trabalhando' : espera?.tipo ?? null]);
@@ -2791,25 +2858,27 @@ function pintarAndamento(c, naConversa = () => true) {
     if (l.link) { const a = elemento('a', l.link.texto, 'es-linha-link'); a.href = l.link.href; if (/^https?:/.test(l.link.href)) { a.target = '_blank'; a.rel = 'noopener noreferrer'; } linha.append(a); }
     if (l === sobe && c.esperaAoVivo) linha.append(botaoDePublicar(numero));
     if (vistas && !vistas.has(l.id)) linha.classList.add('nova');
-    porNaHora(linha, new Date(l.ms).toISOString());
-    if (l === sobe && doPublicar) { const aviso = elemento('p', doPublicar, 'es-relatorio es-publicar-aviso'); aviso.setAttribute('role', 'status'); linha.after(aviso); }
+    const posta = porNaHora(linha, new Date(l.ms).toISOString(), `linha:${l.id}`);
+    if (l === sobe && doPublicar) { const aviso = elemento('p', doPublicar, 'es-relatorio es-publicar-aviso'); aviso.setAttribute('role', 'status'); porNoLugar(aviso, 'publicar-aviso', posta.nextElementSibling); }
   }
   // Vistas são todas as linhas que já chegaram, também as que foram para dentro de um bloco: a que sai dele e vem para a
   // conversa (a conversa ainda sem bloco) não anima como se fosse nova.
   linhasVistas.set(numero, new Set([...(vistas ?? []), ...linhasDeAndamento(c.andamento, null).map(l => l.id)]));
   const grupos = []; let atual = [];
-  for (const x of $('conversa').children) { if (x.classList.contains('es-andamento')) atual.push(x); else { if (atual.length) grupos.push(atual); atual = []; } }
+  // O "Ver mais" da pintura anterior fica no meio do grupo dele: não corta o grupo.
+  for (const x of $('conversa').children) { if (x.classList.contains('es-andamento-mais')) continue; if (x.classList.contains('es-andamento')) atual.push(x); else { if (atual.length) grupos.push(atual); atual = []; } }
   if (atual.length) grupos.push(atual);
   for (const g of grupos) {
     if (g.length <= MAX_LINHAS + 1) continue;
     const velhas = g.slice(0, g.length - MAX_LINHAS), chave = `${numero}:${g[0].dataset.id}`;
-    const botao = botaoDeAcao('', 'es-relatorio es-andamento-mais', () => {
-      if (gruposAbertos.has(chave)) gruposAbertos.delete(chave); else gruposAbertos.add(chave);
-      pintar();
-    });
-    const pintar = () => { const aberto = gruposAbertos.has(chave); for (const x of velhas) x.hidden = !aberto; botao.textContent = aberto ? 'Ver menos' : `Ver mais ${velhas.length}`; botao.setAttribute('aria-expanded', String(aberto)); };
+    // O mesmo botão da pintura anterior (a mesma chave) segue na tela; o clique usa as linhas desta pintura.
+    const velho = relatoriosVelhos.get(`mais:${chave}`); relatoriosVelhos.delete(`mais:${chave}`);
+    const botao = velho ?? botaoDeAcao('', 'es-relatorio es-andamento-mais', () => botao._alternar());
+    botao._lugar = `mais:${chave}`;
+    const pintar = () => { const aberto = gruposAbertos.has(chave); for (const x of velhas) x.hidden = !aberto; const rotulo = aberto ? 'Ver menos' : `Ver mais ${velhas.length}`; if (botao.textContent !== rotulo) botao.textContent = rotulo; botao.setAttribute('aria-expanded', String(aberto)); };
+    botao._alternar = () => { if (gruposAbertos.has(chave)) gruposAbertos.delete(chave); else gruposAbertos.add(chave); pintar(); };
     botao.dataset.grupo = chave; pintar();
-    g[0].before(botao);
+    if (botao.nextElementSibling !== g[0]) g[0].before(botao);
   }
 }
 // Um clique, sem confirmação (o dono já sabe que pula a janela do revert). Trava até a resposta; a repintura de 3 s no meio
@@ -2954,7 +3023,7 @@ async function agirNoCard(rota, extra = {}) {
   const ponta = $('esteira-ponta'), filhos = [...ponta.children];
   for (const b of ponta.querySelectorAll('button')) b.disabled = true;
   let ok = false, sinal = null;
-  if (RECOMECA.has(rota)) { for (const x of filhos) x.hidden = true; sinal = falaDeEspera({ tipo: 'trabalhando', texto: 'Começando…' }); ponta.append(sinal); ponta.hidden = false; rolar(true); }
+  if (RECOMECA.has(rota)) { for (const x of filhos) x.hidden = true; sinal = falaDeEspera({ tipo: 'trabalhando', texto: 'Começando…' }); sinal._lugar = 'espera:trabalhando'; ponta.append(sinal); ponta.hidden = false; rolar(true); }
   try { await pedir(rota, { numero: c.card.numero, ...extra }); $('chat-erro').hidden = true; ok = true; avisarSino(); }
   catch (e) {
     erroDoChat(e.message);
@@ -3045,6 +3114,7 @@ function aplicarMensagens(id, novo) {
 function acrescentar(novas) {
   // Chegou fala do agente: o "pensando" da fala do dono já respondeu. Fala do dono (de outro aparelho) entra antes dele.
   if (novas.some(m => m.role === 'assistant')) tirarPensandoDoCard(conversa);
+  const fechando = turnoFechando.get(conversa); if (fechando && !fechando.resposta) fechando.resposta = novas.findLast(m => m.role === 'assistant' && !m.andamento) ?? null;
   const pensando = pensandoDoCard.get(conversa)?.el;
   const vivo = emCurso.get(conversa)?.pendente ?? (pensando?.isConnected ? pensando : null), perguntava = $('conversa').querySelector('.es-conversa, .es-eco') !== null;
   // As falas da pergunta respondida tomam o lugar do eco: ele sai antes, para a altura da conversa não mudar.
@@ -3052,12 +3122,16 @@ function acrescentar(novas) {
   if (trocandoEco) { respondida = null; $('conversa').querySelector(':scope > .es-eco')?.remove(); }
   try {
     for (const m of novas) {
-      atuais.push(m); const d = desenharSalva(m); // já entra antes da ponta; o relatório, ancorado na hora, vem na repintura
-      if (vivo?.isConnected) $('conversa').insertBefore(d, vivo); // os passos ao vivo ficam por último, sem sair do lugar
+      atuais.push(m);
+      // A resposta do passo que acabou de fechar é a fala ao vivo dele, no mesmo elemento (terminarEtapa).
+      const fechando = turnoFechando.get(conversa);
+      if (fechando?.el.isConnected && m === fechando.resposta) { noLugarDaFala(fechando.el, montarSalva(m)); fechando.virou = true; separarDepois(); continue; }
+      // Os passos ao vivo ficam por último, sem sair do lugar: a fala entra direto antes deles (o relatório, ancorado na hora, vem na repintura).
+      const d = desenharSalva(m, vivo?.isConnected ? vivo : fechando?.el.isConnected && !fechando.virou ? fechando.el : $('esteira-ponta'));
       // A pergunta e a resposta já estavam na tela: só mudam de lugar, sem entrar de novo.
       if (perguntava || m.role === 'user') d.classList.add('sem-entrada');
     }
-  } finally { if (trocandoEco) { trocandoEco = false; pintarEsteira(); } completarTraces(); }
+  } finally { if (trocandoEco) { trocandoEco = false; pintarEsteira(); } completarTraces(); emCurso.get(conversa)?.passos?.repintar?.(); repintarCartoes(); }
   inicio(); controles(); pintarContexto();
   // A fala que chegou pela leitura (a página recarregou no meio do turno) pode ser o aviso com Continuar ou vir seguida das
   // mensagens que o agente não leu (Mandar).
@@ -3121,6 +3195,7 @@ async function enviarAoCard(texto, agora = false, daFila = null) {
   const pensando = emCurso.has(id) ? null : pensarNoCard(id);
   if (pensando) { fala.after(pensando); rolar(true); }
   enviandoAoCard.set(id, (enviandoAoCard.get(id) ?? 0) + 1);
+  const enviando = { id, el: fala }; if (emCurso.has(id)) falasEnviando.push(enviando);
   controles();
   let r;
   try { r = await pedir('/api/esteira/mensagem', { numero: c.card.numero, texto, ...(agora && { agora: true }), ...(anexos.length && { anexos: anexos.map(a => a.nome) }) }); }
@@ -3132,8 +3207,10 @@ async function enviarAoCard(texto, agora = false, daFila = null) {
     else falhas.set(id, { texto, skill: null, guardados, motivo: e.message });
     if (conversa === id) { inicio(); controles(); erroDoChat(e.message); }
     return;
-  } finally { const n = (enviandoAoCard.get(id) ?? 1) - 1; if (n > 0) enviandoAoCard.set(id, n); else enviandoAoCard.delete(id); }
+  } finally { const n = (enviandoAoCard.get(id) ?? 1) - 1; if (n > 0) enviandoAoCard.set(id, n); else enviandoAoCard.delete(id); const k = falasEnviando.indexOf(enviando); if (k >= 0) falasEnviando.splice(k, 1); }
   for (const a of guardados) if (a.previa) URL.revokeObjectURL(a.previa);
+  // Ele já leu (o `lida` chegou antes desta resposta): a fala já está no lugar, fora da fila.
+  if (lidasNaTela.has(fala)) { atualizarCard(true); return; }
   // O id da mensagem (o mesmo do passo `lida` da etapa): lida, ela fica embaixo do que ele fez até ali, não do bloco inteiro.
   if (typeof r?.id === 'string') fala.dataset.meio = r.id;
   // Sem etapa ao vivo no servidor (a fase do servidor, a etapa abrindo): cinza até a resposta chegar, e o Esc para o que roda e a
@@ -3172,12 +3249,14 @@ function soAviso(x, texto) {
   x.el.classList.remove('aberto'); x.el.querySelector('.cv-fila-acoes')?.remove();
   const d = x.el.querySelector('.cv-fila-card'); if (d) { d.disabled = true; d.removeAttribute('aria-expanded'); d.textContent = texto; }
 }
-// O Esc valeu: a mensagem deixa de estar na fila e diz que ele parou, até a resposta dele chegar.
+// O Esc valeu: ele parou e lê já. A mensagem deixa a fila e fica onde ele a leu, com o bloco vivo logo embaixo, sem esperar o
+// passo `lida` (que, quando vem, acha a leitura já feita). Ela fica na espera da resposta (parou), que a primeira fala dele traz.
 function parouParaOuvir(id) {
   for (const x of esperandoLeitura.get(id) ?? []) {
     if (x.tirada) continue;
-    x.parou = true; x.el.classList.remove('na-fila'); x.el.classList.add('ouvindo');
-    soAviso(x, 'Ele parou para te ouvir…');
+    x.parou = true;
+    if (x.el.dataset.meio) { lidasNaTela.add(x.el); emCurso.get(id)?.passos?.ler?.(x.el.dataset.meio); virarFala(id, { id: x.el.dataset.meio, el: x.el }); }
+    else { x.el.classList.remove('na-fila', 'aberto'); x.el.querySelector('.cv-fila-acoes')?.remove(); x.el.querySelector('.cv-fila-card')?.remove(); }
   }
 }
 // Editar e Tirar no card. A mensagem já está com o agente (a esteira a entrega na hora, e ele lê no fim do passo): não dá para
@@ -3305,7 +3384,9 @@ function leuNoMeio(id, eventos) {
     const x = itensNoMeio(id).find(y => y.id === e.id);
     if (x) { if (!x.lida) { x.lida = true; virarFala(id, x); } continue; }
     // A do card (enviarAoCard, ou gravada e redesenhada): deixa a fila e fica logo depois do bloco que a leitura fechou.
-    const el = conversa === id ? falaDoMeio(e.id) : null;
+    let el = conversa === id ? falaDoMeio(e.id) : null;
+    // Lida antes de a resposta do envio chegar: é a fala mais antiga que ainda espera essa resposta.
+    if (!el && conversa === id && cardAtual) { const k = falasEnviando.findIndex(f => f.id === id && f.el.isConnected); if (k >= 0) { el = falasEnviando[k].el; falasEnviando.splice(k, 1); el.dataset.meio = e.id; } }
     if (el) leuNoCard(id, e.id, el); else lidasAntes.add(e.id);
   }
 }
@@ -3320,25 +3401,45 @@ function porParte(d, seguinte, vivo) {
 // A fala do dono que o card leu no meio da etapa: a `meio` é o id que o passo `lida` leva (esteira.mjs, mensagem).
 const falaDoMeio = (idm) => [...$('conversa').querySelectorAll(':scope > .cv-msg.user[data-meio]')].find(d => d.dataset.meio === idm) ?? null;
 function leuNoCard(id, idm, el) {
+  lidasNaTela.add(el);
   if (tirarDaFila(id, x => x.el === el)) trazerResposta(id);
+  emCurso.get(id)?.passos?.ler?.(idm);
   virarFala(id, { id: idm, el });
+}
+// As falas do dono que ele já leu (a fila não as marca de novo quando a resposta do envio chega depois da leitura).
+const lidasNaTela = new WeakSet();
+// As falas mandadas ao card cuja resposta do envio ainda não chegou: o `lida` que chega antes dela é de uma destas.
+const falasEnviando = [];
+// O card leu sem o passo `lida` (o servidor antigo, ou o passo perdido): os passos mostram onde (ondeLeu) e a leitura entra ali,
+// antes do evento que a mostra, como se o passo `lida` tivesse vindo.
+function lidaPelosPassos(id, eventos) {
+  for (const x of esperandoLeitura.get(id) ?? []) {
+    const idm = x.el.dataset.meio;
+    if (x.parou || x.tirada || !idm || lidasNaTela.has(x.el) || eventos.some(e => e.tipo === 'lida' && e.id === idm)) continue;
+    const i = ondeLeu({ fim: x.fim }, eventos);
+    if (i >= 0) eventos.splice(i, 0, { tipo: 'lida', id: idm });
+  }
 }
 function virarFala(id, x) {
   const el = x.el; if (!el?.isConnected) return;
   el.classList.remove('na-fila', 'ouvindo', 'aberto'); el.querySelector('.cv-fila-acoes')?.remove(); el.querySelector('.cv-fila-card')?.remove();
-  // Logo depois do bloco que ela fechou; sem bloco (ele a leu antes de qualquer passo da parte), antes do bloco vivo.
+  // Logo depois do bloco que ela fechou; sem bloco (ele a leu antes de qualquer passo da parte), antes do bloco vivo. Já no
+  // lugar, não se move (mover tira da tela e põe de novo).
   const bloco = [...el.parentNode.querySelectorAll(':scope > .cv-msg[data-corte]')].find(d => d.dataset.corte === x.id);
   const vivo = emCurso.get(id)?.pendente;
-  if (bloco) bloco.after(el);
+  if (bloco) { if (proximaFala(bloco) !== el) bloco.after(el); }
   else if (vivo?.isConnected && vivo.parentNode === el.parentNode && el.compareDocumentPosition(vivo) & Node.DOCUMENT_POSITION_PRECEDING) vivo.before(el);
 }
+// A fala seguinte, sem contar a hora entre falas.
+function proximaFala(el) { let n = el.nextElementSibling; while (n?.classList.contains('cv-quando')) n = n.nextElementSibling; return n; }
+// O Esc valeu no Claude Code: ele corta o passo e lê já. A mensagem fica onde ele a leu, como no passo `lida` (que vem depois).
 function ouvindoNoMeio(id) {
-  for (const x of esperandoNoMeio(id)) { x.parou = true; if (x.el) { x.el.classList.remove('na-fila'); x.el.classList.add('ouvindo'); soAviso(x, 'Ele parou para te ouvir…'); } }
+  for (const x of esperandoNoMeio(id)) { x.parou = true; x.lida = true; emCurso.get(id)?.passos?.ler?.(x.id); virarFala(id, x); }
 }
 async function naFrenteNoMeio(id) {
   const esperando = esperandoNoMeio(id).filter(x => !x.parou);
   if (id !== conversa || !esperando.length || !cortaNoMeio(id)) return;
-  for (const x of esperando) if (x.el) soAviso(x, 'Parando…');
+  for (const x of esperando) { x.el?.classList.remove('aberto'); const d = x.el?.querySelector('.cv-fila-card'); if (d) d.disabled = true; }
   let r = null;
   try { r = await pedir('/api/claude-code/na-frente', { conversa: id }); } catch (e) { erroDoChat(e.message); }
   if (r?.entregue) ouvindoNoMeio(id); else for (const x of esperando) marcarNoMeioDeNovo(id, x);
@@ -3397,11 +3498,11 @@ async function passarNaFrente(id) {
   if (id !== conversa || !cardAtual || !(esperandoLeitura.get(id) ?? []).some(x => !x.parou && !x.tirada)) return;
   const esperando = esperandoLeitura.get(id).filter(x => !x.tirada), dicas = esperando.map(x => x.el.querySelector('.cv-fila-card')).filter(Boolean);
   for (const x of esperando) x.el.classList.remove('aberto');
-  for (const d of dicas) { d.disabled = true; d.textContent = 'Parando…'; }
+  for (const d of dicas) d.disabled = true;
   try {
     const r = await pedir('/api/esteira/na-frente', { numero: cardAtual.card.numero });
     if (r.entregue) parouParaOuvir(id); else for (const x of esperando) soAviso(x, 'Guardada para a próxima etapa');
-  } catch (e) { for (const d of dicas) { d.disabled = false; d.textContent = DICA_NA_FILA_CARD; } erroDoChat(e.message); }
+  } catch (e) { for (const d of dicas) d.disabled = false; erroDoChat(e.message); }
 }
 // A conversa aberta pode ser de card mas o card ainda não chegou (carregando) ou o GET falhou: devolve o aviso, ou null.
 function cardIncerto() {
@@ -3465,15 +3566,16 @@ async function terminarEtapa(id, t) {
   // O cartão só sai quando o que vem depois dele já está na tela. O turno que acabou de terminar é lido agora: com a leitura
   // de menos de 20 s guardada, a fala nova ficava sem o bloco dela e ele entrava depois, empurrando a conversa.
   turnosLidos.delete(id);
-  if (conversa === id) {
+  // A fala gravada do passo entra no bloco ao vivo dele (turnoFechando), sem um quadro sem ela nem com ela duas vezes.
+  if (conversa === id) await fecharNoLugar(id, t.pendente, async () => {
     await recarregarMensagens();
-    // Cortado por mensagens do meio: as partes postas ao vivo saem e a conversa se redesenha a partir do turno gravado (o mesmo
-    // corte, em completarTraces), como depois de recarregar.
+    // Cortado por mensagens do meio: a conversa se repinta a partir do turno gravado (o mesmo corte, em completarTraces), como
+    // depois de recarregar; o que já está na tela fica onde está.
     const entrada = t.passos.estado.cortes?.length ? hist.itens.find(e => e.id === id) : null;
-    if (entrada && conversa === id) { t.pendente.remove(); assinaturaCard = ''; mostrar(entrada); inicio(); controles(); rolar(true); }
+    if (entrada && conversa === id) { assinaturaCard = ''; mostrar(entrada); inicio(); controles(); rolar(true); }
     await atualizarCard(true);
-  }
-  t.pendente.remove();
+  });
+  else t.pendente.remove();
   controles();
 }
 // A mensagem que não chegou a ir ao servidor (a tela falhou, ou a conferência da conta recusou): a fala e o "pensando" saem, e o
@@ -3649,7 +3751,6 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   const doMeio = fecharNoMeio(id, { lidas });
   const cortado = e.cortes?.length > 0;
   const extra = passosValidos({ passos: e.passos.map(paraGravar), t0: e.t0, trace: traceParaGravar(e), pensamento: e.pensamento, aprovacoes: e.aprovacoes, prints: e.prints, duracao: Date.now() - ((cortado && passos.inicioDaParte?.()) || (passos.desde?.() ?? Number(pendente.dataset.desde))), parado: r.parado === true });
-  pendente.remove();
   const custo = Number.isFinite(r.custo) ? { custo: r.custo, modelo: r.modelo ?? undefined } : {};
   const mensagem = { role: 'assistant', texto: r.mensagem, ...extra, ...custo, ...usoValido(r) };
   const pedindo = extra.aprovacoes?.findLast(a => a.estado === 'pendente');
@@ -3659,7 +3760,7 @@ async function concluir(id, r, { passos, pendente, guardados }) {
   // logo depois da final, como a conversa gravada (troca-do-turno.mjs).
   const aoMeio = respostaAoMeioDe(r);
   if (aoMeio) troca.push(aoMeio);
-  if (conversa !== id) { emCurso.delete(id); for (const m of troca) anexarFora(id, m); if (pedindo) chamarAtencao(pedindo); return; }
+  if (conversa !== id) { pendente.remove(); emCurso.delete(id); for (const m of troca) anexarFora(id, m); if (pedindo) chamarAtencao(pedindo); return; }
   if (cortado) {
     fecharCriacao();
     // A tela é redesenhada pela conversa gravada: o que fica é o que volta ao recarregar.
@@ -3668,14 +3769,18 @@ async function concluir(id, r, { passos, pendente, guardados }) {
     if (atuais.length > MAX_MSGS) atuais = atuais.slice(-MAX_MSGS);
     emCurso.delete(id); persistir();
     const entrada = hist.itens.find(h => h.id === id);
-    if (entrada) mostrar(entrada);
+    await fecharNoLugar(id, pendente, () => { if (entrada) mostrar(entrada); });
     rolar(true); agendarSkills(); pintarPropostas();
     if (pedindo) chamarAtencao(pedindo);
     return;
   }
   fecharCriacao();
-  const fala = desenhar('assistant', r.mensagem, false, null, [], custo.custo != null ? { valor: custo.custo, modelo: custo.modelo } : null);
-  anexarPassos(fala, { ...extra, ...custo, texto: r.mensagem });
+  // A resposta entra no bloco ao vivo, no mesmo lugar: o texto que estava sendo escrito vira o gravado sem sair da tela.
+  const pronta = montarFala('assistant', r.mensagem, false, null, [], custo.custo != null ? { valor: custo.custo, modelo: custo.modelo } : null);
+  pronta.dataset.hora = String(Date.now());
+  anexarPassos(pronta, { ...extra, ...custo, texto: r.mensagem });
+  const fala = pendente.isConnected ? noLugarDaFala(pendente, pronta) : (pendente.remove(), $('conversa').insertBefore(pronta, $('esteira-ponta')));
+  separarDepois(); travarPerguntas(); rolar();
   if (aoMeio) desenhar('assistant', aoMeio.texto);
   // Teto do Claude batido (ou banco fora): o servidor respondeu com o padrão; o seletor acompanha e avisa.
   if (r.aviso) { usarModelo(r.escolha?.modelo, r.escolha?.esforco); erroDoChat(r.aviso); }
@@ -3987,7 +4092,6 @@ async function terminarRemoto(id, t, falha) {
   const local = hist.itens.find(x => x.id === id), pergunta = local?.mensagens.at(-1)?.role === 'user' ? local.mensagens.at(-1) : null;
   let salva = null;
   try { await gravando; salva = (await lerHist()).itens.find(x => x.id === id) ?? null; } catch { /* sem banco: trata como sem resposta */ }
-  t.pendente.remove(); // só depois de ler: o texto que estava sendo escrito não some antes da resposta chegar
   const respondeu = salva && salva.mensagens.at(-1)?.role === 'assistant' && salva.mensagens.length > (local?.mensagens.length ?? 1) - 1;
   if (restoDoMeio.length) { noMeio.set(id, restoDoMeio); fecharNoMeio(id, { falhou: !respondeu }); }
   if (respondeu) {
@@ -4008,10 +4112,12 @@ async function terminarRemoto(id, t, falha) {
     const entrada = { ...salva, mensagens };
     hist.itens = hist.itens.some(x => x.id === id) ? hist.itens.map(x => x.id === id ? entrada : x) : [entrada, ...hist.itens];
     if (Object.keys(extra).length) enfileirar('/api/conversas/salvar', { id, titulo: entrada.titulo, projeto: entrada.projeto ?? null, modelo: entrada.modelo ?? null, esforco: entrada.esforco ?? null, contaClaude: entrada.contaClaude ?? null, ...daConversa(), mensagens });
-    if (conversa === id) { mostrar(entrada); inicio(); rolar(true); } else prontas.add(id);
+    // A resposta entra no bloco ao vivo, no mesmo lugar (turnoFechando): o texto que estava sendo escrito não some.
+    if (conversa === id) await fecharNoLugar(id, t.pendente, () => { mostrar(entrada); inicio(); rolar(true); }); else { t.pendente.remove(); prontas.add(id); }
     const pedindo = extra.aprovacoes?.findLast(a => a.estado === 'pendente');
     if (pedindo) chamarAtencao(pedindo);
   } else {
+    t.pendente.remove();
     // Sem resposta: a pergunta fica na conversa, marcada, com o motivo e "Tentar de novo" (como no envio desta página).
     const motivo = t.cancelado ? 'Pedido cancelado.' : motivoDaFalha({ message: falha || '' });
     const alvo = conversa === id ? (atuais.at(-1)?.role === 'user' ? atuais.at(-1) : null) : pergunta;
@@ -4042,15 +4148,94 @@ const rotinaValida = (r) => (r && typeof r === 'object' && typeof r.nome === 'st
 const mensagensDe = (entrada) => entrada.mensagens
   .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.texto === 'string')
   .map(m => ({ role: m.role, texto: m.texto, skill: typeof m.skill === 'string' ? m.skill : undefined, anexos: anexosValidos(m.anexos), ...passosValidos(m), ...custoValido(m), ...usoValido(m), ...(Number.isFinite(m.quando) && { quando: m.quando }), ...(m.role === 'assistant' && m.resumo === true && { resumo: true }), ...(m.voz === true && { voz: true }), ...(m.role === 'assistant' && m.andamento === true && { andamento: true }), ...(m.role === 'assistant' && m.interrompido === true && { interrompido: true, continuar: typeof m.continuar === 'string' && m.continuar.trim() ? m.continuar.slice(0, 8000) : 'Continue de onde parou.' }), ...(m.role === 'assistant' && typeof m.sessao === 'string' && { sessao: m.sessao, ...(Number.isSafeInteger(m.trecho) && m.trecho > 0 && { trecho: m.trecho }) }), ...(m.role === 'user' && rotinaValida(m.rotina) && { rotina: rotinaValida(m.rotina) }), ...(m.role === 'user' && typeof m.meio === 'string' && /^[\w-]{1,64}$/.test(m.meio) && { meio: m.meio }), ...(m.role === 'user' && m.naoLida === true && { naoLida: true, ...(typeof m.motivo === 'string' && m.motivo.trim() && { motivo: m.motivo.trim().slice(0, 300) }) }) }));
-function desenharSalva(m) {
-  const d = desenhar(m.role, m.texto, false, m.skill, m.anexos, m.custo != null ? { valor: m.custo, modelo: m.modelo } : null);
+function desenharSalva(m, antes = $('esteira-ponta')) {
+  const d = montarSalva(m);
+  $('conversa').insertBefore(d, antes);
+  travarPerguntas();
+  if (!trocandoEco) rolar(m.role === 'user');
+  if (m.role === 'assistant') anexarAprovacoes(d, m.aprovacoes);
+  return d;
+}
+// A fala gravada pronta, fora da tela: entra direto no lugar dela (entrar e depois mudar de lugar é sair da tela e voltar).
+function montarSalva(m) {
+  const d = montarFala(m.role, m.texto, false, m.skill, m.anexos, m.custo != null ? { valor: m.custo, modelo: m.modelo } : null);
+  separarDepois();
   d.dataset.quando = Number.isFinite(m.quando) ? m.quando : 0; d.dataset.hora = d.dataset.quando;
+  d._salva = true; d._sig = JSON.stringify(m);
   if (m.resumo) marcarResumo(d);
   if (m.rotina) marcarRotina(d, m.rotina);
   if (m.naoLida) { d._m = m; d.classList.add('nao-lida'); }
   if (m.meio) d.dataset.meio = m.meio; // a mensagem que o card leu no meio da etapa: a parte de antes vai acima dela (completarTraces)
-  if (m.role === 'assistant') { d._m = m; marcarSoBloco(d, m); if (m.andamento) d.classList.add('andamento'); if (m.interrompido) d.classList.add('interrompido'); anexarPassos(d, m); anexarAprovacoes(d, m.aprovacoes); }
+  if (m.role === 'assistant') { d._m = m; marcarSoBloco(d, m); if (m.andamento) d.classList.add('andamento'); if (m.interrompido) d.classList.add('interrompido'); anexarPassos(d, m); }
   return d;
+}
+// O bloco ao vivo do turno que acabou de terminar, à espera da fala gravada dele: ela entra nele, no mesmo lugar, e a tela
+// nunca fica um quadro sem o texto que estava ao vivo nem com ele duas vezes. Por conversa: { el, resposta, virou }.
+const turnoFechando = new Map();
+async function fecharNoLugar(id, pendente, fazer) {
+  turnoFechando.set(id, { el: pendente, resposta: null, virou: false });
+  try { await fazer(); } finally {
+    const f = turnoFechando.get(id); turnoFechando.delete(id);
+    if (!f?.virou) pendente.remove();
+  }
+}
+// A fala que já está na tela recebe a gravada no mesmo elemento. A que entrou ao vivo (a do dono no envio, a resposta no fim do
+// turno) só ganha o que a gravada sabe a mais; a gravada que mudou é redesenhada dentro dele.
+function atualizarSalva(el, m) {
+  const sig = JSON.stringify(m);
+  if (el._vivo) { el._vivo = false; const f = turnoFechando.get(conversa); if (f) f.virou = true; noLugarDaFala(el, montarSalva(m)); if (m.role === 'assistant') anexarAprovacoes(el, m.aprovacoes); return; }
+  if (el._sig === sig) return;
+  if (el._sig === undefined) {
+    el._salva = true; el._sig = sig;
+    if (Number.isFinite(m.quando)) el.dataset.quando = String(m.quando);
+    if (m.meio) el.dataset.meio = m.meio;
+    if (m.naoLida) { el._m = m; el.classList.add('nao-lida'); }
+    if (m.role === 'assistant') {
+      el._m = m; marcarSoBloco(el, m); if (m.andamento) el.classList.add('andamento'); if (m.interrompido) el.classList.add('interrompido');
+      if (!el.querySelector('.cv-cartao') && m.passos?.length) anexarPassos(el, m);
+    }
+    return;
+  }
+  noLugarDaFala(el, montarSalva(m));
+  if (m.role === 'assistant') anexarAprovacoes(el, m.aprovacoes);
+}
+// `el` passa a ser a fala `novo` sem sair da tela (a fala ao vivo vira a gravada; a gravada que mudou se redesenha).
+function noLugarDaFala(el, novo) {
+  clearInterval(el._relogio); el._relogio = null;
+  // O bloco de passos que a pessoa abriu (ou fechou) ao vivo fica como ela deixou.
+  const antes = el.querySelector(':scope > .cv-cartao .cv-cartao-passos'), depois = novo.querySelector(':scope > .cv-cartao .cv-cartao-passos');
+  if (antes && depois) depois.open = antes.open;
+  el.className = novo.className;
+  for (const k of Object.keys(el.dataset)) delete el.dataset[k];
+  Object.assign(el.dataset, novo.dataset);
+  el.replaceChildren(...novo.childNodes);
+  for (const k of ['_m', '_base', '_texto', '_sig', '_salva', '_parte']) el[k] = novo[k];
+  el._turno = undefined;
+  return el;
+}
+// A conversa relida é a mesma da tela: cada fala gravada acha a dela (a mesma chave) e fica; a nova entra no lugar dela, a que
+// saiu da conversa gravada sai da tela. O que não é fala gravada (o bloco ao vivo, as do meio que esperam, os blocos das partes do
+// card) fica onde está. Devolve as falas, na ordem.
+function pintarFalas(msgs) {
+  const c = $('conversa'), vivo = emCurso.get(conversa)?.pendente, pensando = pensandoDoCard.get(conversa)?.el;
+  const chaves = chavesDasFalas(msgs, m => baseDaFala(m.role, m.texto)), bases = new Set(chaves.map(k => k.slice(0, k.lastIndexOf('#'))));
+  const esperam = new Set(itensNoMeio(conversa).map(x => x.el).filter(Boolean)), vezes = new Map();
+  const atuaisNaTela = [...c.querySelectorAll(':scope > .cv-msg:not(.digitando)')].filter(el => el._base !== undefined && !esperam.has(el) && (el._salva || bases.has(el._base)));
+  for (const el of atuaisNaTela) { const n = vezes.get(el._base) ?? 0; vezes.set(el._base, n + 1); el._lugar = `${el._base}#${n}`; }
+  // O bloco ao vivo do turno que fechou vira a última fala do agente que a tela ainda não tem.
+  const f = turnoFechando.get(conversa);
+  if (f?.el.isConnected && !f.virou && !atuaisNaTela.includes(f.el)) {
+    const tem = new Set(atuaisNaTela.map(el => el._lugar));
+    const k = chaves.findLast((c, i) => msgs[i].role === 'assistant' && !msgs[i].andamento && !tem.has(c));
+    if (k) { f.el._lugar = k; f.el._vivo = true; atuaisNaTela.push(f.el); }
+  }
+  const fim = vivo?.isConnected ? vivo : pensando?.isConnected ? pensando : $('esteira-ponta');
+  const novas = [];
+  const pares = msgs.map((m, i) => ({ m, k: chaves[i] }));
+  const els = reconciliar(c, pares, { chave: x => x.k, atuais: atuaisNaTela, fim, criar: x => { const d = montarSalva(x.m); novas.push([d, x.m]); return d; }, atualizar: (el, x) => atualizarSalva(el, x.m) });
+  separarDepois(); travarPerguntas();
+  for (const [d, m] of novas) if (m.role === 'assistant') anexarAprovacoes(d, m.aprovacoes);
+  return els;
 }
 // O painel reiniciou no meio de uma resposta e não deu para retomar sozinho (site/servidor/retomar-chat.mjs): o aviso é a última
 // fala e ganha Continuar, que manda o pedido de continuar (com o que o dono escreveu no meio e ele não leu) como uma mensagem.
@@ -4101,11 +4286,14 @@ function pintarMandar(falas) {
   ultima.after(pe);
 }
 function mostrar(entrada) {
+  // A mesma conversa de novo (releitura, fim do turno): acrescenta ou atualiza no lugar. Outra conversa: desenha do zero.
+  const mesma = Boolean(conversa) && entrada.id === conversa && $('conversa').querySelector(':scope > .cv-msg') !== null;
   if (telaAtual) { telaAtual = null; pintarTela(); }
   conversa = entrada.id; marcarVendo(); contaFixa = typeof entrada.contaClaude === 'string' ? entrada.contaClaude : null; projetoAtual = entrada.projeto ?? null; somenteLeitura = canalDeZap(entrada.canal); canalAtual = somenteLeitura ? entrada.canal : null; aprovZap = []; aprovVivo = []; pintarCanal(); pintarProjeto(); navegadoresDisp = []; navegadorAtual = 'nenhum';
   atuais = mensagensDe(entrada);
-  $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando').forEach(n => n.remove());
-  const divs = atuais.map(desenharSalva);
+  let divs;
+  if (mesma) divs = pintarFalas(atuais);
+  else { $('conversa').querySelectorAll('.cv-msg, .cv-aprov, .cv-skill, .cv-aviso-motor, .cv-quando').forEach(n => n.remove()); divs = atuais.map(m => desenharSalva(m)); }
   pintarContinuar();
   completarTraces(entrada.id);
   agendarSkills();
@@ -4113,15 +4301,16 @@ function mostrar(entrada) {
   // Ainda respondendo: a bolha com os passos ao vivo volta para baixo da pergunta, já antes da ponta (o observador moveria de
   // novo). Pôr de volta zera a rolagem da caixa de passos aberta: ao vivo, ela volta para o fim, como ao abrir.
   const vivo = emCurso.get(entrada.id)?.pendente;
-  if (vivo) { $('conversa').insertBefore(vivo, $('esteira-ponta')); for (const d of vivo.querySelectorAll('.cv-cartao-dentro')) d.scrollTop = d.scrollHeight; }
+  if (vivo && !vivo.isConnected) { $('conversa').insertBefore(vivo, $('esteira-ponta')); for (const d of vivo.querySelectorAll('.cv-cartao-dentro')) d.scrollTop = d.scrollHeight; }
   // O "pensando" da fala do dono num card (ainda sem etapa) volta com ela; com a resposta já na conversa, ele sai.
   const pensando = vivo ? null : pensandoDoCard.get(entrada.id)?.el;
-  if (pensando) { if (atuais.at(-1)?.role === 'user') { pensando.classList.add('sem-entrada'); $('conversa').insertBefore(pensando, $('esteira-ponta')); } else tirarPensandoDoCard(entrada.id); }
+  if (pensando) { if (atuais.at(-1)?.role !== 'user') tirarPensandoDoCard(entrada.id); else if (!pensando.isConnected) { pensando.classList.add('sem-entrada'); $('conversa').insertBefore(pensando, $('esteira-ponta')); } }
   // As do meio do turno em curso voltam com ele: as lidas e os blocos que elas fecharam antes do bloco vivo, na ordem em que
   // aconteceram (acompanhar, repor); as que esperam, depois dele.
   const repostas = vivo ? emCurso.get(entrada.id)?.passos?.repor?.(vivo) : false;
   for (const x of itensNoMeio(entrada.id)) {
     if (!x.el) { if (!x.lida) desenharNoMeio(entrada.id, x); continue; }
+    if (x.el.isConnected) continue; // já no lugar: não sai da tela para voltar
     if (x.lida && vivo) { if (!repostas || !x.el.isConnected) vivo.before(x.el); } else $('conversa').insertBefore(x.el, $('esteira-ponta'));
   }
   fecharTroca();

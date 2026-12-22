@@ -210,7 +210,7 @@ test('aprovacaoValida: a linha Mensagem vai inteira (até 2000), as outras segue
   assert.equal(a.detalhes[2][1].length, 200);
 });
 
-test('juntar: `parcial` guarda o acumulado (troca, não soma) e sai quando o texto vira definitivo, passo ou fim', () => {
+test('juntar: `parcial` guarda o acumulado (troca, não soma) e sai quando o texto vira definitivo ou passo; o fim não o apaga', () => {
   const e = juntar(novoPassos(), [{ tipo: 'inicio' }, { tipo: 'parcial', texto: 'Olá' }, { tipo: 'parcial', texto: 'Olá, tudo' }]);
   assert.equal(e.parcial, 'Olá, tudo');
   assert.deepEqual(e.passos, []); // o parcial não é passo
@@ -221,7 +221,7 @@ test('juntar: `parcial` guarda o acumulado (troca, não soma) e sai quando o tex
   juntar(e, [{ tipo: 'parcial', texto: 'Vou ler' }, { tipo: 'passo', fase: 'inicio', id: 'a', rotulo: 'Lendo' }]);
   assert.equal(e.parcial, '');
   juntar(e, [{ tipo: 'parcial', texto: 'Pronto' }, { tipo: 'fim' }]);
-  assert.equal(e.parcial, '');
+  assert.equal(e.parcial, 'Pronto'); // fica na tela até a resposta gravada entrar no lugar dele
   juntar(e, [{ tipo: 'parcial', texto: 'resto' }, { tipo: 'inicio' }]);
   assert.equal(e.parcial, '');
 });

@@ -4883,12 +4883,14 @@ test('botão de ir ao fim: cantos de 8px com o texto e só com a seta, que mede 
 
 // ---- Tela sem piscar (21 dez, card 21): o que já está na tela fica; o novo só entra ou muda no lugar, em todo agente ----
 // O observador conta os elementos tirados da conversa e da ponta do card (mover também tira: sai e entra de novo). Com `texto`,
-// confere a cada mudança se ele segue visível na conversa depois da primeira vez que apareceu.
+// confere a cada mudança se ele segue visível como fala depois da primeira vez que apareceu.
 const vigiarTela = (p, texto = null) => p.evaluate((texto) => {
   const c = document.getElementById('conversa'), ponta = document.getElementById('esteira-ponta');
   const v = window.__vigia = { saiu: [], mudancas: 0, sem: [], viu: false };
   const nome = (n) => `${[...n.classList].join('.')}|${(n.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 60)}`;
-  const olhar = () => { if (!texto) return; v.mudancas++; if (c.innerText.includes(texto)) v.viu = true; else if (v.viu) v.sem.push(v.mudancas); };
+  // Visível como fala: no texto ao vivo ou no corpo de uma fala, não só como título de um bloco de passos.
+  const aVista = () => [...c.querySelectorAll('.cv-parcial, :scope > .cv-msg:not(.digitando) > .cv-corpo')].some((e) => e.innerText.includes(texto));
+  const olhar = () => { if (!texto) return; v.mudancas++; if (aVista()) v.viu = true; else if (v.viu) v.sem.push(v.mudancas); };
   new MutationObserver((ms) => {
     for (const m of ms) if (m.type === 'childList' && (m.target === c || m.target === ponta)) for (const n of m.removedNodes) if (n.nodeType === 1 && !n.matches('.cv-quando')) v.saiu.push(nome(n));
     olhar();
@@ -4924,7 +4926,7 @@ test('sem piscar: o card relido a cada 3 s, sem mudança que se veja, não tira 
 });
 
 test('sem piscar: o card muda (etapa nova, relatório novo, aviso novo) e o que já estava fica o mesmo elemento; só o novo entra', { ...sem, timeout: 60_000 }, async (t) => {
-  const msgs = MENSAGENS_T1(), estado = { card: CARD_CHEIO({ relatorios: { qa: RELATORIOS_ANTIGOS.qa, review: null }, achados: [] }) };
+  const msgs = MENSAGENS_T1(), estado = { card: CARD_CHEIO({ relatorios: { qa: RELATORIOS_ANTIGOS.qa, review: null }, achados: null, arquivos: { ...ARQUIVOS_T1, review: '' } }) };
   const r = await abrir(t, DO_CARD, { preparar: comMensagens(estado, msgs) });
   await r.p.locator('.es-qa').waitFor();
   await r.p.waitForTimeout(500);
@@ -5060,6 +5062,8 @@ for (const jeito of ['ele leu depois da resposta do envio', 'ele leu antes da re
     if (segurado) {
       await segurado.chegada;
       lote.push(...leu);
+      await r.p.waitForTimeout(1500);
+      console.log('DUMP', await r.p.evaluate(() => [...document.querySelector('#conversa').children].map((n) => `${n.className}|${n.dataset.meio ?? ''}|${n.dataset.corte ?? ''}|${n.textContent.slice(0, 40)}`).join('\n')));
       await pensandoLogoDepois(r.p, FALA);
       lote.push({ tipo: 'parcial', texto: RESPOSTA });
       await r.p.waitForTimeout(800);
