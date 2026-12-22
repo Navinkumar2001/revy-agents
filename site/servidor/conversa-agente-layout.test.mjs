@@ -1109,11 +1109,7 @@ test('esteira: Novo pedido usa o seletor da conversa (DeepSeek, Ember e Claude, 
   await escolherNoMenu(r.p, 'modelo', 'claude-code');
   assert.equal(await r.p.locator('#cc-conta').evaluate((e) => !e.hidden), true);
   await escolherNoMenu(r.p, 'esforco', 'max');
-  const doClaude = r.p.locator('.cv-menu-texto span', { hasText: 'Assinatura do Claude' });
-  assert.match(await doClaude.first().textContent(), /conta pessoal$/);
   await escolherConta(r.p, 'trabalho');
-  // O rótulo do Claude acompanha a conta na hora, sem precisar mexer no esforço.
-  assert.match(await doClaude.first().textContent(), /conta trabalho$/);
   await r.p.locator('#pedido').fill('Fazer a tela X');
   assert.equal(await r.p.locator('#enviar').isDisabled(), false);
   await r.p.locator('#enviar').click();

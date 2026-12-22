@@ -3846,7 +3846,7 @@ async function enviar(evento, daFila) {
     r = await envio();
     limparFechando();
     // O servidor achou a conta pedida fora do registro e usou outra: a conversa segue nela, e o aviso fica à vista.
-    if (r?.escolha?.avisoConta && conversa === id) { contaFixa = r.escolha.conta; pintarModelo(); avisoConta = r.escolha.avisoConta; pintarConta(); }
+    if (r?.escolha?.avisoConta && conversa === id) { contaFixa = r.escolha.conta; pintarEstadoClaudeCode(); avisoConta = r.escolha.avisoConta; pintarConta(); }
     await concluir(id, r, { passos, pendente, guardados });
   } catch (e) {
     limparFechando();
@@ -4738,7 +4738,7 @@ $('chip-projeto').querySelector('button').addEventListener('click', () => { esco
 $('usar-skill').addEventListener('click', () => { menuMais.fechar(); if (!$('pedido').value.startsWith('/')) $('pedido').value = `/${$('pedido').value}`; $('pedido').focus(); controles(); atualizarSlash(); });
 $('anexar').addEventListener('click', () => menuMais.fechar());
 // Escolher a conta à mão fixa a conta na conversa: skill e projeto não mudam mais o seletor.
-$('escolher-conta').addEventListener('change', e => { contaFixa = e.target.value; pintarModelo(); persistir({ escolha: true }); });
+$('escolher-conta').addEventListener('change', e => { contaFixa = e.target.value; pintarEstadoClaudeCode(); persistir({ escolha: true }); });
 $('escolher-versao').addEventListener('change', e => {
   if (!comEsteira()) { pedirTroca(e.target.value); return; }
   escolhaDoPedido = { modelo: e.target.value, esforco: esforcoAtual }; pintarModeloDaEsteira(); lembrarEscolha();
