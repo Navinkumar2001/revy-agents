@@ -200,12 +200,15 @@ test("painel: sem Claude logado e com a chave do DeepSeek, a rotina roda no Deep
   }
 });
 
-test("painel: com o Claude logado, sem a chave, ou com o Claude escolhido no agente, a rotina não troca de modelo", async (t) => {
+test("painel: com o Claude logado ou sem a chave, a rotina não troca de modelo", async (t) => {
   for (const p of [comLogin("logado")(t), comLogin("ausente", undefined, {})(t)]) {
     await p.chat.enfileirar(DO_DEV, { agora: T });
     await p.executor.tique();
     assert.equal(p.pedidos[0].modelo, "claude-code");
   }
+});
+
+test("painel: com o Claude escolhido na ficha da Prospecção, a rotina não troca de modelo", async (t) => {
   const escolhido = painel(t, { bloco: { modelo: "claude-code" }, env: { OPENCODE_API_KEY: "chave" }, estado: async () => ({ estado: "ausente", dica: "" }) });
   await escolhido.chat.enfileirar(CRON, { agora: T });
   await escolhido.executor.tique();

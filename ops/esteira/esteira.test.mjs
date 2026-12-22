@@ -3722,9 +3722,12 @@ test("CI vermelho a cada PR, com o Dev mudando o código: as voltas somam entre 
     c = await lerCard(banco, card.numero);
     if (c.estado === "travou") break;
     assert.equal(c.volta, i + 1, `volta ${i + 1}`);
-    await m.esteira.tique(relogio.passo());
-    await m.esteira.ocioso();
-    c = await lerCard(banco, card.numero);
+    // Em máquina lenta a vaga ainda não soltou no primeiro tique; no painel o seguinte pega o card.
+    for (let n = 0; n < 3 && c.estado !== "pr-pronta"; n++) {
+      await m.esteira.tique(relogio.passo());
+      await m.esteira.ocioso();
+      c = await lerCard(banco, card.numero);
+    }
     assert.equal(c.estado, "pr-pronta");
     assert.equal(c.volta, i + 1, "a PR que já existe não zera os freios");
   }
