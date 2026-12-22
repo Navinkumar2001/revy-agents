@@ -2,7 +2,7 @@
 // só muda o que quer, e o bloco gravado é sempre completo (mescla por cima do padrão).
 import { erro, ID_CONTA, ehObjeto as objeto } from "../comum/util.mjs";
 export { pastaDaProspeccao } from "../comum/cliente.mjs";
-import { CLAUDE_CODE, ehClaudeCode } from "../agente/modelo.mjs";
+import { CLAUDE_CODE, ehClaudeCodeOpencode } from "../agente/modelo.mjs";
 
 const congelar = (o) => { for (const v of Object.values(o)) if (v !== null && typeof v === "object") congelar(v); return Object.freeze(o); };
 
@@ -81,7 +81,7 @@ function validarEscada(e) {
 
 export function validarProspeccao(v) {
   return mesclar(v, PROSPECCAO_PADRAO, "A prospecção", {
-    modelo: (m) => { if (typeof m !== "string" || !ehClaudeCode(m)) throw erro(400, "O modelo da prospecção deve ser DeepSeek, Ember ou Claude."); return m; },
+    modelo: (m) => { if (m !== CLAUDE_CODE.ref && !(typeof m === "string" && ehClaudeCodeOpencode(m))) throw erro(400, "O modelo da prospecção deve ser DeepSeek, Ember ou Claude."); return m; },
     esforco: (e) => { if (e !== null && !CLAUDE_CODE.esforcos.includes(e)) throw erro(400, "O esforço da prospecção deve ser um do Claude Code."); return e; },
     conta: (c) => { if (c !== null && !(typeof c === "string" && ID_CONTA.test(c))) throw erro(400, "A conta da prospecção é inválida."); return c; },
     busca: (b, base) => mesclar(b, base, "A busca", { profundidade: faixa("A profundidade da busca", 1, 20) }),

@@ -44,6 +44,16 @@ test('frase de produto: diz o modelo que falhou e o que fazer; Claude só quando
   for (const f of [fraseDaFalhaDefinitiva(OPENCLAW_410, 'opencode-go/muse-ember-1.1', {}), fraseDaFalhaDefinitiva('API Error: 400 x', 'claude-code-deepseek', {})]) assert.doesNotMatch(f, /Claude|OpenClaw|OpenCode|HTTP|410|400/);
 });
 
+// Os textos do claude 2.1.354 quando a conta não tem o modelo pedido no --model.
+test('Claude com versão: a frase diz qual falhou, também com o texto do próprio claude', () => {
+  assert.equal(nomeDoModelo('claude-code:opus', {}), 'Claude Opus');
+  assert.equal(nomeDoModelo('sonnet', {}), 'Claude Sonnet', 'o card roda perguntas, testes e revisão no alias');
+  assert.equal(fraseDaFalhaDefinitiva('API Error: 404 model not found', 'claude-code:fable', {}), 'O Claude Fable saiu do ar. Escolha outro no seletor.');
+  for (const t of ['API Error: 403 forbidden', "There's an issue with the selected model (claude-fable-5-2). It may not exist or you may not have access to it. Run /model to pick a different model.", 'Claude Fable is not available with the Claude Pro plan. If you have updated your subscription plan recently, run /logout and /login for the plan to take effect.']) {
+    assert.match(fraseDaFalhaDefinitiva(t, 'claude-code:fable', {}), /^O Claude Fable recusou o acesso\..*escolha outro no seletor\.$/, t);
+  }
+});
+
 test('o aviso do OpenClaw no lugar da fala é falha, não resposta', () => {
   assert.equal(ehFalhaDoGateway(OPENCLAW_410), true);
   assert.equal(ehFalhaDoGateway('⚠️ LLM request failed: provider rejected the request schema or tool payload.'), true);

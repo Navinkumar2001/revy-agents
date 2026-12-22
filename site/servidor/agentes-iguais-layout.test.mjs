@@ -71,7 +71,7 @@ async function abrir(t, caminho, { tema = 'light', largura = 1440, altura = 900,
   await p.locator('#workspace:not(.carregando)').waitFor();
   await p.locator('#escolher-modelo option').first().waitFor({ state: 'attached' });
   await p.waitForTimeout(300);
-  return { p, erros, salvos };
+  return { p, erros, salvos, url };
 }
 const abrirSeletor = async (p) => { if ((await p.locator('#seletor').getAttribute('aria-expanded')) !== 'true') await p.locator('#seletor').click(); await p.locator('#menu-modelo').waitFor({ state: 'visible' }); };
 const semMotor = (t) => assert.doesNotMatch(t.join(' '), /claude code|openclaw|opencode|gateway|terminal/i);
@@ -96,6 +96,48 @@ test('o mesmo seletor em agentes inventados de cada tipo: mesmos nomes e ordem, 
     await p.keyboard.press('Escape');
     assert.deepEqual(erros, [], id);
   }
+});
+
+test('versões do Claude em cada tipo de agente: a de fábrica marcada, trocar mantém o menu e o esforço, e outro aparelho lembra', sem, async (t) => {
+  for (const id of [COMUM, DEV, VENDE]) for (const largura of [1440, 390]) {
+    const { p, erros, url } = await abrir(t, `/conversa?agente=${id}`, { largura, altura: 900 });
+    const versoes = () => p.locator('#lista-versoes [role=radio]').evaluateAll((l) => l.map((b) => [b.textContent, b.getAttribute('aria-checked')]));
+    const menuAberto = () => p.locator('#menu-modelo').isVisible();
+    await abrirSeletor(p);
+    await p.locator('#lista-modelos [data-modelo^="opencode-go/deepseek"], #lista-modelos [data-modelo="claude-code-deepseek"]').click();
+    assert.equal(await p.locator('#lista-versoes').isVisible(), false, `${id}: DeepSeek não tem versões`);
+    await p.locator('#lista-modelos [data-modelo="claude-code"]').click();
+    assert.equal(await menuAberto(), true, `${id}: tocar em Claude não fecha o menu`);
+    assert.deepEqual(await versoes(), [['Opus', 'true'], ['Sonnet', 'false'], ['Haiku', 'false'], ['Fable', 'false']], id);
+    await p.locator('#lista-esforcos [data-esforco="max"]').click(); // o esforço fecha o menu, como antes
+    await abrirSeletor(p);
+    await p.locator('#lista-versoes [data-versao="claude-code:haiku"]').click();
+    assert.equal(await menuAberto(), true, `${id}: tocar na versão não fecha o menu`);
+    assert.deepEqual((await versoes()).filter(([, v]) => v === 'true'), [['Haiku', 'true']]);
+    assert.equal(await p.locator('#lista-esforcos [aria-checked=true]').getAttribute('data-esforco'), 'max', `${id}: o esforço não muda`);
+    // O botão do campo: inteiro, sem cortar nem rolar a página; no celular, sem o esforço.
+    const botao = p.locator('#seletor');
+    assert.equal((await botao.innerText()).replace(/\s+/g, ' ').trim(), largura === 390 ? 'Claude Haiku' : 'Claude Haiku · Máximo', id);
+    assert.match(await botao.getAttribute('aria-label'), /^Modelo e esforço: Claude Haiku, máximo/);
+    assert.ok(await p.locator('.cv-seletor-nome').evaluate((e) => e.scrollWidth <= e.clientWidth), `${id} ${largura}: o nome não é cortado`);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await p.waitForFunction(async (qual) => (await (await fetch('/api/perfil')).json()).escolhas?.[qual]?.modelo === 'claude-code:haiku', id);
+    const ctx = await navegador.newContext({ viewport: { width: 1440, height: 900 }, locale: 'pt-BR', reducedMotion: 'reduce' }); t.after(() => ctx.close());
+    await ctx.addCookies(await p.context().cookies());
+    const outro = await ctx.newPage(); await outro.route('**/api/esteira/**', (rota) => rota.fulfill({ json: rota.request().url().endsWith('/opcoes') ? OPCOES : { cards: [] } }));
+    await outro.goto(`${url}/conversa?agente=${id}`);
+    await outro.waitForFunction(() => /Claude Haiku, máximo/.test(document.querySelector('#seletor').getAttribute('aria-label')));
+    assert.deepEqual(erros, [], id);
+    await p.context().close(); await ctx.close();
+  }
+});
+
+test('BRAIN_CLAUDE_MODELO fora das quatro: nenhuma versão vem marcada e o botão diz só Claude', sem, async (t) => {
+  const { p } = await abrir(t, `/conversa?agente=${DEV}`, { env: { OPENCODE_API_KEY: 'k', BRAIN_CLAUDE_MODELO: 'conta' } });
+  await abrirSeletor(p);
+  assert.equal(await p.locator('#lista-versoes [role=radio]').count(), 4);
+  assert.equal(await p.locator('#lista-versoes [aria-checked=true]').count(), 0);
+  assert.equal(await p.locator('.cv-seletor-nome').textContent(), 'Claude');
 });
 
 test('sem a chave do DeepSeek: em todo tipo DeepSeek e Ember aparecem apagados com o mesmo aviso, e o marcado é o Claude', sem, async (t) => {

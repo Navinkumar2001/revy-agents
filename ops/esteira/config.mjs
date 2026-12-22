@@ -1,7 +1,7 @@
 // Config da esteira (pedido -> PR) do agente Desenvolvedor: etapas, freios, modelos e as regras de repo, push, main e brain.
 import { spawnSync } from "node:child_process";
 import { erro, ehObjeto as objeto } from "../comum/util.mjs";
-import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCodeOpencode, temClaudeCodeDeepseek, seletorDoTipo } from "../agente/modelo.mjs";
+import { CLAUDE_CODE, CLAUDE_CODE_DEEPSEEK, CLAUDE_CODE_EMBER, SEM_CHAVE_DO_DEEPSEEK, ehClaudeCodeOpencode, nomeDaVersao, temClaudeCodeDeepseek, seletorDoTipo, versaoDoClaude } from "../agente/modelo.mjs";
 import { raizDoWorkspace } from "../comum/raizes.mjs";
 import { nivelDo } from "./nivel.mjs";
 
@@ -87,12 +87,13 @@ export const modelosDaEsteira = (env = process.env) =>
   seletorDoTipo("desenvolvedor", { env }).modelos.filter((m) => m.disponivel).map(({ ref, nome, esforcos, padrao }) => ({ ref, nome, esforcos, padrao }));
 // Sem modelo, o Claude Code; sem esforço, o padrão do modelo. O resto dá 400.
 export function escolhaDoCard({ modelo, esforco } = {}, env = process.env) {
-  const m = DA_ESTEIRA.find((x) => x.ref === (modelo ?? CLAUDE_CODE.ref));
+  const ref = modelo ?? CLAUDE_CODE.ref;
+  const m = versaoDoClaude(ref) ? CLAUDE_CODE : DA_ESTEIRA.find((x) => x.ref === ref);
   if (!m) throw erro(400, "Modelo inválido.");
   if (ehClaudeCodeOpencode(m.ref) && !temClaudeCodeDeepseek(env)) throw erro(400, SEM_CHAVE_DO_DEEPSEEK);
   const e = esforco ?? m.padrao;
   if (!m.esforcos.includes(e)) throw erro(400, "Esforço indisponível para esse modelo.");
-  return { modelo: m.ref, esforco: e };
+  return { modelo: ref, esforco: e };
 }
 // Os esforços que o modelo do card aceita: os do modelo da esteira, ou os do Claude Code (card antigo sem modelo ou com alias).
 export const esforcosDoCard = (modelo) => [...(DA_ESTEIRA.find((m) => m.ref === modelo) ?? CLAUDE_CODE).esforcos];
@@ -107,10 +108,10 @@ export function esforcoDaEtapa(card, etapa, { mecanico = false } = {}) {
   const medio = esforcos.indexOf("medium");
   return medio >= 0 && esforcos.indexOf(card.esforco) > medio ? "medium" : card.esforco;
 }
-// Grill, QA e review rodam no Sonnet; o dev fica no modelo do card. Só vale para o card no Claude Code da conta (sem modelo
-// ou `claude-code`): quem escolheu DeepSeek, Ember ou um alias antigo mantém o seu. `undefined` = sem `--model`, como hoje.
+// Grill, QA e review rodam no Sonnet; o dev fica no modelo do card. Só vale para o card no Claude Code da conta (sem modelo,
+// `claude-code` ou uma versão dele, `claude-code:haiku`): quem escolheu DeepSeek, Ember ou um alias antigo mantém o seu. `undefined` = sem `--model`, como hoje.
 export function modeloDaEtapa(card, etapa) {
-  const daConta = !card.modelo || card.modelo === CLAUDE_CODE.ref;
+  const daConta = !card.modelo || versaoDoClaude(card.modelo) !== null;
   return daConta && ["grill", "qa", "review"].includes(etapa) ? "sonnet" : card.modelo;
 }
 // Aliases do `claude --model` dos cards de antes de 11 dez: continuam rodando com eles, mas não são mais oferecidos.
@@ -120,6 +121,8 @@ export const aliasAntigo = (m) => ALIASES_ANTIGOS.includes(m);
 export function nomeDoModeloDoCard(modelo) {
   if (modelo === CLAUDE_CODE_DEEPSEEK.ref) return CLAUDE_CODE_DEEPSEEK.nome;
   if (modelo === CLAUDE_CODE_EMBER.ref) return CLAUDE_CODE_EMBER.nome;
+  const versao = versaoDoClaude(modelo)?.versao;
+  if (versao) return nomeDaVersao(versao);
   if (aliasAntigo(modelo)) return `${CLAUDE_CODE.nome} (${modelo[0].toUpperCase()}${modelo.slice(1)})`;
   return CLAUDE_CODE.nome;
 }

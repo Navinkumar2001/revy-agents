@@ -1,11 +1,14 @@
 // Cartão de limite: um item por assinatura de modelo (Claude, OpenCode Go) no pé da barra lateral, acima da pessoa:
 // a marca, a porcentagem usada da janela mais apertada e uma barrinha na cor do
 // estado. Passar o mouse, focar ou tocar abre o cartão de vidro ao lado, com uma linha por janela (sessão de 5h,
-// semana, mês). Dados de /api/limites (só o dono); sem dado, o item some.
+// semana, mês). Dados de /api/limites (só o dono); assinatura que o servidor não devolve não tem item.
 // Várias contas do Claude: o cartão lista todas, a padrão em cima marcada "em uso"; o item do trilho mostra a conta
 // que o dono escolheu em "Mostrar no menu" (gravada no servidor), ou a padrão.
-// Leitura velha do Claude (mais de 30 min, ou janela que renovou depois dela) é relida sozinha ao abrir o cartão, conta
-// por conta, por /api/limites/atualizar; o Atualizar relê todas. OpenCode: o Atualizar pede ?atualizar=1.
+// Leitura velha (mais de 30 min, ou janela que renovou depois dela) é relida sozinha ao abrir o cartão: o Claude, conta por
+// conta, por /api/limites/atualizar (o Atualizar relê todas); o OpenCode, por ?atualizar=1. Fora isso, a página só consulta o
+// guardado, uma vez por minuto: quem lê com o Claude em uso é o servidor (leitura-do-uso.mjs).
+// O menu de modelo da Conversa mostra os mesmos números: cada pintura sai no evento `limites`, e ele pede releitura das
+// contas dele com `limites-reler`.
 import { tx } from './idioma.mjs';
 import { nomeDoLogin } from '/claude-code.mjs';
 import { linhaDaJanela, maisApertada, lidoHa, precisaLer, nomeDoProvedor } from '/limites-formato.mjs';
@@ -127,8 +130,8 @@ function abrir(id, { foco = false, repintar = false } = {}) {
   for (const b of raiz.querySelectorAll('.lim-botao')) b.setAttribute('aria-expanded', String(b === botao));
   posicionar(botao);
   if (foco) (cartao.querySelector(foco === true ? 'button' : foco) ?? cartao.querySelector('button'))?.focus();
-  // Abriu agora com leitura velha do Claude: relê em segundo plano e redesenha quando chegar.
-  if (novo && !repintar && p.atualizavel && p.contas.some((c) => precisaLer(c))) atualizarProvedor(id, { todas: false });
+  // Abriu agora com leitura velha: relê em segundo plano e redesenha quando chegar.
+  if (novo && !repintar && p.contas.some((c) => precisaLer(c))) atualizarProvedor(id, { todas: false });
 }
 function fechar({ devolver = false } = {}) {
   clearTimeout(fecharEm); clearTimeout(abrirEm);
@@ -162,7 +165,9 @@ function pintarIcones() {
     b.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight' || (e.key === 'ArrowDown' && MOVEL.matches)) { e.preventDefault(); abrir(p.id, { foco: true }); } });
     return b;
   });
+  const noItem = raiz.contains(document.activeElement) ? document.activeElement.dataset.provedor : null;
   raiz.replaceChildren(...botoes);
+  if (noItem) raiz.querySelector(`[data-provedor="${noItem}"]`)?.focus({ preventScroll: true });
   raiz.hidden = !botoes.length;
   document.documentElement.style.setProperty('--limites-n', String(botoes.length));
   // A CSP barra style no HTML: no guardado, o estilo de cada barra vai em data-estilo e o trilho-cedo.js o aplica por script.
@@ -170,6 +175,7 @@ function pintarIcones() {
   for (const e of copia.querySelectorAll('[style]')) { e.dataset.estilo = e.getAttribute('style'); e.removeAttribute('style'); }
   guardarTrilho({ limites: botoes.length ? copia.innerHTML : '', limitesN: botoes.length });
   if (aberto && lista.some((p) => p.id === aberto)) abrir(aberto, { foco, repintar: true }); else if (aberto) fechar();
+  document.dispatchEvent(new CustomEvent('limites', { detail: { contas: lista.find((p) => p.id === 'claude')?.contas ?? [], lendo: Boolean(leitura.claude) } }));
 }
 
 // O modo técnico mudou depois do cartão pintar (o perfil chega da rede): o nome do provedor se refaz.
@@ -195,8 +201,8 @@ async function escolherMenu(conta) {
 }
 
 // Leitura de verdade. Claude: conta por conta (o servidor já lê uma por conta de cada vez); `todas` relê todas, senão
-// só as velhas. Cada conta que chega redesenha o cartão e o item do trilho. A falha vira uma frase no pé do cartão.
-async function atualizarProvedor(id, { todas }) {
+// só as velhas (`so`: só destas contas). Cada conta que chega redesenha o cartão e o item do trilho. A falha vira uma frase no pé do cartão.
+async function atualizarProvedor(id, { todas, so = null }) {
   if (leitura[id]) return;
   erroDe[id] = '';
   const p = dados?.provedores.find((x) => x.id === id);
@@ -204,11 +210,11 @@ async function atualizarProvedor(id, { todas }) {
   if (id !== 'claude') {
     leitura[id] = {}; pintarIcones();
     const r = await fetch('/api/limites?atualizar=1', { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
-    if (!aceitar(r)) erroDe[id] = tx('Não consegui ler o OpenCode agora. Tente de novo em instantes.');
+    if (!aceitar(r) || !dados.provedores.find((x) => x.id === id)?.contas[0]?.lidoEm) erroDe[id] = tx('Não consegui ler o OpenCode agora. Tente de novo em instantes.');
     leitura[id] = null; pintarIcones(); return;
   }
   const falhas = [];
-  for (const conta of p.contas.filter((c) => todas || precisaLer(c)).map((c) => c.conta)) {
+  for (const conta of p.contas.filter((c) => (todas || precisaLer(c)) && (!so || so.includes(c.conta))).map((c) => c.conta)) {
     leitura.claude = { conta }; pintarIcones();
     const r = await postar('/api/limites/atualizar', { conta }).catch(() => ({ ok: false, erro: '' }));
     if (!r.ok) falhas.push({ conta, erro: r.erro });
@@ -229,7 +235,8 @@ if (raiz) {
   // O foco que sai do item e do cartão fecha (Tab adiante).
   document.addEventListener('focusin', (e) => { if (aberto && !cartao.contains(e.target) && !raiz.contains(e.target)) fechar(); });
   addEventListener('resize', () => { if (aberto) posicionar(raiz.querySelector(`[data-provedor="${aberto}"]`)); });
-  carregar();
-  // Relê o guardado a cada 5 min com a aba à vista: a contagem "renova em" e o item seguem o tempo.
-  setInterval(() => { if (document.visibilityState === 'visible' && !leitura.claude && !leitura.opencode) carregar(); }, 5 * 60_000);
+  const primeira = carregar();
+  document.addEventListener('limites-reler', async (e) => { await primeira; atualizarProvedor('claude', { todas: false, so: e.detail.contas }); });
+  // Consulta o guardado a cada minuto com a aba à vista: a leitura nova, a idade e a contagem "renova em" seguem o tempo.
+  setInterval(() => { if (document.visibilityState === 'visible' && !leitura.claude && !leitura.opencode) carregar(); }, 60_000);
 }

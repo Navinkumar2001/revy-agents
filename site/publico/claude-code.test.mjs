@@ -64,12 +64,14 @@ test('contaDaConversa: escolhida > skill > projeto > padrão, e conta que sumiu 
   assert.deepEqual(contaDaConversa({}), { conta: 'pessoal', aviso: null });
 });
 
-test('corpoDoClaudeCode leva a conta só quando vem; rotuloDaConta mostra o uso das janelas lidas', async () => {
-  const { corpoDoClaudeCode, rotuloDaConta } = await import('./claude-code.mjs');
+test('corpoDoClaudeCode leva a conta só quando vem; usoDaConta dá a porcentagem de cada janela, sem número velho nem 0% inventado', async () => {
+  const { corpoDoClaudeCode, usoDaConta } = await import('./claude-code.mjs');
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', esforco: 'high', conta: 'trabalho' }), { texto: 'oi', conversa: 'c', esforco: 'high', conta: 'trabalho' });
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c' }), { texto: 'oi', conversa: 'c' });
-  assert.equal(rotuloDaConta({ nome: 'trabalho', limites: { janelas: { cincoHoras: { uso: 0.34, renovaEm: 1 }, seteDias: { uso: 0.651, renovaEm: 2 } } } }), 'trabalho · 5 horas: 34% usado · semana: 65% usado');
-  assert.equal(rotuloDaConta({ nome: 'casa', limites: null }), 'casa');
+  const janelas = { cincoHoras: { uso: 0.34, renovaEm: 100 }, seteDias: { uso: 0.651, renovaEm: 900 } };
+  assert.deepEqual(usoDaConta({ nome: 'trabalho', limites: { janelas } }, 50), { nome: 'trabalho', cincoHoras: 34, semana: 65 });
+  assert.deepEqual(usoDaConta({ nome: 'trabalho', limites: { janelas } }, 100), { nome: 'trabalho', cincoHoras: null, semana: 65 }, 'a janela de 5 horas já renovou');
+  assert.deepEqual(usoDaConta({ nome: 'casa', limites: null }), { nome: 'casa', cincoHoras: null, semana: null });
 });
 
 test('Claude Code (DeepSeek): é Claude Code (mesma rota), mas sem conta; o corpo leva o modelo só quando não é o de sempre', async () => {
@@ -85,4 +87,13 @@ test('Claude Code leva skill, projeto e resumo como o chat do agente; agente de 
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', agente: 'zeta-inventado', skill: 'anotar', projeto: 'casa-lima', resumo: 'antes: x' }),
     { texto: 'oi', conversa: 'c', agente: 'zeta-inventado', skill: 'anotar', chamada: true, projeto: 'casa-lima', resumo: 'antes: x' });
   assert.deepEqual(corpoDoClaudeCode({ texto: 'oi', conversa: 'c', skill: null, projeto: undefined, resumo: '' }), { texto: 'oi', conversa: 'c' });
+});
+
+test('versões do Claude: o ref com versão usa a conta e a rota do Claude, vai no corpo e é achado no item dele', async () => {
+  const { acharModelo, corpoDoClaudeCode, ehClaudeCode, usaConta } = await import('./claude-code.mjs');
+  const lista = [{ ref: 'claude-code-deepseek' }, { ref: 'claude-code', versoes: [{ ref: 'claude-code:opus' }, { ref: 'claude-code:haiku' }] }];
+  for (const ref of ['claude-code', 'claude-code:haiku']) { assert.ok(usaConta(ref) && ehClaudeCode(ref), ref); assert.equal(acharModelo(lista, ref), lista[1]); }
+  assert.equal(usaConta('claude-code-deepseek'), false);
+  for (const ref of ['claude-code:gpt', 'opus', null, undefined]) assert.equal(acharModelo(lista, ref), undefined, String(ref));
+  assert.equal(corpoDoClaudeCode({ texto: 'a', conversa: 'b', modelo: 'claude-code:haiku' }).modelo, 'claude-code:haiku');
 });
